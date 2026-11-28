@@ -3,7 +3,7 @@
 <mapper namespace="com.hourglass.mapper.TaskMapper">
 
   <sql id="cols">
-    id, workspace_id, title, description, priority, owner, owner_user_id, category_id, board_column, start_date, due_date, req_id, req_doc_id, branch_id,
+    id, workspace_id, title, description, priority, owner, owner_user_id, created_by_user_id, category_id, board_column, start_date, due_date, req_id, req_doc_id, branch_id,
     progress, is_milestone, estimate_minutes, test_estimate_minutes, is_blocked AS blocked, blocked_reason, blocked_by_task_id, note, completed_at,
     canceled_at, cancel_reason, cancel_from,
     test_owner_user_id, test_owner, test_requested_at, test_round_requested_at, test_started_at, test_finished_at, recur_type, recur_next_id,

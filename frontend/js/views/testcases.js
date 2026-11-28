@@ -183,6 +183,7 @@ var defVersion = "all";
 var defPub = "all";
 var defCat = "all";
 var defTag = "all";
+var defCreator = "all";
 var defSearch = "";
 /* 有发布事实即算已发布：正式记录的当前生效/部分/回滚/覆盖未知，或人工补录 */
 function taskPublished(t){
@@ -202,6 +203,27 @@ var DEFECT_STATUSES = {
   closed: { label: "已关闭", cls: "closed" }
 };
 var SEVERITY_RANK = { blocker: 0, critical: 1, major: 2, minor: 3 };
+var SEVERITY_LABELS = { blocker: "阻断", critical: "严重", major: "一般", minor: "轻微" };
+/* 缺陷分组只改呈现方式，不改数据：与用例分组同一思路，段头带计数、可折叠 */
+var DEFECT_GROUP_DIMS = [
+  ["", "不分组"],
+  ["project", "按项目"],
+  ["owner", "按负责人"],
+  ["creator", "按提出人"],
+  ["severity", "按严重度"],
+  ["status", "按状态"],
+  ["priority", "按优先级"],
+  ["version", "按发现版本"],
+  ["cat", "按分类"]
+];
+var defGroupBy = "";
+var defGroupOpen = {};          /* 段键 -> false 表示折叠，缺省即展开 */
+function defectGroupLabel(dim){
+  for(var i = 0; i < DEFECT_GROUP_DIMS.length; i++){
+    if(DEFECT_GROUP_DIMS[i][0] === dim) return DEFECT_GROUP_DIMS[i][1].replace(/^按/, "");
+  }
+  return "";
+}
 
 var STATUS_LABEL = { passed: "通过", failed: "失败", blocked: "阻塞", skipped: "跳过" };
 /* 项目内稳定编号：创建后不变，缺陷单/评审都用它引用；与列表序号无关 */
@@ -826,6 +848,79 @@ function defectCatName(id){
   if(!id) return "未分类";
   return catNameById(id) || "已删除分类（原节点不存在）";
 }
+/* 提出人=建单账号（task.created_by_user_id，sql/124）：只在创建时写入，后续编辑 / 转派不改。
+   姓名按空间成员缓存还原；账号已离开空间或缓存未就绪时给可辨识的兜底，不静默当成「未记录」。 */
+function memberNameOf(userId){
+  if(!userId) return "";
+  if(rt.currentUser && rt.currentUser.id === userId){
+    return rt.currentUser.displayName || rt.currentUser.username || "";
+  }
+  var list = rt.wsMembersCache || [];
+  for(var i = 0; i < list.length; i++){
+    if(list[i].userId === userId) return list[i].displayName || list[i].username || "";
+  }
+  return "";
+}
+function defectCreatorKey(t){ return (t && t.createdByUserId) || "__none"; }
+function defectCreatorName(t){
+  var id = t && t.createdByUserId;
+  if(!id) return "";
+  var name = memberNameOf(id);
+  if(name) return name;
+  return rt.wsMembersCache && rt.wsMembersCache.length ? "已离开成员" : "成员信息未加载";
+}
+function defectGroupMeta(t, dim){
+  if(dim === "project"){
+    return { key: t.reqId || "__none", label: t.reqId ? defectProjectName(t.reqId) : "未归属项目" };
+  }
+  if(dim === "owner") return { key: t.owner || "__none", label: t.owner || "未指派" };
+  if(dim === "creator"){
+    return { key: defectCreatorKey(t), label: defectCreatorName(t) || "未记录" };
+  }
+  if(dim === "severity"){
+    return { key: t.severity || "__none", label: t.severity ? (SEVERITY_LABELS[t.severity] || t.severity) : "未定" };
+  }
+  if(dim === "status"){
+    var st = defectStatus(t);
+    return { key: st, label: (DEFECT_STATUSES[st] || DEFECT_STATUSES.todo).label };
+  }
+  if(dim === "priority"){
+    return { key: t.priority || "__none", label: t.priority ? priName(t.priority) : "未设置" };
+  }
+  if(dim === "version"){
+    return { key: t.foundVersionId || "__none", label: t.foundVersionId ? (defectVersionName(t.foundVersionId) || "已删除版本") : "未填写" };
+  }
+  if(dim === "cat"){
+    return { key: t.categoryId || "__none", label: defectCatName(t.categoryId) };
+  }
+  return { key: "__none", label: "全部" };
+}
+function defectGroupOrder(dim){
+  if(dim === "severity") return ["blocker", "critical", "major", "minor", "__none"];
+  if(dim === "status") return ["todo", "fixing", "verify", "closed"];
+  if(dim === "priority") return PRIORITIES.concat(["__none"]);
+  return null;
+}
+function defectGrouped(list){
+  var map = {}, segs = [];
+  list.forEach(function(t){
+    var meta = defectGroupMeta(t, defGroupBy);
+    var seg = map[meta.key];
+    if(!seg){ seg = map[meta.key] = { key: meta.key, label: meta.label, rows: [] }; segs.push(seg); }
+    seg.rows.push(t);
+  });
+  var order = defectGroupOrder(defGroupBy);
+  segs.sort(function(a, b){
+    if(order){
+      var ia = order.indexOf(a.key), ib = order.indexOf(b.key);
+      if(ia < 0) ia = order.length;
+      if(ib < 0) ib = order.length;
+      if(ia !== ib) return ia - ib;
+    }
+    return String(a.label).localeCompare(String(b.label), "zh-Hans-CN");
+  });
+  return segs;
+}
 function defectMatches(t, skip){
   var st = defectStatus(t);
   if(skip !== "status"){
@@ -858,9 +953,13 @@ function defectMatches(t, skip){
     if(defTag === "__none"){ if((t.tags || []).length) return false; }
     else if(defTag !== "all" && (t.tags || []).indexOf(defTag) === -1) return false;
   }
+  if(skip !== "creator"){
+    if(defCreator === "__none"){ if(t.createdByUserId) return false; }
+    else if(defCreator !== "all" && t.createdByUserId !== defCreator) return false;
+  }
   var q = defSearch.trim().toLowerCase();
   if(skip !== "q" && q){
-    var hay = [t.id, t.title, t.owner, t.environment, defectCatName(t.categoryId)]
+    var hay = [t.id, t.title, t.owner, t.environment, defectCatName(t.categoryId), defectCreatorName(t)]
       .concat(t.tags || [])
       .concat(defectLinkedCases(t).map(function(l){ return l.caseId + " " + l.caseTitle; }))
       .join(" ").toLowerCase();
@@ -1014,13 +1113,59 @@ function syncDefectFilters(){
     tagSel.value = ["all", "__none"].indexOf(defTag) !== -1 || tagList.indexOf(defTag) !== -1 ? defTag : "all";
     if(tagSel.value !== defTag) defTag = "all";
   }
+  /* 提出人筛选按账号 ID 精确匹配；历史空值单列「未记录」 */
+  var creatorCounts = {}, creatorList = [];
+  defectFacet("creator").forEach(function(t){
+    var key = defectCreatorKey(t);
+    if(creatorCounts[key] === undefined){ creatorCounts[key] = 0; if(key !== "__none") creatorList.push(key); }
+    creatorCounts[key]++;
+  });
+  creatorList.sort(function(a, b){ return defectCreatorName({ createdByUserId: a }).localeCompare(defectCreatorName({ createdByUserId: b }), "zh-Hans-CN"); });
+  if(defCreator !== "all" && defCreator !== "__none" && creatorList.indexOf(defCreator) === -1
+    && defects.some(function(t){ return t.createdByUserId === defCreator; })){
+    creatorList.push(defCreator);
+    creatorCounts[defCreator] = 0;
+  }
+  var validCreator = defCreator === "all" || defCreator === "__none"
+    || defects.some(function(t){ return t.createdByUserId === defCreator; });
+  if(!validCreator) defCreator = "all";
+  var creatorSel = $("tcDefCreator");
+  if(creatorSel){
+    creatorSel.innerHTML = facetOpt("all", "提出人：全部", defectFacet("creator").length, defCreator)
+      + creatorList.map(function(id){
+        return facetOpt(id, defectCreatorName({ createdByUserId: id }) || id, creatorCounts[id] || 0, defCreator);
+      }).join("")
+      + facetOpt("__none", "未记录", creatorCounts.__none || 0, defCreator);
+    creatorSel.value = defCreator;
+    creatorSel.title = defCreator === "__none"
+      ? "只显示没有创建日志的历史缺陷"
+      : "按建单账号筛选；历史数据没有创建日志的归入「未记录」";
+  }
+  /* 分组是呈现方式而非筛选条件：单项目下不再单列「按项目」 */
+  var groupSel = $("tcDefGroupBy");
+  var groupDims = DEFECT_GROUP_DIMS.filter(function(d){ return d[0] !== "project" || !defReqId; });
+  if(defGroupBy === "project" && defReqId) defGroupBy = "";
+  if(groupSel){
+    var sig = groupDims.map(function(d){ return d[0]; }).join("|");
+    if(groupSel.dataset.dims !== sig){
+      groupSel.innerHTML = groupDims.map(function(d){
+        return '<option value="' + d[0] + '">' + esc(d[1]) + '</option>';
+      }).join("");
+      groupSel.dataset.dims = sig;
+    }
+    groupSel.value = defGroupBy;
+    UI.markFiltered(groupSel, !!defGroupBy);
+    groupSel.title = defGroupBy
+      ? "当前按「" + defectGroupLabel(defGroupBy) + "」分段：点段头折叠 / 展开"
+      : "按维度分段显示缺陷；分组只改呈现，不改筛选与数据";
+  }
   /* 搜索范围跟随项目口径：缺陷默认汇总全部项目 */
   var defSearchEl = $("tcDefSearch");
   if(defSearchEl){
     defSearchEl.placeholder = defReqId ? "搜索本项目缺陷…" : "搜索全部项目缺陷…";
     defSearchEl.title = defReqId
-      ? "在所选项目内搜索缺陷 / 编号 / 用例 / 分类 / 标签"
-      : "在全部项目中搜索缺陷 / 编号 / 用例 / 分类 / 标签";
+      ? "在所选项目内搜索缺陷 / 编号 / 用例 / 分类 / 标签 / 提出人"
+      : "在全部项目中搜索缺陷 / 编号 / 用例 / 分类 / 标签 / 提出人";
     defSearchEl.setAttribute("aria-label", defReqId ? "在所选项目内搜索缺陷" : "在全部项目中搜索缺陷");
   }
   /* 「未关闭」是缺陷页默认口径，算中性；其余偏离默认才高亮 */
@@ -1033,17 +1178,19 @@ function syncDefectFilters(){
   UI.markFiltered($("tcDefPub"), defPub === "all");
   UI.markFiltered($("tcDefCat"), defCat === "all");
   UI.markFiltered($("tcDefTag"), defTag === "all");
+  UI.markFiltered($("tcDefCreator"), defCreator === "all");
   var activeN = (defReqId ? 1 : 0) + (defSeverity !== "all" ? 1 : 0) + (defPriority !== "all" ? 1 : 0)
     + (defStatus !== "open" ? 1 : 0) + (defOwner !== "all" ? 1 : 0) + (defVersion !== "all" ? 1 : 0)
     + (defPub !== "all" ? 1 : 0) + (defCat !== "all" ? 1 : 0) + (defTag !== "all" ? 1 : 0)
-    + (defSearch ? 1 : 0);
+    + (defCreator !== "all" ? 1 : 0) + (defSearch ? 1 : 0);
   var badge = $("tcDefFilterCount");
   if(badge){
     badge.hidden = !activeN;
     badge.textContent = activeN;
   }
   var hiddenN = (defSeverity !== "all" ? 1 : 0) + (defVersion !== "all" ? 1 : 0)
-    + (defPub !== "all" ? 1 : 0) + (defCat !== "all" ? 1 : 0) + (defTag !== "all" ? 1 : 0);
+    + (defPub !== "all" ? 1 : 0) + (defCat !== "all" ? 1 : 0) + (defTag !== "all" ? 1 : 0)
+    + (defCreator !== "all" ? 1 : 0);
   var moreBadge = $("tcDefMoreCount");
   if(moreBadge){
     moreBadge.hidden = !hiddenN;
@@ -1141,6 +1288,11 @@ function defectRowHTML(t, no){
   var projHTML = defReqId ? ""
     : '<span class="tc-def-proj" title="' + esc(defectProjectName(t.reqId)) + '">'
       + esc(cut(defectProjectName(t.reqId), 18)) + '</span>';
+  var creatorName = defectCreatorName(t);
+  var creatorHTML = creatorName
+    ? '<span class="tc-def-creator" title="' + esc("提出人：" + creatorName + (t.createdByUserId ? "（" + t.createdByUserId + "）" : "")) + '">'
+      + avatarHTML(creatorName) + '<span>' + esc(creatorName) + '</span></span>'
+    : '<span class="tc-def-none" title="历史数据没有创建日志，不按负责人推断">未记录</span>';
   return '<div class="tc-def-row" role="button" tabindex="0" data-tc-defect="' + esc(t.id) + '" aria-label="打开缺陷：' + esc(t.title) + '">'
     + '<div class="tc-def-no" aria-hidden="true" title="当前列表序号，随筛选和排序变化">' + (no || "") + '</div>'
     + '<div>' + sevHTML + '</div>'
@@ -1152,6 +1304,7 @@ function defectRowHTML(t, no){
     + '</div>'
     + '<div>' + statusHTML + '</div>'
     + '<div>' + ownerHTML + '</div>'
+    + '<div>' + creatorHTML + '</div>'
     + '<div>' + verHTML + '</div>'
     + '<div>' + caseHTML + '</div>'
     + '<div class="tc-def-upd">' + esc(t.updatedAt ? fmtTs(t.updatedAt) : "—") + '</div>'
@@ -1206,7 +1359,8 @@ function renderDefects(){
   var list = filteredDefects();
   if(!list.length){
     var anyFilter = defStatus !== "open" || defSeverity !== "all" || defPriority !== "all"
-      || defOwner !== "all" || defVersion !== "all" || defPub !== "all" || defCat !== "all" || defTag !== "all" || !!defSearch;
+      || defOwner !== "all" || defVersion !== "all" || defPub !== "all" || defCat !== "all" || defTag !== "all"
+      || defCreator !== "all" || !!defSearch;
     rowsEl.innerHTML = UI.emptyState({
       icon: anyFilter ? "filterOff" : "check",
       title: defSearch ? "没有匹配的缺陷" : (anyFilter ? "没有符合条件的缺陷"
@@ -1217,10 +1371,29 @@ function renderDefects(){
     return;
   }
   var shown = list.slice(0, defectShown);
-  var html = shown.map(function(t, i){ return defectRowHTML(t, i + 1); }).join("");
-  if(list.length > shown.length){
-    html += '<button class="btn tc-load-more" type="button" data-tc-def-more>加载更多（已加载 '
-      + shown.length + ' / 共 ' + list.length + ' 条）</button>';
+  var segs = null;
+  var html;
+  if(defGroupBy){
+    /* 分组视图一次渲染命中结果（数据本就全量在内存），不再显示「加载更多」 */
+    segs = defectGrouped(list);
+    var no = 0;
+    html = segs.map(function(seg){
+      var open = defGroupOpen[seg.key] !== false;
+      var head = '<button class="tc-dgrp-head" type="button" data-tc-dgrp="' + esc(seg.key) + '" aria-expanded="' + (open ? "true" : "false") + '">'
+        + '<span class="tc-dgrp-caret">' + icon("chevronRight", 12) + '</span>'
+        + '<span class="tc-dgrp-name">' + esc(seg.label) + '</span>'
+        + '<span class="tc-dgrp-count">' + seg.rows.length + ' 条</span>'
+        + '<span class="tc-dgrp-open">' + (open ? "收起" : "展开") + '</span>'
+        + '</button>';
+      var body = seg.rows.map(function(t){ no++; return defectRowHTML(t, no); }).join("");
+      return '<div class="tc-dgrp' + (open ? "" : " is-collapsed") + '">' + head + body + '</div>';
+    }).join("");
+  }else{
+    html = shown.map(function(t, i){ return defectRowHTML(t, i + 1); }).join("");
+    if(list.length > shown.length){
+      html += '<button class="btn tc-load-more" type="button" data-tc-def-more>加载更多（已加载 '
+        + shown.length + ' / 共 ' + list.length + ' 条）</button>';
+    }
   }
   rowsEl.innerHTML = html;
   var meta = "共 " + list.length + " 条";
@@ -1230,6 +1403,7 @@ function renderDefects(){
   if(defPriority !== "all") meta += " · 优先级 " + (defPriority === "__none" ? "未设置" : priName(defPriority));
   if(defCat !== "all") meta += " · 分类 " + (defCat === "__none" ? "未分类" : defectCatName(defCat));
   if(defTag !== "all") meta += " · 标签 " + (defTag === "__none" ? "无标签" : defTag);
+  if(defGroupBy) meta += " · 按" + defectGroupLabel(defGroupBy) + "分组（" + segs.length + " 组）";
   footEl.textContent = meta;
 }
 function defectVersionsFor(scopeIds){
@@ -1358,6 +1532,9 @@ function resetDefectFilters(){
   defPub = "all";
   defCat = "all";
   defTag = "all";
+  defCreator = "all";
+  defGroupBy = "";
+  defGroupOpen = {};
   defSearch = "";
   defectShown = DEFECT_PAGE;
   var q = $("tcDefSearch");
@@ -1373,12 +1550,13 @@ function defectViewParams(){
   return {
     scope: "defect", reqId: defReqId || "", severity: defSeverity, priority: defPriority,
     status: defStatus, owner: defOwner, version: defVersion, pub: defPub,
-    cat: defCat, tag: defTag, q: defSearch || ""
+    cat: defCat, tag: defTag, creator: defCreator, groupBy: defGroupBy, q: defSearch || ""
   };
 }
 function defectViewMeaningful(p){
   return !!(p.reqId || p.severity !== "all" || p.priority !== "all" || p.status !== "open"
-    || p.owner !== "all" || p.version !== "all" || p.pub !== "all" || p.cat !== "all" || p.tag !== "all" || p.q);
+    || p.owner !== "all" || p.version !== "all" || p.pub !== "all" || p.cat !== "all" || p.tag !== "all"
+    || p.creator !== "all" || p.groupBy || p.q);
 }
 function applyDefectView(v){
   var p;
@@ -1397,6 +1575,9 @@ function applyDefectView(v){
   defPub = p.pub === "published" || p.pub === "unpublished" ? p.pub : "all";
   defCat = typeof p.cat === "string" && p.cat ? p.cat : "all";
   defTag = typeof p.tag === "string" && p.tag ? p.tag : "all";
+  defCreator = typeof p.creator === "string" && p.creator ? p.creator : "all";
+  defGroupBy = DEFECT_GROUP_DIMS.some(function(d){ return d[0] && d[0] === p.groupBy; }) ? p.groupBy : "";
+  defGroupOpen = {};
   defSearch = typeof p.q === "string" ? p.q.toLowerCase() : "";
   var q = $("tcDefSearch");
   if(q) q.value = defSearch;
@@ -10665,7 +10846,7 @@ $("tcDefSearch").addEventListener("input", function(){
     renderDefects();
   }, 300);
 });
-["tcDefSeverity", "tcDefPriority", "tcDefStatus", "tcDefOwner", "tcDefVersion", "tcDefPub", "tcDefCat", "tcDefTag"].forEach(function(id){
+["tcDefSeverity", "tcDefPriority", "tcDefStatus", "tcDefOwner", "tcDefVersion", "tcDefPub", "tcDefCat", "tcDefTag", "tcDefCreator"].forEach(function(id){
   $(id).addEventListener("change", function(){
     defSeverity = $("tcDefSeverity").value;
     defPriority = $("tcDefPriority").value;
@@ -10675,9 +10856,16 @@ $("tcDefSearch").addEventListener("input", function(){
     defPub = $("tcDefPub").value;
     defCat = $("tcDefCat").value;
     defTag = $("tcDefTag").value;
+    defCreator = $("tcDefCreator").value;
     defectShown = DEFECT_PAGE;
     renderDefects();
   });
+});
+$("tcDefGroupBy").addEventListener("change", function(){
+  defGroupBy = $("tcDefGroupBy").value;
+  defGroupOpen = {};
+  defectShown = DEFECT_PAGE;
+  renderDefects();
 });
 $("tcDefReset").addEventListener("click", resetDefectFilters);
 function toggleDefectFilters(){
@@ -10777,6 +10965,17 @@ if($("pageActions")) $("pageActions").addEventListener("click", function(e){
 });
 $("btnDefectNew").addEventListener("click", openDefectCreate);
 $("tcDefRows").addEventListener("click", function(e){
+  var grp = e.target.closest("[data-tc-dgrp]");
+  if(grp){
+    var wrap = grp.closest(".tc-dgrp");
+    var open = grp.getAttribute("aria-expanded") === "true";
+    grp.setAttribute("aria-expanded", open ? "false" : "true");
+    if(wrap) wrap.classList.toggle("is-collapsed", open);
+    defGroupOpen[grp.dataset.tcDgrp] = !open;
+    var lbl = wrap && wrap.querySelector(".tc-dgrp-open");
+    if(lbl) lbl.textContent = open ? "展开" : "收起";
+    return;
+  }
   var more = e.target.closest("[data-tc-def-more]");
   if(more){
     defectShown += DEFECT_PAGE;
@@ -10823,7 +11022,7 @@ function tcHelpHTML(){
       row("用例", "最小验证单元，挂在项目下；记录步骤与预期，最新一次执行结果（未执行/通过/失败/阻塞）决定统计口径。项目范围可切「全部项目」：按项目分组逐段加载，段内翻页；目录筛选、分组显示与拖拽归类只在单个项目下提供。") +
       row("目录 / 分组", "项目目录是单归属：一个用例只属一个节点（层级不限、只禁止成环），拖到节点＝移动归属，计数不重叠并进覆盖矩阵。分组是多归属：拖到分组＝加入，原分组保留，删分组不删用例；动态分组按规则自动收录（可一键存成回归集），成员不能手工增删。可见范围分团队共享 / 指定成员 / 仅自己可见，只有团队共享分组进交付报告与发布证据。") +
       row("查询", "排序字段与升降序、每页 50/100/200 条、按维度分组显示（段头带计数与结果分布，可折叠、可段内翻页、可整组全选）。统计条上的执行结果计数可直接点按筛选，计数始终是全项目口径、不随当前筛选变化。「全选筛选结果」按条件生效、含未加载的行；明确勾选只覆盖已加载的行。搜索默认只匹配标题 / 编号 / 分类，勾选「含步骤与前置」才搜大字段（较慢）。") +
-      row("缺陷", "按缺陷（工作项类型=缺陷）逐行汇总当前项目范围，可切换「全部项目」或单个项目；默认只看未关闭并按严重度排序，跨项目时每行标明所属项目。待修复、修复中、待回归都算未关闭，进入完成列且回归通过才算关闭。") +
+      row("缺陷", "按缺陷（工作项类型=缺陷）逐行汇总当前项目范围，可切换「全部项目」或单个项目；默认只看未关闭并按严重度排序，跨项目时每行标明所属项目。待修复、修复中、待回归都算未关闭，进入完成列且回归通过才算关闭。提出人是建单账号，只在创建时记录，历史无创建日志的显示「未记录」；可按项目 / 负责人 / 提出人 / 严重度 / 状态 / 优先级 / 发现版本 / 分类分段，段头可折叠；筛选与分组可随「视图列表」保存。") +
       row("测试计划", "从用例库圈选一批组成一轮测试：在计划详情里逐条勾选，或在用例页按筛选整批加入（一次最多 2000 条，已在计划内的自动跳过）。批量记录结果时同时写回用例最近结果并追加执行流水，按版本留痕，完成后锁定为快照。项目范围同样支持全部/单选，全部项目下按项目分组，新建计划需先选一个项目。") +
       row("覆盖矩阵", "按需求统计用例覆盖：哪些需求已有用例、覆盖多少、通过率如何；按项目全量计算，不受用例列表分页影响。只提供单个项目，不汇总跨项目。") +
       row("测试报告", "当前项目的通过率、失败/阻塞清单与覆盖汇总，可导出 CSV。只提供单个项目，不汇总跨项目。") +

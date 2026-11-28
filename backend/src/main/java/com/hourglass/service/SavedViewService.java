@@ -185,16 +185,19 @@ public class SavedViewService {
                 out.put("bug", bug.asBoolean());
             }
         }
-        /* 缺陷视图：项目范围 + 状态 / 严重度 / 优先级 / 负责人 / 发现版本；q 由上面的通用字段承载 */
+        /* 缺陷视图：项目范围 + 状态 / 严重度 / 优先级 / 负责人 / 提出人 / 发现版本 + 分段方式；q 由上面的通用字段承载 */
         if ("defect".equals(scope)) {
             copyString(root, out, "reqId", 32);
             copyString(root, out, "severity", 20);
             copyString(root, out, "priority", 20);
             copyString(root, out, "status", 20);
             copyString(root, out, "owner", 80);
+            copyString(root, out, "creator", 32);
             copyString(root, out, "version", 32);
             copyString(root, out, "cat", 32);
             copyString(root, out, "tag", 32);
+            copyEnum(root, out, "pub", "all", "published", "unpublished");
+            copyEnum(root, out, "groupBy", "", "project", "owner", "creator", "severity", "status", "priority", "version", "cat");
         }
         /* 分支视图：项目 / 状态 / 负责人 + 看板或列表 / 分组方式；q 由通用字段承载 */
         if ("branch".equals(scope)) {

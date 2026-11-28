@@ -536,6 +536,7 @@ function renderReadAssoc(){
     projRow,
     evRow("分类", catNameById(t.categoryId || rt.formCat) || "未分类", "", ""),
     evRow("负责人", ownerNameNow() || "未分配", "", ""),
+    evRow("提出人", creatorNameOf(t) || "未记录", "", ""),
     versionRow,
     evAssocRow("关联需求", "demand", demandId, demandId ? (demandNameNow() || "未关联") : "未关联", "打开需求详情"),
     epicRowHTML(t, epicSel, epicId, assocEditable),
@@ -2414,6 +2415,17 @@ function companyOfUser(userId){
   if(!userId) return "";
   var hit = (rt.wsMembersCache || []).filter(function(m){ return m.userId === userId; })[0];
   return hit ? companyNameOf(hit) : "";
+}
+/* 提出人=建单账号（sql/124）：只在创建时写入，后续编辑 / 转派不改；历史数据无创建日志时为空 */
+function creatorNameOf(t){
+  var id = t && t.createdByUserId;
+  if(!id) return "";
+  if(rt.currentUser && rt.currentUser.id === id){
+    return rt.currentUser.displayName || rt.currentUser.username || "";
+  }
+  var hit = (rt.wsMembersCache || []).filter(function(m){ return m.userId === id; })[0];
+  if(hit) return hit.displayName || hit.username || "";
+  return rt.wsMembersCache && rt.wsMembersCache.length ? "已离开成员" : id;
 }
 function ownerOptionHTML(o, selected, withLoad){
   var shared = rt.currentWs && rt.currentWs.type === "shared";

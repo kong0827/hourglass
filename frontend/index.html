@@ -2013,11 +2013,15 @@
             <select id="tcDefPub" class="mini-select def-more-only" aria-label="按发布状态筛选缺陷"></select>
             <select id="tcDefCat" class="mini-select def-more-only" aria-label="按分类筛选缺陷"></select>
             <select id="tcDefTag" class="mini-select def-more-only" aria-label="按标签筛选缺陷"></select>
-            <input id="tcDefSearch" type="search" class="tc-search" placeholder="搜索本项目缺陷…" title="在所选项目内搜索缺陷 / 编号 / 用例 / 分类 / 标签" aria-label="在所选项目内搜索缺陷" />
-            <button class="btn sm soft" type="button" id="tcDefReset" title="恢复默认：全部项目 · 未关闭，并清除严重度、优先级、负责人、发现版本、分类、标签与搜索"><span data-icon="refresh"></span>&nbsp;恢复默认</button>
-            <span class="views-menu-wrap">
-              <button class="btn sm ghost" type="button" id="tcDefViewsBtn" aria-haspopup="true" aria-expanded="false" title="缺陷视图：保存当前项目、状态与筛选条件">视图列表</button>
-              <div class="menu popover" id="tcDefViewsMenu" hidden></div>
+            <select id="tcDefCreator" class="mini-select def-more-only" aria-label="按提出人筛选缺陷"></select>
+            <input id="tcDefSearch" type="search" class="tc-search" placeholder="搜索本项目缺陷…" title="在所选项目内搜索缺陷 / 编号 / 用例 / 分类 / 标签 / 提出人" aria-label="在所选项目内搜索缺陷" />
+            <button class="btn sm soft" type="button" id="tcDefReset" title="恢复默认：全部项目 · 未关闭，并清除严重度、优先级、负责人、提出人、发现版本、分类、标签、分组与搜索"><span data-icon="refresh"></span>&nbsp;恢复默认</button>
+            <span class="tc-def-endtools">
+              <span class="views-menu-wrap">
+                <button class="btn sm ghost" type="button" id="tcDefViewsBtn" aria-haspopup="true" aria-expanded="false" title="缺陷视图：保存当前项目、状态与筛选条件">视图列表</button>
+                <div class="menu popover" id="tcDefViewsMenu" hidden></div>
+              </span>
+              <select id="tcDefGroupBy" class="mini-select" aria-label="分组维度" title="按维度分段显示缺陷"></select>
             </span>
           </div>
           <div class="tc-filterbar tc-planbar" id="tcPlanBar" hidden>
@@ -2034,7 +2038,7 @@
             <div class="tc-def-stats" id="tcDefStats"></div>
             <div class="tc-def-card">
               <div class="tc-def-head" aria-hidden="true">
-                <span class="ta-r">序号</span><span>严重度</span><span>优先级</span><span>缺陷</span><span>状态</span><span>负责人</span><span>发现版本</span><span>关联用例</span><span class="ta-r">更新</span>
+                <span class="ta-r">序号</span><span>严重度</span><span>优先级</span><span>缺陷</span><span>状态</span><span>负责人</span><span>提出人</span><span>发现版本</span><span>关联用例</span><span class="ta-r">更新</span>
               </div>
               <div id="tcDefRows"></div>
             </div>
