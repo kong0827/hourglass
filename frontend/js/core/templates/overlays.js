@@ -352,30 +352,39 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
         <circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.9 12.9 17 17"/>
       </svg>
-      <input id="paletteInput" type="search" name="global-search" placeholder="搜索项目、工作项、文档、需求、用例或编号" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="全局搜索：支持 WI-001、TC-001 等编号" />
+      <input id="paletteInput" type="search" name="global-search" placeholder="搜索项目、工作项、文档、需求、用例" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" aria-label="全局搜索：支持搜索项目、工作项、文档、需求、用例，或 WI-001、TC-001 等编号" />
       <span class="palette-scope" id="paletteScope">仅当前空间</span>
       <kbd>Esc</kbd>
     </div>
     <div class="palette-filters" id="paletteFilters" aria-label="搜索范围">
-      <select id="pfType" aria-label="内容类型">
-        <option value="">全部类型</option>
-        <option value="project">项目</option>
-        <option value="task">工作项</option>
-        <option value="doc">文档</option>
-        <option value="demand">需求</option>
-        <option value="case">用例</option>
-      </select>
-      <select id="pfProject" aria-label="项目范围"><option value="">全部项目</option></select>
-      <select id="pfVersion" aria-label="版本范围" disabled><option value="">全部版本</option></select>
-      <select id="pfStatus" aria-label="状态" disabled><option value="">全部状态</option></select>
-      <select id="pfOwner" aria-label="负责人"><option value="">全部负责人</option></select>
-      <span class="pf-dates">
-        <input id="pfFrom" type="date" aria-label="起始日期" title="起始日期" />
-        <span aria-hidden="true">–</span>
-        <input id="pfTo" type="date" aria-label="结束日期" title="结束日期" />
-      </span>
-      <button class="pf-btn" type="button" id="pfClear" hidden>清除</button>
-      <button class="pf-btn" type="button" id="pfSave">保存搜索</button>
+      <div class="pf-row pf-row-main">
+        <select id="pfType" aria-label="内容类型">
+          <option value="">全部类型</option>
+          <option value="project">项目</option>
+          <option value="task">工作项</option>
+          <option value="doc">文档</option>
+          <option value="demand">需求</option>
+          <option value="case">用例</option>
+        </select>
+        <select id="pfProject" aria-label="项目范围"><option value="">全部项目</option></select>
+        <select id="pfVersion" aria-label="版本范围" disabled><option value="">全部版本</option></select>
+        <select id="pfStatus" aria-label="状态" disabled><option value="">全部状态</option></select>
+        <select id="pfOwner" aria-label="负责人"><option value="">全部负责人</option></select>
+      </div>
+      <div class="pf-row pf-row-sub">
+        <span class="pf-dates">
+          <input id="pfFrom" type="date" aria-label="起始日期" title="起始日期" />
+          <span aria-hidden="true">–</span>
+          <input id="pfTo" type="date" aria-label="结束日期" title="结束日期" />
+        </span>
+        <span class="pf-actions">
+          <button class="pf-btn ghost" type="button" id="pfClear" hidden>清除</button>
+          <button class="pf-btn" type="button" id="pfSave">
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10v14l-5-3-5 3z"/></svg>
+            保存搜索
+          </button>
+        </span>
+      </div>
     </div>
     <div class="palette-results" id="paletteResults" role="listbox" aria-label="搜索结果"></div>
     <div class="palette-foot">

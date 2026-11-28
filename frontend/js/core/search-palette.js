@@ -364,7 +364,10 @@ function idleHTML(){
         + '</button>';
     });
   }else{
-    html += '<div class="palette-empty">输入关键词，或先按类型 / 项目 / 状态收窄范围</div>';
+    /* 最近搜索为空但已有最近访问时，这块提示会像压在一段内容下面的空态，先不显示 */
+    if(!visits.length && !saved.length){
+      html += '<div class="palette-empty">输入关键词，或先按类型 / 项目 / 状态收窄范围</div>';
+    }
   }
   if(saved.length){
     html += '<div class="palette-saved-head"><span>保存的搜索</span><span>' + saved.length + '</span></div>';

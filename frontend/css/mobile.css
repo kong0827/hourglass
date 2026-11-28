@@ -109,6 +109,10 @@
 [data-layout="mobile"] .palette-foot,
 [data-layout="mobile"] .palette-input kbd{display:none !important;}
 [data-layout="mobile"] .palette-sheet{max-height:72vh;}
+/* 两列时最后一个下拉独占整行，避免右侧留半格空位 */
+[data-layout="mobile"] .pf-row-main{grid-template-columns:repeat(2,minmax(0,1fr));}
+[data-layout="mobile"] .pf-row-main > :last-child:nth-child(odd){grid-column:1 / -1;}
+[data-layout="mobile"] .palette-filters{padding:10px 12px;}
 
 /* 新建 → 右下 FAB */
 [data-layout="mobile"] #btnNew{
