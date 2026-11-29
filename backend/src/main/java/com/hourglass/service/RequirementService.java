@@ -64,6 +64,9 @@ public class RequirementService {
     private com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private com.hourglass.mapper.DemandWatchMapper demandWatchMapper;
+    /** 风险登记强归属项目：删项目时一并清理，避免风险列表留下打不开的项目引用 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
     /** 删项目时清掉邀请上对它的预分配 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.InviteProjectGrantMapper inviteGrantMapper;
@@ -556,6 +559,10 @@ public class RequirementService {
         attachmentService.deleteOrphanDemandCommentAttachments(workspaceId);
         demandWatchMapper.deleteByWorkspaceReq(workspaceId, id);
         demandMapper.deleteByReq(workspaceId, id);
+        /* 风险登记随项目一起清理：项目没了，风险列表不应再出现指向空项目的行 */
+        if (projectRiskMapper != null) {
+            projectRiskMapper.deleteByReq(workspaceId, id);
+        }
         projectAccess.clearProject(workspaceId, id);
         if (inviteGrantMapper != null) {
             inviteGrantMapper.deleteByProject(workspaceId, id);

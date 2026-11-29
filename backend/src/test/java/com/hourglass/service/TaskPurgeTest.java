@@ -24,6 +24,7 @@ import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -104,7 +105,8 @@ class TaskPurgeTest {
                 mock(com.hourglass.mapper.ProjectMilestoneMapper.class),
                 mock(com.hourglass.mapper.DeliveryNoteMapper.class), scopeLock,
                 mock(com.hourglass.mapper.NumberSeqMapper.class),
-                mock(com.hourglass.mapper.CaseSetMapper.class));
+                mock(com.hourglass.mapper.CaseSetMapper.class),
+                mock(com.hourglass.mapper.ProjectRiskMapper.class));
         TaskSupport support = new TaskSupport(taskMapper, tagMapper, mock(WorkspaceMetaCache.class));
         service = new TaskTrashService(taskMapper, support, cascade, mock(TimeLogService.class),
                 new TaskAuditLogger(logMapper, mock(RequirementMapper.class), mock(WorkspaceMetaCache.class),
@@ -141,6 +143,18 @@ class TaskPurgeTest {
 
         verify(taskMapper).softDelete("K1");
         verify(taskMapper).clearEpicChildren("W1", "K1");
+    }
+
+    @Test
+    void scheduledPurgeUsesConfiguredRetentionDays() {
+        ReflectionTestUtils.setField(service, "keepDays", 7);
+
+        service.scheduledPurge();
+
+        ArgumentCaptor<LocalDateTime> cutoff = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(taskMapper).selectPurgeable(cutoff.capture(), anyInt());
+        long days = java.time.temporal.ChronoUnit.DAYS.between(cutoff.getValue(), LocalDateTime.now());
+        assertEquals(7L, days);
     }
 
     @Test

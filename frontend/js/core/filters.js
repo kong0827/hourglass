@@ -90,7 +90,7 @@ function updateBrand(){
      版本详情 / 项目驾驶舱 / 发布工作台 / 交付报告 / 文档历史五个深页共用一套格式 */
   var CRUMB_OF = {
     project:    { group:"项目", view:"projects",     page:"驾驶舱" },
-    portfolio:  { group:"项目集", view:"portfolio",  page:"全部项目集" },
+    portfolio:  { group:"项目", view:"projects",    page:"组合概览" },
     version:    { group:"版本", view:"phase",        page:"详情" },
     release:    { group:"发布计划", view:"release",      page:"" },
     delivery:   { group:"版本", view:"phase",        page:"交付报告" },

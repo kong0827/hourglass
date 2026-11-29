@@ -1,6 +1,7 @@
 /* views/list · 列表视图 */
 
 import { API } from "../core/api.js";
+import { APP_LIMITS } from "../core/app-limits.js";
 import { $, listBulkBar } from "../core/dom.js";
 import { applyView, clearFilters, deleteView, openMobFilterSheet, promptSaveView, saveViewState, savedViewsFor, updateMobFilterSummary } from "../core/filters-ui.js";
 import { boardParams } from "../core/filters.js";
@@ -1309,7 +1310,7 @@ btnListBulk.addEventListener("click", function(){
   if(!ids.length) return;
   UI.showConfirm({
     title:"批量移入回收站",
-    msg:"将把选中的 <b>" + ids.length + "</b> 项工作项移入回收站（30 天内可恢复）。确定继续？",
+    msg:"将把选中的 <b>" + ids.length + "</b> 项工作项移入回收站（" + APP_LIMITS.trashRetainDays + " 天内可恢复）。确定继续？",
     okText:"移到回收站"
   }).then(function(ok){
     if(!ok) return;

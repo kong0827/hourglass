@@ -3,12 +3,16 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.common.TaskCalc;
+import com.hourglass.common.WorkCalendar;
 import com.hourglass.common.WorkTime;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.RoadmapEntry;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Category;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.ProjectMemberRole;
+import com.hourglass.entity.ProjectMilestone;
+import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TimeAgg;
@@ -16,6 +20,8 @@ import com.hourglass.entity.TimeLog;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.ProjectMemberRoleMapper;
+import com.hourglass.mapper.ProjectMilestoneMapper;
+import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
@@ -70,6 +76,9 @@ public class ManagerService {
     private static final int MAX_INVESTMENT_DAYS = 800;
     private static final int STAGNANT_DAYS = 7;
     private static final int RED_OVERDUE_PERCENT = 10;
+    /** 组合路线图默认看未来 8 周；上限 26 周，避免一次拉出整年版本 */
+    private static final int ROADMAP_WEEKS = 8;
+    private static final int ROADMAP_MAX_WEEKS = 26;
     private static final int PERCENT = 100;
     private static final int MAX_NUDGES = 100;
     /** 审计摘要里最多列出的任务名个数，其余用「等 N 个」收口 */
@@ -115,6 +124,13 @@ public class ManagerService {
     /** 个人计时上限与系统管理员标记：负载容量按各成员自己的设置折算；测试与旧调用方可不注入。 */
     @Autowired(required = false)
     private UserMapper userMapper;
+
+    /** 组合路线图：只读版本与里程碑，测试与旧调用方可不注入，缺省返回空时间线。 */
+    @Autowired(required = false)
+    private ProjectVersionMapper roadmapVersionMapper;
+
+    @Autowired(required = false)
+    private ProjectMilestoneMapper roadmapMilestoneMapper;
 
     @Autowired
     public ManagerService(TaskMapper taskMapper, RequirementMapper requirementMapper,
@@ -183,6 +199,102 @@ public class ManagerService {
         result.put("projects", projects);
         result.put("tasks", taskMaps(snapshot.tasks, reqNames));
         return result;
+    }
+
+    /**
+     * 组合路线图：当前空间可见项目在未来 N 周内要交付的版本与里程碑，按目标日排成一条时间线。
+     * 只读聚合：版本进度取关联工作项完成数，里程碑状态只区分「待达成 / 已逾期」，
+     * 自动达成与证据推导仍以里程碑详情为准，不在这里重算。
+     */
+    public Map<String, Object> roadmap(String workspaceId, String userId, Integer weeks) {
+        int span = weeks == null ? ROADMAP_WEEKS : Math.max(1, Math.min(weeks, ROADMAP_MAX_WEEKS));
+        LocalDate today = today();
+        LocalDate to = today.plusWeeks(span);
+        Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
+        Map<String, String> projectNames = new HashMap<String, String>();
+        for (Requirement requirement : emptyIfNull(requirementMapper.selectAll(workspaceId))) {
+            projectNames.put(requirement.getId(), requirement.getName());
+        }
+
+        List<RoadmapEntry> entries = new ArrayList<RoadmapEntry>();
+        if (roadmapVersionMapper != null) {
+            for (ProjectVersion version : emptyIfNull(roadmapVersionMapper.selectUpcomingForRoadmap(workspaceId, to))) {
+                if (hidden.contains(version.getReqId())) {
+                    continue;
+                }
+                RoadmapEntry entry = new RoadmapEntry();
+                entry.setType("version");
+                entry.setId(version.getId());
+                entry.setReqId(version.getReqId());
+                entry.setProjectName(projectNames.get(version.getReqId()));
+                entry.setTitle(version.getName());
+                entry.setStatus(version.getStatus());
+                entry.setStartDate(version.getStartDate());
+                entry.setTargetDate(version.getTargetDate());
+                int total = version.getTaskCount() == null ? 0 : version.getTaskCount();
+                int done = version.getDoneCount() == null ? 0 : version.getDoneCount();
+                entry.setProgressPct(percent(done, total));
+                entry.setKeyMilestone(Boolean.FALSE);
+                entry.setOverdue(version.getTargetDate() != null && version.getTargetDate().isBefore(today));
+                entries.add(entry);
+            }
+        }
+        if (roadmapMilestoneMapper != null) {
+            for (ProjectMilestone milestone : emptyIfNull(
+                    roadmapMilestoneMapper.selectUpcomingForRoadmap(workspaceId, to))) {
+                if (hidden.contains(milestone.getReqId())) {
+                    continue;
+                }
+                RoadmapEntry entry = new RoadmapEntry();
+                entry.setType("milestone");
+                entry.setId(milestone.getId());
+                entry.setReqId(milestone.getReqId());
+                entry.setProjectName(projectNames.get(milestone.getReqId()));
+                entry.setTitle(milestone.getName());
+                entry.setVersionId(milestone.getVersionId());
+                boolean overdue = milestone.getTargetDate() != null && milestone.getTargetDate().isBefore(today);
+                entry.setStatus(overdue ? "overdue" : "pending");
+                entry.setTargetDate(milestone.getTargetDate());
+                entry.setKeyMilestone(Boolean.TRUE.equals(milestone.getKeyMilestone()));
+                entry.setOverdue(overdue);
+                entries.add(entry);
+            }
+        }
+        Collections.sort(entries, new Comparator<RoadmapEntry>() {
+            @Override
+            public int compare(RoadmapEntry a, RoadmapEntry b) {
+                int byDate = compareDate(a.getTargetDate(), b.getTargetDate());
+                if (byDate != 0) {
+                    return byDate;
+                }
+                /* 同一目标日先版本后里程碑：版本是交付批次，里程碑挂在版本节点上 */
+                if (!a.getType().equals(b.getType())) {
+                    return "version".equals(a.getType()) ? -1 : 1;
+                }
+                return safe(a.getTitle()).compareTo(safe(b.getTitle()));
+            }
+        });
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("today", today);
+        result.put("from", today);
+        result.put("to", to);
+        result.put("weeks", span);
+        result.put("entries", entries);
+        return result;
+    }
+
+    private static int compareDate(LocalDate a, LocalDate b) {
+        if (a == null && b == null) {
+            return 0;
+        }
+        if (a == null) {
+            return 1;
+        }
+        if (b == null) {
+            return -1;
+        }
+        return a.compareTo(b);
     }
 
     public Map<String, Object> project(String workspaceId, String reqId, String userId) {
@@ -1135,6 +1247,7 @@ public class ManagerService {
         result.put("capacityMinutesPerDay", DAILY_CAPACITY_MINUTES);
         result.put("workdays", DEFAULT_WORKDAYS);
         result.put("maxWorkdays", Math.max(MIN_WORKDAYS, maxWorkdays));
+        result.put("calendarYears", WorkCalendar.coveredYears());
         result.put("weekStart", weekStart.toString());
         result.put("lastWeekStart", weekStart.minusWeeks(1).toString());
         if (range != null) {
@@ -1216,16 +1329,18 @@ public class ManagerService {
                     ? testTasksByMember.get(member.key) : Collections.<Task>emptyList();
             int testRemainingMinutes = testRemaining(testTasks);
             int remainingMinutes = remaining(member.tasks);
-            int workdays = workdays(latestDueFor(member.latestDue, testTasks), today);
-            int loadPct = loadPct(remainingMinutes + testRemainingMinutes,
-                    workdays * dailyCapacityMinutes(member.userId, users));
+            int loadRemainingMinutes = remainingMinutes + testRemainingMinutes;
+            CapacityPlan capacity = capacityPlan(latestDueFor(member.latestDue, testTasks), today,
+                    dailyCapacityMinutes(member.userId, users));
+            int loadPct = loadPct(loadRemainingMinutes, capacity.adjustedMinutes);
             if (loadPct > PERCENT) {
                 Map<String, Object> item = new LinkedHashMap<String, Object>();
                 item.put("key", member.key);
                 item.put("name", member.name);
                 item.put("loadPct", loadPct);
-                item.put("remainingMinutes", remainingMinutes + testRemainingMinutes);
+                item.put("remainingMinutes", loadRemainingMinutes);
                 item.put("testRemainingMinutes", testRemainingMinutes);
+                putCapacity(item, capacity, loadRemainingMinutes);
                 overloaded.add(item);
             }
         }
@@ -1453,18 +1568,20 @@ public class ManagerService {
                     ? testTasksByMember.get(member.key) : Collections.<Task>emptyList();
             int testRemainingMinutes = testRemaining(testTasks);
             int remainingMinutes = remaining(member.tasks);
-            int workdays = workdays(latestDueFor(member.latestDue, testTasks), today);
-            int loadPct = loadPct(remainingMinutes + testRemainingMinutes,
-                    workdays * dailyCapacityMinutes(member.userId, users));
+            int loadRemainingMinutes = remainingMinutes + testRemainingMinutes;
+            CapacityPlan capacity = capacityPlan(latestDueFor(member.latestDue, testTasks), today,
+                    dailyCapacityMinutes(member.userId, users));
+            int loadPct = loadPct(loadRemainingMinutes, capacity.adjustedMinutes);
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("key", member.key);
             item.put("name", member.name);
-            item.put("remainingMinutes", remainingMinutes + testRemainingMinutes);
+            item.put("remainingMinutes", loadRemainingMinutes);
             item.put("testRemainingMinutes", testRemainingMinutes);
             item.put("actualWeekMinutes", actualMinutes(member.userId, projectTaskIds, logs));
             item.put("taskCount", member.tasks.size());
             item.put("loadPct", loadPct);
             item.put("overloaded", loadPct > PERCENT);
+            putCapacity(item, capacity, loadRemainingMinutes);
             result.add(item);
         }
         return result;
@@ -1477,9 +1594,9 @@ public class ManagerService {
         int dailyCapacityMinutes = dailyCapacityMinutes(member.userId, users);
         int remainingMinutes = remaining(member.tasks);
         int testRemainingMinutes = testRemaining(testTasks);
-        int workdays = workdays(latestDueFor(member.latestDue, testTasks), today);
-        int capacityMinutes = workdays * dailyCapacityMinutes;
-        int loadPct = loadPct(remainingMinutes + testRemainingMinutes, capacityMinutes);
+        int loadRemainingMinutes = remainingMinutes + testRemainingMinutes;
+        CapacityPlan capacity = capacityPlan(latestDueFor(member.latestDue, testTasks), today, dailyCapacityMinutes);
+        int loadPct = loadPct(loadRemainingMinutes, capacity.adjustedMinutes);
         int weekMinutes = 0;
         int lastWeekMinutes = 0;
         int testWeekMinutes = 0;
@@ -1553,6 +1670,12 @@ public class ManagerService {
             item.put("taskCount", group.taskCount);
             item.put("testTaskCount", group.testTaskCount);
             item.put("testRemainingMinutes", group.testRemainingMinutes);
+            /* 跨项目拆分：sharePct 是“占他全部待完成的比例”，capacityPct 是“吃掉他调整后容量的比例”。
+               两者都只按剩余工时摊，不做资源预留；超过 100% 说明该项目单独就压满容量。 */
+            item.put("sharePct", loadRemainingMinutes > 0
+                    ? (int) Math.round(group.remainingMinutes * (double) PERCENT / loadRemainingMinutes) : 0);
+            item.put("capacityPct", capacity.adjustedMinutes > 0
+                    ? (int) Math.round(group.remainingMinutes * (double) PERCENT / capacity.adjustedMinutes) : 0);
             projects.add(item);
         }
 
@@ -1561,12 +1684,10 @@ public class ManagerService {
         result.put("name", member.name);
         result.put("remainingMinutes", remainingMinutes);
         result.put("testRemainingMinutes", testRemainingMinutes);
-        result.put("loadRemainingMinutes", remainingMinutes + testRemainingMinutes);
-        result.put("workdays", workdays);
-        result.put("capacityMinutes", capacityMinutes);
-        result.put("capacityMinutesPerDay", dailyCapacityMinutes);
+        result.put("loadRemainingMinutes", loadRemainingMinutes);
         result.put("loadPct", loadPct);
         result.put("overloaded", loadPct > PERCENT);
+        putCapacity(result, capacity, loadRemainingMinutes);
         result.put("weekMinutes", weekMinutes);
         result.put("lastWeekMinutes", lastWeekMinutes);
         result.put("testWaiting", testWaiting);
@@ -2769,29 +2890,58 @@ public class ManagerService {
         return result;
     }
 
-    /** 区间内的标准工作日数（周一~周五），负载容量按它折算 */
+    /** 区间内的真实工作日数（扣除法定节假日、计入调休上班日），负载容量与「区间已计」提示共用 */
     private int countWorkdays(LocalDate from, LocalDate to) {
-        int days = 0;
-        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
-            if (WorkTime.isWorkday(date)) {
-                days++;
-            }
-        }
-        return days;
+        return WorkCalendar.workdaysBetween(from, to);
     }
 
-    private int workdays(LocalDate latestDue, LocalDate today) {
-        if (latestDue == null) {
-            return DEFAULT_WORKDAYS;
+    /**
+     * 容量窗口与调整后的容量。
+     *
+     * <p>基准按周一至周五；调整后扣除窗口内的法定节假日、并计入调休上班日。
+     * 扣减原因按假期逐条返回，成员与项目视图直接展示，避免只看到一个变小的容量数。
+     */
+    private CapacityPlan capacityPlan(LocalDate latestDue, LocalDate today, int dailyMinutes) {
+        WorkCalendar.Window window = WorkCalendar.window(today, latestDue, DEFAULT_WORKDAYS, maxWorkdays);
+        CapacityPlan plan = new CapacityPlan();
+        plan.windowStart = window.from;
+        plan.windowEnd = window.to;
+        plan.baseWorkdays = window.baseWorkdays;
+        plan.workdays = window.workdays;
+        plan.holidayWorkdays = window.holidayWorkdays;
+        plan.makeupWorkdays = window.makeupWorkdays;
+        plan.dailyMinutes = dailyMinutes;
+        plan.baseMinutes = window.baseWorkdays * dailyMinutes;
+        plan.adjustedMinutes = window.workdays * dailyMinutes;
+        plan.adjustments = new ArrayList<Map<String, Object>>();
+        for (WorkCalendar.Adjustment adjustment : window.adjustments) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("type", adjustment.type);
+            row.put("name", adjustment.name);
+            row.put("from", adjustment.from.toString());
+            row.put("to", adjustment.to.toString());
+            row.put("workdays", adjustment.workdays);
+            row.put("minutes", adjustment.workdays * dailyMinutes
+                    * ("holiday".equals(adjustment.type) ? -1 : 1));
+            plan.adjustments.add(row);
         }
-        int cap = Math.max(MIN_WORKDAYS, maxWorkdays);
-        int days = 0;
-        for (LocalDate date = today; !date.isAfter(latestDue) && days < cap; date = date.plusDays(1)) {
-            if (WorkTime.isWorkday(date)) {
-                days++;
-            }
-        }
-        return Math.max(MIN_WORKDAYS, Math.min(cap, days));
+        return plan;
+    }
+
+    private void putCapacity(Map<String, Object> target, CapacityPlan plan, int loadRemainingMinutes) {
+        target.put("workdays", plan.workdays);
+        target.put("capacityMinutes", plan.adjustedMinutes);
+        target.put("capacityMinutesPerDay", plan.dailyMinutes);
+        target.put("baseWorkdays", plan.baseWorkdays);
+        target.put("baseCapacityMinutes", plan.baseMinutes);
+        target.put("holidayWorkdays", plan.holidayWorkdays);
+        target.put("holidayMinutes", plan.holidayWorkdays * plan.dailyMinutes);
+        target.put("makeupWorkdays", plan.makeupWorkdays);
+        target.put("makeupMinutes", plan.makeupWorkdays * plan.dailyMinutes);
+        target.put("capacityGapMinutes", plan.adjustedMinutes - loadRemainingMinutes);
+        target.put("capacityWindowStart", plan.windowStart.toString());
+        target.put("capacityWindowEnd", plan.windowEnd.toString());
+        target.put("capacityAdjustments", plan.adjustments);
     }
 
     private int loadPct(int remainingMinutes, int capacityMinutes) {
@@ -3345,5 +3495,19 @@ public class ManagerService {
         private int taskCount;
         private int testTaskCount;
         private int testRemainingMinutes;
+    }
+
+    /** 一次成员容量折算的结果；调整原因保留为可序列化的行，直接给前端做说明。 */
+    private static class CapacityPlan {
+        private LocalDate windowStart;
+        private LocalDate windowEnd;
+        private int baseWorkdays;
+        private int workdays;
+        private int holidayWorkdays;
+        private int makeupWorkdays;
+        private int dailyMinutes;
+        private int baseMinutes;
+        private int adjustedMinutes;
+        private List<Map<String, Object>> adjustments;
     }
 }

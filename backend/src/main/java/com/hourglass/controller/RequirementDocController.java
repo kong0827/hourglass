@@ -2,6 +2,7 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReqDocActivityView;
@@ -28,6 +29,7 @@ import com.hourglass.service.HtmlDocxService;
 import com.hourglass.service.RequirementDocService;
 import com.hourglass.service.RequirementDocTrashService;
 import com.hourglass.service.WorkspaceService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -66,6 +68,10 @@ public class RequirementDocController {
             Pattern.compile("src=\"(/api/attachments/([A-Za-z0-9_-]+)/download)\"");
     /** 单图内联上限：超过则保持原 src，导出时按 [alt] 占位 */
     private static final long EXPORT_IMG_MAX_BYTES = 20L * 1024 * 1024;
+
+    /** Word 导入与附件共用同一个单文件上限 */
+    @Value("${app.upload.max-bytes:" + AppLimits.UPLOAD_MAX_BYTES + "}")
+    private long maxUploadBytes = AppLimits.UPLOAD_MAX_BYTES;
 
     private final RequirementDocService docService;
     private final RequirementDocTrashService trashService;
@@ -231,8 +237,8 @@ public class RequirementDocController {
         if (file == null || file.isEmpty()) {
             return ApiResult.error(400, "请选择文件");
         }
-        if (file.getSize() > 10L * 1024 * 1024) {
-            return ApiResult.error(400, "文件不能超过 10MB");
+        if (file.getSize() > maxUploadBytes) {
+            return ApiResult.error(400, "文件不能超过 " + AppLimits.sizeLabel(maxUploadBytes));
         }
         String original = file.getOriginalFilename();
         String ext = null;

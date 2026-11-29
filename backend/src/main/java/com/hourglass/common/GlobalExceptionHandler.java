@@ -2,6 +2,7 @@ package com.hourglass.common;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
@@ -27,6 +28,10 @@ public class GlobalExceptionHandler {
 
     /** 业务失败的请求标记：由 ChangeBroadcastFilter 读取 */
     public static final String FAILED_ATTR = "hourglass.bizFailed";
+
+    /** multipart 上限提示与 AttachmentService 共用同一配置；初始值保证单测直接 new 时可用 */
+    @Value("${app.upload.max-bytes:" + AppLimits.UPLOAD_MAX_BYTES + "}")
+    private long maxUploadBytes = AppLimits.UPLOAD_MAX_BYTES;
 
     private static void markFailed(HttpServletRequest request) {
         if (request != null) {
@@ -87,7 +92,7 @@ public class GlobalExceptionHandler {
             org.springframework.web.multipart.MaxUploadSizeExceededException e, HttpServletRequest request) {
         markFailed(request);
         log.debug("上传文件超过大小上限：{} {}", method(request), uri(request));
-        return ResponseEntity.badRequest().body(ApiResult.error(400, "文件不能超过 10MB"));
+        return ResponseEntity.badRequest().body(ApiResult.error(400, "文件不能超过 " + AppLimits.sizeLabel(maxUploadBytes)));
     }
 
     @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)

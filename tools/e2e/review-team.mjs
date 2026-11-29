@@ -165,12 +165,12 @@ try {
   assert(team.brief.indexOf("团队新增") >= 0, "结论条显示团队汇总：" + team.brief.slice(0, 40) + "…");
   assert(team.members > 0, "成员表有数据（" + team.members + " 人）");
   assert(team.projects > 0, "项目推进表有数据（" + team.projects + " 个项目）");
-  assert(team.cards.indexOf("本周完成") >= 0 && team.cards.indexOf("本周发布") >= 0 && team.cards.indexOf("测试与质量") >= 0 && team.cards.indexOf("文档与知识") >= 0 && team.cards.indexOf("成员工作量") >= 0, "关键卡片齐全：" + team.cards.join(" / "));
+  assert(team.cards.indexOf("上周完成") >= 0 && team.cards.indexOf("上周发布") >= 0 && team.cards.indexOf("测试与质量") >= 0 && team.cards.indexOf("文档与知识") >= 0 && team.cards.indexOf("成员工作量") >= 0, "关键卡片齐全（周期用语跟随所选周）：" + team.cards.join(" / "));
   assert(team.copyHidden === false && team.copyLabel.indexOf("复制团队周报") === 0, "团队视图提供「复制团队周报」主操作");
   assert(team.aiHidden === true, "团队视图不显示个人 AI 周报入口");
   assert(/到期兑现\s*\d+\s*\/\s*\d+/.test(team.due) && team.dueBtns === 2, "统计脚注显示到期兑现：" + team.due.replace(/\s+/g, " ").slice(0, 40));
   assert(team.trendRows === 3 && team.sparks === 3 && team.trendHead.indexOf("近 4 周") >= 0, "近四周趋势三行带迷你折线：" + team.trendHead.slice(0, 30));
-  assert(team.idleCard.indexOf("本周无记录") >= 0, "需要关注含「本周无记录」卡片");
+  assert(team.idleCard.indexOf("上周无记录") >= 0, "需要关注含「上周无记录」卡片");
   assert(team.nextHead.indexOf("到期") > 0 && team.nextItems > 0, "需要关注列出" + team.nextHead.slice(0, 12) + "：" + team.nextItems + " 项");
   const report = await evaluate(`import('./js/views/review-team.js').then(m => m.currentTeamReportText())`);
   assert(typeof report === "string" && report.indexOf("团队周回顾") >= 0 && report.indexOf("近 4 周") >= 0 && report.indexOf("口径") >= 0,
@@ -265,7 +265,7 @@ try {
     b.click();
     return true;
   })()`);
-  assert(bigOpen, "工作项「本周新增」可点击");
+  assert(bigOpen, "工作项「上周新增」可点击");
   await waitFor("document.querySelector('#rvDetailDrawer.on #rvDetailBody .rv-sd-list, #rvDetailDrawer.on #rvDetailBody .rv-sd-note')", "明细打开", 15000);
   const detail = await evaluate(`(() => {
     const d = document.getElementById("rvDetailDrawer");
@@ -277,7 +277,7 @@ try {
              drawerW: d ? Math.round(d.getBoundingClientRect().width) : 0 };
   })()`);
   assert(detail.items > 0 && detail.expanded === "true", "明细在右侧抽屉打开：" + detail.items + " 条 · " + detail.text.slice(0, 40) + "…");
-  assert(detail.title.indexOf("本周新增") >= 0, "抽屉标题按口径命名：" + detail.title);
+  assert(detail.title.indexOf("上周新增") >= 0, "抽屉标题按口径与所选周命名：" + detail.title);
   assert(detail.cardTop === beforeOpen, "打开明细不推挤页面（统计卡 top " + beforeOpen + " → " + detail.cardTop + "）");
   await shot("team-detail-1440");
   /* 明细项点开真实工作项抽屉：工作项抽屉叠在明细抽屉之上，关闭后回到明细 */
@@ -344,11 +344,13 @@ try {
     roleHidden: document.getElementById("reviewRoleWrap").hidden,
     title: document.getElementById("reviewTitle").textContent.trim(),
     summary: (document.getElementById("summaryText") || {}).textContent || "",
+    doneTitle: (document.getElementById("donePanelTitle") || {}).textContent || "",
     copyHidden: document.getElementById("btnCopy").parentNode.hidden
   }))()`);
   assert(me.aria === "true" && me.teamAria === "false", "范围切换状态正确");
   assert(me.roleHidden === true, "个人口径隐藏角色筛选");
   assert(me.summary.length > 0, "个人自动总结有内容");
+  assert(me.doneTitle === "上周完成", "个人回顾完成区块标题随所选周：" + me.doneTitle);
   assert(me.copyHidden === false, "个人视图恢复「复制」菜单");
   await shot("me-1440");
 

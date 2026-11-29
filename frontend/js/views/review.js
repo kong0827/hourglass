@@ -539,6 +539,8 @@ function renderReview(d){
   $("weekLabel").textContent = fmtMD(parseDate(d.weekStart)) + " — " + fmtMD(parseDate(d.weekEnd));
   $("weekPrev").disabled = d.weekOffset <= -52;
   $("weekNext").disabled = d.weekOffset >= 0;
+  var weekWord = d.weekOffset === 0 ? "本周" : (d.weekOffset === -1 ? "上周" : "该周期");
+  if($("donePanelTitle")) $("donePanelTitle").textContent = weekWord + "完成";
   /* 折叠态用两行截断；连续 <br> 折叠成单行、且结尾不留 <br>，否则 clamp 的省略号会单独占一行 */
   $("summaryText").innerHTML = buildSummary(d).replace(/(<br\s*\/?>)+$/, "").replace(/(?:<br\s*\/?>){2,}/g, "<br>");
 
@@ -569,7 +571,6 @@ function renderReview(d){
   /* N-5：工时区；个人回顾只展示「我的」本周计时（累计工时在分析页） */
   if(reviewHoursEl){
     var w = d.workMinutes || {};
-    var weekWord = d.weekOffset === 0 ? "本周" : (d.weekOffset === -1 ? "上周" : "该周期");
     if($("reviewHoursScope")) $("reviewHoursScope").textContent = weekWord + " · 我的";
     (function(){
       /* 周期与范围已写在面板右上（#reviewHoursScope），卡内只标指标名，避免同一口径出现两遍 */
@@ -686,8 +687,9 @@ function copyReviewPlain(){
   if(!d){ toast("回顾还没加载完成", "warn"); return; }
   var progTasks = d.progressTasks || [];
   var doneTasks = d.completed || [];
-  /* 复制口径与页面一致：先「进行中」（已开工未完成），再「本周完成」。
-     不再叫「完成明细」—— 页面上的区块也叫「本周完成」。 */
+  /* 复制口径与页面一致：先「进行中」（已开工未完成），再「本周 / 上周 / 该周期完成」，
+     标题随所选周变化，与页面区块一致。 */
+  var weekWord = d.weekOffset === 0 ? "本周" : (d.weekOffset === -1 ? "上周" : "该周期");
   var text = "沙漏 · " + (d.reqName ? "项目「" + d.reqName + "」· " : "") + (d.label || "") + "工作回顾（" + d.weekStart + " — " + d.weekEnd + "）\n\n"
     + summaryPlain(d) + "\n\n"
     + "进行中（" + progTasks.length + " 项）：\n"
@@ -696,11 +698,11 @@ function copyReviewPlain(){
         return "· " + colName(t.boardColumn) + "　" + t.title + "　" + progressOf(t) + "%"
           + (rn ? "（" + rn + "）" : "") + (t.note ? "　备注：" + t.note : "");
       }).join("\n") : "（当前没有进行中的工作项）")
-    + "\n\n本周完成（" + doneTasks.length + " 项）：\n"
+    + "\n\n" + weekWord + "完成（" + doneTasks.length + " 项）：\n"
     + (doneTasks.length ? doneTasks.map(function(t){
         return "· [" + t.priority + "][" + catNameById(t.categoryId) + "] " + t.title + " — " + t.owner
           + (t.completedAt ? "（" + fmtMinute(t.completedAt) + "）" : "（完成时间未记录）");
-      }).join("\n") : "（本周没有完成的工作项）");
+      }).join("\n") : "（" + weekWord + "没有完成的工作项）");
   copyToClipboard(text, "已复制本周总结", "复制失败，请手动选择文本");
 }
 function copyReviewAi(){

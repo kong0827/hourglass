@@ -128,7 +128,7 @@ sudo chmod 600 /etc/hourglass.env
 > 说明：`AUTH_USER/AUTH_PASSWORD` 仅用于**首次启动引导创建管理员**（库中已有用户后不再读取）；后续账号由平台管理员在「设置 → 平台 → 账号管理」创建下发，不开放注册。每个账号自动有个人空间；可另建共享空间，成员通过邀请链接加入（按登录名直接加人仅平台管理员可用，普通空间主请使用邀请链接）。
 > **值的写法（systemd 解析，和 shell 不同）**：每行的说明必须单独一行用 `#` 开头，**不要写在值后面**（行尾的 `#` 及其后内容会整个算进变量值里）；含 `$`、空格等特殊字符的值建议用单引号包裹（如 `AUTH_PASSWORD='$2y$10$...'`），引号会被剥掉、值保持不变。应用侧仅接受完整 60 位 bcrypt 格式，格式不符时按普通明文处理。
 
-自动部署要求 `/etc/hourglass.env` 显式设置经核实的 `DB_NAME`，不能依赖应用的默认库名。其余可选项（有默认值）：`DB_HOST`（默认 127.0.0.1）、`DB_USER`（默认 hourglass）、`SERVER_PORT`（默认 8080）、`BIND_ADDR`（默认 127.0.0.1）、`ATTACH_DIR`（附件目录，默认 `/opt/hourglass/data/attachments`，需确保 hourglass 用户可写）。
+自动部署要求 `/etc/hourglass.env` 显式设置经核实的 `DB_NAME`，不能依赖应用的默认库名。其余可选项（有默认值）：`DB_HOST`（默认 127.0.0.1）、`DB_USER`（默认 hourglass）、`SERVER_PORT`（默认 8080）、`BIND_ADDR`（默认 127.0.0.1）、`ATTACH_DIR`（附件目录，默认 `/opt/hourglass/data/attachments`，需确保 hourglass 用户可写）、`UPLOAD_MAX_BYTES`（附件单文件上限，默认 10MB）、`UPLOAD_MAX_REQUEST_BYTES`（整个上传请求上限，默认 12MB；单文件调到 12MB 以上须同步调大）、`UPLOAD_ALLOWED_EXT`（允许的扩展名）、`UPLOAD_MAX_FILES` / `UPLOAD_COMMENT_MAX_FILES`（一次选择数量，默认 20 / 5）、`TRASH_RETAIN_DAYS`（工作项与文档回收站保留天数，默认 30）、`WECOM_MSG_RETAIN_DAYS`（企微消息日志保留天数，默认 30）。
 
 **提醒推送渠道**（可选）：`NOTIFY_TYPE=webhook|serverchan|pushplus`（默认 webhook），`NOTIFY_TOKEN`（pushplus 的 token）。推送 webhook 已改为**按空间配置**（页面「空间设置」里填写，由空间主维护），环境变量里不再需要 `NOTIFY_WEBHOOK`；渠道说明见第 9 节。
 

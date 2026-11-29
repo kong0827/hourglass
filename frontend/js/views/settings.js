@@ -1,6 +1,7 @@
 /* views/settings · 设置（空间 / 工作流 / 数据 / 活动 / 账号） */
 
 import { API } from "../core/api.js";
+import { APP_LIMITS } from "../core/app-limits.js";
 import { invalidateRules, loadRules } from "../core/transitions.js";
 import { loadCategories, loadWorkspaces } from "../core/app.js";
 import { attachCombo } from "../core/combo.js";
@@ -36,15 +37,16 @@ function loadTrash(opts){
   });
 }
 function remainingDays(deletedAt){
-  if(!deletedAt) return 30;
+  var total = APP_LIMITS.trashRetainDays;
+  if(!deletedAt) return total;
   var d = new Date(deletedAt);
-  if(isNaN(d.getTime())) return 30;
-  return Math.max(0, 30 - dayDiff(rt.TODAY, startOfDay(d)));
+  if(isNaN(d.getTime())) return total;
+  return Math.max(0, total - dayDiff(rt.TODAY, startOfDay(d)));
 }
 function renderTrash(list){
   if(!list || !list.length){
     trashList.innerHTML = UI.emptyState({
-      icon:"trash", title:"回收站是空的", text:"删除的工作项会在这里保留 30 天，之后自动清理。"
+      icon:"trash", title:"回收站是空的", text:"删除的工作项会在这里保留 " + APP_LIMITS.trashRetainDays + " 天，之后自动清理。"
     });
     return;
   }
@@ -53,7 +55,7 @@ function renderTrash(list){
   var html = "";
   if(soon.length){
     html += '<div class="trash-warn">' + icon("alert", 14) +
-      '<span>' + soon.length + ' 项将在 3 天内被自动清理（保留 30 天后不可恢复），需要的话请先恢复。</span></div>';
+      '<span>' + soon.length + ' 项将在 3 天内被自动清理（保留 ' + APP_LIMITS.trashRetainDays + ' 天后不可恢复），需要的话请先恢复。</span></div>';
   }
   var canPurge = !!(rt.currentWs && rt.currentWs.myRole === "owner");
   html += list.map(function(t){

@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
 import com.hourglass.entity.Attachment;
@@ -31,19 +32,19 @@ import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Service
 public class AttachmentService {
 
     private static final Logger log = LoggerFactory.getLogger(AttachmentService.class);
-    private static final Set<String> ALLOWED_EXT = new HashSet<String>(
-            Arrays.asList("jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "md", "html", "htm",
-                    "zip", "xlsx", "doc", "docx", "xls", "ppt", "pptx"));
+
+    /** 上传口径：默认值与 application.yml 的 app.upload.* 保持一致；字段初始值保证单测直接 new 时可用 */
+    @Value("${app.upload.max-bytes:" + AppLimits.UPLOAD_MAX_BYTES + "}")
+    private long maxUploadBytes = AppLimits.UPLOAD_MAX_BYTES;
+    @Value("${app.upload.allowed-ext:" + AppLimits.UPLOAD_ALLOWED_EXT + "}")
+    private String allowedExtCsv = AppLimits.UPLOAD_ALLOWED_EXT;
 
     /** 附件目标类型（sql/24 泛化）：任务 / 需求池需求 / 用例执行记录（失败证据）/ 任务评论 / 需求评论 / 需求文档 */
     public static final String KIND_TASK = "task";
@@ -188,8 +189,8 @@ public class AttachmentService {
         if (file == null || file.isEmpty()) {
             throw AppException.badRequest("请选择文件");
         }
-        if (file.getSize() > 10L * 1024 * 1024) {
-            throw AppException.badRequest("文件不能超过 10MB");
+        if (file.getSize() > maxUploadBytes) {
+            throw AppException.badRequest("文件不能超过 " + AppLimits.sizeLabel(maxUploadBytes));
         }
         String original = Texts.trimToNull(file.getOriginalFilename());
         if (original == null) {
@@ -197,7 +198,7 @@ public class AttachmentService {
         }
         original = Texts.cut(original.replaceAll("[\\\\/]+", "_"), 120);
         String ext = extOf(original);
-        if (ext == null || !ALLOWED_EXT.contains(ext)) {
+        if (ext == null || !AppLimits.parseExt(allowedExtCsv).contains(ext)) {
             throw AppException.badRequest("不支持的文件类型：" + (ext == null ? "未知" : ext));
         }
 
@@ -328,8 +329,8 @@ public class AttachmentService {
         if (file == null || file.isEmpty()) {
             throw AppException.badRequest("文件内容为空");
         }
-        if (file.getSize() > 10L * 1024 * 1024) {
-            throw AppException.badRequest("文件不能超过 10MB");
+        if (file.getSize() > maxUploadBytes) {
+            throw AppException.badRequest("文件不能超过 " + AppLimits.sizeLabel(maxUploadBytes));
         }
         String oldExt = extOf(a.getFilename());
         String newExt = file.getOriginalFilename() == null ? null : extOf(file.getOriginalFilename());

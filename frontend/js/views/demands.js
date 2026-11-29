@@ -4,7 +4,8 @@ import { API } from "../core/api.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { loadCategories } from "../core/app.js";
 import { openAttPreview, previewable, kindOf } from "../core/att-preview.js";
-import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment, ACCEPT } from "../core/attach-kit.js";
+import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment } from "../core/attach-kit.js";
+import { attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
 import { $ } from "../core/dom.js";
 import { openDateAt } from "../core/date-picker.js";
 import { loadViews, pruneUnknownCats, savedViewsFor } from "../core/filters-ui.js";
@@ -4351,7 +4352,7 @@ function loadDemandAttachments(layer, id, writable){
     box.__attList = list || [];
     setDemandRelCount(layer, "atts", box.__attList.length);
     if(!box.__attList.length){
-      box.innerHTML = '<div class="attach-empty">暂无附件（图片、PDF、Office、txt、md、zip，单个 ≤10MB）</div>';
+      box.innerHTML = '<div class="attach-empty">暂无附件（图片、PDF、Office、txt、md、zip，单个 ≤' + maxSizeLabel() + '）</div>';
       return;
     }
     box.innerHTML = box.__attList.map(function(a){
@@ -6203,7 +6204,7 @@ function renderDemandDetail(d, opts){
           + '<div class="comment-attach-chips" id="demOvCommentFiles" hidden></div>'
           + '<div class="reqdoc-comment-actions">'
           +   '<span class="dem-comment-actions-l">'
-          +     '<input type="file" id="demOvCommentFile" class="dem-comment-file" multiple accept="' + ACCEPT + '">'
+          +     '<input type="file" id="demOvCommentFile" class="dem-comment-file" multiple accept="' + attachmentAccept() + '">'
           +     '<button class="btn sm soft" type="button" data-dem-attach="ov" title="添加附件；截图也可以直接粘贴">'
           +       '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 6.4 7.2 11.8a2.2 2.2 0 0 0 3.1 3.1l5.4-5.4a3.8 3.8 0 0 0-5.4-5.4L4.8 9.6a5.4 5.4 0 0 0 7.6 7.6l3.4-3.4"/></svg>'
           +       ' 附件 / 截图</button>'
@@ -6231,13 +6232,13 @@ function renderDemandDetail(d, opts){
     +         '<button class="btn sm add" type="button" data-dem-doc-link>' + icon("plus", 13) + ' 关联文档</button></div>' : '')
     +     '</section>'
     +     '<section class="read-card">'
-    +       '<div class="read-card-head"><h3>附件</h3><span class="foot-note">≤10MB</span></div>'
+    +       '<div class="read-card-head"><h3>附件</h3><span class="foot-note">≤' + maxSizeLabel() + '</span></div>'
     +       '<div class="attach-list" id="demAtts"><div class="attach-empty">加载中…</div></div>'
     +       (writable ? '<div class="att-kit compact" style="margin-top:8px">'
     +         '<div class="att-drop" tabindex="0" role="button" aria-label="选择或拖入文件" data-dem-attdrop>'
     +         '<span class="att-drop-ico">' + icon("upload", 16) + '</span>'
     +         '<span class="att-drop-text"><b>点击选择</b>，或将文件拖到这里，也可粘贴截图</span>'
-    +         '<input type="file" id="demAttFile" class="att-drop-input" multiple accept="' + ACCEPT + '" tabindex="-1" aria-hidden="true">'
+    +         '<input type="file" id="demAttFile" class="att-drop-input" multiple accept="' + attachmentAccept() + '" tabindex="-1" aria-hidden="true">'
     +         '</div></div>' : '')
     +     '</section>'
     +     '<section class="read-card">'
@@ -6264,7 +6265,7 @@ function renderDemandDetail(d, opts){
         +   '<div class="comment-attach-chips" id="demCommentFiles" hidden></div>'
         +   '<div class="reqdoc-comment-actions">'
         +     '<span class="dem-comment-actions-l">'
-        +       '<input type="file" id="demCommentFile" class="dem-comment-file" multiple accept="' + ACCEPT + '">'
+        +       '<input type="file" id="demCommentFile" class="dem-comment-file" multiple accept="' + attachmentAccept() + '">'
         +       '<button class="btn sm soft" type="button" data-dem-attach="tab" title="添加附件；截图也可以直接粘贴">'
         +         '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 6.4 7.2 11.8a2.2 2.2 0 0 0 3.1 3.1l5.4-5.4a3.8 3.8 0 0 0-5.4-5.4L4.8 9.6a5.4 5.4 0 0 0 7.6 7.6l3.4-3.4"/></svg>'
         +         ' 附件 / 截图</button>'

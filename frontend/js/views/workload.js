@@ -27,9 +27,11 @@ registerHelp({
   "workload.load": {
     title:"负载",
     rows:[
-      ["怎么算", "（开发待完成 + 测试待完成）÷（容量窗口工作日 × 每日容量），四舍五入到整数百分比；每日容量取各成员自己的计时设置（每天最多计入几小时），未设置按 8h。", "ok"],
+      ["怎么算", "（开发待完成 + 测试待完成）÷（调整后容量）。调整后容量 = 容量窗口内的真实工作日 × 每日容量；真实工作日按周一至周五扣除法定节假日，并把调休上班日算回来。每日容量取各成员自己的计时设置（每天最多计入几小时），未设置按 8h。", "ok"],
+      ["调整后容量", "页面同时给出「基准容量」（只按周一至周五）和「调整后容量」（扣除法定节假日、计入调休上班日）。两者不同时，成员卡片、工作台与项目成员表会列出具体假期和调休日，避免容量变小却看不到原因。", "info"],
+      ["缺口 / 余量", "缺口 = 待完成 − 调整后容量，表示到截止日前还差多少工时；余量 = 调整后容量 − 待完成，表示还有多少可排。负数是缺口，正数是余量。", "warn"],
       ["测试待完成", "测试负责人名下的待测试 / 测试中工作项，按 max(0, 测试预估 − 测试窗口内已计工时) 计算；没填测试预估按 0 计。测试窗口从开始测试到测试结束，进行中的一轮暂不结算。", "info"],
-      ["容量窗口", "从今天到该成员未完成工作项（含待测试 / 测试中）的最晚截止日，只数工作日；没有截止日按 5 天，至少 1 天、最多按一个月（默认 22 个工作日，可在配置文件调整）算。窗口只折算容量，不代表工作项必须在该截止日前做完。", "info"],
+      ["容量窗口", "从今天到该成员未完成工作项（含待测试 / 测试中）的最晚截止日，按真实工作日数；没有截止日按 5 个真实工作日，至少 1 天、最多按一个月（默认 22 个工作日，可在配置文件调整）算。窗口只折算容量，不代表工作项必须在该截止日前做完。", "info"],
       ["状态阈值", "大于 100% 为超载；85%–100% 为接近满载；低于 85% 为正常；没有在手工作项时为空闲。", "warn"],
       ["已计工时", "按计时开始日期落在所选工时区间统计；本周口径换周即清零，和负载不是同一个窗口。", "mute"],
       ["工时区间", "顶部可选本周、上周、近30天、本月；区间只改变工时统计，负载与容量仍按待完成预估和截止日计算。", "info"]
@@ -266,6 +268,45 @@ function loadRemainingOf(m){
   if(m && m.loadRemainingMinutes != null) return Number(m.loadRemainingMinutes) || 0;
   return (Number(m && m.remainingMinutes) || 0) + (Number(m && m.testRemainingMinutes) || 0);
 }
+/* 调整后容量：后端已按真实工作日（扣法定节假日、计调休上班日）折算；旧后端回退到 capacityMinutes */
+function capacityOf(m){ return Number(m && m.capacityMinutes) || 0; }
+function baseCapacityOf(m){ return m && m.baseCapacityMinutes != null ? Number(m.baseCapacityMinutes) || 0 : capacityOf(m); }
+function capacityGapOf(m){
+  if(m && m.capacityGapMinutes != null) return Number(m.capacityGapMinutes) || 0;
+  return capacityOf(m) - loadRemainingOf(m);
+}
+function gapText(gap){
+  if(gap < 0) return '缺口 ' + fmtHours(-gap);
+  if(gap > 0) return '余量 ' + fmtHours(gap);
+  return '刚好持平';
+}
+function gapTone(gap){ return gap < 0 ? "over" : (gap === 0 ? "warn" : "ok"); }
+function adjustmentText(m){
+  var list = (m && m.capacityAdjustments) || [];
+  return list.map(function(a){
+    var span = a.from === a.to ? fmtDate(a.from) : fmtDate(a.from) + "~" + fmtDate(a.to);
+    var minutes = Number(a.minutes) || 0;
+    if(a.type === "holiday") return a.name + " " + span + " −" + fmtHours(Math.abs(minutes));
+    return span + " " + (a.name || "调休上班") + " +" + fmtHours(minutes);
+  }).join("；");
+}
+/* 成员 / 项目视图共用的容量说明：基准、调整后与逐条扣减原因 */
+function capacityReason(m){
+  var parts = ['基准 ' + fmtHours(baseCapacityOf(m)) + '（' + (Number(m && m.baseWorkdays) || 0) + ' 个工作日）'];
+  if(capacityOf(m) !== baseCapacityOf(m)){
+    parts.push('调整后 ' + fmtHours(capacityOf(m)) + '（' + (Number(m && m.workdays) || 0) + ' 个真实工作日）');
+  }
+  var adjust = adjustmentText(m);
+  if(adjust) parts.push('扣减 / 补回：' + adjust);
+  if(m && m.capacityWindowStart && m.capacityWindowEnd){
+    parts.push('容量窗口 ' + fmtDate(m.capacityWindowStart) + "~" + fmtDate(m.capacityWindowEnd));
+  }
+  return parts.join("；");
+}
+function capacityLineHTML(m){
+  return '待完成 ' + fmtHours(loadRemainingOf(m)) + ' / 调整后容量 ' + fmtHours(capacityOf(m))
+    + ' <span class="mini-tag ' + gapTone(capacityGapOf(m)) + '">' + esc(gapText(capacityGapOf(m))) + '</span>';
+}
 function periodMinutes(m){
   if(period === "week") return Number(m.weekMinutes) || 0;
   if(period === "last") return Number(m.lastWeekMinutes) || 0;
@@ -457,7 +498,7 @@ function memberCardHTML(mv, scope){
     + memberStatusTag(mv.status) + '</div>'
     + '<div class="member-card-roles">' + memberRoleTagsHtml(roles, 3) + '</div>'
     + '<div class="member-loadline"><span class="caliber-label">总负载' + caliberMarkHTML("workload.load", false, "查看「负载」口径") + '</span>'
-    + loadBarHTML(m.loadPct) + '<span' + (m.testRemainingMinutes ? ' title="' + esc('开发待完成 ' + fmtHours(m.remainingMinutes) + ' · 测试待完成 ' + fmtHours(m.testRemainingMinutes)) + '"' : '') + '>待完成 ' + fmtHours(loadRemainingOf(m)) + ' / 容量 ' + fmtHours(m.capacityMinutes) + '</span></div>'
+    + loadBarHTML(m.loadPct) + '<span title="' + esc(capacityReason(m)) + '">' + capacityLineHTML(m) + '</span></div>'
     + '<div class="member-card-stats">'
     + statHTML("进行中", counts.doing)
     + statHTML("待处理", counts.backlog)
@@ -475,8 +516,10 @@ function memberCardHTML(mv, scope){
     + '<div class="member-card-projects">' + (projects.length
         ? projects.map(function(p){
             var setName = p.reqId ? setNameById(reqSetId(p.reqId)) : "";
+            var capPct = capacityOf(m) > 0 ? Math.round((Number(p.remainingMinutes) || 0) / capacityOf(m) * 100) : 0;
+            var tip = [setName ? "项目集 " + setName + " › " + p.name : p.name, "占其调整后容量 " + capPct + "%"].join(" · ");
             return '<span class="wl-proj-chip' + (scope && (scope.reqId || "") === (p.reqId || "") ? ' on' : '') + '"'
-              + (setName ? ' title="' + esc("项目集 " + setName + " › " + p.name) + '"' : '')
+              + ' title="' + esc(tip) + '"'
               + '><b>' + esc(p.name) + '</b><i>' + fmtHours(p.remainingMinutes) + '</i></span>';
           }).join("")
           + (mv.projects.length > projects.length ? '<span class="wl-proj-more">+' + (mv.projects.length - projects.length) + ' 个项目</span>' : '')
@@ -501,7 +544,7 @@ function memberTableRowsHTML(views){
       + '<td><div class="wl-week-who"><button class="manager-person manager-cell-link" type="button" data-member-open="' + esc(m.key) + '" title="打开成员工作台">'
       + avatarHTML(m.name, "sm") + '<b>' + esc(m.name) + '</b></button></div>'
       + '<span class="wl-week-company">' + esc(m.companyName || "未设公司") + ' · ' + esc(roleText) + '</span></td>'
-      + '<td><div class="wl-loadcell">' + loadBarHTML(m.loadPct) + '<span class="foot-note">待完成 ' + fmtHours(loadRemainingOf(m)) + ' / 容量 ' + fmtHours(m.capacityMinutes) + '</span></div></td>'
+      + '<td><div class="wl-loadcell">' + loadBarHTML(m.loadPct) + '<span class="foot-note" title="' + esc(capacityReason(m)) + '">' + capacityLineHTML(m) + '</span></div></td>'
       + '<td class="num"><b>' + fmtHours(loadRemainingOf(m)) + '</b></td>'
       + '<td class="num">' + fmtHours(periodMinutes(m)) + '</td>'
       + '<td><span class="tag tag-ghost">进行中 ' + mv.counts.doing + '</span> ' + (mv.counts.overdue
@@ -627,10 +670,21 @@ function memberKpisHTML(mv){
   var m = mv.m;
   return '<div class="member-sheet-kpis">'
     + '<div class="member-sheet-kpi"><i>未完成工作项</i><b>' + (m.tasks || []).length + ' 项</b></div>'
-    + '<div class="member-sheet-kpi"><i class="caliber-label">待完成预估' + caliberMarkHTML("workload.remaining", false, "查看「待完成预估」口径") + '</i><b>' + fmtHours(loadRemainingOf(m)) + '</b><span>' + (m.testRemainingMinutes ? '含测试 ' + fmtHours(m.testRemainingMinutes) + ' · ' : '') + '按 ' + (m.workdays || 0) + ' 个工作日容量计</span></div>'
+    + '<div class="member-sheet-kpi"><i class="caliber-label">待完成预估' + caliberMarkHTML("workload.remaining", false, "查看「待完成预估」口径") + '</i><b>' + fmtHours(loadRemainingOf(m)) + '</b><span>' + (m.testRemainingMinutes ? '含测试 ' + fmtHours(m.testRemainingMinutes) + ' · ' : '') + '按 ' + (m.workdays || 0) + ' 个真实工作日容量计</span></div>'
     + '<div class="member-sheet-kpi"><i>' + esc(periodLabel()) + '已计</i><b>' + fmtHours(periodMinutes(m)) + '</b><span>' + esc(periodHint(m)) + '</span></div>'
-    + '<div class="member-sheet-kpi"><i class="caliber-label">负载' + caliberMarkHTML("workload.load", false, "查看「负载」口径") + '</i><b>' + (Number(m.loadPct) || 0) + '%</b><span>容量 ' + fmtHours(m.capacityMinutes) + (perDaySuffix(m)) + '</span></div>'
-    + '</div>';
+    + '<div class="member-sheet-kpi"><i class="caliber-label">负载' + caliberMarkHTML("workload.load", false, "查看「负载」口径") + '</i><b>' + (Number(m.loadPct) || 0) + '%</b><span title="' + esc(capacityReason(m)) + '">调整后容量 ' + fmtHours(capacityOf(m)) + ' · ' + esc(gapText(capacityGapOf(m))) + (perDaySuffix(m)) + '</span></div>'
+    + '</div>'
+    + capacityNoteHTML(m);
+}
+/* 成员工作台单独一行说明容量为什么被扣：基准、真实工作日、逐条假期与调休 */
+function capacityNoteHTML(m){
+  var adjust = adjustmentText(m);
+  return '<p class="member-state-note member-capacity-note"><b>调整后容量 ' + fmtHours(capacityOf(m)) + '</b>'
+    + ' · 基准 ' + fmtHours(baseCapacityOf(m)) + '（' + (Number(m.baseWorkdays) || 0) + ' 个工作日）'
+    + (adjust ? ' · 扣减 / 补回：' + esc(adjust) : ' · 窗口内无法定节假日扣减')
+    + ' · ' + esc(gapText(capacityGapOf(m)))
+    + (m.capacityWindowEnd ? ' · 窗口至 ' + esc(fmtDate(m.capacityWindowEnd)) : '')
+    + '</p>';
 }
 function statePanelHTML(mv){
   var c = mv.counts;
@@ -660,19 +714,22 @@ function stateTileHTML(label, value, tone){
 function projectKey(reqId){ return reqId || "__none__"; }
 function projectsPanelHTML(mv){
   var total = loadRemainingOf(mv.m);
+  var capacity = capacityOf(mv.m);
   var body = mv.projects.length ? mv.projects.map(function(p){
     var pct = total ? Math.round((Number(p.remainingMinutes) || 0) / total * 100) : 0;
+    var capPct = capacity ? Math.round((Number(p.remainingMinutes) || 0) / capacity * 100) : 0;
     var roles = memberRoleTagsHtml(p.roleTitles && p.roleTitles.length ? p.roleTitles : memberRoleTitles(p), 2);
     return '<tr class="member-proj-row' + (memberUi.projectId === projectKey(p.reqId) ? ' on' : '') + '" data-member-project="' + esc(projectKey(p.reqId)) + '" tabindex="0" title="筛选该项目下的工作项">'
       + '<td><b class="manager-drill-title">' + esc(p.name) + '</b><div class="manager-member-labels">' + roles + '</div></td>'
       + '<td class="num">' + (p.taskCount || 0) + (p.testTaskCount ? ' <span class="roster-empty">+' + p.testTaskCount + ' 测试</span>' : '') + '</td>'
       + '<td class="num"' + (p.testRemainingMinutes ? ' title="' + esc('含测试待完成 ' + fmtHours(p.testRemainingMinutes)) + '"' : '') + '>' + fmtHours(p.remainingMinutes) + '</td>'
       + '<td><div class="member-share"><span class="progress"><i style="width:' + pct + '%"></i></span><b>' + pct + '%</b></div></td>'
+      + '<td class="num" title="' + esc('该项目单独占用其调整后容量的 ' + capPct + '%') + '"><b>' + capPct + '%</b></td>'
       + '</tr>';
-  }).join("") : '<tr><td colspan="4" class="manager-empty-cell">该成员暂无参与项目</td></tr>';
-  return '<div class="manager-panel-head"><b>参与项目</b><span>' + mv.projects.length + ' 个</span></div>'
+  }).join("") : '<tr><td colspan="5" class="manager-empty-cell">该成员暂无参与项目</td></tr>';
+  return '<div class="manager-panel-head"><b>参与项目</b><span>' + mv.projects.length + ' 个 · 按剩余工时拆分，不做资源预留</span></div>'
     + '<div class="tbl-wrap"><table class="manager-tbl member-drill-tbl"><thead><tr>'
-    + '<th>项目 / 我的角色</th><th class="num">未完成</th><th class="num">待完成</th><th>占比</th>'
+    + '<th>项目 / 我的角色</th><th class="num">未完成</th><th class="num">待完成</th><th>占其负载</th><th class="num">占其容量</th>'
     + '</tr></thead><tbody>' + body + '</tbody></table></div>';
 }
 function tasksForProject(m, key){
@@ -910,16 +967,23 @@ function exportWorkloadScope(){
   var range = periodRange(period);
   var rows = [["成员负载", workloadScopeText(cache)], ["统计日期", todayIso(), "工时区间", periodLabel(), range.from + " ~ " + range.to],
     ["本周开始", cache.weekStart || ""], [],
-    ["成员","状态","公司","空间默认岗位","项目角色（主+兼岗）","未完成工作项","逾期","阻塞","待完成预估(h)","测试待完成(h)","容量(h)","负载","本周工时(h)","上周工时(h)","区间工时(h)"].concat(WEEK_DAY_NAMES.map(function(d){ return d + "(h)"; }))];
+    ["成员","状态","公司","空间默认岗位","项目角色（主+兼岗）","未完成工作项","逾期","阻塞","待完成预估(h)","测试待完成(h)","基准容量(h)","调整后容量(h)","缺口/余量(h)","容量扣减","负载","本周工时(h)","上周工时(h)","区间工时(h)"].concat(WEEK_DAY_NAMES.map(function(d){ return d + "(h)"; }))];
   var members = cache.members || [];
   members.forEach(function(m){
     var counts = taskCounts(m.tasks);
     rows.push([m.name,STATUS_META[memberStatus(m, counts)].label,m.companyName || "未设公司",m.jobTitle || "",(Array.isArray(m.roleTitles) ? m.roleTitles : memberRoleTitles(m)).join(" / "),counts.open,counts.overdue,counts.blocked,
-      (Number(m.remainingMinutes) || 0) / 60,(Number(m.testRemainingMinutes) || 0) / 60,(Number(m.capacityMinutes) || 0) / 60,(m.loadPct || 0) + "%",(Number(m.weekMinutes) || 0) / 60,(Number(m.lastWeekMinutes) || 0) / 60,periodMinutes(m) / 60]
+      (Number(m.remainingMinutes) || 0) / 60,(Number(m.testRemainingMinutes) || 0) / 60,(Number(m.baseCapacityMinutes) || 0) / 60,(Number(m.capacityMinutes) || 0) / 60,capacityGapOf(m) / 60,adjustmentText(m),(m.loadPct || 0) + "%",(Number(m.weekMinutes) || 0) / 60,(Number(m.lastWeekMinutes) || 0) / 60,periodMinutes(m) / 60]
       .concat(WEEK_DAY_NAMES.map(function(_,i){ return (Number((m.dayMinutes || [])[i]) || 0) / 60; })));
   });
-  rows.push([], ["成员","项目","项目角色","未完成工作项","待完成预估(h)","测试待完成(h)"]);
-  members.forEach(function(m){ (m.projects || []).forEach(function(p){ rows.push([m.name,p.name,(Array.isArray(p.roleTitles) ? p.roleTitles : memberRoleTitles(p)).join(" / "),p.taskCount,(Number(p.remainingMinutes) || 0) / 60,(Number(p.testRemainingMinutes) || 0) / 60]); }); });
+  rows.push([], ["成员","项目","项目角色","未完成工作项","待完成预估(h)","测试待完成(h)","占其负载","占其容量"]);
+  members.forEach(function(m){
+    var total = loadRemainingOf(m), capacity = capacityOf(m);
+    (m.projects || []).forEach(function(p){
+      var share = total ? Math.round((Number(p.remainingMinutes) || 0) / total * 100) : 0;
+      var capPct = capacity ? Math.round((Number(p.remainingMinutes) || 0) / capacity * 100) : 0;
+      rows.push([m.name,p.name,(Array.isArray(p.roleTitles) ? p.roleTitles : memberRoleTitles(p)).join(" / "),p.taskCount,(Number(p.remainingMinutes) || 0) / 60,(Number(p.testRemainingMinutes) || 0) / 60,share + "%",capPct + "%"]);
+    });
+  });
   rows.push([], ["成员","项目","工作项","状态","优先级","截止","预估(h)","实际(h)"]);
   members.forEach(function(m){ (m.tasks || []).forEach(function(t){ rows.push([m.name,t.reqName,t.title,taskStatusName(t),t.priority || "",fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); }); });
   rows.push([], ["计时成员","项目","工作项","日期","耗时(h)","时段"]);
@@ -935,11 +999,17 @@ function exportMember(){
     ["公司", m.companyName || "未设公司", "岗位", m.jobTitle || "", "角色", (Array.isArray(m.roleTitles) ? m.roleTitles : memberRoleTitles(m)).join(" / ")],
     ["未完成工作项", counts.open, "进行中", counts.doing, "待处理", counts.backlog],
     ["逾期", counts.overdue, "阻塞", counts.blocked, "未填预估", counts.unestimated],
-    ["待完成预估(h)", (Number(m.remainingMinutes) || 0) / 60, "测试待完成(h)", (Number(m.testRemainingMinutes) || 0) / 60, "容量(h)", (Number(m.capacityMinutes) || 0) / 60, "负载", (Number(m.loadPct) || 0) + "%"],
+    ["待完成预估(h)", (Number(m.remainingMinutes) || 0) / 60, "测试待完成(h)", (Number(m.testRemainingMinutes) || 0) / 60, "基准容量(h)", (Number(m.baseCapacityMinutes) || 0) / 60, "调整后容量(h)", (Number(m.capacityMinutes) || 0) / 60],
+    ["缺口/余量(h)", capacityGapOf(m) / 60, "容量扣减", adjustmentText(m) || "无", "负载", (Number(m.loadPct) || 0) + "%"],
     ["本周工时(h)", (Number(m.weekMinutes) || 0) / 60, "上周工时(h)", (Number(m.lastWeekMinutes) || 0) / 60, "区间工时(h)", periodMinutes(m) / 60], [],
-    ["参与项目","我的角色","未完成","待完成预估(h)","测试待完成(h)"]
+    ["参与项目","我的角色","未完成","待完成预估(h)","测试待完成(h)","占其负载","占其容量"]
   ];
-  mv.projects.forEach(function(p){ rows.push([p.name, (p.roleTitles || []).join(" / "), p.taskCount, (Number(p.remainingMinutes) || 0) / 60, (Number(p.testRemainingMinutes) || 0) / 60]); });
+  var exportTotal = loadRemainingOf(m), exportCapacity = capacityOf(m);
+  mv.projects.forEach(function(p){
+    var share = exportTotal ? Math.round((Number(p.remainingMinutes) || 0) / exportTotal * 100) : 0;
+    var capPct = exportCapacity ? Math.round((Number(p.remainingMinutes) || 0) / exportCapacity * 100) : 0;
+    rows.push([p.name, (p.roleTitles || []).join(" / "), p.taskCount, (Number(p.remainingMinutes) || 0) / 60, (Number(p.testRemainingMinutes) || 0) / 60, share + "%", capPct + "%"]);
+  });
   rows.push([], ["工作项","项目","状态","优先级","发布","截止","预估(h)","已计(h)"]);
   (m.tasks || []).forEach(function(t){ rows.push([t.title,t.reqName,taskStatusName(t),t.priority || "",taskPublicationText(t),fmtDate(t.dueDate),(Number(t.estimateMinutes) || 0) / 60,(Number(t.totalMinutes) || 0) / 60]); });
   rows.push([], ["计时日期","工作项","项目","耗时(h)","时段"]);
@@ -962,7 +1032,7 @@ function renderWorkload(){
   if(memberUi.key){ renderMemberPage(); return; }
   var focusKey = document.activeElement && document.activeElement.dataset.workloadFilter;
   $("workloadBody").innerHTML = workloadToolbar()
-    + caliberHTML('负载 =（开发待完成 + 测试待完成）÷（容量窗口工作日 × 每日容量）；测试待完成 = max(0, 测试预估 − 测试窗口内已计工时)，并入成员总负载。每日容量取成员自己的计时设置（未设置按 ' + capacityHoursLabel(cache) + '），无截止日按 5 个工作日计，窗口上限 ' + maxWorkdaysLabel(cache) + ' 个工作日（约一个月）。窗口只决定容量，与实际截止日分开看。')
+    + caliberHTML('负载 =（开发待完成 + 测试待完成）÷ 调整后容量；调整后容量按真实工作日折算：周一至周五扣除法定节假日、计入调休上班日。基准容量只按周一至周五。测试待完成 = max(0, 测试预估 − 测试窗口内已计工时)，并入成员总负载。每日容量取成员自己的计时设置（未设置按 ' + capacityHoursLabel(cache) + '），无截止日按 5 个真实工作日计，窗口上限 ' + maxWorkdaysLabel(cache) + ' 个工作日（约一个月）。窗口只决定容量，与实际截止日分开看；缺口为负表示待完成超出容量。')
     + (viewMode === 'week'
       ? weekTable()
       : '<div id="memberRoster" class="member-roster">' + rosterHTML() + '</div>');

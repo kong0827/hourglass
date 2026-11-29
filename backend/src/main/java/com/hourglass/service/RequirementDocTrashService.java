@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.PageResult;
 import com.hourglass.entity.RequirementDoc;
@@ -11,6 +12,7 @@ import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -24,14 +26,15 @@ import java.util.List;
 
 /**
  * 文档回收站：软删除在 {@link RequirementDocService#delete} 完成，这里负责查看、恢复、
- * 彻底删除与 30 天过期清理。彻底删除才清理评论、历史、附件与任务关联，恢复后原样可用。
+ * 彻底删除与保留期过期清理。彻底删除才清理评论、历史、附件与任务关联，恢复后原样可用。
  */
 @Service
 public class RequirementDocTrashService {
 
     private static final Logger log = LoggerFactory.getLogger(RequirementDocTrashService.class);
-    /** 回收站保留天数 */
-    static final int KEEP_DAYS = 30;
+    /** 回收站保留天数；与工作项回收站共用 app.trash.retain-days */
+    @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
+    private int keepDays = AppLimits.TRASH_RETAIN_DAYS;
     private static final int PURGE_BATCH_SIZE = 100;
 
     private final RequirementDocMapper docMapper;
@@ -177,13 +180,13 @@ public class RequirementDocTrashService {
         return purged;
     }
 
-    /** 每天 04:45 清理删除满 30 天的文档（比任务回收站晚 15 分钟，错开批量写库） */
+    /** 每天 04:45 清理删除满保留期的文档（比任务回收站晚 15 分钟，错开批量写库） */
     @Scheduled(cron = "0 45 4 * * *")
     public void scheduledPurge() {
         try {
-            int count = purgeExpired(LocalDateTime.now().minusDays(KEEP_DAYS));
+            int count = purgeExpired(LocalDateTime.now().minusDays(keepDays));
             if (count > 0) {
-                log.info("文档回收站自动清理 {} 篇（删除已超过 {} 天）", count, KEEP_DAYS);
+                log.info("文档回收站自动清理 {} 篇（删除已超过 {} 天）", count, keepDays);
             }
         } catch (Exception e) {
             log.warn("文档回收站自动清理失败", e);

@@ -2,16 +2,10 @@
    在线预览与下载的统一入口。执行证据、任务附件、缺陷证据共用同一套口径。 */
 
 import { API, csrfCookie } from "./api.js";
+import { APP_LIMITS, maxSizeLabel, attachmentAccept } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf } from "./att-preview.js";
 import { icon } from "./icons.js";
 import { esc, toast } from "./ui.js";
-
-/* 与后端 AttachmentService.ALLOWED_EXT 保持一致 */
-var ALLOWED_EXT = ["jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "md", "html", "htm", "zip",
-  "xlsx", "doc", "docx", "xls", "ppt", "pptx"];
-var ACCEPT = ALLOWED_EXT.map(function(e){ return "." + e; }).join(",");
-var MAX_SIZE = 10 * 1024 * 1024;
-var MAX_FILES = 20;
 
 function extOf(name){
   var m = String(name || "").toLowerCase().match(/\.([a-z0-9]+)$/);
@@ -38,20 +32,23 @@ function thumbUrl(id){
 /** 校验一批文件：返回 {ok, rejected:[{file, reason}]}，超限/类型不符逐条说明 */
 function validateFiles(files, currentCount){
   var ok = [], rejected = [];
-  var room = MAX_FILES - (currentCount || 0);
+  var allowed = APP_LIMITS.attachAllowedExt;
+  var maxSize = APP_LIMITS.uploadMaxBytes;
+  var maxFiles = APP_LIMITS.uploadMaxFiles;
+  var room = maxFiles - (currentCount || 0);
   Array.prototype.forEach.call(files || [], function(f){
     if(!f) return;
     var ext = extOf(f.name);
-    if(ALLOWED_EXT.indexOf(ext) === -1){
+    if(allowed.indexOf(ext) === -1){
       rejected.push({ file: f, reason: "不支持的类型 ." + (ext || "?") });
       return;
     }
-    if(f.size > MAX_SIZE){
-      rejected.push({ file: f, reason: "超过 10MB" });
+    if(f.size > maxSize){
+      rejected.push({ file: f, reason: "超过 " + maxSizeLabel() });
       return;
     }
     if(room <= 0){
-      rejected.push({ file: f, reason: "最多 " + MAX_FILES + " 个文件" });
+      rejected.push({ file: f, reason: "最多 " + maxFiles + " 个文件" });
       return;
     }
     room--;
@@ -227,8 +224,8 @@ function createAttachKit(opts){
     + '<span class="att-drop-ico">' + icon("upload", 16) + '</span>'
     + '<span class="att-drop-text"><b>' + esc(opts.label || "点击选择") + '</b>，或将文件拖到这里'
     + (opts.paste ? "，也可粘贴截图" : "") + '</span>'
-    + '<span class="att-drop-hint">' + esc(opts.hint || "截图 / 日志 / 文档 / 表格，单个 ≤10MB，最多 " + MAX_FILES + " 个") + '</span>'
-    + '<input type="file" class="att-drop-input" multiple accept="' + ACCEPT + '" tabindex="-1" aria-hidden="true" />'
+    + '<span class="att-drop-hint">' + esc(opts.hint || "截图 / 日志 / 文档 / 表格，单个 ≤" + maxSizeLabel() + "，最多 " + APP_LIMITS.uploadMaxFiles + " 个") + '</span>'
+    + '<input type="file" class="att-drop-input" multiple accept="' + attachmentAccept() + '" tabindex="-1" aria-hidden="true" />'
     + '</div>'
     + '<div class="att-chips" hidden></div>';
   mount.appendChild(root);
@@ -316,7 +313,6 @@ function createAttachKit(opts){
 }
 
 export {
-  ALLOWED_EXT, ACCEPT, MAX_SIZE, MAX_FILES,
   extOf, fmtSize, validateFiles, reportRejected,
   uploadAttachment, openAttachment, attachmentChipHTML,
   downloadUrl, thumbUrl, bindFileDrop, createAttachKit

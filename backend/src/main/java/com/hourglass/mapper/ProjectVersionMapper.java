@@ -18,6 +18,10 @@ public interface ProjectVersionMapper {
     /** 跨项目版本清单：工作项数与最近生产发布时间在 SQL 侧聚合，版本按目标/发布日期倒序 */
     List<CrossProjectVersionRow> selectCrossProjectRows(@Param("workspaceId") String workspaceId);
 
+    /** 组合路线图：未完成且有目标日的版本，带上工作项总数与完成数（不查需求覆盖等重口径） */
+    List<ProjectVersion> selectUpcomingForRoadmap(@Param("workspaceId") String workspaceId,
+                                                  @Param("to") java.time.LocalDate to);
+
     ProjectVersion selectById(String id);
 
     /** Current reads used only after acquiring the project delivery mutex. */

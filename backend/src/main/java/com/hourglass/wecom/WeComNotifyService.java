@@ -1,6 +1,7 @@
 package com.hourglass.wecom;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Ids;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComMsgLog;
@@ -10,6 +11,7 @@ import com.hourglass.mapper.WeComMsgLogMapper;
 import com.hourglass.service.UserNotificationPreferenceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -28,6 +30,10 @@ import java.util.Map;
 public class WeComNotifyService {
 
     private static final Logger log = LoggerFactory.getLogger(WeComNotifyService.class);
+
+    /** 发送记录保留天数；字段初始值保证单测直接 new 时也可用 */
+    @Value("${app.wecom.msg-retain-days:" + AppLimits.WECOM_MSG_RETAIN_DAYS + "}")
+    private int msgRetainDays = AppLimits.WECOM_MSG_RETAIN_DAYS;
 
     /** 只推这几类事件：指派、测试指派、发布准备；其它事件仍走站内/邮件，避免绑了免登就被消息淹没 */
     private static final String[] PUSH_EVENTS = {
@@ -160,7 +166,7 @@ public class WeComNotifyService {
     @Scheduled(cron = "0 45 3 * * *")
     public void cleanup() {
         try {
-            msgMapper.deleteOlderThan(LocalDateTime.now().minusDays(30));
+            msgMapper.deleteOlderThan(LocalDateTime.now().minusDays(msgRetainDays));
         } catch (Exception ignored) {
             /* 清理失败不影响发送 */
         }

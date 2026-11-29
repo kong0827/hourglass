@@ -89,6 +89,7 @@ class TaskCascadeTest {
     private com.hourglass.mapper.DeliveryNoteMapper deliveryNoteMapper;
     private com.hourglass.mapper.NumberSeqMapper numberSeqMapper;
     private com.hourglass.mapper.TaskPublicationJudgementMapper publicationJudgementMapper;
+    private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
 
     @BeforeEach
     void setUp() {
@@ -121,6 +122,7 @@ class TaskCascadeTest {
         deliveryNoteMapper = mock(com.hourglass.mapper.DeliveryNoteMapper.class);
         numberSeqMapper = mock(com.hourglass.mapper.NumberSeqMapper.class);
         publicationJudgementMapper = mock(com.hourglass.mapper.TaskPublicationJudgementMapper.class);
+        projectRiskMapper = mock(com.hourglass.mapper.ProjectRiskMapper.class);
         cascade = new TaskCascade(taskMapper, logMapper, commentMapper, watchMapper, notificationMapper,
                 subtaskMapper, tagMapper, timeLogMapper, attachmentService, dependencyMapper,
                 baselineMapper, ganttShareMapper, reqMapper, requirementDocMapper,
@@ -134,7 +136,7 @@ class TaskCascadeTest {
                 publicationJudgementMapper,
                 mock(com.hourglass.mapper.VersionCommitmentMapper.class),
                 mock(com.hourglass.mapper.ProjectMilestoneMapper.class), deliveryNoteMapper, scopeLock,
-                numberSeqMapper, mock(com.hourglass.mapper.CaseSetMapper.class));
+                numberSeqMapper, mock(com.hourglass.mapper.CaseSetMapper.class), projectRiskMapper);
     }
 
     private List<Task> tasks(String... workspaceAndIds) {
@@ -173,6 +175,7 @@ class TaskCascadeTest {
         verify(publicationJudgementMapper).deleteByTasks(WS, ids);
         verify(testCaseMapper).clearBugTaskRefs(WS, ids);
         verify(testCaseRunMapper).clearBugTaskRefs(WS, ids);
+        verify(projectRiskMapper).clearTaskRefsByTaskIds(WS, ids);
         verify(taskMapper).clearRecurNextByTaskIds(ids);
         verify(taskMapper).deleteByIds(ids);
         // BUG-6 A：完成快照不随任务物理删除
@@ -352,6 +355,7 @@ class TaskCascadeTest {
         cascade.wipeWorkspaceData(WS);
 
         verify(logMapper).deleteAllByWorkspace(WS);
+        verify(projectRiskMapper).deleteByWorkspace(WS);
         verify(dependencyMapper).deleteByWorkspace(WS);
         verify(baselineMapper).deleteByWorkspace(WS);
         verify(ganttShareMapper).deleteByWorkspace(WS);
@@ -443,7 +447,7 @@ class TaskCascadeTest {
                 "project_milestone_task", "test_case_task", "task_publication_judgement"),
                 TaskCascade.TASK_CHILD_TABLES);
         assertEquals(Arrays.asList("task_completion_record", "version_release_item", "version_release_plan_task",
-                        "version_release_plan_task_check", "req_doc_comment", "demand_comment"),
+                        "version_release_plan_task_check", "req_doc_comment", "demand_comment", "project_risk"),
                 TaskCascade.PRESERVED_TASK_REF_TABLES);
         assertEquals(Arrays.asList("version_release", "version_release_item", "version_release_plan", "version_release_plan_version", "version_release_plan_task", "version_log"),
                 TaskCascade.PRESERVED_WORKSPACE_DELIVERY_TABLES);
@@ -456,6 +460,7 @@ class TaskCascadeTest {
         assertEquals(ref, TaskCascade.TASK_REF_TABLES);
 
         assertEquals(Arrays.asList(
+                "project_risk",
                 "task_log", "task_dependency", "task_baseline", "gantt_share", "task_publication_judgement", "task",
                 "test_case_run", "test_case", "test_case_task",
                 "requirement", "requirement_doc", "req_doc_share", "task_completion_record", "subtask",

@@ -22,8 +22,10 @@ spring:
     name: hourglass
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 12MB
+      # 与 app.upload.max-bytes 共用 UPLOAD_MAX_BYTES；调大单文件上限时，
+      # 若超过 12MB 还需同时调大 UPLOAD_MAX_REQUEST_BYTES（multipart 总请求上限）
+      max-file-size: ${UPLOAD_MAX_BYTES:10485760}
+      max-request-size: ${UPLOAD_MAX_REQUEST_BYTES:12582912}
   task:
     scheduling:
       pool:
@@ -64,6 +66,19 @@ logging:
 # 登录账号：AUTH_PASSWORD 可用明文（启动时转 bcrypt）或直接配置 bcrypt 哈希
 app:
   version: ${APP_VERSION:1.0.0}
+  # 上传口径：同时约束附件、评论附件、Word 导入与 Spring multipart；改这里前后端同时生效
+  upload:
+    # 单文件上限（字节）；与上面的 spring.servlet.multipart.max-file-size 共用 UPLOAD_MAX_BYTES
+    max-bytes: ${UPLOAD_MAX_BYTES:10485760}
+    # 附件框一次最多选几个文件
+    max-files: ${UPLOAD_MAX_FILES:20}
+    # 工作项评论附件一次最多几个（需求池评论沿用 max-files）
+    comment-max-files: ${UPLOAD_COMMENT_MAX_FILES:5}
+    # 允许的扩展名（逗号分隔，不带点）；前后端都以这里为准
+    allowed-ext: ${UPLOAD_ALLOWED_EXT:jpg,jpeg,png,gif,webp,pdf,txt,md,html,htm,zip,xlsx,doc,docx,xls,ppt,pptx}
+  # 数据保留期：回收站里的工作项与需求文档共用；每天凌晨分批清理
+  trash:
+    retain-days: ${TRASH_RETAIN_DAYS:30}
   # 系统审计日志保留天数；每天 03:40 清理超期记录
   audit:
     retain-days: ${AUDIT_RETAIN_DAYS:90}
@@ -109,6 +124,8 @@ app:
     login-page: ${WECOM_LOGIN_PAGE:/login.html}
     # 重试扫描间隔（毫秒）
     retry-ms: ${WECOM_RETRY_MS:60000}
+    # 发送记录保留天数；每天 03:45 清理超期记录
+    msg-retain-days: ${WECOM_MSG_RETAIN_DAYS:30}
   attach:
     # 附件存储目录（相对工作目录或绝对路径）
     dir: ${ATTACH_DIR:./data/attachments}

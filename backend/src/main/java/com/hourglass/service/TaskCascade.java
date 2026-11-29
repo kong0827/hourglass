@@ -66,10 +66,11 @@ public class TaskCascade {
 
     /** 带任务引用、但彻底删除任务时保留的表（BUG-6 A：历史快照不随任务消失；
         req_doc_comment / demand_comment 保留评论正文，只解除「转为工作项」引用；
+        project_risk 保留风险登记与关闭留痕，只解除来源工作项引用；
         version_release_plan_task_check 跟随发布计划保留准备确认证据，计划删除时随外键级联清理） */
     public static final List<String> PRESERVED_TASK_REF_TABLES = Collections.unmodifiableList(Arrays.asList(
             "task_completion_record", "version_release_item", "version_release_plan_task",
-            "version_release_plan_task_check", "req_doc_comment", "demand_comment"));
+            "version_release_plan_task_check", "req_doc_comment", "demand_comment", "project_risk"));
 
     /** 空间清空/覆盖导入不能删除或遗留的交付数据；存在任意行即拒绝重建。 */
     public static final List<String> PRESERVED_WORKSPACE_DELIVERY_TABLES = Collections.unmodifiableList(Arrays.asList(
@@ -90,6 +91,7 @@ public class TaskCascade {
      * 看板列、模块、保存视图属于空间配置，不在此列，由调用方按场景处理。
      */
     public static final List<String> WORKSPACE_TASK_TABLES = Collections.unmodifiableList(Arrays.asList(
+            "project_risk",
             "task_log",
             "task_dependency",
             "task_baseline",
@@ -172,6 +174,8 @@ public class TaskCascade {
     private final com.hourglass.mapper.NumberSeqMapper numberSeqMapper;
     /** 自定义分组是引用关系：用例清空后成员行必须摘掉，整空间删除时分组本体一起清 */
     private final com.hourglass.mapper.CaseSetMapper caseSetMapper;
+    /** 风险登记随空间工作数据清空；彻底删除工作项时只解除来源引用 */
+    private final com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
 
     /* 仓库绑定/改名记录不在任务链路内，只在整空间清空或覆盖导入清分支时一并清理；
        测试直接 new TaskCascade 时允许未注入 */
@@ -204,11 +208,13 @@ public class TaskCascade {
                        com.hourglass.mapper.DeliveryNoteMapper deliveryNoteMapper,
                        DeliveryScopeLock scopeLock,
                        com.hourglass.mapper.NumberSeqMapper numberSeqMapper,
-                       com.hourglass.mapper.CaseSetMapper caseSetMapper) {
+                       com.hourglass.mapper.CaseSetMapper caseSetMapper,
+                       com.hourglass.mapper.ProjectRiskMapper projectRiskMapper) {
         this.deliveryNoteMapper = deliveryNoteMapper;
         this.scopeLock = scopeLock;
         this.numberSeqMapper = numberSeqMapper;
         this.caseSetMapper = caseSetMapper;
+        this.projectRiskMapper = projectRiskMapper;
         this.taskMapper = taskMapper;
         this.logMapper = logMapper;
         this.commentMapper = commentMapper;
@@ -391,6 +397,8 @@ public class TaskCascade {
         docCommentMapper.clearTaskRefsByTaskIds(workspaceId, taskIds);
         /* 需求评论转出的工作项同理：评论属于需求，不随任务消失 */
         demandCommentMapper.clearTaskRefsByTaskIds(workspaceId, taskIds);
+        /* 风险登记是管理记录：工作项彻底删除后风险仍可继续跟进，只解除来源引用 */
+        projectRiskMapper.clearTaskRefsByTaskIds(workspaceId, taskIds);
     }
 
     /**
@@ -401,6 +409,8 @@ public class TaskCascade {
         assertWorkspaceCanBeRebuilt(workspaceId);
         /* 先取消引用本空间任务/需求的待发邮件，再删业务行 */
         mailDeliveryMapper.deleteByWorkspaceReferences(workspaceId);
+        /* 风险登记强归属空间与项目，不在 JSON 备份格式里：整体替换时一起清，避免旧风险挂到重建后的同 ID 项目 */
+        projectRiskMapper.deleteByWorkspace(workspaceId);
         /* 甘特图数据没有外键，任务删掉后必须显式清，避免空间 ID 残留 */
         dependencyMapper.deleteByWorkspace(workspaceId);
         baselineMapper.deleteByWorkspace(workspaceId);

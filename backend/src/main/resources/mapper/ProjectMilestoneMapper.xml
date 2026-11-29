@@ -14,6 +14,20 @@
     ORDER BY (canceled_at IS NOT NULL), target_date, created_at, id
   </select>
 
+  <select id="selectUpcomingForRoadmap" resultType="ProjectMilestone">
+    SELECT <include refid="cols"/> FROM project_milestone m
+    WHERE m.workspace_id = #{workspaceId}
+      AND m.canceled_at IS NULL
+      AND m.achieved_at IS NULL
+      AND m.target_date IS NOT NULL
+      AND m.target_date &lt;= #{to}
+      AND (m.kind &lt;&gt; 'version' OR EXISTS (
+        SELECT 1 FROM project_version v
+         WHERE v.workspace_id = m.workspace_id AND v.id = m.version_id
+           AND v.status IN ('planned', 'active')))
+    ORDER BY m.target_date, m.created_at, m.id
+  </select>
+
   <select id="selectById" resultType="ProjectMilestone">
     SELECT <include refid="cols"/> FROM project_milestone
     WHERE workspace_id = #{workspaceId} AND id = #{id}

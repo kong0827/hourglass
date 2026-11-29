@@ -1,5 +1,5 @@
 /* 浏览器冒烟测试（可移植：Node 18+ 内置 WebSocket / fetch，无需 puppeteer）
-   覆盖：登录、15 个侧栏入口、项目驾驶舱交付卡片跳转、通知中心「查看全部消息」、
+   覆盖：登录、侧栏一级入口与版本组二级菜单、项目驾驶舱交付卡片跳转、通知中心「查看全部消息」、
    导航使用记录本机写入与设置页导出入口。
    自建数据：脚本用 API 创建唯一项目，结束时按名称确认删除；不改动其他数据。
 
@@ -175,10 +175,10 @@ async function main(){
     await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 20000);
     pass("登录 " + USER);
 
-    /* 2. 侧栏一级入口（与当前 IA 一致：测试与洞察用域内子导航，消息 / 分支 / 负载等收进域内） */
+    /* 2. 侧栏一级入口（与当前 IA 一致：测试与洞察用域内子导航，消息 / 分支 / 负载 / 交付报告等收进域内） */
     const navs = [
       ["mine", "mine"], ["review", "review"], ["demands", "demands"],
-      ["projects", "projects"], ["phase", "phase"], ["delivery", "delivery"],
+      ["projects", "projects"], ["phase", "phase"],
       ["workitems", "board"], ["requirements", "requirements"], ["testcases", "testcases"],
       ["insight", "analysis"], ["settings", "settings"]
     ];
@@ -194,6 +194,16 @@ async function main(){
       assert(visible, `入口 ${entry} 对应的视图没有显示`);
       pass(`入口 ${entry} → ${expected}`);
     }
+
+    /* 交付报告收在「版本」组二级菜单，不再占一级入口 */
+    const phaseSub = await evaluate(`[...document.querySelectorAll('#sideNav [data-nav-group="phase"] .nav-sub-item')].map(b => b.textContent.trim())`);
+    assert(JSON.stringify(phaseSub) === JSON.stringify(["版本列表", "发布计划", "交付报告"]),
+      "版本组子菜单应为 版本列表 / 发布计划 / 交付报告，实际 " + phaseSub.join(" / "));
+    await evaluate(`(() => { const b = document.querySelector('#sideNav [data-nav-group="phase"] [data-view="delivery"]'); b && b.click(); return !!b; })()`);
+    await waitFor(`document.body.dataset.view === "delivery"`, "版本组 → 交付报告");
+    const deliveryVisible = await evaluate(`(() => { const v = document.getElementById("view-delivery"); return !!(v && v.classList.contains("on") && v.offsetParent !== null); })()`);
+    assert(deliveryVisible, "交付报告视图没有显示");
+    pass("版本组 → 交付报告");
 
     /* 可选逐模块走查：真实 ES Module 路由，桌面/平板/手机布局与子页签。
        E2E_MODULE_AUDIT_DIR 指定本地证据目录；不使用拼接预览稿。 */

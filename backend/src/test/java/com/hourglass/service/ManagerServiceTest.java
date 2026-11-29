@@ -3,10 +3,13 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.RoadmapEntry;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Category;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.ProjectMemberRole;
+import com.hourglass.entity.ProjectMilestone;
+import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TimeAgg;
@@ -14,6 +17,8 @@ import com.hourglass.entity.TimeLog;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.ProjectMemberRoleMapper;
+import com.hourglass.mapper.ProjectMilestoneMapper;
+import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
@@ -65,6 +70,8 @@ class ManagerServiceTest {
     private final ProjectMemberRoleMapper roleMapper = mock(ProjectMemberRoleMapper.class);
     private final DemandMapper demandMapper = mock(DemandMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
+    private final ProjectVersionMapper roadmapVersionMapper = mock(ProjectVersionMapper.class);
+    private final ProjectMilestoneMapper roadmapMilestoneMapper = mock(ProjectMilestoneMapper.class);
     private final TaskAuditLogger taskAuditLogger = mock(TaskAuditLogger.class);
     private final AuditService auditService = mock(AuditService.class);
 
@@ -339,6 +346,136 @@ class ManagerServiceTest {
         assertEquals(10, narrowed.get("maxWorkdays"));
         assertEquals(10 * 480, member(castList(narrowed.get("members")), "U1").get("capacityMinutes"),
                 "配置调小后容量窗口随之收紧");
+    }
+
+    @Test
+    void workloadCapacityUsesStatutoryHolidaysAndExplainsDeduction() {
+        Task task = openTask("T1", "R1", Consts.COL_DOING, 2880);
+        task.setOwnerUserId("U1");
+        task.setDueDate(LocalDate.of(2026, 10, 10));
+        Clock october = Clock.fixed(Instant.parse("2026-09-28T08:00:00Z"), ZoneId.of("UTC"));
+
+        ManagerService service = service(Collections.singletonList(task),
+                Collections.singletonList(requirement("R1", "项目一")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.singletonList(workspaceMember("U1", "Alice", "A", "开发")),
+                mock(ProjectAccessService.class), october);
+        Map<String, Object> alice = member(castList(service.workload(WORKSPACE, VIEWER).get("members")), "U1");
+
+        assertEquals(10, alice.get("baseWorkdays"), "基准按周一至周五");
+        assertEquals(6, alice.get("workdays"), "扣 5 天国庆、加 1 天调休上班");
+        assertEquals(4800, alice.get("baseCapacityMinutes"));
+        assertEquals(2880, alice.get("capacityMinutes"), "调整后容量按真实工作日折算");
+        assertEquals(2400, alice.get("holidayMinutes"));
+        assertEquals(480, alice.get("makeupMinutes"));
+        assertEquals(0, alice.get("capacityGapMinutes"));
+        assertEquals(100, alice.get("loadPct"));
+        assertEquals("2026-10-10", alice.get("capacityWindowEnd"));
+
+        List<Map<String, Object>> adjustments = castList(alice.get("capacityAdjustments"));
+        assertEquals(2, adjustments.size());
+        assertEquals("国庆", adjustments.get(0).get("name"));
+        assertEquals(-2400, adjustments.get(0).get("minutes"));
+        assertEquals("makeup", adjustments.get(1).get("type"));
+
+        Map<String, Object> projectAlice = member(castList(service.project(WORKSPACE, "R1", VIEWER).get("members")), "U1");
+        assertEquals(2880, projectAlice.get("capacityMinutes"), "项目视图与成员视图同一容量口径");
+        assertEquals(0, projectAlice.get("capacityGapMinutes"));
+    }
+
+    @Test
+    void workloadSplitsMemberLoadByProjectWithoutReservation() {
+        Task first = openTask("T1", "R1", Consts.COL_DOING, 1440);
+        first.setOwnerUserId("U1");
+        first.setDueDate(TODAY.plusDays(1));
+        Task second = openTask("T2", "R2", Consts.COL_DOING, 480);
+        second.setOwnerUserId("U1");
+        second.setDueDate(TODAY.plusDays(1));
+
+        ManagerService service = service(Arrays.asList(first, second),
+                Arrays.asList(requirement("R1", "项目一"), requirement("R2", "项目二")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.singletonList(workspaceMember("U1", "Alice", "A", "开发")));
+        Map<String, Object> alice = member(castList(service.workload(WORKSPACE, VIEWER).get("members")), "U1");
+
+        assertEquals(960, alice.get("capacityMinutes"), "今天到明天共 2 个工作日");
+        assertEquals(1920, alice.get("loadRemainingMinutes"));
+        assertEquals(-960, alice.get("capacityGapMinutes"));
+        assertEquals(200, alice.get("loadPct"));
+
+        List<Map<String, Object>> projects = castList(alice.get("projects"));
+        Map<String, Object> p1 = project(projects, "R1");
+        Map<String, Object> p2 = project(projects, "R2");
+        assertEquals(75, p1.get("sharePct"), "按剩余工时拆分：1440 / 1920");
+        assertEquals(150, p1.get("capacityPct"), "单个项目已占用 150% 调整后容量");
+        assertEquals(25, p2.get("sharePct"));
+        assertEquals(50, p2.get("capacityPct"));
+    }
+
+    @Test
+    void roadmapMergesVersionsAndMilestonesAndSkipsHiddenProjects() {
+        LocalDate to = TODAY.plusWeeks(8);
+        ProjectVersion soon = roadmapVersion("V1", "R1", "v1.1", "planned", LocalDate.of(2026, 11, 20));
+        soon.setTaskCount(4);
+        soon.setDoneCount(1);
+        ProjectVersion late = roadmapVersion("V2", "R2", "v2.0", "active", LocalDate.of(2026, 10, 30));
+        late.setTaskCount(0);
+        late.setDoneCount(0);
+        ProjectVersion hidden = roadmapVersion("V3", "R3", "v3.0", "planned", LocalDate.of(2026, 11, 25));
+        when(roadmapVersionMapper.selectUpcomingForRoadmap(WORKSPACE, to))
+                .thenReturn(Arrays.asList(soon, late, hidden));
+
+        ProjectMilestone mark = roadmapMilestone("M1", "R1", "封版", LocalDate.of(2026, 11, 15), "V1");
+        mark.setKeyMilestone(true);
+        ProjectMilestone overdueMark = roadmapMilestone("M2", "R2", "验收", LocalDate.of(2026, 10, 1), null);
+        when(roadmapMilestoneMapper.selectUpcomingForRoadmap(WORKSPACE, to))
+                .thenReturn(Arrays.asList(mark, overdueMark));
+
+        ProjectAccessService access = mock(ProjectAccessService.class);
+        when(access.hiddenProjectIds(WORKSPACE, VIEWER)).thenReturn(Collections.singleton("R3"));
+        ManagerService service = service(Collections.<Task>emptyList(),
+                Arrays.asList(requirement("R1", "项目一"), requirement("R2", "项目二"),
+                        requirement("R3", "不可见项目")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.<WorkspaceMember>emptyList(), access);
+
+        Map<String, Object> roadmap = service.roadmap(WORKSPACE, VIEWER, null);
+        assertEquals(8, roadmap.get("weeks"), "默认看未来 8 周");
+        assertEquals(TODAY, roadmap.get("today"));
+        assertEquals(to, roadmap.get("to"));
+
+        List<RoadmapEntry> entries = (List<RoadmapEntry>) roadmap.get("entries");
+        assertEquals(4, entries.size(), "隐藏项目的版本不出现");
+        assertEquals("M2", entries.get(0).getId(), "按目标日排序：最早逾期里程碑在最前");
+        assertEquals(true, entries.get(0).getOverdue());
+        assertEquals("milestone", entries.get(0).getType());
+        assertEquals("项目二", entries.get(0).getProjectName());
+        assertEquals("V2", entries.get(1).getId());
+        assertEquals(true, entries.get(1).getOverdue(), "目标日已过的版本标逾期但保留在路线图");
+        assertEquals("M1", entries.get(2).getId());
+        assertEquals("项目一", entries.get(2).getProjectName());
+        assertEquals(true, entries.get(2).getKeyMilestone());
+        assertEquals("pending", entries.get(2).getStatus());
+        assertEquals("V1", entries.get(3).getId());
+        assertEquals(25, entries.get(3).getProgressPct(), "版本进度取关联工作项完成数");
+        assertEquals("planned", entries.get(3).getStatus());
+    }
+
+    @Test
+    void roadmapCapsWeeksAndToleratesMissingMappers() {
+        ManagerService service = service(Collections.<Task>emptyList(),
+                Collections.singletonList(requirement("R1", "项目一")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(),
+                Collections.<WorkspaceMember>emptyList());
+        Map<String, Object> capped = service.roadmap(WORKSPACE, VIEWER, 100);
+        assertEquals(26, capped.get("weeks"));
+        assertEquals(TODAY.plusWeeks(26), capped.get("to"));
+
+        ManagerService bare = new ManagerService(taskMapper, requirementMapper, timeLogMapper, memberMapper,
+                notificationService, mock(ProjectAccessService.class), categoryService, releasePermission,
+                auditService, taskAuditLogger, CLOCK);
+        Map<String, Object> empty = bare.roadmap(WORKSPACE, VIEWER, 4);
+        assertTrue(castList(empty.get("entries")).isEmpty(), "未注入版本/里程碑 mapper 时返回空时间线");
     }
 
     @Test
@@ -1402,6 +1539,12 @@ class ManagerServiceTest {
 
     private ManagerService service(List<Task> tasks, List<Requirement> requirements, List<TimeAgg> actual,
                                    List<TimeLog> logs, List<WorkspaceMember> members, ProjectAccessService access) {
+        return service(tasks, requirements, actual, logs, members, access, CLOCK);
+    }
+
+    private ManagerService service(List<Task> tasks, List<Requirement> requirements, List<TimeAgg> actual,
+                                   List<TimeLog> logs, List<WorkspaceMember> members, ProjectAccessService access,
+                                   Clock clock) {
         when(taskMapper.selectAll(WORKSPACE)).thenReturn(tasks);
         when(requirementMapper.selectAll(WORKSPACE)).thenReturn(requirements);
         when(timeLogMapper.sumByTaskByWorkspace(WORKSPACE)).thenReturn(actual);
@@ -1413,10 +1556,12 @@ class ManagerServiceTest {
         when(releasePermission.canManageProject(any(), eq(WORKSPACE), any())).thenReturn(false);
         ManagerService service = new ManagerService(taskMapper, requirementMapper, timeLogMapper, memberMapper,
                 notificationService, access, categoryService, releasePermission,
-                auditService, taskAuditLogger, CLOCK);
+                auditService, taskAuditLogger, clock);
         ReflectionTestUtils.setField(service, "roleMapper", roleMapper);
         ReflectionTestUtils.setField(service, "demandMapper", demandMapper);
         ReflectionTestUtils.setField(service, "userMapper", userMapper);
+        ReflectionTestUtils.setField(service, "roadmapVersionMapper", roadmapVersionMapper);
+        ReflectionTestUtils.setField(service, "roadmapMilestoneMapper", roadmapMilestoneMapper);
         return service;
     }
 
@@ -1427,6 +1572,29 @@ class ManagerServiceTest {
         requirement.setName(name);
         requirement.setStatus("active");
         return requirement;
+    }
+
+    private ProjectVersion roadmapVersion(String id, String reqId, String name, String status, LocalDate target) {
+        ProjectVersion version = new ProjectVersion();
+        version.setId(id);
+        version.setWorkspaceId(WORKSPACE);
+        version.setReqId(reqId);
+        version.setName(name);
+        version.setStatus(status);
+        version.setTargetDate(target);
+        return version;
+    }
+
+    private ProjectMilestone roadmapMilestone(String id, String reqId, String name, LocalDate target, String versionId) {
+        ProjectMilestone milestone = new ProjectMilestone();
+        milestone.setId(id);
+        milestone.setWorkspaceId(WORKSPACE);
+        milestone.setReqId(reqId);
+        milestone.setName(name);
+        milestone.setKind(versionId == null ? "manual" : "version");
+        milestone.setVersionId(versionId);
+        milestone.setTargetDate(target);
+        return milestone;
     }
 
     private Category category(String id, String name) {

@@ -12,6 +12,7 @@ import { initSimilarHints } from "./core/similar-hints.js";
 import { initTour } from "./core/tour.js";
 import { initLayout, isMobile } from "./core/layout.js";
 import { loadMe } from "./core/app.js";
+import { loadAppLimits } from "./core/app-limits.js";
 import { API } from "./core/api.js";
 import { $, offlineBadge } from "./core/dom.js";
 import { loadViews } from "./core/filters-ui.js";
@@ -111,6 +112,8 @@ function boot(){
 }
 
 function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
+  /* 上传口径与回收站保留天数由部署配置决定：先拉一次，静态模板里的占位随后统一改写 */
+  loadAppLimits();
   initNavTelemetry(startView);
   showView(startView);
   showBoardSkeleton();

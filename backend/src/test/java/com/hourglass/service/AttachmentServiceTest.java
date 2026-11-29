@@ -151,6 +151,34 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void uploadHonorsConfiguredLimitAndExtension() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        Task task = new Task();
+        task.setWorkspaceId("W1");
+        when(taskMapper.selectById("K1")).thenReturn(task);
+        AttachmentService svc = new AttachmentService(mapper, taskMapper, mock(TaskLogMapper.class),
+                mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
+                mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
+                mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class));
+        ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
+        /* 配置改小后立即生效：上限 3B、只允许 txt */
+        ReflectionTestUtils.setField(svc, "maxUploadBytes", 3L);
+        ReflectionTestUtils.setField(svc, "allowedExtCsv", "txt");
+
+        MockMultipartFile tooLarge = new MockMultipartFile("file", "说明.txt", "text/plain", new byte[]{1, 2, 3, 4});
+        AppException size = assertThrows(AppException.class,
+                () -> svc.upload("U1", "W1", "K1", AttachmentService.KIND_TASK, tooLarge));
+        assertTrue(size.getMessage().contains("3B"), size.getMessage());
+
+        MockMultipartFile wrongExt = new MockMultipartFile("file", "图.png", "image/png", new byte[]{1});
+        AppException ext = assertThrows(AppException.class,
+                () -> svc.upload("U1", "W1", "K1", AttachmentService.KIND_TASK, wrongExt));
+        assertTrue(ext.getMessage().contains("不支持的文件类型"), ext.getMessage());
+    }
+
+    @Test
     void uploadUsesAbsolutePathForTransferTo() throws Exception {
         AttachmentMapper mapper = mock(AttachmentMapper.class);
         TaskMapper taskMapper = mock(TaskMapper.class);

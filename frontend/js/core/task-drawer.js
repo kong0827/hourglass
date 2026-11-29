@@ -1,8 +1,9 @@
 /* core/task-drawer · 任务详情抽屉、评论、检查清单、附件、工时 */
 
 import { API, csrfCookie } from "./api.js";
+import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf } from "./att-preview.js";
-import { bindFileDrop, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
+import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "./img-fit.js";
@@ -4178,9 +4179,6 @@ var pendingCommentFiles = [];
 /* 按任务保留未发送的评论草稿：切任务、保存表单或临时关闭抽屉后还能找回 */
 var commentDrafts = Object.create(null);
 var lastCommentDraftId = null;
-var COMMENT_FILE_RE = /\.(jpe?g|png|gif|webp|pdf|txt|md|html?|zip|docx?|xlsx?|pptx?)$/i;
-var COMMENT_FILE_MAX = 10 * 1024 * 1024;
-var COMMENT_FILE_MAX_COUNT = 5;
 
 function stashCommentDraft(taskId){
   if(!taskId) return;
@@ -4250,13 +4248,13 @@ function addCommentFiles(picked){
   var before = pendingCommentFiles.length;
   picked.forEach(function(f){
     if(!f.size){ toast("「" + f.name + "」是空文件，已跳过", "warn"); return; }
-    if(f.size > COMMENT_FILE_MAX){ toast("「" + f.name + "」超过 10MB，已跳过", "warn"); return; }
-    if(!COMMENT_FILE_RE.test(f.name)){
-      toast("「" + f.name + "」类型不支持（图片/PDF/Office/txt/md/zip）", "warn");
+    if(f.size > APP_LIMITS.uploadMaxBytes){ toast("「" + f.name + "」超过 " + maxSizeLabel() + "，已跳过", "warn"); return; }
+    if(APP_LIMITS.attachAllowedExt.indexOf(extOf(f.name)) === -1){
+      toast("「" + f.name + "」类型不支持", "warn");
       return;
     }
-    if(pendingCommentFiles.length >= COMMENT_FILE_MAX_COUNT){
-      toast("一次最多添加 " + COMMENT_FILE_MAX_COUNT + " 个附件", "warn");
+    if(pendingCommentFiles.length >= APP_LIMITS.commentMaxFiles){
+      toast("一次最多添加 " + APP_LIMITS.commentMaxFiles + " 个附件", "warn");
       return;
     }
     for(var i = 0; i < pendingCommentFiles.length; i++){
@@ -5373,7 +5371,7 @@ function deleteTask(id){
   if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return; }
   UI.showConfirm({
     title:"移到回收站",
-    msg:"「" + esc(t.title) + "」将移入回收站（30 天内可恢复）。确定删除？",
+    msg:"「" + esc(t.title) + "」将移入回收站（" + APP_LIMITS.trashRetainDays + " 天内可恢复）。确定删除？",
     okText:"移到回收站"
   }).then(function(ok){
     if(!ok) return;
@@ -5667,7 +5665,7 @@ function renderAttachments(list){
   if(attachCount) attachCount.textContent = lastAttList.length ? lastAttList.length + " 个" : "";
   syncDrawerFacts();
   if(!lastAttList.length){
-    attachList.innerHTML = '<div class="attach-empty">暂无附件 · 把文件拖到这里，或点下方「上传文件」（图片、PDF、Office、txt、md、zip，单个 ≤10MB）</div>';
+    attachList.innerHTML = '<div class="attach-empty">暂无附件 · 把文件拖到这里，或点下方「上传文件」（图片、PDF、Office、txt、md、zip，单个 ≤' + maxSizeLabel() + '）</div>';
     return;
   }
   attachList.innerHTML = lastAttList.map(function(a){

@@ -85,6 +85,9 @@ public class DemandService {
     /** 评论区强归属需求：需求硬删除时一起清理，评论转出的工作项保留 */
     @org.springframework.beans.factory.annotation.Autowired
     private com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
+    /** 风险可关联需求：需求删除后保留风险，只解除关联 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
     /** 列表/详情回填提交人显示名：只按 createdBy 查名，不做任何推断 */
     @org.springframework.beans.factory.annotation.Autowired
     private com.hourglass.mapper.UserMapper userMapper;
@@ -1998,6 +2001,10 @@ public class DemandService {
         /* 评论行已清空，评论上的附件失去宿主：按失主清理（记录随事务，文件提交后删） */
         attachmentService.deleteOrphanDemandCommentAttachments(workspaceId);
         demandWatch.clear(workspaceId, id);
+        /* 风险登记不随需求删除：只解除关联，避免编辑风险时被「需求不属于该项目」拦住 */
+        if (projectRiskMapper != null) {
+            projectRiskMapper.clearDemandRef(workspaceId, id);
+        }
         demandMapper.deleteById(workspaceId, id);
         /* 需求已硬删除：通知不带详情深链，避免通知中心点开一片空白 */
         String title = "需求「" + d.getTitle() + "」已被删除";

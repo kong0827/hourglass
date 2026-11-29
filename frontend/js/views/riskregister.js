@@ -1,0 +1,386 @@
+/* views/riskregister · 风险登记：轻量闭环（登记、跟进、关闭），不做评分公式与审批流。 */
+
+import { API } from "../core/api.js";
+import { $ } from "../core/dom.js";
+import { showView } from "../core/router.js";
+import { rt } from "../core/state.js";
+import { UI, esc, toast } from "../core/ui.js";
+import { avatarHTML } from "../lib/format.js";
+import { fullscreenButtonHTML } from "../core/fullscreen.js";
+import { icon } from "../core/icons.js";
+import { downloadCsv, fmtDate } from "./manager-shared.js";
+
+var cache = null, seq = 0;
+var filter = { status: "active", reqId: "", q: "" };
+var optionsCache = {};
+var pendingOpenId = "";
+var STATUS_META = {
+  open: { name: "待处理", cls: "open" },
+  monitoring: { name: "跟进中", cls: "monitoring" },
+  closed: { name: "已关闭", cls: "closed" }
+};
+var LEVEL_NAME = { low: "低", medium: "中", high: "高" };
+var SOURCE_NAME = { manual: "手工登记", overdue: "逾期转入", blocked: "阻塞转入", stagnant: "停滞转入" };
+
+function enterRiskRegisterView(){
+  if(rt.riskRegisterReqId !== undefined){
+    filter.reqId = rt.riskRegisterReqId || "";
+    delete rt.riskRegisterReqId;
+  }
+  if(rt.riskOpenRiskId){
+    pendingOpenId = rt.riskOpenRiskId;
+    delete rt.riskOpenRiskId;
+  }
+  loadRiskRegister();
+}
+/* 组合概览 / 项目驾驶舱下钻：带项目范围打开风险登记，指定 id 时再直接打开这一条 */
+function openRiskRegister(scope){
+  if(scope && Object.prototype.hasOwnProperty.call(scope, "reqId")) filter.reqId = scope.reqId || "";
+  if(scope && scope.openId) pendingOpenId = scope.openId;
+  showView("riskregister");
+}
+function loadRiskRegister(opts){
+  opts = opts || {};
+  var body = $("riskRegisterBody");
+  if(!body) return;
+  var current = ++seq;
+  if(!opts.silent) body.innerHTML = UI.skeletonCards(2);
+  API.get("/api/project-risks", { status: filter.status, reqId: filter.reqId || "" }).then(function(data){
+    if(current !== seq) return;
+    cache = data;
+    renderRiskRegister();
+    var openId = pendingOpenId;
+    pendingOpenId = "";
+    if(openId){
+      var hit = ((cache && cache.items) || []).filter(function(r){ return r.id === openId; })[0];
+      if(hit) openRiskForm(hit);
+    }
+  }).catch(function(ex){
+    if(current === seq) body.innerHTML = UI.errorState(ex.message);
+  });
+}
+function projectOptions(){
+  return (rt.reqList || []).slice().sort(function(a, b){ return String(a.name).localeCompare(String(b.name), "zh-Hans-CN"); });
+}
+function projectNameOf(reqId){
+  var hit = (rt.reqList || []).filter(function(r){ return r.id === reqId; })[0];
+  return hit ? hit.name : reqId;
+}
+function filteredItems(){
+  /* 状态与项目范围由服务端按同一把尺子过滤，KPI 计数不受当前状态页签影响 */
+  var q = filter.q.trim().toLowerCase();
+  var rows = (cache && cache.items) || [];
+  if(!q) return rows;
+  return rows.filter(function(r){
+    return [r.title, r.projectName, r.ownerName, r.description, r.response].some(function(v){
+      return String(v || "").toLowerCase().indexOf(q) >= 0;
+    });
+  });
+}
+function flagHTML(r){
+  var flags = [];
+  if(r.high) flags.push('<span class="rk-flag danger">高风险</span>');
+  if(r.reviewOverdue) flags.push('<span class="rk-flag danger">复盘逾期</span>');
+  else if(r.dueSoon) flags.push('<span class="rk-flag warn">7 天内复盘</span>');
+  if(r.stale) flags.push('<span class="rk-flag mute">14 天未更新</span>');
+  if(r.source && r.source !== "manual"){
+    var src = { overdue: "逾期转入", blocked: "阻塞转入", stagnant: "停滞转入" }[r.source] || r.source;
+    flags.push('<span class="rk-flag source">' + esc(src) + '</span>');
+  }
+  return flags.join("");
+}
+function statusTag(r){
+  var meta = STATUS_META[r.status] || STATUS_META.open;
+  return '<span class="rk-status ' + meta.cls + '">' + esc(meta.name) + '</span>';
+}
+function reviewText(r){
+  if(!r.reviewDate) return '<span class="muted">未排复盘</span>';
+  var cls = r.reviewOverdue ? " is-over" : (r.dueSoon ? " is-soon" : "");
+  return '<span class="rk-review' + cls + '">' + esc(fmtDate(r.reviewDate)) + '</span>';
+}
+function rowHTML(r){
+  return '<div class="rk-row">'
+    + '<button class="rk-row-main" type="button" data-rk-open="' + esc(r.id) + '" aria-label="编辑风险 ' + esc(r.title) + '">'
+    + '<span class="rk-main"><span class="rk-title">' + esc(r.title) + '</span>'
+    + '<span class="rk-flags">' + flagHTML(r) + '</span>'
+    + '<span class="rk-meta">' + esc(r.projectName || projectNameOf(r.reqId))
+    + (r.versionName ? ' · ' + esc(r.versionName) : "")
+    + (r.demandTitle ? ' · 需求：' + esc(r.demandTitle) : "")
+    + (r.taskTitle ? ' · 工作项：' + esc(r.taskTitle) : "") + '</span></span>'
+    + '<span class="rk-owner">' + avatarHTML(r.ownerName || "未", "sm") + esc(r.ownerName || "未指派") + '</span>'
+    + '<span class="rk-level" title="概率 × 影响">' + esc(LEVEL_NAME[r.probability] || r.probability) + ' × ' + esc(LEVEL_NAME[r.impact] || r.impact) + '</span>'
+    + '<span class="rk-review-cell">' + reviewText(r) + '</span>'
+    + statusTag(r)
+    + '</button>'
+    + '<span class="rk-actions">' + (r.status === "closed" ? "" : '<button class="btn sm ghost" type="button" data-rk-close="' + esc(r.id) + '">关闭</button>') + '</span>'
+    + '</div>';
+}
+function kpiCard(label, value, hint, tone){
+  return '<div class="rk-kpi' + (tone ? ' ' + tone : "") + '"><span>' + esc(label) + '</span><b>' + value + '</b><small>' + esc(hint || "") + '</small></div>';
+}
+function listHTML(rows){
+  return rows.length
+    ? '<div class="rk-list">' + rows.map(rowHTML).join("") + '</div>'
+    : UI.emptyState({
+        icon: "shield",
+        title: filter.q ? "没有匹配的风险" : (filter.status === "closed" ? "还没有已关闭的风险" : "当前没有未关闭的风险"),
+        text: filter.q ? "换个关键词，或清空搜索。" : "从「逾期与阻塞」一键转入，或点右上角「新建风险」登记一条。"
+      });
+}
+function renderRiskRegister(){
+  var body = $("riskRegisterBody");
+  if(!body || !cache) return;
+  var counts = cache.counts || {};
+  var rows = filteredItems();
+  var projOpts = '<option value="">全部项目</option>' + projectOptions().map(function(p){
+    return '<option value="' + esc(p.id) + '"' + (filter.reqId === p.id ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+  }).join("");
+  var html = '<div class="manager-kpis rk-kpis">'
+    + kpiCard("未关闭", counts.active || 0, "待处理 " + (counts.open || 0) + " · 跟进中 " + (counts.monitoring || 0), "")
+    + kpiCard("高风险", counts.high || 0, "概率与影响都为高", counts.high ? "danger" : "")
+    + kpiCard("复盘逾期", counts.reviewOverdue || 0, "复盘日已过且未关闭", counts.reviewOverdue ? "danger" : "")
+    + kpiCard("长期未更新", counts.stale || 0, "超过 14 天没有更新", counts.stale ? "warn" : "")
+    + '</div>'
+    + '<div class="manager-toolbar rk-toolbar">'
+    + '<div class="seg mini rk-status-seg">'
+    + ['active:未关闭', 'closed:已关闭', 'all:全部'].map(function(spec){
+        var parts = spec.split(":");
+        return '<button type="button" data-rk-status="' + parts[0] + '" aria-pressed="' + (filter.status === parts[0]) + '">' + parts[1] + '</button>';
+      }).join("")
+    + '</div>'
+    + '<select class="sel sm rk-project" data-rk-project aria-label="按项目筛选">' + projOpts + '</select>'
+    + '<input class="input sm rk-q" type="search" data-rk-q value="' + esc(filter.q) + '" placeholder="搜索标题、项目、负责人" aria-label="搜索风险">'
+    + '<span class="rk-spacer"></span>'
+    + '<button class="btn sm" type="button" data-rk-export>导出</button>'
+    + '<button class="btn sm primary" type="button" data-rk-new>新建风险</button>'
+    + fullscreenButtonHTML()
+    + '</div>'
+    + listHTML(rows);
+  body.innerHTML = html;
+}
+function ensureOptions(reqId){
+  if(optionsCache[reqId]) return Promise.resolve(optionsCache[reqId]);
+  return API.get("/api/project-risks/options", { reqId: reqId }).then(function(data){
+    optionsCache[reqId] = data || { versions: [], demands: [] };
+    return optionsCache[reqId];
+  }).catch(function(){ return { versions: [], demands: [] }; });
+}
+function optionsHTML(list, selected, placeholder){
+  return '<option value="">' + esc(placeholder) + '</option>' + (list || []).map(function(item){
+    return '<option value="' + esc(item.id) + '"' + (item.id === selected ? ' selected' : '') + '>' + esc(item.name || item.title) + '</option>';
+  }).join("");
+}
+function openRiskForm(risk){
+  var isEdit = !!(risk && risk.id);
+  var projects = projectOptions();
+  if(!projects.length){
+    toast("还没有可见项目，先创建项目", "bad");
+    return;
+  }
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  var current = risk || { reqId: filter.reqId || projects[0].id, probability: "medium", impact: "medium", status: "open" };
+  layer.innerHTML = '<div class="sheet rk-sheet"><div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2>' + (isEdit ? "编辑风险" : "新建风险") + '</h2>'
+    + '<p class="rk-sheet-sub">概率与影响都选「高」即标为高风险；复盘日用于提醒，不做自动流转。</p></div>'
+    + '<button class="icon-btn sm" type="button" data-rk-cancel aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body"><div class="rk-form">'
+    + '<label class="rk-field rk-span2"><span>标题</span><input class="input" data-rk-f="title" maxlength="200" value="' + esc(current.title || "") + '" placeholder="一句话说清风险或问题"></label>'
+    + '<label class="rk-field"><span>所属项目</span><select class="select" data-rk-f="reqId" data-rk-project-form>' + projects.map(function(p){
+        return '<option value="' + esc(p.id) + '"' + (p.id === current.reqId ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+      }).join("") + '</select></label>'
+    + '<label class="rk-field"><span>关联版本</span><select class="select" data-rk-f="versionId"></select></label>'
+    + '<label class="rk-field"><span>关联需求</span><select class="select" data-rk-f="demandId"></select></label>'
+    + '<label class="rk-field"><span>负责人</span><select class="select" data-rk-f="ownerUserId"><option value="">未指派</option>' + (rt.wsMembersCache || []).map(function(m){
+        var uid = m.userId || m.id || "";
+        return '<option value="' + esc(uid) + '"' + (uid === current.ownerUserId ? ' selected' : '') + '>' + esc(m.displayName || m.name || m.username || uid) + '</option>';
+      }).join("") + '</select></label>'
+    + '<label class="rk-field"><span>概率</span><select class="select" data-rk-f="probability">' + levelOptions(current.probability) + '</select></label>'
+    + '<label class="rk-field"><span>影响</span><select class="select" data-rk-f="impact">' + levelOptions(current.impact) + '</select></label>'
+    + '<label class="rk-field"><span>复盘日期</span><input class="input" type="date" data-rk-f="reviewDate" value="' + esc(current.reviewDate || "") + '"></label>'
+    + '<label class="rk-field"><span>状态</span><select class="select" data-rk-f="status">'
+    + ['open:待处理', 'monitoring:跟进中', 'closed:已关闭'].map(function(spec){
+        var parts = spec.split(":");
+        return '<option value="' + parts[0] + '"' + (parts[0] === (current.status || "open") ? ' selected' : '') + '>' + parts[1] + '</option>';
+      }).join("") + '</select></label>'
+    + '<label class="rk-field rk-span2"><span>描述与影响</span><textarea class="textarea" rows="3" data-rk-f="description" maxlength="4000">' + esc(current.description || "") + '</textarea></label>'
+    + '<label class="rk-field rk-span2"><span>应对措施</span><textarea class="textarea" rows="3" data-rk-f="response" maxlength="4000">' + esc(current.response || "") + '</textarea></label>'
+    + '<label class="rk-field rk-span2"><span>关闭说明 <em>关闭时必填</em></span><textarea class="textarea" rows="2" data-rk-f="closeNote" maxlength="1000">' + esc(current.closeNote || "") + '</textarea></label>'
+    + '</div></div>'
+    + '<div class="sheet-foot"><span class="rk-form-hint" data-rk-hint></span>'
+    + '<button class="btn" type="button" data-rk-cancel>取消</button>'
+    + '<button class="btn primary" type="button" data-rk-save>' + (isEdit ? "保存" : "创建") + '</button></div></div>';
+  document.body.appendChild(layer);
+  UI.openModal(layer, "[data-rk-f=title]");
+
+  var formReq = layer.querySelector("[data-rk-project-form]");
+  function refreshOptions(){
+    var reqId = formReq.value;
+    ensureOptions(reqId).then(function(data){
+      if(!layer.isConnected) return;
+      var vSel = layer.querySelector('[data-rk-f="versionId"]');
+      var dSel = layer.querySelector('[data-rk-f="demandId"]');
+      if(vSel) vSel.innerHTML = optionsHTML(data.versions, current.versionId, "不关联版本");
+      if(dSel) dSel.innerHTML = optionsHTML(data.demands, current.demandId, "不关联需求");
+    });
+  }
+  refreshOptions();
+  formReq.addEventListener("change", function(){
+    current.versionId = "";
+    current.demandId = "";
+    refreshOptions();
+  });
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-rk-cancel]")){ UI.closeModal(layer); return; }
+    if(e.target.closest("[data-rk-save]")) saveRiskForm(layer, current, isEdit);
+  });
+}
+function levelOptions(selected){
+  return ['low:低', 'medium:中', 'high:高'].map(function(spec){
+    var parts = spec.split(":");
+    return '<option value="' + parts[0] + '"' + (parts[0] === selected ? ' selected' : '') + '>' + parts[1] + '</option>';
+  }).join("");
+}
+function saveRiskForm(layer, current, isEdit){
+  var get = function(name){
+    var el = layer.querySelector('[data-rk-f="' + name + '"]');
+    return el ? el.value : "";
+  };
+  var body = {
+    reqId: get("reqId"),
+    title: get("title").trim(),
+    description: get("description").trim(),
+    versionId: get("versionId") || null,
+    demandId: get("demandId") || null,
+    ownerUserId: get("ownerUserId") || null,
+    probability: get("probability"),
+    impact: get("impact"),
+    reviewDate: get("reviewDate") || null,
+    status: get("status"),
+    closeNote: get("closeNote").trim() || null,
+    taskId: current.taskId || null
+  };
+  if(!body.title){ showFormHint(layer, "请填写风险标题"); return; }
+  if(body.status === "closed" && !body.closeNote){ showFormHint(layer, "关闭风险时请填写关闭说明"); return; }
+  if(isEdit) body.revision = current.revision;
+  var pending = isEdit
+    ? API.put("/api/project-risks/" + encodeURIComponent(current.id), body)
+    : API.post("/api/project-risks", body);
+  pending.then(function(){
+    UI.closeModal(layer);
+    optionsCache[body.reqId] = optionsCache[body.reqId] || null;
+    /* 新建后把页签切到新条目所在状态并清掉搜索，避免「登记成功却看不到」 */
+    if(!isEdit){
+      filter.status = body.status === "closed" ? "closed" : "active";
+      filter.q = "";
+    }
+    toast(isEdit ? "风险已更新" : "风险已登记", "ok");
+    loadRiskRegister({ silent: true });
+  }).catch(function(ex){
+    showFormHint(layer, ex.message || "保存失败");
+  });
+}
+function showFormHint(layer, text){
+  var hint = layer.querySelector("[data-rk-hint]");
+  if(hint) hint.textContent = text;
+}
+function openCloseForm(risk){
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  layer.innerHTML = '<div class="sheet rk-sheet rk-sheet-sm"><div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2>关闭风险</h2><p class="rk-sheet-sub">' + esc(risk.title) + '</p></div>'
+    + '<button class="icon-btn sm" type="button" data-rk-cancel aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body"><label class="rk-field"><span>关闭说明</span><textarea class="textarea" rows="3" data-rk-close-note maxlength="1000" placeholder="写清结论：已解决、已规避，还是转为遗留问题"></textarea></label></div>'
+    + '<div class="sheet-foot"><span class="rk-form-hint" data-rk-hint></span>'
+    + '<button class="btn" type="button" data-rk-cancel>取消</button>'
+    + '<button class="btn primary" type="button" data-rk-close-save>确认关闭</button></div></div>';
+  document.body.appendChild(layer);
+  UI.openModal(layer, "[data-rk-close-note]");
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-rk-cancel]")){ UI.closeModal(layer); return; }
+    if(!e.target.closest("[data-rk-close-save]")) return;
+    var note = layer.querySelector("[data-rk-close-note]").value.trim();
+    if(!note){ showFormHint(layer, "请填写关闭说明"); return; }
+    API.put("/api/project-risks/" + encodeURIComponent(risk.id), {
+      reqId: risk.reqId, title: risk.title, description: risk.description,
+      versionId: risk.versionId || null, demandId: risk.demandId || null,
+      ownerUserId: risk.ownerUserId || null, probability: risk.probability, impact: risk.impact,
+      reviewDate: risk.reviewDate || null, status: "closed", closeNote: note,
+      taskId: risk.taskId || null, revision: risk.revision
+    }).then(function(){
+      UI.closeModal(layer);
+      toast("风险已关闭", "ok");
+      loadRiskRegister({ silent: true });
+    }).catch(function(ex){ showFormHint(layer, ex.message || "关闭失败"); });
+  });
+}
+function exportRisks(){
+  if(!cache) return;
+  var rows = [["风险登记 · " + (filter.status === "closed" ? "已关闭" : (filter.status === "all" ? "全部" : "未关闭"))], [],
+    ["标题", "项目", "版本", "需求", "工作项", "概率", "影响", "负责人", "复盘日期", "状态", "来源", "描述", "应对措施", "关闭说明", "创建时间", "更新时间"]];
+  filteredItems().forEach(function(r){
+    rows.push([r.title, r.projectName || "", r.versionName || "", r.demandTitle || "", r.taskTitle || "",
+      LEVEL_NAME[r.probability] || r.probability, LEVEL_NAME[r.impact] || r.impact, r.ownerName || "",
+      r.reviewDate || "", (STATUS_META[r.status] || {}).name || r.status, SOURCE_NAME[r.source] || r.source || "",
+      r.description || "", r.response || "", r.closeNote || "", r.createdAt || "", r.updatedAt || ""]);
+  });
+  downloadCsv("风险登记-" + (cache.today || "") + ".csv", rows);
+  toast("已导出风险登记", "fs");
+}
+function onClick(e){
+  var statusBtn = e.target.closest("[data-rk-status]");
+  if(statusBtn){
+    if(filter.status === statusBtn.dataset.rkStatus) return;
+    filter.status = statusBtn.dataset.rkStatus;
+    loadRiskRegister();
+    return;
+  }
+  var newBtn = e.target.closest("[data-rk-new]");
+  if(newBtn){ openRiskForm(null); return; }
+  var exportBtn = e.target.closest("[data-rk-export]");
+  if(exportBtn){ exportRisks(); return; }
+  var closeBtn = e.target.closest("[data-rk-close]");
+  if(closeBtn){
+    var closeHit = ((cache && cache.items) || []).filter(function(r){ return r.id === closeBtn.dataset.rkClose; })[0];
+    if(closeHit) openCloseForm(closeHit);
+    return;
+  }
+  var openBtn = e.target.closest("[data-rk-open]");
+  if(openBtn){
+    var hit = ((cache && cache.items) || []).filter(function(r){ return r.id === openBtn.dataset.rkOpen; })[0];
+    if(hit) openRiskForm(hit);
+  }
+}
+function onChange(e){
+  var proj = e.target.closest("[data-rk-project]");
+  if(proj){
+    filter.reqId = proj.value;
+    loadRiskRegister();
+    return;
+  }
+  var q = e.target.closest("[data-rk-q]");
+  if(q){
+    filter.q = q.value;
+    renderRiskRegister();
+    /* 整页重绘后把焦点和光标还给搜索框，否则每敲一个字都会失焦 */
+    var again = $("riskRegisterBody") && $("riskRegisterBody").querySelector("[data-rk-q]");
+    if(again){
+      again.focus();
+      if(again.setSelectionRange) again.setSelectionRange(again.value.length, again.value.length);
+    }
+  }
+}
+var body = $("riskRegisterBody");
+if(body){
+  body.addEventListener("click", onClick);
+  body.addEventListener("change", onChange);
+  body.addEventListener("input", onChange);
+}
+
+export { enterRiskRegisterView, loadRiskRegister, openRiskRegister, openRiskForm };

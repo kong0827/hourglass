@@ -46,6 +46,15 @@ var DETAIL_LABEL = {
   "due-open": "本周到期 · 仍未完成"
 };
 
+/** 周期用语跟随所选周：本周 / 上周 / 该周期（由服务端 label 给出） */
+function weekWord(d) {
+  return esc((d && d.label) || "上周");
+}
+
+function detailTitle(key, d) {
+  return (DETAIL_LABEL[key] || key).replace("本周", weekWord(d));
+}
+
 function hoursText(minutes) {
   var m = Number(minutes) || 0;
   if (!m) return "0h";
@@ -130,10 +139,11 @@ function statTableHTML(d) {
   var t = s.tests || {};
   var doc = s.docs || {};
   var p = d.pace || {};
+  var wk = weekWord(d);
 
   var demRow = "<tr>" +
     '<td class="rv-obj"><b>需求</b><span>需求池</span></td>' +
-    "<td>" + statBig("dem-created", dm.created, "", "较前一周 · 本周创建", deltaEm(dm.createdDelta)) + "</td>" +
+    "<td>" + statBig("dem-created", dm.created, "", "较前一周 · " + wk + "创建", deltaEm(dm.createdDelta)) + "</td>" +
     "<td>" + statPair("dem-passed", dm.passed, "评审通过") + statPair("dem-planned", dm.planned, "开始排期") +
       '<span class="rv-sub">从待评审到已排期；开始不含调期</span></td>' +
     "<td>" + statPair("dem-completed", dm.completed, "完成", "ok") + statPair("dem-released", dm.released, "发布覆盖", "ok") +
@@ -150,7 +160,7 @@ function statTableHTML(d) {
       statPair("wi-testing", w.enteredTesting, "进入测试中") +
       '<span class="rv-sub">涉及 ' + w.transitionItems + " 项 · 同一项可连续流转，成员表按项去重</span></td>" +
     "<td>" + statBig("wi-done", w.completed, "", "故事 " + w.doneStory + " · 任务 " + w.doneTask + " · 缺陷 " + w.doneBug, deltaEm(w.completedDelta)) + "</td>" +
-    "<td>" + statPair("wi-cancelled", w.cancelled, "取消") + '<span class="rv-sub">本周进入已取消</span></td></tr>';
+    "<td>" + statPair("wi-cancelled", w.cancelled, "取消") + '<span class="rv-sub">' + wk + "进入已取消</span></td></tr>";
 
   var testRow = "<tr>" +
     '<td class="rv-obj"><b>测试</b><span>用例与缺陷</span></td>' +
@@ -171,7 +181,7 @@ function statTableHTML(d) {
     '<td class="rv-obj"><b>文档</b><span>需求文档</span></td>' +
     "<td>" + statBig("doc-created", doc.created, "", "覆盖 " + ((d.docs && d.docs.projectCount) || 0) + " 个项目", deltaEm(doc.createdDelta)) + "</td>" +
     "<td>" + statBig("doc-updated", doc.updated, "", "正文产生新版本") + "</td>" +
-    "<td>" + statBig("doc-published", doc.published, "", "本周首次发布") + "</td>" +
+    "<td>" + statBig("doc-published", doc.published, "", wk + "首次发布") + "</td>" +
     "<td>" + statPair("doc-draft", doc.draftBacklog, '<span class="muted">草稿积压</span>') +
       '<span class="rv-sub">超过 7 天未发布</span></td></tr>';
 
@@ -190,16 +200,16 @@ function statTableHTML(d) {
 
   var pool = d.pool || {};
   return '<section class="rv-card" id="rvStatsCard" aria-labelledby="rvStatsTitle">' +
-    '<div class="rv-card-head"><h2 id="rvStatsTitle">本周统计</h2>' +
+    '<div class="rv-card-head"><h2 id="rvStatsTitle">' + wk + '统计</h2>' +
       '<span class="rv-hint">' + esc(md(d.weekStart)) + " — " + esc(md(d.weekEnd)) + " · 新增 / 流转 / 完成，一行一类对象</span>" +
     "</div>" +
     '<div class="rv-scroll"><table class="rv-tbl rv-stat-tbl">' +
       '<colgroup><col style="width:118"><col style="width:200"><col style="width:310"><col style="width:250"><col></colgroup>' +
-      "<thead><tr><th>对象</th><th>本周新增</th><th>本周流转</th><th>本周完成</th><th>本周退出 / 异常</th></tr></thead>" +
+      "<thead><tr><th>对象</th><th>" + wk + "新增</th><th>" + wk + "流转</th><th>" + wk + "完成</th><th>" + wk + "退出 / 异常</th></tr></thead>" +
       "<tbody>" + demRow + workRow + testRow + docRow + "</tbody></table></div>" +
     '<div class="rv-stat-foot">' +
       '<div class="rv-foot-days"><div class="rv-days-head"><b>完成节奏</b><span>按完成时间 · 周末 0</span></div>' +
-        '<div class="rv-days" aria-label="本周每日完成工作项数">' + bars + "</div></div>" +
+        '<div class="rv-days" aria-label="' + wk + '每日完成工作项数">' + bars + "</div></div>" +
       trendHTML(d) +
     "</div>" +
     '<div class="rv-stat-mini">' +
@@ -209,12 +219,12 @@ function statTableHTML(d) {
       "<span>测试计划达成 <b>" + (p.testPlanDone || 0) + " / " + (p.testPlanTotal || 0) + "</b></span>" +
       '<span class="rv-due">到期兑现 <b>' +
         '<button type="button" class="rv-due-n" data-rvd="due-ontime" aria-haspopup="dialog" aria-expanded="' +
-          (detailKey === "due-ontime") + '" aria-controls="rvDetailDrawer" title="截止日在本周且按时完成的工作项">' + (p.dueOnTime || 0) + "</button>" +
+          (detailKey === "due-ontime") + '" aria-controls="rvDetailDrawer" title="截止日在' + wk + '且按时完成的工作项">' + (p.dueOnTime || 0) + "</button>" +
         " / " + (p.dueTotal || 0) + "</b>" +
         '<span class="rv-due-sub">延期 <button type="button" class="rv-due-n" data-rvd="due-late" aria-haspopup="dialog" aria-expanded="' +
           (detailKey === "due-late") + '" aria-controls="rvDetailDrawer" title="已完成但晚于截止日">' + (p.dueLate || 0) + "</button>" +
           " · 未完成 <button type=\"button\" class=\"rv-due-n\" data-rvd=\"due-open\" aria-haspopup=\"dialog\" aria-expanded=\"" +
-          (detailKey === "due-open") + '" aria-controls="rvDetailDrawer" title="截止日在本周，当前仍未完成">' + (p.dueOpen || 0) + "</button></span></span>" +
+          (detailKey === "due-open") + '" aria-controls="rvDetailDrawer" title="截止日在' + wk + '，当前仍未完成">' + (p.dueOpen || 0) + "</button></span></span>" +
     "</div>" +
     '<div class="rv-pool"><span class="rv-pool-title">当前快照</span>' +
       "<span>需求池：待评审 <b>" + (pool.demandReview || 0) + "</b> · 已通过 <b>" + (pool.demandPass || 0) +
@@ -224,7 +234,7 @@ function statTableHTML(d) {
         " / 待处理 " + (pool.taskBacklog || 0) + "</span>" +
       '<span class="rv-pool-note">截至 ' + esc(String(d.asOf || "").slice(5, 16).replace("T", " ")) + " · 不随周切换</span>" +
     "</div>" +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>每行是一种对象，行与行不合计：需求、工作项、用例、文档的数量含义不同。带虚线下划线的数字可点击，右侧抽屉查看明细，Esc 或右上角关闭。新增按创建时间；流转按状态变更日志；完成按进入已完成列且未取消；发布只计成功 + 生产 + 非回滚的全量发布。工作项流转按事件计次，成员表按项去重，两者不相等。缺陷新增 / 修复与测试卡同源，不重复计算；待回归、草稿积压是当前快照，不随周切换。到期兑现按截止日落在本周的工作项回看：按期 = 完成日不晚于截止日；未完成是当前时点仍未完成。近 4 周趋势与矩阵同口径，最后一位是当前查看周期。</span></p>" +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>每行是一种对象，行与行不合计：需求、工作项、用例、文档的数量含义不同。带虚线下划线的数字可点击，右侧抽屉查看明细，Esc 或右上角关闭。新增按创建时间；流转按状态变更日志；完成按进入已完成列且未取消；发布只计成功 + 生产 + 非回滚的全量发布。工作项流转按事件计次，成员表按项去重，两者不相等。缺陷新增 / 修复与测试卡同源，不重复计算；待回归、草稿积压是当前快照，不随周切换。到期兑现按截止日落在" + wk + "的工作项回看：按期 = 完成日不晚于截止日；未完成是当前时点仍未完成。近 4 周趋势与矩阵同口径，最后一位是当前查看周期。</span></p>" +
     "</section>";
 }
 
@@ -245,7 +255,7 @@ function detailHTML() {
   }
   var items = page.items || [];
   if (!items.length) {
-    return meta + '<p class="rv-sd-note">该口径下本周暂无记录。</p>';
+    return meta + '<p class="rv-sd-note">该口径下' + weekWord(d) + "暂无记录。</p>";
   }
   var list = items.map(function (item) {
     var clickable = item.kind === "task" || item.kind === "demand";
@@ -284,7 +294,7 @@ function openDetailDrawer(key, trigger) {
   detailError = "";
   detailLoading = !detailCache[detailCacheKey()];
   var title = $("rvDetailTitle");
-  if (title) title.textContent = DETAIL_LABEL[key] || key;
+  if (title) title.textContent = detailTitle(key, teamData);
   renderDetailBody();
   syncDetailAria();
   drawer.classList.add("on");
@@ -355,6 +365,7 @@ function briefHTML(d) {
 
 function completionHTML(d) {
   var c = d.completions || {};
+  var wk = weekWord(d);
   var items = c.items || [];
   var rows = items.map(function (it) {
     return '<div class="rv-item clickable" data-rv-kind="task" data-rv-id="' + esc(it.taskId) + '" title="打开工作项详情">' +
@@ -373,12 +384,12 @@ function completionHTML(d) {
     ? "另有 " + more + " 项：故事 " + (c.moreStory || 0) + " · 任务 " + (c.moreTask || 0) + " · 缺陷 " + (c.moreBug || 0)
     : "";
   return '<section class="rv-card" aria-labelledby="rvCompTitle">' +
-    '<div class="rv-card-head"><h2 id="rvCompTitle">本周完成</h2>' +
+    '<div class="rv-card-head"><h2 id="rvCompTitle">' + wk + '完成</h2>' +
       '<span class="rv-hint">' + (c.total || 0) + " 项 · 故事 " + (c.story || 0) + " / 任务 " + (c.task || 0) + " / 缺陷 " + (c.bug || 0) + "</span>" +
       '<div class="rv-card-act"><button class="rv-link" type="button" data-rv-go="completions">全部完成项 ' + icon("chevronRight", 12) + "</button></div></div>" +
-    (rows ? '<div class="rv-item-list">' + rows + "</div>" : UI.colEmpty("本周没有已完成的工作项")) +
+    (rows ? '<div class="rv-item-list">' + rows + "</div>" : UI.colEmpty(wk + "没有已完成的工作项")) +
     (more > 0 ? '<div class="rv-list-foot"><span>' + moreText + '</span><button class="rv-link" type="button" data-rv-go="completions">查看全部 ' + c.total + " 项 →</button></div>" : "") +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>「已发布」表示该项所属需求被本周成功 + 生产发布覆盖，共 " +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>「已发布」表示该项所属需求被" + wk + "成功 + 生产发布覆盖，共 " +
       (d.releases && d.releases.releaseCount || 0) + " 次发布、" + (c.released || 0) +
       " 个需求；其余完成项尚未发布。完成 ≠ 发布，完成也不等于交付。工时是登记值，完成耗时另算。</span></p>" +
     "</section>";
@@ -386,6 +397,7 @@ function completionHTML(d) {
 
 function releaseHTML(d) {
   var r = d.releases || {};
+  var wk = weekWord(d);
   var items = r.items || [];
   var details = items.map(function (it) {
     return '<details class="rv-rel" open>' +
@@ -402,23 +414,24 @@ function releaseHTML(d) {
       "</details>";
   }).join("");
   return '<section class="rv-card" aria-labelledby="rvReleaseTitle">' +
-    '<div class="rv-card-head"><h2 id="rvReleaseTitle">本周发布</h2>' +
+    '<div class="rv-card-head"><h2 id="rvReleaseTitle">' + wk + '发布</h2>' +
       '<span class="rv-hint">' + (r.releaseCount || 0) + " 次生产发布 · 覆盖 " + (r.demandCount || 0) + " 个需求</span>" +
       '<div class="rv-card-act"><button class="rv-link" type="button" data-rv-go="releases">全部记录 ' + icon("chevronRight", 12) + "</button></div></div>" +
     '<div class="rv-plan-kpis">' +
-      "<div><b>" + (r.planTotal || 0) + "</b><span>本周发布计划</span></div>" +
+      "<div><b>" + (r.planTotal || 0) + "</b><span>" + wk + "发布计划</span></div>" +
       "<div><b>" + (r.planCompleted || 0) + "</b><span>已完成 · 成功发布</span></div>" +
       '<div><b class="' + (r.planReadyOverdue ? "rv-warn-n" : "") + '">' + (r.planReadyOverdue || 0) + "</b><span>就绪待发 · 超期</span></div>" +
       "<div><b>" + (r.rolledBack || 0) + "</b><span>回滚</span></div>" +
     "</div>" +
-    (details ? '<div class="rv-rel-list">' + details + "</div>" : UI.colEmpty("本周没有成功生产发布记录")) +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>只统计成功 + 生产 + 非回滚的全量发布；预发验证、失败重试不计入。计划达成按「计划内已完成 ÷ 本周计划数」计；就绪待发超期指计划日期已过但仍未发布。</span></p>" +
+    (details ? '<div class="rv-rel-list">' + details + "</div>" : UI.colEmpty(wk + "没有成功生产发布记录")) +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>只统计成功 + 生产 + 非回滚的全量发布；预发验证、失败重试不计入。计划达成按「计划内已完成 ÷ " + wk + "计划数」计；就绪待发超期指计划日期已过但仍未发布。</span></p>" +
     "</section>";
 }
 
 function qualityHTML(d) {
   var q = d.quality || {};
   var res = q.results || {};
+  var wk = weekWord(d);
   var total = (res.passed || 0) + (res.failed || 0) + (res.blocked || 0);
   function pct(n) { return total ? Math.round((n || 0) / total * 100) : 0; }
   var plans = (q.plans || []).map(function (p) {
@@ -458,21 +471,22 @@ function qualityHTML(d) {
       "</b></span><span>阻塞 <b>" + (res.blocked || 0) + "</b></span><span>跳过 <b>" + (res.skipped || 0) + "</b> · 不计入通过率</span></div>" +
     '<div class="rv-qgrid"><div class="rv-qcol">' +
       '<div class="rv-subhead">测试计划 <span>' + (q.plans || []).length + " 个 · 超期 " + overdue + "</span></div>" +
-      (plans || '<p class="rv-qmem-empty">本周没有测试计划。</p>') +
+      (plans || '<p class="rv-qmem-empty">' + wk + "没有测试计划。</p>") +
       '<div class="rv-qlegend"><span>缺陷 P0 <b>' + (dp.p0 || 0) + "</b></span><span>P1 <b>" + (dp.p1 || 0) +
         "</b></span><span>P2 <b>" + (dp.p2 || 0) + "</b></span><span>跳过 <b>" + (res.skipped || 0) + "</b> 单列</span></div>" +
     '</div><div class="rv-qcol">' +
       '<div class="rv-subhead">按人 <span>执行 / 通过率 / 新增 / 缺陷</span></div>' +
-      '<div class="rv-qmem">' + (mem || '<p class="rv-qmem-empty">该角色本周没有执行用例，团队用例数不变。</p>') + "</div>" +
+      '<div class="rv-qmem">' + (mem || '<p class="rv-qmem-empty">该角色' + wk + "没有执行用例，团队用例数不变。</p>") + "</div>" +
       '<div class="rv-qlegend"><span>新增用例合计 <b>' + (q.newCases || 0) + "</b></span><span>执行 <b>" + (q.runs || 0) +
         "</b></span><span>" + (q.participants || 0) + " 人参与</span></div>" +
     "</div></div>" +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>需求主状态没有测试阶段：测试发生在工作项（待测试 / 测试中）与用例执行，因此单独成卡。执行、新增用例、发现 / 修复缺陷是本周事件；待回归是当前快照。通过率 = 通过 ÷（通过 + 失败 + 阻塞），跳过不计。缺陷按 item_type=bug 新建 / 关闭统计，修复关闭已包含在工作项完成内。计划「超期」= 已过计划结束日且未完成。</span></p>" +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>需求主状态没有测试阶段：测试发生在工作项（待测试 / 测试中）与用例执行，因此单独成卡。执行、新增用例、发现 / 修复缺陷是" + wk + "事件；待回归是当前快照。通过率 = 通过 ÷（通过 + 失败 + 阻塞），跳过不计。缺陷按 item_type=bug 新建 / 关闭统计，修复关闭已包含在工作项完成内。计划「超期」= 已过计划结束日且未完成。</span></p>" +
     "</section>";
 }
 
 function docsHTML(d) {
   var doc = d.docs || {};
+  var wk = weekWord(d);
   var byType = doc.byType || [];
   var max = 1;
   byType.forEach(function (x) { if (x.count > max) max = x.count; });
@@ -501,10 +515,10 @@ function docsHTML(d) {
     "</div>" +
     '<div class="rv-qgrid"><div class="rv-qcol">' +
       '<div class="rv-subhead">按类型 <span>新增 + 更新 ' + total + " 次</span></div>" +
-      '<div class="rv-dist">' + (dist || '<p class="rv-qmem-empty">本周没有文档动作。</p>') + "</div>" +
+      '<div class="rv-dist">' + (dist || '<p class="rv-qmem-empty">' + wk + "没有文档动作。</p>") + "</div>" +
     '</div><div class="rv-qcol">' +
       '<div class="rv-subhead">贡献成员 <span>' + total + " 次 · " + (doc.members || []).length + " 人</span></div>" +
-      '<div class="rv-qmem">' + (mem || '<p class="rv-qmem-empty">该角色本周没有文档动作，团队文档数不变。</p>') + "</div>" +
+      '<div class="rv-qmem">' + (mem || '<p class="rv-qmem-empty">该角色' + wk + "没有文档动作，团队文档数不变。</p>") + "</div>" +
       (silent.length ? '<div class="rv-qlegend"><span>未写文档：' + esc(silent.join("、")) + "</span></div>" : "") +
     "</div></div>" +
     '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>文档指文档中心的需求文档。新增按创建时间，更新按正文产生新版本，发布按首次发布时间；老文档的发布时间在升级时回填为创建时间，首周「发布」可能偏低。按人归属：新增记负责人，更新记保存人；未记录不等于 0。草稿积压 = 超过 7 天仍未发布。</span></p>" +
@@ -513,6 +527,7 @@ function docsHTML(d) {
 
 function membersHTML(d) {
   var rows = d.members || [];
+  var wk = weekWord(d);
   var sums = { created: 0, started: 0, done: 0, open: 0, minutes: 0, overdue: 0, blocked: 0, testRuns: 0, testDefects: 0, docs: 0 };
   rows.forEach(function (r) {
     sums.created += r.created || 0;
@@ -537,7 +552,7 @@ function membersHTML(d) {
     return '<tr data-load="' + cls + '" data-unlogged="' + (r.unlogged ? "1" : "0") + '">' +
       '<td><span class="rv-who"><span class="rv-av rv-av' + (i % 8 + 1) + '">' + esc(String(r.name || "?").slice(0, 1)) +
         '</span><span><span class="rv-wn">' + esc(r.name) + (r.idle
-          ? '<i class="rv-idle-tag" title="本周没有新增 / 流转 / 完成 / 工时 / 文档 / 测试 / 评论 / 需求动作 / 发布记录；不代表没上班">本周无记录</i>'
+          ? '<i class="rv-idle-tag" title="' + wk + '没有新增 / 流转 / 完成 / 工时 / 文档 / 测试 / 评论 / 需求动作 / 发布记录；不代表没上班">' + wk + '无记录</i>'
           : "") + '</span><span class="rv-wr">' + esc(r.roleTitle || "") +
         (r.projects ? " · " + esc(r.projects) : "") + "</span></span></span></td>" +
       '<td class="num">' + (r.created || 0) + "</td>" +
@@ -565,12 +580,12 @@ function membersHTML(d) {
       "</div></div>" +
     '<div class="rv-scroll"><table class="rv-tbl rv-member-tbl">' +
       '<colgroup><col style="width:176"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:48"><col style="width:76"><col style="width:118"><col style="width:42"><col style="width:42"><col style="width:84"><col style="width:48"></colgroup>' +
-      '<thead><tr><th>成员</th><th class="num" title="本周创建的工作项，按创建人归属">新增</th>' +
-        '<th class="num" title="本周首次进入处理中 / 待测试 / 测试中，按项去重">推进</th>' +
+      '<thead><tr><th>成员</th><th class="num" title="' + wk + '创建的工作项，按创建人归属">新增</th>' +
+        '<th class="num" title="' + wk + '首次进入处理中 / 待测试 / 测试中，按项去重">推进</th>' +
         "<th class=\"num\">完成</th><th class=\"num\" title=\"当前快照，不随周切换\">在手</th>" +
         '<th class="num">登记工时</th><th>负载</th><th class="num">逾期</th><th class="num">阻塞</th>' +
-        '<th class="num" title="执行用例 / 发现缺陷；— 表示本周没有测试参与">测试</th>' +
-        '<th class="num" title="本周新增或更新文档的次数">文档</th></tr></thead>' +
+        '<th class="num" title="执行用例 / 发现缺陷；— 表示' + wk + '没有测试参与">测试</th>' +
+        '<th class="num" title="' + wk + '新增或更新文档的次数">文档</th></tr></thead>' +
       "<tbody>" + (body || '<tr><td colspan="11" class="rv-empty-note">' +
         (d.role && d.role !== "all" ? "该角色下没有成员明细；团队汇总不变" : "当前空间没有成员") +
         '</td></tr>') +
@@ -585,12 +600,16 @@ function membersHTML(d) {
         '</td><td class="num rv-danger-n">' +
         sums.overdue + '</td><td class="num rv-danger-n">' + sums.blocked + '</td><td class="num">' + testTotal +
         '</td><td class="num">' + sums.docs + "</td></tr></tfoot></table></div>" +
-    '<p class="rv-tbl-note">' + icon("infoCircle", 12) + "<span>新增 = 本周创建的工作项，按创建人归属；推进 = 本周首次进入处理中 / 待测试 / 测试中，按项去重；完成 = 进入已完成列。在手、负载、逾期、阻塞是当前快照。文档 = 本周新增或更新的次数，与文档卡同源。负载 = 剩余预估工时 ÷ 到最晚截止日的容量；0h 且本周有完成标为「未登记」，不等于空闲。测试列「—」表示本周不参与测试。角色与筛选只改成员明细，团队汇总在卡片上方。</span></p>" +
+    '<p class="rv-tbl-note">' + icon("infoCircle", 12) + "<span>新增 = " + wk + "创建的工作项，按创建人归属；推进 = " + wk +
+      "首次进入处理中 / 待测试 / 测试中，按项去重；完成 = 进入已完成列。在手、负载、逾期、阻塞是当前快照。文档 = " + wk +
+      "新增或更新的次数，与文档卡同源。负载 = 剩余预估工时 ÷ 到最晚截止日的容量；0h 且" + wk +
+      "有完成标为「未登记」，不等于空闲。测试列「—」表示" + wk + "不参与测试。角色与筛选只改成员明细，团队汇总在卡片上方。</span></p>" +
     "</section>";
 }
 
 function projectsHTML(d) {
   var rows = d.projects || [];
+  var wk = weekWord(d);
   var sums = { dc: 0, ds: 0, dd: 0, dr: 0, tc: 0, td: 0, min: 0 };
   var body = rows.map(function (r) {
     sums.dc += r.demandCreated || 0;
@@ -613,12 +632,12 @@ function projectsHTML(d) {
         ? tag(r.statusLabel, r.statusTone || "") : '<span class="rv-muted">—</span>') + "</td></tr>";
   }).join("");
   return '<section class="rv-card" aria-labelledby="rvProjTitle">' +
-    '<div class="rv-card-head"><h2 id="rvProjTitle">项目推进</h2><span class="rv-hint">按项目汇总本周事件</span>' +
+    '<div class="rv-card-head"><h2 id="rvProjTitle">项目推进</h2><span class="rv-hint">按项目汇总' + wk + "事件</span>" +
       '<div class="rv-card-act"><button class="rv-link" type="button" data-rv-go="projects">全部项目 ' + icon("chevronRight", 12) + "</button></div></div>" +
     '<div class="rv-scroll"><table class="rv-tbl"><colgroup><col style="width:160"><col style="width:196"><col style="width:118"><col style="width:78"><col></colgroup>' +
       '<thead><tr><th>项目</th><th>需求 <span class="th-sub">新增 / 开始 / 完成 / 发布</span></th>' +
         '<th>工作项 <span class="th-sub">新增 / 完成</span></th><th class="num">登记工时</th><th>状态</th></tr></thead>' +
-      "<tbody>" + (body || '<tr><td colspan="5" class="rv-empty-note">本周没有项目事件</td></tr>') + "</tbody>" +
+      "<tbody>" + (body || '<tr><td colspan="5" class="rv-empty-note">' + wk + "没有项目事件</td></tr>") + "</tbody>" +
       '<tfoot><tr><td>合计</td><td><span class="rv-flow-mini"><b>' + sums.dc + '</b><span class="l">新</span><span class="rv-sep">·</span><b>' +
         sums.ds + '</b><span class="l">始</span><span class="rv-sep">·</span><b>' + sums.dd +
         '</b><span class="l">完</span><span class="rv-sep">·</span><b>' + sums.dr +
@@ -631,6 +650,7 @@ function projectsHTML(d) {
 
 function risksHTML(d) {
   var r = d.risks || {};
+  var wk = weekWord(d);
   function card(count, label, sample, tone) {
     return '<div class="rv-risk' + (tone ? " " + tone : "") + '"><b>' + (count || 0) + '</b><span class="rl">' + label + "</span>" +
       (sample ? "<small>" + esc(sample) + "</small>" : "") + "</div>";
@@ -648,8 +668,8 @@ function risksHTML(d) {
       card(r.overdue, "逾期未处理", r.overdueSample, r.overdue ? "danger" : "") +
       card(r.blocked, "阻塞", r.blockedSample, r.blocked ? "warn" : "") +
       card(r.overloaded, "负载超 100%", r.overloadSample, r.overloaded ? "warn" : "") +
-      card(r.unlogged, "工时未登记", r.unloggedSample ? r.unloggedSample + "本周有完成" : "", r.unlogged ? "" : "") +
-      card(r.idle, "本周无记录", r.idleSample || "", "") +
+      card(r.unlogged, "工时未登记", r.unloggedSample ? r.unloggedSample + wk + "有完成" : "", r.unlogged ? "" : "") +
+      card(r.idle, wk + "无记录", r.idleSample || "", "") +
     "</div>" +
     '<div class="rv-next"><span class="nt">' + esc(nextLabel) + "关注</span>" +
       "<span>" + esc(nextLabel) + "到期 <b>" + (r.nextDue || 0) + "</b></span>" +
@@ -664,7 +684,7 @@ function risksHTML(d) {
             esc(r.nextRange ? r.nextRange + " · " : "") + "按截止日 · 点开工作项</span></div>" +
           nextItems + "</div>"
       : "") +
-    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>「7 天无进展」= 7 天内无状态变更、无评论、无登记工时；只提示去确认，不自动判定为风险。「本周无记录」只表示系统内没有留下新增、流转、完成、工时、文档、测试、评论、需求动作或发布记录，可能休假或从事系统外工作，请先确认再判断。</span></p>" +
+    '<p class="rv-footnote">' + icon("infoCircle", 12) + "<span>「7 天无进展」= 7 天内无状态变更、无评论、无登记工时；只提示去确认，不自动判定为风险。「" + wk + "无记录」只表示系统内没有留下新增、流转、完成、工时、文档、测试、评论、需求动作或发布记录，可能休假或从事系统外工作，请先确认再判断。</span></p>" +
     "</section>";
 }
 
@@ -875,6 +895,7 @@ function teamReportText(d) {
   if (!d) return "";
   var s = d.stats || {}, w = s.workItems || {}, dm = s.demands || {}, t = s.tests || {}, doc = s.docs || {};
   var p = d.pace || {}, rel = d.releases || {}, risk = d.risks || {}, tr = d.trend || {};
+  var wk = d.label || "上周";
   var label = risk.nextLabel || "下周";
   var labelAt = label + (risk.nextRange ? "（" + risk.nextRange + "）" : "");
   var lines = [];
@@ -885,7 +906,7 @@ function teamReportText(d) {
     " 项，完成 " + (w.completed || 0) + " 个（故事 " + (w.doneStory || 0) + " / 任务 " + (w.doneTask || 0) +
     " / 缺陷 " + (w.doneBug || 0) + "）；需求新增 " + (dm.created || 0) + "、完成 " + (dm.completed || 0) +
     "、发布覆盖 " + (dm.released || 0) + " 项。");
-  lines.push("【计划兑现】截止日在本周 " + (p.dueTotal || 0) + " 项：按期 " + (p.dueOnTime || 0) + "、延期 " +
+  lines.push("【计划兑现】截止日落在" + wk + " " + (p.dueTotal || 0) + " 项：按期 " + (p.dueOnTime || 0) + "、延期 " +
     (p.dueLate || 0) + "、仍未完成 " + (p.dueOpen || 0) + "，兑现率 " + (p.dueRate || 0) + "%（当前时点回看）。");
   if ((tr.completed || []).length) {
     lines.push("【近 4 周】完成 " + tr.completed.join(" → ") + "；新增 " + (tr.created || []).join(" → ") +
@@ -897,7 +918,7 @@ function teamReportText(d) {
     " 项；发布计划完成 " + (rel.planCompleted || 0) + " / " + (rel.planTotal || 0) + "。");
   lines.push("【文档】新增 " + (doc.created || 0) + "、更新 " + (doc.updated || 0) + "、发布 " + (doc.published || 0) + "。");
   lines.push("【需要关注】超载 " + (risk.overloaded || 0) + " 人，逾期 " + (risk.overdue || 0) + " 项，阻塞 " +
-    (risk.blocked || 0) + " 项，本周无记录 " + (risk.idle || 0) + " 人；" + labelAt + "到期 " + (risk.nextDue || 0) +
+    (risk.blocked || 0) + " 项，" + wk + "无记录 " + (risk.idle || 0) + " 人；" + labelAt + "到期 " + (risk.nextDue || 0) +
     " 项，里程碑 " + (risk.nextMilestones || 0) + " 个。");
   if ((risk.nextItems || []).length) {
     lines.push("");

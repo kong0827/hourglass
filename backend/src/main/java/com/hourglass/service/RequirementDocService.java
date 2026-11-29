@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Mentions;
 import com.hourglass.common.Texts;
@@ -44,6 +45,7 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.jsoup.safety.Safelist;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,6 +89,10 @@ public class RequirementDocService {
 
     /** 每篇文档保留的历史快照版数上限 */
     private static final int HISTORY_KEEP = 20;
+
+    /** 回收站保留天数；与工作项回收站共用 app.trash.retain-days */
+    @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
+    private int trashKeepDays = AppLimits.TRASH_RETAIN_DAYS;
 
     /** 文档可见范围（照用例分组三档），仅对已发布文档生效 */
     public static final String VIS_TEAM = "team";
@@ -835,7 +841,7 @@ public class RequirementDocService {
     }
 
     /**
-     * 删除文档：移入回收站（30 天），任务上的关联、评论、历史与附件都保留，恢复后原样可用。
+     * 删除文档：移入回收站（保留期由 app.trash.retain-days 决定），任务上的关联、评论、历史与附件都保留，恢复后原样可用。
      * 子文档立即提升到被删文档的父级；分享链接立即失效，避免对外继续暴露正文。
      */
     public void delete(String workspaceId, String id) {
@@ -849,7 +855,7 @@ public class RequirementDocService {
         deletionTrace.recordDelete(workspaceId, userId, "requirement_doc_delete", "requirement_doc", id,
                 d.getTitle(), "删除需求文档「" + d.getTitle() + "」（"
                         + (d.getReqId() == null ? "未归属项目" : "项目 " + d.getReqId())
-                        + "；移入回收站，30 天内可恢复）");
+                        + "；移入回收站，" + trashKeepDays + " 天内可恢复）");
         /* 子文档提升到被删文档的父级，避免整棵子树变成孤儿 */
         docMapper.reparentChildren(workspaceId, id, d.getParentId());
         /* 回收站里的文档必须立刻对外不可见：旧公开链接直接吊销 */
@@ -862,7 +868,7 @@ public class RequirementDocService {
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
                 "delete", "将文档「" + d.getTitle() + "」移入回收站");
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已移入回收站",
-                "30 天内可在文档列表的回收站中恢复，过期后自动清理");
+                trashKeepDays + " 天内可在文档列表的回收站中恢复，过期后自动清理");
     }
 
     /** 项目被删除时连带清理（由 RequirementService 调用） */

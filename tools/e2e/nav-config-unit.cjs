@@ -1,6 +1,7 @@
 /* 菜单配置一致性：侧栏结构（index.html）与移动端「更多视图」分组（router.js 的 NAV_GROUPS）必须同源，
  * 侧栏展开的子菜单还必须与页内二级导航（router.js 的 SUBNAV）同项同序，
- * 防止再出现「交付说明挂在规划下、组头洞察与入口洞察重名、手机菜单标签过期、测试菜单漏工作台/报告」这类漂移。 */
+ * 防止再出现「组头洞察与入口洞察重名、手机菜单标签过期、测试菜单漏工作台/报告」这类漂移。
+ * 「交付报告」自 2026-11-29 起收进版本组二级菜单，不再占一级入口。 */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -56,7 +57,7 @@ while ((sub = subRe.exec(navHtml))) subItems[sub[1]] = sub[2].trim();
 /* 移动端底栏已覆盖的一级入口 */
 const TAB_COVERED = ["mine", "projects", "workitems"];
 /* 移动端把二级入口提为一级，侧栏没有对应一级按钮 */
-const FLATTENED = ["portfolio", "investment", "workload"];
+const FLATTENED = ["portfolio", "delivery", "investment", "workload"];
 
 /* 从 router.js 取 NAV_GROUPS */
 const ngStart = router.indexOf("var NAV_GROUPS = [");
@@ -90,18 +91,17 @@ NAV_GROUPS.forEach(g => g.items.forEach(([key, label]) => {
   assert.equal(label, item.label, `菜单入口 ${key} 文案「${label}」与侧栏「${item.label}」不一致`);
 }));
 
-/* 3) 规划/交付/分析 的归属与顺序：交付说明必须首个落在「交付」组 */
+/* 3) 规划/交付/分析 的归属与顺序：交付报告收在「版本」组二级菜单，不再占一级 */
 const byTitle = {};
 NAV_GROUPS.forEach(g => { byTitle[g.title] = g.items.map(i => i[0]); });
-assert.deepEqual(byTitle["规划"], ["demands", "portfolio", "phase"], "规划组入口不符");
-assert.deepEqual(byTitle["交付"], ["delivery", "requirements", "testcases"], "交付组入口不符（交付说明应为第一项）");
+assert.deepEqual(byTitle["规划"], ["demands", "portfolio", "phase", "delivery"], "规划组入口不符（交付报告应随版本组）");
+assert.deepEqual(byTitle["交付"], ["requirements", "testcases"], "交付组入口不符");
 assert.deepEqual(byTitle["分析"], ["insight", "investment", "workload"], "分析组入口不符");
 
-const deliveryIdx = topHtml.indexOf('data-view="delivery"');
+assert.equal(topHtml.indexOf('data-view="delivery"'), -1, "交付报告不应再占侧栏一级入口");
 const deliverySecIdx = topHtml.indexOf('<span class="nav-sec">交付</span>');
 const workitemsIdx = topHtml.indexOf('data-nav-group="workitems"');
-assert.ok(deliverySecIdx >= 0 && deliveryIdx > deliverySecIdx, "交付说明应位于「交付」组头之后");
-assert.ok(workitemsIdx > deliveryIdx, "交付说明应排在「工作项」分组之前");
+assert.ok(deliverySecIdx >= 0 && workitemsIdx > deliverySecIdx, "交付组应保留工作项分组");
 
 /* 4) 组头与入口不重名 */
 assert.ok(groupTitles.indexOf("洞察") < 0, "组头不应再叫「洞察」，避免与入口「洞察」重复");
@@ -134,5 +134,9 @@ const flat = list => list.map(it => it.view + "|" + (it.tab || "") + "|" + it.la
   assert.equal(JSON.stringify(flat(sidebarSubEntries(key))), JSON.stringify(flat(SUBNAV[key])),
     "侧栏「" + key + "」子菜单须与页内二级导航同项同序");
 });
+/* 版本组没有页内二级导航，子菜单按固定顺序：版本列表 / 发布计划 / 交付报告 */
+assert.equal(JSON.stringify(flat(sidebarSubEntries("phase"))),
+  JSON.stringify(["phase||版本列表", "release||发布计划", "delivery||交付报告"]),
+  "侧栏「版本」子菜单应为版本列表 / 发布计划 / 交付报告");
 
-console.log("nav-config: 分组/入口/标签/归位/命名/子菜单 6 项断言通过");
+console.log("nav-config: 分组/入口/标签/归位/命名/子菜单断言通过");

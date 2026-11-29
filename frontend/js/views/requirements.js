@@ -4,6 +4,7 @@ import { API, csrfCookie } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAttachment, validateFiles, reportRejected } from "../core/attach-kit.js";
+import { APP_LIMITS, sizeLabel } from "../core/app-limits.js";
 import { openAttPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
@@ -1168,7 +1169,7 @@ function deleteDocFromCtx(id){
   if(!canEditDoc(d)){ toast("仅文档负责人或空间管理员可删除", "warn"); return; }
   UI.showConfirm({
     title: "删除文档", okText: "移到回收站",
-    msg: "文档会移入回收站，30 天内可恢复；期间工作项与需求池的关联保留。确定删除「" + esc(d.title) + "」？"
+    msg: "文档会移入回收站，" + APP_LIMITS.trashRetainDays + " 天内可恢复；期间工作项与需求池的关联保留。确定删除「" + esc(d.title) + "」？"
   }).then(function(ok){
     if(!ok) return;
     API.del("/api/req-docs/" + encodeURIComponent(id)).then(function(){
@@ -3085,7 +3086,6 @@ function renderReqDocReader(doc){
             '<button class="btn sm ghost ibtn" type="button" data-rrd-toc aria-pressed="' + (tocOn ? "true" : "false") + '" data-tip="' + (tocOn ? "隐藏大纲" : "显示大纲") + '" aria-label="' + (tocOn ? "隐藏大纲" : "显示大纲") + '">' + icon("listUl", 15) + '</button>') +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-wide aria-pressed="false" data-tip="宽屏阅读（收起左侧文档树）" aria-label="宽屏阅读">' + icon("expand", 15) + '</button>' +
           '<span class="vdiv" aria-hidden="true"></span>' +
-          (canBody ? '<button class="btn sm ghost ibtn" type="button" data-rrd-rename="' + esc(doc.id) + '" data-tip="重命名文档" aria-label="重命名文档">' + icon("edit", 15) + '</button>' : '') +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-comments="' + esc(doc.id) + '" id="rrdCommentsBtn" data-tip="评论 · ' + rrdActTip + '" aria-label="评论">' + icon("comment", 15) + '<span class="rrd-cnt" id="rrdCommentsBadge" hidden></span></button>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-perm="' + esc(doc.id) + '" data-tip="权限说明（只读）" aria-label="权限说明">' + icon("shield", 15) + '</button>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-history="' + esc(doc.id) + '" data-can-restore="' + (canBody ? "1" : "0") + '" data-tip="历史版本" aria-label="历史版本">' + icon("clock", 15) + '</button>' +
@@ -3104,6 +3104,7 @@ function renderReqDocReader(doc){
             '<button class="btn sm ghost ibtn" type="button" data-rrd-more aria-haspopup="true" aria-expanded="false" data-tip="更多" aria-label="更多操作">' + icon("more", 15) + '</button>' +
             '<div class="menu rrd-more-menu" id="rrdMoreMenu" hidden>' +
               (canBody ? '<button class="menu-item" type="button" data-rrd-act="duplicate">' + icon("copy", 14) + '复制文档</button>' : '') +
+              (canBody ? '<button class="menu-item" type="button" data-rrd-act="rename">' + icon("edit", 14) + '重命名文档</button>' : '') +
               '<button class="menu-item" type="button" data-rrd-act="copy-body">' + icon("copy", 14) + '复制正文</button>' +
               '<button class="menu-item" type="button" data-rrd-act="copy-link">' + icon("link", 14) + '复制链接</button>' +
               (doc.format === "sheet" ? '' :
@@ -5280,8 +5281,9 @@ function reqDocFileKind(name){
   if(ext === "xlsx") return "excel";
   return null;
 }
-var REQ_DOC_FILE_MAX = 10 * 1024 * 1024;
 var REQ_SHEET_FILE_MAX = 20 * 1024 * 1024;
+function reqDocFileMax(){ return APP_LIMITS.uploadMaxBytes; }
+function limitLabel(n){ return sizeLabel(n); }
 /* 与服务端 CONTENT_MAX 对齐：Markdown / 富文本 / HTML 正文按字符数计，超限直接拒绝 */
 var REQ_DOC_CONTENT_MAX = 12000000;
 var REQ_DOC_CONTENT_HINT = "文档内容超过 12MB 上限，请压缩图片或拆分成多篇后再保存";
@@ -5545,9 +5547,9 @@ function submitNewReqDoc(keepList){
   var isTemplate = sourceKind === "template";
   var file = isFile && $("newReqDocFile") ? $("newReqDocFile").files[0] : null;
   if(isFile && !file){ toast("请选择要上传的文件", "warn"); return; }
-  var fileLimit = file && reqDocFileKind(file.name) === "excel" ? REQ_SHEET_FILE_MAX : REQ_DOC_FILE_MAX;
+  var fileLimit = file && reqDocFileKind(file.name) === "excel" ? REQ_SHEET_FILE_MAX : reqDocFileMax();
   if(file && file.size > fileLimit){
-    toast("文件超过 " + Math.round(fileLimit / 1024 / 1024) + "MB，请拆分后再导入", "warn");
+    toast("文件超过 " + limitLabel(fileLimit) + "，请拆分后再导入", "warn");
     return;
   }
   var kind = file ? reqDocFileKind(file.name) : null;
@@ -8325,7 +8327,7 @@ function deleteReqDoc(){
   if(d && !canEditDoc(d)){ toast("仅文档负责人或空间管理员可删除", "warn"); return; }
   UI.showConfirm({
     title: "删除文档",
-    msg: "文档会移入回收站，30 天内可恢复；期间工作项与需求池的关联保留。确定删除？",
+    msg: "文档会移入回收站，" + APP_LIMITS.trashRetainDays + " 天内可恢复；期间工作项与需求池的关联保留。确定删除？",
     okText: "移到回收站"
   }).then(function(ok){
     if(!ok) return;
@@ -8365,8 +8367,8 @@ function onReqDocImportFile(e){
   if(reqDocReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
   var kind = reqDocFileKind(f.name);
   if(!kind){ toast(REQ_DOC_FILE_HINT, "warn"); return; }
-  var limit = kind === "excel" ? REQ_SHEET_FILE_MAX : REQ_DOC_FILE_MAX;
-  if(f.size > limit){ toast("文件超过 " + Math.round(limit / 1024 / 1024) + "MB，请拆分后再导入", "warn"); return; }
+  var limit = kind === "excel" ? REQ_SHEET_FILE_MAX : reqDocFileMax();
+  if(f.size > limit){ toast("文件超过 " + limitLabel(limit) + "，请拆分后再导入", "warn"); return; }
   if(kind === "excel"){
     toast("正在解析 Excel…", "info");
     excelFileToSnapshot(f).then(function(snap){
@@ -8997,7 +8999,7 @@ function renderReqDocTrash(items, append){
   var box = $("reqDocTrashList");
   if(!box) return;
   if(!items.length && !append){
-    box.innerHTML = '<div class="reqdoc-trash-empty">回收站是空的。删除的文档会在这里保留 30 天。</div>';
+    box.innerHTML = '<div class="reqdoc-trash-empty">回收站是空的。删除的文档会在这里保留 ' + APP_LIMITS.trashRetainDays + ' 天。</div>';
     return;
   }
   var html = items.map(function(d){
@@ -9476,6 +9478,14 @@ function populateReqDocSelect(keep){
         if(act === "copy-body") copyRrdBody();
         else if(act === "copy-link") copyRrdLink();
         else if(act === "duplicate") reqDocDuplicate(splitDocId, false);
+        else if(act === "rename"){
+          var rdRenameDoc = reqDocById(splitDocId);
+          if(rdRenameDoc && !canEditDocBody(rdRenameDoc)){ toast("你对该文档没有编辑权限", "warn"); return; }
+          reqDocBeginRename(splitDocId, {
+            titleEl: document.querySelector("#reqDocReader .rrd-title-text"),
+            inputClass: "rrd-rename-input"
+          });
+        }
         else if(act === "find") openRrdFind();
         else if(act === "print") printRrdDoc();
         return;
@@ -9545,16 +9555,6 @@ function populateReqDocSelect(keep){
       if(e.target.closest("#rrdTop")){ scrollRrdTop(); return; }
       var crumb = e.target.closest("[data-rrd-crumb]");
       if(crumb){ loadReqDocSplitDoc(crumb.dataset.rrdCrumb); return; }
-      var rn = e.target.closest("[data-rrd-rename]");
-      if(rn){
-        var rnd = reqDocById(rn.dataset.rrdRename);
-        if(rnd && !canEditDocBody(rnd)){ toast("你对该文档没有编辑权限", "warn"); return; }
-        reqDocBeginRename(rn.dataset.rrdRename, {
-          titleEl: document.querySelector("#reqDocReader .rrd-title-text"),
-          inputClass: "rrd-rename-input"
-        });
-        return;
-      }
       var b = e.target.closest("[data-rrd-edit]");
       if(b){
         var edd = reqDocById(b.dataset.rrdEdit);
@@ -9772,9 +9772,9 @@ function populateReqDocSelect(keep){
   if($("newReqDocFile")) $("newReqDocFile").addEventListener("change", function(){
     var f = this.files && this.files[0];
     if(!f){ resetNewReqDocPreview(); return; }
-    var limit = reqDocFileKind(f.name) === "excel" ? REQ_SHEET_FILE_MAX : REQ_DOC_FILE_MAX;
+    var limit = reqDocFileKind(f.name) === "excel" ? REQ_SHEET_FILE_MAX : reqDocFileMax();
     if(f.size > limit){
-      toast("文件超过 " + Math.round(limit / 1024 / 1024) + "MB，请拆分后再导入", "warn");
+      toast("文件超过 " + limitLabel(limit) + "，请拆分后再导入", "warn");
       resetNewReqDocPreview();
       return;
     }

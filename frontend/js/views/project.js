@@ -187,6 +187,8 @@ function loadProject(opts){
     rosterUi = { companyName:"", roleTitle:"", selected:new Set(), batchRole:"" };
     milestoneState = { reqId:"", loading:false, error:"", data:null };
     milestoneSeq++;
+    projectRiskState = { reqId:"", loading:false, error:"", data:null };
+    projectRiskSeq++;
     projectContent = projectContentDefaults();
     projectContentGen++;
   }
@@ -252,13 +254,48 @@ function weeklyChart(weeks){
       + '<small>' + esc(fmtDate(w.start)) + '</small></div>';
   }).join("") + '</div><div class="manager-chart-legend"><span><i class="created"></i>新增</span><span><i class="completed"></i>完成</span></div>';
 }
+/* 项目成员表的容量口径：后端按真实工作日折算，这里只做展示与兜底 */
+function memberCapacity(m){ return Number(m && m.capacityMinutes) || 0; }
+function memberBaseCapacity(m){ return m && m.baseCapacityMinutes != null ? Number(m.baseCapacityMinutes) || 0 : memberCapacity(m); }
+function memberCapacityGap(m){
+  if(m && m.capacityGapMinutes != null) return Number(m.capacityGapMinutes) || 0;
+  return memberCapacity(m) - (Number(m && m.remainingMinutes) || 0);
+}
+function memberGapText(gap){
+  if(gap < 0) return '缺口 ' + fmtHours(-gap);
+  if(gap > 0) return '余量 ' + fmtHours(gap);
+  return '刚好持平';
+}
+function memberGapTone(gap){ return gap < 0 ? "over" : (gap === 0 ? "warn" : "ok"); }
+function memberAdjustmentText(m){
+  return ((m && m.capacityAdjustments) || []).map(function(a){
+    var span = a.from === a.to ? fmtDate(a.from) : fmtDate(a.from) + "~" + fmtDate(a.to);
+    var minutes = Number(a.minutes) || 0;
+    return a.type === "holiday"
+      ? a.name + " " + span + " −" + fmtHours(Math.abs(minutes))
+      : span + " " + (a.name || "调休上班") + " +" + fmtHours(minutes);
+  }).join("；");
+}
+function memberCapacityReason(m){
+  var parts = ['基准 ' + fmtHours(memberBaseCapacity(m)) + '（' + (Number(m && m.baseWorkdays) || 0) + ' 个工作日）'];
+  if(memberCapacity(m) !== memberBaseCapacity(m)){
+    parts.push('调整后 ' + fmtHours(memberCapacity(m)) + '（' + (Number(m && m.workdays) || 0) + ' 个真实工作日）');
+  }
+  var adjust = memberAdjustmentText(m);
+  if(adjust) parts.push('扣减 / 补回：' + adjust);
+  if(m && m.capacityWindowStart && m.capacityWindowEnd){
+    parts.push('容量窗口 ' + fmtDate(m.capacityWindowStart) + "~" + fmtDate(m.capacityWindowEnd));
+  }
+  return parts.join("；");
+}
 function memberRows(members){
   if(!members.length) return '<tr><td colspan="6" class="manager-empty-cell">暂无未完成工作项</td></tr>';
   return members.map(function(m){
+    var gap = memberCapacityGap(m);
     return '<tr data-member-key="' + esc(m.key) + '" tabindex="0" title="查看该成员的项目工作项"><td><span class="manager-person">' + avatarHTML(m.name, "sm") + '<b>' + esc(m.name) + '</b></span><div class="manager-member-labels">' + companyChipHTML(m.companyName) + (m.jobTitle ? '<span class="roster-empty">空间岗位：' + esc(m.jobTitle) + '</span>' : '') + memberRoleTitles(m).map(function(r){ return '<span class="tag tag-ghost">' + esc(r) + '</span>'; }).join("") + '</div></td>'
-      + '<td class="num">' + m.taskCount + '</td><td class="num"' + (m.testRemainingMinutes ? ' title="' + esc('含测试剩余 ' + fmtHours(m.testRemainingMinutes)) + '"' : '') + '>' + fmtHours(m.remainingMinutes) + '</td>'
+      + '<td class="num">' + m.taskCount + '</td><td class="num"' + (m.testRemainingMinutes ? ' title="' + esc('含测试剩余 ' + fmtHours(m.testRemainingMinutes)) + '"' : '') + '><b>' + fmtHours(m.remainingMinutes) + '</b><span class="foot-note capacity-note-inline" title="' + esc(memberCapacityReason(m)) + '">调整后容量 ' + fmtHours(memberCapacity(m)) + ' · ' + esc(memberGapText(gap)) + '</span></td>'
       + '<td class="num">' + fmtHours(m.actualWeekMinutes) + '</td><td>' + loadBarHTML(m.loadPct) + '</td>'
-      + '<td>' + (m.overloaded ? '<span class="mini-tag over">超载</span>' : (m.loadPct >= 85 ? '<span class="mini-tag warn">接近满载</span>' : '<span class="mini-tag ok">正常</span>')) + '</td></tr>';
+      + '<td><span class="mini-tag ' + memberGapTone(gap) + '" title="' + esc(memberCapacityReason(m)) + '">' + esc(memberGapText(gap)) + '</span> ' + (m.overloaded ? '<span class="mini-tag over">超载</span>' : (m.loadPct >= 85 ? '<span class="mini-tag warn">接近满载</span>' : '<span class="mini-tag ok">正常</span>')) + '</td></tr>';
   }).join("");
 }
 /* ---------- 成员与角色：空间默认岗位 + 项目主角色覆盖 + 兼岗 ---------- */
@@ -515,9 +552,9 @@ function projectMemberTasks(key){
 function exportProjectMembers(){
   if(!cache) return;
   var rows = [["项目成员负载", cache.project.name], ["公司", memberFilter.companyName === "__unset__" ? "未设公司" : labelFilterText(memberFilter.companyName) || "全部公司", "角色", memberFilter.roleTitle === "__unset__" ? "未设角色" : labelFilterText(memberFilter.roleTitle) || "全部角色"], [],
-    ["成员","公司","空间默认岗位","项目有效角色（主+兼岗）","未完成工作项","待完成预估(小时)","测试待完成(小时)","本周已计(小时)","负载"]];
+    ["成员","公司","空间默认岗位","项目有效角色（主+兼岗）","未完成工作项","待完成预估(小时)","测试待完成(小时)","基准容量(小时)","调整后容量(小时)","缺口/余量(小时)","容量扣减","本周已计(小时)","负载"]];
   var members = filteredProjectMembers();
-  members.forEach(function(m){ rows.push([m.name,m.companyName || "未设公司",m.jobTitle || "",memberRoleTitles(m).join(" / "),m.taskCount,hoursNum(m.remainingMinutes),hoursNum(m.testRemainingMinutes),hoursNum(m.actualWeekMinutes),m.loadPct + "%"]); });
+  members.forEach(function(m){ rows.push([m.name,m.companyName || "未设公司",m.jobTitle || "",memberRoleTitles(m).join(" / "),m.taskCount,hoursNum(m.remainingMinutes),hoursNum(m.testRemainingMinutes),hoursNum(m.baseCapacityMinutes),hoursNum(m.capacityMinutes),hoursNum(memberCapacityGap(m)),memberAdjustmentText(m) || "无",hoursNum(m.actualWeekMinutes),m.loadPct + "%"]); });
   rows.push([], ["成员","工作项","状态","截止","预估(小时)","实际(小时)"]);
   members.forEach(function(m){ projectMemberTasks(m.key).forEach(function(t){ rows.push([m.name,t.title,taskStatusName(t),fmtDate(t.dueDate),hoursNum(t.estimateMinutes),hoursNum(t.totalMinutes)]); }); });
   downloadCsv("项目成员负载.csv", rows); toast("已导出当前筛选成员与工作项", "fs");
@@ -1847,6 +1884,67 @@ function openProjectGantt(pid){
   showView("gantt");
   toast("已按项目筛选甘特", "fs");
 }
+/* 项目风险：只读摘要，登记与关闭都在「风险登记」页完成，避免驾驶舱出现第二套表单 */
+var projectRiskState = { reqId:"", loading:false, error:"", data:null };
+var projectRiskSeq = 0;
+function projectRiskPanelHTML(){
+  var st = projectRiskState;
+  var rows = (st.data && st.data.items) || [];
+  var head = '<div class="manager-panel-head"><b>风险登记</b><span>'
+    + (st.loading && !st.data ? "加载中…" : (rows.length ? rows.length + " 条未关闭 · 按高风险与复盘日排" : "没有未关闭风险"))
+    + '</span></div>';
+  var body;
+  if(st.error){
+    body = '<div class="manager-empty-cell">' + esc(st.error) + ' <button class="btn sm ghost" type="button" data-project-risk-retry>重试</button></div>';
+  }else if(!rows.length){
+    body = '<div class="manager-empty-cell">' + (st.loading ? "加载中…" : "还没有登记风险；可从「逾期与阻塞」一键转入，或到风险登记新建。") + '</div>';
+  }else{
+    body = '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>风险</th><th>概率 × 影响</th><th>负责人</th><th>复盘</th><th>状态</th></tr></thead><tbody>'
+      + rows.slice(0, 6).map(function(r){
+        var flags = [];
+        if(r.high) flags.push('<span class="mini-tag over">高风险</span>');
+        if(r.reviewOverdue) flags.push('<span class="mini-tag over">复盘逾期</span>');
+        else if(r.dueSoon) flags.push('<span class="mini-tag warn">7 天内复盘</span>');
+        if(r.stale) flags.push('<span class="mini-tag">14 天未更新</span>');
+        return '<tr><td><b>' + esc(r.title) + '</b>' + (flags.length ? ' ' + flags.join(" ") : "") + '</td>'
+          + '<td class="num">' + esc({ low:"低", medium:"中", high:"高" }[r.probability] || r.probability) + ' × '
+          + esc({ low:"低", medium:"中", high:"高" }[r.impact] || r.impact) + '</td>'
+          + '<td>' + esc(r.ownerName || "未指派") + '</td>'
+          + '<td>' + esc(fmtDate(r.reviewDate)) + '</td>'
+          + '<td><span class="tag ' + (r.status === "monitoring" ? "tag-primary" : "tag-ghost") + '">'
+          + esc({ open:"待处理", monitoring:"跟进中", closed:"已关闭" }[r.status] || r.status) + '</span></td></tr>';
+      }).join("") + '</tbody></table></div>'
+      + (rows.length > 6 ? '<p class="roster-note">还有 ' + (rows.length - 6) + ' 条，去风险登记查看全部。</p>' : "");
+  }
+  return head + body
+    + '<p class="roster-note"><button class="btn sm ghost" type="button" data-project-risk-register="' + esc(st.reqId || "") + '">在风险登记中跟进</button></p>';
+}
+function loadProjectRisks(reqId){
+  if(!reqId) return;
+  if(projectRiskState.reqId !== reqId){
+    projectRiskState = { reqId:reqId, loading:true, error:"", data:null };
+  }else if(projectRiskState.data){
+    return;
+  }else{
+    projectRiskState.loading = true;
+  }
+  var current = ++projectRiskSeq;
+  API.get("/api/project-risks", { reqId: reqId, status: "active" }).then(function(data){
+    if(current !== projectRiskSeq || rt.managerProjectId !== reqId) return;
+    projectRiskState.loading = false;
+    projectRiskState.data = data;
+    paintProjectRisks();
+  }).catch(function(ex){
+    if(current !== projectRiskSeq || rt.managerProjectId !== reqId) return;
+    projectRiskState.loading = false;
+    projectRiskState.error = ex.message || "风险登记加载失败";
+    paintProjectRisks();
+  });
+}
+function paintProjectRisks(){
+  var box = $("projectRisks");
+  if(box) box.innerHTML = projectRiskPanelHTML();
+}
 function renderProject(){
   var p = cache.project || {}, m = cache.metrics || {}, c = cache.counts || {}, tasks = cache.tasks || [];
   var total = tasks.length, done = c.done || 0, progress = m.progressPct || 0;
@@ -1879,6 +1977,7 @@ function renderProject(){
     + distRow("被阻塞", c.blocked || 0, total, "blocked", "warning") + '</section>'
     + '<section class="manager-panel"><div class="manager-panel-head"><b>近 8 周新增 / 完成</b><span>按周汇总</span></div>' + weeklyChart(cache.weekly || []) + '</section></div>'
     + deliveryPanel(p)
+    + '<section class="manager-panel project-risks" id="projectRisks">' + projectRiskPanelHTML() + '</section>'
     + '<section class="manager-panel project-milestones" id="projectMilestones">' + milestonePanelInner() + '</section>';
   var epicsPanel = '<section class="manager-panel"><div class="manager-panel-head"><b>史诗汇总</b><span>点名称打开史诗 · 点子项数看下级</span></div>'
     + (epics.length ? epics.map(function(ep){
@@ -1886,15 +1985,16 @@ function renderProject(){
         + '<span class="progress"><i style="width:' + ep.progressPct + '%"></i></span>'
         + '<button class="manager-epic-sub" type="button" data-epic="' + esc(ep.id) + '" title="查看该史诗的子项">' + ep.done + ' / ' + ep.total + ' 子项 · ' + ep.progressPct + '%</button></div>';
     }).join("") : '<div class="manager-empty-cell">该项目还没有史诗</div>') + '</section>';
-  var membersPanel = '<section class="manager-panel"><div class="manager-panel-head"><b>成员负载</b><span>（开发剩余 + 测试剩余）÷（容量窗口工作日 × 各成员每日容量，未设置按 ' + ((Math.round((Number(cache.capacityMinutesPerDay) || 480) / 6) / 10) + 'h') + '）</span></div>'
+  var membersPanel = '<section class="manager-panel"><div class="manager-panel-head"><b>成员负载</b><span>（开发剩余 + 测试剩余）÷ 调整后容量；容量按真实工作日折算：扣法定节假日、计调休上班日 × 各成员每日容量（未设置按 ' + ((Math.round((Number(cache.capacityMinutesPerDay) || 480) / 6) / 10) + 'h') + '）</span></div>'
     + memberLabelFilters(cache.members || [], memberFilter, "project-member")
-    + '<p class="roster-note">角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
-    + '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>成员</th><th class="num">未完成工作项</th><th class="num">待完成预估</th><th class="num">本周已计</th><th>负载</th><th>状态</th></tr></thead><tbody>'
+    + '<p class="roster-note">悬停「调整后容量」可看基准容量与具体扣减原因；缺口为负表示本项目剩余已超出该成员调整后容量。角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
+    + '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>成员</th><th class="num">未完成工作项</th><th class="num">待完成 / 调整后容量</th><th class="num">本周已计</th><th>负载</th><th>状态</th></tr></thead><tbody>'
     + memberRows(filteredProjectMembers()) + '</tbody></table></div></section>';
   /* 四个分区改为顺序分组：分组标题即原先的页内 Tab，导航只保留侧栏 + 二级导航两层 */
   $("projectBody").innerHTML = toolbar + overview + epicsPanel + membersPanel + rosterPanel();
   loadProjectDelivery(p);
   loadMilestones(p.reqId || p.id);
+  loadProjectRisks(p.reqId || p.id);
   loadProjectContent();
   var moduleInput = document.querySelector("[data-module-new-name]");
   if(moduleUi.adding && moduleInput) moduleInput.focus();
@@ -2313,6 +2413,13 @@ function onClick(e){
     if(task){ openTaskById(task.dataset.openTask); return; }
   }
   if(e.target.closest("[data-ms-create]")){ openMilestoneCreate(); return; }
+  if(e.target.closest("[data-project-risk-retry]")){ loadProjectRisks(projectRiskState.reqId || rt.managerProjectId); return; }
+  var riskJump = e.target.closest("[data-project-risk-register]");
+  if(riskJump){
+    rt.riskRegisterReqId = riskJump.dataset.projectRiskRegister || rt.managerProjectId || "";
+    showView("riskregister");
+    return;
+  }
   if(e.target.closest("[data-ms-retry]")){ loadMilestones(milestoneState.reqId || rt.managerProjectId, true); return; }
   var msRow = e.target.closest("[data-ms-open]");
   if(msRow){ openMilestoneDetailById(msRow.dataset.msOpen); return; }

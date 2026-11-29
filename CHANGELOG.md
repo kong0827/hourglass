@@ -6,6 +6,60 @@
 >
 > 发布状态：条目只描述该次变更，不代表已上线。SW v142–v145 批次已于 2026-11-11 06:47 随 `fa8c2ec` 发布（SW v145，库 54 表）；SW v146 前端批次已于 2026-11-11 08:05 随 `0d0298f` 发布；SW v149 前端批次已于 2026-11-11 15:19 随 `60cf3b5` 发布；SW v150 前后端批次已于 2026-11-11 19:55 随 `47d5b3e` 发布，20:03 由 `3f175ba` 补发后端审计修正；SW v155 前后端批次（含 SQL 68，库 55 表）已于 2026-11-12 00:40 随 `94ef4e2` 发布；线上巡检第 1 轮修复（SW v156，jar+前端）已于 06:24 随 `6e4d7e7` 发布，第 2 轮修复（SW v157，仅前端）已于 06:51 随 `d60c6b1` 发布；SW v159 前后端批次（含 SQL 69，库 56 表）已于 2026-11-12 08:46 随 `08c317c` 发布；SW v197 前后端批次（含 SQL 70–83，库 64 表）已于 2026-11-14 09:59 随 `3014125` 发布，并重灌全量模拟数据；SW v204 前后端批次（含 SQL 84–89，库 66 表）已于 2026-11-14 15:31 随 `9086f6d` 部署（该提交仅在本地，尚未推送远端）；SW v235 前后端批次（计时明细项目跳转、文档深链修复）已于 2026-11-15 07:52 随 `52b55c9` 发布，生产库按 72 表基线重建并重灌演示数据（旧库与附件备份在 `/opt/hourglass/backup/pre-rebuild-20261115-003748.*`）；SW v242 前后端批次（文档可见范围 + 交互审计六场景，含 SQL 98–99，库 72 → 75 表）已于 2026-11-15 13:41 随 `7b9b8ce`/`9a8e478` 部署上线（部署前整库备份 `/opt/hourglass/backup/hourglass-pre-deploy-20261115T054113-*.sql.gz`），两远端 main 已同步。回读结果见本节及「线上 payload 校正」节的发布记录；SW v243 前后端批次（项目目录多级与嵌套分组、文档分类默认可见范围、选区 AI，含 SQL 100–101）已于 2026-11-15 18:52 随 `24ad84f` 部署上线，线上回读 SW v243、jar 时间 18:53，库 75 表且 100 / 101 的列均存在；SW v256 前后端批次（用例列表 IA、Excel 导入导出、投入结构正名与清单筛选，无 SQL）已于 2026-11-15 23:35 随 `e46faf2` 部署上线，两远端 main 已同步；SW v257 前后端批次（首屏加载优化、模板预置目录、文档口径同步，无 SQL）已于 2026-11-16 07:28 随 `e60d7f1` 部署上线，两远端 main 已同步；本轮前后端批次（导航 P0/P1、沙漏说、审计 P1/P2、发布准备推送预览与消息行密度，含 SQL 115–123，库 80 → 94 表）已于 2026-11-24 08:28 随 `c72e2cc` 部署上线（SW 内容哈希 `hourglass-shell-1f19fe8af8f5`），并重灌 2026-11-24 版模拟数据；「我发起的并入工作项 + 摆件让位修复」批次（含 SQL 124，库保持 94 表）已于 2026-11-24 12:56 随 `d46bdfa` 部署上线（SW 内容哈希 `hourglass-shell-24abcf91ab34`）；「行内直改扩展 / 需求类型与评审人 / 周回顾明细抽屉 / 指派邮件快照」批次（无 SQL）已于 2026-11-24 16:03 随 `66eae59` 部署上线、16:13 由 `c17869c` 补发 jar（邮件摘要缩短），SW 内容哈希 `hourglass-shell-1abb31ec88a1`；18:51 又随 `ac4fa90` 补发 jar（指派邮件去掉类型与优先级），前端随文档提交整包重传，SW 未变；「全链路可追溯文案 / 多产品接入与对外 API 设计附件 / 全局搜索最近访问」批次（含 SQL 137–139，库保持 99 表）已于 2026-11-28 17:14 随 `6f09c26` 部署上线（SW 内容哈希 `hourglass-shell-a9ed64adf166`，部署前整库备份 `/opt/hourglass/backup/hourglass-pre-deploy-20261128T091231-*.sql.gz`，回读三列均存在；该提交仅在本地，尚未推送远端）。此后如再改动工作区，以最近一条发布记录为准。
 
+## 2026-11-29 · 文档口径校正（仅文档）
+
+- **缺口清单**：产品说明与项目介绍把「企业微信免登 / 公开 API Token」从缺口清单移出——企业微信多企业免登（sql/142）与个人访问令牌（sql/141，含 12 个白名单写接口）已实现；保留通用 SSO、删除 / 文档 / 设置等写接口、Git / CI 流水线为缺口。README 中英文同步措辞。
+- **发布计划时间窗**：常见问题补「未来 90 天」选项，并把默认从「前后 3 个月」更正为「未来 90 天」，与用户手册和 `release.js` 一致。
+- **导航与功能面**：快速上手第 2 步改为「项目默认进入组合概览 → 项目列表 → 新建项目」；README 英文功能清单补组合概览、风险登记与真实工作日容量，与中文对齐。
+- **FAQ**：删除重复的「JSON 备份能保留需求排期、恢复发布历史吗？」标题；新增「风险登记和逾期与阻塞有什么区别」一问。
+- **校验**：`python3 tools/check-docs.py`、`test_check_docs.py` 16 项与 `check-assets.js` 全绿；`docs/` 与 `frontend/` 副本一致。仅文档，无代码、SQL 与 SW 变更。
+
+## 2026-11-29 · 风险 / 问题闭环：风险登记（前后端，含 SQL 146，库 106 → 107 表）
+
+- **数据与接口**：新增 `sql/146_project_risk.sql`（幂等、只建表、不回填）与 `project_risk` 表，记录所属项目、可选关联版本 / 需求 / 工作项、概率与影响、负责人、应对措施、复盘日期、三态状态与关闭说明；新增 `/api/project-risks` 列表（含 KPI 计数）、`/options`、详情、新建、编辑（`revision` 乐观锁，冲突 409）、一键转入 `/from-task/{taskId}?kind=`、删除接口，读写按空间与项目可见范围校验。
+- **风险登记页**：洞察 → 风险与负载 → 风险登记（`#/riskregister`，二级导航第三项）。页签分未关闭 / 已关闭 / 全部，四张 KPI 卡（未关闭、高风险、复盘逾期、长期未更新）按全部范围计数、不随页签清零；列表标出高风险、复盘逾期 / 7 天内复盘、14 天未更新与转入来源；新建 / 编辑弹层关联版本与需求下拉随项目切换，关闭时关闭说明必填；支持项目筛选、标题 / 项目 / 负责人搜索与 CSV 导出。
+- **一键转风险**：逾期与阻塞每行行尾「转风险」，`overdue` / `blocked` 记为高风险、`stagnant` 记为中等，负责人取工作项负责人；同一工作项已有未关闭风险时提示「已有风险」并复用原记录，不重复建单，也不改变工作项状态。
+- **管理者入口**：组合概览「本周关注」新增「未关闭风险」卡（高风险 / 复盘逾期计数，可跳风险登记）；项目驾驶舱新增只读风险摘要（前 6 条、项目范围下钻）。两处下钻都带项目过滤打开风险登记。
+- **生命周期清理**：删除项目时风险随项目删除；彻底删除工作项时风险保留、只把 `taskId` 置空；单独删除需求或版本时风险保留、只清空对应关联；空间清空与 JSON 覆盖导入清空风险登记（风险记录不在 JSON 备份格式内，随 MySQL 全库备份恢复）。
+- **测试**：全量后端 1918 项通过（JDK 8），覆盖列表计数不受状态页签影响、一键转入去重与未归项目拦截、`TaskCascade` 工作项引用解除与空间清空、JSON 导入清理；前端新增 `tools/e2e/risk-register-unit.cjs` 22 项、`risk-convert-unit.cjs` 19 项，组合概览 fixture 扩至 50 项，`nav-config-unit.cjs`、`node --check`、`tools/check-assets.js`、`tools/check-docs.py` 与基线校验全绿。
+- **文档**：接口契约新增第 37 节（接口、字段、校验、一键转入与生命周期清理）并更新导航附录；用户手册新增「12.3 风险登记」与项目删除问答；项目介绍、README、管理员指南补风险登记与 SQL 146 升级说明；副本已同步。
+- 未提交、未部署；SW `CACHE_NAME` 待整包统一 bump。
+
+## 2026-11-29 · 附件口径与数据保留期可配置（前后端，无 SQL）
+
+- **配置项**：附件单文件上限、允许扩展名、附件框与工作项评论附件的一次选择数量，以及工作项与需求文档回收站、企微消息日志的保留天数，从代码常量改为部署级配置。新增默认值单点 `AppLimits`：`app.upload.max-bytes`（默认 10MB，同时作为 `spring.servlet.multipart.max-file-size` 默认值）、`app.upload.max-files`（20）、`app.upload.comment-max-files`（5，仅工作项评论；需求池评论沿用 `max-files`）、`app.upload.allowed-ext`（原白名单）、`app.trash.retain-days`（30）、`app.wecom.msg-retain-days`（30），对应环境变量 `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_FILES` / `UPLOAD_COMMENT_MAX_FILES` / `UPLOAD_ALLOWED_EXT` / `TRASH_RETAIN_DAYS` / `WECOM_MSG_RETAIN_DAYS`；不配置时与升级前完全一致。单文件上限调到 12MB 以上时须同步调大 `UPLOAD_MAX_REQUEST_BYTES`。
+- **接口**：新增 `GET /api/meta`（登录后可用）下发 `upload`（`maxBytes` / `maxFiles` / `commentMaxFiles` / 归一化后的 `allowedExt`）与 `trash.retainDays`；前端新增 `js/core/app-limits.js`，启动时拉一次并在失败时静默使用内置默认值。上传前校验、`accept` 属性、「≤10MB / 保留 30 天」等文案都跟随配置；任务评论类型校验、测试执行证据的 `accept` 也改为读取同一清单；静态模板通过 `data-file-types` / `data-file-max` / `data-file-max-title` / `data-trash-days` / `data-trash-days-text` / `data-trash-days-title` / `data-attach-accept` 刷新。
+- **后端**：`AttachmentService`、`RequirementDocController`（Word 导入）、`TaskTrashService`、`RequirementDocTrashService`、`RequirementDocService` 的删除通知与 `WeComNotifyService.cleanup` 均改读配置；扩展名解析统一小写、去前导点、去重，空配置回退默认清单；上传错误提示按实际上限格式化（如「文件不能超过 12.5MB」）。
+- **测试**：`AttachmentServiceTest` 新增配置上限与扩展名 1 项、`TaskPurgeTest` 新增保留期 1 项、新增 `MetaControllerTest` 2 项（字段映射与扩展名归一化 / 空配置回退）；定向 58 项通过（JDK 8）。全量 1917 项中仅 1 项失败：`TaskCascadeTest.everyTaskReferenceMutationInMappersIsRegistered` 报 `project_risk` 未登记，来自工作区另一未提交的「项目风险」批次，与本批无关。
+- **文档**：`接口契约` 两份追加本批附录并更新附件与 Word 导入口径；`管理员指南` 两份补配置说明；`用户使用手册` 三份改为「默认 10MB，以页面提示为准」；`deploy/README.md` 与 `deploy/hourglass.env.example` 补新变量。`tools/check-assets.js`、`tools/check-docs.py` 全绿。
+- 未提交、未部署；`js/core/app-limits.js` 已加入 SW `SHELL`，`CACHE_NAME` 待整包统一 bump。
+
+## 2026-11-29 · 组合概览：本周关注与未来 8 周路线图（前后端，无 SQL）
+
+- **组合概览**：「项目」入口默认从项目列表改为组合概览（`#/portfolio`），二级导航改为「组合概览 / 项目列表」。原项目集视图升级为管理者组合视图：KPI 下方新增「本周关注」四张卡（逾期工作项、被阻塞工作项、超载成员、7 天内到期的版本 / 里程碑）与「未来 8 周组合路线图」，再往下仍是按项目集归组的健康度卡片 / 列表。
+- **范围与角色**：顶部下拉可按项目集收窄，右侧新增「全部可见 / 我负责的」切换（按项目负责人过滤）；空态提示「没有你负责的项目」。逾期与阻塞条目点开单条工作项，超载卡跳到成员负载；数据口径仍只含调用者可见项目。
+- **路线图**：新增只读接口 `GET /api/manager/roadmap?weeks=8`（缺省 8 周，夹在 1–26），聚合可见项目的 `planned` / `active` 版本与未取消、未达成里程碑，按目标日排序；版本进度由关联工作项完成数派生。前端按自然周画 8 列，逾期节点并入「本周」列顶部标红；点版本卡片进版本详情，点里程碑卡片打开只读里程碑详情。
+- **周报导出**：导出 CSV 追加「本周关注」与「未来 8 周路线图」两段，口径与页面一致。
+- **导航与文案**：`VIEWS.portfolio` 标题改为「组合概览」，`NAV_HOME.projects` 指向组合概览，手机端「更多视图」规划组相应改名；面包屑、页头副标题与空态文案同步。
+- **测试**：`ManagerServiceTest` 新增路线图合并 / 可见性 / 周数上限 2 项，全量 1907 项后端回归通过（JDK 8）；新增 `tools/e2e/portfolio-roadmap-unit.cjs` 41 项断言（范围过滤、关注计数、8 周分列与逾期并入本周、未加载提示、渲染顺序、CSV、点击下钻、范围切换）通过；`nav-config-unit.cjs`、`node --check`、`tools/check-assets.js`、`tools/check-docs.py` 全绿。
+- 未提交、未部署；SW `CACHE_NAME` 待整包统一 bump。
+
+## 2026-11-29 · 成员负载按真实工作日折算与按项目拆分（前后端，无 SQL）
+
+- **容量口径**：新增 `WorkCalendar`，内置 2026 / 2027 年法定节假日与调休上班日（与前端 `core/holidays.js` 同源）；成员负载、项目驾驶舱成员表与风险页超载成员的容量窗口改为真实工作日——周一至周五扣除法定节假日、把调休上班日算回；没有假期数据的年份回退到只扣周末。`WorkTime.isWorkday` 不动，计时有效工时口径不受影响。
+- **调整后容量 / 缺口**：成员与项目成员行新增 `baseCapacityMinutes`（只按周一至周五）、`holidayMinutes`、`makeupMinutes`、`capacityGapMinutes`（负数为缺口）与 `capacityAdjustments`（逐条假期 / 调休）；成员卡片、工作台、项目成员表和导出显示「待完成 / 调整后容量」与缺口 / 余量，并列出具体扣减原因。
+- **按项目拆分**：成员 `projects[]` 增加 `sharePct`（占其全部待完成）与 `capacityPct`（单独占用其调整后容量的比例，可超过 100%）；成员工作台「参与项目」新增「占其容量」列，不做资源预留。
+- **测试**：新增 `WorkCalendarTest` 6 项；`ManagerServiceTest` 补法定节假日容量、扣减原因、项目拆分 2 项；定向 48 项通过（JDK 8），`node --check`、`tools/check-assets.js` 通过。
+- 未提交、未部署；SW `CACHE_NAME` 待整包统一 bump。
+
+## 2026-11-29 · 交付报告收进「版本」组（前端）
+
+- **导航**：侧栏一级「交付报告」收进「版本」组二级菜单（版本列表 / 发布计划 / 交付报告），一级内容入口由 10 个降为 9 个；`NAV_OF` 把 `delivery` 归到 `phase`，版本页打开交付报告时版本组自动展开并高亮子项。手机端「更多视图」在「规划」组保留一条扁平入口。路由 `#/delivery?versionId=|planId=`、深链、分享与版本页 / 发布记录 / 计划页内的「交付报告」按钮均未改。
+- **测试**：`tools/e2e/nav-config-unit.cjs` 断言改为「交付报告必须在版本组、不得再占一级」，并校验版本组子菜单顺序；`tools/e2e/smoke.mjs` 一级入口清单去掉 delivery（数量由 11 降为 10），补版本组子菜单与「版本组 → 交付报告」落页断言；本机 8081 真实点击验证侧栏展开、点击落页、面包屑「空间 / 版本 / 交付报告」、子项高亮与深链回显，390 宽「更多视图」分组正确。
+- **文档**：产品说明 / 项目介绍 / 用户手册（三份副本）改为 9 个内容入口；接口契约追加 2026-11-29 导航变更记录；能力全景图数字改 9，交付报告卡片移入规划组并重出 PNG（frontend 副本 MD5 一致）。
+- **预览稿**：`docs/preview/ui-preview.html` 按 `tools/preview/gen-preview.js` 从当前前端重新生成（上一版停留在 11-19）；file:// 打开验证侧栏结构与交付报告落页。
+- 未提交、未部署；SW `CACHE_NAME` 升至 v305。
+
 ## 2026-11-28 · 对外 API 写接口第一批（前后端，无 SQL）
 
 - **令牌权限**：`scope` 可选 `read` / `write`；`write` 只开放正向白名单 12 个写接口——建工作项（`POST /api/tasks`）、工作项列流转（`POST /api/tasks/{id}/move`）、提需求（`POST /api/demands`）与需求流转（`pass` / `rej` / `plan` / `replan` / `unpass` / `unplan` / `cancel` / `restore` / `reopen`）。删除、清空回收站、分类、自动化、令牌管理仍 403；白名单由 `ApiTokenWritePolicy` 单点维护，鉴权过滤器与 OpenAPI 共用。只读令牌写操作仍返回「只读令牌不能执行写操作」，白名单外返回「令牌无权执行该写操作」。
@@ -14,7 +68,7 @@
 - **前端**：个人设置 → 访问令牌新增「权限」选择（只读 / 读写）与列表权限列；提示文案说明读写令牌的开放范围；390 卡片行增加「权限」标签。
 - **MCP 侧车**：新增 `create_task`、`move_task`、`create_demand`、`update_demand` 四个写工具，共 18 个；排期类需求动作先读需求取 `revision` 再提交；写工具与后端白名单同源，只读令牌调用仍由后端 403。
 - **验证**：令牌相关 41 项单测（新增 6 项）与全量 1894 项后端回归通过（JDK 8）；侧车 18 项单测与 20 项真实链路 E2E 通过（含读写令牌真实建工作项并移列，验收数据删除并清空回收站）；`tools/e2e/token-page.mjs` 10 项断言通过；OpenAPI 实测 70 路径 / 12 POST 且写接口带 `workspace`；`check-docs.py` 与 `check-assets.js` 全绿。
-- 未提交、未部署；`sw.js` 未 bump（部署前需重跑 `tools/stamp-sw.js`）。
+- 已随 `d85c8e2` 提交，origin 与 gitee 的 main 均已包含本批；未部署；`sw.js` 未 bump（部署前需重跑 `tools/stamp-sw.js`）。
 
 ## 2026-11-28 · 发布计划向导：发布内容全选 / 下钻与统一输入组件（前端）
 

@@ -160,7 +160,8 @@ class BackupImportBatchTest {
                         mock(com.hourglass.mapper.ProjectMilestoneMapper.class),
                         mock(com.hourglass.mapper.DeliveryNoteMapper.class), scopeLock,
                         mock(com.hourglass.mapper.NumberSeqMapper.class),
-                        mock(com.hourglass.mapper.CaseSetMapper.class)),
+                        mock(com.hourglass.mapper.CaseSetMapper.class),
+                        mock(com.hourglass.mapper.ProjectRiskMapper.class)),
                 mock(ActivityService.class),
                 workActivityMapper, transactionManager, scopeLock, numberSeq,
                 mock(com.hourglass.mapper.DocTemplateMapper.class), mock(DemandCompletionService.class));

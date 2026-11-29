@@ -139,7 +139,7 @@
 }
 .rv-sd-list{list-style:none;margin:0;padding:0}
 .rv-sd-list li{
-  display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:10px;
+  display:grid;grid-template-columns:56px minmax(0,1fr) auto;align-items:center;gap:10px;
   padding:7px 0;border-top:1px solid var(--border);
 }
 .rv-sd-list li:first-child{border-top:0}
@@ -148,6 +148,7 @@
 .rv-sd-ty{
   font-size:9.5px;line-height:1;padding:3px 5px;border-radius:4px;text-align:center;
   background:var(--surface);border:1px solid var(--border);color:var(--text-2);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
 }
 .rv-sd-ty.dem{background:var(--surface-sunken);border-color:var(--border-strong)}
 .rv-sd-ty.story{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg)}

@@ -84,10 +84,11 @@ var VIEWS = {
   branches: { title:"分支", sub:"分支与工作项的关联 · 阶段与停留时间来自状态变更", enter:lazyEnter("branches", "enterBranchesView") },
   review:   { title:"周回顾", sub:"本周完成、进行中与风险", enter:lazyEnter("review", "enterReviewView") },
   analysis: { title:"运营概览", sub:"统计、完成记录与流程体检", enter:lazyEnter("analysis", "enterAnalysisView") },
-  portfolio: { title:"项目集", sub:"项目集与项目的全局视图", enter:lazyEnter("portfolio", "enterPortfolioView") },
+  portfolio: { title:"组合概览", sub:"本周关注、项目健康与未来 8 周交付节点", enter:lazyEnter("portfolio", "enterPortfolioView") },
   project: { title:"项目驾驶舱", sub:"项目范围、排期与风险一览", enter:lazyEnter("project", "enterProjectView") },
   workload: { title:"成员负载", sub:"负载按待完成预估 · 工时按时间范围", enter:lazyEnter("workload", "enterWorkloadView") },
   risks: { title:"逾期与阻塞", sub:"需要关注的工作项与原因", enter:lazyEnter("risks", "enterRisksView") },
+  riskregister: { title:"风险登记", sub:"概率 × 影响 · 复盘提醒 · 关闭留痕", enter:lazyEnter("riskregister", "enterRiskRegisterView") },
   report: { title:"交付图表", sub:"近 14 天燃尽 · 近 4 周速度 · 近 8 周流与缺陷", enter:lazyEnter("report", "enterReportView") },
   investment: { title:"投入结构", sub:"预估与实际分开口径", enter:lazyEnter("investment", "enterInvestmentView") },
   messages: { title:"消息中心", sub:"通知与 @ 提醒", enter:lazyEnter("messages", "enterMessagesView") },
@@ -97,17 +98,17 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"delivery",
+  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"projects",
   analysis:"insight", report:"insight", investment:"insight",
-  workload:"insight", risks:"insight", settings:"settings"
+  workload:"insight", risks:"insight", riskregister:"insight", settings:"settings"
 };
 /* 点击一级入口落到的默认视图；workitems / insight 记住上次用过的视图 */
 var NAV_HOME = {
-  mine:"mine", review:"review", messages:"messages", demands:"demands", projects:"projects", phase:"phase",
+  mine:"mine", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"phase",
   workitems:"board", requirements:"requirements", testcases:"testcases", branches:"branches",
-  insight:"analysis", workload:"workload", risks:"risks", delivery:"delivery", settings:"settings"
+  insight:"analysis", workload:"workload", risks:"risks", settings:"settings"
 };
 var navMemo = { workitems:"board", insight:"analysis" };
 /* 同一业务域内的视图切换：放页内子导航，不占一级菜单 */
@@ -134,20 +135,21 @@ var SUBNAV = {
   ],
   riskload: [
     { view:"workload", label:"成员负载", title:"负载按待完成预估 · 工时按时间范围" },
-    { view:"risks", label:"逾期与阻塞", title:"需要关注的工作项与原因" }
+    { view:"risks", label:"逾期与阻塞", title:"需要关注的工作项与原因" },
+    { view:"riskregister", label:"风险登记", title:"概率 × 影响 · 复盘提醒 · 关闭留痕" }
   ]
 };
-/* 风险与负载是「洞察」下的一个分区：页内页签在成员负载 / 逾期与阻塞之间切换 */
+/* 风险与负载是「洞察」下的一个分区：页内页签在成员负载 / 逾期与阻塞 / 风险登记之间切换 */
 function subnavKey(navKey, name){
-  return (name === "workload" || name === "risks") ? "riskload" : navKey;
+  return (name === "workload" || name === "risks" || name === "riskregister") ? "riskload" : navKey;
 }
 /* 详情页归属的父级子导航项：驾驶舱从项目列表进入，用父项标出所在分区 */
 var SUBNAV_PARENT = { project:"projects", workcolumn:"board", canceled:"board" };
 /* 移动端「更多视图」的分组顺序，与侧栏保持一致 */
 var NAV_GROUPS = [
   { title:"我的", items:[["review","周回顾"]] },
-  { title:"规划", items:[["demands","需求池"],["portfolio","项目集"],["phase","版本"]] },
-  { title:"交付", items:[["delivery","交付报告"],["requirements","文档"],["testcases","测试"]] },
+  { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本"],["delivery","交付报告"]] },
+  { title:"交付", items:[["requirements","文档"],["testcases","测试"]] },
   { title:"分析", items:[["insight","洞察"],["investment","投入"],["workload","风险与负载"]] },
   { title:"", items:[["settings","设置"]] }
 ];
@@ -548,6 +550,7 @@ function refreshActiveView(opts){
   else if(activeView === "project") loadView("project").then(function(m){ m.loadProject({silent:true}); });
   else if(activeView === "workload") loadView("workload").then(function(m){ m.loadWorkload({silent:true}); });
   else if(activeView === "risks") loadView("risks").then(function(m){ m.loadRisks({silent:true}); });
+  else if(activeView === "riskregister") loadView("riskregister").then(function(m){ m.loadRiskRegister({silent:true}); });
   else if(activeView === "report") loadView("report").then(function(m){ m.loadReport({silent:true}); });
   else if(activeView === "investment") loadView("investment").then(function(m){ m.loadInvestment({silent:true}); });
   else if(activeView === "messages") loadView("messages").then(function(m){ m.enterMessagesView(); });

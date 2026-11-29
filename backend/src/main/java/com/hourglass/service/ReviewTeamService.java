@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Consts;
 import com.hourglass.common.WorkTime;
 import com.hourglass.dto.ReviewTeamAggRow;
 import com.hourglass.dto.ReviewTeamCompletionRow;
@@ -849,9 +850,25 @@ public class ReviewTeamService {
                 if (meta.length() > 0) meta.append(" · ");
                 meta.append(row.getPerson());
             }
-            if (row.getExtra() != null && !row.getExtra().isEmpty()) {
+            String extra = row.getExtra();
+            if (extra != null) {
+                if ("demand".equals(row.getKind())) {
+                    String status = demandStatusLabel(extra);
+                    if (status != null) {
+                        extra = status;
+                    }
+                } else if ("task".equals(row.getKind())) {
+                    extra = Consts.columnName(extra);
+                } else if ("doc".equals(row.getKind())) {
+                    String status = docStatusLabel(extra);
+                    if (status != null) {
+                        extra = status;
+                    }
+                }
+            }
+            if (extra != null && !extra.isEmpty()) {
                 if (meta.length() > 0) meta.append(" · ");
-                meta.append(row.getExtra());
+                meta.append(extra);
             }
             item.setMeta(meta.toString());
             item.setTone(tone(row.getKind(), row.getType(), row.getExtra()));
@@ -1170,7 +1187,7 @@ public class ReviewTeamService {
     }
 
     private static String typeLabel(String kind, String type) {
-        if ("demand".equals(kind)) return type == null ? "需求" : type;
+        if ("demand".equals(kind)) return demandKindLabel(type);
         if ("task".equals(kind)) return itemTypeLabel(type);
         if ("doc".equals(kind)) return docTypeLabel(type);
         if ("case".equals(kind)) {
@@ -1181,6 +1198,32 @@ public class ReviewTeamService {
             return "用例";
         }
         return "";
+    }
+
+    /** 需求类型只在已知四项时展示；历史导入的英文值统一回退为「需求」，不把原始码抛给页面 */
+    private static String demandKindLabel(String type) {
+        if ("新功能".equals(type) || "体验优化".equals(type) || "缺陷".equals(type) || "其他".equals(type)) return type;
+        return "需求";
+    }
+
+    /** 需求明细的 extra 是该需求当前状态；只翻译状态码，备注原文原样返回 */
+    private static String demandStatusLabel(String status) {
+        if ("review".equals(status)) return "待评审";
+        if ("pass".equals(status)) return "已通过";
+        if ("plan".equals(status)) return "已排期";
+        if ("done".equals(status)) return "已完成";
+        if ("closed".equals(status)) return "已关闭";
+        if ("rej".equals(status)) return "已拒绝";
+        if ("canceled".equals(status) || "cancelled".equals(status)) return "已取消";
+        return null;
+    }
+
+    /** 文档明细的 extra 只在是状态码时翻译，版本号、草稿等中文备注保持原样 */
+    private static String docStatusLabel(String status) {
+        if ("draft".equals(status)) return "草稿";
+        if ("active".equals(status)) return "进行中";
+        if ("done".equals(status)) return "已完成";
+        return null;
     }
 
     private static String tone(String kind, String type, String extra) {

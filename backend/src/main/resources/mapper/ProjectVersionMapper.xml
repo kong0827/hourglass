@@ -42,6 +42,26 @@
     ORDER BY created_at, id
   </select>
 
+  <select id="selectUpcomingForRoadmap" resultType="ProjectVersion">
+    SELECT <include refid="cols"/>,
+      (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+       WHERE vt.workspace_id = project_version.workspace_id AND vt.version_id = project_version.id
+         AND t.req_id = project_version.req_id AND t.deleted_at IS NULL
+         AND t.board_column &lt;&gt; 'canceled') AS taskCount,
+      (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+       WHERE vt.workspace_id = project_version.workspace_id AND vt.version_id = project_version.id
+         AND t.req_id = project_version.req_id AND t.deleted_at IS NULL
+         AND t.board_column = 'done') AS doneCount
+    FROM project_version
+    WHERE workspace_id = #{workspaceId}
+      AND status IN ('planned', 'active')
+      AND target_date IS NOT NULL
+      AND target_date &lt;= #{to}
+    ORDER BY target_date, created_at, id
+  </select>
+
   <select id="selectCrossProjectRows" resultType="com.hourglass.dto.CrossProjectVersionRow">
     SELECT r.id AS reqId, r.name AS projectName,
       v.id AS versionId, v.name AS versionName, v.status AS versionStatus,

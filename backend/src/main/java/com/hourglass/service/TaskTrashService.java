@@ -1,5 +1,6 @@
 package com.hourglass.service;
 
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Texts;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Task;
@@ -7,6 +8,7 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -29,8 +31,9 @@ import java.util.List;
 public class TaskTrashService {
 
     private static final Logger log = LoggerFactory.getLogger(TaskTrashService.class);
-    /** 回收站保留天数 */
-    private static final int KEEP_DAYS = 30;
+    /** 回收站保留天数；字段初始值保证单测直接 new 时也是 30 天 */
+    @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
+    private int keepDays = AppLimits.TRASH_RETAIN_DAYS;
     /** 回收站清理每批条数：每批一个独立事务，单批失败不影响其它批 */
     private static final int PURGE_BATCH_SIZE = 100;
 
@@ -96,7 +99,7 @@ public class TaskTrashService {
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
 
-    /** 软删除：进回收站，30 天后由定时任务清理 */
+    /** 软删除：进回收站，保留期由 app.trash.retain-days 决定，到期由定时任务清理 */
     @Transactional
     public void delete(String userId, String workspaceId, String id) {
         Task t = lockTask(workspaceId, id, false);
@@ -107,10 +110,10 @@ public class TaskTrashService {
         /* Epic 进回收站后其子任务立即解除归属，避免指向已删除的任务 */
         taskMapper.clearEpicChildren(workspaceId, id);
         timeLogService.closeRunningForTask(workspaceId, id, userId, "任务已移入回收站");
-        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」（30 天后自动清理）");
+        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」（" + keepDays + " 天后自动清理）");
         /* 软删除后任务已不可打开，通知不带任务引用，避免通知中心点进去 404 */
         notifyParticipants(workspaceId, userId, t, "任务移入回收站：「" + t.getTitle() + "」",
-                "任务已被移入回收站，30 天后自动清理；可由空间成员在回收站恢复", null);
+                "任务已被移入回收站，" + keepDays + " 天后自动清理；可由空间成员在回收站恢复", null);
         demandCompletion.refreshCompletion(workspaceId, t.getDemandId());
     }
 
@@ -211,13 +214,13 @@ public class TaskTrashService {
         return purged;
     }
 
-    /** 每天 04:30 清理删除满 30 天的任务（原 TrashService 的定时职责） */
+    /** 每天 04:30 清理删除满保留期的任务（原 TrashService 的定时职责） */
     @Scheduled(cron = "0 30 4 * * *")
     public void scheduledPurge() {
         try {
-            int count = purgeExpired(LocalDateTime.now().minusDays(KEEP_DAYS));
+            int count = purgeExpired(LocalDateTime.now().minusDays(keepDays));
             if (count > 0) {
-                log.info("回收站自动清理 {} 项任务（删除已超过 {} 天）", count, KEEP_DAYS);
+                log.info("回收站自动清理 {} 项任务（删除已超过 {} 天）", count, keepDays);
             }
         } catch (Exception e) {
             log.warn("回收站自动清理失败", e);

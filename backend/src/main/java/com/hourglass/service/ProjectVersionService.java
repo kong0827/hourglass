@@ -44,6 +44,9 @@ public class ProjectVersionService {
     private final com.hourglass.mapper.DeliveryNoteMapper deliveryNotes;
     /** 发布型里程碑引用版本：有引用的版本不能删除，避免里程碑悬空 */
     private final com.hourglass.mapper.ProjectMilestoneMapper milestoneMapper;
+    /** 风险可关联版本：版本删除后保留风险，只解除关联 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
     @org.springframework.beans.factory.annotation.Autowired
@@ -383,6 +386,10 @@ public class ProjectVersionService {
                         + (version.getReqId() == null ? "未归属项目" : "项目 " + version.getReqId())
                         + "；测试计划中的版本引用一并解除）");
         commitmentMapper.deleteByVersion(workspaceId, id);
+        /* 风险登记不随版本删除：只解除关联，避免编辑风险时被「版本不属于该项目」拦住 */
+        if (projectRiskMapper != null) {
+            projectRiskMapper.clearVersionRef(workspaceId, id);
+        }
         if (versionMapper.deleteById(workspaceId, id) != 1) {
             throw new AppException(409, "版本已变化，请刷新后重试");
         }

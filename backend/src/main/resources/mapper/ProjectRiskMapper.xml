@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.ProjectRiskMapper">
+
+  <sql id="viewCols">
+    r.id, r.req_id AS reqId, p.name AS projectName,
+    r.version_id AS versionId, v.name AS versionName,
+    r.demand_id AS demandId, d.title AS demandTitle,
+    r.task_id AS taskId, t.title AS taskTitle,
+    r.title, r.description, r.probability, r.impact,
+    r.owner_user_id AS ownerUserId, u.display_name AS ownerName,
+    r.response, r.review_date AS reviewDate, r.status, r.close_note AS closeNote,
+    r.source, r.closed_at AS closedAt, r.revision, r.created_at AS createdAt, r.updated_at AS updatedAt
+  </sql>
+
+  <sql id="viewJoins">
+    FROM project_risk r
+    LEFT JOIN requirement p ON p.workspace_id = r.workspace_id AND p.id = r.req_id
+    LEFT JOIN project_version v ON v.workspace_id = r.workspace_id AND v.id = r.version_id
+    LEFT JOIN demand d ON d.workspace_id = r.workspace_id AND d.id = r.demand_id
+    LEFT JOIN task t ON t.workspace_id = r.workspace_id AND t.id = r.task_id
+    LEFT JOIN app_user u ON u.id = r.owner_user_id
+  </sql>
+
+  <select id="selectList" resultType="com.hourglass.dto.ProjectRiskView">
+    SELECT <include refid="viewCols"/>
+    <include refid="viewJoins"/>
+    WHERE r.workspace_id = #{workspaceId}
+    <if test="reqId != null and reqId != ''">
+      AND r.req_id = #{reqId}
+    </if>
+    <choose>
+      <when test="status == 'active'">AND r.status IN ('open', 'monitoring')</when>
+      <when test="status == 'closed'">AND r.status = 'closed'</when>
+      <when test="status != null and status != '' and status != 'all'">AND r.status = #{status}</when>
+    </choose>
+    <if test="ownerUserId != null and ownerUserId != ''">
+      AND r.owner_user_id = #{ownerUserId}
+    </if>
+    ORDER BY (r.status = 'closed'),
+             (r.probability = 'high' AND r.impact = 'high') DESC,
+             (r.review_date IS NULL), r.review_date, r.created_at DESC, r.id
+  </select>
+
+  <select id="selectById" resultType="ProjectRisk">
+    SELECT * FROM project_risk WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </select>
+
+  <select id="selectByIdForUpdate" resultType="ProjectRisk">
+    SELECT * FROM project_risk WHERE workspace_id = #{workspaceId} AND id = #{id} FOR UPDATE
+  </select>
+
+  <select id="selectOpenByTask" resultType="ProjectRisk">
+    SELECT * FROM project_risk
+    WHERE workspace_id = #{workspaceId} AND task_id = #{taskId} AND status &lt;&gt; 'closed'
+    ORDER BY created_at, id LIMIT 1
+  </select>
+
+  <insert id="insert">
+    INSERT INTO project_risk
+      (id, workspace_id, req_id, version_id, demand_id, task_id, title, description,
+       probability, impact, owner_user_id, response, review_date, status, close_note,
+       source, created_by, closed_at, revision, created_at, updated_at)
+    VALUES
+      (#{id}, #{workspaceId}, #{reqId}, #{versionId}, #{demandId}, #{taskId}, #{title}, #{description},
+       #{probability}, #{impact}, #{ownerUserId}, #{response}, #{reviewDate}, #{status}, #{closeNote},
+       #{source}, #{createdBy}, #{closedAt}, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+  </insert>
+
+  <update id="update">
+    UPDATE project_risk SET
+      req_id = #{reqId},
+      version_id = #{versionId},
+      demand_id = #{demandId},
+      task_id = #{taskId},
+      title = #{title},
+      description = #{description},
+      probability = #{probability},
+      impact = #{impact},
+      owner_user_id = #{ownerUserId},
+      response = #{response},
+      review_date = #{reviewDate},
+      status = #{status},
+      close_note = #{closeNote},
+      closed_at = #{closedAt},
+      revision = revision + 1,
+      updated_at = CURRENT_TIMESTAMP
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND revision = #{revision}
+  </update>
+
+  <delete id="delete">
+    DELETE FROM project_risk WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </delete>
+
+  <update id="clearTaskRefsByTaskIds">
+    UPDATE project_risk SET task_id = NULL, revision = revision + 1, updated_at = updated_at
+    WHERE workspace_id = #{workspaceId} AND task_id IN
+    <foreach collection="taskIds" item="taskId" open="(" separator="," close=")">#{taskId}</foreach>
+  </update>
+
+  <update id="clearDemandRef">
+    UPDATE project_risk SET demand_id = NULL, revision = revision + 1, updated_at = updated_at
+    WHERE workspace_id = #{workspaceId} AND demand_id = #{demandId}
+  </update>
+
+  <update id="clearVersionRef">
+    UPDATE project_risk SET version_id = NULL, revision = revision + 1, updated_at = updated_at
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </update>
+
+  <delete id="deleteByReq">
+    DELETE FROM project_risk WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+  </delete>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM project_risk WHERE workspace_id = #{workspaceId}
+  </delete>
+</mapper>

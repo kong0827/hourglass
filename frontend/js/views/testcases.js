@@ -1,6 +1,7 @@
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 import { API, csrfCookie } from "../core/api.js";
+import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
 import { previewable } from "../core/att-preview.js";
 import { createAttachKit, bindFileDrop, uploadAttachment, openAttachment, attachmentChipHTML, validateFiles, reportRejected } from "../core/attach-kit.js";
@@ -3132,7 +3133,7 @@ function renderRuns(){
       : "";
     var upload = writable
       ? '<label class="btn sm add run-ev-add" title="上传失败证据：可多选，也可直接拖文件到本行">' + icon("plus", 12) + ' 证据'
-        + '<input type="file" hidden multiple data-run-file="' + esc(r.id) + '" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.md,.html,.htm,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx" /></label>'
+        + '<input type="file" hidden multiple data-run-file="' + esc(r.id) + '" accept="' + attachmentAccept() + '" /></label>'
       : "";
     var bug = r.bugTaskId
       ? '<button class="btn sm ghost" type="button" data-run-bug="' + esc(r.bugTaskId) + '">缺陷工作项</button>'

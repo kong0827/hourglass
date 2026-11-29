@@ -88,13 +88,18 @@ function groupMeta(kind, rows){
 }
 function riskRowHTML(t, kind){
   var stateCls = kind === "overdue" ? " over" : (kind === "blocked" ? " warn" : " mute");
-  return '<button class="risk-row" type="button" data-risk-open="' + esc(t.id) + '">' +
-    '<span class="risk-row-title">' + esc(t.title) + '</span>' +
-    '<span class="risk-row-proj">' + esc(t.reqName || "未归类") + '</span>' +
-    '<span class="risk-row-owner">' + avatarHTML(t.owner || "未", "sm") + esc(t.owner || "未指派") + '</span>' +
-    '<span class="risk-row-state' + stateCls + '" title="' + esc(riskText(t, kind, cache.today)) + '">' + esc(riskText(t, kind, cache.today)) + '</span>' +
-    '<span class="risk-row-chev" aria-hidden="true">' + icon("chevronRight", 14) + '</span>' +
-  '</button>';
+  /* 行主体仍是「打开工作项」；右侧单独给「转风险」，两者不能套按钮，所以用 div 包一层 */
+  return '<div class="risk-row-wrap">' +
+    '<button class="risk-row" type="button" data-risk-open="' + esc(t.id) + '">' +
+      '<span class="risk-row-title">' + esc(t.title) + '</span>' +
+      '<span class="risk-row-proj">' + esc(t.reqName || "未归类") + '</span>' +
+      '<span class="risk-row-owner">' + avatarHTML(t.owner || "未", "sm") + esc(t.owner || "未指派") + '</span>' +
+      '<span class="risk-row-state' + stateCls + '" title="' + esc(riskText(t, kind, cache.today)) + '">' + esc(riskText(t, kind, cache.today)) + '</span>' +
+      '<span class="risk-row-chev" aria-hidden="true">' + icon("chevronRight", 14) + '</span>' +
+    '</button>' +
+    (t.reqId ? '<button class="risk-convert" type="button" data-risk-convert="' + esc(t.id) + '" data-risk-kind="' + esc(kind) + '" title="登记为风险并跟踪闭环">' +
+      icon("shield", 12) + '<span>转风险</span></button>' : '') +
+  '</div>';
 }
 function riskGroupHTML(kind){
   var rows = rowsOf(kind);
@@ -166,13 +171,17 @@ function renderRisks(){
     '<div class="manager-toolbar risk-toolbar"><div>' +
       '<span class="risk-sub">当前快照 · 更新于 ' + esc(fmtDate(today)) + '</span></div>' +
       '<div class="manager-actions">' +
+        '<button class="btn sm ghost" type="button" data-risk-register>' + icon("shield", 13) + '风险登记</button>' +
         '<button class="btn sm" type="button" data-risk-export>导出清单</button>' +
         nudgeAll + fullscreenButtonHTML() +
       '</div></div>' +
     '<div class="risk-banner">' + icon("info", 14) +
       '<span>催办会向负责人发送站内通知与已配置的外部推送，不生成新任务，也不改变状态。</span>' +
     '</div>' +
-    (over.length ? '<button type="button" class="manager-overload-note" data-risk-overload title="查看成员负载"><b>' + over.length + ' 位成员超载</b><span>' + over.map(function(m){ return esc(m.name) + ' ' + m.loadPct + '%（剩余 ' + Math.round(m.remainingMinutes/60*10)/10 + 'h）'; }).join(' · ') + '</span></button>' : '') +
+    (over.length ? '<button type="button" class="manager-overload-note" data-risk-overload title="查看成员负载"><b>' + over.length + ' 位成员超载</b><span>' + over.map(function(m){
+      var gap = m.capacityGapMinutes != null ? Number(m.capacityGapMinutes) || 0 : 0;
+      return esc(m.name) + ' ' + m.loadPct + '%（剩余 ' + Math.round(m.remainingMinutes/60*10)/10 + 'h' + (gap < 0 ? '，缺口 ' + Math.round(-gap/60*10)/10 + 'h' : '') + '）';
+    }).join(' · ') + '</span></button>' : '') +
     '<div class="risk-filter">' +
       '<span class="seg mini" role="group" aria-label="范围">' +
         '<button type="button" id="riskScopeAll" data-risk-scope="all" aria-pressed="true">全部项目 ' + overdueN + '</button>' +
@@ -209,6 +218,28 @@ function postBatches(ids){
   return batches.reduce(function(p,batch){return p.then(function(){return API.post("/api/manager/nudges",{taskIds:batch}).then(function(r){sent+=r.sent||0;skipped+=r.skipped||0;deduped+=r.deduped||0;failed+=r.failed||0;});});},Promise.resolve())
     .then(function(){return {sent:sent,skipped:skipped,deduped:deduped,failed:failed};});
 }
+/* 从逾期 / 阻塞 / 停滞信号一键登记：服务端按工作项去重，已有未关闭风险时直接返回原条目 */
+function convertRisk(btn){
+  if(!btn || btn.disabled) return;
+  var taskId = btn.dataset.riskConvert, kind = btn.dataset.riskKind;
+  var origin = btn.innerHTML;
+  btn.disabled = true;
+  btn.textContent = "登记中…";
+  API.post("/api/project-risks/from-task/" + encodeURIComponent(taskId) + "?kind=" + encodeURIComponent(kind), {})
+    .then(function(r){
+      if(r && r.created === false){
+        btn.textContent = "已有风险";
+        toast("该工作项已有未关闭风险，可在「风险登记」继续跟进", "warn");
+      }else{
+        btn.textContent = "已转风险";
+        toast("已登记为风险，可在「风险登记」补充应对与复盘日", "ok");
+      }
+    }).catch(function(ex){
+      btn.disabled = false;
+      btn.innerHTML = origin;
+      toast(ex.message || "转风险失败", "bad");
+    });
+}
 function nudge(ids){
   if(!canManage()){toast("仅空间主或管理员可发起催办","warn");return;}
   if(sending||!ids.length)return;sending=true;
@@ -224,6 +255,9 @@ function nudge(ids){
 if($("risksBody"))$("risksBody").addEventListener("click",function(e){
   if(e.target.closest("[data-empty-action]")){loadRisks();return;}
   if(e.target.closest("[data-risk-overload]")){showView("workload");return;}
+  if(e.target.closest("[data-risk-register]")){showView("riskregister");return;}
+  var convert = e.target.closest("[data-risk-convert]");
+  if(convert){convertRisk(convert);return;}
   if(e.target.closest("[data-risk-export]")){exportRisks();return;}
   var scope=e.target.closest("[data-risk-scope]");
   if(scope){filter.scope=scope.dataset.riskScope;renderRiskLists();return;}

@@ -250,7 +250,7 @@ public class TaskController {
         return ApiResult.ok(workflowService.reopen(ctx.getUserId(), ctx.getWsId(), id, body));
     }
 
-    /** 软删除：进回收站（30 天自动清理），撤销走 restore */
+    /** 软删除：进回收站（保留期由 app.trash.retain-days 决定），撤销走 restore */
     @DeleteMapping("/api/tasks/{id}")
     public ApiResult<Void> delete(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
         trashService.delete(ctx.getUserId(), ctx.getWsId(), id);

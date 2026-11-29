@@ -32,6 +32,13 @@ public class ManagerController {
         return ApiResult.ok(managerService.portfolio(ctx.getWsId(), ctx.getUserId()));
     }
 
+    /** 组合路线图：未来 N 周（默认 8 周）内可见项目的版本与里程碑，按目标日排序。 */
+    @GetMapping("/roadmap")
+    public ApiResult<Map<String, Object>> roadmap(@RequestParam(required = false) Integer weeks,
+                                                  @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(managerService.roadmap(ctx.getWsId(), ctx.getUserId(), weeks));
+    }
+
     @GetMapping("/projects/{reqId}")
     public ApiResult<Map<String, Object>> project(@PathVariable String reqId,
                                                   @CurrentWorkspace WorkspaceCtx ctx) {
