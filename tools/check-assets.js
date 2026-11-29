@@ -4,7 +4,8 @@
    3) ES Module 的静态 import 图是否完整（新拆的模块忘记进 SHELL 会离线报错）；
    4) CACHE_NAME 是否带版本号；
    5) 每个 ES Module 的语法是否可通过（CI 冒烟，不需要浏览器环境）；
-   6) index.html 的 modulepreload 清单是否与 main.js 首屏 import 图一致。
+   6) index.html 的 modulepreload 清单是否与 main.js 首屏 import 图一致；
+   7) 前端限制默认值（js/core/app-limits.js）是否与后端 AppLimits 常量一致。
    用法：node tools/check-assets.js */
 const fs = require("fs");
 const path = require("path");
@@ -100,7 +101,58 @@ if (syntaxErrors.length) fail("以下模块语法错误：\n" + syntaxErrors.joi
 
 const preload = spawnSync(process.execPath, [path.join(__dirname, "gen-modulepreload.js"), "--check"], { encoding: "utf8" });
 if (preload.status !== 0) fail(String(preload.stderr || preload.stdout || "modulepreload 校验失败").trim());
+checkLimitDefaults();
+console.log("APP_LIMITS: 与后端 AppLimits 默认值一致");
 console.log("OK：静态资源清单完整（含 ES Module import 图、语法与 modulepreload）");
+
+/* 前端 app-limits.js 是 /api/meta 失败时的兜底，只能与后端常量手工同步；
+   任一侧单独修改都会让离线 / 降级态与正常态口径不同，必须在这里拦下来。 */
+function checkLimitDefaults() {
+  const fe = fs.readFileSync(path.join(STATIC, "js/core/app-limits.js"), "utf8");
+  const be = fs.readFileSync(path.join(ROOT, "backend/src/main/java/com/hourglass/common/AppLimits.java"), "utf8");
+
+  const feNum = name => {
+    const m = fe.match(new RegExp(name + ":\\s*([0-9][0-9\\s*]*?)\\s*(?:,|\\})"));
+    if (!m) fail("app-limits.js 里找不到默认值 " + name);
+    return evalLimitNumber(m[1], "app-limits.js " + name);
+  };
+  const beNum = name => {
+    const m = be.match(new RegExp(name + "\\s*=\\s*([0-9][0-9\\s*Ll]*?)\\s*;"));
+    if (!m) fail("AppLimits.java 里找不到常量 " + name);
+    return evalLimitNumber(m[1], "AppLimits.java " + name);
+  };
+
+  const feExtMatch = fe.match(/attachAllowedExt:\s*\[([\s\S]*?)\]/);
+  if (!feExtMatch) fail("app-limits.js 里找不到默认值 attachAllowedExt");
+  const feExt = [...feExtMatch[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+
+  const beExtMatch = be.match(/UPLOAD_ALLOWED_EXT\s*=\s*([\s\S]*?);/);
+  if (!beExtMatch) fail("AppLimits.java 里找不到常量 UPLOAD_ALLOWED_EXT");
+  const beExt = [...beExtMatch[1].matchAll(/"([^"]*)"/g)].map(m => m[1]).join("").split(",").filter(Boolean);
+
+  const drift = [];
+  const cmp = (feLabel, beLabel, feVal, beVal) => {
+    if (String(feVal) !== String(beVal)) drift.push("  " + feLabel + " = " + feVal + "，但 " + beLabel + " = " + beVal);
+  };
+  cmp("app-limits.uploadMaxBytes", "AppLimits.UPLOAD_MAX_BYTES", feNum("uploadMaxBytes"), beNum("UPLOAD_MAX_BYTES"));
+  cmp("app-limits.uploadMaxFiles", "AppLimits.UPLOAD_MAX_FILES", feNum("uploadMaxFiles"), beNum("UPLOAD_MAX_FILES"));
+  cmp("app-limits.commentMaxFiles", "AppLimits.UPLOAD_COMMENT_MAX_FILES", feNum("commentMaxFiles"), beNum("UPLOAD_COMMENT_MAX_FILES"));
+  cmp("app-limits.trashRetainDays", "AppLimits.TRASH_RETAIN_DAYS", feNum("trashRetainDays"), beNum("TRASH_RETAIN_DAYS"));
+  cmp("app-limits.attachAllowedExt", "AppLimits.UPLOAD_ALLOWED_EXT", feExt.join(","), beExt.join(","));
+  if (drift.length) {
+    fail("前后端限制默认值不一致（改一处须同步另一处）：\n" + drift.join("\n"));
+  }
+}
+
+function evalLimitNumber(expr, label) {
+  let value = 1;
+  for (const part of expr.replace(/[Ll]/g, "").split("*")) {
+    const n = Number(part.trim());
+    if (!Number.isFinite(n) || n < 0) fail(label + " 不是可解析的数字表达式：" + expr.trim());
+    value *= n;
+  }
+  return value;
+}
 
 function fail(msg) {
   console.error("FAIL: " + msg);
