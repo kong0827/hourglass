@@ -28,6 +28,8 @@ public class MetaController {
     private String uploadAllowedExt = AppLimits.UPLOAD_ALLOWED_EXT;
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
     private int trashRetainDays = AppLimits.TRASH_RETAIN_DAYS;
+    @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
+    private int shareDefaultDays = AppLimits.SHARE_DEFAULT_DAYS;
 
     @GetMapping("/api/meta")
     public ApiResult<Map<String, Object>> meta() {
@@ -40,9 +42,13 @@ public class MetaController {
         Map<String, Object> trash = new LinkedHashMap<String, Object>();
         trash.put("retainDays", trashRetainDays);
 
+        Map<String, Object> share = new LinkedHashMap<String, Object>();
+        share.put("defaultDays", Math.max(1, Math.min(365, shareDefaultDays)));
+
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("upload", upload);
         data.put("trash", trash);
+        data.put("share", share);
         return ApiResult.ok(data);
     }
 }

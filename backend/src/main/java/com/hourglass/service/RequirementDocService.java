@@ -1102,9 +1102,11 @@ public class RequirementDocService {
 
     /* ---------------- 只读分享 ---------------- */
 
-    private static final int SHARE_DAYS = 30;
     private static final int SHARE_DAYS_MIN = 1;
     private static final int SHARE_DAYS_MAX = 365;
+    /** 分享链接默认有效期（天）；创建时未传 days 使用 */
+    @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
+    private int shareDefaultDays = AppLimits.SHARE_DEFAULT_DAYS;
 
     /** 生成/重置分享链接：仅已发布文档可分享；权限=项目/空间可写者（分发已发布内容，不走创建人门控，与发布/改删区分） */
     public ReqDocShare createShare(String userId, String workspaceId, String docId) {
@@ -1112,7 +1114,7 @@ public class RequirementDocService {
     }
 
     /**
-     * 生成/重置分享链接。days 省略默认 30 天（限 1~365）；allowCopy 省略默认允许复制与打印。
+     * 生成/重置分享链接。days 省略时用 app.share.default-days（默认 30 天，限 1~365）；allowCopy 省略默认允许复制与打印。
      */
     @Transactional
     public ReqDocShare createShare(String userId, String workspaceId, String docId,
@@ -1126,7 +1128,9 @@ public class RequirementDocService {
         if (vis != null && !VIS_TEAM.equals(vis)) {
             throw AppException.badRequest("仅团队共享文档可生成公开分享链接，请先调整可见范围");
         }
-        int expireDays = days == null ? SHARE_DAYS : Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, days));
+        int expireDays = days == null
+                ? Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, shareDefaultDays))
+                : Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, days));
         ReqDocShare share = new ReqDocShare();
         share.setWorkspaceId(workspaceId);
         share.setDocId(docId);

@@ -4,7 +4,7 @@ import { API, csrfCookie } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAttachment, validateFiles, reportRejected } from "../core/attach-kit.js";
-import { APP_LIMITS, sizeLabel } from "../core/app-limits.js";
+import { APP_LIMITS, sizeLabel, selectShareDays } from "../core/app-limits.js";
 import { openAttPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
@@ -8895,9 +8895,9 @@ function reqDocFillShare(token){
 }
 function reqDocShareOpts(){
   var sel = $("reqDocShareDays");
-  var days = sel ? parseInt(sel.value, 10) : 30;
+  var days = sel ? parseInt(sel.value, 10) : APP_LIMITS.shareDays;
   var copyEl = $("reqDocShareAllowCopy");
-  return { days: days > 0 ? days : 30, allowCopy: !copyEl || copyEl.checked };
+  return { days: days > 0 ? days : APP_LIMITS.shareDays, allowCopy: !copyEl || copyEl.checked };
 }
 /* 已有链接时改期限/复制权限不立刻生效，下一次点击改为「重新生成」 */
 function reqDocShareTouched(){
@@ -8919,7 +8919,7 @@ function openReqDocShare(){
     return;
   }
   var daysSel = $("reqDocShareDays");
-  if(daysSel) daysSel.value = "30";
+  if(daysSel) selectShareDays(daysSel);
   var copyEl = $("reqDocShareAllowCopy");
   if(copyEl) copyEl.checked = true;
   $("reqDocShareUrl").value = "";

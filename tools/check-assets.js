@@ -138,6 +138,7 @@ function checkLimitDefaults() {
   cmp("app-limits.uploadMaxFiles", "AppLimits.UPLOAD_MAX_FILES", feNum("uploadMaxFiles"), beNum("UPLOAD_MAX_FILES"));
   cmp("app-limits.commentMaxFiles", "AppLimits.UPLOAD_COMMENT_MAX_FILES", feNum("commentMaxFiles"), beNum("UPLOAD_COMMENT_MAX_FILES"));
   cmp("app-limits.trashRetainDays", "AppLimits.TRASH_RETAIN_DAYS", feNum("trashRetainDays"), beNum("TRASH_RETAIN_DAYS"));
+  cmp("app-limits.shareDays", "AppLimits.SHARE_DEFAULT_DAYS", feNum("shareDays"), beNum("SHARE_DEFAULT_DAYS"));
   cmp("app-limits.attachAllowedExt", "AppLimits.UPLOAD_ALLOWED_EXT", feExt.join(","), beExt.join(","));
   if (drift.length) {
     fail("前后端限制默认值不一致（改一处须同步另一处）：\n" + drift.join("\n"));

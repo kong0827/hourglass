@@ -255,11 +255,11 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
   </div>
 </div>
 
-<!-- 甘特图分享：只读链接（30 天有效） -->
+<!-- 甘特图分享：只读链接（默认 30 天，可由部署配置） -->
         <div class="modal-layer" id="dlgGanttShare" role="dialog" aria-modal="true" aria-labelledby="dlgGanttShareTitle">
           <div class="sheet">
             <h3 class="reqdoc-dlg-title" id="dlgGanttShareTitle">分享甘特图</h3>
-            <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看只读甘特图；不包含对部分成员设为不可见的项目。链接 30 天有效，可随时停止分享。</p>
+            <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看只读甘特图；不包含对部分成员设为不可见的项目。链接 <span data-share-days>30</span> 天有效，可随时停止分享。</p>
             <div class="reqdoc-dlg-form">
               <label class="reqdoc-dlg-field">
                 <span>只读链接</span>

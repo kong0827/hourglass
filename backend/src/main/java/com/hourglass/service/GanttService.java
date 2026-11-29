@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Ids;
 import com.hourglass.dto.BoardQuery;
 import com.hourglass.dto.GanttDepRequest;
@@ -24,6 +25,7 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -59,7 +61,9 @@ public class GanttService {
     private static final int LOAD_MAX_TASKS = 20000;
     /** 每人每周容量：5 个工作日 × 8 小时 */
     private static final int WEEK_CAPACITY_MINUTES = 5 * 8 * 60;
-    private static final int SHARE_DAYS = 30;
+    /** 公开分享链接有效期（天）；默认 30，可由 app.share.default-days 覆盖 */
+    @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
+    private int shareDays = AppLimits.SHARE_DEFAULT_DAYS;
 
     private final TaskQueryService taskService;
     private final TaskMapper taskMapper;
@@ -637,7 +641,7 @@ public class GanttService {
         share.setWorkspaceId(workspaceId);
         share.setToken(Ids.genToken());
         share.setCreatedAt(LocalDateTime.now());
-        share.setExpiresAt(LocalDateTime.now().plusDays(SHARE_DAYS));
+        share.setExpiresAt(LocalDateTime.now().plusDays(Math.max(1, Math.min(365, shareDays))));
         shareMapper.upsert(share);
         return shareMapper.selectByWorkspace(workspaceId);
     }

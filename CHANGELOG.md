@@ -12,6 +12,15 @@
 - **回读**：入口 200、`/api/health` db up、SW 内容哈希 `hourglass-shell-2c19c63660e9`、`app-limits.js` / `riskregister.js` 均 200、`/api/meta` 与 `/api/project-risks` 未登录 401、服务 21:07:56 重启后 0 ERROR。
 - **发布前校验**：后端全量 1918 项（JDK 8）、前端 5 套 unit（风险登记 22 / 转风险 19 / 路线图 49 / 负载容量 26 / 导航）、`check-assets` / `check-docs` / 基线校验全绿。
 
+## 2026-11-29 · 会话有效期、出站超时与分享链接天数可配置（前后端，无 SQL）
+
+- **配置项**：登录会话与 Cookie 有效期（`SESSION_TIMEOUT` / `SESSION_COOKIE_MAX_AGE`，默认均 `30d`）、公开分享链接默认天数（`app.share.default-days` / `SHARE_LINK_DAYS`，默认 30、限 1~365），以及 AI / GitLab / 企微 / 提醒 webhook 四类出站超时（`AI_*` / `GIT_*` / `WECOM_*` / `NOTIFY_*` 的 `CONNECT_TIMEOUT_MS` / `READ_TIMEOUT_MS`，默认值即旧常量），从代码常量改为部署级配置；不配置时与升级前完全一致。新增默认值 `AppLimits.SHARE_DEFAULT_DAYS = 30`。
+- **后端**：`GanttService` 固定 30 天改为读取配置；`DeliveryNoteService` / `RequirementDocService` 的 `days` 缺省值改读同一配置并按 1~365 夹取；`OutboundHttpConfig` 四个 `RestTemplate` 超时改注入配置；`AiClient` 的请求总预算（`max(150s, read+60s)`）与重试截止（`max(60s, read×2/3)`）由 AI 读超时推导，超时提示按读超时换算；`AiAssistantController` 的 SSE emitter 超时改为 `app.ai.stream-timeout-ms`。
+- **接口与前端**：`GET /api/meta` 新增 `share.defaultDays`（限 1~365）；`js/core/app-limits.js` 增加 `shareDays`、`shareDayOptions()`、`selectShareDays()` 与 `[data-share-days]` 文案刷新，甘特图分享弹窗、文档分享弹窗默认选中与交付报告分享默认天数均跟随配置，选项列表缺该值时自动补项；接口失败回退内置 30。
+- **测试**：`MetaControllerTest` 新增分享天数下发与越界夹取 2 项；定向 `MetaControllerTest` 3 / `DeliveryNoteServiceTest` 43 / `DemandServiceGanttTest` 16 / `AiAssistantServiceTest` 32 项通过（JDK 8）。`tools/check-assets.js` 的 `APP_LIMITS` 漂移检查增加 `shareDays` ↔ `AppLimits.SHARE_DEFAULT_DAYS`。
+- **文档**：`接口契约` 追加本批附录（`/api/meta` 新字段、配置表、AI 预算推导与 nginx 读超时约束）并更新会话与分享天数口径；`管理员指南`、`deploy/README.md`、`deploy/hourglass.env.example` 补配置说明；`用户使用手册` 分享有效期改为「默认 30 天（以部署配置为准）」；副本已同步。
+- 未提交、未部署；`CACHE_NAME` 由发布整包统一 bump。
+
 ## 2026-11-29 · 文档口径校正（仅文档）
 
 - **缺口清单**：产品说明与项目介绍把「企业微信免登 / 公开 API Token」从缺口清单移出——企业微信多企业免登（sql/142）与个人访问令牌（sql/141，含 12 个白名单写接口）已实现；保留通用 SSO、删除 / 文档 / 设置等写接口、Git / CI 流水线为缺口。README 中英文同步措辞。

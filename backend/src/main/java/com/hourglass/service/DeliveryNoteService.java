@@ -3,6 +3,7 @@ package com.hourglass.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
+import com.hourglass.common.AppLimits;
 import com.hourglass.common.Consts;
 import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Ids;
@@ -44,6 +45,7 @@ import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.VersionCommitmentMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import com.hourglass.mapper.WorkspaceMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,7 +76,6 @@ import java.util.Set;
 @Service
 public class DeliveryNoteService {
 
-    private static final int SHARE_DAYS = 30;
     private static final int SHARE_PASSWORD_MIN = 6;
     private static final int SHARE_PASSWORD_MAX = 32;
     /** 同一分享链接在窗口内连续输错密码达到该次数即暂时锁定。 */
@@ -83,6 +84,10 @@ public class DeliveryNoteService {
     private static final String UNLOCK_FAILED_ACTION = "unlock_fail";
     private static final int MAX_NARRATIVE = 4000;
     private static final DateTimeFormatter DOC_DAY = DateTimeFormatter.ofPattern("yyyyMMdd");
+
+    /** 分享链接默认有效期（天）；未显式传 days 时使用 */
+    @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
+    private int shareDays = AppLimits.SHARE_DEFAULT_DAYS;
     private static final List<String> TONES = Arrays.asList("customer", "manager", "internal");
     private static final List<String> CONFIRM_KEYS = Arrays.asList("summary", "change", "issue", "acceptance");
 
@@ -2343,7 +2348,7 @@ public class DeliveryNoteService {
         share.setSnapshotId(snapshotId);
         share.setToken(Ids.genToken());
         share.setAllowDownload(allowDownload == null || allowDownload);
-        int effectiveDays = days == null ? SHARE_DAYS : Math.max(1, Math.min(365, days));
+        int effectiveDays = days == null ? shareDays : Math.max(1, Math.min(365, days));
         share.setExpiresAt(LocalDateTime.now().plusDays(effectiveDays));
         String pwd = Texts.trimToNull(password);
         String domains = normalizeDomains(allowedDomains);

@@ -5,6 +5,7 @@
    保证接收人看到的文字与编制人导出时完全一致。 */
 
 import { API } from "../core/api.js";
+import { APP_LIMITS, shareDayOptions } from "../core/app-limits.js";
 import { icon } from "../core/icons.js";
 import { activeView, showView } from "../core/router.js";
 import { reqSetId, rt, setSortOf, setNameById } from "../core/state.js";
@@ -1338,7 +1339,7 @@ function openShare(snapshotId, docNo) {
     + '<div class="sheet-foot"><span class="hint">接收人无需登录；内部复盘版永不分享</span>'
     + '<button class="btn" type="button" data-dl-close>关闭</button></div>', "sm");
   var state = { snapshotId: sid, docNo: docNo || (sid && sid === data.snapshotId ? data.docNo : ""),
-    info: null, days: 30, allowDownload: true, password: "", domains: "", watermark: "" };
+    info: null, days: APP_LIMITS.shareDays, allowDownload: true, password: "", domains: "", watermark: "" };
   function paint() {
     var body = layer.querySelector("#dlShareBody");
     if (!body) return;
@@ -1363,7 +1364,7 @@ function openShare(snapshotId, docNo) {
         + '<button class="btn sm danger" type="button" data-dl-share-revoke>' + icon("close", 13) + "停止分享</button></div>"
         : '<div class="dl-rfield"><span class="rl">有效期</span>'
         + '<select class="select" data-dl-share-days aria-label="有效期">'
-        + [7, 30, 90].map(function (d) { return '<option value="' + d + '"' + (state.days === d ? " selected" : "") + ">" + d + " 天</option>"; }).join("")
+        + shareDayOptions([7, 30, 90]).map(function (d) { return '<option value="' + d + '"' + (state.days === d ? " selected" : "") + ">" + d + " 天</option>"; }).join("")
         + "</select></div>"
         + switchRow("allowDownload", "允许接收人下载 PDF", "关掉只能在线查看", state.allowDownload, false)
         + '<div class="dl-rfield"><span class="rl">访问密码</span>'

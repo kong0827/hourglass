@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * 部署级限制的默认值与解析口径。
  *
- * <p>application.yml 里 {@code app.upload.* / app.trash.* / app.wecom.msg-retain-days}
+ * <p>application.yml 里 {@code app.upload.* / app.trash.* / app.share.* / app.wecom.msg-retain-days}
  * 用这里的常量做默认值，保证「代码直接 new（单测）」与「配置缺省（部署）」口径一致；
  * 改默认值只改这一处。运行时的实际值仍以配置为准。
  */
@@ -27,6 +27,8 @@ public final class AppLimits {
     public static final int TRASH_RETAIN_DAYS = 30;
     /** 企微消息记录保留天数 */
     public static final int WECOM_MSG_RETAIN_DAYS = 30;
+    /** 公开分享链接默认有效期（天）：甘特图固定期，文档与交付单未显式传 days 时的默认值 */
+    public static final int SHARE_DEFAULT_DAYS = 30;
 
     private AppLimits() {
     }

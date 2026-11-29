@@ -1,6 +1,7 @@
 /* views/gantt · 甘特图（窗口化渲染、依赖、导出、分享） */
 
 import { API } from "../core/api.js";
+import { APP_LIMITS } from "../core/app-limits.js";
 import { $, iDue, iStart, searchInput, searchWrap } from "../core/dom.js";
 import { applyView, clearFilters, deleteView, markHumanSearchInput, promptSaveView, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { filterParams, setFilterValue, toggleFilterValue } from "../core/filters.js";
@@ -1381,7 +1382,7 @@ function ganttCopyShare(){
     if(ganttReadOnly()){ toast("移动端只读，不能生成分享链接", "warn"); return; }
     API.post("/api/gantt/share").then(function(s){
       ganttFillShare(s.token);
-      toast("分享链接已生成（30 天有效）", "fs");
+      toast("分享链接已生成（" + APP_LIMITS.shareDays + " 天有效）", "fs");
     }).catch(function(ex){ toast("生成失败：" + (ex.message || "网络异常"), "bad"); });
     return;
   }

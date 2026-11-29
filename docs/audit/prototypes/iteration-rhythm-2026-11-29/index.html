@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>版本周期类型与周期视图 · 方案 A 原型</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+  --select-chevron:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box;}
+[hidden]{display:none !important;}
+html,body{margin:0;height:100%;}
+body{background:var(--bg-app);color:var(--text);font-family:var(--font-sans);font-size:13px;-webkit-font-smoothing:antialiased;}
+button,input,select,textarea{font:inherit;}
+button{cursor:pointer;}
+.ic{width:16px;height:16px;flex:0 0 auto;display:inline-block;}
+.muted{color:var(--text-3);}
+.num{text-align:right;font-variant-numeric:tabular-nums;}
+
+/* ---------- 原型外壳 ---------- */
+.proto-bar{height:38px;background:#111827;color:#D0D5DD;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:12px;position:relative;z-index:80;}
+.proto-bar .pb-title{font-weight:650;color:#fff;letter-spacing:.01em;white-space:nowrap;}
+.proto-bar .pb-sub{color:#98A2B3;white-space:nowrap;}
+.pb-right{margin-left:auto;display:flex;align-items:center;gap:14px;}
+.pb-seg{display:flex;gap:2px;padding:2px;background:#1F2937;border-radius:6px;}
+.pb-seg button{height:24px;padding:0 10px;border:0;border-radius:4px;background:transparent;color:#98A2B3;font-size:12px;white-space:nowrap;}
+.pb-seg button.on{background:#374151;color:#fff;}
+.pb-check{display:inline-flex;align-items:center;gap:6px;color:#D0D5DD;cursor:pointer;white-space:nowrap;}
+.pb-check input{accent-color:#2563EB;width:14px;height:14px;margin:0;}
+
+.app{display:flex;height:calc(100vh - 38px);min-height:680px;}
+.sidebar{width:240px;flex:0 0 auto;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+.brand{height:64px;display:flex;align-items:center;gap:9px;padding:0 20px;}
+.brand-mark{width:28px;height:28px;border-radius:8px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;}
+.brand-mark .ic{width:18px;height:18px;}
+.brand b{font-size:16px;letter-spacing:.02em;}
+.ws{display:flex;align-items:center;gap:9px;margin:0 12px 10px;padding:8px;border:1px solid var(--border);border-radius:10px;background:#FCFCFD;}
+.ws-avatar{width:28px;height:28px;border-radius:7px;background:#111827;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:650;}
+.ws-meta{min-width:0;line-height:1.3;}
+.ws-meta b{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ws-meta span{display:block;font-size:10px;color:var(--text-3);white-space:nowrap;}
+.side-nav{flex:1;overflow:auto;padding-bottom:10px;}
+.nav-sec{display:block;font-size:10px;font-weight:650;letter-spacing:.05em;color:var(--text-3);padding:16px 20px 6px;}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;margin:1px 8px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:13px;width:calc(100% - 16px);text-align:left;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+.nav-item .ic{color:currentColor;}
+.side-foot{border-top:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:8px;}
+.side-foot .avatar{width:26px;height:26px;border-radius:50%;background:#E9ECF1;color:var(--text-2);display:grid;place-items:center;font-size:11px;font-weight:650;}
+.side-foot .who{font-size:12px;font-weight:600;}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0;}
+.topbar{height:68px;flex:0 0 auto;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 24px;}
+.title-block{min-width:0;}
+.title-block h1{margin:0;font-size:20px;line-height:1.25;font-weight:650;letter-spacing:-.01em;}
+.title-block p{margin:3px 0 0;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.top-actions{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.searchbox{height:32px;display:flex;align-items:center;gap:7px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:#FCFCFD;color:var(--text-3);font-size:12px;min-width:170px;}
+.searchbox .ic{width:14px;height:14px;}
+.searchbox kbd{margin-left:auto;font:inherit;font-size:10px;color:var(--text-3);background:var(--surface-sunken);padding:1px 5px;border-radius:4px;}
+.btn{height:30px;padding:0 11px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:550;white-space:nowrap;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff;}
+.btn.ghost{border-color:transparent;background:transparent;}
+.btn .ic{width:14px;height:14px;}
+.icon-btn{width:30px;height:30px;border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-3);display:grid;place-items:center;}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+.icon-btn .ic{width:16px;height:16px;}
+
+.content{flex:1;overflow:auto;padding:0 24px 40px;}
+.view-page{max-width:1560px;margin:0 auto;}
+
+/* ---------- 工具条 ---------- */
+.page-toolbar{min-height:36px;display:flex;align-items:center;gap:8px;margin:12px 0 10px;flex-wrap:wrap;}
+.toolbar-meta{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.label-help{width:18px;height:18px;border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--text-3);display:grid;place-items:center;font-size:10px;font-weight:650;line-height:1;}
+.toolbar-right{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
+.mini-select{height:30px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface) var(--select-chevron) no-repeat right 7px center;background-size:16px;color:var(--text-2);font-size:12px;padding:0 28px 0 9px;appearance:none;-webkit-appearance:none;max-width:190px;}
+.mini-select:hover{border-color:var(--border-strong);color:var(--text);}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:var(--r-sm);background:var(--surface-sunken);flex-wrap:wrap;}
+.seg button{height:28px;padding:0 9px;border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-3);font-size:12px;font-weight:550;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;}
+.seg button:hover{background:#E9ECF1;color:var(--text);}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);font-weight:650;}
+.scope-wrap{position:relative;}
+.scope-menu{position:absolute;left:0;top:37px;width:342px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);padding:6px;z-index:60;}
+.scope-menu[hidden]{display:none;}
+.scope-sec{font-size:10px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:8px 10px 4px;}
+.scope-line{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:7px;background:transparent;color:var(--text-2);font-size:12px;text-align:left;}
+.scope-line:hover{background:var(--surface-hover);}
+.scope-line.on{color:var(--text);font-weight:650;}
+.scope-line .cnt{margin-left:auto;font-size:11px;color:var(--text-3);font-weight:500;}
+.scope-line .tick{width:14px;color:var(--primary);visibility:hidden;}
+.scope-line.on .tick{visibility:visible;}
+.scope-item{display:flex;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;text-align:left;color:var(--text);}
+.scope-item:hover{background:var(--surface-hover);}
+.scope-item.highlight{background:var(--plum-soft);}
+.scope-item.highlight:hover{background:#ECE9FE;}
+.scope-item .si-ic{width:28px;height:28px;border-radius:7px;background:var(--surface-sunken);color:var(--text-2);display:grid;place-items:center;flex:0 0 auto;}
+.scope-item.highlight .si-ic{background:#fff;color:var(--plum-fg);}
+.scope-item b{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;}
+.scope-item span{display:block;font-size:11px;color:var(--text-3);line-height:1.35;margin-top:1px;}
+.scope-sep{height:1px;background:var(--border);margin:6px 4px;}
+
+/* ---------- 通用 ---------- */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:15px 16px;min-width:0;}
+.panel + .panel{margin-top:14px;}
+.panel-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;min-width:0;}
+.panel-head h3{margin:0;font-size:14px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;}
+.panel-head .meta-right{margin-left:auto;font-size:11px;color:var(--text-3);white-space:nowrap;}
+.count{font-size:11px;font-weight:700;color:var(--text-3);background:var(--surface-sunken);padding:1px 6px;border-radius:var(--r-pill);font-variant-numeric:tabular-nums;}
+.tag{display:inline-flex;height:20px;align-items:center;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-info{background:var(--info-soft);color:var(--info-fg);}
+.tag-success{background:var(--success-soft);color:var(--success-fg);}
+.tag-warning{background:var(--warning-soft);color:var(--warning-fg);}
+.tag-danger{background:var(--danger-soft);color:var(--danger-fg);}
+.tag-neutral{background:var(--surface-sunken);color:var(--text-2);}
+.tag-ghost{background:#fff;border:1px solid var(--border);color:var(--text-3);}
+.tag-plum{background:var(--plum-soft);color:var(--plum-fg);}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--danger);margin-right:4px;vertical-align:1px;}
+.ok-inline{color:var(--success-fg);font-size:11px;font-weight:600;}
+.risk-inline{color:var(--danger-fg);font-size:11px;font-weight:600;}
+.link{color:var(--primary-fg);font-weight:600;background:transparent;border:0;padding:2px 4px;border-radius:4px;font-size:12px;}
+.link:hover{background:var(--primary-soft);}
+
+/* ---------- 版本列表 ---------- */
+.week-strip{display:flex;align-items:center;gap:9px;padding:9px 12px;margin:0 0 12px;background:var(--plum-soft);border:1px solid var(--plum-border);border-radius:var(--r-sm);font-size:12px;color:var(--text-2);}
+.week-strip .wp{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:5px;background:#fff;color:var(--plum-fg);font-size:11px;font-weight:700;border:1px solid var(--plum-border);}
+.week-strip b{color:var(--text);}
+.week-strip .link{margin-left:auto;}
+.ver-list{padding:0;overflow:hidden;}
+.vl-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:13px 16px 11px;}
+.vl-title{display:flex;align-items:center;gap:7px;margin:0;font-size:14px;font-weight:700;}
+.vl-tools{display:flex;align-items:center;gap:10px;margin-left:auto;}
+.vl-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);white-space:nowrap;cursor:pointer;}
+.vl-check input{width:14px;height:14px;margin:0;accent-color:var(--primary);}
+.vl-search{height:28px;display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:#FCFCFD;color:var(--text-3);}
+.vl-search input{width:150px;border:0;outline:0;background:transparent;font-size:12px;color:var(--text);}
+.vl-search .ic{width:13px;height:13px;}
+.vl-head,.vl-row{display:grid;grid-template-columns:minmax(245px,2.05fr) minmax(118px,.8fr) minmax(152px,1.05fr) minmax(180px,1.3fr) minmax(138px,.95fr) 20px;align-items:center;gap:12px;padding:0 16px;}
+.vl-head{height:32px;font-size:11px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--border);}
+.vl-group-head{display:flex;align-items:center;gap:8px;width:100%;height:34px;padding:0 16px;border:0;border-bottom:1px solid var(--border);background:#FAFBFC;text-align:left;}
+.vl-group-head b{font-size:12px;font-weight:700;}
+.vl-group-note{font-size:11px;color:var(--text-3);}
+.vl-group-more{width:100%;height:28px;border:0;border-bottom:1px solid var(--border);background:#fff;color:var(--text-3);font-size:11px;text-align:left;padding:0 16px;}
+.vl-group-more:hover{background:var(--surface-hover);color:var(--text-2);}
+.vl-row{border-bottom:1px solid var(--border);background:#fff;cursor:pointer;min-height:58px;}
+.vl-row:hover{background:var(--surface-hover);}
+.vl-name{min-width:0;display:flex;flex-direction:column;gap:3px;}
+.vl-name-row{display:flex;align-items:center;gap:6px;min-width:0;}
+.vl-name-row b{font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.vl-sub{display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-3);}
+.vl-sub i{font-style:normal;color:var(--border-strong);}
+.vl-type{min-width:0;}
+.type-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;white-space:nowrap;}
+.type-pill .ic{width:13px;height:13px;}
+.type-pill.iter{background:var(--plum-soft);color:var(--plum-fg);}
+.type-pill.release{background:var(--surface-sunken);color:var(--text-2);}
+.vl-time{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--text-2);}
+.vl-time b{font-weight:600;white-space:nowrap;}
+.vl-time small{font-size:11px;color:var(--text-3);}
+.vl-time small.warn{color:var(--warning-fg);font-weight:600;}
+.vl-progress{display:flex;align-items:center;gap:8px;min-width:0;}
+.vl-bar{flex:1;min-width:40px;height:7px;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden;display:flex;}
+.vl-bar i{display:block;height:100%;}
+.vl-bar i.done{background:var(--success);}
+.vl-bar i.doing{background:var(--info);}
+.vl-ptext{display:flex;flex-direction:column;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.vl-ptext b{font-size:12px;font-weight:650;}
+.vl-ptext small{font-size:11px;color:var(--text-3);}
+.vl-rel{font-size:12px;color:var(--text-2);min-width:0;}
+.vl-rel small{display:block;font-size:11px;color:var(--text-3);margin-top:1px;}
+.vl-foot{padding:9px 16px;display:flex;align-items:center;gap:10px;background:#FCFCFD;font-size:11px;color:var(--text-3);}
+
+/* ---------- 周期视图 ---------- */
+.view-head{display:flex;align-items:flex-end;gap:12px;margin:14px 0 2px;flex-wrap:wrap;}
+.eyebrow{display:block;font-size:10px;font-weight:700;letter-spacing:.07em;color:var(--text-3);margin-bottom:4px;}
+.view-head h2{margin:0;font-size:20px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;}
+.view-head p{margin:4px 0 0;font-size:11px;color:var(--text-3);}
+.view-head-actions{margin-left:auto;display:flex;align-items:center;gap:8px;}
+.caliber{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:7px 12px;margin:0 0 12px;background:#FBFCFE;border:1px dashed #DCE4F0;border-radius:var(--r-sm);font-size:11px;color:var(--text-3);}
+.caliber b{color:var(--text-2);font-weight:650;}
+.caliber i{font-style:normal;color:var(--border-strong);}
+.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin-bottom:14px;}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 12px;min-width:0;}
+.kpi span{display:block;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kpi b{display:block;margin-top:2px;font-size:20px;line-height:1.2;font-weight:680;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.kpi small{display:block;margin-top:3px;font-size:10px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kpi small em{font-style:normal;font-weight:700;color:var(--success-fg);}
+.kpi.warn{border-color:var(--warning-border);background:var(--warning-soft);}
+.kpi.warn b{color:var(--warning-fg);}
+.cycle-main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;align-items:start;}
+.cycle-duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:14px;margin-top:14px;align-items:start;}
+.tbl-wrap{overflow:auto;}
+.tbl{width:100%;border-collapse:collapse;font-size:12px;}
+.tbl th{height:30px;padding:0 8px;text-align:left;font-size:11px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-top:1px solid var(--border);border-bottom:1px solid var(--head-border);white-space:nowrap;}
+.tbl td{height:44px;padding:0 8px;border-bottom:1px solid var(--border);color:var(--text-2);white-space:nowrap;}
+.tbl tr:last-child td{border-bottom:0;}
+.tbl tbody tr:hover{background:#FCFCFD;}
+.tbl .strong{color:var(--text);font-weight:600;}
+.tbl .sub{display:block;font-size:10px;color:var(--text-3);font-weight:400;margin-top:1px;}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums;}
+.meter{width:100%;min-width:54px;height:6px;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden;}
+.meter i{display:block;height:100%;background:var(--plum);border-radius:var(--r-pill);}
+.meter i.ok{background:var(--success);}
+.meter i.over{background:var(--danger);}
+.meter-cell{display:flex;align-items:center;gap:7px;min-width:0;}
+.meter-cell b{font-size:11px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.row-next{background:#FBFAFE;}
+.row-next td{color:var(--text-3);}
+.row-next .strong{color:var(--text-3);}
+.panel-note{margin:9px 0 0;font-size:10px;color:var(--text-3);line-height:1.5;}
+.insight{display:flex;align-items:flex-start;gap:7px;margin-top:9px;padding:8px 10px;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:var(--r-sm);font-size:10px;line-height:1.5;color:var(--warning-fg);}
+.insight b{font-weight:700;white-space:nowrap;}
+.insight .dot{margin-top:5px;flex:0 0 auto;}
+.app.no-rail .anno{display:none;}
+.node-card{display:flex;gap:12px;padding:12px;border:1px solid var(--border);border-radius:var(--r-md);background:#FCFCFD;}
+.node-date{width:62px;flex:0 0 auto;text-align:center;border-right:1px solid var(--border);padding-right:10px;}
+.node-date b{display:block;font-size:17px;font-weight:700;line-height:1.15;white-space:nowrap;letter-spacing:-.02em;}
+.node-date span{display:block;font-size:10px;color:var(--text-3);margin-top:2px;}
+.node-main{min-width:0;}
+.node-title{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;font-weight:650;}
+.node-sub{margin-top:5px;font-size:11px;color:var(--text-3);line-height:1.45;}
+.node-next{display:flex;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;border:1px dashed var(--border);border-radius:var(--r-sm);font-size:11px;color:var(--text-3);}
+.node-next b{color:var(--text-2);font-weight:600;}
+.node-next .link{margin-left:auto;font-size:11px;}
+.carry-empty{padding:24px;text-align:center;color:var(--text-3);font-size:12px;}
+
+/* ---------- 空态 ---------- */
+.empty{max-width:760px;margin:48px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:34px 36px 28px;text-align:center;}
+.empty-ic{width:52px;height:52px;border-radius:15px;background:var(--plum-soft);color:var(--plum-fg);display:grid;place-items:center;margin:0 auto 14px;}
+.empty-ic .ic{width:26px;height:26px;}
+.empty h2{margin:0;font-size:18px;font-weight:700;letter-spacing:-.01em;}
+.empty > p{margin:8px auto 0;max-width:520px;font-size:12px;line-height:1.6;color:var(--text-3);}
+.empty-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:22px 0 20px;text-align:left;}
+.empty-step{padding:12px;border:1px solid var(--border);border-radius:var(--r-md);background:#FCFCFD;}
+.empty-step .n{width:22px;height:22px;border-radius:50%;background:var(--plum);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;margin-bottom:8px;}
+.empty-step b{display:block;font-size:12px;font-weight:650;}
+.empty-step p{margin:3px 0 0;font-size:11px;color:var(--text-3);line-height:1.45;}
+.empty-actions{display:flex;justify-content:center;gap:8px;}
+.empty-foot{margin:18px 0 0 !important;font-size:10px !important;color:var(--text-3) !important;line-height:1.6 !important;}
+
+/* ---------- 侧栏说明 ---------- */
+.rail{width:300px;flex:0 0 auto;background:var(--surface);border-left:1px solid var(--border);padding:18px 18px 26px;overflow:auto;}
+.app.no-rail .rail{display:none;}
+.rail-kicker{font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--plum-fg);}
+.rail h3{margin:5px 0 6px;font-size:15px;line-height:1.35;font-weight:700;letter-spacing:-.01em;}
+.rail > p{margin:0 0 14px;font-size:11px;color:var(--text-3);line-height:1.55;}
+.rail-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:13px;}
+.rail-list li{display:flex;gap:9px;}
+.rail-list .n{width:19px;height:19px;border-radius:50%;background:var(--plum);color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;flex:0 0 auto;margin-top:1px;}
+.rail-list b{display:block;font-size:11px;font-weight:700;margin-bottom:2px;}
+.rail-list p{margin:0;font-size:10px;line-height:1.55;color:var(--text-3);}
+.rail-accept{margin-top:16px;padding:11px;background:#F8FAFC;border:1px solid #EEF2F6;border-radius:var(--r-sm);}
+.rail-accept b{display:block;font-size:10px;margin-bottom:5px;}
+.rail-accept ul{margin:0;padding-left:14px;color:var(--text-3);font-size:10px;line-height:1.65;}
+.anno{display:inline-grid;place-items:center;width:17px;height:17px;margin-left:3px;border-radius:50%;background:var(--plum);color:#fff;font-size:10px;font-weight:700;line-height:1;box-shadow:0 0 0 3px var(--plum-soft);vertical-align:middle;flex:0 0 auto;}
+
+/* ---------- 新建版本弹层 ---------- */
+.overlay{position:fixed;left:0;right:0;top:38px;bottom:0;background:rgba(16,24,40,.38);z-index:70;display:flex;justify-content:flex-end;}
+.sheet{width:470px;max-width:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:-12px 0 32px rgba(16,24,40,.12);height:100%;display:flex;flex-direction:column;overflow:auto;}
+.sheet-head{height:58px;flex:0 0 auto;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid var(--border);}
+.sheet-head h3{margin:0;font-size:16px;font-weight:700;}
+.sheet-head .icon-btn{margin-left:auto;}
+.sheet-body{padding:18px 20px 24px;}
+.field-label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin:0 0 6px;}
+.field-label em{font-style:normal;color:var(--danger-fg);}
+.field-label .opt{font-weight:400;color:var(--text-3);margin-left:4px;}
+.input,.select,.textarea{width:100%;height:34px;border:1px solid var(--border);border-radius:7px;background:#fff;padding:0 10px;font-size:12px;color:var(--text);outline:0;}
+.textarea{height:74px;padding:8px 10px;resize:vertical;}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--primary);box-shadow:var(--ring-focus);}
+.fld{margin-bottom:14px;}
+.fld:last-child{margin-bottom:0;}
+.project-bind{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:#FCFCFD;font-size:12px;}
+.project-bind .pd{width:22px;height:22px;border-radius:6px;background:#111827;color:#fff;display:grid;place-items:center;font-size:10px;font-weight:650;}
+.project-bind b{font-weight:650;}
+.project-bind .muted{margin-left:auto;font-size:11px;}
+.type-choice{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.type-card{position:relative;display:flex;gap:9px;align-items:flex-start;text-align:left;border:1px solid var(--border);border-radius:9px;background:#fff;padding:11px 10px;min-height:76px;}
+.type-card:hover{border-color:var(--border-strong);}
+.type-card.on{border-color:var(--plum);background:var(--plum-soft);box-shadow:0 0 0 2px rgba(122,90,248,.10);}
+.type-card .tc-ic{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;flex:0 0 auto;background:var(--surface-sunken);color:var(--text-2);}
+.type-card.on .tc-ic{background:#fff;color:var(--plum-fg);}
+.type-card b{display:block;font-size:12px;font-weight:700;}
+.type-card small{display:block;margin-top:2px;font-size:10px;line-height:1.4;color:var(--text-3);}
+.type-card .radio{position:absolute;right:9px;top:9px;width:14px;height:14px;border-radius:50%;border:1.5px solid var(--border-strong);background:#fff;}
+.type-card.on .radio{border-color:var(--plum);background:var(--plum);box-shadow:inset 0 0 0 3px #fff;}
+.type-card .def{position:absolute;right:30px;top:9px;font-size:9px;color:var(--text-3);background:var(--surface-sunken);border-radius:4px;padding:1px 4px;}
+.type-card.on .def{background:#fff;color:var(--plum-fg);}
+.date-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.cycle-hint{display:flex;align-items:center;gap:6px;margin:-4px 0 14px;font-size:11px;color:var(--success-fg);}
+.cycle-hint .ic{width:13px;height:13px;}
+.notice{display:flex;gap:8px;align-items:flex-start;padding:10px 11px;border-radius:var(--r-sm);font-size:11px;line-height:1.5;}
+.notice .ic{width:14px;height:14px;margin-top:1px;flex:0 0 auto;}
+.notice.plum{background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);}
+.notice.warn{background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning-fg);}
+.notice b{font-weight:700;}
+.sheet-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
+.sheet-actions .btn{height:34px;padding:0 16px;}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:1500px){
+  .rail{width:270px;}
+  .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .vl-head,.vl-row{grid-template-columns:minmax(215px,1.9fr) minmax(110px,.78fr) minmax(140px,1fr) minmax(160px,1.2fr) minmax(120px,.85fr) 18px;gap:10px;}
+}
+@media (max-width:1180px){
+  .rail{display:none;}
+  .searchbox{display:none;}
+  .title-block p{max-width:520px;}
+  .cycle-main,.cycle-duo{grid-template-columns:1fr;}
+}
+@media (max-width:760px){
+  body{overflow-x:hidden;}
+  .proto-bar{padding:0 10px;gap:8px;}
+  .proto-bar .pb-sub,.proto-bar .pb-title,.pb-check{display:none;}
+  .pb-right{flex:1;min-width:0;margin-left:0;}
+  .pb-seg{flex:1;min-width:0;overflow:auto;}
+  .sidebar,.rail{display:none;}
+  .topbar{height:58px;padding:0 14px;}
+  .topbar .searchbox{display:none;}
+  .title-block h1{font-size:18px;}
+  .title-block p{font-size:10px;max-width:210px;}
+  .content{padding:0 12px 28px;}
+  .page-toolbar{margin:10px 0 8px;gap:6px;}
+  .toolbar-right{width:100%;margin-left:0;justify-content:flex-start;}
+  .toolbar-meta{white-space:normal;}
+  .seg{width:100%;overflow:auto;flex-wrap:nowrap;}
+  .seg button{flex:0 0 auto;}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .kpi b{font-size:18px;}
+  .view-head{margin-top:10px;}
+  .view-head h2{font-size:18px;}
+  .view-head-actions{width:100%;margin-left:0;}
+  .caliber{display:none;}
+  .week-strip{flex-wrap:wrap;}
+  .week-strip .link{margin-left:0;}
+  .vl-toolbar{padding:11px 12px 9px;}
+  .vl-tools{width:100%;margin-left:0;flex-wrap:wrap;}
+  .vl-head{display:none;}
+  .vl-row{display:flex;flex-wrap:wrap;gap:8px 12px;padding:12px;min-height:0;}
+  .vl-name{flex:1 1 100%;}
+  .vl-type{flex:0 0 auto;}
+  .vl-time{flex:1 1 auto;}
+  .vl-progress{flex:1 1 100%;}
+  .vl-rel{flex:1 1 auto;font-size:11px;}
+  .vl-row > svg{display:none;}
+  .vl-group-head{padding:0 12px;}
+  .cycle-main,.cycle-duo{grid-template-columns:1fr;}
+  .tbl{min-width:620px;font-size:11px;}
+  .tbl th,.tbl td{padding:0 6px;}
+  .cycle-iter-tbl,.cap-tbl,.carry-tbl{min-width:0;}
+  .cycle-iter-tbl th:nth-child(2),.cycle-iter-tbl td:nth-child(2),
+  .cycle-iter-tbl th:nth-child(4),.cycle-iter-tbl td:nth-child(4),
+  .cycle-iter-tbl th:nth-child(5),.cycle-iter-tbl td:nth-child(5),
+  .cycle-iter-tbl th:nth-child(7),.cycle-iter-tbl td:nth-child(7),
+  .cap-tbl th:nth-child(3),.cap-tbl td:nth-child(3),
+  .cap-tbl th:nth-child(5),.cap-tbl td:nth-child(5),
+  .carry-tbl th:nth-child(2),.carry-tbl td:nth-child(2),
+  .carry-tbl th:nth-child(3),.carry-tbl td:nth-child(3){display:none;}
+  .cycle-iter-tbl td:first-child,.cap-tbl td:first-child,.carry-tbl td:first-child{white-space:normal;}
+  .panel{padding:13px 12px;}
+  .empty{margin-top:24px;padding:26px 16px 20px;}
+  .empty-steps{grid-template-columns:1fr;}
+  .empty-actions{flex-wrap:wrap;}
+  .sheet{width:100%;}
+}
+</style>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.9 12.9 17 17"/></g></symbol>
+  <symbol id="i-bell" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></g></symbol>
+  <symbol id="i-help" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M8.1 7.7a2 2 0 1 1 3.2 1.7c-.7.5-1.2 1-1.2 1.8"/><path d="M10 14h.01"/></g></symbol>
+  <symbol id="i-sun" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.4v1.8M10 15.8v1.8M2.4 10h1.8M15.8 10h1.8M4.6 4.6l1.3 1.3M14.1 14.1l1.3 1.3M15.4 4.6l-1.3 1.3M5.9 14.1l-1.3 1.3"/></g></symbol>
+  <symbol id="i-plus" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4.4v11.2M4.4 10h11.2"/></g></symbol>
+  <symbol id="i-expand" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></g></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7.8 10 12.8l5-5"/></g></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 4.6 13 10l-5.4 5.4"/></g></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12.4 4.6 7 10l5.4 5.4"/></g></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h11.2"/><path d="M11.6 6.4 15.2 10l-3.6 3.6"/></g></symbol>
+  <symbol id="i-star" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 12.4 8l5.6.5-4.2 3.7 1.2 5.5L10 14.9l-5 2.8 1.2-5.5L2 8.5 7.6 8Z"/></g></symbol>
+  <symbol id="i-check-circle" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M6.8 10.3 9 12.5l4.4-4.7"/></g></symbol>
+  <symbol id="i-check" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 10.4 8.2 14l7.2-8"/></g></symbol>
+  <symbol id="i-demand" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 4.2h13.2v8.4l-3.2 3.2H3.4Z"/><path d="M13.4 15.8v-3.2h3.2"/><path d="M6.6 8h6.8M6.6 11.2h4.4"/></g></symbol>
+  <symbol id="i-folder" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 6.2a1.8 1.8 0 0 1 1.8-1.8h3.2l1.8 2h6.8a1.8 1.8 0 0 1 1.8 1.8v7.4a1.8 1.8 0 0 1-1.8 1.8H4.6a1.8 1.8 0 0 1-1.8-1.8Z"/></g></symbol>
+  <symbol id="i-version" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.4" cy="10" r="1.9"/><circle cx="10" cy="10" r="1.9"/><circle cx="15.6" cy="10" r="1.9"/><path d="M6.3 10h1.8M11.9 10h1.8"/></g></symbol>
+  <symbol id="i-board" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.6" width="3.8" height="12.8" rx="1.4"/><rect x="8.2" y="3.6" width="3.8" height="8.6" rx="1.4"/><rect x="13.4" y="3.6" width="3.6" height="11" rx="1.4"/></g></symbol>
+  <symbol id="i-doc" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h8l4 4v9H4Z"/><path d="M12 3.5v4h4M7 11h6M7 14h4"/></g></symbol>
+  <symbol id="i-test" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2.4"/><path d="M6.6 6.2h6.8v2H6.6zM6.6 10.4h3.2M6.6 13.6h3.2"/><path d="M12.6 10.4l1.6 1.6 2-2.4"/></g></symbol>
+  <symbol id="i-branch" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.6" cy="4.4" r="1.9"/><circle cx="5.6" cy="15.6" r="1.9"/><circle cx="14.4" cy="6.6" r="1.9"/><path d="M5.6 6.3v7.4"/><path d="M14.4 8.5c0 3.4-2.2 5.4-5.2 5.4H5.6"/></g></symbol>
+  <symbol id="i-chart" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 15.6 7.4 9l3.4 3 5.6-8.4"/><path d="M2.6 17.4h14.8"/><circle cx="9.6" cy="12.6" r="1.1"/><circle cx="17" cy="4.2" r="1.1"/></g></symbol>
+  <symbol id="i-users" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="3"/><path d="M2.8 17c.5-3 2-4.5 4.2-4.5s3.7 1.5 4.2 4.5M13 5.2a3 3 0 0 1 0 5.6M14 12.7c2 .4 3 1.8 3.3 4.3"/></g></symbol>
+  <symbol id="i-alert" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 18 17H2Z"/><path d="M10 8v4M10 15h.01"/></g></symbol>
+  <symbol id="i-alert-circle" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.2v4.4M10 14h.01"/></g></symbol>
+  <symbol id="i-layers" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 3.5 6.3 10 9.6l6.5-3.3Z"/><path d="M3.5 10 10 13.3 16.5 10"/><path d="M3.5 13.5 10 16.8 16.5 13.5"/></g></symbol>
+  <symbol id="i-calendar" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.4" width="14" height="12.6" rx="2.2"/><path d="M3 8.2h14M6.8 4.4V2.8M13.2 4.4V2.8"/></g></symbol>
+  <symbol id="i-release" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3c3 1.2 4.8 3.6 4.8 6.6 0 2.4-1.4 4.6-3.6 5.6H8.8c-2.2-1-3.6-3.2-3.6-5.6C5.2 6.6 7 4.2 10 3Z"/><circle cx="10" cy="8.4" r="1.6"/><path d="M8.2 15.6 7 18M11.8 15.6 13 18"/></g></symbol>
+  <symbol id="i-clock" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8V10l3 1.8"/></g></symbol>
+  <symbol id="i-lock" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="8.6" width="11.6" height="8.2" rx="2"/><path d="M6.8 8.6V6.4a3.2 3.2 0 0 1 6.4 0v2.2"/></g></symbol>
+  <symbol id="i-sliders" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6h13M3.5 14h13"/><circle cx="7.4" cy="6" r="1.8" fill="#fff"/><circle cx="12.6" cy="14" r="1.8" fill="#fff"/></g></symbol>
+  <symbol id="i-repeat" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.2A5.4 5.4 0 0 1 14.8 6"/><path d="M14.8 2.8V6h-3.2"/><path d="M16 12.8A5.4 5.4 0 0 1 5.2 14"/><path d="M5.2 17.2V14h3.2"/></g></symbol>
+  <symbol id="i-download" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4v8.2"/><path d="M6.6 8.4 10 11.8l3.4-3.4"/><path d="M3.6 16.4h12.8"/></g></symbol>
+</svg>
+
+<div class="proto-bar">
+  <span class="pb-title">版本周期类型 × 周期视图</span>
+  <span class="pb-sub">方案 A · 2026-11-29</span>
+  <div class="pb-right">
+    <div class="pb-seg" role="group" aria-label="原型画面">
+      <button type="button" data-screen="versions" class="on">版本列表</button>
+      <button type="button" data-screen="dialog">新建版本</button>
+      <button type="button" data-screen="cycle">周期视图</button>
+      <button type="button" data-screen="empty">空态</button>
+      <button type="button" data-screen="menu">范围入口</button>
+    </div>
+    <label class="pb-check"><input type="checkbox" id="annoToggle" checked> 设计说明</label>
+  </div>
+</div>
+
+<div class="app" id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark"><svg class="ic"><use href="#i-version"/></svg></span>
+      <b>沙漏</b>
+    </div>
+    <div class="ws">
+      <span class="ws-avatar">运</span>
+      <span class="ws-meta"><b>运营研发中心</b><span>共享 · 10 人 · 管理员</span></span>
+    </div>
+    <nav class="side-nav">
+      <span class="nav-sec">我的</span>
+      <button class="nav-item"><svg class="ic"><use href="#i-star"/></svg>我的工作</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-check-circle"/></svg>周回顾</button>
+      <span class="nav-sec">规划</span>
+      <button class="nav-item"><svg class="ic"><use href="#i-demand"/></svg>需求池</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-folder"/></svg>项目</button>
+      <button class="nav-item on"><svg class="ic"><use href="#i-version"/></svg>版本</button>
+      <span class="nav-sec">交付</span>
+      <button class="nav-item"><svg class="ic"><use href="#i-board"/></svg>工作项</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-doc"/></svg>文档</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-test"/></svg>测试</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-branch"/></svg>分支</button>
+      <span class="nav-sec">洞察</span>
+      <button class="nav-item"><svg class="ic"><use href="#i-chart"/></svg>报表</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-users"/></svg>成员负载</button>
+      <button class="nav-item"><svg class="ic"><use href="#i-alert"/></svg>逾期与阻塞</button>
+    </nav>
+    <div class="side-foot">
+      <span class="avatar">a</span><span class="who">admin</span>
+      <span style="margin-left:auto;display:flex;gap:2px">
+        <button class="icon-btn" title="设置"><svg class="ic"><use href="#i-sliders"/></svg></button>
+        <button class="icon-btn" title="退出"><svg class="ic"><use href="#i-arrow-right"/></svg></button>
+      </span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="title-block">
+        <h1>版本</h1>
+        <p id="pageSub">按交付批次规划；版本可标记为「迭代」或「发布」，周期视图只读汇总迭代节奏</p>
+      </div>
+      <div class="top-actions">
+        <span class="searchbox"><svg class="ic"><use href="#i-search"/></svg>搜索<kbd>⌘ K</kbd></span>
+        <button class="btn primary" id="topNew"><svg class="ic"><use href="#i-plus"/></svg>新建版本</button>
+        <button class="icon-btn" title="帮助"><svg class="ic"><use href="#i-help"/></svg></button>
+        <button class="icon-btn" title="主题"><svg class="ic"><use href="#i-sun"/></svg></button>
+        <button class="icon-btn" title="通知"><svg class="ic"><use href="#i-bell"/></svg></button>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="view-page" id="viewPage"></div>
+    </div>
+  </main>
+
+  <aside class="rail" id="rail"></aside>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-head">
+      <h3 id="sheetTitle">新建版本</h3>
+      <button class="icon-btn" type="button" id="sheetClose" aria-label="关闭"><svg class="ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var state = { screen:"versions", type:"iter", menu:false, anno:true };
+
+  function $(s){ return document.querySelector(s); }
+  function icon(id, cls){ return '<svg class="ic ' + (cls || '') + '"><use href="#' + id + '"/></svg>'; }
+  function tag(text, cls){ return '<span class="tag ' + cls + '">' + text + '</span>'; }
+
+  var VERSIONS = [
+    {group:"active", groupName:"进行中", groupNote:"2 个迭代 · 1 个发布", rows:[
+      {name:"V2.4 支付重构", type:"iter", typeLabel:"迭代 · 2 周", status:"active", statusText:"进行中", statusCls:"tag-info", demands:5, tasks:12, estimate:"108h", window:"11-24 → 12-05", due:"还剩 6 天", pct:74, done:9, donePct:72, doingPct:8, release:"<span class=\"muted\">未发布 · 纯迭代</span>", note:"2 项进行中"},
+      {name:"V2.3.1 对账差异修复", type:"iter", typeLabel:"迭代 · 2 周", status:"active", statusText:"进行中", statusCls:"tag-info", demands:3, tasks:8, estimate:"70h", window:"11-23 → 12-04", due:"还剩 5 天", pct:41, done:3, donePct:38, doingPct:18, release:"<span class=\"muted\">未发布 · 纯迭代</span>", note:"含 3 项结转 42h"},
+      {name:"V2.3 对账中心", type:"release", typeLabel:"发布 · 交付节点", status:"active", statusText:"进行中", statusCls:"tag-info", demands:5, tasks:12, estimate:"150h", window:"11-01 → 12-02", due:"还剩 3 天", pct:75, done:9, donePct:70, doingPct:8, release:"下一计划 12-02 生产", note:"不占迭代容量"}
+    ]},
+    {group:"planned", groupName:"计划中", groupNote:"最近开始 12-07", rows:[
+      {name:"V2.5 风控看板", type:"iter", typeLabel:"迭代 · 2 周", status:"planned", statusText:"计划中", statusCls:"tag-ghost", demands:4, tasks:8, estimate:"56h", window:"12-07 → 12-18", due:"还剩 8 天", pct:0, done:0, donePct:0, doingPct:0, release:"<span class=\"muted\">未发布</span>", note:"下周期"},
+      {name:"V2.6 移动端适配", type:"release", typeLabel:"发布 · 交付节点", status:"planned", statusText:"计划中", statusCls:"tag-ghost", demands:3, tasks:5, estimate:"60h", window:"12-08 → 12-26", due:"还剩 9 天", pct:0, done:0, donePct:0, doingPct:0, release:"<span class=\"muted\">未发布</span>", note:""},
+      {name:"V2.7 商户结算二期", type:"iter", typeLabel:"迭代 · 2 周", status:"planned", statusText:"计划中", statusCls:"tag-ghost", demands:3, tasks:6, estimate:"48h", window:"12-21 → 01-01", due:"还剩 22 天", pct:0, done:0, donePct:0, doingPct:0, release:"<span class=\"muted\">未发布</span>", note:""}
+    ]},
+    {group:"ended", groupName:"已发布 / 已关闭", groupNote:"最近上线 11-27", rows:[
+      {name:"V2.2 资金归集", type:"release", typeLabel:"发布 · 交付节点", status:"ended", statusText:"已发布", statusCls:"tag-success", demands:6, tasks:11, estimate:"132h", window:"10-08 → 11-28", due:"上线 11-27", pct:100, done:11, donePct:100, doingPct:0, release:"<span class=\"ok-inline\">11-27 生产成功</span><small>内容已锁定</small>", note:""},
+      {name:"V2.3.0 支付链路加固", type:"iter", typeLabel:"迭代 · 2 周", status:"ended", statusText:"已关闭", statusCls:"tag-neutral", demands:2, tasks:9, estimate:"96h", window:"11-10 → 11-21", due:"结束 11-21", pct:67, done:6, donePct:67, doingPct:0, release:"<span class=\"muted\">未发布 · 已关闭</span><small>3 项结转</small>", note:"", anno:2}
+    ]}
+  ];
+
+  function versionRow(o){
+    return '<div class="vl-row" tabindex="0" data-type="' + o.type + '" data-status="' + o.status + '">'
+      + '<div class="vl-name"><div class="vl-name-row"><b>' + o.name + '</b>' + tag(o.statusText, o.statusCls) + '</div>'
+      + '<div class="vl-sub"><span>需求 ' + o.demands + '</span><i>·</i><span>工作项 ' + o.tasks + '</span><i>·</i><span>预估 ' + o.estimate + '</span>'
+      + (o.note ? '<i>·</i><span>' + o.note + '</span>' : '')
+      + (o.anno ? '<span class="anno" title="发布与迭代共用状态机，但收口不同">' + o.anno + '</span>' : '') + '</div></div>'
+      + '<div class="vl-type"><span class="type-pill ' + o.type + '">' + icon(o.type === "iter" ? "i-clock" : "i-release") + o.typeLabel + '</span></div>'
+      + '<div class="vl-time"><b>' + o.window + '</b><small>' + o.due + '</small></div>'
+      + '<div class="vl-progress"><span class="vl-bar"><i class="done" style="width:' + o.donePct + '%"></i><i class="doing" style="width:' + o.doingPct + '%"></i></span>'
+      + '<span class="vl-ptext"><b>' + o.pct + '%</b><small>' + o.done + ' / ' + o.tasks + ' 完成</small></span></div>'
+      + '<div class="vl-rel">' + o.release + '</div>'
+      + icon("i-chevron-right", "muted") + '</div>';
+  }
+
+  function scopeMenu(){
+    return '<div class="scope-menu" id="scopeMenu"' + (state.menu ? '' : ' hidden') + '>'
+      + '<div class="scope-sec">项目</div>'
+      + '<button class="scope-line on" type="button"><span class="tick">' + icon("i-check") + '</span>资金通<span class="cnt">8 个版本</span></button>'
+      + '<button class="scope-line" type="button"><span class="tick">' + icon("i-check") + '</span>收单网关<span class="cnt">4 个版本</span></button>'
+      + '<button class="scope-line" type="button"><span class="tick">' + icon("i-check") + '</span>产业金融<span class="cnt">2 个版本</span></button>'
+      + '<div class="scope-sep"></div><div class="scope-sec">分析</div>'
+      + '<button class="scope-item" type="button"><span class="si-ic">' + icon("i-board") + '</span><span><b>版本工作台</b><span>单项目 · 版本详情与工作项</span></span></button>'
+      + '<button class="scope-item" type="button"><span class="si-ic">' + icon("i-chart") + '</span><span><b>首版 / 维护期分析</b><span>单项目 · 按上线日归组的投入统计</span></span></button>'
+      + '<button class="scope-item highlight" type="button" data-cycle-link="1"><span class="si-ic">' + icon("i-clock") + '</span><span><b>周期视图（迭代）<span class="tag tag-plum">新增</span></b><span>单项目 · 容量、完成率与结转，只读</span></span></button>'
+      + '<button class="scope-item" type="button"><span class="si-ic">' + icon("i-users") + '</span><span><b>投入总览</b><span>全部项目 · 工时与结构</span></span></button>'
+      + '</div>';
+  }
+
+  function versionsToolbar(empty){
+    var meta = empty ? "8 个版本 · 0 个迭代 · 8 个发布" : "8 个版本 · 3 个迭代 · 2 个发布";
+    var filters = empty ? '' : '<div class="seg" id="statusSeg" role="group" aria-label="版本状态"><button type="button" data-status="all" class="on">全部 8</button><button type="button" data-status="active">进行中 3</button><button type="button" data-status="planned">计划中 3</button><button type="button" data-status="ended">已发布 / 关闭 2</button></div>'
+      + '<select class="mini-select" id="typeFilter" aria-label="周期类型"><option value="all">周期类型：全部</option><option value="iter">迭代</option><option value="release">发布</option></select>'
+      + '<select class="mini-select" aria-label="排序"><option>排序：更新时间</option><option>目标日期</option><option>名称</option></select>';
+    return '<div class="page-toolbar">'
+      + '<div class="scope-wrap"><button class="btn" id="scopeBtn" type="button" aria-haspopup="true" aria-expanded="' + (state.menu ? 'true' : 'false') + '">'
+      + icon("i-layers") + '<span>范围 资金通</span>' + icon("i-chevron-down") + '</button>'
+      + scopeMenu() + '</div>'
+      + '<span class="anno" title="「首版 / 迭代分析」改名「首版 / 维护期分析」">3</span>'
+      + '<span class="toolbar-meta">' + meta + '</span>'
+      + '<span class="toolbar-right">' + filters
+      + (empty ? '<button class="btn" type="button" data-back-versions="1">' + icon("i-chevron-left") + '回到版本列表</button>' : '')
+      + '<button class="icon-btn" title="全屏查看">' + icon("i-expand") + '</button>'
+      + '</span></div>';
+  }
+
+  function versionsBody(){
+    var groups = VERSIONS.map(function(g){
+      return '<div class="vl-group" data-group="' + g.group + '">'
+        + '<div class="vl-group-head"><span>' + g.groupName + '</span><span class="count">' + g.rows.length + '</span><span class="vl-group-note">' + g.groupNote + '</span></div>'
+        + g.rows.map(versionRow).join("")
+        + '</div>';
+    }).join("");
+    return '<div class="week-strip"><span class="wp">' + icon("i-clock") + '第 48 周</span>'
+      + '<b>本周 2 个迭代进行中</b><span>· 1 个发布节点已于 11-27 成功</span>'
+      + '<button class="link" type="button" data-cycle-link="1">打开周期视图 →</button><span class="anno" title="当周有迭代时提供快捷入口，主入口仍在「范围 → 分析」">4</span></div>'
+      + '<section class="panel ver-list">'
+      + '<div class="vl-toolbar"><h2 class="vl-title">版本 <span class="count" id="listCount">8</span></h2>'
+      + '<div class="vl-tools"><label class="vl-check"><input type="checkbox"> 只看需关注</label>'
+      + '<div class="vl-search">' + icon("i-search") + '<input placeholder="搜索版本名或说明"></div></div></div>'
+      + '<div class="vl-head"><span>版本</span><span>周期类型 <span class="anno" title="周期类型是版本的属性，不是新对象">1</span></span><span>时间</span><span>进度</span><span>最近发布</span><span></span></div>'
+      + groups
+      + '<div class="vl-foot"><span>周期类型是版本的属性：迭代参与周期视图；发布只作为交付节点。</span><span style="margin-left:auto">已发布版本不可切换为迭代</span></div>'
+      + '</section>';
+  }
+
+  function renderVersions(menuOpen){
+    state.menu = !!menuOpen;
+    return versionsToolbar() + versionsBody();
+  }
+
+  function cycleToolbar(){
+    return '<div class="page-toolbar">'
+      + '<button class="btn" type="button">' + icon("i-layers") + '<span>范围 周期视图</span>' + icon("i-chevron-down") + '</button>'
+      + '<select class="mini-select" aria-label="选择项目"><option>资金通</option><option>收单网关</option><option>产业金融</option></select>'
+      + '<div class="seg" style="margin-left:2px"><button type="button" class="on">本周</button><button type="button">下周</button></div>'
+      + '<button class="icon-btn" title="上一周">' + icon("i-chevron-left") + '</button>'
+      + '<span class="toolbar-meta" style="font-weight:600;color:var(--text-2)">11-23 ~ 11-29 · 第 48 周</span>'
+      + '<button class="icon-btn" title="下一周">' + icon("i-chevron-right") + '</button>'
+      + '<span class="toolbar-right">'
+      + '<label class="vl-check"><input type="checkbox"> 只看我的</label>'
+      + '<button class="btn" type="button">' + icon("i-download") + '导出 CSV</button>'
+      + '<button class="icon-btn" title="全屏查看">' + icon("i-expand") + '</button>'
+      + '</span></div>';
+  }
+
+  function cycleHead(){
+    return '<div class="view-head"><div><span class="eyebrow">版本 · 分析</span><h2>周期视图 ' + tag("只读", "tag-plum") + '</h2>'
+      + '<p>资金通 · 第 48 周 · 11-23 ~ 11-29 · 今天 11-29（周日）</p></div>'
+      + '<div class="view-head-actions"><button class="btn ghost" type="button" data-back-versions="1">' + icon("i-chevron-left") + '回到版本列表</button></div></div>';
+  }
+
+  function kpis(){
+    var cards = [
+      {label:"承诺", value:"178h", sub:"2 个进行中迭代"},
+      {label:"已完成", value:"109h", sub:"<em>61%</em> · 按预估完成率"},
+      {label:"剩余", value:"69h", sub:"含结转 42h"},
+      {label:"结转", value:"3 项", sub:"42h 带入本周期"},
+      {label:"团队容量", value:"184h", sub:"5 人 · 工作日 × 8h"},
+      {label:"超载", value:"1 人", sub:"张亮 +4h", warn:true}
+    ];
+    return '<div class="kpi-grid">' + cards.map(function(c){
+      return '<div class="kpi' + (c.warn ? ' warn' : '') + '"><span>' + c.label + '</span><b>' + c.value + '</b><small>' + c.sub + '</small></div>';
+    }).join("") + '</div>';
+  }
+
+  function iterationsPanel(){
+    function row(o){
+      return '<tr' + (o.next ? ' class="row-next"' : '') + '>'
+        + '<td class="strong">' + o.name + '<span class="sub">' + o.weeks + '</span></td>'
+        + '<td>' + o.window + '</td>'
+        + '<td>' + tag(o.statusText, o.statusCls) + '</td>'
+        + '<td class="num">' + o.tasks + ' 项 · ' + o.commit + '</td>'
+        + '<td class="num">' + o.done + '</td>'
+        + '<td><div class="meter-cell"><span class="meter"><i class="' + (o.next ? '' : 'ok') + '" style="width:' + o.pct + '%"></i></span><b>' + (o.next ? "—" : o.pct + "%") + '</b></div></td>'
+        + '<td>' + (o.node ? o.node : '<span class="muted">无（纯迭代）</span>') + '</td></tr>';
+    }
+    return '<section class="panel"><div class="panel-head"><h3>本周期迭代</h3><span class="count">2 个进行中</span><span class="meta-right">点迭代名查看版本详情</span></div>'
+      + '<div class="tbl-wrap"><table class="tbl cycle-iter-tbl"><thead><tr><th>迭代</th><th>周期</th><th>状态</th><th class="num">范围</th><th class="num">已完成</th><th style="width:92px">完成率</th><th>发布节点</th></tr></thead><tbody>'
+      + row({name:"V2.4 支付重构",weeks:"第 48–49 周 · 2 周",window:"11-24 → 12-05",statusText:"进行中",statusCls:"tag-info",tasks:12,commit:"108h",done:"80h",pct:74,node:""})
+      + row({name:"V2.3.1 对账差异修复",weeks:"第 48–49 周 · 2 周 · 含 3 项结转",window:"11-23 → 12-04",statusText:"进行中",statusCls:"tag-info",tasks:8,commit:"70h",done:"29h",pct:41,node:""})
+      + row({name:"V2.5 风控看板",weeks:"第 50–51 周 · 2 周",window:"12-07 → 12-18",statusText:"计划中 · 下周期",statusCls:"tag-ghost",tasks:6,commit:"56h",done:"—",pct:0,next:true,node:""})
+      + '</tbody></table></div>'
+      + '<div class="insight"><span class="dot"></span><b>本周期关注</b><span>V2.3.1 完成率 41%，低于迭代时间进度（约 50%）；张亮超 4h；V2.4 还剩 28h，需在结束前决定结转或压缩范围。</span></div>'
+      + '<p class="panel-note">只统计「迭代」类型版本；发布型版本只在右侧「发布节点」出现。下周期迭代仅预告，不计入本周承诺。</p></section>';
+  }
+
+  function capacityPanel(){
+    function row(o){
+      return '<tr>'
+        + '<td class="strong">' + o.name + '<span class="sub">' + o.parts + '</span></td>'
+        + '<td class="num">' + o.commit + '</td>'
+        + '<td class="num">' + o.cap + '</td>'
+        + '<td><div class="meter-cell"><span class="meter"><i class="' + o.cls + '" style="width:' + o.load + '%"></i></span><b>' + o.load + '%</b></div></td>'
+        + '<td class="num ' + (o.over ? 'risk-inline' : 'muted') + '">' + o.diff + '</td></tr>';
+    }
+    return '<section class="panel"><div class="panel-head"><h3>成员容量与承诺</h3><span class="count">5 人</span><span class="meta-right">按工作日 × 8h</span></div>'
+      + '<div class="tbl-wrap"><table class="tbl cap-tbl"><thead><tr><th>成员</th><th class="num">承诺</th><th class="num">容量</th><th style="width:104px">负载</th><th class="num">差额</th></tr></thead><tbody>'
+      + row({name:"张亮",parts:"V2.4 32h · V2.3.1 12h",commit:"44h",cap:"40h",load:110,cls:"over",diff:"+4h",over:true})
+      + row({name:"程洪昌",parts:"V2.4 24h · V2.3.1 12h",commit:"36h",cap:"40h",load:90,cls:"ok",diff:"−4h"})
+      + row({name:"王倩",parts:"V2.4 20h · V2.3.1 18h",commit:"38h",cap:"40h",load:95,cls:"ok",diff:"−2h"})
+      + row({name:"李敏",parts:"V2.3.1 20h · 本周 3 天",commit:"20h",cap:"24h",load:83,cls:"ok",diff:"−4h"})
+      + row({name:"陈晨",parts:"V2.4 32h · V2.3.1 8h",commit:"40h",cap:"40h",load:100,cls:"ok",diff:"0"})
+      + '</tbody></table></div>'
+      + '<p class="panel-note">容量来自成员负载的投入比例；超载按人提示，不自动改派。</p></section>';
+  }
+
+  function deliveryPanel(){
+    return '<section class="panel"><div class="panel-head"><h3>本周期交付节点</h3><span class="count">1</span><span class="meta-right">发布型版本</span></div>'
+      + '<div class="node-card"><div class="node-date"><b>11-27</b><span>周五</span></div><div class="node-main">'
+      + '<div class="node-title">V2.2 资金归集 ' + tag("发布", "tag-neutral") + tag("生产成功", "tag-success") + '</div>'
+      + '<div class="node-sub">20:00 · PL-1041 · 覆盖 6 个需求 / 11 个工作项<br>发布成功后内容冻结，已进入只读状态。</div></div></div>'
+      + '<div class="node-next">' + icon("i-calendar") + '<span><b>下周 12-02</b> · V2.3 对账中心 发布计划（生产 · 就绪）</span><button class="link" type="button">查看计划 →</button></div>'
+      + '<p class="panel-note">发布型版本不进入承诺与容量，只在这里作为交付节点；发布记录仍以成功生产部署为准。</p></section>';
+  }
+
+  function carryPanel(){
+    function row(o){
+      return '<tr><td class="strong">' + o.name + '</td><td>' + o.from + ' → ' + o.to + '</td><td>' + o.owner + '</td><td class="num">' + o.est + '</td><td>' + tag(o.statusText, o.statusCls) + '</td></tr>';
+    }
+    return '<section class="panel"><div class="panel-head"><h3>结转清单</h3><span class="count">3 项 · 42h</span><span class="meta-right">上一周期未完成，已带入 V2.3.1</span></div>'
+      + '<div class="tbl-wrap"><table class="tbl carry-tbl"><thead><tr><th>工作项</th><th>来源 → 带入</th><th>负责人</th><th class="num">预估</th><th>状态</th></tr></thead><tbody>'
+      + row({name:"商户额度校验",from:"V2.3.0",to:"V2.3.1",owner:"张亮",est:"16h",statusText:"进行中",statusCls:"tag-info"})
+      + row({name:"回调重试压测",from:"V2.3.0",to:"V2.3.1",owner:"陈晨",est:"18h",statusText:"未开始",statusCls:"tag-ghost"})
+      + row({name:"对账差异告警",from:"V2.3.0",to:"V2.3.1",owner:"李敏",est:"8h",statusText:"进行中",statusCls:"tag-info"})
+      + '</tbody></table></div>'
+      + '<p class="panel-note">结转项自动计入带入迭代的承诺；迭代开始后不可改归属，可在版本页移出。</p></section>';
+  }
+
+  function renderCycle(){
+    return cycleHead() + cycleToolbar()
+      + '<div class="caliber"><span><b>承诺</b> 迭代内工作项预估（含结转）</span><i>·</i><span><b>完成率</b> 已完成预估 ÷ 承诺</span><i>·</i><span><b>容量</b> 工作日 × 每日工时</span><i>·</i><span>仅统计「迭代」类型版本</span></div>'
+      + kpis()
+      + '<div class="cycle-main">' + iterationsPanel() + capacityPanel() + '</div>'
+      + '<div class="cycle-duo">' + deliveryPanel() + carryPanel() + '</div>';
+  }
+
+  function renderEmpty(){
+    return versionsToolbar(true)
+      + '<section class="empty"><div class="empty-ic">' + icon("i-clock") + '</div>'
+      + '<h2>这个项目还没有「迭代」类型的版本</h2>'
+      + '<p>周期视图只统计周期类型为「迭代」的版本。发布型版本继续按交付批次管理，不出现在这里。</p>'
+      + '<div class="empty-steps">'
+      + '<div class="empty-step"><span class="n">1</span><b>新建或编辑版本</b><p>把「周期类型」选为「迭代」</p></div>'
+      + '<div class="empty-step"><span class="n">2</span><b>填写起止日期</b><p>建议 1–2 周，作为容量窗口</p></div>'
+      + '<div class="empty-step"><span class="n">3</span><b>排入工作项</b><p>工作项预估即本周承诺</p></div></div>'
+      + '<div class="empty-actions"><button class="btn primary" type="button" data-open-dialog="1">' + icon("i-plus") + '新建迭代版本</button><button class="btn" type="button">查看版本列表</button></div>'
+      + '<p class="empty-foot">已有版本可在版本列表行尾「更多 → 编辑」切换周期类型；已发布或已有成功生产发布的版本不可切换。</p></section>';
+  }
+
+  function renderSheet(){
+    var iter = state.type === "iter";
+    return '<div class="fld"><label class="field-label">所属项目</label><div class="project-bind"><span class="pd">资</span><b>资金通</b><span class="muted">共享 · 可写</span></div></div>'
+      + '<div class="fld"><label class="field-label">版本名称 <em>*</em></label><input class="input" value="V2.8 商户结算"></div>'
+      + '<div class="fld"><label class="field-label">周期类型 <em>*</em></label>'
+      + '<div class="type-choice">'
+      + '<button class="type-card' + (!iter ? ' on' : '') + '" type="button" data-type-choice="release"><span class="def">默认</span><span class="radio"></span><span class="tc-ic">' + icon("i-release") + '</span><span><b>发布</b><small>交付批次；到点发布，不参与周期统计</small></span></button>'
+      + '<button class="type-card' + (iter ? ' on' : '') + '" type="button" data-type-choice="iter"><span class="radio"></span><span class="tc-ic">' + icon("i-clock") + '</span><span><b>迭代</b><small>团队时间盒；参与容量、完成率与结转</small></span></button>'
+      + '</div></div>'
+      + '<div class="fld date-row">'
+      + '<div><label class="field-label">' + (iter ? "迭代开始 <em>*</em>" : "计划开始日期 <span class=\"opt\">选填</span>") + '</label><input class="input" type="date" value="2026-11-30"></div>'
+      + '<div><label class="field-label">' + (iter ? "迭代结束 <em>*</em>" : "目标发布日期 <span class=\"opt\">选填</span>") + '</label><input class="input" type="date" value="2026-12-11"></div>'
+      + '</div>'
+      + (iter
+        ? '<div class="cycle-hint">' + icon("i-check-circle") + '周期 2 周 · 11-30 ~ 12-11</div>'
+        : '<div class="cycle-hint" style="color:var(--text-3)">' + icon("i-calendar") + '发布型版本只作为交付节点，不占迭代容量</div>')
+      + '<div class="fld"><label class="field-label">版本说明 <span class="opt">选填</span></label><textarea class="textarea">商户结算批处理与对账差异修复。</textarea></div>'
+      + (iter
+        ? '<div class="notice plum">' + icon("i-repeat") + '<span><b>迭代结束后按「已关闭」收口，不产生发布记录。</b>未完成工作项自动进入结转清单，由下一迭代承接；开始后承诺与归属锁定。</span></div>'
+        : '<div class="notice warn">' + icon("i-lock") + '<span>发布成功后内容冻结并进入只读，之后不能改为「迭代」。发布记录仍以成功生产部署为准。</span></div>')
+      + '<div class="sheet-actions"><button class="btn" type="button" data-close-dialog="1">取消</button><button class="btn primary" type="button" data-close-dialog="1">' + (iter ? "新建迭代版本" : "新建版本") + '</button></div>';
+  }
+
+  function railHTML(){
+    return '<div class="rail-kicker">方案 A · 4 个设计点</div>'
+      + '<h3>给版本加一个周期类型，不新增对象</h3>'
+      + '<p>迭代继续由版本承载；周期视图只读汇总，不产生工作项绑定、状态或发布记录。</p>'
+      + '<ol class="rail-list">'
+      + '<li><span class="n">1</span><div><b>周期类型是版本属性</b><p>发布为默认值，存量版本不改；迭代必须填写起止日期，建议 1–2 周。</p></div></li>'
+      + '<li><span class="n">2</span><div><b>发布与迭代共用状态机，但收口不同</b><p>发布走「已发布」并产生发布记录；迭代走「已关闭」，不产生发布证据，未完成项结转。</p></div></li>'
+      + '<li><span class="n">3</span><div><b>「首版 / 迭代分析」改名「首版 / 维护期分析」</b><p>把「迭代」这个词让给周期类型，避免统计口径与计划容器同名。</p></div></li>'
+      + '<li><span class="n">4</span><div><b>周期视图入口在「范围 → 分析」</b><p>当周有迭代时列表顶部出现快捷条；视图只读，不新增顶级菜单。</p></div></li>'
+      + '</ol>'
+      + '<div class="rail-accept"><b>验收口径</b><ul>'
+      + '<li>发布型版本不出现在容量与完成率中。</li>'
+      + '<li>已发布版本不可切换为迭代；迭代关闭后内容只读。</li>'
+      + '<li>结转项自动计入下一迭代承诺，开始后锁定。</li>'
+      + '<li>没有迭代时给出三步引导，不显示空表。</li>'
+      + '</ul></div>';
+  }
+
+  function render(){
+    var screen = state.screen;
+    var body = "", showRail = false;
+    if(screen === "versions"){ body = renderVersions(false); showRail = state.anno; }
+    else if(screen === "menu"){ body = renderVersions(true); showRail = false; }
+    else if(screen === "dialog"){ body = renderVersions(false); }
+    else if(screen === "cycle"){ body = renderCycle(); }
+    else { body = renderEmpty(); }
+
+    $("#viewPage").innerHTML = body;
+    $("#app").classList.toggle("no-rail", !showRail);
+    $("#rail").innerHTML = showRail ? railHTML() : "";
+    $("#rail").hidden = !showRail;
+    $("#overlay").hidden = screen !== "dialog";
+    $("#topNew").hidden = screen === "cycle";
+    $("#sheetBody").innerHTML = screen === "dialog" ? renderSheet() : "";
+    $("#pageSub").textContent = screen === "cycle"
+      ? "只读汇总当前周的迭代承诺、容量、完成与结转；不产生新对象"
+      : (screen === "empty"
+        ? "周期视图只统计「迭代」类型版本；先给项目标记迭代版本"
+        : "按交付批次规划；版本可标记为「迭代」或「发布」，周期视图只读汇总迭代节奏");
+    document.querySelectorAll("[data-screen]").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-screen") === screen);
+    });
+    bind();
+  }
+
+  function bind(){
+    var scopeBtn = $("#scopeBtn");
+    if(scopeBtn){
+      scopeBtn.addEventListener("click", function(e){
+        e.stopPropagation();
+        var m = $("#scopeMenu");
+        if(m){ m.hidden = !m.hidden; scopeBtn.setAttribute("aria-expanded", m.hidden ? "false" : "true"); }
+      });
+    }
+    var menu = $("#scopeMenu");
+    if(menu){
+      menu.addEventListener("click", function(e){
+        if(e.target.closest("[data-cycle-link]")){ setScreen("cycle"); }
+      });
+    }
+    var statusSeg = $("#statusSeg");
+    if(statusSeg){
+      statusSeg.addEventListener("click", function(e){
+        var b = e.target.closest("[data-status]");
+        if(!b) return;
+        statusSeg.querySelectorAll("button").forEach(function(x){ x.classList.toggle("on", x === b); });
+        applyListFilter();
+      });
+    }
+    var typeFilter = $("#typeFilter");
+    if(typeFilter) typeFilter.addEventListener("change", applyListFilter);
+    var topNew = $("#topNew");
+    if(topNew) topNew.addEventListener("click", function(){ setScreen("dialog"); });
+  }
+
+  function applyListFilter(){
+    var status = "all";
+    var seg = $("#statusSeg");
+    if(seg){ var on = seg.querySelector("button.on"); status = on ? on.getAttribute("data-status") : "all"; }
+    var typeSel = $("#typeFilter");
+    var type = typeSel ? typeSel.value : "all";
+    var visible = 0;
+    document.querySelectorAll(".vl-row").forEach(function(r){
+      var ok = (status === "all" || r.getAttribute("data-status") === status)
+        && (type === "all" || r.getAttribute("data-type") === type);
+      r.hidden = !ok;
+      if(ok) visible++;
+    });
+    document.querySelectorAll(".vl-group").forEach(function(g){
+      g.hidden = g.querySelectorAll(".vl-row:not([hidden])").length === 0;
+    });
+    var lc = $("#listCount");
+    if(lc) lc.textContent = visible;
+  }
+
+  function setScreen(s){
+    state.screen = s;
+    if(s !== "menu") state.menu = false;
+    render();
+  }
+
+  document.addEventListener("click", function(e){
+    var sb = e.target.closest("[data-screen]");
+    if(sb){ setScreen(sb.getAttribute("data-screen")); return; }
+    if(e.target.closest("[data-back-versions]")){ setScreen("versions"); return; }
+    if(e.target.closest("[data-open-dialog]")){ setScreen("dialog"); return; }
+    if(e.target.closest("[data-close-dialog]") || e.target.closest("#sheetClose")){ setScreen("versions"); return; }
+    var tc = e.target.closest("[data-type-choice]");
+    if(tc){ state.type = tc.getAttribute("data-type-choice"); render(); return; }
+    if(!e.target.closest(".scope-wrap")){
+      var m = $("#scopeMenu");
+      if(m && !m.hidden){ m.hidden = true; var s = $("#scopeBtn"); if(s) s.setAttribute("aria-expanded", "false"); }
+    }
+  });
+
+  $("#annoToggle").addEventListener("change", function(e){
+    state.anno = e.target.checked;
+    render();
+  });
+
+  var qs = new URLSearchParams(location.search);
+  var s = qs.get("screen");
+  if(["versions","dialog","cycle","empty","menu"].indexOf(s) >= 0) state.screen = s;
+  if(qs.get("type") === "release") state.type = "release";
+  if(qs.get("anno") === "0"){ state.anno = false; $("#annoToggle").checked = false; }
+  render();
+
+  window.__proto = { setScreen: setScreen, state: state };
+})();
+</script>
+</body>
+</html>

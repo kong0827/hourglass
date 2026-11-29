@@ -11,7 +11,8 @@ export var APP_LIMITS = {
   commentMaxFiles: 5,
   attachAllowedExt: ["jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "md", "html", "htm", "zip",
     "xlsx", "doc", "docx", "xls", "ppt", "pptx"],
-  trashRetainDays: 30
+  trashRetainDays: 30,
+  shareDays: 30
 };
 
 var loading = null;
@@ -37,6 +38,9 @@ export function loadAppLimits() {
     }
     if (m && m.trash && positiveInt(m.trash.retainDays)) {
       APP_LIMITS.trashRetainDays = positiveInt(m.trash.retainDays);
+    }
+    if (m && m.share && positiveInt(m.share.defaultDays)) {
+      APP_LIMITS.shareDays = positiveInt(m.share.defaultDays);
     }
     applyDynamicLabels();
     return APP_LIMITS;
@@ -66,6 +70,31 @@ export function maxSizeLabel() {
 /** input[accept] 用的扩展名列表 */
 export function attachmentAccept() {
   return APP_LIMITS.attachAllowedExt.map(function (e) { return "." + e; }).join(",");
+}
+
+/** 分享有效期选项：基础选项里补上配置的默认天数，按天数升序 */
+export function shareDayOptions(base) {
+  var days = APP_LIMITS.shareDays;
+  var list = (base || [7, 30, 90]).slice();
+  if (list.indexOf(days) === -1) list.push(days);
+  return list.sort(function (a, b) { return a - b; });
+}
+
+/** 让分享弹窗的有效期下拉包含并选中配置的默认天数 */
+export function selectShareDays(sel) {
+  if (!sel) return;
+  var days = APP_LIMITS.shareDays;
+  var found = false;
+  for (var i = 0; i < sel.options.length; i++) {
+    if (Number(sel.options[i].value) === days) { found = true; break; }
+  }
+  if (!found) {
+    var opt = document.createElement("option");
+    opt.value = String(days);
+    opt.textContent = days + " 天";
+    sel.appendChild(opt);
+  }
+  sel.value = String(days);
 }
 
 /** 把静态模板里的 10MB / 30 天占位改成当前配置值 */
@@ -98,4 +127,6 @@ export function applyDynamicLabels(root) {
   }
   var accepts = scope.querySelectorAll("[data-attach-accept]");
   for (var a = 0; a < accepts.length; a++) accepts[a].setAttribute("accept", attachmentAccept());
+  var shareDays = scope.querySelectorAll("[data-share-days]");
+  for (var s = 0; s < shareDays.length; s++) shareDays[s].textContent = APP_LIMITS.shareDays;
 }

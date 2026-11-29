@@ -53,16 +53,16 @@ public class AiClient {
 
     private static final Logger log = LoggerFactory.getLogger(AiClient.class);
 
-    private static final String DEFAULT_TIMEOUT_MSG = "AI 服务响应超时（已等待 90 秒）";
     /** 同时只允许 2 个上游请求：慢模型不能把 Tomcat 线程和连接堆满 */
     private static final java.util.concurrent.Semaphore AI_SLOTS = new java.util.concurrent.Semaphore(2);
     /**
-     * 总预算 150 秒（含可能的 JSON 模式降级重试）：
-     * nginx 对 /api/ai/ 的 read timeout 是 200 秒，留 50 秒给序列化与网络抖动。
-     * 首轮已经用掉 60 秒时不再重试，否则两轮 90 秒会顶到 200 秒边界。
+     * 总预算默认 150 秒（含可能的 JSON 模式降级重试）：
+     * 首轮已经用掉读超时的 2/3 时不再重试，避免两轮读超时顶到上游网关边界。
+     * 读超时与总预算可由 app.ai.read-timeout-ms 调整；调大时须同步调大
+     * app.ai.stream-timeout-ms 与 nginx 对 /api/ai/ 的 read timeout。
      */
-    private static final long TOTAL_BUDGET_MS = 150000L;
-    private static final long RETRY_DEADLINE_MS = 60000L;
+    @Value("${app.ai.read-timeout-ms:90000}")
+    private long aiReadTimeoutMs = 90000;
 
     private final ObjectMapper om = new ObjectMapper();
     private final RestTemplate rt;
@@ -71,6 +71,21 @@ public class AiClient {
 
     public AiClient(@Qualifier("aiRestTemplate") RestTemplate rt) {
         this.rt = rt;
+    }
+
+    /** 总预算：默认 150 秒；读超时调大时同步增加，保留 60 秒给重试与序列化 */
+    private long totalBudgetMs() {
+        return Math.max(150000L, aiReadTimeoutMs + 60000L);
+    }
+
+    /** 首轮用掉读超时的 2/3 后不再重试，避免两轮读超时顶到上游网关边界 */
+    private long retryDeadlineMs() {
+        return Math.max(60000L, aiReadTimeoutMs * 2L / 3L);
+    }
+
+    private String timeoutMessage() {
+        long seconds = Math.max(1L, Math.round(aiReadTimeoutMs / 1000.0));
+        return "AI 服务响应超时（已等待 " + seconds + " 秒）";
     }
 
     /** 调用结果：正文 + 用量（用于在界面上说明"这次用了多少 token"） */
@@ -160,7 +175,7 @@ public class AiClient {
         } catch (ResourceAccessException e) {
             log.warn("AI 流式连接失败：model={} {}：{}", cfg.getModel(),
                     e.getClass().getSimpleName(), brief(String.valueOf(e.getMessage())));
-            throw new AppException(504, DEFAULT_TIMEOUT_MSG + "，请检查网络或换更快的模型", e);
+            throw new AppException(504, timeoutMessage() + "，请检查网络或换更快的模型", e);
         } catch (AppException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -313,7 +328,7 @@ public class AiClient {
             /* JSON 模式不被支持：去掉 response_format 再试一次，其余错误照常抛 */
             if (wantJson && e.getRawStatusCode() == 400) {
                 long used = System.currentTimeMillis() - startedAt;
-                if (used > RETRY_DEADLINE_MS || TOTAL_BUDGET_MS - used < 30000L) {
+                if (used > retryDeadlineMs() || totalBudgetMs() - used < 30000L) {
                     throw new AppException(504, "AI 首轮响应过慢（已用 " + (used / 1000)
                             + " 秒），为避免代理超时未再重试；请稍后重试或换更快的模型", e);
                 }
@@ -329,7 +344,7 @@ public class AiClient {
             /* 只记类名会把 connect refused / unknown host / read timeout 等根因全吞掉，排障时无法区分 */
             log.warn("AI 上游连接失败：model={} {}：{}", cfg.getModel(),
                     e.getClass().getSimpleName(), brief(String.valueOf(e.getMessage())));
-            throw new AppException(504, DEFAULT_TIMEOUT_MSG + "，请检查网络或换更快的模型", e);
+            throw new AppException(504, timeoutMessage() + "，请检查网络或换更快的模型", e);
         } catch (AppException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -20,6 +20,7 @@ class MetaControllerTest {
         ReflectionTestUtils.setField(controller, "uploadCommentMaxFiles", 2);
         ReflectionTestUtils.setField(controller, "uploadAllowedExt", " .TXT , Pdf,txt ");
         ReflectionTestUtils.setField(controller, "trashRetainDays", 9);
+        ReflectionTestUtils.setField(controller, "shareDefaultDays", 14);
 
         Map<String, Object> data = controller.meta().getData();
         Map<String, Object> upload = (Map<String, Object>) data.get("upload");
@@ -28,6 +29,16 @@ class MetaControllerTest {
         assertEquals(2, upload.get("commentMaxFiles"));
         assertEquals(Arrays.asList("txt", "pdf"), upload.get("allowedExt"));
         assertEquals(9, ((Map<String, Object>) data.get("trash")).get("retainDays"));
+        assertEquals(14, ((Map<String, Object>) data.get("share")).get("defaultDays"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shareDaysOutsideRangeAreClamped() {
+        MetaController controller = new MetaController();
+        ReflectionTestUtils.setField(controller, "shareDefaultDays", 0);
+
+        assertEquals(1, ((Map<String, Object>) controller.meta().getData().get("share")).get("defaultDays"));
     }
 
     @Test

@@ -14,6 +14,7 @@ import com.hourglass.service.AiAssistantService;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.AuditService;
 import com.hourglass.service.WorkspaceService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,8 +45,10 @@ import java.util.function.Consumer;
 @RestController
 public class AiAssistantController {
 
-    private static final long STREAM_TIMEOUT_MS = 200000L;
     private static final DateTimeFormatter STATS_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    /** 流式回答的 SseEmitter 超时；与 app.ai.read-timeout-ms 一起调，且不要超过 nginx 的读超时 */
+    @Value("${app.ai.stream-timeout-ms:200000}")
+    private long streamTimeoutMs = 200000L;
     /** 流式回答单独两条线程：与 AiClient 的 2 个并发槽对齐，不占 Tomcat 请求线程 */
     private static final ExecutorService STREAM_POOL = Executors.newFixedThreadPool(2, new ThreadFactory() {
         @Override
@@ -106,7 +109,7 @@ public class AiAssistantController {
         /* 让 nginx 不缓冲：否则 token 会攒到结束才一次性到达 */
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache, no-transform");
-        final SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
+        final SseEmitter emitter = new SseEmitter(streamTimeoutMs);
         final long started = System.currentTimeMillis();
         final long[] lastSentAt = { 0L };
         final String[] lastText = { "" };
