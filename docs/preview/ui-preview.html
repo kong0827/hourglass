@@ -79034,7 +79034,7 @@ function renderReqDocReader(doc){
             '</div>' +
           '</span>' +
           '<span class="vdiv" aria-hidden="true"></span>' +
-          '<button class="btn sm soft" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
+          '<button class="btn sm primary" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
         '</span>' +
       '</div>' +
       '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
@@ -111725,6 +111725,7 @@ var STATUS_META = {
   closed: { name: "已关闭", cls: "closed" }
 };
 var LEVEL_NAME = { low: "低", medium: "中", high: "高" };
+var SOURCE_NAME = { manual: "手工登记", overdue: "逾期转入", blocked: "阻塞转入", stagnant: "停滞转入" };
 
 function enterRiskRegisterView(){
   if(rt.riskRegisterReqId !== undefined){
@@ -112031,7 +112032,7 @@ function exportRisks(){
   filteredItems().forEach(function(r){
     rows.push([r.title, r.projectName || "", r.versionName || "", r.demandTitle || "", r.taskTitle || "",
       LEVEL_NAME[r.probability] || r.probability, LEVEL_NAME[r.impact] || r.impact, r.ownerName || "",
-      r.reviewDate || "", (STATUS_META[r.status] || {}).name || r.status, r.source || "",
+      r.reviewDate || "", (STATUS_META[r.status] || {}).name || r.status, SOURCE_NAME[r.source] || r.source || "",
       r.description || "", r.response || "", r.closeNote || "", r.createdAt || "", r.updatedAt || ""]);
   });
   downloadCsv("风险登记-" + (cache.today || "") + ".csv", rows);
@@ -135166,6 +135167,6 @@ window.__HG_MODULES__["review-team"] = __NS["views/review-team.js"];
 window.__HG_MODULES__["mine"] = __NS["views/mine.js"];
 })();
 </script>
-<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-11-29 12:57</span></div>
+<div style="position:fixed;left:0;right:0;bottom:var(--app-foot-h,26px);z-index:99999;display:flex;align-items:center;gap:10px;padding:8px 14px;background:#1B2430;color:#E8EEF6;font:12.5px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI','Microsoft YaHei',sans-serif;box-shadow:0 -2px 12px rgba(0,0,0,.18)"><strong style="font-weight:700">静态预览稿</strong><span style="opacity:.82">真实 CSS/JS 快照 + 演示数据，不连后端。可看：①看板「待处理」列 8 张卡片（列内滚动、卡片不被压扁）；②「需求」编辑页的 SunEditor（表格/无边框整页书写）；③「周回顾」的「进行中」与「本周完成」。</span><span style="margin-left:auto;opacity:.62">2026-11-29 13:03</span></div>
 </body>
 </html>

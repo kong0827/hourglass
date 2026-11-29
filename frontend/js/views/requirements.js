@@ -3113,7 +3113,7 @@ function renderReqDocReader(doc){
             '</div>' +
           '</span>' +
           '<span class="vdiv" aria-hidden="true"></span>' +
-          '<button class="btn sm soft" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
+          '<button class="btn sm primary" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
         '</span>' +
       '</div>' +
       '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
