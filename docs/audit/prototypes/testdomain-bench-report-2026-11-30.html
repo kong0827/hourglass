@@ -135,7 +135,7 @@ button{font:inherit;color:inherit}
 .rep-banner b{color:var(--text)}
 .rep-banner .sp{flex:1}
 .repwrap{display:grid;grid-template-columns:minmax(0,1fr) 208px;gap:14px;align-items:start}
-.rep-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.rep-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
 .rep-kpi{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:13px 15px}
 .rep-kpi .k{font-size:11.5px;color:var(--text-3)}
 .rep-kpi .v{font-size:21px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
@@ -298,9 +298,10 @@ button{font:inherit;color:inherit}
           <div class="repwrap" style="margin-top:12px">
             <div>
               <div class="rep-kpis">
-                <div class="rep-kpi"><div class="k">通过率</div><div class="v">96%</div><div class="ft">116 / 121 通过</div></div>
+                <div class="rep-kpi"><div class="k">通过率</div><div class="v">96%</div><div class="ft">116 / 121 · 排除跳过</div></div>
                 <div class="rep-kpi"><div class="k">失败用例</div><div class="v">3</div><div class="ft">其中 2 条已转缺陷</div></div>
-                <div class="rep-kpi"><div class="k">阻塞用例</div><div class="v">1</div><div class="ft">环境依赖未就绪</div></div>
+                <div class="rep-kpi"><div class="k">阻塞用例</div><div class="v">1</div><div class="ft">等待环境与权限</div></div>
+                <div class="rep-kpi"><div class="k">跳过用例</div><div class="v">0</div><div class="ft">占 0% · 不计入通过率</div></div>
                 <div class="rep-kpi"><div class="k">需求覆盖</div><div class="v">8<small>/10</small></div><div class="ft">80% · 还有 2 个需求没用例</div></div>
               </div>
               <section class="rep-sec">

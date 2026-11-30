@@ -2682,10 +2682,10 @@ function renderTestReport(){
   }
   var kpis = '<div class="rep-kpis">'
     + kpiHTML("good", "通过率", "最近一轮", passRate + '<small>%</small>', (s.passed || 0) + ' / ' + rateBase + ' · 排除跳过', "pass", "查看本轮执行明细")
-    + kpiHTML((s.failed || 0) ? "bad" : "", "失败", "", (s.failed || 0), "已转缺陷 " + failedWithBug, (s.failed || 0) ? "failed" : "", "查看失败用例明细")
-    + kpiHTML((s.blocked || 0) ? "warn" : "", "阻塞", "", (s.blocked || 0), "等待环境与权限", (s.blocked || 0) ? "blocked" : "", "查看阻塞用例明细")
-    + kpiHTML((s.skipped || 0) ? "warn" : "", "跳过", "", (s.skipped || 0), "占 " + skipRate + "% · 不计入通过率", (s.skipped || 0) ? "skipped" : "", "查看跳过用例明细")
-    + kpiHTML("", "覆盖率", "全部需求", cov.pct + '<small>%</small>', cov.covered + ' / ' + cov.total + ' 条需求有至少 1 条用例', cov.total ? "coverage" : "", "查看需求覆盖明细")
+    + kpiHTML((s.failed || 0) ? "bad" : "", "失败用例", "", (s.failed || 0), failedWithBug ? ("其中 " + failedWithBug + " 条已转缺陷") : "没有转缺陷", (s.failed || 0) ? "failed" : "", "查看失败用例明细")
+    + kpiHTML((s.blocked || 0) ? "warn" : "", "阻塞用例", "", (s.blocked || 0), "等待环境与权限", (s.blocked || 0) ? "blocked" : "", "查看阻塞用例明细")
+    + kpiHTML((s.skipped || 0) ? "warn" : "", "跳过用例", "", (s.skipped || 0), "占 " + skipRate + "% · 不计入通过率", (s.skipped || 0) ? "skipped" : "", "查看跳过用例明细")
+    + kpiHTML("", "需求覆盖", "", cov.covered + '<small>/' + cov.total + '</small>', cov.total ? (cov.pct + '% · ' + (cov.total > cov.covered ? ("还有 " + (cov.total - cov.covered) + " 个需求没用例") : "全部需求已覆盖")) : "还没有关联需求", cov.total ? "coverage" : "", "查看需求覆盖明细")
     + '</div>';
   var failBlock = '<section class="rep-section" id="repFailed"><div class="rep-section-head"><b>失败用例</b><span>'
     + (reportData.failedTotal || 0) + ' 条</span></div>'
@@ -2722,7 +2722,7 @@ function renderTestReport(){
   if(runHTML) navItems.push({ id:"repRunStats", label:"执行统计", n:(reportData.runStats.totalRuns || 0) + " 次" });
   navItems.push({ id:"repFailed", label:"失败用例", n:(reportData.failedTotal || 0) + " 条" });
   if(blockBlock) navItems.push({ id:"repBlocked", label:"阻塞用例", n:(reportData.blockedTotal || 0) + " 条" });
-  if(covBlock) navItems.push({ id:"repCoverage", label:"需求覆盖", n:cov.pct + "%" });
+  if(covBlock) navItems.push({ id:"repCoverage", label:"需求覆盖", n:cov.covered + "/" + cov.total });
   var nav = '<aside class="repnav"><div class="rh">' + icon("list", 13) + ' 章节导航</div>'
     + navItems.map(function(it){
         return '<a href="#' + it.id + '" data-rep-nav="' + it.id + '"><span>' + it.label + '</span><span class="n">' + it.n + '</span></a>';
