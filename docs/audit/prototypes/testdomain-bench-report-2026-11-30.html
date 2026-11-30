@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>沙漏 · 测试工作台与报告空态（铺满版）2026-11-30</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--sunken:#F2F4F7;
+  --text:#101828;--text-2:#475467;--text-3:#667085;
+  --primary:#2563EB;--primary-soft:#EFF4FF;--primary-fg:#1D4ED8;
+  --border:#E4E7EC;--rowline:#F2F4F7;
+  --green:#12B76A;--green-soft:#ECFDF3;--green-fg:#027A48;
+  --orange:#F79009;--orange-soft:#FFFAEB;--orange-fg:#B54708;
+  --red:#F04438;--red-soft:#FEF3F2;--red-fg:#B42318;
+  --shadow:0 4px 12px rgba(16,24,40,.06);
+}
+body.dark{
+  --bg-app:#0E1116;--surface:#161B22;--sunken:#1E242E;
+  --text:#E6E9EF;--text-2:#AEB6C2;--text-3:#7D8695;
+  --primary:#3B82F6;--primary-soft:rgba(59,130,246,.16);--primary-fg:#93B8FF;
+  --border:#252C37;--rowline:#1F2530;
+  --green-soft:rgba(18,183,106,.16);--green-fg:#5BD79A;
+  --orange-soft:rgba(247,144,9,.16);--orange-fg:#F5B97A;
+  --red-soft:rgba(240,68,56,.16);--red-fg:#F79A93;
+  --shadow:0 4px 12px rgba(0,0,0,.4);
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body{background:var(--bg-app);color:var(--text);font-size:12.5px}
+.hide{display:none!important}
+button{font:inherit;color:inherit}
+.app{display:flex;height:100vh}
+.side{width:216px;flex:none;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column}
+.side .brand{height:54px;display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--rowline);font-size:14.5px;font-weight:700}
+.brand .logo{width:28px;height:28px;border-radius:9px;background:linear-gradient(135deg,#F6C177,#E8862D);display:flex;align-items:center;justify-content:center;font-size:14px}
+.space-card{margin:10px 12px;height:38px;border:1px solid var(--border);border-radius:9px;display:flex;align-items:center;gap:8px;padding:0 10px;font-size:12px;font-weight:600}
+.space-card .dot{width:18px;height:18px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700}
+.nav{flex:1;padding:6px 8px;overflow:auto}
+.nav .grp{font-size:10.5px;font-weight:600;color:var(--text-3);padding:12px 8px 5px}
+.nav .it{height:31px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--text-2);cursor:default;white-space:nowrap}
+.nav .it.sub{padding-left:26px;height:29px;font-size:12px}
+.nav .it.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav .it .n{margin-left:auto;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{height:46px;background:var(--surface);border-bottom:1px solid var(--rowline);display:flex;align-items:center;padding:0 20px;gap:12px;font-size:12px;color:var(--text-3);flex:none}
+.topbar .sp{flex:1}
+.avatar{width:26px;height:26px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+/* ===== 原型走查条 ===== */
+.protobar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 20px;background:var(--surface);border-bottom:1px dashed var(--border);font-size:12px;color:var(--text-3);flex:none}
+.protobar .lbl{font-weight:600;color:var(--text-2)}
+.seg{display:flex;background:var(--sunken);border-radius:8px;padding:2px;gap:2px}
+.seg span{padding:4px 12px;font-size:12px;border-radius:6px;color:var(--text-2);cursor:pointer;font-weight:500;white-space:nowrap;user-select:none}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.1)}
+.sw{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;color:var(--text-2)}
+.sw i{width:28px;height:16px;border-radius:9px;background:var(--sunken);border:1px solid var(--border);position:relative;transition:.15s}
+.sw i::after{content:"";position:absolute;left:2px;top:1px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:1px solid var(--border);transition:.15s}
+.sw.on i{background:var(--primary);border-color:var(--primary)}
+.sw.on i::after{left:13px;background:#fff;border-color:#fff}
+.protobar .st{margin-left:auto;color:var(--text-3);font-variant-numeric:tabular-nums}
+.content{flex:1;overflow:auto;padding:14px 20px 40px;display:flex;flex-direction:column;gap:12px}
+.crumbs{font-size:11.5px;color:var(--text-3);display:flex;gap:6px;align-items:center}
+.crumbs a{color:var(--primary-fg);font-weight:500}
+/* ===== 页头 ===== */
+.pagehead{display:flex;align-items:flex-start;gap:12px}
+.pagehead h1{font-size:19px;font-weight:700;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.pagehead .sub{display:block;margin-top:4px;font-size:11.5px;color:var(--text-3);font-weight:400}
+.pagehead .acts{margin-left:auto;display:flex;gap:8px;align-items:center;flex:none}
+.btn{height:32px;padding:0 14px;border-radius:8px;font-size:12.5px;font-weight:600;border:1px solid var(--border);background:var(--surface);color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{height:26px;padding:0 10px;font-size:11.5px;border-radius:7px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.pill{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 9px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.pill.blue{background:var(--primary-soft);color:var(--primary-fg)}
+.pill.green{background:var(--green-soft);color:var(--green-fg)}
+.pill.gray{background:var(--sunken);color:var(--text-2)}
+/* ===== 工具条（报告范围） ===== */
+.toolbar{min-height:46px;background:var(--surface);border:1px solid var(--border);border-radius:11px;display:flex;align-items:center;padding:6px 12px;gap:10px;flex-wrap:wrap;flex:none}
+.toolbar .lead{font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.toolbar .fld{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);border:1px solid var(--border);border-radius:8px;height:30px;padding:0 10px;background:var(--surface);white-space:nowrap}
+.toolbar .fld b{font-weight:600;color:var(--text)}
+.toolbar .fld .car{color:var(--text-3);font-size:9px}
+.toolbar .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.iconbtn{width:28px;height:28px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-3);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+/* ===== 卡片 / 空态 ===== */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:11px;flex:none}
+.card .chd{min-height:44px;display:flex;align-items:center;gap:9px;padding:6px 14px;flex-wrap:wrap}
+.card .chd .t{font-size:13px;font-weight:700}
+.card .chd .hint{font-size:11px;color:var(--text-3)}
+.card .chd .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.tb-empty{padding:14px 4px;display:flex;flex-direction:column;gap:8px;align-items:flex-start;justify-content:center;min-height:96px}
+.tb-empty-t{font-size:13px;font-weight:600;color:var(--text-2)}
+.tb-empty p{font-size:12.5px;color:var(--text-3)}
+.tb-empty-acts{display:flex;gap:8px;flex-wrap:wrap}
+/* 工作台 */
+.tc-bench{display:flex;flex-direction:column;gap:12px}
+.tb-guide-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tb-guide-t{font-size:13.5px;font-weight:700}
+.tb-guide-hint{font-size:11px;color:var(--text-3)}
+.tb-guide-right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.tb-guide-pill{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;background:var(--green-soft);color:var(--green-fg);font-size:11.5px;font-weight:600;white-space:nowrap}
+.tb-guide-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.tb-guide-note{margin:0;font-size:11.5px;line-height:1.6;color:var(--text-3)}
+.tb-flow{display:flex;gap:8px;margin:0;padding:0;flex-wrap:wrap}
+.tb-flow-step{flex:1 1 200px;min-width:0;display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;text-align:left}
+.tb-flow-step.done{border-color:rgba(18,183,106,.4);background:var(--green-soft)}
+.tb-flow-step.cur{border-color:var(--primary);box-shadow:0 0 0 2px rgba(37,99,235,.08)}
+.tb-flow-no{width:22px;height:22px;border-radius:50%;background:var(--sunken);color:var(--text-2);font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none}
+.tb-flow-step.done .tb-flow-no{background:var(--green);color:#fff}
+.tb-flow-step.cur .tb-flow-no{background:var(--primary);color:#fff}
+.tb-flow-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tb-flow-body strong{font-size:12.5px}
+.tb-flow-body small{font-size:11px;color:var(--text-3);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb-cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;align-items:start}
+.tb-card{display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.tb-updated{font-size:11.5px;color:var(--text-3)}
+/* 报告空态：整幅白卡 + 三步并排 */
+.rep-guide{width:100%;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:14px}
+.rep-guide-head{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.rep-guide-ic{width:40px;height:40px;border-radius:12px;background:var(--sunken);color:var(--primary);display:flex;align-items:center;justify-content:center;flex:none}
+.rep-guide-copy{min-width:0;display:flex;flex-direction:column;gap:2px}
+.rep-guide h3{font-size:14px}
+.rep-guide p{font-size:12px;line-height:1.6;color:var(--text-3)}
+.rep-guide-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.rep-guide-step{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);text-align:left;cursor:pointer}
+.rep-guide-step:hover{border-color:var(--primary);background:var(--sunken)}
+.rep-guide-no{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
+.rep-guide-step.is-done .rep-guide-no{background:var(--green-soft);color:var(--green-fg)}
+.rep-guide-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.rep-guide-tx strong{font-size:12.5px;font-weight:600}
+.rep-guide-tx small{font-size:11px;line-height:1.5;color:var(--text-3)}
+.rep-guide-go{flex:none;font-size:11.5px;font-weight:600;color:var(--primary-fg)}
+@media (max-width:1100px){.rep-guide-steps{grid-template-columns:1fr}}
+/* 报告有数据 */
+.rep-banner{display:flex;align-items:center;gap:8px;min-height:38px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:4px 12px;font-size:11.5px;color:var(--text-2);flex-wrap:wrap}
+.rep-banner b{color:var(--text)}
+.rep-banner .sp{flex:1}
+.repwrap{display:grid;grid-template-columns:minmax(0,1fr) 208px;gap:14px;align-items:start}
+.rep-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.rep-kpi{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:13px 15px}
+.rep-kpi .k{font-size:11.5px;color:var(--text-3)}
+.rep-kpi .v{font-size:21px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+.rep-kpi .ft{font-size:11px;color:var(--text-3);margin-top:5px}
+.rep-sec{background:var(--surface);border:1px solid var(--border);border-radius:11px;margin-top:12px}
+.rep-sec .sh{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--rowline);font-size:12.5px;font-weight:650;color:var(--text-2)}
+.rep-sec .sb{padding:12px 14px;font-size:12px;color:var(--text-3)}
+.repnav{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:8px;display:flex;flex-direction:column;gap:2px}
+.repnav .rh{font-size:12px;font-weight:650;color:var(--text-2);padding:2px 8px 8px}
+.repnav a{display:flex;align-items:center;justify-content:space-between;gap:8px;height:30px;padding:0 8px;border-radius:7px;font-size:12px;color:var(--text-2);text-decoration:none}
+.repnav a:hover{background:var(--sunken);color:var(--text)}
+.repnav a .n{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.foot-note{font-size:11px;color:var(--text-3);line-height:1.7;margin-top:10px}
+@media (max-width:1279px){.repwrap{grid-template-columns:1fr}.repnav{display:none}.rep-kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">⏳</span>沙漏</div>
+    <div class="space-card"><span class="dot">团</span>团队空间</div>
+    <nav class="nav">
+      <div class="grp">我的</div>
+      <div class="it">◷ 我的工作</div>
+      <div class="grp">交付</div>
+      <div class="it">▤ 项目</div>
+      <div class="it">▦ 版本</div>
+      <div class="it">▥ 工作项</div>
+      <div class="it">▧ 文档</div>
+      <div class="it on" style="height:31px">▩ 测试</div>
+      <div class="it sub on">工作台</div>
+      <div class="it sub">用例<span class="n" id="navCases">121</span></div>
+      <div class="it sub">测试计划</div>
+      <div class="it sub">报告</div>
+      <div class="it sub">缺陷<span class="n">5</span></div>
+      <div class="grp">分析</div>
+      <div class="it">▨ 洞察</div>
+    </nav>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <span>运营研发中心 / <b style="color:var(--text-2);font-weight:600">测试</b></span>
+      <span class="sp"></span>
+      <span>⌘K</span><span>?</span><span>🔔</span>
+      <span class="avatar">孔</span>
+    </div>
+
+    <div class="protobar">
+      <span class="lbl">原型走查</span>
+      <div class="seg" id="pgSeg">
+        <span data-view="bench">工作台</span>
+        <span data-view="report">报告</span>
+      </div>
+      <span class="sw" id="swCases"><i></i>有用例（121 条）</span>
+      <span class="sw" id="swExec"><i></i>有执行数据</span>
+      <span class="sw" id="swDark"><i></i>暗色</span>
+      <span class="st" id="protoState"></span>
+    </div>
+
+    <div class="content">
+      <!-- ===== 工作台 ===== -->
+      <section id="pg-bench">
+        <div class="crumbs">运营研发中心 / <b>测试 · 工作台</b></div>
+        <div class="pagehead" style="margin-top:8px">
+          <div>
+            <h1>测试 · 工作台</h1>
+            <span class="sub">全部项目 · 测试的日常从这里开始</span>
+          </div>
+          <div class="acts"></div>
+        </div>
+
+        <div class="tc-bench" style="margin-top:12px">
+          <div>
+            <div class="tb-guide-head">
+              <div class="tb-guide-t">测试四步</div>
+              <div class="tb-guide-hint">进度由真实数据自动汇总，点步骤直达</div>
+              <div class="tb-guide-right">
+                <span class="tb-guide-pill" id="benchProgress"></span>
+                <span style="font-size:11.5px;color:var(--text-3)">? 帮助</span>
+              </div>
+            </div>
+            <div class="tb-flow" id="benchFlow" style="margin-top:8px"></div>
+            <p class="tb-guide-note" style="margin-top:6px">提示：用例列表支持 J / K 键盘流；计划创建后随时可以追加范围；失败转缺陷，报告里会留痕。</p>
+          </div>
+
+          <div class="tb-cols">
+            <section class="tb-card">
+              <div class="card-hd" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                <div><b style="font-size:13.5px">待我执行</b> <span style="font-size:11px;color:var(--text-3)">指派给我的计划</span></div>
+                <button class="btn sm">全部计划</button>
+              </div>
+              <div class="tb-empty">
+                <strong class="tb-empty-t">还没有待办</strong>
+                <p>建好计划并把自己选成执行人，待跑的计划会出现在这里。</p>
+              </div>
+            </section>
+            <section class="tb-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                <div><b style="font-size:13.5px">测试计划</b> <span style="font-size:11px;color:var(--text-3)">进行中与最近完成</span></div>
+                <button class="btn sm">全部计划</button>
+              </div>
+              <div class="tb-empty">
+                <strong class="tb-empty-t">还没有测试计划</strong>
+                <p>按四步走下去，第一个计划建好后，执行进度和报告都会出现在这里。</p>
+                <span class="tb-empty-acts">
+                  <button class="btn sm pri">新建测试计划</button>
+                  <button class="btn sm" id="benchSeedBtn">先备用例</button>
+                </span>
+              </div>
+            </section>
+          </div>
+          <p class="tb-updated">更新于 2026-11-30 12:30 · 统计范围为可见且未归档的项目</p>
+        </div>
+      </section>
+
+      <!-- ===== 报告 ===== -->
+      <section id="pg-report" class="hide">
+        <div class="crumbs">运营研发中心 / <b>测试 · 测试报告</b></div>
+        <div class="pagehead" style="margin-top:8px">
+          <div>
+            <h1>测试 · 测试报告 <span class="pill blue">流程引擎</span></h1>
+            <span class="sub" id="repSub">项目当前状态（最近一轮），非发布证据</span>
+          </div>
+          <div class="acts">
+            <button class="btn">ⓘ 口径说明</button>
+            <button class="btn pri" id="repExport">⬇ 导出报告</button>
+          </div>
+        </div>
+
+        <div class="toolbar" style="margin-top:12px">
+          <span class="lead">报告范围</span>
+          <span class="fld"><b>流程引擎</b><span class="car">▾</span></span>
+          <span class="right"><button class="iconbtn" title="全屏查看">⛶</button></span>
+        </div>
+
+        <!-- 零数据 -->
+        <section class="rep-guide" id="repGuide" style="margin-top:12px">
+          <div class="rep-guide-head">
+            <span class="rep-guide-ic">📊</span>
+            <div class="rep-guide-copy">
+              <h3>这个项目还没有可报告的执行数据</h3>
+              <p>报告 = 最近一轮执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。</p>
+            </div>
+          </div>
+          <div class="rep-guide-steps" id="repSteps"></div>
+        </section>
+
+        <!-- 有数据 -->
+        <section id="repData" class="hide" style="margin-top:12px">
+          <div class="rep-banner">
+            <span>👁</span>
+            <span>导出范围：项目当前状态 · 最近一轮执行 <b>121 条</b> · 跳过 0 条（0%）不计入通过率 · 截止 11-30 12:30</span>
+            <span class="sp"></span>
+            <button class="btn sm">按计划出报告</button>
+            <button class="btn sm">PDF</button>
+            <button class="btn sm">Word</button>
+            <button class="btn sm">CSV</button>
+          </div>
+          <div class="repwrap" style="margin-top:12px">
+            <div>
+              <div class="rep-kpis">
+                <div class="rep-kpi"><div class="k">通过率</div><div class="v">96%</div><div class="ft">116 / 121 通过</div></div>
+                <div class="rep-kpi"><div class="k">失败用例</div><div class="v">3</div><div class="ft">其中 2 条已转缺陷</div></div>
+                <div class="rep-kpi"><div class="k">阻塞用例</div><div class="v">1</div><div class="ft">环境依赖未就绪</div></div>
+                <div class="rep-kpi"><div class="k">需求覆盖</div><div class="v">8<small>/10</small></div><div class="ft">80% · 还有 2 个需求没用例</div></div>
+              </div>
+              <section class="rep-sec">
+                <div class="sh">发布证据 <span class="pill gray">最近完成计划</span></div>
+                <div class="sb">发布必测通过 52 / 52（跳过按未执行）；发布放行以版本「发布检查」为准。</div>
+              </section>
+              <p class="foot-note">证据附件在执行历史中随执行记录保存；CSV / Word 直接下载，PDF 走浏览器打印。</p>
+            </div>
+            <aside class="repnav">
+              <div class="rh">本页目录</div>
+              <a>发布证据<span class="n">52/52</span></a>
+              <a>执行统计<span class="n">12 次</span></a>
+              <a>失败用例<span class="n">3 条</span></a>
+              <a>阻塞用例<span class="n">1 条</span></a>
+              <a>需求覆盖<span class="n">8/10</span></a>
+            </aside>
+          </div>
+        </section>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+var S = { view:"bench", hasCases:true, hasExec:false, dark:false };
+var CASES = 121, PLANS = 0, DEFECTS = 5;
+var EXECUTED = 121;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;"); }
+function parseParams(){
+  var q = location.search.replace(/^\?/,"").split("&").filter(Boolean);
+  q.forEach(function(kv){
+    var p = kv.split("="), k = decodeURIComponent(p[0]), v = decodeURIComponent(p[1]||"");
+    if(k === "view" && (v === "bench" || v === "report")) S.view = v;
+    else if(k === "cases") S.hasCases = v !== "0";
+    else if(k === "exec") S.hasExec = v === "1";
+    else if(k === "dark") S.dark = v === "1";
+  });
+}
+function planCount(){ return PLANS; }
+function executed(){ return S.hasExec ? EXECUTED : 0; }
+
+function renderBench(){
+  var d = {
+    cases: S.hasCases ? CASES : 0,
+    plans: planCount(),
+    executed: executed()
+  };
+  var steps = [
+    { label:"备好用例", desc:d.cases ? (d.cases+" 条 · 已就绪") : "还没有用例 · 载入示例包最快", done:d.cases>=1, go:"cases" },
+    { label:"圈选计划", desc:d.plans ? (d.plans+" 个计划 · 0 个进行中") : "把要测的用例圈成一轮", done:d.plans>=1, go:"plans" },
+    { label:"记录执行", desc:d.executed ? ("已记录 "+d.executed+" 条执行") : "逐条标记结果，失败转缺陷", done:d.executed>=1, go:"plans" },
+    { label:"导出报告", desc:"计划完成后可导出", done:false, go:"report" }
+  ];
+  var curIdx = -1;
+  for(var i=0;i<steps.length;i++){ if(!steps[i].done){ curIdx = i; break; } }
+  $("benchFlow").innerHTML = steps.map(function(st, i){
+    var cls = "tb-flow-step" + (st.done ? " done" : "") + (i === curIdx && !st.done ? " cur" : "");
+    return '<button class="'+cls+'" type="button">'
+      + '<span class="tb-flow-no">'+(st.done ? "✓" : (i+1))+'</span>'
+      + '<span class="tb-flow-body"><strong>'+st.label+'</strong><small>'+st.desc+'</small></span>'
+      + (st.done ? '' : '<span class="btn sm">'+(i===0?'去做':'去做')+'</span>')
+      + '</button>';
+  }).join("");
+  $("benchProgress").textContent = "进行中 · 第 " + (curIdx+1) + "/4 步";
+  $("benchSeedBtn").classList.toggle("hide", S.hasCases);
+}
+function renderReport(){
+  $("repGuide").classList.toggle("hide", S.hasExec);
+  $("repData").classList.toggle("hide", !S.hasExec);
+  $("repExport").disabled = !S.hasExec;
+  $("repExport").title = S.hasExec ? "" : "还没有执行数据，记录一次执行后即可导出";
+
+  var steps = [
+    { no:1, title:"备好要测的用例", done:S.hasCases,
+      desc:S.hasCases ? ("1/1 · 已有 "+CASES+" 条用例") : "0/1 · 还没有用例，先建一条或载入示例包",
+      action:S.hasCases ? "去看" : "去建" },
+    { no:2, title:"圈一个测试计划", done:planCount()>0,
+      desc:planCount() ? ("1/1 · 已有 "+planCount()+" 个计划") : "0/1 · 计划把用例组织成「这一轮要跑哪些」",
+      action:"去圈" },
+    { no:3, title:"记录至少一次执行", done:false,
+      desc:"0/1 · 步骤默认全通过；有失败就点步骤标 ✗，结果自动判定",
+      action:"去记录" }
+  ];
+  $("repSteps").innerHTML = steps.map(function(st){
+    return '<button class="rep-guide-step'+(st.done?' is-done':'')+'" type="button">'
+      + '<span class="rep-guide-no">'+(st.done ? "✓" : st.no)+'</span>'
+      + '<span class="rep-guide-tx"><strong>'+st.title+'</strong><small>'+st.desc+'</small></span>'
+      + '<span class="rep-guide-go">'+st.action+' →</span></button>';
+  }).join("");
+}
+function render(){
+  document.body.classList.toggle("dark", S.dark);
+  $("pg-bench").classList.toggle("hide", S.view !== "bench");
+  $("pg-report").classList.toggle("hide", S.view !== "report");
+  document.querySelectorAll("#pgSeg span").forEach(function(b){
+    b.classList.toggle("on", b.dataset.view === S.view);
+  });
+  $("swCases").classList.toggle("on", S.hasCases);
+  $("swExec").classList.toggle("on", S.hasExec);
+  $("swDark").classList.toggle("on", S.dark);
+  $("navCases").textContent = S.hasCases ? CASES : 0;
+  $("protoState").textContent = "视图 " + (S.view === "bench" ? "工作台" : "报告")
+    + " · 用例 " + (S.hasCases ? CASES : 0)
+    + " · 计划 " + planCount()
+    + " · 执行 " + executed();
+  renderBench();
+  renderReport();
+}
+function bind(){
+  document.querySelectorAll("#pgSeg span").forEach(function(b){
+    b.addEventListener("click", function(){ S.view = b.dataset.view; render(); });
+  });
+  $("swCases").addEventListener("click", function(){ S.hasCases = !S.hasCases; render(); });
+  $("swExec").addEventListener("click", function(){ S.hasExec = !S.hasExec; render(); });
+  $("swDark").addEventListener("click", function(){ S.dark = !S.dark; render(); });
+}
+parseParams();
+bind();
+render();
+</script>
+</body>
+</html>
