@@ -512,6 +512,129 @@ public class WorkspaceService {
         return title;
     }
 
+    /** 部门：空间级自由文本，仅展示与筛选，不参与鉴权；最大 32 字符。 */
+    @Transactional
+    public String updateMemberDepartment(String operatorId, String workspaceId, String targetUserId,
+                                         String department) {
+        requireMemberLabelEditor(operatorId, workspaceId, targetUserId);
+        WorkspaceMember target = memberMapper.selectMember(workspaceId, targetUserId);
+        if (target == null) throw AppException.notFound("成员不存在：" + targetUserId);
+        String dept = normalizeDepartment(department);
+        memberMapper.updateDepartment(workspaceId, targetUserId, dept);
+        boolean self = operatorId != null && operatorId.equals(targetUserId);
+        memberLabelLogs.record(workspaceId, operatorId, "member_department", "member", targetUserId,
+                target.getDisplayName(), self
+                        ? "修改自己的部门：" + (dept == null ? "清除" : dept)
+                        : "成员「" + displayNameOf(target) + "」的部门：" + (dept == null ? "清除" : dept));
+        return dept == null ? "" : dept;
+    }
+
+    /**
+     * 批量设置部门：整批一个事务，任一项失败全部回滚。
+     * 返回实际写入的 userId 顺序与展示名，供控制器写一条汇总审计。
+     */
+    @Transactional
+    public List<String> batchUpdateMemberDepartment(String operatorId, String workspaceId,
+                                                    List<String> userIds, String department) {
+        requireManager(operatorId, workspaceId);
+        List<String> targets = normalizeUserIds(userIds);
+        String dept = normalizeDepartment(department);
+        memberLabelOptions.lockWorkspace(workspaceId);
+        List<String> updated = new ArrayList<String>();
+        for (String uid : targets) {
+            WorkspaceMember target = memberMapper.selectMember(workspaceId, uid);
+            if (target == null) throw AppException.notFound("成员不存在：" + uid);
+            memberMapper.updateDepartment(workspaceId, uid, dept);
+            memberLabelLogs.record(workspaceId, operatorId, "member_department", "member", uid,
+                    target.getDisplayName(), "批量设置「" + displayNameOf(target) + "」的部门："
+                            + (dept == null ? "清除" : dept));
+            updated.add(uid);
+        }
+        return updated;
+    }
+
+    /**
+     * 批量调整空间角色：整批一个事务，沿用单人的全部规则（仅空间主可授予 owner/admin、
+     * 最后一位空间主不可降级…），任何一人不合法则整批回滚。
+     *
+     * @return 角色确实发生变化的 userId（提交了但角色相同的成员不计入）
+     */
+    @Transactional
+    public List<String> batchUpdateMemberRole(String operatorId, String workspaceId,
+                                              List<String> userIds, String role) {
+        Workspace ws = requireManager(operatorId, workspaceId);
+        if ("personal".equals(ws.getType())) {
+            throw AppException.badRequest("个人空间没有角色可调整");
+        }
+        boolean toOwner = ProjectAccessService.ROLE_OWNER.equals(role);
+        if (!toOwner && !ProjectAccessService.isValidRole(role)) {
+            throw AppException.badRequest("角色只能是空间主 / 管理员 / 成员 / 查看者");
+        }
+        List<String> targets = normalizeUserIds(userIds);
+        List<String> changed = new ArrayList<String>();
+        for (String uid : targets) {
+            WorkspaceMember before = memberMapper.selectMember(workspaceId, uid);
+            if (before == null) throw AppException.notFound("成员不存在：" + uid);
+            updateMemberRole(operatorId, workspaceId, uid, role);
+            if (!role.equals(before.getRole())) changed.add(uid);
+        }
+        return changed;
+    }
+
+    /** 设置页成员表的「项目角色」汇总：按项目可见性过滤，不可见项目按不存在处理 */
+    public List<ProjectMemberRole> memberProjectRoles(String userId, String workspaceId) {
+        Workspace requester = requireMember(userId, workspaceId);
+        boolean seesEveryProject = ProjectAccessService.isPrivileged(requester.getMyRole())
+                || ProjectAccessService.isViewer(requester.getMyRole());
+        List<ProjectMemberRole> result = new ArrayList<ProjectMemberRole>();
+        Map<String, Boolean> visibleProjects = new LinkedHashMap<String, Boolean>();
+        for (ProjectMemberRole row : projectMemberRoleMapper.selectByWorkspace(workspaceId)) {
+            String projectId = row.getProjectId();
+            if (!seesEveryProject && projectId != null) {
+                Boolean visible = visibleProjects.get(projectId);
+                if (visible == null) {
+                    visible = projectAccessService.canView(workspaceId, userId, projectId);
+                    visibleProjects.put(projectId, visible);
+                }
+                if (!visible) continue;
+            }
+            result.add(row);
+        }
+        return result;
+    }
+
+    private static String normalizeDepartment(String department) {
+        String dept = Texts.trimToNull(department);
+        if (dept != null && dept.codePointCount(0, dept.length()) > 32) {
+            throw AppException.badRequest("部门不能超过 32 个字符");
+        }
+        return dept;
+    }
+
+    /** 批量操作的成员清单：去重保序，最多 100 人（与列表分页上限一致） */
+    private static List<String> normalizeUserIds(List<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            throw AppException.badRequest("请选择成员");
+        }
+        Set<String> seen = new LinkedHashSet<String>();
+        for (String raw : userIds) {
+            String uid = Texts.trimToNull(raw);
+            if (uid != null) seen.add(uid);
+        }
+        if (seen.isEmpty()) {
+            throw AppException.badRequest("请选择成员");
+        }
+        if (seen.size() > 100) {
+            throw AppException.badRequest("一次最多批量操作 100 位成员");
+        }
+        return new ArrayList<String>(seen);
+    }
+
+    private static String displayNameOf(WorkspaceMember member) {
+        return Texts.trimToNull(member.getDisplayName()) == null
+                ? member.getUserId() : member.getDisplayName();
+    }
+
     private static final List<String> DEFAULT_ROLE_TITLES = Arrays.asList(
             "项目经理", "项目负责人", "产品负责人", "产品", "后端开发", "前端开发", "测试", "测试负责人",
             "技术负责人", "视觉设计", "交互设计", "实施顾问", "客户项目负责人", "业务代表", "全栈工程师", "产品经理");
@@ -523,10 +646,12 @@ public class WorkspaceService {
                 memberLabelOptions.selectTitles(workspaceId, "role"));
         Set<String> companies = new LinkedHashSet<String>(
                 memberLabelOptions.selectTitles(workspaceId, "company"));
+        Set<String> departments = new LinkedHashSet<String>();
         roles.addAll(DEFAULT_ROLE_TITLES);
         for (WorkspaceMember member : memberMapper.selectByWorkspace(workspaceId)) {
             addLabel(roles, member.getJobTitle());
             addLabel(companies, member.getCompanyName());
+            addLabel(departments, member.getDepartment());
         }
         /* 项目角色标注同样按项目可见性收口：不可见项目按“不存在”处理，逐项目缓存判定。 */
         boolean seesEveryProject = ProjectAccessService.isPrivileged(requester.getMyRole())
@@ -550,6 +675,7 @@ public class WorkspaceService {
         MemberLabelOptions result = new MemberLabelOptions();
         result.setRoleTitles(new ArrayList<String>(roles));
         result.setCompanyNames(new ArrayList<String>(companies));
+        result.setDepartmentNames(new ArrayList<String>(departments));
         return result;
     }
 

@@ -771,24 +771,30 @@
   background:#FBFCFD;font-size:11px;line-height:1.5;color:var(--text-3);
 }
 
-/* 成员表头与行：成员 / 角色 / 可见范围例外 / 加入时间 / 操作 */
+/* 成员表头与行：勾选 / 成员 / 部门·公司 / 空间角色 / 项目权限 / 项目角色 / 操作 */
 #view-settings .member-thead{
-  display:grid;grid-template-columns:minmax(0,1.45fr) 116px minmax(0,1.25fr) 92px 128px;
-  gap:12px;align-items:center;margin:0 -16px;padding:7px 12px;
+  display:grid;grid-template-columns:30px minmax(0,1.35fr) minmax(0,1.05fr) 100px minmax(0,1.1fr) minmax(0,0.9fr) 92px;
+  gap:10px;align-items:center;margin:0 -16px;padding:7px 12px;
   border-bottom:1px solid var(--border);background:#F9FAFB;
   font-size:11px;font-weight:550;color:var(--text-3);
 }
+#view-settings .member-thead .tiny{font-weight:400;}
 #view-settings .member-thead .right{text-align:right;}
+#view-settings .member-thead .col-check{display:flex;align-items:center;}
 #view-settings .member-list{gap:0;margin:0 -16px;}
 #view-settings .member-row{
-  display:grid;grid-template-columns:minmax(0,1.45fr) 116px minmax(0,1.25fr) 92px 128px;
-  gap:12px;align-items:center;min-height:52px;padding:7px 12px;
+  display:grid;grid-template-columns:30px minmax(0,1.35fr) minmax(0,1.05fr) 100px minmax(0,1.1fr) minmax(0,0.9fr) 92px;
+  gap:10px;align-items:center;min-height:52px;padding:7px 12px;
   border:0;border-bottom:1px solid #F2F4F7;border-radius:0;background:transparent;
 }
 #view-settings .member-row:last-child{border-bottom:0;}
 #view-settings .member-row:hover{background:#FCFCFD;}
+#view-settings .member-row.is-selected{background:var(--primary-soft);}
 #view-settings .member-row .mini-select{min-width:0;width:auto;max-width:100%;height:26px;font-size:11.5px;justify-self:start;}
 #view-settings .member-row > .tag{justify-self:start;}
+#view-settings .member-row > .col-check{display:flex;align-items:center;}
+#view-settings .member-row .row-check{width:15px;height:15px;accent-color:var(--primary);cursor:pointer;}
+#view-settings .member-row .row-check:disabled{cursor:not-allowed;opacity:.45;}
 /* 设置页成员表：操作常驻可见，不依赖 hover（原型表格直接列出操作） */
 #view-settings .member-row .acts{justify-content:flex-end;opacity:1;}
 #view-settings .member-row .member-vis{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
@@ -797,6 +803,79 @@
 #view-settings .member-vis .badge,#view-settings .member-vis .chip{font-size:11px;}
 #view-settings .member-joined{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 #view-settings .member-label-toolbar{margin:0 -16px 0;padding:6px 12px;border-bottom:1px solid #F2F4F7;background:transparent;}
+/* 成员单元格：头像 + 名称 + @登录名 · 加入时间 */
+#view-settings .member-row .mi{display:flex;align-items:center;gap:8px;min-width:0;}
+#view-settings .member-row .nm{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:13px;font-weight:600;}
+#view-settings .member-row .nm-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#view-settings .member-row .sub{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* 部门 / 公司：部门可点改，公司沿用标签编辑器 */
+#view-settings .member-org{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0;}
+#view-settings .member-org .org-chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:18px;}
+#view-settings .member-org .org-chip.empty{color:var(--text-3);border-style:dashed;background:transparent;}
+#view-settings .member-dept-input{width:100%;max-width:160px;height:24px;min-height:24px;align-self:flex-start;padding:0 7px;border:1px solid var(--primary-border);border-radius:6px;background:var(--surface);font-size:12px;color:var(--text);outline:none;box-shadow:0 0 0 3px var(--primary-soft);}
+/* 项目权限 / 项目角色：整格是按钮，点开浮层或弹层；只读时按钮不可点 */
+#view-settings .member-row > .member-access-cell,
+#view-settings .member-row > .member-title-cell{display:flex;align-items:center;min-width:0;}
+#view-settings .member-cellbtn{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 5px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer;font-size:11px;color:var(--text-2);text-align:left;}
+#view-settings .member-cellbtn:disabled{cursor:default;color:var(--text-3);}
+#view-settings .member-cellbtn:not(:disabled):hover{background:var(--surface-hover);border-color:var(--border);}
+#view-settings .member-cellbtn .chev{width:9px;height:9px;color:var(--text-3);flex:0 0 auto;}
+#view-settings .member-cellbtn .inherit{color:var(--text-3);}
+#view-settings .member-chips{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap;}
+#view-settings .member-chip{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;white-space:nowrap;}
+#view-settings .member-chip.c-test{background:var(--info-soft);color:var(--info-fg);}
+#view-settings .member-chip.c-read{background:var(--warning-soft);color:var(--warning-fg);}
+#view-settings .member-chip.c-none{background:var(--surface-sunken);color:var(--text-3);}
+#view-settings .member-chip.c-write{background:var(--primary-soft);color:var(--primary-fg);}
+#view-settings .member-cellbtn .tiny{color:var(--text-3);}
+#view-settings .member-cellbtn .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#view-settings .member-cellbtn .inherit{color:var(--text-3);}
+/* 操作列：岗位 / 移除用紧凑文字按钮，常驻可见 */
+#view-settings .member-row .acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;}
+#view-settings .member-row .act-link{padding:2px 4px;border:0;border-radius:4px;background:none;font-size:11px;color:var(--text-3);cursor:pointer;}
+#view-settings .member-row .act-link:hover{color:var(--primary-fg);background:var(--primary-soft);}
+#view-settings .member-row .act-link.danger:hover{color:var(--danger-fg);background:var(--danger-soft);}
+#view-settings .member-row .act-link:disabled{opacity:.45;cursor:not-allowed;}
+/* 项目角色弹层的兼岗标签输入 */
+#view-settings .member-titletags{display:flex;flex-wrap:wrap;gap:4px;padding:5px 6px;border:1px solid var(--border);border-radius:8px;background:var(--surface);min-height:32px;}
+#view-settings .member-titletags input{flex:1 1 120px;min-width:80px;height:22px;border:0;background:none;outline:none;font-size:12px;color:var(--text);}
+#view-settings .member-titletag{display:inline-flex;align-items:center;gap:2px;height:20px;padding:0 4px 0 7px;border-radius:999px;background:var(--surface-sunken);font-size:11px;color:var(--text-2);}
+#view-settings .member-titletag button{padding:0 3px;border:0;background:none;font-size:12px;line-height:1;color:var(--text-3);cursor:pointer;}
+#view-settings .member-titletag button:hover{color:var(--danger-fg);}
+/* 批量操作条：勾选后才出现，替代逐个开抽屉 */
+#view-settings .member-bulkbar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin:8px -16px 0;padding:7px 12px;
+  border-top:1px solid var(--primary-border);border-bottom:1px solid var(--primary-border);background:var(--primary-soft);
+}
+#view-settings .member-bulkbar[hidden]{display:none;}
+#view-settings .member-bulkbar .cnt{font-size:12px;font-weight:650;color:var(--primary-fg);}
+#view-settings .member-bulkbar .spacer{flex:1 1 auto;}
+#view-settings .member-bulkbar .btn{background:var(--surface);}
+#view-settings .member-bulkbar .link-btn{font-size:11.5px;}
+/* 项目权限浮层：贴单元格定位，逐项保存 */
+#view-settings .member-accespop{position:fixed;z-index:220;width:340px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-xl);}
+#view-settings .member-accespop[hidden]{display:none;}
+#view-settings .member-accespop .pop-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
+#view-settings .member-accespop .pop-head b{font-size:12.5px;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#view-settings .member-accespop .pop-hint{margin:8px 12px 0;font-size:11px;line-height:16px;color:var(--text-3);}
+#view-settings .member-accespop .pop-list{max-height:min(52vh,360px);overflow:auto;padding:6px 8px;}
+#view-settings .member-accespop .pop-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:3px 4px;border-radius:6px;}
+#view-settings .member-accespop .pop-row:hover{background:var(--surface-hover);}
+#view-settings .member-accespop .pop-row .pname{flex:1 1 auto;min-width:0;font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#view-settings .member-accespop .pop-row select{width:112px;height:26px;padding:0 22px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
+#view-settings .member-accespop .pop-row select:focus{outline:none;border-color:var(--primary-border);}
+#view-settings .member-accespop .pop-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);}
+#view-settings .member-accespop .pop-foot .spacer{flex:1 1 auto;}
+/* 批量弹层：成员 × 项目矩阵 */
+#view-settings .member-bulk-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;}
+#view-settings .member-bulk-tbl th,#view-settings .member-bulk-tbl td{padding:6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}
+#view-settings .member-bulk-tbl th{background:#F9FAFB;font-size:11px;font-weight:550;color:var(--text-3);white-space:nowrap;}
+#view-settings .member-bulk-tbl th .col-quick{display:block;margin-top:3px;}
+#view-settings .member-bulk-tbl .mname{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#view-settings .member-bulk-tbl select{width:100%;height:26px;padding:0 20px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
+#view-settings .member-bulk-tbl select:focus{outline:none;border-color:var(--primary-border);}
+#view-settings .member-bulk-tbl .col-quick select{height:24px;font-size:11px;color:var(--text-3);}
+#view-settings .member-bulk-wrap{overflow:auto;max-width:100%;}
 
 /* 可见范围矩阵：默认「可参与」弱化，只读与不可见才着色 */
 #view-settings .access-cell{
@@ -937,11 +1016,13 @@
   #view-settings .colcfg-row > .rule-fixed{grid-area:rule;width:100%;}
   #view-settings .tf-search{width:100%;}
   #view-settings .member-thead{display:none;}
-  #view-settings .member-row{grid-template-columns:minmax(0,1fr) 108px;grid-template-areas:"who role" "vis vis" "join acts";row-gap:4px;}
+  #view-settings .member-row{grid-template-columns:22px minmax(0,1fr) 108px;grid-template-areas:"check who role" "org org org" "access access access" "title title title" "acts acts acts";row-gap:6px;}
+  #view-settings .member-row > .col-check{grid-area:check;}
   #view-settings .member-row > .mi{grid-area:who;}
   #view-settings .member-row > .mini-select,#view-settings .member-row > .tag{grid-area:role;justify-self:end;}
-  #view-settings .member-vis{grid-area:vis;}
-  #view-settings .member-joined{grid-area:join;}
+  #view-settings .member-row > .member-org{grid-area:org;}
+  #view-settings .member-row > .member-access-cell{grid-area:access;}
+  #view-settings .member-row > .member-title-cell{grid-area:title;}
   #view-settings .member-row .acts{grid-area:acts;justify-self:end;}
   #view-settings .setgrid-2{grid-template-columns:1fr;}
   #view-settings .subcard-head{flex-wrap:wrap;}

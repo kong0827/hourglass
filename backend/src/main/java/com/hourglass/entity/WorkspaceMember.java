@@ -17,6 +17,8 @@ public class WorkspaceMember {
     private String companyName;
     /** 空间默认岗位，仅展示，不参与鉴权 */
     private String jobTitle;
+    /** 空间级部门，仅展示与筛选，不参与鉴权 */
+    private String department;
     private LocalDateTime createdAt;
 
     /** 非表字段：成员显示名与登录名（联查填充） */

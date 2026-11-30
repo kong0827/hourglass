@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 设置 / 项目可见范围 · 档位能力（2026-11-30）</title>
+<style>
+/* ===== 设计令牌（取当前 tokens.css 的浅色 / 深色关键值） ===== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-inverse:#FFFFFF;
+  --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success-fg:#067647; --warning-fg:#B54708; --warning-soft:#FFFAEB; --danger-fg:#B42318;
+  --info-fg:#175CD3; --info-soft:#EFF8FF;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05); --shadow-md:0 4px 10px -2px rgba(16,24,40,.08); --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10);
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-inverse:#0D1219;
+  --primary:#4C8DFF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success-fg:#75E0A7; --warning-fg:#FEC84B; --warning-soft:#2A2110; --danger-fg:#FDA29B;
+  --info-fg:#84CAFF; --info-soft:#10202F;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4); --shadow-md:0 4px 10px -2px rgba(0,0,0,.5); --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;}
+input,select{font:inherit;}
+.tiny{font-size:11px;color:var(--text-3);}
+.spacer{flex:1 1 auto;}
+.link-btn{border:0;background:none;padding:0;color:var(--primary-fg);font-size:12px;cursor:pointer;}
+.link-btn:hover{text-decoration:underline;}
+.link-btn:disabled{color:var(--text-3);cursor:not-allowed;text-decoration:none;}
+.btn{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-2);font-size:12px;cursor:pointer;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{filter:brightness(.96);}
+.btn.sm{height:28px;padding:0 10px;}
+.btn:disabled{opacity:.55;cursor:not-allowed;}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:var(--r-pill);font-size:11px;line-height:1;white-space:nowrap;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3);}
+.foot-note{padding:14px;text-align:center;font-size:12px;color:var(--text-3);}
+
+/* ===== 应用外壳 ===== */
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;height:46px;padding:0 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;letter-spacing:.02em;}
+.brand-mark{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface-sunken);font-size:12px;color:var(--text-2);}
+.ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--primary);}
+.search-fake{display:flex;align-items:center;gap:6px;height:28px;width:220px;padding:0 9px;border:1px solid var(--border);
+  border-radius:7px;color:var(--text-3);font-size:12px;background:var(--surface-sunken);}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;}
+.seg{display:inline-flex;gap:1px;height:28px;padding:2px;border-radius:7px;background:var(--surface-sunken);}
+.seg button{height:24px;padding:0 9px;border:0;border-radius:5px;background:transparent;color:var(--text-3);font-size:12px;cursor:pointer;white-space:nowrap;}
+.seg button:hover{color:var(--text);}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+.avatar{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--primary-soft);
+  color:var(--primary-fg);font-size:11px;font-weight:700;}
+.shell{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:calc(100vh - 46px);}
+.sidenav{padding:12px 10px;border-right:1px solid var(--border);background:var(--surface);}
+.sidenav .grp{margin:10px 8px 4px;font-size:11px;color:var(--text-3);letter-spacing:.04em;}
+.nav-item{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 10px;border:0;border-radius:7px;
+  background:none;color:var(--text-2);font-size:12.5px;text-align:left;cursor:pointer;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.nav-dot{width:14px;height:14px;border-radius:4px;border:1.5px solid currentColor;opacity:.55;flex:0 0 auto;}
+.content{padding:16px 20px 32px;min-width:0;}
+.proto-banner{display:flex;align-items:center;gap:8px;margin:0 0 12px;padding:7px 10px;border:1px dashed var(--border-strong);
+  border-radius:var(--r-sm);background:transparent;font-size:12px;color:var(--text-3);}
+
+/* ===== 设置布局（对齐实现：180 卡式左导航） ===== */
+.set-layout{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;align-items:start;}
+.set-tabs{display:flex;flex-direction:column;gap:1px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  position:sticky;top:62px;}
+.set-tab{height:32px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12px;font-weight:500;text-align:left;cursor:pointer;}
+.set-tab:hover{background:var(--surface-hover);color:var(--text);}
+.set-tab.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.set-panels{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;min-width:0;}
+.panel-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.panel-head h3{margin:0;font-size:13px;font-weight:650;}
+.panel-head .meta-right{font-size:11px;color:var(--text-3);}
+.set-hint{margin:0 0 12px;font-size:12px;line-height:1.6;color:var(--text-2);}
+.set-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;height:44px;margin:-14px -16px 12px;padding:0 12px;
+  border-bottom:1px solid var(--border);}
+.tf-search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;width:220px;border:1px solid var(--border);
+  border-radius:7px;background:var(--surface);color:var(--text-3);}
+.tf-search svg{width:13px;height:13px;flex:0 0 auto;}
+.tf-search input{flex:1 1 auto;min-width:0;height:26px;border:0;background:transparent;padding:0;font-size:12px;color:var(--text);outline:none;}
+.tf-search:focus-within{border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.tf-search input::-webkit-search-cancel-button{display:none;}
+.set-tablefoot{display:flex;align-items:center;gap:8px;margin-top:8px;}
+
+/* ===== 可见范围矩阵 ===== */
+.access-matrix-shell{position:relative;}
+.access-matrix-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--r-lg);}
+.access-matrix-wrap::-webkit-scrollbar{height:9px;}
+.access-matrix-wrap::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:999px;}
+.access-matrix-wrap::-webkit-scrollbar-track{background:transparent;}
+.access-matrix-fade{position:absolute;top:1px;right:1px;bottom:10px;width:30px;pointer-events:none;opacity:0;
+  transition:opacity .15s;border-radius:0 var(--r-lg) var(--r-lg) 0;background:linear-gradient(to right,transparent,var(--surface));}
+.access-matrix-shell.is-more .access-matrix-fade{opacity:1;}
+.manager-tbl{width:100%;border-collapse:collapse;font-size:13px;}
+.manager-tbl th{height:34px;padding:0 10px;background:var(--tbl-head);border-bottom:1px solid var(--border);color:var(--text-3);
+  font-size:11px;font-weight:550;text-align:left;white-space:nowrap;}
+.manager-tbl td{padding:8px 10px;border-bottom:1px solid var(--border);color:var(--text-2);vertical-align:middle;}
+.manager-tbl tbody tr:last-child td{border-bottom:none;}
+.access-matrix{min-width:640px;}
+.access-matrix th,.access-matrix td{white-space:nowrap;}
+.access-matrix .access-sticky{position:sticky;left:0;z-index:1;background:var(--surface);}
+.access-matrix thead .access-sticky{background:var(--surface-sunken);}
+.access-matrix .access-name{display:block;font-size:13px;font-weight:600;color:var(--text);}
+.access-matrix .access-sub{display:block;font-size:12px;color:var(--text-3);}
+.access-matrix .access-all{color:var(--text-3);font-size:12px;}
+.access-matrix tbody td{padding:5px 8px;}
+.access-matrix tbody tr:hover{background:var(--surface-hover);}
+.access-matrix .access-who{display:flex;align-items:center;gap:6px;min-width:0;}
+.access-matrix .access-who .access-name{display:inline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.access-matrix .access-who .tag{flex:0 0 auto;font-size:11px;}
+.access-cell{appearance:none;-webkit-appearance:none;border:1px solid transparent;background-color:transparent;height:26px;
+  padding:0 18px 0 6px;border-radius:6px;font-size:11.5px;color:var(--text-2);cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 4px center;background-size:10px;}
+.access-cell:hover{background-color:var(--surface-hover);}
+.access-cell:focus{outline:none;border-color:var(--primary-border);background-color:var(--surface);}
+.access-cell.is-read{color:var(--warning-fg);font-weight:600;background-color:var(--warning-soft);}
+.access-cell.is-test{color:var(--info-fg);font-weight:600;background-color:var(--info-soft);}
+.access-cell.is-none{color:var(--text-3);background-color:var(--surface-sunken);}
+.access-cell:disabled{cursor:not-allowed;opacity:.75;}
+
+/* ===== 档位能力矩阵 ===== */
+.access-cap{margin-top:16px;padding-top:16px;border-top:1px solid var(--border);}
+.access-cap-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:12px;}
+.access-cap-title{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.access-cap-title b{font-size:13px;font-weight:650;color:var(--text);}
+.access-cap-body{overflow:auto;border:1px solid var(--border);border-radius:var(--r-lg);}
+.access-cap-table{min-width:420px;}
+.access-cap-table th,.access-cap-table td{white-space:nowrap;}
+.access-cap-table th:first-child,.access-cap-table td:first-child{white-space:normal;}
+.access-cap-table .access-cap-col{width:92px;text-align:center;}
+.access-cap-table td.access-cap-col{text-align:center;}
+.access-cap-name{display:block;font-size:13px;font-weight:600;color:var(--text);}
+.access-cap-desc{display:block;font-size:12px;line-height:17px;color:var(--text-3);}
+.access-cap-body input[type="checkbox"]{width:16px;height:16px;accent-color:var(--primary);cursor:pointer;}
+.access-cap-body input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.65;}
+.access-cap-effect{margin:8px 0 0;font-size:12px;line-height:18px;color:var(--text-2);}
+.access-cap-fixed{margin:6px 0 0;font-size:12px;color:var(--text-3);}
+.cap-state-dirty{color:var(--warning-fg);}
+
+/* ===== 其它设置分区占位 ===== */
+.placeholder{padding:40px 16px;text-align:center;}
+.placeholder b{display:block;font-size:14px;margin-bottom:6px;}
+.placeholder span{font-size:12px;color:var(--text-3);}
+
+/* ===== Toast ===== */
+.toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(8px);z-index:300;
+  max-width:min(90vw,420px);padding:9px 14px;border-radius:var(--r-pill);background:var(--text);color:var(--text-inverse);
+  font-size:12px;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;box-shadow:var(--shadow-lg);}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+@media (max-width:1279px){
+  .set-layout{grid-template-columns:1fr;gap:12px;}
+  .set-tabs{position:static;flex-direction:row;flex-wrap:wrap;gap:6px;padding:6px;}
+  .set-tab{flex:0 0 auto;height:30px;border-radius:var(--r-pill);background:var(--surface-sunken);text-align:center;}
+  .set-tab.on{background:var(--primary-soft);}
+  .shell{grid-template-columns:1fr;}
+  .sidenav{display:none;}
+}
+@media (max-width:900px){
+  .search-fake{display:none;}
+  .content{padding:12px;}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h10M5 18h10M6 2c0 4 8 4 8 8s-8 4-8 8M14 2c0 4-8 4-8 8s8 4 8 8"/></svg>
+    </span>
+    沙漏
+  </span>
+  <span class="ws-pill"><i aria-hidden="true"></i>沙漏平台空间</span>
+  <span class="search-fake" aria-hidden="true">
+    <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
+    搜索工作项、需求、文档
+  </span>
+  <div class="topbar-right">
+    <span class="tiny">演示身份</span>
+    <div class="seg" role="group" aria-label="演示身份">
+      <button type="button" data-identity="manager" aria-pressed="true">空间主 / 管理员</button>
+      <button type="button" data-identity="member" aria-pressed="false">普通成员</button>
+    </div>
+    <span class="tiny">主题</span>
+    <div class="seg" role="group" aria-label="主题">
+      <button type="button" data-theme-set="light" aria-pressed="true">浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">深色</button>
+    </div>
+    <span class="avatar" title="孔祥劲 · 空间主">孔</span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" aria-label="主导航">
+    <div class="grp">工作</div>
+    <button class="nav-item" type="button" data-nav="工作台"><span class="nav-dot" aria-hidden="true"></span>工作台</button>
+    <button class="nav-item" type="button" data-nav="需求池"><span class="nav-dot" aria-hidden="true"></span>需求池</button>
+    <button class="nav-item" type="button" data-nav="工作项"><span class="nav-dot" aria-hidden="true"></span>工作项</button>
+    <button class="nav-item" type="button" data-nav="测试"><span class="nav-dot" aria-hidden="true"></span>测试</button>
+    <button class="nav-item" type="button" data-nav="文档"><span class="nav-dot" aria-hidden="true"></span>文档</button>
+    <button class="nav-item" type="button" data-nav="版本与发布"><span class="nav-dot" aria-hidden="true"></span>版本与发布</button>
+    <div class="grp">空间</div>
+    <button class="nav-item on" type="button" data-nav="设置"><span class="nav-dot" aria-hidden="true"></span>设置</button>
+  </nav>
+
+  <main class="content">
+    <p class="proto-banner">
+      <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.4v4.2M10 13.6h.01"/></svg>
+      交互原型 · 仅覆盖「设置 → 项目可见范围（含档位能力）」；顶部可切换演示身份与主题，统计与状态均按当前数据实时派生。
+    </p>
+
+    <div class="set-layout">
+      <div class="set-tabs" role="tablist" aria-label="设置分区">
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="space">空间</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="members">成员与角色</button>
+        <button class="set-tab on" type="button" role="tab" aria-selected="true" data-set-tab="visibility">项目可见范围</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="workflow">工作流</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="integration">通知与集成</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="data">数据与审计</button>
+      </div>
+
+      <div class="set-panels">
+        <div class="panel" id="paneVisibility">
+          <span hidden id="accessSummary"></span>
+          <div class="set-toolbar" role="toolbar" aria-label="可见范围筛选">
+            <div class="seg" role="group" aria-label="成员范围">
+              <button type="button" data-access-filter="all" aria-pressed="true">全部成员 <span id="accessAllCount">—</span></button>
+              <button type="button" data-access-filter="except" aria-pressed="false">只看例外 <span id="accessExceptCount">—</span></button>
+            </div>
+            <span class="spacer"></span>
+            <div class="tf-search">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
+              <input id="accessSearch" type="search" placeholder="搜成员" autocomplete="off" aria-label="搜索成员" />
+            </div>
+          </div>
+
+          <p class="set-hint" id="identityHint" hidden>当前以普通成员身份预览：以下为配置的只读视图，保存与勾选已禁用（实际接口仅空间主 / 管理员可读写）。</p>
+
+          <div class="access-matrix-shell">
+            <div class="tbl-wrap access-matrix-wrap" id="projectAccessWrap"></div>
+            <span class="access-matrix-fade" aria-hidden="true"></span>
+          </div>
+          <div class="set-tablefoot">
+            <span class="tiny">默认「参与」不参与视觉强调；只读为黄色，不可见为灰色。</span>
+            <span class="spacer"></span>
+            <span class="tiny" id="accessFootStats"></span>
+          </div>
+
+          <div class="access-cap">
+            <div class="access-cap-head">
+              <div class="access-cap-title">
+                <b>档位能力</b>
+                <span class="tiny">决定「可参与 / 可测试」在项目里各能做什么；只读固定为仅查看，不可见固定无能力。</span>
+              </div>
+              <span class="spacer"></span>
+              <span class="tiny" id="accessCapState"></span>
+              <button class="link-btn" type="button" id="btnAccessCapReset">恢复默认</button>
+              <button class="btn sm primary" type="button" id="btnAccessCapSave">保存</button>
+            </div>
+            <div class="access-cap-body" id="accessCapWrap"></div>
+            <p class="access-cap-effect" id="accessCapEffect"></p>
+            <p class="access-cap-fixed">只读：仅查看 · 不可见：无任何能力（固定，不参与配置）</p>
+          </div>
+        </div>
+
+        <div class="panel" id="panePlaceholder" hidden>
+          <div class="placeholder">
+            <b id="phTitle">空间</b>
+            <span>本原型聚焦「项目可见范围」；其它设置分区结构不变，仅列入口用于验证导航。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ===== 能力目录：与 AccessPolicyService 的标签 / 描述一致 ===== */
+  var CAPS = [
+    { value:"edit_workitem",   label:"编辑工作项",   desc:"新建、编辑、流转工作项，维护分类与标签" },
+    { value:"manage_project",  label:"维护项目资料", desc:"修改项目信息、删除分类、调整项目成员授权" },
+    { value:"manage_case",     label:"维护测试用例", desc:"新建、编辑、删除与导入测试用例" },
+    { value:"execute_case",    label:"执行用例",     desc:"记录用例执行结果、上传失败证据" },
+    { value:"manage_test_plan",label:"维护测试计划", desc:"新建/编辑测试计划、圈选用例、标记必测、删除计划" },
+    { value:"file_defect",     label:"提交缺陷",     desc:"新建缺陷，以及用例执行失败后转缺陷" },
+    { value:"claim_test",      label:"认领测试",     desc:"认领「测试中」工作项的测试负责人" }
+  ];
+  var CAP_LABEL = {};
+  CAPS.forEach(function(c){ CAP_LABEL[c.value] = c.label; });
+  var ALL_WRITE = CAPS.map(function(c){ return c.value; });
+  var DEFAULT_TIERS = {
+    write: ALL_WRITE.slice(),
+    test: ["execute_case", "manage_test_plan", "file_defect", "claim_test"]
+  };
+  /* 可测试不得具备的写权限类能力：与后端校验口径一致 */
+  var TEST_FORBIDDEN = ["edit_workitem", "manage_project"];
+  var ACCESS_OPTIONS = [
+    { value:"write", label:"可参与" },
+    { value:"test",  label:"可测试" },
+    { value:"read",  label:"只读" },
+    { value:"none",  label:"不可见" }
+  ];
+
+  /* ===== 演示数据（成员 × 项目授权） ===== */
+  var PROJECTS = [
+    { id:"p1", name:"沙漏平台" },
+    { id:"p2", name:"计财中台" },
+    { id:"p3", name:"移动端 App" },
+    { id:"p4", name:"数据看板" },
+    { id:"p5", name:"消息中心" }
+  ];
+  var MEMBERS = [
+    { userId:"u1", name:"孔祥劲", username:"kongxiangjin", role:"owner" },
+    { userId:"u2", name:"王敏",   username:"wangmin",       role:"admin" },
+    { userId:"u3", name:"周劲松", username:"zhoujinsong",   role:"member", mode:"all" },
+    { userId:"u4", name:"朱天娴", username:"tianxian.zhu",  role:"member", mode:"assigned" },
+    { userId:"u5", name:"潘萍妮", username:"pingni.pan",    role:"member", mode:"assigned" },
+    { userId:"u6", name:"孙玉红", username:"sunyuhong",     role:"member", mode:"assigned" },
+    { userId:"u7", name:"狄兴汪", username:"dixingwang",    role:"member", mode:"all" },
+    { userId:"u8", name:"蔡秀芬", username:"caixiufen",     role:"member", mode:"all" },
+    { userId:"u9", name:"李静",   username:"lijing",        role:"viewer" }
+  ];
+  var GRANTS = {
+    u3: { p2:"test" },
+    u4: { p1:"test", p2:"read" },
+    u5: { p1:"test" },
+    u6: { p1:"test" },
+    u7: { p4:"read" }
+  };
+
+  /* ===== 状态 ===== */
+  var identity = "manager";          /* manager | member */
+  var accessFilter = "all";          /* all | except */
+  var accessQuery = "";
+  var caps = { write: DEFAULT_TIERS.write.slice(), test: DEFAULT_TIERS.test.slice() };
+  var savedCaps = { write: caps.write.slice(), test: caps.test.slice() };
+  var toastTimer = null;
+
+  var ROLE_LABEL = { owner:"空间主", admin:"管理员", member:"成员", viewer:"查看者" };
+  function $(id){ return document.getElementById(id); }
+  function esc(v){ return String(v == null ? "" : v).replace(/[&<>"]/g, function(ch){
+    return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[ch];
+  }); }
+  function toast(msg){
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2200);
+  }
+  function sameSet(a, b){
+    a = a || []; b = b || [];
+    return a.length === b.length && a.every(function(v){ return b.indexOf(v) >= 0; });
+  }
+  function memberById(id){
+    return MEMBERS.filter(function(m){ return m.userId === id; })[0];
+  }
+  function defaultFor(m){ return m.mode === "all" ? "write" : "none"; }
+  function effectiveGrant(m, projectId){
+    var own = GRANTS[m.userId];
+    var explicit = own ? own[projectId] : "";
+    return explicit || defaultFor(m);
+  }
+  function exceptionCount(m){
+    if (m.role !== "member") return 0;
+    return PROJECTS.filter(function(p){ return effectiveGrant(m, p.id) !== defaultFor(m); }).length;
+  }
+  function isPrivileged(m){ return m.role === "owner" || m.role === "admin"; }
+
+  /* ===== 成员 × 项目矩阵 ===== */
+  function visibleRows(){
+    var q = accessQuery.trim().toLowerCase();
+    return MEMBERS.filter(function(m){
+      if (accessFilter === "except" && !(m.role === "member" && exceptionCount(m) > 0)) return false;
+      if (!q) return true;
+      return [m.name, m.username].some(function(v){ return (v || "").toLowerCase().indexOf(q) !== -1; });
+    });
+  }
+  function cellClass(value){
+    return "access-cell" + (value === "read" ? " is-read" : value === "none" ? " is-none" : value === "test" ? " is-test" : "");
+  }
+  function renderMatrix(){
+    var box = $("projectAccessWrap");
+    var rows = visibleRows();
+    var head = '<thead><tr><th class="access-sticky">成员 / 项目</th>' +
+      PROJECTS.map(function(p){ return '<th title="' + esc(p.name) + '">' + esc(p.name) + '</th>'; }).join("") +
+      '</tr></thead>';
+    var readTotal = 0, testTotal = 0, noneTotal = 0;
+    var body = rows.length ? rows.map(function(m){
+      var cells;
+      if (isPrivileged(m)){
+        cells = '<td class="access-all" colspan="' + PROJECTS.length + '">全部项目</td>';
+      } else if (m.role === "viewer"){
+        cells = '<td class="access-all" colspan="' + PROJECTS.length + '">全部项目（只读）</td>';
+      } else {
+        cells = PROJECTS.map(function(p){
+          var value = effectiveGrant(m, p.id);
+          if (value === "read") readTotal++;
+          else if (value === "test") testTotal++;
+          else if (value === "none") noneTotal++;
+          return '<td><select class="' + cellClass(value) + '" data-access-user="' + esc(m.userId) +
+            '" data-access-project="' + esc(p.id) + '" aria-label="' + esc(m.name + " · " + p.name) + '"' +
+            (identity === "manager" ? "" : " disabled") + '>' +
+            ACCESS_OPTIONS.map(function(o){
+              return '<option value="' + o.value + '"' + (o.value === value ? " selected" : "") + '>' + o.label + '</option>';
+            }).join("") + '</select></td>';
+        }).join("");
+      }
+      var tagCls = m.role === "owner" || m.role === "admin" ? "tag-primary" : "tag-ghost";
+      return '<tr data-access-mid="' + esc(m.userId) + '">' +
+        '<td class="access-sticky"><span class="access-who"><span class="access-name">' + esc(m.name) + '</span>' +
+          '<span class="tag ' + tagCls + '">' + ROLE_LABEL[m.role] + '</span></span>' +
+          '<span class="access-sub">@' + esc(m.username) + '</span></td>' + cells + '</tr>';
+    }).join("") : '<tr><td class="access-all" colspan="' + (PROJECTS.length + 1) + '">没有符合条件的成员。</td></tr>';
+    box.innerHTML = '<table class="manager-tbl access-matrix">' + head + '<tbody>' + body + '</tbody></table>';
+    $("accessSummary").textContent = MEMBERS.length + " 位成员 · " + PROJECTS.length + " 个项目";
+    $("accessAllCount").textContent = MEMBERS.length;
+    $("accessExceptCount").textContent = MEMBERS.filter(function(m){ return m.role === "member" && exceptionCount(m) > 0; }).length;
+    $("accessFootStats").textContent = readTotal + " 处只读 · " + testTotal + " 处可测试 · " + noneTotal + " 处不可见 · 修改后立即生效";
+    syncFilterButtons();
+    syncFade();
+  }
+  function syncFilterButtons(){
+    document.querySelectorAll("[data-access-filter]").forEach(function(b){
+      b.setAttribute("aria-pressed", b.getAttribute("data-access-filter") === accessFilter ? "true" : "false");
+    });
+  }
+  function syncFade(){
+    var shell = document.querySelector(".access-matrix-shell");
+    var box = $("projectAccessWrap");
+    if (!shell || !box) return;
+    shell.classList.toggle("is-more", box.scrollWidth - box.clientWidth - box.scrollLeft > 1);
+  }
+
+  /* ===== 档位能力 ===== */
+  function capsIsDefault(){
+    return sameSet(caps.write, DEFAULT_TIERS.write) && sameSet(caps.test, DEFAULT_TIERS.test);
+  }
+  function capsIsDirty(){
+    return !sameSet(caps.write, savedCaps.write) || !sameSet(caps.test, savedCaps.test);
+  }
+  function capStateText(){
+    var state = capsIsDefault() ? "当前为默认配置" : "当前为自定义配置";
+    if (identity !== "manager") state += "（仅空间主、管理员可修改）";
+    return state;
+  }
+  function renderCapState(){
+    var el = $("accessCapState");
+    el.textContent = capStateText();
+    var dirty = capsIsDirty() && identity === "manager";
+    if (dirty){
+      el.textContent += " · 有未保存修改";
+      el.classList.add("cap-state-dirty");
+    } else {
+      el.classList.remove("cap-state-dirty");
+    }
+    $("btnAccessCapSave").disabled = identity !== "manager";
+    $("btnAccessCapReset").disabled = identity !== "manager";
+  }
+  function renderCaps(){
+    var rows = CAPS.map(function(c){
+      var wOn = caps.write.indexOf(c.value) >= 0;
+      var tOn = caps.test.indexOf(c.value) >= 0;
+      var wLocked = c.value === "edit_workitem";
+      var tLocked = TEST_FORBIDDEN.indexOf(c.value) >= 0;
+      return '<tr data-cap-row="' + esc(c.value) + '">' +
+        '<td><span class="access-cap-name">' + esc(c.label) + '</span>' +
+          '<span class="access-cap-desc">' + esc(c.desc) + '</span></td>' +
+        '<td class="access-cap-col"><input type="checkbox" data-cap-tier="write"' + (wOn ? " checked" : "") +
+          (wLocked || identity !== "manager" ? " disabled" : "") +
+          (wLocked ? ' aria-label="可参与必选"' : "") +
+          (wLocked ? ' title="可参与必须保留「编辑工作项」"' : "") + ' /></td>' +
+        '<td class="access-cap-col"><input type="checkbox" data-cap-tier="test"' + (tOn ? " checked" : "") +
+          (tLocked || identity !== "manager" ? " disabled" : "") +
+          (tLocked ? ' aria-label="可测试不支持该能力"' : "") +
+          (tLocked ? ' title="可测试不支持该能力，避免把测试专岗放大为项目写权限"' : "") + ' /></td>' +
+      '</tr>';
+    }).join("");
+    $("accessCapWrap").innerHTML = '<table class="manager-tbl access-cap-table"><thead><tr>' +
+      '<th>能力</th><th class="access-cap-col">可参与</th><th class="access-cap-col">可测试</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+    renderCapEffect();
+    renderCapState();
+  }
+  function renderCapEffect(){
+    var wNames = caps.write.map(function(v){ return CAP_LABEL[v]; });
+    var tNames = caps.test.map(function(v){ return CAP_LABEL[v]; });
+    $("accessCapEffect").textContent =
+      "按当前勾选：可参与 → " + (wNames.length ? "全部 " + wNames.length + " 项（" + wNames.join("、") + "）" : "仅查看") +
+      "；可测试 → " + (tNames.length ? tNames.join("、") : "仅查看，无额外能力") + "。";
+  }
+
+  /* ===== 身份与主题 ===== */
+  function syncIdentity(){
+    document.querySelectorAll("[data-identity]").forEach(function(b){
+      b.setAttribute("aria-pressed", b.getAttribute("data-identity") === identity ? "true" : "false");
+    });
+    $("identityHint").hidden = identity === "manager";
+    renderMatrix();
+    renderCaps();
+  }
+  function syncThemeButtons(){
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.querySelectorAll("[data-theme-set]").forEach(function(b){
+      b.setAttribute("aria-pressed", (b.getAttribute("data-theme-set") === "dark") === dark ? "true" : "false");
+    });
+  }
+
+  /* ===== 事件 ===== */
+  document.addEventListener("click", function(e){
+    var t = e.target;
+
+    var identityBtn = t.closest("[data-identity]");
+    if (identityBtn){ identity = identityBtn.getAttribute("data-identity"); syncIdentity(); return; }
+
+    var themeBtn = t.closest("[data-theme-set]");
+    if (themeBtn){
+      document.documentElement.setAttribute("data-theme", themeBtn.getAttribute("data-theme-set"));
+      try { localStorage.setItem("hg-proto-theme", themeBtn.getAttribute("data-theme-set")); } catch (err) {}
+      syncThemeButtons();
+      return;
+    }
+
+    var filterBtn = t.closest("[data-access-filter]");
+    if (filterBtn){ accessFilter = filterBtn.getAttribute("data-access-filter") === "except" ? "except" : "all"; renderMatrix(); return; }
+
+    var navBtn = t.closest("[data-nav]");
+    if (navBtn){ toast("原型仅覆盖「设置 → 项目可见范围」· 点击的是「" + navBtn.getAttribute("data-nav") + "」"); return; }
+
+    var tabBtn = t.closest("[data-set-tab]");
+    if (tabBtn){
+      var tab = tabBtn.getAttribute("data-set-tab");
+      document.querySelectorAll("[data-set-tab]").forEach(function(b){
+        var on = b === tabBtn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      var isVisibility = tab === "visibility";
+      $("paneVisibility").hidden = !isVisibility;
+      $("panePlaceholder").hidden = isVisibility;
+      if (!isVisibility){
+        $("phTitle").textContent = tabBtn.textContent.trim();
+      }
+      return;
+    }
+
+    if (t.closest("#btnAccessCapSave")){
+      if (identity !== "manager") return;
+      if (caps.write.indexOf("edit_workitem") < 0) caps.write.push("edit_workitem");
+      savedCaps = { write: caps.write.slice(), test: caps.test.slice() };
+      renderCapState();
+      toast("档位能力已保存，按新口径判定项目内操作");
+      return;
+    }
+    if (t.closest("#btnAccessCapReset")){
+      if (identity !== "manager") return;
+      caps = { write: DEFAULT_TIERS.write.slice(), test: DEFAULT_TIERS.test.slice() };
+      savedCaps = { write: caps.write.slice(), test: caps.test.slice() };
+      renderCaps();
+      toast("已恢复默认档位能力");
+      return;
+    }
+  });
+
+  document.addEventListener("change", function(e){
+    var t = e.target;
+    if (t.matches("[data-access-user]")){
+      var uid = t.getAttribute("data-access-user");
+      var pid = t.getAttribute("data-access-project");
+      var m = memberById(uid);
+      GRANTS[uid] = GRANTS[uid] || {};
+      if (t.value === defaultFor(m)) delete GRANTS[uid][pid];
+      else GRANTS[uid][pid] = t.value;
+      t.className = cellClass(t.value);
+      if (accessFilter === "except") renderMatrix();
+      else {
+        var rows = visibleRows();
+        var readTotal = 0, testTotal = 0, noneTotal = 0;
+        rows.forEach(function(row){
+          if (row.role !== "member") return;
+          PROJECTS.forEach(function(p){
+            var v = effectiveGrant(row, p.id);
+            if (v === "read") readTotal++;
+            else if (v === "test") testTotal++;
+            else if (v === "none") noneTotal++;
+          });
+        });
+        $("accessFootStats").textContent = readTotal + " 处只读 · " + testTotal + " 处可测试 · " + noneTotal + " 处不可见 · 修改后立即生效";
+        $("accessExceptCount").textContent = MEMBERS.filter(function(x){ return x.role === "member" && exceptionCount(x) > 0; }).length;
+        toast("已更新 " + m.name + " 对「" + PROJECTS.filter(function(p){ return p.id === pid; })[0].name + "」的权限");
+      }
+      return;
+    }
+    if (t.matches("[data-cap-tier]")){
+      var tier = t.getAttribute("data-cap-tier");
+      var row = t.closest("[data-cap-row]");
+      if (!row) return;
+      var value = row.getAttribute("data-cap-row");
+      var list = caps[tier];
+      var idx = list.indexOf(value);
+      if (t.checked && idx < 0) list.push(value);
+      if (!t.checked && idx >= 0) list.splice(idx, 1);
+      renderCapEffect();
+      renderCapState();
+      return;
+    }
+  });
+
+  $("accessSearch").addEventListener("input", function(){
+    accessQuery = this.value || "";
+    renderMatrix();
+  });
+  $("projectAccessWrap").addEventListener("scroll", syncFade);
+  window.addEventListener("resize", syncFade);
+
+  /* ===== 初始化 ===== */
+  /* 支持 ?theme=dark&identity=member&filter=except，便于演示态截图与分享 */
+  var protoParams = new URLSearchParams(location.search);
+  var pTheme = protoParams.get("theme");
+  if (pTheme === "dark" || pTheme === "light"){
+    document.documentElement.setAttribute("data-theme", pTheme);
+  } else {
+    try {
+      var savedTheme = localStorage.getItem("hg-proto-theme");
+      if (savedTheme === "dark" || savedTheme === "light"){
+        document.documentElement.setAttribute("data-theme", savedTheme);
+      }
+    } catch (err) {}
+  }
+  var pIdentity = protoParams.get("identity");
+  if (pIdentity === "member" || pIdentity === "manager") identity = pIdentity;
+  var pFilter = protoParams.get("filter");
+  if (pFilter === "except") accessFilter = "except";
+  syncThemeButtons();
+  syncIdentity();
+})();
+</script>
+</body>
+</html>

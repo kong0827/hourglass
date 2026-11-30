@@ -778,6 +778,11 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .perm-mark.yes{background:var(--success-soft);color:var(--success-fg);}
 .perm-mark.no{background:transparent;color:var(--text-3);}
 .perm-note{margin:0;font-size:12px;line-height:1.6;color:var(--text-3);}
+/* 入口地图：能力 → 可改身份 → 所在位置（可跳转） */
+.where-matrix tbody th[scope="row"]{width:40%;}
+.where-matrix .where-cell{display:flex;align-items:center;gap:8px;min-width:0;}
+.where-matrix .where-cell > span{min-width:0;line-height:1.5;}
+.where-matrix .where-cell .link-btn{flex:0 0 auto;font-size:12px;}
 
 /* 成员行 */
 .member-list{display:flex;flex-direction:column;gap:6px;}

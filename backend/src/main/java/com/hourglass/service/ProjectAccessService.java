@@ -730,6 +730,26 @@ public class ProjectAccessService {
         return changed;
     }
 
+    /**
+     * 批量保存多位成员在同一组项目上的权限：整批一个事务，任一项失败全部回滚，
+     * 不会出现「前几位成员已改、后几位没改」的半保存状态。
+     *
+     * @return userId → (projectId → 变化后的有效权限)，只含实际发生变化的成员与单元格
+     */
+    @Transactional
+    public Map<String, Map<String, String>> batchSaveMemberGrants(String workspaceId,
+                                                                 List<WorkspaceMember> targets,
+                                                                 Map<String, String> wanted) {
+        Map<String, Map<String, String>> changed = new LinkedHashMap<String, Map<String, String>>();
+        for (WorkspaceMember target : targets) {
+            Map<String, String> memberChanges = saveMemberGrants(workspaceId, target, wanted);
+            if (!memberChanges.isEmpty()) {
+                changed.put(target.getUserId(), memberChanges);
+            }
+        }
+        return changed;
+    }
+
     private void upsertGrant(String workspaceId, String userId, String projectId, String access) {
         ProjectMember pm = new ProjectMember();
         pm.setWorkspaceId(workspaceId);

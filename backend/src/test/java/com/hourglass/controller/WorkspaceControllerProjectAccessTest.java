@@ -64,7 +64,8 @@ class WorkspaceControllerProjectAccessTest {
                         projectAccessService, projectMemberRoleService,
                         requirementMapper, activityService, notificationEvents, auditService,
                         mock(com.hourglass.service.ReleaseAccessScopeService.class),
-                        mock(com.hourglass.service.BugCloseAccessScopeService.class)))
+                        mock(com.hourglass.service.BugCloseAccessScopeService.class),
+                        mock(com.hourglass.service.AccessPolicyService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         LoginUser user = new LoginUser("U1", "u1", "x", "我", "user");

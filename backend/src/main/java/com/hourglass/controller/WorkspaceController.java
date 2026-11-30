@@ -7,6 +7,7 @@ import com.hourglass.dto.AccessPolicyDto;
 import com.hourglass.dto.MemberAddRequest;
 import com.hourglass.dto.MemberCandidate;
 import com.hourglass.dto.MemberCompanyRequest;
+import com.hourglass.dto.MemberDepartmentRequest;
 import com.hourglass.dto.MemberJobTitleRequest;
 import com.hourglass.dto.MemberLabelOptions;
 import com.hourglass.dto.ProjectMemberRoleBatchRequest;
@@ -18,6 +19,7 @@ import com.hourglass.dto.WorkspaceCreateRequest;
 import com.hourglass.dto.WorkspaceUpdateRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.ProjectMember;
+import com.hourglass.entity.ProjectMemberRole;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
@@ -45,8 +47,10 @@ import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 空间：个人空间 + 共享空间。成员通过邀请链接加入（对方确认）；按登录名直接加人仅平台管理员可用。
@@ -230,6 +234,64 @@ public class WorkspaceController {
                                                @RequestBody(required = false) MemberJobTitleRequest req) {
         workspaceService.updateMemberJobTitle(CurrentUser.id(), id, userId, req == null ? null : req.getJobTitle());
         return ApiResult.ok();
+    }
+
+    /** 标注成员部门（空间主/管理员）或修改本人部门（非查看者）：只写展示字段，不改变任何权限 */
+    @PutMapping("/api/workspaces/{id}/members/{userId}/department")
+    public ApiResult<Void> updateMemberDepartment(@PathVariable String id, @PathVariable String userId,
+                                                  @RequestBody(required = false) MemberDepartmentRequest req) {
+        workspaceService.updateMemberDepartment(CurrentUser.id(), id, userId,
+                req == null ? null : req.getDepartment());
+        return ApiResult.ok();
+    }
+
+    /** 批量设置部门：整批一个事务；逐人留痕由业务事务内写入 */
+    @PutMapping("/api/workspaces/{id}/members/batch-department")
+    public ApiResult<Map<String, Object>> batchUpdateMemberDepartment(@PathVariable String id,
+                                                                     @RequestBody MemberBatchDepartmentRequest req) {
+        String me = CurrentUser.id();
+        workspaceService.requireMember(me, id);
+        if (req == null) throw AppException.badRequest("请提交部门");
+        List<String> updated = workspaceService.batchUpdateMemberDepartment(me, id,
+                req.getUserIds(), req.getDepartment());
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("updated", updated.size());
+        return ApiResult.ok(result);
+    }
+
+    /** 批量调整空间角色：整批一个事务，规则与单人一致；只对角色实际变化的成员发通知 */
+    @PutMapping("/api/workspaces/{id}/members/batch-role")
+    public ApiResult<Map<String, Object>> batchUpdateMemberRole(@PathVariable String id,
+                                                                @RequestBody MemberBatchRoleRequest req,
+                                                                HttpServletRequest request) {
+        String me = CurrentUser.id();
+        Workspace ws = workspaceService.requireMember(me, id);
+        String role = req == null ? null : req.getRole();
+        List<String> changed = workspaceService.batchUpdateMemberRole(me, id,
+                req == null ? null : req.getUserIds(), role);
+        if (!changed.isEmpty()) {
+            List<String> names = new ArrayList<String>();
+            for (String uid : changed) names.add(memberName(me, id, uid));
+            audit.recordCurrent(id, "role_change", "member", "batch", "批量", true,
+                    "批量调整 " + changed.size() + " 位成员的空间角色为「" + roleLabel(role) + "」："
+                            + String.join("、", names) + "（空间「" + ws.getName() + "」）", request);
+            for (String uid : changed) {
+                if (me.equals(uid)) continue;
+                notificationEvents.notifySystem(uid, id, NotificationEventService.MEMBER_ROLE,
+                        "空间角色已调整：「" + ws.getName() + "」",
+                        "你在空间「" + ws.getName() + "」中的角色已调整为「" + roleLabel(role) + "」",
+                        null, "workspace", id);
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("changed", changed.size());
+        return ApiResult.ok(result);
+    }
+
+    /** 设置页成员表的「项目角色」汇总：按项目可见性过滤后返回 */
+    @GetMapping("/api/workspaces/{id}/member-roles")
+    public ApiResult<List<ProjectMemberRole>> memberProjectRoles(@PathVariable String id) {
+        return ApiResult.ok(workspaceService.memberProjectRoles(CurrentUser.id(), id));
     }
 
     @GetMapping("/api/workspaces/{id}/member-label-options")
@@ -512,6 +574,98 @@ public class WorkspaceController {
         return ApiResult.ok();
     }
 
+    /**
+     * 批量保存多位成员在同一组项目上的权限（批量条「分配项目」）：
+     * 整批一个事务；只对实际变化的成员记一条汇总日志并各自通知。
+     * 空间主/管理员天然全量、查看者全局只读，这两类成员不在可配置范围，提交时跳过。
+     */
+    @PutMapping("/api/workspaces/{id}/members/batch-project-access")
+    public ApiResult<Map<String, Object>> batchSaveMemberProjectAccess(@PathVariable String id,
+                                                                       @RequestBody MemberBatchGrantsRequest req,
+                                                                       HttpServletRequest request) {
+        String me = CurrentUser.id();
+        Workspace ws = workspaceService.requireMember(me, id);
+        projectAccessService.requireManage(id, me);
+        requireSharedWorkspace(ws, "项目可见范围");
+        if (req == null || req.getUserIds() == null || req.getGrants() == null) {
+            throw AppException.badRequest("请提交成员与项目权限");
+        }
+        Set<String> userIds = new LinkedHashSet<String>();
+        for (String raw : req.getUserIds()) {
+            String uid = raw == null ? null : raw.trim();
+            if (uid != null && !uid.isEmpty()) userIds.add(uid);
+        }
+        if (userIds.isEmpty()) throw AppException.badRequest("请选择成员");
+        if (userIds.size() > 100) throw AppException.badRequest("一次最多批量操作 100 位成员");
+
+        Map<String, String> wanted = new LinkedHashMap<String, String>();
+        Map<String, Requirement> projects = new LinkedHashMap<String, Requirement>();
+        for (MemberGrant item : req.getGrants()) {
+            if (item == null) continue;
+            String projectId = item.getProjectId() == null ? null : item.getProjectId().trim();
+            if (projectId == null || projectId.isEmpty()) continue;
+            String value = ProjectAccessService.normalizeAccess(item.getAccess());
+            if (!value.isEmpty()
+                    && !ProjectAccessService.ACCESS_NONE.equals(value)
+                    && !ProjectAccessService.ACCESS_READ.equals(value)
+                    && !ProjectAccessService.ACCESS_WRITE.equals(value)
+                    && !ProjectAccessService.ACCESS_TEST.equals(value)) {
+                throw AppException.badRequest("项目权限只能是可参与 / 可测试 / 只读 / 不可见");
+            }
+            Requirement project = requirementMapper.selectById(projectId);
+            if (project == null || !id.equals(project.getWorkspaceId())) {
+                throw AppException.notFound("项目不存在或不属于当前空间：" + projectId);
+            }
+            wanted.put(projectId, value);
+            projects.put(projectId, project);
+        }
+        if (wanted.isEmpty()) throw AppException.badRequest("请选择项目");
+
+        List<WorkspaceMember> targets = new ArrayList<WorkspaceMember>();
+        Map<String, WorkspaceMember> byId = new LinkedHashMap<String, WorkspaceMember>();
+        for (WorkspaceMember m : workspaceService.members(me, id)) {
+            byId.put(m.getUserId(), m);
+        }
+        for (String uid : userIds) {
+            WorkspaceMember target = byId.get(uid);
+            if (target == null) throw AppException.notFound("成员不存在：" + uid);
+            if (!ProjectAccessService.ROLE_MEMBER.equals(target.getRole())) continue;
+            targets.add(target);
+        }
+
+        Map<String, Map<String, String>> allChanges =
+                projectAccessService.batchSaveMemberGrants(id, targets, wanted);
+        for (Map.Entry<String, Map<String, String>> entry : allChanges.entrySet()) {
+            WorkspaceMember target = byId.get(entry.getKey());
+            String name = target == null || target.getDisplayName() == null ? entry.getKey() : target.getDisplayName();
+            List<String> changes = new ArrayList<String>();
+            for (Map.Entry<String, String> cell : entry.getValue().entrySet()) {
+                changes.add(projects.get(cell.getKey()).getName() + "→" + accessLabel(cell.getValue()));
+            }
+            String summary = String.join("、", changes);
+            activityService.logConfig(id, me, "调整成员「" + name + "」的项目权限：" + summary);
+            if (!me.equals(entry.getKey())) {
+                notificationEvents.notifySystem(entry.getKey(), id, NotificationEventService.PROJECT_ACCESS,
+                        "项目可见范围已调整（" + changes.size() + " 个项目）",
+                        "你在空间「" + ws.getName() + "」中的项目权限已调整：" + summary,
+                        null, "member", entry.getKey());
+            }
+        }
+        if (!allChanges.isEmpty()) {
+            List<String> names = new ArrayList<String>();
+            for (String uid : allChanges.keySet()) {
+                WorkspaceMember target = byId.get(uid);
+                names.add(target == null || target.getDisplayName() == null ? uid : target.getDisplayName());
+            }
+            audit.recordCurrent(id, "role_change", "member", "batch", "批量", true,
+                    "批量调整 " + allChanges.size() + " 位成员的项目权限：" + String.join("、", names)
+                            + "（空间「" + ws.getName() + "」）", request);
+        }
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("changed", allChanges.size());
+        return ApiResult.ok(result);
+    }
+
     /** 审计展示名：取不到（已移出 / 查询失败）时回落到 userId，审计本身不能因此失败 */
     private String memberName(String me, String workspaceId, String userId) {
         try {
@@ -645,6 +799,72 @@ public class WorkspaceController {
 
         public void setAccess(String access) {
             this.access = access;
+        }
+    }
+
+    /** 批量条「设置部门」：同一次提交写入同一部门 */
+    public static class MemberBatchDepartmentRequest {
+        private List<String> userIds;
+        private String department;
+
+        public List<String> getUserIds() {
+            return userIds;
+        }
+
+        public void setUserIds(List<String> userIds) {
+            this.userIds = userIds;
+        }
+
+        public String getDepartment() {
+            return department;
+        }
+
+        public void setDepartment(String department) {
+            this.department = department;
+        }
+    }
+
+    /** 批量条「空间角色」：同一次提交写入同一角色 */
+    public static class MemberBatchRoleRequest {
+        private List<String> userIds;
+        private String role;
+
+        public List<String> getUserIds() {
+            return userIds;
+        }
+
+        public void setUserIds(List<String> userIds) {
+            this.userIds = userIds;
+        }
+
+        public String getRole() {
+            return role;
+        }
+
+        public void setRole(String role) {
+            this.role = role;
+        }
+    }
+
+    /** 批量条「分配项目」：一组成员 × 一组项目，同一提交值 */
+    public static class MemberBatchGrantsRequest {
+        private List<String> userIds;
+        private List<MemberGrant> grants;
+
+        public List<String> getUserIds() {
+            return userIds;
+        }
+
+        public void setUserIds(List<String> userIds) {
+            this.userIds = userIds;
+        }
+
+        public List<MemberGrant> getGrants() {
+            return grants;
+        }
+
+        public void setGrants(List<MemberGrant> grants) {
+            this.grants = grants;
         }
     }
 }

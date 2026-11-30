@@ -40,6 +40,9 @@ public interface WorkspaceMemberMapper {
     int updateJobTitle(@Param("workspaceId") String workspaceId,
                        @Param("userId") String userId, @Param("jobTitle") String jobTitle);
 
+    int updateDepartment(@Param("workspaceId") String workspaceId,
+                         @Param("userId") String userId, @Param("department") String department);
+
     int delete(@Param("workspaceId") String workspaceId, @Param("userId") String userId);
 
     int deleteAllByWorkspace(@Param("workspaceId") String workspaceId);

@@ -1,0 +1,1126 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 设置 / 成员与角色 · 部门与批量编辑（2026-11-30）</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-inverse:#FFFFFF;
+  --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success-fg:#067647; --warning-fg:#B54708; --warning-soft:#FFFAEB; --warning-border:#FEDF89;
+  --danger-fg:#B42318; --danger-soft:#FEF3F2; --danger-border:#FDA29B;
+  --info-fg:#175CD3; --info-soft:#EFF8FF; --info-border:#B2DDFF;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05); --shadow-md:0 4px 10px -2px rgba(16,24,40,.08);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10); --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-inverse:#0D1219;
+  --primary:#4C8DFF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success-fg:#75E0A7; --warning-fg:#FEC84B; --warning-soft:#2A2110; --warning-border:#5C4A1E;
+  --danger-fg:#FDA29B; --danger-soft:#2B1615; --danger-border:#5C2A26;
+  --info-fg:#84CAFF; --info-soft:#10202F; --info-border:#1F4468;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4); --shadow-md:0 4px 10px -2px rgba(0,0,0,.5);
+  --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55); --shadow-xl:0 24px 48px -12px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;}
+input,select{font:inherit;}
+.tiny{font-size:11px;color:var(--text-3);}
+.spacer{flex:1 1 auto;}
+.link-btn{border:0;background:none;padding:0;color:var(--primary-fg);font-size:12px;cursor:pointer;}
+.link-btn:hover{text-decoration:underline;}
+.btn{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-2);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{filter:brightness(.96);}
+.btn.sm{height:28px;padding:0 10px;}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-2);}
+.btn.ghost:hover{background:var(--surface-hover);border-color:transparent;color:var(--text);}
+.btn.danger{color:var(--danger-fg);border-color:var(--danger-border);}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:var(--r-pill);font-size:11px;line-height:1;white-space:nowrap;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3);}
+.tag-warning{background:var(--warning-soft);color:var(--warning-fg);}
+.tag-info{background:var(--info-soft);color:var(--info-fg);}
+.foot-note{padding:14px;text-align:center;font-size:12px;color:var(--text-3);}
+
+/* 外壳 */
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:12px;height:46px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px;}
+.brand-mark{display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface-sunken);font-size:12px;color:var(--text-2);}
+.ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--primary);}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;}
+.seg{display:inline-flex;gap:1px;height:28px;padding:2px;border-radius:7px;background:var(--surface-sunken);}
+.seg button{height:24px;padding:0 9px;border:0;border-radius:5px;background:transparent;color:var(--text-3);font-size:12px;cursor:pointer;white-space:nowrap;}
+.seg button:hover{color:var(--text);}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+.avatar{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;}
+.shell{display:grid;grid-template-columns:216px minmax(0,1fr);min-height:calc(100vh - 46px);}
+.sidenav{padding:12px 10px;border-right:1px solid var(--border);background:var(--surface);}
+.sidenav .grp{margin:10px 8px 4px;font-size:11px;color:var(--text-3);letter-spacing:.04em;}
+.nav-item{display:flex;align-items:center;gap:8px;width:100%;height:32px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12.5px;text-align:left;cursor:pointer;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.nav-dot{width:14px;height:14px;border-radius:4px;border:1.5px solid currentColor;opacity:.55;flex:0 0 auto;}
+.content{padding:16px 20px 32px;min-width:0;}
+.proto-banner{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px;padding:7px 10px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);font-size:12px;line-height:18px;color:var(--text-3);}
+
+/* 设置布局 */
+.set-layout{display:grid;grid-template-columns:180px minmax(0,1fr);gap:24px;align-items:start;}
+.set-tabs{display:flex;flex-direction:column;gap:1px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;position:sticky;top:62px;}
+.set-tab{height:32px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12px;font-weight:500;text-align:left;cursor:pointer;}
+.set-tab:hover{background:var(--surface-hover);color:var(--text);}
+.set-tab.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.set-panels{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px;min-width:0;}
+.set-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin:-14px -16px 10px;padding:6px 12px;border-bottom:1px solid var(--border);}
+.tf-search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;width:200px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-3);}
+.tf-search svg{width:13px;height:13px;flex:0 0 auto;}
+.tf-search input{flex:1 1 auto;min-width:0;height:26px;border:0;background:transparent;padding:0;font-size:12px;color:var(--text);outline:none;}
+.tf-search:focus-within{border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.tf-search input::-webkit-search-cancel-button{display:none;}
+.mini-select{height:28px;padding:0 24px 0 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-2);font-size:12px;appearance:none;-webkit-appearance:none;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 6px center;background-size:10px;}
+.mini-select:focus{outline:none;border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.set-legend{font-size:11.5px;line-height:17px;color:var(--text-3);margin:0 0 8px;}
+.btn-guide{height:26px;padding:0 9px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text-2);font-size:11.5px;cursor:pointer;}
+.btn-guide:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+
+/* 批量操作条 */
+.bulkbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin:0 0 8px;padding:7px 10px;
+  border:1px solid var(--primary-border);border-radius:8px;background:var(--primary-soft);}
+.bulkbar[hidden]{display:none;}
+.bulkbar .cnt{font-size:12px;font-weight:650;color:var(--primary-fg);}
+.bulkbar .hint{font-size:11px;color:var(--text-3);}
+.bulkbar .btn{background:var(--surface);}
+
+/* 成员表 */
+.roster-wrap{overflow:auto;border:1px solid var(--border);border-radius:var(--r-lg);}
+.roster{width:100%;min-width:920px;border-collapse:collapse;font-size:13px;table-layout:fixed;}
+.roster th{height:34px;padding:0 8px;background:var(--tbl-head);border-bottom:1px solid var(--border);color:var(--text-3);font-size:11px;font-weight:550;text-align:left;white-space:nowrap;}
+.roster td{padding:8px;border-bottom:1px solid var(--border);vertical-align:middle;}
+.roster tbody tr:hover{background:var(--surface-hover);}
+.roster tbody tr.is-selected{background:var(--primary-soft);}
+.roster tbody tr:last-child td{border-bottom:none;}
+.col-check{width:34px;text-align:center;}
+.col-member{width:186px;}
+.col-org{width:176px;}
+.col-role{width:104px;}
+.col-access{width:182px;}
+.col-title{width:164px;}
+.col-acts{width:76px;text-align:right;}
+input[type="checkbox"].row-check{width:15px;height:15px;accent-color:var(--primary);cursor:pointer;}
+.mi{display:flex;align-items:center;gap:8px;min-width:0;}
+.av{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--surface-sunken);color:var(--text-2);font-size:11px;font-weight:700;flex:0 0 auto;}
+.mi .nm{display:flex;flex-direction:column;min-width:0;line-height:1.35;}
+.mi .nm b{font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mi .nm span{font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.org-cell{display:flex;flex-direction:column;gap:3px;min-width:0;align-items:flex-start;}
+.org-chip{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:20px;padding:0 8px;border:1px solid var(--border);border-radius:999px;
+  background:var(--surface);color:var(--text-2);font-size:11px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.org-chip .pencil{width:10px;height:10px;opacity:0;transition:opacity .12s;flex:0 0 auto;}
+.org-chip.editable{cursor:pointer;}
+.org-chip.editable:hover{border-color:var(--primary-border);color:var(--primary-fg);background:var(--primary-soft);}
+.org-chip.editable:hover .pencil{opacity:1;}
+.org-chip.empty{color:var(--text-3);border-style:dashed;}
+.org-company{font-size:11px;color:var(--text-3);}
+.dept-input{width:100%;height:24px;min-height:24px;align-self:flex-start;padding:0 7px;border:1px solid var(--primary-border);border-radius:6px;background:var(--surface);font-size:12px;color:var(--text);outline:none;box-shadow:0 0 0 3px var(--primary-soft);}
+.role-select{height:26px;padding:0 22px 0 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--text-2);font-size:12px;cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 4px center;background-size:10px;}
+.role-select:hover{background-color:var(--surface-hover);}
+.role-select:focus{outline:none;border-color:var(--primary-border);background-color:var(--surface);}
+.role-select:disabled{cursor:not-allowed;color:var(--text-3);background-image:none;}
+.access-cellbtn{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 5px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer;font-size:11px;color:var(--text-2);text-align:left;}
+.access-cellbtn:hover{background:var(--surface-hover);border-color:var(--border);}
+.access-cellbtn .chev{width:9px;height:9px;color:var(--text-3);flex:0 0 auto;}
+.access-cellbtn .muted{font-size:11.5px;color:var(--text-3);}
+.chips{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap;}
+.chip{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;white-space:nowrap;}
+.chip.c-test{background:var(--info-soft);color:var(--info-fg);}
+.chip.c-read{background:var(--warning-soft);color:var(--warning-fg);}
+.chip.c-none{background:var(--surface-sunken);color:var(--text-3);}
+.chip.c-write{background:var(--primary-soft);color:var(--primary-fg);}
+.title-cellbtn{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 5px;border:1px solid transparent;border-radius:6px;background:none;cursor:pointer;font-size:11.5px;color:var(--text-2);text-align:left;}
+.title-cellbtn:hover{background:var(--surface-hover);border-color:var(--border);}
+.title-cellbtn .inherit{color:var(--text-3);}
+.title-cellbtn .chev{width:9px;height:9px;color:var(--text-3);flex:0 0 auto;}
+.btn-rowdel{height:24px;padding:0 7px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text-3);font-size:11.5px;cursor:pointer;}
+.btn-rowdel:hover{background:var(--danger-soft);color:var(--danger-fg);border-color:var(--danger-border);}
+.btn-rowdel:disabled{opacity:.4;cursor:not-allowed;}
+.set-tablefoot{display:flex;align-items:center;gap:8px;margin-top:8px;}
+
+/* 项目权限浮层 */
+.pop{position:fixed;z-index:220;width:340px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-xl);}
+.pop[hidden]{display:none;}
+.pop-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
+.pop-head b{font-size:12.5px;font-weight:650;}
+.pop-close{margin-left:auto;width:22px;height:22px;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer;display:grid;place-items:center;}
+.pop-close:hover{background:var(--surface-hover);color:var(--text);}
+.pop-hint{margin:8px 12px 0;font-size:11px;line-height:16px;color:var(--text-3);}
+.pop-list{max-height:min(52vh,360px);overflow:auto;padding:6px 8px;}
+.pop-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:3px 4px;border-radius:6px;}
+.pop-row:hover{background:var(--surface-hover);}
+.pop-row .pname{flex:1 1 auto;min-width:0;font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pop-row select{width:104px;height:26px;padding:0 22px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
+.pop-row select:focus{outline:none;border-color:var(--primary-border);}
+.pop-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);}
+
+/* 弹层（批量设置） */
+.scrim{position:fixed;inset:0;z-index:240;background:rgba(16,24,40,.38);display:flex;align-items:center;justify-content:center;padding:24px;}
+.scrim[hidden]{display:none;}
+.sheet{width:min(94vw,680px);max-height:min(88vh,760px);display:flex;flex-direction:column;background:var(--surface);border-radius:12px;box-shadow:var(--shadow-xl);overflow:hidden;}
+.sheet.wide{width:min(94vw,820px);}
+.sheet-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);}
+.sheet-head h3{margin:0;font-size:14px;font-weight:650;}
+.sheet-head .sub{font-size:11.5px;color:var(--text-3);}
+.sheet-x{margin-left:auto;width:26px;height:26px;border:0;border-radius:7px;background:none;color:var(--text-3);cursor:pointer;display:grid;place-items:center;}
+.sheet-x:hover{background:var(--surface-hover);color:var(--text);}
+.sheet-body{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px;}
+.sheet-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--border);}
+.field{display:flex;flex-direction:column;gap:6px;}
+.field label{font-size:12px;font-weight:600;color:var(--text-2);}
+.field .hint{font-size:11px;line-height:16px;color:var(--text-3);}
+.field input[type="text"]{height:32px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px;color:var(--text);outline:none;}
+.field input[type="text"]:focus{border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.field select{height:32px;padding:0 26px 0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:13px;color:var(--text);cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 8px center;background-size:10px;}
+.field select:focus{outline:none;border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.warn-note{padding:8px 10px;border:1px solid var(--warning-border);border-radius:7px;background:var(--warning-soft);font-size:12px;line-height:17px;color:var(--warning-fg);}
+.sec-label{font-size:11px;font-weight:650;letter-spacing:.04em;color:var(--text-3);}
+.tag-picker{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-height:32px;padding:4px 6px;border:1px solid var(--border);border-radius:7px;background:var(--surface);}
+.tag-picker:focus-within{border-color:var(--primary-border);box-shadow:0 0 0 3px var(--primary-soft);}
+.tag-picker input{flex:1 1 90px;min-width:80px;height:22px;border:0;background:transparent;padding:0 4px;font-size:12px;color:var(--text);outline:none;}
+.picked-tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 4px 0 7px;border-radius:999px;background:var(--surface-sunken);color:var(--text-2);font-size:11px;}
+.picked-tag button{border:0;background:none;padding:0;color:var(--text-3);cursor:pointer;font-size:12px;line-height:1;}
+.picked-tag button:hover{color:var(--danger-fg);}
+
+/* 批量分配项目矩阵 */
+.bulk-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;}
+.bulk-tbl th,.bulk-tbl td{padding:6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}
+.bulk-tbl th{background:var(--tbl-head);font-size:11px;font-weight:550;color:var(--text-3);white-space:nowrap;}
+.bulk-tbl th .col-quick{display:block;margin-top:3px;}
+.bulk-tbl .mname{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bulk-tbl select{width:100%;height:26px;padding:0 20px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
+.bulk-tbl select:focus{outline:none;border-color:var(--primary-border);}
+.bulk-tbl .col-quick select{height:24px;font-size:11px;color:var(--text-3);}
+.bulk-tbl-wrap{overflow:auto;border:1px solid var(--border);border-radius:8px;}
+
+.toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(8px);z-index:300;max-width:min(90vw,460px);
+  padding:9px 14px;border-radius:999px;background:var(--text);color:var(--text-inverse);font-size:12px;opacity:0;pointer-events:none;
+  transition:opacity .16s,transform .16s;box-shadow:var(--shadow-lg);}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+@media (max-width:1359px){
+  .col-org{width:150px;}
+  .col-title{width:140px;}
+}
+@media (max-width:1279px){
+  .set-layout{grid-template-columns:1fr;gap:12px;}
+  .set-tabs{position:static;flex-direction:row;flex-wrap:wrap;gap:6px;padding:6px;}
+  .set-tab{flex:0 0 auto;height:30px;border-radius:999px;background:var(--surface-sunken);text-align:center;}
+  .set-tab.on{background:var(--primary-soft);}
+  .shell{grid-template-columns:1fr;}
+  .sidenav{display:none;}
+}
+@media (max-width:900px){.content{padding:12px;}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h10M5 18h10M6 2c0 4 8 4 8 8s-8 4-8 8M14 2c0 4-8 4-8 8s8 4 8 8"/></svg>
+    </span>
+    沙漏
+  </span>
+  <span class="ws-pill"><i aria-hidden="true"></i>沙漏平台空间</span>
+  <div class="topbar-right">
+    <span class="tiny">演示身份</span>
+    <div class="seg" role="group" aria-label="演示身份">
+      <button type="button" data-identity="manager" aria-pressed="true">空间主 / 管理员</button>
+      <button type="button" data-identity="member" aria-pressed="false">普通成员</button>
+    </div>
+    <span class="tiny">主题</span>
+    <div class="seg" role="group" aria-label="主题">
+      <button type="button" data-theme-set="light" aria-pressed="true">浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">深色</button>
+    </div>
+    <span class="avatar" title="孔祥劲 · 空间主">孔</span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" aria-label="主导航">
+    <div class="grp">工作</div>
+    <button class="nav-item" type="button" data-nav="工作台"><span class="nav-dot" aria-hidden="true"></span>工作台</button>
+    <button class="nav-item" type="button" data-nav="需求池"><span class="nav-dot" aria-hidden="true"></span>需求池</button>
+    <button class="nav-item" type="button" data-nav="工作项"><span class="nav-dot" aria-hidden="true"></span>工作项</button>
+    <button class="nav-item" type="button" data-nav="测试"><span class="nav-dot" aria-hidden="true"></span>测试</button>
+    <button class="nav-item" type="button" data-nav="文档"><span class="nav-dot" aria-hidden="true"></span>文档</button>
+    <button class="nav-item" type="button" data-nav="版本与发布"><span class="nav-dot" aria-hidden="true"></span>版本与发布</button>
+    <div class="grp">空间</div>
+    <button class="nav-item on" type="button" data-nav="设置"><span class="nav-dot" aria-hidden="true"></span>设置</button>
+  </nav>
+
+  <main class="content">
+    <p class="proto-banner">
+      <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" style="margin-top:2px"><circle cx="10" cy="10" r="7.2"/><path d="M10 6.4v4.2M10 13.6h.01"/></svg>
+      <span>交互原型 · 成员与角色。设计原则：<b>常见信息就地改</b>（部门、空间角色、项目权限、项目角色都不再逐个开抽屉）；<b>重复操作批量提交</b>（勾选后一次改完）；无权限时统一只读并说明。部门为可选展示标签，不影响任何权限。</span>
+    </p>
+
+    <div class="set-layout">
+      <div class="set-tabs" role="tablist" aria-label="设置分区">
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="space">空间</button>
+        <button class="set-tab on" type="button" role="tab" aria-selected="true" data-set-tab="members">成员与角色</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="visibility">项目可见范围</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="workflow">工作流</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="integration">通知与集成</button>
+        <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="data">数据与审计</button>
+      </div>
+
+      <div class="set-panels">
+        <div class="panel" id="paneMembers">
+          <div class="set-toolbar" role="toolbar" aria-label="成员筛选">
+            <div class="tf-search">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
+              <input id="memSearch" type="search" placeholder="搜索姓名、部门或 @登录名" autocomplete="off" aria-label="搜索成员" />
+            </div>
+            <select id="memDeptFilter" class="mini-select" aria-label="按部门筛选"></select>
+            <select id="memRoleFilter" class="mini-select" aria-label="按空间角色筛选">
+              <option value="">全部角色</option>
+              <option value="owner">空间主</option>
+              <option value="admin">管理员</option>
+              <option value="member">成员</option>
+              <option value="viewer">查看者</option>
+            </select>
+            <select id="memScopeFilter" class="mini-select" aria-label="按可见范围筛选">
+              <option value="">全部可见范围</option>
+              <option value="except">有可见范围例外</option>
+              <option value="assigned">按项目分配</option>
+            </select>
+            <span class="spacer"></span>
+            <span class="tiny" id="memFilterCount"></span>
+            <button class="btn-guide" type="button" id="btnRoleGuide">角色权限说明</button>
+          </div>
+
+          <p class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；最后一名空间主不可降级或移出。点击成员行内的部门、角色、项目权限、项目角色即可就地修改。</p>
+          <p class="set-legend" id="identityHint" hidden style="color:var(--warning-fg)">当前以普通成员身份预览：成员清单只读 —— 部门、空间角色、项目权限与项目角色均不可调整，仅空间主 / 管理员可编辑。</p>
+
+          <div class="bulkbar" id="bulkBar" hidden>
+            <span class="cnt" id="bulkCount">已选 0 人</span>
+            <button class="btn sm" type="button" data-bulk="dept">设置部门</button>
+            <button class="btn sm" type="button" data-bulk="role">空间角色</button>
+            <button class="btn sm" type="button" data-bulk="projects">分配项目</button>
+            <button class="btn sm" type="button" data-bulk="title">项目角色</button>
+            <span class="spacer"></span>
+            <button class="btn sm danger" type="button" data-bulk="remove">移出空间</button>
+            <button class="link-btn" type="button" id="btnClearSel">取消选择</button>
+          </div>
+
+          <div class="roster-wrap">
+            <table class="roster">
+              <colgroup>
+                <col class="col-check" /><col class="col-member" /><col class="col-org" /><col class="col-role" />
+                <col class="col-access" /><col class="col-title" /><col class="col-acts" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="col-check"><input type="checkbox" id="checkAll" aria-label="全选当前列表" /></th>
+                  <th>成员</th>
+                  <th>部门 / 公司 <span class="tiny" style="font-weight:400">（均可选）</span></th>
+                  <th>空间角色</th>
+                  <th>项目权限 <span class="tiny" id="thAccessHint" style="font-weight:400">（点击调整）</span></th>
+                  <th>项目角色 <span class="tiny" id="thTitleHint" style="font-weight:400">（覆盖岗位）</span></th>
+                  <th class="col-acts">操作</th>
+                </tr>
+              </thead>
+              <tbody id="rosterBody"></tbody>
+            </table>
+          </div>
+          <div class="set-tablefoot">
+            <span class="tiny" id="memFoot">—</span>
+            <span class="spacer"></span>
+            <button class="btn sm" type="button" id="btnCopyInvite">复制邀请链接</button>
+          </div>
+        </div>
+
+        <div class="panel" id="panePlaceholder" hidden>
+          <div class="foot-note" style="padding:40px 16px"><b id="phTitle" style="display:block;font-size:14px;margin-bottom:6px">空间</b>本原型聚焦「成员与角色」；其它分区结构不变。</div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 项目权限浮层（单个成员就地编辑） -->
+<div class="pop" id="projPop" hidden role="dialog" aria-label="分配项目">
+  <div class="pop-head">
+    <b id="projPopTitle">分配项目</b>
+    <button class="pop-close" type="button" id="projPopClose" aria-label="关闭">✕</button>
+  </div>
+  <p class="pop-hint">改动逐项生效；「默认」表示按该成员的口径：可参与成员默认全部可参与，按项目分配的成员默认不可见。</p>
+  <div class="pop-list" id="projPopList"></div>
+  <div class="pop-foot">
+    <span class="tiny" id="projPopStat"></span>
+    <span class="spacer"></span>
+    <button class="link-btn" type="button" id="projPopReset">恢复默认</button>
+  </div>
+</div>
+
+<!-- 批量设置弹层 -->
+<div class="scrim" id="scrim" hidden>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="批量设置">
+    <div class="sheet-head">
+      <h3 id="sheetTitle">批量设置</h3>
+      <span class="sub" id="sheetSub"></span>
+      <button class="sheet-x" type="button" id="sheetX" aria-label="关闭">✕</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+    <div class="sheet-foot">
+      <span class="tiny" id="sheetFootHint"></span>
+      <span class="spacer"></span>
+      <button class="btn" type="button" id="sheetCancel">取消</button>
+      <button class="btn primary" type="button" id="sheetSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<datalist id="deptOptions"></datalist>
+<datalist id="titleOptions">
+  <option value="前端开发"></option><option value="后端开发"></option><option value="测试工程师"></option>
+  <option value="产品经理"></option><option value="项目经理"></option><option value="全栈工程师"></option>
+  <option value="UI 设计"></option><option value="数据开发"></option>
+</datalist>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ===== 演示数据 ===== */
+  var PROJECTS = [
+    { id:"p1", name:"沙漏平台" },
+    { id:"p2", name:"计财中台" },
+    { id:"p3", name:"移动端 App" },
+    { id:"p4", name:"数据看板" },
+    { id:"p5", name:"消息中心" }
+  ];
+  var DEPT_SUGGESTIONS = ["技术平台部","计财研发部","质量保障部","数据智能部"];
+  var MEMBERS = [
+    { userId:"u1", name:"孔祥劲", username:"kongxiangjin", role:"owner",  dept:"技术平台部", company:"东方证券", jobTitle:"项目总监",   mode:"all" },
+    { userId:"u2", name:"王敏",   username:"wangmin",       role:"admin",  dept:"技术平台部", company:"东方证券", jobTitle:"研发经理",   mode:"all" },
+    { userId:"u3", name:"周劲松", username:"zhoujinsong",   role:"member", dept:"计财研发部", company:"东方证券", jobTitle:"后端开发",   mode:"all" },
+    { userId:"u4", name:"朱天娴", username:"tianxian.zhu",  role:"member", dept:"质量保障部", company:"蓝海科技", jobTitle:"测试工程师", mode:"assigned" },
+    { userId:"u5", name:"潘萍妮", username:"pingni.pan",    role:"member", dept:"质量保障部", company:"蓝海科技", jobTitle:"测试工程师", mode:"assigned" },
+    { userId:"u6", name:"孙玉红", username:"sunyuhong",     role:"member", dept:"质量保障部", company:"蓝海科技", jobTitle:"测试工程师", mode:"assigned" },
+    { userId:"u7", name:"狄兴汪", username:"dixingwang",    role:"member", dept:"数据智能部", company:"星桥软件", jobTitle:"数据开发",   mode:"all" },
+    { userId:"u8", name:"蔡秀芬", username:"caixiufen",     role:"member", dept:"",           company:"星桥软件", jobTitle:"测试工程师", mode:"all" },
+    { userId:"u9", name:"李静",   username:"lijing",        role:"viewer", dept:"计财研发部", company:"东方证券", jobTitle:"",           mode:"all" }
+  ];
+  var GRANTS = {
+    u3: { p2:"test" },
+    u4: { p1:"test", p2:"read" },
+    u5: { p1:"test" },
+    u6: { p1:"test" },
+    u7: { p4:"read" }
+  };
+  var PROJECT_ROLES = {
+    u3: { p2:{ title:"后端开发", secondary:[] } },
+    u4: { p1:{ title:"测试工程师", secondary:["自动化"] }, p2:{ title:"测试工程师", secondary:[] } },
+    u5: { p1:{ title:"测试工程师", secondary:[] } },
+    u6: { p1:{ title:"测试工程师", secondary:[] } },
+    u7: { p4:{ title:"数据开发", secondary:[] } }
+  };
+
+  /* ===== 状态 ===== */
+  var identity = "manager";        /* manager | member */
+  var selected = {};
+  var filter = { q:"", dept:"", role:"", scope:"" };
+  var popUid = "";
+  var sheetState = null;
+  var toastTimer = null;
+
+  var ROLE_LABEL = { owner:"空间主", admin:"管理员", member:"成员", viewer:"查看者" };
+  var TIERS = [
+    { value:"write", label:"可参与" },
+    { value:"test",  label:"可测试" },
+    { value:"read",  label:"只读" },
+    { value:"none",  label:"不可见" }
+  ];
+
+  function $(id){ return document.getElementById(id); }
+  function esc(v){ return String(v == null ? "" : v).replace(/[&<>"]/g, function(ch){
+    return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[ch];
+  }); }
+  function toast(msg){
+    var el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2200);
+  }
+  function memberById(id){ return MEMBERS.filter(function(m){ return m.userId === id; })[0]; }
+  function projectById(id){ return PROJECTS.filter(function(p){ return p.id === id; })[0]; }
+  function isManager(){ return identity === "manager"; }
+  function isPrivileged(m){ return m.role === "owner" || m.role === "admin"; }
+  function ownerCount(){ return MEMBERS.filter(function(m){ return m.role === "owner"; }).length; }
+  function defaultFor(m){ return m.mode === "all" ? "write" : "none"; }
+  function effectiveGrant(m, pid){
+    var own = GRANTS[m.userId] || {};
+    return own[pid] || defaultFor(m);
+  }
+  function exceptionCount(m){
+    if (m.role !== "member") return 0;
+    return PROJECTS.filter(function(p){ return effectiveGrant(m, p.id) !== defaultFor(m); }).length;
+  }
+  function selectedIds(){
+    return Object.keys(selected).filter(function(id){ return selected[id]; });
+  }
+
+  /* ===== 过滤与统计 ===== */
+  function filteredRows(){
+    var q = filter.q.trim().toLowerCase();
+    return MEMBERS.filter(function(m){
+      var role = m.role || "member";
+      if (filter.dept && m.dept !== filter.dept) return false;
+      if (filter.role && role !== filter.role) return false;
+      if (filter.scope === "except"){
+        if (role !== "member") return false;
+        if (exceptionCount(m) <= 0) return false;
+      }
+      if (filter.scope === "assigned" && m.mode !== "assigned") return false;
+      if (!q) return true;
+      return [m.name, m.username, m.dept, m.company].some(function(v){
+        return (v || "").toLowerCase().indexOf(q) !== -1;
+      });
+    });
+  }
+  function syncDeptFilter(){
+    var sel = $("memDeptFilter");
+    var used = {};
+    MEMBERS.forEach(function(m){ if (m.dept) used[m.dept] = true; });
+    var list = Object.keys(used).sort();
+    var current = sel.value;
+    sel.innerHTML = '<option value="">全部部门</option>' + list.map(function(d){
+      return '<option value="' + esc(d) + '">' + esc(d) + '</option>';
+    }).join("");
+    if (list.indexOf(current) >= 0) sel.value = current;
+  }
+  function syncDeptOptions(){
+    var used = {};
+    DEPT_SUGGESTIONS.forEach(function(d){ used[d] = true; });
+    MEMBERS.forEach(function(m){ if (m.dept) used[m.dept] = true; });
+    $("deptOptions").innerHTML = Object.keys(used).sort().map(function(d){
+      return '<option value="' + esc(d) + '"></option>';
+    }).join("");
+  }
+
+  /* ===== 单元格渲染 ===== */
+  function accessChipsHTML(m){
+    if (isPrivileged(m)) return '<span class="muted">全部项目</span>';
+    if (m.role === "viewer") return '<span class="muted">全部项目 · 只读</span>';
+    var info = { read:0, test:0, none:0, write:0, assigned:m.mode === "assigned" };
+    PROJECTS.forEach(function(p){
+      var v = effectiveGrant(m, p.id);
+      if (info[v] != null) info[v]++;
+    });
+    var chips = [];
+    if (info.test) chips.push('<span class="chip c-test">可测试 ' + info.test + '</span>');
+    if (info.read) chips.push('<span class="chip c-read">只读 ' + info.read + '</span>');
+    if (info.none) chips.push('<span class="chip c-none">不可见 ' + info.none + '</span>');
+    if (info.assigned && info.write) chips.push('<span class="chip c-write">可参与 ' + info.write + '</span>');
+    if (!chips.length){
+      return '<span class="muted">' + (info.assigned ? "尚未分配项目" : "— 默认全部可参与") + '</span>' +
+        '<svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>';
+    }
+    return '<span class="chips">' + chips.join("") + '</span>' +
+      '<svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>';
+  }
+  function projectTitleSummary(m){
+    var map = PROJECT_ROLES[m.userId] || {};
+    var entries = Object.keys(map).filter(function(pid){ return map[pid] && map[pid].title; });
+    if (!entries.length){
+      return { text: m.jobTitle ? "继承岗位 · " + m.jobTitle : "未设置", inherit: true, secondary:0 };
+    }
+    var secondary = 0;
+    var first = "";
+    entries.forEach(function(pid, idx){
+      if (idx === 0) first = map[pid].title;
+      if (map[pid].secondary && map[pid].secondary.length) secondary++;
+    });
+    var text = entries.length === 1
+      ? first + " · " + projectById(entries[0]).name
+      : first + " 等 " + entries.length + " 个项目";
+    return { text: text, inherit: false, secondary: secondary };
+  }
+  function deptChipHTML(m){
+    var editable = isManager();
+    if (!m.dept){
+      return editable
+        ? '<button class="org-chip editable empty" type="button" data-edit-dept="' + esc(m.userId) + '" title="设置部门（可选）">+ 部门</button>'
+        : '<span class="org-chip empty">未设置部门</span>';
+    }
+    var pencil = '<svg class="pencil" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 3.5l4 4L7 17H3v-4L12.5 3.5z"/></svg>';
+    return editable
+      ? '<button class="org-chip editable" type="button" data-edit-dept="' + esc(m.userId) + '" title="点击修改部门">' + esc(m.dept) + pencil + '</button>'
+      : '<span class="org-chip">' + esc(m.dept) + '</span>';
+  }
+  function roleOptionsHTML(m){
+    var lastOwner = m.role === "owner" && ownerCount() <= 1;
+    return ["owner","admin","member","viewer"].map(function(r){
+      var disabled = lastOwner && r !== "owner";
+      return '<option value="' + r + '"' + (m.role === r ? " selected" : "") + (disabled ? " disabled" : "") + '>' + ROLE_LABEL[r] + '</option>';
+    }).join("");
+  }
+
+  function renderTable(){
+    var rows = filteredRows();
+    var owners = ownerCount();
+    var exceptions = MEMBERS.filter(function(m){ return m.role === "member" && exceptionCount(m) > 0; }).length;
+    $("memFilterCount").textContent = rows.length === MEMBERS.length ? "" : "筛选后 " + rows.length + " 人";
+    $("memFoot").textContent = "共 " + MEMBERS.length + " 名成员 · " + owners + " 名空间主 · " + exceptions + " 人存在可见范围例外 · 部门可选，不影响权限";
+    $("rosterBody").innerHTML = rows.length ? rows.map(function(m){
+      var lastOwner = m.role === "owner" && owners <= 1;
+      var roleCell = isManager() && !lastOwner
+        ? '<select class="role-select" data-member-role="' + esc(m.userId) + '" aria-label="空间角色">' + roleOptionsHTML(m) + '</select>'
+        : '<span class="tag ' + (m.role === "owner" ? "tag-primary" : "tag-ghost") + '" title="' + (lastOwner ? "最后一位空间主不可降级" : "空间角色") + '">' + ROLE_LABEL[m.role] + '</span>';
+      var accessCell = isManager() && !isPrivileged(m) && m.role !== "viewer"
+        ? '<button class="access-cellbtn" type="button" data-open-projects="' + esc(m.userId) + '" aria-haspopup="dialog">' + accessChipsHTML(m) + '</button>'
+        : '<button class="access-cellbtn" type="button" disabled style="cursor:default"' + (isManager() ? "" : ' title="仅空间主 / 管理员可调整成员的项目权限"') + '>' + accessChipsHTML(m) + '</button>';
+      var t = projectTitleSummary(m);
+      var titleCell = isManager() && !isPrivileged(m) && m.role !== "viewer"
+        ? '<button class="title-cellbtn" type="button" data-open-title="' + esc(m.userId) + '" aria-haspopup="dialog">' +
+            (t.inherit ? '<span class="inherit">' + esc(t.text) + '</span>' : esc(t.text)) +
+            (t.secondary ? ' <span class="tag tag-ghost">兼岗 ' + t.secondary + '</span>' : '') +
+            '<svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>' +
+          '</button>'
+        : '<span class="tiny"' + (isManager() ? "" : ' title="仅空间主 / 管理员可调整成员的项目角色"') + '>' + (isPrivileged(m) || m.role === "viewer" ? "—" : esc(t.text)) + '</span>';
+      var checked = selected[m.userId] ? " checked" : "";
+      return '<tr data-row="' + esc(m.userId) + '"' + (selected[m.userId] ? ' class="is-selected"' : '') + '>' +
+        '<td class="col-check"><input type="checkbox" class="row-check" data-check="' + esc(m.userId) + '"' + checked +
+          ' aria-label="选择 ' + esc(m.name) + '"' + (isManager() ? "" : " disabled") + ' /></td>' +
+        '<td><span class="mi"><span class="av">' + esc(m.name.slice(-1)) + '</span>' +
+          '<span class="nm"><b>' + esc(m.name) + '</b><span>@' + esc(m.username) + '</span></span></span></td>' +
+        '<td><span class="org-cell">' + deptChipHTML(m) + '<span class="org-company">' + esc(m.company || "—") + '</span></span></td>' +
+        '<td>' + roleCell + '</td>' +
+        '<td>' + accessCell + '</td>' +
+        '<td>' + titleCell + '</td>' +
+        '<td class="col-acts"><button class="btn-rowdel" type="button" data-remove="' + esc(m.userId) + '"' +
+          (lastOwner ? ' disabled title="最后一位空间主不可移出"' : (isManager() ? "" : " disabled")) + '>移除</button></td>' +
+      '</tr>';
+    }).join("") : '<tr><td colspan="7"><div class="foot-note">没有符合条件的成员。</div></td></tr>';
+
+    var ids = rows.map(function(m){ return m.userId; });
+    var checkedInView = ids.filter(function(id){ return selected[id]; }).length;
+    $("checkAll").checked = ids.length > 0 && checkedInView === ids.length;
+    $("checkAll").indeterminate = checkedInView > 0 && checkedInView < ids.length;
+    $("checkAll").disabled = !isManager();
+    renderBulkBar();
+    syncDeptFilter();
+    syncDeptOptions();
+    renderPopIfOpen();
+  }
+  function renderBulkBar(){
+    var ids = selectedIds();
+    var bar = $("bulkBar");
+    bar.hidden = ids.length === 0;
+    $("bulkCount").textContent = "已选 " + ids.length + " 人";
+    document.querySelectorAll("[data-bulk]").forEach(function(b){
+      b.disabled = !isManager() || ids.length === 0;
+    });
+  }
+
+  /* ===== 项目权限浮层 ===== */
+  function popStatText(m){
+    var exceptions = exceptionCount(m);
+    return "共 " + PROJECTS.length + " 个项目 · " + (exceptions ? exceptions + " 处为例外" : "均为默认口径");
+  }
+  function renderPopIfOpen(){
+    if (!popUid) return;
+    var m = memberById(popUid);
+    if (!m){ closePop(); return; }
+    $("projPopTitle").textContent = "分配项目 · " + m.name;
+    $("projPopStat").textContent = popStatText(m);
+    $("projPopList").innerHTML = PROJECTS.map(function(p){
+      var value = effectiveGrant(m, p.id);
+      var options = '<option value="default"' + (value === defaultFor(m) ? " selected" : "") + '>默认（' + TIER_LABEL(defaultFor(m)) + '）</option>' +
+        TIERS.map(function(t){ return '<option value="' + t.value + '"' + (t.value === value && value !== defaultFor(m) ? " selected" : "") + '>' + t.label + '</option>'; }).join("");
+      return '<div class="pop-row"><span class="pname" title="' + esc(p.name) + '">' + esc(p.name) + '</span>' +
+        '<select data-pop-project="' + esc(p.id) + '" aria-label="' + esc(m.name + " · " + p.name) + '">' + options + '</select></div>';
+    }).join("");
+    /* 默认口径下 select 选中「默认」：避免出现「默认」与具体档位同时选中，按生效值回显 */
+    document.querySelectorAll("#projPopList select").forEach(function(sel){
+      var m2 = memberById(popUid);
+      var pid = sel.getAttribute("data-pop-project");
+      var own = GRANTS[m2.userId] || {};
+      if (!own[pid]) sel.value = "default";
+    });
+  }
+  function TIER_LABEL(v){ return ({ write:"可参与", test:"可测试", read:"只读", none:"不可见" })[v] || v; }
+  function openPop(uid, anchorEl){
+    popUid = uid;
+    renderPopIfOpen();
+    var pop = $("projPop");
+    pop.hidden = false;
+    var r = anchorEl.getBoundingClientRect();
+    var width = 340, margin = 8;
+    var vw = window.innerWidth || document.documentElement.clientWidth || 1440;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 900;
+    var left = Math.min(Math.max(margin, r.left - 120), Math.max(margin, vw - width - margin));
+    var top = r.bottom + 6;
+    var popH = pop.offsetHeight || 320;
+    if (top + popH > vh - margin) top = Math.max(margin, r.top - popH - 6);
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+  }
+  function closePop(){ popUid = ""; $("projPop").hidden = true; }
+  function refreshAccessCell(uid){
+    var cell = document.querySelector('[data-open-projects="' + uid + '"]');
+    if (cell) cell.innerHTML = accessChipsHTML(memberById(uid));
+    var m = memberById(uid);
+    var footExceptions = MEMBERS.filter(function(x){ return x.role === "member" && exceptionCount(x) > 0; }).length;
+    $("memFoot").textContent = "共 " + MEMBERS.length + " 名成员 · " + ownerCount() + " 名空间主 · " + footExceptions + " 人存在可见范围例外 · 部门可选，不影响权限";
+  }
+
+  /* ===== 内联编辑部门 ===== */
+  function startDeptEdit(uid){
+    var m = memberById(uid);
+    var btn = document.querySelector('[data-edit-dept="' + uid + '"]');
+    if (!btn || !m) return;
+    var wrap = btn.parentNode;
+    var input = document.createElement("input");
+    input.className = "dept-input";
+    input.type = "text";
+    input.maxLength = 32;
+    input.setAttribute("list", "deptOptions");
+    input.placeholder = "部门";
+    input.title = "输入部门名称；回车保存、Esc 取消；清空后保存表示移除部门";
+    input.style.width = "160px";
+    input.style.flex = "none";
+    input.value = m.dept || "";
+    var done = false;
+    function finish(commit){
+      if (done) return;
+      done = true;
+      if (commit){
+        m.dept = (input.value || "").trim();
+        toast(m.dept ? "已设置 " + m.name + " 的部门：" + m.dept : "已清除 " + m.name + " 的部门");
+      }
+      renderTable();
+    }
+    input.addEventListener("keydown", function(e){
+      if (e.key === "Enter"){ e.preventDefault(); finish(true); }
+      else if (e.key === "Escape"){ e.preventDefault(); finish(false); }
+    });
+    input.addEventListener("blur", function(){ finish(true); });
+    wrap.replaceChild(input, btn);
+    input.focus();
+    input.select();
+  }
+
+  /* ===== 弹层：批量设置 ===== */
+  function openSheet(type){
+    sheetState = { type: type, ids: selectedIds() };
+    if (!sheetState.ids.length) return;
+    var m0 = memberById(sheetState.ids[0]);
+    var many = sheetState.ids.length > 1;
+    var sub = many ? "已选 " + sheetState.ids.length + " 人" : m0.name;
+    $("sheetSub").textContent = sub;
+    $("sheetFootHint").textContent = "";
+    $("sheet").classList.toggle("wide", type === "projects");
+    var body = $("sheetBody");
+
+    if (type === "dept"){
+      $("sheetTitle").textContent = "设置部门";
+      body.innerHTML = '<div class="field"><label for="bulkDept">部门（可选）</label>' +
+        '<input id="bulkDept" type="text" maxlength="32" list="deptOptions" placeholder="例如：质量保障部；留空表示清除" />' +
+        '<span class="hint">部门是空间级展示标签，只影响成员列表、花名册与负责人分组，不改变任何权限；可从已有部门中选择或直接输入新部门。</span></div>';
+      setTimeout(function(){ var el = $("bulkDept"); if (el) el.focus(); }, 30);
+    } else if (type === "role"){
+      $("sheetTitle").textContent = "设置空间角色";
+      var hasLastOwner = sheetState.ids.indexOf("u1") >= 0 && ownerCount() <= 1;
+      body.innerHTML = (hasLastOwner ? '<p class="warn-note">孔祥劲是最后一位空间主，保持「空间主」不变；其余所选成员按下方角色调整。</p>' : '') +
+        '<div class="field"><label for="bulkRole">空间角色</label><select id="bulkRole">' +
+        ["admin","member","viewer"].map(function(r){ return '<option value="' + r + '">' + ROLE_LABEL[r] + '</option>'; }).join("") +
+        '</select><span class="hint">管理员可管理成员与项目授权；查看者只能查看。空间主仅可在「成员与角色」单独授予。</span></div>';
+    } else if (type === "projects"){
+      $("sheetTitle").textContent = "分配项目";
+      var rows = sheetState.ids.map(function(id){
+        var m = memberById(id);
+        return '<tr><td><span class="mname" title="' + esc(m.name) + '">' + esc(m.name) + '</span></td>' +
+          PROJECTS.map(function(p){
+            var value = effectiveGrant(m, p.id);
+            var own = !!(GRANTS[m.userId] && GRANTS[m.userId][p.id]);
+            return '<td><select data-bulk-user="' + esc(m.userId) + '" data-bulk-project="' + esc(p.id) + '" aria-label="' + esc(m.name + " · " + p.name) + '">' +
+              '<option value="default"' + (!own ? " selected" : "") + '>默认</option>' +
+              TIERS.map(function(t){ return '<option value="' + t.value + '"' + (own && value === t.value ? " selected" : "") + '>' + t.label + '</option>'; }).join("") +
+            '</select></td>';
+          }).join("") + '</tr>';
+      }).join("");
+      body.innerHTML = '<div class="bulk-tbl-wrap"><table class="bulk-tbl"><thead><tr><th style="width:110px">成员</th>' +
+        PROJECTS.map(function(p){
+          return '<th>' + esc(p.name) + '<span class="col-quick"><select data-col-quick="' + esc(p.id) + '" aria-label="整列设置 ' + esc(p.name) + '">' +
+            '<option value="">整列</option><option value="default">默认</option>' +
+            TIERS.map(function(t){ return '<option value="' + t.value + '">' + t.label + '</option>'; }).join("") +
+          '</select></span></th>';
+        }).join("") + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<span class="hint">「默认」= 可参与成员默认全部可参与，按项目分配的成员默认不可见；保存后一次性写入，任一失败整批回滚。</span>';
+    } else if (type === "title"){
+      $("sheetTitle").textContent = "设置项目角色";
+      body.innerHTML =
+        '<div class="field"><label for="bulkTitleProject">项目</label><select id="bulkTitleProject">' +
+          PROJECTS.map(function(p){ return '<option value="' + p.id + '">' + esc(p.name) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="field"><label for="bulkTitleMain">主角色</label><input id="bulkTitleMain" type="text" maxlength="32" list="titleOptions" placeholder="例如：后端开发；留空表示继承空间岗位" />' +
+          '<span class="hint">只影响花名册的展示与分组，不改变项目权限；留空回落到成员的岗位。</span></div>' +
+        '<div class="field"><label>兼岗（最多 5 个，可选）</label><div class="tag-picker" id="bulkTitleTags"><input id="bulkTitleTagInput" type="text" maxlength="32" list="titleOptions" placeholder="输入后回车添加" /></div></div>';
+      setTimeout(function(){ var el = $("bulkTitleMain"); if (el) el.focus(); }, 30);
+    }
+
+    $("sheet").hidden = false;
+    $("scrim").hidden = false;
+    setTimeout(function(){
+      if (type === "projects"){
+        body.querySelectorAll("select").forEach(function(sel){
+          var uid = sel.getAttribute("data-bulk-user");
+          var pid = sel.getAttribute("data-bulk-project");
+          var m = uid ? memberById(uid) : null;
+          if (m && !(GRANTS[m.userId] && GRANTS[m.userId][pid])) sel.value = "default";
+        });
+      }
+      if (type === "title") renderBulkTitleTags();
+    }, 0);
+  }
+  function closeSheet(){
+    $("scrim").hidden = true;
+    $("sheet").hidden = true;
+    sheetState = null;
+  }
+  var bulkTitleTags = [];
+  function renderBulkTitleTags(){
+    var box = $("bulkTitleTags");
+    if (!box) return;
+    var input = $("bulkTitleTagInput");
+    var html = bulkTitleTags.map(function(t, i){
+      return '<span class="picked-tag">' + esc(t) + '<button type="button" data-tag-del="' + i + '" aria-label="移除 ' + esc(t) + '">×</button></span>';
+    }).join("");
+    box.innerHTML = html + '<input id="bulkTitleTagInput" type="text" maxlength="32" list="titleOptions" placeholder="' + (bulkTitleTags.length ? "" : "输入后回车添加") + '" />';
+    var next = $("bulkTitleTagInput");
+    next.focus();
+    next.addEventListener("keydown", function(e){
+      if (e.key === "Enter"){
+        e.preventDefault();
+        var v = (next.value || "").trim();
+        if (!v) return;
+        if (bulkTitleTags.length >= 5){ toast("兼岗最多 5 个"); return; }
+        if (bulkTitleTags.indexOf(v) < 0) bulkTitleTags.push(v);
+        next.value = "";
+        setTimeout(renderBulkTitleTags, 0);
+      } else if (e.key === "Backspace" && !next.value && bulkTitleTags.length){
+        bulkTitleTags.pop();
+        setTimeout(renderBulkTitleTags, 0);
+      }
+    });
+    box.addEventListener("click", function(e){
+      var del = e.target.closest("[data-tag-del]");
+      if (del){
+        bulkTitleTags.splice(Number(del.getAttribute("data-tag-del")), 1);
+        renderBulkTitleTags();
+      }
+    });
+  }
+  function saveSheet(){
+    if (!sheetState) return;
+    var ids = sheetState.ids;
+    var type = sheetState.type;
+    if (type === "dept"){
+      var value = ($("bulkDept").value || "").trim();
+      ids.forEach(function(id){ memberById(id).dept = value; });
+      toast(value ? "已为 " + ids.length + " 人设置部门：" + value : "已清除 " + ids.length + " 人的部门");
+    } else if (type === "role"){
+      var role = $("bulkRole").value;
+      var changed = 0;
+      ids.forEach(function(id){
+        var m = memberById(id);
+        if (m.role === "owner" && ownerCount() <= 1) return;
+        if (m.role !== role){ m.role = role; changed++; }
+      });
+      toast("已调整 " + changed + " 人的空间角色" + (role === "viewer" ? "（查看者只读）" : ""));
+    } else if (type === "projects"){
+      var updates = [];
+      document.querySelectorAll("#sheetBody [data-bulk-user]").forEach(function(sel){
+        updates.push({
+          uid: sel.getAttribute("data-bulk-user"),
+          pid: sel.getAttribute("data-bulk-project"),
+          value: sel.value
+        });
+      });
+      updates.forEach(function(u){
+        GRANTS[u.uid] = GRANTS[u.uid] || {};
+        if (u.value === "default") delete GRANTS[u.uid][u.pid];
+        else GRANTS[u.uid][u.pid] = u.value;
+      });
+      toast("已为 " + ids.length + " 人提交项目权限，共 " + updates.length + " 格");
+    } else if (type === "title"){
+      var pid = $("bulkTitleProject").value;
+      var main = ($("bulkTitleMain").value || "").trim();
+      ids.forEach(function(id){
+        PROJECT_ROLES[id] = PROJECT_ROLES[id] || {};
+        if (!main) delete PROJECT_ROLES[id][pid];
+        else PROJECT_ROLES[id][pid] = { title: main, secondary: bulkTitleTags.slice() };
+      });
+      toast(main ? "已在「" + projectById(pid).name + "」为 " + ids.length + " 人设置角色：" + main : "已恢复继承岗位");
+    }
+    bulkTitleTags = [];
+    closeSheet();
+    renderTable();
+  }
+
+  /* ===== 事件 ===== */
+  document.addEventListener("click", function(e){
+    var t = e.target;
+
+    if (t.closest("[data-identity]")){
+      identity = t.closest("[data-identity]").getAttribute("data-identity");
+      document.querySelectorAll("[data-identity]").forEach(function(b){
+        b.setAttribute("aria-pressed", b.getAttribute("data-identity") === identity ? "true" : "false");
+      });
+      $("identityHint").hidden = identity === "manager";
+      $("thAccessHint").textContent = isManager() ? "（点击调整）" : "（只读）";
+      $("thTitleHint").textContent = isManager() ? "（覆盖岗位）" : "（只读）";
+      if (!isManager()){
+        selected = {};
+        closePop();
+      }
+      renderTable();
+      return;
+    }
+    if (t.closest("[data-theme-set]")){
+      var theme = t.closest("[data-theme-set]").getAttribute("data-theme-set");
+      document.documentElement.setAttribute("data-theme", theme);
+      document.querySelectorAll("[data-theme-set]").forEach(function(b){
+        b.setAttribute("aria-pressed", b.getAttribute("data-theme-set") === theme ? "true" : "false");
+      });
+      try { localStorage.setItem("hg-proto-theme", theme); } catch (err) {}
+      return;
+    }
+    if (t.closest("[data-nav]")){ toast("原型仅覆盖「设置 → 成员与角色」"); return; }
+    if (t.closest("[data-set-tab]")){
+      var tabBtn = t.closest("[data-set-tab]");
+      document.querySelectorAll("[data-set-tab]").forEach(function(b){
+        var on = b === tabBtn;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      var members = tabBtn.getAttribute("data-set-tab") === "members";
+      $("paneMembers").hidden = !members;
+      $("panePlaceholder").hidden = members;
+      if (!members) $("phTitle").textContent = tabBtn.textContent.trim();
+      return;
+    }
+
+    var deptBtn = t.closest("[data-edit-dept]");
+    if (deptBtn){ if (isManager()) startDeptEdit(deptBtn.getAttribute("data-edit-dept")); return; }
+
+    var projBtn = t.closest("[data-open-projects]");
+    if (projBtn){ openPop(projBtn.getAttribute("data-open-projects"), projBtn); return; }
+
+    var titleBtn = t.closest("[data-open-title]");
+    if (titleBtn){
+      if (!isManager()) return;
+      selected = {};
+      selected[titleBtn.getAttribute("data-open-title")] = true;
+      openSheet("title");
+      return;
+    }
+
+    var bulkBtn = t.closest("[data-bulk]");
+    if (bulkBtn){
+      var kind = bulkBtn.getAttribute("data-bulk");
+      if (kind === "remove"){
+        var ids = selectedIds();
+        var removable = ids.filter(function(id){
+          var m = memberById(id);
+          return !(m.role === "owner" && ownerCount() <= 1);
+        });
+        if (removable.length < ids.length) toast("最后一位空间主不可移出，已跳过");
+        MEMBERS = MEMBERS.filter(function(m){ return removable.indexOf(m.userId) < 0; });
+        selected = {};
+        renderTable();
+        toast("已移出 " + removable.length + " 人（原型演示）");
+        return;
+      }
+      openSheet(kind);
+      return;
+    }
+
+    var rowDel = t.closest("[data-remove]");
+    if (rowDel){
+      var uid = rowDel.getAttribute("data-remove");
+      var target = memberById(uid);
+      if (target.role === "owner" && ownerCount() <= 1){ toast("最后一位空间主不可移出"); return; }
+      MEMBERS = MEMBERS.filter(function(m){ return m.userId !== uid; });
+      selected = {};
+      renderTable();
+      toast("已移出 " + target.name + "（原型演示）");
+      return;
+    }
+
+    if (t.closest("#btnClearSel")){ selected = {}; renderTable(); return; }
+
+    if (t.closest("#projPopClose")){ closePop(); return; }
+    if (t.closest("#projPopReset")){
+      delete GRANTS[popUid];
+      renderPopIfOpen();
+      refreshAccessCell(popUid);
+      toast("已恢复该成员的默认项目权限");
+      return;
+    }
+
+    if (t.closest("#sheetX") || t.closest("#sheetCancel")){ closeSheet(); return; }
+    if (t.closest("#sheetSave")){ saveSheet(); return; }
+
+    /* 点击浮层和弹层外关闭 */
+    if (popUid && !t.closest("#projPop") && !t.closest("[data-open-projects]")) closePop();
+  });
+
+  document.addEventListener("change", function(e){
+    var t = e.target;
+
+    if (t.id === "checkAll"){
+      var rows = filteredRows();
+      rows.forEach(function(m){ selected[m.userId] = t.checked; });
+      renderTable();
+      return;
+    }
+    if (t.matches("[data-check]")){
+      selected[t.getAttribute("data-check")] = t.checked;
+      renderTable();
+      return;
+    }
+
+    if (t.matches("[data-member-role]")){
+      var m = memberById(t.getAttribute("data-member-role"));
+      var next = t.value;
+      if (m.role === "owner" && ownerCount() <= 1){ toast("最后一位空间主不可降级"); renderTable(); return; }
+      m.role = next;
+      if (next === "viewer"){
+        delete GRANTS[m.userId];
+      }
+      toast("已把 " + m.name + " 设为" + ROLE_LABEL[next]);
+      renderTable();
+      return;
+    }
+
+    if (t.matches("[data-pop-project]") && popUid){
+      var pid = t.getAttribute("data-pop-project");
+      var member = memberById(popUid);
+      GRANTS[popUid] = GRANTS[popUid] || {};
+      if (t.value === "default") delete GRANTS[popUid][pid];
+      else GRANTS[popUid][pid] = t.value;
+      $("projPopStat").textContent = popStatText(member);
+      refreshAccessCell(popUid);
+      toast("已更新 " + member.name + " 对「" + projectById(pid).name + "」的权限");
+      return;
+    }
+
+    if (t.matches("[data-col-quick]")){
+      var value = t.value;
+      if (!value) return;
+      var pid = t.getAttribute("data-col-quick");
+      document.querySelectorAll('[data-bulk-project="' + pid + '"]').forEach(function(sel){
+        sel.value = value;
+      });
+      t.value = "";
+      return;
+    }
+  });
+
+  document.addEventListener("input", function(e){
+    var t = e.target;
+    if (t.id === "memSearch"){ filter.q = t.value || ""; renderTable(); return; }
+  });
+  $("memDeptFilter").addEventListener("change", function(){ filter.dept = this.value; renderTable(); });
+  $("memRoleFilter").addEventListener("change", function(){ filter.role = this.value; renderTable(); });
+  $("memScopeFilter").addEventListener("change", function(){ filter.scope = this.value; renderTable(); });
+  $("btnRoleGuide").addEventListener("click", function(){ toast("空间主：全部权限；管理员：除删除空间；成员：参与被授权项目；查看者：只读"); });
+  $("btnCopyInvite").addEventListener("click", function(){ toast("已复制邀请链接（原型演示）"); });
+  document.addEventListener("keydown", function(e){
+    if (e.key === "Escape"){
+      if (!$("scrim").hidden) closeSheet();
+      else if (popUid) closePop();
+    }
+  });
+
+  /* ===== 初始化 ===== */
+  var params = new URLSearchParams(location.search);
+  var pTheme = params.get("theme");
+  if (pTheme === "dark" || pTheme === "light") document.documentElement.setAttribute("data-theme", pTheme);
+  document.querySelectorAll("[data-theme-set]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.getAttribute("data-theme-set") === (document.documentElement.getAttribute("data-theme") || "light") ? "true" : "false");
+  });
+  var pIdentity = params.get("identity");
+  if (pIdentity === "member"){
+    identity = "member";
+    $("identityHint").hidden = false;
+    $("thAccessHint").textContent = "（只读）";
+    $("thTitleHint").textContent = "（只读）";
+  }
+  document.querySelectorAll("[data-identity]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.getAttribute("data-identity") === identity ? "true" : "false");
+  });
+  renderTable();
+
+  var demo = params.get("demo");
+  if (demo){
+    setTimeout(function(){
+      if (demo === "bulk"){
+        ["u3","u4","u5","u8"].forEach(function(id){ selected[id] = true; });
+        renderTable();
+      } else if (demo === "popover"){
+        var btn = document.querySelector('[data-open-projects="u4"]');
+        if (btn) openPop("u4", btn);
+      } else if (demo === "dept"){
+        startDeptEdit("u8");
+      } else if (demo === "sheet-dept"){
+        ["u5","u6"].forEach(function(id){ selected[id] = true; });
+        renderTable();
+        openSheet("dept");
+      } else if (demo === "sheet-projects"){
+        ["u3","u4","u5"].forEach(function(id){ selected[id] = true; });
+        renderTable();
+        openSheet("projects");
+      } else if (demo === "sheet-role"){
+        ["u4","u5","u6"].forEach(function(id){ selected[id] = true; });
+        renderTable();
+        openSheet("title");
+      } else if (demo === "select"){
+        ["u4","u5","u6","u8"].forEach(function(id){ selected[id] = true; });
+        renderTable();
+      }
+    }, 80);
+  }
+})();
+</script>
+</body>
+</html>

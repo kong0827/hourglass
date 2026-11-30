@@ -3412,8 +3412,11 @@
               <div class="set-toolbar" role="toolbar" aria-label="成员筛选">
                 <div class="tf-search">
                   <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
-                  <input id="memSearch" type="search" placeholder="搜索姓名或 @登录名" autocomplete="off" aria-label="搜索成员" />
+                  <input id="memSearch" type="search" placeholder="搜索姓名、部门或 @登录名" autocomplete="off" aria-label="搜索成员" />
                 </div>
+                <select id="memDeptFilter" class="mini-select" aria-label="按部门筛选">
+                  <option value="">全部部门</option>
+                </select>
                 <select id="memRoleFilter" class="mini-select" aria-label="按角色筛选">
                   <option value="">全部角色</option>
                   <option value="owner">空间主</option>
@@ -3431,11 +3434,29 @@
                 <span class="tiny" id="memFilterCount"></span>
                 <button class="perm-guide-btn" type="button" id="btnRoleGuide" title="查看各角色可执行的操作与可见菜单" aria-haspopup="dialog">角色权限说明</button>
               </div>
-              <div class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；最后一名管理员不可降级或移出。</div>
-              <div class="set-tablehead member-thead" aria-hidden="true">
-                <span>成员</span><span>角色</span><span>项目可见范围 · 只列例外</span><span>加入时间</span><span class="right">操作</span>
+              <div class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；最后一名空间主不可降级或移出。点击成员行内的部门、角色、项目权限、项目角色即可就地修改。</div>
+              <div class="member-bulkbar" id="memberBulkBar" hidden>
+                <span class="cnt" id="memberBulkCount">已选 0 人</span>
+                <button class="btn sm" type="button" data-member-bulk="dept">设置部门</button>
+                <button class="btn sm" type="button" data-member-bulk="role">空间角色</button>
+                <button class="btn sm" type="button" data-member-bulk="projects">分配项目</button>
+                <button class="btn sm" type="button" data-member-bulk="title">项目角色</button>
+                <span class="spacer"></span>
+                <button class="btn sm danger" type="button" data-member-bulk="remove">移出空间</button>
+                <button class="link-btn" type="button" id="btnMemberClearSel">取消选择</button>
+              </div>
+              <div class="set-tablehead member-thead">
+                <span class="col-check"><input type="checkbox" class="row-check" id="checkAllMembers" aria-label="全选当前列表" /></span>
+                <span>成员</span>
+                <span>部门 / 公司 <span class="tiny">（均可选）</span></span>
+                <span>空间角色</span>
+                <span>项目权限 <span class="tiny" id="thAccessHint">（点击调整）</span></span>
+                <span>项目角色 <span class="tiny" id="thTitleHint">（覆盖岗位）</span></span>
+                <span class="right">操作</span>
               </div>
               <div class="member-list" id="wsMemberList"></div>
+              <datalist id="memberDeptOptions"></datalist>
+              <datalist id="memberTitleOptions"></datalist>
               <div class="set-tablefoot">
                 <span class="tiny" id="memFootText">—</span>
                 <span class="spacer"></span>
