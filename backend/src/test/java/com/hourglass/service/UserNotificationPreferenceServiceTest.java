@@ -33,13 +33,15 @@ class UserNotificationPreferenceServiceTest {
         for (int i = 0; i < result.size(); i++) {
             assertEquals(UserNotificationPreferenceService.EVENT_TYPES.get(i), result.get(i).getEventType());
             assertTrue(result.get(i).getInApp());
-            boolean emailDefaultOn = UserNotificationPreferenceService.DOC_MENTION.equals(result.get(i).getEventType());
-            assertEquals(emailDefaultOn, result.get(i).getEmail());
-            /* 企微缺省只在指派/测试指派/发布准备三类开启，其余事件返回 null 表示不适用 */
             String type = result.get(i).getEventType();
+            boolean emailDefaultOn = UserNotificationPreferenceService.DOC_MENTION.equals(type)
+                    || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type);
+            assertEquals(emailDefaultOn, result.get(i).getEmail());
+            /* 企微缺省只在指派/测试指派/发布准备/版本提测四类开启，其余事件返回 null 表示不适用 */
             boolean wecomApplies = UserNotificationPreferenceService.TASK_ASSIGNED.equals(type)
                     || UserNotificationPreferenceService.TEST_PLAN_ASSIGNED.equals(type)
-                    || UserNotificationPreferenceService.RELEASE_PREP.equals(type);
+                    || UserNotificationPreferenceService.RELEASE_PREP.equals(type)
+                    || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type);
             assertEquals(wecomApplies ? Boolean.TRUE : null, result.get(i).getWecom());
         }
     }
