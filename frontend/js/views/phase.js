@@ -3320,8 +3320,9 @@ export function mountReleaseWorkspace(pageHost, opts){
     var marks = [];
     if(item.environment !== a.environment) marks.push("环境 " + releaseEnvironmentName(item.environment) + "≠当前");
     if(item.coverage !== a.coverage) marks.push("计划" + coverageName(item.coverage) + "≠当前");
-    if(item.status !== "ready") marks.push(item.status === "canceled" ? "已取消" : item.status === "completed" ? "已完成" : "未就绪");
-    return planLabel(item) + (marks.length ? "（" + marks.join("，") + "，需填理由）" : "");
+    if(item.status !== "ready") marks.push(item.status === "completed" ? "已完成，不可复用"
+      : item.status === "canceled" ? "已取消，需填理由" : "未就绪，需填理由");
+    return planLabel(item) + (marks.length ? "（" + marks.join("，") + "）" : "");
   }
   function actualPlanOptions(a){
     return options([["", "无计划（紧急记录，理由必填）"]].concat(plans.map(function(item){ return [item.id, planOptionForActual(item, a)]; })), a.planId);
@@ -3499,7 +3500,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var planVids = normalizedIds(p.versionIds);
     if(planVids.length && planVids.indexOf(id) === -1) rows.push({label:"适用版本", plan:planVids.length + " 个版本", actual:"当前版本", diff:"计划不包含当前版本", action:"plan"});
     else same.push("适用版本");
-    if(p.status !== "ready") rows.push({label:"计划状态", plan:releaseStatusName(p.status), actual:"—", diff:p.status === "completed" ? "计划已完成，不可复用" : "计划未就绪，无法直接沿用", action:"planStatus"});
+    if(p.status !== "ready") rows.push({label:"计划状态", plan:releaseStatusName(p.status), actual:"—", diff:p.status === "completed" ? "计划已完成，不可复用" : p.status === "canceled" ? "计划已取消，需改回就绪或另选" : "计划未就绪，无法直接沿用", action:"planStatus"});
     else same.push("计划状态");
     var sig = [p.id, p.status || "", rows.map(function(r){ return [r.label, r.plan, r.actual, r.diff].join(":"); }).join("|"), same.join(","), unfinished.length].join("|");
     if(sig === diffSig) return;
@@ -3520,8 +3521,9 @@ export function mountReleaseWorkspace(pageHost, opts){
       }).join("")
       + '</tbody></table></div>'
       + '<div class="release-diff-acts">' + (unfinished.length ? '<button class="btn sm" type="button" data-diff-drop>取消未完成项（' + unfinished.length + '）</button>' : '')
+      + (p.status === "completed" ? '<button class="btn sm" type="button" data-anomaly-unlink>改为无计划紧急记录</button>' : '')
       + '<button class="btn sm" type="button" data-diff-reason>填写未按计划发布的原因</button>'
-      + '<span class="hint">环境、覆盖范围、目标键与工作项偏离计划需填写原因；时间偏差只记录，不改写工作项状态。</span></div></div>';
+      + '<span class="hint">' + (p.status === "completed" ? "计划已完成不可复用：可改为无计划紧急记录，或到第 1 步新建就绪计划。" : "环境、覆盖范围、目标键与工作项偏离计划需填写原因；时间偏差只记录，不改写工作项状态。") + '</span></div></div>';
   }
   /* 计划负责人 / 实际执行人：与分支、详情同一套人员浮层（公司分组 + 主岗位 / 兼岗）。
      候选 = 本空间成员；值存在隐藏 input（data-plan-owner / data-release-executorUserId），
@@ -4225,7 +4227,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     }
     if(p && p.status === "completed"){
       flashField("[data-plan-select]");
-      toast("计划已完成、只读；请在上方切换到其他就绪计划，或选择「＋ 新建独立计划」", "warn");
+      toast("计划已完成、只读：要沿用计划请在上方选「＋ 新建独立计划」；本次按紧急记录，请回「实际发布」把「本次关联计划」改为「无计划（紧急记录）」", "warn");
       return;
     }
     if(!p && v.status === "released"){
@@ -4257,6 +4259,19 @@ export function mountReleaseWorkspace(pageHost, opts){
     }
     flashField(PLAN_FIX_SEL[others[0].key]);
     toast((statusMissing ? "已把状态设为「就绪」，还缺：" : "计划还缺：") + others.map(function(x){ return x.label; }).join("、") + "；补齐后点「保存此计划」", "warn");
+  }
+  /* 已完成计划既不能复用也不能改回就绪：一键解绑本次关联计划，按紧急记录继续（原因仍必填） */
+  function unlinkActualPlan(){
+    readActual();
+    actualPlanTouched = true;
+    actualDraft.planId = "";
+    var sel = layer.querySelector('[data-release-planId]');
+    if(sel) sel.value = "";
+    error("", "actual");
+    refreshActualReferences(); invalidatePreview(); syncAdvanced(); updateChecklists();
+    renderScopeState(true);
+    revealDeviationReason();
+    toast("已改为无计划紧急记录：请确认「未按计划发布的原因」后重新预览", "fs");
   }
   function readActual(){
     if(!layer.querySelector('[data-release-occurredAt]')) return actualDraft;
@@ -4428,10 +4443,12 @@ export function mountReleaseWorkspace(pageHost, opts){
       retryAllowed = !old.rejection; resetAllowed = !!old.rejection; return true;
     });
   }
+  /* 计划偏差的下一步按真实出口给：已完成计划归档后不能再改回就绪，只能解绑为紧急记录或另建计划 */
   function anomaliesHTML(list, hasReason){
     var planRow = plans.find(function(x){ return x.id === actualDraft.planId; });
+    var planCompleted = !!(planRow && planRow.status === "completed");
     var planNotReady = !!(planRow && planRow.status !== "ready");
-    var planActText = planNotReady ? "去设为就绪" : "去核对计划";
+    var planActText = planCompleted ? "查看计划（已完成）" : planNotReady ? "去设为就绪" : "去核对计划";
     return '<div class="rel-anomaly" role="status">'
       + '<div class="rel-anomaly-h"><b>本次事实有 ' + list.length + ' 处需要说明</b><span>' + (hasReason ? "原因已填写，可以重新预览。" : "系统只记录事实，不会改写工作项状态。") + '</span></div>'
       + '<ul class="rel-anomaly-list">' + list.map(function(x){
@@ -4444,11 +4461,18 @@ export function mountReleaseWorkspace(pageHost, opts){
       + (hasReason
         ? '<button type="button" class="btn sm primary" data-anomaly-recheck>重新预览</button>'
         : '<button type="button" class="btn sm" data-anomaly-reason>填写未按计划发布的原因</button>')
-      + (planNotReady ? '<button type="button" class="btn sm" data-anomaly-plan>去设为就绪</button>' : '<button type="button" class="btn sm ghost" data-anomaly-plan>去检查发布计划</button>')
+      + (planCompleted
+        ? '<button type="button" class="btn sm" data-anomaly-unlink>改为无计划紧急记录</button>'
+          + '<button type="button" class="btn sm ghost" data-anomaly-plan>去新建发布计划</button>'
+        : planNotReady
+          ? '<button type="button" class="btn sm" data-anomaly-plan>去设为就绪</button>'
+          : '<button type="button" class="btn sm ghost" data-anomaly-plan>去检查发布计划</button>')
       + '</div>'
-      + '<p class="hint">' + (planNotReady
-        ? "计划不是「就绪」时，点「去设为就绪」补齐后保存，再回来重新预览；也可以说明原因后继续，或取消勾选未完成项。"
-        : "说明原因后重新预览即可继续；也可以取消勾选未完成项，让本次范围与计划一致。") + '</p></div>';
+      + '<p class="hint">' + (planCompleted
+        ? "计划已完成，归档后不能再改回「就绪」：本次改为「无计划（紧急记录）」并填写原因后重新预览，或到第 1 步新建一个就绪计划。"
+        : planNotReady
+          ? "到第 1 步「计划范围」页底部的「说明与状态 → 计划状态」改为「就绪」并保存；点「去设为就绪」会自动切过去并选中。也可以说明原因后继续，或取消勾选未完成项。"
+          : "说明原因后重新预览即可继续；也可以取消勾选未完成项，让本次范围与计划一致。") + '</p></div>';
   }
   /* 预览结果优先展示；没有预览结果时，展示异常清单或下一步提示，避免只留一句含糊的「已变化」 */
   function renderScopeState(force){
@@ -5514,7 +5538,8 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(!p){
       out.push({code:"noPlan", text:"本次没有关联发布计划"});
     }else{
-      if(p.status !== "ready") diffs.push("计划状态不是「就绪」");
+      if(p.status !== "ready") diffs.push(p.status === "completed" ? "计划已完成，不能再沿用"
+        : p.status === "canceled" ? "计划已取消" : "计划状态不是「就绪」");
       if(p.environment !== b.environment) diffs.push("发布环境不同");
       if(p.coverage !== b.coverage) diffs.push("覆盖范围不同");
       if(!sameIds(p.targetKeys, b.targetKeys)) diffs.push("目标键不同");
@@ -5957,6 +5982,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(e.target.closest('[data-anomaly-reason]')){ revealDeviationReason(); return; }
     if(e.target.closest('[data-ready-reason]')){ revealDeviationReason(); return; }
     if(e.target.closest('[data-anomaly-recheck]')){ runPreview(); return; }
+    if(e.target.closest('[data-anomaly-unlink]')){ unlinkActualPlan(); return; }
     if(e.target.closest('[data-anomaly-plan]')){ fixPlanIssue(); return; }
     var gotoPlan = e.target.closest('[data-release-goto-plan]');
     if(gotoPlan){

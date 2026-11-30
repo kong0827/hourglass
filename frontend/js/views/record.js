@@ -74,12 +74,6 @@ function leave(){
   catch(e){ window.location.hash = versionHash(); }
   showView("version");
 }
-/* 同一版本已有成功生产事件时，重新部署只能到发布工作台走「重部署」 */
-function openWorkbench(){
-  import("./release.js").then(function(m){
-    m.openReleasePage({ id: versionId, reqId: reqId, tab: "actual" });
-  }).catch(function(ex){ toast(ex && ex.message || "打不开发布工作台", "bad"); });
-}
 /* 计划未就绪时直接带到该计划的计划步：缺口会就地高亮，改完保存即可回来记录 */
 function openPlanFix(){
   var plan = selectedPlan();
@@ -136,6 +130,15 @@ function rollbackCandidates(){
     return ids.every(function(id){ return tids.indexOf(id) !== -1; });
   });
 }
+/* 重部署只要求同版本同环境同制品，不要求本次任务是被引用事件的子集，因此比回滚候选更宽 */
+function redeployCandidates(){
+  return records.filter(function(r){
+    return r.result === "success" && r.operation !== "rollback" && r.environment === form.environment;
+  });
+}
+function relatedCandidates(){
+  return form.result === "redeploy" ? redeployCandidates() : rollbackCandidates();
+}
 /* 与后端 409 同口径：该版本已有的生产成功事件（按发生时间倒序，取最近一条） */
 function priorProdEvent(){
   return records.filter(function(r){
@@ -157,11 +160,15 @@ function adoptArtifact(ref){
 }
 function requestTargets(){
   var plan = selectedPlan();
-  return plan && (plan.targetKeys || []).length ? plan.targetKeys.slice() : ["手动记录"];
+  if(plan && (plan.targetKeys || []).length) return plan.targetKeys.slice();
+  /* 后端要求被引用事件的目标覆盖本次目标；计划外再发一次时，目标沿用被引用的那次成功发布 */
+  var ref = form.result === "redeploy" ? relatedRecord() : null;
+  return ref && (ref.targetKeys || []).length ? ref.targetKeys.slice() : ["手动记录"];
 }
-/* 同一计划、同一产物、同一目标的重复「部署」不是新事实，与后端 409 同口径先在页面上拦下 */
+/* 同一计划、同一产物、同一目标的重复「部署」不是新事实，与后端 409 同口径先在页面上拦下；
+   重部署本身就是「再发一次」，不受重复拦截 */
 function priorDuplicate(){
-  if(!artifactLocked()) return null;
+  if(form.result === "redeploy" || !artifactLocked()) return null;
   var plan = selectedPlan(), p = priorProdEvent();
   if(!p || String(p.planId || "") !== (plan ? plan.id : "")) return null;
   var prev = p.targetKeys || [], targets = requestTargets();
@@ -175,11 +182,11 @@ function preferredPlanId(routePlanId){
   return ready.length ? ready[0].id : "";
 }
 function syncRelated(auto){
-  var list = rollbackCandidates();
+  var list = relatedCandidates();
   if(auto || !list.some(function(r){ return r.id === form.relatedReleaseId; })){
     form.relatedReleaseId = list.length ? list[0].id : "";
   }
-  if(form.result === "rollback") adoptArtifact(relatedRecord());
+  if(form.result === "rollback" || form.result === "redeploy") adoptArtifact(relatedRecord());
 }
 
 /* ==================== 数据 ==================== */
@@ -266,7 +273,7 @@ function envCardsHTML(){
   }).join("");
 }
 function resultCardsHTML(){
-  return [["success", "成功"], ["failed", "失败"], ["rollback", "回滚"]].map(function(r){
+  return [["success", "成功"], ["failed", "失败"], ["rollback", "回滚"], ["redeploy", "重部署"]].map(function(r){
     return '<button type="button" class="rc' + (form.result === r[0] ? " on" : "") + '" data-rec-result-val="' + r[0] + '" aria-pressed="' + (form.result === r[0] ? "true" : "false") + '">' + r[1] + '</button>';
   }).join("");
 }
@@ -287,9 +294,9 @@ function ownerOptionsHTML(){
   }).join("");
 }
 function relatedOptionsHTML(){
-  var list = rollbackCandidates();
+  var list = relatedCandidates();
   if(!list.length) return '<option value="">当前环境没有可引用的成功发布</option>';
-  return '<option value="">请选择（回滚必填）</option>' + list.map(function(r){
+  return '<option value="">请选择（' + (form.result === "redeploy" ? "重部署" : "回滚") + '必填）</option>' + list.map(function(r){
     return '<option value="' + esc(r.id) + '"' + (form.relatedReleaseId === r.id ? " selected" : "") + '>'
       + esc((releaseNoText(r.releaseNo) || "#" + r.id) + " · " + releaseEnvironmentName(r.environment) + "成功 · " + fmtReleaseTime(r.occurredAt).slice(5, 16)) + '</option>';
   }).join("");
@@ -352,7 +359,8 @@ function affectsRows(){
     ? "只留" + releaseEnvironmentName(form.environment) + "环境事实，不计入生产发布"
     : form.result === "failed" ? "只留失败事实，不计入已上线"
       : form.result === "rollback" ? "只留回滚事实，不计入已发布"
-        : "计入「已发布」：本版本新增一次生产成功记录"]);
+        : form.result === "redeploy" ? "重部署：沿用已登记制品再次部署，不新增已发布工作项"
+          : "计入「已发布」：本版本新增一次生产成功记录"]);
   list.push(["计划收口", !plan ? "计划外记录不触发计划收口"
     : count > 1 ? "覆盖 " + count + " 个版本，全部生产成功后自动完成（已发 " + released + "/" + count + "）"
       : counts ? "本版本生产成功后，计划由发布记录自动收口为「已完成」"
@@ -373,8 +381,8 @@ function priorHTML(){
   return iconText("info")
     + '<div class="record-prior-tx"><b>已有生产成功记录 ' + esc(no) + ' · 制品 ' + esc(p.artifactRef || "未记录") + '</b>'
     + '<span>' + esc(fmtReleaseTime(p.occurredAt).slice(5, 16) + sha)
-    + '。同一版本的产物不可更换：本次沿用该产物；重新部署请用「重部署」，换产物请新建后续版本。</span></div>'
-    + '<button class="btn sm primary" type="button" data-rec-workbench>去发布工作台重部署</button>'
+    + '。同一版本的产物不可更换：本次沿用该产物。要再发一次请在结果里选「重部署」并关联这条记录；换产物请新建后续版本。</span></div>'
+    + '<button class="btn sm primary" type="button" data-rec-set-redeploy>按「重部署」记录本次发布</button>'
     + '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
 }
 function render(){
@@ -396,10 +404,10 @@ function render(){
     + '<select data-rec-plan aria-label="关联发布计划">' + planOptionsHTML() + '</select></label></section>'
     /* ② 结果 */
     + '<section class="record-sec"><div class="record-sec-h"><span class="record-no">2</span><div><b>发布结果是什么？</b>'
-    + '<p>成功、失败、回滚都算一次发布事实，都会保留。</p></div></div>'
+    + '<p>成功、失败、回滚、重部署都会保留为发布事实；重部署需关联同环境的成功记录。</p></div></div>'
     + '<div class="record-two">'
     + '<div class="record-fld"><span>环境<i class="req">*</i></span><div class="radio-cards" role="group" aria-label="发布环境">' + envCardsHTML() + '</div></div>'
-    + '<div class="record-fld"><span>结果<i class="req">*</i></span><div class="radio-cards" role="group" aria-label="发布结果">' + resultCardsHTML() + '</div></div>'
+    + '<div class="record-fld"><span>结果<i class="req">*</i></span><div class="radio-cards vd-pri4" role="group" aria-label="发布结果">' + resultCardsHTML() + '</div></div>'
     + '</div>'
     + '<div class="record-three">'
     + '<label class="record-fld"><span>发布时间<i class="req">*</i></span>'
@@ -412,7 +420,7 @@ function render(){
     + '</div>'
     + '<label class="record-fld" id="recFailWrap"' + (form.result === "failed" ? "" : " hidden") + '><span>失败原因<i class="req">*</i></span>'
     + '<textarea rows="2" data-rec-failure placeholder="例：数据库迁移脚本超时">' + esc(form.failureReason) + '</textarea></label>'
-    + '<label class="record-fld" id="recRelatedWrap"' + (form.result === "rollback" ? "" : " hidden") + '><span>回滚到哪次成功发布<i class="req">*</i></span>'
+    + '<label class="record-fld" id="recRelatedWrap"' + (form.result === "rollback" || form.result === "redeploy" ? "" : " hidden") + '><span id="recRelatedLabel">' + (form.result === "redeploy" ? "重部署自哪次成功发布" : "回滚到哪次成功发布") + '<i class="req">*</i></span>'
     + '<select data-rec-related aria-label="被引用的成功发布记录">' + relatedOptionsHTML() + '</select></label>'
     + '</section>'
     /* ③ 与计划比对 */
@@ -431,6 +439,7 @@ function render(){
     + '<aside class="record-side">'
     + '<section class="panel"><div class="panel-head"><h3>填写说明</h3></div><div class="record-help">'
     + '<p>· 记录的是<b>已经发生的事</b>，不是计划；填之前确认发布动作已执行。</p>'
+    + '<p>· 同一制品再发一次记为「重部署」，不新增已发布工作项。</p>'
     + '<p>· 发布成功 ≠ 工作项自动完成，完成状态仍由负责人流转。</p>'
     + '<p>· 记错了不能改这条记录，追加一条「回滚」或「失败」记录说明。</p>'
     + '<p>· 生产成功且非回滚时，覆盖版本的计划自动收口「已完成」。</p>'
@@ -478,9 +487,12 @@ function paintResult(){
   });
   var fail = host.querySelector("#recFailWrap");
   if(fail) fail.hidden = form.result !== "failed";
+  var needsRelated = form.result === "rollback" || form.result === "redeploy";
   var rel = host.querySelector("#recRelatedWrap");
-  if(rel) rel.hidden = form.result !== "rollback";
-  if(form.result === "rollback"){
+  if(rel) rel.hidden = !needsRelated;
+  if(needsRelated){
+    var label = host.querySelector("#recRelatedLabel");
+    if(label) label.innerHTML = (form.result === "redeploy" ? "重部署自哪次成功发布" : "回滚到哪次成功发布") + '<i class="req">*</i>';
     var sel = host.querySelector("[data-rec-related]");
     if(sel) sel.innerHTML = relatedOptionsHTML();
   }
@@ -531,9 +543,9 @@ function explainError(msg, ex){
     title:"这个版本还没有可登记的工作项", detail:msg,
     hint:"发布登记的范围来自版本内的已完成工作项；先在版本「范围」里把实际发布的工作项纳入并走到已完成，再回来记录。", acts:["scope"]
   };
-  if(/没有可引用的成功发布记录|无法记录回滚/.test(msg)) return {
-    title:"没有可回滚的成功发布", detail:msg,
-    hint:"回滚必须引用同一环境上一条成功发布；当前环境还没有成功记录。先按「成功」记录本次发布，或换到有成功记录的环境。", acts:["success"]
+  if(/没有可引用的成功发布记录|无法记录回滚|无法记录重部署/.test(msg)) return {
+    title:"当前环境还没有成功的发布记录", detail:msg,
+    hint:"回滚 / 重部署必须引用同一环境上一条成功发布；当前环境还没有成功记录。先按「成功」记录本次发布，或换到有成功记录的环境。", acts:["success"]
   };
   if(ex && ex.code === 401) return { title:"登录已过期", detail:msg, hint:"刷新页面重新登录后再保存。", acts:[] };
   if(ex && ex.code === 403) return {
@@ -546,13 +558,21 @@ function explainError(msg, ex){
   };
   if(/已有相同的成功生产事件/.test(msg)) return {
     title:"没有新的发布事实可记", detail:msg,
-    hint:"同一计划、同一产物、同一目标已经成功记录过一次，重复登记会虚增发布次数。要重新部署请用「重部署」。",
-    acts:["workbench"]
+    hint:"同一计划、同一产物、同一目标已经成功记录过一次，重复登记会虚增发布次数。要再发一次，把结果改为「重部署」并关联这条记录；换制品请新建后续版本。",
+    acts:["redeploy"]
+  };
+    if(/关联事件/.test(msg)) return {
+    title:"回滚 / 重部署与被引用事件对不上", detail:msg,
+    hint:"环境、制品、SHA256 与发布目标都要能对上被引用的成功事件；换一条同链路的成功记录再保存，制品与计划外目标会自动沿用。", acts:[]
   };
   if(/不可更换|产物/.test(msg)) return {
     title:"同一版本的产物不可更换", detail:msg,
-    hint:"该版本已有生产成功记录，之后只能沿用同一制品（含 SHA256）。重新部署走「重部署」；换制品请新建后续版本。",
-    acts:["workbench","newversion"]
+    hint:"该版本已有生产成功记录，之后只能沿用同一制品（含 SHA256）。再发一次选「重部署」；换制品请新建后续版本。",
+    acts:["redeploy","newversion"]
+  };
+  if(/必须关联成功事件/.test(msg)) return {
+    title:"重部署 / 回滚要选一条成功记录", detail:msg,
+    hint:"在「关联哪次成功发布」里选择同环境最近一次成功记录，制品会自动沿用。", acts:[]
   };
   if(/无计划|计划外/.test(msg)) return {
     title:"计划外记录需要写明原因", detail:msg,
@@ -572,7 +592,7 @@ function explainError(msg, ex){
   };
   if(/已完成|不可复用/.test(msg)) return {
     title:"这个发布计划不能再用了", detail:msg,
-    hint:"已完成的计划只读、不可复用；换一个计划，或不关联计划按计划外记录。", acts:[]
+    hint:"已完成的计划只读、不可复用；要沿用这次范围再发一次，把结果改为「重部署」并关联对应的成功记录；否则换一个计划，或不关联计划按计划外记录。", acts:[]
   };
   if(/必须属于计划|不属于计划/.test(msg)) return {
     title:"当前版本不在所选计划内", detail:msg,
@@ -581,10 +601,6 @@ function explainError(msg, ex){
   if(/计划任务身份|项目已变化/.test(msg)) return {
     title:"计划内容已经变了", detail:msg,
     hint:"刷新页面后重新选择计划与范围，再保存。", acts:[]
-  };
-  if(/关联事件/.test(msg)) return {
-    title:"回滚 / 重部署与被引用事件对不上", detail:msg,
-    hint:"环境、制品和 SHA256 必须与被引用的成功事件一致；记录页会自动沿用该事件的制品。", acts:[]
   };
   if(/上下文已变化|重新预览/.test(msg)) return {
     title:"页面数据已经过期", detail:msg,
@@ -609,7 +625,7 @@ function explainError(msg, ex){
 }
 /* 每种出口一个按钮：报错不能只给一句话，要给出「去哪里改」 */
 function actBtn(act){
-  if(act === "workbench") return '<button class="btn sm" type="button" data-rec-workbench>去发布工作台重部署</button>';
+  if(act === "redeploy") return '<button class="btn sm" type="button" data-rec-set-redeploy>改用「重部署」记录</button>';
   if(act === "newversion") return '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
   if(act === "scope") return '<button class="btn sm" type="button" data-rec-scope>去版本「范围」补工作项</button>';
   if(act === "success") return '<button class="btn sm" type="button" data-rec-set-success>改按「成功」记录</button>';
@@ -667,14 +683,23 @@ function wire(){
       readInputs();
       form.result = resBtn.getAttribute("data-rec-result-val");
       if(form.result !== "failed"){ form.failureReason = ""; var f = host.querySelector("[data-rec-failure]"); if(f) f.value = ""; }
-      if(form.result === "rollback") syncRelated(true);
+      if(form.result === "rollback" || form.result === "redeploy") syncRelated(true);
       paintResult(); paintAffects();
       clearError();
       return;
     }
     if(e.target.closest("[data-rec-back]")){ leave(); return; }
-    if(e.target.closest("[data-rec-workbench]")){ openWorkbench(); return; }
     if(e.target.closest("[data-rec-newversion]")){ openNewVersion(); return; }
+    if(e.target.closest("[data-rec-set-redeploy]")){
+      readInputs();
+      form.result = "redeploy"; form.failureReason = "";
+      var failEl = host.querySelector("[data-rec-failure]");
+      if(failEl) failEl.value = "";
+      syncRelated(true);
+      paintResult(); paintAffects(); clearError();
+      toast("已切换到「重部署」：确认关联的成功发布后重新保存", "ok");
+      return;
+    }
     if(e.target.closest("[data-rec-plan-ready]")){ openPlanFix(); return; }
     if(e.target.closest("[data-rec-scope]")){ openVersionTab("scope"); return; }
     if(e.target.closest("[data-rec-records]")){ openVersionTab("releases"); return; }
@@ -722,10 +747,14 @@ function validate(){
     if(!rollbackCandidates().length) return { msg:"当前环境没有可引用的成功发布记录，无法记录回滚", sel:"" };
     if(!form.relatedReleaseId) return { msg:"请选择回滚要引用的成功发布记录", sel:"[data-rec-related]" };
   }
+  if(form.result === "redeploy"){
+    if(!redeployCandidates().length) return { msg:"当前环境没有可引用的成功发布记录，无法记录重部署", sel:"" };
+    if(!form.relatedReleaseId) return { msg:"请选择重部署要引用的成功发布记录", sel:"[data-rec-related]" };
+  }
   var dup = priorDuplicate();
   if(dup){
     var dupNo = releaseNoText(dup.releaseNo) || ("#" + dup.id);
-    return { msg:"该版本已有相同的成功生产事件（" + dupNo + "），没有新事实可记；如需重新部署请到发布工作台用「重部署」", sel:"[data-rec-workbench]" };
+    return { msg:"该版本已有相同的成功生产事件（" + dupNo + "），没有新事实可记；要再发一次请选「重部署」并关联该记录", sel:'[data-rec-result-val="redeploy"]' };
   }
   if(compareState().deviations.length && !form.deviationReason.trim()){
     var err = host.querySelector("#recReasonErr");
@@ -744,8 +773,8 @@ function releaseBody(){
     coverage: (plan && plan.coverage) || "unknown",
     artifactRef: form.artifactRef.trim(),
     artifactDigest: form.artifactDigest || null,
-    operation: form.result === "rollback" ? "rollback" : "deploy",
-    relatedReleaseId: form.result === "rollback" ? form.relatedReleaseId : null,
+    operation: form.result === "rollback" ? "rollback" : form.result === "redeploy" ? "redeploy" : "deploy",
+    relatedReleaseId: form.result === "rollback" || form.result === "redeploy" ? form.relatedReleaseId : null,
     executorUserId: form.executorUserId,
     actualTaskIds: actualIds(),
     deviationReason: form.deviationReason.trim() || null
@@ -803,7 +832,8 @@ function save(){
     return API.post(base + "/release", confirm).then(function(record){
       toast("发布已记录：" + releaseEnvironmentName(record.environment) + " · "
         + (record.result === "success" ? "成功" : "失败")
-        + (record.operation === "rollback" ? " · 回滚" : "") + "（事实已保存，不可修改）", "fs");
+        + (record.operation === "rollback" ? " · 回滚" : record.operation === "redeploy" ? " · 重部署" : "")
+        + "（事实已保存，不可修改）", "fs");
       window.dispatchEvent(new CustomEvent("ds:delivery-changed", { detail:{ reqId:reqId } }));
       leave();
     });
