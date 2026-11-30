@@ -160,6 +160,7 @@ export function openPeoplePicker(cfg){
       return;
     }
     var r = anchor.getBoundingClientRect();
+    if(!r.width && !r.height) return; /* 锚点被隐藏：保持原位，避免重排贴到左上角 */
     var w = el.offsetWidth, h = el.offsetHeight;
     var left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12));
     var top = r.bottom + 6;

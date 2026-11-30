@@ -428,17 +428,33 @@ import { icon } from "./icons.js";
       if (opts.width) el.style.width = opts.width + "px";
       var r = anchor.getBoundingClientRect();
       var w = el.offsetWidth, h = el.offsetHeight;
-      var left = (opts.align === "left") ? r.left : r.right - w;
-      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
-      var top = r.bottom + 6;
-      if (top + h > window.innerHeight - 8) {
-        top = Math.max(8, r.top - h - 6);
+      /* 锚点被隐藏 / 已卸载时 rect 全为零，按原公式会把浮层贴到左上角压住侧栏。
+         首排时改为视口居中并在控制台点名锚点；已展开中途锚点消失则保持原位 */
+      var blind = !r.width && !r.height;
+      if (blind && el.__popPlaced) return;
+      var left, top;
+      if (blind) {
+        if (!el.__popBlindWarned) {
+          el.__popBlindWarned = true;
+          console.warn("[pop] 锚点不可见，浮层改为视口居中：", anchor.id || anchor.className || anchor);
+        }
+        left = (window.innerWidth - w) / 2;
+        top = (window.innerHeight - h) / 2;
+      } else {
+        left = (opts.align === "left") ? r.left : r.right - w;
+        top = r.bottom + 6;
+        if (top + h > window.innerHeight - 8) {
+          top = Math.max(8, r.top - h - 6);
+        }
       }
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      if (blind) top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
       el.style.left = left + "px";
       el.style.top = top + "px";
       el.style.right = "auto";
       el.style.bottom = "auto";
       el.style.visibility = "";
+      el.__popPlaced = true;
     }
     place();
 
@@ -458,6 +474,7 @@ import { icon } from "./icons.js";
       el.__popOpen = false;
       if (bindTimer !== null) { clearTimeout(bindTimer); bindTimer = null; }
       el.hidden = true;
+      el.__popPlaced = false;
       anchor.setAttribute("aria-expanded", "false");
       el.style.left = el.style.top = el.style.width = el.style.right = el.style.bottom = "";
       if (raised || sheetScrim) el.style.zIndex = "";

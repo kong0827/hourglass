@@ -1832,6 +1832,16 @@ function openBenchHelp(anchor){
   benchHelpPop = el;
   UI.openPop(el, anchor, { align:"right", width:380, onClose:function(){ el.remove(); benchHelpPop = null; } });
 }
+/* 浮层锚点必须真的渲染出来：隐藏元素的 rect 全为零，UI.openPop 会把浮层贴到左上角。
+   点击元素优先，其次按顺序找页面上真正可见的入口（selectors 交给 querySelector） */
+function visibleAnchorEl(anchor, selectors){
+  if(anchor && anchor.nodeType === 1 && anchor.getClientRects().length) return anchor;
+  for(var i = 0; i < selectors.length; i++){
+    var c = document.querySelector(selectors[i]);
+    if(c && c.getClientRects().length) return c;
+  }
+  return null;
+}
 /* 新手没项目可选时兜底：载入示例包前先落到具体项目 */
 function openSamplePack(anchor){
   var targets = caseCreateTargets();
@@ -1840,14 +1850,7 @@ function openSamplePack(anchor){
     return;
   }
   if(targets.length === 1){ createSamplePack(targets[0]); return; }
-  var btn = anchor && anchor.nodeType === 1 && anchor.getClientRects().length ? anchor : null;
-  if(!btn){
-    ["tcBench", "pageActions", "tcReq", "btnCaseNew"].some(function(sel){
-      var c = $(sel);
-      if(c && c.getClientRects().length){ btn = c; return true; }
-      return false;
-    });
-  }
+  var btn = visibleAnchorEl(anchor, ["#tcBench", "#pageActions", "#tcReq", "#btnCaseNew"]);
   var el = document.createElement("div");
   el.className = "menu";
   el.innerHTML = '<div class="menu-title">示例用例包载入到</div>'
@@ -2603,7 +2606,10 @@ function openReportPlanPicker(anchor){
       UI.closeAllPops();
       openPlanFromReport(b.getAttribute("data-rep-pick-plan"));
     });
-    UI.openPop(el, anchor, { align:"right", width:286, onClose:function(){ el.remove(); } });
+    /* 取数期间页面可能已经切走：锚点不可见就不再弹无锚点浮层 */
+    var btn = visibleAnchorEl(anchor, []);
+    if(!btn) return;
+    UI.openPop(el, btn, { align:"right", width:286, onClose:function(){ el.remove(); } });
   }).catch(function(ex){ toast(ex.message || "计划加载失败", "warn"); });
 }
 function renderTestReport(){
@@ -5221,14 +5227,7 @@ function openCaseCreate(anchor){
   /* 工具栏「新建用例」按原型让位给页头「新建」而隐藏；跨视图创建（?new=1）进来时没有
      点击锚点，不能再拿隐藏按钮定位（getBoundingClientRect 全零会掉到左上角）。
      依次找真的渲染出来的锚点，最后才退回隐藏按钮保证浮层仍能打开 */
-  var btn = anchor && anchor.nodeType === 1 && anchor.getClientRects().length ? anchor : null;
-  if(!btn){
-    ["pageActions [data-tc-head='case-new']", "pageActions", "tcReq", "btnCaseNew"].some(function(sel){
-      var c = $(sel);
-      if(c && c.getClientRects().length){ btn = c; return true; }
-      return false;
-    });
-  }
+  var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='case-new']", "#pageActions", "#tcReq", "#btnCaseNew"]);
   var el = document.createElement("div");
   el.className = "menu";
   el.innerHTML = '<div class="menu-title">新建用例到</div>'
@@ -7916,7 +7915,7 @@ function openPlanCreate(anchor){
     var targets = caseScopeVisibleProjects().filter(function(r){ return canTestProject(r.id); });
     if(!targets.length){ toast("全部项目里没有可测试项目，无法新建测试计划", "warn"); return; }
     if(targets.length === 1){ startPlanWizard(targets[0].id); return; }
-    var btn = anchor && anchor.nodeType === 1 ? anchor : $("btnPlanNew");
+    var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='plan-new']", "#tcBench", "#pageActions", "#tcReq", "#btnPlanNew"]);
     var el = document.createElement("div");
     el.className = "menu";
     el.innerHTML = '<div class="menu-title">新建测试计划到</div>'
@@ -11096,7 +11095,7 @@ function openDefectCreate(anchor){
     openTaskDrawer("backlog", null, { reqId: targets[0], itemType: "bug" });
     return;
   }
-  var btn = anchor && anchor.nodeType === 1 ? anchor : $("btnDefectNew");
+  var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='def-new']", "#pageActions", "#tcReq", "#btnDefectNew"]);
   var el = document.createElement("div");
   el.className = "menu";
   el.innerHTML = '<div class="menu-title">新建缺陷到</div>'
@@ -11502,7 +11501,8 @@ $("tcBench").addEventListener("click", function(e){
   if(e.target.closest("[data-bench-help]")){ openBenchHelp(e.target.closest("[data-bench-help]")); return; }
   var go = e.target.closest("[data-bench-go]");
   if(go){ setTcMode(go.dataset.benchGo); return; }
-  if(e.target.closest("[data-bench-new-plan]")){ openPlanWizard(); return; }
+  var benchNew = e.target.closest("[data-bench-new-plan]");
+  if(benchNew){ openPlanWizard(benchNew); return; }
   if(e.target.closest("[data-bench-sample]")){ openSamplePack(e.target.closest("[data-bench-sample]")); return; }
   var pl = e.target.closest("[data-bench-plan]");
   if(pl){
