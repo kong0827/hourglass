@@ -69,6 +69,10 @@ public class ProjectAccessService {
     @Autowired(required = false)
     private WorkspaceMapper workspaceMapper;
 
+    /** 档位能力配置；单测里不注入时为 null，按内置默认口径判定，等价于改造前行为。 */
+    @Autowired(required = false)
+    private AccessPolicyService accessPolicyService;
+
     public ProjectAccessService(ProjectMemberMapper projectMemberMapper,
                                 WorkspaceMemberMapper memberMapper) {
         this.projectMemberMapper = projectMemberMapper;
@@ -164,6 +168,21 @@ public class ProjectAccessService {
 
     /** 已取到成员行时复用，避免同一判定重复回查；member 为 null 一律按无权限。 */
     public boolean canWrite(WorkspaceMember member, String workspaceId, String projectId) {
+        return can(member, workspaceId, projectId, AccessPolicyService.CAP_EDIT_WORKITEM);
+    }
+
+    /**
+     * 档位能力判定：owner/admin 全量；viewer 全局只读；member 按项目有效档位 + 空间能力配置。
+     * 未归类到项目（projectId 为空）的工作项不受项目级范围限制，与改造前一致。
+     */
+    public boolean can(String workspaceId, String userId, String projectId, String capability) {
+        if (userId == null) {
+            return true;
+        }
+        return can(memberMapper.selectMember(workspaceId, userId), workspaceId, projectId, capability);
+    }
+
+    public boolean can(WorkspaceMember member, String workspaceId, String projectId, String capability) {
         if (member == null) {
             return false;
         }
@@ -178,7 +197,34 @@ public class ProjectAccessService {
         if (isPrivileged(role)) {
             return true;
         }
-        return ACCESS_WRITE.equals(effectiveAccess(workspaceId, projectId, member));
+        String access = effectiveAccess(workspaceId, projectId, member);
+        if (ACCESS_NONE.equals(access) || ACCESS_READ.equals(access)) {
+            return false;
+        }
+        return policyAllows(workspaceId, access, capability);
+    }
+
+    public boolean canAny(String workspaceId, String userId, String projectId, String... capabilities) {
+        if (userId == null) {
+            return true;
+        }
+        WorkspaceMember member = memberMapper.selectMember(workspaceId, userId);
+        if (member == null) {
+            return false;
+        }
+        for (String capability : capabilities) {
+            if (can(member, workspaceId, projectId, capability)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 档位能力是否放开；单测未注入策略服务时按内置默认，与改造前一致。 */
+    private boolean policyAllows(String workspaceId, String access, String capability) {
+        return accessPolicyService != null
+                ? accessPolicyService.allows(workspaceId, access, capability)
+                : AccessPolicyService.defaultsAllow(access, capability);
     }
 
     /** 读校验：不可见按"不存在"处理，避免泄露项目是否存在 */
@@ -209,40 +255,10 @@ public class ProjectAccessService {
      * member 需项目级 write 或 test —— test 只放开测试链路，不改工作项与项目资料。
      */
     public boolean canTest(String workspaceId, String userId, String projectId) {
-        if (userId == null) {
-            return true;
-        }
-        WorkspaceMember member = memberMapper.selectMember(workspaceId, userId);
-        if (member == null) {
-            return false;
-        }
-        String role = member.getRole();
-        if (projectId == null) {
-            return !isViewer(role);
-        }
-        if (isViewer(role)) {
-            return false;
-        }
-        if (isPrivileged(role)) {
-            return true;
-        }
-        String access = effectiveAccess(workspaceId, projectId, member);
-        return ACCESS_WRITE.equals(access) || ACCESS_TEST.equals(access);
-    }
-
-    public void assertTest(String workspaceId, String userId, String projectId) {
-        if (projectId == null) {
-            if (isViewer(roleOf(workspaceId, userId))) {
-                throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
-            }
-            return;
-        }
-        if (!canView(workspaceId, userId, projectId)) {
-            throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
-        }
-        if (!canTest(workspaceId, userId, projectId)) {
-            throw new AppException(403, "你对该项目没有测试权限");
-        }
+        return canAny(workspaceId, userId, projectId,
+                AccessPolicyService.CAP_EXECUTE_CASE, AccessPolicyService.CAP_MANAGE_TEST_PLAN,
+                AccessPolicyService.CAP_FILE_DEFECT, AccessPolicyService.CAP_CLAIM_TEST,
+                AccessPolicyService.CAP_EDIT_WORKITEM);
     }
 
     /**
@@ -263,7 +279,8 @@ public class ProjectAccessService {
         if (isPrivileged(role)) {
             return true;
         }
-        return userId.equals(ownerUserId) && canWrite(workspaceId, userId, projectId);
+        return userId.equals(ownerUserId)
+                && can(workspaceId, userId, projectId, AccessPolicyService.CAP_MANAGE_PROJECT);
     }
 
     public void assertManageProject(String workspaceId, String userId, String projectId, String ownerUserId) {
@@ -275,18 +292,51 @@ public class ProjectAccessService {
         }
     }
 
+    /** 非锁场景的能力校验：不可见按「不存在」处理，可见但缺能力回 403。 */
+    public void assertCapability(String workspaceId, String userId, String projectId, String capability) {
+        if (projectId == null) {
+            if (isViewer(roleOf(workspaceId, userId))) {
+                throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
+            }
+            return;
+        }
+        if (!canView(workspaceId, userId, projectId)) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+        }
+        if (!can(workspaceId, userId, projectId, capability)) {
+            throw new AppException(403, "你对该项目没有该操作权限：" + AccessPolicyService.label(capability));
+        }
+    }
+
+    /** 任一能力满足即可：用于尚未细分到单一能力的链路。 */
+    public void assertAnyCapability(String workspaceId, String userId, String projectId, String... capabilities) {
+        if (projectId == null) {
+            if (isViewer(roleOf(workspaceId, userId))) {
+                throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
+            }
+            return;
+        }
+        if (!canView(workspaceId, userId, projectId)) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+        }
+        if (!canAny(workspaceId, userId, projectId, capabilities)) {
+            throw new AppException(403, "你对该项目没有该操作权限");
+        }
+    }
+
     /** Delivery writes only: caller must hold project/task scope locks before this current read. */
     private Map<String, Object> writableSnapshotForUpdate(String workspaceId, String userId, String projectId) {
-        return writableSnapshotForUpdate(workspaceId, userId, projectId, false);
+        return writableSnapshotForUpdate(workspaceId, userId, projectId, AccessPolicyService.CAP_EDIT_WORKITEM);
     }
 
-    /** Delivery test writes: same scope locks, but write/test both qualify. */
-    public void assertTestForUpdate(String workspaceId, String userId, String projectId) {
-        writableSnapshotForUpdate(workspaceId, userId, projectId, true);
+    /** 锁后复核：指定能力是否放开。 */
+    public void assertCapabilityForUpdate(String workspaceId, String userId, String projectId, String capability) {
+        writableSnapshotForUpdate(workspaceId, userId, projectId, capability);
     }
 
+    /** Delivery writes: caller must hold project/task scope locks before this read; 任一能力满足即可。 */
     private Map<String, Object> writableSnapshotForUpdate(String workspaceId, String userId, String projectId,
-                                                          boolean allowTest) {
+                                                          String... capabilities) {
         Map<String, Object> snapshot = memberMapper.selectDeliveryAccessForUpdate(workspaceId, userId, projectId);
         if (snapshot == null || snapshot.get("role") == null) {
             throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
@@ -299,24 +349,40 @@ public class ProjectAccessService {
             throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
         }
         if (projectId != null) {
-            if (ACCESS_NONE.equals(snapshot.get("access"))) {
+            Object access = snapshot.get("access");
+            if (ACCESS_NONE.equals(access)) {
                 throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
             }
             /* assigned 成员没有显式授权时同样按不可见处理，不能靠「没记录」默认放行 */
-            if (MODE_ASSIGNED.equals(snapshot.get("project_access_mode"))
-                    && snapshot.get("access") == null) {
+            if (MODE_ASSIGNED.equals(snapshot.get("project_access_mode")) && access == null) {
                 throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
             }
-            Object access = snapshot.get("access");
             if (ACCESS_READ.equals(access)) {
                 throw new AppException(403, "你对该项目只有查看权限");
             }
-            /* 测试权限只放开测试链路；普通写仍视为只读 */
-            if (!allowTest && ACCESS_TEST.equals(access)) {
-                throw new AppException(403, "你对该项目只有测试权限，不能修改工作项");
+            String tier = effectiveAccessOfSnapshot(snapshot);
+            for (String capability : capabilities) {
+                if (policyAllows(workspaceId, tier, capability)) {
+                    return snapshot;
+                }
             }
+            if (capabilities.length == 1) {
+                throw new AppException(403,
+                        "你对该项目没有该操作权限：" + AccessPolicyService.label(capabilities[0]));
+            }
+            throw new AppException(403, "你对该项目没有测试权限");
         }
         return snapshot;
+    }
+
+    /** 锁内快照的有效档位：显式取值直接用，空或历史 pm/dev/qa 视为默认参与。 */
+    private static String effectiveAccessOfSnapshot(Map<String, Object> snapshot) {
+        Object raw = snapshot.get("access");
+        String value = raw == null ? "" : String.valueOf(raw).trim().toLowerCase();
+        if (ACCESS_VALUES.contains(value)) {
+            return value;
+        }
+        return ACCESS_WRITE;
     }
 
     public void assertWriteForUpdate(String workspaceId, String userId, String projectId) {

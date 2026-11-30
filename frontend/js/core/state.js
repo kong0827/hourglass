@@ -371,11 +371,75 @@ function projectAccess(reqId){
   return "write";
 }
 function canEditReq(reqId){
-  return projectAccess(reqId) === "write";
+  return canCap(reqId, "edit_workitem");
 }
+/* ---- 档位能力：与后端 AccessPolicyService 默认口径一致 ----
+   write/test 两档可配置能力，read/none 固定无能力；未下发配置时按内置默认判定。 */
+var ACCESS_CAP_DEFAULTS = {
+  write: ["edit_workitem", "manage_project", "manage_case", "execute_case", "manage_test_plan", "file_defect", "claim_test"],
+  test: ["execute_case", "manage_test_plan", "file_defect", "claim_test"],
+  read: [],
+  none: []
+};
+var ACCESS_CAP_TEST_UNION = ["execute_case", "manage_test_plan", "file_defect", "claim_test", "edit_workitem"];
+/** 保存成功后即时刷新本机档位能力，避免同一页面仍按旧配置置灰 */
+function applyAccessPolicyToRuntime(policy){
+  if(!rt.currentWs) return;
+  var tiers = policy && policy.tiers ? policy.tiers : policy;
+  rt.currentWs.accessPolicy = tiers && typeof tiers === "object" ? tiers : {};
+}
+function capsForAccess(access){
+  var tier = (access === "read" || access === "none" || access === "test" || access === "write") ? access : "write";
+  var policy = rt.currentWs && rt.currentWs.accessPolicy;
+  var caps = policy && Object.prototype.toString.call(policy[tier]) === "[object Array]" ? policy[tier] : null;
+  if(!caps) caps = ACCESS_CAP_DEFAULTS[tier] || [];
+  return caps;
+}
+/** 项目有效档位：viewer→read；owner/admin→write；未归类到项目按 write；未加载时按默认参与 */
+function effectiveTier(reqId){
+  if(roleReadOnly()) return "read";
+  var role = currentRole();
+  if(role === "owner" || role === "admin") return "write";
+  if(reqId){
+    var map = rt.currentWs && rt.currentWs.projectAccess;
+    if(map && map[reqId] !== undefined){
+      var v = map[reqId];
+      return (v === "read" || v === "none" || v === "test" || v === "write") ? v : "write";
+    }
+    for(var i = 0; i < rt.reqList.length; i++){
+      if(rt.reqList[i].id === reqId && rt.reqList[i].access === "read") return "read";
+    }
+  }
+  return "write";
+}
+/** 单能力判定：与后端 ProjectAccessService.can 同口径 */
+function canCap(reqId, cap){
+  if(roleReadOnly()) return false;
+  var role = currentRole();
+  if(role === "owner" || role === "admin") return true;
+  if(!reqId) return true;
+  var tier = effectiveTier(reqId);
+  if(tier !== "write" && tier !== "test") return false;
+  return capsForAccess(tier).indexOf(cap) >= 0;
+}
+function canAnyCap(reqId, caps){
+  if(roleReadOnly()) return false;
+  var role = currentRole();
+  if(role === "owner" || role === "admin") return true;
+  if(!reqId) return true;
+  var tier = effectiveTier(reqId);
+  if(tier !== "write" && tier !== "test") return false;
+  var allowed = capsForAccess(tier);
+  return caps.some(function(c){ return allowed.indexOf(c) >= 0; });
+}
+function canManageCase(reqId){ return canCap(reqId, "manage_case"); }
+function canExecuteCase(reqId){ return canCap(reqId, "execute_case"); }
+function canManageTestPlan(reqId){ return canCap(reqId, "manage_test_plan"); }
+function canFileDefect(reqId){ return canCap(reqId, "file_defect"); }
+function canClaimTest(reqId){ return canCap(reqId, "claim_test"); }
 /**
  * 全局新建门：当前角色此刻能否新建任何对象。
- * 查看者永远 false；空间主/管理员 true；成员需要至少一个可写项目。
+ * 查看者永远 false；空间主/管理员 true；成员需要至少一个可写/可测试项目且该档位允许创建类能力。
  * 用于隐藏「永远不会成功」的创建入口，而不是让用户点了才 403。
  */
 function canCreateNow(){
@@ -384,15 +448,23 @@ function canCreateNow(){
   if(role === "owner" || role === "admin") return true;
   var map = rt.currentWs && rt.currentWs.projectAccess;
   if(map && typeof map === "object"){
-    for(var k in map){ if(map[k] === "write") return true; }
+    var creatable = ["edit_workitem", "manage_case", "manage_test_plan", "file_defect"];
+    for(var k in map){
+      var tier = map[k];
+      if(tier !== "write" && tier !== "test") continue;
+      var caps = capsForAccess(tier);
+      for(var i = 0; i < creatable.length; i++){
+        if(caps.indexOf(creatable[i]) >= 0) return true;
+      }
+    }
     return false;
   }
   /* 旧响应没有 projectAccess 时不做隐藏，避免误伤可写成员 */
   return true;
 }
-/** 项目设置类操作（分类维护等）：空间主/管理员，或项目负责人；仍需具备项目写权限 */
+/** 项目设置类操作（分类维护等）：空间主/管理员，或项目负责人；仍需具备「维护项目资料」能力 */
 function canManageProject(reqId, ownerUserId){
-  if(projectAccess(reqId) !== "write") return false;
+  if(!canCap(reqId, "manage_project")) return false;
   var role = currentRole();
   if(role === "owner" || role === "admin") return true;
   var owner = ownerUserId;
@@ -412,17 +484,11 @@ function canEditTask(t){
 }
 /**
  * 测试链路门（测试计划 / 执行用例 / 转缺陷 / 认领测试）：
- * 查看者恒 false；owner/admin 全量；成员需项目 write 或 test。
+ * 查看者恒 false；owner/admin 全量；成员需项目档位放开任一测试能力。
  * 与后端 canTest 同口径：test 只放开测试，不改工作项。
  */
 function canTestProject(reqId){
-  if(roleReadOnly()) return false;
-  var role = currentRole();
-  if(role === "owner" || role === "admin") return true;
-  if(!reqId) return true;
-  var map = rt.currentWs && rt.currentWs.projectAccess;
-  if(map && map[reqId]) return map[reqId] === "write" || map[reqId] === "test";
-  return projectAccess(reqId) === "write";
+  return canAnyCap(reqId, ACCESS_CAP_TEST_UNION);
 }
 /* ---- 缺陷关闭权限：与后端 ProjectAccessService.assertTaskWriteForUpdate 同口径 ----
    空间级配置，默认「空间主、管理员、项目测试人员」；只影响「把缺陷移到已完成」。
@@ -445,7 +511,11 @@ function canCloseBug(t){
   var scope = bugCloseScope(), role = currentRole();
   if(role === "owner" && scope.indexOf("owner") >= 0) return true;
   if(role === "admin" && scope.indexOf("admin") >= 0) return true;
-  if(scope.indexOf("project_test") >= 0) return canTestProject(t.reqId);
+  if(scope.indexOf("project_test") >= 0){
+    /* 与后端 allowsDefectClose 同口径：按档位是否为可参与/可测试判定，不细究具体能力 */
+    var tier = effectiveTier(t.reqId);
+    return tier === "write" || tier === "test";
+  }
   return false;
 }
 /** 拦截缺陷关闭：命中并提示时返回 true，调用方应直接中止 */
@@ -474,4 +544,4 @@ function canEditDocBody(d){
   return !roleReadOnly() && canEditReq(d.reqId);
 }
 
-export { calState, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canManageProject, canTestProject, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, filterOn, isDefectClose, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
+export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };

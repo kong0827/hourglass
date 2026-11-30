@@ -44,4 +44,6 @@ public class Workspace {
     private Integer memberCount;
     /** 非表字段：当前用户的项目级范围 projectId → read/none；无记录即默认可见可写 */
     private java.util.Map<String, String> projectAccess;
+    /** 非表字段：档位能力（tier → capability 数组），空表即内置默认 */
+    private java.util.Map<String, java.util.List<String>> accessPolicy;
 }

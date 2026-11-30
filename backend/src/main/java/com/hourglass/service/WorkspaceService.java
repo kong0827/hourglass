@@ -94,6 +94,10 @@ public class WorkspaceService {
     private final com.hourglass.mapper.ProjectSetMapper projectSetMapper;
     private final com.hourglass.mapper.ProjectSplitMapMapper projectSplitMapMapper;
 
+    /** 档位能力：随空间列表下发给前端，避免前端再硬编码一套口径；单测未注入时跳过 */
+    @Autowired(required = false)
+    private AccessPolicyService accessPolicyService;
+
     public WorkspaceService(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper,
                             UserMapper userMapper, BoardColumnMapper boardColumnMapper,
                             ColumnTransitionMapper transitionMapper,
@@ -244,6 +248,9 @@ public class WorkspaceService {
         for (Workspace ws : list) {
             maskWebhook(ws);
             ws.setProjectAccess(grantsFor(ws, userId));
+            if (accessPolicyService != null) {
+                ws.setAccessPolicy(accessPolicyService.effective(ws.getId()));
+            }
         }
         return list;
     }

@@ -3,6 +3,7 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.AppException;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.dto.AccessPolicyDto;
 import com.hourglass.dto.MemberAddRequest;
 import com.hourglass.dto.MemberCandidate;
 import com.hourglass.dto.MemberCompanyRequest;
@@ -22,6 +23,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.service.AccessPolicyService;
 import com.hourglass.service.ActivityService;
 import com.hourglass.service.AuditService;
 import com.hourglass.service.BugCloseAccessScopeService;
@@ -62,6 +64,7 @@ public class WorkspaceController {
     private final AuditService audit;
     private final ReleaseAccessScopeService releaseAccessScopes;
     private final BugCloseAccessScopeService bugCloseAccessScopes;
+    private final AccessPolicyService accessPolicies;
 
     public WorkspaceController(WorkspaceService workspaceService, UserMapper userMapper,
                                ProjectAccessService projectAccessService,
@@ -71,7 +74,8 @@ public class WorkspaceController {
                                NotificationEventService notificationEvents,
                                AuditService audit,
                                ReleaseAccessScopeService releaseAccessScopes,
-                               BugCloseAccessScopeService bugCloseAccessScopes) {
+                               BugCloseAccessScopeService bugCloseAccessScopes,
+                               AccessPolicyService accessPolicies) {
         this.workspaceService = workspaceService;
         this.userMapper = userMapper;
         this.projectAccessService = projectAccessService;
@@ -82,6 +86,7 @@ public class WorkspaceController {
         this.audit = audit;
         this.releaseAccessScopes = releaseAccessScopes;
         this.bugCloseAccessScopes = bugCloseAccessScopes;
+        this.accessPolicies = accessPolicies;
     }
 
     /** 我参与的空间（个人空间排前） */
@@ -291,6 +296,24 @@ public class WorkspaceController {
         if (req == null) throw AppException.badRequest("请提交缺陷关闭权限");
         bugCloseAccessScopes.save(id, req.getSelected(), me);
         return ApiResult.ok(bugCloseAccessScopes.view(id));
+    }
+
+    /** 项目档位能力（成员可读，用于解释「为什么这个档位能做/不能做」） */
+    @GetMapping("/api/workspaces/{id}/access-policy")
+    public ApiResult<AccessPolicyDto> accessPolicy(@PathVariable String id) {
+        workspaceService.requireMember(CurrentUser.id(), id);
+        return ApiResult.ok(accessPolicies.view(id));
+    }
+
+    /** 修改档位能力：仅空间主 / 管理员；只影响 write/test 两档，read/none 固定 */
+    @PutMapping("/api/workspaces/{id}/access-policy")
+    public ApiResult<AccessPolicyDto> updateAccessPolicy(@PathVariable String id,
+                                                         @RequestBody AccessPolicyDto req) {
+        String me = CurrentUser.id();
+        workspaceService.requireManager(me, id);
+        if (req == null || req.getTiers() == null) throw AppException.badRequest("请提交档位能力配置");
+        accessPolicies.save(id, req.getTiers(), me);
+        return ApiResult.ok(accessPolicies.view(id));
     }
 
     @PutMapping("/api/workspaces/{id}/projects/{projectId}/member-roles")

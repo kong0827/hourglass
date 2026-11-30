@@ -884,6 +884,21 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .access-matrix .access-sub{display:block;font-size:12px;color:var(--text-3);}
 .access-matrix .access-all{color:var(--text-3);font-size:12px;}
 .access-matrix .access-select{min-width:116px;}
+/* 档位能力矩阵：可参与 / 可测试两列勾选，只读与不可见固定 */
+.access-cap{margin-top:var(--space-4);padding-top:var(--space-4);border-top:1px solid var(--border);}
+.access-cap-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:var(--space-3);}
+.access-cap-title{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.access-cap-title b{font-size:13px;font-weight:650;color:var(--text);}
+.access-cap-body{overflow:auto;border:1px solid var(--border);border-radius:var(--r-lg);}
+.access-cap-table{min-width:420px;}
+.access-cap-table th,.access-cap-table td{white-space:nowrap;}
+.access-cap-table th:first-child,.access-cap-table td:first-child{white-space:normal;}
+.access-cap-table .access-cap-col{width:92px;text-align:center;}
+.access-cap-table td.access-cap-col{text-align:center;}
+.access-cap-name{display:block;font-size:13px;font-weight:600;color:var(--text);}
+.access-cap-desc{display:block;font-size:12px;line-height:17px;color:var(--text-3);}
+.access-cap-body input[type="checkbox"]{width:16px;height:16px;accent-color:var(--primary);cursor:pointer;}
+.access-cap-body input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.65;}
 /* 邀请 / 成员分配项目的弹窗：项目行 + 三态分段 */
 .grant-sheet .sheet-body{max-height:min(56vh,440px);overflow:auto;gap:var(--space-3);}
 .grant-tip{padding:var(--space-2) 10px;border:1px solid var(--border);border-radius:var(--r-sm);

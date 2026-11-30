@@ -13,7 +13,7 @@ import { saveViewState } from "../core/filters-ui.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { icon } from "../core/icons.js";
 import { loadPriorities } from "../core/priorities.js";
-import { canEditReq, canManageProject, catTag, projectOptionsHTML, roleReadOnly, rt, state, totalTaskCount } from "../core/state.js";
+import { applyAccessPolicyToRuntime, canEditReq, canManageProject, catTag, projectOptionsHTML, roleReadOnly, rt, state, totalTaskCount } from "../core/state.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { triggerDownload } from "../lib/download.js";
@@ -561,7 +561,7 @@ function setSettingsTab(tab){
   if(tab === "workflow") loadWsCatProjects();
   /* 切换页签时清掉成员搜索残留：避免上一次选中的账号在下一次打开时仍留在输入框里 */
   if(prevTab !== tab && (prevTab === "members" || tab === "members")) resetMemberPicker();
-  if(tab === "visibility" && isManager && !isPersonal) loadProjectAccess();
+  if(tab === "visibility" && isManager && !isPersonal){ loadProjectAccess(); loadAccessCapCfg(); }
   if(tab === "integration") loadAutomation();
   if(tab === "integration") renderWeComSpace();
   if(tab === "integration" && isAdmin){ loadMailSettings(); loadTeamAiSettings(); loadAiUsage(); }
@@ -1197,6 +1197,124 @@ $("projectAccessWrap").addEventListener("change", function(e){
     sel.disabled = false;
   });
 });
+/* ---------- 档位能力矩阵（可参与 / 可测试各能做什么） ---------- */
+var accessCapData = null;
+var accessCapBusy = false;
+/* 可测试不得具备的写权限类能力：与后端校验口径一致，前端只读展示 */
+var CAP_TEST_FORBIDDEN = ["edit_workitem", "manage_project"];
+function canManageAccessPolicy(){
+  var role = rt.currentWs && rt.currentWs.myRole;
+  return role === "owner" || role === "admin";
+}
+function loadAccessCapCfg(){
+  var box = $("accessCapWrap");
+  if(!box || !rt.currentWs) return;
+  var wsId = rt.currentWs.id;
+  box.innerHTML = '<div class="foot-note">加载中…</div>';
+  API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/access-policy").then(function(data){
+    if(!rt.currentWs || rt.currentWs.id !== wsId) return;
+    accessCapData = data || null;
+    applyAccessPolicyToRuntime(accessCapData);
+    renderAccessCapCfg();
+  }).catch(function(ex){
+    if(!rt.currentWs || rt.currentWs.id !== wsId) return;
+    box.innerHTML = '<div class="foot-note">加载失败：' + esc(ex.message || "网络异常") + '</div>';
+    if($("btnAccessCapSave")) $("btnAccessCapSave").disabled = true;
+  });
+}
+function sameCapList(a, b){
+  a = a || []; b = b || [];
+  if(a.length !== b.length) return false;
+  return a.every(function(v){ return b.indexOf(v) >= 0; });
+}
+function accessCapIsDefault(){
+  var d = accessCapData && accessCapData.defaults;
+  var t = accessCapData && accessCapData.tiers;
+  if(!d || !t) return true;
+  return sameCapList(d.write, t.write) && sameCapList(d.test, t.test);
+}
+function renderAccessCapState(){
+  var el = $("accessCapState");
+  if(!el) return;
+  if(!accessCapData){ el.textContent = ""; return; }
+  var state = accessCapIsDefault() ? "当前为默认配置" : "当前为自定义配置";
+  el.textContent = canManageAccessPolicy() ? state : state + "（仅空间主、管理员可修改）";
+}
+function renderAccessCapCfg(){
+  var box = $("accessCapWrap");
+  if(!box) return;
+  var data = accessCapData;
+  if(!data || !data.options || !data.options.length){
+    box.innerHTML = '<div class="foot-note">没有可配置的能力项。</div>';
+    renderAccessCapState();
+    return;
+  }
+  var canManage = canManageAccessPolicy();
+  var tiers = data.tiers || {};
+  var write = tiers.write || [];
+  var test = tiers.test || [];
+  var rows = data.options.map(function(opt){
+    var wChecked = write.indexOf(opt.value) >= 0;
+    var tChecked = test.indexOf(opt.value) >= 0;
+    var wLocked = opt.value === "edit_workitem";
+    var tLocked = CAP_TEST_FORBIDDEN.indexOf(opt.value) >= 0;
+    return '<tr data-cap-row="' + esc(opt.value) + '">' +
+      '<td><span class="access-cap-name">' + esc(opt.label) + '</span>' +
+        '<span class="access-cap-desc">' + esc(opt.description || "") + '</span></td>' +
+      '<td class="access-cap-col"><input type="checkbox" data-cap-tier="write"' +
+        (wChecked ? " checked" : "") + (wLocked || !canManage ? " disabled" : "") +
+        (wLocked ? ' aria-label="可参与必选"' : '') + ' /></td>' +
+      '<td class="access-cap-col"><input type="checkbox" data-cap-tier="test"' +
+        (tChecked ? " checked" : "") + (tLocked || !canManage ? " disabled" : "") +
+        (tLocked ? ' aria-label="可测试不支持该能力"' : '') + ' /></td>' +
+    '</tr>';
+  }).join("");
+  box.innerHTML = '<table class="manager-tbl access-cap-table"><thead><tr>' +
+    '<th>能力</th><th class="access-cap-col">可参与</th><th class="access-cap-col">可测试</th>' +
+    '</tr></thead><tbody>' + rows + '</tbody></table>';
+  if($("btnAccessCapSave")) $("btnAccessCapSave").disabled = !canManage || accessCapBusy;
+  if($("btnAccessCapReset")) $("btnAccessCapReset").disabled = !canManage || accessCapBusy;
+  renderAccessCapState();
+}
+function collectAccessCapTier(tier){
+  var box = $("accessCapWrap");
+  if(!box) return [];
+  return Array.prototype.slice.call(box.querySelectorAll('[data-cap-tier="' + tier + '"]'))
+    .filter(function(input){ return input.checked; })
+    .map(function(input){ return input.closest("[data-cap-row]").dataset.capRow; });
+}
+function saveAccessCapCfg(tiers, okMsg){
+  if(!rt.currentWs || accessCapBusy || !canManageAccessPolicy()) return;
+  accessCapBusy = true;
+  if($("btnAccessCapSave")) $("btnAccessCapSave").disabled = true;
+  API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/access-policy", { tiers: tiers })
+    .then(function(data){
+      accessCapBusy = false;
+      accessCapData = data || accessCapData;
+      applyAccessPolicyToRuntime(accessCapData);
+      renderAccessCapCfg();
+      toast(okMsg || "档位能力已保存", "fs");
+    }).catch(function(ex){
+      accessCapBusy = false;
+      renderAccessCapCfg();
+      toast(ex.message || "保存失败", "bad");
+    });
+}
+function submitAccessCapCfg(){
+  var tiers = { write: collectAccessCapTier("write"), test: collectAccessCapTier("test") };
+  if(tiers.write.indexOf("edit_workitem") < 0) tiers.write.push("edit_workitem");
+  saveAccessCapCfg(tiers);
+}
+function resetAccessCapCfg(){
+  if(!rt.currentWs || accessCapBusy || !canManageAccessPolicy() || !accessCapData) return;
+  var defaults = accessCapData.defaults || {};
+  saveAccessCapCfg({
+    write: (defaults.write || []).slice(),
+    test: (defaults.test || []).slice()
+  }, "已恢复默认档位能力");
+}
+if($("btnAccessCapSave")) $("btnAccessCapSave").addEventListener("click", submitAccessCapCfg);
+if($("btnAccessCapReset")) $("btnAccessCapReset").addEventListener("click", resetAccessCapCfg);
 /* ---------- 项目权限三态选择（邀请预分配 / 成员分配共用） ----------
    每次打开弹窗开一个会话：记下发起时的空间与成员、递增序号。
    加载完成前「保存」不可点；旧会话的异步结果（连点、切空间、换成员）一律丢弃，

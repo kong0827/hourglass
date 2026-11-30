@@ -824,7 +824,7 @@ public class TestCaseService {
     public Attachment uploadEvidence(String userId, String workspaceId, String caseId,
                                      String runId, org.springframework.web.multipart.MultipartFile file) {
         TestCase c = get(workspaceId, caseId);
-        projectAccess.assertTest(workspaceId, userId, c.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_EXECUTE_CASE);
         TestCaseRun run = runMapper.selectById(runId);
         if (run == null || !workspaceId.equals(run.getWorkspaceId())
                 || !caseId.equals(run.getCaseId())) {
@@ -839,7 +839,7 @@ public class TestCaseService {
     @Transactional
     public TestCase create(String userId, String workspaceId, TestCaseSaveRequest req) {
         String reqId = ensureProject(workspaceId, req.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         TestCase c = new TestCase();
         c.setId(Ids.gen("C"));
         c.setWorkspaceId(workspaceId);
@@ -864,7 +864,7 @@ public class TestCaseService {
      */
     @Transactional
     public Map<String, Object> samplePack(String userId, String workspaceId, String reqId) {
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         ensureProject(workspaceId, reqId);
         /* 一项目一个示例包：重复载入只会制造数据垃圾，提示先删旧的 */
         for (CaseSet existing : setMapper.selectByReqAll(workspaceId, reqId)) {
@@ -1046,9 +1046,9 @@ public class TestCaseService {
     @Transactional
     public TestCase update(String userId, String workspaceId, String id, TestCaseSaveRequest req) {
         TestCase c = get(workspaceId, id);
-        projectAccess.assertWrite(workspaceId, userId, c.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
         String reqId = ensureProject(workspaceId, req.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         boolean moved = !reqId.equals(c.getReqId());
         String oldReqId = c.getReqId();
         String oldTitle = c.getTitle();
@@ -1220,7 +1220,7 @@ public class TestCaseService {
     @Transactional
     public void delete(String userId, String workspaceId, String id) {
         TestCase c = get(workspaceId, id);
-        projectAccess.assertWrite(workspaceId, userId, c.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
         runMapper.deleteByCase(workspaceId, id);
         /* 用例被删后测试计划里的圈选行也成孤儿，一并摘除 */
         planCaseMapper.deleteByCase(id);
@@ -1462,7 +1462,7 @@ public class TestCaseService {
     @Transactional
     public Map<String, Object> reorder(String userId, String workspaceId, com.hourglass.dto.CaseOrderRequest req) {
         String rid = ensureProject(workspaceId, req.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, rid);
+        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
         String key = Texts.trimToNull(req.getModuleId());
         if (key != null && !NONE.equals(key)) {
             moduleService.requireNode(workspaceId, rid, key);
@@ -1493,7 +1493,7 @@ public class TestCaseService {
         for (int i = 0; i < ids.size(); i += 500) {
             List<String> chunk = ids.subList(i, Math.min(ids.size(), i + 500));
             for (TestCase c : caseMapper.selectByIds(workspaceId, chunk)) {
-                projectAccess.assertWrite(workspaceId, userId, c.getReqId());
+                projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
                 out.add(c);
             }
         }
@@ -1552,7 +1552,7 @@ public class TestCaseService {
     @Transactional
     public TestCaseRun run(String userId, String workspaceId, String id, CaseRunRequest req, String planId) {
         TestCase c = get(workspaceId, id);
-        projectAccess.assertTest(workspaceId, userId, c.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_EXECUTE_CASE);
         String executorId = userId;
         String executorName = CurrentUser.get().getDisplayName();
         String proxy = Texts.trimToNull(req.getExecutedByUserId());
@@ -1641,7 +1641,10 @@ public class TestCaseService {
     /** 单条用例详情（计划行内标记等场景按 ID 取完整用例，含逐步执行步骤） */
     public TestCaseView view(String workspaceId, String userId, String id) {
         TestCase c = get(workspaceId, id);
-        projectAccess.assertTest(workspaceId, userId, c.getReqId());
+        /* 只读详情：参与、维护用例或执行用例的成员都需要看到步骤明细 */
+        projectAccess.assertAnyCapability(workspaceId, userId, c.getReqId(),
+                AccessPolicyService.CAP_EDIT_WORKITEM, AccessPolicyService.CAP_MANAGE_CASE,
+                AccessPolicyService.CAP_EXECUTE_CASE);
         List<TestCaseView> rows = caseMapper.selectViewByIds(workspaceId,
                 java.util.Collections.singletonList(id));
         if (rows.isEmpty()) {
@@ -1659,7 +1662,7 @@ public class TestCaseService {
     @Transactional
     public Task fileDefect(String userId, String workspaceId, String id, CaseDefectRequest req) {
         TestCase c = get(workspaceId, id);
-        projectAccess.assertTest(workspaceId, userId, c.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_FILE_DEFECT);
         if (!CaseMeta.STATUS_FAILED.equals(c.getLatestStatus())) {
             throw AppException.badRequest("只有执行失败的用例才能转缺陷");
         }
@@ -1872,7 +1875,7 @@ public class TestCaseService {
     @Transactional
     public Map<String, Object> importCsv(String userId, String workspaceId, String reqId, String text) {
         String rid = ensureProject(workspaceId, reqId);
-        projectAccess.assertWrite(workspaceId, userId, rid);
+        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
         return importRows(userId, workspaceId, rid,
                 com.hourglass.common.Csv.parse(text == null ? "" : text));
     }
@@ -1881,7 +1884,7 @@ public class TestCaseService {
     @Transactional
     public Map<String, Object> importExcel(String userId, String workspaceId, String reqId, byte[] data) {
         String rid = ensureProject(workspaceId, reqId);
-        projectAccess.assertWrite(workspaceId, userId, rid);
+        projectAccess.assertCapability(workspaceId, userId, rid, AccessPolicyService.CAP_MANAGE_CASE);
         return importRows(userId, workspaceId, rid, com.hourglass.common.CaseExcel.read(data));
     }
 

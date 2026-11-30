@@ -150,7 +150,7 @@ public class TestPlanService {
     @Transactional
     public TestPlanView create(String userId, String workspaceId, TestPlanSaveRequest req) {
         /* 测试链路走「可测试」：项目测试人员无需工作项写权限即可建计划与执行 */
-        projectAccess.assertTest(workspaceId, userId, req.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, req.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         checkDates(req);
         TestPlan p = new TestPlan();
         p.setId(Ids.gen("TP"));
@@ -178,7 +178,7 @@ public class TestPlanService {
     @Transactional
     public TestPlanView update(String userId, String workspaceId, String id, TestPlanSaveRequest req) {
         TestPlan p = requirePlan(workspaceId, id);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         /* 计划圈选的用例都属于原项目：所属项目不可改，否则计划与用例跨项目错位 */
         if (req.getReqId() != null && !req.getReqId().equals(p.getReqId())) {
@@ -264,7 +264,7 @@ public class TestPlanService {
             throw AppException.badRequest("计划状态不合法");
         }
         TestPlan p = requirePlan(workspaceId, id);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         if ("done".equals(status)) {
             TestPlanView v = planMapper.selectViewById(id);
             if (v == null || v.getCaseCount() == 0) {
@@ -292,8 +292,8 @@ public class TestPlanService {
     @Transactional
     public void delete(String userId, String workspaceId, String id) {
         TestPlan p = requirePlan(workspaceId, id);
-        /* 删除不可逆，仍要求项目写权限；可测试只放开创建/编辑/执行 */
-        projectAccess.assertWrite(workspaceId, userId, p.getReqId());
+        /* 删除计划属于计划维护：随「维护测试计划」能力放开 */
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         planCaseMapper.deleteByPlan(id);
         planMapper.deleteById(workspaceId, id);
         auditService.recordCurrent(workspaceId, "test_plan_delete", "test_plan", id, p.getName(), true,
@@ -306,7 +306,7 @@ public class TestPlanService {
     @Transactional
     public int addCases(String userId, String workspaceId, String planId, PlanBatchRequest req) {
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         Set<String> exists = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
         boolean required = Boolean.TRUE.equals(req.getRequired());
@@ -344,7 +344,7 @@ public class TestPlanService {
     public Map<String, Object> addCasesByFilter(String userId, String workspaceId, String planId,
                                                 com.hourglass.dto.PlanFilterRequest req) {
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         if (req.getFilter() == null) {
             throw AppException.badRequest("按筛选加入时必须带上筛选条件");
@@ -392,7 +392,7 @@ public class TestPlanService {
     @Transactional
     public void removeCase(String userId, String workspaceId, String planId, String caseId) {
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         planCaseMapper.deleteByPlanAndCase(planId, caseId);
         auditService.recordCurrent(workspaceId, "test_plan_cases_remove", "test_plan", planId, p.getName(), true,
@@ -403,7 +403,7 @@ public class TestPlanService {
     @Transactional
     public void setRequired(String userId, String workspaceId, String planId, String caseId, boolean required) {
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         if (planCaseMapper.selectByPlanAndCase(planId, caseId) == null) {
             throw AppException.notFound("用例不在该计划中：" + caseId);
@@ -460,7 +460,7 @@ public class TestPlanService {
     public Map<String, Object> addVersionCases(String userId, String workspaceId, String planId,
                                                List<String> requestedCaseIds) {
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
         com.hourglass.entity.ProjectVersion version = requireVersion(p);
         Map<String, com.hourglass.dto.VersionTestCaseRow> candidates =
@@ -552,7 +552,7 @@ public class TestPlanService {
             throw AppException.badRequest("执行结果不合法");
         }
         TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_EXECUTE_CASE);
         assertEditable(p);
         Set<String> inPlan = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
         /* 同一 ID 重复提交只执行一次：否则会追加多条 run、重复计数并写进审计 */
@@ -604,8 +604,8 @@ public class TestPlanService {
         if (member == null) {
             throw AppException.badRequest("执行人不是当前空间成员");
         }
-        if (!projectAccess.canTest(workspaceId, executorId, reqId)) {
-            throw AppException.badRequest("执行人对该项目没有测试权限，请先在项目中授予「可测试」");
+        if (!projectAccess.can(workspaceId, executorId, reqId, AccessPolicyService.CAP_EXECUTE_CASE)) {
+            throw AppException.badRequest("执行人对该项目没有测试执行权限，请先在项目中授予「可测试」");
         }
         return executorId;
     }

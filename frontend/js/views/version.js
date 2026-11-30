@@ -10,7 +10,7 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { canEditReq, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
+import { canEditReq, canManageTestPlan, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -2279,7 +2279,7 @@ function testScopePanel(d, latest){
 }
 function testPlansCard(d){
   var plans = d.plans || [];
-  var canImport = canTestProject(st.reqId);
+  var canImport = canManageTestPlan(st.reqId);
   var head = '<div class="panel-head"><h3>本版本的测试计划</h3><span class="sp"></span>'
     + '<button class="btn sm ghost" type="button" data-vd-test-plans>全部计划</button></div>';
   var body;

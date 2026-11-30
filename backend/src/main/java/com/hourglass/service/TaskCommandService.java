@@ -154,7 +154,8 @@ public class TaskCommandService {
         validateNewDemandLink(workspaceId, null, t);
         /* 项目测试人员可直接提缺陷（bug），普通工作项仍需写权限 */
         if ("bug".equals(t.getItemType())) {
-            projectAccess.assertTestForUpdate(workspaceId, userId, t.getReqId());
+            projectAccess.assertCapabilityForUpdate(workspaceId, userId, t.getReqId(),
+                    AccessPolicyService.CAP_FILE_DEFECT);
         } else {
             projectAccess.assertWriteForUpdate(workspaceId, userId, t.getReqId());
         }

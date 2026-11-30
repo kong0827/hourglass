@@ -170,7 +170,7 @@ public class CaseSetService {
         if (reqId == null) {
             throw AppException.badRequest("请选择所属项目");
         }
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         /* 子分组继承父组可见范围：父组是什么范围，子组就是什么范围 */
         CaseSet parent = parentOf(userId, workspaceId, reqId, req.getParentId());
         String visibility = parent == null ? visOf(req.getVisibility()) : parent.getVisibility();
@@ -363,7 +363,7 @@ public class CaseSetService {
         if (reqId == null) {
             throw AppException.badRequest("请选择所属项目");
         }
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         String parentId = rootKey(req.getParentId());
         if (!parentId.isEmpty()) {
             CaseSet parent = requireVisible(workspaceId, userId, parentId);
@@ -450,7 +450,7 @@ public class CaseSetService {
     /* ---------- 内部 ---------- */
 
     private void assertManage(String userId, String workspaceId, CaseSet s) {
-        projectAccess.assertWrite(workspaceId, userId, s.getReqId());
+        projectAccess.assertCapability(workspaceId, userId, s.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
         if (!VIS_TEAM.equals(s.getVisibility()) && !userId.equals(s.getOwnerUserId())) {
             throw new AppException(403, VIS_MEMBERS.equals(s.getVisibility())
                     ? "指定成员可见的分组只有创建人可以修改" : "个人分组只有创建人可以修改");

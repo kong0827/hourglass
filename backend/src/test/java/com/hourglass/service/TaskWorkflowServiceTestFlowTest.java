@@ -252,7 +252,7 @@ class TaskWorkflowServiceTestFlowTest {
         assertEquals(now, task.getTestRequestedAt());
         assertEquals(now, task.getTestRoundRequestedAt());
         /* 认领测试负责人属于测试链路：项目「可测试」即可，不要求工作项写权限 */
-        verify(projectAccess).assertTestForUpdate("w1", "u1", null);
+        verify(projectAccess).assertCapabilityForUpdate("w1", "u1", null, AccessPolicyService.CAP_CLAIM_TEST);
         verify(audit).log("u1", "w1", "t1", "update", "认领测试负责人，开始测试");
     }
 

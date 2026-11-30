@@ -39,6 +39,11 @@ public interface WorkspaceMapper {
 
     int updateBugCloseAccessScope(@Param("id") String id, @Param("scope") String scope);
 
+    /** 档位能力覆盖（JSON；空值按内置默认处理） */
+    String selectAccessPolicy(@Param("id") String id);
+
+    int updateAccessPolicy(@Param("id") String id, @Param("policy") String policy);
+
     int deleteById(String id);
 
     /** 该账号是唯一空间主的共享空间数量（删账号前校验，其他空间主不受影响） */

@@ -10,7 +10,7 @@ import { attachEnvDict, recordEnv } from "../core/env-dict.js";
 import { icon } from "../core/icons.js";
 import { openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, taskLink } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
-import { canEditReq, canEditTask, canManageProject, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
+import { canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { activeView, showView, updateSubnavState } from "../core/router.js";
@@ -255,10 +255,10 @@ function caseById(id){
   for(var i = 0; i < cases.length; i++) if(cases[i].id === id) return cases[i];
   return null;
 }
-function isWritable(){ return !!caseReqId && canEditReq(caseReqId); }
-function caseWritable(c){ return canEditReq(c && c.reqId ? c.reqId : caseReqId); }
+function isWritable(){ return !!caseReqId && canManageCase(caseReqId); }
+function caseWritable(c){ return canManageCase(c && c.reqId ? c.reqId : caseReqId); }
 /* 弹窗里的项目可能不是当前浏览项目（全部项目下从某一行编辑），写权限按弹窗项目算 */
-function caseFormWritable(){ return !!caseFormReqId && canEditReq(caseFormReqId); }
+function caseFormWritable(){ return !!caseFormReqId && canManageCase(caseFormReqId); }
 /* 全部项目只汇总可见且未归档的项目；归档项目仍可在单项目范围下单独查看 */
 function caseScopeVisibleProjects(){
   return (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
@@ -302,10 +302,10 @@ function caseCreateTargets(){
   var scope = caseScopeVisibleProjects();
   if(caseScopeAll){
     /* 收窄到某个项目后，新建默认落回该项目，不再每次都弹目标项目菜单 */
-    if(caseAllProj) return canEditReq(caseAllProj) ? [caseAllProj] : [];
-    return scope.filter(function(r){ return canEditReq(r.id); }).map(function(r){ return r.id; });
+    if(caseAllProj) return canManageCase(caseAllProj) ? [caseAllProj] : [];
+    return scope.filter(function(r){ return canManageCase(r.id); }).map(function(r){ return r.id; });
   }
-  return caseReqId && canEditReq(caseReqId) ? [caseReqId] : [];
+  return caseReqId && canManageCase(caseReqId) ? [caseReqId] : [];
 }
 /* 有没有可看的用例目标：全部项目看可见项目，单项目看项目列表本身 */
 function caseHasTargets(){
@@ -339,15 +339,15 @@ function defectProjectName(id){ return id ? reqNameOf(id) : "无项目"; }
 function defectCreateTargets(){
   var scope = (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
   if(defReqId){
-    return scope.some(function(r){ return r.id === defReqId; }) && canEditReq(defReqId)
+    return scope.some(function(r){ return r.id === defReqId; }) && canFileDefect(defReqId)
       ? [defReqId] : [];
   }
-  return scope.filter(function(r){ return canEditReq(r.id); }).map(function(r){ return r.id; });
+  return scope.filter(function(r){ return canFileDefect(r.id); }).map(function(r){ return r.id; });
 }
-/* 测试计划的新建目标：可写或可测试的项目都能建计划（执行人按计划单独指派） */
+/* 测试计划的新建目标：维护测试计划即可建计划（执行人按计划单独指派） */
 function planCreateTargets(){
-  if(caseScopeAll) return caseScopeVisibleProjects().filter(function(r){ return canTestProject(r.id); });
-  return caseReqId && canTestProject(caseReqId) ? [caseReqId] : [];
+  if(caseScopeAll) return caseScopeVisibleProjects().filter(function(r){ return canManageTestPlan(r.id); });
+  return caseReqId && canManageTestPlan(caseReqId) ? [caseReqId] : [];
 }
 function syncDefectProjectSel(){
   var sel = $("tcDefReq");
@@ -6956,7 +6956,7 @@ function mountRunDialog(c, opts){
   opts = opts || {};
   /* 先解除切条防抖：即使下一条无权限被拦下，也不能让弹框卡在不可提交状态 */
   runAdvancing = false;
-  if(!c || !canTestProject(c.reqId || caseReqId)){ toast("你对该项目没有测试权限，无法记录执行结果", "warn"); return; }
+  if(!c || !canExecuteCase(c.reqId || caseReqId)){ toast("你对该项目没有用例执行权限，无法记录执行结果", "warn"); return; }
   var id = c.id;
   runningCaseId = id;
   runStatus = RUN_STATUSES.indexOf(opts.status) >= 0 ? opts.status : "passed";
@@ -7233,7 +7233,7 @@ function doRun(advance){
 
 function openDefectDialog(id){
   var c = caseById(id);
-  if(!c || !canTestProject(c.reqId || caseReqId)){ toast("你对该项目没有测试权限，无法新建缺陷", "warn"); return; }
+  if(!c || !canFileDefect(c.reqId || caseReqId)){ toast("你对该项目没有提交缺陷权限，无法新建缺陷", "warn"); return; }
   defectCaseId = id;
   $("caseDefectDesc").textContent = "「" + (c ? c.title : "") + "」将生成一条缺陷工作项：执行步骤、失败备注、执行人与环境自动写入描述。";
   $("defectSeverity").value = "";
@@ -7520,9 +7520,9 @@ function planRowHTML(p){
   meta.push("用例 " + (p.caseCount || 0) + " · 已执行 " + (p.executedCount || 0));
   if(p.executorName) meta.push("执行人：" + p.executorName);
   if(p.createdBy) meta.push(p.createdBy + " · " + (fmtTs(p.createdAt) || ""));
-  /* 全部项目下每行可能来自不同项目：编辑/执行按「可测试」，删除按「可写」（不可逆） */
-  var w = canTestProject(p.reqId);
-  var canDel = canEditReq(p.reqId);
+  /* 全部项目下每行可能来自不同项目：编辑/删除按「维护测试计划」 */
+  var w = canManageTestPlan(p.reqId);
+  var canDel = canManageTestPlan(p.reqId);
   var acts = '<button class="btn sm" type="button" data-plan-open="' + esc(p.id) + '">打开</button>';
   if(w || canDel){
     /* 已完成计划是快照：update 服务端同样拒绝，这里不再提供编辑入口 */
@@ -7714,7 +7714,7 @@ function renderPlanDetail(){
   }
   var cs = d.cases || [];
   var done = p.status === "done";
-  var w = canTestProject(p.reqId);
+  var w = canManageTestPlan(p.reqId);
   var editable = w && !done;
   var untested = (p.caseCount || 0) - (p.executedCount || 0);
   var selCount = 0;
@@ -8036,7 +8036,7 @@ function openPlanDialog(id, targetReqId){
   editingPlanUpdatedAt = p && p.updatedAt ? p.updatedAt : null;
   planFormReqId = p && p.reqId ? p.reqId : (targetReqId || caseReqId || null);
   if(!planFormReqId){ toast("先选择项目，再新建测试计划", "warn"); return; }
-  if(!canTestProject(planFormReqId)){ toast("你对该项目没有测试权限，无法编辑测试计划", "warn"); return; }
+  if(!canManageTestPlan(planFormReqId)){ toast("你对该项目没有测试计划维护权限，无法编辑测试计划", "warn"); return; }
   $("planFormTitle").textContent = (p ? "编辑测试计划" : "新建测试计划")
     + (caseScopeAll ? " · " + reqNameOf(planFormReqId) : "");
   $("pName").value = p ? p.name : "";
@@ -8083,8 +8083,8 @@ function fillPlanExecutor(current, selId){
    新建走三步向导（新手友好），编辑仍走原单页表单 openPlanDialog */
 function openPlanCreate(anchor){
   if(caseScopeAll){
-    var targets = caseScopeVisibleProjects().filter(function(r){ return canTestProject(r.id); });
-    if(!targets.length){ toast("全部项目里没有可测试项目，无法新建测试计划", "warn"); return; }
+    var targets = caseScopeVisibleProjects().filter(function(r){ return canManageTestPlan(r.id); });
+    if(!targets.length){ toast("全部项目里没有可维护测试计划的项目，无法新建测试计划", "warn"); return; }
     if(targets.length === 1){ startPlanWizard(targets[0].id); return; }
     var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='plan-new']", "#tcBench", "#pageActions", "#tcReq", "#btnPlanNew"]);
     var el = document.createElement("div");
@@ -8105,7 +8105,7 @@ function openPlanCreate(anchor){
     return;
   }
   if(!caseReqId){ toast("先在上方选择一个项目，再新建测试计划", "warn"); if($("tcReq")) $("tcReq").focus(); return; }
-  if(!canTestProject(caseReqId)){ toast("你对该项目没有测试权限，无法新建测试计划", "warn"); return; }
+  if(!canManageTestPlan(caseReqId)){ toast("你对该项目没有测试计划维护权限，无法新建测试计划", "warn"); return; }
   startPlanWizard(caseReqId);
 }
 var openPlanWizard = openPlanCreate;
@@ -8247,7 +8247,7 @@ function pwCreatePlan(){
 }
 function savePlan(){
   if(planSaving) return;
-  if(!planFormReqId || !canTestProject(planFormReqId)){ toast("你对该项目没有测试权限，无法保存测试计划", "warn"); return; }
+  if(!planFormReqId || !canManageTestPlan(planFormReqId)){ toast("你对该项目没有测试计划维护权限，无法保存测试计划", "warn"); return; }
   var name = $("pName").value.trim();
   if(!name){ $("fPlanName").classList.add("invalid"); toast("请填写计划名称", "warn"); return; }
   var body = {
@@ -8281,7 +8281,7 @@ function deletePlan(id){
   var p = null;
   for(var i = 0; i < plans.length; i++) if(plans[i].id === id) p = plans[i];
   if(!p) return;
-  if(!canEditReq(p.reqId)){ toast("当前项目只读，无法删除测试计划", "warn"); return; }
+  if(!canManageTestPlan(p.reqId)){ toast("你对该项目没有测试计划维护权限，无法删除测试计划", "warn"); return; }
   UI.showConfirm({
     title: "删除测试计划",
     msg: "删除计划「" + esc(p.name) + "」？已登记的执行记录会保留在「用例」页的执行历史中，仅计划汇总随之删除。",
@@ -9662,7 +9662,7 @@ function openTcSetCtx(x, y, id, reqId, projName){
   var sets = scoped ? ((caseAllEntry(reqId) || {}).list || []) : caseSets;
   var s = null;
   for(var i = 0; id && i < sets.length; i++) if(sets[i].id === id){ s = sets[i]; break; }
-  var writable = scoped ? canEditReq(reqId) : isWritable();
+  var writable = scoped ? canManageCase(reqId) : isWritable();
   var editable = !!(s && writable && s.editable);
   var html = '<div class="ctx-head">'
     + (s ? "分组：" + esc(s.name) : (scoped ? "项目：" + esc(projName || reqNameOf(reqId)) : "分组")) + '</div>';
@@ -9745,7 +9745,7 @@ function setOpById(id){
   for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
   return null;
 }
-function setOpWritable(){ var id = setOpReqId(); return !!id && canEditReq(id); }
+function setOpWritable(){ var id = setOpReqId(); return !!id && canManageCase(id); }
 function setRuleEmpty(r){
   return !r.status && !r.pri && !r.moduleId && !r.demandId && !r.owner && !r.q && !r.bugOnly && !r.regression;
 }
@@ -10209,7 +10209,7 @@ function deleteCaseSet(id, reqId){
   var s = null;
   for(var i = 0; i < list.length; i++) if(list[i].id === id){ s = list[i]; break; }
   if(!s){ toast("分组不存在或不可见", "warn"); return; }
-  var writable = reqId ? canEditReq(reqId) : isWritable();
+  var writable = reqId ? canManageCase(reqId) : isWritable();
   if(!writable){ toast("当前项目只读，无法维护分组", "warn"); return; }
   if(!s.editable){ toast("只有创建人可以删除这个分组", "warn"); return; }
   var kids = 0;
@@ -10696,7 +10696,7 @@ var PBF_STATUS = { draft: "草稿", running: "执行中", done: "已完成" };
 function openPlanByFilter(){
   if(caseScopeAll && !caseAllProj){ toast("先在左侧选中一个项目，再加入测试计划", "warn"); return; }
   if(!caseAllEffectiveReq()){ toast("先选择一个项目，再加入测试计划", "warn"); return; }
-  if(!canTestProject(caseAllEffectiveReq())){ toast("你对该项目没有测试权限，无法圈选用例", "warn"); return; }
+  if(!canManageTestPlan(caseAllEffectiveReq())){ toast("你对该项目没有测试计划维护权限，无法圈选用例", "warn"); return; }
   var sel = caseHasSel();
   pbf.byFilter = !sel || caseSelAll;
   pbf.filter = pbf.byFilter ? (sel ? caseSelectionFilter() : caseFilterQuery()) : null;
@@ -12755,8 +12755,8 @@ if($("tcReport")){
     if(kpiCard){ openRepDrill(kpiCard.dataset.repKpiDrill); return; }
     var guidePlan = e.target.closest("[data-rep-guide-plan]");
     if(guidePlan){
-      /* 报告只落到单项目：可测试项目直接开计划向导，否则回计划页补前置 */
-      if(caseReqId && canTestProject(caseReqId)) startPlanWizard(caseReqId);
+      /* 报告只落到单项目：可维护计划的项目直接开计划向导，否则回计划页补前置 */
+      if(caseReqId && canManageTestPlan(caseReqId)) startPlanWizard(caseReqId);
       else setTcMode("plans");
       return;
     }

@@ -82,6 +82,14 @@
     UPDATE workspace SET bug_close_access_scope = #{scope}, updated_at = NOW() WHERE id = #{id}
   </update>
 
+  <!-- 档位能力覆盖：只由设置页保存，普通空间改名 / 推送配置不覆盖它 -->
+  <select id="selectAccessPolicy" resultType="string">
+    SELECT access_policy FROM workspace WHERE id = #{id}
+  </select>
+  <update id="updateAccessPolicy">
+    UPDATE workspace SET access_policy = #{policy}, updated_at = NOW() WHERE id = #{id}
+  </update>
+
   <delete id="deleteById">
     DELETE FROM workspace WHERE id = #{id}
   </delete>
