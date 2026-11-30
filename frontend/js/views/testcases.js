@@ -100,6 +100,8 @@ var covLoadSeq = 0;
 var covPendingExpand = null;
 var reportData = null;
 var reportSeq = 0;
+/* 报告页零执行时导出没有意义：加载中与零数据都置真，页头据此禁用「导出报告」 */
+var reportZero = false;
 var runsCaseId = null;
 var runsCaseTitle = "";
 var runsSeq = 0;
@@ -1773,11 +1775,10 @@ function benchMineCardHTML(mine, newbie){
       ? rows.map(benchPlanRowHTML).join("")
       : '<div class="tb-empty"><strong class="tb-empty-t">还没有待办</strong>'
         + '<p>建好计划并把自己选成执行人，待跑的计划会出现在这里。</p>'
-        + (newbie ? '' : '<button class="btn sm" type="button" data-bench-go="plans">去看全部计划</button>')
         + '</div>')
     + '</div></section>';
 }
-function benchPlansCardHTML(active, done, newbie){
+function benchPlansCardHTML(active, done, newbie, hasCases){
   var body = "";
   if(active && active.length) body += benchPlanGroupHTML("进行中", active);
   if(done && done.length) body += benchPlanGroupHTML("最近完成", done);
@@ -1785,7 +1786,9 @@ function benchPlansCardHTML(active, done, newbie){
     body = '<div class="tb-empty"><strong class="tb-empty-t">还没有测试计划</strong>'
       + '<p>按四步走下去，第一个计划建好后，执行进度和报告都会出现在这里。</p>'
       + '<span class="tb-empty-acts"><button class="btn sm primary" type="button" data-bench-new-plan>新建测试计划</button>'
-      + '<button class="btn sm" type="button" data-bench-go="cases">先备用例</button></span></div>';
+      /* 用例已备好时不再提示「先备用例」，避免与第 1 步已完成矛盾 */
+      + (hasCases ? '' : '<button class="btn sm" type="button" data-bench-go="cases">先备用例</button>')
+      + '</span></div>';
   }
   return '<section class="tb-card">'
     + '<header class="tb-card-head"><div class="tb-card-title"><h3>测试计划</h3><span class="tb-card-hint">进行中与最近完成</span></div>'
@@ -1801,7 +1804,7 @@ function renderBench(){
   html += benchGuideHTML(d, newbie);
   html += '<div class="tb-cols' + (newbie ? " tb-cols-newbie" : "") + '">'
     + benchMineCardHTML(benchData.mine, newbie)
-    + benchPlansCardHTML(benchData.activePlans || [], benchData.donePlans || [], newbie)
+    + benchPlansCardHTML(benchData.activePlans || [], benchData.donePlans || [], newbie, d.casesTotal > 0)
     + '</div>';
   html += '<p class="tb-updated">更新于 ' + esc(benchData.updatedAt || "") + ' · 统计范围为可见且未归档的项目</p>';
   html += '</div>';
@@ -2138,10 +2141,12 @@ function loadAllCases(params){
    跳过按未执行计，与版本「发布检查」同一口径；取不到不影响项目报告本身 */
 function loadPlanEvidence(reqId){
   return API.getAllPages("/api/test-plans", { reqId: reqId }).then(function(rows){
-    var done = (rows || []).filter(function(p){ return p.status === "done"; })
+    rows = rows || [];
+    var done = rows.filter(function(p){ return p.status === "done"; })
       .sort(function(a, b){ return String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); });
     var plan = done[0];
-    if(!plan) return null;
+    /* 零数据引导要按真实计划数判断「圈选计划」是否已完成，计划为空时也返回摘要 */
+    if(!plan) return { plan: null, planCount: rows.length };
     return API.getAllPages("/api/test-plans/" + encodeURIComponent(plan.id) + "/cases").then(function(cases){
       var req = (cases || []).filter(function(c){ return c.required; });
       var passed = 0, failed = 0, untested = 0;
@@ -2150,20 +2155,24 @@ function loadPlanEvidence(reqId){
         else if(c.result === "failed" || c.result === "blocked") failed++;
         else untested++;
       });
-      return { plan: plan, total: req.length, passed: passed, failed: failed, untested: untested };
+      return { plan: plan, planCount: rows.length, total: req.length, passed: passed, failed: failed, untested: untested };
     });
   }).catch(function(){ return null; });
 }
 function loadTestReport(){
+  reportZero = true;
   render();
   var box = $("tcReport");
   if(!caseReqId){
     box.innerHTML = UI.emptyState({ icon:"folder", title:"还没有项目", text:"先在「项目」里创建项目，再生成测试报告。" });
+    syncTcPageHead();
     return;
   }
   var seq = ++reportSeq;
   var reqId = caseReqId;
   box.innerHTML = UI.skeletonRows(4);
+  /* 骨架期就切到报告页头：导出按钮先以「加载中禁用」出现，避免沿用上一模式的按钮组 */
+  syncTcPageHead();
   Promise.all([
     API.get("/api/test-cases/stats", { reqId: reqId }),
     loadAllCases({ reqId: reqId, status: "failed" }),
@@ -2187,7 +2196,9 @@ function loadTestReport(){
     renderTestReport();
   }).catch(function(ex){
     if(seq !== reportSeq) return;
+    reportZero = true;
     box.innerHTML = UI.errorState(ex.message || "测试报告加载失败");
+    syncTcPageHead();
   });
 }
 function coverageSummary(rows){
@@ -2540,7 +2551,7 @@ function repDrillCaseById(id){
   return null;
 }
 function planEvidenceHTML(ev){
-  if(!ev){
+  if(!ev || !ev.plan){
     return '<section class="rep-section rep-evidence" id="repEvidence">'
       + '<div class="rep-section-head"><b>发布证据</b><span>还没有已完成的计划</span></div>'
       + '<p class="rep-empty">完成并标记一个测试计划后，这里显示该计划的发布必测结果；发布放行以版本「发布检查」按版本全部计划核对为准。</p></section>';
@@ -2614,21 +2625,39 @@ function renderTestReport(){
     month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false
   }).replace(/\//g, "-");
   var failedWithBug = failed.filter(function(c){ return !!c.latestBugTaskId; }).length;
-  /* 零数据引导：还没有任何执行记录（未执行=总数）时，先教用户三步跑出第一份报告，不摆一排 0 KPI */
+  /* 零数据引导：还没有任何执行记录（未执行=总数）时，按「备好用例 → 圈计划 → 记录执行」三步给出可点入口，不摆一排 0 KPI */
   var executedCnt = Math.max(0, total - (Number(s.untested) || 0));
   if(!executedCnt){
+    reportZero = true;
+    var ev = reportData.evidence;
+    var planCount = ev && typeof ev.planCount === "number" ? ev.planCount : 0;
+    var guideSteps = [
+      { no:1, title:"备好要测的用例", done: total > 0,
+        desc: total ? ("1/1 · 已有 " + total + " 条用例") : "0/1 · 还没有用例，先建一条或载入示例包",
+        attrs:'data-rep-guide-go="cases"', action: total ? "去看" : "去建" },
+      { no:2, title:"圈一个测试计划", done: planCount > 0,
+        desc: planCount ? ("1/1 · 已有 " + planCount + " 个计划") : "0/1 · 计划把用例组织成「这一轮要跑哪些」",
+        attrs:"data-rep-guide-plan", action:"去圈" },
+      { no:3, title:"记录至少一次执行", done:false,
+        desc:"0/1 · 步骤默认全通过；有失败就点步骤标 ✗，结果自动判定",
+        attrs:'data-rep-guide-go="plans"', action:"去记录" }
+    ];
     box.innerHTML = '<div class="rep-guide">'
-      + '<span class="rep-guide-ic">' + icon("checklist", 40) + '</span>'
-      + '<h3>这个项目还没有可报告的执行数据</h3>'
-      + '<p>报告按「最近一轮执行」出结论。三步就能跑出第一份：</p>'
-      + '<ol><li><b>备好用例</b>：录入、导入或载入示例用例包</li>'
-      + '<li><b>圈进计划并执行</b>：新建测试计划，逐条标记执行结果</li>'
-      + '<li><b>回到这里</b>：通过率、失败清单与导出就都有了</li></ol>'
-      + '<div class="row row-gap"><button class="btn sm" type="button" data-rep-guide-go="cases">去用例页</button>'
-      + '<button class="btn sm ghost" type="button" data-rep-guide-go="plans">去计划页</button></div>'
-      + '</div>';
+      + '<div class="rep-guide-head"><span class="rep-guide-ic">' + icon("stats", 22) + '</span>'
+      + '<div class="rep-guide-copy"><h3>这个项目还没有可报告的执行数据</h3>'
+      + '<p>报告 = 最近一轮执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。</p></div></div>'
+      + '<div class="rep-guide-steps">'
+      + guideSteps.map(function(st){
+          return '<button class="rep-guide-step' + (st.done ? " is-done" : "") + '" type="button" ' + st.attrs + '>'
+            + '<span class="rep-guide-no">' + (st.done ? icon("check", 12) : st.no) + '</span>'
+            + '<span class="rep-guide-tx"><strong>' + st.title + '</strong><small>' + st.desc + '</small></span>'
+            + '<span class="rep-guide-go">' + st.action + ' →</span></button>';
+        }).join("")
+      + '</div></div>';
+    syncTcPageHead();
     return;
   }
+  reportZero = false;
   /* 原型：标题只留在页头，报告卡里先给导出范围（含截止时间），格式按钮常驻 */
   var banner = '<div class="rep-banner">'
     + '<span class="rep-banner-ic">' + icon("eye", 14) + '</span>'
@@ -2689,7 +2718,7 @@ function renderTestReport(){
   var evidenceHTML = planEvidenceHTML(reportData.evidence);
   var navItems = [];
   navItems.push({ id:"repEvidence", label:"发布证据",
-    n: reportData.evidence ? (reportData.evidence.passed + "/" + reportData.evidence.total) : "—" });
+    n: reportData.evidence && reportData.evidence.plan ? (reportData.evidence.passed + "/" + reportData.evidence.total) : "—" });
   if(runHTML) navItems.push({ id:"repRunStats", label:"执行统计", n:(reportData.runStats.totalRuns || 0) + " 次" });
   navItems.push({ id:"repFailed", label:"失败用例", n:(reportData.failedTotal || 0) + " 条" });
   if(blockBlock) navItems.push({ id:"repBlocked", label:"阻塞用例", n:(reportData.blockedTotal || 0) + " 条" });
@@ -2702,6 +2731,7 @@ function renderTestReport(){
   box.innerHTML = banner + '<div class="repwrap"><div class="repcol">' + kpis + evidenceHTML + runHTML + failBlock + blockBlock + covBlock
     + '<p class="foot-note">证据附件在执行历史中随执行记录保存；CSV / Word 直接下载，PDF 走浏览器打印（目标选「另存为 PDF」），均基于当前项目与最近一轮结果。</p></div>'
     + nav + '</div>';
+  syncTcPageHead();
 }
 /* 执行统计三维桶：CSV / Word 导出共用，口径同报告内聚合（全部执行流水，跳过不计入通过率分母） */
 function reportStatsDims(){
@@ -2730,7 +2760,7 @@ function reportPlainRows(){
     ["需求覆盖", cov.covered + "/" + cov.total + "（" + cov.pct + "%）"]
   ];
   var ev = reportData.evidence;
-  if(ev){
+  if(ev && ev.plan){
     rows.push([], ["发布证据", "最近完成计划：" + ev.plan.name],
       ["发布必测通过", ev.passed + " / " + ev.total + "（跳过按未执行）"],
       ["发布必测失败/阻塞", ev.failed],
@@ -2789,7 +2819,7 @@ function exportTestReportDoc(){
     + '<tr>' + th("通过率") + td(passRate + "%") + th("需求覆盖") + td(cov.covered + "/" + cov.total + "（" + cov.pct + "%）") + th("报告范围") + td("当前项目") + '</tr>'
     + '</table>';
   var ev = reportData.evidence;
-  if(ev){
+  if(ev && ev.plan){
     html += '<p><b>发布证据 · 最近完成计划</b></p>'
       + '<table><tr>' + th("计划") + td(ev.plan.name) + th("发布必测通过") + td(ev.passed + " / " + ev.total) + '</tr>'
       + '<tr>' + th("失败/阻塞") + td(ev.failed) + th("未执行/跳过") + td(ev.untested) + '</tr></table>'
@@ -4000,6 +4030,8 @@ function syncTcDomain(){
 /* ---------- 页头：按模式补原型标题、范围副标题与专属按钮 ---------- */
 function tcScopeName(){
   if(tcMode === "defects") return defectScopeName();
+  /* 覆盖矩阵与报告只落到单个项目，不能沿用用例页残留的「全部项目」口径 */
+  if(tcMode === "coverage" || tcMode === "report") return caseReqId ? reqNameOf(caseReqId) : "全部项目";
   if(caseScopeAll) return caseAllProj ? reqNameOf(caseAllProj) : "全部项目";
   return caseReqId ? reqNameOf(caseReqId) : "全部项目";
 }
@@ -4050,7 +4082,8 @@ function syncTcPageHead(){
     /* 工作台汇总始终是空间内可见且未归档的全部项目，不跟用例页的项目筛选 */
     sub = "全部项目 · " + (zero ? "从零开始，四步跑通第一次测试" : "测试的日常从这里开始");
   }else{
-    sub = scope + " · 项目当前状态（最近一轮），非发布证据";
+    /* 报告只做单项目：项目名已在标题 pill 上，副标题不再写「全部项目」 */
+    sub = (caseReqId ? "" : scope + " · ") + "项目当前状态（最近一轮），非发布证据";
   }
   if(phSub) phSub.textContent = sub;
   if(pill){
@@ -4082,7 +4115,9 @@ function syncTcPageHead(){
       html += '<button class="btn" type="button" data-tc-head="cov-export">' + icon("download", 14) + ' 导出 CSV</button>';
     }else if(tcMode === "report"){
       html += '<button class="btn" type="button" data-tc-head="report-note">' + icon("infoCircle", 14) + ' 口径说明</button>'
-        + '<button class="btn primary" type="button" data-tc-head="report-export">' + icon("download", 14) + ' 导出报告</button>';
+        + (reportZero
+          ? '<button class="btn primary" type="button" disabled title="还没有执行数据，记录一次执行后即可导出">' + icon("download", 14) + ' 导出报告</button>'
+          : '<button class="btn primary" type="button" data-tc-head="report-export">' + icon("download", 14) + ' 导出报告</button>');
     }
     acts.innerHTML = html;
     acts.hidden = !html;
@@ -12489,6 +12524,13 @@ if($("tcReport")){
     if(evPlan){ openPlanFromReport(evPlan.dataset.repEvidencePlan); return; }
     var kpiCard = e.target.closest("[data-rep-kpi-drill]");
     if(kpiCard){ openRepDrill(kpiCard.dataset.repKpiDrill); return; }
+    var guidePlan = e.target.closest("[data-rep-guide-plan]");
+    if(guidePlan){
+      /* 报告只落到单项目：可测试项目直接开计划向导，否则回计划页补前置 */
+      if(caseReqId && canTestProject(caseReqId)) startPlanWizard(caseReqId);
+      else setTcMode("plans");
+      return;
+    }
     var guideGo = e.target.closest("[data-rep-guide-go]");
     if(guideGo){ setTcMode(guideGo.dataset.repGuideGo); return; }
     if(e.target.closest("[data-rs-drill-export]")){ exportRunDrillCsv(); return; }
