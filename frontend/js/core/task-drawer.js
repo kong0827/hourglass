@@ -13,7 +13,7 @@ import { openPeoplePicker, optionSubText } from "../lib/people-picker.js";
 import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentSend, btnDeleteTask, btnTaskNew, btnSaveTask, btnSaveTaskContinue, btnTaskWatch, btnTimer, btnTimerAdd, rfHoursAdd, commentAttachChips, commentAttachTip, commentCount, commentList, dlgTimeAdd, dlgTimeAddCancel, dlgTimeAddOk, drawerNotice, drawerNoticeReload, drawerNoticeText, fAttach, fComments, fSubtasks, fTimeline, fTitle, fWork, iActual, iAttachFile, iBlocked, iBlockedReason, iCol, iComment, iCommentFiles, iDesc, iDue, iEstimate, iTestEstimate, iNote, iOwner, iProg, iRemind, iRemindTarget, iReq, iStart, iSubNew, iTags, iTimeDate, iTimeHours, iTimeNote, iTimeProject, iTimeUser, iTitle, progVal, segCat, segDue, segPri, segProg, segRecur, segStart, subCount, subList, tagWrap, taskDrawer, taskDrawerTitle, taskForm, taskWatchLabel, timelineBox, workLogList, workVal } from "./dom.js";
 import { icon } from "./icons.js";
 import { createMentionPicker } from "./mention-picker.js";
-import { canEditReq, canEditTask, catNameById, colRuleOf, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
+import { canCloseBug, canEditReq, canEditTask, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
@@ -4700,6 +4700,12 @@ taskForm.addEventListener("submit", function(e){
   var owner = ownerPick();
   var stillDone = (iCol.value || "backlog") === "done";
   var current = rt.editingId ? taskCacheExtra[rt.editingId] : null;
+  if(stillDone && itemTypeValue === "bug" && (!current || current.boardColumn !== "done")
+      && !canCloseBug({ itemType: "bug", reqId: iReq.value || null })){
+    failSave("缺陷只能由测试人员或管理员关闭");
+    showTaskErrors([{ target:"iCol", label:"状态：缺陷只能由测试人员或管理员关闭" }]);
+    return;
+  }
   var docSel = $("iReqDoc"), branchSel = $("iBranch"), foundSel = $("iFoundVersion");
   var payload = {
     oldUpdatedAt: current ? (current.updatedAt || null) : null,
@@ -6056,6 +6062,7 @@ function moveDrawerTask(toCol, presetReason){
   var t = taskById(id) || taskCacheExtra[id] || {};
   var from = t.boardColumn || (iCol && iCol.value);
   if(from === toCol || drawerMoveBusy[id]) return;
+  if(denyDefectClose({ itemType: t.itemType, reqId: t.reqId, boardColumn: from }, toCol)) return;
   drawerMoveBusy[id] = true;
   function releaseMove(){ delete drawerMoveBusy[id]; }
   var items = [{ from: from, title: t.title || (iTitle && iTitle.value) || "" }];
@@ -6176,13 +6183,16 @@ function syncHeadAfterMove(){
 }
 function openDrawerColMenu(anchor){
   if(!iCol || denyReadOnly()) return;
+  var curTask = taskCacheExtra[rt.editingId] || taskById(rt.editingId) || {};
   var el = document.createElement("div");
   el.className = "menu";
   el.innerHTML = COLUMNS.map(function(c){
     var on = iCol.value === c.id;
-    return '<button class="menu-item" type="button" data-drawer-col="' + esc(c.id) + '">' +
+    var restricted = c.id === "done" && !on && curTask.itemType === "bug" && !canCloseBug(curTask);
+    return '<button class="menu-item" type="button" data-drawer-col="' + esc(c.id) + '"' +
+      (restricted ? ' disabled title="缺陷只能由测试人员或管理员关闭"' : '') + '>' +
       '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(c.color || "#98A2B3") + '"></span>' +
-      esc(c.name) + (on ? '<span class="k">当前</span>' : '') + '</button>';
+      esc(c.name) + (on ? '<span class="k">当前</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : '') + '</button>';
   }).join("");
   el.addEventListener("click", function(e){
     var b = e.target.closest("[data-drawer-col]");

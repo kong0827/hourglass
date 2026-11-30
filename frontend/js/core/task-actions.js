@@ -5,7 +5,7 @@ import { $ } from "./dom.js";
 import { icon } from "./icons.js";
 import { activeView, showView } from "./router.js";
 import { taskPayloadWith } from "./shortcuts.js";
-import { state, canCreateNow, canEditTask, reqNameById, rt, taskById, taskCacheExtra } from "./state.js";
+import { state, canCloseBug, canCreateNow, canEditTask, denyDefectClose, isDefectClose, reqNameById, rt, taskById, taskCacheExtra } from "./state.js";
 import { recordRecentVisit } from "./recent-visits.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "./task-drawer.js";
 import { openDateAt } from "./date-picker.js";
@@ -273,6 +273,7 @@ var moveSeqByTask = Object.create(null);
 function moveTaskToColumn(t, to){
   if(!t || !to || t.boardColumn === to) return Promise.resolve(false);
   if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return Promise.resolve(false); }
+  if(denyDefectClose(t, to)) return Promise.resolve(false);
   var from = t.boardColumn;
   var seq = (moveSeqByTask[t.id] || 0) + 1;
   moveSeqByTask[t.id] = seq;
@@ -327,19 +328,22 @@ function openStatusMenu(anchor, taskId){
   el.className = "menu status-menu";
   el.setAttribute("role", "menu");
   function paintMenu(){
+    var closeBlocked = isDefectClose(t, "done") && !canCloseBug(t);
     el.innerHTML = '<div class="menu-title">移动「' + esc(t.title) + '」到</div>' +
       COLUMNS.map(function(c){
         var cur = c.id === t.boardColumn;
         var rule = cur ? "allow" : ruleFor(wsId, t.boardColumn, c.id);
+        var restricted = c.id === "done" && closeBlocked;
         var tip = cur ? "当前所在列"
+          : restricted ? "缺陷只能由测试人员或管理员关闭"
           : rule === "deny" ? "该流转被限制，需空间主 / 管理员强制"
           : rule === "reason" ? "该流转需要填写原因"
           : "移动到「" + c.name + "」";
         return '<button class="menu-item" type="button" role="menuitem" data-status-to="' + esc(c.id) + '"' +
-          (cur ? ' disabled aria-current="true"' : "") + ' title="' + esc(tip) + '">' +
+          (cur || restricted ? ' disabled' : "") + (cur ? ' aria-current="true"' : "") + ' title="' + esc(tip) + '">' +
           '<span class="status-dot" style="background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></span>' +
           esc(c.name) +
-          (cur ? '<span class="k">当前</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : "") +
+          (cur ? '<span class="k">当前</span>' : restricted ? '<span class="k">仅测试/管理员</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : "") +
         '</button>';
       }).join("");
   }
@@ -496,6 +500,7 @@ function toggleTaskDone(taskId){
   if(!t) return;
   if(!canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return; }
   var isDone = t.boardColumn === "done";
+  if(!isDone && denyDefectClose(t, "done")) return;
   /* 取消完成 = 回到「完成前所在列」，由后端按最后一次进入已完成列的移动日志还原；
      不是固定回「进行中」。目标列由后端决定，所以先请求；遇到 412/422 再补原因或强制。 */
   if(isDone){
@@ -549,6 +554,7 @@ function openCardMenu(anchor, taskId){
   var isDone = t.boardColumn === "done";
   var isCanceled = t.boardColumn === "canceled";
   var editable = canEditTask(t);
+  var closeBlocked = !isDone && isDefectClose(t, "done") && !canCloseBug(t);
   var running = !!(state.runningTimer && state.runningTimer.taskId === t.id);
   var html = '<button class="menu-item" type="button" data-cm="open">' + icon("edit", 14) + '打开详情</button>';
   if(editable && isCanceled){
@@ -558,8 +564,9 @@ function openCardMenu(anchor, taskId){
   if(editable && !isCanceled){
     html +=
       '<button class="menu-item" type="button" data-cm="due">' + icon("calSmall", 14) + '改期<span class="k">D</span></button>' +
-      '<button class="menu-item" type="button" data-cm="done">' + icon(isDone ? "undo" : "check", 14) +
-        (isDone ? "取消完成" : "标记完成") + '<span class="k">X</span></button>';
+      '<button class="menu-item" type="button" data-cm="done"' +
+        (closeBlocked ? ' disabled title="缺陷只能由测试人员或管理员关闭"' : '') + '>' + icon(isDone ? "undo" : "check", 14) +
+        (isDone ? "取消完成" : "标记完成") + (closeBlocked ? '<span class="k">仅测试/管理员</span>' : '<span class="k">X</span>') + '</button>';
   }
   if((editable && !isCanceled) || running){
     /* 停止自己已开始的计时不受只读限制（与后端口径一致） */
@@ -573,9 +580,11 @@ function openCardMenu(anchor, taskId){
   if(others.length){
     html += '<div class="menu-sep"></div><div class="menu-title">移动到</div>';
     others.forEach(function(c){
-      html += '<button class="menu-item" type="button" data-cm-move="' + esc(c.id) + '">' +
+      var blocked = c.id === "done" && isDefectClose(t, c.id) && !canCloseBug(t);
+      html += '<button class="menu-item" type="button" data-cm-move="' + esc(c.id) + '"' +
+        (blocked ? ' disabled title="缺陷只能由测试人员或管理员关闭"' : '') + '>' +
         '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></span>' +
-        esc(c.name) + '</button>';
+        esc(c.name) + (blocked ? '<span class="k">仅测试/管理员</span>' : '') + '</button>';
     });
   }
   if(editable){

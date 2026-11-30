@@ -35,6 +35,9 @@ public class Workspace {
     /** 可人工标记工作项发布状态的身份，逗号分隔：owner,admin,project_owner,project_write */
     private String publicationAccessScope;
 
+    /** 可把缺陷（item_type=bug）移到已完成的身份，逗号分隔：owner,admin,project_test */
+    private String bugCloseAccessScope;
+
     /** 非表字段：当前用户在该空间的角色 owner/member */
     private String myRole;
     /** 非表字段：成员数 */

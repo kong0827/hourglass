@@ -122,6 +122,80 @@ class TestCaseCsvTest {
     }
 
     @Test
+    void importCountsFailuresBeyondErrorDetailCap() {
+        StringBuilder sb = new StringBuilder("标题,模块,优先级,前置条件,步骤\r\n");
+        for (int i = 0; i < 25; i++) {
+            sb.append("坏优先级").append(i).append(",,P9,,\r\n");
+        }
+        Map<String, Object> out = service.importCsv(USER, WS, REQ, sb.toString());
+        assertEquals(25, out.get("total"));
+        assertEquals(0, out.get("created"));
+        assertEquals(25, out.get("failed"), "失败总数不受明细条数上限影响");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> errors = (List<Map<String, Object>>) out.get("errors");
+        assertEquals(20, errors.size(), "明细最多 20 条");
+        assertEquals(0, out.get("skipped"), "失败行不再被算进跳过");
+        verify(cases, never()).insert(any(TestCase.class));
+    }
+
+    @Test
+    void englishHeaderRowIsRecognized() {
+        String text = "Title,Module,Priority,Precondition,Test Data,Steps,Expected Result\r\n"
+                + "Login ok,Auth,P0,registered,demo/123456,"
+                + "\"1. open login page\n2. submit\",\"1. form shown\n2. home page\"\r\n";
+        Map<String, Object> out = service.importCsv(USER, WS, REQ, text);
+        assertEquals(Boolean.TRUE, out.get("headerMode"), "英文表头不应退化成无表头口径");
+        assertEquals(1, out.get("total"));
+        assertEquals(1, out.get("created"));
+        org.mockito.ArgumentCaptor<TestCase> captor =
+                org.mockito.ArgumentCaptor.forClass(TestCase.class);
+        verify(cases).insert(captor.capture());
+        assertEquals("Login ok", captor.getValue().getTitle());
+        assertEquals("Auth", captor.getValue().getModule());
+        assertEquals("P0", captor.getValue().getPriority());
+        assertTrue(captor.getValue().getSteps().contains("open login page"));
+        assertTrue(captor.getValue().getSteps().contains("home page"));
+    }
+
+    @Test
+    void headerLikeRowWithoutTitleIsRejected() {
+        String text = "编号,模块,优先级\r\n1,账号体系,P1\r\n";
+        AppException ex = assertThrows(AppException.class,
+                () -> service.importCsv(USER, WS, REQ, text));
+        assertTrue(ex.getMessage().contains("标题"), "提示缺少可识别的标题列");
+        verify(cases, never()).insert(any(TestCase.class));
+    }
+
+    @Test
+    void exportedFormulaValueImportsBackWithoutApostrophe() {
+        TestCaseView v = new TestCaseView();
+        v.setCaseNo(9);
+        v.setTitle("=1+1");
+        v.setPriority("P1");
+        List<TestCaseView> rows = new ArrayList<TestCaseView>();
+        rows.add(v);
+        when(cases.selectViewByReq(WS, REQ)).thenReturn(rows);
+
+        String exported = new String(service.exportCsv(WS, USER, REQ), StandardCharsets.UTF_8);
+        assertTrue(exported.contains("'=1+1"), "导出时仍保留防公式前缀");
+        Map<String, Object> out = service.importCsv(USER, WS, REQ, exported);
+        assertEquals(1, out.get("created"));
+        org.mockito.ArgumentCaptor<TestCase> captor =
+                org.mockito.ArgumentCaptor.forClass(TestCase.class);
+        verify(cases).insert(captor.capture());
+        assertEquals("=1+1", captor.getValue().getTitle(), "回导时还原内容，不带保护单引号");
+    }
+
+    @Test
+    void headerlessLegacyRowsStillImport() {
+        String text = "登录成功,账号体系,P0,已注册,打开登录页 => 出现输入框\r\n";
+        Map<String, Object> out = service.importCsv(USER, WS, REQ, text);
+        assertEquals(Boolean.FALSE, out.get("headerMode"));
+        assertEquals(1, out.get("created"), "无表头旧格式不受表头守卫影响");
+        verify(cases).insert(any(TestCase.class));
+    }
+
+    @Test
     void importRejectsOverRowLimit() {
         StringBuilder sb = new StringBuilder("标题,模块,优先级,前置条件,步骤\r\n");
         for (int i = 0; i <= 1000; i++) {

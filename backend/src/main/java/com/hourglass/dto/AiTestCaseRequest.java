@@ -18,7 +18,4 @@ public class AiTestCaseRequest {
     @NotBlank(message = "请选择要生成用例的文档或需求")
     @Size(max = 32, message = "来源对象不合法")
     private String sourceId;
-
-    /** 期望生成的条数，服务端会收口到 3–12 条 */
-    private Integer maxCases;
 }

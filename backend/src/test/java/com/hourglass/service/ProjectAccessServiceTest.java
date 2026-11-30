@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.entity.ProjectMember;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.ProjectMemberMapper;
+import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -449,6 +450,85 @@ class ProjectAccessServiceTest {
                 grant("R4", "U9", ProjectAccessService.ACCESS_NONE)));
 
         assertEquals(Collections.singleton("R1"), service.projectsHiddenFromAnyMember(WS));
+    }
+
+    /* ---- 缺陷关闭权限：只拦「bug → done」，按空间勾选的身份 + 项目写/测试权限判定 ---- */
+
+    private static final String BUG = "bug";
+
+    @Test
+    void defectCloseAllowsWriterTesterAndDefaultParticipant() {
+        useDefectCloseScope("owner,admin,project_test");
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "doing", "done"));
+
+        deliverySnapshot("U3", "member", ProjectAccessService.ACCESS_TEST, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U3", "R1", BUG, "doing", "done"));
+
+        /* 默认参与（all 模式、无显式记录）等价于项目写权限 */
+        deliverySnapshot("U4", "member", null, ProjectAccessService.MODE_ALL);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U4", "R1", BUG, "doing", "done"));
+    }
+
+    @Test
+    void defectCloseBlockedWhenProjectTestNotSelected() {
+        useDefectCloseScope("owner,admin");
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "doing", "done"));
+        assertEquals(403, error.getCode());
+    }
+
+    @Test
+    void defectCloseIgnoresNonDefectAndReopen() {
+        useDefectCloseScope("owner,admin");
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", "task", "doing", "done"));
+        assertDoesNotThrow(() -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "done", "doing"));
+    }
+
+    @Test
+    void defectCloseRejectsReadOnlyAndViewer() {
+        useDefectCloseScope("owner,admin,project_test");
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_READ, null);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U2", "R1", BUG, "doing", "done")).getCode());
+
+        deliverySnapshot("U5", "viewer", null, null);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertTaskWriteForUpdate(WS, "U5", "R1", BUG, "doing", "done")).getCode());
+    }
+
+    @Test
+    void defectCreateDirectlyIntoDoneIsGuarded() {
+        useDefectCloseScope("owner,admin");
+
+        deliverySnapshot("U2", "member", ProjectAccessService.ACCESS_WRITE, null);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertDefectCloseOnCreateForUpdate(WS, "U2", "R1", BUG, "done")).getCode());
+
+        useDefectCloseScope("owner,admin,project_test");
+        assertDoesNotThrow(() -> service.assertDefectCloseOnCreateForUpdate(WS, "U2", "R1", BUG, "done"));
+    }
+
+    private void useDefectCloseScope(String scope) {
+        WorkspaceMapper workspaces = mock(WorkspaceMapper.class);
+        when(workspaces.selectBugCloseAccessScope(WS)).thenReturn(scope);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "workspaceMapper", workspaces);
+    }
+
+    private void deliverySnapshot(String userId, String role, String access, String mode) {
+        Map<String, Object> snapshot = new HashMap<String, Object>();
+        snapshot.put("role", role);
+        snapshot.put("access", access);
+        snapshot.put("project_access_mode", mode);
+        snapshot.put("projectOwnerUserId", "U-other");
+        when(members.selectDeliveryAccessForUpdate(WS, userId, "R1")).thenReturn(snapshot);
     }
 
     private void memberWithMode(String userId, String role, String mode) {

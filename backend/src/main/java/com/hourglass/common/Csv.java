@@ -26,6 +26,18 @@ public final class Csv {
         return v;
     }
 
+    /**
+     * 反向还原 {@link #cell} 的保护前缀：导出时为防公式执行加的单个单引号在回导时去掉，
+     * 让「导出 → 再导入」的内容与导出前一致（与 Excel 里以 ' 开头表示文本的语义相同）。
+     */
+    public static String unescapeCell(String v) {
+        if (v != null && v.length() > 1 && v.charAt(0) == '\''
+                && "=+-@\t\r".indexOf(v.charAt(1)) >= 0) {
+            return v.substring(1);
+        }
+        return v;
+    }
+
     /** 一行拼成 CSV 文本（不含行尾） */
     public static String row(Object... cells) {
         StringBuilder sb = new StringBuilder();

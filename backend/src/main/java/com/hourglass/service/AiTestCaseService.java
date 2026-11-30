@@ -17,13 +17,17 @@ import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.mapper.TestCaseMapper;
+import com.hourglass.mapper.TestModuleMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * AI 辅助测试：从需求文档 / 需求池条目生成测试用例草稿。
@@ -32,32 +36,40 @@ import java.util.Set;
  * <ol>
  *   <li>模型只负责理解需求、拆分验证点并写步骤；去重、条数上限、字段长度全部由服务端收口。</li>
  *   <li>生成结果不落库，用户勾选确认后才创建正式用例。</li>
- *   <li>只用调用者自己的 AI 额度。</li>
+ *   <li>只用调用者自己的 AI 额度，并按人限制生成频率。</li>
  * </ol>
  */
 @Service
 public class AiTestCaseService {
 
     private static final int MAX_SOURCE_CHARS = 12000;
-    private static final int MIN_CASES = 3;
-    private static final int MAX_CASES = 12;
+    /* 条数由模型按需求覆盖点自行决定，上限与勾选创建共用，避免生成出来却提交不了 */
+    private static final int MAX_CASES = AiCaseApplyRequest.MAX_CASES;
     private static final int MAX_STEPS = 12;
+    private static final int MODULE_HINT_LIMIT = 80;
+    /** 整篇生成较重且按次计费：单人 10 分钟内最多 10 次 */
+    private static final long RATE_WINDOW_MS = 10L * 60L * 1000L;
+    private static final int RATE_LIMIT = 10;
+    private static final Map<String, long[]> RATE = new ConcurrentHashMap<String, long[]>();
 
     private final RequirementDocService docService;
     private final DemandService demandService;
     private final TestCaseService caseService;
     private final TestCaseMapper caseMapper;
+    private final TestModuleMapper moduleMapper;
     private final AiConfigService configService;
     private final AiClient client;
     private final ObjectMapper om = new ObjectMapper();
 
     public AiTestCaseService(RequirementDocService docService, DemandService demandService,
                              TestCaseService caseService, TestCaseMapper caseMapper,
-                             AiConfigService configService, AiClient client) {
+                             TestModuleMapper moduleMapper, AiConfigService configService,
+                             AiClient client) {
         this.docService = docService;
         this.demandService = demandService;
         this.caseService = caseService;
         this.caseMapper = caseMapper;
+        this.moduleMapper = moduleMapper;
         this.configService = configService;
         this.client = client;
     }
@@ -71,7 +83,6 @@ public class AiTestCaseService {
 
         boolean truncated = source.text.length() > MAX_SOURCE_CHARS;
         String body = truncated ? source.text.substring(0, MAX_SOURCE_CHARS) : source.text;
-        int cap = req.getMaxCases() == null ? 8 : Math.max(MIN_CASES, Math.min(req.getMaxCases(), MAX_CASES));
 
         Set<String> existingTitles = new HashSet<String>();
         for (String title : caseMapper.selectTitlesByReq(workspaceId, source.reqId)) {
@@ -79,7 +90,10 @@ public class AiTestCaseService {
                 existingTitles.add(title.trim().toLowerCase(Locale.ROOT));
             }
         }
-        List<String> modules = caseMapper.selectModules(workspaceId, source.reqId);
+        List<String> modules = allModules(workspaceId, source.reqId);
+        String moduleRule = modules.isEmpty()
+                ? "6. 项目还没有测试分类，请给一个不超过 10 字的新分类名。\n"
+                : "6. module 必须从给定分类名里原样挑一个（一字不改地复制）；只有确实都不合适时才给一个不超过 10 字的新分类名。\n";
 
         String system = "你是资深测试工程师，负责把一份中文需求转成可执行的测试用例。\n"
                 + "硬性要求：\n"
@@ -88,10 +102,11 @@ public class AiTestCaseService {
                 + "3. 步骤 2~8 条，action 写具体操作（带关键输入/数据），expected 写可观察的结果；两者一一对应。\n"
                 + "4. 需求里有约束、异常分支、权限或边界条件时，补相应的负向/边界用例；没有就不编。\n"
                 + "5. priority：P0 阻塞主流程，P1 核心功能，P2 常规，P3 边缘场景。\n"
-                + "6. module 优先复用给定分类名；没有合适的再给一个不超过 10 字的短分类名。\n"
+                + moduleRule
                 + "7. precondition 写执行前必须满足的条件；不需要就留空字符串。\n"
                 + "8. reason 用一句话指出这条用例对应来源里的哪条要求，便于人工核对。\n"
-                + "9. 生成 " + MIN_CASES + "~" + cap + " 条，宁少勿滥；已有用例已经覆盖的行为不要重复生成。\n"
+                + "9. 用例条数按需求覆盖点自行决定，不设固定条数：简单需求 1~2 条即可，复杂需求按验证点展开，最多不超过 "
+                + MAX_CASES + " 条；宁少勿滥，已有用例已经覆盖的行为不要重复生成。\n"
                 + "只输出 JSON，不要任何解释文字。";
 
         StringBuilder u = new StringBuilder();
@@ -101,7 +116,18 @@ public class AiTestCaseService {
         }
         u.append("\n需求内容：\n---\n").append(body).append("\n---\n");
         if (!modules.isEmpty()) {
-            u.append("\n项目里已有的测试分类（优先复用）：").append(String.join("、", modules)).append("\n");
+            u.append("\n项目里已有的测试分类（module 请从这里原样挑一个）：");
+            int shown = Math.min(modules.size(), MODULE_HINT_LIMIT);
+            for (int i = 0; i < shown; i++) {
+                if (i > 0) {
+                    u.append("、");
+                }
+                u.append(modules.get(i));
+            }
+            if (modules.size() > shown) {
+                u.append("（共 ").append(modules.size()).append(" 个，以上为前 ").append(shown).append(" 个）");
+            }
+            u.append("\n");
         }
         if (!existingTitles.isEmpty()) {
             u.append("\n项目里已有的用例标题（不要重复生成）：\n");
@@ -116,6 +142,8 @@ public class AiTestCaseService {
         u.append("\n请输出 JSON：{\"cases\":[{\"title\":\"\",\"precondition\":\"\",\"module\":\"\","
                 + "\"priority\":\"P2\",\"reason\":\"\",\"steps\":[{\"action\":\"\",\"expected\":\"\"}]}]}");
 
+        /* 校验与来源解析都可能失败；只有真正要调模型了才占限流额度 */
+        rateLimit(userId);
         AiClient.Reply reply = client.chat(cfg, system, u.toString(), true);
         JsonNode root = AiClient.extractJson(om, reply.content);
 
@@ -134,7 +162,7 @@ public class AiTestCaseService {
         }
         Set<String> generated = new HashSet<String>();
         for (JsonNode n : arr) {
-            if (res.getCases().size() >= cap) {
+            if (res.getCases().size() >= MAX_CASES) {
                 break;
             }
             AiCaseDraft draft = parseDraft(n);
@@ -277,6 +305,33 @@ public class AiTestCaseService {
         }
         s.text = sb.toString();
         return s;
+    }
+
+    /** 用例文本里的分类与分类目录名合并去重：只给目录名会让模型看不到老用例实际在用的分类 */
+    private List<String> allModules(String workspaceId, String reqId) {
+        List<String> merged = new ArrayList<String>(caseMapper.selectModules(workspaceId, reqId));
+        for (String name : moduleMapper.selectNames(workspaceId, reqId)) {
+            if (name != null && !merged.contains(name)) {
+                merged.add(name);
+            }
+        }
+        Collections.sort(merged);
+        return merged;
+    }
+
+    private static void rateLimit(String userId) {
+        long now = System.currentTimeMillis();
+        synchronized (RATE) {
+            long[] slot = RATE.get(userId);
+            if (slot == null || now - slot[0] >= RATE_WINDOW_MS) {
+                RATE.put(userId, new long[]{now, 1L});
+                return;
+            }
+            if (slot[1] >= RATE_LIMIT) {
+                throw new AppException(429, "生成太频繁了，请稍后再试");
+            }
+            slot[1]++;
+        }
     }
 
     static String trim(String s, int max) {

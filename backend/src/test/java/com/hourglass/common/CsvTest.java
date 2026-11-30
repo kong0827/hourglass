@@ -30,6 +30,16 @@ class CsvTest {
     }
 
     @Test
+    void unescapeCellOnlyStripsProtectiveApostrophe() {
+        assertEquals("=1+1", Csv.unescapeCell("'=1+1"));
+        assertEquals("+86", Csv.unescapeCell("'+86"));
+        assertEquals("'abc", Csv.unescapeCell("'abc"), "普通单引号内容不受影响");
+        assertEquals("plain", Csv.unescapeCell("plain"));
+        assertEquals(null, Csv.unescapeCell(null));
+        assertEquals("'", Csv.unescapeCell("'"));
+    }
+
+    @Test
     void parsesAllLineEndingStyles() {
         assertEquals(3, Csv.parse("a,1\nb,2\r\nc,3\r").size());
         assertEquals(2, Csv.parse("\uFEFFx,1\r\ny,2").size(), "BOM 与尾行不带换行也要解析");

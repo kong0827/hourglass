@@ -18,10 +18,12 @@ public class TestCasePage {
     private List<TestCaseView> items = new ArrayList<TestCaseView>();
     private List<String> modules = new ArrayList<String>();
     private List<String> owners = new ArrayList<String>();
+    private List<String> creators = new ArrayList<String>();
     /** 筛选项计数：键为空值类时使用 __none / __untested，不受当前筛选影响 */
     private Map<String, Integer> moduleCounts = new LinkedHashMap<String, Integer>();
     private Map<String, Integer> priorityCounts = new LinkedHashMap<String, Integer>();
     private Map<String, Integer> ownerCounts = new LinkedHashMap<String, Integer>();
+    private Map<String, Integer> creatorCounts = new LinkedHashMap<String, Integer>();
     private Map<String, Integer> statusCounts = new LinkedHashMap<String, Integer>();
     /** 模块目录树（DFS 顺序，带层级与计数）：筛选下拉与拖拽归类共用 */
     private List<CaseModuleNode> moduleNodes = new ArrayList<CaseModuleNode>();

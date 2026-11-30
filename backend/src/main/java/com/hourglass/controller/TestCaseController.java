@@ -243,7 +243,16 @@ public class TestCaseController {
                                       @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.run(userId, ws.getId(), id, req));
+        return ApiResult.ok(caseService.run(userId, ws.getId(), id, req, req.getPlanId()));
+    }
+
+    /** 单条用例详情：计划行内标记等未加载用例列表的场景按 ID 取完整用例（含执行步骤） */
+    @GetMapping("/api/test-cases/{id}")
+    public ApiResult<com.hourglass.dto.TestCaseView> view(@PathVariable String id,
+                                                          @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.view(ws.getId(), userId, id));
     }
 
     /** 执行历史与失败证据（最近在前） */

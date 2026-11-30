@@ -73,6 +73,9 @@ public interface TestCaseMapper {
 
     List<String> selectOwners(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
+    /** 创建人候选（显示名）：创建时写入一次，存量用例无记录 */
+    List<String> selectCreators(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     /** 筛选项计数（不受当前筛选影响）：模块 / 优先级 / 执行人 */
     List<Map<String, Object>> countFacetsByModule(@Param("workspaceId") String workspaceId,
                                                   @Param("reqId") String reqId);
@@ -82,6 +85,10 @@ public interface TestCaseMapper {
 
     List<Map<String, Object>> countFacetsByOwner(@Param("workspaceId") String workspaceId,
                                                  @Param("reqId") String reqId);
+
+    /** 创建人计数（不受当前筛选影响），键为显示名，空值归 __none */
+    List<Map<String, Object>> countFacetsByCreator(@Param("workspaceId") String workspaceId,
+                                                   @Param("reqId") String reqId);
 
     /** 项目用例概览：latest_status 计数（未执行不在此列，由调用方按总数反推） */
     List<Map<String, Object>> countGroupByStatus(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);

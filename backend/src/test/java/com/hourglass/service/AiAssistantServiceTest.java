@@ -79,6 +79,7 @@ class AiAssistantServiceTest {
     private final AiAssistantInsightService insightService = mock(AiAssistantInsightService.class);
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
+            new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper,
             insightService);
 
@@ -197,6 +198,23 @@ class AiAssistantServiceTest {
         assertTrue(res.getLinks().stream().anyMatch(l -> "#/board?new=1".equals(l.getHref())));
         verifyNoInteractions(client);
         verify(configService, never()).resolve(anyString(), anyString());
+    }
+
+    @Test
+    void flowQuestionGetsManualExcerptInPrompt() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"缺陷随看板列流转\"}"));
+
+        service.chat(USER, WS, WS_NAME, request("缺陷和任务的状态有什么区别？"));
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        assertTrue(prompt.getValue().contains("手册节选"), "流程类问题要带上手册原文");
+        assertTrue(prompt.getValue().contains("9.2 缺陷"), "应命中手册「9.2 缺陷」");
+        assertTrue(prompt.getValue().contains("回归"), "摘录要覆盖回归状态口径");
     }
 
     @Test

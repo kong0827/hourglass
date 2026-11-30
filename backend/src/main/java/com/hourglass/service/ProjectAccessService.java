@@ -1,11 +1,13 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Consts;
 import com.hourglass.entity.ProjectMember;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.ProjectMemberMapper;
 import com.hourglass.mapper.ProjectMemberRoleMapper;
+import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -62,6 +64,10 @@ public class ProjectAccessService {
     /** 展示标签清理用；单测里不注入时为 null，避免把新表耦合进权限测试。 */
     @Autowired(required = false)
     private ProjectMemberRoleMapper projectMemberRoleMapper;
+
+    /** 缺陷关闭权限读取；单测里不注入时为 null，退回旧口径（可写），避免把工作区表耦合进权限测试。 */
+    @Autowired(required = false)
+    private WorkspaceMapper workspaceMapper;
 
     public ProjectAccessService(ProjectMemberMapper projectMemberMapper,
                                 WorkspaceMemberMapper memberMapper) {
@@ -315,6 +321,88 @@ public class ProjectAccessService {
 
     public void assertWriteForUpdate(String workspaceId, String userId, String projectId) {
         writableSnapshotForUpdate(workspaceId, userId, projectId);
+    }
+
+    /**
+     * 工作项写权限；缺陷进入「已完成」时改按空间「缺陷关闭权限」判定，项目测试人员也可关闭。
+     * 其余流转仍按项目写权限，与调整前一致。
+     */
+    public void assertTaskWriteForUpdate(String workspaceId, String userId, String projectId,
+                                         String itemType, String fromColumn, String toColumn) {
+        if (isDefectClose(itemType, fromColumn, toColumn) && workspaceMapper != null) {
+            assertDefectCloseScopeForUpdate(workspaceId, userId, projectId);
+            return;
+        }
+        assertWriteForUpdate(workspaceId, userId, projectId);
+    }
+
+    /** 新建工作项已校验创建权限，这里只补「缺陷直接建到已完成」的关闭限制。 */
+    public void assertDefectCloseOnCreateForUpdate(String workspaceId, String userId, String projectId,
+                                                   String itemType, String toColumn) {
+        if (isDefectClose(itemType, null, toColumn) && workspaceMapper != null) {
+            assertDefectCloseScopeForUpdate(workspaceId, userId, projectId);
+        }
+    }
+
+    private static boolean isDefectClose(String itemType, String fromColumn, String toColumn) {
+        return "bug".equals(itemType) && Consts.COL_DONE.equals(toColumn)
+                && (fromColumn == null || !Consts.COL_DONE.equals(fromColumn));
+    }
+
+    /** 缺陷关闭的锁后复核：写权限、可见性与空间勾选的身份一起判定。 */
+    private void assertDefectCloseScopeForUpdate(String workspaceId, String userId, String projectId) {
+        Map<String, Object> snapshot = memberMapper.selectDeliveryAccessForUpdate(workspaceId, userId, projectId);
+        if (snapshot == null || snapshot.get("role") == null) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+        }
+        String role = (String) snapshot.get("role");
+        if (isViewer(role)) {
+            throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
+        }
+        Object access = snapshot.get("access");
+        if (projectId != null) {
+            if (ACCESS_NONE.equals(access)) {
+                throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+            }
+            if (MODE_ASSIGNED.equals(snapshot.get("project_access_mode")) && access == null) {
+                throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+            }
+            if (ACCESS_READ.equals(access)) {
+                throw new AppException(403, "你对该项目只有查看权限");
+            }
+        }
+        List<String> scope = BugCloseAccessScopeService.parse(workspaceMapper.selectBugCloseAccessScope(workspaceId));
+        if (allowsDefectClose(scope, role, access, snapshot.get("project_access_mode"), projectId)) {
+            return;
+        }
+        throw new AppException(403, "空间把「关闭缺陷」限定为「"
+                + BugCloseAccessScopeService.text(scope)
+                + "」；缺陷只能由测试人员或管理员关闭，如需放开请在「设置 → 工作流 → 缺陷关闭」中勾选你的身份");
+    }
+
+    private static boolean allowsDefectClose(List<String> scope, String role, Object access,
+                                             Object accessMode, String projectId) {
+        if (scope.contains(BugCloseAccessScopeService.SCOPE_OWNER) && ROLE_OWNER.equals(role)) {
+            return true;
+        }
+        if (scope.contains(BugCloseAccessScopeService.SCOPE_ADMIN) && ROLE_ADMIN.equals(role)) {
+            return true;
+        }
+        if (!scope.contains(BugCloseAccessScopeService.SCOPE_PROJECT_TEST)) {
+            return false;
+        }
+        /* 项目测试人员口径与 canTest 一致：空间主 / 管理员天然可测；成员需项目写或测试权限 */
+        if (isPrivileged(role)) {
+            return true;
+        }
+        if (projectId == null) {
+            return true;
+        }
+        if (ACCESS_WRITE.equals(access) || ACCESS_TEST.equals(access)) {
+            return true;
+        }
+        /* 默认参与（all 模式且无显式记录）等价于项目写权限，与写接口放行口径一致 */
+        return access == null && !MODE_ASSIGNED.equals(accessMode);
     }
 
     /** Delivery force privilege only, after scope locks; never trust an ordinary role read or member cache. */

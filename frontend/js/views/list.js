@@ -11,7 +11,7 @@ import { activeView } from "../core/router.js";
 import { GROUP_IDS, groupOptionsHTML } from "../core/group-dims.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
 import { guard, serverDecision } from "../core/transitions.js";
-import { canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
+import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
 import { moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
@@ -1097,6 +1097,13 @@ function bulkApply(patchFor, label){
 function bulkMoveTo(column){
   var ids = bulkIds();
   if(!ids.length) return;
+  if(column === "done" && ids.some(function(id){
+    var t = rt.listCache[id];
+    return t && isDefectClose(t, "done") && !canCloseBug(t);
+  })){
+    toast("缺陷只能由测试人员或管理员关闭", "warn");
+    return;
+  }
   var wsId = rt.currentWs && rt.currentWs.id;
   var items = ids.map(function(id){
     var t = rt.listCache[id];

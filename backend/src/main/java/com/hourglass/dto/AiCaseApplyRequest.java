@@ -12,6 +12,9 @@ import java.util.List;
 @Data
 public class AiCaseApplyRequest {
 
+    /** 勾选创建的条数上限；生成也以此为上限，避免生成出来却提交不了 */
+    public static final int MAX_CASES = 20;
+
     @NotBlank(message = "请选择所属项目")
     @Size(max = 32, message = "所属项目不合法")
     private String reqId;
@@ -22,6 +25,6 @@ public class AiCaseApplyRequest {
 
     @Valid
     @NotEmpty(message = "没有选中的用例")
-    @Size(max = 12, message = "每次最多创建 12 条用例")
+    @Size(max = MAX_CASES, message = "每次最多创建 " + MAX_CASES + " 条用例")
     private List<AiCaseDraft> cases;
 }

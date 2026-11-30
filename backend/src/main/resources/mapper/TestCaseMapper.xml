@@ -150,6 +150,14 @@
         <otherwise> AND c.latest_by = #{q.owner} </otherwise>
       </choose>
     </if>
+    <if test="q.creator != null">
+      <choose>
+        <when test='q.creator == "__none"'>
+          AND (c.created_by IS NULL OR c.created_by = '')
+        </when>
+        <otherwise> AND c.created_by = #{q.creator} </otherwise>
+      </choose>
+    </if>
     <choose>
       <when test="q.demandId == '__none'"> AND c.demand_id IS NULL </when>
       <when test="q.demandId != null"> AND c.demand_id = #{q.demandId} </when>
@@ -532,6 +540,13 @@
     ORDER BY latest_by
   </select>
 
+  <select id="selectCreators" resultType="string">
+    SELECT DISTINCT created_by FROM test_case
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+      AND created_by IS NOT NULL AND created_by &lt;&gt; ''
+    ORDER BY created_by
+  </select>
+
   <select id="countFacetsByModule" resultType="java.util.HashMap">
     SELECT COALESCE(module, '') AS k, COUNT(*) AS cnt
     FROM test_case
@@ -551,6 +566,13 @@
     FROM test_case
     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
     GROUP BY latest_by
+  </select>
+
+  <select id="countFacetsByCreator" resultType="java.util.HashMap">
+    SELECT COALESCE(created_by, '') AS k, COUNT(*) AS cnt
+    FROM test_case
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+    GROUP BY created_by
   </select>
 
   <update id="clearBugTaskRefs">

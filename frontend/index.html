@@ -1935,7 +1935,7 @@
                 </span>
                 <input type="file" id="tcCsvFile" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden aria-hidden="true" />
                 <span class="views-menu-wrap" id="tcImportWrap">
-                  <button class="btn sm ghost" type="button" id="btnCaseCsvIn" aria-haspopup="true" aria-expanded="false" title="从 Excel（.xlsx / .xls）或 CSV 批量导入，也可先下载导入模板"><span data-icon="upload"></span>&nbsp;导入</button>
+                  <button class="btn sm ghost" type="button" id="btnCaseCsvIn" aria-haspopup="true" aria-expanded="false" title="批量导入测试用例：推荐先预检（自动对应列、失败行可下载修正）；也可下载导入模板"><span data-icon="upload"></span>&nbsp;导入</button>
                   <div class="menu popover" id="tcImportMenu" hidden></div>
                 </span>
                 <button class="btn sm ghost" type="button" id="btnPlanNew" hidden><span data-icon="plus"></span>&nbsp;新建计划</button>
@@ -1960,6 +1960,7 @@
                 </select>
               </span>
               <select id="tcOwner" class="mini-select" aria-label="按执行人筛选用例"></select>
+              <select id="tcCreator" class="mini-select" aria-label="按创建人筛选用例"></select>
               <select id="tcPri" class="mini-select" aria-label="按优先级筛选用例"></select>
               <button class="btn sm ghost" type="button" id="tcBug" aria-pressed="false" title="只看关联缺陷仍未完成（未删除、未进入完成列）的用例">未关闭缺陷</button>
               <span class="tc-dirfilter" id="tcDirFilter" hidden>
@@ -2147,7 +2148,7 @@
                     <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8l4 4 4-4"/></svg>
                   </button>
                   <select id="cDemand" hidden tabindex="-1" aria-hidden="true"></select>
-                  <p class="cf-help">候选只列本项目需求；选中后目录自动继承，工作项从该需求下挑选。不关联也能保存，覆盖页可补。</p>
+                  <p class="cf-help">候选只列本项目需求；选中后目录自动继承、工作项从其下挑。不关联也能保存。</p>
                 </div>
                 <div class="cf-nest">
                   <div class="cf-nest-row">
@@ -2158,7 +2159,7 @@
                       <button class="cf-link" type="button" id="cModuleInherit" hidden>恢复继承</button>
                       <button class="cf-link" type="button" id="cModuleNew">＋ 子目录</button>
                       <p class="cf-help cf-pathline" id="cModulePath" hidden></p>
-                      <p class="cf-help cf-modnote">分类是项目内的目录，只影响归类；选它不会改变所属项目。</p>
+                      <p class="cf-help cf-modnote">只影响归类，不改变所属项目。</p>
                     </div>
                   </div>
                   <div class="cf-nest-row">
@@ -2175,7 +2176,7 @@
                     </div>
                   </div>
                 </div>
-                <p class="cf-help cf-task-hint">未选择工作项时按「需求级覆盖」统计；选择后可在需求详情与覆盖矩阵按工作项追溯。</p>
+                <p class="cf-help cf-task-hint">不选工作项按需求级覆盖统计；选中后可按工作项追溯。</p>
               </section>
 
               <!-- 03 属性：都有默认值 -->
@@ -2387,7 +2388,10 @@
                   <label>失败证据 <small class="tc-optional">选填 · 记录成功后自动上传</small></label>
                   <div id="runKitMount"></div>
                 </div>
-                <div class="row row-gap">
+                <div class="row row-gap run-foot">
+                  <span class="run-queue-hint" id="runQueueHint" hidden></span>
+                  <span class="run-kbd-hint">数字键 1–4 切换结果 · Ctrl+Enter 记录</span>
+                  <button class="btn ghost" type="button" id="btnDoRunNext" hidden>保存并下一条</button>
                   <button class="btn primary" type="button" id="btnDoRun">记录</button>
                 </div>
               </div>
@@ -2475,14 +2479,7 @@
                 <label for="aiCaseDemandSel">选择需求 <span class="req">*</span></label>
                 <select id="aiCaseDemandSel"></select>
               </div>
-              <div class="field">
-                <label for="aiCaseMax">生成条数</label>
-                <select id="aiCaseMax">
-                  <option value="5">5 条</option>
-                  <option value="8" selected>8 条</option>
-                  <option value="12">12 条</option>
-                </select>
-              </div>
+              <p class="foot-note">用例条数由 AI 按需求覆盖点自行决定：简单需求少给，复杂需求多给，生成后可逐条取舍。</p>
               <p class="foot-note" id="aiCaseSourceHint">当前项目：—</p>
               <div class="row row-gap">
                 <button class="btn primary" type="button" id="btnAiCaseGenerate">生成用例草稿</button>
@@ -2502,6 +2499,7 @@
             </div>
             <p class="reqdoc-dlg-msg" id="aiCaseResultMsg">未勾选的不会创建</p>
             <div class="ai-list" id="aiCaseList"></div>
+            <datalist id="aiCaseModuleList"></datalist>
             <div class="ai-usage" id="aiCaseUsage"></div>
             <div class="reqdoc-dlg-foot">
               <button class="btn ghost" type="button" id="dlgAiCaseResultCancel">取消</button>
@@ -3503,6 +3501,7 @@
                   <button type="button" data-wf-tab="priorities" aria-pressed="false">优先级 4</button>
                   <button type="button" data-wf-tab="categories" aria-pressed="false">分类 <span id="wfCategoriesCount">—</span></button>
                   <button type="button" data-wf-tab="release" aria-pressed="false">发布权限</button>
+                  <button type="button" data-wf-tab="bug-close" aria-pressed="false">缺陷关闭</button>
                 </div>
                 <span class="spacer"></span>
                 <span class="tiny">改动立即生效，已存在的记录不重算</span>
@@ -3607,6 +3606,19 @@
               <div class="wf-sync-cards">
                 <div class="wf-sync"><b>只影响发布侧</b>发布计划、预览与记录实际发布（含重部署 / 回滚）；人工标记只影响徽标与「发布态」筛选</div>
                 <div class="wf-sync"><b>不受影响</b>新建 / 编辑版本、调整版本内容仍按项目写权限；排期、模块、检查策略与推送通知仍限空间主、管理员或项目负责人</div>
+              </div>
+              </div>
+
+              <div class="panel" data-wf-pane="bug-close" id="set-bug-close" hidden>
+              <p class="set-hint">勾选可以把<b>缺陷（类型为「缺陷」）移到「已完成」</b>的身份。默认「空间主、管理员、项目测试人员」；「项目测试人员」需对该项目有测试或写权限。未勾选的身份不能关闭缺陷，普通成员不能自行关闭。保存时至少保留一项，查看者始终无权。</p>
+              <div class="cfg-list" id="bugCloseAccessList"></div>
+              <div class="set-actions">
+                <button class="btn primary" type="button" id="btnBugCloseAccessSave">保存缺陷关闭权限</button>
+                <span class="foot-note" id="bugCloseAccessHint"></span>
+              </div>
+              <div class="wf-sync-cards">
+                <div class="wf-sync"><b>只影响</b>把缺陷移到「已完成」；取消完成、取消工作项、编辑其他字段仍按项目写权限</div>
+                <div class="wf-sync"><b>不受影响</b>转移其他列、新建缺陷、重开缺陷与测试计划流转</div>
               </div>
               </div>
             </div>

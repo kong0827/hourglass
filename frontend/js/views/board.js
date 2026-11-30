@@ -10,7 +10,7 @@ import { isMobile } from "../core/layout.js";
 import { renderAlertBar } from "../core/notifications.js";
 import { activeView, showView } from "../core/router.js";
 import { loadPriorities } from "../core/priorities.js";
-import { canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount } from "../core/state.js";
+import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount } from "../core/state.js";
 import { loadRunningTimer, openCardMenu, openDuePopover, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { guard, serverDecision } from "../core/transitions.js";
 import { buildFormControls, deleteTask, openTaskDrawer, populateReqSelect, syncFormSegs } from "../core/task-drawer.js";
@@ -1242,6 +1242,11 @@ function endDrag(){
 
   var wsId = rt.currentWs && rt.currentWs.id;
   var lifted = taskById(d.id);
+  if(lifted && isDefectClose(lifted, toCol) && !canCloseBug(lifted)){
+    toast("缺陷只能由测试人员或管理员关闭", "warn");
+    render({animate:false});
+    return;
+  }
   var items = [{ from: fromCol, title: lifted ? lifted.title : "" }];
   guard(wsId, items, toCol).then(function(pass){
     if(!pass){ render({animate:false}); return; }

@@ -1,6 +1,6 @@
 /* core/state · 全局可变状态（跨视图共享的写入统一走 rt） */
 
-import { esc } from "./ui.js";
+import { esc, toast } from "./ui.js";
 import { CAT_DEFAULT_COLOR, COLUMNS, dayDiff, fmtFull, fmtShortMD, iso, parseDate, startOfDay, weekdayCN } from "../lib/format.js";
 
 /* 跨视图共享的可变状态：import 绑定只读，写入一律走 rt */
@@ -424,6 +424,36 @@ function canTestProject(reqId){
   if(map && map[reqId]) return map[reqId] === "write" || map[reqId] === "test";
   return projectAccess(reqId) === "write";
 }
+/* ---- 缺陷关闭权限：与后端 ProjectAccessService.assertTaskWriteForUpdate 同口径 ----
+   空间级配置，默认「空间主、管理员、项目测试人员」；只影响「把缺陷移到已完成」。
+   普通成员（无测试/写权限或未在配置内）不能自行关闭缺陷。 */
+function bugCloseScope(){
+  var known = ["owner", "admin", "project_test"];
+  var raw = rt.currentWs && rt.currentWs.bugCloseAccessScope;
+  if(!raw) return known;
+  var picked = String(raw).split(",").map(function(s){ return s.trim(); })
+    .filter(function(s){ return known.indexOf(s) >= 0; });
+  return picked.length ? picked : known;
+}
+/** 是否属于「把缺陷移到已完成」这一动作（已在已完成的列内重排不算） */
+function isDefectClose(t, to){
+  return !!(t && t.itemType === "bug" && to === "done" && t.boardColumn !== "done");
+}
+function canCloseBug(t){
+  if(!t || t.itemType !== "bug") return true;
+  if(roleReadOnly()) return false;
+  var scope = bugCloseScope(), role = currentRole();
+  if(role === "owner" && scope.indexOf("owner") >= 0) return true;
+  if(role === "admin" && scope.indexOf("admin") >= 0) return true;
+  if(scope.indexOf("project_test") >= 0) return canTestProject(t.reqId);
+  return false;
+}
+/** 拦截缺陷关闭：命中并提示时返回 true，调用方应直接中止 */
+function denyDefectClose(t, to){
+  if(!isDefectClose(t, to) || canCloseBug(t)) return false;
+  toast("缺陷只能由测试人员或管理员关闭", "warn");
+  return true;
+}
 /**
  * 文档改删（结构操作）：项目/空间可写 + （负责人本人 或 空间主/管理员 或 无负责人回退）。
  * 与后端 assertDocMutate 同口径；正文/标题/状态/恢复历史改用 canEditDocBody。
@@ -444,4 +474,4 @@ function canEditDocBody(d){
   return !roleReadOnly() && canEditReq(d.reqId);
 }
 
-export { calState, canCreateNow, canEditDoc, canEditDocBody, canEditReq, canEditTask, canManageProject, canTestProject, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, filterOn, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
+export { calState, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canManageProject, canTestProject, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, filterOn, isDefectClose, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };

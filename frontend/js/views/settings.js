@@ -196,6 +196,7 @@ function openRoleGuide(){
     roleGuideRow(["新建 / 编辑版本、调整版本内工作项", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目可写", ROLE_GUIDE_NO]),
     roleGuideRow(["维护发布计划、预览与记录实际发布", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "可在「设置 → 工作流 → 发布权限」放开，默认否", ROLE_GUIDE_NO]),
     roleGuideRow(["修改发布维护权限（工作流 → 发布权限）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
+    roleGuideRow(["关闭缺陷（移到已完成）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "仅项目测试人员（测试或写权限）；可在「设置 → 工作流 → 缺陷关闭」放开", ROLE_GUIDE_NO]),
     roleGuideRow(["调整发布检查策略（严格 / 标准 / 宽松）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目负责人", ROLE_GUIDE_NO]),
     roleGuideRow(["发送发布准备提醒", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "计划内各项目负责人", ROLE_GUIDE_NO]),
     roleGuideRow(["人工补录历史「已发布」标记", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目负责人", ROLE_GUIDE_NO]),
@@ -506,7 +507,7 @@ var settingsTab = "space";
 var platformTab = "account";
 var wfTab = "columns";
 function setWorkflowTab(tab){
-  if(["columns", "transitions", "priorities", "categories", "release"].indexOf(tab) < 0) tab = "columns";
+  if(["columns", "transitions", "priorities", "categories", "release", "bug-close"].indexOf(tab) < 0) tab = "columns";
   wfTab = tab;
   document.querySelectorAll("#view-settings [data-wf-pane]").forEach(function(p){
     p.hidden = p.dataset.wfPane !== tab;
@@ -515,6 +516,7 @@ function setWorkflowTab(tab){
     b.setAttribute("aria-pressed", b.dataset.wfTab === tab ? "true" : "false");
   });
   if(tab === "release") loadReleaseAccessCfg();
+  if(tab === "bug-close") loadReleaseScopeCfg("bugClose");
 }
 function initWorkflowTabs(){
   var bar = $("set-workflow");
@@ -1952,6 +1954,12 @@ var releaseScopeConfigs = {
     listId: "publicationAccessList", hintId: "publicationAccessHint", btnId: "btnPublicationAccessSave",
     path: "publication-access", emptyMsg: "至少保留一项可人工标记工作项发布的身份", okMsg: "人工标记发布权限已保存",
     data: null, busy: false
+  },
+  bugClose: {
+    listId: "bugCloseAccessList", hintId: "bugCloseAccessHint", btnId: "btnBugCloseAccessSave",
+    path: "bug-close-access", emptyMsg: "至少保留一项可关闭缺陷的身份", okMsg: "缺陷关闭权限已保存",
+    hint: "保存后对之后的缺陷关闭生效；已打开的页面重新进入时刷新",
+    data: null, busy: false
   }
 };
 function releaseScopeUrl(cfg){
@@ -1978,7 +1986,7 @@ function renderReleaseScopeCfg(cfg){
   }).join("");
   if($(cfg.btnId)) $(cfg.btnId).disabled = !canManage || cfg.busy;
   if($(cfg.hintId)) $(cfg.hintId).textContent = canManage
-    ? "保存后对之后的发布操作生效；已打开的页面重新进入时刷新"
+    ? (cfg.hint || "保存后对之后的发布操作生效；已打开的页面重新进入时刷新")
     : "仅空间主、管理员可修改，这里以只读展示当前配置";
 }
 function loadReleaseScopeCfg(key){
@@ -2009,6 +2017,10 @@ function saveReleaseScopeCfg(key){
     cfg.busy = false;
     cfg.data = data || cfg.data;
     renderReleaseScopeCfg(cfg);
+    if(key === "bugClose" && rt.currentWs){
+      /* 立即同步本机判定，避免保存后同一页面仍按旧口径置灰 */
+      rt.currentWs.bugCloseAccessScope = checked.join(",");
+    }
     toast(cfg.okMsg, "fs");
   }).catch(function(ex){
     cfg.busy = false;
@@ -2022,6 +2034,7 @@ function loadReleaseAccessCfg(){
 }
 if($("btnReleaseAccessSave")) $("btnReleaseAccessSave").addEventListener("click", function(){ saveReleaseScopeCfg("release"); });
 if($("btnPublicationAccessSave")) $("btnPublicationAccessSave").addEventListener("click", function(){ saveReleaseScopeCfg("publication"); });
+if($("btnBugCloseAccessSave")) $("btnBugCloseAccessSave").addEventListener("click", function(){ saveReleaseScopeCfg("bugClose"); });
 
 var CHANNEL_LABEL = { webhook:"企业微信 / 钉钉 webhook", serverchan:"Server 酱", pushplus:"PushPlus" };
 function loadNotifyStatus(){

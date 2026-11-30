@@ -141,6 +141,7 @@ public class AiAssistantService {
     private final ProjectAccessService projectAccess;
     private final TaskCommandService taskService;
     private final AssistantFaqService faqService;
+    private final AssistantManualService manualService;
     private final DemandService demandService;
     private final TaskWorkflowService taskWorkflow;
     private final TaskQueryService taskQuery;
@@ -158,6 +159,7 @@ public class AiAssistantService {
     public AiAssistantService(AiConfigService configService, AiClient client,
                               RequirementService requirementService, ProjectAccessService projectAccess,
                               TaskCommandService taskService, AssistantFaqService faqService,
+                              AssistantManualService manualService,
                               DemandService demandService, TaskWorkflowService taskWorkflow,
                               TaskQueryService taskQuery, WorkspaceMetaCache metaCache,
                               ReleasePermissionService releasePermission, ProjectVersionMapper versionMapper,
@@ -168,6 +170,7 @@ public class AiAssistantService {
         this.projectAccess = projectAccess;
         this.taskService = taskService;
         this.faqService = faqService;
+        this.manualService = manualService;
         this.demandService = demandService;
         this.taskWorkflow = taskWorkflow;
         this.taskQuery = taskQuery;
@@ -220,7 +223,7 @@ public class AiAssistantService {
         list.add("我有哪些逾期的工作项？");
         list.add("今天有什么到期的工作项？");
         list.add(canCreate ? "帮我建一个本周五截止的工作项" : "项目权限怎么设置？");
-        list.add("如何创建工作项？");
+        list.add("缺陷的状态怎么流转？");
         return list;
     }
 
@@ -280,7 +283,7 @@ public class AiAssistantService {
 
         AiConfig cfg = configService.resolve(userId, workspaceId);
         String sys = systemPrompt();
-        String user = userPrompt(workspaceName, req, projects, contextProject);
+        String user = userPrompt(workspaceName, req, projects, contextProject, question);
         AiClient.Reply reply;
         if (onPartial == null) {
             reply = client.chat(cfg, sys, user, true);
@@ -1359,7 +1362,10 @@ public class AiAssistantService {
     private String systemPrompt() {
         return "你是「沙漏」的产品内助手，服务于研发项目管理场景。\n"
                 + "规则：\n"
-                + "1. 只依据下面给出的「帮助摘录」「页面地图」和「可见项目」回答产品用法；没有依据时明确说手册里没有写到，"
+                + "1. 只依据下面给出的「帮助摘录」「手册节选」「页面地图」和「可见项目」回答产品用法。"
+                + "手册节选是从用户手册原文检索到的片段，回答操作步骤、流程、状态、规则类问题时以它为准，"
+                + "并在回答里点明章节名（如「6.1 看板」）；它与帮助摘录（只是一句概述）冲突时，以手册节选为准。"
+                + "节选只是相关片段，没提到的细节不要补写；仍没有依据时明确说手册里没有写到，"
                 + "并给出最接近的入口，绝不编造菜单名、按钮名或链接。\n"
                 + "2. 回答先给结论，再给 2–4 步操作；不超过 600 字，除非用户要求展开。\n"
                 + "3. 需要入口时只能从「允许的链接」里原样选择 href，不要自己拼链接。\n"
@@ -1397,7 +1403,7 @@ public class AiAssistantService {
     }
 
     private String userPrompt(String workspaceName, AiAssistantRequest req, List<ProjectRef> projects,
-                              String contextProject) {
+                              String contextProject, String question) {
         StringBuilder sb = new StringBuilder();
         sb.append("当前空间：").append(workspaceName).append("（下面的项目已按当前用户的可见范围过滤）\n");
         AiAssistantContext ctx = req.getContext();
@@ -1443,7 +1449,11 @@ public class AiAssistantService {
         for (Map.Entry<String, String> e : LINKS.entrySet()) {
             sb.append(e.getKey()).append(" | ").append(e.getValue()).append("\n");
         }
-        sb.append("\n帮助摘录：\n").append(faqService.promptDigest());
+        sb.append("\n帮助摘录（精选 FAQ，可能只是一句概述）：\n").append(faqService.promptDigest());
+        String manual = manualService.contextFor(question, 4);
+        if (!manual.isEmpty()) {
+            sb.append("\n手册节选（按问题检索到的原文，与帮助摘录冲突时以此为准）：\n").append(manual);
+        }
 
         AiAssistantDraft previous = req.getDraft();
         if (previous != null) {

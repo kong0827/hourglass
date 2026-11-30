@@ -4,7 +4,7 @@ import { API } from "./api.js";
 import { $, board, btnSaveTask, iReq, searchInput, taskDrawer, taskForm } from "./dom.js";
 import { activeView, showView } from "./router.js";
 import { toggleRail } from "./shell.js";
-import { calState, canCreateNow, canEditTask, rt, state, taskById } from "./state.js";
+import { calState, canCreateNow, canEditTask, denyDefectClose, rt, state, taskById } from "./state.js";
 import { loadRunningTimer, openDuePopover, toggleTaskDone } from "./task-actions.js";
 import { deleteTask, openTaskDrawer, tryCloseTaskDrawer } from "./task-drawer.js";
 import { guard, serverDecision } from "./transitions.js";
@@ -44,6 +44,7 @@ function moveTaskCol(t, delta){
   var idx = COL_INDEX[t.boardColumn] + delta;
   if(idx < 0 || idx >= COLUMNS.length) return;
   var to = COLUMNS[idx].id;
+  if(denyDefectClose(t, to)) return;
   var wsId = t.workspaceId || (rt.currentWs && rt.currentWs.id);
   var items = [{ from: t.boardColumn, title: t.title }];
   function send(pass){

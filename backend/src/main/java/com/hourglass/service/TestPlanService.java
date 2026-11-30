@@ -565,17 +565,12 @@ public class TestPlanService {
             if (caseId == null || !seen.add(caseId) || !inPlan.contains(caseId)) {
                 continue;
             }
+            /* 单例执行链路带上 planId 时已回写计划内结果，草稿计划也会在首次执行时自动流转 */
             caseService.run(userId, workspaceId, caseId, runReq, planId);
-            String note = Texts.trimToNull(req.getNote());
-            planCaseMapper.updateResult(planId, caseId, req.getStatus(), note,
-                    CurrentUser.get().getDisplayName(), userId);
             done++;
         }
         if (done == 0) {
             throw AppException.badRequest("勾选的用例都不在本计划中");
-        }
-        if ("draft".equals(p.getStatus())) {
-            planMapper.updateStatus(planId, "running");
         }
         auditService.recordCurrent(workspaceId, "test_plan_run", "test_plan", planId, p.getName(), true,
                 "测试计划「" + p.getName() + "」批量记录 " + done + " 条执行结果："

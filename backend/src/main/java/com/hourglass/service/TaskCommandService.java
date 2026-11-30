@@ -159,6 +159,9 @@ public class TaskCommandService {
             projectAccess.assertWriteForUpdate(workspaceId, userId, t.getReqId());
         }
         applyDefectFields(workspaceId, t, req, null);
+        /* 直接建到已完成的缺陷同样受「缺陷关闭权限」限制 */
+        projectAccess.assertDefectCloseOnCreateForUpdate(workspaceId, userId, t.getReqId(),
+                t.getItemType(), t.getBoardColumn());
         t.setRecurType(Texts.trimToNull(req.getRecurType()));
         t.setRemindSent(Boolean.FALSE);
         t.setSortOrder(taskMapper.maxSortOrder(workspaceId, t.getBoardColumn()) + SORT_STEP);
@@ -355,7 +358,7 @@ public class TaskCommandService {
             /* 流转校验 + 计时联动：完成停表+接力 / 进入可计时列开表 / 进入不可计时列停表（与拖拽 move 同一口径） */
             moveSuffix = workflow.beforeEditColumnChange(userId, workspaceId, id, old.getBoardColumn(),
                     t.getBoardColumn(), req.getMoveReason(), Boolean.TRUE.equals(req.getForce()),
-                    Boolean.TRUE.equals(t.getBlocked()));
+                    Boolean.TRUE.equals(t.getBlocked()), t.getItemType());
         } else {
             t.setSortOrder(old.getSortOrder());
             t.setCompletedAt(old.getCompletedAt());

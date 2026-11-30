@@ -232,9 +232,11 @@ public class TaskWorkflowService {
     private Map<String, Object> moveLocked(String userId, String workspaceId, String id, TaskMoveRequest req, Task task,
                                            boolean returnTask, boolean refreshDemand) {
         projectAccess.assertViewTask(workspaceId, userId, task);
-        projectAccess.assertWriteForUpdate(workspaceId, userId, task.getReqId());
         String from = task.getBoardColumn();
         String to = req.getColumn();
+        /* 缺陷进入「已完成」按空间「缺陷关闭权限」判定，项目测试人员也可关闭；其余流转仍按项目写权限 */
+        projectAccess.assertTaskWriteForUpdate(workspaceId, userId, task.getReqId(),
+                task.getItemType(), from, to);
         /* 已取消是终态：只能恢复到取消前所在列（restore），不接受拖拽改列 */
         if (Consts.COL_CANCELED.equals(from)) {
             throw AppException.badRequest("已取消的工作项只能恢复到取消前所在列，请使用「恢复」操作");
@@ -458,7 +460,8 @@ public class TaskWorkflowService {
         for (String taskId : taskIds) {
             Task task = locked.get(taskId);
             projectAccess.assertViewTask(workspaceId, userId, task);
-            projectAccess.assertWriteForUpdate(workspaceId, userId, task.getReqId());
+            projectAccess.assertTaskWriteForUpdate(workspaceId, userId, task.getReqId(),
+                    task.getItemType(), task.getBoardColumn(), req.getColumn());
             try {
                 if (Consts.COL_CANCELED.equals(task.getBoardColumn())) {
                     throw AppException.badRequest("已取消的工作项只能恢复到取消前所在列，请使用「恢复」操作");
@@ -661,16 +664,24 @@ public class TaskWorkflowService {
         return snap;
     }
 
+    @org.springframework.transaction.annotation.Transactional
+    public String beforeEditColumnChange(String userId, String workspaceId, String id,
+                                         String from, String to, String reason, boolean force,
+                                         boolean blocked) {
+        return beforeEditColumnChange(userId, workspaceId, id, from, to, reason, force, blocked, null);
+    }
+
     /**
      * 抽屉里编辑导致的改列：计时联动（完成停表+接力 / 进入可计时列开表 / 进入不可计时列停表）。
      * 由 {@link TaskCommandService#update} 在落库前调用，保持与拖拽 move 相同的计时口径。
      *
      * @param blocked 本次保存后的阻塞状态；阻塞任务不开表（与前端不显示计时入口一致）
+     * @param itemType 本次保存后的类型；为 null 时用锁后的原类型，供缺陷关闭权限判定
      */
     @org.springframework.transaction.annotation.Transactional
     public String beforeEditColumnChange(String userId, String workspaceId, String id,
                                          String from, String to, String reason, boolean force,
-                                         boolean blocked) {
+                                         boolean blocked, String itemType) {
         if (from == null || from.equals(to)) {
             return null;
         }
@@ -680,7 +691,8 @@ public class TaskWorkflowService {
         }
         Task task = lockActiveTask(workspaceId, id);
         projectAccess.assertViewTask(workspaceId, userId, task);
-        projectAccess.assertWriteForUpdate(workspaceId, userId, task.getReqId());
+        projectAccess.assertTaskWriteForUpdate(workspaceId, userId, task.getReqId(),
+                itemType != null ? itemType : task.getItemType(), from, to);
         if (!from.equals(task.getBoardColumn())) {
             throw new AppException(409, "任务所在列已变化，请刷新后重试");
         }

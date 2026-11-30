@@ -121,6 +121,23 @@
 
   <build>
     <finalName>hourglass-server</finalName>
+    <!-- 助手知识检索直接读前端帮助中心的手册原文：构建时打进 jar，避免再维护一份索引副本 -->
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+      </resource>
+      <resource>
+        <directory>../frontend</directory>
+        <targetPath>assistant/manual</targetPath>
+        <includes>
+          <include>user-guide.md</include>
+          <include>常见问题.md</include>
+          <include>快速上手指南.md</include>
+          <include>管理员指南.md</include>
+        </includes>
+        <filtering>false</filtering>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.springframework.boot</groupId>

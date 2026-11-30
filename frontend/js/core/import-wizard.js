@@ -73,13 +73,20 @@ function readFile(file) {
 /**
  * 打开迁移导入向导。
  * @param {string} kind  task | demand | case | worklog
- * @param {{onDone:Function}} [opts] 写入成功后的刷新回调
+ * @param {{onDone:Function, reqId:string, projectName:string, lockKind:boolean}} [opts]
+ *        reqId：把导入固定到某个项目（表格里可以没有项目列）；
+ *        lockKind：只允许导入当前类型，不给种类切换；
+ *        projectName：用于标题下说明导入去处；onDone：写入成功后的刷新回调
  */
 export function openImportDialog(kind, opts) {
   opts = opts || {};
   if (document.querySelector(".import-wizard-layer.open")) return;
 
-  var state = { kind: kindOf(kind), csv: "", file: "", fileName: "", mapping: null, preview: null, busy: false, done: false };
+  var state = { kind: kindOf(kind), csv: "", file: "", fileName: "", mapping: null, preview: null, busy: false, done: false, reqId: opts.reqId || "" };
+
+  var desc = opts.projectName
+    ? "导入到项目「" + opts.projectName + "」：先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。"
+    : "先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。";
 
   var layer = document.createElement("div");
   layer.className = "modal-layer import-wizard-layer";
@@ -90,7 +97,7 @@ export function openImportDialog(kind, opts) {
     '<div class="sheet wide import-wizard">' +
       '<div class="sheet-head"><div style="flex:1 1 auto;min-width:0">' +
         '<h2>Excel / CSV 迁移导入</h2>' +
-        '<div class="desc">先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。</div>' +
+        '<div class="desc">' + esc(desc) + '</div>' +
       '</div><button class="icon-btn sm" type="button" data-imp-x aria-label="关闭">' + icon("close", 15) + '</button></div>' +
       '<div class="sheet-body">' +
         '<div class="imp-pick">' +
@@ -133,12 +140,14 @@ export function openImportDialog(kind, opts) {
 
   /* ---------- 类型与模板 ---------- */
   function renderKinds() {
-    kindsEl.innerHTML = KINDS.map(function (k) {
+    var list = opts.lockKind ? KINDS.filter(function (k) { return k.key === state.kind; }) : KINDS;
+    kindsEl.innerHTML = list.map(function (k) {
       return '<button class="imp-kind' + (k.key === state.kind ? " on" : "") + '" type="button" data-kind="' + k.key + '" title="' + esc(k.desc) + '">' +
         '<b>' + esc(k.label) + '</b><span>' + esc(k.desc) + '</span></button>';
     }).join("");
   }
   kindsEl.addEventListener("click", function (e) {
+    if (opts.lockKind) return;
     var btn = e.target.closest("[data-kind]");
     if (!btn || state.busy) return;
     var next = btn.getAttribute("data-kind");
@@ -201,6 +210,8 @@ export function openImportDialog(kind, opts) {
       out.csv = state.csv;
     }
     if (state.mapping) out.mapping = state.mapping;
+    /* 从用例页进入时固定导入到当前项目：表格里可以没有「项目」列 */
+    if (state.reqId) out.reqId = state.reqId;
     return out;
   }
 

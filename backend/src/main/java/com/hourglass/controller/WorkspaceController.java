@@ -24,6 +24,7 @@ import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.service.ActivityService;
 import com.hourglass.service.AuditService;
+import com.hourglass.service.BugCloseAccessScopeService;
 import com.hourglass.service.NotificationEventService;
 import com.hourglass.service.ProjectAccessService;
 import com.hourglass.service.ProjectMemberRoleService;
@@ -60,6 +61,7 @@ public class WorkspaceController {
     private final NotificationEventService notificationEvents;
     private final AuditService audit;
     private final ReleaseAccessScopeService releaseAccessScopes;
+    private final BugCloseAccessScopeService bugCloseAccessScopes;
 
     public WorkspaceController(WorkspaceService workspaceService, UserMapper userMapper,
                                ProjectAccessService projectAccessService,
@@ -68,7 +70,8 @@ public class WorkspaceController {
                                ActivityService activityService,
                                NotificationEventService notificationEvents,
                                AuditService audit,
-                               ReleaseAccessScopeService releaseAccessScopes) {
+                               ReleaseAccessScopeService releaseAccessScopes,
+                               BugCloseAccessScopeService bugCloseAccessScopes) {
         this.workspaceService = workspaceService;
         this.userMapper = userMapper;
         this.projectAccessService = projectAccessService;
@@ -78,6 +81,7 @@ public class WorkspaceController {
         this.notificationEvents = notificationEvents;
         this.audit = audit;
         this.releaseAccessScopes = releaseAccessScopes;
+        this.bugCloseAccessScopes = bugCloseAccessScopes;
     }
 
     /** 我参与的空间（个人空间排前） */
@@ -269,6 +273,24 @@ public class WorkspaceController {
         if (req == null) throw AppException.badRequest("请提交人工标记发布权限");
         releaseAccessScopes.savePublication(id, req.getSelected(), me);
         return ApiResult.ok(releaseAccessScopes.viewPublication(id));
+    }
+
+    /** 缺陷关闭权限（成员可读，用于解释「为什么我不能关闭缺陷」） */
+    @GetMapping("/api/workspaces/{id}/bug-close-access")
+    public ApiResult<ReleaseAccessScopeDto> bugCloseAccess(@PathVariable String id) {
+        workspaceService.requireMember(CurrentUser.id(), id);
+        return ApiResult.ok(bugCloseAccessScopes.view(id));
+    }
+
+    /** 修改缺陷关闭权限：仅空间主 / 管理员；只影响缺陷进入已完成，不影响其他流转 */
+    @PutMapping("/api/workspaces/{id}/bug-close-access")
+    public ApiResult<ReleaseAccessScopeDto> updateBugCloseAccess(@PathVariable String id,
+                                                                @RequestBody ReleaseAccessScopeDto req) {
+        String me = CurrentUser.id();
+        workspaceService.requireManager(me, id);
+        if (req == null) throw AppException.badRequest("请提交缺陷关闭权限");
+        bugCloseAccessScopes.save(id, req.getSelected(), me);
+        return ApiResult.ok(bugCloseAccessScopes.view(id));
     }
 
     @PutMapping("/api/workspaces/{id}/projects/{projectId}/member-roles")

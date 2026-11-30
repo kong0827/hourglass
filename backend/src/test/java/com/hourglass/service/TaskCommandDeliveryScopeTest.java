@@ -704,7 +704,7 @@ class TaskCommandDeliveryScopeTest {
         assertEquals("effective", result.getPublicationState());
         assertEquals(LocalDate.of(2026, 11, 9), result.getPublishedAt());
         verify(bindings, never()).deleteBinding(anyString(), anyString(), anyString());
-        verify(workflow).beforeEditColumnChange(eq("U1"), eq("W1"), eq("K1"), eq("done"), eq("doing"), any(), eq(false), eq(false));
+        verify(workflow).beforeEditColumnChange(eq("U1"), eq("W1"), eq("K1"), eq("done"), eq("doing"), any(), eq(false), eq(false), eq("task"));
     }
 
     @Test

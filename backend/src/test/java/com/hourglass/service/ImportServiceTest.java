@@ -6,6 +6,7 @@ import com.hourglass.dto.ImportRequest;
 import com.hourglass.dto.ImportResult;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
 import com.hourglass.mapper.TaskMapper;
@@ -20,6 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -170,6 +172,33 @@ class ImportServiceTest {
         assertEquals(1, preview.getValid());
         assertEquals("标题", preview.getMapping().get("title"));
         assertEquals("登录页改版", preview.getRows().get(0).getTitle());
+    }
+
+    @Test
+    void caseImportWithForcedProjectNeedsNoProjectColumn() {
+        String csv = String.join("\r\n",
+                Csv.row("标题", "分类", "优先级", "测试步骤", "预期结果"),
+                Csv.row("登录", "账号体系", "P0",
+                        "1. 打开登录页\n2. 输入密码\n3. 提交",
+                        "1. 出现输入框\n\n3. 进入首页"));
+        ImportRequest req = request("case", csv);
+        req.setReqId("P1");
+
+        ImportPreview preview = service.preview(WS, USER, req);
+        assertTrue(preview.getErrors().isEmpty(), "从项目内进入时不再要求「项目」列");
+        assertEquals(1, preview.getTotal());
+        assertEquals(1, preview.getValid());
+
+        ImportResult result = service.commit(WS, USER, req);
+        assertEquals(1, result.getCreated());
+        org.mockito.ArgumentCaptor<TestCaseSaveRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(TestCaseSaveRequest.class);
+        verify(testCases).create(eq(USER), eq(WS), captor.capture());
+        TestCaseSaveRequest saved = captor.getValue();
+        assertEquals("P1", saved.getReqId());
+        assertEquals(3, saved.getSteps().size(), "空预期行保留位置，不把第 3 步预期错配给第 2 步");
+        assertNull(saved.getSteps().get(1).getExpected());
+        assertEquals("进入首页", saved.getSteps().get(2).getExpected());
     }
 
     private static ImportRequest request(String kind, String csv) {

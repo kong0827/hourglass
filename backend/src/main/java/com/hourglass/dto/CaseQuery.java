@@ -26,6 +26,8 @@ public class CaseQuery {
     private String pri;
     /** 最近执行人 / __none */
     private String owner;
+    /** 创建人显示名 / __none（未记录）：创建时写入一次，不随执行变化 */
+    private String creator;
     /** 主需求 ID / __none（未关联需求） */
     private String demandId;
     /** 用例集 ID / __none（未加入任何可见分组） */

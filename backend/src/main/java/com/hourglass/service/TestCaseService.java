@@ -178,9 +178,11 @@ public class TestCaseService {
         java.util.Collections.sort(modules);
         page.setModules(modules);
         page.setOwners(caseMapper.selectOwners(workspaceId, rid));
+        page.setCreators(caseMapper.selectCreators(workspaceId, rid));
         page.setModuleCounts(facetCounts(caseMapper.countFacetsByModule(workspaceId, rid)));
         page.setPriorityCounts(facetCounts(caseMapper.countFacetsByPriority(workspaceId, rid)));
         page.setOwnerCounts(facetCounts(caseMapper.countFacetsByOwner(workspaceId, rid)));
+        page.setCreatorCounts(facetCounts(caseMapper.countFacetsByCreator(workspaceId, rid)));
         page.setModuleNodes(moduleService.tree(workspaceId, userId, rid));
         page.setModuleIdCounts(facetCounts(caseMapper.countFacetsByModuleId(workspaceId, rid)));
         Map<String, Integer> statusCounts = new LinkedHashMap<String, Integer>();
@@ -212,6 +214,7 @@ public class TestCaseService {
         query.setModule(Texts.trimToNull(query.getModule()));
         query.setPri(Texts.trimToNull(query.getPri()));
         query.setOwner(Texts.trimToNull(query.getOwner()));
+        query.setCreator(Texts.trimToNull(query.getCreator()));
         query.setDemandId(Texts.trimToNull(query.getDemandId()));
         query.setSetId(Texts.trimToNull(query.getSetId()));
         /* 分组筛选也要过可见性：别人的个人 / 指定成员分组不能靠猜 ID 反查成员 */
@@ -1597,6 +1600,7 @@ public class TestCaseService {
                 throw AppException.badRequest("逐步结果格式不合法");
             }
         }
+        String planIdTrimmed = Texts.trimToNull(planId);
         TestCaseRun run = new TestCaseRun();
         run.setId(Ids.gen("R"));
         run.setCaseId(id);
@@ -1605,13 +1609,47 @@ public class TestCaseService {
         run.setNote(note);
         run.setStepResults(stepResultsJson);
         run.setEnvironment(Texts.trimToNull(req.getEnvironment()));
-        run.setPlanId(Texts.trimToNull(planId));
+        run.setPlanId(planIdTrimmed);
         run.setExecutedBy(executorName);
         run.setExecutedByUserId(executorId);
         runMapper.insert(run);
         caseMapper.updateLatest(workspaceId, id, status, note, executorName, executorId);
+        if (planIdTrimmed != null) {
+            /* 计划行内标记 / 批量执行：同一条流水同时回写计划内结果，避免两端口径分叉 */
+            applyPlanCaseResult(workspaceId, planIdTrimmed, id, status, note, executorName, executorId);
+        }
         demandCompletion.refreshCompletion(workspaceId, c.getDemandId());
         return runMapper.selectById(run.getId());
+    }
+
+    /** 规划内结果回写：计划已完成时拒绝继续写入，草稿计划首次执行自动流转 running */
+    private void applyPlanCaseResult(String workspaceId, String planId, String caseId, String result,
+                                     String note, String by, String byUserId) {
+        com.hourglass.entity.TestPlan plan = planMapper.selectById(planId);
+        if (plan == null || !workspaceId.equals(plan.getWorkspaceId())) {
+            throw AppException.notFound("测试计划不存在：" + planId);
+        }
+        if ("done".equals(plan.getStatus())) {
+            throw AppException.badRequest("计划已完成（快照口径），如需继续执行请先改回执行中");
+        }
+        planCaseMapper.updateResult(planId, caseId, result, note, by, byUserId);
+        if ("draft".equals(plan.getStatus())) {
+            planMapper.updateStatus(planId, "running");
+        }
+    }
+
+    /** 单条用例详情（计划行内标记等场景按 ID 取完整用例，含逐步执行步骤） */
+    public TestCaseView view(String workspaceId, String userId, String id) {
+        TestCase c = get(workspaceId, id);
+        projectAccess.assertTest(workspaceId, userId, c.getReqId());
+        List<TestCaseView> rows = caseMapper.selectViewByIds(workspaceId,
+                java.util.Collections.singletonList(id));
+        if (rows.isEmpty()) {
+            throw AppException.notFound("用例不存在：" + id);
+        }
+        TestCaseView v = rows.get(0);
+        v.setSteps(parseSteps(v.getStepsJson()));
+        return v;
     }
 
     /**
@@ -1820,7 +1858,8 @@ public class TestCaseService {
 
     /**
      * 导入用例：逐行校验并创建，单行失败不影响其余行；返回
-     * {total, created, failed, errors:[{row, message}], ignored:[列名]}（errors 最多 20 条）。
+     * {total, created, failed, errors:[{row, message}], ignored:[列名]}。
+     * failed 为失败总行数，errors 仅保留前 20 条明细（避免大批失败时回执过大）。
      *
      * 两种格式都接受：CSV 文本与 Excel（.xlsx / .xls，只读第一个工作表，表头可在说明行下方）。
      * 1) 表头驱动：按列名识别（标题/用例名称、模块/需求对应、优先级、前置条件、
@@ -1851,9 +1890,13 @@ public class TestCaseService {
         Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
         List<Map<String, Object>> errors = new ArrayList<Map<String, Object>>();
         int created = 0;
+        int failedCount = 0;
         int headerIndex = findHeaderRow(rows);
         boolean headerMode = headerIndex >= 0;
         int start = headerMode ? headerIndex + 1 : 0;
+        if (!headerMode && !rows.isEmpty()) {
+            requireTitleInHeaderLikeFirstRow(rows.get(0));
+        }
         Map<String, Integer> cols = headerMode
                 ? mapHeader(rows.get(headerIndex)) : new java.util.HashMap<String, Integer>();
         int dataRows = Math.max(0, rows.size() - start);
@@ -1897,6 +1940,7 @@ public class TestCaseService {
                 create(userId, workspaceId, req);
                 created++;
             } catch (AppException ex) {
+                failedCount++;
                 if (errors.size() < 20) {
                     Map<String, Object> e = new java.util.LinkedHashMap<String, Object>();
                     e.put("row", i + 1);
@@ -1907,17 +1951,17 @@ public class TestCaseService {
         }
         out.put("total", dataRows);
         out.put("created", created);
-        out.put("failed", errors.size());
+        out.put("failed", failedCount);
         out.put("errors", errors);
         out.put("headerMode", headerMode);
         out.put("renumbered", headerMode && cols.containsKey("no"));
         out.put("ignored", headerMode ? ignoredColumns(rows.get(headerIndex)) : new ArrayList<String>());
-        int skipped = Math.max(0, dataRows - created - errors.size());
+        int skipped = Math.max(0, dataRows - created - failedCount);
         out.put("skipped", skipped);
         /* 一条都没导入且存在错误时，审计结果记为失败，便于按结果筛选问题导入 */
         auditService.recordCurrent(workspaceId, "test_case_import", "project", rid, null,
-                created > 0 || errors.isEmpty(), "导入测试用例：成功 " + created + " 条，失败 "
-                        + errors.size() + " 条，跳过 " + skipped + " 条", null);
+                created > 0 || failedCount == 0, "导入测试用例：成功 " + created + " 条，失败 "
+                        + failedCount + " 条，跳过 " + skipped + " 条", null);
         return out;
     }
 
@@ -1967,45 +2011,73 @@ public class TestCaseService {
             return null;
         }
         if ("编号".equals(s) || "用例编号".equals(s) || "用例id".equals(s)
-                || "测试用例id".equals(s) || "id".equals(s)) {
+                || "测试用例id".equals(s) || "id".equals(s) || "no".equals(s)
+                || "caseno".equals(s) || "caseid".equals(s) || "testcaseid".equals(s)) {
             return "no";
         }
         if ("标题".equals(s) || "用例标题".equals(s) || "用例名称".equals(s)
-                || "名称".equals(s) || "title".equals(s) || "name".equals(s)) {
+                || "名称".equals(s) || "title".equals(s) || "name".equals(s)
+                || "case".equals(s) || "casename".equals(s) || "casetitle".equals(s)
+                || "testcase".equals(s) || "summary".equals(s)) {
             return "title";
         }
-        if (s.contains("模块") || s.contains("分类") || s.contains("需求对应")) {
+        if (s.contains("模块") || s.contains("分类") || s.contains("需求对应")
+                || s.contains("module") || s.contains("category") || s.contains("component")) {
             return "module";
         }
-        if (s.contains("优先级") || "级别".equals(s) || "pri".equals(s) || "priority".equals(s)) {
+        if (s.contains("优先级") || "级别".equals(s) || "pri".equals(s) || "priority".equals(s)
+                || "level".equals(s) || "severity".equals(s)) {
             return "priority";
         }
-        if (s.contains("前置") || s.contains("前提") || s.contains("预置")) {
+        if (s.contains("前置") || s.contains("前提") || s.contains("预置")
+                || s.contains("precondition") || s.contains("pre-condition")
+                || s.contains("prerequisite") || "setup".equals(s)) {
             return "precondition";
         }
-        if (s.contains("测试数据") || "数据".equals(s)) {
+        if (s.contains("测试数据") || "数据".equals(s) || "data".equals(s)
+                || s.contains("testdata")) {
             return "data";
         }
-        if (s.contains("步骤")) {
+        if (s.contains("步骤") || "step".equals(s) || "steps".equals(s)
+                || s.contains("teststeps") || "action".equals(s) || "actions".equals(s)) {
             return "steps";
         }
-        if (s.contains("期望") || s.contains("预期")) {
+        if (s.contains("期望") || s.contains("预期") || s.contains("expected")
+                || "expect".equals(s) || "expectation".equals(s)) {
             return "expected";
         }
         /* 以下只读列会被明确忽略；「预期结果」必须排在「结果」判断之前 */
-        if (s.contains("结果") || s.contains("状态")) {
+        if (s.contains("结果") || s.contains("状态") || "result".equals(s) || "status".equals(s)
+                || "actualresult".equals(s)) {
             return "status";
         }
-        if (s.contains("执行人") || s.contains("测试人员") || s.contains("负责人")) {
+        if (s.contains("执行人") || s.contains("测试人员") || s.contains("负责人")
+                || "owner".equals(s) || "executor".equals(s) || "tester".equals(s)) {
             return "owner";
         }
-        if (s.contains("执行时间") || s.contains("测试时间") || s.contains("完成时间")) {
+        if (s.contains("执行时间") || s.contains("测试时间") || s.contains("完成时间")
+                || "executedat".equals(s) || "executetime".equals(s)) {
             return "executedAt";
         }
-        if (s.contains("备注")) {
+        if (s.contains("备注") || "note".equals(s) || "notes".equals(s)
+                || "remark".equals(s) || "remarks".equals(s)) {
             return "note";
         }
         return null;
+    }
+
+    /**
+     * 无表头兜底前的一道守卫：首行已能识别出两类以上列名却识别不到标题列时，
+     * 说明这是「没有标题列的表头」，继续按位置口径会把表头本身当用例导入，
+     * 直接报错让用户修正表头。
+     */
+    private static void requireTitleInHeaderLikeFirstRow(List<String> first) {
+        Map<String, Integer> cols = mapHeader(first);
+        if (!cols.isEmpty() && !cols.containsKey("title") && cols.size() >= 2) {
+            throw AppException.badRequest("第 1 行看起来是表头，但没有可识别的「标题」列；"
+                    + "请把标题列命名为「标题 / 用例名称 / title」，或删掉表头行后按旧格式导入"
+                    + "（标题, 模块, 优先级, 前置条件, 步骤）");
+        }
     }
 
     /** 引用了但无法落库的列：执行结果、执行人/时间、备注、截图与缺陷 */
@@ -2154,7 +2226,8 @@ public class TestCaseService {
         if (row == null || idx >= row.size()) {
             return null;
         }
-        return Texts.trimToNull(row.get(idx));
+        /* 导出时为防公式执行加的单引号在回导时还原，保证「导出 → 再导入」内容不变 */
+        return Texts.trimToNull(com.hourglass.common.Csv.unescapeCell(row.get(idx)));
     }
 
     /** 步骤列 → StepItem 列表：按换行分步，"操作 => 预期"；超过 30 步截断并报错 */

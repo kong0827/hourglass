@@ -128,6 +128,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/baseline/01_schema_full.sq
 
 `148_version_released_backfill.sql` 是数据脚本，把历史版本补到「已发布」：正式成功 = 生产 + 成功 + 部署/重部署，与发布计划自动完成、内容只读同一口径；只推进 `planned` / `active`，已关闭、已取消不覆盖，`released_at` 只补空值（已有发布日不改），每补一个版本写一条 `version_log`（`action='release'`，已有同类日志则跳过），交付记录里能看到「版本标记为已发布 · 发布日」。状态更新带原状态条件、日志按缺失补写，可重复执行；不改表结构，执行后表数量不变。新版本由发布确认事务自动收口，本脚本只处理存量。
 
+`149_workspace_bug_close_access_scope.sql` 给 `workspace` 增加 `bug_close_access_scope`，把「谁能把缺陷（`task.item_type='bug'`）移到「已完成」」做成空间级多选配置：`owner`（空间主）、`admin`（管理员）、`project_test`（对该项目有测试或写权限的成员，已包含空间主与管理员），逗号分隔，默认 `owner,admin,project_test`。只影响进入已完成这一动作；取消完成、取消工作项、改其他列与编辑其他字段仍按项目写权限，查看者始终无权。只增列并给默认值、不回填；脚本按 `information_schema` 判断列是否存在，可重复执行，表数量不变。
+
 `110_task_comment_content_length.sql` 只把 `task_comment.content` 从 `VARCHAR(500)` 放宽到 `VARCHAR(2000)`，让工作项评论能贴下错误日志与会议结论；不新增字段、不回填、不改权限与通知口径。后端截断上限与抽屉输入框 `maxlength` 同步为 2000。脚本按 `information_schema` 判断当前长度，已达标即跳过，可重复执行；执行后表数量不变。
 
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。

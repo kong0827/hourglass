@@ -164,7 +164,8 @@ public class ImportService {
         /* 查看者统一拒绝，不逐行报「没有写权限」；只读空间里预检也没有意义 */
         projectAccess.assertWrite(workspaceId, userId, null);
         Table table = readTable(req);
-        Mapping mapping = mapColumns(kind, table.headers, req.getMapping());
+        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(),
+                Texts.trimToNull(req.getReqId()) != null);
         ImportPreview out = new ImportPreview();
         out.setKind(kind);
         out.setHeaders(table.headers);
@@ -215,7 +216,8 @@ public class ImportService {
         String kind = kindOf(req == null ? null : req.getKind());
         projectAccess.assertWrite(workspaceId, userId, null);
         Table table = readTable(req);
-        Mapping mapping = mapColumns(kind, table.headers, req.getMapping());
+        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(),
+                Texts.trimToNull(req.getReqId()) != null);
         if (!mapping.errors.isEmpty()) {
             throw AppException.badRequest(mapping.errors.get(0));
         }
@@ -582,7 +584,8 @@ public class ImportService {
 
     /* ==================== 列映射 ==================== */
 
-    private Mapping mapColumns(String kind, List<String> headers, Map<String, String> requested) {
+    private Mapping mapColumns(String kind, List<String> headers, Map<String, String> requested,
+                               boolean projectForced) {
         Mapping m = new Mapping();
         m.headers = headers;
         List<FieldDef> defs = defs(kind);
@@ -602,7 +605,7 @@ public class ImportService {
             if (index >= 0) {
                 m.chosen.put(def.key, headers.get(index));
                 used.add(index);
-            } else if (def.required) {
+            } else if (def.required && !("project".equals(def.key) && projectForced)) {
                 m.errors.add("缺少必填列：" + def.label);
             }
         }
@@ -655,7 +658,8 @@ public class ImportService {
         }
         for (Map.Entry<String, String> e : mapping.chosen.entrySet()) {
             int idx = indexOfRaw(mapping.headers, e.getValue());
-            String value = idx >= 0 && idx < row.size() ? Texts.trimToNull(row.get(idx)) : null;
+            String value = idx >= 0 && idx < row.size()
+                    ? Texts.trimToNull(Csv.unescapeCell(row.get(idx))) : null;
             if (value != null) {
                 out.put(e.getKey(), value);
             }
@@ -941,8 +945,9 @@ public class ImportService {
     }
 
     private static List<TestCaseSaveRequest.StepItem> steps(String stepsCell, String expectedCell, Check c) {
-        List<String> actions = lines(stepsCell);
-        List<String> expected = lines(expectedCell);
+        /* 两列步骤按行号一一对应：空行保留位置，否则第 3 行预期会错配到第 2 步 */
+        List<String> actions = splitKeepLines(stepsCell);
+        List<String> expected = splitKeepLines(expectedCell);
         if (actions.isEmpty() && expected.isEmpty()) {
             return null;
         }
@@ -954,6 +959,23 @@ public class ImportService {
         for (int i = 0; i < actions.size(); i++) {
             String action = stripNo(actions.get(i));
             String exp = i < expected.size() ? stripNo(expected.get(i)) : null;
+            if (action == null) {
+                if (exp == null) {
+                    continue;
+                }
+                /* 空操作行带着预期：并入上一步；没有上一步时把预期当操作保留，不静默丢弃 */
+                if (!out.isEmpty()) {
+                    TestCaseSaveRequest.StepItem last = out.get(out.size() - 1);
+                    String merged = last.getExpected() == null || last.getExpected().isEmpty()
+                            ? exp : last.getExpected() + "\n" + exp;
+                    last.setExpected(Texts.cut(merged, 500));
+                } else {
+                    TestCaseSaveRequest.StepItem item = new TestCaseSaveRequest.StepItem();
+                    item.setAction(Texts.cut(exp, 200));
+                    out.add(item);
+                }
+                continue;
+            }
             int arrow = action.indexOf("=>");
             if (arrow >= 0) {
                 if (exp == null) {
@@ -977,20 +999,43 @@ public class ImportService {
             item.setExpected(exp);
             out.add(item);
         }
+        /* 预期行数多于步骤行数：多出来的并入最后一步，不丢内容 */
+        if (expected.size() > actions.size() && !out.isEmpty()) {
+            StringBuilder extra = new StringBuilder();
+            for (int i = actions.size(); i < expected.size(); i++) {
+                String exp = stripNo(expected.get(i));
+                if (exp == null) {
+                    continue;
+                }
+                if (extra.length() > 0) {
+                    extra.append('\n');
+                }
+                extra.append(exp);
+            }
+            if (extra.length() > 0) {
+                TestCaseSaveRequest.StepItem last = out.get(out.size() - 1);
+                String merged = last.getExpected() == null || last.getExpected().isEmpty()
+                        ? extra.toString() : last.getExpected() + "\n" + extra;
+                last.setExpected(Texts.cut(merged, 500));
+            }
+        }
         return out.isEmpty() ? null : out;
     }
 
-    private static List<String> lines(String value) {
+    /** 按换行切分但保留空行占位（两列步骤按行号配对时要用） */
+    private static List<String> splitKeepLines(String value) {
         List<String> out = new ArrayList<String>();
-        String v = Texts.trimToNull(value);
+        String v = value == null ? null : Texts.trimToNull(value);
         if (v == null) {
             return out;
         }
-        for (String line : v.split("\\r?\\n")) {
-            String t = Texts.trimToNull(line);
-            if (t != null) {
-                out.add(t);
-            }
+        for (String line : v.split("\\r?\\n", -1)) {
+            String t = line == null ? "" : line.trim();
+            out.add(t);
+        }
+        /* 末尾空行没有配对意义，去掉 */
+        while (!out.isEmpty() && out.get(out.size() - 1).isEmpty()) {
+            out.remove(out.size() - 1);
         }
         return out;
     }
