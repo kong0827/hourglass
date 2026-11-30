@@ -80,6 +80,19 @@ function openWorkbench(){
     m.openReleasePage({ id: versionId, reqId: reqId, tab: "actual" });
   }).catch(function(ex){ toast(ex && ex.message || "打不开发布工作台", "bad"); });
 }
+/* 计划未就绪时直接带到该计划的计划步：缺口会就地高亮，改完保存即可回来记录 */
+function openPlanFix(){
+  var plan = selectedPlan();
+  import("./release.js").then(function(m){
+    m.openReleasePage({ id: versionId, reqId: reqId, planId: plan ? plan.id : "", tab: "plan" });
+  }).catch(function(ex){ toast(ex && ex.message || "打不开发布计划", "bad"); });
+}
+function openVersionTab(tab){
+  var h = "#/version?id=" + encodeURIComponent(versionId) + (reqId ? "&reqId=" + encodeURIComponent(reqId) : "") + "&tab=" + tab;
+  try{ history.pushState(null, "", h); }
+  catch(e){ window.location.hash = h; }
+  showView("version");
+}
 /* 换产物只能另起版本：落到当前项目的版本列表并预开新建弹窗 */
 function openNewVersion(){
   if(reqId) rt.phaseReqId = reqId;
@@ -292,7 +305,7 @@ function compareState(){
   out.rows.push({ tone:envSame ? "ok" : "warn", t:"环境比对", d:"计划 " + releaseEnvironmentName(plan.environment) + " → 实际 " + releaseEnvironmentName(form.environment) });
   if(!envSame) out.deviations.push("环境与计划不一致");
   var ready = plan.status === "ready";
-  out.rows.push({ tone:ready ? "ok" : "warn", t:"计划状态", d:ready ? "计划已就绪，内容与环境已锁定" : "计划状态是「" + planStatusName(plan.status) + "」，不是「就绪」" });
+  out.rows.push({ tone:ready ? "ok" : "warn", t:"计划状态", d:ready ? "计划已就绪，内容与环境已锁定" : "计划状态是「" + planStatusName(plan.status) + "」，不是「就绪」", act:ready ? "" : "planReady" });
   if(!ready) out.deviations.push("计划未就绪");
   var at = form.occurredAt ? new Date(form.occurredAt) : null, planned = plan.plannedAt ? new Date(plan.plannedAt) : null;
   if(at && planned && !isNaN(at.getTime()) && !isNaN(planned.getTime())){
@@ -320,6 +333,7 @@ function compareHTML(){
   return compareState().rows.map(function(r){
     return '<div class="record-chk is-' + r.tone + '"><span class="record-chk-i">' + (r.tone === "ok" ? "✓" : "!") + '</span>'
       + '<span class="record-chk-tx"><b>' + esc(r.t) + '</b><span>' + esc(r.d) + '</span></span>'
+      + (r.act === "planReady" ? '<button class="btn sm" type="button" data-rec-plan-ready>去设为就绪</button>' : "")
       + '<span class="tag ' + (r.tone === "ok" ? "tag-success" : "tag-warning") + '">' + (r.tone === "ok" ? "通过" : "有偏差") + '</span></div>';
   }).join("");
 }
@@ -511,7 +525,15 @@ function explainError(msg, ex){
   msg = String(msg || "");
   if(ex && (ex.network || /网络异常|请求超时/.test(msg))) return {
     title:"网络没连上，记录可能没提交", detail:msg,
-    hint:"先在版本「发布记录」里确认是否已经生成这条记录，再决定是否重试，避免重复登记。", acts:[]
+    hint:"先在版本「发布记录」里确认是否已经生成这条记录，再决定是否重试，避免重复登记。", acts:["records"]
+  };
+  if(/可登记的工作项/.test(msg)) return {
+    title:"这个版本还没有可登记的工作项", detail:msg,
+    hint:"发布登记的范围来自版本内的已完成工作项；先在版本「范围」里把实际发布的工作项纳入并走到已完成，再回来记录。", acts:["scope"]
+  };
+  if(/没有可引用的成功发布记录|无法记录回滚/.test(msg)) return {
+    title:"没有可回滚的成功发布", detail:msg,
+    hint:"回滚必须引用同一环境上一条成功发布；当前环境还没有成功记录。先按「成功」记录本次发布，或换到有成功记录的环境。", acts:["success"]
   };
   if(ex && ex.code === 401) return { title:"登录已过期", detail:msg, hint:"刷新页面重新登录后再保存。", acts:[] };
   if(ex && ex.code === 403) return {
@@ -566,7 +588,7 @@ function explainError(msg, ex){
   };
   if(/上下文已变化|重新预览/.test(msg)) return {
     title:"页面数据已经过期", detail:msg,
-    hint:"重新进入本页或再保存一次，会按最新数据重新校验。", acts:[]
+    hint:"重新进入本页或再保存一次，会按最新数据重新校验。", acts:["retry"]
   };
   if(/阻断项|发布检查/.test(msg)) return {
     title:"发布检查有阻断项", detail:msg,
@@ -585,17 +607,24 @@ function explainError(msg, ex){
     hint:"如果反复失败，请先在版本「发布记录」里核对是否已生成，再联系管理员查看服务日志。", acts:[]
   };
 }
+/* 每种出口一个按钮：报错不能只给一句话，要给出「去哪里改」 */
+function actBtn(act){
+  if(act === "workbench") return '<button class="btn sm" type="button" data-rec-workbench>去发布工作台重部署</button>';
+  if(act === "newversion") return '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
+  if(act === "scope") return '<button class="btn sm" type="button" data-rec-scope>去版本「范围」补工作项</button>';
+  if(act === "success") return '<button class="btn sm" type="button" data-rec-set-success>改按「成功」记录</button>';
+  if(act === "records") return '<button class="btn sm" type="button" data-rec-records>查看版本发布记录</button>';
+  if(act === "retry") return '<button class="btn sm" type="button" data-rec-retry-save>按最新数据重新保存</button>';
+  return "";
+}
 function errorHTML(){
   if(!errorMsg) return "";
   var info = errorInfo || { title:"没保存成功", detail:errorMsg, hint:"", acts:[] };
   return '<div class="record-error-h">' + iconText("alert") + '<b>' + esc(info.title) + '</b></div>'
     + '<p class="record-error-d">' + esc(info.detail || errorMsg) + '</p>'
     + (info.hint ? '<p class="record-error-hint">' + esc(info.hint) + '</p>' : "")
-    + (info.acts && info.acts.length ? '<div class="record-error-acts">' + info.acts.map(function(act){
-        return act === "workbench"
-          ? '<button class="btn sm" type="button" data-rec-workbench>去发布工作台重部署</button>'
-          : '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
-      }).join("") + '</div>' : "");
+    + (info.acts && info.acts.length ? '<div class="record-error-acts">'
+      + info.acts.map(actBtn).filter(Boolean).join("") + '</div>' : "");
 }
 function showError(msg, focusSel, ex){
   readInputs();
@@ -646,6 +675,19 @@ function wire(){
     if(e.target.closest("[data-rec-back]")){ leave(); return; }
     if(e.target.closest("[data-rec-workbench]")){ openWorkbench(); return; }
     if(e.target.closest("[data-rec-newversion]")){ openNewVersion(); return; }
+    if(e.target.closest("[data-rec-plan-ready]")){ openPlanFix(); return; }
+    if(e.target.closest("[data-rec-scope]")){ openVersionTab("scope"); return; }
+    if(e.target.closest("[data-rec-records]")){ openVersionTab("releases"); return; }
+    if(e.target.closest("[data-rec-retry-save]")){ save(); return; }
+    if(e.target.closest("[data-rec-set-success]")){
+      readInputs();
+      form.result = "success"; form.relatedReleaseId = ""; form.failureReason = "";
+      var fail = host.querySelector("[data-rec-failure]");
+      if(fail) fail.value = "";
+      paintResult(); paintAffects(); clearError();
+      toast("已切换到「成功」，确认无误后重新保存", "ok");
+      return;
+    }
     if(e.target.closest("[data-rec-retry]")){ load(parseRoute() || {}); return; }
     if(e.target.closest("[data-rec-save]")){ save(); return; }
   });

@@ -346,7 +346,8 @@ function envHTML(){
 function versionListHTML(){
   if(W.versions === null) return UI.skeletonRows(3);
   if(W.versionsError) return '<div class="pw-error">' + esc(W.versionsError) + ' <button class="btn sm" type="button" data-pw-retry-versions>重试</button></div>';
-  if(!W.versions.length) return '<div class="pw-empty-s">还没有可选的版本：先在项目里新建版本，再回来做发布计划。</div>';
+  if(!W.versions.length) return '<div class="pw-empty-s"><p>还没有可选的版本：先在项目里新建版本，再回来做发布计划。</p>'
+    + '<button class="btn sm primary" type="button" data-pw-newversion>去新建版本</button></div>';
   var groups = [], groupIndex = {};
   W.versions.forEach(function(r){
     if(!groupIndex[r.reqId]){ groupIndex[r.reqId] = { reqId:r.reqId, name:r.projectName, rows:[], hidden:0 }; groups.push(groupIndex[r.reqId]); }
@@ -407,7 +408,15 @@ function step2HTML(){
   if(W.contentError){
     body = '<div class="pw-error">' + esc(W.contentError) + ' <button class="btn sm" type="button" data-pw-retry-content>重试</button></div>';
   }else if(!rows.length){
-    body = '<div class="pw-empty"><b>覆盖的版本里还没有需求</b><p>先去版本里添加需求，再回来勾选发布内容。</p></div>';
+    var selRows = selectedRows();
+    body = '<div class="pw-empty"><b>覆盖的版本里还没有需求</b><p>先在覆盖的版本里添加需求，再回来勾选发布内容。</p>'
+      + '<div class="pw-empty-acts">'
+      + (selRows.length === 1
+        ? '<button class="btn sm" type="button" data-pw-demands-go="' + esc(selRows[0].versionId) + '">去「' + esc(selRows[0].versionName) + '」添加需求</button>'
+        : selRows.map(function(r){
+          return '<button class="btn sm" type="button" data-pw-demands-go="' + esc(r.versionId) + '">去「' + esc(r.projectName + " · " + r.versionName) + '」</button>';
+        }).join(""))
+      + '</div></div>';
   }else{
     body = '<div class="pw-table-wrap"><table class="pw-table"><thead><tr>'
       + '<th class="pw-col-ck"><input type="checkbox" data-pw-selectall aria-label="全选需求" title="全选 / 取消全选"'
@@ -516,11 +525,12 @@ function step4HTML(){
     + '<div class="pw-check-row is-ok"><span class="pw-ci">✓</span>'
     + '<span class="pw-ctx"><b>计划内容：' + demandsN + ' 个需求 · ' + tasks.length + ' 个工作项</b>'
     + '<i>' + (tasks.length ? '只携带所选需求下未完成的工作项。' : '还没有勾选需求，或所选需求的工作项都已完成；就绪计划至少需要 1 个工作项。') + '</i></span>'
-    + '<span class="tag">' + (tasks.length ? "已纳入" : "待补") + '</span></div>'
+    + (tasks.length ? '<span class="tag">已纳入</span>'
+      : '<button class="btn sm" type="button" data-pw-gap="tasks">去补需求</button>') + '</div>'
     + (W.checks || []).map(checkRowHTML).join("") + '</div>';
   return '<div class="pw-pane"><div class="pw-hd"><h2>计划可以执行了吗？</h2>'
     + '<p>「未通过」需要处理或写明理由才能标为就绪；「警告」不阻塞，执行时会再次提示。</p></div>'
-    + '<div class="pw-form">' + banner + rows
+    + '<div class="pw-form">' + gapBarHTML() + banner + rows
     + field("例外说明", '<textarea class="textarea" rows="2" id="pwfException" data-pw-field="exception" placeholder="例：运营配置随下个计划发布，本次仅验证开关读取……">' + esc(W.exception) + '</textarea>', false, "有未通过项但仍要标就绪时必填，会写入计划备注", "pwfException")
     + '</div></div>';
 }
@@ -572,14 +582,69 @@ var FOOT_NOTE = {
   3:"· 标为就绪后内容与环境锁定",
   4:"· 标为就绪后只能新建计划或紧急记录来变更"
 };
+/* 每个缺口对应的步骤与控件：点「去补」直接跳过去并高亮 */
+var GAP_META = {
+  name:{ step:1, sel:'[data-pw-field="name"]', label:"计划名称" },
+  versions:{ step:1, sel:'[data-pw-version]:not([disabled])', label:"覆盖版本" },
+  plannedAt:{ step:1, sel:'[data-pw-field="plannedAt"]', label:"计划窗口" },
+  tasks:{ step:2, sel:'[data-pw-demand]', label:"发布内容" },
+  owner:{ step:3, sel:'[data-pw-field="owner"]', label:"执行人" },
+  targets:{ step:3, sel:'[data-pw-field="targets"]', label:"目标键" },
+  exception:{ step:4, sel:'[data-pw-field="exception"]', label:"例外说明" }
+};
+function readyGaps(){
+  if(!W) return [];
+  var gaps = [];
+  if(!W.name.trim()) gaps.push({ key:"name", why:"还没填计划名称" });
+  if(!W.ids.length) gaps.push({ key:"versions", why:"还没勾选要发布的版本" });
+  if(!W.plannedAt) gaps.push({ key:"plannedAt", why:"还没填计划窗口" });
+  if(!plannedTaskIds().length) gaps.push({ key:"tasks", why:"还没纳入带未完成工作项的需求" });
+  if(!W.owner) gaps.push({ key:"owner", why:"还没选执行人" });
+  if(W.coverage !== "unknown" && !lines(W.targets).length) gaps.push({ key:"targets", why:"覆盖范围不是「未知」，需要填目标键" });
+  if(!W.checksLoading){
+    var agg = checkStats(W.checks);
+    if(agg.blocks && !W.exception.trim()) gaps.push({ key:"exception", why:"有 " + agg.blocks + " 项未通过，需要处理或写例外说明" });
+  }
+  return gaps;
+}
+/* 跳到缺口所在步骤 → 滚动并聚焦控件 → 临时高亮容器 */
+function focusGap(key){
+  var m = GAP_META[key];
+  if(!m || !W) return false;
+  if(W.step !== m.step){
+    /* 点「去补 / 存草稿」是用户主动去修复，允许越过尚未走到的步骤（下一步仍按校验放行） */
+    if(m.step > W.maxStep) W.maxStep = m.step;
+    gotoStep(m.step);
+  }
+  var el = host && host.querySelector(m.sel);
+  if(!el) return false;
+  var box = el.closest(".pw-field,.pw-vbox,.pw-card,.pw-table-wrap") || el;
+  try{ box.scrollIntoView({ block:"center", behavior:"smooth" }); }catch(e){ /* noop */ }
+  box.classList.add("is-attention");
+  setTimeout(function(){ box.classList.remove("is-attention"); }, 1800);
+  try{ el.focus({ preventScroll:true }); }catch(e2){ try{ el.focus(); }catch(e3){ /* noop */ } }
+  return true;
+}
+function gapBarHTML(){
+  var gaps = readyGaps();
+  if(!gaps.length) return "";
+  return '<div class="pw-gaps"><div class="pw-gaps-h"><b>还差 ' + gaps.length + ' 项才能标为就绪</b>'
+    + '<span>点「去补」会跳到对应步骤，缺的地方会高亮。</span></div>'
+    + '<div class="pw-gap-list">' + gaps.map(function(g){
+      return '<button class="pw-gap" type="button" data-pw-gap="' + esc(g.key) + '">'
+        + '<i>·</i><span>' + esc(GAP_META[g.key].label) + '</span><em>' + esc(g.why) + '</em><b>去补 →</b></button>';
+    }).join("") + '</div></div>';
+}
 function footHTML(){
   var atEnd = W.step === 4;
-  var dis = atEnd ? readyBlockReason() : "";
-  var nextLabel = W.saving ? "保存中…" : NEXT_TEXT[W.step];
+  var why = atEnd ? readyBlockReason() : "";
+  var gaps = atEnd && why ? readyGaps() : [];
+  var nextLabel = W.saving ? "保存中…" : (atEnd && why && gaps.length ? "去补 " + gaps.length + " 项缺口" : NEXT_TEXT[W.step]);
+  var nextDis = W.saving || (!!why && !gaps.length);
   return '<div class="pw-foot"><span class="pw-note">第 ' + W.step + ' 步 / 共 4 步 ' + FOOT_NOTE[W.step] + '</span><span class="pw-spacer"></span>'
     + '<button class="btn" type="button" data-pw-prev' + (W.step === 1 || W.saving ? " disabled" : "") + '>上一步</button>'
     + '<button class="btn" type="button" data-pw-draft' + (W.saving ? " disabled" : "") + '>存为草稿</button>'
-    + '<button class="btn primary" type="button" data-pw-next' + (dis ? " disabled" : "") + (dis ? ' title="' + esc(dis) + '"' : "") + '>' + nextLabel + '</button>'
+    + '<button class="btn primary" type="button" data-pw-next' + (nextDis ? " disabled" : "") + (nextDis && why ? ' title="' + esc(why) + '"' : "") + '>' + nextLabel + '</button>'
     + '</div>';
 }
 
@@ -639,25 +704,20 @@ function gotoStep(n){
 }
 
 function validateStep1(){
-  if(!W.name.trim()){ toast("请填写计划名称", "warn"); focusField("name"); return false; }
-  if(!W.ids.length){ toast("请至少勾选 1 个版本", "warn"); return false; }
-  if(!W.plannedAt){ toast("请填写计划窗口", "warn"); focusField("plannedAt"); return false; }
+  if(!W.name.trim()){ toast("请填写计划名称", "warn"); focusGap("name"); return false; }
+  if(!W.ids.length){ toast("请至少勾选 1 个版本", "warn"); focusGap("versions"); return false; }
+  if(!W.plannedAt){ toast("请填写计划窗口", "warn"); focusGap("plannedAt"); return false; }
   return true;
 }
 
 function validateStep3(){
-  if(!W.owner){ toast("请选择执行人", "warn"); return false; }
+  if(!W.owner){ toast("请选择执行人", "warn"); focusGap("owner"); return false; }
   if(W.coverage !== "unknown" && !lines(W.targets).length){
     toast("覆盖为全量/部分时必须填写至少 1 个目标键，或把覆盖改为未知", "warn");
-    focusField("targets");
+    focusGap("targets");
     return false;
   }
   return true;
-}
-
-function focusField(name){
-  var el = host && host.querySelector('[data-pw-field="' + name + '"]');
-  if(el) try{ el.focus(); }catch(e){ /* noop */ }
 }
 
 function next(){
@@ -672,16 +732,21 @@ function next(){
     return;
   }
   var why = readyBlockReason();
-  if(why){ toast(why, "warn"); return; }
+  if(why){
+    var gaps = readyGaps();
+    if(gaps.length) focusGap(gaps[0].key);
+    toast(why, "warn");
+    return;
+  }
   save("ready");
 }
 
 function draft(){
   if(!W || W.saving) return;
-  if(!W.ids.length){ toast("草稿也至少要勾 1 个版本", "warn"); return; }
+  if(!W.ids.length){ toast("草稿也至少要勾 1 个版本", "warn"); focusGap("versions"); return; }
   if(W.coverage !== "unknown" && !lines(W.targets).length){
     toast("覆盖为全量/部分时必须填写至少 1 个目标键，或把覆盖改为未知", "warn");
-    W.step = 3; render(); focusField("targets");
+    focusGap("targets");
     return;
   }
   save("draft");
@@ -796,6 +861,20 @@ function bind(){
     }
     var t = e.target.closest("button,[data-pw-goto]");
     if(!t) return;
+    if(t.hasAttribute("data-pw-newversion")){
+      /* 带上已知项目，进入 phase 即开「新建版本」；没有项目时那边会提示先选项目 */
+      if(W.reqId) rt.phaseReqId = W.reqId;
+      goHash("#/phase?new=1");
+      showView("phase");
+      return;
+    }
+    if(t.hasAttribute("data-pw-demands-go")){
+      var dvid = t.getAttribute("data-pw-demands-go");
+      var drow = selectedRows().filter(function(r){ return r.versionId === dvid; })[0];
+      goVersion(dvid, drow ? drow.reqId : W.reqId, "demands");
+      return;
+    }
+    if(t.hasAttribute("data-pw-gap")){ focusGap(t.getAttribute("data-pw-gap")); return; }
     if(t.hasAttribute("data-pw-step")){ gotoStep(Number(t.getAttribute("data-pw-step"))); return; }
     if(t.hasAttribute("data-pw-env")){ W.env = t.getAttribute("data-pw-env"); render(); return; }
     if(t.hasAttribute("data-pw-coverage")){ W.coverage = t.getAttribute("data-pw-coverage"); render(); return; }

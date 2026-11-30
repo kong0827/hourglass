@@ -483,6 +483,11 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .rel-ready-block>span{flex:1 1 160px;min-width:0;}
 .release-notice{display:flex;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);font-size:12.5px;line-height:19px;color:var(--text-2);}
 .release-actual-main textarea.is-attention{border-color:var(--warning-border);box-shadow:0 0 0 2px var(--warning-soft);transition:box-shadow .2s ease;}
+/* 「哪里缺就跳到哪」：计划 / 实际字段统一高亮，就绪条件里的缺失项可直接点击定位 */
+.release-section .is-attention,
+[data-plan-lock].is-attention{border-color:var(--warning-border);box-shadow:0 0 0 2px var(--warning-soft);transition:box-shadow .2s ease;}
+.release-readiness-fix{border:0;background:none;padding:0 1px;margin:0;font:inherit;color:var(--primary-fg);cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
+.release-readiness-fix:hover{color:var(--primary);}
 .rel-ready-foot{display:flex;align-items:center;gap:8px;padding:10px 13px;border-top:1px solid var(--border);background:var(--surface);}
 .rel-ready-foot [data-ready-foot]{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .rel-ready-foot .sp{flex:1;}

@@ -473,6 +473,7 @@ body[data-view="record"] #pageHead{display:none;}
 .record-chk-tx b{font-size:12px;font-weight:620;color:var(--text);}
 .record-chk-tx span{font-size:11px;color:var(--text-3);overflow-wrap:anywhere;}
 .record-chk .tag{flex:0 0 auto;font-size:10.5px;margin-top:1px;}
+.record-chk .btn{flex:0 0 auto;height:24px;padding:0 8px;font-size:11.5px;margin-top:-3px;}
 .record-err{display:block;font-size:11.5px;color:var(--danger-fg);font-style:normal;line-height:1.5;}
 .record-error{display:flex;flex-direction:column;gap:4px;margin:10px 18px 0;padding:9px 11px;border:1px solid var(--danger-border);border-radius:var(--r-sm);background:var(--danger-soft);color:var(--text);font-size:12px;line-height:1.55;}
 .record-error[hidden]{display:none;}
