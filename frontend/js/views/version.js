@@ -2199,15 +2199,31 @@ function testSkeletonHTML(){
   return '<div class="vd-home"><div class="pgrid vd-home-kpis vd-test-kpis">' + cells + '</div>'
     + panel("本轮测试范围", "", UI.skeletonRows(4)) + '</div>';
 }
+/* 不能发起提测时分清三种原因：状态不对 / 发布后冻结 / 没有写权限——各给对应出口，别只说一句不能 */
+function testBlockedNote(d){
+  if(d.canSubmit !== true){
+    if(d.versionStatus === "planned" || d.versionStatus === "active"){
+      return { t:"已有成功的正式发布记录，版本内容已冻结，不能再发起提测。",
+        act:'<button class="btn sm" type="button" data-vd-tab="releases">看是哪次发布冻结的</button>' };
+    }
+    return { t:"版本当前「" + statusName(d.versionStatus) + "」，版本级提测只对「计划中 / 进行中」的版本开放。",
+      act:writable() ? '<button class="btn sm" type="button" data-vd-test-newversion>新建后续版本</button>' : "" };
+  }
+  if(readOnly()) return { t:"版本内容已锁定，不能再发起提测。", act:"" };
+  return { t:"你没有该项目的写入权限，无法发起提测。", act:"" };
+}
 function testConclusionHTML(d, latest, canSubmit){
   if(!latest){
+    var block = canSubmit ? null : testBlockedNote(d);
     return '<div class="vd-test-callout is-info"><div class="tx">'
       + '<b>这个版本还没做过版本级提测</b>'
       + '<span>' + esc(num(d.inQueue) + " 条已零散进入测试队列、" + num(d.tested) + " 条已测完、" + num(d.dev)
-        + " 条仍在开发；测试侧并不知道整个版本可以开测，只能自己刷看板。") + '</span></div>'
+        + " 条仍在开发；测试侧并不知道整个版本可以开测，只能自己刷看板。") + '</span>'
+      + (block ? '<span class="vd-test-why">' + esc(block.t) + '</span>' : '')
+      + '</div>'
       + '<div class="acts">'
       + (canSubmit ? '<button class="btn sm primary" type="button" data-vd-test-submit>发起版本提测</button>'
-        : '<span class="vd-muted">当前状态不能发起提测</span>')
+        : (block ? block.act : ""))
       + ((d.plans || []).length ? '<button class="btn sm" type="button" data-vd-test-plans>查看关联测试计划</button>' : "")
       + '</div></div>';
   }
@@ -2408,6 +2424,13 @@ function openVersionCases(planId){
 }
 function openMyTestMessages(){
   window.dispatchEvent(new CustomEvent("ds:route-go", { detail:{ view:"messages" } }));
+}
+/* 版本已发布 / 已冻结时提测不可用：去同项目新建后续版本（phase 页消费 ?new=1 后自行清理参数） */
+function openNewVersionForTest(){
+  if(st.reqId) rt.phaseReqId = st.reqId;
+  var h = "#/phase?new=1";
+  try{ history.pushState(null, "", h); }catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
+  showView("phase");
 }
 /* 接收后这条提测提醒不再算未读：铃铛角标与消息页一起刷新 */
 function refreshNoticeBadge(){
@@ -3195,6 +3218,7 @@ function wire(){
     var fill = e.target.closest("[data-vd-backfill]");
     if(fill){ backfillDemandTasks(fill.getAttribute("data-vd-backfill")); return; }
     if(e.target.closest("[data-vd-test-submit]")){ openTestSubmit(); return; }
+    if(e.target.closest("[data-vd-test-newversion]")){ openNewVersionForTest(); return; }
     if(e.target.closest("[data-vd-test-inbox]")){ openMyTestMessages(); return; }
     if(e.target.closest("[data-vd-test-plans]")){ openTestPlans(); return; }
     var testPlan = e.target.closest("[data-vd-test-plan]");

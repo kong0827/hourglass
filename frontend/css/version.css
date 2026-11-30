@@ -757,6 +757,7 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-test-callout .tx{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:3px;}
 .vd-test-callout .tx b{font-size:13px;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .vd-test-callout .acts{display:flex;gap:8px;flex-wrap:wrap;}
+.vd-test-callout .vd-test-why{color:var(--warning-fg);}
 .vd-test-callout .btn{background:var(--surface);border-color:currentColor;color:inherit;}
 .vd-test-callout .btn.primary{background:var(--primary);border-color:transparent;color:#fff;}
 .vd-test-callout .btn.ghost{background:transparent;}

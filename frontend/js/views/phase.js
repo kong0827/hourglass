@@ -269,6 +269,10 @@ function enterPhaseView(){
   var afterReqs = function(){
     syncReqSel();
     if(wantNew){
+      /* 跨视图进来时列表范围可能还停在上个项目：新建入口的 rt.phaseReqId 才是目标项目，先对齐 */
+      if(viewMode === "list" && listUi.scopeType === "proj" && rt.phaseReqId && listUi.scopeId !== rt.phaseReqId){
+        listUi.scopeId = rt.phaseReqId;
+      }
       /* 合成范围没有「当前项目」可写：若还记着上次进入的项目，先切回该项目的列表再开弹窗 */
       var crossMode = viewMode === "overview" || viewMode === "allversions" || (viewMode === "list" && listUi.scopeType !== "proj");
       if(crossMode && rt.phaseReqId && canWritePhase()){
