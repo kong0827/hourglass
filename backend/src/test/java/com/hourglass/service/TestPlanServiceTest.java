@@ -111,7 +111,7 @@ class TestPlanServiceTest {
     }
 
     @Test
-    void batchRunReusesSingleRunPipelineAndMarksPlanCase() {
+    void batchRunRunsSelectedCasesThroughSingleRunPipeline() {
         when(plans.selectById(PLAN)).thenReturn(plan("running"));
         when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));
 
@@ -122,7 +122,6 @@ class TestPlanServiceTest {
 
         assertEquals(1, service.batchRun(USER, WS, PLAN, req), "计划外与空 id 都不计入");
         verify(caseService).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-        verify(planCases).updateResult(PLAN, "C1", "failed", "接口 500", "测试同学", USER);
     }
 
     @Test
@@ -137,7 +136,6 @@ class TestPlanServiceTest {
         assertEquals(2, service.batchRun(USER, WS, PLAN, req), "重复 ID 只执行一次，不重复计数");
         verify(caseService, times(1)).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
         verify(caseService, times(1)).run(eq(USER), eq(WS), eq("C2"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-        verify(planCases).updateResult(PLAN, "C1", "passed", null, "测试同学", USER);
     }
 
     @Test
@@ -160,7 +158,7 @@ class TestPlanServiceTest {
     }
 
     @Test
-    void batchRunFlipsDraftToRunning() {
+    void batchRunLeavesDraftFlipToCaseRunPipeline() {
         when(plans.selectById(PLAN)).thenReturn(plan("draft"));
         when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1")));
         List<String> ids = new ArrayList<String>();
@@ -170,7 +168,9 @@ class TestPlanServiceTest {
         req.setCaseIds(ids);
         req.setStatus("passed");
         assertEquals(1, service.batchRun(USER, WS, PLAN, req));
-        verify(plans).updateStatus(PLAN, "running");
+        verify(caseService).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
+        /* 计划内结果回写与草稿流转已统一到用例执行链路，计划服务不再直接改状态 */
+        verify(plans, never()).updateStatus(any(String.class), any(String.class));
     }
 
     @Test

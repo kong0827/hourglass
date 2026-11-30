@@ -55,6 +55,7 @@ class TestCaseServiceTest {
     private final RequirementMapper reqs = mock(RequirementMapper.class);
     private final AttachmentService attachments = mock(AttachmentService.class);
     private final com.hourglass.mapper.TestPlanCaseMapper planCases = mock(com.hourglass.mapper.TestPlanCaseMapper.class);
+    private final com.hourglass.mapper.TestPlanMapper plans = mock(com.hourglass.mapper.TestPlanMapper.class);
     private final AuditService auditService = mock(AuditService.class);
     private final com.hourglass.mapper.TestCaseTaskMapper caseTasks = mock(com.hourglass.mapper.TestCaseTaskMapper.class);
     private final com.hourglass.mapper.TaskMapper tasks = mock(com.hourglass.mapper.TaskMapper.class);
@@ -65,7 +66,7 @@ class TestCaseServiceTest {
             new TestCaseService(cases, runs, taskCommand, access, reqs,
                     demands, modules,
                     mock(com.hourglass.mapper.AttachmentMapper.class), attachments,
-                    mock(com.hourglass.mapper.TestPlanMapper.class),
+                    plans,
                     planCases, auditService, mock(NumberSeqService.class),
                     caseTasks, tasks, members,
                     new TestModuleService(new CategoryService(
@@ -327,6 +328,39 @@ class TestCaseServiceTest {
         assertEquals("我", run.getExecutedBy());
         assertEquals(USER, run.getExecutedByUserId());
         verify(cases).updateLatest(WS, "C1", "failed", "密码框报错", "我", USER);
+    }
+
+    @Test
+    void runWithPlanWritesPlanCaseResultAndFlipsDraft() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", null));
+        com.hourglass.entity.TestPlan plan = new com.hourglass.entity.TestPlan();
+        plan.setId("P1");
+        plan.setWorkspaceId(WS);
+        plan.setStatus("draft");
+        when(plans.selectById("P1")).thenReturn(plan);
+        CaseRunRequest req = new CaseRunRequest();
+        req.setStatus("passed");
+
+        service.run(USER, WS, "C1", req, "P1");
+
+        verify(planCases).updateResult("P1", "C1", "passed", null, "我", USER);
+        verify(plans).updateStatus("P1", "running");
+    }
+
+    @Test
+    void runWithPlanRejectsDonePlan() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", null));
+        com.hourglass.entity.TestPlan plan = new com.hourglass.entity.TestPlan();
+        plan.setId("P1");
+        plan.setWorkspaceId(WS);
+        plan.setStatus("done");
+        when(plans.selectById("P1")).thenReturn(plan);
+        CaseRunRequest req = new CaseRunRequest();
+        req.setStatus("passed");
+
+        AppException ex = assertThrows(AppException.class, () -> service.run(USER, WS, "C1", req, "P1"));
+        assertTrue(ex.getMessage().contains("已完成"));
+        verify(planCases, never()).updateResult(anyString(), anyString(), anyString(), any(), anyString(), anyString());
     }
 
     @Test
