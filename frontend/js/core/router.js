@@ -84,7 +84,7 @@ var VIEWS = {
   branches: { title:"分支", sub:"分支与工作项的关联 · 阶段与停留时间来自状态变更", enter:lazyEnter("branches", "enterBranchesView") },
   review:   { title:"周回顾", sub:"本周完成、进行中与风险", enter:lazyEnter("review", "enterReviewView") },
   analysis: { title:"运营概览", sub:"统计、完成记录与流程体检", enter:lazyEnter("analysis", "enterAnalysisView") },
-  portfolio: { title:"组合概览", sub:"本周关注、项目健康与未来 8 周交付节点", enter:lazyEnter("portfolio", "enterPortfolioView") },
+  portfolio: { title:"组合概览", sub:"结论、关注清单与 8 / 12 周交付时间线", enter:lazyEnter("portfolio", "enterPortfolioView") },
   project: { title:"项目驾驶舱", sub:"项目范围、排期与风险一览", enter:lazyEnter("project", "enterProjectView") },
   workload: { title:"成员负载", sub:"负载按待完成预估 · 工时按时间范围", enter:lazyEnter("workload", "enterWorkloadView") },
   risks: { title:"逾期与阻塞", sub:"需要关注的工作项与原因", enter:lazyEnter("risks", "enterRisksView") },

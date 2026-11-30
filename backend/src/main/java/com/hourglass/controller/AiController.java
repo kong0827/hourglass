@@ -10,6 +10,8 @@ import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiInvestmentSummaryRequest;
 import com.hourglass.dto.AiInvestmentSummaryResponse;
+import com.hourglass.dto.AiPortfolioSummaryRequest;
+import com.hourglass.dto.AiPortfolioSummaryResponse;
 import com.hourglass.dto.AiReviewRequest;
 import com.hourglass.dto.AiReviewResponse;
 import com.hourglass.dto.AiSelectionRequest;
@@ -22,6 +24,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
 import com.hourglass.service.AiInvestmentService;
+import com.hourglass.service.AiPortfolioService;
 import com.hourglass.service.AiReqDocService;
 import com.hourglass.service.AiReviewService;
 import com.hourglass.service.AiSelectionService;
@@ -59,6 +62,7 @@ public class AiController {
     private final AiReviewService reviewService;
     private final AiTestCaseService testCaseService;
     private final AiInvestmentService investmentService;
+    private final AiPortfolioService portfolioService;
     private final AiSelectionService selectionService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
@@ -66,7 +70,8 @@ public class AiController {
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService,
                         AiReviewService reviewService, AiTestCaseService testCaseService,
-                        AiInvestmentService investmentService, AiSelectionService selectionService,
+                        AiInvestmentService investmentService, AiPortfolioService portfolioService,
+                        AiSelectionService selectionService,
                         WorkspaceService workspaceService, AiUsageService usageService) {
         this.configService = configService;
         this.reqDocService = reqDocService;
@@ -74,6 +79,7 @@ public class AiController {
         this.reviewService = reviewService;
         this.testCaseService = testCaseService;
         this.investmentService = investmentService;
+        this.portfolioService = portfolioService;
         this.selectionService = selectionService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
@@ -230,6 +236,20 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "feature:investment",
                 () -> investmentService.summarize(userId, ws.getId(), req), AiInvestmentSummaryResponse::getUsage));
+    }
+
+    /**
+     * 组合概览 AI 分析：把跨项目统计写成结论、主要风险与建议动作。
+     * 只读、不落库；超载成员在服务端按人去重，模型只引用给定事实。
+     */
+    @PostMapping("/api/ai/portfolio/summary")
+    public ApiResult<AiPortfolioSummaryResponse> portfolioSummary(
+            @RequestBody(required = false) AiPortfolioSummaryRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "feature:portfolio",
+                () -> portfolioService.summarize(userId, ws.getId(), req), AiPortfolioSummaryResponse::getUsage));
     }
 
     /** 统一计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */

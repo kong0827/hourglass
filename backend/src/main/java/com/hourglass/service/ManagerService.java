@@ -163,8 +163,14 @@ public class ManagerService {
 
     public Map<String, Object> portfolio(String workspaceId, String userId) {
         LocalDate today = today();
-        LocalDate weekStart = mondayOf(today);
-        Snapshot snapshot = load(workspaceId, weekStart, weekStart.plusWeeks(1), userId);
+        /* 「本周完成 / 周工时」用近 7 天滚动窗口：周一当天不再恒为 0；
+           同时把前 7 天一起取回，给页头做同期对照 */
+        LocalDate weekFrom = today.minusDays(6);
+        LocalDate weekTo = today.plusDays(1);
+        LocalDate prevFrom = today.minusDays(13);
+        Snapshot snapshot = load(workspaceId, prevFrom, weekTo, userId);
+        List<TimeLog> weekLogs = logsBetween(snapshot.logs, weekFrom, weekTo);
+        List<TimeLog> prevLogs = logsBetween(snapshot.logs, prevFrom, weekFrom);
         Map<String, String> reqNames = requirementNames(snapshot.requirements);
         /* 成员负载容量按个人计时上限折算，项目卡片一次取回账号设置 */
         Map<String, AppUser> users = workloadUsers(snapshot.members);
@@ -176,16 +182,23 @@ public class ManagerService {
                 activeProjects++;
             }
             List<Task> projectTasks = tasksForReq(snapshot.tasks, requirement.getId());
-            projects.add(projectCard(requirement, projectTasks, snapshot, today, users));
+            projects.add(projectCard(requirement, projectTasks, snapshot, today, users, weekLogs));
         }
 
+        Counts counts = countTasks(snapshot.tasks, today);
         Map<String, Object> kpis = new LinkedHashMap<String, Object>();
         kpis.put("activeProjects", activeProjects);
-        kpis.put("overdueTasks", countTasks(snapshot.tasks, today).overdue);
-        kpis.put("weekCompleted", completedBetween(snapshot.tasks, weekStart, weekStart.plusWeeks(1)).size());
-        kpis.put("weekWorkMinutes", sumLogs(snapshot.logs));
+        kpis.put("overdueTasks", counts.overdue);
+        kpis.put("blockedTasks", counts.blocked);
+        kpis.put("undoneTasks", counts.backlog + counts.doing + counts.ended);
+        kpis.put("weekFrom", weekFrom);
+        kpis.put("weekTo", today);
+        kpis.put("weekCompleted", completedBetween(snapshot.tasks, weekFrom, weekTo).size());
+        kpis.put("weekCompletedPrev", completedBetween(snapshot.tasks, prevFrom, weekFrom).size());
+        kpis.put("weekWorkMinutes", sumLogs(weekLogs));
+        kpis.put("weekWorkMinutesPrev", sumLogs(prevLogs));
         Map<String, Integer> weekWorkByTask = new LinkedHashMap<String, Integer>();
-        for (TimeLog log : snapshot.logs) {
+        for (TimeLog log : weekLogs) {
             if (log != null && hasText(log.getTaskId())) {
                 Integer current = weekWorkByTask.get(log.getTaskId());
                 weekWorkByTask.put(log.getTaskId(), (current == null ? 0 : current) + minutes(log.getMinutes()));
@@ -1499,11 +1512,12 @@ public class ManagerService {
     }
 
     private Map<String, Object> projectCard(Requirement requirement, List<Task> tasks,
-                                            Snapshot snapshot, LocalDate today, Map<String, AppUser> users) {
+                                            Snapshot snapshot, LocalDate today, Map<String, AppUser> users,
+                                            List<TimeLog> weekLogs) {
         Counts counts = countTasks(tasks, today);
         LocalDate lastCompletedAt = lastCompletedAt(tasks);
         int stagnantDays = stagnantDays(tasks, lastCompletedAt, today);
-        List<Map<String, Object>> members = projectMembers(tasks, snapshot.members, snapshot.logs, today, users);
+        List<Map<String, Object>> members = projectMembers(tasks, snapshot.members, weekLogs, today, users);
         int overloadedMembers = 0;
         LinkedHashSet<String> ownerNames = new LinkedHashSet<String>();
         Map<String, WorkspaceMember> membersById = membersById(snapshot.members);
@@ -1525,7 +1539,7 @@ public class ManagerService {
         String health = red ? "red" : (counts.overdue > 0 || overloadedMembers > 0 ? "orange" : "green");
         Set<String> taskIds = taskIds(tasks);
         int weekWorkMinutes = 0;
-        for (TimeLog log : snapshot.logs) {
+        for (TimeLog log : weekLogs) {
             if (log != null && taskIds.contains(log.getTaskId())) {
                 weekWorkMinutes += minutes(log.getMinutes());
             }
@@ -1547,13 +1561,30 @@ public class ManagerService {
         item.put("progressPct", averageProgress(tasks));
         item.put("estimateMinutes", sumEstimate(tasks));
         item.put("actualMinutes", sumActual(tasks));
-        item.put("weekCompleted", completedBetween(tasks, mondayOf(today), mondayOf(today).plusWeeks(1)).size());
+        item.put("weekCompleted", completedBetween(tasks, today.minusDays(6), today.plusDays(1)).size());
         item.put("weekWorkMinutes", weekWorkMinutes);
         item.put("lastCompletedAt", lastCompletedAt);
         item.put("stagnantDays", stagnantDays);
         item.put("overloadedMembers", overloadedMembers);
         item.put("members", new ArrayList<String>(ownerNames));
+        item.put("memberLoad", compactMemberLoad(members));
         return item;
+    }
+
+    /* 组合首页成员下钻：每个项目带一份精简负载，前端按成员去重后再算「超载人数」 */
+    private List<Map<String, Object>> compactMemberLoad(List<Map<String, Object>> members) {
+        List<Map<String, Object>> rows = new ArrayList<Map<String, Object>>();
+        for (Map<String, Object> member : members) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("key", member.get("key"));
+            row.put("name", member.get("name"));
+            row.put("loadPct", member.get("loadPct"));
+            row.put("remainingMinutes", member.get("remainingMinutes"));
+            row.put("taskCount", member.get("taskCount"));
+            row.put("overloaded", member.get("overloaded"));
+            rows.add(row);
+        }
+        return rows;
     }
 
     private List<Map<String, Object>> projectMembers(List<Task> tasks, List<WorkspaceMember> workspaceMembers,
@@ -3048,6 +3079,21 @@ public class ManagerService {
         for (TimeLog log : logs) {
             if (log != null) {
                 result += minutes(log.getMinutes());
+            }
+        }
+        return result;
+    }
+
+    /* 计时按开始日期归窗：[from, before)。与 load() 的查询窗口配合做「近 7 天 / 前 7 天」拆分 */
+    private List<TimeLog> logsBetween(List<TimeLog> logs, LocalDate from, LocalDate before) {
+        List<TimeLog> result = new ArrayList<TimeLog>();
+        for (TimeLog log : logs) {
+            if (log == null || log.getStartedAt() == null) {
+                continue;
+            }
+            LocalDate day = log.getStartedAt().toLocalDate();
+            if (!day.isBefore(from) && day.isBefore(before)) {
+                result.add(log);
             }
         }
         return result;

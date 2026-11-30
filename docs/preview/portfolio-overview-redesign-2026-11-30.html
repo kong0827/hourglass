@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>组合概览重设计原型 · 沙漏 · 2026-11-30</title>
+<style>
+/* ==========================================================================
+   组合概览（#/portfolio）重设计原型 · 2026-11-30
+   结构：结论条 → 关注清单 → 交付时间线（8/12 周，可切周列）→ 项目卡片/列表
+   令牌与 frontend/css/tokens.css 对齐；字号只用 11/12/13/14/16/20 + 展示档 22。
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --group-band:#F4F8FE; --group-band-neutral:#F6F7F9; --group-band-neutral-bar:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-inverse:#FFFFFF;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --ring:0 0 0 3px rgba(37,99,235,.16);
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --dur:160ms; --ease:cubic-bezier(.2,.8,.2,1);
+  --sidebar-w:216px; --row-h:56px;
+  --avatar-1:#4762AE; --avatar-2:#1F5D43; --avatar-3:#8E522F; --avatar-4:#91413B;
+  --avatar-5:#6F60B0; --avatar-6:#235953; --avatar-7:#843965; --avatar-8:#465468;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153; --head-border:#33414F;
+  --group-band:#16233A; --group-band-neutral:#1B222C; --group-band-neutral-bar:#334153;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-inverse:#0D1219;
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success:#32D583; --success-soft:#0E2A1D; --success-border:#1F5C3E; --success-fg:#75E0A7;
+  --warning:#FDB022; --warning-soft:#2A2110; --warning-border:#5C4A1E; --warning-fg:#FEC84B;
+  --danger:#F97066; --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+  --info:#53B1FD; --info-soft:#10202F; --info-border:#1F4468; --info-fg:#84CAFF;
+  --plum:#9B8AFB; --plum-soft:#1D1933; --plum-border:#3B3266; --plum-fg:#B9ACFC;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-md:0 4px 10px -2px rgba(0,0,0,.5),0 2px 4px -2px rgba(0,0,0,.35);
+  --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55),0 4px 8px -4px rgba(0,0,0,.35);
+  --ring:0 0 0 3px rgba(76,141,255,.28);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--r-xs)}
+[hidden]{display:none!important}
+.mono{font-family:var(--mono);font-size:11px}
+.muted{color:var(--text-3)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- 外壳 ---------- */
+.app{display:flex;min-height:100vh}
+.sidebar{width:var(--sidebar-w);flex:0 0 auto;background:var(--surface);border-right:1px solid var(--border);position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column}
+.side-brand{display:flex;align-items:center;gap:10px;height:52px;padding:0 16px}
+.brand-mark{width:26px;height:26px;border-radius:8px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;flex:0 0 auto}
+.side-brand-name{font-size:14px;font-weight:650}
+.side-nav{flex:1;overflow-y:auto;padding:6px 12px 12px;display:flex;flex-direction:column;gap:1px}
+.nav-sec{padding:12px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3)}
+.nav-item{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px;width:100%;text-align:left}
+.nav-item:hover{background:var(--surface-hover);color:var(--text)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650}
+.nav-sub{padding-left:24px;display:flex;flex-direction:column;gap:1px}
+.nav-sub .nav-item{height:30px;font-size:12.5px}
+.side-foot{border-top:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:9px}
+.main{flex:1;min-width:0;margin-left:var(--sidebar-w);display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;align-items:flex-start;gap:16px}
+.tb-head{min-width:0}
+.tb-title{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;letter-spacing:-.01em}
+.pill{font-size:11px;font-weight:600;color:var(--text-2);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-pill);padding:1px 8px}
+.tb-sub{font-size:12px;color:var(--text-3);margin-top:3px}
+.tb-acts{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.content{padding:16px 24px 56px;display:flex;flex-direction:column;gap:14px}
+
+/* ---------- 控件 ---------- */
+.btn{height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease)}
+.btn:hover{background:var(--surface-hover)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.btn.soft:hover{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{height:26px;padding:0 9px;font-size:11px;border-radius:7px}
+.btn.link{border:0;background:none;height:auto;padding:0;color:var(--primary-fg);font-size:12px;font-weight:600}
+.btn.link:hover{text-decoration:underline;text-underline-offset:2px}
+.seg{display:inline-flex;padding:2px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-sm);gap:2px}
+.seg button{height:25px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-xs);font-weight:650}
+.sel{height:28px;padding:0 26px 0 9px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);font-size:12px;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-3) 50%),linear-gradient(135deg,var(--text-3) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 12px,calc(100% - 9px) 12px;background-size:5px 5px;background-repeat:no-repeat}
+.switch{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);user-select:none}
+.switch i{position:relative;width:30px;height:17px;border-radius:var(--r-pill);background:var(--surface-active);flex:0 0 auto;transition:background var(--dur)}
+.switch i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.25);transition:transform var(--dur)}
+.switch[aria-checked="true"]{color:var(--text);font-weight:600}
+.switch[aria-checked="true"] i{background:var(--primary)}
+.switch[aria-checked="true"] i::after{transform:translateX(13px)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:11px;font-weight:600;white-space:nowrap}
+.chip.ok{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.chip.warn{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.chip.bad{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.chip.pri{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.chip.gray{background:var(--surface-sunken);border-color:var(--border);color:var(--text-3)}
+.dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--success)}
+.dot.warn{background:var(--warning)} .dot.bad{background:var(--danger)} .dot.idle{background:var(--border-strong)}
+.avatar{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;flex:0 0 auto}
+.a1{background:var(--avatar-1)} .a2{background:var(--avatar-2)} .a3{background:var(--avatar-3)} .a4{background:var(--avatar-4)}
+.a5{background:var(--avatar-5)} .a6{background:var(--avatar-6)} .a7{background:var(--avatar-7)} .a8{background:var(--avatar-8)}
+.bar{display:block;height:4px;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.bar>i.ok{background:var(--success)} .bar>i.warn{background:var(--warning)} .bar>i.bad{background:var(--danger)}
+.skel{background:linear-gradient(90deg,var(--surface-sunken) 25%,var(--surface-hover) 37%,var(--surface-sunken) 63%);background-size:400% 100%;animation:sk 1.2s infinite;border-radius:var(--r-sm)}
+@keyframes sk{from{background-position:100% 0}to{background-position:-100% 0}}
+
+/* ---------- 区块通用：单层白面 + 标题行，不再卡内套卡 ---------- */
+.block{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
+.block-h{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.block-h b{font-size:14px;font-weight:650}
+.block-h .cal{font-size:12px;color:var(--text-3)}
+.block-h .right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* ---------- 1. 结论条 ---------- */
+.verdict{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px 16px 0}
+.verdict::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:var(--r-lg) 0 0 var(--r-lg);background:var(--warning)}
+.verdict.calm::before{background:var(--success)} .verdict.bad::before{background:var(--danger)}
+.v-say{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.7;color:var(--text-2);max-width:1120px}
+.v-say b{color:var(--text);font-weight:650}
+.v-say .tag-focus{color:var(--primary-fg);font-weight:650}
+.v-strip{display:flex;flex-wrap:wrap;margin:12px -16px 0;border-top:1px solid var(--border)}
+.vstat{flex:1 1 148px;min-width:0;text-align:left;padding:11px 16px;border-left:1px solid var(--border);display:flex;flex-direction:column;gap:2px;transition:background var(--dur)}
+.vstat:first-child{border-left:0}
+.vstat:hover{background:var(--surface-hover)}
+.vstat .lab{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.vstat .val{font-size:16px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:6px}
+.vstat .val small{font-size:11px;font-weight:600;color:var(--text-3);letter-spacing:0}
+.vstat .val.bad{color:var(--danger-fg)} .vstat .val.warn{color:var(--warning-fg)} .vstat .val.ok{color:var(--success-fg)}
+.vstat .sub{font-size:11px;color:var(--text-3)}
+
+/* ---------- 2. 本周关注：统一清单 + 严重度圆点 ---------- */
+.att-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.fchip{height:26px;padding:0 10px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--surface);font-size:12px;font-weight:600;color:var(--text-2);display:inline-flex;align-items:center;gap:6px}
+.fchip:hover{background:var(--surface-hover);color:var(--text)}
+.fchip.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.fchip em{font-style:normal;font-variant-numeric:tabular-nums;opacity:.8}
+.att-row{display:grid;grid-template-columns:minmax(0,1fr) 150px 168px 78px 96px;align-items:center;gap:12px;min-height:var(--row-h);padding:0 16px;border-bottom:1px solid var(--border);transition:background var(--dur)}
+.att-row:last-child{border-bottom:0}
+.att-row:hover{background:var(--surface-hover)}
+.att-row.att-head{min-height:36px;background:var(--tbl-head);font-size:11px;font-weight:650;color:var(--text-2);border-bottom:1px solid var(--head-border)}
+.att-row.att-head:hover{background:var(--tbl-head)}
+.att-main{display:flex;align-items:center;gap:9px;min-width:0}
+.att-main .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--text)}
+.att-main .t:hover{color:var(--primary-fg)}
+.att-main .kind{font-size:11px;color:var(--text-3);flex:0 0 auto}
+.att-cell{font-size:12px;color:var(--text-2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.att-cell.bad{color:var(--danger-fg);font-weight:600}
+.att-cell.warn{color:var(--warning-fg);font-weight:600}
+.att-who{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);min-width:0}
+.att-who .avatar{width:20px;height:20px;border-radius:6px;font-size:10px}
+.att-foot{padding:10px 16px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--border);background:var(--surface)}
+.att-foot .hint{font-size:11px;color:var(--text-3)}
+.att-empty{padding:26px 16px;text-align:center;color:var(--text-3);font-size:12px}
+.att-empty b{display:block;font-size:13px;color:var(--text-2);margin-bottom:4px;font-weight:650}
+
+/* ---------- 3. 交付时间线 ---------- */
+.tl{display:flex;min-width:0;overflow:hidden}
+.tl-names{flex:0 0 190px;border-right:1px solid var(--border);background:var(--surface);z-index:2}
+.tl-names .hd{height:38px;border-bottom:1px solid var(--head-border);display:flex;align-items:center;padding:0 16px;font-size:11px;color:var(--text-3);background:var(--tbl-head)}
+.tl-nrow{height:64px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border);min-width:0}
+.tl-nrow:hover{background:var(--surface-hover)}
+.tl-nrow .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;text-align:left;color:var(--text)}
+.tl-nrow .nm:hover{color:var(--primary-fg)}
+.tl-set{height:34px;display:flex;align-items:center;gap:7px;padding:0 16px;font-size:12px;font-weight:650;color:var(--text-2);background:var(--group-band-neutral);border-bottom:1px solid var(--border);border-left:3px solid var(--group-band-neutral-bar)}
+.tl-plot{flex:1;min-width:0;position:relative;overflow-x:auto}
+.tl-inner{position:relative;min-width:640px}
+.tl-head{position:sticky;top:0;z-index:3;height:38px;display:flex;background:var(--tbl-head);border-bottom:1px solid var(--head-border)}
+.tl-wk{flex:1;border-left:1px solid var(--border);padding:4px 8px;min-width:0;display:flex;flex-direction:column;gap:1px}
+.tl-wk:first-child{border-left:0}
+.tl-wk b{font-size:11px;font-weight:650;color:var(--text-2);white-space:nowrap}
+.tl-wk span{font-size:11px;color:var(--text-3);white-space:nowrap}
+.tl-wk.cur{background:var(--primary-soft)}
+.tl-wk.cur b{color:var(--primary-fg)}
+.tl-wk .n{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.tl-body{position:relative}
+.tl-grid{position:absolute;inset:0;pointer-events:none}
+.tl-past{position:absolute;top:0;bottom:0;left:0;background:linear-gradient(90deg,rgba(102,112,133,.10),rgba(102,112,133,.02));pointer-events:none}
+.tl-today{position:absolute;top:0;bottom:0;width:1px;background:var(--primary);pointer-events:none}
+.tl-row{height:64px;border-bottom:1px solid var(--border);position:relative}
+.tl-bar{position:absolute;height:18px;border-radius:var(--r-xs);display:flex;align-items:center;padding:0 6px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);transition:box-shadow var(--dur)}
+.tl-bar:hover{box-shadow:var(--shadow-md)}
+.tl-bar.done{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.tl-bar.over{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.tl-bar .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(37,99,235,.18);border-radius:inherit}
+.tl-ms{position:absolute;height:22px;display:flex;align-items:center;gap:5px;transform:translateX(-6px)}
+.tl-ms .dm{width:9px;height:9px;flex:0 0 auto;background:var(--surface);border:1.5px solid var(--text-2);transform:rotate(45deg);border-radius:2px}
+.tl-ms.key .dm{background:var(--text-2)}
+.tl-ms.over .dm{border-color:var(--danger);background:var(--danger)}
+.tl-ms .lb{font-size:11px;color:var(--text-2);white-space:nowrap;max-width:118px;overflow:hidden;text-overflow:ellipsis}
+.tl-ms.over .lb{color:var(--danger-fg);font-weight:600}
+.tl-ms:hover .lb{color:var(--primary-fg)}
+.tl-legend{display:flex;align-items:center;gap:16px;padding:10px 16px;border-top:1px solid var(--border);font-size:11px;color:var(--text-3);flex-wrap:wrap}
+.tl-legend i{display:inline-block;width:14px;height:8px;border-radius:3px;background:var(--primary-soft);border:1px solid var(--primary-border);vertical-align:middle;margin-right:5px}
+.tl-legend .l-done i{background:var(--success-soft);border-color:var(--success-border)}
+.tl-legend .l-over i{background:var(--danger-soft);border-color:var(--danger-border)}
+.tl-legend .l-ms i{width:8px;height:8px;border-radius:2px;background:var(--surface);border-color:var(--text-2);transform:rotate(45deg)}
+/* 周列备选视图 */
+.wk-grid{display:grid;grid-template-columns:repeat(9,minmax(148px,1fr));gap:0;overflow-x:auto}
+.wk-col{border-left:1px solid var(--border);min-width:0}
+.wk-col:first-child{border-left:0}
+.wk-col.is-past{background:var(--group-band-neutral)}
+.wk-col.cur{background:var(--primary-soft)}
+.wk-h{padding:9px 10px;border-bottom:1px solid var(--border)}
+.wk-h b{display:block;font-size:12px;font-weight:650;color:var(--text-2)}
+.wk-h span{font-size:11px;color:var(--text-3)}
+.wk-item{display:flex;align-items:center;gap:7px;padding:8px 10px;border-bottom:1px solid var(--border);min-width:0;font-size:12px;text-align:left;width:100%}
+.wk-item:hover{background:var(--surface-hover)}
+.wk-item .tt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.wk-item .pj{margin-left:auto;font-size:11px;color:var(--text-3);flex:0 0 auto}
+.wk-more{padding:8px 10px;font-size:11px;color:var(--primary-fg);text-align:left;width:100%}
+.wk-more:hover{text-decoration:underline}
+.wk-none{padding:8px 10px;font-size:11px;color:var(--text-3)}
+
+/* ---------- 4. 项目区 ---------- */
+.pf-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--border)}
+.pf-bar .spacer{flex:1}
+.pf-bar .note{font-size:11px;color:var(--text-3)}
+.pj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;padding:16px}
+.pj-set{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:2px 0 0}
+.pj-set .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;background:var(--surface-sunken);color:var(--text-2)}
+.pj-set b{font-size:13px;font-weight:650}
+.pj-set .m{font-size:11px;color:var(--text-3)}
+.pj-card{border:1px solid var(--border);border-radius:var(--r-md);padding:13px;display:flex;flex-direction:column;gap:10px;transition:border-color var(--dur),background var(--dur)}
+.pj-card:hover{border-color:var(--primary-border);background:var(--surface-hover)}
+.pj-h{display:flex;align-items:center;gap:8px;min-width:0}
+.pj-h .nm{font-size:14px;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.pj-h .nm:hover{color:var(--primary-fg)}
+.pj-h .owner{margin-left:auto;font-size:11px;color:var(--text-3);white-space:nowrap}
+.pj-mid{display:flex;align-items:center;gap:12px}
+.ring{--p:0;position:relative;width:48px;height:48px;flex:0 0 auto;border-radius:50%;background:conic-gradient(var(--ring-c,var(--primary)) calc(var(--p)*1%),var(--surface-sunken) 0);display:grid;place-items:center}
+.ring::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--surface)}
+.pj-card:hover .ring::before{background:var(--surface-hover)}
+.ring b{position:relative;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.ring.done{--ring-c:var(--success)} .ring.warn{--ring-c:var(--warning)} .ring.bad{--ring-c:var(--danger)}
+.pj-stats{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--text-3)}
+.pj-stats button{font-size:11px;color:var(--text-2)}
+.pj-stats button:hover{color:var(--primary-fg)}
+.pj-stats b{font-weight:650;font-variant-numeric:tabular-nums}
+.pj-stats .over b{color:var(--danger-fg)}
+.tbl-wrap{overflow-x:auto}
+table.pj{width:100%;border-collapse:collapse;font-size:12.5px}
+table.pj th{height:36px;padding:0 12px;text-align:left;background:var(--tbl-head);border-bottom:1px solid var(--head-border);font-size:11px;font-weight:650;color:var(--text-2);white-space:nowrap}
+table.pj td{height:var(--row-h);padding:8px 12px;border-bottom:1px solid var(--border);vertical-align:middle}
+table.pj tr:hover td{background:var(--surface-hover)}
+table.pj th.n,table.pj td.n{text-align:right;font-variant-numeric:tabular-nums}
+table.pj .band td{background:var(--group-band-neutral);border-left:3px solid var(--group-band-neutral-bar);font-weight:650;color:var(--text-2);font-size:12px}
+.lnk{color:var(--text);font-weight:600;text-align:left}
+.lnk:hover{color:var(--primary-fg)}
+
+/* ---------- 抽屉 / 提示 ---------- */
+.scrim{position:fixed;inset:0;background:rgba(16,24,40,.32);z-index:200;opacity:0;transition:opacity var(--dur)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,92vw);background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-lg);z-index:210;display:flex;flex-direction:column;transform:translateX(100%);transition:transform 220ms var(--ease)}
+.app.open .scrim{opacity:1} .app.open .drawer{transform:none}
+.dr-h{padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:12px}
+.dr-h b{font-size:14px;font-weight:650}
+.dr-h p{margin:3px 0 0;font-size:12px;color:var(--text-3)}
+.dr-x{margin-left:auto;width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-2);border:1px solid var(--border)}
+.dr-x:hover{background:var(--surface-hover)}
+.dr-b{flex:1;overflow:auto}
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(8px);background:var(--text);color:var(--bg-app);font-size:12px;padding:8px 14px;border-radius:var(--r-pill);z-index:300;opacity:0;transition:opacity var(--dur),transform var(--dur);pointer-events:none}
+.toast.on{opacity:1;transform:translateX(-50%)}
+
+/* ---------- 设计说明 ---------- */
+.notes summary{cursor:pointer;font-size:12px;font-weight:650;color:var(--text-2);padding:11px 16px;list-style:none;display:flex;align-items:center;gap:7px}
+.notes summary::-webkit-details-marker{display:none}
+.notes summary::before{content:"›";font-size:14px;color:var(--text-3);transition:transform var(--dur)}
+.notes[open] summary::before{transform:rotate(90deg)}
+.notes .nb{padding:0 16px 14px;font-size:12px;color:var(--text-2);line-height:1.8}
+.notes table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 10px}
+.notes th,.notes td{border:1px solid var(--border);padding:6px 9px;text-align:left;vertical-align:top}
+.notes th{background:var(--tbl-head);font-weight:650;color:var(--text-2)}
+.notes h4{margin:12px 0 4px;font-size:12px;color:var(--text)}
+
+@media (max-width:1180px){
+  .att-row,.att-row.att-head{grid-template-columns:minmax(0,1fr) 120px 150px 70px}
+  .att-who{display:none}
+  .att-head span:last-child{display:none}
+  .vstat{flex:1 1 132px}
+}
+@media (max-width:900px){
+  .sidebar{display:none} .main{margin-left:0} .content{padding:12px}
+  .tl-names{flex-basis:132px}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <div class="side-brand"><span class="brand-mark">沙</span><span class="side-brand-name">沙漏</span></div>
+    <nav class="side-nav">
+      <div class="nav-sec">项目</div>
+      <div class="nav-sub">
+        <button class="nav-item on" type="button">组合概览</button>
+        <button class="nav-item" type="button">项目列表</button>
+      </div>
+      <div class="nav-sec">工作</div>
+      <button class="nav-item" type="button">我的工作</button>
+      <button class="nav-item" type="button">需求池</button>
+      <button class="nav-item" type="button">版本</button>
+      <div class="nav-sec">洞察</div>
+      <button class="nav-item" type="button">报表</button>
+      <button class="nav-item" type="button">成员负载</button>
+      <button class="nav-item" type="button">风险登记</button>
+    </nav>
+    <div class="side-foot">
+      <span class="avatar a1">孔</span>
+      <div><div style="font-size:12.5px;font-weight:600">孔祥劲</div><div style="font-size:11px;color:var(--text-3)">技术平台 · 负责人</div></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="tb-head">
+        <div class="tb-head tb-title">组合概览 <span class="pill" id="pillSet">1 个集</span></div>
+        <div class="tb-sub" id="tbSub"></div>
+      </div>
+      <div class="tb-acts">
+        <span class="muted" style="font-size:11px">演示状态</span>
+        <select class="sel" id="demoState">
+          <option value="ok">正常数据</option>
+          <option value="loading">加载中</option>
+          <option value="empty">新空间（空）</option>
+          <option value="error">接口失败</option>
+        </select>
+        <button class="btn sm" type="button" id="btnTheme">深色</button>
+        <button class="btn sm" type="button">导出周报</button>
+        <button class="btn primary sm" type="button">新建项目</button>
+      </div>
+    </header>
+
+    <main class="content" id="content"></main>
+  </div>
+
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <div class="dr-h">
+      <div><b id="drTitle">明细</b><p id="drSub"></p></div>
+      <button class="dr-x" type="button" id="drClose" aria-label="关闭"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+    <div class="dr-b" id="drBody"></div>
+  </aside>
+  <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ================= 原型数据（口径与截图同一空间，按修正后算法给出） ================= */
+var ICON = {
+  focus:'<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/></svg>',
+  leaf:'<svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M8 13V6"/><path d="M4.5 8 8 4l3.5 4"/><path d="M3 3h10"/></svg>',
+  folder:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.2 1.5H14V13H2z"/><path d="M2 4.5V3h3.2"/></svg>',
+  x:'<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>'
+};
+var TODAY = "2026-11-30";            /* 周一 */
+var projects = [
+  {id:"p1", name:"统一支付网关",   setId:"s1", owner:"王磊",  health:"red",   pct:78, total:96,  doing:21, backlog:14, blocked:0, done:61, overdue:38, weekHours:0,   stagnant:2},
+  {id:"p2", name:"交易反洗钱监测", setId:"s1", owner:"陈曦",  health:"red",   pct:64, total:71,  doing:18, backlog:7,  blocked:0, done:46, overdue:27, weekHours:0,   stagnant:5},
+  {id:"p3", name:"清结算与对账平台", setId:"s1", owner:"李慕",  health:"warning", pct:52, total:63, doing:12, backlog:9,  blocked:0, done:42, overdue:14, weekHours:0,   stagnant:9},
+  {id:"p4", name:"账户与资金平台", setId:"s1", owner:"赵航",  health:"warning", pct:57, total:58, doing:10, backlog:6,  blocked:0, done:42, overdue:11, weekHours:0,   stagnant:4},
+  {id:"p5", name:"商户运营后台",   setId:"s1", owner:"孙倩",  health:"warning", pct:45, total:24,  doing:5,  backlog:3,  blocked:0, done:16, overdue:8,  weekHours:0,   stagnant:6},
+  {id:"p6", name:"反欺诈报表",     setId:"s1", owner:"周野",  health:"warning", pct:33, total:15,  doing:4,  backlog:2,  blocked:0, done:9,  overdue:5,  weekHours:0,   stagnant:3},
+  {id:"p7", name:"风控规则引擎",   setId:"s1", owner:"吴磊",  health:"green",   pct:41, total:11,  doing:3,  backlog:4,  blocked:0, done:7,  overdue:2,  weekHours:0,   stagnant:1}
+];
+var sets = [{id:"s1", name:"技术平台项目", color:"#2563EB"}];
+var undoneTotal = 338, overdueTotal = 105, blockedTotal = 0, last7Done = 38, last7Hours = 142.5;
+
+/* 逾期项：真实最早逾期为 11-06（24 天），修正「最早」取列表首条的算法 */
+var overdueTasks = [
+  {t:"反洗钱名单增量同步", p:"交易反洗钱监测", due:"2026-11-06", days:24, who:"陈曦", av:"a2", sev:"bad"},
+  {t:"对账差异自动挂账",   p:"清结算与对账平台", due:"2026-11-12", days:18, who:"李慕", av:"a3", sev:"bad"},
+  {t:"支付网关幂等键改造", p:"统一支付网关",   due:"2026-11-17", days:13, who:"王磊", av:"a1", sev:"bad"},
+  {t:"渠道网关历史数据迁移", p:"统一支付网关", due:"2026-11-25", days:5,  who:"郑川", av:"a5", sev:"bad"},
+  {t:"支付下单灰度与回滚", p:"统一支付网关",   due:"2026-11-25", days:5,  who:"王磊", av:"a1", sev:"bad"},
+  {t:"风控异常兜底与告警", p:"统一支付网关",   due:"2026-11-28", days:2,  who:"吴磊", av:"a6", sev:"warn"},
+  {t:"资金归集指令重试",   p:"账户与资金平台", due:"2026-11-29", days:1,  who:"赵航", av:"a4", sev:"warn"}
+];
+var overloaded = [
+  {name:"王磊", load:146, proj:"统一支付网关 等 2 个项目", av:"a1"},
+  {name:"陈曦", load:132, proj:"交易反洗钱监测", av:"a2"},
+  {name:"郑川", load:128, proj:"统一支付网关", av:"a5"},
+  {name:"李慕", load:121, proj:"清结算与对账平台", av:"a3"},
+  {name:"赵航", load:117, proj:"账户与资金平台", av:"a4"},
+  {name:"孙倩", load:108, proj:"商户运营后台", av:"a7"}
+];
+/* 交付节点：23 个，其中 10 个目标日已过、2 个在未来 7 天内 */
+var nodes = [
+  {type:"milestone", name:"支付网关 v2.2 全链路压测", proj:"统一支付网关", pid:"p1", date:"2026-11-13", key:true},
+  {type:"milestone", name:"反洗钱 v1.2 全链路压测", proj:"交易反洗钱监测", pid:"p2", date:"2026-11-20", key:true},
+  {type:"milestone", name:"清结算 v3.2 全链路压测", proj:"清结算与对账平台", pid:"p3", date:"2026-11-20", key:true},
+  {type:"milestone", name:"资金平台 v1.2 全链路压测", proj:"账户与资金平台", pid:"p4", date:"2026-11-20", key:true},
+  {type:"milestone", name:"商户后台 v1.1 发布", proj:"商户运营后台", pid:"p5", date:"2026-11-21", key:false},
+  {type:"milestone", name:"风控引擎 v1.1 压测", proj:"风控规则引擎", pid:"p7", date:"2026-11-24", key:false},
+  {type:"milestone", name:"反欺诈 v1.1 发布", proj:"反欺诈报表", pid:"p6", date:"2026-11-20", key:true},
+  {type:"milestone", name:"对账批处理上线", proj:"清结算与对账平台", pid:"p3", date:"2026-11-25", key:false},
+  {type:"milestone", name:"资金归集联调", proj:"账户与资金平台", pid:"p4", date:"2026-11-26", key:false},
+  {type:"milestone", name:"渠道网关灰度", proj:"统一支付网关", pid:"p1", date:"2026-11-27", key:false},
+  {type:"version", name:"反欺诈 v1.1", proj:"反欺诈报表", pid:"p6", start:"2026-10-20", date:"2026-11-20", pct:100},
+  {type:"version", name:"清结算 v3.2", proj:"清结算与对账平台", pid:"p3", start:"2026-11-04", date:"2026-12-04", pct:7},
+  {type:"milestone", name:"清结算 v3.2 发布", proj:"清结算与对账平台", pid:"p3", date:"2026-12-04", key:true},
+  {type:"version", name:"反洗钱 v1.2", proj:"交易反洗钱监测", pid:"p2", start:"2026-11-06", date:"2026-12-11", pct:13},
+  {type:"milestone", name:"反欺诈 v1.2 全链路压测", proj:"反欺诈报表", pid:"p6", date:"2026-12-11", key:true},
+  {type:"version", name:"资金平台 v1.2", proj:"账户与资金平台", pid:"p4", start:"2026-11-08", date:"2026-12-11", pct:8},
+  {type:"version", name:"商户后台 v1.2", proj:"商户运营后台", pid:"p5", start:"2026-11-15", date:"2026-12-18", pct:10},
+  {type:"milestone", name:"商户后台 v1.2 发布", proj:"商户运营后台", pid:"p5", date:"2026-12-18", key:true},
+  {type:"version", name:"风控引擎 v1.2", proj:"风控规则引擎", pid:"p7", start:"2026-11-20", date:"2026-12-11", pct:11},
+  {type:"version", name:"反欺诈 v1.2", proj:"反欺诈报表", pid:"p6", start:"2026-12-01", date:"2026-12-31", pct:9},
+  {type:"milestone", name:"反欺诈 v1.2 发布", proj:"反欺诈报表", pid:"p6", date:"2026-12-31", key:true},
+  {type:"milestone", name:"支付网关 v2.2 发布", proj:"统一支付网关", pid:"p1", date:"2027-01-08", key:true},
+  {type:"milestone", name:"年度对账封账", proj:"清结算与对账平台", pid:"p3", date:"2027-01-15", key:false}
+];
+var risks = [];
+
+/* ================= 原型状态 ================= */
+var S = {theme:"light", span:8, rmView:"timeline", projMode:"card", filter:"all", state:"ok", mineOnly:false};
+
+/* ================= 日期工具 ================= */
+function D(s){ var a = String(s).split("-"); return new Date(+a[0], +a[1]-1, +a[2]); }
+function addDays(d, n){ var x = new Date(d.getTime()); x.setDate(x.getDate()+n); return x; }
+function md(d){ return (d.getMonth()+1) + "-" + String(d.getDate()).padStart(2,"0"); }
+function ymd(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function monday(d){ var w = d.getDay() || 7; return addDays(d, 1-w); }
+function diffDays(a, b){ return Math.round((D(b) - D(a)) / 86400000); }
+var MON = monday(D(TODAY));
+function pastNodes(){
+  /* 已发布版本不算「过期未交付」 */
+  return nodes.filter(function(n){ return n.date < TODAY && !(n.type === "version" && n.pct >= 100); });
+}
+function dueSoonNodes(){
+  var lim = ymd(addDays(D(TODAY), 7));
+  return nodes.filter(function(n){ return n.date > TODAY && n.date <= lim; });
+}
+/* 历史带按最早未交付节点回推 1–4 周，保证过期节点在时间轴上看得见 */
+var HIST_W = (function(){
+  var earliest = null;
+  pastNodes().forEach(function(n){ if(!earliest || n.date < earliest) earliest = n.date; });
+  if(!earliest) return 1;
+  return Math.max(1, Math.min(4, Math.ceil(diffDays(earliest, ymd(MON)) / 7)));
+})();
+var WIN_FROM = addDays(MON, -HIST_W * 7);
+var DAYS = (HIST_W + S.span) * 7;
+
+/* ================= 结论条 ================= */
+function verdictHTML(){
+  var focus = projects.filter(function(p){ return p.health !== "green"; }).length;
+  var worst = projects.slice().sort(function(a,b){ return b.overdue - a.overdue; }).slice(0,2);
+  var top2 = worst.reduce(function(s,p){ return s + p.overdue; }, 0);
+  var past = pastNodes().length;
+  var due7 = dueSoonNodes().length;
+  return '<section class="verdict ' + (overdueTotal > undoneTotal*0.25 ? "bad" : (focus ? "" : "calm")) + '">'
+    + '<div class="v-say"><span style="color:var(--primary-fg);flex:0 0 auto;margin-top:2px">' + ICON.focus + '</span><div>本周组合<b>没有需要立即救火的中断</b>（阻塞 0 项、未关闭风险 0 条），但<b>逾期面在扩大</b>：'
+    + '338 项未完成里 <b>' + overdueTotal + ' 项逾期（31%）</b>，最久已拖 24 天；' + past + ' 个交付节点目标日已过仍未发布，未来 7 天还有 ' + due7 + ' 个。'
+    + '建议先看 <span class="tag-focus">' + worst[0].name + '</span> 与 <span class="tag-focus">' + worst[1].name + '</span>——两个项目占了 '
+    + Math.round(top2/overdueTotal*100) + '% 的逾期项。</div></div>'
+    + '<div class="v-strip">'
+    + stat("进行中项目", "7<small> / 7</small>", "", "全部进行中", "projects")
+    + stat("逾期任务", overdueTotal, "bad", "占未完成 31% · 最早 11-06", "overdue")
+    + stat("近 7 天完成", last7Done, "ok", "11-24 → 11-30 · 上周同期 51", "weekDone")
+    + stat("近 7 天工时", last7Hours + "<small>h</small>", "", "6 人超载 · 最高 146%", "hours")
+    + stat("被阻塞", blockedTotal, "", "没有停在阻塞态的项", "blocked")
+    + stat("7 天内交付", due7, "warn", "另有 " + past + " 个节点已过期", "due")
+    + stat("未关闭风险", risks.length, "", risks.length ? "高风险 1" : "风险登记里已清空", "risk")
+    + '</div></section>';
+}
+function stat(lab, val, tone, sub, kind){
+  return '<button class="vstat" type="button" data-drill="' + kind + '">'
+    + '<span class="lab">' + lab + '</span>'
+    + '<span class="val ' + tone + '">' + val + '</span>'
+    + '<span class="sub">' + sub + '</span></button>';
+}
+
+/* ================= 本周关注：一张统一清单 ================= */
+function attItems(){
+  var out = [];
+  overdueTasks.forEach(function(t){
+    out.push({sev:t.sev, kind:"逾期", title:t.t, proj:t.p, meta:"逾期 " + t.days + " 天", date:t.due, who:t.who, av:t.av, drill:"overdue"});
+  });
+  pastNodes().slice(0,3).forEach(function(n){
+    out.push({sev:"bad", kind:"交付过期", title:n.name, proj:n.proj, meta:(n.type==="version"?"版本":"里程碑") + " · 过期 " + diffDays(n.date, TODAY) + " 天", date:n.date, who:"", av:"", drill:"due"});
+  });
+  overloaded.slice(0,3).forEach(function(m){
+    out.push({sev:"warn", kind:"超载", title:m.name, proj:m.proj, meta:m.load + "% 容量", date:"", who:m.name, av:m.av, drill:"workload"});
+  });
+  return out;
+}
+function attHTML(){
+  var all = attItems();
+  var counts = {all:overdueTotal + pastNodes().length + overloaded.length, overdue:overdueTotal, due:pastNodes().length, workload:overloaded.length, blocked:blockedTotal, risk:risks.length};
+  var rows = S.filter === "all" ? all : all.filter(function(r){
+    return S.filter === "overdue" ? r.kind === "逾期"
+      : S.filter === "due" ? r.kind === "交付过期"
+      : S.filter === "workload" ? r.kind === "超载"
+      : S.filter === "blocked" ? false : r.kind === "风险";
+  });
+  var shown = rows.slice(0, 8);
+  var chips = [["all","全部",counts.all],["overdue","逾期",counts.overdue],["due","交付过期",counts.due],["workload","超载",counts.workload],["blocked","阻塞",counts.blocked],["risk","风险",counts.risk]];
+  return '<section class="block"><div class="block-h"><b>关注清单</b>'
+    + '<span class="cal">跨项目待办清单，按严重度排序；颜色只表轻重，类型看文字</span>'
+    + '<div class="right att-tools">' + chips.map(function(c){
+        return '<button class="fchip ' + (S.filter===c[0]?"on":"") + '" type="button" data-filter="' + c[0] + '">' + c[1] + ' <em>' + c[2] + '</em></button>';
+      }).join("") + '</div></div>'
+    + (shown.length ? '<div class="att-row att-head"><span>事项</span><span>项目</span><span>轻重</span><span>到期</span><span>负责人</span></div>'
+      + shown.map(function(r){
+        return '<div class="att-row">'
+          + '<div class="att-main"><span class="dot ' + (r.sev==="bad"?"bad":(r.sev==="warn"?"warn":"")) + '"></span>'
+          + '<button class="t" type="button" data-drill="' + r.drill + '">' + r.title + '</button>'
+          + '<span class="kind">' + r.kind + '</span></div>'
+          + '<span class="att-cell muted">' + r.proj + '</span>'
+          + '<span class="att-cell ' + (r.sev==="bad"?"bad":(r.sev==="warn"?"warn":"")) + '">' + r.meta + '</span>'
+          + '<span class="att-cell muted">' + (r.date ? md(D(r.date)) : "—") + '</span>'
+          + '<span class="att-who">' + (r.who ? '<span class="avatar ' + r.av + '">' + r.who.charAt(0) + '</span>' + r.who : '—') + '</span>'
+          + '</div>';
+      }).join("")
+      + '<div class="att-foot"><button class="btn" type="button" data-drill="' + (S.filter==="all"?"overdue":S.filter) + '">查看全部 ' + counts[S.filter] + ' 项</button>'
+      + '<span class="hint">清单只展示前 ' + shown.length + ' 项；点条目直接下钻，不在这里修改</span></div>'
+      : '<div class="att-empty"><b>这一类本周没有需要处理的事项</b>切到「全部」看其余关注项。</div>')
+    + '</section>';
+}
+
+/* ================= 交付时间线 ================= */
+function weeks(){
+  var arr = [];
+  for(var i=0;i<S.span;i++){ var f = addDays(MON, i*7); arr.push({from:f,to:addDays(f,6),idx:i}); }
+  return arr;
+}
+function pctOf(dateStr){
+  var idx = diffDays(ymd(WIN_FROM), dateStr);
+  return Math.max(0, Math.min(100, idx / DAYS * 100));
+}
+function laneRows(list){
+  /* 同一项目内按车道避让：里程碑的标签也占位，按约 15% 宽度计入区间 */
+  var lanes = [];
+  list.forEach(function(it){
+    var placed = false;
+    for(var i=0;i<lanes.length;i++){
+      if(lanes[i] <= it.packA + 0.4){ it.lane = i; lanes[i] = it.packB; placed = true; break; }
+    }
+    if(!placed){ it.lane = lanes.length; lanes.push(it.packB); }
+  });
+  return Math.max(1, lanes.length);
+}
+function tlHTML(){
+  var ws = weeks();
+  var TW = ws.length + HIST_W;                    /* 时间轴含历史带，表头与网格线按 历史周数+N 等分 */
+  var todayPct = 100 * HIST_W / TW;
+  var pastPct = todayPct;
+  /* 表头：历史带 + 周刻度 + 该周交付数 */
+  var cells = '<div class="tl-wk"><b>近 ' + HIST_W + ' 周</b><span>' + md(WIN_FROM) + '–' + md(addDays(MON,-1)) + '</span></div>'
+    + ws.map(function(w){
+    var n = nodes.filter(function(e){ return e.date >= ymd(w.from) && e.date <= ymd(w.to); }).length;
+    return '<div class="tl-wk' + (w.idx===0?" cur":"") + '"><b>' + (w.idx===0?"本周 · 今日 " + md(D(TODAY)):"第 "+(w.idx+1)+" 周") + '</b>'
+      + '<span>' + md(w.from) + '–' + md(w.to) + '</span>' + (n?'<span class="n">' + n + ' 个节点</span>':'') + '</div>';
+  }).join("");
+  var grid = '';
+  for(var i=1;i<TW;i++) grid += '<div style="position:absolute;top:0;bottom:0;left:' + (i/TW*100) + '%;width:1px;background:var(--border)"></div>';
+
+  var body = projects.map(function(p){
+    var mine = nodes.filter(function(n){ return n.pid === p.id && n.date >= ymd(WIN_FROM) && diffDays(ymd(WIN_FROM), n.date) < DAYS; });
+    var items = mine.map(function(n){
+      var a = n.type === "version" ? pctOf(n.start || n.date) : pctOf(n.date);
+      var b = pctOf(n.date);
+      var lo = Math.min(a, b), hi = Math.max(a, b) + (n.type === "version" ? 0.6 : 0);
+      return {n:n, a:lo, b:hi, packA:lo, packB:n.type === "version" ? hi : lo + 15};
+    }).sort(function(x, y){ return x.packA - y.packA; });
+    var lanesN = laneRows(items);
+    var h = 22 + lanesN * 22;
+    var inner = items.map(function(it){
+      var top = 6 + it.lane * 22;
+      var n = it.n;
+      if(n.type === "version"){
+        var over = n.date < TODAY, done = n.pct >= 100;
+        return '<button class="tl-bar ' + (done?"done":(over?"over":"")) + '" type="button" data-node="' + n.name + '"'
+          + ' style="left:' + it.a + '%;width:calc(' + (it.b-it.a) + '% - 2px);top:' + top + 'px" title="' + n.name + ' · ' + n.date + ' · ' + n.pct + '%">'
+          + '<span class="fill" style="width:' + n.pct + '%"></span>' + n.name + ' · ' + n.pct + '%</button>';
+      }
+      return '<button class="tl-ms ' + (n.key?"key ":"") + (n.date<TODAY?"over":"") + '" type="button" data-node="' + n.name + '"'
+        + ' style="left:' + it.a + '%;top:' + (top+2) + 'px" title="' + n.name + ' · ' + n.date + (n.key?" · 关键里程碑":"") + '">'
+        + '<span class="dm"></span><span class="lb">' + n.name + '</span></button>';
+    }).join("");
+    return {h:h, html:'<div class="tl-row" style="height:' + h + 'px">' + inner + '</div>', name:
+      '<div class="tl-nrow" style="height:' + h + 'px"><button class="nm" type="button" data-proj="' + p.id + '">' + p.name + '</button>'
+      + '<span class="dot ' + (p.health==="red"?"bad":(p.health==="warning"?"warn":"")) + '"></span></div>'};
+  });
+  return '<section class="block"><div class="block-h"><b>交付时间线</b>'
+    + '<span class="cal">' + (S.span===8?"未来 8 周":"未来 " + S.span + " 周") + ' · 含近 ' + HIST_W + ' 周历史 · 共 ' + nodes.length + ' 个交付节点</span>'
+    + '<div class="right">'
+    + '<div class="seg"><button type="button" data-rm="timeline" class="' + (S.rmView==="timeline"?"on":"") + '">时间轴</button>'
+    + '<button type="button" data-rm="weeks" class="' + (S.rmView==="weeks"?"on":"") + '">周列</button></div>'
+    + '<div class="seg"><button type="button" data-span="8" class="' + (S.span===8?"on":"") + '">8 周</button>'
+    + '<button type="button" data-span="12" class="' + (S.span===12?"on":"") + '">12 周</button></div>'
+    + '<button class="switch" type="button" aria-checked="false" id="btnKey"><i></i>只看关键节点</button>'
+    + '</div></div>'
+    + (S.rmView === "weeks" ? weeksHTML(ws) :
+      '<div class="tl"><div class="tl-names"><div class="hd">项目（' + projects.length + '）</div>'
+      + body.map(function(b){ return b.name; }).join("") + '</div>'
+      + '<div class="tl-plot"><div class="tl-inner" style="width:' + (TW*112) + 'px">'
+      + '<div class="tl-head">' + cells + '</div>'
+      + '<div class="tl-body"><div class="tl-grid">' + grid + '</div>'
+      + '<div class="tl-past" style="width:' + pastPct + '%"></div>'
+      + '<div class="tl-today" style="left:' + todayPct + '%"></div>'
+      + body.map(function(b){ return b.html; }).join("")
+      + '</div></div></div></div>'
+      + '<div class="tl-legend"><span><i></i>版本（条长按工期，填充为完成度）</span>'
+      + '<span class="l-ms"><i></i>里程碑（菱形，实心=关键）</span>'
+      + '<span class="l-over"><i></i>目标日已过未交付</span>'
+      + '<span class="l-done"><i></i>已发布</span>'
+      + '<span class="muted" style="margin-left:auto">灰底为近 ' + HIST_W + ' 周历史，蓝线为今日</span></div>')
+    + '</section>';
+}
+function weeksHTML(ws){
+  var show = ws.slice(0,8);
+  var item = function(e){
+    return '<button class="wk-item" type="button" data-node="' + e.name + '"><span class="dot ' + (e.date<TODAY?"bad":(e.key?"warn":"idle")) + '"></span>'
+      + '<span class="tt">' + e.name + '</span><span class="pj">' + md(D(e.date)) + '</span></button>';
+  };
+  var past = pastNodes();
+  var cols = '<div class="wk-col is-past"><div class="wk-h"><b>已过期</b><span>' + past.length + ' 个节点未发布</span></div>'
+    + past.slice(0,4).map(item).join("")
+    + (past.length > 4 ? '<button class="wk-more" type="button" data-drill="due">还有 ' + (past.length - 4) + ' 个</button>' : '')
+    + '</div>';
+  return '<div class="wk-grid">' + cols + show.map(function(w){
+    var list = nodes.filter(function(e){ return e.date >= ymd(w.from) && e.date <= ymd(w.to); });
+    return '<div class="wk-col' + (w.idx===0?" cur":"") + '"><div class="wk-h"><b>' + (w.idx===0?"本周":"第 "+(w.idx+1)+" 周") + '</b><span>' + md(w.from) + '–' + md(w.to) + '</span></div>'
+      + (list.length ? list.map(item).join("") : '<div class="wk-none">—</div>')
+      + '</div>';
+  }).join("") + '</div>';
+}
+
+/* ================= 项目区 ================= */
+function pjCard(p){
+  var tone = p.health === "red" ? "bad" : (p.health === "warning" ? "warn" : (p.pct >= 100 ? "done" : ""));
+  return '<article class="pj-card"><div class="pj-h"><button class="nm" type="button" data-proj="' + p.id + '">' + p.name + '</button>'
+    + '<span class="dot ' + tone + '" title="' + (p.health==="red"?"需关注：逾期与停滞叠加":(p.health==="warning"?"需关注":"正常")) + '"></span>'
+    + '<span class="owner">' + p.owner + '</span></div>'
+    + '<div class="pj-mid"><span class="ring ' + tone + '" style="--p:' + p.pct + '"><b>' + p.pct + '%</b></span>'
+    + '<div style="min-width:0"><div class="pj-stats">'
+    + '<button type="button" data-proj-metric="overdue" class="over">逾期 <b>' + p.overdue + '</b></button>'
+    + '<button type="button" data-proj-metric="doing">进行中 <b>' + p.doing + '</b></button>'
+    + '<button type="button" data-proj-metric="backlog">待处理 <b>' + p.backlog + '</b></button>'
+    + '<button type="button" data-proj-metric="done">完成 <b>' + p.done + '</b></button>'
+    + '</div><div class="muted" style="font-size:11px;margin-top:3px">' + (p.stagnant >= 7 ? "连续 " + p.stagnant + " 天无完成" : "近 " + p.stagnant + " 天有完成") + ' · 共 ' + p.total + ' 项</div></div></div></article>';
+}
+function pjHTML(){
+  var head = '<section class="block"><div class="pf-bar">'
+    + '<select class="sel"><option>全部项目集</option><option>技术平台项目</option></select>'
+    + '<div class="seg"><button type="button" class="' + (!S.mineOnly?"on":"") + '" data-mine="all">全部可见</button><button type="button" class="' + (S.mineOnly?"on":"") + '" data-mine="mine">我负责的</button></div>'
+    + '<div class="seg"><button type="button" class="' + (S.projMode==="card"?"on":"") + '" data-pmode="card">卡片</button><button type="button" class="' + (S.projMode==="table"?"on":"") + '" data-pmode="table">列表</button></div>'
+    + (S.projMode==="table" ? '<button class="btn sm" type="button">显示字段</button>' : '')
+    + '<span class="spacer"></span>'
+    + '<span class="note"><span class="dot" style="display:inline-block;vertical-align:-1px"></span> 正常 · <span class="dot warn" style="display:inline-block;vertical-align:-1px"></span> 需关注 · <span class="dot bad" style="display:inline-block;vertical-align:-1px"></span> 逾期与停滞叠加</span>'
+    + '</div>';
+  if(S.projMode === "table"){
+    return head + '<div class="tbl-wrap"><table class="pj"><thead><tr>'
+      + '<th>项目</th><th>健康度</th><th class="n">完成率</th><th class="n">逾期</th><th class="n">进行中</th><th class="n">待处理</th><th class="n">完成</th><th class="n">近 7 天工时</th><th>负责人</th></tr></thead><tbody>'
+      + sets.map(function(s){
+          var rows = projects.filter(function(p){ return p.setId === s.id; });
+          var od = rows.reduce(function(a,p){ return a + p.overdue; }, 0);
+          return '<tr class="band"><td>' + s.name + ' · ' + rows.length + ' 个项目</td><td></td><td class="n">' + Math.round(rows.reduce(function(a,p){return a+p.pct;},0)/rows.length) + '%</td><td class="n">' + od + '</td><td colspan="5"></td></tr>'
+            + rows.map(function(p){
+                return '<tr><td><button class="lnk" type="button" data-proj="' + p.id + '">' + p.name + '</button></td>'
+                  + '<td><span class="chip ' + (p.health==="red"?"bad":(p.health==="warning"?"warn":"ok")) + '">' + (p.health==="red"?"需关注":(p.health==="warning"?"需关注":"正常")) + '</span></td>'
+                  + '<td class="n"><span class="bar" style="width:72px;display:inline-block;vertical-align:middle;margin-right:6px"><i class="' + (p.health==="red"?"bad":(p.health==="warning"?"warn":"")) + '" style="width:' + p.pct + '%"></i></span>' + p.pct + '%</td>'
+                  + '<td class="n' + (p.overdue?" bad":"") + '">' + p.overdue + '</td><td class="n">' + p.doing + '</td><td class="n">' + p.backlog + '</td><td class="n">' + p.done + '</td><td class="n">0.0h</td><td>' + p.owner + '</td></tr>';
+              }).join("");
+        }).join("")
+      + '</tbody></table></div></section>';
+  }
+  return head + '<div class="pj-grid">'
+    + sets.map(function(s){
+        var rows = projects.filter(function(p){ return p.setId === s.id; });
+        return '<div class="pj-set"><span class="ic">' + ICON.folder + '</span><b>' + s.name + '</b><span class="m">' + rows.length + ' 个项目 · '
+          + rows.reduce(function(a,p){ return a+p.total; },0) + ' 工作项 · ' + rows.reduce(function(a,p){ return a+p.overdue; },0) + ' 逾期</span></div>'
+          + rows.map(pjCard).join("");
+      }).join("")
+    + '</div></section>';
+}
+
+/* ================= 设计说明（评审用） ================= */
+function notesHTML(){
+  return '<details class="notes block"><summary>设计说明：这一版改了什么、为什么</summary><div class="nb">'
+    + '<h4>1. 现状的 7 个样式问题（对照 docs/UI设计理念.md）</h4><table><tr><th>问题</th><th>现状表现</th><th>违反的约定</th><th>本版做法</th></tr>'
+    + '<tr><td>卡内套卡、白面三层</td><td>「本周关注」面板里再放 5 张带边框卡片，路线图面板里再放带边框节点卡</td><td>三层结构恒定、分组靠间距与标题、卡片不套卡片</td><td>每个区块只有一层白面，区块内部用列表行 + 分组带</td></tr>'
+    + '<tr><td>彩色边框当状态</td><td>关注卡左侧 3px 红/橙内阴影、路线图逾期卡整圈红边、关键节点橙边</td><td>不用大色块/边框表达状态，一色一语义</td><td>状态只用 8px 圆点与浅底徽标；类型靠文字与形状（条 / 菱形）区分</td></tr>'
+    + '<tr><td>字号失控</td><td>同屏 9 个 22px 大数字，另有 9.5 / 10.5px 小字</td><td>字号只用 11/12/13/14/16/20，展示档 22px 稀缺使用</td><td>结论条内联指标降到 16px，全页最小 11px</td></tr>'
+    + '<tr><td>数字重复</td><td>顶部「逾期任务 105」与关注卡「逾期工作项 105」同屏两次</td><td>一屏一焦点</td><td>数字只在结论条出现一次，关注区只列事项</td></tr>'
+    + '<tr><td>术语撞车</td><td>副标题「7 处风险」= 7 个项目非绿；关注卡「未关闭风险 0」= 风险登记 0 条</td><td>一个词只表达一个含义</td><td>项目侧统一叫「需关注」，风险登记才叫「风险」</td></tr>'
+    + '<tr><td>空周占列</td><td>路线图 8 列里 4 列只有「—」，右侧一半是空白</td><td>列宽按内容分配</td><td>换成时间轴：项目作行、节点按日期落位，空档自然收缩</td></tr>'
+    + '<tr><td>入口无点击感</td><td>「去成员负载看是谁」「打开风险登记」是透明纯文字</td><td>可点击入口分档：跳转类给实线</td><td>统一降为实线小按钮，工具条类才留 ghost</td></tr></table>'
+    + '<h4>2. 口径修正（原型里的数字已按修正后算法）</h4>'
+    + '<table><tr><th>字段</th><th>原口径</th><th>问题</th><th>建议</th></tr>'
+    + '<tr><td>本周完成 / 团队工时</td><td>本周一 → 下周一</td><td>周一当天恒为 0，「0 项 ↓38 项」自相矛盾</td><td>改「近 7 天」滚动窗口，并给上周同期对照</td></tr>'
+    + '<tr><td>超载成员 9</td><td>各项目 overloadedMembers 求和</td><td>同一人在 2 个项目超载被计 2 次，7 个项目却出 9 人</td><td>按成员去重计数，明细列到人</td></tr>'
+    + '<tr><td>7 天内到期 12</td><td>未来 7 天 + 已逾期节点合并</td><td>其中 10 个是过去的，标题与内容不符</td><td>拆成「7 天内交付 2」与「已过期节点 10」两说</td></tr>'
+    + '<tr><td>最早 11-28</td><td>取列表首条 dueDate</td><td>portfolio 接口的 tasks 未按截止日排序，同屏就列出了 11-25 的项</td><td>取 min(dueDate)，或后端按逾期天数排序</td></tr>'
+    + '<tr><td>逾期 105</td><td>只给绝对数</td><td>看不出轻重</td><td>补「占未完成 31%」</td></tr></table>'
+    + '<h4>3. 借鉴的业界做法</h4>'
+    + '<table><tr><th>区块</th><th>参考</th><th>取用</th></tr>'
+    + '<tr><td>结论条</td><td>Linear dashboards / GitHub Projects insights</td><td>一句话结论 + 内联指标条，不做卡片墙</td></tr>'
+    + '<tr><td>本周关注</td><td>Linear Triage / Height Pulse</td><td>单一清单按严重度排序 + 类型筛选片，行高统一</td></tr>'
+    + '<tr><td>交付时间线</td><td>Jira Plans / Notion Timeline</td><td>项目作行、版本作横条、里程碑作菱形，带历史带与今日线；周列视图保留作对比</td></tr>'
+    + '<tr><td>项目健康</td><td>Asana Portfolio</td><td>名称右侧圆点 + 完成率，排序即风险优先级</td></tr></table>'
+    + '<p class="muted">未落地项：项目卡片区保留现有环形进度（与项目列表同款），只去掉投影与嵌套；周列视图作为备选保留在同一区块内切换，便于对比。</p>'
+    + '</div></details>';
+}
+
+/* ================= 渲染 ================= */
+function skeletonHTML(){
+  return '<section class="block" style="padding:16px"><div class="skel" style="height:64px"></div>'
+    + '<div class="skel" style="height:20px;width:52%;margin-top:12px"></div></section>'
+    + '<section class="block" style="padding:16px"><div class="skel" style="height:18px;width:120px"></div>'
+    + [0,1,2,3,4].map(function(){ return '<div class="skel" style="height:44px;margin-top:10px"></div>'; }).join("") + '</section>';
+}
+function emptyHTML(){
+  return '<section class="verdict calm"><div class="v-say"><span style="color:var(--primary-fg);flex:0 0 auto;margin-top:2px">' + ICON.leaf + '</span><div>这个空间还没有项目。<b>先建第一个项目</b>，概览会在有工作项后自动给出逾期、超载与交付节点的关注清单。</div></div></section>'
+    + '<section class="block"><div class="att-empty"><b>暂无关注事项</b>创建项目并归入工作项后，这里会列出逾期、阻塞、超载与临期交付。</div></section>';
+}
+function errorHTML(){
+  return '<section class="block"><div class="att-empty"><b>概览数据加载失败</b>组合统计接口没有响应，项目卡片与路线图暂不可用。'
+    + '<div style="margin-top:12px"><button class="btn" type="button" id="retry">重试</button></div></div></section>';
+}
+function render(){
+  DAYS = (HIST_W + S.span) * 7;
+  document.documentElement.setAttribute("data-theme", S.theme);
+  document.getElementById("demoState").value = S.state;
+  document.getElementById("btnTheme").textContent = S.theme === "light" ? "深色" : "浅色";
+  var sub = document.getElementById("tbSub");
+  var due7 = dueSoonNodes().length;
+  sub.textContent = projects.length + " 个项目 · " + projects.filter(function(p){ return p.health !== "green"; }).length + " 个需关注"
+    + " · " + nodes.length + " 个交付节点（已过期 " + pastNodes().length + " · 7 天内 " + due7 + "） · 数据截至 " + md(D(TODAY));
+  var c = document.getElementById("content");
+  if(S.state === "loading"){ c.innerHTML = skeletonHTML(); return; }
+  if(S.state === "empty"){ c.innerHTML = emptyHTML(); return; }
+  if(S.state === "error"){ c.innerHTML = errorHTML(); return; }
+  c.innerHTML = verdictHTML() + attHTML() + tlHTML() + pjHTML() + notesHTML();
+  var k = document.getElementById("btnKey");
+  if(k) k.addEventListener("click", function(){
+    var on = k.getAttribute("aria-checked") === "true";
+    k.setAttribute("aria-checked", String(!on));
+    toast(!on ? "已按关键节点过滤（原型演示）" : "已显示全部节点（原型演示）");
+  });
+}
+
+/* ================= 交互 ================= */
+var toastEl = document.getElementById("toast"), toastTimer;
+function toast(msg){
+  toastEl.textContent = msg; toastEl.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ toastEl.classList.remove("on"); }, 1800);
+}
+function openDrawer(title, sub, bodyHTML){
+  document.getElementById("drTitle").textContent = title;
+  document.getElementById("drSub").textContent = sub;
+  document.getElementById("drBody").innerHTML = bodyHTML;
+  document.getElementById("app").classList.add("open");
+  document.getElementById("drawer").setAttribute("aria-hidden","false");
+}
+function closeDrawer(){ document.getElementById("app").classList.remove("open"); document.getElementById("drawer").setAttribute("aria-hidden","true"); }
+document.getElementById("drClose").addEventListener("click", closeDrawer);
+document.getElementById("scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", function(e){ if(e.key === "Escape") closeDrawer(); });
+
+document.getElementById("content").addEventListener("click", function(e){
+  var f = e.target.closest("[data-filter]"); if(f){ S.filter = f.dataset.filter; render(); return; }
+  var rm = e.target.closest("[data-rm]"); if(rm){ S.rmView = rm.dataset.rm; render(); return; }
+  var sp = e.target.closest("[data-span]"); if(sp){ S.span = +sp.dataset.span; render(); return; }
+  var pm = e.target.closest("[data-pmode]"); if(pm){ S.projMode = pm.dataset.pmode; render(); return; }
+  var mn = e.target.closest("[data-mine]"); if(mn){ S.mineOnly = mn.dataset.mine === "mine"; render(); return; }
+  var d = e.target.closest("[data-drill]");
+  if(d){
+    var kind = d.dataset.drill;
+    var map = {projects:"进行中项目", overdue:"逾期任务", weekDone:"近 7 天完成", hours:"近 7 天工时", blocked:"被阻塞", due:"7 天内交付", risk:"未关闭风险", workload:"超载成员"};
+    if(kind === "workload"){ toast("跳转「成员负载」页（原型占位）"); return; }
+    if(kind === "risk"){ toast("跳转「风险登记」页（原型占位）"); return; }
+    var rows = kind === "overdue" ? overdueTasks.map(function(t){ return [t.t, t.p, t.due, "逾期 " + t.days + " 天", t.who]; })
+      : kind === "due" ? nodes.filter(function(n){ return n.date >= TODAY; }).slice(0,6).map(function(n){ return [n.name, n.proj, n.date, n.type==="version"?"版本":"里程碑", "—"]; })
+      : overdueTasks.slice(0,4).map(function(t){ return [t.t, t.p, t.due, "—", t.who]; });
+    openDrawer(map[kind] || kind, "共 " + (kind === "overdue" ? overdueTotal : rows.length) + " 项 · 按严重度排序（原型只演示第一页）",
+      '<div class="tbl-wrap"><table class="pj"><thead><tr><th>名称</th><th>项目</th><th>截止</th><th>口径</th><th>负责人</th></tr></thead><tbody>'
+      + rows.map(function(r){ return '<tr><td>' + r[0] + '</td><td class="muted">' + r[1] + '</td><td class="mono">' + r[2] + '</td><td>' + r[3] + '</td><td>' + r[4] + '</td></tr>'; }).join("")
+      + '</tbody></table></div>');
+    return;
+  }
+  var node = e.target.closest("[data-node]");
+  if(node){
+    var n = nodes.filter(function(x){ return x.name === node.dataset.node; })[0] || {};
+    openDrawer(n.name || "交付节点", (n.proj || "") + " · 目标 " + (n.date || "") + (n.key ? " · 关键里程碑" : ""),
+      '<div style="padding:16px"><span class="chip ' + (n.date < TODAY ? "bad" : "pri") + '">' + (n.date < TODAY ? "目标日已过" : "待交付") + '</span> '
+      + '<span class="chip gray">' + (n.type === "version" ? "版本" : "里程碑") + '</span>'
+      + '<p class="muted" style="margin-top:12px">版本详情 / 里程碑详情抽屉（与现有一致），此处不重复设计。</p></div>');
+    return;
+  }
+  var pj = e.target.closest("[data-proj]"); if(pj){ toast("下钻项目驾驶舱（原型占位）"); return; }
+  var pm2 = e.target.closest("[data-proj-metric]"); if(pm2){ toast("打开该项目「" + pm2.dataset.projMetric + "」工作项清单（原型占位）"); return; }
+  if(e.target.closest("#retry")){ S.state = "ok"; render(); }
+});
+document.getElementById("demoState").addEventListener("change", function(e){ S.state = e.target.value; render(); });
+document.getElementById("btnTheme").addEventListener("click", function(){ S.theme = S.theme === "light" ? "dark" : "light"; render(); });
+/* 点验用：?theme=dark&rm=weeks&span=12&mode=table&state=empty */
+(function(){
+  var Q = new URLSearchParams(location.search);
+  if(Q.get("theme")) S.theme = Q.get("theme");
+  if(Q.get("rm")) S.rmView = Q.get("rm");
+  if(Q.get("mode")) S.projMode = Q.get("mode");
+  if(Q.get("state")) S.state = Q.get("state");
+  if(Q.get("span")) S.span = +Q.get("span");
+})();
+render();
+</script>
+</body>
+</html>

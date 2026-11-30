@@ -32,7 +32,7 @@ var DEFS = {
     mode: "card",
     modes: ["card", "table"],
     required: "name",
-    labels: { name:"项目", status:"状态", health:"健康度", total:"总工作项", backlog:"待处理", doing:"进行中", done:"已完成", overdue:"逾期", blocked:"阻塞", progress:"完成率", weekCompleted:"本周完成", weekWorkMinutes:"本周工时", members:"成员" },
+    labels: { name:"项目", status:"状态", health:"健康度", total:"总工作项", backlog:"待处理", doing:"进行中", done:"已完成", overdue:"逾期", blocked:"阻塞", progress:"完成率", weekCompleted:"近 7 天完成", weekWorkMinutes:"近 7 天工时", members:"成员" },
     defaults: ["name","status","health","total","backlog","doing","done","overdue","progress"]
   },
   "project-view": {

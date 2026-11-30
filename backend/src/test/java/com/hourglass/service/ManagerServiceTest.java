@@ -585,6 +585,37 @@ class ManagerServiceTest {
     }
 
     @Test
+    void portfolioSplitsRollingWeekFromPreviousSevenDays() {
+        Requirement requirement = requirement("R1", "项目一");
+        Task thisWeek = openTask("T1", "R1", Consts.COL_DONE, 600);
+        thisWeek.setCompletedAt(TODAY.minusDays(1).atStartOfDay());
+        Task lastWeek = openTask("T2", "R1", Consts.COL_DONE, 600);
+        lastWeek.setCompletedAt(TODAY.minusDays(8).atStartOfDay());
+        Task tooOld = openTask("T3", "R1", Consts.COL_DONE, 600);
+        tooOld.setCompletedAt(TODAY.minusDays(20).atStartOfDay());
+
+        TimeLog nowLog = timeLog("U1", "T1", TODAY.atTime(9, 0), 60);
+        TimeLog prevLog = timeLog("U1", "T2", TODAY.minusDays(8).atTime(9, 0), 30);
+        TimeLog oldLog = timeLog("U1", "T3", TODAY.minusDays(20).atTime(9, 0), 500);
+        ManagerService service = service(Arrays.asList(thisWeek, lastWeek, tooOld),
+                Collections.singletonList(requirement), Collections.<TimeAgg>emptyList(),
+                Arrays.asList(nowLog, prevLog, oldLog), Collections.<WorkspaceMember>emptyList());
+
+        Map<String, Object> portfolio = service.portfolio(WORKSPACE, VIEWER);
+        Map<String, Object> kpis = castMap(portfolio.get("kpis"));
+        assertEquals(TODAY.minusDays(6), kpis.get("weekFrom"));
+        assertEquals(TODAY, kpis.get("weekTo"));
+        assertEquals(1, kpis.get("weekCompleted"), "近 7 天完成只算滚动窗口内");
+        assertEquals(1, kpis.get("weekCompletedPrev"), "前 7 天单独统计，供结论条对比");
+        assertEquals(60, kpis.get("weekWorkMinutes"));
+        assertEquals(30, kpis.get("weekWorkMinutesPrev"), "前 7 天计时不能混进本周工时");
+        Map<String, Object> byTask = castMap(portfolio.get("weekWorkByTask"));
+        assertEquals(60, byTask.get("T1"));
+        assertFalse(byTask.containsKey("T2"), "前 7 天的计时只进对比值，不进本周明细");
+        assertFalse(byTask.containsKey("T3"));
+    }
+
+    @Test
     void workloadRangeSumsOnlyInsideRangeAndScalesCapacityByWorkdays() {
         Requirement requirement = requirement("R1", "项目一");
         Task task = openTask("T1", "R1", Consts.COL_DOING, 700);
