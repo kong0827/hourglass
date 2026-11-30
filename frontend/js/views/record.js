@@ -11,18 +11,19 @@ import {
   fmtReleaseTime, planStatusName, releaseEnvironmentName,
   releasePlanNoText, releaseNoText, taskVersionIds
 } from "../lib/format.js";
+import { loadProjectMembers } from "../lib/member-labels.js";
 
 var host = null, seq = 0;
 var ver = null, reqId = "", versionId = "";
 var plans = [], records = [], tasks = [], members = [];
 var from = "";
-var busy = false, errorMsg = "";
+var busy = false, errorMsg = "", errorInfo = null;
 var form = blankForm();
 
 function blankForm(){
   return {
     planId:"", environment:"production", result:"success", occurredAt:"", executorUserId:"",
-    artifactRef:"manual", failureReason:"", deviationReason:"", relatedReleaseId:""
+    artifactRef:"manual", artifactDigest:"", failureReason:"", deviationReason:"", relatedReleaseId:""
   };
 }
 function pad(n){ return (n < 10 ? "0" : "") + n; }
@@ -73,6 +74,19 @@ function leave(){
   catch(e){ window.location.hash = versionHash(); }
   showView("version");
 }
+/* 同一版本已有成功生产事件时，重新部署只能到发布工作台走「重部署」 */
+function openWorkbench(){
+  import("./release.js").then(function(m){
+    m.openReleasePage({ id: versionId, reqId: reqId, tab: "actual" });
+  }).catch(function(ex){ toast(ex && ex.message || "打不开发布工作台", "bad"); });
+}
+/* 换产物只能另起版本：落到当前项目的版本列表并预开新建弹窗 */
+function openNewVersion(){
+  if(reqId) rt.phaseReqId = reqId;
+  try{ history.pushState(null, "", "#/phase?new=1"); }
+  catch(e){ window.location.hash = "#/phase?new=1"; }
+  showView("phase");
+}
 function planDisplayName(p){
   var custom = String(p.name || "").trim();
   if(custom) return custom;
@@ -109,6 +123,38 @@ function rollbackCandidates(){
     return ids.every(function(id){ return tids.indexOf(id) !== -1; });
   });
 }
+/* 与后端 409 同口径：该版本已有的生产成功事件（按发生时间倒序，取最近一条） */
+function priorProdEvent(){
+  return records.filter(function(r){
+    return r.result === "success" && r.environment === "production" && r.operation !== "rollback";
+  })[0] || null;
+}
+/* 生产且非回滚时，制品必须与已有成功事件一致；回滚不受制品更换限制 */
+function artifactLocked(){
+  return form.environment === "production" && form.result !== "rollback" && !!priorProdEvent();
+}
+function relatedRecord(){
+  return records.filter(function(r){ return r.id === form.relatedReleaseId; })[0] || null;
+}
+/* 回滚 / 重部署的制品必须等于被引用事件，这里直接沿用，省得手抄 64 位 SHA */
+function adoptArtifact(ref){
+  if(!ref) return;
+  form.artifactRef = ref.artifactRef || form.artifactRef;
+  form.artifactDigest = ref.artifactDigest || "";
+}
+function requestTargets(){
+  var plan = selectedPlan();
+  return plan && (plan.targetKeys || []).length ? plan.targetKeys.slice() : ["手动记录"];
+}
+/* 同一计划、同一产物、同一目标的重复「部署」不是新事实，与后端 409 同口径先在页面上拦下 */
+function priorDuplicate(){
+  if(!artifactLocked()) return null;
+  var plan = selectedPlan(), p = priorProdEvent();
+  if(!p || String(p.planId || "") !== (plan ? plan.id : "")) return null;
+  var prev = p.targetKeys || [], targets = requestTargets();
+  if(prev.length !== targets.length || prev.some(function(k){ return targets.indexOf(k) === -1; })) return null;
+  return p;
+}
 function preferredPlanId(routePlanId){
   var usable = plans.filter(function(p){ return p.status !== "completed" && p.status !== "canceled"; });
   if(routePlanId && usable.some(function(p){ return p.id === routePlanId; })) return routePlanId;
@@ -120,6 +166,7 @@ function syncRelated(auto){
   if(auto || !list.some(function(r){ return r.id === form.relatedReleaseId; })){
     form.relatedReleaseId = list.length ? list[0].id : "";
   }
+  if(form.result === "rollback") adoptArtifact(relatedRecord());
 }
 
 /* ==================== 数据 ==================== */
@@ -155,7 +202,9 @@ function load(route){
     var plan = selectedPlan();
     form.environment = (plan && plan.environment) || "production";
     form.occurredAt = localMinute();
-    form.executorUserId = (plan && plan.ownerUserId) || (rt.currentUser && rt.currentUser.id) || (members[0] && members[0].id) || "";
+    form.executorUserId = executorDefault(plan);
+    var prior = priorProdEvent();
+    if(prior && form.environment === "production"){ form.artifactRef = prior.artifactRef || form.artifactRef; form.artifactDigest = prior.artifactDigest || ""; }
     syncRelated(true);
     render();
   }).catch(function(ex){
@@ -170,12 +219,16 @@ function resolveReq(){
     return hit ? hit.reqId : "";
   }).catch(function(){ return ""; });
 }
+/* 执行人候选只取本项目花名册：发布记录属于项目，工作区其它项目的人不应出现在这里 */
 function loadMembers(){
   var wsId = rt.currentWs && rt.currentWs.id;
-  if(!wsId) return Promise.resolve([]);
-  return API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").then(function(rows){
-    return (rows || []).map(function(m){ return { id:m.userId || m.id, name:m.name || m.userId }; });
+  if(!wsId || !reqId) return Promise.resolve([]);
+  return loadProjectMembers(wsId, reqId).then(function(data){
+    return ((data && data.members) || []).map(memberEntry);
   }).catch(function(){ return []; });
+}
+function memberEntry(m){
+  return { id:m.userId || m.id, name:m.displayName || m.username || m.userId || m.id };
 }
 
 /* ==================== 渲染 ==================== */
@@ -204,11 +257,18 @@ function resultCardsHTML(){
     return '<button type="button" class="rc' + (form.result === r[0] ? " on" : "") + '" data-rec-result-val="' + r[0] + '" aria-pressed="' + (form.result === r[0] ? "true" : "false") + '">' + r[1] + '</button>';
   }).join("");
 }
+/* 默认执行人：计划执行人 → 当前用户 → 花名册第一位，且只在本项目候选内取 */
+function executorDefault(plan){
+  var owner = plan && plan.ownerUserId;
+  if(owner && members.some(function(m){ return m.id === owner; })) return owner;
+  var me = rt.currentUser && rt.currentUser.id;
+  if(me) return me;
+  return (members[0] && members[0].id) || "";
+}
 function ownerOptionsHTML(){
   var list = members.slice();
-  var mine = rt.currentUser && rt.currentUser.id;
-  if(mine && !list.some(function(m){ return m.id === mine; })) list.unshift({ id:mine, name:(rt.currentUser.name || mine) });
-  if(!list.length && form.executorUserId) list.push({ id:form.executorUserId, name:form.executorUserId });
+  var me = rt.currentUser;
+  if(me && me.id && !list.some(function(m){ return m.id === me.id; })) list.unshift({ id:me.id, name:me.displayName || me.username || me.id });
   return list.map(function(m){
     return '<option value="' + esc(m.id) + '"' + (form.executorUserId === m.id ? " selected" : "") + '>' + esc(m.name) + '</option>';
   }).join("");
@@ -290,6 +350,19 @@ function affectsHTML(){
     return '<div class="record-affect"><span>' + esc(row[0]) + '</span><b>' + esc(row[1]) + '</b></div>';
   }).join("");
 }
+/* 已有成功生产事件时把事实摆出来：制品预填并锁定，换产物与重新部署各有出口 */
+function priorHTML(){
+  var p = priorProdEvent();
+  if(!p) return "";
+  var no = releaseNoText(p.releaseNo) || ("#" + p.id);
+  var sha = p.artifactDigest ? " · SHA256 " + p.artifactDigest.slice(0, 12) + "…" : "";
+  return iconText("info")
+    + '<div class="record-prior-tx"><b>已有生产成功记录 ' + esc(no) + ' · 制品 ' + esc(p.artifactRef || "未记录") + '</b>'
+    + '<span>' + esc(fmtReleaseTime(p.occurredAt).slice(5, 16) + sha)
+    + '。同一版本的产物不可更换：本次沿用该产物；重新部署请用「重部署」，换产物请新建后续版本。</span></div>'
+    + '<button class="btn sm primary" type="button" data-rec-workbench>去发布工作台重部署</button>'
+    + '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
+}
 function render(){
   var lock = canPublish() ? ""
     : '<div class="record-lock">' + iconText("alert") + '当前身份只能查看发布事实；记录发布需空间主 / 管理员或项目负责人。</div>';
@@ -299,7 +372,8 @@ function render(){
     + '<section class="panel record-card">'
     + '<div class="panel-head"><h3>记录发布</h3><span class="meta-right">' + esc(ver.name) + ' · ' + esc(releaseEnvironmentName(form.environment)) + '</span></div>'
     + lock
-    + '<div id="recError" class="record-error"' + (errorMsg ? "" : " hidden") + ' role="alert">' + esc(errorMsg) + '</div>'
+    + '<div id="recPrior" class="record-prior"' + (artifactLocked() ? "" : " hidden") + '>' + priorHTML() + '</div>'
+    + '<div id="recError" class="record-error"' + (errorMsg ? "" : " hidden") + ' role="alert">' + errorHTML() + '</div>'
     + '<div class="record-body">'
     /* ① 计划 */
     + '<section class="record-sec"><div class="record-sec-h"><span class="record-no">1</span><div><b>这次发布关联哪个计划？</b>'
@@ -319,7 +393,8 @@ function render(){
     + '<label class="record-fld"><span>执行人<i class="req">*</i></span>'
     + '<select data-rec-owner aria-label="实际执行人">' + ownerOptionsHTML() + '</select></label>'
     + '<label class="record-fld"><span>制品 / SHA</span>'
-    + '<input type="text" data-rec-artifact value="' + esc(form.artifactRef) + '" placeholder="例：build-486 或 9f3e2c1；手动记录可填 manual" maxlength="500" aria-label="制品标识"></label>'
+    + '<input type="text" data-rec-artifact value="' + esc(form.artifactRef) + '" placeholder="例：build-486 或 9f3e2c1；手动记录可填 manual" maxlength="500" aria-label="制品标识"'
+    + (artifactLocked() ? ' readonly aria-readonly="true" class="is-locked"' : "") + '></label>'
     + '</div>'
     + '<label class="record-fld" id="recFailWrap"' + (form.result === "failed" ? "" : " hidden") + '><span>失败原因<i class="req">*</i></span>'
     + '<textarea rows="2" data-rec-failure placeholder="例：数据库迁移脚本超时">' + esc(form.failureReason) + '</textarea></label>'
@@ -352,7 +427,8 @@ function render(){
   wire();
 }
 function iconText(name){
-  /* 轻量内嵌图标：只用于权限提示，不引入额外依赖 */
+  /* 轻量内嵌图标：只用于权限与既成事实提示，不引入额外依赖 */
+  if(name === "info") return '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v4M8 4.8v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   if(name !== "alert") return "";
   return '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8v3.8M8 11.1v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
 }
@@ -378,6 +454,7 @@ function paintEnv(){
   });
   var meta = host.querySelector(".record-card .panel-head .meta-right");
   if(meta) meta.textContent = ver.name + " · " + releaseEnvironmentName(form.environment);
+  paintArtifact();
 }
 function paintResult(){
   host.querySelectorAll("[data-rec-result-val]").forEach(function(b){
@@ -393,6 +470,24 @@ function paintResult(){
     var sel = host.querySelector("[data-rec-related]");
     if(sel) sel.innerHTML = relatedOptionsHTML();
   }
+  paintArtifact();
+}
+/* 制品锁定随「环境 / 结果」变化：生产非回滚沿用已成功事件的制品并置灰，其它环境恢复可编辑 */
+function paintArtifact(){
+  var input = host.querySelector("[data-rec-artifact]");
+  if(input){
+    if(artifactLocked()) adoptArtifact(priorProdEvent());
+    else if(form.result === "rollback") adoptArtifact(relatedRecord());
+    if(input.value !== form.artifactRef) input.value = form.artifactRef;
+    input.readOnly = artifactLocked();
+    input.setAttribute("aria-readonly", input.readOnly ? "true" : "false");
+    input.classList.toggle("is-locked", input.readOnly);
+  }
+  var box = host.querySelector("#recPrior");
+  if(box){
+    box.hidden = !artifactLocked();
+    box.innerHTML = box.hidden ? "" : priorHTML();
+  }
 }
 function paintCompare(){
   var box = host.querySelector("#recCompare");
@@ -406,22 +501,118 @@ function paintAffects(){
   if(box) box.innerHTML = affectsHTML();
 }
 function clearError(){
-  errorMsg = "";
+  errorMsg = ""; errorInfo = null;
   var box = host.querySelector("#recError");
-  if(box){ box.hidden = true; box.textContent = ""; }
+  if(box){ box.hidden = true; box.innerHTML = ""; }
+  host.querySelectorAll(".record-fld .is-error").forEach(function(el){ el.classList.remove("is-error"); });
 }
-function showError(msg, focusSel){
+/* 报错统一按「发生了什么 / 具体原因 / 下一步」三段展示，别只抛一句服务端原话 */
+function explainError(msg, ex){
+  msg = String(msg || "");
+  if(ex && (ex.network || /网络异常|请求超时/.test(msg))) return {
+    title:"网络没连上，记录可能没提交", detail:msg,
+    hint:"先在版本「发布记录」里确认是否已经生成这条记录，再决定是否重试，避免重复登记。", acts:[]
+  };
+  if(ex && ex.code === 401) return { title:"登录已过期", detail:msg, hint:"刷新页面重新登录后再保存。", acts:[] };
+  if(ex && ex.code === 403) return {
+    title:"没有记录发布的权限", detail:msg,
+    hint:"记录发布需要空间主 / 管理员、项目负责人，或由管理员在「设置 → 工作流 → 发布权限」放开项目可写成员。", acts:[]
+  };
+  if(ex && ex.code === 404) return {
+    title:"找不到这个版本或计划", detail:msg,
+    hint:"它可能已被删除，或你已没有该项目权限；返回版本列表刷新后再试。", acts:[]
+  };
+  if(/已有相同的成功生产事件/.test(msg)) return {
+    title:"没有新的发布事实可记", detail:msg,
+    hint:"同一计划、同一产物、同一目标已经成功记录过一次，重复登记会虚增发布次数。要重新部署请用「重部署」。",
+    acts:["workbench"]
+  };
+  if(/不可更换|产物/.test(msg)) return {
+    title:"同一版本的产物不可更换", detail:msg,
+    hint:"该版本已有生产成功记录，之后只能沿用同一制品（含 SHA256）。重新部署走「重部署」；换制品请新建后续版本。",
+    acts:["workbench","newversion"]
+  };
+  if(/无计划|计划外/.test(msg)) return {
+    title:"计划外记录需要写明原因", detail:msg,
+    hint:"不关联计划时，必须在「偏差理由」里说明为什么计划外发布。", acts:[]
+  };
+  if(/晚于当前时间/.test(msg)) return {
+    title:"发布时间不对", detail:msg,
+    hint:"这里记录的是已经发生的事，时间不能晚于现在。", acts:[]
+  };
+  if(/SHA256|十六进制/.test(msg)) return {
+    title:"SHA256 格式不对", detail:msg,
+    hint:"要么留空表示未记录，要么填制品文件的完整 64 位十六进制；commit id 是 40 位，不能填在这里。", acts:[]
+  };
+  if(/执行人/.test(msg)) return {
+    title:"实际执行人不可用", detail:msg,
+    hint:"执行人必须是当前空间成员且未停用；重新选择后再保存。", acts:[]
+  };
+  if(/已完成|不可复用/.test(msg)) return {
+    title:"这个发布计划不能再用了", detail:msg,
+    hint:"已完成的计划只读、不可复用；换一个计划，或不关联计划按计划外记录。", acts:[]
+  };
+  if(/必须属于计划|不属于计划/.test(msg)) return {
+    title:"当前版本不在所选计划内", detail:msg,
+    hint:"换一个包含当前版本的发布计划，或不关联计划按计划外记录。", acts:[]
+  };
+  if(/计划任务身份|项目已变化/.test(msg)) return {
+    title:"计划内容已经变了", detail:msg,
+    hint:"刷新页面后重新选择计划与范围，再保存。", acts:[]
+  };
+  if(/关联事件/.test(msg)) return {
+    title:"回滚 / 重部署与被引用事件对不上", detail:msg,
+    hint:"环境、制品和 SHA256 必须与被引用的成功事件一致；记录页会自动沿用该事件的制品。", acts:[]
+  };
+  if(/上下文已变化|重新预览/.test(msg)) return {
+    title:"页面数据已经过期", detail:msg,
+    hint:"重新进入本页或再保存一次，会按最新数据重新校验。", acts:[]
+  };
+  if(/阻断项|发布检查/.test(msg)) return {
+    title:"发布检查有阻断项", detail:msg,
+    hint:"仍可记录事实，但必须填写偏差理由，说明为什么带着阻断项发布。", acts:[]
+  };
+  if(/偏差理由|未按计划发布的原因|说明原因|必须填写/.test(msg)) return {
+    title:"还差必填说明", detail:msg,
+    hint:"在「偏差理由」里写清实际与计划的差异，保存时会一并留档。", acts:[]
+  };
+  if(/请填写|请选择|不能为空|必填|至少/.test(msg)) return {
+    title:"还有必填项没填", detail:msg,
+    hint:"标红的位置就是缺的内容，补齐后可直接保存。", acts:[]
+  };
+  return {
+    title:"没保存成功", detail:msg,
+    hint:"如果反复失败，请先在版本「发布记录」里核对是否已生成，再联系管理员查看服务日志。", acts:[]
+  };
+}
+function errorHTML(){
+  if(!errorMsg) return "";
+  var info = errorInfo || { title:"没保存成功", detail:errorMsg, hint:"", acts:[] };
+  return '<div class="record-error-h">' + iconText("alert") + '<b>' + esc(info.title) + '</b></div>'
+    + '<p class="record-error-d">' + esc(info.detail || errorMsg) + '</p>'
+    + (info.hint ? '<p class="record-error-hint">' + esc(info.hint) + '</p>' : "")
+    + (info.acts && info.acts.length ? '<div class="record-error-acts">' + info.acts.map(function(act){
+        return act === "workbench"
+          ? '<button class="btn sm" type="button" data-rec-workbench>去发布工作台重部署</button>'
+          : '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
+      }).join("") + '</div>' : "");
+}
+function showError(msg, focusSel, ex){
   readInputs();
   errorMsg = msg;
+  errorInfo = explainError(msg, ex);
   var box = host.querySelector("#recError");
-  if(box){ box.hidden = false; box.textContent = msg; }
-  if(focusSel){
-    var el = host.querySelector(focusSel);
-    if(el){
-      try{ el.scrollIntoView({ block:"center", behavior:"smooth" }); }catch(e){ /* noop */ }
-      try{ el.focus({ preventScroll:true }); }catch(e2){ /* noop */ }
-    }
+  if(box){
+    box.hidden = false;
+    box.innerHTML = errorHTML();
+    try{ box.scrollIntoView({ block:"center", behavior:"smooth" }); }catch(e){ /* noop */ }
   }
+  host.querySelectorAll(".record-fld .is-error").forEach(function(el){ el.classList.remove("is-error"); });
+  if(!focusSel) return;
+  var el = host.querySelector(focusSel);
+  if(!el) return;
+  if(el.matches("input,select,textarea")) el.classList.add("is-error");
+  try{ el.focus({ preventScroll:true }); }catch(e2){ /* noop */ }
 }
 function wire(){
   host.querySelector("[data-rec-plan]").addEventListener("change", function(e){
@@ -453,6 +644,8 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-rec-back]")){ leave(); return; }
+    if(e.target.closest("[data-rec-workbench]")){ openWorkbench(); return; }
+    if(e.target.closest("[data-rec-newversion]")){ openNewVersion(); return; }
     if(e.target.closest("[data-rec-retry]")){ load(parseRoute() || {}); return; }
     if(e.target.closest("[data-rec-save]")){ save(); return; }
   });
@@ -465,6 +658,8 @@ function wire(){
   host.addEventListener("change", function(e){
     if(!e.target.matches("[data-rec-related]")) return;
     readInputs();
+    adoptArtifact(relatedRecord());
+    paintArtifact();
     paintCompare();
   });
 }
@@ -485,6 +680,11 @@ function validate(){
     if(!rollbackCandidates().length) return { msg:"当前环境没有可引用的成功发布记录，无法记录回滚", sel:"" };
     if(!form.relatedReleaseId) return { msg:"请选择回滚要引用的成功发布记录", sel:"[data-rec-related]" };
   }
+  var dup = priorDuplicate();
+  if(dup){
+    var dupNo = releaseNoText(dup.releaseNo) || ("#" + dup.id);
+    return { msg:"该版本已有相同的成功生产事件（" + dupNo + "），没有新事实可记；如需重新部署请到发布工作台用「重部署」", sel:"[data-rec-workbench]" };
+  }
   if(compareState().deviations.length && !form.deviationReason.trim()){
     var err = host.querySelector("#recReasonErr");
     if(err) err.hidden = false;
@@ -498,9 +698,10 @@ function releaseBody(){
     planId: plan ? plan.id : null,
     occurredAt: new Date(form.occurredAt).toISOString(),
     environment: form.environment,
-    targetKeys: plan && (plan.targetKeys || []).length ? plan.targetKeys.slice() : ["手动记录"],
+    targetKeys: requestTargets(),
     coverage: (plan && plan.coverage) || "unknown",
     artifactRef: form.artifactRef.trim(),
+    artifactDigest: form.artifactDigest || null,
     operation: form.result === "rollback" ? "rollback" : "deploy",
     relatedReleaseId: form.result === "rollback" ? form.relatedReleaseId : null,
     executorUserId: form.executorUserId,
@@ -517,6 +718,14 @@ function setBusy(on){
   busy = on;
   var b = host.querySelector("[data-rec-save]");
   if(b){ b.disabled = on || !canPublish(); b.textContent = on ? "保存中…" : (canPublish() ? "保存发布记录" : "无记录发布权限"); }
+}
+function enrichSaveError(msg){
+  if(!msg) return msg;
+  var p = priorProdEvent();
+  if(!p || msg.indexOf("制品") !== -1) return msg;
+  if(!/产物不可更换|已有相同的成功生产事件/.test(msg)) return msg;
+  return msg + "。该版本已有 " + (releaseNoText(p.releaseNo) || ("#" + p.id))
+    + " 生产成功 · 制品 " + (p.artifactRef || "未记录") + "；重新部署请用「重部署」，换产物请新建版本";
 }
 function save(){
   if(busy || !canPublish()) return;
@@ -559,9 +768,9 @@ function save(){
   }).catch(function(ex){
     if(!ex) return;
     if(ex.userMessage){
-      showError(ex.userMessage, ex.sel);
+      showError(ex.userMessage, ex.sel, ex);
     }else{
-      showError(ex.message || "保存失败，请稍后重试；若响应不确定请先在发布记录里核对");
+      showError(enrichSaveError(ex.message) || "保存失败，请稍后重试；若响应不确定请先在发布记录里核对", null, ex);
     }
   }).then(function(){ setBusy(false); });
 }

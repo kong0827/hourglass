@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.common.Ids;
+import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.PlanVersionRow;
 import com.hourglass.dto.ReleaseConfirmRequest;
@@ -1259,8 +1260,12 @@ public class VersionReleaseService {
             for (VersionRelease prior : mapper.selectRecordsForUpdate(workspaceId, version.getId())) {
                 if (!"success".equals(prior.getResult()) || !"production".equals(prior.getEnvironment())
                         || "rollback".equals(prior.getOperation())) continue;
-                if (!Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest()) || !Objects.equals(prior.getArtifactRef(), r.getArtifactRef()))
-                    throw new AppException(409, "已有成功生产事件的产物不可更换，补丁请使用新版本");
+                if (!Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest()) || !Objects.equals(prior.getArtifactRef(), r.getArtifactRef())) {
+                    String priorNo = Nos.release(mapper.selectReleaseNo(workspaceId, prior.getId()));
+                    throw new AppException(409, "已有成功生产事件" + (priorNo.isEmpty() ? "" : " " + priorNo)
+                            + "使用的制品是「" + (prior.getArtifactRef() == null ? "未记录" : prior.getArtifactRef())
+                            + "」，同一版本不可更换；重新部署请用「重部署」，补丁请新建版本");
+                }
                 /* 同一计划、同一产物、同一目标集合的「部署」不是新事实：重复提交会虚增发布次数。
                    重新部署用 redeploy，回滚后恢复也用 redeploy，均不受此限。 */
                 if ("deploy".equals(r.getOperation()) && Objects.equals(prior.getPlanId(), r.getPlanId())

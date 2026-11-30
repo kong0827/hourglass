@@ -5603,6 +5603,21 @@ export function mountReleaseWorkspace(pageHost, opts){
         refreshActualReferences();
         if(planPicked) loadCheck();
       }
+      /* 重部署 / 回滚必须与被引用事件同制品：选好事件就把制品与 SHA256 带过来，省得手抄 64 位摘要 */
+      if(e.type === "change" && e.target.matches('[data-release-relatedReleaseId]')
+          && (actualDraft.operation === "redeploy" || actualDraft.operation === "rollback")){
+        var refRecord = records.filter(function(r){ return r.id === actualDraft.relatedReleaseId; })[0];
+        if(refRecord){
+          actualDraft.artifactRef = refRecord.artifactRef || "";
+          actualDraft.artifactDigest = refRecord.artifactDigest || "";
+          var artInput = layer.querySelector('[data-release-artifactRef]');
+          var digInput = layer.querySelector('[data-release-artifactDigest]');
+          if(artInput) artInput.value = actualDraft.artifactRef;
+          if(digInput) digInput.value = actualDraft.artifactDigest;
+          invalidatePreview(); syncAdvanced();
+          toast("已带入被引用事件的制品与 SHA256", "fs");
+        }
+      }
     }
   }
   layer.addEventListener("input", changed); layer.addEventListener("change", changed);
