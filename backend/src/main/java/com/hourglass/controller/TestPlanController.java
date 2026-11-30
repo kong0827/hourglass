@@ -40,12 +40,13 @@ public class TestPlanController {
 
     @GetMapping("/api/test-plans")
     public ApiResult<PageResult<TestPlanView>> list(@RequestParam String reqId,
+                                                    @RequestParam(required = false) String versionId,
                                                     @RequestParam(required = false) String workspace,
                                                     @RequestParam(required = false) Integer offset,
                                                     @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(planService.page(ws.getId(), userId, reqId,
+        return ApiResult.ok(planService.page(ws.getId(), userId, reqId, versionId,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
     }
 
@@ -157,6 +158,26 @@ public class TestPlanController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         planService.setRequired(userId, ws.getId(), id, caseId, required);
         return ApiResult.ok(null);
+    }
+
+    /** 按版本带入用例预览：新候选 / 已在计划 / 工作项暂无关联用例 */
+    @GetMapping("/api/test-plans/{id}/version-cases")
+    public ApiResult<Map<String, Object>> versionCases(@PathVariable String id,
+                                                       @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(planService.versionCasesPreview(userId, ws.getId(), id));
+    }
+
+    /** 按版本带入用例：不传 caseIds 带入全部新候选；P0/P1 自动标记发布必测 */
+    @PostMapping("/api/test-plans/{id}/version-cases")
+    public ApiResult<Map<String, Object>> addVersionCases(@PathVariable String id,
+                                                          @RequestBody(required = false) com.hourglass.dto.VersionCaseImportRequest req,
+                                                          @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(planService.addVersionCases(userId, ws.getId(), id,
+                req == null ? null : req.getCaseIds()));
     }
 
     /** 批量执行：一次录入多例结果（status=passed/failed/blocked），流水带计划归属 */

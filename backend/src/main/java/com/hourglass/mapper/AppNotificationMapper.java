@@ -35,6 +35,10 @@ public interface AppNotificationMapper {
     /** 标记单条已读（限本人） */
     int markRead(@Param("id") Long id, @Param("userId") String userId);
 
+    /** 按业务对象标记已读：如提测接收后，站内那条提测提醒不再算未读 */
+    int markReadByRef(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                      @Param("type") String type, @Param("refId") String refId);
+
     int markAllRead(@Param("userId") String userId, @Param("workspaceId") String workspaceId);
 
     /** 去重：同一收件人 + 同一任务 + 同一类型 在窗口内是否已存在（防止提醒风暴） */

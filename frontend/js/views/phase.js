@@ -4407,6 +4407,7 @@ export function mountReleaseWorkspace(pageHost, opts){
   /* create / release 是早期数据里的动作名，保留兜底标签避免历史记录显示英文 */
   var VERSION_LOG_NAME = {version_create:"创建版本", version_update:"编辑版本", version_start:"开始开发",
     version_close:"关闭版本", version_cancel:"取消版本", version_scope:"调整版本范围",
+    version_test_submit:"发起版本提测", version_test_receive:"接收版本提测",
     create:"创建版本", release:"发布"};
   function renderVersionLog(){
     var box = layer.querySelector('[data-version-log]'); if(!box) return;

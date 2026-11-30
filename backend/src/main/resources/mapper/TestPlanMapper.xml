@@ -9,6 +9,7 @@
     (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result = 'failed') AS failed_count,
     (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result = 'blocked') AS blocked_count,
     (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result = 'skipped') AS skipped_count,
+    (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.required = 1) AS required_count,
     <!-- 转缺陷：只算仍在本计划内的用例转出的、未进回收站的缺陷；同一缺陷多次关联只计一次 -->
     (SELECT COUNT(DISTINCT r.bug_task_id) FROM test_case_run r
       JOIN test_plan_case pc ON pc.plan_id = r.plan_id AND pc.case_id = r.case_id
@@ -49,12 +50,44 @@
     LEFT JOIN project_version v ON v.id = p.version_id AND v.workspace_id = p.workspace_id
     LEFT JOIN app_user u ON u.id = p.executor_user_id
     WHERE p.workspace_id = #{workspaceId} AND p.req_id = #{reqId}
+    <if test="versionId != null and versionId != ''">AND p.version_id = #{versionId}</if>
     ORDER BY (p.status = 'done'), p.created_at DESC, p.id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="countByReq" resultType="int">
-    SELECT COUNT(*) FROM test_plan WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+    SELECT COUNT(*) FROM test_plan p
+    WHERE p.workspace_id = #{workspaceId} AND p.req_id = #{reqId}
+    <if test="versionId != null and versionId != ''">AND p.version_id = #{versionId}</if>
+  </select>
+
+  <!-- 版本 → 工作项 → 用例：带验证工作项，服务层按用例去重 -->
+  <select id="selectCasesByVersion" resultType="com.hourglass.dto.VersionTestCaseRow">
+    SELECT c.id AS case_id, c.case_no, c.title, c.priority, c.latest_status,
+           t.id AS task_id, t.title AS task_title
+    FROM test_case c
+    INNER JOIN test_case_task ct ON ct.workspace_id = c.workspace_id AND ct.case_id = c.id
+    INNER JOIN task t ON t.id = ct.task_id AND t.workspace_id = ct.workspace_id
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    WHERE c.workspace_id = #{workspaceId} AND c.req_id = #{reqId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+    ORDER BY FIELD(c.priority, 'P0', 'P1', 'P2', 'P3'), c.case_no, c.id, t.id
+    LIMIT 500
+  </select>
+
+  <!-- 版本范围内还没有任何用例的工作项：带入弹窗的「工作项暂无关联用例」提示 -->
+  <select id="selectTasksWithoutCases" resultType="com.hourglass.dto.VersionTestCaseRow">
+    SELECT t.id AS task_id, t.title AS task_title
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+      AND NOT EXISTS (
+        SELECT 1 FROM test_case_task ct
+        WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id
+      )
+    ORDER BY t.sort_order, t.id
+    LIMIT 100
   </select>
 
   <select id="selectViewByVersion" resultType="com.hourglass.dto.TestPlanView">

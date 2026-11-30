@@ -16,6 +16,8 @@ public class NumberSeqService {
     static final String DEMAND = "demand";
     static final String CASE = "case";
     static final String PLAN = "plan";
+    /** 版本提测单号：TS-yyyyMMdd-NN，按空间取号 */
+    static final String TEST_SUBMISSION = "test_submission";
 
     private final NumberSeqMapper mapper;
 
@@ -34,6 +36,11 @@ public class NumberSeqService {
     /** 计划跨项目、跨版本，序列按空间取，scope 为空串 */
     public int nextPlan(String workspaceId) {
         return next(workspaceId, PLAN, "");
+    }
+
+    /** 提测单号同样按空间取，避免跨项目撞号 */
+    public int nextTestSubmission(String workspaceId) {
+        return next(workspaceId, TEST_SUBMISSION, "");
     }
 
     /** 备份恢复后把项目内用例序列抬到已导入编号之上 */

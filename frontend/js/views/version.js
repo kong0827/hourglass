@@ -10,7 +10,7 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { canEditReq, dueState, reqNameById, rt, state } from "../core/state.js";
+import { canEditReq, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -115,6 +115,7 @@ var TABS = [
   { key:"home", label:"概览" },
   { key:"scope", label:"工作项" },
   { key:"demands", label:"需求" },
+  { key:"test", label:"测试" },
   { key:"releases", label:"发布" }
 ];
 var TAB_KEYS = ["overview", "log"].concat(TABS.map(function(t){ return t.key; }));
@@ -137,6 +138,7 @@ function isPublishedTask(t){
 var LOG_NAME = {
   version_create:"创建版本", version_update:"编辑版本", version_start:"开始开发",
   version_close:"关闭版本", version_cancel:"取消版本", version_scope:"调整版本范围",
+  version_test_submit:"发起版本提测", version_test_receive:"接收版本提测",
   create:"创建版本", release:"发布"
 };
 
@@ -147,11 +149,12 @@ var st = {
   versions:[], version:null, stat:null, phase:null,
   tasks:[], milestones:[], cats:[], allDemands:[],
   filters:blankFilters(),
+  testFilter:"all",
   relChip:"all", planChip:"all"
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side() };
+var extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -308,8 +311,8 @@ function adopt(route){
     closeHoursSheet();
     st.version = null; st.stat = null; st.phase = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
-    st.relChip = "all"; st.planChip = "all";
-    extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side() };
+    st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
+    extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -430,6 +433,8 @@ function loadSide(current, reqId){
   fetchSide("log", current, function(){ return API.get("/api/versions/" + id + "/release-history"); });
   /* 概览的两块只读聚合：发布检查口径（需求覆盖）与交付说明待确认数；失败只影响概览对应卡片 */
   fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
+  /* 测试页签首屏聚合：范围与计数、计划、提测单与收件人、可通知成员 */
+  fetchSide("test", current, function(){ return API.get("/api/versions/" + id + "/test-overview"); });
   loadNote(current);
 }
 function loadNote(current){
@@ -473,7 +478,7 @@ function fetchSide(key, current, get){
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
-var SIDE_TAB = { demands:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home" };
+var SIDE_TAB = { demands:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test" };
 function sideArrived(key){
   syncTabCounts();
   /* 需求清单还负责给工作项行的关联 chip 供名字，所以它到位时工作项页也要重画；
@@ -494,7 +499,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side() };
+  extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
   load();
 }
 
@@ -550,6 +555,13 @@ function backBtn(){
 function tabCount(key){
   if(key === "scope") return st.tasks.length;
   if(key === "demands") return extra.demands.rows ? extra.demands.rows.length : null;
+  if(key === "test"){
+    /* 页签角标只提示「等我接收的提测」，不把历史轮次算进去 */
+    var d = extra.test.rows;
+    if(!d || !d.submissions) return null;
+    var mine = d.submissions.filter(function(s){ return myPendingReceipt(s, d.currentUserId); }).length;
+    return mine || null;
+  }
   if(key === "releases") return extra.records.rows ? extra.records.rows.length : null;
   if(key === "log") return extra.log.rows ? extra.log.rows.length : null;
   return null;
@@ -660,8 +672,13 @@ function headHTML(){
   var actions = [];
   var canEdit = writable() && !readOnly();
   var canPublish = st.version && st.version.canPublish === true;
-  /* 每屏一个主操作（原型 11-27）：工作项页=添加工作项，需求页=添加需求，其余=记录实际发布 */
+  /* 每屏一个主操作（原型 11-27）：工作项页=添加工作项，需求页=添加需求，测试页=发起提测，其余=记录实际发布 */
   var addKind = canEdit ? (st.tab === "scope" ? "items" : st.tab === "demands" ? "demand" : "") : "";
+  var testSlot = extra.test.rows;
+  var canSubmitTest = st.tab === "test" && canEdit && !!testSlot && testSlot.canSubmit === true;
+  var submitRound = (testSlot && testSlot.submissions && testSlot.submissions.length)
+    ? Math.max.apply(null, testSlot.submissions.map(function(s){ return num(s.roundNo); })) + 1
+    : 1;
   /* 管理范围与记录实际发布不互斥：可编辑时范围入口常驻，有发布主操作时降为次级按钮 */
   if(canEdit){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
@@ -671,6 +688,9 @@ function headHTML(){
   if(addKind){
     actions.push('<button class="btn sm primary" type="button" data-vd-add-' + addKind + '>'
       + (addKind === "items" ? "添加工作项" : "添加需求") + '</button>');
+  }else if(canSubmitTest){
+    actions.push('<button class="btn sm primary" type="button" data-vd-test-submit>'
+      + (submitRound > 1 ? "发起第 " + submitRound + " 轮提测" : "发起提测") + '</button>');
   }else if(canPublish){
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="actual">记录实际发布</button>');
   }else if(canEdit){
@@ -695,7 +715,7 @@ function headHTML(){
     + descHTML(v.description)
     + (actions.length ? '<div class="vd-acts">' + actions.join("") + '</div>' : "")
     + statusBannerHTML()
-    + ((st.tab === "overview" || st.tab === "home") ? "" : kpiStripHTML())
+    + ((st.tab === "overview" || st.tab === "home" || st.tab === "test") ? "" : kpiStripHTML())
     + '<nav class="vd-tabs" aria-label="版本详情分区">' + navTabs().map(function(t){
       var virtual = t.key === "__delivery";
       var on = !virtual && t.key === st.tab;
@@ -732,6 +752,7 @@ function bodyHTML(){
   if(st.tab === "home") return homeHTML();
   if(st.tab === "scope") return scopeHTML();
   if(st.tab === "demands") return demandsHTML();
+  if(st.tab === "test") return testHTML();
   if(st.tab === "releases") return releasesHTML();
   if(st.tab === "log") return logHTML();
   return overviewHTML();
@@ -2118,6 +2139,426 @@ function recordsPanel(){
   return '<section class="panel vd-panel vd-rel-records">' + head + body + foot + '</section>';
 }
 
+/* ==================== 测试（版本提测） ==================== */
+/* 版本级提测不改工作项看板列与等待计时：范围与进度读工作项，提测单只留痕与催办。
+   一轮范围发起前可增减、发出即冻结；接收只代表测试认领，不代表已开始执行。 */
+var TEST_FILTERS = [["all", "全部"], ["queue", "在测"], ["tested", "已测完"], ["dev", "开发中"]];
+var TEST_ROLE_NAME = { owner:"空间主", admin:"管理员", member:"成员", viewer:"查看者" };
+var TEST_PLAN_STATUS = {
+  draft:{ name:"草稿", tone:"ghost" },
+  running:{ name:"执行中", tone:"tag-info" },
+  done:{ name:"已完成", tone:"tag-success" }
+};
+function testPlanStatusTag(s){
+  var m = TEST_PLAN_STATUS[s] || { name:s || "—", tone:"ghost" };
+  return '<span class="tag ' + m.tone + '">' + esc(m.name) + '</span>';
+}
+function isQueueCol(col){ return col === "test" || col === "testing"; }
+function testLastSubmission(d){
+  var list = (d && d.submissions) || [];
+  return list.slice().sort(function(a, b){ return num(b.roundNo) - num(a.roundNo); })[0] || null;
+}
+function myPendingReceipt(sub, userId){
+  return !!userId && (sub.recipients || []).some(function(r){
+    return r.userId === userId && r.status === "pending";
+  });
+}
+function channelsText(channels){
+  var map = { inapp:"站内", mail:"邮件", wecom:"企业微信" };
+  return String(channels || "").split(",").filter(Boolean).map(function(c){ return map[c] || c; }).join(" + ");
+}
+function dateTimeText(s){ return s ? fmtReleaseTime(s).slice(0, 16) : ""; }
+function testFilterMatch(t, filter){
+  if(filter === "queue") return isQueueCol(t.boardColumn);
+  if(filter === "tested") return t.boardColumn === "done";
+  if(filter === "dev") return !isQueueCol(t.boardColumn) && t.boardColumn !== "done";
+  return true;
+}
+function testColTag(col){
+  if(col === "done") return '<span class="tag tag-success">已完成</span>';
+  if(isQueueCol(col)) return '<span class="tag tag-info">' + esc(colName(col)) + '</span>';
+  return '<span class="tag ghost">' + esc(colName(col) || "未开始") + '</span>';
+}
+function testResultChip(t){
+  var s = t.latestCaseStatus;
+  if(s === "passed") return '<span class="tag tag-success">通过</span>';
+  if(s === "failed") return '<span class="tag tag-danger">失败</span>';
+  if(s === "blocked") return '<span class="tag tag-warning">阻塞</span>';
+  if(s === "skipped") return '<span class="tag tag-neutral">跳过</span>';
+  if(t.boardColumn === "done" || isQueueCol(t.boardColumn)) return '<span class="vd-muted">未执行</span>';
+  return '<span class="vd-muted">未进入测试</span>';
+}
+function testKpiHTML(label, value, foot, tone){
+  return '<div class="pcell vd-test-kpi' + (tone ? " is-" + tone : "") + '">'
+    + '<span class="k">' + esc(label) + '</span><b>' + value + '</b>'
+    + (foot ? '<span class="f">' + esc(foot) + '</span>' : '') + '</div>';
+}
+function testSkeletonHTML(){
+  var cells = "";
+  for(var i = 0; i < 5; i++) cells += '<div class="skel skel-stat"></div>';
+  return '<div class="vd-home"><div class="pgrid vd-home-kpis vd-test-kpis">' + cells + '</div>'
+    + panel("本轮测试范围", "", UI.skeletonRows(4)) + '</div>';
+}
+function testConclusionHTML(d, latest, canSubmit){
+  if(!latest){
+    return '<div class="vd-test-callout is-info"><div class="tx">'
+      + '<b>这个版本还没做过版本级提测</b>'
+      + '<span>' + esc(num(d.inQueue) + " 条已零散进入测试队列、" + num(d.tested) + " 条已测完、" + num(d.dev)
+        + " 条仍在开发；测试侧并不知道整个版本可以开测，只能自己刷看板。") + '</span></div>'
+      + '<div class="acts">'
+      + (canSubmit ? '<button class="btn sm primary" type="button" data-vd-test-submit>发起版本提测</button>'
+        : '<span class="vd-muted">当前状态不能发起提测</span>')
+      + ((d.plans || []).length ? '<button class="btn sm" type="button" data-vd-test-plans>查看关联测试计划</button>' : "")
+      + '</div></div>';
+  }
+  var all = num(latest.receivedCount) >= num(latest.recipientCount) && num(latest.recipientCount) > 0;
+  return '<div class="vd-test-callout is-done"><div class="tx">'
+    + '<b>' + esc(latest.submissionNo || "提测单") + ' · 第 ' + esc(num(latest.roundNo)) + ' 轮提测已发出'
+    + '<span class="tag ' + (all ? "tag-success" : "tag-warning") + '">已接收 '
+    + esc(num(latest.receivedCount) + " / " + num(latest.recipientCount)) + '</span></b>'
+    + '<span>' + esc("范围快照 " + num(latest.scopeCount) + " 条工作项 · 通知 " + num(latest.recipientCount)
+      + " 人（" + (channelsText(latest.channels) || "未发送通知") + "）"
+      + (latest.createdByName ? " · " + latest.createdByName + " 发起" : "")
+      + " · " + dateTimeText(latest.createdAt) + "；工作项的看板列与等待计时未做任何改动。") + '</span></div>'
+    + '<div class="acts">'
+    + (canSubmit ? '<button class="btn sm" type="button" data-vd-test-submit>发起第 '
+      + esc(num(latest.roundNo) + 1) + ' 轮提测</button>' : "")
+    + '<button class="btn sm ghost" type="button" data-vd-test-inbox>查看我的提测消息</button>'
+    + '</div></div>';
+}
+function testScopePanel(d, latest){
+  var tasks = d.tasks || [];
+  var counts = {
+    all: tasks.length,
+    queue: tasks.filter(function(t){ return testFilterMatch(t, "queue"); }).length,
+    tested: tasks.filter(function(t){ return testFilterMatch(t, "tested"); }).length,
+    dev: tasks.filter(function(t){ return testFilterMatch(t, "dev"); }).length
+  };
+  var rows = tasks.filter(function(t){ return testFilterMatch(t, st.testFilter); });
+  var snap = latest ? (latest.scopeTaskIds || []) : [];
+  var seg = '<span class="seg mini vd-test-chips" role="group" aria-label="按测试进度筛选">'
+    + TEST_FILTERS.map(function(c){
+      return '<button type="button" data-vd-test-filter="' + c[0] + '" aria-pressed="'
+        + (st.testFilter === c[0] ? "true" : "false") + '">' + c[1] + ' ' + counts[c[0]] + '</button>';
+    }).join("") + '</span>';
+  var body = rows.map(function(t){
+    var outside = latest && isQueueCol(t.boardColumn) && snap.indexOf(t.id) === -1;
+    return '<tr data-open-task="' + esc(t.id) + '" tabindex="0" title="打开工作项详情">'
+      + '<td class="vd-tt vd-tt-stack"><span class="vd-tt-line"><span class="vd-tname">' + esc(t.title) + '</span>'
+      + testColTag(t.boardColumn)
+      + (outside ? '<span class="tag tag-warning">未纳入本轮</span>' : "")
+      + '</span><span class="vd-rels"><span class="vd-muted">'
+      + (num(t.caseCount) ? "关联用例 " + num(t.caseCount) + " 条" : "无关联用例") + '</span></span></td>'
+      + '<td>' + (typeBadgeHTML(t.itemType) || (t.itemType === "task" ? '<span class="mini-tag">任务</span>' : '')) + '</td>'
+      + '<td>' + esc(t.owner || "—") + '</td>'
+      + '<td class="num">' + (t.testRoundRequestedAt ? esc(dateTimeText(t.testRoundRequestedAt).slice(5, 10)) : '<span class="vd-muted">—</span>') + '</td>'
+      + '<td>' + testResultChip(t) + '</td></tr>';
+  }).join("") || emptyRow(5, "当前筛选没有工作项，换一个筛选条件，或回「工作项」页签调整范围。");
+  return '<section class="panel vd-panel vd-test-scope"><div class="panel-head vd-rel-head">'
+    + '<h3>本轮测试范围</h3><span class="vd-rel-hint">来自版本已绑定的工作项，进度实时读看板列</span>'
+    + '<span class="sp"></span>' + seg + '</div>'
+    + tableWrap('<th>工作项</th><th>类型</th><th>负责人</th><th class="num">提测</th><th>用例结果</th>', body, "vd-test-tbl")
+    + '<p class="foot-note">「提测」= 开发把该条拖入待测试 / 测试中的时间，版本提测不会代填；「未纳入本轮」= 该条已在测试队列，但不在当前提测单的范围快照内。清单单次最多 100 条。</p>'
+    + '</section>';
+}
+function testPlansCard(d){
+  var plans = d.plans || [];
+  var canImport = canTestProject(st.reqId);
+  var head = '<div class="panel-head"><h3>本版本的测试计划</h3><span class="sp"></span>'
+    + '<button class="btn sm ghost" type="button" data-vd-test-plans>全部计划</button></div>';
+  var body;
+  if(!plans.length){
+    body = '<div class="vd-test-mini-empty"><b>还没有关联测试计划</b>'
+      + '<span>到「测试 → 测试计划」新建并关联本版本后，可按版本把用例带入计划。</span>'
+      + '<button class="btn sm" type="button" data-vd-test-plans>去测试计划</button></div>';
+  }else{
+    body = '<div class="vd-test-plans">' + plans.map(function(p){
+      var meta = [
+        p.executorName ? "执行人 " + p.executorName : "未指派执行人",
+        (p.plannedStart || p.plannedEnd) ? (p.plannedStart || "—") + " → " + (p.plannedEnd || "—") : "",
+        "用例 " + num(p.caseCount),
+        "必测 " + num(p.requiredCount)
+      ].filter(Boolean).join(" · ");
+      return '<div class="vd-test-plan">'
+        + '<div class="vd-test-plan-top"><b>' + esc(p.name || "测试计划") + '</b>'
+        + testPlanStatusTag(p.status) + '</div>'
+        + '<div class="vd-plan-meta">' + esc(meta) + '</div>'
+        + '<div class="vd-test-plan-acts">'
+        + (canImport && p.status !== "done"
+          ? '<button class="btn sm soft" type="button" data-vd-test-import="' + esc(p.id) + '">按版本带入用例</button>' : "")
+        + '<button class="btn sm ghost" type="button" data-vd-test-plan="' + esc(p.id) + '">打开计划</button>'
+        + '</div></div>';
+    }).join("") + '</div>';
+  }
+  return '<section class="panel vd-panel vd-test-side">' + head + body + '</section>';
+}
+function testSubmissionCard(d){
+  var list = (d.submissions || []).slice().sort(function(a, b){ return num(b.roundNo) - num(a.roundNo); });
+  var head = '<div class="panel-head"><h3>版本提测单</h3>'
+    + '<span class="vd-rel-hint">主表存范围快照，收件人表存接收状态</span></div>';
+  if(!list.length){
+    return '<section class="panel vd-panel vd-test-side">' + head
+      + '<div class="vd-test-mini-empty"><b>还没有提测单</b>'
+      + '<span>发起后这里显示单号、范围快照、通知人，以及每个人是否已接收。</span></div></section>';
+  }
+  var latest = list[0], older = list.slice(1);
+  var all = num(latest.receivedCount) >= num(latest.recipientCount) && num(latest.recipientCount) > 0;
+  var rows = (latest.recipients || []).map(function(r){
+    var mine = d.currentUserId && r.userId === d.currentUserId;
+    var done = r.status === "received";
+    return '<div class="vd-test-rcp"><span class="vd-test-rcp-n"><b>' + esc(r.userName || r.userId) + '</b>'
+      + (mine ? '<span class="vd-muted"> · 你</span>' : '') + '</span>'
+      + (done ? '<span class="tag tag-success">已接收 ' + esc(dateTimeText(r.receivedAt).slice(5, 16)) + '</span>'
+        : '<span class="tag ghost">未接收</span>')
+      + (mine && !done ? '<button class="btn sm soft" type="button" data-vd-test-receive="' + esc(latest.id) + '">接收</button>' : "")
+      + '</div>';
+  }).join("");
+  return '<section class="panel vd-panel vd-test-side">' + head
+    + '<div class="vd-test-slip">'
+    + '<div class="vd-test-slip-top"><b>' + esc(latest.submissionNo || "提测单") + ' · 第 ' + esc(num(latest.roundNo)) + ' 轮</b>'
+    + '<span class="tag ' + (all ? "tag-success" : "tag-warning") + '">已接收 '
+    + esc(num(latest.receivedCount) + " / " + num(latest.recipientCount)) + '</span></div>'
+    + '<div class="vd-plan-meta">' + esc((latest.createdByName || "系统") + " 发起 · " + dateTimeText(latest.createdAt)
+      + " · 范围快照 " + num(latest.scopeCount) + " 条 · " + (channelsText(latest.channels) || "未发送通知")) + '</div>'
+    + (latest.note ? '<div class="vd-test-slip-note">补充说明：' + esc(latest.note) + '</div>' : "")
+    + '<div class="vd-test-rcps">' + rows + '</div>'
+    + '<p class="foot-note">接收只代表测试认领本轮提测，不等于已开始执行用例；范围后续新增的工作项在上方清单标「未纳入本轮」，需发起新一轮。</p>'
+    + (older.length ? '<details class="vd-test-history"><summary>历史轮次 ' + older.length + ' 轮</summary><ul>'
+      + older.map(function(s){
+          return '<li><b>第 ' + esc(num(s.roundNo)) + ' 轮</b><span>'
+            + esc((s.submissionNo || "") + " · 范围 " + num(s.scopeCount) + " 条 · 已接收 "
+              + num(s.receivedCount) + "/" + num(s.recipientCount) + " · " + dateTimeText(s.createdAt)) + '</span></li>';
+        }).join("") + '</ul></details>' : "")
+    + '</div></section>';
+}
+function testGateRow(title, sub, tone, chip){
+  return '<div class="vd-test-gate-row"><span class="vd-test-gate-tx"><b>' + esc(title) + '</b>'
+    + '<span>' + esc(sub) + '</span></span><span class="tag ' + tone + '">' + esc(chip) + '</span></div>';
+}
+function testGateCard(d, latest){
+  var rows = testGateRow("必测用例", "计划内 " + num(d.caseTotal) + " 条用例 · 必测 " + num(d.requiredCount)
+    + " 条；执行结果在测试计划里维护", "ghost", "看计划结果")
+    + testGateRow("开发中工作项", num(d.dev) + " 条尚未进入测试队列", num(d.dev) ? "tag-warning" : "tag-success",
+      num(d.dev) ? "需关注" : "已全部进入");
+  if(latest){
+    rows += testGateRow("提测单接收情况", "已接收 " + num(latest.receivedCount) + " / " + num(latest.recipientCount)
+      + " · 只用于催办追溯", "ghost", "不卡发布");
+  }
+  return '<section class="panel vd-panel vd-test-side"><div class="panel-head"><h3>发布前须满足</h3>'
+    + '<span class="vd-rel-hint">与发布检查同源</span></div>'
+    + '<div class="vd-test-gate">' + rows + '</div>'
+    + '<p class="foot-note">发布仍按必测用例是否执行通过判定；提测与接收状态只用于追溯和催办，不进卡点。</p></section>';
+}
+function testHTML(){
+  var slot = extra.test;
+  if(slot.error) return panel("版本测试", "", '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
+  if(!slot.rows) return testSkeletonHTML();
+  var d = slot.rows;
+  var tasks = d.tasks || [];
+  if(!tasks.length){
+    return panel("版本测试", "", '<div class="vd-test-empty"><b>该版本还没有绑定工作项</b>'
+      + '<p>版本提测的范围来自版本已绑定的工作项；先在「工作项」页签把本轮要交付的内容圈进来，再发起提测。</p>'
+      + '<button class="btn sm primary" type="button" data-vd-tab="scope">去圈定工作项</button></div>');
+  }
+  var latest = testLastSubmission(d);
+  var canSubmit = d.canSubmit === true && writable() && !readOnly();
+  var queue = tasks.filter(function(t){ return isQueueCol(t.boardColumn); });
+  var gap = latest ? queue.filter(function(t){ return (latest.scopeTaskIds || []).indexOf(t.id) === -1; }).length : 0;
+  var kpis = '<div class="pgrid vd-home-kpis vd-test-kpis">'
+    + testKpiHTML("版本工作项", esc(num(d.total)), "", "")
+    + testKpiHTML("在测试队列", esc(num(d.inQueue)), "", "pri")
+    + testKpiHTML("已测完", esc(num(d.tested)), "", "ok")
+    + testKpiHTML("开发中 / 未开工", esc(num(d.dev)), "", num(d.dev) ? "warn" : "")
+    + testKpiHTML("关联用例 · 计划内", esc(num(d.caseTotal)), "必测 " + num(d.requiredCount) + " 条", "")
+    + '</div>';
+  return '<div class="vd-home vd-test">'
+    + kpis + testConclusionHTML(d, latest, canSubmit)
+    + (gap ? '<div class="vd-status-note is-mute">' + icon("infoCircle", 13)
+      + '<span>版本绑定范围已变化：当前测试队列 ' + queue.length + ' 条，本单快照 '
+      + num(latest.scopeCount) + ' 条，有 ' + gap + ' 条未纳入本轮（清单里已标）。要一并测请发起新一轮。</span></div>' : "")
+    + '<div class="vd-home-cols"><div class="vd-home-main">' + testScopePanel(d, latest) + '</div>'
+    + '<div class="vd-home-side">' + testPlansCard(d) + testSubmissionCard(d) + testGateCard(d, latest) + '</div></div>'
+    + '<p class="foot-note vd-test-foot">口径说明：「版本级提测」= 生成一张提测单（主表存范围快照，收件人表存通知对象与接收状态）并投递通知，不改变任何工作项的看板列与等待计时；单点提测（开发把某条拖进待测试）照旧可用，两条车道并存。接收状态不参与发布卡点。</p>'
+    + '</div>';
+}
+
+/* 打开计划 / 全部计划：测试视图按项目落位，和交付报告、我的工作同一入口口径 */
+function openTestPlans(){
+  var reqId = st.reqId;
+  loadView("testcases").then(function(m){
+    m.setTcProject(reqId);
+    m.setTcMode("plans");
+    showView("testcases");
+  }).catch(function(ex){ toast(ex.message || "打开测试计划失败", "bad"); });
+}
+function openTestPlan(id){
+  var reqId = st.reqId;
+  loadView("testcases").then(function(m){
+    m.openPlanInProject(reqId, id);
+    showView("testcases");
+  }).catch(function(ex){ toast(ex.message || "打开测试计划失败", "bad"); });
+}
+/* 按版本带入用例的差异预览与加入动作在测试视图里实现，这里只负责把版本上下文带过去 */
+function openVersionCases(planId){
+  var versionId = st.id;
+  loadView("testcases").then(function(m){
+    if(!m.openVersionCaseImport){ toast("按版本带入用例暂不可用", "warn"); return; }
+    m.openVersionCaseImport(planId, versionId, { onDone: function(){ reload(); } });
+  }).catch(function(ex){ toast(ex.message || "打开带入用例失败", "bad"); });
+}
+function openMyTestMessages(){
+  window.dispatchEvent(new CustomEvent("ds:route-go", { detail:{ view:"messages" } }));
+}
+/* 接收后这条提测提醒不再算未读：铃铛角标与消息页一起刷新 */
+function refreshNoticeBadge(){
+  import("../core/notifications.js").then(function(m){
+    m.invalidateNotifications();
+    if(m.loadUnread) m.loadUnread(true);
+  }).catch(function(){ /* 通知是增强能力：失败静默 */ });
+}
+function receiveTestSubmission(id, btn){
+  if(!id) return;
+  if(btn) btn.disabled = true;
+  API.post("/api/test-submissions/" + encodeURIComponent(id) + "/receive", {}).then(function(){
+    toast("已接收本轮提测", "ok");
+    refreshNoticeBadge();
+    reload();
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    toast(ex.message || "接收失败", "bad");
+  });
+}
+
+/* 发起提测侧滑：范围默认勾选已进入测试队列与已完成的工作项，开发中的可手动加勾 */
+var testSubmitSeq = 0;
+function openTestSubmit(){
+  var d = extra.test.rows;
+  if(!st.id || !d) return;
+  if(!writable()){ toast("你没有该项目的写入权限，无法发起提测", "warn"); return; }
+  if(readOnly()){ toast("版本已发布或已终态，不能再发起提测", "warn"); return; }
+  if(d.canSubmit !== true){ toast("当前版本状态不能发起提测", "warn"); return; }
+  dismissToasts();
+  var tasks = d.tasks || [];
+  var members = d.members || [];
+  var latest = testLastSubmission(d);
+  var round = latest ? num(latest.roundNo) + 1 : 1;
+  var state = { picked:{}, users:{}, note:"", inApp:true, email:true, wecom:false };
+  tasks.forEach(function(t){ if(isQueueCol(t.boardColumn) || t.boardColumn === "done") state.picked[t.id] = true; });
+  members.forEach(function(m){ if(m.canTest === true) state.users[m.userId] = true; });
+  var seq = ++testSubmitSeq;
+  var layer = document.createElement("div");
+  layer.className = "modal-layer side";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-labelledby", "vdTestSubmitTitle");
+  function taskRow(t){
+    return '<label class="vd-pick-row"><input type="checkbox" data-sub-task="' + esc(t.id) + '"'
+      + (state.picked[t.id] ? " checked" : "") + '>'
+      + '<span class="tx"><b>' + esc(t.title) + '</b><i>'
+      + esc((t.owner || "未指派") + (num(t.caseCount) ? " · 关联用例 " + num(t.caseCount) + " 条" : " · 无关联用例"))
+      + '</i></span>' + testColTag(t.boardColumn) + '</label>';
+  }
+  function memberRow(m){
+    return '<label class="vd-pick-row"><input type="checkbox" data-sub-user="' + esc(m.userId) + '"'
+      + (state.users[m.userId] ? " checked" : "") + '>'
+      + '<span class="tx"><b>' + esc(m.userName || m.userId) + (m.isSelf ? '<span class="vd-muted"> · 你</span>' : '') + '</b>'
+      + '<i>' + esc((TEST_ROLE_NAME[m.role] || m.role || "成员") + (m.canTest ? " · 可测试" : " · 无测试权限")) + '</i></span>'
+      + (m.canTest ? '<span class="tag tag-info">可测试</span>' : '<span class="tag ghost">其他成员</span>') + '</label>';
+  }
+  layer.innerHTML = '<div class="sheet vd-test-sheet">'
+    + '<div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2 id="vdTestSubmitTitle">发起版本提测</h2>'
+    + '<div class="desc">' + esc((reqNameById(st.reqId) || "项目") + " · " + versionName() + " · 第 " + round + " 轮 · 提交后生成一张提测单") + '</div>'
+    + '</div><button class="icon-btn sm" type="button" data-sub-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<p class="vd-add-intro">提测 = 生成一张提测单并投递通知；范围发出后冻结，要调整请发起新一轮。不会改动工作项的看板列与等待计时。</p>'
+    + '<div class="vd-sub-sec"><div class="vd-sub-h"><span class="step-no">1</span>本轮提测范围'
+    + '<span class="hint">已进入测试队列或已完成的工作项默认勾选，可增减；发出后冻结</span></div>'
+    + '<div class="vd-pick-head"><span data-sub-taskcount></span>'
+    + '<button class="lnk" type="button" data-sub-all="tasks">全选 / 全不选</button></div>'
+    + '<div class="vd-pick-list vd-sub-list">' + tasks.map(taskRow).join("") + '</div></div>'
+    + '<div class="vd-sub-sec"><div class="vd-sub-h"><span class="step-no">2</span>通知谁'
+    + '<span class="hint">首选项目「可测试」成员，默认全勾，支持多选</span></div>'
+    + '<div class="vd-pick-head"><span data-sub-usercount></span>'
+    + '<button class="lnk" type="button" data-sub-all="users">全选 / 全不选</button></div>'
+    + '<div class="vd-pick-list vd-sub-list">' + (members.map(memberRow).join("")
+      || '<div class="vd-test-mini-empty"><span>空间里还没有可通知的成员。</span></div>') + '</div>'
+    + '<div class="vd-sub-channels">'
+    + '<label class="sw"><input type="checkbox" data-sub-ch="inApp" checked> 站内通知</label>'
+    + '<label class="sw"><input type="checkbox" data-sub-ch="email" checked> 邮件</label>'
+    + '<label class="sw"><input type="checkbox" data-sub-ch="wecom"> 企业微信</label>'
+    + '</div><p class="hint">全部渠道关闭时只落单留痕，不发送通知；实际投递还受收件人个人偏好约束。</p></div>'
+    + '<div class="vd-sub-sec"><div class="vd-sub-h"><span class="step-no">3</span>补充说明'
+    + '<span class="hint">选填，随通知一并发出</span></div>'
+    + '<textarea class="textarea" data-sub-note rows="2" maxlength="1000" placeholder="示例：本轮重点回归费率与导出，测试环境 test-03，账号见用例前置条件"></textarea></div>'
+    + '<p class="foot-note">提交 = 写一张提测单（主表存范围快照，收件人表存通知人与渠道）+ 按渠道投递；测试在提测单上点「接收」就是回执。已发出的单不可修改，需增减范围请发起新一轮。</p>'
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint" data-sub-sum></span><span style="flex:1"></span>'
+    + '<button class="btn" type="button" data-sub-x>取消</button>'
+    + '<button class="btn primary" type="button" data-sub-go>确认提测</button></div>'
+    + '</div>';
+  document.body.appendChild(layer);
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 200); };
+  UI.openModal(layer);
+
+  function pickedIds(map){ return Object.keys(map).filter(function(k){ return map[k]; }); }
+  function sync(){
+    var ids = pickedIds(state.picked), uids = pickedIds(state.users);
+    layer.querySelector("[data-sub-taskcount]").textContent = "已勾选 " + ids.length + " / " + tasks.length + " 条";
+    layer.querySelector("[data-sub-usercount]").textContent = "已选 " + uids.length + " / " + members.length + " 人";
+    var ch = [];
+    if(state.inApp) ch.push("站内");
+    if(state.email) ch.push("邮件");
+    if(state.wecom) ch.push("企业微信");
+    layer.querySelector("[data-sub-sum]").textContent = "第 " + round + " 轮提测单 · 通知 " + uids.length
+      + " 人 · 范围快照 " + ids.length + " 条 · " + (ch.length ? ch.join(" + ") : "仅留痕不发送");
+    var go = layer.querySelector("[data-sub-go]");
+    go.disabled = !ids.length || !uids.length;
+  }
+  layer.addEventListener("change", function(e){
+    if(e.target.matches("[data-sub-task]")){ state.picked[e.target.getAttribute("data-sub-task")] = e.target.checked; sync(); return; }
+    if(e.target.matches("[data-sub-user]")){ state.users[e.target.getAttribute("data-sub-user")] = e.target.checked; sync(); return; }
+    if(e.target.matches("[data-sub-ch]")){ state[e.target.getAttribute("data-sub-ch")] = e.target.checked; sync(); }
+  });
+  layer.addEventListener("input", function(e){
+    if(e.target.matches("[data-sub-note]")) state.note = e.target.value;
+  });
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-sub-x]")){ UI.closeModal(layer); return; }
+    var all = e.target.closest("[data-sub-all]");
+    if(all){
+      var kind = all.getAttribute("data-sub-all");
+      var map = kind === "tasks" ? state.picked : state.users;
+      var keys = kind === "tasks" ? tasks.map(function(t){ return t.id; }) : members.map(function(m){ return m.userId; });
+      var turnOn = !keys.length || !keys.every(function(k){ return map[k]; });
+      keys.forEach(function(k){ map[k] = turnOn; });
+      layer.querySelectorAll(kind === "tasks" ? "[data-sub-task]" : "[data-sub-user]").forEach(function(cb){ cb.checked = turnOn; });
+      sync();
+      return;
+    }
+    var go = e.target.closest("[data-sub-go]");
+    if(!go || go.disabled) return;
+    var ids = pickedIds(state.picked), uids = pickedIds(state.users);
+    if(!ids.length){ toast("请至少勾选一条工作项", "warn"); return; }
+    if(!uids.length){ toast("请至少选择一位要通知的测试人员", "warn"); return; }
+    go.disabled = true;
+    API.post("/api/versions/" + encodeURIComponent(st.id) + "/test-submissions", {
+      taskIds:ids, userIds:uids, note:(state.note || "").trim() || null,
+      inApp:state.inApp, email:state.email, wecom:state.wecom
+    }).then(function(res){
+      if(seq !== testSubmitSeq || !layer.isConnected) return;
+      testSubmitSeq++;
+      UI.closeModal(layer);
+      toast("已发出第 " + num(res && res.roundNo ? res.roundNo : round) + " 轮提测，通知 " + uids.length + " 人", "ok");
+      reload();
+    }).catch(function(ex){
+      go.disabled = false;
+      toast(ex.message || "发起提测失败", "bad");
+    });
+  });
+  sync();
+}
+
 /* ==================== 操作记录 ==================== */
 
 function logHTML(){
@@ -2753,6 +3194,17 @@ function wire(){
     }
     var fill = e.target.closest("[data-vd-backfill]");
     if(fill){ backfillDemandTasks(fill.getAttribute("data-vd-backfill")); return; }
+    if(e.target.closest("[data-vd-test-submit]")){ openTestSubmit(); return; }
+    if(e.target.closest("[data-vd-test-inbox]")){ openMyTestMessages(); return; }
+    if(e.target.closest("[data-vd-test-plans]")){ openTestPlans(); return; }
+    var testPlan = e.target.closest("[data-vd-test-plan]");
+    if(testPlan){ openTestPlan(testPlan.getAttribute("data-vd-test-plan")); return; }
+    var testImport = e.target.closest("[data-vd-test-import]");
+    if(testImport){ openVersionCases(testImport.getAttribute("data-vd-test-import")); return; }
+    var testFilter = e.target.closest("[data-vd-test-filter]");
+    if(testFilter){ st.testFilter = testFilter.getAttribute("data-vd-test-filter"); renderAll(); return; }
+    var testReceive = e.target.closest("[data-vd-test-receive]");
+    if(testReceive){ receiveTestSubmission(testReceive.getAttribute("data-vd-test-receive"), testReceive); return; }
     var dm = e.target.closest("[data-vd-demand]");
     if(dm){ openDemand(dm.getAttribute("data-vd-demand")); return; }
     var exp = e.target.closest("[data-release-export]");

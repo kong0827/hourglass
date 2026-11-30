@@ -2330,6 +2330,7 @@ var ACT_LABEL = {
   /* version_log */
   version_create:"新建", version_update:"修改", version_start:"开始", version_close:"关闭",
   version_cancel:"取消", version_scope:"范围调整", release_plan:"发布计划",
+  version_test_submit:"发起提测", version_test_receive:"接收提测",
   release_success:"发布成功", release_failed:"发布失败", release_rollback:"回滚", release:"发布"
 };
 var ACT_TYPES = [

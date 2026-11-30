@@ -19,9 +19,20 @@ public interface TestPlanMapper {
     /** 项目下计划列表（含圈选/执行汇总，一次聚合带回） */
     List<TestPlanView> selectViewByReq(@Param("workspaceId") String workspaceId,
                                        @Param("reqId") String reqId,
+                                       @Param("versionId") String versionId,
                                        @Param("offset") int offset, @Param("limit") int limit);
 
-    int countByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    int countByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                   @Param("versionId") String versionId);
+
+    /** 版本范围（工作项 → 用例）内的候选用例：带验证工作项，服务层按用例去重 */
+    List<com.hourglass.dto.VersionTestCaseRow> selectCasesByVersion(@Param("workspaceId") String workspaceId,
+                                                                    @Param("reqId") String reqId,
+                                                                    @Param("versionId") String versionId);
+
+    /** 版本范围内还没有任何用例的工作项 */
+    List<com.hourglass.dto.VersionTestCaseRow> selectTasksWithoutCases(@Param("workspaceId") String workspaceId,
+                                                                       @Param("versionId") String versionId);
 
     /** 某版本下的全部计划：交付说明按版本下推，避免先截断项目近期计划再筛版本 */
     List<TestPlanView> selectViewByVersion(@Param("workspaceId") String workspaceId,

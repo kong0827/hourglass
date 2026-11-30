@@ -177,6 +177,7 @@ var NOTIFY_EVENTS = {
   demand_status: ["需求与版本动态", "我提交的需求、负责的文档与分支状态变化，或所在版本发布/删除"],
   demand_watch: ["我关注的需求", "关注的需求状态流转、内容编辑、行内优先级/期望交付调整或新评论"],
   test_plan_assigned: ["测试计划指派", "被指派为测试计划的执行人，或执行人变更为我"],
+  version_test_submission: ["版本提测", "被通知某版本发起新一轮提测；站内消息可直达版本「测试」页签接收"],
   release_prep: ["发布准备提醒", "向负责的发布计划工作项推送准备确认、临近发布里程碑提醒"],
   release_watch: ["我关注的发布计划", "关注的计划改期、范围或版本变化、进入就绪与发布日提醒"],
   daily_digest: ["每日工作项汇总", "每天 09:00 汇总我负责的逾期/今日到期工作项（仅站内）"]
@@ -185,16 +186,16 @@ var NOTIFY_EVENTS = {
 var NOTIFY_GROUPS = [
   { title: "工作项", types: ["task_assigned", "task_comment", "task_watch", "task_updated"] },
   { title: "需求与版本", types: ["demand_status", "demand_watch", "release_prep", "release_watch", "doc_mention"] },
-  { title: "测试", types: ["test_plan_assigned"] },
+  { title: "测试", types: ["test_plan_assigned", "version_test_submission"] },
   { title: "每日汇总", types: ["daily_digest"] }
 ];
-/* 仅重要事件：直接指向我的（指派/评论@/关注）与低频日报保留，广播类关闭，邮件全关；企微只覆盖三类重要事件，不随预设改动 */
+/* 仅重要事件：直接指向我的（指派/评论@/关注/提测）与低频日报保留，广播类关闭，邮件全关；企微只覆盖白名单事件，不随预设改动 */
 var NOTIFY_PRESET = {
-  inApp: ["task_assigned", "task_comment", "doc_mention", "task_watch", "demand_watch", "test_plan_assigned", "release_prep", "release_watch", "daily_digest"],
+  inApp: ["task_assigned", "task_comment", "doc_mention", "task_watch", "demand_watch", "test_plan_assigned", "version_test_submission", "release_prep", "release_watch", "daily_digest"],
   email: []
 };
-/* 企微只推这三类事件，其余行在企微列显示「—」，避免给出无效开关 */
-var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "release_prep"];
+/* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关 */
+var NOTIFY_WECOM_EVENTS = ["task_assigned", "test_plan_assigned", "release_prep", "version_test_submission"];
 function applyNotifyPreset(){
   var box = $("meNotificationPrefs");
   if(!box) return;
@@ -243,7 +244,7 @@ function notificationPrefRow(p){
   var emailCell = p.eventType === "daily_digest"
     ? '<span class="foot-note">—</span>'
     : '<label><input type="checkbox" data-notify-email ' + (p.email ? "checked" : "") + ' /><span>接收</span></label>';
-  /* 企微只推指派/测试指派/发布准备，其余事件同样留空 */
+  /* 企微只推指派/测试指派/发布准备/版本提测，其余事件同样留空 */
   var wecomCell = NOTIFY_WECOM_EVENTS.indexOf(p.eventType) >= 0
     ? '<label><input type="checkbox" data-notify-wecom ' + (p.wecom !== false ? "checked" : "") + ' /><span>接收</span></label>'
     : '<span class="foot-note">—</span>';

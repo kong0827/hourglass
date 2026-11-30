@@ -200,6 +200,32 @@ public class NotificationEventService {
                                     String title, String body, String refTaskId, String refKind, String refId,
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody, true, true);
+    }
+
+    /**
+     * 版本提测：渠道开关由发起弹窗统一勾选（不是个人偏好），投递结果按单次返回。
+     * @return 是否至少投递出一个渠道；收件人表用这个值记录「通知是否真的发出」
+     */
+    public boolean notifySubmission(String recipientUserId, String workspaceId, String title, String body,
+                                    String submissionId, String targetReqId,
+                                    boolean allowInApp, boolean allowMail, boolean allowWecom) {
+        return deliver(recipientUserId, workspaceId,
+                UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
+                UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
+                title, body, null, "version_test_submission", submissionId, targetReqId,
+                allowInApp, null, null, null, allowMail, allowWecom).delivered;
+    }
+
+    /**
+     * @param allowMail   本次事件是否允许邮件渠道（版本提测按发起时勾选）
+     * @param allowWecom  本次事件是否允许企微渠道（仍需事件在推送白名单内）
+     */
+    private DeliveryOutcome deliver(String recipientUserId, String workspaceId, String eventType, String notificationType,
+                                    String title, String body, String refTaskId, String refKind, String refId,
+                                    String targetReqId, boolean allowInApp, String mailSuffix,
+                                    String mailTitle, String mailBody, boolean allowMail, boolean allowWecom) {
         if (recipientUserId == null) {
             return DeliveryOutcome.NOTHING;
         }
@@ -238,7 +264,7 @@ public class NotificationEventService {
                 ok = false;
             }
         }
-        if (Boolean.TRUE.equals(preference.getEmail())) {
+        if (allowMail && Boolean.TRUE.equals(preference.getEmail())) {
             if (enqueueMail(recipientUserId, eventType,
                     mailTitle != null ? mailTitle : title,
                     mailBody != null ? mailBody : body, refTaskId, mailSuffix)) {
@@ -248,20 +274,27 @@ public class NotificationEventService {
             }
         }
         /* 企微是与站内/邮件并列的独立渠道：只受自身开关约束，入队不阻塞当前请求 */
-        if (WeComNotifyService.pushable(eventType) && Boolean.TRUE.equals(preference.getWecom())) {
-            wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType, title,
+        if (allowWecom && WeComNotifyService.pushable(eventType) && Boolean.TRUE.equals(preference.getWecom())) {
+            int queued = wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType, title,
                     mailBody != null ? mailBody : body, wecomPath(refTaskId, refKind, refId));
+            if (queued > 0) {
+                delivered = true;
+            }
         }
         return new DeliveryOutcome(ok, delivered);
     }
 
-    /** 企微消息的站内深链：任务优先，其次发布计划；都没有就落到「我的工作」 */
+    /** 企微消息的站内深链：任务优先，其次发布计划与提测单；都没有就落到「我的工作」 */
     private static String wecomPath(String refTaskId, String refKind, String refId) {
         if (refTaskId != null && !refTaskId.trim().isEmpty()) {
             return "/#/board?task=" + refTaskId;
         }
         if ("release_plan".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
             return "/#/release?plan=" + refId + "&tab=plan";
+        }
+        /* 提测通知的「接收」在消息中心，直接落到列表而不是无上下文的「我的工作」 */
+        if ("version_test_submission".equals(refKind) && refId != null && !refId.trim().isEmpty()) {
+            return "/#/messages";
         }
         return "/#/mywork";
     }

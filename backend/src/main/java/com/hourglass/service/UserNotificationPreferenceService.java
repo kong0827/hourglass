@@ -41,17 +41,24 @@ public class UserNotificationPreferenceService {
     public static final String RELEASE_WATCH = "release_watch";
     /** 文档 @ 提及：需求文档（含表格）正文里被 @；邮件默认开启，因为被点名通常需要尽快知道 */
     public static final String DOC_MENTION = "doc_mention";
+    /** 版本提测：被通知的人收到「某版本第 N 轮提测」，站内可直达版本测试页签接收 */
+    public static final String VERSION_TEST_SUBMISSION = "version_test_submission";
 
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
-            TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION));
+            TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
+            VERSION_TEST_SUBMISSION));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
-    /** 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准 */
+    /**
+     * 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准。
+     * 版本提测的发起弹窗默认勾选邮件，偏好默认也开，两层口径才一致；
+     * 发起人本轮仍可只投站内，收件人也可在偏好里整体关掉。
+     */
     private static final Set<String> EMAIL_DEFAULT_ON =
-            Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(DOC_MENTION)));
-    /** 企微应用消息只覆盖这三类事件，与 WeComNotifyService 的推送范围一致 */
+            Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(DOC_MENTION, VERSION_TEST_SUBMISSION)));
+    /** 企微应用消息只覆盖这几类事件，与 WeComNotifyService 的推送范围一致 */
     private static final Set<String> WECOM_EVENTS = Collections.unmodifiableSet(new HashSet<String>(
-            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP)));
+            Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION)));
 
     private final UserNotificationPreferenceMapper mapper;
 
@@ -130,7 +137,7 @@ public class UserNotificationPreferenceService {
         }
     }
 
-    /** 与站内同口径：读失败按开启处理，只对三类企微事件有意义 */
+    /** 与站内同口径：读失败按开启处理，只对企微白名单事件有意义 */
     public boolean wecomEnabled(String userId, String eventType) {
         try {
             return Boolean.TRUE.equals(get(userId, eventType).getWecom());

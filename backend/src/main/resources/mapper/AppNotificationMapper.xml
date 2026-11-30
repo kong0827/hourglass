@@ -138,6 +138,12 @@
     WHERE id = #{id} AND user_id = #{userId} AND read_at IS NULL
   </update>
 
+  <update id="markReadByRef">
+    UPDATE app_notification SET read_at = NOW()
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+      AND type = #{type} AND ref_id = #{refId} AND read_at IS NULL
+  </update>
+
   <update id="markAllRead">
     UPDATE app_notification n SET read_at = NOW()
     WHERE n.user_id = #{userId} AND n.read_at IS NULL

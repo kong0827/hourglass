@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.VersionTestSubmissionMapper">
+
+  <resultMap id="submissionMap" type="com.hourglass.entity.VersionTestSubmission">
+    <id column="id" property="id"/>
+    <result column="workspace_id" property="workspaceId"/>
+    <result column="req_id" property="reqId"/>
+    <result column="version_id" property="versionId"/>
+    <result column="submission_no" property="submissionNo"/>
+    <result column="round_no" property="roundNo"/>
+    <result column="note" property="note"/>
+    <result column="channels" property="channels"/>
+    <result column="scope_task_ids" property="scopeTaskIds"
+            typeHandler="com.hourglass.mapper.VersionTestSubmissionMapper$StringListTypeHandler"/>
+    <result column="scope_count" property="scopeCount"/>
+    <result column="created_by_user_id" property="createdByUserId"/>
+    <result column="created_by_name" property="createdByName"/>
+    <result column="created_at" property="createdAt"/>
+  </resultMap>
+
+  <insert id="insertSubmission">
+    INSERT INTO version_test_submission
+      (id, workspace_id, req_id, version_id, submission_no, round_no, note, channels,
+       scope_task_ids, scope_count, created_by_user_id, created_by_name)
+    VALUES
+      (#{id}, #{workspaceId}, #{reqId}, #{versionId}, #{submissionNo}, #{roundNo}, #{note}, #{channels},
+       #{scopeTaskIds,typeHandler=com.hourglass.mapper.VersionTestSubmissionMapper$StringListTypeHandler},
+       #{scopeCount}, #{createdByUserId}, #{createdByName})
+  </insert>
+
+  <select id="selectSubmission" resultMap="submissionMap">
+    SELECT * FROM version_test_submission
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </select>
+
+  <select id="selectByVersion" resultMap="submissionMap">
+    SELECT * FROM version_test_submission
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+    ORDER BY round_no DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectMaxRound" resultType="java.lang.Integer">
+    SELECT COALESCE(MAX(round_no), 0) FROM version_test_submission WHERE version_id = #{versionId}
+  </select>
+
+  <!--
+    范围清单：进度实时读看板列；「提测」读单点提测时间（test_round_requested_at），
+    版本提测不会代填。用例数与最近结果由用例关联反查。
+  -->
+  <select id="selectVersionTasks" resultType="com.hourglass.dto.VersionTestTaskRow">
+    SELECT t.id, t.title, t.item_type, t.owner, t.owner_user_id, t.board_column,
+           t.sort_order, t.test_round_requested_at,
+           (SELECT COUNT(*) FROM test_case_task ct
+             WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id) AS case_count,
+           (SELECT c.latest_status FROM test_case_task ct
+              JOIN test_case c ON c.id = ct.case_id AND c.workspace_id = ct.workspace_id
+             WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id
+               AND c.latest_status IS NOT NULL
+             ORDER BY c.latest_at DESC, c.updated_at DESC
+             LIMIT 1) AS latest_case_status
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.req_id = pv.req_id AND t.deleted_at IS NULL
+      AND t.board_column &lt;&gt; 'canceled'
+    ORDER BY FIELD(t.board_column, 'backlog', 'todo', 'doing', 'test', 'testing', 'done'),
+             t.sort_order, t.id
+    LIMIT 100
+  </select>
+
+  <insert id="insertRecipient">
+    INSERT INTO version_test_submission_recipient
+      (id, workspace_id, submission_id, user_id, user_name, status, delivered)
+    VALUES
+      (#{id}, #{workspaceId}, #{submissionId}, #{userId}, #{userName}, #{status}, #{delivered})
+  </insert>
+
+  <select id="selectRecipients" resultType="com.hourglass.entity.VersionTestSubmissionRecipient">
+    SELECT * FROM version_test_submission_recipient
+    WHERE submission_id = #{submissionId}
+    ORDER BY created_at, id
+  </select>
+
+  <select id="selectRecipient" resultType="com.hourglass.entity.VersionTestSubmissionRecipient">
+    SELECT * FROM version_test_submission_recipient
+    WHERE submission_id = #{submissionId} AND user_id = #{userId}
+  </select>
+
+  <!-- 幂等：已接收的行不再改时间 -->
+  <update id="markReceived">
+    UPDATE version_test_submission_recipient
+    SET status = 'received', received_at = NOW()
+    WHERE workspace_id = #{workspaceId} AND submission_id = #{submissionId}
+      AND user_id = #{userId} AND status = 'pending'
+  </update>
+
+  <update id="markDelivered">
+    UPDATE version_test_submission_recipient
+    SET delivered = #{delivered}
+    WHERE workspace_id = #{workspaceId} AND submission_id = #{submissionId} AND user_id = #{userId}
+  </update>
+</mapper>

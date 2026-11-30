@@ -1,0 +1,1086 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 版本提测与按版本圈定测试（最小方案原型 · 2026-11-30）</title>
+<style>
+/* ==========================================================================
+   版本提测 · 最小成本方案原型 · 2026-11-30
+   视图：版本详情「测试」页签 / 测试计划详情 / 消息中心 / 方案说明
+   零新表：提测=一次通知批次（app_notification 留痕），不改工作项看板列口径
+   令牌与 frontend/css/tokens.css 对齐；字号只用 11/12/13/14/16/20
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --sunken:#F2F4F7; --hover:#F2F4F7; --active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085;
+  --primary:#3370ff; --primary-hover:#2860e8; --primary-soft:#EFF4FF; --primary-border:#C9DAFF; --primary-fg:#2456D8;
+  --ok:#389e0d; --ok-soft:#F0F9EB; --ok-border:#C9E7B8; --ok-fg:#2A7A08;
+  --warn:#D48806; --warn-soft:#FFF8E6; --warn-border:#F3D79B; --warn-fg:#A66A05;
+  --danger:#CF1322; --danger-soft:#FFF1F0; --danger-border:#FFCCC7; --danger-fg:#A80E1B;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --col-todo:#8B6FB5; --col-testing:#B06F9A;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 28px -8px rgba(16,24,40,.16),0 4px 8px -4px rgba(16,24,40,.06);
+  --ring:0 0 0 3px rgba(51,112,255,.16);
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --dur:170ms; --ease:cubic-bezier(.2,.8,.2,1);
+  --sidebar-w:212px;
+  --av-1:#4762AE; --av-2:#1F5D43; --av-3:#8E522F; --av-4:#91413B; --av-5:#6F60B0; --av-6:#235953; --av-7:#843965;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --sunken:#1A222D; --hover:#1F2937; --active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798;
+  --primary:#5B8CFF; --primary-hover:#7AA2FF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#9DBBFF;
+  --ok:#73D13D; --ok-soft:#15251A; --ok-border:#2C4A2A; --ok-fg:#9BE15D;
+  --warn:#FCB02E; --warn-soft:#2A2110; --warn-border:#5C4A1E; --warn-fg:#FEC84B;
+  --danger:#F97066; --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+  --plum:#9B8AFB; --plum-soft:#1D1933; --plum-border:#3B3266; --plum-fg:#B9ACFC;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-md:0 4px 10px -2px rgba(0,0,0,.5),0 2px 4px -2px rgba(0,0,0,.35);
+  --shadow-lg:0 12px 28px -8px rgba(0,0,0,.6),0 4px 8px -4px rgba(0,0,0,.4);
+  --ring:0 0 0 3px rgba(91,140,255,.28);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--r-xs)}
+[hidden]{display:none!important}
+.mono{font-family:var(--mono);font-size:11px}
+.muted{color:var(--text-3)}
+.num{font-variant-numeric:tabular-nums}
+.nowrap{white-space:nowrap}
+h2{font-size:16px;margin:0 0 8px;font-weight:680}
+h3{font-size:13.5px;margin:18px 0 8px;font-weight:660;color:var(--text-2)}
+
+/* ---------- 外壳 ---------- */
+.app{display:flex;min-height:100vh}
+.side{width:var(--sidebar-w);flex:0 0 auto;background:var(--surface);border-right:1px solid var(--border);position:fixed;inset:0 auto 0 0;display:flex;flex-direction:column;z-index:10}
+.brand{display:flex;align-items:center;gap:9px;height:52px;padding:0 14px;border-bottom:1px solid var(--border)}
+.brand-mark{width:26px;height:26px;border-radius:8px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;letter-spacing:.02em}
+.brand-name{font-size:14px;font-weight:660}
+.nav{flex:1;overflow-y:auto;padding:8px 10px 12px;display:flex;flex-direction:column;gap:1px}
+.nav-sec{padding:12px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3)}
+.nav-item{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px;width:100%;text-align:left;transition:background var(--dur) var(--ease)}
+.nav-item:hover{background:var(--hover);color:var(--text)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650}
+.nav-ic{width:15px;height:15px;flex:0 0 auto;opacity:.85}
+.nav-badge{margin-left:auto;font-size:10px;font-weight:700;background:var(--danger);color:#fff;border-radius:var(--r-pill);padding:1px 5px}
+.side-foot{border-top:1px solid var(--border);padding:10px 12px;display:flex;align-items:center;gap:9px;font-size:12px;color:var(--text-2)}
+.main{flex:1;min-width:0;margin-left:var(--sidebar-w);display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px}
+.crumb{font-size:11.5px;color:var(--text-3);margin-bottom:5px}
+.page-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.back{width:26px;height:26px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);color:var(--text-2);display:grid;place-items:center;font-size:14px;flex:0 0 auto;margin-top:2px}
+.back:hover{background:var(--hover);color:var(--text)}
+.page-title{display:flex;align-items:center;gap:8px;font-size:19px;font-weight:700;letter-spacing:-.01em;flex-wrap:wrap}
+.page-sub{font-size:12px;color:var(--text-3);margin-top:4px}
+.page-acts{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.spacer{flex:1}
+.tabs{display:flex;align-items:center;gap:2px;padding:0 24px;background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:19;overflow-x:auto}
+.tab{height:38px;padding:0 12px;font-size:13px;font-weight:600;color:var(--text-2);border-bottom:2px solid transparent;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary-fg);border-bottom-color:var(--primary);font-weight:660}
+.tab-idx{font-size:10px;font-weight:700;color:#fff;background:var(--primary);border-radius:var(--r-pill);padding:1px 5px}
+.content{padding:16px 24px 56px;display:flex;flex-direction:column;gap:14px}
+
+/* ---------- 控件 ---------- */
+.btn{height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border-strong);background:var(--surface);color:var(--text);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;transition:background var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur)}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.btn.soft:hover{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.sm{height:26px;padding:0 10px;font-size:11.5px}
+.btn.xs{height:23px;padding:0 8px;font-size:11px;border-radius:7px}
+.btn.link{border:0;background:none;height:auto;padding:0;color:var(--primary-fg);font-size:12px;font-weight:600}
+.btn.link:hover{text-decoration:underline;text-underline-offset:2px;background:none}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-2)}
+.btn.ghost:hover{background:var(--hover);color:var(--text)}
+.btn.danger-ghost{border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger-fg)}
+.btn.danger-ghost:hover{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn:disabled,.btn[disabled]{opacity:.5;cursor:not-allowed}
+.seg{display:inline-flex;padding:2px;background:var(--sunken);border:1px solid var(--border);border-radius:var(--r-sm);gap:2px;flex-wrap:wrap}
+.seg button{height:25px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap}
+.seg button:hover{color:var(--text)}
+.seg button.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-xs);font-weight:660}
+.sel{height:28px;padding:0 26px 0 9px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);font-size:12px;appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--text-3) 50%),linear-gradient(135deg,var(--text-3) 50%,transparent 50%);
+  background-position:calc(100% - 14px) 11px,calc(100% - 9px) 11px;background-size:5px 5px;background-repeat:no-repeat}
+textarea{width:100%;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:8px 10px;font-size:12.5px;line-height:1.6;resize:vertical}
+textarea:hover{border-color:var(--border-strong)}
+.field{margin-bottom:12px}
+.field .label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text-2);margin-bottom:5px}
+.field .label .hint{font-weight:400;color:var(--text-3);font-size:11px}
+.switch{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);user-select:none;padding:2px 0}
+.switch i{position:relative;width:30px;height:17px;border-radius:var(--r-pill);background:var(--active);flex:0 0 auto;transition:background var(--dur)}
+.switch i::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.25);transition:transform var(--dur)}
+.switch:hover{color:var(--text)}
+.switch[aria-checked="true"]{color:var(--text);font-weight:600}
+.switch[aria-checked="true"] i{background:var(--primary)}
+.switch[aria-checked="true"] i::after{transform:translateX(13px)}
+input[type="checkbox"].cb,input[type="radio"].cb{appearance:none;width:15px;height:15px;border:1.5px solid var(--border-strong);border-radius:4px;background:var(--surface);flex:0 0 auto;cursor:pointer;position:relative;transition:all var(--dur)}
+input[type="checkbox"].cb:hover,input[type="radio"].cb:hover{border-color:var(--primary)}
+input[type="checkbox"].cb:checked,input[type="radio"].cb:checked{background:var(--primary);border-color:var(--primary)}
+input[type="checkbox"].cb:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(42deg)}
+input[type="radio"].cb{border-radius:50%}
+input[type="radio"].cb:checked::after{content:"";position:absolute;left:3.5px;top:3.5px;width:6px;height:6px;border-radius:50%;background:#fff}
+.tc-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);cursor:pointer}
+.tc-checks{display:inline-flex;gap:14px;align-items:center;flex-wrap:wrap}
+.who{display:inline-flex;align-items:center;gap:6px}
+.av{width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center;font-size:10px;font-weight:700;color:#fff;flex:0 0 auto}
+.av1{background:var(--av-1)}.av2{background:var(--av-2)}.av3{background:var(--av-3)}.av4{background:var(--av-4)}
+.av5{background:var(--av-5)}.av6{background:var(--av-6)}.av7{background:var(--av-7)}
+.av.lg{width:26px;height:26px;border-radius:8px;font-size:11px}
+.av.more{background:var(--sunken);color:var(--text-3);border:1px solid var(--border)}
+
+/* ---------- 徽标 ---------- */
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--sunken);color:var(--text-2);font-size:11px;font-weight:600;white-space:nowrap}
+.chip.lg{height:22px;font-size:11.5px;padding:0 9px}
+.chip.pri{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.chip.ok{background:var(--ok-soft);border-color:var(--ok-border);color:var(--ok-fg)}
+.chip.warn{background:var(--warn-soft);border-color:var(--warn-border);color:var(--warn-fg)}
+.chip.bad{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.chip.gray{background:transparent;border-color:var(--border);color:var(--text-3);font-weight:500}
+.chip.nowarn{background:var(--sunken);border-color:var(--border);color:var(--text-3)}
+.chip.plum{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg)}
+.chip .bdot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}
+
+/* ---------- KPI / 结论条 ---------- */
+.kpis{display:flex;gap:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.kpi{flex:1;padding:11px 16px;border-right:1px solid var(--border);min-width:0}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font-size:20px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.25}
+.kpi .s{font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:5px;margin-top:2px}
+.kpi.pri b{color:var(--primary-fg)}
+.kpi.ok b{color:var(--ok-fg)}
+.kpi.warn b{color:var(--warn-fg)}
+.callout{background:linear-gradient(90deg,var(--primary-soft) 0%,var(--primary-soft) 34%,var(--surface) 72%);border:1px solid var(--primary-border);border-radius:var(--r-lg);padding:13px 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+html[data-theme="dark"] .callout{background:linear-gradient(90deg,var(--primary-soft) 0%,var(--primary-soft) 30%,var(--surface) 70%)}
+.callout.done{background:linear-gradient(90deg,var(--ok-soft) 0%,var(--ok-soft) 34%,var(--surface) 72%);border-color:var(--ok-border)}
+.co-text{flex:1;min-width:280px;display:flex;flex-direction:column;gap:3px}
+.co-text b{font-size:13.5px;font-weight:680}
+.co-text span{font-size:12px;color:var(--text-2)}
+.co-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.co-done{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.co-done .ts{font-size:11.5px}
+
+/* ---------- 区块 / 表 ---------- */
+.block{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.block-h{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.block-h b{font-size:13.5px;font-weight:680}
+.block-h .hint{font-size:11.5px;color:var(--text-3)}
+.cols{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px;align-items:start}
+.row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);transition:background var(--dur)}
+.row:last-child{border-bottom:0}
+.row:hover{background:var(--hover)}
+.row.grow{background:linear-gradient(90deg,var(--primary-soft) 0%,var(--primary-soft) 40%,var(--surface) 100%)}
+.row.grow:hover{background:linear-gradient(90deg,var(--primary-soft) 0%,var(--primary-soft) 40%,var(--hover) 100%)}
+.row.dim{color:var(--text-2)}
+.row.off{opacity:.92}
+.count{font-size:11px;font-weight:700;color:var(--text-3);background:var(--sunken);border:1px solid var(--border);border-radius:var(--r-pill);padding:1px 7px;font-variant-numeric:tabular-nums}
+.cell-title{flex:2.6;min-width:0;display:flex;align-items:center;gap:8px}
+.cell-title .t-idx{font-size:11px;color:var(--text-3);width:22px;flex:0 0 auto;text-align:right}
+.cell-title .t-idx.mono{width:54px;white-space:nowrap;text-align:left}
+.cell-title .t-name{min-width:0;display:flex;flex-direction:column}
+.cell-title .t-name b{font-weight:600;font-size:12.5px;display:flex;align-items:center;gap:7px;min-width:0}
+.cell-title .t-name b .tt{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell-title .t-name b .chip{flex:0 0 auto}
+.cell-title .t-name .sub{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.cell.who-c{flex:0 0 96px}
+.cell.txt{justify-content:flex-end;text-align:right}
+.cell.time{flex:0 0 96px;justify-content:flex-start;white-space:nowrap}
+.cell.res{flex:0 0 80px;justify-content:flex-end}
+.cell.act{flex:0 0 48px;justify-content:flex-end}
+.ts{font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.bar{display:block;height:4px;border-radius:var(--r-pill);background:var(--sunken);overflow:hidden;width:100%}
+.bar>i{display:block;height:100%;border-radius:inherit;background:var(--primary)}
+.bar.wait>i{background:var(--col-todo)} .bar.test>i{background:var(--col-testing)}
+.bar.done>i{background:var(--ok)} .bar.doing>i{background:var(--primary)} .bar.none>i{background:var(--border-strong)}
+.ring{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;flex:0 0 auto;
+  background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--sunken) 0);color:var(--ok-fg)}
+.ring>span{background:var(--surface);width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-variant-numeric:tabular-nums}
+.empty{padding:26px 16px;text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center}
+.empty b{font-size:13px;font-weight:660}
+.empty span{font-size:12px;color:var(--text-3);max-width:420px}
+.empty-acts{display:flex;gap:8px;margin-top:4px}
+.skel{height:34px;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--sunken) 25%,var(--hover) 37%,var(--sunken) 63%);background-size:400% 100%;animation:sk 1.2s infinite}
+@keyframes sk{from{background-position:100% 0}to{background-position:-100% 0}}
+
+/* ---------- 右栏卡片 ---------- */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.card-h{display:flex;align-items:center;gap:8px;padding:10px 13px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.card-h b{font-size:13px;font-weight:680}
+.card-h .hint{font-size:11px;color:var(--text-3)}
+.card-h .acts{margin-left:auto}
+.card-b{padding:2px 0}
+.mini-row{display:flex;align-items:center;gap:9px;padding:9px 13px;border-bottom:1px solid var(--border);font-size:12.5px}
+.mini-row:last-child{border-bottom:0}
+.mini-row:hover{background:var(--hover)}
+.rcp-list{border-top:1px dashed var(--border);border-bottom:1px solid var(--border);padding:2px 0 4px}
+.rcp{display:flex;align-items:center;gap:9px;padding:7px 13px;font-size:12.5px}
+.rcp:hover{background:var(--hover)}
+.rcp-n{flex:1;min-width:0;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rcp-r{font-size:11px}
+.mini-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.mini-main b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-main span{font-size:11px;color:var(--text-3)}
+.plan-meta{font-size:11px;color:var(--text-3)}
+.tag{font-size:10.5px;font-weight:600;color:var(--text-3);border:1px solid var(--border);background:var(--sunken);border-radius:5px;padding:0 5px;line-height:16px}
+
+/* ---------- 计划用例表 ---------- */
+.case-list{max-height:260px;overflow:auto}
+.case-foot{display:flex;align-items:center;gap:12px;padding:9px 13px;border-top:1px solid var(--border);background:var(--tbl-head);font-size:11.5px;color:var(--text-2);flex-wrap:wrap}
+
+/* ---------- 弹窗 ---------- */
+.modal-mask{position:fixed;inset:0;background:rgba(16,24,40,.42);display:flex;align-items:flex-start;justify-content:center;padding:40px 20px;z-index:80;opacity:0;pointer-events:none;transition:opacity var(--dur) var(--ease)}
+html[data-theme="dark"] .modal-mask{background:rgba(0,0,0,.6)}
+.modal-mask.open{opacity:1;pointer-events:auto}
+.modal{width:100%;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);max-height:calc(100vh - 80px);display:flex;flex-direction:column;transform:translateY(8px) scale(.99);transition:transform var(--dur) var(--ease)}
+.modal-mask.open .modal{transform:none}
+.dlg-submit{max-width:660px}
+.dlg-cases{max-width:600px}
+.dlg-head{display:flex;align-items:flex-start;gap:10px;padding:14px 16px 12px;border-bottom:1px solid var(--border)}
+.dlg-title{font-size:15px;font-weight:700}
+.dlg-sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+.dlg-close{margin-left:auto;width:26px;height:26px;border-radius:var(--r-sm);color:var(--text-3);display:grid;place-items:center;font-size:14px;flex:0 0 auto}
+.dlg-close:hover{background:var(--hover);color:var(--text)}
+.dlg-body{padding:14px 16px;overflow:auto}
+.dlg-foot{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--border);background:var(--tbl-head)}
+.sum{font-size:12px;color:var(--text-2);flex:1;min-width:0}
+.sum-pri{color:var(--primary-fg);font-weight:700;font-variant-numeric:tabular-nums}
+.dlg-note,.sec-note{font-size:11.5px;color:var(--text-3);background:var(--sunken);border:1px solid var(--border);border-radius:var(--r-sm);padding:7px 10px;line-height:1.6}
+.sec{margin-bottom:16px}
+.sec:last-child{margin-bottom:0}
+.sec-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:680;margin-bottom:8px;flex-wrap:wrap}
+.sec-h .step-no{width:17px;height:17px;border-radius:5px;background:var(--primary);color:#fff;font-size:10.5px;display:grid;place-items:center;font-weight:700;flex:0 0 auto}
+.grp{font-size:11.5px;font-weight:700;color:var(--text-3);letter-spacing:.02em;padding:10px 0 4px;display:flex;align-items:center;gap:8px}
+.grp .ln{flex:1;height:1px;background:var(--border)}
+
+/* ---------- 带入用例差异预览 ---------- */
+.diff{display:flex;flex-direction:column;gap:8px}
+.diff-item{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);transition:border-color var(--dur),background var(--dur)}
+.diff-item:hover{border-color:var(--border-strong)}
+.diff-item.new{border-left:3px solid var(--primary)}
+.diff-item.same{border-left:3px solid var(--border-strong);background:var(--sunken)}
+.diff-item.miss{border-left:3px solid var(--warn);background:var(--warn-soft)}
+.diff-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.diff-main b{font-weight:600;font-size:12.5px}
+.diff-main span{font-size:11px;color:var(--text-3)}
+.diff-sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.stat{flex:1;min-width:120px;border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 10px;background:var(--tbl-head)}
+.stat b{display:block;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;color:var(--text-3)}
+.stat.pri{background:var(--primary-soft);border-color:var(--primary-border)} .stat.pri b{color:var(--primary-fg)}
+.stat.ok{background:var(--ok-soft);border-color:var(--ok-border)} .stat.ok b{color:var(--ok-fg)}
+.stat.warn{background:var(--warn-soft);border-color:var(--warn-border)} .stat.warn b{color:var(--warn-fg)}
+
+/* ---------- 消息中心 ---------- */
+.msg-list{display:flex;flex-direction:column}
+.msg{display:flex;gap:11px;padding:12px 14px;border-bottom:1px solid var(--border);transition:background var(--dur)}
+.msg:last-child{border-bottom:0}
+.msg:hover{background:var(--hover)}
+.msg.unread{background:linear-gradient(90deg,var(--primary-soft) 0,var(--primary-soft) 26%,var(--surface) 62%)}
+.msg.unread:hover{background:linear-gradient(90deg,var(--primary-soft) 0,var(--primary-soft) 24%,var(--hover) 60%)}
+.msg-ic{width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;font-size:12px;font-weight:700;flex:0 0 auto;background:var(--primary-soft);color:var(--primary-fg);border:1px solid var(--primary-border)}
+.msg-ic.tester{background:var(--sunken);color:var(--text-3);border-color:var(--border)}
+.msg-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.msg-title{font-size:13px;font-weight:600}
+.msg-text{font-size:12px;color:var(--text-2);line-height:1.6}
+.msg-ref{font-size:11.5px}
+.msg-ref a{color:var(--primary-fg);text-decoration:none;font-weight:600}
+.msg-ref a:hover{text-decoration:underline;text-underline-offset:2px}
+.msg-foot{display:flex;align-items:center;gap:10px;font-size:11px;color:var(--text-3)}
+.msg-acts{display:flex;flex-direction:column;gap:6px;align-items:flex-end;flex:0 0 auto}
+.dot-unread{width:7px;height:7px;border-radius:50%;background:var(--primary);flex:0 0 auto}
+
+/* ---------- 方案说明 ---------- */
+.spec{padding:18px 0 60px}
+.spec-inner{max-width:880px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:22px 26px;box-shadow:var(--shadow-xs)}
+.spec-inner>*:first-child{margin-top:0}
+.subhead{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);margin:22px 0 8px}
+.caliber{width:100%;border-collapse:collapse;font-size:12px}
+.caliber th{text-align:left;background:var(--tbl-head);color:var(--text-2);font-weight:650;font-size:11.5px;padding:7px 9px;border:1px solid var(--border);white-space:nowrap}
+.caliber td{padding:7px 9px;border:1px solid var(--border);vertical-align:top;color:var(--text-2);line-height:1.6}
+.caliber td b{color:var(--text);font-weight:650}
+.caliber tr:hover td{background:var(--hover)}
+.caliber td.ok{color:var(--ok-fg);font-weight:600}
+.caliber td.warn{color:var(--warn-fg);font-weight:600}
+.note{font-size:11.5px;color:var(--text-3);margin:8px 0 0;line-height:1.7}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.numlist{margin:0;padding:0;list-style:none;counter-reset:n;display:flex;flex-direction:column;gap:9px}
+.numlist li{counter-increment:n;display:flex;gap:9px;font-size:12.5px;color:var(--text-2);line-height:1.65}
+.numlist li i{flex:0 0 auto;width:18px;height:18px;border-radius:5px;background:var(--sunken);border:1px solid var(--border);color:var(--text-2);font-size:10.5px;font-weight:700;font-style:normal;display:grid;place-items:center;margin-top:1px}
+.numlist li b{color:var(--text)}
+.bullets{margin:0;padding-left:16px;font-size:12.5px;color:var(--text-2);line-height:1.75}
+.bullets li{margin-bottom:4px}
+
+/* ---------- 双车道流程图 ---------- */
+.flow{display:flex;flex-direction:column;gap:12px;margin:10px 0 4px}
+.lane{border:1px solid var(--border);border-radius:var(--r-md);padding:12px;background:var(--tbl-head)}
+.lane.b{border-color:var(--primary-border);background:linear-gradient(90deg,var(--primary-soft) 0,var(--primary-soft) 26%,var(--tbl-head) 68%)}
+.lane-h{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:680;margin-bottom:10px;flex-wrap:wrap}
+.lane-h .hint{font-weight:400;color:var(--text-3);font-size:11.5px}
+.steps{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap}
+.step{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);padding:7px 9px;font-size:11.5px;line-height:1.5;min-width:112px;flex:1 1 112px}
+.step b{display:block;font-size:12px;font-weight:650;margin-bottom:2px}
+.step span{color:var(--text-3);font-size:11px}
+.step.hl{border-color:var(--primary-border);background:var(--primary-soft)}
+.step.hl b{color:var(--primary-fg)}
+.step.new{border-style:dashed;border-color:var(--primary);background:var(--surface)}
+.step.new b{color:var(--primary-fg)}
+.arrow{align-self:center;color:var(--text-3);font-size:12px;flex:0 0 auto}
+.merge{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3)}
+.merge .ln{flex:1;height:1px;background:var(--border)}
+.outcome{border:1px solid var(--ok-border);background:var(--ok-soft);color:var(--ok-fg);border-radius:var(--r-md);padding:10px 12px;font-size:12px;line-height:1.6}
+.outcome b{display:block;font-size:12.5px;margin-bottom:2px}
+
+/* ---------- 工具条 / toast ---------- */
+.demo-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);padding:7px 24px;background:var(--sunken);border-bottom:1px solid var(--border)}
+.demo-bar b{font-size:11.5px;color:var(--text-2);font-weight:650}
+.toast{position:fixed;bottom:24px;right:24px;transform:translateY(16px);background:var(--text);color:var(--bg-app);border-radius:var(--r-pill);padding:8px 16px;font-size:12.5px;font-weight:600;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:all 240ms var(--ease);z-index:100;max-width:min(420px,calc(100vw - 48px))}
+.toast.show{opacity:1;transform:none}
+
+/* ---------- 响应式：桌面优先，移动只保证可看 ---------- */
+@media (max-width:1180px){
+  .cols{grid-template-columns:minmax(0,1fr)}
+  .grid-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:860px){
+  :root{--sidebar-w:0px}
+  .side{display:none}
+  .main{margin-left:0}
+  .topbar,.tabs,.content,.demo-bar{padding-left:12px;padding-right:12px}
+  .kpis{flex-wrap:wrap}
+  .kpi{flex:1 1 40%}
+  .grid-2,.grid-3{grid-template-columns:minmax(0,1fr)}
+  .cell-title{flex:1 1 100%}
+  .row{flex-wrap:wrap;gap:6px 10px}
+  .cell.time,.cell.res,.cell.act{flex:0 0 auto}
+  .cell.act{margin-left:auto}
+  .modal-mask{padding:12px 8px}
+  .modal{max-height:calc(100vh - 24px)}
+}
+</style>
+</head>
+<body data-view="version">
+
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="brand-mark">沙</span><span class="brand-name">沙漏</span></div>
+    <nav class="nav" aria-label="主导航">
+      <div class="nav-sec">交付</div>
+      <button class="nav-item" data-goto="version">
+        <svg class="nav-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6.5h12M4 10h12M4 13.5h7"/><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/></svg>
+        <span>版本</span><span class="chip pri" style="margin-left:auto">v1.3</span>
+      </button>
+      <button class="nav-item" data-goto="plan">
+        <svg class="nav-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 4.5h10v11H5z"/><path d="M7.5 8l1.6 1.6L12 6.7"/></svg>
+        <span>测试计划</span>
+      </button>
+      <button class="nav-item">
+        <svg class="nav-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4.5 6.5h11M4.5 10h11M4.5 13.5h7"/></svg>
+        <span>测试用例</span>
+      </button>
+      <div class="nav-sec">协作</div>
+      <button class="nav-item" data-goto="inbox">
+        <svg class="nav-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3.2c2.6 0 4.4 1.9 4.4 4.6v3l1.2 1.9H4.4l1.2-1.9v-3C5.6 5.1 7.4 3.2 10 3.2Z"/><path d="M8.4 15.4c.4.9 2.8.9 3.2 0"/></svg>
+        <span>消息中心</span><span class="nav-badge" id="navUnread" hidden>0</span>
+      </button>
+      <button class="nav-item">
+        <svg class="nav-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="7" r="2.6"/><path d="M4.8 16c.6-2.4 2.6-3.6 5.2-3.6S14.6 13.6 15.2 16"/></svg>
+        <span>我的工作</span>
+      </button>
+    </nav>
+    <div class="side-foot"><span class="av av1">技</span><span>技术平台</span></div>
+  </aside>
+
+  <div class="main" id="main"></div>
+</div>
+
+<!-- ---------- 弹窗 1：发起版本提测 ---------- -->
+<div class="modal-mask" id="mSubmit" role="dialog" aria-modal="true" aria-labelledby="mSubmitT">
+  <div class="modal dlg-submit">
+    <div class="dlg-head">
+      <div>
+        <div class="dlg-title" id="mSubmitT">发起版本提测</div>
+        <div class="dlg-sub">技术平台 · 结算中心 v1.3 · 目标发布日 12-15 · 提交后生成一张提测单</div>
+      </div>
+      <button class="dlg-close" data-close="mSubmit" aria-label="关闭">✕</button>
+    </div>
+    <div class="dlg-body">
+      <div class="sec">
+        <div class="sec-h"><span class="step-no">1</span>本轮提测范围<span class="hint muted" style="font-weight:400">默认纳入版本内已完成开发的工作项，可手动增减；发出后本单范围冻结</span></div>
+        <div id="subScope"></div>
+      </div>
+      <div class="sec">
+        <div class="sec-h"><span class="step-no">2</span>通知谁<span class="hint muted" style="font-weight:400">首选项目「可测试」成员，默认全勾，支持多选</span></div>
+        <div id="subPeople"></div>
+        <div class="tc-checks" style="margin-top:10px">
+          <span class="switch" data-switch="inapp" aria-checked="true" role="switch" tabindex="0"><i></i>站内通知（默认开）</span>
+          <span class="switch" data-switch="mail" aria-checked="true" role="switch" tabindex="0"><i></i>邮件</span>
+          <span class="switch" data-switch="wecom" aria-checked="false" role="switch" tabindex="0"><i></i>企业微信</span>
+        </div>
+      </div>
+      <div class="sec">
+        <div class="sec-h"><span class="step-no">3</span>补充说明<span class="hint muted" style="font-weight:400">选填，随通知一并发出</span></div>
+        <textarea id="subNote" rows="2" placeholder="示例：本轮重点回归费率与导出，测试环境 test-03，账号见用例前置条件"></textarea>
+      </div>
+      <p class="sec-note">提交 = 写一张提测单（主表存范围快照，收件人表存通知人与渠道）+ 按渠道投递；测试在提测单上点「接收」就是回执。<b>不会改动工作项的看板列</b>，谁提测哪条仍由列状态回答。已发出的单不可修改，需增减范围请发起新一轮。</p>
+    </div>
+    <div class="dlg-foot">
+      <div class="sum">将生成 <span class="sum-pri" id="subSlip">TS-20261130-01</span> 第 <span class="sum-pri" id="subRound">1</span> 轮 · 通知 <span class="sum-pri" id="subN">3</span> 人 · 范围快照 <span class="sum-pri" id="subM">8</span> 条 · <span id="subC">站内 + 邮件</span></div>
+      <button class="btn ghost" data-close="mSubmit">取消</button>
+      <button class="btn primary" id="subOk">确认提测</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------- 弹窗 2：按版本带入用例 ---------- -->
+<div class="modal-mask" id="mCases" role="dialog" aria-modal="true" aria-labelledby="mCasesT">
+  <div class="modal dlg-cases">
+    <div class="dlg-head">
+      <div>
+        <div class="dlg-title" id="mCasesT">按版本带入用例</div>
+        <div class="dlg-sub">来源：结算中心 v1.3 已绑定的工作项 → 用例验证关系（<span class="mono">test_case_task</span>）</div>
+      </div>
+      <button class="dlg-close" data-close="mCases" aria-label="关闭">✕</button>
+    </div>
+    <div class="dlg-body">
+      <div class="diff-sum">
+        <div class="stat pri"><b class="num">9</b><span>新带入</span></div>
+        <div class="stat"><b class="num">4</b><span>已在计划，跳过</span></div>
+        <div class="stat warn"><b class="num">2</b><span>工作项暂无关联用例</span></div>
+      </div>
+      <div class="tc-checks" style="margin-bottom:10px">
+        <label class="tc-check"><input type="checkbox" class="cb" id="caseSelAll" checked><span>全选新带入（9）</span></label>
+        <label class="tc-check"><input type="checkbox" class="cb" id="caseReqAuto" checked><span>P0/P1 自动标记「发布必测」</span></label>
+      </div>
+      <div class="diff" id="caseDiff"></div>
+    </div>
+    <div class="dlg-foot">
+      <div class="sum">已选 <span class="sum-pri" id="caseN">9</span> 条 · 加入后计划用例数 <span class="sum-pri" id="caseAfter">13</span> 条</div>
+      <button class="btn ghost" data-close="mCases">取消</button>
+      <button class="btn primary" id="caseOk">加入计划</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+"use strict";
+var $=function(s,r){return (r||document).querySelector(s)};
+var $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+function esc(v){return String(v==null?"":v).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+
+/* ================= 演示数据：技术平台 · 结算中心 v1.3 ================= */
+var COL_NAME={todo:"待开始",doing:"进行中",test:"待测试",testing:"测试中",done:"已完成"};
+var COL_CLS={todo:"gray",doing:"pri",test:"plum",testing:"warn",done:"ok"};
+var KIND={story:"需求",task:"任务",bug:"缺陷"};
+var TASKS=[
+  {id:"T-2071",title:"结算规则支持阶梯费率",kind:"story",owner:"张明",av:"av2",col:"testing",round:"11-28 10:12",res:null},
+  {id:"T-2074",title:"结算失败自动重试",kind:"task",owner:"李伟",av:"av3",col:"test",round:"11-29 09:40",res:null},
+  {id:"T-2079",title:"导出模板可配置",kind:"story",owner:"王芳",av:"av4",col:"test",round:"11-28 16:05",res:null},
+  {id:"T-2083",title:"结算明细金额精度错误",kind:"bug",owner:"陈强",av:"av5",col:"testing",round:"11-29 14:22",res:null},
+  {id:"T-2085",title:"费率上限校验缺失",kind:"bug",owner:"陈强",av:"av5",col:"testing",round:"11-29 14:25",res:null},
+  {id:"T-2088",title:"重试次数上限可配置",kind:"task",owner:"李伟",av:"av3",col:"test",round:"11-29 17:03",res:null},
+  {id:"T-2066",title:"结算单批量导出按科目分组",kind:"story",owner:"张明",av:"av2",col:"done",round:"11-26 11:10",res:"passed"},
+  {id:"T-2080",title:"账单导出中文乱码",kind:"bug",owner:"陈强",av:"av5",col:"done",round:"11-27 09:30",res:"passed"},
+  {id:"T-2077",title:"结算单审核流",kind:"story",owner:"李伟",av:"av3",col:"doing",round:null,res:null},
+  {id:"T-2081",title:"对账文件解析优化",kind:"task",owner:"王芳",av:"av4",col:"doing",round:null,res:null},
+  {id:"T-2090",title:"费率变更历史留痕",kind:"story",owner:"张明",av:"av2",col:"doing",round:null,res:null},
+  {id:"T-2072",title:"结算周期按自然月配置",kind:"story",owner:"赵静",av:"av6",col:"todo",round:null,res:null}
+];
+var IN_QUEUE={test:1,testing:1}, DEV_DONE={test:1,testing:1,done:1};
+var PEOPLE=[
+  {id:"u-lijing",name:"李静",av:"av7",role:"测试负责人",canTest:true},
+  {id:"u-wangmin",name:"王敏",av:"av4",role:"测试",canTest:true},
+  {id:"u-zhaolei",name:"赵磊",av:"av6",role:"测试",canTest:true},
+  {id:"u-sunhao",name:"孙浩",av:"av1",role:"开发",canTest:false}
+];
+var PLAN_CASES=[
+  {no:"TC-022",title:"对账文件重复导入幂等",p:"P0",task:"对账文件解析优化",res:"passed",req:true},
+  {no:"TC-021",title:"结算周期切换后当日账单归属",p:"P1",task:"结算周期按自然月配置",res:null,req:true},
+  {no:"TC-023",title:"结算单状态机非法流转拦截",p:"P1",task:"结算单审核流",res:null,req:true},
+  {no:"TC-024",title:"导出任务超时中断后可续跑",p:"P2",task:"结算单批量导出按科目分组",res:null,req:false}
+];
+var CANDIDATES=[
+  {no:"TC-031",title:"阶梯费率跨档当日分档计算",p:"P0",task:"结算规则支持阶梯费率"},
+  {no:"TC-051",title:"明细金额与汇总分位对齐",p:"P0",task:"结算明细金额精度错误"},
+  {no:"TC-032",title:"费率上限与 0 值保存拦截",p:"P1",task:"结算规则支持阶梯费率"},
+  {no:"TC-044",title:"结算单导出 1 万行不超时",p:"P1",task:"结算单批量导出按科目分组"},
+  {no:"TC-052",title:"超限费率保存被拦截并提示",p:"P1",task:"费率上限校验缺失"},
+  {no:"TC-061",title:"模板保存后即时对新单据生效",p:"P1",task:"导出模板可配置"},
+  {no:"TC-045",title:"模板字段缺失按默认列降级",p:"P2",task:"导出模板可配置"},
+  {no:"TC-058",title:"重试达上限后状态回写失败",p:"P2",task:"重试次数上限可配置"},
+  {no:"TC-060",title:"中英文与 emoji 混排账单编码",p:"P2",task:"账单导出中文乱码"}
+];
+var ALREADY=["TC-021","TC-022","TC-023","TC-024"];
+var NO_CASE=["结算失败自动重试","费率变更历史留痕"];
+
+/* ================= 演示状态 ================= */
+var S={view:"version",vtab:"test",itab:"unread",filter:"all",mode:"normal",
+  submitted:false,round:0,scope:{},people:{},snap:{},recipients:[],receipt:{},slipChan:"",slipAt:"",
+  chan:{inapp:true,mail:true,wecom:false},
+  addedCases:false,caseSel:{}};
+TASKS.forEach(function(t){S.scope[t.id]=!!DEV_DONE[t.col]});
+PEOPLE.forEach(function(p){S.people[p.id]=!!p.canTest});
+CANDIDATES.forEach(function(c){S.caseSel[c.no]=true});
+function slipNo(r){return "TS-20261130-0"+r}
+
+function nDevDone(){return TASKS.filter(function(t){return DEV_DONE[t.col]}).length}
+function nQueue(){return TASKS.filter(function(t){return IN_QUEUE[t.col]}).length}
+function nTested(){return TASKS.filter(function(t){return t.col==="done"}).length}
+function nDev(){return TASKS.length-nDevDone()}
+function nScope(){return Object.keys(S.scope).filter(function(k){return S.scope[k]}).length}
+function nPeople(){return Object.keys(S.people).filter(function(k){return S.people[k]}).length}
+function nRecv(){return S.recipients.filter(function(id){return S.receipt[id]}).length}
+function nUnread(){return (S.submitted && !S.receipt["u-lijing"]) ? 1 : 0}
+function person(id){return PEOPLE.filter(function(p){return p.id===id})[0]}
+function nSnap(){return Object.keys(S.snap).filter(function(k){return S.snap[k]}).length}
+function nSnapGap(){return TASKS.filter(function(t){return IN_QUEUE[t.col]&&!S.snap[t.id]}).length}
+function nowTs(){var d=new Date(),p=function(n){return n<10?"0"+n:""+n};
+  return (d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes())}
+function nCases(){return PLAN_CASES.length+(S.addedCases?CANDIDATES.length:0)}
+function nRequired(){var base=PLAN_CASES.filter(function(c){return c.req}).length;
+  if(!S.addedCases)return base;
+  return base+CANDIDATES.filter(function(c){return c.p==="P0"||c.p==="P1"}).length}
+
+/* ================= 公共片段 ================= */
+function demoBar(){
+  var vs=[["version","版本 · 测试页签"],["plan","测试计划 · 带入用例"],["inbox","消息中心 · 入口"],["spec","方案说明"]];
+  var ms=[["normal","正常"],["loading","加载"],["empty","空态"]];
+  var modeSeg=S.view==="version"
+    ? '<b style="margin-left:6px">版本页数据态</b><div class="seg">'
+      +ms.map(function(v){return '<button data-mode="'+v[0]+'"'+(S.mode===v[0]?' class="on"':'')+'>'+v[1]+'</button>'}).join("")+'</div>'
+    : '';
+  var pops=S.view==="version"||S.view==="plan"
+    ? '<b style="margin-left:6px">浮层直达</b><div class="seg">'
+      +'<button data-pop="Submit">发起提测</button><button data-pop="Cases">带入用例</button></div>'
+    : '';
+  return '<div class="demo-bar"><b>原型视图</b><div class="seg">'
+    +vs.map(function(v){return '<button data-view-btn="'+v[0]+'"'+(S.view===v[0]?' class="on"':'')+'>'+v[1]+'</button>'}).join("")
+    +'</div>'+modeSeg+pops+'<span class="spacer"></span>'
+    +'<button class="btn sm ghost" data-act="reset">重置演示</button>'
+    +'<button class="btn sm ghost" data-act="theme">'+(document.documentElement.getAttribute("data-theme")==="dark"?"浅色":"深色")+'</button>'
+    +'</div>';
+}
+function resChip(res){
+  if(res==="passed")return '<span class="chip ok"><span class="bdot"></span>通过</span>';
+  if(res==="failed")return '<span class="chip bad"><span class="bdot"></span>失败</span>';
+  return '<span class="chip nowarn">未出结论</span>';
+}
+function topbar(html){return '<header class="topbar">'+html+'</header>'}
+function tabs(list,on){
+  return '<nav class="tabs" aria-label="分区页签">'+list.map(function(t){
+    var active=t[0]===on;
+    return '<button class="tab'+(active?" on":"")+'"'+(active?' aria-current="page"':(t[3]?' data-tab-live="1"':' data-demo="1"'))
+      +' data-tab="'+t[0]+'">'+t[1]
+      +(t[2]?'<span class="'+t[2].cls+'">'+t[2].text+'</span>':'')+'</button>';
+  }).join("")+'</nav>';
+}
+
+/* ================= 视图 1：版本详情 · 测试页签 ================= */
+function viewVersion(){
+  var head=topbar('<div class="crumb">项目 / 技术平台 / 版本 / 结算中心 v1.3</div>'
+    +'<div class="page-head"><div class="page-title"><span class="chip plum">版本</span>结算中心 v1.3'
+    +'<span class="chip pri"><span class="bdot"></span>进行中</span></div>'
+    +'<div class="page-sub">技术平台 · 目标发布日 12-15 · 开始开发 11-20 · 基线已确认</div>'
+    +'<div class="page-acts"><button class="btn sm" data-demo="1">编辑</button>'
+    +'<button class="btn sm" data-demo="1">调整范围</button>'
+    +'<button class="btn sm primary" data-demo="1">发布检查</button></div></div>');
+
+  var tb=tabs([["home","概览"],["scope","工作项",{cls:"count",text:String(TASKS.length)}],
+    ["demands","需求",{cls:"count",text:"5"}],
+    ["test","测试",{cls:"tab-idx",text:"新"}],
+    ["releases","发布",{cls:"count",text:"0"}]],"test");
+
+  var body='<div class="content">';
+  if(S.mode==="loading"){
+    body+='<div class="kpis">'+[0,1,2,3].map(function(){return '<div class="kpi"><span class="skel" style="width:56px;height:20px"></span><span class="s"><span class="skel" style="width:70px;height:11px"></span></span></div>'}).join("")+'</div>';
+    body+='<div class="block"><div class="block-h"><b>本轮测试范围</b></div><div style="padding:14px;display:flex;flex-direction:column;gap:8px">'
+      +[0,1,2,3,4].map(function(){return '<span class="skel" style="height:32px"></span>'}).join("")+'</div></div>';
+    body+='<p class="note">加载态：页签首屏只读接口 <span class="mono">GET /api/versions/{id}/test-overview</span> 返回前保持骨架，不阻塞版本基本信息。</p>';
+    return head+tb+body+'</div>';
+  }
+  if(S.mode==="empty"){
+    body+='<div class="block"><div class="empty"><b>该版本还没有绑定工作项</b>'
+      +'<span>版本提测的范围来自版本已绑定的工作项；先在「工作项」页签把本轮要交付的内容圈进来，再发起提测。</span>'
+      +'<div class="empty-acts"><button class="btn sm primary" data-demo="1">去圈定工作项</button></div></div></div>';
+    return head+tb+body+'</div>';
+  }
+
+  body+='<div class="kpis">'
+    +'<div class="kpi"><b class="num">'+TASKS.length+'</b><span class="s">版本工作项</span></div>'
+    +'<div class="kpi pri"><b class="num">'+nQueue()+'</b><span class="s">在测试队列</span></div>'
+    +'<div class="kpi ok"><b class="num">'+nTested()+'</b><span class="s">已测完</span></div>'
+    +'<div class="kpi warn"><b class="num">'+nDev()+'</b><span class="s">开发中 / 未开工</span></div>'
+    +'<div class="kpi"><b class="num">'+nCases()+'</b><span class="s">关联用例 · 计划内</span></div>'
+    +'</div>';
+
+  if(!S.submitted){
+    body+='<div class="callout"><div class="co-text"><b>这个版本还没做过版本级提测</b>'
+      +'<span>'+nQueue()+' 条已零散进入测试队列、'+nTested()+' 条已测完、'+nDev()+' 条仍在开发；测试侧并不知道整个版本可以开测，只能自己刷看板。</span></div>'
+      +'<div class="co-acts"><button class="btn primary" data-act="open-submit">发起版本提测</button>'
+      +'<button class="btn" data-goto="plan">查看关联测试计划</button></div></div>';
+  }else{
+    body+='<div class="callout done"><div class="co-text"><b>'+slipNo(S.round)+' · 第 '+S.round+' 轮提测已发出'
+      +'<span class="chip '+(nRecv()===S.recipients.length?"ok":"warn")+'" style="margin-left:8px">已接收 '+nRecv()+' / '+S.recipients.length+'</span></b>'
+      +'<span>范围快照 '+nSnap()+' 条工作项 · 通知 '+S.recipients.length+' 人（'+chanText()+'）；工作项的看板列与等待计时未做任何改动。</span></div>'
+      +'<div class="co-done"><div class="co-acts"><button class="btn" data-act="open-submit">发起第 '+(S.round+1)+' 轮提测</button>'
+      +'<button class="btn link" data-goto="inbox">查看我的提测消息</button></div>'
+      +'<span class="ts">同一版本可多轮提测，每轮一张提测单；已发出的单不可改</span></div></div>';
+    if(nSnapGap())body+='<div class="callout"><div class="co-text"><b>版本绑定范围已变化</b>'
+      +'<span>当前在测试队列 '+(nSnapGap()+nSnap())+' 条，本单快照 '+nSnap()+' 条，有 '+nSnapGap()+' 条未纳入本轮（清单里标了「未纳入本轮」）。要一并测请发起新一轮。</span></div></div>';
+  }
+
+  body+='<div class="cols">';
+  /* 左：范围清单 */
+  var filters=[["all","全部 "+TASKS.length],["queue","在测 "+nQueue()],["tested","已测完 "+nTested()],["dev","开发中 "+nDev()]];
+  body+='<section class="block"><div class="block-h"><b>本轮测试范围</b>'
+    +'<span class="hint">来自版本已绑定的工作项，进度实时读看板列</span>'
+    +'<div class="seg" style="margin-left:auto">'+filters.map(function(f){
+      return '<button data-filter="'+f[0]+'"'+(S.filter===f[0]?' class="on"':'')+'>'+f[1]+'</button>'}).join("")+'</div></div>';
+  var rows=TASKS.filter(function(t){
+    if(S.filter==="queue")return IN_QUEUE[t.col];
+    if(S.filter==="tested")return t.col==="done";
+    if(S.filter==="dev")return !DEV_DONE[t.col];
+    return true;});
+  if(!rows.length)body+='<div class="empty"><b>当前筛选没有工作项</b><span>换一个筛选条件，或回版本「工作项」页签调整范围。</span></div>';
+  else body+='<div>'+rows.map(function(t,i){
+    return '<div class="row"><div class="cell-title"><span class="t-idx num">'+(i+1)+'</span><span class="t-name">'
+      +'<b><span class="tt">'+esc(t.title)+'</span><span class="chip '+COL_CLS[t.col]+'">'+COL_NAME[t.col]+'</span>'
+      +(S.submitted&&IN_QUEUE[t.col]&&!S.snap[t.id]?'<span class="chip warn">未纳入本轮</span>':'')+'</b>'
+      +'<span class="sub">'+t.id+' · '+KIND[t.kind]+' · 技术平台</span></span></div>'
+      +'<div class="cell who-c"><span class="who"><span class="av '+t.av+'">'+esc(t.owner.charAt(0))+'</span><span>'+esc(t.owner)+'</span></span></div>'
+      +'<div class="cell time">'+(t.round?'<span class="ts">提测 '+t.round+'</span>':'<span class="ts">—</span>')+'</div>'
+      +'<div class="cell res">'+(DEV_DONE[t.col]?resChip(t.res):'<span class="muted" style="font-size:11.5px">未进入测试</span>')+'</div>'
+      +'<div class="cell act"><button class="btn xs" data-demo="1">详情</button></div></div>';
+  }).join("")+'</div>';
+  body+='<div class="case-foot"><span class="muted">清单单次最多 100 条，超出分页；「提测」= 开发把该条拖入待测试/测试中的本轮提测时间，版本提测不会代填；「未纳入本轮」= 该条已在测试队列，但不在当前提测单的范围快照内。</span></div>';
+  body+='</section>';
+
+  /* 右：计划 / 留痕 / 卡点 */
+  body+='<div style="display:flex;flex-direction:column;gap:14px">';
+  body+='<section class="card"><div class="card-h"><b>本版本的测试计划</b><span class="acts"><button class="btn xs" data-goto="plan">全部计划</button></span></div>'
+    +'<div class="card-b">'
+    +'<div class="mini-row"><span class="mini-main"><b>TP-014 结算中心 v1.3 回归</b>'
+    +'<span class="plan-meta">执行人 李静 · 11-28 → 12-05 · 用例 '+nCases()+' · 必测 '+nRequired()+'</span></span>'
+    +'<span class="chip pri"><span class="bdot"></span>进行中</span></div>'
+    +'<div class="mini-row" style="gap:8px"><button class="btn xs soft" data-act="open-cases">'
+    +(S.addedCases?"重新带入用例":"按版本带入用例")+'</button>'
+    +'<button class="btn xs" data-goto="plan">打开计划</button>'
+    +'<span class="muted" style="font-size:11px;margin-left:auto">计划已挂 version_id</span></div>'
+    +'<div class="mini-row"><span class="mini-main"><b>TP-009 结算中心 v1.2 回归</b>'
+    +'<span class="plan-meta">执行人 李静 · 已结束 · 用例 22</span></span><span class="chip gray">已完成</span></div>'
+    +'</div></section>';
+
+  body+='<section class="card"><div class="card-h"><b>版本提测单</b><span class="hint">读提测单主表 + 收件人表</span></div><div class="card-b">';
+  if(!S.submitted)body+='<div class="empty" style="padding:20px 14px"><b>还没有提测单</b><span>发起后这里显示单号、范围快照、通知人，以及每个人是否已接收。</span></div>';
+  else{
+    var allRecv=nRecv()===S.recipients.length;
+    body+='<div class="mini-row"><span class="mini-main"><b>'+slipNo(S.round)+' · 第 '+S.round+' 轮</b>'
+      +'<span class="plan-meta">孔祥劲 发起 · 范围快照 '+nSnap()+' 条 · '+S.slipChan+'</span></span>'
+      +'<span class="chip '+(allRecv?"ok":"warn")+'"><span class="bdot"></span>已接收 '+nRecv()+' / '+S.recipients.length+'</span></div>';
+    body+='<div class="rcp-list">'+S.recipients.map(function(id){
+      var p=person(id),at=S.receipt[id];
+      return '<div class="rcp"><span class="av '+p.av+'">'+esc(p.name.charAt(0))+'</span>'
+        +'<span class="rcp-n">'+esc(p.name)+(id==="u-lijing"?'<span class="muted"> · 你</span>':'')
+        +'<span class="muted rcp-r">'+p.role+'</span></span>'
+        +(at?'<span class="chip ok">已接收 '+at+'</span>':'<span class="chip gray">未接收</span>')
+        +'<button class="btn xs'+(at?'':' soft')+'" data-recv="'+id+'"'+(at?' disabled':'')+'>接收</button></div>';
+    }).join("")+'</div>';
+    body+='<div class="mini-row" style="color:var(--text-3);font-size:11.5px"><span>接收只代表测试认领本轮提测，不等于已开始执行用例；范围后续新增的工作项在上方清单标「未纳入本轮」，需发起新一轮。</span></div>';
+  }
+  body+='</div></section>';
+
+  var reqExec=1;
+  body+='<section class="card"><div class="card-h"><b>发布前须满足</b><span class="hint">与发布检查同源</span></div><div class="card-b">'
+    +'<div class="mini-row"><span class="mini-main"><b>必测用例执行通过</b><span class="plan-meta">'+reqExec+' / '+nRequired()+' 条已执行</span></span><span class="chip warn">需关注</span></div>'
+    +'<div class="mini-row"><span class="mini-main"><b>开发中工作项处置</b><span class="plan-meta">'+nDev()+' 条未进入测试</span></span><span class="chip warn">需关注</span></div>'
+    +'<div class="mini-row"><span class="mini-main"><b>测试中缺陷验证完毕</b><span class="plan-meta">2 条缺陷待验证</span></span><span class="chip warn">需关注</span></div>'
+    +(S.submitted?'<div class="mini-row"><span class="mini-main"><b>提测单接收情况</b><span class="plan-meta">已接收 '+nRecv()+' / '+S.recipients.length+' · 只用于催办追溯</span></span><span class="chip gray">不卡发布</span></div>':'')
+    +'</div></section>';
+  body+='</div></div>';
+
+  body+='<p class="note">口径说明：「版本级提测」= 生成一张提测单（主表存范围快照，收件人表存通知对象与接收状态）并投递通知，不改变任何工作项的看板列与等待计时；单点提测（开发把某条拖进待测试）照旧可用，两条车道并存。</p>';
+  return head+tb+body+'</div>';
+}
+
+/* ================= 视图 2：测试计划详情 · 带入用例 ================= */
+function viewPlan(){
+  var head=topbar('<div class="crumb">测试 / 测试计划 / TP-014</div>'
+    +'<div class="page-head"><button class="back" data-goto="version" aria-label="返回版本">←</button>'
+    +'<div><div class="page-title">结算中心 v1.3 回归<span class="chip pri"><span class="bdot"></span>进行中</span></div>'
+    +'<div class="page-sub">技术平台 · 版本 <button class="btn link" data-goto="version">结算中心 v1.3</button> · 执行人 李静 · 计划 11-28 → 12-05</div></div>'
+    +'<div class="page-acts"><button class="btn sm" data-goto="version">版本测试页签</button>'
+    +'<button class="btn sm" data-demo="1">导出报告</button>'
+    +'<button class="btn sm primary" data-demo="1">批量执行</button></div></div>');
+  var tb=tabs([["cases","用例",{cls:"count",text:String(nCases())}],
+    ["runs","执行记录",{cls:"count",text:"1"}],["cover","覆盖"]],"cases");
+
+  var body='<div class="content">';
+  body+='<div class="callout"><div class="co-text"><b>'
+    +(S.addedCases?"已按版本带入 9 条用例":"本版本有 9 条用例尚未进入计划")+'</b>'
+    +'<span>'+(S.addedCases
+      ? '计划用例数 4 → 13，其中 P0/P1 自动标记为发布必测（3 → 9）。可在下方逐条调整。'
+      : '来源：结算中心 v1.3 已绑定的工作项 → 用例验证关系（多对多，去重后 9 条）。另有 2 个工作项还没有用例。')+'</span></div>'
+    +'<div class="co-acts"><button class="btn primary" data-act="open-cases">'
+    +(S.addedCases?"重新带入用例":"按版本带入用例")+'</button></div></div>';
+
+  var list=PLAN_CASES.concat(S.addedCases?CANDIDATES.map(function(c){
+    return {no:c.no,title:c.title,p:c.p,task:c.task,res:null,req:(c.p==="P0"||c.p==="P1"),fresh:true}}):[]);
+  body+='<section class="block"><div class="block-h"><b>计划内用例</b><span class="hint">必测项参与发布检查</span>'
+    +'<div class="tc-checks" style="margin-left:auto"><label class="tc-check"><input type="checkbox" class="cb" checked><span>已通过 1</span></label>'
+    +'<label class="tc-check"><input type="checkbox" class="cb"><span>未执行 '+(list.length-1)+'</span></label></div></div>';
+  body+='<div>'+list.map(function(c,i){
+    return '<div class="row'+(c.fresh?" grow":"")+'"><div class="cell-title">'
+      +'<span class="t-idx mono">'+c.no+'</span><span class="t-name"><b><span class="tt">'+esc(c.title)+'</span>'
+      +(c.req?'<span class="chip">发布必测</span>':"")
+      +(c.fresh?'<span class="chip pri">本次带入</span>':"")+'</b>'
+      +'<span class="sub">验证工作项：'+esc(c.task)+'</span></span></div>'
+      +'<div class="cell"><span class="chip '+({P0:"bad",P1:"warn",P2:"gray"}[c.p]||"gray")+'">'+c.p+'</span></div>'
+      +'<div class="cell res">'+resChip(c.res)+'</div>'
+      +'<div class="cell act"><button class="btn xs" data-demo="1">执行</button></div></div>';
+  }).join("")+'</div>';
+  body+='<div class="case-foot"><span class="muted">「验证工作项」即 <span class="mono">test_case_task</span>；带入口径 = 版本绑定工作项命中的用例 ∪ 计划已有用例，重复不新增。</span></div></section>';
+  body+='<p class="note">最小方案不动计划模型：版本关联字段（<span class="mono">test_plan.version_id</span>）已存在，这里只是多一个把版本与工作项反查出的用例批量加入的动作。</p>';
+  return head+tb+body+'</div>';
+}
+
+/* ================= 视图 3：消息中心 ================= */
+function viewInbox(){
+  var head=topbar('<div class="page-head"><div class="page-title">消息中心'
+    +(nUnread()?'<span class="chip bad">' + nUnread() + ' 未读</span>':'<span class="chip gray">无未读</span>')+'</div>'
+    +'<div class="page-sub">技术平台</div>'
+    +'<div class="page-acts"><button class="btn sm" data-demo="1">全部标记已读</button></div></div>');
+  var tb=tabs([["unread","未读",{cls:"count",text:String(nUnread())},"live"],["all","全部",null,"live"]],S.itab);
+  var body='<div class="content">';
+  var msgs=[];
+  if(S.submitted){
+    var recvLJ=S.receipt["u-lijing"];
+    msgs.push({unread:!recvLJ,html:
+      '<div class="msg'+(recvLJ?'':' unread')+'"><span class="msg-ic">提</span><div class="msg-body">'
+      +'<div class="msg-title">结算中心 v1.3 第 '+S.round+' 轮提测'+(recvLJ?'，你已接收':'，等你接收')
+      +'<span class="chip '+(recvLJ?"ok":"warn")+'" style="margin-left:8px">'+(recvLJ?"已接收 "+recvLJ:"待你接收")+'</span></div>'
+      +'<div class="msg-text">孔祥劲 发起 '+slipNo(S.round)+' · 范围快照 '+nSnap()+' 条（'+nQueue()+' 条已在待测试/测试中队列）· 接收进度 '+nRecv()+' / '+S.recipients.length+'。'
+      +'<br>本轮重点回归费率与导出，测试环境 test-03，账号见用例前置条件。</div>'
+      +'<div class="msg-ref">关联：<button class="btn link" data-goto="version">版本 · 结算中心 v1.3（测试页签）</button>'
+      +' · <button class="btn link" data-goto="plan">TP-014 结算中心 v1.3 回归</button></div>'
+      +'<div class="msg-foot"><span>'+S.slipAt+'</span><span>·</span><span>'+S.slipChan+'</span></div></div>'
+      +'<div class="msg-acts">'+(recvLJ?'<button class="btn xs" data-goto="version">查看提测单</button>'
+        :'<button class="btn xs primary" data-recv="u-lijing">接收并开始测试</button><button class="btn xs" data-goto="version">查看提测单</button>')
+      +'</div></div>'});
+  }
+  msgs.push({unread:false,html:
+    '<div class="msg"><span class="msg-ic tester">派</span><div class="msg-body">'
+    +'<div class="msg-title">你被指派为测试计划「结算中心 v1.3 回归」的执行人</div>'
+    +'<div class="msg-text">计划 11-28 → 12-05，当前 '+nCases()+' 条用例，1 条已执行。</div>'
+    +'<div class="msg-ref">关联：<button class="btn link" data-goto="plan">TP-014</button></div>'
+    +'<div class="msg-foot"><span>11-28 17:41</span><span>·</span><span>既有事件 test_plan_assigned</span></div></div>'
+    +'<div class="msg-acts"><button class="btn xs" data-demo="1">查看</button></div></div>'});
+  msgs.push({unread:false,html:
+    '<div class="msg"><span class="msg-ic tester">退</span><div class="msg-body">'
+    +'<div class="msg-title">测试用例执行失败，已转出缺陷「结算明细金额精度错误」</div>'
+    +'<div class="msg-text">执行人 李静 · 11-29 14:22 · 环境 test-03。</div>'
+    +'<div class="msg-ref">关联：<button class="btn link" data-goto="version">结算中心 v1.3</button></div>'
+    +'<div class="msg-foot"><span>11-29 14:25</span></div></div>'
+    +'<div class="msg-acts"><button class="btn xs" data-demo="1">查看</button></div></div>'});
+  var show=msgs.filter(function(m){return S.itab==="all"||m.unread});
+  body+='<section class="block"><div class="block-h"><b>提醒</b><span class="hint">版本提测复用通知中心，接收动作直接挂在通知上，不新增待办对象；接收后这条自动退出「未读」</span></div><div class="msg-list">';
+  body+=show.map(function(m){return m.html}).join("");
+  if(!show.length)body+='<div class="empty"><b>没有未读提醒</b><span>提测通知在你点「接收」后就不再算未读；历史提测单随时可在版本「测试」页签查。</span></div>';
+  body+='</div></section>';
+  body+='<section class="card"><div class="card-h"><b>与「我的工作 · 待我执行」的关系</b></div>'
+    +'<div class="card-b"><div class="mini-row"><span class="mini-main">'
+    +'<b>待我接收不进待办队列</b><span>提测通知不生成待办对象；测试从通知深链进入版本测试页签，就地接收，再决定建计划或复用现有计划。「待我执行」仍只列测试计划。</span></span>'
+    +'<span class="chip gray">现状保持</span></div>'
+    +'<div class="mini-row"><span class="mini-main"><b>提测单能回答什么</b>'
+    +'<span>谁在第几轮发起、这一轮纳入哪几条（范围快照）、谁还没接收、从发起到接收隔了多久 —— 这四问现在都能答，因为提测单与收件人已落库。</span></span>'
+    +'<span class="chip pri">本次新增</span></div>'
+    +'<div class="mini-row"><span class="mini-main"><b>不做驳回与转派</b>'
+    +'<span>测试不认这份范围时，走「发起新一轮提测」重新勾选，而不是在单上打回或转给别人；接收只表示认领，不表示测完。</span></span>'
+    +'<span class="chip warn">明确不做</span></div></div></section>';
+  return head+tb+body+'</div>';
+}
+
+/* ================= 视图 4：方案说明 ================= */
+function viewSpec(){
+  var head=topbar('<div class="page-head"><div class="page-title">版本提测 · 提测单方案</div>'
+    +'<div class="page-sub">2026-11-30 · 1 张主表 + 1 张收件人表 · 不改工作项看板列与计时口径</div></div>');
+  var body='<div class="content spec"><div class="spec-inner">';
+
+  body+='<h2>一句话</h2><p style="margin:0;font-size:13px;color:var(--text-2);line-height:1.75">'
+    +'给版本加一个<b>「发起提测」的动作</b>和一个<b>「测试」页签</b>：提测=生成一张提测单并投递通知 —— '
+    +'主表记轮次、发起人、附言与<b>范围快照</b>，收件人表记通知给谁、走哪些渠道、谁已<b>接收</b>；范围读版本已绑定的工作项，进度仍读工作项看板列派生。'
+    +'再给测试计划加一个<b>「按版本带入用例」</b>的按钮，把版本→工作项→用例的既有链路用起来。'
+    +'范围在发起前可增减，<b>发出即冻结</b>，要调整请发起新一轮；整条链路不改工作项状态机、不动看板列。</p>';
+
+  body+='<div class="subhead">双车道并存</div>';
+  body+='<div class="flow">'
+    +'<div class="lane"><div class="lane-h">车道 A · 功能点提测<span class="hint">现状，保持不变</span></div>'
+    +'<div class="steps">'
+    +'<div class="step"><b>开发完成单条</b><span>拖入「待测试」</span></div><span class="arrow">→</span>'
+    +'<div class="step"><b>写提测时间</b><span>test_round_requested_at</span></div><span class="arrow">→</span>'
+    +'<div class="step"><b>测试接手</b><span>拖入「测试中」</span></div><span class="arrow">→</span>'
+    +'<div class="step"><b>测完</b><span>拖入「已完成」</span></div></div></div>'
+    +'<div class="lane b"><div class="lane-h">车道 B · 版本提测<span class="chip pri">本次新增</span></div>'
+    +'<div class="steps">'
+    +'<div class="step new"><b>① 版本测试页签</b><span>聚合看范围与进度</span></div><span class="arrow">→</span>'
+    +'<div class="step new"><b>② 发起提测</b><span>写主表：轮次+范围快照</span></div><span class="arrow">→</span>'
+    +'<div class="step new"><b>③ 按渠道投递</b><span>写收件人表：人+渠道</span></div><span class="arrow">→</span>'
+    +'<div class="step new"><b>④ 测试接收</b><span>回执写收件人表</span></div><span class="arrow">→</span>'
+    +'<div class="step new"><b>⑤ 按版本带入用例</b><span>建/补测试计划</span></div></div></div>'
+    +'<div class="merge"><span class="ln"></span>两条车道共用同一份列状态，不互相写<span class="ln"></span></div>'
+    +'<div class="outcome"><b>发布检查不受影响</b>'
+    +'发布仍按 <span class="mono">test_plan_case.required</span> 判定必测用例是否通过；提测单与接收状态只用于追溯和催办，不进卡点。</div>'
+    +'</div>';
+
+  body+='<div class="subhead">五个决策点的取值</div>';
+  body+='<table class="caliber"><tr><th>决策</th><th>取值</th><th>理由</th><th>代价</th></tr>'
+    +'<tr><td><b>要不要提测单对象</b></td><td class="ok">落库：1 张主表 + 1 张收件人表</td><td>「哪一轮纳入哪几条」「谁还没接收」「隔多久接收」这三问，只靠通知记录答不出来，必须有单</td><td>多 2 张表与一套轻状态（未接收 / 已接收）</td></tr>'
+    +'<tr><td><b>一轮的范围能不能改</b></td><td>发起前可增减，<b>发出即冻结</b></td><td>冻结才能事后复核、才能算出轮次之间的差异；要改范围就发新一轮</td><td>反复补发会出现多张单，需要人判断是否重复</td></tr>'
+    +'<tr><td><b>要不要改看板列</b></td><td class="ok">不改</td><td>列的 waiting 规则驱动等待/逾期计时，批量推列会污染时长与操作记录</td><td>版本提测后测试队列里看不出「谁发起的」，靠提测单回答</td></tr>'
+    +'<tr><td><b>通知给谁</b></td><td>首选测试人（项目「可测试」成员）默认全勾，支持多选增减</td><td>零配置即可用；避免每次手挑漏人</td><td class="warn">人多时会吵；靠个人偏好关掉邮件</td></tr>'
+    +'<tr><td><b>回执做到哪一档</b></td><td>只做「接收」一个动作</td><td>够解决「通知了没人接手要催」；驳回、转派、填写测时长都不在本轮</td><td class="warn">接收 ≠ 开始执行，不能当工时或进度依据</td></tr>'
+    +'</table>';
+
+  body+='<div class="subhead">两张表各存什么</div>';
+  body+='<table class="caliber"><tr><th>表</th><th>存</th><th>不存</th></tr>'
+    +'<tr><td><b>提测单主表</b><br><span class="mono">version_test_submission</span></td>'
+    +'<td>单号、所属版本、轮次号、发起人与发起时间、补充说明、渠道开关、<b>范围快照</b>（勾选的工作项清单与条数）</td>'
+    +'<td>不存工作项列状态、不存测试结论 —— 仍由看板列与用例执行记录回答</td></tr>'
+    +'<tr><td><b>提测单收件人表</b><br><span class="mono">version_test_submission_recipient</span></td>'
+    +'<td>所属提测单、接收人、<b>接收状态</b>（未接收 / 已接收）、接收时间、各渠道投递结果</td>'
+    +'<td>不存"谁测了哪几条"，也不存用例执行明细</td></tr>'
+    +'</table>';
+  body+='<p class="note">接收进度（已接收 x / 共 y 人）由收件人表实时算出，不在主表冗余一列，避免并发点接收时计数不一致。</p>';
+
+  body+='<div class="subhead">改动面</div>';
+  body+='<table class="caliber"><tr><th>层</th><th>改动</th><th>量级</th></tr>'
+    +'<tr><td><b>SQL</b></td><td>新增 <span class="mono">version_test_submission</span>（主表）与 <span class="mono">version_test_submission_recipient</span>（收件人表）各 1 张；通知事件类型接入现有 <span class="mono">user_notification_preference</span></td><td>2 张表，1 个增量脚本；不改任何既有表</td></tr>'
+    +'<tr><td><b>后端</b></td><td>版本测试聚合查询 1 个；发起提测 1 个（事务写主表+收件人表，再按渠道投递）；接收回执 1 个（改收件人表一行）；版本→用例候选 1 个</td><td>4 个接口，其中 2 个写提测单，均不写工作项状态</td></tr>'
+    +'<tr><td><b>前端</b></td><td>版本详情加「测试」页签（概览/工作项/需求/测试/发布），页签内含提测单与收件人接收列表；测试计划详情加「按版本带入用例」；测试计划列表加版本筛选列；消息中心提测消息加「接收」按钮</td><td>版本页 1 个子视图 + 计划页 2 处 + 通知 1 处</td></tr>'
+    +'<tr><td><b>手册</b></td><td>用户使用手册补「版本提测与测试计划怎么配合」一节，含"范围发出后冻结、要改请发新一轮"与"接收只代表认领"两条口径；帮助中心副本同步</td><td>文档 1 节</td></tr>'
+    +'</table>';
+
+  body+='<div class="subhead">明确不做</div>';
+  body+='<ul class="bullets">'
+    +'<li>不做驳回、转派、填写测时长 —— 回执只保留「接收」一个动作，范围不认就发新一轮</li>'
+    +'<li>不做提测单撤回与作废；发错了就再发一轮，旧单保留可追溯</li>'
+    +'<li>不在发起提测时批量推进工作项看板列，也不回写工作项的「本轮提测」时间</li>'
+    +'<li>不新增「待我提测 / 待我接收」待办队列，入口就是通知深链 + 版本测试页签</li>'
+    +'<li>接收状态不参与发布卡点，发布仍只看必测用例是否执行通过</li>'
+    +'<li>不引入跨项目提测（版本本身就是项目内对象）</li>'
+    +'</ul>';
+
+  body+='<div class="subhead">已知边界</div>';
+  body+='<table class="caliber"><tr><th>场景</th><th>当前表现</th><th>处理</th></tr>'
+    +'<tr><td>提测后又有工作项绑进该版本</td><td>清单按实时绑定显示新增条，与提测单范围快照条数不一致</td><td class="warn">新增条标「未纳入本轮」，顶部提示差集条数，由人决定是否发新一轮</td></tr>'
+    +'<tr><td>同一版本反复发起</td><td>每轮一张新单，轮次号递增，无去重窗口</td><td class="warn">按钮文案改「发起第 N 轮提测」，不做自动抑制</td></tr>'
+    +'<tr><td>接收了但没实际开测</td><td>收件人表显示已接收，用例执行记录仍为 0</td><td class="warn">接收只表示认领；开测与否看计划执行记录，不做二次校验</td></tr>'
+    +'<tr><td>版本内工作项没有用例</td><td>带入时列入「暂无关联用例」清单</td><td>只提示，不自动建用例</td></tr>'
+    +'<tr><td>零散提测本身也不发通知</td><td>开发拖入待测试时测试侧仍无提醒</td><td class="warn">同一缺口，建议与本次一并补（P1）</td></tr>'
+    +'</table>';
+
+  body+='<div class="subhead">点验清单</div>';
+  body+='<ol class="numlist">'
+    +'<li><i>1</i><span>版本详情出现「测试」页签，KPI 与下方清单数字对得上（12 = 在测 6 + 已测完 2 + 开发中 4）</span></li>'
+    +'<li><i>2</i><span>「发起提测」弹窗默认勾 8 条（在测 6 + 已测完 2），开发中 4 条默认不勾但可加勾；底部预览「TS-20261130-01 第 1 轮」</span></li>'
+    +'<li><i>3</i><span>通知人默认 3 位「可测试」成员，支持多选；勾选无测试权限的孙浩时出现提示，不阻止发送</span></li>'
+    +'<li><i>4</i><span>提交后：结论条变提测单态、提测单卡出现单号与 3 行收件人（全部未接收）、消息中心多一条「待你接收」、按钮变「发起第 2 轮提测」</span></li>'
+    +'<li><i>5</i><span>点某行「接收」：该行变已接收+时间、按钮禁用、接收进度 x/3 同步到结论条与「发布前须满足」；消息中心那条转已读，未读计数、页头徽标与侧栏角标同步归零（同一取值）</span></li>'
+    +'<li><i>6</i><span>接收后「发布前须满足」新增的「提测单接收情况」行标「不卡发布」，另三行判定不变</span></li>'
+    +'<li><i>7</i><span>发起第 2 轮只勾 6 条后，第 1 轮快照不受影响，单号变 TS-20261130-02、轮次变第 2 轮、接收进度重置为 0/3</span></li>'
+    +'<li><i>8</i><span>提交前后，工作项的看板列与「提测」时间（test_round_requested_at）没有任何变化</span></li>'
+    +'<li><i>9</i><span>计划「按版本带入用例」弹窗三段计数 = 9 新带入 / 4 跳过 / 2 无用例；确认后计划用例 4 → 13、必测 3 → 9，版本页 KPI 同步 13</span></li>'
+    +'<li><i>10</i><span>空态（版本无工作项）与加载态可切换且文案不误导；暗色模式下徽标、结论条底色、弹窗遮罩对比度正常，992 以下不破版</span></li>'
+    +'</ol>';
+  body+='<p class="note">本原型为单文件离线稿，数据全为演示态；页签、按钮的悬停/选中/禁用态已实装，未接真实接口。</p>';
+  body+='</div></div>';
+  return head+body;
+}
+
+/* ================= 渲染 ================= */
+var RENDER={version:viewVersion,plan:viewPlan,inbox:viewInbox,spec:viewSpec};
+function render(){
+  document.body.setAttribute("data-view",S.view);
+  $("#main").innerHTML=demoBar()+RENDER[S.view]();
+  $$(".side .nav-item").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-goto")===S.view)});
+  var nb=$("#navUnread");if(nb){nb.textContent=nUnread();nb.hidden=!nUnread()}
+  renderScope();renderPeople();renderCaseDiff();updateSubmitSum();updateCaseSum();
+}
+
+/* ---------- 弹窗 1 内容 ---------- */
+function renderScope(){
+  var groups=[
+    {key:"queue",id:"grpQueue",label:"已在测试队列（零散提测过）",ids:TASKS.filter(function(t){return IN_QUEUE[t.col]}).map(function(t){return t.id})},
+    {key:"done",id:"grpDone",label:"已测完",ids:TASKS.filter(function(t){return t.col==="done"}).map(function(t){return t.id})},
+    {key:"dev",id:"grpDev",label:"开发中 / 未开工（默认不含）",ids:TASKS.filter(function(t){return !DEV_DONE[t.col]}).map(function(t){return t.id})}
+  ];
+  var byId={};TASKS.forEach(function(t){byId[t.id]=t});
+  $("#subScope").innerHTML=groups.map(function(g){
+    return '<div class="grp">'+g.label+'<span class="ln"></span><span class="num muted" id="'+g.id+'">'
+      +g.ids.filter(function(i){return S.scope[i]}).length+'/'+g.ids.length+'</span></div>'
+      +g.ids.map(function(i){var t=byId[i];
+        return '<label class="diff-item '+(DEV_DONE[t.col]?"new":"miss")+'">'
+          +'<input type="checkbox" class="cb" data-scope="'+t.id+'"'+(S.scope[t.id]?" checked":"")+'>'
+          +'<span class="diff-main"><b>'+esc(t.title)+'</b><span>'+t.id+' · '+KIND[t.kind]+' · '+esc(t.owner)+'</span></span>'
+          +'<span class="chip '+COL_CLS[t.col]+'">'+COL_NAME[t.col]+'</span></label>';
+      }).join("");
+  }).join("");
+  updateGroups();
+}
+function updateGroups(){
+  ["grpQueue","grpDone","grpDev"].forEach(function(id){
+    var el=$("#"+id);if(!el)return;
+    var boxes=$$('[data-scope]').filter(function(b){
+      var t=b.getAttribute("data-scope");
+      var task=TASKS.filter(function(x){return x.id===t})[0];
+      if(id==="grpDev")return !DEV_DONE[task.col];
+      if(id==="grpDone")return task.col==="done";
+      return IN_QUEUE[task.col];
+    });
+    el.textContent=boxes.filter(function(b){return b.checked}).length+"/"+boxes.length;
+  });
+}
+function renderPeople(){
+  $("#subPeople").innerHTML='<div class="tc-checks" style="gap:18px">'+PEOPLE.map(function(p){
+    return '<label class="tc-check"><input type="checkbox" class="cb" data-people="'+p.id+'"'+(S.people[p.id]?" checked":"")+'>'
+      +'<span class="av '+p.av+'">'+esc(p.name.charAt(0))+'</span><span>'+esc(p.name)+'</span>'
+      +'<span class="muted" style="font-size:11px">'+p.role+'</span>'
+      +(p.canTest?'':'<span class="chip warn">无测试权限</span>')+'</label>';
+  }).join("")+'</div>'
+  +'<p class="dlg-note" style="margin-top:8px">「无测试权限」的人被勾选后只会收到提醒，仍无法在项目里执行用例；权限到「项目成员」处调整。</p>';
+}
+function chanText(){
+  var a=[];if(S.chan.inapp)a.push("站内");if(S.chan.mail)a.push("邮件");if(S.chan.wecom)a.push("企微");
+  return a.length?a.join(" + "):"仅留痕（不发送）";
+}
+function updateSubmitSum(){
+  var next=S.round+1;
+  $("#subSlip").textContent=slipNo(next);
+  $("#subRound").textContent=String(next);
+  $("#subN").textContent=String(nPeople());
+  $("#subM").textContent=String(nScope());
+  $("#subC").textContent=chanText();
+  var ok=$("#subOk");ok.disabled=nScope()===0||nPeople()===0;
+  ok.textContent=S.submitted?"发起第 "+next+" 轮":"生成提测单并通知";
+}
+
+/* ---------- 弹窗 2 内容 ---------- */
+function renderCaseDiff(){
+  if(S.addedCases){$("#caseDiff").innerHTML='<div class="empty" style="padding:18px 12px"><b>本版本用例已全部在计划内</b><span>重新带入只补充新增的工作项关联用例；当前无新增。</span></div>';
+    $("#caseN").textContent="0";$("#caseAfter").textContent=String(nCases());return;}
+  var rows=CANDIDATES.map(function(c){
+    return '<label class="diff-item new"><input type="checkbox" class="cb" data-case="'+c.no+'"'+(S.caseSel[c.no]?" checked":"")+'>'
+      +'<span class="diff-main"><b>'+c.no+' '+esc(c.title)+'</b><span>验证工作项：'+esc(c.task)+'</span></span>'
+      +'<span class="chip '+({P0:"bad",P1:"warn",P2:"gray"}[c.p]||"gray")+'">'+c.p+'</span></label>';
+  }).join("");
+  rows+=ALREADY.map(function(no){var c=PLAN_CASES.filter(function(x){return x.no===no})[0];
+    return '<div class="diff-item same"><span class="diff-main"><b>'+c.no+' '+esc(c.title)+'</b><span>已在计划内，跳过</span></span><span class="chip gray">已存在</span></div>';
+  }).join("");
+  rows+=NO_CASE.map(function(t){
+    return '<div class="diff-item miss"><span class="diff-main"><b>'+esc(t)+'</b><span>该工作项还没有关联任何用例，需要补</span></span><span class="chip warn">无用例</span></div>';
+  }).join("");
+  $("#caseDiff").innerHTML=rows;
+  var sel=Object.keys(S.caseSel).filter(function(k){return S.caseSel[k]}).length;
+  $("#caseN").textContent=String(sel);
+  $("#caseAfter").textContent=String(PLAN_CASES.length+sel);
+  $("#caseOk").disabled=sel===0;
+}
+function updateCaseSum(){}
+
+/* ---------- 交互 ---------- */
+function openModal(id){$("#m"+id).classList.add("open")}
+function closeModal(id){var m=$("#m"+id);if(m)m.classList.remove("open")}
+function toast(msg){var t=$("#toast");t.textContent=msg;t.classList.add("show");
+  clearTimeout(toast._h);toast._h=setTimeout(function(){t.classList.remove("show")},2600)}
+
+document.addEventListener("click",function(e){
+  var v=e.target.closest("[data-view-btn]");
+  if(v){S.view=v.getAttribute("data-view-btn");render();return}
+  var g=e.target.closest("[data-goto]");
+  if(g){S.view=g.getAttribute("data-goto");render();return}
+  var a=e.target.closest("[data-act]");
+  if(a){
+    var act=a.getAttribute("data-act");
+    if(act==="reset"){S.submitted=false;S.addedCases=false;S.filter="all";S.mode="normal";S.itab="unread";
+      S.round=0;S.snap={};S.recipients=[];S.receipt={};S.slipChan="";S.slipAt="";
+      TASKS.forEach(function(t){S.scope[t.id]=!!DEV_DONE[t.col]});
+      PEOPLE.forEach(function(p){S.people[p.id]=!!p.canTest});
+      CANDIDATES.forEach(function(c){S.caseSel[c.no]=true});
+      closeModal("Submit");closeModal("Cases");render();toast("演示数据已重置");return}
+    if(act==="theme"){var h=document.documentElement,n=h.getAttribute("data-theme")==="dark"?"light":"dark";
+      h.setAttribute("data-theme",n);render();return}
+    if(act==="open-submit"){renderScope();renderPeople();updateSubmitSum();openModal("Submit");return}
+    if(act==="open-cases"){renderCaseDiff();openModal("Cases");return}
+    return;
+  }
+  var c=e.target.closest("[data-close]");
+  if(c){closeModal(c.getAttribute("data-close"));return}
+  var pop=e.target.closest("[data-pop]");
+  if(pop){var pid=pop.getAttribute("data-pop");
+    if(pid==="Submit"){renderScope();renderPeople();updateSubmitSum()}else{renderCaseDiff()}
+    openModal(pid);return}
+  if(e.target.classList.contains("modal-mask")){e.target.classList.remove("open");return}
+  var sw=e.target.closest("[data-switch]");
+  if(sw){var k=sw.getAttribute("data-switch");S.chan[k]=!S.chan[k];
+    sw.setAttribute("aria-checked",String(S.chan[k]));updateSubmitSum();return}
+  var f=e.target.closest("[data-filter]");
+  if(f){S.filter=f.getAttribute("data-filter");render();return}
+  var tm=e.target.closest("[data-mode]");
+  if(tm){S.mode=tm.getAttribute("data-mode");render();return}
+  var tb=e.target.closest("[data-tab-live]");
+  if(tb){S.itab=tb.getAttribute("data-tab");render();return}
+  if(e.target.closest("[data-demo]")){toast("原型演示按钮，未接真实接口");return}
+  if(e.target.id==="subOk"){
+    S.round+=1;S.submitted=true;S.itab="unread";
+    S.snap={};Object.keys(S.scope).forEach(function(k){S.snap[k]=S.scope[k]});
+    S.recipients=PEOPLE.filter(function(p){return S.people[p.id]}).map(function(p){return p.id});
+    S.receipt={};S.slipChan=chanText();S.slipAt=nowTs();
+    closeModal("Submit");render();
+    toast("已生成 "+slipNo(S.round)+" · 范围快照 "+nSnap()+" 条 · 通知 "+S.recipients.length+" 人，等待接收");return}
+  var rv=e.target.closest("[data-recv]");
+  if(rv){var rid=rv.getAttribute("data-recv");
+    if(!S.receipt[rid]){S.receipt[rid]=nowTs();render();
+      toast(person(rid).name+" 已接收 "+slipNo(S.round)+" · 接收进度 "+nRecv()+"/"+S.recipients.length)}
+    return}
+  if(e.target.id==="caseOk"){
+    if(S.addedCases){closeModal("Cases");toast("本版本用例已全部在计划内");return}
+    var sel=Object.keys(S.caseSel).filter(function(k){return S.caseSel[k]}).length;
+    S.addedCases=true;closeModal("Cases");S.view="plan";render();
+    toast("已带入 "+sel+" 条用例 · 计划用例 4 → "+nCases()+"，必测 3 → "+nRequired());return}
+  if(e.target.id==="caseSelAll"){/* change 事件处理 */}
+});
+document.addEventListener("change",function(e){
+  var sp=e.target.closest("[data-scope]");
+  if(sp){S.scope[sp.getAttribute("data-scope")]=sp.checked;updateGroups();updateSubmitSum();return}
+  var pp=e.target.closest("[data-people]");
+  if(pp){S.people[pp.getAttribute("data-people")]=pp.checked;updateSubmitSum();return}
+  var cs=e.target.closest("[data-case]");
+  if(cs){S.caseSel[cs.getAttribute("data-case")]=cs.checked;renderCaseDiff();return}
+  if(e.target.id==="caseSelAll"){CANDIDATES.forEach(function(c){S.caseSel[c.no]=e.target.checked});renderCaseDiff();return}
+  if(e.target.id==="caseReqAuto")toast(e.target.checked?"P0/P1 将自动标记发布必测":"带入时不自动标记必测");
+});
+document.addEventListener("keydown",function(e){
+  if(e.key==="Escape"){closeModal("Submit");closeModal("Cases")}
+  if(e.key===" "||e.key==="Enter"){var sw=e.target.closest&&e.target.closest("[data-switch]");
+    if(sw){e.preventDefault();sw.click()}}
+});
+render();
+})();
+</script>
+</body>
+</html>

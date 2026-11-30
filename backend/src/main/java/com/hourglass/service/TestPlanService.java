@@ -74,13 +74,14 @@ public class TestPlanService {
     /* ---------- 查询 ---------- */
 
     public com.hourglass.dto.PageResult<TestPlanView> page(String workspaceId, String userId, String reqId,
-                                                            int offset, int limit) {
+                                                            String versionId, int offset, int limit) {
         projectAccess.assertView(workspaceId, userId, reqId);
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
-        int total = planMapper.countByReq(workspaceId, reqId);
+        String version = Texts.trimToNull(versionId);
+        int total = planMapper.countByReq(workspaceId, reqId, version);
         List<TestPlanView> items = total <= safeOffset ? new ArrayList<TestPlanView>()
-                : planMapper.selectViewByReq(workspaceId, reqId, safeOffset, safeLimit);
+                : planMapper.selectViewByReq(workspaceId, reqId, version, safeOffset, safeLimit);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
 
@@ -411,6 +412,128 @@ public class TestPlanService {
         auditService.recordCurrent(workspaceId, "test_plan_required", "test_plan", planId, p.getName(), true,
                 "测试计划「" + p.getName() + "」用例「" + caseTitle(caseId) + "」标记为"
                         + (required ? "必测" : "非必测"), null);
+    }
+
+    /* ---------- 按版本带入用例 ---------- */
+
+    /**
+     * 预览：版本已绑定的工作项 → 用例验证关系反查候选，按用例去重后分三类——
+     * 本次可带入（newCases）、已在计划内（already）、工作项暂无关联用例（missingTasks）。
+     * 不动计划模型：计划已有 version_id，这里只多一个批量加入的动作。
+     */
+    public Map<String, Object> versionCasesPreview(String userId, String workspaceId, String planId) {
+        TestPlan p = requirePlan(workspaceId, planId);
+        projectAccess.assertView(workspaceId, userId, p.getReqId());
+        com.hourglass.entity.ProjectVersion version = requireVersion(p);
+        List<com.hourglass.dto.VersionTestCaseRow> fresh = new ArrayList<com.hourglass.dto.VersionTestCaseRow>();
+        List<com.hourglass.dto.VersionTestCaseRow> already = new ArrayList<com.hourglass.dto.VersionTestCaseRow>();
+        Set<String> inPlan = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
+        Set<String> seen = new LinkedHashSet<String>();
+        for (com.hourglass.dto.VersionTestCaseRow row : planMapper.selectCasesByVersion(
+                workspaceId, p.getReqId(), version.getId())) {
+            if (row.getCaseId() == null || !seen.add(row.getCaseId())) {
+                continue;
+            }
+            (inPlan.contains(row.getCaseId()) ? already : fresh).add(row);
+        }
+        TestPlanView view = planMapper.selectViewById(planId);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("planId", planId);
+        out.put("versionId", version.getId());
+        out.put("versionName", version.getName());
+        out.put("versionStatus", version.getStatus());
+        out.put("planCaseCount", view == null ? 0 : view.getCaseCount());
+        out.put("requiredCount", view == null ? 0 : view.getRequiredCount());
+        out.put("newCases", fresh);
+        out.put("already", already);
+        out.put("missingTasks", planMapper.selectTasksWithoutCases(workspaceId, version.getId()));
+        out.put("newCount", fresh.size());
+        out.put("alreadyCount", already.size());
+        return out;
+    }
+
+    /**
+     * 带入：只接受版本范围内的候选用例；已在计划内的跳过。
+     * P0/P1 自动标记发布必测（可在计划内逐条调整）。
+     */
+    @Transactional
+    public Map<String, Object> addVersionCases(String userId, String workspaceId, String planId,
+                                               List<String> requestedCaseIds) {
+        TestPlan p = requirePlan(workspaceId, planId);
+        projectAccess.assertTest(workspaceId, userId, p.getReqId());
+        assertEditable(p);
+        com.hourglass.entity.ProjectVersion version = requireVersion(p);
+        Map<String, com.hourglass.dto.VersionTestCaseRow> candidates =
+                new LinkedHashMap<String, com.hourglass.dto.VersionTestCaseRow>();
+        for (com.hourglass.dto.VersionTestCaseRow row : planMapper.selectCasesByVersion(
+                workspaceId, p.getReqId(), version.getId())) {
+            if (row.getCaseId() != null && !candidates.containsKey(row.getCaseId())) {
+                candidates.put(row.getCaseId(), row);
+            }
+        }
+        Set<String> exists = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
+        Set<String> selected = new LinkedHashSet<String>();
+        if (requestedCaseIds == null || requestedCaseIds.isEmpty()) {
+            selected.addAll(candidates.keySet());
+        } else {
+            for (String raw : requestedCaseIds) {
+                String caseId = Texts.trimToNull(raw);
+                if (caseId == null) {
+                    continue;
+                }
+                if (!candidates.containsKey(caseId) && !exists.contains(caseId)) {
+                    throw AppException.badRequest("用例不在该版本的候选用例中：" + caseId);
+                }
+                selected.add(caseId);
+            }
+        }
+        int added = 0;
+        int requiredAdded = 0;
+        for (String caseId : selected) {
+            if (exists.contains(caseId)) {
+                continue;
+            }
+            com.hourglass.dto.VersionTestCaseRow row = candidates.get(caseId);
+            boolean required = "P0".equals(row.getPriority()) || "P1".equals(row.getPriority());
+            TestPlanCase link = new TestPlanCase();
+            link.setId(Ids.gen("PC"));
+            link.setPlanId(planId);
+            link.setCaseId(caseId);
+            link.setRequired(required);
+            planCaseMapper.insert(link);
+            exists.add(caseId);
+            added++;
+            if (required) {
+                requiredAdded++;
+            }
+        }
+        if (added > 0) {
+            auditService.recordCurrent(workspaceId, "test_plan_cases_add", "test_plan", planId, p.getName(), true,
+                    "按版本「" + version.getName() + "」向测试计划「" + p.getName() + "」带入 " + added + " 条用例"
+                            + (requiredAdded > 0 ? "（P0/P1 自动标记发布必测 " + requiredAdded + " 条）" : "")
+                            + (selected.size() - added > 0 ? "，跳过已在计划内 " + (selected.size() - added) + " 条" : ""),
+                    null);
+        }
+        TestPlanView view = planMapper.selectViewById(planId);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("added", added);
+        out.put("skipped", selected.size() - added);
+        out.put("planCaseCount", view == null ? 0 : view.getCaseCount());
+        out.put("requiredCount", view == null ? 0 : view.getRequiredCount());
+        return out;
+    }
+
+    /** 计划关联的版本必须仍存在；没关联版本的计划没有「按版本带入」入口 */
+    private com.hourglass.entity.ProjectVersion requireVersion(TestPlan p) {
+        String versionId = Texts.trimToNull(p.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("计划还没有关联版本，无法按版本带入用例");
+        }
+        com.hourglass.entity.ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !p.getWorkspaceId().equals(version.getWorkspaceId())) {
+            throw AppException.badRequest("计划关联的版本已不存在，请先重新关联版本");
+        }
+        return version;
     }
 
     private String caseTitle(String caseId) {

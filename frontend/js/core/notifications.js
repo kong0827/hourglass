@@ -21,6 +21,7 @@ var NOTIFY_ICON = {
   demand_status: "list",
   demand_watch: "eye",
   test_plan_assigned: "check",
+  version_test_submission: "check",
   doc_changed: "projects",
   branch_status: "branch",
   version_released: "tag",
@@ -48,7 +49,7 @@ function isMentionNotice(x){
 }
 /* typeCounts 是服务端按当前筛选返回的类型全量计数：列表只加载一页，不能拿 items 回算 */
 var notifyState = {unread:0, total:0, mentions:0, items:[], loading:false, hasMore:false, typeCounts:null,
-  expanded:{}, watch:{}};
+  expanded:{}, watch:{}, received:{}};
 /* 正文最多两行：报告与发布准备需要看全时给「展开」，不改变其他类型的紧凑列表 */
 var EXPANDABLE_TYPES = { weekly_report:1, version_report:1, release_prep:1 };
 var noticeMutationSeq = 0, unreadReqSeq = 0, noticeListReqSeq = 0;
@@ -195,7 +196,7 @@ var MSG_TYPE_META = [
   { key:"doc", label:"文档", types:["doc_changed"] },
   { key:"version", label:"发布", types:["version_released","version_deleted","branch_status","release_prep","release_watch"] },
   { key:"demand", label:"需求", types:["demand_status","demand_watch"] },
-  { key:"test", label:"测试", types:["test_plan_assigned"] },
+  { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission"] },
   { key:"report", label:"报告", types:["weekly_report","version_report"] },
   { key:"comment", label:"评论", types:["task_comment","task_mention"] },
   { key:"member", label:"成员与角色", types:["project_access","member_role","member_removed"] }
@@ -381,6 +382,37 @@ function togglePlanWatch(btn){
     toast(ex.message || "关注操作失败，请重试", "bad");
   });
 }
+/* 接收本轮版本提测：只代表认领，不代表开始或完成测试；服务端幂等，重复点不会出错 */
+function receiveSubmissionNotice(submissionId, btn){
+  if(!submissionId || (btn && btn.disabled)) return;
+  var old = btn ? btn.textContent : "";
+  if(btn){ btn.disabled = true; btn.textContent = "接收中…"; }
+  API.post("/api/test-submissions/" + encodeURIComponent(submissionId) + "/receive").then(function(){
+    notifyState.received[submissionId] = true;
+    /* 服务端已按该单把站内提醒标为已读：本地同步未读数与条目状态，不必等轮询 */
+    var marked = 0, types = [];
+    notifyState.items.forEach(function(n){
+      if(n.refKind === "version_test_submission" && n.refId === submissionId && !n.readAt){
+        n.readAt = new Date().toISOString();
+        marked++;
+        types.push(n.type);
+      }
+    });
+    if(marked > 0){
+      invalidateNotifications();
+      dropUnreadTypeCounts(types);
+      notifyState.unread = Math.max(0, notifyState.unread - marked);
+      renderBellBadge();
+      updateBellTitle();
+      renderAlertPanel();
+    }
+    loadUnread(true);
+    toast("已接收本轮提测，可在版本「测试」页签查看范围", "fs");
+  }).catch(function(ex){
+    if(btn){ btn.disabled = false; btn.textContent = old || "接收"; }
+    toast(ex.message || "接收失败，请稍后重试", "bad");
+  });
+}
 function handleNoticeClick(e){
   if(e.target.closest("[data-ap-more]")){
     loadNoticeList({more:true});
@@ -403,6 +435,11 @@ function handleNoticeClick(e){
   var watchBtn = e.target.closest("[data-apn-watch]");
   if(watchBtn){
     togglePlanWatch(watchBtn);
+    return;
+  }
+  var recvBtn = e.target.closest("[data-apn-recv]");
+  if(recvBtn){
+    receiveSubmissionNotice(recvBtn.getAttribute("data-apn-recv"), recvBtn);
     return;
   }
   /* 通知筛选：全部 / 未读 / 提及 */
@@ -583,6 +620,7 @@ var NOTIFY_CHAR = {
   version_released:"发", version_deleted:"发", branch_status:"支",
   release_prep:"备", release_watch:"关",
   weekly_report:"报", version_report:"报",
+  version_test_submission:"测",
   project_access:"权", member_role:"人", member_removed:"人"
 };
 function notifyChar(type){
@@ -602,6 +640,10 @@ function noticeItemHTML(g){
   if(EXPANDABLE_TYPES[x.type]){
     acts += '<button class="apn-act" type="button" data-apn-expand aria-expanded="' + (expanded ? "true" : "false") + '">'
       + (expanded ? "收起" : "展开") + '</button>';
+  }
+  /* 版本提测：未读提醒上直接给「接收」；接收后服务端会把这条站内信标为已读，按钮随之消失 */
+  if(x.type === "version_test_submission" && x.refKind === "version_test_submission" && x.refId && !x.readAt){
+    acts += '<button class="apn-act" type="button" data-apn-recv="' + esc(x.refId) + '">接收</button>';
   }
   var watchable = x.type === "release_prep" && x.refKind === "release_plan" && x.refId
     && rt.currentWs && x.workspaceId === rt.currentWs.id;
@@ -827,6 +869,17 @@ function routeNotificationLink(kind, refId, type){
       return true;
     }
     go("phase", function(m){ if(m.showReleaseNote) m.showReleaseNote(refId); });
+    return true;
+  }
+  if(kind === "version_test_submission"){
+    /* 通知只带提测单 ID：先读单换出所属版本与项目，再落版本「测试」页签 */
+    API.get("/api/test-submissions/" + encodeURIComponent(refId)).then(function(s){
+      var vid = s && s.versionId;
+      if(!vid){ toast("提测单缺少版本信息，无法定位", "warn"); return; }
+      return import("../views/version.js").then(function(m){
+        m.openVersionDetail(s.reqId || "", vid, "test");
+      });
+    }).catch(function(ex){ toast(ex.message || "无法打开提测单，请稍后重试", "warn"); });
     return true;
   }
   if(kind === "release_plan"){

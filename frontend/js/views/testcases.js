@@ -7163,6 +7163,8 @@ var pickingPlan = false;
 var planGroupErrors = {};     /* 全部项目下记录拉取失败的项目，渲染时逐项目提示 */
 var planSearch = "";          /* 计划搜索：名称 / 版本 / 备注 / 项目名 */
 var planStatus = "all";       /* 计划状态：all / draft / running / done */
+var planVersion = "";         /* 计划版本筛选：空=全部；版本属于项目内对象，只在单项目范围可用 */
+var planVersionCache = {};    /* reqId -> [{id,name}]：切换项目时复用，避免每次展开工具栏都请求 */
 var planSearchTimer = null;
 
 var PLAN_STATUS = { draft: ["草稿", "mute"], running: ["执行中", "warn"], done: ["已完成", "ok"] };
@@ -7176,11 +7178,12 @@ function planNextStatus(s){
 function planNextLabel(s){
   return s === "draft" ? "开始执行" : (s === "running" ? "标记完成" : "重新打开");
 }
-function planHasFilter(){ return !!(planSearch || planStatus !== "all"); }
+function planHasFilter(){ return !!(planSearch || planStatus !== "all" || planVersion); }
 function filteredPlans(){
   var q = planSearch.trim().toLowerCase();
   return plans.filter(function(p){
     if(planStatus !== "all" && p.status !== planStatus) return false;
+    if(planVersion && p.versionId !== planVersion) return false;
     if(q){
       var hay = [p.name, p.versionName, p.note, reqNameOf(p.reqId)].join(" ").toLowerCase();
       if(hay.indexOf(q) === -1) return false;
@@ -7203,14 +7206,47 @@ function syncPlanBar(){
     st.value = planStatus;
     UI.markFiltered(st, planStatus === "all");
   }
+  fillPlanVersionFilter();
   var clr = $("tcPlanClearFilter");
   if(clr) clr.hidden = !planHasFilter();
+}
+/* 版本筛选只在单项目范围出现：全部项目下版本来自不同项目，一个下拉表达不了 */
+function fillPlanVersionFilter(){
+  var sel = $("tcPlanVersion");
+  if(!sel) return;
+  if(caseScopeAll || !caseReqId){
+    sel.hidden = true;
+    if(planVersion){ planVersion = ""; }
+    return;
+  }
+  sel.hidden = false;
+  function apply(list){
+    var html = '<option value="">版本：全部</option>', found = false;
+    (list || []).forEach(function(v){
+      if(v.id === planVersion) found = true;
+      html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>';
+    });
+    if(planVersion && !found) html += '<option value="' + esc(planVersion) + '">当前筛选版本（不在列表中）</option>';
+    sel.innerHTML = html;
+    sel.value = planVersion;
+    UI.markFiltered(sel, !planVersion);
+  }
+  var cached = planVersionCache[caseReqId];
+  if(cached){ apply(cached); return; }
+  var req = caseReqId;
+  API.get("/api/versions", { reqId: req }).then(function(vs){
+    planVersionCache[req] = vs || [];
+    if(req === caseReqId && !caseScopeAll) apply(vs);
+  }).catch(function(){
+    if(req === caseReqId && !caseScopeAll) apply([]);
+  });
 }
 function clearPlanFilters(){
   if(planSearchTimer){ clearTimeout(planSearchTimer); planSearchTimer = null; }
   var had = planHasFilter();
   planSearch = "";
   planStatus = "all";
+  planVersion = "";
   var s = $("tcPlanSearch");
   if(s) s.value = "";
   syncPlanBar();
@@ -7220,7 +7256,7 @@ function clearPlanFilters(){
 function planFilterEmptyHTML(){
   return UI.emptyState({
     icon: "search", title: "没有匹配的测试计划",
-    text: "调整搜索关键词或状态筛选，也可以清空筛选后再看。",
+    text: "调整搜索关键词、状态或版本筛选，也可以清空筛选后再看。",
     actionLabel: "清空计划筛选"
   });
 }
@@ -7591,6 +7627,9 @@ function renderPlanDetail(){
     + '<span class="tc-stat over"><b>' + (p.defectCount || 0) + '</b>转缺陷</span>'
     + '</div>';
   var acts = '<div class="plan-acts">';
+  if(editable && p.versionId){
+    acts += '<button class="btn sm soft" type="button" data-plan-import-version title="把版本已绑定工作项的用例批量带入本计划，重复不新增">按版本带入用例</button>';
+  }
   if(editable){
     acts += '<button class="btn sm" type="button" data-plan-pick>' + icon("plus", 13) + ' 圈选用例</button>';
     acts += '<span class="seg mini" data-plan-batch role="group" aria-label="批量执行结果">'
@@ -8153,6 +8192,115 @@ function doPlanPick(){
     pickingPlan = false;
     setCaseBusy($("btnDoPlanPick"), false);
     toast(ex.message || "加入失败", "bad");
+  });
+}
+
+/* ---------- 按版本带入用例：版本 → 工作项 → 用例候选，差异预览后勾选加入 ---------- */
+var vcPlanId = null, vcData = null, vcSel = {}, vcBusy = false, vcSeq = 0, vcOnDone = null;
+function openVersionCaseImport(planId, versionId, opts){
+  if(!planId){ toast("先打开一个测试计划", "warn"); return; }
+  vcPlanId = planId;
+  vcData = null;
+  vcSel = {};
+  vcBusy = false;
+  vcOnDone = (opts && opts.onDone) || null;
+  var seq = ++vcSeq;
+  $("vcSub").textContent = "正在读取版本范围与候选用例…";
+  $("vcSum").innerHTML = "";
+  $("vcList").innerHTML = UI.skeletonRows(3);
+  $("vcNotes").innerHTML = "";
+  $("vcCount").textContent = "";
+  $("vcSelectAll").checked = true;
+  $("btnDoVersionCases").disabled = true;
+  UI.openModal($("dlgVersionCases"), "#vcSelectAll");
+  API.get("/api/test-plans/" + encodeURIComponent(planId) + "/version-cases").then(function(d){
+    if(seq !== vcSeq) return;
+    vcData = d || {};
+    (vcData.newCases || []).forEach(function(c){ if(c.caseId) vcSel[c.caseId] = true; });
+    $("vcSub").textContent = "来源：" + (vcData.versionName || "计划关联版本")
+      + " 已绑定的工作项 → 用例验证关系；已在计划内的用例不会重复新增。";
+    renderVersionCaseImport();
+  }).catch(function(ex){
+    if(seq !== vcSeq) return;
+    $("vcSub").textContent = "";
+    $("vcList").innerHTML = UI.errorState(ex.message || "按版本带入用例加载失败");
+  });
+}
+function renderVersionCaseImport(){
+  var d = vcData || {};
+  var fresh = d.newCases || [];
+  var already = d.already || [];
+  var missing = d.missingTasks || [];
+  $("vcSum").innerHTML = '<span class="vc-stat pri"><b>' + fresh.length + '</b>新带入</span>'
+    + '<span class="vc-stat"><b>' + already.length + '</b>已在计划，跳过</span>'
+    + '<span class="vc-stat warn"><b>' + missing.length + '</b>工作项暂无关联用例</span>';
+  if(!fresh.length){
+    $("vcList").innerHTML = '<p class="rep-empty">该版本范围内没有可新带入的用例。'
+      + (already.length ? '已有关联用例都在本计划中。' : '可在「用例」页为版本内工作项补充验证用例后再试。') + '</p>';
+  }else{
+    $("vcList").innerHTML = fresh.map(function(c){
+      var pri = String(c.priority || "");
+      var priCls = pri === "P0" ? "over" : (pri === "P1" ? "warn" : "mute");
+      return '<label class="pick-row"><input type="checkbox" data-vc-case="' + esc(c.caseId) + '"'
+        + (vcSel[c.caseId] ? " checked" : "") + ' />'
+        + (pri ? '<span class="mini-tag ' + priCls + '">' + esc(pri) + '</span>' : "")
+        + '<span class="pick-main"><b>' + esc(c.title || "未命名用例") + '</b>'
+        + '<small>' + esc([caseNoText(c), c.taskTitle ? "验证工作项：" + c.taskTitle : ""].filter(Boolean).join(" · ")) + '</small></span>'
+        + statusBadgeHTML(c.latestStatus) + '</label>';
+    }).join("");
+  }
+  var notes = "";
+  if(already.length){
+    notes += '<details class="vc-note"><summary>已在计划内 ' + already.length + ' 条</summary>'
+      + '<div class="vc-note-list">' + already.map(function(c){
+          return '<span>' + esc([caseNoText(c), c.title].filter(Boolean).join(" ")) + '</span>';
+        }).join("") + '</div></details>';
+  }
+  if(missing.length){
+    notes += '<details class="vc-note"><summary>工作项暂无关联用例 ' + missing.length + ' 项</summary>'
+      + '<div class="vc-note-list">' + missing.map(function(t){
+          return '<span>' + esc(t.taskTitle || t.taskId || "") + '</span>';
+        }).join("") + '</div></details>';
+  }
+  if(!already.length && !missing.length) notes = '<p class="foot-note">版本内工作项都已关联用例并纳入本计划。</p>';
+  $("vcNotes").innerHTML = notes;
+  syncVersionCaseCount();
+}
+/* 单条勾选只更新计数与按钮，不重绘列表，避免滚动位置和焦点丢失 */
+function syncVersionCaseCount(){
+  var d = vcData || {};
+  var fresh = d.newCases || [];
+  var selN = Object.keys(vcSel).length;
+  var reqN = fresh.filter(function(c){ return c.caseId && vcSel[c.caseId] && (c.priority === "P0" || c.priority === "P1"); }).length;
+  var afterN = (Number(d.planCaseCount) || 0) + selN;
+  $("vcCount").textContent = "已选 " + selN + " / 可带入 " + fresh.length + " 条"
+    + (reqN ? " · 其中 P0/P1 必测 " + reqN : "")
+    + " · 加入后计划用例 " + afterN + " 条";
+  $("vcSelectAll").checked = fresh.length > 0 && fresh.every(function(c){ return !!vcSel[c.caseId]; });
+  $("btnDoVersionCases").disabled = selN === 0;
+  $("btnDoVersionCases").textContent = selN ? "加入计划（" + selN + " 条）" : "加入计划";
+}
+function doVersionCaseImport(){
+  if(vcBusy || !vcPlanId) return;
+  var ids = Object.keys(vcSel);
+  if(!ids.length){ toast("先勾选要带入的用例", "warn"); return; }
+  vcBusy = true;
+  setCaseBusy($("btnDoVersionCases"), true, "加入中…");
+  API.post("/api/test-plans/" + encodeURIComponent(vcPlanId) + "/version-cases", { caseIds: ids })
+  .then(function(out){
+    vcBusy = false;
+    setCaseBusy($("btnDoVersionCases"), false);
+    UI.closeModal($("dlgVersionCases"));
+    var added = (out && out.added) || 0;
+    toast(added ? ("已带入 " + added + " 条用例，P0/P1 已自动标记发布必测") : "没有新增：所选用例都已在计划中", added ? "fs" : "warn");
+    var cb = vcOnDone;
+    vcOnDone = null;
+    if(cb) cb(out);
+    else if(tcMode === "plans"){ if(planDetail) openPlanDetail(planDetail.plan.id); else loadPlans(); }
+  }).catch(function(ex){
+    vcBusy = false;
+    setCaseBusy($("btnDoVersionCases"), false);
+    toast(ex.message || "带入失败", "bad");
   });
 }
 
@@ -10671,6 +10819,8 @@ $("tcReq").addEventListener("change", function(){
   }
   caseSetQuery = "";
   caseSetNoneTotal = 0;
+  /* 版本筛选属于项目内对象：切项目或切到全部项目后不能保留旧项目版本 */
+  planVersion = "";
   if(UI.popOpen($("tcDirMenu"))) UI.closeAllPops();
   syncModeUI();
   caseScrollTop();
@@ -11170,6 +11320,13 @@ if($("tcPlanStatus")){
     renderPlans();
   });
 }
+if($("tcPlanVersion")){
+  $("tcPlanVersion").addEventListener("change", function(){
+    planVersion = this.value || "";
+    syncPlanBar();
+    renderPlans();
+  });
+}
 if($("tcPlanClearFilter")) $("tcPlanClearFilter").addEventListener("click", clearPlanFilters);
 $("tcPlans").addEventListener("click", function(e){
   var b;
@@ -11179,6 +11336,11 @@ $("tcPlans").addEventListener("click", function(e){
   if((b = e.target.closest("[data-plan-edit]"))){ openPlanDialog(b.dataset.planEdit); return; }
   if((b = e.target.closest("[data-plan-del]"))){ deletePlan(b.dataset.planDel); return; }
   if((b = e.target.closest("[data-plan-status]"))){ planStatusTo(b.dataset.planStatus); return; }
+  if((b = e.target.closest("[data-plan-import-version]"))){
+    var impPlan = planDetail && planDetail.plan;
+    if(impPlan) openVersionCaseImport(impPlan.id, impPlan.versionId, { onDone: function(){ openPlanDetail(impPlan.id); } });
+    return;
+  }
   if((b = e.target.closest("[data-plan-pick]"))){ openPlanPick(); return; }
   if((b = e.target.closest("[data-plan-pick-status]"))){
     var st = b.dataset.planPickStatus;
@@ -11264,6 +11426,22 @@ $("btnPlanPickAll").addEventListener("click", function(){
   renderPlanPickList();
 });
 UI.setModalSubmit($("dlgPlanPick"), function(){ if(!pickingPlan) doPlanPick(); });
+$("dlgVersionCasesX").addEventListener("click", function(){ UI.closeModal($("dlgVersionCases")); });
+$("btnDoVersionCases").addEventListener("click", doVersionCaseImport);
+$("vcSelectAll").addEventListener("change", function(){
+  var on = this.checked;
+  vcSel = {};
+  if(on && vcData) (vcData.newCases || []).forEach(function(c){ if(c.caseId) vcSel[c.caseId] = true; });
+  renderVersionCaseImport();
+});
+$("vcList").addEventListener("change", function(e){
+  var box = e.target.closest("[data-vc-case]");
+  if(!box) return;
+  if(box.checked) vcSel[box.dataset.vcCase] = true;
+  else delete vcSel[box.dataset.vcCase];
+  syncVersionCaseCount();
+});
+UI.setModalSubmit($("dlgVersionCases"), function(){ if(!vcBusy) doVersionCaseImport(); });
 $("tcPackBanner").addEventListener("click", function(e){
   var b = e.target.closest("[data-pack-del]");
   if(!b) return;
@@ -12451,6 +12629,8 @@ function setTcProject(reqId){
     moduleFilter = "all";
     demandFilter = "all";
     setFilter = "all";
+    /* 版本筛选与项目绑定：换项目就失效，避免下个项目误筛 */
+    planVersion = "";
     /* 换项目才清计数：同一项目从「全部项目」进入时，收窄期间取的统计可直接沿用 */
     stats = null;
   }
@@ -12477,4 +12657,4 @@ function openPlanInProject(reqId, planId){
   setTcMode("plans");
 }
 
-export { currentTcMode, enterTestCasesView, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, setTcMode, setTcProject };
+export { currentTcMode, enterTestCasesView, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject };

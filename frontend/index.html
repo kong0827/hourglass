@@ -2030,7 +2030,10 @@
               <option value="running">执行中</option>
               <option value="done">已完成</option>
             </select>
-            <button class="btn sm soft" type="button" id="tcPlanClearFilter" hidden title="清空计划搜索与状态筛选"><span data-icon="close"></span>&nbsp;清空筛选</button>
+            <select id="tcPlanVersion" class="mini-select" aria-label="按关联版本筛选计划" hidden>
+              <option value="">版本：全部</option>
+            </select>
+            <button class="btn sm soft" type="button" id="tcPlanClearFilter" hidden title="清空计划搜索、状态与版本筛选"><span data-icon="close"></span>&nbsp;清空筛选</button>
           </div>
           <div class="tc-defects" id="tcDefects" hidden>
             <div class="tc-def-stats" id="tcDefStats"></div>
@@ -2562,6 +2565,27 @@
               <div class="tc-runs" id="planPickList"></div>
               <div class="row row-gap">
                 <button class="btn primary" type="button" id="btnDoPlanPick">加入计划</button>
+              </div>
+            </div>
+          </div>
+        </div></div></div>
+
+        <!-- 按版本带入用例：版本 → 工作项 → 用例候选，差异预览后勾选加入 -->
+        <div class="modal-layer" id="dlgVersionCases" role="dialog" aria-modal="true" aria-labelledby="vcTitle"><div class="sheet md"><div class="sheet-body">
+          <div class="panel">
+            <div class="panel-head"><h3 id="vcTitle">按版本带入用例</h3><button class="icon-btn sm" type="button" id="dlgVersionCasesX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="stack">
+              <p class="foot-note" id="vcSub"></p>
+              <div class="vc-sum" id="vcSum"></div>
+              <div class="row row-gap" style="align-items:center">
+                <label class="b-check"><input type="checkbox" id="vcSelectAll" checked /> 全选新带入</label>
+                <span class="toolbar-meta">P0/P1 加入时自动标记「发布必测」</span>
+                <span class="toolbar-meta" id="vcCount" style="margin-left:auto"></span>
+              </div>
+              <div class="pbf-preview" id="vcList"></div>
+              <div class="vc-notes" id="vcNotes"></div>
+              <div class="row row-gap">
+                <button class="btn primary" type="button" id="btnDoVersionCases" disabled>加入计划</button>
               </div>
             </div>
           </div>

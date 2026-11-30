@@ -1001,6 +1001,24 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .pbf-err{font-size:12px;color:var(--warning-fg);}
 .pbf-required{margin-top:0;}
 .pbf-add{width:100%;justify-content:center;}
+
+/* 按版本带入用例：差异三段计数 + 已存在/无用例的折叠说明 */
+.vc-sum{display:flex;flex-wrap:wrap;gap:8px;}
+.vc-stat{
+  display:inline-flex;align-items:baseline;gap:5px;padding:6px 11px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
+  font-size:12px;color:var(--text-2);
+}
+.vc-stat b{font-size:17px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;line-height:1;}
+.vc-stat.pri{border-color:var(--primary-border);background:var(--primary-soft);}
+.vc-stat.pri b{color:var(--primary-fg);}
+.vc-stat.warn{border-color:var(--warning-border);background:var(--warning-soft);}
+.vc-stat.warn b{color:var(--warning-fg);}
+.vc-notes{display:flex;flex-direction:column;gap:6px;}
+.vc-note{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);font-size:12px;color:var(--text-2);}
+.vc-note>summary{padding:7px 10px;cursor:pointer;color:var(--text);}
+.vc-note-list{display:flex;flex-wrap:wrap;gap:5px;padding:0 10px 9px;}
+.vc-note-list>span{padding:2px 8px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-2);}
 @media (max-width:1100px){
   .tc-side{flex-basis:220px;width:220px;}
   .tc-seg-legend{display:none;}
