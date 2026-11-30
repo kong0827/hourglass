@@ -6096,7 +6096,8 @@ function renderAiAudit(d){
    选区由当前编辑器真实内容截取（富文本取 Range，Markdown 取 textarea 下标），
    服务端不再解析整篇文档，避免「选的是这段、模型看到的是那段」。 */
 
-var RDA_MAX = 3000;
+/* 与后端一致：选区最多 2000 字，超出给出提示而不是悄悄不弹 */
+var RDA_MAX = 2000;
 var rdaBubble = null;
 var rdaCard = null;
 var rdaSel = null;
@@ -6202,7 +6203,8 @@ function rdaCaptureRich(root){
     return;
   }
   var text = rdaSelectionText(sel.toString());
-  if(text.length < 4 || text.length > RDA_MAX){ rdaHideBubble(); return; }
+  if(text.length < 4){ rdaHideBubble(); return; }
+  if(text.length > RDA_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_MAX + " 字，请分段处理", "warn"); return; }
   var body = root.node;
   var before = "", after = "";
   try{
@@ -6243,7 +6245,8 @@ function rdaCaptureMd(ta, x, y){
   var start = ta.selectionStart, end = ta.selectionEnd;
   if(start == null || end == null || start === end){ rdaHideBubble(); return; }
   var text = rdaSelectionText(ta.value.slice(start, end));
-  if(text.length < 4 || text.length > RDA_MAX){ rdaHideBubble(); return; }
+  if(text.length < 4){ rdaHideBubble(); return; }
+  if(text.length > RDA_MAX){ rdaHideBubble(); toast("选区最多 " + RDA_MAX + " 字，请分段处理", "warn"); return; }
   var caretLine = ta.value.slice(0, start).split("\n");
   var section = "";
   for(var i = caretLine.length - 1; i >= 0; i--){
@@ -6856,7 +6859,13 @@ function aiInsightJump(head){
   var ctx = aiInsightCtx;
   if(!ctx || !ctx.docId) return;
   var id = ctx.docId;
+  if(isReqDocEditing() && reqDocDirty){
+    toast("当前文档还有未保存的修改，请先保存或放弃后再跳转章节", "warn");
+    return;
+  }
   UI.closeModal($("dlgAiInsight"));
+  /* 编辑页盖在列表页上：先关掉编辑页，阅读页才能显示并定位到章节 */
+  if(isReqDocEditing()) closeReqDocEditor();
   openReqDocSection(id, isNaN(head) ? -1 : head);
 }
 

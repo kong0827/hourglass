@@ -32,7 +32,10 @@ class TestBenchServiceTest {
     private final TestBenchMapper benchMapper = mock(TestBenchMapper.class);
     private final RequirementMapper requirementMapper = mock(RequirementMapper.class);
     private final MyWorkMapper myWorkMapper = mock(MyWorkMapper.class);
-    private final TestBenchService service = new TestBenchService(benchMapper, requirementMapper, myWorkMapper);
+    private final com.hourglass.mapper.TestPlanCaseMapper planCaseMapper =
+            mock(com.hourglass.mapper.TestPlanCaseMapper.class);
+    private final TestBenchService service = new TestBenchService(benchMapper, requirementMapper, myWorkMapper,
+            planCaseMapper);
 
     private static Requirement project(String id, boolean archived) {
         Requirement r = new Requirement();
@@ -97,6 +100,15 @@ class TestBenchServiceTest {
         when(myWorkMapper.selectMyTestPlans(eq(WS), eq(USER), eq(0), eq(5)))
                 .thenReturn(Collections.singletonList(active));
 
+        com.hourglass.dto.MyTestTaskRow myCase = new com.hourglass.dto.MyTestTaskRow();
+        myCase.setPlanId("P1");
+        myCase.setPlanName("回归一轮");
+        myCase.setCaseId("C9");
+        myCase.setTitle("登录失败提示");
+        when(planCaseMapper.countMyCases(WS, USER, true)).thenReturn(1);
+        when(planCaseMapper.selectMyCases(eq(WS), eq(USER), eq(true), eq(0), eq(5)))
+                .thenReturn(Collections.singletonList(myCase));
+
         Map<String, Object> res = service.summary(WS, USER);
 
         assertEquals(10L, ((Map<?, ?>) res.get("cases")).get("total"));
@@ -110,6 +122,12 @@ class TestBenchServiceTest {
         assertEquals(8, mineItems.get(0).get("caseCount"));
         List<Map<String, Object>> activePlans = (List<Map<String, Object>>) res.get("activePlans");
         assertEquals("回归一轮", activePlans.get(0).get("name"));
+        Map<?, ?> myCases = (Map<?, ?>) res.get("myCases");
+        assertEquals(1, myCases.get("pending"));
+        List<Map<String, Object>> myCaseItems = (List<Map<String, Object>>) myCases.get("items");
+        assertEquals(1, myCaseItems.size());
+        assertEquals("C9", myCaseItems.get(0).get("caseId"));
+        assertEquals("回归一轮", myCaseItems.get(0).get("planName"));
         assertTrue(res.get("updatedAt") != null);
     }
 }

@@ -7,6 +7,7 @@ import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.CaseDefectRequest;
 import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.CaseReviewRequest;
+import com.hourglass.dto.CaseSelection;
 import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunView;
 import com.hourglass.dto.CaseStatsView;
@@ -133,6 +134,21 @@ public class TestCaseController {
                                             @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(reviewService.decide(ctx.getUserId(), ctx.getWsId(), id,
                 req.getAction(), req.getNote()));
+    }
+
+    /** 批量通过评审：圈选口径与批量操作一致，仅 pending 生效，其余逐条跳过并返回原因 */
+    @PostMapping("/api/test-cases/review-approve-batch")
+    public ApiResult<java.util.Map<String, Object>> reviewApproveBatch(
+            @Valid @RequestBody TestCaseBatchRequest req, @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        CaseSelection selection = new CaseSelection();
+        selection.setIds(req.getIds());
+        selection.setAllFiltered(req.isAllFiltered());
+        selection.setFilter(req.getFilter());
+        selection.setExcludeIds(req.getExcludeIds());
+        List<String> ids = caseService.selectionIds(userId, ws.getId(), selection);
+        return ApiResult.ok(reviewService.approveBatch(userId, ws.getId(), ids));
     }
 
     /** 执行流水聚合：按执行人 / 环境 / 轮次的结果分布与通过率 */

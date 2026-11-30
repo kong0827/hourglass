@@ -306,10 +306,26 @@ try{
   await click("#reqDocAiAsk");
   await waitFor(`document.getElementById("dlgAiInsight").classList.contains("open")
     && !document.getElementById("aiInsightAskPane").hidden`, "编辑页提问结果板打开", 8000);
-  await click("#dlgAiInsightClose");
-  await waitFor(`!document.getElementById("dlgAiInsight").classList.contains("open")`, "关闭结果板", 8000);
+  await evaluate(`(() => {
+    const el = document.getElementById("aiInsightQuestion");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "连续错误几次会锁定？");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
+  })()`);
+  await click("#aiInsightAskBtn");
+  await waitFor(`document.getElementById("aiInsightAnswer").textContent.indexOf("锁定 10 分钟") >= 0`,
+    "编辑页回答渲染", 12000);
+  await click("#aiInsightCitations .ai-insight-cite");
+  await waitFor(`!document.getElementById("dlgAiInsight").classList.contains("open")`, "点引用关闭结果板", 8000);
+  await waitFor(`document.getElementById("reqDocEditPage").hidden === true`, "引用回跳退出编辑页", 15000);
+  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`,
+    "引用回跳打开阅读页", 15000);
+  assert(true, "编辑页引用回跳落到阅读页");
 
   console.log("\n[D] 写作动作：续写只给建议，确认后才插入");
+  await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(DOC)})); true`);
+  await waitFor(`!!document.getElementById("reqDocMdCanvas") && !document.getElementById("reqDocEditPage").hidden`,
+    "重新打开编辑页", 25000);
   await waitFor(`!!document.getElementById("reqDocMdCanvas")`, "Markdown 正文就绪", 10000);
   const picked = await evaluate(`(() => {
     const ta = document.getElementById("reqDocMdCanvas");

@@ -17,6 +17,8 @@ public class TestPlanCaseView {
     private String note;
     private String executedBy;
     private LocalDateTime executedAt;
+    private String assigneeUserId;
+    private String assignee;
 
     private String title;
     private Integer caseNo;

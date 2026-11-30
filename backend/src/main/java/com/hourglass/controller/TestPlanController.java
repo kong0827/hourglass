@@ -160,6 +160,30 @@ public class TestPlanController {
         return ApiResult.ok(null);
     }
 
+    /** 计划内用例分派：一批用例预分配给同一执行人；assigneeUserId 为空表示取消分派 */
+    @PostMapping("/api/test-plans/{id}/cases/assign")
+    public ApiResult<Integer> assignCases(@PathVariable String id,
+                                          @Valid @RequestBody com.hourglass.dto.PlanCaseAssignRequest req,
+                                          @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(planService.assignCases(userId, ws.getId(), id, req));
+    }
+
+    /** 分派给我的计划内用例（跨计划；默认只看未执行） */
+    @GetMapping("/api/test-plans/my-cases")
+    public ApiResult<PageResult<com.hourglass.dto.MyTestTaskRow>> myCases(
+            @RequestParam(required = false) Boolean pendingOnly,
+            @RequestParam(required = false) String workspace,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(planService.myCases(ws.getId(), userId,
+                pendingOnly == null || pendingOnly,
+                offset == null ? 0 : offset, limit == null ? 100 : limit));
+    }
+
     /** 按版本带入用例预览：新候选 / 已在计划 / 工作项暂无关联用例 */
     @GetMapping("/api/test-plans/{id}/version-cases")
     public ApiResult<Map<String, Object>> versionCases(@PathVariable String id,

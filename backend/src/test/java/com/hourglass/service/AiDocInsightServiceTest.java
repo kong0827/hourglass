@@ -98,6 +98,45 @@ class AiDocInsightServiceTest {
     }
 
     @Test
+    void askDropsFabricatedQuoteButKeepsCitation() {
+        RequirementDoc doc = doc("markdown", "内容");
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc);
+        when(configService.resolve("U1", "W1")).thenReturn(mock(AiConfig.class));
+        DocSection hit = section("s1", "结算流程", 1, "按日汇总后统一对账");
+        when(sectionService.list("W1", "D1")).thenReturn(Collections.singletonList(hit));
+        when(sectionService.search("W1", "D1", "怎么对账", 8)).thenReturn(Collections.singletonList(hit));
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true))).thenReturn(reply(
+                "{\"answer\":\"\\u6309\\u65e5\\u5bf9\\u8d26\","
+                        + "\"citations\":[{\"slug\":\"s1\",\"quote\":\"\\u539f\\u6587\\u91cc\\u6ca1\\u6709\\u8fd9\\u53e5\\u8bdd\"}]}",
+                10, 5));
+
+        AiDocAskResponse res = service.ask("U1", "W1", "D1", "怎么对账");
+
+        assertEquals(1, res.getCitations().size());
+        assertEquals("s1", res.getCitations().get(0).getSlug());
+        assertEquals("", res.getCitations().get(0).getQuote());
+    }
+
+    @Test
+    void univerCitationHasNoJumpIndex() {
+        RequirementDoc doc = doc("univer", "快照正文");
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc);
+        when(configService.resolve("U1", "W1")).thenReturn(mock(AiConfig.class));
+        DocSection hit = section("s1", "需求说明", 1, "快照正文");
+        when(sectionService.list("W1", "D1")).thenReturn(Collections.singletonList(hit));
+        when(sectionService.search("W1", "D1", "正文", 8)).thenReturn(Collections.singletonList(hit));
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true))).thenReturn(reply(
+                "{\"answer\":\"\\u5feb\\u7167\\u6b63\\u6587\","
+                        + "\"citations\":[{\"slug\":\"s1\",\"quote\":\"\\u5feb\\u7167\\u6b63\\u6587\"}]}", 10, 5));
+
+        AiDocAskResponse res = service.ask("U1", "W1", "D1", "正文");
+
+        assertEquals(1, res.getCitations().size());
+        assertEquals(-1, res.getCitations().get(0).getHead());
+        assertEquals("快照正文", res.getCitations().get(0).getQuote());
+    }
+
+    @Test
     void askFallsBackToPlainTextWhenJsonIsBroken() {
         RequirementDoc doc = doc("markdown", "内容");
         when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc);

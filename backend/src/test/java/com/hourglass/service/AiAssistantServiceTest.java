@@ -1231,6 +1231,176 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void planInlineTargetSelectionExecutesChosenDemand() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        searchReturns(demand("D1", "P1", "review", 1L), demand("D2", "P1", "review", 1L));
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"demand_action\",\"draft\":{\"demandQuery\":\"对账\",\"demandAction\":\"pass\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"跟进\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把对账需求评审通过，再建个跟进任务"));
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanStep first = chat.getPlan().getSteps().get(0);
+        assertNull(first.getDraft().getDemandId(), "命中多条需求时不猜目标");
+        assertEquals("demandId", first.getMissing().get(0).getField());
+        assertEquals(2, first.getMissing().get(0).getOptions().size());
+
+        Demand target = demand("D2", "P1", "review", 3L);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(target);
+        when(demandService.pass(eq(USER), eq(WS), eq("D2"), any(DemandActionRequest.class))).thenReturn(target);
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(task("K7", WS, "backlog"));
+
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(0);
+        edit.setDemandId("D2");
+        req.setSteps(Arrays.asList(edit));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals("ok", out.getResults().get(0).getStatus(), out.getResults().get(0).getMessage());
+        verify(demandService).pass(eq(USER), eq(WS), eq("D2"), any(DemandActionRequest.class));
+        verify(demandService, never()).pass(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class));
+    }
+
+    @Test
+    void planInlineTargetSelectionExecutesChosenTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task t1 = task("K1", WS, "backlog");
+        Task t2 = task("K2", WS, "backlog");
+        TaskListResponse list = new TaskListResponse();
+        list.getItems().add(t1);
+        list.getItems().add(t2);
+        when(taskQuery.list(eq(WS), eq(USER), any(BoardQuery.class), anyString(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn(list);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"move_task\",\"draft\":{\"taskQuery\":\"登录页\",\"targetColumn\":\"进行中\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"收尾\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页任务移到进行中，再建个收尾任务"));
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanStep first = chat.getPlan().getSteps().get(0);
+        assertNull(first.getDraft().getTaskId(), "命中多个工作项时不猜目标");
+        assertEquals(2, first.getMissing().get(0).getOptions().size());
+
+        Map<String, Object> moved = new HashMap<String, Object>();
+        moved.put("task", t2);
+        moved.put("to", "doing");
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K2"), any(TaskMoveRequest.class))).thenReturn(moved);
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(task("K9", WS, "backlog"));
+
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(0);
+        edit.setTaskId("K2");
+        req.setSteps(Arrays.asList(edit));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals("ok", out.getResults().get(0).getStatus(), out.getResults().get(0).getMessage());
+        verify(taskWorkflow).move(eq(USER), eq(WS), eq("K2"), any(TaskMoveRequest.class));
+        verify(taskWorkflow, never()).move(eq(USER), eq(WS), eq("K1"), any(TaskMoveRequest.class));
+    }
+
+    @Test
+    void planInlineProjectSelectionCreatesInChosenProject() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P3", "项目丙")));
+        allow("P1", true, true);
+        allow("P3", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建两个任务"));
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanStep first = chat.getPlan().getSteps().get(0);
+        assertNull(first.getDraft().getReqId());
+        assertEquals("reqId", first.getMissing().get(0).getField());
+        assertEquals(2, first.getMissing().get(0).getOptions().size(), "候选只含可写项目");
+
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class)))
+                .thenReturn(task("K7", WS, "backlog"), task("K8", WS, "backlog"));
+        AiAssistantPlanStepEdit e1 = new AiAssistantPlanStepEdit();
+        e1.setIndex(0);
+        e1.setReqId("P3");
+        AiAssistantPlanStepEdit e2 = new AiAssistantPlanStepEdit();
+        e2.setIndex(1);
+        e2.setReqId("P3");
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        req.setSteps(Arrays.asList(e1, e2));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals("ok", out.getResults().get(0).getStatus(), out.getResults().get(0).getMessage());
+        assertEquals("ok", out.getResults().get(1).getStatus(), out.getResults().get(1).getMessage());
+        ArgumentCaptor<TaskSaveRequest> saves = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, org.mockito.Mockito.times(2)).create(eq(USER), eq(WS), saves.capture());
+        assertEquals("P3", saves.getAllValues().get(0).getReqId(), "行内补选的项目要生效");
+        assertEquals("P3", saves.getAllValues().get(1).getReqId());
+    }
+
+    @Test
+    void planDependencyWinsOverConflictingInlineTargetEdit() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(task("K7", WS, "backlog"));
+        Map<String, Object> moved = new HashMap<String, Object>();
+        moved.put("task", task("K7", WS, "doing"));
+        moved.put("to", "doing");
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class))).thenReturn(moved);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"进行中\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建个任务再移到进行中"));
+        assertEquals("plan", chat.getIntent());
+
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(1);
+        edit.setTaskId("K9");
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        req.setSteps(Arrays.asList(edit));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals("ok", out.getResults().get(1).getStatus(), out.getResults().get(1).getMessage());
+        verify(taskWorkflow).move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class));
+        verify(taskWorkflow, never()).move(eq(USER), eq(WS), eq("K9"), any(TaskMoveRequest.class));
+    }
+
+    @Test
+    void planInlineTargetEditRejectsInvisibleTargetWithoutLeak() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        searchReturns(demand("D1", "P1", "review", 1L), demand("D2", "P1", "review", 1L));
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"demand_action\",\"draft\":{\"demandQuery\":\"对账\",\"demandAction\":\"pass\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"跟进\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把对账需求评审通过，再建个跟进任务"));
+        assertEquals("plan", chat.getIntent());
+
+        when(demandService.getVisible(WS, USER, "D9"))
+                .thenThrow(AppException.notFound("需求不存在或你没有访问权限"));
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(0);
+        edit.setDemandId("D9");
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        req.setSteps(Arrays.asList(edit));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals("failed", out.getResults().get(0).getStatus());
+        assertTrue(out.getResults().get(0).getMessage().contains("不存在或你没有访问权限"));
+        assertEquals("skipped", out.getResults().get(1).getStatus());
+        verify(demandService, never()).pass(anyString(), anyString(), anyString(), any(DemandActionRequest.class));
+        verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
+    }
+
+    @Test
     void planStepTargetsHiddenProjectStayMissingAndFailWithoutLeaking() {
         member(USER);
         /* 两个可写项目：避免「唯一可写项目」兜底把隐藏项目 P2 的请求悄悄落到 P1 上 */

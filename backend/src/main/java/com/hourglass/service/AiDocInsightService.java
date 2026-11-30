@@ -135,7 +135,7 @@ public class AiDocInsightService {
 
         for (DocSection s : sections) {
             if (included.contains(s.getSlug())) {
-                res.getSections().add(ref(s, null));
+                res.getSections().add(ref(s, null, jumpable(doc)));
             }
         }
         return res;
@@ -259,7 +259,12 @@ public class AiDocInsightService {
                 if (s == null || !seen.add(slug)) {
                     continue;
                 }
-                res.getCitations().add(ref(s, trim(n.path("quote").asText(""), MAX_QUOTE_CHARS)));
+                String quote = trim(n.path("quote").asText(""), MAX_QUOTE_CHARS);
+                /* 引文必须是该节正文里能逐字找到的片段；找不到就只留可跳转的引用，不展示编造原文 */
+                if (!quote.isEmpty() && !quoteIn(s.getText(), quote)) {
+                    quote = "";
+                }
+                res.getCitations().add(ref(s, quote, jumpable(doc)));
                 if (res.getCitations().size() >= MAX_CITATIONS) {
                     break;
                 }
@@ -378,11 +383,17 @@ public class AiDocInsightService {
 
     // ==================== 工具 ====================
 
-    private static AiDocSectionRef ref(DocSection s, String quote) {
+    /** 阅读大纲只对 html / markdown 有标题序号；在线文档与表格跳过去只会落在文首 */
+    private static boolean jumpable(RequirementDoc doc) {
+        String format = doc == null || doc.getFormat() == null ? "html" : doc.getFormat();
+        return "html".equals(format) || "markdown".equals(format);
+    }
+
+    private static AiDocSectionRef ref(DocSection s, String quote, boolean jumpable) {
         AiDocSectionRef r = new AiDocSectionRef();
         r.setSlug(s.getSlug());
         r.setHeading(s.getHeading());
-        r.setHead(s.headIndex());
+        r.setHead(jumpable ? s.headIndex() : -1);
         r.setQuote(quote);
         return r;
     }
@@ -426,6 +437,16 @@ public class AiDocInsightService {
         }
         String t = s.replaceAll("\\s+", " ").trim();
         return t.length() > max ? t.substring(0, max) : t;
+    }
+
+    /** 引文核对：忽略空白差异（换行 / 全角空格），其余必须与原文一致 */
+    static boolean quoteIn(String text, String quote) {
+        if (text == null || quote == null) {
+            return false;
+        }
+        String t = text.replaceAll("[\\s\\u00A0\\u3000]+", "");
+        String q = quote.replaceAll("[\\s\\u00A0\\u3000]+", "");
+        return !q.isEmpty() && t.contains(q);
     }
 
     /** 回答正文保留换行与段落，只收掉行尾空格和过多空行 */

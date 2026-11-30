@@ -80,8 +80,9 @@ public class DocSectionService {
             return;
         }
         List<DocSection> old = mapper.listByDoc(doc.getWorkspaceId(), doc.getId());
-        mapper.deleteByDoc(doc.getWorkspaceId(), doc.getId());
+        /* 先抽取再删旧行：抽取异常时保留原索引，避免「删了没插回去」留下空索引 */
         List<DocSection> rows = build(doc, old);
+        mapper.deleteByDoc(doc.getWorkspaceId(), doc.getId());
         for (DocSection row : rows) {
             mapper.insert(row);
         }

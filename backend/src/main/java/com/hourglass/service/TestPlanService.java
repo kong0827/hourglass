@@ -96,6 +96,8 @@ public class TestPlanService {
         int rateBase = view == null ? 0 : view.getExecutedCount() - view.getSkippedCount();
         out.put("passRate", rateBase <= 0
                 ? null : Math.round(view.getPassedCount() * 1000.0 / rateBase) / 10.0);
+        /* 预分配口径：分给谁、各执行多少，在执行前就能看到，未分配归最后一行 */
+        out.put("assigneeStats", planCaseMapper.selectAssigneeStats(id));
         return out;
     }
 
@@ -412,6 +414,60 @@ public class TestPlanService {
         auditService.recordCurrent(workspaceId, "test_plan_required", "test_plan", planId, p.getName(), true,
                 "测试计划「" + p.getName() + "」用例「" + caseTitle(caseId) + "」标记为"
                         + (required ? "必测" : "非必测"), null);
+    }
+
+    /**
+     * 计划内用例分派：把一批用例预分配给某个执行人（空值=取消分派）。
+     * 执行人必须对该项目可测试；已完成的计划锁定。返回实际更新条数。
+     */
+    @Transactional
+    public int assignCases(String userId, String workspaceId, String planId,
+                           com.hourglass.dto.PlanCaseAssignRequest req) {
+        TestPlan p = requirePlan(workspaceId, planId);
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
+        assertEditable(p);
+        String assigneeId = checkExecutor(workspaceId, p.getReqId(), req.getAssigneeUserId());
+        String assignee = assigneeId == null ? null : executorName(workspaceId, assigneeId);
+        Set<String> inPlan = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
+        Set<String> seen = new LinkedHashSet<String>();
+        int done = 0;
+        for (String raw : req.getCaseIds()) {
+            String caseId = Texts.trimToNull(raw);
+            if (caseId == null || !seen.add(caseId)) {
+                continue;
+            }
+            if (!inPlan.contains(caseId)) {
+                throw AppException.badRequest("用例不在该计划中：" + caseId);
+            }
+            done += planCaseMapper.updateAssignee(planId, caseId, assigneeId, assignee);
+        }
+        if (done == 0) {
+            throw AppException.badRequest("勾选的用例都不在本计划中");
+        }
+        auditService.recordCurrent(workspaceId, "test_plan_assign", "test_plan", planId, p.getName(), true,
+                "测试计划「" + p.getName() + "」" + (assigneeId == null
+                        ? "取消 " + done + " 条用例的分派"
+                        : "将 " + done + " 条用例分派给「" + assignee + "」"), null);
+        if (assigneeId != null && !assigneeId.equals(userId)) {
+            notificationEvents.notifyLinked(assigneeId, workspaceId,
+                    UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
+                    "测试用例分派：「" + p.getName() + "」",
+                    "测试计划「" + p.getName() + "」分派了 " + done + " 条用例给你，可在「测试 → 工作台 → 待我执行」查看。",
+                    "test_plan", planId, p.getReqId());
+        }
+        return done;
+    }
+
+    /** 分派给我的计划内用例：跨计划聚合（计划未完成、项目可见且未归档） */
+    public com.hourglass.dto.PageResult<com.hourglass.dto.MyTestTaskRow> myCases(
+            String workspaceId, String userId, boolean pendingOnly, int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        int total = planCaseMapper.countMyCases(workspaceId, userId, pendingOnly);
+        List<com.hourglass.dto.MyTestTaskRow> items = total <= safeOffset
+                ? new ArrayList<com.hourglass.dto.MyTestTaskRow>()
+                : planCaseMapper.selectMyCases(workspaceId, userId, pendingOnly, safeOffset, safeLimit);
+        return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
 
     /* ---------- 按版本带入用例 ---------- */

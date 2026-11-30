@@ -142,6 +142,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/baseline/01_schema_full.sq
 
 `157_case_review.sql` 给 `requirement` 增加 `case_review_enabled`（按项目开关用例评审，默认 0），给 `test_case` 增加 `review_status` / `review_note` / `review_requested_by` / `review_requested_at` / `reviewed_by` / `reviewed_by_user_id` / `reviewed_at` 七列，承载「草稿 → 评审中 → 通过 / 驳回」的评审状态、意见与流转留痕；历史用例 `review_status` 取默认 `none`（等同未启用）。只加列、不新增表、不回填，可重复执行，执行后仍为 113 张表。
 
+`158_test_plan_case_assignee.sql` 给 `test_plan_case` 增加 `assignee_user_id` / `assignee` 两列与 `idx_plan_assignee (plan_id, assignee_user_id)`：把计划内用例预先分给某人，与实际执行人 `executed_by` 分开保存；历史行留空表示未分配。只加列与索引、不新增表、不回填，可重复执行，执行后仍为 113 张表。
+
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
 
 ## 3. 基线漂移校验

@@ -1120,6 +1120,16 @@ public class AiAssistantService {
             }
         }
         if (edit != null) {
+            /* 依赖前序结果的字段只认服务端注入；行内补选只对未依赖的步骤生效 */
+            if (draft.getReqIdFromStep() == null) {
+                req.setReqId(edit.getReqId());
+            }
+            if (draft.getDemandIdFromStep() == null) {
+                req.setDemandId(edit.getDemandId());
+            }
+            if (draft.getTaskIdFromStep() == null) {
+                req.setTaskId(edit.getTaskId());
+            }
             req.setTitle(edit.getTitle());
             req.setSeverity(edit.getSeverity());
             req.setPriority(edit.getPriority());

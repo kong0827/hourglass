@@ -30,13 +30,14 @@ import java.util.concurrent.ConcurrentHashMap;
  *       没把握的地方保留原样而不是润色成"更完整"的话。</li>
  * </ol>
  *
- * <p>选区来自前端当前编辑器，长度上限 3000 字；超出请用户分段处理，而不是截断后偷偷生成。
+ * <p>选区来自前端当前编辑器，长度上限 2000 字；超出请用户分段处理，而不是截断后偷偷生成。
  */
 @Service
 public class AiSelectionService {
 
     static final int MIN_SELECTION_CHARS = 4;
-    static final int MAX_SELECTION_CHARS = 3000;
+    /** 与《文档 AI 增强方案》成本口径一致：选区最多 2000 字，超出请分段处理 */
+    static final int MAX_SELECTION_CHARS = 2000;
     static final int MAX_RESULT_CHARS = 6000;
     static final int MAX_TASKS = 5;
     private static final int RATE_LIMIT = 30;

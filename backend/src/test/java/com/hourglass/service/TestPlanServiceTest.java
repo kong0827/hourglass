@@ -18,6 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -47,11 +48,13 @@ class TestPlanServiceTest {
     private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final com.hourglass.mapper.ProjectVersionMapper versions = mock(com.hourglass.mapper.ProjectVersionMapper.class);
     private final AuditService auditService = mock(AuditService.class);
+    private final com.hourglass.mapper.WorkspaceMemberMapper members =
+            mock(com.hourglass.mapper.WorkspaceMemberMapper.class);
+    private final NotificationEventService notifications = mock(NotificationEventService.class);
     private final TestPlanService service =
             new TestPlanService(plans, planCases, cases, caseService, access, versions, auditService,
                     mock(com.hourglass.mapper.TestCaseTaskMapper.class),
-                    mock(com.hourglass.mapper.WorkspaceMemberMapper.class),
-                    mock(NotificationEventService.class));
+                    members, notifications);
 
     @BeforeEach
     void setUp() {
@@ -277,6 +280,97 @@ class TestPlanServiceTest {
         service.delete(USER, WS, PLAN);
         verify(planCases).deleteByPlan(PLAN);
         verify(plans).deleteById(WS, PLAN);
+    }
+
+    @Test
+    void assignCasesChecksProjectScopeAndNotifiesAssignee() {
+        when(plans.selectById(PLAN)).thenReturn(plan("running"));
+        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));
+        when(planCases.updateAssignee(PLAN, "C1", "U2", "李四")).thenReturn(1);
+        when(planCases.updateAssignee(PLAN, "C2", "U2", "李四")).thenReturn(1);
+        com.hourglass.entity.WorkspaceMember member = new com.hourglass.entity.WorkspaceMember();
+        member.setWorkspaceId(WS);
+        member.setUserId("U2");
+        member.setDisplayName("李四");
+        when(members.selectMember(WS, "U2")).thenReturn(member);
+        when(access.can(WS, "U2", REQ, AccessPolicyService.CAP_EXECUTE_CASE)).thenReturn(true);
+
+        com.hourglass.dto.PlanCaseAssignRequest req = new com.hourglass.dto.PlanCaseAssignRequest();
+        req.setCaseIds(Arrays.asList("C1", "C2", "C1"));
+        req.setAssigneeUserId("U2");
+
+        assertEquals(2, service.assignCases(USER, WS, PLAN, req), "重复 ID 只更新一次");
+        verify(planCases).updateAssignee(PLAN, "C1", "U2", "李四");
+        verify(planCases).updateAssignee(PLAN, "C2", "U2", "李四");
+        verify(auditService).recordCurrent(eq(WS), eq("test_plan_assign"), eq("test_plan"), eq(PLAN),
+                any(), eq(true), contains("分派给「李四」"), isNull());
+        verify(notifications).notifyLinked(eq("U2"), eq(WS),
+                eq(UserNotificationPreferenceService.TEST_PLAN_ASSIGNED), any(), contains("2 条用例"),
+                eq("test_plan"), eq(PLAN), eq(REQ));
+    }
+
+    @Test
+    void assignCasesRejectsCaseOutsidePlanAndAssigneeWithoutCapability() {
+        when(plans.selectById(PLAN)).thenReturn(plan("running"));
+        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1")));
+
+        com.hourglass.dto.PlanCaseAssignRequest foreign = new com.hourglass.dto.PlanCaseAssignRequest();
+        foreign.setCaseIds(Arrays.asList("C9"));
+        assertThrows(AppException.class, () -> service.assignCases(USER, WS, PLAN, foreign));
+        verify(planCases, never()).updateAssignee(any(String.class), any(String.class),
+                any(String.class), any(String.class));
+
+        com.hourglass.entity.WorkspaceMember member = new com.hourglass.entity.WorkspaceMember();
+        member.setUserId("U2");
+        member.setDisplayName("李四");
+        when(members.selectMember(WS, "U2")).thenReturn(member);
+        when(access.can(WS, "U2", REQ, AccessPolicyService.CAP_EXECUTE_CASE)).thenReturn(false);
+        com.hourglass.dto.PlanCaseAssignRequest noCap = new com.hourglass.dto.PlanCaseAssignRequest();
+        noCap.setCaseIds(Arrays.asList("C1"));
+        noCap.setAssigneeUserId("U2");
+        AppException error = assertThrows(AppException.class,
+                () -> service.assignCases(USER, WS, PLAN, noCap));
+        assertTrueContains(error.getMessage(), "没有测试执行权限");
+        verify(planCases, never()).updateAssignee(any(String.class), any(String.class),
+                any(String.class), any(String.class));
+    }
+
+    @Test
+    void assignCasesCanClearAndIsLockedOnDonePlan() {
+        when(plans.selectById(PLAN)).thenReturn(plan("running"));
+        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1")));
+        when(planCases.updateAssignee(PLAN, "C1", null, null)).thenReturn(1);
+
+        com.hourglass.dto.PlanCaseAssignRequest clear = new com.hourglass.dto.PlanCaseAssignRequest();
+        clear.setCaseIds(Arrays.asList("C1"));
+        assertEquals(1, service.assignCases(USER, WS, PLAN, clear));
+        verify(planCases).updateAssignee(PLAN, "C1", null, null);
+        verify(auditService).recordCurrent(eq(WS), eq("test_plan_assign"), eq("test_plan"), eq(PLAN),
+                any(), eq(true), contains("取消 1 条用例的分派"), isNull());
+        verify(notifications, never()).notifyLinked(any(String.class), any(String.class),
+                any(String.class), any(String.class), any(String.class), any(String.class),
+                any(String.class), any(String.class));
+
+        when(plans.selectById(PLAN)).thenReturn(plan("done"));
+        AppException error = assertThrows(AppException.class,
+                () -> service.assignCases(USER, WS, PLAN, clear));
+        assertTrueContains(error.getMessage(), "计划已完成");
+    }
+
+    @Test
+    void myCasesClampsPageSizeAndReturnsTotal() {
+        when(planCases.countMyCases(WS, USER, true)).thenReturn(1);
+        com.hourglass.dto.MyTestTaskRow row = new com.hourglass.dto.MyTestTaskRow();
+        row.setPlanId(PLAN);
+        row.setCaseId("C1");
+        when(planCases.selectMyCases(WS, USER, true, 0, 100))
+                .thenReturn(Collections.singletonList(row));
+
+        com.hourglass.dto.PageResult<com.hourglass.dto.MyTestTaskRow> page =
+                service.myCases(WS, USER, true, -5, 500);
+        assertEquals(1, page.getTotal());
+        assertEquals(1, page.getItems().size());
+        assertEquals("C1", page.getItems().get(0).getCaseId());
     }
 
     @Test

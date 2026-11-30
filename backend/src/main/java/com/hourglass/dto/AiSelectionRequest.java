@@ -21,7 +21,7 @@ public class AiSelectionRequest {
     private String action;
 
     @NotBlank(message = "请先选中要处理的文字")
-    @Size(max = 3000, message = "选中内容最多 3000 字，请分段处理")
+    @Size(max = 2000, message = "选中内容最多 2000 字，请分段处理")
     private String selection;
 
     /** 用户在卡片里补充的要求（可空），比如「更简洁」「面向非技术读者」 */

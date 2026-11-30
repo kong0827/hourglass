@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 用例评审行内按钮 + 批量通过（2026-12-01）</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085;
+  --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success-fg:#067647; --success-soft:#D1FADF;
+  --warning-fg:#B54708; --warning-soft:#FFFAEB; --warning-border:#FEDF89;
+  --danger-fg:#B42318; --danger-soft:#FEE4E2;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased;padding:22px}
+.page{max-width:1360px;margin:0 auto}
+h1{font-size:20px;font-weight:700;margin:0}
+.sub{font-size:12px;color:var(--text-3);margin:4px 0 18px}
+.frame{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;margin-bottom:18px;box-shadow:var(--shadow-xs)}
+.frame-head{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+.frame-head .no{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;flex:0 0 auto}
+.frame-head h2{font-size:14px;font-weight:700;margin:0}
+.frame-head .tagline{margin-left:auto;font-size:11px;color:var(--text-3)}
+.frame-desc{font-size:12px;color:var(--text-2);margin:0 0 12px 32px}
+.frame-desc b{color:var(--primary-fg)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pane{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;min-width:0;background:var(--surface)}
+.pane-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;font-size:11px;font-weight:600;border-bottom:1px solid var(--border)}
+.pane.before .pane-bar{background:var(--danger-soft);color:var(--danger-fg)}
+.pane.after .pane-bar{background:var(--success-soft);color:var(--success-fg)}
+.pane-bar .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.mock{padding:12px;display:flex;flex-direction:column;gap:8px;min-height:120px}
+
+/* 用例行 mock（贴近 tc-row 结构：勾选 | 编号 | 标题+元信息 | 动作列） */
+.tcbar{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--tbl-head);font-size:11.5px;color:var(--text-2)}
+.tc-row{display:grid;grid-template-columns:22px 74px minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
+.tc-row.is-selected{border-color:var(--primary-border);background:var(--primary-soft)}
+.tc-pick{width:14px;height:14px;accent-color:var(--primary)}
+.tc-no{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.tc-title{font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tc-meta{display:flex;gap:8px;font-size:11px;color:var(--text-3);margin-top:2px;overflow:hidden;white-space:nowrap}
+.tc-kv em{font-style:normal;color:var(--text-3);margin-right:3px}
+.chip{display:inline-block;padding:0 6px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:17px;vertical-align:1px}
+.chip.pending{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border)}
+.chip.approved{background:var(--success-soft);color:var(--success-fg)}
+.acts{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.btn{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:var(--r-xs);border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:11.5px;font-weight:600;line-height:18px;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--danger-fg)}
+.btn.new{outline:1.5px dashed var(--primary);outline-offset:1.5px}
+.more{width:24px;height:24px;display:grid;place-items:center;border:1px solid var(--border);border-radius:var(--r-xs);color:var(--text-3);font-weight:700}
+.bulktip{font-size:11px;color:var(--text-3);margin-top:8px}
+.bulktip b{color:var(--primary-fg)}
+.note{font-size:11.5px;color:var(--text-2);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-sm);padding:8px 12px;margin-top:2px}
+.note b{color:var(--primary-fg)}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>原型 · 用例评审行内按钮 + 批量通过</h1>
+  <p class="sub">2026-12-01 · 两个低成本改进：① 待评审视图行内直接「通过 / 驳回」，省掉打开抽屉；② 勾选后批量条新增「批量通过评审」。驳回因必填原因仍逐条进行，不提供批量驳回。</p>
+
+  <div class="frame">
+    <div class="frame-head"><span class="no">1</span><h2>待评审筛选视图：行内「通过 / 驳回」</h2><span class="tagline">仅 reviewOnly 视图 + 具备评审权限 + 评审中状态显示</span></div>
+    <p class="frame-desc">启用评审的项目里点工具栏「待评审」进入队列后，<b>每行动作列最前</b>直接出现「通过 / 驳回」，点击即用与抽屉相同的单条接口；驳回仍弹原因框。普通列表视图（非待评审筛选）不出现，行内布局不变。</p>
+    <div class="pair">
+      <div class="pane before">
+        <div class="pane-bar"><span class="dot"></span>改动前 · 必须逐条打开抽屉</div>
+        <div class="mock">
+          <div class="tcbar">工具栏「待评审 3」已开启 · 队列 3 条 · 每条需 打开抽屉 → 点按钮（2–3 次/条）</div>
+          <div class="tc-row">
+            <input class="tc-pick" type="checkbox" />
+            <span class="tc-no">TC-1012</span>
+            <div><div class="tc-title">登录页输入错误密码提示文案</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="tc-kv"><em>类型</em>功能</span><span class="chip pending">评审中</span></div></div>
+            <div class="acts"><span class="btn ghost">记录</span><span class="btn">执行</span><span class="more">⋯</span></div>
+          </div>
+          <div class="tc-row">
+            <input class="tc-pick" type="checkbox" />
+            <span class="tc-no">TC-1013</span>
+            <div><div class="tc-title">记住密码七天内免登录</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="tc-kv"><em>阶段</em>回归</span><span class="chip pending">评审中</span></div></div>
+            <div class="acts"><span class="btn ghost">记录</span><span class="btn">执行</span><span class="more">⋯</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pane after">
+        <div class="pane-bar"><span class="dot"></span>改动后 · 行内直接评审（1 次/条，驳回 +1 填原因）</div>
+        <div class="mock">
+          <div class="tcbar">工具栏「待评审 3」已开启 · 队列 3 条</div>
+          <div class="tc-row">
+            <input class="tc-pick" type="checkbox" />
+            <span class="tc-no">TC-1012</span>
+            <div><div class="tc-title">登录页输入错误密码提示文案</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="tc-kv"><em>类型</em>功能</span><span class="chip pending">评审中</span></div></div>
+            <div class="acts"><span class="btn ghost new">✓ 通过</span><span class="btn ghost danger new">驳回</span><span class="btn ghost">记录</span><span class="more">⋯</span></div>
+          </div>
+          <div class="tc-row">
+            <input class="tc-pick" type="checkbox" />
+            <span class="tc-no">TC-1013</span>
+            <div><div class="tc-title">记住密码七天内免登录</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="tc-kv"><em>阶段</em>回归</span><span class="chip pending">评审中</span></div></div>
+            <div class="acts"><span class="btn ghost new">✓ 通过</span><span class="btn ghost danger new">驳回</span><span class="btn ghost">记录</span><span class="more">⋯</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="bulktip">交互口径：行内「通过」直接调用单条评审接口并 toast「已通过评审」，队列里该行消失；「驳回」复用抽屉同款必填原因弹框；点击按钮不会触发打开抽屉（沿用动作列守卫）。</p>
+  </div>
+
+  <div class="frame">
+    <div class="frame-head"><span class="no">2</span><h2>勾选后批量条：「批量通过评审」</h2><span class="tagline">仅启用评审 + 评审权限 + 单项目范围显示</span></div>
+    <p class="frame-desc">复用现有勾选 / 全选体系。按钮出现在批量条 <b>「加入测试计划」之前</b>；只有评审中的用例会被通过，其余逐条给出跳过原因；被通过的用例会收到通知。</p>
+    <div class="pane after" style="max-width:860px">
+      <div class="pane-bar"><span class="dot"></span>改动后 · 勾选 2 条时批量条</div>
+      <div class="mock">
+        <div class="tc-row is-selected">
+          <input class="tc-pick" type="checkbox" checked />
+          <span class="tc-no">TC-1012</span>
+          <div><div class="tc-title">登录页输入错误密码提示文案</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="chip pending">评审中</span></div></div>
+          <div class="acts"><span class="btn ghost new">✓ 通过</span><span class="btn ghost danger new">驳回</span><span class="btn ghost">记录</span><span class="more">⋯</span></div>
+        </div>
+        <div class="tc-row is-selected">
+          <input class="tc-pick" type="checkbox" checked />
+          <span class="tc-no">TC-1013</span>
+          <div><div class="tc-title">记住密码七天内免登录</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="chip pending">评审中</span></div></div>
+          <div class="acts"><span class="btn ghost new">✓ 通过</span><span class="btn ghost danger new">驳回</span><span class="btn ghost">记录</span><span class="more">⋯</span></div>
+        </div>
+        <div class="tc-row">
+          <input class="tc-pick" type="checkbox" />
+          <span class="tc-no">TC-1014</span>
+          <div><div class="tc-title">验证码过期后自动刷新</div><div class="tc-meta"><span class="tc-kv"><em>需求</em>登录注册</span><span class="chip approved">评审通过</span></div></div>
+          <div class="acts"><span class="btn ghost">记录</span><span class="btn">执行</span><span class="more">⋯</span></div>
+        </div>
+        <div class="tcbar" style="margin-top:2px">
+          <span>已选 <b>2</b> 条</span>
+          <span class="btn soft">改分类</span><span class="btn soft">改优先级</span><span class="btn ghost">加入分组</span>
+          <span class="btn ghost new">✓ 批量通过评审</span>
+          <span class="btn primary">加入测试计划</span><span class="btn ghost">导出所选</span><span class="btn ghost danger">删除</span><span class="btn ghost">取消选择</span>
+        </div>
+      </div>
+    </div>
+    <p class="note" style="max-width:860px"><b>边界口径</b>：批量仅「通过」；驳回必填原因，保持逐条。确认弹框写明「非评审中的用例会跳过」；结果 toast 报「已通过 N 条，跳过 M 条（原因 等）」。普通列表视图勾选非 pending 行点击时，由服务端逐条跳过，不整批失败。</p>
+  </div>
+</div>
+</body>
+</html>

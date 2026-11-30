@@ -10,7 +10,10 @@ import com.hourglass.mapper.TestCaseMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -114,6 +117,69 @@ public class CaseReviewService {
         return caseMapper.selectById(c.getId());
     }
 
+    /**
+     * 批量通过评审：仅 pending 用例生效，其余逐条跳过并返回原因。
+     * 权限（项目级管理）与审计、通知口径与单条 decide 完全一致，不做半途失败回滚。
+     */
+    @Transactional
+    public Map<String, Object> approveBatch(String userId, String workspaceId, List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest("请先勾选用例");
+        }
+        String actor = currentName();
+        Map<String, Boolean> manageCache = new HashMap<String, Boolean>();
+        Map<String, Requirement> reqCache = new HashMap<String, Requirement>();
+        List<Map<String, Object>> skipped = new ArrayList<Map<String, Object>>();
+        int approved = 0;
+        for (String id : ids) {
+            TestCase c = caseMapper.selectById(id);
+            if (c == null || !workspaceId.equals(c.getWorkspaceId())) {
+                skipped.add(skip(id, "", "用例不存在"));
+                continue;
+            }
+            String reqId = c.getReqId();
+            Boolean manage = reqId == null ? Boolean.FALSE : manageCache.get(reqId);
+            if (manage == null) {
+                manage = Boolean.valueOf(releasePermission.canManageProject(userId, workspaceId, reqId));
+                manageCache.put(reqId, manage);
+            }
+            if (!manage.booleanValue()) {
+                skipped.add(skip(c.getId(), c.getTitle(), "无评审管理权限"));
+                continue;
+            }
+            Requirement req = reqCache.get(reqId);
+            if (!reqCache.containsKey(reqId)) {
+                req = reqMapper.selectById(reqId);
+                if (req != null && !workspaceId.equals(req.getWorkspaceId())) {
+                    req = null;
+                }
+                reqCache.put(reqId, req);
+            }
+            if (req == null) {
+                skipped.add(skip(c.getId(), c.getTitle(), "项目不存在"));
+                continue;
+            }
+            if (!Integer.valueOf(1).equals(req.getCaseReviewEnabled())) {
+                skipped.add(skip(c.getId(), c.getTitle(), "项目未开启评审"));
+                continue;
+            }
+            if (!STATUS_PENDING.equals(normalize(c.getReviewStatus()))) {
+                skipped.add(skip(c.getId(), c.getTitle(), "不在评审中"));
+                continue;
+            }
+            caseMapper.decideReview(workspaceId, c.getId(), STATUS_APPROVED, null, actor, userId);
+            auditService.recordCurrent(workspaceId, "test_case_review_approve", "test_case", c.getId(),
+                    c.getTitle(), true, actor + " 通过用例「" + c.getTitle() + "」的评审", null);
+            notifyCreator(workspaceId, c, true, null);
+            approved++;
+        }
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("approved", Integer.valueOf(approved));
+        out.put("skipped", skipped);
+        out.put("total", Integer.valueOf(ids.size()));
+        return out;
+    }
+
     /** 开关评审：启用时把历史 none 用例批量转 draft，建立一致的评审队列 */
     @Transactional
     public Map<String, Object> setEnabled(String userId, String workspaceId, String reqId, boolean enabled) {
@@ -131,6 +197,14 @@ public class CaseReviewService {
                 true, actor + (enabled ? " 开启" : " 关闭") + "项目「" + req.getName() + "」的用例评审"
                         + (enabled && drafted > 0 ? "，历史 " + drafted + " 条用例转为待评审草稿" : ""), null);
         return state(userId, workspaceId, reqId);
+    }
+
+    private static Map<String, Object> skip(String id, String title, String reason) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("id", id);
+        m.put("title", title);
+        m.put("reason", reason);
+        return m;
     }
 
     private void notifyOwner(String workspaceId, TestCase c, String actor) {

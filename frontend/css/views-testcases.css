@@ -285,6 +285,18 @@
 .plan-selbar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);}
 .plan-selbar .btn[disabled]{opacity:.5;cursor:not-allowed;}
 .plan-sel-count{margin-left:auto;color:var(--text-3);font-variant-numeric:tabular-nums;}
+/* 计划内用例分派：行内执行人徽标 + 顶部按执行人进度（未分配排最后，虚线弱化） */
+.plan-assignee{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 6px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-2);font:inherit;font-size:11.5px;cursor:pointer;max-width:104px;}
+.plan-assignee:hover{border-color:var(--primary);color:var(--primary);}
+.plan-assignee.none{color:var(--text-3);border-style:dashed;}
+.plan-assignee.ro{cursor:default;}
+.plan-assignee>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-assigners{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 8px;font-size:12px;color:var(--text-3);}
+.plan-assigners-label{font-weight:600;}
+.plan-assigner{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-2);}
+.plan-assigner b{font-weight:600;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-assigner>span{color:var(--text-3);font-variant-numeric:tabular-nums;}
+.plan-assigner.none{border-style:dashed;color:var(--text-3);}
 .pick-row{display:flex;align-items:center;gap:var(--space-2);padding:7px 4px;border-bottom:1px solid var(--border);cursor:pointer;font-size:13px;}
 .pick-row:hover{background:var(--surface-hover);}
 .pick-row input{flex:none;}
@@ -1791,6 +1803,7 @@ button.vl-rel:hover{color:var(--primary-fg);text-decoration:underline;text-under
 .tb-plan-main small{font-size:12px;color:var(--text-3,#667085);}
 .tb-plan-side{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none;}
 .tb-plan-side small{font-size:11.5px;color:var(--text-3,#667085);}
+.tb-case-pri{font-size:11px;font-weight:600;color:var(--text-2,#475467);}
 .tb-plan-prog{width:72px;height:4px;background:var(--bg-soft,#F2F4F7);border-radius:2px;overflow:hidden;}
 .tb-plan-prog i{display:block;height:100%;background:var(--primary,#2563EB);border-radius:2px;}
 .tb-updated{margin:0;font-size:11.5px;color:var(--text-3,#667085);}

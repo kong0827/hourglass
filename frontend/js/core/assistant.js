@@ -412,6 +412,8 @@ function bind(){
     if(e.target.closest("[data-ai-plan-discard]")){ clearDraft(); return; }
     if(e.target.closest("[data-ai-plan-confirm]")){ executePlan(); return; }
     if(e.target.closest("[data-ai-plan-retry]")){ executePlan(); return; }
+    var planRebindEl = e.target.closest("[data-ai-plan-rebind]");
+    if(planRebindEl){ planRebindByEl(planRebindEl); return; }
     if(e.target.closest("[data-ai-discard]")){ clearDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
@@ -789,10 +791,11 @@ function handleResponse(res){
 
   if(res.intent === "plan" && res.plan && res.requestId){
     clearDraft();
-    planState = normalizePlan(res.plan);
     planRequestId = res.requestId;
     planEdits = {};
     planRunning = false;
+    planState = normalizePlan(res.plan);
+    applyPlanDefaults();
     renderPlan();
   } else if(res.requestId && res.draft){
     planState = null;
@@ -1713,6 +1716,12 @@ function normalizePlan(p){
       result: null
     };
   });
+  /* 服务端没定项目的步骤要一直保留项目行：预选后草稿里已有值，仍应可见可改 */
+  for(var k = 0; k < steps.length; k++){
+    steps[k].projectSlot = planNeedsProject(steps[k]);
+    /* 选定项目后 missing 会被清掉，候选必须提前留一份，否则下拉会退化成「没有可写的项目」 */
+    if(steps[k].projectSlot) steps[k].projectOptions = planMissingOptions(steps[k], "reqId");
+  }
   return { title: p.title || "执行计划", summary: p.summary || "", steps: steps, lastSummary: "" };
 }
 
@@ -1722,6 +1731,76 @@ function planStepByIndex(idx){
     if(planState.steps[i].index === idx) return planState.steps[i];
   }
   return null;
+}
+
+function planMissingOptions(step, fld){
+  var ms = step.missing || [];
+  for(var i = 0; i < ms.length; i++){
+    if(ms[i].field === fld) return ms[i].options || [];
+  }
+  return [];
+}
+
+function planRecommended(step, fld){
+  var opts = planMissingOptions(step, fld);
+  for(var i = 0; i < opts.length; i++){
+    if(opts[i].recommended) return opts[i].value;
+  }
+  return "";
+}
+
+/* 目标候选只认服务端下发的缺失项候选；没有时退回草稿里同名候选 */
+function planTargetOptions(step, fld){
+  var opts = planMissingOptions(step, fld);
+  if(opts.length) return opts;
+  return fld === "demandId" ? step.draft.demandCandidates : step.draft.taskCandidates;
+}
+
+function planNeedsProject(step){
+  var d = step.draft;
+  return (step.action === "create_task" || step.action === "create_demand")
+    && !d.reqId && !d.fromDemand && !d.bindTask
+    && typeof d.reqIdFromStep !== "number" && typeof d.demandIdFromStep !== "number";
+}
+
+/* 服务端对缺失项目 / 目标列给了推荐值时预选，并把预选值作为本次改动提交：
+   计划草稿里没有这个值，不提交会在确认时仍被判为缺失。候选同样只来自服务端。 */
+function applyPlanDefaults(){
+  if(!planState) return;
+  for(var i = 0; i < planState.steps.length; i++){
+    var step = planState.steps[i], d = step.draft, rec;
+    if(planNeedsProject(step) && (rec = planRecommended(step, "reqId"))){
+      d.reqId = rec;
+      step.reqIdPrefilled = true;
+      (planEdits[step.index] || (planEdits[step.index] = {})).reqId = rec;
+    }
+    if(step.action === "move_task" && !d.targetColumn && (rec = planRecommended(step, "targetColumn"))){
+      d.targetColumn = rec;
+      (planEdits[step.index] || (planEdits[step.index] = {})).targetColumn = rec;
+    }
+  }
+}
+
+/* 目标类下拉留空时清掉连带字段，避免用旧目标的状态与动作去提交新目标 */
+function planClearDemand(step){
+  var d = step.draft, bucket = planEdits[step.index];
+  d.demandTitle = "";
+  d.demandStatus = "";
+  d.demandStatusName = "";
+  d.demandCloseStage = "";
+  d.allowedActions = [];
+  d.demandAction = "";
+  d.versions = [];
+  d.versionId = "";
+  d.versionName = "";
+  if(bucket){ delete bucket.demandAction; delete bucket.versionId; }
+}
+
+function planClearTask(step){
+  var d = step.draft;
+  d.taskTitle = "";
+  d.currentColumn = "";
+  d.currentColumnName = "";
 }
 
 function planDepsOf(step){
@@ -1784,10 +1863,23 @@ function planSelect(step, field, options, placeholder){
     var o = options[i];
     var on = o.value === cur;
     if(on) found = true;
-    html.push('<option value="' + esc(o.value) + '"' + (on ? " selected" : "") + '>' + esc(o.label) + '</option>');
+    html.push('<option value="' + esc(o.value) + '"' + (on ? " selected" : "") +
+      (o.hint ? ' title="' + esc(o.hint) + '"' : "") + '>' + esc(o.label) + '</option>');
   }
   if(!found) d[field] = "";
   return '<select data-ai-plan-edit="' + field + '" data-ai-plan-index="' + step.index + '">' + html.join("") + '</select>';
+}
+
+function planTargetBox(step, field, title, meta){
+  var d = step.draft;
+  var canSwap = planTargetOptions(step, field).length > 0;
+  return '<div class="ai-target">' +
+      '<div class="ai-target-meta">' + meta +
+        (canSwap ? '<button class="ai-rebind" type="button" data-ai-plan-rebind="' + field + '"' +
+          ' data-ai-plan-index="' + step.index + '">换一个</button>' : "") +
+      '</div>' +
+      '<div class="ai-target-title">' + esc(title || d[field]) + '</div>' +
+    '</div>';
 }
 
 function planFieldsHTML(step){
@@ -1796,6 +1888,12 @@ function planFieldsHTML(step){
     html += '<label class="ai-field"><span>标题</span>' +
         '<input type="text" maxlength="60" data-ai-plan-edit="title" data-ai-plan-index="' + idx + '"' +
           ' value="' + esc(d.title) + '" /></label>';
+    if(step.projectSlot){
+      var projs = step.projectOptions || [];
+      html += projs.length
+        ? '<label class="ai-field"><span>所属项目</span>' + planSelect(step, "reqId", projs, "请选择项目") + '</label>'
+        : '<div class="ai-target"><div class="ai-target-meta">没有可写的项目，无法新建。</div></div>';
+    }
     if(step.action === "create_task" && d.itemType === "bug"){
       var sevs = SEVERITIES.map(function(s){ return { value: s[0], label: s[1] }; });
       html += '<label class="ai-field"><span>严重度</span>' + planSelect(step, "severity", sevs, "请选择") + '</label>';
@@ -1813,6 +1911,17 @@ function planFieldsHTML(step){
       }
     }
   } else if(step.action === "demand_action"){
+    if(typeof d.demandIdFromStep !== "number"){
+      if(!d.demandId){
+        var dems = planTargetOptions(step, "demandId");
+        html += dems.length
+          ? '<label class="ai-field"><span>目标需求</span>' + planSelect(step, "demandId", dems, "请选择需求") + '</label>'
+          : '<div class="ai-target"><div class="ai-target-meta">没有在可见项目里找到匹配的需求，换个标题关键词再说一次。</div></div>';
+      } else {
+        html += planTargetBox(step, "demandId", d.demandTitle,
+          "需求" + (d.demandStatusName ? " · " + esc(d.demandStatusName) : ""));
+      }
+    }
     if(d.allowedActions.length){
       html += '<label class="ai-field"><span>流转动作</span>' +
           planSelect(step, "demandAction", d.allowedActions, "请选择动作") + '</label>';
@@ -1829,6 +1938,17 @@ function planFieldsHTML(step){
           planSelect(step, "versionId", d.versions, "不指定版本") + '</label>';
     }
   } else if(step.action === "move_task"){
+    if(typeof d.taskIdFromStep !== "number"){
+      if(!d.taskId){
+        var tasks = planTargetOptions(step, "taskId");
+        html += tasks.length
+          ? '<label class="ai-field"><span>目标工作项</span>' + planSelect(step, "taskId", tasks, "请选择工作项") + '</label>'
+          : '<div class="ai-target"><div class="ai-target-meta">没有在可见项目里找到匹配的工作项，换个标题关键词再说一次。</div></div>';
+      } else {
+        html += planTargetBox(step, "taskId", d.taskTitle,
+          "工作项" + (d.currentColumnName ? " · " + esc(d.currentColumnName) : ""));
+      }
+    }
     var cols = d.columns.filter(function(c){ return !d.currentColumn || c.value !== d.currentColumn; });
     if(cols.length){
       html += '<label class="ai-field"><span>移到</span>' + planSelect(step, "targetColumn", cols, "请选择目标列") + '</label>';
@@ -1977,6 +2097,17 @@ function onPlanChange(e){
   onPlanEdit(e);
 }
 
+/* 目标补选只记相对服务端草稿的差异；项目 / 目标列的预选值必须一直随确认提交 */
+function planRecordEdit(step, f, val){
+  var d = step.draft;
+  var orig = (f === "note" && step.action === "move_task" ? d.reason : d[f]) || "";
+  var bucket = planEdits[step.index] || (planEdits[step.index] = {});
+  var keepDefault = f === "reqId" && step.reqIdPrefilled && val;
+  if(!val && (f === "reqId" || f === "demandId" || f === "taskId")) delete bucket[f];
+  else if(String(val) === String(orig) && !keepDefault) delete bucket[f];
+  else bucket[f] = val;
+}
+
 function onPlanEdit(e){
   var el = e.target.closest("[data-ai-plan-edit]");
   if(!el || !planState || planRunning) return;
@@ -1984,12 +2115,103 @@ function onPlanEdit(e){
   if(!step || step.status === "ok") return;
   var f = el.getAttribute("data-ai-plan-edit");
   var val = el.value;
-  var orig = (f === "note" && step.action === "move_task" ? step.draft.reason : step.draft[f]) || "";
-  var bucket = planEdits[step.index] || (planEdits[step.index] = {});
-  if(String(val) === String(orig)) delete bucket[f]; else bucket[f] = val;
+  planRecordEdit(step, f, val);
   if(f === "note" && step.action === "move_task") step.draft.reason = val; else step.draft[f] = val;
-  /* 下拉会改变卡片结构（原因必填、版本下拉、禁用原因），整卡重绘 */
-  if(el.tagName === "SELECT") renderPlan(); else syncPlanState();
+  if(f === "reqId" && val){
+    step.missing = (step.missing || []).filter(function(m){ return m.field !== "reqId"; });
+  } else if(f === "demandId" && !val){
+    planClearDemand(step);
+  } else if(f === "taskId" && !val){
+    planClearTask(step);
+  }
+  /* 下拉会改变卡片结构（目标块、原因必填、版本下拉、禁用原因），整卡重绘 */
+  if(el.tagName === "SELECT"){
+    renderPlan();
+    if(f === "demandId" && val) planLoadDemand(step, val);
+    else if(f === "taskId" && val) planPickTask(step, val);
+  } else {
+    syncPlanState();
+  }
+}
+
+/* 补选需求后按与服务端相同的口径预览可执行动作；确认时仍由服务端按最新状态与权限复核 */
+function planLoadDemand(step, id){
+  API.get("/api/demands/" + encodeURIComponent(id)).then(function(d){
+    if(!planState || planRunning) return;
+    var cur = planStepByIndex(step.index);
+    if(!cur || cur.action !== "demand_action" || cur.draft.demandId !== id) return;
+    var canWrite = writableProjects().some(function(p){ return p.id === d.reqId; });
+    var acts = previewDemandActions(d.status, d.closeReason, canWrite, !!d.canSchedule);
+    cur.draft.demandTitle = d.title || "";
+    cur.draft.demandStatus = d.status;
+    cur.draft.demandStatusName = STATUS_NAME[d.status] || d.status || "";
+    cur.draft.demandCloseStage = d.closeStage || "";
+    cur.draft.allowedActions = acts.map(function(a){ return { value: a, label: ACTION_NAME[a] }; });
+    if(acts.indexOf(cur.draft.demandAction) < 0) cur.draft.demandAction = "";
+    cur.draft.versions = [];
+    cur.draft.versionId = "";
+    cur.draft.versionName = d.versionName || "";
+    cur.missing = (cur.missing || []).filter(function(m){ return m.field !== "demandId"; });
+    var bucket = planEdits[cur.index];
+    if(bucket){
+      if(cur.draft.demandAction !== bucket.demandAction) delete bucket.demandAction;
+      if(!cur.draft.versionId) delete bucket.versionId;
+    }
+    renderPlan();
+    if(acts.indexOf("plan") >= 0 || acts.indexOf("replan") >= 0) planLoadVersions(cur, d);
+  }).catch(function(ex){
+    appendError((ex && ex.message) || "需求不存在或无权查看");
+    var cur = planState && planStepByIndex(step.index);
+    if(!cur || cur.draft.demandId !== id) return;
+    /* 取不到就退回未选状态，不把不可见 id 留在卡片里 */
+    cur.draft.demandId = "";
+    planClearDemand(cur);
+    if(planEdits[cur.index]) delete planEdits[cur.index].demandId;
+    renderPlan();
+  });
+}
+
+function planLoadVersions(step, d){
+  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+    var cur = planState && planStepByIndex(step.index);
+    if(!cur || cur.draft.demandId !== d.id) return;
+    cur.draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
+      .map(function(v){ return { value: v.id, label: v.name }; });
+    renderPlan();
+  }).catch(function(){ /* 版本取不到时仍可不指定版本确认 */ });
+}
+
+function planPickTask(step, id){
+  var cands = planTargetOptions(step, "taskId");
+  for(var i = 0; i < cands.length; i++){
+    if(cands[i].value === id){ step.draft.taskTitle = cands[i].label; break; }
+  }
+  step.missing = (step.missing || []).filter(function(m){ return m.field !== "taskId"; });
+  renderPlan();
+}
+
+function planRebind(step, field){
+  var d = step.draft, bucket = planEdits[step.index];
+  if(field === "demandId"){
+    d.demandId = "";
+    planClearDemand(step);
+    if(bucket) delete bucket.demandId;
+  } else if(field === "taskId"){
+    d.taskId = "";
+    planClearTask(step);
+    if(bucket) delete bucket.taskId;
+  } else {
+    d.reqId = "";
+    if(bucket) delete bucket.reqId;
+  }
+  renderPlan();
+}
+
+function planRebindByEl(el){
+  if(!planState || planRunning) return;
+  var step = planStepByIndex(Number(el.getAttribute("data-ai-plan-index")));
+  if(!step || step.status === "ok") return;
+  planRebind(step, el.getAttribute("data-ai-plan-rebind"));
 }
 
 function executePlan(){

@@ -36,6 +36,23 @@ public interface TestPlanCaseMapper {
     int updateRequired(@Param("planId") String planId, @Param("caseId") String caseId,
                        @Param("required") boolean required);
 
+    /** 预分配执行人（assigneeUserId 为空表示取消分派） */
+    int updateAssignee(@Param("planId") String planId, @Param("caseId") String caseId,
+                       @Param("assigneeUserId") String assigneeUserId, @Param("assignee") String assignee);
+
+    /** 计划详情「按执行人」进度：未分配归入 assigneeUserId 为空的一行 */
+    List<com.hourglass.dto.PlanAssigneeStat> selectAssigneeStats(@Param("planId") String planId);
+
+    /** 分派给我、计划未完成、项目可见且未归档的用例数（pendingOnly 只算未执行） */
+    int countMyCases(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                     @Param("pendingOnly") boolean pendingOnly);
+
+    /** 分派给我的用例明细：跨计划聚合，未执行优先、计划结束日近的在前 */
+    List<com.hourglass.dto.MyTestTaskRow> selectMyCases(@Param("workspaceId") String workspaceId,
+                                                        @Param("userId") String userId,
+                                                        @Param("pendingOnly") boolean pendingOnly,
+                                                        @Param("offset") int offset, @Param("limit") int limit);
+
     int deleteByPlanAndCase(@Param("planId") String planId, @Param("caseId") String caseId);
 
     int deleteByPlan(@Param("planId") String planId);

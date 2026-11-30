@@ -28,12 +28,15 @@ public class TestBenchService {
     private final TestBenchMapper benchMapper;
     private final RequirementMapper requirementMapper;
     private final MyWorkMapper myWorkMapper;
+    private final com.hourglass.mapper.TestPlanCaseMapper planCaseMapper;
 
     public TestBenchService(TestBenchMapper benchMapper, RequirementMapper requirementMapper,
-                            MyWorkMapper myWorkMapper) {
+                            MyWorkMapper myWorkMapper,
+                            com.hourglass.mapper.TestPlanCaseMapper planCaseMapper) {
         this.benchMapper = benchMapper;
         this.requirementMapper = requirementMapper;
         this.myWorkMapper = myWorkMapper;
+        this.planCaseMapper = planCaseMapper;
     }
 
     public Map<String, Object> summary(String workspaceId, String userId) {
@@ -71,6 +74,30 @@ public class TestBenchService {
         mine.put("total", mineTotal);
         mine.put("items", mineItems);
 
+        /* 分派给我的用例：计划级执行人之外，计划内还可能单独分派给个人 */
+        int myPending = planCaseMapper.countMyCases(workspaceId, userId, true);
+        List<Map<String, Object>> myCaseItems = new ArrayList<Map<String, Object>>();
+        if (myPending > 0) {
+            for (com.hourglass.dto.MyTestTaskRow row : planCaseMapper.selectMyCases(
+                    workspaceId, userId, true, 0, 5)) {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("planId", row.getPlanId());
+                m.put("planName", row.getPlanName());
+                m.put("reqId", row.getReqId());
+                m.put("reqName", row.getReqName());
+                m.put("caseId", row.getCaseId());
+                m.put("caseNo", row.getCaseNo());
+                m.put("title", row.getTitle());
+                m.put("priority", row.getPriority());
+                m.put("required", row.getRequired());
+                m.put("plannedEnd", row.getPlannedEnd());
+                myCaseItems.add(m);
+            }
+        }
+        Map<String, Object> myCases = new LinkedHashMap<String, Object>();
+        myCases.put("pending", myPending);
+        myCases.put("items", myCaseItems);
+
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("cases", cases);
         res.put("plans", plans);
@@ -78,6 +105,7 @@ public class TestBenchService {
         res.put("donePlans", donePlans);
         res.put("bugs", bugs);
         res.put("mine", mine);
+        res.put("myCases", myCases);
         res.put("updatedAt", LocalDateTime.now().format(TIME_FORMAT));
         return res;
     }

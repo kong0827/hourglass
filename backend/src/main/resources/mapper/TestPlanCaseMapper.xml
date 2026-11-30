@@ -15,6 +15,7 @@
 
   <select id="selectViewByPlan" resultType="com.hourglass.dto.TestPlanCaseView">
     SELECT pc.id, pc.plan_id, pc.case_id, pc.result, pc.required, pc.note, pc.executed_by, pc.executed_at,
+           pc.assignee_user_id, pc.assignee,
            c.title, c.case_no, c.module, c.priority, c.demand_id, d.title AS demand_title,
            c.latest_status, c.latest_bug_task_id
     FROM test_plan_case pc
@@ -47,6 +48,70 @@
     UPDATE test_plan_case SET required = #{required}
     WHERE plan_id = #{planId} AND case_id = #{caseId}
   </update>
+
+  <update id="updateAssignee">
+    UPDATE test_plan_case
+    SET assignee_user_id = #{assigneeUserId}, assignee = #{assignee}
+    WHERE plan_id = #{planId} AND case_id = #{caseId}
+  </update>
+
+  <!-- 计划详情按执行人汇总：预分配口径（未执行也算在分到的人名下），未分配排最后 -->
+  <select id="selectAssigneeStats" resultType="com.hourglass.dto.PlanAssigneeStat">
+    SELECT pc.assignee_user_id,
+           MAX(pc.assignee) AS assignee,
+           COUNT(*) AS total,
+           COALESCE(SUM(pc.result IS NOT NULL), 0) AS executed,
+           COALESCE(SUM(pc.result = 'passed'), 0) AS passed,
+           COALESCE(SUM(pc.result = 'failed'), 0) AS failed,
+           COALESCE(SUM(pc.result = 'blocked'), 0) AS blocked,
+           COALESCE(SUM(pc.result = 'skipped'), 0) AS skipped
+    FROM test_plan_case pc
+    WHERE pc.plan_id = #{planId}
+    GROUP BY pc.assignee_user_id
+    ORDER BY (pc.assignee_user_id IS NULL), MAX(pc.assignee), pc.assignee_user_id
+  </select>
+
+  <!-- 分派给我的用例：计划未完成、项目可见且未归档；与「我的工作 → 待我执行」同一可见性口径 -->
+  <sql id="myCaseFrom">
+    FROM test_plan_case pc
+    JOIN test_plan p ON p.id = pc.plan_id
+    JOIN requirement r ON r.id = p.req_id AND r.workspace_id = p.workspace_id
+    JOIN workspace_member m ON m.workspace_id = p.workspace_id AND m.user_id = #{userId}
+    JOIN test_case c ON c.id = pc.case_id
+    LEFT JOIN project_version v ON v.workspace_id = p.workspace_id AND v.id = p.version_id
+    LEFT JOIN demand d ON d.id = c.demand_id
+  </sql>
+
+  <sql id="myCaseWhere">
+    WHERE p.workspace_id = #{workspaceId}
+      AND pc.assignee_user_id = #{userId}
+      AND p.status &lt;&gt; 'done'
+      AND r.archived_at IS NULL
+      <if test="pendingOnly">
+        AND pc.result IS NULL
+      </if>
+      AND (m.role IN ('owner', 'admin')
+           OR NOT EXISTS (SELECT 1 FROM project_member pm
+                          WHERE pm.workspace_id = p.workspace_id
+                            AND pm.project_id = p.req_id
+                            AND pm.user_id = #{userId}
+                            AND pm.access = 'none'))
+  </sql>
+
+  <select id="countMyCases" resultType="int">
+    SELECT COUNT(*) <include refid="myCaseFrom"/> <include refid="myCaseWhere"/>
+  </select>
+
+  <select id="selectMyCases" resultType="com.hourglass.dto.MyTestTaskRow">
+    SELECT pc.plan_id, p.name AS plan_name, p.status AS plan_status,
+           p.req_id, r.name AS req_name, v.name AS version_name, p.planned_end,
+           pc.case_id, c.case_no, c.title, c.module, c.priority,
+           pc.result, c.demand_id, d.title AS demand_title, pc.required, pc.executed_at
+    <include refid="myCaseFrom"/>
+    <include refid="myCaseWhere"/>
+    ORDER BY (pc.result IS NOT NULL), p.planned_end IS NULL, p.planned_end, c.created_at DESC, c.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
 
   <!-- 发布检查按版本取证据：计划与版本是权威关联，同一用例可能出现在多个计划中，由服务层按最差结果去重。
        草稿计划（draft）还在准备中，不进入发布证据，避免未定稿的必测标记误阻断或误放行。 -->

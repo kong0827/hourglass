@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,6 +24,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class CaseReviewServiceTest {
@@ -52,14 +55,18 @@ class CaseReviewServiceTest {
     }
 
     private TestCase aCase(String reviewStatus) {
+        return aCase("C1", reviewStatus);
+    }
+
+    private TestCase aCase(String id, String reviewStatus) {
         TestCase c = new TestCase();
-        c.setId("C1");
+        c.setId(id);
         c.setWorkspaceId(WS);
         c.setReqId(REQ);
         c.setTitle("登录校验");
         c.setCreatedByUserId("U-creator");
         c.setReviewStatus(reviewStatus);
-        when(cases.selectById("C1")).thenReturn(c);
+        when(cases.selectById(id)).thenReturn(c);
         return c;
     }
 
@@ -142,6 +149,84 @@ class CaseReviewServiceTest {
         AppException ex = assertThrows(AppException.class,
                 () -> service.decide(USER, WS, "C1", "approve", null));
         assertTrue(ex.getMessage().contains("不在评审中"));
+    }
+
+    @Test
+    void approveBatchApprovesOnlyPendingAndSkipsOthers() {
+        project(1, "U-owner");
+        aCase("pending");
+        aCase("C2", "draft");
+        when(releasePermission.canManageProject(USER, WS, REQ)).thenReturn(true);
+
+        Map<String, Object> out = service.approveBatch(USER, WS, Arrays.asList("C1", "C2"));
+
+        assertEquals(Integer.valueOf(1), out.get("approved"));
+        assertEquals(Integer.valueOf(2), out.get("total"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skipped = (List<Map<String, Object>>) out.get("skipped");
+        assertEquals(1, skipped.size());
+        assertEquals("C2", skipped.get(0).get("id"));
+        assertEquals("不在评审中", skipped.get(0).get("reason"));
+        verify(cases).decideReview(WS, "C1", "approved", null, "我", USER);
+        verify(events).notifyLinkedAs(eq("U-creator"), eq(WS),
+                eq(UserNotificationPreferenceService.CASE_REVIEW),
+                eq(UserNotificationPreferenceService.CASE_REVIEW),
+                eq("用例「登录校验」已通过评审"), anyString(), eq("case"), eq("C1"), eq(REQ));
+        verify(cases, never()).decideReview(eq(WS), eq("C2"), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveBatchSkipsMissingCase() {
+        project(1, "U-owner");
+        when(cases.selectById("X1")).thenReturn(null);
+
+        Map<String, Object> out = service.approveBatch(USER, WS, Arrays.asList("X1"));
+
+        assertEquals(Integer.valueOf(0), out.get("approved"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skipped = (List<Map<String, Object>>) out.get("skipped");
+        assertEquals("用例不存在", skipped.get(0).get("reason"));
+        verify(cases, never()).decideReview(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void approveBatchSkipsWithoutManagePermission() {
+        project(1, "U-owner");
+        aCase("pending");
+        when(releasePermission.canManageProject(USER, WS, REQ)).thenReturn(false);
+
+        Map<String, Object> out = service.approveBatch(USER, WS, Arrays.asList("C1"));
+
+        assertEquals(Integer.valueOf(0), out.get("approved"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skipped = (List<Map<String, Object>>) out.get("skipped");
+        assertEquals("无评审管理权限", skipped.get(0).get("reason"));
+        verify(cases, never()).decideReview(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void approveBatchSkipsWhenReviewDisabled() {
+        project(0, "U-owner");
+        aCase("pending");
+        when(releasePermission.canManageProject(USER, WS, REQ)).thenReturn(true);
+
+        Map<String, Object> out = service.approveBatch(USER, WS, Arrays.asList("C1"));
+
+        assertEquals(Integer.valueOf(0), out.get("approved"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> skipped = (List<Map<String, Object>>) out.get("skipped");
+        assertEquals("项目未开启评审", skipped.get(0).get("reason"));
+        verify(cases, never()).decideReview(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void approveBatchRequiresSelection() {
+        AppException ex = assertThrows(AppException.class,
+                () -> service.approveBatch(USER, WS, java.util.Collections.emptyList()));
+        assertTrue(ex.getMessage().contains("请先勾选用例"));
     }
 
     @Test

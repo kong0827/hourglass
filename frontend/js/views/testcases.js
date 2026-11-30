@@ -17,7 +17,7 @@ import { activeView, showView, updateSubnavState } from "../core/router.js";
 import { PRIORITIES, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
-import { memberToOption, optionSubText } from "../lib/people-picker.js";
+import { memberToOption, optionSubText, openPeoplePicker } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
 import { openDemandDetailById } from "./demands.js";
 import { downloadCsv } from "./manager-shared.js";
@@ -697,6 +697,8 @@ function loadCaseReviewState(reqId, force){
     paintCaseReviewCtl();
     var dc = caseById(caseDetailId);
     if(dc && dc.reqId === reqId) renderCaseDetail();
+    /* 状态首次到位时列表行可能已经按「无评审」画完：行在屏上就重画一遍，评审按钮与队列计数同步出现 */
+    if(!caseScopeAll && caseReqId === reqId && $("tcList").querySelector("[data-tc-open]")) render();
   }).catch(function(){
     if(seq !== caseReviewSeq) return;
     caseReviewState = { reqId: reqId, enabled: false, pendingCount: 0, canManage: false, loading: false };
@@ -778,6 +780,8 @@ function decideCaseReview(id, action){
       { action: action, note: note || null }).then(function(row){
         applyCaseReviewRow(row);
         toast(action === "approve" ? "已通过评审" : "已驳回评审", "fs");
+        /* 待评审视图里该行已不属于队列：重新拉取让行从列表消失 */
+        if(reviewOnly) loadCases();
         loadCaseReviewState(c.reqId);
       }).catch(function(ex){ toast(ex.message || "评审操作失败", "bad"); });
   }
@@ -2129,23 +2133,44 @@ function benchPlanRowHTML(p){
     + '<small>' + executed + ' / ' + total + ' 已执行</small></span>'
     + '</button>';
 }
+/* 分派给我的用例：点整行进入所属计划详情，沿用计划卡的数据属性与跳转逻辑 */
+function benchMyCaseRowHTML(c){
+  return '<button class="tb-plan tb-case" type="button" data-bench-plan="' + esc(c.planId) + '" data-bench-req="' + esc(c.reqId || "") + '">'
+    + '<span class="tb-plan-main"><strong>' + esc(cut(c.title, 30)) + '</strong>'
+    + '<small>' + esc(cut(c.planName || "", 20)) + (c.reqName ? ' · ' + esc(c.reqName) : '')
+    + (c.required ? ' · 发布必测' : '') + '</small></span>'
+    + '<span class="tb-plan-side"><span class="tb-case-pri">' + esc(c.priority || "—") + '</span>'
+    + '<small>' + (c.plannedEnd ? '截止 ' + esc(c.plannedEnd) : '待执行') + '</small></span>'
+    + '</button>';
+}
 function benchPlanGroupHTML(label, rows){
   return '<div class="tb-pgroup">'
     + '<div class="tb-phead">' + label + ' <span class="tb-pcount">' + rows.length + '</span></div>'
     + '<div class="tb-plan-list">' + rows.map(benchPlanRowHTML).join("") + '</div></div>';
 }
-function benchMineCardHTML(mine, newbie){
-  var rows = (mine && mine.rows) || [];
+function benchMineCardHTML(mine, myCases, newbie){
+  var rows = (mine && mine.items) || [];
+  var mc = myCases || {};
+  var caseRows = mc.items || [];
+  var casePending = Number(mc.pending) || 0;
+  var body = "";
+  if(rows.length){
+    body += '<div class="tb-phead">指派给我的计划 <span class="tb-pcount">' + rows.length + '</span></div>'
+      + rows.map(benchPlanRowHTML).join("");
+  }
+  if(casePending){
+    body += '<div class="tb-phead">分派给我的用例 <span class="tb-pcount">' + casePending + '</span></div>'
+      + caseRows.map(benchMyCaseRowHTML).join("");
+  }
+  if(!body){
+    body = '<div class="tb-empty"><strong class="tb-empty-t">还没有待办</strong>'
+      + '<p>把自己选成计划执行人，或把计划内用例分派给你，待跑的内容会出现在这里。</p>'
+      + '</div>';
+  }
   return '<section class="tb-card">'
-    + '<header class="tb-card-head"><div class="tb-card-title"><h3>待我执行</h3><span class="tb-card-hint">指派给我的计划</span></div>'
+    + '<header class="tb-card-head"><div class="tb-card-title"><h3>待我执行</h3><span class="tb-card-hint">指派给我的计划与用例</span></div>'
     + (newbie ? '' : '<button class="btn sm" type="button" data-bench-go="plans">全部计划</button>') + '</header>'
-    + '<div class="tb-plan-list">'
-    + (rows.length
-      ? rows.map(benchPlanRowHTML).join("")
-      : '<div class="tb-empty"><strong class="tb-empty-t">还没有待办</strong>'
-        + '<p>建好计划并把自己选成执行人，待跑的计划会出现在这里。</p>'
-        + '</div>')
-    + '</div></section>';
+    + '<div class="tb-plan-list">' + body + '</div></section>';
 }
 function benchPlansCardHTML(active, done, newbie, hasCases){
   var body = "";
@@ -2172,7 +2197,7 @@ function renderBench(){
   var html = '<div class="tb-inner">';
   html += benchGuideHTML(d, newbie);
   html += '<div class="tb-cols' + (newbie ? " tb-cols-newbie" : "") + '">'
-    + benchMineCardHTML(benchData.mine, newbie)
+    + benchMineCardHTML(benchData.mine, benchData.myCases, newbie)
     + benchPlansCardHTML(benchData.activePlans || [], benchData.donePlans || [], newbie, d.casesTotal > 0)
     + '</div>';
   html += '<p class="tb-updated">更新于 ' + esc(benchData.updatedAt || "") + ' · 统计范围为可见且未归档的项目</p>';
@@ -4789,6 +4814,14 @@ function syncBulkBar(){
     unset.dataset.setId = scopeSet;
   }
   $("btnTcBatchClear").hidden = !n;
+  /* 批量通过评审：只在单项目 + 已开启评审 + 有评审权限时出现，其余项目不占位 */
+  var revBtn = $("btnTcBatchReview");
+  if(revBtn){
+    var revOk = !overview && caseReviewState.reqId === caseReqId
+      && caseReviewState.enabled && caseReviewState.canManage;
+    revBtn.hidden = !revOk;
+    revBtn.disabled = !revOk || !n;
+  }
   Array.prototype.forEach.call($("tcList").querySelectorAll("[data-tc-pick]"), function(box){
     var on = caseRowSelected({ id: box.dataset.tcPick }, box.dataset.tcPickSeg || null);
     box.checked = on;
@@ -4874,6 +4907,29 @@ function batchDeleteCases(){
   }).catch(function(ex){ toast(ex.message || "批量删除失败", "bad"); });
 }
 
+/* 批量通过评审：仅 pending 生效，其余逐条跳过并报原因；驳回因必填原因不做批量 */
+function batchApproveReview(){
+  if(!caseHasSel()){ toast("请先勾选用例", "warn"); return; }
+  var n = caseSelCount();
+  UI.showConfirm({
+    title: "批量通过评审",
+    msg: "将通过" + (caseSelAll ? "筛选命中的全部 " : "勾选的 ") + "<b>" + n + "</b> 条用例的评审，"
+      + "被通过的用例会收到通知；不在评审中的用例会跳过。",
+    okText: "通过 " + n + " 条"
+  }).then(function(ok){
+    if(!ok) return;
+    return API.post("/api/test-cases/review-approve-batch", caseSelection()).then(function(r){
+      var msg = "已通过评审 " + ((r && r.approved) || 0) + " 条";
+      if(r && r.skipped && r.skipped.length){
+        msg += "，跳过 " + r.skipped.length + " 条（" + (r.skipped[0].reason || "状态不符") + " 等）";
+      }
+      toast(msg, "fs");
+      clearCaseSel();
+      loadCases();
+    });
+  }).catch(function(ex){ toast(ex.message || "批量通过评审失败", "bad"); });
+}
+
 function moduleNodeById(id, nodes){
   var list = nodes || caseModuleNodes;
   for(var i = 0; i < list.length; i++) if(list[i].id === id) return list[i];
@@ -4923,6 +4979,14 @@ function caseRowHTML(c, segKey){
   }
   var w = caseWritable(c);
   var acts = "";
+  /* 评审队列：待评审行直接给 通过 / 驳回，省掉「打开抽屉再翻评审卡」两步；只在单项目且开启评审时出现 */
+  var revSt = caseReviewStateFor(c.reqId);
+  if(!caseScopeAll && revSt.enabled && revSt.canManage && c.reviewStatus === "pending"){
+    acts += '<button class="btn sm ghost" type="button" data-tc-review="approve" data-tc-review-id="' + esc(c.id)
+      + '" title="通过评审，允许进入执行">' + icon("check", 13) + ' 通过</button>';
+    acts += '<button class="btn sm ghost danger" type="button" data-tc-review="reject" data-tc-review-id="' + esc(c.id)
+      + '" title="驳回评审（需填写原因）">' + icon("close", 13) + ' 驳回</button>';
+  }
   acts += '<button class="btn sm ghost" type="button" data-tc-runs="' + esc(c.id) + '" title="查看执行历史与失败证据">'
     + icon("clock", 13) + ' 记录</button>';
   if(w){
@@ -8460,6 +8524,7 @@ function renderPlanDetail(){
     + '<span class="tc-stat"><b>' + (d.passRate == null ? "—" : d.passRate + "%") + '</b>通过率</span>'
     + '<span class="tc-stat over"><b>' + (p.defectCount || 0) + '</b>转缺陷</span>'
     + '</div>';
+  head += planAssigneeStatsHTML(d.assigneeStats);
   var acts = '<div class="plan-acts">';
   if(editable && p.versionId){
     acts += '<button class="btn sm soft" type="button" data-plan-import-version title="把版本已绑定工作项的用例批量带入本计划，重复不新增">按版本带入用例</button>';
@@ -8493,6 +8558,7 @@ function renderPlanDetail(){
       + (blockedN ? '<button class="btn sm ghost" type="button" data-plan-pick-status="blocked" title="替换当前选择">选阻塞 (' + blockedN + ')</button>' : "")
       + (skippedN ? '<button class="btn sm ghost" type="button" data-plan-pick-status="skipped" title="替换当前选择">选跳过 (' + skippedN + ')</button>' : "")
       + '<button class="btn sm ghost" type="button" data-plan-clear' + (selCount ? "" : " disabled") + '>清除选择</button>'
+      + '<button class="btn sm ghost" type="button" data-plan-assign-sel' + (selCount ? "" : " disabled") + '>分派选中</button>'
       + '<span class="plan-sel-count" data-plan-sel-count>已选 ' + selCount + ' / ' + cs.length + '</span>'
       + '</div>';
   }
@@ -8533,6 +8599,16 @@ function renderPlanDetail(){
       var del = editable
         ? '<button class="icon-btn sm" type="button" data-plan-rm="' + esc(c.caseId) + '" aria-label="移出计划" title="移出计划（不删用例）">' + icon("minus", 14) + '</button>'
         : "";
+      /* 预分配执行人：行内小徽标直接改，执行记录仍单独展示 */
+      var assigneeCtl = editable
+        ? '<button class="plan-assignee' + (c.assignee ? "" : " none") + '" type="button"'
+          + ' data-plan-assign="' + esc(c.caseId) + '"'
+          + ' title="' + esc(c.assignee ? "分派给 " + c.assignee + "，点击更换" : "未分配执行人，点击分派") + '">'
+          + (c.assignee ? avatarHTML(c.assignee, "sm") + '<span>' + esc(cut(c.assignee, 6)) + '</span>'
+                        : icon("user", 12) + '<span>未分配</span>')
+          + '</button>'
+        : (c.assignee ? '<span class="plan-assignee ro" title="预分配执行人">'
+            + avatarHTML(c.assignee, "sm") + '<span>' + esc(c.assignee) + '</span></span>' : "");
       /* 结果列：可编辑计划给行内快标（通过/跳过一键、失败/阻塞走弹框补证据），只读计划仍看徽标 */
       var resultCell;
       if(editable){
@@ -8558,7 +8634,7 @@ function renderPlanDetail(){
         +   (c.note ? '<div class="tc-note">' + esc(c.note) + '</div>' : "")
         + '</div>'
         + '<div class="tc-acts">' + (c.latestStatus ? '<span class="toolbar-meta">用例库最近：'
-            + (STATUS_LABEL[c.latestStatus] || c.latestStatus) + '</span>' : "") + reqToggle + del + '</div>'
+            + (STATUS_LABEL[c.latestStatus] || c.latestStatus) + '</span>' : "") + assigneeCtl + reqToggle + del + '</div>'
         + '</div>';
     }).join("");
   }
@@ -8586,11 +8662,61 @@ function syncPlanSelUI(){
   if(cnt) cnt.textContent = "已选 " + n + " / " + rows.length;
   var clr = box.querySelector("[data-plan-clear]");
   if(clr) clr.disabled = n === 0;
+  var assign = box.querySelector("[data-plan-assign-sel]");
+  if(assign) assign.disabled = n === 0;
   var btn = box.querySelector("[data-plan-runs]");
   if(btn) btn.textContent = "记录选中 " + n + " 条";
 }
 function planCaseIds(){
   return (planDetail && planDetail.cases || []).map(function(c){ return c.caseId; });
+}
+/* 计划内用例分派：行内与批量共用同一人员浮层；执行人必须对该项目可测试，服务端再校验 */
+var planAssignBusy = false;
+function planAssigneeOptions(){
+  var members = (rt.wsMembersCache || []).filter(function(m){ return (m.role || "member") !== "viewer"; });
+  return members.map(memberToOption).filter(function(o){ return !!o.id; });
+}
+function openPlanAssignPicker(anchor, caseIds, currentId){
+  if(!planDetail || planAssignBusy) return;
+  var ids = (caseIds || []).filter(Boolean);
+  if(!ids.length){ toast("先勾选要分派的用例", "warn"); return; }
+  openPeoplePicker({
+    anchor: anchor,
+    title: ids.length > 1 ? ("分派 " + ids.length + " 条用例") : "分派执行人",
+    options: planAssigneeOptions(),
+    currentId: currentId || "",
+    allowClear: true,
+    clearLabel: "取消分派",
+    foot: "<b>分派</b>只决定谁来做，不改变实际执行记录；执行结果仍由当时的执行人写入。",
+    onPick: function(o){ doPlanAssign(ids, o ? o.id : null); }
+  });
+}
+function doPlanAssign(caseIds, assigneeUserId){
+  if(!planDetail || planAssignBusy) return;
+  var planId = planDetail.plan.id;
+  planAssignBusy = true;
+  API.post("/api/test-plans/" + encodeURIComponent(planId) + "/cases/assign",
+    { caseIds: caseIds, assigneeUserId: assigneeUserId || null })
+  .then(function(n){
+    toast(assigneeUserId ? ("已分派 " + (n || 0) + " 条用例") : ("已取消 " + (n || 0) + " 条用例的分派"), "fs");
+    if(planDetail && planDetail.plan.id === planId) openPlanDetail(planId);
+  }).catch(function(ex){ toast(ex.message || "分派失败", "bad"); })
+  .then(function(){ planAssignBusy = false; });
+}
+/* 分派进度条：未分配排最后，执行前就能看到每人手上多少条 */
+function planAssigneeStatsHTML(stats){
+  if(!stats || !stats.length) return "";
+  return '<div class="plan-assigners" role="list" aria-label="按执行人分派进度">'
+    + '<span class="plan-assigners-label">分派</span>'
+    + stats.map(function(s){
+        var name = s.assignee || "未分配";
+        return '<span class="plan-assigner' + (s.assigneeUserId ? "" : " none") + '" role="listitem"'
+          + ' title="' + esc(name + "：" + s.executed + " / " + s.total + " 已执行") + '">'
+          + (s.assignee ? avatarHTML(s.assignee, "sm") : icon("user", 12))
+          + '<b>' + esc(cut(name, 8)) + '</b>'
+          + '<span>' + (s.executed || 0) + ' / ' + s.total + '</span></span>';
+      }).join("")
+    + '</div>';
 }
 var planRunBusy = false;
 function doPlanBatchRun(){
@@ -12287,6 +12413,19 @@ $("tcPlans").addEventListener("click", function(e){
     return;
   }
   if(e.target.closest("[data-plan-clear]")){ planSel = {}; syncPlanSelUI(); return; }
+  if((b = e.target.closest("[data-plan-assign-sel]"))){
+    var assignIds = [];
+    for(var ak in planSel) if(planSel[ak]) assignIds.push(ak);
+    openPlanAssignPicker(b, assignIds, "");
+    return;
+  }
+  if((b = e.target.closest("[data-plan-assign]"))){
+    var assignCase = (planDetail && planDetail.cases || []).filter(function(c){
+      return c.caseId === b.dataset.planAssign;
+    })[0];
+    openPlanAssignPicker(b, [b.dataset.planAssign], assignCase ? assignCase.assigneeUserId : "");
+    return;
+  }
   if((b = e.target.closest("[data-plan-runs]"))){ doPlanBatchRun(); return; }
   if((b = e.target.closest("[data-plan-csv]"))){ exportPlanCsv(); return; }
   if((b = e.target.closest("[data-pbatch]"))){
@@ -12461,6 +12600,8 @@ $("tcList").addEventListener("click", function(e){
     else toast("未找到关联缺陷，可能已被删除", "warn");
     return;
   }
+  var rev = e.target.closest("[data-tc-review]");
+  if(rev){ decideCaseReview(rev.dataset.tcReviewId, rev.dataset.tcReview); return; }
   var open = e.target.closest("[data-tc-open]");
   if(open && !e.target.closest(".tc-acts")){
     caseKbId = open.dataset.tcOpen;
@@ -12542,6 +12683,8 @@ $("btnTcBatchClear").addEventListener("click", function(){ clearCaseSel(); rende
 $("btnTcBatchEdit").addEventListener("click", function(){ openBatchDialog("module"); });
 $("btnTcBatchPri").addEventListener("click", function(){ openBatchDialog("pri"); });
 $("btnTcBatchDel").addEventListener("click", batchDeleteCases);
+$("btnTcBatchReview").innerHTML = icon("check", 13) + " 批量通过评审";
+$("btnTcBatchReview").addEventListener("click", batchApproveReview);
 $("btnBatchSave").addEventListener("click", saveBatchEdit);
 $("dlgCaseBatchX").addEventListener("click", function(){ UI.closeModal($("dlgCaseBatch")); });
 UI.setModalCloseGuard($("dlgCaseBatch"), function(){ UI.closeModal($("dlgCaseBatch")); });

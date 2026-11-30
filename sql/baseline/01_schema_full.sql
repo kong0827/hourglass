@@ -1510,10 +1510,13 @@ CREATE TABLE `test_plan_case` (
   `executed_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '计划内执行人显示名',
   `executed_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '计划内执行人账号ID',
   `executed_at` datetime DEFAULT NULL COMMENT '计划内执行时间',
+  `assignee_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '预分配执行人账号ID（空=未分配）',
+  `assignee` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '预分配执行人显示名快照',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '加入计划时间',
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_plan_case` (`plan_id`,`case_id`),
-  KEY `idx_case` (`case_id`)
+  KEY `idx_case` (`case_id`),
+  KEY `idx_plan_assignee` (`plan_id`,`assignee_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='测试计划圈选用例（含计划内最近结果）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `test_case_task`;

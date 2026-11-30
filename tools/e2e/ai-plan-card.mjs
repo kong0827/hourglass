@@ -4,6 +4,7 @@
      B 行内改标题 + 取消某一步：确认请求只带改动字段与 skip；
      C 部分失败：逐行状态、失败原因、重试按钮；
      D 重试只执行未完成步骤，全部完成后按钮收口；
+     G 目标补选：未定需求 / 工作项 / 项目行内选择后随确认提交，预选项目不丢；
      E 计划过期（404）：提示重新描述并清空卡片。
    运行：node tools/e2e/ai-plan-card.mjs
    说明：不需要后端与数据库。静态预览只托管 frontend/，助手接口全部在页面内 mock；
@@ -86,6 +87,37 @@ const harness = `<!doctype html>
           draft:{ action:"create_task", title:"埋点校验", itemType:"task", reqId:"P1" }, missing:[] }
       ] } } };
   }
+  function planTargets(){
+    var cols = [{ value:"backlog", label:"待处理" },{ value:"doing", label:"进行中" },{ value:"test", label:"待测试" }];
+    return { code:0, data:{ intent:"plan", answer:"目标还没定，先补选再执行。", requestId:"p-e2e-target",
+      plan:{ title:"补选目标", summary:"流转需求、移列工作项并新建", steps:[
+        { index:0, action:"demand_action", label:"需求流转：需求 → 通过",
+          draft:{ action:"demand_action", demandAction:"pass", allowedActions:[], versions:[], demandCandidates:[
+            { value:"D1", label:"对账需求" },{ value:"D2", label:"结算需求" }] },
+          missing:[{ field:"demandId", label:"目标需求", hint:"命中多条需求，选一条", options:[
+            { value:"D1", label:"对账需求" },{ value:"D2", label:"结算需求" }] }] },
+        { index:1, action:"move_task", label:"移列：工作项（待选目标列）→ 进行中",
+          draft:{ action:"move_task", targetColumn:"doing", targetColumnName:"进行中", columns:cols, taskCandidates:[
+            { value:"K2", label:"登录页表单缺失" },{ value:"K3", label:"登录页埋点" }] },
+          missing:[{ field:"taskId", label:"目标工作项", options:[
+            { value:"K2", label:"登录页表单缺失" },{ value:"K3", label:"登录页埋点" }] }] },
+        { index:2, action:"create_task", label:"新建工作项「收尾」",
+          draft:{ action:"create_task", title:"收尾", itemType:"task" },
+          missing:[{ field:"reqId", label:"所属项目", hint:"已按上下文预选，可改", options:[
+            { value:"P1", label:"项目甲", recommended:true, hint:"当前空间唯一可写的项目" },
+            { value:"P2", label:"项目乙" }] }] },
+        { index:3, action:"create_task", label:"新建工作项「跟进」（拆分自第 1 步的需求）",
+          draft:{ action:"create_task", title:"跟进", itemType:"task", fromDemand:true, demandIdFromStep:0 }, missing:[] }
+      ] } } };
+  }
+  function targetResult(body){
+    var results = [0, 1, 2, 3].map(function(i){
+      return { index:i, status:"ok", kind:i === 0 ? "demand" : "task",
+        id:"X" + i, title:"", href:"", message:"已完成" };
+    });
+    return { code:0, data:{ planRequestId:body.requestId, failed:false,
+      summary:"共 4 步：成功 4", results:results } };
+  }
   function firstResult(body){
     return { code:0, data:{ planRequestId:body.requestId, failed:true,
       summary:"共 4 步：成功 2、失败 1、跳过 1", results:[
@@ -118,13 +150,18 @@ const harness = `<!doctype html>
     if(u.indexOf("/api/ai/assistant/chat/stream") >= 0) return json({ code:0, data:{} });
     if(u.indexOf("/api/ai/assistant/chat") >= 0){
       chatCalls.push(JSON.parse(opts.body));
-      return json(chatCalls.length === 1 ? planA() : planSimple());
+      return json(chatCalls.length === 1 ? planA() : chatCalls.length === 2 ? planTargets() : planSimple());
     }
     if(u.indexOf("/api/ai/assistant/plans/confirm") >= 0){
       var body = JSON.parse(opts.body);
       confirmCalls.push(body);
       if(mode === "expire") return json({ code:404, message:"计划已过期或不存在，请重新描述一次" });
+      if(mode === "target") return json(targetResult(body));
       return json(mode === "retry" ? retryResult(body) : firstResult(body));
+    }
+    if(u.indexOf("/api/demands/D2") >= 0){
+      return json({ code:0, data:{ id:"D2", title:"结算需求", status:"review", reqId:"P1",
+        revision:1, canSchedule:false, versionName:"" } });
     }
     if(u.indexOf("/api/reqs") >= 0) return json({ code:0, data:[] });
     if(u.indexOf("/api/project-sets") >= 0) return json({ code:0, data:[] });
@@ -349,6 +386,84 @@ try {
   check(s.hint.indexOf("成功 3") >= 0, "D5 汇总更新为成功 3");
   await shot("ai-plan-d-done.png");
 
+  // ---------- G 目标补选 ----------
+  await evaluate(`window.__aiMock.setMode("target"); true`);
+  await sendChat("把结算需求评审通过，移列登录页埋点，再建个收尾任务");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 4`, "目标补选计划卡");
+  const picks = await evaluate(`(function(){
+    return {
+      demand: !!document.querySelector('[data-ai-plan-edit="demandId"]'),
+      task: !!document.querySelector('[data-ai-plan-edit="taskId"]'),
+      project: (document.querySelector('[data-ai-plan-edit="reqId"]') || {}).value || "",
+      depTask: !!document.querySelector('[data-ai-plan-edit="taskId"][data-ai-plan-index="3"]'),
+      depProject: !!document.querySelector('[data-ai-plan-edit="reqId"][data-ai-plan-index="3"]')
+    };
+  })()`);
+  check(picks.demand && picks.task, "G1 未定需求与工作项各给一个下拉");
+  check(picks.project === "P1", "G2 推荐项目已预选");
+  check(!picks.depTask && !picks.depProject, "G3 依赖前序步骤的行不出现目标下拉");
+  await shot("ai-plan-g-targets.png");
+
+  await evaluate(`(function(){
+    var el = document.querySelector('.ai-plan-step[data-ai-plan-step="2"] select[data-ai-plan-edit="reqId"]');
+    el.value = "P2"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(document.querySelector('.ai-plan-step[data-ai-plan-step="2"] select[data-ai-plan-edit="reqId"]') || {}).value === "P2"`, "改选项目后仍保留下拉");
+  check(true, "G3b 改选项目后下拉仍在且值更新");
+
+  await evaluate(`(function(){
+    var el = document.querySelector('[data-ai-plan-edit="demandId"]');
+    el.value = "D2"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(document.querySelector('.ai-plan-step[data-ai-plan-step="0"] .ai-target-title') || {}).textContent && document.querySelector('.ai-plan-step[data-ai-plan-step="0"] .ai-target-title').textContent.indexOf("结算需求") >= 0`, "补选需求后显示目标");
+  const demandPicked = await evaluate(`(function(){
+    var row = document.querySelector('.ai-plan-step[data-ai-plan-step="0"]');
+    var act = row.querySelector('[data-ai-plan-edit="demandAction"]');
+    return {
+      swap: !!row.querySelector('[data-ai-plan-rebind="demandId"]'),
+      action: act ? act.value : ""
+    };
+  })()`);
+  check(demandPicked.action === "pass", "G4 补选需求后按权限带出可执行动作");
+  check(demandPicked.swap, "G5 已选需求可以换一个");
+
+  await evaluate(`document.querySelector('.ai-plan-step[data-ai-plan-step="0"] [data-ai-plan-rebind="demandId"]').click(); true`);
+  await waitFor(`document.querySelector('[data-ai-plan-edit="demandId"]') && !document.querySelector('[data-ai-plan-edit="demandAction"]')`, "换一个后回到需求下拉");
+  check(true, "G6 换一个回到未选状态并清掉旧动作");
+  await evaluate(`(function(){
+    var el = document.querySelector('[data-ai-plan-edit="demandId"]');
+    el.value = "D2"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(document.querySelector('.ai-plan-step[data-ai-plan-step="0"] .ai-target-title') || {}).textContent && document.querySelector('.ai-plan-step[data-ai-plan-step="0"] .ai-target-title').textContent.indexOf("结算需求") >= 0`, "重选需求");
+  await evaluate(`(function(){
+    var el = document.querySelector('[data-ai-plan-edit="demandAction"]');
+    el.value = "pass"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(document.querySelector('[data-ai-plan-edit="demandAction"]') || {}).value === "pass"`, "重选动作");
+
+  await evaluate(`(function(){
+    var el = document.querySelector('[data-ai-plan-edit="taskId"]');
+    el.value = "K3"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(document.querySelector('.ai-plan-step[data-ai-plan-step="1"] .ai-target-title') || {}).textContent && document.querySelector('.ai-plan-step[data-ai-plan-step="1"] .ai-target-title').textContent.indexOf("登录页埋点") >= 0`, "补选工作项后显示目标");
+  check(true, "G7 补选工作项后显示目标名称");
+
+  await evaluate(`document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === 3`, "目标补选确认请求");
+  body = await evaluate(`window.__aiMock.confirmCalls[2]`);
+  const byIndex = {};
+  (body.steps || []).forEach(function(st){ byIndex[st.index] = st; });
+  check(byIndex[0] && byIndex[0].demandId === "D2", "G8 选中的需求随确认提交");
+  check(byIndex[1] && byIndex[1].taskId === "K3", "G9 选中的工作项随确认提交");
+  check(byIndex[2] && byIndex[2].reqId === "P2", "G10 改选后的项目随确认提交");
+  check(!byIndex[3], "G11 依赖步骤不提交目标改动");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 4`, "目标补选执行完成");
+
   // ---------- E 过期 ----------
   await evaluate(`window.__aiMock.setMode("expire"); true`);
   await sendChat("再建两个任务");
@@ -369,7 +484,8 @@ try {
   try { if (ws) ws.close(); } catch (e) {}
   try { chrome.kill("SIGTERM"); } catch (e) {}
   try { server.kill("SIGTERM"); } catch (e) {}
-  if (process.env.E2E_KEEP_HARNESS === "1" && !failed) { try { fs.unlinkSync(HARNESS); } catch (e) {} }
+  /* 成功和失败都要清掉临时页；只有显式要求保留时才留下 */
+  if (process.env.E2E_KEEP_HARNESS !== "1") { try { fs.unlinkSync(HARNESS); } catch (e) {} }
 }
 console.log(failed ? `\n${failed} 项失败` : "\n全部通过");
 process.exit(failed ? 1 : 0);

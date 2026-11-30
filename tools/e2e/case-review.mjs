@@ -1,6 +1,7 @@
 /* 用例评审（可选启用）+ 用例有效性 E2E · 真 Chrome + 本地栈
    用法：E2E_BASE=http://127.0.0.1:8097/hourglass node tools/e2e/case-review.mjs
-   覆盖：项目开关评审 → 新建用例为草稿 → 列表/抽屉展示 → 提交评审 → 待评审筛选 → 通过 / 驳回（必填原因）
+   覆盖：项目开关评审 → 新建用例为草稿 → 列表/抽屉展示 → 提交评审 → 待评审筛选 → 行内「通过 / 驳回」
+        → 批量通过评审（pending 生效、其余跳过报原因）→ 通过 / 驳回（必填原因）
         → 编辑后回到草稿 → 测试报告「用例有效性」卡 → 关闭评审后新建用例不再带评审状态。
    视为浏览器验收：自建用例，结束时删除、关闭评审并还原历史评审状态，不污染演示数据。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -225,8 +226,103 @@ try{
   const filtered = await evaluate(`(() => ({ a: !!document.querySelector('[data-tc-open="${caseA.id}"]'), b: !!document.querySelector('[data-tc-open="${caseB.id}"]') }))()`);
   assert(filtered.a && filtered.b, "待评审筛选下两条评审中用例都在");
   await shot("03-review-pending-filter.png");
+
+  /* D2 行内「通过 / 驳回」：队列里直接操作，不开抽屉。先关掉 C 步留下的详情抽屉再断言 */
+  await evaluate(`(() => { const b = document.querySelector('#dlgCase [data-case-close]'); if(b) b.click(); return true; })()`);
+  await waitFor(`!document.getElementById('dlgCase').classList.contains('open')`, "关闭 C 步详情抽屉", 8000);
+  const rowBtns = await evaluate(`(() => {
+    const row = document.querySelector('[data-tc-open="${caseA.id}"]');
+    if(!row) return null;
+    return { approve: !!row.querySelector('[data-tc-review="approve"]'), reject: !!row.querySelector('[data-tc-review="reject"]') };
+  })()`);
+  assert(!!(rowBtns && rowBtns.approve && rowBtns.reject), "待评审行内出现「通过 / 驳回」按钮");
+  await evaluate(`(() => { document.querySelector('[data-tc-open="${caseB.id}"] [data-tc-review="reject"]').click(); return true; })()`);
+  const promptTitle = await waitFor(`(() => {
+    const hs = [...document.querySelectorAll('.modal-layer h2')].map(h => h.textContent.trim());
+    return hs.indexOf("驳回用例评审") >= 0 ? "驳回用例评审" : "";
+  })()`, "行内驳回弹出原因框", 8000).catch(() => "");
+  assert(promptTitle === "驳回用例评审", "行内「驳回」复用必填原因弹框（实际：" + promptTitle + "）");
+  await evaluate(`(() => { const c = [...document.querySelectorAll('.modal-layer [data-prompt-cancel]')].pop(); if(c) c.click(); return true; })()`);
+  await sleep(300);
+  assert(await evaluate(`!document.getElementById('dlgCase').classList.contains('open')`), "点击行内评审按钮不打开用例抽屉");
+  await evaluate(`(() => { document.querySelector('[data-tc-open="${caseA.id}"] [data-tc-review="approve"]').click(); return true; })()`);
+  const rowToast = await waitFor(`(() => {
+    const t = [...document.querySelectorAll('#toastWrap .toast .tmsg')].map(x => x.textContent).join("|");
+    return /已通过评审/.test(t) ? t : "";
+  })()`, "行内通过 toast", 8000).catch(() => "");
+  assert(/已通过评审/.test(rowToast), "行内「通过」toast 提示（实际：" + rowToast + "）");
+  const rowGone = await waitFor(`!document.querySelector('[data-tc-open="${caseA.id}"]')`, "通过后该行离开待评审队列", 12000).catch(() => false);
+  assert(!!rowGone, "通过后该行从待评审队列消失");
+  /* 操作列是 hover 才显形的设计：截一张悬停待评审行、按钮可见的图作对照 */
+  const hoverB = await evaluate(`(() => {
+    const b = document.querySelector('[data-tc-open="${caseB.id}"] [data-tc-review="reject"]');
+    if(!b) return null;
+    const r = b.getBoundingClientRect();
+    return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  })()`);
+  if(hoverB){
+    await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: hoverB.x, y: hoverB.y });
+    await sleep(450);
+  }
+  await shot("06-row-review-actions.png");
+  /* 恢复 A 为评审中，后续「抽屉通过 A」链路照常走 */
+  const backPending = await api(`try {
+    await API.put("/api/test-cases/" + ${JSON.stringify(caseA.id)}, { reqId: ${JSON.stringify(reqId)}, title: ${JSON.stringify(caseA.title)}, priority: "P2", steps: [{ action: "操作一", expected: "结果一" }] });
+    const r = await API.post("/api/test-cases/" + ${JSON.stringify(caseA.id)} + "/review-submit", {});
+    return r.reviewStatus;
+  } catch (e) { return "err:" + e.message; }`);
+  assert(backPending === "pending", "A 已恢复为评审中（实际：" + backPending + "）");
+
   await evaluate(`(() => { const b = document.querySelector('#tcReviewCtl [data-tc-review-filter]'); if(b) b.click(); return true; })()`);
   await sleep(400);
+
+  /* D3 批量通过评审：pending 生效、非 pending 跳过并报原因 */
+  const caseX = await api(`return await API.post("/api/test-cases", { reqId: ${JSON.stringify(reqId)}, title: "E2E 批量通过甲 " + ${JSON.stringify(stamp)}, priority: "P2", steps: [{ action: "操作四", expected: "结果四" }] });`);
+  const caseY = await api(`return await API.post("/api/test-cases", { reqId: ${JSON.stringify(reqId)}, title: "E2E 批量通过乙 " + ${JSON.stringify(stamp)}, priority: "P2", steps: [{ action: "操作五", expected: "结果五" }] });`);
+  const caseZ = await api(`return await API.post("/api/test-cases", { reqId: ${JSON.stringify(reqId)}, title: "E2E 批量跳过草稿 " + ${JSON.stringify(stamp)}, priority: "P2", steps: [{ action: "操作六", expected: "结果六" }] });`);
+  seeded.push(caseX.id, caseY.id, caseZ.id);
+  await api(`await API.post("/api/test-cases/" + ${JSON.stringify(caseX.id)} + "/review-submit", {});`);
+  await api(`await API.post("/api/test-cases/" + ${JSON.stringify(caseY.id)} + "/review-submit", {});`);
+  assert(caseZ.reviewStatus === "draft", "跳过样本 Z 保持草稿（不提交评审）");
+  /* X/Y/Z 是 API 建的，列表还没加载过：重取一次再勾选 */
+  await setProject(reqId);
+  await waitFor(`!!document.querySelector('[data-tc-pick="${caseX.id}"]') && !!document.querySelector('[data-tc-pick="${caseY.id}"]') && !!document.querySelector('[data-tc-pick="${caseZ.id}"]')`, "三条样本行已加载", 15000);
+  await evaluate(`(() => {
+    ["${caseX.id}", "${caseY.id}", "${caseZ.id}"].forEach(id => {
+      const box = document.querySelector('[data-tc-pick="' + id + '"]');
+      if(box && !box.checked) box.click();
+    });
+    return true;
+  })()`);
+  const bulk = await waitFor(`(() => {
+    const b = document.getElementById('btnTcBatchReview');
+    if(!b || b.hidden || b.disabled) return null;
+    return { label: b.textContent.trim() };
+  })()`, "批量条出现「批量通过评审」", 10000).catch(() => null);
+  assert(!!bulk && /批量通过评审/.test(bulk.label), "勾选后批量条出现「批量通过评审」（实际：" + (bulk && bulk.label) + "）");
+  await shot("07-batch-review-bar.png");
+  await evaluate(`(() => { document.getElementById('btnTcBatchReview').click(); return true; })()`);
+  await waitFor(`(() => {
+    const t = document.getElementById('dlgConfirmTitle');
+    return t && t.textContent.trim() === "批量通过评审" ? t.textContent.trim() : "";
+  })()`, "批量通过确认框", 8000);
+  await evaluate(`(() => { document.getElementById('dlgConfirmOk').click(); return true; })()`);
+  const batchToast = await waitFor(`(() => {
+    const t = [...document.querySelectorAll('#toastWrap .toast .tmsg')].map(x => x.textContent).join("|");
+    return /已通过评审 2 条/.test(t) && /跳过 1 条/.test(t) ? t : "";
+  })()`, "批量通过 toast", 10000).catch(() => "");
+  assert(/已通过评审 2 条/.test(batchToast) && /跳过 1 条/.test(batchToast),
+    "批量结果 toast 报通过与跳过（实际：" + batchToast + "）");
+  const chipsAfter = await waitFor(`(() => {
+    const cx = document.querySelector('[data-tc-open="${caseX.id}"] .tc-rev-chip');
+    const cz = document.querySelector('[data-tc-open="${caseZ.id}"] .tc-rev-chip');
+    if(!cx || !cz) return null;
+    return { x: cx.textContent.trim(), z: cz.textContent.trim() };
+  })()`, "批量后行内标签刷新", 12000).catch(() => null);
+  assert(!!(chipsAfter && chipsAfter.x === "评审通过" && chipsAfter.z === "待提交评审"),
+    "批量通过后 X 标签「评审通过」、草稿 Z 保持「待提交评审」（实际：" + JSON.stringify(chipsAfter) + "）");
+  const stBatch = await api(`return await API.get("/api/projects/" + ${JSON.stringify(reqId)} + "/case-review");`);
+  assert(stBatch && Number(stBatch.pendingCount) === 2, "待评审计数只剩 A、B（" + (stBatch && stBatch.pendingCount) + "）");
 
   /* E 通过 A（重新打开抽屉点通过） */
   await evaluate(`import("./js/views/testcases.js").then(m => { m.openCaseInProject(${JSON.stringify(reqId)}, ${JSON.stringify(caseA.id)}); return true; })`);

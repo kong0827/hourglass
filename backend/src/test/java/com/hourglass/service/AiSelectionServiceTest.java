@@ -73,7 +73,7 @@ class AiSelectionServiceTest {
         assertEquals(400, assertThrows(AppException.class,
                 () -> AiSelectionService.cleanSelection("短")).getCode());
         assertEquals(400, assertThrows(AppException.class,
-                () -> AiSelectionService.cleanSelection(repeat("字", 3001))).getCode());
+                () -> AiSelectionService.cleanSelection(repeat("字", 2001))).getCode());
         assertEquals("四个字符", AiSelectionService.cleanSelection("  四个字符  "));
     }
 

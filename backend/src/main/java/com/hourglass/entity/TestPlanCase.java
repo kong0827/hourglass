@@ -19,5 +19,8 @@ public class TestPlanCase {
     private String executedBy;
     private String executedByUserId;
     private LocalDateTime executedAt;
+    /** 预分配执行人（空=未分配），与实际执行人 executedBy 分开保存 */
+    private String assigneeUserId;
+    private String assignee;
     private LocalDateTime createdAt;
 }
