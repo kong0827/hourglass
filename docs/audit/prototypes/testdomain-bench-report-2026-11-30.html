@@ -355,7 +355,7 @@ function renderBench(){
     { label:"备好用例", desc:d.cases ? (d.cases+" 条 · 已就绪") : "还没有用例 · 载入示例包最快", done:d.cases>=1, go:"cases" },
     { label:"圈选计划", desc:d.plans ? (d.plans+" 个计划 · 0 个进行中") : "把要测的用例圈成一轮", done:d.plans>=1, go:"plans" },
     { label:"记录执行", desc:d.executed ? ("已记录 "+d.executed+" 条执行") : "逐条标记结果，失败转缺陷", done:d.executed>=1, go:"plans" },
-    { label:"导出报告", desc:"计划完成后可导出", done:false, go:"report" }
+    { label:"出报告", desc:(planCount() && executed()) ? ("已完成 "+planCount()+" 个计划，报告可导出") : "计划完成且有执行记录后可导出", done:planCount()>0 && executed()>0, go:"report" }
   ];
   var curIdx = -1;
   for(var i=0;i<steps.length;i++){ if(!steps[i].done){ curIdx = i; break; } }

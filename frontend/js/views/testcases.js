@@ -1686,7 +1686,8 @@ function loadBench(){
   });
 }
 /* 引导条与清单的「完成」全部由现有数据派生，没有为引导新增埋点：
-   导出报告一项没有对应事件表，按计划「已完成」数近似（审计登记为口径替代） */
+   第 4 步只用「导出条件已具备」作完成口径（有已完成计划且有执行数据），
+   不声称导出动作已发生——导出是浏览器端下载，没有服务端事件表 */
 function benchDerived(){
   var c = (benchData && benchData.cases) || {};
   var p = (benchData && benchData.plans) || {};
@@ -1707,7 +1708,7 @@ function benchSteps(d){
     { label: "备好用例", desc: d.casesTotal ? (d.casesTotal + " 条 · 已就绪") : "还没有用例 · 载入示例包最快", done: d.casesTotal >= 1, go: "cases" },
     { label: "圈选计划", desc: d.plansTotal ? (d.plansTotal + " 个计划" + (d.plansRunning ? " · " + d.plansRunning + " 个进行中" : "")) : "把要测的用例圈成一轮", done: d.plansTotal >= 1, go: "plans" },
     { label: "记录执行", desc: d.executed ? ("已记录 " + d.executed + " 条执行") : "逐条标记结果，失败转缺陷", done: d.executed >= 1, go: "plans" },
-    { label: "导出报告", desc: d.plansDone ? ("已完成 " + d.plansDone + " 个计划，可出报告") : "计划完成后可导出", done: d.plansDone >= 1, go: "report" }
+    { label: "出报告", desc: d.plansDone && d.executed ? ("已完成 " + d.plansDone + " 个计划，报告可导出") : "计划完成且有执行记录后可导出", done: d.plansDone >= 1 && d.executed >= 1, go: "report" }
   ];
 }
 function benchGuideHTML(d, newbie){
@@ -1817,7 +1818,7 @@ function benchHelpHTML(){
     return '<div class="type-help-row"><span class="mini-tag">' + tag + '</span><span class="type-help-desc">' + text + '</span></div>';
   }
   return '<div class="menu-title">测试工作台怎么用</div><div class="type-help-list">'
-    + row("四步", "备好用例 → 圈选计划 → 记录执行 → 导出报告；进度按真实数据自动汇总，点任一卡片直达。")
+    + row("四步", "备好用例 → 圈选计划 → 记录执行 → 出报告；进度按真实数据自动汇总，点任一卡片直达。")
     + row("范围", "计划创建后仍可随时追加用例，不必一次圈完；失败用例可一键转缺陷。")
     + row("报告", "报告页是项目当前状态（每个用例取最近一轮），属非发布证据；发布放行以版本「发布检查」为准。")
     + row("键盘", "用例列表：J / K 移动，Enter 打开，N / P 上一条 / 下一条。")
