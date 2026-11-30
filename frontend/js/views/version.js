@@ -1984,7 +1984,7 @@ function planOwnerName(p){
   var uid = p.ownerUserId;
   if(!uid) return "";
   var hit = (rt.wsMembersCache || []).filter(function(m){ return (m.userId || m.id) === uid; })[0];
-  return (hit && (hit.name || hit.nickname || hit.userId)) || "";
+  return (hit && (hit.displayName || hit.username || hit.userId)) || "";
 }
 function planLocalTaskCount(p){
   var ids = p.plannedTaskIds || [];
