@@ -231,6 +231,7 @@ function openRoleGuide(){
   var WHERE_LINKS = {
     members: { label:"成员与角色", go:"members" },
     visibility: { label:"项目可见范围", go:"visibility" },
+    columns: { label:"工作流 → 看板列", go:"workflow:columns" },
     release: { label:"工作流 → 发布权限", go:"workflow:release" },
     bugclose: { label:"工作流 → 缺陷关闭", go:"workflow:bug-close" },
     transitions: { label:"工作流 → 状态流转", go:"workflow:transitions" },
@@ -247,7 +248,7 @@ function openRoleGuide(){
   }
   var whereTable = '<div class="tbl-wrap"><table class="manager-tbl perm-matrix where-matrix">' +
     '<thead><tr><th>能力</th><th>可修改的身份</th><th>配置位置</th></tr></thead><tbody>' +
-    whereRow("成员部门 / 岗位 / 公司", "空间主、管理员", "members") +
+    whereRow("成员部门 / 岗位 / 公司", "空间主、管理员；非查看者也可修改自己的", "members") +
     whereRow("空间角色（含最后一位空间主保护）", "空间主：可调整全部；管理员：仅成员 / 查看者", "members") +
     whereRow("项目权限与项目角色", "空间主、管理员；项目角色也可由项目负责人在项目花名册维护", "members") +
     whereRow("公司与角色候选字典", "空间主、管理员", "members") +
@@ -260,7 +261,8 @@ function openRoleGuide(){
     whereRow("SMTP 邮件配置 / 团队 AI", "平台管理员", "integration") +
     whereRow("状态流转矩阵", "空间主、管理员", "transitions") +
     whereRow("项目分类", "项目可写成员；删除分类限空间主、管理员或项目负责人", "categories") +
-    whereRow("看板列 / 分支", "项目可写成员；删除看板列限空间主、管理员", "项目页与工作项页") +
+    whereRow("看板列", "非查看者可新增 / 改名 / 排序；删除仅空间主", "columns") +
+    whereRow("开发分支", "项目可写成员；删除分支还须空间主", "项目页 → 分支") +
     '</tbody></table></div>';
 
   var layer = document.createElement("div");
@@ -309,10 +311,16 @@ function openRoleGuide(){
 function navigatePermissionEntry(dest){
   var parts = String(dest || "").split(":");
   var isAdmin = !!(rt.currentUser && rt.currentUser.role === "admin");
+  var myRole = rt.currentWs && rt.currentWs.myRole;
   if(parts[0] === "platform"){
     if(!isAdmin){ toast("仅平台管理员可打开", "warn"); return; }
     setSettingsTab("platform");
     setPlatformTab("account");
+    return;
+  }
+  if(parts[0] === "visibility"
+      && (!rt.currentWs || rt.currentWs.type === "personal" || (myRole !== "owner" && myRole !== "admin"))){
+    toast("仅空间主或管理员可查看项目可见范围与档位能力", "warn");
     return;
   }
   if(parts[0] === "workflow"){
@@ -1150,6 +1158,7 @@ function saveMemberAccessCell(userId, projectId, rawValue, sel){
     userId: userId, projectId: projectId, access: access
   }).then(function(){
     refreshMemberAccessCache(userId, projectId, access);
+    if(sel) sel.disabled = false;
     renderMemberRows();
     updateMemberAccessPopStat();
     toast("已设为「" + (rawValue === "default" ? "默认" : accessLabel(access)) + "」", "fs");
@@ -1322,6 +1331,7 @@ function withMemberAccessData(done){
 function openMemberBulkProjects(){
   var members = selectedMembers().filter(function(m){ return (m.role || "member") === "member"; });
   if(!members.length){ toast("所选成员中没有可配置项目的「成员」角色", "warn"); return; }
+  if(members.length > 100){ toast("一次最多批量分配 100 位成员的项目权限，请减少勾选后重试", "warn"); return; }
   withMemberAccessData(function(){
     var wsId = rt.currentWs.id;
     var projects = (rt.projectAccessCache && rt.projectAccessCache.projects) || [];
@@ -1389,6 +1399,7 @@ function openMemberBulkProjects(){
 function openMemberBulkTitle(onlyMembers){
   var members = (onlyMembers || selectedMembers()).filter(function(m){ return m && (m.role || "member") === "member"; });
   if(!members.length){ toast("所选成员中没有可设置项目角色的「成员」角色", "warn"); return; }
+  if(members.length > 200){ toast("一次最多为 200 位成员设置项目角色，请减少勾选后重试", "warn"); return; }
   withMemberAccessData(function(){
     var wsId = rt.currentWs.id;
     var projects = (rt.projectAccessCache && rt.projectAccessCache.projects) || [];
@@ -1498,6 +1509,11 @@ function bulkRemoveMembers(){
 function openMemberBulk(kind){
   if(!canBulkMembers()){ toast("仅空间主或管理员可批量调整成员", "warn"); return; }
   if(!memberSelection.size){ toast("请先勾选成员", "warn"); return; }
+  /* 与后端同口径：批量部门 / 角色一次最多 100 人，提前拦截避免整批提交后 400 */
+  if((kind === "dept" || kind === "role") && memberSelection.size > 100){
+    toast("一次最多批量操作 100 位成员，请减少勾选后重试", "warn");
+    return;
+  }
   if(kind === "dept") openMemberBulkDept();
   else if(kind === "role") openMemberBulkRole();
   else if(kind === "projects") openMemberBulkProjects();
