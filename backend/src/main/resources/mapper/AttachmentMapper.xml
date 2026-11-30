@@ -69,6 +69,23 @@
     UPDATE attachment SET size = #{size}, content_type = #{contentType} WHERE id = #{id}
   </update>
 
+  <update id="updateTarget">
+    UPDATE attachment SET target_kind = #{targetKind}, target_id = #{targetId}
+    WHERE id = #{id} AND target_kind = 'draft'
+      AND workspace_id = #{workspaceId} AND target_id = #{ownerId}
+  </update>
+
+  <select id="selectStaleDrafts" resultType="Attachment">
+    SELECT <include refid="cols"/> FROM attachment
+    WHERE target_kind = 'draft' AND created_at &lt; #{before}
+    ORDER BY id
+  </select>
+
+  <delete id="deleteStaleDraft">
+    DELETE FROM attachment
+    WHERE id = #{id} AND target_kind = 'draft' AND created_at &lt; #{before}
+  </delete>
+
   <delete id="deleteById">
     DELETE FROM attachment WHERE id = #{id}
   </delete>

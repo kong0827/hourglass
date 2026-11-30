@@ -71,7 +71,7 @@ function harness() {
     depAssocCounts:() => ({ total:0, pred:0, succ:0 }),
     selectedVersionIds:sel => sel.selectedOptions.map(o => o.value),
     sameIds:(left, right) => JSON.stringify([...left].sort()) === JSON.stringify([...right].sort()),
-    canEditTask:task => task.canEdit !== false, canEditReq:id => id !== "READONLY", roleReadOnly:() => false,
+    canEditTask:task => task.canEdit !== false, canEditReq:id => id !== "READONLY", roleReadOnly:() => false, canTestProject:() => false,
     defaultReqId:() => "R1", projCats:() => [], projFirstCat:() => "",
     currentReqId:() => ($("iReq") && $("iReq").value) || "", reqNameById:id => id || "",
     colMeta:() => ({ name:"" }), priName:code => code || "", itemNoText:() => "", fmtFactDate:value => value || "",
@@ -87,10 +87,14 @@ function harness() {
       put(url, body) { const d = deferred(); requests.push({ url, body, ...d }); return d.promise; },
       post(url, body) { return this.put(url, body); }
     },
-    UI:{ wireTooltips() {}, showPrompt() { const d = deferred(); prompts.push(d); return d.promise; }, anyDialogOpen:() => false, topModalZ:() => 1000 },
+    UI:{ wireTooltips() {}, showPrompt() { const d = deferred(); prompts.push(d); return d.promise; }, anyDialogOpen:() => false, topModalZ:() => 1000, syncDrawerFull() {} },
     guard() { const d = deferred(); guards.push(d); return d.promise; },
     serverDecision() { const d = deferred(); decisions.push(d); return d.promise; },
     toast:message => notices.push(message), taskPublicationHTML:() => "", fmtReleaseTime:value => value,
+    createDescImageUploader:() => ({
+      clear(){}, prune(){}, stripPending(html){ return html; }, hasPending(){ return false; },
+      pendingCount(){ return 0; }, flush(){ return Promise.resolve({ html:"", uploaded:0, failed:0 }); }
+    }),
     TYPE_META:{ task:{ name:"任务", placeholder:"标题" } }, TYPE_ICONS:{ task:"" }
   };
   const domImport = drawerSource.match(/import \{ ([^}]+) \} from "\.\/dom\.js";/);
@@ -120,7 +124,7 @@ function harness() {
     slice(drawerSource, "function syncDrawerHead(", "function isoDate("),
     slice(drawerSource, 'taskForm.addEventListener("submit",', '$("btnCloseTask").addEventListener(')
   ];
-  vm.runInContext("var origProgress = 0, startedDone = false, commentsCache = []; var demandTargetCache = {}, demandTargetPending = {}; var lastCommentDraftId = null, pendingCommentFiles = []; var depInlineOpen = false; var depState = { taskId:null, seq:0, edges:[], pending:[], loading:false, error:'', pickerItems:[], pickerLoading:false, mode:'', alignOnce:false }; var inlineText = null, factSaveView = null, factSaveQueued = false, factSaveMsg = ''; var commentMentionPicker = null; function syncCreateExtrasSummary(){} function showTaskErrors(){} function renderReadBlocked(){} function renderReadView(){} function taskById(){ return null; } function canManageProject(){ return false; } function assocText(){ return ''; } function canEditAssoc(){ return false; } function assocTypeName(){ return ''; }", context);
+  vm.runInContext("var origProgress = 0, startedDone = false, commentsCache = []; var demandTargetCache = {}, demandTargetPending = {}; var lastCommentDraftId = null, pendingCommentFiles = []; var depInlineOpen = false; var depState = { taskId:null, seq:0, edges:[], pending:[], loading:false, error:'', pickerItems:[], pickerLoading:false, mode:'', alignOnce:false }; var inlineText = null, factSaveView = null, factSaveQueued = false, factSaveMsg = ''; var commentMentionPicker = null; var inlineDesc = null; function endInlineDescEdit(){} var pendingAttFiles = []; var taskDescImages = { clear:function(){}, prune:function(){}, stripPending:function(html){ return html; }, hasPending:function(){ return false; }, pendingCount:function(){ return 0; }, flush:function(){ return Promise.resolve({ html:'', uploaded:0, failed:0 }); } }; function clearPendingAtts(){} function renderPendingAtts(){} function expandAttachSect(){} function flushPendingAtts(){ return Promise.resolve({ uploaded:0, failed:0 }); } function syncCreateExtrasSummary(){} function showTaskErrors(){} function renderReadBlocked(){} function renderReadView(){} function taskById(){ return null; } function canManageProject(){ return false; } function assocText(){ return ''; } function canEditAssoc(){ return false; } function assocTypeName(){ return ''; } function creatorNameOf(){ return ''; } function ownerNameNow(){ return ''; }", context);
   for (const section of sections) vm.runInContext(section, context, { filename:"task-drawer.js (real source)" });
   function open({ edit = false, demand = false, readOnly = false } = {}) {
     const task = edit ? { id:"T1", reqId:readOnly ? "READONLY" : "R1", title:"原任务", boardColumn:"backlog", versionIds:[], canEdit:!readOnly } : null;

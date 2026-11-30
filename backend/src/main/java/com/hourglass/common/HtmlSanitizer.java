@@ -25,7 +25,8 @@ public final class HtmlSanitizer {
             .removeTags("h1", "h2", "h3", "h4", "h5", "h6", "hr", "blockquote", "pre", "table",
                     "thead", "tbody", "tr", "td", "th", "caption", "col", "colgroup")
             .addTags("s")
-            .addAttributes("img", "src", "alt", "width", "height")
+            /* data-size 是 SunEditor 拖拽缩放写入的尺寸记录，需放行才能在 filterImages 里转成 style */
+            .addAttributes("img", "src", "alt", "width", "height", "data-size")
             .addAttributes("a", "href", "title", "target", "rel")
             .addAttributes(":all", "class", "style")
             /* 描述图片存站内相对路径（/api/attachments/...），部署前缀由前端渲染时补；
@@ -119,6 +120,7 @@ public final class HtmlSanitizer {
             String alt = img.attr("alt");
             String width = img.attr("width");
             String height = img.attr("height");
+            String dataSize = img.attr("data-size");
             img.clearAttributes();
             img.attr("src", src);
             if (!alt.isEmpty()) {
@@ -131,7 +133,28 @@ public final class HtmlSanitizer {
             if (isPx(height)) {
                 img.attr("height", height);
             }
+            applyImgSize(img, dataSize);
         }
+    }
+
+    /**
+     * SunEditor 拖拽缩放把尺寸写进 data-size（如 "758px,426px" 或 "100%,auto"），
+     * 这里转成行内 style 让缩放结果在保存重开后仍然生效；格式不合法就不写。
+     */
+    private static void applyImgSize(org.jsoup.nodes.Element img, String dataSize) {
+        if (dataSize == null || dataSize.isEmpty()) {
+            return;
+        }
+        String[] parts = dataSize.split(",");
+        if (parts.length < 2) {
+            return;
+        }
+        String w = parts[0].trim();
+        String h = parts[1].trim();
+        if (!w.matches("\\d+(\\.\\d+)?(px|%)") || !h.matches("auto|\\d+(\\.\\d+)?px")) {
+            return;
+        }
+        img.attr("style", "width:" + w + ";height:" + h + ";");
     }
 
     private static boolean isPx(String v) {

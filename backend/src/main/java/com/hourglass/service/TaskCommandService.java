@@ -77,6 +77,9 @@ public class TaskCommandService {
     private final ReleasePermissionService releasePermissions;
     /** 工作项变更后重算需求完成状态（需求完成 ≠ 交付） */
     private final DemandCompletionService demandCompletion;
+    /** 描述里粘贴的图片先落草稿，保存时按正文引用认领；字段注入避免改动大量直接构造的测试 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private AttachmentService attachments;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
     /** 工作项创建即进入处理态时，用于触发版本状态同步规则 */
@@ -183,6 +186,10 @@ public class TaskCommandService {
         }
         TaskSupport.insertWithNo(taskMapper, t);
         support.saveTags(workspaceId, id, req.getTags());
+        /* 新建前粘贴的图片：按正文引用认领到新任务，未引用的草稿由定时任务清理 */
+        if (attachments != null) {
+            attachments.claimDraftImages(userId, workspaceId, id, t.getDescription());
+        }
         /* T1.2：影响版本绑定（version_task，一任务一版本；不选=待规划） */
         String versionNote = applyVersionBinding(userId, workspaceId, t, null, req, null);
         logDemandChange(userId, workspaceId, null, t);
@@ -384,6 +391,10 @@ public class TaskCommandService {
         int updatedRows = renumber ? TaskSupport.updateWithNo(taskMapper, t) : taskMapper.update(t);
         if (updatedRows != 1) {
             throw new AppException(409, "任务已被其他人修改，请刷新后重新编辑");
+        }
+        /* 编辑时新粘贴的图片同样是草稿，保存成功后按正文引用认领（已认领的返回 0，不影响） */
+        if (attachments != null) {
+            attachments.claimDraftImages(userId, workspaceId, id, t.getDescription());
         }
         if (!Objects.equals(old.getReqId(), t.getReqId())) {
             log.info("工作项换项目：id={} {}→{}（操作人 {}）", id, old.getReqId(), t.getReqId(), userId);

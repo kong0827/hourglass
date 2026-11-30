@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
 import com.hourglass.dto.AccessPolicyDto;
 import com.hourglass.mapper.WorkspaceMapper;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,7 +91,9 @@ public class AccessPolicyService {
     private final ObjectMapper json;
     private final Map<String, Cached> cache = new ConcurrentHashMap<String, Cached>();
 
-    public AccessPolicyService(WorkspaceMapper workspaceMapper, ActivityService activityService,
+    /* ActivityService 反向依赖 ProjectAccessService，直接注入会形成启动期构造器环；
+       @Lazy 推迟到首次写审计日志时再取，打断循环 */
+    public AccessPolicyService(WorkspaceMapper workspaceMapper, @Lazy ActivityService activityService,
                                ObjectMapper json) {
         this.workspaceMapper = workspaceMapper;
         this.activityService = activityService;

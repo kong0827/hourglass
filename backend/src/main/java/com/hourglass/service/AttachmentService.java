@@ -21,6 +21,7 @@ import com.hourglass.mapper.TestCaseRunMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -32,8 +33,14 @@ import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class AttachmentService {
@@ -53,6 +60,11 @@ public class AttachmentService {
     public static final String KIND_COMMENT = "comment";
     public static final String KIND_DEMAND_COMMENT = "demand_comment";
     public static final String KIND_DOC = "doc";
+    /** 草稿图：新建实体前先粘贴上传，target_id 存上传者 id，仅上传者可见；创建/保存时按正文认领 */
+    public static final String KIND_DRAFT = "draft";
+
+    /** 正文里站内附件地址：/api/attachments/{id}/download | /thumb | /preview */
+    private static final Pattern ATTACHMENT_URL = Pattern.compile("/api/attachments/([A-Za-z0-9_-]{1,32})");
 
     private final AttachmentMapper attachmentMapper;
     private final TaskMapper taskMapper;
@@ -125,6 +137,13 @@ public class AttachmentService {
     /** 下载/缩略图入口：按附件所属任务或需求校验项目可见性；目标已删除时直接拒绝 */
     public Attachment getVisible(String workspaceId, String userId, String id) {
         Attachment a = get(workspaceId, id);
+        if (KIND_DRAFT.equals(a.getTargetKind())) {
+            /* 草稿尚未认领，只有上传者本人能预览；其他人一律按不存在处理 */
+            if (userId == null || !userId.equals(a.getTargetId())) {
+                throw AppException.notFound("附件不存在：" + id);
+            }
+            return a;
+        }
         String projectId;
         if (KIND_DEMAND.equals(a.getTargetKind())) {
             Demand d = demandMapper.selectById(a.getTargetId());
@@ -186,6 +205,19 @@ public class AttachmentService {
     @Transactional
     public Attachment upload(String userId, String workspaceId, String targetId, String kind, MultipartFile file) {
         projectAccess.assertInteract(workspaceId, userId, ensureTarget(workspaceId, userId, targetId, kind));
+        return store(userId, workspaceId, targetId, kind, file);
+    }
+
+    /**
+     * 新建前粘贴的图片：先以草稿身份落到上传者名下，创建/保存时按正文引用认领为正式附件。
+     * 草稿不挂业务对象，因此只校验空间成员资格（由调用方保证），不校验项目交互权限。
+     */
+    @Transactional
+    public Attachment uploadDraftImage(String userId, String workspaceId, MultipartFile file) {
+        return store(userId, workspaceId, userId, KIND_DRAFT, file);
+    }
+
+    private Attachment store(String userId, String workspaceId, String targetId, String kind, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw AppException.badRequest("请选择文件");
         }
@@ -303,6 +335,15 @@ public class AttachmentService {
                 assertDocDraftVisible(workspaceId, userId, doc);
             }
         }
+        if (KIND_DRAFT.equals(a.getTargetKind())) {
+            /* 草稿只属于上传者；正文里移除图片时走这里即时清理，不写业务日志 */
+            if (userId == null || !userId.equals(a.getTargetId())) {
+                throw AppException.notFound("附件不存在：" + id);
+            }
+            attachmentMapper.deleteById(id);
+            deleteFilesAfterCommit(Collections.singletonList(a));
+            return;
+        }
         if (targetExists(workspaceId, a.getTargetId(), a.getTargetKind())) {
             projectAccess.assertWrite(workspaceId, userId, targetReqId(workspaceId, a.getTargetId(), a.getTargetKind()));
         } else if (userId != null && !ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId))) {
@@ -313,6 +354,48 @@ public class AttachmentService {
         /* 记录先删、文件等事务提交后再删；回滚时记录和文件都还在 */
         deleteFilesAfterCommit(Collections.singletonList(a));
         logAction(userId, workspaceId, a.getTargetId(), a.getTargetKind(), "删除附件「" + a.getFilename() + "」");
+    }
+
+    /**
+     * 保存时按正文里引用的站内附件地址认领草稿图：只把上传者本人、本空间的 draft 改挂到任务，
+     * 已经是正式附件（或别人名下的草稿）保持不动。返回实际认领数量。
+     */
+    @Transactional
+    public int claimDraftImages(String userId, String workspaceId, String taskId, String html) {
+        if (html == null || html.isEmpty() || taskId == null || userId == null) {
+            return 0;
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        Matcher m = ATTACHMENT_URL.matcher(html);
+        while (m.find()) {
+            ids.add(m.group(1));
+        }
+        int claimed = 0;
+        for (String id : ids) {
+            claimed += attachmentMapper.updateTarget(id, workspaceId, userId, KIND_TASK, taskId);
+        }
+        return claimed;
+    }
+
+    /** 每天清理 24 小时仍未认领的草稿图（新建表单填到一半就关掉的情况） */
+    @Scheduled(cron = "0 30 3 * * *")
+    public void purgeStaleDrafts() {
+        LocalDateTime before = LocalDateTime.now().minusDays(1);
+        List<Attachment> stale = attachmentMapper.selectStaleDrafts(before);
+        if (stale.isEmpty()) {
+            return;
+        }
+        List<Attachment> removed = new ArrayList<>();
+        for (Attachment a : stale) {
+            /* 条件删除：刚被认领成正式附件时不受影响，避免与保存并发误删 */
+            if (attachmentMapper.deleteStaleDraft(a.getId(), before) > 0) {
+                removed.add(a);
+            }
+        }
+        deleteFilesAfterCommit(removed);
+        if (!removed.isEmpty()) {
+            log.info("清理过期草稿图 {} 张", removed.size());
+        }
     }
 
     /**
@@ -662,7 +745,7 @@ public class AttachmentService {
             }
             return;
         }
-        if (KIND_CASE_RUN.equals(kind) || KIND_DOC.equals(kind)) {
+        if (KIND_CASE_RUN.equals(kind) || KIND_DOC.equals(kind) || KIND_DRAFT.equals(kind)) {
             return;
         }
         String taskId = targetId;

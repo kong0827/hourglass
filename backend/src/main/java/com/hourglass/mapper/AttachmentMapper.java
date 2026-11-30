@@ -4,6 +4,7 @@ import com.hourglass.entity.Attachment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -39,6 +40,17 @@ public interface AttachmentMapper {
     Attachment selectById(String id);
 
     int insert(Attachment attachment);
+
+    /** 草稿图认领：仅当仍是同一空间、同一上传者名下的草稿时改挂到业务实体，返回 0 表示已认领/不是草稿 */
+    int updateTarget(@Param("id") String id, @Param("workspaceId") String workspaceId,
+                     @Param("ownerId") String ownerId,
+                     @Param("targetKind") String targetKind, @Param("targetId") String targetId);
+
+    /** 过期草稿（未保存就放弃的新建表单图片） */
+    List<Attachment> selectStaleDrafts(@Param("before") LocalDateTime before);
+
+    /** 逐条条件删除，避免与认领并发时误删已挂到任务上的图片 */
+    int deleteStaleDraft(@Param("id") String id, @Param("before") LocalDateTime before);
 
     int updateContent(Attachment attachment);
 

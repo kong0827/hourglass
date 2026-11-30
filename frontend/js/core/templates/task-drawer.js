@@ -692,11 +692,13 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
             </div>
             <div class="drawer-sect-body">
               <div class="attach-list" id="attachList"></div>
+              <div class="att-chips" id="attachPendingChips" hidden></div>
               <div class="row row-gap" style="margin-top:8px">
-                <button class="btn sm" type="button" id="btnAttach">上传文件（可多选 / 拖入）</button>
+                <button class="btn sm" type="button" id="btnAttach">上传文件（可多选 / 拖入 / 粘贴截图）</button>
                 <span class="foot-note">支持 <span data-file-types>jpg/png/gif/webp/pdf/txt/md/html/zip/xlsx/xls/doc/docx/ppt/pptx</span> · 单个 ≤<span data-file-max>10MB</span></span>
                 <input type="file" id="iAttachFile" hidden multiple />
               </div>
+              <p class="sub-hint">复现步骤 / 环境 / 备注等输入框里粘贴截图，也会作为附件上传。</p>
             </div>
           </div>
 

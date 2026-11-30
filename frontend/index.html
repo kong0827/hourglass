@@ -63,6 +63,7 @@
 <link rel="modulepreload" href="js/core/attach-kit.js" />
 <link rel="modulepreload" href="js/core/combo.js" />
 <link rel="modulepreload" href="js/core/date-picker.js" />
+<link rel="modulepreload" href="js/core/desc-image.js" />
 <link rel="modulepreload" href="js/core/dom.js" />
 <link rel="modulepreload" href="js/core/env-dict.js" />
 <link rel="modulepreload" href="js/core/filters-ui.js" />
@@ -2451,6 +2452,10 @@
               <div class="field" id="defectEvidenceField">
                 <label class="check-line" for="defectCarry"><input type="checkbox" id="defectCarry" checked /> 携带最近一轮失败证据到缺陷附件 <small class="tc-optional" id="defectEvCount"></small></label>
                 <div class="att-chips" id="defectEvidenceList"></div>
+              </div>
+              <div class="field">
+                <label>补充截图 / 日志</label>
+                <div id="defectAddKitMount"></div>
               </div>
               <div class="row row-gap">
                 <button class="btn primary" type="button" id="btnDoDefect">新建缺陷</button>

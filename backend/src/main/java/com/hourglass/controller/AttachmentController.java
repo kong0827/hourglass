@@ -124,6 +124,24 @@ public class AttachmentController {
         return ApiResult.ok(map);
     }
 
+    /**
+     * 新建前粘贴的图片：先按草稿保存到上传者名下（仅本人可见），
+     * 任务创建/保存时按正文引用认领为正式附件，和主流工具"边填边传"一致。
+     */
+    @PostMapping("/api/draft-images")
+    public ApiResult<Map<String, Object>> uploadDraftImage(@RequestParam("file") MultipartFile file,
+                                                           @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        assertImageExt(file, "描述图片");
+        Attachment a = attachmentService.uploadDraftImage(userId, ws.getId(), file);
+        Map<String, Object> map = new HashMap<String, Object>();
+        map.put("id", a.getId());
+        map.put("url", "/api/attachments/" + a.getId() + "/download");
+        map.put("filename", a.getFilename());
+        return ApiResult.ok(map);
+    }
+
     /** T2.1 / T2.3：需求池需求附件（attachment 泛化 target=demand） */
     @GetMapping("/api/demands/{demandId}/attachments")
     public ApiResult<com.hourglass.dto.PageResult<Attachment>> listDemand(
@@ -362,5 +380,15 @@ public class AttachmentController {
     private String extOfStored(String storedName) {
         int idx = storedName == null ? -1 : storedName.lastIndexOf('.');
         return idx >= 0 ? storedName.substring(idx + 1).toLowerCase(Locale.ROOT) : "";
+    }
+
+    private static void assertImageExt(MultipartFile file, String label) {
+        String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        int idx = original.lastIndexOf('.');
+        String ext = idx >= 0 ? original.substring(idx + 1).toLowerCase(Locale.ROOT) : "";
+        if (!"jpg".equals(ext) && !"jpeg".equals(ext) && !"png".equals(ext)
+                && !"gif".equals(ext) && !"webp".equals(ext)) {
+            throw AppException.badRequest(label + "只支持 jpg/png/gif/webp");
+        }
     }
 }

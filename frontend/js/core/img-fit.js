@@ -47,9 +47,13 @@ export function shrinkImageFile(file){
 }
 
 /** 插入后收敛初始显示尺寸：原图不超编辑区宽用原尺寸；超出则 100%+auto（随容器缩放、不失真）。
-    同时写 data-size 与拖拽后编辑器自己写的格式一致，保存/重开都能还原。 */
+    同时写 data-size 与拖拽后编辑器自己写的格式一致，保存/重开都能还原。
+    注意：SunEditor 的 onImageUpload 在 setContents 恢复已有图片时也会触发，已带尺寸的图不能再收敛，
+    否则每次打开都会把用户拖好的尺寸重置成 100%。返回 false 表示是恢复的旧图（未做任何处理），
+    调用方据此决定要不要弹「可拖动缩放」提示。 */
 export function fitInsertedImage(img, editable){
-  if(!img || img.tagName !== "IMG") return;
+  if(!img || img.tagName !== "IMG") return false;
+  if(hasExplicitSize(img)) return false;
   var done = false;
   var fit = function(){
     if(done) return;
@@ -71,6 +75,14 @@ export function fitInsertedImage(img, editable){
   };
   if(img.complete && img.naturalWidth) fit();
   else img.addEventListener("load", fit, { once: true });
+  return true;
+}
+
+/** SunEditor 刚插入的图片 data-size 是 ","（空值），只有拖拽/保存过的才带数字或百分比 */
+function hasExplicitSize(img){
+  if(img.style && img.style.width) return true;
+  if(/^\d+$/.test(img.getAttribute("width") || "")) return true;
+  return /\d/.test(img.getAttribute("data-size") || "");
 }
 
 var hintShown = false;

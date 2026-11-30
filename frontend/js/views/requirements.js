@@ -281,8 +281,7 @@ function ensureEditor(){
     reqEditor.onImageUploadBefore = uploadReqDocImage;
     reqEditor.onImageUpload = function(targetImg){
       var page = $("reqDocEditPage");
-      fitInsertedImage(targetImg, page ? page.querySelector(".sun-editor-editable") : null);
-      notifyResizeHint();
+      if(fitInsertedImage(targetImg, page ? page.querySelector(".sun-editor-editable") : null)) notifyResizeHint();
     };
     reqEditor.onChange = function(){
       if(reqDocSuppressChange) return;

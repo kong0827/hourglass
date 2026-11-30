@@ -7,7 +7,7 @@
    1) 发布时 tools/stamp-sw.js 按 SHELL 内容哈希改写 CACHE_NAME，前端一改 sw.js 就变；
    2) 页面每次打开主动 registration.update()，不等浏览器最多约 24 小时的自动检查；
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。 */
-var CACHE_NAME = "hourglass-shell-v305";
+var CACHE_NAME = "hourglass-shell-v307";
 var SHELL = [
   "./",
   "index.html",
@@ -56,6 +56,7 @@ var SHELL = [
   "js/core/ai-field.js",
   "js/core/combo.js",
   "js/core/date-picker.js",
+  "js/core/desc-image.js",
   "js/core/doc-editor.js",
   "js/core/univer-doc-io.js",
   "js/core/sheet-editor.js",

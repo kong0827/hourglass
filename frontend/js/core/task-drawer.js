@@ -1,12 +1,13 @@
 /* core/task-drawer · 任务详情抽屉、评论、检查清单、附件、工时 */
 
-import { API, csrfCookie } from "./api.js";
+import { API } from "./api.js";
 import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
+import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
-import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "./img-fit.js";
+import { fitInsertedImage, notifyResizeHint } from "./img-fit.js";
 import { companyChipHTML, companyNameOf, companyColor } from "../lib/company.js";
 import { loadProjectMembers, peekProjectMembers, memberRoleTitles, effectiveMemberRole, taskMemberLabel } from "../lib/member-labels.js";
 import { openPeoplePicker, optionSubText } from "../lib/people-picker.js";
@@ -697,12 +698,12 @@ function ensureTaskDescEditor(){
     });
     /* SunEditor 的上传钩子挂在实例上，创建后再赋值；写进 options 不会生效。
        粘贴图片与工具栏选图都走这里，避免默认塞 base64。 */
-    taskDescEditor.onImageUploadBefore = uploadTaskDescImage;
+    taskDescEditor.onImageUploadBefore = taskDescImages.handleBefore;
     taskDescEditor.onImageUpload = function(targetImg){
       var host = $("iDesc");
-      fitInsertedImage(targetImg, host && host.parentElement
+      var fresh = fitInsertedImage(targetImg, host && host.parentElement
         ? host.parentElement.querySelector(".sun-editor-editable") : null);
-      notifyResizeHint();
+      if(fresh) notifyResizeHint();
     };
     taskDescEditor.onChange = function(){ if(taskDescSuppressChange) return; rt.formDirty = true; };
     syncTaskDescEditorReadOnly();
@@ -751,38 +752,15 @@ function getTaskDescContent(){
   if(pendingTaskDesc !== null) return pendingTaskDesc;
   return "";
 }
-function uploadTaskDescImage(files, info, core, uploadHandler){
-  var f = files[0];
-  if(!f) return false;
-  if(!rt.editingId){ toast("请先保存工作项，再上传描述图片", "warn"); return false; }
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return false; }
-  /* 先降采样再校验体积：超限大图缩到 1600 后多数能过 3MB，不必直接拒绝 */
-  shrinkImageFile(f).then(function(shrunk){
-    f = shrunk;
-    if(f.size > 3 * 1024 * 1024){ toast("图片超过 3MB，未上传", "warn"); return; }
-    var fd = new FormData();
-    fd.append("file", f);
-    var url = API.url("/api/tasks/" + encodeURIComponent(rt.editingId) + "/description-images" +
-      (window.CURRENT_WORKSPACE ? ("?workspace=" + encodeURIComponent(window.CURRENT_WORKSPACE)) : ""));
-    return fetch(url, {
-      method:"POST",
-      credentials:"same-origin",
-      headers:{ "X-XSRF-TOKEN": csrfCookie() },
-      body: fd
-    }).then(function(res){
-      if(res.status === 401){ window.location.href = API.loginUrl; throw new Error("未登录"); }
-      return res.json().catch(function(){ return null; });
-    }).then(function(json){
-      if(json && json.code === 0 && json.data && json.data.url){
-        uploadHandler({ result: [{ url: API.url(json.data.url), name: json.data.filename || f.name, size: f.size }] });
-      }else{
-        toast((json && json.message) || "图片上传失败", "bad");
-      }
-    }).catch(function(ex){
-      toast(ex && ex.message ? ex.message : "图片上传失败", "bad");
-    });
-  });
-}
+/* 描述图片统一走 desc-image：编辑态直接上传到任务；新建态直接传草稿（仅本人可见），
+   保存时后端按正文引用认领。完整编辑与就地编辑共用同一实例。 */
+var taskDescImages = createDescImageUploader({
+  readOnly: function(){ return rt.drawerReadOnly; },
+  readOnlyHint: "你对该项目只有查看权限",
+  targetId: function(){ return rt.editingId; },
+  uploadPath: function(id){ return "/api/tasks/" + encodeURIComponent(id) + "/description-images"; },
+  draftPath: "/api/draft-images"
+});
 
 /* 每次标记改动自增：保存期间又编辑时，不能把新改动误当成已保存 */
 var formRev = 0;
@@ -819,6 +797,7 @@ function formSnapshot(){
     /* 评论草稿与待上传附件也纳入基线：关闭/切页前不能静默丢掉 */
     comment: (iComment && iComment.value || "").trim(),
     commentFiles: pendingCommentFiles.map(function(f){ return f.name + "\u0001" + f.size; }).join("\u0001"),
+    attFiles: pendingAttFiles.map(function(f){ return f.name + "\u0001" + f.size; }).join("\u0001"),
     recur: rt.formRecur || "",
     remind: (iRemind && iRemind.value) || "",
     remindTarget: (iRemindTarget && iRemindTarget.value) || "owner",
@@ -2806,6 +2785,8 @@ function openTaskDrawer(colId, task, defaults){
     return;
   }
   if(inlineDesc) endInlineDescEdit(false);
+  taskDescImages.clear();
+  clearPendingAtts();
   rt.drawerOpener = (document.activeElement && document.activeElement !== document.body && document.activeElement !== document.documentElement)
     ? document.activeElement : null;
   /* 从外部（搜索、看板、通知）打开时重置返回栈；抽屉内的关联跳转与「返回」会保住它 */
@@ -2973,12 +2954,16 @@ function openTaskDrawer(colId, task, defaults){
     renderTagChips();
     populateOwnerSelect(rt.currentUser ? (rt.currentUser.displayName || "") : "", rt.currentUser ? rt.currentUser.id : "");
     populateTestOwnerSelect("", "");
-    fWork.hidden = true; fAttach.hidden = true; fSubtasks.hidden = true; fTimeline.hidden = true;
+    fWork.hidden = true; fAttach.hidden = false; fSubtasks.hidden = true; fTimeline.hidden = true;
     if(fComments) fComments.hidden = true;
     if($("fProgress")) $("fProgress").hidden = true;
     syncTestWindow(null);
     if($("fRegression")) $("fRegression").hidden = true;
     if($("afterCreateNote")) $("afterCreateNote").hidden = false;
+    if(attachList) attachList.innerHTML = '<div class="attach-empty">新建时可先选择、拖入或粘贴文件，保存工作项后自动上传</div>';
+    if(attachCount) attachCount.textContent = "";
+    renderPendingAtts();
+    expandAttachSect();
     var drawerMoreNew = $("drawerMore");
     if(drawerMoreNew) drawerMoreNew.open = false;
     commentsCache = [];
@@ -3777,6 +3762,8 @@ function tryCloseTaskDrawer(){
 function forceCloseTaskDrawer(opts){
   opts = opts || {};
   if(inlineDesc) endInlineDescEdit(false);
+  taskDescImages.clear();
+  clearPendingAtts();
   var closingId = lastCommentDraftId || rt.editingId;
   if(opts.discardCommentDraft) discardCommentDraft(closingId);
   else stashCommentDraft(closingId);
@@ -4718,10 +4705,14 @@ taskForm.addEventListener("submit", function(e){
     return;
   }
   var docSel = $("iReqDoc"), branchSel = $("iBranch"), foundSel = $("iFoundVersion");
+  /* 新建时描述里可能还挂着本地预览占位（blob:）：先清掉已删除的，再剥离出来只留给保存后的补传，
+     创建请求绝不能把 blob 地址写进库 */
+  var descAtSubmit = getTaskDescContent();
+  taskDescImages.prune(descAtSubmit);
   var payload = {
     oldUpdatedAt: current ? (current.updatedAt || null) : null,
     title: title,
-    description: getTaskDescContent(),
+    description: taskDescImages.stripPending(descAtSubmit),
     priority: rt.formPri,
     categoryId: rt.formCat || "",
     owner: owner.name,
@@ -4865,7 +4856,7 @@ taskForm.addEventListener("submit", function(e){
       failSave("保存冲突，且无法读取最新版本：" + (ex.message || "请稍后重试"));
     });
   }
-  function onSaved(nt){
+  function onSavedCore(nt){
     if(payload.itemType === "bug" && payload.environment) recordEnv(payload.environment);
     if(seq === rt.taskFormSeq){ // 只有当前抽屉可修改 loading 和表单；旧成功响应仍刷新视图缓存
       setSaveLoading(false);
@@ -4970,6 +4961,18 @@ taskForm.addEventListener("submit", function(e){
       detail: { id: (wasEdit ? editId : (nt && nt.id)) || "", created: !wasEdit }
     }));
   }
+  /* 新建成功后补传暂存附件：失败不撤销已创建结果，只汇总提示。
+     描述图片在新建态已按草稿直传，保存时后端认领，这里不再处理。 */
+  function finishCreatedUploads(nt, done){
+    var id = nt && nt.id;
+    if(!id || wasEdit || !pendingAttFiles.length){ done(nt); return; }
+    flushPendingAtts(id).then(function(att){
+      if(att.failed) toast("有 " + att.failed + " 个附件上传失败，可在详情里重试", "warn");
+      else if(att.uploaded) toast("已上传 " + att.uploaded + " 个附件", "fs");
+      done(nt);
+    });
+  }
+  function onSaved(nt){ finishCreatedUploads(nt, onSavedCore); }
   function saveWith(extra){
     var body = payload;
     if(extra && (extra.reason || extra.force)){
@@ -5116,10 +5119,9 @@ function startInlineDescEdit(el){
     var box = st.box;
     if(box) box.classList.add("inline-desc-editor");
     /* SunEditor 的上传钩子挂在实例上；粘贴与工具栏选图都走这里，避免默认塞 base64 */
-    ed.onImageUploadBefore = uploadTaskDescImage;
+    ed.onImageUploadBefore = taskDescImages.handleBefore;
     ed.onImageUpload = function(targetImg){
-      fitInsertedImage(targetImg, inlineDescEditable());
-      notifyResizeHint();
+      if(fitInsertedImage(targetImg, inlineDescEditable())) notifyResizeHint();
     };
     ed.setContents(descHtmlForEditor(st.before), false);
     var area = inlineDescEditable();
@@ -5713,12 +5715,67 @@ function renderAttachments(list){
   }).join("");
 }
 $("btnAttach").addEventListener("click", function(){ iAttachFile.click(); });
+/* 新建态工作项还没有 id：附件先排队展示，保存成功后统一上传（与描述占位图同一节奏）。
+   粘贴入口挂在普通输入框上：复现步骤 / 环境 / 备注 / 阻塞原因放不下图，截图直接进附件。 */
+var pendingAttFiles = [];
+function renderPendingAtts(){
+  var box = $("attachPendingChips");
+  if(!box) return;
+  box.hidden = !pendingAttFiles.length;
+  box.innerHTML = pendingAttFiles.map(function(f, i){
+    var thumb = pendingThumbUrl(f);
+    return '<span class="att-chip pending' + (thumb ? " is-img" : "") + '" title="' + esc(f.name) + '">'
+      + '<span class="att-chip-main">'
+      + (thumb ? '<img class="att-chip-thumb" src="' + esc(thumb) + '" alt="" />'
+        : '<span class="att-chip-ico">' + icon("clip", 13) + '</span>')
+      + '<span class="att-chip-name">' + esc(f.name) + '</span>'
+      + '<span class="att-chip-size">' + fmtSize(f.size) + '</span></span>'
+      + '<button class="icon-btn xs danger" type="button" data-att-pending-rm="' + i + '" title="移除" aria-label="移除 ' + esc(f.name) + '">' + icon("trash", 12) + '</button>'
+      + '</span>';
+  }).join("");
+}
+function clearPendingAtts(){
+  pendingAttFiles.forEach(revokePendingThumb);
+  pendingAttFiles = [];
+  renderPendingAtts();
+}
+function queueTaskFiles(list){
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
+  var res = validateFiles(list, pendingAttFiles.length);
+  reportRejected(res.rejected);
+  if(!res.ok.length) return;
+  pendingAttFiles = pendingAttFiles.concat(res.ok);
+  renderPendingAtts();
+  rt.formDirty = true;
+}
+function flushPendingAtts(taskId){
+  var files = pendingAttFiles.slice();
+  if(!files.length) return Promise.resolve({ uploaded: 0, failed: 0 });
+  clearPendingAtts();
+  var path = "/api/tasks/" + encodeURIComponent(taskId) + "/attachments";
+  var uploaded = 0, failed = 0;
+  var chain = Promise.resolve();
+  files.forEach(function(f){
+    chain = chain.then(function(){
+      return uploadAttachment(path, f).then(function(){ uploaded++; }, function(){ failed++; });
+    });
+  });
+  return chain.then(function(){ return { uploaded: uploaded, failed: failed }; });
+}
+function expandAttachSect(){
+  if(!fAttach) return;
+  fAttach.hidden = false;
+  fAttach.classList.remove("collapsed");
+  var head = fAttach.querySelector(".drawer-sect-head");
+  if(head) head.setAttribute("aria-expanded", "true");
+}
 /* 任务附件：点击多选与拖入共用同一上传口径（全局 attach-kit）。
-   不挂粘贴：抽屉里描述编辑器 / 评论框的粘贴应留给它们自己，不能被附件抢走。 */
+   描述编辑器与评论框自己处理粘贴，这里只在普通输入框上挂粘贴。 */
 var attUploading = false;
 function uploadTaskFiles(list){
-  if(attUploading || !rt.editingId || !list || !list.length) return;
+  if(attUploading || !list || !list.length) return;
   if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!rt.editingId){ queueTaskFiles(list); return; }
   var res = validateFiles(list, 0);
   reportRejected(res.rejected);
   if(!res.ok.length) return;
@@ -5752,6 +5809,28 @@ iAttachFile.addEventListener("change", function(){
 });
 var attDropZone = (fAttach && fAttach.querySelector(".drawer-sect-body")) || attachList;
 bindFileDrop(attDropZone, uploadTaskFiles);
+var attPendingBox = $("attachPendingChips");
+if(attPendingBox){
+  attPendingBox.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-att-pending-rm]");
+    if(!btn) return;
+    var at = Number(btn.dataset.attPendingRm);
+    revokePendingThumb(pendingAttFiles[at]);
+    pendingAttFiles.splice(at, 1);
+    renderPendingAtts();
+    rt.formDirty = true;
+  });
+}
+/* 普通输入框放不下图：粘贴截图 / 拖入文件一律进附件；文本框自身的粘贴不受影响（只拦文件） */
+["iReproSteps", "iEnvironment", "iNote", "iBlockedReason"].forEach(function(id){
+  var el = $(id);
+  if(!el) return;
+  bindFileDrop(el, function(files){
+    if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
+    expandAttachSect();
+    uploadTaskFiles(files);
+  }, { paste: true });
+});
 attachList.addEventListener("click", function(e){
   var prevBtn = e.target.closest("[data-att-prev]");
   if(prevBtn){

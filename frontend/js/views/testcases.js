@@ -131,6 +131,7 @@ var defectCaseId = null;
 var runStatus = "passed";
 var caseKbId = null;        /* 键盘导航高亮的用例行：↑↓ 移动、Enter 开详情 */
 var runKit = null;          /* 执行弹框的待传证据收集器 */
+var defectKit = null;       /* 转缺陷弹框的补充证据收集器：新建缺陷后转为该工作项附件 */
 var runRoundNo = 0;         /* 本轮是第几次执行（历史总数 + 1） */
 var runStepState = null;    /* 逐步勾选：与用例 steps 对齐的 [{status, note}]，默认全通过；null=无步骤 */
 var runQueue = null;        /* 连续执行队列：[{id, done}]，done=已执行过（默认跳过） */
@@ -6537,7 +6538,8 @@ function runFormSnapshot(){
 }
 function runFormDirty(){ return !!runFormBaseline && runFormSnapshot() !== runFormBaseline; }
 function defectFormSnapshot(){
-  return JSON.stringify([$("defectSeverity").value, $("defectEnvironment").value, $("defectNote").value, $("defectCarry").checked]);
+  var files = defectKit ? defectKit.files().map(function(f){ return f.name + ":" + f.size; }) : [];
+  return JSON.stringify([$("defectSeverity").value, $("defectEnvironment").value, $("defectNote").value, $("defectCarry").checked, files]);
 }
 function defectFormDirty(){
   return !!defectFormBaseline && defectFormSnapshot() !== defectFormBaseline;
@@ -6618,6 +6620,7 @@ function closeDefectDialog(){
   defectFormBaseline = null;
   defectCaseId = null;
   defectEvidence = [];
+  if(defectKit){ defectKit.destroy(); defectKit = null; }
   UI.closeModal($("dlgCaseDefect"));
 }
 function closeRunsDialog(){
@@ -7245,6 +7248,16 @@ function openDefectDialog(id){
   $("defectEvidenceList").innerHTML = "";
   $("fDefectSeverity").classList.remove("invalid");
   defectEvidence = [];
+  if(defectKit){ defectKit.destroy(); defectKit = null; }
+  defectKit = createAttachKit({
+    mount: $("defectAddKitMount"),
+    label: "选择补充证据",
+    hint: "截图 / 日志 / 文档，新建缺陷后转为该工作项附件",
+    compact: true,
+    paste: true,
+    pasteTarget: $("dlgCaseDefect"),
+    onChange: function(){ /* 脏检查快照实时读取 defectKit.files() */ }
+  });
   var seq = ++defectEvSeq;
   defectFormBaseline = defectFormSnapshot();
   UI.openModal($("dlgCaseDefect"), "select");
@@ -7284,19 +7297,38 @@ function doDefect(){
   caseDefecting = true;
   setCaseBusy($("btnDoDefect"), true, "新建中…");
   recordEnv($("defectEnvironment").value);
+  var extraFiles = defectKit ? defectKit.files().slice() : [];
   API.post("/api/test-cases/" + encodeURIComponent(defectCaseId) + "/defect", {
     severity: severity,
     environment: $("defectEnvironment").value.trim() || null,
     note: $("defectNote").value.trim() || null,
     carryEvidence: $("defectCarry").checked
   }).then(function(task){
-    caseDefecting = false;
-    setCaseBusy($("btnDoDefect"), false);
     var carried = $("defectCarry").checked && defectEvidence.length > 0;
     closeDefectDialog();
-    toast("缺陷已创建" + (carried ? "，失败证据已复制到缺陷附件" : ""));
-    loadCases().then(function(){ if(caseDetailId) renderCaseDetail(); });
-    openTaskById(task.id);
+    var open = function(){
+      caseDefecting = false;
+      setCaseBusy($("btnDoDefect"), false);
+      toast("缺陷已创建" + (carried ? "，失败证据已复制到缺陷附件" : ""));
+      loadCases().then(function(){ if(caseDetailId) renderCaseDetail(); });
+      openTaskById(task.id);
+    };
+    if(!extraFiles.length){ open(); return; }
+    /* 缺陷工作项已建好：补充截图逐张转成该工作项附件，失败不撤销创建结果 */
+    setCaseBusy($("btnDoDefect"), true, "上传证据…");
+    var path = "/api/tasks/" + encodeURIComponent(task.id) + "/attachments";
+    var uploaded = 0, failed = 0;
+    var chain = Promise.resolve();
+    extraFiles.forEach(function(f){
+      chain = chain.then(function(){
+        return uploadAttachment(path, f).then(function(){ uploaded++; }, function(){ failed++; });
+      });
+    });
+    chain.then(function(){
+      if(failed) toast("有 " + failed + " 个补充证据上传失败，可在缺陷详情里重试", "warn");
+      else if(uploaded) toast("已上传 " + uploaded + " 个补充证据", "fs");
+      open();
+    });
   }).catch(function(ex){
     caseDefecting = false;
     setCaseBusy($("btnDoDefect"), false);

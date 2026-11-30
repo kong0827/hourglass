@@ -334,4 +334,95 @@ class AttachmentServiceTest {
         verify(access).assertWrite("W1", "U1", null);
         verify(mapper).deleteById("A9");
     }
+
+    @Test
+    void draftUploadStoresUnderUploaderWithoutProjectCheck() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        TaskLogMapper logMapper = mock(TaskLogMapper.class);
+        ProjectAccessService access = mock(ProjectAccessService.class);
+        AttachmentService svc = new AttachmentService(mapper, mock(TaskMapper.class), logMapper,
+                mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
+                mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
+                mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocMapper.class), access);
+        ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
+
+        MockMultipartFile file = new MockMultipartFile("file", "截图-1.png", "image/png", new byte[]{1, 2, 3});
+        svc.uploadDraftImage("U1", "W1", file);
+
+        verify(mapper).insert(argThat(a -> AttachmentService.KIND_DRAFT.equals(a.getTargetKind())
+                && "U1".equals(a.getTargetId()) && "W1".equals(a.getWorkspaceId())
+                && a.getStoredName().endsWith(".png")));
+        org.mockito.Mockito.verifyNoInteractions(access);
+        org.mockito.Mockito.verifyNoInteractions(logMapper);
+    }
+
+    @Test
+    void draftAttachmentIsVisibleOnlyToUploader() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        Attachment draft = attachment("A1", "A1.png");
+        draft.setTargetKind(AttachmentService.KIND_DRAFT);
+        draft.setTargetId("U1");
+        when(mapper.selectById("A1")).thenReturn(draft);
+        AttachmentService svc = service(mapper);
+
+        assertTrue(svc.getVisible("W1", "U1", "A1") == draft);
+        AppException ex = assertThrows(AppException.class, () -> svc.getVisible("W1", "U2", "A1"));
+        assertEquals(404, ex.getCode());
+    }
+
+    @Test
+    void draftDeleteAllowedOnlyForUploader() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        Attachment draft = attachment("A1", "A1.png");
+        draft.setTargetKind(AttachmentService.KIND_DRAFT);
+        draft.setTargetId("U1");
+        when(mapper.selectById("A1")).thenReturn(draft);
+        Files.write(dir.resolve("A1.png"), new byte[]{1});
+        AttachmentService svc = service(mapper);
+
+        AppException ex = assertThrows(AppException.class, () -> svc.delete("U2", "W1", "A1"));
+        assertEquals(404, ex.getCode());
+        assertTrue(Files.exists(dir.resolve("A1.png")));
+
+        svc.delete("U1", "W1", "A1");
+        verify(mapper).deleteById("A1");
+        assertFalse(Files.exists(dir.resolve("A1.png")));
+    }
+
+    @Test
+    void claimDraftImagesRewritesReferencedAttachments() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        when(mapper.updateTarget(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(1);
+        AttachmentService svc = service(mapper);
+
+        String html = "<p>复现步骤</p><img src=\"/api/attachments/A1/download\">"
+                + "<img src=\"/api/attachments/A2/thumb\"><img src=\"/api/attachments/A1/preview\">";
+        int claimed = svc.claimDraftImages("U1", "W1", "K9", html);
+
+        assertEquals(2, claimed, "同一张图引用多次只认领一次");
+        verify(mapper).updateTarget("A1", "W1", "U1", AttachmentService.KIND_TASK, "K9");
+        verify(mapper).updateTarget("A2", "W1", "U1", AttachmentService.KIND_TASK, "K9");
+        assertEquals(0, svc.claimDraftImages("U1", "W1", "K9", "<p>无图</p>"));
+        assertEquals(0, svc.claimDraftImages("U1", "W1", "K9", null));
+    }
+
+    @Test
+    void purgeStaleDraftsDeletesOnlyStillDrafts() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        Attachment d1 = attachment("A1", "A1.png");
+        d1.setTargetKind(AttachmentService.KIND_DRAFT);
+        Attachment d2 = attachment("A2", "A2.png");
+        d2.setTargetKind(AttachmentService.KIND_DRAFT);
+        when(mapper.selectStaleDrafts(any())).thenReturn(Arrays.asList(d1, d2));
+        when(mapper.deleteStaleDraft(anyString(), any())).thenReturn(1, 0);
+        Files.write(dir.resolve("A1.png"), new byte[]{1});
+        Files.write(dir.resolve("A2.png"), new byte[]{2});
+        AttachmentService svc = service(mapper);
+
+        svc.purgeStaleDrafts();
+
+        assertFalse(Files.exists(dir.resolve("A1.png")), "过期草稿的记录与文件都应清理");
+        assertTrue(Files.exists(dir.resolve("A2.png")), "并发认领后不再删除文件");
+    }
 }
