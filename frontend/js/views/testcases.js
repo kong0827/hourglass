@@ -13,7 +13,7 @@ import { openTaskDrawer } from "../core/task-drawer.js";
 import { canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
-import { activeView, showView, updateSubnavState } from "../core/router.js";
+import { activeView, showView, syncNavState, updateSubnavState } from "../core/router.js";
 import { PRIORITIES, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
@@ -1495,9 +1495,11 @@ function defectTrendBars(spans){
 function defectBurnHTML(spans){
   var max = spans.reduce(function(m, s){ return Math.max(m, s.open); }, 0) || 1;
   var n = spans.length;
+  /* 折线顶部留白：右上角「当前未关闭」标注固定在卡片顶部，线贴顶时会与文字重叠 */
+  var plotTop = 34, plotBottom = 96;
   var pts = spans.map(function(s, i){
     var x = n > 1 ? (i * 100 / (n - 1)) : 50;
-    var y = 100 - (s.open * 100 / max);
+    var y = plotBottom - (s.open * (plotBottom - plotTop) / max);
     return x.toFixed(1) + "," + y.toFixed(1);
   });
   var area = "0,100 " + pts.join(" ") + " 100,100";
@@ -4421,6 +4423,9 @@ function renderTcViewsMenu(){
 /* 测试五模式已并到全局子导航：模式切换后同步高亮，避免还要维护页内分段 */
 function syncTcSubnav(){
   if(document.body.dataset.view !== "testcases") return;
+  /* 左侧栏子项与顶部子导航同口径：首屏进入时模块可能尚未注册，路由会按默认 cases 高亮，
+     这里用当前真实模式再校一次，页内分段切换（含同模式 no-op）也走这里 */
+  syncNavState("testcases");
   var el = document.getElementById("subNav");
   if(!el) return;
   /* 覆盖收进「测试计划」页签；报告已提升为全局子导航独立入口 */

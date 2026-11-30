@@ -701,4 +701,4 @@ window.addEventListener("ds:route-go", function(e){
   if(to && VIEWS[to]) showView(to);
 });
 
-export { VIEWS, activeView, refreshActiveView, showView, updateSubnavState, viewFromHash, setReturnOrigin };
+export { VIEWS, activeView, refreshActiveView, showView, syncNavState, updateSubnavState, viewFromHash, setReturnOrigin };

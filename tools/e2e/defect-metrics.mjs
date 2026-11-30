@@ -268,13 +268,31 @@ try{
       hasVersion: box.innerText.indexOf(${JSON.stringify(ver.name)}) >= 0,
       cards: box.querySelectorAll('.tc-dm-card').length,
       trendWeeks: box.querySelectorAll('.tc-dm-trend .tc-dm-weeks .tc-dm-wk').length,
-      hasBurn: !!box.querySelector('.tc-dm-trend .tc-dm-burn')
+      hasBurn: !!box.querySelector('.tc-dm-trend .tc-dm-burn'),
+      burnClear: (() => {
+        const wrap = box.querySelector('.tc-dm-trend .tc-dm-burnwrap');
+        if(!wrap) return null;
+        const label = wrap.querySelector('.tc-dm-burnval');
+        const poly = wrap.querySelector('polyline');
+        const svg = wrap.querySelector('svg.tc-dm-burn');
+        if(!label || !poly || !svg) return null;
+        const lr = label.getBoundingClientRect(), sr = svg.getBoundingClientRect();
+        const pts = (poly.getAttribute('points') || '').trim().split(/\\s+/).map(p => p.split(',').map(Number));
+        if(!pts.length || pts.some(p => !isFinite(p[0]) || !isFinite(p[1]))) return null;
+        const lineTop = Math.min(...pts.map(([x, y]) => sr.top + y / 100 * sr.height));
+        return { lineTop: Math.round(lineTop), labelBottom: Math.round(lr.bottom),
+                 inside: lr.top >= sr.top - 1 && lr.bottom <= sr.bottom };
+      })()
     };
   })()`);
   assert(metrics.kpis.length === 5, "度量含 5 张 KPI（" + metrics.kpis.join(" / ") + "）");
   assert(metrics.cards === 5, "度量含三组分布 + 趋势 / 燃尽两图");
   assert(metrics.trendWeeks === 8, "缺陷趋势按近 8 周分桶（" + metrics.trendWeeks + "）");
   assert(metrics.hasBurn, "燃尽折线存在");
+  const bc = metrics.burnClear;
+  assert(!!bc && bc.lineTop > bc.labelBottom,
+    "燃尽折线不与右上角标注重叠" + (bc ? "（线顶 " + bc.lineTop + " > 标注底 " + bc.labelBottom + "）" : "（未取到几何）"));
+  assert(!!bc && bc.inside, "燃尽标注完整落在卡片内");
   assert(metrics.hasVersion, "度量按发现版本分布");
   /* 演示库已有历史重开的缺陷，所以这里只要求能读出数字，改动后再断言 +1 */
   const reopenBaseline = /^\d+$/.test(metrics.reopenVal) ? Number(metrics.reopenVal) : -1;

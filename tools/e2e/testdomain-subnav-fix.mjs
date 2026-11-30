@@ -122,6 +122,18 @@ async function main(){
     const got = await evaluate(activeTab);
     if(!got.startsWith("报告")) throw new Error("no-op 切换后高亮丢失：" + got);
     console.log("  PASS no-op 切换保持高亮");
+    /* 左侧栏子项同口径：首屏进入时模块未注册会按默认 cases 高亮，页内分段切换后必须跟上 */
+    const sideOn = `(() => {
+      const b = document.querySelector('#sideNav .nav-sub-item.on');
+      return b ? b.textContent.trim() : '';
+    })()`;
+    for(const [mode, expect] of [["bench","工作台"],["cases","用例"],["plans","测试计划"],["report","报告"],["defects","缺陷"],["coverage","测试计划"]]){
+      await evaluate(`document.querySelector('#tcModeSeg [data-tc-mode="${mode}"]').click(); 1`);
+      await sleep(300);
+      const side = await evaluate(sideOn);
+      if(side !== expect) throw new Error(`页内分段 ${mode}：左侧栏高亮「${side}」应为「${expect}」`);
+      console.log("  PASS 页内分段(" + mode + ") → 左侧栏「" + side + "」");
+    }
     console.log("\n结果：全部通过");
   }finally{
     try{ cdp && cdp.ws.close(); }catch(e){}
