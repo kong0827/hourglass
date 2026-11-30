@@ -262,25 +262,75 @@ public class ProjectAccessService {
     }
 
     /**
-     * 项目负责人（项目级管理）：改项目资料、归档、调整项目成员授权。
-     * owner/admin 天然是管理者；普通成员需要「是本项目负责人」且对该项目可写。
+     * 项目互动：发表评论、上传附件。可测试及以上档位可用；只读与不可见除外。
+     * 与 canTest 同口径，同样受空间档位能力配置约束。
+     */
+    public boolean canInteract(String workspaceId, String userId, String projectId) {
+        return canTest(workspaceId, userId, projectId);
+    }
+
+    public void assertInteract(String workspaceId, String userId, String projectId) {
+        if (projectId == null) {
+            if (isViewer(roleOf(workspaceId, userId))) {
+                throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
+            }
+            return;
+        }
+        if (!canView(workspaceId, userId, projectId)) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
+        }
+        if (!canInteract(workspaceId, userId, projectId)) {
+            throw new AppException(403, "你对该项目只有查看权限，不能评论或上传附件");
+        }
+    }
+
+    /**
+     * 项目负责人（项目级管理）：改项目资料、归档、调整项目成员授权、维护项目分类。
+     * owner/admin 天然是管理者；普通成员需要「是本项目负责人」且具备「维护项目资料」能力。
      */
     public boolean canManageProject(String workspaceId, String userId, String projectId, String ownerUserId) {
         if (userId == null || projectId == null) {
             return false;
         }
-        if (!canView(workspaceId, userId, projectId)) {
+        return canManageProject(memberMapper.selectMember(workspaceId, userId), workspaceId, projectId, ownerUserId);
+    }
+
+    /** 已取到成员行时复用，避免同一判定重复回查成员表。 */
+    public boolean canManageProject(WorkspaceMember member, String workspaceId, String projectId, String ownerUserId) {
+        if (member == null || projectId == null) {
             return false;
         }
-        String role = roleOf(workspaceId, userId);
+        String role = member.getRole();
         if (isViewer(role)) {
             return false;
         }
         if (isPrivileged(role)) {
             return true;
         }
-        return userId.equals(ownerUserId)
-                && can(workspaceId, userId, projectId, AccessPolicyService.CAP_MANAGE_PROJECT);
+        return member.getUserId().equals(ownerUserId)
+                && can(member, workspaceId, projectId, AccessPolicyService.CAP_MANAGE_PROJECT);
+    }
+
+    /**
+     * 锁后快照的能力判定：角色、档位与显式授权都取自已锁定的成员/项目行，不再回查。
+     * 供发布侧等项目级写操作在加锁后复核「维护项目资料」能力。
+     */
+    public boolean canWithSnapshot(String workspaceId, Map<String, Object> snapshot, String capability) {
+        if (snapshot == null || snapshot.get("role") == null) {
+            return false;
+        }
+        String role = (String) snapshot.get("role");
+        if (isViewer(role)) {
+            return false;
+        }
+        if (isPrivileged(role)) {
+            return true;
+        }
+        Object raw = snapshot.get("access");
+        String tier = raw == null && MODE_ASSIGNED.equals(snapshot.get("project_access_mode"))
+                ? ACCESS_NONE
+                : effectiveAccessOfSnapshot(snapshot);
+        return policyAllows(workspaceId, tier, capability);
     }
 
     public void assertManageProject(String workspaceId, String userId, String projectId, String ownerUserId) {
@@ -288,7 +338,7 @@ public class ProjectAccessService {
             throw AppException.notFound("项目不存在或你没有访问权限：" + projectId);
         }
         if (!canManageProject(workspaceId, userId, projectId, ownerUserId)) {
-            throw new AppException(403, "只有项目负责人或空间管理员可以修改项目");
+            throw new AppException(403, "只有项目负责人或空间管理员（且具备「维护项目资料」能力）可以修改项目");
         }
     }
 

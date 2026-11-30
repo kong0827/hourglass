@@ -1092,7 +1092,7 @@ function modulePanel(p, m, c){
     + '<th>分类</th><th>进度</th><th class="num">工作项</th><th class="num">预估</th><th class="num">实际工时</th><th class="num">窗口外</th><th class="num">窗口内</th><th class="num">剩余</th><th class="num">偏差</th><th>风险</th>'
     + (canManage ? '<th class="num" aria-label="操作"></th>' : '') + '</tr></thead><tbody>' + body + '</tbody></table></div>'
     + (canManage ? "" : '<p class="project-modules-foot-note"><span class="project-modules-foot-main"><i class="project-modules-foot-info" aria-hidden="true">' + icon("infoCircle", 13) + '</i>'
-      + (canWrite ? "<span>写成员可添加分类；删除仅空间主、管理员或项目负责人可操作。</span>" : "<span>仅项目写成员可维护分类。</span>") + '</span></p>')
+      + (canWrite ? "<span>写成员可添加分类；删除需空间主、管理员或项目负责人且具备「维护项目资料」能力。</span>" : "<span>仅项目写成员可维护分类。</span>") + '</span></p>')
     + '</section>';
 }
 function saveModule(){

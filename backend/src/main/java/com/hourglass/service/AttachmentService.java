@@ -185,7 +185,7 @@ public class AttachmentService {
 
     @Transactional
     public Attachment upload(String userId, String workspaceId, String targetId, String kind, MultipartFile file) {
-        projectAccess.assertWrite(workspaceId, userId, ensureTarget(workspaceId, userId, targetId, kind));
+        projectAccess.assertInteract(workspaceId, userId, ensureTarget(workspaceId, userId, targetId, kind));
         if (file == null || file.isEmpty()) {
             throw AppException.badRequest("请选择文件");
         }

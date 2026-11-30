@@ -31,6 +31,10 @@ public class ReleasePermissionService {
         return member != null && projectAccess.canWrite(member, workspaceId, reqId);
     }
 
+    /**
+     * 项目级管理：空间主/管理员天然可管；项目负责人还需具备「维护项目资料」能力，
+     * 与项目信息、归档、分类删除等入口共用同一口径，避免能力开关只在前端生效。
+     */
     public boolean canManageProject(String userId, String workspaceId, String reqId) {
         WorkspaceMember member = memberMapper.selectMember(workspaceId, userId);
         if (!writable(member, workspaceId, reqId)) {
@@ -40,14 +44,16 @@ public class ReleasePermissionService {
             return true;
         }
         Requirement project = reqId == null ? null : reqMapper.selectById(reqId);
-        return project != null && workspaceId.equals(project.getWorkspaceId())
-                && userId.equals(project.getOwnerUserId());
+        if (project == null || !workspaceId.equals(project.getWorkspaceId())) {
+            return false;
+        }
+        return projectAccess.canManageProject(member, workspaceId, reqId, project.getOwnerUserId());
     }
 
     public void assertManageProject(String userId, String workspaceId, String reqId) {
         projectAccess.assertView(workspaceId, userId, reqId);
         if (!canManageProject(userId, workspaceId, reqId)) {
-            throw new AppException(403, "仅空间主、管理员或项目负责人可执行该项目级管理操作");
+            throw new AppException(403, "仅空间主、管理员或项目负责人（且具备「维护项目资料」能力）可执行该项目级管理操作");
         }
     }
 
@@ -184,15 +190,19 @@ public class ReleasePermissionService {
         return snapshot;
     }
 
-    private boolean managesSnapshot(String userId, Map<String, Object> snapshot) {
-        return ProjectAccessService.isPrivileged((String) snapshot.get("role"))
-                || userId.equals(snapshot.get("projectOwnerUserId"));
+    private boolean managesSnapshot(String userId, String workspaceId, Map<String, Object> snapshot) {
+        if (ProjectAccessService.isPrivileged((String) snapshot.get("role"))) {
+            return true;
+        }
+        return userId.equals(snapshot.get("projectOwnerUserId"))
+                && projectAccess.canWithSnapshot(workspaceId, snapshot,
+                AccessPolicyService.CAP_MANAGE_PROJECT);
     }
 
     public void assertManageProjectForUpdate(String userId, String workspaceId, String reqId) {
         Map<String, Object> snapshot = writableSnapshot(userId, workspaceId, reqId);
-        if (!managesSnapshot(userId, snapshot)) {
-            throw new AppException(403, "仅空间主、管理员或项目负责人可执行该项目级管理操作");
+        if (!managesSnapshot(userId, workspaceId, snapshot)) {
+            throw new AppException(403, "仅空间主、管理员或项目负责人（且具备「维护项目资料」能力）可执行该项目级管理操作");
         }
     }
 

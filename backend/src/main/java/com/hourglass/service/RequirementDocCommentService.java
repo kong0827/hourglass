@@ -93,6 +93,7 @@ public class RequirementDocCommentService {
         all.addAll(replies);
         Map<String, String> userNames = namesOf(all);
         boolean canWrite = projectAccess.canWrite(workspaceId, userId, doc.getReqId());
+        boolean canInteract = projectAccess.canInteract(workspaceId, userId, doc.getReqId());
 
         Map<String, List<ReqDocCommentView>> replyMap = new HashMap<String, List<ReqDocCommentView>>();
         for (RequirementDocComment r : replies) {
@@ -101,11 +102,11 @@ public class RequirementDocCommentService {
                 bucket = new ArrayList<ReqDocCommentView>();
                 replyMap.put(r.getParentId(), bucket);
             }
-            bucket.add(toView(r, userNames, canWrite));
+            bucket.add(toView(r, userNames, canWrite, canInteract, userId));
         }
         List<ReqDocCommentView> views = new ArrayList<ReqDocCommentView>(tops.size());
         for (RequirementDocComment t : tops) {
-            ReqDocCommentView v = toView(t, userNames, canWrite);
+            ReqDocCommentView v = toView(t, userNames, canWrite, canInteract, userId);
             v.setReplies(replyMap.get(t.getId()));
             views.add(v);
         }
@@ -123,7 +124,7 @@ public class RequirementDocCommentService {
     @Transactional
     public ReqDocCommentView create(String userId, String workspaceId, String docId, ReqDocCommentRequest req) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
-        projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
         String content = Texts.trimToNull(req.getContent());
         if (content == null) {
             throw AppException.badRequest("评论内容不能为空");
@@ -218,7 +219,11 @@ public class RequirementDocCommentService {
     public void delete(String userId, String workspaceId, String docId, String commentId) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
         RequirementDocComment c = requireComment(workspaceId, docId, commentId);
-        projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+        if (userId.equals(c.getUserId())) {
+            projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        } else {
+            projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+        }
         if (c.getParentId() == null) {
             commentMapper.deleteByParent(workspaceId, docId, commentId);
         }
@@ -334,10 +339,13 @@ public class RequirementDocCommentService {
 
     private ReqDocCommentView toView(RequirementDocComment c, String workspaceId, String actorId, String docReqId) {
         Map<String, String> names = namesOf(Collections.singletonList(c));
-        return toView(c, names, projectAccess.canWrite(workspaceId, actorId, docReqId));
+        return toView(c, names,
+                projectAccess.canWrite(workspaceId, actorId, docReqId),
+                projectAccess.canInteract(workspaceId, actorId, docReqId), actorId);
     }
 
-    private ReqDocCommentView toView(RequirementDocComment c, Map<String, String> names, boolean canWrite) {
+    private ReqDocCommentView toView(RequirementDocComment c, Map<String, String> names, boolean canWrite,
+                                     boolean canInteract, String actorId) {
         ReqDocCommentView v = new ReqDocCommentView();
         v.setId(c.getId());
         v.setUserId(c.getUserId());
@@ -346,7 +354,8 @@ public class RequirementDocCommentService {
         v.setQuoteText(c.getQuoteText());
         v.setParentId(c.getParentId());
         v.setCreatedAt(c.getCreatedAt());
-        v.setDeletable(canWrite);
+        /* 可写成员可删任意评论；可测试成员只能删自己发表的 */
+        v.setDeletable(canWrite || (canInteract && actorId != null && actorId.equals(c.getUserId())));
         v.setResolved(c.getResolvedAt() != null);
         v.setResolvedAt(c.getResolvedAt());
         v.setResolvedBy(c.getResolvedBy());

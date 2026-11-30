@@ -181,6 +181,30 @@ class ProjectAccessServiceTest {
         verify(grants, never()).selectByWorkspace(WS);
     }
 
+    @Test
+    void interactAllowsTestTierButNotReadOrViewer() {
+        member("U2", ProjectAccessService.ROLE_MEMBER);
+        when(grants.selectOne(WS, "R-test", "U2"))
+                .thenReturn(grant("R-test", "U2", ProjectAccessService.ACCESS_TEST));
+        when(grants.selectOne(WS, "R-read", "U2"))
+                .thenReturn(grant("R-read", "U2", ProjectAccessService.ACCESS_READ));
+        when(grants.selectOne(WS, "R-none", "U2"))
+                .thenReturn(grant("R-none", "U2", ProjectAccessService.ACCESS_NONE));
+
+        assertTrue(service.canInteract(WS, "U2", "R-test"));
+        assertDoesNotThrow(() -> service.assertInteract(WS, "U2", "R-test"));
+        assertFalse(service.canInteract(WS, "U2", "R-read"));
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertInteract(WS, "U2", "R-read")).getCode());
+        assertEquals(404, assertThrows(AppException.class,
+                () -> service.assertInteract(WS, "U2", "R-none")).getCode());
+
+        member("U1", ProjectAccessService.ROLE_VIEWER);
+        assertFalse(service.canInteract(WS, "U1", "R-test"));
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertInteract(WS, "U1", null)).getCode());
+    }
+
     @ParameterizedTest
     @CsvSource({
             "owner,viewer,,403", "admin,viewer,none,403",

@@ -96,6 +96,7 @@ public class DemandCommentService {
         all.addAll(replies);
         Map<String, String> userNames = namesOf(all);
         boolean canWrite = projectAccess.canWrite(workspaceId, userId, demand.getReqId());
+        boolean canInteract = projectAccess.canInteract(workspaceId, userId, demand.getReqId());
 
         Map<String, List<DemandCommentView>> replyMap = new HashMap<String, List<DemandCommentView>>();
         for (DemandComment r : replies) {
@@ -104,11 +105,11 @@ public class DemandCommentService {
                 bucket = new ArrayList<DemandCommentView>();
                 replyMap.put(r.getParentId(), bucket);
             }
-            bucket.add(toView(r, userNames, canWrite));
+            bucket.add(toView(r, userNames, canWrite, canInteract, userId));
         }
         List<DemandCommentView> views = new ArrayList<DemandCommentView>(tops.size());
         for (DemandComment t : tops) {
-            DemandCommentView v = toView(t, userNames, canWrite);
+            DemandCommentView v = toView(t, userNames, canWrite, canInteract, userId);
             v.setReplies(replyMap.get(t.getId()));
             views.add(v);
         }
@@ -127,7 +128,7 @@ public class DemandCommentService {
     @Transactional
     public DemandCommentView create(String userId, String workspaceId, String demandId, DemandCommentRequest req) {
         Demand demand = requireVisibleDemand(workspaceId, userId, demandId);
-        projectAccess.assertWrite(workspaceId, userId, demand.getReqId());
+        projectAccess.assertInteract(workspaceId, userId, demand.getReqId());
         String content = Texts.trimToNull(req.getContent());
         if (content == null) {
             throw AppException.badRequest("评论内容不能为空");
@@ -218,7 +219,11 @@ public class DemandCommentService {
     public void delete(String userId, String workspaceId, String demandId, String commentId) {
         Demand demand = requireVisibleDemand(workspaceId, userId, demandId);
         DemandComment c = requireComment(workspaceId, demandId, commentId);
-        projectAccess.assertWrite(workspaceId, userId, demand.getReqId());
+        if (userId.equals(c.getUserId())) {
+            projectAccess.assertInteract(workspaceId, userId, demand.getReqId());
+        } else {
+            projectAccess.assertWrite(workspaceId, userId, demand.getReqId());
+        }
         List<String> deletedIds = new ArrayList<String>();
         deletedIds.add(commentId);
         if (c.getParentId() == null) {
@@ -373,10 +378,13 @@ public class DemandCommentService {
 
     private DemandCommentView toView(DemandComment c, String workspaceId, String actorId, String demandReqId) {
         Map<String, String> names = namesOf(Collections.singletonList(c));
-        return toView(c, names, projectAccess.canWrite(workspaceId, actorId, demandReqId));
+        return toView(c, names,
+                projectAccess.canWrite(workspaceId, actorId, demandReqId),
+                projectAccess.canInteract(workspaceId, actorId, demandReqId), actorId);
     }
 
-    private DemandCommentView toView(DemandComment c, Map<String, String> names, boolean canWrite) {
+    private DemandCommentView toView(DemandComment c, Map<String, String> names, boolean canWrite,
+                                     boolean canInteract, String actorId) {
         DemandCommentView v = new DemandCommentView();
         v.setId(c.getId());
         v.setUserId(c.getUserId());
@@ -384,7 +392,8 @@ public class DemandCommentService {
         v.setContent(c.getContent());
         v.setParentId(c.getParentId());
         v.setCreatedAt(c.getCreatedAt());
-        v.setDeletable(canWrite);
+        /* 可写成员可删任意评论；可测试成员只能删自己发表的 */
+        v.setDeletable(canWrite || (canInteract && actorId != null && actorId.equals(c.getUserId())));
         v.setResolved(c.getResolvedAt() != null);
         v.setResolvedAt(c.getResolvedAt());
         v.setResolvedBy(c.getResolvedBy());

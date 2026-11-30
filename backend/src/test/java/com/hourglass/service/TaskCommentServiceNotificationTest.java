@@ -78,7 +78,7 @@ class TaskCommentServiceNotificationTest {
         comment.setTaskId("K1");
         when(comments.selectById(9L)).thenReturn(comment);
         doThrow(new AppException(403, "你对该项目只有查看权限"))
-                .when(access).assertWrite("W1", "U-author", "P1");
+                .when(access).assertInteract("W1", "U-author", "P1");
 
         assertThrows(AppException.class, () -> service.delete("U-author", "W1", 9L));
         verify(comments, never()).deleteById(9L);

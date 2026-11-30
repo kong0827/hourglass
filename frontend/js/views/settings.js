@@ -187,6 +187,7 @@ function openRoleGuide(){
     roleGuideRow(["彻底删除回收站工作项", ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["添加 / 编辑 / 排序看板列", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO]),
     roleGuideRow(["删除看板列", ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
+    roleGuideRow(["修改优先级显示名与颜色（只改显示）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO]),
     roleGuideRow(["维护项目分类（添加 / 改名 / 排序）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目可写", ROLE_GUIDE_NO]),
     roleGuideRow(["删除项目分类", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "仅项目负责人", ROLE_GUIDE_NO]),
     roleGuideRow(["新建 / 编辑 / 改状态分支", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目可写", ROLE_GUIDE_NO]),
@@ -236,6 +237,7 @@ function openRoleGuide(){
     bugclose: { label:"工作流 → 缺陷关闭", go:"workflow:bug-close" },
     transitions: { label:"工作流 → 状态流转", go:"workflow:transitions" },
     categories: { label:"工作流 → 分类", go:"workflow:categories" },
+    priorities: { label:"工作流 → 优先级", go:"workflow:priorities" },
     integration: { label:"通知与集成", go:"integration" },
     platform: { label:"平台", go:"platform" }
   };
@@ -250,18 +252,19 @@ function openRoleGuide(){
     '<thead><tr><th>能力</th><th>可修改的身份</th><th>配置位置</th></tr></thead><tbody>' +
     whereRow("成员部门 / 岗位 / 公司", "空间主、管理员；非查看者也可修改自己的", "members") +
     whereRow("空间角色（含最后一位空间主保护）", "空间主：可调整全部；管理员：仅成员 / 查看者", "members") +
-    whereRow("项目权限与项目角色", "空间主、管理员；项目角色也可由项目负责人在项目花名册维护", "members") +
+    whereRow("项目权限与项目角色", "空间主、管理员；项目角色也可由项目负责人在项目花名册维护；批量授权仅空间主、管理员", "members") +
     whereRow("公司与角色候选字典", "空间主、管理员", "members") +
     whereRow("邀请链接", "空间主、管理员", "members") +
-    whereRow("项目可见范围与档位能力（可测试 / 可参与分别能做什么）", "空间主、管理员", "visibility") +
+    whereRow("项目可见范围与档位能力（可测试 / 可参与分别能做什么；「维护项目资料」含项目信息、分类删除、成员授权、需求排期与交付判定、发布检查策略）", "空间主、管理员", "visibility") +
     whereRow("发布权限（发布计划、预览、记录实际发布）", "空间主、管理员；可放开给项目负责人 / 项目可写成员", "release") +
     whereRow("人工补录「已发布」标记", "空间主、管理员；可放开给项目负责人 / 项目可写成员，只影响徽标与筛选", "release") +
     whereRow("缺陷关闭（把缺陷移到已完成）", "空间主、管理员；可放开给项目测试人员 / 项目可写成员", "bugclose") +
     whereRow("账号管理 / 系统信息 / 审计日志", "平台管理员（账号级身份，与空间角色无关）", "platform") +
     whereRow("SMTP 邮件配置 / 团队 AI", "平台管理员", "integration") +
     whereRow("状态流转矩阵", "空间主、管理员", "transitions") +
-    whereRow("项目分类", "项目可写成员；删除分类限空间主、管理员或项目负责人", "categories") +
+    whereRow("项目分类", "项目可写成员；删除分类限空间主、管理员或项目负责人，且需具备「维护项目资料」能力", "categories") +
     whereRow("看板列", "非查看者可新增 / 改名 / 排序；删除仅空间主", "columns") +
+    whereRow("优先级显示名与颜色", "非查看者（只改显示，不改筛选 / 排序 / 导出口径）", "priorities") +
     whereRow("开发分支", "项目可写成员；删除分支还须空间主", "项目页 → 分支") +
     '</tbody></table></div>';
 
@@ -2597,7 +2600,7 @@ function renderWsCatCfg(){
         '<input type="text" value="' + esc(c.name) + '" maxlength="12" data-wscat-name aria-label="分类名称"' + (readOnly ? " disabled" : "") + ' />' +
         '<button class="cc-act" type="button" data-wscat-up title="上移"' + (readOnly || idx === 0 ? " disabled" : "") + '>' + icon("up", 14) + '</button>' +
         '<button class="cc-act" type="button" data-wscat-down title="下移"' + (readOnly || idx === wsCatCache.length - 1 ? " disabled" : "") + '>' + icon("down", 14) + '</button>' +
-        '<button class="cc-act dan" type="button" data-wscat-del title="' + (canDel ? "删除分类" : "仅空间主、管理员或项目负责人可删除分类") + '"' + (canDel ? "" : " disabled") + '>' + icon("trash", 14) + '</button>' +
+        '<button class="cc-act dan" type="button" data-wscat-del title="' + (canDel ? "删除分类" : "仅空间主、管理员或项目负责人（需具备「维护项目资料」能力）可删除分类") + '"' + (canDel ? "" : " disabled") + '>' + icon("trash", 14) + '</button>' +
       '</div>';
     }).join("");
   }

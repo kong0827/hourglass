@@ -18,7 +18,7 @@ import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
-import { canEditReq, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
+import { canEditReq, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText } from "../lib/format.js";
@@ -5971,6 +5971,8 @@ function applyDemandAiSplit(){
 function renderDemandDetail(d, opts){
   var id = d.id;
   var writable = canWriteDemand(d), canEditText = writable && !isClosedDemand(d);
+  /* 讨论与附件上传对「可测试及以上」也开放；编辑需求本身仍按 writable */
+  var canInteract = writable || canTestProject(d.reqId);
   var canEditTitle = canEditText && (d.status === "review" || d.status === "done");
   /* 已完成不再拆分新工作项；已有工作项仍可正常推进与重开（会触发自动退回） */
   var canSplit = canEditText && d.status !== "done";
@@ -6198,7 +6200,7 @@ function renderDemandDetail(d, opts){
     +       '<div class="read-card-head"><h3>讨论</h3><span class="read-cnt" id="demOverviewCommentCount"></span>'
     +         '<button class="link-btn" type="button" data-demand-goto="comments">查看全部评论</button></div>'
     +       '<div class="reqdoc-comment-list dem-discuss-list" id="demOverviewComments"><div class="read-empty">加载中…</div></div>'
-    +       (writable
+    +       (canInteract
         ? '<div class="dem-discuss-form" id="demOverviewCommentForm">'
           + '<textarea id="demOvCommentInput" rows="2" maxlength="1000" placeholder="在概览里直接记一条评论，输入 @ 可提及成员；截图可直接粘贴，Ctrl/⌘ + Enter 发表"></textarea>'
           + '<div class="comment-attach-chips" id="demOvCommentFiles" hidden></div>'
@@ -6213,7 +6215,7 @@ function renderDemandDetail(d, opts){
           +   '<button class="btn sm primary" type="button" id="demOvCommentSend">发表</button>'
           + '</div>'
           + '</div>'
-        : '<p class="foot-note">当前为只读：只有项目可写成员可以参与讨论。</p>')
+        : '<p class="foot-note">当前为只读：只有项目可写或可测试成员可以参与讨论。</p>')
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="delivery" hidden>'
@@ -6234,7 +6236,7 @@ function renderDemandDetail(d, opts){
     +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>附件</h3><span class="foot-note">≤' + maxSizeLabel() + '</span></div>'
     +       '<div class="attach-list" id="demAtts"><div class="attach-empty">加载中…</div></div>'
-    +       (writable ? '<div class="att-kit compact" style="margin-top:8px">'
+    +       (canInteract ? '<div class="att-kit compact" style="margin-top:8px">'
     +         '<div class="att-drop" tabindex="0" role="button" aria-label="选择或拖入文件" data-dem-attdrop>'
     +         '<span class="att-drop-ico">' + icon("upload", 16) + '</span>'
     +         '<span class="att-drop-text"><b>点击选择</b>，或将文件拖到这里，也可粘贴截图</span>'
@@ -6254,7 +6256,7 @@ function renderDemandDetail(d, opts){
     +         '<label class="reqdoc-unresolved-toggle"><input type="checkbox" id="demCommentUnresolved"> 只看未解决</label></div>'
     +       '<div class="reqdoc-comment-list" id="demCommentList"><div class="reqdoc-comment-empty">加载中…</div></div>'
     +     '</section>'
-    +     (writable
+    +     (canInteract
       ? '<section class="read-card">'
         + '<div class="reqdoc-comment-form" id="demCommentForm">'
         +   '<div class="reqdoc-comment-quotechip" id="demCommentReplyChip" hidden>'
@@ -6275,7 +6277,7 @@ function renderDemandDetail(d, opts){
         +   '</div>'
         + '</div>'
         + '</section>'
-      : '<p class="foot-note">当前为只读：只有项目可写成员可以发表评论。</p>')
+      : '<p class="foot-note">当前为只读：只有项目可写或可测试成员可以发表评论。</p>')
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="records" hidden>'
     +     '<section class="read-card">'
@@ -6469,7 +6471,7 @@ function renderDemandDetail(d, opts){
     }
     var attachBtn = e.target.closest("[data-dem-attach]");
     if(attachBtn){
-      if(!writable){ denyDemandReadOnly(); return; }
+      if(!canInteract){ denyDemandReadOnly(); return; }
       var scopePick = attachBtn.dataset.demAttach === "ov" ? "ov" : "tab";
       var pickFile = layer.querySelector(scopePick === "ov" ? "#demOvCommentFile" : "#demCommentFile");
       if(pickFile) pickFile.click();
@@ -6552,7 +6554,7 @@ function renderDemandDetail(d, opts){
       return;
     }
     var up = e.target.closest("[data-dem-attdrop]");
-    if(up){ if(!writable){ denyDemandReadOnly(); return; } var fi = layer.querySelector("#demAttFile"); if(fi) fi.click(); return; }
+    if(up){ if(!canInteract){ denyDemandReadOnly(); return; } var fi = layer.querySelector("#demAttFile"); if(fi) fi.click(); return; }
     var dl = e.target.closest("[data-dem-doc-link]");
     if(dl){
       if(!writable){ denyDemandReadOnly(); return; }
@@ -6636,7 +6638,7 @@ function renderDemandDetail(d, opts){
   layer.addEventListener("change", function(e){
     if(e.target && e.target.id === "demCommentUnresolved") loadDemandComments(layer, id);
   });
-  if(writable){
+  if(canInteract){
     var mentionOpts = {
       canOpen: function(){ return layer.isConnected; },
       excludeUserId: function(){ return rt.currentUser && rt.currentUser.id; },
@@ -6688,7 +6690,7 @@ function renderDemandDetail(d, opts){
     }
   }
   function uploadDemandFiles(files){
-    if(!writable){ denyDemandReadOnly(); return; }
+    if(!canInteract){ denyDemandReadOnly(); return; }
     var box = layer.querySelector("#demAtts");
     var current = box && box.__attList ? box.__attList.length : 0;
     var res = validateFiles(files, current);
@@ -6720,7 +6722,7 @@ function renderDemandDetail(d, opts){
     drop.addEventListener("keydown", function(e){
       if(e.key === "Enter" || e.key === " "){
         e.preventDefault();
-        if(!writable){ denyDemandReadOnly(); return; }
+        if(!canInteract){ denyDemandReadOnly(); return; }
         if(fi) fi.click();
       }
     });

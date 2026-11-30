@@ -13,7 +13,7 @@ import { openPeoplePicker, optionSubText } from "../lib/people-picker.js";
 import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentSend, btnDeleteTask, btnTaskNew, btnSaveTask, btnSaveTaskContinue, btnTaskWatch, btnTimer, btnTimerAdd, rfHoursAdd, commentAttachChips, commentAttachTip, commentCount, commentList, dlgTimeAdd, dlgTimeAddCancel, dlgTimeAddOk, drawerNotice, drawerNoticeReload, drawerNoticeText, fAttach, fComments, fSubtasks, fTimeline, fTitle, fWork, iActual, iAttachFile, iBlocked, iBlockedReason, iCol, iComment, iCommentFiles, iDesc, iDue, iEstimate, iTestEstimate, iNote, iOwner, iProg, iRemind, iRemindTarget, iReq, iStart, iSubNew, iTags, iTimeDate, iTimeHours, iTimeNote, iTimeProject, iTimeUser, iTitle, progVal, segCat, segDue, segPri, segProg, segRecur, segStart, subCount, subList, tagWrap, taskDrawer, taskDrawerTitle, taskForm, taskWatchLabel, timelineBox, workLogList, workVal } from "./dom.js";
 import { icon } from "./icons.js";
 import { createMentionPicker } from "./mention-picker.js";
-import { canCloseBug, canEditReq, canEditTask, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
+import { canCloseBug, canEditReq, canEditTask, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
@@ -57,7 +57,8 @@ function syncDrawerDirty(){
   if(hint){
     hint.classList.toggle("dirty", dirty);
     hint.textContent = dirty ? "有未保存的改动"
-      : (rt.drawerReadOnly ? "你对该项目只有查看权限，可查看但不能修改"
+      : (rt.drawerReadOnly
+        ? (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改")
         : (drawerMode === "read" ? "点标题、描述或概览事实即可改，失焦自动保存；完整字段用「编辑」" : "保存后可拖动卡片调整状态与顺序"));
   }
 }
@@ -2079,6 +2080,9 @@ function closeDrawer(){
  */
 function applyDrawerReadOnly(readOnly){
   rt.drawerReadOnly = !!readOnly;
+  /* 评论与评论附件对「可测试及以上」也开放：只读态下仍能讨论，但不能改工作项 */
+  rt.drawerCanComment = !readOnly || canTestProject(iReq ? iReq.value : null);
+  var commentable = rt.drawerCanComment;
   var root = taskDrawer.querySelector(".drawer");
   if(root) root.classList.toggle("readonly", !!readOnly);
   var fields = taskForm.querySelectorAll("input,select,textarea");
@@ -2119,7 +2123,7 @@ function applyDrawerReadOnly(readOnly){
     ? "当前项目为只读项目，不能新建分支；可查看已有分支。"
     : "找不到合适的分支？点「新建分支」就地创建，建好自动选中，保存后生效。";
   var attachBtn = $("btnAttach");
-  if(attachBtn) attachBtn.hidden = !!readOnly;
+  if(attachBtn) attachBtn.hidden = !commentable;
   if(btnSaveTask) btnSaveTask.hidden = !!readOnly;
   /* 只读项目：概览事实降级为纯文本，不再提示可点编辑 */
   var factsEl = $("readFacts");
@@ -2151,12 +2155,17 @@ function applyDrawerReadOnly(readOnly){
     iSubNew.placeholder = readOnly ? "只读项目不可添加检查项" : "添加一项，回车确认";
   }
   if(iComment){
-    iComment.disabled = !!readOnly;
-    iComment.placeholder = readOnly
-      ? "你对该项目只有查看权限，无法评论"
-      : "写下讨论、结论或卡点…（Ctrl/⌘ + Enter 发送）";
+    iComment.disabled = !commentable;
+    iComment.placeholder = commentable
+      ? "写下讨论、结论或卡点…（Ctrl/⌘ + Enter 发送）"
+      : "你对该项目只有查看权限，无法评论";
   }
-  if(btnCommentSend) btnCommentSend.hidden = !!readOnly;
+  if(btnCommentSend) btnCommentSend.hidden = !commentable;
+  if(btnCommentAttach) btnCommentAttach.hidden = !commentable;
+  /* 评论附件选择框被上面的只读循环统一禁用，可评论时要恢复，否则隐藏 input 点不开 */
+  if(iCommentFiles) iCommentFiles.disabled = !commentable;
+  /* 工作项附件同理：可评论（可测试及以上）就能上传，删除仍按项目写权限 */
+  if(iAttachFile) iAttachFile.disabled = !commentable;
   if(btnTimer) btnTimer.hidden = !!readOnly;
   if(btnTimerAdd) btnTimerAdd.hidden = !!readOnly;
   if(btnActualAdd) btnActualAdd.hidden = !!readOnly;
@@ -2165,7 +2174,9 @@ function applyDrawerReadOnly(readOnly){
   syncTaskDescEditorReadOnly();
   var hint = $("taskFormHint");
   if(hint && !rt.formDirty){
-    hint.textContent = readOnly ? "你对该项目只有查看权限，可查看但不能修改" : "";
+    hint.textContent = readOnly
+      ? (rt.drawerCanComment ? "你可以查看、评论和上传附件，但不能修改工作项" : "你对该项目只有查看权限，可查看但不能修改")
+      : "";
   }
   syncDepControls();
 }
@@ -4122,7 +4133,7 @@ function renderComments(list){
             return company ? companyChipHTML(company) : "";
           })() +
           '<span class="ci-time">' + esc(fmtTs(c.createdAt)) + '</span>' +
-          (mine && !rt.drawerReadOnly ? '<button class="ci-del" type="button" data-comment-del="' + esc(c.id) + '">删除</button>' : '') +
+          (mine && rt.drawerCanComment ? '<button class="ci-del" type="button" data-comment-del="' + esc(c.id) + '">删除</button>' : '') +
         '</span>' +
         (c.content ? '<span class="ci-body">' + esc(c.content) + '</span>' : '') +
         commentAttsHTML(files) +
@@ -4241,7 +4252,7 @@ function clearPendingCommentFiles(){
   renderPendingCommentFiles();
 }
 function pickCommentFiles(){
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   if(iCommentFiles) iCommentFiles.click();
 }
 function addCommentFiles(picked){
@@ -4281,7 +4292,7 @@ function uploadCommentFiles(commentId, files){
 }
 function sendComment(){
   if(!rt.editingId || !iComment || rt.commentSending) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   var text = iComment.value.trim();
   var files = pendingCommentFiles.slice();
   if(!text && !files.length) return;
@@ -4330,7 +4341,7 @@ if(iCommentFiles) iCommentFiles.addEventListener("change", function(){
   var picked = Array.prototype.slice.call(iCommentFiles.files || []);
   iCommentFiles.value = "";
   if(!picked.length) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   addCommentFiles(picked);
 });
 if(commentAttachChips) commentAttachChips.addEventListener("click", function(e){
@@ -4346,7 +4357,7 @@ if(commentAttachChips) commentAttachChips.addEventListener("click", function(e){
 var commentCompose = document.querySelector(".comment-compose");
 if(commentCompose){
   bindFileDrop(commentCompose, function(files){
-    if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+    if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
     addCommentFiles(files);
   }, { paste: true, pasteTarget: iComment });
 }
@@ -4354,7 +4365,7 @@ if(commentCompose){
 /* ==================== 评论 @提及 ==================== */
 /* 候选只含对该任务所在项目可见的成员；切换任务时 reset() 丢弃旧候选 */
 var commentMentionPicker = iComment ? createMentionPicker(iComment, {
-  canOpen: function(){ return !rt.drawerReadOnly; },
+  canOpen: function(){ return !!rt.drawerCanComment; },
   excludeUserId: function(){ return rt.currentUser && rt.currentUser.id; },
   loadMembers: function(){
     var taskId = rt.editingId;
@@ -4396,7 +4407,7 @@ if(commentList){
     }
     var del = e.target.closest("[data-comment-del]");
     if(!del || !rt.editingId) return;
-    if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+    if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
     var id = rt.editingId;
     API.del("/api/comments/" + encodeURIComponent(del.dataset.commentDel)).then(function(){
       toast("评论已删除", "fs");
@@ -5707,7 +5718,7 @@ $("btnAttach").addEventListener("click", function(){ iAttachFile.click(); });
 var attUploading = false;
 function uploadTaskFiles(list){
   if(attUploading || !rt.editingId || !list || !list.length) return;
-  if(rt.drawerReadOnly){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   var res = validateFiles(list, 0);
   reportRejected(res.rejected);
   if(!res.ok.length) return;

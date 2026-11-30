@@ -4895,7 +4895,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     opts = opts || {};
     var plan = selectedPlan();
     if(!plan || !plan.id) return;
-    if(!mayManage){ toast("仅空间主、管理员或项目负责人可发送发布准备提醒", "warn"); return; }
+    if(!mayManage){ toast("当前身份没有发布权限，不能发送发布准备提醒（可在「设置 → 工作流 → 发布权限」中配置）", "warn"); return; }
     var pid = plan.id;
     var st = { scope:"all", only:!!opts.only, channels:{in_app:true,email:true,wecom:false,group:false}, q:"", note:"", all:[], owners:[], sel:{}, loading:true, error:"", sending:false, sent:null, emailAvailable:true };
     if(opts.ownerId){ st.scope = "custom"; st.sel[opts.ownerId] = true; }

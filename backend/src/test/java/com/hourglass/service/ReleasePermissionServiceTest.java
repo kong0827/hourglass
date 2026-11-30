@@ -88,6 +88,34 @@ class ReleasePermissionServiceTest {
         current("member", grant, "U"); assertEquals(grant.equals("none") ? 404 : 403,
                 assertThrows(AppException.class, () -> service.assertManageProjectForUpdate("U", "W", "P")).getCode());
     }
+    @Test void projectOwnerNeedsManageProjectCapability() {
+        member("member"); writableProject();
+        Requirement project = new Requirement();
+        project.setWorkspaceId("W"); project.setOwnerUserId("U");
+        when(projects.selectById("P")).thenReturn(project);
+
+        when(access.canManageProject(any(WorkspaceMember.class), eq("W"), eq("P"), eq("U"))).thenReturn(false);
+        assertFalse(service.canManageProject("U", "W", "P"), "项目负责人缺少「维护项目资料」能力时不能执行项目级管理");
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertManageProject("U", "W", "P")).getCode());
+
+        when(access.canManageProject(any(WorkspaceMember.class), eq("W"), eq("P"), eq("U"))).thenReturn(true);
+        assertTrue(service.canManageProject("U", "W", "P"));
+
+        current("member", null, "U");
+        when(access.canWithSnapshot(eq("W"), anyMap(), eq(AccessPolicyService.CAP_MANAGE_PROJECT))).thenReturn(false);
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.assertManageProjectForUpdate("U", "W", "P")).getCode());
+        when(access.canWithSnapshot(eq("W"), anyMap(), eq(AccessPolicyService.CAP_MANAGE_PROJECT))).thenReturn(true);
+        assertDoesNotThrow(() -> service.assertManageProjectForUpdate("U", "W", "P"));
+    }
+
+    @Test void privilegedMembersBypassManageProjectCapability() {
+        member("admin"); writableProject();
+        assertTrue(service.canManageProject("U", "W", "P"));
+        verify(access, never()).canManageProject(any(WorkspaceMember.class), anyString(), anyString(), anyString());
+    }
+
     @Test void unknownScopeTokensAreIgnoredAndEmptyFallsBackToDefault() {
         member("member"); writableProject();
         scope("owner,bogus,project_write");

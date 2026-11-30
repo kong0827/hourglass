@@ -126,7 +126,7 @@ public class TaskCommentService {
         if (t == null || !workspaceId.equals(t.getWorkspaceId())) {
             throw AppException.notFound("任务不存在：" + taskId);
         }
-        projectAccess.assertWrite(workspaceId, userId, t.getReqId());
+        projectAccess.assertInteract(workspaceId, userId, t.getReqId());
         if (t.getDeletedAt() != null) {
             throw AppException.badRequest("任务在回收站中，不能发表评论（可先恢复）");
         }
@@ -238,7 +238,7 @@ public class TaskCommentService {
         }
         Task t = taskMapper.selectById(c.getTaskId());
         if (t != null) {
-            projectAccess.assertWrite(workspaceId, userId, t.getReqId());
+            projectAccess.assertInteract(workspaceId, userId, t.getReqId());
         }
         /* 评论附件跟着评论走：记录随事务，文件提交后再删 */
         attachmentService.deleteByTarget(workspaceId, String.valueOf(id), AttachmentService.KIND_COMMENT);

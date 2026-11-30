@@ -9,7 +9,7 @@ import { openAttPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
 import { isMobile } from "../core/layout.js";
-import { canEditDoc, canEditDocBody, canEditReq, currentRole, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
+import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns } from "../core/task-drawer.js";
 import { recordRecentVisit } from "../core/recent-visits.js";
@@ -1212,6 +1212,8 @@ var rrdCommentsOpen = false;
 /* 阅读侧栏当前 tab：comments（评论）/ perm（权限说明，只读） */
 var rrdActiveTab = "comments";
 var rrdCanComment = false;
+/* 评论管理动作（解决 / 转工作项）仍只对可写成员开放 */
+var rrdCanWrite = false;
 var rrdQuote = null;
 var rrdReplyTo = null;
 var rrdSelText = "";
@@ -3059,7 +3061,9 @@ function renderReqDocReader(doc){
   rrdComments = [];
   rrdCommentsOpen = false;
   rrdActiveTab = "comments";
-  rrdCanComment = canWrite;
+  /* 评论对「可测试及以上」也开放；文档编辑仍按 canWrite */
+  rrdCanComment = canWrite || canTestProject(doc.reqId);
+  rrdCanWrite = canWrite;
   rrdFlashCommentId = null;
   rrdTocItems = [];
   rrdTocCollapsed = {};
@@ -3189,7 +3193,7 @@ function renderReqDocReader(doc){
   renderRrdPager(doc.id);
   loadRrdCommentCount(doc.id);
   watchRrdRel(doc.id);
-  if(!canWrite){ var cf = $("rrdCommentForm"); if(cf) cf.style.display = "none"; }
+  if(!rrdCanComment){ var cf = $("rrdCommentForm"); if(cf) cf.style.display = "none"; }
   bindRrdMention();
   renderReqDocCrumb($("rrdCrumb"), doc.id);
   var body = $("reqDocReaderBody");
@@ -4010,16 +4014,17 @@ function renderRrdCommentThread(c){
 function renderRrdCommentItem(c, isReply){
   var resolvedBadge = c.resolved ? '<span class="reqdoc-resolved-badge">已解决</span>' : '';
   var taskChip = c.taskId ? '<span class="reqdoc-comment-tasklink">已转工作项</span>' : '';
+  var canReply = rrdCanComment && !isReply,
+      canResolve = rrdCanWrite && !isReply,
+      canToTask = rrdCanWrite && !c.taskId;
   var actions = '';
-  if(rrdCanComment){
+  if(canReply || canResolve || canToTask || c.deletable){
     actions = '<div class="reqdoc-comment-actions-r">';
-    if(!isReply) actions += '<button class="btn sm soft" type="button" data-rrd-reply-comment="' + esc(c.id) + '" data-rrd-reply-user="' + esc(c.userName || "") + '">回复</button>';
-    if(!isReply) actions += '<button class="btn sm soft" type="button" data-rrd-resolve-comment="' + esc(c.id) + '" data-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? '重新打开' : '解决') + '</button>';
-    if(!c.taskId) actions += '<button class="btn sm soft" type="button" data-rrd-totask-comment="' + esc(c.id) + '">转工作项</button>';
+    if(canReply) actions += '<button class="btn sm soft" type="button" data-rrd-reply-comment="' + esc(c.id) + '" data-rrd-reply-user="' + esc(c.userName || "") + '">回复</button>';
+    if(canResolve) actions += '<button class="btn sm soft" type="button" data-rrd-resolve-comment="' + esc(c.id) + '" data-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? '重新打开' : '解决') + '</button>';
+    if(canToTask) actions += '<button class="btn sm soft" type="button" data-rrd-totask-comment="' + esc(c.id) + '">转工作项</button>';
     if(c.deletable) actions += '<button class="btn sm danger" type="button" data-rrd-del-comment="' + esc(c.id) + '">删除</button>';
     actions += '</div>';
-  }else if(c.deletable){
-    actions = '<div class="reqdoc-comment-actions-r"><button class="btn sm danger" type="button" data-rrd-del-comment="' + esc(c.id) + '">删除</button></div>';
   }
   return '<div class="reqdoc-comment-item' + (isReply ? ' is-reply' : '') + (c.resolved ? ' is-resolved' : '') + '" data-rrd-comment-id="' + esc(c.id) + '">'
     + '<div class="reqdoc-comment-head">'

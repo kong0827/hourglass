@@ -8954,7 +8954,7 @@ function renameModuleNode(id){
 }
 function deleteModuleNode(id){
   if(dirBusy) return;
-  if(!canManageProject(caseReqId)){ toast("仅空间主、管理员或项目负责人可删除目录", "warn"); return; }
+  if(!canManageProject(caseReqId)){ toast("仅空间主、管理员或项目负责人（需具备「维护项目资料」能力）可删除目录", "warn"); return; }
   var n = moduleNodeById(id);
   if(!n){ toast("目录不存在，请刷新后重试", "warn"); return; }
   var kids = dirHasKids(id), own = n.caseCount || 0;

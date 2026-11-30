@@ -413,11 +413,11 @@ public class CategoryService {
         activityService.logConfig(workspaceId, "调整项目「" + project.getName() + "」的分类顺序");
     }
 
-    /** 删除口径：空间主 / 管理员，或该项目负责人；写成员可建、改名、换父级与排序 */
+    /** 删除口径：空间主 / 管理员，或该项目负责人且具备「维护项目资料」能力；写成员可建、改名、换父级与排序 */
     public void assertManage(String workspaceId, String userId, String projectId) {
         projectAccess.assertView(workspaceId, userId, projectId);
         if (!releasePermission.canManageProject(userId, workspaceId, projectId)) {
-            throw new AppException(403, "仅空间主、管理员或项目负责人可删除项目分类");
+            throw new AppException(403, "仅空间主、管理员或项目负责人（且具备「维护项目资料」能力）可删除项目分类");
         }
     }
 

@@ -2,18 +2,21 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.entity.ProjectMember;
+import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
 import com.hourglass.mapper.CategoryMapper;
 import com.hourglass.mapper.InviteMapper;
 import com.hourglass.mapper.ProjectMemberMapper;
+import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.SavedViewMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -23,11 +26,13 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -278,6 +283,40 @@ class PermissionRulesTest {
     }
 
     /* ==================== ProjectAccessService ==================== */
+
+    @Test
+    void manageProjectCapabilityCanBeRevokedFromProjectOwner() {
+        AccessPolicyService policy = mock(AccessPolicyService.class);
+        ReflectionTestUtils.setField(projectAccessService, "accessPolicyService", policy);
+        when(policy.allows(eq(WS), eq(ProjectAccessService.ACCESS_WRITE), anyString())).thenReturn(true);
+        when(policy.allows(WS, ProjectAccessService.ACCESS_WRITE, AccessPolicyService.CAP_MANAGE_PROJECT))
+                .thenReturn(false);
+
+        Requirement project = new Requirement();
+        project.setId(PROJECT);
+        project.setWorkspaceId(WS);
+        project.setOwnerUserId(MEMBER);
+        RequirementMapper requirementMapper = mock(RequirementMapper.class);
+        when(requirementMapper.selectById(PROJECT)).thenReturn(project);
+        ReleasePermissionService release = new ReleasePermissionService(memberMapper, requirementMapper,
+                projectAccessService, new ReleaseAccessScopeService(workspaceMapper, mock(ActivityService.class)));
+
+        assertTrue(projectAccessService.canWrite(WS, MEMBER, PROJECT));
+        assertFalse(projectAccessService.canManageProject(WS, MEMBER, PROJECT, MEMBER),
+                "关闭「维护项目资料」后，项目负责人不再具备项目级管理");
+        assertFalse(release.canManageProject(MEMBER, WS, PROJECT), "排期、分类删除等入口与服务端同口径");
+        assertEquals(403, assertThrows(AppException.class,
+                () -> release.assertManageProject(MEMBER, WS, PROJECT)).getCode());
+
+        Map<String, Object> snapshot = new HashMap<String, Object>();
+        snapshot.put("role", "member");
+        snapshot.put("access", null);
+        assertTrue(projectAccessService.canWithSnapshot(WS, snapshot, AccessPolicyService.CAP_EDIT_WORKITEM));
+        assertFalse(projectAccessService.canWithSnapshot(WS, snapshot, AccessPolicyService.CAP_MANAGE_PROJECT));
+        snapshot.put("project_access_mode", ProjectAccessService.MODE_ASSIGNED);
+        assertFalse(projectAccessService.canWithSnapshot(WS, snapshot, AccessPolicyService.CAP_EDIT_WORKITEM),
+                "按项目分配的成员没有显式授权时，锁后复核也不能默认放行");
+    }
 
     @Test
     void viewerScopeIsNullForPrivilegedAndViewerOnly() {

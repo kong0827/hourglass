@@ -68,7 +68,7 @@ public class AccessPolicyService {
 
         Map<String, String> descriptions = new LinkedHashMap<String, String>();
         descriptions.put(CAP_EDIT_WORKITEM, "新建、编辑、流转工作项，维护分类与标签");
-        descriptions.put(CAP_MANAGE_PROJECT, "修改项目信息、删除分类、调整项目成员授权");
+        descriptions.put(CAP_MANAGE_PROJECT, "修改项目信息、删除分类、调整项目成员授权，以及需求排期 / 交付判定、发布检查策略");
         descriptions.put(CAP_MANAGE_CASE, "新建、编辑、删除与导入测试用例");
         descriptions.put(CAP_EXECUTE_CASE, "记录用例执行结果、上传失败证据");
         descriptions.put(CAP_MANAGE_TEST_PLAN, "新建/编辑测试计划、圈选用例、标记必测、删除计划");

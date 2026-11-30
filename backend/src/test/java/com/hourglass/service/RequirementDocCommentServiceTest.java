@@ -20,6 +20,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -77,7 +78,7 @@ class RequirementDocCommentServiceTest {
     void createRejectsViewer() {
         RequirementDoc doc = doc(REQ);
         when(docMapper.selectById(DOC)).thenReturn(doc);
-        doThrow(new AppException(403, "只读")).when(access).assertWrite(WS, USER, REQ);
+        doThrow(new AppException(403, "只读")).when(access).assertInteract(WS, USER, REQ);
 
         ReqDocCommentRequest req = new ReqDocCommentRequest();
         req.setContent("hi");
@@ -127,7 +128,7 @@ class RequirementDocCommentServiceTest {
         RequirementDoc doc = doc(REQ);
         when(docMapper.selectById(DOC)).thenReturn(doc);
         when(commentMapper.selectById("C1")).thenReturn(comment(USER, "x"));
-        doThrow(new AppException(403, "只读")).when(access).assertWrite(WS, USER, REQ);
+        doThrow(new AppException(403, "只读")).when(access).assertInteract(WS, USER, REQ);
 
         assertThrows(AppException.class, () -> service.delete(USER, WS, DOC, "C1"));
         verify(commentMapper, never()).delete(anyString(), anyString());
@@ -175,6 +176,28 @@ class RequirementDocCommentServiceTest {
         assertFalse(views.get(0).isDeletable(), "作者被降权后也不可删");
         assertFalse(views.get(1).isDeletable(), "非作者且无写权限不可删");
         verify(access).canWrite(WS, USER, REQ);
+        verify(access).canInteract(WS, USER, REQ);
+    }
+
+    @Test
+    void deletableFlagAllowsOwnCommentForTestMember() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(commentMapper.countTopByDoc(WS, DOC, false)).thenReturn(2);
+        when(commentMapper.selectTopByDoc(WS, DOC, false, 0, 100)).thenReturn(Arrays.asList(
+                comment(USER, "own"),
+                comment(OTHER, "other")));
+        when(commentMapper.selectRepliesByParents(eq(WS), eq(DOC), any())).thenReturn(Collections.emptyList());
+        when(userMapper.selectByIds(Arrays.asList(USER, OTHER)))
+                .thenReturn(Arrays.asList(user(USER, "Me"), user(OTHER, "Other")));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(false);
+        when(access.canInteract(WS, USER, REQ)).thenReturn(true);
+
+        com.hourglass.dto.PageResult<ReqDocCommentView> page = service.list(WS, USER, DOC, false, 0, 100);
+        List<ReqDocCommentView> views = page.getItems();
+
+        assertTrue(views.get(0).isDeletable(), "可测试成员可删自己发表的评论");
+        assertFalse(views.get(1).isDeletable(), "非作者即使可测试也不可删");
     }
 
     private RequirementDoc doc(String reqId) {

@@ -1345,7 +1345,7 @@ function renderProjCats(){
       '<input type="text" value="' + esc(c.name) + '" maxlength="12" data-pcat-name aria-label="分类名称"' + (readOnly ? " disabled" : "") + ' />' +
       '<button class="cc-act" type="button" data-pcat-up title="上移"' + (readOnly || idx === 0 ? " disabled" : "") + '>' + icon("up", 14) + '</button>' +
       '<button class="cc-act" type="button" data-pcat-down title="下移"' + (readOnly || idx === projCatCache.length - 1 ? " disabled" : "") + '>' + icon("down", 14) + '</button>' +
-      '<button class="cc-act dan" type="button" data-pcat-del title="' + (canDel ? "删除分类" : "仅空间主、管理员或项目负责人可删除分类") + '"' + (canDel ? "" : " disabled") + '>' + icon("trash", 14) + '</button>' +
+      '<button class="cc-act dan" type="button" data-pcat-del title="' + (canDel ? "删除分类" : "仅空间主、管理员或项目负责人（需具备「维护项目资料」能力）可删除分类") + '"' + (canDel ? "" : " disabled") + '>' + icon("trash", 14) + '</button>' +
     '</div>';
   }).join("");
   ["projCatNewColor", "projCatNewName", "btnProjCatAdd"].forEach(function(id){

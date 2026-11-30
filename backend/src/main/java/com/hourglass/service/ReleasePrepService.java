@@ -765,11 +765,12 @@ public class ReleasePrepService {
         return ctx;
     }
 
-    /** 推送/提醒沿用发布计划管理权限：计划涉及的每个项目都要可管理。 */
+    /** 推送/提醒沿用发布权限：与发布计划、发布记录同一空间配置，计划涉及的每个项目都要满足。 */
     private PlanContext requireManage(String userId, String workspaceId, String planId) {
         PlanContext ctx = requireView(userId, workspaceId, planId);
         if (!canManage(userId, workspaceId, ctx.versions)) {
-            throw new AppException(403, "仅空间主、管理员或项目负责人可发送发布准备提醒");
+            throw new AppException(403, "发送发布准备提醒需要发布权限（默认空间主、管理员或计划内各项目负责人）；"
+                    + "如需放开给项目可写成员，请在「设置 → 工作流 → 发布权限」中勾选");
         }
         return ctx;
     }
@@ -777,7 +778,7 @@ public class ReleasePrepService {
     private boolean canManage(String userId, String workspaceId, List<PlanVersionRow> versions) {
         if (versions.isEmpty()) return false;
         for (PlanVersionRow row : versions) {
-            if (!permissions.canManageProject(userId, workspaceId, row.getReqId())) {
+            if (!permissions.canManageRelease(userId, workspaceId, row.getReqId())) {
                 return false;
             }
         }
