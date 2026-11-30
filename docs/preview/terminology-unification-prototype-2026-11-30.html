@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 展示标签术语文案统一（2026-11-30）</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085;
+  --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success-fg:#067647; --success-soft:#D1FADF;
+  --warning-fg:#B54708; --warning-soft:#FFFAEB; --warning-border:#FEDF89;
+  --danger-fg:#B42318; --danger-soft:#FEE4E2;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.5 var(--font-sans);-webkit-font-smoothing:antialiased;padding:22px}
+.page{max-width:1400px;margin:0 auto}
+.page-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:6px}
+h1{font-size:20px;font-weight:700;margin:0}
+.sub{font-size:12px;color:var(--text-3);margin:3px 0 14px}
+.legend{display:flex;gap:18px;align-items:center;margin:0 0 18px;font-size:12px;color:var(--text-2)}
+.sw{display:inline-block;padding:0 4px;border-radius:3px;font-weight:600}
+.sw.old{background:var(--danger-soft);color:var(--danger-fg);text-decoration:line-through}
+.sw.new{background:var(--success-soft);color:var(--success-fg)}
+.sw.opt{background:var(--warning-soft);color:var(--warning-fg);border-bottom:1px dashed var(--warning-border)}
+
+.frame{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;margin-bottom:18px;box-shadow:var(--shadow-xs)}
+.frame-head{display:flex;align-items:baseline;gap:10px;margin-bottom:4px}
+.frame-head .no{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:700;flex:0 0 auto}
+.frame-head h2{font-size:14px;font-weight:700;margin:0}
+.frame-head .tagline{margin-left:auto;font-size:11px;color:var(--text-3)}
+.frame-desc{font-size:12px;color:var(--text-2);margin:0 0 12px 32px}
+.frame-desc b{color:var(--primary-fg)}
+
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pane{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;min-width:0;background:var(--surface)}
+.pane-bar{display:flex;align-items:center;gap:6px;padding:5px 10px;font-size:11px;font-weight:600;border-bottom:1px solid var(--border)}
+.pane.before .pane-bar{background:var(--danger-soft);color:var(--danger-fg)}
+.pane.after .pane-bar{background:var(--success-soft);color:var(--success-fg)}
+.pane-bar .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+.mock{padding:12px;display:flex;flex-direction:column;gap:10px;min-height:120px}
+
+.mini-topbar{display:flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);font-size:11.5px;color:var(--text-2)}
+.brand{display:flex;align-items:center;gap:6px;font-weight:700;font-size:12px;color:var(--text)}
+.brand-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:10px}
+.ws-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:11px}
+.ws-pill i{width:5px;height:5px;border-radius:50%;background:var(--primary)}
+.spacer{flex:1 1 auto}
+.crumb{font-size:11.5px;color:var(--text-3)}
+.crumb b{color:var(--text);font-weight:600}
+
+.panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);overflow:hidden}
+.ptoolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 9px;border-bottom:1px solid var(--border);background:var(--surface)}
+.tf{display:inline-flex;align-items:center;height:26px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-3);font-size:11.5px}
+.flabel{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--text-3);white-space:nowrap}
+select{height:26px;padding:0 6px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);font-size:11.5px;font-family:inherit;max-width:150px}
+.btn{height:26px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);color:var(--text-2);font-size:11.5px;cursor:default;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.sm{height:24px;padding:0 8px;font-size:11px}
+
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{background:var(--tbl-head);color:var(--text-3);font-size:10.5px;font-weight:600;text-align:left;padding:6px 7px;border-bottom:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td{padding:6px 7px;border-bottom:1px solid #F2F4F7;font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+td b{color:var(--text);font-weight:600}
+.cellsel{height:23px;font-size:11px;max-width:100%}
+.cellbtn{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 7px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);font-size:11px;color:var(--text-2);max-width:100%}
+.tag{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:10.5px;white-space:nowrap}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg)}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3)}
+.tag-warn{background:var(--warning-soft);color:var(--warning-fg)}
+
+.set-legend{padding:6px 9px;font-size:10.8px;line-height:1.55;color:var(--text-3);background:var(--surface-sunken);border-bottom:1px solid var(--border)}
+.note{padding:7px 9px;font-size:11px;line-height:1.55;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--r-sm)}
+.note b{color:var(--text-2)}
+.batchbar{display:flex;align-items:center;gap:8px;padding:6px 9px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);font-size:11.5px;color:var(--primary-fg)}
+.scope{font-size:11px;color:var(--text-3);padding:2px 2px 0}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:10.8px;color:var(--text-2)}
+.chip b{color:var(--text);font-weight:600}
+.seg{display:inline-flex;padding:1px;border-radius:6px;background:var(--surface-sunken)}
+.seg span{height:22px;padding:0 8px;display:inline-flex;align-items:center;border-radius:5px;font-size:10.8px;color:var(--text-3)}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs)}
+
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mcard{border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 9px}
+.mcard .nm{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--text)}
+.mcard .meta{font-size:10.5px;color:var(--text-3);margin:2px 0 6px}
+.mbar{height:5px;border-radius:99px;background:var(--surface-sunken);overflow:hidden}
+.mbar i{display:block;height:100%;background:var(--primary);border-radius:99px}
+.mbar.warn i{background:#F79009}
+.mcard .nums{display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3);margin-top:4px}
+
+.bars{display:flex;align-items:flex-end;gap:10px;height:88px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:linear-gradient(#fff,#FCFCFD)}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.bars .b i{width:100%;max-width:34px;border-radius:4px 4px 0 0;background:var(--primary-soft);border:1px solid var(--primary-border)}
+.bars .b.on i{background:var(--primary);border-color:var(--primary)}
+.bars .b span{font-size:10px;color:var(--text-3)}
+
+.dlg{border:1px solid var(--border-strong);border-radius:var(--r-md);box-shadow:0 8px 24px -8px rgba(16,24,40,.18);overflow:hidden;background:var(--surface)}
+.dlg-head{padding:8px 10px;border-bottom:1px solid var(--border);font-size:12px;font-weight:700;color:var(--text)}
+.dlg-body{padding:8px 10px;font-size:11px;line-height:1.55;color:var(--text-2)}
+.dlg-foot{display:flex;justify-content:flex-end;gap:6px;padding:7px 10px;border-top:1px solid var(--border);background:#FCFCFD}
+
+.help{border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden}
+.help .h{padding:6px 9px;background:var(--surface-sunken);font-size:11px;font-weight:600;color:var(--text-2)}
+.help .row{display:flex;gap:8px;padding:5px 9px;font-size:10.8px;line-height:1.5;color:var(--text-3);border-top:1px solid #F2F4F7}
+.help .row b{flex:0 0 92px;color:var(--text-2);font-weight:600}
+
+.toastbox{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.toast{display:flex;align-items:flex-start;gap:6px;padding:6px 9px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);font-size:11px;color:var(--text-2)}
+.toast .ic{flex:0 0 auto;width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:9px;color:#fff;margin-top:1px}
+.toast .ic.ok{background:var(--success-fg)}
+.toast .ic.warn{background:#F79009}
+
+/* 差异高亮 */
+.chg{border-radius:3px;padding:0 2px}
+.pane.before .chg{background:var(--danger-soft);color:var(--danger-fg);text-decoration:line-through;text-decoration-thickness:1px}
+.pane.after .chg{background:var(--success-soft);color:var(--success-fg);font-weight:600}
+.opt{background:var(--warning-soft);color:var(--warning-fg);border-bottom:1px dashed var(--warning-border);border-radius:2px;padding:0 2px}
+.chg.opt{background:var(--warning-soft);color:var(--warning-fg);text-decoration:none}
+
+/* 总览 */
+.overview{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.def{border:1px solid var(--border);border-radius:var(--r-md);padding:10px 11px;background:var(--surface)}
+.def .k{font-size:12.5px;font-weight:700;color:var(--text);display:flex;align-items:center;gap:6px}
+.def .k i{width:8px;height:8px;border-radius:2px;background:var(--primary)}
+.def .v{font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.55}
+.def .ex{font-size:10.5px;color:var(--text-2);margin-top:5px}
+.decisions{margin-top:12px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);padding:9px 11px;font-size:11px;color:var(--text-2);line-height:1.7}
+.decisions b{color:var(--warning-fg)}
+
+@media (max-width:1100px){ .pair{grid-template-columns:1fr} .overview{grid-template-columns:1fr 1fr} }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <h1>展示标签术语文案统一 · 原型</h1>
+    <span class="sub" style="margin:0 0 2px">2026-11-30 · 批次 4 · 纯文案，不改接口与存储</span>
+  </div>
+  <div class="sub">左「统一前」照现状，右「统一后」为建议文案；红色为将被替换的原词，绿色为新词，黄色为仍需你拍板的点。</div>
+  <div class="legend">
+    <span><span class="sw old">角色</span> 统一前</span>
+    <span><span class="sw new">空间角色 / 项目角色</span> 统一后</span>
+    <span><span class="sw opt">全部角色</span> 待定项</span>
+  </div>
+
+  <!-- 00 口径 -->
+  <figure class="frame" data-shot="00-overview">
+    <div class="frame-head"><span class="no">0</span><h2>先定四个词</h2><span class="tagline">后续所有文案只在这四个词里选</span></div>
+    <div class="overview">
+      <div class="def"><div class="k"><i></i>空间角色</div><div class="v">账号在某空间里的权限身份，决定能做什么。</div><div class="ex">空间主 / 管理员 / 成员 / 查看者</div></div>
+      <div class="def"><div class="k"><i style="background:#12B76A"></i>项目角色</div><div class="v">项目内展示的主角色与兼岗，覆盖空间默认岗位；不参与鉴权。</div><div class="ex">后端开发、测试负责人 / 兼施工商</div></div>
+      <div class="def"><div class="k"><i style="background:#F79009"></i>岗位</div><div class="v">空间默认岗位，项目未覆盖时继承；只展示与筛选。</div><div class="ex">产品经理、后端开发、视觉设计</div></div>
+      <div class="def"><div class="k"><i style="background:#7F56D9"></i>职能</div><div class="v">投入结构里的分析维度，按人的岗位归并，一人只归一处。</div><div class="ex">研发 / 测试 / 产品 / 设计 / 运维</div></div>
+    </div>
+    <div class="decisions">
+      <b>仍需拍板：</b>① 报表 / 负载 / 投入的筛选是否统一叫「项目角色」（本原型按“是”画）；② 投入「职能」维度保留原名（本原型保留，只修解释）；③ 评审团队与「我的工作」里的「角色」是否改「职能」（本原型按“是”画）；④ 后端提示与审计日志是否一并改（本原型按“是”画）。
+    </div>
+  </figure>
+
+  <!-- 01 设置 / 成员与角色 -->
+  <figure class="frame" data-shot="01-settings-members">
+    <div class="frame-head"><span class="no">1</span><h2>设置 · 成员与角色</h2><span class="tagline">权限语境 → 空间角色</span></div>
+    <div class="frame-desc">行内说明、批量入口、表格表头与系统提示里的裸「角色」，凡指权限身份的一律补成 <b>空间角色</b>；指项目覆盖的已是「项目角色」，保持。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">设置 · <b>成员与角色</b></span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <span class="tf">搜索成员</span>
+          <select><option>全部空间角色</option></select>
+          <select><option>全部部门</option></select>
+          <select><option>全部公司</option></select>
+          <button class="btn sm">批量设置空间角色</button>
+          <button class="btn sm">批量设置项目角色</button>
+          <button class="btn sm ghost">管理公司、部门与角色候选</button>
+        </div>
+        <div class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；点击成员行内的部门、<span class="chg" data-before="角色" data-after="空间角色">空间角色</span>、项目权限、项目角色即可就地修改。</div>
+        <table>
+          <colgroup><col style="width:13%"><col style="width:14%"><col style="width:12%"><col style="width:12%"><col style="width:11%"><col style="width:38%"></colgroup>
+          <thead><tr><th>显示名</th><th>空间角色</th><th>部门</th><th>公司</th><th>岗位</th><th>项目角色</th></tr></thead>
+          <tbody>
+            <tr><td><b>林晓</b></td><td><select class="cellsel"><option>成员</option></select></td><td>研发中心</td><td>蓝海银行</td><td>后端开发</td><td><span class="cellbtn">继承岗位 · 后端开发</span></td></tr>
+            <tr><td><b>周宁</b></td><td><select class="cellsel"><option>管理员</option></select></td><td>测试中心</td><td>蓝海银行</td><td>测试</td><td><span class="cellbtn">测试负责人 · 核心支付 等 2 个项目</span></td></tr>
+            <tr><td><b>陈可</b></td><td><select class="cellsel"><option>查看者</option></select></td><td>产品部</td><td>星河科技</td><td>产品经理</td><td><span class="cellbtn">继承岗位 · 产品经理</span></td></tr>
+          </tbody>
+        </table>
+        <div class="set-legend" style="border-top:1px solid var(--border);border-bottom:none">行内操作：<b><span class="chg" data-before="设置成员在各项目中的角色（覆盖岗位）" data-after="设置成员在各项目中的项目角色（覆盖岗位）">设置成员在各项目中的项目角色（覆盖岗位）</span></b></div>
+      </div>
+      <div class="toastbox">
+        <div class="toast"><span class="ic ok">✓</span><span>已调整 2 人的 <span class="chg" data-before="角色" data-after="空间角色">空间角色</span> 为「管理员」</span></div>
+        <div class="toast"><span class="ic warn">!</span><span>个人空间没有 <span class="chg" data-before="角色" data-after="空间角色">空间角色</span> 可调整</span></div>
+        <div class="toast"><span class="ic warn">!</span><span><span class="chg" data-before="角色只能是" data-after="空间角色只能是">空间角色只能是</span>空间主 / 管理员 / 成员 / 查看者</span></div>
+      </div>
+    </template>
+  </figure>
+
+  <!-- 02 项目 / 成员与角色 -->
+  <figure class="frame" data-shot="02-project-roster">
+    <div class="frame-head"><span class="no">2</span><h2>项目 · 成员与角色</h2><span class="tagline">项目语境 → 项目角色</span></div>
+    <div class="frame-desc">筛选、批量设置、复制弹窗、CSV 范围里指项目覆盖的「角色」补成 <b>项目角色</b>；「主角色」补成「项目主角色」，与表头「本项目主角色」对齐。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">项目 · <b>核心支付</b> · 成员与角色</span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <span class="tf">搜索成员</span>
+          <select><option>全部公司</option></select>
+          <select><option>全部部门</option></select>
+          <select><option>全部<span class="chg" data-before="角色" data-after="项目角色">项目角色</span></option></select>
+          <span class="spacer"></span>
+          <button class="btn sm ghost">管理角色候选</button>
+        </div>
+        <div class="batchbar">已选 2 人 <span style="opacity:.6">·</span> <span class="chg" data-before="主角色" data-after="项目主角色">项目主角色</span>
+          <select class="cellsel"><option>沿用空间默认岗位</option><option>后端开发</option></select>
+          <button class="btn sm primary">应用</button>
+        </div>
+        <table>
+          <colgroup><col style="width:12%"><col style="width:14%"><col style="width:12%"><col style="width:15%"><col style="width:21%"><col style="width:12%"><col style="width:14%"></colgroup>
+          <thead><tr><th>成员</th><th>公司</th><th>部门</th><th>空间默认岗位</th><th>本项目主角色</th><th>兼岗</th><th>项目权限</th></tr></thead>
+          <tbody>
+            <tr><td><b>林晓</b></td><td>蓝海银行</td><td>研发中心</td><td>后端开发</td><td><span class="cellbtn">核心支付（自身）</span></td><td>—</td><td><span class="tag tag-primary">可参与</span></td></tr>
+            <tr><td><b>周宁</b></td><td>蓝海银行</td><td>测试中心</td><td>测试</td><td><span class="cellbtn">测试负责人（自身）</span></td><td>自动化</td><td><span class="tag tag-primary">可参与</span></td></tr>
+            <tr><td><b>陈可</b></td><td>星河科技</td><td>产品部</td><td>产品经理</td><td><span class="cellbtn">沿用空间默认岗位</span></td><td>—</td><td><span class="tag tag-ghost">只读</span></td></tr>
+          </tbody>
+        </table>
+        <div class="note">公司与默认岗位在空间设置中维护；本项目主角色留空时沿用空间默认岗位，可另设最多 5 个兼岗。<span class="chg" data-before="角色只影响展示与筛选" data-after="项目角色只影响展示与筛选">项目角色只影响展示与筛选</span>，不改变权限；空间查看者不参与项目。</div>
+      </div>
+      <div class="dlg">
+        <div class="dlg-head">从其他项目复制<span class="chg" data-before="角色" data-after="项目角色">项目角色</span></div>
+        <div class="dlg-body">仅复制同空间、双方都有的成员的有效主角色（含空间继承）与兼岗，形成本项目覆盖快照；不修改公司、空间默认岗位或权限。</div>
+        <div class="dlg-foot"><button class="btn sm">取消</button><button class="btn sm primary">复制<span class="chg" data-before="角色" data-after="项目角色">项目角色</span></button></div>
+      </div>
+      <div class="scope">导出范围：项目成员负载 · 公司 全部公司 · 部门 全部部门 · <span class="chg" data-before="角色" data-after="项目角色">项目角色</span> 全部角色</div>
+    </template>
+  </figure>
+
+  <!-- 03 成员负载 -->
+  <figure class="frame" data-shot="03-workload">
+    <div class="frame-head"><span class="no">3</span><h2>洞察 · 成员负载</h2><span class="tagline">筛选项与范围行</span></div>
+    <div class="frame-desc">筛选下拉、分组选项与范围行里的「角色」统一为 <b>项目角色</b>；空值由「未设角色」统一为「未设岗位」（与花名册、人员浮层一致）。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">洞察 · <b>成员负载</b></span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <select><option>全部项目</option></select>
+          <select><option>全部公司</option></select>
+          <select><option>全部部门</option></select>
+          <label class="flabel"><span class="chg" data-before="角色" data-after="项目角色">项目角色</span><select><option selected>测试</option><option>全部角色</option></select></label>
+          <span class="seg"><span>本周</span><span class="on">上周</span><span>近 30 天</span><span>本月</span></span>
+          <select><option>不分组</option><option>按公司</option><option selected class="chgopt" data-before="按角色" data-after="按项目角色">按项目角色</option><option>按项目</option><option>按状态</option></select>
+          <select><option>负载从高到低</option></select>
+          <span class="spacer"></span>
+          <button class="btn sm">导出当前范围 CSV</button>
+        </div>
+        <div class="scope">口径 · 项目：全部 · 公司：全部公司 · 部门：全部部门 · <span class="chg" data-before="角色" data-after="项目角色">项目角色</span>：测试</div>
+        <div class="cards">
+          <div class="mcard">
+            <div class="nm">林晓 <span class="tag tag-ghost">测试</span></div>
+            <div class="meta">蓝海银行 · 研发中心 · 测试</div>
+            <div class="mbar"><i style="width:34%"></i></div>
+            <div class="nums"><span>负载 34%</span><span>开发剩余 26h + 测试 8h</span></div>
+          </div>
+          <div class="mcard">
+            <div class="nm">何川 <span class="tag tag-warn">超载</span></div>
+            <div class="meta">星河科技 · 研发中心 · 后端开发</div>
+            <div class="mbar warn"><i style="width:92%"></i></div>
+            <div class="nums"><span>负载 112%</span><span>开发剩余 48h</span></div>
+          </div>
+          <div class="mcard">
+            <div class="nm">陈可</div>
+            <div class="meta">星河科技 · 产品部 · <span class="chg" data-before="未设角色" data-after="未设岗位">未设岗位</span></div>
+            <div class="mbar"><i style="width:0"></i></div>
+            <div class="nums"><span>负载 0%</span><span>无在途项</span></div>
+          </div>
+          <div class="mcard">
+            <div class="nm">周宁 <span class="tag tag-ghost">测试负责人</span></div>
+            <div class="meta">蓝海银行 · 测试中心 · 测试</div>
+            <div class="mbar"><i style="width:61%"></i></div>
+            <div class="nums"><span>负载 61%</span><span>开发剩余 12h + 测试 15h</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="note">导出表头保持「空间默认岗位」「项目角色（主+兼岗）」两列，口径不变；空值统一显示「未设岗位」。</div>
+    </template>
+  </figure>
+
+  <!-- 04 交付报表 -->
+  <figure class="frame" data-shot="04-report">
+    <div class="frame-head"><span class="no">4</span><h2>报表 · 交付报表</h2><span class="tagline">筛选项、范围行与 chip</span></div>
+    <div class="frame-desc">工具栏下拉、范围 chip 与范围行统一为 <b>项目角色</b>；下钻与导出沿用同一 scope，文案随之一致。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">报表 · <b>交付报表</b></span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <select><option>全部项目</option></select>
+          <select><option>全部版本</option></select>
+          <select><option>全部公司</option></select>
+          <select><option>全部部门</option></select>
+          <label class="flabel"><span class="chg" data-before="角色" data-after="项目角色">项目角色</span><select><option selected>测试</option><option>全部角色</option></select></label>
+          <span class="spacer"></span>
+          <button class="btn sm">导出 CSV / PNG</button>
+        </div>
+        <div class="chips">
+          <span class="chip">项目 <b>全部</b></span>
+          <span class="chip">版本 <b>全部</b></span>
+          <span class="chip">公司 <b>蓝海银行</b></span>
+          <span class="chip">部门 <b>研发中心</b></span>
+          <span class="chip"><span class="chg" data-before="角色" data-after="项目角色">项目角色</span> <b>测试</b></span>
+        </div>
+        <div class="scope">范围 · 公司：蓝海银行 · 部门：研发中心 · <span class="chg" data-before="角色" data-after="项目角色">项目角色</span>：测试 · 版本：全部</div>
+        <div class="bars">
+          <div class="b"><i style="height:46%"></i><span>W40</span></div>
+          <div class="b"><i style="height:62%"></i><span>W41</span></div>
+          <div class="b on"><i style="height:78%"></i><span>W42</span></div>
+          <div class="b"><i style="height:58%"></i><span>W43</span></div>
+          <div class="b"><i style="height:70%"></i><span>W44</span></div>
+        </div>
+        <div class="note">点柱子下钻的明细沿用同一 scope：项目、公司、部门、<span class="chg" data-before="角色" data-after="项目角色">项目角色</span>、版本。</div>
+      </div>
+    </template>
+  </figure>
+
+  <!-- 05 投入结构 -->
+  <figure class="frame" data-shot="05-investment">
+    <div class="frame-head"><span class="no">5</span><h2>报表 · 投入结构</h2><span class="tagline">维度名、筛选与解释</span></div>
+    <div class="frame-desc">维度「角色」改为 <b>项目角色</b>；「职能」保留原名，只修交叉解释（按人的职能＝空间岗位看投入）；小标题「兼岗」改为「一人多岗」，避免与项目兼岗混淆。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">报表 · <b>投入结构</b></span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <span class="seg"><span>项目</span><span>成员</span><span>公司</span><span class="on"><span class="chg" data-before="角色" data-after="项目角色">项目角色</span></span><span>职能</span></span>
+          <select><option>2026 Q4</option></select>
+          <select><option>全部项目</option></select>
+          <select><option>全部公司</option></select>
+          <select><option>全部部门</option></select>
+          <label class="flabel"><span class="chg" data-before="角色" data-after="项目角色">项目角色</span><select><option>全部角色</option></select></label>
+          <span class="spacer"></span>
+          <button class="btn sm">导出 CSV</button>
+        </div>
+        <div class="scope">2026 Q4 · 项目：全部 · 公司：全部公司 · 部门：全部部门 · <span class="chg" data-before="角色" data-after="项目角色">项目角色</span>：全部</div>
+        <table>
+          <colgroup><col style="width:40%"><col style="width:15%"><col style="width:22%"><col style="width:23%"></colgroup>
+          <thead><tr><th><span class="chg" data-before="角色 / 公司" data-after="项目角色 / 公司">项目角色 / 公司</span></th><th>人力</th><th>实际工时</th><th>预估工时</th></tr></thead>
+          <tbody>
+            <tr><td><b>后端开发</b> · 蓝海银行</td><td>4 人</td><td>320h</td><td>286h</td></tr>
+            <tr><td><b>测试</b> · 蓝海银行</td><td>2 人</td><td>180h</td><td>150h</td></tr>
+            <tr><td><b>产品经理</b> · 星河科技</td><td>1 人</td><td>96h</td><td>80h</td></tr>
+            <tr><td><b>未设岗位</b></td><td>1 人</td><td>24h</td><td>16h</td></tr>
+          </tbody>
+        </table>
+        <div class="help">
+          <div class="h">职能维度 · 口径说明</div>
+          <div class="row"><b><span class="chg" data-before="不是角色" data-after="不是项目角色">不是项目角色</span></b><span>这里按时间窗口切分，不按人的岗位或测试计划推断；<span class="chg" data-before="要按岗位看投入" data-after="要按人的职能（空间岗位）看投入">要按人的职能（空间岗位）看投入</span>，切「职能」维度。</span></div>
+          <div class="row"><b><span class="chg" data-before="和角色的区别" data-after="和项目角色的区别">和项目角色的区别</span></b><span>「<span class="chg" data-before="角色" data-after="项目角色">项目角色</span>」是项目内的角色，会随项目变；「职能」是空间岗位，同一人只归一处。</span></div>
+          <div class="row"><b><span class="chg" data-before="兼岗" data-after="一人多岗">一人多岗</span></b><span>一人多岗时按空间岗位归集，不做拆分；没有设置岗位的归入「未设岗位」。</span></div>
+        </div>
+      </div>
+    </template>
+  </figure>
+
+  <!-- 06 评审团队 + 我的工作 -->
+  <figure class="frame" data-shot="06-review-mine">
+    <div class="frame-head"><span class="no">6</span><h2>评审团队 · 我的工作</h2><span class="tagline">本质是职能桶 → 职能</span></div>
+    <div class="frame-desc">评审团队的筛选项是开发 / 测试 / 产品 / 设计 / 负责人，本质是 <b>职能</b>；「我的工作」的「按角色排序」同样改为「按职能排序」。</div>
+    <div class="pair">
+      <div class="pane before"><div class="pane-bar"><span class="dot"></span>统一前</div><div class="mock"></div></div>
+      <div class="pane after"><div class="pane-bar"><span class="dot"></span>统一后</div><div class="mock"></div></div>
+    </div>
+    <template class="tpl">
+      <div class="mini-topbar"><span class="brand"><span class="brand-mark">沙</span>沙漏</span><span class="ws-pill"><i></i>沙漏研发</span><span class="spacer"></span><span class="crumb">洞察 · <b>评审团队</b> / 我的工作</span></div>
+      <div class="panel">
+        <div class="ptoolbar">
+          <select><option>第 48 周（11-24 ~ 11-30）</option></select>
+          <select><option>全部项目</option></select>
+          <label class="flabel"><span class="chg" data-before="角色" data-after="职能">职能</span><select><option selected>测试</option><option>全部职能</option><option>开发</option><option>产品</option><option>设计</option><option>负责人</option></select></label>
+          <span class="spacer"></span>
+          <button class="btn sm">导出</button>
+        </div>
+        <table>
+          <colgroup><col style="width:18%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:16%"><col style="width:24%"></colgroup>
+          <thead><tr><th>成员</th><th>新增</th><th>完成</th><th>在手</th><th>工时</th><th>负载</th></tr></thead>
+          <tbody>
+            <tr><td><b>林晓</b> <span class="tag tag-ghost">测试</span></td><td>6</td><td>5</td><td>3</td><td>28h</td><td>34%</td></tr>
+            <tr><td><b>周宁</b> <span class="tag tag-ghost">测试</span></td><td>4</td><td>4</td><td>2</td><td>22h</td><td>61%</td></tr>
+            <tr><td><b>陈可</b> <span class="tag tag-ghost">产品</span></td><td>2</td><td>2</td><td>1</td><td>12h</td><td>18%</td></tr>
+          </tbody>
+        </table>
+        <div class="note" style="display:flex;align-items:center;gap:8px">
+          <b style="color:var(--text-2)">我的工作摘要</b>
+          <span>12 项待处理 · 正在汇总逾期、今天到期与阻塞。</span>
+          <span class="spacer"></span>
+          <span class="tag tag-ghost"><span class="chg" data-before="按角色排序" data-after="按职能排序">按职能排序</span></span>
+        </div>
+        <div class="scope">评审团队表尾：<span class="chg" data-before="按角色过滤" data-after="按职能过滤">按职能过滤</span>（容量仍按全团队计算，不汇总负载）</div>
+      </div>
+      <div class="toastbox">
+        <div class="toast"><span class="ic ok">✓</span><span>活动日志：调整成员 <span class="chg" data-before="角色" data-after="空间角色">空间角色</span>「管理员」</span></div>
+        <div class="toast"><span class="ic warn">!</span><span><span class="chg" data-before="当前角色无权查看该数据" data-after="当前账号无权查看该数据">当前账号无权查看该数据</span></span></div>
+        <div class="toast"><span class="ic warn">!</span><span>所选成员中没有可设置项目角色的「成员」<span class="chg" data-before="角色" data-after="空间角色">空间角色</span></span></div>
+        <div class="toast"><span class="ic ok">✓</span><span>已在「核心支付」为 2 人设置项目主角色：测试负责人</span></div>
+      </div>
+    </template>
+  </figure>
+
+  <div class="sub" style="text-align:center;margin-top:6px">待定项：筛选下拉首项是否也由「全部角色 / 未设角色」改为「全部项目角色 / 未设岗位」；本原型仅把空值统一为「未设岗位」，首项暂保持简短。</div>
+</div>
+
+<script>
+(function(){
+  var only = new URLSearchParams(location.search).get("only");
+  document.querySelectorAll("[data-shot]").forEach(function(frame){
+    if (only && frame.getAttribute("data-shot") !== only) frame.style.display = "none";
+  });
+  document.querySelectorAll(".frame").forEach(function(frame){
+    var tpl = frame.querySelector("template.tpl");
+    if (!tpl) return;
+    var markup = tpl.innerHTML;
+    var panes = frame.querySelectorAll(".pane");
+    if (panes.length < 2) return;
+    var before = panes[0].querySelector(".mock");
+    var after = panes[1].querySelector(".mock");
+    before.innerHTML = markup;
+    after.innerHTML = markup;
+    before.querySelectorAll(".chg,.chgopt").forEach(function(el){
+      var v = el.getAttribute("data-before");
+      if (v != null) el.textContent = v;
+    });
+    after.querySelectorAll(".chg,.chgopt").forEach(function(el){
+      var v = el.getAttribute("data-after");
+      if (v != null) el.textContent = v;
+    });
+  });
+})();
+</script>
+</body>
+</html>
