@@ -72,6 +72,31 @@ function localePack(){
   return zh;
 }
 
+/** 执行 Univer UI 命令（查找替换面板由插件注册，不对外暴露 facade 方法） */
+export function runUniverCommand(univer, id){
+  try{
+    var U = window.UniverCore;
+    var injector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
+    var commands = injector && U.ICommandService ? injector.get(U.ICommandService) : null;
+    if(!commands) return false;
+    Promise.resolve(commands.executeCommand(id)).catch(function(){ /* 插件未激活 */ });
+    return true;
+  }catch(ex){
+    return false;
+  }
+}
+
+/** 原生查找面板按「当前激活单元」定位，调用前把焦点送回画布 */
+export function focusUniverCanvas(host){
+  try{
+    /* Univer 的渲染画布是 host 内的首个 canvas；1.3.0 没有稳定的类名 */
+    var el = host.querySelector("canvas") || host.querySelector('[data-u-comp="workbench-layout"]');
+    if(el && typeof el.focus === "function") el.focus({ preventScroll: true });
+  }catch(ex){
+    /* 版本差异时忽略 */
+  }
+}
+
 /**
  * 在 container 内挂载一个 Univer 文档视图。
  * opts: { container, snapshot, html, readOnly, title, onDirty }
@@ -84,7 +109,9 @@ export async function openDocView(opts){
   var U = window.UniverCore;
   var container = opts.container;
   if(!container) throw new Error("缺少文档容器");
-  var hostId = container.id || ("univerDocHost" + (++hostSeq));
+  /* 必须用独立 id：若复用容器自身 id，Univer 的 getElementById 会命中外层容器，
+     直接把外层 innerHTML 清空，内层 .univer-doc-host 包装（含只读类）会被销毁 */
+  var hostId = "univerDocHost" + (++hostSeq);
   container.innerHTML = '<div class="univer-doc-host' + (opts.readOnly ? " univer-doc-readonly" : "") + '"></div>';
   var host = container.firstChild;
   host.id = hostId;
@@ -140,7 +167,37 @@ export async function openDocView(opts){
       return on ? doc.setReadOnly() : doc.setEditable();
     },
     scrollToIndex: function(index){
-      try{ doc.setSelection(index); }catch(e){ /* 版本差异时忽略跳转 */ }
+      /* setSelection(start, end)：只传一个参数时 endOffset 为 undefined，折叠选区不成立 */
+      try{ doc.setSelection(index, index); }catch(e){ /* 版本差异时忽略跳转 */ }
+    },
+    /* 查找替换：1.3.0 文档没有内置查找，按段落 findAllText 取绝对偏移，setSelection 滚动定位 */
+    findHits: function(query){
+      var hits = [];
+      var q = String(query || "");
+      if(!q) return hits;
+      try{
+        doc.getParagraphs().forEach(function(p){
+          (p.findAllText(q, { matchCase: false }) || []).forEach(function(range){
+            var rg = range.getRange();
+            hits.push({ start: rg.startOffset, end: rg.endOffset, range: range });
+          });
+        });
+      }catch(ex){ /* 版本差异时按无结果处理 */ }
+      return hits;
+    },
+    selectHit: function(hit){
+      try{ doc.setSelection(hit.start, hit.end); }catch(ex){ /* 忽略定位失败 */ }
+    },
+    replaceHit: function(hit, text){
+      try{ hit.range.setText(String(text == null ? "" : text)); }catch(ex){ /* 忽略 */ }
+    },
+    /* 从后往前替换：前面命中的偏移不受后段长度变化影响 */
+    replaceAllHits: function(hits, text){
+      var n = 0;
+      for(var i = hits.length - 1; i >= 0; i--){
+        try{ hits[i].range.setText(String(text == null ? "" : text)); n++; }catch(ex){ /* 单条失败跳过 */ }
+      }
+      return n;
     },
     dispose: function(){
       if(disposed) return;

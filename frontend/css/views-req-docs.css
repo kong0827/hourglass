@@ -769,6 +769,9 @@ mark.rrd-hit.on{background:var(--warning);color:#fff;}
 .req-find{position:sticky;top:0;z-index:20;margin:0 0 10px;}
 .req-find input.req-find-repl{flex:0 1 160px;border-bottom:1px dashed var(--border);}
 .req-find .btn{flex:0 0 auto;height:24px;padding:0 8px;font-size:12px;}
+/* 只读文档只能查找：替换框与按钮一并置灰，避免看起来能改 */
+.req-find input.req-find-repl:disabled{opacity:.45;cursor:not-allowed;}
+.req-find .btn:disabled{opacity:.45;cursor:not-allowed;}
 mark.req-hit{background:var(--warning-border);color:inherit;border-radius:2px;}
 mark.req-hit.on{background:var(--warning);color:#fff;}
 /* 引用文档选择器：结果列表复用 req-expand-doc 行样式，限定高度滚动 */

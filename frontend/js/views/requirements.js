@@ -96,6 +96,14 @@ function applyReqDocReadOnly(on){
   /* 代码块只对富文本有意义；Markdown 直接写围栏，表格 / 在线文档没有 pre */
   var codeBtn = $("reqDocCodeBtn");
   if(codeBtn) codeBtn.style.display = (on || editingMeta.format !== "html") ? "none" : "";
+  /* 站内引用要写入 data-hg-ref / hgdoc://，只有富文本与 Markdown 通道支持 */
+  var refBtn = $("reqDocRefBtn");
+  if(refBtn){
+    var refOk = editingMeta.format === "html" || editingMeta.format === "markdown";
+    refBtn.style.display = (on || !refOk) ? "none" : "";
+    refBtn.title = refOk ? "在正文中引用另一篇文档，保存后双方出现「引用 / 被引用」"
+      : "在线文档与表格暂不支持插入站内引用";
+  }
   if(on){ hideReqCodeChip(); closeReqCodeMenu(); }
   ["reqDocType", "reqDocParent"].forEach(function(id){
     var el = $(id);
@@ -2568,14 +2576,12 @@ function closeRrdFind(){
   rrdFindIdx = -1;
   rrdUpdateFindCount();
 }
-/* ---------- 编辑页查找替换：富文本走 mark 高亮，Markdown 走选区；表格 / Univer 暂不支持 ---------- */
-var reqFindHits = [];   /* 富文本：mark 元素数组；Markdown：{start,end} 区间数组 */
+/* ---------- 编辑页查找替换：Markdown / 富文本 / 在线文档用下方查找条；表格走 Univer 原生面板 ---------- */
+var reqFindHits = [];   /* 富文本：mark 元素；Markdown：{start,end} 区间；在线文档：{start,end,range} */
 var reqFindIdx = -1;
 var reqFindQuery = "";
 var reqFindInMd = false;
-function reqFindSupported(){
-  return isMarkdownDoc() || (!isUniverDoc() && !isSheetDoc());
-}
+var reqFindInUniver = false;
 function reqFindRichRoot(){
   return document.querySelector("#reqDocEditPage .sun-editor-editable");
 }
@@ -2593,8 +2599,8 @@ function reqFindUnwrap(){
   reqFindHits = [];
 }
 function reqFindClearMarks(){
-  if(!reqFindInMd) reqFindUnwrap();
-  else reqFindHits = [];
+  if(reqFindInMd || reqFindInUniver) reqFindHits = [];
+  else reqFindUnwrap();
 }
 /* 替换后统一走：脏标记 + 草稿备份 + 预览，并向编辑器派发 input 让 SunEditor 感知 */
 function reqFindAfterEdit(){
@@ -2613,11 +2619,18 @@ function reqRunFind(query){
   reqFindIdx = -1;
   if(!reqFindQuery) { reqFindUpdateCnt(); return; }
   reqFindInMd = isMarkdownDoc();
+  reqFindInUniver = isUniverDoc();
   if(reqFindInMd) reqFindRunMd();
+  else if(reqFindInUniver) reqFindRunUniver();
   else reqFindRunRich();
   reqFindIdx = reqFindHits.length ? 0 : -1;
   reqFindUpdateCnt();
   reqFindFocusHit();
+}
+function reqFindRunUniver(){
+  var view = reqUniverView;
+  if(!view || typeof view.findHits !== "function") return;
+  reqFindHits = view.findHits(reqFindQuery) || [];
 }
 function reqFindRunRich(){
   var root = reqFindRichRoot();
@@ -2672,6 +2685,8 @@ function reqFindFocusHit(){
     var row = ta.value.slice(0, h.start).split("\n").length;
     var lh = parseFloat(window.getComputedStyle(ta).lineHeight) || 22;
     ta.scrollTop = Math.max(0, (row - 3) * lh);
+  }else if(reqFindInUniver){
+    if(reqUniverView && typeof reqUniverView.selectHit === "function") reqUniverView.selectHit(reqFindHits[reqFindIdx]);
   }else{
     reqFindHits.forEach(function(m, i){ m.classList.toggle("on", i === reqFindIdx); });
     try{ reqFindHits[reqFindIdx].scrollIntoView({ block: "center", behavior: "auto" }); }catch(e){ /* 忽略 */ }
@@ -2690,12 +2705,22 @@ function reqStepFind(delta){
   reqFindFocusHit();
 }
 function reqReplaceHit(){
+  if(reqDocReadOnly) return;
   if(reqFindIdx < 0 || !reqFindHits.length) return;
   var repl = ($("reqFindRepl") || {}).value || "";
+  if(reqFindInUniver){
+    /* 用户可能先在正文里改过字：替换前重扫，避免用旧偏移改到错位内容 */
+    reqFindRunUniver();
+    if(!reqFindHits.length){ reqFindIdx = -1; reqFindUpdateCnt(); return; }
+    if(reqFindIdx >= reqFindHits.length) reqFindIdx = reqFindHits.length - 1;
+  }
   if(reqFindInMd){
     var ta = reqFindMdTa(), h = reqFindHits[reqFindIdx];
     if(!ta || !h) return;
     ta.value = ta.value.slice(0, h.start) + repl + ta.value.slice(h.end);
+  }else if(reqFindInUniver){
+    if(!reqUniverView || typeof reqUniverView.replaceHit !== "function") return;
+    reqUniverView.replaceHit(reqFindHits[reqFindIdx], repl);
   }else{
     var m = reqFindHits[reqFindIdx];
     if(!m || !m.parentNode) return;
@@ -2712,8 +2737,9 @@ function reqReplaceHit(){
   reqFindFocusHit();
 }
 function reqReplaceAll(){
-  if(!reqFindQuery) return;
-  if(!reqFindHits.length) reqRunFind(reqFindQuery);
+  if(reqDocReadOnly || !reqFindQuery) return;
+  if(reqFindInUniver) reqFindRunUniver();
+  else if(!reqFindHits.length) reqRunFind(reqFindQuery);
   if(!reqFindHits.length) return;
   var repl = ($("reqFindRepl") || {}).value || "";
   var n = reqFindHits.length, i;
@@ -2729,6 +2755,13 @@ function reqReplaceAll(){
     }
     ta.value = out + v.slice(last);
     reqFindHits = [];
+  }else if(reqFindInUniver){
+    n = 0;
+    if(reqUniverView && typeof reqUniverView.replaceAllHits === "function"){
+      n = reqUniverView.replaceAllHits(reqFindHits, repl) || 0;
+    }
+    reqFindHits = [];
+    if(!n){ reqFindIdx = -1; reqFindUpdateCnt(); return; }
   }else{
     for(i = 0; i < reqFindHits.length; i++){
       var m = reqFindHits[i];
@@ -2742,9 +2775,16 @@ function reqReplaceAll(){
   reqFindAfterEdit();
   reqFindUpdateCnt(n);
 }
+/* 表格：交给 Univer 原生查找面板（文档 1.3.0 插件没有文档查找，在线文档仍用下方查找条） */
+function openReqDocNativeFind(){
+  return !!(isSheetDoc() && reqSheetView && typeof reqSheetView.openFind === "function" && reqSheetView.openFind());
+}
 function openReqFind(){
   if(!isReqDocEditorOpen()) return;
-  if(!reqFindSupported()){ toast("表格 / Univer 文档暂不支持查找替换", "warn"); return; }
+  if(isSheetDoc()){
+    if(!openReqDocNativeFind()) toast("查找面板尚未就绪，请稍后再试", "warn");
+    return;
+  }
   var bar = $("reqFindBar");
   if(!bar) return;
   bar.hidden = false;
@@ -2754,6 +2794,9 @@ function openReqFind(){
     var b = bar.querySelector('[data-req-find="' + act + '"]');
     if(b) b.disabled = ro;
   });
+  /* 只读连替换输入框一起禁掉：按钮虽禁用，回车仍会走替换逻辑 */
+  var fr = $("reqFindRepl");
+  if(fr){ fr.disabled = ro; if(ro) fr.value = ""; }
   var input = $("reqFindInput");
   if(!input) return;
   /* 带上编辑器当前选区，省一次输入 */
@@ -2779,6 +2822,7 @@ function closeReqFind(){
   var bar = $("reqFindBar");
   if(bar) bar.hidden = true;
   reqFindInMd = isMarkdownDoc();
+  reqFindInUniver = isUniverDoc();
   reqFindClearMarks();
   reqFindQuery = "";
   reqFindIdx = -1;
@@ -2939,7 +2983,7 @@ function ensureReqRefPicker(){
   dlg.setAttribute("aria-labelledby", "dlgReqRefPickTitle");
   dlg.innerHTML = '<div class="sheet">'
     + '<h3 class="reqdoc-dlg-title" id="dlgReqRefPickTitle">引用文档</h3>'
-    + '<p class="reqdoc-dlg-msg">选择要引用的文档，插入为站内链接；保存后双方分别出现在「引用 / 被引用」列表里。表格与 Univer 格式暂不支持插入引用。</p>'
+    + '<p class="reqdoc-dlg-msg">选择要引用的文档，插入为站内链接；保存后双方分别出现在「引用 / 被引用」列表里。</p>'
     + '<div class="reqdoc-dlg-form">'
     + '<label class="reqdoc-dlg-field"><span>搜索文档</span>'
     + '<input id="reqRefPickQuery" type="search" placeholder="按标题搜索；留空列出全部可见文档" autocomplete="off" /></label>'
@@ -3002,7 +3046,10 @@ function insertReqDocRef(id, title){
 }
 function openReqRefPicker(){
   if(!editingDocId) return;
-  if(isUniverDoc() || isSheetDoc()){ toast("表格与 Univer 格式暂不支持插入引用", "warn"); return; }
+  if(isUniverDoc() || isSheetDoc()){
+    toast("在线文档与表格暂不支持插入站内引用；表格可用自带超链接", "warn");
+    return;
+  }
   ensureReqRefPicker();
   UI.openModal($("dlgReqRefPick"), "#reqRefPickQuery");
   var input = $("reqRefPickQuery");
@@ -10277,6 +10324,18 @@ function populateReqDocSelect(keep){
     if(!t || !t.closest || !t.closest("#reqDocEditPage")) return;
     e.preventDefault();
     openReqFind();
+  });
+
+  /* Ctrl/Cmd+K：插入站内引用（仅富文本 / Markdown；表格自带超链接，在线文档无链接能力） */
+  document.addEventListener("keydown", function(e){
+    if(!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if(String(e.key).toLowerCase() !== "k") return;
+    if(activeView !== "requirements" || !isReqDocEditorOpen()) return;
+    if(isUniverDoc() || isSheetDoc()) return;
+    var t = e.target;
+    if(!t || !t.closest || !t.closest("#reqDocEditPage")) return;
+    e.preventDefault();
+    openReqRefPicker();
   });
 
   /* Ctrl/Cmd+F：阅读页走文档内查找，不弹浏览器原生查找条 */

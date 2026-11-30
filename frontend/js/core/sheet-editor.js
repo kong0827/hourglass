@@ -3,6 +3,7 @@
 import { API } from "./api.js";
 import { esc } from "./ui.js";
 import { createSheetMention } from "./sheet-mention.js";
+import { runUniverCommand, focusUniverCanvas } from "./doc-editor.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 
@@ -262,6 +263,14 @@ export async function openSheetView(opts){
     throw ex;
   }
 
+  /* 表格查找替换 provider 挂在插件的 onSteady，要等约 3 秒才注册；
+     提前取一次控制器，让打开表格后立刻能 Ctrl+F（控制器本身幂等） */
+  try{
+    var findCtl = window.UniverSheetsFindReplace && window.UniverSheetsFindReplace.SheetsFindReplaceController;
+    var injector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
+    if(findCtl && injector) injector.get(findCtl);
+  }catch(e){ /* 版本差异时退回插件自带的 onSteady 注册 */ }
+
   var dirtySub = null;
   if(!opts.readOnly && typeof opts.onDirty === "function" && typeof univer.onCommandExecuted === "function"){
     dirtySub = univer.onCommandExecuted(function(command){
@@ -325,6 +334,8 @@ export async function openSheetView(opts){
       host.classList.toggle("univer-sheet-readonly", !!on);
       return setWorkbookMode(wb, !!on);
     },
+    /* 查找替换：用 Univer 原生面板，范围覆盖当前工作表 / 整个工作簿 */
+    openFind: function(){ focusUniverCanvas(host); return runUniverCommand(univer, "ui.operation.open-find-dialog"); },
     dispose: function(){
       if(disposed) return;
       disposed = true;
