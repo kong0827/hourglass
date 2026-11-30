@@ -24,6 +24,8 @@ public class Requirement {
     private String status;
     /** 发布检查策略（sql/89）：strict / standard / loose */
     private String releaseCheckPolicy;
+    /** 启用用例评审（sql/157）：1=启用，0=关闭（默认） */
+    private Integer caseReviewEnabled;
     /** 项目负责人（sql/50，app_user.id） */
     private String ownerUserId;
     private LocalDate plannedStart;

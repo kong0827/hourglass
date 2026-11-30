@@ -11,6 +11,7 @@ import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunStepResult;
 import com.hourglass.dto.CaseRunView;
 import com.hourglass.dto.CaseStatsView;
+import com.hourglass.dto.CaseEffectivenessView;
 import com.hourglass.dto.CaseRunStatsView;
 import com.hourglass.dto.EntityTimelineItem;
 import com.hourglass.dto.TaskSaveRequest;
@@ -98,6 +99,8 @@ public class TestCaseService {
     private TaskPublicationService publications;
     /** 用例新增 / 改需求 / 删除 / 执行都会改变需求完成判定 */
     private final DemandCompletionService demandCompletion;
+    /** 讨论随用例走：删除用例/项目时一并清理评论 */
+    private final com.hourglass.mapper.CaseCommentMapper caseCommentMapper;
 
     public TestCaseService(TestCaseMapper caseMapper, TestCaseRunMapper runMapper,
                            TaskCommandService taskCommandService, ProjectAccessService projectAccess,
@@ -111,7 +114,8 @@ public class TestCaseService {
                            WorkspaceMemberMapper memberMapper,
                            TestModuleService moduleService,
                            com.hourglass.mapper.CaseSetMapper setMapper,
-                           DemandCompletionService demandCompletion) {
+                           DemandCompletionService demandCompletion,
+                           com.hourglass.mapper.CaseCommentMapper caseCommentMapper) {
         this.caseMapper = caseMapper;
         this.runMapper = runMapper;
         this.taskCommandService = taskCommandService;
@@ -131,6 +135,7 @@ public class TestCaseService {
         this.moduleService = moduleService;
         this.setMapper = setMapper;
         this.demandCompletion = demandCompletion;
+        this.caseCommentMapper = caseCommentMapper;
     }
 
     /* ---------- 查询 ---------- */
@@ -142,6 +147,8 @@ public class TestCaseService {
         for (TestCaseView v : rows) {
             v.setSteps(parseSteps(v.getStepsJson()));
             v.setStepsJson(null);
+            v.setTags(parseTags(v.getTagsJson()));
+            v.setTagsJson(null);
         }
         attachTaskLinks(workspaceId, rows);
         return rows;
@@ -160,6 +167,8 @@ public class TestCaseService {
         for (TestCaseView v : rows) {
             v.setSteps(parseSteps(v.getStepsJson()));
             v.setStepsJson(null);
+            v.setTags(parseTags(v.getTagsJson()));
+            v.setTagsJson(null);
         }
         attachTaskLinks(workspaceId, rows);
 
@@ -650,6 +659,31 @@ public class TestCaseService {
         return s;
     }
 
+    /** 用例有效性：在概览之上补转缺陷与陈旧用例，判断用例是否真的在发现问题 */
+    public CaseEffectivenessView effectiveness(String workspaceId, String userId, String reqId) {
+        String rid = ensureProject(workspaceId, reqId);
+        /* stats() 已做可见性校验，这里不再重复 */
+        CaseStatsView s = stats(workspaceId, userId, rid);
+        CaseEffectivenessView v = new CaseEffectivenessView();
+        v.setTotal(s.getTotal());
+        v.setPassed(s.getPassed());
+        v.setFailed(s.getFailed());
+        v.setBlocked(s.getBlocked());
+        v.setSkipped(s.getSkipped());
+        v.setUntested(s.getUntested());
+        v.setExecuted(s.getTotal() - s.getUntested());
+        java.util.Map<String, Object> row = caseMapper.selectEffectiveness(workspaceId, rid);
+        v.setBugRuns(intOf(row, "bug_runs"));
+        v.setCaseWithBug(intOf(row, "case_with_bug"));
+        v.setStale(intOf(row, "stale"));
+        return v;
+    }
+
+    private static int intOf(java.util.Map<String, Object> row, String key) {
+        Object val = row == null ? null : row.get(key);
+        return val instanceof Number ? ((Number) val).intValue() : 0;
+    }
+
     /** 执行流水聚合：按执行人 / 环境 / 轮次的结果分布与通过率（口径同概览，跳过不计入分母） */
     public CaseRunStatsView runStats(String workspaceId, String userId, String reqId) {
         String rid = ensureProject(workspaceId, reqId);
@@ -846,11 +880,56 @@ public class TestCaseService {
         c.setCreatedBy(CurrentUser.get().getDisplayName());
         c.setCreatedByUserId(userId);
         apply(c, reqId, req);
+        c.setReviewStatus(reviewEnabled(reqId) ? "draft" : "none");
         assertDemandNotDone(workspaceId, c.getDemandId());
         insertWithNo(c);
         syncTaskLinks(userId, c, req.getTaskIds());
         auditService.recordCurrent(workspaceId, "test_case_create", "test_case", c.getId(), c.getTitle(), true,
                 "新建测试用例「" + caseNoText(c) + " " + c.getTitle() + "」", null);
+        demandCompletion.refreshCompletion(workspaceId, c.getDemandId());
+        return caseMapper.selectById(c.getId());
+    }
+
+    /**
+     * 复制用例：带上类型/阶段/标签/步骤/前置/测试数据与工作项关联，
+     * 不带执行结果与转出缺陷；标题加「（副本）」并重取编号。
+     */
+    @Transactional
+    public TestCase copy(String userId, String workspaceId, String id) {
+        TestCase src = get(workspaceId, id);
+        projectAccess.assertCapability(workspaceId, userId, src.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
+        TestCase c = new TestCase();
+        c.setId(Ids.gen("C"));
+        c.setWorkspaceId(workspaceId);
+        c.setCreatedBy(CurrentUser.get().getDisplayName());
+        c.setCreatedByUserId(userId);
+        c.setReqId(src.getReqId());
+        c.setDemandId(src.getDemandId());
+        c.setTitle(Texts.cut(src.getTitle() + "（副本）", 100));
+        c.setPrecondition(src.getPrecondition());
+        c.setTestData(src.getTestData());
+        c.setModuleId(src.getModuleId());
+        c.setModule(src.getModule());
+        c.setPriority(src.getPriority());
+        c.setCaseType(src.getCaseType());
+        c.setStage(src.getStage());
+        c.setTags(src.getTags());
+        c.setSteps(src.getSteps());
+        c.setReviewStatus(reviewEnabled(src.getReqId()) ? "draft" : "none");
+        insertWithNo(c);
+        List<String> taskIds = new ArrayList<String>();
+        for (com.hourglass.dto.CaseTaskLink link
+                : caseTaskMapper.selectByCaseIds(workspaceId, java.util.Collections.singletonList(id))) {
+            if (link.getTaskId() != null) {
+                taskIds.add(link.getTaskId());
+            }
+        }
+        if (!taskIds.isEmpty()) {
+            syncTaskLinks(userId, c, taskIds);
+        }
+        auditService.recordCurrent(workspaceId, "test_case_copy", "test_case", c.getId(), c.getTitle(), true,
+                "复制测试用例「" + caseNoText(src) + " " + src.getTitle() + "」为「" + caseNoText(c)
+                        + " " + c.getTitle() + "」", null);
         demandCompletion.refreshCompletion(workspaceId, c.getDemandId());
         return caseMapper.selectById(c.getId());
     }
@@ -866,6 +945,7 @@ public class TestCaseService {
     public Map<String, Object> samplePack(String userId, String workspaceId, String reqId) {
         projectAccess.assertCapability(workspaceId, userId, reqId, AccessPolicyService.CAP_MANAGE_CASE);
         ensureProject(workspaceId, reqId);
+        boolean reviewOn = reviewEnabled(reqId);
         /* 一项目一个示例包：重复载入只会制造数据垃圾，提示先删旧的 */
         for (CaseSet existing : setMapper.selectByReqAll(workspaceId, reqId)) {
             if (existing.getPack() != null && existing.getPack() == 1) {
@@ -880,6 +960,7 @@ public class TestCaseService {
             c.setCreatedBy(CurrentUser.get().getDisplayName());
             c.setCreatedByUserId(userId);
             apply(c, reqId, def);
+            c.setReviewStatus(reviewOn ? "draft" : "none");
             insertWithNo(c);
             caseIds.add(c.getId());
         }
@@ -1077,6 +1158,10 @@ public class TestCaseService {
         } else {
             caseMapper.update(c);
         }
+        /* 评审开启时，内容变更需要重新走评审：已通过/待评审/已驳回都退回草稿（不改表时无副作用） */
+        if (reviewEnabled(reqId)) {
+            caseMapper.resetReviewDraft(workspaceId, id);
+        }
         /* taskIds=null 表示旧客户端没带该字段：保持原关联；主需求换了则必须重算，避免跨需求残留 */
         if (req.getTaskIds() != null || demandChanged) {
             syncTaskLinks(userId, c, req.getTaskIds() == null
@@ -1226,6 +1311,7 @@ public class TestCaseService {
         planCaseMapper.deleteByCase(id);
         caseTaskMapper.deleteByCase(id);
         setMapper.deleteItemsByCase(id);
+        caseCommentMapper.deleteByCase(workspaceId, id);
         caseMapper.delete(workspaceId, id);
         attachmentService.deleteOrphanCaseRunAttachments(workspaceId);
         auditService.recordCurrent(workspaceId, "test_case_delete", "test_case", id, c.getTitle(), true,
@@ -1652,6 +1738,7 @@ public class TestCaseService {
         }
         TestCaseView v = rows.get(0);
         v.setSteps(parseSteps(v.getStepsJson()));
+        v.setTags(parseTags(v.getTagsJson()));
         return v;
     }
 
@@ -1674,6 +1761,8 @@ public class TestCaseService {
         tReq.setItemType("bug");
         tReq.setSeverity(req.getSeverity());
         tReq.setEnvironment(Texts.trimToNull(req.getEnvironment()));
+        /* 发现版本随缺陷一起落库：校验（必须属于任务所属项目）由缺陷字段统一处理 */
+        tReq.setFoundVersionId(Texts.trimToNull(req.getFoundVersionId()));
         tReq.setReqId(c.getReqId());
         /* 用例关联了需求时，缺陷任务沿用该关联，保持追溯链一致 */
         tReq.setDemandId(c.getDemandId());
@@ -1718,6 +1807,7 @@ public class TestCaseService {
         if (count > 0) {
             runMapper.deleteByReq(workspaceId, reqId);
             caseTaskMapper.deleteByReq(workspaceId, reqId);
+            caseCommentMapper.deleteByReq(workspaceId, reqId);
             caseMapper.deleteByReq(workspaceId, reqId);
             attachmentService.deleteOrphanCaseRunAttachments(workspaceId);
         }
@@ -2280,6 +2370,9 @@ public class TestCaseService {
         c.setModuleId(node == null ? null : node.getId());
         c.setModule(node == null ? null : node.getName());
         c.setPriority(Texts.trimToNull(req.getPriority()));
+        c.setCaseType(Texts.trimToNull(req.getCaseType()));
+        c.setStage(Texts.trimToNull(req.getStage()));
+        c.setTags(serializeTags(req.getTags()));
         c.setSteps(serializeSteps(req.getSteps()));
     }
 
@@ -2324,6 +2417,15 @@ public class TestCaseService {
         return reqId;
     }
 
+    /** 项目是否开启用例评审：按需读取 requirement.case_review_enabled（缺省视为关闭） */
+    private boolean reviewEnabled(String reqId) {
+        if (reqId == null) {
+            return false;
+        }
+        Requirement r = reqMapper.selectById(reqId);
+        return r != null && Integer.valueOf(1).equals(r.getCaseReviewEnabled());
+    }
+
     /** 步骤清洗：去掉空行；操作内容必填；序号在保存时重排 */
     private String serializeSteps(List<TestCaseSaveRequest.StepItem> items) {
         List<Map<String, String>> rows = new ArrayList<Map<String, String>>();
@@ -2353,6 +2455,49 @@ public class TestCaseService {
             return JSON.writeValueAsString(rows);
         } catch (Exception e) {
             throw AppException.badRequest("步骤内容无法保存");
+        }
+    }
+
+    /** 标签清洗：去空、去重（保序）、单个 ≤16 字、最多 8 个；空则存 null。 */
+    private String serializeTags(List<String> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return null;
+        }
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<String>();
+        for (String t : raw) {
+            String s = Texts.trimToNull(t);
+            if (s == null) {
+                continue;
+            }
+            if (s.length() > 16) {
+                s = s.substring(0, 16);
+            }
+            out.add(s);
+            if (out.size() >= 8) {
+                break;
+            }
+        }
+        if (out.isEmpty()) {
+            return null;
+        }
+        try {
+            return JSON.writeValueAsString(new ArrayList<String>(out));
+        } catch (Exception e) {
+            throw AppException.badRequest("标签内容无法保存");
+        }
+    }
+
+    /** 标签 JSON → 数组；解析失败按空数组处理，不阻断列表展示。 */
+    private List<String> parseTags(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return new ArrayList<String>();
+        }
+        try {
+            return JSON.readValue(raw, new TypeReference<List<String>>() {
+            });
+        } catch (Exception e) {
+            log.warn("用例标签 JSON 解析失败，已忽略");
+            return new ArrayList<String>();
         }
     }
 

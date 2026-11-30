@@ -22,6 +22,7 @@ var NOTIFY_ICON = {
   demand_watch: "eye",
   test_plan_assigned: "check",
   version_test_submission: "check",
+  case_review: "check",
   doc_changed: "projects",
   branch_status: "branch",
   version_released: "tag",
@@ -196,7 +197,7 @@ var MSG_TYPE_META = [
   { key:"doc", label:"文档", types:["doc_changed"] },
   { key:"version", label:"发布", types:["version_released","version_deleted","branch_status","release_prep","release_watch"] },
   { key:"demand", label:"需求", types:["demand_status","demand_watch"] },
-  { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission"] },
+  { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission","case_review"] },
   { key:"report", label:"报告", types:["weekly_report","version_report"] },
   { key:"comment", label:"评论", types:["task_comment","task_mention"] },
   { key:"member", label:"成员与角色", types:["project_access","member_role","member_removed"] }
@@ -621,6 +622,7 @@ var NOTIFY_CHAR = {
   release_prep:"备", release_watch:"关",
   weekly_report:"报", version_report:"报",
   version_test_submission:"测",
+  case_review:"评",
   project_access:"权", member_role:"人", member_removed:"人"
 };
 function notifyChar(type){
@@ -861,6 +863,14 @@ function routeNotificationLink(kind, refId, type){
     });
   }
   if(kind === "demand"){ go("demands", function(m){ m.openDemandDetailById(refId); }); return true; }
+  if(kind === "case"){
+    /* 通知只带用例 ID：先读用例换出所属项目，再落到用例抽屉的「评论」页签 */
+    API.get("/api/test-cases/" + encodeURIComponent(refId)).then(function(c){
+      if(!c || !c.reqId){ toast("用例缺少所属项目，无法定位", "warn"); return; }
+      return go("testcases", function(m){ m.openCaseInProject(c.reqId, c.id || refId, "comments"); });
+    }).catch(function(ex){ toast(ex.message || "无法打开用例，请稍后重试", "warn"); });
+    return true;
+  }
   if(kind === "doc"){ go("requirements", function(m){ m.openReqDocAndJump(refId); }); return true; }
   if(kind === "branch"){ go("branches", function(m){ if(m.openBranchById) m.openBranchById(refId); }); return true; }
   if(kind === "version"){

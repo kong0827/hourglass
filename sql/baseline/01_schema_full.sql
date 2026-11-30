@@ -1,8 +1,8 @@
 -- ============================================================================
 -- sql/baseline/01_schema_full.sql · 沙漏 Hourglass 完整基线 DDL（MySQL 8，utf8mb4）
--- Updated 2026-11-30: full schema after migrations 01-147 (109 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列）。
+-- Updated 2026-11-30: full schema after migrations 01-157 (113 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144/152/153 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表、152 新增文档分享访问明细表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列、152 文档分享密码/水印/次数列、153 用例类型/适用阶段/标签列；154 新增用例评论表；155 新增附件正文索引表、156 新增文档章节索引表、157 新增用例评审列（不改表数））。
 --
--- 完整结构与 sql/01-70、71-89 增量链等效（含 64 测试流程、65 计划-版本关联、66 新成员默认不参与、68 成员公司与项目角色标注、69 成员职能与标签选项、70 项目手动排序、71 富文本描述、74 用例编号、76 需求人工交付判定、77 测试负责人、78 版本终态、79 承诺基线、80 项目里程碑、81 交付说明、82 工作项编号、83 发布条目编号、84 需求编号、85 发布计划编号、86 快照需求编号、87 编号序列、88 用例-工作项追溯、89 发布测试检查策略、93 模块目录层级与用例集、94 文档分类树与空间级文档、95 团队共享 AI 配置、96 动态分组与指定成员可见、97 子任务排序、98 项目多仓库 Git 只读同步、99 文档可见范围、100 用例目录合并与嵌套分组、101 文档分类默认可见范围、102 工作项历史发布人工标记、103 需求池评论、104 需求关注人、105 需求已完成主状态、106 项目集与项目拆分、109 工作项终态已取消、110 评论正文放宽 2000 字、113 需求评审人、114 测试计划执行人、115 发布准备与计划关注、116 推送补充说明、117 企业微信群发送结果、118 保存视图参数放宽、119 交付说明分享补强、120 周五补记、121 轻量自动化与定时报告、123 周五补记未处理项承接、124 工作项创建人、125 文档表格格式、126 发布制品摘要选填、127 发布维护权限范围、128 文档回收站与分享复制开关、129 人工标记发布的空间可配置、130 已有列偏好补入发布态列、131 文档收藏、132 用例执行逐步结果、133 AI 用量日聚合、134 交付说明按发布计划生成、135 文档引用与反链、136 发布计划只读分享、137 本轮提测时间、140 需求业务提出日期、141 API 个人访问令牌、142 企业微信多企业免登与消息五表、145 企业微信群机器人、146 项目风险登记、147 版本提测单与收件人）；不包含历史业务数据回填。
+-- 完整结构与 sql/01-70、71-89 增量链等效（含 64 测试流程、65 计划-版本关联、66 新成员默认不参与、68 成员公司与项目角色标注、69 成员职能与标签选项、70 项目手动排序、71 富文本描述、74 用例编号、76 需求人工交付判定、77 测试负责人、78 版本终态、79 承诺基线、80 项目里程碑、81 交付说明、82 工作项编号、83 发布条目编号、84 需求编号、85 发布计划编号、86 快照需求编号、87 编号序列、88 用例-工作项追溯、89 发布测试检查策略、93 模块目录层级与用例集、94 文档分类树与空间级文档、95 团队共享 AI 配置、96 动态分组与指定成员可见、97 子任务排序、98 项目多仓库 Git 只读同步、99 文档可见范围、100 用例目录合并与嵌套分组、101 文档分类默认可见范围、102 工作项历史发布人工标记、103 需求池评论、104 需求关注人、105 需求已完成主状态、106 项目集与项目拆分、109 工作项终态已取消、110 评论正文放宽 2000 字、113 需求评审人、114 测试计划执行人、115 发布准备与计划关注、116 推送补充说明、117 企业微信群发送结果、118 保存视图参数放宽、119 交付说明分享补强、120 周五补记、121 轻量自动化与定时报告、123 周五补记未处理项承接、124 工作项创建人、125 文档表格格式、126 发布制品摘要选填、127 发布维护权限范围、128 文档回收站与分享复制开关、129 人工标记发布的空间可配置、130 已有列偏好补入发布态列、131 文档收藏、132 用例执行逐步结果、133 AI 用量日聚合、134 交付说明按发布计划生成、135 文档引用与反链、136 发布计划只读分享、137 本轮提测时间、140 需求业务提出日期、141 API 个人访问令牌、142 企业微信多企业免登与消息五表、145 企业微信群机器人、146 项目风险登记、147 版本提测单与收件人、148 版本已发布事实回填、149 缺陷关闭权限列、150 项目档位能力列、151 成员部门列、152 文档分享密码与访问明细、153 用例类型/适用阶段/标签列、154 用例评论表）；不包含历史业务数据回填。
 -- 全新部署执行本文件即可，无需再跑 sql/ 目录；已有库的日常升级仍使用 sql/ 增量脚本。
 -- 可重复执行（DROP TABLE IF EXISTS + CREATE TABLE）。
 -- ⚠ 本文件含 USE hourglass 与 DROP TABLE，只适用于目标库就是 hourglass 的全新部署。
@@ -163,6 +163,22 @@ CREATE TABLE `attachment` (
   KEY `idx_ws_target` (`workspace_id`,`target_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='任务附件';
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `attachment_text`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `attachment_text` (
+  `attachment_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '附件ID（attachment.id）',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
+  `ext` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '抽取扩展名：doc/docx/xls/xlsx/txt/md',
+  `content_text` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '抽取出的纯文本（入库前截断）',
+  `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ok' COMMENT 'ok=已索引 / empty=无文本 / failed=抽取失败',
+  `indexed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最近一次抽取时间',
+  PRIMARY KEY (`attachment_id`),
+  KEY `idx_at_ws` (`workspace_id`),
+  FULLTEXT KEY `ft_at_content` (`content_text`) /*!50100 WITH PARSER `ngram` */,
+  CONSTRAINT `fk_at_attachment` FOREIGN KEY (`attachment_id`) REFERENCES `attachment` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='附件正文索引（全局搜索用）';
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `audit_log`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -264,6 +280,23 @@ CREATE TABLE `case_set_member` (
   PRIMARY KEY (`set_id`,`user_id`),
   KEY `idx_ws_user` (`workspace_id`,`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用例集指定可见成员（visibility=members 时生效）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `case_comment`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `case_comment` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '评论ID',
+  `case_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '所属用例ID',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
+  `author_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '作者用户ID',
+  `author_name` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '作者显示名快照',
+  `content` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '评论正文',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '发表时间',
+  PRIMARY KEY (`id`),
+  KEY `idx_case` (`case_id`,`id`),
+  KEY `idx_ws` (`workspace_id`,`id`),
+  KEY `idx_ws_case` (`workspace_id`,`case_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用例评论';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `category`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -854,9 +887,32 @@ CREATE TABLE `req_doc_share` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `expires_at` datetime DEFAULT NULL COMMENT '过期时间（空=长期有效）',
   `allow_copy` tinyint(1) NOT NULL DEFAULT '1' COMMENT '1=允许复制与打印 / 0=仅在线阅读',
+  `password_hash` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '访问密码（BCrypt）；空=免密',
+  `watermark_text` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '公开页与打印水印；空=无水印',
+  `max_visits` int DEFAULT NULL COMMENT '访问次数上限；空=不限',
+  `visit_count` int NOT NULL DEFAULT '0' COMMENT '已打开次数（含密码通过）',
   PRIMARY KEY (`workspace_id`,`doc_id`),
   UNIQUE KEY `uk_token` (`token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='需求文档只读分享';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `req_doc_share_visit`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `req_doc_share_visit` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '访问记录ID',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间',
+  `doc_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '文档ID（requirement_doc.id）',
+  `share_token` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '分享令牌',
+  `action` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'view' COMMENT 'view=打开 unlock=密码通过 unlock_fail=密码错误',
+  `ip` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `user_agent` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `referer` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `domain` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_rdsv_doc` (`workspace_id`,`doc_id`,`created_at`),
+  KEY `idx_rdsv_token` (`share_token`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文档只读分享访问明细';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `doc_visibility_member`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -945,6 +1001,7 @@ CREATE TABLE `requirement` (
   `objective` varchar(400) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '项目目标（一句话，驾驶舱展示）',
   `status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'active' COMMENT '状态：active/done/hold',
   `release_check_policy` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'standard' COMMENT '发布前测试检查：strict 严格 / standard 标准 / loose 宽松',
+  `case_review_enabled` tinyint NOT NULL DEFAULT '0' COMMENT '启用用例评审：1=启用，0=关闭（默认）',
   `owner_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '项目负责人（app_user.id）',
   `planned_start` date DEFAULT NULL COMMENT '计划开始日',
   `planned_end` date DEFAULT NULL COMMENT '计划结束日',
@@ -994,6 +1051,28 @@ CREATE TABLE `requirement_doc` (
   KEY `idx_doc_category` (`workspace_id`,`category_id`),
   FULLTEXT KEY `ft_doc_fulltext` (`title`,`content_brief`,`content`) /*!50100 WITH PARSER `ngram` */ 
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='需求（项目下的需求文档）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `doc_section`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `doc_section` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '章节ID',
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
+  `doc_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '文档ID（requirement_doc.id）',
+  `slug` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '稳定锚点',
+  `heading` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '章节标题',
+  `level` tinyint NOT NULL DEFAULT '1' COMMENT '标题级别 1–6',
+  `sort_order` int NOT NULL DEFAULT '1' COMMENT '文档内顺序，从 1 开始',
+  `text` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '该节纯文本',
+  `content_hash` char(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '标题+正文哈希',
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ds_doc_slug` (`doc_id`,`slug`),
+  KEY `idx_ds_doc` (`doc_id`,`sort_order`),
+  KEY `idx_ds_ws` (`workspace_id`),
+  FULLTEXT KEY `ft_ds_text` (`heading`,`text`) /*!50100 WITH PARSER `ngram` */,
+  CONSTRAINT `fk_ds_doc` FOREIGN KEY (`doc_id`) REFERENCES `requirement_doc` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='文档章节索引（摘要 / 问答用）';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `requirement_doc_history`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1324,6 +1403,9 @@ CREATE TABLE `test_case` (
   `module` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '功能模块（自由填写，筛选用）',
   `module_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '所属目录节点ID（category.id）；module 为展示快照',
   `priority` varchar(8) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '优先级档位：P0/P1/P2/P3，空=未设置',
+  `case_type` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '用例类型：functional/api/perf/security/compat/usability，空=未设置',
+  `stage` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '适用阶段：smoke/regress/accept/system，空=不限定',
+  `tags` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '用例标签 JSON 数组文本（最多 8 个，每个 ≤16 字）',
   `steps` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci COMMENT '执行步骤 JSON：[{"action":"操作","expected":"预期结果"}]',
   `sort_order` int NOT NULL DEFAULT '0' COMMENT '手动排序序号（项目内递增，小在前）',
   `latest_status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '最近执行结果：passed/failed/blocked/skipped，空=未执行',
@@ -1332,6 +1414,13 @@ CREATE TABLE `test_case` (
   `latest_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '最近执行人账号ID',
   `latest_at` datetime DEFAULT NULL COMMENT '最近执行时间',
   `latest_bug_task_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '最近失败转出的缺陷任务ID',
+  `review_status` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'none' COMMENT '评审状态：none未启用/draft草稿/pending评审中/approved通过/rejected驳回',
+  `review_note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '评审意见（驳回原因等）',
+  `review_requested_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '提交评审人显示名',
+  `review_requested_at` datetime DEFAULT NULL COMMENT '提交评审时间',
+  `reviewed_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '评审人显示名',
+  `reviewed_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '评审人账号ID',
+  `reviewed_at` datetime DEFAULT NULL COMMENT '评审时间',
   `created_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '创建人显示名（创建时写入，不随执行变化）',
   `created_by_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '创建人账号ID（app_user.id）',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -1538,6 +1627,7 @@ CREATE TABLE `workspace` (
   `release_access_scope` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'owner,admin,project_owner' COMMENT '可维护发布计划与发布记录的身份：owner,admin,project_owner,project_write',
   `publication_access_scope` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'owner,admin,project_owner' COMMENT '可人工标记工作项发布状态的身份：owner,admin,project_owner,project_write',
   `bug_close_access_scope` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'owner,admin,project_test' COMMENT '可把缺陷（item_type=bug）移到已完成的身份：owner,admin,project_test',
+  `access_policy` varchar(1024) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '项目权限档位能力覆盖（JSON：tier → capability 数组；空=默认）',
   `owner_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '空间主用户ID',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -1555,6 +1645,7 @@ CREATE TABLE `workspace_member` (
   `project_access_mode` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'all' COMMENT '项目参与模式：all=默认参与；assigned=按项目分配',
   `company_name` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '公司名称（空间级自由文本，仅展示，不参与鉴权）',
   `job_title` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '空间默认职能（仅展示，不参与鉴权）',
+  `department` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '部门（空间级自由文本，仅展示，不参与鉴权）',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '加入时间',
   PRIMARY KEY (`workspace_id`,`user_id`),
   KEY `idx_user` (`user_id`)
@@ -1565,11 +1656,11 @@ DROP TABLE IF EXISTS `workspace_member_label_option`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `workspace_member_label_option` (
   `workspace_id` varchar(32) NOT NULL COMMENT '归属空间ID',
-  `kind` varchar(16) NOT NULL COMMENT 'role / company',
+  `kind` varchar(16) NOT NULL COMMENT 'role / company / department',
   `title` varchar(64) NOT NULL COMMENT '展示选项（不参与鉴权）',
   `sort_order` int NOT NULL DEFAULT 0,
   PRIMARY KEY (`workspace_id`,`kind`,`title`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='空间成员职能与公司选项字典，不参与鉴权';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='空间成员职能、公司与部门选项字典，不参与鉴权';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `workspace_priority`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

@@ -5,6 +5,7 @@ import com.hourglass.common.LoginUser;
 import com.hourglass.dto.CaseDefectRequest;
 import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseStatsView;
+import com.hourglass.dto.CaseEffectivenessView;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.dto.TestCaseView;
 import com.hourglass.entity.Requirement;
@@ -77,7 +78,8 @@ class TestCaseServiceTest {
                             mock(WorkspaceMetaCache.class),
                             mock(com.hourglass.mapper.TestCaseMapper.class),
                             mock(com.hourglass.mapper.CaseSetMapper.class)), auditService),
-                    mock(com.hourglass.mapper.CaseSetMapper.class), mock(DemandCompletionService.class));
+                    mock(com.hourglass.mapper.CaseSetMapper.class), mock(DemandCompletionService.class),
+                    mock(com.hourglass.mapper.CaseCommentMapper.class));
 
     @BeforeEach
     void setUp() {
@@ -295,6 +297,36 @@ class TestCaseServiceTest {
         row.put("status", status);
         row.put("cnt", count);
         return row;
+    }
+
+    @Test
+    void effectivenessCombinesStatsWithBugYieldAndStale() {
+        when(cases.countByReq(WS, REQ)).thenReturn(10);
+        List<Map<String, Object>> groups = new ArrayList<Map<String, Object>>();
+        groups.add(statusRow("passed", 4));
+        groups.add(statusRow("failed", 2));
+        groups.add(statusRow("blocked", 1));
+        groups.add(statusRow("skipped", 1));
+        when(cases.countGroupByStatus(WS, REQ)).thenReturn(groups);
+        Map<String, Object> eff = new HashMap<String, Object>();
+        eff.put("bug_runs", 5);
+        eff.put("case_with_bug", 3);
+        eff.put("stale", 2);
+        when(cases.selectEffectiveness(WS, REQ)).thenReturn(eff);
+
+        CaseEffectivenessView v = service.effectiveness(WS, USER, REQ);
+
+        assertEquals(10, v.getTotal());
+        assertEquals(4, v.getPassed());
+        assertEquals(2, v.getFailed());
+        assertEquals(1, v.getBlocked());
+        assertEquals(1, v.getSkipped());
+        assertEquals(2, v.getUntested());
+        assertEquals(8, v.getExecuted());
+        assertEquals(5, v.getBugRuns());
+        assertEquals(3, v.getCaseWithBug());
+        assertEquals(2, v.getStale());
+        verify(access).assertView(WS, USER, REQ);
     }
 
     @Test
@@ -551,6 +583,7 @@ class TestCaseServiceTest {
         CaseDefectRequest req = new CaseDefectRequest();
         req.setSeverity("major");
         req.setEnvironment("Chrome");
+        req.setFoundVersionId("V-1.2");
 
         Task result = service.fileDefect(USER, WS, "C1", req);
 
@@ -562,6 +595,7 @@ class TestCaseServiceTest {
         assertEquals("bug", tReq.getItemType());
         assertEquals("major", tReq.getSeverity());
         assertEquals("Chrome", tReq.getEnvironment());
+        assertEquals("V-1.2", tReq.getFoundVersionId());
         assertEquals(REQ, tReq.getReqId());
         assertEquals("登录用例", tReq.getTitle());
         String desc = tReq.getDescription();

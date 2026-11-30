@@ -2,8 +2,11 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.common.CurrentWorkspace;
+import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.CaseDefectRequest;
 import com.hourglass.dto.CaseQuery;
+import com.hourglass.dto.CaseReviewRequest;
 import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.CaseRunView;
 import com.hourglass.dto.CaseStatsView;
@@ -17,6 +20,7 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestCaseRun;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.CaseReviewService;
 import com.hourglass.service.TestCaseService;
 import com.hourglass.service.WorkspaceService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -41,10 +45,13 @@ import java.util.List;
 public class TestCaseController {
 
     private final TestCaseService caseService;
+    private final CaseReviewService reviewService;
     private final WorkspaceService workspaceService;
 
-    public TestCaseController(TestCaseService caseService, WorkspaceService workspaceService) {
+    public TestCaseController(TestCaseService caseService, CaseReviewService reviewService,
+                              WorkspaceService workspaceService) {
         this.caseService = caseService;
+        this.reviewService = reviewService;
         this.workspaceService = workspaceService;
     }
 
@@ -78,6 +85,15 @@ public class TestCaseController {
         return ApiResult.ok(caseService.stats(ws.getId(), userId, reqId));
     }
 
+    /** 用例有效性：概览计数 + 转出过缺陷的用例 / 缺陷转出次数 / 长期未执行用例 */
+    @GetMapping("/api/test-cases/effectiveness")
+    public ApiResult<com.hourglass.dto.CaseEffectivenessView> effectiveness(@RequestParam String reqId,
+                                                                            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.effectiveness(ws.getId(), userId, reqId));
+    }
+
     /** 载入示例用例包（新手引导）：一个事务建 20 条合成用例 + pack 分组，可整包删除 */
     @PostMapping("/api/test-cases/sample-pack")
     public ApiResult<java.util.Map<String, Object>> samplePack(@RequestBody java.util.Map<String, String> body,
@@ -86,6 +102,37 @@ public class TestCaseController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         String reqId = body == null ? null : body.get("reqId");
         return ApiResult.ok(caseService.samplePack(userId, ws.getId(), reqId));
+    }
+
+    /* ---------- 用例评审（可选启用） ---------- */
+
+    /** 项目评审状态：是否启用、待评审数、当前人能否管理 */
+    @GetMapping("/api/projects/{reqId}/case-review")
+    public ApiResult<java.util.Map<String, Object>> reviewState(@PathVariable String reqId,
+                                                                @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reviewService.state(ctx.getUserId(), ctx.getWsId(), reqId));
+    }
+
+    /** 开关项目用例评审：启用时历史用例转草稿，建立一致的评审队列 */
+    @PutMapping("/api/projects/{reqId}/case-review")
+    public ApiResult<java.util.Map<String, Object>> toggleReview(@PathVariable String reqId,
+                                                                 @RequestParam boolean enabled,
+                                                                 @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reviewService.setEnabled(ctx.getUserId(), ctx.getWsId(), reqId, enabled));
+    }
+
+    /** 提交评审：草稿 / 已驳回 / 未启用 → 评审中，通知项目负责人 */
+    @PostMapping("/api/test-cases/{id}/review-submit")
+    public ApiResult<TestCase> submitReview(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reviewService.submit(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
+    /** 评审结论：通过 / 驳回（驳回必填原因） */
+    @PostMapping("/api/test-cases/{id}/review-decision")
+    public ApiResult<TestCase> decideReview(@PathVariable String id, @Valid @RequestBody CaseReviewRequest req,
+                                            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reviewService.decide(ctx.getUserId(), ctx.getWsId(), id,
+                req.getAction(), req.getNote()));
     }
 
     /** 执行流水聚合：按执行人 / 环境 / 轮次的结果分布与通过率 */
@@ -179,6 +226,15 @@ public class TestCaseController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         caseService.delete(userId, ws.getId(), id);
         return ApiResult.ok(null);
+    }
+
+    /** 复制用例：保留类型/阶段/标签/步骤等资产，不带执行结果与缺陷 */
+    @PostMapping("/api/test-cases/{id}/copy")
+    public ApiResult<TestCase> copy(@PathVariable String id,
+                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.copy(userId, ws.getId(), id));
     }
 
     /** 批量设置目录归属 / 优先级：范围支持勾选或「全选筛选结果」 */

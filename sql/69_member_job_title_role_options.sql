@@ -18,9 +18,9 @@ PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
 CREATE TABLE IF NOT EXISTS workspace_member_label_option (
   workspace_id VARCHAR(32) NOT NULL COMMENT '归属空间ID',
-  kind VARCHAR(16) NOT NULL COMMENT 'role / company',
+  kind VARCHAR(16) NOT NULL COMMENT 'role / company / department',
   title VARCHAR(64) NOT NULL COMMENT '展示选项（不参与鉴权）',
   sort_order INT NOT NULL DEFAULT 0,
   PRIMARY KEY (workspace_id, kind, title)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-  COMMENT='空间成员职能与公司选项字典，不参与鉴权';
+  COMMENT='空间成员职能、公司与部门选项字典，不参与鉴权';

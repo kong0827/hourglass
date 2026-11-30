@@ -5,6 +5,7 @@ import com.hourglass.common.AppLimits;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
 import com.hourglass.entity.Attachment;
+import com.hourglass.entity.AttachmentText;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Task;
@@ -76,6 +77,7 @@ public class AttachmentService {
     private final com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
     private final RequirementDocMapper docMapper;
     private final ProjectAccessService projectAccess;
+    private final AttachmentIndexService indexService;
 
     @Value("${app.attach.dir:./data/attachments}")
     private String attachDir;
@@ -86,7 +88,8 @@ public class AttachmentService {
                              com.hourglass.mapper.TaskCommentMapper commentMapper,
                              com.hourglass.mapper.DemandCommentMapper demandCommentMapper,
                              RequirementDocMapper docMapper,
-                             ProjectAccessService projectAccess) {
+                             ProjectAccessService projectAccess,
+                             AttachmentIndexService indexService) {
         this.attachmentMapper = attachmentMapper;
         this.taskMapper = taskMapper;
         this.logMapper = logMapper;
@@ -97,6 +100,7 @@ public class AttachmentService {
         this.demandCommentMapper = demandCommentMapper;
         this.docMapper = docMapper;
         this.projectAccess = projectAccess;
+        this.indexService = indexService;
     }
 
     /** 评论列表一次取全部附件，避免逐条评论 N+1 查询 */
@@ -137,54 +141,119 @@ public class AttachmentService {
     /** 下载/缩略图入口：按附件所属任务或需求校验项目可见性；目标已删除时直接拒绝 */
     public Attachment getVisible(String workspaceId, String userId, String id) {
         Attachment a = get(workspaceId, id);
+        visibleTargetOrThrow(workspaceId, userId, a);
+        return a;
+    }
+
+    /** 搜索结果里附件所属对象的统一视图（kind 只取 task/demand/doc/case，跳转用） */
+    public static final class TargetRef {
+        public final String kind;
+        public final String id;
+        public final String title;
+        public final String reqId;
+        /** 任务在回收站：可见性仍成立，但搜索不再推给用户 */
+        public final boolean recycled;
+
+        TargetRef(String kind, String id, String title, String reqId, boolean recycled) {
+            this.kind = kind;
+            this.id = id;
+            this.title = title;
+            this.reqId = reqId;
+            this.recycled = recycled;
+        }
+    }
+
+    /**
+     * 搜索用：附件是否有权看、看的是哪个对象。口径与 getVisible 完全一致，
+     * 不可见返回 null（不区分「不存在」与「无权限」，避免侧漏）。
+     */
+    public TargetRef visibleTarget(String workspaceId, String userId, Attachment a) {
+        try {
+            return visibleTargetOrThrow(workspaceId, userId, a);
+        } catch (AppException e) {
+            return null;
+        }
+    }
+
+    /** 全局搜索候选：文件名命中 + 正文命中，同一附件只留一条；可见性仍由调用方判定 */
+    public static final class SearchCandidate {
+        public final Attachment attachment;
+        /** 命中的正文（文件名命中为 null），用于截取摘要片段 */
+        public final String matchedText;
+
+        SearchCandidate(Attachment attachment, String matchedText) {
+            this.attachment = attachment;
+            this.matchedText = matchedText;
+        }
+    }
+
+    public List<SearchCandidate> searchCandidates(String workspaceId, String keyword, int limit) {
+        java.util.Map<String, SearchCandidate> merged = new java.util.LinkedHashMap<String, SearchCandidate>();
+        for (Attachment a : attachmentMapper.searchByFilename(workspaceId, keyword, limit)) {
+            merged.put(a.getId(), new SearchCandidate(a, null));
+        }
+        for (AttachmentText t : indexService.searchContent(workspaceId, keyword, limit)) {
+            if (merged.containsKey(t.getAttachmentId())) {
+                continue;
+            }
+            Attachment a = attachmentMapper.selectById(t.getAttachmentId());
+            if (a != null && workspaceId.equals(a.getWorkspaceId())) {
+                merged.put(a.getId(), new SearchCandidate(a, t.getContentText()));
+            }
+        }
+        return new ArrayList<SearchCandidate>(merged.values());
+    }
+
+    private TargetRef visibleTargetOrThrow(String workspaceId, String userId, Attachment a) {
         if (KIND_DRAFT.equals(a.getTargetKind())) {
             /* 草稿尚未认领，只有上传者本人能预览；其他人一律按不存在处理 */
             if (userId == null || !userId.equals(a.getTargetId())) {
-                throw AppException.notFound("附件不存在：" + id);
+                throw AppException.notFound("附件不存在：" + a.getId());
             }
-            return a;
+            /* 草稿没有所属对象，getVisible 放行即可；搜索不会返回草稿 */
+            return new TargetRef("draft", a.getTargetId(), a.getFilename(), null, false);
         }
-        String projectId;
+        TargetRef ref;
         if (KIND_DEMAND.equals(a.getTargetKind())) {
             Demand d = demandMapper.selectById(a.getTargetId());
             if (d == null || !workspaceId.equals(d.getWorkspaceId())) {
                 throw AppException.notFound("附件所属需求不存在或已删除");
             }
-            projectId = d.getReqId();
+            ref = new TargetRef("demand", d.getId(), d.getTitle(), d.getReqId(), false);
         } else if (KIND_CASE_RUN.equals(a.getTargetKind())) {
             TestCase c = caseOfRun(workspaceId, a.getTargetId());
             if (c == null) {
                 throw AppException.notFound("附件所属执行记录不存在或已删除");
             }
-            projectId = c.getReqId();
+            ref = new TargetRef("case", c.getId(), c.getTitle(), c.getReqId(), false);
         } else if (KIND_COMMENT.equals(a.getTargetKind())) {
             Task t = taskOfComment(workspaceId, a.getTargetId());
             if (t == null) {
                 throw AppException.notFound("附件所属评论或任务不存在");
             }
-            projectId = t.getReqId();
+            ref = new TargetRef("task", t.getId(), t.getTitle(), t.getReqId(), t.getDeletedAt() != null);
         } else if (KIND_DEMAND_COMMENT.equals(a.getTargetKind())) {
             Demand demand = demandOfComment(workspaceId, a.getTargetId());
             if (demand == null) {
                 throw AppException.notFound("附件所属评论或需求不存在");
             }
-            projectId = demand.getReqId();
+            ref = new TargetRef("demand", demand.getId(), demand.getTitle(), demand.getReqId(), false);
         } else if (KIND_DOC.equals(a.getTargetKind())) {
             RequirementDoc doc = docMapper.selectById(a.getTargetId());
             if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
                 throw AppException.notFound("附件所属文档不存在或已删除");
             }
             assertDocDraftVisible(workspaceId, userId, doc);
-            projectId = doc.getReqId();
+            ref = new TargetRef("doc", doc.getId(), doc.getTitle(), doc.getReqId(), false);
         } else {
             Task t = taskMapper.selectById(a.getTargetId());
             if (t == null || !workspaceId.equals(t.getWorkspaceId())) {
                 throw AppException.notFound("附件所属任务不存在或已删除");
             }
-            projectId = t.getReqId();
+            ref = new TargetRef("task", t.getId(), t.getTitle(), t.getReqId(), t.getDeletedAt() != null);
         }
-        projectAccess.assertView(workspaceId, userId, projectId);
-        return a;
+        projectAccess.assertView(workspaceId, userId, ref.reqId);
+        return ref;
     }
 
     /** 目标删除时级联：记录随业务事务删，磁盘文件提交后再删 */
@@ -259,6 +328,7 @@ public class AttachmentService {
         try {
             attachmentMapper.insert(a);
             replaceFileAfterCommit(temp, finalFile);
+            indexService.indexAfterCommit(a, finalFile);
             logAction(userId, workspaceId, targetId, kind, "上传附件「" + original + "」");
         } catch (RuntimeException e) {
             temp.delete();
@@ -314,6 +384,7 @@ public class AttachmentService {
             try {
                 attachmentMapper.insert(a);
                 replaceFileAfterCommit(temp, finalFile);
+                indexService.indexAfterCommit(a, finalFile);
                 copied++;
             } catch (RuntimeException e) {
                 temp.delete();
@@ -432,6 +503,7 @@ public class AttachmentService {
         a.setContentType(Texts.cut(file.getContentType(), 64));
         /* 数据库提交成功后再替换原文件；失败则只丢弃临时文件，原内容不受影响 */
         replaceFileAfterCommit(temp, target);
+        indexService.indexAfterCommit(a, target);
         attachmentMapper.updateContent(a);
         logAction(userId, workspaceId, a.getTargetId(), a.getTargetKind(), "在线编辑附件「" + a.getFilename() + "」");
         return attachmentMapper.selectById(id);

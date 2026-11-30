@@ -26,6 +26,12 @@ public class TestCase {
     private String moduleId;
     /** 优先级档位：P0/P1/P2/P3，空 = 未设置 */
     private String priority;
+    /** 用例类型：functional/api/perf/security/compat/usability，空 = 未设置 */
+    private String caseType;
+    /** 适用阶段：smoke/regress/accept/system，空 = 不限定 */
+    private String stage;
+    /** 用例标签 JSON 数组文本，如 ["登录","安全"]；用例级标签，不并入工作项标签云 */
+    private String tags;
     /** 执行步骤 JSON：[{"action":"操作","expected":"预期结果"}] */
     private String steps;
     /** 手动排序序号（项目内递增，小在前）；选择「手动排序」时使用 */
@@ -38,6 +44,14 @@ public class TestCase {
     private LocalDateTime latestAt;
     /** 最近失败转出的缺陷任务 ID */
     private String latestBugTaskId;
+    /** 评审状态（sql/157）：none/draft/pending/approved/rejected */
+    private String reviewStatus;
+    private String reviewNote;
+    private String reviewRequestedBy;
+    private LocalDateTime reviewRequestedAt;
+    private String reviewedBy;
+    private String reviewedByUserId;
+    private LocalDateTime reviewedAt;
     /** 创建人显示名：创建时写入，不随执行变化 */
     private String createdBy;
     private String createdByUserId;

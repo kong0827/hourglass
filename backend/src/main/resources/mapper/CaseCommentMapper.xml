@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.CaseCommentMapper">
+
+  <select id="selectByCaseId" resultType="CaseComment">
+    SELECT c.id, c.case_id, c.workspace_id, c.author_id, c.author_name, c.content, c.created_at,
+           u.display_name AS current_author_name
+    FROM case_comment c
+    LEFT JOIN app_user u ON u.id = c.author_id
+    WHERE c.workspace_id = #{workspaceId} AND c.case_id = #{caseId}
+    ORDER BY c.created_at ASC, c.id ASC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countByCaseId" resultType="int">
+    SELECT COUNT(*) FROM case_comment
+    WHERE workspace_id = #{workspaceId} AND case_id = #{caseId}
+  </select>
+
+  <select id="selectById" resultType="CaseComment">
+    SELECT id, case_id, workspace_id, author_id, author_name, content, created_at
+    FROM case_comment WHERE id = #{id}
+  </select>
+
+  <select id="selectAllByWorkspace" resultType="CaseComment">
+    SELECT id, case_id, workspace_id, author_id, author_name, content, created_at
+    FROM case_comment
+    WHERE workspace_id = #{workspaceId}
+    ORDER BY case_id, id
+  </select>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO case_comment (case_id, workspace_id, author_id, author_name, content, created_at)
+    VALUES (#{caseId}, #{workspaceId}, #{authorId}, #{authorName}, #{content}, COALESCE(#{createdAt,jdbcType=TIMESTAMP}, NOW()))
+  </insert>
+
+  <insert id="insertBatch">
+    INSERT INTO case_comment (case_id, workspace_id, author_id, author_name, content, created_at)
+    VALUES
+    <foreach collection="list" item="c" separator=",">
+      (#{c.caseId}, #{c.workspaceId}, #{c.authorId}, #{c.authorName}, #{c.content},
+       COALESCE(#{c.createdAt,jdbcType=TIMESTAMP}, NOW()))
+    </foreach>
+  </insert>
+
+  <delete id="deleteById">
+    DELETE FROM case_comment WHERE id = #{id}
+  </delete>
+
+  <delete id="deleteByCase">
+    DELETE FROM case_comment WHERE workspace_id = #{workspaceId} AND case_id = #{caseId}
+  </delete>
+
+  <delete id="deleteByReq">
+    DELETE FROM case_comment
+    WHERE workspace_id = #{workspaceId}
+      AND case_id IN (SELECT id FROM test_case WHERE workspace_id = #{workspaceId} AND req_id = #{reqId})
+  </delete>
+
+  <delete id="deleteAllByWorkspace">
+    DELETE FROM case_comment WHERE workspace_id = #{workspaceId}
+  </delete>
+</mapper>

@@ -4,12 +4,17 @@
 
   <insert id="insert">
     INSERT INTO test_case
-      (id, workspace_id, req_id, demand_id, case_no, title, precondition, test_data, module, module_id, priority, steps,
+      (id, workspace_id, req_id, demand_id, case_no, title, precondition, test_data, module, module_id, priority,
+       case_type, stage, tags, steps,
        sort_order, latest_status, latest_note, latest_by, latest_by_user_id, latest_at, latest_bug_task_id,
+       review_status, review_note, review_requested_by, review_requested_at, reviewed_by, reviewed_by_user_id, reviewed_at,
        created_by, created_by_user_id, created_at, updated_at)
     VALUES
-      (#{id}, #{workspaceId}, #{reqId}, #{demandId}, #{caseNo}, #{title}, #{precondition}, #{testData}, #{module}, #{moduleId}, #{priority}, #{steps},
+      (#{id}, #{workspaceId}, #{reqId}, #{demandId}, #{caseNo}, #{title}, #{precondition}, #{testData}, #{module}, #{moduleId}, #{priority},
+       #{caseType}, #{stage}, #{tags}, #{steps},
        COALESCE(#{sortOrder}, 0), #{latestStatus}, #{latestNote}, #{latestBy}, #{latestByUserId}, #{latestAt}, #{latestBugTaskId},
+       COALESCE(#{reviewStatus}, 'none'), #{reviewNote}, #{reviewRequestedBy}, #{reviewRequestedAt},
+       #{reviewedBy}, #{reviewedByUserId}, #{reviewedAt},
        #{createdBy}, #{createdByUserId}, COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 
@@ -25,6 +30,9 @@
         module = #{module},
         module_id = #{moduleId},
         priority = #{priority},
+        case_type = #{caseType},
+        stage = #{stage},
+        tags = #{tags},
         steps = #{steps},
         sort_order = COALESCE(#{sortOrder}, sort_order)
     WHERE id = #{id} AND workspace_id = #{workspaceId}
@@ -66,6 +74,54 @@
     WHERE id = #{id} AND workspace_id = #{workspaceId}
   </update>
 
+  <!-- 提交评审：进入 pending，记录提交人与时间，清空上一次评审结论 -->
+  <update id="submitReview">
+    UPDATE test_case
+    SET review_status = 'pending',
+        review_requested_by = #{requestedBy},
+        review_requested_at = CURRENT_TIMESTAMP,
+        review_note = NULL,
+        reviewed_by = NULL,
+        reviewed_by_user_id = NULL,
+        reviewed_at = NULL
+    WHERE id = #{id} AND workspace_id = #{workspaceId}
+  </update>
+
+  <!-- 评审结论：通过 / 驳回，记录评审人、时间与意见 -->
+  <update id="decideReview">
+    UPDATE test_case
+    SET review_status = #{status},
+        review_note = #{note},
+        reviewed_by = #{reviewedBy},
+        reviewed_by_user_id = #{reviewedByUserId},
+        reviewed_at = CURRENT_TIMESTAMP
+    WHERE id = #{id} AND workspace_id = #{workspaceId}
+  </update>
+
+  <!-- 编辑后退回草稿：清空评审结论，保留提交人 -->
+  <update id="resetReviewDraft">
+    UPDATE test_case
+    SET review_status = 'draft',
+        review_note = NULL,
+        reviewed_by = NULL,
+        reviewed_by_user_id = NULL,
+        reviewed_at = NULL
+    WHERE id = #{id} AND workspace_id = #{workspaceId} AND review_status &lt;&gt; 'draft'
+  </update>
+
+  <!-- 启用评审：历史 none 用例批量转 draft，建立一致的评审队列 -->
+  <update id="markDraftForAllNone">
+    UPDATE test_case
+    SET review_status = 'draft'
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+      AND (review_status IS NULL OR review_status = '' OR review_status = 'none')
+  </update>
+
+  <select id="countPendingReview" resultType="int">
+    SELECT COUNT(*) FROM test_case
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId} AND review_status = 'pending'
+  </select>
+
   <select id="selectById" resultType="com.hourglass.entity.TestCase">
     SELECT * FROM test_case WHERE id = #{id}
   </select>
@@ -87,10 +143,13 @@
 
   <select id="selectViewByReq" resultType="com.hourglass.dto.TestCaseView">
     SELECT c.id, c.req_id, c.demand_id, d.title AS demand_title, c.case_no,
-           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority, c.steps AS steps_json,
+           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority,
+           c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
+           c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
+           c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,
            <include refid="evidenceCount"/> AS latest_evidence_count,
            c.created_by, c.created_at, c.updated_at
     FROM test_case c
@@ -105,6 +164,22 @@
     FROM test_case
     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId} AND latest_status IS NOT NULL
     GROUP BY latest_status
+  </select>
+
+  <!-- 用例有效性：转出过缺陷的用例（按执行流水 bug_task_id 去重）、缺陷转出次数、长期未执行（>90 天或从未执行） -->
+  <select id="selectEffectiveness" resultType="java.util.HashMap">
+    SELECT
+      (SELECT COUNT(*) FROM test_case_run r
+         JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
+        WHERE r.workspace_id = #{workspaceId} AND c.req_id = #{reqId}
+          AND r.bug_task_id IS NOT NULL AND r.bug_task_id &lt;&gt; '') AS bug_runs,
+      (SELECT COUNT(DISTINCT r.case_id) FROM test_case_run r
+         JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
+        WHERE r.workspace_id = #{workspaceId} AND c.req_id = #{reqId}
+          AND r.bug_task_id IS NOT NULL AND r.bug_task_id &lt;&gt; '') AS case_with_bug,
+      (SELECT COUNT(*) FROM test_case
+        WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+          AND (latest_at IS NULL OR latest_at &lt; DATE_SUB(NOW(), INTERVAL 90 DAY))) AS stale
   </select>
 
   <!-- 分页列表的共享 WHERE（与旧 selectViewByReq 保持同样的关联与排序口径） -->
@@ -142,6 +217,22 @@
       <when test="q.pri == '__none'"> AND (c.priority IS NULL OR c.priority = '') </when>
       <when test="q.pri != null"> AND c.priority = #{q.pri} </when>
     </choose>
+    <choose>
+      <when test="q.caseType == '__none'"> AND (c.case_type IS NULL OR c.case_type = '') </when>
+      <when test="q.caseType != null"> AND c.case_type = #{q.caseType} </when>
+    </choose>
+    <choose>
+      <when test="q.stage == '__none'"> AND (c.stage IS NULL OR c.stage = '') </when>
+      <when test="q.stage != null"> AND c.stage = #{q.stage} </when>
+    </choose>
+    <choose>
+      <when test="q.reviewStatus == '__none'"> AND (c.review_status IS NULL OR c.review_status = '' OR c.review_status = 'none') </when>
+      <when test="q.reviewStatus != null and q.reviewStatus != ''"> AND c.review_status = #{q.reviewStatus} </when>
+    </choose>
+    <if test="q.tag != null and q.tag != ''">
+      <!-- 标签以 JSON 数组文本存储，按带引号的完整元素匹配，避免子串误命中；不依赖 JSON 函数 -->
+      AND c.tags LIKE CONCAT('%"', #{q.tag}, '"%')
+    </if>
     <if test="q.owner != null">
       <choose>
         <when test='q.owner == "__none" or q.owner == "__none__"'>
@@ -275,10 +366,13 @@
 
   <select id="selectViewByQuery" resultType="com.hourglass.dto.TestCaseView">
     SELECT c.id, c.req_id, c.demand_id, d.title AS demand_title, c.case_no,
-           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority, c.steps AS steps_json,
+           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority,
+           c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
+           c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
+           c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,
            <include refid="evidenceCount"/> AS latest_evidence_count,
            c.created_by, c.created_at, c.updated_at
     <include refid="pageJoins"/>
@@ -306,10 +400,13 @@
   <!-- 导出所选：与列表行同口径（含步骤 JSON 与缺陷标题） -->
   <select id="selectViewByIds" resultType="com.hourglass.dto.TestCaseView">
     SELECT c.id, c.req_id, c.demand_id, d.title AS demand_title, c.case_no,
-           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority, c.steps AS steps_json,
+           c.title, c.precondition, c.test_data, c.module, c.module_id, c.priority,
+           c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
+           c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
+           c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,
            c.created_by, c.created_at, c.updated_at
     <include refid="pageJoins"/>
     WHERE c.workspace_id = #{workspaceId}
@@ -644,4 +741,26 @@
   <delete id="deleteModulesByWorkspace">
     DELETE FROM test_module WHERE workspace_id = #{workspaceId}
   </delete>
+
+  <!-- 新建用例查重候选：同空间内可查看项目的用例，标题为主、前置条件截 400 字做描述相似度 -->
+  <select id="selectSimilarCases" resultType="com.hourglass.dto.SimilarSourceRow">
+    SELECT c.id, c.case_no AS itemNo, c.title, LEFT(c.precondition, 400) AS description,
+           c.req_id AS projectId, r.name AS projectName, c.latest_status AS status,
+           CASE c.latest_status WHEN 'passed' THEN '通过' WHEN 'failed' THEN '失败'
+                WHEN 'blocked' THEN '阻塞' WHEN 'skipped' THEN '跳过' ELSE '未执行' END AS statusName
+    FROM test_case c
+    LEFT JOIN requirement r ON r.workspace_id = c.workspace_id AND r.id = c.req_id
+    WHERE c.workspace_id = #{workspaceId}
+      AND c.title IS NOT NULL AND c.title != ''
+      <if test="viewerId != null">
+        AND NOT EXISTS (SELECT 1 FROM project_member pm
+                        WHERE pm.workspace_id = c.workspace_id
+                          AND pm.project_id = c.req_id
+                          AND pm.user_id = #{viewerId}
+                          AND pm.access = 'none')
+      </if>
+      <if test="excludeId != null"> AND c.id != #{excludeId} </if>
+    ORDER BY c.updated_at DESC, c.id
+    LIMIT #{limit}
+  </select>
 </mapper>

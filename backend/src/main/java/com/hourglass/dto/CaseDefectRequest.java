@@ -17,6 +17,10 @@ public class CaseDefectRequest {
     @Size(max = 120, message = "发现环境最多 120 字")
     private String environment;
 
+    /** 发现版本（构建/版本关联）：必须是该用例所属项目的版本；空=未关联 */
+    @Size(max = 64, message = "发现版本不合法")
+    private String foundVersionId;
+
     /** 转缺陷补充说明：追加到缺陷描述 */
     @Size(max = 500, message = "补充说明最多 500 字")
     private String note;

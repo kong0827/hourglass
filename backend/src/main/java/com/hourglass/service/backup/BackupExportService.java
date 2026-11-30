@@ -83,8 +83,10 @@ public class BackupExportService {
     private final DemandMapper demandMapper;
     private final com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
     private final com.hourglass.mapper.DocTemplateMapper docTemplateMapper;
+    private final com.hourglass.mapper.CaseCommentMapper caseCommentMapper;
 
-    public BackupExportService(TaskMapper taskMapper, RequirementMapper reqMapper, SubtaskMapper subtaskMapper, TagMapper tagMapper, TimeLogMapper timeLogMapper, BoardColumnMapper boardColumnMapper, CategoryMapper categoryMapper, TaskCommentMapper commentMapper, TestCaseMapper testCaseMapper, TestCaseRunMapper testCaseRunMapper, com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper, RequirementDocCommentMapper docCommentMapper, RequirementDocMapper requirementDocMapper, DevBranchMapper devBranchMapper, TaskDependencyMapper dependencyMapper, TaskBaselineMapper baselineMapper, ProjectVersionMapper versionMapper, VersionTaskMapper versionTaskMapper, DemandMapper demandMapper, com.hourglass.mapper.VersionCommitmentMapper commitmentMapper, com.hourglass.mapper.DocTemplateMapper docTemplateMapper, com.hourglass.mapper.DemandCommentMapper demandCommentMapper) {
+    public BackupExportService(TaskMapper taskMapper, RequirementMapper reqMapper, SubtaskMapper subtaskMapper, TagMapper tagMapper, TimeLogMapper timeLogMapper, BoardColumnMapper boardColumnMapper, CategoryMapper categoryMapper, TaskCommentMapper commentMapper, TestCaseMapper testCaseMapper, TestCaseRunMapper testCaseRunMapper, com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper, RequirementDocCommentMapper docCommentMapper, RequirementDocMapper requirementDocMapper, DevBranchMapper devBranchMapper, TaskDependencyMapper dependencyMapper, TaskBaselineMapper baselineMapper, ProjectVersionMapper versionMapper, VersionTaskMapper versionTaskMapper, DemandMapper demandMapper, com.hourglass.mapper.VersionCommitmentMapper commitmentMapper, com.hourglass.mapper.DocTemplateMapper docTemplateMapper, com.hourglass.mapper.DemandCommentMapper demandCommentMapper,
+                                              com.hourglass.mapper.CaseCommentMapper caseCommentMapper) {
         this.taskMapper = taskMapper;
         this.reqMapper = reqMapper;
         this.subtaskMapper = subtaskMapper;
@@ -93,6 +95,7 @@ public class BackupExportService {
         this.boardColumnMapper = boardColumnMapper;
         this.categoryMapper = categoryMapper;
         this.commentMapper = commentMapper;
+        this.caseCommentMapper = caseCommentMapper;
         this.testCaseMapper = testCaseMapper;
         this.testCaseRunMapper = testCaseRunMapper;
         this.caseTaskMapper = caseTaskMapper;
@@ -252,6 +255,7 @@ public class BackupExportService {
             b.setFirstReleasedAt(r.getFirstReleasedAt() == null ? null : r.getFirstReleasedAt().toString());
             b.setReleaseCheckPolicy(r.getReleaseCheckPolicy());
             b.setSetId(r.getSetId());
+            b.setCaseReviewEnabled(r.getCaseReviewEnabled());
             reqs.add(b);
         }
         data.setReqs(reqs);
@@ -463,6 +467,16 @@ public class BackupExportService {
             b.setCreatedAt(ts(c.getCreatedAt()));
             b.setUpdatedAt(ts(c.getUpdatedAt()));
             b.setCaseNo(c.getCaseNo());
+            b.setCaseType(c.getCaseType());
+            b.setStage(c.getStage());
+            b.setTags(c.getTags());
+            b.setReviewStatus(c.getReviewStatus());
+            b.setReviewNote(c.getReviewNote());
+            b.setReviewRequestedBy(c.getReviewRequestedBy());
+            b.setReviewRequestedAt(ts(c.getReviewRequestedAt()));
+            b.setReviewedBy(c.getReviewedBy());
+            b.setReviewedByUserId(c.getReviewedByUserId());
+            b.setReviewedAt(ts(c.getReviewedAt()));
             testCases.add(b);
         }
         data.setTestCases(testCases);
@@ -481,6 +495,19 @@ public class BackupExportService {
             testCaseRuns.add(b);
         }
         data.setTestCaseRuns(testCaseRuns);
+
+        /* 用例评论是用户内容：导入会随用例清空，因此必须随备份带走 */
+        List<BackupData.BackupCaseComment> caseComments = new ArrayList<BackupData.BackupCaseComment>();
+        for (com.hourglass.entity.CaseComment c : caseCommentMapper.selectAllByWorkspace(workspaceId)) {
+            BackupData.BackupCaseComment b = new BackupData.BackupCaseComment();
+            b.setCaseId(c.getCaseId());
+            b.setAuthorId(c.getAuthorId());
+            b.setAuthorName(c.getAuthorName());
+            b.setContent(c.getContent());
+            b.setCreatedAt(ts(c.getCreatedAt()));
+            caseComments.add(b);
+        }
+        data.setCaseComments(caseComments);
 
         List<BackupData.BackupCaseTask> caseTasks = new ArrayList<BackupData.BackupCaseTask>();
         for (com.hourglass.entity.TestCaseTask link : caseTaskMapper.selectAllByWorkspace(workspaceId)) {

@@ -39,6 +39,9 @@ public class AiAssistantDraft {
     private String source;
     private LocalDate expectDate;
     private String acceptText;
+    /** 用户要求为当前工作项新建需求并绑定：项目强制为工作项所在项目，确认时追加关联 */
+    private boolean bindTask;
+    private String bindTaskId;
 
     /* ---- demand_action ---- */
     private String demandId;
@@ -54,6 +57,14 @@ public class AiAssistantDraft {
     private String targetColumn;
     private String reason;
 
+    /* ---- 计划内依赖：只能引用更早步骤，确认时用前序结果注入 ---- */
+    /** create_task 拆分自 / demand_action 目标：前序步骤新建的需求序号 */
+    private Integer demandIdFromStep;
+    /** move_task 目标：前序步骤新建的工作项序号 */
+    private Integer taskIdFromStep;
+    /** create_task / create_demand 所属项目：前序步骤新建需求所在项目的序号 */
+    private Integer reqIdFromStep;
+
     /* ---- 展示：服务端解析回填，确认时不回传 ---- */
     private String projectName;
     private String demandTitle;
@@ -64,6 +75,8 @@ public class AiAssistantDraft {
     private String targetStatusName;
     private String actionName;
     private String taskTitle;
+    /** create_demand 绑定目标的展示标题：服务端解析后回填，不回传 */
+    private String bindTaskTitle;
     private String currentColumn;
     private String currentColumnName;
     private String targetColumnName;

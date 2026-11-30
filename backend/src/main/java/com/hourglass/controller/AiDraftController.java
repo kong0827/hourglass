@@ -5,6 +5,8 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.AiDraftRequest;
 import com.hourglass.dto.AiDraftResponse;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.AiCapabilityGuard;
+import com.hourglass.service.AiCapabilityRegistry;
 import com.hourglass.service.AiDraftService;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.WorkspaceService;
@@ -27,12 +29,14 @@ public class AiDraftController {
     private final AiDraftService draftService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
+    private final AiCapabilityGuard capabilityGuard;
 
     public AiDraftController(AiDraftService draftService, WorkspaceService workspaceService,
-                             AiUsageService usageService) {
+                             AiUsageService usageService, AiCapabilityGuard capabilityGuard) {
         this.draftService = draftService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
+        this.capabilityGuard = capabilityGuard;
     }
 
     @PostMapping("/api/ai/drafts/acceptance")
@@ -40,7 +44,7 @@ public class AiDraftController {
                                                  @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(userId, ws, "draft:acceptance", AiDraftService.KIND_ACCEPTANCE, req));
+        return ApiResult.ok(run(userId, ws, "field.acceptance", AiDraftService.KIND_ACCEPTANCE, req));
     }
 
     @PostMapping("/api/ai/drafts/task-done")
@@ -48,10 +52,12 @@ public class AiDraftController {
                                                @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(userId, ws, "draft:task_done", AiDraftService.KIND_TASK_DONE, req));
+        return ApiResult.ok(run(userId, ws, "field.task_done", AiDraftService.KIND_TASK_DONE, req));
     }
 
-    private AiDraftResponse run(String userId, Workspace ws, String intent, String kind, AiDraftRequest req) {
+    private AiDraftResponse run(String userId, Workspace ws, String capabilityId, String kind, AiDraftRequest req) {
+        capabilityGuard.check(ws.getId(), capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
         long started = System.currentTimeMillis();
         try {
             AiDraftResponse res = draftService.generate(userId, ws.getId(), kind, req);

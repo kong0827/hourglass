@@ -108,6 +108,7 @@ public class BackupService {
     private final com.hourglass.mapper.VersionCommitmentMapper commitmentMapper;
     private final DemandMapper demandMapper;
     private final com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
+    private final com.hourglass.mapper.CaseCommentMapper caseCommentMapper;
     private final TaskCompletionService completionService;
     /** 覆盖导入前清空任务类数据的清单统一收口在 TaskCascade */
     private final TaskCascade cascade;
@@ -146,6 +147,7 @@ public class BackupService {
                          com.hourglass.mapper.VersionCommitmentMapper commitmentMapper,
                          DemandMapper demandMapper,
                          com.hourglass.mapper.DemandCommentMapper demandCommentMapper,
+                         com.hourglass.mapper.CaseCommentMapper caseCommentMapper,
                          TaskCompletionService completionService,
                          TaskCascade cascade,
                          ActivityService activityService,
@@ -168,6 +170,7 @@ public class BackupService {
         this.workspaceService = workspaceService;
         this.memberMapper = memberMapper;
         this.commentMapper = commentMapper;
+        this.caseCommentMapper = caseCommentMapper;
         this.testCaseMapper = testCaseMapper;
         this.testCaseRunMapper = testCaseRunMapper;
         this.caseTaskMapper = caseTaskMapper;
@@ -191,7 +194,7 @@ public class BackupService {
                 timeLogMapper, boardColumnMapper, categoryMapper, commentMapper, testCaseMapper,
                 testCaseRunMapper, caseTaskMapper, docCommentMapper, requirementDocMapper, devBranchMapper,
                 dependencyMapper, baselineMapper, versionMapper, versionTaskMapper, demandMapper, commitmentMapper,
-                docTemplateMapper, demandCommentMapper);
+                docTemplateMapper, demandCommentMapper, caseCommentMapper);
         this.txTemplate = new TransactionTemplate(transactionManager);
         /* 覆盖导入必须整体成功或整体回滚：外层事务包住所有阶段，批次只做语句切分 */
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
@@ -236,6 +239,7 @@ public class BackupService {
             // 阶段 3：依赖/基线/循环关联/评论/测试用例
             importLinks(data, st);
             importTestCases(data, st);
+            importCaseComments(data, st);
             importDemandDocLinks(data, st);
             importComments(data, st);
             // 阶段 4：完成归档重建（读工时汇总后 upsert）
@@ -254,6 +258,7 @@ public class BackupService {
             result.setTestCases(st.testCaseCount);
             result.setDocComments(st.docCommentCount);
             result.setDemandComments(st.demandCommentCount);
+            result.setCaseComments(st.caseCommentCount);
             result.setCaseTaskLinks(st.caseTaskLinkCount);
             result.setSkippedCaseTaskLinks(st.skippedCaseTaskLinkCount);
             activityService.logConfig(workspaceId, userId, "导入覆盖备份（任务 " + st.taskCount
@@ -262,7 +267,8 @@ public class BackupService {
                     + " / 版本 " + st.versionCount + " / 需求池 " + st.demandCount
                     + " / 用例 " + st.testCaseCount + " / 文档评论 " + st.docCommentCount
                     + " / 需求评论 " + st.demandCommentCount
-                    + " / 用例关联 " + st.caseTaskLinkCount + "（跳过 " + st.skippedCaseTaskLinkCount + "））");
+                    + " / 用例关联 " + st.caseTaskLinkCount + "（跳过 " + st.skippedCaseTaskLinkCount + "）"
+                    + " / 用例评论 " + st.caseCommentCount + "）");
             if (st.crossProjectDemandLinks > 0) {
                 log.info("导入保留跨项目任务—需求关联：{} 条（sql/106 口径 7，只读关系）", st.crossProjectDemandLinks);
             }
@@ -331,6 +337,8 @@ public class BackupService {
                 req.setFirstReleasedAt(parseDate(r.getFirstReleasedAt()));
                 req.setReleaseCheckPolicy(oneOf(r.getReleaseCheckPolicy(),
                         new String[]{"strict", "standard", "loose"}, "standard"));
+                /* 用例评审开关随备份往返；旧备份没有该字段时按关闭恢复 */
+                req.setCaseReviewEnabled(Integer.valueOf(1).equals(r.getCaseReviewEnabled()) ? Integer.valueOf(1) : Integer.valueOf(0));
                 /* 项目集不随备份迁移：目标空间存在同 ID 的集才保留归组，否则回到未分组 */
                 String setId = Texts.trimToNull(r.getSetId());
                 if (setId != null && projectSetMapper != null
@@ -1308,6 +1316,18 @@ public class BackupService {
             c.setPrecondition(Texts.cut(Texts.trimToNull(b.getPrecondition()), 1000));
             c.setTestData(Texts.cut(Texts.trimToNull(b.getTestData()), 1000));
             c.setSteps(Texts.trimToNull(b.getSteps()));
+            c.setCaseType(Texts.cut(Texts.trimToNull(b.getCaseType()), 16));
+            c.setStage(Texts.cut(Texts.trimToNull(b.getStage()), 16));
+            c.setTags(Texts.cut(Texts.trimToNull(b.getTags()), 500));
+            c.setReviewStatus(oneOf(Texts.trimToNull(b.getReviewStatus()),
+                    new String[]{"none", "draft", "pending", "approved", "rejected"}, "none"));
+            c.setReviewNote(Texts.cut(Texts.trimToNull(b.getReviewNote()), 500));
+            c.setReviewRequestedBy(Texts.cut(Texts.trimToNull(b.getReviewRequestedBy()), 32));
+            c.setReviewRequestedAt(parseTs(b.getReviewRequestedAt()));
+            c.setReviewedBy(Texts.cut(Texts.trimToNull(b.getReviewedBy()), 32));
+            String reviewedBy = Texts.trimToNull(b.getReviewedByUserId());
+            c.setReviewedByUserId(reviewedBy != null && st.memberIds.contains(reviewedBy) ? reviewedBy : null);
+            c.setReviewedAt(parseTs(b.getReviewedAt()));
             String latestStatus = Texts.trimToNull(b.getLatestStatus());
             c.setLatestStatus(CaseMeta.isRunStatus(latestStatus) ? latestStatus : null);
             c.setLatestNote(Texts.cut(Texts.trimToNull(b.getLatestNote()), 500));
@@ -1336,6 +1356,7 @@ public class BackupService {
             }
             st.testCaseCount++;
         }
+        st.caseIdMap.putAll(caseIdMap);
         /* 序列只抬不降：把恢复出的最大号抬进序列，之后新建用例从其后继续，不撞恢复的编号 */
         for (Map.Entry<String, Integer> entry : maxCaseNo.entrySet()) {
             numberSeq.raiseCase(st.workspaceId, entry.getKey(), entry.getValue());
@@ -1479,6 +1500,39 @@ public class BackupService {
                 docCommentMapper.updateTaskId(st.workspaceId, link[0], taskId);
             }
         }
+    }
+
+    /** 阶段 3c：用例评论（用例 ID 可能因跨空间冲突被重映射，按 caseIdMap 回指） */
+    private void importCaseComments(BackupData data, ImportState st) {
+        if (data.getCaseComments() == null) {
+            return;
+        }
+        String workspaceId = st.workspaceId;
+        List<com.hourglass.entity.CaseComment> rows = new ArrayList<com.hourglass.entity.CaseComment>();
+        for (BackupData.BackupCaseComment c : data.getCaseComments()) {
+            if (c == null) {
+                continue;
+            }
+            String originalCaseId = Texts.trimToNull(c.getCaseId());
+            String mappedCaseId = originalCaseId == null ? null : st.caseIdMap.get(originalCaseId);
+            if (mappedCaseId == null) {
+                continue;
+            }
+            String content = Texts.cut(Texts.trimToNull(c.getContent()), com.hourglass.service.CaseCommentService.MAX_LEN);
+            if (content == null) {
+                continue;
+            }
+            com.hourglass.entity.CaseComment row = new com.hourglass.entity.CaseComment();
+            row.setCaseId(mappedCaseId);
+            row.setWorkspaceId(workspaceId);
+            row.setAuthorId(Texts.cut(Texts.trimToNull(c.getAuthorId()), 32));
+            row.setAuthorName(Texts.cut(Texts.trimToNull(c.getAuthorName()), 32));
+            row.setContent(content);
+            row.setCreatedAt(parseTs(c.getCreatedAt()));
+            rows.add(row);
+            st.caseCommentCount++;
+        }
+        eachChunk(rows, caseCommentMapper::insertBatch);
     }
 
     /** 阶段 1c2：需求池评论（需求 ID 可能因跨空间冲突被重映射）。
@@ -1703,7 +1757,10 @@ public class BackupService {
         int testCaseCount;
         int docCommentCount;
         int demandCommentCount;
+        int caseCommentCount;
         int caseTaskLinkCount;
+        /** 备份用例ID → 落库用例ID（跨空间冲突会重新生成） */
+        final Map<String, String> caseIdMap = new HashMap<String, String>();
         int skippedCaseTaskLinkCount;
         /** 恢复时原样保留的跨项目任务—需求关联数（sql/106 口径 7） */
         int crossProjectDemandLinks;

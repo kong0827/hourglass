@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
+import com.hourglass.common.MemberLabelRules;
 import com.hourglass.common.WorkTime;
 import com.hourglass.dto.ReviewTeamAggRow;
 import com.hourglass.dto.ReviewTeamCompletionRow;
@@ -974,10 +975,11 @@ public class ReviewTeamService {
                 }
             }
             if (title == null) {
-                title = hasText(m.getJobTitle()) ? m.getJobTitle() : "成员";
+                String fallback = MemberLabelRules.effectiveRole(null, m.getJobTitle());
+                title = fallback == null ? "成员" : fallback;
             }
             label.title = title;
-            label.code = roleCode(title);
+            label.code = MemberLabelRules.roleCode(title);
             Set<String> ids = new LinkedHashSet<String>();
             if (rows != null) {
                 for (ProjectMemberRole row : rows) {
@@ -1139,20 +1141,6 @@ public class ReviewTeamService {
             return value;
         }
         return "all";
-    }
-
-    private static String roleCode(String title) {
-        String t = title == null ? "" : title.toLowerCase();
-        /* 职能优先：产品经理归产品、测试经理归测试；「负责人 / 主管」才是管理口径。
-           先把明确的职能词判完，再把「经理」当兜底，避免产品经理被吞进负责人。 */
-        if (t.contains("负责") || t.contains("主管") || t.contains("lead")) return "lead";
-        if (t.contains("测试") || t.contains("qa") || t.contains("质量")) return "test";
-        if (t.contains("设计") || t.contains("ui") || t.contains("ux") || t.contains("交互")) return "design";
-        if (t.contains("产品") || t.contains("需求") || t.contains("pm") || t.contains("运营")) return "pm";
-        if (t.contains("开发") || t.contains("研发") || t.contains("前端") || t.contains("后端")
-                || t.contains("技术") || t.contains("工程") || t.contains("dev")) return "dev";
-        if (t.contains("经理")) return "lead";
-        return "other";
     }
 
     private static String displayName(WorkspaceMember m) {

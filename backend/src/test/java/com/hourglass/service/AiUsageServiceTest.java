@@ -50,6 +50,29 @@ class AiUsageServiceTest {
     }
 
     @Test
+    void callsTodayMapsCountsByIntent() {
+        Map<String, Object> row = new HashMap<String, Object>();
+        row.put("intent", "feature:testcase_gen");
+        row.put("calls", 4);
+        when(mapper.callsByIntent(eq("W1"), any(LocalDate.class)))
+                .thenReturn(Collections.singletonList(row));
+
+        Map<String, Integer> out = service.callsToday("W1");
+
+        assertEquals(Integer.valueOf(4), out.get("feature:testcase_gen"));
+        assertEquals(0, service.callsToday(null).size());
+    }
+
+    @Test
+    void callsTodayForSingleIntentHandlesBlankInput() {
+        when(mapper.callsOn(eq("W1"), any(LocalDate.class), eq("feature:reqdoc_split"))).thenReturn(2);
+
+        assertEquals(2, service.callsToday("W1", " feature:reqdoc_split "));
+        assertEquals(0, service.callsToday(null, "feature:reqdoc_split"));
+        assertEquals(0, service.callsToday("W1", "  "));
+    }
+
+    @Test
     void dashboardAggregatesTotalsAndClampsDays() {
         when(mapper.daily(eq("W1"), any(LocalDate.class))).thenReturn(Arrays.asList(
                 row("2026-11-27", 3, 1, 100, 50, 3000),

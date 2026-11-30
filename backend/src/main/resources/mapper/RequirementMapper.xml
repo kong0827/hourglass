@@ -3,7 +3,7 @@
 <mapper namespace="com.hourglass.mapper.RequirementMapper">
 
   <sql id="cols">
-    id, workspace_id, set_id, origin_category_id, container_kind, name, description, objective, status, release_check_policy, owner_user_id, planned_start, planned_end,
+    id, workspace_id, set_id, origin_category_id, container_kind, name, description, objective, status, release_check_policy, case_review_enabled, owner_user_id, planned_start, planned_end,
     first_released_at, created_at, updated_at, archived_at, sort_order
   </sql>
 
@@ -58,9 +58,9 @@
   </select>
 
   <insert id="insert">
-    INSERT INTO requirement (id, workspace_id, set_id, name, description, objective, status, release_check_policy, owner_user_id,
+    INSERT INTO requirement (id, workspace_id, set_id, name, description, objective, status, release_check_policy, case_review_enabled, owner_user_id,
       planned_start, planned_end, first_released_at, sort_order)
-    VALUES (#{id}, #{workspaceId}, #{setId}, #{name}, #{description}, #{objective}, #{status}, COALESCE(#{releaseCheckPolicy}, 'standard'), #{ownerUserId},
+    VALUES (#{id}, #{workspaceId}, #{setId}, #{name}, #{description}, #{objective}, #{status}, COALESCE(#{releaseCheckPolicy}, 'standard'), COALESCE(#{caseReviewEnabled}, 0), #{ownerUserId},
       #{plannedStart}, #{plannedEnd}, #{firstReleasedAt}, #{sortOrder})
   </insert>
 
@@ -92,6 +92,11 @@
   <!-- 发布检查策略单独写入：普通项目编辑不携带该列，避免误重置 -->
   <update id="updateReleasePolicy">
     UPDATE requirement SET release_check_policy = #{policy}, updated_at = NOW()
+    WHERE id = #{id} AND workspace_id = #{workspaceId}
+  </update>
+
+  <update id="updateCaseReviewEnabled">
+    UPDATE requirement SET case_review_enabled = #{enabled}, updated_at = NOW()
     WHERE id = #{id} AND workspace_id = #{workspaceId}
   </update>
 

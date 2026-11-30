@@ -329,7 +329,12 @@ function openStatusMenu(anchor, taskId){
   el.setAttribute("role", "menu");
   function paintMenu(){
     var closeBlocked = isDefectClose(t, "done") && !canCloseBug(t);
-    el.innerHTML = '<div class="menu-title">移动「' + esc(t.title) + '」到</div>' +
+    /* 已完成项多一个一等入口：回到完成前所在列（缺陷即「重开」），不用再猜该点哪一列 */
+    var reopenHTML = t.boardColumn === "done"
+      ? '<button class="menu-item" type="button" role="menuitem" data-status-reopen title="回到完成前所在列；缺陷的回归状态会记为不通过">'
+        + '重新打开<span class="k">取消完成</span></button><div class="menu-sep"></div>'
+      : "";
+    el.innerHTML = '<div class="menu-title">移动「' + esc(t.title) + '」到</div>' + reopenHTML +
       COLUMNS.map(function(c){
         var cur = c.id === t.boardColumn;
         var rule = cur ? "allow" : ruleFor(wsId, t.boardColumn, c.id);
@@ -349,6 +354,12 @@ function openStatusMenu(anchor, taskId){
   }
   paintMenu();
   el.addEventListener("click", function(e){
+    var reopenBtn = e.target.closest("[data-status-reopen]");
+    if(reopenBtn){
+      UI.closeAllPops();
+      toggleTaskDone(t.id);
+      return;
+    }
     var b = e.target.closest("[data-status-to]");
     if(!b || b.disabled) return;
     UI.closeAllPops();
@@ -515,6 +526,7 @@ function toggleTaskDone(taskId){
       refreshListIfOpen();
       refreshCalendarIfOpen();
       refreshGanttIfOpen();
+      try{ window.dispatchEvent(new CustomEvent("ds:task-saved", { detail:{ id:taskId, created:false } })); }catch(e){ /* noop */ }
     }
     function reopenFail(ex){
       if(retried){ toast(ex.message || "操作失败", "bad"); return; }

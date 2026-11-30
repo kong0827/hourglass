@@ -38,6 +38,9 @@ public class AiAssistantConfirmRequest {
     @Size(max = 40, message = "来源不能超过 40 字")
     private String source;
     private LocalDate expectDate;
+    /** 提交后要绑定的工作项；仍按可见、同项目与写权限重新校验 */
+    @Size(max = 32, message = "工作项ID不合法")
+    private String bindTaskId;
 
     /* ---- demand_action ---- */
     @Size(max = 32, message = "需求ID不合法")

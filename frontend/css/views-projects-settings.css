@@ -793,7 +793,7 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .member-row .mi{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px;}
 .member-row .nm{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;font-size:14px;font-weight:600;}
 .member-label-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2);margin-bottom:6px;}
-/* 公司与角色候选：chip 化编辑，替代整块多行文本框 */
+/* 公司、部门与角色候选：chip 化编辑，替代整块多行文本框 */
 .cand-sect{display:flex;flex-direction:column;gap:6px;min-width:0;}
 .cand-head{display:flex;align-items:center;gap:var(--space-2);}
 .cand-head label{font-size:12px;font-weight:600;color:var(--text-2);}

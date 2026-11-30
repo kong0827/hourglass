@@ -36,19 +36,22 @@ public class SearchService {
     private final RequirementDocMapper docMapper;
     private final TestCaseMapper caseMapper;
     private final ProjectAccessService projectAccess;
+    private final AttachmentService attachmentService;
 
     public SearchService(TaskQueryService taskQueryService,
                          RequirementService requirementService,
                          DemandService demandService,
                          RequirementDocMapper docMapper,
                          TestCaseMapper caseMapper,
-                         ProjectAccessService projectAccess) {
+                         ProjectAccessService projectAccess,
+                         AttachmentService attachmentService) {
         this.taskQueryService = taskQueryService;
         this.requirementService = requirementService;
         this.demandService = demandService;
         this.docMapper = docMapper;
         this.caseMapper = caseMapper;
         this.projectAccess = projectAccess;
+        this.attachmentService = attachmentService;
     }
 
     public List<SearchHit> search(String workspaceId, String userId, String rawQuery, int limit) {
@@ -159,6 +162,10 @@ public class SearchService {
             hits.addAll(caseHits);
         }
 
+        if (wants(query, "attachment") && q != null) {
+            hits.addAll(attachmentHits(workspaceId, userId, query, q, projectNames, per));
+        }
+
         Collections.sort(hits, new Comparator<SearchHit>() {
             @Override
             public int compare(SearchHit a, SearchHit b) {
@@ -179,6 +186,58 @@ public class SearchService {
     /** 类型为空表示「全部」；指定类型后只查该类，避免无关查询。 */
     private static boolean wants(SearchQuery query, String type) {
         return query.getType() == null || type.equals(query.getType());
+    }
+
+    /**
+     * 附件命中：文件名与正文（attachment_text）合并后逐条做可见性判定，
+     * 不可见 / 目标在回收站 / 不属于请求项目的直接丢弃，保证越权数为 0。
+     */
+    private List<SearchHit> attachmentHits(String workspaceId, String userId, SearchQuery query, String q,
+                                           Map<String, String> projectNames, int per) {
+        List<SearchHit> out = new ArrayList<SearchHit>();
+        List<AttachmentService.SearchCandidate> candidates =
+                attachmentService.searchCandidates(workspaceId, q, Math.max(per * 3, per));
+        LocalDate from = parseDate(query.getFrom());
+        LocalDate to = parseDate(query.getTo());
+        for (AttachmentService.SearchCandidate c : candidates) {
+            if (out.size() >= per) {
+                break;
+            }
+            AttachmentService.TargetRef ref = attachmentService.visibleTarget(workspaceId, userId, c.attachment);
+            if (ref == null || ref.recycled || !"task".equals(ref.kind) && !"demand".equals(ref.kind)
+                    && !"doc".equals(ref.kind) && !"case".equals(ref.kind)) {
+                continue;
+            }
+            if (query.getReqId() != null && !query.getReqId().equals(ref.reqId)) {
+                continue;
+            }
+            LocalDate created = c.attachment.getCreatedAt() == null ? null : c.attachment.getCreatedAt().toLocalDate();
+            if (!within(created, from, to)) {
+                continue;
+            }
+            SearchHit h = new SearchHit();
+            h.setType("attachment");
+            /* id 用所属对象 id：点击直接打开该任务/需求/文档/用例，最近访问也能复用 */
+            h.setId(ref.id);
+            h.setTitle(c.attachment.getFilename());
+            h.setReqId(ref.reqId);
+            h.setReqName(projectNames.get(ref.reqId));
+            h.setTargetKind(ref.kind);
+            h.setTargetTitle(ref.title);
+            h.setExtra(targetKindLabel(ref.kind));
+            h.setSnippet(snippetAround(c.matchedText, q));
+            h.setUpdatedAt(c.attachment.getCreatedAt());
+            out.add(h);
+        }
+        return out;
+    }
+
+    private static String targetKindLabel(String kind) {
+        if ("task".equals(kind)) return "任务附件";
+        if ("demand".equals(kind)) return "需求附件";
+        if ("doc".equals(kind)) return "文档附件";
+        if ("case".equals(kind)) return "用例附件";
+        return "附件";
     }
 
     /**
@@ -227,7 +286,7 @@ public class SearchService {
         SearchQuery q = new SearchQuery();
         if (raw != null) {
             q.setQ(Texts.trimToNull(raw.getQ()));
-            q.setType(oneOf(raw.getType(), "project", "task", "doc", "demand", "case"));
+            q.setType(oneOf(raw.getType(), "project", "task", "doc", "demand", "case", "attachment"));
             q.setReqId(Texts.trimToNull(raw.getReqId()));
             q.setVersionId(Texts.trimToNull(raw.getVersionId()));
             q.setStatus(Texts.trimToNull(raw.getStatus()));
@@ -345,8 +404,9 @@ public class SearchService {
         if ("project".equals(type)) return 0;
         if ("task".equals(type)) return 1;
         if ("doc".equals(type)) return 2;
-        if ("demand".equals(type)) return 3;
-        return 4;
+        if ("attachment".equals(type)) return 3;
+        if ("demand".equals(type)) return 4;
+        return 5;
     }
 
     private static boolean contains(String value, String lowerNeedle) {

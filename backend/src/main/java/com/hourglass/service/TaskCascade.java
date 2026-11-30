@@ -167,6 +167,8 @@ public class TaskCascade {
     private final TestCaseRunMapper testCaseRunMapper;
     /** 用例—工作项关联：任务物理删除或空间清空时一并清理 */
     private final com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper;
+    /** 用例评论随用例清理：旧备份没有用例评论字段时也不能留下指向旧用例的讨论 */
+    private final com.hourglass.mapper.CaseCommentMapper caseCommentMapper;
     /** 交付说明强归属版本：版本整体清空时草稿、快照与分享令牌一起清，避免留下打不开的对外链接 */
     private final com.hourglass.mapper.DeliveryNoteMapper deliveryNoteMapper;
     private final DeliveryScopeLock scopeLock;
@@ -201,6 +203,7 @@ public class TaskCascade {
                        MailDeliveryMapper mailDeliveryMapper, ReqDocShareMapper reqDocShareMapper,
                        TestCaseMapper testCaseMapper, TestCaseRunMapper testCaseRunMapper,
                        com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper,
+                       com.hourglass.mapper.CaseCommentMapper caseCommentMapper,
                        com.hourglass.mapper.DemandDeliveryJudgementMapper demandJudgementMapper,
                        com.hourglass.mapper.TaskPublicationJudgementMapper publicationJudgementMapper,
                        com.hourglass.mapper.VersionCommitmentMapper versionCommitmentMapper,
@@ -243,6 +246,7 @@ public class TaskCascade {
         this.testCaseMapper = testCaseMapper;
         this.testCaseRunMapper = testCaseRunMapper;
         this.caseTaskMapper = caseTaskMapper;
+        this.caseCommentMapper = caseCommentMapper;
         this.demandJudgementMapper = demandJudgementMapper;
         this.publicationJudgementMapper = publicationJudgementMapper;
         this.versionCommitmentMapper = versionCommitmentMapper;
@@ -426,6 +430,7 @@ public class TaskCascade {
         /* 用例强归属项目：先清流水与用例，再删项目，避免空间级清理留下孤儿。
            旧备份没有用例字段时不清理，避免导入把现有用例误删。 */
         if (clearTestCases) {
+            caseCommentMapper.deleteAllByWorkspace(workspaceId);
             testCaseRunMapper.deleteByWorkspace(workspaceId);
             testCaseMapper.deleteByWorkspace(workspaceId);
             /* 用例没了，分组成员引用必须一起摘掉；分组本体与计划/目录同口径，只在整空间删除时清 */

@@ -564,11 +564,11 @@ public class WorkspaceService {
                                               List<String> userIds, String role) {
         Workspace ws = requireManager(operatorId, workspaceId);
         if ("personal".equals(ws.getType())) {
-            throw AppException.badRequest("个人空间没有角色可调整");
+            throw AppException.badRequest("个人空间没有空间角色可调整");
         }
         boolean toOwner = ProjectAccessService.ROLE_OWNER.equals(role);
         if (!toOwner && !ProjectAccessService.isValidRole(role)) {
-            throw AppException.badRequest("角色只能是空间主 / 管理员 / 成员 / 查看者");
+            throw AppException.badRequest("空间角色只能是空间主 / 管理员 / 成员 / 查看者");
         }
         List<String> targets = normalizeUserIds(userIds);
         List<String> changed = new ArrayList<String>();
@@ -646,7 +646,8 @@ public class WorkspaceService {
                 memberLabelOptions.selectTitles(workspaceId, "role"));
         Set<String> companies = new LinkedHashSet<String>(
                 memberLabelOptions.selectTitles(workspaceId, "company"));
-        Set<String> departments = new LinkedHashSet<String>();
+        Set<String> departments = new LinkedHashSet<String>(
+                memberLabelOptions.selectTitles(workspaceId, "department"));
         roles.addAll(DEFAULT_ROLE_TITLES);
         for (WorkspaceMember member : memberMapper.selectByWorkspace(workspaceId)) {
             addLabel(roles, member.getJobTitle());
@@ -679,7 +680,7 @@ public class WorkspaceService {
         return result;
     }
 
-    /** 先验证两类字典，再原子替换整个空间字典并强一致留痕。 */
+    /** 先验证各类字典，再原子替换整个空间字典并强一致留痕；未提交 departmentNames 时保留现有部门候选。 */
     @Transactional
     public void updateMemberLabelOptions(String operatorId, String workspaceId,
                                           MemberLabelOptions req) {
@@ -689,12 +690,21 @@ public class WorkspaceService {
         }
         List<String> roles = normalizeOptions(req.getRoleTitles(), 32);
         List<String> companies = normalizeOptions(req.getCompanyNames(), 64);
+        /* null 表示本次不维护部门，保留已存候选；[] 表示清空 */
+        List<String> departments = req.getDepartmentNames() == null
+                ? null : normalizeOptions(req.getDepartmentNames(), 32);
         memberLabelOptions.lockWorkspace(workspaceId);
-        memberLabelOptions.deleteAllByWorkspace(workspaceId);
+        memberLabelOptions.deleteByKind(workspaceId, "role");
+        memberLabelOptions.deleteByKind(workspaceId, "company");
+        if (departments != null) memberLabelOptions.deleteByKind(workspaceId, "department");
         for (int i = 0; i < roles.size(); i++) memberLabelOptions.insert(workspaceId, "role", roles.get(i), i);
         for (int i = 0; i < companies.size(); i++) memberLabelOptions.insert(workspaceId, "company", companies.get(i), i);
+        if (departments != null) {
+            for (int i = 0; i < departments.size(); i++) memberLabelOptions.insert(workspaceId, "department", departments.get(i), i);
+        }
         memberLabelLogs.record(workspaceId, operatorId, "member_label_options", "workspace", workspaceId,
-                workspaceId, "替换成员标签字典：职能 " + roles.size() + " 项，公司 " + companies.size() + " 项");
+                workspaceId, "替换成员标签字典：职能 " + roles.size() + " 项，公司 " + companies.size() + " 项"
+                        + (departments == null ? "" : "，部门 " + departments.size() + " 项"));
     }
 
     private static List<String> normalizeOptions(List<String> raw, int maxLength) {
@@ -769,11 +779,11 @@ public class WorkspaceService {
     public void updateMemberRole(String operatorId, String workspaceId, String targetUserId, String role) {
         Workspace ws = requireManager(operatorId, workspaceId);
         if ("personal".equals(ws.getType())) {
-            throw AppException.badRequest("个人空间没有角色可调整");
+            throw AppException.badRequest("个人空间没有空间角色可调整");
         }
         boolean toOwner = ProjectAccessService.ROLE_OWNER.equals(role);
         if (!toOwner && !ProjectAccessService.isValidRole(role)) {
-            throw AppException.badRequest("角色只能是空间主 / 管理员 / 成员 / 查看者");
+            throw AppException.badRequest("空间角色只能是空间主 / 管理员 / 成员 / 查看者");
         }
         WorkspaceMember target = memberMapper.selectMember(workspaceId, targetUserId);
         if (target == null) {
@@ -810,7 +820,7 @@ public class WorkspaceService {
             projectMemberMapper.seedAssignedNone(workspaceId);
         }
         AppUser u = userMapper.selectById(targetUserId);
-        activityService.logConfig(workspaceId, operatorId, "调整成员角色「"
+        activityService.logConfig(workspaceId, operatorId, "调整成员空间角色「"
                 + (u == null || u.getDisplayName() == null ? targetUserId : u.getDisplayName()) + "」→ " + role
                 + (backToMember && ProjectAccessService.isAssigned(target) ? "（沿用此前分配的项目权限）" : ""));
         CacheSync.evictAfterCommitOrNow(() -> memberCache.evict(workspaceId, targetUserId));

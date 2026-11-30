@@ -13,6 +13,8 @@ public class ProjectMemberRoleView {
     private String displayName;
     private String username;
     private String companyName;
+    /** 空间级部门，仅展示与筛选，不参与鉴权 */
+    private String department;
     /** 项目覆盖原值；没有覆盖行为 null，不能回填空间默认。 */
     private String roleTitle;
     private String jobTitle;

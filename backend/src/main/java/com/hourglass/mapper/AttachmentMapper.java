@@ -39,6 +39,10 @@ public interface AttachmentMapper {
 
     Attachment selectById(String id);
 
+    /** 全局搜索：按文件名包含匹配，草稿不参与；可见性由调用方逐条判定 */
+    List<Attachment> searchByFilename(@Param("workspaceId") String workspaceId,
+                                      @Param("keyword") String keyword, @Param("limit") int limit);
+
     int insert(Attachment attachment);
 
     /** 草稿图认领：仅当仍是同一空间、同一上传者名下的草稿时改挂到业务实体，返回 0 表示已认领/不是草稿 */

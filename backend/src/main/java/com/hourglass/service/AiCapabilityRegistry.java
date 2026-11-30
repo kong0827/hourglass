@@ -1,0 +1,321 @@
+package com.hourglass.service;
+
+import com.hourglass.common.AiIntents;
+import com.hourglass.common.AiReadiness;
+import com.hourglass.dto.AiCapabilitiesView;
+import com.hourglass.dto.AiCapability;
+import com.hourglass.dto.AiCapabilityParam;
+import com.hourglass.dto.AiConfigView;
+import com.hourglass.dto.ReqProgress;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * AI 能力注册表：页面按钮、助手与用量看板共用同一份能力定义。
+ *
+ * <p>这里只声明「有哪些能力、怎么调用、要什么权限、产出什么」；
+ * 是否可用由当前用户的 AI 配置、项目写权限与当日额度决定，不信任前端传来的任何能力标识。
+ * 新增能力时在 {@link #buildSpecs()} 里加一条并补 {@link com.hourglass.common.AiIntents} 常量，
+ * 控制器只引用能力 id，不再各写一份 intent 字符串。
+ */
+@Service
+public class AiCapabilityRegistry {
+
+    /** 页面上下文：前端按当前页面筛能力，助手路由后续也复用这些标识 */
+    public static final String CTX_REQDOC_READER = "reqdoc.reader";
+    public static final String CTX_REQDOC_EDITOR = "reqdoc.editor";
+    public static final String CTX_DEMAND_DETAIL = "demand.detail";
+    public static final String CTX_DEMAND_FORM = "demand.form";
+    public static final String CTX_TASK_DRAWER = "task.drawer";
+    public static final String CTX_RELEASE_DETAIL = "release.detail";
+    public static final String CTX_REPORT_WEEKLY = "report.weekly";
+    public static final String CTX_REPORT_INVESTMENT = "report.investment";
+    public static final String CTX_REPORT_PORTFOLIO = "report.portfolio";
+    public static final String CTX_GLOBAL = "global";
+
+    private static final List<AiCapability> SPECS = buildSpecs();
+    private static final Map<String, AiCapability> BY_ID = index(SPECS);
+
+    private final AiConfigService configService;
+    private final AiUsageService usageService;
+    private final RequirementService requirementService;
+    private final ProjectAccessService projectAccess;
+
+    /** 同一空间同一能力的每日调用上限；0 = 不限额（默认，保持既有行为） */
+    @Value("${app.ai.capability.daily-limit:0}")
+    private int dailyLimit;
+
+    public AiCapabilityRegistry(AiConfigService configService, AiUsageService usageService,
+                                RequirementService requirementService, ProjectAccessService projectAccess) {
+        this.configService = configService;
+        this.usageService = usageService;
+        this.requirementService = requirementService;
+        this.projectAccess = projectAccess;
+    }
+
+    public AiCapabilitiesView view(String userId, String workspaceId) {
+        AiConfigView cfg = configService.view(userId, workspaceId);
+        String role = projectAccess.roleOf(workspaceId, userId);
+        return assemble(SPECS, AiReadiness.ready(cfg), cfg.getStatus(), cfg.getSource(), cfg.getSourceName(),
+                role, canWriteAnyProject(workspaceId, userId, role),
+                usageService.callsToday(workspaceId), dailyLimit);
+    }
+
+    /** 按当前用户的配置、写权限与额度解析一项能力；未知 id 或不可用时返回带原因的副本 */
+    public AiCapability resolve(String userId, String workspaceId, String id) {
+        if (id == null || !BY_ID.containsKey(id)) {
+            return null;
+        }
+        for (AiCapability c : view(userId, workspaceId).getCapabilities()) {
+            if (id.equals(c.getId())) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** 控制器按 id 取能力的静态定义（只读），未知 id 属于编码错误，直接报出来 */
+    public static AiCapability find(String id) {
+        AiCapability c = BY_ID.get(id);
+        if (c == null) {
+            throw new IllegalArgumentException("未注册的 AI 能力：" + id);
+        }
+        return c;
+    }
+
+    public static List<AiCapability> all() {
+        return SPECS;
+    }
+
+    /**
+     * 组装下发视图：复制静态定义后补齐额度与可用性，避免把请求态写回共享定义。
+     * 纯函数，便于单测直接覆盖权限 / 额度的组合。
+     */
+    static AiCapabilitiesView assemble(List<AiCapability> specs, boolean aiReady, String aiStatus,
+                                      String aiSource, String aiSourceName, String role, boolean canWrite,
+                                      Map<String, Integer> usedToday, int limit) {
+        AiCapabilitiesView v = new AiCapabilitiesView();
+        v.setAiReady(aiReady);
+        v.setAiStatus(aiStatus);
+        v.setAiSource(aiSource);
+        v.setAiSourceName(aiSourceName);
+        v.setRole(role);
+        v.setCanWriteAnyProject(canWrite);
+
+        List<AiCapability> out = new ArrayList<AiCapability>();
+        for (AiCapability spec : specs) {
+            AiCapability c = new AiCapability();
+            BeanUtils.copyProperties(spec, c);
+            c.setContexts(new ArrayList<String>(spec.getContexts()));
+            c.setParams(new ArrayList<AiCapabilityParam>(spec.getParams()));
+
+            int effectiveLimit = spec.getUsageIntent() != null ? Math.max(0, limit) : 0;
+            Integer used = spec.getUsageIntent() == null || usedToday == null
+                    ? null : valueOf(usedToday.get(spec.getUsageIntent()));
+            c.setDailyLimit(effectiveLimit > 0 ? effectiveLimit : null);
+            c.setUsedToday(used);
+            c.setRemainingToday(effectiveLimit > 0 && used != null
+                    ? Math.max(0, effectiveLimit - used) : null);
+
+            boolean writeOk = !spec.isRequiresWrite() || canWrite;
+            boolean quotaOk = effectiveLimit <= 0 || (used != null && used < effectiveLimit);
+            c.setAvailable(aiReady && writeOk && quotaOk);
+            c.setUnavailableReason(reason(aiReady, aiStatus, writeOk, quotaOk, effectiveLimit));
+            out.add(c);
+        }
+        v.setCapabilities(out);
+        return v;
+    }
+
+    private static String reason(boolean aiReady, String aiStatus, boolean writeOk, boolean quotaOk, int limit) {
+        if (!aiReady) {
+            return aiStatus == null || aiStatus.trim().isEmpty()
+                    ? "还没有可用的 AI，请先到「个人设置 → AI 设置」配置" : aiStatus;
+        }
+        if (!writeOk) {
+            return "当前空间没有你可写的项目";
+        }
+        if (!quotaOk) {
+            return "今日 AI 次数已用完（" + limit + " 次），明天再试或联系管理员调整额度";
+        }
+        return null;
+    }
+
+    private boolean canWriteAnyProject(String workspaceId, String userId, String role) {
+        if (ProjectAccessService.isPrivileged(role)) {
+            return true;
+        }
+        if (role == null || ProjectAccessService.isViewer(role)) {
+            return false;
+        }
+        for (ReqProgress p : requirementService.list(workspaceId, userId)) {
+            if (p != null && p.getId() != null && p.getArchivedAt() == null
+                    && projectAccess.canWrite(workspaceId, userId, p.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Integer valueOf(Integer n) {
+        return n == null ? Integer.valueOf(0) : n;
+    }
+
+    private static Map<String, AiCapability> index(List<AiCapability> specs) {
+        Map<String, AiCapability> map = new LinkedHashMap<String, AiCapability>();
+        for (AiCapability c : specs) {
+            if (map.put(c.getId(), c) != null) {
+                throw new IllegalStateException("AI 能力 id 重复：" + c.getId());
+            }
+        }
+        return map;
+    }
+
+    private static List<AiCapability> buildSpecs() {
+        List<AiCapability> list = new ArrayList<AiCapability>();
+
+        list.add(spec("reqdoc.split", "拆成工作项", "把文档拆成可执行的工作项草稿，勾选确认后再创建",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "task_draft",
+                "/api/ai/reqdoc/{id}/split", "/api/ai/reqdoc/{id}/tasks",
+                AiIntents.REQDOC_SPLIT, true, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
+                        AiCapabilityParam.of("maxTasks", false, "最多生成条数，服务端另有上限"))));
+
+        list.add(spec("reqdoc.audit", "检查完成度", "检查文档里的功能点是否都有工作项覆盖",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "audit",
+                "/api/ai/reqdoc/{id}/audit", null,
+                AiIntents.REQDOC_AUDIT, false, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
+        list.add(spec("reqdoc.summary", "生成摘要", "按章节分块生成文档摘要，只读草稿，不写正文",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "markdown",
+                "/api/ai/reqdoc/{id}/summary", null,
+                AiIntents.REQDOC_SUMMARY, false, false, true, 60,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
+        list.add(spec("reqdoc.ask", "提问文档", "只在本篇文档的章节里检索并带引用回答",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "answer",
+                "/api/ai/reqdoc/{id}/ask", null,
+                AiIntents.REQDOC_ASK, false, false, false, 30,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
+                        AiCapabilityParam.of("question", true, "问题，最多 500 字"))));
+
+        list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准或解释选中的文字，只给建议不自动改文档",
+                "doc", Arrays.asList(CTX_REQDOC_EDITOR), "text",
+                "/api/ai/reqdoc/{id}/selection", null,
+                AiIntents.REQDOC_SELECTION, true, false, false, 15,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
+                        AiCapabilityParam.of("action",
+                                true, "rewrite / shorten / expand / continue / polish / acceptance / explain"),
+                        AiCapabilityParam.of("selection", true, "选中的原文"))));
+
+        list.add(spec("reqdoc.selection_tasks", "选区提工作项", "把选中的一段文字拆成工作项草稿，确认后再创建",
+                "doc", Arrays.asList(CTX_REQDOC_EDITOR), "task_draft",
+                "/api/ai/reqdoc/{id}/selection/tasks", "/api/ai/reqdoc/{id}/tasks",
+                AiIntents.REQDOC_SELECTION_TASKS, true, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
+                        AiCapabilityParam.of("selection", true, "选中的原文"))));
+
+        list.add(spec("reqdoc.testcases", "生成测试用例", "从文档生成测试用例草稿，勾选确认后创建到文档所在项目",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "testcase_draft",
+                "/api/ai/testcases/generate", "/api/ai/testcases/apply",
+                AiIntents.REQDOC_TESTCASES, true, true, true, 60,
+                params(AiCapabilityParam.of("docId", true, "来源文档 ID"),
+                        AiCapabilityParam.of("maxCases", false, "最多生成条数，服务端另有上限"))));
+
+        list.add(spec("demand.split", "拆成工作项", "读需求描述与验收标准，拆成工作项草稿，确认后再创建",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_FORM), "task_draft",
+                "/api/ai/demands/{id}/split", "/api/ai/demands/{id}/tasks",
+                AiIntents.DEMAND_SPLIT, true, false, true, 40,
+                params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"),
+                        AiCapabilityParam.of("maxTasks", false, "最多生成条数，服务端另有上限"))));
+
+        list.add(spec("field.acceptance", "验收标准草稿", "根据标题与描述生成可核对的验收标准，回填表单不自动保存",
+                "field", Arrays.asList(CTX_DEMAND_FORM), "field_items",
+                "/api/ai/drafts/acceptance", null,
+                AiIntents.DRAFT_ACCEPTANCE, true, false, false, 15,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("title", true, "需求标题"),
+                        AiCapabilityParam.of("description", false, "需求描述"),
+                        AiCapabilityParam.of("existing", false, "已有验收标准，避免重复"))));
+
+        list.add(spec("field.task_done", "完成标准草稿", "根据工作项标题与描述生成完成标准，回填编辑器不自动保存",
+                "field", Arrays.asList(CTX_TASK_DRAWER), "field_items",
+                "/api/ai/drafts/task-done", null,
+                AiIntents.DRAFT_TASK_DONE, true, false, false, 15,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("title", true, "工作项标题"),
+                        AiCapabilityParam.of("description", false, "工作项描述"))));
+
+        list.add(spec("release.summary", "生成发布说明", "以交付说明的系统事实为依据，生成可编辑的变更摘要",
+                "release", Arrays.asList(CTX_RELEASE_DETAIL), "markdown",
+                "/api/ai/release-summary", null,
+                AiIntents.RELEASE_SUMMARY, false, false, false, 30,
+                params(AiCapabilityParam.of("versionId", true, "版本 ID"),
+                        AiCapabilityParam.of("planId", false, "发布计划 ID"))));
+
+        list.add(spec("report.weekly", "润色周报", "把这一周的回顾数据润色成可以直接发出去的周报",
+                "report", Arrays.asList(CTX_REPORT_WEEKLY), "text",
+                "/api/ai/review/polish", null,
+                AiIntents.WEEKLY, false, false, false, 30,
+                params(AiCapabilityParam.of("weekOffset", false, "相对本周的偏移，0 = 本周"),
+                        AiCapabilityParam.of("reqId", false, "只看某个项目"))));
+
+        list.add(spec("report.investment", "生成投入总结", "把当前周期与筛选下的投入事实写成团队工作总结",
+                "report", Arrays.asList(CTX_REPORT_INVESTMENT), "markdown",
+                "/api/ai/investment/summary", null,
+                AiIntents.INVESTMENT, false, false, false, 30,
+                params(AiCapabilityParam.of("period", false, "统计周期"),
+                        AiCapabilityParam.of("projectId", false, "项目筛选"))));
+
+        list.add(spec("report.portfolio", "生成组合分析", "把跨项目统计写成结论、主要风险与建议动作",
+                "report", Arrays.asList(CTX_REPORT_PORTFOLIO), "markdown",
+                "/api/ai/portfolio/summary", null,
+                AiIntents.PORTFOLIO, false, false, false, 40,
+                params()));
+
+        /* 助手是复合能力：内部按问题路由只读查询与草稿，走自己的限流，不按能力次数计量 */
+        list.add(spec("assistant.chat", "问 AI 助手", "用自然语言查询数据、起草工作项或需求",
+                "assistant", Arrays.asList(CTX_GLOBAL), "assistant",
+                "/api/ai/assistant/chat/stream", null,
+                null, false, false, true, 30,
+                params(AiCapabilityParam.of("question", true, "自然语言问题"),
+                        AiCapabilityParam.of("projectId", false, "当前页面所属项目"))));
+
+        return list;
+    }
+
+    private static AiCapability spec(String id, String name, String summary, String group,
+                                     List<String> contexts, String resultKind,
+                                     String generate, String apply, String intent,
+                                     boolean requiresWrite, boolean requiresProject,
+                                     boolean longRunning, int seconds, List<AiCapabilityParam> params) {
+        AiCapability c = new AiCapability();
+        c.setId(id);
+        c.setName(name);
+        c.setSummary(summary);
+        c.setGroup(group);
+        c.setContexts(contexts);
+        c.setResultKind(resultKind);
+        c.setGenerateEndpoint(generate);
+        c.setApplyEndpoint(apply);
+        c.setUsageIntent(intent);
+        c.setRequiresWrite(requiresWrite);
+        c.setRequiresProject(requiresProject);
+        c.setLongRunning(longRunning);
+        c.setEstimatedSeconds(seconds);
+        c.setParams(params);
+        return c;
+    }
+
+    private static List<AiCapabilityParam> params(AiCapabilityParam... items) {
+        return new ArrayList<AiCapabilityParam>(Arrays.asList(items));
+    }
+}

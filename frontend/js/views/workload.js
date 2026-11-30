@@ -8,7 +8,7 @@ import { openTaskById } from "../core/task-actions.js";
 import { dueState, projectOptionsHTML, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
 import { loadReqs } from "./board.js";
 import { companyChipHTML } from "../lib/company.js";
-import { memberRoleTitles, labelFilterText } from "../lib/member-labels.js";
+import { memberRoleTitles, labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { assocLinkHTML, avatarHTML, fmtMinutesShort, taskIsPublished, taskPublicationHTML, taskPublicationText, typeBadgeHTML } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
@@ -61,7 +61,7 @@ initCaliberHelp();
 
 var cache = null, seq = 0, loading = false, filterWorkspace = "";
 var viewMode = "person";
-var workloadFilter = { reqId:"", roleTitle:"", companyName:"", open:false }, workloadOptions = {};
+var workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", open:false }, workloadOptions = {};
 var ui = { q:"", status:"", group:"none", sort:"load", shown:24 };
 var memberUi = { key:"", openedHere:false, taskFilter:"all", projectId:"", pub:"all", taskShown:20, logScope:"week", dayIdx:"", logShown:20, focus:"" };
 var period = "week";
@@ -110,11 +110,6 @@ function enterWorkloadView(){
     if(document.body.dataset.view === "workload") loadWorkload({ silent:true });
   });
 });
-function workloadSelectOptions(values, selected, all, unset){
-  var list = Array.from(new Set((values || []).filter(function(v){ return v && v !== "__unset__"; }).concat(selected && selected !== "__unset__" ? [selected] : [])));
-  return '<option value="">' + all + '</option><option value="__unset__"' + (selected === "__unset__" ? ' selected' : '') + '>' + unset + '</option>'
-    + list.map(function(v){ return '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' + esc(labelFilterText(v)) + '</option>'; }).join("");
-}
 function workloadScopeText(data){
   var scope = data.scope || {}, project = (rt.reqList || []).filter(function(p){ return p.id === scope.reqId; })[0];
   var scopeName = scope.reqId ? (project ? project.name : scope.reqId) : '全部项目';
@@ -124,6 +119,7 @@ function workloadScopeText(data){
   }
   return '项目：' + scopeName
     + ' · 公司：' + (scope.companyName === '__unset__' ? '未设公司' : labelFilterText(scope.companyName) || '全部公司')
+    + ' · 部门：' + (scope.department === '__unset__' ? '未设部门' : labelFilterText(scope.department) || '全部部门')
     + ' · 角色：' + (scope.roleTitle === '__unset__' ? '未设角色' : labelFilterText(scope.roleTitle) || '全部角色');
 }
 
@@ -142,14 +138,16 @@ function workloadFiltersHTML(){
   var projectList = rt.reqList.filter(function(p){ return (!p.workspaceId || p.workspaceId === workloadWorkspace()) && (!p.archivedAt || p.id === workloadFilter.reqId); });
   var person = viewMode === "person";
   /* 手机上筛选项收进「筛选」抽屉，首屏先给成员与 KPI */
-  var active = (workloadFilter.reqId ? 1 : 0) + (workloadFilter.companyName ? 1 : 0) + (workloadFilter.roleTitle ? 1 : 0)
+  var active = (workloadFilter.reqId ? 1 : 0) + (workloadFilter.companyName ? 1 : 0)
+    + (workloadFilter.department ? 1 : 0) + (workloadFilter.roleTitle ? 1 : 0)
     + (person && ui.q ? 1 : 0)
     + (person && ui.group !== "none" ? 1 : 0) + (person && ui.sort !== "load" ? 1 : 0);
   var open = !!workloadFilter.open;
   var fields = '<label>项目 <select class="mini-select' + (workloadFilter.reqId ? ' is-filtered' : '') + '" data-workload-filter="reqId"><option value="">全部项目</option>'
     + projectOptionsHTML(projectList, workloadFilter.reqId) + '</select></label>'
-    + '<label>公司 <select class="mini-select' + (workloadFilter.companyName ? ' is-filtered' : '') + '" data-workload-filter="companyName">' + workloadSelectOptions(workloadOptions.companyNames, workloadFilter.companyName, '全部公司', '未设公司') + '</select></label>'
-    + '<label>角色 <select class="mini-select' + (workloadFilter.roleTitle ? ' is-filtered' : '') + '" data-workload-filter="roleTitle">' + workloadSelectOptions(workloadOptions.roleTitles, workloadFilter.roleTitle, '全部角色', '未设角色') + '</select></label>'
+    + '<label>公司 <select class="mini-select' + (workloadFilter.companyName ? ' is-filtered' : '') + '" data-workload-filter="companyName">' + labelSelectOptions(workloadOptions.companyNames, workloadFilter.companyName, '全部公司', '未设公司') + '</select></label>'
+    + '<label>部门 <select class="mini-select' + (workloadFilter.department ? ' is-filtered' : '') + '" data-workload-filter="department">' + labelSelectOptions(workloadOptions.departmentNames, workloadFilter.department, '全部部门', '未设部门') + '</select></label>'
+    + '<label>角色 <select class="mini-select' + (workloadFilter.roleTitle ? ' is-filtered' : '') + '" data-workload-filter="roleTitle">' + labelSelectOptions(workloadOptions.roleTitles, workloadFilter.roleTitle, '全部角色', '未设角色') + '</select></label>'
     + (person
       ? '<label>分组 <select class="mini-select' + (ui.group !== "none" ? ' is-filtered' : '') + '" data-wl-group>' + GROUP_OPTIONS.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === ui.group ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
         + '<label>排序 <select class="mini-select' + (ui.sort !== "load" ? ' is-filtered' : '') + '" data-wl-sort>' + SORT_OPTIONS.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === ui.sort ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") + '</select></label>'
@@ -196,13 +194,13 @@ function loadWorkload(opts){
   var body = $("workloadBody"); if(!body) return Promise.resolve(null);
   var ws = workloadWorkspace();
   if(filterWorkspace !== ws){
-    workloadFilter = { reqId:"", roleTitle:"", companyName:"" }; workloadOptions = {}; cache = null; filterWorkspace = ws;
+    workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"" }; workloadOptions = {}; cache = null; filterWorkspace = ws;
     ui.shown = LIST_PAGE;
     if(memberUi.key){ memberUi.key = ""; syncMemberHash("", false); }
   }
   if(workloadFilter.reqId && rt.reqsLoaded && !rt.reqList.some(function(p){ return p.id === workloadFilter.reqId && (!p.workspaceId || p.workspaceId === ws); })) workloadFilter.reqId = "";
   var current = ++seq, scope = Object.assign({}, workloadFilter), range = periodRange(period);
-  var params = { reqId:scope.reqId || null, roleTitle:scope.roleTitle || null, companyName:scope.companyName || null };
+  var params = { reqId:scope.reqId || null, roleTitle:scope.roleTitle || null, companyName:scope.companyName || null, department:scope.department || null };
   if(period === "days30" || period === "month"){ params.from = range.from; params.to = range.to; }
   loading = true; syncWorkloadPageHead();
   body.innerHTML = workloadToolbar() + UI.skeletonRows(5);
@@ -1049,7 +1047,7 @@ function setViewMode(mode){
 }
 function resetMemberFilters(){
   ui.q = ""; ui.status = ""; ui.shown = LIST_PAGE;
-  workloadFilter = { reqId:"", roleTitle:"", companyName:"", open: workloadFilter.open };
+  workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", open: workloadFilter.open };
   loadWorkload();
 }
 
@@ -1113,7 +1111,7 @@ if($("workloadBody")) $("workloadBody").addEventListener("change", function(e){
   var field = e.target.closest("[data-workload-filter]");
   if(field){
     var key = field.dataset.workloadFilter;
-    if(["reqId","companyName","roleTitle"].indexOf(key) === -1) return;
+    if(["reqId","companyName","department","roleTitle"].indexOf(key) === -1) return;
     workloadFilter[key] = field.value; loadWorkload();
     var next = document.querySelector('[data-workload-filter="' + key + '"]'); if(next) next.focus();
     return;

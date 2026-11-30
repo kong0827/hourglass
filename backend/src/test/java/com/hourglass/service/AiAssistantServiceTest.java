@@ -8,8 +8,14 @@ import com.hourglass.dto.AiAssistantConfirmResponse;
 import com.hourglass.dto.AiAssistantDraft;
 import com.hourglass.dto.AiAssistantMessage;
 import com.hourglass.dto.AiAssistantMissing;
+import com.hourglass.dto.AiAssistantPlanConfirmRequest;
+import com.hourglass.dto.AiAssistantPlanConfirmResponse;
+import com.hourglass.dto.AiAssistantPlanStep;
+import com.hourglass.dto.AiAssistantPlanStepEdit;
+import com.hourglass.dto.AiAssistantPlanStepResult;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
+import com.hourglass.dto.AiCapability;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiAssistantContext;
@@ -77,11 +83,13 @@ class AiAssistantServiceTest {
     private final ProjectVersionMapper versionMapper = mock(ProjectVersionMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final AiAssistantInsightService insightService = mock(AiAssistantInsightService.class);
+    private final AiCapabilityRegistry capabilityRegistry = mock(AiCapabilityRegistry.class);
+    private final RequirementDocService docService = mock(RequirementDocService.class);
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper,
-            insightService);
+            insightService, capabilityRegistry, docService, null);
 
     // ==================== 固定模板只读查询 ====================
 
@@ -811,6 +819,516 @@ class AiAssistantServiceTest {
         when(taskWorkflow.move(eq(USER), eq(WS), eq("K9"), any(TaskMoveRequest.class)))
                 .thenThrow(AppException.notFound("任务不存在"));
         assertEquals(404, assertThrows(AppException.class, () -> service.confirm(USER, WS, forced)).getCode());
+    }
+
+    // ==================== 页面能力与绑定工作项 ====================
+
+    @Test
+    void capabilityDetectionIsStrictAndNeedsPageTarget() {
+        AiAssistantContext doc = new AiAssistantContext();
+        doc.setDocId("DOC1");
+        assertEquals("reqdoc.testcases", AiAssistantService.capabilityIdOf("生成测试用例", doc));
+        assertEquals("reqdoc.testcases", AiAssistantService.capabilityIdOf("帮我补一下测试用例", doc));
+        assertEquals("reqdoc.audit", AiAssistantService.capabilityIdOf("检查一下完成度", doc));
+        assertEquals("reqdoc.split", AiAssistantService.capabilityIdOf("拆成工作项", doc));
+        assertNull(AiAssistantService.capabilityIdOf("怎么生成测试用例", doc), "咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("这个文档拆成哪些任务", doc), "疑问词不执行");
+        assertNull(AiAssistantService.capabilityIdOf("生成测试用例", new AiAssistantContext()), "没有文档上下文不路由");
+        AiAssistantContext demand = new AiAssistantContext();
+        demand.setDemandId("D1");
+        assertEquals("demand.split", AiAssistantService.capabilityIdOf("帮我拆成工作项", demand));
+        assertNull(AiAssistantService.capabilityIdOf("给这个工作项建一个需求并绑定", demand), "建需求绑定不是页面能力");
+    }
+
+    @Test
+    void capabilityRequestRoutesToPageActionWithoutCallingModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "从文档生成测试用例草稿", true, null));
+        AiAssistantRequest req = request("生成测试用例");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDocId("DOC1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("capability", res.getIntent());
+        assertNotNull(res.getUiAction());
+        assertEquals("DOC1", res.getUiAction().getParams().get("docId"));
+        assertEquals("生成测试用例", res.getUiAction().getLabel());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void unavailableCapabilityExplainsReasonInsteadOfCallingModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases")).thenReturn(capability(
+                "reqdoc.testcases", "生成测试用例", "", false, "今日 AI 次数已用完（0 次），明天再试"));
+        AiAssistantRequest req = request("生成测试用例");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDocId("DOC1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertNull(res.getUiAction());
+        assertTrue(res.getAnswer().contains("今日 AI 次数已用完"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void modelCapabilityIsDroppedWhenCurrentPageHasNoTarget() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        modelSays("{\"intent\":\"capability\",\"draft\":{\"capabilityId\":\"reqdoc.testcases\"}}");
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("给这个文档生成测试用例"));
+
+        assertEquals("answer", res.getIntent(), "当前页没有文档目标就不能下发动作卡");
+        assertNull(res.getUiAction());
+    }
+
+    @Test
+    void modelCapabilityWithPageTargetReturnsActionCard() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.audit"))
+                .thenReturn(capability("reqdoc.audit", "检查完成度", "", true, null));
+        modelSays("{\"intent\":\"capability\",\"draft\":{\"capabilityId\":\"reqdoc.audit\"}}");
+        AiAssistantRequest req = request("看看这个文档还缺什么");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDocId("DOC1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("capability", res.getIntent());
+        assertNotNull(res.getUiAction());
+        assertEquals("DOC1", res.getUiAction().getParams().get("docId"));
+        assertTrue(res.getAnswer().contains("检查完成度"), "说明里要给出能力名称");
+    }
+
+    @Test
+    void capabilityWithGoneDocExplainsInsteadOfActionCard() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.testcases"))
+                .thenReturn(capability("reqdoc.testcases", "生成测试用例", "", true, null));
+        when(docService.getVisible(eq(WS), eq(USER), eq("DOC1")))
+                .thenThrow(AppException.notFound("文档不存在：DOC1"));
+        AiAssistantRequest req = request("生成测试用例");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDocId("DOC1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertNull(res.getUiAction(), "目标文档已不可见时不能下发能力卡");
+        assertTrue(res.getAnswer().contains("找不到当前页"));
+    }
+
+    @Test
+    void negatedBindRequestDoesNotAutoBindCurrentTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"intent\":\"create_demand\",\"draft\":{\"title\":\"登录页改版需求\"}}");
+        AiAssistantRequest req = request("给这个工作项建一个需求，先不要绑定任何工作项");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setTaskId("K1");
+        req.setContext(ctx);
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("create_demand", chat.getIntent());
+        assertFalse(chat.getDraft().isBindTask(), "明确说不要绑定时不能自动绑定当前工作项");
+        assertNull(chat.getDraft().getBindTaskId());
+    }
+
+    @Test
+    void createDemandCanBindCurrentTaskAndConfirmBindsAfterCreate() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"intent\":\"create_demand\",\"draft\":{\"title\":\"登录页改版需求\",\"bindTask\":\"true\"}}");
+        AiAssistantRequest req = request("给这个工作项建一个需求并绑定");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setTaskId("K1");
+        req.setContext(ctx);
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("create_demand", chat.getIntent());
+        assertEquals("K1", chat.getDraft().getBindTaskId());
+        assertEquals("P1", chat.getDraft().getReqId(), "需求项目强制跟随工作项");
+        assertTrue(chat.getMissing().isEmpty(), "工作项已解析，不再追问绑定目标");
+
+        Demand created = demand("D9", "P1", "review", 0L);
+        created.setTitle("登录页改版需求");
+        when(demandService.create(eq(USER), eq(WS), any(DemandSaveRequest.class))).thenReturn(created);
+        when(taskService.bindDemand(USER, WS, "K1", "D9")).thenReturn(task("K1", WS, "doing"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        assertEquals("D9", out.getDemandId());
+        assertEquals("K1", out.getTaskId());
+        assertTrue(out.getMessage().contains("绑定"), "确认结果要说明已绑定到工作项");
+        ArgumentCaptor<DemandSaveRequest> save = ArgumentCaptor.forClass(DemandSaveRequest.class);
+        verify(demandService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("P1", save.getValue().getReqId());
+        verify(taskService).bindDemand(USER, WS, "K1", "D9");
+    }
+
+    @Test
+    void bindRequestWithoutKnownTaskAsksWhichTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        modelSays("{\"intent\":\"create_demand\",\"draft\":{\"title\":\"登录页改版需求\",\"bindTask\":\"true\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("提一个登录页改版需求并绑定工作项"));
+
+        assertEquals("clarify", chat.getIntent());
+        assertEquals("bindTaskId", chat.getMissing().get(0).getField());
+        assertTrue(chat.getQuestion().contains("绑定到哪个工作项"));
+    }
+
+    // ==================== 多步计划 ====================
+
+    @Test
+    void planExecutesStepsInOrderAndInjectsEarlierDemand() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"intent\":\"plan\",\"answer\":\"可以分 3 步\",\"plan\":{\"title\":\"建需求并拆分\",\"steps\":["
+                + "{\"action\":\"create_demand\",\"draft\":{\"title\":\"登录页改版需求\",\"bindTask\":\"true\",\"bindTaskId\":\"K1\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"demandIdFromStep\":0}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\",\"demandIdFromStep\":0}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给这个工作项建一个需求并绑定，然后拆成两个任务"));
+
+        assertEquals("plan", chat.getIntent());
+        assertNull(chat.getDraft());
+        assertNotNull(chat.getRequestId());
+        assertEquals(3, chat.getPlan().getSteps().size());
+        AiAssistantPlanStep first = chat.getPlan().getSteps().get(0);
+        assertEquals("create_demand", first.getAction());
+        assertTrue(first.getDraft().isBindTask());
+        assertEquals("K1", first.getDraft().getBindTaskId());
+        assertEquals("P1", first.getDraft().getReqId(), "绑定工作项后项目随之确定");
+        AiAssistantPlanStep second = chat.getPlan().getSteps().get(1);
+        assertEquals("create_task", second.getAction());
+        assertTrue(second.getDraft().isFromDemand());
+        assertEquals(Integer.valueOf(0), second.getDraft().getDemandIdFromStep());
+        assertTrue(second.getMissing().isEmpty(), "依赖前序需求时不再追问拆分目标与项目");
+        assertTrue(second.getLabel().contains("第 1 步"));
+
+        Demand created = demand("D9", "P1", "review", 1L);
+        created.setTitle("登录页改版需求");
+        when(demandService.create(eq(USER), eq(WS), any(DemandSaveRequest.class))).thenReturn(created);
+        when(demandService.getVisible(WS, USER, "D9")).thenReturn(created);
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class)))
+                .thenReturn(task("K7", WS, "backlog"), task("K8", WS, "backlog"));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals(3, out.getResults().size());
+        for (AiAssistantPlanStepResult r : out.getResults()) {
+            assertEquals("ok", r.getStatus(), r.getMessage());
+        }
+        assertEquals("D9", out.getResults().get(0).getId());
+        assertEquals("K7", out.getResults().get(1).getId());
+        assertEquals("K8", out.getResults().get(2).getId());
+        assertFalse(out.isFailed());
+        verify(demandService).create(eq(USER), eq(WS), any(DemandSaveRequest.class));
+        verify(taskService).bindDemand(USER, WS, "K1", "D9");
+        ArgumentCaptor<TaskSaveRequest> saves = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, org.mockito.Mockito.times(2)).create(eq(USER), eq(WS), saves.capture());
+        assertEquals("D9", saves.getAllValues().get(0).getDemandId(), "拆分工作项必须用第 1 步新建的需求");
+        assertEquals("D9", saves.getAllValues().get(1).getDemandId());
+    }
+
+    @Test
+    void planStopsRemainingStepsAfterFailure() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"进行中\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\",\"reqId\":\"P1\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务，移到进行中，再建一个任务"));
+        assertEquals("plan", chat.getIntent());
+        assertEquals(3, chat.getPlan().getSteps().size());
+
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(task("K7", WS, "backlog"));
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class)))
+                .thenThrow(new AppException(403, "当前状态下不能移到这一列"));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("ok", out.getResults().get(0).getStatus());
+        assertEquals("failed", out.getResults().get(1).getStatus());
+        assertTrue(out.getResults().get(1).getMessage().contains("不能移到"));
+        assertEquals("skipped", out.getResults().get(2).getStatus());
+        assertTrue(out.getResults().get(2).getMessage().contains("第 2 步失败"));
+        assertTrue(out.isFailed());
+        verify(taskService).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void planRejectsDependencyOnLaterOrDroppedStep() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"先拆\",\"demandIdFromStep\":1}},"
+                + "{\"action\":\"create_demand\",\"draft\":{\"title\":\"后建需求\",\"reqId\":\"P1\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("拆一个任务，然后建一个需求"));
+
+        assertEquals("answer", chat.getIntent());
+        assertNull(chat.getPlan());
+        assertNull(chat.getRequestId());
+        assertTrue(chat.getAnswer().contains("没能把这句话拆成"));
+    }
+
+    @Test
+    void planTruncatesToSixStepsAndSaysSo() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            if (i > 0) {
+                steps.append(',');
+            }
+            steps.append("{\"action\":\"create_task\",\"draft\":{\"title\":\"任务").append(i + 1)
+                    .append("\",\"reqId\":\"P1\"}}");
+        }
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":[" + steps + "]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("依次建八个任务"));
+
+        assertEquals("plan", chat.getIntent());
+        assertEquals(6, chat.getPlan().getSteps().size());
+        assertTrue(chat.getPlan().getSummary().contains("已保留前 6 步"));
+    }
+
+    @Test
+    void singleStepPlanCollapsesIntoDraft() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"登录页改版\",\"reqId\":\"P1\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个登录页改版任务"));
+
+        assertEquals("create_task", chat.getIntent());
+        assertNull(chat.getPlan());
+        assertNotNull(chat.getDraft());
+        assertEquals("登录页改版", chat.getDraft().getTitle());
+    }
+
+    @Test
+    void planSkippedStepCascadesToDependentStep() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"进行中\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再移到进行中"));
+
+        AiAssistantPlanConfirmRequest skipFirst = planConfirm(chat.getRequestId());
+        skipFirst.setSkip(Arrays.asList(0));
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, skipFirst);
+
+        assertEquals("skipped", out.getResults().get(0).getStatus());
+        assertEquals("skipped", out.getResults().get(1).getStatus());
+        assertTrue(out.getResults().get(1).getMessage().contains("第 1 步未成功"));
+        verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
+
+        AiAssistantPlanConfirmRequest skipAll = planConfirm(chat.getRequestId());
+        skipAll.setSkip(Arrays.asList(0, 1));
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.confirmPlan(USER, WS, skipAll)).getCode());
+    }
+
+    @Test
+    void planRetryOnlyRunsUnfinishedSteps() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"进行中\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再移到进行中"));
+
+        Task created = task("K7", WS, "backlog");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class)))
+                .thenThrow(new AppException(409, "状态已变化，请刷新后重试"));
+
+        AiAssistantPlanConfirmResponse firstRun = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+        assertEquals("ok", firstRun.getResults().get(0).getStatus());
+        assertEquals("failed", firstRun.getResults().get(1).getStatus());
+
+        Map<String, Object> moved = new HashMap<String, Object>();
+        moved.put("task", created);
+        moved.put("to", "doing");
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class))).thenReturn(moved);
+
+        AiAssistantPlanConfirmResponse retry = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("ok", retry.getResults().get(0).getStatus());
+        assertEquals("ok", retry.getResults().get(1).getStatus());
+        assertFalse(retry.isFailed());
+        verify(taskService).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+        verify(taskWorkflow, org.mockito.Mockito.times(2)).move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class));
+    }
+
+    @Test
+    void planStepEditAppliesInlineChanges() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建两个任务"));
+
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class)))
+                .thenReturn(task("K7", WS, "backlog"), task("K8", WS, "backlog"));
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(1);
+        edit.setTitle("错误提示文案（含空态）");
+        req.setSteps(Arrays.asList(edit));
+
+        service.confirmPlan(USER, WS, req);
+
+        ArgumentCaptor<TaskSaveRequest> saves = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, org.mockito.Mockito.times(2)).create(eq(USER), eq(WS), saves.capture());
+        assertEquals("错误提示文案（含空态）", saves.getAllValues().get(1).getTitle(), "行内改过的标题要生效");
+    }
+
+    @Test
+    void planStepTargetsHiddenProjectStayMissingAndFailWithoutLeaking() {
+        member(USER);
+        /* 两个可写项目：避免「唯一可写项目」兜底把隐藏项目 P2 的请求悄悄落到 P1 上 */
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P3", "项目丙")));
+        allow("P1", true, true);
+        allow("P3", true, true);
+        allow("P2", false, false);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"登录页改版\",\"reqId\":\"P2\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\",\"reqId\":\"P3\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建两个任务"));
+
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanStep first = chat.getPlan().getSteps().get(0);
+        assertNull(first.getDraft().getReqId(), "隐藏项目不能成为计划步骤的目标");
+        boolean reqMissing = false;
+        for (AiAssistantMissing m : first.getMissing()) {
+            if (!"reqId".equals(m.getField())) {
+                continue;
+            }
+            reqMissing = true;
+            for (AiAssistantOption o : m.getOptions()) {
+                assertFalse("P2".equals(o.getValue()), "缺失项候选不能混入隐藏项目");
+            }
+        }
+        assertTrue(reqMissing, "目标项目被丢弃后要按缺字段追问，而不是反推存在性");
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("failed", out.getResults().get(0).getStatus());
+        assertTrue(out.getResults().get(0).getMessage().contains("项目"), "失败原因只能是缺字段，不能暴露隐藏项目");
+        assertEquals("skipped", out.getResults().get(1).getStatus());
+        verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void planFirstStepDoesNotBindWhenNegated() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_demand\",\"draft\":{\"title\":\"登录页改版需求\",\"bindTask\":\"true\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"demandIdFromStep\":0}}]}}");
+        AiAssistantRequest req = request("给这个工作项建一个需求，不要绑定，然后拆一个任务");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setTaskId("K1");
+        req.setContext(ctx);
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("plan", chat.getIntent());
+        AiAssistantDraft first = chat.getPlan().getSteps().get(0).getDraft();
+        assertFalse(first.isBindTask(), "计划里同样不能因「不要绑定」误绑当前工作项");
+        assertNull(first.getBindTaskId());
+        assertEquals(Integer.valueOf(0), chat.getPlan().getSteps().get(1).getDraft().getDemandIdFromStep());
+    }
+
+    @Test
+    void planStepFailsWhenWritePermissionRevokedBeforeConfirm() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"错误提示文案\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建两个任务"));
+        assertEquals("plan", chat.getIntent());
+
+        /* 构建时可写，确认前被收回：该步 403，其后步骤不再执行 */
+        allow("P1", true, false);
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("failed", out.getResults().get(0).getStatus());
+        assertTrue(out.getResults().get(0).getMessage().contains("查看权限"));
+        assertEquals("skipped", out.getResults().get(1).getStatus());
+        assertTrue(out.getResults().get(1).getMessage().contains("第 1 步"));
+        verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
+    }
+
+    private static AiAssistantPlanConfirmRequest planConfirm(String requestId) {
+        assertNotNull(requestId);
+        AiAssistantPlanConfirmRequest req = new AiAssistantPlanConfirmRequest();
+        req.setRequestId(requestId);
+        return req;
+    }
+
+    private static AiCapability capability(String id, String name, String summary, boolean available, String reason) {
+        AiCapability c = new AiCapability();
+        c.setId(id);
+        c.setName(name);
+        c.setSummary(summary);
+        c.setAvailable(available);
+        c.setUnavailableReason(reason);
+        return c;
     }
 
     private void modelSays(String json) {

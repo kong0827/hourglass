@@ -99,6 +99,7 @@ class TaskPurgeTest {
                 mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class),
                 mock(com.hourglass.mapper.TestCaseTaskMapper.class),
+                        mock(com.hourglass.mapper.CaseCommentMapper.class),
                 mock(com.hourglass.mapper.DemandDeliveryJudgementMapper.class),
                 mock(com.hourglass.mapper.TaskPublicationJudgementMapper.class),
                 mock(com.hourglass.mapper.VersionCommitmentMapper.class),

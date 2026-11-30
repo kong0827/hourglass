@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.AttachmentTextMapper">
+
+  <sql id="cols">
+    attachment_id, workspace_id, ext, content_text, status, indexed_at
+  </sql>
+
+  <insert id="upsert">
+    INSERT INTO attachment_text (attachment_id, workspace_id, ext, content_text, status, indexed_at)
+    VALUES (#{attachmentId}, #{workspaceId}, #{ext}, #{contentText}, #{status}, #{indexedAt})
+    ON DUPLICATE KEY UPDATE
+      ext = VALUES(ext), content_text = VALUES(content_text),
+      status = VALUES(status), indexed_at = VALUES(indexed_at)
+  </insert>
+
+  <select id="selectById" resultType="AttachmentText">
+    SELECT <include refid="cols"/> FROM attachment_text WHERE attachment_id = #{attachmentId}
+  </select>
+
+  <!-- 与文档搜索同口径：关键词 ≥2 字走 ngram 全文，1 字退化为 LIKE -->
+  <select id="searchContent" resultType="AttachmentText">
+    SELECT <include refid="cols"/> FROM attachment_text
+    WHERE workspace_id = #{workspaceId} AND status = 'ok'
+      AND MATCH(content_text) AGAINST (#{keyword} IN NATURAL LANGUAGE MODE)
+    LIMIT #{limit}
+  </select>
+
+  <select id="searchContentLike" resultType="AttachmentText">
+    SELECT <include refid="cols"/> FROM attachment_text
+    WHERE workspace_id = #{workspaceId} AND status = 'ok'
+      AND content_text LIKE CONCAT('%', #{keyword}, '%')
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectMissingIndex" resultType="Attachment">
+    SELECT a.id, a.target_id, a.target_kind, a.workspace_id, a.filename, a.content_type, a.size,
+           a.stored_name, a.created_at
+    FROM attachment a
+    LEFT JOIN attachment_text t ON t.attachment_id = a.id
+    WHERE t.attachment_id IS NULL AND a.target_kind &lt;&gt; 'draft'
+    ORDER BY a.id
+    LIMIT #{limit}
+  </select>
+</mapper>

@@ -1,6 +1,8 @@
 /* 成员岗位展示与缓存：角色不是授权依据。缓存隔离到空间/项目。 */
 import { API } from "../core/api.js";
 import { rt } from "../core/state.js";
+import { esc } from "../core/ui.js";
+import { companyNameOf } from "./company.js";
 
 export var DEFAULT_ROLE_TITLES = ["项目经理","项目负责人","产品负责人","产品经理","产品","后端开发","前端开发","全栈工程师","测试","测试负责人","技术负责人","视觉设计","交互设计","实施顾问","客户项目负责人","业务代表"];
 var labelCache = Object.create(null), labelPending = Object.create(null);
@@ -22,21 +24,43 @@ export function effectiveMemberRole(m){
 export function memberRoleTitles(m){
   return uniqueTitles([effectiveMemberRole(m)].concat(m && m.secondaryRoleTitles || []));
 }
+/* 候选副行：公司 · 有效岗位；评论 @ 与表格 @ 共用同一口径 */
+export function memberOrg(m){
+  var company = companyNameOf(m);
+  var role = effectiveMemberRole(m);
+  return {
+    hasCompany: !!company,
+    text: (company || "未标注公司") + " · " + (role || "未设岗位")
+  };
+}
+/* 公司/角色筛选下拉：保留后端下发的编码值，展示时解码；负载与报表共用 */
+export function labelSelectOptions(values, selected, allText, unsetText){
+  var list = Array.from(new Set((values || []).filter(function(v){ return v && v !== "__unset__"; })
+    .concat(selected && selected !== "__unset__" ? [selected] : [])));
+  return '<option value="">' + allText + '</option><option value="__unset__"' + (selected === "__unset__" ? ' selected' : '') + '>' + unsetText + '</option>'
+    + list.map(function(v){ return '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' + esc(labelFilterText(v)) + '</option>'; }).join("");
+}
 export function loadMemberLabelOptions(wsId, force){
-  if(!wsId) return Promise.resolve({roleTitles:DEFAULT_ROLE_TITLES.slice(),companyNames:[]});
+  if(!wsId) return Promise.resolve({roleTitles:DEFAULT_ROLE_TITLES.slice(),companyNames:[],departmentNames:[]});
   var key = "labels:" + wsId;
   if(force) invalidate(key, labelCache, labelPending);
   if(labelCache[key]) return Promise.resolve(labelCache[key]);
   if(labelPending[key]) return labelPending[key];
   var rev = revision(key);
   var promise = API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/member-label-options").then(function(data){
-    var result = {roleTitles:uniqueTitles(data && data.roleTitles),companyNames:uniqueTitles(data && data.companyNames)};
+    var result = {
+      roleTitles:uniqueTitles(data && data.roleTitles),
+      companyNames:uniqueTitles(data && data.companyNames),
+      departmentNames:uniqueTitles(data && data.departmentNames)
+    };
     if(revision(key) === rev) labelCache[key] = result;
     return result;
   });
   labelPending[key] = promise;
   return promise.then(function(data){ if(labelPending[key] === promise) delete labelPending[key]; return data; }, function(ex){ if(labelPending[key] === promise) delete labelPending[key]; throw ex; });
 }
+/* 同步读取已缓存的候选（部门输入联想需要与成员现有部门合并） */
+export function peekMemberLabelOptions(wsId){ return wsId ? labelCache["labels:" + wsId] || null : null; }
 export function peekProjectMembers(wsId, projectId){ return memberCache["members:" + wsId + ":" + projectId] || null; }
 export function loadProjectMembers(wsId, projectId, force){
   if(!wsId || !projectId) return Promise.resolve(null);

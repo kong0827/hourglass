@@ -81,8 +81,49 @@ class AiSelectionServiceTest {
     void normalizeActionRejectsUnknown() {
         assertEquals("to_task", AiSelectionService.normalizeAction("TO_TASK"));
         assertEquals("expand", AiSelectionService.normalizeAction(" Expand "));
+        assertEquals("continue", AiSelectionService.normalizeAction("CONTINUE"));
+        assertEquals("polish", AiSelectionService.normalizeAction(" polish "));
+        assertEquals("acceptance", AiSelectionService.normalizeAction("Acceptance"));
         assertEquals(400, assertThrows(AppException.class,
                 () -> AiSelectionService.normalizeAction("translate")).getCode());
+    }
+
+    /** 续写：正文与假设分开；补验收标准：正文是列表、假设单独展示 */
+    @Test
+    void continueAndAcceptanceKeepNotesOutOfText() {
+        RequirementDocService docService = mock(RequirementDocService.class);
+        AiConfigService configService = mock(AiConfigService.class);
+        AiClient client = mock(AiClient.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId("doc1");
+        doc.setTitle("结算说明");
+        doc.setFormat("markdown");
+        when(docService.getVisible("w1", "u1", "doc1")).thenReturn(doc);
+        when(configService.resolve("u1", "w1")).thenReturn(new com.hourglass.dto.AiConfig());
+
+        AiClient.Reply continued = new AiClient.Reply();
+        continued.content = "{\"text\":\"出金前先校验账户状态。\",\"assumptions\":[\" 账户状态枚举待确认 \"]}";
+        when(client.chat(any(), any(), any(), anyBoolean())).thenReturn(continued);
+        AiSelectionService svc = new AiSelectionService(docService, configService, client, taskMapper);
+
+        AiSelectionRequest req = new AiSelectionRequest();
+        req.setAction("continue");
+        req.setSelection("出金流程分为三步。");
+        com.hourglass.dto.AiSelectionResponse res = svc.transform("u1", "w1", "doc1", req);
+        assertEquals("continue", res.getAction());
+        assertEquals("出金前先校验账户状态。", res.getText());
+        assertEquals("账户状态枚举待确认", res.getNotes().get(0));
+
+        AiClient.Reply acceptance = new AiClient.Reply();
+        acceptance.content = "{\"text\":\"- 流水号重复时返回 409。\",\"assumptions\":[\"错误码未在原文定义\"]}";
+        when(client.chat(any(), any(), any(), anyBoolean())).thenReturn(acceptance);
+        AiSelectionRequest req2 = new AiSelectionRequest();
+        req2.setAction("acceptance");
+        req2.setSelection("同一流水号只能出金一次。");
+        com.hourglass.dto.AiSelectionResponse res2 = svc.transform("u1", "w1", "doc1", req2);
+        assertEquals("- 流水号重复时返回 409。", res2.getText());
+        assertEquals("错误码未在原文定义", res2.getNotes().get(0));
     }
 
     /** 待确认假设的清洗口径：去空白、按字截断、超过 4 条丢弃；非数组或全空返回空列表 */

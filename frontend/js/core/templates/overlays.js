@@ -277,7 +277,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
         <div class="modal-layer" id="dlgReqDocShare" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocShareTitle">
           <div class="sheet">
             <h3 class="reqdoc-dlg-title" id="dlgReqDocShareTitle">分享文档</h3>
-            <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看文档正文（不含评论与历史），可随时停止分享。重新生成会替换旧链接，期限与复制权限以本次选择为准。</p>
+            <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看文档正文（不含评论与历史），可随时停止分享。重新生成会替换旧链接，期限、密码、水印与复制权限均以本次选择为准；密码留空即取消密码。</p>
             <div class="reqdoc-dlg-form">
               <label class="reqdoc-dlg-field">
                 <span>有效期</span>
@@ -291,6 +291,19 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
                 <input type="checkbox" id="reqDocShareAllowCopy" checked />
                 <span>允许查看者复制与打印</span>
               </label>
+              <label class="reqdoc-dlg-field">
+                <span>访问密码（可选）</span>
+                <input id="reqDocSharePassword" type="text" maxlength="32" autocomplete="new-password" spellcheck="false" placeholder="留空则免密；6–32 位" />
+              </label>
+              <label class="reqdoc-dlg-field">
+                <span>水印文字（可选）</span>
+                <input id="reqDocShareWatermark" type="text" maxlength="60" placeholder="如：仅限内部评审" />
+              </label>
+              <label class="reqdoc-dlg-field">
+                <span>访问次数上限（可选）</span>
+                <input id="reqDocShareMaxVisits" type="number" min="1" step="1" placeholder="留空则不限" />
+              </label>
+              <p class="reqdoc-dlg-msg" id="reqDocShareStatus" hidden></p>
               <label class="reqdoc-dlg-field">
                 <span>只读链接</span>
                 <input id="reqDocShareUrl" type="text" readonly placeholder="点击下方「生成链接」" />
@@ -363,6 +376,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
           <option value="project">项目</option>
           <option value="task">工作项</option>
           <option value="doc">文档</option>
+          <option value="attachment">附件</option>
           <option value="demand">需求</option>
           <option value="case">用例</option>
         </select>

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 @Data
 public class SearchHit {
 
-    /** project/task/doc/demand/case */
+    /** project/task/doc/demand/case/attachment */
     private String type;
     private String id;
     private String title;
@@ -26,5 +26,9 @@ public class SearchHit {
     private String section;
     /** 章节在阅读大纲中的序号（从 0 起），配合 ?h= 深链直达该节 */
     private Integer head;
+    /** 附件命中时：所属对象类型 task/demand/doc/case；点击后跳到该对象而不是直接下载 */
+    private String targetKind;
+    /** 附件命中时：所属对象标题 */
+    private String targetTitle;
     private LocalDateTime updatedAt;
 }

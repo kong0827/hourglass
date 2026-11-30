@@ -136,6 +136,7 @@ class BackupImportBatchTest {
                 mock(TaskDependencyMapper.class), mock(TaskBaselineMapper.class), mock(GanttShareMapper.class),
                 versionMapper, versionTaskMapper, mock(com.hourglass.mapper.VersionCommitmentMapper.class),
                 demandMapper, mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.CaseCommentMapper.class),
                 mock(TaskCompletionService.class),
                 new TaskCascade(taskMapper, mock(TaskLogMapper.class), mock(TaskCommentMapper.class),
                         mock(com.hourglass.mapper.TaskWatchMapper.class),
@@ -154,6 +155,7 @@ class BackupImportBatchTest {
                         mock(com.hourglass.mapper.TestCaseMapper.class),
                         mock(com.hourglass.mapper.TestCaseRunMapper.class),
                         mock(com.hourglass.mapper.TestCaseTaskMapper.class),
+                        mock(com.hourglass.mapper.CaseCommentMapper.class),
                         mock(com.hourglass.mapper.DemandDeliveryJudgementMapper.class),
                         mock(com.hourglass.mapper.TaskPublicationJudgementMapper.class),
                         mock(com.hourglass.mapper.VersionCommitmentMapper.class),
@@ -596,6 +598,52 @@ class BackupImportBatchTest {
         assertEquals(Integer.valueOf(5), byTitle.get("用例2"));
         assertEquals(Integer.valueOf(6), byTitle.get("用例3"));
         verify(numberSeq).raiseCase("W1", "R1", 6);
+    }
+
+    @Test
+    void caseReviewFieldsSurviveBackupImport() {
+        BackupData data = backup(0);
+        BackupData.BackupReq project = new BackupData.BackupReq();
+        project.setId("R1");
+        project.setName("项目");
+        project.setCaseReviewEnabled(Integer.valueOf(1));
+        data.setReqs(Collections.singletonList(project));
+        BackupData.BackupTestCase row = new BackupData.BackupTestCase();
+        row.setId("C1");
+        row.setReqId("R1");
+        row.setTitle("用例");
+        row.setReviewStatus("approved");
+        row.setReviewNote("可以执行");
+        row.setReviewRequestedBy("alice");
+        row.setReviewRequestedAt("2026-11-30T10:00:00");
+        row.setReviewedBy("admin");
+        row.setReviewedByUserId("U404");
+        row.setReviewedAt("2026-11-30T11:00:00");
+        data.setTestCases(Collections.singletonList(row));
+        BackupData.BackupTestCase legacy = new BackupData.BackupTestCase();
+        legacy.setId("C2");
+        legacy.setReqId("R1");
+        legacy.setTitle("旧用例");
+        data.setTestCases(Arrays.asList(row, legacy));
+
+        service.importData("U1", "W1", data);
+
+        ArgumentCaptor<Requirement> savedReq = ArgumentCaptor.forClass(Requirement.class);
+        verify(reqMapper).insert(savedReq.capture());
+        assertEquals(Integer.valueOf(1), savedReq.getValue().getCaseReviewEnabled());
+        ArgumentCaptor<com.hourglass.entity.TestCase> saved =
+                ArgumentCaptor.forClass(com.hourglass.entity.TestCase.class);
+        verify(caseMapper, times(2)).insert(saved.capture());
+        com.hourglass.entity.TestCase approved = saved.getAllValues().get(0);
+        assertEquals("approved", approved.getReviewStatus());
+        assertEquals("可以执行", approved.getReviewNote());
+        assertEquals("alice", approved.getReviewRequestedBy());
+        assertEquals("2026-11-30T11:00", approved.getReviewedAt().toString());
+        /* 评审人不在目标空间时只保留显示名，不再挂账号 */
+        assertEquals("admin", approved.getReviewedBy());
+        assertEquals(null, approved.getReviewedByUserId());
+        /* 旧备份缺评审字段：按 none 恢复，不误挂状态 */
+        assertEquals("none", saved.getAllValues().get(1).getReviewStatus());
     }
 
     @Test

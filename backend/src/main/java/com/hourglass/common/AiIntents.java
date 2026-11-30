@@ -1,0 +1,28 @@
+package com.hourglass.common;
+
+/**
+ * AI 用量类型：能力注册表与各个控制器共用一份字符串。
+ *
+ * <p>这些值已经写进 ai_usage_daily，管理员看板的分类口径靠它；改名等于改历史数据，
+ * 新增能力时只追加常量，不要在控制器里手写字符串。
+ */
+public final class AiIntents {
+
+    public static final String REQDOC_SPLIT = "feature:reqdoc_split";
+    public static final String REQDOC_AUDIT = "feature:reqdoc_audit";
+    public static final String REQDOC_SELECTION = "feature:selection";
+    public static final String REQDOC_SELECTION_TASKS = "feature:selection_tasks";
+    public static final String REQDOC_TESTCASES = "feature:testcase_gen";
+    public static final String REQDOC_SUMMARY = "feature:reqdoc_summary";
+    public static final String REQDOC_ASK = "feature:reqdoc_ask";
+    public static final String DEMAND_SPLIT = "feature:demand_split";
+    public static final String WEEKLY = "feature:weekly";
+    public static final String INVESTMENT = "feature:investment";
+    public static final String PORTFOLIO = "feature:portfolio";
+    public static final String RELEASE_SUMMARY = "feature:release_summary";
+    public static final String DRAFT_ACCEPTANCE = "draft:acceptance";
+    public static final String DRAFT_TASK_DONE = "draft:task_done";
+
+    private AiIntents() {
+    }
+}

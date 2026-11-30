@@ -231,10 +231,13 @@ try {
   });
 
   await group('workspace-isolated candidates and foreign project rejection', async () => {
-    const customRole = '隔离职能-'+stamp, customCompany = '隔离公司-'+stamp;
-    await put(wsPath('/member-label-options'),{roleTitles:[customRole],companyNames:[customCompany]});
+    const customRole = '隔离职能-'+stamp, customCompany = '隔离公司-'+stamp, customDept = '隔离部门-'+stamp;
+    await put(wsPath('/member-label-options'),{roleTitles:[customRole],companyNames:[customCompany],departmentNames:[customDept]});
     const local = await get(wsPath('/member-label-options'));
     check(local.roleTitles.includes(customRole) && local.companyNames.includes(customCompany),'New dictionary labels appear locally');
+    check(local.departmentNames.includes(customDept),'Department candidates saved with the dictionary');
+    await put(wsPath('/member-label-options'),{roleTitles:[customRole],companyNames:[customCompany]});
+    check((await get(wsPath('/member-label-options'))).departmentNames.includes(customDept),'PUT without departmentNames keeps saved department candidates');
     const foreign = await admin.api('GET',`/api/workspaces/${foreignWorkspace.id}/member-label-options`,undefined,foreignWorkspace.id);
     check(!foreign.roleTitles.includes(customRole) && !foreign.companyNames.includes(customCompany),'Temporary dictionary labels do not leak to reference workspace');
     await setJob(u1.id,'空间独有默认-'+stamp);

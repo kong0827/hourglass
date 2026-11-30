@@ -30,7 +30,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * AI 辅助测试：从需求文档 / 需求池条目生成测试用例草稿。
+ * AI 辅助测试：从文档（需求 / 技术方案 / 测试验收）或需求池条目生成测试用例草稿。
  *
  * <p>沿用文档 AI 的三条原则：
  * <ol>
@@ -78,7 +78,7 @@ public class AiTestCaseService {
         AiConfig cfg = configService.resolve(userId, workspaceId);
         Source source = resolveSource(userId, workspaceId, req);
         if (source.text.trim().isEmpty()) {
-            throw AppException.badRequest("来源内容还是空的，先补充需求描述再生成");
+            throw AppException.badRequest("来源内容还是空的，先补充内容再生成");
         }
 
         boolean truncated = source.text.length() > MAX_SOURCE_CHARS;
@@ -95,12 +95,13 @@ public class AiTestCaseService {
                 ? "6. 项目还没有测试分类，请给一个不超过 10 字的新分类名。\n"
                 : "6. module 必须从给定分类名里原样挑一个（一字不改地复制）；只有确实都不合适时才给一个不超过 10 字的新分类名。\n";
 
-        String system = "你是资深测试工程师，负责把一份中文需求转成可执行的测试用例。\n"
+        String system = "你是资深测试工程师，负责把一份中文" + source.label + "转成可执行的测试用例。\n"
+                + sourceGuideline(source.kind)
                 + "硬性要求：\n"
-                + "1. 只覆盖需求里明确写了的行为，绝不臆造需求没提到的功能。需求没写清的边界不要当成确定结论。\n"
+                + "1. 只覆盖来源里明确写了的行为，绝不臆造来源没提到的功能。来源没写清的边界不要当成确定结论。\n"
                 + "2. 每条用例只验证一个行为；标题写清「场景 + 对象 + 预期」，不超过 60 字，同一项目内不要重复。\n"
                 + "3. 步骤 2~8 条，action 写具体操作（带关键输入/数据），expected 写可观察的结果；两者一一对应。\n"
-                + "4. 需求里有约束、异常分支、权限或边界条件时，补相应的负向/边界用例；没有就不编。\n"
+                + "4. 来源里有约束、异常分支、权限或边界条件时，补相应的负向/边界用例；没有就不编。\n"
                 + "5. priority：P0 阻塞主流程，P1 核心功能，P2 常规，P3 边缘场景。\n"
                 + moduleRule
                 + "7. precondition 写执行前必须满足的条件；不需要就留空字符串。\n"
@@ -110,11 +111,12 @@ public class AiTestCaseService {
                 + "只输出 JSON，不要任何解释文字。";
 
         StringBuilder u = new StringBuilder();
-        u.append("需求标题：").append(source.title).append("\n");
+        u.append("来源类型：").append(source.label).append("\n");
+        u.append("来源标题：").append(source.title).append("\n");
         if (truncated) {
             u.append("（内容过长，以下只保留了前 ").append(MAX_SOURCE_CHARS).append(" 字）\n");
         }
-        u.append("\n需求内容：\n---\n").append(body).append("\n---\n");
+        u.append("\n来源内容：\n---\n").append(body).append("\n---\n");
         if (!modules.isEmpty()) {
             u.append("\n项目里已有的测试分类（module 请从这里原样挑一个）：");
             int shown = Math.min(modules.size(), MODULE_HINT_LIMIT);
@@ -277,12 +279,64 @@ public class AiTestCaseService {
         return d.getSteps().isEmpty() ? null : d;
     }
 
+    /** 设计文档（技术方案）与需求文档的覆盖重点不同，提示词按 docType 分开写。 */
+    static String sourceKindOf(String docType) {
+        if ("demand".equals(docType)) {
+            return "demand";
+        }
+        if ("technical".equals(docType)) {
+            return "technical";
+        }
+        if ("acceptance".equals(docType)) {
+            return "acceptance";
+        }
+        if ("requirement".equals(docType)) {
+            return "requirement";
+        }
+        return "other";
+    }
+
+    static String sourceLabel(String kind) {
+        if ("technical".equals(kind)) {
+            return "技术方案";
+        }
+        if ("acceptance".equals(kind)) {
+            return "测试验收文档";
+        }
+        if ("requirement".equals(kind)) {
+            return "需求文档";
+        }
+        if ("demand".equals(kind)) {
+            return "需求池需求";
+        }
+        return "文档";
+    }
+
+    static String sourceGuideline(String kind) {
+        if ("technical".equals(kind)) {
+            return "这份材料是技术方案/设计文档：优先覆盖接口契约、数据一致性、异常与重试、权限校验、兼容性和性能容量边界；"
+                    + "只验证方案承诺的可观察行为，不把内部实现细节当成业务验收。\n";
+        }
+        if ("requirement".equals(kind)) {
+            return "这份材料是需求文档：重点覆盖业务流程、角色权限、验收标准和异常分支。\n";
+        }
+        if ("acceptance".equals(kind)) {
+            return "这份材料是测试验收文档：沿用其中已有的验收点，补全可执行步骤与预期，不重复已有用例。\n";
+        }
+        if ("demand".equals(kind)) {
+            return "这是需求池里的一条需求：以背景、价值和验收标准为准，材料没写的细节不要臆造。\n";
+        }
+        return "以材料的实际内容为准，优先覆盖用户可观察的行为。\n";
+    }
+
     private Source resolveSource(String userId, String workspaceId, AiTestCaseRequest req) {
         if ("doc".equals(req.getSource())) {
             RequirementDoc doc = docService.getVisible(workspaceId, userId, req.getSourceId());
             Source s = new Source();
             s.reqId = doc.getReqId();
             s.title = doc.getTitle();
+            s.kind = sourceKindOf(doc.getDocType());
+            s.label = sourceLabel(s.kind);
             s.text = AiReqDocService.docText(doc);
             return s;
         }
@@ -290,6 +344,8 @@ public class AiTestCaseService {
         Source s = new Source();
         s.reqId = d.getReqId();
         s.title = d.getTitle();
+        s.kind = "demand";
+        s.label = sourceLabel(s.kind);
         StringBuilder sb = new StringBuilder();
         if (d.getItemKind() != null) {
             sb.append("需求类型：").append(d.getItemKind()).append("\n");
@@ -346,5 +402,7 @@ public class AiTestCaseService {
         String reqId;
         String title;
         String text;
+        String kind;
+        String label;
     }
 }

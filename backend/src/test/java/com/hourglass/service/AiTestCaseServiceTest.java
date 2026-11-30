@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** AI 用例草稿的清洗口径：标题/步骤为空的不入库，长度与优先级统一收口 */
 class AiTestCaseServiceTest {
@@ -42,6 +43,26 @@ class AiTestCaseServiceTest {
     void parseDraftRejectsMissingTitleOrSteps() throws Exception {
         assertNull(AiTestCaseService.parseDraft(om.readTree("{\"title\":\"  \",\"steps\":[{\"action\":\"a\"}]}")));
         assertNull(AiTestCaseService.parseDraft(om.readTree("{\"title\":\"有标题没步骤\",\"steps\":[]}")));
+    }
+
+    @Test
+    void sourceKindMapsDocumentType() {
+        assertEquals("technical", AiTestCaseService.sourceKindOf("technical"));
+        assertEquals("requirement", AiTestCaseService.sourceKindOf("requirement"));
+        assertEquals("acceptance", AiTestCaseService.sourceKindOf("acceptance"));
+        assertEquals("demand", AiTestCaseService.sourceKindOf("demand"));
+        assertEquals("other", AiTestCaseService.sourceKindOf(null));
+        assertEquals("other", AiTestCaseService.sourceKindOf("unknown"));
+    }
+
+    @Test
+    void technicalGuidelineFocusesOnDesignRisks() {
+        String technical = AiTestCaseService.sourceGuideline("technical");
+        assertTrue(technical.contains("接口"));
+        assertTrue(technical.contains("异常"));
+        assertTrue(AiTestCaseService.sourceGuideline("requirement").contains("验收标准"));
+        assertTrue(AiTestCaseService.sourceGuideline("demand").contains("验收标准"));
+        assertTrue(AiTestCaseService.sourceGuideline("other").contains("实际内容"));
     }
 
     @Test

@@ -11,5 +11,7 @@ public class AiAssistantMissing {
 
     private String field;
     private String label;
+    /** 服务端给出的补充建议，例如「大多按「一般」登记」 */
+    private String hint;
     private List<AiAssistantOption> options = new ArrayList<AiAssistantOption>();
 }

@@ -161,6 +161,10 @@ app:
     crypto-key: ${AI_CRYPTO_KEY:hourglass-local-ai-key-change-me}
     # 本项目部署在内网，AI 上游为局域网大模型网关，默认放行；如改走公网厂商可显式置 false 收紧
     allow-private-network: ${AI_ALLOW_PRIVATE_NETWORK:true}
+    # 能力每日额度：同一空间、同一能力按 ai_usage_daily.intent 计时；0 = 不限额（默认）。
+    # 超限时能力注册表把该项置为不可用，服务端校验返回 429。
+    capability:
+      daily-limit: ${AI_CAPABILITY_DAILY_LIMIT:0}
   git:
     # 出站超时（毫秒）：连接 / 读取；自建 GitLab 分页慢时可调大
     connect-timeout-ms: ${GIT_CONNECT_TIMEOUT_MS:5000}

@@ -2763,7 +2763,7 @@ function drawerGoBack(){
   });
 }
 function openTaskDrawer(colId, task, defaults){
-  if(!task && roleReadOnly()){ toast("查看者为只读角色，不能新建工作项", "warn"); return; }
+  if(!task && roleReadOnly()){ toast("查看者为只读空间角色，不能新建工作项", "warn"); return; }
   /* 从搜索、通知、看板其它卡片直接换任务时，也必须走未保存确认；
      否则 openTaskDrawer 会把 formDirty 置 false，静默丢掉当前表单/附件。 */
   if(rt.formDirty && rt.editingId && task && task.id === rt.editingId){

@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
+import com.hourglass.common.MemberLabelRules;
 import com.hourglass.common.TaskCalc;
 import com.hourglass.common.WorkCalendar;
 import com.hourglass.common.WorkTime;
@@ -411,7 +412,13 @@ public class ManagerService {
 
     public Map<String, Object> reports(String workspaceId, String reqId, String userId,
                                        String roleTitle, String companyName, String versionId) {
-        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, versionId);
+        return reports(workspaceId, reqId, userId, roleTitle, companyName, versionId, null);
+    }
+
+    public Map<String, Object> reports(String workspaceId, String reqId, String userId,
+                                       String roleTitle, String companyName, String versionId,
+                                       String department) {
+        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, versionId, department);
         LocalDate today = today();
         Snapshot snapshot = load(workspaceId, null, null, userId);
         List<Requirement> requirements = scopedRequirements(snapshot, filter.reqId);
@@ -458,7 +465,17 @@ public class ManagerService {
                                                        String chart, String weekStart, String state,
                                                        String bucket, String date, String versionId,
                                                        Integer offset, Integer limit, String pubState) {
-        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, versionId);
+        return reportTasks(workspaceId, userId, reqId, roleTitle, companyName, chart, weekStart,
+                state, bucket, date, versionId, offset, limit, pubState, null);
+    }
+
+    public PageResult<Map<String, Object>> reportTasks(String workspaceId, String userId,
+                                                       String reqId, String roleTitle, String companyName,
+                                                       String chart, String weekStart, String state,
+                                                       String bucket, String date, String versionId,
+                                                       Integer offset, Integer limit, String pubState,
+                                                       String department) {
+        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, versionId, department);
         Snapshot snapshot = load(workspaceId, null, null, userId);
         List<Requirement> requirements = scopedRequirements(snapshot, filter.reqId);
         RoleContext roles = roleContext(workspaceId, requirements, snapshot.members);
@@ -570,8 +587,16 @@ public class ManagerService {
                                           String fromValue, String toValue,
                                           String reqId, String roleTitle, String companyName,
                                           List<String> memberUserIds) {
+        return investment(workspaceId, userId, fromValue, toValue, reqId, roleTitle, companyName,
+                memberUserIds, null);
+    }
+
+    public Map<String, Object> investment(String workspaceId, String userId,
+                                          String fromValue, String toValue,
+                                          String reqId, String roleTitle, String companyName,
+                                          List<String> memberUserIds, String department) {
         InvestmentContext context = investmentContext(workspaceId, userId, fromValue, toValue,
-                reqId, roleTitle, companyName, memberUserIds);
+                reqId, roleTitle, companyName, memberUserIds, department);
         Map<String, InvestBucket> projects = new LinkedHashMap<String, InvestBucket>();
         Map<String, InvestBucket> members = new LinkedHashMap<String, InvestBucket>();
         Map<String, InvestBucket> companies = new LinkedHashMap<String, InvestBucket>();
@@ -618,6 +643,8 @@ public class ManagerService {
                 : labelFilterOption(context.filter.roleTitle));
         scope.put("companyName", context.filter.companyUnset ? UNSET_FILTER
                 : labelFilterOption(context.filter.companyName));
+        scope.put("department", context.filter.departmentUnset ? UNSET_FILTER
+                : labelFilterOption(context.filter.department));
 
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("range", range);
@@ -659,6 +686,17 @@ public class ManagerService {
                                                            String dimension, String key,
                                                            Integer offset, Integer limit,
                                                            List<String> memberUserIds, String pubState) {
+        return investmentTasks(workspaceId, userId, fromValue, toValue, reqId, roleTitle, companyName,
+                dimension, key, offset, limit, memberUserIds, pubState, null);
+    }
+
+    public PageResult<Map<String, Object>> investmentTasks(String workspaceId, String userId,
+                                                           String fromValue, String toValue,
+                                                           String reqId, String roleTitle, String companyName,
+                                                           String dimension, String key,
+                                                           Integer offset, Integer limit,
+                                                           List<String> memberUserIds, String pubState,
+                                                           String department) {
         String dim = trimmed(dimension);
         String target = trimmed(key);
         /* 不传维度时按整个区间下钻（趋势柱按月点开用），传维度则必须带分组键 */
@@ -673,7 +711,7 @@ public class ManagerService {
             }
         }
         InvestmentContext context = investmentContext(workspaceId, userId, fromValue, toValue,
-                reqId, roleTitle, companyName, memberUserIds);
+                reqId, roleTitle, companyName, memberUserIds, department);
         Map<String, InvestmentTaskRow> grouped = new LinkedHashMap<String, InvestmentTaskRow>();
         for (InvestmentItem item : context.items) {
             if (dim != null && !investmentItemInGroup(item, dim, target)) {
@@ -739,8 +777,17 @@ public class ManagerService {
                                                          String fromValue, String toValue,
                                                          String reqId, String roleTitle, String companyName,
                                                          List<String> memberUserIds, int maxItemsPerMember) {
+        return investmentMemberBreakdown(workspaceId, userId, fromValue, toValue, reqId, roleTitle,
+                companyName, memberUserIds, maxItemsPerMember, null);
+    }
+
+    public Map<String, Object> investmentMemberBreakdown(String workspaceId, String userId,
+                                                         String fromValue, String toValue,
+                                                         String reqId, String roleTitle, String companyName,
+                                                         List<String> memberUserIds, int maxItemsPerMember,
+                                                         String department) {
         InvestmentContext context = investmentContext(workspaceId, userId, fromValue, toValue,
-                reqId, roleTitle, companyName, memberUserIds);
+                reqId, roleTitle, companyName, memberUserIds, department);
         Map<String, InvestBucket> members = new LinkedHashMap<String, InvestBucket>();
         Map<String, Map<String, InvestmentTaskRow>> memberTasks =
                 new LinkedHashMap<String, Map<String, InvestmentTaskRow>>();
@@ -839,7 +886,7 @@ public class ManagerService {
     private InvestmentContext investmentContext(String workspaceId, String userId,
                                                 String fromValue, String toValue,
                                                 String reqId, String roleTitle, String companyName,
-                                                List<String> memberUserIds) {
+                                                List<String> memberUserIds, String department) {
         LocalDate from = requiredDate(fromValue, "from");
         LocalDate to = requiredDate(toValue, "to");
         if (from.isAfter(to)) {
@@ -848,7 +895,7 @@ public class ManagerService {
         if (ChronoUnit.DAYS.between(from, to) + 1 > MAX_INVESTMENT_DAYS) {
             throw AppException.badRequest("投入报表区间最多 " + MAX_INVESTMENT_DAYS + " 天");
         }
-        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName);
+        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, null, department);
         filter.memberKeys = investmentMemberKeys(memberUserIds);
         Snapshot snapshot = load(workspaceId, from, to.plusDays(1), userId);
         List<Requirement> requirements = scopedRequirements(snapshot, filter.reqId);
@@ -869,6 +916,7 @@ public class ManagerService {
         context.items = new ArrayList<InvestmentItem>();
         Set<String> companies = new LinkedHashSet<String>();
         Set<String> titles = new LinkedHashSet<String>();
+        Set<String> departments = new LinkedHashSet<String>();
         Map<String, Map<String, Object>> memberOptions = new LinkedHashMap<String, Map<String, Object>>();
 
         for (TimeLog log : snapshot.logs) {
@@ -895,7 +943,7 @@ public class ManagerService {
             }
             MemberLabels labels = memberLabels(roles, task.getReqId(), actorId);
             InvestmentItem item = investmentActualItem(task, actorId, log, labels, snapshot.members);
-            collectInvestmentOptions(item, companies, titles);
+            collectInvestmentOptions(item, companies, titles, departments);
             collectInvestmentMember(item, memberOptions, snapshot.members);
             if (investmentMatches(item, filter)) {
                 context.items.add(item);
@@ -918,7 +966,7 @@ public class ManagerService {
             MemberLabels labels = memberLabels(roles, task.getReqId(), ownerId);
             InvestmentItem item = investmentEstimateItem(task, ownerId, planned, estimate, labels,
                     snapshot.members);
-            collectInvestmentOptions(item, companies, titles);
+            collectInvestmentOptions(item, companies, titles, departments);
             collectInvestmentMember(item, memberOptions, snapshot.members);
             if (investmentMatches(item, filter)) {
                 context.items.add(item);
@@ -927,6 +975,7 @@ public class ManagerService {
 
         Map<String, Object> options = new LinkedHashMap<String, Object>();
         options.put("companyNames", sorted(companies));
+        options.put("departmentNames", sorted(departments));
         options.put("roleTitles", sorted(titles));
         options.put("members", sortedMemberOptions(memberOptions));
         context.options = options;
@@ -994,6 +1043,7 @@ public class ManagerService {
         item.memberKey = "u:" + actorId;
         item.memberName = memberDisplayName(members, actorId);
         item.companyName = labels.companyName;
+        item.departmentName = labels.department;
         item.roleName = labels.effectiveRoleTitle;
         item.roleFilterTitles = roleTitles(labels);
         item.companyKey = item.companyName == null ? UNASSIGNED_KEY : item.companyName;
@@ -1017,6 +1067,7 @@ public class ManagerService {
         item.memberName = ownerId != null ? memberDisplayName(members, ownerId)
                 : (hasText(task.getOwner()) ? task.getOwner().trim() : UNASSIGNED_NAME);
         item.companyName = labels.companyName;
+        item.departmentName = labels.department;
         item.roleName = labels.effectiveRoleTitle;
         item.roleFilterTitles = roleTitles(labels);
         item.companyKey = item.companyName == null ? UNASSIGNED_KEY : item.companyName;
@@ -1026,8 +1077,10 @@ public class ManagerService {
         return item;
     }
 
-    private void collectInvestmentOptions(InvestmentItem item, Set<String> companies, Set<String> titles) {
+    private void collectInvestmentOptions(InvestmentItem item, Set<String> companies, Set<String> titles,
+                                          Set<String> departments) {
         companies.add(item.companyName == null ? UNSET_FILTER : labelFilterOption(item.companyName));
+        departments.add(item.departmentName == null ? UNSET_FILTER : labelFilterOption(item.departmentName));
         if (item.roleFilterTitles.isEmpty()) {
             titles.add(UNSET_FILTER);
         } else {
@@ -1061,6 +1114,15 @@ public class ManagerService {
                     return false;
                 }
             } else if (!filter.companyName.equals(item.companyName)) {
+                return false;
+            }
+        }
+        if (filter.department != null) {
+            if (filter.departmentUnset) {
+                if (item.departmentName != null) {
+                    return false;
+                }
+            } else if (!filter.department.equals(item.departmentName)) {
                 return false;
             }
         }
@@ -1184,21 +1246,41 @@ public class ManagerService {
 
     public Map<String, Object> workload(String workspaceId, String userId,
                                         String reqId, String roleTitle, String companyName) {
-        return workload(workspaceId, userId, null, null, reqId, roleTitle, companyName);
+        return workload(workspaceId, userId, null, null, reqId, roleTitle, companyName, null);
+    }
+
+    public Map<String, Object> workload(String workspaceId, String userId,
+                                        String reqId, String roleTitle, String companyName,
+                                        String department) {
+        return workload(workspaceId, userId, null, null, reqId, roleTitle, companyName, department);
     }
 
     /** 桌面端按预设区间取「区间已计」；缺任一日期时退回自然周口径。 */
     public Map<String, Object> workloadRange(String workspaceId, String userId,
                                              String from, String to,
                                              String reqId, String roleTitle, String companyName) {
+        return workloadRange(workspaceId, userId, from, to, reqId, roleTitle, companyName, null);
+    }
+
+    public Map<String, Object> workloadRange(String workspaceId, String userId,
+                                             String from, String to,
+                                             String reqId, String roleTitle, String companyName,
+                                             String department) {
         return workload(workspaceId, userId, optionalDate(from, "from"), optionalDate(to, "to"),
-                reqId, roleTitle, companyName);
+                reqId, roleTitle, companyName, department);
     }
 
     public Map<String, Object> workload(String workspaceId, String userId,
                                         LocalDate rangeFrom, LocalDate rangeTo,
                                         String reqId, String roleTitle, String companyName) {
-        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName);
+        return workload(workspaceId, userId, rangeFrom, rangeTo, reqId, roleTitle, companyName, null);
+    }
+
+    public Map<String, Object> workload(String workspaceId, String userId,
+                                        LocalDate rangeFrom, LocalDate rangeTo,
+                                        String reqId, String roleTitle, String companyName,
+                                        String department) {
+        DisplayFilter filter = displayFilter(reqId, roleTitle, companyName, null, department);
         LocalDate today = today();
         LocalDate weekStart = mondayOf(today);
         LocalDate[] range = normalizeRange(rangeFrom, rangeTo);
@@ -2312,16 +2394,23 @@ public class ManagerService {
     }
 
     private DisplayFilter displayFilter(String reqId, String roleTitle, String companyName) {
-        return displayFilter(reqId, roleTitle, companyName, null);
+        return displayFilter(reqId, roleTitle, companyName, null, null);
     }
 
     private DisplayFilter displayFilter(String reqId, String roleTitle, String companyName, String versionId) {
+        return displayFilter(reqId, roleTitle, companyName, versionId, null);
+    }
+
+    private DisplayFilter displayFilter(String reqId, String roleTitle, String companyName, String versionId,
+                                        String department) {
         DisplayFilter filter = new DisplayFilter();
         filter.reqId = trimmed(reqId);
         filter.roleUnset = UNSET_FILTER.equals(trimmed(roleTitle));
         filter.companyUnset = UNSET_FILTER.equals(trimmed(companyName));
+        filter.departmentUnset = UNSET_FILTER.equals(trimmed(department));
         filter.roleTitle = filterValue(roleTitle, 32, "roleTitle");
         filter.companyName = filterValue(companyName, 64, "companyName");
+        filter.department = filterValue(department, 32, "department");
         filter.versionId = filterValue(versionId, 32, "versionId");
         return filter;
     }
@@ -2434,13 +2523,12 @@ public class ManagerService {
         labels.userId = userId;
         WorkspaceMember member = context.members.get(userId);
         labels.companyName = member == null ? null : trimmed(member.getCompanyName());
+        labels.department = member == null ? null : trimmed(member.getDepartment());
         labels.jobTitle = member == null ? null : trimmed(member.getJobTitle());
         Map<String, ProjectMemberRole> project = context.projects.get(reqId);
         ProjectMemberRole role = project == null ? null : project.get(userId);
-        labels.effectiveRoleTitle = role == null ? null : trimmed(role.getRoleTitle());
-        if (labels.effectiveRoleTitle == null) {
-            labels.effectiveRoleTitle = labels.jobTitle;
-        }
+        labels.effectiveRoleTitle = MemberLabelRules.effectiveRole(
+                role == null ? null : role.getRoleTitle(), labels.jobTitle);
         if (role != null) {
             for (String secondary : emptyIfNull(role.getSecondaryRoleTitles())) {
                 String title = trimmed(secondary);
@@ -2480,7 +2568,7 @@ public class ManagerService {
                     ? titles.isEmpty() : titles.contains(filter.roleTitle));
             boolean companyMatches = filter.companyName == null || (filter.companyUnset
                     ? labels.companyName == null : filter.companyName.equals(labels.companyName));
-            if (roleMatches && companyMatches) {
+            if (roleMatches && companyMatches && matchesDepartment(labels, filter)) {
                 result.add(task);
             }
         }
@@ -2502,9 +2590,11 @@ public class ManagerService {
     private Map<String, Object> filterOptions(List<Task> tasks, RoleContext roles) {
         Set<String> titles = new LinkedHashSet<String>();
         Set<String> companies = new LinkedHashSet<String>();
+        Set<String> departments = new LinkedHashSet<String>();
         Map<String, String> versions = new LinkedHashMap<String, String>();
         for (Task task : tasks) {
-            addFilterOptions(memberLabels(roles, task.getReqId(), taskOwnerId(task, roles)), titles, companies);
+            addFilterOptions(memberLabels(roles, task.getReqId(), taskOwnerId(task, roles)), titles, companies,
+                    departments);
             for (int index = 0; index < task.getVersionIds().size(); index++) {
                 String id = task.getVersionIds().get(index);
                 if (id == null || id.trim().isEmpty()) {
@@ -2526,11 +2616,13 @@ public class ManagerService {
         Map<String, Object> result = new LinkedHashMap<String, Object>();
         result.put("roleTitles", sorted(titles));
         result.put("companyNames", sorted(companies));
+        result.put("departmentNames", sorted(departments));
         result.put("versions", versionOptions);
         return result;
     }
 
-    private void addFilterOptions(MemberLabels labels, Set<String> titles, Set<String> companies) {
+    private void addFilterOptions(MemberLabels labels, Set<String> titles, Set<String> companies,
+                                  Set<String> departments) {
         Set<String> memberTitles = roleTitles(labels);
         if (memberTitles.isEmpty()) {
             titles.add(UNSET_FILTER);
@@ -2538,6 +2630,7 @@ public class ManagerService {
             for (String title : memberTitles) titles.add(labelFilterOption(title));
         }
         companies.add(labels.companyName == null ? UNSET_FILTER : labelFilterOption(labels.companyName));
+        departments.add(labels.department == null ? UNSET_FILTER : labelFilterOption(labels.department));
     }
 
     private String labelFilterOption(String value) {
@@ -2556,6 +2649,7 @@ public class ManagerService {
         scope.put("reqId", filter.reqId);
         scope.put("roleTitle", filter.roleUnset ? UNSET_FILTER : labelFilterOption(filter.roleTitle));
         scope.put("companyName", filter.companyUnset ? UNSET_FILTER : labelFilterOption(filter.companyName));
+        scope.put("department", filter.departmentUnset ? UNSET_FILTER : labelFilterOption(filter.department));
         scope.put("versionId", filter.versionId);
         result.put("filterOptions", options);
         result.put("scope", scope);
@@ -2564,6 +2658,7 @@ public class ManagerService {
     private void putMemberLabels(Map<String, Object> row, MemberLabels labels) {
         row.put("userId", labels.userId);
         row.put("companyName", labels.companyName);
+        row.put("department", labels.department);
         row.put("jobTitle", labels.jobTitle);
         row.put("effectiveRoleTitle", labels.effectiveRoleTitle);
         row.put("secondaryRoleTitles", labels.secondaryRoleTitles);
@@ -3058,7 +3153,12 @@ public class ManagerService {
                 ? titles.isEmpty() : titles.contains(filter.roleTitle));
         boolean companyMatches = filter.companyName == null || (filter.companyUnset
                 ? labels.companyName == null : filter.companyName.equals(labels.companyName));
-        return roleMatches && companyMatches;
+        return roleMatches && companyMatches && matchesDepartment(labels, filter);
+    }
+
+    private boolean matchesDepartment(MemberLabels labels, DisplayFilter filter) {
+        return filter.department == null || (filter.departmentUnset
+                ? labels.department == null : filter.department.equals(labels.department));
     }
 
     private int actualMinutes(String userId, Set<String> taskIds, List<TimeLog> logs) {
@@ -3386,14 +3486,16 @@ public class ManagerService {
         private String reqId;
         private String roleTitle;
         private String companyName;
+        private String department;
         private String versionId;
         private boolean roleUnset;
         private boolean companyUnset;
+        private boolean departmentUnset;
         /** 圈人筛选：null 表示不限；非空时只保留 memberKey 命中的投入 */
         private Set<String> memberKeys;
 
         private boolean hasMemberFilter() {
-            return roleTitle != null || companyName != null
+            return roleTitle != null || companyName != null || department != null
                     || (memberKeys != null && !memberKeys.isEmpty());
         }
     }
@@ -3419,6 +3521,7 @@ public class ManagerService {
         private String memberName;
         private String companyKey;
         private String companyName;
+        private String departmentName;
         private String roleKey;
         private String roleName;
         private String positionKey;
@@ -3504,6 +3607,7 @@ public class ManagerService {
     private static class MemberLabels {
         private String userId;
         private String companyName;
+        private String department;
         private String jobTitle;
         private String effectiveRoleTitle;
         private final List<String> secondaryRoleTitles = new ArrayList<String>();

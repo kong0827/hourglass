@@ -18,7 +18,7 @@ import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
-import { canEditReq, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
+import { canEditReq, canManageCase, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText } from "../lib/format.js";
@@ -5976,6 +5976,8 @@ function renderDemandDetail(d, opts){
   var canEditTitle = canEditText && (d.status === "review" || d.status === "done");
   /* 已完成不再拆分新工作项；已有工作项仍可正常推进与重开（会触发自动退回） */
   var canSplit = canEditText && d.status !== "done";
+  /* 写用例：需要项目用例写权限；已完成需求不再接收新用例（与服务端同口径） */
+  var canWriteCases = !!d.reqId && canManageCase(d.reqId) && d.status !== "done";
   var total = Number(d.taskCount) || 0, done = Number(d.taskDone) || 0;
   var cases = Number(d.caseCount) || 0, passed = Number(d.casePassed) || 0;
   var statusLabel = demandStatusLabel(d);
@@ -6183,6 +6185,7 @@ function renderDemandDetail(d, opts){
     +         '<span class="dem-split-actions">'
     +           (canSplit ? '<button class="btn sm soft ai-action" type="button" data-dem-ai-split title="用 AI 读需求描述和验收标准，拆成工作项草稿；勾选确认后才会创建">' + icon("ai", 13) + ' AI 拆工作项</button>' : '')
     +           (canSplit ? '<button class="btn sm soft" type="button" data-dem-addtask title="手动新建一条关联到本需求的工作项">' + icon("plus", 13) + ' 新建工作项</button>' : '')
+    +           (canWriteCases ? '<button class="btn sm soft" type="button" data-dem-writecase title="新建一条测试用例，自动关联到本需求">' + icon("checklist", 13) + ' 写用例</button>' : '')
     +         '</span>'
     +         '<button class="link-btn" type="button" data-demand-goto="delivery">查看交付证据</button></div>'
     +       '<ul class="read-activity demand-overview-tasks" id="demandOverviewTasks"><li class="read-empty">加载关联工作项…</li></ul>'
@@ -6551,6 +6554,15 @@ function renderDemandDetail(d, opts){
         categoryId: d.categoryId || null,
         onClose: function(){ refreshDemandWork(layer, id, d.versionId); }
       });
+      return;
+    }
+    var wc = e.target.closest("[data-dem-writecase]");
+    if(wc){
+      if(!canWriteCases){ toast("当前项目不可写用例", "warn"); return; }
+      /* 用例抽屉叠在本详情之上；关掉回到需求，保住已填内容 */
+      import("./testcases.js").then(function(m){
+        m.openCaseCreateForDemand(d.reqId, d);
+      }).catch(function(){ toast("打不开用例编辑，请到用例页新建", "warn"); });
       return;
     }
     var up = e.target.closest("[data-dem-attdrop]");

@@ -3,20 +3,27 @@
 <mapper namespace="com.hourglass.mapper.ReqDocShareMapper">
 
   <select id="selectByDoc" resultType="ReqDocShare">
-    SELECT workspace_id, doc_id, token, created_at, expires_at, allow_copy FROM req_doc_share
+    SELECT workspace_id, doc_id, token, created_at, expires_at, allow_copy,
+           password_hash, watermark_text, max_visits, visit_count
+    FROM req_doc_share
     WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
   </select>
 
   <select id="selectByToken" resultType="ReqDocShare">
-    SELECT workspace_id, doc_id, token, created_at, expires_at, allow_copy FROM req_doc_share WHERE token = #{token}
+    SELECT workspace_id, doc_id, token, created_at, expires_at, allow_copy,
+           password_hash, watermark_text, max_visits, visit_count
+    FROM req_doc_share WHERE token = #{token}
   </select>
 
   <insert id="upsert">
-    INSERT INTO req_doc_share (workspace_id, doc_id, token, created_at, expires_at, allow_copy)
+    INSERT INTO req_doc_share (workspace_id, doc_id, token, created_at, expires_at, allow_copy,
+                               password_hash, watermark_text, max_visits, visit_count)
     VALUES (#{workspaceId}, #{docId}, #{token}, COALESCE(#{createdAt}, CURRENT_TIMESTAMP), #{expiresAt},
-            COALESCE(#{allowCopy}, 1))
+            COALESCE(#{allowCopy}, 1), #{passwordHash}, #{watermarkText}, #{maxVisits}, 0)
     ON DUPLICATE KEY UPDATE token = VALUES(token), created_at = VALUES(created_at), expires_at = VALUES(expires_at),
-                            allow_copy = VALUES(allow_copy)
+                            allow_copy = VALUES(allow_copy), password_hash = VALUES(password_hash),
+                            watermark_text = VALUES(watermark_text), max_visits = VALUES(max_visits),
+                            visit_count = 0
   </insert>
 
   <delete id="deleteByDoc">
@@ -26,4 +33,21 @@
   <delete id="deleteByWorkspace">
     DELETE FROM req_doc_share WHERE workspace_id = #{workspaceId}
   </delete>
+
+  <update id="increaseVisitCount">
+    UPDATE req_doc_share SET visit_count = visit_count + 1
+    WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+  </update>
+
+  <insert id="insertVisit">
+    INSERT INTO req_doc_share_visit (id, workspace_id, doc_id, share_token, action,
+                                     ip, user_agent, referer, domain)
+    VALUES (#{id}, #{workspaceId}, #{docId}, #{shareToken}, #{action},
+            #{ip}, #{userAgent}, #{referer}, #{domain})
+  </insert>
+
+  <select id="countAttempts" resultType="int">
+    SELECT COUNT(*) FROM req_doc_share_visit
+    WHERE share_token = #{token} AND action = #{action} AND created_at &gt;= #{since}
+  </select>
 </mapper>

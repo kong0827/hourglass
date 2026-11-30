@@ -439,7 +439,7 @@ public class MobileService {
     private String requireMember(String workspaceId, String userId) {
         String role = projectAccess.roleOf(workspaceId, userId);
         if (role == null) {
-            throw new AppException(4030, "当前角色无权查看该数据");
+            throw new AppException(4030, "当前账号无权查看该数据");
         }
         return role;
     }
@@ -447,7 +447,7 @@ public class MobileService {
     private void requireManager(String workspaceId, String userId) {
         String role = requireMember(workspaceId, userId);
         if (!ProjectAccessService.isPrivileged(role)) {
-            throw new AppException(4030, "当前角色无权查看该数据");
+            throw new AppException(4030, "当前账号无权查看该数据");
         }
     }
 

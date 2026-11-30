@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.MemberLabelRules;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.ProjectMemberRoleOverview;
 import com.hourglass.dto.ProjectMemberRoleView;
@@ -93,14 +94,15 @@ public class ProjectMemberRoleService {
             view.setDisplayName(m.getDisplayName());
             view.setUsername(m.getUsername());
             view.setCompanyName(m.getCompanyName());
+            view.setDepartment(m.getDepartment());
             ProjectMemberRole row = roles.get(m.getUserId());
             String override = row == null ? null : row.getRoleTitle();
             String primary = Texts.trimToNull(override);
             String job = Texts.trimToNull(m.getJobTitle());
             view.setRoleTitle(override);
             view.setJobTitle(m.getJobTitle());
-            view.setEffectiveRoleTitle(primary != null ? primary : job);
-            view.setRoleSource(primary != null ? "project" : job != null ? "workspace" : "unset");
+            view.setEffectiveRoleTitle(MemberLabelRules.effectiveRole(primary, job));
+            view.setRoleSource(MemberLabelRules.roleSource(primary, job));
             view.setSecondaryRoleTitles(secondaryOf(row));
             view.setAccess(access);
             view.setSource(sourceOf(project, m));

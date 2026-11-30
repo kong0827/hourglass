@@ -23,7 +23,7 @@ var state = {
   collapsedKey: "",
   lastDoneKey: "",
   layerObserver: null,
-  openState: { demand: false, defect: false },
+  openState: { demand: false, defect: false, case: false },
   booted: false
 };
 
@@ -52,6 +52,18 @@ function taskOpen() {
   return !!(layer && layer.classList.contains("on"));
 }
 
+/* 用例抽屉「新建」态：caseEditBody 可见且标题仍是「新建用例」 */
+function caseOpen() {
+  var layer = document.getElementById("dlgCase");
+  var body = document.getElementById("caseEditBody");
+  return !!(layer && layer.classList.contains("open") && body && !body.hidden);
+}
+
+function caseCreating() {
+  var title = document.getElementById("caseFormTitle");
+  return !!(title && title.textContent.indexOf("新建") === 0);
+}
+
 /* 只在新建时提示：编辑已有需求 / 工作项时，自己就是那条「相似条目」 */
 function demandCreating() {
   var title = document.getElementById("demandFormTitle");
@@ -65,6 +77,7 @@ function taskCreating() {
 function currentKind(target) {
   if (target && target.id === "dTitle") return demandOpen() && demandCreating() ? "demand" : "";
   if (target && target.id === "iTitle") return taskOpen() && taskCreating() ? "defect" : "";
+  if (target && target.id === "cTitle") return caseOpen() && caseCreating() ? "case" : "";
   return "";
 }
 
@@ -74,10 +87,12 @@ function eligible(kind) {
     var type = document.getElementById("iItemType");
     return taskOpen() && taskCreating() && !!type && type.value === "bug";
   }
+  if (kind === "case") return caseOpen() && caseCreating();
   return false;
 }
 
 function anchorOf(kind) {
+  if (kind === "case") return document.getElementById("fCaseTitle");
   return document.getElementById(kind === "demand" ? "fDemandTitle" : "fTitle");
 }
 
@@ -107,6 +122,7 @@ function hide(kind) {
 function hideAll() {
   hide("demand");
   hide("defect");
+  hide("case");
 }
 
 /* ==================== 触发 ==================== */
@@ -114,13 +130,14 @@ function hideAll() {
 function onInput(e) {
   var t = e.target;
   if (!t || !t.id) return;
-  if (t.id === "dTitle" || t.id === "iTitle") {
+  if (t.id === "dTitle" || t.id === "iTitle" || t.id === "cTitle") {
     schedule(currentKind(t), DEBOUNCE_TITLE);
     return;
   }
   /* 描述只影响排序：标题已写过时，描述补完再刷新一次，不跟着每个字请求 */
   if (t.id === "dDesc") schedule(demandOpen() && demandCreating() ? "demand" : "", DEBOUNCE_DESC);
   if (t.id === "iDesc") schedule(taskOpen() && taskCreating() ? "defect" : "", DEBOUNCE_DESC);
+  if (t.id === "cPrecondition") schedule(caseOpen() && caseCreating() ? "case" : "", DEBOUNCE_DESC);
 }
 
 function onChange(e) {
@@ -173,6 +190,16 @@ function payloadOf(kind) {
       description: readDesc("dDesc") || null
     };
   }
+  if (kind === "case") {
+    var ctx = document.getElementById("caseFormCtx");
+    var proj = ctx && ctx.dataset ? (ctx.dataset.req || "") : "";
+    return {
+      kind: "case",
+      projectId: proj || null,
+      title: readValue("cTitle"),
+      description: readValue("cPrecondition") || null
+    };
+  }
   return {
     kind: "defect",
     projectId: readValue("iReq") || null,
@@ -214,19 +241,30 @@ function run(kind) {
 
 /* ==================== 渲染 ==================== */
 
+function caseNoFromNo(no) {
+  var n = Number(no) || 0;
+  if (n <= 0) return "";
+  var s = String(n);
+  while (s.length < 3) s = "0" + s;
+  return "TC-" + s;
+}
+
 function render(kind, items, key) {
   var box = boxOf(kind, true);
   if (!box) return;
-  var noun = kind === "demand" ? "需求" : "缺陷";
+  var noun = kind === "demand" ? "需求" : kind === "case" ? "用例" : "缺陷";
   var rows = items.map(function (it) {
-    var no = kind === "demand" ? demandNoText(it.itemNo) : itemNoText(it.itemNo);
+    var no = kind === "demand" ? demandNoText(it.itemNo)
+      : kind === "case" ? caseNoFromNo(it.itemNo)
+      : itemNoText(it.itemNo);
     var meta = [it.projectName || "未归属项目", it.statusName || it.status || "状态未知",
       "相似 " + Math.round((it.score || 0) * 100) + "%"];
     return '<li class="sim-hint-row">'
       + '<div class="sim-hint-top">'
       + (no ? '<span class="sim-hint-no">' + esc(no) + '</span>' : "")
       + '<span class="sim-hint-title">' + esc(it.title || "") + '</span>'
-      + '<button class="sim-hint-open" type="button" data-sim-open="' + esc(it.id || "") + '" data-sim-kind="' + kind + '">打开</button>'
+      + '<button class="sim-hint-open" type="button" data-sim-open="' + esc(it.id || "") + '" data-sim-kind="' + kind + '"'
+      + (kind === "case" ? ' data-sim-proj="' + esc(it.projectId || "") + '"' : "") + '>打开</button>'
       + '</div>'
       + '<div class="sim-hint-meta">' + esc(meta.join(" · ")) + '</div>'
       + (it.snippet ? '<div class="sim-hint-snip">' + esc(it.snippet) + '</div>' : "")
@@ -258,9 +296,19 @@ function onClick(e) {
   e.preventDefault();
   var id = open.getAttribute("data-sim-open");
   if (!id) return;
-  if (open.getAttribute("data-sim-kind") === "defect") {
+  var kind = open.getAttribute("data-sim-kind");
+  if (kind === "defect") {
     /* 新标签打开，保住抽屉里正在写的草稿 */
     window.open(taskLink(id), "_blank", "noopener");
+    return;
+  }
+  if (kind === "case") {
+    var proj = open.getAttribute("data-sim-proj") || "";
+    import("../views/testcases.js").then(function (m) {
+      m.openCaseInProject(proj, id);
+    }).catch(function () {
+      toast("打不开这条用例，请到用例库查看", "warn");
+    });
     return;
   }
   /* 需求没有跨页深链：叠一层详情，关掉就回到表单，草稿不丢 */
@@ -276,11 +324,12 @@ function onClick(e) {
 function syncOpenState() {
   var now = {
     demand: demandOpen() && demandCreating(),
-    defect: taskOpen() && taskCreating()
+    defect: taskOpen() && taskCreating(),
+    case: caseOpen() && caseCreating()
   };
   var prev = state.openState;
   state.openState = now;
-  return now.demand !== prev.demand || now.defect !== prev.defect;
+  return now.demand !== prev.demand || now.defect !== prev.defect || now.case !== prev.case;
 }
 
 function observeLayers() {
@@ -293,10 +342,12 @@ function observeLayers() {
       /* 新建页重新打开时，按已经填好的标题再查一次 */
       if (demandOpen() && demandCreating() && eligible("demand")) schedule("demand", 300);
       if (taskOpen() && taskCreating() && eligible("defect")) schedule("defect", 300);
+      if (caseOpen() && caseCreating() && eligible("case")) schedule("case", 300);
     });
   }
-  state.openState = { demand: demandOpen() && demandCreating(), defect: taskOpen() && taskCreating() };
-  ["dlgDemand", "taskDrawer"].forEach(function (id) {
+  state.openState = { demand: demandOpen() && demandCreating(), defect: taskOpen() && taskCreating(),
+    case: caseOpen() && caseCreating() };
+  ["dlgDemand", "taskDrawer", "dlgCase"].forEach(function (id) {
     var el = document.getElementById(id);
     if (!el || el.__simWatched) return;
     el.__simWatched = true;

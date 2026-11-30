@@ -936,6 +936,34 @@ class ManagerServiceTest {
     }
 
     @Test
+    void departmentFilterNarrowsReportsAndWorkloadAndKeepsOptions() {
+        WorkspaceMember alice = workspaceMember("U1", "Alice", "A", "开发");
+        alice.setDepartment("研发部");
+        WorkspaceMember bob = workspaceMember("U2", "Bob", "B", "测试");
+        bob.setDepartment("测试部");
+        Task first = ownedTask("T1", "R1", "U1", 100);
+        Task second = ownedTask("T2", "R1", "U2", 200);
+        ManagerService service = service(Arrays.asList(first, second), Collections.singletonList(requirement("R1", "一")),
+                Collections.<TimeAgg>emptyList(), Collections.<TimeLog>emptyList(), Arrays.asList(alice, bob));
+
+        Map<String, Object> reports = service.reports(WORKSPACE, "R1", VIEWER, null, null, null, "研发部");
+        assertEquals(100, castMap(reports.get("burndown")).get("totalEstimateMinutes"));
+        assertEquals("研发部", castMap(reports.get("scope")).get("department"));
+        Map<String, Object> options = castMap(reports.get("filterOptions"));
+        assertEquals(Arrays.asList("测试部", "研发部"), options.get("departmentNames"), "部门候选保留未选中的部门");
+
+        Map<String, Object> workload = service.workload(WORKSPACE, VIEWER, "R1", null, null, "研发部");
+        assertEquals(1, castList(workload.get("members")).size());
+        assertEquals("研发部", member(castList(workload.get("members")), "U1").get("department"));
+        assertEquals("研发部", castMap(workload.get("scope")).get("department"));
+        assertEquals(options, workload.get("filterOptions"));
+
+        Map<String, Object> unset = service.reports(WORKSPACE, "R1", VIEWER, null, null, null, "__unset__");
+        assertEquals(0, castMap(unset.get("burndown")).get("totalEstimateMinutes"));
+        assertEquals("__unset__", castMap(unset.get("scope")).get("department"));
+    }
+
+    @Test
     void filtersMatchInheritedPrimaryAndSecondaryButNotOverriddenWorkspaceJob() {
         WorkspaceMember alice = workspaceMember("U1", "Alice", "A", "开发");
         WorkspaceMember bob = workspaceMember("U2", "Bob", "B", "运维");

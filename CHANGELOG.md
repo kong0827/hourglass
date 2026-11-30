@@ -6,12 +6,114 @@
 >
 > 发布状态：条目只描述该次变更，不代表已上线。SW v142–v145 批次已于 2026-11-11 06:47 随 `fa8c2ec` 发布（SW v145，库 54 表）；SW v146 前端批次已于 2026-11-11 08:05 随 `0d0298f` 发布；SW v149 前端批次已于 2026-11-11 15:19 随 `60cf3b5` 发布；SW v150 前后端批次已于 2026-11-11 19:55 随 `47d5b3e` 发布，20:03 由 `3f175ba` 补发后端审计修正；SW v155 前后端批次（含 SQL 68，库 55 表）已于 2026-11-12 00:40 随 `94ef4e2` 发布；线上巡检第 1 轮修复（SW v156，jar+前端）已于 06:24 随 `6e4d7e7` 发布，第 2 轮修复（SW v157，仅前端）已于 06:51 随 `d60c6b1` 发布；SW v159 前后端批次（含 SQL 69，库 56 表）已于 2026-11-12 08:46 随 `08c317c` 发布；SW v197 前后端批次（含 SQL 70–83，库 64 表）已于 2026-11-14 09:59 随 `3014125` 发布，并重灌全量模拟数据；SW v204 前后端批次（含 SQL 84–89，库 66 表）已于 2026-11-14 15:31 随 `9086f6d` 部署（该提交仅在本地，尚未推送远端）；SW v235 前后端批次（计时明细项目跳转、文档深链修复）已于 2026-11-15 07:52 随 `52b55c9` 发布，生产库按 72 表基线重建并重灌演示数据（旧库与附件备份在 `/opt/hourglass/backup/pre-rebuild-20261115-003748.*`）；SW v242 前后端批次（文档可见范围 + 交互审计六场景，含 SQL 98–99，库 72 → 75 表）已于 2026-11-15 13:41 随 `7b9b8ce`/`9a8e478` 部署上线（部署前整库备份 `/opt/hourglass/backup/hourglass-pre-deploy-20261115T054113-*.sql.gz`），两远端 main 已同步。回读结果见本节及「线上 payload 校正」节的发布记录；SW v243 前后端批次（项目目录多级与嵌套分组、文档分类默认可见范围、选区 AI，含 SQL 100–101）已于 2026-11-15 18:52 随 `24ad84f` 部署上线，线上回读 SW v243、jar 时间 18:53，库 75 表且 100 / 101 的列均存在；SW v256 前后端批次（用例列表 IA、Excel 导入导出、投入结构正名与清单筛选，无 SQL）已于 2026-11-15 23:35 随 `e46faf2` 部署上线，两远端 main 已同步；SW v257 前后端批次（首屏加载优化、模板预置目录、文档口径同步，无 SQL）已于 2026-11-16 07:28 随 `e60d7f1` 部署上线，两远端 main 已同步；本轮前后端批次（导航 P0/P1、沙漏说、审计 P1/P2、发布准备推送预览与消息行密度，含 SQL 115–123，库 80 → 94 表）已于 2026-11-24 08:28 随 `c72e2cc` 部署上线（SW 内容哈希 `hourglass-shell-1f19fe8af8f5`），并重灌 2026-11-24 版模拟数据；「我发起的并入工作项 + 摆件让位修复」批次（含 SQL 124，库保持 94 表）已于 2026-11-24 12:56 随 `d46bdfa` 部署上线（SW 内容哈希 `hourglass-shell-24abcf91ab34`）；「行内直改扩展 / 需求类型与评审人 / 周回顾明细抽屉 / 指派邮件快照」批次（无 SQL）已于 2026-11-24 16:03 随 `66eae59` 部署上线、16:13 由 `c17869c` 补发 jar（邮件摘要缩短），SW 内容哈希 `hourglass-shell-1abb31ec88a1`；18:51 又随 `ac4fa90` 补发 jar（指派邮件去掉类型与优先级），前端随文档提交整包重传，SW 未变；「全链路可追溯文案 / 多产品接入与对外 API 设计附件 / 全局搜索最近访问」批次（含 SQL 137–139，库保持 99 表）已于 2026-11-28 17:14 随 `6f09c26` 部署上线（SW 内容哈希 `hourglass-shell-a9ed64adf166`，部署前整库备份 `/opt/hourglass/backup/hourglass-pre-deploy-20261128T091231-*.sql.gz`，回读三列均存在；该提交仅在本地，尚未推送远端）。「风险登记 / 组合概览路线图 / 成员负载工作日折算 / 交付报告归组 / 上传口径配置化」前后端批次（含 SQL 146，库 106 → 107 表）已于 2026-11-29 21:07 随 `c1b1558` 部署上线（SW 内容哈希 `hourglass-shell-2c19c63660e9`，部署前整库备份 `/opt/hourglass/backup/hourglass-pre-deploy-20261129T130230-*.sql.gz`），两远端 main 已同步。「会话有效期 / 出站超时 / 分享链接天数可配置」前后端批次（无 SQL，库保持 107 表）已于 2026-11-29 21:37 随 `b13aa42` 部署上线（SW 内容哈希 `hourglass-shell-59d623da64cc`），两远端 main 已同步。此后如再改动工作区，以最近一条发布记录为准。
 
+## 2026-11-30 · 测试用例增强 T3：缺陷趋势/燃尽 + 用例有效性 + 用例评审（可选启用）（前后端，SQL 157）
+
+- **缺陷趋势 / 燃尽**：「缺陷度量」在 5 项 KPI 与三组分布下新增「缺陷趋势（近 8 周新增 / 关闭）」柱图与「燃尽（未关闭存量）」折线；口径为当前项目范围、排除回收站，不受列表筛选影响。
+- **用例有效性**：新增 `GET /api/test-cases/effectiveness?reqId=`，在「最近一轮结果」概览之上补 `caseWithBug`（曾转出缺陷的用例数）、`bugRuns`（缺陷转出次数，按执行流水计数）、`stale`（从未执行或最近执行早于 90 天）；测试报告页新增「用例有效性」卡与导出列，回答「用例是否真的在发现问题」。
+- **用例评审（可选）**：`requirement.case_review_enabled` 按项目开关，`test_case` 新增 `review_status/review_note/review_requested_by/review_requested_at/reviewed_by/reviewed_by_user_id/reviewed_at`（SQL 157，只加列、表数不变）。启用后新建 / 编辑过的用例为 `draft`，提交进入 `pending`，项目负责人通过 / 驳回（驳回必填原因）进入 `approved / rejected`；通过的用例被编辑后回到 `draft`。提交沿用用例编辑权限，通过 / 驳回与开关评审限项目负责人（具备「维护项目资料」能力）或空间主 / 管理员。
+- **新接口**：`GET/PUT /api/projects/{reqId}/case-review`（状态 / 开关）、`POST /api/test-cases/{id}/review-submit`、`POST /api/test-cases/{id}/review-decision`。
+- **前端**：用例列表行与抽屉显示评审状态标签；工具栏「待评审」筛选 + 「启用评审」/「评审设置」入口（只在用例列表的单项目范围显示，计划 / 报告 / 覆盖 / 工作台不出现）；抽屉按状态给出「提交评审 / 通过评审 / 驳回」，驳回弹原因框。通知新增 `case_review` 事件类型（测试分组、站内直达用例抽屉），提交通知项目负责人、判定通知用例创建人。
+- **备份还原**：v18 备份带出用例评审状态与项目评审开关；旧备份缺字段时用例按 `none`、项目按关闭恢复；评审人账号不在目标空间时只保留显示名。
+- **文档**：接口契约两副本补 5 个端点与评审流转口径；用户手册三副本补 9.1 用例评审、9.2 缺陷趋势 / 燃尽、9.5 用例有效性；测试页问号帮助补「用例评审 / 度量」；sql/README 登记 157。
+- **校验**：JDK 8 下 `TestCaseServiceTest` / `CaseReviewServiceTest` / `BackupImportBatchTest` / `TaskWorkflowServiceDefectMetricsTest` 定向 121 项全过（新增评审提交 / 判定 / 开关启用转草稿 / 状态读取 8 项，备份评审字段往返 1 项）；`tools/e2e/case-review.mjs` 31 项断言全绿（开启评审 → 新建草稿 → 列表 / 抽屉标签 → 提交 → 待评审筛选 → 通过 / 驳回（无原因 400）→ 编辑退回草稿 → 报告有效性四卡 → 设置菜单关闭；截图见 `docs/audit/prototypes/case-review-2026-11-30/`）；`tools/e2e/defect-metrics.mjs` 22 项断言全绿（趋势按近 8 周分桶、燃尽折线、重开计数随重开 +1）；`check-docs`、`check-assets`、`check_baseline_drift`、`node --check` 通过。
+
+## 2026-11-30 · 文档摘要 / 引用问答 / 写作动作扩展（前后端，SQL 156）
+
+- **章节索引**：新增 `doc_section`（SQL 156，表数 112 → 113），按章节存标题、层级、序号、稳定 slug、正文与内容哈希，标题与正文建 ngram 全文索引，外键随文档删除级联。文档创建 / 复制 / 保存正文或格式 / 恢复历史时重建；历史文档在首次读取或搜索时按需补建，重建失败不影响正文保存。
+- **抽取口径**：HTML 按 h1–h6 切节（首个标题前的前言并入第一节）；Markdown 支持 ATX 与 Setext，跳过围栏里的 `#` 但保留代码正文；在线文档（Univer）按整篇一节、以文档标题命名；表格按工作表分节、单元格按位置排序拼接。
+- **AI 生成摘要**：`POST /api/ai/reqdoc/{id}/summary` 按章节顺序每 8000 字一块、最多 3 块逐块调用模型，服务端拼接结果，不再额外发起合并调用，避免长请求拖过反向代理超时；超过上限时返回 `truncated=true`。结果为只读草稿，不写正文。
+- **提问文档**：`POST /api/ai/reqdoc/{id}/ask` 只在这篇文档的章节里检索：ngram 全文索引取最多 8 个命中章节并与相邻章节组成上下文，没有命中时退回前若干章节；引用只接受本次检索到的 slug，未知 slug 丢弃，引文最多 200 字、最多 5 条；模型不按 JSON 返回时降级为纯文本回答，正文为空不调用模型。文档可见性在检索与模型调用前校验，不返回无权文档的标题或章节。
+- **写作动作**：选区处理新增续写、润色、验收三项；续写与验收默认插到选区之后，其余动作替换选区。扩写 / 续写 / 验收的「待确认假设」与润色的「修改说明」只在建议卡展示，不随替换或插入写回正文；仍由人点「替换 / 插入」后走正常保存，可在历史版本恢复。
+- **前端**：阅读页与编辑页 AI 菜单新增「AI 生成摘要」「提问这篇文档」，按能力注册表置灰与额度提示；摘要 / 问答共用右侧结果板，章节与引用可点回原位置；编辑页发起前先保存正文。选区工具条补续写 / 润色 / 验收，建议卡补「插入到下方」。
+- **能力注册表**：新增 `reqdoc.summary`（60 秒、有额度）与 `reqdoc.ask`（30 秒、不计额度）两项，登记在 `reqdoc.reader` / `reqdoc.editor` 上下文，摘要与问答都是只读能力。
+- **文档**：接口契约两副本补摘要 / 问答端点与返回结构、选区动作扩展与「假设不写回」口径；用户手册三副本补 8.3 与 15.2；README / README.en / sql/README 表数同步 113。
+- **校验**：JDK 8 下定向 35 项单测全过（`AiDocInsightServiceTest` 8、`DocSectionServiceTest` 8、`AiSelectionServiceTest` 13、`AiCapabilityRegistryTest` 6）；`tools/e2e/doc-insight.mjs` 24 项断言全绿（摘要 → 章节回跳、提问 → 引用回跳、编辑页入口、续写只在确认后插入并标记未保存）；`node --check` 通过 `views/requirements.js`。
+- **已知边界**：问答只限单篇文档，不做跨文档检索或向量库；PDF 附件仍只按文件名搜索；超长文档摘要只覆盖前 24000 字并明确提示。
+
+## 2026-11-30 · 附件搜索：文件名 + 正文命中，跳回所属对象（前后端，SQL 155）
+
+- **索引**：新增 `attachment_text`（SQL 155，表数 111 → 112），按附件存抽取正文（最多 20 万字符）与 `ok` / `empty` / `failed` 状态，正文列建 ngram 全文索引，外键随附件删除级联。上传、覆盖、跨任务复制后在同一业务事务提交成功后再写索引，失败不影响附件本身；历史附件由每日 04:15 的增量任务补建，最多每轮 200 份。
+- **可抽取格式**：doc / docx / xls / xlsx / txt / md（POI 解析，单元格按显示值拼接）；PDF 与图片只按文件名命中，不建正文索引。
+- **搜索接口**：`GET /api/search?type=attachment` 合并文件名与正文命中，按附件逐条走现有可见性校验（项目可见范围、文档草稿名单、任务回收站），不可见与已回收的一律丢弃；返回 `targetKind` / `targetTitle` / `snippet`，`id` 为所属对象 id，`title` 为文件名。
+- **前端**：搜索面板新增「附件」分组与类型筛选，结果标明所属项目与「任务/需求/文档/用例」及对象名，点击按类型跳到工作项抽屉、需求详情、文档阅读或用例；最近访问一并记住跳转目标。
+- **文档**：接口契约（docs 与 frontend 两副本）、用户手册三副本补附件搜索口径；README / sql/README 表数同步 112。
+- **校验**：JDK 8 下后端 2035 项单测全过（新增 `SearchServiceAttachmentTest` 3 项、`AttachmentIndexServiceTest` 8 项，改造搜索与附件既有测试）；`tools/e2e/attachment-search.mjs` 14 项断言全绿（文件名命中 → 正文摘要 → 面板分组与跳转 → 名单外成员 0 命中）。
+
+## 2026-11-30 · AI 助手多步计划卡：一句话拆成有序写步骤 + 勾选执行 + 失败重试（前后端，无 SQL）
+
+- **计划下发（`intent=plan`）**：一句话含多个写动作时，服务端把它拆成有序步骤下发 `plan:{title,summary,steps:[{index,action,label,draft,missing}]}`，每步草稿字段与单步一致；依赖前序结果的步骤带 `demandIdFromStep` / `taskIdFromStep` / `reqIdFromStep`。计划最多 6 步，超出保留前 6 步并说明；只有一步时退化为普通草稿，不出现空计划卡。
+- **确认执行（`POST /api/ai/assistant/plans/confirm`）**：按 `index` 升序执行，每步独立事务；某步失败即停止，已成功步骤不回滚、后续标 `skipped`，返回逐行结果与「成功 X、失败 Y、跳过 Z」汇总。未勾选（`skip`）的步骤不执行，依赖它的后续级联跳过；`*FromStep` 依赖只指向更早的同类型步骤，不合法时整份计划作废转说明。
+- **幂等重试**：成功后缓存每步结果，同一 `requestId` 再次确认只重跑未完成步骤、直接复用已成功结果，全部完成后不重复写入；计划缓存 30 分钟，仅创建者与空间可用（他人或过期 404）。审计新增 `ai_assistant_plan_exec`（成功与失败都记）。
+- **前端计划卡**：与单步草稿共用 `#aiDraftSlot`。逐行勾选并展示依赖徽标，取消前序步骤时依赖行自动禁用并注明原因；标题 / 严重度 / 需求类型 / 期望日期 / 绑定工作项 / 流转动作与原因 / 目标版本 / 目标列可少量行内修改，确认时只提交改动字段与 `skip`；执行中锁定整卡，完成后逐行显示已完成 / 未完成 / 已跳过与结果链接，失败时出现「重新执行未完成步骤」，过期清空卡片并提示重新描述。
+- **文档**：接口契约 31.6 补 `plans/confirm` 端点、`intent=plan` 结构与四条口径（步数上限、依赖规则、失败停止与级联、幂等重试），`docs/` 与 `frontend/` 副本一致。
+- **校验**：JDK 8 下 `AiAssistantServiceTest` 53 项全过（新增计划顺序与注入、失败停止、非法依赖、超 6 步截断、单步退化、跳过级联、重试幂等、行内修改、隐藏项目、否定绑定、确认期权限收回 11 项）；`tools/e2e/ai-plan-card.mjs` 28 项断言全绿（渲染与级联、改动字段与 skip、部分失败逐行状态、重试、404 过期）；`node --check` 通过 `core/assistant.js` 与 harness，`check-docs`、`check-assets` 通过。
+
+## 2026-11-30 · 测试用例增强 T2：缺陷专项度量 + 构建/版本关联 + 缺陷重开（前后端，无 SQL）
+
+- **缺陷专项度量**：测试 = 缺陷工具栏新增「缺陷度量」开关，按当前项目范围展开 5 张 KPI（未关闭 / 本月新增 / 平均修复 / 重开次数 / 关闭率）与三组分布（严重度未关闭、状态分布、发现版本未关闭，各取前 6）以及「重开最多」缺陷列表；口径固定为当前范围全部缺陷、不受列表筛选影响，平均修复只取有创建与完成时间的已关闭样本。
+- **构建 / 版本关联**：用例执行失败转缺陷弹窗新增「发现版本」下拉，列出该用例所属项目的版本；后端在缺陷字段统一校验版本必须属于任务所属项目，随缺陷落库后进入缺陷行版本列、详情与「发现版本」筛选/分组。空值表示未关联，展示为「未填」。
+- **缺陷重开**：已完成缺陷的状态菜单新增一等「重新打开」入口（与「取消完成」同源），按最近一次进入完成列的 `from_column` 回到完成前列；从「已完成」退出默认属于必填原因的流转（未带原因返回 412、强制仅空间主 / 管理员），前端弹出原因框后重试。缺陷重开后回归状态推导为不通过，重新进入验证列前一直计为未关闭。
+- **新接口** `GET /api/tasks/defect-reopen-counts?reqIds=...`：按调用者可见项目统计「关闭后回到非完成列」的移动次数，**排除回收站任务**（`task.deleted_at IS NULL`），未重开过的缺陷不返回；前端按项目范围懒加载并在范围切换 / 保存后失效重取。
+- **文档**：接口契约两副本补 `6.2.1` 重开次数端点、`reopen` 必填原因与缺陷回归口径、转缺陷 `foundVersionId` 字段；用户手册两副本与测试页内「缺陷」帮助补度量 / 发现版本 / 重开说明。
+- **校验**：JDK 8 下 `TestCaseServiceTest` / `TaskWorkflowServiceDefectMetricsTest` / `TaskWorkflowServiceTestFlowTest` 定向 54 项全过（含可见项目过滤与空范围不查库）；`tools/e2e/defect-metrics.mjs` 20 项断言全绿（转缺陷带发现版本 → 缺陷行显示版本 → 度量 5 KPI/三组分布/版本分布 → 关闭 → 重开需原因 → 重开次数较基线 +1 并列出该缺陷），连续多轮稳定；`node --check`、`check-assets`、`check-docs`、`check_baseline_drift` 通过。
+
+## 2026-11-30 · 测试用例增强 T1：类型/阶段/标签 + 查重提示 + 复制 + 需求写用例入口 + 评论/@协作（前后端，SQL 153–154）
+
+- **用例类型 / 适用阶段 / 标签**：`test_case` 新增 `case_type`（功能/接口/性能/安全/兼容/易用）、`stage`（冒烟/回归/验收/系统）、`tags`（最多 8 个）三列，列表与详情可筛选、可编辑；存量用例不回填，空值按「未设置」展示。
+- **查重 / 相似提示**：新建或改名时按标题与步骤做规则比对，命中相似用例就在表单内提示并可直接打开对照，只读端点，不进入实时推送。
+- **复制用例**：`POST /api/test-cases/{id}/copy` 复制标题、步骤、模块与关联，标题追加「副本」，权限与新建同口径。
+- **需求侧「写用例」入口 + 未覆盖清单**：需求行内直接进入该需求的用例集，覆盖矩阵列出未覆盖需求，点行可补用例。
+- **用例评论 / @ 协作**：新增 `case_comment` 表与 `GET/POST /api/test-cases/{id}/comments`、`GET .../mention-candidates`、`DELETE /api/case-comments/{id}`。用例抽屉新增「评论」页签（计数、空态、Ctrl/⌘+Enter 发表）；输入 `@` 弹出对该用例所在项目可见的空间成员，发表后通知被提及成员与用例创建人，通知 `refKind=case` 深链先读用例再落到评论页签；只能删除自己的评论，删除与用例删除、需求清空、空间清空级联清理。
+- **备份还原**：JSON 备份带出用例类型/阶段/标签与评论，导入按 `caseIdMap` 重挂评论、按 2000 字截断；旧备份缺字段时按空处理。
+- **文档**：接口契约补复制 / 评论 / 提及候选 / 删除四处端点与三个字段口径；README、管理员指南、项目介绍、sql/README 与 `frontend/` 副本同步到 111 表（本批口径）。
+- **校验**：JDK 8 下评论、用例、备份、级联定向测试 155 项全过（新增 `CaseCommentServiceTest` 5 项）；`tools/e2e/case-comment.mjs` 18 项断言全绿（空态→发表→@候选→删除→深链）；`check-assets`、`check_baseline_drift`、`node --check` 通过，本批口径下 `check-docs` 通过。
+
+## 2026-11-30 · 成员部门维度与展示术语统一：部门筛选进入负载 / 报表 / 投入，主角色改称项目主角色（前后端，SQL 151）
+
+- **部门**：`workspace_member.department`（SQL 151，只加列、表数不变）为空间级自由文本标签，不参与鉴权；成员表可标注与行内修改，非查看者也能改自己的部门，最多 32 字。设置页的职能候选字典新增 `kind=department`，接口契约两副本与三份用户手册同步。
+- **筛选**：项目驾驶舱成员负载、管理者工作台负载 / 报表 / 投入结构 / 成员明细统一支持 `department` 参数，响应 `filterOptions` 与 `scope` 带部门候选与当前值，`__unset__` 表示未设部门；筛选与下钻、导出同源。
+- **术语统一**：「本项目主角色」统一改称「项目主角色」，「角色」在筛选与表头处明确为项目角色；自定义候选、批量设置、复制角色、兼岗与空态文案同步，`docs/preview/terminology-unification-2026-11-30/` 留原型截图。
+- **校验**：JDK 8 下后端全量 2063 项单测通过；`manager-member-labels-unit.cjs` 覆盖继承 / 兼岗 / 批量 / 复制 / 回滚与负载报表筛选；`check-docs`、`check-assets`、`check_baseline_drift`、`node --check` 通过。
+
+## 2026-11-30 · 文档只读分享补强：访问密码、访问次数上限、整页水印与访问明细（前后端，SQL 152）
+
+- **分享设置**：`req_doc_share` 新增 `password_hash`（BCrypt，6–32 位，可空）、`watermark_text`（最多 100 字）、`max_visits`（可空为不限）与 `visit_count`（打开计数，重置链接归零）；新建 `req_doc_share_visit` 记录 view / unlock / unlock_fail 的时间、IP、UA 与来源，口径与交付说明分享（SQL 119）一致。
+- **公开页**：设了密码的链接先只回壳，校验通过才返回正文与水印；同一链接 15 分钟内连续 5 次密码错误返回 429 暂时锁定，失败记录先落库再报错；次数用尽、文档收回发布或可见范围收窄后旧链接一律 404，不泄露文档是否存在。公开页不提供原文件下载，「禁止下载」仍由 `allow_copy`（禁复制与打印）承载。
+- **前端**：文档分享弹层支持设置密码、水印与次数上限，分享页补密码输入壳与整页平铺水印，水印随正文一并返回。
+- **校验**：JDK 8 下后端全量 2063 项单测通过（`RequirementDocPublishShareTest` 含密码通过 / 错误留痕 / 15 分钟锁定、次数用尽先判失效、收回发布后 404）；`check-docs`、`check_baseline_drift` 通过。
+
 ## 2026-11-30 · 描述图片拖拽缩放持久化：保存后尺寸不丢 + 重开编辑不重置（前后端，无 SQL）
 
 - **保存后尺寸丢失**：SunEditor 拖拽缩放把尺寸写进 `data-size`，但任务描述清洗白名单没放行该属性、`filterImages` 重建属性时也没有转回 `style`，于是详情读态和重开编辑都回到原始大小。`HtmlSanitizer` 现在放行 `data-size`（与需求文档正文的清洗口径一致），并在重建图片属性时按合法格式转成 `width/height` 行内样式；非法值忽略。
 - **重开编辑被重置**：SunEditor 的 `setContents` 恢复已有图片时同样会触发实例上的 `onImageUpload`，`fitInsertedImage` 把用户拖好的尺寸再次收敛成 `100%,auto`，并重复弹「可拖动缩放」提示。现在已有 `style` / `width` / 数字 `data-size` 的图片直接跳过，只有新插入的图片才做初始收敛与提示（任务描述、就地编辑、需求文档正文三处共用该逻辑）。
-- **顺带修复已提交代码遗留**：`AccessPolicyService` 构造器对 `ActivityService` 加 `@Lazy`，打断 `ActivityService → ProjectAccessService → AccessPolicyService` 的构造器循环（否则本地后端起不来）。
-- **校验**：`HtmlSanitizerTest` 6 项（`180px,90px` / `100%,auto` / 非法值 / 纯数字宽高 / 属性清洗）、`img-fit-unit.cjs` 10 项断言、`task-drawer-lifecycle-unit.cjs` 25 用例通过；浏览器 E2E 走通「粘贴插入 → 拖拽到 220×110 → 保存 → 详情读态 220×110 → 重开编辑读回 `data-size=220px,110px`」；`check-assets`、`gen-modulepreload --check`、`stamp-sw --check` 通过，`sw.js` CACHE_NAME 升到 `hourglass-shell-v307`。
+- **顺带修复未提交批次遗留**：`SimilarItemServiceTest` 补 `TestCaseMapper` 依赖；`AccessPolicyService` 构造器对 `ActivityService` 加 `@Lazy`，打断 `ActivityService → ProjectAccessService → AccessPolicyService` 的构造器循环（否则本地后端起不来）。
+- **校验**：`HtmlSanitizerTest` 6 项（`180px,90px` / `100%,auto` / 非法值 / 纯数字宽高 / 属性清洗）、`SimilarItemServiceTest`、`img-fit-unit.cjs` 10 项断言、`task-drawer-lifecycle-unit.cjs` 25 用例通过；浏览器 E2E 走通「粘贴插入 → 拖拽到 220×110 → 保存 → 详情读态 220×110 → 重开编辑读回 `data-size=220px,110px`」；`check-assets`、`gen-modulepreload --check`、`stamp-sw --check` 通过，`sw.js` CACHE_NAME 升到 `hourglass-shell-v307`。
+
+## 2026-11-30 · AI 助手修正：否定绑定不误触发 + 绑定卡可换绑 + 页面目标复核（前后端，无 SQL）
+
+- **否定绑定**：`create_demand` 自动绑定当前工作项前先识别否定说法（不要 / 别 / 无需 / 取消 + 绑定 / 关联 / 挂到等，间隔 4 字内）。说「先不要绑定任何工作项」时不再自动绑定；带具体 `bindTaskId` 的「别绑 A、绑 B」仍按 B 处理。
+- **换绑**：草稿卡显示绑定目标时，若有候选就提供「换一个」，清空已选目标与标题回到候选下拉；项目仍随工作项确定，确认时由服务端按最新可见范围复核。
+- **页面目标复核**：能力卡下发前除注册表可用性外，再按当前用户校验 `context.docId` / `context.demandId` 仍存在且可见；文档被删、转走或权限收回时返回「找不到当前页目标」的说明，不再下发点开就报错的卡片。确定性路由与模型自报 `capability` 两条路径同口径。
+- **文档**：接口契约 31.6 两条口径同步（否定绑定、目标复核），`docs/` 与 `frontend/` 副本一致。
+- **校验**：JDK 8 下 `AiAssistantServiceTest` 42 项全过（新增失效文档退化、否定绑定 2 项）；`node --check` 通过 `core/assistant.js`；`check-docs`、`check-assets` 通过。（仓库当时存在并行的未提交备份模块改动导致整仓编译中断，测试在 `/tmp` 隔离副本中完成，未改动他人文件。）
+
+## 2026-11-30 · AI 助手 Agent 化：页面能力执行 + 建需求绑定当前工作项 + 缺字段推荐（前后端，无 SQL）
+
+- **页面能力（`intent=capability`）**：助手从「只问答」扩展为可在当前页发起操作。用户在需求文档页说「生成测试用例」「拆成工作项」「检查完成度」、在需求详情说「拆工作项」时，服务端先做确定性路由（不调模型、不消耗额度），按能力注册表复核模型配置、写权限与当日额度，可用则下发 `uiAction:{capabilityId,label,hint,params:{docId?,demandId?}}`；前端渲染能力动作卡，点击回到该页已有的 AI 链路执行。带「怎么 / 如何 / 哪些 / 能不能」的咨询不路由，避免把提问当成命令；模型自报 `capability` 时也必须命中注册表、当前可用且当前页有目标，否则退化为说明。
+- **建需求并绑定工作项**：`create_demand` 草稿新增 `bindTask` / `bindTaskId`。从工作项详情打开助手说「给这个工作项建个需求并绑定」，工作项按 `bindTaskId` 或当前页 `context.taskId` 在可见范围内解析，需求项目强制为工作项所在项目（须可写）、标题缺省取工作项标题；确认时先 `DemandService.create` 再 `TaskCommandService.bindDemand`，同一事务内要么都成功、要么都不写，绑定沿用任务更新的权限、审计与需求完成度刷新，结果带回 `taskId` 与「已绑定」说明。
+- **缺字段追问带推荐**：`missing` 候选项新增 `recommended` 与 `hint`。所属项目优先预选当前页项目、其次唯一可写项目；缺陷严重度推荐「一般」；工作项移列推荐当前列下一列（待处理 → 进行中 → 待测试 → 测试中 → 已完成）；无法解析绑定的工作项时追问并说明「从工作项详情打开助手会自动选中当前工作项」。推荐只用于前端预选，确认时服务端照常复核。
+- **前端**：助手面板新增能力卡（`.ai-cap-card`）与上下文 `docId` 桥接（编辑态文档不在 hash 里，经 `aiContextDoc()` 取当前文档）；草稿卡按推荐预选项目 / 严重度 / 目标列并展示推荐提示，绑定模式下列出当前工作项卡片或候选下拉、隐藏项目选择，确认后提供「打开工作项」链接；`requirements.js` 导出 `aiContextDoc` / `runDocAiCapability` 供助手复用既有 AI 生成链路。
+- **文档**：接口契约 31.6 补 `context.docId` / `versionId`、`capability` intent、`uiAction` 结构、`confirm.bindTaskId` 与三条口径（绑定工作项 / 页面能力 / 推荐），31.9 补「助手路由复用 `contexts` 与 `available`」，`docs/` 与 `frontend/` 副本一致。
+- **校验**：JDK 8 下 `AiAssistantServiceTest` 40 项全过（新增能力确定性路由、不可用退化、模型能力跨页丢弃、模型能力命中下发、绑定确认、缺工作项追问 7 项）；`node --check` 通过 `core/assistant.js`、`views/requirements.js`，`check-docs`、`check-assets` 通过。
+
+## 2026-11-30 · AI 能力注册表：页面菜单按能力渲染 + 统一额度校验（前后端，无 SQL）
+
+- **注册表**：新增 `GET /api/ai/capabilities`，把 13 项生成类 AI 能力（拆工作项、检查完成度、生成用例、字段级草稿、周报 / 投入 / 组合摘要、助手等）的适用页面、写权限、项目范围、长请求、结果形态、生成 / 创建端点与用量口径集中下发；不可用项也下发，前端置灰并给出原因。
+- **额度**：按「空间 + 当天 + intent」从 `ai_usage_daily` 汇总，`app.ai.capability.daily-limit`（`AI_CAPABILITY_DAILY_LIMIT`，0=不限）超限时能力置为不可用，服务端在调用前返回 429；助手沿用自身 10 分钟限流，不计入能力额度。
+- **前端**：新增 `js/core/ai-actions.js`，按上下文渲染菜单、置灰不可用项并拦截点击给原因；静态菜单（编辑页）在注册表到达后同步隐藏越权项 / 置灰超限项。阅读页与编辑页 AI 菜单改由注册表驱动，取不到注册表时回退原有入口。
+- **用量口径**：既有 intent 字符串全部保留（看板连续），收口到 `AiIntents`；生成、草稿与发布摘要接口统一走能力 id 校验额度。
+- **文档**：接口契约新增「31.9 能力注册表」，`docs/` 与 `frontend/` 副本一致。
+- **校验**：JDK 8 下 `AiCapabilityRegistryTest` 6、`AiCapabilityGuardTest` 4、`AiUsageServiceTest` 6、`AiTestCaseServiceTest` 6 全过；`tools/e2e/doc-ai-case.mjs` 46 项断言全绿（真实注册表结构、置灰拦截、阅读页 / 编辑页 / 空间级文档菜单差异）；`check-docs`、`check-assets` 通过。
 
 ## 2026-11-30 · 工作项描述 / 附件支持粘贴与拖入截图：新建即上传 + 待传附件（前后端，无 SQL）
 
@@ -20,7 +122,7 @@
 - **草稿清理**：超过 24 小时未认领的草稿每天 03:30 清理，记录与磁盘文件一并删除；认领与清理都带条件（空间 + 上传者 + 仍为 draft），并发保存不会误删已认领图片。
 - **待传附件**：新建抽屉可先选择文件，或在复现步骤 / 发现环境 / 备注 / 阻塞原因输入框里粘贴截图；保存成功后串行补传为任务附件，失败只汇总提示，不撤销已创建的工作项。
 - **转缺陷**：用例转缺陷弹窗新增「补充截图 / 日志」（支持选择、拖入、粘贴），建单完成后自动上传为缺陷附件；本次执行记录里的失败证据仍按原规则复制给缺陷。
-- **资源与文档**：`sw.js` SHELL 补入 `js/core/desc-image.js`；`desc-image.js` 由 modulepreload 自动生成；接口契约补充两个上传端点与草稿认领 / 清理口径，用户手册 5.8 同步说明。
+- **资源与文档**：`sw.js` SHELL 补入 `js/core/desc-image.js`、`js/core/ai-actions.js`、`js/core/ai-case.js`，CACHE_NAME 升到 `hourglass-shell-v306`；`desc-image.js` 由 modulepreload 自动生成；接口契约补充两个上传端点与草稿认领 / 清理口径，用户手册 5.8 / 9.1 同步说明。
 - **校验**：后端编译通过（JDK 8），`AttachmentServiceTest` 16 项（新增草稿上传、可见性、删除、认领、清理）、`TaskCommand*Test` 106 项通过；`desc-image-unit.cjs`、`task-drawer-lifecycle-unit.cjs` 通过；`gen-modulepreload`、`check-assets`、`check-docs` 通过。
 
 ## 2026-11-30 · AI 生成用例：由模型决定条数 + 生成频率限制 + 分类目录收敛（前后端，无 SQL）

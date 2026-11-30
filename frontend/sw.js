@@ -46,6 +46,8 @@ var SHELL = [
   "css/auth.css",
   "css/tour.css",
   "js/core/ai-progress.js",
+  "js/core/ai-actions.js",
+  "js/core/ai-case.js",
   "js/core/api.js",
   "js/core/app-limits.js",
   "js/core/activity-ui.js",

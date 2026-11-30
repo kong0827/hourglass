@@ -93,6 +93,9 @@ public interface TestCaseMapper {
     /** 项目用例概览：latest_status 计数（未执行不在此列，由调用方按总数反推） */
     List<Map<String, Object>> countGroupByStatus(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
+    /** 用例有效性补充：转出过缺陷的用例数 / 缺陷转出次数 / 长期未执行用例数 */
+    Map<String, Object> selectEffectiveness(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     int insert(TestCase testCase);
 
 
@@ -117,6 +120,24 @@ public interface TestCaseMapper {
 
     int updateLatestBug(@Param("workspaceId") String workspaceId, @Param("id") String id,
                         @Param("bugTaskId") String bugTaskId);
+
+    /** 提交评审：draft/rejected/none → pending，记录提交人并清空上一次评审结论 */
+    int submitReview(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                     @Param("requestedBy") String requestedBy);
+
+    /** 评审结论：pending → approved / rejected，记录评审人与意见 */
+    int decideReview(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                     @Param("status") String status, @Param("note") String note,
+                     @Param("reviewedBy") String reviewedBy, @Param("reviewedByUserId") String reviewedByUserId);
+
+    /** 评审被编辑后退回草稿：清空评审结论，保留提交人以便追责 */
+    int resetReviewDraft(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
+    /** 启用评审时把历史 none 用例批量转为 draft，让项目立即有一致的评审队列 */
+    int markDraftForAllNone(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    /** 项目待评审数（评审队列角标） */
+    int countPendingReview(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
     /** 缺陷任务被彻底删除时解除引用，避免列表显示失效缺陷 */
     int clearBugTaskRefs(@Param("workspaceId") String workspaceId,
@@ -188,4 +209,10 @@ public interface TestCaseMapper {
     int deletePlansByWorkspace(@Param("workspaceId") String workspaceId);
 
     int deleteModulesByWorkspace(@Param("workspaceId") String workspaceId);
+
+    /** 新建用例查重候选：同空间内可查看项目的用例（标题为主，前置条件作描述相似度辅料） */
+    List<com.hourglass.dto.SimilarSourceRow> selectSimilarCases(@Param("workspaceId") String workspaceId,
+                                                                @Param("viewerId") String viewerId,
+                                                                @Param("excludeId") String excludeId,
+                                                                @Param("limit") int limit);
 }

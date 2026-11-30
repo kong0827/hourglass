@@ -38,6 +38,8 @@ function recordRecentVisit(item){
     title: String(item.title || "").slice(0, 120),
     meta: String(item.meta || "").slice(0, 80),
     reqId: item.reqId ? String(item.reqId) : "",
+    /* 附件命中的跳转目标（task/demand/doc/case），其他类型为空 */
+    targetKind: item.targetKind ? String(item.targetKind) : "",
     head: item.head == null ? null : item.head,
     ts: Date.now()
   });

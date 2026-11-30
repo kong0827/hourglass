@@ -25,6 +25,10 @@ public interface TaskLogMapper {
     /** 该任务最近一次“移入已完成列”之前所在的列；没有结构化日志时返回 null */
     String selectLastDoneFromColumn(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
 
+    /** 缺陷重开次数：关闭后回到非完成列的移动次数，按任务聚合（缺陷度量用） */
+    List<com.hourglass.dto.TaskReopenCount> selectBugReopenCounts(@Param("workspaceId") String workspaceId,
+                                                                  @Param("reqIds") List<String> reqIds);
+
     /**
      * 空间级活动流（O-9）：倒序取 limit 条。
      * viewerId 非空时过滤隐藏项目；includeConfig 为 false 时连配置类哨兵事件（task_id = CFG）一并隐藏，

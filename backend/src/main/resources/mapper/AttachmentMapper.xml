@@ -60,6 +60,14 @@
     SELECT <include refid="cols"/> FROM attachment WHERE id = #{id}
   </select>
 
+  <select id="searchByFilename" resultType="Attachment">
+    SELECT <include refid="cols"/> FROM attachment
+    WHERE workspace_id = #{workspaceId} AND target_kind &lt;&gt; 'draft'
+      AND filename LIKE CONCAT('%', #{keyword}, '%') ESCAPE '\\'
+    ORDER BY created_at DESC, id
+    LIMIT #{limit}
+  </select>
+
   <insert id="insert">
     INSERT INTO attachment (id, target_id, target_kind, workspace_id, filename, content_type, size, stored_name)
     VALUES (#{id}, #{targetId}, #{targetKind}, #{workspaceId}, #{filename}, #{contentType}, #{size}, #{storedName})

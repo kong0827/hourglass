@@ -271,13 +271,16 @@ import { openSheetView } from "./core/sheet-editor.js";
       .catch(function (ex) { mdLibPromise = null; throw ex; });
     return mdLibPromise;
   }
+  var docShareToken = "";
   function bootDoc(token) {
+    docShareToken = token;
     fetch(API.base + "/api/share/docs?token=" + encodeURIComponent(token), { credentials: "omit" })
       .then(function (r) { return r.text(); })
       .then(function (txt) { return JSON.parse(txt); })
       .then(function (j) {
         if (!j || j.code !== 0) throw new Error((j && j.message) || "链接无效或已过期");
-        renderDoc(j.data);
+        if (j.data && j.data.passwordRequired) renderDocGate(j.data);
+        else renderDoc(j.data);
       })
       .catch(function (ex) {
         showShareError({
@@ -486,9 +489,69 @@ import { openSheetView } from "./core/sheet-editor.js";
     document.body.removeChild(ta);
     done(ok);
   }
+  /* 文档分享设了访问密码：先出密码壳，校验通过后才取正文（正文与水印一并返回） */
+  function renderDocGate(shell) {
+    $("view-gantt").classList.remove("on");
+    $("view-doc").classList.remove("on");
+    var gateView = $("view-doc-gate");
+    if (gateView) gateView.classList.add("on");
+    document.title = "需要访问密码 · 沙漏";
+    var body = $("docGateBody");
+    if (!body) return;
+    body.innerHTML =
+      '<div class="dl-share-gate"><div class="dl-share-gate-card">'
+      + '<span class="dl-mark">' + DD.mark + "</span>"
+      + '<h1>这份文档受密码保护</h1>'
+      + '<p>' + esc([shell.workspaceName, shell.title].filter(Boolean).join(" · ")) + "</p>"
+      + '<form id="docGateForm"><input class="input" type="password" id="docGatePwd" maxlength="32" autocomplete="current-password"'
+      + ' placeholder="请输入访问密码" aria-label="访问密码">'
+      + '<button class="btn primary" type="submit">打开文档</button></form>'
+      + '<div class="dl-share-gate-msg" id="docGateMsg" role="alert"></div>'
+      + '<p class="dl-share-gate-foot">密码由分享者单独告知；连续失败可向分享者确认。</p>'
+      + "</div></div>"
+      + watermarkHTML(shell.watermarkText);
+    var form = $("docGateForm");
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var input = $("docGatePwd");
+      var pwd = (input && input.value || "").trim();
+      var msg = $("docGateMsg");
+      var btn = form.querySelector("button");
+      msg.textContent = "";
+      if (!pwd) { msg.textContent = "请输入访问密码"; return; }
+      btn.disabled = true;
+      btn.textContent = "校验中…";
+      fetch(API.base + "/api/share/docs/unlock", {
+        method: "POST", credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: docShareToken, password: pwd, from: document.referrer || "" })
+      }).then(function (r) { return r.text(); }).then(function (txt) {
+        var j = JSON.parse(txt);
+        if (!j || j.code !== 0) throw new Error((j && j.message) || "访问密码不正确");
+        if (gateView) gateView.classList.remove("on");
+        renderDoc(j.data);
+      }).catch(function (ex) {
+        btn.disabled = false;
+        btn.textContent = "打开文档";
+        msg.textContent = ex.message || "访问密码不正确";
+        if (input) { input.focus(); input.select(); }
+      });
+    });
+    if ($("docGatePwd")) $("docGatePwd").focus();
+  }
+  /* 水印：整页平铺（复用交付说明同一样式），仅在分享者设置后出现 */
+  function applyDocWatermark(text) {
+    var view = $("view-doc");
+    if (!view) return;
+    var old = view.querySelector(".dl-share-wm");
+    if (old) old.parentNode.removeChild(old);
+    var html = watermarkHTML(text);
+    if (html) view.insertAdjacentHTML("beforeend", html);
+  }
   function renderDoc(d){
     $("view-gantt").classList.remove("on");
     $("view-doc").classList.add("on");
+    applyDocWatermark(d.watermarkText);
     $("docShareTitle").textContent = d.title || "文档";
     document.title = (d.title || "文档") + " · 只读分享";
     var meta = [];

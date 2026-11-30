@@ -7,7 +7,7 @@ import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiErrorText, aiUsageText } from "../core/ai-progress.js";
-import { labelFilterText } from "../lib/member-labels.js";
+import { labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 import { triggerDownload } from "../lib/download.js";
 import { avatarHTML, colName, mdLite } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
@@ -19,7 +19,7 @@ var METRIC_KEY = { act:"actualMinutes", est:"estimateMinutes" };
 /* 与 ManagerService 的 UNASSIGNED_MEMBER_KEY 对齐：未指派的预估计工时但不计人力 */
 var UNASSIGNED_MEMBER_KEY = "x:unassigned";
 var state = { mode:"quarter", year:0, quarter:0, dim:"project", metric:"act", customFrom:"", customTo:"" };
-var filters = { reqId:"", companyName:"", roleTitle:"", memberUserIds:[] };
+var filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
 var cache = null, options = {}, pivotRows = [], seq = 0, loading = false, filterWorkspace = "";
 /* AI 总结按「空间#周期#筛选」缓存：翻周期/改筛选不覆盖已生成的结果，导出时取当前范围那一份 */
 var aiCache = {}, aiBusy = false, memberPop = null, exportPop = null;
@@ -81,6 +81,7 @@ function scopeText(){
     : null;
   return "项目：" + (filters.reqId ? (project ? project.name : filters.reqId) : "全部项目")
     + " · 公司：" + scopeLabel(filters.companyName, "未设公司", "全部公司")
+    + " · 部门：" + scopeLabel(filters.department, "未设部门", "全部部门")
     + " · 角色：" + scopeLabel(filters.roleTitle, "未设角色", "全部角色")
     + " · 成员：" + memberScopeText();
 }
@@ -110,7 +111,7 @@ function loadInvestment(opts){
   if(!body) return Promise.resolve(null);
   var ws = investmentWorkspace();
   if(filterWorkspace !== ws){
-    filters = { reqId:"", companyName:"", roleTitle:"", memberUserIds:[] };
+    filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
     cache = null; options = {}; pivotRows = []; filterWorkspace = ws;
   }
   ensurePeriod();
@@ -123,6 +124,7 @@ function loadInvestment(opts){
     from:range.from, to:range.to,
     reqId:filters.reqId || null,
     companyName:filters.companyName || null,
+    department:filters.department || null,
     roleTitle:filters.roleTitle || null,
     memberUserIds:(filters.memberUserIds && filters.memberUserIds.length) ? filters.memberUserIds : null
   };
@@ -305,22 +307,6 @@ function projectOptions(){
   });
   return '<option value="">全部项目</option>' + projectOptionsHTML(list, filters.reqId);
 }
-function labelOptions(values, selected, allText, unsetText){
-  var seen = {}, list = [];
-  (values || []).concat(selected ? [selected] : []).forEach(function(v){
-    if(!v || v === "__unset__") return;
-    var text = labelFilterText(v);
-    if(!text || seen[text]) return;
-    seen[text] = 1;
-    list.push(text);
-  });
-  list.sort(function(a, b){ return a.localeCompare(b, "zh-Hans-CN"); });
-  return '<option value="">' + allText + '</option>'
-    + '<option value="__unset__"' + (selected === "__unset__" ? ' selected' : '') + '>' + unsetText + '</option>'
-    + list.map(function(v){
-      return '<option value="' + esc(v) + '"' + (v === selected ? ' selected' : '') + '>' + esc(v) + '</option>';
-    }).join("");
-}
 function investmentPageActionsHTML(){
   var hasData = !!cache && !loading;
   return '<button class="btn soft" type="button" data-inv-ai' + (hasData ? '' : ' disabled') + '>✦ AI 总结</button>'
@@ -368,9 +354,11 @@ function toolbarHTML(){
       }).join("") + '</span>' : '')
     + '<label class="inv-field">项目<select id="invProjectSelect" class="mini-select" aria-label="选择项目">' + projectOptions() + '</select></label>'
     + '<label class="inv-field">公司<select id="invCompanySelect" class="mini-select" aria-label="选择公司">'
-    + labelOptions(options.companyNames, filters.companyName, "全部公司", "未设公司") + '</select></label>'
+    + labelSelectOptions(options.companyNames, filters.companyName, "全部公司", "未设公司") + '</select></label>'
+    + '<label class="inv-field">部门<select id="invDepartmentSelect" class="mini-select" aria-label="选择部门">'
+    + labelSelectOptions(options.departmentNames, filters.department, "全部部门", "未设部门") + '</select></label>'
     + '<label class="inv-field">角色<select id="invRoleSelect" class="mini-select" aria-label="选择角色">'
-    + labelOptions(options.roleTitles, filters.roleTitle, "全部角色", "未设角色") + '</select></label>'
+    + labelSelectOptions(options.roleTitles, filters.roleTitle, "全部角色", "未设角色") + '</select></label>'
     + '<button class="btn sm soft" type="button" data-inv-clear>清除筛选</button>'
     + '<span class="inv-period-note">' + esc(periodStatusText(periodRange()))
     + caliberMarkHTML("crossPeriod", true, "查看跨期口径提醒") + '</span>'
@@ -588,12 +576,12 @@ function pivotHTML(){
     + '<button type="button" data-inv-metric="est" class="' + (state.metric === "est" ? "on" : "") + '" aria-pressed="' + (state.metric === "est") + '">按预估</button>'
     + '</span></div></div>';
   if(!rows.length){
-    var filtered = !!(filters.reqId || filters.companyName || filters.roleTitle);
+    var filtered = !!(filters.reqId || filters.companyName || filters.department || filters.roleTitle);
     return '<section class="inv-card">' + head + '<div class="inv-card-body">'
       + UI.emptyState({
         icon: filtered ? "filterOff" : "stats",
         title: filtered ? "当前筛选下没有投入记录" : "本期没有投入记录",
-        text: filtered ? "清除项目、公司或角色筛选，或换一个周期再试。" : "换一个季度 / 年度，或确认该周期内已有结束的计时或计划开始的工作项。",
+        text: filtered ? "清除项目、公司、部门或角色筛选，或换一个周期再试。" : "换一个季度 / 年度，或确认该周期内已有结束的计时或计划开始的工作项。",
         actionLabel: filtered ? "清除筛选" : ""
       }) + '</div></section>';
   }
@@ -662,6 +650,7 @@ function drillBase(from, to){
     from:from, to:to,
     reqId:filters.reqId || null,
     companyName:filters.companyName || null,
+    department:filters.department || null,
     roleTitle:filters.roleTitle || null,
     memberUserIds:(filters.memberUserIds && filters.memberUserIds.length) ? filters.memberUserIds : null,
     limit:100
@@ -823,7 +812,7 @@ function exportCsv(){
 function aiScopeKey(){
   var range = periodRange();
   return [investmentWorkspace(), range.from, range.to, filters.reqId || "", filters.companyName || "",
-    filters.roleTitle || "", (filters.memberUserIds || []).slice().sort().join(",")].join("#");
+    filters.department || "", filters.roleTitle || "", (filters.memberUserIds || []).slice().sort().join(",")].join("#");
 }
 function currentAiSummary(){
   return aiCache[aiScopeKey()] || null;
@@ -834,6 +823,7 @@ function aiRequestBody(){
     from:range.from, to:range.to,
     reqId:filters.reqId || null,
     companyName:filters.companyName || null,
+    department:filters.department || null,
     roleTitle:filters.roleTitle || null,
     memberUserIds:(filters.memberUserIds && filters.memberUserIds.length) ? filters.memberUserIds : null,
     note:""
@@ -979,6 +969,7 @@ function gatherReport(){
     from:range.from, to:range.to,
     reqId:filters.reqId || null,
     companyName:filters.companyName || null,
+    department:filters.department || null,
     roleTitle:filters.roleTitle || null,
     memberUserIds:(filters.memberUserIds && filters.memberUserIds.length) ? filters.memberUserIds : null,
     dimension:"member"
@@ -1252,13 +1243,13 @@ function onInvestmentClick(e){
   }
   if(e.target.closest("[data-inv-csv]")){ exportCsv(); return; }
   if(e.target.closest("[data-inv-clear]")){
-    filters = { reqId:"", companyName:"", roleTitle:"", memberUserIds:[] };
+    filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
     loadInvestment();
     return;
   }
   if(e.target.closest("[data-empty-action]")){
-    if(!filters.reqId && !filters.companyName && !filters.roleTitle && !(filters.memberUserIds || []).length) loadInvestment();
-    else { filters = { reqId:"", companyName:"", roleTitle:"", memberUserIds:[] }; loadInvestment(); }
+    if(!filters.reqId && !filters.companyName && !filters.department && !filters.roleTitle && !(filters.memberUserIds || []).length) loadInvestment();
+    else { filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] }; loadInvestment(); }
     return;
   }
   var kpi = e.target.closest("[data-inv-kpi]");
@@ -1297,6 +1288,9 @@ function onInvestmentChange(e){
     loadInvestment();
   }else if(id === "invCompanySelect"){
     filters.companyName = e.target.value;
+    loadInvestment();
+  }else if(id === "invDepartmentSelect"){
+    filters.department = e.target.value;
     loadInvestment();
   }else if(id === "invRoleSelect"){
     filters.roleTitle = e.target.value;

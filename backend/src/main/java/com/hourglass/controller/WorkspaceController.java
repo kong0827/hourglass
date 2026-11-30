@@ -204,7 +204,7 @@ public class WorkspaceController {
         if (!me.equals(userId)) {
             notificationEvents.notifySystem(userId, id, NotificationEventService.MEMBER_ROLE,
                     "空间角色已调整：「" + ws.getName() + "」",
-                    "你在空间「" + ws.getName() + "」中的角色已调整为「" + roleLabel(role) + "」",
+                    "你在空间「" + ws.getName() + "」中的空间角色已调整为「" + roleLabel(role) + "」",
                     null, "workspace", id);
         }
         return ApiResult.ok();
@@ -279,7 +279,7 @@ public class WorkspaceController {
                 if (me.equals(uid)) continue;
                 notificationEvents.notifySystem(uid, id, NotificationEventService.MEMBER_ROLE,
                         "空间角色已调整：「" + ws.getName() + "」",
-                        "你在空间「" + ws.getName() + "」中的角色已调整为「" + roleLabel(role) + "」",
+                        "你在空间「" + ws.getName() + "」中的空间角色已调整为「" + roleLabel(role) + "」",
                         null, "workspace", id);
             }
         }

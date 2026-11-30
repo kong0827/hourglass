@@ -6,6 +6,11 @@ import fr.opensagres.poi.xwpf.converter.xhtml.XHTMLConverter;
 import fr.opensagres.poi.xwpf.converter.xhtml.XHTMLOptions;
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.extractor.WordExtractor;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
@@ -22,6 +27,7 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -223,6 +229,93 @@ public class DocPreviewService {
             log.warn("doc 预览转换失败：{}", file.getName(), e);
             throw AppException.badRequest("该 doc 文件无法预览（可能不是有效的 Word 文档）");
         }
+    }
+
+    /** 正文索引单篇上限：足够覆盖常规文档，又不会让 FULLTEXT 与片段截取失控 */
+    public static final int INDEX_MAX_CHARS = 200000;
+
+    /**
+     * 附件正文索引用的纯文本抽取：doc/docx/xls/xlsx/txt/md/csv。
+     * 不支持的格式（图片 / pdf / 压缩包 / ppt 等）返回 null，由调用方跳过、不建索引行。
+     */
+    public String extractText(File file, String ext) {
+        String e = ext == null ? "" : ext.toLowerCase(java.util.Locale.ROOT);
+        String text;
+        try {
+            if ("txt".equals(e) || "md".equals(e) || "csv".equals(e)) {
+                text = readPlain(file);
+            } else if ("docx".equals(e)) {
+                text = docxPlain(file);
+            } else if ("doc".equals(e)) {
+                text = docPlain(file);
+            } else if ("xlsx".equals(e) || "xls".equals(e)) {
+                text = sheetPlain(file);
+            } else {
+                return null;
+            }
+        } catch (Exception ex) {
+            log.warn("附件正文抽取失败：{}", file.getName(), ex);
+            throw AppException.badRequest("附件正文抽取失败");
+        }
+        return cutIndexText(text);
+    }
+
+    private String readPlain(File file) throws Exception {
+        byte[] bytes = Files.readAllBytes(file.toPath());
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private String docxPlain(File file) throws Exception {
+        try (InputStream in = new FileInputStream(file);
+             XWPFDocument doc = new XWPFDocument(in);
+             XWPFWordExtractor extractor = new XWPFWordExtractor(doc)) {
+            return extractor.getText();
+        }
+    }
+
+    private String docPlain(File file) throws Exception {
+        try (InputStream in = new FileInputStream(file);
+             HWPFDocument doc = new HWPFDocument(in);
+             WordExtractor extractor = new WordExtractor(doc)) {
+            return extractor.getText();
+        }
+    }
+
+    /** 表格按「行 → 单元格」展开，只取显示值，公式取缓存结果 */
+    private String sheetPlain(File file) throws Exception {
+        try (Workbook wb = WorkbookFactory.create(file)) {
+            DataFormatter fmt = new DataFormatter();
+            StringBuilder sb = new StringBuilder();
+            for (int s = 0; s < wb.getNumberOfSheets() && sb.length() < INDEX_MAX_CHARS; s++) {
+                Sheet sheet = wb.getSheetAt(s);
+                sb.append(sheet.getSheetName()).append('\n');
+                for (Row row : sheet) {
+                    if (sb.length() >= INDEX_MAX_CHARS) {
+                        break;
+                    }
+                    for (int c = 0; c < row.getLastCellNum(); c++) {
+                        String v = fmt.formatCellValue(row.getCell(c));
+                        if (v != null && !v.isEmpty()) {
+                            if (sb.length() > 0) {
+                                sb.append('\t');
+                            }
+                            sb.append(v);
+                        }
+                    }
+                    sb.append('\n');
+                }
+            }
+            return sb.toString();
+        }
+    }
+
+    /** 截断但保留换行：超长正文只索引前段，避免大表 / 长文撑爆索引行 */
+    private static String cutIndexText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String t = text.replace("\r\n", "\n").replace('\r', '\n');
+        return t.length() <= INDEX_MAX_CHARS ? t : t.substring(0, INDEX_MAX_CHARS);
     }
 
     /** 去掉 Word 段落里的控制字符（段落标记等），只留可展示文本 */

@@ -34,7 +34,8 @@ class SearchServiceSectionTest {
     private final RequirementDocMapper docs = mock(RequirementDocMapper.class);
     private final TestCaseMapper cases = mock(TestCaseMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
-    private final SearchService service = new SearchService(tasks, reqs, demands, docs, cases, access);
+    private final AttachmentService attachments = mock(AttachmentService.class);
+    private final SearchService service = new SearchService(tasks, reqs, demands, docs, cases, access, attachments);
 
     @Test
     void headingHitCarriesSectionTextAndOrdinal() {
@@ -92,5 +93,7 @@ class SearchServiceSectionTest {
                 any(), any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
         when(cases.searchFiltered(anyString(), any(), anyString(), any(), any(),
                 any(), any(), any(), any(), anyInt())).thenReturn(Collections.emptyList());
+        when(attachments.searchCandidates(anyString(), anyString(), anyInt()))
+                .thenReturn(Collections.emptyList());
     }
 }

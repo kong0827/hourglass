@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -221,8 +222,9 @@ class WorkspaceServiceMemberCacheTest {
     void dictionaryMergesDefaultCustomAndExistingWorkspaceData() {
         when(options.selectTitles(WS, "role")).thenReturn(java.util.Arrays.asList("自定义职能", "产品经理"));
         when(options.selectTitles(WS, "company")).thenReturn(java.util.Collections.singletonList("配置公司"));
+        when(options.selectTitles(WS, "department")).thenReturn(java.util.Collections.singletonList("配置部门"));
         WorkspaceMember target = member(MEMBER, "member");
-        target.setCompanyName("历史公司"); target.setJobTitle("历史职能");
+        target.setCompanyName("历史公司"); target.setJobTitle("历史职能"); target.setDepartment("历史部门");
         when(memberMapper.selectByWorkspace(WS)).thenReturn(java.util.Collections.singletonList(target));
         com.hourglass.entity.ProjectMemberRole role = new com.hourglass.entity.ProjectMemberRole();
         role.setRoleTitle("历史项目职能"); role.setSecondaryRoleTitles(java.util.Collections.singletonList("历史兼岗"));
@@ -231,8 +233,10 @@ class WorkspaceServiceMemberCacheTest {
         assertTrue(result.getRoleTitles().containsAll(java.util.Arrays.asList("项目经理", "全栈工程师", "产品经理",
                 "自定义职能", "历史职能", "历史项目职能", "历史兼岗")));
         assertEquals(java.util.Arrays.asList("配置公司", "历史公司"), result.getCompanyNames());
+        assertEquals(java.util.Arrays.asList("配置部门", "历史部门"), result.getDepartmentNames());
         assertEquals(1, java.util.Collections.frequency(result.getRoleTitles(), "产品经理"));
         verify(options).selectTitles(WS, "role");
+        verify(options).selectTitles(WS, "department");
         verify(projectRoles).selectByWorkspace(WS);
     }
 
@@ -274,12 +278,33 @@ class WorkspaceServiceMemberCacheTest {
         service.updateMemberLabelOptions(OWNER, WS, request);
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(options, labelLogs);
         order.verify(options).lockWorkspace(WS);
-        order.verify(options).deleteAllByWorkspace(WS);
+        order.verify(options).deleteByKind(WS, "role");
+        order.verify(options).deleteByKind(WS, "company");
         order.verify(options).insert(WS, "role", "开发", 0);
         order.verify(options).insert(WS, "company", "公司", 0);
         order.verify(labelLogs).record(eq(WS), eq(OWNER), eq("member_label_options"), eq("workspace"),
                 eq(WS), eq(WS), anyString());
         verify(memberMapper, times(0)).updateRole(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void dictionaryPutWithoutDepartmentPreservesExistingDepartmentOptions() {
+        service.updateMemberLabelOptions(OWNER, WS, optionsRequest());
+        verify(options, times(0)).deleteByKind(WS, "department");
+        verify(options, times(0)).insert(eq(WS), eq("department"), anyString(), anyInt());
+    }
+
+    @Test
+    void dictionaryPutReplacesDepartmentOptionsWhenProvided() {
+        com.hourglass.dto.MemberLabelOptions request = optionsRequest();
+        request.setDepartmentNames(java.util.Arrays.asList(" 质量保障部 ", "质量保障部", "研发中心"));
+        service.updateMemberLabelOptions(OWNER, WS, request);
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(options, labelLogs);
+        order.verify(options).deleteByKind(WS, "department");
+        order.verify(options).insert(WS, "department", "质量保障部", 0);
+        order.verify(options).insert(WS, "department", "研发中心", 1);
+        order.verify(labelLogs).record(eq(WS), eq(OWNER), eq("member_label_options"), eq("workspace"),
+                eq(WS), eq(WS), contains("部门 2 项"));
     }
 
     @Test
@@ -289,7 +314,7 @@ class WorkspaceServiceMemberCacheTest {
         service.updateMemberLabelOptions("admin", WS, optionsRequest());
         assertThrows(AppException.class, () -> service.updateMemberLabelOptions(MEMBER, WS, optionsRequest()));
         assertThrows(AppException.class, () -> service.updateMemberLabelOptions("viewer", WS, optionsRequest()));
-        verify(options, times(1)).deleteAllByWorkspace(WS);
+        verify(options, times(1)).deleteByKind(WS, "role");
     }
 
     @Test

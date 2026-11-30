@@ -7,6 +7,7 @@ import "./core/no-autofill.js";
 import { initNavTelemetry } from "./core/nav-telemetry.js";
 import { initMobileGestures } from "./core/gestures.js";
 import { initAssistant } from "./core/assistant.js";
+import { initAiActions } from "./core/ai-actions.js";
 import { initReleaseAi } from "./core/release-ai.js";
 import { initSimilarHints } from "./core/similar-hints.js";
 import { initTour } from "./core/tour.js";
@@ -118,6 +119,7 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   showView(startView);
   showBoardSkeleton();
   initAssistant();
+  initAiActions();
   initReleaseAi();
   initSimilarHints();
   /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */

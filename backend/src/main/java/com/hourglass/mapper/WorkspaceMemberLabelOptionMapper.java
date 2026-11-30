@@ -18,6 +18,9 @@ public interface WorkspaceMemberLabelOptionMapper {
     int insert(@Param("workspaceId") String workspaceId, @Param("kind") String kind,
                @Param("title") String title, @Param("sortOrder") int sortOrder);
 
+    @Delete("DELETE FROM workspace_member_label_option WHERE workspace_id = #{workspaceId} AND kind = #{kind}")
+    int deleteByKind(@Param("workspaceId") String workspaceId, @Param("kind") String kind);
+
     @Delete("DELETE FROM workspace_member_label_option WHERE workspace_id = #{workspaceId}")
     int deleteAllByWorkspace(@Param("workspaceId") String workspaceId);
 }

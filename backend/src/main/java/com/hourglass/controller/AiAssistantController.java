@@ -7,6 +7,8 @@ import com.hourglass.dto.AiAssistantBootstrapView;
 import com.hourglass.dto.AiAssistantConfirmRequest;
 import com.hourglass.dto.AiAssistantConfirmResponse;
 import com.hourglass.dto.AiAssistantFeedbackRequest;
+import com.hourglass.dto.AiAssistantPlanConfirmRequest;
+import com.hourglass.dto.AiAssistantPlanConfirmResponse;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.entity.Workspace;
@@ -199,6 +201,26 @@ public class AiAssistantController {
         String targetId = "demand".equals(out.getKind()) ? out.getDemandId() : out.getTaskId();
         audit.recordCurrent(ws.getId(), "ai_assistant_exec", out.getKind(), targetId, out.getTitle(), true,
                 "AI 助手确认执行：" + out.getMessage(), request);
+        return ApiResult.ok(out);
+    }
+
+    @PostMapping("/api/ai/assistant/plans/confirm")
+    public ApiResult<AiAssistantPlanConfirmResponse> confirmPlan(@Valid @RequestBody AiAssistantPlanConfirmRequest req,
+                                                                 @RequestParam(required = false) String workspace,
+                                                                 HttpServletRequest request) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        /* 每步业务留痕由复用的服务写入；这里另记一条系统审计，标明计划整体结果，失败也留痕 */
+        AiAssistantPlanConfirmResponse out;
+        try {
+            out = assistantService.confirmPlan(userId, ws.getId(), req);
+        } catch (AppException e) {
+            audit.recordCurrent(ws.getId(), "ai_assistant_plan_exec", "ai_assistant_plan", req.getRequestId(), null, false,
+                    "AI 助手执行计划失败（" + e.getCode() + "）：" + e.getMessage(), request);
+            throw e;
+        }
+        audit.recordCurrent(ws.getId(), "ai_assistant_plan_exec", "ai_assistant_plan", req.getRequestId(), null,
+                !out.isFailed(), "AI 助手执行计划：" + out.getSummary(), request);
         return ApiResult.ok(out);
     }
 

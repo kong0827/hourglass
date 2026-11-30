@@ -250,6 +250,14 @@ public class TaskController {
         return ApiResult.ok(workflowService.reopen(ctx.getUserId(), ctx.getWsId(), id, body));
     }
 
+    /** 缺陷重开次数：按项目范围聚合（缺陷专项度量）；只返回调用者可查看项目的数据 */
+    @GetMapping("/api/tasks/defect-reopen-counts")
+    public ApiResult<List<com.hourglass.dto.TaskReopenCount>> defectReopenCounts(
+            @RequestParam(name = "reqIds", required = false) List<String> reqIds,
+            @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(workflowService.defectReopenCounts(ctx.getUserId(), ctx.getWsId(), reqIds));
+    }
+
     /** 软删除：进回收站（保留期由 app.trash.retain-days 决定），撤销走 restore */
     @DeleteMapping("/api/tasks/{id}")
     public ApiResult<Void> delete(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {

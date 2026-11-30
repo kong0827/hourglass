@@ -5,7 +5,7 @@
 
 import { avatarHTML } from "../lib/format.js";
 import { companyColor, companyNameOf } from "../lib/company.js";
-import { effectiveMemberRole } from "../lib/member-labels.js";
+import { memberOrg } from "../lib/member-labels.js";
 import { esc } from "./ui.js";
 
 var MAX_ITEMS = 50;
@@ -36,14 +36,6 @@ function startBlocked(ch){
   return !!ch && /[A-Za-z0-9_]/.test(ch);
 }
 /* 候选副行：公司 · 岗位，与成员选择浮层同口径；缺省也占位，避免同名成员难以区分 */
-function memberOrg(m){
-  var company = companyNameOf(m);
-  var role = effectiveMemberRole(m);
-  return {
-    hasCompany: !!company,
-    text: (company || "未标注公司") + " · " + (role || "未设岗位")
-  };
-}
 
 /**
  * @param {HTMLTextAreaElement} input 评论输入框

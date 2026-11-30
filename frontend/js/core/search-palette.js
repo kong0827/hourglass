@@ -15,10 +15,13 @@ var TYPE_META = {
   branch:  { label: "分支", icon: "分" },
   task:    { label: "工作项", icon: "任" },
   doc:     { label: "文档", icon: "文" },
+  attachment: { label: "附件", icon: "附" },
   demand:  { label: "需求", icon: "需" },
   case:    { label: "用例", icon: "测" }
 };
-var TYPE_ORDER = { project:0, branch:1, task:2, doc:3, demand:4, case:5 };
+var TYPE_ORDER = { project:0, branch:1, task:2, doc:3, attachment:4, demand:5, case:6 };
+/* 附件跳转按所属对象走：task/demand/doc/case 与各自实体的打开方式一致 */
+var ATTACH_TARGET = { task: "任务", demand: "需求", doc: "文档", case: "用例" };
 var BRANCH_STATUS = { dev:"开发中", testing:"待测试", merging:"待合并", released:"已发布" };
 var DOC_TYPE = { requirement: "需求文档", technical: "技术方案", acceptance: "测试验收" };
 var DEMAND_STATUS = { review: "待评审", pass: "已通过", plan: "已排期", done: "已完成", closed: "已关闭", rej: "已拒绝", canceled: "已取消", cancelled: "已取消" };
@@ -299,6 +302,10 @@ function metaText(h){
   if(h.type === "demand") parts.push(DEMAND_STATUS[h.status] || "");
   if(h.type === "case") parts.push(CASE_STATUS[h.status] || "未执行");
   if(h.type === "doc") parts.push(h.status === "published" ? "已发布" : "草稿");
+  if(h.type === "attachment"){
+    var tk = ATTACH_TARGET[h.targetKind] || "所属";
+    parts.push(h.targetTitle ? tk + "《" + h.targetTitle + "》" : tk);
+  }
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -416,7 +423,8 @@ function render(){
       + '<span class="palette-ic">' + m.icon + '</span>'
       + '<span class="palette-body"><span class="palette-title">' + esc(hitTitle) + '</span>'
       + '<span class="palette-meta">' + esc(metaText(h)) + '</span>'
-      + (h.type === "doc" && h.snippet ? '<span class="palette-snippet">' + snippetHTML(h.snippet, inputEl ? inputEl.value : "") + '</span>' : '')
+      + ((h.type === "doc" || h.type === "attachment") && h.snippet
+          ? '<span class="palette-snippet">' + snippetHTML(h.snippet, inputEl ? inputEl.value : "") + '</span>' : '')
       + '</span>'
       + '</button>';
   });
@@ -533,6 +541,7 @@ function rememberVisit(h){
     title: h.title || h.section || m.label,
     meta: metaText(h) || m.label,
     reqId: h.reqId || "",
+    targetKind: h.targetKind || "",
     head: h.head == null ? null : h.head
   });
 }
@@ -561,6 +570,30 @@ function openHit(h){
     });
     return;
   }
+  if(h.type === "attachment"){
+    /* 附件不直接下载：跳到所属对象，附件列表仍走原有权限与下载链路 */
+    if(h.targetKind === "task"){
+      openTaskById(h.id);
+      return;
+    }
+    if(h.targetKind === "demand"){
+      showView("demands").then(function(){
+        if(window.location.hash.indexOf("demands") < 0) return;
+        import("../views/demands.js").then(function(mod){ mod.openDemandDetailById(h.id); });
+      });
+      return;
+    }
+    if(h.targetKind === "doc"){
+      import("../views/requirements.js").then(function(mod){ mod.openReqDocAndJump(h.id); });
+      return;
+    }
+    if(h.targetKind === "case"){
+      showView("testcases").then(function(){
+        import("../views/testcases.js").then(function(mod){ mod.openCaseInProject(h.reqId, h.id); });
+      });
+    }
+    return;
+  }
   if(h.type === "demand"){
     showView("demands").then(function(){
       if(window.location.hash.indexOf("demands") < 0) return;
@@ -578,7 +611,8 @@ function openHit(h){
 function openVisit(i){
   var v = recentVisits()[i];
   if(!v) return;
-  openHit({ type: v.type, id: v.id, title: v.title, meta: v.meta, reqId: v.reqId, head: v.head });
+  openHit({ type: v.type, id: v.id, title: v.title, meta: v.meta, reqId: v.reqId,
+    targetKind: v.targetKind, head: v.head });
 }
 
 function useRecent(i){

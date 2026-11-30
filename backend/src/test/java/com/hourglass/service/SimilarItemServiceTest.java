@@ -6,6 +6,7 @@ import com.hourglass.dto.SimilarCheckResponse;
 import com.hourglass.dto.SimilarSourceRow;
 import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.TaskMapper;
+import com.hourglass.mapper.TestCaseMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,14 +38,17 @@ class SimilarItemServiceTest {
 
     private final DemandMapper demands = mock(DemandMapper.class);
     private final TaskMapper tasks = mock(TaskMapper.class);
+    private final TestCaseMapper cases = mock(TestCaseMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
-    private final SimilarItemService service = new SimilarItemService(demands, tasks, access);
+    private final SimilarItemService service = new SimilarItemService(demands, tasks, cases, access);
 
     @BeforeEach
     void quietMapper() {
         when(demands.selectSimilarSources(anyString(), anyString(), anyString(), anyInt()))
                 .thenReturn(new ArrayList<SimilarSourceRow>());
         when(tasks.selectSimilarDefects(anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new ArrayList<SimilarSourceRow>());
+        when(cases.selectSimilarCases(anyString(), anyString(), anyString(), anyInt()))
                 .thenReturn(new ArrayList<SimilarSourceRow>());
     }
 

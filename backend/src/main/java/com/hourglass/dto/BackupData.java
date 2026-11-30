@@ -45,6 +45,8 @@ public class BackupData {
     private List<BackupDocComment> docComments;
     /** 需求池评论（v16；旧备份没有该字段时保留现有评论） */
     private List<BackupDemandComment> demandComments;
+    /** 用例评论（v17；旧备份没有该字段时随用例一起保留/清理） */
+    private List<BackupCaseComment> caseComments;
     /** 文档模板（v15；旧备份没有该字段时保留现有模板） */
     private List<BackupDocTemplate> docTemplates;
     /** 模块字典（v11 起纳入；任务/需求按 ID 关联，导入时补齐缺失模块。旧备份没有该字段时，
@@ -181,6 +183,8 @@ public class BackupData {
         private String releaseCheckPolicy;
         /** 所属项目集（v17 起；项目集本身不随备份迁移，目标空间没有同 ID 集时导入为未分组） */
         private String setId;
+        /** 用例评审开关（v18 起；旧备份缺省按 0 关闭） */
+        private Integer caseReviewEnabled;
     }
 
     @Data
@@ -283,8 +287,21 @@ public class BackupData {
         private String updatedAt;
         /** 项目内用例编号 TC-001 的数字部分；旧备份没有该字段时顺延取号 */
         private Integer caseNo;
+        /** 用例类型 / 适用阶段（v17；旧备份没有该字段时按未设置恢复） */
+        private String caseType;
+        private String stage;
+        /** 用例标签 JSON 数组文本（v17） */
+        private String tags;
         /** 主需求（v14；旧备份没有该字段时导入不关联需求） */
         private String demandId;
+        /** 用例评审（v18；旧备份缺省按 none 恢复） */
+        private String reviewStatus;
+        private String reviewNote;
+        private String reviewRequestedBy;
+        private String reviewRequestedAt;
+        private String reviewedBy;
+        private String reviewedByUserId;
+        private String reviewedAt;
     }
 
     @Data
@@ -334,6 +351,15 @@ public class BackupData {
         private String resolvedBy;
         private String mentions;
         private String taskId;
+        private String createdAt;
+    }
+
+    @Data
+    public static class BackupCaseComment {
+        private String caseId;
+        private String authorId;
+        private String authorName;
+        private String content;
         private String createdAt;
     }
 
@@ -422,6 +448,8 @@ public class BackupData {
         private int docComments;
         /** v16：重建的需求池评论数 */
         private int demandComments;
+        /** v17：重建的用例评论数 */
+        private int caseComments;
         /** v14：重建的用例↔工作项关联数 */
         private int caseTaskLinks;
         /** v14：因用例或工作项未映射而跳过的关联数（导入不中断，但要在结果里如实报告） */

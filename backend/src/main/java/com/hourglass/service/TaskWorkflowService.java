@@ -531,6 +531,27 @@ public class TaskWorkflowService {
     }
 
     /**
+     * 缺陷重开次数（缺陷专项度量）：只统计调用者可见项目的缺陷，
+     * 关闭后回到非完成列的每次移动计一次；未重开过的任务不返回。
+     */
+    public List<com.hourglass.dto.TaskReopenCount> defectReopenCounts(String userId, String workspaceId, List<String> reqIds) {
+        List<String> allowed = new ArrayList<String>();
+        if (reqIds != null) {
+            for (String reqId : reqIds) {
+                String rid = Texts.trimToNull(reqId);
+                if (rid != null && allowed.indexOf(rid) < 0
+                        && projectAccess.canView(workspaceId, userId, rid)) {
+                    allowed.add(rid);
+                }
+            }
+        }
+        if (allowed.isEmpty()) {
+            return new ArrayList<com.hourglass.dto.TaskReopenCount>();
+        }
+        return logMapper.selectBugReopenCounts(workspaceId, allowed);
+    }
+
+    /**
      * 取消工作项：进入终态「已取消」，原因四选一 + 必填说明。
      *
      * <p>终态不是看板列，所以这里不复用 move：不参与排序、不走流转矩阵，

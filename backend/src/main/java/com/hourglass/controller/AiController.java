@@ -8,6 +8,9 @@ import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiCaseApplyRequest;
 import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
+import com.hourglass.dto.AiDocAskRequest;
+import com.hourglass.dto.AiDocAskResponse;
+import com.hourglass.dto.AiDocSummaryResponse;
 import com.hourglass.dto.AiInvestmentSummaryRequest;
 import com.hourglass.dto.AiInvestmentSummaryResponse;
 import com.hourglass.dto.AiPortfolioSummaryRequest;
@@ -21,8 +24,11 @@ import com.hourglass.dto.AiTestCaseRequest;
 import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiUsage;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.AiCapabilityGuard;
+import com.hourglass.service.AiCapabilityRegistry;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
+import com.hourglass.service.AiDocInsightService;
 import com.hourglass.service.AiInvestmentService;
 import com.hourglass.service.AiPortfolioService;
 import com.hourglass.service.AiReqDocService;
@@ -64,15 +70,18 @@ public class AiController {
     private final AiInvestmentService investmentService;
     private final AiPortfolioService portfolioService;
     private final AiSelectionService selectionService;
+    private final AiDocInsightService insightService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
+    private final AiCapabilityGuard capabilityGuard;
 
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService,
                         AiReviewService reviewService, AiTestCaseService testCaseService,
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
-                        AiSelectionService selectionService,
-                        WorkspaceService workspaceService, AiUsageService usageService) {
+                        AiSelectionService selectionService, AiDocInsightService insightService,
+                        WorkspaceService workspaceService, AiUsageService usageService,
+                        AiCapabilityGuard capabilityGuard) {
         this.configService = configService;
         this.reqDocService = reqDocService;
         this.demandSplitService = demandSplitService;
@@ -81,8 +90,10 @@ public class AiController {
         this.investmentService = investmentService;
         this.portfolioService = portfolioService;
         this.selectionService = selectionService;
+        this.insightService = insightService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
+        this.capabilityGuard = capabilityGuard;
     }
 
     /** 我的 AI 配置（key 只回掩码；带 workspace 用于解析团队 / 空间共享来源） */
@@ -116,7 +127,7 @@ public class AiController {
                                             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:reqdoc_split",
+        return ApiResult.ok(run(ws.getId(), "reqdoc.split",
                 () -> reqDocService.split(userId, ws.getId(), id, maxTasks), AiSplitResponse::getUsage));
     }
 
@@ -127,7 +138,7 @@ public class AiController {
                                                   @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:demand_split",
+        return ApiResult.ok(run(ws.getId(), "demand.split",
                 () -> demandSplitService.split(userId, ws.getId(), id, maxTasks), AiSplitResponse::getUsage));
     }
 
@@ -147,7 +158,7 @@ public class AiController {
                                             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:reqdoc_audit",
+        return ApiResult.ok(run(ws.getId(), "reqdoc.audit",
                 () -> reqDocService.audit(userId, ws.getId(), id), AiAuditResponse::getUsage));
     }
 
@@ -173,8 +184,30 @@ public class AiController {
                                                     @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:selection",
+        return ApiResult.ok(run(ws.getId(), "reqdoc.selection",
                 () -> selectionService.transform(userId, ws.getId(), id, req), AiSelectionResponse::getUsage));
+    }
+
+    /** 生成文档摘要：按章节分块后拼接，只读草稿，不写正文 */
+    @PostMapping("/api/ai/reqdoc/{id}/summary")
+    public ApiResult<AiDocSummaryResponse> summary(@PathVariable String id,
+                                                   @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "reqdoc.summary",
+                () -> insightService.summary(userId, ws.getId(), id), AiDocSummaryResponse::getUsage));
+    }
+
+    /** 单文档问答：只在本篇章节里检索，回答引用可点回具体章节 */
+    @PostMapping("/api/ai/reqdoc/{id}/ask")
+    public ApiResult<AiDocAskResponse> ask(@PathVariable String id,
+                                           @Valid @RequestBody AiDocAskRequest req,
+                                           @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "reqdoc.ask",
+                () -> insightService.ask(userId, ws.getId(), id, req.getQuestion()),
+                AiDocAskResponse::getUsage));
     }
 
     /** 把选中的一段文字提为工作项草稿（不落库；勾选确认后复用创建接口） */
@@ -184,7 +217,7 @@ public class AiController {
                                                      @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:selection_tasks",
+        return ApiResult.ok(run(ws.getId(), "reqdoc.selection_tasks",
                 () -> selectionService.tasks(userId, ws.getId(), id, req), AiSplitResponse::getUsage));
     }
 
@@ -194,7 +227,7 @@ public class AiController {
                                                        @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:testcase_gen",
+        return ApiResult.ok(run(ws.getId(), "reqdoc.testcases",
                 () -> testCaseService.generate(userId, ws.getId(), req), AiTestCaseResponse::getUsage));
     }
 
@@ -219,7 +252,7 @@ public class AiController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         AiReviewRequest body = req == null ? new AiReviewRequest() : req;
-        return ApiResult.ok(run(ws.getId(), "feature:weekly",
+        return ApiResult.ok(run(ws.getId(), "report.weekly",
                 () -> reviewService.polish(userId, ws.getId(), body.getWeekOffset(), body.getReqId(), body.getNote()),
                 AiReviewResponse::getUsage));
     }
@@ -234,7 +267,7 @@ public class AiController {
             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:investment",
+        return ApiResult.ok(run(ws.getId(), "report.investment",
                 () -> investmentService.summarize(userId, ws.getId(), req), AiInvestmentSummaryResponse::getUsage));
     }
 
@@ -248,12 +281,14 @@ public class AiController {
             @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(run(ws.getId(), "feature:portfolio",
+        return ApiResult.ok(run(ws.getId(), "report.portfolio",
                 () -> portfolioService.summarize(userId, ws.getId(), req), AiPortfolioSummaryResponse::getUsage));
     }
 
-    /** 统一计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */
-    private <T> T run(String wsId, String intent, Supplier<T> body, Function<T, AiUsage> usageOf) {
+    /** 统一校验额度、计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */
+    private <T> T run(String wsId, String capabilityId, Supplier<T> body, Function<T, AiUsage> usageOf) {
+        capabilityGuard.check(wsId, capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
         long started = System.currentTimeMillis();
         try {
             T res = body.get();

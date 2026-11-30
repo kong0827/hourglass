@@ -45,6 +45,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.servlet.http.HttpServletRequest;
 import javax.validation.Valid;
 import java.io.File;
 import java.io.IOException;
@@ -512,7 +513,7 @@ public class RequirementDocController {
         return ApiResult.ok(docService.shareInfo(userId, ws.getId(), id));
     }
 
-    /** 生成/重置分享链接（当前项目可写者；文档须已发布）。body 可选：days 有效期、allowCopy 复制打印 */
+    /** 生成/重置分享链接（当前项目可写者；文档须已发布）。body 可选：days 有效期、allowCopy 复制打印、password 密码、watermark 水印、maxVisits 次数上限 */
     @PostMapping("/api/req-docs/{id}/share")
     public ApiResult<ReqDocShare> createShare(@PathVariable String id,
                                               @RequestParam(required = false) String workspace,
@@ -520,7 +521,9 @@ public class RequirementDocController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(docService.createShare(userId, ws.getId(), id,
-                req == null ? null : req.getDays(), req == null ? null : req.getAllowCopy()));
+                req == null ? null : req.getDays(), req == null ? null : req.getAllowCopy(),
+                req == null ? null : req.getPassword(), req == null ? null : req.getWatermark(),
+                req == null ? null : req.getMaxVisits()));
     }
 
     @DeleteMapping("/api/req-docs/{id}/share")
@@ -534,7 +537,36 @@ public class RequirementDocController {
 
     /** 公开只读：不需要登录，按 token 取数（SecurityConfig 已放行 GET /api/share/**） */
     @GetMapping("/api/share/docs")
-    public ApiResult<ReqDocShareResponse> publicShare(@RequestParam(required = false) String token) {
-        return ApiResult.ok(docService.publicShare(token));
+    public ApiResult<ReqDocShareResponse> publicShare(@RequestParam(required = false) String token,
+                                                      @RequestParam(required = false) String from,
+                                                      HttpServletRequest request) {
+        return ApiResult.ok(docService.publicShare(token, clientIp(request),
+                request.getHeader("User-Agent"), sourceOf(request, from)));
+    }
+
+    /** 有访问密码时，查看者先校验密码再取正文（不需要登录） */
+    @PostMapping("/api/share/docs/unlock")
+    public ApiResult<ReqDocShareResponse> unlockDocShare(@RequestBody(required = false) Map<String, String> body,
+                                                         HttpServletRequest request) {
+        return ApiResult.ok(docService.unlockDocShare(body == null ? null : body.get("token"),
+                body == null ? null : body.get("password"), clientIp(request),
+                request.getHeader("User-Agent"), sourceOf(request, body == null ? null : body.get("from"))));
+    }
+
+    /* 分享页自身请求的 Referer 是本服务域名；记录来源优先用前端上报的 document.referrer */
+    private static String sourceOf(HttpServletRequest request, String explicit) {
+        if (explicit != null && !explicit.trim().isEmpty()) {
+            return explicit.trim();
+        }
+        return request.getHeader("Referer");
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.trim().isEmpty()) {
+            int comma = forwarded.indexOf(',');
+            return comma >= 0 ? forwarded.substring(0, comma).trim() : forwarded.trim();
+        }
+        return request.getRemoteAddr();
     }
 }

@@ -7,6 +7,7 @@ import com.hourglass.dto.SimilarCheckResponse;
 import com.hourglass.dto.SimilarSourceRow;
 import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.TaskMapper;
+import com.hourglass.mapper.TestCaseMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -26,6 +27,7 @@ public class SimilarItemService {
 
     public static final String KIND_DEMAND = "demand";
     public static final String KIND_DEFECT = "defect";
+    public static final String KIND_CASE = "case";
 
     /** 最多回 3 条：再多就变成噪音，用户不会逐条看 */
     private static final int MAX_ITEMS = 3;
@@ -41,12 +43,14 @@ public class SimilarItemService {
 
     private final DemandMapper demandMapper;
     private final TaskMapper taskMapper;
+    private final TestCaseMapper caseMapper;
     private final ProjectAccessService projectAccess;
 
-    public SimilarItemService(DemandMapper demandMapper, TaskMapper taskMapper,
+    public SimilarItemService(DemandMapper demandMapper, TaskMapper taskMapper, TestCaseMapper caseMapper,
                               ProjectAccessService projectAccess) {
         this.demandMapper = demandMapper;
         this.taskMapper = taskMapper;
+        this.caseMapper = caseMapper;
         this.projectAccess = projectAccess;
     }
 
@@ -55,8 +59,8 @@ public class SimilarItemService {
             throw AppException.badRequest("缺少检查参数");
         }
         String kind = trim(req.getKind(), 16).toLowerCase();
-        if (!KIND_DEMAND.equals(kind) && !KIND_DEFECT.equals(kind)) {
-            throw AppException.badRequest("检查类型只能是需求或缺陷");
+        if (!KIND_DEMAND.equals(kind) && !KIND_DEFECT.equals(kind) && !KIND_CASE.equals(kind)) {
+            throw AppException.badRequest("检查类型只能是需求、缺陷或用例");
         }
         String title = trim(req.getTitle(), 200);
         String projectId = trim(req.getProjectId(), 32);
@@ -70,11 +74,17 @@ public class SimilarItemService {
             projectAccess.assertView(workspaceId, userId, projectId);
         }
         String excludeId = trim(req.getExcludeId(), 32);
-        List<SimilarSourceRow> rows = KIND_DEMAND.equals(kind)
-                ? demandMapper.selectSimilarSources(workspaceId, userId,
-                        excludeId.isEmpty() ? null : excludeId, SCAN_LIMIT)
-                : taskMapper.selectSimilarDefects(workspaceId, userId,
-                        excludeId.isEmpty() ? null : excludeId, SCAN_LIMIT);
+        List<SimilarSourceRow> rows;
+        if (KIND_DEMAND.equals(kind)) {
+            rows = demandMapper.selectSimilarSources(workspaceId, userId,
+                    excludeId.isEmpty() ? null : excludeId, SCAN_LIMIT);
+        } else if (KIND_CASE.equals(kind)) {
+            rows = caseMapper.selectSimilarCases(workspaceId, userId,
+                    excludeId.isEmpty() ? null : excludeId, SCAN_LIMIT);
+        } else {
+            rows = taskMapper.selectSimilarDefects(workspaceId, userId,
+                    excludeId.isEmpty() ? null : excludeId, SCAN_LIMIT);
+        }
 
         String normTitle = SimilarityText.normalize(title);
         String normDesc = SimilarityText.normalize(trim(req.getDescription(), 4000));

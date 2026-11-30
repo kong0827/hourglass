@@ -13,7 +13,7 @@ import { loadCategories } from "../core/app.js";
 import { PRIORITIES, assocLinkHTML, avatarHTML, demandNoText, fmtMinutesShort, itemNoText, priName, priTagHTML,
   severityBadgeHTML, taskDescText, taskPublicationHTML, taskVersionIds, typeBadgeHTML } from "../lib/format.js";
 import { companyChipHTML } from "../lib/company.js";
-import { DEFAULT_ROLE_TITLES, loadMemberLabelOptions, effectiveMemberRole, memberRoleTitles, labelFilterOption, labelFilterText } from "../lib/member-labels.js";
+import { DEFAULT_ROLE_TITLES, loadMemberLabelOptions, effectiveMemberRole, memberRoleTitles, labelFilterOption, labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 import { loadReqs } from "./board.js";
 import { gitEnabled } from "./branches.js";
 import { milestoneEvidence, milestoneKindName, milestoneStatusTag, openMilestoneDetail } from "../lib/milestone-ui.js";
@@ -128,7 +128,7 @@ window.addEventListener("ds:delivery-changed", function(e){
     }
   });
 });
-var projectWorkspaceId = "", memberFilter = { companyName:"", roleTitle:"" };
+var projectWorkspaceId = "", memberFilter = { companyName:"", department:"", roleTitle:"" };
 function workspaceId(){ return rt.currentWs && rt.currentWs.id || ""; }
 var effectiveMode = null, drillSort = "default", drillOnlyRisk = false, drillInitialized = false;
 /* 页面标题承载项目名：面包屑只表示所在位置（项目 / 驾驶舱） */
@@ -183,8 +183,8 @@ function loadProject(opts){
   var wsId = workspaceId();
   if(projectWorkspaceId !== wsId || !cache || !cache.project || cache.project.id !== selected.id){
     moduleUi = { adding:false, deleting:"" };
-    memberFilter = { companyName:"", roleTitle:"" };
-    rosterUi = { companyName:"", roleTitle:"", selected:new Set(), batchRole:"" };
+    memberFilter = { companyName:"", department:"", roleTitle:"" };
+    rosterUi = { companyName:"", department:"", roleTitle:"", selected:new Set(), batchRole:"" };
     milestoneState = { reqId:"", loading:false, error:"", data:null };
     milestoneSeq++;
     projectRiskState = { reqId:"", loading:false, error:"", data:null };
@@ -300,7 +300,7 @@ function memberRows(members){
 }
 /* ---------- 成员与角色：空间默认岗位 + 项目主角色覆盖 + 兼岗 ---------- */
 var rosterCache = { key:"", data:null, loading:false, error:null, seq:0, options:{}, promise:null };
-var rosterUi = { companyName:"", roleTitle:"", selected:new Set(), batchRole:"" };
+var rosterUi = { companyName:"", department:"", roleTitle:"", selected:new Set(), batchRole:"" };
 var rosterWrites = new Set();
 function uniqueLabels(values){ return Array.from(new Set(values.filter(Boolean))).sort(function(a,b){ return a.localeCompare(b,"zh-CN"); }); }
 function roleCandidates(current){
@@ -308,39 +308,38 @@ function roleCandidates(current){
     .filter(function(role){ return role !== "__custom__" && role !== "__unset__"; });
 }
 function filterLabelOptions(values, selected, all, unset){
-  return '<option value="">' + all + '</option><option value="__unset__"' + (selected === "__unset__" ? ' selected' : '') + '>' + unset + '</option>'
-    + uniqueLabels(values.concat(selected && selected !== "__unset__" ? [labelFilterText(selected)] : [])).map(function(v){
-      var key = labelFilterOption(v);
-      return '<option value="' + esc(key) + '"' + (selected === key ? ' selected' : '') + '>' + esc(v) + '</option>';
-    }).join("");
+  return labelSelectOptions(uniqueLabels(values).map(labelFilterOption), selected, all, unset);
 }
 function matchesMemberLabels(m, f){
-  var roles = memberRoleTitles(m), company = String(m.companyName || "").trim();
+  var roles = memberRoleTitles(m), company = String(m.companyName || "").trim(), department = String(m.department || "").trim();
   return (!f.companyName || (f.companyName === "__unset__" ? !company : company === labelFilterText(f.companyName)))
+    && (!f.department || (f.department === "__unset__" ? !department : department === labelFilterText(f.department)))
     && (!f.roleTitle || (f.roleTitle === "__unset__" ? !roles.length : roles.indexOf(labelFilterText(f.roleTitle)) !== -1));
 }
 function memberLabelFilters(list, f, prefix){
   return '<div class="manager-label-filters"><label>公司 <select class="mini-select" data-' + prefix + '-filter="companyName">'
     + filterLabelOptions(list.map(function(m){ return m.companyName; }), f.companyName, "全部公司", "未设公司") + '</select></label>'
+    + '<label>部门 <select class="mini-select" data-' + prefix + '-filter="department">'
+    + filterLabelOptions(list.map(function(m){ return m.department; }), f.department, "全部部门", "未设部门") + '</select></label>'
     + '<label>角色 <select class="mini-select" data-' + prefix + '-filter="roleTitle">'
     + filterLabelOptions(list.reduce(function(a,m){ return a.concat(memberRoleTitles(m)); }, []), f.roleTitle, "全部角色", "未设角色") + '</select></label>'
     + '<button class="btn sm soft" type="button" data-' + prefix + '-clear>' + icon("close", 13) + '清除筛选</button></div>';
 }
 function rosterPanel(){
-  return '<section class="manager-panel roster-panel"><div class="manager-panel-head"><b>成员与角色</b><span id="rosterSummary" aria-live="polite">加载中…</span></div>'
-    + '<p class="roster-note">公司与默认岗位在空间设置中维护；本项目主角色留空时沿用空间默认岗位，可另设最多 5 个兼岗。角色只影响展示与筛选，不改变权限；空间查看者不参与项目。</p>'
+  return '<section class="manager-panel roster-panel"><div class="manager-panel-head"><b>成员与项目角色</b><span id="rosterSummary" aria-live="polite">加载中…</span></div>'
+    + '<p class="roster-note">公司与默认岗位在空间设置中维护；项目主角色留空时沿用空间默认岗位，可另设最多 5 个兼岗。项目角色只影响展示与筛选，不改变权限；空间查看者不参与项目。</p>'
     + '<div id="rosterTools"></div><div class="tbl-wrap"><table class="manager-tbl roster-tbl"><thead id="rosterHeader"></thead>'
     + '<tbody id="rosterBody"><tr><td colspan="8" class="manager-empty-cell">加载中…</td></tr></tbody></table></div></section>';
 }
 function roleOptions(role){
   return '<option value=""' + (!role ? ' selected' : '') + '>沿用空间默认岗位</option>'
     + roleCandidates(role).map(function(r){ return '<option value="' + esc(r) + '"' + (r === role ? ' selected' : '') + '>' + esc(r) + '</option>'; }).join("")
-    + '<option value="__custom__"' + (role === "__custom__" ? ' selected' : '') + '>自定义角色…</option>';
+    + '<option value="__custom__"' + (role === "__custom__" ? ' selected' : '') + '>自定义项目角色…</option>';
 }
 function rosterRoleSelect(m, canEdit){
   var role = m.roleTitle || "", effective = effectiveMemberRole(m);
   var source = m.roleSource || (role ? "project" : (m.jobTitle ? "workspace" : "unset"));
-  return (canEdit ? '<select class="mini-select roster-role" data-roster-role="' + esc(m.userId) + '" aria-label="' + esc(m.displayName || m.username || m.userId) + '的本项目主角色"' + (rosterBusy() ? ' disabled' : '') + '>' + roleOptions(role) + '</select>'
+  return (canEdit ? '<select class="mini-select roster-role" data-roster-role="' + esc(m.userId) + '" aria-label="' + esc(m.displayName || m.username || m.userId) + '的项目主角色"' + (rosterBusy() ? ' disabled' : '') + '>' + roleOptions(role) + '</select>'
     : '<span class="tag tag-ghost">' + esc(effective || "未设角色") + '</span>')
     + '<small class="roster-role-source">' + esc(source === "project" ? "本项目覆盖 · " + effective : (source === "workspace" ? "空间默认 · " + effective : "未设岗位（空间与项目均未设置）")) + '</small>';
 }
@@ -393,11 +392,11 @@ function paintRoster(){
   if(tools) tools.innerHTML = memberLabelFilters(all, rosterUi, "roster")
     + (canEdit ? '<div class="roster-actions"><button class="btn sm" type="button" data-roster-copy' + disabled + '>从其他项目复制</button>'
       + (canManageLabelOptions() ? '<button class="btn sm ghost" type="button" data-roster-options' + disabled + '>管理角色候选</button>' : '') + '</div>'
-      + '<div class="roster-batch"><span aria-live="polite">已选 ' + rosterUi.selected.size + ' 人</span><label>主角色 <select class="mini-select" data-roster-batch-role' + disabled + '>' + roleOptions(rosterUi.batchRole) + '</select></label>'
+      + '<div class="roster-batch"><span aria-live="polite">已选 ' + rosterUi.selected.size + ' 人</span><label>项目主角色 <select class="mini-select" data-roster-batch-role' + disabled + '>' + roleOptions(rosterUi.batchRole) + '</select></label>'
       + '<button class="btn sm primary" type="button" data-roster-batch' + (busy || !rosterUi.selected.size ? ' disabled' : '') + '>批量设置</button><button class="btn sm ghost" type="button" data-roster-unselect' + disabled + '>取消选择</button>'
-      + '<small>沿用默认只清除主角色覆盖，不清除兼岗。全选仅当前过滤行。</small></div>' : '');
+      + '<small>沿用默认只清除项目主角色覆盖，不清除兼岗。全选仅当前过滤行。</small></div>' : '');
   if(header) header.innerHTML = '<tr>' + (canEdit ? '<th class="roster-check"><label class="roster-check-label"><input type="checkbox" data-roster-all aria-label="全选当前过滤成员"' + (list.length && rosterUi.selected.size === list.length ? ' checked' : '') + (busy || !list.length ? ' disabled' : '') + '><span>全选当前过滤成员</span></label></th>' : '')
-    + '<th>成员</th><th>公司</th><th>空间默认岗位</th><th>本项目主角色</th><th>兼岗</th><th>项目权限</th><th>可见来源</th></tr>';
+    + '<th>成员</th><th>公司</th><th>空间默认岗位</th><th>项目主角色</th><th>兼岗</th><th>项目权限</th><th>可见来源</th></tr>';
   var allBox = header && header.querySelector("[data-roster-all]");
   if(allBox) allBox.indeterminate = rosterUi.selected.size > 0 && rosterUi.selected.size < list.length;
   body.innerHTML = list.map(function(m){
@@ -408,7 +407,7 @@ function paintRoster(){
       + '<td data-label="成员"><span class="manager-person">' + avatarHTML(name, "sm") + '<span class="roster-who"><b>' + esc(name) + '</b><small>@' + esc(m.username || m.userId) + '</small></span></span></td>'
       + '<td data-label="公司">' + companyChipHTML(m.companyName) + '</td>'
       + '<td data-label="空间默认岗位">' + esc(m.jobTitle || "未设岗位") + '</td>'
-      + '<td data-label="本项目主角色">' + rosterRoleSelect(m, canEdit) + '</td>'
+      + '<td data-label="项目主角色">' + rosterRoleSelect(m, canEdit) + '</td>'
       + '<td data-label="兼岗"><div class="manager-member-labels">' + secondary.map(function(r){ return '<span class="tag tag-ghost">' + esc(r) + '</span>'; }).join("")
       + (canEdit ? '<button class="btn sm ' + (secondary.length ? "ghost" : "add") + '" type="button" data-roster-secondary="' + esc(m.userId) + '" aria-label="编辑' + esc(name) + '的兼岗"' + disabled + '>' + (secondary.length ? "编辑兼岗" : "+ 添加兼岗") + '</button>' : (!secondary.length ? '<span class="roster-empty">无兼岗</span>' : '')) + '</div></td>'
       + '<td data-label="项目权限">' + rosterAccessCell(m, !!rosterCache.data.canManageAccess) + '</td>'
@@ -420,7 +419,7 @@ function loadRoster(reqId, force){
   if(!reqId || !ws) return Promise.resolve(null);
   var key = ws + ":" + reqId;
   if(!force && rosterCache.key === key){ paintRoster(); return rosterCache.promise || Promise.resolve(rosterCache.data); }
-  if(rosterCache.key && rosterCache.key !== key) rosterUi = { companyName:"", roleTitle:"", selected:new Set(), batchRole:"" };
+  if(rosterCache.key && rosterCache.key !== key) rosterUi = { companyName:"", department:"", roleTitle:"", selected:new Set(), batchRole:"" };
   rosterCache = { key:key, data:null, loading:true, error:null, seq:rosterCache.seq + 1, options:{}, promise:null };
   var my = rosterCache.seq;
   paintRoster();
@@ -449,7 +448,7 @@ function announceRosterChange(ctx, message){
 }
 function customRole(value, prev){
   if(value !== "__custom__") return Promise.resolve(value || "");
-  return UI.showPrompt({ title:"自定义项目主角色", desc:"只设置本项目主角色；不修改空间默认岗位或兼岗。", label:"角色名称", value:prev || "", maxLength:32, required:true });
+  return UI.showPrompt({ title:"自定义项目主角色", desc:"只设置本项目主角色；不修改空间默认岗位或兼岗。", label:"项目角色名称", value:prev || "", maxLength:32, required:true });
 }
 function rosterMember(id){ return (rosterCache.data && rosterCache.data.members || []).filter(function(m){ return m.userId === id; })[0]; }
 function saveRosterRole(sel){
@@ -461,7 +460,7 @@ function saveRosterRole(sel){
       rosterWrites.delete(ctx.key);
       announceRosterChange(ctx, title ? "已设置项目主角色「" + title + "」" : "已沿用空间默认岗位，兼岗保持不变");
     });
-  }).catch(function(ex){ toast(ex.message || "角色设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
+  }).catch(function(ex){ toast(ex.message || "项目角色设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
 function saveRosterAccess(sel){
   var m = rosterMember(sel.dataset.rosterAccess), ctx = rosterContext(), value = sel.value;
@@ -478,12 +477,12 @@ function saveRosterSecondary(id){
   var m = rosterMember(id), ctx = rosterContext();
   if(!m || !startRosterWrite(ctx)) return;
   UI.showPrompt({ title:"编辑兼岗", label:"兼岗角色（逗号分隔）", value:(m.secondaryRoleTitles || []).join("，"), required:false, maxLength:164,
-    desc:"最多 5 个角色，用中文或英文逗号分隔，每个最多 32 字。重复项自动合并；留空清除兼岗，不改变主角色或空间默认岗位。" }).then(function(value){
+    desc:"最多 5 个角色，用中文或英文逗号分隔，每个最多 32 字。重复项自动合并；留空清除兼岗，不改变项目主角色或空间默认岗位。" }).then(function(value){
       if(value === null || !editableRoster(ctx)) return;
       var roles = uniqueLabels(value.split(/[,，]/).map(function(s){ return s.trim(); }));
       if(roles.length > 5 || roles.some(function(r){ return Array.from(r).length > 32; })) throw new Error("最多 5 个兼岗，每个最多 32 字；请重新编辑");
       return API.put(ctx.base + "/" + encodeURIComponent(id), { roleTitle:m.roleTitle || "", secondaryRoleTitles:roles }).then(function(){
-        rosterWrites.delete(ctx.key); announceRosterChange(ctx, "已更新兼岗，主角色保持不变");
+        rosterWrites.delete(ctx.key); announceRosterChange(ctx, "已更新兼岗，项目主角色保持不变");
       });
     }).catch(function(ex){ toast(ex.message || "兼岗设置失败，请重试", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
@@ -492,7 +491,7 @@ function chooseRosterBatchRole(sel){
   if(value !== "__custom__"){ if(ctx && !rosterBusy()) rosterUi.batchRole = value; return; }
   if(!startRosterWrite(ctx)) return;
   customRole(value, rosterUi.batchRole).then(function(title){ if(title !== null && editableRoster(ctx)) rosterUi.batchRole = title; })
-    .catch(function(ex){ toast(ex.message || "自定义角色输入失败", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
+    .catch(function(ex){ toast(ex.message || "自定义项目角色输入失败", "bad"); }).finally(function(){ finishRosterWrite(ctx); });
 }
 function saveRosterBatch(){
   var ctx = rosterContext(), ids = filteredRoster().filter(function(m){ return rosterUi.selected.has(m.userId); }).map(function(m){ return m.userId; }), value = rosterUi.batchRole;
@@ -500,7 +499,7 @@ function saveRosterBatch(){
   customRole(value, "").then(function(title){
     if(title === null || !editableRoster(ctx)) return;
     return UI.showConfirm({ title:"批量设置 " + ids.length + " 位成员", danger:false, okText:"确认设置",
-      msg:esc(title ? "将主角色设为「" + title + "」。" : "只清除本项目主角色覆盖，沿用各自空间默认岗位。") + "<br>不修改兼岗、公司或权限。" }).then(function(ok){
+      msg:esc(title ? "将项目主角色设为「" + title + "」。" : "只清除本项目主角色覆盖，沿用各自空间默认岗位。") + "<br>不修改兼岗、公司或权限。" }).then(function(ok){
         if(!ok || !editableRoster(ctx)) return;
         return API.put(ctx.base, { userIds:ids, roleTitle:title }).then(function(result){
           rosterWrites.delete(ctx.key);
@@ -515,15 +514,15 @@ function openRosterCopy(){
   if(!ctx || rosterBusy()) return;
   var projects = rt.reqList.filter(function(p){ return p.id !== ctx.projectId && (!p.workspaceId || p.workspaceId === ctx.workspaceId); });
   var layer = document.createElement("div");
-  layer.className = "modal-layer side"; layer.setAttribute("role","dialog"); layer.setAttribute("aria-modal","true"); layer.setAttribute("aria-label","从其他项目复制角色");
+  layer.className = "modal-layer side"; layer.setAttribute("role","dialog"); layer.setAttribute("aria-modal","true"); layer.setAttribute("aria-label","从其他项目复制项目角色");
   layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); },0); };
-  layer.innerHTML = '<form class="sheet roster-copy-sheet"><div class="sheet-head"><h2>从其他项目复制角色</h2><button class="icon-btn sm" type="button" data-copy-close aria-label="关闭">' + icon("close",15) + '</button></div>'
-    + '<div class="sheet-body"><p class="roster-note">仅复制同空间、双方都有的成员的有效主角色（含空间继承）与兼岗，形成本项目覆盖快照；不修改公司、空间默认岗位或权限。默认跳过目标已有主角色覆盖或兼岗的成员；来源未设角色的不复制。</p>'
+  layer.innerHTML = '<form class="sheet roster-copy-sheet"><div class="sheet-head"><h2>从其他项目复制项目角色</h2><button class="icon-btn sm" type="button" data-copy-close aria-label="关闭">' + icon("close",15) + '</button></div>'
+    + '<div class="sheet-body"><p class="roster-note">仅复制同空间、双方都有的成员的有效主角色（含空间继承）与兼岗，形成本项目覆盖快照；不修改公司、空间默认岗位或权限。默认跳过目标已有项目主角色覆盖或兼岗的成员；来源未设项目角色且未继承岗位的不复制。</p>'
     + '<label for="rosterCopyProject">来源项目</label><select id="rosterCopyProject" class="mini-select"' + (!projects.length ? ' disabled' : '') + '>'
     + projectOptionsHTML(projects) + '</select>'
     + (!projects.length ? '<p class="roster-note">当前没有可见的同空间其他项目。</p>' : '')
-    + '<label class="roster-copy-overwrite"><input type="checkbox" data-copy-overwrite>覆盖目标已有主角色与兼岗（需再次确认）</label>'
-    + '<p data-copy-status role="status" aria-live="polite"></p></div><div class="sheet-foot"><button class="btn" type="button" data-copy-close>取消</button><button class="btn primary" type="submit"' + (!projects.length ? ' disabled' : '') + '>复制角色</button></div></form>';
+    + '<label class="roster-copy-overwrite"><input type="checkbox" data-copy-overwrite>覆盖目标已有项目主角色与兼岗（需再次确认）</label>'
+    + '<p data-copy-status role="status" aria-live="polite"></p></div><div class="sheet-foot"><button class="btn" type="button" data-copy-close>取消</button><button class="btn primary" type="submit"' + (!projects.length ? ' disabled' : '') + '>复制项目角色</button></div></form>';
   document.body.appendChild(layer);
   layer.addEventListener("click",function(e){ if(e.target.closest("[data-copy-close]")) UI.closeModal(layer); });
   layer.querySelector("form").addEventListener("submit",function(e){
@@ -533,7 +532,7 @@ function openRosterCopy(){
     var controls = layer.querySelectorAll('select,input,button[type="submit"]');
     controls.forEach(function(el){ el.disabled = true; });
     var status = layer.querySelector("[data-copy-status]"); status.textContent = "正在处理…";
-    var confirmation = overwrite ? UI.showConfirm({ title:"覆盖目标角色？", msg:"将覆盖共同成员在本项目已有的主角色与兼岗；此操作无法撤销。", okText:"确认覆盖" }) : Promise.resolve(true);
+    var confirmation = overwrite ? UI.showConfirm({ title:"覆盖目标项目角色？", msg:"将覆盖共同成员在本项目已有的项目主角色与兼岗；此操作无法撤销。", okText:"确认覆盖" }) : Promise.resolve(true);
     confirmation.then(function(ok){
       if(!ok || !layer.classList.contains("open") || !editableRoster(ctx)){ status.textContent = "已取消，未复制"; return; }
       return API.post(ctx.base + "/copy", { sourceProjectId:sourceId, overwrite:overwrite }).then(function(result){
@@ -551,7 +550,7 @@ function projectMemberTasks(key){
 }
 function exportProjectMembers(){
   if(!cache) return;
-  var rows = [["项目成员负载", cache.project.name], ["公司", memberFilter.companyName === "__unset__" ? "未设公司" : labelFilterText(memberFilter.companyName) || "全部公司", "角色", memberFilter.roleTitle === "__unset__" ? "未设角色" : labelFilterText(memberFilter.roleTitle) || "全部角色"], [],
+  var rows = [["项目成员负载", cache.project.name], ["公司", memberFilter.companyName === "__unset__" ? "未设公司" : labelFilterText(memberFilter.companyName) || "全部公司", "部门", memberFilter.department === "__unset__" ? "未设部门" : labelFilterText(memberFilter.department) || "全部部门", "角色", memberFilter.roleTitle === "__unset__" ? "未设角色" : labelFilterText(memberFilter.roleTitle) || "全部角色"], [],
     ["成员","公司","空间默认岗位","项目有效角色（主+兼岗）","未完成工作项","待完成预估(小时)","测试待完成(小时)","基准容量(小时)","调整后容量(小时)","缺口/余量(小时)","容量扣减","本周已计(小时)","负载"]];
   var members = filteredProjectMembers();
   members.forEach(function(m){ rows.push([m.name,m.companyName || "未设公司",m.jobTitle || "",memberRoleTitles(m).join(" / "),m.taskCount,hoursNum(m.remainingMinutes),hoursNum(m.testRemainingMinutes),hoursNum(m.baseCapacityMinutes),hoursNum(m.capacityMinutes),hoursNum(memberCapacityGap(m)),memberAdjustmentText(m) || "无",hoursNum(m.actualWeekMinutes),m.loadPct + "%"]); });
@@ -1987,7 +1986,7 @@ function renderProject(){
     }).join("") : '<div class="manager-empty-cell">该项目还没有史诗</div>') + '</section>';
   var membersPanel = '<section class="manager-panel"><div class="manager-panel-head"><b>成员负载</b><span>（开发剩余 + 测试剩余）÷ 调整后容量；容量按真实工作日折算：扣法定节假日、计调休上班日 × 各成员每日容量（未设置按 ' + ((Math.round((Number(cache.capacityMinutesPerDay) || 480) / 6) / 10) + 'h') + '）</span></div>'
     + memberLabelFilters(cache.members || [], memberFilter, "project-member")
-    + '<p class="roster-note">悬停「调整后容量」可看基准容量与具体扣减原因；缺口为负表示本项目剩余已超出该成员调整后容量。角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
+    + '<p class="roster-note">悬停「调整后容量」可看基准容量与具体扣减原因；缺口为负表示本项目剩余已超出该成员调整后容量。项目角色匹配本项目有效主角色或兼岗；下钻与导出使用相同成员范围。</p><button class="btn sm" type="button" data-project-member-export>导出当前成员负载</button>'
     + '<div class="tbl-wrap"><table class="manager-tbl"><thead><tr><th>成员</th><th class="num">未完成工作项</th><th class="num">待完成 / 调整后容量</th><th class="num">本周已计</th><th>负载</th><th>状态</th></tr></thead><tbody>'
     + memberRows(filteredProjectMembers()) + '</tbody></table></div></section>';
   /* 四个分区改为顺序分组：分组标题即原先的页内 Tab，导航只保留侧栏 + 二级导航两层 */
@@ -2331,10 +2330,10 @@ function onClick(e){
   if(e.target.closest("[data-roster-copy]")){ openRosterCopy(); return; }
   if(e.target.closest("[data-roster-batch]")){ saveRosterBatch(); return; }
   if(e.target.closest("[data-roster-unselect]")){ if(!rosterBusy()){ rosterUi.selected.clear(); paintRoster(); } return; }
-  if(e.target.closest("[data-roster-clear]")){ rosterUi.companyName = ""; rosterUi.roleTitle = ""; paintRoster(); return; }
+  if(e.target.closest("[data-roster-clear]")){ rosterUi.companyName = ""; rosterUi.department = ""; rosterUi.roleTitle = ""; paintRoster(); return; }
   var secondaryBtn = e.target.closest("[data-roster-secondary]");
   if(secondaryBtn){ saveRosterSecondary(secondaryBtn.dataset.rosterSecondary); return; }
-  if(e.target.closest("[data-project-member-clear]")){ memberFilter = { companyName:"", roleTitle:"" }; renderProject(); return; }
+  if(e.target.closest("[data-project-member-clear]")){ memberFilter = { companyName:"", department:"", roleTitle:"" }; renderProject(); return; }
   if(e.target.closest("[data-project-member-export]")){ exportProjectMembers(); return; }
   if(e.target.closest("[data-module-add]")){
     moduleUi.adding = true;

@@ -134,31 +134,34 @@ async function copyTests(){
 }
 async function projectMemberTests(){
   const h=setup('project'),c=h.context;seedRoster(h);
-  c.cache.members=[{key:'U1',name:'一',companyName:'公司甲',effectiveRoleTitle:'后端开发',secondaryRoleTitles:['测试'],taskCount:1},
-    {key:'U2',name:'二',companyName:'公司乙',effectiveRoleTitle:'产品经理',taskCount:1}];
+  c.cache.members=[{key:'U1',name:'一',companyName:'公司甲',department:'研发部',effectiveRoleTitle:'后端开发',secondaryRoleTitles:['测试'],taskCount:1},
+    {key:'U2',name:'二',companyName:'公司乙',department:'产品部',effectiveRoleTitle:'产品经理',taskCount:1}];
   c.cache.tasks=[{id:'T1',ownerUserId:'U1',boardColumn:'doing',title:'选中'}, {id:'T2',ownerUserId:'U2',boardColumn:'doing',title:'未选中'},
     {id:'T3',ownerUserId:'U1',boardColumn:'ended',title:'执行结束'}];
-  c.memberFilter={companyName:'公司甲',roleTitle:'测试'};assert.deepEqual(Array.from(c.filteredProjectMembers(),m=>m.key),['U1']);
+  c.memberFilter={companyName:'公司甲',department:'研发部',roleTitle:'测试'};assert.deepEqual(Array.from(c.filteredProjectMembers(),m=>m.key),['U1']);
+  c.memberFilter={companyName:'',department:'产品部',roleTitle:''};assert.deepEqual(Array.from(c.filteredProjectMembers(),m=>m.key),['U2'],'部门筛选独立生效');
+  c.memberFilter={companyName:'公司甲',department:'研发部',roleTitle:'测试'};
   let drill;c.openTaskTable=(title,rows)=>{drill=plain(rows);};c.onClick({target:{closest:sel=>sel==='[data-member-key]'?{dataset:{memberKey:'U1'}}:null}});
   assert.deepEqual(drill.map(t=>t.id),['T1']);c.exportProjectMembers();assert.match(JSON.stringify(h.downloads.at(-1).rows),/选中/);assert.doesNotMatch(JSON.stringify(h.downloads.at(-1).rows),/未选中|执行结束/);
 }
 async function managerScopeTests(view){
   const h=setup(view),c=h.context,load=view==='workload'?'loadWorkload':'loadReport';
-  const setScope=(req,role,company)=>{if(view==='workload')c.workloadFilter={reqId:req,roleTitle:role,companyName:company};else{c.reqId=req;c.roleTitle=role;c.companyName=company;}};
-  const data=scope=>({today:'2026-11-12',weekStart:'2026-11-09',scope,filterOptions:{roleTitles:['测试','__unset__'],companyNames:['公司甲','__unset__']},
+  const setScope=(req,role,company,department)=>{if(view==='workload')c.workloadFilter={reqId:req,roleTitle:role,companyName:company,department:department||''};else{c.reqId=req;c.roleTitle=role;c.companyName=company;c.department=department||'';}};
+  const data=scope=>({today:'2026-11-12',weekStart:'2026-11-09',scope,filterOptions:{roleTitles:['测试','__unset__'],companyNames:['公司甲','__unset__'],departmentNames:['研发部','__unset__']},
     members:[{key:'U1',name:'一',companyName:'公司甲',jobTitle:'后端开发',roleTitles:['测试'],remainingMinutes:60,capacityMinutes:480,weekMinutes:30,dayMinutes:[30,0,0,0,0,0,0],projects:[],tasks:[],weekLogs:[]}],projects:[],burndown:{points:[]},velocity:{weeks:[]},flow:{weeks:[]},delivery:{buckets:[]},defects:{weeks:[]}});
   await c[load]();setScope('P1','旧自定义','公司甲');const calls=[];
   h.API.get=(url,params)=>{const d=deferred();calls.push({url,params,d});return d.promise;};
-  const first=c[load]();assert.deepEqual(plain(calls[0].params),view==='report'?{reqId:'P1',roleTitle:'旧自定义',companyName:'公司甲',versionId:null}:{reqId:'P1',roleTitle:'旧自定义',companyName:'公司甲'});
+  const first=c[load]();assert.deepEqual(plain(calls[0].params),view==='report'?{reqId:'P1',roleTitle:'旧自定义',companyName:'公司甲',department:null,versionId:null}:{reqId:'P1',roleTitle:'旧自定义',companyName:'公司甲',department:null});
   if(view==='workload')c.exportWorkloadScope();else c.exportCsv();assert.equal(h.downloads.length,0,'loading cannot export stale cache');
-  setScope('P2','测试','__unset__');const second=c[load]();calls[1].d.resolve(data({reqId:'P2',roleTitle:'测试',companyName:'__unset__'}));await second;
+  setScope('P2','测试','__unset__','研发部');const second=c[load]();calls[1].d.resolve(data({reqId:'P2',roleTitle:'测试',companyName:'__unset__',department:'研发部'}));await second;
   calls[0].d.resolve(data({reqId:'P1',roleTitle:'旧自定义',companyName:'公司甲'}));await first;assert.equal(c.cache.scope.reqId,'P2','late request cannot overwrite latest filters');
-  const text=view==='workload'?c.workloadScopeText(c.cache):c.reportScopeText(c.cache);assert.match(text,/项目二.*未设公司.*测试/);
-  if(view==='workload')c.exportWorkloadScope();else c.exportCsv();assert.match(JSON.stringify(h.downloads.at(-1).rows[0]),/项目二.*未设公司.*测试/);
+  const text=view==='workload'?c.workloadScopeText(c.cache):c.reportScopeText(c.cache);assert.match(text,/项目二.*未设公司.*研发部.*测试/);
+  if(view==='workload')c.exportWorkloadScope();else c.exportCsv();assert.match(JSON.stringify(h.downloads.at(-1).rows[0]),/项目二.*未设公司.*研发部.*测试/);
+  assert.deepEqual(plain(calls[1].params.department),'研发部','部门筛选随请求下发');
   assert.equal(calls.length,2,'CSV uses cache, never an unfiltered extra API');
   const late=c[load]();c.rt.currentWs.id='W2';calls[2].d.resolve(data({reqId:'P1'}));await late;assert.equal(c.cache.scope.reqId,'P2','old workspace responses ignored');
   if(view==='workload')c.exportWorkloadScope();else c.exportCsv();assert.equal(h.downloads.length,1,'old workspace data cannot export');
-  const newSpace=c[load]();assert.deepEqual(plain(calls[3].params),view==='report'?{reqId:null,roleTitle:null,companyName:null,versionId:null}:{reqId:null,roleTitle:null,companyName:null});calls[3].d.resolve(data({}));await newSpace;
+  const newSpace=c[load]();assert.deepEqual(plain(calls[3].params),view==='report'?{reqId:null,roleTitle:null,companyName:null,department:null,versionId:null}:{reqId:null,roleTitle:null,companyName:null,department:null});calls[3].d.resolve(data({}));await newSpace;
   setScope('P1','测试','公司甲');const inaccessible=c[load]();calls[4].d.reject(Object.assign(new Error('hidden'),{code:403}));await flush();
   assert.equal(calls[5].params.reqId,null);calls[5].d.resolve(data({roleTitle:'测试',companyName:'公司甲'}));await inaccessible;
   const error=c[load]();calls[6].d.reject(new Error('offline'));await error;
@@ -169,10 +172,8 @@ async function managerScopeTests(view){
   c.window.dispatchEvent(new c.CustomEvent('ds:project-roles-changed',{detail:{workspaceId:'W2',projectId:'P2'}}));
   assert.equal(calls.length,8,'visible workload/report reload after project role events');
   calls[7].d.resolve(data({roleTitle:'测试',companyName:'公司甲'}));await flush();assert.equal(c.cache.scope.roleTitle,'测试');
-  if(view==='report'){
-    assert.match(h.source,/ctx\.fillText\(reportScopeText\(cache\)/,'PNG identifies exact backend scope');
-    assert.match(c.reportLabelOptions(['测试'],'旧自定义','全部角色','未设角色'),/旧自定义/);
-  }else assert.match(c.workloadSelectOptions(['测试'],'旧自定义','全部角色','未设角色'),/旧自定义/);
+  if(view==='report')assert.match(h.source,/ctx\.fillText\(reportScopeText\(cache\)/,'PNG identifies exact backend scope');
+  assert.match(c.labelSelectOptions(['测试'],'旧自定义','全部角色','未设角色'),/旧自定义/,'公司/角色下拉保留选中值');
 }
 (async()=>{
   await rosterTests();await copyTests();await projectMemberTests();await managerScopeTests('workload');await managerScopeTests('report');

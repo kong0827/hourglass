@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,8 +51,30 @@ public class AiUsageService {
         }
     }
 
-    public Map<String, Object> dashboard(String workspaceId, Integer days) {
-        int d = days == null ? 7 : Math.max(1, Math.min(30, days));
+    /** 今天各能力的调用次数（intent → calls）：能力注册表一次取齐，配额与用量展示共用 */
+    public Map<String, Integer> callsToday(String workspaceId) {
+        Map<String, Integer> out = new HashMap<String, Integer>();
+        if (workspaceId == null) {
+            return out;
+        }
+        for (Map<String, Object> r : mapper.callsByIntent(workspaceId, LocalDate.now())) {
+            Object intent = r.get("intent");
+            if (intent != null) {
+                out.put(String.valueOf(intent), (int) num(r.get("calls")));
+            }
+        }
+        return out;
+    }
+
+    /** 单能力今天已用次数：额度校验在调用前执行，不依赖调用成功后的写入 */
+    public int callsToday(String workspaceId, String intent) {
+        if (workspaceId == null || intent == null || intent.trim().isEmpty()) {
+            return 0;
+        }
+        return mapper.callsOn(workspaceId, LocalDate.now(), intent.trim());
+    }
+
+    public Map<String, Object> dashboard(String workspaceId, Integer days) {        int d = days == null ? 7 : Math.max(1, Math.min(30, days));
         LocalDate from = LocalDate.now().minusDays(d - 1L);
         List<Map<String, Object>> daily = mapper.daily(workspaceId, from);
         List<Map<String, Object>> top = mapper.topIntents(workspaceId, from, 8);

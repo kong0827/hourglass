@@ -132,6 +132,7 @@ class TaskCascadeTest {
                 demandWatchMapper,
                 mock(com.hourglass.mapper.MailDeliveryMapper.class),
                 reqDocShareMapper, testCaseMapper, testCaseRunMapper, caseTaskMapper,
+                mock(com.hourglass.mapper.CaseCommentMapper.class),
                 mock(com.hourglass.mapper.DemandDeliveryJudgementMapper.class),
                 publicationJudgementMapper,
                 mock(com.hourglass.mapper.VersionCommitmentMapper.class),

@@ -362,4 +362,151 @@ class RequirementDocPublishShareTest {
     void publicShareBlankTokenNotFound() {
         assertThrows(AppException.class, () -> service.publicShare("  "));
     }
+
+    /* ---------------- 分享补强：密码 / 次数上限 / 访问留痕 ---------------- */
+
+    private void usePasswordEncoder() {
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                service, "passwordEncoder", new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder());
+    }
+
+    private void stubPublicDoc(ReqDocShare s) {
+        when(shares.selectByToken("TOKEN1")).thenReturn(s);
+        RequirementDoc d = doc(true);
+        d.setContent("正文内容");
+        when(docs.selectById(DOC_ID)).thenReturn(d);
+        Workspace ws = new Workspace();
+        ws.setName("演示空间");
+        when(workspaces.selectById(WS)).thenReturn(ws);
+    }
+
+    private ReqDocShare securedShare(String rawPassword) {
+        ReqDocShare s = share(false);
+        s.setPasswordHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode(rawPassword));
+        return s;
+    }
+
+    private ArgumentCaptor<com.hourglass.entity.ReqDocShareVisit> captureVisit() {
+        ArgumentCaptor<com.hourglass.entity.ReqDocShareVisit> captor =
+                ArgumentCaptor.forClass(com.hourglass.entity.ReqDocShareVisit.class);
+        verify(shares).insertVisit(captor.capture());
+        return captor;
+    }
+
+    @Test
+    void createShareStoresBcryptPasswordNotRaw() {
+        RequirementDoc d = doc(true);
+        stubVisible(d, AUTHOR, "member");
+        usePasswordEncoder();
+
+        service.createShare(AUTHOR, WS, DOC_ID, 7, true, "secret123", "孔祥金 · 内部资料", 10);
+
+        ArgumentCaptor<ReqDocShare> captor = ArgumentCaptor.forClass(ReqDocShare.class);
+        verify(shares).upsert(captor.capture());
+        ReqDocShare saved = captor.getValue();
+        assertNotNull(saved.getPasswordHash(), "设置密码后要落 BCrypt 哈希");
+        assertFalse("secret123".equals(saved.getPasswordHash()), "不能明文落库");
+        assertTrue(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder()
+                .matches("secret123", saved.getPasswordHash()));
+        assertEquals("孔祥金 · 内部资料", saved.getWatermarkText());
+        assertEquals(Integer.valueOf(10), saved.getMaxVisits());
+    }
+
+    @Test
+    void createShareRejectsTooShortPassword() {
+        RequirementDoc d = doc(true);
+        stubVisible(d, AUTHOR, "member");
+        usePasswordEncoder();
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.createShare(AUTHOR, WS, DOC_ID, 7, true, "12345", null, null));
+        assertEquals(400, ex.getCode());
+        verify(shares, never()).upsert(any(ReqDocShare.class));
+    }
+
+    @Test
+    void publicShareWithPasswordReturnsShellOnly() {
+        stubPublicDoc(securedShare("secret123"));
+
+        ReqDocShareResponse resp = service.publicShare("TOKEN1");
+
+        assertTrue(resp.isPasswordRequired());
+        assertNull(resp.getContent(), "设了密码时不能带正文，先只回壳");
+        verify(shares, never()).increaseVisitCount(anyString(), anyString());
+        verify(shares, never()).insertVisit(any(com.hourglass.entity.ReqDocShareVisit.class));
+    }
+
+    @Test
+    void publicShareWithoutPasswordCountsVisit() {
+        stubPublicDoc(share(false));
+
+        ReqDocShareResponse resp = service.publicShare("TOKEN1");
+
+        assertFalse(resp.isPasswordRequired());
+        assertEquals("正文内容", resp.getContent());
+        verify(shares).increaseVisitCount(WS, DOC_ID);
+        assertEquals("view", captureVisit().getValue().getAction());
+    }
+
+    @Test
+    void publicShareOverVisitLimitNotFound() {
+        ReqDocShare s = share(false);
+        s.setMaxVisits(3);
+        s.setVisitCount(3);
+        stubPublicDoc(s);
+
+        AppException ex = assertThrows(AppException.class, () -> service.publicShare("TOKEN1"));
+        assertEquals(404, ex.getCode());
+        verify(shares, never()).increaseVisitCount(anyString(), anyString());
+    }
+
+    @Test
+    void publicShareExhaustedWithPasswordNotFoundBeforeGate() {
+        ReqDocShare s = securedShare("secret123");
+        s.setMaxVisits(2);
+        s.setVisitCount(2);
+        stubPublicDoc(s);
+
+        AppException ex = assertThrows(AppException.class, () -> service.publicShare("TOKEN1"));
+        assertEquals(404, ex.getCode(), "次数用尽就算有密码也应直接判失效，不能先给密码框");
+    }
+
+    @Test
+    void unlockWithCorrectPasswordReturnsContent() {
+        usePasswordEncoder();
+        stubPublicDoc(securedShare("secret123"));
+
+        ReqDocShareResponse resp = service.unlockDocShare("TOKEN1", "secret123", "1.2.3.4", "UA", null);
+
+        assertFalse(resp.isPasswordRequired());
+        assertEquals("正文内容", resp.getContent());
+        verify(shares).increaseVisitCount(WS, DOC_ID);
+        assertEquals("unlock", captureVisit().getValue().getAction());
+    }
+
+    @Test
+    void unlockWithWrongPasswordForbiddenAndRecorded() {
+        usePasswordEncoder();
+        stubPublicDoc(securedShare("secret123"));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.unlockDocShare("TOKEN1", "wrong-pass", "1.2.3.4", "UA", null));
+
+        assertEquals(403, ex.getCode());
+        verify(shares, never()).increaseVisitCount(anyString(), anyString());
+        assertEquals("unlock_fail", captureVisit().getValue().getAction());
+    }
+
+    @Test
+    void unlockLockedAfterTooManyFailures() {
+        usePasswordEncoder();
+        stubPublicDoc(securedShare("secret123"));
+        when(shares.countAttempts(anyString(), anyString(), any(LocalDateTime.class))).thenReturn(5);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.unlockDocShare("TOKEN1", "secret123", null, null, null));
+
+        assertEquals(429, ex.getCode(), "窗口内失败过多要暂时锁定，即便这次密码正确");
+        verify(shares, never()).increaseVisitCount(anyString(), anyString());
+    }
 }

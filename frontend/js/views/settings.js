@@ -18,7 +18,7 @@ import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { triggerDownload } from "../lib/download.js";
 import { companyChipHTML, companyEditChipHTML } from "../lib/company.js";
-import { loadMemberLabelOptions, DEFAULT_ROLE_TITLES } from "../lib/member-labels.js";
+import { loadMemberLabelOptions, peekMemberLabelOptions, DEFAULT_ROLE_TITLES } from "../lib/member-labels.js";
 import { BACKUP_NAME, CAT_DEFAULT_COLOR, avatarHTML, dayDiff, fmtShortMD, fmtTs, pad2, priTagHTML, startOfDay } from "../lib/format.js";
 import { loadBoard, loadReqs } from "./board.js";
 import { ganttState, syncGanttUndoUI } from "./gantt.js";
@@ -203,7 +203,7 @@ function openRoleGuide(){
     roleGuideRow(["人工补录历史「已发布」标记", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目负责人", ROLE_GUIDE_NO]),
     roleGuideGroup("成员与空间"),
     roleGuideRow(["生成邀请链接", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
-    roleGuideRow(["调整成员角色", "可调整其他空间主（至少保留一位）", "仅成员 / 查看者", ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
+    roleGuideRow(["调整空间角色", "可调整其他空间主（至少保留一位）", "仅成员 / 查看者", ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["移除成员", "可移除其他空间主（至少保留一位）", "成员 / 查看者", ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["配置项目可见范围", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["空间改名 / 推送配置", ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
@@ -218,7 +218,7 @@ function openRoleGuide(){
     roleGuideRow(["工作项（看板/列表/日历/甘特）、测试、分支", "可见", "可见", "可见（不可见项目的工作项不出现）", "可见"]),
     roleGuideRow(["报表（趋势与分布/完成记录/流程体检/交付图表/投入结构）", "可见", "可见", "可见（按可见项目过滤）", "可见"]),
     roleGuideRow(["成员负载、逾期与阻塞", "可见", "可见", "可见（按可见项目过滤）", "可见"]),
-    roleGuideRow(["设置、个人设置", "可见", "可见", "可见（编辑项受角色限制）", "可见（只读）"])
+    roleGuideRow(["设置、个人设置", "可见", "可见", "可见（编辑项受空间角色限制）", "可见（只读）"])
   ].join("");
 
   var settingsRows = [
@@ -253,7 +253,7 @@ function openRoleGuide(){
     whereRow("成员部门 / 岗位 / 公司", "空间主、管理员；非查看者也可修改自己的", "members") +
     whereRow("空间角色（含最后一位空间主保护）", "空间主：可调整全部；管理员：仅成员 / 查看者", "members") +
     whereRow("项目权限与项目角色", "空间主、管理员；项目角色也可由项目负责人在项目花名册维护；批量授权仅空间主、管理员", "members") +
-    whereRow("公司与角色候选字典", "空间主、管理员", "members") +
+    whereRow("公司、部门与角色候选字典", "空间主、管理员", "members") +
     whereRow("邀请链接", "空间主、管理员", "members") +
     whereRow("项目可见范围与档位能力（可测试 / 可参与分别能做什么；「维护项目资料」含项目信息、分类删除、成员授权、需求排期与交付判定、发布检查策略）", "空间主、管理员", "visibility") +
     whereRow("发布权限（发布计划、预览、记录实际发布）", "空间主、管理员；可放开给项目负责人 / 项目可写成员", "release") +
@@ -272,13 +272,13 @@ function openRoleGuide(){
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
-  layer.setAttribute("aria-label", "角色权限说明");
+  layer.setAttribute("aria-label", "空间角色权限说明");
   layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
   layer.innerHTML =
     '<div class="sheet perm-guide-sheet">' +
       '<div class="sheet-head">' +
         '<div style="flex:1;min-width:0">' +
-          '<h2>角色权限说明</h2>' +
+          '<h2>空间角色权限说明</h2>' +
           '<div class="desc">勾选表示允许，「—」表示不允许。能力口径与后端校验一致；成员的数据范围还会受项目可见范围影响。</div>' +
         '</div>' +
         '<button class="icon-btn sm" type="button" data-role-guide-close aria-label="关闭">' + icon("close", 15) + '</button>' +
@@ -335,7 +335,7 @@ function navigatePermissionEntry(dest){
 }
 var btnRoleGuide = $("btnRoleGuide");
 if(btnRoleGuide){
-  btnRoleGuide.innerHTML = icon("infoCircle", 14) + "<span>角色权限说明</span>";
+  btnRoleGuide.innerHTML = icon("infoCircle", 14) + "<span>空间角色权限说明</span>";
   btnRoleGuide.addEventListener("click", openRoleGuide);
 }
 /* SET-1：空间概况只回答「我在改哪个空间」，数字全部来自已加载的真实数据，缺失时显示 — */
@@ -844,24 +844,34 @@ function memberTitleCellHTML(m, editable){
     return '<button class="member-cellbtn" type="button" disabled title="仅空间主 / 管理员可调整成员的项目角色">' + content + '</button>';
   }
   return '<button class="member-cellbtn" type="button" data-member-title="' + esc(m.userId) +
-    '" aria-haspopup="dialog" title="设置成员在各项目中的角色（覆盖岗位）">' + content + MEMBER_CHEV + '</button>';
+    '" aria-haspopup="dialog" title="设置成员的项目角色（覆盖岗位）">' + content + MEMBER_CHEV + '</button>';
 }
-/* 部门候选：没有独立字典表，取当前空间已使用的部门去重 */
-function syncMemberDeptOptions(list){
+/* 部门候选：字典（kind=department）并入输入联想；筛选条只列成员现用部门 */
+function usedMemberDepts(list){
   var depts = [], seen = Object.create(null);
   (list || []).forEach(function(m){
     var d = (m.department || "").trim();
     if(d && !seen[d]){ seen[d] = true; depts.push(d); }
   });
-  depts.sort(function(a, b){ return a.localeCompare(b, "zh-CN"); });
+  return depts.sort(function(a, b){ return a.localeCompare(b, "zh-CN"); });
+}
+function syncMemberDeptOptions(list){
+  var used = usedMemberDepts(list);
+  var dict = (peekMemberLabelOptions(rt.currentWs && rt.currentWs.id) || {}).departmentNames || [];
+  var suggest = used.slice();
+  dict.forEach(function(raw){
+    var d = String(raw || "").trim();
+    if(d && suggest.indexOf(d) < 0) suggest.push(d);
+  });
+  suggest.sort(function(a, b){ return a.localeCompare(b, "zh-CN"); });
   var dataList = $("memberDeptOptions");
-  if(dataList) dataList.innerHTML = depts.map(function(d){ return '<option value="' + esc(d) + '"></option>'; }).join("");
+  if(dataList) dataList.innerHTML = suggest.map(function(d){ return '<option value="' + esc(d) + '"></option>'; }).join("");
   var sel = $("memDeptFilter");
   if(sel){
-    sel.innerHTML = '<option value="">全部部门</option>' + depts.map(function(d){
+    sel.innerHTML = '<option value="">全部部门</option>' + used.map(function(d){
       return '<option value="' + esc(d) + '">' + esc(d) + '</option>';
     }).join("");
-    var keep = depts.indexOf(memFilter.dept) >= 0 ? memFilter.dept : "";
+    var keep = used.indexOf(memFilter.dept) >= 0 ? memFilter.dept : "";
     sel.value = keep;
     if(!keep) memFilter.dept = "";
   }
@@ -879,7 +889,7 @@ function renderMemberBulkBar(){
     var b = bar.querySelector('[data-member-bulk="' + kind + '"]');
     if(!b) return;
     b.disabled = !hasProjectTarget;
-    b.title = hasProjectTarget ? "" : "所选成员中没有可配置项目的「成员」角色";
+    b.title = hasProjectTarget ? "" : "所选成员中没有可配置项目的「成员」空间角色";
   });
   var isOwner = rt.currentWs && rt.currentWs.myRole === "owner";
   var roleBtn = bar.querySelector('[data-member-bulk="role"]');
@@ -889,7 +899,7 @@ function renderMemberBulkBar(){
       return r !== "owner" && (isOwner || r !== "admin");
     });
     roleBtn.disabled = !hasRoleTarget;
-    roleBtn.title = hasRoleTarget ? "" : "空间主需单独调整；管理员角色仅空间主可调整";
+    roleBtn.title = hasRoleTarget ? "" : "空间主需单独调整；管理员空间角色仅空间主可调整";
   }
 }
 function syncMemberSelectionControls(rows){
@@ -944,7 +954,7 @@ function renderMemberRows(){
   if(titleHint) titleHint.textContent = isManager ? "（覆盖岗位）" : "（只读）";
   if(rt.currentWs.type === "shared"){
     var tools = $("memberTools");
-    if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司与角色候选</button>' : "";
+    if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>' : "";
   }
   if(!rows.length){
     wsMemberList.innerHTML = '<div class="foot-note" style="padding:14px 12px">没有符合条件的成员。</div>';
@@ -1296,7 +1306,7 @@ function openMemberBulkRole(){
   var skippedAdmins = members.filter(function(m){ return (m.role || "member") === "admin" && !isOwner; }).length;
   var roles = isOwner ? ["admin","member","viewer"] : ["member","viewer"];
   var note = [];
-  if(skippedOwners) note.push(skippedOwners + " 位空间主保持原角色（空间主仅可单独授予）");
+  if(skippedOwners) note.push(skippedOwners + " 位空间主保持原空间角色（空间主仅可单独授予）");
   if(skippedAdmins) note.push(skippedAdmins + " 位管理员仅空间主可调整");
   var layer = memberBulkLayer("设置空间角色", "已选 " + members.length + " 人",
     (note.length ? '<p class="notice warn" style="margin:0 0 10px">' + esc(note.join("；")) + "。</p>" : '') +
@@ -1333,7 +1343,7 @@ function withMemberAccessData(done){
 }
 function openMemberBulkProjects(){
   var members = selectedMembers().filter(function(m){ return (m.role || "member") === "member"; });
-  if(!members.length){ toast("所选成员中没有可配置项目的「成员」角色", "warn"); return; }
+  if(!members.length){ toast("所选成员中没有可配置项目的「成员」空间角色", "warn"); return; }
   if(members.length > 100){ toast("一次最多批量分配 100 位成员的项目权限，请减少勾选后重试", "warn"); return; }
   withMemberAccessData(function(){
     var wsId = rt.currentWs.id;
@@ -1401,7 +1411,7 @@ function openMemberBulkProjects(){
 }
 function openMemberBulkTitle(onlyMembers){
   var members = (onlyMembers || selectedMembers()).filter(function(m){ return m && (m.role || "member") === "member"; });
-  if(!members.length){ toast("所选成员中没有可设置项目角色的「成员」角色", "warn"); return; }
+  if(!members.length){ toast("所选成员中没有可设置项目角色的「成员」空间角色", "warn"); return; }
   if(members.length > 200){ toast("一次最多为 200 位成员设置项目角色，请减少勾选后重试", "warn"); return; }
   withMemberAccessData(function(){
     var wsId = rt.currentWs.id;
@@ -1411,7 +1421,7 @@ function openMemberBulkTitle(onlyMembers){
       '<div class="field"><label for="bulkTitleProject">项目</label><select id="bulkTitleProject">' +
         projects.map(function(p){ return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join("") +
         '</select></div>' +
-      '<div class="field"><label for="bulkTitleMain">主角色</label>' +
+      '<div class="field"><label for="bulkTitleMain">项目主角色</label>' +
         '<input id="bulkTitleMain" type="text" maxlength="32" list="memberTitleOptions" autocomplete="off" placeholder="例如：后端开发；留空表示继承空间岗位">' +
         '<p class="hint">只影响花名册的展示与分组，不改变项目权限；留空回落到成员的岗位。</p></div>' +
       '<div class="field"><label>兼岗（最多 5 个，可选）</label>' +
@@ -1454,7 +1464,7 @@ function openMemberBulkTitle(onlyMembers){
       e.preventDefault();
       if(!isLiveBulkWs(wsId)){ err.textContent = "空间已切换，请关闭后重新操作。"; return; }
       var main = mainInput.value.trim();
-      if(main.length > 32){ err.textContent = "主角色最多 32 个字符"; mainInput.focus(); return; }
+      if(main.length > 32){ err.textContent = "项目主角色最多 32 个字符"; mainInput.focus(); return; }
       setMemberBulkBusy(layer, true); err.textContent = "";
       API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/projects/" + encodeURIComponent(projectSel.value) + "/member-roles", {
         userIds: members.map(function(m){ return m.userId; }),
@@ -1465,7 +1475,7 @@ function openMemberBulkTitle(onlyMembers){
         if(!isLiveBulkWs(wsId)) return;
         loadMemberRoles(wsId, true).then(function(){ renderMemberRows(); });
         var pname = projectSel.options[projectSel.selectedIndex] ? projectSel.options[projectSel.selectedIndex].textContent : "";
-        toast(main ? "已在「" + pname + "」为 " + members.length + " 人设置角色：" + main : "已恢复 " + members.length + " 人在「" + pname + "」的岗位继承", "fs");
+        toast(main ? "已在「" + pname + "」为 " + members.length + " 人设置项目角色：" + main : "已恢复 " + members.length + " 人在「" + pname + "」的岗位继承", "fs");
       }).catch(function(ex){ memberBulkError(layer, ex); });
     });
   });
@@ -1584,6 +1594,8 @@ function loadWsMemberList(){
       if(el) el.innerHTML = (options.roleTitles || DEFAULT_ROLE_TITLES).map(function(v){
         return '<option value="' + esc(v) + '"></option>';
       }).join("");
+      /* 字典里的部门即使暂时无人使用，也要出现在联想候选里 */
+      syncMemberDeptOptions(rt.wsMembersCache || []);
     }).catch(function(){ /* 候选加载失败不影响已有数据 */ });
   }).catch(function(ex){
     wsMemberList.innerHTML = '<div class="foot-note">加载失败：' + esc(ex.message || "网络异常") + '</div>';
@@ -1664,7 +1676,8 @@ function editMemberLabel(userId, kind){
 function editMemberCompany(userId){ editMemberLabel(userId, "company"); }
 var CAND_OPTIONS = {
   role: { label:"角色 / 岗位候选", max:32, placeholder:"输入角色或岗位后按 Enter" },
-  company: { label:"公司候选", max:64, placeholder:"输入公司后按 Enter" }
+  company: { label:"公司候选", max:64, placeholder:"输入公司后按 Enter" },
+  department: { label:"部门候选", max:32, placeholder:"输入部门后按 Enter" }
 };
 var CAND_MAX_ITEMS = 100;
 function candSectHTML(kind, inputId){
@@ -1679,14 +1692,14 @@ function candSectHTML(kind, inputId){
   '</section>';
 }
 function openMemberLabelOptions(){
-  if(!canManageMemberLabels()){ toast("仅空间主或管理员可维护角色与岗位候选", "warn"); return; }
+  if(!canManageMemberLabels()){ toast("仅空间主或管理员可维护公司、部门与角色候选", "warn"); return; }
   var wsId = rt.currentWs.id;
-  var layer = memberLabelLayer("公司与角色候选", "维护后供成员标注与筛选选择，内置角色及已使用标签会自动保留为建议；删除候选不会清除成员标签或改变权限。",
-    candSectHTML("role", "memberRoleOptions") + candSectHTML("company", "memberCompanyOptions"));
+  var layer = memberLabelLayer("公司、部门与角色候选", "维护后供成员标注与筛选选择，内置角色及已使用标签会自动保留为建议；删除候选不会清除成员标签或改变权限。",
+    candSectHTML("role", "memberRoleOptions") + candSectHTML("company", "memberCompanyOptions") + candSectHTML("department", "memberDeptCandOptions"));
   var form = layer.querySelector("form"), err = layer.querySelector("[data-label-error]"), busy = true;
-  var lists = { role:[], company:[] }, editors = {};
+  var lists = { role:[], company:[], department:[] }, editors = {};
   function setErr(text, isError){ err.textContent = text; err.classList.toggle("is-error", !!isError); }
-  ["role","company"].forEach(function(kind){
+  ["role","company","department"].forEach(function(kind){
     var cfg = CAND_OPTIONS[kind], sect = layer.querySelector('[data-cand="' + kind + '"]');
     var wrap = sect.querySelector("[data-cand-editor]"), input = wrap.querySelector("input"), count = sect.querySelector("[data-cand-count]");
     function render(){
@@ -1743,11 +1756,11 @@ function openMemberLabelOptions(){
   function setBusy(state){
     busy = state;
     form.querySelector('[type="submit"]').disabled = state;
-    ["role","company"].forEach(function(kind){ editors[kind].input.disabled = state; });
+    ["role","company","department"].forEach(function(kind){ editors[kind].input.disabled = state; });
   }
   function flushPending(){
     var ok = true;
-    ["role","company"].forEach(function(kind){
+    ["role","company","department"].forEach(function(kind){
       if(!ok) return;
       var val = editors[kind].input.value;
       if(val.trim()){ if(!editors[kind].add(val)) ok = false; editors[kind].input.value = ""; }
@@ -1758,7 +1771,8 @@ function openMemberLabelOptions(){
   loadMemberLabelOptions(wsId, true).then(function(options){
     lists.role = (options.roleTitles || DEFAULT_ROLE_TITLES).slice();
     lists.company = (options.companyNames || []).slice();
-    editors.role.render(); editors.company.render();
+    lists.department = (options.departmentNames || []).slice();
+    editors.role.render(); editors.company.render(); editors.department.render();
     setBusy(false); setErr("");
     editors.role.input.focus();
   }).catch(function(ex){ setErr(ex.message || "加载失败，请关闭后重试", true); });
@@ -1766,10 +1780,13 @@ function openMemberLabelOptions(){
     e.preventDefault(); if(busy) return;
     if(!rt.currentWs || rt.currentWs.id !== wsId){ setErr("空间已切换，请关闭并重新操作。", true); return; }
     if(!flushPending()) return;
-    var body = { roleTitles:lists.role.slice(), companyNames:lists.company.slice() };
+    var body = { roleTitles:lists.role.slice(), companyNames:lists.company.slice(), departmentNames:lists.department.slice() };
     setBusy(true); setErr("保存中…");
     API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/member-label-options", body).then(function(){
-      UI.closeModal(layer); window.dispatchEvent(new CustomEvent("ds:member-label-options-changed", {detail:{workspaceId:wsId}})); toast("已保存公司与角色候选", "fs");
+      UI.closeModal(layer); window.dispatchEvent(new CustomEvent("ds:member-label-options-changed", {detail:{workspaceId:wsId}})); toast("已保存公司、部门与角色候选", "fs");
+      loadMemberLabelOptions(wsId, true).then(function(){
+        if(rt.currentWs && rt.currentWs.id === wsId) syncMemberDeptOptions(rt.wsMembersCache || []);
+      }).catch(function(){});
     }).catch(function(ex){ setBusy(false); setErr(ex.message || "保存失败，请重试", true); });
   });
 }
@@ -1784,7 +1801,7 @@ wsMemberList.addEventListener("change", function(e){
   sel.disabled = true;
   API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/members/" +
     encodeURIComponent(userId) + "/role", { role: role }).then(function(){
-    toast("角色已改为「" + roleLabel(role) + "」", "fs");
+    toast("空间角色已改为「" + roleLabel(role) + "」", "fs");
     /* 改了自己的角色：当前空间角色已变，整页重载拿到新的权限口径 */
     if(rt.currentUser && userId === rt.currentUser.id){ window.location.reload(); return; }
     /* 角色影响矩阵的整行展示（全部项目 / 逐项目），旧缓存必须作废后再刷新 */
@@ -1796,7 +1813,7 @@ wsMemberList.addEventListener("change", function(e){
     sel.value = (rt.wsMembersCache || []).reduce(function(prev, m){
       return m.userId === userId ? (m.role || "member") : prev;
     }, "member");
-    toast(ex.message || "角色修改失败", "bad");
+    toast(ex.message || "空间角色修改失败", "bad");
   });
 });
 /* ---------- 项目可见范围矩阵 ---------- */
@@ -4422,7 +4439,7 @@ function userSpacesCell(u){
       esc(m.workspaceName) + ' · ' + esc(roleLabel(m.role)) + '</span>';
   }).join("");
   var more = list.length > 2 ? '<span class="tag ghost">+' + (list.length - 2) + '</span>' : '';
-  return '<button class="user-spaces" type="button" data-u-spaces="' + esc(u.id) + '" title="查看所属空间与角色">' +
+  return '<button class="user-spaces" type="button" data-u-spaces="' + esc(u.id) + '" title="查看所属空间与空间角色">' +
     shown + more + '</button>';
 }
 function openUserSpaces(u){
@@ -4458,7 +4475,7 @@ function openUserSpaces(u){
           '<span class="tag ' + (isAdmin ? "tag-primary" : "ghost") + '">' + (isAdmin ? "平台管理员" : "普通账号") + '</span>' +
           (u.disabled ? '<span class="tag tag-danger">已停用</span>' : '') +
         '</div>' +
-        '<section class="user-spaces-sect"><h4>所属共享空间与角色</h4>' +
+        '<section class="user-spaces-sect"><h4>所属共享空间与空间角色</h4>' +
           '<div class="member-list">' + rows + '</div>' +
           '<p class="foot-note">仅显示你有权进入的共享空间；每个账号另有仅本人可见的个人空间。</p>' +
         '</section>' +
@@ -4607,7 +4624,7 @@ function openUserEdit(u){
   $("dlgUserRole").disabled = lastAdmin;
   $("dlgUserRoleHint").textContent = lastAdmin
     ? "最后一名平台管理员不能降级为普通账号；如需调整，请先把其他账号设为平台管理员。"
-    : "普通账号只能管理自己的数据与参与的空间；平台管理员另可管理全部账号与系统设置。空间内的角色在「成员与角色」中分配。";
+    : "普通账号只能管理自己的数据与参与的空间；平台管理员另可管理全部账号与系统设置。空间角色在「成员与角色」中分配。";
   $("fDlgUserName").classList.remove("invalid");
   $("fDlgUserEmail").classList.remove("invalid");
   UI.openModal($("dlgUserEdit"));

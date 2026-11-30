@@ -24,6 +24,12 @@ public class TestCaseView {
     /** 所属目录节点 ID；module 是节点名快照，路径由前端按目录树拼 */
     private String moduleId;
     private String priority;
+    /** 用例类型：functional/api/perf/security/compat/usability，空 = 未设置 */
+    private String caseType;
+    /** 适用阶段：smoke/regress/accept/system，空 = 不限定 */
+    private String stage;
+    /** 用例标签（服务端从 tags_json 解析为数组下发） */
+    private List<String> tags;
     private List<Map<String, String>> steps;
     private String latestStatus;
     private String latestNote;
@@ -33,6 +39,14 @@ public class TestCaseView {
     private String latestBugTaskTitle;
     /** 关联缺陷已修复关闭（未删除且 board_column=done）：最新执行仍失败时前端提示「待复测」 */
     private Boolean latestBugResolved;
+    /** 评审批（sql/157）：项目关闭评审时为 none，前端不展示 */
+    private String reviewStatus;
+    private String reviewNote;
+    private String reviewRequestedBy;
+    private LocalDateTime reviewRequestedAt;
+    private String reviewedBy;
+    private String reviewedByUserId;
+    private LocalDateTime reviewedAt;
     /** 验证的工作项（多对多）；空数组表示只到需求级覆盖 */
     private List<CaseTaskLink> tasks;
     /** 最近一轮执行挂载的证据附件数（失败截图等） */
@@ -45,4 +59,7 @@ public class TestCaseView {
     /** 库内原始 JSON（仅服务端解析用，不下发） */
     @JsonIgnore
     private String stepsJson;
+    /** 库内原始标签 JSON（仅服务端解析用，不下发） */
+    @JsonIgnore
+    private String tagsJson;
 }

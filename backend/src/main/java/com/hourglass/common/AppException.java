@@ -31,4 +31,8 @@ public class AppException extends RuntimeException {
     public static AppException conflict(String message) {
         return new AppException(409, message);
     }
+
+    public static AppException tooManyRequests(String message) {
+        return new AppException(429, message);
+    }
 }

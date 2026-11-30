@@ -9,7 +9,7 @@ import java.util.List;
 @Data
 public class AiAssistantResponse {
 
-    /** answer / query / create_task / create_demand / demand_action / move_task / clarify / navigate */
+    /** answer / query / create_task / create_demand / demand_action / move_task / plan / clarify / navigate */
     private String intent;
     private String answer;
     private List<AiAssistantLink> links = new ArrayList<AiAssistantLink>();
@@ -27,6 +27,10 @@ public class AiAssistantResponse {
     private int total;
     private boolean hasMore;
     private AiAssistantDraft draft;
+    /** intent=plan：一句话里的多个写操作，按顺序执行由 /plans/confirm 逐步复核 */
+    private AiAssistantPlan plan;
+    /** intent=capability：可直接执行的页面 AI 能力，参数来自服务端校验过的上下文 */
+    private AiAssistantUiAction uiAction;
     /** 服务端盘点的缺失字段，绝不采用模型自报的选项 */
     private List<AiAssistantMissing> missing = new ArrayList<AiAssistantMissing>();
     private String question;

@@ -5,7 +5,7 @@
 
 import { avatarHTML } from "../lib/format.js";
 import { companyColor, companyNameOf } from "../lib/company.js";
-import { effectiveMemberRole } from "../lib/member-labels.js";
+import { memberOrg } from "../lib/member-labels.js";
 import { esc } from "./ui.js";
 
 var DOC_UNIT_ID = "__INTERNAL_EDITOR__DOCS_NORMAL";
@@ -19,15 +19,6 @@ var GAP = 6;
 var RETRY_MS = 30000;
 /* 同一时刻只开一个候选框：页面里可能同时存在编辑态与预览态表格 */
 var active = null;
-
-function memberOrg(m){
-  var company = companyNameOf(m);
-  var role = effectiveMemberRole(m);
-  return {
-    hasCompany: !!company,
-    text: (company || "未标注公司") + " · " + (role || "未设岗位")
-  };
-}
 
 /**
  * @param {Object} opts

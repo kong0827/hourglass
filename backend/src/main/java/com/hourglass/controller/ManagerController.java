@@ -53,10 +53,11 @@ public class ManagerController {
     public ApiResult<Map<String, Object>> reports(@RequestParam(required = false) String reqId,
                                                   @RequestParam(required = false) String roleTitle,
                                                   @RequestParam(required = false) String companyName,
+                                                  @RequestParam(required = false) String department,
                                                   @RequestParam(required = false) String versionId,
                                                   @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(managerService.reports(ctx.getWsId(), reqId, ctx.getUserId(),
-                roleTitle, companyName, versionId));
+                roleTitle, companyName, versionId, department));
     }
 
     @GetMapping("/reports/tasks")
@@ -73,10 +74,11 @@ public class ManagerController {
             @RequestParam(required = false) Integer offset,
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String pub,
+            @RequestParam(required = false) String department,
             @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(managerService.reportTasks(ctx.getWsId(), ctx.getUserId(),
                 reqId, roleTitle, companyName, chart, weekStart, state, bucket, date,
-                versionId, offset, limit, pub));
+                versionId, offset, limit, pub, department));
     }
 
     public ApiResult<Map<String, Object>> workload(WorkspaceCtx ctx) {
@@ -89,12 +91,14 @@ public class ManagerController {
                                                    @RequestParam(required = false) String reqId,
                                                    @RequestParam(required = false) String roleTitle,
                                                    @RequestParam(required = false) String companyName,
+                                                   @RequestParam(required = false) String department,
                                                    @CurrentWorkspace WorkspaceCtx ctx) {
         if (from != null || to != null) {
             return ApiResult.ok(managerService.workloadRange(ctx.getWsId(), ctx.getUserId(),
-                    from, to, reqId, roleTitle, companyName));
+                    from, to, reqId, roleTitle, companyName, department));
         }
-        return ApiResult.ok(managerService.workload(ctx.getWsId(), ctx.getUserId(), reqId, roleTitle, companyName));
+        return ApiResult.ok(managerService.workload(ctx.getWsId(), ctx.getUserId(), reqId, roleTitle,
+                companyName, department));
     }
 
     @GetMapping("/risks")
@@ -108,10 +112,11 @@ public class ManagerController {
                                                      @RequestParam(required = false) String reqId,
                                                      @RequestParam(required = false) String roleTitle,
                                                      @RequestParam(required = false) String companyName,
+                                                     @RequestParam(required = false) String department,
                                                      @RequestParam(required = false) List<String> memberUserIds,
                                                      @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(managerService.investment(ctx.getWsId(), ctx.getUserId(),
-                from, to, reqId, roleTitle, companyName, memberUserIds));
+                from, to, reqId, roleTitle, companyName, memberUserIds, department));
     }
 
     @GetMapping("/investment/tasks")
@@ -127,9 +132,11 @@ public class ManagerController {
             @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) List<String> memberUserIds,
             @RequestParam(required = false) String pub,
+            @RequestParam(required = false) String department,
             @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(managerService.investmentTasks(ctx.getWsId(), ctx.getUserId(),
-                from, to, reqId, roleTitle, companyName, dimension, key, offset, limit, memberUserIds, pub));
+                from, to, reqId, roleTitle, companyName, dimension, key, offset, limit, memberUserIds, pub,
+                department));
     }
 
     @PostMapping("/nudges")

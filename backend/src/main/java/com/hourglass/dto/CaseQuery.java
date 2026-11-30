@@ -24,6 +24,14 @@ public class CaseQuery {
     private List<String> moduleIds;
     /** 优先级 / __none */
     private String pri;
+    /** 用例类型：functional/api/perf/security/compat/usability / __none（未设置） */
+    private String caseType;
+    /** 适用阶段：smoke/regress/accept/system / __none（未设置） */
+    private String stage;
+    /** 评审状态筛选（sql/157）：pending/approved/rejected/draft/__none */
+    private String reviewStatus;
+    /** 标签（精确匹配一个标签文本） */
+    private String tag;
     /** 最近执行人 / __none */
     private String owner;
     /** 创建人显示名 / __none（未记录）：创建时写入一次，不随执行变化 */

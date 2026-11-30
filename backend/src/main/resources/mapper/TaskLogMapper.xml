@@ -63,6 +63,24 @@
     LIMIT 1
   </select>
 
+  <!-- 缺陷重开次数：从已完成退回非完成列（取消完成）的移动，只统计缺陷工作项 -->
+  <select id="selectBugReopenCounts" resultType="com.hourglass.dto.TaskReopenCount">
+    SELECT l.task_id AS taskId, COUNT(*) AS reopenCount
+    FROM task_log l
+    JOIN task t ON t.id = l.task_id AND t.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId}
+      AND t.item_type = 'bug'
+      <!-- 只统计在册缺陷：回收站里的任务不进度量口径，否则删除后重开次数仍被计入 -->
+      AND t.deleted_at IS NULL
+      AND l.action = 'move'
+      AND l.from_column = 'done'
+      AND l.to_column IS NOT NULL
+      AND l.to_column &lt;&gt; 'done'
+      AND t.req_id IN
+      <foreach collection="reqIds" item="reqId" open="(" separator="," close=")">#{reqId}</foreach>
+    GROUP BY l.task_id
+  </select>
+
   <sql id="workspaceActivityWhere">
     WHERE l.workspace_id = #{workspaceId}
     <if test="!includeConfig">

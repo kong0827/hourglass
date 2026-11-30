@@ -12,6 +12,8 @@ public class AiAssistantConfirmResponse {
     private String demandId;
     private String title;
     private String href;
+    /** 目标所在项目：计划里后续步骤用它确定项目，不需要再查一次 */
+    private String reqId;
     /** 需求新状态名 / 工作项新列名 */
     private String statusName;
     /** 给人看的结果说明 */

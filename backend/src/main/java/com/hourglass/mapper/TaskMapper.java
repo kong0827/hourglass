@@ -5,6 +5,7 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskFacetRow;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -232,6 +233,13 @@ public interface TaskMapper {
                                             @Param("ids") List<String> ids);
 
     int update(Task task);
+
+    /** 只改关联需求，不覆盖标题/负责人/标签等未提交字段；调用方须已锁任务并校验权限与项目一致。 */
+    @Update("UPDATE task SET demand_id = #{demandId}, "
+            + "updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND)) "
+            + "WHERE workspace_id = #{workspaceId} AND id = #{taskId} AND deleted_at IS NULL")
+    int bindDemand(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId,
+                   @Param("demandId") String demandId);
 
     /** 版本范围真实变化后仅推进抽屉 CAS 时间戳；秒精度下也严格递增，调用方须持有项目/任务锁。 */
     int touchDeliveryRevision(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);

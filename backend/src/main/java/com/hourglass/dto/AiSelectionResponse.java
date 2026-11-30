@@ -14,10 +14,10 @@ public class AiSelectionResponse {
 
     private String action;
 
-    /** rewrite/shorten/expand：替换文本（纯文本，段落之间空一行）；explain：解释正文 */
+    /** rewrite/shorten/expand/continue/polish/acceptance：建议文本；explain：解释正文 */
     private String text;
 
-    /** explain：可能引起误解或原文没写清的地方；expand：待确认假设（只展示，不随替换写回）；rewrite/shorten 为空 */
+    /** explain/expand/continue/acceptance：待确认说明或假设（只展示，不随替换写回）；polish：关键修改说明；rewrite/shorten 为空 */
     private List<String> notes = new ArrayList<String>();
 
     private int beforeChars;

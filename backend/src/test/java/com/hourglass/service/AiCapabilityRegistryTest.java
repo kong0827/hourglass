@@ -1,0 +1,126 @@
+package com.hourglass.service;
+
+import com.hourglass.dto.AiCapabilitiesView;
+import com.hourglass.dto.AiCapability;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 能力注册表：定义完整性与按权限 / 额度组装视图 */
+class AiCapabilityRegistryTest {
+
+    @Test
+    void specsHaveUniqueIdsAndCompleteMetadata() {
+        Set<String> ids = new HashSet<String>();
+        for (AiCapability c : AiCapabilityRegistry.all()) {
+            assertTrue(ids.add(c.getId()), "id 重复：" + c.getId());
+            assertNotNull(c.getName());
+            assertNotNull(c.getGenerateEndpoint());
+            assertFalse(c.getContexts().isEmpty(), "缺少页面上下文：" + c.getId());
+            assertFalse(c.getResultKind() == null || c.getResultKind().trim().isEmpty(), "缺少产出类型：" + c.getId());
+            if (c.isRequiresWrite()) {
+                assertTrue(c.getUsageIntent() != null, "写类能力应计入用量：" + c.getId());
+            }
+        }
+        /* 文档页三个入口必须都在，避免后续改名把菜单弄空 */
+        assertNotNull(AiCapabilityRegistry.find("reqdoc.split"));
+        assertNotNull(AiCapabilityRegistry.find("reqdoc.audit"));
+        assertNotNull(AiCapabilityRegistry.find("reqdoc.testcases"));
+        assertEquals("/api/ai/testcases/apply",
+                AiCapabilityRegistry.find("reqdoc.testcases").getApplyEndpoint());
+    }
+
+    @Test
+    void unknownCapabilityFailsLoudly() {
+        assertThrows(IllegalArgumentException.class, () -> AiCapabilityRegistry.find("reqdoc.missing"));
+    }
+
+    @Test
+    void assembleMarksEverythingAvailableWithoutLimits() {
+        AiCapabilitiesView v = AiCapabilityRegistry.assemble(AiCapabilityRegistry.all(), true, "正常",
+                "team", "团队 AI", "member", true, new HashMap<String, Integer>(), 0);
+
+        assertTrue(v.isAiReady());
+        assertTrue(v.isCanWriteAnyProject());
+        for (AiCapability c : v.getCapabilities()) {
+            assertTrue(c.isAvailable(), "应可用：" + c.getId());
+            assertNull(c.getUnavailableReason());
+            assertNull(c.getDailyLimit(), "默认不限额：" + c.getId());
+            assertNull(c.getRemainingToday());
+        }
+    }
+
+    @Test
+    void assembleBlocksWhenAiMissing() {
+        AiCapabilitiesView v = AiCapabilityRegistry.assemble(AiCapabilityRegistry.all(), false, "未配置 AI",
+                "none", "未配置", "member", true, new HashMap<String, Integer>(), 0);
+
+        for (AiCapability c : v.getCapabilities()) {
+            assertFalse(c.isAvailable(), "AI 不可用时不应可用：" + c.getId());
+            assertEquals("未配置 AI", c.getUnavailableReason());
+        }
+    }
+
+    @Test
+    void assembleBlocksWriteCapabilitiesForReadOnlyMember() {
+        AiCapabilitiesView v = AiCapabilityRegistry.assemble(AiCapabilityRegistry.all(), true, "正常",
+                "team", "团队 AI", "member", false, new HashMap<String, Integer>(), 0);
+
+        for (AiCapability c : v.getCapabilities()) {
+            if (c.isRequiresWrite()) {
+                assertFalse(c.isAvailable(), "只读用户不应可用：" + c.getId());
+                assertEquals("当前空间没有你可写的项目", c.getUnavailableReason());
+            } else {
+                assertTrue(c.isAvailable(), "只读能力仍应可用：" + c.getId());
+            }
+        }
+    }
+
+    @Test
+    void assembleAppliesDailyLimitByUsageIntent() {
+        Map<String, Integer> used = new HashMap<String, Integer>();
+        used.put("feature:testcase_gen", 3);
+        used.put("feature:reqdoc_split", 1);
+
+        AiCapabilitiesView v = AiCapabilityRegistry.assemble(AiCapabilityRegistry.all(), true, "正常",
+                "team", "团队 AI", "owner", true, used, 3);
+
+        AiCapability cases = byId(v, "reqdoc.testcases");
+        assertEquals(Integer.valueOf(3), cases.getDailyLimit());
+        assertEquals(Integer.valueOf(3), cases.getUsedToday());
+        assertEquals(Integer.valueOf(0), cases.getRemainingToday());
+        assertFalse(cases.isAvailable());
+        assertTrue(cases.getUnavailableReason().contains("今日 AI 次数已用完"));
+
+        AiCapability split = byId(v, "reqdoc.split");
+        assertEquals(Integer.valueOf(1), split.getUsedToday());
+        assertEquals(Integer.valueOf(2), split.getRemainingToday());
+        assertTrue(split.isAvailable());
+
+        AiCapability assistant = byId(v, "assistant.chat");
+        assertNull(assistant.getDailyLimit(), "助手走独立限流，不计能力额度");
+        assertNull(assistant.getUsedToday());
+        assertTrue(assistant.isAvailable());
+    }
+
+    private static AiCapability byId(AiCapabilitiesView v, String id) {
+        List<AiCapability> list = v.getCapabilities();
+        for (AiCapability c : list) {
+            if (id.equals(c.getId())) {
+                return c;
+            }
+        }
+        throw new AssertionError("没有这个能力：" + id);
+    }
+}

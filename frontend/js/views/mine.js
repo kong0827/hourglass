@@ -1690,7 +1690,7 @@ function hm(minutes) {
 function teamSectionError(err, title) {
   if (err && err.code === 4030) {
     return '<div class="mw-bigstate err" style="margin-top:10px;padding:24px 16px"><span class="mw-bigico">' + icon("ban", 20) + '</span>' +
-      '<h3>' + esc(title || "当前角色无权查看") + '</h3><p>该区块仅对空间管理员开放，请联系空间主调整成员角色。</p></div>';
+      '<h3>' + esc(title || "当前账号无权查看") + '</h3><p>该区块仅对空间管理员开放，请联系空间主调整成员的空间角色。</p></div>';
   }
   return '<div class="mw-bigstate err" style="margin-top:10px;padding:24px 16px"><span class="mw-bigico">' + icon("alertCircle", 20) + '</span>' +
     '<h3>' + esc(title || "加载失败") + '</h3><p>' + esc(err && err.message ? err.message : "网络异常，请稍后重试") + '</p>' +
@@ -1725,7 +1725,7 @@ function renderTeamView() {
   if (st === "error") {
     var ex = mw.team.err;
     mineBody.innerHTML = (ex && ex.code === 4030)
-      ? '<div class="mw-bigstate err"><span class="mw-bigico">' + icon("ban", 20) + '</span><h3>当前角色无权查看团队数据</h3>' +
+      ? '<div class="mw-bigstate err"><span class="mw-bigico">' + icon("ban", 20) + '</span><h3>当前账号无权查看团队数据</h3>' +
         '<p>团队页签仅对空间主、管理员开放。</p></div>'
       : errorHTML(ex);
     return;

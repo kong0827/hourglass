@@ -459,6 +459,58 @@ public class TaskCommandService {
         return savedTaskResponse(userId, workspaceId, id);
     }
 
+    /**
+     * 只把一条已存在的需求绑定到工作项（AI 助手「新建需求并绑定」用）。
+     * 不走整单 update：未提交的标题、负责人、标签等字段保持原值；
+     * 权限、可见范围、需求状态与审计口径与详情保存一致。
+     */
+    @Transactional
+    public Task bindDemand(String userId, String workspaceId, String taskId, String demandId) {
+        String tid = Texts.trimToNull(taskId);
+        if (tid == null) {
+            throw AppException.badRequest("请先选择要绑定的工作项");
+        }
+        String did = Texts.trimToNull(demandId);
+        if (did == null) {
+            throw AppException.badRequest("请先选择要绑定的需求");
+        }
+        Demand demand = demandMapper.selectById(did);
+        if (demand == null || !workspaceId.equals(demand.getWorkspaceId())
+                || (demand.getReqId() != null && !projectAccess.canView(workspaceId, userId, demand.getReqId()))) {
+            throw AppException.notFound("需求不存在或你没有访问权限");
+        }
+        Task old = scopeLock.lockTask(workspaceId, tid);
+        if (old == null || old.getDeletedAt() != null) {
+            throw AppException.notFound("任务不存在");
+        }
+        projectAccess.assertViewTask(workspaceId, userId, old);
+        projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+        if (demand.getId().equals(old.getDemandId())) {
+            return savedTaskResponse(userId, workspaceId, tid);
+        }
+        if (Texts.trimToNull(old.getReqId()) == null) {
+            throw AppException.badRequest("工作项还没有所属项目，无法绑定需求");
+        }
+        if (!old.getReqId().equals(demand.getReqId())) {
+            throw AppException.badRequest("所选需求不属于该项目");
+        }
+        if ("closed".equals(demand.getStatus()) || "done".equals(demand.getStatus())
+                || "canceled".equals(demand.getStatus()) || "rej".equals(demand.getStatus())) {
+            throw AppException.badRequest("已关闭或已完成的需求不能新建关联任务");
+        }
+        if (taskMapper.bindDemand(workspaceId, tid, demand.getId()) != 1) {
+            throw new AppException(409, "任务已被其他人修改，请刷新后重试");
+        }
+        Task after = new Task();
+        after.setId(tid);
+        after.setDemandId(demand.getId());
+        logDemandChange(userId, workspaceId, old, after);
+        audit.log(userId, workspaceId, tid, "update",
+                "更新任务「" + old.getTitle() + "」：关联需求「" + demand.getTitle() + "」");
+        demandCompletion.refreshCompletion(workspaceId, demand.getId());
+        return savedTaskResponse(userId, workspaceId, tid);
+    }
+
     /** 保存响应与详情一致：读取落库后的绑定，并按最终项目/负责人重新计算发布权限。 */
     private Task savedTaskResponse(String userId, String workspaceId, String id) {
         Task result = taskMapper.selectById(id);

@@ -1595,6 +1595,9 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .menu-item.danger:hover{background:var(--danger-soft);}
 .menu-item .k{margin-left:auto;font-size:11px;color:var(--text-3);font-family:var(--font-mono);}
 .menu-item:disabled{opacity:.45;pointer-events:none;}
+/* 能力注册表把不可用项置灰但仍可点击：点击给出原因（未配置 AI / 配额用完），避免误以为菜单坏了 */
+.menu-item.is-off{opacity:.55;}
+.menu-item.is-off:hover,.menu-item.is-off:focus-visible{background:transparent;}
 /* 视图菜单行：名称占满，右侧删除按钮 */
 .menu-row{display:flex;align-items:center;gap:var(--space-1);}
 .menu-row .menu-item{flex:1 1 auto;min-width:0;}
@@ -2776,6 +2779,11 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .case-detail-tabs button.on{color:var(--text);border-bottom-color:var(--primary);font-weight:600;}
 .case-detail-tabs .cnt{margin-left:2px;font-size:11px;font-weight:500;color:var(--text-3);}
 .case-detail-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 20px 24px;display:flex;flex-direction:column;gap:14px;}
+/* 评论页签：复用需求评论的条目/表单样式，只放开高度限制并给输入框更舒展的行高 */
+.case-comments{display:flex;flex-direction:column;gap:12px;}
+.case-comments .reqdoc-comment-list{max-height:none;margin-bottom:0;gap:8px;}
+.case-comment-form textarea{min-height:76px;line-height:1.6;}
+.case-comments .foot-note{margin:0;}
 /* 关键信息小卡：只放优先级 / 执行人 / 最近执行；模块、需求、分组进下面的整宽归属区 */
 .case-keyrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2);}
 .case-kcard{display:flex;flex-direction:column;gap:var(--space-1);min-width:0;padding:9px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);transition:background var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out);}

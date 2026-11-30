@@ -10,7 +10,7 @@ import lombok.Data;
 public class SearchQuery {
 
     private String q;
-    /** project/task/doc/demand/case，空=全部 */
+    /** project/task/doc/demand/case/attachment，空=全部 */
     private String type;
     private String reqId;
     private String versionId;

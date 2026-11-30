@@ -70,7 +70,8 @@ class TestCaseServiceSamplePackTest {
             mock(WorkspaceMemberMapper.class),
             moduleService,
             setMapper,
-            mock(DemandCompletionService.class));
+            mock(DemandCompletionService.class),
+            mock(com.hourglass.mapper.CaseCommentMapper.class));
 
     @BeforeEach
     void setUp() {

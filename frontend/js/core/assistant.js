@@ -34,6 +34,11 @@ var transcript = [];
 var draft = null;
 var requestId = "";
 var missing = [];
+/* 多步计划卡：与单步草稿共用 #aiDraftSlot，同一会话只保留一张 */
+var planState = null;
+var planRequestId = "";
+var planRunning = false;
+var planEdits = {};
 var busy = false;
 var abortCtrl = null;
 /* 每次发送/重置递增：迟到的回答按序号丢弃，避免清空会话后又插回旧内容 */
@@ -383,6 +388,14 @@ function bind(){
     if(fb){ sendFeedback(fb); return; }
     var link = e.target.closest("[data-ai-href]");
     if(link){ e.preventDefault(); goHref(link.getAttribute("data-ai-href")); return; }
+    var capBtn = e.target.closest("[data-ai-capability]");
+    if(capBtn){
+      runCapability(capBtn.getAttribute("data-ai-capability"), {
+        docId: capBtn.getAttribute("data-ai-cap-doc") || "",
+        demandId: capBtn.getAttribute("data-ai-cap-demand") || ""
+      });
+      return;
+    }
     var sug = e.target.closest("[data-ai-suggest]");
     if(sug){ send(sug.getAttribute("data-ai-suggest")); return; }
     if(e.target.closest("[data-ai-retry]")){
@@ -396,11 +409,19 @@ function bind(){
       requestChat();
       return;
     }
+    if(e.target.closest("[data-ai-plan-discard]")){ clearDraft(); return; }
+    if(e.target.closest("[data-ai-plan-confirm]")){ executePlan(); return; }
+    if(e.target.closest("[data-ai-plan-retry]")){ executePlan(); return; }
     if(e.target.closest("[data-ai-discard]")){ clearDraft(); return; }
+    if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
   });
-  els.draftSlot.addEventListener("input", syncDraftState);
-  els.draftSlot.addEventListener("change", onDraftChange);
+  els.draftSlot.addEventListener("input", function(e){
+    if(planState) onPlanEdit(e); else syncDraftState();
+  });
+  els.draftSlot.addEventListener("change", function(e){
+    if(planState) onPlanChange(e); else onDraftChange(e);
+  });
   els.form.addEventListener("submit", function(e){
     e.preventDefault();
     if(busy){ stop(); return; }
@@ -757,6 +778,7 @@ function handleResponse(res){
     if(res.facts && res.facts.length) appendFacts(bot, res.facts);
     if(res.tasks && res.tasks.length) appendTaskList(bot, res.tasks);
   }
+  if(res.uiAction) appendCapability(bot, res.uiAction);
   if(question && answer.indexOf(question) === -1){
     var q = document.createElement("div");
     q.className = "ai-msg note";
@@ -765,7 +787,18 @@ function handleResponse(res){
     scrollBottom();
   }
 
-  if(res.requestId && res.draft){
+  if(res.intent === "plan" && res.plan && res.requestId){
+    clearDraft();
+    planState = normalizePlan(res.plan);
+    planRequestId = res.requestId;
+    planEdits = {};
+    planRunning = false;
+    renderPlan();
+  } else if(res.requestId && res.draft){
+    planState = null;
+    planRequestId = "";
+    planEdits = {};
+    planRunning = false;
     missing = res.missing || [];
     draft = normalizeDraft(res.draft);
     requestId = res.requestId;
@@ -774,6 +807,49 @@ function handleResponse(res){
     /* 模型想执行操作却没给可用草稿：只提示补充，不凭空造卡片 */
     appendNote("请把要操作的对象（工作项或需求标题）和所属项目再说具体一点。");
   }
+}
+
+/* ==================== 页面能力动作卡 ====================
+   服务端确认当前页有目标（文档/需求）且能力可用后才下发；按钮只带能力 id 与目标 id，
+   执行仍走对应页面自己的 AI 链路（进度弹窗、草稿勾选、确认落库都不绕过）。 */
+
+function appendCapability(container, action){
+  if(!action || !action.capabilityId) return;
+  var params = action.params || {};
+  var card = document.createElement("div");
+  card.className = "ai-cap-card";
+  card.innerHTML =
+    '<div class="ai-cap-head">' + icon("ai", 14) + '<span>' + esc(action.label || "页面能力") + '</span></div>' +
+    (action.hint ? '<div class="ai-cap-hint">' + esc(action.hint) + '</div>' : "") +
+    '<div class="ai-cap-foot">' +
+      '<button class="btn sm primary" type="button" data-ai-capability="' + esc(action.capabilityId) + '"' +
+        ' data-ai-cap-doc="' + esc(params.docId || "") + '"' +
+        ' data-ai-cap-demand="' + esc(params.demandId || "") + '">开始</button>' +
+    '</div>';
+  container.appendChild(card);
+  scrollBottom();
+}
+
+function runCapability(capId, params){
+  params = params || {};
+  if(capId === "demand.split"){
+    if(!params.demandId){ appendError("当前页没有可拆分的需求，请先打开需求详情。"); return; }
+    closePanel();
+    loadView("demands").then(function(m){
+      if(m && m.openDemandSplitById) m.openDemandSplitById(params.demandId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  var docId = params.docId;
+  if(!docId && activeView === "requirements"){
+    var rm = viewModule("requirements");
+    if(rm && rm.aiContextDoc) docId = rm.aiContextDoc();
+  }
+  if(!docId){ appendError("当前页没有打开的需求文档，请先打开文档，或从文档页右上角的 AI 菜单操作。"); return; }
+  closePanel();
+  loadView("requirements").then(function(m){
+    if(m && m.runDocAiCapability) m.runDocAiCapability(capId, docId);
+  }).catch(function(){ /* loadView 已给出提示 */ });
 }
 
 function trimHistory(){
@@ -1046,6 +1122,9 @@ function normalizeDraft(d){
     versionName: d.versionName || "",
     taskId: d.taskId || "",
     taskTitle: d.taskTitle || "",
+    bindTask: !!d.bindTask,
+    bindTaskId: d.bindTaskId || "",
+    bindTaskTitle: d.bindTaskTitle || "",
     currentColumn: d.currentColumn || "",
     currentColumnName: d.currentColumnName || "",
     targetColumn: d.targetColumn || "",
@@ -1054,7 +1133,11 @@ function normalizeDraft(d){
     versions: list(d.versions),
     columns: list(d.columns),
     demandCandidates: list(d.demandCandidates),
-    taskCandidates: list(d.taskCandidates)
+    taskCandidates: list(d.taskCandidates),
+    /* 计划内依赖：服务端注入前序步骤结果，前端只用于展示依赖与勾选级联 */
+    demandIdFromStep: typeof d.demandIdFromStep === "number" ? d.demandIdFromStep : null,
+    taskIdFromStep: typeof d.taskIdFromStep === "number" ? d.taskIdFromStep : null,
+    reqIdFromStep: typeof d.reqIdFromStep === "number" ? d.reqIdFromStep : null
   };
 }
 
@@ -1074,11 +1157,34 @@ function copyDraft(){
     severity: draft.severity || "",
     boardColumn: draft.boardColumn || "backlog",
     fromDemand: !!draft.fromDemand,
-    demandId: draft.fromDemand ? (draft.demandId || "") : ""
+    demandId: draft.fromDemand ? (draft.demandId || "") : "",
+    bindTask: draft.action === "create_demand" && !!draft.bindTask,
+    bindTaskId: draft.action === "create_demand" && draft.bindTask ? (draft.bindTaskId || "") : ""
   };
 }
 
 function writableProjects(){ return (boot && boot.projects) || []; }
+
+/* 服务端为缺失字段给出的推荐项：只用于预选，用户仍可改；不信任前端自造选项 */
+function recommendedOption(field){
+  for(var i = 0; i < (missing || []).length; i++){
+    var m = missing[i];
+    if(m.field !== field) continue;
+    var opts = m.options || [];
+    for(var j = 0; j < opts.length; j++){
+      if(opts[j].recommended) return opts[j];
+    }
+    return null;
+  }
+  return null;
+}
+
+function missingHintOf(field){
+  for(var i = 0; i < (missing || []).length; i++){
+    if(missing[i].field === field) return missing[i].hint || "";
+  }
+  return "";
+}
 
 function projectOptions(){
   var projects = writableProjects();
@@ -1091,6 +1197,10 @@ function projectOptions(){
   var found = list.some(function(p){ return p.id === draft.reqId; });
   /* 服务端草稿里的项目不在可写集合中时，宁可清空也不展示 */
   if(!found) draft.reqId = "";
+  if(!draft.reqId){
+    var rec = recommendedOption("reqId");
+    if(rec && list.some(function(p){ return p.id === rec.value; })) draft.reqId = rec.value;
+  }
   return '<option value="">请选择项目</option>' + projectOptionsHTML(list, draft.reqId);
 }
 
@@ -1100,14 +1210,18 @@ function optionsHTML(options, selected, placeholder){
   options.forEach(function(o){
     var on = o.value === selected;
     if(on) found = true;
-    html.push('<option value="' + esc(o.value) + '"' + (on ? " selected" : "") + '>' + esc(o.label) + '</option>');
+    html.push('<option value="' + esc(o.value) + '"' + (on ? " selected" : "") +
+      (o.hint ? ' title="' + esc(o.hint) + '"' : "") + '>' + esc(o.label) + '</option>');
   });
   return { html: html.join(""), found: found };
 }
 
 function severityOptions(){
+  var rec = recommendedOption("severity");
+  if(!draft.severity && rec) draft.severity = rec.value;
   return '<option value="">请选择</option>' + SEVERITIES.map(function(s){
-    return '<option value="' + s[0] + '"' + (draft.severity === s[0] ? " selected" : "") + '>' + s[1] + '</option>';
+    var hint = rec && rec.value === s[0] ? ' title="' + esc(rec.hint || "推荐") + '"' : "";
+    return '<option value="' + s[0] + '"' + (draft.severity === s[0] ? " selected" : "") + hint + '>' + s[1] + '</option>';
   }).join("");
 }
 
@@ -1158,17 +1272,37 @@ function createTaskBody(){
 
 function createDemandBody(){
   var kinds = optionsHTML(ITEM_KINDS.map(function(k){ return { value: k, label: k }; }), draft.itemKind, null);
-  return '<label class="ai-field"><span>需求标题</span>' +
+  var head = "";
+  var bind = !!draft.bindTask;
+  if(bind){
+    if(draft.bindTaskId){
+      head = '<div class="ai-target">' +
+          '<div class="ai-target-meta">提交后绑定到工作项' + (draft.projectName ? " · " + esc(draft.projectName) : "") +
+            (draft.taskCandidates.length ? '<button class="ai-rebind" type="button" data-ai-rebind>换一个</button>' : "") +
+          '</div>' +
+          '<div class="ai-target-title">' + esc(draft.bindTaskTitle || draft.bindTaskId) + '</div>' +
+        '</div>';
+    }else if(draft.taskCandidates.length){
+      var cands = optionsHTML(draft.taskCandidates, draft.bindTaskId, "请选择要绑定的工作项");
+      head = '<label class="ai-field"><span>绑定到工作项</span><select data-ai-bind>' + cands.html + '</select></label>';
+    }else{
+      head = '<div class="ai-target"><div class="ai-target-meta">要绑定到哪个工作项？请在对话里说明工作项标题。</div></div>';
+    }
+  }
+  return head +
+    '<label class="ai-field"><span>需求标题</span>' +
       '<input type="text" maxlength="80" data-ai-title value="' + esc(draft.title) + '" placeholder="一句话说清要做什么" />' +
     '</label>' +
     '<div class="ai-field-row">' +
-      '<label class="ai-field"><span>所属项目</span><select data-ai-req>' + projectOptions() + '</select></label>' +
+      /* 绑定工作项时项目由工作项决定，不再让用户改 */
+      (bind ? "" : '<label class="ai-field"><span>所属项目</span><select data-ai-req>' + projectOptions() + '</select></label>') +
       '<label class="ai-field"><span>需求类型</span><select data-ai-kind>' + kinds.html + '</select></label>' +
     '</div>' +
     '<div class="ai-chips">' +
       chip(draft.priority ? (PRIO_LABEL[draft.priority] || draft.priority) : "") +
       chip(draft.expectDate ? "期望 " + draft.expectDate : "") +
       chip(draft.source ? "来源 " + draft.source : "") +
+      chip(bind && draft.projectName ? "项目随工作项 " + draft.projectName : "") +
     '</div>' + descHTML();
 }
 
@@ -1230,6 +1364,10 @@ function moveTaskBody(){
       '</div>';
   }
   var cols = draft.columns.filter(function(c){ return !draft.currentColumn || c.value !== draft.currentColumn; });
+  if(!draft.targetColumn){
+    var rec = recommendedOption("targetColumn");
+    if(rec && cols.some(function(c){ return c.value === rec.value; })) draft.targetColumn = rec.value;
+  }
   var colSel = optionsHTML(cols, draft.targetColumn, "请选择目标列");
   if(!colSel.found) draft.targetColumn = "";
   html += '<label class="ai-field"><span>移到</span><select data-ai-column>' + colSel.html + '</select></label>' +
@@ -1260,9 +1398,11 @@ function renderDraft(){
     : createTaskBody();
   var slot = els.draftSlot;
   slot.hidden = false;
+  var title = draft.action === "create_demand" && draft.bindTask
+    ? "待确认的需求 · 绑定工作项" : CARD_TITLE[draft.action];
   slot.innerHTML =
     '<div class="ai-draft-card" data-ai-action-kind="' + esc(draft.action) + '">' +
-      '<div class="ai-draft-head">' + icon("checklist", 14) + '<span>' + esc(CARD_TITLE[draft.action]) + '</span>' +
+      '<div class="ai-draft-head">' + icon("checklist", 14) + '<span>' + esc(title) + '</span>' +
         '<button class="ai-icon-btn" type="button" data-ai-discard aria-label="放弃草稿">' + icon("close", 14) + '</button>' +
       '</div>' +
       body +
@@ -1300,6 +1440,8 @@ function onDraftChange(e){
   if(c){ readDraftInputs(); draft.targetColumn = c.value; renderDraft(); return; }
   var dm = e.target.closest("[data-ai-demand]");
   if(dm){ pickDemand(dm.value); return; }
+  var bt = e.target.closest("[data-ai-bind]");
+  if(bt){ pickBindTask(bt.value); return; }
   var tk = e.target.closest("[data-ai-task]");
   if(tk){ pickTask(tk.value); return; }
   syncDraftState();
@@ -1391,6 +1533,26 @@ function previewTargetStatus(d){
   return TARGET_STATUS[d.demandAction];
 }
 
+function pickBindTask(id){
+  if(!id) return;
+  var cand = draft.taskCandidates.filter(function(c){ return c.value === id; })[0];
+  readDraftInputs();
+  draft.bindTaskId = id;
+  draft.bindTaskTitle = cand ? cand.label : "";
+  /* 项目由服务端按工作项确定，这里不猜；候选标题也不回传模型 */
+  missing = (missing || []).filter(function(m){ return m.field !== "bindTaskId"; });
+  renderDraft();
+}
+
+/* 换绑：回到候选下拉；已选标题清掉，避免旧标题跟着提交又和选择不一致 */
+function rebindTask(){
+  if(!draft) return;
+  readDraftInputs();
+  draft.bindTaskId = "";
+  draft.bindTaskTitle = "";
+  renderDraft();
+}
+
 function pickTask(id){
   if(!id) return;
   var cand = draft.taskCandidates.filter(function(c){ return c.value === id; })[0];
@@ -1407,8 +1569,10 @@ function draftNeeds(){
   var need = [];
   if(draft.action === "create_task" || draft.action === "create_demand"){
     if(draft.fromDemand && !draft.demandId){ need.push("要拆分的需求"); return need; }
+    var bind = draft.action === "create_demand" && draft.bindTask;
+    if(bind && !draft.bindTaskId){ need.push("要绑定的工作项"); }
     if(!(draft.title || "").trim()) need.push(draft.action === "create_demand" ? "需求标题" : "标题");
-    if(!draft.reqId) need.push("所属项目");
+    if(!draft.reqId && !bind) need.push("所属项目");
     if(draft.action === "create_task" && draft.itemType === "bug" && !draft.severity) need.push("严重度");
   } else if(draft.action === "demand_action"){
     if(!draft.demandId) need.push("目标需求");
@@ -1436,13 +1600,25 @@ function syncDraftState(){
   var btn = field("[data-ai-confirm]");
   if(btn) btn.disabled = need.length > 0 || !requestId;
   var hint = field("[data-ai-hint]");
-  if(hint) hint.textContent = need.length ? ("还需要补充：" + need.join("、")) : readyHint();
+  if(hint){
+    var msg = need.length ? ("还需要补充：" + need.join("、")) : readyHint();
+    if(need.length){
+      for(var i = 0; i < (missing || []).length; i++){
+        if(missing[i].hint){ msg += "（" + missing[i].hint + "）"; break; }
+      }
+    }
+    hint.textContent = msg;
+  }
 }
 
 function clearDraft(){
   draft = null;
   requestId = "";
   missing = [];
+  planState = null;
+  planRequestId = "";
+  planEdits = {};
+  planRunning = false;
   if(!els) return;
   els.draftSlot.hidden = true;
   els.draftSlot.innerHTML = "";
@@ -1456,6 +1632,7 @@ function confirmPayload(){
     if(draft.action === "create_task" && draft.itemType === "bug") p.severity = draft.severity;
     if(draft.action === "create_task" && draft.fromDemand) p.demandId = draft.demandId;
     if(draft.action === "create_demand") p.itemKind = draft.itemKind;
+    if(draft.action === "create_demand" && draft.bindTask && draft.bindTaskId) p.bindTaskId = draft.bindTaskId;
   } else if(draft.action === "demand_action"){
     p.demandId = draft.demandId;
     p.demandAction = draft.demandAction;
@@ -1500,9 +1677,11 @@ function afterConfirm(action, res){
   var msg = res.message || "已完成。";
   if(res.kind === "demand"){
     var link = res.demandId ? [{ label: "查看需求", href: "#/demands?demand=" + encodeURIComponent(res.demandId) }] : [];
+    if(res.taskId) link.push({ label: "打开工作项", href: "#/board?task=" + encodeURIComponent(res.taskId) });
     appendBot((res.title ? "「" + res.title + "」" : "") + msg, link);
     toast(action === "create_demand" ? "需求已提交" : "需求已更新", "fs");
     refreshDemands(res.demandId);
+    if(res.taskId) loadBoard({ silent: true });
     return;
   }
   var href = res.taskId ? "#/board?task=" + encodeURIComponent(res.taskId) : "";
@@ -1513,6 +1692,376 @@ function afterConfirm(action, res){
   if(action === "move_task" && res.taskId && rt.editingId === res.taskId){
     appendNote("工作项抽屉里显示的状态可能已过期，重新打开即可看到最新状态。");
   }
+}
+
+/* ==================== 多步计划卡 ====================
+   服务端把一句话拆成有序写步骤后才下发；前端只做三件事：
+   勾选（含依赖级联）、少量关键字段的行内修改、逐行结果展示。
+   权限、可见范围与流转规则全部在服务端复核，这里不自行判断能否执行。 */
+
+function normalizePlan(p){
+  var steps = list(p.steps).map(function(s, i){
+    return {
+      index: typeof s.index === "number" ? s.index : i,
+      action: s.action || "",
+      label: s.label || "",
+      draft: normalizeDraft(s.draft || {}),
+      missing: list(s.missing),
+      checked: true,
+      status: "",
+      statusText: "",
+      result: null
+    };
+  });
+  return { title: p.title || "执行计划", summary: p.summary || "", steps: steps, lastSummary: "" };
+}
+
+function planStepByIndex(idx){
+  if(!planState) return null;
+  for(var i = 0; i < planState.steps.length; i++){
+    if(planState.steps[i].index === idx) return planState.steps[i];
+  }
+  return null;
+}
+
+function planDepsOf(step){
+  var d = step.draft, out = [];
+  if(typeof d.demandIdFromStep === "number") out.push(d.demandIdFromStep);
+  if(typeof d.taskIdFromStep === "number") out.push(d.taskIdFromStep);
+  if(typeof d.reqIdFromStep === "number") out.push(d.reqIdFromStep);
+  return out;
+}
+
+/* 勾选级联：依赖的前序步骤没勾选，本步自动取消；返回 index -> 是否生效 */
+function planEffective(){
+  var eff = {};
+  for(var i = 0; i < planState.steps.length; i++){
+    var s = planState.steps[i], on = !!s.checked;
+    var deps = planDepsOf(s);
+    for(var j = 0; j < deps.length; j++){
+      if(!eff[deps[j]]) on = false;
+    }
+    eff[s.index] = on;
+  }
+  return eff;
+}
+
+/* 与服务端确认时的必填口径一致：缺字段只用于前端提示与按钮禁用，最终由服务端复核 */
+function stepNeeds(step){
+  var d = step.draft, need = [];
+  var fromDemand = d.fromDemand || typeof d.demandIdFromStep === "number";
+  var projectFromStep = typeof d.reqIdFromStep === "number" || typeof d.demandIdFromStep === "number";
+  if(step.action === "create_task" || step.action === "create_demand"){
+    if(!(d.title || "").trim()) need.push(step.action === "create_demand" ? "需求标题" : "标题");
+    var bind = step.action === "create_demand" && d.bindTask;
+    if(bind && !d.bindTaskId) need.push("要绑定的工作项");
+    if(!d.reqId && !fromDemand && !projectFromStep && !bind) need.push("所属项目");
+    if(step.action === "create_task" && d.itemType === "bug" && !d.severity) need.push("严重度");
+  } else if(step.action === "demand_action"){
+    if(!d.demandId && typeof d.demandIdFromStep !== "number") need.push("目标需求");
+    if(!d.demandAction) need.push("流转动作");
+    else if(NOTE_REQUIRED[d.demandAction] && !(d.note || "").trim()) need.push((ACTION_NAME[d.demandAction] || "") + "原因");
+  } else if(step.action === "move_task"){
+    if(!d.taskId && typeof d.taskIdFromStep !== "number") need.push("目标工作项");
+    if(!d.targetColumn) need.push("目标列");
+  }
+  return need;
+}
+
+function planMissingHint(step){
+  for(var i = 0; i < (step.missing || []).length; i++){
+    if(step.missing[i].hint) return step.missing[i].hint;
+  }
+  return "";
+}
+
+function planSelect(step, field, options, placeholder){
+  var d = step.draft;
+  var cur = d[field] == null ? "" : String(d[field]);
+  var found = !cur;
+  var html = ['<option value="">' + esc(placeholder) + '</option>'];
+  for(var i = 0; i < options.length; i++){
+    var o = options[i];
+    var on = o.value === cur;
+    if(on) found = true;
+    html.push('<option value="' + esc(o.value) + '"' + (on ? " selected" : "") + '>' + esc(o.label) + '</option>');
+  }
+  if(!found) d[field] = "";
+  return '<select data-ai-plan-edit="' + field + '" data-ai-plan-index="' + step.index + '">' + html.join("") + '</select>';
+}
+
+function planFieldsHTML(step){
+  var d = step.draft, idx = step.index, html = "";
+  if(step.action === "create_task" || step.action === "create_demand"){
+    html += '<label class="ai-field"><span>标题</span>' +
+        '<input type="text" maxlength="60" data-ai-plan-edit="title" data-ai-plan-index="' + idx + '"' +
+          ' value="' + esc(d.title) + '" /></label>';
+    if(step.action === "create_task" && d.itemType === "bug"){
+      var sevs = SEVERITIES.map(function(s){ return { value: s[0], label: s[1] }; });
+      html += '<label class="ai-field"><span>严重度</span>' + planSelect(step, "severity", sevs, "请选择") + '</label>';
+    }
+    if(step.action === "create_demand"){
+      var kinds = ITEM_KINDS.map(function(k){ return { value: k, label: k }; });
+      html += '<div class="ai-field-row">' +
+          '<label class="ai-field"><span>需求类型</span>' + planSelect(step, "itemKind", kinds, "新功能") + '</label>' +
+          '<label class="ai-field"><span>期望日期 <em>选填</em></span>' +
+            '<input type="date" data-ai-plan-edit="expectDate" data-ai-plan-index="' + idx + '" value="' + esc(d.expectDate) + '" /></label>' +
+        '</div>';
+      if(d.bindTask && d.taskCandidates.length){
+        html += '<label class="ai-field"><span>绑定工作项</span>' +
+            planSelect(step, "bindTaskId", d.taskCandidates, "请选择工作项") + '</label>';
+      }
+    }
+  } else if(step.action === "demand_action"){
+    if(d.allowedActions.length){
+      html += '<label class="ai-field"><span>流转动作</span>' +
+          planSelect(step, "demandAction", d.allowedActions, "请选择动作") + '</label>';
+    }
+    if(d.demandAction){
+      var need = !!NOTE_REQUIRED[d.demandAction];
+      html += '<label class="ai-field"><span>' + esc(ACTION_NAME[d.demandAction] || "") + '原因 ' +
+          (need ? '<em class="req">必填</em>' : '<em>选填</em>') + '</span>' +
+          '<textarea maxlength="500" data-ai-plan-edit="note" data-ai-plan-index="' + idx + '"' +
+            ' placeholder="会写入需求的操作记录">' + esc(d.note) + '</textarea></label>';
+    }
+    if((d.demandAction === "plan" || d.demandAction === "replan") && d.versions.length){
+      html += '<label class="ai-field"><span>目标版本</span>' +
+          planSelect(step, "versionId", d.versions, "不指定版本") + '</label>';
+    }
+  } else if(step.action === "move_task"){
+    var cols = d.columns.filter(function(c){ return !d.currentColumn || c.value !== d.currentColumn; });
+    if(cols.length){
+      html += '<label class="ai-field"><span>移到</span>' + planSelect(step, "targetColumn", cols, "请选择目标列") + '</label>';
+    }
+    html += '<label class="ai-field"><span>说明 <em>选填，部分流转规则要求填写</em></span>' +
+        '<textarea maxlength="500" data-ai-plan-edit="note" data-ai-plan-index="' + idx + '"' +
+          ' placeholder="会写入工作项的操作记录">' + esc(d.reason) + '</textarea></label>';
+  }
+  return html;
+}
+
+function planStepHTML(step, eff){
+  var deps = planDepsOf(step);
+  /* 依赖没生效才强制禁用；自己主动取消的步骤仍可再次勾回 */
+  var blockedByDep = false;
+  for(var di = 0; di < deps.length; di++){
+    if(!eff[deps[di]]){ blockedByDep = true; break; }
+  }
+  var on = !!step.checked && !blockedByDep;
+  var off = !on;
+  var running = step.status === "running";
+  var cls = "ai-plan-step" + (off ? " off" : "") + (step.status ? " st-" + step.status : "");
+  var lock = blockedByDep || running || planRunning || step.status === "ok";
+  var badge = "";
+  if(running) badge = '<span class="ai-plan-badge">执行中…</span>';
+  else if(step.status === "ok") badge = '<span class="ai-plan-badge ok">已完成</span>';
+  else if(step.status === "failed") badge = '<span class="ai-plan-badge failed">未完成</span>';
+  else if(step.status === "skipped") badge = '<span class="ai-plan-badge">已跳过</span>';
+
+  var meta = "";
+  if(deps.length){
+    var nums = deps.map(function(i){ return i + 1; });
+    meta += '<div class="ai-plan-dep">依赖第 ' + nums.join("、") + ' 步' +
+      (blockedByDep ? " · 前序步骤已取消，本步暂不执行" : "") + '</div>';
+  }
+  if(step.status === "failed" || step.status === "skipped"){
+    meta += '<div class="ai-plan-msg">' + esc(step.statusText || "") + '</div>';
+  } else if(step.status === "ok"){
+    var href = step.result && step.result.href
+      ? '<button class="ai-rebind" type="button" data-ai-href="' + esc(step.result.href) + '">' +
+          (step.result.kind === "demand" ? "查看需求" : "打开工作项") + '</button>' : "";
+    meta += '<div class="ai-plan-msg ok">' + esc(step.statusText || "已完成") + href + '</div>';
+  } else if(!off && !planRunning){
+    var miss = planMissingHint(step);
+    if(miss) meta += '<div class="ai-plan-msg">' + esc(miss) + '</div>';
+  }
+  return '<div class="' + cls + '" data-ai-plan-step="' + step.index + '">' +
+      '<label class="ai-plan-row">' +
+        '<input type="checkbox" data-ai-plan-check="' + step.index + '"' +
+          (off ? "" : " checked") + (lock ? " disabled" : "") + ' />' +
+        '<span class="ai-plan-label">' + esc(step.label || ("第 " + (step.index + 1) + " 步")) + '</span>' + badge +
+      '</label>' + meta + (lock ? "" : planFieldsHTML(step)) +
+    '</div>';
+}
+
+function planFootHTML(){
+  var total = planState.steps.length, done = 0, failed = 0;
+  for(var i = 0; i < planState.steps.length; i++){
+    var st = planState.steps[i].status;
+    if(st === "ok" || st === "skipped") done++;
+    if(st === "failed") failed++;
+  }
+  if(planRunning){
+    return '<button class="btn sm primary" type="button" disabled>执行中…</button>';
+  }
+  if(failed > 0){
+    return '<button class="btn sm" type="button" data-ai-plan-discard>关闭</button>' +
+      '<button class="btn sm primary" type="button" data-ai-plan-retry>重新执行未完成步骤</button>';
+  }
+  if(done === total){
+    return '<button class="btn sm primary" type="button" data-ai-plan-discard>完成</button>';
+  }
+  return '<button class="btn sm" type="button" data-ai-plan-discard>放弃</button>' +
+    '<button class="btn sm primary" type="button" data-ai-plan-confirm>执行 ' + planPendingCount() + ' 步</button>';
+}
+
+function planPendingCount(eff){
+  eff = eff || planEffective();
+  var n = 0;
+  for(var i = 0; i < planState.steps.length; i++){
+    var s = planState.steps[i];
+    if(eff[s.index] && s.status !== "ok") n++;
+  }
+  return n;
+}
+
+function renderPlan(){
+  if(!planState || !planRequestId){ clearDraft(); return; }
+  var eff = planEffective();
+  var html = "";
+  for(var i = 0; i < planState.steps.length; i++){
+    html += planStepHTML(planState.steps[i], eff);
+  }
+  var slot = els.draftSlot;
+  slot.hidden = false;
+  slot.innerHTML =
+    '<div class="ai-draft-card ai-plan-card">' +
+      '<div class="ai-draft-head">' + icon("checklist", 14) +
+        '<span>' + esc(planState.title) + ' · ' + planState.steps.length + ' 步</span>' +
+        '<button class="ai-icon-btn" type="button" data-ai-plan-discard aria-label="关闭计划">' + icon("close", 14) + '</button>' +
+      '</div>' +
+      (planState.summary ? '<div class="ai-plan-summary">' + esc(planState.summary) + '</div>' : "") +
+      '<div class="ai-plan-steps">' + html + '</div>' +
+      '<div class="ai-draft-note" data-ai-plan-hint></div>' +
+      '<div class="ai-draft-foot">' + planFootHTML() + '</div>' +
+    '</div>';
+  syncPlanState();
+}
+
+/* 只刷新按钮与提示，避免输入标题时整卡重绘丢焦点 */
+function syncPlanState(){
+  if(!planState) return;
+  var eff = planEffective(), needs = [];
+  for(var i = 0; i < planState.steps.length; i++){
+    var s = planState.steps[i];
+    if(!eff[s.index] || s.status === "ok" || s.status === "skipped") continue;
+    var n = stepNeeds(s);
+    if(n.length) needs.push("第 " + (i + 1) + " 步：" + n.join("、"));
+  }
+  var blocked = needs.length > 0;
+  var pending = planPendingCount(eff);
+  var btn = field("[data-ai-plan-confirm]");
+  if(btn){
+    btn.disabled = blocked || planRunning || pending === 0;
+    btn.textContent = "执行 " + pending + " 步";
+  }
+  var retry = field("[data-ai-plan-retry]");
+  if(retry) retry.disabled = blocked || planRunning || pending === 0;
+  var hint = field("[data-ai-plan-hint]");
+  if(hint){
+    if(planRunning) hint.textContent = "正在按顺序执行；每步独立校验权限与状态，失败会停止后续步骤。";
+    else if(needs.length) hint.textContent = "还需要补充 —— " + needs.join("；");
+    else if(planState.lastSummary) hint.textContent = planState.lastSummary;
+    else hint.textContent = "确认后按顺序执行，每步独立校验；失败即停止后续，已完成的步骤不会回滚。";
+  }
+}
+
+function onPlanChange(e){
+  var cb = e.target.closest("[data-ai-plan-check]");
+  if(cb){
+    if(!planState || planRunning) return;
+    var step = planStepByIndex(Number(cb.getAttribute("data-ai-plan-check")));
+    if(step && step.status !== "ok"){ step.checked = cb.checked; renderPlan(); }
+    return;
+  }
+  onPlanEdit(e);
+}
+
+function onPlanEdit(e){
+  var el = e.target.closest("[data-ai-plan-edit]");
+  if(!el || !planState || planRunning) return;
+  var step = planStepByIndex(Number(el.getAttribute("data-ai-plan-index")));
+  if(!step || step.status === "ok") return;
+  var f = el.getAttribute("data-ai-plan-edit");
+  var val = el.value;
+  var orig = (f === "note" && step.action === "move_task" ? step.draft.reason : step.draft[f]) || "";
+  var bucket = planEdits[step.index] || (planEdits[step.index] = {});
+  if(String(val) === String(orig)) delete bucket[f]; else bucket[f] = val;
+  if(f === "note" && step.action === "move_task") step.draft.reason = val; else step.draft[f] = val;
+  /* 下拉会改变卡片结构（原因必填、版本下拉、禁用原因），整卡重绘 */
+  if(el.tagName === "SELECT") renderPlan(); else syncPlanState();
+}
+
+function executePlan(){
+  if(!planState || !planRequestId || planRunning) return;
+  var eff = planEffective(), skip = [], running = 0;
+  for(var i = 0; i < planState.steps.length; i++){
+    var s = planState.steps[i];
+    if(!eff[s.index] || s.status === "ok") skip.push(s.index);
+    else s.status = "running";
+    if(s.status === "running") running++;
+  }
+  if(!running){
+    toast("请至少勾选一步再执行", "warn");
+    renderPlan();
+    return;
+  }
+  var steps = [];
+  for(var k in planEdits){
+    if(!Object.prototype.hasOwnProperty.call(planEdits, k)) continue;
+    var fields = planEdits[k];
+    if(!fields || !Object.keys(fields).length) continue;
+    var edit = { index: Number(k) };
+    for(var f in fields){
+      if(!Object.prototype.hasOwnProperty.call(fields, f)) continue;
+      /* 日期清空后不传空串：服务端按 LocalDate 解析，空串会直接 400 */
+      if(!fields[f] && (f === "expectDate" || f === "plannedStart" || f === "plannedEnd")) continue;
+      edit[f] = fields[f];
+    }
+    if(Object.keys(edit).length > 1) steps.push(edit);
+  }
+  planRunning = true;
+  renderPlan();
+  API.post("/api/ai/assistant/plans/confirm", { requestId: planRequestId, skip: skip, steps: steps })
+    .then(function(res){
+      planRunning = false;
+      applyPlanResults(res || {});
+    })
+    .catch(function(ex){
+      planRunning = false;
+      if(planState){
+        for(var i = 0; i < planState.steps.length; i++){
+          if(planState.steps[i].status === "running") planState.steps[i].status = "";
+        }
+        renderPlan();
+      }
+      if(ex && ex.code === 404){
+        appendError("计划已过期，请重新描述一次要做的操作");
+        clearDraft();
+        return;
+      }
+      appendError((ex && ex.message) || "执行失败，请稍后重试");
+    });
+}
+
+function applyPlanResults(res){
+  var results = res.results || [], touchedDemand = false;
+  for(var i = 0; i < results.length; i++){
+    var r = results[i];
+    var step = planStepByIndex(typeof r.index === "number" ? r.index : -1);
+    if(!step) continue;
+    step.status = r.status === "ok" ? "ok" : r.status === "failed" ? "failed" : "skipped";
+    step.statusText = r.message || "";
+    step.result = r;
+    if(r.status === "ok" && r.kind === "demand") touchedDemand = true;
+  }
+  planState.lastSummary = res.summary || "";
+  renderPlan();
+  if(res.summary) appendNote(res.summary);
+  toast(res.failed ? "有步骤未完成，按提示处理后可重试" : "计划已执行完成", res.failed ? "warn" : "fs");
+  loadBoard({ silent: true });
+  loadReqs();
+  if(touchedDemand) refreshDemands();
 }
 
 /* 需求池在别的 chunk 里：只在已加载且正处于需求池时刷新；打开着的同一需求详情已过期，直接收起 */
@@ -1543,6 +2092,14 @@ function currentContext(){
   if(dl) ctx.demandId = dl.getAttribute("data-ai-demand");
   var q = hashParams();
   if(q.doc) ctx.docId = q.doc;
+  /* 编辑页的文档 id 不在 hash 里：从需求文档模块取当前打开的那一篇 */
+  if(!ctx.docId && activeView === "requirements"){
+    var rm = viewModule("requirements");
+    if(rm && rm.aiContextDoc){
+      var curDoc = rm.aiContextDoc();
+      if(curDoc) ctx.docId = curDoc;
+    }
+  }
   if(activeView === "version" && q.id) ctx.versionId = q.id;
   if((activeView === "delivery" || activeView === "release") && q.versionId) ctx.versionId = q.versionId;
   if(activeView === "project" && rt.managerProjectId) ctx.projectId = rt.managerProjectId;

@@ -7,6 +7,6 @@ import java.util.List;
 public class MemberLabelOptions {
     private List<String> roleTitles;
     private List<String> companyNames;
-    /** 部门没有独立字典表：由本空间成员现有部门去重得出，仅用于输入联想 */
+    /** 部门候选字典（kind=department）与本空间成员现有部门去重合并；仅用于输入联想 */
     private List<String> departmentNames;
 }

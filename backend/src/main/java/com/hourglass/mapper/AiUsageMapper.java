@@ -45,4 +45,17 @@ public interface AiUsageMapper {
     List<Map<String, Object>> topIntents(@Param("workspaceId") String workspaceId,
                                          @Param("from") LocalDate from,
                                          @Param("limit") int limit);
+
+    /** 某天的各能力调用次数：能力注册表一次查完，避免按能力逐条查询 */
+    @Select("SELECT intent, SUM(calls) AS calls FROM ai_usage_daily "
+            + "WHERE workspace_id = #{workspaceId} AND day = #{day} GROUP BY intent")
+    List<Map<String, Object>> callsByIntent(@Param("workspaceId") String workspaceId,
+                                            @Param("day") LocalDate day);
+
+    /** 单能力今天已用次数：额度校验用 */
+    @Select("SELECT COALESCE(SUM(calls), 0) FROM ai_usage_daily "
+            + "WHERE workspace_id = #{workspaceId} AND day = #{day} AND intent = #{intent}")
+    int callsOn(@Param("workspaceId") String workspaceId,
+                @Param("day") LocalDate day,
+                @Param("intent") String intent);
 }

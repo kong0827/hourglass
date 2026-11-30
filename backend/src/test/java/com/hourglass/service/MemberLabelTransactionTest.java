@@ -58,7 +58,11 @@ class MemberLabelTransactionTest {
         when(roles.upsert(any())).thenAnswer(call -> {
             ProjectMemberRole row = call.getArgument(0); rows.put(row.getUserId(), row); return 1;
         });
-        when(options.deleteAllByWorkspace("W1")).thenAnswer(call -> { dictionary.clear(); return 1; });
+        when(options.deleteByKind(eq("W1"), anyString())).thenAnswer(call -> {
+            String prefix = call.getArgument(1) + ":";
+            dictionary.removeIf(entry -> entry.startsWith(prefix));
+            return 1;
+        });
         when(options.insert(eq("W1"), anyString(), anyString(), anyInt())).thenAnswer(call -> {
             dictionary.add(call.getArgument(1) + ":" + call.getArgument(2)); return 1;
         });

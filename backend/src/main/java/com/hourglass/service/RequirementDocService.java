@@ -19,6 +19,7 @@ import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DocumentType;
 import com.hourglass.entity.ReqDocShare;
+import com.hourglass.entity.ReqDocShareVisit;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.RequirementDocHistory;
@@ -184,11 +185,17 @@ public class RequirementDocService {
     /** 分类校验：仅在文档显式带 categoryId 时 consulted，单测手动构造时为 null 不影响无分类路径 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DocCategoryService docCategories;
+    /** 章节索引：单测手动构造时为 null，跳过重建，不影响保存主流程 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DocSectionService docSections;
     /** 表格 @提及：单测手动构造时为 null，此时跳过通知，不影响正文保存 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private WorkspaceMemberMapper memberMapper;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private AppNotificationMapper notificationMapper;
+    /** 访问密码校验：生产由 SecurityConfig 提供；单测手动构造时为 null，仅无密码分享会跳过 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     public RequirementDocService(RequirementDocMapper docMapper, RequirementDocHistoryMapper historyMapper,
                                  RequirementDocCommentMapper commentMapper,
@@ -318,6 +325,7 @@ public class RequirementDocService {
         d.setOwner(me == null ? null : Texts.cut(me.getDisplayName(), 32));
         d.setOwnerUserId(userId);
         docMapper.insert(d);
+        rebuildSections(d);
         if (VIS_MEMBERS.equals(d.getVisibility())) {
             List<String> members = docMapper.selectVisibilityMemberIds(id);
             if (members != null && !members.isEmpty()) {
@@ -471,6 +479,7 @@ public class RequirementDocService {
         docMapper.insert(d);
         saveVisibilityMembers(workspaceId, d.getId(), memberIds);
         refreshDocLinks(userId, workspaceId, d.getId(), d.getContent());
+        rebuildSections(d);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, d.getId(), userId,
                 "create", "创建了文档「" + d.getTitle() + "」");
         return withMembers(docMapper.selectById(d.getId()));
@@ -630,6 +639,9 @@ public class RequirementDocService {
                     "文档内容或属性有更新");
         }
         refreshDocLinks(userId, workspaceId, id, d.getContent());
+        if (bodyChanged || !java.util.Objects.equals(oldFormat, d.getFormat())) {
+            rebuildSections(d);
+        }
         return withMembers(docMapper.selectById(id));
     }
 
@@ -963,6 +975,7 @@ public class RequirementDocService {
         d.setContentBrief(briefOf(d.getFormat(),
                 "sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent()));
         docMapper.update(d, null);
+        rebuildSections(d);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "restore", "恢复到第 " + h.getVersionNo() + " 版（" + h.getTitle() + "）");
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已恢复到历史版本",
@@ -1104,21 +1117,33 @@ public class RequirementDocService {
 
     private static final int SHARE_DAYS_MIN = 1;
     private static final int SHARE_DAYS_MAX = 365;
+    private static final int SHARE_PASSWORD_MIN = 6;
+    private static final int SHARE_PASSWORD_MAX = 32;
+    /** 密码错误锁定：窗口内失败达到次数即暂时拒绝，防止短密码被枚举 */
+    private static final int UNLOCK_MAX_FAILURES = 5;
+    private static final int UNLOCK_LOCK_MINUTES = 15;
     /** 分享链接默认有效期（天）；创建时未传 days 使用 */
     @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
     private int shareDefaultDays = AppLimits.SHARE_DEFAULT_DAYS;
 
     /** 生成/重置分享链接：仅已发布文档可分享；权限=项目/空间可写者（分发已发布内容，不走创建人门控，与发布/改删区分） */
     public ReqDocShare createShare(String userId, String workspaceId, String docId) {
-        return createShare(userId, workspaceId, docId, null, null);
+        return createShare(userId, workspaceId, docId, null, null, null, null, null);
+    }
+
+    public ReqDocShare createShare(String userId, String workspaceId, String docId,
+                                   Integer days, Boolean allowCopy) {
+        return createShare(userId, workspaceId, docId, days, allowCopy, null, null, null);
     }
 
     /**
-     * 生成/重置分享链接。days 省略时用 app.share.default-days（默认 30 天，限 1~365）；allowCopy 省略默认允许复制与打印。
+     * 生成/重置分享链接。days 省略时用 app.share.default-days（默认 30 天，限 1~365）；
+     * allowCopy 省略默认允许复制与打印；password 非空存 BCrypt；watermark 截断 100 字；maxVisits ≤0 视为不限。
      */
     @Transactional
     public ReqDocShare createShare(String userId, String workspaceId, String docId,
-                                   Integer days, Boolean allowCopy) {
+                                   Integer days, Boolean allowCopy,
+                                   String password, String watermark, Integer maxVisits) {
         RequirementDoc d = getVisible(workspaceId, userId, docId);
         projectAccess.assertWrite(workspaceId, userId, d.getReqId());
         if (d.getPublishedAt() == null) {
@@ -1138,10 +1163,26 @@ public class RequirementDocService {
         share.setCreatedAt(java.time.LocalDateTime.now());
         share.setExpiresAt(java.time.LocalDateTime.now().plusDays(expireDays));
         share.setAllowCopy(allowCopy == null || allowCopy);
+        String pwd = Texts.trimToNull(password);
+        if (pwd != null) {
+            if (pwd.length() < SHARE_PASSWORD_MIN || pwd.length() > SHARE_PASSWORD_MAX) {
+                throw AppException.badRequest("访问密码需为 " + SHARE_PASSWORD_MIN + " ~ " + SHARE_PASSWORD_MAX + " 位");
+            }
+            if (passwordEncoder == null) {
+                throw new AppException(500, "服务未配置密码校验，暂时无法设置访问密码");
+            }
+            share.setPasswordHash(passwordEncoder.encode(pwd));
+        }
+        share.setWatermarkText(shareCut(watermark, 100));
+        share.setMaxVisits(maxVisits != null && maxVisits > 0 ? maxVisits : null);
         shareMapper.upsert(share);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId, "share",
-                "生成了文档「" + d.getTitle() + "」的只读分享链接（" + expireDays + " 天）");
-        return shareMapper.selectByDoc(workspaceId, docId);
+                "生成了文档「" + d.getTitle() + "」的只读分享链接（" + expireDays + " 天"
+                        + (share.getPasswordHash() != null ? "，需密码" : "")
+                        + (share.getWatermarkText() != null ? "，带水印" : "") + "）");
+        ReqDocShare saved = shareMapper.selectByDoc(workspaceId, docId);
+        markPasswordSet(saved);
+        return saved;
     }
 
     /** 查看现有分享链接：分享凭证仅当前项目可写者可见；已过期按无链接处理 */
@@ -1153,6 +1194,7 @@ public class RequirementDocService {
                 && share.getExpiresAt().isBefore(java.time.LocalDateTime.now())) {
             return null;
         }
+        markPasswordSet(share);
         return share;
     }
 
@@ -1165,8 +1207,61 @@ public class RequirementDocService {
                 "撤销了文档「" + d.getTitle() + "」的只读分享链接");
     }
 
-    /** 公开只读：按 token 返回文档；token 无效、过期或文档已收回发布一律 404 */
+    /** 公开只读：按 token 返回文档；token 无效、过期、次数用尽或文档已收回发布一律 404 */
     public ReqDocShareResponse publicShare(String token) {
+        return publicShare(token, null, null, null);
+    }
+
+    public ReqDocShareResponse publicShare(String token, String ip, String userAgent, String referer) {
+        ReqDocShare share = requirePublicShare(token);
+        RequirementDoc d = docMapper.selectById(share.getDocId());
+        Workspace ws = workspaceMapper.selectById(share.getWorkspaceId());
+        /* 次数用尽按失效处理，避免先给密码框、输对密码才发现打不开 */
+        if (overVisitLimit(share)) {
+            throw AppException.notFound("分享链接访问次数已达上限");
+        }
+        /* 有访问密码：只回壳，校验通过后再取正文，此时不计访问次数 */
+        if (share.getPasswordHash() != null) {
+            return buildPublicResponse(share, d, ws, false);
+        }
+        shareMapper.increaseVisitCount(share.getWorkspaceId(), share.getDocId());
+        recordShareVisit(share, "view", ip, userAgent, referer);
+        return buildPublicResponse(share, d, ws, true);
+    }
+
+    /**
+     * 输入访问密码后返回正文；密码错误不透露正文是否存在。
+     * 不包事务：输错密码要先把失败记录落库再抛错，否则回滚会抹掉计数、限流失效。
+     */
+    public ReqDocShareResponse unlockDocShare(String token, String password,
+                                              String ip, String userAgent, String referer) {
+        ReqDocShare share = requirePublicShare(token);
+        RequirementDoc d = docMapper.selectById(share.getDocId());
+        Workspace ws = workspaceMapper.selectById(share.getWorkspaceId());
+        String hash = share.getPasswordHash();
+        if (hash != null) {
+            /* 窗口内失败次数达到上限即暂时锁定，防止 4 位短密码被暴力枚举 */
+            int failures = shareMapper.countAttempts(share.getToken(), "unlock_fail",
+                    java.time.LocalDateTime.now().minusMinutes(UNLOCK_LOCK_MINUTES));
+            if (failures >= UNLOCK_MAX_FAILURES) {
+                throw new AppException(429, "密码错误次数过多，请 " + UNLOCK_LOCK_MINUTES + " 分钟后再试");
+            }
+            if (Texts.trimToNull(password) == null || passwordEncoder == null
+                    || !passwordEncoder.matches(password, hash)) {
+                recordShareVisit(share, "unlock_fail", ip, userAgent, referer);
+                throw new AppException(403, "访问密码不正确");
+            }
+        }
+        if (overVisitLimit(share)) {
+            throw AppException.notFound("分享链接访问次数已达上限");
+        }
+        shareMapper.increaseVisitCount(share.getWorkspaceId(), share.getDocId());
+        recordShareVisit(share, "unlock", ip, userAgent, referer);
+        return buildPublicResponse(share, d, ws, true);
+    }
+
+    /** 校验 token / 过期 / 文档仍发布且团队共享 / 空间存在；任一不满足一律 404，不泄露存在性 */
+    private ReqDocShare requirePublicShare(String token) {
         if (token == null || token.trim().isEmpty()) {
             throw AppException.notFound("分享链接无效或已过期");
         }
@@ -1182,23 +1277,78 @@ public class RequirementDocService {
             /* 文档收回发布或收窄为指定成员/仅自己后，旧链接一律失效，不能绕过名单继续对外暴露 */
             throw AppException.notFound("分享链接无效或已过期");
         }
-        Workspace ws = workspaceMapper.selectById(share.getWorkspaceId());
-        if (ws == null) {
+        if (workspaceMapper.selectById(share.getWorkspaceId()) == null) {
             throw AppException.notFound("分享链接无效或已过期");
         }
+        return share;
+    }
+
+    private ReqDocShareResponse buildPublicResponse(ReqDocShare share, RequirementDoc d, Workspace ws,
+                                                    boolean includeContent) {
         ReqDocShareResponse resp = new ReqDocShareResponse();
         resp.setWorkspaceName(ws.getName());
         resp.setDocId(d.getId());
         resp.setTitle(d.getTitle());
         resp.setDocType(d.getDocType());
         resp.setFormat(d.getFormat());
-        resp.setContent("sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent());
-        resp.setStatus(d.getStatus());
-        resp.setOwner(d.getOwner());
-        resp.setUpdatedAt(d.getUpdatedAt());
+        if (includeContent) {
+            resp.setContent("sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent());
+            resp.setStatus(d.getStatus());
+            resp.setOwner(d.getOwner());
+            resp.setUpdatedAt(d.getUpdatedAt());
+        }
         resp.setAllowCopy(share.getAllowCopy() == null || share.getAllowCopy());
+        resp.setPasswordRequired(share.getPasswordHash() != null && !includeContent);
+        resp.setWatermarkText(share.getWatermarkText());
         resp.setGeneratedAt(java.time.LocalDateTime.now());
         return resp;
+    }
+
+    private static boolean overVisitLimit(ReqDocShare share) {
+        return share.getMaxVisits() != null && share.getVisitCount() != null
+                && share.getVisitCount() >= share.getMaxVisits();
+    }
+
+    private void recordShareVisit(ReqDocShare share, String action, String ip, String userAgent, String referer) {
+        ReqDocShareVisit visit = new ReqDocShareVisit();
+        visit.setId(Ids.gen("DV"));
+        visit.setWorkspaceId(share.getWorkspaceId());
+        visit.setDocId(share.getDocId());
+        visit.setShareToken(share.getToken());
+        visit.setAction(action);
+        visit.setIp(shareCut(ip, 64));
+        visit.setUserAgent(shareCut(userAgent, 255));
+        visit.setReferer(shareCut(referer, 255));
+        visit.setDomain(shareHostOf(referer));
+        shareMapper.insertVisit(visit);
+    }
+
+    private static void markPasswordSet(ReqDocShare share) {
+        if (share != null) {
+            share.setPasswordSet(share.getPasswordHash() != null);
+        }
+    }
+
+    private static String shareHostOf(String referer) {
+        String value = Texts.trimToNull(referer);
+        if (value == null) {
+            return null;
+        }
+        try {
+            java.net.URI uri = new java.net.URI(value);
+            String host = uri.getHost();
+            return host == null ? null : host.toLowerCase(java.util.Locale.ROOT);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String shareCut(String value, int max) {
+        String v = Texts.trimToNull(value);
+        if (v == null) {
+            return null;
+        }
+        return v.length() <= max ? v : v.substring(0, max);
     }
 
     /** 把当前正文留一版快照（恢复历史版本前调用） */
@@ -2254,6 +2404,13 @@ public class RequirementDocService {
             throw AppException.badRequest("所属项目不存在：" + rid);
         }
         return rid;
+    }
+
+    /** 章节索引失败不影响文档保存；索引缺失时摘要/问答会按需重建 */
+    private void rebuildSections(RequirementDoc d) {
+        if (docSections != null) {
+            docSections.rebuildQuietly(d);
+        }
     }
 
     private void recordChange(String userId, String workspaceId, String id,
