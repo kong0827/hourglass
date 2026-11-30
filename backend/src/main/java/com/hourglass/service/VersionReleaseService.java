@@ -977,7 +977,21 @@ public class VersionReleaseService {
             }
             demandCompletion.refreshCompletion(workspaceId, affected);
         }
+        /* 版本收口与「计划自动完成」「内容只读」同一事实口径：生产 + 成功 + 部署/重部署。
+           回滚 / 失败 / 非生产不改版本状态，已关闭或已取消不被覆盖；重复重部署不再写日志。 */
         if (success && "production".equals(record.getEnvironment()) && !"rollback".equals(record.getOperation())) {
+            java.time.LocalDateTime releasedAt = record.getPublishedOn() == null ? null
+                    : record.getPublishedOn().atStartOfDay();
+            if (versionMapper.markReleased(workspaceId, versionId, releasedAt) == 1) {
+                Map<String, Object> before = new LinkedHashMap<String, Object>();
+                before.put("status", version.getStatus());
+                Map<String, Object> after = new LinkedHashMap<String, Object>();
+                after.put("status", "released");
+                after.put("releasedAt", record.getPublishedOn() == null ? null : record.getPublishedOn().toString());
+                after.put("releaseId", record.getId());
+                after.put("releaseNo", record.getReleaseNo());
+                log(userId, workspaceId, versionId, "release", null, before, after);
+            }
             /* 规则关闭只影响打扰，不影响发布事实与需求判定 */
             if (automation == null || automation.enabled(workspaceId, AutomationSettingsService.RELEASE_NOTIFY))
                 scheduleNotifications(workspaceId, userId, version, counts);

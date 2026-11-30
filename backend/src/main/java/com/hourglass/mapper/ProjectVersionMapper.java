@@ -50,6 +50,10 @@ public interface ProjectVersionMapper {
     /** 标记承诺基线已快照；只在尚未记录时写入，保证基线不被覆盖 */
     int markCommitment(@Param("workspaceId") String workspaceId, @Param("id") String id);
 
+    /** 正式生产发布成功后收口为已发布：只从计划中/进行中推进，发布日取首次且不被覆盖 */
+    int markReleased(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                     @Param("releasedAt") java.time.LocalDateTime releasedAt);
+
     /** 成员关系在任务侧变化时推进 revision（版本侧表单据此识别过期快照） */
     int touchRevision(@Param("workspaceId") String workspaceId, @Param("id") String id);
 

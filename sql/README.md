@@ -126,6 +126,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/baseline/01_schema_full.sq
 
 `147_version_test_submission.sql` 新增 `version_test_submission` 与 `version_test_submission_recipient`：版本级提测每发一轮写一张主表（单号、轮次、发起人、渠道、范围快照 `scope_task_ids`、附言），收件人表逐人记录通知对象、`pending` / `received` 接收状态与接收时间、是否至少投递出一个渠道；范围快照发出即冻结，接收进度实时按收件人表统计，不在主表冗余。只建表、不回填，执行后 109 张表；不改变 `task` 的看板列与 `test_round_requested_at`。
 
+`148_version_released_backfill.sql` 是数据脚本，把历史版本补到「已发布」：正式成功 = 生产 + 成功 + 部署/重部署，与发布计划自动完成、内容只读同一口径；只推进 `planned` / `active`，已关闭、已取消不覆盖，`released_at` 只补空值（已有发布日不改），每补一个版本写一条 `version_log`（`action='release'`，已有同类日志则跳过），交付记录里能看到「版本标记为已发布 · 发布日」。状态更新带原状态条件、日志按缺失补写，可重复执行；不改表结构，执行后表数量不变。新版本由发布确认事务自动收口，本脚本只处理存量。
+
 `110_task_comment_content_length.sql` 只把 `task_comment.content` 从 `VARCHAR(500)` 放宽到 `VARCHAR(2000)`，让工作项评论能贴下错误日志与会议结论；不新增字段、不回填、不改权限与通知口径。后端截断上限与抽屉输入框 `maxlength` 同步为 2000。脚本按 `information_schema` 判断当前长度，已达标即跳过，可重复执行；执行后表数量不变。
 
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
