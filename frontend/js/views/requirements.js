@@ -65,6 +65,12 @@ var reqDocOpenSeq = 0;
 var mdMode = "split";
 var mdLibPromise = null;
 var mdRenderTimer = null;
+var mdPreviewSeq = 0;
+/* 阅读页按「文档 + 版本」缓存已清洗/装饰的正文片段，返回时只克隆，不再重复解析 */
+var reqDocRenderCache = [];
+var REQ_DOC_RENDER_CACHE_MAX = 4;
+var REQ_DOC_RENDER_CACHE_MAX_CHARS = 2 * 1024 * 1024;
+var rrdRenderSeq = 0;
 var editingMeta = { title: "", reqId: "", status: "draft", format: "markdown", docType: "other", parentId: "", categoryId: "", publishedAt: null, ownerUserId: "", visibility: "team" };
 var reqDocReadOnly = false;
 /* 结构操作锁定：正文可编辑，但删除/可见范围/发布仍限负责人或空间管理员 */
@@ -1886,8 +1892,8 @@ function reqDocReaderOpenLinks(body){
 var REQ_DOC_SANITIZE_CFG = {
   ALLOWED_URI_REGEXP: /^(?:(?:hgdoc|https?|mailto|tel|callto|sms|cid|xmpp):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i
 };
-/* 先在惰性的 template 里给图片加懒加载/异步解码再挂载：直接 innerHTML 会立刻解码全部内嵌图片 */
-function reqDocReaderFill(body, cleanHtml){
+/* 正文的所有静态加工都在惰性 template 内完成，最后一次挂载，避免反复改写已渲染 DOM */
+function reqDocReaderTemplate(cleanHtml){
   var tpl = document.createElement("template");
   tpl.innerHTML = cleanHtml;
   /* 阅读页头部已有文档标题：正文首个 h1 降为 h2，避免同屏两个一级标题 */
@@ -1908,18 +1914,18 @@ function reqDocReaderFill(body, cleanHtml){
   tpl.content.querySelectorAll("a[href]").forEach(function(a){
     if(!a.getAttribute("title")) a.setAttribute("title", a.getAttribute("href"));
   });
-  body.textContent = "";
-  body.appendChild(tpl.content);
+  return tpl;
 }
 /* 代码块右上角复制 / 全屏 / 折行：包一层相对定位容器，按钮不随 pre 横向滚动跑掉 */
 function codeWrapPref(){
   try{ return localStorage.getItem("ds.codeWrap") !== "0"; }catch(e){ return true; }
 }
-function applyCodeWrapPref(){
+function applyCodeWrapPref(root){
   var on = codeWrapPref();
-  var wraps = document.querySelectorAll(".code-block");
+  var scope = root || document;
+  var wraps = scope.querySelectorAll(".code-block");
   for(var i = 0; i < wraps.length; i++) wraps[i].classList.toggle("is-nowrap", !on);
-  var btns = document.querySelectorAll("[data-code-wrap]");
+  var btns = scope.querySelectorAll("[data-code-wrap]");
   for(var j = 0; j < btns.length; j++){
     btns[j].textContent = on ? "不折行" : "折行";
     btns[j].title = on ? "关闭代码自动换行" : "开启代码自动换行";
@@ -1975,7 +1981,7 @@ function decorateCodeBlocks(root){
     tools.appendChild(exp);
     wrap.appendChild(tools);
   }
-  applyCodeWrapPref();
+  applyCodeWrapPref(root);
 }
 /* 宽表格：外面套一层横向滚动容器；列宽不再被压缩到挤字（min-width:min-content 见 CSS） */
 function decorateTables(root){
@@ -2046,11 +2052,11 @@ function setRrdTocDepthOnly(on){
   renderRrdToc();
   refreshRrdTocActive();
 }
-function collectRrdToc(){
+function collectRrdToc(root){
   rrdTocItems = [];
-  var root = $("reqDocReaderBody");
-  if(!root) return;
-  var hs = root.querySelectorAll("h1,h2,h3,h4,h5,h6,p.UniverHeading[aria-level]");
+  var scope = root || $("reqDocReaderBody");
+  if(!scope) return;
+  var hs = scope.querySelectorAll("h1,h2,h3,h4,h5,h6,p.UniverHeading[aria-level]");
   var items = [];
   for(var i = 0; i < hs.length; i++){
     var el = hs[i];
@@ -3125,9 +3131,58 @@ function rrdRelPrintHtml(){
   });
   return out ? '<div class="rr-print-rel">' + out + "</div>" : "";
 }
+function reqDocRenderKey(doc){
+  return [doc.id, doc.updatedAt || "", doc.format || "", (doc.content || "").length].join("|");
+}
+function reqDocReaderPrepared(doc){
+  var key = reqDocRenderKey(doc);
+  for(var i = reqDocRenderCache.length - 1; i >= 0; i--){
+    if(reqDocRenderCache[i].key !== key) continue;
+    var hit = reqDocRenderCache.splice(i, 1)[0];
+    reqDocRenderCache.push(hit);
+    /* 折行偏好可能在两篇文档之间改过，缓存只存结构，不存展示偏好 */
+    applyCodeWrapPref(hit.fragment);
+    return hit;
+  }
+  var html = "";
+  if(doc.format === "univer"){
+    var snap = parseSnapshot(doc.content);
+    html = snap ? snapshotToHtml(snap) : "";
+  }else if(doc.format === "markdown"){
+    try{ html = window.marked.parse(doc.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
+  }else{
+    /* 服务端已按白名单清洗过，这里再过一道 DOMPurify（双保险） */
+    html = reqDocHtmlPadImg(doc.content || "");
+  }
+  var cleanHtml = window.DOMPurify.sanitize(html, REQ_DOC_SANITIZE_CFG);
+  var tpl = reqDocReaderTemplate(cleanHtml);
+  reqDocReaderOpenLinks(tpl.content);
+  decorateCodeBlocks(tpl.content);
+  decorateTables(tpl.content);
+  collectRrdToc(tpl.content);
+  var entry = {
+    key: key,
+    fragment: tpl.content,
+    toc: rrdTocItems.map(function(t){ return Object.assign({}, t); })
+  };
+  /* 只缓存当前会话的少量文档；超大正文不缓存，避免内存反过来拖慢页面 */
+  if(cleanHtml.length <= REQ_DOC_RENDER_CACHE_MAX_CHARS){
+    reqDocRenderCache.push(entry);
+    while(reqDocRenderCache.length > REQ_DOC_RENDER_CACHE_MAX) reqDocRenderCache.shift();
+  }
+  return entry;
+}
+function scheduleRrdAfterPaint(docId, seq, fn){
+  var run = function(){
+    if(splitDocId === docId && rrdRenderSeq === seq) fn();
+  };
+  if(window.requestAnimationFrame) window.requestAnimationFrame(function(){ setTimeout(run, 0); });
+  else setTimeout(run, 0);
+}
 function renderReqDocReader(doc){
   var box = $("reqDocReader");
   if(!box) return;
+  var renderSeq = ++rrdRenderSeq;
   closeRrdCodeModal();
   closeRrdMore();
   closeRrdAiMenu();
@@ -3286,61 +3341,61 @@ function renderReqDocReader(doc){
       am.innerHTML = rrdAiMenuHtml(canWrite, !!doc.reqId);
     });
   }
-  renderRrdPager(doc.id);
-  loadRrdCommentCount(doc.id);
-  watchRrdRel(doc.id);
   if(!rrdCanComment){ var cf = $("rrdCommentForm"); if(cf) cf.style.display = "none"; }
-  bindRrdMention();
-  renderReqDocCrumb($("rrdCrumb"), doc.id);
   var body = $("reqDocReaderBody");
   var id = doc.id;
+  /* 先让文档骨架与正文首帧稳定，再启动计数、观察器和成员候选等非关键工作 */
+  scheduleRrdAfterPaint(id, renderSeq, function(){
+    renderRrdPager(id);
+    loadRrdCommentCount(id);
+    watchRrdRel(id);
+    bindRrdMention();
+    renderReqDocCrumb($("rrdCrumb"), id);
+  });
   if(doc.format === "sheet"){
     /* 表格阅读：只读挂载 Univer 工作簿，保留合并/样式/列宽 */
     body.classList.add("rrd-sheet");
     /* vendor 是懒加载的（约 50 个脚本）：首次打开先给加载态，别让正文区空白几秒 */
     body.innerHTML = '<div class="rrd-empty">表格加载中…</div>';
-    var sheetSnap = parseSheetSnapshot(doc.sheetContent);
-    openSheetView({
-      container: body,
-      snapshot: sheetSnap || blankSnapshot({ filename: doc.title || "表格" }),
-      readOnly: true
-    }).then(function(view){
-      if(splitDocId !== id){ view.dispose(); return; }
-      reqSheetReaderView = view;
-      bindRrdSheetCellComment(body);
-    }).catch(function(ex){
-      if(splitDocId === id) body.innerHTML = UI.errorState(ex.message || "表格加载失败");
+    scheduleRrdAfterPaint(id, renderSeq, function(){
+      var sheetSnap = parseSheetSnapshot(doc.sheetContent);
+      openSheetView({
+        container: body,
+        snapshot: sheetSnap || blankSnapshot({ filename: doc.title || "表格" }),
+        readOnly: true
+      }).then(function(view){
+        if(splitDocId !== id || rrdRenderSeq !== renderSeq){ view.dispose(); return; }
+        reqSheetReaderView = view;
+        bindRrdSheetCellComment(body);
+      }).catch(function(ex){
+        if(splitDocId === id && rrdRenderSeq === renderSeq) body.innerHTML = UI.errorState(ex.message || "表格加载失败");
+      });
     });
     return;
   }
-  var prep = doc.format === "univer"
-    ? Promise.all([loadMarkdownLib(), ensureVendor()])
-    : loadMarkdownLib();
-  prep.then(function(){
-    if(splitDocId !== id) return;
-    var html = "";
-    if(doc.format === "univer"){
-      var snap = parseSnapshot(doc.content);
-      html = snap ? snapshotToHtml(snap) : "";
-    }else if(doc.format === "markdown"){
-      try{ html = window.marked.parse(doc.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
-    }else{
-      /* 服务端已按白名单清洗过，这里再过一道 DOMPurify（双保险） */
-      html = reqDocHtmlPadImg(doc.content || "");
-    }
-    reqDocReaderFill(body, window.DOMPurify.sanitize(html, REQ_DOC_SANITIZE_CFG));
-    reqDocReaderOpenLinks(body);
-    decorateCodeBlocks(body);
-    decorateTables(body);
-    UI.wireTooltips(body);
-    rebuildRrdToc();
-    rrdApplyHighlights();
-    applyRrdEntryScroll(id);
-    updateRrdScrollUI();
-    /* 正文是异步渲染的：加载期间已输入查找词时，内容到位后补跑一次 */
-    if(rrdFindQuery) rrdRunFind(rrdFindQuery);
-  }).catch(function(ex){
-    if(splitDocId === id) body.innerHTML = UI.errorState(ex.message || "正文渲染失败");
+  scheduleRrdAfterPaint(id, renderSeq, function(){
+    var prep = doc.format === "univer"
+      ? Promise.all([loadMarkdownLib(), ensureVendor()])
+      : loadMarkdownLib();
+    prep.then(function(){
+      if(splitDocId !== id || rrdRenderSeq !== renderSeq) return;
+      var prepared = reqDocReaderPrepared(doc);
+      rrdTocItems = prepared.toc.map(function(t){ return Object.assign({}, t); });
+      body.textContent = "";
+      body.appendChild(prepared.fragment.cloneNode(true));
+      UI.wireTooltips(body);
+      /* 大纲与阅读位置依赖最终布局，放到正文绘制后的下一帧，避免和首次正文渲染抢主线程 */
+      scheduleRrdAfterPaint(id, renderSeq, function(){
+        renderRrdToc();
+        rrdApplyHighlights();
+        applyRrdEntryScroll(id);
+        updateRrdScrollUI();
+        /* 正文是异步渲染的：加载期间已输入查找词时，内容到位后补跑一次 */
+        if(rrdFindQuery) rrdRunFind(rrdFindQuery);
+      });
+    }).catch(function(ex){
+      if(splitDocId === id && rrdRenderSeq === renderSeq) body.innerHTML = UI.errorState(ex.message || "正文渲染失败");
+    });
   });
 }
 
@@ -4228,29 +4283,56 @@ function rrdCommentToTask(commentId){
 function rrdApplyHighlights(){
   var body = $("reqDocReaderBody");
   if(!body) return;
-  body.querySelectorAll("mark.rrd-hl").forEach(function(m){
-    m.replaceWith(document.createTextNode(m.textContent));
-  });
-  body.normalize();
+  var oldMarks = body.querySelectorAll("mark.rrd-hl");
+  /* 首次打开通常没有评论：不做 normalize，也不扫描正文 */
+  if(!oldMarks.length && !rrdComments.length) return;
+  if(oldMarks.length){
+    oldMarks.forEach(function(m){
+      m.replaceWith(document.createTextNode(m.textContent));
+    });
+    body.normalize();
+  }
   if(!rrdComments.length) return;
+  var pending = [];
   rrdComments.forEach(function(c){
     var q = (c.quoteText || "").trim();
-    if(!q) return;
-    var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
-      acceptNode: function(n){
-        if(n.parentNode && n.parentNode.closest && n.parentNode.closest("mark.rrd-hl")) return NodeFilter.FILTER_REJECT;
-        return n.nodeValue.indexOf(q) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
-      }
-    });
-    var node = walker.nextNode();
-    if(!node) return;
-    var idx = node.nodeValue.indexOf(q);
+    if(q) pending.push({ q: q, id: c.id });
+  });
+  if(!pending.length) return;
+  /* 一次遍历收集所有命中，再按倒序包 mark；避免每条评论都把整篇正文重新走一遍 */
+  var matches = [];
+  var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode: function(n){
+      if(n.parentNode && n.parentNode.closest && n.parentNode.closest("mark.rrd-hl")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  var node;
+  while((node = walker.nextNode())){
+    var value = node.nodeValue || "";
+    if(!value) continue;
+    var used = [];
+    for(var i = 0; i < pending.length; i++){
+      var entry = pending[i];
+      var idx = value.indexOf(entry.q);
+      if(idx < 0) continue;
+      var end = idx + entry.q.length;
+      var overlap = used.some(function(r){ return idx < r.end && end > r.start; });
+      if(overlap) continue;
+      used.push({ start: idx, end: end });
+      matches.push({ node: node, idx: idx, end: end, id: entry.id, order: i });
+      pending.splice(i, 1);
+      i--;
+    }
+  }
+  matches.sort(function(a, b){ return b.idx - a.idx || b.order - a.order; });
+  matches.forEach(function(hit){
     var range = document.createRange();
-    range.setStart(node, idx);
-    range.setEnd(node, idx + q.length);
+    range.setStart(hit.node, hit.idx);
+    range.setEnd(hit.node, hit.end);
     var mark = document.createElement("mark");
     mark.className = "rrd-hl";
-    mark.dataset.rrdHlComment = c.id;
+    mark.dataset.rrdHlComment = hit.id;
     mark.title = "查看划线评论";
     try{ range.surroundContents(mark); }catch(e){ /* 跨节点时不强行高亮 */ }
   });
@@ -5759,6 +5841,7 @@ function finishNewReqDocImport(doc, fileName, format){
 }
 function openReqDocEditor(id){
   var seq = ++reqDocOpenSeq;
+  cancelMdPreview();
   closeReqFind();
   setReqDocHydrating(false);
   API.get("/api/req-docs/" + encodeURIComponent(id)).then(function(doc){
@@ -5810,6 +5893,7 @@ function openReqDocEditor(id){
   }).catch(function(ex){ toast(ex.message || "文档加载失败", "bad"); });
 }
 function closeReqDocEditor(){
+  cancelMdPreview();
   setReqDocHydrating(false);
   closeReqFind();
   disposeReqUniver();
@@ -6941,11 +7025,52 @@ function loadMarkdownLib(){
     .catch(function(ex){ mdLibPromise = null; throw ex; });
   return mdLibPromise;
 }
+function rebuildMarkdownEditToc(src){
+  var tokens = [];
+  try{ tokens = window.marked.lexer(src || "", { gfm: true }) || []; }catch(e){ tokens = []; }
+  var items = [];
+  var collect = function(list){
+    (list || []).forEach(function(t){
+      if(!t) return;
+      if(t.type === "heading"){
+        var text = "";
+        try{
+          var tpl = document.createElement("template");
+          tpl.innerHTML = window.marked.parseInline(t.text || "", { gfm: true });
+          text = (tpl.content.textContent || "").replace(/\s+/g, " ").trim();
+        }catch(e){ text = String(t.text || "").replace(/[\s*_~`]+/g, " ").trim(); }
+        if(text) items.push({ anchor: "t" + items.length, level: t.depth || 1, text: text, depth: 0, parent: null, hasChild: false });
+      }
+      if(t.tokens) collect(t.tokens);
+    });
+  };
+  collect(tokens);
+  var stack = [];
+  items.forEach(function(t){
+    while(stack.length && stack[stack.length - 1].level >= t.level) stack.pop();
+    t.depth = Math.min(stack.length, 3);
+    t.parent = stack.length ? stack[stack.length - 1].anchor : null;
+    stack.push(t);
+  });
+  var byAnchor = {};
+  items.forEach(function(t){ byAnchor[t.anchor] = t; });
+  items.forEach(function(t){ if(t.parent && byAnchor[t.parent]) byAnchor[t.parent].hasChild = true; });
+  tocItems = items;
+  renderToc();
+}
 function renderMarkdownPreview(){
-  var src = $("reqDocMdCanvas") ? $("reqDocMdCanvas").value : "";
   var box = $("reqDocMdPreview");
-  if(!box) return;
+  if(!box || !isReqDocEditing()) return;
+  var seq = ++mdPreviewSeq;
   loadMarkdownLib().then(function(){
+    if(seq !== mdPreviewSeq || !isReqDocEditing()) return;
+    var canvas = $("reqDocMdCanvas");
+    var src = canvas ? canvas.value : "";
+    /* 纯编辑模式不渲染隐藏预览，只用词法令牌更新右侧大纲 */
+    if(mdMode === "edit"){
+      rebuildMarkdownEditToc(src);
+      return;
+    }
     /* 预览是本地渲染，仍走 DOMPurify：文档内容可能来自导入文件 */
     var html = "";
     try{ html = window.marked.parse(src, { gfm: true, breaks: false }); }catch(e){ html = ""; }
@@ -6958,14 +7083,22 @@ function renderMarkdownPreview(){
     decorateCodeBlocks(box);
     rebuildToc();
   }).catch(function(ex){
+    if(seq !== mdPreviewSeq || !isReqDocEditing()) return;
     box.innerHTML = '<div class="rt-empty">' + esc(ex.message || "Markdown 预览加载失败") + '</div>';
   });
 }
-function scheduleMdPreview(){
-  if(mdRenderTimer) clearTimeout(mdRenderTimer);
-  mdRenderTimer = setTimeout(function(){ mdRenderTimer = null; renderMarkdownPreview(); }, 180);
+function cancelMdPreview(){
+  mdPreviewSeq++;
+  if(mdRenderTimer){ clearTimeout(mdRenderTimer); mdRenderTimer = null; }
 }
-function setMdMode(mode){
+function scheduleMdPreview(){
+  /* 让已开始的异步渲染失效，避免旧结果覆盖新输入 */
+  mdPreviewSeq++;
+  if(mdRenderTimer) clearTimeout(mdRenderTimer);
+  if(!isReqDocEditing()) return;
+  mdRenderTimer = setTimeout(function(){ mdRenderTimer = null; renderMarkdownPreview(); }, 300);
+}
+function setMdMode(mode, skipRender){
   mdMode = mode === "edit" || mode === "preview" ? mode : "split";
   var split = $("reqDocMdSplit");
   if(split){
@@ -6977,6 +7110,7 @@ function setMdMode(mode){
     btns[i].setAttribute("aria-pressed", btns[i].dataset.mdMode === mdMode ? "true" : "false");
   }
   try{ localStorage.setItem("ds.reqMdMode", mdMode); }catch(e){ /* 隐私模式忽略 */ }
+  if(!skipRender && isReqDocEditing()) renderMarkdownPreview();
   setTimeout(refreshTocActive, 30);
 }
 function setDocFormatUI(format){
@@ -7018,7 +7152,7 @@ function setDocFormatUI(format){
 }
 function fillMarkdownEditor(doc){
   if($("reqDocMdCanvas")) $("reqDocMdCanvas").value = doc.content || "";
-  setMdMode(mdModePref());
+  setMdMode(mdModePref(), true);
   updateReqDocCount();
   renderMarkdownPreview();
 }
@@ -7066,7 +7200,7 @@ function fillReqDocEditor(doc, opts){
     disposeReqUniver();
     disposeReqSheet();
     reqEditorBaseline = null;
-    fillMarkdownEditor(doc);
+    if(!keepBody) fillMarkdownEditor(doc);
   }else if(isUniverDoc()){
     disposeReqSheet();
     reqEditorBaseline = null;
@@ -7083,9 +7217,11 @@ function fillReqDocEditor(doc, opts){
   }else if(reqEditor){
     disposeReqUniver();
     disposeReqSheet();
-    setReqEditorContents(doc.content);
-    updateReqDocCount();
-    rebuildToc();
+    if(!keepBody){
+      setReqEditorContents(doc.content);
+      updateReqDocCount();
+      rebuildToc();
+    }
   }else{
     disposeReqUniver();
     disposeReqSheet();
@@ -7107,7 +7243,7 @@ function fillReqDocEditor(doc, opts){
   refreshReqDocSavedText();
   /* 正文换人了：目录要跟着换（重建前先清掉旧的高亮） */
   tocActive = null;
-  rebuildToc();
+  if(!keepBody) rebuildToc();
   applyReqDocReadOnly(reqDocReadOnly);
 }
 function fillReqDocProjectSelect(selected){
@@ -8664,7 +8800,7 @@ function saveReqDoc(opts){
     }else{
       reqDocDirty = false;
       clearDraftOnSave(doc.id);
-      fillReqDocEditor(doc, { keepBody: isUniverDoc() || isSheetDoc() });
+      fillReqDocEditor(doc, { keepBody: true });
     }
     syncReqDocEditHead(doc);
     refreshReqDocPublishBtn();

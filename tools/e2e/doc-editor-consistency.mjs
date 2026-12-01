@@ -1,9 +1,12 @@
 /* 文档四格式编辑一致性 E2E（P0-2）
    覆盖：
-     A Markdown / 富文本：Ctrl+F 打开应用内查找条，命中计数、替换生效；
-     B 在线文档（univer）：Ctrl+F 同样打开应用内查找条，全部替换后保存落库；
-     C 表格（sheet）：Ctrl+F 打开 Univer 原生查找面板（应用内查找条不出现）；
-     D 引用能力矩阵：在线文档/表格隐藏「引用」入口，Markdown 保留且 Ctrl+K 可打开选择器。
+     A Markdown：Ctrl+F 打开查找条并替换；
+     B 富文本：Ctrl+F 打开同一查找条；
+     C 在线文档（univer）：Ctrl+F 打开应用内查找条并替换保存；
+     D 表格（sheet）：Ctrl+F 打开 Univer 原生查找面板（应用内查找条不出现）；
+     E 引用能力矩阵：在线文档/表格隐藏「引用」入口，Markdown 保留且 Ctrl+K 可打开选择器；
+     F 阅读渲染：代码/表格装饰、评论高亮、同版本缓存；
+     G Markdown 纯编辑：轻量大纲、按需预览、保存保留选区。
    数据：E2Ews01 + e2eowner（同 doc-title-edit.mjs），按标题前缀精确清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -93,6 +96,7 @@ const wipeDocs = () => {
   sql(`DELETE FROM doc_visibility_member WHERE doc_id IN (${inList})`);
   sql(`DELETE FROM req_doc_share WHERE doc_id IN (${inList})`);
   sql(`DELETE FROM requirement_doc_history WHERE doc_id IN (${inList})`);
+  sql(`DELETE FROM req_doc_comment WHERE doc_id IN (${inList})`);
   sql(`DELETE FROM work_activity WHERE workspace_id='${WS}' AND entity_type='requirement_doc' AND entity_id IN (${inList})`);
   sql(`DELETE FROM requirement_doc WHERE id IN (${inList})`);
 };
@@ -368,6 +372,74 @@ try{
     await waitFor(`!!document.querySelector('#reqDocSheetBody [data-u-comp="workbench-layout"]')`, "表格画布就绪", 30000);
     const sheetRef = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !!b && b.style.display === "none"; })()`);
     assert(sheetRef, "表格隐藏「引用」入口");
+  });
+
+  await section("[F] 阅读渲染：装饰、评论高亮与同版本缓存", async () => {
+    await closeEditorDiscard();
+    const markdown = [
+      "# 渲染缓存正文", "", "第一段引用评论。", "", "## 性能验证标题", "",
+      "| 项目 | 结果 |", "| --- | --- |", "| 渲染 | 通过 |", "",
+      "```js", "console.log('ready');", "```", ""
+    ].join("\n");
+    await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      const doc = await API.get("/api/req-docs/${created.md}");
+      await API.put("/api/req-docs/${created.md}", { title: doc.title, content: ${JSON.stringify(markdown)} });
+      await API.post("/api/req-docs/${created.md}/comments", { content: "第一条引用评论", quoteText: "第一段引用评论" });
+      await API.post("/api/req-docs/${created.md}/comments", { content: "第二条引用评论", quoteText: "性能验证标题" });
+      return true;
+    })()`);
+    const openReader = async id => {
+      await evaluate(`(() => { const b = document.querySelector('[data-rs-doc="${id}"]'); if(!b) throw new Error("目录中未找到文档"); b.click(); return true; })()`);
+      await waitFor(`!document.getElementById("reqDocReader").hidden && !!document.querySelector("#reqDocReaderBody p")`, "阅读正文挂载", 15000);
+    };
+    await openReader(created.md);
+    await waitFor(`!!document.querySelector('#reqDocReaderBody .code-block') && !!document.querySelector('#reqDocReaderBody .table-wrap')
+      && document.querySelectorAll('#reqDocReaderBody .rrd-anchor').length === 2`, "代码块、表格与标题锚点就绪", 10000);
+    assert(true, "阅读正文一次性完成代码块、表格与标题锚点装饰");
+    await waitFor(`document.querySelectorAll('#rrdTocBody [data-rtoc-go]').length === 2`, "阅读大纲已生成", 5000);
+    assert(true, "阅读大纲包含两级标题");
+    await evaluate(`document.querySelector('[data-rrd-comments="${created.md}"]').click(); true`);
+    await waitFor(`document.querySelectorAll('#reqDocReaderBody mark.rrd-hl').length === 2`, "两条评论高亮", 10000);
+    assert(true, "多条引用评论均正确高亮");
+    await evaluate(`(() => {
+      window.__sanitizeCount = 0;
+      window.__origSanitize = window.DOMPurify.sanitize;
+      window.DOMPurify.sanitize = function(){ window.__sanitizeCount++; return window.__origSanitize.apply(this, arguments); };
+      return true;
+    })()`);
+    await openReader(created.md);
+    assert(await evaluate("window.__sanitizeCount") === 0, "同版本重开命中缓存，不再清洗");
+    await openReader(created.html);
+    await openReader(created.md);
+    assert(await evaluate("window.__sanitizeCount") === 1, "切换文档后返回原版本仍命中缓存");
+    await evaluate(`(() => {
+      window.DOMPurify.sanitize = window.__origSanitize;
+      delete window.__origSanitize; delete window.__sanitizeCount;
+      return true;
+    })()`);
+  });
+
+  await section("[G] Markdown 纯编辑：轻量大纲与保存保留选区", async () => {
+    await evaluate(`localStorage.setItem("ds.reqMdMode", "edit"); true`);
+    await openEditor(created.md);
+    const previewBefore = await evaluate(`document.getElementById("reqDocMdPreview").innerHTML`);
+    await evaluate(`(() => {
+      const canvas = document.getElementById("reqDocMdCanvas");
+      canvas.value = canvas.value + "\\n## 新增轻量标题\\n";
+      canvas.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(`document.getElementById("reqDocTocBody").textContent.indexOf("新增轻量标题") !== -1`, "纯编辑模式大纲更新", 5000);
+    assert(await evaluate(`document.getElementById("reqDocMdPreview").innerHTML`) === previewBefore, "纯编辑模式不渲染隐藏预览");
+    await evaluate(`document.querySelector('#reqDocMdSeg [data-md-mode="split"]').click(); true`);
+    await waitFor(`document.getElementById("reqDocMdPreview").textContent.indexOf("新增轻量标题") !== -1`, "切回分屏后预览更新", 5000);
+    assert(true, "切回分屏时按需渲染完整预览");
+    await evaluate(`(() => { const c = document.getElementById("reqDocMdCanvas"); c.focus(); c.setSelectionRange(2, 2); return true; })()`);
+    await evaluate(`document.getElementById("reqDocSave").click(); true`);
+    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
+    assert(await evaluate(`document.getElementById("reqDocMdCanvas").selectionStart`) === 2, "保存后正文与选区均保留");
+    await evaluate(`localStorage.setItem("ds.reqMdMode", "split"); true`);
   });
 
   console.log("\n汇总：失败 " + failed + " 项");

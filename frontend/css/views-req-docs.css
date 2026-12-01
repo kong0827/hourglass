@@ -424,7 +424,6 @@
   flex:0 0 196px;width:196px;position:sticky;top:14px;
   max-height:calc(100vh - 96px);overflow:auto;overscroll-behavior:contain;
   padding:2px 2px 24px;align-self:flex-start;
-  transition:flex-basis .18s var(--ease-out),width .18s var(--ease-out);
 }
 .reqdoc-toc-head{
   display:flex;align-items:center;gap:var(--space-2);
