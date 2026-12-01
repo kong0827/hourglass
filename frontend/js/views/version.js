@@ -10,7 +10,7 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { canEditReq, canManageTestPlan, dueState, reqNameById, rt, state } from "../core/state.js";
+import { canEditReq, canManageProject, canManageTestPlan, dueState, reqNameById, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -21,7 +21,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
 import {
-  colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText,
+  colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText, priName,
   releaseEnvironmentName, releasePlanNoText, releaseNoText, releaseSnapshotBodyHTML, taskPublicationHTML, taskVersionIds, typeBadgeHTML,
   VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusTone
 } from "../lib/format.js";
@@ -2712,7 +2712,7 @@ function backfillDemandTasks(id){
     m.openDemandVersionBackfill(id, versionId, label, { onDone: function(){ reload(); } });
   }).catch(function(ex){ toast(ex.message || "打开补录失败", "bad"); });
 }
-/* ==================== 添加工作项 / 添加需求（原型 11-27：三选一抽屉） ==================== */
+/* ==================== 添加工作项 / 添加需求（工作项三选一；需求：从需求池挑或新建） ==================== */
 /* 工作项：从需求拆解（推荐）/ 直接新建 / 从其他版本带入。拆解复用需求详情的 AI 草稿流程，
    直接新建复用任务抽屉，带入只新增本版本关联（保留原版本），保存同样走整单 taskIds + 理由。 */
 var addDrawerSeq = 0;
@@ -2973,12 +2973,24 @@ function openAddItems(){
   sync();
   loadOptions();
 }
+/* 添加需求两种方式：从需求池挑（推荐）/ 新建。
+   需求池只列本项目「已通过 + 尚未排期」的需求——排期接口要求 pass 且版本同项目；
+   选中的需求逐条走排期接口，成功的从列表移除，失败的保留并单独提示。 */
+var addDemandSeq = 0;
 function openAddDemand(){
   if(!addGuard()) return;
   dismissToasts();
-  var reqId = st.reqId, vName = versionName();
+  var seq = ++addDemandSeq;
+  var reqId = st.reqId, versionId = st.id, vName = versionName();
   var me = rt.currentUser || {};
-  var pri = "P1";
+  /* 排期只允许空间主/管理员/项目负责人（后端同口径），没权限时不放「从需求池添加」，
+     否则选完提交必然 403；新建需求不受影响，评审通过后由负责人排期 */
+  var canArrange = canManageProject(reqId);
+  var state = {
+    way: canArrange ? "1" : "2", pri:"P1", q:"", rows:[], total:0, loading:true, error:"",
+    picked:{}, saving:false, failText:""
+  };
+  var poolSeq = 0, searchTimer = null;
   var layer = document.createElement("div");
   layer.className = "modal-layer side";
   layer.setAttribute("role", "dialog");
@@ -2989,8 +3001,31 @@ function openAddDemand(){
     + '<h2 id="vdAddDemandTitle">添加需求</h2><div class="desc">到 ' + esc(vName) + '</div></div>'
     + '<button class="icon-btn sm" type="button" data-add-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
     + '<div class="sheet-body">'
-    + '<p class="vd-add-intro">需求回答「这次要做什么业务、做到什么程度算完成」。'
-    + '创建后进入待评审；评审通过并排期到本版本后，会出现在需求列表。</p>'
+    + '<p class="vd-add-intro">' + (canArrange
+      ? '需求回答「这次要做什么业务、做到什么程度算完成」。按需求是否已录入选一种方式：'
+      : '需求回答「这次要做什么业务、做到什么程度算完成」。你没有排期权限，新建后需由项目负责人评审并排入本版本。') + '</p>'
+    + '<div class="vd-ways" role="radiogroup" aria-label="添加需求方式">'
+    + (canArrange
+      ? '<div class="vd-way is-on" role="radio" tabindex="0" aria-checked="true" data-add-way="1">'
+        + '<div class="vd-way-t">① 从需求池添加 <span class="tag tag-info">推荐</span></div>'
+        + '<div class="vd-way-d">需求已经在池里：选已评审通过、还没排期的需求，直接排进本版本。</div></div>'
+      : '')
+    + '<div class="vd-way' + (canArrange ? "" : " is-on") + '" role="radio" tabindex="0" aria-checked="' + (canArrange ? "false" : "true") + '" data-add-way="2">'
+    + '<div class="vd-way-t">' + (canArrange ? "② " : "") + '新建需求</div>'
+    + '<div class="vd-way-d">需求还没录入：创建后进入待评审，通过并排期到本版本后才出现在需求列表。</div></div>'
+    + '</div>'
+    + (canArrange
+      ? '<div class="vd-add-pane" data-add-pane="1">'
+        + '<div class="field"><label for="vdAddPoolSearch">找需求</label>'
+        + '<input class="input" id="vdAddPoolSearch" data-add-pool-q autocomplete="off" placeholder="输入标题关键词，如：积分">'
+        + '<span class="hint">只列本项目已评审通过、尚未排期的需求；已排到其他版本的要先在需求池调整排期。</span></div>'
+        + '<div class="vd-add-empty" data-pool-fail hidden></div>'
+        + '<div class="vd-pick-head"><span data-pool-summary>需求加载中…</span>'
+        + '<button class="lnk" type="button" data-add-all hidden>全选</button></div>'
+        + '<div class="vd-pick-list" data-pool-list></div>'
+        + '</div>'
+      : '')
+    + '<div class="vd-add-pane" data-add-pane="2"' + (canArrange ? " hidden" : "") + '>'
     + '<div class="field"><label for="vdAddDemandTitleInput">需求标题 <em class="req">*</em></label>'
     + '<input class="input" id="vdAddDemandTitleInput" data-add-title maxlength="80" placeholder="例：大促期间积分翻倍">'
     + '<span class="hint">一句话说清业务目标，例：大促期间积分翻倍。</span></div>'
@@ -3002,48 +3037,188 @@ function openAddDemand(){
     + '<div class="field"><label>优先级 <em class="req">*</em></label>'
     + '<div class="radio-cards vd-pri4" role="radiogroup" aria-label="需求优先级">'
     + [["P0", "紧急"], ["P1", "高"], ["P2", "中"], ["P3", "低"]].map(function(p){
-      return '<button class="rc' + (pri === p[0] ? " on" : "") + '" type="button" role="radio"'
-        + ' aria-checked="' + (pri === p[0]) + '" data-add-pri="' + p[0] + '">' + p[1] + '</button>';
+      return '<button class="rc' + (state.pri === p[0] ? " on" : "") + '" type="button" role="radio"'
+        + ' aria-checked="' + (state.pri === p[0]) + '" data-add-pri="' + p[0] + '">' + p[1] + '</button>';
     }).join("") + '</div></div>'
     + '<div class="field"><label for="vdAddDemandSource">提出人</label>'
     + '<input class="input" id="vdAddDemandSource" data-add-source-name maxlength="40" value="' + esc(me.displayName || me.username || "") + '">'
     + '<span class="hint">默认当前用户；可改成实际提出需求的人，写进需求的来源。</span></div>'
     + '</div>'
+    + '</div>'
     + '<div class="sheet-foot"><button class="btn" type="button" data-add-x>取消</button>'
-    + '<span style="flex:1"></span><button class="btn primary" type="button" data-add-create>创建需求</button></div>'
+    + '<span style="flex:1"></span><button class="btn primary" type="button" data-add-go>加入 ' + esc(vName) + '</button></div>'
     + '</div>';
   document.body.appendChild(layer);
-  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 200); };
-  layer.addEventListener("click", function(e){
-    if(e.target.closest("[data-add-x]")){ UI.closeModal(layer); return; }
-    var priBtn = e.target.closest("[data-add-pri]");
-    if(priBtn){
-      pri = priBtn.getAttribute("data-add-pri");
-      layer.querySelectorAll("[data-add-pri]").forEach(function(b){
-        var on = b.getAttribute("data-add-pri") === pri;
-        b.classList.toggle("on", on);
-        b.setAttribute("aria-checked", on ? "true" : "false");
-      });
+  layer.__uiOnClose = function(){ addDemandSeq++; clearTimeout(searchTimer); setTimeout(function(){ layer.remove(); }, 200); };
+
+  function pickedIds(){ return Object.keys(state.picked); }
+  function findRow(id){
+    return state.rows.filter(function(d){ return d.id === id; })[0] || null;
+  }
+  function poolRowHTML(d){
+    var bits = [];
+    var no = demandNoText(d.demandNo);
+    if(no) bits.push(no);
+    bits.push(priName(d.priority || "P2"));
+    if(d.itemKind) bits.push(d.itemKind);
+    if(d.source) bits.push("提出人：" + d.source);
+    return '<label class="vd-pick-row"><input type="checkbox" data-pool-pick="' + esc(d.id) + '"'
+      + (state.picked[d.id] ? " checked" : "") + '>'
+      + '<span class="tx"><b>' + esc(d.title || "未命名需求") + '</b><i>' + esc(bits.join(" · ")) + '</i></span></label>';
+  }
+  function renderFail(){
+    var box = layer.querySelector("[data-pool-fail]");
+    if(!box) return;
+    box.hidden = !state.failText;
+    box.textContent = state.failText;
+  }
+  function renderPool(){
+    var list = layer.querySelector("[data-pool-list]");
+    var summary = layer.querySelector("[data-pool-summary]");
+    var allBtn = layer.querySelector("[data-add-all]");
+    if(!list) return;
+    if(state.loading){
+      summary.textContent = "需求加载中…";
+      allBtn.hidden = true;
+      list.innerHTML = "";
       return;
     }
-    var create = e.target.closest("[data-add-create]");
-    if(!create || create.disabled) return;
+    if(state.error){
+      summary.textContent = "加载失败";
+      allBtn.hidden = true;
+      list.innerHTML = '<div class="vd-add-empty">' + esc(state.error)
+        + ' <button class="link-btn" type="button" data-add-reload>重试</button></div>';
+      return;
+    }
+    if(!state.rows.length){
+      summary.textContent = state.q ? "没有匹配的需求" : "没有可加入的需求";
+      allBtn.hidden = true;
+      list.innerHTML = '<div class="vd-add-empty">'
+        + (state.q
+          ? "没有标题包含「" + esc(state.q) + "」的已通过、未排期需求。"
+          : "本项目没有「已评审通过且未排期」的需求。")
+        + ' 需求还没录入的话可以切到「② 新建需求」。'
+        + ' <button class="link-btn" type="button" data-add-goto-new>去新建</button></div>';
+      return;
+    }
+    allBtn.hidden = false;
+    var n = pickedIds().length;
+    var cap = state.total > state.rows.length
+      ? "（仅显示前 " + state.rows.length + " 条，共 " + state.total + " 条；输入关键词缩小范围）" : "";
+    summary.textContent = "可加入 " + state.total + " 条" + (n ? "，已选 " + n + " 条" : "") + cap;
+    allBtn.textContent = state.rows.every(function(d){ return !!state.picked[d.id]; }) ? "全不选" : "全选";
+    list.innerHTML = state.rows.map(poolRowHTML).join("");
+  }
+  function sync(){
+    layer.querySelectorAll("[data-add-way]").forEach(function(el){
+      var on = el.getAttribute("data-add-way") === state.way;
+      el.classList.toggle("is-on", on);
+      el.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    layer.querySelectorAll("[data-add-pane]").forEach(function(el){
+      el.hidden = el.getAttribute("data-add-pane") !== state.way;
+    });
+    var go = layer.querySelector("[data-add-go]");
+    if(!go) return;
+    if(state.saving){
+      go.disabled = true;
+      go.textContent = state.way === "1" ? "正在加入…" : "正在创建…";
+      return;
+    }
+    if(state.way === "1"){
+      var n = pickedIds().length;
+      go.textContent = n ? "加入 " + vName + "（已选 " + n + "）" : "加入 " + vName;
+      go.disabled = !n;
+    }else{
+      go.textContent = "创建需求";
+      go.disabled = false;
+    }
+  }
+  function loadPool(){
+    var my = ++poolSeq;
+    state.loading = true;
+    state.error = "";
+    renderPool();
+    sync();
+    API.get("/api/demands", {
+      reqId: reqId, status: "pass", versionId: "__none", q: state.q, offset: 0, limit: 100
+    }).then(function(page){
+      if(seq !== addDemandSeq || !layer.isConnected || my !== poolSeq) return;
+      state.loading = false;
+      state.rows = (page && page.items) || [];
+      state.total = (page && page.total) || state.rows.length;
+      /* 已选但被搜索筛走的需求仍保留，提交时按 id 快照逐条排期 */
+      renderPool();
+      sync();
+    }).catch(function(ex){
+      if(seq !== addDemandSeq || !layer.isConnected || my !== poolSeq) return;
+      state.loading = false;
+      state.error = ex.message || "需求加载失败";
+      renderPool();
+      sync();
+    });
+  }
+  function submitPool(){
+    var ids = pickedIds();
+    if(!ids.length) return;
+    var snapshot = {};
+    ids.forEach(function(id){ snapshot[id] = state.picked[id]; });
+    state.saving = true;
+    state.failText = "";
+    renderFail();
+    sync();
+    var ok = 0, fails = [];
+    function next(i){
+      if(i >= ids.length) return Promise.resolve();
+      var d = snapshot[ids[i]];
+      return API.post("/api/demands/" + encodeURIComponent(d.id) + "/plan", {
+        versionId: versionId,
+        revision: d.revision
+      }).then(function(){
+        ok++;
+        delete state.picked[d.id];
+        return next(i + 1);
+      }).catch(function(ex){
+        fails.push((d.title || d.id) + "：" + (ex.message || "排期失败"));
+        return next(i + 1);
+      });
+    }
+    next(0).then(function(){
+      if(seq !== addDemandSeq) return;
+      state.saving = false;
+      if(!fails.length){
+        addDemandSeq++;
+        UI.closeModal(layer);
+        toast("已把 " + ok + " 个需求排入「" + vName + "」", "fs");
+        reload();
+        return;
+      }
+      state.failText = (ok ? "已加入 " + ok + " 个；" : "") + "以下 " + fails.length + " 个未能加入："
+        + fails.slice(0, 3).join("；") + (fails.length > 3 ? " 等" : "");
+      renderFail();
+      loadPool();
+    });
+  }
+  function submitNew(){
     var title = layer.querySelector("[data-add-title]").value.trim();
     var accept = layer.querySelector("[data-add-accept]").value.trim();
     if(!title){ toast("请填写需求标题", "warn"); layer.querySelector("[data-add-title]").focus(); return; }
     if(!accept){ toast("请填写验收标准", "warn"); layer.querySelector("[data-add-accept]").focus(); return; }
     var desc = layer.querySelector("[data-add-desc]").value.trim();
     var source = layer.querySelector("[data-add-source-name]").value.trim();
-    create.disabled = true;
+    state.saving = true;
+    sync();
     API.post("/api/demands", {
       reqId: reqId,
       title: title,
       description: desc || null,
       acceptText: accept,
-      priority: pri,
+      priority: state.pri,
       source: source || null,
       itemKind: "新功能"
     }).then(function(created){
+      if(seq !== addDemandSeq) return;
+      addDemandSeq++;
       UI.closeModal(layer);
       if(!created || !created.id){ toast("需求已创建", "fs"); reload(); return; }
       toast("已提交评审「" + title + "」；通过并排期到「" + vName + "」后会出现在需求列表", "fs");
@@ -3051,11 +3226,70 @@ function openAddDemand(){
       loadView("demands").then(function(m){ m.openDemandDetailById(created.id); })
         .catch(function(){ /* 详情打不开不影响创建结果 */ });
     }).catch(function(ex){
-      create.disabled = false;
+      if(seq !== addDemandSeq) return;
+      state.saving = false;
+      sync();
       toast(ex.message || "创建需求失败", "bad");
     });
+  }
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-add-x]")){ addDemandSeq++; UI.closeModal(layer); return; }
+    var way = e.target.closest("[data-add-way]");
+    if(way){ state.way = way.getAttribute("data-add-way"); sync(); return; }
+    var priBtn = e.target.closest("[data-add-pri]");
+    if(priBtn){
+      state.pri = priBtn.getAttribute("data-add-pri");
+      layer.querySelectorAll("[data-add-pri]").forEach(function(b){
+        var on = b.getAttribute("data-add-pri") === state.pri;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      return;
+    }
+    if(e.target.closest("[data-add-all]")){
+      var allOn = state.rows.length > 0 && state.rows.every(function(d){ return !!state.picked[d.id]; });
+      state.rows.forEach(function(d){
+        if(allOn) delete state.picked[d.id];
+        else state.picked[d.id] = d;
+      });
+      renderPool();
+      sync();
+      return;
+    }
+    if(e.target.closest("[data-add-reload]")){ loadPool(); return; }
+    if(e.target.closest("[data-add-goto-new]")){ state.way = "2"; sync(); return; }
+    var go = e.target.closest("[data-add-go]");
+    if(!go || go.disabled || state.saving) return;
+    if(state.way === "1") submitPool(); else submitNew();
   });
-  UI.openModal(layer, "[data-add-title]");
+  layer.addEventListener("change", function(e){
+    var cb = e.target.closest("[data-pool-pick]");
+    if(!cb) return;
+    var id = cb.getAttribute("data-pool-pick");
+    var row = findRow(id);
+    if(cb.checked && row) state.picked[id] = row;
+    else delete state.picked[id];
+    renderPool();
+    sync();
+  });
+  layer.addEventListener("input", function(e){
+    if(!e.target.matches("[data-add-pool-q]")) return;
+    state.q = e.target.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadPool, 250);
+  });
+  layer.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" && e.key !== " ") return;
+    var way = e.target.closest("[data-add-way]");
+    if(way && way === e.target){
+      e.preventDefault();
+      state.way = way.getAttribute("data-add-way");
+      sync();
+    }
+  });
+  sync();
+  if(canArrange) loadPool();
+  UI.openModal(layer, canArrange ? "[data-add-pool-q]" : "[data-add-title]");
 }
 function jumpBoard(){
   /* 与版本卡下钻同一口径：清掉旧筛选，按当前项目 + 该版本过滤，已完成列放到全部历史。
