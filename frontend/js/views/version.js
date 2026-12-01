@@ -1936,6 +1936,29 @@ function demandStatusName(s){
     : s === "rej" ? "已拒绝" : (s === "canceled" || s === "cancelled") ? "已取消" : "待评审";
 }
 function demandsHTML(){
+  return demandsPanelHTML() + candidatePanelHTML();
+}
+/* 版本候选：待评审需求被列入本版本的意向，不计入版本范围与发布检查，评审通过并排期后才落地 */
+function candidatePanelHTML(){
+  var rows = (st.allDemands || []).filter(function(d){ return d.candidateVersionId === st.id; });
+  if(!rows.length) return "";
+  var canEdit = writable() && !readOnly();
+  var body = rows.map(function(d){
+    return '<tr data-vd-demand="' + esc(d.id) + '" tabindex="0" title="打开需求详情">'
+      + '<td class="vd-tt"><span class="vd-no">' + esc(demandNoText(d.demandNo) || "—") + '</span>'
+      + '<span class="vd-tname">' + esc(d.title) + '</span></td>'
+      + '<td><span class="tag ' + (d.status === "pass" ? "tag-success" : "ghost") + '">' + esc(demandStatusName(d.status)) + '</span></td>'
+      + '<td>' + esc(d.priority || "—") + '</td>'
+      + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
+      + '<td class="num vd-rel-cell">' + (canEdit
+        ? '<button class="btn sm" type="button" data-vd-uncandidate="' + esc(d.id) + '" title="不再把该需求列入本版本">移出候选</button>'
+        : '<span class="vd-muted">—</span>') + '</td></tr>';
+  }).join("");
+  return panel("版本候选", '<span class="meta-right">' + rows.length + ' 项 · 待评审，未计入版本范围</span>',
+    tableWrap('<th>需求</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">操作</th>', body)
+    + '<p class="foot-note">候选只是「计划放到本版本」的意向，评审通过并正式排期后才计入版本范围与发布检查。</p>');
+}
+function demandsPanelHTML(){
   var slot = extra.demands;
   if(slot.error) return panel("已排需求", "", '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
   if(!slot.rows) return panel("已排需求", "", UI.skeletonRows(3));
@@ -2720,6 +2743,20 @@ function backfillDemandTasks(id){
     m.openDemandVersionBackfill(id, versionId, label, { onDone: function(){ reload(); } });
   }).catch(function(ex){ toast(ex.message || "打开补录失败", "bad"); });
 }
+/* 移出版本候选：只解除候选关系，不改需求状态；revision 用侧栏全量需求里的当前值 */
+function removeCandidate(id, btn){
+  var row = (st.allDemands || []).filter(function(d){ return d.id === id; })[0];
+  if(!row) return;
+  if(btn) btn.disabled = true;
+  API.post("/api/demands/" + encodeURIComponent(id) + "/uncandidate", { revision: row.revision })
+    .then(function(){
+      toast("已移出版本候选", "fs");
+      reload();
+    }).catch(function(ex){
+      toast(ex.message || "移出候选失败", "bad");
+      if(btn) btn.disabled = false;
+    });
+}
 /* ==================== 添加工作项 / 添加需求（工作项三选一；需求：从需求池挑或新建） ==================== */
 /* 工作项：从需求拆解（推荐）/ 直接新建 / 从其他版本带入。拆解复用需求详情的 AI 草稿流程，
    直接新建复用任务抽屉，带入只新增本版本关联（保留原版本），保存同样走整单 taskIds + 理由。 */
@@ -2982,8 +3019,10 @@ function openAddItems(){
   loadOptions();
 }
 /* 添加需求两种方式：从需求池挑（推荐）/ 新建。
-   需求池只列本项目「已通过 + 尚未排期」的需求——排期接口要求 pass 且版本同项目；
-   选中的需求逐条走排期接口，成功的从列表移除，失败的保留并单独提示。 */
+   需求池按状态分流，走各自接口、单条事务互不影响：
+     已通过未排期 → 直接排期（/plan）；
+     已排到其他版本 → 加入即调期（/version，原因必填，保留计划日期）；
+     待评审 → 列入版本候选（/candidate，只记意向版本，不改状态、不计入版本范围）。 */
 var addDemandSeq = 0;
 function openAddDemand(){
   if(!addGuard()) return;
@@ -2995,10 +3034,9 @@ function openAddDemand(){
      否则选完提交必然 403；新建需求不受影响，评审通过后由负责人排期 */
   var canArrange = canManageProject(reqId);
   var state = {
-    way: canArrange ? "1" : "2", pri:"P1", q:"", rows:[], total:0, loading:true, error:"",
-    picked:{}, saving:false, failText:""
+    way: canArrange ? "1" : "2", pri:"P1", q:"", rows:[], loading:true, error:"",
+    picked:{}, saving:false, failText:"", replanReason:"", popEl:null
   };
-  var poolSeq = 0, searchTimer = null;
   var layer = document.createElement("div");
   layer.className = "modal-layer side";
   layer.setAttribute("role", "dialog");
@@ -3016,7 +3054,7 @@ function openAddDemand(){
     + (canArrange
       ? '<div class="vd-way is-on" role="radio" tabindex="0" aria-checked="true" data-add-way="1">'
         + '<div class="vd-way-t">① 从需求池添加 <span class="tag tag-info">推荐</span></div>'
-        + '<div class="vd-way-d">需求已经在池里：选已评审通过、还没排期的需求，直接排进本版本。</div></div>'
+        + '<div class="vd-way-d">需求已经在池里：按状态选——已通过直接排期，已排到其他版本即调期，待评审的列入版本候选。</div></div>'
       : '')
     + '<div class="vd-way' + (canArrange ? "" : " is-on") + '" role="radio" tabindex="0" aria-checked="' + (canArrange ? "false" : "true") + '" data-add-way="2">'
     + '<div class="vd-way-t">' + (canArrange ? "② " : "") + '新建需求</div>'
@@ -3024,13 +3062,15 @@ function openAddDemand(){
     + '</div>'
     + (canArrange
       ? '<div class="vd-add-pane" data-add-pane="1">'
-        + '<div class="field"><label for="vdAddPoolSearch">找需求</label>'
-        + '<input class="input" id="vdAddPoolSearch" data-add-pool-q autocomplete="off" placeholder="输入标题关键词，如：积分">'
-        + '<span class="hint">只列本项目已评审通过、尚未排期的需求；已排到其他版本的要先在需求池调整排期。</span></div>'
+        + '<div class="field"><label for="vdAddPoolOpen">找需求</label>'
+        + '<button class="input vd-add-trigger" id="vdAddPoolOpen" type="button" data-add-pool-open aria-haspopup="dialog">'
+        + '<span data-add-trigger-text>点此选择需求（可多选）</span>' + icon("chevronRight", 14) + '</button>'
+        + '<span class="hint">已通过的直接排期；已排到其他版本的加入即调期，需填原因；待评审的列入版本候选，评审通过并排期后才计入版本范围。</span></div>'
+        + '<div class="vd-add-picked" data-picked-chips hidden></div>'
+        + '<div class="field" data-replan-field hidden><label for="vdAddReplanReason">调期原因 <em class="req">*</em></label>'
+        + '<textarea class="textarea" id="vdAddReplanReason" data-add-replan rows="2" maxlength="200" placeholder="例：与 1.2 版本同期上线，统一放到本版本"></textarea>'
+        + '<span class="hint">所选需求里有已排到其他版本的，加入时按调期处理，原因会写进需求的流转记录。</span></div>'
         + '<div class="vd-add-empty" data-pool-fail hidden></div>'
-        + '<div class="vd-pick-head"><span data-pool-summary>需求加载中…</span>'
-        + '<button class="lnk" type="button" data-add-all hidden>全选</button></div>'
-        + '<div class="vd-pick-list" data-pool-list></div>'
         + '</div>'
       : '')
     + '<div class="vd-add-pane" data-add-pane="2"' + (canArrange ? " hidden" : "") + '>'
@@ -3057,22 +3097,41 @@ function openAddDemand(){
     + '<span style="flex:1"></span><button class="btn primary" type="button" data-add-go>加入 ' + esc(vName) + '</button></div>'
     + '</div>';
   document.body.appendChild(layer);
-  layer.__uiOnClose = function(){ addDemandSeq++; clearTimeout(searchTimer); setTimeout(function(){ layer.remove(); }, 200); };
+  layer.__uiOnClose = function(){
+    addDemandSeq++;
+    if(state.popEl) UI.closeAllPops();
+    setTimeout(function(){ layer.remove(); }, 200);
+  };
 
-  function pickedIds(){ return Object.keys(state.picked); }
-  function findRow(id){
-    return state.rows.filter(function(d){ return d.id === id; })[0] || null;
+  var PICK_GROUPS = [
+    { key:"pass", label:"已通过 · 可直接排期" },
+    { key:"plan", label:"已排期 · 加入即调期" },
+    { key:"review", label:"待评审 · 列入版本候选" }
+  ];
+  function pickedList(){ return Object.keys(state.picked).map(function(id){ return state.picked[id]; }); }
+  function versionLabelById(id){
+    var hit = (st.versions || []).filter(function(v){ return v.id === id; })[0];
+    return hit ? hit.name : id;
   }
-  function poolRowHTML(d){
+  /* 只列能进本版本的三类：未排期的已通过、排到「别的」版本、尚未列为本版本候选的待评审 */
+  function candidateRows(){
+    return (state.rows || []).filter(function(d){
+      if(d.status === "pass" && !d.versionId) return true;
+      if(d.status === "plan" && d.versionId && d.versionId !== st.id) return true;
+      if(d.status === "review" && d.candidateVersionId !== st.id) return true;
+      return false;
+    });
+  }
+  function pickMeta(d){
     var bits = [];
     var no = demandNoText(d.demandNo);
     if(no) bits.push(no);
     bits.push(priName(d.priority || "P2"));
-    if(d.itemKind) bits.push(d.itemKind);
-    if(d.source) bits.push("提出人：" + d.source);
-    return '<label class="vd-pick-row"><input type="checkbox" data-pool-pick="' + esc(d.id) + '"'
-      + (state.picked[d.id] ? " checked" : "") + '>'
-      + '<span class="tx"><b>' + esc(d.title || "未命名需求") + '</b><i>' + esc(bits.join(" · ")) + '</i></span></label>';
+    if(d.status === "plan" && d.versionId) bits.push("当前版本：" + (d.versionName || d.versionId));
+    if(d.status === "review" && d.candidateVersionId && d.candidateVersionId !== st.id){
+      bits.push("已候选：" + versionLabelById(d.candidateVersionId));
+    }
+    return bits.join(" · ");
   }
   function renderFail(){
     var box = layer.querySelector("[data-pool-fail]");
@@ -3080,42 +3139,78 @@ function openAddDemand(){
     box.hidden = !state.failText;
     box.textContent = state.failText;
   }
-  function renderPool(){
-    var list = layer.querySelector("[data-pool-list]");
-    var summary = layer.querySelector("[data-pool-summary]");
-    var allBtn = layer.querySelector("[data-add-all]");
-    if(!list) return;
+  function renderPicked(){
+    var box = layer.querySelector("[data-picked-chips]");
+    var trig = layer.querySelector("[data-add-trigger-text]");
+    var list = pickedList();
+    if(trig) trig.textContent = list.length
+      ? "已选 " + list.length + " 条，点击继续添加" : "点此选择需求（可多选）";
+    if(box){
+      box.hidden = !list.length;
+      box.innerHTML = list.map(function(d){
+        var kind = d.status === "plan" ? "加入即调期"
+          : d.status === "review" ? "列入候选" : "直接排期";
+        return '<span class="vd-picked-chip">'
+          + '<span class="tx"><b>' + esc(d.title || "未命名需求") + '</b>'
+          + '<i>' + esc(kind) + ' · ' + esc(priName(d.priority || "P2"))
+          + (d.status === "plan" && d.versionId ? ' · 当前版本：' + esc(d.versionName || d.versionId) : "")
+          + '</i></span>'
+          + '<button class="vd-link-x" type="button" data-pick-x="' + esc(d.id) + '" aria-label="移出">' + icon("close", 12) + '</button>'
+          + '</span>';
+      }).join("");
+    }
+    var replan = layer.querySelector("[data-replan-field]");
+    if(replan) replan.hidden = !list.some(function(d){ return d.status === "plan"; });
+  }
+  function renderPickResults(){
+    var el = state.popEl;
+    if(!el) return;
+    var results = el.querySelector("[data-pick-results]");
+    var countEl = el.querySelector("[data-pick-count]");
+    var clearBtn = el.querySelector("[data-pick-clear]");
+    if(!results) return;
+    if(clearBtn) clearBtn.hidden = !pickedList().length;
     if(state.loading){
-      summary.textContent = "需求加载中…";
-      allBtn.hidden = true;
-      list.innerHTML = "";
+      if(countEl) countEl.textContent = "加载中…";
+      results.innerHTML = '<div class="search-picker-empty">需求加载中…</div>';
       return;
     }
     if(state.error){
-      summary.textContent = "加载失败";
-      allBtn.hidden = true;
-      list.innerHTML = '<div class="vd-add-empty">' + esc(state.error)
-        + ' <button class="link-btn" type="button" data-add-reload>重试</button></div>';
+      if(countEl) countEl.textContent = "加载失败";
+      results.innerHTML = '<div class="search-picker-error">' + esc(state.error)
+        + ' <button class="link-btn" type="button" data-pick-retry>重试</button></div>';
       return;
     }
-    if(!state.rows.length){
-      summary.textContent = state.q ? "没有匹配的需求" : "没有可加入的需求";
-      allBtn.hidden = true;
-      list.innerHTML = '<div class="vd-add-empty">'
-        + (state.q
-          ? "没有标题包含「" + esc(state.q) + "」的已通过、未排期需求。"
-          : "本项目没有「已评审通过且未排期」的需求。")
+    var q = (state.q || "").toLowerCase();
+    var rows = candidateRows().filter(function(d){
+      if(!q) return true;
+      return (d.title || "").toLowerCase().indexOf(q) !== -1
+        || (d.description || "").toLowerCase().indexOf(q) !== -1
+        || (d.source || "").toLowerCase().indexOf(q) !== -1;
+    });
+    var n = pickedList().length;
+    if(countEl) countEl.textContent = "可选 " + rows.length + " 条" + (n ? " · 已选 " + n + " 条" : "");
+    if(!rows.length){
+      results.innerHTML = '<div class="search-picker-empty">'
+        + (q ? "没有匹配「" + esc(state.q) + "」的需求。" : "本项目暂无可加入的需求（已通过、已排到其他版本、待评审）。")
         + ' 需求还没录入的话可以切到「② 新建需求」。'
         + ' <button class="link-btn" type="button" data-add-goto-new>去新建</button></div>';
       return;
     }
-    allBtn.hidden = false;
-    var n = pickedIds().length;
-    var cap = state.total > state.rows.length
-      ? "（仅显示前 " + state.rows.length + " 条，共 " + state.total + " 条；输入关键词缩小范围）" : "";
-    summary.textContent = "可加入 " + state.total + " 条" + (n ? "，已选 " + n + " 条" : "") + cap;
-    allBtn.textContent = state.rows.every(function(d){ return !!state.picked[d.id]; }) ? "全不选" : "全选";
-    list.innerHTML = state.rows.map(poolRowHTML).join("");
+    results.innerHTML = PICK_GROUPS.map(function(g){
+      var items = rows.filter(function(d){ return d.status === g.key; });
+      if(!items.length) return "";
+      return '<div class="search-picker-group">' + esc(g.label) + '（' + items.length + '）</div>'
+        + items.map(function(d){
+          var on = !!state.picked[d.id];
+          return '<button type="button" class="search-picker-option' + (on ? " selected" : "") + '"'
+            + ' data-pick-option="' + esc(d.id) + '" aria-pressed="' + on + '">'
+            + '<span class="search-picker-option-main">'
+            + '<span class="search-picker-option-title">' + esc(d.title || "未命名需求") + '</span>'
+            + '<span class="search-picker-option-meta">' + esc(pickMeta(d)) + '</span></span>'
+            + (on ? icon("check", 16) : "") + '</button>';
+        }).join("");
+    }).join("");
   }
   function sync(){
     layer.querySelectorAll("[data-add-way]").forEach(function(el){
@@ -3134,7 +3229,7 @@ function openAddDemand(){
       return;
     }
     if(state.way === "1"){
-      var n = pickedIds().length;
+      var n = pickedList().length;
       go.textContent = n ? "加入 " + vName + "（已选 " + n + "）" : "加入 " + vName;
       go.disabled = !n;
     }else{
@@ -3142,69 +3237,169 @@ function openAddDemand(){
       go.disabled = false;
     }
   }
-  function loadPool(){
-    var my = ++poolSeq;
+  function togglePick(id){
+    var row = (state.rows || []).filter(function(d){ return d.id === id; })[0];
+    if(!row) return;
+    if(state.picked[id]) delete state.picked[id];
+    else state.picked[id] = row;
+    renderPicked();
+    renderPickResults();
+    sync();
+    /* 选项重画后按钮失焦，把焦点还给搜索框，键盘继续多选 */
+    var input = state.popEl && state.popEl.querySelector("[data-pick-q]");
+    if(input) input.focus();
+  }
+  function openPicker(){
+    if(state.popEl){ UI.closeAllPops(); return; }
+    var anchor = layer.querySelector("[data-add-pool-open]");
+    if(!anchor) return;
+    var el = document.createElement("div");
+    el.className = "menu search-picker";
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", "选择需求");
+    el.innerHTML = '<div class="search-picker-head">'
+      + '<div class="search-picker-search">' + icon("search", 15)
+      + '<input type="search" data-pick-q placeholder="搜索标题、描述或提出人" aria-label="搜索需求" autocomplete="off"'
+      + ' value="' + esc(state.q) + '" /></div>'
+      + '<div class="search-picker-tools"><span class="search-picker-count" data-pick-count role="status"></span>'
+      + '<span style="flex:1"></span><button class="link-btn" type="button" data-pick-clear hidden>清空已选</button></div>'
+      + '</div>'
+      + '<div class="search-picker-results" data-pick-results></div>'
+      + '<div class="search-picker-foot">点条目多选，再点取消；已排到其他版本的加入时按调期处理。</div>';
+    state.popEl = el;
+    UI.openPop(el, anchor, {
+      align:"left",
+      width: Math.max(320, Math.min(anchor.getBoundingClientRect().width || 460, window.innerWidth - 24)),
+      sheet: true,
+      onClose: function(){
+        if(state.popEl === el) state.popEl = null;
+        el.remove();
+      }
+    });
+    el.addEventListener("input", function(e){
+      if(!e.target.closest("[data-pick-q]")) return;
+      state.q = e.target.value.trim();
+      renderPickResults();
+    });
+    el.addEventListener("click", function(e){
+      var opt = e.target.closest("[data-pick-option]");
+      if(opt){ togglePick(opt.getAttribute("data-pick-option")); return; }
+      if(e.target.closest("[data-pick-clear]")){
+        state.picked = {};
+        renderPicked();
+        renderPickResults();
+        sync();
+        return;
+      }
+      if(e.target.closest("[data-pick-retry]")){ loadRows(); return; }
+      if(e.target.closest("[data-add-goto-new]")){
+        state.way = "2";
+        UI.closeAllPops();
+        sync();
+      }
+    });
+    el.addEventListener("keydown", function(e){
+      if(e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      var buttons = Array.prototype.slice.call(el.querySelectorAll(".search-picker-option"));
+      if(!buttons.length) return;
+      e.preventDefault();
+      var index = buttons.indexOf(document.activeElement);
+      var next = e.key === "ArrowDown" ? (index + 1) % buttons.length : (index <= 0 ? buttons.length - 1 : index - 1);
+      buttons[next].focus();
+    });
+    renderPickResults();
+    setTimeout(function(){
+      var input = el.querySelector("[data-pick-q]");
+      if(input) input.focus();
+    }, 40);
+  }
+  function loadRows(){
     state.loading = true;
     state.error = "";
-    renderPool();
+    renderPickResults();
     sync();
-    API.get("/api/demands", {
-      reqId: reqId, status: "pass", versionId: "__none", q: state.q, offset: 0, limit: 100
-    }).then(function(page){
-      if(seq !== addDemandSeq || !layer.isConnected || my !== poolSeq) return;
+    API.getAllPages("/api/demands", { reqId: reqId }).then(function(rows){
+      if(seq !== addDemandSeq || !layer.isConnected) return;
       state.loading = false;
-      state.rows = (page && page.items) || [];
-      state.total = (page && page.total) || state.rows.length;
-      /* 已选但被搜索筛走的需求仍保留，提交时按 id 快照逐条排期 */
-      renderPool();
+      state.rows = rows || [];
+      renderPickResults();
       sync();
     }).catch(function(ex){
-      if(seq !== addDemandSeq || !layer.isConnected || my !== poolSeq) return;
+      if(seq !== addDemandSeq || !layer.isConnected) return;
       state.loading = false;
       state.error = ex.message || "需求加载失败";
-      renderPool();
+      renderPickResults();
       sync();
     });
   }
   function submitPool(){
-    var ids = pickedIds();
-    if(!ids.length) return;
-    var snapshot = {};
-    ids.forEach(function(id){ snapshot[id] = state.picked[id]; });
+    var list = pickedList();
+    if(!list.length) return;
+    var needReason = list.some(function(d){ return d.status === "plan"; });
+    var reason = (state.replanReason || "").trim();
+    if(needReason && !reason){
+      toast("所选需求里有已排到其他版本的，请填写调期原因", "warn");
+      var ta = layer.querySelector("[data-add-replan]");
+      if(ta) ta.focus();
+      return;
+    }
     state.saving = true;
     state.failText = "";
     renderFail();
     sync();
-    var ok = 0, fails = [];
+    var snap = list.slice();
+    var ok = { plan:0, replan:0, candidate:0 };
+    var fails = [];
     function next(i){
-      if(i >= ids.length) return Promise.resolve();
-      var d = snapshot[ids[i]];
-      return API.post("/api/demands/" + encodeURIComponent(d.id) + "/plan", {
-        versionId: versionId,
-        revision: d.revision
-      }).then(function(){
-        ok++;
+      if(i >= snap.length) return Promise.resolve();
+      var d = snap[i];
+      var url, body;
+      if(d.status === "plan"){
+        url = "/api/demands/" + encodeURIComponent(d.id) + "/version";
+        body = { versionId: versionId, revision: d.revision, reason: reason };
+      }else if(d.status === "pass"){
+        url = "/api/demands/" + encodeURIComponent(d.id) + "/plan";
+        body = { versionId: versionId, revision: d.revision };
+      }else if(d.status === "review"){
+        url = "/api/demands/" + encodeURIComponent(d.id) + "/candidate";
+        body = { versionId: versionId, revision: d.revision };
+      }else{
+        fails.push((d.title || d.id) + "：当前状态不支持加入");
+        return next(i + 1);
+      }
+      return API.post(url, body).then(function(){
+        if(d.status === "plan") ok.replan++;
+        else if(d.status === "review") ok.candidate++;
+        else ok.plan++;
         delete state.picked[d.id];
+        renderPicked();
         return next(i + 1);
       }).catch(function(ex){
-        fails.push((d.title || d.id) + "：" + (ex.message || "排期失败"));
+        fails.push((d.title || d.id) + "：" + (ex.message || "加入失败"));
         return next(i + 1);
       });
     }
     next(0).then(function(){
       if(seq !== addDemandSeq) return;
       state.saving = false;
+      var parts = [];
+      if(ok.plan) parts.push("排期 " + ok.plan);
+      if(ok.replan) parts.push("调期 " + ok.replan);
+      if(ok.candidate) parts.push("列入候选 " + ok.candidate);
       if(!fails.length){
         addDemandSeq++;
         UI.closeModal(layer);
-        toast("已把 " + ok + " 个需求排入「" + vName + "」", "fs");
+        toast("已加入 " + (ok.plan + ok.replan + ok.candidate) + " 个需求到「" + vName + "」" + (parts.length ? "（" + parts.join("、") + "）" : ""), "fs");
         reload();
         return;
       }
-      state.failText = (ok ? "已加入 " + ok + " 个；" : "") + "以下 " + fails.length + " 个未能加入："
-        + fails.slice(0, 3).join("；") + (fails.length > 3 ? " 等" : "");
+      state.failText = (parts.length ? "已加入 " + parts.join("、") + "；" : "")
+        + "以下 " + fails.length + " 个未能加入：" + fails.slice(0, 3).join("；")
+        + (fails.length > 3 ? " 等" : "");
       renderFail();
-      loadPool();
+      renderPicked();
+      sync();
+      loadRows();
     });
   }
   function submitNew(){
@@ -3243,7 +3438,12 @@ function openAddDemand(){
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-add-x]")){ addDemandSeq++; UI.closeModal(layer); return; }
     var way = e.target.closest("[data-add-way]");
-    if(way){ state.way = way.getAttribute("data-add-way"); sync(); return; }
+    if(way){
+      state.way = way.getAttribute("data-add-way");
+      if(state.popEl) UI.closeAllPops();
+      sync();
+      return;
+    }
     var priBtn = e.target.closest("[data-add-pri]");
     if(priBtn){
       state.pri = priBtn.getAttribute("data-add-pri");
@@ -3254,37 +3454,22 @@ function openAddDemand(){
       });
       return;
     }
-    if(e.target.closest("[data-add-all]")){
-      var allOn = state.rows.length > 0 && state.rows.every(function(d){ return !!state.picked[d.id]; });
-      state.rows.forEach(function(d){
-        if(allOn) delete state.picked[d.id];
-        else state.picked[d.id] = d;
-      });
-      renderPool();
+    if(e.target.closest("[data-add-pool-open]")){ openPicker(); return; }
+    var seat = e.target.closest("[data-pick-x]");
+    if(seat){
+      delete state.picked[seat.getAttribute("data-pick-x")];
+      renderPicked();
+      renderPickResults();
       sync();
       return;
     }
-    if(e.target.closest("[data-add-reload]")){ loadPool(); return; }
     if(e.target.closest("[data-add-goto-new]")){ state.way = "2"; sync(); return; }
     var go = e.target.closest("[data-add-go]");
     if(!go || go.disabled || state.saving) return;
     if(state.way === "1") submitPool(); else submitNew();
   });
-  layer.addEventListener("change", function(e){
-    var cb = e.target.closest("[data-pool-pick]");
-    if(!cb) return;
-    var id = cb.getAttribute("data-pool-pick");
-    var row = findRow(id);
-    if(cb.checked && row) state.picked[id] = row;
-    else delete state.picked[id];
-    renderPool();
-    sync();
-  });
   layer.addEventListener("input", function(e){
-    if(!e.target.matches("[data-add-pool-q]")) return;
-    state.q = e.target.value.trim();
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(loadPool, 250);
+    if(e.target.matches("[data-add-replan]")) state.replanReason = e.target.value;
   });
   layer.addEventListener("keydown", function(e){
     if(e.key !== "Enter" && e.key !== " ") return;
@@ -3296,8 +3481,8 @@ function openAddDemand(){
     }
   });
   sync();
-  if(canArrange) loadPool();
-  UI.openModal(layer, canArrange ? "[data-add-pool-q]" : "[data-add-title]");
+  if(canArrange) loadRows();
+  UI.openModal(layer, canArrange ? "[data-add-pool-open]" : "[data-add-title]");
 }
 function jumpBoard(){
   /* 与版本卡下钻同一口径：清掉旧筛选，按当前项目 + 该版本过滤，已完成列放到全部历史。
@@ -3459,6 +3644,8 @@ function wire(){
     }
     var fill = e.target.closest("[data-vd-backfill]");
     if(fill){ backfillDemandTasks(fill.getAttribute("data-vd-backfill")); return; }
+    var unc = e.target.closest("[data-vd-uncandidate]");
+    if(unc){ removeCandidate(unc.getAttribute("data-vd-uncandidate"), unc); return; }
     if(e.target.closest("[data-vd-test-submit]")){ openTestSubmit(); return; }
     if(e.target.closest("[data-vd-test-newversion]")){ openNewVersionForTest(); return; }
     if(e.target.closest("[data-vd-test-inbox]")){ openMyTestMessages(); return; }

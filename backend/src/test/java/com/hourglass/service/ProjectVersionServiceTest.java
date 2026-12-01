@@ -445,6 +445,23 @@ class ProjectVersionServiceTest {
     }
 
     @Test
+    void closingVersionClearsDemandCandidateReferences() {
+        com.hourglass.mapper.DemandMapper demandMapper = mock(com.hourglass.mapper.DemandMapper.class);
+        ReflectionTestUtils.setField(service, "demandMapper", demandMapper);
+        ProjectVersion locked = version("V1", "R1");
+        locked.setRevision(2L);
+        ProjectVersion ended = version("V1", "R1");
+        ended.setStatus("closed");
+        when(versions.selectById("V1")).thenReturn(locked);
+        when(versions.selectByIdForUpdate(WS, "V1")).thenReturn(locked, ended);
+        when(versions.endVersion(WS, "V1", "closed", "本轮结束", 2L)).thenReturn(1);
+
+        service.end(USER, WS, "V1", "closed", "本轮结束");
+
+        verify(demandMapper).clearCandidateVersion(WS, "V1");
+    }
+
+    @Test
     void cancelRequiresReasonAndLeavesVersionUntouched() {
         mockVersion(version("V1", "R1"));
 

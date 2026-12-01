@@ -81,6 +81,9 @@ public interface DemandMapper {
 
     List<Demand> selectByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
+    /** 版本关闭 / 取消 / 删除时清空指向它的需求候选 */
+    int clearCandidateVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
     /** 需求详情关联任务：任务实际版本与发布时间，区别于需求目标版本。 */
     List<com.hourglass.entity.Task> selectDemandTasks(@Param("workspaceId") String workspaceId,
             @Param("demandId") String demandId, @Param("offset") int offset, @Param("limit") int limit);

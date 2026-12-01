@@ -590,6 +590,25 @@ body[data-view="record"] #pageHead{display:none;}
 .vd-pick-row .tx b{font-size:12.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .vd-pick-row .tx i{font-style:normal;font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .radio-cards.vd-pri4{grid-template-columns:repeat(4,minmax(0,1fr));}
+/* 从需求池添加：触发框展开下拉候选，已选项以 chips 常驻，调期原因按需出现 */
+.vd-add-trigger{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  text-align:left;color:var(--text-2);cursor:pointer;
+}
+.vd-add-trigger[aria-expanded="true"]{border-color:var(--primary);box-shadow:var(--ring-focus);}
+.vd-add-trigger > svg{flex:0 0 auto;transform:rotate(90deg);color:var(--text-3);}
+.vd-add-picked{display:flex;flex-wrap:wrap;gap:6px;}
+.vd-add-picked[hidden]{display:none;}
+.vd-picked-chip{
+  display:inline-flex;align-items:center;gap:4px;max-width:100%;
+  padding:4px 4px 4px 9px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-2);
+}
+.vd-picked-chip .tx{display:flex;flex-direction:column;min-width:0;}
+.vd-picked-chip .tx b,
+.vd-picked-chip .tx i{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.vd-picked-chip .tx b{font-size:12px;font-weight:600;color:var(--text);}
+.vd-picked-chip .tx i{font-style:normal;font-size:11px;color:var(--text-3);}
 
 /* ---------- 关联实体与联动筛选 ---------- */
 /* 每个关联项都有两条路：点名字开它的详情，点漏斗把本页明细联动过去。

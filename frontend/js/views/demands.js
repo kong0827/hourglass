@@ -4920,6 +4920,7 @@ var DEM_LOG_ACTIONS = {
   create:"新建需求", update:"编辑需求", priority:"调整优先级", expect:"调整期望交付", wsjf:"调整 WSJF 评分",
   version:"调整目标版本", move:"变更所属项目", reviewer:"更换评审人", claim:"认领评审", pass:"评审通过", rej:"评审不通过",
   plan:"排期", replan:"调期", unpass:"撤回评审", unplan:"撤销排期",
+  candidate:"列入版本候选", uncandidate:"移出版本候选",
   cancel:"取消需求", restore:"恢复需求", reopen:"重新打开",
   complete:"自动完成", auto_reopen:"自动退回已排期",
   judge_delivery:"人工判定交付阶段", revoke_delivery_judgement:"撤销人工判定"

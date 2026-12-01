@@ -47,6 +47,8 @@ public class Demand {
     private String acceptText;
     /** 目标版本（project_version，排期时选择） */
     private String versionId;
+    /** 版本候选：待评审需求被列入的意向版本（project_version.id），正式排期或关闭后清空 */
+    private String candidateVersionId;
     /** 目标版本名称（非表字段，分页列表联查返回） */
     private String versionName;
     /** 目标版本状态 planned/active/released（非表字段，分页列表联查返回；released 表示需求已随版本交付） */

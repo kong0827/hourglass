@@ -340,6 +340,7 @@ CREATE TABLE `demand` (
   `accept_text` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '验收标准',
   `version_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '目标版本（project_version，排期时选择）',
   `version_name` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '历史目标版本名快照（版本留容器后清 version_id 时保留）',
+  `candidate_version_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '版本候选：待评审需求被列入的意向版本（project_version.id）；评审通过并正式排期后清空',
   `review_note` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '评审备注（通过理由/拒绝原因/排期说明）',
   `wsjf_business` tinyint unsigned DEFAULT NULL COMMENT 'WSJF·业务价值 0-10',
   `wsjf_urgency` tinyint unsigned DEFAULT NULL COMMENT 'WSJF·时间紧迫度 0-10',
@@ -355,6 +356,7 @@ CREATE TABLE `demand` (
   KEY `idx_ws_reviewer` (`workspace_id`,`reviewer_user_id`,`status`),
   KEY `idx_ws_req` (`workspace_id`,`req_id`),
   KEY `idx_ws_category_id` (`workspace_id`,`category_id`),
+  KEY `idx_demand_candidate` (`workspace_id`,`candidate_version_id`),
   KEY `idx_version` (`version_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='需求池（主状态机：评审/通过/排期/完成，关闭为异常终止）';
 /*!40101 SET character_set_client = @saved_cs_client */;

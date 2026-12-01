@@ -149,6 +149,8 @@ AI 助手六表：`ai_agent_run` 保存持久计划、排队、取消与执行�
 
 `159_ai_agent.sql` 新增 `ai_agent_run`（持久计划、版本、取消、后台排队与租约）、`ai_agent_step`（步骤状态、结果、before/after 事实与业务幂等键）、`ai_agent_policy`（空间总开关与每日调用/token 预算）、`ai_agent_grant`（按动作与项目的确认/自动授权）、`ai_agent_trigger`（定时与事件触发器）、`ai_agent_preference`（用户显式偏好）六表，支持后台执行、失败修订、查询与字段更新、治理和显式偏好。只建表、不回填、不推断历史，可重复执行；执行后为 119 张表。
 
+`160_demand_version_candidate.sql` 给 `demand` 增加可空列 `candidate_version_id`（版本候选）与索引 `idx_demand_candidate`：版本「添加需求」的待评审需求先记一个意向版本，不改主状态、不计入已排需求、不参与发布检查与交付统计；评审通过并正式排期（`status=plan`）或需求关闭时清空，已排期需求换版本仍走调期且原因必填，不写这一列。版本关闭 / 取消 / 删除时一并清空指向它的候选。只增可空列与索引、不回填，可重复执行，执行后表数量不变（仍 119 张表）。
+
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
 
 ## 3. 基线漂移校验

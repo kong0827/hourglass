@@ -1526,6 +1526,51 @@ class DemandServiceScheduleTest {
         return service.restore("U1", "W1", "D1", body);
     }
 
+    @Test
+    void candidateRecordsIntentWithoutChangingStatus() throws Exception {
+        demand.setStatus("review");
+        Demand result = service.candidate("U1", "W1", "D1", action(null));
+        assertEquals("review", result.getStatus());
+        assertEquals("V1", result.getCandidateVersionId());
+        assertEquals(5L, result.getRevision());
+        ArgumentCaptor<Demand> saved = ArgumentCaptor.forClass(Demand.class);
+        verify(demands).update(saved.capture());
+        assertEquals("V1", saved.getValue().getCandidateVersionId());
+        JsonNode log = changeLog("candidate");
+        assertTrue(log.path("before").path("candidateVersionId").isNull());
+        assertEquals("V1", log.path("after").path("candidateVersionId").asText());
+    }
+
+    @Test
+    void candidateRejectsNonReviewDemand() {
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.candidate("U1", "W1", "D1", action(null))).getCode());
+        verify(demands, never()).update(any());
+    }
+
+    @Test
+    void uncandidateClearsIntent() throws Exception {
+        demand.setStatus("review");
+        demand.setCandidateVersionId("V1");
+        Demand result = service.uncandidate("U1", "W1", "D1", action(null));
+        assertNull(result.getCandidateVersionId());
+        assertEquals(5L, result.getRevision());
+        JsonNode log = changeLog("uncandidate");
+        assertEquals("V1", log.path("before").path("candidateVersionId").asText());
+        assertTrue(log.path("after").path("candidateVersionId").isNull());
+    }
+
+    @Test
+    void planClearsCandidateIntent() {
+        demand.setCandidateVersionId("V1");
+        Demand result = service.plan("U1", "W1", "D1", action(null));
+        assertEquals("plan", result.getStatus());
+        assertNull(result.getCandidateVersionId());
+        ArgumentCaptor<Demand> saved = ArgumentCaptor.forClass(Demand.class);
+        verify(demands).update(saved.capture());
+        assertNull(saved.getValue().getCandidateVersionId());
+    }
+
     private JsonNode changeLog(String action) throws Exception {
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq(action), any(), eq("U1"), json.capture());

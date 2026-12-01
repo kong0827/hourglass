@@ -443,6 +443,21 @@ public class DemandController {
         return ApiResult.ok(demandService.replan(CurrentUser.id(), ctx.getWsId(), id, body));
     }
 
+    /** 待评审需求列入版本候选：不改主状态，评审通过并正式排期后自动清空。 */
+    @PostMapping("/api/demands/{id}/candidate")
+    public ApiResult<Demand> candidate(@PathVariable String id,
+                                       @Valid @RequestBody DemandActionRequest body,
+                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.candidate(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
+    @PostMapping("/api/demands/{id}/uncandidate")
+    public ApiResult<Demand> uncandidate(@PathVariable String id,
+                                         @Valid @RequestBody(required = false) DemandActionRequest body,
+                                         @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.uncandidate(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
     @PostMapping("/api/demands/{id}/cancel")
     public ApiResult<Demand> cancel(@PathVariable String id,
                                     @Valid @RequestBody DemandActionRequest body,

@@ -1330,16 +1330,21 @@ public class DemandService {
         return linked;
     }
 
-    /** 目标版本属于源项目：迁移时按撤销排期处理（回已通过、清目标版本与计划日期） */
+    /** 目标版本属于源项目：迁移时按撤销排期处理（回已通过、清目标版本与计划日期）；候选版本同样属于源项目，一并清除 */
     private String clearScheduleForMove(Demand d) {
-        if (d.getVersionId() == null) {
-            return "";
+        StringBuilder note = new StringBuilder();
+        if (d.getVersionId() != null) {
+            String oldName = d.getVersionName() == null || d.getVersionName().isEmpty()
+                    ? d.getVersionId() : d.getVersionName();
+            d.setStatus("pass");
+            clearSchedule(d);
+            note.append("；原排期已撤销（目标版本「").append(oldName).append("」不属于目标项目）");
         }
-        String oldName = d.getVersionName() == null || d.getVersionName().isEmpty()
-                ? d.getVersionId() : d.getVersionName();
-        d.setStatus("pass");
-        clearSchedule(d);
-        return "；原排期已撤销（目标版本「" + oldName + "」不属于目标项目）";
+        if (d.getCandidateVersionId() != null) {
+            d.setCandidateVersionId(null);
+            note.append("；原版本候选已清除");
+        }
+        return note.toString();
     }
 
     /**
@@ -1931,6 +1936,8 @@ public class DemandService {
         validatePriority(body.getPriority());
         Map<String, Object> before = snapshot(d);
         d.setStatus("plan");
+        /* 正式排期即候选落地：清掉意向版本，避免与目标版本并存出现两条口径 */
+        d.setCandidateVersionId(null);
         d.setVersionId(versionId);
         d.setVersionName(v == null ? null : v.getName());
         d.setPlannedStart(body.getPlannedStart());
@@ -1985,6 +1992,52 @@ public class DemandService {
         return getVisible(workspaceId, userId, id);
     }
 
+    /**
+     * 待评审需求列入版本候选：只记意向版本，不改主状态、不计入已排需求。
+     * 评审通过后仍需正式排期才进入版本；排期或关闭时自动清空候选。
+     */
+    @Transactional
+    public Demand candidate(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = scheduleDemand(userId, workspaceId, id, body);
+        if (!"review".equals(d.getStatus())) {
+            throw AppException.badRequest("只有待评审需求可以列入版本候选；已通过的需求请直接排期");
+        }
+        String versionId = Texts.trimToNull(body == null ? null : body.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请选择目标版本");
+        }
+        ProjectVersion v = demandMapper.selectScheduleVersion(workspaceId, d.getReqId(), versionId);
+        if (v == null || !workspaceId.equals(v.getWorkspaceId()) || !d.getReqId().equals(v.getReqId())) {
+            throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
+        }
+        if ("released".equals(v.getStatus()) || v.getReleasedAt() != null
+                || "closed".equals(v.getStatus()) || "canceled".equals(v.getStatus())) {
+            throw AppException.badRequest("不能列入已发布、已关闭或已取消的版本");
+        }
+        if (versionId.equals(d.getCandidateVersionId())) {
+            return getVisible(workspaceId, userId, id);
+        }
+        Map<String, Object> before = snapshot(d);
+        d.setCandidateVersionId(versionId);
+        save(d);
+        logChange(d, userId, "candidate", "列入版本候选 " + v.getName(), null, before);
+        return getVisible(workspaceId, userId, id);
+    }
+
+    /** 移出版本候选：只清意向版本，不影响主状态与目标版本。 */
+    @Transactional
+    public Demand uncandidate(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = scheduleDemand(userId, workspaceId, id, body);
+        if (d.getCandidateVersionId() == null) {
+            return getVisible(workspaceId, userId, id);
+        }
+        Map<String, Object> before = snapshot(d);
+        d.setCandidateVersionId(null);
+        save(d);
+        logChange(d, userId, "uncandidate", "移出版本候选", null, before);
+        return getVisible(workspaceId, userId, id);
+    }
+
     /** 关闭不级联任务；保留原目标，恢复到已通过时必须重新排期。已完成只能由证据失效自动退回，不能直接关闭。 */
     @Transactional
     public Demand cancel(String userId, String workspaceId, String id, DemandActionRequest body) {
@@ -2005,6 +2058,7 @@ public class DemandService {
         Map<String, Object> before = snapshot(d);
         d.setCloseStage("rej".equals(d.getStatus()) ? "review" : d.getStatus());
         d.setStatus("closed");
+        d.setCandidateVersionId(null);
         d.setCloseReason(closeReason);
         d.setReviewNote(reason);
         save(d);
@@ -2213,6 +2267,7 @@ public class DemandService {
         data.put("categoryId", d.getCategoryId());
         data.put("versionId", d.getVersionId());
         data.put("versionName", name);
+        data.put("candidateVersionId", d.getCandidateVersionId());
         data.put("plannedStart", d.getPlannedStart() == null ? null : d.getPlannedStart().toString());
         data.put("plannedEnd", d.getPlannedEnd() == null ? null : d.getPlannedEnd().toString());
         data.put("expectDate", d.getExpectDate() == null ? null : d.getExpectDate().toString());

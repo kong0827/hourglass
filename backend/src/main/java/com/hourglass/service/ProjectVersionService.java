@@ -47,6 +47,9 @@ public class ProjectVersionService {
     /** 风险可关联版本：版本删除后保留风险，只解除关联 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
+    /** 版本候选：关闭 / 取消 / 删除版本时清空指向它的意向版本 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.DemandMapper demandMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
     @org.springframework.beans.factory.annotation.Autowired
@@ -345,6 +348,9 @@ public class ProjectVersionService {
         if (versionMapper.endVersion(workspaceId, id, status, reason, version.getRevision()) != 1) {
             throw new AppException(409, "版本已被其他人修改，请刷新后重试");
         }
+        if (demandMapper != null) {
+            demandMapper.clearCandidateVersion(workspaceId, id);
+        }
         releaseService.log(userId, workspaceId, id,
                 "closed".equals(status) ? "version_close" : "version_cancel", reason, null, status);
         return getForUpdate(workspaceId, id);
@@ -391,6 +397,9 @@ public class ProjectVersionService {
         /* 风险登记不随版本删除：只解除关联，避免编辑风险时被「版本不属于该项目」拦住 */
         if (projectRiskMapper != null) {
             projectRiskMapper.clearVersionRef(workspaceId, id);
+        }
+        if (demandMapper != null) {
+            demandMapper.clearCandidateVersion(workspaceId, id);
         }
         if (versionMapper.deleteById(workspaceId, id) != 1) {
             throw new AppException(409, "版本已变化，请刷新后重试");
