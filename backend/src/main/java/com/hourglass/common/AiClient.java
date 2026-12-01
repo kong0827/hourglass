@@ -106,6 +106,15 @@ public class AiClient {
      * @throws AppException 配置问题返回 400，上游失败返回 502/504，并发占满返回 429
      */
     public Reply chat(AiConfig cfg, String systemPrompt, String userPrompt, boolean wantJson) {
+        return chat(cfg, systemPrompt, userPrompt, wantJson, null);
+    }
+
+    /**
+     * 带图片的调用：图片按 OpenAI 兼容的 image_url 格式附加在用户消息里。
+     * 模型不支持视觉时上游返回 400，这里会翻译成「换视觉模型」的提示，不做 JSON 模式重试。
+     */
+    public Reply chat(AiConfig cfg, String systemPrompt, String userPrompt, boolean wantJson,
+                      List<String> imageDataUrls) {
         if (!cfg.usable()) {
             throw AppException.badRequest(cfg.shared()
                     ? cfg.getSourceLabel() + " 配置不完整：请联系平台管理员"
@@ -122,7 +131,7 @@ public class AiClient {
             throw new AppException(429, "AI 正忙（全平台同时最多 2 个生成任务，团队共用），请稍后再试");
         }
         try {
-            return call(cfg, url, systemPrompt, userPrompt, wantJson);
+            return call(cfg, url, systemPrompt, userPrompt, wantJson, imageDataUrls);
         } finally {
             AI_SLOTS.release();
         }
@@ -133,6 +142,12 @@ public class AiClient {
      * 不支持的厂商若直接返回整段 JSON，会退化成一次回调，调用方无需区分。
      */
     public Reply chatStream(AiConfig cfg, String systemPrompt, String userPrompt, Consumer<String> onDelta) {
+        return chatStream(cfg, systemPrompt, userPrompt, null, onDelta);
+    }
+
+    /** 带图片的流式调用，图片格式与 {@link #chat(AiConfig, String, String, boolean, List)} 一致 */
+    public Reply chatStream(AiConfig cfg, String systemPrompt, String userPrompt,
+                            List<String> imageDataUrls, Consumer<String> onDelta) {
         if (!cfg.usable()) {
             throw AppException.badRequest(cfg.shared()
                     ? cfg.getSourceLabel() + " 配置不完整：请联系平台管理员"
@@ -148,20 +163,16 @@ public class AiClient {
             throw new AppException(429, "AI 正忙（全平台同时最多 2 个生成任务，团队共用），请稍后再试");
         }
         try {
-            return callStream(cfg, url, systemPrompt, userPrompt, onDelta);
+            return callStream(cfg, url, systemPrompt, userPrompt, imageDataUrls, onDelta);
         } finally {
             AI_SLOTS.release();
         }
     }
 
     private Reply callStream(AiConfig cfg, String url, String systemPrompt, String userPrompt,
-                             Consumer<String> onDelta) {
+                             List<String> imageDataUrls, Consumer<String> onDelta) {
         long startedAt = System.currentTimeMillis();
-        List<Map<String, String>> messages = new ArrayList<Map<String, String>>();
-        if (systemPrompt != null && !systemPrompt.isEmpty()) {
-            messages.add(msg("system", systemPrompt));
-        }
-        messages.add(msg("user", userPrompt));
+        List<Map<String, Object>> messages = buildMessages(systemPrompt, userPrompt, imageDataUrls);
         try {
             Reply reply = doStream(cfg, url, messages, onDelta);
             logReply(cfg, url, reply, false, System.currentTimeMillis() - startedAt);
@@ -184,7 +195,7 @@ public class AiClient {
         }
     }
 
-    private Reply doStream(AiConfig cfg, String url, final List<Map<String, String>> messages,
+    private Reply doStream(AiConfig cfg, String url, final List<Map<String, Object>> messages,
                            final Consumer<String> onDelta) {
         final Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("model", cfg.getModel());
@@ -310,13 +321,10 @@ public class AiClient {
         }
     }
 
-    private Reply call(AiConfig cfg, String url, String systemPrompt, String userPrompt, boolean wantJson) {
+    private Reply call(AiConfig cfg, String url, String systemPrompt, String userPrompt, boolean wantJson,
+                       List<String> imageDataUrls) {
         long startedAt = System.currentTimeMillis();
-        List<Map<String, String>> messages = new ArrayList<Map<String, String>>();
-        if (systemPrompt != null && !systemPrompt.isEmpty()) {
-            messages.add(msg("system", systemPrompt));
-        }
-        messages.add(msg("user", userPrompt));
+        List<Map<String, Object>> messages = buildMessages(systemPrompt, userPrompt, imageDataUrls);
 
         try {
             Reply reply = doCall(cfg, url, messages, wantJson);
@@ -325,8 +333,9 @@ public class AiClient {
         } catch (HttpStatusCodeException e) {
             String detail = upstreamMessage(e.getResponseBodyAsString(StandardCharsets.UTF_8));
             log.warn("AI 上游返回 {}：model={} detail={}", e.getRawStatusCode(), cfg.getModel(), brief(detail));
-            /* JSON 模式不被支持：去掉 response_format 再试一次，其余错误照常抛 */
-            if (wantJson && e.getRawStatusCode() == 400) {
+            /* JSON 模式不被支持：去掉 response_format 再试一次，其余错误照常抛。
+               图片不被支持时重试必然再失败，直接给出换视觉模型的提示 */
+            if (wantJson && e.getRawStatusCode() == 400 && !visionUnsupported(detail)) {
                 long used = System.currentTimeMillis() - startedAt;
                 if (used > retryDeadlineMs() || totalBudgetMs() - used < 30000L) {
                     throw new AppException(504, "AI 首轮响应过慢（已用 " + (used / 1000)
@@ -370,7 +379,7 @@ public class AiClient {
         }
     }
 
-    private Reply doCall(AiConfig cfg, String url, List<Map<String, String>> messages, boolean json) {
+    private Reply doCall(AiConfig cfg, String url, List<Map<String, Object>> messages, boolean json) {
         HttpHeaders h = new HttpHeaders();
         h.setContentType(MediaType.APPLICATION_JSON);
         if (cfg.getApiKey() != null && !cfg.getApiKey().isEmpty()) {
@@ -429,11 +438,58 @@ public class AiClient {
         return b + "/chat/completions";
     }
 
-    private static Map<String, String> msg(String role, String content) {
-        Map<String, String> m = new LinkedHashMap<String, String>();
+    private static Map<String, Object> msg(String role, String content) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("role", role);
         m.put("content", content);
         return m;
+    }
+
+    private static List<Map<String, Object>> buildMessages(String systemPrompt, String userPrompt,
+                                                           List<String> imageDataUrls) {
+        List<Map<String, Object>> messages = new ArrayList<Map<String, Object>>();
+        if (systemPrompt != null && !systemPrompt.isEmpty()) {
+            messages.add(msg("system", systemPrompt));
+        }
+        messages.add(userMessage(userPrompt, imageDataUrls));
+        return messages;
+    }
+
+    /** 有图片时 user.content 变成 text + image_url 的分段数组，没有图片就保持纯字符串 */
+    private static Map<String, Object> userMessage(String text, List<String> imageDataUrls) {
+        if (imageDataUrls == null || imageDataUrls.isEmpty()) {
+            return msg("user", text);
+        }
+        List<Map<String, Object>> parts = new ArrayList<Map<String, Object>>();
+        Map<String, Object> textPart = new LinkedHashMap<String, Object>();
+        textPart.put("type", "text");
+        textPart.put("text", text);
+        parts.add(textPart);
+        for (String url : imageDataUrls) {
+            if (url == null || url.isEmpty()) {
+                continue;
+            }
+            Map<String, Object> image = new LinkedHashMap<String, Object>();
+            image.put("url", url);
+            Map<String, Object> part = new LinkedHashMap<String, Object>();
+            part.put("type", "image_url");
+            part.put("image_url", image);
+            parts.add(part);
+        }
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("role", "user");
+        m.put("content", parts);
+        return m;
+    }
+
+    /** 上游 400 里点名图片/视觉能力时，多半是当前模型不支持看图 */
+    static boolean visionUnsupported(String detail) {
+        if (detail == null || detail.isEmpty()) {
+            return false;
+        }
+        String d = detail.toLowerCase();
+        return d.contains("image") || d.contains("vision") || d.contains("multimodal") || d.contains("图片")
+                || d.contains("视觉");
     }
 
     /** 把上游错误翻译成用户能自己动手解决的话 */
@@ -453,6 +509,13 @@ public class AiClient {
                     ? sharedLabel + " 的账户额度不足（" + code + "）：请联系平台管理员充值或更换 Key" + suffix(detail)
                     : "厂商账户额度不足（" + code + "）：请到厂商控制台充值或关闭「仅使用免费额度」模式，"
                     + "也可以换一个有额度的模型/账号" + suffix(detail);
+        }
+        if (code == 400 && visionUnsupported(detail)) {
+            return shared
+                    ? sharedLabel + " 当前模型不支持图片输入：请联系平台管理员换成支持视觉的模型（如 qwen-vl-plus、gpt-4o）"
+                    + suffix(detail)
+                    : "当前模型不支持图片输入：请在「个人设置 → AI 设置」里换成支持视觉的模型（如 qwen-vl-plus、gpt-4o），"
+                    + "或去掉图片后重试" + suffix(detail);
         }
         switch (code) {
             case 401:

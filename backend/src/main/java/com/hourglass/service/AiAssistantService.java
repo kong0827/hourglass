@@ -78,6 +78,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -118,6 +119,12 @@ public class AiAssistantService {
     private static final long DRAFT_TTL_MS = 30 * 60 * 1000L;
     /** 计划最多 6 步：再长容易生成半成品计划，剩下的让用户再发一轮 */
     private static final int MAX_PLAN_STEPS = 6;
+    /** 图片：前端会先压到 1400px 内，这里按 data URL 长度兜底，避免超大请求把连接和额度打满 */
+    private static final int MAX_IMAGES = 3;
+    private static final int MAX_IMAGE_DATA_CHARS = 6 * 1024 * 1024;
+    private static final int MAX_IMAGES_TOTAL_CHARS = 12 * 1024 * 1024;
+    private static final Pattern IMAGE_DATA_URL = Pattern.compile(
+            "^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$");
     private static final String STATUS_OK = "ok";
     private static final String STATUS_FAILED = "failed";
     private static final String STATUS_SKIPPED = "skipped";
@@ -313,19 +320,23 @@ public class AiAssistantService {
         }
         rateLimit(userId);
         String question = lastUserQuestion(req);
+        List<String> images = lastUserImages(req);
         List<ProjectRef> projects = loadProjects(workspaceId, userId);
         String contextProject = contextProject(req.getContext(), projects);
 
-        /* 「我有哪些逾期的任务」这类固定模板查询：服务端确定性路由，不调模型、标题不进对话历史 */
-        String queryType = queryTypeOf(question);
+        /* 「我有哪些逾期的任务」这类固定模板查询：服务端确定性路由，不调模型、标题不进对话历史。
+           带图片时必须交给模型，否则图片会被路由吞掉 */
+        String queryType = images.isEmpty() ? queryTypeOf(question) : null;
         if (queryType != null) {
             return answerQuery(userId, workspaceId, queryType, projects);
         }
 
         /* 页面能力：用户明确要求在「当前页」执行已注册的 AI 能力时，服务端确定性路由，不调模型 */
-        AiAssistantResponse routed = capabilityRoute(question, req.getContext(), userId, workspaceId);
-        if (routed != null) {
-            return routed;
+        if (images.isEmpty()) {
+            AiAssistantResponse routed = capabilityRoute(question, req.getContext(), userId, workspaceId);
+            if (routed != null) {
+                return routed;
+            }
         }
 
         /* 没有可写项目时写请求注定被拒：不调模型，也不先报「未配置 AI」把人引去配置 */
@@ -338,7 +349,7 @@ public class AiAssistantService {
         }
 
         /* 数据类问题优先走只读工具：服务端按可见范围统计，模型不参与算数、也拿不到别人的数据 */
-        String directTool = insightService.detect(question, req.getContext());
+        String directTool = images.isEmpty() ? insightService.detect(question, req.getContext()) : null;
         if (directTool != null) {
             AiAssistantResponse insight = insightService.run(directTool, userId, workspaceId,
                     req.getContext(), question, null);
@@ -348,7 +359,8 @@ public class AiAssistantService {
         }
 
         /* 高频产品问题不烧额度：FAQ 命中就直接返回人工维护的答案 */
-        AssistantFaqService.Entry faq = looksLikeAction(question) ? null : faqService.match(question);
+        AssistantFaqService.Entry faq = (!images.isEmpty() || looksLikeAction(question))
+                ? null : faqService.match(question);
         if (faq != null) {
             AiAssistantResponse res = new AiAssistantResponse();
             res.setIntent("answer");
@@ -367,7 +379,10 @@ public class AiAssistantService {
             }
         }
         String user = userPrompt(workspaceName, req, projects, contextProject, question);
-        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, user, onPartial, "assistant");
+        if (!images.isEmpty()) {
+            user = imagePromptNote(images.size()) + user;
+        }
+        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, user, onPartial, "assistant", images);
         JsonNode root = parse(reply.content);
         AiUsage usage = AiUsage.of(reply);
 
@@ -453,19 +468,21 @@ public class AiAssistantService {
     }
 
     private AiClient.Reply modelChat(String workspaceId, AiConfig cfg, String sys, String user,
-                                     Consumer<String> onPartial, String intent) {
+                                     Consumer<String> onPartial, String intent, List<String> images) {
         long started = System.currentTimeMillis();
+        /* 预留额度：图片按约 1200 token/张估算，避免大图请求绕过预算 */
+        int estimate = (sys.length() + user.length()) / 4 + (images == null ? 0 : images.size() * 1200);
         AiAgentGovernanceService.Reservation reservation = governance == null ? null : governance.reserveCall(workspaceId,
-                (sys.length() + user.length()) / 4);
+                estimate);
         AiClient.Reply reply;
         try {
             if (onPartial == null) {
-                reply = client.chat(cfg, sys, user, true);
+                reply = client.chat(cfg, sys, user, true, images);
             } else {
                 final StringBuilder raw = new StringBuilder();
                 final boolean[] delivered = { false };
                 try {
-                    reply = client.chatStream(cfg, sys, user, new Consumer<String>() {
+                    reply = client.chatStream(cfg, sys, user, images, new Consumer<String>() {
                         @Override
                         public void accept(String chunk) {
                             raw.append(chunk);
@@ -482,9 +499,9 @@ public class AiAssistantService {
                     if (governance != null) {
                         governance.completeCall(reservation, intent, null, false, System.currentTimeMillis() - started);
                         started = System.currentTimeMillis();
-                        reservation = governance.reserveCall(workspaceId, (sys.length() + user.length()) / 4);
+                        reservation = governance.reserveCall(workspaceId, estimate);
                     }
-                    reply = client.chat(cfg, sys, user, true);
+                    reply = client.chat(cfg, sys, user, true, images);
                 }
             }
         } catch (RuntimeException e) {
@@ -2045,7 +2062,7 @@ public class AiAssistantService {
         sb.append("\n失败原因：");
         for (StepState st : record.steps) sb.append(st.step.getIndex()).append(":").append(st.status).append(":").append(st.message).append(";");
         sb.append("\n修正要求：").append(cleanText(feedback, 1000));
-        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, sb.toString(), null, "plan_revise");
+        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, sb.toString(), null, "plan_revise", null);
         PlanBuild build = buildPlan(parse(reply.content), workspaceId, userId, projects, null, null, feedback);
         if (build == null || build.plan == null || build.plan.getSteps().size() != record.steps.size()) {
             throw AppException.badRequest("这次没有生成可执行的修正计划，请补充要改哪一步");
@@ -3828,6 +3845,50 @@ public class AiAssistantService {
         return messages.get(messages.size() - 1).getContent();
     }
 
+    /**
+     * 只有最后一条用户消息的图片会随本轮请求发给模型；更早的图片不回放，控制请求体积与费用。
+     * 类型和体积在服务端重新校验，不信任前端压缩结果。
+     */
+    private static List<String> lastUserImages(AiAssistantRequest req) {
+        List<AiAssistantMessage> messages = safeMessages(req);
+        List<String> out = new ArrayList<String>();
+        if (messages.isEmpty() || !"user".equals(messages.get(messages.size() - 1).getRole())) {
+            return out;
+        }
+        List<String> images = messages.get(messages.size() - 1).getImages();
+        if (images == null || images.isEmpty()) {
+            return out;
+        }
+        int total = 0;
+        for (String raw : images) {
+            String url = Texts.trimToNull(raw);
+            if (url == null) {
+                continue;
+            }
+            if (out.size() >= MAX_IMAGES) {
+                throw AppException.badRequest("一次最多附 " + MAX_IMAGES + " 张图片");
+            }
+            if (!IMAGE_DATA_URL.matcher(url).matches()) {
+                throw AppException.badRequest("图片格式不支持：只接受 PNG / JPEG / WebP / GIF");
+            }
+            if (url.length() > MAX_IMAGE_DATA_CHARS) {
+                throw AppException.badRequest("单张图片太大（压缩后仍超过约 4MB），请换一张小一点的图片");
+            }
+            total += url.length();
+            if (total > MAX_IMAGES_TOTAL_CHARS) {
+                throw AppException.badRequest("图片总量太大，请减少张数或换小图");
+            }
+            out.add(url);
+        }
+        return out;
+    }
+
+    /** 图片是独立的内容分段，模型不会在文字里看到；这里说明有几张，避免它答「没看到图片」 */
+    private static String imagePromptNote(int count) {
+        return "本轮用户附带了 " + count + " 张图片（见本条消息的附图，按顺序）。可以直接描述或引用图中内容；"
+                + "需要写入时，把从图中读到的字段填进草稿，仍由用户确认后执行。\n";
+    }
+
     private static List<AiAssistantMessage> safeMessages(AiAssistantRequest req) {
         List<AiAssistantMessage> out = new ArrayList<AiAssistantMessage>();
         if (req == null || req.getMessages() == null) {
@@ -3856,6 +3917,7 @@ public class AiAssistantService {
             AiAssistantMessage copy = new AiAssistantMessage();
             copy.setRole(role);
             copy.setContent(content);
+            copy.setImages(m.getImages());
             out.add(copy);
         }
         return out;

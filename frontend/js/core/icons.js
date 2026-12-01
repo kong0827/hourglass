@@ -75,6 +75,8 @@
     copy: function (s) { return svg(s, '<rect x="7.2" y="7.2" width="9.4" height="9.4" rx="2.2"/><path d="M12.8 4.2H5.4a2 2 0 0 0-2 2v7.4"/>'); },
     download: function (s) { return svg(s, '<path d="M10 3v9.6M6.2 8.8 10 12.6 13.8 8.8M4.4 15.6h11.2"/>'); },
     upload: function (s) { return svg(s, '<path d="M10 13.6V4M6.2 8.2 10 4.4 13.8 8.2M4.4 15.6h11.2"/>'); },
+    /* 图片：相框 + 山线 + 太阳点，用于「添加图片」附件入口 */
+    image: function (s) { return svg(s, '<rect x="3.2" y="4.2" width="13.6" height="11.6" rx="2"/><circle cx="7.4" cy="8" r="1.4"/><path d="M3.8 13.4 8 9.4l3.2 2.8 2.4-2 2.6 2.2"/>'); },
     extlink: function (s) { return svg(s, '<path d="M11.4 3.6h5v5"/><path d="M16.4 3.6 9.6 10.4"/><path d="M15.6 12.4v3a1.8 1.8 0 0 1-1.8 1.8H5.6a1.8 1.8 0 0 1-1.8-1.8V7.2a1.8 1.8 0 0 1 1.8-1.8h3"/>'); },
     more: function (s) { return fillSvg(s, '<circle cx="4.6" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15.4" cy="10" r="1.4"/>'); },
     moreV: function (s) { return fillSvg(s, '<circle cx="10" cy="4.6" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="10" cy="15.4" r="1.4"/>'); },

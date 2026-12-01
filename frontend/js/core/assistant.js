@@ -21,6 +21,11 @@ import { refreshGanttIfOpen } from "../views/calendar.js";
 import { initAiFields } from "./ai-field.js";
 
 var MAX_HISTORY = 8;
+/* 图片附件：最多 3 张；超过 1400px 或 900KB 才缩放重编码，避免截图文字被压糊 */
+var MAX_IMAGES = 3;
+var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+var IMAGE_EDGE = 1400;
+var IMAGE_KEEP_BYTES = 900 * 1024;
 var ACTION_INTENTS = { create_task: 1, create_demand: 1, demand_action: 1, move_task: 1, update_task: 1,
   update_demand: 1, add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1 };
 var TYPE_LABEL = { story: "故事", task: "任务", bug: "缺陷", epic: "史诗" };
@@ -49,6 +54,8 @@ var planSeq = 0;
 var planPollTimer = null;
 var planEdits = {};
 var busy = false;
+/* 本轮待发送的图片：只随本次请求发送，不进本机会话记录 */
+var pendingImages = [];
 var abortCtrl = null;
 /* 每次发送/重置递增：迟到的回答按序号丢弃，避免清空会话后又插回旧内容 */
 var chatSeq = 0;
@@ -265,6 +272,7 @@ function resetChat(){
   transcript = [];
   clearDraft();
   partialEl = null;
+  clearAttachments();
   if(els){
     els.msgs.innerHTML = "";
     els.welcome.hidden = false;
@@ -362,6 +370,7 @@ function clearLocalHistory(){
   transcript = [];
   clearDraft();
   partialEl = null;
+  clearAttachments();
   if(els){
     els.msgs.innerHTML = "";
     els.welcome.hidden = false;
@@ -418,8 +427,13 @@ function buildDom(){
     '</div>' +
     '<div class="ai-draft-slot" id="aiDraftSlot" hidden></div>' +
     '<form class="ai-compose" id="aiForm">' +
-      '<textarea id="aiInput" rows="1" maxlength="2000" placeholder="问问题，或直接让我建工作项、提需求…"></textarea>' +
-      '<button class="ai-send" id="aiSend" type="submit" aria-label="发送">' + icon("up", 16) + '</button>' +
+      '<div class="ai-attach-list" id="aiAttachList" hidden></div>' +
+      '<div class="ai-compose-row">' +
+        '<button class="ai-attach-btn" id="aiAttachBtn" type="button" aria-label="添加图片" title="添加图片（也可直接粘贴或拖入，最多 3 张）">' + icon("image", 17) + '</button>' +
+        '<input class="ai-file" id="aiFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple />' +
+        '<textarea id="aiInput" rows="1" maxlength="2000" placeholder="问问题、发图片，或直接让我建工作项、提需求…"></textarea>' +
+        '<button class="ai-send" id="aiSend" type="submit" aria-label="发送">' + icon("up", 16) + '</button>' +
+      '</div>' +
     '</form>' +
     '<div class="ai-foot" id="aiFoot">只读取你有权访问的项目 · 修改前需确认</div>';
 
@@ -441,6 +455,9 @@ function buildDom(){
     form: panel.querySelector("#aiForm"),
     input: panel.querySelector("#aiInput"),
     send: panel.querySelector("#aiSend"),
+    attachBtn: panel.querySelector("#aiAttachBtn"),
+    attachList: panel.querySelector("#aiAttachList"),
+    file: panel.querySelector("#aiFile"),
     foot: panel.querySelector("#aiFoot")
   };
 }
@@ -493,6 +510,12 @@ function bind(){
     var planRebindEl = e.target.closest("[data-ai-plan-rebind]");
     if(planRebindEl){ planRebindByEl(planRebindEl); return; }
     if(e.target.closest("[data-ai-discard]")){ clearDraft(); return; }
+    var attachDel = e.target.closest("[data-ai-attach-remove]");
+    if(attachDel){
+      pendingImages.splice(Number(attachDel.getAttribute("data-ai-attach-remove")), 1);
+      renderAttachments();
+      return;
+    }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
   });
@@ -510,6 +533,35 @@ function bind(){
     send(els.input.value);
   });
   els.input.addEventListener("input", autoGrow);
+  /* 图片：选择、粘贴、拖入三种入口都汇到 addImages，缩略图在输入框上方预览 */
+  els.attachBtn.addEventListener("click", pickImages);
+  els.file.addEventListener("change", function(){ addImages(els.file.files); });
+  els.input.addEventListener("paste", function(e){
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    var files = [];
+    for(var i = 0; i < items.length; i++){
+      if(items[i].kind !== "file") continue;
+      var f = items[i].getAsFile();
+      if(f && /^image\//.test(f.type)) files.push(f);
+    }
+    if(!files.length) return;
+    e.preventDefault();
+    addImages(files);
+  });
+  els.form.addEventListener("dragover", function(e){
+    if(!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    els.form.classList.add("is-drop");
+  });
+  els.form.addEventListener("dragleave", function(e){
+    if(!els.form.contains(e.relatedTarget)) els.form.classList.remove("is-drop");
+  });
+  els.form.addEventListener("drop", function(e){
+    if(!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    els.form.classList.remove("is-drop");
+    addImages(e.dataTransfer.files);
+  });
   els.input.addEventListener("keydown", function(e){
     /* 手机软键盘的回车更适合换行；桌面回车直接发送 */
     if(e.key === "Enter" && !e.shiftKey && !e.isComposing && document.documentElement.dataset.layout !== "mobile"){
@@ -552,7 +604,97 @@ function closePanel(){
 function autoGrow(){
   var t = els.input;
   t.style.height = "auto";
-  t.style.height = Math.min(120, t.scrollHeight || 38) + "px";
+  t.style.height = Math.min(140, t.scrollHeight || 42) + "px";
+}
+
+/* ==================== 图片附件 ==================== */
+
+function pickImages(){
+  if(!els) return;
+  els.file.value = "";
+  els.file.click();
+}
+
+function hasDraggedFiles(e){
+  var types = (e.dataTransfer && e.dataTransfer.types) || [];
+  for(var i = 0; i < types.length; i++){
+    if(types[i] === "Files") return true;
+  }
+  return false;
+}
+
+function addImages(files){
+  var list = Array.prototype.slice.call(files || []).filter(function(f){
+    return f && /^image\/(png|jpeg|webp|gif)$/i.test(f.type);
+  });
+  if(!list.length){ toast("只支持 PNG / JPEG / WebP / GIF 图片", "warn"); return; }
+  var room = MAX_IMAGES - pendingImages.length;
+  if(room <= 0){ toast("一次最多附 " + MAX_IMAGES + " 张图片", "warn"); return; }
+  if(list.length > room){
+    toast("一次最多附 " + MAX_IMAGES + " 张图片", "warn");
+    list = list.slice(0, room);
+  }
+  list.forEach(function(file){
+    if(file.size > MAX_IMAGE_BYTES){ toast("图片不能超过 8MB：" + (file.name || "图片"), "warn"); return; }
+    fitImage(file).then(function(item){
+      if(pendingImages.length >= MAX_IMAGES) return;
+      pendingImages.push(item);
+      renderAttachments();
+    }).catch(function(){ toast("图片读取失败：" + (file.name || "图片"), "warn"); });
+  });
+}
+
+/* 尺寸和体积都没超限就原样发送；超了才等比缩放并转 JPEG，白色兜底避免透明 PNG 变黑 */
+function fitImage(file){
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = function(){
+      var raw = String(reader.result || "");
+      var img = new Image();
+      img.onerror = function(){ reject(new Error("decode")); };
+      img.onload = function(){
+        var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
+        var longest = Math.max(w, h);
+        if(longest <= IMAGE_EDGE && file.size <= IMAGE_KEEP_BYTES){
+          resolve({ name: file.name || "图片", url: raw });
+          return;
+        }
+        var scale = longest > IMAGE_EDGE ? IMAGE_EDGE / longest : 1;
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * scale));
+        canvas.height = Math.max(1, Math.round(h * scale));
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        try{
+          resolve({ name: file.name || "图片", url: canvas.toDataURL("image/jpeg", 0.86) });
+        }catch(e){
+          resolve({ name: file.name || "图片", url: raw });
+        }
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderAttachments(){
+  if(!els) return;
+  els.attachList.innerHTML = pendingImages.map(function(it, i){
+    return '<div class="ai-attach-item">'
+      + '<img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" />'
+      + '<button class="ai-attach-del" type="button" data-ai-attach-remove="' + i + '" aria-label="移除图片" title="移除">'
+      + icon("close", 10) + '</button>'
+      + '</div>';
+  }).join("");
+  els.attachList.hidden = pendingImages.length === 0;
+}
+
+function clearAttachments(){
+  pendingImages = [];
+  if(els) renderAttachments();
 }
 
 /* ==================== 启动信息 ==================== */
@@ -624,14 +766,20 @@ function renderSuggestions(){
 
 function send(text){
   text = String(text == null ? "" : text).trim();
-  if(!text || busy) return;
+  if(busy) return;
+  var images = pendingImages.slice();
+  if(!text && !images.length) return;
+  /* 服务端要求本轮必须有一句用户文本；只发图片时补一句默认说明 */
+  if(!text) text = "请看这张图片，说明你看到了什么。";
   if(text.length > 2000) text = text.slice(0, 2000);
   els.welcome.hidden = true;
-  appendUser(text);
+  appendUser(text, images);
   transcript.push({ role: "user", content: text });
-  history.push({ role: "user", content: text });
+  /* 图片只挂在内存里的 history 上，persistSession 只存 transcript，不落本机 */
+  history.push({ role: "user", content: text, images: images });
   trimHistory();
   els.input.value = "";
+  clearAttachments();
   autoGrow();
   requestChat();
 }
@@ -651,6 +799,12 @@ function requestChat(){
     }),
     context: currentContext()
   };
+  /* 只带最新一轮的图片：更早的图片不重发，控制请求体积与图片 token 费用 */
+  var lastMsg = body.messages[body.messages.length - 1];
+  var lastSrc = history[history.length - 1];
+  if(lastMsg && lastMsg.role === "user" && lastSrc && lastSrc.images && lastSrc.images.length){
+    lastMsg.images = lastSrc.images.map(function(it){ return it.url; });
+  }
   if(draft) body.draft = copyDraft();
 
   streamChat(body, seq, typing, ctrl);
@@ -957,10 +1111,24 @@ function trimHistory(){
 
 /* ==================== 消息渲染 ==================== */
 
-function appendUser(text){
+function appendUser(text, images){
   var el = document.createElement("div");
   el.className = "ai-msg user";
-  el.textContent = text;
+  if(images && images.length){
+    var box = document.createElement("div");
+    box.className = "ai-msg-imgs";
+    images.forEach(function(it){
+      var im = document.createElement("img");
+      im.src = it.url;
+      im.alt = it.name || "图片";
+      box.appendChild(im);
+    });
+    el.appendChild(box);
+  }
+  var body = document.createElement("div");
+  body.className = "ai-msg-text";
+  body.textContent = text;
+  el.appendChild(body);
   els.msgs.appendChild(el);
   scrollBottom();
 }
