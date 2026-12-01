@@ -367,6 +367,14 @@ public class DemandController {
         return ApiResult.ok(demandService.quickExpectDate(CurrentUser.id(), ctx.getWsId(), id, body));
     }
 
+    /** 详情/列表就地调整 WSJF 四项分值：不推进状态，四项齐全才计分 */
+    @PostMapping("/api/demands/{id}/wsjf")
+    public ApiResult<Demand> quickWsjf(@PathVariable String id,
+                                       @Valid @RequestBody(required = false) DemandActionRequest body,
+                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.quickWsjf(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
     /** 列表行内编辑：目标版本，仅已排期需求且需排期管理权限 */
     @PostMapping("/api/demands/{id}/version")
     public ApiResult<Demand> quickVersion(@PathVariable String id,

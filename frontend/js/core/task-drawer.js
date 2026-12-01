@@ -271,6 +271,15 @@ function evAssocRow(label, kind, id, text, hint){
     : "";
   return '<dt>' + esc(label) + '</dt><dd class="ev-assoc">' + val + edit + '</dd>';
 }
+/* 关联页里的纯文本属性（分类 / 负责人）：与概览同源，可写时同样给就地编辑的铅笔 */
+function assocFactRow(label, kind, text, emptyText){
+  var editable = !!rt.editingId && !rt.drawerReadOnly;
+  var edit = editable
+    ? '<button type="button" class="assoc-edit" data-assoc-edit="' + kind + '" aria-label="就地编辑' + esc(label) + '" title="就地编辑' + esc(label) + '">' + icon("edit", 13) + '</button>'
+    : "";
+  return '<dt>' + esc(label) + '</dt><dd class="ev-assoc"><span class="' + (text ? "" : "ev-empty") + '">'
+    + esc(text || emptyText || "—") + '</span>' + edit + '</dd>';
+}
 /* 生产发布一行：正式记录优先；没有正式记录时人工标记只说「发布过」，不冒充生产生效 */
 function publicationEvidenceRow(t){
   var hasPub = !!(t.publishedAt || t.everPublished || (Array.isArray(t.publicationTargets) && t.publicationTargets.length));
@@ -537,8 +546,8 @@ function renderReadAssoc(){
     '<button type="button" class="ev-link" data-ev-goto="deps" title="展开依赖编辑（即时生效，联动甘特）">' + esc(depText) + '</button>' + depEdit + '</dd>';
   dl.innerHTML = [
     projRow,
-    evRow("分类", catNameById(t.categoryId || rt.formCat) || "未分类", "", ""),
-    evRow("负责人", ownerNameNow() || "未分配", "", ""),
+    assocFactRow("分类", "category", catNameById(t.categoryId || rt.formCat), "未分类"),
+    assocFactRow("负责人", "owner", ownerNameNow(), "未分配"),
     evRow("提出人", creatorNameOf(t) || "未记录", "", ""),
     versionRow,
     evAssocRow("关联需求", "demand", demandId, demandId ? (demandNameNow() || "未关联") : "未关联", "打开需求详情"),
@@ -6663,6 +6672,8 @@ var BRANCH_ST_LABEL = { dev:"开发中", testing:"待测试", merging:"待合并
 function openAssocFact(kind, anchor){
   if(rt.drawerReadOnly || !rt.editingId){ toast("你对该项目只有查看权限", "warn"); return; }
   if(kind === "project"){ openProjectFact(anchor); return; }
+  if(kind === "owner"){ openOwnerFact(anchor); return; }
+  if(kind === "category"){ openCategoryFact(anchor); return; }
   if(kind === "deps"){ if(depInlineOpen) closeDepInline(); else openDepSection(); return; }
   if(kind === "epic" || kind === "doc"){ openEpicDocAssocPicker(kind, anchor); return; }
   var isDemand = kind === "demand";

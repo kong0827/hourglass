@@ -1329,11 +1329,21 @@ function demWorkCell(d, key){
       + (demCreatorName(d) ? '<div class="dem-title-sub">由 ' + esc(demCreatorName(d)) + ' 提交</div>' : '')
       + (d.description ? '<p class="dwl-desc">' + esc(demandDescText(d.description)) + '</p>' : '') + '</div>';
   }
-  if(key === "kind") return '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+  if(key === "kind"){
+    var kindTag = '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+    if(!demInlineWritable(d) || d.status !== "review") return kindTag;
+    return demInlineTrigger("kind", d, kindTag, "修改需求类型", "dem-inline-kind");
+  }
   if(key === "category") return catTag(d.categoryId) || none;
   if(key === "priority") return priTagHTML(d.priority || "P2");
   if(key === "stage") return (d.status === "plan" || d.status === "done") ? (deliveryStageTag(d.deliveryStage, d.deliveryStageSource) || none) : none;
-  if(key === "wsjf") return wsjfText(d) || none;
+  if(key === "wsjf"){
+    var score = d.wsjfScore === null || d.wsjfScore === undefined ? "" : String(Math.round(d.wsjfScore * 10) / 10);
+    if(!demInlineWritable(d)) return score ? esc(score) : none;
+    return demInlineTrigger("wsjf", d,
+      '<span class="dem-inline-txt' + (score ? "" : " is-empty") + '">' + esc(score || "评分") + '</span>',
+      "调整 WSJF 评分", "dem-inline-wsjf");
+  }
   if(key === "close") return '<span class="dwl-close" title="' + esc(demandStateNote(d)) + '"><span class="tag ghost">'
     + esc(closeReasonName(d.closeReason || (d.status === "rej" ? "rej" : "cancel"))) + '</span><i>关闭前 '
     + esc(closeStageName(d.closeStage || (d.status === "rej" ? "review" : "pass"))) + '</i></span>';
@@ -1420,7 +1430,12 @@ function demandCell(d, key){
     var dNo = demandNoText(d.demandNo);
     return dNo ? '<span class="dem-no" title="需求编号">' + esc(dNo) + '</span>' : demEmptyCell();
   }
-  if(key === "kind") return '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+  if(key === "kind"){
+    /* 类型只在待评审可改（与详情/整单编辑同一口径），流转后保持只读标签 */
+    var kindTag = '<span class="tag ghost">' + esc(d.itemKind || "其他") + '</span>';
+    if(!demInlineWritable(d) || d.status !== "review") return kindTag;
+    return demInlineTrigger("kind", d, kindTag, "修改需求类型", "dem-inline-kind");
+  }
   if(key === "category") return demCategoryCell(d);
   if(key === "priority") return demPriorityCell(d);
   if(key === "status") return demStatusCell(d);
@@ -1428,7 +1443,13 @@ function demandCell(d, key){
   if(key === "version") return demVersionCell(d);
   if(key === "expectDate") return demExpectCell(d);
   if(key === "proposedDate") return demProposedCell(d);
-  if(key === "wsjf") return d.wsjfScore === null || d.wsjfScore === undefined ? demEmptyCell() : (Math.round(d.wsjfScore * 10) / 10);
+  if(key === "wsjf"){
+    var score = d.wsjfScore === null || d.wsjfScore === undefined ? "" : String(Math.round(d.wsjfScore * 10) / 10);
+    if(!demInlineWritable(d)) return score || demEmptyCell();
+    return demInlineTrigger("wsjf", d,
+      '<span class="dem-inline-txt' + (score ? "" : " is-empty") + '">' + esc(score || "评分") + '</span>',
+      "调整 WSJF 评分", "dem-inline-wsjf");
+  }
   if(key === "source") return demSourceCell(d);
   if(key === "reviewer"){
     var revName = demReviewerName(d);
@@ -1680,6 +1701,23 @@ function openDemInlineMenu(btn){
       if(next === curCat) return;
       demPutRow(d, { categoryId:next || null },
         next ? ("分类已改为「" + catNameById(next) + "」") : "已清除分类", btn);
+    });
+    return;
+  }
+  if(kind === "kind"){
+    if(d.status !== "review"){ toast("已进入流转，需求类型由流转动作决定，不能再直接改", "warn"); return; }
+    var curKind = d.itemKind || "其他";
+    demInlineMenu(btn, "需求类型", DEMAND_ITEM_KINDS.map(function(k){
+      return { value:k, current:k === curKind, html:esc(k) };
+    }), function(next){
+      if(next === curKind) return;
+      demPutRow(d, { itemKind:next }, "需求类型已改为「" + next + "」", btn);
+    });
+    return;
+  }
+  if(kind === "wsjf"){
+    openDemandWsjfEditor(btn, d, function(payload, msg){
+      demQuickUpdate(btn, d, "wsjf", payload, msg);
     });
   }
 }
@@ -4877,7 +4915,7 @@ function revokeJudgement(id){
 }
 /* 流转记录存的是后端事件码，直接展示会露出 pass/rej 这类英文，统一翻成人话 */
 var DEM_LOG_ACTIONS = {
-  create:"新建需求", update:"编辑需求", priority:"调整优先级", expect:"调整期望交付",
+  create:"新建需求", update:"编辑需求", priority:"调整优先级", expect:"调整期望交付", wsjf:"调整 WSJF 评分",
   version:"调整目标版本", move:"变更所属项目", reviewer:"更换评审人", claim:"认领评审", pass:"评审通过", rej:"评审不通过",
   plan:"排期", replan:"调期", unpass:"撤回评审", unplan:"撤销排期",
   cancel:"取消需求", restore:"恢复需求", reopen:"重新打开",
@@ -5610,6 +5648,71 @@ function openDemandProposedFact(anchor, ctx){
     setTimeout(function(){ try{ input.focus(); }catch(e){ /* noop */ } }, 30);
   }
 }
+/* WSJF 四项分值就地编辑：列表、工作页与详情共用一套弹层；
+   单项 0–10，工作量至少 1，四项齐全才计分（口径与整单编辑弹窗一致）。 */
+function demandWsjfInt(el, min){
+  var raw = String(el && el.value != null ? el.value : "").trim();
+  if(raw === "") return null;
+  var v = Math.round(Number(raw));
+  if(isNaN(v)) v = min;
+  return Math.max(min, Math.min(10, v));
+}
+function openDemandWsjfEditor(anchor, d, save){
+  var cur = {
+    b: d.wsjfBusiness == null ? null : d.wsjfBusiness,
+    u: d.wsjfUrgency == null ? null : d.wsjfUrgency,
+    r: d.wsjfRisk == null ? null : d.wsjfRisk,
+    e: d.wsjfEffort == null ? null : d.wsjfEffort
+  };
+  function val(v){ return v == null ? "" : String(v); }
+  var menu = document.createElement("div");
+  menu.className = "menu dem-wsjf-pop";
+  menu.innerHTML = '<div class="menu-title">WSJF 评分</div>'
+    + '<div class="dem-wsjf-fields">'
+    +   '<label>业务价值<input class="input" type="number" inputmode="numeric" min="0" max="10" step="1" data-wsjf="b" value="' + val(cur.b) + '" aria-label="业务价值"></label>'
+    +   '<label>紧迫度<input class="input" type="number" inputmode="numeric" min="0" max="10" step="1" data-wsjf="u" value="' + val(cur.u) + '" aria-label="紧迫度"></label>'
+    +   '<label>风险<input class="input" type="number" inputmode="numeric" min="0" max="10" step="1" data-wsjf="r" value="' + val(cur.r) + '" aria-label="风险"></label>'
+    +   '<label>工作量<input class="input" type="number" inputmode="numeric" min="1" max="10" step="1" data-wsjf="e" value="' + val(cur.e) + '" aria-label="工作量"></label>'
+    + '</div>'
+    + '<p class="foot-note dem-wsjf-tip">单项 0–10；四项都填才计分，工作量至少 1。</p>'
+    + '<div class="menu-foot"><button class="btn sm" type="button" data-wsjf-clear>清除评分</button>'
+    + '<button class="btn sm primary" type="button" data-wsjf-save>保存</button></div>';
+  UI.openPop(menu, anchor, { align:"left", width:270, onClose:function(){ menu.remove(); } });
+  function field(kind){
+    return menu.querySelector('[data-wsjf="' + kind + '"]');
+  }
+  function commit(clear){
+    var curEmpty = cur.b == null && cur.u == null && cur.r == null && cur.e == null;
+    var payload = clear
+      ? { wsjfBusiness:null, wsjfUrgency:null, wsjfRisk:null, wsjfEffort:null }
+      : {
+          wsjfBusiness:demandWsjfInt(field("b"), 0),
+          wsjfUrgency:demandWsjfInt(field("u"), 0),
+          wsjfRisk:demandWsjfInt(field("r"), 0),
+          wsjfEffort:demandWsjfInt(field("e"), 1)
+        };
+    UI.closeAllPops();
+    if(clear ? curEmpty : (payload.wsjfBusiness === cur.b && payload.wsjfUrgency === cur.u
+        && payload.wsjfRisk === cur.r && payload.wsjfEffort === cur.e)) return;
+    var empty = payload.wsjfBusiness == null && payload.wsjfUrgency == null
+      && payload.wsjfRisk == null && payload.wsjfEffort == null;
+    save(payload, empty ? "已清除 WSJF 评分" : "WSJF 评分已更新");
+  }
+  menu.addEventListener("click", function(e){
+    if(e.target.closest("[data-wsjf-save]")) commit(false);
+    else if(e.target.closest("[data-wsjf-clear]")) commit(true);
+  });
+  Array.prototype.forEach.call(menu.querySelectorAll("[data-wsjf]"), function(input){
+    input.addEventListener("keydown", function(e){
+      if(e.key === "Enter"){ e.preventDefault(); commit(false); }
+      else if(e.key === "Escape"){ e.preventDefault(); UI.closeAllPops(); }
+    });
+  });
+  setTimeout(function(){
+    var first = field("b");
+    if(first){ try{ first.focus(); first.select(); }catch(e){ /* noop */ } }
+  }, 30);
+}
 function openDemandModuleFact(anchor, ctx){
   var cur = ctx.d.categoryId || "";
   var cats = (rt.categoriesCache || []).filter(function(c){ return c.projectId === ctx.d.reqId; });
@@ -5757,6 +5860,11 @@ function openDemandFactEditor(kind, anchor, ctx){
       return;
     }
     return openDemandTypeFact(anchor, ctx);
+  }
+  if(kind === "wsjf"){
+    return openDemandWsjfEditor(anchor, ctx.d, function(payload, msg){
+      demandQuickSave(ctx, "wsjf", payload, msg);
+    });
   }
   /* 评审人进入流转后仍可更换：只是后续评审/认领的归属人，不改变状态 */
   if(kind === "reviewer") return openDemandReviewerFact(anchor, ctx);
@@ -6081,11 +6189,24 @@ function renderDemandDetail(d, opts){
       + relFactRow("评审人", demReviewerName(d), "reviewer", canEditText, "未指派")
       + '</dl>';
   }
-  var wsjf = (d.wsjfBusiness != null)
-    ? '<div class="wsjf-break"><span>WSJF</span><span>业务 ' + d.wsjfBusiness + '</span><span>紧迫 ' + d.wsjfUrgency
-      + '</span><span>风险 ' + d.wsjfRisk + '</span><span>工作量 ' + d.wsjfEffort
-      + '</span><b>' + wsjfText(d) + '</b><span class="muted">四项都填才计分</span></div>'
-    : '<p class="foot-note" style="margin:8px 0 0">未评分</p>';
+  function demandWsjfFactHTML(){
+    var edit = canEditText;
+    function num(v){ return v == null ? "—" : v; }
+    if(d.wsjfBusiness != null){
+      return '<div class="wsjf-break' + (edit ? ' wsjf-edit' : '') + '"'
+        + (edit ? ' data-dem-fact="wsjf" role="button" tabindex="0" title="点击调整 WSJF 评分"' : '') + '>'
+        + '<span>WSJF</span><span>业务 ' + num(d.wsjfBusiness) + '</span><span>紧迫 ' + num(d.wsjfUrgency)
+        + '</span><span>风险 ' + num(d.wsjfRisk) + '</span><span>工作量 ' + num(d.wsjfEffort)
+        + '</span><b>' + (wsjfText(d) || "未计分") + '</b><span class="muted">四项都填才计分</span>'
+        + (edit ? '<span class="wsjf-edit-ico" aria-hidden="true">' + icon("edit", 12) + '</span>' : '')
+        + '</div>';
+    }
+    return '<p class="foot-note" style="margin:8px 0 0">'
+      + (edit
+          ? '<button class="link-btn" type="button" data-dem-fact="wsjf" title="填写四项分值，四项齐全才计分">未评分 · 去评分</button>'
+          : '未评分')
+      + '</p>';
+  }
   var stageLine = d.deliveryStage
     ? '<p class="dem-evidence-line">当前交付阶段 <span class="tag dem-stage-tag st-' + esc(d.deliveryStage)
       + (d.deliveryStageSource === "manual" ? " manual" : "") + '">' + esc(deliveryStageName(d.deliveryStage))
@@ -6256,7 +6377,7 @@ function renderDemandDetail(d, opts){
     +       '<div class="read-desc demand-copy' + (canEditText ? ' is-editable' : '') + '" id="demandAcceptView"'
     +         (canEditText ? ' data-dem-text="accept" tabindex="0" role="button" aria-label="验收标准，点击编辑" title="点击编辑；失焦或 ⌘/Ctrl+Enter 保存，Esc 取消"' : '')
     +       '>' + demandDetailPlain(d.acceptText) + '</div>'
-    +       wsjf
+    +       '<div id="demWsjfFact">' + demandWsjfFactHTML() + '</div>'
     +     '</section>'
     +     '<section class="read-card">'
     +         '<div class="read-card-head dem-progress-head"><h3>交付进度</h3>'
@@ -6411,6 +6532,8 @@ function renderDemandDetail(d, opts){
         }
       }
     }
+    var wsjfBox = layer.querySelector("#demWsjfFact");
+    if(wsjfBox) wsjfBox.innerHTML = demandWsjfFactHTML();
   }
   var detailCtx = { layer:layer, d:d, sync:syncReadViews };
   /* 描述里插入图片：先上传成需求附件，再把 ![文件名](att:ID) 片段插到光标处；

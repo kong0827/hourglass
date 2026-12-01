@@ -1601,6 +1601,44 @@ public class DemandService {
         return getVisible(workspaceId, userId, id);
     }
 
+    /** 详情/列表就地调整 WSJF 四项分值：不推进状态；任意一项可留空，四项齐全才计分。 */
+    @Transactional
+    public Demand quickWsjf(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = writableDemandForQuick(userId, workspaceId, id, body);
+        requireQuickEditable(d);
+        Integer business = body == null ? null : body.getWsjfBusiness();
+        Integer urgency = body == null ? null : body.getWsjfUrgency();
+        Integer risk = body == null ? null : body.getWsjfRisk();
+        Integer effort = body == null ? null : body.getWsjfEffort();
+        if (business != null && urgency != null && risk != null && effort != null && effort <= 0) {
+            throw AppException.badRequest("工作量分值需大于 0，四项齐全才计分");
+        }
+        if (java.util.Objects.equals(business, d.getWsjfBusiness())
+                && java.util.Objects.equals(urgency, d.getWsjfUrgency())
+                && java.util.Objects.equals(risk, d.getWsjfRisk())
+                && java.util.Objects.equals(effort, d.getWsjfEffort())) {
+            return getVisible(workspaceId, userId, id);
+        }
+        String oldScore = wsjfScoreText(d.getWsjfScore());
+        Map<String, Object> before = snapshot(d);
+        d.setWsjfBusiness(business);
+        d.setWsjfUrgency(urgency);
+        d.setWsjfRisk(risk);
+        d.setWsjfEffort(effort);
+        fillWsjf(d);
+        save(d);
+        String nextScore = wsjfScoreText(d.getWsjfScore());
+        logChange(d, userId, "wsjf", "WSJF 评分：" + oldScore + " → " + nextScore, null, before);
+        demandWatch.notifyWatchers(d, userId, UserNotificationPreferenceService.DEMAND_WATCH,
+                "需求「" + d.getTitle() + "」WSJF 评分已调整", oldScore + " → " + nextScore, null);
+        return getVisible(workspaceId, userId, id);
+    }
+
+    /** 未评分时统一显示成「未评分」，避免流转记录里出现 null。 */
+    private static String wsjfScoreText(Double score) {
+        return score == null ? "未评分" : String.valueOf(score);
+    }
+
     /** 列表行内编辑：目标版本跟随排期权限，只允许已排期需求调整，版本仍需同项目且未发布。 */
     @Transactional
     public Demand quickVersion(String userId, String workspaceId, String id, DemandActionRequest body) {

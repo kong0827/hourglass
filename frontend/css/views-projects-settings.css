@@ -311,6 +311,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .dem-inline-menu[aria-expanded="true"] > svg{opacity:.75;}
 .dem-inline-menu:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
 .dem-inline-menu.dem-inline-pri{max-width:110px;}
+.dem-inline-menu.dem-inline-kind{max-width:96px;}
+.dem-inline-menu.dem-inline-wsjf{max-width:72px;}
 .dem-inline-date-t{font-variant-numeric:tabular-nums;}
 .dem-inline-date-t.is-empty{color:var(--text-3);font-weight:500;}
 /* 「未指定 / 未分类」这类空值占位与列表的 muted 同色，别用正文色假装有值 */

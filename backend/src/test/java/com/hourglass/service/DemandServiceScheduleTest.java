@@ -931,6 +931,43 @@ class DemandServiceScheduleTest {
     }
 
     @Test
+    void quickWsjfUpdatesScoreAndLogsChange() throws Exception {
+        DemandActionRequest body = new DemandActionRequest();
+        body.setRevision(4L);
+        body.setWsjfBusiness(5);
+        body.setWsjfUrgency(4);
+        body.setWsjfRisk(3);
+        body.setWsjfEffort(2);
+
+        Demand result = service.quickWsjf("U1", "W1", "D1", body);
+
+        assertEquals(5, result.getWsjfBusiness());
+        assertEquals(2, result.getWsjfEffort());
+        assertEquals(6.0, result.getWsjfScore(), 0.0001);
+        assertEquals(5L, result.getRevision());
+        changeLog("wsjf");
+        verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq("wsjf"),
+                eq("WSJF 评分：未评分 → 6.0"), eq("U1"), anyString());
+    }
+
+    @Test
+    void quickWsjfRejectsZeroEffortWhenAllFilledAndClosedDemand() {
+        DemandActionRequest body = new DemandActionRequest();
+        body.setRevision(4L);
+        body.setWsjfBusiness(5);
+        body.setWsjfUrgency(4);
+        body.setWsjfRisk(3);
+        body.setWsjfEffort(0);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.quickWsjf("U1", "W1", "D1", body)).getCode());
+        verify(demands, never()).update(any());
+        demand.setStatus("closed");
+        body.setWsjfEffort(2);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.quickWsjf("U1", "W1", "D1", body)).getCode());
+    }
+
+    @Test
     void quickVersionRequiresPlanningStatusAndUnreleasedTarget() throws Exception {
         demand.setStatus("plan");
         demand.setCreatedBy("U-submit");

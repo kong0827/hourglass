@@ -812,6 +812,19 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .dlg-foot-row .btn{flex:0 0 auto;}
 .wsjf-break{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;font-size:13px;color:var(--text-2);}
 .wsjf-break b{font-size:16px;color:var(--primary);}
+/* 详情里的 WSJF 块可点开四项评分弹层：悬停/聚焦才露出底色与铅笔，读态保持一行文字 */
+.wsjf-break.wsjf-edit{cursor:pointer;padding:2px 4px;margin:-2px -4px;border-radius:var(--r-xs);}
+.wsjf-break.wsjf-edit:hover,
+.wsjf-break.wsjf-edit:focus-visible{background:var(--surface);}
+.wsjf-break.wsjf-edit:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.wsjf-break.wsjf-edit .wsjf-edit-ico{display:inline-flex;color:var(--text-3);opacity:0;
+  transition:opacity var(--dur-fast) var(--ease-out);}
+.wsjf-break.wsjf-edit:hover .wsjf-edit-ico,
+.wsjf-break.wsjf-edit:focus-visible .wsjf-edit-ico{opacity:.75;}
+.dem-wsjf-fields{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);padding:var(--space-2) 10px 2px;}
+.dem-wsjf-fields label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-3);}
+.dem-wsjf-fields input{width:100%;}
+.dem-wsjf-tip{padding:0 10px 8px;margin:0;}
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;}
 .detail-item{display:flex;flex-direction:column;gap:2px;padding:var(--space-2) 10px;background:var(--surface-sunken);border-radius:var(--r-sm);min-width:0;}
 .detail-item span{font-size:11px;color:var(--text-3);}

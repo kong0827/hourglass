@@ -35,6 +35,20 @@ public class DemandActionRequest {
     @javax.validation.constraints.Size(max = 40, message = "评审人ID不合法")
     private String reviewerUserId;
 
+    /** 就地调整 WSJF 四项分值：任意一项可留空，四项齐全且工作量大于 0 才计分 */
+    @javax.validation.constraints.Min(value = 0, message = "WSJF 分值不能为负")
+    @javax.validation.constraints.Max(value = 10, message = "WSJF 单项最多 10")
+    private Integer wsjfBusiness;
+    @javax.validation.constraints.Min(value = 0, message = "WSJF 分值不能为负")
+    @javax.validation.constraints.Max(value = 10, message = "WSJF 单项最多 10")
+    private Integer wsjfUrgency;
+    @javax.validation.constraints.Min(value = 0, message = "WSJF 分值不能为负")
+    @javax.validation.constraints.Max(value = 10, message = "WSJF 单项最多 10")
+    private Integer wsjfRisk;
+    @javax.validation.constraints.Min(value = 0, message = "WSJF 分值不能为负")
+    @javax.validation.constraints.Max(value = 10, message = "WSJF 单项最多 10")
+    private Integer wsjfEffort;
+
     /** 排期写入口必填；评审动作提供时也校验 */
     @javax.validation.constraints.Min(value = 0, message = "revision 不合法")
     private Long revision;
