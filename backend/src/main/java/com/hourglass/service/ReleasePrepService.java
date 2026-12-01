@@ -21,7 +21,6 @@ import com.hourglass.wecom.WeComGroupRobotService;
 import com.hourglass.wecom.WeComNotifyService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,9 +60,6 @@ public class ReleasePrepService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int DEFAULT_PUSH_HISTORY = 20;
     private static final int MAX_PUSH_HISTORY = 50;
-
-    @Value("${app.mail.base-url:}")
-    private String mailBaseUrl;
 
     private final ReleasePrepMapper prepMapper;
     private final ReleaseMapper releaseMapper;
@@ -244,8 +240,6 @@ public class ReleasePrepService {
         /* 事实句固定第一行；第二行按收件人给准备进度，补充说明顺延到可展开的第三行 */
         String facts = fmtTime(ctx.plan.getPlannedAt()) + " " + environmentName(ctx.plan.getEnvironment()) + "发布";
         Map<String, OwnerPrepCounts> counts = ownerPrepCounts(states);
-        /* 跨项目计划不固化项目：req_id 为空才不会被首个项目的可见性整条隐藏（sql/122） */
-        String refReqId = planReqId(ctx.versions);
 
         /* 重复点击：同一发送人、同一范围/渠道，30 秒内直接复用上一批，不再重复打扰。
            先锁计划行，避免并发点击同时读到「无上一批」而各写一批。 */
@@ -296,7 +290,7 @@ public class ReleasePrepService {
                 if (user != null && Texts.trimToNull(user.getEmail()) != null
                         && mail.enqueue(user.getEmail(), title,
                         personalBody(facts, counts.get(target), note, true)
-                                + deepLinkSuffix(refReqId, planId, ctx.versions, true),
+                                + deepLinkSuffix(workspaceId, planId, true),
                         UserNotificationPreferenceService.RELEASE_PREP, planId)) {
                     prepMapper.markRecipientEmail(push.getId(), target);
                     emailCount++;
@@ -321,7 +315,7 @@ public class ReleasePrepService {
             try {
                 String groupText = title + "\n" + facts + "；请确认你负责的工作项。点开逐项确认。"
                         + (note == null ? "" : "\n补充说明：" + note)
-                        + deepLinkSuffix(refReqId, planId, ctx.versions, false);
+                        + deepLinkSuffix(workspaceId, planId, false);
                 if (!groupPush.externalEnabled(workspaceId)) {
                     groupSent = Boolean.FALSE;
                     groupSkipped = "本空间外部推送已关闭";
@@ -580,7 +574,7 @@ public class ReleasePrepService {
                 notifications.notifyLinked(watcherId, workspaceId,
                         UserNotificationPreferenceService.RELEASE_WATCH, title, body,
                         "release_plan", after.getId(), reqId,
-                        deepLinkSuffix(reqId, after.getId(), versions, false));
+                        deepLinkSuffix(workspaceId, after.getId(), false));
             } catch (Exception e) {
                 log.warn("发布计划关注通知失败（不影响主流程）：plan={} user={}", after.getId(), watcherId, e);
             }
@@ -608,7 +602,7 @@ public class ReleasePrepService {
                 notifications.notifyLinked(target, workspaceId,
                         UserNotificationPreferenceService.RELEASE_WATCH, title, body,
                         "release_plan", plan.getId(), reqId,
-                        deepLinkSuffix(reqId, plan.getId(), versions, false));
+                        deepLinkSuffix(workspaceId, plan.getId(), false));
             } catch (Exception e) {
                 log.warn("已取消计划发布事实通知失败（不影响主流程）：plan={} user={}", plan.getId(), target, e);
             }
@@ -711,7 +705,7 @@ public class ReleasePrepService {
                         ? milestoneBody(body, counts.get(target)) : body;
                 delivered = notifications.notifyLinked(target, workspaceId, eventType, title, personal,
                         "release_plan", planId, reqId,
-                        deepLinkSuffix(reqId, planId, ctx.versions, prepLink));
+                        deepLinkSuffix(workspaceId, planId, prepLink));
             } catch (Exception e) {
                 delivered = false;
                 log.warn("发布准备里程碑通知失败：plan={} user={} milestone={}", planId, target, milestone, e);
@@ -1266,20 +1260,11 @@ public class ReleasePrepService {
         return user == null ? null : user.getDisplayName();
     }
 
-    /**
-     * 邮件/群消息里的发布计划深链。
-     *
-     * @param prep true 时落「我的发布准备」（仅发给负责人的场景）；群消息没有具体人，不能带
-     */
-    private String deepLinkSuffix(String reqId, String planId, List<PlanVersionRow> versions, boolean prep) {
-        String base = Texts.trimToNull(mailBaseUrl);
-        if (base == null || versions == null || versions.isEmpty()) return "";
-        if (!base.endsWith("/")) base = base + "/";
-        String versionId = versions.get(0).getVersionId();
-        String req = Texts.trimToNull(reqId);
-        return "\n\n打开发布计划：" + base + "#/release?id=" + versionId
-                + (req == null ? "" : "&reqId=" + req) + "&plan=" + planId + "&tab=plan"
-                + (prep ? "&prep=me" : "");
+    /** 邮件/群消息里的发布计划深链；prep 决定前端打开「我的发布准备」。 */
+    private String deepLinkSuffix(String workspaceId, String planId, boolean prep) {
+        return notifications.linkSuffix(workspaceId, "release_plan", planId,
+                prep ? UserNotificationPreferenceService.RELEASE_PREP
+                        : UserNotificationPreferenceService.RELEASE_WATCH);
     }
 
     private String mapString(Map<String, Object> row, String key) {

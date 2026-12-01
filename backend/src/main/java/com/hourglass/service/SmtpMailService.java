@@ -10,17 +10,24 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
 import javax.mail.MessagingException;
+import javax.mail.Multipart;
 import javax.mail.internet.InternetAddress;
+import javax.mail.internet.MimeBodyPart;
 import javax.mail.internet.MimeMessage;
+import javax.mail.internet.MimeMultipart;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 根据数据库中的当前配置动态构造邮件发送器，不使用启动时静态 spring.mail 配置。 */
 @Service
 public class SmtpMailService {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(SmtpMailService.class);
+    private static final Pattern URL_PATTERN = Pattern.compile("https?://[^\\s<>\"']+");
+    private static final String LINK_STYLE = "color:#3370ff;text-decoration:underline;word-break:break-all;";
 
     private final MailSettingService settingService;
     private final AiCrypto crypto;
@@ -93,11 +100,54 @@ public class SmtpMailService {
             helper.setFrom(new InternetAddress(fromEmail, fromName, StandardCharsets.UTF_8.name()));
             helper.setTo(recipient);
             helper.setSubject(subject == null ? "" : subject);
-            helper.setText(body == null ? "" : body, false);
+            String text = body == null ? "" : body;
+            Multipart alternative = new MimeMultipart("alternative");
+            MimeBodyPart plain = new MimeBodyPart();
+            plain.setText(text, StandardCharsets.UTF_8.name());
+            alternative.addBodyPart(plain);
+            MimeBodyPart html = new MimeBodyPart();
+            html.setContent(htmlBody(text), "text/html; charset=" + StandardCharsets.UTF_8.name());
+            alternative.addBodyPart(html);
+            message.setContent(alternative);
+            message.saveChanges();
         } catch (MessagingException | UnsupportedEncodingException e) {
             throw AppException.badRequest("邮件地址格式不正确：" + errorMessage(e));
         }
         return message;
+    }
+
+    private static String htmlBody(String body) {
+        Matcher matcher = URL_PATTERN.matcher(body);
+        StringBuilder html = new StringBuilder();
+        int cursor = 0;
+        while (matcher.find()) {
+            html.append(escapeHtml(body.substring(cursor, matcher.start())).replace("\n", "<br>"));
+            String url = matcher.group();
+            String trailing = trimUrlPunctuation(url);
+            String link = url.substring(0, url.length() - trailing.length());
+            html.append("<a href=\"").append(escapeHtml(link)).append("\" style=\"")
+                    .append(LINK_STYLE).append("\">").append(escapeHtml(link)).append("</a>")
+                    .append(escapeHtml(trailing));
+            cursor = matcher.end();
+        }
+        html.append(escapeHtml(body.substring(cursor)).replace("\n", "<br>"));
+        return "<div style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;"
+                + "font-size:14px;line-height:1.7;color:#1f2329;\">" + html + "</div>";
+    }
+
+    private static String trimUrlPunctuation(String url) {
+        int end = url.length();
+        while (end > 0) {
+            char c = url.charAt(end - 1);
+            if (".,;:!?)]}，。；：！？、）】》」』".indexOf(c) >= 0) end--;
+            else break;
+        }
+        return url.substring(end);
+    }
+
+    private static String escapeHtml(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
     /** 独立成方法便于针对性测试邮件属性，不连接真实 SMTP。 */

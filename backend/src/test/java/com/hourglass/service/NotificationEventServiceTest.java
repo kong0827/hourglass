@@ -138,7 +138,73 @@ class NotificationEventServiceTest {
                 org.mockito.ArgumentMatchers.eq(UserNotificationPreferenceService.TASK_COMMENT),
                 org.mockito.ArgumentMatchers.eq("K1"));
         org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
-                .endsWith("打开任务：https://host/hourglass/#/board?task=K1"));
+                .endsWith("打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_comment"));
+    }
+
+    @Test
+    void linkedEmailCarriesObjectTypeAndWorkspace() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass/");
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.DEMAND_STATUS))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.DEMAND_STATUS, false, true));
+        AppUser user = new AppUser();
+        user.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(user);
+
+        service.notifyLinked("U1", "W1", UserNotificationPreferenceService.DEMAND_STATUS,
+                "需求已更新", "正文", "demand", "R1", null);
+
+        verify(deliveries).enqueue("u1@example.com", "需求已更新",
+                "正文\n\n打开需求：https://host/hourglass/#/go?kind=demand&id=R1&ws=W1&type=demand_status",
+                UserNotificationPreferenceService.DEMAND_STATUS, "R1");
+    }
+
+    @Test
+    void summaryEmailCanOpenPageWithoutObjectId() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.DAILY_DIGEST))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.DAILY_DIGEST, false, true));
+        AppUser user = new AppUser();
+        user.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(user);
+
+        service.notifySummary("U1", "W1", UserNotificationPreferenceService.DAILY_DIGEST,
+                "weekly_report", "周报", "正文", "mywork", null, false);
+
+        verify(deliveries).enqueue("u1@example.com", "周报",
+                "正文\n\n打开我的工作：https://host/hourglass/#/go?kind=mywork&ws=W1&type=weekly_report",
+                UserNotificationPreferenceService.DAILY_DIGEST, null);
+    }
+
+    @Test
+    void linkSuffixEncodesQueryValues() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass/");
+
+        String suffix = service.linkSuffix("W 1", "version_report", "R/1", "version_report");
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "\n\n打开发布说明：https://host/hourglass/#/go?kind=version_report&id=R/1&ws=W%201&type=version_report",
+                suffix);
+    }
+
+    @Test
+    void linkLabelCoversSecondaryKinds() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+
+        /* 分支/项目/空间/成员/我的工作都要给具体动作名，不能退化成笼统的「打开页面」 */
+        org.junit.jupiter.api.Assertions.assertTrue(
+                service.linkSuffix("W1", "branch", "B1", "branch_status").startsWith("\n\n打开分支："));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                service.linkSuffix("W1", "project", "P1", "project_access").startsWith("\n\n打开项目："));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                service.linkSuffix("W1", "workspace", "W1", "member_role").startsWith("\n\n打开空间设置："));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                service.linkSuffix("W1", "member", "U1", "member_role").startsWith("\n\n打开成员设置："));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                service.linkSuffix("W1", "mywork", null, "weekly_report").startsWith("\n\n打开我的工作："));
     }
 
     @Test
@@ -161,7 +227,7 @@ class NotificationEventServiceTest {
         verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
                 "任务负责人变更：修复登录超时", "任务「修复登录超时」已指派给你", "K1", null, null, null);
         verify(deliveries).enqueue("u1@example.com", "王五 把「修复登录超时」转派给你",
-                "王五 把工作项转派给你：\n\n标题：修复登录超时\n\n打开任务：https://host/hourglass/#/board?task=K1",
+                "王五 把工作项转派给你：\n\n标题：修复登录超时\n\n打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_assigned",
                 UserNotificationPreferenceService.TASK_ASSIGNED, "K1");
     }
 

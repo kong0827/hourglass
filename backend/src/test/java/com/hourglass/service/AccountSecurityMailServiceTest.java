@@ -79,6 +79,45 @@ class AccountSecurityMailServiceTest {
                 .endsWith("登录地址：https://host/hourglass/login.html"));
     }
 
+    @Test
+    void passwordResetIncludesLoginLinkWhenBaseUrlConfigured() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        service.passwordReset(user("u2@example.com"));
+
+        verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已被管理员重置"),
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
+                .endsWith("登录地址：https://host/hourglass/login.html"));
+    }
+
+    @Test
+    void passwordChangedIncludesLoginLinkWhenBaseUrlConfigured() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        service.passwordChanged(user("u2@example.com"));
+
+        verify(deliveries).enqueue(eq("u2@example.com"), eq("你的登录密码已修改"),
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
+                .endsWith("登录地址：https://host/hourglass/login.html"));
+    }
+
+    @Test
+    void emailChangeIncludesLoginLinkWhenBaseUrlConfigured() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        org.mockito.ArgumentCaptor<String> body = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        service.emailChanged("old@example.com", "new@example.com");
+
+        verify(deliveries).enqueue(eq("new@example.com"), eq("你的登录邮箱已变更"),
+                body.capture(), eq(AccountSecurityMailService.EVENT_TYPE), isNull());
+        org.junit.jupiter.api.Assertions.assertTrue(body.getValue()
+                .endsWith("登录地址：https://host/hourglass/login.html"));
+    }
+
     private AppUser user(String email) {
         AppUser u = new AppUser();
         u.setEmail(email);

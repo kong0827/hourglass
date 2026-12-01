@@ -128,7 +128,9 @@
     }).then(function (res) {
       if (timer) { clearTimeout(timer); timer = null; }
       if (res.status === 401 && window.location.pathname.indexOf("login") === -1) {
-        window.location.href = LOGIN_URL;
+        var next = window.location.pathname + window.location.search + window.location.hash;
+        window.location.href = LOGIN_URL + (LOGIN_URL.indexOf("?") === -1 ? "?" : "&")
+          + "next=" + encodeURIComponent(next);
         throw new Error("未登录或登录已过期");
       }
       if (res.status === 304 && etagCache[url]) {

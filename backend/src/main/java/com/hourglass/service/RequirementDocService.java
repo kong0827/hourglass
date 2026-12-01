@@ -1088,7 +1088,6 @@ public class RequirementDocService {
             body = body + "；附言：" + note;
         }
         java.time.LocalDateTime since = java.time.LocalDateTime.now().minusMinutes(30);
-        String suffix = notificationEvents.docLinkSuffix(id);
         int sent = 0, skipped = 0, failed = 0;
         for (String uid : targets) {
             if (notificationMapper != null
@@ -1098,7 +1097,7 @@ public class RequirementDocService {
             }
             boolean ok = notificationEvents.notifyLinkedAs(uid, workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS,
-                    "doc_changed", title, body, "doc", id, d.getReqId(), suffix);
+                    "doc_changed", title, body, "doc", id, d.getReqId());
             if (ok) {
                 sent++;
             } else {
@@ -1871,7 +1870,6 @@ public class RequirementDocService {
         Set<String> visibleMembers = VIS_MEMBERS.equals(Texts.trimToNull(doc.getVisibility()))
                 ? new HashSet<String>(docMapper.selectVisibilityMemberIds(doc.getId()))
                 : Collections.<String>emptySet();
-        String suffix = notificationEvents.docLinkSuffix(doc.getId());
         try {
             for (String uid : mentioned) {
                 if (uid == null || uid.equals(actorId) || oldIds.contains(uid)) {
@@ -1890,7 +1888,7 @@ public class RequirementDocService {
                         UserNotificationPreferenceService.TASK_COMMENT,
                         "文档「" + doc.getTitle() + "」提到了你",
                         "文档「" + doc.getTitle() + "」的表格中 @ 了你，请打开查看",
-                        "doc", doc.getId(), doc.getReqId(), suffix);
+                        "doc", doc.getId(), doc.getReqId());
             }
         } catch (Exception e) {
             log.warn("表格 @提及通知投递失败（不影响保存）：doc={}", doc.getId(), e);

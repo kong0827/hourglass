@@ -19,7 +19,6 @@ import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -66,10 +65,8 @@ public class ReportService {
     private final AppNotificationService inApp;
     private final MailDeliveryService mail;
     private final ProjectAccessService projectAccess;
+    private final NotificationEventService notificationEvents;
     private final TransactionTemplate tx;
-
-    @Value("${app.mail.base-url:}")
-    private String mailBaseUrl;
 
     public ReportService(ReportSubscriptionMapper mapper, TaskMapper taskMapper,
                          VersionTaskMapper versionTaskMapper, WorkspaceMapper workspaceMapper,
@@ -77,6 +74,7 @@ public class ReportService {
                          UserMapper userMapper, ProjectVersionMapper versionMapper,
                          RequirementMapper reqMapper, AppNotificationService inApp,
                          MailDeliveryService mail, ProjectAccessService projectAccess,
+                         NotificationEventService notificationEvents,
                          PlatformTransactionManager transactionManager) {
         this.mapper = mapper;
         this.taskMapper = taskMapper;
@@ -89,6 +87,7 @@ public class ReportService {
         this.inApp = inApp;
         this.mail = mail;
         this.projectAccess = projectAccess;
+        this.notificationEvents = notificationEvents;
         this.tx = new TransactionTemplate(transactionManager);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -449,26 +448,17 @@ public class ReportService {
         if (!"inapp".equals(channels)) {
             String to = Texts.trimToNull(user.getEmail());
             if (to != null) {
-                email = mail.enqueue(to, title, mailBody(body, refKind, refId), type, refId);
+                email = mail.enqueue(to, title, mailBody(body, ws.getId(), refKind, refId), type, refId);
             }
         }
         return new Outcome(inapp, email, inappFailed);
     }
 
-    private String mailBody(String body, String refKind, String refId) {
-        String base = Texts.trimToNull(mailBaseUrl);
-        if (base == null) {
-            return body;
-        }
-        if (!base.endsWith("/")) {
-            base = base + "/";
-        }
+    private String mailBody(String body, String workspaceId, String refKind, String refId) {
         if ("version".equals(refKind) && Texts.trimToNull(refId) != null) {
-            /* 版本报告直达该版本的交付说明页，而不是只落到版本列表；ID 只保留 URL 安全字符 */
-            String safeId = refId.replaceAll("[^A-Za-z0-9_-]", "");
-            return body + "\n\n打开交付说明：" + base + "#/delivery?versionId=" + safeId;
+            return body + notificationEvents.linkSuffix(workspaceId, "version_report", refId, "version_report");
         }
-        return body + "\n\n打开沙漏：" + base + "#/mine";
+        return body + notificationEvents.linkSuffix(workspaceId, "mywork", null, "weekly_report");
     }
 
     private String normalizeChannels(Object raw) {

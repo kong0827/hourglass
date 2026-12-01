@@ -43,9 +43,10 @@ class ReportServiceTest {
     private final AppNotificationService inApp = mock(AppNotificationService.class);
     private final MailDeliveryService mail = mock(MailDeliveryService.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
+    private final NotificationEventService notificationEvents = mock(NotificationEventService.class);
     private final PlatformTransactionManager tx = mock(PlatformTransactionManager.class);
     private final ReportService service = new ReportService(mapper, tasks, versionTasks, workspaces,
-            members, users, versions, reqs, inApp, mail, access, tx);
+            members, users, versions, reqs, inApp, mail, access, notificationEvents, tx);
 
     private final Workspace ws = workspace("W");
     private final AppUser user = user("U", "张三");

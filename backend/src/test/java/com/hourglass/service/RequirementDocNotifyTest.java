@@ -64,7 +64,7 @@ class RequirementDocNotifyTest {
         when(members.selectByWorkspace(WS)).thenReturn(roster);
         when(access.filterVisibleMembers(WS, roster, "R1")).thenReturn(Arrays.asList(member("U2"), member("U3")));
         when(events.notifyLinkedAs(anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
+                anyString(), anyString(), anyString(), any())).thenReturn(true);
 
         Map<String, Object> res = service.notifyMembers(ACTOR, WS, "D1", request("project", null));
 
@@ -72,9 +72,9 @@ class RequirementDocNotifyTest {
         assertEquals(0, res.get("skipped"));
         assertEquals(2, res.get("total"), "操作者自己不在收件人里");
         verify(events).notifyLinkedAs(eq("U2"), eq(WS), anyString(), eq("doc_changed"),
-                eq("文档「接口文档」已发布"), anyString(), eq("doc"), eq("D1"), eq("R1"), any());
+                eq("文档「接口文档」已发布"), anyString(), eq("doc"), eq("D1"), eq("R1"));
         verify(events, never()).notifyLinkedAs(eq("U1"), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString(), any(), any());
+                anyString(), anyString(), anyString(), anyString(), any());
     }
 
     @Test
@@ -86,16 +86,16 @@ class RequirementDocNotifyTest {
         when(notes.countRecentDocNotify(eq("U2"), eq("doc"), eq("D1"), eq("doc_changed"), any()))
                 .thenReturn(1);
         when(events.notifyLinkedAs(anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
+                anyString(), anyString(), anyString(), any())).thenReturn(true);
 
         Map<String, Object> res = service.notifyMembers(ACTOR, WS, "D1", request("project", null));
 
         assertEquals(1, res.get("sent"));
         assertEquals(1, res.get("skipped"));
         verify(events, never()).notifyLinkedAs(eq("U2"), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString(), any(), any());
+                anyString(), anyString(), anyString(), anyString(), any());
         verify(events).notifyLinkedAs(eq("U3"), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString(), any(), any());
+                anyString(), anyString(), anyString(), anyString(), any());
     }
 
     @Test
@@ -105,9 +105,9 @@ class RequirementDocNotifyTest {
         when(members.selectByWorkspace(WS)).thenReturn(roster);
         when(access.filterVisibleMembers(WS, roster, "R1")).thenReturn(roster);
         when(events.notifyLinkedAs(eq("U2"), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any())).thenReturn(false);
+                anyString(), anyString(), anyString(), any())).thenReturn(false);
         when(events.notifyLinkedAs(eq("U3"), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
+                anyString(), anyString(), anyString(), any())).thenReturn(true);
 
         Map<String, Object> res = service.notifyMembers(ACTOR, WS, "D1", request("project", null));
 
@@ -122,16 +122,16 @@ class RequirementDocNotifyTest {
         when(docs.countVisibilityMember("D1", ACTOR)).thenReturn(1);
         when(docs.selectVisibilityMemberIds("D1")).thenReturn(Arrays.asList("U2", "U3"));
         when(events.notifyLinkedAs(anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
+                anyString(), anyString(), anyString(), any())).thenReturn(true);
 
         Map<String, Object> res = service.notifyMembers(ACTOR, WS, "D1",
                 request("users", Arrays.asList("U2", "U4")));
 
         assertEquals(1, res.get("total"), "名单外的人点开也看不到，必须被收掉");
         verify(events).notifyLinkedAs(eq("U2"), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), any(), any());
+                anyString(), anyString(), anyString(), any());
         verify(events, never()).notifyLinkedAs(eq("U4"), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString(), any(), any());
+                anyString(), anyString(), anyString(), anyString(), any());
     }
 
     @Test

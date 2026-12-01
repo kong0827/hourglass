@@ -2,7 +2,7 @@
 
 import { $, viewTitle } from "./dom.js";
 import { updateBrand } from "./filters.js";
-import { syncDocTitle } from "./notifications.js";
+import { handleGoLink, syncDocTitle } from "./notifications.js";
 import { loadPriorities } from "./priorities.js";
 import { rt } from "./state.js";
 import { handleDeepLink } from "./task-actions.js";
@@ -434,13 +434,15 @@ function viewFromHash(){
   var q = raw.indexOf("?");
   var name = q >= 0 ? raw.substring(0, q) : raw;
   var legacy = {trash:1, users:1, stats:1, completions:1, flow:1};
-  if(VIEWS[name] || legacy[name]) return name;
+  if(VIEWS[name] || legacy[name] || name === "go") return name;
   /* 无 hash 时固定落「我的工作」：登录首屏对所有角色一致 */
   return "mine";
 }
 var suppressHashSync = false;
 function syncViewHash(name){
   if(suppressHashSync) return;
+  /* #/go 是邮件/通知的统一入口：空间就绪并解析前不能被临时首屏改写成 #/mine */
+  if(String(window.location.hash || "").indexOf("#/go?") === 0) return;
   var h = "#/" + name;
   if(window.location.hash === h) return;
   /* 分支、工作项列、需求主状态工作页、版本详情与文档深链：保留查询参数，避免 showView 抹掉下钻位置；
@@ -460,6 +462,7 @@ function enterDemandRoute(){
 }
 window.addEventListener("popstate", function(){
   var n = viewFromHash();
+  if(n === "go"){ handleGoLink(); return; }
   if(n === "demands") demandRouteHash = String(window.location.hash || "");
   /* 后退时正在编辑需求且未保存：留在编辑页并问是否保存，避免静默丢正文 */
   var reqMod = viewModule("requirements");
@@ -513,6 +516,7 @@ window.addEventListener("popstate", function(){
   handleDeepLink();
 });
 window.addEventListener("hashchange", function(){
+  if(viewFromHash() === "go"){ handleGoLink(); return; }
   if(viewFromHash() === "release" && activeView === "release"){
     var relMod = viewModule("release");
     if(relMod && relMod.refreshFromHash) relMod.refreshFromHash();

@@ -40,18 +40,18 @@ public class AccountSecurityMailService {
     }
 
     public void passwordReset(AppUser user) {
-        enqueue(emailOf(user), PASSWORD_RESET_SUBJECT, PASSWORD_RESET_BODY);
+        enqueue(emailOf(user), PASSWORD_RESET_SUBJECT, PASSWORD_RESET_BODY + loginLink());
     }
 
     public void passwordChanged(AppUser user) {
-        enqueue(emailOf(user), PASSWORD_CHANGED_SUBJECT, PASSWORD_CHANGED_BODY);
+        enqueue(emailOf(user), PASSWORD_CHANGED_SUBJECT, PASSWORD_CHANGED_BODY + loginLink());
     }
 
     /** 旧邮箱提示"不是你改的"，新邮箱确认绑定成功；解除绑定时只通知旧邮箱 */
     public void emailChanged(String oldEmail, String newEmail) {
         String oldTo = Texts.trimToNull(oldEmail);
         String newTo = Texts.trimToNull(newEmail);
-        String body = String.format(EMAIL_CHANGED_BODY, newTo == null ? EMAIL_REMOVED_TEXT : newTo);
+        String body = String.format(EMAIL_CHANGED_BODY, newTo == null ? EMAIL_REMOVED_TEXT : newTo) + loginLink();
         if (oldTo != null && !oldTo.equalsIgnoreCase(newTo == null ? "" : newTo)) {
             enqueue(oldTo, EMAIL_CHANGED_SUBJECT, body);
         }

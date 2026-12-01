@@ -12,11 +12,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.UriUtils;
 
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Set;
+import java.nio.charset.StandardCharsets;
 
 /** 同一业务事件按个人偏好同时投递站内通知与邮件 outbox。 */
 @Service
@@ -31,13 +29,6 @@ public class NotificationEventService {
 
     /** @ 提及使用独立通知类型，便于「提及我」筛选与计数；个人偏好仍沿用评论开关。 */
     public static final String MENTION_TYPE = "task_mention";
-
-    /** 只有任务类事件能拼出可用的深链（需求/文档/分支的详情路由不同） */
-    private static final Set<String> TASK_LINK_EVENTS = Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(
-            UserNotificationPreferenceService.TASK_ASSIGNED,
-            UserNotificationPreferenceService.TASK_UPDATED,
-            UserNotificationPreferenceService.TASK_COMMENT,
-            UserNotificationPreferenceService.TASK_WATCH)));
 
     /** 站点根地址（含 context-path，如 https://host/hourglass/）；为空时邮件不附链接 */
     @Value("${app.mail.base-url:}")
@@ -100,10 +91,9 @@ public class NotificationEventService {
     }
 
     /**
-     * 投递非任务事件通知：refKind/refId 指向需求、文档、分支、版本等详情，通知中心可深链。
-     * 邮件仍不带链接（只有任务有统一深链格式）。
+     * 投递非任务事件通知：refKind/refId 指向需求、文档、分支、版本等详情，通知中心与邮件共用深链。
+     * @return false 表示投递过程出错；用于调用方决定是否撤回已写的去重记录。
      */
-    /** @return false 表示投递过程出错；用于调用方决定是否撤回已写的去重记录。 */
     public boolean notifyLinked(String recipientUserId, String workspaceId, String eventType,
                                 String title, String body, String refKind, String refId, String targetReqId) {
         return notifyLinked(recipientUserId, workspaceId, eventType, title, body,
@@ -265,9 +255,9 @@ public class NotificationEventService {
             }
         }
         if (allowMail && Boolean.TRUE.equals(preference.getEmail())) {
-            if (enqueueMail(recipientUserId, eventType,
+            if (enqueueMail(recipientUserId, workspaceId, eventType, notificationType,
                     mailTitle != null ? mailTitle : title,
-                    mailBody != null ? mailBody : body, refTaskId, mailSuffix)) {
+                    mailBody != null ? mailBody : body, refTaskId, refKind, refId, mailSuffix)) {
                 delivered = true;
             } else {
                 ok = false;
@@ -322,7 +312,8 @@ public class NotificationEventService {
         } catch (Exception e) {
             log.warn("系统站内通知写入失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
         }
-        enqueueMail(recipientUserId, eventType, title, body, referenceId, null);
+        enqueueMail(recipientUserId, workspaceId, eventType, eventType, title, body,
+                null, refKind, refId, null);
     }
 
     /**
@@ -342,15 +333,18 @@ public class NotificationEventService {
         }
     }
 
-    private boolean enqueueMail(String recipientUserId, String eventType,
-                                String title, String body, String referenceId, String mailSuffix) {
+    private boolean enqueueMail(String recipientUserId, String workspaceId, String eventType, String notificationType,
+                                String title, String body, String refTaskId, String refKind, String refId,
+                                String mailSuffix) {
         try {
             AppUser user = userMapper.selectById(recipientUserId);
             if (user != null) {
-                String text = withTaskLink(body, eventType, referenceId)
-                        + (mailSuffix == null ? "" : mailSuffix);
+                String kind = Texts.trimToNull(refTaskId) != null ? "task" : Texts.trimToNull(refKind);
+                String id = Texts.trimToNull(refTaskId) != null ? refTaskId : refId;
+                String suffix = mailSuffix != null ? mailSuffix : linkSuffix(workspaceId, kind, id, notificationType);
+                String text = (body == null ? "" : body) + suffix;
                 return mailDeliveryService.enqueue(user.getEmail(), title,
-                        text, eventType, referenceId);
+                        text, eventType, Texts.trimToNull(refTaskId) != null ? refTaskId : refId);
             }
         } catch (Exception e) {
             log.warn("事件邮件入队失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
@@ -358,32 +352,49 @@ public class NotificationEventService {
         return false;
     }
 
-    /** 邮件里直接给出任务深链；未配置 base-url 时保持纯文本，避免出现半截地址 */
-    private String withTaskLink(String body, String eventType, String referenceId) {
-        if (referenceId == null || !TASK_LINK_EVENTS.contains(eventType)) {
-            return body;
-        }
+    /** 邮件与站内通知共用稳定导航入口，由前端按对象类型解析并处理跨空间。 */
+    public String linkSuffix(String workspaceId, String kind, String id, String type) {
         String base = Texts.trimToNull(mailBaseUrl);
-        if (base == null) {
-            return body;
+        String safeKind = Texts.trimToNull(kind);
+        String safeId = Texts.trimToNull(id);
+        if (base == null || safeKind == null || (!"mywork".equals(safeKind) && safeId == null)) {
+            return "";
         }
         if (!base.endsWith("/")) {
             base = base + "/";
         }
-        return body + "\n\n打开任务：" + base + "#/board?task=" + referenceId;
+        StringBuilder url = new StringBuilder(base).append("#/go?kind=")
+                .append(UriUtils.encodeQueryParam(safeKind, StandardCharsets.UTF_8));
+        if (safeId != null) {
+            url.append("&id=").append(UriUtils.encodeQueryParam(safeId, StandardCharsets.UTF_8));
+        }
+        String safeWorkspace = Texts.trimToNull(workspaceId);
+        if (safeWorkspace != null) {
+            url.append("&ws=").append(UriUtils.encodeQueryParam(safeWorkspace, StandardCharsets.UTF_8));
+        }
+        String safeType = Texts.trimToNull(type);
+        if (safeType != null) {
+            url.append("&type=").append(UriUtils.encodeQueryParam(safeType, StandardCharsets.UTF_8));
+        }
+        return "\n\n" + linkLabel(safeKind) + "：" + url;
     }
 
-    /** 文档类事件的邮件深链（站内正文不显示）；未配置 base-url 或无文档 ID 时返回 null */
-    public String docLinkSuffix(String docId) {
-        String id = Texts.trimToNull(docId);
-        String base = Texts.trimToNull(mailBaseUrl);
-        if (id == null || base == null) {
-            return null;
-        }
-        if (!base.endsWith("/")) {
-            base = base + "/";
-        }
-        return "\n\n打开文档：" + base + "#/requirements?doc=" + id;
+    private static String linkLabel(String kind) {
+        if ("task".equals(kind)) return "打开工作项";
+        if ("demand".equals(kind)) return "打开需求";
+        if ("doc".equals(kind)) return "打开文档";
+        if ("version".equals(kind)) return "打开版本";
+        if ("case".equals(kind)) return "打开用例";
+        if ("test_plan".equals(kind)) return "打开测试计划";
+        if ("version_test_submission".equals(kind)) return "打开提测";
+        if ("release_plan".equals(kind)) return "打开发布计划";
+        if ("version_report".equals(kind)) return "打开发布说明";
+        if ("branch".equals(kind)) return "打开分支";
+        if ("project".equals(kind)) return "打开项目";
+        if ("workspace".equals(kind)) return "打开空间设置";
+        if ("member".equals(kind)) return "打开成员设置";
+        if ("mywork".equals(kind)) return "打开我的工作";
+        return "打开页面";
     }
 
     /** 投递结局：ok=过程无错（沿用旧布尔语义），delivered=确实写出至少一个渠道。 */

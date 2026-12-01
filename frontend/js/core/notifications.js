@@ -851,21 +851,28 @@ function openAlertCenterFromBubble(){
 }
 /* 非任务通知深链：kind 决定目标页面，模块按需加载，避免通知中心与各视图循环依赖 */
 function routeNotificationLink(kind, refId, type){
-  if(!kind || !refId) return false;
+  if(!kind || (kind !== "mywork" && !refId)) return false;
+  /* 部分类型要先读详情再落页面：序号变了说明已有更新的跳转，旧回调不再抢导航 */
+  var seq = goLinkSeq;
+  function stale(){ return seq !== goLinkSeq; }
   function go(view, open){
     Promise.all([import("./router.js"), import("./view-loader.js")]).then(function(mods){
+      if(stale()) return;
       var showView = mods[0].showView, loadView = mods[1].loadView;
       return showView(view).then(function(){
-        return loadView(view).then(function(m){ if(open) open(m); });
+        if(stale()) return;
+        return loadView(view).then(function(m){ if(!stale() && open) open(m); });
       });
     }).catch(function(){
       toast("无法打开通知关联内容，请手动前往对应页面", "warn");
     });
   }
+  if(kind === "task"){ go("board", function(){ openTaskById(refId); }); return true; }
   if(kind === "demand"){ go("demands", function(m){ m.openDemandDetailById(refId); }); return true; }
   if(kind === "case"){
     /* 通知只带用例 ID：先读用例换出所属项目，再落到用例抽屉的「评论」页签 */
     API.get("/api/test-cases/" + encodeURIComponent(refId)).then(function(c){
+      if(stale()) return;
       if(!c || !c.reqId){ toast("用例缺少所属项目，无法定位", "warn"); return; }
       return go("testcases", function(m){ m.openCaseInProject(c.reqId, c.id || refId, "comments"); });
     }).catch(function(ex){ toast(ex.message || "无法打开用例，请稍后重试", "warn"); });
@@ -873,20 +880,42 @@ function routeNotificationLink(kind, refId, type){
   }
   if(kind === "doc"){ go("requirements", function(m){ m.openReqDocAndJump(refId); }); return true; }
   if(kind === "branch"){ go("branches", function(m){ if(m.openBranchById) m.openBranchById(refId); }); return true; }
+  if(kind === "test_plan"){
+    /* 详情接口返回 {plan, passRate, assigneeStats}，所属项目在 plan 内层 */
+    API.get("/api/test-plans/" + encodeURIComponent(refId)).then(function(res){
+      if(stale()) return;
+      var plan = (res && res.plan) || res || {};
+      if(!plan.reqId){ toast("测试计划缺少所属项目，无法定位", "warn"); return; }
+      return go("testcases", function(m){ m.openPlanInProject(plan.reqId, plan.id || refId); });
+    }).catch(function(ex){ toast(ex.message || "无法打开测试计划，请稍后重试", "warn"); });
+    return true;
+  }
   if(kind === "version"){
     if(type === "version_deleted"){
       go("phase", function(){ toast("该版本已删除，可在版本列表中查看历史", "warn"); });
       return true;
     }
+    if(type === "version_report"){
+      import("../views/delivery.js").then(function(m){ if(!stale()) m.openDeliveryNote(refId); })
+        .catch(function(){ toast("无法打开发布说明，请稍后重试", "warn"); });
+      return true;
+    }
     go("phase", function(m){ if(m.showReleaseNote) m.showReleaseNote(refId); });
+    return true;
+  }
+  if(kind === "version_report"){
+    import("../views/delivery.js").then(function(m){ if(!stale()) m.openDeliveryNote(refId); })
+      .catch(function(){ toast("无法打开发布说明，请稍后重试", "warn"); });
     return true;
   }
   if(kind === "version_test_submission"){
     /* 通知只带提测单 ID：先读单换出所属版本与项目，再落版本「测试」页签 */
     API.get("/api/test-submissions/" + encodeURIComponent(refId)).then(function(s){
+      if(stale()) return;
       var vid = s && s.versionId;
       if(!vid){ toast("提测单缺少版本信息，无法定位", "warn"); return; }
       return import("../views/version.js").then(function(m){
+        if(stale()) return;
         m.openVersionDetail(s.reqId || "", vid, "test");
       });
     }).catch(function(ex){ toast(ex.message || "无法打开提测单，请稍后重试", "warn"); });
@@ -895,12 +924,14 @@ function routeNotificationLink(kind, refId, type){
   if(kind === "release_plan"){
     /* 通知只带计划 ID：先用准备汇总换出首个版本与项目，再落发布工作台 */
     API.get("/api/release-plans/" + encodeURIComponent(refId) + "/prep").then(function(rs){
+      if(stale()) return;
       var plan = (rs && rs.plan) || {};
       if(!plan.versionId){
         toast("该计划缺少版本关联，请到发布计划查看", "warn");
         return;
       }
       return import("../views/release.js").then(function(m){
+        if(stale()) return;
         m.openReleasePage({
           id: plan.versionId,
           reqId: plan.reqId || "",
@@ -918,8 +949,50 @@ function routeNotificationLink(kind, refId, type){
     return true;
   }
   if(kind === "workspace"){ go("settings"); return true; }
+  if(kind === "member"){ go("settings", function(m){ m.setSettingsTab("members"); }); return true; }
   if(kind === "mywork"){ go("mine"); return true; }
   return false;
+}
+
+var goLinkSeq = 0;
+function handleGoLink(){
+  var hash = String(window.location.hash || "");
+  if(hash.indexOf("#/go?") !== 0) return false;
+  var seq = ++goLinkSeq;
+  var params = null;
+  try{ params = new URLSearchParams(hash.substring(hash.indexOf("?") + 1)); }
+  catch(e){ params = null; }
+  var kind = params ? params.get("kind") || "" : "";
+  var id = params ? params.get("id") || "" : "";
+  var wsId = params ? params.get("ws") || "" : "";
+  var type = params ? params.get("type") || "" : "";
+  var known = ["task", "demand", "doc", "branch", "case", "test_plan", "version",
+    "version_report", "version_test_submission", "release_plan", "project", "workspace", "member", "mywork"];
+  function fallback(message){
+    if(seq !== goLinkSeq) return Promise.resolve(false);
+    if(message) toast(message, "warn");
+    try{ history.replaceState(null, "", "#/mine"); }catch(e){ /* 受限环境忽略 */ }
+    return import("./router.js").then(function(m){ return m.showView("mine"); });
+  }
+  if(!params || known.indexOf(kind) < 0 || (kind !== "mywork" && !id)){
+    return fallback("邮件链接已失效，请从消息中心重新打开");
+  }
+  if(!rt.currentWs) return fallback("尚未确定当前空间，请稍后重试");
+  if(wsId && wsId !== rt.currentWs.id){
+    var target = null;
+    for(var i = 0; i < rt.allWorkspaces.length; i++){
+      if(rt.allWorkspaces[i].id === wsId){ target = rt.allWorkspaces[i]; break; }
+    }
+    if(!target) return fallback("你已没有该空间的访问权限");
+    return askSwitchWorkspace(wsId, target.name, {
+      title: "打开其他空间的通知",
+      okText: "切换并打开",
+      linkTitle: "邮件中的关联内容"
+    }).then(function(ok){ return ok ? true : fallback("已取消打开"); });
+  }
+  try{ history.replaceState(null, "", "#/mine"); }catch(e){ /* 受限环境忽略 */ }
+  if(!routeNotificationLink(kind, id, type)) return fallback("暂时无法识别这条链接");
+  return Promise.resolve(true);
 }
 function openFromNotification(ds){
   var taskId = ds.apnTask || "";
@@ -992,4 +1065,4 @@ function openFromNotification(ds){
   $("unreadBubbleX").addEventListener("click", hideUnreadBubble);
 })();
 
-export { enterMessagesView, handleNoticeClick, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };
+export { enterMessagesView, handleGoLink, handleNoticeClick, invalidateNotifications, loadAlertPanel, loadUnread, notifyState, openFromNotification, renderAlertBar, renderAlertPanel, renderBellBadge, renderMessagesPage, routeNotificationLink, setNoticeFilter, syncDocTitle, updateBellTitle };

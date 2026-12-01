@@ -18,7 +18,7 @@ import { API } from "./core/api.js";
 import { $, offlineBadge } from "./core/dom.js";
 import { loadViews } from "./core/filters-ui.js";
 import "./core/fullscreen.js";
-import { loadUnread, routeNotificationLink } from "./core/notifications.js";
+import { handleGoLink, loadUnread, routeNotificationLink } from "./core/notifications.js";
 import { initSSE } from "./core/realtime.js";
 import { VIEWS, showView, viewFromHash } from "./core/router.js";
 import { handleDeepLink, hashParam, openTaskById } from "./core/task-actions.js";
@@ -71,7 +71,7 @@ function boot(){
   var deepNewTask = startView === "board" && hashParam("new") === "1";
   /* 工作页深链带 query：空 hash 才落默认视图，带参数时保留原 hash */
   var startHash = String(window.location.hash || "");
-  var keepHash = (startView === "branches" || startView === "workcolumn" || startView === "demands" || startView === "version" || startView === "record" || startView === "release" || startView === "requirements" || startView === "dochistory" || startView === "phase" || startView === "plan-wizard")
+  var keepHash = (startView === "go" || startView === "branches" || startView === "workcolumn" || startView === "demands" || startView === "version" || startView === "record" || startView === "release" || startView === "requirements" || startView === "dochistory" || startView === "phase" || startView === "plan-wizard")
     && startHash.indexOf("#/" + startView + "?") === 0;
   if(!keepHash){
     try{ history.replaceState(null, "", "#/" + startView); }
@@ -113,10 +113,11 @@ function boot(){
 }
 
 function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
+  var bootView = startView === "go" ? "mine" : startView;
   /* 上传口径与回收站保留天数由部署配置决定：先拉一次，静态模板里的占位随后统一改写 */
   loadAppLimits();
-  initNavTelemetry(startView);
-  showView(startView);
+  initNavTelemetry(bootView);
+  showView(bootView);
   showBoardSkeleton();
   initAssistant();
   initAiActions();
@@ -160,7 +161,9 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   if(window.requestIdleCallback) window.requestIdleCallback(warmBranches, {timeout:2500});
   else setTimeout(warmBranches, 1200);
   loadViews();
-  loadMe(meUser);
+  loadMe(meUser).then(function(){
+    if(startView === "go") handleGoLink();
+  });
   initSSE();
   /* R-1：未读角标。SSE 之外再兜一层低频轮询；后台也拉，保证标签页标题计数实时 */
   loadUnread(true);
