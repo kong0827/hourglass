@@ -421,6 +421,13 @@ try{
   });
 
   await section("[G] Markdown 纯编辑：轻量大纲与保存保留选区", async () => {
+    /* 回归守卫：干净状态（无未保存修改）打开也要立即渲染预览与大纲 */
+    await evaluate(`localStorage.setItem("ds.reqMdMode", "split"); true`);
+    await openEditor(created.md);
+    await waitFor(`document.getElementById("reqDocMdPreview").textContent.indexOf("渲染缓存正文") !== -1`, "干净状态打开即渲染预览", 10000);
+    assert(true, "无未保存修改时打开 Markdown：分屏预览直接渲染");
+    await waitFor(`document.getElementById("reqDocTocBody").querySelectorAll('[data-toc-go]').length >= 2`, "干净状态打开即生成大纲", 5000);
+    assert(true, "无未保存修改时打开 Markdown：大纲直接生成");
     await evaluate(`localStorage.setItem("ds.reqMdMode", "edit"); true`);
     await openEditor(created.md);
     const previewBefore = await evaluate(`document.getElementById("reqDocMdPreview").innerHTML`);

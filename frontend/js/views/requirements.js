@@ -7060,10 +7060,11 @@ function rebuildMarkdownEditToc(src){
 }
 function renderMarkdownPreview(){
   var box = $("reqDocMdPreview");
-  if(!box || !isReqDocEditing()) return;
+  /* 只要编辑页打开就要渲染：isReqDocEditing 只代表有未保存修改，首屏打开时正文也得先画出来 */
+  if(!box || !isReqDocEditorOpen()) return;
   var seq = ++mdPreviewSeq;
   loadMarkdownLib().then(function(){
-    if(seq !== mdPreviewSeq || !isReqDocEditing()) return;
+    if(seq !== mdPreviewSeq || !isReqDocEditorOpen()) return;
     var canvas = $("reqDocMdCanvas");
     var src = canvas ? canvas.value : "";
     /* 纯编辑模式不渲染隐藏预览，只用词法令牌更新右侧大纲 */
@@ -7083,7 +7084,7 @@ function renderMarkdownPreview(){
     decorateCodeBlocks(box);
     rebuildToc();
   }).catch(function(ex){
-    if(seq !== mdPreviewSeq || !isReqDocEditing()) return;
+    if(seq !== mdPreviewSeq || !isReqDocEditorOpen()) return;
     box.innerHTML = '<div class="rt-empty">' + esc(ex.message || "Markdown 预览加载失败") + '</div>';
   });
 }
@@ -7095,7 +7096,7 @@ function scheduleMdPreview(){
   /* 让已开始的异步渲染失效，避免旧结果覆盖新输入 */
   mdPreviewSeq++;
   if(mdRenderTimer) clearTimeout(mdRenderTimer);
-  if(!isReqDocEditing()) return;
+  if(!isReqDocEditorOpen()) return;
   mdRenderTimer = setTimeout(function(){ mdRenderTimer = null; renderMarkdownPreview(); }, 300);
 }
 function setMdMode(mode, skipRender){
@@ -7110,7 +7111,7 @@ function setMdMode(mode, skipRender){
     btns[i].setAttribute("aria-pressed", btns[i].dataset.mdMode === mdMode ? "true" : "false");
   }
   try{ localStorage.setItem("ds.reqMdMode", mdMode); }catch(e){ /* 隐私模式忽略 */ }
-  if(!skipRender && isReqDocEditing()) renderMarkdownPreview();
+  if(!skipRender && isReqDocEditorOpen()) renderMarkdownPreview();
   setTimeout(refreshTocActive, 30);
 }
 function setDocFormatUI(format){
