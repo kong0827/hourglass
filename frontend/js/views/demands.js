@@ -27,6 +27,7 @@ import { STAGE_META } from "../lib/stage-hours.js";
 import { triggerDownload } from "../lib/download.js";
 import { registerHelp, caliberMarkHTML, initCaliberHelp } from "../lib/caliber-help.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
+import { defaultDraftOwnerOptions, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, readDraftOwner } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
 
 var demandReq = $("demandReq"), demandsMeta = $("demandsMeta"), demandBody = $("demandBody"),
@@ -5908,6 +5909,8 @@ function openDemandWatchPop(anchor, layer, id){
   }).catch(function(ex){ toast(ex.message || "提醒人加载失败", "bad"); });
 }
 var demandAiDrafts = [];
+/* 丢弃上一轮迟到的处理人候选，避免跨项目串人 */
+var demandAiOwnerSeq = 0;
 var demandAiCtx = null;
 var demandAiBusy = false;
 /* 需求详情里的 AI 一键拆分：只出草稿，勾选确认后才创建；创建口径与手动「新建工作项」一致 */
@@ -5947,10 +5950,12 @@ function renderDemandAiSplit(res){
   var msg = "「" + (res.demandTitle || d.title || "") + "」描述与验收共 " + (res.demandChars || 0)
     + " 字，AI 拆出 " + demandAiDrafts.length + " 条"
     + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
-    + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，标题和优先级可直接改"
+    + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，标题、优先级和处理人可直接改（处理人默认是你）"
     + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
   if(res.summary) msg += " " + res.summary;
   $("dlgDemandAiSplitMsg").textContent = msg;
+  var seedOpts = defaultDraftOwnerOptions();
+  var meId = seedOpts.length ? seedOpts[0].id : "";
   $("demandAiSplitList").innerHTML = demandAiDrafts.map(function(t, i){
     var p = String(t.priority || "P2").toUpperCase();
     var opts = PRIORITIES.map(function(x){
@@ -5964,6 +5969,8 @@ function renderDemandAiSplit(res){
       +   (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '')
       +   '<div class="ai-meta">'
       +     '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>'
+      +     '<select class="ai-owner" data-owner="' + i + '" aria-label="处理人" title="处理人，默认是你；创建后仍可在详情里修改">'
+      +       draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>'
       +     (t.duplicate ? '<span class="ai-tag p1" title="' + esc(t.duplicateOf || "") + '">已有同名</span>' : '')
       +     (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '')
       +     (t.reason ? '<span class="ai-reason">' + esc(t.reason) + '</span>' : '')
@@ -5972,6 +5979,11 @@ function renderDemandAiSplit(res){
       + '</div>';
   }).join("");
   $("demandAiSplitUsage").textContent = aiUsageText(res.usage);
+  var seq = ++demandAiOwnerSeq;
+  loadDraftOwnerOptions(d.reqId).then(function(opts){
+    if(seq !== demandAiOwnerSeq || !opts || !opts.length) return;
+    fillDraftOwnerSelects($("demandAiSplitList"), opts);
+  });
 }
 function applyDemandAiSplit(){
   var ctx = demandAiCtx;
@@ -5987,10 +5999,13 @@ function applyDemandAiSplit(){
     var title = (titleEl ? titleEl.value : src.title || "").trim();
     if(!title) continue;
     var priEl = nodes[i].querySelector("[data-pri]");
+    var owner = readDraftOwner(nodes[i]);
     picked.push({
       title: title,
       description: src.description || "",
       priority: priEl ? priEl.value : (src.priority || "P2"),
+      owner: owner.owner || null,
+      ownerUserId: owner.ownerUserId || null,
       dependsOnIndex: src.dependsOnIndex == null ? -1 : src.dependsOnIndex,
       draftIndex: src.draftIndex == null ? idx : src.draftIndex
     });

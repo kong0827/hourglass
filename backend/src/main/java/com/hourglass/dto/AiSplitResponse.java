@@ -2,6 +2,7 @@ package com.hourglass.dto;
 
 import lombok.Data;
 
+import javax.validation.constraints.Size;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -38,6 +39,12 @@ public class AiSplitResponse {
         private Integer draftIndex;
         /** 模型给出的拆分理由，界面上折叠展示，方便判断拆得对不对 */
         private String reason;
+        /** 确认弹窗里改过的处理人显示名；为空则由服务端按当前账号兜底 */
+        @Size(max = 32, message = "处理人不能超过 32 字")
+        private String owner;
+        /** 处理人账号ID；与 owner 同时提交，创建时以账号为准补齐显示名 */
+        @Size(max = 32, message = "处理人账号ID不合法")
+        private String ownerUserId;
         /** 需求下已有同名工作项：默认不勾选，避免重复创建 */
         private boolean duplicate;
         /** 命中的已有工作项标题（仅 duplicate=true 时有值） */

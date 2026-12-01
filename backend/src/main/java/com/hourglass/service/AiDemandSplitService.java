@@ -206,6 +206,10 @@ public class AiDemandSplitService {
                 req.setTitle(title);
                 req.setDescription(trim(d.getDescription(), 200));
                 req.setPriority(AiReqDocService.normalizePriority(d.getPriority()));
+                String owner = trim(d.getOwner(), 32);
+                req.setOwner(owner.isEmpty() ? null : owner);
+                String ownerUserId = trim(d.getOwnerUserId(), 32);
+                req.setOwnerUserId(ownerUserId.isEmpty() ? null : ownerUserId);
                 req.setBoardColumn("backlog");
                 req.setReqId(demand.getReqId());
                 req.setDemandId(demandId);

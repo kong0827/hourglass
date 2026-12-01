@@ -2,9 +2,10 @@
    公司与岗位只是展示属性，不参与鉴权与候选口径；复用 UI.openPop 定位与移动端底部浮层。 */
 import { UI, esc } from "../core/ui.js";
 import { icon } from "../core/icons.js";
+import { rt } from "../core/state.js";
 import { avatarHTML } from "./format.js";
 import { companyColor, companyNameOf } from "./company.js";
-import { effectiveMemberRole, memberRoleTitles } from "./member-labels.js";
+import { effectiveMemberRole, memberRoleTitles, loadProjectMembers } from "./member-labels.js";
 
 var SHEET_QUERY = "(max-width:700px)";
 function isSheetMode(){ return window.matchMedia(SHEET_QUERY).matches; }
@@ -220,5 +221,57 @@ export function openPeoplePicker(cfg){
       render(); reposition();
     },
     close: function(){ if(UI.popOpen(el)) UI.closeAllPops(); }
+  };
+}
+/* ---------- AI 草稿确认弹窗的处理人候选 ----------
+   候选口径与任务抽屉一致：项目花名册剔除只读成员，空间级草稿退回空间成员；当前账号始终在首位。
+   这里只负责选择与回填，创建时仍由服务端校验账号并兜底默认负责人。 */
+export function defaultDraftOwnerOptions(){
+  var me = rt.currentUser;
+  if(!me || !me.id) return [];
+  return [{ id: me.id, name: me.displayName || me.username || me.id, sub: "我" }];
+}
+export function loadDraftOwnerOptions(reqId){
+  var ws = rt.currentWs, out = defaultDraftOwnerOptions(), seen = Object.create(null);
+  if(out[0]) seen[out[0].id] = true;
+  if(!ws || ws.type !== "shared") return Promise.resolve(out);
+  var members = reqId
+    ? loadProjectMembers(ws.id, reqId).then(function(data){ return (data && data.members) || []; })
+    : Promise.resolve(rt.wsMembersCache || []);
+  return members.then(function(list){
+    (list || []).forEach(function(m){
+      if(!m || m.role === "viewer" || m.access === "none") return;
+      var o = memberToOption(m);
+      if(!o.id || seen[o.id]) return;
+      seen[o.id] = true;
+      out.push({ id: o.id, name: o.name, sub: optionSubText(o) });
+    });
+    return out;
+  }).catch(function(){ return out; });
+}
+export function draftOwnerOptionsHTML(options, selectedId){
+  var list = options || [];
+  if(!list.length) return '<option value="">未指派</option>';
+  var sel = selectedId == null ? "" : String(selectedId);
+  return list.map(function(o){
+    return '<option value="' + esc(o.id) + '" data-name="' + esc(o.name) + '" title="' + esc(o.name + (o.sub ? " · " + o.sub : "")) + '"'
+      + (String(o.id) === sel ? " selected" : "") + '>' + esc(o.name) + '</option>';
+  }).join("");
+}
+/* 候选择异步就绪后原地补全：保留用户已选的成员，找不到时回落到第一位 */
+export function fillDraftOwnerSelects(root, options){
+  if(!root) return;
+  root.querySelectorAll("select[data-owner]").forEach(function(sel){
+    var cur = sel.value;
+    sel.innerHTML = draftOwnerOptionsHTML(options, cur || (options && options[0] && options[0].id));
+  });
+}
+export function readDraftOwner(item){
+  var sel = item && item.querySelector("select[data-owner]");
+  if(!sel) return { owner: "", ownerUserId: "" };
+  var opt = sel.options[sel.selectedIndex];
+  return {
+    owner: opt ? (opt.dataset.name || opt.textContent || "") : "",
+    ownerUserId: sel.value || ""
   };
 }

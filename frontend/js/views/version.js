@@ -2817,7 +2817,7 @@ function openAddItems(){
           + esc(d.title) + '（' + (n ? "已挂 " + n + " 项" : "未拆解") + '）</option>';
       }).join("") + '</select>'
       + '<span class="hint">只列出本版本内尚未完成的需求；拆解后草稿要在需求详情里勾选才会创建。</span></div>'
-      + '<p class="vd-add-note">拆解会打开需求详情并自动生成草稿：标题、优先级、依赖可逐条改，可逐条勾选创建。</p>';
+      + '<p class="vd-add-note">拆解会打开需求详情并自动生成草稿：标题、优先级、处理人、依赖可逐条改，可逐条勾选创建。</p>';
   }
   function pane2HTML(){
     return '<div class="vd-add-prefill"><b>将新建到</b>'

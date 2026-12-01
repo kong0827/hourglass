@@ -211,6 +211,10 @@
 /* AI 用例草稿：优先级/模块就地改，步骤折叠起来核对，避免长列表把弹窗撑爆 */
 .ai-item .ai-case-pri,.ai-item .ai-pri{height:24px;padding:0 4px;font-size:12px;border-radius:var(--r-xs);
   border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;}
+/* AI 拆分草稿：处理人就地下拉，长名单截断显示，悬停看完整公司·岗位 */
+.ai-item .ai-owner{height:24px;max-width:140px;padding:0 4px;font-size:12px;border-radius:var(--r-xs);
+  border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;
+  text-overflow:ellipsis;}
 .ai-item .ai-case-module{height:24px;width:112px;padding:0 6px;font-size:12px;border-radius:var(--r-xs);
   border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;}
 .ai-case-steps{margin-top:2px;font-size:12px;color:var(--text-2);}

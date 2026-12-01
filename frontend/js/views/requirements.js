@@ -21,7 +21,7 @@ import { apply as aiApplyCapabilities, menuHtml as aiMenuHtml, ready as aiCapsRe
 import * as activityUI from "../core/activity-ui.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
 import { DOC_TYPES, PRIORITIES, assocLinkHTML, avatarHTML, colName, docTypeName, fmtTs, pad2, priName, taskDescText, taskPublicationHTML, typeBadgeHTML } from "../lib/format.js";
-import { memberToOption, optionSubText } from "../lib/people-picker.js";
+import { defaultDraftOwnerOptions, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, optionSubText, readDraftOwner } from "../lib/people-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import * as textDiff from "../lib/text-diff.js";
 import { loadReqs, render } from "./board.js";
@@ -5956,6 +5956,8 @@ function continueReqDocRoute(){
   if(to) window.dispatchEvent(new CustomEvent("ds:route-go", { detail: { view: to } }));
 }
 var aiSplitDrafts = [];
+/* 连续打开不同项目的拆分弹窗时，丢弃上一轮迟到的处理人候选，避免把 A 项目成员填进 B 项目 */
+var aiSplitOwnerSeq = 0;
 var aiBusy = false;
 /* 本轮草稿的归属文档：编辑页和阅读页共用同一个确认弹窗，创建时以它为准而非当前编辑器 */
 var aiSplitCtx = null;
@@ -6033,8 +6035,10 @@ function renderAiSplit(d){
   var hasDep = aiSplitDrafts.some(function(t){ return t.dependsOnIndex >= 0; });
   $("dlgAiSplitMsg").textContent = "「" + (d.reqDocTitle || "") + "」正文 " + (d.docChars || 0)
     + " 字，AI 拆出 " + aiSplitDrafts.length + " 条。勾选的会创建到"
-    + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本文档，标题和优先级可直接改"
+    + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本文档，标题、优先级和处理人可直接改（处理人默认是你）"
     + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
+  var seedOpts = defaultDraftOwnerOptions();
+  var meId = seedOpts.length ? seedOpts[0].id : "";
   $("aiSplitList").innerHTML = aiSplitDrafts.map(function(t, i){
     var p = String(t.priority || "P2").toUpperCase();
     var opts = PRIORITIES.map(function(x){
@@ -6047,6 +6051,8 @@ function renderAiSplit(d){
         (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '') +
         '<div class="ai-meta">' +
           '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>' +
+          '<select class="ai-owner" data-owner="' + i + '" aria-label="处理人" title="处理人，默认是你；创建后仍可在详情里修改">'
+            + draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>' +
           (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '') +
           (t.reason ? '<span class="ai-reason">' + esc(t.reason) + '</span>' : '') +
         '</div>' +
@@ -6054,6 +6060,11 @@ function renderAiSplit(d){
     '</div>';
   }).join("");
   $("aiSplitUsage").textContent = aiUsageText(d.usage);
+  var seq = ++aiSplitOwnerSeq;
+  loadDraftOwnerOptions(ctx.reqId).then(function(opts){
+    if(seq !== aiSplitOwnerSeq || !opts || !opts.length) return;
+    fillDraftOwnerSelects($("aiSplitList"), opts);
+  });
 }
 function applyAiSplit(){
   var ctx = aiSplitCtx;
@@ -6069,10 +6080,13 @@ function applyAiSplit(){
     var title = (titleEl ? titleEl.value : src.title || "").trim();
     if(!title) continue;
     var priEl = nodes[i].querySelector("[data-pri]");
+    var owner = readDraftOwner(nodes[i]);
     picked.push({
       title: title,
       description: src.description || "",
       priority: priEl ? priEl.value : (src.priority || "P2"),
+      owner: owner.owner || null,
+      ownerUserId: owner.ownerUserId || null,
       dependsOnIndex: src.dependsOnIndex == null ? -1 : src.dependsOnIndex,
       draftIndex: idx
     });
