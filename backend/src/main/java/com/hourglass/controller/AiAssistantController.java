@@ -12,6 +12,13 @@ import com.hourglass.dto.AiAssistantPlanConfirmResponse;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.entity.Workspace;
+import com.hourglass.dto.AiAssistantPlanStep;
+import com.hourglass.dto.AiAssistantPlanStepEdit;
+import com.hourglass.entity.AiAgentGrant;
+import com.hourglass.entity.AiAgentPolicy;
+import com.hourglass.entity.AiAgentTrigger;
+import com.hourglass.service.AiAgentGovernanceService;
+import com.hourglass.service.AiAgentTriggerService;
 import com.hourglass.service.AiAssistantService;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.AuditService;
@@ -32,6 +39,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -65,13 +73,18 @@ public class AiAssistantController {
     private final WorkspaceService workspaceService;
     private final AuditService audit;
     private final AiUsageService usageService;
+    private final AiAgentGovernanceService governance;
+    private final AiAgentTriggerService triggers;
 
     public AiAssistantController(AiAssistantService assistantService, WorkspaceService workspaceService,
-                                 AuditService audit, AiUsageService usageService) {
+                                 AuditService audit, AiUsageService usageService,
+                                 AiAgentGovernanceService governance, AiAgentTriggerService triggers) {
         this.assistantService = assistantService;
         this.workspaceService = workspaceService;
         this.audit = audit;
         this.usageService = usageService;
+        this.governance = governance;
+        this.triggers = triggers;
     }
 
     @GetMapping("/api/ai/assistant/bootstrap")
@@ -86,21 +99,14 @@ public class AiAssistantController {
                                                @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        long started = System.currentTimeMillis();
-        try {
-            AiAssistantResponse res = assistantService.chat(userId, ws.getId(), ws.getName(), req);
-            fillProvenance(res);
-            usageService.record(ws.getId(), usageIntent(res), res.getUsage(), true, elapsed(started));
-            return ApiResult.ok(res);
-        } catch (RuntimeException e) {
-            usageService.record(ws.getId(), "error", null, false, elapsed(started));
-            throw e;
-        }
+        AiAssistantResponse res = assistantService.chat(userId, ws.getId(), ws.getName(), req);
+        fillProvenance(res);
+        return ApiResult.ok(res);
     }
 
     /**
      * 流式回答：先发 open，正文边生成边发 delta，完整结构化结果最后以 final 一次下发。
-     * 前端拿不到流（旧版本/代理缓冲/网络异常）时会回退到普通 /chat。
+     * 服务端错误通过 error 帧返回，由客户端决定是否重试。
      */
     @PostMapping("/api/ai/assistant/chat/stream")
     public SseEmitter chatStream(@Valid @RequestBody final AiAssistantRequest req,
@@ -112,7 +118,6 @@ public class AiAssistantController {
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache, no-transform");
         final SseEmitter emitter = new SseEmitter(streamTimeoutMs);
-        final long started = System.currentTimeMillis();
         final long[] lastSentAt = { 0L };
         final String[] lastText = { "" };
         STREAM_POOL.execute(new Runnable() {
@@ -135,8 +140,8 @@ public class AiAssistantController {
                                         emitter.send(SseEmitter.event().name("delta")
                                                 .data(Collections.singletonMap("text", text),
                                                         MediaType.APPLICATION_JSON));
-                                    } catch (Exception e) {
-                                        throw new StreamClosedException(e);
+                                    } catch (Exception ignored) {
+                                        /* 客户端断开不终止模型调用，完成后仍记录用量 */
                                     }
                                 }
                             });
@@ -148,11 +153,9 @@ public class AiAssistantController {
                         /* 客户端已断开：回答算完成，仍然记用量 */
                     }
                     emitter.complete();
-                    usageService.record(ws.getId(), usageIntent(res), res.getUsage(), true, elapsed(started));
                 } catch (StreamClosedException e) {
                     emitter.completeWithError(e.getCause());
                 } catch (Throwable e) {
-                    usageService.record(ws.getId(), "error", null, false, elapsed(started));
                     try {
                         Map<String, Object> err = new LinkedHashMap<String, Object>();
                         err.put("code", e instanceof AppException ? ((AppException) e).getCode() : 500);
@@ -222,6 +225,137 @@ public class AiAssistantController {
         audit.recordCurrent(ws.getId(), "ai_assistant_plan_exec", "ai_assistant_plan", req.getRequestId(), null,
                 !out.isFailed(), "AI 助手执行计划：" + out.getSummary(), request);
         return ApiResult.ok(out);
+    }
+
+    @GetMapping("/api/ai/assistant/plans/{id}")
+    public ApiResult<AiAssistantPlanConfirmResponse> planStatus(@org.springframework.web.bind.annotation.PathVariable String id,
+                                                                @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.planStatus(userId, ws.getId(), id));
+    }
+
+    @PostMapping("/api/ai/assistant/plans/{id}/cancel")
+    public ApiResult<AiAssistantPlanConfirmResponse> cancelPlan(@org.springframework.web.bind.annotation.PathVariable String id,
+                                                                @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        assistantService.cancelPlan(userId, ws.getId(), id);
+        return ApiResult.ok(assistantService.planStatus(userId, ws.getId(), id));
+    }
+
+    @PostMapping("/api/ai/assistant/plans/{id}/queue")
+    public ApiResult<AiAssistantPlanConfirmResponse> queuePlan(@org.springframework.web.bind.annotation.PathVariable String id,
+                                                               @Valid @RequestBody AiAssistantPlanConfirmRequest req,
+                                                               @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        req.setRequestId(id);
+        return ApiResult.ok(assistantService.queuePlan(userId, ws.getId(), req));
+    }
+
+    @PostMapping("/api/ai/assistant/plans/{id}/revise")
+    public ApiResult<AiAssistantResponse> revisePlan(@org.springframework.web.bind.annotation.PathVariable String id,
+                                                     @RequestBody Map<String, String> body,
+                                                     @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiAssistantResponse res = assistantService.revisePlan(userId, ws.getId(), id, body.get("feedback"));
+        fillProvenance(res);
+        return ApiResult.ok(res);
+    }
+
+    @PostMapping("/api/ai/assistant/plans/{id}/stream")
+    public SseEmitter planStream(@org.springframework.web.bind.annotation.PathVariable String id,
+                                 @Valid @RequestBody AiAssistantPlanConfirmRequest req,
+                                 @RequestParam(required = false) String workspace,
+                                 HttpServletResponse response) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        req.setRequestId(id);
+        response.setHeader("X-Accel-Buffering", "no");
+        response.setHeader("Cache-Control", "no-cache, no-transform");
+        final SseEmitter emitter = new SseEmitter(streamTimeoutMs);
+        STREAM_POOL.execute(() -> {
+            try {
+                emitter.send(SseEmitter.event().name("open").data("ok"));
+                AiAssistantPlanConfirmResponse out = assistantService.confirmPlan(userId, ws.getId(), req, row -> {
+                    try {
+                        emitter.send(SseEmitter.event().name("step").data(row, MediaType.APPLICATION_JSON));
+                    } catch (Exception e) {
+                        throw new StreamClosedException(e);
+                    }
+                });
+                emitter.send(SseEmitter.event().name("final").data(out, MediaType.APPLICATION_JSON));
+                emitter.complete();
+            } catch (Throwable e) {
+                try {
+                    Map<String, Object> err = new LinkedHashMap<String, Object>();
+                    err.put("message", e instanceof AppException ? e.getMessage() : "计划执行失败");
+                    emitter.send(SseEmitter.event().name("error").data(err, MediaType.APPLICATION_JSON));
+                } catch (Exception ignored) { }
+                emitter.complete();
+            }
+        });
+        return emitter;
+    }
+
+    @GetMapping("/api/ai/assistant/governance")
+    public ApiResult<Map<String, Object>> governance(@RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(governance.view(userId, ws.getId()));
+    }
+
+    @PostMapping("/api/ai/assistant/governance/policy")
+    public ApiResult<AiAgentPolicy> policy(@RequestBody Map<String, Object> body,
+                                           @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(governance.savePolicy(userId, ws.getId(), Boolean.TRUE.equals(body.get("killSwitch")),
+                ((Number) body.getOrDefault("dailyCallBudget", 100)).intValue(),
+                ((Number) body.getOrDefault("dailyTokenBudget", 200000)).intValue()));
+    }
+
+    @PostMapping("/api/ai/assistant/governance/grants")
+    public ApiResult<AiAgentGrant> grant(@RequestBody AiAgentGrant body,
+                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(governance.saveGrant(userId, ws.getId(), body.getAction(), body.getProjectId(), body.getMode()));
+    }
+
+    @PostMapping("/api/ai/assistant/governance/preferences")
+    public ApiResult<Void> preference(@RequestBody Map<String, String> body,
+                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        governance.savePreference(userId, ws.getId(), body.get("key"), body.get("value"));
+        return ApiResult.ok(null);
+    }
+
+    @GetMapping("/api/ai/assistant/triggers")
+    public ApiResult<List<AiAgentTrigger>> triggers(@RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(triggers.list(userId, ws.getId()));
+    }
+
+    @PostMapping("/api/ai/assistant/triggers")
+    public ApiResult<AiAgentTrigger> saveTrigger(@Valid @RequestBody AiAgentTrigger body,
+                                                 @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(triggers.save(userId, ws.getId(), body));
+    }
+
+    @PostMapping("/api/ai/assistant/triggers/{id}/delete")
+    public ApiResult<Void> deleteTrigger(@org.springframework.web.bind.annotation.PathVariable String id,
+                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        triggers.delete(userId, ws.getId(), id);
+        return ApiResult.ok(null);
     }
 
     /** 查询结果由工具层标注；其余路径在这里补上「数据是什么时候的、从哪来的」 */

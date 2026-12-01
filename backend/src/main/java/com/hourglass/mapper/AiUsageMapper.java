@@ -58,4 +58,10 @@ public interface AiUsageMapper {
     int callsOn(@Param("workspaceId") String workspaceId,
                 @Param("day") LocalDate day,
                 @Param("intent") String intent);
+
+    @Select("SELECT COALESCE(SUM(calls), 0) FROM ai_usage_daily WHERE workspace_id = #{workspaceId} AND day = #{day}")
+    int allCallsOn(@Param("workspaceId") String workspaceId, @Param("day") LocalDate day);
+
+    @Select("SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) FROM ai_usage_daily WHERE workspace_id = #{workspaceId} AND day = #{day}")
+    long tokensOn(@Param("workspaceId") String workspaceId, @Param("day") LocalDate day);
 }

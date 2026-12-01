@@ -5,18 +5,21 @@ import lombok.Data;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 助手整理出的待确认草稿；按 {@link #action} 区分动作，字段由服务端校验后才可确认执行。
  *
  * <p>动作：create_task（建工作项）/ create_demand（提需求）/ demand_action（需求状态流转）/
- * move_task（工作项列流转）。带 «展示» 注释的字段由服务端解析后回填，仅供卡片显示，
+ * move_task（工作项列流转）/ update_task（更新工作项）/ update_demand（更新需求）/
+ * add_subtask（新增子任务）/ add_dependency（新增依赖）/ add_comment（评论并@）/ log_time（补记工时）。
+ * 带 «展示» 注释的字段由服务端解析后回填，仅供卡片显示，
  * 确认时不接受客户端回传；选项列表 likewise 只来自服务端已校验的可见集合。
  */
 @Data
 public class AiAssistantDraft {
 
-    /** create_task | create_demand | demand_action | move_task */
+    /** create_task | create_demand | demand_action | move_task | update_task | update_demand | add_subtask | add_dependency | add_comment | log_time | query */
     private String action;
 
     /* ---- 创建类共用 ---- */
@@ -54,14 +57,43 @@ public class AiAssistantDraft {
 
     /* ---- move_task ---- */
     private String taskId;
+    private String taskQuery;
     private String targetColumn;
     private String reason;
+
+    /* ---- query / update_task ---- */
+    private String queryTool;
+    private AiAssistantContext context;
+    private Map<String, String> queryArgs = new java.util.LinkedHashMap<String, String>();
+    private String ownerUserId;
+    private String ownerName;
+    private List<AiAssistantOption> ownerOptions = new ArrayList<AiAssistantOption>();
+
+    /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
+    private String demandQuery;
+    private String dependsOnTaskId;
+    private String dependsOnTaskTitle;
+    private String dependsOnTaskQuery;
+    private String dependencyType;
+    private Integer lagDays;
+    private String commentTargetType;
+    private String content;
+    private List<String> mentionUserIds = new ArrayList<String>();
+    private List<String> mentionNames = new ArrayList<String>();
+    private List<AiAssistantOption> mentionOptions = new ArrayList<AiAssistantOption>();
+    private LocalDate timeDate;
+    private Integer minutes;
+    private String forUserId;
+    private String forUserName;
+    private String timeNote;
 
     /* ---- 计划内依赖：只能引用更早步骤，确认时用前序结果注入 ---- */
     /** create_task 拆分自 / demand_action 目标：前序步骤新建的需求序号 */
     private Integer demandIdFromStep;
-    /** move_task 目标：前序步骤新建的工作项序号 */
+    /** move_task / update_task / add_subtask / add_dependency / add_comment / log_time 目标：前序步骤新建的工作项序号 */
     private Integer taskIdFromStep;
+    /** add_dependency 前驱：前序步骤新建的工作项序号 */
+    private Integer dependsOnTaskIdFromStep;
     /** create_task / create_demand 所属项目：前序步骤新建需求所在项目的序号 */
     private Integer reqIdFromStep;
 
@@ -75,6 +107,7 @@ public class AiAssistantDraft {
     private String targetStatusName;
     private String actionName;
     private String taskTitle;
+    private String dependsOnTaskTitleDisplay;
     /** create_demand 绑定目标的展示标题：服务端解析后回填，不回传 */
     private String bindTaskTitle;
     private String currentColumn;

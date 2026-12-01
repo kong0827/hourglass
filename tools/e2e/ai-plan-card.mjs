@@ -5,7 +5,10 @@
      C 部分失败：逐行状态、失败原因、重试按钮；
      D 重试只执行未完成步骤，全部完成后按钮收口；
      G 目标补选：未定需求 / 工作项 / 项目行内选择后随确认提交，预选项目不丢；
-     E 计划过期（404）：提示重新描述并清空卡片。
+     E 计划过期（404）：提示重新描述并清空卡片；
+     Q/R 五类日常动作（更新需求/子任务/依赖/评论/工时）：渲染、编辑、确认载荷、
+         多步创建→依赖注入目标禁用、dep: 候选剥离、未解决与未来工时状态；
+    S–W 空字段 touched、执行错误恢复、SSE error、重置取消、会话计划恢复轮询。
    运行：node tools/e2e/ai-plan-card.mjs
    说明：不需要后端与数据库。静态预览只托管 frontend/，助手接口全部在页面内 mock；
          harness 页跑完即删。截图落 E2E_SHOT_DIR（默认 /tmp）。 */
@@ -54,7 +57,22 @@ const harness = `<!doctype html>
 
   var mode = "main";
   var chatCalls = [];
+  var chatStreamCalls = [];
+  var deferred = [];
+  function later(){
+    var resolve, reject;
+    var promise = new Promise(function(res, rej){ resolve = res; reject = rej; });
+    deferred.push({ resolve:resolve, reject:reject });
+    return promise;
+  }
   var confirmCalls = [];
+  var streamCalls = [];
+  var queueCalls = [];
+  var cancelCalls = [];
+  var reviseCalls = [];
+  var taskConfirmCalls = [];
+  var statusCalls = 0;
+  var planRequests = [];
   function json(data, status){
     return Promise.resolve(new Response(JSON.stringify(data), {
       status: status || 200, headers: { "Content-Type": "application/json" }
@@ -76,6 +94,51 @@ const harness = `<!doctype html>
         { index:3, action:"move_task", label:"移列：第 2 步的工作项 → 进行中",
           draft:{ action:"move_task", taskIdFromStep:1, targetColumn:"doing", targetColumnName:"进行中",
             columns:[{ value:"backlog", label:"待处理" },{ value:"doing", label:"进行中" },{ value:"test", label:"待测试" }] }, missing:[] }
+      ] } } };
+  }
+  function owners(){ return [
+    { value:"U2", label:"张三（zhangsan）" },{ value:"U3", label:"李四（lisi）" }
+  ]; }
+  function agentPlan(){
+    return { code:0, data:{ intent:"plan", answer:"建任务、移列并换负责人。", requestId:"p-e2e-agent",
+      plan:{ title:"建任务并流转", steps:[
+        { index:0, action:"create_task", label:"新建工作项「登录页改版」",
+          draft:{ action:"create_task", title:"登录页改版", reqId:"P1", ownerUserId:"U2", ownerName:"张三", ownerOptions:owners() }, missing:[] },
+        { index:1, action:"move_task", label:"移到进行中", draft:{ action:"move_task", taskIdFromStep:0, targetColumn:"doing", columns:[] }, missing:[] },
+        { index:2, action:"update_task", label:"改负责人为李四", draft:{ action:"update_task", taskIdFromStep:0, ownerUserId:"U3", ownerOptions:owners() }, missing:[] }
+      ] } } };
+  }
+  function createOwnerDraft(auto){
+    return { code:0, data:auto
+      ? { intent:"answer", answer:"工作项已创建并分配给张三。", executed:{ kind:"task", taskId:"K9", title:"登录页改版", message:"工作项已创建并分配给张三。" } }
+      : { intent:"create_task", answer:"建任务并分配给张三。", requestId:"d-e2e-owner",
+          draft:{ action:"create_task", title:"登录页改版", reqId:"P1", ownerUserId:"U2", ownerName:"张三", ownerOptions:owners() }, missing:[] } };
+  }
+  function planUpdate(){
+    return { code:0, data:{ intent:"plan", answer:"更新字段后再查询。", requestId:"p-e2e-update",
+      plan:{ title:"字段更新", summary:"更新工作项并查询待办", steps:[
+        { index:0, action:"update_task", label:"更新工作项「登录页改版」",
+          draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页改版", priority:"P2", description:"新描述",
+            originalUpdate:{ priority:"P2", description:"新描述" } }, missing:[] },
+        { index:1, action:"query", label:"查询我的待办", draft:{ action:"query", queryTool:"open" }, missing:[] }
+      ] } } };
+  }
+  function planClear(){
+    return { code:0, data:{ intent:"plan", answer:"只更新指定字段，空值不代表清空。", requestId:"p-e2e-clear",
+      plan:{ title:"空字段更新", steps:[
+        { index:0, action:"update_task", label:"更新工作项空字段",
+          draft:{ action:"update_task", taskId:"K1", priority:"P2", description:"", startDate:"", dueDate:"" }, missing:[] },
+        { index:1, action:"update_demand", label:"更新需求空字段",
+          draft:{ action:"update_demand", demandId:"D1", priority:"P2", description:"", expectDate:"", plannedStart:"", plannedEnd:"" }, missing:[] }
+      ] } } };
+  }
+  function planClearOnly(){
+    return { code:0, data:{ intent:"plan", answer:"仅清空描述。", requestId:"p-e2e-clear-only",
+      plan:{ title:"仅清空描述", steps:[
+        { index:0, action:"update_task", label:"清空工作项描述",
+          draft:{ action:"update_task", taskId:"K1", description:"", clearFields:["description"] }, missing:[] },
+        { index:1, action:"update_demand", label:"清空需求描述",
+          draft:{ action:"update_demand", demandId:"D1", title:"", itemKind:"", description:"", clearFields:["description"] }, missing:[] }
       ] } } };
   }
   function planSimple(){
@@ -110,6 +173,51 @@ const harness = `<!doctype html>
           draft:{ action:"create_task", title:"跟进", itemType:"task", fromDemand:true, demandIdFromStep:0 }, missing:[] }
       ] } } };
   }
+  function planDaily(){
+    return { code:0, data:{ intent:"plan", answer:"已整理日常操作，请核对。", requestId:"p-e2e-daily",
+      plan:{ title:"日常操作", summary:"创建任务后补齐需求、依赖、评论与工时", steps:[
+        { index:0, action:"create_task", label:"新建工作项「表单校验」",
+          draft:{ action:"create_task", title:"表单校验", reqId:"P1" }, missing:[] },
+        { index:1, action:"update_demand", label:"更新需求「登录页改版」",
+          draft:{ action:"update_demand", demandId:"D1", demandTitle:"登录页改版", priority:"P2", acceptText:"支持手机号登录" }, missing:[] },
+        { index:2, action:"add_subtask", label:"新增子任务",
+          draft:{ action:"add_subtask", taskId:"K1", taskTitle:"登录页表单缺失", title:"补充错误提示" }, missing:[] },
+        { index:3, action:"add_dependency", label:"新增依赖：表单校验 → 登录页表单缺失",
+          draft:{ action:"add_dependency", taskCandidates:[
+            { value:"K1", label:"登录页表单缺失" },{ value:"dep:K2", label:"表单校验" },{ value:"dep:K3", label:"接口联调" }],
+            dependsOnTaskIdFromStep:0, dependencyType:"FS", lagDays:0 }, missing:[] },
+        { index:4, action:"add_comment", label:"评论刚新建的工作项并提醒成员",
+          draft:{ action:"add_comment", commentTargetType:"task", taskIdFromStep:0, content:"请核对", mentionUserIds:["U2"], mentionOptions:owners() }, missing:[] },
+        { index:5, action:"log_time", label:"补记工时",
+          draft:{ action:"log_time", taskId:"K1", taskTitle:"登录页表单缺失", timeDate:"", minutes:null, mentionOptions:owners() },
+          missing:[{ field:"timeDate", label:"实际工作日期" },{ field:"minutes", label:"工时分钟数" }] }
+      ] } } };
+  }
+  function dailyDraft(action){
+    var base = { action:action }, missing = [];
+    if(action === "update_task") Object.assign(base, { taskId:"K1", taskTitle:"登录页表单缺失", description:"", clearFields:["description"] });
+    if(action === "update_demand") Object.assign(base, { demandCandidates:[{ value:"D1", label:"登录页改版" },{ value:"D2", label:"结算需求" }], priority:"P2", acceptText:"支持手机号登录" });
+    if(action === "add_subtask") Object.assign(base, { taskCandidates:[{ value:"K1", label:"登录页表单缺失" },{ value:"K2", label:"表单校验" }], title:"补充错误提示" });
+    if(action === "add_dependency") Object.assign(base, { taskCandidates:[{ value:"K1", label:"登录页表单缺失" },{ value:"dep:K2", label:"表单校验" },{ value:"dep:K3", label:"接口联调" }], dependencyType:"FS", lagDays:0 });
+    if(action === "add_comment") Object.assign(base, { commentTargetType:"task", taskCandidates:[{ value:"K1", label:"登录页表单缺失" }], demandCandidates:[{ value:"D1", label:"登录页改版" }], content:"请核对", mentionUserIds:["U2"], mentionOptions:owners() });
+    if(action === "log_time") Object.assign(base, { taskId:"K1", taskTitle:"登录页表单缺失", timeDate:"2099-01-01", minutes:90, forUserId:"U2", mentionOptions:owners() });
+    if(action === "update_demand" || action === "add_subtask" || action === "add_dependency") missing.push({ field:action === "update_demand" ? "demandId" : action === "add_dependency" ? "taskId" : "taskId", label:"目标", options:[] });
+    if(action === "add_dependency") missing.push({ field:"dependsOnTaskId", label:"前驱工作项", options:[] });
+    if(action === "log_time") missing.push({ field:"timeDate", label:"实际工作日期", hint:"补记日期不能晚于今天" });
+    return { code:0, data:{ intent:action, answer:"请核对草稿。", requestId:"d-e2e-" + action, draft:base, missing:missing } };
+  }
+  function planQuery(){
+    return { code:0, data:{ intent:"plan", answer:"先查询再汇总。", requestId:"p-e2e-query",
+      plan:{ title:"只读查询", summary:"检查当前项目", steps:[
+        { index:0, action:"query", label:"查询项目健康度",
+          draft:{ action:"query", title:"项目健康度", queryTool:"project.health" }, missing:[] }
+      ] } } };
+  }
+  function sse(events){
+    var text = events.map(function(ev){ return "event: " + ev.event + "\\ndata: " +
+      (typeof ev.data === "string" ? ev.data : JSON.stringify(ev.data)) + "\\n\\n"; }).join("");
+    return new Response(text, { status:200, headers:{ "Content-Type":"text/event-stream" } });
+  }
   function targetResult(body){
     var results = [0, 1, 2, 3].map(function(i){
       return { index:i, status:"ok", kind:i === 0 ? "demand" : "task",
@@ -143,20 +251,136 @@ const harness = `<!doctype html>
   }
   window.fetch = function(url, opts){
     var u = String(url);
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0) planRequests.push({ method:opts.method || "GET", url:u, mode:mode });
     if(u.indexOf("/api/ai/assistant/bootstrap") >= 0){
       return json({ code:0, data:{ role:"owner", aiReady:true, aiSourceName:"模型", canCreate:true,
         aiStatus:"", privacyNotice:"", suggestions:[], projects:[{ id:"P1", name:"项目甲" }] } });
     }
-    if(u.indexOf("/api/ai/assistant/chat/stream") >= 0) return json({ code:0, data:{} });
+    if(u.indexOf("/api/ai/assistant/chat/stream") >= 0){
+      chatStreamCalls.push(JSON.parse(opts.body));
+      if(mode === "chatStream500") return json({ code:500, message:"流式服务失败" }, 500);
+      if(mode === "chatStream409") return json({ code:409, message:"请求冲突" }, 409);
+      if(mode === "chatStream429") return json({ code:429, message:"请求过于频繁" }, 429);
+      if(mode === "chatStream200") return json({ code:0, data:{} });
+      if(mode === "chatStreamNetwork") return Promise.reject(new TypeError("Failed to fetch"));
+      if(mode === "chatStreamTimeout") return new Promise(function(resolve, reject){
+        if(opts.signal) opts.signal.addEventListener("abort", function(){
+          var timeoutErr = new Error("The operation was aborted"); timeoutErr.name = "AbortError";
+          reject(timeoutErr);
+        });
+      });
+      if(mode === "chatStream404") return json({ code:404, message:"not found" }, 404);
+      if(mode === "chatStream405") return json({ code:405, message:"not allowed" }, 405);
+      return json({ code:404, message:"stream unavailable" }, 404);
+    }
     if(u.indexOf("/api/ai/assistant/chat") >= 0){
       chatCalls.push(JSON.parse(opts.body));
+      var last = chatCalls[chatCalls.length - 1].messages;
+      var asked = last.length ? last[last.length - 1].content : "";
+      if(asked.indexOf("只读查询") >= 0) return json(planQuery());
+      if(asked.indexOf("自动授权") >= 0) return json(createOwnerDraft(true));
+      if(asked.indexOf("交给张三") >= 0) return json(createOwnerDraft(false));
+      if(asked.indexOf("建任务移列换人") >= 0) return json(agentPlan());
+      if(asked.indexOf("更新字段") >= 0) return json(planUpdate());
+      if(asked.indexOf("日常操作") >= 0) return json(planDaily());
+      if(asked.indexOf("回归") >= 0) return json(planClear());
+      if(asked.indexOf("仅清空描述") >= 0) return json(planClearOnly());
+      var daily = ["update_task", "update_demand", "add_subtask", "add_dependency", "add_comment", "log_time"].filter(function(a){ return asked.indexOf(a) >= 0; })[0];
+      if(daily) return json(dailyDraft(daily));
       return json(chatCalls.length === 1 ? planA() : chatCalls.length === 2 ? planTargets() : planSimple());
+    }
+    if(u.indexOf("/api/ai/assistant/tasks/confirm") >= 0){
+      taskConfirmCalls.push(JSON.parse(opts.body));
+      if(mode === "confirmHoldSuccess") return later().then(function(){ return { code:0, data:{ kind:"task", taskId:"K9", title:"旧草稿", message:"旧确认完成。" } }; });
+      if(mode === "confirmHold403") return later().then(function(){ throw { code:403, message:"旧确认无权" }; });
+      if(mode === "confirmHold404") return later().then(function(){ throw { code:404, message:"旧确认不存在" }; });
+      return json({ code:0, data:{ kind:"task", taskId:"K9", title:"登录页改版", message:"工作项已更新。" } });
+    }
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0 && u.indexOf("/stream") >= 0){
+      var streamBody = JSON.parse(opts.body);
+      streamCalls.push(streamBody);
+      if(mode === "recover500" || mode === "recoverMissing") return json({ code:500, message:"执行中断" }, 500);
+      if(mode === "recover200") return json({ code:0, data:{ status:"running" } });
+      if(mode === "streamHold") return later().then(function(){ return sse([]); });
+      if(mode === "streamStepHold") return Promise.resolve(new Response(new ReadableStream({ start:function(controller){
+        controller.enqueue(new TextEncoder().encode('event: open\\ndata: ok\\n\\nevent: step\\ndata: {"stepNo":0,"status":"ok","message":"第一步完成"}\\n\\n'));
+      } }), { status:200, headers:{ "Content-Type":"text/event-stream" } }));
+      if(mode === "recover409") return json({ code:409, message:"计划状态冲突" }, 409);
+      if(mode === "streamError") return Promise.resolve(sse([
+        { event:"open", data:"ok" },
+        { event:"error", data:{ code:409, message:"服务端已中止该计划" } }
+      ]));
+      if(mode !== "stream") return json({ code:404, message:"stream unavailable" }, 404);
+      return Promise.resolve(sse([
+        { event:"open", data:"ok" },
+        { event:"step", data:{ stepNo:0, status:"ok", message:"第一步完成", resultJson:JSON.stringify({ kind:"task", id:"S1", href:"#/board?task=S1" }) } },
+        { event:"final", data:{ runId:streamBody.requestId, status:"completed", failed:false,
+          summary:"共 2 步：成功 2", results:[
+            { index:0, status:"ok", kind:"task", id:"S1", href:"#/board?task=S1", message:"第一步完成" },
+            { index:1, status:"ok", kind:"task", id:"S2", href:"#/board?task=S2", message:"第二步完成" }
+          ] } }
+      ]));
+    }
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0 && u.indexOf("/queue") >= 0){
+      var queueBody = JSON.parse(opts.body);
+      queueCalls.push(queueBody);
+      if(mode === "hold") return json({ code:0, data:{ runId:queueBody.requestId, status:"running", failed:false,
+        summary:"计划正在执行", results:[] } });
+      if(mode === "queueHold") return later().then(function(){ return { code:0, data:{ runId:queueBody.requestId, status:"queued", failed:false, results:[] } }; });
+      return json({ code:0, data:{ runId:queueBody.requestId, status:"queued", failed:false,
+        summary:"共 2 步：成功 0、失败 0、跳过 0", results:[
+          { index:0, status:"pending", message:"" },{ index:1, status:"pending", message:"" }
+        ] } });
+    }
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0 && opts.method === "GET"){
+      statusCalls++;
+      if(mode === "holdPoll") return later().then(function(){ return { code:0, data:{ runId:"p-e2e-clear", status:"completed", failed:false, results:[] } }; });
+      if(mode === "recover404" || mode === "recoverMissing" || mode === "expire") return json({ code:404, message:"计划已过期或不存在" }, 404);
+      if(mode === "recoverDraft" || mode === "recover500" || mode === "recover409" || mode === "recover200" || mode === "streamError") return json({ code:0, data:{ runId:"p-e2e-clear", status:"draft", failed:false,
+        summary:"尚未执行", results:[] } });
+      if(mode === "hold") return json({ code:0, data:{ runId:"p-e2e-clear", status:"running", failed:false,
+        summary:"计划正在执行", results:[] } });
+      return json({ code:0, data:{ runId:"p-e2e-1", status:statusCalls > 1 ? "completed" : "running", failed:false,
+        summary:"共 2 步：成功 2", results:[
+          { index:0, status:"ok", kind:"task", id:"K7", href:"#/board?task=K7", message:"已创建" },
+          { index:1, status:"ok", kind:"task", id:"K7", href:"#/board?task=K7", message:"已移动" }
+        ] } });
+    }
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0 && u.indexOf("/cancel") >= 0){
+      cancelCalls.push(u);
+      return json({ code:0, data:{ runId:"p-e2e-1", status:"canceled", cancelRequested:true, failed:false,
+        summary:"已取消", results:[] } });
+    }
+    if(u.indexOf("/api/ai/assistant/plans/") >= 0 && u.indexOf("/revise") >= 0){
+      reviseCalls.push(JSON.parse(opts.body));
+      return json({ code:0, data:{ intent:"plan", answer:"已整理修正计划，请复核后再次确认。", requestId:"p-e2e-1", plan:planSimple().data.plan } });
     }
     if(u.indexOf("/api/ai/assistant/plans/confirm") >= 0){
       var body = JSON.parse(opts.body);
       confirmCalls.push(body);
-      if(mode === "expire") return json({ code:404, message:"计划已过期或不存在，请重新描述一次" });
+      if(mode === "expire" || mode === "recover404") return json({ code:404, message:"计划已过期或不存在，请重新描述一次" });
       if(mode === "target") return json(targetResult(body));
+      if(mode === "query") return json({ code:0, data:{ runId:body.requestId, status:"completed", failed:false,
+        summary:"共 1 步：成功 1", results:[
+          { index:0, status:"ok", kind:"query", message:"项目健康度：正常\\n暂无阻塞风险。" }
+        ] } });
+      if(mode === "update") return json({ code:0, data:{ runId:body.requestId, status:"completed", failed:false,
+        summary:"共 2 步：成功 2", results:[
+          { index:0, status:"ok", kind:"task", id:"K1", href:"#/board?task=K1", message:"工作项已更新" },
+          { index:1, status:"ok", kind:"query", message:"你有 1 项待办" }
+        ] } });
+      if(mode === "daily") return json({ code:0, data:{ runId:body.requestId, status:"completed", failed:false,
+        summary:"共 6 步：成功 6", results:[0,1,2,3,4,5].map(function(i){ return { index:i, status:"ok", kind:i === 1 || i === 4 ? "demand" : "task", id:"R" + i, message:"已完成" }; }) } });
+      if(mode === "reviseFail") return json({ code:0, data:{ runId:body.requestId, status:"failed", failed:true,
+        summary:"共 2 步：成功 1、失败 1", results:[
+          { index:0, status:"ok", kind:"task", id:"K1", href:"#/board?task=K1", message:"已创建" },
+          { index:1, status:"failed", message:"标题重复，请换一个名称" }
+        ] } });
+      if(mode === "streamFail") return json({ code:0, data:{ runId:body.requestId, status:"failed", failed:true,
+        summary:"共 2 步：成功 1、失败 1", results:[
+          { index:0, status:"ok", kind:"task", id:"K1", href:"#/board?task=K1", message:"已创建" },
+          { index:1, status:"failed", message:"工作项状态已变化，请刷新后重试" }
+        ] } });
       return json(mode === "retry" ? retryResult(body) : firstResult(body));
     }
     if(u.indexOf("/api/demands/D2") >= 0){
@@ -170,15 +394,27 @@ const harness = `<!doctype html>
     if(u.indexOf("/api/") >= 0) return json({ code:0, data:null });
     return Promise.reject(new Error("unexpected fetch " + u));
   };
+  window.__aiDeferred = deferred;
   window.__aiMock = {
     chatCalls: chatCalls,
+    chatStreamCalls: chatStreamCalls,
     confirmCalls: confirmCalls,
+    streamCalls: streamCalls,
+    queueCalls: queueCalls,
+    cancelCalls: cancelCalls,
+    reviseCalls: reviseCalls,
+    taskConfirmCalls: taskConfirmCalls,
+    statusCalls: function(){ return statusCalls; },
+    planRequests: planRequests,
     setMode: function(m){ mode = m; }
   };
 
   window.__aiStage = "templates";
   await import("./js/core/templates/index.js");
   var mod = await import("./js/core/assistant.js");
+  var state = await import("./js/core/state.js");
+  state.rt.currentUser = { id:"U1", name:"回归用户" };
+  state.rt.currentWs = { id:"E2Ews01", myRole:"owner" };
   window.__aiStage = "imported";
   mod.initAssistant();
   window.__aiStage = "inited";
@@ -231,8 +467,14 @@ try {
       msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
       return;
     }
+    if (msg.method === "Debugger.scriptFailedToParse") {
+      errors.push("parse " + JSON.stringify(msg.params));
+    }
     if (msg.method === "Runtime.exceptionThrown") {
       errors.push((msg.params.exceptionDetails.exception || {}).description || msg.params.exceptionDetails.text);
+    }
+    if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error" && (msg.params.entry.url || "").indexOf("favicon.ico") < 0) {
+      errors.push(msg.params.entry.text + " @ " + (msg.params.entry.url || ""));
     }
   });
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
@@ -246,7 +488,7 @@ try {
   const attached = await send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
   const sessionId = attached.sessionId;
   const call = (m, p) => send(m, p, sessionId);
-  for (const d of ["Page", "Runtime", "Network"]) await call(`${d}.enable`);
+  for (const d of ["Page", "Runtime", "Network", "Log", "Debugger"]) await call(`${d}.enable`);
   try { await call("Network.setBypassServiceWorker", { bypass: true }); } catch (e) {}
   try { await call("Network.setCacheDisabled", { cacheDisabled: true }); } catch (e) {}
   await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 1000 });
@@ -268,6 +510,9 @@ try {
       diag = await evaluate(`JSON.stringify({ url: location.href, rs: document.readyState,
         stage: window.__aiStage || "", err: window.__aiErr || "", fab: !!document.querySelector("#aiFab"),
         app: !!document.querySelector(".app"), slot: !!document.querySelector("#aiDraftSlot"),
+        streamCalls: window.__aiMock && window.__aiMock.streamCalls.length,
+        confirmCalls: window.__aiMock && window.__aiMock.confirmCalls.length,
+        planRequests: window.__aiMock && window.__aiMock.planRequests,
         steps: [].map.call(document.querySelectorAll(".ai-plan-step"), function(x){ return x.className + "@" + (x.querySelector("input") || {}).checked; }) })`);
     } catch (e) { diag = "diag 失败：" + e.message; }
     throw new Error("等待超时：" + label + "（最后：" + JSON.stringify(last) + "；页面：" + diag + "；异常："
@@ -464,6 +709,252 @@ try {
   check(!byIndex[3], "G11 依赖步骤不提交目标改动");
   await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 4`, "目标补选执行完成");
 
+  // ---------- H SSE 逐步执行 ----------
+  const streamBase = await evaluate(`window.__aiMock.streamCalls.length`);
+  await evaluate(`window.__aiMock.setMode("stream"); true`);
+  await sendChat("流式执行两个任务");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "流式计划卡");
+  await evaluate(`document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.streamCalls.length === ${streamBase + 1}`, "优先请求计划 SSE");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 2`, "SSE final 渲染两步完成");
+  s = await snap();
+  check(s.foot.indexOf("完成") >= 0, "H1 SSE 完成后按钮收口");
+  check(await evaluate(`window.__aiMock.streamCalls[${streamBase}].requestId === "p-e2e-expire"`), "H2 SSE 使用计划 id");
+
+  // ---------- I SSE 失败回退旧 confirm ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("流式失败后回退");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "回退计划卡");
+  await evaluate(`window.__aiMock.setMode("streamFail"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === 4`, "SSE 不可用时回退 confirm");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-failed").length === 1`, "回退结果渲染");
+  check(true, "I1 流式失败仍可通过原接口完成并渲染结果");
+
+  // ---------- J 后台队列与取消 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("提交后台执行");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "后台计划卡");
+  await evaluate(`document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`window.__aiMock.queueCalls.length === 1`, "后台队列请求");
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("后台等待执行") >= 0`, "后台等待状态");
+  check(await evaluate(`window.__aiMock.queueCalls[0].background === true`), "J1 后台请求标记 background");
+  await evaluate(`document.querySelector("[data-ai-plan-cancel]").click(); true`);
+  await waitFor(`window.__aiMock.cancelCalls.length === 1`, "取消请求");
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("已取消执行") >= 0`, "取消完成状态");
+  check(true, "J2 后台执行可取消");
+
+  // ---------- K 失败行修正计划 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("执行一个会失败的计划");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "待修正计划卡");
+  await evaluate(`window.__aiMock.setMode("reviseFail"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-failed").length === 1`, "待修正失败行");
+  await evaluate(`document.querySelector("[data-ai-plan-revise]").click(); true`);
+  await waitFor(`document.querySelector(".modal-layer.open textarea")`, "修正输入框");
+  await evaluate(`(function(){ var t = document.querySelector(".modal-layer.open textarea"); t.value = "把第二步改名"; t.closest("form").dispatchEvent(new Event("submit", { cancelable:true, bubbles:true })); return true; })()`);
+  await waitFor(`window.__aiMock.reviseCalls.length === 1`, "修正计划请求");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2 && document.querySelector('.ai-plan-step[data-ai-plan-step="0"]').className.indexOf("st-ok") >= 0`, "修正计划保留已成功步骤");
+  check(await evaluate(`window.__aiMock.reviseCalls[0].feedback === "把第二步改名"`), "K1 修正反馈随请求提交");
+  check(await evaluate(`!!document.querySelector("[data-ai-plan-confirm]")`), "K2 修正后的计划可重新复核执行");
+
+  // ---------- L 只读查询步骤 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("只读查询项目健康度");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 1`, "查询计划卡");
+  await evaluate(`window.__aiMock.setMode("query"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 1`, "查询步骤完成");
+  check(await evaluate(`(document.querySelector(".ai-plan-msg") || {}).textContent.indexOf("暂无阻塞风险") >= 0`), "L1 查询步骤结果显示回答文本");
+
+  // ---------- M 字段更新步骤 ----------
+  const updateBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("更新字段后再查我的待办");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "字段更新计划卡");
+  await evaluate(`(function(){
+    var priority = document.querySelector('[data-ai-plan-edit="priority"][data-ai-plan-index="0"]');
+    priority.value = "P1"; priority.dispatchEvent(new Event("change", { bubbles:true }));
+    var desc = document.querySelector('[data-ai-plan-edit="description"][data-ai-plan-index="0"]');
+    desc.value = "补充验收说明"; desc.dispatchEvent(new Event("input", { bubbles:true }));
+    return true;
+  })()`);
+  await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${updateBase + 1}`, "字段更新确认请求");
+  body = await evaluate(`window.__aiMock.confirmCalls[${updateBase}]`);
+  const updateStep = (body.steps || []).filter(function(st){ return st.index === 0; })[0] || {};
+  check(updateStep.priority === "P1" && updateStep.description === "补充验收说明", "M1 更新字段随确认提交");
+  check(!("taskId" in updateStep), "M2 未修改的目标不重复提交");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 2`, "字段更新与查询完成");
+
+  // ---------- N 后台执行状态轮询 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("提交后台执行");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "后台轮询计划卡");
+  await evaluate(`document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`window.__aiMock.statusCalls() >= 2`, "后台状态轮询到终态");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 2`, "后台轮询结果渲染");
+  check(true, "N1 后台计划轮询后更新完成状态");
+
+  // ---------- O 一句话建任务、移列、换负责人 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("建任务移列换人");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 3`, "任务操作计划卡");
+  const ownerPicks = await evaluate(`(function(){
+    var create = document.querySelector('[data-ai-plan-edit="ownerUserId"][data-ai-plan-index="0"]');
+    var update = document.querySelector('[data-ai-plan-edit="ownerUserId"][data-ai-plan-index="2"]');
+    return { create: create ? create.value : "", update: update ? update.value : "",
+      dep: !!document.querySelector('.ai-plan-step[data-ai-plan-step="2"] [data-ai-plan-rebind="taskId"]') };
+  })()`);
+  check(ownerPicks.create === "U2" && ownerPicks.update === "U3", "O1 新建与改负责人步骤显示成员下拉");
+  check(!ownerPicks.dep, "O2 改负责人步骤依赖刚新建任务");
+  await shot("ai-plan-o-agent-owner.png");
+  const agentBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${agentBase + 1}`, "任务操作计划确认");
+  const agentEdit = await evaluate(`window.__aiMock.confirmCalls[${agentBase}]`);
+  check(agentEdit.steps.length === 0, "O3 未修改的负责人与目标不重复提交");
+
+  // ---------- P 单步负责人选择与自动执行 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("建任务交给张三");
+  await waitFor(`!!document.querySelector("[data-ai-owner]")`, "单步负责人下拉");
+  check(await evaluate(`document.querySelector("[data-ai-owner]").value === "U2"`), "P1 姓名解析后预选负责人");
+  await evaluate(`(function(){ var el = document.querySelector("[data-ai-owner]"); el.value = "U3"; el.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === 1`, "单步确认请求");
+  check(await evaluate(`window.__aiMock.taskConfirmCalls[0].ownerUserId === "U3"`), "P2 改选负责人随确认提交");
+  await waitFor(`!document.querySelector("[data-ai-owner]")`, "确认后草稿卡收起");
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("自动授权建任务交给张三");
+  await waitFor(`document.querySelector("#aiDraftSlot").hidden && document.querySelector("#aiMsgs").textContent.indexOf("工作项已创建并分配给张三") >= 0`, "自动执行结果");
+  check(await evaluate(`!document.querySelector("[data-ai-confirm]")`), "P3 auto 授权后直接执行且不显示确认卡");
+
+  // ---------- Q 五类日常动作：计划渲染、编辑与确认 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("日常操作：建任务后补全需求依赖评论工时");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 6`, "日常动作计划卡");
+  const dailyRender = await evaluate(`(function(){
+    function row(i){ return document.querySelector('.ai-plan-step[data-ai-plan-step="' + i + '"]'); }
+    var dep = row(3), comment = row(4), time = row(5);
+    return {
+      demandFields: !!row(1).querySelector('[data-ai-plan-edit="acceptText"]') && !!row(1).querySelector('[data-ai-plan-edit="plannedStart"]'),
+      subtask: !!row(2).querySelector('[data-ai-plan-edit="title"]'),
+      successor: [].map.call(dep.querySelectorAll('[data-ai-plan-edit="taskId"] option'), function(o){ return o.value; }),
+      injected: dep.querySelector('[data-ai-plan-injected="dependsOnTaskId"]'),
+      injectedDisabled: dep.querySelector('[data-ai-plan-injected="dependsOnTaskId"]').disabled,
+      types: [].map.call(dep.querySelectorAll('[data-ai-plan-edit="dependencyType"] option'), function(o){ return o.value; }),
+      mentionMulti: comment.querySelector('[data-ai-plan-edit="mentionUserIds"]').multiple,
+      mentionSelected: [].map.call(comment.querySelectorAll('[data-ai-plan-edit="mentionUserIds"] option:checked'), function(o){ return o.value; }),
+      commentTargetLocked: comment.querySelector('[data-ai-plan-edit="commentTargetType"]').disabled,
+      commentTargetInjected: !!comment.querySelector('[data-ai-plan-injected="taskId"]'),
+      timeBlocked: !!time.querySelector('[data-ai-plan-edit="timeDate"]') && document.querySelector('[data-ai-plan-confirm]').disabled
+    };
+  })()`);
+  check(dailyRender.demandFields, "Q1 更新需求渲染验收标准与计划日期");
+  check(dailyRender.subtask, "Q2 新增子任务渲染标题字段");
+  check(JSON.stringify(dailyRender.successor) === '["","K1"]', "Q3 后继候选移除 dep: 前缀候选");
+  check(dailyRender.injected && dailyRender.injectedDisabled, "Q4 前驱注入目标可见且禁用编辑");
+  check(JSON.stringify(dailyRender.types) === '["","FS","SS","FF","SF"]', "Q5 依赖类型提供 FS/SS/FF/SF");
+  check(dailyRender.mentionMulti && JSON.stringify(dailyRender.mentionSelected) === '["U2"]', "Q6 评论成员多选回显服务端选项");
+  check(dailyRender.commentTargetLocked && dailyRender.commentTargetInjected, "Q6b 前序注入的评论目标锁定类型且不可改");
+  check(dailyRender.timeBlocked, "Q7 工时未填写时计划不可执行");
+  await evaluate(`(function(){ var el = document.querySelector('[data-ai-plan-edit="timeDate"][data-ai-plan-index="5"]'); el.value = "2099-01-01"; el.dispatchEvent(new Event("input", { bubbles:true })); return true; })()`);
+  check(await evaluate(`document.querySelector('[data-ai-plan-confirm]').disabled && document.querySelector('.ai-plan-step[data-ai-plan-step="5"]').textContent.indexOf("不能晚于今天") >= 0`), "Q7b 计划未来工时日期禁用执行并提示");
+  await evaluate(`(function(){ document.querySelector("#toastWrap").innerHTML = ""; document.querySelector("#aiMsgs").innerHTML = ""; return true; })()`);
+  await shot("ai-plan-q-daily-actions.png");
+  await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:1, mobile:true });
+  await shot("ai-plan-q-daily-actions-390.png");
+  await call("Emulation.clearDeviceMetricsOverride");
+  await evaluate(`(function(){
+    function edit(i, f, v, event){ var el = document.querySelector('[data-ai-plan-edit="' + f + '"][data-ai-plan-index="' + i + '"]'); el.value = v; el.dispatchEvent(new Event(event || "input", { bubbles:true })); }
+    edit(1, "title", "登录页改版（含验收）");
+    edit(1, "acceptText", "支持手机号与邮箱登录");
+    edit(1, "priority", "P1", "change");
+    edit(1, "plannedStart", "2026-12-01", "change");
+    edit(2, "title", "补充错误提示文案");
+    edit(3, "taskId", "K1", "change");
+    edit(3, "dependencyType", "SS", "change");
+    edit(3, "lagDays", "2", "input");
+    var mention = document.querySelector('[data-ai-plan-edit="mentionUserIds"][data-ai-plan-index="4"]');
+    mention.options[2].selected = true; mention.dispatchEvent(new Event("change", { bubbles:true }));
+    edit(5, "timeDate", "2026-11-30", "change");
+    edit(5, "minutes", "120", "input");
+    edit(5, "timeNote", "联调验证", "input");
+    return true;
+  })()`);
+  await waitFor(`!document.querySelector('[data-ai-plan-confirm]').disabled`, "日常动作补齐后可执行");
+  const dailyBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`window.__aiMock.setMode("daily"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${dailyBase + 1}`, "日常动作确认请求");
+  const dailyBody = await evaluate(`window.__aiMock.confirmCalls[${dailyBase}]`);
+  const dailySteps = {}; dailyBody.steps.forEach(function(st){ dailySteps[st.index] = st; });
+  check(dailySteps[1].title === "登录页改版（含验收）" && dailySteps[1].acceptText === "支持手机号与邮箱登录" && dailySteps[1].priority === "P1" && dailySteps[1].plannedStart === "2026-12-01", "Q8 需求更新仅提交改动字段");
+  check(!("demandId" in dailySteps[1]) && !("expectDate" in dailySteps[1]), "Q9 未修改的需求目标与日期不提交");
+  check(dailySteps[2].title === "补充错误提示文案" && !("taskId" in dailySteps[2]), "Q10 子任务只提交改动标题");
+  check(dailySteps[3].taskId === "K1" && dailySteps[3].dependencyType === "SS" && dailySteps[3].lagDays === 2 && !("dependsOnTaskId" in dailySteps[3]), "Q11 依赖提交后继与类型间隔，不提交注入前驱");
+  check(JSON.stringify(dailySteps[4].mentionUserIds) === '["U2","U3"]' && !("content" in dailySteps[4]), "Q12 评论多选改动提交且不重复正文");
+  check(dailySteps[5].timeDate === "2026-11-30" && dailySteps[5].minutes === 120 && dailySteps[5].timeNote === "联调验证" && !("taskId" in dailySteps[5]), "Q13 工时提交日期分钟数与说明");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 6`, "日常动作计划执行完成");
+
+  // ---------- R 单步五类动作与未来工时 ----------
+  const singleBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("update_demand 更新需求");
+  await waitFor(`!!document.querySelector("[data-ai-demand-update]")`, "更新需求单步目标下拉");
+  await evaluate(`(function(){ var el = document.querySelector("[data-ai-demand-update]"); el.value = "D1"; el.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  await waitFor(`!!document.querySelector('[data-ai-demand-update-field="acceptText"]')`, "更新需求字段渲染");
+  await evaluate(`(function(){ var el = document.querySelector('[data-ai-demand-update-field="acceptText"]'); el.value = "邮箱登录可验收"; el.dispatchEvent(new Event("input", { bubbles:true })); document.querySelector("[data-ai-confirm]").click(); return true; })()`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 1}`, "更新需求单步确认");
+  let single = await evaluate(`window.__aiMock.taskConfirmCalls[${singleBase}]`);
+  check(single.demandId === "D1" && single.acceptText === "邮箱登录可验收" && !("title" in single), "R1 单步需求更新只提交填写字段");
+  await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "需求已更新"`, "需求更新成功提示");
+  check(true, "R1b 需求更新提示不误报为新建工作项");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("add_subtask 新增子任务");
+  await waitFor(`!!document.querySelector("[data-ai-relation-task]")`, "子任务目标下拉");
+  await evaluate(`(function(){ var el = document.querySelector("[data-ai-relation-task]"); el.value = "K2"; el.dispatchEvent(new Event("change", { bubbles:true })); document.querySelector("[data-ai-confirm]").click(); return true; })()`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 2}`, "子任务单步确认");
+  single = await evaluate(`window.__aiMock.taskConfirmCalls[${singleBase + 1}]`);
+  check(single.taskId === "K2" && single.title === "补充错误提示", "R2 单步子任务目标与标题正确");
+  await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "子任务已新增"`, "子任务成功提示");
+  check(true, "R2b 子任务提示不误报为新建工作项");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("add_dependency 新增依赖");
+  await waitFor(`!!document.querySelector("[data-ai-depends-on]")`, "依赖前驱下拉");
+  const depOptions = await evaluate(`[].map.call(document.querySelectorAll("[data-ai-relation-task] option, [data-ai-depends-on] option"), function(o){ return o.value; })`);
+  check(JSON.stringify(depOptions) === '["","K1","","K2","K3"]', "R3 单步依赖候选前后继均剥离 dep:");
+  await evaluate(`(function(){ function set(sel, val){ var el = document.querySelector(sel); el.value = val; el.dispatchEvent(new Event("change", { bubbles:true })); } set("[data-ai-relation-task]", "K1"); set("[data-ai-depends-on]", "K2"); set("[data-ai-dependency-type]", "SF"); var lag = document.querySelector("[data-ai-lag-days]"); lag.value = "3"; lag.dispatchEvent(new Event("input", { bubbles:true })); document.querySelector("[data-ai-confirm]").click(); return true; })()`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 3}`, "依赖单步确认");
+  single = await evaluate(`window.__aiMock.taskConfirmCalls[${singleBase + 2}]`);
+  check(single.taskId === "K1" && single.dependsOnTaskId === "K2" && single.dependencyType === "SF" && single.lagDays === 3, "R4 单步依赖确认字段完整");
+  await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "依赖已新增"`, "依赖成功提示");
+  check(true, "R4b 依赖提示不误报为新建工作项");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("add_comment 添加评论");
+  await waitFor(`!!document.querySelector("[data-ai-comment-target-type]")`, "评论目标类型下拉");
+  check(await evaluate(`JSON.stringify([].map.call(document.querySelectorAll("[data-ai-mentions] option:checked"), function(o){ return o.value; })) === '["U2"]' && document.querySelector("[data-ai-mention-chips]").textContent.indexOf("张三") >= 0`), "R5a 单步评论回显已有 @ 成员与 chips");
+  await evaluate(`(function(){ var type = document.querySelector("[data-ai-comment-target-type]"); type.value = "demand"; type.dispatchEvent(new Event("change", { bubbles:true })); var target = document.querySelector("[data-ai-comment-demand]"); target.value = "D1"; target.dispatchEvent(new Event("change", { bubbles:true })); var mention = document.querySelector("[data-ai-mentions]"); mention.options[1].selected = true; mention.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  check(await evaluate(`document.querySelector("[data-ai-mention-chips]").textContent.indexOf("张三") >= 0 && document.querySelector("[data-ai-mention-chips]").textContent.indexOf("李四") >= 0`), "R5b 改选 @ 成员后 chips 同步更新");
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 4}`, "评论单步确认");
+  single = await evaluate(`window.__aiMock.taskConfirmCalls[${singleBase + 3}]`);
+  check(single.commentTargetType === "demand" && single.demandId === "D1" && single.content === "请核对" && JSON.stringify(single.mentionUserIds) === '["U2","U3"]' && !("taskId" in single), "R5 单步评论目标正文与多选成员正确");
+  await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "评论已发表"`, "评论成功提示");
+  check(true, "R5c 评论提示不误报为新建工作项");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("log_time 补记工时");
+  await waitFor(`!!document.querySelector("[data-ai-time-date]")`, "工时单步卡片");
+  check(await evaluate(`document.querySelector("[data-ai-confirm]").disabled && document.querySelector("#aiDraftSlot").textContent.indexOf("不能晚于今天") >= 0`), "R6 未来工时日期禁用确认并说明原因");
+  await evaluate(`(function(){ var date = document.querySelector("[data-ai-time-date]"); date.value = "2026-11-30"; date.dispatchEvent(new Event("input", { bubbles:true })); document.querySelector("[data-ai-confirm]").click(); return true; })()`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${singleBase + 5}`, "工时单步确认");
+  single = await evaluate(`window.__aiMock.taskConfirmCalls[${singleBase + 4}]`);
+  check(single.timeDate === "2026-11-30" && single.minutes === 90 && single.forUserId === "U2", "R7 单步工时日期分钟数与记录人正确");
+  await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "工时已记录"`, "工时成功提示");
+  check(true, "R7b 工时提示不误报为新建工作项");
+
   // ---------- E 过期 ----------
   await evaluate(`window.__aiMock.setMode("expire"); true`);
   await sendChat("再建两个任务");
@@ -473,6 +964,283 @@ try {
   check(true, "E1 计划过期时提示重新描述");
   const hidden = await evaluate(`document.querySelector("#aiDraftSlot").hidden`);
   check(hidden === true, "E2 过期后清空计划卡");
+
+  // ---------- S 空更新字段：未 touched 不清空，touched 后空值才清空 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("空字段回归：更新工作项和需求");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "空字段更新计划卡");
+  await evaluate(`(function(){
+    [0, 1].forEach(function(i){
+      var el = document.querySelector('[data-ai-plan-edit="priority"][data-ai-plan-index="' + i + '"]');
+      el.value = "P1"; el.dispatchEvent(new Event("change", { bubbles:true }));
+    }); return true;
+  })()`);
+  const clearBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${clearBase + 1}`, "未 touched 空字段确认");
+  body = await evaluate(`window.__aiMock.confirmCalls[${clearBase}]`);
+  const untouchedClearSteps = {}; body.steps.forEach(function(st){ untouchedClearSteps[st.index] = st; });
+  check(body.steps.length === 2 && untouchedClearSteps[0].priority === "P1" && untouchedClearSteps[1].priority === "P1" && JSON.stringify(untouchedClearSteps[0].clearFields) === "[]" && JSON.stringify(untouchedClearSteps[1].clearFields) === "[]", "S1 未 touched 的空描述与日期不进入 clearFields");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("空字段回归：清空已编辑字段");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "touched 空字段计划卡");
+  await evaluate(`(function(){
+    function touch(i, f, v){
+      var el = document.querySelector('[data-ai-plan-edit="' + f + '"][data-ai-plan-index="' + i + '"]');
+      el.value = v; el.dispatchEvent(new Event("input", { bubbles:true }));
+      el.value = ""; el.dispatchEvent(new Event("input", { bubbles:true }));
+    }
+    touch(0, "description", "临时描述"); touch(0, "startDate", "2026-12-01"); touch(0, "dueDate", "2026-12-02");
+    touch(1, "description", "临时说明"); touch(1, "expectDate", "2026-12-03");
+    touch(1, "plannedStart", "2026-12-04"); touch(1, "plannedEnd", "2026-12-05");
+    return true;
+  })()`);
+  await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${clearBase + 2}`, "touched 空字段确认");
+  body = await evaluate(`window.__aiMock.confirmCalls[${clearBase + 1}]`);
+  const clearSteps = {}; body.steps.forEach(function(st){ clearSteps[st.index] = st; });
+  check(JSON.stringify(clearSteps[0].clearFields) === '["description","startDate","dueDate"]', "S2 touched 后工作项空描述与日期进入 clearFields");
+  check(JSON.stringify(clearSteps[1].clearFields) === '["description","expectDate","plannedStart","plannedEnd"]', "S3 touched 后需求空描述与日期进入 clearFields");
+  check(!("description" in clearSteps[0]) && !("startDate" in clearSteps[0]) && !("expectDate" in clearSteps[1]), "S4 清空字段不传空串");
+  await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 2`, "空字段更新执行完成");
+
+  // ---------- T 执行错误先查服务端：draft 可重试，404 清卡 ----------
+  for(const recoverMode of ["recover500", "recover409", "recover200"]){
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    await sendChat("执行错误恢复回归 " + recoverMode);
+    await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "执行错误恢复计划卡");
+    const reqBase = await evaluate(`window.__aiMock.planRequests.length`);
+    const confirmBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+    const statusBase = await evaluate(`window.__aiMock.statusCalls()`);
+    await evaluate(`window.__aiMock.setMode("${recoverMode}"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+    await waitFor(`window.__aiMock.statusCalls() === ${statusBase + 1}`, recoverMode + " 先 GET 服务端状态");
+    const recovery = await evaluate(`(function(){
+      return { reqs: window.__aiMock.planRequests.slice(${reqBase}), confirms: window.__aiMock.confirmCalls.length,
+        running: document.querySelectorAll(".ai-plan-step.st-running").length,
+        confirm: !!document.querySelector("[data-ai-plan-confirm]"), hint: (document.querySelector("[data-ai-plan-hint]") || {}).textContent || "" };
+    })()`);
+    check(recovery.reqs.length === 2 && /\/stream(\?|$)/.test(recovery.reqs[0].url) && /\/p-e2e-clear(\?|$)/.test(recovery.reqs[1].url) && recovery.reqs[1].method === "GET", "T1 " + recoverMode + " 失败后先 GET 计划状态");
+    check(recovery.confirms === confirmBase && recovery.running === 0 && recovery.confirm, "T2 " + recoverMode + " 不盲目重试，draft 清 running 行并可重试");
+    check(recovery.hint.indexOf("执行中断") >= 0 || recovery.hint.indexOf("状态冲突") >= 0 || await evaluate(`!!document.querySelector(".ai-msg.error")`), "T3 " + recoverMode + " 保留错误提示");
+    await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+    await waitFor(`window.__aiMock.confirmCalls.length === ${confirmBase + 1}`, recoverMode + " 用户主动重试");
+    await waitFor(`document.querySelectorAll(".ai-plan-step.st-ok").length === 2`, recoverMode + " 重试完成");
+  }
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("执行错误恢复回归 404");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "404 恢复计划卡");
+  const missingReqBase = await evaluate(`window.__aiMock.planRequests.length`);
+  const missingConfirmBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`window.__aiMock.setMode("recoverMissing"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`document.querySelector("#aiDraftSlot").hidden && (document.querySelector(".ai-msg.error") || {}).textContent.indexOf("已过期") >= 0`, "GET 404 后清除卡片");
+  const missingRecovery = await evaluate(`window.__aiMock.planRequests.slice(${missingReqBase})`);
+  check(missingRecovery.length === 2 && missingRecovery[1].method === "GET" && await evaluate(`window.__aiMock.confirmCalls.length === ${missingConfirmBase}`), "T4 GET 404 清卡且不回退 confirm");
+
+  // ---------- U SSE 服务端 error 不回退 confirm ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("SSE 服务端错误回归");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "SSE 错误计划卡");
+  const sseErrorReqBase = await evaluate(`window.__aiMock.planRequests.length`);
+  const sseErrorConfirmBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  const sseErrorStatusBase = await evaluate(`window.__aiMock.statusCalls()`);
+  await evaluate(`window.__aiMock.setMode("streamError"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`document.querySelector(".ai-msg.error") && document.querySelector(".ai-msg.error").textContent.indexOf("服务端已中止") >= 0`, "SSE error 事件提示");
+  await waitFor(`window.__aiMock.statusCalls() === ${sseErrorStatusBase + 1}`, "SSE error 后查询状态");
+  const sseErrorReqs = await evaluate(`window.__aiMock.planRequests.slice(${sseErrorReqBase})`);
+  check(sseErrorReqs.length === 2 && /\/stream(\?|$)/.test(sseErrorReqs[0].url) && sseErrorReqs[1].method === "GET" && await evaluate(`window.__aiMock.confirmCalls.length === ${sseErrorConfirmBase}`), "U1 SSE 服务端 error 只恢复状态，不 fallback confirm");
+
+  // ---------- V resetChat / discardPlan 取消运行中计划 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("运行中取消回归 resetChat");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "resetChat 运行计划卡");
+  await evaluate(`window.__aiMock.setMode("hold"); document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("执行中") >= 0`, "resetChat 计划运行中");
+  const cancelResetBase = await evaluate(`window.__aiMock.cancelCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await waitFor(`window.__aiMock.cancelCalls.length === ${cancelResetBase + 1}`, "resetChat 调用 cancel");
+  check(await evaluate(`window.__aiMock.cancelCalls[${cancelResetBase}].indexOf("/plans/p-e2e-clear/cancel") >= 0`), "V1 resetChat 对运行中计划调用 cancel");
+
+  await sendChat("运行中取消回归 discardPlan");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "discardPlan 运行计划卡");
+  await evaluate(`document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("执行中") >= 0`, "discardPlan 计划运行中");
+  const cancelDiscardBase = await evaluate(`window.__aiMock.cancelCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-plan-discard]").click(); true`);
+  await waitFor(`window.__aiMock.cancelCalls.length === ${cancelDiscardBase + 1}`, "discardPlan 调用 cancel");
+  check(await evaluate(`window.__aiMock.cancelCalls[${cancelDiscardBase}].indexOf("/plans/p-e2e-clear/cancel") >= 0`), "V2 discardPlan 对运行中计划调用 cancel");
+
+  // ---------- W 会话保存 plan，restoreHistory / openSession 恢复 running 并轮询 ----------
+  await sendChat("运行中会话恢复回归");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "会话恢复运行计划卡");
+  await evaluate(`document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("执行中") >= 0`, "会话计划运行中");
+  const savedPlan = await evaluate(`(function(){
+    var key = Object.keys(localStorage).filter(function(k){ return k.indexOf("hg.ai.sessions.v1:") === 0; })[0];
+    var list = JSON.parse(localStorage.getItem(key) || "[]");
+    var entry = list.filter(function(s){ return s.plan && s.plan.requestId === "p-e2e-clear"; })[0];
+    return entry ? { runId:entry.plan.runId, runStatus:entry.plan.runStatus, steps:entry.plan.state.steps.length, messages:entry.messages.length } : null;
+  })()`);
+  check(savedPlan && savedPlan.runId === "p-e2e-clear" && savedPlan.runStatus === "running" && savedPlan.steps === 2, "W1 persistSession 保存 running plan");
+
+  await call("Page.navigate", { url: BASE + "/_ai-plan-harness.html" });
+  await waitFor("window.__aiReady === true", "会话恢复 harness 初始化");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "restoreHistory 恢复计划卡");
+  await waitFor(`window.__aiMock.statusCalls() >= 1`, "restoreHistory 恢复后开始轮询");
+  check(await evaluate(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("执行中") >= 0 && document.querySelectorAll(".ai-plan-step.st-running").length === 0`), "W2 restoreHistory 恢复 running plan 并开始轮询");
+
+  await evaluate(`window.__aiMock.setMode("hold"); document.querySelector("[data-ai-reset]").click(); true`);
+  await evaluate(`(function(){
+    var key = Object.keys(localStorage).filter(function(k){ return k.indexOf("hg.ai.sessions.v1:") === 0; })[0];
+    var list = JSON.parse(localStorage.getItem(key) || "[]");
+    var source = list.filter(function(s){ return s.plan && s.plan.requestId === "p-e2e-clear"; })[0];
+    var target = JSON.parse(JSON.stringify(source));
+    target.id = "s-open-running"; target.title = "打开运行中会话"; target.updatedAt = Date.now() + 1;
+    target.plan.runId = "p-e2e-clear"; target.plan.runStatus = "running"; target.plan.cancelRequested = false;
+    list = list.filter(function(s){ return s.id !== target.id; }); list.unshift(target);
+    localStorage.setItem(key, JSON.stringify(list)); return true;
+  })()`);
+  const openStatusBase = await evaluate(`window.__aiMock.statusCalls()`);
+  await evaluate(`document.querySelector("[data-ai-history]").click(); document.querySelector('[data-ai-session="s-open-running"]').click(); true`);
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "openSession 恢复计划卡");
+  await waitFor(`window.__aiMock.statusCalls() > ${openStatusBase}`, "openSession 恢复后开始轮询");
+  const openSessionState = await evaluate(`({ foot:(document.querySelector(".ai-draft-foot") || {}).textContent || "", item:!!document.querySelector('[data-ai-session="s-open-running"]'), running:document.querySelectorAll(".ai-plan-step.st-running").length, status:window.__aiMock.statusCalls() })`);
+  check(openSessionState.foot.indexOf("执行中") >= 0 && openSessionState.item, "W3 openSession 恢复 running plan 并开始轮询" + (openSessionState.foot.indexOf("执行中") < 0 || !openSessionState.item ? "：" + JSON.stringify(openSessionState) : ""));
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+
+  // ---------- X 聊天 SSE 失败不自动重放写请求，仅保留主动重试 ----------
+  for(const entry of [
+    ["chatStream500", "HTTP 500"], ["chatStream409", "HTTP 409"], ["chatStream429", "HTTP 429"],
+    ["chatStream200", "HTTP 200"], ["chatStreamNetwork", "网络异常"], ["chatStreamTimeout", "请求超时"]
+  ]){
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    const chatBase = await evaluate(`window.__aiMock.chatCalls.length`);
+    const streamBaseX = await evaluate(`window.__aiMock.chatStreamCalls.length`);
+    await evaluate(`window.__aiMock.setMode("${entry[0]}"); true`);
+    if(entry[0] === "chatStreamTimeout") await evaluate(`window.__aiSetTimeout = window.setTimeout; window.setTimeout = function(fn, ms){ return window.__aiSetTimeout(fn, ms === 180000 ? 30 : ms); }; true`);
+    await sendChat("聊天流式失败回归 " + entry[0]);
+    await waitFor(`document.querySelector("[data-ai-retry-answer]") && document.querySelector(".ai-msg.error").textContent.indexOf("${entry[1]}") >= 0`, entry[0] + " 错误与重试入口");
+    if(entry[0] === "chatStreamTimeout") await evaluate(`window.setTimeout = window.__aiSetTimeout; true`);
+    const noReplay = await evaluate(`({ chats:window.__aiMock.chatCalls.length, streams:window.__aiMock.chatStreamCalls.length })`);
+    check(noReplay.chats === chatBase && noReplay.streams === streamBaseX + 1, "X1 " + entry[0] + " 不二次请求 /chat");
+    await evaluate(`window.__aiMock.setMode("main"); document.querySelector("[data-ai-retry-answer]").click(); true`);
+    await waitFor(`window.__aiMock.chatCalls.length === ${chatBase + 1} && document.querySelectorAll(".ai-plan-step").length >= 2`, entry[0] + " 用户主动重试");
+    check(true, "X2 " + entry[0] + " 主动重试可用");
+  }
+  for(const status of [404, 405]){
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    const fallbackBase = await evaluate(`window.__aiMock.chatCalls.length`);
+    await evaluate(`window.__aiMock.setMode("chatStream${status}"); true`);
+    await sendChat("聊天流式端点不支持 " + status);
+    await waitFor(`window.__aiMock.chatCalls.length === ${fallbackBase + 1} && document.querySelectorAll(".ai-plan-step").length >= 2`, "HTTP " + status + " 回退");
+    check(true, "X3 HTTP " + status + " 明确不支持时允许回退");
+  }
+
+  // ---------- Y 旧确认响应不能清掉新草稿或写当前消息 ----------
+  for(const confirmMode of ["confirmHoldSuccess", "confirmHold403", "confirmHold404"]){
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    await sendChat("建任务交给张三");
+    await waitFor(`!!document.querySelector("[data-ai-owner]")`, "旧确认草稿");
+    await evaluate(`window.__aiMock.setMode("${confirmMode}"); document.querySelector("[data-ai-confirm]").click(); true`);
+    await waitFor(`document.querySelector("[data-ai-confirm]").disabled`, "旧确认按钮禁用");
+    const oldDeferred = await evaluate(`window.__aiMock.taskConfirmCalls.length - 1`);
+    const callIndex = await evaluate(`window.__aiDeferred.length - 1`);
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    await sendChat("建任务交给张三");
+    await waitFor(`!!document.querySelector("[data-ai-owner]") && !document.querySelector("[data-ai-confirm]").disabled`, "重置后的新草稿");
+    await evaluate(`window.__aiDeferred[${callIndex}].resolve(); true`);
+    await sleep(250);
+    const afterOld = await evaluate(`({ owner:!!document.querySelector("[data-ai-owner]"), stale:document.querySelector("#aiMsgs").textContent.indexOf("旧确认") >= 0, error:document.querySelector("#aiMsgs").textContent.indexOf("旧确认无") >= 0 })`);
+    check(afterOld.owner && !afterOld.stale && !afterOld.error, "Y1 " + confirmMode + " 迟到响应不清新 draft、不写旧结果/错误");
+    check(await evaluate(`window.__aiMock.taskConfirmCalls[${oldDeferred}].requestId === "d-e2e-owner"`), "Y2 " + confirmMode + " 旧确认只请求一次");
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  }
+
+  // ---------- Z running/queued 首事件前落盘，step 更新立即保存 ----------
+  const snapshotExpr = `(function(){
+    var key = Object.keys(localStorage).filter(function(k){ return k.indexOf("hg.ai.sessions.v1:") === 0; })[0];
+    var list = key ? JSON.parse(localStorage.getItem(key) || "[]") : [];
+    var entry = list[0];
+    return entry && entry.plan ? { id:entry.id, runStatus:entry.plan.runStatus, steps:entry.plan.state.steps } : null;
+  })()`;
+  for(const entry of [["streamHold", "running"], ["queueHold", "queued"]]){
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+    await sendChat("首事件前快照 " + entry[0]);
+    await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "快照计划卡");
+    if(entry[0] === "queueHold") await evaluate(`window.__aiMock.setMode("queueHold"); document.querySelector("[data-ai-plan-queue]").click(); true`);
+    else await evaluate(`window.__aiMock.setMode("streamHold"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+    const early = await evaluate(snapshotExpr);
+    check(early && early.runStatus === entry[1], "Z1 " + entry[1] + " 首事件前快照已保存");
+    await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  }
+  await sendChat("逐步执行快照回归");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "逐步快照计划卡");
+  await evaluate(`window.__aiMock.setMode("streamStepHold"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`document.querySelector('.ai-plan-step[data-ai-plan-step="0"]').className.indexOf("st-ok") >= 0`, "首个 step 事件");
+  const stepSnap = await evaluate(snapshotExpr);
+  check(stepSnap && stepSnap.runStatus === "running" && stepSnap.steps[0].status === "ok", "Z2 每个 step 更新后立即保存");
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+
+  // ---------- AA 清空历史作废迟到确认/轮询，新空白会话仍可正常留存 ----------
+  await sendChat("建任务交给张三");
+  await waitFor(`!!document.querySelector("[data-ai-owner]")`, "清空历史前确认草稿");
+  await evaluate(`window.__aiMock.setMode("confirmHold404"); document.querySelector("[data-ai-confirm]").click(); true`);
+  const clearDeferred = await evaluate(`window.__aiDeferred.length - 1`);
+  await evaluate(`window.confirm = function(){ return true; }; document.querySelector("[data-ai-history]").click(); document.querySelector("[data-ai-clear-history]").click(); true`);
+  await evaluate(`window.__aiDeferred[${clearDeferred}].reject({ code:404, message:"迟到确认 404" }); true`);
+  await sleep(1700);
+  const cleared = await evaluate(`(function(){
+    var keys = Object.keys(localStorage).filter(function(k){ return k.indexOf("hg.ai.sessions.v1:") === 0; });
+    return { keys:keys.length, draft:!!document.querySelector("[data-ai-owner]"), plan:!!document.querySelector(".ai-plan-card"),
+      welcome:!document.querySelector("#aiWelcome").hidden, stale:document.querySelector("#aiMsgs").textContent.indexOf("迟到确认") >= 0 };
+  })()`);
+  check(cleared.keys === 0 && !cleared.draft && !cleared.plan && cleared.welcome && !cleared.stale, "AA1 清空历史立即清 UI/存储且迟到确认不复活");
+
+  await sendChat("清空后的新计划");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "清空后新计划卡");
+  await evaluate(`window.__aiMock.setMode("hold"); document.querySelector("[data-ai-plan-queue]").click(); true`);
+  await waitFor(`(document.querySelector(".ai-draft-foot") || {}).textContent.indexOf("执行中") >= 0`, "清空后运行计划");
+  await evaluate(`window.__aiMock.setMode("holdPoll"); true`);
+  const pollBase = await evaluate(`window.__aiMock.statusCalls()`);
+  await waitFor(`window.__aiMock.statusCalls() > ${pollBase}`, "迟到轮询发起");
+  const pollDeferred = await evaluate(`window.__aiDeferred.length - 1`);
+  const cancelBase = await evaluate(`window.__aiMock.cancelCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-history]").click(); document.querySelector("[data-ai-clear-history]").click(); true`);
+  await waitFor(`window.__aiMock.cancelCalls.length === ${cancelBase + 1}`, "清空历史请求取消运行计划");
+  await evaluate(`window.__aiDeferred[${pollDeferred}].resolve(); true`);
+  await sleep(1800);
+  const afterPoll = await evaluate(`(function(){
+    var key = Object.keys(localStorage).filter(function(k){ return k.indexOf("hg.ai.sessions.v1:") === 0; })[0];
+    return { stored:!!key, draft:!!document.querySelector(".ai-plan-card"), welcome:!document.querySelector("#aiWelcome").hidden };
+  })()`);
+  check(!afterPoll.stored && !afterPoll.draft && afterPoll.welcome, "AA2 清空历史后迟到轮询不写回存储或 UI");
+  await sendChat("清空后再次新建会话");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "新空白会话继续使用");
+  const fresh = await evaluate(snapshotExpr);
+  check(fresh && fresh.steps.length === 2, "AA3 新空白会话后续正常使用并持久化");
+
+  // ---------- AB 服务端仅 clearFields 描述时单步与计划均可确认 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("仅清空描述计划检查");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "仅清空描述计划卡");
+  check(await evaluate(`!document.querySelector("[data-ai-plan-confirm]").disabled`), "AB1 计划仅 clearFields 描述可确认");
+  const clearOnlyBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${clearOnlyBase + 1}`, "仅清空描述计划确认");
+  const clearOnlyBody = await evaluate(`window.__aiMock.confirmCalls[${clearOnlyBase}]`);
+  check(clearOnlyBody.requestId === "p-e2e-clear-only" && clearOnlyBody.steps.length === 0, "AB2 计划仅清空描述无需重复提交原草稿字段");
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("update_task 描述清理检查");
+  await waitFor(`!!document.querySelector("[data-ai-confirm]") && !document.querySelector("[data-ai-confirm]").disabled`, "单步仅清空描述可确认");
+  check(true, "AB3 单步仅 clearFields 描述可确认");
+  const taskClearBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${taskClearBase + 1}`, "单步仅清空描述确认");
+  const taskClear = await evaluate(`window.__aiMock.taskConfirmCalls[${taskClearBase}]`);
+  check(JSON.stringify(taskClear.clearFields) === '["description"]' && !("description" in taskClear), "AB4 单步 clearFields 描述随确认提交");
 
   check(errors.length === 0, "F1 页面无 JS 异常" + (errors.length ? "：" + errors.join(" | ") : ""));
 } catch (e) {

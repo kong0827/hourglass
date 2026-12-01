@@ -60,6 +60,7 @@ function enterProfileView(){
   updateMePreview();
   /* AI 配置每次进页面都重新拉：可能在别的设备上改过 */
   loadAiConfig();
+  loadAiGovernance();
   loadNotificationPreferences();
   hideMeTokenReveal();
   loadMeTokens();
@@ -719,6 +720,226 @@ if($("meAiClear")){
     }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
   });
 }
+/* ==================== AI 执行治理 ==================== */
+var aiGovernance = null;
+var aiGovernanceProjects = [];
+var AI_GRANT_ACTIONS = {
+  create_task: "新建工作项", create_demand: "新建需求", demand_action: "需求流转",
+  move_task: "工作项移列", update_task: "更新工作项", update_demand: "更新需求",
+  add_subtask: "新增子任务", add_dependency: "新增依赖", add_comment: "发表评论并提醒成员",
+  log_time: "登记工时", query: "只读查询"
+};
+function aiGovernanceMessage(text, bad){
+  var el = $("meAiGovernanceResult");
+  if(!el) return;
+  el.textContent = text || "";
+  el.className = bad ? "foot-note is-error" : "foot-note";
+}
+function loadAiGovernance(){
+  if(!$("meAiGrantList")) return;
+  $("meAiGrantList").innerHTML = '<div class="foot-note">加载中…</div>';
+  $("meAiPreferenceList").innerHTML = '<div class="foot-note">加载中…</div>';
+  aiGovernanceMessage("");
+  API.get("/api/ai/assistant/governance").then(function(d){
+    aiGovernance = d || {};
+    renderAiGovernance();
+  }).catch(function(ex){
+    aiGovernance = null;
+    $("meAiGrantList").innerHTML = '<div class="foot-note">授权加载失败：' + esc(ex.message || "未知错误") + '</div>';
+    $("meAiPreferenceList").innerHTML = "";
+  });
+  /* 项目候选沿用助手 bootstrap 的可写项目，前端不自行扩大授权范围 */
+  API.get("/api/ai/assistant/bootstrap").then(function(d){
+    aiGovernanceProjects = ((d && d.projects) || []).slice();
+    fillAiGovernanceProjects();
+  }).catch(function(){ aiGovernanceProjects = []; });
+  loadAiTriggers();
+}
+function renderAiGovernance(){
+  if(!aiGovernance) return;
+  var p = aiGovernance.policy || {}, canManage = !!aiGovernance.canManagePolicy;
+  if($("meAiPolicyBlock")) $("meAiPolicyBlock").hidden = !canManage;
+  if($("meAiKillSwitch")) $("meAiKillSwitch").checked = !!p.killSwitch;
+  if($("meAiCallBudget")) $("meAiCallBudget").value = p.dailyCallBudget == null ? "" : p.dailyCallBudget;
+  if($("meAiTokenBudget")) $("meAiTokenBudget").value = p.dailyTokenBudget == null ? "" : p.dailyTokenBudget;
+  if($("meAiPolicyUsage")){
+    $("meAiPolicyUsage").textContent = "今日已用 " + (aiGovernance.usedCallsToday || 0) + " 次调用 / " +
+      (aiGovernance.usedTokensToday || 0) + " tokens；0 表示不限制。";
+  }
+  var grants = aiGovernance.grants || [];
+  $("meAiGrantList").innerHTML = grants.length ? grants.map(function(g){
+    var project = aiGovernanceProjects.filter(function(p){ return p.id === g.projectId; })[0];
+    return '<div class="ai-governance-row"><b>' + esc(AI_GRANT_ACTIONS[g.action] || g.action) + '</b>' +
+      '<span>' + esc(project ? project.name : (g.projectId || "所有可写项目")) + '</span>' +
+      '<em class="' + (g.mode === "auto" ? "is-auto" : "") + '">' + esc(g.mode || "confirm") + '</em></div>';
+  }).join("") : '<div class="foot-note">尚无授权；默认全部为 confirm。</div>';
+  var prefs = aiGovernance.preferences || {}, keys = Object.keys(prefs);
+  $("meAiPreferenceList").innerHTML = keys.length ? keys.map(function(k){
+    return '<div class="ai-governance-row"><b>' + esc(k) + '</b><span>' + esc(prefs[k]) + '</span></div>';
+  }).join("") : '<div class="foot-note">尚无显式偏好。</div>';
+}
+function fillAiGovernanceProjects(){
+  [["meAiGrantProject", "所有可写项目"], ["meAiTriggerProject", "当前空间"]].forEach(function(pair){
+    var el = $(pair[0]);
+    if(!el) return;
+    var current = el.value;
+    el.innerHTML = '<option value="">' + esc(pair[1]) + '</option>' + aiGovernanceProjects.map(function(p){
+      return '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + '</option>';
+    }).join("");
+    el.value = current;
+  });
+}
+function saveAiPolicy(){
+  if(!aiGovernance || !aiGovernance.canManagePolicy) return;
+  var btn = $("meAiPolicySave");
+  var calls = Number($("meAiCallBudget").value), tokens = Number($("meAiTokenBudget").value);
+  if(!isFinite(calls) || !isFinite(tokens) || calls < 0 || tokens < 0){
+    aiGovernanceMessage("预算必须是非负数", true); return;
+  }
+  btn.disabled = true;
+  API.post("/api/ai/assistant/governance/policy", {
+    killSwitch: $("meAiKillSwitch").checked,
+    dailyCallBudget: Math.floor(calls), dailyTokenBudget: Math.floor(tokens)
+  }).then(function(){
+    btn.disabled = false;
+    aiGovernanceMessage("空间策略已保存");
+    loadAiGovernance();
+  }).catch(function(ex){
+    btn.disabled = false;
+    aiGovernanceMessage(ex.message || "保存失败", true);
+  });
+}
+function saveAiGrant(){
+  var action = $("meAiGrantAction").value, projectId = $("meAiGrantProject").value;
+  var mode = $("meAiGrantMode").value, btn = $("meAiGrantSave");
+  function save(){
+    btn.disabled = true;
+    API.post("/api/ai/assistant/governance/grants", { action: action, projectId: projectId, mode: mode }).then(function(){
+      btn.disabled = false;
+      aiGovernanceMessage(mode === "auto" ? "已明确开启 auto 授权" : "已改为每次确认");
+      loadAiGovernance();
+    }).catch(function(ex){
+      btn.disabled = false;
+      aiGovernanceMessage(ex.message || "保存授权失败", true);
+    });
+  }
+  if(mode === "auto"){
+    UI.showConfirm({
+      title: "开启自动执行",
+      msg: "auto 授权允许后台队列、定时和事件触发在无人确认时执行「" + esc(AI_GRANT_ACTIONS[action] || action) +
+        "」。请确认你信任该动作在当前项目范围内的自动执行。",
+      okText: "明确允许 auto", danger: false
+    }).then(function(ok){ if(ok) save(); });
+  }else save();
+}
+function saveAiPreference(){
+  var key = $("meAiPreferenceKey").value.trim(), value = $("meAiPreferenceValue").value.trim();
+  if(!key){ aiGovernanceMessage("请填写偏好键", true); return; }
+  var btn = $("meAiPreferenceSave");
+  btn.disabled = true;
+  API.post("/api/ai/assistant/governance/preferences", { key: key, value: value }).then(function(){
+    btn.disabled = false;
+    $("meAiPreferenceKey").value = "";
+    $("meAiPreferenceValue").value = "";
+    aiGovernanceMessage("偏好已保存");
+    loadAiGovernance();
+  }).catch(function(ex){
+    btn.disabled = false;
+    aiGovernanceMessage(ex.message || "保存偏好失败", true);
+  });
+}
+function loadAiTriggers(){
+  var box = $("meAiTriggerList");
+  if(!box) return;
+  box.innerHTML = '<div class="foot-note">加载中…</div>';
+  API.get("/api/ai/assistant/triggers").then(function(list){
+    renderAiTriggers(list || []);
+  }).catch(function(ex){
+    box.innerHTML = '<div class="foot-note">触发器加载失败：' + esc(ex.message || "未知错误") + '</div>';
+  });
+}
+function renderAiTriggers(list){
+  var box = $("meAiTriggerList");
+  if(!box) return;
+  box.innerHTML = list.length ? list.map(function(t){
+    var rule = t.triggerType === "schedule" ? (t.scheduleCron || "—") :
+      (t.eventType === "demand.changed" ? "需求变更" : "工作项变更");
+    var project = aiGovernanceProjects.filter(function(p){ return p.id === t.projectId; })[0];
+    return '<div class="ai-governance-row ai-trigger-row"><div><b>' + esc(t.name || "未命名触发器") + '</b>' +
+      '<small>' + esc(rule) + (t.projectId ? " · " + esc(project ? project.name : t.projectId) : " · 当前空间") + '</small>' +
+      (t.lastResult ? '<small class="is-error">' + esc(t.lastResult) + '</small>' : "") + '</div>' +
+      '<em class="' + (t.enabled ? "is-auto" : "") + '">' + (t.enabled ? "启用" : "停用") + '</em>' +
+      '<button class="btn ghost sm" type="button" data-ai-trigger-toggle="' + esc(t.id) + '">' + (t.enabled ? "停用" : "启用") + '</button>' +
+      '<button class="btn ghost sm" type="button" data-ai-trigger-delete="' + esc(t.id) + '">删除</button></div>';
+  }).join("") : '<div class="foot-note">还没有个人触发器。</div>';
+}
+function syncAiTriggerFields(){
+  var schedule = $("meAiTriggerType").value === "schedule";
+  if($("meAiTriggerScheduleField")) $("meAiTriggerScheduleField").hidden = !schedule;
+  if($("meAiTriggerEventField")) $("meAiTriggerEventField").hidden = schedule;
+}
+function createAiTrigger(){
+  var name = $("meAiTriggerName").value.trim(), prompt = $("meAiTriggerPrompt").value.trim();
+  var type = $("meAiTriggerType").value;
+  if(!name || !prompt){ aiGovernanceMessage("请填写触发器名称和提示词", true); return; }
+  if(type === "schedule" && !$("meAiTriggerCron").value.trim()){
+    aiGovernanceMessage("请填写五段 Cron 表达式", true); return;
+  }
+  var btn = $("meAiTriggerCreate");
+  btn.disabled = true;
+  API.post("/api/ai/assistant/triggers", {
+    name: name, triggerType: type,
+    scheduleCron: type === "schedule" ? $("meAiTriggerCron").value.trim() : null,
+    eventType: type === "event" ? $("meAiTriggerEvent").value : null,
+    prompt: prompt, projectId: $("meAiTriggerProject").value,
+    enabled: $("meAiTriggerEnabled").checked
+  }).then(function(){
+    btn.disabled = false;
+    $("meAiTriggerName").value = "";
+    $("meAiTriggerCron").value = "";
+    $("meAiTriggerPrompt").value = "";
+    aiGovernanceMessage("触发器已创建");
+    loadAiTriggers();
+  }).catch(function(ex){
+    btn.disabled = false;
+    aiGovernanceMessage(ex.message || "创建触发器失败", true);
+  });
+}
+function setAiTriggerEnabled(id, enabled){
+  var target = null;
+  API.get("/api/ai/assistant/triggers").then(function(list){
+    (list || []).forEach(function(t){ if(t.id === id) target = t; });
+    if(!target) throw new Error("触发器不存在");
+    target.enabled = enabled;
+    return API.post("/api/ai/assistant/triggers", {
+      id: target.id, name: target.name, triggerType: target.triggerType,
+      scheduleCron: target.scheduleCron, eventType: target.eventType, prompt: target.prompt,
+      projectId: target.projectId, enabled: enabled
+    });
+  }).then(function(){
+    aiGovernanceMessage(enabled ? "触发器已启用" : "触发器已停用");
+    loadAiTriggers();
+  }).catch(function(ex){ aiGovernanceMessage(ex.message || "操作失败", true); });
+}
+if($("meAiPolicySave")) $("meAiPolicySave").addEventListener("click", saveAiPolicy);
+if($("meAiGrantSave")) $("meAiGrantSave").addEventListener("click", saveAiGrant);
+if($("meAiPreferenceSave")) $("meAiPreferenceSave").addEventListener("click", saveAiPreference);
+if($("meAiTriggerCreate")) $("meAiTriggerCreate").addEventListener("click", createAiTrigger);
+if($("meAiTriggerType")) $("meAiTriggerType").addEventListener("change", syncAiTriggerFields);
+if($("meAiTriggerList")) $("meAiTriggerList").addEventListener("click", function(e){
+  var toggle = e.target.closest("[data-ai-trigger-toggle]");
+  if(toggle){ setAiTriggerEnabled(toggle.dataset.aiTriggerToggle, toggle.textContent === "启用"); return; }
+  var del = e.target.closest("[data-ai-trigger-delete]");
+  if(!del) return;
+  var id = del.dataset.aiTriggerDelete;
+  UI.showConfirm({ title: "删除触发器", msg: "删除后不再定时或响应事件触发，已有执行记录不受影响。", okText: "删除" }).then(function(ok){
+    if(!ok) return;
+    API.post("/api/ai/assistant/triggers/" + encodeURIComponent(id) + "/delete", {}).then(function(){
+      aiGovernanceMessage("触发器已删除");
+      loadAiTriggers();
+    }).catch(function(ex){ aiGovernanceMessage(ex.message || "删除失败", true); });
+  });
+});
 $("mePwdSave") && $("mePwdSave").addEventListener("click", function(){
   var oldPwd = $("meOldPwd").value;
   var newPwd = $("meNewPwd").value;
