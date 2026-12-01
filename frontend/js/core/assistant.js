@@ -516,16 +516,17 @@ function bind(){
       renderAttachments();
       return;
     }
+    if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
   });
   els.draftSlot.addEventListener("input", function(e){
     if(planState) onPlanEdit(e);
-    else { noteDraftUpdateInput(e); syncDraftState(); }
+    else { noteDraftUpdateInput(e); clearPreview(); syncDraftState(); }
   });
   els.draftSlot.addEventListener("change", function(e){
     if(planState) onPlanChange(e);
-    else { noteDraftUpdateInput(e); onDraftChange(e); }
+    else { noteDraftUpdateInput(e); clearPreview(); onDraftChange(e); }
   });
   els.form.addEventListener("submit", function(e){
     e.preventDefault();
@@ -1905,7 +1906,9 @@ function renderDraft(){
       '</div>' +
       body +
       '<div class="ai-draft-note" data-ai-hint></div>' +
+      '<div class="ai-preview" data-ai-preview-slot hidden></div>' +
       '<div class="ai-draft-foot">' +
+        '<button class="btn sm" type="button" data-ai-preview>预览变更</button>' +
         '<button class="btn sm" type="button" data-ai-discard>放弃</button>' +
         '<button class="btn sm primary" type="button" data-ai-confirm>' + esc(confirmLabel()) + '</button>' +
       '</div>' +
@@ -2352,6 +2355,64 @@ function confirmDraft(){
   });
 }
 
+/* 预检只读：按与确认相同的规则算出会改哪些字段，不写库、不消耗额度 */
+function previewDraft(){
+  if(!draft || !requestId) return;
+  syncDraftState();
+  var btn = field("[data-ai-preview]");
+  if(btn && btn.disabled) return;
+  var need = draftNeeds();
+  if(need.length){ toast("还需要补充：" + need.join("、"), "warn"); return; }
+  var seq = chatSeq, rid = requestId, sid = sessionId;
+  if(btn){ btn.disabled = true; btn.textContent = "预检中…"; }
+  API.post("/api/ai/assistant/preview", confirmPayload()).then(function(res){
+    if(seq !== chatSeq || rid !== requestId || sid !== sessionId) return;
+    if(btn){ btn.disabled = false; btn.textContent = "预览变更"; }
+    renderPreview(res || {});
+  }).catch(function(ex){
+    if(seq !== chatSeq || rid !== requestId || sid !== sessionId) return;
+    if(btn){ btn.disabled = false; btn.textContent = "预览变更"; }
+    var slot = field("[data-ai-preview-slot]");
+    if(slot){
+      slot.hidden = false;
+      slot.innerHTML = '<div class="ai-preview-warn">无法预检：' +
+        esc((ex && ex.message) || "请稍后重试") + '</div>';
+    }
+  });
+}
+
+function renderPreview(res){
+  var slot = field("[data-ai-preview-slot]");
+  if(!slot) return;
+  slot.hidden = false;
+  var changes = res.changes || [], warnings = res.warnings || [];
+  var blocked = res.canExecute === false;
+  var html = '<div class="ai-preview-head' + (blocked ? " warn" : "") + '">' +
+    esc(res.message || (blocked ? "这次无法执行" : "预检结果")) + '</div>';
+  for(var i = 0; i < warnings.length; i++){
+    html += '<div class="ai-preview-warn">' + esc(warnings[i]) + '</div>';
+  }
+  if(changes.length){
+    html += '<ul class="ai-preview-list">';
+    for(var j = 0; j < changes.length; j++){
+      var c = changes[j];
+      var before = c.before ? String(c.before) : "";
+      var after = c.after ? String(c.after) : "";
+      var val = before ? (esc(before) + ' → ' + esc(after)) : esc(after);
+      html += '<li><span class="k">' + esc(c.label || c.field || "") + '</span><span class="v">' + val + '</span></li>';
+    }
+    html += '</ul>';
+  } else if(!blocked){
+    html += '<div class="ai-preview-empty">没有需要修改的字段。</div>';
+  }
+  slot.innerHTML = html;
+}
+
+function clearPreview(){
+  var slot = field("[data-ai-preview-slot]");
+  if(slot){ slot.hidden = true; slot.innerHTML = ""; }
+}
+
 function afterConfirm(action, res){
   var msg = res.message || "已完成。";
   var links = [];
@@ -2379,6 +2440,9 @@ function afterConfirm(action, res){
   if(action === "add_dependency") refreshGanttIfOpen();
   if(action === "move_task" && res.taskId && rt.editingId === res.taskId){
     appendNote("工作项抽屉里显示的状态可能已过期，重新打开即可看到最新状态。");
+  }
+  if(res.verified === false){
+    appendNote(res.verifyNote || "执行已提交，但未能核对结果，请打开目标确认。");
   }
 }
 
@@ -2840,6 +2904,10 @@ function planStepHTML(step, eff){
       ? '<button class="ai-rebind" type="button" data-ai-href="' + esc(step.result.href) + '">' +
           (step.result.kind === "demand" ? "查看需求" : "打开工作项") + '</button>' : "";
     meta += '<div class="ai-plan-msg ok">' + esc(step.statusText || "已完成") + href + '</div>';
+    if(step.result && step.result.verified === false){
+      meta += '<div class="ai-plan-msg warn">' +
+        esc(step.result.verifyNote || "已提交，但未能核对结果，请打开目标确认。") + '</div>';
+    }
   } else if(!off && !planRunning){
     var miss = planMissingHint(step);
     if(miss) meta += '<div class="ai-plan-msg">' + esc(miss) + '</div>';

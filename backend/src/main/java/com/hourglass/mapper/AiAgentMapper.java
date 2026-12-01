@@ -43,6 +43,11 @@ public interface AiAgentMapper {
 
     List<AiAgentRun> selectResumable(@Param("now") LocalDateTime now, @Param("limit") int limit);
 
+    List<AiAgentRun> selectRecentRuns(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                                      @Param("limit") int limit);
+
+    int deleteOldRuns(@Param("cutoff") LocalDateTime cutoff, @Param("limit") int limit);
+
     int insertStep(AiAgentStep step);
 
     List<AiAgentStep> selectSteps(@Param("runId") String runId, @Param("version") int version);

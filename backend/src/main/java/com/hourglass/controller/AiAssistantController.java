@@ -9,8 +9,10 @@ import com.hourglass.dto.AiAssistantConfirmResponse;
 import com.hourglass.dto.AiAssistantFeedbackRequest;
 import com.hourglass.dto.AiAssistantPlanConfirmRequest;
 import com.hourglass.dto.AiAssistantPlanConfirmResponse;
+import com.hourglass.dto.AiAssistantPreview;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
+import com.hourglass.dto.AiAssistantRunView;
 import com.hourglass.entity.Workspace;
 import com.hourglass.dto.AiAssistantPlanStep;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
@@ -233,6 +235,23 @@ public class AiAssistantController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(assistantService.planStatus(userId, ws.getId(), id));
+    }
+
+    @PostMapping("/api/ai/assistant/preview")
+    public ApiResult<AiAssistantPreview> preview(@Valid @RequestBody AiAssistantConfirmRequest req,
+                                                 @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        /* 只读预检：不写库、不调用模型，与确认执行共用同一份服务端草稿与目标解析规则 */
+        return ApiResult.ok(assistantService.preview(userId, ws.getId(), req));
+    }
+
+    @GetMapping("/api/ai/assistant/runs")
+    public ApiResult<List<AiAssistantRunView>> runs(@RequestParam(required = false, defaultValue = "20") int limit,
+                                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.runs(userId, ws.getId(), limit));
     }
 
     @PostMapping("/api/ai/assistant/plans/{id}/cancel")

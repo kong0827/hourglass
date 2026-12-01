@@ -21,4 +21,8 @@ public class AiAssistantConfirmResponse {
     private String queryType;
     /** 给人看的结果说明 */
     private String message;
+    /** 执行后回读核对：true=目标状态与预期一致；false=未核对通过；null=无需核对 */
+    private Boolean verified;
+    /** 核对说明；未核对通过时提示打开目标人工确认 */
+    private String verifyNote;
 }

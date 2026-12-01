@@ -177,6 +177,21 @@
     LIMIT #{limit}
   </select>
 
+  <select id="selectRecentRuns" resultMap="runMap">
+    SELECT * FROM ai_agent_run
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+    ORDER BY created_at DESC
+    LIMIT #{limit}
+  </select>
+
+  <!-- 只清理已结束的运行；子步骤由外键级联删除。LIMIT 让大批量历史分批释放锁。 -->
+  <delete id="deleteOldRuns">
+    DELETE FROM ai_agent_run
+    WHERE status IN ('completed', 'failed', 'canceled')
+      AND updated_at &lt; #{cutoff}
+    LIMIT #{limit}
+  </delete>
+
   <insert id="insertStep">
     INSERT INTO ai_agent_step
       (id, run_id, version, step_no, action, label, step_json, status, message,

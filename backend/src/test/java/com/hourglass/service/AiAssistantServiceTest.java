@@ -10,6 +10,9 @@ import com.hourglass.dto.AiAssistantMessage;
 import com.hourglass.dto.AiAssistantMissing;
 import com.hourglass.dto.AiAssistantPlanConfirmRequest;
 import com.hourglass.dto.AiAssistantPlanConfirmResponse;
+import com.hourglass.dto.AiAssistantPreview;
+import com.hourglass.dto.AiAssistantPreviewChange;
+import com.hourglass.dto.AiAssistantRunView;
 import com.hourglass.dto.AiAssistantPlanStep;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
 import com.hourglass.dto.AiAssistantPlanStepResult;
@@ -2159,6 +2162,142 @@ class AiAssistantServiceTest {
         verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
     }
 
+    @Test
+    void previewUpdateTaskShowsFieldDiffAndClearSemantics() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        old.setOwnerUserId("U2");
+        old.setPriority("P2");
+        old.setStartDate(LocalDate.of(2026, 12, 3));
+        old.setDueDate(LocalDate.of(2026, 12, 5));
+        old.setDescription("原描述");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\","
+                + "\"priority\":\"P0\",\"description\":\"新描述\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("改优先级和描述"));
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setClearFields(Arrays.asList("startDate", "dueDate"));
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+
+        assertEquals("update_task", preview.getAction());
+        assertEquals("task", preview.getKind());
+        assertTrue(preview.isCanExecute());
+        assertEquals("登录页改版", preview.getTitle());
+        assertEquals("P2", changeOf(preview, "priority").getBefore());
+        assertEquals("P0", changeOf(preview, "priority").getAfter());
+        assertEquals("（清空）", changeOf(preview, "startDate").getAfter());
+        assertEquals("（清空）", changeOf(preview, "dueDate").getAfter());
+        assertEquals("新描述", changeOf(preview, "description").getAfter());
+        /* 未填且未留空：负责人不应被当成「清空」 */
+        assertNull(changeOf(preview, "ownerUserId"));
+        assertTrue(preview.getMessage().contains("项变化"));
+    }
+
+    @Test
+    void previewBlocksWhenTargetProjectBecomesReadOnly() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"create_task\",\"draft\":{\"title\":\"登录页改版\",\"reqId\":\"P1\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个登录页改版任务"));
+        /* 草稿构建后可写被收回：预检应拦下并给出不可执行提示 */
+        allow("P1", true, false);
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+
+        assertFalse(preview.isCanExecute());
+        assertFalse(preview.getWarnings().isEmpty());
+        assertTrue(preview.getWarnings().get(0).contains("查看权限"));
+        assertTrue(preview.getMessage().contains("无法执行"));
+    }
+
+    @Test
+    void confirmVerificationPassesWhenReadbackMatches() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        final Task[] current = new Task[]{ task("K1", WS, "doing") };
+        current[0].setPriority("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> current[0]);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(3);
+            Task updated = task("K1", WS, "doing");
+            updated.setPriority(save.getPriority());
+            current[0] = updated;
+            return updated;
+        });
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"priority\":\"P0\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("优先级改成P0"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        assertEquals(Boolean.TRUE, out.getVerified());
+        assertNotNull(out.getVerifyNote());
+    }
+
+    @Test
+    void confirmVerificationFlagsUnreadableTargetWithoutFailingWrite() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        final Task[] current = new Task[]{ task("K1", WS, "doing") };
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> current[0]);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            Task updated = task("K1", WS, "doing");
+            updated.setPriority("P0");
+            current[0] = null;   /* 写入成功后回读拿不到，模拟核对失败 */
+            return updated;
+        });
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"priority\":\"P0\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("优先级改成P0"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        assertEquals("K1", out.getTaskId());
+        assertEquals(Boolean.FALSE, out.getVerified());
+        assertTrue(out.getVerifyNote().contains("未回读到工作项"));
+    }
+
+    @Test
+    void runsReturnsOwnPlansWithVerificationOutcome() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task created = task("K9", WS, "backlog");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+        when(taskQuery.forDeepLink(USER, "K9")).thenReturn(created);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"登录页改版\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"注册页改版\",\"reqId\":\"P1\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("建一个登录页改版任务，再建一个注册页改版任务"));
+        assertEquals("plan", chat.getIntent());
+        service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        List<AiAssistantRunView> runs = service.runs(USER, WS, 20);
+
+        assertEquals(1, runs.size());
+        AiAssistantRunView view = runs.get(0);
+        assertEquals("completed", view.getStatus());
+        assertEquals(2, view.getSteps().size());
+        AiAssistantRunView.Step step = view.getSteps().get(0);
+        assertEquals("create_task", step.getAction());
+        assertEquals("ok", step.getStatus());
+        assertEquals(Boolean.TRUE, step.getVerified());
+    }
+
+    private static AiAssistantPreviewChange changeOf(AiAssistantPreview preview, String field) {
+        for (AiAssistantPreviewChange change : preview.getChanges()) {
+            if (field.equals(change.getField())) {
+                return change;
+            }
+        }
+        return null;
+    }
+
     private static AiAssistantPlanConfirmRequest planConfirm(String requestId) {
         assertNotNull(requestId);
         AiAssistantPlanConfirmRequest req = new AiAssistantPlanConfirmRequest();
@@ -2387,6 +2526,15 @@ class AiAssistantServiceTest {
                 for (com.hourglass.entity.AiAgentRun run : runs.values()) {
                     if ("queued".equals(run.getStatus())) out.add(run);
                 }
+                return out;
+            });
+            when(mapper.selectRecentRuns(anyString(), anyString(), anyInt())).thenAnswer(invocation -> {
+                java.util.List<com.hourglass.entity.AiAgentRun> out = new java.util.ArrayList<com.hourglass.entity.AiAgentRun>();
+                for (com.hourglass.entity.AiAgentRun run : runs.values()) {
+                    if (run.getWorkspaceId().equals(invocation.getArgument(0))
+                            && run.getUserId().equals(invocation.getArgument(1))) out.add(run);
+                }
+                out.sort((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
                 return out;
             });
             when(mapper.insertStep(any(com.hourglass.entity.AiAgentStep.class))).thenAnswer(invocation -> {

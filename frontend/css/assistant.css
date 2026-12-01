@@ -266,6 +266,16 @@
 .ai-draft-note{margin-top:9px;font-size:12.5px;line-height:18px;color:var(--text-3);}
 .ai-draft-foot{display:flex;justify-content:flex-end;gap:var(--space-2);margin-top:12px;}
 .ai-draft-foot .btn[disabled]{opacity:.55;cursor:not-allowed;}
+/* ---------- 执行前预检 ---------- */
+.ai-preview{margin-top:8px;padding:7px 9px;border-radius:var(--r-sm);background:var(--surface-sunken);font-size:12px;line-height:17px;}
+.ai-preview-head{font-weight:600;color:var(--text);}
+.ai-preview-head.warn{color:var(--danger-fg);}
+.ai-preview-warn{margin-top:3px;color:var(--danger-fg);overflow-wrap:anywhere;}
+.ai-preview-list{margin:5px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px;}
+.ai-preview-list li{display:flex;gap:8px;align-items:baseline;}
+.ai-preview-list .k{flex:0 0 auto;min-width:64px;color:var(--text-3);}
+.ai-preview-list .v{flex:1 1 auto;color:var(--text);overflow-wrap:anywhere;}
+.ai-preview-empty{margin-top:3px;color:var(--text-3);}
 /* ---------- 多步计划卡 ---------- */
 .ai-plan-summary{margin-top:6px;font-size:12px;line-height:17px;color:var(--text-3);overflow-wrap:anywhere;}
 .ai-plan-steps{display:flex;flex-direction:column;gap:6px;margin-top:8px;}
@@ -288,6 +298,7 @@
 .ai-plan-msg+.ai-rebind{margin:4px 0 0 20px;}
 .ai-rebind:disabled{opacity:.55;cursor:not-allowed;}
 .ai-plan-msg.ok{color:var(--success-fg);}
+.ai-plan-msg.warn{color:var(--danger-fg);}
 .ai-plan-step.st-failed .ai-plan-msg{color:var(--danger-fg);}
 .ai-plan-step .ai-field{margin-top:6px;}
 .ai-plan-step .ai-field > span{font-size:11px;}

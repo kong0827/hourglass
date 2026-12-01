@@ -22,9 +22,12 @@ import com.hourglass.dto.AiAssistantPlanConfirmRequest;
 import com.hourglass.dto.AiAssistantPlanConfirmResponse;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
 import com.hourglass.dto.AiAssistantPlanStepResult;
+import com.hourglass.dto.AiAssistantPreview;
+import com.hourglass.dto.AiAssistantPreviewChange;
 import com.hourglass.dto.AiAssistantProject;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
+import com.hourglass.dto.AiAssistantRunView;
 import com.hourglass.dto.AiAssistantTaskItem;
 import com.hourglass.dto.AiAssistantUiAction;
 import com.hourglass.dto.AiCapability;
@@ -1685,6 +1688,12 @@ public class AiAssistantService {
     private AiAssistantConfirmResponse dispatchStep(String userId, String workspaceId,
                                                     AiAssistantDraft draft, AiAssistantConfirmRequest req) {
         validateClearFields(draft.getAction(), req.getClearFields());
+        AiAssistantConfirmResponse result = executeAction(userId, workspaceId, draft, req);
+        return verifyResult(userId, workspaceId, draft, req, result);
+    }
+
+    private AiAssistantConfirmResponse executeAction(String userId, String workspaceId,
+                                                     AiAssistantDraft draft, AiAssistantConfirmRequest req) {
         String action = draft.getAction();
         if ("create_demand".equals(action)) {
             return confirmCreateDemand(userId, workspaceId, req, draft);
@@ -1717,6 +1726,464 @@ public class AiAssistantService {
             return confirmQueryStep(userId, workspaceId, draft, draft.getContext());
         }
         return confirmCreateTask(userId, workspaceId, req, draft);
+    }
+
+    // ==================== 执行后自检 ====================
+
+    private static final class VerifyOutcome {
+        private final Boolean verified;
+        private final String note;
+
+        private VerifyOutcome(Boolean verified, String note) {
+            this.verified = verified;
+            this.note = note;
+        }
+
+        private static VerifyOutcome ok(String note) {
+            return new VerifyOutcome(Boolean.TRUE, note);
+        }
+
+        private static VerifyOutcome fail(String note) {
+            return new VerifyOutcome(Boolean.FALSE, note);
+        }
+    }
+
+    /**
+     * 执行后回读核对：写事务刚提交，读回来的就是目标当前状态。
+     * 只核对「存在 + 关键字段一致」，不替代业务校验；读不到时降级为「未核对」，
+     * 不把核对失败当成业务失败——事务已提交，回滚会与已发出的副作用不一致。
+     */
+    private AiAssistantConfirmResponse verifyResult(String userId, String workspaceId,
+                                                    AiAssistantDraft draft, AiAssistantConfirmRequest req,
+                                                    AiAssistantConfirmResponse result) {
+        if (result == null || "query".equals(result.getKind())) {
+            return result;
+        }
+        try {
+            VerifyOutcome outcome = verifyOutcome(userId, workspaceId, draft, req, result);
+            result.setVerified(outcome.verified);
+            result.setVerifyNote(outcome.note);
+        } catch (RuntimeException e) {
+            log.warn("助手执行后自检失败：{}", result.getKind(), e);
+            result.setVerified(null);
+            result.setVerifyNote("执行已提交，但未能回读核对，请打开目标确认");
+        }
+        return result;
+    }
+
+    private VerifyOutcome verifyOutcome(String userId, String workspaceId,
+                                        AiAssistantDraft draft, AiAssistantConfirmRequest req,
+                                        AiAssistantConfirmResponse result) {
+        String action = draft.getAction();
+        if ("create_task".equals(action) || "update_task".equals(action) || "move_task".equals(action)
+                || "add_subtask".equals(action) || "add_dependency".equals(action) || "log_time".equals(action)
+                || ("add_comment".equals(action) && "task".equals(commentTarget(req, draft)))) {
+            Task task = taskQuery.forDeepLink(userId, result.getTaskId());
+            if (task == null) {
+                return VerifyOutcome.fail("已提交，但未回读到工作项，请刷新建看板确认");
+            }
+            if ("move_task".equals(action)) {
+                String target = resolveColumn(workspaceId, pick(req.getTargetColumn(), draft.getTargetColumn()));
+                if (target != null && !target.equals(task.getBoardColumn())) {
+                    return VerifyOutcome.fail("已提交，但工作项当前在「" + columnName(workspaceId, task.getBoardColumn())
+                            + "」，请刷新看板确认");
+                }
+                return VerifyOutcome.ok("已核对：工作项在「" + columnName(workspaceId, task.getBoardColumn()) + "」");
+            }
+            if ("update_task".equals(action) && !taskFieldsMatch(task, req, draft)) {
+                return VerifyOutcome.fail("已提交，但部分字段回读与预期不一致，请打开工作项确认");
+            }
+            if ("add_dependency".equals(action)) {
+                Task from = taskQuery.forDeepLink(userId, pick(req.getDependsOnTaskId(), draft.getDependsOnTaskId()));
+                if (from == null || !java.util.Objects.equals(from.getReqId(), task.getReqId())) {
+                    return VerifyOutcome.fail("已提交，但未回读到前驱工作项，请打开甘特图确认");
+                }
+            }
+            return VerifyOutcome.ok("已核对：工作项存在");
+        }
+        if ("create_demand".equals(action) || "demand_action".equals(action) || "update_demand".equals(action)
+                || ("add_comment".equals(action) && "demand".equals(commentTarget(req, draft)))) {
+            Demand demand = demandService.getVisible(workspaceId, userId, result.getDemandId());
+            if (demand == null) {
+                return VerifyOutcome.fail("已提交，但未回读到需求，请刷新需求池确认");
+            }
+            if ("demand_action".equals(action) && result.getStatusName() != null
+                    && !result.getStatusName().equals(demandStatusName(demand.getStatus()))) {
+                return VerifyOutcome.fail("已提交，但需求当前「" + demandStatusName(demand.getStatus())
+                        + "」与预期不一致，请刷新确认");
+            }
+            if ("update_demand".equals(action) && !demandFieldsMatch(demand, req, draft)) {
+                return VerifyOutcome.fail("已提交，但部分字段回读与预期不一致，请打开需求确认");
+            }
+            return VerifyOutcome.ok("已核对：需求处于「" + demandStatusName(demand.getStatus()) + "」");
+        }
+        return VerifyOutcome.ok(null);
+    }
+
+    private static String commentTarget(AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        return pick(req.getCommentTargetType(), draft.getCommentTargetType());
+    }
+
+    private boolean taskFieldsMatch(Task task, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String priority = updateValue(req.getPriority(), draft.getPriority(), req, "priority");
+        if (priority != null && !nz(normalizePriority(priority)).equals(task.getPriority())) {
+            return false;
+        }
+        LocalDate start = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
+        if (start != null && !start.equals(task.getStartDate())) {
+            return false;
+        }
+        if (isCleared(req, "startDate") && task.getStartDate() != null) {
+            return false;
+        }
+        LocalDate due = updateValue(req.getDueDate(), draft.getDueDate(), req, "dueDate");
+        if (due != null && !due.equals(task.getDueDate())) {
+            return false;
+        }
+        if (isCleared(req, "dueDate") && task.getDueDate() != null) {
+            return false;
+        }
+        String desc = updateText(req.getDescription(), draft.getDescription(), req, "description");
+        return desc == null || desc.equals(Texts.trimToNull(task.getDescription()));
+    }
+
+    private boolean demandFieldsMatch(Demand demand, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String title = updateText(req.getTitle(), draft.getTitle(), req, "title");
+        if (title != null && !Texts.cut(title, 80).equals(demand.getTitle())) {
+            return false;
+        }
+        String priority = updateText(req.getPriority(), draft.getPriority(), req, "priority");
+        if (priority != null && !nz(normalizePriority(priority)).equals(demand.getPriority())) {
+            return false;
+        }
+        LocalDate expect = updateValue(req.getExpectDate(), draft.getExpectDate(), req, "expectDate");
+        if (expect != null && !expect.equals(demand.getExpectDate())) {
+            return false;
+        }
+        if (isCleared(req, "expectDate") && demand.getExpectDate() != null) {
+            return false;
+        }
+        LocalDate ps = updateValue(req.getPlannedStart(), draft.getPlannedStart(), req, "plannedStart");
+        if (ps != null && !ps.equals(demand.getPlannedStart())) {
+            return false;
+        }
+        if (isCleared(req, "plannedStart") && demand.getPlannedStart() != null) {
+            return false;
+        }
+        LocalDate pe = updateValue(req.getPlannedEnd(), draft.getPlannedEnd(), req, "plannedEnd");
+        if (pe != null && !pe.equals(demand.getPlannedEnd())) {
+            return false;
+        }
+        return !isCleared(req, "plannedEnd") || demand.getPlannedEnd() == null;
+    }
+
+    // ==================== 执行前预检 ====================
+
+    /**
+     * 只读预检：按与确认相同的目标解析规则，算出这次会改哪些字段。
+     * 不写库、不调用模型、不消耗额度；目标不可见/不可写或已变化时 canExecute=false，
+     * 但不要据此推断目标是否存在（权限与状态问题给同一句提示）。
+     */
+    public AiAssistantPreview preview(String userId, String workspaceId, AiAssistantConfirmRequest req) {
+        requireMember(userId, workspaceId);
+        purgeDrafts();
+        String requestId = Texts.trimToNull(req.getRequestId());
+        if (requestId == null) {
+            throw AppException.badRequest("缺少草稿凭据");
+        }
+        DraftRecord record = drafts.get(requestId);
+        if (record == null || !record.userId.equals(userId) || !record.workspaceId.equals(workspaceId)) {
+            throw AppException.notFound("草稿已过期或不存在，请重新描述一次");
+        }
+        AiAssistantDraft draft = record.draft;
+        AiAssistantPreview out = new AiAssistantPreview();
+        out.setRequestId(requestId);
+        out.setAction(draft.getAction());
+        out.setActionName(draft.getActionName());
+        out.setKind(previewKind(draft.getAction()));
+        out.setTitle(previewTitle(req, draft));
+        try {
+            switch (draft.getAction()) {
+                case "create_task":
+                    previewCreateTask(out, userId, workspaceId, req, draft);
+                    break;
+                case "create_demand":
+                    previewCreateDemand(out, userId, workspaceId, req, draft);
+                    break;
+                case "demand_action":
+                    previewDemandAction(out, userId, workspaceId, req, draft);
+                    break;
+                case "move_task":
+                    previewMoveTask(out, userId, workspaceId, req, draft);
+                    break;
+                case "update_task":
+                    previewUpdateTask(out, userId, workspaceId, req, draft);
+                    break;
+                case "update_demand":
+                    previewUpdateDemand(out, userId, workspaceId, req, draft);
+                    break;
+                case "add_subtask":
+                    previewSimple(out, "将在工作项下新增子任务", "subtask");
+                    break;
+                case "add_dependency":
+                    previewSimple(out, "将新增工作项依赖", "dependency");
+                    break;
+                case "add_comment":
+                    previewSimple(out, "将发布一条评论", "comment");
+                    break;
+                case "log_time":
+                    previewSimple(out, "将补记工时", "time");
+                    break;
+                case "query":
+                    out.setMessage("只读查询，不修改任何数据");
+                    return out;
+                default:
+                    return out;
+            }
+        } catch (AppException e) {
+            out.setCanExecute(false);
+            out.getWarnings().add(e.getMessage());
+            out.setMessage("预检发现无法执行");
+            return out;
+        } catch (RuntimeException e) {
+            log.warn("助手预检失败：{}", draft.getAction(), e);
+            out.setCanExecute(false);
+            out.getWarnings().add("无法预览：目标可能已变化或你没有权限，请刷新后重试");
+            out.setMessage("未能生成预检");
+            return out;
+        }
+        out.setMessage(out.getChanges().isEmpty() ? "这次确认不会修改任何字段"
+                : "预检完成，共 " + out.getChanges().size() + " 项变化");
+        return out;
+    }
+
+    private void previewCreateTask(AiAssistantPreview out, String userId, String workspaceId,
+                                   AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        List<ProjectRef> projects = loadProjects(workspaceId, userId);
+        ProjectRef project = resolveWritableProject(projects, workspaceId, userId, req.getReqId(), draft.getReqId());
+        out.getChanges().add(change("reqId", "项目", null, project.name));
+        out.getChanges().add(change("title", "标题", null, pick(req.getTitle(), draft.getTitle())));
+        addChange(out, "priority", "优先级", null, normalizePriority(pick(req.getPriority(), draft.getPriority())));
+        addChange(out, "dueDate", "截止日期", null, dateText(req.getDueDate() != null ? req.getDueDate() : draft.getDueDate()));
+        String owner = Texts.trimToNull(draft.getOwnerName()) != null ? draft.getOwnerName()
+                : pick(req.getOwnerUserId(), draft.getOwnerUserId());
+        addChange(out, "ownerUserId", "负责人", null, owner);
+        if ("bug".equals(draft.getItemType())) {
+            addChange(out, "severity", "严重度", null, pick(req.getSeverity(), draft.getSeverity()));
+        }
+        out.setTargetHref("#/board");
+    }
+
+    private void previewCreateDemand(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        List<ProjectRef> projects = loadProjects(workspaceId, userId);
+        ProjectRef project;
+        if (draft.isBindTask()) {
+            String bindId = pick(req.getBindTaskId(), draft.getBindTaskId());
+            Task bind = bindId == null ? null : loadVisibleTask(workspaceId, userId, bindId);
+            if (bind == null) {
+                throw AppException.badRequest("请先选择要绑定的工作项");
+            }
+            project = resolveWritableProject(projects, workspaceId, userId, bind.getReqId(), null);
+            out.getChanges().add(change("bindTaskId", "绑定工作项", null, bind.getTitle()));
+        } else {
+            project = resolveWritableProject(projects, workspaceId, userId, req.getReqId(), draft.getReqId());
+        }
+        out.getChanges().add(change("reqId", "项目", null, project.name));
+        out.getChanges().add(change("title", "标题", null, pick(req.getTitle(), draft.getTitle())));
+        addChange(out, "itemKind", "类型", null, normalizeItemKind(pick(req.getItemKind(), draft.getItemKind())));
+        addChange(out, "priority", "优先级", null, normalizePriority(pick(req.getPriority(), draft.getPriority())));
+        addChange(out, "expectDate", "期望日期", null,
+                dateText(req.getExpectDate() != null ? req.getExpectDate() : draft.getExpectDate()));
+        out.setTargetHref("#/demands");
+    }
+
+    private void previewDemandAction(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String demandId = pick(req.getDemandId(), draft.getDemandId());
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择要操作的需求");
+        }
+        Demand d = demandService.getVisible(workspaceId, userId, demandId);
+        String action = normalizeDemandAction(pick(req.getDemandAction(), draft.getDemandAction()));
+        if (action == null) {
+            throw AppException.badRequest("需求流转动作不合法");
+        }
+        out.setTitle(d.getTitle());
+        addChange(out, "status", "状态", demandStatusName(d.getStatus()),
+                demandStatusName(targetDemandStatus(action, d)));
+        if ("plan".equals(action) || "replan".equals(action)) {
+            addChange(out, "versionId", "版本", draft.getVersionName(),
+                    req.getVersionId() != null ? req.getVersionId() : draft.getVersionId());
+            addChange(out, "plannedStart", "计划开始", dateText(d.getPlannedStart()),
+                    dateText(req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart()));
+            addChange(out, "plannedEnd", "计划结束", dateText(d.getPlannedEnd()),
+                    dateText(req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd()));
+        }
+        out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private void previewMoveTask(AiAssistantPreview out, String userId, String workspaceId,
+                                 AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = pick(req.getTaskId(), draft.getTaskId());
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要移动的工作项");
+        }
+        Task task = taskQuery.forDeepLink(userId, taskId);
+        if (task == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        String target = resolveColumn(workspaceId, pick(req.getTargetColumn(), draft.getTargetColumn()));
+        if (target == null) {
+            throw AppException.badRequest("目标列不合法");
+        }
+        out.setTitle(task.getTitle());
+        addChange(out, "boardColumn", "看板列",
+                columnName(workspaceId, task.getBoardColumn()), columnName(workspaceId, target));
+        out.setTargetHref("#/board?task=" + encode(taskId));
+    }
+
+    private void previewUpdateTask(AiAssistantPreview out, String userId, String workspaceId,
+                                   AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String taskId = pick(req.getTaskId(), draft.getTaskId());
+        if (taskId == null) {
+            throw AppException.badRequest("请先选择要更新的工作项");
+        }
+        Task task = taskQuery.forDeepLink(userId, taskId);
+        if (task == null) {
+            throw AppException.notFound("工作项不存在或你没有访问权限");
+        }
+        projectAccess.assertWriteForUpdate(workspaceId, userId, task.getReqId());
+        out.setTitle(task.getTitle());
+        boolean clearOwner = isCleared(req, "ownerUserId");
+        addUpdateChange(out, "ownerUserId", "负责人", task.getOwnerUserId(),
+                clearOwner ? null : pick(req.getOwnerUserId(), draft.getOwnerUserId()), clearOwner);
+        addUpdateChange(out, "priority", "优先级", task.getPriority(),
+                normalizePriority(pick(req.getPriority(), draft.getPriority())), false);
+        boolean clearStart = isCleared(req, "startDate");
+        addUpdateChange(out, "startDate", "开始日期", dateText(task.getStartDate()),
+                dateText(clearStart ? null : (req.getStartDate() != null ? req.getStartDate() : draft.getStartDate())),
+                clearStart);
+        boolean clearDue = isCleared(req, "dueDate");
+        addUpdateChange(out, "dueDate", "截止日期", dateText(task.getDueDate()),
+                dateText(clearDue ? null : (req.getDueDate() != null ? req.getDueDate() : draft.getDueDate())),
+                clearDue);
+        boolean clearDesc = isCleared(req, "description");
+        addUpdateChange(out, "description", "描述", previewText(task.getDescription()),
+                clearDesc ? null : previewText(pick(req.getDescription(), draft.getDescription())), clearDesc);
+        out.setTargetHref("#/board?task=" + encode(taskId));
+    }
+
+    private void previewUpdateDemand(AiAssistantPreview out, String userId, String workspaceId,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String demandId = pick(req.getDemandId(), draft.getDemandId());
+        if (demandId == null) {
+            throw AppException.badRequest("请先选择要更新的需求");
+        }
+        Demand demand = demandService.getVisible(workspaceId, userId, demandId);
+        out.setTitle(demand.getTitle());
+        addUpdateChange(out, "title", "标题", demand.getTitle(), pick(req.getTitle(), draft.getTitle()), false);
+        addUpdateChange(out, "priority", "优先级", demand.getPriority(),
+                normalizePriority(pick(req.getPriority(), draft.getPriority())), false);
+        boolean clearExpect = isCleared(req, "expectDate");
+        addUpdateChange(out, "expectDate", "期望日期", dateText(demand.getExpectDate()),
+                dateText(clearExpect ? null : (req.getExpectDate() != null ? req.getExpectDate() : draft.getExpectDate())),
+                clearExpect);
+        boolean clearPs = isCleared(req, "plannedStart");
+        addUpdateChange(out, "plannedStart", "计划开始", dateText(demand.getPlannedStart()),
+                dateText(clearPs ? null : (req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart())),
+                clearPs);
+        boolean clearPe = isCleared(req, "plannedEnd");
+        addUpdateChange(out, "plannedEnd", "计划结束", dateText(demand.getPlannedEnd()),
+                dateText(clearPe ? null : (req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd())),
+                clearPe);
+        out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private static void previewSimple(AiAssistantPreview out, String message, String kind) {
+        out.setKind(kind);
+        out.getChanges().add(change("summary", "操作", null, message));
+    }
+
+    private static String previewKind(String action) {
+        if ("create_demand".equals(action) || "demand_action".equals(action) || "update_demand".equals(action)) {
+            return "demand";
+        }
+        if ("create_task".equals(action) || "move_task".equals(action) || "update_task".equals(action)) {
+            return "task";
+        }
+        return action;
+    }
+
+    private static String previewTitle(AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String title = pick(req.getTitle(), draft.getTitle());
+        if (Texts.trimToNull(title) != null) {
+            return Texts.cut(title, 60);
+        }
+        if (Texts.trimToNull(draft.getTaskTitle()) != null) {
+            return draft.getTaskTitle();
+        }
+        return draft.getDemandTitle();
+    }
+
+    private static String targetDemandStatus(String action, Demand demand) {
+        if ("pass".equals(action)) return "pass";
+        if ("rej".equals(action)) return "rej";
+        if ("plan".equals(action) || "replan".equals(action)) return "plan";
+        if ("cancel".equals(action)) return "canceled";
+        if ("restore".equals(action)) return "pass".equals(demand.getCloseStage()) ? "pass" : "review";
+        if ("unplan".equals(action)) return "pass";
+        if ("unpass".equals(action) || "reopen".equals(action)) return "review";
+        return demand.getStatus();
+    }
+
+    private static AiAssistantPreviewChange change(String field, String label, String before, String after) {
+        AiAssistantPreviewChange c = new AiAssistantPreviewChange();
+        c.setField(field);
+        c.setLabel(label);
+        c.setBefore(before);
+        c.setAfter(after);
+        return c;
+    }
+
+    /** 只在 before/after 确实不同时记一行；空 after 不单独展示，避免把「没改」说成清空 */
+    private static void addChange(AiAssistantPreview out, String field, String label, String before, String after) {
+        if (after == null || after.trim().isEmpty()) {
+            return;
+        }
+        if (before != null && before.equals(after)) {
+            return;
+        }
+        out.getChanges().add(change(field, label, before, after));
+    }
+
+    /** 更新类字段：明确留空才显示「（清空）」，没填且没留空视为不修改 */
+    private static void addUpdateChange(AiAssistantPreview out, String field, String label,
+                                        String before, String after, boolean cleared) {
+        if (cleared) {
+            if (before != null && !before.isEmpty()) {
+                out.getChanges().add(change(field, label, before, "（清空）"));
+            }
+            return;
+        }
+        addChange(out, field, label, before, after);
+    }
+
+    private static String dateText(LocalDate date) {
+        return date == null ? null : date.toString();
+    }
+
+    private static String previewText(String text) {
+        String value = Texts.trimToNull(text);
+        return value == null ? null : Texts.cut(value, 40);
+    }
+
+    private static String encode(String value) {
+        try {
+            return java.net.URLEncoder.encode(value == null ? "" : value, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return value == null ? "" : value;
+        }
     }
 
     private static void validateClearFields(String action, List<String> fields) {
@@ -2101,6 +2568,43 @@ public class AiAssistantService {
         AiAssistantPlanConfirmResponse out = planResponse(loadPlan(userId, workspaceId, runId), runId);
         out.setStatus(run.getStatus());
         out.setCancelRequested(Boolean.TRUE.equals(run.getCancelRequested()));
+        return out;
+    }
+
+    /**
+     * 本人最近运行审计：只返回当前空间里自己发起过的计划与步骤轨迹，供前端展示「助手做过什么」。
+     * 不带模型提示词、正文或他人记录。
+     */
+    public List<AiAssistantRunView> runs(String userId, String workspaceId, int limit) {
+        requireMember(userId, workspaceId);
+        int size = limit <= 0 ? 20 : Math.min(limit, 50);
+        List<AiAssistantRunView> out = new ArrayList<AiAssistantRunView>();
+        for (AiAgentRun run : planStore.recentRuns(workspaceId, userId, size)) {
+            AiAssistantRunView view = new AiAssistantRunView();
+            view.setId(run.getId());
+            view.setTitle(run.getTitle());
+            view.setSummary(run.getSummary());
+            view.setStatus(run.getStatus());
+            view.setCancelRequested(Boolean.TRUE.equals(run.getCancelRequested()));
+            view.setLastError(run.getLastError());
+            view.setCreatedAt(run.getCreatedAt());
+            view.setFinishedAt(run.getFinishedAt());
+            for (AiAgentStep row : planStore.steps(run.getId(), run.getVersion())) {
+                AiAssistantRunView.Step step = new AiAssistantRunView.Step();
+                step.setIndex(row.getStepNo());
+                step.setAction(row.getAction());
+                step.setLabel(row.getLabel());
+                step.setStatus(row.getStatus());
+                step.setMessage(row.getMessage());
+                AiAssistantConfirmResponse result = readResult(row);
+                if (result != null) {
+                    step.setVerified(result.getVerified());
+                    step.setHref(result.getHref());
+                }
+                view.getSteps().add(step);
+            }
+            out.add(view);
+        }
         return out;
     }
 

@@ -278,6 +278,14 @@ public class AiAgentPlanStore {
         return mapper.selectResumable(LocalDateTime.now(), limit);
     }
 
+    public List<AiAgentRun> recentRuns(String workspaceId, String userId, int limit) {
+        return mapper.selectRecentRuns(workspaceId, userId, limit);
+    }
+
+    public int purgeBefore(LocalDateTime cutoff, int limit) {
+        return mapper.deleteOldRuns(cutoff, limit);
+    }
+
     public AiAgentStep lockStep(String runId, int version, int stepNo) {
         return mapper.selectStepForUpdate(runId, version, stepNo);
     }

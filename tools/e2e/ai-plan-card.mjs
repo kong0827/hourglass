@@ -73,6 +73,7 @@ const harness = `<!doctype html>
   var taskConfirmCalls = [];
   var statusCalls = 0;
   var planRequests = [];
+  var previewCalls = [];
   function json(data, status){
     return Promise.resolve(new Response(JSON.stringify(data), {
       status: status || 200, headers: { "Content-Type": "application/json" }
@@ -289,6 +290,16 @@ const harness = `<!doctype html>
       if(daily) return json(dailyDraft(daily));
       return json(chatCalls.length === 1 ? planA() : chatCalls.length === 2 ? planTargets() : planSimple());
     }
+    if(u.indexOf("/api/ai/assistant/preview") >= 0){
+      var pvBody = JSON.parse(opts.body);
+      previewCalls.push(pvBody);
+      if(mode === "previewBlocked") return json({ code:0, data:{ requestId:pvBody.requestId, action:"update_demand",
+        kind:"demand", title:"登录页改版", canExecute:false, message:"预检发现无法执行",
+        warnings:["你对该项目只有查看权限"], changes:[] } });
+      return json({ code:0, data:{ requestId:pvBody.requestId, action:"update_demand",
+        kind:"demand", title:"登录页改版", canExecute:true, message:"预检完成，共 1 项变化",
+        warnings:[], changes:[{ field:"acceptText", label:"验收标准", before:"原验收", after:pvBody.acceptText || "" }] } });
+    }
     if(u.indexOf("/api/ai/assistant/tasks/confirm") >= 0){
       taskConfirmCalls.push(JSON.parse(opts.body));
       if(mode === "confirmHoldSuccess") return later().then(function(){ return { code:0, data:{ kind:"task", taskId:"K9", title:"旧草稿", message:"旧确认完成。" } }; });
@@ -406,6 +417,7 @@ const harness = `<!doctype html>
     taskConfirmCalls: taskConfirmCalls,
     statusCalls: function(){ return statusCalls; },
     planRequests: planRequests,
+    previewCalls: previewCalls,
     setMode: function(m){ mode = m; }
   };
 
@@ -954,6 +966,33 @@ try {
   check(single.timeDate === "2026-11-30" && single.minutes === 90 && single.forUserId === "U2", "R7 单步工时日期分钟数与记录人正确");
   await waitFor(`(document.querySelector("#toastWrap .toast:last-child .tmsg") || {}).textContent === "工时已记录"`, "工时成功提示");
   check(true, "R7b 工时提示不误报为新建工作项");
+
+  // ---------- R8 执行前预检 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("update_demand 更新需求");
+  await waitFor(`!!document.querySelector("[data-ai-demand-update]")`, "预检需求目标下拉");
+  await evaluate(`(function(){ var el = document.querySelector("[data-ai-demand-update]"); el.value = "D1"; el.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  await waitFor(`!!document.querySelector('[data-ai-demand-update-field="acceptText"]')`, "预检字段渲染");
+  await evaluate(`(function(){ var el = document.querySelector('[data-ai-demand-update-field="acceptText"]'); el.value = "邮箱登录可验收"; el.dispatchEvent(new Event("input", { bubbles:true })); return true; })()`);
+  const previewBase = await evaluate(`window.__aiMock.previewCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-preview]").click(); true`);
+  await waitFor(`window.__aiMock.previewCalls.length === ${previewBase + 1}`, "预检请求");
+  await waitFor(`!document.querySelector("[data-ai-preview-slot]").hidden`, "预检结果渲染");
+  const previewText = await evaluate(`document.querySelector("[data-ai-preview-slot]").textContent`);
+  check(previewText.indexOf("共 1 项变化") >= 0 && previewText.indexOf("验收标准") >= 0 && previewText.indexOf("邮箱登录可验收") >= 0, "R8 预览展示字段差异");
+  check(await evaluate(`!document.querySelector("[data-ai-confirm]").disabled`), "R8b 预检后可继续确认");
+  await evaluate(`(function(){ var el = document.querySelector('[data-ai-demand-update-field="acceptText"]'); el.value = "再改一下"; el.dispatchEvent(new Event("input", { bubbles:true })); return true; })()`);
+  check(await evaluate(`document.querySelector("[data-ai-preview-slot]").hidden`), "R8c 修改输入后清空旧预览");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("update_demand 更新需求");
+  await waitFor(`!!document.querySelector("[data-ai-demand-update]")`, "预检受限目标下拉");
+  await evaluate(`(function(){ var el = document.querySelector("[data-ai-demand-update]"); el.value = "D1"; el.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+  await waitFor(`!!document.querySelector('[data-ai-demand-update-field="acceptText"]')`, "预检受限字段渲染");
+  await evaluate(`window.__aiMock.setMode("previewBlocked"); document.querySelector("[data-ai-preview]").click(); true`);
+  await waitFor(`(document.querySelector("[data-ai-preview-slot]") || {}).textContent && document.querySelector("[data-ai-preview-slot]").textContent.indexOf("无法执行") >= 0`, "预检受限提示");
+  check(await evaluate(`document.querySelector("[data-ai-preview-slot]").textContent.indexOf("查看权限") >= 0`), "R8d 预检失败给出权限原因");
+  await evaluate(`window.__aiMock.setMode("main"); true`);
 
   // ---------- E 过期 ----------
   await evaluate(`window.__aiMock.setMode("expire"); true`);
