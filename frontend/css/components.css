@@ -2484,6 +2484,10 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .read-evidence dd.ev-assoc .ev-link:hover{color:var(--primary);text-decoration:underline;text-underline-offset:2px;}
 .read-evidence dd.ev-assoc .ev-link:focus-visible{outline:2px solid var(--primary);outline-offset:1px;}
 .read-evidence dd.ev-assoc .ev-empty{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3);}
+/* 可改但当前为空的属性：占位用弱色，仍保留可点入口 */
+.read-evidence dd.ev-assoc .ev-link.is-empty{color:var(--text-3);}
+.read-evidence dd.ev-assoc .ev-link.is-empty:hover{color:var(--primary);}
+.read-evidence dd.ev-assoc .dem-inline-text{max-width:100%;}
 .assoc-edit{flex:0 0 auto;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:var(--r-xs);
   color:var(--text-3);border:1px solid transparent;opacity:.55;
   transition:opacity var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out);}

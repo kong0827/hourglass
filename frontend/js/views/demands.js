@@ -1429,7 +1429,12 @@ function demandCell(d, key){
   if(key === "proposedDate") return demProposedCell(d);
   if(key === "wsjf") return d.wsjfScore === null || d.wsjfScore === undefined ? demEmptyCell() : (Math.round(d.wsjfScore * 10) / 10);
   if(key === "source") return demSourceCell(d);
-  if(key === "reviewer") return demReviewerName(d) ? esc(demReviewerName(d)) : '<span class="dim">未指派</span>';
+  if(key === "reviewer"){
+    var revName = demReviewerName(d);
+    if(!demInlineWritable(d)) return revName ? esc(revName) : '<span class="dim">未指派</span>';
+    return demInlineTrigger("reviewer", d,
+      '<span class="dem-inline-txt' + (revName ? "" : " is-empty") + '">' + esc(revName || "未指派") + '</span>', "更换评审人");
+  }
   if(key === "createdAt") return esc(fmtTs(d.createdAt) || "—");
   return demEmptyCell();
 }
@@ -1655,6 +1660,13 @@ function openDemInlineMenu(btn){
       }).catch(function(ex){
         toast(ex && ex.message ? ex.message : "读取迁移范围失败", "bad");
       });
+    });
+    return;
+  }
+  if(kind === "reviewer"){
+    demReviewerMenu(btn, d, function(next, name){
+      demQuickUpdate(btn, d, "reviewer", { reviewerUserId:next || null },
+        next ? ("评审人已指派给「" + name + "」") : "已清除评审人");
     });
     return;
   }
@@ -4865,7 +4877,7 @@ function revokeJudgement(id){
 /* 流转记录存的是后端事件码，直接展示会露出 pass/rej 这类英文，统一翻成人话 */
 var DEM_LOG_ACTIONS = {
   create:"新建需求", update:"编辑需求", priority:"调整优先级", expect:"调整期望交付",
-  version:"调整目标版本", move:"变更所属项目", claim:"认领评审", pass:"评审通过", rej:"评审不通过",
+  version:"调整目标版本", move:"变更所属项目", reviewer:"更换评审人", claim:"认领评审", pass:"评审通过", rej:"评审不通过",
   plan:"排期", replan:"调期", unpass:"撤回评审", unplan:"撤销排期",
   cancel:"取消需求", restore:"恢复需求", reopen:"重新打开",
   complete:"自动完成", auto_reopen:"自动退回已排期",
@@ -5332,8 +5344,8 @@ function demandReportImageUpload(okCount, failed){
 }
 /* ---------- 需求详情就地编辑 ----------
    文案（标题/描述/验收）点开即改，失焦或 ⌘/Ctrl+Enter 保存、Esc 还原；
-   属性（优先级/期望交付/业务提出日期/目标版本/分类/来源）点开弹层选择后直接保存；
-   类型与评审人只在待评审点开弹层，进入流转后由状态动作决定。
+   属性（优先级/期望交付/业务提出日期/目标版本/所属项目/分类/来源/评审人）点开弹层选择后直接保存；
+   类型只在待评审点开弹层，进入流转后由状态动作决定；评审人进入流转后仍可更换。
    保存后只刷新当前详情，不再关闭重开；同一详情内的写操作串行，避免 revision 互相覆盖。 */
 function demandSaveQueued(layer, work){
   var prev = layer.__demSaveQueue || Promise.resolve();
@@ -5624,6 +5636,29 @@ function openDemandModuleFact(anchor, ctx){
   var first = menu.querySelector(".menu-item");
   if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
 }
+/* 所属项目就地迁移：候选与列表行内同口径（当前项目保留，其余只列未归档且可写），
+   选中后先预览随迁范围并双重确认，确认后才调用迁移端点 */
+function openDemandProjectFact(anchor, ctx){
+  var d = ctx.d;
+  if(!demandProjectMovable(d)){ toast("当前状态不能更换所属项目", "warn"); return; }
+  var items = [];
+  projectGroups(demandMoveTargets(d.reqId)).forEach(function(g){
+    items.push({ header: esc(g.set ? g.set.name : "未分组") });
+    g.rows.forEach(function(req){
+      items.push({ value:req.id, current:req.id === d.reqId, sub:true,
+        html:esc(req.name) + (req.containerKind ? "（公共）" : "") + (req.archivedAt ? "（已归档）" : "") });
+    });
+  });
+  demInlineMenu(anchor, "所属项目", items, function(reqId){
+    if(reqId === d.reqId) return;
+    confirmDemandMove(d, reqId).then(function(ok){
+      if(!ok) return;
+      demandQuickSave(ctx, "move", { reqId:reqId }, "已移至「" + reqNameById(reqId) + "」");
+    }).catch(function(ex){
+      toast(ex && ex.message ? ex.message : "读取迁移范围失败", "bad");
+    });
+  });
+}
 function openDemandTypeFact(anchor, ctx){
   var cur = ctx.d.itemKind || "其他";
   var menu = document.createElement("div");
@@ -5645,15 +5680,16 @@ function openDemandTypeFact(anchor, ctx){
   var first = menu.querySelector(".menu-item");
   if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
 }
-/* 评审人候选与新建/编辑表单同口径：项目花名册里可写的人，排除自己和只读成员 */
-function openDemandReviewerFact(anchor, ctx){
-  var cur = ctx.d.reviewerUserId || "";
+/* 评审人候选与新建/编辑表单同口径：项目花名册里可写的人，排除自己和只读成员。
+   进入流转后也可更换，调用方各自决定保存入口（详情就地 / 列表行内） */
+function demReviewerMenu(anchor, d, apply){
+  var cur = d.reviewerUserId || "";
   var menu = document.createElement("div");
   menu.className = "menu";
   menu.style.minWidth = "220px";
   menu.innerHTML = '<div class="menu-title">评审人</div><p class="foot-note" style="padding:8px 10px;margin:0">加载成员…</p>';
   UI.openPop(menu, anchor, { align:"left", width:240, onClose:function(){ menu.remove(); } });
-  loadProjectMembers(rt.currentWs.id, ctx.d.reqId).then(function(roster){
+  loadProjectMembers(rt.currentWs.id, d.reqId).then(function(roster){
     if(!menu.isConnected) return;
     var me = rt.currentUser && rt.currentUser.id;
     var opts = ((roster && roster.members) || []).filter(function(m){
@@ -5663,7 +5699,7 @@ function openDemandReviewerFact(anchor, ctx){
     opts.forEach(function(m){ names[m.userId] = m.displayName || m.username || m.userId; });
     /* 当前评审人可能已不在可写名单（换项目或降权），仍保留一行，避免看起来像被清空 */
     if(cur && !names[cur]){
-      names[cur] = demReviewerName(ctx.d) || cur;
+      names[cur] = demReviewerName(d) || cur;
       opts = [{ userId:cur }].concat(opts);
     }
     menu.innerHTML = '<div class="menu-title">评审人</div>'
@@ -5680,8 +5716,7 @@ function openDemandReviewerFact(anchor, ctx){
       UI.closeAllPops();
       var next = b.dataset.demFactRev || "";
       if(next === cur) return;
-      demandPutField(ctx, { reviewerUserId:next || null },
-        next ? ("评审人已指派给「" + names[next] + "」") : "已改为未指派，项目可写成员可以认领");
+      apply(next, names[next] || "");
     };
     var first = menu.querySelector(".menu-item");
     if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
@@ -5689,6 +5724,14 @@ function openDemandReviewerFact(anchor, ctx){
     if(menu.isConnected){
       menu.innerHTML = '<div class="menu-title">评审人</div><p class="foot-note" style="padding:8px 10px;margin:0">成员加载失败，请稍后重试</p>';
     }
+  });
+}
+function openDemandReviewerFact(anchor, ctx){
+  demReviewerMenu(anchor, ctx.d, function(next, name){
+    var reviewing = ctx.d.status === "review";
+    demandQuickSave(ctx, "reviewer", { reviewerUserId:next || null },
+      next ? ("评审人已指派给「" + name + "」")
+        : (reviewing ? "已改为未指派，项目可写成员可以认领" : "已清除评审人"));
   });
 }
 function openDemandFactEditor(kind, anchor, ctx){
@@ -5705,14 +5748,17 @@ function openDemandFactEditor(kind, anchor, ctx){
     }, function(work){ return demandSaveQueued(ctx.layer, work); });
   }
   if(kind === "module") return openDemandModuleFact(anchor, ctx);
-  if(kind === "type" || kind === "reviewer"){
-    /* 类型与评审人只在待评审开放；进入流转后由状态动作决定，和整单编辑表单同一口径 */
+  if(kind === "project") return openDemandProjectFact(anchor, ctx);
+  if(kind === "type"){
+    /* 需求类型只在待评审开放，进入流转后由状态动作决定，和整单编辑表单同一口径 */
     if(ctx.d.status !== "review"){
-      toast("已进入流转，" + (kind === "type" ? "需求类型" : "评审人") + "由流转动作决定，不能再直接改", "warn");
+      toast("已进入流转，需求类型由流转动作决定，不能再直接改", "warn");
       return;
     }
-    return kind === "type" ? openDemandTypeFact(anchor, ctx) : openDemandReviewerFact(anchor, ctx);
+    return openDemandTypeFact(anchor, ctx);
   }
+  /* 评审人进入流转后仍可更换：只是后续评审/认领的归属人，不改变状态 */
+  if(kind === "reviewer") return openDemandReviewerFact(anchor, ctx);
   /* 来源是纯文本，与标题/描述一样就地编辑，不再弹输入框 */
   if(kind === "source"){
     var textEl = anchor ? anchor.querySelector('[data-dem-text="source"]') : null;
@@ -5995,13 +6041,31 @@ function renderDemandDetail(d, opts){
     ].filter(Boolean).join(" · ");
   }
   var meta = headMetaText();
-  var relFacts = [
-    ["目标版本", demandVersionName(d) || "待规划"],
-    ["所属项目", reqNameById(d.reqId) || "未归属项目"],
-    ["分类", catNameById(d.categoryId) || "未分类"],
-    ["来源", d.source || "—"],
-    ["业务提出", d.proposedDate || "—"]
-  ];
+  /* 计划与归属：与概览事实条同口径，能改的字段直接就地改（目标版本 / 所属项目 / 分类 / 来源 / 业务提出 / 评审人） */
+  function relFactRow(label, value, kind, editable, empty){
+    var text = value || empty;
+    if(!editable) return '<dt>' + esc(label) + '</dt><dd title="' + esc(text) + '">' + esc(text) + '</dd>';
+    return '<dt>' + esc(label) + '</dt><dd class="ev-assoc">'
+      + '<button class="ev-link' + (value ? "" : " is-empty") + '" type="button" data-dem-fact="' + kind + '"'
+      + ' title="点击修改' + esc(label) + '">' + esc(text) + '</button>'
+      + '<button class="assoc-edit" type="button" data-dem-fact="' + kind + '" aria-label="修改' + esc(label) + '" title="修改' + esc(label) + '">'
+      + icon("edit", 13) + '</button></dd>';
+  }
+  function demandRelFactsHTML(){
+    var verEdit = demInlineVersionEditable(d);
+    var sourceCell = canEditText
+      ? '<dd class="ev-assoc"><span class="dem-inline-text' + (d.source ? "" : " is-empty") + '" data-dem-text="source"'
+        + ' role="button" tabindex="0" title="点击修改来源">' + esc(d.source || "—") + '</span></dd>'
+      : '<dd title="' + esc(d.source || "—") + '">' + esc(d.source || "—") + '</dd>';
+    return '<dl class="read-evidence" id="demandRelFacts">'
+      + relFactRow("目标版本", demandVersionName(d), "version", verEdit, "待规划")
+      + relFactRow("所属项目", reqNameById(d.reqId), "project", demInlineProjectEditable(d), "未归属项目")
+      + relFactRow("分类", catNameById(d.categoryId), "module", canEditText, "未分类")
+      + '<dt>来源</dt>' + sourceCell
+      + relFactRow("业务提出", d.proposedDate, "proposed", canEditText, "—")
+      + relFactRow("评审人", demReviewerName(d), "reviewer", canEditText, "未指派")
+      + '</dl>';
+  }
   var wsjf = (d.wsjfBusiness != null)
     ? '<div class="wsjf-break"><span>WSJF</span><span>业务 ' + d.wsjfBusiness + '</span><span>紧迫 ' + d.wsjfUrgency
       + '</span><span>风险 ' + d.wsjfRisk + '</span><span>工作量 ' + d.wsjfEffort
@@ -6039,7 +6103,7 @@ function renderDemandDetail(d, opts){
       ["creator", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6.6" r="2.8"/><path d="M4.4 16.2a5.6 5.6 0 0 1 11.2 0"/></svg>',
         "提交人", demCreatorName(d) || "—", false],
       ["reviewer", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="6.6" r="2.8"/><path d="M4.4 16.2a5.6 5.6 0 0 1 11.2 0"/><path d="m12.4 15.2 1.3 1.3 2.4-2.5"/></svg>',
-        "评审人", demReviewerName(d) || "未指派", reviewMetaEdit]
+        "评审人", demReviewerName(d) || "未指派", canEditText]
     ];
     if(isClosedDemand(d)){
       metaItems.push(["close", '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.6"/><path d="M5.4 14.6 14.6 5.4"/></svg>',
@@ -6248,9 +6312,7 @@ function renderDemandDetail(d, opts){
     +     '</section>'
     +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>计划与归属</h3></div>'
-    +       '<dl class="read-evidence">' + relFacts.map(function(g){
-              return '<dt>' + esc(g[0]) + '</dt><dd title="' + esc(g[1]) + '">' + esc(g[1]) + '</dd>';
-            }).join("") + '</dl>'
+    +       demandRelFactsHTML()
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="comments" hidden>'
@@ -6318,6 +6380,22 @@ function renderDemandDetail(d, opts){
     }
     var sub = layer.querySelector(".demand-head .head-sub");
     if(sub) sub.textContent = headMetaText();
+    var relDl = layer.querySelector("#demandRelFacts");
+    if(relDl && !(document.activeElement && relDl.contains(document.activeElement) && document.activeElement.isContentEditable)){
+      /* 与概览事实条同一套焦点处理：保存后重建行，焦点落回刚改过的字段 */
+      var relFocus = document.activeElement;
+      var relKind = relFocus && relDl.contains(relFocus) ? relFocus.dataset.demFact : null;
+      var relTmp = document.createElement("div");
+      relTmp.innerHTML = demandRelFactsHTML();
+      var relNext = relTmp.firstElementChild;
+      if(relNext){
+        relDl.replaceWith(relNext);
+        if(relKind){
+          var relAgain = relNext.querySelector('[data-dem-fact="' + relKind + '"]');
+          if(relAgain){ try{ relAgain.focus({ preventScroll:true }); }catch(err){ try{ relAgain.focus(); }catch(e3){ /* noop */ } } }
+        }
+      }
+    }
   }
   var detailCtx = { layer:layer, d:d, sync:syncReadViews };
   /* 描述里插入图片：先上传成需求附件，再把 ![文件名](att:ID) 片段插到光标处；

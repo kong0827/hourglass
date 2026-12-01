@@ -31,6 +31,10 @@ public class DemandActionRequest {
     @javax.validation.constraints.Pattern(regexp = "P0|P1|P2|P3", message = "优先级不合法")
     private String priority;
 
+    /** 就地更换评审人：null / 空串表示取消指派，回到公共可认领队列 */
+    @javax.validation.constraints.Size(max = 40, message = "评审人ID不合法")
+    private String reviewerUserId;
+
     /** 排期写入口必填；评审动作提供时也校验 */
     @javax.validation.constraints.Min(value = 0, message = "revision 不合法")
     private Long revision;

@@ -1650,6 +1650,56 @@ public class DemandService {
     }
 
     /**
+     * 详情/列表就地更换评审人：评审人只是后续认领与评审的归属人，不改变状态，
+     * 因此进入流转后仍可调整；已关闭需先恢复，候选人仍需该项目写权限。
+     */
+    @Transactional
+    public Demand quickReviewer(String userId, String workspaceId, String id, DemandActionRequest body) {
+        Demand d = writableDemandForQuick(userId, workspaceId, id, body);
+        requireQuickEditable(d);
+        String next = validReviewerId(workspaceId, d.getReqId(), body == null ? null : body.getReviewerUserId());
+        if (java.util.Objects.equals(next, d.getReviewerUserId())) {
+            return getVisible(workspaceId, userId, id);
+        }
+        Map<String, Object> before = snapshot(d);
+        String oldName = userNameOf(d.getReviewerUserId());
+        String nextName = userNameOf(next);
+        d.setReviewerUserId(next);
+        save(d);
+        logChange(d, userId, "reviewer", "评审人：" + oldName + " → " + nextName, null, before);
+        if (next != null && !next.equals(userId)) {
+            boolean inReview = "review".equals(d.getStatus());
+            notificationEvents.notifyLinked(next, workspaceId,
+                    UserNotificationPreferenceService.DEMAND_STATUS,
+                    inReview ? "需求「" + d.getTitle() + "」指派你评审"
+                            : "需求「" + d.getTitle() + "」的评审人已改为你",
+                    inReview ? "请到「我的工作 → 待我评审」处理"
+                            : "该需求当前「" + statusName(d.getStatus()) + "」，可在详情查看",
+                    "demand", d.getId(), d.getReqId());
+        }
+        return getVisible(workspaceId, userId, id);
+    }
+
+    /** 变更记录里写人名：按 ID 取显示名，查不到时回退 ID，避免记录出现空白 */
+    private String userNameOf(String userId) {
+        String id = Texts.trimToNull(userId);
+        if (id == null) {
+            return "未指派";
+        }
+        if (userMapper != null) {
+            java.util.List<com.hourglass.entity.AppUser> users = userMapper.selectByIds(
+                    new java.util.ArrayList<String>(java.util.Collections.singletonList(id)));
+            if (users != null && !users.isEmpty() && users.get(0) != null) {
+                String name = Texts.trimToNull(users.get(0).getDisplayName());
+                if (name != null) {
+                    return name;
+                }
+            }
+        }
+        return id;
+    }
+
+    /**
      * 列表行内更换所属项目：待评审 / 已通过 / 已排期的需求可迁移，关联工作项（含已开工）一次级联迁移。
      * 需求级文档 / 用例 / 发布记录、目标版本，以及工作项级发布记录与冻结版本成员关系仍阻断。
      */

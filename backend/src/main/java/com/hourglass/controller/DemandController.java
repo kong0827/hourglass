@@ -375,6 +375,14 @@ public class DemandController {
         return ApiResult.ok(demandService.quickVersion(CurrentUser.id(), ctx.getWsId(), id, body));
     }
 
+    /** 详情/列表就地更换评审人：进入流转后仍可改，需项目写权限，已关闭需先恢复 */
+    @PostMapping("/api/demands/{id}/reviewer")
+    public ApiResult<Demand> quickReviewer(@PathVariable String id,
+                                           @Valid @RequestBody(required = false) DemandActionRequest body,
+                                           @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.quickReviewer(CurrentUser.id(), ctx.getWsId(), id, body));
+    }
+
     /** 更换所属项目前的迁移预览：随迁工作项 / 用例数量与不可回退的阻断项（前端第二道确认用） */
     @GetMapping("/api/demands/{id}/move-preview")
     public ApiResult<com.hourglass.dto.DemandMovePreview> movePreview(
