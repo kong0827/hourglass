@@ -32,6 +32,8 @@ public interface UserMapper {
     /** 批量按 ID 查账号（通知里解析成员显示名用，避免逐个 selectById） */
     List<AppUser> selectByIds(@Param("ids") List<String> ids);
 
+    List<AppUser> selectWorkspaceAssignable(@Param("workspaceId") String workspaceId);
+
     AppUser selectByUsername(String username);
 
     /** 按邮箱查账号（登录回退用；写入口有唯一校验，历史脏数据取最早一条） */

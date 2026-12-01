@@ -10,6 +10,10 @@ import java.util.List;
 public class AiAssistantPlanConfirmResponse {
 
     private String planRequestId;
+    private String runId;
+    /** queued | running | completed | failed | canceled */
+    private String status;
+    private boolean cancelRequested;
     private String summary;
     /** 是否有步骤失败（供审计与前端显示重试入口） */
     private boolean failed;

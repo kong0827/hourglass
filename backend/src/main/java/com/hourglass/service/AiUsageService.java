@@ -33,9 +33,13 @@ public class AiUsageService {
         this.mapper = mapper;
     }
 
-    public void record(String workspaceId, String intent, AiUsage usage, boolean success, long elapsedMs) {
+    public boolean record(String workspaceId, String intent, AiUsage usage, boolean success, long elapsedMs) {
+        return record(workspaceId, LocalDate.now(), intent, usage, success, elapsedMs);
+    }
+
+    public boolean record(String workspaceId, LocalDate day, String intent, AiUsage usage, boolean success, long elapsedMs) {
         if (!enabled || workspaceId == null) {
-            return;
+            return false;
         }
         try {
             String key = intent == null || intent.trim().isEmpty() ? "unknown" : intent.trim();
@@ -44,10 +48,12 @@ public class AiUsageService {
             }
             int prompt = usage == null ? 0 : usage.getPromptTokens();
             int completion = usage == null ? 0 : usage.getCompletionTokens();
-            mapper.record(workspaceId, LocalDate.now(), key, success ? 0 : 1,
+            mapper.record(workspaceId, day, key, success ? 0 : 1,
                     Math.max(0, prompt), Math.max(0, completion), Math.max(0, elapsedMs));
+            return true;
         } catch (Exception e) {
             log.warn("AI 助手用量写入失败（intent={}）：{}", intent, e.getMessage());
+            return false;
         }
     }
 
@@ -72,6 +78,14 @@ public class AiUsageService {
             return 0;
         }
         return mapper.callsOn(workspaceId, LocalDate.now(), intent.trim());
+    }
+
+    public int allCallsToday(String workspaceId) {
+        return workspaceId == null ? 0 : mapper.allCallsOn(workspaceId, LocalDate.now());
+    }
+
+    public long tokensToday(String workspaceId) {
+        return workspaceId == null ? 0L : mapper.tokensOn(workspaceId, LocalDate.now());
     }
 
     public Map<String, Object> dashboard(String workspaceId, Integer days) {        int d = days == null ? 7 : Math.max(1, Math.min(30, days));

@@ -4308,6 +4308,135 @@
                 <span class="foot-note" id="meAiSourceNote"></span>
               </div>
               <p class="me-preview" id="meAiResult" hidden></p>
+
+              <section class="ai-governance" aria-label="AI 治理">
+                <div class="ai-governance-head">
+                  <h4>执行治理</h4>
+                  <span>当前空间 · 修改前仍需确认，自动执行必须明确授权</span>
+                </div>
+                <p class="set-hint">后台执行和定时/事件触发只会在对应动作已获得 auto 授权时真正写入；默认 confirm 仍会先给出计划等待确认。</p>
+
+                <div class="ai-governance-block" id="meAiPolicyBlock" hidden>
+                  <h5>空间策略</h5>
+                  <div class="set-grid three">
+                    <div class="field">
+                      <label for="meAiKillSwitch">紧急停止 AI</label>
+                      <label class="ai-inline-check"><input type="checkbox" id="meAiKillSwitch" /> 暂停当前空间的 AI 请求</label>
+                    </div>
+                    <div class="field">
+                      <label for="meAiCallBudget">每日调用预算</label>
+                      <input type="number" min="0" step="1" id="meAiCallBudget" />
+                    </div>
+                    <div class="field">
+                      <label for="meAiTokenBudget">每日 Token 预算</label>
+                      <input type="number" min="0" step="1" id="meAiTokenBudget" />
+                    </div>
+                  </div>
+                  <div class="set-actions">
+                    <button class="btn" type="button" id="meAiPolicySave">保存空间策略</button>
+                    <span class="foot-note" id="meAiPolicyUsage"></span>
+                  </div>
+                </div>
+
+                <div class="ai-governance-block">
+                  <h5>自动执行授权</h5>
+                  <div class="ai-governance-list" id="meAiGrantList"></div>
+                  <div class="set-grid three">
+                    <div class="field">
+                      <label for="meAiGrantAction">动作</label>
+                      <select id="meAiGrantAction">
+                        <option value="create_task">新建工作项</option>
+                        <option value="create_demand">新建需求</option>
+                        <option value="demand_action">需求流转</option>
+                        <option value="move_task">工作项移列</option>
+                        <option value="update_task">更新工作项</option>
+                        <option value="update_demand">更新需求</option>
+                        <option value="add_subtask">新增子任务</option>
+                        <option value="add_dependency">新增依赖</option>
+                        <option value="add_comment">评论并提醒成员</option>
+                        <option value="log_time">登记工时</option>
+                        <option value="query">只读查询</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="meAiGrantProject">项目范围</label>
+                      <select id="meAiGrantProject"><option value="">所有可写项目</option></select>
+                    </div>
+                    <div class="field">
+                      <label for="meAiGrantMode">授权模式</label>
+                      <select id="meAiGrantMode">
+                        <option value="confirm" selected>confirm · 每次确认</option>
+                        <option value="auto">auto · 明确允许自动执行</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="set-actions">
+                    <button class="btn" type="button" id="meAiGrantSave">保存授权</button>
+                    <span class="foot-note">auto 仅对所选动作与项目范围生效，可随时改回 confirm。</span>
+                  </div>
+                </div>
+
+                <div class="ai-governance-block">
+                  <h5>显式偏好</h5>
+                  <div class="ai-governance-list" id="meAiPreferenceList"></div>
+                  <div class="set-grid">
+                    <div class="field">
+                      <label for="meAiPreferenceKey">偏好键</label>
+                      <input type="text" maxlength="64" id="meAiPreferenceKey" placeholder="例如回复语言" />
+                    </div>
+                    <div class="field">
+                      <label for="meAiPreferenceValue">偏好值</label>
+                      <input type="text" maxlength="1000" id="meAiPreferenceValue" placeholder="例如简体中文" />
+                    </div>
+                  </div>
+                  <div class="set-actions">
+                    <button class="btn" type="button" id="meAiPreferenceSave">保存偏好</button>
+                    <span class="foot-note">相同键再次保存会覆盖旧值。</span>
+                  </div>
+                </div>
+
+                <div class="ai-governance-block">
+                  <h5>个人触发器</h5>
+                  <div class="ai-governance-list" id="meAiTriggerList"></div>
+                  <div class="set-grid">
+                    <div class="field">
+                      <label for="meAiTriggerName">名称</label>
+                      <input type="text" maxlength="80" id="meAiTriggerName" placeholder="例如每日项目检查" />
+                    </div>
+                    <div class="field">
+                      <label for="meAiTriggerType">触发方式</label>
+                      <select id="meAiTriggerType">
+                        <option value="schedule">定时</option>
+                        <option value="event">事件</option>
+                      </select>
+                    </div>
+                    <div class="field" id="meAiTriggerScheduleField">
+                      <label for="meAiTriggerCron">Cron（五段）</label>
+                      <input type="text" id="meAiTriggerCron" placeholder="0 9 * * 1-5" />
+                    </div>
+                    <div class="field" id="meAiTriggerEventField" hidden>
+                      <label for="meAiTriggerEvent">事件类型</label>
+                      <select id="meAiTriggerEvent">
+                        <option value="demand.changed">需求变更</option>
+                        <option value="task.changed">工作项变更</option>
+                      </select>
+                    </div>
+                    <div class="field ai-field-wide">
+                      <label for="meAiTriggerProject">项目（可选）</label>
+                      <select id="meAiTriggerProject"><option value="">当前空间</option></select>
+                    </div>
+                    <div class="field ai-field-wide">
+                      <label for="meAiTriggerPrompt">触发提示词</label>
+                      <textarea maxlength="2000" id="meAiTriggerPrompt" placeholder="说明助手触发后要检查或整理什么"></textarea>
+                    </div>
+                  </div>
+                  <div class="set-actions">
+                    <label class="ai-inline-check"><input type="checkbox" id="meAiTriggerEnabled" checked /> 创建后启用</label>
+                    <button class="btn primary" type="button" id="meAiTriggerCreate">新建触发器</button>
+                    <span class="foot-note" id="meAiGovernanceResult" role="status"></span>
+                  </div>
+                </div>
+              </section>
             </div>
 
             <div class="panel" id="me-pwd">

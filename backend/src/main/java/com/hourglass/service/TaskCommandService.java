@@ -236,14 +236,16 @@ public class TaskCommandService {
             demandCompletion.refreshCompletion(workspaceId, t.getDemandId());
         }
         publishProgress(userId, workspaceId, t);
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", t.getReqId()));
+        }
         return savedTaskResponse(userId, workspaceId, id);
     }
 
     private void publishProgress(String userId, String workspaceId, Task task) {
         if (eventPublisher == null) {
             return;
-        }
-        try {
+        }        try {
             eventPublisher.publishEvent(new TaskProgressedEvent(workspaceId, userId,
                     task.getId(), task.getReqId(), task.getBoardColumn()));
         } catch (Exception e) {
@@ -456,6 +458,9 @@ public class TaskCommandService {
         if (!Objects.equals(old.getDemandId(), t.getDemandId())) {
             demandCompletion.refreshCompletion(workspaceId, t.getDemandId());
         }
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", t.getReqId()));
+        }
         return savedTaskResponse(userId, workspaceId, id);
     }
 
@@ -508,6 +513,9 @@ public class TaskCommandService {
         audit.log(userId, workspaceId, tid, "update",
                 "更新任务「" + old.getTitle() + "」：关联需求「" + demand.getTitle() + "」");
         demandCompletion.refreshCompletion(workspaceId, demand.getId());
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", old.getReqId()));
+        }
         return savedTaskResponse(userId, workspaceId, tid);
     }
 

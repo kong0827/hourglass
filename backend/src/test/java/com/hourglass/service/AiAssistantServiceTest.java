@@ -22,7 +22,14 @@ import com.hourglass.dto.AiAssistantContext;
 import com.hourglass.dto.AiAssistantOption;
 import com.hourglass.dto.BoardQuery;
 import com.hourglass.dto.DemandActionRequest;
+import com.hourglass.dto.DemandCommentRequest;
+import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.DemandPage;
+import com.hourglass.dto.GanttDepRequest;
+import com.hourglass.dto.SubtaskRequest;
+import com.hourglass.entity.Subtask;
+import com.hourglass.entity.TaskComment;
+import com.hourglass.entity.TaskDependency;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.dto.ReqProgress;
@@ -33,6 +40,7 @@ import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
+import com.hourglass.mapper.AiAgentMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
@@ -55,8 +63,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -85,11 +96,18 @@ class AiAssistantServiceTest {
     private final AiAssistantInsightService insightService = mock(AiAssistantInsightService.class);
     private final AiCapabilityRegistry capabilityRegistry = mock(AiCapabilityRegistry.class);
     private final RequirementDocService docService = mock(RequirementDocService.class);
+    private final SubtaskService subtaskService = mock(SubtaskService.class);
+    private final GanttService ganttService = mock(GanttService.class);
+    private final TaskCommentService taskCommentService = mock(TaskCommentService.class);
+    private final DemandCommentService demandCommentService = mock(DemandCommentService.class);
+    private final TimeLogService timeLogService = mock(TimeLogService.class);
+    private final AiAgentPlanStore planStore = new MemoryPlanStore();
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper,
-            insightService, capabilityRegistry, docService, null);
+            insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
+            demandCommentService, timeLogService, planStore, null, null);
 
     // ==================== 固定模板只读查询 ====================
 
@@ -300,6 +318,474 @@ class AiAssistantServiceTest {
         AiAssistantConfirmResponse again = service.confirm(USER, WS, confirm);
         assertEquals("K100", again.getTaskId());
         verify(taskService).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void createTaskResolvesOwnerNameAndAppliesInlineFieldEdits() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"create_task\",\"draft\":{\"title\":\"登录页改版\","
+                + "\"reqId\":\"P1\",\"ownerUserId\":\"张三\",\"priority\":\"P2\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个登录页改版任务交给张三"));
+        assertEquals("create_task", chat.getIntent());
+        assertEquals("U2", chat.getDraft().getOwnerUserId());
+        assertEquals("张三", chat.getDraft().getOwnerName());
+        assertEquals(2, chat.getDraft().getOwnerOptions().size());
+
+        Task created = task("K9", WS, "backlog");
+        created.setTitle("登录页改版");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setOwnerUserId("U3");
+        confirm.setPriority("P1");
+        confirm.setStartDate(LocalDate.of(2026, 12, 2));
+        confirm.setDueDate(LocalDate.of(2026, 12, 4));
+        confirm.setDescription("行内补充描述");
+        service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("U3", save.getValue().getOwnerUserId());
+        assertEquals("李四", save.getValue().getOwner());
+        assertEquals("P1", save.getValue().getPriority());
+        assertEquals(LocalDate.of(2026, 12, 2), save.getValue().getStartDate());
+        assertEquals(LocalDate.of(2026, 12, 4), save.getValue().getDueDate());
+        assertEquals("行内补充描述", save.getValue().getDescription());
+    }
+
+    @Test
+    void duplicateOwnerNameRequiresSelectionInsteadOfGuessing() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        AppUser duplicate = new AppUser();
+        duplicate.setId("U4");
+        duplicate.setUsername("zhangsan2");
+        duplicate.setDisplayName("张三");
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                user("U2", "zhangsan", "张三"), user("U3", "lisi", "李四"), duplicate));
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"create_task\",\"draft\":{\"title\":\"登录页改版\","
+                + "\"reqId\":\"P1\",\"ownerUserId\":\"张三\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个登录页改版任务交给张三"));
+
+        assertEquals("clarify", chat.getIntent());
+        assertNull(chat.getDraft().getOwnerUserId());
+        assertEquals("ownerUserId", chat.getMissing().get(0).getField());
+        assertEquals(3, chat.getMissing().get(0).getOptions().size());
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void createTaskRejectsOwnerWhoLeftWorkspaceBeforeConfirmation() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"create_task\",\"draft\":{\"title\":\"登录页改版\","
+                + "\"reqId\":\"P1\",\"ownerUserId\":\"U2\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建任务交给张三"));
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(user("U3", "lisi", "李四")));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+
+        assertEquals(400, error.getCode());
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void updateTaskResolvesOwnerNameAndPreservesStatusAndCas() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Task old = task("K1", WS, "doing");
+        old.setOwnerUserId("U3");
+        old.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(3);
+            Task updated = task("K1", WS, "doing");
+            updated.setOwnerUserId(save.getOwnerUserId());
+            return updated;
+        });
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"ownerUserId\":\"张三\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版分配给张三"));
+        assertEquals("update_task", chat.getIntent());
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("U2", save.getValue().getOwnerUserId());
+        assertEquals("doing", save.getValue().getBoardColumn());
+        assertEquals(old.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+    }
+
+    @Test
+    void oneSentencePlanCreatesMovesAndReassignsNewTask() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Task created = task("K9", WS, "backlog");
+        created.setTitle("登录页改版");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+        when(taskQuery.forDeepLink(USER, "K9")).thenReturn(created);
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K9"), any(TaskMoveRequest.class))).thenAnswer(invocation -> {
+            Map<String, Object> moved = new HashMap<String, Object>();
+            Task movedTask = task("K9", WS, "doing");
+            moved.put("task", movedTask);
+            moved.put("to", "doing");
+            when(taskQuery.forDeepLink(USER, "K9")).thenReturn(movedTask);
+            return moved;
+        });
+        when(taskService.update(eq(USER), eq(WS), eq("K9"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(3);
+            Task updated = task("K9", WS, "doing");
+            updated.setOwnerUserId(save.getOwnerUserId());
+            return updated;
+        });
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"登录页改版\",\"reqId\":\"P1\",\"ownerUserId\":\"张三\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"doing\"}},"
+                + "{\"action\":\"update_task\",\"draft\":{\"taskIdFromStep\":0,\"ownerUserId\":\"李四\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("建一个登录页改版任务交给张三，移到进行中再分配给李四"));
+        assertEquals(Integer.valueOf(0), chat.getPlan().getSteps().get(2).getDraft().getTaskIdFromStep());
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals(3, out.getResults().size());
+        for (AiAssistantPlanStepResult result : out.getResults()) {
+            assertEquals("ok", result.getStatus(), result.getMessage());
+        }
+        ArgumentCaptor<TaskSaveRequest> create = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).create(eq(USER), eq(WS), create.capture());
+        assertEquals("U2", create.getValue().getOwnerUserId());
+        verify(taskWorkflow).move(eq(USER), eq(WS), eq("K9"), any(TaskMoveRequest.class));
+        ArgumentCaptor<TaskSaveRequest> update = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K9"), update.capture());
+        assertEquals("U3", update.getValue().getOwnerUserId());
+        assertEquals("doing", update.getValue().getBoardColumn());
+    }
+
+    @Test
+    void completeAutoGrantExecutesInteractiveDraftWithoutConfirmation() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        modelSays("{\"intent\":\"create_task\",\"draft\":{\"title\":\"登录页改版\","
+                + "\"reqId\":\"P1\",\"ownerUserId\":\"张三\"}}");
+        AiAgentGovernanceService governance = mock(AiAgentGovernanceService.class);
+        when(governance.autoApproved(USER, WS, "create_task", "P1")).thenReturn(true);
+        AiAssistantService autoService = new AiAssistantService(configService, client, requirementService,
+                projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
+                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper, insightService,
+                capabilityRegistry, docService, subtaskService, ganttService, taskCommentService, demandCommentService,
+                timeLogService, planStore, governance, null);
+        Task created = task("K9", WS, "backlog");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+
+        AiAssistantResponse res = autoService.chat(USER, WS, WS_NAME, request("建一个登录页改版任务交给张三"));
+
+        assertEquals("answer", res.getIntent());
+        assertNull(res.getDraft());
+        assertNotNull(res.getExecuted());
+        assertEquals("K9", res.getExecuted().getTaskId());
+        verify(governance).assertAutoAllowed(USER, WS, "create_task", "P1");
+        verify(taskService).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void updateDemandUsesLatestRevisionAndPreservesUnchangedFields() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand old = demand("D1", "P1", "review", 12L);
+        old.setDescription("原说明");
+        old.setAcceptText("原验收");
+        old.setProposedDate(LocalDate.of(2026, 11, 1));
+        old.setCategoryId("C1");
+        old.setReviewerUserId("U2");
+        old.setWsjfBusiness(8);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(old);
+        modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\",\"priority\":\"P0\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把这条需求优先级改成P0"));
+        assertEquals("update_demand", chat.getIntent());
+        Demand updated = demand("D1", "P1", "review", 13L);
+        when(demandService.update(eq(USER), eq(WS), eq("D1"), any(DemandSaveRequest.class))).thenReturn(updated);
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<DemandSaveRequest> save = ArgumentCaptor.forClass(DemandSaveRequest.class);
+        verify(demandService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals(Long.valueOf(12L), save.getValue().getRevision());
+        assertEquals("P0", save.getValue().getPriority());
+        assertEquals("原说明", save.getValue().getDescription());
+        assertEquals("原验收", save.getValue().getAcceptText());
+        assertEquals(LocalDate.of(2026, 11, 1), save.getValue().getProposedDate());
+        assertEquals("C1", save.getValue().getCategoryId());
+        assertEquals("U2", save.getValue().getReviewerUserId());
+        assertEquals(Integer.valueOf(8), save.getValue().getWsjfBusiness());
+    }
+
+    @Test
+    void updateTaskExplicitlyClearsNullableFieldsAndLeavesOwnerUntouched() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        old.setOwnerUserId("U2");
+        old.setPriority("P2");
+        old.setStartDate(LocalDate.of(2026, 12, 3));
+        old.setDueDate(LocalDate.of(2026, 12, 5));
+        old.setDescription("原描述");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\","
+                + "\"ownerUserId\":\"U3\",\"priority\":\"P0\",\"description\":\"新描述\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("修改工作项"));
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenAnswer(invocation -> old);
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setClearFields(Arrays.asList("ownerUserId", "priority", "startDate", "dueDate", "description"));
+
+        service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("U2", save.getValue().getOwnerUserId());
+        assertEquals("P2", save.getValue().getPriority());
+        assertNull(save.getValue().getStartDate());
+        assertNull(save.getValue().getDueDate());
+        assertNull(save.getValue().getDescription());
+    }
+
+    @Test
+    void updateDemandExplicitlyClearsNullableFieldsWithoutClearingTitleOrType() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand old = demand("D1", "P1", "review", 12L);
+        old.setDescription("原说明");
+        old.setAcceptText("原验收");
+        old.setSource("客户");
+        old.setItemKind("新功能");
+        old.setPriority("P2");
+        old.setExpectDate(LocalDate.of(2026, 12, 8));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(old);
+        modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\","
+                + "\"title\":\"新标题\",\"itemKind\":\"缺陷\",\"priority\":\"P0\",\"source\":\"运营\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("修改需求"));
+        when(demandService.update(eq(USER), eq(WS), eq("D1"), any(DemandSaveRequest.class))).thenReturn(old);
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setClearFields(Arrays.asList("title", "itemKind", "priority", "description",
+                "acceptText", "source", "expectDate"));
+
+        service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<DemandSaveRequest> save = ArgumentCaptor.forClass(DemandSaveRequest.class);
+        verify(demandService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("需求 D1", save.getValue().getTitle());
+        assertEquals("新功能", save.getValue().getItemKind());
+        assertEquals("P2", save.getValue().getPriority());
+        assertNull(save.getValue().getDescription());
+        assertNull(save.getValue().getAcceptText());
+        assertNull(save.getValue().getSource());
+        assertNull(save.getValue().getExpectDate());
+    }
+
+    @Test
+    void rolledBackSingleStepCanRetryWithoutReturningCachedSuccess() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"priority\":\"P0\"}}");
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenAnswer(invocation -> task("K1", WS, "doing"));
+        org.springframework.transaction.PlatformTransactionManager tx =
+                mock(org.springframework.transaction.PlatformTransactionManager.class);
+        org.springframework.transaction.TransactionDefinition definition =
+                mock(org.springframework.transaction.TransactionDefinition.class);
+        when(tx.getTransaction(any(org.springframework.transaction.TransactionDefinition.class)))
+                .thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        java.util.concurrent.atomic.AtomicInteger commits = new java.util.concurrent.atomic.AtomicInteger();
+        org.mockito.Mockito.doAnswer(invocation -> {
+            if (commits.incrementAndGet() == 1) throw new org.springframework.transaction.TransactionSystemException("rollback");
+            return null;
+        }).when(tx).commit(any(org.springframework.transaction.TransactionStatus.class));
+        AiAssistantService transactional = new AiAssistantService(configService, client, requirementService,
+                projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
+                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper, insightService,
+                capabilityRegistry, docService, subtaskService, ganttService, taskCommentService, demandCommentService,
+                timeLogService, planStore, null, tx);
+        AiAssistantResponse chat = transactional.chat(USER, WS, WS_NAME, request("优先级改为紧急"));
+        assertEquals("update_task", chat.getIntent());
+        assertNotNull(chat.getDraft());
+        assertNotNull(chat.getRequestId());
+
+        assertThrows(org.springframework.transaction.TransactionSystemException.class,
+                () -> transactional.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        transactional.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        transactional.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        verify(taskService, org.mockito.Mockito.times(2)).update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void addSubtaskRechecksWritableTargetAtConfirm() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        target.setTitle("登录页");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(target);
+        modelSays("{\"intent\":\"add_subtask\",\"draft\":{\"taskId\":\"K1\",\"title\":\"补异常提示\"}}");
+        String requestId = service.chat(USER, WS, WS_NAME, request("给登录页加一个补异常提示子任务")).getRequestId();
+        doThrow(new AppException(403, "只读")).when(projectAccess).assertWriteForUpdate(WS, USER, "P1");
+
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(requestId))).getCode());
+        verifyNoInteractions(subtaskService);
+    }
+
+    @Test
+    void addDependencyPassesBothEndsAndDefaultsToServiceValidation() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task from = task("K1", WS, "done");
+        from.setTitle("接口");
+        Task to = task("K2", WS, "backlog");
+        to.setTitle("登录页");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(from);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(to);
+        TaskDependency created = new TaskDependency();
+        created.setId("DEP1");
+        when(ganttService.createDep(eq(WS), eq(USER), any(GanttDepRequest.class))).thenReturn(created);
+        modelSays("{\"intent\":\"add_dependency\",\"draft\":{\"taskId\":\"K2\",\"dependsOnTaskId\":\"K1\",\"dependencyType\":\"FS\",\"lagDays\":2}}");
+        String requestId = service.chat(USER, WS, WS_NAME, request("让登录页等待接口完成两天")).getRequestId();
+
+        service.confirm(USER, WS, confirmOf(requestId));
+
+        ArgumentCaptor<GanttDepRequest> save = ArgumentCaptor.forClass(GanttDepRequest.class);
+        verify(ganttService).createDep(eq(WS), eq(USER), save.capture());
+        assertEquals("K1", save.getValue().getFromTaskId());
+        assertEquals("K2", save.getValue().getToTaskId());
+        assertEquals("FS", save.getValue().getDepType());
+        assertEquals(Integer.valueOf(2), save.getValue().getLagDays());
+    }
+
+    @Test
+    void demandCommentFiltersMentionsAgainstCurrentWorkspaceMembers() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Demand target = demand("D1", "P1", "review", 1L);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(target);
+        DemandCommentView created = new DemandCommentView();
+        created.setContent("请张三确认");
+        when(demandCommentService.create(eq(USER), eq(WS), eq("D1"), any(DemandCommentRequest.class))).thenReturn(created);
+        modelSays("{\"intent\":\"add_comment\",\"draft\":{\"commentTargetType\":\"demand\",\"demandId\":\"D1\","
+                + "\"content\":\"请张三确认\",\"mentionUserIds\":[\"张三\",\" outsider \"]}}");
+        String requestId = service.chat(USER, WS, WS_NAME, request("评论需求并@张三")).getRequestId();
+
+        service.confirm(USER, WS, confirmOf(requestId));
+
+        ArgumentCaptor<DemandCommentRequest> save = ArgumentCaptor.forClass(DemandCommentRequest.class);
+        verify(demandCommentService).create(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("请张三确认", save.getValue().getContent());
+        assertEquals(Arrays.asList("U2"), save.getValue().getMentionUserIds());
+    }
+
+    @Test
+    void logTimeRequiresExplicitPastDateAndValidMinutes() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(target);
+        modelSays("{\"intent\":\"log_time\",\"draft\":{\"taskId\":\"K1\",\"minutes\":90}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给登录页补记90分钟"));
+        assertEquals("timeDate", chat.getMissing().get(0).getField());
+        AiAssistantConfirmRequest missing = confirmOf(chat.getRequestId());
+        assertEquals(400, assertThrows(AppException.class, () -> service.confirm(USER, WS, missing)).getCode());
+        missing.setTimeDate(LocalDate.now().minusDays(1));
+        missing.setMinutes(1441);
+        assertEquals(400, assertThrows(AppException.class, () -> service.confirm(USER, WS, missing)).getCode());
+        missing.setMinutes(90);
+        missing.setTimeDate(LocalDate.now().plusDays(1));
+        assertEquals(400, assertThrows(AppException.class, () -> service.confirm(USER, WS, missing)).getCode());
+        verifyNoInteractions(timeLogService);
+    }
+
+    @Test
+    void dailyActionsComposeWithCreatedTaskDependencies() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Task first = task("K1", WS, "backlog");
+        first.setTitle("接口");
+        Task second = task("K2", WS, "backlog");
+        second.setTitle("登录页");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(first, second);
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(first);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(second);
+        when(ganttService.createDep(eq(WS), eq(USER), any(GanttDepRequest.class))).thenReturn(new TaskDependency());
+        Subtask subtask = new Subtask();
+        subtask.setTitle("补提示");
+        when(subtaskService.create(eq(USER), eq(WS), eq("K2"), any(SubtaskRequest.class))).thenReturn(subtask);
+        TaskComment comment = new TaskComment();
+        comment.setContent("请确认");
+        when(taskCommentService.create(eq(USER), eq(WS), eq("K2"), eq("请确认"), anyList())).thenReturn(comment);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"接口\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"登录页\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"add_dependency\",\"draft\":{\"taskIdFromStep\":1,\"dependsOnTaskIdFromStep\":0}},"
+                + "{\"action\":\"add_subtask\",\"draft\":{\"taskIdFromStep\":1,\"title\":\"补提示\"}},"
+                + "{\"action\":\"add_comment\",\"draft\":{\"commentTargetType\":\"task\",\"taskIdFromStep\":1,\"content\":\"请确认\"}},"
+                + "{\"action\":\"log_time\",\"draft\":{\"taskIdFromStep\":1,\"timeDate\":\"2026-11-30\",\"minutes\":30}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建接口和登录页，登录页等接口完成，加子任务评论并记工时"));
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals(6, out.getResults().size());
+        for (AiAssistantPlanStepResult result : out.getResults()) assertEquals("ok", result.getStatus(), result.getMessage());
+        ArgumentCaptor<GanttDepRequest> dep = ArgumentCaptor.forClass(GanttDepRequest.class);
+        verify(ganttService).createDep(eq(WS), eq(USER), dep.capture());
+        assertEquals("K1", dep.getValue().getFromTaskId());
+        assertEquals("K2", dep.getValue().getToTaskId());
+        verify(timeLogService).addManual(eq(USER), eq(WS), eq("K2"), any(), eq(LocalDate.of(2026, 11, 30)), eq(30), any());
+    }
+
+    private void assignableMembers() {
+        when(userMapper.selectWorkspaceAssignable(WS)).thenReturn(Arrays.asList(
+                user("U2", "zhangsan", "张三"), user("U3", "lisi", "李四")));
+    }
+
+    private static AppUser user(String id, String username, String displayName) {
+        AppUser user = new AppUser();
+        user.setId(id);
+        user.setUsername(username);
+        user.setDisplayName(displayName);
+        return user;
     }
 
     @Test
@@ -1007,6 +1493,104 @@ class AiAssistantServiceTest {
         assertTrue(chat.getQuestion().contains("绑定到哪个工作项"));
     }
 
+    @Test
+    void singleStepUpdateTaskReusesDraftConfirmationAndPreservesUnchangedFields() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        old.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        old.setDescription("原描述");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenAnswer(invocation -> {
+                    TaskSaveRequest save = invocation.getArgument(3);
+                    Task updated = task("K1", WS, "doing");
+                    updated.setPriority(save.getPriority());
+                    updated.setDescription(save.getDescription());
+                    return updated;
+                });
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\","
+                + "\"priority\":\"high\",\"description\":\"新描述\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版优先级改为高、描述改成新描述"));
+
+        assertEquals("update_task", chat.getIntent());
+        assertNull(chat.getPlan());
+        assertNotNull(chat.getDraft());
+        assertEquals("K1", chat.getDraft().getTaskId());
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("K1", out.getTaskId());
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("登录页改版", save.getValue().getTitle());
+        assertEquals("P1", save.getValue().getPriority());
+        assertEquals("新描述", save.getValue().getDescription());
+        assertEquals(old.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+    }
+
+    @Test
+    void planUpdateTaskUsesVisibleTaskAndRecordsBeforeAfterFacts() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        old.setUpdatedAt(java.time.LocalDateTime.of(2026, 12, 1, 9, 0));
+        old.setDescription("原描述");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenAnswer(invocation -> {
+                    TaskSaveRequest save = invocation.getArgument(3);
+                    Task updated = task("K1", WS, "doing");
+                    updated.setPriority(save.getPriority());
+                    updated.setDescription(save.getDescription());
+                    return updated;
+                });
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":[{\"action\":\"update_task\","
+                + "\"draft\":{\"taskId\":\"K1\",\"priority\":\"high\",\"description\":\"新描述\"}},"
+                + "{\"action\":\"query\",\"queryTool\":\"open\"}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版优先级改为高、描述改成新描述，再查我的待办"));
+        assertEquals("plan", chat.getIntent());
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("ok", out.getResults().get(0).getStatus(), out.getResults().get(0).getMessage());
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("登录页改版", save.getValue().getTitle(), "未指定字段不能丢失旧值");
+        assertEquals("新描述", save.getValue().getDescription());
+        assertEquals(old.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+        com.hourglass.entity.AiAgentStep trace = planStore.steps(chat.getRequestId(), 1).get(0);
+        assertTrue(trace.getBeforeJson().contains("原描述"));
+        assertTrue(trace.getAfterJson().contains("K1"));
+    }
+
+    @Test
+    void planQueryStepUsesConstrainedInsightToolAndPersistsAnswer() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(insightService.supports("overdue")).thenReturn(true);
+        when(insightService.supports("open")).thenReturn(true);
+        AiAssistantResponse query = new AiAssistantResponse();
+        query.setQueryType("overdue");
+        query.setAnswer("你有 1 项逾期工作");
+        when(insightService.run(anyString(), eq(USER), eq(WS), any(),
+                anyString(), anyMap())).thenReturn(query);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":[{\"action\":\"query\",\"queryTool\":\"overdue\"},"
+                + "{\"action\":\"query\",\"queryTool\":\"open\"}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("先查我的逾期任务"));
+        assertEquals("plan", chat.getIntent(), chat.getAnswer());
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("ok", out.getResults().get(0).getStatus(), out.getResults().get(0).getMessage());
+        assertTrue(planStore.steps(chat.getRequestId(), 1).get(0).getResultJson().contains("你有 1 项"));
+        verify(insightService).run(eq("overdue"), eq(USER), eq(WS), any(),
+                anyString(), anyMap());
+        verifyNoInteractions(taskService, demandService);
+    }
+
     // ==================== 多步计划 ====================
 
     @Test
@@ -1061,6 +1645,97 @@ class AiAssistantServiceTest {
         verify(taskService, org.mockito.Mockito.times(2)).create(eq(USER), eq(WS), saves.capture());
         assertEquals("D9", saves.getAllValues().get(0).getDemandId(), "拆分工作项必须用第 1 步新建的需求");
         assertEquals("D9", saves.getAllValues().get(1).getDemandId());
+        assertEquals("completed", service.planStatus(USER, WS, chat.getRequestId()).getStatus());
+        List<com.hourglass.entity.AiAgentStep> trace = planStore.steps(chat.getRequestId(), 1);
+        assertEquals(3, trace.size());
+        assertTrue(trace.get(0).getAfterJson().contains("D9"));
+        assertTrue(trace.get(0).getResultJson().contains("D9"), "结果与轨迹一并持久化");
+        assertEquals("ok", trace.get(0).getStatus());
+    }
+
+    @Test
+    void failedPlanRevisionCopiesSuccessfulStepAndRequiresFreshConfirmation() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        String original = "{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"doing\"}}]}}";
+        String revised = "{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"done\"}}]}}";
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+                .thenReturn(reply(original), reply(revised));
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再移到进行中"));
+        Task created = task("K7", WS, "backlog");
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class)))
+                .thenThrow(new AppException(403, "当前状态不能移动"));
+        assertEquals("failed", service.confirmPlan(USER, WS, planConfirm(chat.getRequestId())).getStatus());
+
+        AiAssistantResponse revision = service.revisePlan(USER, WS, chat.getRequestId(), "改为完成后移动");
+
+        assertEquals("plan", revision.getIntent());
+        assertEquals("draft", planStore.get(chat.getRequestId()).getStatus());
+        assertEquals(Integer.valueOf(2), planStore.get(chat.getRequestId()).getVersion());
+        assertEquals("ok", planStore.steps(chat.getRequestId(), 2).get(0).getStatus());
+        Map<String, Object> moved = new HashMap<String, Object>();
+        moved.put("task", created);
+        moved.put("to", "done");
+        when(taskWorkflow.move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class))).thenReturn(moved);
+
+        AiAssistantPlanConfirmResponse retry = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("completed", retry.getStatus());
+        verify(taskService).create(eq(USER), eq(WS), any(TaskSaveRequest.class));
+        verify(taskWorkflow, org.mockito.Mockito.times(2)).move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class));
+        assertEquals(409, assertThrows(AppException.class,
+                () -> service.revisePlan(USER, WS, chat.getRequestId(), "再改一次")).getCode());
+        verify(client, org.mockito.Mockito.times(2)).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void queuedPlanCanBeCanceledBeforeExecutorStarts() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"query\",\"queryTool\":\"open\"}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再查我的待办"));
+
+        AiAssistantPlanConfirmRequest queued = planConfirm(chat.getRequestId());
+        queued.setSkip(Arrays.asList(1));
+        assertEquals("queued", service.queuePlan(USER, WS, queued).getStatus());
+        assertEquals("canceled", service.cancelPlan(USER, WS, chat.getRequestId()).getStatus());
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()))).getCode());
+        verify(taskService, never()).create(anyString(), anyString(), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void cancellationDuringRunningPlanSkipsRemainingSteps() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"query\",\"queryTool\":\"open\"}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再查我的待办"));
+        when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            service.cancelPlan(USER, WS, chat.getRequestId());
+            return task("K7", WS, "backlog");
+        });
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals("canceled", out.getStatus());
+        assertTrue(out.isCancelRequested());
+        assertEquals("ok", out.getResults().get(0).getStatus());
+        assertEquals("skipped", out.getResults().get(1).getStatus());
+        assertTrue(out.getResults().get(1).getMessage().contains("已请求取消"));
+        verify(insightService, never()).run(anyString(), anyString(), anyString(), any(), anyString(), anyMap());
     }
 
     @Test
@@ -1636,6 +2311,109 @@ class AiAssistantServiceTest {
         c.setModel("deepseek-chat");
         c.setApiKey("sk-test");
         return c;
+    }
+
+    private static class MemoryPlanStore extends AiAgentPlanStore {
+        private MemoryPlanStore() {
+            super(memoryMapper(), new com.fasterxml.jackson.databind.ObjectMapper()
+                    .findAndRegisterModules());
+        }
+
+        private static AiAgentMapper memoryMapper() {
+            final java.util.Map<String, com.hourglass.entity.AiAgentRun> runs =
+                    new java.util.concurrent.ConcurrentHashMap<String, com.hourglass.entity.AiAgentRun>();
+            final java.util.Map<String, com.hourglass.entity.AiAgentStep> steps =
+                    new java.util.concurrent.ConcurrentHashMap<String, com.hourglass.entity.AiAgentStep>();
+            AiAgentMapper mapper = mock(AiAgentMapper.class);
+            when(mapper.insertRun(any(com.hourglass.entity.AiAgentRun.class))).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentRun run = invocation.getArgument(0);
+                runs.put(run.getId(), run);
+                return 1;
+            });
+            when(mapper.selectRun(anyString())).thenAnswer(invocation -> runs.get(invocation.getArgument(0)));
+            when(mapper.selectRunForUpdate(anyString())).thenAnswer(invocation -> runs.get(invocation.getArgument(0)));
+            when(mapper.updateRun(any(com.hourglass.entity.AiAgentRun.class))).thenAnswer(invocation -> 1);
+            when(mapper.claimRun(anyString(), anyString(), any(java.time.LocalDateTime.class),
+                    any(java.time.LocalDateTime.class))).thenAnswer(invocation -> {
+                        com.hourglass.entity.AiAgentRun run = runs.get(invocation.getArgument(0));
+                        if (run == null || Boolean.TRUE.equals(run.getCancelRequested())
+                                || "running".equals(run.getStatus())) {
+                            return 0;
+                        }
+                        run.setStatus("running");
+                        run.setLockedBy(invocation.getArgument(1));
+                        run.setLockedUntil(invocation.getArgument(3));
+                        return 1;
+                    });
+            when(mapper.releaseRun(anyString(), anyString())).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentRun run = runs.get(invocation.getArgument(0));
+                if (run != null && invocation.getArgument(1).equals(run.getLockedBy())) {
+                    if ("running".equals(run.getStatus())) {
+                        run.setStatus(Boolean.TRUE.equals(run.getCancelRequested()) ? "canceled" : "queued");
+                    }
+                    run.setLockedBy(null);
+                    run.setLockedUntil(null);
+                }
+                return 1;
+            });
+            when(mapper.requestCancel(anyString())).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentRun run = runs.get(invocation.getArgument(0));
+                if (run != null && !"completed".equals(run.getStatus()) && !"canceled".equals(run.getStatus())) {
+                    run.setCancelRequested(Boolean.TRUE);
+                }
+                return 1;
+            });
+            when(mapper.resetCancellation(anyString())).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentRun run = runs.get(invocation.getArgument(0));
+                if (run != null) run.setCancelRequested(Boolean.FALSE);
+                return 1;
+            });
+            when(mapper.finishRun(anyString(), anyString(), anyString(), any(), any(java.time.LocalDateTime.class)))
+                    .thenAnswer(invocation -> {
+                        com.hourglass.entity.AiAgentRun run = runs.get(invocation.getArgument(0));
+                        if (run == null || !invocation.getArgument(1).equals(run.getLockedBy())
+                                || !"running".equals(run.getStatus())) {
+                            return 0;
+                        }
+                        run.setStatus(Boolean.TRUE.equals(run.getCancelRequested()) ? "canceled" : invocation.getArgument(2));
+                        run.setLastError(invocation.getArgument(3));
+                        run.setFinishedAt(invocation.getArgument(4));
+                        run.setLockedBy(null);
+                        run.setLockedUntil(null);
+                        return 1;
+                    });
+            when(mapper.selectResumable(any(java.time.LocalDateTime.class), anyInt())).thenAnswer(invocation -> {
+                java.util.List<com.hourglass.entity.AiAgentRun> out = new java.util.ArrayList<com.hourglass.entity.AiAgentRun>();
+                for (com.hourglass.entity.AiAgentRun run : runs.values()) {
+                    if ("queued".equals(run.getStatus())) out.add(run);
+                }
+                return out;
+            });
+            when(mapper.insertStep(any(com.hourglass.entity.AiAgentStep.class))).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentStep step = invocation.getArgument(0);
+                steps.put(step.getRunId() + ":" + step.getVersion() + ":" + step.getStepNo(), step);
+                return 1;
+            });
+            when(mapper.selectSteps(anyString(), anyInt())).thenAnswer(invocation -> {
+                java.util.List<com.hourglass.entity.AiAgentStep> out = new java.util.ArrayList<com.hourglass.entity.AiAgentStep>();
+                for (com.hourglass.entity.AiAgentStep step : steps.values()) {
+                    if (step.getRunId().equals(invocation.getArgument(0))
+                            && step.getVersion() == ((Integer) invocation.getArgument(1)).intValue()) {
+                        out.add(step);
+                    }
+                }
+                java.util.Collections.sort(out, java.util.Comparator.comparingInt(com.hourglass.entity.AiAgentStep::getStepNo));
+                return out;
+            });
+            when(mapper.selectStepForUpdate(anyString(), anyInt(), anyInt())).thenAnswer(invocation ->
+                    steps.get(invocation.getArgument(0) + ":" + invocation.getArgument(1) + ":" + invocation.getArgument(2)));
+            when(mapper.updateStep(any(com.hourglass.entity.AiAgentStep.class), anyString())).thenAnswer(invocation -> {
+                com.hourglass.entity.AiAgentRun run = runs.get(((com.hourglass.entity.AiAgentStep) invocation.getArgument(0)).getRunId());
+                return run != null && "running".equals(run.getStatus())
+                        && invocation.getArgument(1).equals(run.getLockedBy()) ? 1 : 0;
+            });
+            return mapper;
+        }
     }
 
     private static AiConfigView readyView() {

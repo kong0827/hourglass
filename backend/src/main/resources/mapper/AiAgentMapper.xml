@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.AiAgentMapper">
+  <resultMap id="runMap" type="com.hourglass.entity.AiAgentRun">
+    <id property="id" column="id"/>
+    <result property="workspaceId" column="workspace_id"/>
+    <result property="userId" column="user_id"/>
+    <result property="parentRunId" column="parent_run_id"/>
+    <result property="runKey" column="run_key"/>
+    <result property="title" column="title"/>
+    <result property="summary" column="summary"/>
+    <result property="status" column="status"/>
+    <result property="version" column="version"/>
+    <result property="cancelRequested" column="cancel_requested"/>
+    <result property="skipJson" column="skip_json"/>
+    <result property="editsJson" column="edits_json"/>
+    <result property="lockedBy" column="locked_by"/>
+    <result property="lockedUntil" column="locked_until"/>
+    <result property="lastError" column="last_error"/>
+    <result property="createdAt" column="created_at"/>
+    <result property="updatedAt" column="updated_at"/>
+    <result property="startedAt" column="started_at"/>
+    <result property="finishedAt" column="finished_at"/>
+  </resultMap>
+
+  <resultMap id="stepMap" type="com.hourglass.entity.AiAgentStep">
+    <id property="id" column="id"/>
+    <result property="runId" column="run_id"/>
+    <result property="version" column="version"/>
+    <result property="stepNo" column="step_no"/>
+    <result property="action" column="action"/>
+    <result property="label" column="label"/>
+    <result property="stepJson" column="step_json"/>
+    <result property="status" column="status"/>
+    <result property="message" column="message"/>
+    <result property="resultJson" column="result_json"/>
+    <result property="beforeJson" column="before_json"/>
+    <result property="afterJson" column="after_json"/>
+    <result property="idempotencyKey" column="idempotency_key"/>
+    <result property="createdAt" column="created_at"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <resultMap id="policyMap" type="com.hourglass.entity.AiAgentPolicy">
+    <id property="workspaceId" column="workspace_id"/>
+    <result property="killSwitch" column="kill_switch"/>
+    <result property="dailyCallBudget" column="daily_call_budget"/>
+    <result property="dailyTokenBudget" column="daily_token_budget"/>
+    <result property="reservedCalls" column="reserved_calls"/>
+    <result property="reservedTokens" column="reserved_tokens"/>
+    <result property="reservationDay" column="reservation_day"/>
+    <result property="updatedBy" column="updated_by"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <resultMap id="grantMap" type="com.hourglass.entity.AiAgentGrant">
+    <id property="id" column="id"/>
+    <result property="workspaceId" column="workspace_id"/>
+    <result property="userId" column="user_id"/>
+    <result property="action" column="action"/>
+    <result property="projectId" column="project_id"/>
+    <result property="mode" column="mode"/>
+    <result property="enabled" column="enabled"/>
+    <result property="createdAt" column="created_at"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <resultMap id="triggerMap" type="com.hourglass.entity.AiAgentTrigger">
+    <id property="id" column="id"/>
+    <result property="workspaceId" column="workspace_id"/>
+    <result property="ownerUserId" column="owner_user_id"/>
+    <result property="triggerKey" column="trigger_key"/>
+    <result property="name" column="name"/>
+    <result property="triggerType" column="trigger_type"/>
+    <result property="scheduleCron" column="schedule_cron"/>
+    <result property="eventType" column="event_type"/>
+    <result property="prompt" column="prompt"/>
+    <result property="projectId" column="project_id"/>
+    <result property="enabled" column="enabled"/>
+    <result property="configVersion" column="config_version"/>
+    <result property="lastRunAt" column="last_run_at"/>
+    <result property="nextRunAt" column="next_run_at"/>
+    <result property="lastResult" column="last_result"/>
+    <result property="lockedBy" column="locked_by"/>
+    <result property="lockedUntil" column="locked_until"/>
+    <result property="createdAt" column="created_at"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <resultMap id="preferenceMap" type="com.hourglass.entity.AiAgentPreference">
+    <result property="workspaceId" column="workspace_id"/>
+    <result property="userId" column="user_id"/>
+    <result property="prefKey" column="pref_key"/>
+    <result property="prefValue" column="pref_value"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <insert id="insertRun">
+    INSERT INTO ai_agent_run
+      (id, workspace_id, user_id, parent_run_id, run_key, title, summary, status, version,
+       cancel_requested, skip_json, edits_json, locked_by, locked_until, last_error,
+       created_at, updated_at, started_at, finished_at)
+    VALUES
+      (#{id}, #{workspaceId}, #{userId}, #{parentRunId}, #{runKey}, #{title}, #{summary}, #{status}, #{version},
+       #{cancelRequested}, #{skipJson}, #{editsJson}, #{lockedBy}, #{lockedUntil}, #{lastError},
+       #{createdAt}, #{updatedAt}, #{startedAt}, #{finishedAt})
+  </insert>
+
+  <select id="selectRun" resultMap="runMap">
+    SELECT * FROM ai_agent_run WHERE id = #{id}
+  </select>
+
+  <select id="selectRunForUpdate" resultMap="runMap">
+    SELECT * FROM ai_agent_run WHERE id = #{id} FOR UPDATE
+  </select>
+
+  <update id="updateRun">
+    UPDATE ai_agent_run
+    SET title = #{title}, summary = #{summary}, status = #{status}, version = #{version},
+        skip_json = #{skipJson}, edits_json = #{editsJson},
+        locked_by = #{lockedBy}, locked_until = #{lockedUntil}, last_error = #{lastError},
+        started_at = #{startedAt}, finished_at = #{finishedAt}, updated_at = #{updatedAt}
+    WHERE id = #{id}
+  </update>
+
+  <update id="finishRun">
+    UPDATE ai_agent_run
+    SET status = CASE WHEN cancel_requested = 1 THEN 'canceled' ELSE #{status} END,
+        last_error = #{lastError}, finished_at = #{now}, locked_by = NULL, locked_until = NULL,
+        updated_at = #{now}
+    WHERE id = #{id} AND locked_by = #{owner} AND status = 'running' AND locked_until &gt; #{now}
+  </update>
+
+  <update id="failRun">
+    UPDATE ai_agent_run
+    SET status = 'failed', last_error = #{lastError}, finished_at = #{now}, updated_at = #{now}
+    WHERE id = #{id} AND status IN ('queued', 'failed')
+  </update>
+
+  <update id="resetCancellation">
+    UPDATE ai_agent_run SET cancel_requested = 0, updated_at = NOW() WHERE id = #{id}
+  </update>
+
+  <update id="claimRun">
+    UPDATE ai_agent_run
+    SET status = 'running', locked_by = #{owner}, locked_until = #{until},
+        started_at = COALESCE(started_at, #{now}), updated_at = #{now}
+    WHERE id = #{id}
+      AND cancel_requested = 0
+      AND (status IN ('draft', 'queued', 'failed') OR (status = 'running' AND (locked_until &lt; #{now} OR locked_until IS NULL)))
+  </update>
+
+  <update id="renewRun">
+    UPDATE ai_agent_run
+    SET locked_until = #{until}, updated_at = #{now}
+    WHERE id = #{id} AND locked_by = #{owner} AND status = 'running' AND locked_until &gt; #{now}
+  </update>
+
+  <update id="releaseRun">
+    UPDATE ai_agent_run
+    SET status = CASE WHEN status = 'running' THEN CASE WHEN cancel_requested = 1 THEN 'canceled' ELSE 'queued' END ELSE status END,
+        finished_at = CASE WHEN status = 'running' AND cancel_requested = 1 THEN NOW() ELSE finished_at END,
+        locked_by = NULL, locked_until = NULL, updated_at = NOW()
+    WHERE id = #{id} AND locked_by = #{owner}
+  </update>
+
+  <update id="requestCancel">
+    UPDATE ai_agent_run SET cancel_requested = 1, updated_at = NOW()
+    WHERE id = #{id} AND status NOT IN ('completed', 'canceled')
+  </update>
+
+  <select id="selectResumable" resultMap="runMap">
+    SELECT * FROM ai_agent_run
+    WHERE (status = 'queued' OR (status = 'running' AND (locked_until &lt; #{now} OR locked_until IS NULL)))
+      AND cancel_requested = 0
+    ORDER BY updated_at
+    LIMIT #{limit}
+  </select>
+
+  <insert id="insertStep">
+    INSERT INTO ai_agent_step
+      (id, run_id, version, step_no, action, label, step_json, status, message,
+       result_json, before_json, after_json, idempotency_key, created_at, updated_at)
+    VALUES
+      (#{id}, #{runId}, #{version}, #{stepNo}, #{action}, #{label}, #{stepJson}, #{status}, #{message},
+       #{resultJson}, #{beforeJson}, #{afterJson}, #{idempotencyKey}, #{createdAt}, #{updatedAt})
+  </insert>
+
+  <select id="selectSteps" resultMap="stepMap">
+    SELECT * FROM ai_agent_step WHERE run_id = #{runId} AND version = #{version} ORDER BY step_no
+  </select>
+
+  <select id="selectStepForUpdate" resultMap="stepMap">
+    SELECT * FROM ai_agent_step WHERE run_id = #{runId} AND version = #{version} AND step_no = #{stepNo} FOR UPDATE
+  </select>
+
+  <update id="updateStep">
+    UPDATE ai_agent_step
+    SET status = #{status}, message = #{message}, result_json = #{resultJson},
+        before_json = #{beforeJson}, after_json = #{afterJson}, updated_at = #{updatedAt}
+    WHERE id = #{id}
+      AND EXISTS (
+        SELECT 1 FROM ai_agent_run r
+        WHERE r.id = #{runId} AND r.version = #{version} AND r.status = 'running'
+          AND r.locked_by = #{owner} AND r.locked_until &gt; NOW()
+      )
+  </update>
+
+  <select id="selectPolicy" resultMap="policyMap">
+    SELECT * FROM ai_agent_policy WHERE workspace_id = #{workspaceId}
+  </select>
+
+  <insert id="upsertPolicy">
+    INSERT INTO ai_agent_policy (workspace_id, kill_switch, daily_call_budget, daily_token_budget, updated_by, updated_at)
+    VALUES (#{workspaceId}, #{killSwitch}, #{dailyCallBudget}, #{dailyTokenBudget}, #{updatedBy}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE kill_switch = VALUES(kill_switch), daily_call_budget = VALUES(daily_call_budget),
+      daily_token_budget = VALUES(daily_token_budget), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)
+  </insert>
+
+  <insert id="ensurePolicy">
+    INSERT IGNORE INTO ai_agent_policy (workspace_id, kill_switch, daily_call_budget, daily_token_budget, updated_at)
+    VALUES (#{workspaceId}, 0, 100, 200000, #{now})
+  </insert>
+
+  <update id="reserveCall">
+    UPDATE ai_agent_policy p
+    LEFT JOIN (
+      SELECT COALESCE(SUM(calls), 0) AS calls, COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens
+      FROM ai_usage_daily WHERE workspace_id = #{workspaceId} AND day = #{day}
+    ) u ON 1 = 1
+    SET p.reserved_calls = CASE WHEN p.reservation_day = #{day} THEN p.reserved_calls ELSE 0 END + 1,
+        p.reserved_tokens = CASE WHEN p.reservation_day = #{day} THEN p.reserved_tokens ELSE 0 END + #{tokens},
+        p.reservation_day = #{day}, p.updated_at = #{now}
+    WHERE p.workspace_id = #{workspaceId} AND p.kill_switch = 0
+      AND (p.daily_call_budget = 0 OR u.calls + CASE WHEN p.reservation_day = #{day} THEN p.reserved_calls ELSE 0 END
+           &lt; p.daily_call_budget)
+      AND (p.daily_token_budget = 0 OR u.tokens + CASE WHEN p.reservation_day = #{day} THEN p.reserved_tokens ELSE 0 END
+           + #{tokens} &lt;= p.daily_token_budget)
+  </update>
+
+  <update id="settleCall">
+    UPDATE ai_agent_policy
+    SET reserved_calls = CASE WHEN reservation_day = #{day} THEN GREATEST(reserved_calls - 1 + #{keepCalls}, 0) ELSE reserved_calls END,
+        reserved_tokens = CASE WHEN reservation_day = #{day} THEN GREATEST(reserved_tokens - #{reservedTokens} + #{keepTokens}, 0) ELSE reserved_tokens END,
+        updated_at = #{now}
+    WHERE workspace_id = #{workspaceId} AND reservation_day = #{day}
+  </update>
+
+  <update id="deferRun">
+    UPDATE ai_agent_run SET updated_at = #{now}
+    WHERE id = #{id} AND status = 'queued'
+  </update>
+
+  <select id="selectGrants" resultMap="grantMap">
+    SELECT * FROM ai_agent_grant WHERE workspace_id = #{workspaceId} AND user_id = #{userId} ORDER BY action, project_id
+  </select>
+
+  <insert id="upsertGrant">
+    INSERT INTO ai_agent_grant (id, workspace_id, user_id, action, project_id, mode, enabled, created_at, updated_at)
+    VALUES (#{id}, #{workspaceId}, #{userId}, #{action}, #{projectId}, #{mode}, #{enabled}, #{createdAt}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE mode = VALUES(mode), enabled = VALUES(enabled), updated_at = VALUES(updated_at)
+  </insert>
+
+  <delete id="deleteGrant">
+    DELETE FROM ai_agent_grant WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+      AND action = #{action} AND project_id = #{projectId}
+  </delete>
+
+  <select id="selectTriggers" resultMap="triggerMap">
+    SELECT * FROM ai_agent_trigger WHERE workspace_id = #{workspaceId} AND owner_user_id = #{ownerUserId} ORDER BY created_at DESC
+  </select>
+
+  <select id="selectTrigger" resultMap="triggerMap">
+    SELECT * FROM ai_agent_trigger WHERE id = #{id}
+  </select>
+
+  <insert id="upsertTrigger">
+    INSERT INTO ai_agent_trigger
+      (id, workspace_id, owner_user_id, trigger_key, name, trigger_type, schedule_cron, event_type,
+       prompt, project_id, enabled, config_version, last_run_at, next_run_at, last_result, locked_by, locked_until, created_at, updated_at)
+    VALUES
+      (#{id}, #{workspaceId}, #{ownerUserId}, #{triggerKey}, #{name}, #{triggerType}, #{scheduleCron}, #{eventType},
+       #{prompt}, #{projectId}, #{enabled}, #{configVersion}, #{lastRunAt}, #{nextRunAt}, #{lastResult}, #{lockedBy}, #{lockedUntil}, #{createdAt}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE name = VALUES(name), trigger_type = VALUES(trigger_type),
+      schedule_cron = VALUES(schedule_cron), event_type = VALUES(event_type), prompt = VALUES(prompt),
+      project_id = VALUES(project_id), enabled = VALUES(enabled), config_version = VALUES(config_version), next_run_at = VALUES(next_run_at),
+      last_result = VALUES(last_result), locked_by = NULL, locked_until = NULL, updated_at = VALUES(updated_at)
+  </insert>
+
+  <delete id="deleteTrigger">
+    DELETE FROM ai_agent_trigger WHERE id = #{id}
+  </delete>
+
+  <select id="selectDueScheduleTriggers" resultMap="triggerMap">
+    SELECT * FROM ai_agent_trigger
+    WHERE enabled = 1 AND trigger_type = 'schedule' AND next_run_at &lt;= #{now}
+      AND (locked_until IS NULL OR locked_until &lt; #{now})
+    ORDER BY next_run_at LIMIT #{limit}
+  </select>
+
+  <update id="claimScheduleTrigger">
+    UPDATE ai_agent_trigger
+    SET locked_by = #{owner}, locked_until = #{until}, next_run_at = #{until}, last_run_at = #{now}, updated_at = #{now}
+    WHERE id = #{id} AND enabled = 1 AND config_version = #{version} AND trigger_type = 'schedule' AND next_run_at &lt;= #{now}
+      AND (locked_until IS NULL OR locked_until &lt; #{now})
+  </update>
+
+  <select id="selectEventTriggers" resultMap="triggerMap">
+    SELECT * FROM ai_agent_trigger
+    WHERE enabled = 1 AND trigger_type = 'event' AND event_type = #{eventType} AND workspace_id = #{workspaceId}
+      AND (project_id IS NULL OR project_id = '' OR project_id = #{projectId})
+      AND (locked_until IS NULL OR locked_until &lt; NOW())
+  </select>
+
+  <update id="claimEventTrigger">
+    UPDATE ai_agent_trigger
+    SET locked_by = #{owner}, locked_until = #{until}, updated_at = #{now}
+    WHERE id = #{id} AND enabled = 1 AND config_version = #{version} AND trigger_type = 'event' AND event_type = #{eventType}
+      AND workspace_id = #{workspaceId}
+      AND (project_id IS NULL OR project_id = '' OR project_id = #{projectId})
+      AND (locked_until IS NULL OR locked_until &lt; #{now})
+  </update>
+
+  <update id="touchTrigger">
+    UPDATE ai_agent_trigger SET last_run_at = #{lastRunAt}, next_run_at = #{nextRunAt}, last_result = #{result},
+      locked_by = NULL, locked_until = NULL, updated_at = NOW()
+    WHERE id = #{id} AND locked_by = #{owner}
+  </update>
+
+  <select id="selectPreferences" resultMap="preferenceMap">
+    SELECT * FROM ai_agent_preference WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </select>
+
+  <insert id="upsertPreference">
+    INSERT INTO ai_agent_preference (workspace_id, user_id, pref_key, pref_value, updated_at)
+    VALUES (#{workspaceId}, #{userId}, #{prefKey}, #{prefValue}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE pref_value = VALUES(pref_value), updated_at = VALUES(updated_at)
+  </insert>
+
+  <delete id="deletePreference">
+    DELETE FROM ai_agent_preference WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND pref_key = #{prefKey}
+  </delete>
+</mapper>

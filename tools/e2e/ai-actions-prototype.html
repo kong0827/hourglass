@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN" data-layout="desktop">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 日常操作原型 · 合成数据</title>
+<link rel="stylesheet" href="../../frontend/css/tokens.css">
+<link rel="stylesheet" href="../../frontend/css/base.css">
+<link rel="stylesheet" href="../../frontend/css/assistant.css">
+<style>
+body{margin:0;background:var(--bg-app);font-family:var(--font-sans);color:var(--text)}
+.proto-shell{min-height:100vh;padding:24px}.proto-bar{height:46px;display:flex;align-items:center;gap:12px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.proto-logo{width:24px;height:24px;border-radius:var(--r-sm);background:var(--primary)}
+.proto-title{font-size:14px;font-weight:650}.proto-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.proto-tile{height:180px;padding:16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg)}
+.proto-tile b{font-size:14px}.proto-tile p{font-size:12px;color:var(--text-3);line-height:20px}
+.ai-panel{right:24px;bottom:50px}.ai-draft-slot{max-height:66%}
+.ai-plan-step .ai-field input,.ai-plan-step .ai-field select,.ai-plan-step .ai-field textarea{height:32px}
+.proto-caption{position:fixed;left:24px;bottom:24px;font-size:12px;color:var(--text-3)}
+@media(max-width:760px){html,body{height:100%}.proto-shell{padding:0}.proto-bar{padding:0 12px}.proto-grid{grid-template-columns:1fr;padding:12px}.proto-tile{height:110px}.proto-caption{display:none}[data-layout="mobile"] .ai-panel{bottom:0}.ai-draft-slot{max-height:62%}}
+</style>
+</head>
+<body>
+<div class="proto-shell"><header class="proto-bar"><span class="proto-logo"></span><span class="proto-title">沙漏 · 项目甲</span></header>
+<main class="proto-grid"><div class="proto-tile"><b>今日待办</b><p>4 项工作项 · 2 项临近截止</p></div><div class="proto-tile"><b>需求进度</b><p>登录页改版 · 待评审</p></div><div class="proto-tile"><b>团队动态</b><p>张三更新了表单校验任务</p></div></main></div>
+<section class="ai-panel" role="dialog" aria-label="AI 助手原型">
+<header class="ai-head"><span class="ai-head-ic">AI</span><div class="ai-head-txt"><div class="ai-head-title">AI 助手</div><div class="ai-head-sub">模型已就绪 · 项目甲</div></div></header>
+<div class="ai-body"><div class="ai-msgs"><div class="ai-msg user">更新登录页改版的验收标准，建子任务，加上依赖，提醒张三，并补记昨天工时。</div><div class="ai-msg bot">已整理为 5 步。请核对字段与目标，确认后才会执行。</div><div class="ai-msg note">还需要补充：第 5 步：实际工作日期、工时</div></div></div>
+<div class="ai-draft-slot"><div class="ai-draft-card ai-plan-card">
+<div class="ai-draft-head">待确认的执行计划 · 5 步</div><div class="ai-plan-summary">先更新需求，再逐步补全任务关系与记录；失败会停止后续步骤。</div>
+<div class="ai-plan-steps">
+<div class="ai-plan-step"><label class="ai-plan-row"><input type="checkbox" checked><span class="ai-plan-label">更新需求「登录页改版」</span></label>
+<div class="ai-target"><div class="ai-target-title">登录页改版</div><div class="ai-target-meta">项目甲 · 待评审</div></div>
+<label class="ai-field"><span>需求标题</span><input value="登录页改版"></label>
+<label class="ai-field"><span>验收标准</span><textarea>支持手机号与邮箱登录；错误提示可定位。</textarea></label>
+<div class="ai-field-row"><label class="ai-field"><span>期望日期</span><input type="date" value="2026-12-15"></label><label class="ai-field"><span>优先级</span><select><option>P1 高</option></select></label></div></div>
+<div class="ai-plan-step"><label class="ai-plan-row"><input type="checkbox" checked><span class="ai-plan-label">新增子任务</span></label>
+<div class="ai-target"><div class="ai-target-title">登录页表单缺失</div><div class="ai-target-meta">所属工作项</div></div>
+<label class="ai-field"><span>子任务标题</span><input value="补充表单必填校验"></label></div>
+<div class="ai-plan-step"><label class="ai-plan-row"><input type="checkbox" checked><span class="ai-plan-label">新增依赖</span></label>
+<div class="ai-field-row"><label class="ai-field"><span>后继工作项</span><select><option>表单必填校验</option></select></label><label class="ai-field"><span>前驱工作项</span><select><option>登录页表单缺失</option></select></label></div>
+<div class="ai-field-row"><label class="ai-field"><span>依赖类型</span><select><option>FS · 完成后开始</option></select></label><label class="ai-field"><span>间隔天数</span><input type="number" value="0"></label></div></div>
+<div class="ai-plan-step"><label class="ai-plan-row"><input type="checkbox" checked><span class="ai-plan-label">添加评论并提醒</span></label>
+<div class="ai-target"><div class="ai-target-title">登录页改版</div><div class="ai-target-meta">评论目标 · 需求</div></div>
+<label class="ai-field"><span>评论内容</span><textarea>验收标准已更新，请确认。</textarea></label>
+<div class="ai-chips"><span class="ai-chip">@ 张三</span></div></div>
+<div class="ai-plan-step"><label class="ai-plan-row"><input type="checkbox" checked><span class="ai-plan-label">补记工时</span><span class="ai-plan-badge failed">待补充</span></label>
+<div class="ai-target"><div class="ai-target-title">登录页表单缺失</div><div class="ai-target-meta">工作项 · 最近步骤结果</div></div>
+<div class="ai-field-row"><label class="ai-field"><span>实际工作日期</span><input type="date" placeholder="请选择日期"></label><label class="ai-field"><span>工时（分钟）</span><input type="number" placeholder="1–1440"></label></div>
+<label class="ai-field"><span>记录人</span><select><option>我（当前用户）</option></select></label>
+<div class="ai-plan-msg">未来日期不能作为实际工作日期，请选择今天或更早日期。</div></div>
+</div><div class="ai-draft-note">还需要补充：第 5 步：实际工作日期、工时。所有目标均来自当前空间可见数据。</div>
+<div class="ai-draft-foot"><button class="btn sm">放弃</button><button class="btn sm">后台执行</button><button class="btn sm primary" disabled>执行 5 步</button></div>
+</div></div>
+<form class="ai-compose"><textarea rows="1" placeholder="继续补充或修改计划…"></textarea><button class="ai-send">↑</button></form><div class="ai-foot">只读取你有权访问的项目 · 修改前需确认</div>
+</section><div class="proto-caption">原型 v1 · 合成数据 · 复用现有助手卡片令牌与控件</div>
+</body></html>

@@ -6,7 +6,7 @@ import lombok.Data;
 @Data
 public class AiAssistantConfirmResponse {
 
-    /** task | demand */
+    /** task | demand | subtask | dependency | comment | time | query */
     private String kind;
     private String taskId;
     private String demandId;
@@ -16,6 +16,9 @@ public class AiAssistantConfirmResponse {
     private String reqId;
     /** 需求新状态名 / 工作项新列名 */
     private String statusName;
+    /** 只读查询的摘要与工具名，不把敏感正文塞进执行回执 */
+    private String answer;
+    private String queryType;
     /** 给人看的结果说明 */
     private String message;
 }

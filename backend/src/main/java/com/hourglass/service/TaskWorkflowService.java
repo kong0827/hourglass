@@ -362,6 +362,9 @@ public class TaskWorkflowService {
                 notifyTestOwner(workspaceId, userId, task, to);
             }
             publishProgress(userId, workspaceId, task);
+            if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+                eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", task.getReqId()));
+            }
         }
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         if (returnTask) {

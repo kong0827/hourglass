@@ -22,6 +22,9 @@ public class AiAssistantPlanConfirmRequest {
 
     private List<Integer> skip;
 
+    /** 后台/触发器入口：每个写动作仍须有该用户的 auto 授权 */
+    private boolean background;
+
     @Valid
     private List<AiAssistantPlanStepEdit> steps;
 }

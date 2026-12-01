@@ -2,9 +2,12 @@ package com.hourglass.dto;
 
 import lombok.Data;
 
+import javax.validation.constraints.Max;
+import javax.validation.constraints.Min;
 import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 确认执行：只接受服务端下发的 requestId，草稿以服务端缓存为准。
@@ -54,9 +57,43 @@ public class AiAssistantConfirmRequest {
     private LocalDate plannedStart;
     private LocalDate plannedEnd;
 
+    /* ---- update_task ---- */
+    @Size(max = 32, message = "负责人账号ID不合法")
+    private String ownerUserId;
+    private LocalDate startDate;
+    private LocalDate dueDate;
+    @Size(max = 2000, message = "描述不能超过 2000 字")
+    private String description;
+
+    /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
+    @Size(max = 2000, message = "验收标准不能超过 2000 字")
+    private String acceptText;
+    @Size(max = 32, message = "前驱工作项ID不合法")
+    private String dependsOnTaskId;
+    @Size(max = 2, message = "依赖类型不合法")
+    private String dependencyType;
+    private Integer lagDays;
+    @Size(max = 16, message = "评论目标类型不合法")
+    private String commentTargetType;
+    @Size(max = 500, message = "评论不能超过 500 字")
+    private String content;
+    private List<String> mentionUserIds;
+    private LocalDate timeDate;
+    @Min(value = 1, message = "工时必须至少 1 分钟")
+    @Max(value = 1440, message = "单条工时不能超过 1440 分钟")
+    private Integer minutes;
+    @Size(max = 32, message = "工时记录人ID不合法")
+    private String forUserId;
+    @Size(max = 200, message = "工时说明不能超过 200 字")
+    private String timeNote;
+
     /* ---- move_task ---- */
     @Size(max = 32, message = "工作项ID不合法")
     private String taskId;
     @Size(max = 16, message = "目标列不合法")
     private String targetColumn;
+
+    /** 更新卡上明确留空的字段；这些字段不参与本次更新 */
+    @Size(max = 16, message = "清空字段列表不合法")
+    private List<String> clearFields;
 }

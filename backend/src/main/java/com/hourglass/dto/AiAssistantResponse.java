@@ -9,7 +9,7 @@ import java.util.List;
 @Data
 public class AiAssistantResponse {
 
-    /** answer / query / create_task / create_demand / demand_action / move_task / plan / clarify / navigate */
+    /** answer / query / create_task / create_demand / demand_action / move_task / update_task / update_demand / add_subtask / add_dependency / add_comment / log_time / plan / clarify / navigate */
     private String intent;
     private String answer;
     private List<AiAssistantLink> links = new ArrayList<AiAssistantLink>();
@@ -39,4 +39,6 @@ public class AiAssistantResponse {
     private AiUsage usage;
     /** 命中 FAQ 或降级时没有调用模型 */
     private boolean degraded;
+    /** 已按显式 auto 授权执行，前端无需再展示确认卡 */
+    private AiAssistantConfirmResponse executed;
 }

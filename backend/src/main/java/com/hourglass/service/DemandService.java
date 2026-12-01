@@ -67,6 +67,8 @@ public class DemandService {
     private final DeletionTraceService deletionTrace;
     private final NumberSeqService numberSeq;
     private final DemandWatchService demandWatch;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @org.springframework.beans.factory.annotation.Autowired
     private com.hourglass.mapper.VersionTaskMapper versionTaskMapper;
     /** 排期带入版本与手工调整同一份任务审计格式 */
@@ -1064,7 +1066,17 @@ public class DemandService {
                     "需求「" + d.getTitle() + "」指派你评审",
                     "请到「我的工作 → 待我评审」处理", "demand", d.getId(), d.getReqId());
         }
-        return getVisible(workspaceId, userId, d.getId());
+        Demand saved = getVisible(workspaceId, userId, d.getId());
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "demand.changed", saved.getReqId()));
+        }
+        return saved;
+    }
+
+    private void publishDemandChanged(String workspaceId, String projectId) {
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "demand.changed", projectId));
+        }
     }
 
     /**
@@ -1698,6 +1710,7 @@ public class DemandService {
             throw AppException.conflict("需求已被其他人修改，请刷新后重试");
         }
         d.setRevision(oldRevision + 1);
+        publishDemandChanged(workspaceId, targetReqId);
         String taskNote = moveLinkedTasks(userId, workspaceId, id, linkedTasks, targetReqId, oldName, targetName)
                 + moveLinkedCases(workspaceId, linkedCases, targetReqId)
                 + (docLinks > 0 ? "；关联文档 " + docLinks + " 份留在原项目" : "")
@@ -1790,6 +1803,7 @@ public class DemandService {
             throw AppException.conflict("需求状态或评审人已变化，请刷新后重试");
         }
         Demand claimed = requireDemand(workspaceId, id);
+        publishDemandChanged(workspaceId, claimed.getReqId());
         logChange(claimed, userId, "claim", "认领评审", null, before);
         notifyCreator(claimed, userId, "需求「" + claimed.getTitle() + "」已有评审人",
                 "评审人已认领，需求继续停留在待评审；你可在需求详情查看进度");
@@ -2006,6 +2020,7 @@ public class DemandService {
             projectRiskMapper.clearDemandRef(workspaceId, id);
         }
         demandMapper.deleteById(workspaceId, id);
+        publishDemandChanged(workspaceId, d.getReqId());
         /* 需求已硬删除：通知不带详情深链，避免通知中心点开一片空白 */
         String title = "需求「" + d.getTitle() + "」已被删除";
         String body = "需求已从需求池删除，关联任务已解绑";
@@ -2065,6 +2080,7 @@ public class DemandService {
             throw AppException.conflict("需求已被其他人修改，请刷新后重试");
         }
         d.setRevision(oldRevision + 1);
+        publishDemandChanged(d.getWorkspaceId(), d.getReqId());
     }
 
     private String requireReason(DemandActionRequest body, String action) {

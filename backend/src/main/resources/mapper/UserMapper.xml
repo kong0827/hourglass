@@ -52,6 +52,20 @@
     LIMIT #{limit}
   </select>
 
+  <sql id="assignableCols">
+    u.id, u.username, u.password_hash, u.display_name, u.email, u.role, u.disabled, u.session_version,
+    u.work_start_hour, u.work_end_hour, u.work_max_hours,
+    u.ai_provider, u.ai_base_url, u.ai_model, u.ai_api_key, u.ai_enabled, u.ai_prefer,
+    u.last_workspace_id, u.created_at, u.updated_at
+  </sql>
+
+  <select id="selectWorkspaceAssignable" resultType="AppUser">
+    SELECT <include refid="assignableCols"/> FROM app_user u
+    JOIN workspace_member m ON m.user_id = u.id AND m.workspace_id = #{workspaceId}
+    WHERE u.disabled = 0 OR u.disabled IS NULL
+    ORDER BY u.display_name, u.username, u.id
+  </select>
+
   <select id="selectById" resultType="AppUser">
     SELECT <include refid="cols"/> FROM app_user WHERE id = #{id}
   </select>
