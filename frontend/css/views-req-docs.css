@@ -380,6 +380,7 @@
 #reqDocCanvas{width:100%;box-sizing:border-box;}
 .reqdoc-editbody .se-toolbar{padding:4px 0 6px;font-family:inherit;z-index:5;}
 /* 工具条与工作项描述编辑器保持一致：单行、无分组方框、hover 浅底、模块间细竖线 */
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn-tray{display:flex;flex-wrap:wrap;align-items:center;}
 .reqdoc-editbody .sun-editor .se-toolbar .se-btn{width:28px;height:28px;border-radius:var(--r-xs);color:var(--text-2);}
 .reqdoc-editbody .sun-editor .se-toolbar .se-btn.se-btn-select{width:auto;padding:4px 6px;font-size:13px;}
 .reqdoc-editbody .sun-editor .se-toolbar .se-btn:hover{background:var(--surface-sunken);color:var(--text);}
@@ -406,7 +407,7 @@
 .reqdoc-editbody .sun-editor-editable a{color:var(--text);text-decoration:underline;}
 /* 代码块：默认自动折行，长行不横向撑破编辑区；等宽字体与阅读页一致 */
 .reqdoc-editbody .sun-editor-editable pre{
-  margin:14px 0;padding:var(--space-3) 14px;border-radius:var(--r-md);
+  margin:14px 0;padding:var(--space-3) 14px;border:none;border-radius:var(--r-md);
   background:var(--surface-sunken);overflow:auto;
   white-space:pre-wrap;word-break:break-word;
 }
@@ -425,6 +426,12 @@
 .reqdoc-editbody .sun-editor-editable table th{
   background:var(--surface-sunken);font-weight:650;text-align:left;
 }
+/* 引用与分隔线：与阅读页 markdown-body 同一套排版 */
+.reqdoc-editbody .sun-editor-editable blockquote{
+  margin:14px 0;padding:8px 14px;border-left:3px solid var(--border-strong);
+  background:var(--surface-sunken);color:var(--text-2);
+}
+.reqdoc-editbody .sun-editor-editable hr{border:none;border-top:1px solid var(--border);margin:18px 0;}
 /* 隐藏底部调整条与路径栏（要的是整页书写，不要这些控件） */
 .reqdoc-editbody .se-resizing-bar,
 .reqdoc-editbody .se-resizing-bar-holder,

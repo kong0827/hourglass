@@ -7,6 +7,7 @@ import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAt
 import { APP_LIMITS, sizeLabel, selectShareDays } from "../core/app-limits.js";
 import { openAttPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
+import { attachEmojiButton } from "../core/emoji-kit.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
 import { isMobile } from "../core/layout.js";
 import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
@@ -294,6 +295,7 @@ function ensureEditor(){
         ["align", "list", "lineHeight"],
         ["outdent", "indent"],
         ["table", "link", "image"],
+        ["horizontalRule"],
         ["removeFormat"],
         ["codeView"]
       ],
@@ -334,6 +336,7 @@ function ensureEditor(){
       return esc(text).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
     };
     rdaBindEditorSelection();
+    attachEmojiButton($("reqDocCanvas"), reqEditor);
     return reqEditor;
   }).catch(function(e){
     editorPromise = null;

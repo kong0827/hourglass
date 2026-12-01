@@ -8,6 +8,7 @@ import { attachCombo } from "./combo.js";
 import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
 import { fitInsertedImage, notifyResizeHint } from "./img-fit.js";
+import { attachEmojiButton } from "./emoji-kit.js";
 import { companyChipHTML, companyNameOf, companyColor } from "../lib/company.js";
 import { loadProjectMembers, peekProjectMembers, memberRoleTitles, effectiveMemberRole, taskMemberLabel } from "../lib/member-labels.js";
 import { openPeoplePicker, optionSubText } from "../lib/people-picker.js";
@@ -709,12 +710,15 @@ function ensureTaskDescEditor(){
       placeholder: "目标、验收标准、注意事项…（可选）",
       buttonList: [
         ["undo","redo"],
+        ["formatBlock"],
         ["bold","underline","italic","strike"],
         ["fontColor","hiliteColor"],
-        ["align","list"],
-        ["link","image"],
-        ["removeFormat"]
+        ["align","list","outdent","indent"],
+        ["table","link","image"],
+        ["horizontalRule","removeFormat"]
       ],
+      /* 描述里只放正文/引用/代码块，不暴露多级标题 */
+      formats: ["p","blockquote","pre"],
       mode: "classic",
       resizingBar: false,
       showPathLabel: false,
@@ -731,6 +735,7 @@ function ensureTaskDescEditor(){
       if(fresh) notifyResizeHint();
     };
     taskDescEditor.onChange = function(){ if(taskDescSuppressChange) return; rt.formDirty = true; };
+    attachEmojiButton($("iDesc"), taskDescEditor);
     syncTaskDescEditorReadOnly();
     if(pendingTaskDesc !== null){
       taskDescSuppressChange = true;

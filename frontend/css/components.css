@@ -1046,7 +1046,10 @@ body.dragging-active{cursor:grabbing;user-select:none;}
   padding:4px 2px;background:transparent;
   border:none;border-bottom:1px solid var(--border);outline:none !important;
 }
+/* 工具条用 flex 排布：去掉 inline-block 之间的空白间隙，窄抽屉里更容易保持单行 */
+.drawer .sun-editor .se-toolbar .se-btn-tray{display:flex;flex-wrap:wrap;align-items:center;}
 .drawer .sun-editor .se-toolbar .se-btn{width:28px;height:28px;border-radius:var(--r-xs);color:var(--text-2);}
+.drawer .sun-editor .se-toolbar .se-btn.se-btn-select{width:auto;padding:4px 6px;font-size:13px;}
 .drawer .sun-editor .se-toolbar .se-btn:hover{background:var(--surface-sunken);color:var(--text);}
 .drawer .sun-editor .se-toolbar .se-btn:focus,
 .drawer .sun-editor .se-toolbar .se-btn:active{background:var(--surface-sunken);color:var(--text);outline:none;box-shadow:none;}
@@ -1094,6 +1097,46 @@ body.dragging-active{cursor:grabbing;user-select:none;}
   padding:2px 6px;margin:6px;font-size:11px;border-radius:var(--r-xs);color:var(--text-2);
   background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-xs);
 }
+/* 描述正文的引用/代码块/表格/分隔线：编辑态与阅读态共用一套排版，
+   写进工作项描述的内容在阅读态不会变成裸标签 */
+.drawer .sun-editor-editable blockquote,
+.read-desc blockquote{
+  margin:10px 0;padding:6px 12px;border-left:3px solid var(--border-strong);
+  background:var(--surface-sunken);color:var(--text-2);
+}
+.drawer .sun-editor-editable pre,
+.read-desc pre{
+  margin:10px 0;padding:10px 12px;border:none;border-radius:var(--r-sm);background:var(--surface-sunken);
+  overflow:auto;white-space:pre-wrap;word-break:break-word;
+}
+.drawer .sun-editor-editable pre code,
+.read-desc pre code{
+  padding:0;background:none;border:none;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;line-height:1.7;
+}
+.drawer .sun-editor-editable table,
+.read-desc table{border-collapse:collapse;width:auto;max-width:100%;margin:10px 0;font-size:13px;}
+.drawer .sun-editor-editable table th,
+.drawer .sun-editor-editable table td,
+.read-desc table th,
+.read-desc table td{border:1px solid var(--border);padding:6px 8px;vertical-align:middle;}
+.drawer .sun-editor-editable table th,
+.read-desc table th{background:var(--surface-sunken);font-weight:650;text-align:left;}
+.drawer .sun-editor-editable hr,
+.read-desc hr{border:none;border-top:1px solid var(--border);margin:12px 0;}
+/* 表情面板：挂在 body 上（position:fixed），避免被编辑器的 overflow:hidden 裁掉 */
+.se-emoji-panel{
+  position:fixed;z-index:1400;width:264px;padding:8px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);
+}
+.se-emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;}
+.se-emoji-grid button{
+  display:flex;align-items:center;justify-content:center;height:30px;
+  border:0;border-radius:var(--r-xs);background:transparent;font-size:18px;line-height:1;cursor:pointer;
+}
+.se-emoji-grid button:hover{background:var(--surface-sunken);}
+/* 只读态表情按钮不可用（SunEditor 的 se-read-only 挂在可编辑区上） */
+.sun-editor:has(.sun-editor-editable.se-read-only) .se-emoji-module{opacity:.45;pointer-events:none;}
 .task-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--space-4);align-items:start;}
 .task-detail-main,.task-detail-side{min-width:0;}
 .task-detail-side{padding-left:16px;border-left:1px solid var(--border);}
