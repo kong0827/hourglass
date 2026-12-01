@@ -1756,6 +1756,12 @@ function entityChip(kind, id, label){
   return '<button class="vd-rel" type="button" ' + attr + '="' + esc(id) + '" title="打开' + esc(m.label) + '详情：' + esc(label) + '">'
     + icon(m.icon, 11) + '<span>' + esc(label) + '</span></button>';
 }
+function reqDocChip(id, title){
+  if(!id) return "";
+  var label = title || "关联文档";
+  return '<button class="vd-rel" type="button" data-vd-doc="' + esc(id) + '" title="在新标签页打开关联文档：' + esc(label) + '">'
+    + icon("note", 11) + '<span>' + esc(label) + '</span></button>';
+}
 /* 负责人已经是筛选行里的下拉，不再重复做成联动 chip；其余四种来源才上联动条 */
 var LINK_LABEL = { cat:"分类", branch:"分支", demand:"需求", stage:"计时窗口", owner:"负责人" };
 function linkBtn(kind, value, label){
@@ -1897,9 +1903,10 @@ function scopeHTML(){
       + (t._pre ? '<span class="tag ghost vd-pre" title="首版上线前未绑版本，统计上折算进本版本">上线前归入</span>' : "")
       + taskPublicationHTML(t)
       + '</span>'
-      + (t.demandId || t.branchId
+      + (t.demandId || t.branchId || t.reqDocId
         ? '<span class="vd-rels">' + entityChip("demand", t.demandId, demandLabel(t.demandId))
-          + entityChip("branch", t.branchId, branchName(t.branchId)) + '</span>'
+          + entityChip("branch", t.branchId, branchName(t.branchId))
+          + reqDocChip(t.reqDocId, t.reqDocTitle) + '</span>'
         : "")
       + '</td>'
       + '<td>' + (typeBadgeHTML(t.itemType) || (t.itemType === "task" ? '<span class="mini-tag">任务</span>' : '')) + '</td>'
@@ -3478,6 +3485,11 @@ function wire(){
       var vid = dlv.getAttribute("data-release-delivery-version") || st.id;
       loadView("delivery").then(function(m){ m.openDeliveryNote(vid, dlv.getAttribute("data-release-delivery")); })
         .catch(function(){ toast("打开交付报告失败", "bad"); });
+      return;
+    }
+    var doc = e.target.closest("[data-vd-doc]");
+    if(doc){
+      loadView("requirements").then(function(m){ m.openReqDocInNewTab(doc.getAttribute("data-vd-doc")); });
       return;
     }
     var task = e.target.closest("[data-open-task]");

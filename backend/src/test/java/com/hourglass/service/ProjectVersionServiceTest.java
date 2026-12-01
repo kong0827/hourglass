@@ -43,6 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -169,7 +170,7 @@ class ProjectVersionServiceTest {
         when(releases.selectAllTasksByProjectForUpdate(WS, "R1")).thenReturn(Arrays.asList(
                 task("T-other", "V2", "U3"), bound));
         // Active options can miss a newly committed binding or a trashed task.
-        when(versionTasks.selectOptionsByReq(WS, "R1")).thenReturn(Collections.emptyList());
+        when(versionTasks.selectOptionsByReq(eq(WS), eq("R1"), any(), any(), anyBoolean())).thenReturn(Collections.emptyList());
 
         AppException error = assertThrows(AppException.class, () -> service.delete(USER, WS, "V1"));
 
@@ -856,7 +857,7 @@ class ProjectVersionServiceTest {
             when(releases.selectRecordsByProjectForUpdate(WS, "R1")).thenReturn(Collections.singletonList(record));
         }
         // Active options cannot establish deletion safety for trashed references.
-        when(versionTasks.selectOptionsByReq(WS, "R1")).thenReturn(Collections.emptyList());
+        when(versionTasks.selectOptionsByReq(eq(WS), eq("R1"), any(), any(), anyBoolean())).thenReturn(Collections.emptyList());
 
         assertEquals(422, assertThrows(AppException.class, () -> {
             if ("version".equals(scope)) service.delete(USER, WS, "V1");
@@ -867,7 +868,7 @@ class ProjectVersionServiceTest {
         order.verify(lock).lockProjects(WS, "R1");
         if ("version".equals(scope)) order.verify(releases).selectAllTasksByProjectForUpdate(WS, "R1");
         else order.verify(releases).selectRecordsByProjectForUpdate(WS, "R1");
-        verify(versionTasks, never()).selectOptionsByReq(anyString(), anyString());
+        verify(versionTasks, never()).selectOptionsByReq(anyString(), anyString(), any(), any(), anyBoolean());
         verify(versions, never()).deleteById(anyString(), anyString());
         verify(versions, never()).deleteByReq(anyString(), anyString());
     }
@@ -876,7 +877,7 @@ class ProjectVersionServiceTest {
     void batchEnumeratesCommittedBindingMissingFromOldSnapshotAndDetachesIt() {
         mockVersion(version("V1", "R1"));
         Task committed = task("T-new-binding", "V1", USER);
-        when(versionTasks.selectOptionsByReq(WS, "R1")).thenReturn(Collections.emptyList());
+        when(versionTasks.selectOptionsByReq(eq(WS), eq("R1"), any(), any(), anyBoolean())).thenReturn(Collections.emptyList());
         when(releases.selectActiveTasksByProjectForUpdate(WS, "R1")).thenReturn(Collections.singletonList(committed));
         when(lock.lockTask(WS, committed.getId())).thenReturn(committed);
         ProjectVersionSaveRequest request = updateRequest();
@@ -891,7 +892,7 @@ class ProjectVersionServiceTest {
         order.verify(lock).lockTask(WS, committed.getId());
         order.verify(versionTasks).deleteBinding(WS, committed.getId(), "V1");
         verify(versionTasks, never()).deleteByTaskId(anyString(), anyString());
-        verify(versionTasks, never()).selectOptionsByReq(anyString(), anyString());
+        verify(versionTasks, never()).selectOptionsByReq(anyString(), anyString(), any(), any(), anyBoolean());
         verify(taskAudit).logChange(USER, WS, committed.getId(), "version_change", "调整规划版本",
                 Collections.singletonMap("versionIds", Collections.singletonList("V1")),
                 Collections.singletonMap("versionIds", Collections.emptyList()), "移除刚提交的绑定");
@@ -917,6 +918,28 @@ class ProjectVersionServiceTest {
         verify(tasks).touchDeliveryRevision(WS, "T1");
         verify(tasks, never()).update(any(Task.class));
         verify(releaseService, never()).log(anyString(), anyString(), anyString(), anyString(), any(), any(), any());
+    }
+
+    @Test
+    void versionTaskOptionsReturnOnlyVisibleReqDocTitle() throws Exception {
+        Configuration configuration = mapperConfiguration();
+        MappedStatement statement = configuration.getMappedStatement("com.hourglass.mapper.VersionTaskMapper.selectOptionsByReq");
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("workspaceId", WS);
+        params.put("reqId", "R1");
+        params.put("userId", USER);
+        params.put("viewerId", USER);
+        params.put("seeAllDrafts", false);
+        String sql = statement.getBoundSql(params).getSql().replaceAll("\\s+", " ").trim();
+
+        assertTrue(sql.contains("t.req_doc_id"));
+        assertTrue(sql.contains("rd.title AS reqDocTitle"));
+        assertTrue(sql.contains("rd.deleted_at IS NULL"));
+        assertTrue(sql.contains("doc_visibility_member"));
+        assertTrue(sql.contains("rd.published_at IS NOT NULL"));
+
+        params.put("seeAllDrafts", true);
+        assertFalse(statement.getBoundSql(params).getSql().contains("rd.published_at IS NOT NULL"));
     }
 
     @Test
@@ -977,7 +1000,7 @@ class ProjectVersionServiceTest {
         Configuration configuration = new Configuration();
         configuration.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
         configuration.getTypeAliasRegistry().registerAliases("com.hourglass.dto");
-        for (String resource : Arrays.asList("mapper/TaskMapper.xml", "mapper/ReleaseMapper.xml")) {
+        for (String resource : Arrays.asList("mapper/TaskMapper.xml", "mapper/ReleaseMapper.xml", "mapper/VersionTaskMapper.xml")) {
             try (InputStream input = getClass().getClassLoader().getResourceAsStream(resource)) {
                 assertNotNull(input);
                 new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();

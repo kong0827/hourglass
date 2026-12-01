@@ -11,7 +11,9 @@ import java.util.HashMap;
 
 @Mapper
 public interface VersionTaskMapper {
-    List<Task> selectOptionsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    List<Task> selectOptionsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
+                                  @Param("userId") String userId, @Param("viewerId") String viewerId,
+                                  @Param("seeAllDrafts") boolean seeAllDrafts);
     List<com.hourglass.entity.VersionRelease> selectReleaseRecordsByReq(@Param("workspaceId") String workspaceId,
                                                                         @Param("reqId") String reqId);
     List<Task> selectStatsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);

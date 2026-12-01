@@ -8,7 +8,7 @@
            t.completed_at, t.category_id,
            t.due_date, t.start_date, t.updated_at,
            t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
-           t.branch_id AS branchId,
+           t.branch_id AS branchId, t.req_doc_id, rd.title AS reqDocTitle,
            (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
              WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
            (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
@@ -17,6 +17,19 @@
                AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
     FROM task t
     LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
+    LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id AND rd.req_id = t.req_id
+      AND rd.id = t.req_doc_id AND rd.deleted_at IS NULL
+      AND (rd.visibility IS NULL OR rd.visibility = 'team' OR rd.owner_user_id = #{userId}
+           OR (rd.visibility = 'members' AND EXISTS (SELECT 1 FROM doc_visibility_member dvm
+               WHERE dvm.doc_id = rd.id AND dvm.user_id = #{userId})))
+      <if test="viewerId != null">
+        AND NOT EXISTS (SELECT 1 FROM project_member pm
+                        WHERE pm.workspace_id = rd.workspace_id AND pm.project_id = rd.req_id
+                          AND pm.user_id = #{viewerId} AND pm.access = 'none')
+      </if>
+      <if test="!seeAllDrafts">
+        AND (rd.published_at IS NOT NULL OR rd.owner_user_id = #{userId})
+      </if>
     WHERE t.workspace_id = #{workspaceId} AND t.req_id = #{reqId} AND t.deleted_at IS NULL
     ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
   </select>

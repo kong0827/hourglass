@@ -155,7 +155,9 @@ public class ProjectVersionService {
     public List<Task> taskOptions(String workspaceId, String reqId, String userId) {
         requireProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, reqId);
-        List<Task> tasks = versionTaskMapper.selectOptionsByReq(workspaceId, reqId);
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = versionTaskMapper.selectOptionsByReq(workspaceId, reqId, userId, viewerId, seeAllDrafts);
         versionTaskMapper.enrichTasks(workspaceId, tasks);
         publications.enrichTasks(workspaceId, tasks);
         return tasks;
