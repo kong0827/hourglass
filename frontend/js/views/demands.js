@@ -5350,6 +5350,9 @@ function demandInsertFormFigures(files){
       dDesc.appendChild(fig);
     }
   });
+  /* 点「插入图片」走的是文件选择器，焦点在 input 上，插完若不交回编辑器就无法继续输入；
+     先聚焦再把光标落到最后一张图之后（粘贴/拖入时聚焦不会打乱已有选区） */
+  try{ dDesc.focus(); }catch(e){ /* noop */ }
   if(range){
     sel.removeAllRanges();
     sel.addRange(range);
