@@ -69,6 +69,7 @@ var SHELL = [
   "js/core/select-picker.js",
   "js/core/filters-ui.js",
   "js/core/filters.js",
+  "js/core/emoji-kit.js",
   "js/core/fullscreen.js",
   "js/core/group-dims.js",
   "js/core/icons.js",
