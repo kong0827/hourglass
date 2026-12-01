@@ -1135,7 +1135,8 @@ body.dragging-active{cursor:grabbing;user-select:none;}
   border:0;border-radius:var(--r-xs);background:transparent;font-size:18px;line-height:1;cursor:pointer;
 }
 .se-emoji-grid button:hover{background:var(--surface-sunken);}
-/* 只读态表情按钮不可用（SunEditor 的 se-read-only 挂在可编辑区上） */
+/* 只读态表情按钮不可用：disable() 设 contenteditable=false，源码视图另加 se-read-only */
+.sun-editor:has(.sun-editor-editable[contenteditable="false"]) .se-emoji-module,
 .sun-editor:has(.sun-editor-editable.se-read-only) .se-emoji-module{opacity:.45;pointer-events:none;}
 .task-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--space-4);align-items:start;}
 .task-detail-main,.task-detail-side{min-width:0;}

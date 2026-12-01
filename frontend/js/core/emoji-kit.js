@@ -131,9 +131,10 @@ export function attachEmojiButton(hostEl, editor){
   btn.addEventListener("click", function(e){
     e.preventDefault();
     e.stopPropagation();
-    /* 只读态 SunEditor 把 se-read-only 加在可编辑区上，工具条按钮本身不拦截 */
+    /* disable() 只把可编辑区设为 contenteditable=false（不挂 se-read-only），
+       源码视图另加 se-read-only；两种信号都视为只读，避免只读态还能弹出表情面板 */
     const editable = root.querySelector(".sun-editor-editable");
-    if(editable && editable.classList.contains("se-read-only")) return;
+    if(editable && (editable.getAttribute("contenteditable") === "false" || editable.classList.contains("se-read-only"))) return;
     togglePanel(btn, root, editor);
   });
 
