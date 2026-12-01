@@ -2738,7 +2738,7 @@ function versionDialogCurrent(){
 }
 /* 版本详情子页借这里的弹窗做写操作：同一份权限校验、CAS 与留痕，不在两处实现。
    弹窗守卫读 rt.phaseReqId + 当前路由，findVersion 读 cache，所以必须先对齐上下文再打开。 */
-function openVersionTool(reqId, versionId, tool){
+function openVersionTool(reqId, versionId, tool, opts){
   if(!reqId || !versionId) return Promise.resolve();
   var prevMode = viewMode;
   return (rt.reqsLoaded ? Promise.resolve() : loadReqs()).then(function(){
@@ -2753,7 +2753,7 @@ function openVersionTool(reqId, versionId, tool){
     viewMode = prevMode;
     if(!findVersion(versionId)){ toast("版本信息未就绪，请刷新后重试", "bad"); return; }
     if(tool === "edit") return openVersionDialog(versionId);
-    if(tool === "tasks") return openVersionTasks(versionId);
+    if(tool === "tasks") return openVersionTasks(versionId, false, null, opts);
     if(tool === "plan") return openReleaseDetail(versionId, "plan", function(){ notifyDeliveryChanged(reqId); });
     if(tool === "actual") return publishVersion(versionId);
     if(tool === "note") return showReleaseNote(versionId);
@@ -6125,7 +6125,7 @@ function bindingDialogGuard(layer){
     });
   }};
 }
-function openVersionTasks(id, fresh, preset){
+function openVersionTasks(id, fresh, preset, opts){
   var v = findVersion(id);
   if(!v) return;
   if(!canWritePhase()){ denyPhaseReadOnly(); return; }
@@ -6136,7 +6136,7 @@ function openVersionTasks(id, fresh, preset){
       if(seq !== versionBindingSeq || reqId !== rt.phaseReqId || wsId !== (rt.currentWs || {}).id || userId !== (rt.currentUser || {}).id || route !== document.body.dataset.view || !cache) return;
       cache.versions = rs[0]; cache.tasks = rs[1];
       var current = findVersion(id);
-      openVersionTasks(id, true, preset);
+      openVersionTasks(id, true, preset, opts);
     }).catch(function(ex){ if(seq === versionBindingSeq && reqId === rt.phaseReqId && wsId === (rt.currentWs || {}).id && userId === (rt.currentUser || {}).id && route === document.body.dataset.view) toast(ex.message || "加载版本内容范围失败", "bad"); });
     return;
   }
@@ -6161,6 +6161,8 @@ function openVersionTasks(id, fresh, preset){
   layer.setAttribute("role", "dialog");
   layer.setAttribute("aria-modal", "true");
   var guard = bindingDialogGuard(layer);
+  /* 从版本详情页打开时由调用方负责刷新自身页面，避免只刷新隐藏的阶段页 */
+  function refreshHost(){ if(opts && opts.onDone) opts.onDone(); else reloadView(); }
   layer.innerHTML = '<div class="sheet version-task-sheet"><div class="sheet-head"><div style="flex:1;min-width:0">'
     + '<h2>' + esc(v.name) + ' · 管理工作项</h2>'
     + '<div class="desc">勾选关联到此版本，取消勾选解除关联；只增减当前版本的关联，保留工作项的其他版本关联。</div></div>'
@@ -6171,6 +6173,9 @@ function openVersionTasks(id, fresh, preset){
     + '<select data-version-task-publish aria-label="按发布状态筛选"><option value="">全部发布状态</option><option value="published">已发布</option><option value="unpublished">未发布</option></select>'
     + '<select data-version-task-scope aria-label="按勾选状态筛选"><option value="">全部</option><option value="selected">已选</option><option value="unselected">未选</option></select>'
     + '<select data-version-task-group aria-label="工作项分组方式"><option value="none">不分组</option><option value="status">按状态</option><option value="demand">按需求</option><option value="publish">按发布状态</option><option value="owner">按负责人</option></select>'
+    + '<button class="btn sm" type="button" data-version-task-all title="勾选当前筛选结果中的所有工作项">全选可见</button>'
+    + '<button class="btn sm" type="button" data-version-task-done title="只保留已完成工作项的勾选">仅选已完成</button>'
+    + '<button class="btn sm" type="button" data-version-task-clear title="取消所有勾选">清空</button>'
     + '<span class="version-task-count release-picker-count" role="status"></span>'
     + '<button class="btn sm release-picker-expand" type="button" data-version-task-expand aria-expanded="false" title="放大或收起工作项列表">' + icon("expand", 13) + '<span>放大</span></button>'
     + '</div><div class="version-task-list"></div>'
@@ -6276,6 +6281,25 @@ function openVersionTasks(id, fresh, preset){
     layer.querySelector("[data-version-task-empty]").hidden = shown !== 0;
     syncCounts();
   }
+  /* 全选只作用于当前筛选可见项；仅选已完成与清空作用于全部行，和发布计划清单同一口径 */
+  function rowVisibleInList(row){
+    if(row.hidden) return false;
+    var section = row.closest("[data-version-task-section]");
+    if(section && section.hidden) return false;
+    var body = section && section.querySelector(".release-task-group-body");
+    return !body || !body.hidden;
+  }
+  function bulkPick(mode){
+    layer.querySelectorAll("[data-version-task-check]").forEach(function(cb){
+      if(mode === "clear") cb.checked = false;
+      else if(mode === "done") cb.checked = cb.closest("[data-version-task-row]").getAttribute("data-task-state") === "done";
+      else if(rowVisibleInList(cb.closest("[data-version-task-row]"))) cb.checked = true;
+    });
+    layer.querySelectorAll("[data-version-task-check]").forEach(function(cb){
+      selected[cb.getAttribute("data-version-task-check")] = cb.checked;
+    });
+    filterRows();
+  }
   document.body.appendChild(layer);
   renderRows();
   layer.addEventListener("input", function(e){
@@ -6331,6 +6355,11 @@ function openVersionTasks(id, fresh, preset){
       if(focusTarget){ try{ focusTarget.focus({preventScroll:true}); }catch(ex){ /* noop */ } }
       return;
     }
+    var bulk = e.target.closest("[data-version-task-all], [data-version-task-done], [data-version-task-clear]");
+    if(bulk){
+      bulkPick(bulk.hasAttribute("data-version-task-all") ? "all" : bulk.hasAttribute("data-version-task-done") ? "done" : "clear");
+      return;
+    }
     if(!canWritePhase()){ denyPhaseReadOnly(); return; }
     if(e.target.closest("[data-version-task-new]")){
       /* 一次只留一层浮层：先收起版本弹框，任务抽屉建完/关闭后再回到这里，勾选原样还原 */
@@ -6342,7 +6371,7 @@ function openVersionTasks(id, fresh, preset){
       openTaskDrawer("backlog", null, {
         reqId: v.reqId,
         versionIds: [v.id],
-        onClose: function(){ openVersionTasks(id, false, keep); }
+        onClose: function(){ openVersionTasks(id, false, keep, opts); refreshHost(); }
       });
       return;
     }
@@ -6370,7 +6399,7 @@ function openVersionTasks(id, fresh, preset){
       if(!guard.current()) return;
       UI.closeModal(layer);
       toast("已保存「" + v.name + "」的 " + taskIds.length + " 项工作项关联", "fs");
-      reloadView();
+      refreshHost();
     }).catch(function(ex){
       if(!guard.current()) return;
       guard.setBusy(false);
@@ -6406,12 +6435,28 @@ function openUnboundTasks(){
     + '<select aria-label="目标版本" data-unbound-ver>' + opts + '</select>'
     + '<input type="search" placeholder="搜索工作项标题或负责人…" aria-label="搜索待分配工作项" data-unbound-search />'
     + '<select data-unbound-publish aria-label="按发布状态筛选"><option value="">全部发布状态</option><option value="published">已发布</option><option value="unpublished">未发布</option></select>'
+    + '<button class="btn sm" type="button" data-unbound-all title="勾选当前列表中的所有工作项">全选可见</button>'
+    + '<button class="btn sm" type="button" data-unbound-done title="只保留已完成工作项的勾选">仅选已完成</button>'
+    + '<button class="btn sm" type="button" data-unbound-clear title="取消所有勾选">清空</button>'
     + '<span class="version-task-count"></span></div><div class="version-task-list"></div>'
     + '<label class="field version-change-reason">版本调整理由（变更关联时必填）<textarea data-task-change-reason maxlength="500" placeholder="说明新增、顺延或移出此版本的原因"></textarea></label></div>'
     + '<div class="sheet-foot"><span style="flex:1"></span><button class="btn" type="button" data-unbound-cancel>取消</button>'
     + '<button class="btn primary" type="button" data-unbound-save>分配所选工作项</button></div></div>';
   function selVer(){ return targets.find(function(v){ return v.id === layer.querySelector("[data-unbound-ver]").value; }) || targets[0]; }
   function selectedIds(){ return unbound.filter(function(t){ return selected[t.id]; }).map(function(t){ return t.id; }); }
+  function syncUnboundCount(){
+    layer.querySelector(".version-task-count").textContent = "已选 " + selectedIds().length + " / 共 " + unbound.length + " 项";
+  }
+  /* 清单按筛选整体重绘，批量操作只作用于当前列表里的行 */
+  function bulkPickUnbound(mode){
+    layer.querySelectorAll("[data-unbound-row]").forEach(function(row){
+      var cb = row.querySelector("[data-unbound-check]");
+      if(!cb) return;
+      cb.checked = mode === "clear" ? false : mode === "done" ? row.getAttribute("data-unbound-state") === "done" : true;
+      selected[cb.getAttribute("data-unbound-check")] = cb.checked;
+    });
+    syncUnboundCount();
+  }
   function renderList(){
     var list = layer.querySelector(".version-task-list");
     var visible = unbound.filter(function(t){
@@ -6419,13 +6464,13 @@ function openUnboundTasks(){
       if(!query) return true;
       return (String(t.title || "") + " " + String(t.owner || "")).toLowerCase().indexOf(query) !== -1;
     });
-    layer.querySelector(".version-task-count").textContent = "已选 " + selectedIds().length + " / 共 " + unbound.length + " 项";
+    syncUnboundCount();
     list.innerHTML = visible.length ? visible.map(function(t){
       var brName = t.branchId ? branchNameById(t.branchId) : "";
       var meta = typeName(t.itemType) + " · " + (t.owner || "未指派") + " · "
         + (t.boardColumn === "done" ? "已完成" : colName(t.boardColumn))
         + (brName ? " · 分支 " + brName : "");
-      return '<label class="version-task-row"><input type="checkbox" data-unbound-check="' + esc(t.id) + '"'
+      return '<label class="version-task-row" data-unbound-row data-unbound-state="' + (t.boardColumn === "done" ? "done" : "open") + '"><input type="checkbox" data-unbound-check="' + esc(t.id) + '"'
         + (selected[t.id] ? " checked" : "") + ' /><span class="version-task-main"><span class="version-task-title"><a class="task-picker-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开"><b>' + esc(t.title) + '</b></a>' + taskPublicationHTML(t) + '</span>'
         + '<small>' + esc(meta) + '</small></span></label>';
     }).join("") : '<div class="tl-empty">没有匹配的工作项</div>';
@@ -6450,11 +6495,16 @@ function openUnboundTasks(){
     var check = e.target.closest("[data-unbound-check]");
     if(!check) return;
     selected[check.dataset.unboundCheck] = check.checked;
-    layer.querySelector(".version-task-count").textContent = "已选 " + selectedIds().length + " / 共 " + unbound.length + " 项";
+    syncUnboundCount();
   });
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-unbound-x], [data-unbound-cancel]")){ UI.closeModal(layer); return; }
     if(!guard.current() || guard.busy()) return;
+    var bulk = e.target.closest("[data-unbound-all], [data-unbound-done], [data-unbound-clear]");
+    if(bulk){
+      bulkPickUnbound(bulk.hasAttribute("data-unbound-all") ? "all" : bulk.hasAttribute("data-unbound-done") ? "done" : "clear");
+      return;
+    }
     if(!canWritePhase()){ denyPhaseReadOnly(); return; }
     var save = e.target.closest("[data-unbound-save]");
     if(!save || save.disabled) return;

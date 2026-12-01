@@ -2671,7 +2671,8 @@ function runTool(tool){
   if(tool === "actual"){ openRecordPage(""); return; }
   loadView("phase").then(function(m){
     if(activeView !== "version" || st.id !== id) return;
-    m.openVersionTool(reqId, id, tool);
+    /* 管理工作项的保存发生在 phase 模块：回调用本页 reload，避免只刷新隐藏的阶段页 */
+    m.openVersionTool(reqId, id, tool, tool === "tasks" ? { onDone: function(){ if(activeView === "version" && st.id === id) reload(); } } : null);
   }).catch(function(ex){ toast(ex.message || "打开版本工具失败", "bad"); });
 }
 function openDelivery(){
