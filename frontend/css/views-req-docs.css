@@ -378,7 +378,19 @@
 .reqdoc-editbody .sun-editor{border-radius:0;font-family:inherit;width:100% !important;}
 /* 源头兜底：让 suneditor 创建瞬间量到的就是容器宽，而不是 143px 固有宽 */
 #reqDocCanvas{width:100%;box-sizing:border-box;}
-.reqdoc-editbody .se-toolbar{padding:2px 0 10px;font-family:inherit;z-index:5;}
+.reqdoc-editbody .se-toolbar{padding:4px 0 6px;font-family:inherit;z-index:5;}
+/* 工具条与工作项描述编辑器保持一致：单行、无分组方框、hover 浅底、模块间细竖线 */
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn{width:28px;height:28px;border-radius:var(--r-xs);color:var(--text-2);}
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn.se-btn-select{width:auto;padding:4px 6px;font-size:13px;}
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn:hover{background:var(--surface-sunken);color:var(--text);}
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn:focus,
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn:active{background:var(--surface-sunken);color:var(--text);outline:none;box-shadow:none;}
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn.active{background:var(--primary-soft);color:var(--primary);}
+.reqdoc-editbody .sun-editor .se-toolbar .se-btn-module-border{border:none;border-radius:0;padding:0;margin:0;}
+.reqdoc-editbody .sun-editor .se-toolbar .se-toolbar-separator-vertical{
+  display:inline-block;width:1px;height:16px;margin:0 5px;
+  background:var(--border-strong);vertical-align:middle;
+}
 .reqdoc-editbody .se-wrapper{overflow:visible !important;}
 .reqdoc-editbody .se-wrapper-inner{overflow:visible !important;height:auto !important;min-height:0;}
 .reqdoc-editbody .sun-editor-editable{

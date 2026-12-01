@@ -1041,14 +1041,22 @@ body.dragging-active{cursor:grabbing;user-select:none;}
   transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
 }
 .drawer .sun-editor:focus-within{border-color:var(--primary);box-shadow:var(--ring-focus);}
+/* 工具栏：白底单行、无分组方框；按钮 hover 浅底，模块之间用细竖线分组（对齐 PingCode） */
 .drawer .sun-editor .se-toolbar{
-  padding:var(--space-1) 6px;background:var(--surface-sunken);
+  padding:4px 2px;background:transparent;
   border:none;border-bottom:1px solid var(--border);outline:none !important;
 }
-.drawer .se-toolbar .se-btn{width:28px;height:28px;border-radius:var(--r-xs);color:var(--text-2);}
-.drawer .se-toolbar .se-btn:hover{background:var(--surface);color:var(--text);}
-.drawer .se-toolbar .se-btn:focus{outline:none;box-shadow:none;}
-.drawer .se-toolbar .se-btn-module-border{border-color:var(--border);}
+.drawer .sun-editor .se-toolbar .se-btn{width:28px;height:28px;border-radius:var(--r-xs);color:var(--text-2);}
+.drawer .sun-editor .se-toolbar .se-btn:hover{background:var(--surface-sunken);color:var(--text);}
+.drawer .sun-editor .se-toolbar .se-btn:focus,
+.drawer .sun-editor .se-toolbar .se-btn:active{background:var(--surface-sunken);color:var(--text);outline:none;box-shadow:none;}
+.drawer .sun-editor .se-toolbar .se-btn.active{background:var(--primary-soft);color:var(--primary);}
+.drawer .sun-editor .se-toolbar .se-btn-module-border{border:none;border-radius:0;padding:0;margin:0;}
+/* 模块之间的分组竖线：借用 SunEditor 自带的 0 尺寸分隔元素，拉到 16px 高 */
+.drawer .sun-editor .se-toolbar .se-toolbar-separator-vertical{
+  display:inline-block;width:1px;height:16px;margin:0 5px;
+  background:var(--border-strong);vertical-align:middle;
+}
 /* 描述区随内容长高，滚动交给抽屉本身；否则图片会被编辑器内滚动条截断 */
 .drawer .sun-editor .se-wrapper{overflow:visible !important;height:auto !important;}
 .drawer .sun-editor .se-wrapper .se-wrapper-inner{height:auto !important;max-height:none !important;}
@@ -1062,6 +1070,30 @@ body.dragging-active{cursor:grabbing;user-select:none;}
 /* 图片组件的虚线框只在悬停时出现，常显会让正文里多出一个方框 */
 .drawer .sun-editor-editable[contenteditable=true] .se-component{outline:none;}
 .drawer .sun-editor-editable[contenteditable=true] .se-component:hover{outline:1px dashed var(--border-strong);}
+/* 图片选中态（三处富文本共用）：主色虚线框 + 四角圆点手柄，对齐 PingCode；
+   8 个手柄只保留四角，尺寸气泡从黑底改成浅色小标签 */
+.drawer .sun-editor .se-resizing-container,
+.reqdoc-editbody .sun-editor .se-resizing-container{outline:1px dashed var(--primary);outline-offset:2px;}
+.drawer .sun-editor .se-resizing-container .se-modal-resize,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-modal-resize{background:var(--primary);opacity:.12;}
+.drawer .sun-editor .se-resizing-container .se-resize-dot > span,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-dot > span{
+  width:8px;height:8px;border-radius:50%;
+  background:var(--surface);border:1.5px solid var(--primary);
+}
+.drawer .sun-editor .se-resizing-container .se-resize-dot > span.lw,
+.drawer .sun-editor .se-resizing-container .se-resize-dot > span.rw,
+.drawer .sun-editor .se-resizing-container .se-resize-dot > span.th,
+.drawer .sun-editor .se-resizing-container .se-resize-dot > span.bh,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-dot > span.lw,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-dot > span.rw,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-dot > span.th,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-dot > span.bh{display:none !important;}
+.drawer .sun-editor .se-resizing-container .se-resize-display,
+.reqdoc-editbody .sun-editor .se-resizing-container .se-resize-display{
+  padding:2px 6px;margin:6px;font-size:11px;border-radius:var(--r-xs);color:var(--text-2);
+  background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-xs);
+}
 .task-detail-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--space-4);align-items:start;}
 .task-detail-main,.task-detail-side{min-width:0;}
 .task-detail-side{padding-left:16px;border-left:1px solid var(--border);}
