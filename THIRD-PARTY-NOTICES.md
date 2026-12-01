@@ -18,6 +18,7 @@
 | DOMPurify | 3.4.17 | Apache-2.0 **或** MPL-2.0 双许可（(c) Cure53 and other contributors） | `vendor/markdown/purify.min.js` | 已核验（文件头部） |
 | SheetJS（xlsx.js，社区版） | 1.15.0 | Apache-2.0（社区版） | `vendor/sheetjs/xlsx.full.min.js` | 待核验：文件头部仅含版权声明，需按实际版本核对上游条款 |
 | SunEditor | 待补 | MIT | `vendor/suneditor/suneditor.min.{js,css}` | 待核验：压缩产物无许可头部 |
+| SunEditor 中文语言包 | 2.47.0（取自上游 suneditor@2.47.0 发布包） | MIT（Copyright 2019 JiHong Lee） | `vendor/suneditor/lang/zh_cn.js` | 已核验（文件头部） |
 | Univer（`@univerjs/*` 开源包） | 待补 | Apache-2.0 | `vendor/univer/*.js` | 待核验：压缩产物无许可头部。已确认**未包含** `@univerjs-pro/*` 商业授权包 |
 | React / ReactDOM | 18.3.1 | MIT（Copyright (c) Meta Platforms, Inc. and affiliates） | `vendor/univer/react.min.js`、`react-dom.min.js` | 已核验（版本号取自产物） |
 | RxJS | 待补 | Apache-2.0 | `vendor/univer/rxjs.umd.min.js` | 待核验 |

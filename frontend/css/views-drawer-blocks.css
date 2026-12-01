@@ -212,6 +212,10 @@
 /* 待发送的截图先给本地缩略图，粘贴后立刻能确认拿到的是哪张图 */
 .comment-attach-chip.is-img{padding-left:3px;}
 .comment-attach-chip .ca-thumb{width:22px;height:22px;object-fit:cover;border-radius:50%;display:block;flex:0 0 auto;}
+/* 待上传但可本地预览的附件：缩略图/文件名给可点击态，点击弹预览确认是哪一个 */
+.comment-attach-chip [data-comment-file-prev],
+.comment-attach-chip [data-dem-pending-prev]{cursor:zoom-in;}
+.comment-attach-chip .ca-name.is-prev:hover{color:var(--primary-fg);}
 @media (max-width:620px){
   .comment-item .ci-img{width:104px;height:78px;}
 }

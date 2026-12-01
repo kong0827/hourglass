@@ -12,6 +12,7 @@ var rootEl = null, headName = null, headMeta = null, bodyEl = null, toolsEl = nu
 var frameEl = null, pdfEl = null, imgEl = null, stageEl = null, textEl = null, statusEl = null;
 var current = null; /* { attachment, kind } */
 var mdLibPromise = null;
+var localUrl = null; /* 本地待上传文件的 objectURL，关闭预览时释放 */
 
 /* 图片变换：scale 以「适配窗口」为 1 倍，tx/ty 为屏幕位移（px） */
 var MIN_ZOOM = 0.2, MAX_ZOOM = 8, WHEEL_STEP = 1.15, BTN_STEP = 1.25;
@@ -22,6 +23,7 @@ var IMAGE_RE = /\.(jpe?g|png|gif|webp|bmp|svg)$/i;
 var PDF_RE = /\.pdf$/i;
 var HTML_RE = /\.html?$/i;
 var DOC_RE = /\.(md|markdown|txt|docx?)$/i;
+var LOCAL_TEXT_RE = /\.(md|markdown|txt)$/i;
 
 /** 附件的预览方式：image / pdf / html / doc / none（xlsx/xls 由 sheet-viewer 处理） */
 function kindOf(filename){
@@ -36,6 +38,38 @@ function kindOf(filename){
 /** 是否支持在线预览（xlsx/xls 走 sheet-viewer，不在这里） */
 function previewable(filename){
   return kindOf(filename) !== "none";
+}
+
+/** 待上传文件能否本地预览：图片/PDF/HTML/md/txt 直接读文件；docx、xlsx 需发送后由服务端转换 */
+function localPreviewable(filename){
+  var f = String(filename || "");
+  var kind = kindOf(f);
+  return kind === "image" || kind === "pdf" || kind === "html"
+    || (kind === "doc" && LOCAL_TEXT_RE.test(f));
+}
+
+function releaseLocalUrl(){
+  if(!localUrl) return;
+  try{ window.URL.revokeObjectURL(localUrl); }catch(e){ /* 已释放或浏览器不支持 */ }
+  localUrl = null;
+}
+
+function readLocalText(file){
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onload = function(){ resolve(String(reader.result || "")); };
+    reader.onerror = function(){ reject(new Error("读取本地文件失败")); };
+    reader.readAsText(file, "utf-8");
+  });
+}
+
+function readLocalBytes(file){
+  return new Promise(function(resolve, reject){
+    var reader = new FileReader();
+    reader.onload = function(){ resolve(new Uint8Array(reader.result || new ArrayBuffer(0))); };
+    reader.onerror = function(){ reject(new Error("读取本地文件失败")); };
+    reader.readAsArrayBuffer(file);
+  });
 }
 
 function downloadUrl(id){
@@ -277,7 +311,7 @@ function toggleActual(){
   applyView(true);
 }
 
-function showImage(att){
+function showImage(att, src){
   resetSilently();
   toolsEl.hidden = false;
   stageEl.hidden = false;
@@ -292,7 +326,7 @@ function showImage(att){
     toolsEl.hidden = true;
     setStatus("图片预览加载失败，可下载后本地打开");
   };
-  imgEl.src = downloadUrl(att.id);
+  imgEl.src = src || downloadUrl(att.id);
 }
 
 function setStatus(text){
@@ -411,36 +445,43 @@ function showDocPreview(att){
   });
 }
 
-/** attachment: {id, filename, size} */
+/** attachment: {id, filename, size}；file 用于预览尚未上传的本地文件，不请求服务端 */
 function openAttPreview(opts){
-  var att = opts && opts.attachment;
-  if(!att || !att.id) return;
+  var file = opts && opts.file;
+  var att = file
+    ? { filename: file.name || "附件", size: file.size }
+    : (opts && opts.attachment);
+  if(!att || (!att.id && !file)) return;
   ensureDom();
+  releaseLocalUrl();
   var kind = kindOf(att.filename);
   current = { attachment: att, kind: kind };
   headName.textContent = att.filename || "附件预览";
   headMeta.textContent = "加载中…";
   headMeta.removeAttribute("title");
+  rootEl.querySelector(".ap-dl").hidden = !att.id;
   hideBody();
   setStatus("正在加载预览…");
   resetSilently();
   rootEl.hidden = false;
   document.body.style.overflow = "hidden";
+  if(file) localUrl = window.URL.createObjectURL(file);
 
   var ext = (String(att.filename || "").split(".").pop() || "").toLowerCase();
   if(kind === "image"){
-    showImage(att);
+    showImage(att, localUrl);
   }else if(kind === "pdf"){
     pdfEl.hidden = false;
     headMeta.textContent = "PDF";
     setStatus(null);
-    pdfEl.src = downloadUrl(att.id);
+    pdfEl.src = localUrl || downloadUrl(att.id);
   }else if(kind === "html"){
     frameEl.hidden = false;
     /* 原型 HTML 要跑自身脚本：只给 allow-scripts，不加 allow-same-origin */
     frameEl.setAttribute("sandbox", "allow-scripts");
     headMeta.textContent = "HTML";
-    fetchBytes(downloadUrl(att.id)).then(function(buf){
+    var htmlBytes = file ? readLocalBytes(file) : fetchBytes(downloadUrl(att.id));
+    htmlBytes.then(function(buf){
       showHtmlDocument(decodeHtmlBytes(buf));
     }).catch(function(ex){
       setStatus(ex.message || "预览加载失败，可下载后本地打开");
@@ -448,17 +489,21 @@ function openAttPreview(opts){
   }else if(kind === "doc" && (ext === "md" || ext === "markdown")){
     textEl.hidden = false;
     headMeta.textContent = "Markdown";
-    fetchText(downloadUrl(att.id)).then(showMarkdown).catch(function(ex){
+    (file ? readLocalText(file) : fetchText(downloadUrl(att.id))).then(showMarkdown).catch(function(ex){
       setStatus(ex.message || "预览加载失败");
     });
   }else if(kind === "doc" && ext === "txt"){
     var plain = rootEl.querySelector(".att-plain-body");
     plain.hidden = false;
     headMeta.textContent = "文本";
-    fetchText(downloadUrl(att.id)).then(showPlain).catch(function(ex){
+    (file ? readLocalText(file) : fetchText(downloadUrl(att.id))).then(showPlain).catch(function(ex){
       setStatus(ex.message || "预览加载失败");
     });
   }else if(kind === "doc"){
+    if(file){
+      setStatus("Word 文档需要发送后由服务端转换预览");
+      return;
+    }
     frameEl.hidden = false;
     frameEl.setAttribute("sandbox", "");
     headMeta.textContent = "Word 文档";
@@ -483,7 +528,8 @@ function closeAttPreview(){
   var plain = rootEl.querySelector(".att-plain-body");
   plain.textContent = "";
   setStatus(null);
+  releaseLocalUrl();
   document.body.style.overflow = "";
 }
 
-export { openAttPreview, closeAttPreview, previewable, kindOf };
+export { openAttPreview, closeAttPreview, previewable, kindOf, localPreviewable };

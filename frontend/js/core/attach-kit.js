@@ -3,7 +3,7 @@
 
 import { API, csrfCookie } from "./api.js";
 import { APP_LIMITS, maxSizeLabel, attachmentAccept } from "./app-limits.js";
-import { openAttPreview, previewable, kindOf } from "./att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable } from "./att-preview.js";
 import { icon } from "./icons.js";
 import { esc, toast } from "./ui.js";
 
@@ -243,11 +243,12 @@ function createAttachKit(opts){
     chipsEl.hidden = false;
     chipsEl.innerHTML = pending.map(function(p){
       var isImg = /^image\//.test(p.file.type || "");
+      var canPrev = localPreviewable(p.file.name);
       var thumb = isImg && urls[p.key]
         ? '<img class="att-chip-thumb" src="' + urls[p.key] + '" alt="" />'
         : '<span class="att-chip-ico">' + icon("clip", 13) + '</span>';
-      return '<span class="att-chip pending' + (isImg ? " is-img" : "") + '" title="' + esc(p.file.name) + '">'
-        + '<span class="att-chip-main">' + thumb
+      return '<span class="att-chip pending' + (isImg ? " is-img" : "") + '" title="' + esc(p.file.name) + (canPrev ? " · 点击预览" : "") + '">'
+        + '<span class="att-chip-main' + (canPrev ? " is-prev" : "") + '"' + (canPrev ? ' data-kit-prev="' + p.key + '"' : '') + '>' + thumb
         + '<span class="att-chip-name">' + esc(p.file.name) + '</span>'
         + '<span class="att-chip-size">' + fmtSize(p.file.size) + '</span></span>'
         + '<button class="icon-btn xs danger" type="button" data-kit-rm="' + p.key + '" title="移除" aria-label="移除 ' + esc(p.file.name) + '">' + icon("trash", 12) + '</button>'
@@ -290,6 +291,12 @@ function createAttachKit(opts){
     if(e.key === "Enter" || e.key === " "){ e.preventDefault(); input.click(); }
   });
   chipsEl.addEventListener("click", function(e){
+    var pv = e.target.closest("[data-kit-prev]");
+    if(pv){
+      var target = pending.filter(function(p){ return p.key === pv.dataset.kitPrev; })[0];
+      if(target) openAttPreview({ file: target.file });
+      return;
+    }
     var rm = e.target.closest("[data-kit-rm]");
     if(!rm) return;
     var key = rm.dataset.kitRm;

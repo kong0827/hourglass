@@ -90,5 +90,5 @@ var hintShown = false;
 export function notifyResizeHint(){
   if(hintShown) return;
   hintShown = true;
-  toast("图片已插入：点击图片出现手柄，拖四角可调整大小");
+  toast("图片已插入：点击图片拖四角调整大小，双击可看大图");
 }

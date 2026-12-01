@@ -3,7 +3,7 @@
 import { API } from "../core/api.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { loadCategories } from "../core/app.js";
-import { openAttPreview, previewable, kindOf } from "../core/att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment } from "../core/attach-kit.js";
 import { attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
 import { $ } from "../core/dom.js";
@@ -4638,9 +4638,11 @@ function renderDemandPendingFiles(layer, scope){
     box.hidden = !list.length;
     box.innerHTML = list.map(function(f, i){
       var thumb = demPendingThumb(f);
+      var canPrev = localPreviewable(f.name);
+      var prevKey = canPrev ? ' data-dem-pending-prev="' + i + '" data-dem-pending-scope="' + scope + '"' : "";
       return '<span class="comment-attach-chip' + (thumb ? " is-img" : "") + '">'
-        + (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt="">' : '')
-        + '<span class="ca-name" title="' + esc(f.name) + '">' + esc(f.name) + '</span>'
+        + (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt=""' + prevKey + '>' : '')
+        + '<span class="ca-name' + (canPrev ? " is-prev" : "") + '" title="' + esc(f.name) + (canPrev ? " · 点击预览" : "") + '"' + prevKey + '>' + esc(f.name) + '</span>'
         + '<span class="ca-size">' + esc(fmtSize(f.size)) + '</span>'
         + '<button type="button" data-dem-pending-rm="' + i + '" data-dem-pending-scope="' + scope + '" title="移除" aria-label="移除附件">×</button>'
         + '</span>';
@@ -6678,6 +6680,13 @@ function renderDemandDetail(d, opts){
     if(tab){ setDemandTab(tab.dataset.demTab); return; }
     var replyClear = e.target.closest("[data-dem-comment-reply-clear]");
     if(replyClear){ setDemandCommentReply(layer, null, ""); return; }
+    var pendingPv = e.target.closest("[data-dem-pending-prev]");
+    if(pendingPv){
+      var pvScope = pendingPv.dataset.demPendingScope === "ov" ? "ov" : "tab";
+      var pvFile = demandPendingFiles(layer, pvScope)[Number(pendingPv.dataset.demPendingPrev)];
+      if(pvFile) openAttPreview({ file: pvFile });
+      return;
+    }
     var pendingRm = e.target.closest("[data-dem-pending-rm]");
     if(pendingRm){
       var scopeRm = pendingRm.dataset.demPendingScope === "ov" ? "ov" : "tab";

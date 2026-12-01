@@ -245,9 +245,19 @@ function mdModePref(){
 }
 var sunEditorPromise = null;
 function loadSunEditor(){
-  if(typeof window.SUNEDITOR !== "undefined") return Promise.resolve();
+  if(window.SUNEDITOR && window.SUNEDITOR_LANG && window.SUNEDITOR_LANG.zh_cn) return Promise.resolve();
   if(sunEditorPromise) return sunEditorPromise;
+  function loadLang(){
+    return new Promise(function(resolve, reject){
+      var l = document.createElement("script");
+      l.src = "vendor/suneditor/lang/zh_cn.js";
+      l.onload = function(){ resolve(); };
+      l.onerror = function(){ reject(new Error("富文本编辑器中文语言包加载失败，请检查网络后重试")); };
+      document.head.appendChild(l);
+    });
+  }
   sunEditorPromise = new Promise(function(resolve, reject){
+    if(window.SUNEDITOR) return resolve();
     var css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "vendor/suneditor/suneditor.min.css";
@@ -255,11 +265,11 @@ function loadSunEditor(){
     var s = document.createElement("script");
     s.src = "vendor/suneditor/suneditor.min.js";
     s.onload = function(){ resolve(); };
-    s.onerror = function(){
-      sunEditorPromise = null;
-      reject(new Error("富文本编辑器加载失败，请检查网络后重试"));
-    };
+    s.onerror = function(){ reject(new Error("富文本编辑器加载失败，请检查网络后重试")); };
     document.head.appendChild(s);
+  }).then(loadLang).catch(function(e){
+    sunEditorPromise = null;
+    throw e;
   });
   return sunEditorPromise;
 }
@@ -275,6 +285,7 @@ function ensureEditor(){
       return null;
     }
     reqEditor = SUNEDITOR.create("reqDocCanvas", {
+      lang: window.SUNEDITOR_LANG.zh_cn,
       buttonList: [
         ["undo", "redo"],
         ["formatBlock", "font", "fontSize"],
@@ -9781,7 +9792,17 @@ function populateReqDocSelect(keep){
     var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
     if(!m) return;
     e.preventDefault();
-    openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("alt") || "文档图片" } });
+    openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
+  });
+
+  /* 编辑正文双击图片放大预览：单击仍用于选中图片与拖拽缩放 */
+  document.addEventListener("dblclick", function(e){
+    var img = e.target.closest("#reqDocEditPage .sun-editor-editable img");
+    if(!img || img.closest("a")) return;
+    var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
+    if(!m) return;
+    e.preventDefault();
+    openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
   });
 
   /* 代码块复制：阅读页 / Markdown 预览 / 历史版本预览共用 */

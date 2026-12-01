@@ -3188,6 +3188,9 @@ button.case-witem:hover{border-color:var(--primary-border);color:var(--text);}
 }
 .att-chip-main{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--text-2);text-decoration:none;font-size:12px;}
 a.att-chip-main:hover{color:var(--primary-fg);}
+/* 待上传但可本地预览：整条主区可点，点击弹预览 */
+.att-chip-main.is-prev{cursor:zoom-in;}
+.att-chip-main.is-prev:hover,.att-chip-main.is-prev:hover .att-chip-name{color:var(--primary-fg);}
 .att-chip-thumb{width:30px;height:30px;border-radius:var(--r-xs);object-fit:cover;border:1px solid var(--border);flex:0 0 auto;}
 .att-chip-ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:var(--r-xs);background:var(--surface-sunken);color:var(--text-3);flex:0 0 auto;}
 .att-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px;}

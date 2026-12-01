@@ -2,7 +2,7 @@
 
 import { API } from "./api.js";
 import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
-import { openAttPreview, previewable, kindOf } from "./att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
 import { createDescImageUploader } from "./desc-image.js";
@@ -656,7 +656,7 @@ function renderReadView(){
 }
 /* 任务描述富文本编辑器（SunEditor） */
 var taskDescEditor = null, taskDescEditorPromise = null, pendingTaskDesc = null, pendingDescReadOnly = null,
-    taskDescSuppressChange = false;
+    taskDescSuppressChange = false, sunEditorLibPromise = null;
 function plainTextToHtml(text){
   if(!text) return "";
   return text.split(/\n\n+/).map(function(p){
@@ -664,8 +664,19 @@ function plainTextToHtml(text){
   }).join("");
 }
 function loadSunEditorLib(){
-  if(typeof window.SUNEDITOR !== "undefined") return Promise.resolve();
-  return new Promise(function(resolve, reject){
+  if(window.SUNEDITOR && window.SUNEDITOR_LANG && window.SUNEDITOR_LANG.zh_cn) return Promise.resolve();
+  if(sunEditorLibPromise) return sunEditorLibPromise;
+  function loadLang(){
+    return new Promise(function(resolve, reject){
+      var l = document.createElement("script");
+      l.src = "vendor/suneditor/lang/zh_cn.js";
+      l.onload = function(){ resolve(); };
+      l.onerror = function(){ reject(new Error("富文本编辑器中文语言包加载失败，请检查网络后重试")); };
+      document.head.appendChild(l);
+    });
+  }
+  sunEditorLibPromise = new Promise(function(resolve, reject){
+    if(window.SUNEDITOR) return resolve();
     var css = document.createElement("link");
     css.rel = "stylesheet";
     css.href = "vendor/suneditor/suneditor.min.css";
@@ -675,7 +686,11 @@ function loadSunEditorLib(){
     s.onload = function(){ resolve(); };
     s.onerror = function(){ reject(new Error("富文本编辑器加载失败，请检查网络后重试")); };
     document.head.appendChild(s);
+  }).then(loadLang).catch(function(e){
+    sunEditorLibPromise = null;
+    throw e;
   });
+  return sunEditorLibPromise;
 }
 function syncTaskDescEditorReadOnly(){
   if(!taskDescEditor) return;
@@ -687,6 +702,7 @@ function ensureTaskDescEditor(){
   taskDescEditorPromise = loadSunEditorLib().then(function(){
     if(!$("iDesc")){ taskDescEditorPromise = null; return null; }
     taskDescEditor = SUNEDITOR.create("iDesc", {
+      lang: window.SUNEDITOR_LANG.zh_cn,
       width: "100%",
       height: "auto",
       minHeight: "120px",
@@ -4231,9 +4247,11 @@ function renderPendingCommentFiles(){
   commentAttachChips.hidden = !pendingCommentFiles.length;
   commentAttachChips.innerHTML = pendingCommentFiles.map(function(f, i){
     var thumb = pendingThumbUrl(f);
+    var canPrev = localPreviewable(f.name);
+    var prevKey = canPrev ? ' data-comment-file-prev="' + i + '"' : "";
     return '<span class="comment-attach-chip' + (thumb ? " is-img" : "") + '">' +
-      (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt="">' : '') +
-      '<span class="ca-name" title="' + esc(f.name) + '">' + esc(f.name) + '</span>' +
+      (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt=""' + prevKey + '>' : '') +
+      '<span class="ca-name' + (canPrev ? " is-prev" : "") + '" title="' + esc(f.name) + (canPrev ? " · 点击预览" : "") + '"' + prevKey + '>' + esc(f.name) + '</span>' +
       '<span class="ca-size">' + esc(fmtSize(f.size)) + '</span>' +
       '<button type="button" data-comment-file-remove="' + i + '" title="移除" aria-label="移除附件">×</button>' +
     '</span>';
@@ -4341,6 +4359,12 @@ if(iCommentFiles) iCommentFiles.addEventListener("change", function(){
   addCommentFiles(picked);
 });
 if(commentAttachChips) commentAttachChips.addEventListener("click", function(e){
+  var pv = e.target.closest("[data-comment-file-prev]");
+  if(pv){
+    var pvFile = pendingCommentFiles[Number(pv.dataset.commentFilePrev)];
+    if(pvFile) openAttPreview({ file: pvFile });
+    return;
+  }
   var btn = e.target.closest("[data-comment-file-remove]");
   if(!btn) return;
   var at = Number(btn.dataset.commentFileRemove);
@@ -5111,6 +5135,7 @@ function startInlineDescEdit(el){
   loadSunEditorLib().then(function(){
     if(inlineDesc !== st || !host.isConnected){ return; }
     var ed = SUNEDITOR.create(host, {
+      lang: window.SUNEDITOR_LANG.zh_cn,
       width: "100%",
       height: "auto",
       minHeight: "80px",
@@ -5333,7 +5358,7 @@ if(readDescBox){
       var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
       if(m){
         e.preventDefault();
-        openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("alt") || "描述图片" } });
+        openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
         return;
       }
     }
@@ -5347,6 +5372,15 @@ if(readDescBox){
     startTaskTextEdit(readDescBox, "desc");
   });
 }
+/* 编辑态双击正文图片放大预览：单击仍交给编辑器选中图片、出缩放手柄 */
+taskDrawer.addEventListener("dblclick", function(e){
+  var img = e.target.closest(".sun-editor-editable img");
+  if(!img || img.closest("a")) return;
+  var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
+  if(!m) return;
+  e.preventDefault();
+  openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
+});
 taskDrawer.addEventListener("focusout", function(e){
   if(!inlineText || e.target !== inlineText.el) return;
   finishTaskTextEdit(inlineText.el, inlineText.field, true);
@@ -5733,8 +5767,10 @@ function renderPendingAtts(){
   box.hidden = !pendingAttFiles.length;
   box.innerHTML = pendingAttFiles.map(function(f, i){
     var thumb = pendingThumbUrl(f);
-    return '<span class="att-chip pending' + (thumb ? " is-img" : "") + '" title="' + esc(f.name) + '">'
-      + '<span class="att-chip-main">'
+    var canPrev = localPreviewable(f.name);
+    var prevKey = canPrev ? ' data-att-pending-prev="' + i + '"' : "";
+    return '<span class="att-chip pending' + (thumb ? " is-img" : "") + '" title="' + esc(f.name) + (canPrev ? " · 点击预览" : "") + '">'
+      + '<span class="att-chip-main' + (canPrev ? " is-prev" : "") + '"' + prevKey + '>'
       + (thumb ? '<img class="att-chip-thumb" src="' + esc(thumb) + '" alt="" />'
         : '<span class="att-chip-ico">' + icon("clip", 13) + '</span>')
       + '<span class="att-chip-name">' + esc(f.name) + '</span>'
@@ -5821,6 +5857,12 @@ bindFileDrop(attDropZone, uploadTaskFiles);
 var attPendingBox = $("attachPendingChips");
 if(attPendingBox){
   attPendingBox.addEventListener("click", function(e){
+    var pv = e.target.closest("[data-att-pending-prev]");
+    if(pv){
+      var pvFile = pendingAttFiles[Number(pv.dataset.attPendingPrev)];
+      if(pvFile) openAttPreview({ file: pvFile });
+      return;
+    }
     var btn = e.target.closest("[data-att-pending-rm]");
     if(!btn) return;
     var at = Number(btn.dataset.attPendingRm);
