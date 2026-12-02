@@ -86,9 +86,9 @@
         opts.body = JSON.stringify(body);
       }
     }
-    /* 默认 20s 超时；AI / 导入导出给 180s，避免慢模型或大备份被误杀 */
+    /* 默认 20s 超时；AI / 导入导出 / 归因建议给 180s，避免慢模型或大备份被误杀 */
     var path = url.split("?")[0];
-    var timeout = /\/api\/(ai|import|export)(\/|$)/.test(path) ? 180000 : 20000;
+    var timeout = /\/api\/(ai|import|export)(\/|$)|\/api\/governance\/suggest$/.test(path) ? 180000 : 20000;
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = null;
     var timedOut = false;

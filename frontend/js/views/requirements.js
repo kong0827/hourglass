@@ -6027,6 +6027,119 @@ function runAiSplit(src){
   /* 编辑页可能带着未保存的正文，先落库再拆；阅读页读到的就是已保存版本 */
   if(src.mode === "edit") ensureReqDocSaved(start); else start();
 }
+/* ==================== 目录重排：AI 提议 → 预览 → 应用 / 撤销 ==================== */
+var reqDocTocProposal = null;
+function reqDocTocKindName(k){
+  return k === "merge" ? "合并" : (k === "level" ? "层级" : "移动");
+}
+function reqDocTocSectionsHTML(list, isAfter){
+  var html = "";
+  (list || []).forEach(function(s){
+    var lvl = Math.max(1, Math.min(4, s.level || 2));
+    var moved = isAfter && s.note && s.note.indexOf("移入") >= 0;
+    html += '<div class="tocp-it l' + lvl + (moved ? " mv" : "") + '">'
+      + '<span class="tt">' + esc(s.title || "（无标题）") + '</span>'
+      + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : "")
+      + '</div>';
+  });
+  return html || '<div class="tocp-empty">—</div>';
+}
+function renderReqDocToc(d){
+  if(!$("dlgReqDocToc")) return;
+  var ops = d.ops || [];
+  $("dlgReqDocTocOps").innerHTML = ops.map(function(op){
+    return '<div class="tocp-op"><span class="k">' + esc(reqDocTocKindName(op.kind)) + '</span>'
+      + '<span>' + esc(op.detail || op.title || "") + '</span></div>';
+  }).join("") || '<div class="tocp-op"><span>没有需要调整的结构</span></div>';
+  $("dlgReqDocTocBefore").innerHTML = reqDocTocSectionsHTML(d.before, false);
+  $("dlgReqDocTocAfter").innerHTML = reqDocTocSectionsHTML(d.after, true);
+  $("dlgReqDocTocUsage").textContent = d.usage ? aiUsageText(d.usage) : "";
+  $("dlgReqDocTocApply").textContent = "应用移动（" + ops.length + " 项）";
+  $("dlgReqDocTocApply").disabled = !ops.length;
+  var preview = $("dlgReqDocTocPreview");
+  if(!preview) return;
+  if(d.format === "markdown"){
+    preview.textContent = "预览加载中…";
+    loadMarkdownLib().then(function(){
+      if(!reqDocTocProposal || reqDocTocProposal !== d) return;
+      var html = "";
+      try{ html = window.marked.parse(d.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
+      preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, REQ_DOC_SANITIZE_CFG) : "";
+    }).catch(function(){ preview.textContent = d.content || ""; });
+  }else{
+    preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(d.content || "", REQ_DOC_SANITIZE_CFG) : "";
+  }
+}
+function openReqDocToc(){
+  if(aiBusy) return;
+  if(!editingDocId){ toast("先打开一份文档", "warn"); return; }
+  if(reqDocReadOnly){ toast("你对该文档没有编辑权限", "warn"); return; }
+  if(isUniverDoc() || isSheetDoc()){ toast("在线文档与表格暂不支持目录重排", "warn"); return; }
+  var src = reqDocEditAiSrc();
+  var start = function(){
+    aiBusy = true;
+    aiBtnBusy($("reqDocAiBtn"), true, "整理中…");
+    AIProgress.run({
+      title: "AI 整理目录",
+      desc: "正在读「" + (src.title || "当前文档") + "」的标题树，提出整块移动建议…",
+      hint: "通常需要 10–30 秒；确认前不会写入正文",
+      errorText: aiErrMsg,
+      request: function(signal){
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(src.docId) + "/toc", {}, signal);
+      },
+      onSuccess: function(d){
+        if(!d || !(d.ops || []).length){
+          toast("目录结构已经比较清楚，没有需要调整的地方", "fs");
+          return;
+        }
+        if(editingDocId !== src.docId) return;
+        reqDocTocProposal = d;
+        renderReqDocToc(d);
+        UI.openModal($("dlgReqDocToc"));
+      }
+    }).then(function(){
+      aiBusy = false;
+      aiBtnBusy($("reqDocAiBtn"), false);
+    });
+  };
+  /* 正文有未保存修改：先落库，提议与保存历史都基于同一版 */
+  ensureReqDocSaved(start);
+}
+function setReqDocTocContent(content){
+  if(isMarkdownDoc()){
+    var canvas = $("reqDocMdCanvas");
+    if(!canvas) return false;
+    canvas.value = content || "";
+    renderMarkdownPreview();
+    updateReqDocCount();
+  }else{
+    if(!reqEditor) return false;
+    setReqEditorContents(content || "");
+  }
+  rebuildToc();
+  markReqDocDirty();
+  return true;
+}
+function applyReqDocToc(){
+  var d = reqDocTocProposal;
+  if(!d || !d.content) return;
+  var docId = editingDocId;
+  var baseline = currentReqDocContent();
+  if(!setReqDocTocContent(d.content)){ toast("正文编辑器还没准备好，请稍后再试", "warn"); return; }
+  reqDocTocProposal = null;
+  UI.closeModal($("dlgReqDocToc"));
+  saveReqDoc({ silent: true }).then(function(doc){
+    if(!doc){ toast("目录已应用，但自动保存失败，请手动保存", "warn"); return; }
+    if(editingDocId !== docId) return;
+    UI.toastAction("目录已重排并保存", "撤销", function(){
+      if(editingDocId !== docId){ toast("已切换文档，没有撤销", "warn"); return; }
+      if(!setReqDocTocContent(baseline)) return;
+      saveReqDoc({ silent: true }).then(function(saved){
+        toast(saved ? "已撤销目录重排" : "已恢复正文，但保存失败，请手动保存", saved ? "fs" : "warn");
+      });
+    }, "fs", 10000);
+  });
+}
 /* 用例归属文档所在项目：生成只读正文，创建时才校验项目写权限 */
 function runAiCaseGen(src){
   if(!src) src = reqDocEditAiSrc();
@@ -7123,6 +7236,10 @@ if($("reqDocAiSplit")){
   if($("reqDocAiAsk")) $("reqDocAiAsk").addEventListener("click", function(){
     openAiDocInsight(reqDocEditAiSrc(), "ask");
   });
+  if($("reqDocAiToc")) $("reqDocAiToc").addEventListener("click", function(){ openReqDocToc(); });
+  if($("dlgReqDocTocX")) $("dlgReqDocTocX").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
+  if($("dlgReqDocTocCancel")) $("dlgReqDocTocCancel").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
+  if($("dlgReqDocTocApply")) $("dlgReqDocTocApply").addEventListener("click", applyReqDocToc);
   $("dlgAiSplitCancel").addEventListener("click", function(){ UI.closeModal($("dlgAiSplit")); });
   $("dlgAiSplitX").addEventListener("click", function(){ UI.closeModal($("dlgAiSplit")); });
   $("dlgAiSplitOk").addEventListener("click", applyAiSplit);

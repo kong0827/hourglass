@@ -93,6 +93,22 @@ public class AiAssistantDraft {
     private String forUserName;
     private String timeNote;
 
+    /* ---- 测试计划：create_test_plan / set_test_plan_status / add_test_plan_cases / assign_test_plan_cases ---- */
+    /** 已解析的计划 ID 与标题；确认时据此重新加载并复核权限与状态 */
+    private String planId;
+    private String planTitle;
+    /** 模型写出的计划名称关键词，用于在同项目内检索 */
+    private String planQuery;
+    /** 目标状态 draft|running|done（create_test_plan 不填） */
+    private String planStatus;
+    /** 服务端回填的计划当前状态与状态名（展示用，确认时不回传） */
+    private String planCurrentStatus;
+    private String planCurrentStatusName;
+    /** 加入用例后计划内用例数（展示用） */
+    private Integer planCaseCount;
+    /** 计划有多条候选时供用户选择 */
+    private List<AiAssistantOption> planCandidates = new ArrayList<AiAssistantOption>();
+
     /* ---- 计划内依赖：只能引用更早步骤，确认时用前序结果注入 ---- */
     /** create_task 拆分自 / demand_action 目标：前序步骤新建的需求序号 */
     private Integer demandIdFromStep;

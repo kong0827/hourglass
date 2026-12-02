@@ -52,7 +52,7 @@ rt.alertTab = "notice";
 
 var state = {
   q:"", owners:[], testOwners:[], pris:[], cats:[], reqs:[], reqSets:[], reqAll:false, tags:[], types:[], versions:[], columns:[],
-  completion:"", pubState:null, due:null, focus:false, doneScope:"week", blocked:false,
+  completion:"", pubState:null, due:null, focus:false, doneScope:"week", blocked:false, unlinked:false,
   noDue:false, dueFrom:null, dueTo:null, startFrom:null, startTo:null,
   board:null, loadSeq:0, boardGen:0,
   reviewData:null, statsWeeks:8, flowDays:90, workScope:"mine", reviewWork:null,
@@ -204,7 +204,7 @@ function filterOn(){
     || state.reqs.length || state.tags.length || state.types.length || state.versions.length
     || state.columns.length || state.completion
     || state.pubState
-    || state.due || state.focus || state.blocked || state.noDue
+    || state.due || state.focus || state.blocked || state.unlinked || state.noDue
     || state.dueFrom || state.dueTo || state.startFrom || state.startTo);
 }
 function selectedFilterCount(){
@@ -216,6 +216,7 @@ function selectedFilterCount(){
   if(state.due) n++;
   if(state.focus) n++;
   if(state.blocked) n++;
+  if(state.unlinked) n++;
   if(state.noDue) n++;
   if(state.dueFrom || state.dueTo) n++;
   if(state.startFrom || state.startTo) n++;

@@ -90,6 +90,12 @@ public class AiAssistantConfirmRequest {
     @Size(max = 200, message = "工时说明不能超过 200 字")
     private String timeNote;
 
+    /* ---- 测试计划：卡片上补选计划 / 目标状态；确认时仍按可测试能力与计划当前状态复核 ---- */
+    @Size(max = 32, message = "测试计划ID不合法")
+    private String planId;
+    @Size(max = 16, message = "计划状态不合法")
+    private String planStatus;
+
     /* ---- move_task ---- */
     @Size(max = 32, message = "工作项ID不合法")
     private String taskId;

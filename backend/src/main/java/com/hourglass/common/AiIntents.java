@@ -23,6 +23,10 @@ public final class AiIntents {
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";
     public static final String DRAFT_TASK_DONE = "draft:task_done";
     public static final String DRAFT_FORM = "draft:form";
+    public static final String GOVERNANCE_ATTRIBUTION = "feature:governance_attribution";
+    public static final String REQDOC_TOC = "feature:reqdoc_toc";
+    public static final String DEMAND_PRD = "feature:demand_prd";
+    public static final String DESCRIBE_CONTINUE = "feature:describe_continue";
 
     private AiIntents() {
     }

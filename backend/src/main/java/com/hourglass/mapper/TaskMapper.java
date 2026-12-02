@@ -241,6 +241,18 @@ public interface TaskMapper {
     int bindDemand(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId,
                    @Param("demandId") String demandId);
 
+    /**
+     * 关联治理撤销：把需求与负责人恢复到写入前的值（两者都可为空）。
+     * 只改这两组字段，不覆盖标题、状态等其它字段；调用方须已锁任务并校验权限。
+     */
+    @Update("UPDATE task SET demand_id = #{demandId}, owner_user_id = #{ownerUserId}, owner = #{owner}, "
+            + "updated_at = GREATEST(NOW(), DATE_ADD(updated_at, INTERVAL 1 SECOND)) "
+            + "WHERE workspace_id = #{workspaceId} AND id = #{taskId} AND deleted_at IS NULL")
+    int restoreGovernanceFields(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId,
+                                @Param("demandId") String demandId,
+                                @Param("ownerUserId") String ownerUserId,
+                                @Param("owner") String owner);
+
     /** 版本范围真实变化后仅推进抽屉 CAS 时间戳；秒精度下也严格递增，调用方须持有项目/任务锁。 */
     int touchDeliveryRevision(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
 

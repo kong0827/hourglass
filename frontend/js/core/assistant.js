@@ -1372,10 +1372,14 @@ var TARGET_STATUS = { pass: "pass", rej: "closed", plan: "plan", replan: "plan",
 var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确认的需求",
   demand_action: "待确认的需求流转", move_task: "待确认的工作项流转", update_task: "待确认的工作项更新",
   update_demand: "待确认的需求更新", add_subtask: "待确认的子任务", add_dependency: "待确认的工作项依赖",
-  add_comment: "待确认的评论", log_time: "待确认的工时记录" };
+  add_comment: "待确认的评论", log_time: "待确认的工时记录",
+  create_test_plan: "待确认的测试计划", set_test_plan_status: "待确认的计划状态流转",
+  add_test_plan_cases: "待确认的带入用例", assign_test_plan_cases: "待确认的用例分派" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
 var COMMENT_TARGETS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }];
+var PLAN_STATUS = [{ value:"draft", label:"草稿" }, { value:"running", label:"进行中" }, { value:"done", label:"已完成" }];
+function planStatusName(v){ if(v === "draft") return "草稿"; if(v === "running") return "进行中"; if(v === "done") return "已完成"; return v ? String(v) : ""; }
 
 function list(v){ return Array.isArray(v) ? v.slice() : []; }
 function stripDepPrefix(v){ v = String(v || ""); return v.indexOf("dep:") === 0 ? v.slice(4) : v; }
@@ -1487,6 +1491,14 @@ function normalizeDraft(d){
     reason: d.reason || "",
     allowedActions: list(d.allowedActions),
     versions: list(d.versions),
+    planId: d.planId || "",
+    planTitle: d.planTitle || "",
+    planQuery: d.planQuery || "",
+    planStatus: PLAN_STATUS.some(function(s){ return s.value === d.planStatus; }) ? d.planStatus : "",
+    planCurrentStatus: d.planCurrentStatus || "",
+    planCurrentStatusName: d.planCurrentStatusName || planStatusName(d.planCurrentStatus),
+    planCaseCount: typeof d.planCaseCount === "number" ? d.planCaseCount : null,
+    planCandidates: list(d.planCandidates),
     columns: list(d.columns),
     demandCandidates: list(d.demandCandidates),
     taskCandidates: list(d.taskCandidates),
@@ -1502,7 +1514,8 @@ function normalizeDraft(d){
    拆分草稿的标题默认取自需求标题，同样不回传，只带需求 ID 让服务端重新解析 */
 function copyDraft(){
   var ownTitle = (draft.action === "create_task" && !draft.fromDemand) || draft.action === "create_demand"
-    || draft.action === "update_demand" || draft.action === "add_subtask";
+    || draft.action === "update_demand" || draft.action === "add_subtask" || draft.action === "create_test_plan";
+  var planDates = draft.action === "create_test_plan" || draft.action === "update_demand" || draft.action === "demand_action";
   return {
     action: draft.action,
     title: ownTitle ? (draft.title || "") : "",
@@ -1511,8 +1524,8 @@ function copyDraft(){
     source: draft.action === "update_demand" || draft.action === "create_demand" ? (draft.source || "") : "",
     itemKind: draft.action === "update_demand" ? (draft.itemKind || "") : (draft.itemKind || "新功能"),
     expectDate: draft.expectDate || null,
-    plannedStart: draft.action === "update_demand" || draft.action === "demand_action" ? (draft.plannedStart || null) : null,
-    plannedEnd: draft.action === "update_demand" || draft.action === "demand_action" ? (draft.plannedEnd || null) : null,
+    plannedStart: planDates ? (draft.plannedStart || null) : null,
+    plannedEnd: planDates ? (draft.plannedEnd || null) : null,
     itemType: draft.itemType || "task",
     reqId: draft.reqId || "",
     priority: draft.priority || "",
@@ -1543,10 +1556,17 @@ function copyDraft(){
     targetColumn: draft.action === "move_task" ? (draft.targetColumn || "") : "",
     reason: draft.action === "move_task" ? (draft.reason || "") : "",
     demandAction: draft.action === "demand_action" ? (draft.demandAction || "") : "",
-    note: draft.action === "demand_action" || draft.action === "move_task" ? (draft.note || draft.reason || "") : "",
-    ownerUserId: draft.action === "update_task" || draft.action === "create_task" ? (draft.ownerUserId || "") : "",
+    note: draft.action === "demand_action" || draft.action === "move_task"
+      || draft.action === "create_test_plan" || draft.action === "set_test_plan_status"
+      ? (draft.note || draft.reason || "") : "",
+    ownerUserId: draft.action === "update_task" || draft.action === "create_task"
+      || draft.action === "create_test_plan" || draft.action === "assign_test_plan_cases" ? (draft.ownerUserId || "") : "",
     linkDemandId: draft.action === "update_task" ? (draft.linkDemandId || "") : "",
-    linkDemandQuery: draft.action === "update_task" ? (draft.linkDemandQuery || "") : ""
+    linkDemandQuery: draft.action === "update_task" ? (draft.linkDemandQuery || "") : "",
+    planId: draft.planId || "",
+    planTitle: draft.planTitle || "",
+    planQuery: draft.planQuery || "",
+    planStatus: draft.planStatus || ""
   };
 }
 
@@ -1624,6 +1644,102 @@ function chip(text){ return text ? '<span class="ai-chip">' + esc(text) + '</spa
 function descHTML(){
   var desc = String(draft.description || "").trim();
   return desc ? '<div class="ai-draft-desc">' + esc(desc) + '</div>' : "";
+}
+
+/* ---- 测试计划卡：项目/计划候选只来自服务端 missing.options，不前端自造 ---- */
+function tpMissingOptions(fieldName){
+  for(var i = 0; i < (missing || []).length; i++){
+    if(missing[i].field === fieldName) return missing[i].options || [];
+  }
+  return [];
+}
+
+function tpProjectChoices(){ return tpMissingOptions("reqId"); }
+
+function tpProjectField(){
+  var choices = tpProjectChoices();
+  if(choices.length){
+    return '<label class="ai-field"><span>所属项目</span><select data-ai-tp-req>' +
+      optionsHTML(choices, draft.reqId, "请选择项目").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">所属项目</div>' +
+    '<div class="ai-target-title">' + esc(draft.projectName || "当前页面所属项目") + '</div></div>';
+}
+
+function tpPlanField(){
+  if(draft.planId){
+    var meta = [];
+    if(draft.planCurrentStatusName) meta.push(draft.planCurrentStatusName);
+    if(draft.planCaseCount != null) meta.push(draft.planCaseCount + " 条用例");
+    if(draft.versionName) meta.push("版本 " + draft.versionName);
+    return '<div class="ai-target">' +
+      '<div class="ai-target-meta">测试计划' + (meta.length ? " · " + esc(meta.join(" · ")) : "") + '</div>' +
+      '<div class="ai-target-title">' + esc(draft.planTitle || draft.planId) + '</div></div>';
+  }
+  var choices = tpMissingOptions("planId");
+  if(choices.length){
+    return '<label class="ai-field"><span>测试计划</span><select data-ai-tp-plan>' +
+      optionsHTML(choices, "", "请选择测试计划").html + '</select></label>';
+  }
+  return '<div class="ai-target"><div class="ai-target-meta">测试计划</div>' +
+    '<div class="ai-target-title">' + esc(draft.planQuery ? "没有匹配到「" + draft.planQuery + "」" : "还没有匹配到测试计划") + '</div></div>';
+}
+
+function tpExecutorField(required){
+  return '<label class="ai-field"><span>执行人' + (required ? "" : " <em>选填</em>") + '</span>' +
+    '<select data-ai-owner>' + optionsHTML(draft.ownerOptions, draft.ownerUserId, required ? "请选择执行人" : "暂不指定").html + '</select></label>';
+}
+
+function tpWarn(text){ return text ? '<div class="ai-preview-warn">' + esc(text) + '</div>' : ""; }
+
+function testPlanBody(){
+  if(draft.action === "create_test_plan"){
+    return tpProjectField() +
+      '<label class="ai-field"><span>计划名称</span>' +
+        '<input type="text" maxlength="100" data-ai-title value="' + esc(draft.title) + '" placeholder="例如：V2.0 回归测试" />' +
+      '</label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划开始 <em>选填</em></span>' +
+          '<input type="date" data-ai-tp-start value="' + esc(draft.plannedStart || "") + '" /></label>' +
+        '<label class="ai-field"><span>计划结束 <em>选填</em></span>' +
+          '<input type="date" data-ai-tp-end value="' + esc(draft.plannedEnd || "") + '" /></label>' +
+      '</div>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>关联版本 <em>选填</em></span>' +
+          '<select data-ai-version>' + optionsHTML(draft.versions, draft.versionId, "暂不关联版本").html + '</select></label>' +
+        tpExecutorField(false) +
+      '</div>' +
+      '<label class="ai-field"><span>说明 <em>选填</em></span>' +
+        '<input type="text" maxlength="500" data-ai-note value="' + esc(draft.note) + '" placeholder="计划目标或范围" /></label>' +
+      '<div class="ai-chips">' + chip("新建为草稿") + chip(draft.versionName || "") + '</div>';
+  }
+  var head = tpProjectField() + tpPlanField();
+  if(draft.action === "set_test_plan_status"){
+    return head +
+      '<label class="ai-field"><span>目标状态</span><select data-ai-tp-status>' +
+        optionsHTML(PLAN_STATUS, draft.planStatus, "请选择状态").html + '</select></label>' +
+      '<label class="ai-field"><span>回退原因 <em>从已完成回退时必填</em></span>' +
+        '<input type="text" maxlength="500" data-ai-note value="' + esc(draft.note) + '" placeholder="说明为什么回退" /></label>';
+  }
+  if(draft.action === "add_test_plan_cases"){
+    var addWarn = "";
+    if(draft.planId && draft.planCurrentStatus === "done"){
+      addWarn = "计划已完成（快照口径），需先改回执行中才能继续带入用例。";
+    }else if(draft.planId && !draft.versionId){
+      addWarn = "计划没有关联版本，无法按版本带入用例。";
+    }
+    return head + tpWarn(addWarn) +
+      '<div class="ai-draft-desc">会把计划关联版本下的用例全部带入，已在计划内的自动跳过；P0/P1 自动标记发布必测。</div>';
+  }
+  var assignWarn = "";
+  if(draft.planId && draft.planCurrentStatus === "done"){
+    assignWarn = "计划已完成（快照口径），需先改回执行中才能分派。";
+  }else if(draft.planId && draft.planCaseCount === 0){
+    assignWarn = "计划还没有圈选用例，无法分派。";
+  }
+  return head + tpWarn(assignWarn) + tpExecutorField(true) +
+    (draft.planId && draft.planCaseCount != null
+      ? '<div class="ai-chips">' + chip("将分派 " + draft.planCaseCount + " 条用例") + '</div>' : "");
 }
 
 function createTaskBody(){
@@ -1910,6 +2026,10 @@ function confirmLabel(){
   if(draft.action === "add_dependency") return "确认新增依赖";
   if(draft.action === "add_comment") return "确认发表评论";
   if(draft.action === "log_time") return "确认记录工时";
+  if(draft.action === "create_test_plan") return "确认新建计划";
+  if(draft.action === "set_test_plan_status") return "确认流转";
+  if(draft.action === "add_test_plan_cases") return "确认带入用例";
+  if(draft.action === "assign_test_plan_cases") return "确认分派";
   return "确认创建";
 }
 
@@ -1924,6 +2044,8 @@ function renderDraft(){
     : draft.action === "add_dependency" ? addDependencyBody()
     : draft.action === "add_comment" ? addCommentBody()
     : draft.action === "log_time" ? logTimeBody()
+    : (draft.action === "create_test_plan" || draft.action === "set_test_plan_status"
+      || draft.action === "add_test_plan_cases" || draft.action === "assign_test_plan_cases") ? testPlanBody()
     : createTaskBody();
   var slot = els.draftSlot;
   slot.hidden = false;
@@ -1998,6 +2120,15 @@ function readDraftInputs(){
   var mins = field("[data-ai-minutes]"); if(mins) draft.minutes = mins.value === "" ? null : Number(mins.value);
   var forUser = field("[data-ai-for-user]"); if(forUser){ draft.forUserId = forUser.value; draft.forUserName = forUser.value ? ownerLabel(draft.mentionOptions, forUser.value) : ""; }
   var timeNote = field("[data-ai-time-note]"); if(timeNote) draft.timeNote = timeNote.value;
+  var tpReq = field("[data-ai-tp-req]"); if(tpReq) draft.reqId = tpReq.value;
+  var tpPlan = field("[data-ai-tp-plan]");
+  if(tpPlan){
+    draft.planId = tpPlan.value;
+    draft.planTitle = tpPlan.value ? ownerLabel(draft.planCandidates, tpPlan.value) : "";
+  }
+  var tpStatus = field("[data-ai-tp-status]"); if(tpStatus) draft.planStatus = tpStatus.value;
+  var tpStart = field("[data-ai-tp-start]"); if(tpStart) draft.plannedStart = tpStart.value;
+  var tpEnd = field("[data-ai-tp-end]"); if(tpEnd) draft.plannedEnd = tpEnd.value;
   if(t) draft.title = t.value;
   if(r) draft.reqId = r.value;
   if(s) draft.severity = s.value;
@@ -2030,6 +2161,28 @@ function onDraftChange(e){
   if(a){ readDraftInputs(); draft.demandAction = a.value; renderDraft(); return; }
   var c = e.target.closest("[data-ai-column]");
   if(c){ readDraftInputs(); draft.targetColumn = c.value; renderDraft(); return; }
+  var tpReq = e.target.closest("[data-ai-tp-req]");
+  if(tpReq){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "reqId"; });
+    draft.versionId = ""; draft.versionName = ""; draft.versions = [];
+    if(draft.action === "create_test_plan"){
+      if(draft.reqId) loadPlanVersions(draft.reqId);
+    }else{
+      draft.planId = ""; draft.planTitle = ""; draft.planCurrentStatus = ""; draft.planCurrentStatusName = "";
+      draft.planCaseCount = null;
+      if(draft.reqId) loadProjectPlans(draft.reqId);
+    }
+    renderDraft(); return;
+  }
+  var tpPlan = e.target.closest("[data-ai-tp-plan]");
+  if(tpPlan){ pickTestPlan(tpPlan.value); return; }
+  var tpStatus = e.target.closest("[data-ai-tp-status]");
+  if(tpStatus){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "planStatus"; });
+    renderDraft(); return;
+  }
   var dm = e.target.closest("[data-ai-demand], [data-ai-demand-update]");
   if(dm){
     if(draft.action === "update_demand"){
@@ -2130,6 +2283,55 @@ function loadDemandVersions(d){
     if(cur && !draft.versionId) draft.versionId = d.versionId;
     renderDraft();
   }).catch(function(){ /* 版本取不到时仍可「保持当前」确认 */ });
+}
+
+/* 测试计划：改选项目后重取可排期版本；确认时服务端仍按项目范围复核 */
+function loadPlanVersions(reqId){
+  API.get("/api/versions", { reqId: reqId }).then(function(list){
+    if(!draft || draft.action !== "create_test_plan" || draft.reqId !== reqId) return;
+    readDraftInputs();
+    draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
+      .map(function(v){ return { value: v.id, label: v.name }; });
+    if(!draft.versions.some(function(v){ return v.value === draft.versionId; })) draft.versionId = "";
+    renderDraft();
+  }).catch(function(){ /* 取不到版本时仍可先不关联 */ });
+}
+
+/* 测试计划：项目改选后按新项目重取计划候选；只为补展示，确认时服务端按最新状态复核 */
+function loadProjectPlans(reqId){
+  API.get("/api/test-plans", { reqId: reqId, limit: 100 }).then(function(res){
+    if(!draft || draft.action === "create_test_plan" || draft.reqId !== reqId) return;
+    readDraftInputs();
+    var items = (res && res.items) || [];
+    draft.planCandidates = items.map(function(p){ return { value: p.id, label: p.name }; });
+    if(!draft.planCandidates.some(function(c){ return c.value === draft.planId; })) draft.planId = "";
+    missing = (missing || []).filter(function(m){ return m.field !== "planId"; });
+    renderDraft();
+  }).catch(function(){ /* 取不到候选时仍可确认已选计划 */ });
+}
+
+/* 计划候选选中后补详情：状态/用例数/版本决定回退原因与带入提示 */
+function pickTestPlan(id){
+  if(!id) return;
+  readDraftInputs();
+  var cand = (draft.planCandidates || []).filter(function(c){ return c.value === id; })[0];
+  draft.planId = id;
+  draft.planTitle = cand ? cand.label : "";
+  draft.planCurrentStatus = ""; draft.planCurrentStatusName = "";
+  draft.planCaseCount = null; draft.versionId = ""; draft.versionName = "";
+  missing = (missing || []).filter(function(m){ return m.field !== "planId"; });
+  renderDraft();
+  API.get("/api/test-plans/" + encodeURIComponent(id)).then(function(res){
+    if(!draft || draft.planId !== id) return;
+    var p = (res && res.plan) || {};
+    draft.planTitle = p.name || draft.planTitle;
+    draft.planCurrentStatus = p.status || "";
+    draft.planCurrentStatusName = planStatusName(p.status);
+    draft.planCaseCount = typeof p.caseCount === "number" ? p.caseCount : null;
+    draft.versionId = p.versionId || "";
+    draft.versionName = p.versionName || "";
+    renderDraft();
+  }).catch(function(){ /* 详情取不到时仍可确认，服务端会复核 */ });
 }
 
 /* 拆分候选：候选已由服务端按「可写且未取消」过滤；这里只补展示与默认值，确认时服务端再按最新状态复核 */
@@ -2247,6 +2449,19 @@ function draftNeeds(){
     if(!draft.timeDate || isFutureDate(draft.timeDate)) need.push("不晚于今天的实际工作日期");
     if(validMinutes(draft.minutes) == null) need.push("1–1440 分钟的工时");
     if(draft.forUserName && !draft.forUserId) need.push("工时记录人");
+  } else if(draft.action === "create_test_plan"){
+    if(!(draft.title || "").trim()) need.push("计划名称");
+    if(!draft.reqId) need.push("所属项目");
+  } else if(draft.action === "set_test_plan_status"){
+    if(!draft.planId) need.push("测试计划");
+    if(!draft.planStatus) need.push("目标状态");
+    if(draft.planCurrentStatus === "done" && draft.planStatus && draft.planStatus !== "done"
+      && !(draft.note || "").trim()) need.push("从已完成回退的原因");
+  } else if(draft.action === "add_test_plan_cases"){
+    if(!draft.planId) need.push("测试计划");
+  } else if(draft.action === "assign_test_plan_cases"){
+    if(!draft.planId) need.push("测试计划");
+    if(!draft.ownerUserId) need.push("执行人");
   }
   return need;
 }
@@ -2261,6 +2476,10 @@ function readyHint(){
   if(draft.action === "add_dependency") return "确认后新增工作项依赖；服务端会复核目标、权限与依赖状态。";
   if(draft.action === "add_comment") return "确认后发表评论；仅提醒所选空间成员，不会自动解析或新增 @。";
   if(draft.action === "log_time") return "确认后补记实际工时；日期不能晚于今天，目标与记录人由服务端复核。";
+  if(draft.action === "create_test_plan") return "确认后以「草稿」状态新建测试计划；所属项目按可测试能力复核。";
+  if(draft.action === "set_test_plan_status") return "确认后按计划当前状态流转；从已完成回退必须写明原因并留痕。";
+  if(draft.action === "add_test_plan_cases") return "确认后把计划关联版本下的用例全部带入，已在计划内的自动跳过。";
+  if(draft.action === "assign_test_plan_cases") return "确认后把计划内全部用例分派给所选执行人，可在计划内逐条调整。";
   if(draft.fromDemand) return "确认后在需求所在项目创建到「待处理」并关联该需求；已排期需求的版本会自动继承。";
   return "确认后创建到「待处理」列，并按所选负责人分配。";
 }
@@ -2358,6 +2577,22 @@ function confirmPayload(){
     p.minutes = validMinutes(draft.minutes);
     if(draft.forUserId) p.forUserId = draft.forUserId;
     if(draft.timeNote) p.timeNote = draft.timeNote;
+  } else if(draft.action === "create_test_plan"){
+    p.reqId = draft.reqId;
+    p.title = String(draft.title || "").trim();
+    if(draft.versionId) p.versionId = draft.versionId;
+    if(draft.plannedStart) p.plannedStart = draft.plannedStart;
+    if(draft.plannedEnd) p.plannedEnd = draft.plannedEnd;
+    if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+    if(draft.note) p.note = String(draft.note).trim();
+  } else if(draft.action === "set_test_plan_status" || draft.action === "add_test_plan_cases"
+    || draft.action === "assign_test_plan_cases"){
+    if(draft.planId) p.planId = draft.planId;
+    if(draft.action === "set_test_plan_status"){
+      if(draft.planStatus) p.planStatus = draft.planStatus;
+      if(draft.note) p.note = String(draft.note).trim();
+    }
+    if(draft.action === "assign_test_plan_cases" && draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
   }
   return p;
 }
@@ -2460,6 +2695,7 @@ function afterConfirm(action, res){
   if(res.href){
     var hrefLabel = res.href.indexOf("#/board") === 0 ? "打开工作项"
       : res.href.indexOf("#/demands") === 0 ? "查看需求"
+      : res.href.indexOf("#/testcases") === 0 ? "打开测试计划"
       : res.href.indexOf("#/gantt") === 0 ? "打开甘特图" : "查看结果";
     links.push({ label: hrefLabel, href: res.href });
   }
@@ -2472,7 +2708,9 @@ function afterConfirm(action, res){
   var successText = {
     create_task: "已创建工作项", create_demand: "需求已提交", demand_action: "需求已更新",
     move_task: "工作项已移动", update_task: "工作项已更新", update_demand: "需求已更新",
-    add_subtask: "子任务已新增", add_dependency: "依赖已新增", add_comment: "评论已发表", log_time: "工时已记录"
+    add_subtask: "子任务已新增", add_dependency: "依赖已新增", add_comment: "评论已发表", log_time: "工时已记录",
+    create_test_plan: "已新建测试计划", set_test_plan_status: "计划状态已更新",
+    add_test_plan_cases: "用例已带入", assign_test_plan_cases: "用例已分派"
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);

@@ -2,6 +2,8 @@
 
 import { API } from "../core/api.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
+import { openPrdPreview } from "../core/ai-prd.js";
+import { attachContinuation } from "../core/ai-continue.js";
 import { loadCategories } from "../core/app.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment } from "../core/attach-kit.js";
@@ -12,6 +14,7 @@ import { attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
 import { $ } from "../core/dom.js";
 import { openDateAt } from "../core/date-picker.js";
 import { loadViews, pruneUnknownCats, savedViewsFor } from "../core/filters-ui.js";
+import { mountDemandGovernance } from "../core/governance.js";
 import { icon } from "../core/icons.js";
 import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
@@ -3353,11 +3356,12 @@ function openDemandDialog(d){
   dKind.value = d ? (d.itemKind || "其他") : "新功能";
   /* 分类按所选项目过滤：候选只列该项目下的分类 */
   syncDemandCatOptions(dReq.value, d ? (d.categoryId || "") : "", !d);
-  /* 提醒人只在新建时可选；编辑态名单在详情浮层维护，避免表单与浮层两头改 */
+  /* 提醒人只在新建时可选；编辑态名单在详情浮层维护，避免表单与浮层两头改。
+     第 04 段标题在编辑态改成「谁来评审」，段的其余内容（评审人）仍保留 */
   resetDemandWatchPick();
-  var watchField = $("fDemandWatch"), watchSec = $("fDemandWatchSec");
+  var watchField = $("fDemandWatch"), watchTitle = $("demandWatchSecTitle");
   if(watchField) watchField.hidden = !!d;
-  if(watchSec) watchSec.hidden = !!d;
+  if(watchTitle) watchTitle.textContent = d ? "谁来评审" : "谁来评审、提醒谁";
   if(!d) syncDemandWatchPicker();
   /* 评审人：新建与待评审编辑可指派；已进入流转后由流转动作决定，表单不再改 */
   if(dReviewer) dReviewer.disabled = !!d && d.status !== "review";
@@ -3372,8 +3376,18 @@ function openDemandDialog(d){
   fDemandTitle.classList.remove("invalid");
   demandFormTitle.textContent = d ? "编辑需求" : "新建需求";
   btnSaveDemand.textContent = d ? "保存" : "提交评审";
+  var headSub = $("demandHeadSub"), headTag = $("demandHeadTag");
+  if(headSub) headSub.textContent = d ? "保存后只更新内容，不改变当前状态" : "提交后进入待评审，通过后才进入已通过";
+  if(headTag) headTag.textContent = d ? statusName(d.status) : "待评审";
   var footNote = $("demandFootNote");
-  if(footNote) footNote.hidden = true;
+  if(footNote){
+    footNote.hidden = false;
+    footNote.textContent = d
+      ? "保存后只更新内容，不改变当前状态。"
+      : "提交后进入待评审。提交前体检（缺验收、描述过短、相似需求）只提示不拦截。";
+  }
+  demandUpdateTitleCount();
+  demandUpdateAcceptCount();
   btnSaveDemand.disabled = false;
   demandFormSeq++;
   syncPriSeg();
@@ -4556,6 +4570,15 @@ function loadDemandDocs(layer, id, reqId, writable){
   });
 }
 
+/* 生成文档保存后刷新关联文档卡片与治理块；弹窗与抽屉分离，按需求对象找回打开中的抽屉 */
+function refreshDemandDocs(demand){
+  if(!demand || !demand.id) return;
+  var layer = document.querySelector(".modal-layer.demand-detail.open");
+  if(!layer) return;
+  loadDemandDocs(layer, demand.id, demand.reqId, true);
+  mountDemandGovernance(layer, demand, { writable: true });
+}
+
 /* ---------- 需求评论：一层回复、解决、@提及、附件、转工作项 ---------- */
 
 /* 评论附件与需求附件走同一张表（target_kind=demand_comment）：
@@ -5186,8 +5209,14 @@ function ensureDemandDescEditor(){
       lang: window.SUNEDITOR_LANG.zh_cn,
       width: "100%", height: "auto", minHeight: "150px",
       placeholder: "背景、场景、要解决什么问题…",
-      buttonList: [["undo","redo"],["formatBlock"],["bold","underline","italic","strike"],
-        ["fontColor","hiliteColor"],["align","list"],["table","link","image"],["horizontalRule","removeFormat"]],
+      /* 单行工具栏：常用格式与插图直接露出，颜色/对齐/表格等次要动作收进「更多」；
+         撤销/重做仍可用 Ctrl/⌘+Z、⇧+Ctrl/⌘+Z */
+      buttonList: [
+        ["formatBlock"],
+        ["bold","underline","italic","strike"],
+        ["list","link","image"],
+        [":更多-更多","undo","redo","fontColor","hiliteColor","align","table","horizontalRule","removeFormat"]
+      ],
       formats: ["p","blockquote","pre"], mode: "classic", resizingBar: false,
       showPathLabel: false, charCounter: false, imageUploadSizeLimit: 3 * 1024 * 1024
     });
@@ -5225,6 +5254,22 @@ function demandUpdateDescCount(){
   var n = demandDescText(demandGetDescContent()).length;
   el.textContent = n + "/" + DEM_DESC_MAX;
   el.classList.toggle("is-over", n > DEM_DESC_MAX);
+  return n;
+}
+var DEM_TITLE_MAX = 80, DEM_ACCEPT_MAX = 2000;
+function demandUpdateTitleCount(){
+  var el = $("dTitleCount");
+  if(!el || !dTitle) return 0;
+  var n = (dTitle.value || "").length;
+  el.textContent = n + "/" + DEM_TITLE_MAX;
+  return n;
+}
+function demandUpdateAcceptCount(){
+  var el = $("dAcceptCount");
+  if(!el || !dAccept) return 0;
+  var n = (dAccept.value || "").length;
+  el.textContent = n + "/" + DEM_ACCEPT_MAX;
+  el.classList.toggle("is-over", n > DEM_ACCEPT_MAX);
   return n;
 }
 /* 旧纯文本 / att: 图片标记转为编辑器 HTML；新 HTML 原样进入统一适配层 */
@@ -5384,6 +5429,14 @@ function demandFocusEnd(el){
   }catch(e){ try{ el.focus(); }catch(err){ /* noop */ } }
 }
 var demandInlineDesc = null;
+/* 零模型模板补全：验收标准里已有的句子直接作为 chip，点一下插入光标处（不调模型） */
+function demandContinueTemplates(d){
+  return String((d && d.acceptText) || "").split(/\r?\n/).map(function(line){
+    return line.replace(/^\s*[-*·•\d.、)）]+\s*/, "").trim();
+  }).filter(Boolean).slice(0, 4).map(function(text){
+    return { label: "验收：" + (text.length > 16 ? text.slice(0, 16) + "…" : text), text: text };
+  });
+}
 function demandStartInlineDesc(el, ctx){
   if(!el || demandInlineDesc) return;
   var host = document.createElement("div");
@@ -5436,6 +5489,11 @@ function demandStartInlineDesc(el, ctx){
     }, true);
     area.focus();
     demandFocusEnd(area);
+    /* 屏7 描述续写：停顿 1.2s 或 Ctrl/⌘+Space 出灰字草稿，只插入不自动保存 */
+    st.detachAi = attachContinuation({
+      area: area, mount: st.box, kind: "demand", id: st.ctx.d.id, field: "description",
+      templates: demandContinueTemplates(st.ctx.d)
+    });
   }).catch(function(){
     if(demandInlineDesc === st) demandEndInlineDesc(false);
     toast("富文本编辑器加载失败，请检查网络后重试", "warn");
@@ -5444,6 +5502,8 @@ function demandStartInlineDesc(el, ctx){
 function demandEndInlineDesc(save){
   var st = demandInlineDesc;
   if(!st) return;
+  /* 先摘掉灰字与续写条，否则草稿会被 getContents 一起读进正文 */
+  if(st.detachAi) st.detachAi();
   var val = "";
   if(st.ed){
     try{ val = demandHtmlForSave(st.ed.getContents(true)); }catch(e){ val = ""; }
@@ -6398,8 +6458,11 @@ function renderDemandDetail(d, opts){
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="rel" hidden>'
+    +     '<section class="read-card" id="demGovernance" hidden></section>'
     +     '<section class="read-card">'
-    +       '<div class="read-card-head"><h3>关联文档</h3></div>'
+    +       '<div class="read-card-head"><h3>关联文档</h3>'
+    +         (writable ? '<button class="btn sm soft ai-action dem-ai-prd" type="button" data-dem-ai-prd title="用 AI 读需求字段、关联工作项与用例，先生成预览；确认后才落成草稿文档">' + icon("ai", 13) + ' 生成需求文档</button>' : '')
+    +       '</div>'
     +       '<div class="attach-list" id="demDocs"><div class="attach-empty">加载中…</div></div>'
     +       (writable ? '<div class="dem-doc-add"><select id="demDocPick" aria-label="选择要关联的文档"></select>'
     +         '<button class="btn sm add" type="button" data-dem-doc-link>' + icon("plus", 13) + ' 关联文档</button></div>' : '')
@@ -6686,6 +6749,8 @@ function renderDemandDetail(d, opts){
     }
     var up = e.target.closest("[data-dem-attdrop]");
     if(up){ if(!canInteract){ denyDemandReadOnly(); return; } var fi = layer.querySelector("#demAttFile"); if(fi) fi.click(); return; }
+    var prdBtn = e.target.closest("[data-dem-ai-prd]");
+    if(prdBtn){ openPrdPreview(d); return; }
     var dl = e.target.closest("[data-dem-doc-link]");
     if(dl){
       if(!writable){ denyDemandReadOnly(); return; }
@@ -6858,6 +6923,13 @@ function renderDemandDetail(d, opts){
     else setTimeout(function(){ if(layer.isConnected) runDemandAiSplit(d, layer); }, 120);
   }
   refreshDemandWork(layer, id, d.versionId);
+  mountDemandGovernance(layer, d, {
+    writable: writable,
+    onApplied: function(){
+      refreshDemandWork(layer, id, d.versionId);
+      loadDemandDocs(layer, id, d.reqId, writable);
+    }
+  });
   loadDemandDocs(layer, id, d.reqId, writable);
   loadDemandAttachments(layer, id, writable);
   loadDemandJudgements(layer, id);
@@ -6985,7 +7057,12 @@ if($("dlgDemand")) $("dlgDemand").addEventListener("click", function(e){
     syncDemandWatchPicker();
   }
 });
-if(dTitle) dTitle.addEventListener("input", function(){ fDemandTitle.classList.remove("invalid"); });
+if(dTitle) dTitle.addEventListener("input", function(){
+  fDemandTitle.classList.remove("invalid");
+  demandUpdateTitleCount();
+});
+if(dAccept) dAccept.addEventListener("input", demandUpdateAcceptCount);
+if($("btnCancelDemand")) $("btnCancelDemand").addEventListener("click", function(){ tryCloseDemandDialog(); });
 /* 表单附件：只收集待传文件，提交成功后再挂到需求上 */
 if($("fDemandAttsMount")){
   demandAttKit = createAttachKit({
@@ -7457,4 +7534,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, render };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, render };

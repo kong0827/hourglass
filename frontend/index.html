@@ -72,6 +72,7 @@
 <link rel="modulepreload" href="js/core/filters.js" />
 <link rel="modulepreload" href="js/core/fullscreen.js" />
 <link rel="modulepreload" href="js/core/gestures.js" />
+<link rel="modulepreload" href="js/core/governance.js" />
 <link rel="modulepreload" href="js/core/group-dims.js" />
 <link rel="modulepreload" href="js/core/html-import.js" />
 <link rel="modulepreload" href="js/core/icons.js" />
@@ -82,6 +83,7 @@
 <link rel="modulepreload" href="js/core/mention-picker.js" />
 <link rel="modulepreload" href="js/core/mobile-rules.js" />
 <link rel="modulepreload" href="js/core/nav-telemetry.js" />
+<link rel="modulepreload" href="js/core/nl-edit.js" />
 <link rel="modulepreload" href="js/core/no-autofill.js" />
 <link rel="modulepreload" href="js/core/notifications.js" />
 <link rel="modulepreload" href="js/core/priorities.js" />
@@ -98,6 +100,7 @@
 <link rel="modulepreload" href="js/core/state.js" />
 <link rel="modulepreload" href="js/core/sun-editor.js" />
 <link rel="modulepreload" href="js/core/task-actions.js" />
+<link rel="modulepreload" href="js/core/task-batch-ai.js" />
 <link rel="modulepreload" href="js/core/task-drawer.js" />
 <link rel="modulepreload" href="js/core/templates/index.js" />
 <link rel="modulepreload" href="js/core/templates/overlays.js" />
@@ -503,7 +506,7 @@
         </div>
 
         <div class="fgroup" id="fgMore" style="position:relative">
-          <button class="chip" id="btnMoreFilter" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreFilterMenu" title="更多筛选：分类（单项目）、标签、类型、版本、截止与开始日期、完成情况、发布态">
+          <button class="chip" id="btnMoreFilter" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="moreFilterMenu" title="更多筛选：分类（单项目）、标签、类型、版本、截止与开始日期、完成情况、发布态、阻塞与未关联需求">
             <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.6 6.2h12.8M5.8 10h8.4M8 13.8h4"/></svg>
             更多筛选 <span class="n" id="moreFilterCount" hidden>0</span>
           </button>
@@ -1440,6 +1443,9 @@
                   <button class="menu-item" type="button" id="reqDocAiAsk" data-ai-cap="reqdoc.ask" title="只在本篇文档的章节里检索并带引用回答">
                     <span data-icon="ai"></span>提问这篇文档
                   </button>
+                  <button class="menu-item" type="button" id="reqDocAiToc" data-ai-cap="reqdoc.toc" title="AI 读标题树，提出整块移动 / 升降级 / 合并建议；先预览，确认后才写入">
+                    <span data-icon="ai"></span>AI 整理目录
+                  </button>
                 </div>
               </span>
               <button class="btn sm ghost" type="button" id="reqDocCodeBtn" title="插入代码块（选中文字可直接包成代码）">
@@ -1816,6 +1822,42 @@
             <div class="ai-usage" id="aiAuditUsage"></div>
             <div class="reqdoc-dlg-foot">
               <button class="btn" type="button" id="dlgAiAuditClose">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 目录重排预览：只读草稿，确认后写回正文并保存 -->
+        <div class="modal-layer side" id="dlgReqDocToc" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocTocTitle">
+          <div class="sheet ai-dlg reqdoc-toc-dlg">
+            <div class="panel-head">
+              <h3 id="dlgReqDocTocTitle">目录重排预览</h3>
+              <button class="icon-btn sm" type="button" id="dlgReqDocTocX" aria-label="关闭">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+              </button>
+            </div>
+            <p class="reqdoc-dlg-msg" id="dlgReqDocTocSub">AI 草稿 · 预览态，尚未写入；确认后按新顺序整块移动正文。</p>
+            <div class="tocp-ops" id="dlgReqDocTocOps"></div>
+            <div class="tocp-compare">
+              <div class="tocp-col">
+                <h4>现状</h4>
+                <div class="tocp-tree" id="dlgReqDocTocBefore"></div>
+              </div>
+              <div class="tocp-col">
+                <h4>提议</h4>
+                <div class="tocp-tree toc-after" id="dlgReqDocTocAfter"></div>
+              </div>
+            </div>
+            <div class="tocp-previewwrap">
+              <h4>正文预览</h4>
+              <div class="tocp-preview markdown-body" id="dlgReqDocTocPreview"></div>
+            </div>
+            <div class="ai-usage" id="dlgReqDocTocUsage"></div>
+            <div class="reqdoc-dlg-foot">
+              <span class="tocp-note">不改写块内文字 · 保存后进历史版本 · 可撤销</span>
+              <span class="tocp-acts">
+                <button class="btn ghost" type="button" id="dlgReqDocTocCancel">放弃</button>
+                <button class="btn primary" type="button" id="dlgReqDocTocApply">应用移动</button>
+              </span>
             </div>
           </div>
         </div>
@@ -3352,6 +3394,7 @@
             <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="workflow">工作流</button>
             <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="integration">通知与集成</button>
             <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="data">数据与审计</button>
+            <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="governance">关联治理</button>
             <button class="set-tab" type="button" role="tab" aria-selected="false" data-set-tab="platform" id="setTabPlatform" hidden>平台</button>
           </div>
 
@@ -3965,6 +4008,10 @@
               <p class="set-hint">项目、需求、文档、分支、版本与工作项变更按时间倒序展示；配置变更仅空间主与管理员可见。</p>
               <div class="act-types" id="actTypes" role="group" aria-label="活动类型筛选"></div>
               <div class="act-list" id="actList"></div>
+            </div>
+
+            <div class="panel" data-set-pane="governance" id="set-governance" hidden>
+              <div id="govBody"></div>
             </div>
 
             <div class="set-subtabs" data-set-pane="platform" id="platformBar" hidden>
@@ -4888,109 +4935,125 @@
 <!-- 需求编辑 / 提交前体检 / 排期 / AI 拆分：放在视图外，需求详情抽屉可从驾驶舱、项目、文档、用例等视图打开；
      留在 #view-demands 里时非激活视图 display:none，弹窗会被一起藏起来 -->
 <!-- 提需求 / 编辑需求 -->
-<div class="modal-layer side" id="dlgDemand" role="dialog" aria-modal="true" aria-labelledby="demandFormTitle"><div class="sheet md"><div class="sheet-body proj-dlg-body">
-  <div class="panel">
-    <div class="panel-head"><h3 id="demandFormTitle">新建需求</h3><button class="icon-btn sm" type="button" id="dlgDemandX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
-    <div class="stack proj-form-grid">
-      <p class="foot-note span2" id="demandLockNote" hidden>已进入流转：标题与需求类型锁定；优先级在列表改，日期用「调整排期」。</p>
-      <div class="field">
-        <label for="dReq">所属项目 <span class="req">*</span></label>
-        <select id="dReq"></select>
-        <span class="hint" id="dReqHint" hidden></span>
+<div class="modal-layer side" id="dlgDemand" role="dialog" aria-modal="true" aria-labelledby="demandFormTitle"><div class="sheet md demand-sheet"><div class="sheet-body proj-dlg-body demand-body">
+  <div class="panel demand-panel">
+    <div class="panel-head demand-head">
+      <div class="demand-head-txt">
+        <h3 id="demandFormTitle">新建需求</h3>
+        <p class="demand-head-sub"><span class="tag" id="demandHeadTag">待评审</span><span id="demandHeadSub">提交后进入待评审，通过后才进入已通过</span></p>
       </div>
-      <div class="field" id="fDemandTitle">
-        <label for="dTitle">需求标题 <span class="req">*</span></label>
-        <input id="dTitle" type="text" maxlength="80" placeholder="一句话说清要什么" autocomplete="off" />
-        <span class="err">请填写需求标题</span>
-      </div>
-      <div class="field">
-        <label for="dDesc" id="dDescLabel">需求描述</label>
-        <textarea id="dDesc" aria-labelledby="dDescLabel" style="display:none"></textarea>
-        <div class="dem-desc-meta"><span class="desc-count" id="dDescCount" aria-live="polite">0/2000</span><span class="foot-note">可粘贴/拖入截图；最多 2000 字，选中图片后可拖动右下角缩放</span></div>
-      </div>
-      <div class="field">
-        <label for="dAccept">验收标准</label>
-        <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…"></textarea>
-      </div>
-      <div class="field span2" id="fDemandAtts">
-        <label>附件 <small class="tc-optional">选填</small></label>
-        <div id="fDemandAttsMount"></div>
-        <span class="hint">提交时随需求一起上传；想让图片直接显示在描述里，用上方「插入图片」。</span>
-      </div>
-      <div class="form-sec span2" id="fDemandWatchSec">通知</div>
-      <div class="field span2" id="fDemandReviewer">
-        <label for="dReviewer">评审人 <small class="tc-optional">选填</small></label>
-        <select id="dReviewer"><option value="">未指派 · 项目可写成员都可以认领</option></select>
-        <span class="hint">指派后优先出现在对方「我的工作 → 待我评审」；不指派则进入项目可写成员的公共队列。</span>
-      </div>
-      <div class="field span2" id="fDemandWatch">
-        <label>提醒人 <small class="tc-optional">选填</small></label>
-        <div class="dem-watch-edit" data-dem-form-watch>
-          <div class="dem-watch-chips" data-dem-form-watch-chips></div>
-          <div class="dem-watch-add">
-            <select class="input" data-dem-form-watch-select aria-label="选择提醒人"><option value="">先选项目</option></select>
-            <button class="btn sm soft" type="button" data-dem-form-watch-add>添加</button>
+      <button class="icon-btn sm" type="button" id="dlgDemandX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+    </div>
+    <div class="demand-scroll">
+      <p class="demand-lock-note" id="demandLockNote" hidden>已进入流转：标题与需求类型锁定；优先级在列表改，日期用「调整排期」。</p>
+      <section class="demand-sec">
+        <div class="demand-sec-h"><span class="demand-sec-num">01</span><h4>这条需求要解决什么</h4><span class="demand-sec-meta">必填 · 项目与标题</span></div>
+        <div class="field">
+          <label for="dReq">所属项目 <span class="req">*</span></label>
+          <select id="dReq"></select>
+          <span class="hint" id="dReqHint" hidden></span>
+        </div>
+        <div class="field" id="fDemandTitle">
+          <div class="demand-lbl"><label for="dTitle">需求标题 <span class="req">*</span></label><span class="demand-count" id="dTitleCount">0/80</span></div>
+          <input id="dTitle" type="text" maxlength="80" placeholder="一句话说清要什么，例如：缺陷关闭权限支持按项目覆盖" autocomplete="off" />
+          <span class="err">请填写需求标题</span>
+        </div>
+        <div class="field">
+          <div class="demand-lbl"><label for="dDesc" id="dDescLabel">需求描述</label><span class="demand-count" id="dDescCount" aria-live="polite">0/2000</span></div>
+          <textarea id="dDesc" aria-labelledby="dDescLabel" style="display:none"></textarea>
+        </div>
+        <div class="field">
+          <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt">建议填写</span><span class="demand-count" id="dAcceptCount">0/2000</span></div>
+          <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…&#10;例如：1. 项目设置可开启覆盖，并显示当前继承来源&#10;2. 覆盖只影响该项目，其他项目仍按空间设置"></textarea>
+          <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空时提交前体检会提醒。</span>
+        </div>
+        <div class="field" id="fDemandAtts">
+          <div class="demand-lbl"><label>附件</label><span class="demand-opt">选填</span></div>
+          <div id="fDemandAttsMount"></div>
+          <span class="hint">随需求一起上传；想让图片直接显示在描述里，用描述工具栏的「图片」。</span>
+        </div>
+      </section>
+      <section class="demand-sec">
+        <div class="demand-sec-h"><span class="demand-sec-num">02</span><h4>怎么归类</h4><span class="demand-sec-meta">选填</span></div>
+        <div class="form-grid four demand-grid4">
+          <div class="field">
+            <label for="dSource">需求来源</label>
+            <input id="dSource" type="text" maxlength="40" placeholder="例如：财务 · 刘" list="dlDemandSource" autocomplete="off" />
+            <datalist id="dlDemandSource"></datalist>
+          </div>
+          <div class="field">
+            <label for="dProposed">业务提出日期 <small class="tc-optional">选填</small></label>
+            <input id="dProposed" type="date" />
+          </div>
+          <div class="field">
+            <label for="dKind">需求类型</label>
+            <select id="dKind">
+              <option value="新功能">新功能</option>
+              <option value="体验优化">体验优化</option>
+              <option value="缺陷">缺陷</option>
+              <option value="其他">其他</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dCategory">分类</label>
+            <select id="dCategory"></select>
           </div>
         </div>
-      </div>
-      <div class="form-sec span2">归类</div>
-      <div class="form-grid four span2">
-        <div class="field">
-          <label for="dSource">需求来源</label>
-          <input id="dSource" type="text" maxlength="40" placeholder="例如：财务 · 刘" list="dlDemandSource" autocomplete="off" />
-          <datalist id="dlDemandSource"></datalist>
-        </div>
-        <div class="field">
-          <label for="dProposed">业务提出日期 <small class="tc-optional">选填</small></label>
-          <input id="dProposed" type="date" />
-        </div>
-        <div class="field">
-          <label for="dKind">需求类型</label>
-          <select id="dKind">
-            <option value="新功能">新功能</option>
-            <option value="体验优化">体验优化</option>
-            <option value="缺陷">缺陷</option>
-            <option value="其他">其他</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="dCategory">分类</label>
-          <select id="dCategory"></select>
-        </div>
-      </div>
-      <div class="form-sec span2">优先级与交付</div>
-      <div class="form-grid span2">
-        <div class="field">
-          <label>优先级</label>
-          <div class="seg" id="segDemandPri">
-            <button type="button" data-dpri="P0">P0</button>
-            <button type="button" data-dpri="P1">P1</button>
-            <button type="button" data-dpri="P2">P2</button>
-            <button type="button" data-dpri="P3">P3</button>
+      </section>
+      <section class="demand-sec">
+        <div class="demand-sec-h"><span class="demand-sec-num">03</span><h4>多急、什么时候要</h4><span class="demand-sec-meta">默认 P2</span></div>
+        <div class="form-grid demand-grid2">
+          <div class="field">
+            <label>优先级</label>
+            <div class="seg" id="segDemandPri">
+              <button type="button" data-dpri="P0">P0</button>
+              <button type="button" data-dpri="P1">P1</button>
+              <button type="button" data-dpri="P2">P2</button>
+              <button type="button" data-dpri="P3">P3</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="dExpect">期望交付日期 <small class="tc-optional">选填</small></label>
+            <input id="dExpect" type="date" />
           </div>
         </div>
-        <div class="field">
-          <label for="dExpect">期望交付日期 <small class="tc-optional">选填</small></label>
-          <input id="dExpect" type="date" />
-        </div>
-      </div>
-      <details class="wsjf-more span2" id="wsjfMore">
-        <summary><span class="cf-chev" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 2.4 8 6l-3.4 3.6"/></svg></span>WSJF 评分<span class="wsjf-more-meta" id="wsjfMeta">未评分 · 选填</span></summary>
-        <div class="wsjf-more-body">
-          <div class="wsjf-grid">
-            <span class="wsjf-item"><label for="dWsjfB">业务价值</label><input id="dWsjfB" type="number" min="0" max="10" placeholder="0-10" /></span>
-            <span class="wsjf-item"><label for="dWsjfU">紧迫程度</label><input id="dWsjfU" type="number" min="0" max="10" placeholder="0-10" /></span>
-            <span class="wsjf-item"><label for="dWsjfR">风险缓解</label><input id="dWsjfR" type="number" min="0" max="10" placeholder="0-10" /></span>
-            <span class="wsjf-item"><label for="dWsjfE">工作量</label><input id="dWsjfE" type="number" min="1" max="10" placeholder="1-10" /></span>
+        <details class="wsjf-more" id="wsjfMore">
+          <summary><span class="cf-chev" aria-hidden="true"><svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6 2.4 8 6l-3.4 3.6"/></svg></span>WSJF 评分<span class="wsjf-more-meta" id="wsjfMeta">未评分 · 选填</span></summary>
+          <div class="wsjf-more-body">
+            <div class="wsjf-grid">
+              <span class="wsjf-item"><label for="dWsjfB">业务价值</label><input id="dWsjfB" type="number" min="0" max="10" placeholder="0-10" /></span>
+              <span class="wsjf-item"><label for="dWsjfU">紧迫程度</label><input id="dWsjfU" type="number" min="0" max="10" placeholder="0-10" /></span>
+              <span class="wsjf-item"><label for="dWsjfR">风险缓解</label><input id="dWsjfR" type="number" min="0" max="10" placeholder="0-10" /></span>
+              <span class="wsjf-item"><label for="dWsjfE">工作量</label><input id="dWsjfE" type="number" min="1" max="10" placeholder="1-10" /></span>
+            </div>
+            <span class="wsjf-live" id="wsjfLive" hidden></span>
           </div>
-          <span class="wsjf-live" id="wsjfLive" hidden></span>
+        </details>
+      </section>
+      <section class="demand-sec" id="fDemandWatchSec">
+        <div class="demand-sec-h"><span class="demand-sec-num">04</span><h4 id="demandWatchSecTitle">谁来评审、提醒谁</h4><span class="demand-sec-meta">选填</span></div>
+        <div class="field" id="fDemandReviewer">
+          <label for="dReviewer">评审人</label>
+          <select id="dReviewer"><option value="">未指派 · 项目可写成员都可以认领</option></select>
+          <span class="hint">指派后进入对方「我的工作 → 待我评审」；不指派则进入项目可写成员的公共队列。</span>
         </div>
-      </details>
-      <div class="dlg-foot-row span2">
-        <p class="foot-note" id="demandFootNote"></p>
-        <button class="link-btn" type="button" id="demandCheckResume" hidden title="重新开启提交前体检">恢复体检</button>
-        <button class="btn primary" type="button" id="btnSaveDemand">提交评审</button>
-      </div>
+        <div class="field" id="fDemandWatch">
+          <label>提醒人</label>
+          <div class="dem-watch-edit" data-dem-form-watch>
+            <div class="dem-watch-chips" data-dem-form-watch-chips></div>
+            <div class="dem-watch-add">
+              <select class="input" data-dem-form-watch-select aria-label="选择提醒人"><option value="">先选项目</option></select>
+              <button class="btn sm soft" type="button" data-dem-form-watch-add>添加</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="demand-foot">
+      <p class="foot-note" id="demandFootNote">提交后进入待评审。提交前体检只提示不拦截。</p>
+      <button class="link-btn" type="button" id="demandCheckResume" hidden title="重新开启提交前体检">恢复体检</button>
+      <button class="btn" type="button" id="btnCancelDemand">取消</button>
+      <button class="btn primary" type="button" id="btnSaveDemand">提交评审</button>
     </div>
   </div>
 </div></div></div>
