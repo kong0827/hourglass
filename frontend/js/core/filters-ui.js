@@ -806,7 +806,7 @@ function mfSelectedCount(key){
   if(key === "start") return (state.startFrom || state.startTo) ? 1 : 0;
   if(key === "completion") return state.completion ? 1 : 0;
   if(key === "pubState") return state.pubState ? 1 : 0;
-  if(key === "blocked") return state.blocked ? 1 : 0;
+  if(key === "blocked") return (state.blocked ? 1 : 0) + (state.unlinked ? 1 : 0);
   return (state[key] || []).length;
 }
 function mfItems(key){
@@ -839,7 +839,7 @@ function mfDimHasQuery(key, q){
   if(key === "start") return "开始".indexOf(q) !== -1;
   if(key === "completion") return "全部未完成已完成".indexOf(q) !== -1;
   if(key === "pubState") return "发布态已发布未发布人工".indexOf(q) !== -1;
-  if(key === "blocked") return "阻塞其他".indexOf(q) !== -1;
+  if(key === "blocked") return "阻塞其他未关联需求".indexOf(q) !== -1;
   var items = mfItems(key);
   for(var i = 0; i < items.length; i++) if(mfHit(items[i], q)) return true;
   return false;
@@ -894,10 +894,15 @@ function mfValuesHTML(key){
       '<p class="foot-note mf-hint">已发布 = 成功生产发布记录，或人工补录的历史发布事实；回滚过也算发布过。</p>';
   }
   if(key === "blocked"){
-    return head + '<div class="mf-opts"><button class="mf-opt" type="button" data-mf-opt="blocked" data-mf-val="1" data-blocked-filter aria-pressed="' +
+    return head + '<div class="mf-opts">' +
+      '<button class="mf-opt" type="button" data-mf-opt="blocked" data-mf-val="1" data-blocked-filter aria-pressed="' +
       (state.blocked ? "true" : "false") + '"><span class="mf-ck" aria-hidden="true">' + (state.blocked ? icon("check", 12) : "") +
-      '</span><i class="cdot" style="background:var(--warning)"></i><span class="mf-opt-name">仅看被阻塞</span></button></div>' +
-      '<p class="foot-note mf-hint">被阻塞的工作项会在看板与列表中标记，便于先处理卡点。</p>';
+      '</span><i class="cdot" style="background:var(--warning)"></i><span class="mf-opt-name">仅看被阻塞</span></button>' +
+      '<button class="mf-opt" type="button" data-mf-opt="blocked" data-mf-val="unlinked" data-unlinked-filter aria-pressed="' +
+      (state.unlinked ? "true" : "false") + '"><span class="mf-ck" aria-hidden="true">' + (state.unlinked ? icon("check", 12) : "") +
+      '</span><i class="cdot" style="background:var(--text-3)"></i><span class="mf-opt-name">仅看未关联需求</span></button>' +
+      '</div>' +
+      '<p class="foot-note mf-hint">被阻塞的工作项会在看板与列表中标记；未关联需求的工作项可在「设置 → 关联治理」批量归因。</p>';
   }
   var q = String(mfQ || "").trim().toLowerCase();
   var vq = String(mfValQ || "").trim().toLowerCase();
@@ -1075,6 +1080,7 @@ function clearMfDim(key){
     state.pubState = null;
   }else if(key === "blocked"){
     state.blocked = false;
+    state.unlinked = false;
   }else{
     state[key] = [];
   }
@@ -1091,13 +1097,23 @@ function renderQueryChip(){
 function renderBlockedChip(){
   var box = $("chipsBlocked");
   if(!box) return;
-  if(!state.blocked){ box.innerHTML = ""; $("fgBlocked").hidden = true; return; }
-  box.innerHTML = '<span class="chip chip-split alert-today" aria-pressed="true">' +
-    '<button class="chip-main" type="button" data-edit-dim="blocked" title="修改阻塞筛选">' +
-    '<i class="cdot" style="background:var(--warning)"></i>仅看被阻塞</button>' +
-    '<button class="chip-x" type="button" data-clear-dim="blocked" title="清除阻塞筛选" aria-label="清除阻塞筛选">' +
-    icon("close", 12) + '</button></span>';
-  $("fgBlocked").hidden = false;
+  var html = "";
+  if(state.blocked){
+    html += '<span class="chip chip-split alert-today" aria-pressed="true">' +
+      '<button class="chip-main" type="button" data-edit-dim="blocked" title="修改阻塞筛选">' +
+      '<i class="cdot" style="background:var(--warning)"></i>仅看被阻塞</button>' +
+      '<button class="chip-x" type="button" data-clear-blocked title="清除阻塞筛选" aria-label="清除阻塞筛选">' +
+      icon("close", 12) + '</button></span>';
+  }
+  if(state.unlinked){
+    html += '<span class="chip chip-split" aria-pressed="true">' +
+      '<button class="chip-main" type="button" data-edit-dim="blocked" title="修改其他筛选">' +
+      '<i class="cdot" style="background:var(--text-3)"></i>仅看未关联需求</button>' +
+      '<button class="chip-x" type="button" data-clear-unlinked title="清除未关联需求筛选" aria-label="清除未关联需求筛选">' +
+      icon("close", 12) + '</button></span>';
+  }
+  box.innerHTML = html;
+  $("fgBlocked").hidden = !html;
 }
 /* 保存视图按 scope 隔离：任务视图（无 scope）与需求池视图（scope=demand）共用一张表，展示/应用时互不可见 */
 function viewScopeOf(v){
@@ -1237,7 +1253,7 @@ function renderFilterChips(){
   }
   updateFilterActions();
   var sig = [state.owners, state.testOwners, state.pris, state.types, state.versions, state.columns, state.completion,
-    state.pubState, state.cats, state.tags, state.reqs, state.blocked, state.q,
+    state.pubState, state.cats, state.tags, state.reqs, state.blocked, state.unlinked, state.q,
     state.noDue, state.dueFrom, state.dueTo, state.startFrom, state.startTo].join("|");
   if(sig !== lastActiveSig){
     lastActiveSig = sig;
@@ -1297,7 +1313,7 @@ function saveViewState(){
         cats: state.cats.slice(), reqs: state.reqs.slice(), reqSets: state.reqSets.slice(), reqAll: state.reqAll,
         tags: state.tags.slice(), types: state.types.slice(), versions: state.versions.slice(),
         columns: state.columns.slice(), completion: state.completion, pubState: state.pubState,
-        due: state.due, focus: state.focus, blocked: state.blocked, doneScope: state.doneScope,
+        due: state.due, focus: state.focus, blocked: state.blocked, unlinked: state.unlinked, doneScope: state.doneScope,
         noDue: state.noDue, dueFrom: state.dueFrom, dueTo: state.dueTo,
         startFrom: state.startFrom, startTo: state.startTo
       },
@@ -1340,6 +1356,8 @@ function restoreViewState(){
     if(newFocus !== state.focus){ state.focus = newFocus; changed = true; }
     var newBlocked = !!f.blocked;
     if(newBlocked !== state.blocked){ state.blocked = newBlocked; changed = true; }
+    var newUnlinked = !!f.unlinked;
+    if(newUnlinked !== state.unlinked){ state.unlinked = newUnlinked; changed = true; }
     var newDoneScope = f.doneScope || "week";
     if(newDoneScope !== state.doneScope){ state.doneScope = newDoneScope; changed = true; }
     var newNoDue = !!f.noDue;
@@ -1501,7 +1519,7 @@ function clearFilters(){
   state.reqs = []; state.reqSets = []; state.reqAll = false;
   state.tags = []; state.types = []; state.versions = []; state.columns = []; state.completion = "";
   state.pubState = null;
-  state.due = null; state.focus = false; state.blocked = false;
+  state.due = null; state.focus = false; state.blocked = false; state.unlinked = false;
   state.noDue = false; state.dueFrom = null; state.dueTo = null;
   state.startFrom = null; state.startTo = null;
   searchInput.value = "";
@@ -1554,6 +1572,16 @@ function handleFilterClick(e){
   if(mfDimBtn){ mfSetDim(mfDimBtn.dataset.mfDim); return; }
   var mfClear = e.target.closest("[data-mf-clear]");
   if(mfClear){ clearMfDim(mfClear.dataset.mfClear); return; }
+  if(e.target.closest("[data-clear-blocked]")){
+    state.blocked = false;
+    reloadFilteredViews();
+    return;
+  }
+  if(e.target.closest("[data-clear-unlinked]")){
+    state.unlinked = false;
+    reloadFilteredViews();
+    return;
+  }
   var clear = e.target.closest("[data-clear-dim]");
   if(clear){ clearMfDim(clear.dataset.clearDim); return; }
   var dimClear = e.target.closest("[data-dim-clear]");
@@ -1623,6 +1651,11 @@ function handleFilterClick(e){
   }
   if(e.target.closest("[data-blocked-filter]")){
     state.blocked = !state.blocked;
+    reloadFilteredViews();
+    return;
+  }
+  if(e.target.closest("[data-unlinked-filter]")){
+    state.unlinked = !state.unlinked;
     reloadFilteredViews();
     return;
   }
@@ -1745,6 +1778,7 @@ function parseViewParams(p){
   if(p.q !== undefined && p.q !== null && typeof p.q !== "string") return null;
   if(p.focus !== undefined && p.focus !== null && typeof p.focus !== "boolean") return null;
   if(p.blocked !== undefined && p.blocked !== null && typeof p.blocked !== "boolean") return null;
+  if(p.unlinked !== undefined && p.unlinked !== null && typeof p.unlinked !== "boolean") return null;
   if(p.noDue !== undefined && p.noDue !== null && typeof p.noDue !== "boolean") return null;
   function dateStr(v){
     if(v === undefined || v === null || v === "") return "";
@@ -1777,6 +1811,7 @@ function parseViewParams(p){
     dueFrom: dueFrom, dueTo: dueTo, startFrom: startFrom, startTo: startTo,
     focus: p.focus === true,
     blocked: p.blocked === true,
+    unlinked: p.unlinked === true,
     doneScope: p.doneScope === "all" ? "all" : "week",
     preset: preset,
     group: group,
@@ -1825,6 +1860,7 @@ function applyView(v){
   state.dueFrom = f.dueFrom || null; state.dueTo = f.dueTo || null;
   state.startFrom = f.startFrom || null; state.startTo = f.startTo || null;
   state.blocked = f.blocked;
+  state.unlinked = f.unlinked;
   state.doneScope = f.doneScope;
   markHumanSearchInput();
   searchInput.value = state.q;
@@ -1962,9 +1998,10 @@ function updateMobFilterSummary(){
   var startRange = dateRangeText(state.startFrom, state.startTo);
   if(startRange) bits.push("开始 " + startRange);
   if(state.blocked) bits.push("仅看阻塞");
+  if(state.unlinked) bits.push("仅看未关联需求");
   if(state.pubState) bits.push(pubStateLabel(state.pubState));
   var n = selectedFilterCount() - (state.q ? 1 : 0) - (state.focus ? 1 : 0)
-    - (state.due ? 1 : 0) - (state.blocked ? 1 : 0) - (state.noDue ? 1 : 0)
+    - (state.due ? 1 : 0) - (state.blocked ? 1 : 0) - (state.unlinked ? 1 : 0) - (state.noDue ? 1 : 0)
     - (state.pubState ? 1 : 0)
     - ((state.dueFrom || state.dueTo) ? 1 : 0) - ((state.startFrom || state.startTo) ? 1 : 0);
   if(n > 0) bits.push(n + " 项筛选");

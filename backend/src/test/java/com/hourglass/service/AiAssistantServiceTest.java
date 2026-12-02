@@ -43,6 +43,9 @@ import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.dto.PageResult;
+import com.hourglass.dto.TestPlanSaveRequest;
+import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
 import com.hourglass.dto.ProjectVersionSaveRequest;
@@ -110,13 +113,14 @@ class AiAssistantServiceTest {
     private final TaskCommentService taskCommentService = mock(TaskCommentService.class);
     private final DemandCommentService demandCommentService = mock(DemandCommentService.class);
     private final TimeLogService timeLogService = mock(TimeLogService.class);
+    private final TestPlanService testPlanService = mock(TestPlanService.class);
     private final AiAgentPlanStore planStore = new MemoryPlanStore();
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
             userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-            demandCommentService, timeLogService, planStore, null, null);
+            demandCommentService, timeLogService, planStore, null, null, new AiToolRegistry(), testPlanService);
 
     // ==================== 固定模板只读查询 ====================
 
@@ -691,7 +695,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, governance, null);
+                demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), null);
         Task created = task("K9", WS, "backlog");
         when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
 
@@ -828,7 +832,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, null, tx);
+                demandCommentService, timeLogService, planStore, null, tx, new AiToolRegistry(), null);
         AiAssistantResponse chat = transactional.chat(USER, WS, WS_NAME, request("优先级改为紧急"));
         assertEquals("update_task", chat.getIntent());
         assertNotNull(chat.getDraft());
@@ -2693,6 +2697,167 @@ class AiAssistantServiceTest {
         c.setAvailable(available);
         c.setUnavailableReason(reason);
         return c;
+    }
+
+    // ==================== 测试计划（B1） ====================
+
+    @Test
+    void createTestPlanDraftUsesVisibleProjectForTesterWithoutWritePermission() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        /* 测试链路走「可测试」：可见但不可写也能建计划 */
+        allow("P1", true, false);
+        when(versionMapper.selectByReq(WS, "P1")).thenReturn(new ArrayList<ProjectVersion>());
+        modelSays("{\"intent\":\"create_test_plan\",\"draft\":{\"reqId\":\"P1\",\"title\":\"回归测试\","
+                + "\"plannedStart\":\"2026-12-05\",\"plannedEnd\":\"2026-12-06\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给项目甲建一个回归测试计划"));
+        assertEquals("create_test_plan", chat.getIntent());
+        assertNotNull(chat.getRequestId());
+        AiAssistantDraft draft = chat.getDraft();
+        assertEquals("P1", draft.getReqId());
+        assertEquals("项目甲", draft.getProjectName());
+        assertTrue(chat.getMissing().isEmpty(), "可测试项目不应再追问项目");
+
+        TestPlanView created = new TestPlanView();
+        created.setId("TP1");
+        created.setReqId("P1");
+        created.setName("回归测试");
+        created.setStatus("draft");
+        when(testPlanService.create(eq(USER), eq(WS), any(TestPlanSaveRequest.class))).thenReturn(created);
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertEquals("草稿", out.getStatusName());
+        assertEquals("#/testcases", out.getHref());
+
+        ArgumentCaptor<TestPlanSaveRequest> save = ArgumentCaptor.forClass(TestPlanSaveRequest.class);
+        verify(testPlanService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("P1", save.getValue().getReqId());
+        assertEquals("回归测试", save.getValue().getName());
+        assertEquals(LocalDate.of(2026, 12, 5), save.getValue().getPlannedStart());
+        assertEquals(LocalDate.of(2026, 12, 6), save.getValue().getPlannedEnd());
+        assertNull(save.getValue().getStatus(), "状态由服务强制草稿，助手不传");
+    }
+
+    @Test
+    void setTestPlanStatusResolvesPlanByNameAndCommits() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "running", 5)), 1, 0, 100));
+        modelSays("{\"intent\":\"set_test_plan_status\",\"draft\":{\"reqId\":\"P1\","
+                + "\"planQuery\":\"回归\",\"planStatus\":\"done\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲的回归测试计划标记完成"));
+        assertEquals("set_test_plan_status", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+        assertEquals("running", chat.getDraft().getPlanCurrentStatus());
+        assertTrue(chat.getMissing().isEmpty(), "计划唯一命中且无需回退原因时不应追问");
+
+        when(testPlanService.setStatus(eq(USER), eq(WS), eq("TP1"), eq("done"), any()))
+                .thenReturn(plan("TP1", "回归测试", "done", 5));
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertEquals("#/testcases", out.getHref());
+
+        ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP1"), eq("done"), reason.capture());
+        assertNull(reason.getValue(), "进行中→完成不需要回退原因");
+    }
+
+    @Test
+    void setTestPlanStatusUsesCardSelectionOverride() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        /* 同名词命中多条：草稿不带 planId，由卡片补选 */
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(
+                        plan("TP1", "回归测试", "running", 3),
+                        plan("TP2", "回归冒烟", "draft", 2)), 2, 0, 100));
+        modelSays("{\"intent\":\"set_test_plan_status\",\"draft\":{\"reqId\":\"P1\",\"planQuery\":\"回归\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲的回归计划标记完成"));
+        assertNull(chat.getDraft().getPlanId());
+        assertTrue(chat.getMissing().stream().anyMatch(m -> "planId".equals(m.getField())));
+
+        when(testPlanService.setStatus(eq(USER), eq(WS), eq("TP2"), eq("done"), any()))
+                .thenReturn(plan("TP2", "回归冒烟", "done", 2));
+        AiAssistantConfirmRequest req = confirmOf(chat.getRequestId());
+        req.setPlanId("TP2");
+        req.setPlanStatus("done");
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, req);
+        assertEquals("test_plan", out.getKind());
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP2"), eq("done"), any());
+    }
+
+    @Test
+    void addTestPlanCasesPreviewsAndCommitsVersionCandidates() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "draft", 0)), 1, 0, 100));
+        Map<String, Object> preview = new HashMap<String, Object>();
+        preview.put("newCount", 3);
+        preview.put("alreadyCount", 2);
+        when(testPlanService.versionCasesPreview(eq(USER), eq(WS), eq("TP1"))).thenReturn(preview);
+        modelSays("{\"intent\":\"add_test_plan_cases\",\"draft\":{\"reqId\":\"P1\",\"planQuery\":\"回归\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲回归计划的版本用例都带入"));
+        assertEquals("add_test_plan_cases", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+
+        AiAssistantPreview pre = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertTrue(pre.isCanExecute());
+        assertTrue(pre.getChanges().stream().anyMatch(c -> "3 条".equals(c.getAfter())),
+                "预检应展示按版本带入的新增条数");
+
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("added", 3);
+        result.put("skipped", 2);
+        result.put("planCaseCount", 5);
+        when(testPlanService.addVersionCases(eq(USER), eq(WS), eq("TP1"), any())).thenReturn(result);
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertTrue(out.getMessage().contains("3"), "回执应包含实际带入条数");
+    }
+
+    @Test
+    void assignTestPlanCasesResolvesExecutorAndCommits() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        assignableMembers();
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "running", 4)), 1, 0, 100));
+        modelSays("{\"intent\":\"assign_test_plan_cases\",\"draft\":{\"reqId\":\"P1\","
+                + "\"planQuery\":\"回归\",\"executorUserId\":\"张三\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲回归计划分派给张三"));
+        assertEquals("assign_test_plan_cases", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+        assertEquals("U2", chat.getDraft().getOwnerUserId());
+        assertEquals("张三", chat.getDraft().getOwnerName());
+        assertTrue(chat.getMissing().isEmpty());
+
+        when(testPlanService.assignAllCases(eq(USER), eq(WS), eq("TP1"), eq("U2"))).thenReturn(4);
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        verify(testPlanService).assignAllCases(eq(USER), eq(WS), eq("TP1"), eq("U2"));
+        assertTrue(out.getMessage().contains("张三"));
+    }
+
+    private static TestPlanView plan(String id, String name, String status, int caseCount) {
+        TestPlanView v = new TestPlanView();
+        v.setId(id);
+        v.setReqId("P1");
+        v.setName(name);
+        v.setStatus(status);
+        v.setCaseCount(caseCount);
+        return v;
     }
 
     private void modelSays(String json) {

@@ -30,6 +30,10 @@ public final class AiIntents {
     public static final String DRAFT_CASE_INTENT = "draft:case_intent";
     public static final String DRAFT_VERSION_DESC = "draft:version_desc";
     public static final String DRAFT_CASE_STEPS = "draft:case_steps";
+    public static final String GOVERNANCE_ATTRIBUTION = "feature:governance_attribution";
+    public static final String REQDOC_TOC = "feature:reqdoc_toc";
+    public static final String DEMAND_PRD = "feature:demand_prd";
+    public static final String DESCRIBE_CONTINUE = "feature:describe_continue";
 
     private AiIntents() {
     }

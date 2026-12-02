@@ -347,8 +347,41 @@ public class AiCapabilityRegistry {
                 AiIntents.PORTFOLIO, false, false, false, 40,
                 params()));
 
-        /* 助手是复合能力：内部按问题路由只读查询与草稿，走自己的限流，不按能力次数计量 */
-        list.add(spec("assistant.chat", "问 AI 助手", "用自然语言查询数据、起草工作项或需求",
+        /*
+         * 关联治理：规则层先给同项目候选，模型只复核置信度与理由；
+         * 写入必须人工逐项确认，人员只推荐不自动指派。
+         */
+        list.add(spec("governance.attribute", "关联归因建议", "为未关联需求的工作项列出同项目候选需求与推荐负责人，人工确认后批量写入",
+                "governance", Arrays.asList(CTX_GLOBAL), "attribution",
+                "/api/governance/suggest", "/api/governance/apply",
+                AiIntents.GOVERNANCE_ATTRIBUTION, true, false, false, 20,
+                params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"))));
+
+        /* 目录重排：只给移动 / 层级 / 合并建议，前端预览确认后才走原有保存 */
+        list.add(spec("reqdoc.toc", "整理目录", "读标题树，提出整块移动 / 升降级 / 合并建议，预览确认后才写入正文",
+                "doc", Arrays.asList(CTX_REQDOC_EDITOR), "toc_plan",
+                "/api/ai/reqdoc/{id}/toc", null,
+                AiIntents.REQDOC_TOC, true, false, true, 30,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
+        /* 需求成文：按固定六段给草稿，确认后走新建文档接口落草稿态，不自动发布 */
+        list.add(spec("demand.prd", "生成需求文档", "按六段模板把需求字段、关联工作项与用例整理成需求文档草稿，确认后才创建",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL), "prd_draft",
+                "/api/ai/demands/{id}/prd", null,
+                AiIntents.DEMAND_PRD, false, false, true, 40,
+                params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"))));
+
+        /* 描述续写：只给一句灰字，采纳才插入；失败静默不出条 */
+        list.add(spec("describe.continue", "描述续写", "停顿或 Ctrl+Space 时给一句灰字续写，采纳才插入编辑器，不自动保存",
+                "field", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_FORM, CTX_TASK_DRAWER), "text",
+                "/api/ai/describe/continue", null,
+                AiIntents.DESCRIBE_CONTINUE, false, false, false, 8,
+                params(AiCapabilityParam.of("kind", true, "demand / task"),
+                        AiCapabilityParam.of("id", true, "对象 ID"),
+                        AiCapabilityParam.of("field", true, "description / acceptText"),
+                        AiCapabilityParam.of("before", false, "光标前的正文"))));
+
+        /* 助手是复合能力：内部按问题路由只读查询与草稿，走自己的限流，不按能力次数计量 */        list.add(spec("assistant.chat", "问 AI 助手", "用自然语言查询数据、起草工作项或需求",
                 "assistant", Arrays.asList(CTX_GLOBAL), "assistant",
                 "/api/ai/assistant/chat/stream", null,
                 null, false, false, true, 30,

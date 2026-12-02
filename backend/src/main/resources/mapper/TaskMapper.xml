@@ -1146,6 +1146,9 @@
     <if test="query.noDue">
       AND t.due_date IS NULL
     </if>
+    <if test="query.unlinked">
+      AND t.demand_id IS NULL
+    </if>
     <if test="query.dueFrom != null">
       AND t.due_date &gt;= #{query.dueFrom}
     </if>

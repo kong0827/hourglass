@@ -45,6 +45,7 @@ public class GanttQuery {
     private boolean focus;
     private boolean blocked;
     private boolean noDue;
+    private boolean unlinked;
     /** 截止日期区间（含端点），null 表示不限 */
     private LocalDate dueFrom;
     private LocalDate dueTo;
@@ -95,6 +96,7 @@ public class GanttQuery {
         q.focus = b.isFocus();
         q.blocked = b.isBlocked();
         q.noDue = b.isNoDue();
+        q.unlinked = b.isUnlinked();
         q.dueFrom = b.getDueFrom();
         q.dueTo = b.getDueTo();
         q.startFrom = b.getStartFrom();

@@ -52,6 +52,7 @@ public class BoardQueryArgumentResolver implements HandlerMethodArgumentResolver
                 request.getParameter("completion"),
                 request.getParameter("pubState"));
         query.setDonePubState(enumValue(request.getParameter("donePubState")));
+        query.setUnlinked(Boolean.TRUE.equals(bool(request.getParameter("unlinked"))));
         query.setDueFrom(date(request.getParameter("dueFrom")));
         query.setDueTo(date(request.getParameter("dueTo")));
         query.setStartFrom(date(request.getParameter("startFrom")));

@@ -15,6 +15,7 @@ import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD,
 import { moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openBatchAiDialog } from "../core/task-batch-ai.js";
+import { openTaskAttribution } from "../core/governance.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { taskVersionsText, taskVersionLinksHTML, assocLinkHTML, taskIsPublished, taskPublicationHTML, taskPublicationText, CAT_DEFAULT_COLOR, COLUMNS, PRIORITIES, avatarHTML, colMeta, colName, demandNoText, duePresetDate, fmtShortMD, fmtTs, itemNoText, parseDate, priName, priTagHTML, severityBadgeHTML, spanText, typeBadgeHTML, typeName } from "../lib/format.js";
@@ -887,6 +888,9 @@ function renderListItems(items){
         ? '<button class="icon-btn sm" type="button" data-mob-done="' + esc(t.id) + '" aria-label="标记完成" title="标记完成">' + icon("check", 15) + '</button>'
         : '') +
       '<button class="icon-btn sm" type="button" data-mob-timer="' + esc(t.id) + '" aria-label="开始或停止计时" title="开始 / 停止计时">' + icon("timer", 15) + '</button>' +
+      (editable && !t.demandId
+        ? '<button class="icon-btn sm" type="button" data-row-attr="' + esc(t.id) + '" aria-label="关联归因建议" title="关联归因（AI 建议，需确认）">' + icon("ai", 15) + '</button>'
+        : '') +
       '<button class="icon-btn sm" type="button" data-row-menu="' + esc(t.id) + '" aria-label="更多操作" title="更多操作">' + icon("more", 15) + '</button>' +
     '</span>';
   }
@@ -1276,6 +1280,11 @@ listBody.addEventListener("click", function(e){
   if(mobDone){ toggleTaskDone(mobDone.dataset.mobDone); return; }
   var mobTimer = e.target.closest("[data-mob-timer]");
   if(mobTimer){ toggleTaskTimer(mobTimer.dataset.mobTimer); return; }
+  var attrBtn = e.target.closest("[data-row-attr]");
+  if(attrBtn){
+    openTaskAttribution(attrBtn.dataset.rowAttr, { onApplied: function(){ refreshListIfOpen(); } });
+    return;
+  }
   var menuBtn = e.target.closest("[data-row-menu]");
   if(menuBtn){ openRowMenu(menuBtn, menuBtn.dataset.rowMenu); return; }
   var priBtn = e.target.closest("[data-row-pri]");

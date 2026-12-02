@@ -47,6 +47,8 @@ public class BoardQuery {
     private boolean blocked;
     /** 仅看没有截止日期的任务（O-25 日历「本月未排期」） */
     private boolean noDue;
+    /** 仅看未关联需求的工作项（关联治理清单的行内入口） */
+    private boolean unlinked;
     /** 截止日期区间（含端点），null 表示不限 */
     private LocalDate dueFrom;
     private LocalDate dueTo;
