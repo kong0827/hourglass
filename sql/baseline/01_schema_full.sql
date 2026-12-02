@@ -106,7 +106,7 @@ CREATE TABLE `app_notification` (
   `title` varchar(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '标题',
   `body` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '正文',
   `ref_task_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联任务ID（点击直达）',
-  `ref_kind` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联对象类型：demand/doc/branch/version/project/workspace',
+  `ref_kind` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联对象类型：demand/doc/branch/version/project/workspace/release_plan/version_test_submission',
   `ref_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '关联对象 ID（非任务通知深链）',
   `req_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '通知对应业务对象所属项目ID（空=不按项目过滤）',
   `read_at` datetime DEFAULT NULL COMMENT '已读时间，空=未读',
