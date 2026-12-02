@@ -6,6 +6,8 @@ import { rt } from "../core/state.js";
 import { avatarHTML } from "./format.js";
 import { companyColor, companyNameOf } from "./company.js";
 import { effectiveMemberRole, memberRoleTitles, loadProjectMembers } from "./member-labels.js";
+import { pinyinInitials } from "./pinyin.js";
+import { peopleGroupMode } from "./people-prefs.js";
 
 var SHEET_QUERY = "(max-width:700px)";
 function isSheetMode(){ return window.matchMedia(SHEET_QUERY).matches; }
@@ -17,20 +19,28 @@ export function memberToOption(m){
     id: m && (m.userId || m.id) || "",
     name: m && (m.displayName || m.username || m.userId || m.id) || "",
     company: companyNameOf(m),
+    dept: String(m && (m.department || m.dept) || "").trim(),
     role: role,
     secondary: memberRoleTitles(m).filter(function(t){ return t !== role; })
   };
 }
 export function roleText(o){ return (o && o.role) || "未设岗位"; }
-export function optionSubText(o){ return ((o && o.company) || "未标注公司") + " · " + roleText(o); }
+/* 副标题只拼接有值的字段，避免出现「未标注公司 · 未设部门 · 岗位」这类占位噪声 */
+export function optionSubText(o){
+  var bits = [];
+  if(o && o.company) bits.push(o.company);
+  if(o && o.dept) bits.push(o.dept);
+  bits.push(roleText(o));
+  return bits.join(" · ");
+}
 
-/* 表单里的「人员字段」按钮内容：头像 + 姓名 + 公司·岗位副标题 + 下拉箭头。
-   o.textOnly 表示历史「非成员」姓名（无账号绑定）；o.subText 覆盖副标题（候选加载中 / 已不在范围）。 */
-export function peopleFieldHTML(o, emptyLabel){
+/* 表单里的「人员字段」按钮内容：头像 + 姓名 + 公司·部门·岗位副标题 + 下拉箭头。
+   o.textOnly 表示历史「非成员」姓名（无账号绑定）；o.subText 覆盖副标题（候选加载中 / 已不在范围）；emptySub 覆盖空值的操作提示。 */
+export function peopleFieldHTML(o, emptyLabel, emptySub){
   if(!o || (!o.id && !o.name)){
     return '<span class="avatar none" aria-hidden="true">' + icon("user", 15) + '</span>' +
       '<span class="pf-main"><span class="pf-name"><span class="nm">' + esc(emptyLabel || "未指派") + '</span></span>' +
-      '<span class="pf-sub">点击选择成员</span></span>' +
+      '<span class="pf-sub">' + esc(emptySub || "点击选择成员") + '</span></span>' +
       '<span class="pf-chev" aria-hidden="true">' + icon("caretDown", 14) + '</span>';
   }
   var subText = o.subText ? o.subText : (o.textOnly ? "非成员 · 手动填写" : optionSubText(o));
@@ -68,9 +78,11 @@ export function openPeoplePicker(cfg){
   var cur = {
     title: cfg.title || "选择成员", options: cfg.options || [], currentId: cfg.currentId || "",
     currentName: cfg.currentName || "", allowClear: !!cfg.allowClear, clearLabel: cfg.clearLabel || "未分配",
-    foot: cfg.foot, loading: !!cfg.loading, error: cfg.error || "", unavailable: cfg.unavailable || null
+    foot: cfg.foot, loading: !!cfg.loading, error: cfg.error || "", unavailable: cfg.unavailable || null,
+    emptyText: cfg.emptyText || ""
   };
   var query = "";
+  var groupMode = cfg.group === "flat" || cfg.group === "company" ? cfg.group : peopleGroupMode();
   var el = document.createElement("div");
   el.className = "menu search-picker people-picker";
   el.setAttribute("role", "dialog");
@@ -79,33 +91,41 @@ export function openPeoplePicker(cfg){
   el.innerHTML =
     '<div class="search-picker-head">' +
       '<div class="search-picker-search">' + icon("search", 15) +
-        '<input type="text" placeholder="搜索姓名 / 公司 / 岗位…" aria-label="搜索成员" role="combobox" aria-expanded="true" aria-controls="' + listId + '" autocomplete="off" spellcheck="false">' +
+        '<input type="text" placeholder="搜索姓名 / 公司 / 部门 / 岗位，支持拼音首字母" aria-label="搜索成员" role="combobox" aria-expanded="true" aria-controls="' + listId + '" autocomplete="off" spellcheck="false">' +
         '<button class="pp-clear-search" type="button" aria-label="清除搜索" hidden>' + icon("close", 12) + '</button>' +
       '</div>' +
       '<div class="search-picker-tools"><span class="pp-count" aria-live="polite"></span></div>' +
     '</div>' +
     '<div class="search-picker-results" id="' + listId + '" role="listbox" aria-label="' + esc(cur.title) + '"></div>' +
-    '<div class="search-picker-foot">' + (cur.foot || '<b>岗位</b> = 本项目有效岗位（项目覆盖优先，否则沿用空间默认）；兼岗另列。仅展示，不改变权限。') + '</div>';
+    '<div class="search-picker-foot">' + (cur.foot || '<b>岗位</b> = 本项目有效岗位，兼岗另列；公司 / 部门仅展示。') + '</div>';
   var input = el.querySelector("input");
   var clearSearchBtn = el.querySelector(".pp-clear-search");
   var results = el.querySelector(".search-picker-results");
   var count = el.querySelector(".pp-count");
 
+  /* 文本命中姓名 / 公司 / 部门 / 岗位；纯字母查询再按拼音首字母命中（如 ltt → 刘恬恬、sh → 上海总部） */
   function matches(o){
     var q = query.trim().toLowerCase();
     if(!q) return true;
-    return (o.name + " " + (o.company || "") + " " + (o.role || "") + " " + (o.secondary || []).join(" ")).toLowerCase().indexOf(q) !== -1;
+    var hay = [o.name, o.company, o.dept, o.role, (o.secondary || []).join(" ")].join(" ");
+    if(hay.toLowerCase().indexOf(q) !== -1) return true;
+    if(/[\u4e00-\u9fff]/.test(q)) return false;
+    var py = pinyinInitials(hay);
+    return py.indexOf(q.replace(/\s+/g, "")) !== -1;
   }
-  function optionHTML(o){
+  function optionHTML(o, grouped){
     var on = cur.currentId === o.id;
     var meta = '<span class="role' + (o.role ? "" : " unset") + '">' + esc(roleText(o)) + '</span>';
     (o.secondary || []).forEach(function(s){ meta += '<span class="pp-side">兼 ' + esc(s) + '</span>'; });
     /* 负责人浮层带项目负载（驾驶舱同源）；测试负责人等共用候选时不传 loadText */
     if(o.loadText) meta += '<span class="pp-load' + (o.overloaded ? " over" : "") + '">' + esc(o.loadText) + '</span>';
+    /* 标准两行：第一行姓名 + 岗位/兼岗，第二行部门（分组时）或公司·部门（平铺时） */
+    var place = grouped ? (o.dept || "未设部门") : ((o.company || "未标注公司") + " · " + (o.dept || "未设部门"));
+    var dot = o.company ? companyColor(o.company) : "transparent";
     return '<button class="pp-opt' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">' +
       avatarHTML(o.name) +
-      '<span class="pp-opt-main"><span class="pp-opt-name"><span class="nm">' + esc(o.name) + '</span></span>' +
-      '<span class="pp-opt-meta">' + meta + '</span></span>' +
+      '<span class="pp-opt-main"><span class="pp-opt-name"><span class="nm">' + esc(o.name) + '</span>' + meta + '</span>' +
+      '<span class="pp-opt-sub"><i style="background:' + dot + '"></i>' + esc(place) + '</span></span>' +
       (on ? '<span class="pp-check">' + icon("check", 14) + '当前</span>' : '') + '</button>';
   }
   function render(){
@@ -140,19 +160,26 @@ export function openPeoplePicker(cfg){
         '<span class="avatar none" aria-hidden="true">' + icon("user", 15) + '</span><span>' + esc(cur.clearLabel) + '</span>' +
         (noneOn ? '<span class="pp-check" style="margin-left:auto">' + icon("check", 14) + '当前</span>' : '') + '</button>';
     }
-    groups.forEach(function(g){
-      var un = g.label === "未标注公司";
-      html += '<div class="pp-group' + (un ? " unassigned" : "") + '" role="presentation"><i style="background:' + (un ? "transparent" : companyColor(g.label)) + '"></i>' +
-        esc(g.label) + '<span class="n">' + g.items.length + ' 人</span></div>';
-      g.items.forEach(function(o){ html += optionHTML(o); });
-    });
+    if(groupMode === "flat"){
+      filtered.forEach(function(o){ html += optionHTML(o, false); });
+    }else{
+      groups.forEach(function(g){
+        var un = g.label === "未标注公司";
+        html += '<div class="pp-group' + (un ? " unassigned" : "") + '" role="presentation"><i style="background:' + (un ? "transparent" : companyColor(g.label)) + '"></i>' +
+          esc(g.label) + '<span class="n">' + g.items.length + ' 人</span></div>';
+        g.items.forEach(function(o){ html += optionHTML(o, true); });
+      });
+    }
     if(!filtered.length){
-      html = '<div class="pp-empty">没有匹配「' + esc(query.trim()) + '」的成员<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>';
+      html = query.trim()
+        ? '<div class="pp-empty">没有匹配「' + esc(query.trim()) + '」的成员<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>'
+        : '<div class="pp-empty">' + esc(cur.emptyText || "暂无可选成员") + '</div>';
     }
     results.innerHTML = html;
     var companyN = groupsOf(cur.options).length;
     count.innerHTML = '<span class="pp-title">' + esc(cur.title) + '</span>' +
-      (query.trim() ? '匹配 ' + filtered.length + ' 人' : cur.options.length + ' 位可指派 · ' + companyN + ' 家公司');
+      (query.trim() ? '匹配 ' + filtered.length + ' 人'
+        : cur.options.length + ' 位可指派' + (groupMode === "flat" ? "" : ' · ' + companyN + ' 家公司'));
   }
   /* 与 UI.openPop 同一套定位：刷新内容后高度变化时原地重排，移动端走底部浮层。 */
   function reposition(){
@@ -229,7 +256,17 @@ export function openPeoplePicker(cfg){
 export function defaultDraftOwnerOptions(){
   var me = rt.currentUser;
   if(!me || !me.id) return [];
-  return [{ id: me.id, name: me.displayName || me.username || me.id, sub: "我" }];
+  var hit = (rt.wsMembersCache || []).filter(function(m){ return m && m.userId === me.id; })[0];
+  var base = hit ? memberToOption(hit) : null;
+  return [{
+    id: me.id,
+    name: (base && base.name) || me.displayName || me.username || me.id,
+    company: base ? base.company : "",
+    dept: base ? base.dept : "",
+    role: base ? base.role : "",
+    secondary: base ? base.secondary : [],
+    sub: "我"
+  }];
 }
 export function loadDraftOwnerOptions(reqId){
   var ws = rt.currentWs, out = defaultDraftOwnerOptions(), seen = Object.create(null);
@@ -244,7 +281,7 @@ export function loadDraftOwnerOptions(reqId){
       var o = memberToOption(m);
       if(!o.id || seen[o.id]) return;
       seen[o.id] = true;
-      out.push({ id: o.id, name: o.name, sub: optionSubText(o) });
+      out.push({ id: o.id, name: o.name, company: o.company, dept: o.dept, role: o.role, secondary: o.secondary, sub: optionSubText(o) });
     });
     return out;
   }).catch(function(){ return out; });
@@ -254,9 +291,44 @@ export function draftOwnerOptionsHTML(options, selectedId){
   if(!list.length) return '<option value="">未指派</option>';
   var sel = selectedId == null ? "" : String(selectedId);
   return list.map(function(o){
-    return '<option value="' + esc(o.id) + '" data-name="' + esc(o.name) + '" title="' + esc(o.name + (o.sub ? " · " + o.sub : "")) + '"'
+    return '<option value="' + esc(o.id) + '" data-name="' + esc(o.name) + '"'
+      + ' data-company="' + esc(o.company || "") + '" data-dept="' + esc(o.dept || "") + '"'
+      + ' data-role="' + esc(o.role || "") + '" data-secondary="' + esc((o.secondary || []).join("|")) + '"'
+      + ' title="' + esc(o.name + " · " + optionSubText(o)) + '"'
       + (String(o.id) === sel ? " selected" : "") + '>' + esc(o.name) + '</option>';
   }).join("");
+}
+function draftOptionById(sel, id){
+  var opt = null;
+  for(var i = 0; i < sel.options.length; i++){ if(String(sel.options[i].value) === String(id)){ opt = sel.options[i]; break; } }
+  if(!opt || !opt.value) return null;
+  return {
+    id: opt.value,
+    name: opt.dataset.name || opt.textContent || "",
+    company: opt.dataset.company || "",
+    dept: opt.dataset.dept || "",
+    role: opt.dataset.role || "",
+    secondary: opt.dataset.secondary ? opt.dataset.secondary.split("|") : []
+  };
+}
+function draftOwnerButton(sel){
+  return sel && sel.parentNode ? sel.parentNode.querySelector('[data-owner-btn="' + sel.getAttribute("data-owner") + '"]') : null;
+}
+/* 隐藏 select 仍是取值来源；按钮只负责展示姓名 + 公司·部门·岗位 */
+export function syncDraftOwnerField(sel){
+  var btn = draftOwnerButton(sel);
+  if(!btn) return;
+  var opt = sel.value ? draftOptionById(sel, sel.value) : null;
+  btn.innerHTML = peopleFieldHTML(opt, "未指派", "点击选择成员");
+  btn.classList.toggle("is-empty", !opt);
+  btn.setAttribute("aria-label", opt ? ("处理人：" + opt.name + "，点击修改") : "处理人：未指派，点击选择成员");
+}
+export function draftOwnerFieldHTML(options, selectedId, idx){
+  var list = options || [], sel = selectedId == null ? "" : String(selectedId);
+  var opt = list.filter(function(o){ return String(o.id) === sel; })[0] || list[0] || null;
+  return '<button type="button" class="people-field ai-owner-field' + (opt ? "" : " is-empty") + '" data-owner-btn="' + esc(idx) + '"'
+    + ' aria-haspopup="dialog" aria-expanded="false" aria-label="处理人" title="处理人，默认是你；创建后仍可在详情里修改">'
+    + peopleFieldHTML(opt, "未指派", "点击选择成员") + '</button>';
 }
 /* 候选择异步就绪后原地补全：保留用户已选的成员，找不到时回落到第一位 */
 export function fillDraftOwnerSelects(root, options){
@@ -264,6 +336,26 @@ export function fillDraftOwnerSelects(root, options){
   root.querySelectorAll("select[data-owner]").forEach(function(sel){
     var cur = sel.value;
     sel.innerHTML = draftOwnerOptionsHTML(options, cur || (options && options[0] && options[0].id));
+    syncDraftOwnerField(sel);
+  });
+}
+export function openDraftOwnerPicker(sel){
+  var btn = draftOwnerButton(sel);
+  if(!sel || !btn) return null;
+  var list = Array.prototype.map.call(sel.options, function(op){
+    return op.value ? draftOptionById(sel, op.value) : null;
+  }).filter(Boolean);
+  var cur = sel.value ? draftOptionById(sel, sel.value) : null;
+  return openPeoplePicker({
+    anchor:btn, title:"处理人",
+    options:list, currentId:sel.value || "", currentName:cur ? cur.name : "",
+    allowClear:true, clearLabel:"未指派",
+    emptyText:"暂无可指派成员",
+    foot:"候选与工作项负责人一致；创建后仍可在详情里修改处理人。",
+    onPick:function(o){
+      sel.value = o ? o.id : "";
+      syncDraftOwnerField(sel);
+    }
   });
 }
 export function readDraftOwner(item){

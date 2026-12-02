@@ -528,6 +528,8 @@ public class BackupExportService {
             b.setUserId(c.getUserId());
             b.setContent(c.getContent());
             b.setQuoteText(c.getQuoteText());
+            b.setQuoteStart(c.getQuoteStart());
+            b.setQuoteEnd(c.getQuoteEnd());
             b.setCreatedAt(ts(c.getCreatedAt()));
             b.setParentId(c.getParentId());
             b.setResolvedAt(ts(c.getResolvedAt()));

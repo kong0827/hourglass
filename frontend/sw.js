@@ -120,6 +120,8 @@ var SHELL = [
   "js/lib/company.js",
   "js/lib/member-labels.js",
   "js/lib/people-picker.js",
+  "js/lib/people-prefs.js",
+  "js/lib/pinyin.js",
   "js/lib/milestone-ui.js",
   "js/lib/plan-doc.js",
   "js/lib/plan-share.js",

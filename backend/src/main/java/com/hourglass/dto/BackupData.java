@@ -331,6 +331,9 @@ public class BackupData {
         private String userId;
         private String content;
         private String quoteText;
+        /** 引用片段在阅读正文中的字符区间（旧备份无此字段） */
+        private Integer quoteStart;
+        private Integer quoteEnd;
         private String createdAt;
         /** v15：回复/解决/@/转工作项 */
         private String parentId;

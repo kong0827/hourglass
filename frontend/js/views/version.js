@@ -2652,6 +2652,39 @@ function renderPicker(){
     }
   });
 }
+function pickerWritableProjects(){
+  return (rt.reqList || []).filter(function(r){ return r && !r.archivedAt && canEditReq(r.id); });
+}
+/* 空态新建：版本必须落在具体项目上，先选项目再复用版本页的新建弹窗 */
+function choosePickerProject(projects){
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog"); layer.setAttribute("aria-modal", "true"); layer.setAttribute("aria-label", "选择项目");
+  layer.innerHTML = '<div class="sheet sm"><div class="sheet-head"><div style="flex:1;min-width:0"><h2>选择项目</h2>'
+    + '<p class="desc">版本归属于具体项目，选一个可写项目后新建版本。</p></div>'
+    + '<button class="icon-btn sm" type="button" data-pick-proj-close aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body"><div class="release-version-list">'
+    + projects.map(function(r){
+      return '<button class="release-version-item" type="button" data-pick-proj="' + esc(r.id) + '"><b>' + esc(r.name) + '</b><small>可写 · 点击后新建版本</small></button>';
+    }).join("")
+    + '</div></div></div>';
+  document.body.appendChild(layer);
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
+  UI.openModal(layer, "[data-pick-proj]");
+  layer.addEventListener("click", function(e){
+    if(e.target === layer || e.target.closest("[data-pick-proj-close]")){ UI.closeModal(layer); return; }
+    var b = e.target.closest("[data-pick-proj]");
+    if(!b) return;
+    var reqId = b.getAttribute("data-pick-proj");
+    UI.closeModal(layer);
+    loadView("phase").then(function(m){
+      m.openVersionDialogFor(reqId, function(){
+        pickerRows = null;
+        if(activeView === "version" && !st.id) renderPicker();
+      });
+    }).catch(function(ex){ toast(ex.message || "打开新建版本失败", "bad"); });
+  });
+}
 function paintPicker(){
   var box = document.getElementById("vdPicker");
   if(!box) return;
@@ -2660,10 +2693,18 @@ function paintPicker(){
     return !q || (String(r.projectName) + " " + String(r.versionName)).toLowerCase().indexOf(q) !== -1;
   });
   if(!rows.length){
+    if(pickerQuery){
+      box.innerHTML = UI.emptyState({ icon:"folder", title:"没有匹配的版本", text:"换个关键词，或清空搜索。" });
+      return;
+    }
+    var writable = pickerWritableProjects();
     box.innerHTML = UI.emptyState({
-      icon:"folder", title:pickerQuery ? "没有匹配的版本" : "还没有版本",
-      text:pickerQuery ? "换个关键词，或清空搜索。" : "先在「版本」里为项目新建版本。"
+      icon:"folder", title:"还没有版本",
+      text: writable.length ? "版本 = 一次要交付的批次，先选一个项目新建版本，内容之后随时可以补。" : "先在「项目」里创建项目并为它新建版本。",
+      actionLabel: writable.length ? "新建版本" : "",
+      actionCmd: writable.length ? "new-version" : ""
     });
+    if(writable.length) UI.bindEmptyCmd(box, { "new-version": function(){ choosePickerProject(writable); } });
     return;
   }
   var groups = {}, order = [];

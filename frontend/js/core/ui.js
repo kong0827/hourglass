@@ -187,10 +187,10 @@ import { icon } from "./icons.js";
     m.style.zIndex = String(topOverlayZ() + 1);
     m.classList.add("open");
     syncDrawerFull(m);
-    /* 打开位置固定在顶部：上一次滚到哪里都不能带进来 */
+    /* 打开位置固定在顶部：上一次滚到哪里都不能带进来（项目抽屉的表单区自带内部滚动层） */
     m.scrollTop = 0;
-    var body = m.querySelector(".sheet-body");
-    if (body) body.scrollTop = 0;
+    var scrollers = m.querySelectorAll(".sheet-body, .sheet-body .proj-form-grid");
+    for (var i = 0; i < scrollers.length; i++) scrollers[i].scrollTop = 0;
     var target = firstVisibleField(m, focusSel);
     setTimeout(function () { try { if (target) target.focus({ preventScroll: true }); } catch (e) { /* noop */ } }, 40);
   }

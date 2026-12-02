@@ -23,6 +23,13 @@ public final class AiIntents {
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";
     public static final String DRAFT_TASK_DONE = "draft:task_done";
     public static final String DRAFT_FORM = "draft:form";
+    public static final String DRAFT_DEMAND_INTENT = "draft:demand_intent";
+    public static final String DRAFT_TASK_INTENT = "draft:task_intent";
+    public static final String DRAFT_DOC_INTENT = "draft:doc_intent";
+    public static final String DRAFT_VERSION_INTENT = "draft:version_intent";
+    public static final String DRAFT_CASE_INTENT = "draft:case_intent";
+    public static final String DRAFT_VERSION_DESC = "draft:version_desc";
+    public static final String DRAFT_CASE_STEPS = "draft:case_steps";
 
     private AiIntents() {
     }

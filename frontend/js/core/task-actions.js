@@ -209,7 +209,7 @@ function toggleTaskTimer(taskId){
     loadRunningTimer(function(){
       if(state.runningTimer || on){
         if(activeView === "board") render({animate:false});
-        else if(activeView === "list") loadList();
+        else if(activeView === "list") refreshListIfOpen() || loadList();
         else if(activeView === "calendar") renderCalendar();
       }
     });

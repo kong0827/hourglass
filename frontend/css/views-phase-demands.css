@@ -271,6 +271,30 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .dp-task-picker{margin-top:8px;}
 .dp-task-picker .version-task-tools{margin-bottom:8px;}
 .dp-task-list{max-height:200px;}
+/* 排期弹窗目标版本：自绘选择器，外观与原生 select 一致，菜单里可看详情、就地新建版本 */
+.dp-ver-trigger{
+  display:block;width:100%;height:34px;padding:0 36px 0 12px;
+  background-color:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);
+  background-image:var(--select-chevron);background-repeat:no-repeat;background-position:right 11px center;
+  font-size:14px;line-height:1.5;color:var(--text);text-align:left;cursor:pointer;
+  transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
+}
+.dp-ver-trigger:hover{border-color:var(--border-strong);}
+.dp-ver-trigger:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.dp-ver-trigger[aria-disabled="true"]{background-color:var(--surface-sunken);color:var(--text-3);cursor:not-allowed;}
+.dp-ver-trigger-txt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-ver-menu{min-width:240px;max-width:300px;}
+.plan-ver-row{display:flex;align-items:center;gap:4px;padding-right:5px;}
+.plan-ver-row .menu-item{flex:1 1 auto;min-width:0;}
+.plan-ver-txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-ver-detail{
+  display:inline-flex;flex:0 0 auto;align-items:center;gap:3px;height:22px;padding:0 7px;
+  border:1px solid var(--border);border-radius:6px;background:var(--surface);
+  font-size:11px;color:var(--text-2);cursor:pointer;
+}
+.plan-ver-detail:hover{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-fg);}
+.plan-ver-err{color:var(--danger-fg);}
+.plan-date-warn{color:var(--warning-fg);}
 .release-sheet{max-width:960px;max-height:calc(100dvh - 80px);display:flex;flex-direction:column;}
 .release-sheet .sheet-head{flex-shrink:0;}
 .release-sheet .sheet-body{min-height:0;overflow:auto;}
@@ -280,8 +304,6 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .release-task-picker small{font-size:12px;color:var(--text-3);}
 .release-section .row{flex-wrap:wrap;}
 .release-section select{max-width:100%;}
-#iVersion[multiple]{height:auto;min-height:100px;background-image:none;padding:6px;}
-#iVersion[multiple] option{padding:var(--space-1) 6px;}
 #taskPublishedBadge{display:flex;flex-wrap:wrap;gap:var(--space-1);}
 #taskReleaseRecords{max-height:460px;overflow:auto;}
 #taskReleaseRecords .release-record{margin-top:8px;}
@@ -577,6 +599,9 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 /* .version-task-row 的 display:flex 会覆盖浏览器对 [hidden] 的默认隐藏，筛选必须显式关掉 */
 .release-task-row[hidden]{display:none;}
 .release-version-list{display:flex;flex-direction:column;gap:var(--space-2);max-height:min(60dvh,480px);overflow:auto;}
+.release-version-row{display:flex;align-items:stretch;gap:var(--space-2);}
+.release-version-row[hidden]{display:none;}
+.release-version-row .release-version-item{flex:1 1 auto;min-width:0;}
 .release-version-item{display:flex;flex-direction:column;gap:var(--space-1);align-items:flex-start;text-align:left;padding:var(--space-3);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer;}
 .release-version-item:hover{border-color:var(--primary);background:var(--primary-soft);}
 .release-version-item b{font-size:14px;font-weight:600;color:var(--text);}
@@ -1075,6 +1100,32 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .dem-ver-cell .dem-ver-name,
 .dem-ver-cell .dem-ver-plan{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
 .dem-ver-cell .dem-inline-trigger{max-width:100%;}
+/* 版本单元格：状态点 + 名称链接 + 调整箭头。名称负责进版本详情，箭头专管调版本，
+   两个动作分开后，列表里既能看详情也能改版本 */
+.dem-ver-head{display:flex;align-items:center;gap:5px;min-width:0;max-width:100%;}
+.dem-ver-head .dem-ver-link{flex:0 1 auto;min-width:0;font-weight:550;color:var(--text);}
+.dem-ver-dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--border-strong);}
+.dem-ver-dot.is-info{background:var(--info);}
+.dem-ver-dot.is-success{background:var(--success);}
+.dem-ver-dot.is-mute{background:var(--border-strong);}
+.dem-ver-edit{flex:0 0 auto;width:16px;height:22px;justify-content:center;margin:0 0 0 -2px;padding:0;}
+.dem-ver-cell .dem-ver-edit > svg{opacity:.45;}
+.dem-ver-cell .dem-ver-edit:hover > svg,
+.dem-ver-cell .dem-ver-edit:focus-visible > svg,
+.dem-ver-cell .dem-ver-edit[aria-expanded="true"] > svg{opacity:.85;}
+/* 列表版本菜单：一行一个版本，名称下补状态、计划区间、进度与说明，右侧保留详情出口 */
+.dem-ver-menu{min-width:260px;max-width:340px;}
+.dem-ver-opt .menu-item{height:auto;min-height:44px;align-items:flex-start;padding-top:6px;padding-bottom:6px;}
+.dem-ver-opt-main{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;text-align:left;}
+.dem-ver-opt-top{display:flex;align-items:center;gap:6px;min-width:0;}
+.dem-ver-opt-top .tag{flex:0 0 auto;}
+.dem-ver-opt-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;}
+.dem-ver-opt-meta,
+.dem-ver-opt-desc{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:15px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.dem-ver-opt .plan-ver-detail{align-self:center;}
+.dem-ver-search{position:relative;margin:0 0 4px;}
+.dem-ver-search > svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-3);pointer-events:none;}
+.dem-ver-search .input{padding-left:28px;width:100%;}
 
 /* ===== 版本页工具条：单项目口径 + 跨项目视图（11-19 IA） ===== */
 .scope-wrap{position:relative;display:inline-flex;}

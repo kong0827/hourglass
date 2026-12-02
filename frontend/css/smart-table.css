@@ -103,6 +103,17 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
 .pivot-tbl tbody tr:last-child{background:var(--surface-sunken);}
 /* 需求池列表：搜索框与同排筛选控件同高 */
 #view-demands .dem-search{min-width:150px;max-width:200px;height:30px;padding:0 10px;font-size:12.5px;}
+/* 已选条件条：关掉筛选面板后仍可看到并逐条移除 */
+#view-demands .dem-active-filters{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:5px 8px 6px;border-top:1px solid var(--border);
+}
+#view-demands .dem-active-filters[hidden]{display:none;}
+#view-demands .dem-af-label{font-size:11px;font-weight:600;color:var(--text-3);flex:0 0 auto;}
+#view-demands .dem-af-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;}
+#view-demands .dem-active-filters .chip{height:26px;font-size:12px;}
+#view-demands .dem-af-chip .chip-main{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#view-demands .dem-af-clear{margin-left:auto;font-size:11.5px;flex:0 0 auto;}
 /* 需求池：页内工具条与看板/列表工具条合成一张两行卡片（与「我的工作」同构） */
 #view-demands .page-toolbar{
   min-height:48px;margin:0;padding:0 9px;gap:8px;

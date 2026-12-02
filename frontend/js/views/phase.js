@@ -2856,8 +2856,16 @@ function openVersionTool(reqId, versionId, tool, opts){
     toast(ex.message || "打开版本操作失败", "bad");
   });
 }
+var versionCreatedHook = null;
+function fireVersionCreated(v){
+  if(!versionCreatedHook) return;
+  var fn = versionCreatedHook;
+  versionCreatedHook = null;
+  try{ fn(v); }catch(e){ /* 回调失败不影响创建结果 */ }
+}
 function openVersionDialog(id, fresh){
   if(!canWritePhase()){ denyPhaseReadOnly(); return; }
+  versionCreatedHook = null;
   if(!fresh){
     var seq = ++versionDialogSeq, reqId = rt.phaseReqId, wsId = (rt.currentWs || {}).id, userId = (rt.currentUser || {}).id, route = document.body.dataset.view;
     versionDialogContext = {seq:seq, reqId:reqId, wsId:wsId, userId:userId, route:route};
@@ -2923,6 +2931,7 @@ function saveVersion(){
       /* 弹窗已关：不碰新表单，但保存确实成功了，仍要告知并刷新列表 */
       toast((savedId ? "已更新版本「" : "已创建版本「") + v.name + "」", "fs");
       notifyDeliveryChanged(v.reqId || rt.phaseReqId);
+      if(!savedId) fireVersionCreated(v);
       if(document.body.dataset.view === "phase") reloadView();
       return;
     }
@@ -2930,6 +2939,7 @@ function saveVersion(){
     UI.closeModal($("dlgVersion"));
     editingVerId = null;
     notifyDeliveryChanged(v.reqId || rt.phaseReqId);
+    if(!savedId) fireVersionCreated(v);
     /* 新建后给下一步：刷新列表拿到该版本的发布计划权限标记，再决定是「去制定」还是说明为什么不能制定；
        只有项目写权限的人不该点进一个只能看的计划页 */
     var refreshed = Promise.resolve(reloadView());
@@ -2954,6 +2964,14 @@ function saveVersion(){
     btnSaveVer.disabled = false;
     toast(ex.message || "保存失败", "bad");
   });
+}
+/* 供其他视图从空态直接新建版本：打开同一弹窗，创建成功后回调刷新来源列表 */
+export function openVersionDialogFor(reqId, onCreated){
+  if(!reqId){ toast("先选择项目，再新建版本", "warn"); return; }
+  if(!canEditReq(reqId)){ denyPhaseReadOnly(); return; }
+  rt.phaseReqId = reqId;
+  openVersionDialog(null);
+  versionCreatedHook = typeof onCreated === "function" ? onCreated : null;
 }
 function releaseStatusName(status){ return PLAN_STATUS_META[status] ? PLAN_STATUS_META[status].name : "未创建"; }
 /* 工具栏「发布计划与记录」：切到按版本视图，再按入口打开计划工作台或发布记录 */
@@ -2981,24 +2999,73 @@ function openProjectReleasePlan(entry){
     chooseReleaseVersion(versions, entry);
   }).catch(function(){});
 }
+var PICK_INFO_ICON = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.9v.2"/></svg>';
+function openReleaseVersionTab(versionId, reqId){
+  if(!versionId) return;
+  var base = String(window.location.href).split("#")[0];
+  window.open(base + "#/version?id=" + encodeURIComponent(versionId)
+    + (reqId ? "&reqId=" + encodeURIComponent(reqId) : ""), "_blank", "noopener");
+}
 /* 工具栏入口不再静默挑一个版本：多版本时先让用户选，避免误把计划写到别的版本上 */
 function chooseReleaseVersion(versions, entry){
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog"); layer.setAttribute("aria-modal", "true"); layer.setAttribute("aria-label", "选择版本");
   var hist = entry === "history";
+  /* 发布记录只看已发布版本，新建版本放不进这条路径 */
+  var canNew = !hist && canEditReq(rt.phaseReqId);
   layer.innerHTML = '<div class="sheet sm"><div class="sheet-head"><div style="flex:1;min-width:0"><h2>选择版本</h2><p class="desc">'
     + (hist ? "发布记录按版本归档，选一个已发布版本查看不可变的生产发布事实。"
       : "发布计划和实际记录都挂在具体版本上；先选版本，再填写计划或记录实际发布。")
-    + '</p></div><button class="icon-btn sm" type="button" data-pick-close aria-label="关闭">' + icon("close", 15) + '</button></div><div class="sheet-body"><div class="release-version-list">'
-    + versions.map(function(v){
-      return '<button class="release-version-item" type="button" data-pick-version="' + esc(v.id) + '"><b>' + esc(v.name) + '</b><small>' + esc(versionStatusName(v.status)) + ' · 目标就绪 ' + esc(v.targetDate || "未设置") + ' · 工作项 ' + esc(v.taskCount == null ? "—" : v.taskCount) + '</small></button>';
-    }).join('') + '</div></div></div>';
+    + '</p></div><button class="icon-btn sm" type="button" data-pick-close aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">'
+      + '<div class="version-task-tools"><input type="search" data-pick-search placeholder="搜索版本或目标日期" aria-label="搜索版本" autocomplete="off">'
+        + '<span class="release-picker-count" data-pick-count>' + versions.length + ' 个可选版本</span></div>'
+      + '<div class="release-version-list">'
+      + versions.map(function(v){
+        var text = (v.name + " " + (v.targetDate || "")).toLowerCase();
+        return '<div class="release-version-row" data-pick-row data-pick-text="' + esc(text) + '">'
+          + '<button class="release-version-item" type="button" data-pick-version="' + esc(v.id) + '"><b>' + esc(v.name) + '</b><small>' + esc(versionStatusName(v.status)) + ' · 目标就绪 ' + esc(v.targetDate || "未设置") + ' · 工作项 ' + esc(v.taskCount == null ? "—" : v.taskCount) + '</small></button>'
+          + '<button class="plan-ver-detail" type="button" data-pick-detail="' + esc(v.id) + '" title="在新标签页查看版本详情" aria-label="查看版本详情">' + PICK_INFO_ICON + '<span>详情</span></button>'
+          + '</div>';
+      }).join('')
+      + '<p class="hint" data-pick-empty hidden>没有匹配的版本，换个关键词试试。</p>'
+      + '</div>'
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint">发布计划与记录都挂在具体版本上</span>'
+      + (canNew ? '<button class="btn sm soft" type="button" data-pick-new>' + icon("plus", 13) + '新建版本</button>' : '')
+      + '<button class="btn sm" type="button" data-pick-close>取消</button>'
+    + '</div></div>';
   document.body.appendChild(layer);
   layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 0); };
   UI.openModal(layer, "[data-pick-version]");
+  var search = layer.querySelector("[data-pick-search]");
+  if(search){
+    search.addEventListener("input", function(){
+      var q = search.value.trim().toLowerCase();
+      var shown = 0;
+      layer.querySelectorAll("[data-pick-row]").forEach(function(row){
+        var hit = !q || String(row.getAttribute("data-pick-text") || "").indexOf(q) !== -1;
+        row.hidden = !hit;
+        if(hit) shown++;
+      });
+      var count = layer.querySelector("[data-pick-count]");
+      if(count) count.textContent = q ? ("匹配 " + shown + " / " + versions.length) : (versions.length + " 个可选版本");
+      var empty = layer.querySelector("[data-pick-empty]");
+      if(empty) empty.hidden = shown > 0;
+    });
+  }
   layer.addEventListener("click", function(e){
     if(e.target === layer || e.target.closest("[data-pick-close]")){ UI.closeModal(layer); return; }
+    var detail = e.target.closest("[data-pick-detail]");
+    if(detail){ openReleaseVersionTab(detail.getAttribute("data-pick-detail"), rt.phaseReqId); return; }
+    var nw = e.target.closest("[data-pick-new]");
+    if(nw){
+      /* 新建成功后 saveVersion 会给出「去制定发布计划」，用户可直接落到发布工作台 */
+      UI.closeModal(layer);
+      openVersionDialog(null);
+      return;
+    }
     var btn = e.target.closest("[data-pick-version]");
     if(!btn) return;
     var versionId = btn.getAttribute("data-pick-version");
@@ -6775,7 +6842,7 @@ function ensureVersionOptions(keep, taskId){
   var optionSeq = (Number(sel.dataset.optionSeq) || 0) + 1;
   sel.dataset.optionSeq = String(optionSeq);
   function stillCurrent(){ return seq === rt.taskFormSeq && optionSeq === Number(sel.dataset.optionSeq) && (rt.editingId || null) === (editingId || null) && (($("iReq") ? $("iReq").value : "") === reqId) && wsId === (rt.currentWs || {}).id && userId === (rt.currentUser || {}).id; }
-  sel.removeAttribute("data-ready"); delete sel.dataset.retainedIds; sel.disabled = true;
+  sel.removeAttribute("data-ready"); sel.removeAttribute("data-failed"); delete sel.dataset.retainedIds; sel.disabled = true;
   if(!reqId){ sel.innerHTML = ''; sel.disabled = !!rt.drawerReadOnly; sel.setAttribute("data-ready", "1"); return; }
   sel.innerHTML = '<option disabled>计划版本加载中…</option>';
   Promise.all([fetchVersions(reqId), Array.isArray(keep) ? Promise.resolve(keep) : taskId ? fetchTaskOptions(reqId).then(function(rows){
@@ -6788,7 +6855,14 @@ function ensureVersionOptions(keep, taskId){
     if(!taskId) ids = ids.filter(function(id){ return vs.some(function(v){ return v.id === id && !versionReadOnly(v); }); });
     sel.innerHTML = vs.filter(function(v){ return !versionReadOnly(v) || ids.indexOf(v.id) !== -1; }).map(function(v){
       var lockText = versionEnded(v) ? '（已关闭/已取消，保留关联）' : '（正式发布后内容只读，保留关联）';
-      return '<option value="' + esc(v.id) + '" data-vstatus="' + esc(v.status || "") + '"' + (ids.indexOf(v.id) !== -1 ? ' selected' : '') + (versionReadOnly(v) ? ' disabled' : '') + '>' + esc(v.name) + (versionReadOnly(v) ? lockText : '') + '</option>';
+      /* 展示层（抽屉里的版本浮层）要读状态 / 目标日期 / 进度，选项本身仍只存 id 与名称 */
+      return '<option value="' + esc(v.id) + '" data-vstatus="' + esc(v.status || "") + '"'
+        + ' data-vname="' + esc(v.name) + '"'
+        + ' data-vtarget="' + esc(v.targetDate || "") + '"'
+        + ' data-vstart="' + esc(v.startDate || "") + '"'
+        + ' data-vdone="' + esc(v.doneCount == null ? "" : v.doneCount) + '"'
+        + ' data-vtotal="' + esc(v.taskCount == null ? "" : v.taskCount) + '"'
+        + (ids.indexOf(v.id) !== -1 ? ' selected' : '') + (versionReadOnly(v) ? ' disabled' : '') + '>' + esc(v.name) + (versionReadOnly(v) ? lockText : '') + '</option>';
     }).join('');
     ids.forEach(function(id){
       if(!vs.some(function(v){ return v.id === id; })){
@@ -6800,7 +6874,7 @@ function ensureVersionOptions(keep, taskId){
     sel.disabled = !!rt.drawerReadOnly; sel.setAttribute("data-ready", "1");
   }).catch(function(){
     if(!stillCurrent()) return;
-    sel.innerHTML = '<option disabled>关联加载失败，保留原关联；请重开重试</option>'; sel.disabled = true; sel.removeAttribute("data-ready");
+    sel.innerHTML = '<option disabled>关联加载失败，保留原关联；请重开重试</option>'; sel.disabled = true; sel.removeAttribute("data-ready"); sel.setAttribute("data-failed", "1");
   });
 }
 /* 「发现版本」与「计划版本」共用同一份项目版本列表，但语义独立：

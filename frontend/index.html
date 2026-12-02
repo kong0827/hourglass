@@ -989,7 +989,7 @@
             </div>
             <div class="req-list" id="reqList"></div>
           </div>
-          <div class="modal-layer side" id="dlgProject" role="dialog" aria-modal="true" aria-labelledby="reqFormTitle"><div class="sheet md"><div class="sheet-body proj-dlg-body">
+          <div class="modal-layer side" id="dlgProject" role="dialog" aria-modal="true" aria-labelledby="reqFormTitle"><div class="sheet md proj-sheet"><div class="sheet-body proj-dlg-body">
             <div class="panel">
               <div class="panel-head"><h3 id="reqFormTitle">新建项目</h3><button class="icon-btn sm" type="button" id="dlgProjectX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
               <div class="stack proj-form-grid">
@@ -1009,10 +1009,11 @@
                 </div>
                 <div class="form-sec span2">计划与负责人</div>
                 <div class="field">
-                  <label for="rOwner">项目负责人</label>
-                  <select id="rOwner" aria-label="项目负责人"><option value="">未指定</option></select>
+                  <label for="rOwnerBtn">项目负责人</label>
+                  <button type="button" class="people-field is-empty" id="rOwnerBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                  <select id="rOwner" hidden aria-label="项目负责人"><option value="">未指定</option></select>
                 </div>
-                <div class="field span2">
+                <div class="field">
                   <label for="rSet">所属项目集</label>
                   <select id="rSet" aria-label="所属项目集"><option value="">未分组</option></select>
                 </div>
@@ -1028,7 +1029,7 @@
                     <span class="err">结束日不能早于开始日</span>
                   </div>
                 </div>
-                <div class="field span2">
+                <div class="field">
                   <label>项目状态</label>
                   <div class="seg" id="segReqStatus">
                     <button type="button" data-rst="active">进行中</button>
@@ -1066,12 +1067,14 @@
                   </div>
                   <p class="foot-note" id="projCatHint" hidden>项目写成员可添加、改名与排序；删除分类需空间主、管理员或项目负责人且具备「维护项目资料」能力。</p>
                 </div>
-                <div class="row row-gap span2">
-                  <button class="btn primary" type="button" id="btnSaveReq">新建项目</button>
-                  <button class="btn" type="button" id="btnCancelReqEdit" hidden>取消编辑</button>
-                </div>
-                <p class="foot-note span2">删除项目时其下工作项会保留，仅解除关联</p>
               </div>
+            </div>
+            <div class="proj-form-foot">
+              <div class="row row-gap">
+                <button class="btn primary" type="button" id="btnSaveReq">新建项目</button>
+                <button class="btn" type="button" id="btnCancelReqEdit" hidden>取消编辑</button>
+              </div>
+              <p class="foot-note">删除项目时其下工作项会保留，仅解除关联</p>
             </div>
           </div></div></div>
 
@@ -1090,8 +1093,9 @@
                   </div>
                   <div class="row row-gap">
                     <div class="field" style="flex:1">
-                      <label for="psOwner">负责人</label>
-                      <select id="psOwner" aria-label="项目集负责人"><option value="">未指定</option></select>
+                      <label for="psOwnerBtn">负责人</label>
+                      <button type="button" class="people-field is-empty" id="psOwnerBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                      <select id="psOwner" hidden aria-label="项目集负责人"><option value="">未指定</option></select>
                     </div>
                     <div class="field" style="width:110px">
                       <label for="psColor">标识色</label>
@@ -2463,8 +2467,9 @@
                 </div>
                 <div class="run-form-row">
                   <div class="field">
-                    <label for="runExecutor">执行人</label>
-                    <select id="runExecutor" title="默认当前登录人；可代录其他成员"></select>
+                    <label for="runExecutorBtn">执行人</label>
+                    <button type="button" class="people-field is-empty" id="runExecutorBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                    <select id="runExecutor" hidden title="默认当前登录人；可代录其他成员"></select>
                   </div>
                   <div class="field">
                     <label for="runEnvironment">执行环境</label>
@@ -2733,8 +2738,9 @@
                   <select id="pVersion"></select>
                 </div>
                 <div class="field" style="flex:1 1 50%">
-                  <label for="pExecutor">执行人 <small class="tc-optional">选填</small></label>
-                  <select id="pExecutor"></select>
+                  <label for="pExecutorBtn">执行人 <small class="tc-optional">选填</small></label>
+                  <button type="button" class="people-field is-empty" id="pExecutorBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                  <select id="pExecutor" hidden></select>
                 </div>
               </div>
               <div class="row row-gap">
@@ -2830,8 +2836,9 @@
                   <select id="pwVersion"></select>
                 </div>
                 <div class="field" style="flex:1 1 50%">
-                  <label for="pwExecutor">执行人 <small class="tc-optional">选填</small></label>
-                  <select id="pwExecutor"></select>
+                  <label for="pwExecutorBtn">执行人 <small class="tc-optional">选填</small></label>
+                  <button type="button" class="people-field is-empty" id="pwExecutorBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                  <select id="pwExecutor" hidden></select>
                 </div>
               </div>
               <div class="row row-gap">
@@ -4458,7 +4465,23 @@
                 <h3>外观</h3>
                 <span class="meta-right">只影响你的界面 · 保存在本机</span>
               </div>
-              <p class="set-hint">左侧导航底部的小沙漏只是装饰，不占空间数据，默认关闭；需要时打开开关，也可以换一个形态。开关和选择只保存在这台设备的浏览器里，换设备或清缓存后回到默认。「沙漏说」是沙漏旁的一句话，可在下方单独关闭。</p>
+              <p class="set-hint">左侧导航底部的小沙漏只是装饰，不占空间数据，默认关闭；需要时打开开关，也可以换一个形态。开关和选择只保存在这台设备的浏览器里，换设备或清缓存后回到默认。「沙漏说」是沙漏旁的一句话，可在下方单独关闭。人员浮层的分组方式也在本页调整。</p>
+              <div class="ss-sec" id="me-people">
+                <div class="ss-sec-head">
+                  <h4>人员选择</h4>
+                  <span>仅影响浮层展示 · 保存在本机</span>
+                </div>
+                <div class="ai-assist-row">
+                  <span class="ai-assist-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="2.4"/><path d="M2.8 15.5c.6-2.4 2.3-3.7 4.2-3.7s3.6 1.3 4.2 3.7"/><circle cx="14" cy="8" r="1.9"/><path d="M11.8 15.5c.4-1.8 1.5-2.8 2.9-2.8 1.5 0 2.6 1 3 2.8"/></svg></span>
+                  <div class="ai-assist-txt">
+                    <div class="ai-assist-title">人员选择按公司分组</div>
+                    <div class="ai-assist-sub">负责人、评审人、执行人等人员浮层默认按公司分组；关闭后平铺，副标题显示「公司 · 部门」。不改变各入口的候选范围与权限。</div>
+                  </div>
+                  <label class="sw" title="关闭后人员浮层平铺显示，不再按公司分组">
+                    <input type="checkbox" id="mePeopleGroup" role="switch" aria-label="人员选择按公司分组" />
+                  </label>
+                </div>
+              </div>
               <div class="ai-assist-row">
                 <span class="ai-assist-ic" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 3.2h8.8M5.6 16.8h8.8"/><path d="M6.4 3.2c0 3.4 3.6 4.2 3.6 6.8s-3.6 3.4-3.6 6.8"/><path d="M13.6 3.2c0 3.4-3.6 4.2-3.6 6.8s3.6 3.4 3.6 6.8"/></svg></span>
                 <div class="ai-assist-txt">
@@ -4920,7 +4943,10 @@
       <div class="form-sec span2" id="fDemandWatchSec">通知</div>
       <div class="field span2" id="fDemandReviewer">
         <label for="dReviewer">评审人 <small class="tc-optional">选填</small></label>
-        <select id="dReviewer"><option value="">未指派 · 项目可写成员都可以认领</option></select>
+        <button class="people-field is-empty" type="button" id="dReviewer" aria-haspopup="dialog" aria-expanded="false">
+          <span class="avatar none" aria-hidden="true"></span>
+          <span class="pf-main"><span class="pf-name"><span class="nm">未指派</span></span><span class="pf-sub">点击选择成员</span></span>
+        </button>
         <span class="hint">指派后优先出现在对方「我的工作 → 待我评审」；不指派则进入项目可写成员的公共队列。</span>
       </div>
       <div class="field span2" id="fDemandWatch">
@@ -4928,8 +4954,7 @@
         <div class="dem-watch-edit" data-dem-form-watch>
           <div class="dem-watch-chips" data-dem-form-watch-chips></div>
           <div class="dem-watch-add">
-            <select class="input" data-dem-form-watch-select aria-label="选择提醒人"><option value="">先选项目</option></select>
-            <button class="btn sm soft" type="button" data-dem-form-watch-add>添加</button>
+            <button class="btn sm soft" type="button" data-dem-form-watch-add aria-haspopup="dialog">添加提醒人</button>
           </div>
         </div>
       </div>
@@ -5037,8 +5062,13 @@
     <div class="panel-head"><h3 id="demandPlanTitle">排期进入版本</h3><button class="icon-btn sm" type="button" id="dlgDemandPlanX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
     <div class="stack">
       <div class="field" id="fDemandPlanVer">
-        <label for="dpVersion">目标版本（选填）</label>
-        <select id="dpVersion"></select>
+        <label id="dpVersionLabel">目标版本（选填）</label>
+        <div class="dp-ver-picker">
+          <button class="dp-ver-trigger" type="button" id="dpVersionBtn" aria-haspopup="true" aria-expanded="false" aria-labelledby="dpVersionLabel" aria-disabled="true">
+            <span class="dp-ver-trigger-txt" id="dpVersionTxt">加载中…</span>
+          </button>
+          <input type="hidden" id="dpVersion" value="" />
+        </div>
       </div>
       <div class="field dp-task-block" id="fDemandPlanTasks" hidden>
         <div class="dp-task-head">
@@ -5068,6 +5098,7 @@
           <input id="dpPlannedEnd" type="date" />
         </div>
       </div>
+      <p class="hint plan-date-warn" id="dpPlanConflict" hidden role="status"></p>
       <div class="field">
         <label for="dpPriority">排期优先级</label>
         <select id="dpPriority"><option value="P0">P0 · 紧急</option><option value="P1">P1 · 高</option><option value="P2" selected>P2 · 中</option><option value="P3">P3 · 低</option></select>

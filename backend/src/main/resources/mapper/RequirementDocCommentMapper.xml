@@ -3,15 +3,15 @@
 <mapper namespace="com.hourglass.mapper.RequirementDocCommentMapper">
 
   <sql id="cols">
-    id, workspace_id, doc_id, user_id, content, quote_text, parent_id, resolved_at, resolved_by,
-    mentions, task_id, created_at, updated_at
+    id, workspace_id, doc_id, user_id, content, quote_text, quote_start, quote_end, parent_id,
+    resolved_at, resolved_by, mentions, task_id, created_at, updated_at
   </sql>
 
   <insert id="insert">
-    INSERT INTO req_doc_comment (id, workspace_id, doc_id, user_id, content, quote_text, parent_id,
-                                 resolved_at, resolved_by, mentions, task_id, created_at, updated_at)
-    VALUES (#{id}, #{workspaceId}, #{docId}, #{userId}, #{content}, #{quoteText}, #{parentId},
-            #{resolvedAt}, #{resolvedBy}, #{mentions}, #{taskId},
+    INSERT INTO req_doc_comment (id, workspace_id, doc_id, user_id, content, quote_text, quote_start, quote_end,
+                                 parent_id, resolved_at, resolved_by, mentions, task_id, created_at, updated_at)
+    VALUES (#{id}, #{workspaceId}, #{docId}, #{userId}, #{content}, #{quoteText}, #{quoteStart}, #{quoteEnd},
+            #{parentId}, #{resolvedAt}, #{resolvedBy}, #{mentions}, #{taskId},
             COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 

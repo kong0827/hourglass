@@ -24,7 +24,7 @@ import { apply as aiApplyCapabilities, menuHtml as aiMenuHtml, ready as aiCapsRe
 import * as activityUI from "../core/activity-ui.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
 import { DOC_TYPES, PRIORITIES, assocLinkHTML, avatarHTML, colName, docTypeName, fmtTs, pad2, priName, taskDescText, taskPublicationHTML, typeBadgeHTML } from "../lib/format.js";
-import { defaultDraftOwnerOptions, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, optionSubText, readDraftOwner } from "../lib/people-picker.js";
+import { defaultDraftOwnerOptions, draftOwnerFieldHTML, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, openDraftOwnerPicker, optionSubText, readDraftOwner } from "../lib/people-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import * as textDiff from "../lib/text-diff.js";
 import { loadReqs, render } from "./board.js";
@@ -1228,8 +1228,11 @@ var rrdCanComment = false;
 /* 评论管理动作（解决 / 转工作项）仍只对可写成员开放 */
 var rrdCanWrite = false;
 var rrdQuote = null;
+/* 划线引用的正文锚点：阅读正文渲染后的字符区间，用来精确还原高亮与跳转 */
+var rrdQuoteAnchor = null;
 var rrdReplyTo = null;
 var rrdSelText = "";
+var rrdSelAnchor = null;
 var rrdFlashCommentId = null;
 var rrdSelBubble = null;
 /* 表格阅读：选中单元格后弹出的「批注」气泡，引用串形如 Sheet1!B3:C5 */
@@ -3488,8 +3491,10 @@ function reqDocApplySortItems(items){
 
 /* ---------- 阅读模式：划线评论 ---------- */
 
-function setRrdQuote(text){
+function setRrdQuote(text, anchor){
   rrdQuote = (text || "").trim() || null;
+  rrdQuoteAnchor = rrdQuote && anchor && anchor.end > anchor.start
+    ? { start: anchor.start, end: anchor.end } : null;
   var chip = $("rrdQuoteChip");
   var txt = $("rrdQuoteText");
   if(chip) chip.hidden = !rrdQuote;
@@ -4169,7 +4174,7 @@ function renderRrdCommentItem(c, isReply){
     +   resolvedBadge + taskChip
     +   '<span class="reqdoc-comment-time">' + esc(fmtTs(c.createdAt) || "—") + '</span>'
     + '</div>'
-    + (c.quoteText ? docQuoteHTML(c.quoteText, rrdDocDetail && rrdDocDetail.format === "sheet") : '')
+    + (c.quoteText ? docQuoteHTML(c.quoteText, rrdDocDetail && rrdDocDetail.format === "sheet", c.id, c.quoteStart != null) : '')
     + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
     + actions
     + '</div>';
@@ -4214,6 +4219,10 @@ function submitRrdComment(){
   if(btn) btn.disabled = true;
   var body = { content: content };
   if(rrdQuote) body.quoteText = rrdQuote;
+  if(rrdQuote && rrdQuoteAnchor){
+    body.quoteStart = rrdQuoteAnchor.start;
+    body.quoteEnd = rrdQuoteAnchor.end;
+  }
   if(rrdReplyTo) body.parentId = rrdReplyTo;
   var mentionIds = rrdMentionPicker ? rrdMentionPicker.idsInText(content) : [];
   if(mentionIds.length) body.mentionUserIds = mentionIds;
@@ -4265,7 +4274,9 @@ function rrdCommentToTask(commentId){
       }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
   });
 }
-/* 把有引用的评论在正文里高亮；仅匹配单个文本节点内的完整引用，跨节点的长引用只在评论里展示 */
+/* 把有引用的评论在正文里高亮：
+   1) 带字符区间锚点的先按区间还原，取出的文本与引用不一致（正文被改过）才回退；
+   2) 回退按文本查找，同一文案出现多次时按文档顺序各自占用一处，避免全部标到第一处。 */
 function rrdApplyHighlights(){
   var body = $("reqDocReaderBody");
   if(!body) return;
@@ -4282,46 +4293,109 @@ function rrdApplyHighlights(){
   var pending = [];
   rrdComments.forEach(function(c){
     var q = (c.quoteText || "").trim();
-    if(q) pending.push({ q: q, id: c.id });
+    if(q) pending.push({ q: q, id: c.id, start: c.quoteStart, end: c.quoteEnd });
   });
   if(!pending.length) return;
-  /* 一次遍历收集所有命中，再按倒序包 mark；避免每条评论都把整篇正文重新走一遍 */
-  var matches = [];
-  var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
-    acceptNode: function(n){
-      if(n.parentNode && n.parentNode.closest && n.parentNode.closest("mark.rrd-hl")) return NodeFilter.FILTER_REJECT;
-      return NodeFilter.FILTER_ACCEPT;
+  var nodes = rrdBodyTextNodes(body);
+  var used = [];
+  var segments = [];
+  var overlapsUsed = function(s, e){
+    return used.some(function(r){ return s < r.end && e > r.start; });
+  };
+  /* 先认锚点：区间取出的文本必须与引用一致，否则视为正文已改；
+     同一区间被多条评论引用时合并到同一个高亮上 */
+  var anchored = [];
+  pending.forEach(function(entry){
+    if(entry.start == null || entry.end == null || entry.end <= entry.start) return;
+    if(rrdTextInInterval(nodes, entry.start, entry.end).trim() !== entry.q) return;
+    var grp = null;
+    for(var i = 0; i < anchored.length; i++){
+      if(anchored[i].start === entry.start && anchored[i].end === entry.end){ grp = anchored[i]; break; }
+    }
+    if(!grp){
+      /* 与已有锚点部分重叠（不同区间）时不再强行包高亮，留给文本回退 */
+      if(overlapsUsed(entry.start, entry.end)) return;
+      grp = { start: entry.start, end: entry.end, ids: [] };
+      anchored.push(grp);
+      used.push({ start: entry.start, end: entry.end });
+    }
+    entry.done = true;
+    if(grp.ids.indexOf(entry.id) < 0) grp.ids.push(entry.id);
+  });
+  anchored.forEach(function(g){ rrdSegmentsForInterval(nodes, g.start, g.end, g.ids, segments); });
+  /* 再回退文本查找：同一段文字被多条评论引用时按顺序各占一处 */
+  pending.forEach(function(entry){
+    if(entry.done) return;
+    for(var i = 0; i < nodes.length; i++){
+      var n = nodes[i], from = 0;
+      while(from <= n.text.length - entry.q.length){
+        var idx = n.text.indexOf(entry.q, from);
+        if(idx < 0) break;
+        var s = n.start + idx, e = s + entry.q.length;
+        if(!overlapsUsed(s, e)){
+          segments.push({ node: n.node, s: idx, e: idx + entry.q.length, ids: [entry.id] });
+          used.push({ start: s, end: e });
+          return;
+        }
+        from = idx + 1;
+      }
     }
   });
-  var node;
-  while((node = walker.nextNode())){
-    var value = node.nodeValue || "";
-    if(!value) continue;
-    var used = [];
-    for(var i = 0; i < pending.length; i++){
-      var entry = pending[i];
-      var idx = value.indexOf(entry.q);
-      if(idx < 0) continue;
-      var end = idx + entry.q.length;
-      var overlap = used.some(function(r){ return idx < r.end && end > r.start; });
-      if(overlap) continue;
-      used.push({ start: idx, end: end });
-      matches.push({ node: node, idx: idx, end: end, id: entry.id, order: i });
-      pending.splice(i, 1);
-      i--;
-    }
+  /* 同一文本节点可能承载多段：从右往左切，前面的偏移不受影响 */
+  var byNode = [];
+  segments.forEach(function(seg){
+    var hit = null;
+    for(var i = 0; i < byNode.length; i++){ if(byNode[i].node === seg.node){ hit = byNode[i]; break; } }
+    if(!hit){ hit = { node: seg.node, segs: [] }; byNode.push(hit); }
+    hit.segs.push(seg);
+  });
+  byNode.forEach(function(grp){
+    grp.segs.sort(function(a, b){ return b.s - a.s; });
+    grp.segs.forEach(function(seg){ rrdMarkSegment(grp.node, seg.s, seg.e, seg.ids); });
+  });
+}
+function rrdSegmentsForInterval(nodes, start, end, ids, out){
+  nodes.forEach(function(n){
+    var ns = n.start, ne = ns + n.text.length;
+    var s = Math.max(start, ns), e = Math.min(end, ne);
+    if(e > s) out.push({ node: n.node, s: s - ns, e: e - ns, ids: ids });
+  });
+}
+/* 手写拆分文本节点，跨标签的引用按段各自包 mark，正文结构不被改动 */
+function rrdMarkSegment(node, s, e, ids){
+  if(!node || !node.parentNode || !ids || !ids.length) return;
+  var text = node.nodeValue || "";
+  if(s < 0) s = 0;
+  if(e > text.length) e = text.length;
+  if(e <= s) return;
+  var parent = node.parentNode;
+  var mark = document.createElement("mark");
+  mark.className = "rrd-hl";
+  mark.dataset.rrdHlComment = ids.join(" ");
+  mark.title = "查看划线评论";
+  mark.textContent = text.slice(s, e);
+  if(e < text.length) parent.insertBefore(document.createTextNode(text.slice(e)), node.nextSibling);
+  parent.insertBefore(mark, node.nextSibling);
+  if(s > 0) node.nodeValue = text.slice(0, s);
+  else parent.removeChild(node);
+}
+/* 点击评论里的引用块：定位到正文对应高亮；高亮由锚点/文本匹配得到 */
+function locateRrdCommentQuote(commentId){
+  var body = $("reqDocReaderBody");
+  if(!body || !commentId) return;
+  var marks = body.querySelectorAll('mark.rrd-hl[data-rrd-hl-comment~="' + commentId + '"]');
+  if(!marks.length){
+    toast("正文里没有找到这段引用，可能已被修改", "warn");
+    return;
   }
-  matches.sort(function(a, b){ return b.idx - a.idx || b.order - a.order; });
-  matches.forEach(function(hit){
-    var range = document.createRange();
-    range.setStart(hit.node, hit.idx);
-    range.setEnd(hit.node, hit.end);
-    var mark = document.createElement("mark");
-    mark.className = "rrd-hl";
-    mark.dataset.rrdHlComment = hit.id;
-    mark.title = "查看划线评论";
-    try{ range.surroundContents(mark); }catch(e){ /* 跨节点时不强行高亮 */ }
-  });
+  marks[0].scrollIntoView({ behavior: "smooth", block: "center" });
+  for(var i = 0; i < marks.length; i++){
+    var m = marks[i];
+    m.classList.remove("is-flash");
+    void m.offsetWidth;
+    m.classList.add("is-flash");
+    (function(el){ setTimeout(function(){ el.classList.remove("is-flash"); }, 1600); })(m);
+  }
 }
 /* 阅读侧栏评论框每次渲染都会重建，@ 候选按当前文档的可见成员拉取 */
 function bindRrdMention(){
@@ -4348,7 +4422,7 @@ function ensureRrdSelBubble(){  if(rrdSelBubble) return rrdSelBubble;
   b.addEventListener("click", function(){
     if(!rrdCommentsDocId || !rrdCanComment) return;
     toggleRrdComments(true);
-    setRrdQuote(rrdSelText);
+    setRrdQuote(rrdSelText, rrdSelAnchor);
     hideRrdSelBubble();
     var sel = window.getSelection();
     if(sel) sel.removeAllRanges();
@@ -4358,6 +4432,52 @@ function ensureRrdSelBubble(){  if(rrdSelBubble) return rrdSelBubble;
   document.body.appendChild(b);
   rrdSelBubble = b;
   return b;
+}
+/* 阅读正文的文本节点索引：划线锚点按渲染后纯文本的字符偏移记录 */
+function rrdBodyTextNodes(root){
+  var out = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: function(n){
+      if(!n.nodeValue) return NodeFilter.FILTER_REJECT;
+      if(n.parentNode && n.parentNode.closest && n.parentNode.closest(".rrd-anchor")) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  var n, pos = 0;
+  while((n = walker.nextNode())){
+    out.push({ node: n, start: pos, text: n.nodeValue });
+    pos += n.nodeValue.length;
+  }
+  return out;
+}
+function rrdOffsetOfPoint(nodes, node, offset){
+  for(var i = 0; i < nodes.length; i++){
+    if(nodes[i].node === node) return nodes[i].start + Math.min(Math.max(offset, 0), nodes[i].text.length);
+  }
+  return -1;
+}
+function rrdTextInInterval(nodes, start, end){
+  var out = "";
+  nodes.forEach(function(n){
+    var ns = n.start, ne = ns + n.text.length;
+    if(ne <= start || ns >= end) return;
+    out += n.text.slice(Math.max(start, ns) - ns, Math.min(end, ne) - ns);
+  });
+  return out;
+}
+/* 选区换算成正文区间；引用文本截断到 500 字时终点跟着截断走 */
+function rrdAnchorOfSelection(range, quoteText){
+  var body = $("reqDocReaderBody");
+  if(!body || !range || !quoteText) return null;
+  var nodes = rrdBodyTextNodes(body);
+  var start = rrdOffsetOfPoint(nodes, range.startContainer, range.startOffset);
+  var end = rrdOffsetOfPoint(nodes, range.endContainer, range.endOffset);
+  if(start < 0 || end <= start) return null;
+  var raw = "";
+  try{ raw = range.toString(); }catch(e){ return null; }
+  /* 去掉选区两端空白：锚点与展示的引用文本同源，否则按区间取文本会校验失败 */
+  var lead = raw.length - raw.replace(/^\s+/, "").length;
+  var from = start + lead;
+  return { start: from, end: Math.min(end, from + quoteText.length) };
 }
 function hideRrdSelBubble(){
   if(rrdSelBubble) rrdSelBubble.style.display = "none";
@@ -4373,6 +4493,7 @@ function maybeShowRrdSelBubble(){
   var text = sel.toString().trim();
   if(!text) return;
   rrdSelText = text.length > 500 ? text.slice(0, 500) : text;
+  rrdSelAnchor = rrdAnchorOfSelection(range, rrdSelText);
   var rect = range.getBoundingClientRect();
   if(!rect || (!rect.width && !rect.height)) return;
   var b = ensureRrdSelBubble();
@@ -4446,10 +4567,12 @@ function hideRrdCellBubble(){
 function looksLikeCellRef(q){
   return /^(?:'(?:[^']|'')*'|[^!]+)![A-Za-z]+[0-9]+(?::[A-Za-z]+[0-9]+)?$/.test(String(q || "").trim());
 }
-function docQuoteHTML(q, isSheet){
+function docQuoteHTML(q, isSheet, commentId, anchored){
   var cellRef = !!isSheet && looksLikeCellRef(q);
-  return '<div class="reqdoc-comment-quote' + (cellRef ? ' is-cellref' : '') + '"'
+  var locatable = !cellRef && !!commentId && !!anchored;
+  return '<div class="reqdoc-comment-quote' + (cellRef ? ' is-cellref' : (locatable ? ' is-anchored' : '')) + '"'
     + (cellRef ? ' title="点击定位到 ' + esc(q) + '"' : '')
+    + (locatable ? ' data-rrd-quote-comment="' + esc(commentId) + '" title="点击定位到正文位置"' : '')
     + '>' + esc(q) + '</div>';
 }
 
@@ -6062,7 +6185,8 @@ function renderAiSplit(d){
         (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '') +
         '<div class="ai-meta">' +
           '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>' +
-          '<select class="ai-owner" data-owner="' + i + '" aria-label="处理人" title="处理人，默认是你；创建后仍可在详情里修改">'
+          draftOwnerFieldHTML(seedOpts, t.ownerUserId || meId, i) +
+          '<select class="ai-owner" data-owner="' + i + '" hidden aria-label="处理人">'
             + draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>' +
           (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '') +
           (t.reason ? '<span class="ai-reason">' + esc(t.reason) + '</span>' : '') +
@@ -7032,6 +7156,13 @@ if($("reqDocAiSplit")){
     var item = cb.closest(".ai-item");
     if(item) item.classList.toggle("on", cb.checked);
   });
+  $("aiSplitList").addEventListener("click", function(e){
+    var btn = e.target.closest("[data-owner-btn]");
+    if(!btn) return;
+    var item = btn.closest(".ai-item");
+    var sel = item && item.querySelector("select[data-owner]");
+    if(sel) openDraftOwnerPicker(sel);
+  });
 }
 function loadMarkdownLib(){
   if(typeof window.marked !== "undefined" && window.DOMPurify) return Promise.resolve();
@@ -7568,7 +7699,7 @@ function renderCommentItem(c, isReply){
     +   resolvedBadge + taskLink
     +   '<span class="reqdoc-comment-time">' + esc(fmtTs(c.createdAt) || "—") + '</span>'
     + '</div>'
-    + (c.quoteText ? docQuoteHTML(c.quoteText, isSheetDoc()) : '')
+    + (c.quoteText ? docQuoteHTML(c.quoteText, isSheetDoc(), c.id, false) : '')
     + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
     + actions
     + '</div>';
@@ -10226,10 +10357,14 @@ function populateReqDocSelect(keep){
       if(del){ deleteRrdComment(del.dataset.rrdDelComment); return; }
       var mk = e.target.closest("mark.rrd-hl");
       if(mk){
-        rrdFlashCommentId = mk.dataset.rrdHlComment;
+        var hlIds = String(mk.dataset.rrdHlComment || "").split(/\s+/).filter(Boolean);
+        rrdFlashCommentId = hlIds[0] || null;
         toggleRrdComments(true, "comments");
         return;
       }
+      /* 评论里的引用块：定位回正文的划线位置 */
+      var qloc = e.target.closest(".reqdoc-comment-quote[data-rrd-quote-comment]");
+      if(qloc){ locateRrdCommentQuote(qloc.dataset.rrdQuoteComment); return; }
       /* 表格评论的引用是单元格地址：点一下定位到对应单元格 */
       var cq = e.target.closest(".reqdoc-comment-quote.is-cellref");
       if(cq){

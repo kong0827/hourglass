@@ -1426,7 +1426,7 @@ function setBranchOwnerField(curId, curName){
   var st = ownerRosterState();
   var m = branchOwnerMatched(ownerPickerOptions(), curId, curName);
   var opt;
-  if(m){ opt = { id:m.id, name:m.name, company:m.company, role:m.role, secondary:m.secondary }; }
+  if(m){ opt = { id:m.id, name:m.name, company:m.company, dept:m.dept, role:m.role, secondary:m.secondary }; }
   else if(curId){ opt = { id:curId, name:curName || curId, subText:st.pending ? "候选加载中…" : (st.error ? "候选加载失败" : "已不在本项目候选范围") }; }
   else if(curName){ opt = { id:"", name:curName, textOnly:true }; }
   else { opt = null; }

@@ -16,6 +16,7 @@ import { refreshOwnerSelect } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { avatarColor, avatarColorIndex, fmtTs, initial, pad2 } from "../lib/format.js";
 import { loadMemberLabelOptions } from "../lib/member-labels.js";
+import { peopleGroupMode, setPeopleGroupMode } from "../lib/people-prefs.js";
 import { renderProfile as renderWeComProfile } from "../lib/wecom.js";
 import { loadBoard } from "./board.js";
 import { saveWorkspaceHandoff, clearWorkspaceHandoff } from "./mine.js";
@@ -66,6 +67,7 @@ function enterProfileView(){
   loadMeTokens();
   renderWeComProfile();
   syncAssistantPref();
+  if($("mePeopleGroup")) $("mePeopleGroup").checked = peopleGroupMode() === "company";
 }
 /* 公司与岗位：空间级展示属性。个人空间不展示；查看者只读；非查看者可改自己。 */
 var meOrgBaseline = { companyName: "", jobTitle: "" };
@@ -496,6 +498,10 @@ $("meNameSave") && $("meNameSave").addEventListener("click", function(){
 ["meStart","meEnd","meMax"].forEach(function(id){
   var el = $(id);
   if(el) el.addEventListener("change", updateMePreview);
+});
+if($("mePeopleGroup")) $("mePeopleGroup").addEventListener("change", function(e){
+  var mode = setPeopleGroupMode(e.target.checked ? "company" : "flat");
+  toast(mode === "company" ? "人员浮层已改为按公司分组" : "人员浮层已改为平铺显示", "fs");
 });
 $("meTimerSave") && $("meTimerSave").addEventListener("click", function(){
   if(!rt.currentUser) return;

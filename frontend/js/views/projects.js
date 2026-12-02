@@ -12,6 +12,7 @@ import { openTaskDrawer, populateReqSelect } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { CAT_DEFAULT_COLOR, colName, docTypeName, fmtMinutesShort, fmtTs, reqStatusName, typeBadgeHTML, taskPublicationHTML } from "../lib/format.js";
+import { memberToOption, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import * as activityUI from "../core/activity-ui.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { loadBoard, loadReqs } from "./board.js";
@@ -282,6 +283,36 @@ function syncArchivedToggle(){
   btn.setAttribute("aria-pressed", showArchived ? "true" : "false");
   btn.classList.toggle("soft", showArchived);
 }
+function wsMemberOption(userId){
+  var m = (rt.wsMembersCache || []).filter(function(x){ return x.userId === userId; })[0];
+  return m ? memberToOption(m) : null;
+}
+function syncPeopleOwnerField(sel, btnId){
+  var btn = $(btnId);
+  if(!sel || !btn) return;
+  var opt = sel.value ? wsMemberOption(sel.value) : null;
+  btn.innerHTML = peopleFieldHTML(opt, "未指定", "点击选择成员");
+  btn.classList.toggle("is-empty", !opt);
+  btn.disabled = !(rt.wsMembersCache && rt.wsMembersCache.length);
+  btn.setAttribute("aria-label", opt ? ("负责人：" + opt.name + "，点击修改") : "负责人：未指定，点击选择成员");
+}
+function syncProjectOwnerField(){ syncPeopleOwnerField(rOwner, "rOwnerBtn"); }
+function syncProjectSetOwnerField(){ syncPeopleOwnerField(psOwner, "psOwnerBtn"); }
+function openMemberOwnerPicker(sel, btnId, title){
+  if(!sel) return;
+  var btn = $(btnId), opt = sel.value ? wsMemberOption(sel.value) : null;
+  openPeoplePicker({
+    anchor:btn, title:title,
+    options:(rt.wsMembersCache || []).map(memberToOption).filter(function(o){ return !!o.id; }),
+    currentId:sel.value || "", currentName:opt ? opt.name : "",
+    allowClear:true, clearLabel:"未指定", emptyText:"空间里暂无可指派成员",
+    foot:"负责人只影响默认维护入口，不改变空间角色与项目权限。",
+    onPick:function(o){
+      sel.value = o ? o.id : "";
+      syncPeopleOwnerField(sel, btnId);
+    }
+  });
+}
 function syncOwnerOptions(){
   if(!rOwner) return;
   var current = rOwner.value;
@@ -289,6 +320,7 @@ function syncOwnerOptions(){
     return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.username || m.userId) + '</option>';
   }).join("");
   rOwner.value = current || "";
+  syncProjectOwnerField();
 }
 /* ---------- 新建项目：初始成员（只复用 project_member，不新增字段） ---------- */
 var projMemberSeq = 0;
@@ -442,6 +474,7 @@ function syncProjectSetOptions(){
       return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.username || m.userId) + '</option>';
     }).join("");
     psOwner.value = owner || "";
+    syncProjectSetOwnerField();
   }
 }
 function projectSetById(id){
@@ -837,6 +870,7 @@ function resetReqForm(){
   rName.value = ""; rDesc.value = "";
   if(rObjective) rObjective.value = "";
   if(rOwner) rOwner.value = "";
+  syncProjectOwnerField();
   if(rPlanStart) rPlanStart.value = "";
   if(rPlanEnd) rPlanEnd.value = "";
   if(rSet) rSet.value = "";
@@ -1383,10 +1417,10 @@ function deleteReq(id){
 /* ---------- 项目抽屉 · 分类配置（分类按项目配置，仅编辑已有项目时展示） ---------- */
 var projCatCache = [];
 var projCatReqId = "";
-function loadProjCats(reqId){
+function loadProjCats(reqId, opts){
   var forReq = reqId || "";
   projCatReqId = forReq;
-  if(projCatList) projCatList.innerHTML = UI.skeletonRows(2);
+  if(!(opts && opts.silent) && projCatList) projCatList.innerHTML = UI.skeletonRows(2);
   return API.get("/api/categories?project=" + encodeURIComponent(forReq)).then(function(list){
     /* 已切到另一个项目：旧项目的分类不能填进新弹窗（否则排序/新增会写错项目） */
     if(projCatReqId !== forReq) return;
@@ -1441,9 +1475,9 @@ function saveProjCatRow(id){
   }
   API.put("/api/categories/" + encodeURIComponent(id), { name: name, color: color }).then(function(){
     toast("已更新分类「" + name + "」", "fs");
-    loadProjCats(projCatReqId);
+    loadProjCats(projCatReqId, {silent:true});
     refreshCatDependents();
-  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadProjCats(projCatReqId); });
+  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
 }
 projCatList.addEventListener("change", function(e){
   var row = e.target.closest("[data-proj-cat-id]");
@@ -1464,8 +1498,8 @@ projCatList.addEventListener("click", function(e){
     var moved = projCatCache.splice(idx, 1)[0];
     projCatCache.splice(to, 0, moved);
     API.put("/api/categories/order?project=" + encodeURIComponent(projCatReqId), { ids: projCatCache.map(function(c){ return c.id; }) }).then(function(){
-      loadProjCats(projCatReqId);
-    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadProjCats(projCatReqId); });
+      loadProjCats(projCatReqId, {silent:true});
+    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadProjCats(projCatReqId, {silent:true}); });
     return;
   }
   if(e.target.closest("[data-pcat-del]")){
@@ -1496,7 +1530,7 @@ projCatList.addEventListener("click", function(e){
         if(!ok) return;
         API.del("/api/categories/" + encodeURIComponent(id) + "?targetId=" + encodeURIComponent(target.id)).then(function(){
           toast("已删除分类「" + cat.name + "」，工作项与需求已迁到「" + target.name + "」", "fs");
-          loadProjCats(projCatReqId);
+          loadProjCats(projCatReqId, {silent:true});
           refreshCatDependents();
         }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
       });
@@ -1510,7 +1544,7 @@ $("btnProjCatAdd").addEventListener("click", function(){
   API.post("/api/categories?project=" + encodeURIComponent(projCatReqId), { name: name, color: projCatNewColor.value }).then(function(){
     toast("已添加分类「" + name + "」", "fs");
     projCatNewName.value = "";
-    loadProjCats(projCatReqId);
+    loadProjCats(projCatReqId, {silent:true});
     refreshCatDependents();
   }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
 });
@@ -1532,6 +1566,7 @@ function openProjectSetDialog(id){
   psName.value = s ? (s.name || "") : "";
   psDesc.value = s ? (s.description || "") : "";
   psOwner.value = s ? (s.ownerUserId || "") : "";
+  syncProjectSetOwnerField();
   psColor.value = s && /^#[0-9a-f]{6}$/i.test(String(s.color || "")) ? s.color : "#8a8578";
   psPlanStart.value = s && s.plannedStart ? String(s.plannedStart).slice(0, 10) : "";
   psPlanEnd.value = s && s.plannedEnd ? String(s.plannedEnd).slice(0, 10) : "";
@@ -1641,6 +1676,7 @@ function openProjectDialog(id){
       editingReqUpdatedAt = r.updatedAt || null;
     }
   }
+  syncProjectOwnerField();
   syncReqStatusSeg();
   syncProjectMembers(!id);
   reqFormTitle.textContent = id ? "编辑项目" : "新建项目";
@@ -1689,6 +1725,8 @@ if($("reqSumm")) $("reqSumm").addEventListener("click", function(e){
   if(e.target.closest("[data-proj-mark-mvp]")) showView("phase");
 });
 if(btnSaveProjectSet) btnSaveProjectSet.addEventListener("click", saveProjectSet);
+if($("rOwnerBtn")) $("rOwnerBtn").addEventListener("click", function(){ openMemberOwnerPicker(rOwner, "rOwnerBtn", "项目负责人"); });
+if($("psOwnerBtn")) $("psOwnerBtn").addEventListener("click", function(){ openMemberOwnerPicker(psOwner, "psOwnerBtn", "项目集负责人"); });
 if($("dlgProjectSetX")) $("dlgProjectSetX").addEventListener("click", closeProjectSetDialog);
 if($("psCancel")) $("psCancel").addEventListener("click", closeProjectSetDialog);
 if(psName) psName.addEventListener("keydown", function(e){

@@ -1002,7 +1002,8 @@ function canBulkPublish(ids){
 }
 function refreshAfterBulkPublication(){
   rt.listSelected = {};
-  loadList();
+  /* 批量操作常发生在列表中段：原位刷新，别把用户打回顶部 */
+  refreshListIfOpen() || loadList();
   loadBoard({silent:true});
   loadReqs();
 }
@@ -1089,7 +1090,7 @@ function bulkApply(patchFor, label){
     UI.syncBusy(false);
     toast("批量" + label + "完成：" + okN + " 项成功" + (failN ? ("，" + failN + " 项失败") : ""),
       failN ? "warn" : "fs");
-    loadList();
+    refreshListIfOpen() || loadList();
     loadBoard({silent:true});
     loadReqs();
   });
@@ -1140,7 +1141,7 @@ function bulkMoveTo(column){
       API.post("/api/tasks/bulk-move", body).then(function(res){
         UI.syncBusy(false);
         toast("已批量移动到「" + colName(column) + "」：" + ((res && res.moved) || ids.length) + " 项", "fs");
-        loadList();
+        refreshListIfOpen() || loadList();
         loadBoard({silent:true});
         loadReqs();
       }).catch(fail);
@@ -1331,7 +1332,7 @@ btnListBulk.addEventListener("click", function(){
     })).then(function(){
       UI.syncBusy(false);
       btnListBulk.disabled = false;
-      loadList(); loadBoard({animate:false}); loadReqs();
+      refreshListIfOpen() || loadList(); loadBoard({animate:false}); loadReqs();
       if(!deleted.length){
         toast("批量移入回收站失败：" + ((failed[0] && failed[0].error && failed[0].error.message) || "网络异常"), "bad");
         return;
@@ -1346,7 +1347,7 @@ btnListBulk.addEventListener("click", function(){
             .catch(function(){ restoreFailed++; });
         })).then(function(){
           UI.syncBusy(false);
-          loadList(); loadBoard({animate:false}); loadReqs();
+          refreshListIfOpen() || loadList(); loadBoard({animate:false}); loadReqs();
           if(!restored.length){
             toast("恢复失败：" + restoreFailed + " 项均未恢复", "bad");
             return;

@@ -16,6 +16,10 @@ public class RequirementDocComment {
     private String content;
     /** 被引用的正文片段（批注上下文，可选） */
     private String quoteText;
+    /** 引用片段在阅读正文中的起始字符偏移（空 = 旧评论，无锚点） */
+    private Integer quoteStart;
+    /** 引用片段在阅读正文中的结束字符偏移（不含） */
+    private Integer quoteEnd;
     /** 父评论 ID（一层回复；空 = 顶层评论） */
     private String parentId;
     /** 解决时间（空 = 未解决） */

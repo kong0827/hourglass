@@ -95,6 +95,7 @@ public class SavedViewService {
         copyEnum(root, out, "sortDir", "asc", "desc");
         copyStringArray(root, out, "owners");
         copyStringArray(root, out, "pris");
+        copyStringArray(root, out, "statuses");
         copyStringArray(root, out, "kinds");
         copyStringArray(root, out, "cats");
         copyStringArray(root, out, "reqs");
