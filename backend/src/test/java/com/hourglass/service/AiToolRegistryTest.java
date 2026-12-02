@@ -20,7 +20,7 @@ class AiToolRegistryTest {
 
     private static final List<String> WRITES = Arrays.asList(
             "create_task", "create_demand", "demand_action", "move_task", "update_task", "update_demand",
-            "add_subtask", "add_dependency", "add_comment", "log_time");
+            "add_subtask", "add_dependency", "add_comment", "log_time", "create_version");
 
     /* 测试计划（B1）为确认制写动作：不进多步计划白名单、不参与 auto 授权 */
     private static final List<String> GUARDED_WRITES = Arrays.asList(
