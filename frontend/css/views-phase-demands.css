@@ -1291,6 +1291,9 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
   border:1px solid var(--border);border-radius:var(--r-lg);
 }
 .vlist-scope{position:relative;display:inline-flex;}
+.vlist-scope-select{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--text-3);}
+.vlist-scope-select>.scope-trigger{min-width:170px;max-width:260px;}
+.vlist-analysis .vlist-scope-btn{height:34px;}
 .vlist-scope-btn{
   display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;
   border:1px solid var(--border);border-radius:8px;background:var(--surface);
@@ -1409,9 +1412,10 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 }
 @media (max-width:700px){
   .vlist-bar{padding:10px;gap:8px;}
-  .vlist-scope,.vlist-scope-btn{width:100%;}
+  .vlist-scope-select{width:100%;}
+  .vlist-scope-select>.scope-trigger{flex:1 1 auto;max-width:none;}
   .vlist-scope-btn{justify-content:space-between;}
-  .vlist-menu{width:100%;}
+  .vlist-menu{width:min(284px,calc(100vw - 40px));}
   .vlist-sort{flex:1 1 auto;}
   .vlist-sort .mini-select{flex:1 1 auto;}
 }

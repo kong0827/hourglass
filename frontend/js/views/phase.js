@@ -552,46 +552,51 @@ function syncVersionListPageHead(rows, scoped){
   if(nw) nw.hidden = true;
   document.title = "版本 · 沙漏";
 }
-function vlistScopeMenuHTML(){
-  var projects = vlistAllProjects();
+/* 不在当前项目清单里的归档项目也补一条，避免统一选择器回落到「全部项目」把范围悄悄改掉 */
+function vlistScopeChoices(){
+  var list = vlistAllProjects();
+  var curId = listUi.scopeType === "proj" ? (listUi.scopeId || rt.phaseReqId) : "";
+  if(!curId || list.some(function(p){ return p.id === curId; })) return list;
+  var row = (allVersionsCache || []).filter(function(r){ return r.reqId === curId; })[0];
+  return list.concat([{ id:curId, name:reqNameById(curId) || (row && row.projectName) || curId }]);
+}
+function vlistScopeSelectOptions(){
+  var projects = vlistScopeChoices();
   var sets = (rt.projectSets || []).filter(function(s){
     return projects.some(function(p){ return reqSetId(p.id) === s.id; });
   });
+  var cur = listUi.scopeType === "all" ? "__all"
+    : listUi.scopeType === "set" ? "__set:" + (listUi.scopeId || "")
+      : (listUi.scopeId || rt.phaseReqId || "");
+  var opt = function(value, label){
+    return '<option value="' + esc(value) + '"' + (value === cur ? " selected" : "") + ">" + esc(label) + "</option>";
+  };
+  return opt("__all", "全部项目")
+    + sets.map(function(s){ return opt("__set:" + s.id, "项目集 · " + s.name); }).join("")
+    + projects.map(function(p){ return opt(p.id, p.name); }).join("");
+}
+/* 分析口径不属于项目范围选择：单独一个菜单，选择器只负责范围 */
+function vlistAnalysisMenuHTML(){
   var op = function(attrs, name, tail){
     return '<button class="vlist-op" type="button" role="menuitem"' + attrs + '>'
       + '<span>' + esc(name) + '</span>' + (tail ? '<small>' + tail + '</small>' : '') + '</button>';
   };
-  var cur = function(type, id){
-    return listUi.scopeType === type && (type === "all" || listUi.scopeId === id) ? ' aria-current="true"' : '';
-  };
-  var html = op(' data-vlist-scope="all"' + cur("all"), "全部项目", projects.length + " 个项目");
-  if(sets.length){
-    html += '<div class="vlist-gh">项目集</div>'
-      + sets.map(function(s){
-        var n = projects.filter(function(p){ return reqSetId(p.id) === s.id; }).length;
-        return op(' data-vlist-scope="set" data-vlist-id="' + esc(s.id) + '"' + cur("set", s.id), s.name, n + " 个项目");
-      }).join("");
-  }
-  html += '<div class="vlist-gh">单个项目</div>'
-    + '<div class="vlist-scroll">'
-    + projects.map(function(p){
-      return op(' data-vlist-scope="proj" data-vlist-id="' + esc(p.id) + '"' + cur("proj", p.id), p.name, canEditReq(p.id) ? "" : "只读");
-    }).join("")
-    + '</div>';
-  html += '<div class="vlist-sep" aria-hidden="true"></div><div class="vlist-gh">分析</div>'
+  return '<div class="menu vlist-menu" id="vlistAnalysisMenu" hidden>'
     + op(' data-vlist-analysis="version"', "版本工作台", "单项目")
     + op(' data-vlist-analysis="phase"', "首版 / 迭代分析", "单项目")
-    + op(' data-vlist-analysis="overview"', "投入总览", "全部项目");
-  return '<div class="menu vlist-menu" id="vlistScopeMenu" hidden>' + html + '</div>';
+    + op(' data-vlist-analysis="overview"', "投入总览", "全部项目")
+    + '</div>';
 }
 function vlistToolbarHTML(){
   var chevron = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 8l3-3.5"/></svg>';
   var statuses = [["all", "全部"], ["active", "进行中"], ["planned", "计划中"], ["released", "已发布"]];
   var sorts = [["updated", "按更新时间"], ["target", "按目标日期"], ["name", "按名称"]];
   return '<div class="vlist-bar">'
-    + '<div class="vlist-scope" id="vlistScopeWrap">'
-    + '<button class="vlist-scope-btn" type="button" id="vlistScopeBtn" aria-haspopup="true" aria-expanded="false">范围 <b>' + esc(vlistScopeLabel()) + '</b>' + chevron + '</button>'
-    + vlistScopeMenuHTML()
+    + '<span class="vlist-scope-select">范围'
+    + '<select data-vlist-scope aria-label="版本范围">' + vlistScopeSelectOptions() + '</select></span>'
+    + '<div class="vlist-scope" id="vlistAnalysisWrap">'
+    + '<button class="vlist-scope-btn" type="button" id="vlistAnalysisBtn" aria-haspopup="true" aria-expanded="false" title="单项目工作台、首版 / 迭代分析与全部项目投入总览">分析' + chevron + '</button>'
+    + vlistAnalysisMenuHTML()
     + '</div>'
     + '<span class="vlist-div" aria-hidden="true"></span>'
     + '<div class="seg mini" role="group" aria-label="版本状态">'
@@ -798,33 +803,42 @@ function exportVersionListCSV(){
   setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 0);
 }
 function wireVersionList(){
-  var btn = document.getElementById("vlistScopeBtn"), menu = document.getElementById("vlistScopeMenu");
-  if(btn && menu){
-    btn.addEventListener("click", function(e){
-      e.stopPropagation();
-      menu.hidden = !menu.hidden;
-      btn.setAttribute("aria-expanded", menu.hidden ? "false" : "true");
-    });
-  }
-  if(menu) menu.addEventListener("click", function(e){
-    var sb = e.target.closest("[data-vlist-scope]");
-    if(sb){
-      var type = sb.getAttribute("data-vlist-scope");
+  var scopeSel = phaseBody.querySelector("[data-vlist-scope]");
+  if(scopeSel){
+    scopeSel.addEventListener("change", function(){
+      var val = scopeSel.value || "";
+      var type = "proj", id = "";
+      if(val === "__all") type = "all";
+      else if(val.indexOf("__set:") === 0){ type = "set"; id = val.slice(6); }
+      else id = val;
       listUi.scopeType = type;
-      listUi.scopeId = type === "all" ? "" : (sb.getAttribute("data-vlist-id") || "");
-      if(type === "proj" && listUi.scopeId) rt.phaseReqId = listUi.scopeId;
+      listUi.scopeId = id;
+      if(type === "proj" && id) rt.phaseReqId = id;
       allVersionsSel = [];
-      menu.hidden = true;
-      btn.setAttribute("aria-expanded", "false");
       viewMode = type === "proj" ? "list" : "allversions";
       syncPhaseModeHash(viewMode);
       syncModeSeg();
       syncReqSel();
       renderVersionList();
-      return;
-    }
+    });
+    var scope = mountSingleScope(scopeSel, { allValue:"__all", setPrefix:"__set:", projects:vlistScopeChoices });
+    /* 保留原 id，外部脚本与 E2E 仍按 vlistScopeBtn 打开范围 */
+    if(scope) scope.trigger.id = "vlistScopeBtn";
+  }
+  var anBtn = document.getElementById("vlistAnalysisBtn"), anMenu = document.getElementById("vlistAnalysisMenu");
+  if(anBtn && anMenu){
+    anBtn.addEventListener("click", function(e){
+      e.stopPropagation();
+      anMenu.hidden = !anMenu.hidden;
+      anBtn.setAttribute("aria-expanded", anMenu.hidden ? "false" : "true");
+    });
+  }
+  if(anMenu) anMenu.addEventListener("click", function(e){
     var ab = e.target.closest("[data-vlist-analysis]");
-    if(ab) applyPhaseMode(ab.getAttribute("data-vlist-analysis"));
+    if(!ab) return;
+    anMenu.hidden = true;
+    anBtn.setAttribute("aria-expanded", "false");
+    applyPhaseMode(ab.getAttribute("data-vlist-analysis"));
   });
   phaseBody.querySelectorAll("[data-vlist-status]").forEach(function(b){
     b.addEventListener("click", function(){ listUi.status = b.getAttribute("data-vlist-status"); renderVersionList(); });
@@ -6951,11 +6965,11 @@ document.addEventListener("click", function(e){
   if($("phaseScopeBtn")) $("phaseScopeBtn").setAttribute("aria-expanded", "false");
 });
 document.addEventListener("click", function(e){
-  var menu = document.getElementById("vlistScopeMenu");
+  var menu = document.getElementById("vlistAnalysisMenu");
   if(!menu || menu.hidden) return;
-  if(e.target.closest("#vlistScopeWrap")) return;
+  if(e.target.closest("#vlistAnalysisWrap")) return;
   menu.hidden = true;
-  var btn = document.getElementById("vlistScopeBtn");
+  var btn = document.getElementById("vlistAnalysisBtn");
   if(btn) btn.setAttribute("aria-expanded", "false");
 });
 if($("btnVerNew")) $("btnVerNew").addEventListener("click", function(){

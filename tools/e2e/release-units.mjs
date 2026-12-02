@@ -182,8 +182,8 @@ async function main(){
     await call("Page.navigate", { url:BASE + "/#/phase" });
     await waitFor(`document.body.dataset.view === "phase" && !!document.querySelector(".vlist-tbl")`, "版本列表");
     await evaluate(`(() => { const b = document.getElementById("vlistScopeBtn"); if(b) b.click(); return !!b; })()`);
-    await waitFor(`!!document.querySelector('[data-vlist-scope="all"]')`, "范围菜单");
-    await evaluate(`(() => { document.querySelector('[data-vlist-scope="all"]').click(); return true; })()`);
+    await waitFor(`!!document.querySelector('[data-scope-all]')`, "范围菜单");
+    await evaluate(`(() => { document.querySelector('[data-scope-all]').click(); return true; })()`);
     await waitFor(`document.querySelectorAll(".vlist-unit-row").length > 0`, "发布单元分组带");
 
     const verInfo = await evaluate(`(() => {
@@ -208,14 +208,14 @@ async function main(){
 
     /* 3. 项目集范围：仍可按单元分组 */
     const setScope = await evaluate(`(() => { document.getElementById("vlistScopeBtn").click();
-      const o = document.querySelector('[data-vlist-scope="set"]'); if(!o) return false; o.click(); return true; })()`);
+      const o = document.querySelector('[data-scope-setgroup]'); if(!o) return false; o.click(); return true; })()`);
     if(setScope){
       await sleep(900);
       const setInfo = await evaluate(`({ units: document.querySelectorAll(".vlist-unit-row").length,
         head: (document.getElementById("pageInlineMeta") || {}).textContent || "" })`);
       ok(setInfo.units >= 1 && /发布单元/.test(setInfo.head), "项目集范围：发布单元分组与口径正常");
       await evaluate(`(() => { document.getElementById("vlistScopeBtn").click();
-        document.querySelector('[data-vlist-scope="all"]').click(); return true; })()`);
+        document.querySelector('[data-scope-all]').click(); return true; })()`);
       await sleep(700);
     }else{
       console.log("  跳过：没有项目集选项");
