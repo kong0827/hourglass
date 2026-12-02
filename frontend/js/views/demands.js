@@ -2372,7 +2372,7 @@ function demFilterMenuHTML(boardOnly){
   /* 项目段改为统一范围入口；已选项目仍以 chips 展示，计数与清空保留。
      demSmart.reqs 始终存展开后的项目 ID，保存视图继续兼容旧 reqs 数组。 */
   var reqInner = '<button class="chip ghost" type="button" data-dem-scope="multi" aria-haspopup="dialog">' +
-    icon("layers", 12) + ' ' + esc(multiLabel({ projects:demSmart.reqs }, rt.reqList)) +
+    icon("layers", 12) + ' ' + esc(multiLabel({ projects:demSmart.reqs }, rt.reqList, {})) +
     ' <span class="n">' + demSmart.reqs.length + '</span></button>';
   reqInner += demSmart.reqs.map(function(id){
     var r = rt.reqList.filter(function(p){ return p.id === id; })[0];
@@ -2399,7 +2399,7 @@ function openDemandMultiScope(anchor){
     projects:rt.reqList || [],
     onChange:function(next){
       /* 项目集在交接层展开；移动端由选择器仅在「完成」时回调。 */
-      var reqs = expandedProjects(next, rt.reqList || []);
+      var reqs = expandedProjects(next, rt.reqList || [], {});
       var nextCatScope = reqs.length === 1 ? reqs[0] : "";
       demSmart.reqs = reqs;
       if(nextCatScope !== prevCatScope) demSmart.cats = [];
