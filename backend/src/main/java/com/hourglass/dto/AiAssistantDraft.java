@@ -12,14 +12,15 @@ import java.util.Map;
  *
  * <p>动作：create_task（建工作项）/ create_demand（提需求）/ demand_action（需求状态流转）/
  * move_task（工作项列流转）/ update_task（更新工作项）/ update_demand（更新需求）/
- * add_subtask（新增子任务）/ add_dependency（新增依赖）/ add_comment（评论并@）/ log_time（补记工时）。
+ * add_subtask（新增子任务）/ add_dependency（新增依赖）/ add_comment（评论并@）/ log_time（补记工时）/
+ * create_version（新建版本）。
  * 带 «展示» 注释的字段由服务端解析后回填，仅供卡片显示，
  * 确认时不接受客户端回传；选项列表 likewise 只来自服务端已校验的可见集合。
  */
 @Data
 public class AiAssistantDraft {
 
-    /** create_task | create_demand | demand_action | move_task | update_task | update_demand | add_subtask | add_dependency | add_comment | log_time | query */
+    /** create_task | create_demand | demand_action | move_task | update_task | update_demand | add_subtask | add_dependency | add_comment | log_time | create_version | query */
     private String action;
 
     /* ---- 创建类共用 ---- */
@@ -45,6 +46,10 @@ public class AiAssistantDraft {
     /** 用户要求为当前工作项新建需求并绑定：项目强制为工作项所在项目，确认时追加关联 */
     private boolean bindTask;
     private String bindTaskId;
+
+    /* ---- create_version ---- */
+    /** 目标发布日期；版本名称复用 title，用户没有明确给出名称时由卡片补填，助手不自行编造 */
+    private LocalDate targetDate;
 
     /* ---- demand_action ---- */
     private String demandId;

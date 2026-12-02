@@ -3695,7 +3695,7 @@
                 <span>部门 / 公司 <span class="tiny">（均可选）</span></span>
                 <span>空间角色</span>
                 <span>项目权限 <span class="tiny" id="thAccessHint">（点击调整）</span></span>
-                <span>项目角色 <span class="tiny" id="thTitleHint">（仅展示，不授权）</span></span>
+                <span title="项目角色只用于展示与分组，不改变任何权限">项目角色 <span class="tiny" id="thTitleHint">（仅展示）</span></span>
                 <span class="right">操作</span>
               </div>
               <div class="member-list" id="wsMemberList"></div>
@@ -4918,22 +4918,22 @@
     <div class="panel-head"><h3 id="demandFormTitle">新建需求</h3><button class="icon-btn sm" type="button" id="dlgDemandX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
     <div class="stack proj-form-grid">
       <p class="foot-note span2" id="demandLockNote" hidden>已进入流转：标题与需求类型锁定；优先级在列表改，日期用「调整排期」。</p>
-      <div class="field">
+      <div class="field span2">
         <label for="dReq">所属项目 <span class="req">*</span></label>
         <select id="dReq"></select>
         <span class="hint" id="dReqHint" hidden></span>
       </div>
-      <div class="field" id="fDemandTitle">
+      <div class="field span2" id="fDemandTitle">
         <label for="dTitle">需求标题 <span class="req">*</span></label>
         <input id="dTitle" type="text" maxlength="80" placeholder="一句话说清要什么" autocomplete="off" />
         <span class="err">请填写需求标题</span>
       </div>
-      <div class="field">
+      <div class="field span2">
         <label for="dDesc" id="dDescLabel">需求描述</label>
         <textarea id="dDesc" aria-labelledby="dDescLabel" style="display:none"></textarea>
         <div class="dem-desc-meta"><span class="desc-count" id="dDescCount" aria-live="polite">0/2000</span><span class="foot-note">可粘贴/拖入截图；最多 2000 字，选中图片后可拖动右下角缩放</span></div>
       </div>
-      <div class="field">
+      <div class="field span2">
         <label for="dAccept">验收标准</label>
         <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…"></textarea>
       </div>

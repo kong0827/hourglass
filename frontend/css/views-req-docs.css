@@ -856,6 +856,34 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .rrdc-pane{display:flex;flex-direction:column;flex:1;min-height:0;}
 .rrdc-pane[hidden]{display:none;}
 .rrdc-perm{overflow-y:auto;}
+/* 评论侧栏筛选：未解决（默认）/ 全部 / 提到我；已解决收进底部折叠组 */
+.rrdc-filter{flex:none;padding-bottom:8px;}
+.rrdc-filter .seg{display:flex;width:100%;}
+.rrdc-filter .seg button{flex:1;min-width:0;display:inline-flex;align-items:center;justify-content:center;gap:4px;}
+.rrdc-filter .seg button .n{font-size:11px;font-weight:600;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.rrdc-filter .seg button[aria-pressed="true"] .n{color:var(--primary-fg);}
+/* 同一引用多条评论合成一组：组头承载引用片段与回正文定位，卡片里不再重复引用块 */
+.rrdc-grp{display:flex;flex-direction:column;gap:8px;}
+.rrdc-grp-body{display:flex;flex-direction:column;gap:8px;}
+.rrdc-grp-head{display:flex;align-items:center;gap:8px;width:100%;padding:5px 8px;text-align:left;
+  border:none;border-left:3px solid var(--primary);border-radius:0 4px 4px 0;
+  background:var(--surface-hover);font:inherit;font-size:12px;color:var(--text-2);cursor:pointer;}
+.rrdc-grp-head:hover{background:var(--primary-soft);color:var(--primary-fg);}
+.rrdc-grp-head .q{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rrdc-grp-head .n{flex:none;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.rrdc-more{align-self:flex-start;margin:0 0 0 16px;padding:2px 0;border:none;background:none;
+  font:inherit;font-size:12px;color:var(--primary-fg);cursor:pointer;}
+.rrdc-more:hover{text-decoration:underline;}
+.rrdc-none-open{padding:10px 0;font-size:12px;color:var(--text-3);text-align:center;}
+.rrdc-resolved{margin-top:14px;border-top:1px solid var(--border);padding-top:8px;}
+.rrdc-resolved-head{display:flex;align-items:center;gap:6px;width:100%;padding:4px 2px;border:none;background:none;
+  font:inherit;font-size:12px;font-weight:650;color:var(--text-3);cursor:pointer;}
+.rrdc-resolved-head:hover{color:var(--text);}
+.rrdc-resolved-head .caret{display:inline-flex;transition:transform .12s var(--ease-out);}
+.rrdc-resolved-head[aria-expanded="false"] .caret{transform:rotate(-90deg);}
+.rrdc-resolved-head .n{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.rrdc-resolved-body{margin-top:8px;display:flex;flex-direction:column;gap:10px;}
+.rrdc-resolved-body[hidden]{display:none;}
 /* 权限说明面板（只读）：分区可折叠，口径与后端 assertDocMutate 一致 */
 .perm-empty{padding:14px 4px;font-size:13px;color:var(--text-3);}
 .perm-sec{border-bottom:1px solid var(--border);}
@@ -1016,6 +1044,7 @@ mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 .reqdoc-dlg-title{margin:0;font-size:16px;font-weight:650;color:var(--text);}
 .reqdoc-dlg-msg{margin:8px 0 0;font-size:13px;line-height:1.65;color:var(--text-2);}
 .reqdoc-dlg-hint{margin:0;font-size:12px;line-height:1.6;color:var(--text-3);}
+.reqdoc-dlg-count{display:flex;justify-content:flex-end;margin-top:-2px;}
 .reqdoc-dlg-form{display:flex;flex-direction:column;gap:var(--space-3);margin-top:16px;}
 /* 新建文档字段多且选项文案长（分类与上级文档带层级缩进），560 宽会把提示和选项挤成两行；仅本弹窗放宽 */
 .modal-layer.side .sheet.reqdoc-new-sheet{width:min(720px,100vw);}

@@ -33,7 +33,7 @@ public class ProjectAccessService {
     public static final String ACCESS_NONE = "none";
     public static final String ACCESS_READ = "read";
     public static final String ACCESS_WRITE = "write";
-    /** 项目级测试能力：可建/执行测试计划、认领测试、执行用例与转缺陷，但不能改工作项与项目资料 */
+    /** 项目级测试能力：可建/执行测试计划、认领测试、执行用例与转缺陷；能否编辑工作项、维护项目资料由档位能力配置决定 */
     public static final String ACCESS_TEST = "test";
     public static final String ACCESS_PM = "pm";
     public static final String ACCESS_DEV = "dev";
@@ -171,6 +171,16 @@ public class ProjectAccessService {
         return can(member, workspaceId, projectId, AccessPolicyService.CAP_EDIT_WORKITEM);
     }
 
+    /** 档位是否具备「编辑工作项」：列表写标记统一走能力配置，不再按档位名硬编码。 */
+    public boolean writableTier(String workspaceId, String access) {
+        String tier = normalizeAccess(access);
+        if (tier.isEmpty()) {
+            /* pm/dev/qa 与空值都是历史「默认参与」，等价于可写 */
+            return true;
+        }
+        return policyAllows(workspaceId, tier, AccessPolicyService.CAP_EDIT_WORKITEM);
+    }
+
     /**
      * 档位能力判定：owner/admin 全量；viewer 全局只读；member 按项目有效档位 + 空间能力配置。
      * 未归类到项目（projectId 为空）的工作项不受项目级范围限制，与改造前一致。
@@ -252,7 +262,7 @@ public class ProjectAccessService {
 
     /**
      * 测试能力：owner/admin 全量；viewer 全局只读；
-     * member 需项目级 write 或 test —— test 只放开测试链路，不改工作项与项目资料。
+     * member 按项目档位配置判定，任一测试链能力或编辑工作项放开即视为可测。
      */
     public boolean canTest(String workspaceId, String userId, String projectId) {
         return canAny(workspaceId, userId, projectId,
@@ -603,8 +613,8 @@ public class ProjectAccessService {
                     /* assigned 成员缺记录即不可见；存量 all 成员缺记录默认可参与 */
                     writable = !isAssigned(member);
                 } else {
-                    /* read/test 都只读工作项；test 只放开测试链路 */
-                    writable = ACCESS_WRITE.equals(access);
+                    /* 按档位能力判定；read/none 没有「编辑工作项」 */
+                    writable = writableTier(wsId, access);
                 }
             }
             t.setAccess(writable ? "write" : "read");

@@ -28,6 +28,6 @@ public class DocCategorySaveRequest {
     private String visibility;
 
     /** 默认指定成员名单：仅新建且 visibility=members 时生效 */
-    @Size(max = 50, message = "指定成员最多 50 位，请改用团队共享")
+    @Size(max = 50, message = "指定成员最多 50 人，请改用团队共享")
     private List<String> memberIds;
 }

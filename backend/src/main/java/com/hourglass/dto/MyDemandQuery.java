@@ -31,6 +31,8 @@ public class MyDemandQuery {
     private int limit = 20;
     /** 项目可见范围：null 表示不过滤（owner/admin/viewer） */
     private String viewerId;
+    /** 「可测试」档是否具备「编辑工作项」：决定评审公共可认领队列是否纳入 test 授权 */
+    private boolean testWritable;
     /** 只统计“仅显示名匹配”的条数，用于 matchedByNameOnly 提示 */
     private boolean nameOnlyCount;
 

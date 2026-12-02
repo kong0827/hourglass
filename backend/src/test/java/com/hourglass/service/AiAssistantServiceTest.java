@@ -41,6 +41,7 @@ import com.hourglass.dto.TaskMoveRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
+import com.hourglass.dto.ProjectVersionSaveRequest;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.AiAgentMapper;
@@ -95,6 +96,7 @@ class AiAssistantServiceTest {
     private final WorkspaceMetaCache metaCache = mock(WorkspaceMetaCache.class);
     private final ReleasePermissionService releasePermission = mock(ReleasePermissionService.class);
     private final ProjectVersionMapper versionMapper = mock(ProjectVersionMapper.class);
+    private final ProjectVersionService versionService = mock(ProjectVersionService.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final AiAssistantInsightService insightService = mock(AiAssistantInsightService.class);
     private final AiCapabilityRegistry capabilityRegistry = mock(AiCapabilityRegistry.class);
@@ -108,8 +110,8 @@ class AiAssistantServiceTest {
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
-            demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper,
-            insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
+            demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
+            userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
             demandCommentService, timeLogService, planStore, null, null);
 
     // ==================== 固定模板只读查询 ====================
@@ -227,6 +229,110 @@ class AiAssistantServiceTest {
         assertTrue(res.getLinks().stream().anyMatch(l -> "#/board?new=1".equals(l.getHref())));
         verifyNoInteractions(client);
         verify(configService, never()).resolve(anyString(), anyString());
+    }
+
+    @Test
+    void versionPlanCoversEachProjectAndDateAndNeverInventsNames() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "外接"), project("P2", "主机托管")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"targetDate\":\"2026-12-10\"}},"
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"targetDate\":\"2026-12-29\"}},"
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P2\",\"targetDate\":\"2026-12-10\"}},"
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P2\",\"targetDate\":\"2026-12-29\"}}]}}");
+        Map<String, ProjectVersion> created = new HashMap<String, ProjectVersion>();
+        when(versionService.create(eq(USER), eq(WS), any(ProjectVersionSaveRequest.class))).thenAnswer(invocation -> {
+            ProjectVersionSaveRequest save = invocation.getArgument(2);
+            ProjectVersion v = new ProjectVersion();
+            v.setId("V-" + save.getReqId() + "-" + save.getTargetDate());
+            v.setReqId(save.getReqId());
+            v.setName(save.getName());
+            v.setTargetDate(save.getTargetDate());
+            created.put(v.getId(), v);
+            return v;
+        });
+        when(versionService.detail(eq(WS), anyString(), eq(USER)))
+                .thenAnswer(invocation -> created.get(invocation.getArgument(1)));
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("为外接，主机托管创建两个版本，预计发布时间是12月10号和12月29日"));
+
+        verify(configService).resolve(USER, WS);
+        assertEquals("plan", chat.getIntent());
+        assertEquals(4, chat.getPlan().getSteps().size());
+        for (int i = 0; i < 4; i++) {
+            AiAssistantPlanStep step = chat.getPlan().getSteps().get(i);
+            assertEquals("create_version", step.getAction());
+            assertTrue(step.getDraft().getTitle() == null || step.getDraft().getTitle().isEmpty(),
+                    "名称不能按日期或序号自行编造");
+            assertTrue(step.getMissing().stream().anyMatch(m -> "版本名称".equals(m.getLabel())),
+                    "缺少名称时每一步都要标出");
+        }
+        assertEquals(LocalDate.of(2026, 12, 10), chat.getPlan().getSteps().get(0).getDraft().getTargetDate());
+        assertEquals(LocalDate.of(2026, 12, 29), chat.getPlan().getSteps().get(3).getDraft().getTargetDate());
+
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        List<AiAssistantPlanStepEdit> edits = new ArrayList<AiAssistantPlanStepEdit>();
+        String[] names = {"外接 12-10 发布", "外接 12-29 发布", "主机托管 12-10 发布", "主机托管 12-29 发布"};
+        for (int i = 0; i < 4; i++) {
+            AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+            edit.setIndex(i);
+            edit.setTitle(names[i]);
+            edits.add(edit);
+        }
+        req.setSteps(edits);
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+
+        assertEquals(4, out.getResults().size());
+        for (AiAssistantPlanStepResult result : out.getResults()) {
+            assertEquals("ok", result.getStatus(), result.getMessage());
+        }
+        ArgumentCaptor<ProjectVersionSaveRequest> saves =
+                ArgumentCaptor.forClass(ProjectVersionSaveRequest.class);
+        verify(versionService, org.mockito.Mockito.times(4)).create(eq(USER), eq(WS), saves.capture());
+        assertEquals(Arrays.asList("P1", "P1", "P2", "P2"),
+                Arrays.asList(saves.getAllValues().get(0).getReqId(), saves.getAllValues().get(1).getReqId(),
+                        saves.getAllValues().get(2).getReqId(), saves.getAllValues().get(3).getReqId()));
+        assertEquals(Arrays.asList(LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 29),
+                        LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 29)),
+                Arrays.asList(saves.getAllValues().get(0).getTargetDate(), saves.getAllValues().get(1).getTargetDate(),
+                        saves.getAllValues().get(2).getTargetDate(), saves.getAllValues().get(3).getTargetDate()));
+        assertEquals(names[3], saves.getAllValues().get(3).getName());
+    }
+
+    @Test
+    void versionDraftFlagsMissingNameAndRejectsReadOnlyOrHiddenProject() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "可写甲"), project("P2", "只读项目")));
+        allow("P1", true, true);
+        allow("P2", true, false);
+        modelSays("{\"intent\":\"create_version\",\"draft\":{\"projectName\":\"只读项目\","
+                + "\"targetDate\":\"2026-12-10\"}}");
+
+        AiAssistantResponse readOnly = service.chat(USER, WS, WS_NAME, request("给只读项目建一个版本"));
+        assertEquals("clarify", readOnly.getIntent(), "缺名称先追问，确认时再按当前权限复核");
+        assertEquals("P1", readOnly.getDraft().getReqId(), "只读项目不能进草稿，回落到唯一可写项目");
+        assertTrue(readOnly.getMissing().stream().anyMatch(m -> "版本名称".equals(m.getLabel())));
+        AiAssistantConfirmRequest deny = confirmOf(readOnly.getRequestId());
+        deny.setTitle("只读版本");
+        deny.setReqId("P2");
+        AppException denied = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, deny));
+        assertEquals(403, denied.getCode(), "确认时按请求里的项目重新校验写权限");
+
+        modelSays("{\"intent\":\"create_version\",\"draft\":{\"reqId\":\"P1\","
+                + "\"targetDate\":\"2026-12-10\"}}");
+        AiAssistantResponse noName = service.chat(USER, WS, WS_NAME, request("建一个 12 月 10 日发布的版本"));
+        AiAssistantConfirmRequest blank = confirmOf(noName.getRequestId());
+        AppException missingName = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, blank));
+        assertEquals(400, missingName.getCode());
+        verifyNoInteractions(versionService);
     }
 
     @Test
@@ -496,9 +602,9 @@ class AiAssistantServiceTest {
         when(governance.autoApproved(USER, WS, "create_task", "P1")).thenReturn(true);
         AiAssistantService autoService = new AiAssistantService(configService, client, requirementService,
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
-                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper, insightService,
-                capabilityRegistry, docService, subtaskService, ganttService, taskCommentService, demandCommentService,
-                timeLogService, planStore, governance, null);
+                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
+                insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
+                demandCommentService, timeLogService, planStore, governance, null);
         Task created = task("K9", WS, "backlog");
         when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
 
@@ -633,9 +739,9 @@ class AiAssistantServiceTest {
         }).when(tx).commit(any(org.springframework.transaction.TransactionStatus.class));
         AiAssistantService transactional = new AiAssistantService(configService, client, requirementService,
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
-                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, userMapper, insightService,
-                capabilityRegistry, docService, subtaskService, ganttService, taskCommentService, demandCommentService,
-                timeLogService, planStore, null, tx);
+                taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
+                insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
+                demandCommentService, timeLogService, planStore, null, tx);
         AiAssistantResponse chat = transactional.chat(USER, WS, WS_NAME, request("优先级改为紧急"));
         assertEquals("update_task", chat.getIntent());
         assertNotNull(chat.getDraft());

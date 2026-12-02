@@ -199,9 +199,9 @@ public class RequirementService {
             p.setFirstReleasedAt(r.getFirstReleasedAt());
             p.setCreatedAt(r.getCreatedAt());
             p.setUpdatedAt(r.getUpdatedAt());
-            /* 只有「未配置」或显式 write 才算可写；read/test 都是只读工作项 */
+            /* 未配置按默认参与；显式档位按「编辑工作项」能力判定，可测试勾选后同样可写 */
             String access = grants.get(r.getId());
-            p.setAccess(!globalRead && (access == null || ProjectAccessService.ACCESS_WRITE.equals(access))
+            p.setAccess(!globalRead && (access == null || projectAccess.writableTier(workspaceId, access))
                     ? "write" : "read");
 
             com.hourglass.dto.ReqTaskAggRow agg = aggByReq.get(r.getId());

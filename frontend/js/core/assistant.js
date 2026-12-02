@@ -1372,7 +1372,7 @@ var TARGET_STATUS = { pass: "pass", rej: "closed", plan: "plan", replan: "plan",
 var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确认的需求",
   demand_action: "待确认的需求流转", move_task: "待确认的工作项流转", update_task: "待确认的工作项更新",
   update_demand: "待确认的需求更新", add_subtask: "待确认的子任务", add_dependency: "待确认的工作项依赖",
-  add_comment: "待确认的评论", log_time: "待确认的工时记录" };
+  add_comment: "待确认的评论", log_time: "待确认的工时记录", create_version: "待确认的版本" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
 var COMMENT_TARGETS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }];
@@ -1428,6 +1428,7 @@ function normalizeDraft(d){
     priority: d.priority || "",
     startDate: d.startDate || "",
     dueDate: d.dueDate || "",
+    targetDate: d.targetDate || "",
     severity: d.severity || "",
     boardColumn: d.boardColumn || "backlog",
     fromDemand: !!d.fromDemand,
@@ -1499,7 +1500,7 @@ function normalizeDraft(d){
    拆分草稿的标题默认取自需求标题，同样不回传，只带需求 ID 让服务端重新解析 */
 function copyDraft(){
   var ownTitle = (draft.action === "create_task" && !draft.fromDemand) || draft.action === "create_demand"
-    || draft.action === "update_demand" || draft.action === "add_subtask";
+    || draft.action === "update_demand" || draft.action === "add_subtask" || draft.action === "create_version";
   return {
     action: draft.action,
     title: ownTitle ? (draft.title || "") : "",
@@ -1515,6 +1516,7 @@ function copyDraft(){
     priority: draft.priority || "",
     startDate: draft.startDate || null,
     dueDate: draft.dueDate || null,
+    targetDate: draft.action === "create_version" ? (draft.targetDate || null) : null,
     severity: draft.severity || "",
     boardColumn: draft.boardColumn || "backlog",
     fromDemand: !!draft.fromDemand,
@@ -1689,6 +1691,18 @@ function createDemandBody(){
       chip(draft.source ? "来源 " + draft.source : "") +
       chip(bind && draft.projectName ? "项目随工作项 " + draft.projectName : "") +
     '</div>' + descHTML();
+}
+
+function versionBody(){
+  return '<label class="ai-field"><span>版本名称</span>' +
+      '<input type="text" maxlength="40" data-ai-title value="' + esc(draft.title) + '" placeholder="例如 V0.9 或 2026-12-10 发布" />' +
+    '</label>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>所属项目</span><select data-ai-req>' + projectOptions() + '</select></label>' +
+      '<label class="ai-field"><span>目标发布日期</span><input type="date" data-ai-version-target value="' + esc(draft.targetDate) + '" /></label>' +
+    '</div>' +
+    '<div class="ai-chips">' + chip(draft.projectName) +
+      chip(draft.targetDate ? "目标 " + draft.targetDate : "") + '</div>';
 }
 
 function demandActionBody(){
@@ -1895,6 +1909,7 @@ function confirmLabel(){
   if(draft.action === "add_dependency") return "确认新增依赖";
   if(draft.action === "add_comment") return "确认发表评论";
   if(draft.action === "log_time") return "确认记录工时";
+  if(draft.action === "create_version") return "确认创建版本";
   return "确认创建";
 }
 
@@ -1909,6 +1924,7 @@ function renderDraft(){
     : draft.action === "add_dependency" ? addDependencyBody()
     : draft.action === "add_comment" ? addCommentBody()
     : draft.action === "log_time" ? logTimeBody()
+    : draft.action === "create_version" ? versionBody()
     : createTaskBody();
   var slot = els.draftSlot;
   slot.hidden = false;
@@ -1979,6 +1995,7 @@ function readDraftInputs(){
     }
   }
   var date = field("[data-ai-time-date]"); if(date) draft.timeDate = date.value;
+  var versionTarget = field("[data-ai-version-target]"); if(versionTarget) draft.targetDate = versionTarget.value;
   var mins = field("[data-ai-minutes]"); if(mins) draft.minutes = mins.value === "" ? null : Number(mins.value);
   var forUser = field("[data-ai-for-user]"); if(forUser){ draft.forUserId = forUser.value; draft.forUserName = forUser.value ? ownerLabel(draft.mentionOptions, forUser.value) : ""; }
   var timeNote = field("[data-ai-time-note]"); if(timeNote) draft.timeNote = timeNote.value;
@@ -2222,6 +2239,10 @@ function draftNeeds(){
     if(!draft.timeDate || isFutureDate(draft.timeDate)) need.push("不晚于今天的实际工作日期");
     if(validMinutes(draft.minutes) == null) need.push("1–1440 分钟的工时");
     if(draft.forUserName && !draft.forUserId) need.push("工时记录人");
+  } else if(draft.action === "create_version"){
+    if(!(draft.title || "").trim()) need.push("版本名称");
+    if(!draft.reqId) need.push("所属项目");
+    if(!draft.targetDate) need.push("目标发布日期");
   }
   return need;
 }
@@ -2236,6 +2257,7 @@ function readyHint(){
   if(draft.action === "add_dependency") return "确认后新增工作项依赖；服务端会复核目标、权限与依赖状态。";
   if(draft.action === "add_comment") return "确认后发表评论；仅提醒所选空间成员，不会自动解析或新增 @。";
   if(draft.action === "log_time") return "确认后补记实际工时；日期不能晚于今天，目标与记录人由服务端复核。";
+  if(draft.action === "create_version") return "确认后在所属项目新建计划中的版本，并写入版本操作记录；名称在同一项目内唯一。";
   if(draft.fromDemand) return "确认后在需求所在项目创建到「待处理」并关联该需求；已排期需求的版本会自动继承。";
   return "确认后创建到「待处理」列，并按所选负责人分配。";
 }
@@ -2332,6 +2354,10 @@ function confirmPayload(){
     p.minutes = validMinutes(draft.minutes);
     if(draft.forUserId) p.forUserId = draft.forUserId;
     if(draft.timeNote) p.timeNote = draft.timeNote;
+  } else if(draft.action === "create_version"){
+    p.reqId = draft.reqId;
+    p.title = String(draft.title || "").trim();
+    p.targetDate = draft.targetDate;
   }
   return p;
 }
@@ -2434,6 +2460,7 @@ function afterConfirm(action, res){
   if(res.href){
     var hrefLabel = res.href.indexOf("#/board") === 0 ? "打开工作项"
       : res.href.indexOf("#/demands") === 0 ? "查看需求"
+      : res.href.indexOf("#/version") === 0 ? "打开版本"
       : res.href.indexOf("#/gantt") === 0 ? "打开甘特图" : "查看结果";
     links.push({ label: hrefLabel, href: res.href });
   }
@@ -2446,7 +2473,8 @@ function afterConfirm(action, res){
   var successText = {
     create_task: "已创建工作项", create_demand: "需求已提交", demand_action: "需求已更新",
     move_task: "工作项已移动", update_task: "工作项已更新", update_demand: "需求已更新",
-    add_subtask: "子任务已新增", add_dependency: "依赖已新增", add_comment: "评论已发表", log_time: "工时已记录"
+    add_subtask: "子任务已新增", add_dependency: "依赖已新增", add_comment: "评论已发表", log_time: "工时已记录",
+    create_version: "版本已创建"
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);
@@ -2531,7 +2559,7 @@ function planTargetOptions(step, fld){
 
 function planNeedsProject(step){
   var d = step.draft;
-  return (step.action === "create_task" || step.action === "create_demand")
+  return (step.action === "create_task" || step.action === "create_demand" || step.action === "create_version")
     && !d.reqId && !d.fromDemand && !d.bindTask
     && typeof d.reqIdFromStep !== "number" && typeof d.demandIdFromStep !== "number";
 }
@@ -2644,6 +2672,10 @@ function stepNeeds(step){
     if(!d.timeDate || isFutureDate(d.timeDate)) need.push("不晚于今天的实际工作日期");
     if(validMinutes(d.minutes) == null) need.push("1–1440 分钟的工时");
     if(d.forUserName && !d.forUserId) need.push("工时记录人");
+  } else if(step.action === "create_version"){
+    if(!(d.title || "").trim()) need.push("版本名称");
+    if(!d.reqId && !projectFromStep) need.push("所属项目");
+    if(!d.targetDate) need.push("目标发布日期");
   }
   return need;
 }
@@ -2731,6 +2763,22 @@ function planFieldsHTML(step){
             planSelect(step, "bindTaskId", d.taskCandidates, "请选择工作项") + '</label>';
       }
     }
+  } else if(step.action === "create_version"){
+    html += '<label class="ai-field"><span>版本名称</span>' +
+        '<input type="text" maxlength="40" data-ai-plan-edit="title" data-ai-plan-index="' + idx + '"' +
+          ' value="' + esc(d.title) + '" placeholder="版本名称" /></label>';
+    if(step.projectSlot){
+      var vProjs = step.projectOptions || [];
+      html += vProjs.length
+        ? '<label class="ai-field"><span>所属项目</span>' + planSelect(step, "reqId", vProjs, "请选择项目") + '</label>'
+        : '<div class="ai-target"><div class="ai-target-meta">没有可写的项目，无法新建版本。</div></div>';
+    } else if(d.projectName){
+      html += '<div class="ai-target"><div class="ai-target-meta">所属项目</div>' +
+        '<div class="ai-target-title">' + esc(d.projectName) + '</div></div>';
+    }
+    html += '<label class="ai-field"><span>目标发布日期</span>' +
+        '<input type="date" data-ai-plan-edit="targetDate" data-ai-plan-index="' + idx + '"' +
+          ' value="' + esc(d.targetDate) + '" /></label>';
   } else if(step.action === "demand_action"){
     if(typeof d.demandIdFromStep !== "number"){
       if(!d.demandId){

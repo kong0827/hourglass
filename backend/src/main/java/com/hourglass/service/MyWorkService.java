@@ -147,6 +147,7 @@ public class MyWorkService {
         query.setDisplayName(displayName);
         query.setStatus(normalizeStatus(query.getStatus()));
         query.setViewerId(projectAccess.viewerScope(workspaceId, userId));
+        query.setTestWritable(projectAccess.writableTier(workspaceId, ProjectAccessService.ACCESS_TEST));
         query.setOffset(Math.max(0, query.getOffset()));
         query.setLimit(Math.max(1, Math.min(MAX_PAGE_SIZE, query.getLimit())));
 
@@ -225,7 +226,8 @@ public class MyWorkService {
             return true;
         }
         for (ProjectMember grant : projectAccess.grants(workspaceId)) {
-            if (userId.equals(grant.getUserId()) && ProjectAccessService.ACCESS_WRITE.equals(grant.getAccess())) {
+            if (userId.equals(grant.getUserId())
+                    && projectAccess.writableTier(workspaceId, grant.getAccess())) {
                 return true;
             }
         }
@@ -239,6 +241,7 @@ public class MyWorkService {
         q.setDisplayName(displayName);
         q.setView(view);
         q.setViewerId(projectAccess.viewerScope(workspaceId, userId));
+        q.setTestWritable(projectAccess.writableTier(workspaceId, ProjectAccessService.ACCESS_TEST));
         return q;
     }
 
@@ -256,6 +259,7 @@ public class MyWorkService {
         q.setOffset(src.getOffset());
         q.setLimit(src.getLimit());
         q.setViewerId(src.getViewerId());
+        q.setTestWritable(src.isTestWritable());
         q.setNameOnlyCount(src.isNameOnlyCount());
         return q;
     }

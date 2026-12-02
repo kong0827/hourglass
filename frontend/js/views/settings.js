@@ -956,13 +956,14 @@ function renderMemberRows(){
   }
   var accessHint = $("thAccessHint"), titleHint = $("thTitleHint");
   if(accessHint) accessHint.textContent = isManager ? "（点击调整）" : "（只读）";
-  if(titleHint) titleHint.textContent = isManager ? "（仅展示，不授权）" : "（只读）";
+  if(titleHint) titleHint.textContent = isManager ? "（仅展示）" : "（只读）";
   if(rt.currentWs.type === "shared"){
     var tools = $("memberTools");
     if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>' : "";
   }
   if(!rows.length){
     wsMemberList.innerHTML = '<div class="foot-note" style="padding:14px 12px">没有符合条件的成员。</div>';
+    if(memberAccessPop.userId) closeMemberAccessPop();
     syncMemberSelectionControls(rows);
     return;
   }
@@ -1014,11 +1015,14 @@ function renderMemberRows(){
     '</div>';
   }).join("");
   syncMemberSelectionControls(rows);
-  /* 行重建后浮层的锚点会失效，按 userId 重新找一次 */
+  /* 行重建后浮层的锚点会失效，按 userId 重新找一次并补回行标记 */
   if(memberAccessPop.userId){
     var anchor = wsMemberList.querySelector('[data-member-access="' + memberAccessPop.userId + '"]');
-    if(anchor){ memberAccessPop.anchor = anchor; positionMemberAccessPop(); }
-    else closeMemberAccessPop();
+    if(anchor){
+      memberAccessPop.anchor = anchor;
+      setAccessEditingRow(memberAccessPop.userId, true);
+      positionMemberAccessPop();
+    }else closeMemberAccessPop();
   }
 }
 /* 部门就地编辑：回车或失焦保存，Esc 取消；留空表示清除 */
@@ -1146,36 +1150,62 @@ function renderMemberAccessPop(){
       '<button class="btn sm primary" type="button" data-pop-save>保存</button></div>';
   updateMemberAccessPopStat(state);
   updateMemberAccessPopControls(state);
+  if(!el.hidden) positionMemberAccessPop();
 }
+/* 浮层贴视口右侧：按锚点行上下可用空间限高，避免盖住当前行；放不下时列表内部滚动 */
 function positionMemberAccessPop(){
   var state = memberAccessPop;
   var el = state && state.el, anchor = state && state.anchor;
   if(!el || !anchor || el.hidden) return;
+  var docEl = document.documentElement;
+  var vw = docEl.clientWidth || window.innerWidth || 1440;
+  var vh = docEl.clientHeight || window.innerHeight || 900;
+  var margin = 12, gap = 6, topLimit = 56;
+  var width = Math.min(340, vw - margin * 2);
+  el.style.width = width + "px";
+  el.style.maxHeight = "none";
   var r = anchor.getBoundingClientRect();
-  var width = Math.min(360, (window.innerWidth || document.documentElement.clientWidth || 1440) - 16), margin = 8;
-  var vw = window.innerWidth || document.documentElement.clientWidth || 1440;
-  var vh = window.innerHeight || document.documentElement.clientHeight || 900;
-  var left = Math.min(Math.max(margin, r.left - 120), Math.max(margin, vw - width - margin));
-  var top = r.bottom + 6;
-  var popH = el.offsetHeight || 320;
-  if(top + popH > vh - margin) top = Math.max(margin, r.top - popH - 6);
-  el.style.left = left + "px";
+  var natural = el.offsetHeight || 320;
+  var spaceBelow = vh - margin - (r.bottom + gap);
+  var spaceAbove = (r.top - gap) - topLimit;
+  var top, height;
+  if(natural <= spaceBelow){ top = r.bottom + gap; height = natural; }
+  else if(natural <= spaceAbove){ top = r.top - gap - natural; height = natural; }
+  else if(spaceBelow >= spaceAbove){ top = r.bottom + gap; height = spaceBelow; }
+  else { height = spaceAbove; top = r.top - gap - height; }
+  height = Math.max(180, Math.min(height, vh - topLimit - margin));
+  if(top + height > vh - margin) top = Math.max(topLimit, vh - margin - height);
+  if(top < topLimit) top = topLimit;
+  el.style.maxHeight = height + "px";
+  el.style.left = Math.max(margin, vw - width - margin) + "px";
   el.style.top = top + "px";
+}
+/* 浮层贴在右侧时用行底色标记正在编辑的成员行，保持指向明确 */
+function setAccessEditingRow(userId, on){
+  if(!wsMemberList || !userId) return;
+  var row = wsMemberList.querySelector('.member-row[data-mid="' + userId + '"]');
+  if(row) row.classList.toggle("is-access-editing", !!on);
 }
 function closeMemberAccessPop(){
   if(!memberAccessPop.userId && !memberAccessPop.el) return;
   if(memberAccessPop.el) memberAccessPop.el.hidden = true;
+  setAccessEditingRow(memberAccessPop.userId, false);
   memberAccessPop = { userId:"", el:memberAccessPop.el || null, anchor:null, wsId:"", projects:[], original:{}, draft:{}, busy:false, error:"" };
 }
 function confirmDiscardMemberAccess(state, onDiscard){
   if(!state || state.busy || !memberAccessPopDirty(state)){ if(onDiscard) onDiscard(); return; }
+  if(state.confirming) return;
+  state.confirming = true;
   UI.showConfirm({
     title:"放弃未保存的改动？",
     msg:"项目权限尚未保存，放弃后仍保持原来的分配。",
     okText:"放弃改动",
     cancelText:"继续编辑",
     danger:false
-  }).then(function(ok){ if(ok && memberAccessPop === state && onDiscard) onDiscard(); });
+  }).then(function(ok){
+    state.confirming = false;
+    if(ok && memberAccessPop === state && onDiscard) onDiscard();
+  });
 }
 function requestCloseMemberAccessPop(){
   var state = memberAccessPop;
@@ -1221,6 +1251,7 @@ function openMemberAccessPop(anchor, userId){
   };
   renderMemberAccessPop();
   el.hidden = false;
+  setAccessEditingRow(userId, true);
   positionMemberAccessPop();
 }
 function saveMemberAccessPop(){
@@ -1291,7 +1322,13 @@ document.addEventListener("keydown", function(e){
   }
 }, true);
 window.addEventListener("resize", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); });
-window.addEventListener("scroll", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); }, true);
+/* 浮层不跟随页面滚动：外层一滚就收起，浮层内部滚动（项目列表）除外；有草稿时先确认 */
+window.addEventListener("scroll", function(e){
+  if(!memberAccessPop.userId) return;
+  var el = memberAccessPop.el;
+  if(el && e.target && e.target.nodeType === 1 && el.contains(e.target)) return;
+  requestCloseMemberAccessPop();
+}, true);
 window.addEventListener("ds:settings-tab", function(e){ if(e.detail !== "members") requestCloseMemberAccessPop(); });
 /* ---------- 批量设置：勾选后一次改完，不再逐个开抽屉 ---------- */
 var memberBulkSheet = null;
@@ -2318,8 +2355,6 @@ $("set-access") && $("set-access").addEventListener("click", function(e){
 /* ---------- 档位能力矩阵（可参与 / 可测试各能做什么） ---------- */
 var accessCapData = null;
 var accessCapBusy = false;
-/* 可测试不得具备的写权限类能力：与后端校验口径一致，前端只读展示 */
-var CAP_TEST_FORBIDDEN = ["edit_workitem", "manage_project"];
 function canManageAccessPolicy(){
   var role = rt.currentWs && rt.currentWs.myRole;
   return role === "owner" || role === "admin";
@@ -2375,7 +2410,6 @@ function renderAccessCapCfg(){
     var wChecked = write.indexOf(opt.value) >= 0;
     var tChecked = test.indexOf(opt.value) >= 0;
     var wLocked = opt.value === "edit_workitem";
-    var tLocked = CAP_TEST_FORBIDDEN.indexOf(opt.value) >= 0;
     return '<tr data-cap-row="' + esc(opt.value) + '">' +
       '<td><span class="access-cap-name">' + esc(opt.label) + '</span>' +
         '<span class="access-cap-desc">' + esc(opt.description || "") + '</span></td>' +
@@ -2383,8 +2417,7 @@ function renderAccessCapCfg(){
         (wChecked ? " checked" : "") + (wLocked || !canManage ? " disabled" : "") +
         (wLocked ? ' aria-label="可参与必选"' : '') + ' /></td>' +
       '<td class="access-cap-col"><input type="checkbox" data-cap-tier="test"' +
-        (tChecked ? " checked" : "") + (tLocked || !canManage ? " disabled" : "") +
-        (tLocked ? ' aria-label="可测试不支持该能力"' : '') + ' /></td>' +
+        (tChecked ? " checked" : "") + (!canManage ? " disabled" : "") + ' /></td>' +
     '</tr>';
   }).join("");
   box.innerHTML = '<table class="manager-tbl access-cap-table"><thead><tr>' +

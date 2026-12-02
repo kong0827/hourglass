@@ -22,8 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>只配置 write / test 两档；read 恒为「仅查看」，none 恒为「无能力」。
  * 未配置或配置损坏时一律回落到内置默认，默认值与改造前代码口径完全一致。
- * 规则：可参与必须保留「编辑工作项」，可测试不允许「编辑工作项 / 维护项目资料」，
- * 避免通过配置把测试专岗放大成项目写权限。</p>
+ * 规则：可参与必须保留「编辑工作项」；可测试可勾选全部能力，
+ * 是否具备写权限类操作只看对应能力，不再按档位名额外限制。</p>
  */
 @Service
 public class AccessPolicyService {
@@ -210,10 +210,6 @@ public class AccessPolicyService {
         if (ProjectAccessService.ACCESS_WRITE.equals(tier) && !picked.contains(CAP_EDIT_WORKITEM)) {
             throw AppException.badRequest("「可参与」必须保留「编辑工作项」");
         }
-        if (ProjectAccessService.ACCESS_TEST.equals(tier)
-                && (picked.contains(CAP_EDIT_WORKITEM) || picked.contains(CAP_MANAGE_PROJECT))) {
-            throw AppException.badRequest("「可测试」不能包含「编辑工作项」或「维护项目资料」；需要这些能力请授予「可参与」");
-        }
         List<String> ordered = new ArrayList<String>();
         for (String cap : CAP_ORDER) {
             if (picked.contains(cap)) {
@@ -232,12 +228,10 @@ public class AccessPolicyService {
             Map<String, Object> obj = json.readValue(raw, Map.class);
             List<String> write = parseCaps(obj.get(ProjectAccessService.ACCESS_WRITE));
             List<String> test = parseCaps(obj.get(ProjectAccessService.ACCESS_TEST));
-            /* 存量/手写数据兜底：可参与必须可编辑；可测试剔除写权限类能力 */
+            /* 存量/手写数据兜底：可参与必须可编辑 */
             if (!write.contains(CAP_EDIT_WORKITEM)) {
                 write.add(0, CAP_EDIT_WORKITEM);
             }
-            test.remove(CAP_EDIT_WORKITEM);
-            test.remove(CAP_MANAGE_PROJECT);
             Map<String, List<String>> out = new LinkedHashMap<String, List<String>>();
             out.put(ProjectAccessService.ACCESS_WRITE, unmodifiable(write));
             out.put(ProjectAccessService.ACCESS_TEST, unmodifiable(test));

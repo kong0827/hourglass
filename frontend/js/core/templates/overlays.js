@@ -329,12 +329,13 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
             <div class="reqdoc-dlg-form">
               <div id="reqDocNotifyScopes" class="cs-vis" role="radiogroup" aria-label="通知范围"></div>
               <div class="reqdoc-dlg-field" id="reqDocNotifyWhoField" hidden>
-                <span>通知成员</span>
+                <span>选择成员</span>
                 <div id="reqDocNotifyWho" class="cs-who"></div>
               </div>
               <label class="reqdoc-dlg-field">
                 <span>附言（选填）</span>
                 <input id="reqDocNotifyNote" type="text" maxlength="100" placeholder="例如：接口字段有调整，请前端确认" />
+                <div class="reqdoc-dlg-count"><span class="counter" id="reqDocNotifyNoteCount">0/100</span></div>
               </label>
               <p class="reqdoc-dlg-hint" id="reqDocNotifyHint">同一成员 30 分钟内只会收到一次该文档的通知。</p>
             </div>

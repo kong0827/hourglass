@@ -139,7 +139,7 @@ CREATE TABLE `app_user` (
   `ai_base_url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'API 基址（不含 /chat/completions）',
   `ai_model` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '模型名，如 deepseek-chat',
   `ai_api_key` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'API Key（AES-GCM 加密，v1: 前缀）',
-  `ai_enabled` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否启用个人 AI（关闭时不发任何请求）',
+  `ai_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用个人 AI（关闭时不发任何请求）',
   `ai_prefer` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'AI 来源偏好：NULL/auto=团队优先，personal=只用个人 Key',
   `last_workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '上次使用的空间',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
