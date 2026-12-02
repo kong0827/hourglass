@@ -77,7 +77,7 @@ class AiAgentRetentionServiceTest {
                                                    int days, int batch) {
         AiAgentRetentionService service = new AiAgentRetentionService(store);
         set(service, "enabled", enabled);
-        set(service, "retentionDays", days);
+        set(service, "retentionDaysDefault", days);
         set(service, "batchSize", batch);
         return service;
     }

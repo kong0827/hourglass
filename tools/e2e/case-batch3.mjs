@@ -258,13 +258,14 @@ try{
       { status: ${JSON.stringify(status)}, environment: ${JSON.stringify(env)}, note: "批次3 " + ${JSON.stringify(status)} });
     return r && r.id;
   })()`);
-  assert(!!(await postRun("failed", "Chrome 120 / macOS 14")), "记录首轮失败执行");
+  const failedRunId = await postRun("failed", "Chrome 120 / macOS 14");
+  assert(!!failedRunId, "记录首轮失败执行");
   let cv = await getCase(seed.reqId, seed.caseId);
   assert(cv && cv.latestStatus === "failed" && !cv.latestBugResolved, "失败后：latestStatus=failed 且无关联缺陷（不待复测）");
   const bugId = await evaluate(`(async () => {
     const { API } = await import("./js/core/api.js");
     const t = await API.post("/api/test-cases/" + encodeURIComponent(window.__e2e.caseId) + "/defect",
-      { severity: "major", environment: "Chrome 120 / macOS 14", note: "批次3 回归缺陷", carryEvidence: true });
+      { runId: ${JSON.stringify(failedRunId)}, severity: "major", environment: "Chrome 120 / macOS 14", note: "批次3 回归缺陷", carryEvidence: true });
     window.__e2e.bugId = t && t.id; return t && t.id;
   })()`);
   assert(!!bugId, "转缺陷生成工作项并回链");

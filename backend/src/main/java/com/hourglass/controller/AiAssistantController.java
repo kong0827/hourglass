@@ -22,10 +22,10 @@ import com.hourglass.entity.AiAgentTrigger;
 import com.hourglass.service.AiAgentGovernanceService;
 import com.hourglass.service.AiAgentTriggerService;
 import com.hourglass.service.AiAssistantService;
+import com.hourglass.service.AiRuntimeSettings;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.AuditService;
 import com.hourglass.service.WorkspaceService;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -58,9 +58,6 @@ import java.util.function.Consumer;
 public class AiAssistantController {
 
     private static final DateTimeFormatter STATS_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    /** 流式回答的 SseEmitter 超时；与 app.ai.read-timeout-ms 一起调，且不要超过 nginx 的读超时 */
-    @Value("${app.ai.stream-timeout-ms:200000}")
-    private long streamTimeoutMs = 200000L;
     /** 流式回答单独两条线程：与 AiClient 的 2 个并发槽对齐，不占 Tomcat 请求线程 */
     private static final ExecutorService STREAM_POOL = Executors.newFixedThreadPool(2, new ThreadFactory() {
         @Override
@@ -77,16 +74,20 @@ public class AiAssistantController {
     private final AiUsageService usageService;
     private final AiAgentGovernanceService governance;
     private final AiAgentTriggerService triggers;
+    /** 流式回答的 SseEmitter 超时由「设置 → 团队 AI」控制，且不要超过 nginx 的读超时 */
+    private final AiRuntimeSettings runtime;
 
     public AiAssistantController(AiAssistantService assistantService, WorkspaceService workspaceService,
                                  AuditService audit, AiUsageService usageService,
-                                 AiAgentGovernanceService governance, AiAgentTriggerService triggers) {
+                                 AiAgentGovernanceService governance, AiAgentTriggerService triggers,
+                                 AiRuntimeSettings runtime) {
         this.assistantService = assistantService;
         this.workspaceService = workspaceService;
         this.audit = audit;
         this.usageService = usageService;
         this.governance = governance;
         this.triggers = triggers;
+        this.runtime = runtime;
     }
 
     @GetMapping("/api/ai/assistant/bootstrap")
@@ -119,7 +120,7 @@ public class AiAssistantController {
         /* 让 nginx 不缓冲：否则 token 会攒到结束才一次性到达 */
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache, no-transform");
-        final SseEmitter emitter = new SseEmitter(streamTimeoutMs);
+        final SseEmitter emitter = new SseEmitter((long) runtime.streamTimeoutMs());
         final long[] lastSentAt = { 0L };
         final String[] lastText = { "" };
         STREAM_POOL.execute(new Runnable() {
@@ -294,7 +295,7 @@ public class AiAssistantController {
         req.setRequestId(id);
         response.setHeader("X-Accel-Buffering", "no");
         response.setHeader("Cache-Control", "no-cache, no-transform");
-        final SseEmitter emitter = new SseEmitter(streamTimeoutMs);
+        final SseEmitter emitter = new SseEmitter((long) runtime.streamTimeoutMs());
         STREAM_POOL.execute(() -> {
             try {
                 emitter.send(SseEmitter.event().name("open").data("ok"));

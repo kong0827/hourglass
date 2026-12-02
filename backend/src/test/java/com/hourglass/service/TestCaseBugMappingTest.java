@@ -15,10 +15,13 @@ import static org.junit.jupiter.api.Assertions.*;
 class TestCaseBugMappingTest {
 
     private Configuration configuration() throws Exception {
+        return configuration("mapper/TestCaseMapper.xml");
+    }
+
+    private Configuration configuration(String file) throws Exception {
         Configuration cfg = new Configuration();
         cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
         cfg.getTypeAliasRegistry().registerAliases("com.hourglass.dto");
-        String file = "mapper/TestCaseMapper.xml";
         try (InputStream input = getClass().getClassLoader().getResourceAsStream(file)) {
             assertNotNull(input);
             new XMLMapperBuilder(input, cfg, file, cfg.getSqlFragments()).parse();
@@ -62,6 +65,28 @@ class TestCaseBugMappingTest {
     }
 
     @Test
+    void caseViewsExposeLatestRunDefectId() throws Exception {
+        Configuration cfg = configuration();
+        CaseQuery q = new CaseQuery();
+        q.setWorkspaceId("W");
+        q.setReqId("R");
+        q.setLimit(20);
+        q.setOffset(0);
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("q", q);
+        params.put("workspaceId", "W");
+        params.put("reqId", "R");
+        params.put("ids", new String[]{"C"});
+        for (String statement : new String[]{"selectViewByReq", "selectViewByQuery", "selectViewByIds"}) {
+            String sql = compact(cfg.getMappedStatement("com.hourglass.mapper.TestCaseMapper." + statement)
+                    .getBoundSql(params).getSql());
+            assertTrue(sql.contains("AS latest_run_bug_task_id"), statement + "：下发最近一轮执行自身的缺陷");
+            assertTrue(sql.contains("r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1"),
+                    statement + "：按最近执行轮次取值");
+        }
+    }
+
+    @Test
     void planDefectCountUsesCurrentPlanCasesAndLiveBugsOnly() throws Exception {
         Configuration cfg = new Configuration();
         cfg.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
@@ -83,6 +108,26 @@ class TestCaseBugMappingTest {
                     statement + "：已移出计划的用例不再计入");
             assertTrue(sql.contains("bt.deleted_at IS NULL"), statement + "：回收站中的缺陷不计");
         }
+    }
+
+    @Test
+    void planCaseRowsExposeLatestPlanRunContext() throws Exception {
+        Configuration cfg = configuration("mapper/TestPlanCaseMapper.xml");
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("planId", "P");
+        params.put("limit", 30);
+        params.put("offset", 0);
+        String sql = compact(cfg.getMappedStatement("com.hourglass.mapper.TestPlanCaseMapper.selectViewByPlan")
+                .getBoundSql(params).getSql());
+
+        assertTrue(sql.contains("pr.id AS plan_run_id"));
+        assertTrue(sql.contains("r.plan_id = pc.plan_id AND r.case_id = pc.case_id"));
+        assertTrue(sql.contains("ORDER BY r.created_at DESC, r.id DESC LIMIT 1"));
+        assertTrue(sql.contains("a.target_kind = 'case_run'"));
+        assertTrue(sql.contains("AS plan_run_evidence_count"));
+        assertTrue(sql.contains("pr.bug_task_id AS plan_run_bug_task_id"));
+        assertTrue(sql.contains("bt.board_column AS plan_run_bug_task_status"));
+        assertTrue(sql.contains("bt.workspace_id = c.workspace_id"));
     }
 
     @Test

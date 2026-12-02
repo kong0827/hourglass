@@ -3,6 +3,7 @@ package com.hourglass.wecom;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AiCrypto;
 import com.hourglass.common.AppException;
+import com.hourglass.config.OutboundTemplates;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComGroupRobot;
 import com.hourglass.entity.WeComUserBind;
@@ -44,12 +45,14 @@ class WeComGroupRobotServiceTest {
     private final RestTemplate rest = mock(RestTemplate.class);
     private final ObjectMapper json = new ObjectMapper();
     private final AiCrypto crypto = new AiCrypto("unit-test-key");
+    private final OutboundTemplates templates = mock(OutboundTemplates.class);
     private final WeComGroupRobotService service = new WeComGroupRobotService(mapper, corpMapper,
-            corpService, bindMapper, crypto, props, rest, json);
+            corpService, bindMapper, crypto, props, templates, json);
 
     @BeforeEach
     void setUp() {
         when(props.getApiBaseUrl()).thenReturn("https://qyapi.weixin.qq.com");
+        when(templates.webhook()).thenReturn(rest);
     }
 
     @Test

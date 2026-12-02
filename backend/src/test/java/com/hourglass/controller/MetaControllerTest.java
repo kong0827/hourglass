@@ -19,8 +19,8 @@ class MetaControllerTest {
         ReflectionTestUtils.setField(controller, "uploadMaxFiles", 7);
         ReflectionTestUtils.setField(controller, "uploadCommentMaxFiles", 2);
         ReflectionTestUtils.setField(controller, "uploadAllowedExt", " .TXT , Pdf,txt ");
-        ReflectionTestUtils.setField(controller, "trashRetainDays", 9);
-        ReflectionTestUtils.setField(controller, "shareDefaultDays", 14);
+        ReflectionTestUtils.setField(controller, "trashRetainDaysDefault", 9);
+        ReflectionTestUtils.setField(controller, "shareDefaultDaysDefault", 14);
 
         Map<String, Object> data = controller.meta().getData();
         Map<String, Object> upload = (Map<String, Object>) data.get("upload");
@@ -36,7 +36,7 @@ class MetaControllerTest {
     @SuppressWarnings("unchecked")
     void shareDaysOutsideRangeAreClamped() {
         MetaController controller = new MetaController();
-        ReflectionTestUtils.setField(controller, "shareDefaultDays", 0);
+        ReflectionTestUtils.setField(controller, "shareDefaultDaysDefault", 0);
 
         assertEquals(1, ((Map<String, Object>) controller.meta().getData().get("share")).get("defaultDays"));
     }

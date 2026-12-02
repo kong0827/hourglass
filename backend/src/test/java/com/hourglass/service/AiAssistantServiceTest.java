@@ -234,13 +234,13 @@ class AiAssistantServiceTest {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"缺陷随看板列流转\"}"));
 
         service.chat(USER, WS, WS_NAME, request("缺陷和任务的状态有什么区别？"));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
         assertTrue(prompt.getValue().contains("手册节选"), "流程类问题要带上手册原文");
         assertTrue(prompt.getValue().contains("9.2 缺陷"), "应命中手册「9.2 缺陷」");
         assertTrue(prompt.getValue().contains("回归"), "摘录要覆盖回归状态口径");
@@ -257,7 +257,7 @@ class AiAssistantServiceTest {
         allow("P2", true, false);
         allow("P3", false, false);
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply("{\"intent\":\"create_task\",\"answer\":\"整理好了\","
                         + "\"links\":[{\"href\":\"#/board\"},{\"href\":\"javascript:alert(1)\"}],"
                         + "\"draft\":{\"title\":\"修复登录页\",\"itemType\":\"task\",\"reqId\":\"P2\","
@@ -266,7 +266,7 @@ class AiAssistantServiceTest {
         AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("帮我建一个周五截止的登录页任务"));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
         assertTrue(prompt.getValue().contains("可写甲"));
         assertFalse(prompt.getValue().contains("隐藏项目"), "隐藏项目不能进入提示词");
         assertTrue(prompt.getValue().contains("只读项目"), "可见只读项目可以作为上下文，但不能被选");
@@ -288,7 +288,7 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply("{\"intent\":\"create_task\",\"answer\":\"整理好了\","
                         + "\"draft\":{\"title\":\"登录页改版上线\",\"description\":\"完成改版并上线\","
                         + "\"itemType\":\"task\",\"reqId\":\"P1\",\"priority\":\"P1\",\"dueDate\":\"2026-11-13\"}}"));
@@ -913,7 +913,7 @@ class AiAssistantServiceTest {
         AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页那条需求通过"));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
         assertFalse(prompt.getValue().contains("SECRET"), "需求标题只在服务端解析，不能进提示词");
         assertTrue(prompt.getValue().contains("用户：把登录页那条需求通过"), "用户本轮消息必须标成用户发言");
 
@@ -1015,7 +1015,7 @@ class AiAssistantServiceTest {
 
         service.chat(USER, WS, WS_NAME, request("需求「明细支持导出Excel」调期，原因：依赖接口延期"));
 
-        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -1347,7 +1347,7 @@ class AiAssistantServiceTest {
         assertNotNull(res.getUiAction());
         assertEquals("DOC1", res.getUiAction().getParams().get("docId"));
         assertEquals("生成测试用例", res.getUiAction().getLabel());
-        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -1367,7 +1367,7 @@ class AiAssistantServiceTest {
         assertEquals("answer", res.getIntent());
         assertNull(res.getUiAction());
         assertTrue(res.getAnswer().contains("今日 AI 次数已用完"));
-        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -1668,7 +1668,7 @@ class AiAssistantServiceTest {
                 + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
                 + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"done\"}}]}}";
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply(original), reply(revised));
         AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务再移到进行中"));
         Task created = task("K7", WS, "backlog");
@@ -1695,7 +1695,7 @@ class AiAssistantServiceTest {
         verify(taskWorkflow, org.mockito.Mockito.times(2)).move(eq(USER), eq(WS), eq("K7"), any(TaskMoveRequest.class));
         assertEquals(409, assertThrows(AppException.class,
                 () -> service.revisePlan(USER, WS, chat.getRequestId(), "再改一次")).getCode());
-        verify(client, org.mockito.Mockito.times(2)).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client, org.mockito.Mockito.times(2)).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -2317,7 +2317,7 @@ class AiAssistantServiceTest {
 
     private void modelSays(String json) {
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean())).thenReturn(reply(json));
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any())).thenReturn(reply(json));
     }
 
     private void searchReturns(Demand... items) {
@@ -2369,9 +2369,9 @@ class AiAssistantServiceTest {
         allow("P1", true, true);
         when(configService.resolve(USER, WS)).thenReturn(config());
         final List<String> partials = new ArrayList<String>();
-        when(client.chatStream(any(AiConfig.class), anyString(), anyString(), any(Consumer.class)))
+        when(client.chatStream(any(AiConfig.class), anyString(), anyString(), any(), any(Consumer.class)))
                 .thenAnswer(invocation -> {
-                    Consumer<String> consumer = invocation.getArgument(3);
+                    Consumer<String> consumer = invocation.getArgument(4);
                     consumer.accept("{\"intent\":\"answer\",\"answer\":\"正在整理");
                     throw new AppException(502, "客户端已断开");
                 });
@@ -2385,7 +2385,7 @@ class AiAssistantServiceTest {
                 }));
 
         assertEquals(Arrays.asList("正在整理"), partials);
-        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test
@@ -2394,9 +2394,9 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chatStream(any(AiConfig.class), anyString(), anyString(), any(Consumer.class)))
+        when(client.chatStream(any(AiConfig.class), anyString(), anyString(), any(), any(Consumer.class)))
                 .thenThrow(new AppException(400, "stream 不被支持"));
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"整段回答\"}"));
 
         AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
@@ -2408,14 +2408,14 @@ class AiAssistantServiceTest {
                 });
 
         assertEquals("整段回答", res.getAnswer());
-        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     private String createDraft() {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         when(configService.resolve(USER, WS)).thenReturn(config());
-        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
                 .thenReturn(reply("{\"intent\":\"create_task\",\"answer\":\"整理好了\","
                         + "\"draft\":{\"title\":\"登录页改版上线\",\"itemType\":\"task\",\"reqId\":\"P1\"}}"));
         AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我建一个登录页改版任务"));

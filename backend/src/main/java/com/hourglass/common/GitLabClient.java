@@ -1,7 +1,7 @@
 package com.hourglass.common;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import org.springframework.beans.factory.annotation.Qualifier;
+import com.hourglass.config.OutboundTemplates;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
@@ -10,7 +10,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -37,12 +36,12 @@ public class GitLabClient {
     /** 防御异常响应：单类资源最多翻 100 页（1 万条） */
     private static final int MAX_PAGES = 100;
 
-    private final RestTemplate restTemplate;
+    private final OutboundTemplates templates;
     private final boolean allowPrivate;
 
-    public GitLabClient(@Qualifier("gitRestTemplate") RestTemplate gitRestTemplate,
+    public GitLabClient(OutboundTemplates templates,
                         @Value("${app.git.allow-private:false}") boolean allowPrivate) {
-        this.restTemplate = gitRestTemplate;
+        this.templates = templates;
         this.allowPrivate = allowPrivate;
     }
 
@@ -113,7 +112,7 @@ public class GitLabClient {
                     + "per_page=" + PER_PAGE + "&page=" + page);
             ResponseEntity<List<T>> resp;
             try {
-                resp = restTemplate.exchange(uri, HttpMethod.GET, new HttpEntity<Void>(headers(token)), type);
+                resp = templates.git().exchange(uri, HttpMethod.GET, new HttpEntity<Void>(headers(token)), type);
             } catch (RestClientResponseException ex) {
                 log.warn("GitLab 请求失败：project={} path={} status={} 耗时={}ms",
                         projectRef, Texts.cut(path, 40), ex.getRawStatusCode(), System.currentTimeMillis() - startedAt);

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>需求池 · 新建需求 AI 起草 390</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--tbl-head:#F9FAFB;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-hover:#1D4ED8;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-fg:#067647;--success-border:#A6F4C5;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-fg:#B54708;--warning-border:#FEDF89;
+  --danger:#F04438;--danger-soft:#FEF3F2;--danger-fg:#B42318;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{width:390px;height:844px;overflow:hidden;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.app{position:relative;height:100%;display:flex;flex-direction:column;background:var(--surface)}
+/* top */
+.top{flex:0 0 auto;padding:10px 12px 10px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:8px;background:var(--surface)}
+.top .back{width:32px;height:32px;margin-left:-4px;border:0;background:transparent;color:var(--text-2);display:grid;place-items:center;border-radius:8px;flex:none}
+.top h1{font-size:15px;font-weight:650;line-height:1.4;margin:0;letter-spacing:-.01em}
+.top .sub{display:flex;align-items:center;gap:5px;margin-top:2px;font-size:10px;color:var(--text-3)}
+.top .acts{margin-left:auto;display:flex;align-items:center;gap:2px}
+.top .ai-open{height:26px;padding:0 7px;border:1px solid var(--primary-border);border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font:inherit;font-size:10px;font-weight:600;display:inline-flex;align-items:center;gap:3px}
+.top .ai-open svg{width:10px;height:10px}
+.top .sub .tag{height:16px;display:inline-flex;align-items:center;padding:0 5px;border-radius:var(--pill);background:var(--surface-sunken);border:1px solid var(--border);font-size:9px;color:var(--text-2);font-weight:500}
+.top .x{width:32px;height:32px;border:0;background:transparent;color:var(--text-3);font-size:16px;line-height:1;border-radius:8px;flex:none}
+/* body */
+.body{flex:1;min-height:0;overflow:hidden;padding:10px 14px 0}
+/* AI strip */
+.ai-strip{display:flex;align-items:center;gap:6px;height:34px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);margin-bottom:11px;font-size:9.5px;line-height:1.4;color:var(--text-3)}
+.ai-strip b{color:var(--text-2);font-weight:600}
+.ai-strip .ico{width:17px;height:17px;flex:0 0 17px;border-radius:5px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center}
+.ai-strip .ico svg{width:9px;height:9px}
+.ai-strip .acts{margin-left:auto;display:flex;gap:8px;white-space:nowrap;color:var(--primary-fg);font-weight:600}
+.ai-strip .acts .mute{color:var(--text-3);font-weight:400}
+/* sections */
+.sec{margin-bottom:11px}
+.sec-h{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+.sec-h .num{font:600 9.5px/1 ui-monospace,Menlo,monospace;color:var(--text-3);background:var(--surface-sunken);border-radius:5px;padding:4px 5px;letter-spacing:.03em}
+.sec-h h3{font-size:12px;line-height:1.5;font-weight:650;margin:0}
+.sec-h .meta2{margin-left:auto;font-size:10px;color:var(--text-3)}
+.field{margin-bottom:9px}
+.field:last-child{margin-bottom:0}
+.lbl{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.lbl label{font-size:11.5px;line-height:1.5;font-weight:600;color:var(--text-2)}
+.req{color:var(--danger);font-weight:600;margin-left:1px}
+.opt{font-size:10px;color:var(--text-3);font-weight:400}
+.count{margin-left:auto;font-size:10px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.inp{width:100%;height:40px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:0 10px;font:inherit;font-size:12px;color:var(--text);outline:none}
+.inp.title{height:44px;font-size:13px;font-weight:500}
+.select{height:40px;display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:var(--r-sm);padding:0 10px;background:var(--surface)}
+.select .pdot{width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.select .pname{font-size:12px;font-weight:500}
+.select .pbadge{height:17px;display:inline-flex;align-items:center;padding:0 5px;border-radius:4px;background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg);font-size:9px;font-weight:600}
+.select .caret{margin-left:auto;color:var(--text-3);font-size:11px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.selbox{height:36px;display:flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:var(--r-sm);padding:0 9px;background:var(--surface);font-size:11px;color:var(--text-2)}
+.selbox .caret{margin-left:auto;color:var(--text-3);font-size:10px}
+.pswrap{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;height:36px}
+.pswrap span{width:38px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:11px;font-weight:600;color:var(--text-3)}
+.pswrap span.on{background:var(--surface);color:var(--warning-fg);box-shadow:var(--shadow-sm)}
+.editor{border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface)}
+.ed-tool{height:26px;display:flex;align-items:center;gap:10px;padding:0 9px;background:var(--tbl-head);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10px}
+.ed-tool b{font-size:10.5px;color:var(--text-2);font-weight:700}
+.ed-tool .sp{color:var(--border-strong)}
+.ed-body{height:54px;padding:7px 9px;font-size:11.5px;line-height:1.6;color:var(--text)}
+.ed-foot{display:flex;justify-content:space-between;padding:0 9px 6px;font-size:9.5px;color:var(--text-3)}
+.ta{display:block;width:100%;height:68px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:7px 9px;font:inherit;font-size:11.5px;line-height:1.55;color:var(--text);resize:none;outline:none}
+.help{font-size:10px;line-height:1.5;color:var(--text-3);margin-top:4px}
+.ai-tag{display:inline-flex;align-items:center;height:16px;padding:0 4px;border-radius:4px;background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-size:8.5px;font-weight:600}
+.ai-tag svg{width:8px;height:8px;margin-right:2px}
+.regen{font-size:9.5px;color:var(--text-3);text-decoration:underline;text-underline-offset:2px}
+.hint-ai{display:block;margin-top:5px;padding:5px 8px;border:1px solid var(--warning-border);border-radius:6px;background:var(--warning-soft);font-size:10px;line-height:1.5;color:var(--warning-fg)}
+.hint-ai b{font-weight:600}
+.hint-ai .acts{display:flex;gap:10px;margin-top:2px}
+.hint-ai .link{color:var(--primary-fg);font-weight:600}
+.hint-ai .link.mute{color:var(--text-3);font-weight:400}
+.suggest{display:flex;align-items:flex-start;gap:5px;margin-top:5px;font-size:10px;line-height:1.5;color:var(--text-3)}
+.suggest .badge{flex:0 0 auto;height:16px;display:inline-flex;align-items:center;padding:0 4px;border-radius:4px;background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-size:8.5px;font-weight:600}
+.btn{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+/* footer */
+.foot{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding:8px 14px 12px;box-shadow:0 -6px 16px -6px rgba(16,24,40,.1)}
+.foot .note{font-size:9.5px;line-height:1.45;color:var(--text-3);margin:0 0 7px}
+.foot .note b{color:var(--text-2);font-weight:600}
+.foot .acts{display:flex;gap:8px}
+.foot .btn{height:42px;border-radius:9px;font-size:13px;outline:none}
+.foot .btn.ghost{flex:0 0 88px;border-color:var(--border);background:var(--surface);color:var(--text-2)}
+.foot .btn.primary{flex:1;font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <button class="back" aria-label="返回"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4l-6 6 6 6"/></svg></button>
+    <div>
+      <h1>新建需求</h1>
+      <div class="sub"><span class="tag">待评审</span>提交后进入待评审</div>
+    </div>
+    <div class="acts">
+      <button class="ai-open" aria-label="AI 起草"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 9.6 6.6 13.5 8 9.6 9.4 8 13.5 6.4 9.4 2.5 8 6.4 6.6Z"/></svg>AI 起草</button>
+      <button class="x" aria-label="关闭">✕</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="ai-strip">
+      <span class="ico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 9.6 6.6 13.5 8 9.6 9.4 8 13.5 6.4 9.4 2.5 8 6.4 6.6Z"/></svg></span>
+      <span><b>AI 已起草 8 个字段</b> · 建议 1 · 相似 1</span>
+      <span class="acts"><span>查看</span><span class="mute">撤销</span></span>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><span class="num">01</span><h3>这条需求要解决什么</h3><span class="meta2">必填 · 项目与标题</span></div>
+      <div class="field">
+        <div class="lbl"><label>所属项目 <span class="req">*</span></label></div>
+        <div class="select"><span class="pdot"></span><span class="pname">权限与安全</span><span class="pbadge">可写</span><span class="caret">⌄</span></div>
+      </div>
+      <div class="field">
+        <div class="lbl"><label>需求标题 <span class="req">*</span></label><span class="count">13 / 80</span></div>
+        <input class="inp title" type="text" value="缺陷关闭权限支持按项目覆盖">
+      </div>
+      <div class="field">
+        <div class="lbl"><label>需求描述</label><span class="count">51 / 2000</span></div>
+        <div class="editor">
+          <div class="ed-tool"><b>B</b><i>I</i><u>U</u><span class="sp">|</span><span>列表</span><span>链接</span><span>图片</span></div>
+          <div class="ed-body">缺陷关闭目前只能按空间配置。华南客户希望只对「华南制造」项目放开，不影响其他项目，并写清哪些角色能关。</div>
+          <div class="ed-foot"><span></span><span>51 / 2000</span></div>
+        </div>
+      </div>
+      <div class="field">
+        <div class="lbl"><label>验收标准</label><span class="count">72 / 2000</span></div>
+        <textarea class="ta">1. 项目设置可开启覆盖，并显示当前继承来源；
+2. 覆盖只影响该项目，其他项目仍按空间设置；
+3. 无权限成员看到只读原因，不出现可操作按钮。</textarea>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><span class="num">02</span><h3>怎么归类</h3><span class="meta2">选填</span></div>
+      <div class="grid2">
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>需求来源</label></div>
+          <input class="inp" type="text" value="客户反馈 · 华南" style="height:36px;font-size:11px">
+        </div>
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>业务提出日期</label></div>
+          <input class="inp" type="text" value="2026-11-28" style="height:36px;font-size:11px">
+        </div>
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>需求类型</label></div>
+          <div class="selbox"><span>体验优化</span><span class="caret">⌄</span></div>
+        </div>
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>分类</label></div>
+          <div class="selbox"><span>权限与安全</span><span class="caret">⌄</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sec-h"><span class="num">03</span><h3>多急、什么时候要</h3><span class="meta2">选填</span></div>
+      <div class="grid2">
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>优先级</label></div>
+          <div class="pswrap"><span>P0</span><span class="on">P1</span><span>P2</span><span>P3</span></div>
+        </div>
+        <div class="field" style="margin:0">
+          <div class="lbl"><label>期望交付日期</label></div>
+          <input class="inp" type="text" placeholder="选择日期" style="height:36px">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <p class="note"><b>AI 只填草稿，提交前由你确认。</b>提交后进入待评审；体检只提示不拦截。</p>
+    <div class="acts">
+      <button class="btn ghost">取消</button>
+      <button class="btn primary">提交评审</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

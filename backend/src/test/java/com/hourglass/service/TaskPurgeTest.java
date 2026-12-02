@@ -148,7 +148,7 @@ class TaskPurgeTest {
 
     @Test
     void scheduledPurgeUsesConfiguredRetentionDays() {
-        ReflectionTestUtils.setField(service, "keepDays", 7);
+        ReflectionTestUtils.setField(service, "keepDaysDefault", 7);
 
         service.scheduledPurge();
 

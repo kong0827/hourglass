@@ -39,6 +39,13 @@ class AiCapabilityRegistryTest {
         assertNotNull(AiCapabilityRegistry.find("reqdoc.testcases"));
         assertEquals("/api/ai/testcases/apply",
                 AiCapabilityRegistry.find("reqdoc.testcases").getApplyEndpoint());
+        AiCapability formDraft = AiCapabilityRegistry.find("field.form_draft");
+        assertEquals("/api/ai/drafts/form", formDraft.getGenerateEndpoint());
+        assertEquals("draft:form", formDraft.getUsageIntent());
+        assertTrue(formDraft.isRequiresWrite());
+        assertTrue(formDraft.isRequiresProject());
+        assertTrue(formDraft.getContexts().contains("demand.form"));
+        assertTrue(formDraft.getContexts().contains("task.drawer"));
     }
 
     @Test

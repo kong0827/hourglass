@@ -23,7 +23,7 @@ public class DemandSaveRequest {
     @Size(max = 80, message = "需求标题不能超过 80 字")
     private String title;
 
-    @Size(max = 2000, message = "需求描述不能超过 2000 字")
+    @Size(max = 200000, message = "需求描述过长")
     private String description;
 
     /** 来源（谁提的，如「财务 · 刘」） */

@@ -19,6 +19,9 @@ public interface TestCaseRunMapper {
     /** 单条执行记录（失败证据附件按 run id 挂载，校验归属用） */
     TestCaseRun selectById(@Param("id") String id);
 
+    /** 转缺陷时锁定该轮执行，避免并发为同一失败记录创建多个缺陷 */
+    TestCaseRun selectByIdForUpdate(@Param("id") String id);
+
     /** 用例执行历史：最近在前，报告与详情共用 */
     List<TestCaseRun> selectByCase(@Param("workspaceId") String workspaceId,
                                    @Param("caseId") String caseId,

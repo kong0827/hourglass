@@ -19,6 +19,7 @@ import { openTaskDrawer } from "./task-drawer.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { refreshGanttIfOpen } from "../views/calendar.js";
 import { initAiFields } from "./ai-field.js";
+import { openAttPreview } from "./att-preview.js";
 
 var MAX_HISTORY = 8;
 /* 图片附件：最多 3 张；超过 1400px 或 900KB 才缩放重编码，避免截图文字被压糊 */
@@ -516,6 +517,12 @@ function bind(){
       renderAttachments();
       return;
     }
+    var attachPreview = e.target.closest("[data-ai-att-preview]");
+    if(attachPreview){
+      var image = pendingImages[Number(attachPreview.getAttribute("data-ai-att-preview"))];
+      if(image) openAttPreview({ file: image.file });
+      return;
+    }
     if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
@@ -571,7 +578,10 @@ function bind(){
     }
   });
   els.panel.addEventListener("keydown", function(e){
-    if(e.key === "Escape" && open){ e.stopPropagation(); closePanel(); }
+    if(e.key === "Escape" && open){ e.stopPropagation(); closePanel(); return; }
+    if(e.key !== "Enter" && e.key !== " ") return;
+    var image = e.target.closest("[data-ai-att-preview], [data-ai-msg-preview]");
+    if(image){ e.preventDefault(); image.click(); }
   });
 }
 
@@ -658,7 +668,7 @@ function fitImage(file){
         var w = img.naturalWidth || 0, h = img.naturalHeight || 0;
         var longest = Math.max(w, h);
         if(longest <= IMAGE_EDGE && file.size <= IMAGE_KEEP_BYTES){
-          resolve({ name: file.name || "图片", url: raw });
+          resolve({ name: file.name || "图片", url: raw, file: file });
           return;
         }
         var scale = longest > IMAGE_EDGE ? IMAGE_EDGE / longest : 1;
@@ -670,9 +680,9 @@ function fitImage(file){
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         try{
-          resolve({ name: file.name || "图片", url: canvas.toDataURL("image/jpeg", 0.86) });
+          resolve({ name: file.name || "图片", url: canvas.toDataURL("image/jpeg", 0.86), file: file });
         }catch(e){
-          resolve({ name: file.name || "图片", url: raw });
+          resolve({ name: file.name || "图片", url: raw, file: file });
         }
       };
       img.src = raw;
@@ -685,7 +695,7 @@ function renderAttachments(){
   if(!els) return;
   els.attachList.innerHTML = pendingImages.map(function(it, i){
     return '<div class="ai-attach-item">'
-      + '<img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" />'
+      + '<img src="' + esc(it.url) + '" alt="' + esc(it.name) + '" data-ai-att-preview="' + i + '" role="button" tabindex="0" title="点击查看大图" />'
       + '<button class="ai-attach-del" type="button" data-ai-attach-remove="' + i + '" aria-label="移除图片" title="移除">'
       + icon("close", 10) + '</button>'
       + '</div>';
@@ -1122,6 +1132,11 @@ function appendUser(text, images){
       var im = document.createElement("img");
       im.src = it.url;
       im.alt = it.name || "图片";
+      im.dataset.aiMsgPreview = "";
+      im.setAttribute("role", "button");
+      im.tabIndex = 0;
+      im.title = "点击查看大图";
+      im.addEventListener("click", function(){ openAttPreview({ file: it.file }); });
       box.appendChild(im);
     });
     el.appendChild(box);

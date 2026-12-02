@@ -17,6 +17,7 @@ import * as listPrefs from "../core/list-preferences.js";
 import { loadBoard, loadReqs } from "./board.js";
 import { openDemandsForReq } from "./demands.js";
 import { loadReqDocs, openNewReqDocDialog, openReqDocAndJump, reqDocList, reqDocStatusLabel, setReqDocProjectFilter } from "./requirements.js";
+import { buildUnitIndex, loadRepos, repoLabel } from "../lib/release-units.js";
 
 registerHelp({
   "projects.progress": {
@@ -54,7 +55,7 @@ function saveSetCollapsed(){
   try{ localStorage.setItem("hg.setCollapsed", JSON.stringify(setCollapsed)); }catch(e){ /* 隐私模式下忽略 */ }
 }
 var PROJECT_SORT_DEFAULT_DIR = {
-  name:"asc", status:"asc", description:"asc", ownerName:"asc", plannedEnd:"asc",
+  name:"asc", status:"asc", description:"asc", ownerName:"asc", repo:"asc", plannedEnd:"asc",
   taskCount:"desc", doneCount:"desc", progress:"desc", docCount:"desc",
   firstReleasedAt:"desc", createdAt:"desc", updatedAt:"desc"
 };
@@ -122,8 +123,50 @@ function syncProjectsPageHead(list){
   var nw = $("newWrap");
   if(nw) nw.hidden = true;
 }
+/* 代码仓库与发布单元：只读展示。仓库绑定变更后在进入项目页 / 刷新列表时重建 */
+var projectRepoRows = [], projectRepoLabelByReq = {};
+function ensureProjectRepos(){
+  /* 仓库绑定可在分支页随时改，进入项目页时强制回源，避免沿用会话里的旧绑定 */
+  return loadRepos(true).then(function(list){
+    projectRepoRows = list || [];
+    projectRepoLabelByReq = {};
+    projectRepoRows.forEach(function(r){
+      if(!r || !r.reqId) return;
+      var lab = repoLabel(r);
+      if(!lab) return;
+      var cur = projectRepoLabelByReq[r.reqId];
+      projectRepoLabelByReq[r.reqId] = cur ? cur + " / " + lab : lab;
+    });
+    return projectRepoRows;
+  });
+}
+function projectUnitIndex(){
+  return projectRepoRows.length ? buildUnitIndex(rt.reqList || [], projectRepoRows) : null;
+}
+function projectRepoLabelOf(r){
+  return r ? (projectRepoLabelByReq[r.id] || "") : "";
+}
+function projectRepoMetaHTML(r, idx){
+  var label = projectRepoLabelOf(r);
+  if(!label) return "";
+  var unit = idx && idx.unitByReq[r.id];
+  return '<span aria-hidden="true">·</span><span class="pf-repo" title="代码仓库'
+      + (unit ? "：同仓库 " + unit.members.length + " 个项目共用一条版本线" : "") + '">'
+      + esc(label) + (unit ? " · " + unit.members.length + " 个项目共用" : "") + '</span>';
+}
+function projectRepoCell(r, idx){
+  var repos = idx ? (idx.reposByReq[r.id] || []) : [];
+  if(!repos.length) return projEmpty();
+  var label = repos.map(repoLabel).join(" / ");
+  var unit = idx.unitByReq[r.id];
+  return '<span class="project-cell proj-repo-cell"><span class="proj-repo-chip" title="代码仓库：' + esc(label) + '">'
+    + icon("branch", 12) + '<span>' + esc(label) + '</span></span>'
+    + (unit ? '<span class="proj-unit-share" title="同仓库项目共用一条版本线">' + unit.members.length + ' 个项目共用</span>' : '')
+    + '</span>';
+}
 function projectSortValue(r, key){
   if(key === "name" || key === "description") return r[key] || null;
+  if(key === "repo") return projectRepoLabelOf(r) || null;
   if(key === "status") return Object.prototype.hasOwnProperty.call(PROJECT_STATUS_ORDER, r.status) ? PROJECT_STATUS_ORDER[r.status] : null;
   if(key === "ownerName") return ownerLabelOf(r) || null;
   if(key === "taskCount" || key === "doneCount" || key === "docCount") return Number(r[key]) || 0;
@@ -568,9 +611,19 @@ function projectSetNameCell(group, agg){
 }
 /* 空值占位淡一档，与工作项列表 / 需求池的「—」同一颜色 */
 function projEmpty(){ return '<span class="muted">—</span>'; }
-function projectSetCell(group, key, agg){
+function projectSetCell(group, key, agg, unitIdx){
   var set = group.set;
   if(key === "name") return projectSetNameCell(group, agg);
+  if(key === "repo"){
+    var seen = {}, n = 0;
+    if(unitIdx) group.rows.forEach(function(r){
+      var u = unitIdx.unitByReq[r.id];
+      if(u && !seen[u.key]){ seen[u.key] = 1; n++; }
+    });
+    return '<span class="project-cell">' + (n
+      ? '<span class="proj-unit-count" title="集内项目按代码仓库归为发布单元，只读汇总">' + n + ' 个发布单元</span>'
+      : projEmpty()) + '</span>';
+  }
   if(key === "description") return '<span class="project-cell" title="' + esc((set && set.description) || "") + '">' + ((set && set.description) ? esc(set.description) : projEmpty()) + '</span>';
   if(key === "status"){
     return set
@@ -604,11 +657,11 @@ function projectSetActions(group){
     '<button class="icon-btn sm danger" type="button" data-set-del="' + esc(set.id) + '" title="删除项目集（项目移回未分组）" aria-label="删除项目集">' + icon("trash", 14) + '</button>' +
   '</span>';
 }
-function projectSetRowHTML(group, cols){
+function projectSetRowHTML(group, cols, unitIdx){
   var set = group.set, agg = projectSetSummary(group.rows);
   return '<div class="project-table-row project-set-row' + (set ? "" : " is-ungrouped") + '"' + projectSetColorStyle(set) +
       ' data-set-key="' + esc(set ? set.id : "__un") + '"' + (set ? ' data-set-id="' + esc(set.id) + '"' : '') + '>' +
-    cols.map(function(key){ return projectSetCell(group, key, agg); }).join("") +
+    cols.map(function(key){ return projectSetCell(group, key, agg, unitIdx); }).join("") +
     projectSetActions(group) +
   '</div>';
 }
@@ -903,6 +956,7 @@ function ungroupedDropZoneHTML(){
 }
 function renderReqList(){
   var list = sortedProjects(visibleReqs());
+  var unitIdx = projectUnitIndex();
   var countEl = $("reqCount");
   if(countEl) countEl.textContent = list.length ? "共 " + list.length + " 个" : "";
   syncProjectsPageHead(list);
@@ -977,8 +1031,9 @@ function renderReqList(){
           '<button class="icon-btn sm" type="button" data-project-more="' + esc(r.id) + '" title="更多操作" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">' + icon("more", 14) + '</button>' +
         '</span>' +
       '</div>' +
-      '<div class="pf-meta-line" title="计划起止 · 项目负责人">' +
-        '<span>' + esc(range || "未排期") + '</span><span aria-hidden="true">·</span><span>负责人 ' + esc(owner || "—") + '</span>' +
+      '<div class="pf-meta-line" title="计划起止 · 项目负责人 · 代码仓库">' +
+        '<span>' + esc(range || "未排期") + '</span><span aria-hidden="true">·</span><span>负责人 ' + esc(owner || "—") + '</span>'
+        + projectRepoMetaHTML(r, unitIdx) +
       '</div>' +
       '<div class="pf-prog" role="img" aria-label="完成度 ' + pct + '%"><i style="width:' + pct + '%' + (barColor ? ";background:" + barColor : "") + '"></i></div>' +
       '<div class="pf-foot"><span>' + done + ' / ' + total + ' 工作项</span>' +
@@ -1034,17 +1089,24 @@ function renderReqList(){
     return (g.header ? projectSetHeadHTML(g) : "") + (collapsed ? "" : g.rows.map(reqItemHTML).join(""));
   }).join("") + ungroupedDropZoneHTML();
 }
-var PROJECT_WIDTHS = { name:"minmax(180px,1fr)", status:"90px", description:"minmax(180px,1.2fr)", ownerName:"110px", plannedEnd:"120px", taskCount:"76px", doneCount:"76px", progress:"140px", docCount:"76px", firstReleasedAt:"120px", createdAt:"140px", updatedAt:"140px" };
+var PROJECT_WIDTHS = { name:"minmax(180px,1fr)", status:"90px", description:"minmax(180px,1.2fr)", ownerName:"110px", repo:"150px", plannedEnd:"120px", taskCount:"76px", doneCount:"76px", progress:"140px", docCount:"76px", firstReleasedAt:"120px", createdAt:"140px", updatedAt:"140px" };
+/* 代码仓库列常驻时压缩相邻列，保证 1440 首屏仍是 7 列不横向滚动 */
+var PROJECT_WIDTHS_WITH_REPO = { status:"84px", ownerName:"96px", plannedEnd:"108px", taskCount:"68px", progress:"120px" };
 function projectGrid(el){
-  var widths = listPrefs.columns("project-list").map(function(key){ return PROJECT_WIDTHS[key] || "120px"; });
+  var cols = listPrefs.columns("project-list"), withRepo = cols.indexOf("repo") !== -1;
+  var widths = cols.map(function(key){
+    var w = withRepo ? PROJECT_WIDTHS_WITH_REPO[key] : null;
+    return w || PROJECT_WIDTHS[key] || "120px";
+  });
   el.style.gridTemplateColumns = widths.concat(["132px"]).join(" ");
 }
-function projectCell(r, key){
+function projectCell(r, key, unitIdx){
   if(key === "name"){
     var nameHTML = '<button class="project-cell project-name-cell req-name-btn" type="button" data-req-cockpit="' + esc(r.id) + '" title="打开项目驾驶舱：' + esc(r.name) + '">' + esc(r.name) + '</button>' +
       (r.containerKind ? '<span class="tag tag-ghost" title="承接版本、发布与文档的公共容器">公共</span>' : '');
     return '<span class="project-name-wrap">' + (reorderEnabled() ? reqDragHTML(r.id) : "") + nameHTML + '</span>';
   }
+  if(key === "repo") return projectRepoCell(r, unitIdx);
   if(key === "status") return '<span><span class="tag tag-' + (r.status === "done" ? "success" : (r.status === "hold" ? "ghost" : "info")) + '">' + esc(reqStatusName(r.status)) + '</span></span>';
   if(key === "description") return '<span class="project-cell" title="' + esc(r.description || "") + '">' + (r.description ? esc(r.description) : projEmpty()) + '</span>';
   if(key === "ownerName") return '<span class="project-cell" title="' + esc(ownerLabelOf(r) || "") + '">' + (ownerLabelOf(r) ? esc(ownerLabelOf(r)) : projEmpty()) + '</span>';
@@ -1127,7 +1189,7 @@ function toBoardForProject(reqId){
   state.q = ""; state.owners = []; state.pris = []; state.cats = []; state.tags = []; state.types = []; state.columns = []; state.completion = ""; state.due = null; state.focus = false; state.blocked = false;
   searchInput.value = "";
   searchWrap.classList.remove("has");
-  state.reqs = [reqId];
+  state.reqs = [reqId]; state.reqSets = []; state.reqAll = false;
   showView("board");
   reloadFilteredViews();
   toast("已按项目筛选看板：" + reqNameById(reqId));
@@ -1135,6 +1197,7 @@ function toBoardForProject(reqId){
 function renderProjectTable(list){
   list = list || visibleReqs();
   var cols = listPrefs.columns("project-list"), labels = listPrefs.labels("project-list");
+  var unitIdx = projectUnitIndex();
   reqListEl.className = "req-list project-table-wrap";
   reqListEl.innerHTML = '<div class="project-table">' +
     '<div class="project-table-head">' + cols.map(function(key){
@@ -1153,8 +1216,8 @@ function renderProjectTable(list){
     }).join("") + '<span>操作</span></div>' +
     '<div class="project-table-body">' + groupedProjects(list).map(function(g){
       var collapsed = g.header && setCollapsed[g.set ? g.set.id : "__un"];
-      return (g.header ? projectSetRowHTML(g, cols) : "") + (collapsed ? "" : g.rows.map(function(r){
-        return '<div class="project-table-row' + (r.setId ? " has-set" : "") + '" data-req-id="' + esc(r.id) + '" data-set-id="' + esc(r.setId || "") + '"' + projectSetColorStyleOf(r.setId) + '>' + cols.map(function(key){ return projectCell(r, key); }).join("") + projectActions(r) + '</div>';
+      return (g.header ? projectSetRowHTML(g, cols, unitIdx) : "") + (collapsed ? "" : g.rows.map(function(r){
+        return '<div class="project-table-row' + (r.setId ? " has-set" : "") + '" data-req-id="' + esc(r.id) + '" data-set-id="' + esc(r.setId || "") + '"' + projectSetColorStyleOf(r.setId) + '>' + cols.map(function(key){ return projectCell(r, key, unitIdx); }).join("") + projectActions(r) + '</div>';
       }).join(""));
     }).join("") + ungroupedDropZoneHTML() + '</div></div>';
   var head = reqListEl.querySelector(".project-table-head");
@@ -1171,6 +1234,8 @@ function enterProjectsView(){
   else reqListEl.innerHTML = UI.skeletonRows(3);
   listPrefs.load("project-list").then(renderReqList);
   loadReqs();
+  /* 仓库绑定只读展示：晚到不阻塞项目列表，拿到后补一次渲染 */
+  ensureProjectRepos().then(function(){ if(rt.reqsLoaded) renderReqList(); });
   loadProjectRisks();
   /* IA-2：项目行展开要显示文档与任务进度 */
   loadReqDocs().then(function(){ renderReqList(); });

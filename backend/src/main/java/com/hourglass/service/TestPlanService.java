@@ -1,13 +1,12 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
-import com.hourglass.common.CaseMeta;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
-import com.hourglass.dto.CaseRunRequest;
 import com.hourglass.dto.EntityTimelineItem;
 import com.hourglass.dto.PlanBatchRequest;
+import com.hourglass.dto.PlanBatchRunResult;
 import com.hourglass.dto.TestPlanCaseView;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
@@ -50,6 +49,7 @@ public class TestPlanService {
     /** 执行人必须是空间成员且对该项目可测试 */
     private final com.hourglass.mapper.WorkspaceMemberMapper memberMapper;
     private final NotificationEventService notificationEvents;
+    private final PlanBatchRunService batchRunService;
 
     public TestPlanService(TestPlanMapper planMapper, TestPlanCaseMapper planCaseMapper,
                            TestCaseMapper caseMapper, TestCaseService caseService,
@@ -58,7 +58,8 @@ public class TestPlanService {
                            AuditService auditService,
                            com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper,
                            com.hourglass.mapper.WorkspaceMemberMapper memberMapper,
-                           NotificationEventService notificationEvents) {
+                           NotificationEventService notificationEvents,
+                           PlanBatchRunService batchRunService) {
         this.planMapper = planMapper;
         this.planCaseMapper = planCaseMapper;
         this.caseMapper = caseMapper;
@@ -69,6 +70,7 @@ public class TestPlanService {
         this.caseTaskMapper = caseTaskMapper;
         this.memberMapper = memberMapper;
         this.notificationEvents = notificationEvents;
+        this.batchRunService = batchRunService;
     }
 
     /* ---------- 查询 ---------- */
@@ -296,6 +298,7 @@ public class TestPlanService {
         TestPlan p = requirePlan(workspaceId, id);
         /* 删除计划属于计划维护：随「维护测试计划」能力放开 */
         projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
+        batchRunService.deleteByPlan(id);
         planCaseMapper.deleteByPlan(id);
         planMapper.deleteById(workspaceId, id);
         auditService.recordCurrent(workspaceId, "test_plan_delete", "test_plan", id, p.getName(), true,
@@ -597,55 +600,8 @@ public class TestPlanService {
         return c == null ? caseId : c.getTitle();
     }
 
-    /**
-     * 批量执行：每例追加一条带 plan_id 的执行流水（沿用单例执行链路，
-     * 用例全局最近结果同步更新），并把结果回写 test_plan_case；
-     * draft 计划首次执行自动流转 running。返回处理条数。
-     */
-    @Transactional
-    public int batchRun(String userId, String workspaceId, String planId, PlanBatchRequest req) {
-        if (!CaseMeta.isRunStatus(req.getStatus())) {
-            throw AppException.badRequest("执行结果不合法");
-        }
-        TestPlan p = requirePlan(workspaceId, planId);
-        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_EXECUTE_CASE);
-        assertEditable(p);
-        Set<String> inPlan = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
-        /* 同一 ID 重复提交只执行一次：否则会追加多条 run、重复计数并写进审计 */
-        Set<String> seen = new LinkedHashSet<String>();
-        CaseRunRequest runReq = new CaseRunRequest();
-        runReq.setStatus(req.getStatus());
-        runReq.setNote(req.getNote());
-        int done = 0;
-        for (String caseId : req.getCaseIds()) {
-            if (caseId == null || !seen.add(caseId) || !inPlan.contains(caseId)) {
-                continue;
-            }
-            /* 单例执行链路带上 planId 时已回写计划内结果，草稿计划也会在首次执行时自动流转 */
-            caseService.run(userId, workspaceId, caseId, runReq, planId);
-            done++;
-        }
-        if (done == 0) {
-            throw AppException.badRequest("勾选的用例都不在本计划中");
-        }
-        auditService.recordCurrent(workspaceId, "test_plan_run", "test_plan", planId, p.getName(), true,
-                "测试计划「" + p.getName() + "」批量记录 " + done + " 条执行结果："
-                        + runStatusLabel(req.getStatus())
-                        + ("draft".equals(p.getStatus()) ? "（计划由草稿自动流转为执行中）" : ""), null);
-        return done;
-    }
-
-    private static String runStatusLabel(String status) {
-        if ("passed".equals(status)) {
-            return "通过";
-        }
-        if ("failed".equals(status)) {
-            return "失败";
-        }
-        if ("blocked".equals(status)) {
-            return "阻塞";
-        }
-        return "跳过";
+    public PlanBatchRunResult batchRun(String userId, String workspaceId, String planId, PlanBatchRequest req) {
+        return batchRunService.batchRun(userId, workspaceId, planId, req);
     }
 
     /* ---------- 执行人 ---------- */

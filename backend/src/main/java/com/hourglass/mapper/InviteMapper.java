@@ -23,6 +23,9 @@ public interface InviteMapper {
 
     int incrUsedCount(@Param("id") String id);
 
+    /** 定向邀请只允许成功加入一次；通用邀请仍使用 incrUsedCount。 */
+    int acceptTargeted(@Param("id") String id, @Param("userId") String userId);
+
     int delete(@Param("id") String id);
 
     int deleteAllByWorkspace(@Param("workspaceId") String workspaceId);

@@ -37,7 +37,16 @@ public class AuditService {
     private final AuditLogMapper mapper;
 
     @Value("${app.audit.retain-days:90}")
-    private int retainDays;
+    private int retainDaysDefault = 90;
+    /** 平台设置里的保留天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int retainDays() {
+        return platformSettings == null
+                ? retainDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.AUDIT_RETAIN_DAYS);
+    }
 
     public AuditService(AuditLogMapper mapper) {
         this.mapper = mapper;
@@ -118,7 +127,7 @@ public class AuditService {
         data.put("page", p);
         data.put("size", s);
         data.put("hasMore", (long) p * s < total);
-        data.put("retentionDays", retainDays);
+        data.put("retentionDays", retainDays());
         data.put("oldestAt", mapper.selectOldest(workspaceId));
         return data;
     }
@@ -165,11 +174,12 @@ public class AuditService {
     }
 
     public void purgeExpired() {
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(Math.max(1, retainDays));
+        int days = retainDays();
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(Math.max(1, days));
         try {
             int n = mapper.deleteBefore(cutoff);
             if (n > 0) {
-                log.info("审计日志清理完成：删除 {} 条（保留 {} 天）", n, retainDays);
+                log.info("审计日志清理完成：删除 {} 条（保留 {} 天）", n, days);
             }
         } catch (Exception e) {
             log.warn("审计日志清理失败", e);
@@ -222,6 +232,14 @@ public class AuditService {
         if (value == null) {
             return "";
         }
+        /* 防公式注入：与 BackupExportService 同口径，= + - @ 及前导制表/回车先加单引号转成文本 */
+        if (!value.isEmpty()) {
+            char first = value.charAt(0);
+            if (first == '=' || first == '+' || first == '-' || first == '@'
+                    || first == '\t' || first == '\r') {
+                value = "'" + value;
+            }
+        }
         String v = value.replace("\"", "\"\"");
         if (v.indexOf(',') >= 0 || v.indexOf('"') >= 0 || v.indexOf('\n') >= 0 || v.indexOf('\r') >= 0) {
             return "\"" + v + "\"";
@@ -229,7 +247,7 @@ public class AuditService {
         return v;
     }
 
-    private static String actionLabel(String action) {
+    public static String actionLabel(String action) {
         if (action == null) {
             return "";
         }
@@ -253,6 +271,7 @@ public class AuditService {
             case "mail_settings_update": return "修改邮件服务器";
             case "ai_config_update": return "修改 AI 配置";
             case "ai_shared_config_update": return "修改团队 AI 配置";
+            case "platform_setting_update": return "修改平台运行参数";
             case "ai_assistant_exec": return "AI 助手执行";
             case "gantt_share_create": return "生成甘特分享";
             case "gantt_share_revoke": return "撤销甘特分享";

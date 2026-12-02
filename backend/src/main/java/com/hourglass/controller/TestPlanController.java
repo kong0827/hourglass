@@ -5,6 +5,7 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.EntityTimelineItem;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.PlanBatchRequest;
+import com.hourglass.dto.PlanBatchRunResult;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.Workspace;
@@ -206,9 +207,9 @@ public class TestPlanController {
 
     /** 批量执行：一次录入多例结果（status=passed/failed/blocked），流水带计划归属 */
     @PostMapping("/api/test-plans/{id}/runs")
-    public ApiResult<Integer> batchRun(@PathVariable String id,
-                                       @Valid @RequestBody PlanBatchRequest req,
-                                       @RequestParam(required = false) String workspace) {
+    public ApiResult<PlanBatchRunResult> batchRun(@PathVariable String id,
+                                                 @Valid @RequestBody PlanBatchRequest req,
+                                                 @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(planService.batchRun(userId, ws.getId(), id, req));

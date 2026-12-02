@@ -433,7 +433,13 @@ public class AttachmentService {
      */
     @Transactional
     public int claimDraftImages(String userId, String workspaceId, String taskId, String html) {
-        if (html == null || html.isEmpty() || taskId == null || userId == null) {
+        return claimDraftImages(userId, workspaceId, KIND_TASK, taskId, html);
+    }
+
+    /** 保存时按正文里引用的站内附件地址认领草稿图 */
+    @Transactional
+    public int claimDraftImages(String userId, String workspaceId, String targetKind, String targetId, String html) {
+        if (html == null || html.isEmpty() || targetId == null || userId == null) {
             return 0;
         }
         Set<String> ids = new LinkedHashSet<>();
@@ -443,7 +449,7 @@ public class AttachmentService {
         }
         int claimed = 0;
         for (String id : ids) {
-            claimed += attachmentMapper.updateTarget(id, workspaceId, userId, KIND_TASK, taskId);
+            claimed += attachmentMapper.updateTarget(id, workspaceId, userId, targetKind, targetId);
         }
         return claimed;
     }

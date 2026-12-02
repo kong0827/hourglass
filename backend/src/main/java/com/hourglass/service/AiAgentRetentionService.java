@@ -26,7 +26,17 @@ public class AiAgentRetentionService {
     private boolean enabled;
 
     @Value("${app.assistant.retention.days:90}")
-    private int retentionDays;
+    private int retentionDaysDefault = 90;
+
+    /** 平台设置里的保留天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int retentionDays() {
+        return platformSettings == null
+                ? retentionDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.ASSISTANT_RETENTION_DAYS);
+    }
 
     @Value("${app.assistant.retention.batch:500}")
     private int batchSize;
@@ -43,7 +53,7 @@ public class AiAgentRetentionService {
         try {
             int deleted = purgeOnce();
             if (deleted > 0) {
-                log.info("助手运行轨迹清理完成：删除 {} 条，保留 {} 天", deleted, Math.max(1, retentionDays));
+                log.info("助手运行轨迹清理完成：删除 {} 条，保留 {} 天", deleted, Math.max(1, retentionDays()));
             }
         } catch (RuntimeException e) {
             log.warn("助手运行轨迹清理失败", e);
@@ -52,7 +62,7 @@ public class AiAgentRetentionService {
 
     /** 供测试与手工触发：返回本次删除的运行条数 */
     public int purgeOnce() {
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(Math.max(1, retentionDays));
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(Math.max(1, retentionDays()));
         int size = batchSize <= 0 ? 500 : batchSize;
         int total = 0;
         for (int i = 0; i < MAX_BATCHES; i++) {

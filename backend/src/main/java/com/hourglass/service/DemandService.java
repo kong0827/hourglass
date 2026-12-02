@@ -609,6 +609,10 @@ public class DemandService {
             requireProject(workspaceId, query.getReqId());
             projectAccess.assertView(workspaceId, userId, query.getReqId());
         }
+        for (String reqId : query.getReqs()) {
+            requireProject(workspaceId, reqId);
+            projectAccess.assertView(workspaceId, userId, reqId);
+        }
         query.setViewerId(projectAccess.viewerScope(workspaceId, userId));
     }
 
@@ -1058,6 +1062,7 @@ public class DemandService {
         d.setCreatedBy(userId);
         d.setRevision(0L);
         insertWithNo(d);
+        attachmentService.claimDraftImages(userId, workspaceId, AttachmentService.KIND_DEMAND, d.getId(), d.getDescription());
         logChange(d, userId, "create", null, null, null);
         demandWatch.addWatchers(d, userId, req.getWatcherIds());
         if (d.getReviewerUserId() != null && !d.getReviewerUserId().equals(userId)) {
@@ -1175,6 +1180,7 @@ public class DemandService {
             }
         }
         save(d);
+        attachmentService.claimDraftImages(userId, workspaceId, AttachmentService.KIND_DEMAND, d.getId(), d.getDescription());
         /* 评审人是新增能力：只在创建 / 待评审整单编辑时变更，换人时定向通知 */
         if (fullEdit && !java.util.Objects.equals(oldReviewer, d.getReviewerUserId())
                 && d.getReviewerUserId() != null && !d.getReviewerUserId().equals(userId)) {
@@ -2306,7 +2312,7 @@ public class DemandService {
 
     private void applyFields(Demand d, DemandSaveRequest req) {
         d.setTitle(req.getTitle().trim());
-        d.setDescription(Texts.trimToNull(req.getDescription()));
+        d.setDescription(com.hourglass.common.HtmlSanitizer.taskDescription(req.getDescription()));
         d.setSource(Texts.trimToNull(req.getSource()));
         d.setProposedDate(validProposedDate(req.getProposedDate()));
         d.setItemKind(req.getItemKind() == null ? "新功能" : req.getItemKind());
@@ -2347,7 +2353,7 @@ public class DemandService {
 
     /** 已进入流转时的内容补录：只动说明、留痕与分类字段，标题、项目、类型、优先级和日期保持原值 */
     private void applyContentFields(Demand d, DemandSaveRequest req) {
-        d.setDescription(Texts.trimToNull(req.getDescription()));
+        d.setDescription(com.hourglass.common.HtmlSanitizer.taskDescription(req.getDescription()));
         d.setSource(Texts.trimToNull(req.getSource()));
         d.setProposedDate(validProposedDate(req.getProposedDate()));
         d.setCategoryId(validCategoryId(d.getWorkspaceId(), d.getReqId(), req.getCategoryId()));

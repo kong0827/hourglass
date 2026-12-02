@@ -85,6 +85,7 @@
 <link rel="modulepreload" href="js/core/no-autofill.js" />
 <link rel="modulepreload" href="js/core/notifications.js" />
 <link rel="modulepreload" href="js/core/priorities.js" />
+<link rel="modulepreload" href="js/core/project-scope-selector.js" />
 <link rel="modulepreload" href="js/core/realtime.js" />
 <link rel="modulepreload" href="js/core/recent-visits.js" />
 <link rel="modulepreload" href="js/core/release-ai.js" />
@@ -95,6 +96,7 @@
 <link rel="modulepreload" href="js/core/shortcuts.js" />
 <link rel="modulepreload" href="js/core/similar-hints.js" />
 <link rel="modulepreload" href="js/core/state.js" />
+<link rel="modulepreload" href="js/core/sun-editor.js" />
 <link rel="modulepreload" href="js/core/task-actions.js" />
 <link rel="modulepreload" href="js/core/task-drawer.js" />
 <link rel="modulepreload" href="js/core/templates/index.js" />
@@ -2477,16 +2479,124 @@
                   <label>失败证据 <small class="tc-optional">选填 · 记录成功后自动上传</small></label>
                   <div id="runKitMount"></div>
                 </div>
+                <div class="run-defect-notice" id="runDefectNotice" role="status" hidden>
+                  <b>执行结果已记录，缺陷未创建</b>
+                  <span>失败证据已保存。重试只会创建缺陷，不会重复记录执行结果。</span>
+                </div>
+                <section class="run-defect" id="runDefectSection" hidden>
+                  <div class="run-defect-head"><h4>转缺陷</h4><span>失败结果专用</span></div>
+                  <p class="foot-note">执行步骤、备注、执行人、环境与证据自动带入，不重复填写。</p>
+                  <label class="check-line" for="runDefectCarry"><input type="checkbox" id="runDefectCarry" checked /> 携带本轮失败证据到缺陷附件 <small class="tc-optional" id="runDefectEvCount"></small></label>
+                  <div class="run-form-row">
+                    <div class="field" id="fRunDefectSeverity">
+                      <label for="runDefectSeverity">严重度 <span class="req">*</span></label>
+                      <select id="runDefectSeverity">
+                        <option value="">请选择</option>
+                        <option value="blocker">阻断</option>
+                        <option value="critical">严重</option>
+                        <option value="major">一般</option>
+                        <option value="minor">轻微</option>
+                      </select>
+                      <span class="err">缺陷必须选择严重度</span>
+                    </div>
+                    <div class="field">
+                      <label for="runDefectFoundVersion">发现版本</label>
+                      <select id="runDefectFoundVersion"><option value="">不指定</option></select>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label for="runDefectNote">缺陷补充说明</label>
+                    <textarea id="runDefectNote" maxlength="500" placeholder="选填：复现频率、影响范围、临时绕过方式…"></textarea>
+                  </div>
+                </section>
                 <div class="row row-gap run-foot">
                   <span class="run-queue-hint" id="runQueueHint" hidden></span>
-                  <span class="run-kbd-hint">数字键 1–4 切换结果 · Ctrl+Enter 记录</span>
+                  <span class="run-kbd-hint">数字键 1–4 切换结果 · Ctrl+Enter 提交</span>
                   <button class="btn ghost" type="button" id="btnDoRunNext" hidden>保存并下一条</button>
+                  <button class="btn ghost" type="button" id="btnDoRunOnly" hidden>仅记录失败</button>
                   <button class="btn primary" type="button" id="btnDoRun">记录</button>
                 </div>
               </div>
             </div>
           </div>
         </div></div></div>
+
+        <!-- 批量失败 / 阻塞先确认共同环境与备注，再逐条追加执行记录 -->
+        <div class="modal-layer" id="dlgPlanBatchRun" role="dialog" aria-modal="true" aria-labelledby="planBatchRunTitle"><div class="sheet sm"><div class="sheet-body">
+          <div class="panel">
+            <div class="panel-head"><h3 id="planBatchRunTitle">批量记录失败</h3><button class="icon-btn sm" type="button" id="dlgPlanBatchRunX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="stack">
+              <p class="foot-note" id="planBatchRunSub"></p>
+              <div class="field">
+                <label for="planBatchEnvironment">执行环境</label>
+                <input id="planBatchEnvironment" type="text" maxlength="120" placeholder="浏览器 / 版本 / 设备…" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="planBatchConfirmNote">共同备注</label>
+                <textarea id="planBatchConfirmNote" maxlength="500" placeholder="选填；会写入本轮每条执行记录"></textarea>
+              </div>
+              <p class="foot-note">批量记录不会把同一份证据复制到所有用例。保存后可在失败清单中逐条补充说明并转缺陷；技术失败会逐项返回，不影响已保存用例。</p>
+            </div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn ghost" type="button" id="btnPlanBatchCancel">取消</button>
+              <button class="btn primary" type="button" id="btnPlanBatchConfirm">记录失败</button>
+            </div>
+          </div>
+        </div></div></div>
+
+        <!-- 批量逐项结果：保存、跳过、技术失败分开呈现 -->
+        <div class="modal-layer" id="dlgPlanBatchResult" role="dialog" aria-modal="true" aria-labelledby="planBatchResultTitle"><div class="sheet sm"><div class="sheet-body">
+          <div class="panel">
+            <div class="panel-head"><h3 id="planBatchResultTitle">批量记录结果</h3><button class="icon-btn sm" type="button" id="dlgPlanBatchResultX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="stack">
+              <p class="foot-note" id="planBatchResultSub"></p>
+              <div class="plan-batch-results" id="planBatchResultList"></div>
+            </div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn ghost" type="button" id="btnPlanBatchResultFailures" hidden>查看失败清单</button>
+              <button class="btn" type="button" id="btnPlanBatchRetry" hidden>重试技术失败</button>
+              <button class="btn primary" type="button" id="btnPlanBatchResultClose">知道了</button>
+            </div>
+          </div>
+        </div></div></div>
+
+        <!-- 连续执行结束摘要：业务异常不中断队列，结束后统一处理 -->
+        <div class="modal-layer" id="dlgRunSummary" role="dialog" aria-modal="true" aria-labelledby="runSummaryTitle"><div class="sheet sm"><div class="sheet-body">
+          <div class="panel">
+            <div class="panel-head"><h3 id="runSummaryTitle">连续执行已结束</h3><button class="icon-btn sm" type="button" id="dlgRunSummaryX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="stack">
+              <p class="foot-note" id="runSummarySub"></p>
+              <div class="run-summary-metrics" id="runSummaryMetrics"></div>
+            </div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn ghost" type="button" id="btnRunSummaryFailures" hidden>处理失败与阻塞</button>
+              <button class="btn primary" type="button" id="btnRunSummaryClose">完成</button>
+            </div>
+          </div>
+        </div></div></div>
+
+        <!-- 计划失败清单：按计划内最近一轮精确取证与转缺陷 -->
+        <div class="modal-layer side plan-failure-drawer" id="dlgPlanFailures" role="dialog" aria-modal="true" aria-labelledby="planFailuresTitle"><div class="sheet">
+          <div class="panel-head plan-failure-head">
+            <div><h3 id="planFailuresTitle">处理失败与阻塞</h3><p class="foot-note" id="planFailuresSub"></p></div>
+            <button class="icon-btn sm" type="button" id="dlgPlanFailuresX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+          </div>
+          <div class="plan-failure-tools">
+            <div class="seg mini" role="group" aria-label="筛选失败清单">
+              <button type="button" data-plan-failure-filter="all">全部</button>
+              <button type="button" data-plan-failure-filter="pending">待转缺陷</button>
+              <button type="button" data-plan-failure-filter="linked">已关联</button>
+            </div>
+            <label class="check-line"><input type="checkbox" id="planFailureRequiredOnly" /> 只看必测</label>
+          </div>
+          <div class="sheet-body plan-failure-body" id="planFailureList"></div>
+          <div class="plan-failure-foot">
+            <span class="toolbar-meta" id="planFailureCount"></span>
+            <span class="spacer"></span>
+            <button class="btn ghost" type="button" id="btnPlanFailureContinue">继续执行未执行</button>
+            <button class="btn primary" type="button" id="btnPlanFailureClose">关闭</button>
+          </div>
+        </div></div>
 
         <!-- 执行历史与失败证据 -->
         <div class="modal-layer" id="dlgCaseRuns" role="dialog" aria-modal="true" aria-labelledby="runsTitle"><div class="sheet md"><div class="sheet-body">
@@ -2544,7 +2654,7 @@
                 <textarea id="defectNote" maxlength="500" placeholder="选填：复现频率、影响范围、临时绕过方式…会追加到缺陷描述"></textarea>
               </div>
               <div class="field" id="defectEvidenceField">
-                <label class="check-line" for="defectCarry"><input type="checkbox" id="defectCarry" checked /> 携带最近一轮失败证据到缺陷附件 <small class="tc-optional" id="defectEvCount"></small></label>
+                <label class="check-line" for="defectCarry"><input type="checkbox" id="defectCarry" checked /> 携带本次失败证据到缺陷附件 <small class="tc-optional" id="defectEvCount"></small></label>
                 <div class="att-chips" id="defectEvidenceList"></div>
               </div>
               <div class="field">
@@ -2654,14 +2764,22 @@
             <div class="panel-head"><h3 id="planPickTitle">圈选用例</h3><button class="icon-btn sm" type="button" id="dlgPlanPickX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
             <div class="stack">
               <p class="foot-note" id="planPickSub"></p>
-              <div class="row row-gap" style="align-items:center">
-                <select id="planPickDemand" class="tc-search" aria-label="按需求筛选用例" style="width:auto;min-width:180px"></select>
-                <button class="btn sm ghost" type="button" id="btnPlanPickDemandAll" title="把当前需求下可加入的用例全部选中">选本需求全部</button>
-                <button class="btn sm ghost" type="button" id="btnPlanPickAll">全选/反选</button>
-                <span class="toolbar-meta" id="planPickCount"></span>
+              <div class="plan-pick-tools">
+                <label class="plan-pick-search"><span class="sr-only">搜索用例</span><input id="planPickSearch" type="search" placeholder="搜索用例标题、编号或模块" autocomplete="off"></label>
+                <select id="planPickDemand" class="tc-search" aria-label="按需求筛选用例"></select>
+                <button class="btn sm ghost" type="button" id="btnPlanPickDemandAll">清空选择</button>
+                <button class="btn sm ghost" type="button" id="btnPlanPickAll">全选本页/反选本页</button>
               </div>
               <div class="tc-runs" id="planPickList"></div>
+              <div class="plan-pick-foot" id="planPickFoot">
+                <span class="toolbar-meta" id="planPickPageInfo"></span>
+                <span class="spacer"></span>
+                <button class="btn sm" type="button" id="btnPlanPickPrev">上一页</button>
+                <button class="btn sm" type="button" id="btnPlanPickNext">下一页</button>
+              </div>
               <div class="row row-gap">
+                <span class="toolbar-meta" id="planPickCount"></span>
+                <span class="spacer"></span>
                 <button class="btn primary" type="button" id="btnDoPlanPick">加入计划</button>
               </div>
             </div>
@@ -3497,6 +3615,24 @@
                 </div>
               </div>
               <label class="ai-switch"><input type="checkbox" id="teamAiAllowPersonal" checked /><span>允许成员改用个人 API Key</span></label>
+              <p class="set-hint">超时判定：超过设定时长仍未收到响应就判为失败；对全员下一次调用生效，保存即刷新。</p>
+              <div class="set-grid">
+                <div class="field">
+                  <label for="teamAiConnectTimeout">连接超时（秒）</label>
+                  <input id="teamAiConnectTimeout" type="number" min="1" max="60" step="1" inputmode="numeric" />
+                  <span class="hint" id="teamAiConnectTimeoutHint">默认 10 秒</span>
+                </div>
+                <div class="field">
+                  <label for="teamAiReadTimeout">回答超时（秒）</label>
+                  <input id="teamAiReadTimeout" type="number" min="5" max="600" step="1" inputmode="numeric" />
+                  <span class="hint" id="teamAiReadTimeoutHint">默认 90 秒</span>
+                </div>
+                <div class="field">
+                  <label for="teamAiStreamTimeout">流式回答超时（秒）</label>
+                  <input id="teamAiStreamTimeout" type="number" min="10" max="900" step="1" inputmode="numeric" />
+                  <span class="hint" id="teamAiStreamTimeoutHint">默认 200 秒，需不小于回答超时</span>
+                </div>
+              </div>
               <div class="set-actions">
                 <button class="btn ghost" type="button" id="teamAiClearKey">清除 Key</button>
                 <button class="btn" type="button" id="teamAiSave">保存</button>
@@ -3533,7 +3669,7 @@
                 <span class="tiny" id="memFilterCount"></span>
                 <button class="perm-guide-btn" type="button" id="btnRoleGuide" title="查看各空间角色可执行的操作与可见菜单" aria-haspopup="dialog">空间角色权限说明</button>
               </div>
-              <div class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；最后一名空间主不可降级或移出。点击成员行内的部门、空间角色、项目权限、项目角色即可就地修改。</div>
+              <div class="set-legend">空间主 全部权限 · 管理员 除删除空间 · 成员 参与被授权项目 · 查看者 只读；最后一名空间主不可降级或移出。项目权限决定能看到哪些项目；项目角色仅用于展示，不改变权限。</div>
               <div class="member-bulkbar" id="memberBulkBar" hidden>
                 <span class="cnt" id="memberBulkCount">已选 0 人</span>
                 <button class="btn sm" type="button" data-member-bulk="dept">设置部门</button>
@@ -3550,7 +3686,7 @@
                 <span>部门 / 公司 <span class="tiny">（均可选）</span></span>
                 <span>空间角色</span>
                 <span>项目权限 <span class="tiny" id="thAccessHint">（点击调整）</span></span>
-                <span>项目角色 <span class="tiny" id="thTitleHint">（覆盖岗位）</span></span>
+                <span>项目角色 <span class="tiny" id="thTitleHint">（仅展示，不授权）</span></span>
                 <span class="right">操作</span>
               </div>
               <div class="member-list" id="wsMemberList"></div>
@@ -3559,9 +3695,9 @@
               <div class="set-tablefoot">
                 <span class="tiny" id="memFootText">—</span>
                 <span class="spacer"></span>
-                <button class="btn sm" type="button" id="btnCopyInviteLink">复制邀请链接</button>
+                <button class="btn sm" type="button" id="btnCopyInviteLink">添加成员</button>
               </div>
-              <p class="set-hint" id="wsMemberHint" hidden>共享空间不能直接把别人拉进来：请用下面的「邀请链接」发给对方，对方打开链接、确认后才会成为成员。</p>
+              <p class="set-hint" id="wsMemberHint" hidden>请生成邀请链接发给同事，对方登录并确认后加入。生成链接时可一次设置项目权限；未分配的项目不可见。</p>
               <div class="cfg-add" id="wsMemberAdd" hidden>
                 <div class="member-search-box">
                   <input type="text" id="wsMemberName" name="member-search" maxlength="32" autocomplete="off"
@@ -3575,14 +3711,14 @@
               <div id="inviteBox" hidden style="margin-top:20px">
                 <div class="panel-head" style="margin-bottom:6px">
                   <h3 style="font-size:14px">邀请链接</h3>
-                  <span class="meta-right">7 天有效</span>
+                  <span class="meta-right">添加成员后 7 天有效</span>
                 </div>
-                <p class="set-hint" id="inviteHint">把链接发给已有账号的同事：对方登录后打开链接即可加入。生成时可先分配项目权限；未分配的项目加入后不可见，之后可随时调整。</p>
+                <p class="set-hint" id="inviteHint">把链接发给同事，对方登录后打开链接即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。</p>
                 <p class="set-hint" id="inviteNoAccountHint">
                   <span id="inviteNoAccountText">对方还没有账号？请联系平台管理员先新建账号。</span>
                   <button class="link-btn" type="button" id="btnInviteCreateAccount" hidden>去新建账号</button>
                 </p>
-                <button class="btn sm" type="button" id="btnInviteGen">生成邀请链接</button>
+                <button class="btn sm" type="button" id="btnInviteGen">添加成员</button>
                 <div class="member-list" id="inviteList" style="margin-top:10px"></div>
               </div>
             </div>
@@ -3600,14 +3736,11 @@
                   <input id="accessSearch" type="search" placeholder="搜成员" autocomplete="off" aria-label="搜索成员" />
                 </div>
               </div>
-              <div class="access-matrix-shell">
-                <div class="tbl-wrap access-matrix-wrap" id="projectAccessWrap">
-                  <div class="foot-note">加载中…</div>
-                </div>
-                <span class="access-matrix-fade" aria-hidden="true"></span>
+              <div class="tbl-wrap access-summary-wrap" id="projectAccessWrap" aria-live="polite">
+                <div class="foot-note">加载中…</div>
               </div>
               <div class="set-tablefoot">
-                <span class="tiny">默认「参与」不参与视觉强调；只读为黄色，不可见为灰色。</span>
+                <span class="tiny">空间主与管理员自动可访问全部项目，查看者自动只读；成员按项目单独配置。</span>
                 <span class="spacer"></span>
                 <span class="tiny" id="accessFootStats"></span>
               </div>
@@ -3837,8 +3970,10 @@
             <div class="set-subtabs" data-set-pane="platform" id="platformBar" hidden>
               <div class="seg mini" role="group" aria-label="平台分区">
                 <button type="button" data-platform-tab="account" aria-pressed="true">账号管理</button>
+                <button type="button" data-platform-tab="runtime" aria-pressed="false">运行与限制</button>
                 <button type="button" data-platform-tab="system" aria-pressed="false">系统信息</button>
                 <button type="button" data-platform-tab="audit" aria-pressed="false">审计日志</button>
+                <button type="button" data-platform-tab="operations" aria-pressed="false">操作流水</button>
               </div>
               <div class="tf-search" id="platformSearchWrap">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
@@ -3896,6 +4031,7 @@
                   <option value="work_hours_update">修改计时设置</option>
                   <option value="mail_settings_update">修改邮件服务器</option>
                   <option value="ai_config_update">修改 AI 配置</option>
+                  <option value="platform_setting_update">修改平台运行参数</option>
                   <option value="ai_assistant_exec">AI 助手执行</option>
                   <option value="gantt_share_create">生成甘特分享</option>
                   <option value="gantt_share_revoke">撤销甘特分享</option>
@@ -3959,6 +4095,155 @@
                 <button class="btn sm" type="button" id="auditPrev">上一页</button>
                 <button class="btn sm" type="button" id="auditNext">下一页</button>
               </div>
+              </div>
+
+              <div data-platform-sub="operations">
+                <div class="panel-head">
+                  <h3>操作流水</h3>
+                  <span class="meta-right" id="opCount">全站</span>
+                </div>
+                <p class="set-hint" id="opHint">跨空间的业务操作与安全事件汇总：工作项、需求、文档、项目、分支、版本、配置变更，以及登录、权限、导出、删除等安全事件。默认展示最近 30 天，可按条件筛选并导出 CSV。</p>
+                <div class="audit-bar op-bar">
+                  <input id="opQ" type="search" placeholder="搜索操作人 / 对象 / 空间 / 详情" autocomplete="off" aria-label="搜索操作流水" />
+                  <select id="opSource" aria-label="来源">
+                    <option value="">全部来源</option>
+                    <option value="business">业务操作</option>
+                    <option value="security">安全事件</option>
+                  </select>
+                  <select id="opWorkspace" aria-label="空间">
+                    <option value="">全部空间</option>
+                  </select>
+                  <span class="audit-dates">
+                    <input id="opFrom" type="date" aria-label="开始日期" />
+                    <span>至</span>
+                    <input id="opTo" type="date" aria-label="结束日期" />
+                  </span>
+                  <button class="btn sm" type="button" id="btnOpApply">筛选</button>
+                  <button class="btn sm" type="button" id="btnOpReset">重置</button>
+                  <span class="spacer"></span>
+                  <button class="btn sm" type="button" id="btnOpCsv">导出 CSV</button>
+                </div>
+                <div class="audit-wrap">
+                  <table class="audit-tbl">
+                    <thead>
+                      <tr><th>时间</th><th>空间</th><th>操作人</th><th>类型</th><th>动作</th><th>对象</th><th>详情</th></tr>
+                    </thead>
+                    <tbody id="opBody"></tbody>
+                  </table>
+                </div>
+                <div class="audit-pager">
+                  <span class="foot-note" id="opPage"></span>
+                  <span class="spacer"></span>
+                  <button class="btn sm" type="button" id="opPrev">上一页</button>
+                  <button class="btn sm" type="button" id="opNext">下一页</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel" data-set-pane="platform" data-platform-pane="runtime" id="set-runtime" hidden>
+              <div class="panel-head">
+                <h3>运行与限制</h3>
+                <span class="meta-right" id="runtimeMeta">平台管理员可修改 · 保存即生效</span>
+              </div>
+              <p class="set-hint">出站超时、分享链接与 API 令牌的默认值、对外接口限流、各类数据的保留天数。未单独调整的项沿用部署环境变量；修改后不需重启，下一次请求或定时任务即按新值执行。</p>
+
+              <div class="subcard">
+                <div class="subcard-head"><span>出站请求超时</span><span class="tiny">超时判定为失败后按既有重试策略处理</span></div>
+                <div class="set-grid">
+                  <div class="field">
+                    <label for="rtNotifyConnect">推送连接超时（秒）</label>
+                    <input id="rtNotifyConnect" type="number" min="1" max="60" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtNotifyConnectHint">默认 2 秒</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtNotifyRead">推送读取超时（秒）</label>
+                    <input id="rtNotifyRead" type="number" min="1" max="600" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtNotifyReadHint">默认 3 秒</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtWecomConnect">企微连接超时（秒）</label>
+                    <input id="rtWecomConnect" type="number" min="1" max="60" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtWecomConnectHint">默认 3 秒</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtWecomRead">企微读取超时（秒）</label>
+                    <input id="rtWecomRead" type="number" min="1" max="600" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtWecomReadHint">默认 10 秒</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtGitConnect">Git 连接超时（秒）</label>
+                    <input id="rtGitConnect" type="number" min="1" max="60" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtGitConnectHint">默认 5 秒</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtGitRead">Git 读取超时（秒）</label>
+                    <input id="rtGitRead" type="number" min="1" max="600" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtGitReadHint">默认 30 秒</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="subcard">
+                <div class="subcard-head"><span>分享与 API</span><span class="tiny">限流按令牌分读写两桶，单实例内存计数</span></div>
+                <div class="set-grid">
+                  <div class="field">
+                    <label for="rtShareDays">分享链接默认有效期（天）</label>
+                    <input id="rtShareDays" type="number" min="1" max="365" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtShareDaysHint">默认 30 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtTokenDays">API 令牌默认有效期（天）</label>
+                    <input id="rtTokenDays" type="number" min="1" max="3650" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtTokenDaysHint">默认 90 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtRateRead">API 只读限流（次/分钟）</label>
+                    <input id="rtRateRead" type="number" min="1" max="10000" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtRateReadHint">默认 120 次/分钟</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtRateWrite">API 写入限流（次/分钟）</label>
+                    <input id="rtRateWrite" type="number" min="1" max="10000" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtRateWriteHint">默认 30 次/分钟</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="subcard">
+                <div class="subcard-head"><span>数据保留天数</span><span class="tiny">到期由每日定时任务分批清理，调小后下次清理即生效</span></div>
+                <div class="set-grid">
+                  <div class="field">
+                    <label for="rtTrashDays">回收站保留（天）</label>
+                    <input id="rtTrashDays" type="number" min="1" max="365" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtTrashDaysHint">默认 30 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtNoticeDays">站内通知保留（天）</label>
+                    <input id="rtNoticeDays" type="number" min="1" max="365" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtNoticeDaysHint">默认 90 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtAuditDays">审计日志保留（天）</label>
+                    <input id="rtAuditDays" type="number" min="7" max="3650" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtAuditDaysHint">默认 90 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtWecomMsgDays">企微消息保留（天）</label>
+                    <input id="rtWecomMsgDays" type="number" min="1" max="365" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtWecomMsgDaysHint">默认 30 天</span>
+                  </div>
+                  <div class="field">
+                    <label for="rtAssistantDays">助手运行轨迹保留（天）</label>
+                    <input id="rtAssistantDays" type="number" min="7" max="3650" step="1" inputmode="numeric" />
+                    <span class="hint" id="rtAssistantDaysHint">默认 90 天</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="set-actions">
+                <button class="btn soft" type="button" id="runtimeResetAll">恢复默认</button>
+                <button class="btn primary" type="button" id="runtimeSave">保存</button>
+                <span class="foot-note" id="runtimeUpdated"></span>
               </div>
             </div>
 
@@ -4619,19 +4904,9 @@
         <span class="err">请填写需求标题</span>
       </div>
       <div class="field">
-        <label id="dDescLabel">需求描述</label>
-        <div class="desc-editor" id="fDemandDesc">
-          <div class="desc-editor-bar">
-            <input type="file" id="dDescImgFile" class="dem-comment-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple />
-            <button class="btn sm ghost" type="button" id="dDescImgBtn" title="插入图片：也可以直接粘贴或拖入">
-              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.2" width="14" height="11.6" rx="2"/><circle cx="7.4" cy="8" r="1.4"/><path d="m3.6 13.4 3.8-3.4 3 2.6 2.4-2.2 3.6 3.4"/></svg>
-              插入图片
-            </button>
-            <span class="desc-count" id="dDescCount" aria-live="polite">0/2000</span>
-            <span class="foot-note">可粘贴/拖入截图；最多 2000 字，选中图片后可拖动右下角缩放</span>
-          </div>
-          <div class="desc-input" id="dDesc" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="dDescLabel" data-placeholder="背景、场景、要解决什么问题…"></div>
-        </div>
+        <label for="dDesc" id="dDescLabel">需求描述</label>
+        <textarea id="dDesc" aria-labelledby="dDescLabel" style="display:none"></textarea>
+        <div class="dem-desc-meta"><span class="desc-count" id="dDescCount" aria-live="polite">0/2000</span><span class="foot-note">可粘贴/拖入截图；最多 2000 字，选中图片后可拖动右下角缩放</span></div>
       </div>
       <div class="field">
         <label for="dAccept">验收标准</label>

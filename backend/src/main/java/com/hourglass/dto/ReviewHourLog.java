@@ -10,6 +10,8 @@ public class ReviewHourLog {
 
     private Long id;
     private LocalDate date;
+    /** 计时开始时间：跨项目合并下钻按它排序，须与服务端 ORDER BY started_at DESC, id DESC 同口径 */
+    private java.time.LocalDateTime startedAt;
     private String userId;
     /** 计时人显示名；成员退出空间后仍按账号名展示 */
     private String member;

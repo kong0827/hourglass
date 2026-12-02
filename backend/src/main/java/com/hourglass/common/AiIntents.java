@@ -22,6 +22,7 @@ public final class AiIntents {
     public static final String RELEASE_SUMMARY = "feature:release_summary";
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";
     public static final String DRAFT_TASK_DONE = "draft:task_done";
+    public static final String DRAFT_FORM = "draft:form";
 
     private AiIntents() {
     }

@@ -13,6 +13,8 @@ rt.reqList = [];
 /* 项目集（可选归组）：项目列表分组与项目表单下拉共用；只在项目视图加载 */
 rt.projectSets = [];
 rt.reqsLoaded = false;
+rt.reqsLoading = false;
+rt.reqsError = false;
 rt.formReqStatus = "active";
 rt.editingReqId = null;
 rt.formPri = "P2";
@@ -49,7 +51,7 @@ rt.commentSending = false;
 rt.alertTab = "notice";
 
 var state = {
-  q:"", owners:[], testOwners:[], pris:[], cats:[], reqs:[], tags:[], types:[], versions:[], columns:[],
+  q:"", owners:[], testOwners:[], pris:[], cats:[], reqs:[], reqSets:[], reqAll:false, tags:[], types:[], versions:[], columns:[],
   completion:"", pubState:null, due:null, focus:false, doneScope:"week", blocked:false,
   noDue:false, dueFrom:null, dueTo:null, startFrom:null, startTo:null,
   board:null, loadSeq:0, boardGen:0,

@@ -24,4 +24,11 @@ public class PlanBatchRequest {
 
     @Size(max = 500, message = "备注最多 500 字")
     private String note;
+
+    @Size(max = 120, message = "执行环境最多 120 字")
+    private String environment;
+
+    @Size(max = 64, message = "批量执行请求凭据最多 64 字")
+    @Pattern(regexp = "^$|^[A-Za-z0-9_-]{16,64}$", message = "批量执行请求凭据无效")
+    private String requestKey;
 }

@@ -1,10 +1,10 @@
-/* 执行链路 E2E · 真 Chrome + 本地栈（批次2：创建人/执行人、全局附件组件、执行弹框扩容、转缺陷联动）
-   用法：E2E_BASE=http://127.0.0.1:8081/hourglass node tools/e2e/case-run.mjs
+/* 执行链路 E2E · 真 Chrome + 本地栈（执行失败与转缺陷合并）
+   用法：E2E_BASE=http://127.0.0.1:8081/hourglass E2E_PASS=admin123 E2E_WS=SXk01 node tools/e2e/case-run.mjs
    覆盖：
-     A 桌面 admin：新建用例→记录失败(环境/代录执行人/备注/拖入证据)→执行历史(环境chip/在线预览/下载/拖拽补传)
-       →转缺陷(环境预填/补充说明/携带证据)→缺陷抽屉「来源用例」反查回跳→缺陷tab来源用例chip；
+     A 桌面 admin：新建用例→失败记录与转缺陷合并提交→模拟缺陷失败后部分成功重试（不重复执行）
+       →执行历史/证据→历史失败轮次直接转缺陷（显式 runId）→缺陷抽屉来源用例反查；
      B 移动 390：执行弹框单列、无横向溢出；
-     C 查看者 wujun：执行/转缺陷被只读拦截，历史无补传/删除。
+     C 查看者 zhoujinsong：执行/转缺陷被只读拦截，历史无补传/删除。
    每次运行新建一条带时间戳的用例，避免污染既有缺陷关联，可重复跑。 */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,7 +13,8 @@ import path from "node:path";
 
 const BASE = (process.env.E2E_BASE || "http://127.0.0.1:8081/hourglass").replace(/\/+$/, "");
 const PASS = process.env.E2E_PASS || "123456";
-const VIEWER = process.env.E2E_VIEWER || "wujun";
+const VIEWER = process.env.E2E_VIEWER || "zhoujinsong";
+const WS = process.env.E2E_WS || "SXk01";
 const SHOT_DIR = path.resolve("docs/audit/prototypes");
 
 function findChrome(){
@@ -31,7 +32,7 @@ function findChrome(){
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 class Cdp {
-  constructor(ws){ this.ws = ws; this.id = 0; this.pending = new Map(); this.errors = [];
+  constructor(ws){ this.ws = ws; this.id = 0; this.pending = new Map(); this.errors = []; this.httpErrors = [];
     ws.addEventListener("message", ev => this.onMessage(ev.data)); }
   onMessage(raw){
     let msg; try{ msg = JSON.parse(raw); }catch(e){ return; }
@@ -39,6 +40,8 @@ class Cdp {
       const { resolve, reject } = this.pending.get(msg.id);
       this.pending.delete(msg.id);
       msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+    }else if(msg.method === "Network.responseReceived" && msg.params.response.status >= 400){
+      this.httpErrors.push(msg.params.response.status + " " + msg.params.response.url);
     }else if(msg.method === "Runtime.exceptionThrown"){
       this.errors.push("exception: " + ((msg.params.exceptionDetails.exception || {}).description || msg.params.exceptionDetails.text));
     }else if(msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error"){
@@ -94,7 +97,14 @@ try{
       try{ last = await evaluate(expr); if(last) return last; }catch(e){ last = e.message; }
       await sleep(150);
     }
-    throw new Error("等待超时：" + label + "（最后：" + JSON.stringify(last) + "）");
+    throw new Error("等待超时：" + label + "（最后：" + JSON.stringify(last) + "）\n页面：" + JSON.stringify(await evaluate(`(() => ({
+      search: document.getElementById('tcSearch') && document.getElementById('tcSearch').value,
+      req: document.getElementById('tcReq') && document.getElementById('tcReq').value,
+      listExists: !!document.getElementById('tcList'),
+      mode: (document.querySelector('[data-tc-mode].on') || {}).textContent || "",
+      rows: document.querySelectorAll('#tcList [data-tc-open]').length,
+      list: (document.getElementById('tcList') || {}).textContent || ""
+    }))()`)) + "\n浏览器错误：" + cdp.errors.slice(-8).join("\n") + "\nHTTP 错误：" + cdp.httpErrors.slice(-12).join("\n"));
   };
   const setViewport = (width, height, mobile) => call("Emulation.setDeviceMetricsOverride",
     { width, height, deviceScaleFactor: mobile ? 2 : 1, mobile });
@@ -121,24 +131,19 @@ try{
     })()`);
     await waitFor("location.pathname.indexOf('/login') === -1 && document.body && document.body.dataset.view", "登录完成 " + user, 12000);
     await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "应用初始化", 25000);
+    await evaluate(`(async () => { const { API } = await import("./js/core/api.js"); await API.post("/api/workspaces/${WS}/select"); return true; })()`);
+    await call("Page.reload", { ignoreCache: true });
+    await waitFor("document.body.dataset.view && document.readyState === 'complete'", "切换空间后重载");
+    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.currentWs.id === "${WS}" && rt.reqsLoaded)`, "固定验证空间", 25000);
   };
   /* 进入用例视图并选到一个有用例的项目（admin 全部可写） */
   const openCases = async () => {
     await call("Page.navigate", { url: BASE + "/#/testcases" });
     await waitFor("document.body.dataset.view === 'testcases'", "用例视图");
-    await waitFor(`(async () => {
-      const wait = ms => new Promise(r => setTimeout(r, ms));
-      for (let i = 0; i < 30; i++){ if (document.querySelector('[data-tc-open]')) return true; await wait(200); }
-      const sel = document.getElementById('tcReq');
-      if (sel){
-        for (const opt of [...sel.options]){
-          sel.value = opt.value;
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-          for (let i = 0; i < 20; i++){ if (document.querySelector('[data-tc-open]')) return true; await wait(150); }
-        }
-      }
-      return !!document.querySelector('[data-tc-open]');
-    })()`, "用例列表", 30000);
+    await waitFor(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded)`, "项目列表就绪", 30000);
+    await waitFor(`(() => { const sel = document.getElementById('tcReq'); return sel && [...sel.options].some(o => o.value && !/^__/.test(o.value)); })()`, "可用项目", 30000);
+    await evaluate(`document.querySelector('[data-tc-mode="cases"]').click()`);
+    await waitFor(`document.querySelector('[data-tc-mode="cases"]').getAttribute('aria-pressed') === 'true'`, "用例列表页签");
   };
   const visible = id => `(() => { const el = document.getElementById(${JSON.stringify(id)}); return !!el && getComputedStyle(el).display !== 'none' && el.classList.contains('open'); })()`;
 
@@ -168,12 +173,35 @@ try{
       steps: [ { action: "打开登录页", expected: "页面正常渲染" }, { action: "输入错误密码提交", expected: "提示密码错误且不跳转" } ]
     });
     window.__e2e = { reqId, caseId: created.id, stamp };
-    /* 重新加载该项目用例列表，让新用例行出现 */
+    /* 清掉可能残留的筛选，再按唯一标题定位新用例，避免分页与旧条件遮住它 */
+    const clear = document.getElementById('tcClearFilter');
+    if(clear) clear.click();
     sel.value = reqId; sel.dispatchEvent(new Event('change', { bubbles: true }));
-    return { reqId, caseId: created.id, createdBy: created.createdBy || null, me: rt.currentUser.displayName };
+    const search = document.getElementById('tcSearch');
+    search.value = ('E2E 执行链路 ' + stamp).toLowerCase();
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    return { reqId, caseId: created.id, stamp, createdBy: created.createdBy || null, me: rt.currentUser.displayName };
   })()`);
   assert(!seed.error && !!seed.caseId, "新建 E2E 用例成功" + (seed.error ? "：" + seed.error : ""));
-  await waitFor(`!!document.querySelector('[data-tc-open="${seed.caseId}"]')`, "新用例行渲染");
+  await waitFor(`!!document.querySelector('[data-tc-open="${seed.caseId}"]')`, "新用例行渲染", 5000).catch(async ex => {
+    console.log(JSON.stringify(await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      const { rt } = await import("./js/core/state.js");
+      const page = await API.get("/api/test-cases", { reqId: document.getElementById('tcReq').value, q: document.getElementById('tcSearch').value, limit: 10 });
+      return { page, reqs: rt.reqList.length, meta: document.getElementById('tcMeta').textContent, mode: document.querySelector('[data-tc-mode="cases"]').getAttribute('aria-pressed') };
+    })()`), null, 2));
+    throw ex;
+  });
+  const focusSeed = async () => {
+    await evaluate(`(() => {
+      document.querySelector('[data-tc-mode="cases"]').click();
+      const sel = document.getElementById('tcReq'); sel.value = window.__e2e.reqId; sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const clear = document.getElementById('tcClearFilter'); if(clear) clear.click();
+      const search = document.getElementById('tcSearch'); search.value = ('e2e 执行链路 ' + window.__e2e.stamp).toLowerCase(); search.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await waitFor(`!!document.querySelector('[data-tc-run="${seed.caseId}"]')`, "种子用例重新定位", 10000);
+  };
 
   /* A1 行归属：模块为独立列（v4 单行化后不再进 meta 行）；创建人不占行（详情抽屉的变更记录可查）。
      首次执行按钮文案为「执行」 */
@@ -214,6 +242,7 @@ try{
       execValue: exec.value,
       hasEnv: !!document.getElementById('runEnvironment'),
       hasKit: !!document.querySelector('#runKitMount .att-drop'),
+      defectHidden: document.getElementById('runDefectSection').hidden,
       title: document.getElementById('runFormTitle').textContent
     };
   })()`);
@@ -223,17 +252,28 @@ try{
   assert(a2.facts.indexOf("创建人") >= 0, "上下文显示创建人");
   assert(a2.execOptions >= 1 && !!a2.execValue, "执行人下拉默认当前登录人");
   assert(a2.hasEnv && a2.hasKit, "含执行环境字段与全局附件拖拽区");
+  assert(a2.defectHidden, "通过结果不展示转缺陷字段");
   await shot("case-run-dialog.png");
 
-  /* A3 记录失败：环境 + 备注 + 拖入证据（注入 PNG 到 kit），提交后上传 */
+  /* A3 记录失败：环境 + 备注 + 拖入证据，首次模拟转缺陷失败，重试不得重复记录 */
   const a3 = await evaluate(`(async () => {
     const wait = ms => new Promise(r => setTimeout(r, ms));
     const setVal = (id, v) => { const el = document.getElementById(id);
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
       el.dispatchEvent(new Event("input", { bubbles: true })); };
-    document.querySelector('#segCaseRun [data-run-status="failed"]').click();
+    const states = {};
+    for (const st of ["blocked", "skipped", "failed"]) {
+      document.querySelector('#segCaseRun [data-run-status="' + st + '"]').click();
+      await wait(30);
+      states[st] = { hidden: document.getElementById('runDefectSection').hidden, label: document.getElementById('btnDoRun').textContent.trim() };
+    }
+    const defectVisible = !document.getElementById('runDefectSection').hidden;
+    const submitLabel = document.getElementById('btnDoRun').textContent.trim();
     setVal("runEnvironment", "Chrome 120 / macOS 14");
     setVal("runNote", "刷新后可复现，疑似缓存未清");
+    setVal("runDefectNote", "合并提交：影响登录回归");
+    const sev = document.getElementById('runDefectSeverity');
+    sev.value = 'critical'; sev.dispatchEvent(new Event('change', { bubbles: true }));
     const c = document.createElement('canvas'); c.width = 16; c.height = 16;
     const x = c.getContext('2d'); x.fillStyle = '#B42318'; x.fillRect(0, 0, 16, 16);
     const blob = await new Promise(r => c.toBlob(r, 'image/png'));
@@ -243,20 +283,54 @@ try{
     inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true }));
     await wait(120);
     const chipBefore = document.querySelectorAll('#runKitMount .att-chip.pending').length;
+    const realFetch = window.fetch.bind(window);
+    window.__realFetch = realFetch;
+    window.fetch = (url, opts) => {
+      if(String(url).includes('/defect') && opts && opts.method === 'POST' && !window.__defectFailed){
+        window.__defectFailed = true;
+        return Promise.resolve(new Response(JSON.stringify({message:'模拟缺陷服务失败'}), {status:500, headers:{'Content-Type':'application/json'}}));
+      }
+      return realFetch(url, opts);
+    };
     document.getElementById('btnDoRun').click();
-    return { chipBefore };
+    return { chipBefore, defectVisible, submitLabel, states };
   })()`);
   assert(a3.chipBefore === 1, "拖入证据后待传清单出现 1 个 chip");
-  await waitFor(`!document.getElementById('dlgCaseRun').classList.contains('open')`, "记录提交并关框", 25000);
-  await waitFor(`(() => { const r = document.querySelector('[data-tc-open="${seed.caseId}"]'); return r && r.querySelector('.mini-tag.over'); })()`, "用例标记为失败");
+  assert(a3.states.blocked.hidden && a3.states.skipped.hidden, "阻塞/跳过不展示转缺陷字段");
+  assert(a3.defectVisible && a3.submitLabel === "记录并转缺陷", "失败结果展示合并缺陷字段与主操作");
+  await waitFor(`!document.getElementById('runDefectNotice').hidden`, "转缺陷失败进入部分成功态", 25000);
+  const partial = await evaluate(`(async () => {
+    const { API } = await import("./js/core/api.js");
+    window.fetch = window.__realFetch;
+    const runs = await API.getAllPages("/api/test-cases/" + window.__e2e.caseId + "/runs");
+    return {
+      runCount: runs.length,
+      locked: document.getElementById('runNote').disabled && document.getElementById('runEnvironment').disabled,
+      label: document.getElementById('btnDoRun').textContent.trim(),
+      onlyHidden: document.getElementById('btnDoRunOnly').hidden
+    };
+  })()`);
+  assert(partial.runCount === 1, "转缺陷失败后执行流水只保存 1 条");
+  assert(partial.locked && partial.label === "重试创建缺陷" && partial.onlyHidden, "部分成功态锁定执行字段并提供重试");
+  await shot("case-run-defect-partial.png");
+  await evaluate(`document.getElementById('btnDoRun').click()`);
+  await waitFor(`!document.getElementById('dlgCaseRun').classList.contains('open')`, "重试创建缺陷并关框", 25000);
+  await waitFor(`(() => { const r = document.querySelector('[data-tc-open="${seed.caseId}"]'); return r && r.querySelector('[data-tc-bug]'); })()`, "合并创建缺陷后回填用例");
 
-  /* A4 失败后按钮变「重新执行」并出现「转缺陷」 */
-  const a4 = await evaluate(`(() => {
+  /* A4 失败后按钮变「重新执行」，合并创建的缺陷直接回填 */
+  const a4 = await evaluate(`(async () => {
+    const { API } = await import("./js/core/api.js");
     const row = document.querySelector('[data-tc-open="${seed.caseId}"]');
-    return { runLabel: row.querySelector('[data-tc-run]').textContent.trim(), hasDefect: !!row.querySelector('[data-tc-defect]') };
+    const bug = row.querySelector('[data-tc-bug]');
+    const c = await API.get("/api/test-cases/" + window.__e2e.caseId);
+    const task = c.latestBugTaskId ? await API.get("/api/task/" + c.latestBugTaskId) : null;
+    const atts = task ? await API.getAllPages("/api/tasks/" + task.id + "/attachments") : [];
+    return { runLabel: row.querySelector('[data-tc-run]').textContent.trim(), hasDefect: !!row.querySelector('[data-tc-defect]'), desc: task ? task.description : "", atts: atts.length };
   })()`);
   assert(a4.runLabel === "重新执行", "已有结果后按钮文案为「重新执行」");
-  assert(a4.hasDefect, "失败后出现「转缺陷」入口");
+  assert(!a4.hasDefect, "已关联缺陷的失败行不重复显示转缺陷");
+  assert(a4.desc.includes("合并提交：影响登录回归") && a4.desc.includes("Chrome 120"), "合并提交把补充说明与环境写入缺陷");
+  assert(a4.atts >= 1, "合并提交复制本轮失败证据到缺陷");
 
   /* A5 执行历史：环境 chip、证据在线预览 + 下载按钮 */
   await evaluate(`document.querySelector('[data-tc-runs="${seed.caseId}"]').click()`);
@@ -310,36 +384,70 @@ try{
   await evaluate(`document.getElementById('dlgCaseRunsX').click()`);
   await waitFor(`!document.getElementById('dlgCaseRuns').classList.contains('open')`, "关闭执行历史");
 
-  /* A8 转缺陷：环境预填、证据清单、携带勾选、补充说明 */
-  await waitFor(`!!document.querySelector('[data-tc-defect="${seed.caseId}"]')`, "转缺陷入口就绪（列表刷新后）");
-  await evaluate(`document.querySelector('[data-tc-defect="${seed.caseId}"]').click()`);
-  await waitFor(visible("dlgCaseDefect"), "转缺陷弹框");
-  await waitFor(`document.getElementById('defectEvCount').textContent.length > 0`, "证据清单异步补齐");
+  /* A8 再记录一轮失败（不转缺陷），从执行历史直接转换该轮 */
+  await focusSeed();
+  await evaluate(`document.querySelector('[data-tc-run="${seed.caseId}"]').click()`);
+  await waitFor(visible("dlgCaseRun"), "再次执行弹框");
+  await evaluate(`(() => {
+    document.querySelector('#segCaseRun [data-run-status="failed"]').click();
+    const env = document.getElementById('runEnvironment');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(env), "value").set.call(env, "Chrome 121 / 历史轮次");
+    env.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById('btnDoRunOnly').click();
+    return true;
+  })()`);
+  await waitFor(`!document.getElementById('dlgCaseRun').classList.contains('open')`, "仅记录失败并关框", 25000);
+  await evaluate(`document.querySelector('[data-tc-runs="${seed.caseId}"]').click()`);
+  await waitFor(visible("dlgCaseRuns"), "再次打开执行历史");
+  await waitFor(`!!document.querySelector('#runsList [data-run-defect]')`, "历史失败行转缺陷入口");
+  await evaluate(`(async () => {
+    const c = document.createElement('canvas'); c.width = 16; c.height = 16;
+    const x = c.getContext('2d'); x.fillStyle = '#175CD3'; x.fillRect(0, 0, 16, 16);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    const file = new File([blob], 'e2e-历史轮次证据.png', { type: 'image/png' });
+    const dt = new DataTransfer(); dt.items.add(file);
+    const row = document.querySelector('#runsList [data-run-defect]').closest('.run-item');
+    row.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    row.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    return true;
+  })()`);
+  await waitFor(`document.querySelectorAll('#runsList [data-run-defect]')[0] && !!document.querySelector('#runsList [data-run-defect]').closest('.run-item').querySelector('.run-ev')`, "历史轮次证据上传", 25000);
+  await evaluate(`document.querySelector('#runsList [data-run-defect]').click()`);
+  await waitFor(visible("dlgCaseDefect"), "从历史记录打开转缺陷弹框");
   const a8 = await evaluate(`(() => {
-    const setVal = (id, v) => { const el = document.getElementById(id);
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
-      el.dispatchEvent(new Event("input", { bubbles: true })); };
     const env = document.getElementById('defectEnvironment').value;
     const carry = document.getElementById('defectCarry');
     const chips = document.querySelectorAll('#defectEvidenceList .att-chip').length;
     document.getElementById('defectSeverity').value = 'critical';
     document.getElementById('defectSeverity').dispatchEvent(new Event('change', { bubbles: true }));
-    setVal('defectNote', '补充：仅 macOS 复现，Windows 正常');
+    const note = document.getElementById('defectNote');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(note), "value").set.call(note, "补充：仅 macOS 复现，Windows 正常");
+    note.dispatchEvent(new Event("input", { bubbles: true }));
     return { env, carryChecked: carry.checked, carryDisabled: carry.disabled, chips };
   })()`);
-  assert(a8.env.indexOf("Chrome 120") >= 0, "发现环境预填上一轮执行环境");
-  assert(a8.chips >= 1 && a8.carryChecked && !a8.carryDisabled, "展示失败证据清单且默认携带");
+  assert(a8.env.includes("历史轮次"), "历史记录转缺陷预填选中轮次的环境");
+  assert(a8.chips >= 1 && a8.carryChecked && !a8.carryDisabled, "展示选中轮次失败证据清单且默认携带");
   await shot("case-defect-dialog.png");
-  await evaluate(`document.getElementById('btnDoDefect').click()`);
-  await waitFor(`!document.getElementById('dlgCaseDefect').classList.contains('open')`, "缺陷创建并关框", 25000);
+  await evaluate(`(() => {
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (url, opts) => {
+      if(String(url).includes('/defect') && opts && opts.method === 'POST') window.__defectReq = JSON.parse(opts.body);
+      return realFetch(url, opts);
+    };
+    document.getElementById('btnDoDefect').click();
+    return true;
+  })()`);
+  await waitFor(`!document.getElementById('dlgCaseDefect').classList.contains('open')`, "历史轮次缺陷创建并关框", 25000);
+  const sentRun = await evaluate(`window.__defectReq && window.__defectReq.runId`);
+  assert(!!sentRun, "转缺陷请求显式携带选中的 runId");
 
   /* A9 缺陷抽屉自动打开：描述含补充说明/环境，附件携带证据，「来源用例」反查行 */
   await waitFor(`(() => { const d = document.getElementById('taskDrawer'); return d && d.classList.contains('on'); })()`, "缺陷抽屉打开", 25000);
-  await waitFor(`(() => { const dd = document.getElementById('readSourceCase'); return dd && dd.querySelectorAll('.ev-case-link').length > 0; })()`, "来源用例反查行", 25000);
-  const a9 = await evaluate(`(async () => {
+  const a9 = await waitFor(`(async () => {
     const { rt } = await import("./js/core/state.js");
     const dd = document.getElementById('readSourceCase');
-    const link = dd.querySelector('.ev-case-link');
+    const link = dd && dd.querySelector('.ev-case-link');
+    if(!link) return null;
     const desc = (document.getElementById('readDesc') || {}).textContent || "";
     window.__e2e.bugId = rt.editingId;
     window.__e2e.caseLinkReq = link.getAttribute('data-ev-case-req');
@@ -349,9 +457,9 @@ try{
       linkReq: link.getAttribute('data-ev-case-req'),
       linkId: link.getAttribute('data-ev-case'),
       descHasNote: desc.indexOf('仅 macOS 复现') >= 0,
-      descHasEnv: desc.indexOf('Chrome 120') >= 0
+      descHasEnv: desc.indexOf('Chrome 121') >= 0
     };
-  })()`);
+  })()`, "缺陷抽屉来源与描述", 25000);
   assert(a9.linkId === seed.caseId, "来源用例反查指向本用例");
   assert(a9.linkText.indexOf("TC-") === 0, "来源用例 chip 带用例编号");
   assert(a9.descHasNote, "缺陷描述含转缺陷补充说明");
@@ -395,8 +503,15 @@ try{
   await waitFor("document.body.dataset.layout === 'mobile' && document.body.dataset.view === 'testcases'", "移动布局");
   /* 移动端 fresh 加载默认项目可能不是种子用例所在项目：等项目列表就绪后，把下拉切到该项目再等行渲染 */
   await waitFor(`import("./js/core/state.js").then(({rt}) => rt.reqsLoaded)`, "移动端项目列表就绪", 25000);
+  await evaluate(`document.querySelector('[data-tc-mode="cases"]').click()`);
+  await waitFor(`document.querySelector('[data-tc-mode="cases"]').getAttribute('aria-pressed') === 'true'`, "移动端用例列表页签");
   await waitFor(`(() => { const sel = document.getElementById('tcReq'); return sel && [...sel.options].some(o => o.value === ${JSON.stringify(seed.reqId)}); })()`, "移动端项目下拉就绪", 25000);
-  await evaluate(`(() => { const sel = document.getElementById('tcReq'); sel.value = ${JSON.stringify(seed.reqId)}; sel.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+  await evaluate(`(() => {
+    const clear = document.getElementById('tcClearFilter'); if(clear) clear.click();
+    const sel = document.getElementById('tcReq'); sel.value = ${JSON.stringify(seed.reqId)}; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const search = document.getElementById('tcSearch'); search.value = ${JSON.stringify(("e2e 执行链路 " + seed.stamp).toLowerCase())}; search.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
   await waitFor(`!!document.querySelector('[data-tc-run="${seed.caseId}"]')`, "移动端用例执行按钮", 25000);
   await evaluate(`document.querySelector('[data-tc-run="${seed.caseId}"]').click()`);
   await waitFor(visible("dlgCaseRun"), "移动端执行弹框");
@@ -414,20 +529,37 @@ try{
   assert(b.cols === 1 && b.frCols === 1, "执行弹框与表单行移动端单列");
   assert(b.sheetRight <= 391 && !b.overflow, "弹框在 390 宽内、无横向溢出");
   await shot("case-run-mobile.png");
+  await evaluate(`document.querySelector('#segCaseRun [data-run-status="failed"]').click()`);
+  await waitFor(`!document.getElementById('runDefectSection').hidden`, "移动端转缺陷表单展开");
+  const bm = await evaluate(`(() => {
+    const sheet = document.querySelector('#dlgCaseRun .sheet').getBoundingClientRect();
+    return { right: sheet.right, overflow: document.documentElement.scrollWidth > 391, label: document.getElementById('btnDoRun').textContent.trim() };
+  })()`);
+  assert(!bm.overflow && bm.right <= 391 && bm.label === "记录并转缺陷", "移动端转缺陷表单无溢出且主操作明确");
+  await shot("case-run-mobile-defect.png");
   await evaluate(`document.getElementById('dlgCaseRunX').click()`);
+  await waitFor(`document.getElementById('dlgConfirm').classList.contains('open')`, "移动端未保存确认");
+  await evaluate(`document.getElementById('dlgConfirmOk').click()`);
   await waitFor(`!document.getElementById('dlgCaseRun').classList.contains('open')`, "移动端关框");
 
-  /* ---------------- C 查看者 wujun：只读拦截 ---------------- */
+  /* ---------------- C 查看者 zhoujinsong：只读拦截 ---------------- */
   await setViewport(1440, 900, false);
   await login(VIEWER);
   await openCases();
+  await waitFor(`(() => { const sel = document.getElementById('tcReq'); return sel && [...sel.options].some(o => o.value === ${JSON.stringify(seed.reqId)}); })()`, "查看者项目权限", 25000);
+  await evaluate(`(() => {
+    const clear = document.getElementById('tcClearFilter'); if(clear) clear.click();
+    const sel = document.getElementById('tcReq'); sel.value = ${JSON.stringify(seed.reqId)}; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(`!!document.querySelector('[data-tc-open="${seed.caseId}"]')`, "查看者可见种子用例", 25000);
   const c = await evaluate(`(() => {
-    const row = document.querySelector('[data-tc-open]');
+    const row = document.querySelector('[data-tc-open="${seed.caseId}"]');
     return { hasRun: !!row.querySelector('[data-tc-run]'), hasDefect: !!row.querySelector('[data-tc-defect]'), hasRuns: !!row.querySelector('[data-tc-runs]') };
   })()`);
   assert(!c.hasRun && !c.hasDefect, "查看者用例行无执行/转缺陷按钮");
   assert(c.hasRuns, "查看者仍可看执行历史");
-  await evaluate(`document.querySelector('[data-tc-runs]').click()`);
+  await evaluate(`document.querySelector('[data-tc-runs="${seed.caseId}"]').click()`);
   await waitFor(visible("dlgCaseRuns"), "查看者执行历史");
   await waitFor(`!!document.querySelector('#runsList .run-item, #runsList .rep-empty')`, "查看者历史内容");
   const c2 = await evaluate(`(() => {
@@ -451,6 +583,7 @@ try{
 }catch(e){
   console.error("E2E 异常：" + (e && e.message || e));
   if(cdp && cdp.errors.length) console.error("捕获的运行时错误：\n  " + cdp.errors.join("\n  "));
+  if(cdp && cdp.httpErrors.length) console.error("HTTP 错误：\n  " + cdp.httpErrors.join("\n  "));
   process.exitCode = 1;
 }finally{
   try{ if(cdp) cdp.ws.close(); }catch(e){}

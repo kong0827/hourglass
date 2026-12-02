@@ -64,6 +64,10 @@
     SELECT * FROM test_case_run WHERE id = #{id}
   </select>
 
+  <select id="selectByIdForUpdate" resultType="com.hourglass.entity.TestCaseRun">
+    SELECT * FROM test_case_run WHERE id = #{id} FOR UPDATE
+  </select>
+
   <select id="selectByCase" resultType="com.hourglass.entity.TestCaseRun">
     SELECT * FROM test_case_run
     WHERE workspace_id = #{workspaceId} AND case_id = #{caseId}

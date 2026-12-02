@@ -233,6 +233,13 @@
       AND b.status = 'released' AND b.released_at IS NOT NULL AND b.created_at IS NOT NULL
   </select>
 
+  <select id="selectCycleCount" resultType="int">
+    SELECT COUNT(*)
+    FROM dev_branch b
+    WHERE <include refid="pageWhere"/>
+      AND b.status = 'released' AND b.released_at IS NOT NULL AND b.created_at IS NOT NULL
+  </select>
+
   <select id="selectById" resultType="DevBranch">
     SELECT <include refid="branchCols"/>, <include refid="repoCols"/>
     FROM dev_branch b

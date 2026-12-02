@@ -73,6 +73,8 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/baseline/01_schema_full.sq
 
 **已有库升级到「成员职能、项目兼岗与标签字典」版本：先执行 `sql/69_member_job_title_role_options.sql`，再替换 jar。** 新 jar 会读写 `workspace_member.job_title`、`project_member_role.secondary_role_titles` 与 `workspace_member_label_option`，缺结构会让成员列表、项目花名册与负责人下拉报错。69 幂等、只增列建表、不回填、不改权限；执行后全库 56 表，全库备份与恢复需包含新表。
 
+**已有库升级到「定向邀请与自助注册」版本：先执行 `sql/163_targeted_invites.sql`，再替换 jar。** 新 jar 会读写 `invite.target_email` / `target_user_id` / `accepted_by` / `accepted_at`，缺结构会让邀请列表和加入接口报错。163 幂等、只增可空列与索引、不回填、不改已有邀请；执行后仍为 120 张表。执行前照常做全库备份。
+
 ## 2. 上传后端与前端
 
 自动部署（推荐）：本地执行 `bash deploy/deploy.sh`，脚本会按改动范围只发布 jar 或只发布前端，并完成校验与备份。部署脚本保留已有备份，不自动清理。
@@ -128,7 +130,7 @@ sudo chmod 600 /etc/hourglass.env
 > 说明：`AUTH_USER/AUTH_PASSWORD` 仅用于**首次启动引导创建管理员**（库中已有用户后不再读取）；后续账号由平台管理员在「设置 → 平台 → 账号管理」创建下发，不开放注册。每个账号自动有个人空间；可另建共享空间，成员通过邀请链接加入（按登录名直接加人仅平台管理员可用，普通空间主请使用邀请链接）。
 > **值的写法（systemd 解析，和 shell 不同）**：每行的说明必须单独一行用 `#` 开头，**不要写在值后面**（行尾的 `#` 及其后内容会整个算进变量值里）；含 `$`、空格等特殊字符的值建议用单引号包裹（如 `AUTH_PASSWORD='$2y$10$...'`），引号会被剥掉、值保持不变。应用侧仅接受完整 60 位 bcrypt 格式，格式不符时按普通明文处理。
 
-自动部署要求 `/etc/hourglass.env` 显式设置经核实的 `DB_NAME`，不能依赖应用的默认库名。其余可选项（有默认值）：`DB_HOST`（默认 127.0.0.1）、`DB_USER`（默认 hourglass）、`SERVER_PORT`（默认 8080）、`BIND_ADDR`（默认 127.0.0.1）、`ATTACH_DIR`（附件目录，默认 `/opt/hourglass/data/attachments`，需确保 hourglass 用户可写）、`UPLOAD_MAX_BYTES`（附件单文件上限，默认 10MB）、`UPLOAD_MAX_REQUEST_BYTES`（整个上传请求上限，默认 12MB；单文件调到 12MB 以上须同步调大）、`UPLOAD_ALLOWED_EXT`（允许的扩展名）、`UPLOAD_MAX_FILES` / `UPLOAD_COMMENT_MAX_FILES`（一次选择数量，默认 20 / 5）、`TRASH_RETAIN_DAYS`（工作项与文档回收站保留天数，默认 30）、`WECOM_MSG_RETAIN_DAYS`（企微消息日志保留天数，默认 30）、`SHARE_LINK_DAYS`（公开分享链接默认有效期，默认 30 天，限 1~365）、`SESSION_TIMEOUT` / `SESSION_COOKIE_MAX_AGE`（登录会话与 Cookie 有效期，默认均为 30d，两值须一致）。出站超时（毫秒，默认值即旧行为）：`AI_CONNECT_TIMEOUT_MS` / `AI_READ_TIMEOUT_MS` / `AI_STREAM_TIMEOUT_MS`（默认 10000 / 90000 / 200000，AI 读超时调大时须同步调大流超时与 nginx 对 `/hourglass/api/ai/` 的 `proxy_read_timeout`）、`GIT_CONNECT_TIMEOUT_MS` / `GIT_READ_TIMEOUT_MS`（5000 / 30000）、`WECOM_CONNECT_TIMEOUT_MS` / `WECOM_READ_TIMEOUT_MS`（3000 / 10000）、`NOTIFY_CONNECT_TIMEOUT_MS` / `NOTIFY_READ_TIMEOUT_MS`（2000 / 3000）。
+自动部署要求 `/etc/hourglass.env` 显式设置经核实的 `DB_NAME`，不能依赖应用的默认库名。其余可选项（有默认值）：`DB_HOST`（默认 127.0.0.1）、`DB_USER`（默认 hourglass）、`SERVER_PORT`（默认 8080）、`BIND_ADDR`（默认 127.0.0.1）、`ATTACH_DIR`（附件目录，默认 `/opt/hourglass/data/attachments`，需确保 hourglass 用户可写）、`UPLOAD_MAX_BYTES`（附件单文件上限，默认 10MB）、`UPLOAD_MAX_REQUEST_BYTES`（整个上传请求上限，默认 12MB；单文件调到 12MB 以上须同步调大）、`UPLOAD_ALLOWED_EXT`（允许的扩展名）、`UPLOAD_MAX_FILES` / `UPLOAD_COMMENT_MAX_FILES`（一次选择数量，默认 20 / 5）、`TRASH_RETAIN_DAYS`（工作项与文档回收站保留天数，默认 30）、`WECOM_MSG_RETAIN_DAYS`（企微消息日志保留天数，默认 30）、`SHARE_LINK_DAYS`（公开分享链接默认有效期，默认 30 天，限 1~365）、`SESSION_TIMEOUT` / `SESSION_COOKIE_MAX_AGE`（登录会话与 Cookie 有效期，默认均为 30d，两值须一致）。出站超时（毫秒，默认值即旧行为）：`AI_CONNECT_TIMEOUT_MS` / `AI_READ_TIMEOUT_MS` / `AI_STREAM_TIMEOUT_MS`（默认 10000 / 90000 / 200000；这三项也可由平台管理员在「设置 → 团队 AI」按秒覆盖，库值优先于环境变量、未填才用默认，保存后对全员下一次调用生效；无论走哪边，AI 回答超时调大时都须同步调大流式回答超时与 nginx 对 `/hourglass/api/ai/` 的 `proxy_read_timeout`）、`GIT_CONNECT_TIMEOUT_MS` / `GIT_READ_TIMEOUT_MS`（5000 / 30000）、`WECOM_CONNECT_TIMEOUT_MS` / `WECOM_READ_TIMEOUT_MS`（3000 / 10000）、`NOTIFY_CONNECT_TIMEOUT_MS` / `NOTIFY_READ_TIMEOUT_MS`（2000 / 3000）。
 
 **提醒推送渠道**（可选）：`NOTIFY_TYPE=webhook|serverchan|pushplus`（默认 webhook），`NOTIFY_TOKEN`（pushplus 的 token）。推送 webhook 已改为**按空间配置**（页面「空间设置」里填写，由空间主维护），环境变量里不再需要 `NOTIFY_WEBHOOK`；渠道说明见第 9 节。
 
@@ -270,7 +272,7 @@ sudo systemctl restart hourglass
 - [ ] 平台管理员：`设置 → 平台 → 账号管理` 新增用户 / 重置密码 / 删除用户可用；普通成员看不到「平台」页签、直接访问接口返回 403
 - [ ] 平台管理员建号 → 新账号登录看到全新个人空间；互相看不到数据
 - [ ] 侧栏空间切换器：新建共享空间 →「设置 → 成员与权限」生成邀请链接
-- [ ] 共享空间 →「设置 → 成员与权限」→「邀请链接」生成并复制；已有账号的同事登录后打开链接一键加入；未登录打开会引导先登录再回来加入；新同事须先由平台管理员在账号管理中建号
+- [ ] 共享空间 →「设置 → 成员与角色」→「添加成员」生成并复制；可一次预设「可参与 / 可测试 / 只读」项目权限；已有账号的同事登录后打开链接一键加入；未登录打开会引导先登录再回来加入；新同事须先由平台管理员在账号管理中建号
 - [ ] 侧栏底部点自己的名字：可修改显示名（负责人默认值随之更新）与密码
 - [ ] 邀请链接撤销/过期后打开提示失效；被移除成员重新打开邀请链接可再次加入
 - [ ] 被添加的账号刷新后能看到共享空间；两人同时打开：一方改动 1 秒内另一方自动刷新

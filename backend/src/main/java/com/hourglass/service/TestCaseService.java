@@ -39,6 +39,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -253,6 +254,13 @@ public class TestCaseService {
         query.setSortDir("asc".equals(query.getSortDir()) ? "asc" : "desc");
         if (query.getExcludeIds() != null && query.getExcludeIds().size() > MAX_EXCLUDE) {
             throw AppException.badRequest("取消勾选的行最多 " + MAX_EXCLUDE + " 条，请改用明确勾选");
+        }
+        query.setExcludePlanId(Texts.trimToNull(query.getExcludePlanId()));
+        if (query.getExcludePlanId() != null) {
+            com.hourglass.entity.TestPlan excluded = planMapper.selectById(query.getExcludePlanId());
+            if (excluded == null || !workspaceId.equals(excluded.getWorkspaceId()) || !rid.equals(excluded.getReqId())) {
+                throw AppException.notFound("计划不存在或不属于当前项目");
+            }
         }
         return rid;
     }
@@ -837,20 +845,35 @@ public class TestCaseService {
             bucket.add(a);
         }
         for (TestCaseRun r : rows) {
-            CaseRunView v = new CaseRunView();
-            v.setId(r.getId());
-            v.setStatus(r.getStatus());
-            v.setNote(r.getNote());
-            v.setStepResults(parseStepResults(r.getStepResults()));
-            v.setEnvironment(r.getEnvironment());
-            v.setBugTaskId(r.getBugTaskId());
-            v.setExecutedBy(r.getExecutedBy());
-            v.setCreatedAt(r.getCreatedAt());
-            List<Attachment> atts = byTarget.get(r.getId());
-            v.setAttachments(atts == null ? new ArrayList<Attachment>() : atts);
-            out.add(v);
+            out.add(toRunView(r, byTarget.get(r.getId())));
         }
         return com.hourglass.dto.PageResult.of(out, total, safeOffset, safeLimit);
+    }
+
+    /** 精确执行记录：失败抽屉与转缺陷共用同一轮上下文和附件 */
+    public CaseRunView runDetail(String workspaceId, String userId, String caseId, String runId) {
+        TestCase c = get(workspaceId, caseId);
+        projectAccess.assertView(workspaceId, userId, c.getReqId());
+        TestCaseRun run = runMapper.selectById(runId);
+        if (run == null || !workspaceId.equals(run.getWorkspaceId()) || !caseId.equals(run.getCaseId())) {
+            throw AppException.notFound("执行记录不存在：" + runId);
+        }
+        return toRunView(run, attachmentMapper.selectByTargets(workspaceId,
+                AttachmentService.KIND_CASE_RUN, java.util.Collections.singletonList(runId)));
+    }
+
+    private CaseRunView toRunView(TestCaseRun r, List<Attachment> attachments) {
+        CaseRunView v = new CaseRunView();
+        v.setId(r.getId());
+        v.setStatus(r.getStatus());
+        v.setNote(r.getNote());
+        v.setStepResults(parseStepResults(r.getStepResults()));
+        v.setEnvironment(r.getEnvironment());
+        v.setBugTaskId(r.getBugTaskId());
+        v.setExecutedBy(r.getExecutedBy());
+        v.setCreatedAt(r.getCreatedAt());
+        v.setAttachments(attachments == null ? new ArrayList<Attachment>() : attachments);
+        return v;
     }
 
     /** 失败证据上传：附件挂在本轮执行记录下，删除流水时一并清理 */
@@ -1634,6 +1657,14 @@ public class TestCaseService {
         return run(userId, workspaceId, id, req, null);
     }
 
+    /** 批量执行专用入口：NESTED 传播，单条失败只回滚到自己的保存点，
+        不把外层事务标记为 rollback-only（否则整批提交时抛 UnexpectedRollbackException）。
+        必须经代理调用才生效，内部自调用 run() 不再叠加 REQUIRED 拦截。 */
+    @Transactional(propagation = Propagation.NESTED)
+    public TestCaseRun runForBatch(String userId, String workspaceId, String id, CaseRunRequest req, String planId) {
+        return run(userId, workspaceId, id, req, planId);
+    }
+
     /** 记录一次执行结果；planId 非空表示由测试计划批量执行发起（流水带计划归属，便于回溯） */
     @Transactional
     public TestCaseRun run(String userId, String workspaceId, String id, CaseRunRequest req, String planId) {
@@ -1744,17 +1775,30 @@ public class TestCaseService {
 
     /**
      * 执行失败转缺陷：生成 bug 类型任务（严重度必填，缺陷字段口径），
-     * 并回填用例与最近一轮失败流水的缺陷引用。
+     * 并回填用例与指定失败流水的缺陷引用。
      */
     @Transactional
     public Task fileDefect(String userId, String workspaceId, String id, CaseDefectRequest req) {
         TestCase c = get(workspaceId, id);
         projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_FILE_DEFECT);
-        if (!CaseMeta.STATUS_FAILED.equals(c.getLatestStatus())) {
-            throw AppException.badRequest("只有执行失败的用例才能转缺陷");
+        String runId = Texts.trimToNull(req.getRunId());
+        if (runId == null) {
+            throw AppException.badRequest("必须指定要转缺陷的执行记录");
         }
-        TestCaseRun latest = runMapper.selectLatestByCase(id);
-        boolean failedRun = latest != null && CaseMeta.STATUS_FAILED.equals(latest.getStatus());
+        TestCaseRun run = runMapper.selectByIdForUpdate(runId);
+        if (run == null || !workspaceId.equals(run.getWorkspaceId()) || !id.equals(run.getCaseId())) {
+            throw AppException.notFound("执行记录不存在：" + runId);
+        }
+        if (!CaseMeta.STATUS_FAILED.equals(run.getStatus())) {
+            throw AppException.badRequest("只有执行失败的记录才能转缺陷");
+        }
+        if (Texts.trimToNull(run.getBugTaskId()) != null) {
+            Task existing = taskMapper.selectById(run.getBugTaskId());
+            if (existing == null || !workspaceId.equals(existing.getWorkspaceId())) {
+                throw AppException.badRequest("该执行记录关联的缺陷已不存在");
+            }
+            return existing;
+        }
         TaskSaveRequest tReq = new TaskSaveRequest();
         /* 任务标题/描述上限（60/2000）比用例口径窄：自动转出时截断，完整信息留在用例本体 */
         tReq.setTitle(Texts.cut(c.getTitle(), 60));
@@ -1766,16 +1810,14 @@ public class TestCaseService {
         tReq.setReqId(c.getReqId());
         /* 用例关联了需求时，缺陷任务沿用该关联，保持追溯链一致 */
         tReq.setDemandId(c.getDemandId());
-        tReq.setDescription(Texts.cut(buildDefectDescription(c, failedRun ? latest : null,
+        tReq.setDescription(Texts.cut(buildDefectDescription(c, run,
                 Texts.trimToNull(req.getNote())), 2000));
         Task task = taskCommandService.create(userId, workspaceId, tReq);
         caseMapper.updateLatestBug(workspaceId, id, task.getId());
-        if (failedRun) {
-            runMapper.updateBugTask(latest.getId(), task.getId());
-        }
+        runMapper.updateBugTask(run.getId(), task.getId());
         int copied = 0;
-        if (failedRun && (req.getCarryEvidence() == null || req.getCarryEvidence())) {
-            copied = attachmentService.copyRunEvidenceToTask(userId, workspaceId, latest.getId(), task.getId());
+        if (req.getCarryEvidence() == null || req.getCarryEvidence()) {
+            copied = attachmentService.copyRunEvidenceToTask(userId, workspaceId, run.getId(), task.getId());
         }
         auditService.recordCurrent(workspaceId, "test_case_defect", "test_case", c.getId(), c.getTitle(), true,
                 "用例「" + caseNoText(c) + " " + c.getTitle() + "」转出缺陷「" + task.getTitle() + "」"
@@ -2600,8 +2642,8 @@ public class TestCaseService {
                 sb.append("\n未通过步骤：\n").append(bad);
             }
         }
-        if (c.getLatestNote() != null) {
-            sb.append("\n失败备注：").append(c.getLatestNote()).append("\n");
+        if (latest != null && latest.getNote() != null) {
+            sb.append("\n失败备注：").append(latest.getNote()).append("\n");
         }
         if (extraNote != null) {
             sb.append("\n转缺陷补充：").append(extraNote).append("\n");

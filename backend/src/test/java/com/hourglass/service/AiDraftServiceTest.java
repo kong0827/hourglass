@@ -5,6 +5,8 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiDraftRequest;
 import com.hourglass.dto.AiDraftResponse;
+import com.hourglass.dto.AiFormDraftRequest;
+import com.hourglass.dto.AiFormDraftResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,6 +59,14 @@ class AiDraftServiceTest {
         req.setProjectId(PROJECT);
         req.setTitle(title);
         req.setDescription(desc);
+        return req;
+    }
+
+    private static AiFormDraftRequest formRequest(String entityType, String title) {
+        AiFormDraftRequest req = new AiFormDraftRequest();
+        req.setProjectId(PROJECT);
+        req.setTitle(title);
+        req.setEntityType(entityType);
         return req;
     }
 
@@ -199,5 +209,69 @@ class AiDraftServiceTest {
                 AiDraftService.KIND_ACCEPTANCE, request("标题", "描述")));
         assertEquals(429, e.getCode());
         verify(client, times(20)).chat(any(AiConfig.class), anyString(), anyString(), eq(true));
+    }
+
+    @Test
+    void demandFormReturnsDescriptionAndAcceptance() {
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true)))
+                .thenReturn(reply("{\"description\":\"支持按项目筛选后导出。\",\"acceptance\":\"1. 可选择项目\\n2. 导出内容与筛选一致\",\"completion\":\"\",\"reproSteps\":\"\",\"note\":\"\"}"));
+
+        AiFormDraftResponse res = service.generateForm(USER, WS, formRequest("demand", "按项目导出对账单"));
+
+        assertEquals("demand", res.getEntityType());
+        assertEquals("支持按项目筛选后导出。", res.getDescription());
+        assertEquals("1. 可选择项目\n2. 导出内容与筛选一致", res.getAcceptance());
+        assertEquals("", res.getCompletion());
+        assertEquals(165, res.getUsage().getTotalTokens());
+        verify(access).assertWrite(WS, USER, PROJECT);
+    }
+
+    @Test
+    void bugFormReturnsReproStepsAndCompletion() {
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true)))
+                .thenReturn(reply("{\"description\":\"支付回调超时后订单仍显示处理中。\",\"acceptance\":\"\",\"completion\":\"1. 超时后停止处理\\n2. 订单状态可恢复\",\"reproSteps\":\"1. 进入订单详情\\n2. 模拟支付回调超时\\n3. 期望提示失败，实际仍处理中\",\"note\":\"\"}"));
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+
+        AiFormDraftResponse res = service.generateForm(USER, WS, formRequest("bug", "支付回调超时订单状态不更新"));
+
+        verify(client).chat(any(AiConfig.class), system.capture(), anyString(), eq(true));
+        assertTrue(system.getValue().contains("复现步骤"));
+        assertEquals("1. 进入订单详情\n2. 模拟支付回调超时\n3. 期望提示失败，实际仍处理中", res.getReproSteps());
+        assertTrue(res.getCompletion().contains("超时后停止处理"));
+    }
+
+    @Test
+    void formExistingContentIsSentWithNoRepeatInstruction() {
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true)))
+                .thenReturn(reply("{\"description\":\"\",\"acceptance\":\"补充异常场景\",\"completion\":\"\",\"reproSteps\":\"\",\"note\":\"\"}"));
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        AiFormDraftRequest req = formRequest("demand", "按项目导出对账单");
+        req.setExistingDescription("已有背景：只导所选项目。");
+        req.setExistingAcceptance("1. 导出成功");
+
+        service.generateForm(USER, WS, req);
+
+        verify(client).chat(any(AiConfig.class), system.capture(), user.capture(), eq(true));
+        assertTrue(system.getValue().contains("不要重复或改写已有内容"));
+        assertTrue(user.getValue().contains("已有描述（不要重复）：\n---\n已有背景：只导所选项目。\n---"));
+        assertTrue(user.getValue().contains("已有验收标准（不要重复）：\n---\n1. 导出成功\n---"));
+    }
+
+    @Test
+    void invalidFormEntityDoesNotCallModel() {
+        AppException e = assertThrows(AppException.class,
+                () -> service.generateForm(USER, WS, formRequest("unknown", "标题")));
+        assertEquals(400, e.getCode());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void emptyFormDraftGivesReadableError() {
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(true)))
+                .thenReturn(reply("{\"description\":\"\",\"acceptance\":\"\",\"completion\":\"\",\"reproSteps\":\"\",\"note\":\"\"}"));
+        AppException e = assertThrows(AppException.class,
+                () -> service.generateForm(USER, WS, formRequest("task", "标题")));
+        assertEquals(502, e.getCode());
     }
 }

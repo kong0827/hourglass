@@ -90,22 +90,27 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
   <div class="sheet sm grant-sheet">
     <div class="sheet-head">
       <div style="flex:1 1 auto;min-width:0">
-        <h2 id="dlgInviteCreateTitle">生成邀请链接</h2>
-        <div class="desc">对方通过链接加入后，默认可看到你在这里分配的项目；未分配的项目不可见。</div>
+        <h2 id="dlgInviteCreateTitle">添加成员</h2>
+        <div class="desc">生成链接后发给同事，对方确认即可加入。填写受邀邮箱可定向邀请，无账号同事可自助注册。</div>
       </div>
       <button class="icon-btn sm" type="button" id="dlgInviteCreateX" aria-label="关闭">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
       </button>
     </div>
     <div class="sheet-body">
-      <div class="grant-tip">邀请链接可被多人使用，同样的项目权限会应用到每位通过该链接加入的人。加入后仍可在「成员与角色」中调整。</div>
+      <div class="field" id="fInviteTargetEmail">
+        <label for="inviteTargetEmail">受邀邮箱 <span class="hint">（选填）</span></label>
+        <input id="inviteTargetEmail" type="email" maxlength="254" placeholder="填写后仅该邮箱可使用，无账号可自助注册" autocomplete="off" />
+        <span class="err">邮箱格式不正确</span>
+      </div>
+      <div class="grant-tip">新成员默认不参与任何项目；下面选择「可参与 / 可测试 / 只读」后，对方加入即可看到对应项目。项目角色仅用于展示，可加入后再设置，不影响权限。</div>
       <div class="grant-list" id="inviteGrantList"><div class="foot-note">加载中…</div></div>
       <div class="grant-summary" id="inviteGrantSummary"></div>
     </div>
     <div class="sheet-foot">
-      <span class="hint">链接 7 天有效，可随时撤销</span>
+      <span class="hint" id="inviteTypeHint">链接 7 天有效，可多人使用，也可随时撤销</span>
       <button class="btn" type="button" id="dlgInviteCreateCancel">取消</button>
-      <button class="btn primary" type="button" id="dlgInviteCreateOk">生成链接</button>
+      <button class="btn primary" type="button" id="dlgInviteCreateOk">生成并复制链接</button>
     </div>
   </div>
 </div>
@@ -116,7 +121,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
     <div class="sheet-head">
       <div style="flex:1 1 auto;min-width:0">
         <h2 id="dlgMemberGrantsTitle">分配项目</h2>
-        <div class="desc" id="dlgMemberGrantsDesc">未选择「可参与 / 只读」的项目，该成员看不到。</div>
+        <div class="desc" id="dlgMemberGrantsDesc">未选择「可参与 / 可测试 / 只读」的项目，该成员看不到。</div>
       </div>
       <button class="icon-btn sm" type="button" id="dlgMemberGrantsX" aria-label="关闭">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>

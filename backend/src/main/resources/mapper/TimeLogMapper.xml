@@ -208,6 +208,7 @@
   <select id="selectReviewHourLogs" resultType="com.hourglass.dto.ReviewHourLog">
     SELECT l.id,
            DATE(l.started_at) AS date,
+           l.started_at AS started_at,
            l.user_id AS user_id,
            COALESCE(NULLIF(TRIM(u.display_name), ''), u.username, l.user_id) AS member,
            l.task_id AS task_id,

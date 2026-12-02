@@ -3501,7 +3501,7 @@ function jumpBoard(){
   if(f.cat === NONE) left.push("未分类");
   state.versions = [st.id]; state.columns = []; state.completion = ""; state.due = null;
   state.focus = false; state.blocked = false; state.doneScope = "all";
-  state.reqs = [st.reqId];
+  state.reqs = [st.reqId]; state.reqSets = []; state.reqAll = false;
   if(searchInput) searchInput.value = state.q;
   if(searchWrap) searchWrap.classList.toggle("has", !!state.q);
   showView("board");

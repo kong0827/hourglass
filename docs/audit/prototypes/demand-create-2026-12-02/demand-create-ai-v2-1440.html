@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>需求池 · 新建需求 1440</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--tbl-head:#F9FAFB;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-hover:#1D4ED8;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-fg:#067647;--success-border:#A6F4C5;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-fg:#B54708;
+  --danger:#F04438;--danger-soft:#FEF3F2;--danger-fg:#B42318;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{width:1440px;height:1100px;overflow:hidden;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.app{position:relative;display:flex;height:100%;overflow:hidden}
+/* sidebar */
+.side{width:212px;flex:0 0 212px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:9px;padding:6px 10px 16px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.brand .logo{width:22px;height:22px;border:2px solid var(--text);border-radius:7px;display:grid;place-items:center;font-size:10px}
+.nav{display:flex;flex-direction:column;gap:1px}
+.nav .item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px}
+.nav .item svg{opacity:.6}
+.nav .item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav .item.on svg{opacity:1}
+.nav .group{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:16px 10px 6px}
+.spacer{flex:1}
+.foot{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)}
+.avatar{width:24px;height:24px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--text-2)}
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.topbar{height:64px;flex:0 0 64px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.topbar h1{font-size:18px;font-weight:650;margin:0;letter-spacing:-.01em}
+.topbar .sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tbtn{width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-2)}
+.tbtn:hover{background:var(--surface-sunken)}
+.toolbar{height:52px;flex:0 0 52px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.meta{font-size:12px;color:var(--text-3)}
+.meta b{color:var(--text-2);font-weight:600}
+.meta .sep{color:var(--border-strong);margin:0 6px}
+.toolbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.seg{display:flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px}
+.seg span{height:26px;padding:0 12px;display:flex;align-items:center;border-radius:6px;font-size:12px;color:var(--text-2)}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.chip{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--border);border-radius:var(--pill);font-size:12px;color:var(--text-2);background:var(--surface)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--border-strong)}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+/* board */
+.board{flex:1;display:flex;gap:14px;padding:16px 20px;overflow:hidden;background:var(--bg-app)}
+.col{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
+.colhead{display:flex;align-items:center;gap:7px;height:26px;padding:0 3px}
+.colhead .sdot{width:7px;height:7px;border-radius:50%}
+.colhead b{font-size:12px;font-weight:650;color:var(--text-2)}
+.colhead .n{font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:0 7px;line-height:18px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 11px;box-shadow:var(--shadow-sm)}
+.card .t{font-size:12.5px;font-weight:600;line-height:1.5;color:var(--text)}
+.card .m{display:flex;align-items:center;gap:6px;margin-top:7px;font-size:10.5px;color:var(--text-3);flex-wrap:wrap}
+.pri{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:4px;font-size:10.5px;font-weight:600}
+.p0{background:var(--danger-soft);color:var(--danger-fg)}
+.p1{background:var(--warning-soft);color:var(--warning-fg)}
+.p2{background:var(--primary-soft);color:var(--primary-fg)}
+.p3{background:var(--surface-sunken);color:var(--text-2)}
+.u{width:20px;height:20px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-size:9.5px;font-weight:700;color:var(--text-2);margin-left:auto}
+/* scrim */
+.scrim{position:absolute;inset:0;background:rgba(16,24,40,.28);z-index:15}
+/* side sheet */
+.sheet{position:absolute;top:0;right:0;bottom:0;width:640px;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);display:flex;flex-direction:column;z-index:20}
+.s-head{flex:0 0 auto;padding:15px 22px 13px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:12px}
+.s-head h2{font-size:17px;line-height:1.35;font-weight:650;letter-spacing:-.01em;margin:0}
+.s-sub{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:11.5px;color:var(--text-3)}
+.s-sub .tag{height:19px;display:inline-flex;align-items:center;padding:0 7px;border-radius:var(--pill);background:var(--surface-sunken);border:1px solid var(--border);font-size:10.5px;color:var(--text-2);font-weight:500}
+.s-x{margin-left:auto;width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:var(--text-3);font-size:18px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.s-x:hover{background:var(--surface-sunken);color:var(--text)}
+.s-body{flex:1;min-height:0;overflow:hidden;padding:13px 22px 12px}
+/* AI bar */
+.ai-bar{display:flex;align-items:center;gap:10px;height:44px;padding:0 12px;border:1px solid var(--primary-border);border-radius:var(--r-md);background:linear-gradient(180deg,#F7FAFF,#FFFFFF);margin-bottom:12px;cursor:pointer}
+.ai-ico{width:24px;height:24px;flex:0 0 24px;border-radius:7px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center}
+.ai-ico svg{width:14px;height:14px}
+.ai-bar b{display:block;font-size:12px;font-weight:600;color:var(--text)}
+.ai-bar small{display:block;font-size:10.5px;color:var(--text-3);line-height:1.4}
+.ai-bar .chev{margin-left:auto;color:var(--text-3);font-size:12px}
+/* sections */
+.sec{margin-bottom:12px}
+.sec:last-of-type{margin-bottom:0}
+.sec-h{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.sec-h .num{font:600 10px/1 ui-monospace,Menlo,monospace;color:var(--text-3);background:var(--surface-sunken);border-radius:5px;padding:4px 5px;letter-spacing:.03em}
+.sec-h h3{font-size:12.5px;line-height:1.5;font-weight:650;margin:0;letter-spacing:.005em}
+.sec-h .meta2{margin-left:auto;font-size:10.5px;color:var(--text-3)}
+.field{margin-bottom:9px}
+.field:last-child{margin-bottom:0}
+.lbl{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+.lbl label{font-size:11.5px;line-height:1.5;font-weight:600;color:var(--text-2)}
+.req{color:var(--danger);font-weight:600;margin-left:1px}
+.opt{font-size:10.5px;color:var(--text-3);font-weight:400}
+.count{margin-left:auto;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.inp{width:100%;height:38px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:0 11px;font:inherit;font-size:12.5px;color:var(--text);outline:none}
+.inp::placeholder{color:var(--text-4)}
+.inp:hover{border-color:var(--border-strong)}
+.inp:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.inp.title{height:42px;font-size:14px;font-weight:500}
+.select{height:38px;display:flex;align-items:center;gap:7px;border:1px solid var(--border);border-radius:var(--r-sm);padding:0 10px;background:var(--surface)}
+.select .pdot{width:7px;height:7px;border-radius:50%;background:var(--primary)}
+.select .pname{font-size:12.5px;font-weight:500}
+.select .pbadge{height:18px;display:inline-flex;align-items:center;padding:0 6px;border-radius:4px;background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg);font-size:10px;font-weight:600}
+.select .caret{margin-left:auto;color:var(--text-3);font-size:11px}
+.editor{border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface)}
+.ed-tool{height:27px;display:flex;align-items:center;gap:12px;padding:0 10px;background:var(--tbl-head);border-bottom:1px solid var(--border);color:var(--text-3);font-size:10.5px}
+.ed-tool b{font-size:11px;color:var(--text-2);font-weight:700}
+.ed-tool .sp{color:var(--border-strong)}
+.ed-body{height:52px;padding:7px 10px;font-size:12px;line-height:1.6;color:var(--text-4)}
+.ed-foot{display:flex;justify-content:space-between;padding:0 10px 6px;font-size:10px;color:var(--text-3)}
+.ta{width:100%;height:50px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:7px 10px;font:inherit;font-size:12px;line-height:1.55;color:var(--text);outline:none;resize:none}
+.ta::placeholder{color:var(--text-4)}
+.ta:hover{border-color:var(--border-strong)}
+.ta:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.help{font-size:10.5px;line-height:1.5;color:var(--text-3);margin-top:4px}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.selbox{height:38px;display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:var(--r-sm);padding:0 9px;background:var(--surface);font-size:12px;color:var(--text-2)}
+.selbox .muted{color:var(--text-4)}
+.selbox .caret{margin-left:auto;color:var(--text-3);font-size:10px}
+.pswrap{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;height:34px}
+.pswrap span{width:46px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:11.5px;font-weight:600;color:var(--text-3)}
+.pswrap span.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-sm)}
+.pswrap .p0{color:var(--danger-fg)}
+.pswrap .p1{color:var(--warning-fg)}
+.pswrap span.on.p2{color:var(--primary-fg)}
+.wsjf{display:flex;align-items:center;gap:7px;height:32px;margin-top:6px;padding:0 10px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);font-size:11px;color:var(--text-3);background:var(--surface)}
+.wsjf .chev{font-size:10px;color:var(--text-3)}
+.wsjf b{font-size:11.5px;font-weight:600;color:var(--text-2)}
+.wsjf .note{margin-left:auto;font-size:10px;color:var(--text-3)}
+.watch{display:flex;align-items:center;gap:6px;min-height:38px;padding:5px 8px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);background:var(--surface)}
+.watch .ph{font-size:11.5px;color:var(--text-3)}
+.watch .add{margin-left:auto;height:24px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11px;color:var(--text-2);display:inline-flex;align-items:center}
+
+/* ---------- AI 起草：全表单只留一个入口 ---------- */
+.head-acts{margin-left:auto;display:flex;align-items:center;gap:4px;margin-top:-4px}
+.ai-open{height:28px;padding:0 9px;border:1px solid var(--primary-border);border-radius:7px;background:var(--surface);color:var(--primary-fg);font:inherit;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.ai-open svg{width:12px;height:12px}
+.ai-open:hover{background:var(--primary-soft)}
+.ai-open.on{background:var(--primary-soft)}
+.ai-strip{display:flex;align-items:center;gap:7px;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);margin-bottom:12px;font-size:10.5px;line-height:1.4;color:var(--text-3)}
+.ai-strip b{color:var(--text-2);font-weight:600}
+.ai-strip .ico{width:18px;height:18px;flex:0 0 18px;border-radius:5px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center}
+.ai-strip .ico svg{width:10px;height:10px}
+.ai-strip .acts{margin-left:auto;display:flex;gap:10px;white-space:nowrap}
+.ai-strip .link{color:var(--primary-fg);font-weight:600}
+.ai-strip .link.mute{color:var(--text-3);font-weight:400}
+.suggest-line{display:flex;align-items:center;gap:6px;margin-top:5px;font-size:10px;line-height:1.5;color:var(--text-3)}
+.suggest-line .link{margin-left:auto;color:var(--primary-fg);font-weight:600}
+.ed-body.tall{height:62px;color:var(--text)}
+.ta.filled{color:var(--text)}
+
+/* footer */
+.s-foot{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding:11px 22px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 -6px 16px -6px rgba(16,24,40,.08)}
+.s-foot .note{font-size:10.5px;line-height:1.5;color:var(--text-3);max-width:330px}
+.s-foot .note b{color:var(--text-2);font-weight:600}
+.s-foot .acts{margin-left:auto;display:flex;align-items:center;gap:8px}
+.s-foot .btn{height:34px;padding:0 15px;font-size:12.5px;border-radius:8px}
+.s-foot .btn.primary{padding:0 18px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">沙</span>沙漏</div>
+    <div class="nav">
+      <div class="group">我的</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.6L21 9.3l-4.5 4.2 1.1 6.1L12 16.8 6.4 19.6l1.1-6.1L3 9.3l6.4-.7z"/></svg>我的工作</div>
+      <div class="group">交付</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M3 9h5M3 14h5"/></svg>工作项</div>
+      <div class="item on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16l-7-4-7 4z"/></svg>需求池</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3 7-7"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>测试</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/></svg>文档</div>
+      <div class="group">分析</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>洞察</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="foot"><span class="avatar">孔</span>孔祥金</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1>需求池</h1>
+        <div class="sub">沙漏演示空间 · 权限与安全</div>
+      </div>
+      <div class="right">
+        <button class="tbtn" title="搜索"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="9" r="5.6"/><path d="M13.2 13.2 17 17"/></svg></button>
+        <button class="tbtn" title="消息"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M10 3a5.4 5.4 0 0 0-5.4 5.4v3.1L3.4 14h13.2l-1.2-2.5V8.4A5.4 5.4 0 0 0 10 3Z"/><path d="M8.2 16.2a1.9 1.9 0 0 0 3.6 0"/></svg></button>
+        <span class="avatar" style="width:28px;height:28px">孔</span>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <span class="meta"><b>46</b> 条需求 <span class="sep">·</span> 待评审 <b>12</b> <span class="sep">·</span> 本周新增 <b>5</b></span>
+      <div class="right">
+        <div class="seg"><span class="on">看板</span><span>列表</span><span>甘特</span></div>
+        <span class="chip"><span class="dot"></span>全部项目</span>
+        <button class="btn primary is-new">+ 新建需求</button>
+      </div>
+    </div>
+
+    <div class="board">
+      <div class="col">
+        <div class="colhead"><span class="sdot" style="background:#98A2B3"></span><b>待评审</b><span class="n">12</span></div>
+        <div class="card"><div class="t">缺陷关闭权限支持按项目覆盖</div><div class="m"><span class="pri p1">P1</span><span>期望 12-12</span><span class="u">孔</span></div></div>
+        <div class="card"><div class="t">分享链接过期时间可配置</div><div class="m"><span class="pri p2">P2</span><span>期望 12-05</span><span class="u">周</span></div></div>
+        <div class="card"><div class="t">批量导出成员与项目授权</div><div class="m"><span class="pri p3">P3</span><span>未排期</span><span class="u">刘</span></div></div>
+      </div>
+      <div class="col">
+        <div class="colhead"><span class="sdot" style="background:#2E90FA"></span><b>已通过</b><span class="n">9</span></div>
+        <div class="card"><div class="t">成员加入时预分配项目可见范围</div><div class="m"><span class="pri p1">P1</span><span>WSJF 7.5</span><span class="u">周</span></div></div>
+        <div class="card"><div class="t">测试计划支持按人分派执行</div><div class="m"><span class="pri p2">P2</span><span>WSJF 6.2</span><span class="u">孔</span></div></div>
+        <div class="card"><div class="t">需求评审支持批量通过</div><div class="m"><span class="pri p2">P2</span><span>WSJF 5.8</span><span class="u">刘</span></div></div>
+      </div>
+      <div class="col">
+        <div class="colhead"><span class="sdot" style="background:#7A5AF8"></span><b>已排期</b><span class="n">7</span></div>
+        <div class="card"><div class="t">周报支持团队与个人双视图</div><div class="m"><span class="pri p2">P2</span><span>v2.4</span><span class="u">孔</span></div></div>
+        <div class="card"><div class="t">项目集默认容器规则</div><div class="m"><span class="pri p3">P3</span><span>v2.4</span><span class="u">周</span></div></div>
+      </div>
+      <div class="col">
+        <div class="colhead"><span class="sdot" style="background:#12B76A"></span><b>已完成</b><span class="n">18</span></div>
+        <div class="card"><div class="t">登录失败提示与锁定策略</div><div class="m"><span class="pri p2">P2</span><span>已发布</span><span class="u">刘</span></div></div>
+        <div class="card"><div class="t">文档复制与收藏</div><div class="m"><span class="pri p3">P3</span><span>已发布</span><span class="u">孔</span></div></div>
+      </div>
+    </div>
+
+    <div class="scrim"></div>
+
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="demandCreateTitle">
+      <div class="s-head">
+        <div>
+          <h2 id="demandCreateTitle">新建需求</h2>
+          <div class="s-sub"><span class="tag">待评审</span>提交后进入待评审，通过后才进入已通过</div>
+        </div>
+        <div class="head-acts">
+          <button class="ai-open on" aria-label="AI 起草"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 9.6 6.6 13.5 8 9.6 9.4 8 13.5 6.4 9.4 2.5 8 6.4 6.6Z"/></svg>AI 起草</button>
+          <button class="s-x" aria-label="关闭" style="margin-left:0">✕</button>
+        </div>
+      </div>
+
+      <div class="s-body">
+        <div class="ai-strip">
+          <span class="ico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 2.5 9.6 6.6 13.5 8 9.6 9.4 8 13.5 6.4 9.4 2.5 8 6.4 6.6Z"/></svg></span>
+          <span><b>AI 已起草 8 个字段</b> · 1 条建议 · 相似 1 条</span>
+          <span class="acts"><span class="link">查看草稿</span><span class="link mute">撤销</span></span>
+        </div>
+
+        <div class="sec">
+          <div class="sec-h"><span class="num">01</span><h3>这条需求要解决什么</h3><span class="meta2">必填 · 项目与标题</span></div>
+          <div class="field">
+            <div class="lbl"><label>所属项目 <span class="req">*</span></label></div>
+            <div class="select"><span class="pdot"></span><span class="pname">权限与安全</span><span class="pbadge">可写</span><span class="caret">⌄</span></div>
+          </div>
+          <div class="field">
+            <div class="lbl"><label for="dTitle">需求标题 <span class="req">*</span></label><span class="count">13 / 80</span></div>
+            <input class="inp title filled" id="dTitle" type="text" value="缺陷关闭权限支持按项目覆盖">
+          </div>
+          <div class="field">
+            <div class="lbl"><label>需求描述</label><span class="count">51 / 2000</span></div>
+            <div class="editor">
+              <div class="ed-tool"><b>B</b><i>I</i><u>U</u><span class="sp">|</span><span>列表</span><span>链接</span><span>图片</span><span style="margin-left:auto">可继续粘贴截图</span></div>
+              <div class="ed-body tall">缺陷关闭目前只能按空间配置。华南客户希望只对「华南制造」项目放开，不影响其他项目，并写清哪些角色能关。</div>
+              <div class="ed-foot"><span></span><span>51 / 2000</span></div>
+            </div>
+          </div>
+          <div class="field">
+            <div class="lbl"><label>验收标准</label><span class="count" style="margin-left:auto">72 / 2000</span></div>
+            <textarea class="ta filled" style="height:74px">1. 项目设置可开启覆盖，并显示当前继承来源；
+2. 覆盖只影响该项目，其他项目仍按空间设置；
+3. 无权限成员看到只读原因，不出现可操作按钮。</textarea>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="sec-h"><span class="num">02</span><h3>怎么归类</h3><span class="meta2">选填 · 便于筛选和统计</span></div>
+          <div class="grid4">
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>需求来源</label></div>
+              <input class="inp filled" type="text" value="客户反馈 · 华南" style="font-size:11.5px">
+            </div>
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>业务提出日期</label></div>
+              <input class="inp filled" type="text" value="2026-11-28" style="font-size:11.5px">
+            </div>
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>需求类型</label></div>
+              <div class="selbox"><span>体验优化</span><span class="caret">⌄</span></div>
+            </div>
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>分类</label></div>
+              <div class="selbox"><span>权限与安全 / 缺陷</span><span class="caret">⌄</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sec">
+          <div class="sec-h"><span class="num">03</span><h3>多急、什么时候要</h3><span class="meta2">选填</span></div>
+          <div class="grid2">
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>优先级</label></div>
+              <div class="pswrap"><span class="p0">P0</span><span class="on p1">P1</span><span class="p2">P2</span><span>P3</span></div>
+            </div>
+            <div class="field" style="margin:0">
+              <div class="lbl"><label>期望交付日期</label><span class="opt">选填</span></div>
+              <input class="inp" type="text" placeholder="选择日期">
+            </div>
+          </div>
+          <div class="wsjf"><span class="chev">›</span><b>WSJF 评分</b><span>业务价值 / 紧迫 / 风险缓解 / 工作量</span><span class="note">四项齐全才计分 · 选填</span></div>
+        </div>
+
+        <div class="sec">
+          <div class="sec-h"><span class="num">04</span><h3>谁来评审、提醒谁</h3><span class="meta2">选填</span></div>
+          <div class="field">
+            <div class="lbl"><label>评审人</label></div>
+            <div class="selbox"><span class="muted">未指派 · 项目可写成员都可以认领</span><span class="caret">⌄</span></div>
+            <div class="suggest-line"><span>建议评审人：周劲松 · 近 30 天评审过 3 条权限需求</span><span class="link">采用</span></div>
+          </div>
+          <div class="field">
+            <div class="lbl"><label>提醒人</label><span class="opt">选填</span></div>
+            <div class="watch"><span class="ph">提交、评审通过、关闭时通知谁</span><span class="add">+ 添加</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="s-foot">
+        <p class="note"><b>AI 只填草稿，提交前由你确认。</b>提交后进入待评审，体检只提示不拦截。</p>
+        <div class="acts">
+          <button class="btn ghost">取消</button>
+          <button class="btn primary">提交评审</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

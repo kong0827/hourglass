@@ -31,7 +31,7 @@ class AppNotificationServiceTest {
     void purgeUsesConfiguredRetainDays() {
         AppNotificationMapper mapper = mock(AppNotificationMapper.class);
         AppNotificationService service = new AppNotificationService(mapper);
-        ReflectionTestUtils.setField(service, "retainDays", 7);
+        ReflectionTestUtils.setField(service, "retainDaysDefault", 7);
         LocalDateTime expected = LocalDateTime.now().minusDays(7);
 
         service.purgeExpired();

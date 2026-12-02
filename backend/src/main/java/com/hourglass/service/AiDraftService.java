@@ -7,6 +7,8 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiDraftRequest;
 import com.hourglass.dto.AiDraftResponse;
+import com.hourglass.dto.AiFormDraftRequest;
+import com.hourglass.dto.AiFormDraftResponse;
 import com.hourglass.dto.AiUsage;
 import org.springframework.stereotype.Service;
 
@@ -29,6 +31,9 @@ public class AiDraftService {
 
     public static final String KIND_ACCEPTANCE = "acceptance";
     public static final String KIND_TASK_DONE = "task_done";
+    public static final String ENTITY_DEMAND = "demand";
+    public static final String ENTITY_TASK = "task";
+    public static final String ENTITY_BUG = "bug";
 
     private static final int MAX_TITLE = 100;
     private static final int MAX_DESC = 2000;
@@ -85,6 +90,91 @@ public class AiDraftService {
         res.setNote(trim(root.path("note").asText(""), 160));
         res.setUsage(AiUsage.of(reply));
         return res;
+    }
+
+    public AiFormDraftResponse generateForm(String userId, String workspaceId, AiFormDraftRequest req) {
+        if (req == null) {
+            throw AppException.badRequest("缺少生成内容");
+        }
+        String entityType = trim(req.getEntityType(), 16).toLowerCase(Locale.ROOT);
+        if (!ENTITY_DEMAND.equals(entityType) && !ENTITY_TASK.equals(entityType) && !ENTITY_BUG.equals(entityType)) {
+            throw AppException.badRequest("不支持的实体类型");
+        }
+        String projectId = trim(req.getProjectId(), 32);
+        if (projectId.isEmpty()) {
+            throw AppException.badRequest("先选择所属项目再生成");
+        }
+        projectAccess.assertWrite(workspaceId, userId, projectId);
+
+        String title = trim(req.getTitle(), MAX_TITLE);
+        if (title.isEmpty()) {
+            throw AppException.badRequest("先填写标题再生成");
+        }
+        String description = block(req.getDescription(), MAX_DESC);
+        String existingDescription = block(req.getExistingDescription(), MAX_DESC);
+        String existingAcceptance = block(req.getExistingAcceptance(), MAX_DESC);
+        String existingReproSteps = block(req.getExistingReproSteps(), MAX_DESC);
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+
+        rateLimit(userId);
+        AiClient.Reply reply = client.chat(cfg, formPrompt(entityType),
+                formUser(entityType, title, description, existingDescription, existingAcceptance, existingReproSteps), true);
+        JsonNode root = AiClient.extractJson(om, reply.content);
+
+        AiFormDraftResponse res = new AiFormDraftResponse();
+        res.setEntityType(entityType);
+        res.setDescription(block(root.path("description").asText(""), MAX_DESC));
+        res.setAcceptance(block(root.path("acceptance").asText(""), MAX_DESC));
+        res.setCompletion(block(root.path("completion").asText(""), MAX_DESC));
+        res.setReproSteps(block(root.path("reproSteps").asText(""), MAX_DESC));
+        res.setNote(trim(root.path("note").asText(""), 160));
+        res.setUsage(AiUsage.of(reply));
+        if (res.getDescription().isEmpty() && res.getAcceptance().isEmpty()
+                && res.getCompletion().isEmpty() && res.getReproSteps().isEmpty()) {
+            throw new AppException(502, "AI 没有生成可用的表单内容，补充描述后再试");
+        }
+        return res;
+    }
+
+    private static String formPrompt(String entityType) {
+        String subject = ENTITY_DEMAND.equals(entityType) ? "需求"
+                : ENTITY_BUG.equals(entityType) ? "缺陷" : "工作项";
+        StringBuilder sb = new StringBuilder();
+        sb.append("你是资深产品经理与研发负责人，负责为新建").append(subject).append("补全表单内容。\n")
+                .append("硬性要求：\n")
+                .append("1. 只依据给出的标题、描述与已有内容，不编造未提及的业务规则、接口、人员、状态、日期、模块或版本。\n")
+                .append("2. 输出必须可以直接粘贴进表单；description 用简洁的中文段落，不要 Markdown 代码围栏，不要以“描述：”开头。\n")
+                .append("3. 已有内容足够时，对应字段返回空字符串；不要重复或改写已有内容。\n")
+                .append("4. 信息不足时给保守内容，并在 note 里用一句话说明还需要补充什么。\n");
+        if (ENTITY_DEMAND.equals(entityType)) {
+            sb.append("5. acceptance 输出 3–6 条可验证的验收标准，每条一行，必须能判断通过或不通过。\n");
+        } else {
+            sb.append("5. completion 输出 3–5 条可勾选的完成标准，每条一行，写清做了什么、结果是什么。\n");
+        }
+        if (ENTITY_BUG.equals(entityType)) {
+            sb.append("6. reproSteps 输出 3–6 步复现步骤，按 1. 2. 3. 编号，并区分期望结果与实际结果。\n");
+        }
+        sb.append("只输出 JSON，不要任何解释文字。");
+        return sb.toString();
+    }
+
+    private static String formUser(String entityType, String title, String description,
+                                   String existingDescription, String existingAcceptance, String existingReproSteps) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("实体类型：").append(entityType).append("\n")
+                .append("标题：").append(title).append("\n")
+                .append("当前描述：\n---\n").append(description.isEmpty() ? "（未填写）" : description).append("\n---\n");
+        appendExisting(sb, "已有描述（不要重复）", existingDescription);
+        appendExisting(sb, "已有验收标准（不要重复）", existingAcceptance);
+        appendExisting(sb, "已有复现步骤（不要重复）", existingReproSteps);
+        return sb.append("请输出 JSON：{\"description\":\"\",\"acceptance\":\"\",\"completion\":\"\",\"reproSteps\":\"\",\"note\":\"\"}")
+                .toString();
+    }
+
+    private static void appendExisting(StringBuilder sb, String label, String value) {
+        if (!value.isEmpty()) {
+            sb.append(label).append("：\n---\n").append(value).append("\n---\n");
+        }
     }
 
     private static String acceptancePrompt() {

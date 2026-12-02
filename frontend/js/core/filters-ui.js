@@ -6,6 +6,7 @@ import { currentFilterParams, toggleFilterValue, updateBrand } from "./filters.j
 import { icon } from "./icons.js";
 import { isMobile } from "./layout.js";
 import { currentMode } from "./mobile-rules.js";
+import { canonicalMulti, expandedProjects, multiLabel, openProjectScope } from "./project-scope-selector.js";
 import { activeView, showView } from "./router.js";
 import { catNameById, filterOn, projectGroups, projectRefsEnriched, rt, selectedFilterCount, state } from "./state.js";
 import { UI, esc, toast, toastAction } from "./ui.js";
@@ -370,7 +371,18 @@ function syncDimButtons(){
   dimGroup.querySelectorAll("[data-dim-open]").forEach(function(btn){
     var kind = btn.dataset.dimOpen;
     var n = kind === "owners" ? peopleCount() : dimSelected(kind).length;
+    if(kind === "reqs"){
+      /* state.reqs 存的是展开后的项目全集（含集成员），直接相加会把集和其成员重复计数；
+         先归一化回「集 + 散选项目」再数 */
+      if(state.reqAll) n = 1;
+      else {
+        var canon = canonicalMulti({ kind:"scope", all:false, sets:state.reqSets || [], projects:state.reqs },
+          projectRefsEnriched(rt.reqList || []), {});
+        n = canon.sets.length + canon.projects.length;
+      }
+    }
     var values = kind === "owners" ? peopleLabelParts().join("、") : dimSelectedText(kind);
+    if(kind === "reqs" && (state.reqAll || state.reqSets.length || state.reqs.length)) values = reqScopeText(state.board && state.board.meta);
     /* 我的工作天然只含本人任务，负责人维度没有意义；「待我测试」下仍可筛测试组。
        已选条件保留按钮，筛选不会隐身到清不掉。 */
     btn.hidden = inMine && !mineTest && !n;
@@ -387,8 +399,7 @@ function syncDimButtons(){
       /* 两种身份共用一段文字：测试身份带「（测试）」，多个只留前两位 + 余量 */
       if(n > 0) label += "：" + peopleLabelText();
     }else if(kind === "reqs"){
-      var setName = n > 1 ? reqFullSetName(state.board && state.board.meta) : "";
-      if(setName) label = "项目集：" + setName;
+      if(state.reqAll) label = "项目：全部";
       else if(n === 1 && values) label += "：" + (values.length > 10 ? values.slice(0, 10) + "…" : values);
     }else if(n === 1 && values){
       label += "：" + (values.length > 10 ? values.slice(0, 10) + "…" : values);
@@ -454,21 +465,36 @@ function toggleReqSet(g){
 }
 /* 整集选中时按钮直接报项目集名；只选了一部分仍回落到「项目 + 角标数量」。
    判定范围与集头三态一致（reqSetIds），这样整集点选只写有数据的行也能报出集名。 */
-function reqFullSetName(meta){
-  var sel = state.reqs;
-  if(!meta || sel.length < 2 || sel.indexOf("__none") !== -1) return "";
-  var groups = reqGroups(meta);
-  for(var i = 0; i < groups.length; i++){
-    var g = groups[i];
-    if(!g.set) continue;
-    var ids = reqSetIds(g);
-    if(!ids.length) continue;
-    var all = ids.every(function(id){ return sel.indexOf(id) !== -1; });
-    var setIds = g.rows.map(function(r){ return r.id; });
-    var only = sel.every(function(id){ return setIds.indexOf(id) !== -1; });
-    if(all && only) return g.set.name;
+function reqScopeRows(meta){
+  var counts = {};
+  ((meta && meta.reqs) || []).forEach(function(r){ counts[r.id] = r.count; });
+  var selected = state.reqs.concat(state.reqSets || []);
+  var rows = projectRefsEnriched(rt.reqList || []).map(function(r){
+    return { id:r.id, name:r.name, setId:r.setId, setName:r.setName, containerKind:r.containerKind,
+      archivedAt:r.archivedAt, archived:!!r.archivedAt, count:counts[r.id] == null ? 0 : counts[r.id] };
+  });
+  ((meta && meta.reqs) || []).forEach(function(r){
+    if(rows.some(function(x){ return x.id === r.id; })) return;
+    rows.push(projectRefsEnriched([r])[0]);
+  });
+  if(((meta && meta.unassigned) || 0) > 0 || state.reqs.indexOf("__none") !== -1){
+    rows.push({ id:"__none", name:"未归类", count:(meta && meta.unassigned) || 0, access:"write" });
   }
-  return "";
+  return rows;
+}
+function reqScopeValue(meta){
+  return { kind:"scope", all:!!state.reqAll, sets:(state.reqSets || []).slice(), projects:state.reqs.slice() };
+}
+function applyReqScope(value, meta){
+  var rows = reqScopeRows(meta);
+  state.reqAll = !!value.all;
+  state.reqSets = value.all ? [] : (value.sets || []).slice();
+  state.reqs = value.all ? [] : expandedProjects(value, rows, {});
+  syncDimButtons();
+  reloadFilteredViews();
+}
+function reqScopeText(meta){
+  return multiLabel(reqScopeValue(meta), reqScopeRows(meta), {});
 }
 function reqRowHTML(r, extraTag, extraCls){
   var zero = !((Number(r.count) || 0) > 0) && !r.on;
@@ -710,6 +736,14 @@ function syncReqSetHeads(){
   });
 }
 function openDimMenu(kind, anchor){
+  if(kind === "reqs"){
+    var meta = state.board && state.board.meta;
+    openProjectScope(anchor, {
+      mode:"multi", value:reqScopeValue(meta), projects:reqScopeRows(meta), width:364,
+      onChange:function(value){ applyReqScope(value, meta); }
+    });
+    return;
+  }
   if(UI.popOpen(dimMenu) && dimMenu.dataset.kind === kind){ UI.closeAllPops(); return; }
   UI.closeAllPops();
   dimQ = "";
@@ -1260,7 +1294,7 @@ function saveViewState(){
       filters: {
         /* 关键词不跨会话恢复：搜索是临时上下文，恢复旧词（常见是别人的账号名）会让人以为查询条件被自动写入 */
         owners: state.owners.slice(), testOwners: state.testOwners.slice(), pris: state.pris.slice(),
-        cats: state.cats.slice(), reqs: state.reqs.slice(),
+        cats: state.cats.slice(), reqs: state.reqs.slice(), reqSets: state.reqSets.slice(), reqAll: state.reqAll,
         tags: state.tags.slice(), types: state.types.slice(), versions: state.versions.slice(),
         columns: state.columns.slice(), completion: state.completion, pubState: state.pubState,
         due: state.due, focus: state.focus, blocked: state.blocked, doneScope: state.doneScope,
@@ -1287,6 +1321,15 @@ function restoreViewState(){
       var arr = Array.isArray(f[k]) ? f[k].slice() : [];
       if(arr.length !== state[k].length || arr.some(function(v,i){ return v !== state[k][i]; })){ state[k] = arr; changed = true; }
     });
+    var newSets = Array.isArray(f.reqSets) ? f.reqSets.filter(function(v){ return typeof v === "string"; }) : [];
+    var newAll = f.reqAll === true;
+    var newReqs = Array.isArray(f.reqs) ? f.reqs.slice() : [];
+    if(newSets.length && !newAll){
+      newReqs = expandedProjects({ kind:"scope", sets:newSets, projects:newReqs }, projectRefsEnriched(rt.reqList || []), {});
+    }
+    if(newAll !== state.reqAll){ state.reqAll = newAll; changed = true; }
+    if(newSets.join("\n") !== state.reqSets.join("\n")){ state.reqSets = newSets; changed = true; }
+    if(newReqs.join("\n") !== state.reqs.join("\n")){ state.reqs = newReqs; changed = true; }
     var newCompletion = f.completion || "";
     if(newCompletion !== state.completion){ state.completion = newCompletion; changed = true; }
     var newPubState = (f.pubState === "published" || f.pubState === "unpublished") ? f.pubState : null;
@@ -1455,7 +1498,7 @@ $("chipFocus").addEventListener("click", function(){
    不走这里；工作项这组（看板 / 列表 / 层级 / 甘特 / 日历）和我的工作如果保留项目，只选项目时按钮会看起来毫无反应。 */
 function clearFilters(){
   state.q = ""; state.owners = []; state.testOwners = []; state.pris = []; state.cats = [];
-  state.reqs = [];
+  state.reqs = []; state.reqSets = []; state.reqAll = false;
   state.tags = []; state.types = []; state.versions = []; state.columns = []; state.completion = "";
   state.pubState = null;
   state.due = null; state.focus = false; state.blocked = false;
@@ -1521,6 +1564,7 @@ function handleFilterClick(e){
       state.owners = [];
       state.testOwners = [];
     }else{
+      if(clearKind === "reqs"){ state.reqSets = []; state.reqAll = false; }
       state[clearKind] = [];
     }
     reloadFilteredViews();
@@ -1694,9 +1738,10 @@ function parseViewParams(p){
     return v.slice();
   }
   var owners = strArr(p.owners), testOwners = strArr(p.testOwners), pris = strArr(p.pris), cats = strArr(p.cats),
-      reqs = strArr(p.reqs), tags = strArr(p.tags), types = strArr(p.types), versions = strArr(p.versions),
+      reqs = strArr(p.reqs), reqSets = strArr(p.reqSets), tags = strArr(p.tags), types = strArr(p.types), versions = strArr(p.versions),
       columns = strArr(p.columns);
-  if(!owners || !testOwners || !pris || !cats || !reqs || !tags || !types || !versions || !columns) return null;
+  if(!owners || !testOwners || !pris || !cats || !reqs || !reqSets || !tags || !types || !versions || !columns) return null;
+  if(p.reqAll !== undefined && p.reqAll !== null && typeof p.reqAll !== "boolean") return null;
   if(p.q !== undefined && p.q !== null && typeof p.q !== "string") return null;
   if(p.focus !== undefined && p.focus !== null && typeof p.focus !== "boolean") return null;
   if(p.blocked !== undefined && p.blocked !== null && typeof p.blocked !== "boolean") return null;
@@ -1722,7 +1767,8 @@ function parseViewParams(p){
       "category", "startDate", "tags", "subtasks", "comments"].indexOf(sort) === -1) return null;
   return {
     q: p.q || "",
-    owners: owners, testOwners: testOwners, pris: pris, cats: cats, reqs: reqs, tags: tags, types: types, versions: versions,
+    owners: owners, testOwners: testOwners, pris: pris, cats: cats, reqs: reqs, reqSets: reqSets, reqAll: p.reqAll === true,
+    tags: tags, types: types, versions: versions,
     columns: columns,
     completion: p.completion === "open" || p.completion === "done" ? p.completion : "",
     pubState: p.pubState === "published" || p.pubState === "unpublished" ? p.pubState : null,
@@ -1766,7 +1812,12 @@ function applyView(v){
   var f = parseViewParams(p);
   if(!f){ toast("视图参数不合法，无法应用（可删除后重新保存）", "bad"); return; }
   state.q = f.q; state.owners = f.owners; state.testOwners = f.testOwners; state.pris = f.pris; state.cats = pruneUnknownCats(f.cats);
-  state.reqs = f.reqs; state.tags = f.tags; state.types = f.types; state.versions = f.versions;
+  state.reqs = f.reqs;
+  state.reqSets = f.reqSets; state.reqAll = f.reqAll;
+  if(!f.reqAll && f.reqSets.length){
+    state.reqs = expandedProjects({ kind:"scope", sets:f.reqSets, projects:f.reqs }, projectRefsEnriched(rt.reqList || []), {});
+  }
+  state.tags = f.tags; state.types = f.types; state.versions = f.versions;
   state.columns = f.columns; state.completion = f.completion;
   state.pubState = f.pubState || null;
   state.due = f.due; state.focus = f.focus;

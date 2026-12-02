@@ -303,6 +303,19 @@
 .pick-main{display:flex;flex-direction:column;gap:1px;min-width:0;}
 .pick-main b{font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pick-main small{color:var(--text-3);}
+.plan-pick-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.plan-pick-search{flex:1 1 220px;min-width:0;}
+.plan-pick-search input{width:100%;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:12.5px;}
+.plan-pick-tools .tc-search{width:auto;min-width:180px;max-width:260px;height:34px;}
+.plan-pick-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#dlgPlanPick .tc-runs{max-height:48vh;}
+@media (max-width:760px){
+  .plan-pick-tools{align-items:stretch;}
+  .plan-pick-search{flex-basis:100%;}
+  .plan-pick-tools .tc-search{flex:1 1 140px;max-width:none;min-width:0;}
+  .plan-pick-tools .btn{flex:1 1 auto;}
+  #dlgPlanPick .tc-runs{max-height:52vh;}
+}
 /* 覆盖矩阵：工具条快筛（原型 COV-1）+ 一张卡（card-head / 表 / tfoot） */
 .tc-covctl{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;}
 .tc-covctl[hidden]{display:none;}
@@ -1493,6 +1506,94 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .run-foot{align-items:center;flex-wrap:wrap;}
 .run-queue-hint{margin-right:auto;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .run-kbd-hint{font-size:11px;color:var(--text-3);margin-right:2px;}
+.run-defect{margin-top:var(--space-2);padding:14px;border:1px solid var(--danger-border);border-radius:var(--r-md);background:var(--danger-soft);}
+.run-defect[hidden]{display:none;}
+.run-defect-head{display:flex;align-items:center;gap:9px;margin-bottom:3px;}
+.run-defect-head h4{margin:0;font-size:13px;color:var(--text);}
+.run-defect-head span{font-size:11px;color:var(--danger-fg);}
+.run-defect > .foot-note{margin:0 0 10px;}
+.run-defect > .check-line{margin-bottom:12px;font-size:12px;align-items:flex-start;}
+.run-defect > .check-line input{flex:none;margin-top:3px;}
+.run-defect .field{margin-bottom:10px;}
+.run-defect .field:last-child{margin-bottom:0;}
+.run-defect-notice{margin-top:var(--space-2);padding:10px 12px;border:1px solid var(--warning-border);border-radius:var(--r-md);background:var(--warning-soft);color:var(--warning-fg);font-size:12px;line-height:1.6;}
+.run-defect-notice[hidden]{display:none;}
+.run-defect-notice b{display:block;font-size:13px;}
+/* 计划异常摘要：先给结论与处理入口，不打断剩余用例执行 */
+.plan-failure-summary{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-5);align-items:center;
+  margin:0 0 var(--space-3);padding:var(--space-4) var(--space-5);
+  border:1px solid var(--warning-border);border-left:3px solid var(--warning);
+  border-radius:var(--r-md);background:var(--surface);
+}
+.plan-failure-summary h3{margin:0;font-size:16px;font-weight:650;color:var(--text);}
+.plan-failure-summary p{margin:5px 0 0;font-size:12px;line-height:1.6;color:var(--text-2);}
+.plan-failure-metrics{display:flex;flex-wrap:wrap;gap:6px var(--space-5);margin-top:var(--space-3);}
+.plan-failure-metrics span{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.plan-failure-metrics b{font-size:18px;font-weight:700;color:var(--text);}
+.plan-failure-metrics .failed b{color:var(--danger-fg);}
+.plan-failure-metrics .blocked b{color:var(--warning-fg);}
+.plan-failure-summary-acts{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);flex-wrap:wrap;}
+/* 批量执行逐项结果：技术失败与业务跳过分开 */
+.plan-batch-results{display:flex;flex-direction:column;gap:var(--space-2);}
+.plan-batch-result-item{padding:10px 12px;border:1px solid var(--border);border-left:3px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.plan-batch-result-item.failed{border-color:var(--danger-border);border-left-color:var(--danger);background:var(--danger-soft);}
+.plan-batch-result-item > div{display:flex;align-items:center;gap:var(--space-2);min-width:0;}
+.plan-batch-result-item b{min-width:0;flex:1;font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-batch-result-item span{flex:none;font-size:11px;font-weight:600;color:var(--text-3);}
+.plan-batch-result-item.failed span{color:var(--danger-fg);}
+.plan-batch-result-item p{margin:5px 0 0;font-size:12px;line-height:1.5;color:var(--text-2);word-break:break-word;}
+/* 连续执行结束：本次队列的通过 / 异常 / 未执行一屏可见 */
+.run-summary-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-2);}
+.run-summary-metric{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px 4px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.run-summary-metric b{font-size:var(--fs-stat);line-height:1.15;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
+.run-summary-metric span{font-size:11px;color:var(--text-3);}
+.run-summary-metric.passed b{color:var(--success-fg);}
+.run-summary-metric.failed b{color:var(--danger-fg);}
+.run-summary-metric.blocked b{color:var(--warning-fg);}
+/* 计划失败清单：固定头/筛选/底栏，只让证据与备注区域滚动 */
+.plan-failure-drawer .sheet{width:min(760px,100vw);overflow:hidden;}
+.plan-failure-head{flex:none;align-items:flex-start;margin:0;padding:var(--space-5) var(--space-6);border-bottom:1px solid var(--border);}
+.plan-failure-head > div{min-width:0;flex:1;}
+.plan-failure-head h3{margin:0;font-size:16px;}
+.plan-failure-head .foot-note{margin:4px 0 0;line-height:1.5;}
+.plan-failure-tools{flex:none;display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;padding:var(--space-3) var(--space-6);border-bottom:1px solid var(--border);background:var(--surface);}
+.plan-failure-tools .check-line{margin-left:auto;font-size:12px;}
+.plan-failure-body{flex:1 1 auto;min-height:0;padding:0;gap:0;background:var(--surface-sunken);overscroll-behavior:contain;}
+.plan-failure-item{padding:var(--space-4) var(--space-6);border-bottom:1px solid var(--border);background:var(--surface);}
+.plan-failure-item:last-child{border-bottom:0;}
+.plan-failure-item-head{display:flex;align-items:center;gap:var(--space-2);min-width:0;}
+.plan-failure-item-head b{min-width:0;font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.plan-failure-meta{margin:8px 0 0;font-size:12px;line-height:1.5;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.plan-failure-note{margin:10px 0 0;padding:10px 12px;border-radius:var(--r-sm);background:var(--surface-sunken);font-size:13px;line-height:1.6;color:var(--text-2);white-space:pre-wrap;word-break:break-word;}
+.plan-failure-facts{display:flex;align-items:center;gap:6px var(--space-3);flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--text-3);}
+.plan-failure-facts span{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-sunken);}
+.plan-failure-actions{display:flex;justify-content:flex-end;gap:var(--space-2);flex-wrap:wrap;margin-top:var(--space-3);}
+.plan-failure-foot{flex:none;display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3) var(--space-6) calc(var(--space-3) + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:var(--surface);}
+.plan-failure-foot .toolbar-meta{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.plan-failure-foot .spacer{flex:1 1 auto;}
+@media (max-width:900px){
+  .plan-failure-summary{grid-template-columns:minmax(0,1fr);gap:var(--space-3);}
+  .plan-failure-summary-acts{justify-content:flex-start;}
+}
+@media (max-width:700px){
+  .plan-failure-summary{padding:var(--space-3);}
+  .plan-failure-summary-acts{display:grid;grid-template-columns:1fr;}
+  .plan-failure-summary-acts .btn{width:100%;min-height:44px;}
+  .run-summary-metrics{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .plan-failure-head{padding:var(--space-4);}
+  .plan-failure-tools{padding:var(--space-3) var(--space-4);}
+  .plan-failure-tools .check-line{margin-left:0;}
+  .plan-failure-item{padding:var(--space-4);}
+  .plan-failure-item-head{flex-wrap:wrap;}
+  .plan-failure-item-head b{flex:1 1 160px;white-space:normal;}
+  .plan-failure-actions{display:grid;grid-template-columns:1fr;}
+  .plan-failure-actions .btn{width:100%;min-height:44px;}
+  .plan-failure-foot{padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));flex-wrap:wrap;}
+  .plan-failure-foot .toolbar-meta{flex:1 1 100%;}
+  .plan-failure-foot .spacer{display:none;}
+  .plan-failure-foot .btn{flex:1 1 auto;min-height:44px;}
+}
 /* 转缺陷：携带证据勾选行 + 不携带时清单置灰 */
 .check-line{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-2);cursor:pointer;font-weight:500;}
 .check-line input{accent-color:var(--primary);cursor:pointer;}
@@ -1503,6 +1604,10 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .run-context{max-height:38vh;order:2;}
   .run-form{order:1;}
   .run-form-row{grid-template-columns:1fr;}
+  .run-foot{padding-bottom:env(safe-area-inset-bottom);}
+  .run-foot .run-kbd-hint{display:none;}
+  .run-foot .btn{flex:1 1 auto;min-height:44px;}
+  .run-foot .run-queue-hint{flex:1 1 100%;margin-right:0;}
   .rep-head{flex-direction:column;}
   .rep-actions{width:100%;}
   .rep-actions .btn{flex:1 1 auto;}

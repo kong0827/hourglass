@@ -1876,7 +1876,7 @@ function openProjectGantt(pid){
   state.completion = ""; state.pubState = null; state.due = null; state.noDue = false;
   state.dueFrom = null; state.dueTo = null; state.startFrom = null; state.startTo = null;
   state.focus = false; state.blocked = false;
-  state.reqs = [pid];
+  state.reqs = [pid]; state.reqSets = []; state.reqAll = false;
   searchInput.value = "";
   searchWrap.classList.remove("has");
   setReturnOrigin({ view:"project", label: pname ? "项目 " + pname : "项目详情" });

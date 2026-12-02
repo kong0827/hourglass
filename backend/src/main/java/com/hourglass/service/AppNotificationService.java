@@ -30,7 +30,16 @@ public class AppNotificationService {
 
     /** 站内通知保留天数：超出后每天自动清理，避免表无限增长；字段初始化保留默认值，便于脱离 Spring 的单元测试 */
     @Value("${app.notification.retain-days:90}")
-    private int retainDays = 90;
+    private int retainDaysDefault = 90;
+    /** 平台设置里的保留天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int retainDays() {
+        return platformSettings == null
+                ? retainDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.NOTIFICATION_RETAIN_DAYS);
+    }
 
     private final AppNotificationMapper mapper;
 
@@ -186,9 +195,10 @@ public class AppNotificationService {
     @Scheduled(cron = "0 20 3 * * *")
     public void purgeExpired() {
         try {
-            int count = mapper.deleteOlderThan(LocalDateTime.now().minusDays(retainDays));
+            int days = retainDays();
+            int count = mapper.deleteOlderThan(LocalDateTime.now().minusDays(days));
             if (count > 0) {
-                log.info("清理站内通知 {} 条（超过 {} 天）", count, retainDays);
+                log.info("清理站内通知 {} 条（超过 {} 天）", count, days);
             }
         } catch (Exception e) {
             log.warn("站内通知清理失败", e);

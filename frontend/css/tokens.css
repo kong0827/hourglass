@@ -224,14 +224,63 @@ html[data-theme="dark"]{
   --select-chevron:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%237B8798' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
 }
 
-/* 第三方富文本编辑器只做浅层适配，避免整块刺眼 */
-html[data-theme="dark"] .sun-editor,
-html[data-theme="dark"] .se-wrapper,
-html[data-theme="dark"] .se-wrapper-inner{
+/* SunEditor 3 主题：正文、工具栏、浮层和控制器统一走沙漏令牌 */
+:is(.sun-editor,.sun-editor-editable,.se-modal,.se-dropdown,.se-controller){
+  --se-caret-color:var(--text);--se-drag-caret-color:var(--primary);
+  --se-placeholder-color:var(--text-3);--se-edit-font-color:var(--text);
+  --se-edit-font-pre:var(--text-2);--se-edit-font-quote:var(--text-2);
+  --se-edit-background-color:var(--surface);--se-edit-background-pre:var(--surface-sunken);
+  --se-edit-border-light:var(--border);--se-edit-border-dark:var(--border-strong);
+  --se-edit-border-dark-n1:var(--border);--se-edit-border-dark-n2:var(--border);
+  --se-edit-border-table:var(--border);--se-edit-anchor:var(--primary);
+  --se-edit-anchor-on-back:var(--primary-soft);--se-edit-anchor-on-font:var(--primary);
+  --se-edit-hr-color:var(--border-strong);--se-edit-hr-on-back:var(--primary-soft);
+  --se-edit-active:var(--primary);--se-edit-hover:var(--primary-soft);--se-edit-outline:var(--border-strong);
+  --se-main-out-color:var(--border);--se-main-color:var(--text);--se-main-color-lighter:var(--text-2);
+  --se-main-background-color:var(--surface);--se-main-font-color:var(--text);
+  --se-main-divider-color:var(--border);--se-main-border-color:var(--border);
+  --se-main-outline-color:var(--border-strong);--se-main-shadow-color:var(--border);
+  --se-statusbar-font-color:var(--text-3);
+  --se-hover-color:var(--text);--se-hover-dark-color:var(--text-3);--se-hover-dark2-color:var(--text-3);
+  --se-hover-dark3-color:var(--border-strong);--se-hover-light-color:var(--surface-sunken);
+  --se-hover-light2-color:var(--surface-2);--se-hover-light3-color:var(--surface-sunken);
+  --se-active-color:var(--primary);--se-active-hover-color:var(--primary);
+  --se-active-light-color:var(--primary-soft);--se-active-light2-color:var(--primary-soft);
+  --se-active-light3-color:var(--primary-soft);--se-active-light4-color:var(--primary-soft);
+  --se-active-light5-color:var(--primary-soft);--se-active-light6-color:var(--primary-soft);
+  --se-select-menu-hover-bg:var(--surface-sunken);--se-select-menu-active-bg:var(--primary-soft);
+  --se-modal-background-color:var(--surface);--se-modal-color:var(--text);
+  --se-modal-border-color:var(--border);--se-modal-anchor-color:var(--primary);
+  --se-modal-preview-color:var(--text-2);--se-modal-file-input-background-color:var(--surface-sunken);
+  --se-modal-input-disabled-color:var(--text-3);--se-modal-input-disabled-background-color:var(--surface-sunken);
+  --se-dropdown-font-color:var(--text-2);--se-controller-border-color:var(--border);
+  --se-controller-background-color:var(--surface);--se-controller-color:var(--text-2);
+  --se-code-view-color:var(--text);--se-code-view-background-color:var(--surface);
+  --se-code-view-line-color:var(--text-3);--se-code-view-line-background-color:var(--surface-sunken);
+  --se-markdown-view-color:var(--text);--se-markdown-view-background-color:var(--surface);
+  --se-markdown-view-line-color:var(--text-3);--se-markdown-view-line-background-color:var(--surface-sunken);
+  --se-shadow-layer:var(--shadow-lg);--se-shadow-controller:var(--shadow-md);
+  --se-shadow-layer-color:rgba(0,0,0,.12);--se-shadow-controller-color:rgba(0,0,0,.12);
+  --se-input-btn-border-color:var(--border);--se-input-btn-disabled-color:var(--text-3);
+  --se-table-picker-color:var(--surface-sunken);--se-table-picker-border-color:var(--border);
+  --se-table-picker-highlight-color:var(--primary-soft);--se-table-picker-highlight-border-color:var(--primary);
+}
+.sun-editor .se-btn-module{border-color:var(--border);}
+.sun-editor .se-toolbar{outline:none;}
+.sun-editor .se-wrapper-inner{font-family:inherit;}
+.sun-editor .se-resizing-container .se-resize-dot > span{
+  background:var(--surface);border-color:var(--primary);
+}
+.sun-editor .se-component-selected,
+.sun-editor .se-figure-selected{outline-color:var(--primary);}
+.se-modal input,.se-modal textarea{
+  background:var(--surface-sunken);color:var(--text);border-color:var(--border);
+}
+html[data-theme="dark"] .se-modal,
+html[data-theme="dark"] .se-dropdown,
+html[data-theme="dark"] .se-controller{
   background:var(--surface) !important;color:var(--text) !important;border-color:var(--border) !important;
 }
-html[data-theme="dark"] .se-toolbar{background:var(--surface-sunken) !important;border-color:var(--border) !important;}
-html[data-theme="dark"] .se-btn{color:var(--text-2) !important;}
 
 /* ==========================================================================
    减少动画偏好：尊重系统 / 浏览器设置，关闭非必要过渡与动画

@@ -417,6 +417,8 @@ function loadReqs(){
   if(reqsPending && reqsPendingWs === wsId) return reqsPending;
   var seq = ++reqLoadSeq;
   reqsPendingWs = wsId || "";
+  rt.reqsLoading = true;
+  rt.reqsError = false;
   /* 项目集与项目并行取：所有项目下拉都要按集分组，不能等某个视图单独补 */
   var pending = Promise.all([
     API.getAllPages("/api/reqs"),
@@ -428,11 +430,16 @@ function loadReqs(){
     if(Array.isArray(res[1])) rt.projectSets = res[1];
     rt.reqList = list || [];
     rt.reqsLoaded = true;
+    rt.reqsLoading = false;
+    rt.reqsError = false;
     populateReqSelect();
     try{ window.dispatchEvent(new CustomEvent("ds:reqs-loaded")); }catch(e){ /* 非浏览器环境 */ }
     if(activeView === "projects") loadView("projects").then(function(m){ m.renderReqList(); });
   }).catch(function(){
     if(seq !== reqLoadSeq) return;
+    rt.reqsLoading = false;
+    rt.reqsError = true;
+    try{ window.dispatchEvent(new CustomEvent("ds:reqs-error")); }catch(e){ /* 非浏览器环境 */ }
     if(activeView === "projects" && !rt.reqsLoaded && reqListEl){
       reqListEl.innerHTML = UI.errorState("项目加载失败，请稍后重试");
     }
@@ -443,6 +450,7 @@ function loadReqs(){
   reqsPending = wrapped;
   return wrapped;
 }
+window.addEventListener("ds:retry-reqs", function(){ loadReqs(); });
 function loadMoreColumn(colId){
   var cd = state.board && state.board.columns[colId];
   if(!cd || !cd.hasMore) return Promise.resolve(false);

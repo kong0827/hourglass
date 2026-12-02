@@ -33,7 +33,10 @@ public class TaskTrashService {
     private static final Logger log = LoggerFactory.getLogger(TaskTrashService.class);
     /** 回收站保留天数；字段初始值保证单测直接 new 时也是 30 天 */
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
-    private int keepDays = AppLimits.TRASH_RETAIN_DAYS;
+    private int keepDaysDefault = AppLimits.TRASH_RETAIN_DAYS;
+    /** 平台设置里的保留天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
     /** 回收站清理每批条数：每批一个独立事务，单批失败不影响其它批 */
     private static final int PURGE_BATCH_SIZE = 100;
 
@@ -87,6 +90,13 @@ public class TaskTrashService {
         this.purgeTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    /** 回收站保留天数：平台设置优先，未注入时用字段默认值 */
+    private int keepDays() {
+        return platformSettings == null
+                ? keepDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.TRASH_RETAIN_DAYS);
+    }
+
     public com.hourglass.dto.PageResult<Task> trash(String workspaceId, String userId, int offset, int limit) {
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
@@ -110,10 +120,10 @@ public class TaskTrashService {
         /* Epic 进回收站后其子任务立即解除归属，避免指向已删除的任务 */
         taskMapper.clearEpicChildren(workspaceId, id);
         timeLogService.closeRunningForTask(workspaceId, id, userId, "任务已移入回收站");
-        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」（" + keepDays + " 天后自动清理）");
+        audit.log(userId, workspaceId, id, "delete", "移入回收站「" + t.getTitle() + "」（" + keepDays() + " 天后自动清理）");
         /* 软删除后任务已不可打开，通知不带任务引用，避免通知中心点进去 404 */
         notifyParticipants(workspaceId, userId, t, "任务移入回收站：「" + t.getTitle() + "」",
-                "任务已被移入回收站，" + keepDays + " 天后自动清理；可由空间成员在回收站恢复", null);
+                "任务已被移入回收站，" + keepDays() + " 天后自动清理；可由空间成员在回收站恢复", null);
         demandCompletion.refreshCompletion(workspaceId, t.getDemandId());
     }
 
@@ -218,9 +228,9 @@ public class TaskTrashService {
     @Scheduled(cron = "0 30 4 * * *")
     public void scheduledPurge() {
         try {
-            int count = purgeExpired(LocalDateTime.now().minusDays(keepDays));
+            int count = purgeExpired(LocalDateTime.now().minusDays(keepDays()));
             if (count > 0) {
-                log.info("回收站自动清理 {} 项任务（删除已超过 {} 天）", count, keepDays);
+                log.info("回收站自动清理 {} 项任务（删除已超过 {} 天）", count, keepDays());
             }
         } catch (Exception e) {
             log.warn("回收站自动清理失败", e);

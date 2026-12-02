@@ -5,7 +5,7 @@ import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { openTaskById } from "../core/task-actions.js";
-import { dueState, projectOptionsHTML, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
+import { dueState, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
 import { loadReqs } from "./board.js";
 import { companyChipHTML } from "../lib/company.js";
 import { memberRoleTitles, labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
@@ -13,6 +13,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { assocLinkHTML, avatarHTML, fmtMinutesShort, taskIsPublished, taskPublicationHTML, taskPublicationText, typeBadgeHTML } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { caliberHTML, downloadCsv, fmtDate, fmtHours, loadBarHTML, taskStatusName } from "./manager-shared.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 
 registerHelp({
   "workload.remaining": {
@@ -62,6 +63,7 @@ initCaliberHelp();
 var cache = null, seq = 0, loading = false, filterWorkspace = "";
 var viewMode = "person";
 var workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", open:false }, workloadOptions = {};
+var workloadReqSetIds = [];
 var ui = { q:"", status:"", group:"none", sort:"load", shown:24 };
 var memberUi = { key:"", openedHere:false, taskFilter:"all", projectId:"", pub:"all", taskShown:20, logScope:"week", dayIdx:"", logShown:20, focus:"" };
 var period = "week";
@@ -96,6 +98,30 @@ function savePrefs(){
 loadPrefs();
 
 function workloadWorkspace(){ return rt.currentWs && rt.currentWs.id || ""; }
+function workloadSetId(){ return workloadFilter.reqId.indexOf("set:") === 0 ? workloadFilter.reqId.slice(4) : ""; }
+function workloadProjects(){
+  return (rt.reqList || []).filter(function(p){
+    var current = p.id === workloadFilter.reqId || workloadReqSetIds.indexOf(p.id) !== -1;
+    return (!p.workspaceId || p.workspaceId === workloadWorkspace())
+      && (!p.archivedAt || current);
+  });
+}
+function workloadSetProjects(){
+  var sid = workloadSetId();
+  return sid ? workloadProjects().filter(function(p){ return p.setId === sid && !p.archivedAt; }) : [];
+}
+function syncWorkloadSetIds(){
+  workloadReqSetIds = workloadSetProjects().map(function(p){ return p.id; });
+  if(workloadSetId() && rt.reqsLoaded && !workloadReqSetIds.length) workloadFilter.reqId = "";
+}
+function mountWorkloadScope(){
+  var sel = $("workloadBody") && $("workloadBody").querySelector('[data-workload-filter="reqId"]');
+  if(!sel) return;
+  if(sel.__scopeSelector){ sel.__scopeSelector.sync(); return; }
+  sel.__scopeSelector = mountSingleScope(sel, {
+    mode:"single", allValue:"", setPrefix:"set:", projects:workloadProjects, title:"选择项目范围"
+  });
+}
 function enterWorkloadView(){
   memberUi.key = routeMemberKey();
   memberUi.openedHere = false;
@@ -111,8 +137,10 @@ function enterWorkloadView(){
   });
 });
 function workloadScopeText(data){
-  var scope = data.scope || {}, project = (rt.reqList || []).filter(function(p){ return p.id === scope.reqId; })[0];
-  var scopeName = scope.reqId ? (project ? project.name : scope.reqId) : '全部项目';
+  var scope = data.scope || {}, sid = String(scope.reqId || "").indexOf("set:") === 0 ? scope.reqId.slice(4) : "";
+  var project = (rt.reqList || []).filter(function(p){ return p.id === scope.reqId; })[0];
+  var scopeName = sid ? ("项目集 · " + (setNameById(sid) || sid))
+    : (scope.reqId ? (project ? project.name : scope.reqId) : '全部项目');
   if(scope.reqId && project){
     var setName = setNameById(reqSetId(scope.reqId));
     if(setName) scopeName = setName + " › " + scopeName;
@@ -135,7 +163,11 @@ function periodControlHTML(){
     + '<span class="wl-period-dates">' + esc(range.from) + ' ~ ' + esc(range.to) + '</span></div>';
 }
 function workloadFiltersHTML(){
-  var projectList = rt.reqList.filter(function(p){ return (!p.workspaceId || p.workspaceId === workloadWorkspace()) && (!p.archivedAt || p.id === workloadFilter.reqId); });
+  syncWorkloadSetIds();
+  var projectList = workloadProjects();
+  var setHTML = projectGroups(projectList).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc("set:" + g.set.id) + '"' + (workloadFilter.reqId === "set:" + g.set.id ? " selected" : "") + '>项目集 · ' + esc(g.set.name) + '</option>';
+  }).join("");
   var person = viewMode === "person";
   /* 手机上筛选项收进「筛选」抽屉，首屏先给成员与 KPI */
   var active = (workloadFilter.reqId ? 1 : 0) + (workloadFilter.companyName ? 1 : 0)
@@ -144,7 +176,7 @@ function workloadFiltersHTML(){
     + (person && ui.group !== "none" ? 1 : 0) + (person && ui.sort !== "load" ? 1 : 0);
   var open = !!workloadFilter.open;
   var fields = '<label>项目 <select class="mini-select' + (workloadFilter.reqId ? ' is-filtered' : '') + '" data-workload-filter="reqId"><option value="">全部项目</option>'
-    + projectOptionsHTML(projectList, workloadFilter.reqId) + '</select></label>'
+    + setHTML + projectOptionsHTML(projectList, workloadFilter.reqId) + '</select></label>'
     + '<label>公司 <select class="mini-select' + (workloadFilter.companyName ? ' is-filtered' : '') + '" data-workload-filter="companyName">' + labelSelectOptions(workloadOptions.companyNames, workloadFilter.companyName, '全部公司', '未设公司') + '</select></label>'
     + '<label>部门 <select class="mini-select' + (workloadFilter.department ? ' is-filtered' : '') + '" data-workload-filter="department">' + labelSelectOptions(workloadOptions.departmentNames, workloadFilter.department, '全部部门', '未设部门') + '</select></label>'
     + '<label>角色 <select class="mini-select' + (workloadFilter.roleTitle ? ' is-filtered' : '') + '" data-workload-filter="roleTitle">' + labelSelectOptions(workloadOptions.roleTitles, workloadFilter.roleTitle, '全部角色', '未设角色') + '</select></label>'
@@ -189,25 +221,145 @@ function workloadToolbar(){
     + '<button class="btn sm" type="button" data-load-export' + disabled + '>' + icon("download", 13) + ' 导出当前范围 CSV</button>'
     + fullscreenButtonHTML() + '</div></div>' + workloadFiltersHTML() + '</div>';
 }
+function mergeWorkloadRows(rows, key){
+  var map = Object.create(null), out = [];
+  (rows || []).forEach(function(row){
+    var id = String(row && (row.id || row.key || row.reqId || row.date || row.title) || "");
+    if(!map[id]){ map[id] = Object.assign({}, row); out.push(map[id]); return; }
+    var target = map[id];
+    Object.keys(row || {}).forEach(function(k){
+      var value = row[k];
+      if(value == null) return;
+      if(Array.isArray(value)) target[k] = (target[k] || []).concat(value);
+      else if(typeof value === "number" && typeof target[k] === "number") target[k] += value;
+      else target[k] = value;
+    });
+  });
+  return out;
+}
+function mergeWorkloadOptions(parts){
+  var out = {};
+  parts.forEach(function(part){
+    var options = part.filterOptions || {};
+    Object.keys(options).forEach(function(key){
+      if(Array.isArray(options[key])) out[key] = (out[key] || []).concat(options[key]);
+      else out[key] = options[key];
+    });
+  });
+  Object.keys(out).forEach(function(key){
+    if(Array.isArray(out[key])) out[key] = out[key].filter(function(v,i,a){ return a.indexOf(v) === i; });
+  });
+  return out;
+}
+function mergeWorkloadData(parts){
+  if(parts.length === 1) return parts[0];
+  var base = Object.assign({}, parts[0]), memberMap = Object.create(null), members = [];
+  parts.forEach(function(part){
+    (part.members || []).forEach(function(m){
+      var key = m.key || m.userId || m.id || m.name;
+      if(!memberMap[key]){ memberMap[key] = Object.assign({},m); members.push(memberMap[key]); return; }
+      var target = memberMap[key];
+      ["remainingMinutes","testRemainingMinutes","loadRemainingMinutes","weekMinutes","lastWeekMinutes","rangeMinutes","testWeekMinutes"].forEach(function(k){
+        target[k] = (Number(target[k]) || 0) + (Number(m[k]) || 0);
+      });
+      ["tasks","testTaskRefs"].forEach(function(k){ target[k] = (target[k] || []).concat(m[k] || []); });
+      target.tasks = mergeWorkloadRows(target.tasks,"id");
+      target.testTaskRefs = mergeWorkloadRows(target.testTaskRefs,"id");
+      ["weekLogs","lastWeekLogs"].forEach(function(k){
+        target[k] = mergeWorkloadRows((target[k] || []).concat(m[k] || []),"id");
+      });
+      var leftDays = target.dayMinutes || [], rightDays = m.dayMinutes || [];
+      target.dayMinutes = Array.from({ length:Math.max(leftDays.length,rightDays.length) },function(_,i){
+        return (Number(leftDays[i]) || 0) + (Number(rightDays[i]) || 0);
+      });
+      target.projects = mergeWorkloadRows((target.projects || []).concat(m.projects || []),"reqId");
+      target.projects.forEach(function(p){
+        p.roleTitles = (p.roleTitles || []).filter(function(v,i,a){ return a.indexOf(v) === i; });
+      });
+    });
+  });
+  members.forEach(function(m){
+    m.loadRemainingMinutes = loadRemainingOf(m);
+    var start = "", end = "";
+    parts.forEach(function(part){
+      (part.members || []).forEach(function(other){
+        if((other.key || other.userId || other.id || other.name) !== (m.key || m.userId || m.id || m.name)) return;
+        if(other.capacityWindowStart && (!start || other.capacityWindowStart < start)) start = other.capacityWindowStart;
+        if(other.capacityWindowEnd && (!end || other.capacityWindowEnd > end)) end = other.capacityWindowEnd;
+      });
+    });
+    var perDay = Number(m.capacityMinutesPerDay) || 480, workdays = 0, cursor = parseDay(start), last = parseDay(end);
+    while(cursor && last && cursor <= last){
+      var day = new Date(cursor).getUTCDay();
+      if(day !== 0 && day !== 6) workdays++;
+      cursor += 86400000;
+    }
+    var adjustments = [];
+    parts.forEach(function(part){
+      (part.members || []).forEach(function(other){
+        if((other.key || other.userId || other.id || other.name) !== (m.key || m.userId || m.id || m.name)) return;
+        (other.capacityAdjustments || []).forEach(function(a){
+          if((!a.to || a.to >= start) && (!a.from || a.from <= end)) adjustments.push(a);
+        });
+      });
+    });
+    adjustments = adjustments.filter(function(a,i,list){
+      var key = [a.type,a.from,a.to,a.name].join("|");
+      return list.findIndex(function(x){ return [x.type,x.from,x.to,x.name].join("|") === key; }) === i;
+    });
+    var holiday = adjustments.filter(function(a){ return a.type === "holiday"; }).reduce(function(s,a){ return s + (Number(a.workdays) || 0); },0);
+    var makeup = adjustments.filter(function(a){ return a.type !== "holiday"; }).reduce(function(s,a){ return s + (Number(a.workdays) || 0); },0);
+    m.capacityWindowStart = start; m.capacityWindowEnd = end;
+    m.capacityAdjustments = adjustments;
+    m.baseWorkdays = workdays; m.baseCapacityMinutes = workdays * perDay;
+    m.holidayWorkdays = holiday; m.makeupWorkdays = makeup;
+    m.workdays = Math.max(0,workdays - holiday + makeup);
+    m.capacityMinutes = m.workdays * perDay;
+    m.capacityGapMinutes = m.capacityMinutes - m.loadRemainingMinutes;
+    m.loadPct = m.capacityMinutes > 0 ? Math.round(m.loadRemainingMinutes * 100 / m.capacityMinutes) : 0;
+    m.overloaded = m.loadPct > 100;
+    var total = m.projects.reduce(function(s,p){ return s + (Number(p.remainingMinutes) || 0); },0);
+    m.projects.forEach(function(p){
+      p.sharePct = total ? Math.round((Number(p.remainingMinutes) || 0) / total * 100) : 0;
+      p.capacityPct = m.capacityMinutes ? Math.round((Number(p.remainingMinutes) || 0) / m.capacityMinutes * 100) : 0;
+    });
+  });
+  base.members = members;
+  base.projects = mergeWorkloadRows(parts.reduce(function(a,p){ return a.concat(p.projects || []); },[]),"id");
+  base.filterOptions = mergeWorkloadOptions(parts);
+  base.scope = Object.assign({},parts[0].scope || {});
+  return base;
+}
+function fetchWorkload(params){
+  var ids = workloadSetProjects().map(function(p){ return p.id; });
+  if(!ids.length) return API.get("/api/manager/workload",params);
+  return Promise.all(ids.map(function(id){
+    return API.get("/api/manager/workload",Object.assign({},params,{reqId:id}));
+  })).then(mergeWorkloadData);
+}
 function loadWorkload(opts){
   opts = opts || {};
   var body = $("workloadBody"); if(!body) return Promise.resolve(null);
   var ws = workloadWorkspace();
-  if(filterWorkspace !== ws){
-    workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"" }; workloadOptions = {}; cache = null; filterWorkspace = ws;
+  if(filterWorkspace && filterWorkspace !== ws){
+    workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"" }; workloadOptions = {}; workloadReqSetIds = []; cache = null;
     ui.shown = LIST_PAGE;
     if(memberUi.key){ memberUi.key = ""; syncMemberHash("", false); }
   }
-  if(workloadFilter.reqId && rt.reqsLoaded && !rt.reqList.some(function(p){ return p.id === workloadFilter.reqId && (!p.workspaceId || p.workspaceId === ws); })) workloadFilter.reqId = "";
+  filterWorkspace = ws;
+  syncWorkloadSetIds();
+  if(workloadFilter.reqId && !workloadSetId() && rt.reqsLoaded && !rt.reqList.some(function(p){ return p.id === workloadFilter.reqId && (!p.workspaceId || p.workspaceId === ws); })) workloadFilter.reqId = "";
   var current = ++seq, scope = Object.assign({}, workloadFilter), range = periodRange(period);
-  var params = { reqId:scope.reqId || null, roleTitle:scope.roleTitle || null, companyName:scope.companyName || null, department:scope.department || null };
+  var params = { reqId:workloadSetId() ? null : (scope.reqId || null), roleTitle:scope.roleTitle || null, companyName:scope.companyName || null, department:scope.department || null };
   if(period === "days30" || period === "month"){ params.from = range.from; params.to = range.to; }
   loading = true; syncWorkloadPageHead();
   body.innerHTML = workloadToolbar() + UI.skeletonRows(5);
+  mountWorkloadScope();
   body.setAttribute("aria-busy","true");
-  return API.get("/api/manager/workload", params).then(function(data){
+  return fetchWorkload(params).then(function(data){
     if(current !== seq || ws !== workloadWorkspace()) return null;
     cache = Object.assign({}, data, { scope:data.scope || scope }); workloadOptions = data.filterOptions || {}; loading = false;
+    if(workloadSetId() && cache.scope.reqId !== workloadFilter.reqId) cache.scope.reqId = workloadFilter.reqId;
     body.setAttribute("aria-busy","false"); syncWorkloadPageHead();
     if(memberUi.key && !memberByKey(memberUi.key)){
       memberUi.key = ""; syncMemberHash("", false);
@@ -215,11 +367,11 @@ function loadWorkload(opts){
     renderWorkload(); return cache;
   }).catch(function(ex){
     if(current !== seq || ws !== workloadWorkspace()) return null;
-    if(scope.reqId && (ex.code === 403 || ex.code === 404)){
-      workloadFilter.reqId = ""; toast("所选项目已不可访问，已切换为全部项目", "warn"); return loadWorkload(opts);
+    if(scope.reqId && !workloadSetId() && (ex.code === 403 || ex.code === 404)){
+      workloadFilter.reqId = ""; workloadReqSetIds = []; toast("所选项目已不可访问，已切换为全部项目", "warn"); return loadWorkload(opts);
     }
     cache = null; loading = false; body.setAttribute("aria-busy","false"); syncWorkloadPageHead();
-    body.innerHTML = workloadToolbar() + UI.errorState(ex.message || "加载失败，请重试"); return null;
+    body.innerHTML = workloadToolbar() + UI.errorState(ex.message || "加载失败，请重试"); mountWorkloadScope(); return null;
   });
 }
 
@@ -1034,6 +1186,7 @@ function renderWorkload(){
     + (viewMode === 'week'
       ? weekTable()
       : '<div id="memberRoster" class="member-roster">' + rosterHTML() + '</div>');
+  mountWorkloadScope();
   if(focusKey){ var field = document.querySelector('[data-workload-filter="' + focusKey + '"]'); if(field) field.focus(); }
 }
 function syncModeButtons(){
@@ -1048,6 +1201,7 @@ function setViewMode(mode){
 function resetMemberFilters(){
   ui.q = ""; ui.status = ""; ui.shown = LIST_PAGE;
   workloadFilter = { reqId:"", roleTitle:"", companyName:"", department:"", open: workloadFilter.open };
+  workloadReqSetIds = [];
   loadWorkload();
 }
 
@@ -1112,7 +1266,9 @@ if($("workloadBody")) $("workloadBody").addEventListener("change", function(e){
   if(field){
     var key = field.dataset.workloadFilter;
     if(["reqId","companyName","department","roleTitle"].indexOf(key) === -1) return;
-    workloadFilter[key] = field.value; loadWorkload();
+    workloadFilter[key] = field.value;
+    if(key === "reqId") syncWorkloadSetIds();
+    loadWorkload();
     var next = document.querySelector('[data-workload-filter="' + key + '"]'); if(next) next.focus();
     return;
   }

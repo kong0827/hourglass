@@ -5,7 +5,9 @@ import com.hourglass.common.AppException;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.entity.AppUser;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.dto.OperationWorkspaceOption;
 import com.hourglass.service.AuditService;
+import com.hourglass.service.PlatformOperationService;
 import com.hourglass.service.SystemInfoService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -24,12 +26,14 @@ public class AdminSystemController {
 
     private final AuditService auditService;
     private final SystemInfoService systemInfoService;
+    private final PlatformOperationService operationService;
     private final UserMapper userMapper;
 
     public AdminSystemController(AuditService auditService, SystemInfoService systemInfoService,
-                                 UserMapper userMapper) {
+                                 PlatformOperationService operationService, UserMapper userMapper) {
         this.auditService = auditService;
         this.systemInfoService = systemInfoService;
+        this.operationService = operationService;
         this.userMapper = userMapper;
     }
 
@@ -71,6 +75,45 @@ public class AdminSystemController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .body(bytes);
+    }
+
+    /** 全站操作流水：业务操作 + 安全事件，跨空间按时间倒序 */
+    @GetMapping("/api/admin/operations")
+    public ApiResult<Map<String, Object>> operations(@RequestParam(required = false) String workspace,
+                                                     @RequestParam(required = false) String q,
+                                                     @RequestParam(required = false) String source,
+                                                     @RequestParam(required = false) String category,
+                                                     @RequestParam(required = false) String actor,
+                                                     @RequestParam(required = false) String from,
+                                                     @RequestParam(required = false) String to,
+                                                     @RequestParam(required = false) Integer page,
+                                                     @RequestParam(required = false) Integer size) {
+        requireAdmin();
+        return ApiResult.ok(operationService.page(workspace, q, source, category, actor, from, to, page, size));
+    }
+
+    @GetMapping("/api/admin/operations.csv")
+    public ResponseEntity<byte[]> exportOperations(@RequestParam(required = false) String workspace,
+                                                   @RequestParam(required = false) String q,
+                                                   @RequestParam(required = false) String source,
+                                                   @RequestParam(required = false) String category,
+                                                   @RequestParam(required = false) String actor,
+                                                   @RequestParam(required = false) String from,
+                                                   @RequestParam(required = false) String to) {
+        requireAdmin();
+        byte[] bytes = operationService.exportCsv(workspace, q, source, category, actor, from, to);
+        String filename = "operations-" + LocalDate.now() + ".csv";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(bytes);
+    }
+
+    /** 操作流水的空间筛选选项（跨空间，仅管理员） */
+    @GetMapping("/api/admin/operations/spaces")
+    public ApiResult<java.util.List<OperationWorkspaceOption>> operationSpaces() {
+        requireAdmin();
+        return ApiResult.ok(operationService.workspaces());
     }
 
     @GetMapping("/api/admin/system/info")

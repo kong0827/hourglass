@@ -18,6 +18,14 @@ class HtmlSanitizerTest {
     }
 
     @Test
+    void keepsSunEditorV3ResizeAsInlineStyle() {
+        String out = HtmlSanitizer.taskDescription(
+                "<img src=\"/api/attachments/A1/download\" data-se-size=\"83.66%,auto\">");
+        assertTrue(out.contains("style=\"width:83.66%;height:auto;\""), out);
+        assertFalse(out.contains("data-se-size"), "v3 尺寸已转成 style：" + out);
+    }
+
+    @Test
     void keepsPercentResize() {
         String out = HtmlSanitizer.taskDescription(
                 "<img src=\"/api/attachments/A1/download\" data-size=\"100%,auto\">");
@@ -52,5 +60,32 @@ class HtmlSanitizerTest {
     void emptyReturnsNull() {
         assertNull(HtmlSanitizer.taskDescription("   "));
         assertNull(HtmlSanitizer.taskDescription("<p><br></p>"));
+    }
+
+    /** 工具栏里有表格/分隔线/引用/代码块，服务端白名单不能剥掉，否则保存一次就丢内容 */
+    @Test
+    void keepsToolbarBlocks() {
+        String out = HtmlSanitizer.taskDescription(
+                "<blockquote><p>引用</p></blockquote><pre>code</pre><hr>"
+                        + "<table><tbody><tr><td>格</td></tr></tbody></table>");
+        assertTrue(out.contains("<blockquote>"), out);
+        assertTrue(out.contains("<pre>"), out);
+        assertTrue(out.contains("<hr>"), out);
+        assertTrue(out.contains("<table>") && out.contains("<td>格</td>"), out);
+    }
+
+    @Test
+    void stillStripsHeadings() {
+        String out = HtmlSanitizer.taskDescription("<h2>标题</h2><p>正文</p>");
+        assertFalse(out.contains("<h2"), out);
+        assertTrue(out.contains("标题") && out.contains("<p>正文</p>"), out);
+    }
+
+    /** 伪装成附件路径的 javascript: src 必须删除（indexOf 匹配会放行） */
+    @Test
+    void stripsSpoofedAttachmentSrc() {
+        String out = HtmlSanitizer.taskDescription(
+                "<p>x</p><img src=\"javascript:alert(1)//api/attachments/A1/download\">");
+        assertFalse(out != null && out.contains("<img"), "伪装附件前缀的危险 src 应删除：" + out);
     }
 }

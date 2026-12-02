@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 统一项目范围选择器原型（2026-12-01）</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--surface-hover:#F2F4F7;--surface-active:#E9ECF1;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-inverse:#FFFFFF;
+  --primary:#2563EB;--primary-hover:#1D4ED8;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-border:#A6F4C5;--success-fg:#067647;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-border:#FEDF89;--warning-fg:#B54708;
+  --danger:#F04438;--danger-soft:#FEF3F2;--danger-border:#FDA29B;--danger-fg:#B42318;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-border:#D9D6FE;--plum-fg:#5B3FD1;
+  --r-xs:6px;--r-sm:8px;--r-md:10px;--r-lg:12px;--r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ring-focus:0 0 0 3px rgba(37,99,235,.22);
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219;--surface:#151B24;--surface-sunken:#1A222D;--surface-hover:#1F2937;--surface-active:#26313F;
+  --border:#25303D;--border-strong:#334153;--text:#E7ECF3;--text-2:#A9B4C2;--text-3:#7B8798;--text-inverse:#0D1219;
+  --primary:#4C8DFF;--primary-hover:#6BA1FF;--primary-soft:#16243C;--primary-border:#2B4772;--primary-fg:#8FB4FF;
+  --success:#32D583;--success-soft:#0E2A1D;--success-border:#1F5C3E;--success-fg:#75E0A7;
+  --warning:#FEC84B;--warning-soft:#2A2110;--warning-border:#5C4A1E;--warning-fg:#FEC84B;
+  --danger:#F97066;--danger-soft:#2B1615;--danger-border:#5C2A26;--danger-fg:#FDA29B;
+  --plum:#9B8AFB;--plum-soft:#251D47;--plum-border:#3B2F73;--plum-fg:#B7A6FE;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55),0 4px 8px -4px rgba(0,0,0,.35);
+  --shadow-xl:0 24px 48px -12px rgba(0,0,0,.65);
+  --ring-focus:0 0 0 3px rgba(76,141,255,.28);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg-app);color:var(--text);font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit}
+button{color:inherit;background:none;border:0;cursor:pointer}
+button:disabled{cursor:not-allowed}
+input{color:inherit}
+h1,h2,h3,h4,p,ol,ul{margin:0}
+svg{flex:0 0 auto}
+:focus-visible{outline:none;box-shadow:var(--ring-focus)}
+::selection{background:var(--primary-soft);color:var(--primary-fg)}
+
+.app-head{position:sticky;top:0;z-index:50;background:var(--surface);border-bottom:1px solid var(--border);padding:14px 24px 0}
+.head-row{display:flex;align-items:center;gap:16px;flex-wrap:wrap;max-width:1280px;margin:0 auto}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand-mark{width:36px;height:36px;border-radius:10px;background:var(--primary-soft);border:1px solid var(--primary-border);display:grid;place-items:center;color:var(--primary-fg)}
+.brand h1{font-size:16px;font-weight:700;letter-spacing:.1px}
+.brand p{font-size:11.5px;color:var(--text-3);margin-top:1px}
+.tools{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hint{max-width:1280px;margin:12px auto 0;padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--surface-sunken);color:var(--text-2);font-size:12px;line-height:1.65}
+.hint b{color:var(--text);font-weight:650}
+.tabs{max-width:1280px;margin:12px auto 0;display:flex;gap:2px;overflow-x:auto}
+.tab{position:relative;height:40px;padding:0 14px;font-size:13px;font-weight:550;color:var(--text-2);white-space:nowrap}
+.tab:hover{color:var(--text)}
+.tab[aria-selected="true"]{color:var(--primary-fg)}
+.tab[aria-selected="true"]::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:var(--primary)}
+.tab .tn{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:10.5px;font-weight:650;vertical-align:1px}
+.tab[aria-selected="true"] .tn{background:var(--primary-soft);color:var(--primary-fg)}
+.wrap{max-width:1280px;margin:0 auto;padding:18px 24px 72px}
+.scene{display:none}.scene.on{display:block}
+.scene-head{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.scene-head h2{font-size:18px;font-weight:700;letter-spacing:-.01em;line-height:27px}
+.scene-head p{font-size:12.5px;color:var(--text-3);margin-top:3px;max-width:850px}
+.sh-actions{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:18px;align-items:start}
+.mock{position:relative;min-height:640px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg-app);padding:14px;overflow:visible}
+.mock.small{min-height:600px}
+.mock-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;min-width:0}
+.mock-title{font-size:15px;font-weight:680;color:var(--text)}
+.mock-sub{font-size:11.5px;color:var(--text-3)}
+.mock-head .spacer{flex:1}
+.btn{height:32px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:12.5px;font-weight:550;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.btn:hover{background:var(--surface-hover);border-color:var(--border-strong)}
+.btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:var(--r-xs)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn.ghost{background:transparent;color:var(--text-2)}
+.btn:disabled{opacity:.45}
+.icon-btn{width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-2)}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text)}
+.seg{display:inline-flex;align-items:center;gap:2px;padding:2px;height:28px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface-sunken)}
+.seg button{height:22px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:550;color:var(--text-2)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:650;box-shadow:var(--shadow-xs),inset 0 0 0 1px var(--border)}
+html[data-theme="dark"] .seg button[aria-pressed="true"]{background:var(--surface-active);box-shadow:var(--shadow-xs),inset 0 0 0 1px var(--border-strong)}
+.tag{display:inline-flex;align-items:center;height:17px;padding:0 5px;border-radius:4px;font-size:10.5px;font-weight:600;white-space:nowrap;vertical-align:1px}
+.tag.ghost{background:var(--surface-sunken);color:var(--text-3);border:1px solid var(--border)}
+.tag.warn{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border)}
+.tag.ok{background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border)}
+.tag.plum{background:var(--plum-soft);color:var(--plum-fg);border:1px solid var(--plum-border)}
+.caret{width:0;height:0;border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:4px solid currentColor;opacity:.55}
+
+.toolbar{position:relative;z-index:2;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.scope-trigger{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px;border:1px solid var(--primary-border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:12.5px;font-weight:550;min-width:210px;max-width:280px;text-align:left}
+.scope-trigger:hover{background:var(--primary-soft);border-color:var(--primary)}
+.scope-trigger[aria-expanded="true"]{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.10)}
+.scope-trigger .st-icon{color:var(--text-3)}
+.scope-trigger .st-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.scope-trigger .st-count{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 5px;border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.scope-trigger.placeholder{color:var(--text-3);border-color:var(--border)}
+.scope-trigger.placeholder:hover{border-color:var(--border-strong);background:var(--surface-hover)}
+.active-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 2px 12px;min-height:26px;position:relative;z-index:1}
+.active-chip{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 5px 0 9px;border-radius:var(--r-pill);border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-size:11.5px;font-weight:550}
+.active-chip .ac-n{color:var(--primary-fg);opacity:.75;font-size:10.5px}
+.active-chip button{width:17px;height:17px;display:grid;place-items:center;border-radius:50%;color:var(--text-3)}
+.active-chip button:hover{background:var(--danger-soft);color:var(--danger-fg)}
+.chip-hint{font-size:11px;color:var(--text-3)}
+
+.pop{position:absolute;left:10px;top:104px;width:364px;max-width:calc(100% - 20px);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xl);overflow:hidden;z-index:10}
+.pop.inline{position:static;width:100%;max-width:380px;margin-top:10px;box-shadow:var(--shadow-lg)}
+.pop-head{display:flex;align-items:center;gap:8px;padding:11px 12px 7px}
+.pop-title{font-size:13px;font-weight:700}
+.pop-sub{font-size:11px;color:var(--text-3)}
+.pop-close{margin-left:auto;width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:var(--text-3)}
+.pop-close:hover{background:var(--surface-hover);color:var(--text)}
+.mobile-only{display:none!important}
+.pop-search{display:flex;align-items:center;gap:7px;padding:3px 10px 9px;border-bottom:1px solid var(--border);color:var(--text-3)}
+.pop-search input{flex:1;min-width:0;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);font-size:12.5px}
+.pop-search input:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus)}
+.pop-body{max-height:354px;overflow-y:auto;padding:5px 6px 7px;overscroll-behavior:contain}
+.pop-foot{display:flex;align-items:center;gap:10px;padding:9px 10px;border-top:1px solid var(--border);background:var(--surface)}
+.foot-hint{font-size:11px;color:var(--text-3);line-height:1.45;min-width:0}
+.pop-foot .btn{margin-left:auto;flex:0 0 auto}
+.all-row{display:flex;align-items:center;gap:9px;width:100%;min-height:36px;padding:5px 9px;border-radius:var(--r-xs);text-align:left;font-size:12.5px;font-weight:600;color:var(--text)}
+.all-row:hover{background:var(--surface-hover)}
+.all-row[aria-checked="true"]{background:var(--primary-soft);color:var(--primary-fg)}
+.all-row .all-meta{margin-left:auto;font-size:10.5px;font-weight:500;color:var(--text-3)}
+.set-block+.set-block{margin-top:2px}
+.set-row{display:flex;align-items:center;gap:6px;min-height:34px;padding:2px 7px 2px 3px;border-radius:var(--r-xs);position:sticky;top:0;z-index:2;background:var(--surface)}
+.set-row:hover{background:var(--surface-hover)}
+.set-row.bare{cursor:default}.set-row.bare:hover{background:transparent}
+.set-fold{width:24px;height:24px;display:grid;place-items:center;border-radius:5px;color:var(--text-3);flex:0 0 auto}
+.set-fold svg{transition:transform .15s ease}.set-fold.open svg{transform:rotate(90deg)}
+.set-fold:hover{background:var(--surface-active);color:var(--text)}
+.set-dot{width:8px;height:8px;border-radius:2px;flex:0 0 auto}
+.set-name{font-size:12.5px;font-weight:680;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-meta{font-size:10.5px;color:var(--text-3);white-space:nowrap;margin-left:2px;font-variant-numeric:tabular-nums}
+.set-row .marker{margin-left:auto;flex:0 0 auto}
+.radio,.check{width:16px;height:16px;display:grid;place-items:center;flex:0 0 auto;border:1px solid var(--border-strong);background:var(--surface);color:#fff}
+.radio{border-radius:50%}.check{border-radius:4px;color:var(--primary-fg)}
+.radio[aria-checked="true"]{background:var(--primary);border-color:var(--primary);box-shadow:inset 0 0 0 3px var(--surface)}
+.check[aria-checked="true"]{background:var(--primary);border-color:var(--primary);color:#fff}
+.check[aria-checked="mixed"]{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.check:disabled{opacity:.45}
+.set-rows{padding:1px 0 4px}
+.opt{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:4px 8px 4px 31px;border-radius:var(--r-xs);text-align:left;font-size:12.5px;color:var(--text);position:relative}
+.opt:hover{background:var(--surface-hover)}
+.opt .marker{position:absolute;left:9px}
+.opt .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:5px}
+.opt .opt-name .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .k{flex:0 0 auto;margin-left:8px;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.opt[aria-checked="true"],.opt[aria-pressed="true"]{background:var(--primary-soft)}
+.opt[aria-checked="true"] .opt-name,.opt[aria-pressed="true"] .opt-name{color:var(--primary-fg);font-weight:600}
+.opt[aria-checked="true"] .k,.opt[aria-pressed="true"] .k{color:var(--primary-fg)}
+.opt.is-disabled{opacity:.48}.opt.is-disabled:hover{background:transparent}
+.opt.included{background:var(--primary-soft);opacity:.72}
+.opt .reason{margin-left:auto;flex:0 0 auto;font-size:10.5px;color:var(--text-3)}
+.set-sep{height:1px;background:var(--border);margin:6px 8px}
+.pop-empty,.pop-error{padding:30px 16px;text-align:center;color:var(--text-3);font-size:12.5px;line-height:1.8}
+.pop-empty b,.pop-error b{display:block;color:var(--text-2);font-weight:650;margin-bottom:3px}
+.pop-error b{color:var(--danger-fg)}
+.pop-empty .btn,.pop-error .btn{margin-top:10px}
+mark{background:var(--warning-soft);color:inherit;border-radius:2px;padding:0 1px}
+
+.table-mock{margin-top:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
+.table-mock table{width:100%;border-collapse:collapse;table-layout:fixed}
+.table-mock th{height:34px;padding:0 12px;background:#F9FAFB;color:var(--text-3);font-size:11px;font-weight:550;text-align:left;border-bottom:1px solid var(--border)}
+html[data-theme="dark"] .table-mock th{background:var(--surface-sunken)}
+.table-mock td{height:44px;padding:0 12px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.table-mock tr:last-child td{border-bottom:0}
+.table-mock td:first-child{color:var(--text);font-weight:550}
+.table-mock .muted{color:var(--text-3)}
+.mini-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.mini-card{border:1px solid var(--border);border-radius:9px;background:var(--surface);padding:11px 12px;min-height:74px}
+.mini-card span{display:block;color:var(--text-3);font-size:11px}
+.mini-card b{display:block;margin-top:4px;font-size:20px;line-height:1.2;font-weight:700;font-variant-numeric:tabular-nums}
+.mini-card i{display:block;margin-top:5px;font-style:normal;color:var(--success-fg);font-size:10.5px}
+
+.form-shell{max-width:620px;margin:0 auto;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xs);overflow:visible}
+.form-head{display:flex;align-items:center;gap:10px;padding:13px 15px;border-bottom:1px solid var(--border)}
+.form-head b{font-size:13.5px;font-weight:680}.form-head .tag{margin-left:auto}
+.form-body{padding:16px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:15px}
+.field>label{font-size:11.5px;font-weight:650;color:var(--text-2)}
+.req{color:var(--danger);margin-left:2px}
+.field .scope-trigger{width:100%;max-width:none;min-width:0;height:36px;border-color:var(--border)}
+.field .scope-trigger[aria-expanded="true"]{border-color:var(--primary)}
+.field-note{font-size:11px;color:var(--text-3);line-height:1.6}
+.input-mock{height:36px;display:flex;align-items:center;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text-3);font-size:12.5px;background:var(--surface)}
+.form-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+
+.side{display:flex;flex-direction:column;gap:12px}
+.side-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px}
+.side-card h3{font-size:12.5px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:6px}
+.side-card h3 .hd{font-size:10.5px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);padding:0 6px;border-radius:4px;line-height:17px}
+.kv{display:flex;align-items:baseline;gap:10px;padding:6px 0;border-top:1px dashed var(--border);font-size:11.5px}
+.kv:first-of-type{border-top:0;padding-top:0}
+.kv span{color:var(--text-3);flex:0 0 auto}
+.kv b{margin-left:auto;text-align:right;font-weight:600;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.kv b.mono{font-family:var(--font-mono);font-size:10.5px;color:var(--text-2)}
+.notes{list-style:none;display:flex;flex-direction:column;gap:9px;font-size:11.5px;color:var(--text-2);line-height:1.62}
+.notes li{display:flex;gap:7px}
+.notes .no{flex:0 0 auto;width:17px;height:17px;margin-top:1px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10px;font-weight:700;display:grid;place-items:center}
+.notes b{color:var(--text);font-weight:650}
+.demo-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.demo-bar .cap{font-size:11px;color:var(--text-3);margin-right:2px}
+.bar-state{font-size:11px;color:var(--text-3);margin-left:auto;font-variant-numeric:tabular-nums}
+
+.spec-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.spec-card{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);padding:14px}
+.spec-card h3{font-size:13px;font-weight:700;display:flex;align-items:center;gap:7px;margin-bottom:6px}
+.spec-card p{font-size:11.5px;color:var(--text-3);line-height:1.65}
+.spec-card .pill-line{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px}
+.spec-block{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;margin-bottom:14px}
+.spec-block h2{font-size:14.5px;font-weight:700;margin-bottom:5px;display:flex;align-items:center;gap:8px}
+.spec-block h2 .idx{display:grid;place-items:center;width:21px;height:21px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700}
+.spec-block .lead{font-size:12px;color:var(--text-3);margin-bottom:12px;line-height:1.7}
+.spec-table{width:100%;border-collapse:collapse;font-size:12px}
+.spec-table th{text-align:left;font-weight:650;color:var(--text-3);font-size:11px;padding:0 10px 8px;border-bottom:1px solid var(--border);white-space:nowrap}
+.spec-table td{padding:9px 10px;border-bottom:1px solid var(--border);color:var(--text-2);vertical-align:top;line-height:1.62}
+.spec-table tr:last-child td{border-bottom:0}
+.spec-table td:first-child{color:var(--text);font-weight:600}
+.spec-table code{font-family:var(--font-mono);font-size:10.5px;background:var(--surface-sunken);padding:1px 5px;border-radius:4px;color:var(--text-2)}
+.spec-table .now{color:var(--text-3)}
+.spec-table .rec{color:var(--success-fg);font-weight:600}
+.pill{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:var(--r-pill);font-size:10.5px;font-weight:600;background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-3)}
+.pill.p1{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.pill.p2{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.pill.p3{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.rule-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px}
+.rule-list .rl{display:flex;gap:9px;padding:9px 0;border-bottom:1px dotted var(--border);font-size:12px;color:var(--text-2);line-height:1.65}
+.rule-list .rl:nth-last-child(2){border-bottom:0}
+.rule-list .rl b{flex:0 0 auto;min-width:56px;color:var(--text);font-weight:650}
+.state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.state-card{border:1px solid var(--border);border-radius:10px;background:var(--bg-app);padding:12px}
+.state-card h4{font-size:12px;font-weight:680;margin-bottom:8px}
+.state-demo{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:14px;min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--text-3);font-size:11.5px;line-height:1.7}
+.state-demo b{display:block;color:var(--text-2);font-weight:650}.state-demo.error b{color:var(--danger-fg)}
+.foot-note{font-size:11px;color:var(--text-3);line-height:1.7;margin-top:10px}
+.code-box{font-family:var(--font-mono);font-size:11px;line-height:1.75;background:var(--surface-sunken);border:1px solid var(--border);border-radius:8px;padding:11px 12px;color:var(--text-2);overflow:auto}
+
+@media (max-width:1080px){
+  .workbench{grid-template-columns:minmax(0,1fr)}
+  .side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .spec-grid{grid-template-columns:minmax(0,1fr)}
+  .state-grid{grid-template-columns:minmax(0,1fr)}
+  .rule-list{grid-template-columns:minmax(0,1fr)}
+  .rule-list .rl:nth-last-child(2){border-bottom:1px dotted var(--border)}
+}
+@media (max-width:760px){
+  .app-head{padding:12px 14px 0}
+  .wrap{padding:14px 14px 56px}
+  .brand p{display:none}
+  .hint{font-size:11.5px}
+  .tab{padding:0 10px}
+  .mock{padding:10px;min-height:0}
+  .pop{position:fixed;left:12px;right:12px;top:auto;bottom:12px;width:auto;max-width:none;max-height:82vh;z-index:80}
+  .pop-body{max-height:52vh}
+  .pop.inline{position:fixed;margin:0}
+  .mobile-only{display:inline-flex!important}
+  .pop-foot .mobile-only{margin-left:0}
+  .side{grid-template-columns:minmax(0,1fr)}
+  .mini-cards{grid-template-columns:minmax(0,1fr)}
+  .table-mock{overflow-x:auto}
+  .table-mock table{min-width:620px}
+  .spec-block{padding:14px}
+  .spec-table{display:block;overflow-x:auto;white-space:nowrap}
+  .spec-table td{white-space:normal;min-width:150px}
+  .scope-trigger{min-width:0;width:100%;max-width:none}
+  .toolbar{align-items:stretch}
+  .toolbar .scope-trigger{width:100%}
+  .form-shell{margin-top:4px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<header class="app-head">
+  <div class="head-row">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.2h9M5.5 16.8h9M6.4 3.4c0 3.2 2.6 4.6 3.6 5.4 1-.8 3.6-2.2 3.6-5.4M6.4 16.6c0-3.2 2.6-4.6 3.6-5.4 1 .8 3.6 2.2 3.6 5.4"/></svg>
+      </span>
+      <div>
+        <h1>统一项目范围选择器 · 设计原型</h1>
+        <p>范围单选 / 范围多选 / 归属单选 · 2026-12-01 · 不改产品代码</p>
+      </div>
+    </div>
+    <div class="tools">
+      <button class="btn sm" type="button" id="btnTheme">暗色</button>
+      <button class="btn sm" type="button" id="btnReset">重置演示</button>
+    </div>
+  </div>
+  <div class="hint">
+    <b>核心决定：</b>把“项目集”从纯分组升级为<b>范围值</b>，但项目集仍不承载权限、版本或对象归属。范围场景可选「全部项目 / 项目集 / 项目」；表单归属只能选项目。多选时项目集是原子范围，避免“集内再减一个项目”的复杂例外。
+  </div>
+  <nav class="tabs" role="tablist" aria-label="原型场景">
+    <button class="tab" role="tab" id="tab-single" aria-controls="scene-single" aria-selected="true" data-tab="single">范围 · 单选<span class="tn">1</span></button>
+    <button class="tab" role="tab" id="tab-multi" aria-controls="scene-multi" aria-selected="false" data-tab="multi">范围 · 多选<span class="tn">2</span></button>
+    <button class="tab" role="tab" id="tab-owner" aria-controls="scene-owner" aria-selected="false" data-tab="owner">归属 · 单选<span class="tn">3</span></button>
+    <button class="tab" role="tab" id="tab-spec" aria-controls="scene-spec" aria-selected="false" data-tab="spec">规范与状态<span class="tn">4</span></button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section class="scene on" id="scene-single" role="tabpanel" aria-labelledby="tab-single">
+    <div class="scene-head">
+      <div>
+        <h2>范围单选：全部项目、项目集、单个项目三选一</h2>
+        <p>用于版本列表、发布计划、需求池、报表等“只看一个范围”的场景。项目集头是可选的单选项，不只是分组标题；选中后立即生效并收起。</p>
+      </div>
+      <div class="sh-actions">
+        <div class="seg" role="group" aria-label="范围单选演示状态">
+          <button type="button" data-demo-state="normal" aria-pressed="true">正常</button>
+          <button type="button" data-demo-state="empty" aria-pressed="false">空数据</button>
+          <button type="button" data-demo-state="error" aria-pressed="false">加载失败</button>
+        </div>
+      </div>
+    </div>
+    <div class="workbench">
+      <div>
+        <div class="mock" id="mockSingle"></div>
+        <div class="demo-bar">
+          <span class="cap">演示</span>
+          <button class="btn sm" type="button" data-single-demo="all">选全部项目</button>
+          <button class="btn sm" type="button" data-single-demo="set">选支付核心</button>
+          <button class="btn sm" type="button" data-single-demo="project">选统一支付网关</button>
+          <span class="bar-state" id="singleState"></span>
+        </div>
+      </div>
+      <aside class="side" id="sideSingle"></aside>
+    </div>
+  </section>
+
+  <section class="scene" id="scene-multi" role="tabpanel" aria-labelledby="tab-multi" hidden>
+    <div class="scene-head">
+      <div>
+        <h2>范围多选：项目集整组选择 + 项目复选</h2>
+        <p>用于工作项看板/列表、用例库、缺陷列表等跨项目浏览。项目集与项目可以组合，但项目集是原子范围：选集后集内项目显示“已包含”，不再逐项增删。</p>
+      </div>
+      <div class="sh-actions">
+        <button class="btn sm" type="button" id="btnMultiAll">全选当前可见项目</button>
+        <button class="btn sm" type="button" id="btnMultiClear">清空</button>
+      </div>
+    </div>
+    <div class="workbench">
+      <div>
+        <div class="mock" id="mockMulti"></div>
+        <div class="demo-bar">
+          <span class="cap">演示</span>
+          <button class="btn sm" type="button" data-multi-demo="partial">部分项目</button>
+          <button class="btn sm" type="button" data-multi-demo="set">整组 + 组外项目</button>
+          <button class="btn sm" type="button" data-multi-demo="all">全部项目</button>
+          <span class="bar-state" id="multiState"></span>
+        </div>
+      </div>
+      <aside class="side" id="sideMulti"></aside>
+    </div>
+  </section>
+
+  <section class="scene" id="scene-owner" role="tabpanel" aria-labelledby="tab-owner" hidden>
+    <div class="scene-head">
+      <div>
+        <h2>归属单选：项目集只分组，业务对象必须落到唯一项目</h2>
+        <p>用于新建/编辑工作项、测试计划、更换所属项目、版本归属等写操作。没有“全部项目”，项目集头没有单选框；只读与已归档项目不可选。</p>
+      </div>
+      <div class="sh-actions">
+        <div class="seg" role="group" aria-label="归属单选演示状态">
+          <button type="button" data-owner-demo="write" aria-pressed="true">可写项目</button>
+          <button type="button" data-owner-demo="readonly" aria-pressed="false">当前只读</button>
+        </div>
+      </div>
+    </div>
+    <div class="workbench">
+      <div>
+        <div class="mock small" id="mockOwner"></div>
+        <div class="demo-bar">
+          <span class="cap">演示</span>
+          <button class="btn sm" type="button" data-owner-pick="p-gateway">统一支付网关</button>
+          <button class="btn sm" type="button" data-owner-pick="p-clearing">清算与对账平台</button>
+          <button class="btn sm" type="button" data-owner-pick="p-readonly">反欺诈报表（只读）</button>
+          <span class="bar-state" id="ownerState"></span>
+        </div>
+      </div>
+      <aside class="side" id="sideOwner"></aside>
+    </div>
+  </section>
+
+  <section class="scene" id="scene-spec" role="tabpanel" aria-labelledby="tab-spec" hidden>
+    <div class="scene-head">
+      <div>
+        <h2>规范、模块映射与状态矩阵</h2>
+        <p>这一页给实现与评审使用：同一套层级、搜索、权限与反馈规则；模式只改变“能选什么”，不各发明一套交互。</p>
+      </div>
+    </div>
+
+    <div class="spec-grid">
+      <article class="spec-card">
+        <h3><span class="pill p3">范围单选</span> 一个范围</h3>
+        <p>值可以是全部项目、一个项目集或一个项目。选中即收起，适合版本、发布计划、需求池、报表与周回顾。</p>
+        <div class="pill-line"><span class="pill">全部</span><span class="pill">项目集</span><span class="pill">项目</span></div>
+      </article>
+      <article class="spec-card">
+        <h3><span class="pill p3">范围多选</span> 多个范围</h3>
+        <p>项目集原子选择，集内项目自动包含；集外项目可复选。全部项目与具体选择互斥，已选范围用 chips 常驻。</p>
+        <div class="pill-line"><span class="pill">项目集 × N</span><span class="pill">项目 × N</span><span class="pill">全部</span></div>
+      </article>
+      <article class="spec-card">
+        <h3><span class="pill p3">归属单选</span> 唯一项目</h3>
+        <p>只返回项目 ID。项目集仅用于分组与搜索，不出现“全部”，不承载对象归属；只读、归档项目禁选并说明原因。</p>
+        <div class="pill-line"><span class="pill">仅项目</span><span class="pill">必填</span><span class="pill">写权限</span></div>
+      </article>
+    </div>
+
+    <div class="spec-block">
+      <h2><span class="idx">1</span>模块映射：现状 → 统一后</h2>
+      <p class="lead">不是所有页面都强制多选。先看页面任务：浏览/汇总用范围模式，创建/绑定/移动用归属模式。</p>
+      <table class="spec-table">
+        <thead><tr><th>模块</th><th>当前现状</th><th>统一后</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>工作项看板 / 列表</td><td class="now">项目复选，项目集头整组勾选</td><td class="rec">范围多选</td><td>保留即时生效；补已选 chips 与覆盖项目数。</td></tr>
+          <tr><td>版本列表 / 发布计划</td><td class="now">原生 select，已支持全部 / 项目集 / 单项目</td><td class="rec">范围单选</td><td>把已有三档换成统一组件，保留 <code>set:</code> 范围语义。</td></tr>
+          <tr><td>项目组合概览</td><td class="now">原生 select，仅项目集</td><td class="rec">范围单选</td><td>增加“全部项目”和具体项目，默认仍为全部。</td></tr>
+          <tr><td>需求池 / 评审 / 周回顾 / 报表</td><td class="now">单项目为主，部分可回全部</td><td class="rec">范围单选</td><td>统一全部 / 项目集 / 项目，不再有的页没有项目集。</td></tr>
+          <tr><td>用例库 / 缺陷列表</td><td class="now">项目导航 + 项目内分组，语义各页不同</td><td class="rec">范围多选</td><td>浏览范围用多选；新建、执行、转缺陷仍回到归属单选。</td></tr>
+          <tr><td>测试计划 / 覆盖 / 报告</td><td class="now">单项目聚合</td><td class="rec">范围单选</td><td>需要跨项目时选项目集，不把集当成计划宿主。</td></tr>
+          <tr><td>新建/编辑工作项、更换所属项目</td><td class="now">单选项目，部分行内菜单平铺</td><td class="rec">归属单选</td><td>项目集只分组；只读/归档禁选；切换归属保留确认。</td></tr>
+          <tr><td>项目驾驶舱 / 版本归属 / 测试计划归属</td><td class="now">唯一项目</td><td class="rec">归属单选</td><td>不提供全部与项目集，避免范围与归属混淆。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="spec-block">
+      <h2><span class="idx">2</span>统一规则</h2>
+      <div class="rule-list">
+        <div class="rl"><b>层级</b><span>项目集 → 项目两级；未分组固定末位。分类是用例/文档对象内分组，不进入跨项目选择器。</span></div>
+        <div class="rl"><b>项目集</b><span>范围模式中是一等选项；归属模式中只是分组。项目集不授权、不承载版本与对象。</span></div>
+        <div class="rl"><b>多选</b><span>项目集是原子范围。选集后集内项目“已包含”；取消集后才能逐项调整。部分选择时集头为半选。</span></div>
+        <div class="rl"><b>全部</b><span>仅范围模式有；与具体选择互斥。选全部后禁用具体项，选任一具体项自动退出全部。</span></div>
+        <div class="rl"><b>搜索</b><span>同时匹配项目集与项目；命中集名展示全集，命中项目保留父集；已选项始终可见。</span></div>
+        <div class="rl"><b>计数</b><span>有统计口径的页面显示项目数与集合计；表单归属不显示工作项计数，避免误导。</span></div>
+        <div class="rl"><b>权限</b><span>范围选择可只看只读项目；归属选择只允许可写项目。归档项目默认禁选，历史值可读并可清除。</span></div>
+        <div class="rl"><b>反馈</b><span>桌面即时生效、菜单保持打开；移动端底部面板点“完成”后生效。所有选择都有可见回显与清空入口。</span></div>
+        <div class="rl"><b>键盘</b><span>↑↓ 移动，←→ 折叠/展开，Space 勾选，Enter 确认，Esc 关闭；集头复选框支持 <code>aria-checked="mixed"</code>。</span></div>
+        <div class="rl"><b>空错态</b><span>空数据给“新建项目”；搜索无结果给“清除搜索”；加载失败给“重试”，不伪装成空态。</span></div>
+      </div>
+      <p class="foot-note">建议尺寸：触发器高 34–36px、宽 210–280px；下拉宽 364px；项目行高 34px；面板最高约 430px。移动端转底部面板，搜索与底部操作吸底。</p>
+    </div>
+
+    <div class="spec-block">
+      <h2><span class="idx">3</span>状态矩阵</h2>
+      <div class="state-grid">
+        <article class="state-card"><h4>默认 / 有数据</h4><div class="state-demo"><b>支付核心 · 7 个项目</b>项目集作为范围值，集内项目可展开查看。</div></article>
+        <article class="state-card"><h4>空数据</h4><div class="state-demo"><b>还没有可选项目</b>先创建项目并归入项目集。<br><span class="pill p3" style="margin-top:8px">新建项目</span></div></article>
+        <article class="state-card"><h4>加载失败</h4><div class="state-demo error"><b>项目列表加载失败</b>网络异常，请重试。<br><span class="pill p1" style="margin-top:8px">重试</span></div></article>
+        <article class="state-card"><h4>搜索无结果</h4><div class="state-demo"><b>没有匹配的项目</b>试试项目集名称，或清除搜索。</div></article>
+        <article class="state-card"><h4>只读 / 归档</h4><div class="state-demo"><b>反欺诈报表　只读</b>范围可选；归属不可选。<br><b style="margin-top:5px">旧版支付门户　已归档</b></div></article>
+        <article class="state-card"><h4>多选已包含</h4><div class="state-demo"><b>项目集 · 支付核心</b>集内 7 个项目自动包含，不重复计数。</div></article>
+      </div>
+    </div>
+
+    <div class="spec-block">
+      <h2><span class="idx">4</span>值模型与实现口径</h2>
+      <p class="lead">组件输出“范围值”，由页面适配到现有接口。项目集选择不改变权限模型；已保存视图建议保存范围值，而不是展开后的项目 ID 快照。</p>
+      <div class="code-box">// 范围单选
+{ kind: "all" }
+{ kind: "set", id: "set-pay-core" }
+{ kind: "project", id: "req-gateway" }
+
+// 范围多选：sets 与 projects 不重叠；projects 不包含已选集合内项目
+{ kind: "scope", sets: ["set-pay-core"], projects: ["req-ledger"] }
+
+// 归属单选
+{ kind: "owner", projectId: "req-gateway" }</div>
+      <p class="foot-note">现有版本/发布计划已使用 <code>set:</code> 表示项目集范围，可平滑接入。若后端暂不支持 <code>setIds</code>，适配层按当前项目集成员展开成 <code>reqIds</code>；代价是已保存视图不会自动纳入后来新增的集内项目。本期原型推荐保存范围值，后端逐步支持集合过滤。</p>
+    </div>
+
+    <div class="spec-block">
+      <h2><span class="idx">5</span>设计决策记录</h2>
+      <table class="spec-table">
+        <thead><tr><th>决定</th><th>替代方案</th><th>代价</th><th>何时反悔</th></tr></thead>
+        <tbody>
+          <tr><td>项目集在范围模式中作为一等选项</td><td>项目集只做分组，整组勾选仍展开成项目 ID</td><td>需要保存/序列化集合范围；旧接口需适配</td><td>若明确不做项目集动态成员范围，可退回纯分组</td></tr>
+          <tr><td>多选项目集原子化，不做“集内排除”</td><td>允许项目集与集内项目异常组合</td><td>不能表达“支付核心除某项目”</td><td>出现高频排除需求时，再引入显式排除列表</td></tr>
+          <tr><td>桌面即时生效，移动端完成后生效</td><td>所有平台都点确定后生效</td><td>两端提交时机略有差异</td><td>若筛选请求昂贵或需要跨字段原子提交</td></tr>
+          <tr><td>范围模式可选只读项目，归属模式不可选</td><td>所有模式都禁用只读项目</td><td>需要组件按模式读取权限</td><td>若产品定义“只读项目也不可出现在范围中”</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var SETS = [
+    { id:"set-pay-core", name:"支付核心", color:"#2563EB" },
+    { id:"set-fund", name:"资金服务", color:"#7A5AF8" },
+    { id:"set-ops", name:"商户运营", color:"#F79009" }
+  ];
+  var PROJECTS = [
+    { id:"p-gateway", name:"统一支付网关", setId:"set-pay-core", count:128 },
+    { id:"p-clearing", name:"清算与对账平台", setId:"set-pay-core", count:96 },
+    { id:"p-risk", name:"风控规则引擎", setId:"set-pay-core", count:74 },
+    { id:"p-account", name:"账户与资金平台", setId:"set-pay-core", count:63 },
+    { id:"p-merchant-back", name:"商户运营后台", setId:"set-pay-core", count:52 },
+    { id:"p-readonly", name:"反欺诈报表", setId:"set-pay-core", count:31, access:"read" },
+    { id:"p-risk-monitor", name:"商户风险监测", setId:"set-pay-core", count:27 },
+    { id:"p-ledger", name:"账务核算中心", setId:"set-fund", count:68 },
+    { id:"p-channel", name:"渠道连接器", setId:"set-fund", count:44 },
+    { id:"p-settlement", name:"结算服务", setId:"set-fund", count:39 },
+    { id:"p-payout", name:"出金服务", setId:"set-fund", count:21 },
+    { id:"p-merchant", name:"商户中心", setId:"set-ops", count:57 },
+    { id:"p-coupon", name:"营销补贴", setId:"set-ops", count:18 },
+    { id:"p-archive", name:"旧版支付门户", setId:"set-ops", count:0, archived:true },
+    { id:"p-internal", name:"内部工具", setId:"", count:9 }
+  ];
+  var ICONS = {
+    check:'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4 6.3 11.5 12.8 4.6"/></svg>',
+    minus:'<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h8"/></svg>',
+    chev:'<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.8 10.2 8 6 12.2"/></svg>',
+    search:'<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.3"/><path d="M10.3 10.3 14 14"/></svg>',
+    close:'<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+    folder:'<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.6h4l1.2 1.5h6.4v6.2H2.2z"/></svg>',
+    layers:'<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2.2 5.5 3-5.5 3-5.5-3 5.5-3Z"/><path d="m2.5 8.2 5.5 3 5.5-3M2.5 11.2l5.5 3 5.5-3"/></svg>'
+  };
+  var state = {
+    tab:"single",
+    dataState:"normal",
+    single:{ value:{kind:"project",id:"p-gateway"}, q:"", open:true, folded:{} },
+    multi:{ sets:new Set(), projects:new Set(["p-clearing","p-risk"]), all:false, q:"", open:true, folded:{} },
+    owner:{ value:"p-gateway", q:"", open:true, folded:{} },
+    ownerReadonly:false
+  };
+  function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+  function hit(text,q){return String(text||"").toLowerCase().indexOf(q.toLowerCase())!==-1;}
+  function mark(text,q){
+    var s=String(text||""); if(!q) return esc(s);
+    var i=s.toLowerCase().indexOf(q.toLowerCase()); if(i<0) return esc(s);
+    return esc(s.slice(0,i))+"<mark>"+esc(s.slice(i,i+q.length))+"</mark>"+esc(s.slice(i+q.length));
+  }
+  function setOf(id){return SETS.find(function(s){return s.id===id;})||{id:"",name:"未分组",color:"#98A2B3"};}
+  function projectById(id){return PROJECTS.find(function(p){return p.id===id;});}
+  function pathOf(p){var s=setOf(p.setId);return s.id?s.name+" / "+p.name:p.name;}
+  function activeProjects(){return state.dataState==="normal"?PROJECTS:[];}
+  function groups(){
+    var list=activeProjects(), buckets={};
+    list.forEach(function(p){var k=p.setId||"";(buckets[k]=buckets[k]||[]).push(p);});
+    var out=[];
+    SETS.forEach(function(s){if(buckets[s.id]&&buckets[s.id].length)out.push({set:s,rows:buckets[s.id]});});
+    if(buckets[""])out.push({set:{id:"",name:"未分组",color:"#98A2B3"},rows:buckets[""]});
+    return out;
+  }
+  function totalProjects(){return activeProjects().length;}
+  function totalSets(){return groups().filter(function(g){return g.set.id;}).length;}
+  function selectableProjects(g){return g.rows.filter(function(p){return !p.archived;});}
+  function multiCovered(){
+    if(state.multi.all)return activeProjects().filter(function(p){return !p.archived;}).length;
+    var ids=new Set(state.multi.projects);
+    state.multi.sets.forEach(function(sid){groups().forEach(function(g){if(g.set.id===sid)g.rows.forEach(function(p){if(!p.archived)ids.add(p.id);});});});
+    return ids.size;
+  }
+  function singleText(){
+    var v=state.single.value;
+    if(v.kind==="all")return "全部项目";
+    if(v.kind==="set"){var s=setOf(v.id);var n=groups().find(function(g){return g.set.id===v.id;});return "项目集 · "+s.name+(n?" · "+n.rows.length+" 个项目":"");}
+    var p=projectById(v.id);return p?p.name:"请选择项目";
+  }
+  function multiText(){
+    if(state.multi.all)return "全部项目";
+    var n=multiCovered();
+    if(!n)return "项目范围";
+    if(state.multi.sets.size===1&&state.multi.projects.size===0){var sid=Array.from(state.multi.sets)[0];return setOf(sid).name+" · "+n+" 个项目";}
+    if(state.multi.sets.size===0&&state.multi.projects.size===1)return projectById(Array.from(state.multi.projects)[0]).name;
+    return "项目范围 · "+n+" 个项目";
+  }
+  function ownerText(){var p=projectById(state.owner.value);return p?p.name:"请选择项目";}
+  function triggerHTML(mode,text,open,extra){
+    var ph=mode==="owner"&&text==="请选择项目";
+    return '<button class="scope-trigger'+(ph?' placeholder':'')+'" type="button" data-toggle="'+mode+'" aria-haspopup="dialog" aria-expanded="'+open+'">'+
+      '<span class="st-icon">'+(mode==="owner"?ICONS.folder:ICONS.layers)+'</span>'+
+      '<span class="st-value">'+esc(text)+'</span>'+(extra||'')+'<span class="caret"></span></button>';
+  }
+  function searchHTML(mode,q,owner){
+    return '<label class="pop-search">'+ICONS.search+'<input type="search" data-search="'+mode+'" value="'+esc(q)+'" placeholder="'+esc(owner?'搜索项目…':'搜索项目集或项目…')+'" aria-label="'+esc(owner?'搜索项目':'搜索项目集或项目')+'" autocomplete="off"></label>';
+  }
+  function stateBody(){
+    if(state.dataState==="empty")return '<div class="pop-empty"><b>还没有可选项目</b>先创建项目并归入项目集，这里就能按范围查看。</div>';
+    if(state.dataState==="error")return '<div class="pop-error"><b>项目列表加载失败</b>网络异常，请重试。<br><button class="btn sm" type="button" data-retry>重试</button></div>';
+    return "";
+  }
+  function allRowHTML(mode,on,count){
+    return '<button class="all-row" type="button" role="'+(mode==="multi"?'checkbox':'radio')+'" aria-checked="'+on+'" data-all="'+mode+'">'+
+      '<span class="'+(mode==="multi"?'check':'radio')+'" aria-checked="'+on+'">'+(on?ICONS.check:'')+'</span>'+
+      '<span>全部项目</span><span class="all-meta">'+count+' 个项目</span></button>';
+  }
+  function filteredGroups(mode,q){
+    var out=[];
+    groups().forEach(function(g){
+      var setHit=q&&hit(g.set.name,q);
+      var rows=g.rows.filter(function(p){
+        if(!q)return true;
+        if(setHit||hit(p.name,q))return true;
+        if(mode==="single"){var v=state.single.value;return v.kind==="project"&&v.id===p.id;}
+        if(mode==="multi")return state.multi.projects.has(p.id)||(state.multi.sets.has(g.set.id));
+        return state.owner.value===p.id;
+      });
+      if(rows.length)out.push({set:g.set,all:g.rows,rows:rows});
+    });
+    return out;
+  }
+  function emptySearchHTML(){return '<div class="pop-empty"><b>没有匹配的项目</b>试试项目集名称，或清除搜索。<br><button class="btn sm ghost" type="button" data-clear-search>清除搜索</button></div>';}
+  function singleBody(){
+    var s=state.single,q=s.q,onAll=s.value.kind==="all";
+    var out=(!q||hit("全部项目",q))?allRowHTML("single",onAll,totalProjects()):"";
+    var gs=filteredGroups("single",q);
+    gs.forEach(function(g){
+      var key=g.set.id||"__loose",open=!!q||!s.folded[key],setOn=s.value.kind==="set"&&s.value.id===g.set.id;
+      out+='<div class="set-block"><div class="set-row'+(g.set.id?'':' bare')+'">'+
+        '<button class="set-fold'+(open?' open':'')+'" type="button" data-fold="single:'+esc(key)+'" aria-expanded="'+open+'" aria-label="'+(open?'折叠':'展开')+esc(g.set.name)+'">'+ICONS.chev+'</button>'+
+        '<i class="set-dot" style="background:'+esc(g.set.color)+'"></i>'+
+        '<span class="set-name">'+mark(g.set.name,q)+'</span><span class="set-meta">'+g.all.length+' 个项目</span>'+
+        '<button class="marker radio" type="button" role="radio" aria-checked="'+setOn+'" data-single-set="'+esc(g.set.id)+'" aria-label="选择项目集 '+esc(g.set.name)+'"></button></div>'+
+        '<div class="set-rows"'+(open?'':' hidden')+'>';
+      g.rows.forEach(function(p){
+        var on=s.value.kind==="project"&&s.value.id===p.id,disabled=!!p.archived;
+        out+='<button class="opt'+(disabled?' is-disabled':'')+'" type="button" role="radio" aria-checked="'+on+'" data-single-project="'+esc(p.id)+'"'+(disabled?' disabled':'')+' title="'+esc(pathOf(p))+'">'+
+          '<span class="marker radio" aria-checked="'+on+'">'+(on?ICONS.check:'')+'</span>'+
+          '<span class="opt-name"><span class="txt">'+mark(p.name,q)+'</span>'+(p.access==="read"?'<span class="tag ghost">只读</span>':'')+(p.archived?'<span class="tag warn">已归档</span>':'')+'</span>'+
+          '<span class="k">'+p.count+'</span></button>';
+      });
+      out+='</div></div>';
+    });
+    return out||emptySearchHTML();
+  }
+  function multiGroupState(g){
+    if(state.multi.all)return "true";
+    if(state.multi.sets.has(g.set.id))return "true";
+    var ids=selectableProjects(g).map(function(p){return p.id;});
+    var on=ids.filter(function(id){return state.multi.projects.has(id);}).length;
+    if(!ids.length||!on)return "false";
+    return on===ids.length?"true":"mixed";
+  }
+  function multiBody(){
+    var s=state.multi,q=s.q,out=(!q||hit("全部项目",q))?allRowHTML("multi",s.all,activeProjects().filter(function(p){return !p.archived;}).length):"";
+    var gs=filteredGroups("multi",q);
+    gs.forEach(function(g){
+      var key=g.set.id||"__loose",open=!!q||!s.folded[key],st=multiGroupState(g),setOn=s.sets.has(g.set.id);
+      out+='<div class="set-block"><div class="set-row'+(g.set.id?'':' bare')+'">'+
+        '<button class="set-fold'+(open?' open':'')+'" type="button" data-fold="multi:'+esc(key)+'" aria-expanded="'+open+'" aria-label="'+(open?'折叠':'展开')+esc(g.set.name)+'">'+ICONS.chev+'</button>'+
+        '<i class="set-dot" style="background:'+esc(g.set.color)+'"></i>'+
+        '<span class="set-name">'+mark(g.set.name,q)+'</span><span class="set-meta">'+g.all.length+' 个项目</span>'+
+        '<button class="marker check" type="button" role="checkbox" aria-checked="'+st+'" data-multi-set="'+esc(g.set.id)+'" aria-label="选择整个'+esc(g.set.name)+'"'+(s.all?' disabled':'')+'>'+(st==="true"?ICONS.check:(st==="mixed"?ICONS.minus:''))+'</button></div>'+
+        '<div class="set-rows"'+(open?'':' hidden')+'>';
+      g.rows.forEach(function(p){
+        var included=setOn||s.all,on=included||s.projects.has(p.id),disabled=!!p.archived||included;
+        out+='<button class="opt'+(disabled?' is-disabled':'')+(included&&!p.archived?' included':'')+'" type="button" role="checkbox" aria-checked="'+on+'" data-multi-project="'+esc(p.id)+'"'+(disabled?' disabled':'')+' title="'+esc(included?'已随项目集包含：'+pathOf(p):pathOf(p))+'">'+
+          '<span class="marker check" aria-checked="'+on+'">'+(on?ICONS.check:'')+'</span>'+
+          '<span class="opt-name"><span class="txt">'+mark(p.name,q)+'</span>'+(p.access==="read"?'<span class="tag ghost">只读</span>':'')+(p.archived?'<span class="tag warn">已归档</span>':'')+'</span>'+
+          '<span class="k">'+p.count+'</span></button>';
+      });
+      out+='</div></div>';
+    });
+    return out||emptySearchHTML();
+  }
+  function ownerBody(){
+    var s=state.owner,q=s.q,out="",gs=filteredGroups("owner",q);
+    gs.forEach(function(g){
+      var key=g.set.id||"__loose",open=!!q||!s.folded[key];
+      out+='<div class="set-block"><div class="set-row'+(g.set.id?'':' bare')+'">'+
+        '<button class="set-fold'+(open?' open':'')+'" type="button" data-fold="owner:'+esc(key)+'" aria-expanded="'+open+'" aria-label="'+(open?'折叠':'展开')+esc(g.set.name)+'">'+ICONS.chev+'</button>'+
+        '<i class="set-dot" style="background:'+esc(g.set.color)+'"></i>'+
+        '<span class="set-name">'+mark(g.set.name,q)+'</span><span class="set-meta">'+g.all.length+' 个项目</span></div>'+
+        '<div class="set-rows"'+(open?'':' hidden')+'>';
+      g.rows.forEach(function(p){
+        var on=s.value===p.id,disabled=!!p.archived||p.access==="read"||state.ownerReadonly;
+        var reason=p.archived?"已归档":p.access==="read"?"只读":state.ownerReadonly?"当前空间只读":"";
+        out+='<button class="opt'+(disabled?' is-disabled':'')+'" type="button" role="radio" aria-checked="'+on+'" data-owner-project="'+esc(p.id)+'"'+(disabled?' disabled':'')+' title="'+esc(pathOf(p))+'">'+
+          '<span class="marker radio" aria-checked="'+on+'">'+(on?ICONS.check:'')+'</span>'+
+          '<span class="opt-name"><span class="txt">'+mark(p.name,q)+'</span>'+(reason?'<span class="tag '+(p.archived?'warn':'ghost')+'">'+reason+'</span>':'')+'</span></button>';
+      });
+      out+='</div></div>';
+    });
+    return out||emptySearchHTML();
+  }
+  function popHTML(mode){
+    var open=state[mode].open;if(!open)return "";
+    var q=state[mode].q,owner=mode==="owner";
+    var title=owner?"选择项目":"选择项目范围";
+    var sub=owner?"仅显示可写入项目":totalSets()+" 个项目集 · "+totalProjects()+" 个项目";
+    var body=stateBody()||(owner?ownerBody():mode==="multi"?multiBody():singleBody());
+    var foot="";
+    if(owner){
+      foot='<span class="foot-hint">项目集仅用于分组；业务对象必须落到唯一项目。</span><span class="pill p3">必选</span>';
+    }else if(mode==="multi"){
+      foot='<span class="foot-hint">已覆盖 <b>'+multiCovered()+'</b> 个项目</span><button class="btn sm" type="button" data-clear="multi"'+(multiCovered()?'':' disabled')+'>清空</button>';
+    }else{
+      var v=state.single.value;
+      foot='<span class="foot-hint">'+(v.kind==="all"?"当前：全部项目":v.kind==="set"?"当前：项目集 / "+esc(setOf(v.id).name):"当前："+esc(singleText()))+'</span><button class="btn sm" type="button" data-clear="single">重置为全部</button>';
+    }
+    return '<div class="pop'+(owner?' inline':'')+'" role="dialog" aria-label="'+title+'">'+
+      '<div class="pop-head"><span class="pop-title">'+title+'</span><span class="pop-sub">'+sub+'</span><button class="pop-close mobile-only" type="button" data-close-pop aria-label="关闭">'+ICONS.close+'</button></div>'+
+      searchHTML(mode,q,owner)+'<div class="pop-body">'+body+'</div><div class="pop-foot">'+foot+'<button class="btn sm primary mobile-only" type="button" data-close-pop>完成</button></div></div>';
+  }
+  function chipsHTML(){
+    var s=state.multi,out='<span class="chip-hint">已选范围</span>';
+    if(s.all)return out+'<span class="active-chip">全部项目</span>';
+    s.sets.forEach(function(sid){
+      var g=groups().find(function(x){return x.set.id===sid;}),n=g?g.rows.filter(function(p){return !p.archived;}).length:0;
+      out+='<span class="active-chip">'+esc(setOf(sid).name)+'<span class="ac-n">'+n+'</span><button type="button" data-remove-set="'+esc(sid)+'" aria-label="移除项目集 '+esc(setOf(sid).name)+'">'+ICONS.close+'</button></span>';
+    });
+    s.projects.forEach(function(pid){var p=projectById(pid);if(p)out+='<span class="active-chip">'+esc(p.name)+'<button type="button" data-remove-project="'+esc(pid)+'" aria-label="移除项目 '+esc(p.name)+'">'+ICONS.close+'</button></span>';});
+    if(!s.sets.size&&!s.projects.size)out+='<span class="chip-hint">未选择时默认显示全部可见项目</span>';
+    return out;
+  }
+  function renderSingle(){
+    var text=singleText(),count=state.single.value.kind==="project"?'<span class="st-count">1</span>':'';
+    document.getElementById("mockSingle").innerHTML=
+      '<div class="mock-head"><div><div class="mock-title">版本管理</div><div class="mock-sub">全部版本 · 跨项目查看发布与交付</div></div><span class="spacer"></span><button class="btn sm" type="button">导出版本</button><button class="btn sm primary" type="button">新建版本</button></div>'+
+      '<div class="toolbar">'+triggerHTML("single",text,state.single.open,count)+'<div class="seg" role="group" aria-label="版本视图"><button type="button" aria-pressed="true">全部版本</button><button type="button" aria-pressed="false">按阶段</button><button type="button" aria-pressed="false">按版本</button></div><span class="spacer"></span><button class="btn sm ghost" type="button">更多筛选</button></div>'+
+      popHTML("single")+
+      '<div class="mini-cards"><div class="mini-card"><span>范围内版本</span><b>18</b><i>覆盖 7 个项目</i></div><div class="mini-card"><span>进行中</span><b>6</b><i>2 个临近发布</i></div><div class="mini-card"><span>已发布</span><b>12</b><i>本月 4 个</i></div></div>'+
+      '<div class="table-mock"><table><colgroup><col style="width:28%"><col style="width:20%"><col style="width:18%"><col style="width:17%"><col style="width:17%"></colgroup><thead><tr><th>版本</th><th>所属项目</th><th>状态</th><th>计划发布</th><th>负责人</th></tr></thead><tbody>'+
+      '<tr><td>v3.2.0</td><td>统一支付网关</td><td><span class="tag ok">进行中</span></td><td>12-12</td><td>张晓</td></tr>'+
+      '<tr><td>v2.4.0</td><td>风控规则引擎</td><td><span class="tag plum">待发布</span></td><td>12-15</td><td>李彦</td></tr>'+
+      '<tr><td>v1.8.0</td><td>账务核算中心</td><td><span class="tag ghost">未开始</span></td><td>12-20</td><td>周宁</td></tr>'+
+      '<tr><td>v1.1.0</td><td>清算与对账平台</td><td><span class="tag ok">已发布</span></td><td>11-28</td><td>陈立</td></tr>'+
+      '</tbody></table></div>';
+    document.getElementById("singleState").textContent="当前："+text;
+    document.getElementById("sideSingle").innerHTML=sideCard("范围单选","当前值",singleText(),[
+      "项目集头是单选项；点击项目集名左侧圆点选择整集，折叠箭头只控制展开。",
+      "“全部项目”与具体范围互斥；选中具体项目或项目集后立即收起。",
+      "项目集只影响查询范围，不改变版本、权限或对象归属。"
+    ]);
+  }
+  function renderMulti(){
+    var text=multiText(),n=multiCovered(),count=n?'<span class="st-count">'+n+'</span>':'';
+    document.getElementById("mockMulti").innerHTML=
+      '<div class="mock-head"><div><div class="mock-title">工作项</div><div class="mock-sub">全部工作项 · 跨项目列表</div></div><span class="spacer"></span><button class="btn sm" type="button">导出</button><button class="btn sm primary" type="button">新建工作项</button></div>'+
+      '<div class="toolbar">'+triggerHTML("multi",text,state.multi.open,count)+'<button class="btn sm" type="button">状态</button><button class="btn sm" type="button">负责人</button><button class="btn sm" type="button">更多筛选</button><span class="spacer"></span><button class="btn sm ghost" type="button">保存视图</button></div>'+
+      '<div class="active-chips">'+chipsHTML()+'</div>'+
+      popHTML("multi")+
+      '<div class="table-mock"><table><colgroup><col style="width:10%"><col style="width:38%"><col style="width:18%"><col style="width:17%"><col style="width:17%"></colgroup><thead><tr><th>编号</th><th>标题</th><th>项目</th><th>状态</th><th>负责人</th></tr></thead><tbody>'+
+      '<tr><td class="muted">HG-1281</td><td>接入新清算通道的参数校验</td><td>统一支付网关</td><td><span class="tag ok">进行中</span></td><td>张晓</td></tr>'+
+      '<tr><td class="muted">HG-1280</td><td>风控指标口径复核</td><td>风控规则引擎</td><td><span class="tag plum">待评审</span></td><td>李彦</td></tr>'+
+      '<tr><td class="muted">HG-1278</td><td>清算对账差异自动归因</td><td>清算与对账平台</td><td><span class="tag ghost">未开始</span></td><td>周宁</td></tr>'+
+      '<tr><td class="muted">HG-1275</td><td>渠道连接器重试策略优化</td><td>渠道连接器</td><td><span class="tag ok">进行中</span></td><td>陈立</td></tr>'+
+      '</tbody></table></div>';
+    document.getElementById("multiState").textContent="已覆盖 "+n+" 个项目";
+    document.getElementById("sideMulti").innerHTML=sideCard("范围多选","覆盖项目",String(n),[
+      "项目集是原子范围；选集后集内项目显示“已包含”，不重复计数。",
+      "部分选择时集头为半选；点击半选集头会补齐整个项目集。",
+      "全部项目与具体选择互斥；已选范围在工具条下方用 chips 展示并可移除。"
+    ]);
+  }
+  function renderOwner(){
+    var text=ownerText();
+    document.getElementById("mockOwner").innerHTML=
+      '<div class="mock-head"><div><div class="mock-title">新建工作项</div><div class="mock-sub">需求 / 缺陷 / 任务共用归属规则</div></div></div>'+
+      '<div class="form-shell"><div class="form-head"><b>新建工作项</b><span class="tag ghost">草稿</span></div><div class="form-body">'+
+      '<div class="field"><label for="ownerTrigger">所属项目<span class="req">*</span></label>'+triggerHTML("owner",text,state.owner.open,'')+
+      '<p class="field-note">项目决定权限、版本、分类与成员候选；项目集仅用于分组。</p></div>'+
+      popHTML("owner")+
+      '<div class="field"><label>标题<span class="req">*</span></label><div class="input-mock">例如：接入新清算通道的参数校验</div></div>'+
+      '<div class="field"><label>负责人</label><div class="input-mock">选择负责人</div></div>'+
+      '<div class="form-actions"><button class="btn" type="button">取消</button><button class="btn primary" type="button">创建</button></div>'+
+      '</div></div>';
+    document.getElementById("ownerState").textContent="当前："+text;
+    document.getElementById("sideOwner").innerHTML=sideCard("归属单选","当前项目",ownerText(),[
+      "没有“全部项目”，项目集头没有单选框；业务对象必须落到唯一项目。",
+      "只读项目在范围模式可选，在归属模式不可选；归档项目默认不可选。",
+      "切换归属会改变权限、版本、分类与成员候选，保留二次确认。"
+    ]);
+  }
+  function sideCard(title,key,val,notes){
+    return '<div class="side-card"><h3>'+title+' <span class="hd">实时</span></h3><div class="kv"><span>'+key+'</span><b>'+esc(val)+'</b></div><div class="kv"><span>模式</span><b>'+(state.tab==="single"?"范围单选":state.tab==="multi"?"范围多选":"归属单选")+'</b></div></div>'+
+      '<div class="side-card"><h3>本模式规则</h3><ol class="notes">'+notes.map(function(t,i){return '<li><span class="no">'+(i+1)+'</span><span>'+t+'</span></li>';}).join("")+'</ol></div>';
+  }
+  function render(){
+    ["single","multi","owner"].forEach(function(m){var el=document.getElementById("scene-"+m);el.classList.toggle("on",state.tab===m);el.hidden=state.tab!==m;});
+    var spec=document.getElementById("scene-spec");spec.classList.toggle("on",state.tab==="spec");spec.hidden=state.tab!=="spec";
+    document.querySelectorAll(".tab").forEach(function(t){t.setAttribute("aria-selected",t.dataset.tab===state.tab?"true":"false");});
+    if(state.tab==="single")renderSingle();else if(state.tab==="multi")renderMulti();else if(state.tab==="owner")renderOwner();
+    document.querySelectorAll("[data-demo-state]").forEach(function(b){b.setAttribute("aria-pressed",b.dataset.demoState===state.dataState?"true":"false");});
+    document.querySelectorAll("[data-owner-demo]").forEach(function(b){b.setAttribute("aria-pressed",(b.dataset.ownerDemo==="readonly")===state.ownerReadonly?"true":"false");});
+  }
+  function restoreFocus(mode,caret){
+    if(caret==null)return;
+    var el=document.querySelector('[data-search="'+mode+'"]');if(!el)return;
+    el.focus();try{el.setSelectionRange(caret,caret);}catch(e){}
+  }
+  function withSearch(mode,fn){
+    var el=document.querySelector('[data-search="'+mode+'"]'),caret=el?(el.selectionStart==null?0:el.selectionStart):null;
+    fn();render();restoreFocus(mode,caret);
+  }
+  function selectSingle(v){state.single.value=v;state.single.open=false;state.single.q="";render();}
+  function toggleSet(mode,key){
+    var s=state[mode],g=groups().find(function(x){return (x.set.id||"__loose")===key;});if(!g)return;
+    if(s.folded[key])delete s.folded[key];else s.folded[key]=true;
+    render();
+  }
+  function canonicalizeMulti(){
+    var s=state.multi;
+    groups().forEach(function(g){
+      if(!g.set.id)return;
+      var ids=selectableProjects(g).map(function(p){return p.id;});
+      if(ids.length&&ids.every(function(id){return s.projects.has(id);})){s.sets.add(g.set.id);ids.forEach(function(id){s.projects.delete(id);});}
+    });
+  }
+  function toggleMultiSet(key){
+    var s=state.multi;if(s.all){s.all=false;}
+    var g=groups().find(function(x){return (x.set.id||"__loose")===key;});if(!g)return;
+    if(s.sets.has(g.set.id)){s.sets.delete(g.set.id);}
+    else{
+      s.sets.add(g.set.id);
+      selectableProjects(g).forEach(function(p){s.projects.delete(p.id);});
+    }
+    render();
+  }
+  function toggleMultiProject(id){
+    var s=state.multi;s.all=false;
+    var p=projectById(id);if(!p||p.archived)return;
+    var g=groups().find(function(x){return x.set.id===(p.setId||"")});if(g&&s.sets.has(g.set.id))return;
+    if(s.projects.has(id))s.projects.delete(id);else s.projects.add(id);
+    canonicalizeMulti();render();
+  }
+  function clearMulti(){state.multi.sets.clear();state.multi.projects.clear();state.multi.all=false;state.multi.q="";render();}
+  document.addEventListener("click",function(e){
+    var t=e.target.closest("button");if(!t)return;
+    if(t.dataset.tab){state.tab=t.dataset.tab;render();return;}
+    if(t.id==="btnTheme"){var dark=document.documentElement.getAttribute("data-theme")==="dark";document.documentElement.setAttribute("data-theme",dark?"light":"dark");t.textContent=dark?"暗色":"亮色";return;}
+    if(t.id==="btnReset"){state.dataState="normal";state.single={value:{kind:"project",id:"p-gateway"},q:"",open:true,folded:{}};state.multi={sets:new Set(),projects:new Set(["p-clearing","p-risk"]),all:false,q:"",open:true,folded:{}};state.owner={value:"p-gateway",q:"",open:true,folded:{}};state.ownerReadonly=false;render();return;}
+    if(t.dataset.toggle){var m=t.dataset.toggle;state[m].open=!state[m].open;render();return;}
+    if(t.hasAttribute("data-close-pop")){var pop=t.closest(".pop"),cm=pop.querySelector("[data-search]").dataset.search;state[cm].open=false;render();return;}
+    if(t.dataset.demoState){state.dataState=t.dataset.demoState;state.single.open=true;render();return;}
+    if(t.hasAttribute("data-retry")){state.dataState="normal";render();return;}
+    if(t.hasAttribute("data-clear-search")){var sm=t.closest(".pop").querySelector("[data-search]").dataset.search;withSearch(sm,function(){state[sm].q="";});return;}
+    if(t.dataset.fold){var parts=t.dataset.fold.split(":");toggleSet(parts[0],parts[1]);return;}
+    if(t.dataset.all){var am=t.dataset.all;if(am==="single"){selectSingle({kind:"all"});}else{state.multi.all=!state.multi.all;if(state.multi.all){state.multi.sets.clear();state.multi.projects.clear();}render();}return;}
+    if(t.dataset.singleSet!==undefined){selectSingle({kind:"set",id:t.dataset.singleSet});return;}
+    if(t.dataset.singleProject){selectSingle({kind:"project",id:t.dataset.singleProject});return;}
+    if(t.dataset.multiSet!==undefined){toggleMultiSet(t.dataset.multiSet);return;}
+    if(t.dataset.multiProject){toggleMultiProject(t.dataset.multiProject);return;}
+    if(t.dataset.ownerProject){var p=projectById(t.dataset.ownerProject);if(p&&!p.archived&&p.access!=="read"&&!state.ownerReadonly){state.owner.value=p.id;state.owner.open=false;state.owner.q="";render();}return;}
+    if(t.dataset.clear){if(t.dataset.clear==="multi")clearMulti();else{state.single.value={kind:"all"};state.single.q="";render();}return;}
+    if(t.dataset.removeSet){state.multi.sets.delete(t.dataset.removeSet);render();return;}
+    if(t.dataset.removeProject){state.multi.projects.delete(t.dataset.removeProject);render();return;}
+    if(t.id==="btnMultiClear"){clearMulti();return;}
+    if(t.id==="btnMultiAll"){state.multi.all=true;state.multi.sets.clear();state.multi.projects.clear();render();return;}
+    if(t.dataset.singleDemo){var d=t.dataset.singleDemo;selectSingle(d==="all"?{kind:"all"}:d==="set"?{kind:"set",id:"set-pay-core"}:{kind:"project",id:"p-gateway"});state.single.open=true;render();return;}
+    if(t.dataset.multiDemo){var md=t.dataset.multiDemo;state.multi.all=false;state.multi.sets.clear();state.multi.projects.clear();if(md==="partial"){state.multi.projects=new Set(["p-clearing","p-risk"]);}else if(md==="set"){state.multi.sets=new Set(["set-pay-core"]);state.multi.projects=new Set(["p-ledger"]);}else{state.multi.all=true;}state.multi.open=true;render();return;}
+    if(t.dataset.ownerDemo){state.ownerReadonly=t.dataset.ownerDemo==="readonly";state.owner.open=true;render();return;}
+    if(t.dataset.ownerPick){var op=projectById(t.dataset.ownerPick);if(op&&!op.archived&&op.access!=="read"&&!state.ownerReadonly){state.owner.value=op.id;state.owner.open=false;state.owner.q="";render();}return;}
+  });
+  document.addEventListener("input",function(e){
+    var el=e.target.closest("[data-search]");if(!el)return;
+    var mode=el.dataset.search;withSearch(mode,function(){state[mode].q=el.value;});
+  });
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape"){
+      var pop=e.target.closest(".pop");if(pop){var mode=pop.querySelector("[data-search]").dataset.search;state[mode].open=false;render();}
+    }
+  });
+  var params=new URLSearchParams(location.search);
+  if(["single","multi","owner","spec"].indexOf(params.get("tab"))!==-1)state.tab=params.get("tab");
+  if(["normal","empty","error"].indexOf(params.get("state"))!==-1)state.dataState=params.get("state");
+  if(params.get("multi")==="set"){state.multi.sets=new Set(["set-pay-core"]);state.multi.projects=new Set(["p-ledger"]);state.multi.all=false;}
+  if(params.get("multi")==="all"){state.multi.sets.clear();state.multi.projects.clear();state.multi.all=true;}
+  if(params.get("owner")==="readonly")state.ownerReadonly=true;
+  render();
+})();
+</script>
+</body>
+</html>

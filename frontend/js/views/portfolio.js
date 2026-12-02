@@ -4,6 +4,8 @@ import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { showView } from "../core/router.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
+import { projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId } from "../core/state.js";
 import { dueState, roleReadOnly, rt, setNameById, setSortOf } from "../core/state.js";
 import { loadView } from "../core/view-loader.js";
 import { updateBrand } from "../core/filters.js";
@@ -19,13 +21,15 @@ var riskCache = null, riskSeq = 0;
 /* 角色化范围：默认看全部可见项目；项目负责人可切到「我负责的」聚焦自己的项目 */
 var pfMineOnly = false;
 var pfSetId = "";   /* ""=全部项目；否则只看一个项目集，作为项目集详情页 */
+var pfProjectId = "";
+function pfScopeActive(){ return !!(pfSetId || pfProjectId || pfMineOnly); }
 /* 交付时间线的三个视图开关：默认时间轴、看 8 周、全部节点 */
 var pfSpan = 8, pfRmMode = "timeline", pfKeyOnly = false;
 /* 关注清单筛选：all / overdue / node / workload / blocked / risk */
 var pfFilter = "all";
 var aiBusy = false, aiTimer = null;
 var aiCache = {};
-function enterPortfolioView(){ pfSetId = ""; syncPortfolioPageHead(); listPrefs.load("portfolio").then(function(){ loadPortfolio(); }); }
+function enterPortfolioView(){ pfSetId = ""; pfProjectId = ""; syncPortfolioPageHead(); listPrefs.load("portfolio").then(function(){ loadPortfolio(); }); }
 function loadPortfolio(opts){
   opts = opts || {};
   var body = $("portfolioBody");
@@ -122,7 +126,8 @@ function pfProjects(){
 }
 function pfSetProjects(){
   var all = pfProjects();
-  var rows = pfSetId ? all.filter(function(p){ return p.setId === pfSetId; }) : all;
+  var rows = pfProjectId ? all.filter(function(p){ return p.reqId === pfProjectId; })
+    : pfSetId ? all.filter(function(p){ return p.setId === pfSetId; }) : all;
   if(pfMineOnly){
     var me = rt.currentUser && rt.currentUser.id;
     var mine = {};
@@ -139,12 +144,12 @@ function pfProjectIds(){
   return map;
 }
 function scopedTasks(){
-  if(!pfSetId && !pfMineOnly) return (cache.tasks || []);
+  if(!pfScopeActive()) return (cache.tasks || []);
   var ids = pfProjectIds();
   return (cache.tasks || []).filter(function(t){ return ids[t.reqId]; });
 }
 function tasksFor(reqId, metric){
-  var ids = pfSetId || pfMineOnly ? pfProjectIds() : null;
+  var ids = pfScopeActive() ? pfProjectIds() : null;
   var rows = (cache.tasks || []).filter(function(t){
     if(reqId) return t.reqId === reqId;
     return !ids || ids[t.reqId];
@@ -184,7 +189,7 @@ function pfUndoneCount(){
 /* 交付节点：roadmap 已含目标日已过的未交付版本 / 里程碑；再按范围过滤 */
 function pfNodes(){
   if(!roadmapCache) return [];
-  var ids = pfSetId || pfMineOnly ? pfProjectIds() : null;
+  var ids = pfScopeActive() ? pfProjectIds() : null;
   var today = pfToday();
   var soonTo = shiftDays(today, 7);
   return (roadmapCache.entries || []).filter(function(e){
@@ -222,7 +227,7 @@ function pfOverloads(){
 }
 function pfRisks(){
   var rows = (riskCache && riskCache.items) || [];
-  if(pfSetId || pfMineOnly){
+  if(pfScopeActive()){
     var ids = pfProjectIds();
     rows = rows.filter(function(r){ return ids[r.reqId]; });
   }
@@ -233,7 +238,7 @@ function pfRisks(){
   });
 }
 /* 近 7 天完成：优先用后端给的滚动窗口，缺字段时前端按 completedAt 回算 */
-function pfScoped(){ return !!(pfSetId || pfMineOnly); }
+function pfScoped(){ return !!(pfScopeActive()); }
 function pfWeekDone(){
   var k = (cache && cache.kpis) || {};
   if(!pfScoped() && typeof k.weekCompleted === "number") return k.weekCompleted;
@@ -671,15 +676,16 @@ function projectTable(projects){
     + '</tr></thead><tbody>' + body + '</tbody></table></div></section>';
 }
 function pfSetOptions(){
-  var opts = '<option value="">全部项目集</option>';
+  var chosen = pfProjectId || ((pfSetId ? "set:" : "") + pfSetId);
+  var opts = '<option value="all">全部项目</option>';
   (rt.projectSets || []).slice().sort(function(a, b){ return (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0); }).forEach(function(s){
-    opts += '<option value="' + esc(s.id) + '"' + (s.id === pfSetId ? " selected" : "") + '>' + esc(s.name) + '</option>';
+    opts += '<option value="set:' + esc(s.id) + '"' + (chosen === "set:" + s.id ? " selected" : "") + '>项目集 · ' + esc(s.name) + '</option>';
   });
-  return opts;
+  return opts + projectOptionsHTML(projectRefsEnriched(pfProjects().map(function(p){ return { id:p.reqId, name:p.name }; })), chosen.indexOf("set:") === 0 ? "" : chosen);
 }
 function cardAreaHTML(projects){
   var groups = pfSetId ? null : groupedBySet(projects);
-  if(!groups) return '<div class="manager-project-grid" id="portfolioProjects">' + projects.map(function(p){ return projectCard(p, !!pfSetId); }).join("") + '</div>';
+  if(!groups) return '<div class="manager-project-grid" id="portfolioProjects">' + projects.map(function(p){ return projectCard(p, pfScopeActive()); }).join("") + '</div>';
   return '<div class="pf-set-groups">' + groups.map(function(g){
     return '<section class="pf-set-block">' + setGroupHeadHTML(g)
       + '<div class="manager-project-grid">' + g.rows.map(function(p){ return projectCard(p, true); }).join("") + '</div></section>';
@@ -694,7 +700,7 @@ function projectsHTML(projects){
     + '<button class="btn sm" type="button" id="btnPortfolioColumns"' + (mode === "table" ? "" : " hidden") + '>显示字段</button>';
   var empty = UI.emptyState({icon:"folder", title:pfMineOnly ? "没有你负责的项目" : "还没有项目", text:pfMineOnly ? "切回「全部可见」，或把项目负责人改成你。" : "先在空间里创建项目并归入工作项。"});
   return '<section class="pf-projects">'
-    + '<div class="pf-viewbar"><select class="sel sm pf-scope" data-pf-set aria-label="选择项目集范围">' + pfSetOptions() + '</select>'
+    + '<div class="pf-viewbar"><select class="sel sm pf-scope" data-pf-set aria-label="选择项目范围">' + pfSetOptions() + '</select>'
     + '<div class="seg mini pf-mine-seg"><button type="button" data-pf-mine="all" aria-pressed="' + (!pfMineOnly) + '">全部可见</button>'
     + '<button type="button" data-pf-mine="mine" aria-pressed="' + pfMineOnly + '">我负责的</button></div>' + seg
     + (mode === "table" ? "" : '<div class="manager-legend"><span><i class="manager-light green"></i>正常</span><span><i class="manager-light orange"></i>有逾期或超载</span><span><i class="manager-light red"></i>逾期与停滞叠加</span></div>')
@@ -706,14 +712,14 @@ function projectsHTML(projects){
 }
 /* 页头与项目列表同一套位置：标题 + pill、范围副标题、右侧三个动作 */
 function syncPortfolioPageHead(){
-  var setName = pfSetId ? (setNameById(pfSetId) || "项目集") : "组合概览";
+  var setName = pfSetId ? (setNameById(pfSetId) || "项目集") : pfProjectId ? (reqNameById(pfProjectId) || "项目") : "组合概览";
   rt.portfolioSetName = pfSetId ? setName : "";
   var t = $("pageTitleText");
   if(t) t.textContent = setName;
   var pill = $("pagePill");
   if(pill){
     pill.hidden = false;
-    pill.textContent = pfSetId ? "项目集" : ((rt.projectSets || []).length + " 个集");
+    pill.textContent = pfProjectId ? "项目" : pfSetId ? "项目集" : ((rt.projectSets || []).length + " 个集");
   }
   updateBrand();
   var sub = $("pageSub");
@@ -753,12 +759,18 @@ function renderPortfolio(){
     + '<div id="pfAttention">' + attentionHTML() + '</div>'
     + '<div id="pfTimeline">' + timelineHTML() + '</div>'
     + projectsHTML(projects);
+  var scope = $("portfolioBody").querySelector("[data-pf-set]");
+  if(scope) mountSingleScope(scope, {
+    allValue:"all", setPrefix:"set:", projects:function(){
+      return pfProjects().map(function(p){ return { id:p.reqId, name:p.name, setId:reqSetId(p.reqId) }; });
+    }
+  });
 }
 /* ---------- 导出 ---------- */
 function exportPortfolio(){
   if(!cache) return;
   var projects = pfSetProjects();
-  var setName = pfSetId ? (setNameById(pfSetId) || "项目集") : "全部项目";
+  var setName = pfProjectId ? (reqNameById(pfProjectId) || "项目") : pfSetId ? (setNameById(pfSetId) || "项目集") : "全部项目";
   var rows = [["项目周报 · " + setName, cache.today], [], ["项目","状态","健康度","总工作项","待处理","进行中","执行结束","已完成","逾期","阻塞","完成率","近 7 天完成","近 7 天工时(分钟)","预估(分钟)","实际(分钟)","超载人数","连续无完成天数"]];
   projects.forEach(function(p){
     rows.push([p.name,p.status,p.health,p.total,p.backlog,p.doing,p.ended || 0,p.done,p.overdue,p.blocked,p.progressPct + "%",p.weekCompleted,p.weekWorkMinutes,p.estimateMinutes,p.actualMinutes,p.overloadedMembers,p.stagnantDays]);
@@ -1070,9 +1082,23 @@ if($("pageActions")) $("pageActions").addEventListener("click", function(e){
 if($("portfolioBody")) $("portfolioBody").addEventListener("change", function(e){
   var sel = e.target.closest("[data-pf-set]");
   if(!sel) return;
-  pfSetId = sel.value || "";
+  var scope = sel.value || "all";
+  pfSetId = scope.indexOf("set:") === 0 ? scope.slice(4) : "";
+  pfProjectId = scope !== "all" && !pfSetId ? scope : "";
   pfFilter = "all";
+  syncPortfolioPageHead();
   if(cache) renderPortfolio();
+});
+if($("portfolioBody")) $("portfolioBody").addEventListener("click", function(e){
+  var sel = e.target.closest("[data-scope-trigger]");
+  if(sel && sel.parentNode){
+    var native = sel.parentNode.querySelector("[data-pf-set]");
+    if(native && !native.__scopeMounted) mountSingleScope(native, {
+      allValue:"all", setPrefix:"set:", projects:function(){
+        return pfProjects().map(function(p){ return { id:p.reqId, name:p.name, setId:reqSetId(p.reqId) }; });
+      }
+    });
+  }
 });
 /* 项目集与项目列表并行加载：若本页先渲染，集名 / 身份色取不到，等列表落地后再补一次 */
 window.addEventListener("ds:reqs-loaded", function(){

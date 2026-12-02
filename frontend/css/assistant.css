@@ -127,6 +127,10 @@
   display:block;width:104px;height:104px;object-fit:cover;border-radius:var(--r-sm);
   background:rgba(255,255,255,.12);
 }
+.ai-attach-item img[data-ai-att-preview],.ai-msg-imgs img[data-ai-msg-preview]{cursor:pointer;}
+.ai-attach-item img[data-ai-att-preview]:focus-visible,.ai-msg-imgs img[data-ai-msg-preview]:focus-visible{
+  outline:2px solid var(--primary);outline-offset:2px;
+}
 .ai-msg.bot{
   align-self:flex-start;background:var(--surface-sunken);color:var(--text);
   border-bottom-left-radius:var(--r-xs);
@@ -549,6 +553,22 @@ button.ai-fact:hover{border-color:var(--primary-border);background:var(--primary
 .ai-field-tip{margin:6px 0 0;font-size:11px;line-height:16px;color:var(--text-3);}
 @media (max-width:760px){
   .ai-field-acts .btn{flex:1 1 auto;}
+}
+.ai-form-panel{margin-top:8px;}
+.ai-form-field+.ai-form-field{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
+.ai-form-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  font-size:12px;line-height:17px;color:var(--text-2);}
+.ai-form-field-head b{font-weight:650;color:var(--text);}
+.ai-form-field-head span{color:var(--text-3);}
+.ai-form-draft{
+  display:block;width:100%;min-height:92px;margin-top:6px;padding:7px 9px;
+  border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);
+  font-size:13px;line-height:19px;color:var(--text);font-family:inherit;resize:vertical;
+}
+.ai-form-draft:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
+.ai-form-btn{margin-left:8px;}
+@media (max-width:760px){
+  .ai-form-field-head span{display:none;}
 }
 
 /* ---------- 交付说明：AI 发布摘要草稿 ---------- */

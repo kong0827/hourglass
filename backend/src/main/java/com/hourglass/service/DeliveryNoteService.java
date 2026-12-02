@@ -87,7 +87,16 @@ public class DeliveryNoteService {
 
     /** 分享链接默认有效期（天）；未显式传 days 时使用 */
     @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
-    private int shareDays = AppLimits.SHARE_DEFAULT_DAYS;
+    private int shareDaysDefault = AppLimits.SHARE_DEFAULT_DAYS;
+    /** 平台设置里的分享默认天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int shareDays() {
+        return platformSettings == null
+                ? shareDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.SHARE_DEFAULT_DAYS);
+    }
     private static final List<String> TONES = Arrays.asList("customer", "manager", "internal");
     private static final List<String> CONFIRM_KEYS = Arrays.asList("summary", "change", "issue", "acceptance");
 
@@ -2348,7 +2357,7 @@ public class DeliveryNoteService {
         share.setSnapshotId(snapshotId);
         share.setToken(Ids.genToken());
         share.setAllowDownload(allowDownload == null || allowDownload);
-        int effectiveDays = days == null ? shareDays : Math.max(1, Math.min(365, days));
+        int effectiveDays = days == null ? shareDays() : Math.max(1, Math.min(365, days));
         share.setExpiresAt(LocalDateTime.now().plusDays(effectiveDays));
         String pwd = Texts.trimToNull(password);
         String domains = normalizeDomains(allowedDomains);

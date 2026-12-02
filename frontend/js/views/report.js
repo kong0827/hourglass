@@ -3,15 +3,32 @@
 import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
+import { projectGroups, projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadReqs } from "./board.js";
 import { caliberHTML, downloadCsv, fmtDate, fmtHours, openTaskTable } from "./manager-shared.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 
-var cache = null, seq = 0, reqId = "", roleTitle = "", companyName = "", department = "", versionId = "", loading = false, filterWorkspace = "", reportOptions = {};
+var cache = null, seq = 0, reqId = "", reqSetIds = [], roleTitle = "", companyName = "", department = "", versionId = "", loading = false, filterWorkspace = "", reportOptions = {};
 function reportWorkspace(){ return rt.currentWs && rt.currentWs.id || ""; }
+function reportProjects(){
+  return (rt.reqList || []).filter(function(r){ return (!r.workspaceId || r.workspaceId === reportWorkspace()) && (!r.archivedAt || r.id === reqId); });
+}
+function reportSetId(){ return reqId.indexOf("set:") === 0 ? reqId.slice(4) : ""; }
+function reportSetProjects(){
+  var sid = reportSetId();
+  return sid ? reportProjects().filter(function(r){ return r.setId === sid && !r.archivedAt; }) : [];
+}
+function mountReportScope(){
+  var sel = $("reportProjectSelect");
+  if(!sel) return;
+  if(sel.__scopeSelector){ sel.__scopeSelector.sync(); return; }
+  sel.__scopeSelector = mountSingleScope(sel, {
+    mode:"single", allValue:"", setPrefix:"set:", projects:reportProjects, title:"选择项目范围"
+  });
+}
 ["ds:project-roles-changed","ds:member-company-changed","ds:member-job-title-changed","ds:member-label-options-changed","ds:member-roster-changed"].forEach(function(name){
   window.addEventListener(name, function(e){
     var d = e && e.detail || {};
@@ -85,19 +102,85 @@ function enterReportView(){
     if(document.body.dataset.view === "report" && cache) renderReport();
   });
 }
+function sumReportSeries(rows, keys){
+  var byKey = {}, out = [];
+  rows.forEach(function(row){
+    var key = keys.map(function(k){ return row[k]; }).join("|");
+    if(!byKey[key]){ byKey[key] = Object.assign({}, row); out.push(byKey[key]); return; }
+    var target = byKey[key];
+    Object.keys(row).forEach(function(k){ if(k !== "date" && k !== "start" && typeof row[k] === "number") target[k] = (Number(target[k]) || 0) + row[k]; });
+  });
+  out.sort(function(a,b){ return String(a[keys[0]] || "").localeCompare(String(b[keys[0]] || "")); });
+  return out;
+}
+function mergeReportData(parts){
+  var out = Object.assign({}, parts[0] || {});
+  ["burndown","velocity","flow","defects"].forEach(function(name){
+    var data = Object.assign({}, out[name] || {});
+    Object.keys(data).forEach(function(k){
+      if(k === "points" || k === "weeks") return;
+      if(typeof data[k] === "number") data[k] = parts.reduce(function(n, p){ return n + (Number((p[name] || {})[k]) || 0); }, 0);
+    });
+    if(name === "burndown") data.points = sumReportSeries(parts.reduce(function(a, p){ return a.concat(((p[name] || {}).points) || []); }, []), ["date"]);
+    else data.weeks = sumReportSeries(parts.reduce(function(a, p){ return a.concat(((p[name] || {}).weeks) || []); }, []), ["start"]);
+    if(name === "velocity") data.averageMinutes = parts.reduce(function(n, p){ return n + (Number((p.velocity || {}).averageMinutes) || 0); }, 0);
+    if(name === "defects") data.openCount = data.weeks.length ? data.weeks[data.weeks.length - 1].open : 0;
+    out[name] = data;
+  });
+  var buckets = [], deliveryTotal = 0;
+  parts.forEach(function(p){ (((p.delivery || {}).buckets) || []).forEach(function(b){
+    var hit = buckets.filter(function(x){ return x.label === b.label; })[0];
+    if(!hit){ hit = { label:b.label, count:0 }; buckets.push(hit); }
+    hit.count += Number(b.count) || 0;
+  }); });
+  buckets.forEach(function(b){ deliveryTotal += b.count; });
+  /* 分位数不能由各项目分位数相加；保留桶计数与加权均值，分位数置空避免伪造。 */
+  var avg = parts.reduce(function(n, p){ var d = p.delivery || {}; return n + (Number(d.averageDays) || 0) * (d.buckets || []).reduce(function(s, b){ return s + (Number(b.count) || 0); }, 0); }, 0);
+  out.delivery = { buckets:buckets, averageDays:deliveryTotal ? Math.round(avg / deliveryTotal * 10) / 10 : null, p50Days:null, p85Days:null };
+  buckets.forEach(function(b){ b.pct = deliveryTotal ? Math.round(b.count * 1000 / deliveryTotal) / 10 : 0; });
+  var filterOptions = {};
+  parts.forEach(function(p){
+    var opts = p.filterOptions || {};
+    Object.keys(opts).forEach(function(k){
+      if(Array.isArray(opts[k])) filterOptions[k] = (filterOptions[k] || []).concat(opts[k]);
+      else filterOptions[k] = opts[k];
+    });
+  });
+  Object.keys(filterOptions).forEach(function(k){
+    if(!Array.isArray(filterOptions[k])) return;
+    filterOptions[k] = filterOptions[k].filter(function(v,i,a){
+      var key = v && typeof v === "object" ? JSON.stringify(v) : v;
+      return a.findIndex(function(x){ return (x && typeof x === "object" ? JSON.stringify(x) : x) === key; }) === i;
+    });
+  });
+  out.filterOptions = filterOptions;
+  return out;
+}
+function fetchReport(scope){
+  var ids = reportSetProjects().map(function(r){ return r.id; });
+  if(!ids.length) return API.get("/api/manager/reports", scope);
+  return Promise.all(ids.map(function(id){ return API.get("/api/manager/reports", Object.assign({}, scope, { reqId:id })); }))
+    .then(function(parts){
+      var merged = mergeReportData(parts);
+      merged.scope = Object.assign({}, scope, { reqId:reqId });
+      return merged;
+    });
+}
 function loadReport(opts){
   opts = opts || {};
   var body = $("reportBody");
   if(!body) return Promise.resolve(null);
   var ws = reportWorkspace();
-  if(filterWorkspace !== ws){ reqId = ""; roleTitle = ""; companyName = ""; department = ""; versionId = ""; cache = null; reportOptions = {}; filterWorkspace = ws; }
+  if(filterWorkspace && filterWorkspace !== ws){ reqId = ""; reqSetIds = []; roleTitle = ""; companyName = ""; department = ""; versionId = ""; cache = null; reportOptions = {}; }
+  filterWorkspace = ws;
   var current = ++seq, scope;
-  /* 项目删除或隐藏后退回全部；异步响应必须仍属于原空间与最新请求。 */
-  if(reqId && rt.reqsLoaded && !rt.reqList.some(function(r){ return r.id === reqId && (!r.workspaceId || r.workspaceId === ws); })) reqId = "";
-  scope = { reqId:reqId || null, roleTitle:roleTitle || null, companyName:companyName || null, department:department || null, versionId:versionId || null };
+  /* 项目集只保留当前可见且未归档的成员；具体项目保留原有归档兼容。 */
+  reqSetIds = reportSetProjects().map(function(r){ return r.id; });
+  if(reqId && rt.reqsLoaded && (reportSetId() ? !reqSetIds.length : !rt.reqList.some(function(r){ return r.id === reqId && (!r.workspaceId || r.workspaceId === ws); }))) reqId = "";
+  scope = { reqId:reportSetId() ? null : (reqId || null), roleTitle:roleTitle || null, companyName:companyName || null, department:department || null, versionId:versionId || null };
   loading = true; hideReportTip(); syncReportPageHead();
-  body.innerHTML = reportToolbar() + UI.skeletonCards(4); body.setAttribute("aria-busy","true");
-  return API.get("/api/manager/reports", scope).then(function(data){
+  body.innerHTML = reportToolbar() + UI.skeletonCards(4); body.setAttribute("aria-busy","true"); mountReportScope();
+  return fetchReport(scope).then(function(data){
     if(current !== seq || ws !== reportWorkspace()) return null;
     cache = Object.assign({}, data, { scope:data.scope || scope }); reportOptions = data.filterOptions || {}; loading = false;
     body.setAttribute("aria-busy","false"); syncReportPageHead(); renderReport(); return cache;
@@ -105,12 +188,12 @@ function loadReport(opts){
     if(current !== seq || ws !== reportWorkspace()) return null;
     var status = ex && ex.code;
     if(scope.reqId && (status === 403 || status === 404)){
-      reqId = ""; versionId = "";
+      reqId = ""; reqSetIds = []; versionId = "";
       toast("所选项目已不可访问，已切换为全部项目", "warn");
       return loadReport(opts);
     }
     cache = null; loading = false; body.setAttribute("aria-busy","false"); syncReportPageHead();
-    body.innerHTML = reportToolbar() + UI.errorState(ex.message || "加载失败，请重试"); return null;
+    body.innerHTML = reportToolbar() + UI.errorState(ex.message || "加载失败，请重试"); mountReportScope(); return null;
   });
 }
 function svgLine(points, max, cls, dashed){
@@ -294,8 +377,11 @@ function defectChart(d){
     + '<div class="manager-chart-legend"><span><i class="defect-opened-block"></i>新增</span><span><i class="defect-closed-block"></i>关闭</span><span><i class="defect-open-line"></i>存量</span></div></section>';
 }
 function projectOptions(){
-  var list = rt.reqList.filter(function(r){ return (!r.workspaceId || r.workspaceId === reportWorkspace()) && (!r.archivedAt || r.id === reqId); });
-  return '<option value="">全部项目</option>' + projectOptionsHTML(list, reqId);
+  var list = reportProjects();
+  var setHTML = projectGroups(list).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc("set:" + g.set.id) + '"' + (reqId === "set:" + g.set.id ? " selected" : "") + '>项目集 · ' + esc(g.set.name) + '</option>';
+  }).join("");
+  return '<option value="">全部项目</option>' + setHTML + projectOptionsHTML(list, reqId);
 }
 function versionOptions(){
   var list = (reportOptions.versions || []).slice();
@@ -310,6 +396,10 @@ function reportScopeText(data){
   var scope = data.scope || {}, project = (rt.reqList || []).filter(function(p){ return p.id === scope.reqId; })[0];
   var version = (reportOptions.versions || []).filter(function(v){ return v.id === scope.versionId; })[0];
   var scopeName = scope.reqId ? (project ? project.name : scope.reqId) : "全部项目";
+  if(scope.reqId && scope.reqId.indexOf("set:") === 0){
+    var setProject = (rt.reqList || []).filter(function(p){ return p.id === reqSetIds[0]; })[0];
+    scopeName = "项目集 · " + (setNameById(scope.reqId.slice(4)) || (setProject && setProject.setName) || scope.reqId.slice(4));
+  }
   if(scope.reqId && project){
     var setName = setNameById(reqSetId(scope.reqId));
     if(setName) scopeName = setName + " › " + scopeName;
@@ -328,7 +418,7 @@ function reportScopeChipsHTML(data){
   var version = (reportOptions.versions || []).filter(function(v){ return v.id === scope.versionId; })[0];
   var chips = [];
   if(scope.reqId){
-    var scopeName = project ? project.name : scope.reqId;
+    var scopeName = scope.reqId.indexOf("set:") === 0 ? "项目集 · " + (setNameById(scope.reqId.slice(4)) || scope.reqId.slice(4)) : (project ? project.name : scope.reqId);
     var setName = project ? setNameById(reqSetId(scope.reqId)) : "";
     if(setName) scopeName = setName + " › " + scopeName;
     chips.push(["项目", scopeName]);
@@ -380,7 +470,7 @@ function renderReport(){
   $("reportBody").innerHTML = reportToolbar() + reportScopeChipsHTML(cache)
     + caliberHTML('燃尽：近 14 天，剩余 = 范围内全部工作项的总预估 − 截至当日已完成工作项的实际工时（不是剩余预估）；理想线从总预估线性降到 0，窗口之前完成的工作项也会扣减，因此首日剩余可能低于理想线。范围 =「全部项目」时含已归档项目，选中单个项目时只含该项目。速度：近 4 个自然周，按完成时间归周；缺陷按创建/完成时间归周，只统计类型为「缺陷」的工作项；所有图表与工作项、计时数据同源。交付周期：从开始日期（空则创建日期）到完成日期；平均 ' + (avgDays == null ? "—" : avgDays + " 天") + '。角色按工作项所属项目的有效主角色或兼岗筛选；所有图表与导出由后台按同一范围重算。')
     + '<div class="manager-chart-grid">' + burnChart(cache.burndown || {}) + velocityChart(cache.velocity || {}) + flowChart(cache.flow || {}) + deliveryChart(cache.delivery || {}) + defectChart(cache.defects || {}) + '</div>';
-  wireReportTooltip($("reportBody"));
+  wireReportTooltip($("reportBody")); mountReportScope();
   if(["reportProjectSelect","reportVersionSelect","reportCompanySelect","reportDepartmentSelect","reportRoleSelect"].indexOf(focused) !== -1){ var field = $(focused); if(field) field.focus(); }
 }
 function exportCsv(){
@@ -442,14 +532,46 @@ var defectStateLabels = {opened: "新增", closed: "关闭", open: "存量"};
 function openReportTasks(title, params){
   if(!cache || loading || filterWorkspace !== reportWorkspace()) return;
   var base = Object.assign({}, cache.scope || {}, params, {limit: 100});
-  API.get("/api/manager/reports/tasks", Object.assign({}, base, {offset: 0})).then(function(page){
+  var ids = reportSetId() ? reqSetIds.slice() : [base.reqId || null];
+  var sources = ids.map(function(id){ return { id:id, rows:[], loaded:0, total:0, done:false }; });
+  var currentPub = null;
+  function pageAt(offset, pub){
+    var filter = pub || "";
+    if(currentPub !== filter){ currentPub = filter; sources.forEach(function(s){ s.rows = []; s.loaded = 0; s.done = false; }); }
+    async function fill(){
+      while(sources.some(function(s){ return !s.done; }) && !sources.every(function(s){ return s.done || s.rows.length >= (offset || 0) + 100; })){
+        await Promise.all(sources.filter(function(s){ return !s.done; }).map(function(s){
+          return API.get("/api/manager/reports/tasks", Object.assign({}, base, { reqId:s.id, offset:s.loaded, pub:filter })).then(function(page){
+            s.rows = s.rows.concat((page && page.items) || []);
+            s.loaded += ((page && page.items) || []).length;
+            s.total = Number(page && page.total) || 0;
+            s.done = !(page && page.hasMore);
+          });
+        }));
+      }
+    }
+    return fill().then(function(){
+      var seen = {}, items = [];
+      sources.forEach(function(s){ s.rows.forEach(function(row){ if(!seen[row.id]){ seen[row.id] = 1; items.push(row); } }); });
+      /* 排序键跟随服务端下钻口径：累积流/新增/存量按创建时间倒序，其余按完成时间倒序，同刻按 id 升序。
+         与服务端全序一致，合并各项目前缀后切页才不会重行/漏行 */
+      var byCreated = base.chart === "flow" || (base.chart === "defects" && (base.state === "opened" || base.state === "open"));
+      items.sort(function(a, b){
+        var ka = String((byCreated ? a.createdAt : a.completedAt) || "");
+        var kb = String((byCreated ? b.createdAt : b.completedAt) || "");
+        return kb.localeCompare(ka) || String(a.id).localeCompare(String(b.id));
+      });
+      return { items:items.slice(offset || 0, (offset || 0) + 100), total:sources.reduce(function(n, s){ return n + s.total; }, 0), hasMore:sources.some(function(s){ return !s.done; }) };
+    });
+  }
+  pageAt(0, "").then(function(page){
     var rows = (page && page.items) || [];
     if(!rows.length){ toast("该口径下暂无工作项", "warn"); return; }
     openTaskTable(title, rows, reportScopeText(cache) + " · 共 " + page.total + " 项 · 点击工作项行打开详情", {
       total: page.total,
       hasMore: page.hasMore,
       fetch: function(offset, pub){
-        return API.get("/api/manager/reports/tasks", Object.assign({}, base, {offset: offset, pub: (pub === "published" || pub === "unpublished") ? pub : ""}));
+        return pageAt(offset, pub);
       }
     }, { pub: true });
   }).catch(function(ex){ toast(ex && ex.message ? ex.message : "明细加载失败", "bad"); });
@@ -486,12 +608,12 @@ if($("reportBody")){
     if(drill){ onReportDrill(drill); return; }
     if(e.target.closest("[data-report-csv]")) exportCsv();
     else if(e.target.closest("[data-report-png]")) exportPng();
-    else if(e.target.closest("[data-report-clear]")){ reqId = ""; companyName = ""; department = ""; roleTitle = ""; versionId = ""; loadReport(); }
+    else if(e.target.closest("[data-report-clear]")){ reqId = ""; reqSetIds = []; companyName = ""; department = ""; roleTitle = ""; versionId = ""; loadReport(); }
     else if(e.target.closest("[data-empty-action]")) loadReport();
   });
   $("reportBody").addEventListener("change",function(e){
     var id = e.target.id;
-    if(id === "reportProjectSelect"){ reqId = e.target.value; versionId = ""; }
+    if(id === "reportProjectSelect"){ reqId = e.target.value; reqSetIds = reportSetProjects().map(function(r){ return r.id; }); versionId = ""; }
     else if(id === "reportVersionSelect") versionId = e.target.value;
     else if(id === "reportCompanySelect") companyName = e.target.value;
     else if(id === "reportDepartmentSelect") department = e.target.value;

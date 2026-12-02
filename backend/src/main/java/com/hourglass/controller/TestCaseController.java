@@ -340,6 +340,16 @@ public class TestCaseController {
                 offset == null ? 0 : offset, limit == null ? 30 : limit));
     }
 
+    /** 执行记录详情：失败处理按 runId 精确取证，不跟随用例最新一轮 */
+    @GetMapping("/api/test-cases/{id}/runs/{runId}")
+    public ApiResult<CaseRunView> runDetail(@PathVariable String id,
+                                            @PathVariable String runId,
+                                            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.runDetail(ws.getId(), userId, id, runId));
+    }
+
     /** 变更记录（最近在前）：新建/编辑/删除等留痕，执行结果另见 runs */
     @GetMapping("/api/test-cases/{id}/timeline")
     public ApiResult<List<EntityTimelineItem>> timeline(@PathVariable String id,

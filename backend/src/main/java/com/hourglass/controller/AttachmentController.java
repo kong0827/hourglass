@@ -163,6 +163,21 @@ public class AttachmentController {
         return ApiResult.ok(attachmentService.upload(userId, ws.getId(), demandId, AttachmentService.KIND_DEMAND, file));
     }
 
+    @PostMapping("/api/demands/{demandId}/description-images")
+    public ApiResult<Map<String, Object>> uploadDemandDescriptionImage(
+            @PathVariable String demandId, @RequestParam("file") MultipartFile file,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        assertImageExt(file, "描述图片");
+        Attachment a = attachmentService.upload(userId, ws.getId(), demandId, AttachmentService.KIND_DEMAND, file);
+        Map<String, Object> map = new HashMap<String, Object>();
+        map.put("id", a.getId());
+        map.put("url", "/api/attachments/" + a.getId() + "/download");
+        map.put("filename", a.getFilename());
+        return ApiResult.ok(map);
+    }
+
     /** 需求池评论附件：评论先创建、附件随后上传（列表通过评论视图一并返回） */
     @PostMapping("/api/demand-comments/{commentId}/attachments")
     public ApiResult<Attachment> uploadDemandComment(@PathVariable String commentId,

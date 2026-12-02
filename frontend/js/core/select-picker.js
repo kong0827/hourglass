@@ -21,7 +21,7 @@ function insidePopover(el) {
   return !!(el.closest && el.closest(".menu, .select-pop, .date-pop"));
 }
 function isSelect(el) {
-  return !!el && el.tagName === "SELECT" && !el.multiple && (!el.size || el.size <= 1) && !el.disabled;
+  return !!el && el.tagName === "SELECT" && !el.multiple && (!el.size || el.size <= 1) && !el.disabled && !el.dataset.scopeNative;
 }
 function closeActive() {
   if (!active) return;

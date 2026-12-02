@@ -271,6 +271,19 @@ class BranchServiceTest {
     }
 
     @Test
+    void boardExposesCycleSampleCountForCrossProjectWeighting() {
+        /* 平均周期只统计已发布分支：跨项目合并须按样本数加权，看板要把样本数带出来 */
+        when(access.viewerScope(WS, "U1")).thenReturn("U1");
+        when(branchMapper.selectAvgCycleDays(any(BranchQuery.class))).thenReturn(4.5);
+        when(branchMapper.selectCycleCount(any(BranchQuery.class))).thenReturn(2);
+
+        com.hourglass.dto.BranchBoard board = service.board(WS, "U1", new BranchQuery());
+
+        assertEquals(Double.valueOf(4.5), board.getAvgCycleDays());
+        assertEquals(Integer.valueOf(2), board.getCycleCount());
+    }
+
+    @Test
     void createWithRepoBindsRepoAndSkipsManualNameCheck() {
         com.hourglass.entity.ProjectRepo repo = new com.hourglass.entity.ProjectRepo();
         repo.setId("RP1");

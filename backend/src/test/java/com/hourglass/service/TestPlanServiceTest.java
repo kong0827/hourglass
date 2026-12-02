@@ -3,6 +3,7 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.LoginUser;
 import com.hourglass.dto.PlanBatchRequest;
+import com.hourglass.dto.PlanBatchRunResult;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.TestCase;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +24,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -29,7 +32,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,10 +53,11 @@ class TestPlanServiceTest {
     private final com.hourglass.mapper.WorkspaceMemberMapper members =
             mock(com.hourglass.mapper.WorkspaceMemberMapper.class);
     private final NotificationEventService notifications = mock(NotificationEventService.class);
+    private final PlanBatchRunService batchRuns = mock(PlanBatchRunService.class);
     private final TestPlanService service =
             new TestPlanService(plans, planCases, cases, caseService, access, versions, auditService,
                     mock(com.hourglass.mapper.TestCaseTaskMapper.class),
-                    members, notifications);
+                    members, notifications, batchRuns);
 
     @BeforeEach
     void setUp() {
@@ -114,66 +117,18 @@ class TestPlanServiceTest {
     }
 
     @Test
-    void batchRunRunsSelectedCasesThroughSingleRunPipeline() {
-        when(plans.selectById(PLAN)).thenReturn(plan("running"));
-        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));
-
+    void batchRunDelegatesToIdempotentPipeline() throws Exception {
         PlanBatchRequest req = new PlanBatchRequest();
-        req.setCaseIds(Arrays.asList("C1", "C9", null));
+        req.setCaseIds(Arrays.asList("C1"));
         req.setStatus("failed");
-        req.setNote("接口 500");
+        req.setRequestKey("batch-request-0001");
+        PlanBatchRunResult expected = new PlanBatchRunResult();
+        when(batchRuns.batchRun(USER, WS, PLAN, req)).thenReturn(expected);
 
-        assertEquals(1, service.batchRun(USER, WS, PLAN, req), "计划外与空 id 都不计入");
-        verify(caseService).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-    }
-
-    @Test
-    void batchRunRunsEachCaseOnceWhenIdsAreRepeated() {
-        when(plans.selectById(PLAN)).thenReturn(plan("running"));
-        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));
-
-        PlanBatchRequest req = new PlanBatchRequest();
-        req.setCaseIds(Arrays.asList("C1", "C1", "C2", "C1"));
-        req.setStatus("passed");
-
-        assertEquals(2, service.batchRun(USER, WS, PLAN, req), "重复 ID 只执行一次，不重复计数");
-        verify(caseService, times(1)).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-        verify(caseService, times(1)).run(eq(USER), eq(WS), eq("C2"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-    }
-
-    @Test
-    void batchRunRejectsInvalidStatusAndNothingSelected() {
-        when(plans.selectById(PLAN)).thenReturn(plan("running"));
-        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1")));
-
-        PlanBatchRequest bad = new PlanBatchRequest();
-        bad.setCaseIds(Arrays.asList("C1"));
-        bad.setStatus("skip");
-        assertThrows(AppException.class, () -> service.batchRun(USER, WS, PLAN, bad));
-
-        PlanBatchRequest miss = new PlanBatchRequest();
-        miss.setCaseIds(Arrays.asList("C9"));
-        miss.setStatus("passed");
-        AppException ex = assertThrows(AppException.class, () -> service.batchRun(USER, WS, PLAN, miss));
-        assertTrueContains(ex.getMessage(), "不在本计划");
-        verify(caseService, never()).run(any(String.class), any(String.class), any(String.class),
-                any(com.hourglass.dto.CaseRunRequest.class), any(String.class));
-    }
-
-    @Test
-    void batchRunLeavesDraftFlipToCaseRunPipeline() {
-        when(plans.selectById(PLAN)).thenReturn(plan("draft"));
-        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1")));
-        List<String> ids = new ArrayList<String>();
-        ids.add("C1");
-
-        PlanBatchRequest req = new PlanBatchRequest();
-        req.setCaseIds(ids);
-        req.setStatus("passed");
-        assertEquals(1, service.batchRun(USER, WS, PLAN, req));
-        verify(caseService).run(eq(USER), eq(WS), eq("C1"), any(com.hourglass.dto.CaseRunRequest.class), eq(PLAN));
-        /* 计划内结果回写与草稿流转已统一到用例执行链路，计划服务不再直接改状态 */
-        verify(plans, never()).updateStatus(any(String.class), any(String.class));
+        assertEquals(expected, service.batchRun(USER, WS, PLAN, req));
+        verify(batchRuns).batchRun(USER, WS, PLAN, req);
+        assertNull(TestPlanService.class.getMethod("batchRun", String.class, String.class, String.class,
+                PlanBatchRequest.class).getAnnotation(Transactional.class));
     }
 
     @Test

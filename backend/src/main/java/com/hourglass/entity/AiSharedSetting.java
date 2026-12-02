@@ -27,6 +27,12 @@ public class AiSharedSetting {
     private Boolean enabled;
     /** 是否允许成员改用个人 Key（仅 platform 行生效） */
     private Boolean allowPersonal;
+    /** AI 连接超时（毫秒）；null=沿用环境变量默认 */
+    private Integer connectTimeoutMs;
+    /** AI 回答/读取超时（毫秒）；null=沿用环境变量默认 */
+    private Integer readTimeoutMs;
+    /** AI 流式回答超时（毫秒）；null=沿用环境变量默认 */
+    private Integer streamTimeoutMs;
     /** 最近修改人显示名 */
     private String updatedBy;
     private LocalDateTime updatedAt;

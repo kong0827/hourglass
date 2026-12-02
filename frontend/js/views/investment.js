@@ -4,7 +4,7 @@ import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
-import { projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
+import { projectGroups, projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiErrorText, aiUsageText } from "../core/ai-progress.js";
 import { labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
@@ -13,6 +13,7 @@ import { avatarHTML, colName, mdLite } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { loadReqs } from "./board.js";
 import { downloadCsv, fmtDate, fmtHours, openTaskTable } from "./manager-shared.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 
 var DIM_LABEL = { project:"项目", member:"成员", company:"公司", role:"角色", position:"职能" };
 var METRIC_KEY = { act:"actualMinutes", est:"estimateMinutes" };
@@ -20,11 +21,36 @@ var METRIC_KEY = { act:"actualMinutes", est:"estimateMinutes" };
 var UNASSIGNED_MEMBER_KEY = "x:unassigned";
 var state = { mode:"quarter", year:0, quarter:0, dim:"project", metric:"act", customFrom:"", customTo:"" };
 var filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
+var investmentReqSetIds = [];
 var cache = null, options = {}, pivotRows = [], seq = 0, loading = false, filterWorkspace = "";
 /* AI 总结按「空间#周期#筛选」缓存：翻周期/改筛选不覆盖已生成的结果，导出时取当前范围那一份 */
 var aiCache = {}, aiBusy = false, memberPop = null, exportPop = null;
 
 function investmentWorkspace(){ return rt.currentWs && rt.currentWs.id || ""; }
+function investmentSetId(){ return filters.reqId.indexOf("set:") === 0 ? filters.reqId.slice(4) : ""; }
+function investmentProjects(){
+  return (rt.reqList || []).filter(function(r){
+    var current = r.id === filters.reqId || investmentReqSetIds.indexOf(r.id) !== -1;
+    return (!r.workspaceId || r.workspaceId === investmentWorkspace())
+      && (!r.archivedAt || current);
+  });
+}
+function investmentSetProjects(){
+  var sid = investmentSetId();
+  return sid ? investmentProjects().filter(function(r){ return r.setId === sid && !r.archivedAt; }) : [];
+}
+function syncInvestmentSetIds(){
+  investmentReqSetIds = investmentSetProjects().map(function(r){ return r.id; });
+  if(investmentSetId() && rt.reqsLoaded && !investmentReqSetIds.length) filters.reqId = "";
+}
+function mountInvestmentScope(){
+  var sel = $("invProjectSelect");
+  if(!sel) return;
+  if(sel.__scopeSelector){ sel.__scopeSelector.sync(); return; }
+  sel.__scopeSelector = mountSingleScope(sel, {
+    mode:"single", allValue:"", setPrefix:"set:", projects:investmentProjects, title:"选择项目范围"
+  });
+}
 function pad2(value){ return value < 10 ? "0" + value : String(value); }
 function todayISO(){
   if(rt.TODAY_ISO) return rt.TODAY_ISO;
@@ -76,10 +102,13 @@ function periodStatusText(range){
   return periodLabel() + " · 截至 " + fmtDate(today);
 }
 function scopeText(){
+  var sid = investmentSetId();
   var project = filters.reqId
     ? (rt.reqList || []).filter(function(r){ return r.id === filters.reqId; })[0]
     : null;
-  return "项目：" + (filters.reqId ? (project ? project.name : filters.reqId) : "全部项目")
+  var projectText = sid ? ("项目集 · " + (setNameById(sid) || sid))
+    : (filters.reqId ? (project ? project.name : filters.reqId) : "全部项目");
+  return "项目：" + projectText
     + " · 公司：" + scopeLabel(filters.companyName, "未设公司", "全部公司")
     + " · 部门：" + scopeLabel(filters.department, "未设部门", "全部部门")
     + " · 角色：" + scopeLabel(filters.roleTitle, "未设角色", "全部角色")
@@ -105,24 +134,85 @@ function scopeLabel(value, unsetText, allText){
   return text === "__unset__" ? unsetText : text;
 }
 
+function mergeInvestmentRows(rows, key){
+  var map = Object.create(null), out = [];
+  (rows || []).forEach(function(row){
+    var id = String(row && (row[key] || row.id || row.name) || "");
+    if(!map[id]){ map[id] = Object.assign({},row); out.push(map[id]); return; }
+    var target = map[id];
+    ["projects","tasks","estimateMinutes","actualMinutes","devMinutes","testMinutes"].forEach(function(k){
+      if(row[k] != null) target[k] = (Number(target[k]) || 0) + (Number(row[k]) || 0);
+    });
+    if(row.users != null) target.users = null;
+    Object.keys(row).forEach(function(k){
+      if(["users","projects","tasks","estimateMinutes","actualMinutes","devMinutes","testMinutes"].indexOf(k) !== -1 || row[k] == null) return;
+      target[k] = row[k];
+    });
+  });
+  return out;
+}
+function mergeInvestmentOptions(parts){
+  var out = {};
+  parts.forEach(function(part){
+    var opts = part.filterOptions || {};
+    Object.keys(opts).forEach(function(k){
+      if(Array.isArray(opts[k])) out[k] = (out[k] || []).concat(opts[k]);
+      else out[k] = opts[k];
+    });
+  });
+  Object.keys(out).forEach(function(k){
+    if(Array.isArray(out[k])) out[k] = out[k].filter(function(v,i,a){
+      var key = v && typeof v === "object" ? JSON.stringify(v) : v;
+      return a.findIndex(function(x){ return (x && typeof x === "object" ? JSON.stringify(x) : x) === key; }) === i;
+    });
+  });
+  return out;
+}
+function mergeInvestmentData(parts){
+  if(parts.length === 1) return parts[0];
+  var out = Object.assign({},parts[0]);
+  out.totals = mergeInvestmentRows(parts.map(function(p){ return p.totals || {}; }),"key")[0] || {};
+  out.months = mergeInvestmentRows(parts.reduce(function(a,p){ return a.concat(p.months || []); },[]),"key");
+  out.rows = {};
+  Object.keys(DIM_LABEL).forEach(function(dim){
+    if(!parts.some(function(p){ return p.rows && p.rows[dim]; })) return;
+    out.rows[dim] = mergeInvestmentRows(parts.reduce(function(a,p){ return a.concat((p.rows || {})[dim] || []); },[]),"key");
+    if(dim === "member") out.rows[dim].forEach(function(row){ row.users = row.key === UNASSIGNED_MEMBER_KEY ? 0 : 1; });
+  });
+  var members = out.rows.member || [], projects = out.rows.project || [];
+  if(members.length) out.totals.users = members.filter(function(r){ return r.key !== UNASSIGNED_MEMBER_KEY; }).length;
+  if(projects.length) out.totals.projects = projects.length;
+  out.filterOptions = mergeInvestmentOptions(parts);
+  return out;
+}
+function fetchInvestment(params){
+  var ids = investmentSetProjects().map(function(r){ return r.id; });
+  if(!ids.length) return API.get("/api/manager/investment",params);
+  return Promise.all(ids.map(function(id){
+    return API.get("/api/manager/investment",Object.assign({},params,{reqId:id}));
+  })).then(mergeInvestmentData);
+}
 function loadInvestment(opts){
   opts = opts || {};
   var body = $("investmentBody");
   if(!body) return Promise.resolve(null);
   var ws = investmentWorkspace();
-  if(filterWorkspace !== ws){
+  if(filterWorkspace && filterWorkspace !== ws){
     filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
-    cache = null; options = {}; pivotRows = []; filterWorkspace = ws;
+    investmentReqSetIds = [];
+    cache = null; options = {}; pivotRows = [];
   }
+  filterWorkspace = ws;
   ensurePeriod();
   var current = ++seq;
-  if(filters.reqId && rt.reqsLoaded && !rt.reqList.some(function(r){
+  syncInvestmentSetIds();
+  if(filters.reqId && !investmentSetId() && rt.reqsLoaded && !rt.reqList.some(function(r){
     return r.id === filters.reqId && (!r.workspaceId || r.workspaceId === ws);
   })) filters.reqId = "";
   var range = periodRange();
   var params = {
     from:range.from, to:range.to,
-    reqId:filters.reqId || null,
+    reqId:investmentSetId() ? null : (filters.reqId || null),
     companyName:filters.companyName || null,
     department:filters.department || null,
     roleTitle:filters.roleTitle || null,
@@ -132,9 +222,10 @@ function loadInvestment(opts){
   syncInvestmentPageHead();
   if(!opts.silent || !cache){
     body.innerHTML = toolbarHTML() + UI.skeletonCards(4);
+    mountInvestmentScope();
     body.setAttribute("aria-busy", "true");
   }
-  return API.get("/api/manager/investment", params).then(function(data){
+  return fetchInvestment(params).then(function(data){
     if(current !== seq || ws !== investmentWorkspace()) return null;
     cache = data;
     options = data.filterOptions || {};
@@ -146,8 +237,8 @@ function loadInvestment(opts){
   }).catch(function(ex){
     if(current !== seq || ws !== investmentWorkspace()) return null;
     var status = ex && ex.code;
-    if(filters.reqId && (status === 403 || status === 404)){
-      filters.reqId = "";
+    if(filters.reqId && !investmentSetId() && (status === 403 || status === 404)){
+      filters.reqId = ""; investmentReqSetIds = [];
       toast("所选项目已不可访问，已切换为全部项目", "warn");
       return loadInvestment(opts);
     }
@@ -156,6 +247,7 @@ function loadInvestment(opts){
     if(!opts.silent || !cache){
       cache = null;
       body.innerHTML = toolbarHTML() + UI.errorState(ex && ex.message ? ex.message : "加载失败，请重试");
+      mountInvestmentScope();
     }else{
       toast(ex && ex.message ? ex.message : "加载失败，请重试", "bad");
     }
@@ -301,11 +393,12 @@ function quarterOptions(){
   }).join("");
 }
 function projectOptions(){
-  var list = (rt.reqList || []).filter(function(r){
-    return (!r.workspaceId || r.workspaceId === investmentWorkspace())
-      && (!r.archivedAt || r.id === filters.reqId);
-  });
-  return '<option value="">全部项目</option>' + projectOptionsHTML(list, filters.reqId);
+  syncInvestmentSetIds();
+  var list = investmentProjects(), sid = investmentSetId();
+  var setHTML = projectGroups(list).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc("set:" + g.set.id) + '"' + (filters.reqId === "set:" + g.set.id ? " selected" : "") + '>项目集 · ' + esc(g.set.name) + '</option>';
+  }).join("");
+  return '<option value="">全部项目</option>' + setHTML + projectOptionsHTML(list, filters.reqId);
 }
 function investmentPageActionsHTML(){
   var hasData = !!cache && !loading;
@@ -537,6 +630,7 @@ function shareList(rows, metric){
   for(var k = 0; k < rem; k++) out[order[k % order.length].i]++;
   return out;
 }
+function rowUsers(row){ return row.users == null ? "—" : (row.users || 0); }
 function rowMeta(row){
   if(state.dim === "member"){
     return (row.companyName || "未设公司") + " · " + (row.roleTitle || "未设角色")
@@ -546,9 +640,9 @@ function rowMeta(row){
     /* 项目集不是统计维度，只补归属提示：同一个「项目」名到底属于哪个集 */
     var setName = row.key ? setNameById(reqSetId(row.key)) : "";
     return (setName ? "项目集 " + setName : "未归入项目集")
-      + " · " + (row.users || 0) + " 人 · " + (row.tasks || 0) + " 个工作项";
+      + " · " + rowUsers(row) + " 人 · " + (row.tasks || 0) + " 个工作项";
   }
-  return (row.users || 0) + " 人 · " + (row.projects || 0) + " 个项目";
+  return rowUsers(row) + " 人 · " + (row.projects || 0) + " 个项目";
 }
 function pivotHTML(){
   var rows = ((cache.rows && cache.rows[state.dim]) || []).slice();
@@ -638,6 +732,7 @@ function renderInvestment(){
   if(!body) return;
   var focused = document.activeElement && document.activeElement.id;
   body.innerHTML = toolbarHTML() + overviewHTML() + trendHTML() + pivotHTML();
+  mountInvestmentScope();
   if(focused && ["invYearSelect", "invQuarterSelect", "invProjectSelect", "invCompanySelect", "invRoleSelect"].indexOf(focused) !== -1){
     var field = $(focused);
     if(field) field.focus();
@@ -648,7 +743,7 @@ function renderInvestment(){
 function drillBase(from, to){
   return {
     from:from, to:to,
-    reqId:filters.reqId || null,
+    reqId:investmentSetId() ? null : (filters.reqId || null),
     companyName:filters.companyName || null,
     department:filters.department || null,
     roleTitle:filters.roleTitle || null,
@@ -656,12 +751,78 @@ function drillBase(from, to){
     limit:100
   };
 }
+function investmentTaskIds(){
+  return investmentSetProjects().map(function(r){ return r.id; });
+}
+function mergeTaskPages(pages){
+  var map = Object.create(null), items = [];
+  (pages || []).forEach(function(page){
+    ((page && page.items) || []).forEach(function(t){
+      var key = t.id || (t.reqId || "") + ":" + (t.title || "");
+      if(!map[key]){ map[key] = t; items.push(t); }
+    });
+  });
+  return {
+    items:items,
+    total:(pages || []).reduce(function(sum,p){ return sum + (Number(p && p.total) || 0); },0),
+    hasMore:(pages || []).some(function(p){ return p && p.hasMore; })
+  };
+}
+function fetchInvestmentTasks(base,offset,pub){
+  var ids = investmentTaskIds();
+  var sources = ids.map(function(id){ return { id:id, rows:[], loaded:0, total:0, done:false }; });
+  var filter = pub === "published" || pub === "unpublished" ? pub : "";
+  async function fill(){
+    function enough(){
+      var target = (offset || 0) + 100;
+      return sources.every(function(s){ return s.done || s.rows.length >= target; });
+    }
+    while(sources.some(function(s){ return !s.done; }) && !enough()){
+      await Promise.all(sources.filter(function(s){ return !s.done; }).map(function(s){
+        return API.get("/api/manager/investment/tasks",Object.assign({},base,{reqId:s.id,offset:s.loaded,pub:filter})).then(function(page){
+          s.rows = s.rows.concat((page && page.items) || []);
+          s.loaded += ((page && page.items) || []).length;
+          s.total = Number(page && page.total) || 0;
+          s.done = !(page && page.hasMore);
+        });
+      }));
+    }
+  }
+  if(!ids.length) return API.get("/api/manager/investment/tasks",Object.assign({},base,{offset:offset || 0,pub:filter}));
+  function sortTasks(a, b){
+    return ((Number(b.totalMinutes) || 0) - (Number(a.totalMinutes) || 0))
+      || ((Number(b.estimateMinutes) || 0) - (Number(a.estimateMinutes) || 0))
+      || String(a.title || "").localeCompare(String(b.title || ""), "zh-Hans-CN");
+  }
+  return fill().then(function(){
+    var seen = {}, items = [];
+    sources.forEach(function(s){ s.rows.forEach(function(row){ var key = row.id || (row.reqId || "") + ":" + (row.title || ""); if(!seen[key]){ seen[key] = 1; items.push(row); } }); });
+    items.sort(sortTasks);
+    return { items:items.slice(offset || 0, (offset || 0) + 100), total:sources.reduce(function(n, s){ return n + s.total; }, 0), hasMore:sources.some(function(s){ return !s.done; }) };
+  });
+}
+function fetchAllInvestmentTasks(base){
+  var ids = investmentTaskIds();
+  if(!ids.length) return API.getAllPages("/api/manager/investment/tasks",base);
+  return Promise.all(ids.map(function(id){
+    return API.getAllPages("/api/manager/investment/tasks",Object.assign({},base,{reqId:id}));
+  })).then(function(parts){
+    var map = Object.create(null), out = [];
+    parts.forEach(function(items){
+      (items || []).forEach(function(t){
+        var key = t.id || (t.reqId || "") + ":" + (t.title || "");
+        if(!map[key]){ map[key] = 1; out.push(t); }
+      });
+    });
+    return out;
+  });
+}
 function openDrill(row, dim){
   if(!row || !cache) return;
   var range = periodRange();
   var dimension = dim || state.dim;
   var base = Object.assign(drillBase(range.from, range.to), { dimension:dimension, key:row.key });
-  API.get("/api/manager/investment/tasks", Object.assign({}, base, { offset:0 })).then(function(page){
+  fetchInvestmentTasks(base,0).then(function(page){
     var rows = (page && page.items) || [];
     if(!rows.length){ toast("该分组下本期暂无投入记录", "warn"); return; }
     var rowName = row.name || "未命名";
@@ -674,7 +835,7 @@ function openDrill(row, dim){
         total:page.total,
         hasMore:page.hasMore,
         fetch:function(offset, pub){
-          return API.get("/api/manager/investment/tasks", Object.assign({}, base, { offset:offset, pub:(pub === "published" || pub === "unpublished") ? pub : "" }));
+          return fetchInvestmentTasks(base,offset,pub);
         }
       }, { split:true, pub:true });
   }).catch(function(ex){
@@ -762,7 +923,7 @@ function openMonthDrill(key){
   var month = (cache.months || []).filter(function(m){ return m.key === key; })[0];
   var name = month ? month.name : key;
   var base = drillBase(from, to);
-  API.get("/api/manager/investment/tasks", Object.assign({}, base, { offset:0 })).then(function(page){
+  fetchInvestmentTasks(base,0).then(function(page){
     var rows = (page && page.items) || [];
     if(!rows.length){ toast("该月没有可下钻的投入记录", "warn"); return; }
     openTaskTable(name + " · 投入明细", rows,
@@ -771,7 +932,7 @@ function openMonthDrill(key){
         total:page.total,
         hasMore:page.hasMore,
         fetch:function(offset, pub){
-          return API.get("/api/manager/investment/tasks", Object.assign({}, base, { offset:offset, pub:(pub === "published" || pub === "unpublished") ? pub : "" }));
+          return fetchInvestmentTasks(base,offset,pub);
         }
       }, { split:true, pub:true });
   }).catch(function(ex){
@@ -821,7 +982,7 @@ function aiRequestBody(){
   var range = periodRange();
   return {
     from:range.from, to:range.to,
-    reqId:filters.reqId || null,
+    reqId:investmentSetId() ? null : (filters.reqId || null),
     companyName:filters.companyName || null,
     department:filters.department || null,
     roleTitle:filters.roleTitle || null,
@@ -831,6 +992,10 @@ function aiRequestBody(){
 }
 function runAiSummary(){
   if(!cache || loading || aiBusy) return;
+  if(investmentSetId()){
+    toast("AI 总结暂只支持单个项目，请选择具体项目后重试", "warn");
+    return;
+  }
   var key = aiScopeKey();
   var body = aiRequestBody();
   var t = cache.totals || {};
@@ -967,7 +1132,7 @@ function gatherReport(){
   var range = periodRange();
   var base = {
     from:range.from, to:range.to,
-    reqId:filters.reqId || null,
+    reqId:investmentSetId() ? null : (filters.reqId || null),
     companyName:filters.companyName || null,
     department:filters.department || null,
     roleTitle:filters.roleTitle || null,
@@ -978,7 +1143,7 @@ function gatherReport(){
   var chain = Promise.resolve();
   picked.forEach(function(m){
     chain = chain.then(function(){
-      return API.getAllPages("/api/manager/investment/tasks", Object.assign({}, base, { key:m.key }))
+      return fetchAllInvestmentTasks(Object.assign({}, base, { key:m.key }))
         .then(function(items){
           (items || []).forEach(function(t){
             appendix.push({ member:m.name || "未命名", title:t.title || "（无标题）",
@@ -1244,12 +1409,13 @@ function onInvestmentClick(e){
   if(e.target.closest("[data-inv-csv]")){ exportCsv(); return; }
   if(e.target.closest("[data-inv-clear]")){
     filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] };
+    investmentReqSetIds = [];
     loadInvestment();
     return;
   }
   if(e.target.closest("[data-empty-action]")){
     if(!filters.reqId && !filters.companyName && !filters.department && !filters.roleTitle && !(filters.memberUserIds || []).length) loadInvestment();
-    else { filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] }; loadInvestment(); }
+    else { filters = { reqId:"", companyName:"", department:"", roleTitle:"", memberUserIds:[] }; investmentReqSetIds = []; loadInvestment(); }
     return;
   }
   var kpi = e.target.closest("[data-inv-kpi]");
@@ -1285,6 +1451,7 @@ function onInvestmentChange(e){
     loadInvestment();
   }else if(id === "invProjectSelect"){
     filters.reqId = e.target.value;
+    syncInvestmentSetIds();
     loadInvestment();
   }else if(id === "invCompanySelect"){
     filters.companyName = e.target.value;

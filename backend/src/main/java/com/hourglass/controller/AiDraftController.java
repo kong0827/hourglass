@@ -4,6 +4,8 @@ import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.AiDraftRequest;
 import com.hourglass.dto.AiDraftResponse;
+import com.hourglass.dto.AiFormDraftRequest;
+import com.hourglass.dto.AiFormDraftResponse;
 import com.hourglass.entity.Workspace;
 import com.hourglass.service.AiCapabilityGuard;
 import com.hourglass.service.AiCapabilityRegistry;
@@ -53,6 +55,25 @@ public class AiDraftController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(userId, ws, "field.task_done", AiDraftService.KIND_TASK_DONE, req));
+    }
+
+    @PostMapping("/api/ai/drafts/form")
+    public ApiResult<AiFormDraftResponse> form(@Valid @RequestBody AiFormDraftRequest req,
+                                               @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        String capabilityId = "field.form_draft";
+        capabilityGuard.check(ws.getId(), capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
+        long started = System.currentTimeMillis();
+        try {
+            AiFormDraftResponse res = draftService.generateForm(userId, ws.getId(), req);
+            usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
+            return ApiResult.ok(res);
+        } catch (RuntimeException e) {
+            usageService.record(ws.getId(), intent, null, false, System.currentTimeMillis() - started);
+            throw e;
+        }
     }
 
     private AiDraftResponse run(String userId, Workspace ws, String capabilityId, String kind, AiDraftRequest req) {

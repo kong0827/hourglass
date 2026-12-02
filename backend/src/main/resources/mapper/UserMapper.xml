@@ -106,8 +106,8 @@
   </select>
 
   <insert id="insert">
-    INSERT INTO app_user (id, username, password_hash, display_name, role, last_workspace_id)
-    VALUES (#{id}, #{username}, #{passwordHash}, #{displayName}, #{role}, #{lastWorkspaceId})
+    INSERT INTO app_user (id, username, password_hash, display_name, email, role, last_workspace_id)
+    VALUES (#{id}, #{username}, #{passwordHash}, #{displayName}, #{email}, #{role}, #{lastWorkspaceId})
   </insert>
 
   <!-- role 为空时不更新角色：仅改显示名/邮箱不携带角色，避免把读取时的旧角色回写 -->

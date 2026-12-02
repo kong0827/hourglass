@@ -7,7 +7,7 @@
    1) 发布时 tools/stamp-sw.js 按 SHELL 内容哈希改写 CACHE_NAME，前端一改 sw.js 就变；
    2) 页面每次打开主动 registration.update()，不等浏览器最多约 24 小时的自动检查；
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。 */
-var CACHE_NAME = "hourglass-shell-v312";
+var CACHE_NAME = "hourglass-shell-v314";
 var SHELL = [
   "./",
   "index.html",
@@ -86,6 +86,7 @@ var SHELL = [
   "js/core/gestures.js",
   "js/core/notifications.js",
   "js/core/priorities.js",
+  "js/core/project-scope-selector.js",
   "js/core/realtime.js",
   "js/core/recent-visits.js",
   "js/core/release-ai.js",
@@ -99,6 +100,7 @@ var SHELL = [
   "js/core/sand-say.js",
   "js/core/shortcuts.js",
   "js/core/state.js",
+  "js/core/sun-editor.js",
   "js/core/task-actions.js",
   "js/core/task-drawer.js",
   "js/core/templates/index.js",
@@ -121,6 +123,7 @@ var SHELL = [
   "js/lib/milestone-ui.js",
   "js/lib/plan-doc.js",
   "js/lib/plan-share.js",
+  "js/lib/release-units.js",
   "js/lib/gantt-shared.js",
   "js/lib/stage-hours.js",
   "js/lib/stage-panel.js",

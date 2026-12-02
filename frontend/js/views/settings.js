@@ -202,7 +202,7 @@ function openRoleGuide(){
     roleGuideRow(["发送发布准备提醒", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "计划内各项目负责人", ROLE_GUIDE_NO]),
     roleGuideRow(["人工补录历史「已发布」标记", ROLE_GUIDE_YES, ROLE_GUIDE_YES, "项目负责人", ROLE_GUIDE_NO]),
     roleGuideGroup("成员与空间"),
-    roleGuideRow(["生成邀请链接", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
+    roleGuideRow(["添加成员（生成邀请链接）", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["调整空间角色", "可调整其他空间主（至少保留一位）", "仅成员 / 查看者", ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["移除成员", "可移除其他空间主（至少保留一位）", "成员 / 查看者", ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
     roleGuideRow(["配置项目可见范围", ROLE_GUIDE_YES, ROLE_GUIDE_YES, ROLE_GUIDE_NO, ROLE_GUIDE_NO]),
@@ -402,7 +402,7 @@ function syncSettingsPageHead(){
   };
   var subs = {
     space: "设置 · 仅空间主与管理员可修改名称与推送目标。",
-    members: "设置 · 新成员默认不参与任何项目，加入后按需授权。",
+    members: "设置 · 新成员默认不参与任何项目；邀请时一次分配，加入后仍可调整。",
     visibility: "设置 · 空间主与管理员默认可见全部项目，只需配置成员例外。",
     workflow: "设置 · 这里只配置规则；卡片放到哪一列仍在工作项里操作。",
     integration: "设置 · 站内通知始终可用；外部渠道失败不会影响站内消息。",
@@ -429,7 +429,7 @@ function syncSettingsPageHead(){
         + '<button class="btn primary" type="button" data-set-act="save-space"' + (isOwner ? "" : " disabled") + '>保存更改</button>';
   }else if(tab === "members"){
     html = (isManager ? '<button class="btn" type="button" data-set-act="export-members">导出名单</button>' : "")
-      + (isManager ? '<button class="btn primary" type="button" data-set-act="invite">' + icon("plus", 14) + '邀请成员</button>' : "");
+      + (isManager ? '<button class="btn primary" type="button" data-set-act="invite">' + icon("plus", 14) + '添加成员</button>' : "");
   }else if(tab === "integration"){
     html = '<button class="btn" type="button" data-set-act="notify-test" title="' + (isOwner ? "只走外部渠道，验证地址是否可达" : "仅空间主可测试推送") + '"' + (isOwner ? "" : " disabled") + '>发送测试推送</button>'
       + '<button class="btn primary" type="button" data-set-act="notify-save"' + (isOwner ? "" : " disabled") + ' title="' + (isOwner ? "" : "仅空间主可修改") + '">保存设置</button>';
@@ -530,7 +530,7 @@ function enterSettingsView(){
   var canInvite = !isPersonal && isManager;
   $("inviteBox").hidden = !canInvite;
   if($("inviteHint")) $("inviteHint").textContent =
-    "把链接发给已有账号的同事：对方登录后打开链接即可加入。生成时可先分配项目权限；未分配的项目加入后不可见，之后可随时调整。";
+    "把链接发给同事，对方登录后打开链接即可加入。生成时可一次分配项目权限；未分配的项目加入后不可见，之后可随时调整。";
   updateInviteAccountHint(isAdmin);
   if($("setTabPlatform")) $("setTabPlatform").hidden = !isAdmin;
   if($("navSetPlatform")) $("navSetPlatform").hidden = !isAdmin;
@@ -659,13 +659,14 @@ function initPlatformTabs(){
     if(b) setPlatformTab(b.dataset.platformTab);
   });
 }
-/* 平台下再分三段：账号管理 / 系统信息 / 审计日志。只有平台管理员能进「平台」。 */
+/* 平台下再分段：账号管理 / 运行与限制 / 系统信息 / 审计日志 / 操作流水。只有平台管理员能进「平台」。 */
 function setPlatformTab(tab){
-  if(tab !== "system" && tab !== "audit") tab = "account";
+  if(tab !== "system" && tab !== "audit" && tab !== "runtime" && tab !== "operations") tab = "account";
   platformTab = tab;
-  var sys = $("set-system"), acc = $("set-account");
+  var sys = $("set-system"), acc = $("set-account"), runtime = $("set-runtime");
   if(acc) acc.hidden = tab !== "account";
-  if(sys) sys.hidden = !(tab === "system" || tab === "audit");
+  if(sys) sys.hidden = !(tab === "system" || tab === "audit" || tab === "operations");
+  if(runtime) runtime.hidden = tab !== "runtime";
   document.querySelectorAll("#set-system [data-platform-sub]").forEach(function(el){
     el.hidden = el.dataset.platformSub !== tab;
   });
@@ -678,6 +679,8 @@ function setPlatformTab(tab){
   if(!(rt.currentUser && rt.currentUser.role === "admin")) return;
   if(tab === "account") enterUsersView();
   else if(tab === "system") loadSystemInfo();
+  else if(tab === "runtime") loadRuntimeSettings();
+  else if(tab === "operations") loadOperations(1);
   else loadAudit(1);
 }
 /* 路由回刷：只刷新当前平台分区，避免切回页面时三个分区一起发请求 */
@@ -686,13 +689,15 @@ function refreshPlatformTab(){
   if(!(rt.currentUser && rt.currentUser.role === "admin")) return;
   if(platformTab === "account"){ loadUsers(true); loadUserMemberships(); }
   else if(platformTab === "system") loadSystemInfo();
+  else if(platformTab === "runtime") loadRuntimeSettings();
+  else if(platformTab === "operations") loadOperations(opState.page || 1);
   else loadAudit(auditState.page || 1);
 }
 var memFilter = { q:"", role:"", dept:"", scope:"" };
 /* 批量勾选按 userId 存，跨筛选保留；离开空间/成员被移除时剔除 */
 var memberSelection = new Set();
 var memberRolesCache = { wsId:"", rows:null, promise:null };
-var memberAccessPop = { userId:"", el:null, anchor:null };
+var memberAccessPop = { userId:"", el:null, anchor:null, wsId:"", projects:[], original:{}, draft:{}, busy:false, error:"" };
 var memberBulkSession = null;
 function memberById(userId){
   var list = rt.wsMembersCache || [];
@@ -951,7 +956,7 @@ function renderMemberRows(){
   }
   var accessHint = $("thAccessHint"), titleHint = $("thTitleHint");
   if(accessHint) accessHint.textContent = isManager ? "（点击调整）" : "（只读）";
-  if(titleHint) titleHint.textContent = isManager ? "（覆盖岗位）" : "（只读）";
+  if(titleHint) titleHint.textContent = isManager ? "（仅展示，不授权）" : "（只读）";
   if(rt.currentWs.type === "shared"){
     var tools = $("memberTools");
     if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>' : "";
@@ -1059,7 +1064,7 @@ function startMemberDeptEdit(btn){
   input.focus();
   input.select();
 }
-/* ---------- 项目权限浮层：逐个项目保存，改动即时生效 ---------- */
+/* ---------- 项目权限浮层：草稿一次保存 ---------- */
 function memberGrantSelectHTML(m, rawValue){
   var own = (rawValue === "write" || rawValue === "test" || rawValue === "read" || rawValue === "none");
   var html = '<option value="default"' + (own ? "" : " selected") + '>默认（' + accessLabel(defaultGrantFor(m)) + '）</option>';
@@ -1094,37 +1099,60 @@ function memberAccessPopEl(){
   document.body.appendChild(el);
   return el;
 }
+function memberAccessPopDirty(state){
+  if(!state || !state.userId) return false;
+  return state.projects.some(function(p){ return state.draft[p.id] !== state.original[p.id]; });
+}
+function updateMemberAccessPopControls(state){
+  if(!state || !state.el) return;
+  var dirty = memberAccessPopDirty(state);
+  state.el.querySelectorAll("[data-pop-project]").forEach(function(sel){ sel.disabled = !!state.busy; });
+  var save = state.el.querySelector("[data-pop-save]");
+  if(save){
+    save.disabled = !!state.busy || !dirty;
+    save.textContent = state.busy ? "保存中…" : "保存";
+  }
+  var cancel = state.el.querySelector("[data-pop-cancel]");
+  if(cancel) cancel.disabled = !!state.busy;
+  var reset = state.el.querySelector("[data-pop-reset]");
+  if(reset) reset.disabled = !!state.busy;
+}
+function updateMemberAccessPopStat(state){
+  var el = state && state.el, m = state && memberById(state.userId);
+  if(!el || !m) return;
+  var stat = el.querySelector("[data-pop-stat]");
+  if(stat) stat.textContent = state.error || (memberAccessPopDirty(state) ? "有未保存的改动" : memberAccessStatText(m));
+}
 function renderMemberAccessPop(){
-  var m = memberById(memberAccessPop.userId);
-  if(!m){ closeMemberAccessPop(); return; }
-  var el = memberAccessPop.el;
-  var projects = (rt.projectAccessCache && rt.projectAccessCache.wsId === rt.currentWs.id && rt.projectAccessCache.projects) || [];
-  var raw = memberGrantRawMap(m.userId);
-  var list = projects.map(function(p){
+  var state = memberAccessPop;
+  var m = state && memberById(state.userId);
+  if(!state || !m){ closeMemberAccessPop(); return; }
+  var el = state.el;
+  var list = state.projects.map(function(p){
     return '<div class="pop-row"><span class="pname" title="' + esc(p.name) + '">' + esc(p.name) + '</span>' +
-      '<select data-pop-project="' + esc(p.id) + '" aria-label="' + esc((m.displayName || m.username || "") + " · " + p.name) + '">' +
-      memberGrantSelectHTML(m, raw[p.id]) + '</select></div>';
+      '<select data-pop-project="' + esc(p.id) + '" aria-label="' + esc((m.displayName || m.username || "") + " · " + p.name) + '"' +
+      (state.busy ? " disabled" : "") + '>' +
+      memberGrantSelectHTML(m, state.draft[p.id]) + '</select></div>';
   }).join("");
   el.innerHTML = '<div class="pop-head"><b>分配项目 · ' + esc(m.displayName || m.username || m.userId) + '</b>' +
       '<span class="spacer" style="flex:1 1 auto"></span>' +
       '<button class="icon-btn sm" type="button" data-pop-close aria-label="关闭">' + icon("close", 13) + '</button></div>' +
-    '<p class="pop-hint">改动逐项生效；「默认」表示按该成员的口径：可参与成员默认全部可参与，按项目分配的成员默认不可见。</p>' +
+    '<p class="pop-hint">在这里一次调整全部项目，点击「保存」后统一生效；取消不会修改已有权限。</p>' +
     '<div class="pop-list">' + (list || '<div class="foot-note">还没有项目</div>') + '</div>' +
-    '<div class="pop-foot"><span class="tiny" data-pop-stat>' + esc(memberAccessStatText(m)) + '</span>' +
+    '<div class="pop-foot"><span class="tiny" data-pop-stat></span>' +
       '<span class="spacer"></span>' +
-      '<button class="link-btn" type="button" data-pop-reset>恢复默认</button></div>';
-}
-function updateMemberAccessPopStat(){
-  var el = memberAccessPop.el, m = memberById(memberAccessPop.userId);
-  if(!el || !m) return;
-  var stat = el.querySelector("[data-pop-stat]");
-  if(stat) stat.textContent = memberAccessStatText(m);
+      '<button class="link-btn" type="button" data-pop-reset>恢复默认</button>' +
+      '<button class="btn sm" type="button" data-pop-cancel>取消</button>' +
+      '<button class="btn sm primary" type="button" data-pop-save>保存</button></div>';
+  updateMemberAccessPopStat(state);
+  updateMemberAccessPopControls(state);
 }
 function positionMemberAccessPop(){
-  var el = memberAccessPop.el, anchor = memberAccessPop.anchor;
+  var state = memberAccessPop;
+  var el = state && state.el, anchor = state && state.anchor;
   if(!el || !anchor || el.hidden) return;
   var r = anchor.getBoundingClientRect();
-  var width = 340, margin = 8;
+  var width = Math.min(360, (window.innerWidth || document.documentElement.clientWidth || 1440) - 16), margin = 8;
   var vw = window.innerWidth || document.documentElement.clientWidth || 1440;
   var vh = window.innerHeight || document.documentElement.clientHeight || 900;
   var left = Math.min(Math.max(margin, r.left - 120), Math.max(margin, vw - width - margin));
@@ -1137,11 +1165,40 @@ function positionMemberAccessPop(){
 function closeMemberAccessPop(){
   if(!memberAccessPop.userId && !memberAccessPop.el) return;
   if(memberAccessPop.el) memberAccessPop.el.hidden = true;
-  memberAccessPop = { userId:"", el:memberAccessPop.el || null, anchor:null };
+  memberAccessPop = { userId:"", el:memberAccessPop.el || null, anchor:null, wsId:"", projects:[], original:{}, draft:{}, busy:false, error:"" };
+}
+function confirmDiscardMemberAccess(state, onDiscard){
+  if(!state || state.busy || !memberAccessPopDirty(state)){ if(onDiscard) onDiscard(); return; }
+  UI.showConfirm({
+    title:"放弃未保存的改动？",
+    msg:"项目权限尚未保存，放弃后仍保持原来的分配。",
+    okText:"放弃改动",
+    cancelText:"继续编辑",
+    danger:false
+  }).then(function(ok){ if(ok && memberAccessPop === state && onDiscard) onDiscard(); });
+}
+function requestCloseMemberAccessPop(){
+  var state = memberAccessPop;
+  if(!state || !state.userId || state.busy) return;
+  confirmDiscardMemberAccess(state, closeMemberAccessPop);
 }
 function openMemberAccessPop(anchor, userId){
   var m = memberById(userId);
   if(!m || !canManageMemberRows() || (m.role || "member") !== "member") return;
+  if(memberAccessPop.userId){
+    if(memberAccessPop.busy) return;
+    if(memberAccessPop.userId === userId && memberAccessPop.el && !memberAccessPop.el.hidden){
+      memberAccessPop.anchor = anchor;
+      positionMemberAccessPop();
+      return;
+    }
+    var previous = memberAccessPop;
+    confirmDiscardMemberAccess(previous, function(){
+      closeMemberAccessPop();
+      openMemberAccessPop(anchor, userId);
+    });
+    return;
+  }
   if(!rt.projectAccessCache || rt.projectAccessCache.wsId !== rt.currentWs.id){
     var wsId = rt.currentWs.id;
     fetchAccessData(wsId).then(function(){
@@ -1151,83 +1208,91 @@ function openMemberAccessPop(anchor, userId){
   }
   var el = memberAccessPopEl();
   closeMemberAccessPop();
-  memberAccessPop = { userId:userId, el:el, anchor:anchor };
+  var raw = memberGrantRawMap(userId);
+  var projects = (rt.projectAccessCache.projects || []).slice();
+  var original = {}, draft = {};
+  projects.forEach(function(p){
+    original[p.id] = raw[p.id] || "default";
+    draft[p.id] = original[p.id];
+  });
+  memberAccessPop = {
+    userId:userId, el:el, anchor:anchor, wsId:rt.currentWs.id,
+    projects:projects, original:original, draft:draft, busy:false, error:""
+  };
   renderMemberAccessPop();
   el.hidden = false;
   positionMemberAccessPop();
 }
-function refreshMemberAccessCache(userId, projectId, access){
-  var cache = rt.projectAccessCache;
-  if(!cache || cache.wsId !== rt.currentWs.id) return;
-  cache.grants = (cache.grants || []).filter(function(g){
-    return !(g && g.userId === userId && g.projectId === projectId);
+function saveMemberAccessPop(){
+  var state = memberAccessPop;
+  if(!state || !state.userId || state.busy || !memberAccessPopDirty(state)) return;
+  var wsId = state.wsId;
+  var grants = state.projects.map(function(p){
+    return { projectId:p.id, access:state.draft[p.id] === "default" ? "" : state.draft[p.id] };
   });
-  if(access) cache.grants.push({ userId:userId, projectId:projectId, access:access, explicit:true });
-}
-function saveMemberAccessCell(userId, projectId, rawValue, sel){
-  var access = rawValue === "default" ? "" : normalizeAccess(rawValue);
-  if(sel) sel.disabled = true;
-  API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/project-access", {
-    userId: userId, projectId: projectId, access: access
-  }).then(function(){
-    refreshMemberAccessCache(userId, projectId, access);
-    if(sel) sel.disabled = false;
-    renderMemberRows();
-    updateMemberAccessPopStat();
-    toast("已设为「" + (rawValue === "default" ? "默认" : accessLabel(access)) + "」", "fs");
-  }).catch(function(ex){
-    toast(ex.message || "保存失败", "bad");
-    if(sel){
-      var raw = memberGrantRawMap(userId)[projectId];
-      sel.value = raw ? raw : "default";
-      sel.disabled = false;
-    }
-  });
+  state.busy = true;
+  state.error = "";
+  updateMemberAccessPopControls(state);
+  updateMemberAccessPopStat(state);
+  API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/members/" + encodeURIComponent(state.userId) + "/project-access", { grants:grants })
+    .then(function(){ return fetchAccessData(wsId); })
+    .then(function(){
+      if(memberAccessPop === state) closeMemberAccessPop();
+      if(rt.currentWs && rt.currentWs.id === wsId){
+        renderMemberRows();
+        if(settingsTab === "visibility") renderProjectAccess();
+        toast("已一次保存 " + grants.length + " 个项目的权限", "fs");
+      }
+    }).catch(function(ex){
+      if(memberAccessPop !== state) return;
+      state.error = ex.message || "保存失败，请重试";
+      toast(state.error, "bad");
+    }).then(function(){
+      if(memberAccessPop !== state) return;
+      state.busy = false;
+      updateMemberAccessPopControls(state);
+      updateMemberAccessPopStat(state);
+    });
 }
 function onMemberAccessPopChange(e){
+  var state = memberAccessPop;
   var sel = e.target.closest("[data-pop-project]");
-  if(!sel || !memberAccessPop.userId) return;
-  saveMemberAccessCell(memberAccessPop.userId, sel.dataset.popProject, sel.value, sel);
+  if(!state || !sel || state.busy) return;
+  state.draft[sel.dataset.popProject] = sel.value;
+  state.error = "";
+  updateMemberAccessPopControls(state);
+  updateMemberAccessPopStat(state);
 }
 function onMemberAccessPopClick(e){
-  if(e.target.closest("[data-pop-close]")){ closeMemberAccessPop(); return; }
+  var state = memberAccessPop;
+  if(!state || !state.userId) return;
+  if(e.target.closest("[data-pop-close]") || e.target.closest("[data-pop-cancel]")){
+    requestCloseMemberAccessPop();
+    return;
+  }
+  if(e.target.closest("[data-pop-save]")){ saveMemberAccessPop(); return; }
   var reset = e.target.closest("[data-pop-reset]");
-  if(!reset || !memberAccessPop.userId) return;
-  var userId = memberAccessPop.userId, m = memberById(userId);
-  var projects = (rt.projectAccessCache && rt.projectAccessCache.projects) || [];
-  if(!m || !projects.length) return;
-  reset.disabled = true;
-  API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/members/batch-project-access", {
-    userIds: [userId],
-    grants: projects.map(function(p){ return { projectId:p.id, access:"" }; })
-  }).then(function(){
-    /* 恢复默认后统一按成员口径重算缓存，避免残留历史显式行 */
-    return fetchAccessData(rt.currentWs.id);
-  }).then(function(){
-    renderMemberRows();
-    if(memberAccessPop.userId) renderMemberAccessPop();
-    toast("已恢复默认项目权限", "fs");
-  }).catch(function(ex){
-    reset.disabled = false;
-    toast(ex.message || "恢复失败", "bad");
-  });
+  if(!reset || state.busy) return;
+  state.projects.forEach(function(p){ state.draft[p.id] = "default"; });
+  state.error = "";
+  renderMemberAccessPop();
 }
 document.addEventListener("mousedown", function(e){
   if(!memberAccessPop.userId) return;
   var el = memberAccessPop.el;
   if(el && el.contains(e.target)) return;
   if(memberAccessPop.anchor && memberAccessPop.anchor.contains(e.target)) return;
-  closeMemberAccessPop();
+  requestCloseMemberAccessPop();
 });
 document.addEventListener("keydown", function(e){
   if(e.key === "Escape" && memberAccessPop.userId){
     e.stopPropagation();
-    closeMemberAccessPop();
+    requestCloseMemberAccessPop();
   }
 }, true);
 window.addEventListener("resize", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); });
 window.addEventListener("scroll", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); }, true);
-window.addEventListener("ds:settings-tab", function(e){ if(e.detail !== "members") closeMemberAccessPop(); });
+window.addEventListener("ds:settings-tab", function(e){ if(e.detail !== "members") requestCloseMemberAccessPop(); });
 /* ---------- 批量设置：勾选后一次改完，不再逐个开抽屉 ---------- */
 var memberBulkSheet = null;
 function memberBulkLayer(title, sub, content, wide){
@@ -1252,6 +1317,14 @@ function memberBulkLayer(title, sub, content, wide){
   return layer;
 }
 function setMemberBulkBusy(layer, state){
+  if(state){
+    layer.__bulkControls = Array.from(layer.querySelectorAll("button,input,select")).map(function(el){
+      return { el:el, disabled:el.disabled };
+    });
+  }else if(layer.__bulkControls){
+    layer.__bulkControls.forEach(function(item){ item.el.disabled = item.disabled; });
+    layer.__bulkControls = null;
+  }
   var btn = layer.querySelector('[type="submit"]');
   if(btn) btn.disabled = state;
   layer.querySelectorAll("[data-bulk-close]").forEach(function(b){ b.disabled = state; });
@@ -1341,6 +1414,71 @@ function withMemberAccessData(done){
     if(rt.currentWs && rt.currentWs.id === wsId) done();
   }).catch(function(ex){ toast(ex.message || "项目可见范围加载失败", "bad"); });
 }
+var memberBulkProjectState = null;
+function memberBulkProjectDraft(member, raw){
+  return raw === "write" || raw === "test" || raw === "read" || raw === "none" ? raw : "default";
+}
+function memberBulkProjectChangedCount(state){
+  var count = 0;
+  state.members.forEach(function(m){
+    var raw = memberGrantRawMap(m.userId);
+    state.projects.forEach(function(p){
+      if(effectiveGrant(state.draft[m.userId][p.id], m) !== effectiveGrant(raw[p.id], m)) count++;
+    });
+  });
+  return count;
+}
+function memberBulkProjectRows(state){
+  var project = state.projects.find(function(p){ return p.id === state.projectId; });
+  var query = state.query.trim().toLowerCase();
+  var members = state.members.filter(function(m){
+    return !query || [m.displayName, m.username, m.userId].join(" ").toLowerCase().indexOf(query) >= 0;
+  });
+  if(!members.length){
+    return '<div class="rep-empty">没有匹配的成员，请调整搜索条件。</div>';
+  }
+  return '<div class="member-project-list">' + members.map(function(m){
+    return '<label class="member-project-row"><span class="member-project-person">' +
+      '<b title="' + esc(m.displayName || m.username || "") + '">' + esc(m.displayName || m.username || m.userId) + '</b>' +
+      '<small>' + esc(m.username || m.userId) + '</small></span>' +
+      '<select data-bulk-user="' + esc(m.userId) + '" data-bulk-project="' + esc(project.id) +
+        '" aria-label="' + esc((m.displayName || m.username || "") + " · " + project.name) + '">' +
+        memberGrantSelectHTML(m, state.draft[m.userId][project.id]) + '</select></label>';
+  }).join("") + '</div>';
+}
+function renderMemberBulkProjectRows(state){
+  var layer = state.layer;
+  var box = layer && layer.querySelector("[data-bulk-project-rows]");
+  if(box) box.innerHTML = memberBulkProjectRows(state);
+}
+function renderMemberBulkProjectNav(state){
+  var index = state.projects.findIndex(function(p){ return p.id === state.projectId; });
+  var project = state.projects[index];
+  var nav = state.layer.querySelector("[data-bulk-project-nav]");
+  nav.innerHTML = '<button class="icon-btn sm is-prev" type="button" data-bulk-project-step="-1" aria-label="上一个项目"' +
+      (index <= 0 || state.busy ? " disabled" : "") + '>' + icon("chevronRight", 16) + '</button>' +
+    '<label class="member-project-select"><span>当前项目</span><select data-bulk-project-current aria-label="选择要配置的项目">' +
+      state.projects.map(function(p, i){
+        return '<option value="' + esc(p.id) + '"' + (i === index ? " selected" : "") + '>' +
+          (i + 1) + '. ' + esc(p.name) + (p.code ? "（" + esc(p.code) + "）" : "") + '</option>';
+      }).join("") + '</select></label>' +
+    '<button class="icon-btn sm" type="button" data-bulk-project-step="1" aria-label="下一个项目"' +
+      (index >= state.projects.length - 1 || state.busy ? " disabled" : "") + '>' + icon("chevronRight", 16) + '</button>';
+  var heading = state.layer.querySelector("[data-bulk-project-heading]");
+  heading.innerHTML = '<b>' + esc(project.name) + '</b><span>' + (index + 1) + ' / ' + state.projects.length + '</span>';
+}
+function renderMemberBulkProjectSummary(state){
+  var box = state.layer.querySelector("[data-bulk-project-summary]");
+  var count = memberBulkProjectChangedCount(state);
+  box.innerHTML = '<span class="cu-chip ' + (count ? "amber" : "green") + '">' +
+    (count ? count + " 个单元格有改动" : "没有改动") + '</span>' +
+    '<span class="spacer"></span><span>已选 ' + state.members.length + ' 人 · 共 ' + state.projects.length + ' 个项目</span>';
+}
+function renderMemberBulkProjects(state){
+  renderMemberBulkProjectNav(state);
+  renderMemberBulkProjectRows(state);
+  renderMemberBulkProjectSummary(state);
+}
 function openMemberBulkProjects(){
   var members = selectedMembers().filter(function(m){ return (m.role || "member") === "member"; });
   if(!members.length){ toast("所选成员中没有可配置项目的「成员」空间角色", "warn"); return; }
@@ -1349,63 +1487,102 @@ function openMemberBulkProjects(){
     var wsId = rt.currentWs.id;
     var projects = (rt.projectAccessCache && rt.projectAccessCache.projects) || [];
     if(!projects.length){ toast("当前空间还没有项目", "warn"); return; }
-    var rows = members.map(function(m){
+    var state = { wsId:wsId, members:members, projects:projects, projectId:projects[0].id,
+      query:"", draft:{}, busy:false };
+    members.forEach(function(m){
       var raw = memberGrantRawMap(m.userId);
-      return '<tr><td><span class="mname" title="' + esc(m.displayName || m.username || "") + '">' +
-        esc(m.displayName || m.username || m.userId) + '</span></td>' +
-        projects.map(function(p){
-          return '<td><select data-bulk-user="' + esc(m.userId) + '" data-bulk-project="' + esc(p.id) +
-            '" aria-label="' + esc((m.displayName || m.username || "") + " · " + p.name) + '">' +
-            memberGrantSelectHTML(m, raw[p.id]) + '</select></td>';
-        }).join("") + '</tr>';
-    }).join("");
-    var layer = memberBulkLayer("分配项目", "已选 " + members.length + " 人",
-      '<div class="member-bulk-wrap"><table class="member-bulk-tbl"><thead><tr><th style="width:110px">成员</th>' +
-        projects.map(function(p){
-          return '<th>' + esc(p.name) + '<span class="col-quick"><select data-col-quick="' + esc(p.id) +
-            '" aria-label="整列设置 ' + esc(p.name) + '"><option value="">整列</option><option value="default">默认</option>' +
-            ACCESS_OPTIONS.map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join("") +
-            '</select></span></th>';
-        }).join("") + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<p class="hint">「默认」= 可参与成员默认全部可参与，按项目分配的成员默认不可见；保存后一次性写入，同一组成员任一失败整批回滚。</p>', true);
+      state.draft[m.userId] = {};
+      projects.forEach(function(p){ state.draft[m.userId][p.id] = memberBulkProjectDraft(m, raw[p.id]); });
+    });
+    var layer = memberBulkLayer("分配项目", "逐个设置项目，切换时保留当前草稿",
+      '<div class="member-project-config" data-bulk-project-config>' +
+        '<div class="member-project-nav" data-bulk-project-nav></div>' +
+        '<div class="member-project-tools"><div data-bulk-project-heading></div>' +
+          '<label class="member-project-search"><span class="sr-only">搜索成员</span>' +
+            '<input type="search" data-bulk-project-search placeholder="搜索姓名或账号" autocomplete="off"></label></div>' +
+        '<div class="member-project-bulk"><label>整列设置<select data-bulk-project-all aria-label="设置当前项目全部成员的权限">' +
+          '<option value="">选择权限</option><option value="default">默认</option>' +
+          ACCESS_OPTIONS.map(function(o){ return '<option value="' + o.value + '">' + o.label + '</option>'; }).join("") +
+          '</select></label><button class="btn sm" type="button" data-bulk-project-apply>应用到全部 ' + members.length + ' 人</button></div>' +
+        '<div data-bulk-project-rows></div>' +
+        '<div class="member-project-summary" data-bulk-project-summary></div>' +
+        '<p class="hint">「默认」= 可参与成员默认全部可参与，按项目分配的成员默认不可见；保存后一次性写入，同一组成员任一失败整批回滚。</p>' +
+      '</div>', true);
+    state.layer = layer;
+    memberBulkProjectState = state;
+    renderMemberBulkProjects(state);
     var form = layer.querySelector("form"), err = layer.querySelector("[data-bulk-error]");
-    layer.querySelector(".sheet-body").addEventListener("change", function(e){
-      var quick = e.target.closest("[data-col-quick]");
-      if(!quick) return;
-      var pid = quick.dataset.colQuick, value = quick.value;
-      if(!value) return;
-      layer.querySelectorAll('[data-bulk-project="' + pid + '"]').forEach(function(sel){ sel.value = value; });
-      quick.value = "";
+    var body = layer.querySelector(".sheet-body");
+    function render(){ renderMemberBulkProjects(state); err.textContent = ""; }
+    body.addEventListener("change", function(e){
+      if(state.busy) return;
+      var current = e.target.closest("[data-bulk-project-current]");
+      if(current){ state.projectId = current.value; render(); return; }
+      var all = e.target.closest("[data-bulk-project-all]");
+      if(all){ return; }
+      var sel = e.target.closest("[data-bulk-user][data-bulk-project]");
+      if(sel){
+        state.draft[sel.dataset.bulkUser][sel.dataset.bulkProject] = sel.value;
+        renderMemberBulkProjectSummary(state);
+      }
+    });
+    body.addEventListener("input", function(e){
+      if(!e.target.closest("[data-bulk-project-search]")) return;
+      state.query = e.target.value;
+      renderMemberBulkProjectRows(state);
+    });
+    body.addEventListener("click", function(e){
+      if(state.busy) return;
+      var step = e.target.closest("[data-bulk-project-step]");
+      if(step){
+        var index = state.projects.findIndex(function(p){ return p.id === state.projectId; });
+        var next = Math.max(0, Math.min(state.projects.length - 1, index + Number(step.dataset.bulkProjectStep)));
+        state.projectId = state.projects[next].id;
+        render();
+        return;
+      }
+      var apply = e.target.closest("[data-bulk-project-apply]");
+      if(!apply) return;
+      var all = layer.querySelector("[data-bulk-project-all]");
+      if(!all.value){ all.focus(); err.textContent = "请先选择要应用到当前项目的权限。"; return; }
+      members.forEach(function(m){ state.draft[m.userId][state.projectId] = all.value; });
+      all.value = "";
+      render();
     });
     form.addEventListener("submit", function(e){
       e.preventDefault();
       if(!isLiveBulkWs(wsId)){ err.textContent = "空间已切换，请关闭后重新操作。"; return; }
-      /* 后端批量接口一次只接受一组项目取值：按每人的取值签名分组，同组一次事务 */
+      /* 后端批量接口一次只接受一组项目取值：按改动后的取值签名分组，同组一次事务 */
       var groups = Object.create(null), order = [];
       members.forEach(function(m){
-        var grants = [];
+        var raw = memberGrantRawMap(m.userId), grants = [];
         projects.forEach(function(p){
-          var sel = layer.querySelector('[data-bulk-user="' + m.userId + '"][data-bulk-project="' + p.id + '"]');
-          var v = sel ? sel.value : "default";
-          grants.push({ projectId:p.id, access: v === "default" ? "" : v });
+          var value = state.draft[m.userId][p.id];
+          if(effectiveGrant(value, m) !== effectiveGrant(raw[p.id], m)) grants.push({ projectId:p.id, access:value === "default" ? "" : value });
         });
-        var sig = grants.map(function(g){ return g.access || "default"; }).join("|");
+        if(!grants.length) return;
+        var sig = grants.map(function(g){ return g.projectId + ":" + (g.access || "default"); }).join("|");
         if(!groups[sig]){ groups[sig] = { userIds:[], grants:grants }; order.push(sig); }
         groups[sig].userIds.push(m.userId);
       });
+      if(!order.length){ UI.closeModal(layer); toast("所选成员的项目权限没有变化", "fs"); return; }
+      state.busy = true;
       setMemberBulkBusy(layer, true); err.textContent = "";
-      var changed = 0;
+      var changedCount = 0;
       order.reduce(function(chain, sig){
         return chain.then(function(){
           return API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/members/batch-project-access", groups[sig])
-            .then(function(res){ changed += (res && res.changed) || 0; });
+            .then(function(res){ changedCount += (res && res.changed) || 0; });
         });
       }, Promise.resolve()).then(function(){
         UI.closeModal(layer);
         if(!isLiveBulkWs(wsId)) return;
         fetchAccessData(wsId).then(function(){ renderMemberRows(); }, function(){ renderMemberRows(); });
-        toast("已为 " + members.length + " 人提交项目权限" + (changed ? "，共 " + changed + " 人发生变化" : "，均为默认口径"), "fs");
-      }).catch(function(ex){ memberBulkError(layer, ex); });
+        toast("已为 " + members.length + " 人提交项目权限" + (changedCount ? "，共 " + changedCount + " 人发生变化" : "，均为默认口径"), "fs");
+      }).catch(function(ex){
+        state.busy = false;
+        memberBulkError(layer, ex);
+      });
     });
   });
 }
@@ -1816,14 +1993,14 @@ wsMemberList.addEventListener("change", function(e){
     toast(ex.message || "空间角色修改失败", "bad");
   });
 });
-/* ---------- 项目可见范围矩阵 ---------- */
+/* ---------- 项目可见范围摘要与分配抽屉 ---------- */
 var ACCESS_OPTIONS = [
   { value:"write", label:"可参与" },
   { value:"test", label:"可测试" },
   { value:"read", label:"只读" },
   { value:"none", label:"不可见" }
 ];
-/* 矩阵只写显式值；历史 pm/dev/qa 与空值都按「可参与」理解（与后端默认参与口径一致） */
+/* 只写显式值；历史 pm/dev/qa 与空值都按「可参与」理解（与后端默认参与口径一致） */
 function normalizeAccess(value){
   return (value === "read" || value === "none" || value === "write" || value === "test") ? value : "write";
 }
@@ -1848,7 +2025,7 @@ function accessOptions(selected){
 }
 function isPrivilegedRole(role){ return role === "owner" || role === "admin"; }
 function accessKey(userId, projectId){ return userId + "|" + projectId; }
-/* 矩阵数据统一入口：按发起时的空间落缓存，响应回来时空间已切换则不写缓存 */
+/* 权限数据统一入口：按发起时的空间落缓存，响应回来时空间已切换则不写缓存 */
 function fetchAccessData(wsId){
   return API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/project-access").then(function(data){
     var fresh = data || {};
@@ -1888,7 +2065,6 @@ function renderProjectAccess(){
   if(!box || !data) return;
   var members = data.members || [];
   var projects = data.projects || [];
-  var grants = data.grants || [];
   var summary = $("accessSummary");
   if(summary) summary.textContent = members.length + " 位成员 · " + projects.length + " 个项目";
   renderAccessCounts();
@@ -1896,13 +2072,8 @@ function renderProjectAccess(){
     box.innerHTML = UI.emptyState({
       icon:"folder", title:"还没有项目", text:"先在项目中创建项目，再回来配置成员的可见范围。"
     });
-    syncAccessFade();
     return;
   }
-  var grantMap = {};
-  grants.forEach(function(g){
-    if(g && g.userId && g.projectId) grantMap[accessKey(g.userId, g.projectId)] = g.access;
-  });
   var q = (accessQuery || "").trim().toLowerCase();
   var rows = members.filter(function(m){
     if(accessFilter === "except" && !memberHasAccessException(m)) return false;
@@ -1911,40 +2082,40 @@ function renderProjectAccess(){
       return (v || "").toLowerCase().indexOf(q) !== -1;
     });
   });
-  var head = '<thead><tr><th class="access-sticky">成员 / 项目</th>' +
-    projects.map(function(p){ return '<th title="' + esc(p.name) + '">' + esc(p.name) + '</th>'; }).join("") +
-    '</tr></thead>';
   var readTotal = 0, noneTotal = 0, testTotal = 0;
+  members.forEach(function(m){ var info = memberExceptionInfo(m); readTotal += info.read; noneTotal += info.none; testTotal += info.test; });
   var body = rows.length ? rows.map(function(m){
     var role = m.role || "member";
-    var cells;
-    if(isPrivilegedRole(role)){
-      cells = '<td class="access-all" colspan="' + projects.length + '">全部项目</td>';
-    }else if(role === "viewer"){
-      cells = '<td class="access-all" colspan="' + projects.length + '">全部项目（只读）</td>';
-    }else{
-      cells = projects.map(function(p){
-        var value = effectiveGrant(grantMap[accessKey(m.userId, p.id)], m);
-        if(value === "read") readTotal++;
-        else if(value === "none") noneTotal++;
-        else if(value === "test") testTotal++;
-        var cls = value === "read" ? " is-read" : (value === "none" ? " is-none" : (value === "test" ? " is-test" : ""));
-        return '<td><select class="access-cell' + cls + '" data-access-user="' + esc(m.userId) +
-          '" data-access-project="' + esc(p.id) + '" aria-label="' + esc(m.displayName + " · " + p.name) + '">' +
-          accessOptions(value) + '</select></td>';
-      }).join("");
-    }
+    var editable = role === "member";
+    var action = editable
+      ? '<button class="btn sm" type="button" data-access-assign="' + esc(m.userId) + '">分配项目</button>'
+      : '<span class="tiny">自动全部可访问</span>';
     return '<tr data-access-mid="' + esc(m.userId) + '">' +
-      '<td class="access-sticky"><span class="access-who"><span class="access-name">' + esc(m.displayName || m.username || m.userId) + '</span>' +
-        '<span class="tag ' + (role === "owner" ? "tag-primary" : "tag-ghost") + '">' + roleLabel(role) + '</span></span>' +
+      '<td><span class="access-name">' + esc(m.displayName || m.username || m.userId) + '</span>' +
         '<span class="access-sub">@' + esc(m.username || "") + '</span></td>' +
-      cells + '</tr>';
+      '<td><span class="tag ' + (role === "owner" ? "tag-primary" : "tag-ghost") + '">' + roleLabel(role) + '</span></td>' +
+      '<td>' + projectAccessSummaryHTML(m) + '</td>' +
+      '<td class="right">' + action + '</td></tr>';
   }).join("")
-    : '<tr><td class="access-all" colspan="' + (projects.length + 1) + '">没有符合条件的成员。</td></tr>';
+    : '<tr><td colspan="4"><div class="col-empty"><b>没有符合条件的成员</b><p>换个成员名称，或切回全部成员。</p></div></td></tr>';
   var foot = $("accessFootStats");
-  if(foot) foot.textContent = readTotal + " 处只读 · " + testTotal + " 处可测试 · " + noneTotal + " 处不可见 · 修改后立即生效";
-  box.innerHTML = '<table class="manager-tbl access-matrix">' + head + '<tbody>' + body + '</tbody></table>';
-  syncAccessFade();
+  if(foot) foot.textContent = readTotal + " 处只读 · " + testTotal + " 处可测试 · " + noneTotal + " 处不可见";
+  box.innerHTML = '<table class="manager-tbl access-summary"><thead><tr>' +
+    '<th>成员</th><th>空间角色</th><th>项目权限摘要</th><th class="right">操作</th>' +
+    '</tr></thead><tbody>' + body + '</tbody></table>';
+}
+function projectAccessSummaryHTML(m){
+  var role = m.role || "member";
+  if(isPrivilegedRole(role)) return '<span class="tiny">全部项目</span>';
+  if(role === "viewer") return '<span class="tiny">全部项目 · 只读</span>';
+  var info = memberExceptionInfo(m);
+  var chips = [];
+  if(info.write) chips.push('<span class="member-chip c-write">可参与 ' + info.write + '</span>');
+  if(info.test) chips.push('<span class="member-chip c-test">可测试 ' + info.test + '</span>');
+  if(info.read) chips.push('<span class="member-chip c-read">只读 ' + info.read + '</span>');
+  if(info.none) chips.push('<span class="member-chip c-none">不可见 ' + info.none + '</span>');
+  return '<div class="access-summary-chips">' + (chips.length ? chips.join("") : '<span class="tiny">暂无项目</span>') + '</div>' +
+    '<span class="access-summary-note">' + (info.exceptions ? info.exceptions + ' 处与默认口径不同' : '全部符合默认口径') + '</span>';
 }
 function syncAccessFilterButtons(){
   document.querySelectorAll("#set-access [data-access-filter]").forEach(function(b){
@@ -1964,41 +2135,185 @@ $("accessSearch") && $("accessSearch").addEventListener("input", function(){
   accessQuery = $("accessSearch").value || "";
   if(rt.projectAccessCache) renderProjectAccess();
 });
-/* 矩阵宽于面板时右侧渐隐，提示还能横向滚动；滚到底收起 */
-function syncAccessFade(){
-  var shell = document.querySelector(".access-matrix-shell");
-  var box = $("projectAccessWrap");
-  if(!shell || !box) return;
-  shell.classList.toggle("is-more", box.scrollWidth - box.clientWidth - box.scrollLeft > 1);
-}
-$("projectAccessWrap").addEventListener("scroll", syncAccessFade);
-window.addEventListener("resize", syncAccessFade);
-$("projectAccessWrap").addEventListener("change", function(e){
-  var sel = e.target.closest("[data-access-user]");
-  if(!sel) return;
-  var userId = sel.dataset.accessUser;
-  var projectId = sel.dataset.accessProject;
-  var access = normalizeAccess(sel.value);
-  sel.disabled = true;
-  API.put("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/project-access", {
-    userId: userId, projectId: projectId, access: access
-  }).then(function(){
-    if(rt.projectAccessCache){
-      rt.projectAccessCache.grants = rt.projectAccessCache.grants || [];
-      rt.projectAccessCache.grants = rt.projectAccessCache.grants.filter(function(g){
-        return !(g.userId === userId && g.projectId === projectId);
-      });
-      rt.projectAccessCache.grants.push({ userId:userId, projectId:projectId, access:access });
-    }
-    toast("已设为「" + accessLabel(access) + "」", "fs");
-    /* 成员行上的「可见 x/y」同步刷新（复用已更新的矩阵缓存） */
-    loadWsMemberList();
-  }).catch(function(ex){
-    toast(ex.message || "保存失败", "bad");
-    loadProjectAccess();
-  }).then(function(){
-    sel.disabled = false;
+var accessDrawerState = null;
+function updateProjectAccessCache(wsId, cache, userId, changes){
+  if(!rt.currentWs || rt.currentWs.id !== wsId || rt.projectAccessCache !== cache) return;
+  cache.grants = cache.grants || [];
+  Object.keys(changes).forEach(function(projectId){
+    cache.grants = cache.grants.filter(function(g){
+      return !(g.userId === userId && g.projectId === projectId);
+    });
+    cache.grants.push({ userId:userId, projectId:projectId, access:changes[projectId] });
   });
+}
+function openProjectAccessDrawer(userId){
+  var data = rt.projectAccessCache;
+  var member = data && (data.members || []).find(function(m){ return m.userId === userId; });
+  if(!data || !member || (member.role || "member") !== "member") return;
+  if(accessDrawerState) UI.closeModal(accessDrawerState.layer);
+  var layer = document.createElement("div");
+  layer.className = "modal-layer side access-assign-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  var titleId = "accessAssignTitle" + Date.now();
+  layer.setAttribute("aria-labelledby", titleId);
+  layer.innerHTML = '<div class="sheet access-assign-sheet">' +
+    '<div class="sheet-head"><div><h2 id="' + titleId + '">分配项目</h2>' +
+      '<div class="desc">' + esc(member.displayName || member.username || userId) + ' · ' + esc(member.username || "") + '</div></div>' +
+      '<button class="icon-btn" type="button" data-access-close aria-label="关闭">×</button></div>' +
+    '<div class="access-assign-tools">' +
+      '<label class="tf-search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>' +
+        '<input type="search" data-access-project-search placeholder="搜索项目名称或编号" aria-label="搜索项目" autocomplete="off" /></label>' +
+      '<div class="access-assign-filters"><div class="seg mini" role="group" aria-label="项目范围">' +
+        '<button type="button" data-access-project-filter="all" aria-pressed="true">全部 <span data-access-project-all></span></button>' +
+        '<button type="button" data-access-project-filter="except" aria-pressed="false">只看例外 <span data-access-project-except></span></button>' +
+      '</div><button class="btn link sm" type="button" data-access-reset>恢复默认</button></div>' +
+    '</div>' +
+    '<div class="sheet-body access-assign-body"><div class="access-assign-list"></div></div>' +
+    '<div class="sheet-foot"><span class="access-save-state" data-access-save-state role="status">所有改动已保存</span>' +
+      '<span class="spacer"></span><button class="btn primary" type="button" data-access-close>完成</button></div></div>';
+  document.body.appendChild(layer);
+  var state = { layer:layer, wsId:data.wsId || (rt.currentWs && rt.currentWs.id), cache:data,
+    userId:userId, member:member, query:"", filter:"all", busy:false, closed:false };
+  accessDrawerState = state;
+  layer.__uiOnClose = function(){ state.closed = true; if(accessDrawerState === state) accessDrawerState = null; };
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-access-close]")){ UI.closeModal(layer); return; }
+    var filterBtn = e.target.closest("[data-access-project-filter]");
+    if(filterBtn){ state.filter = filterBtn.dataset.accessProjectFilter; renderProjectAccessDrawer(); return; }
+    if(e.target.closest("[data-access-reset]")) resetProjectAccessDefaults();
+  });
+  layer.addEventListener("input", function(e){
+    if(!e.target.matches("[data-access-project-search]")) return;
+    state.query = e.target.value || "";
+    renderProjectAccessDrawer();
+  });
+  layer.addEventListener("change", function(e){
+    var sel = e.target.closest("[data-access-user][data-access-project]");
+    if(sel) saveProjectAccessCell(state, sel.dataset.accessProject, normalizeAccess(sel.value));
+  });
+  UI.openModal(layer);
+  renderProjectAccessDrawer();
+  var search = layer.querySelector("[data-access-project-search]");
+  if(search) search.focus();
+}
+function projectAccessDrawerRows(state){
+  var data = state.cache;
+  var raw = {};
+  (data.grants || []).forEach(function(g){
+    if(g.userId === state.userId && g.projectId) raw[g.projectId] = g.access;
+  });
+  return (data.projects || []).map(function(p){
+    var value = effectiveGrant(raw[p.id], state.member);
+    return { project:p, value:value, exception:value !== defaultGrantFor(state.member) };
+  });
+}
+function setAccessDrawerBusy(state, busy){
+  state.busy = busy;
+  state.layer.querySelectorAll("select, [data-access-reset], [data-access-close]").forEach(function(el){ el.disabled = busy; });
+}
+function setAccessSaveState(state, text, kind){
+  var el = state.layer.querySelector("[data-access-save-state]");
+  if(el){ el.textContent = text; el.setAttribute("data-kind", kind || "saved"); }
+}
+function renderProjectAccessDrawer(){
+  var state = accessDrawerState;
+  if(!state || state.closed) return;
+  var rows = projectAccessDrawerRows(state);
+  var exceptCount = rows.filter(function(r){ return r.exception; }).length;
+  var q = state.query.trim().toLowerCase();
+  var visible = rows.filter(function(r){
+    if(state.filter === "except" && !r.exception) return false;
+    if(!q) return true;
+    return [r.project.name, r.project.code, r.project.key, r.project.id].some(function(v){
+      return (v || "").toLowerCase().indexOf(q) !== -1;
+    });
+  });
+  state.layer.querySelectorAll("[data-access-project-filter]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.dataset.accessProjectFilter === state.filter ? "true" : "false");
+  });
+  var allCount = state.layer.querySelector("[data-access-project-all]");
+  var exceptEl = state.layer.querySelector("[data-access-project-except]");
+  if(allCount) allCount.textContent = rows.length;
+  if(exceptEl) exceptEl.textContent = exceptCount;
+  var desc = state.layer.querySelector(".desc");
+  if(desc) desc.textContent = (state.member.displayName || state.member.username || state.userId) + " · " +
+    rows.length + " 个项目，" + exceptCount + " 处例外";
+  var list = state.layer.querySelector(".access-assign-list");
+  if(!list) return;
+  list.innerHTML = visible.length ? visible.map(function(row){
+    var p = row.project;
+    return '<div class="access-assign-row"><div class="access-project-name"><b title="' + esc(p.name) + '">' + esc(p.name) + '</b>' +
+      '<span>' + esc(p.code || p.key || p.id) + (row.exception ? " · 例外" : "") + '</span></div>' +
+      '<select class="access-select is-' + esc(row.value) + '" data-access-user="' + esc(state.userId) + '" data-access-project="' + esc(p.id) +
+      '" aria-label="' + esc((state.member.displayName || state.userId) + " · " + p.name) + '">' + accessOptions(row.value) + '</select></div>';
+  }).join("") : UI.emptyState({ compact:true, icon:"search", title:"没有符合条件的项目", text:"换个项目名称，或切回全部项目。" });
+}
+function saveProjectAccessCell(state, projectId, access){
+  if(!state || state.closed || state.busy) return;
+  var wsId = state.wsId;
+  var project = (state.cache.projects || []).find(function(p){ return p.id === projectId; });
+  var changes = {}; changes[projectId] = access;
+  setAccessDrawerBusy(state, true);
+  setAccessSaveState(state, "正在保存…", "saving");
+  return API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/project-access", {
+    userId:state.userId, projectId:projectId, access:access
+  }).then(function(){
+    updateProjectAccessCache(wsId, state.cache, state.userId, changes);
+    if(state.closed || accessDrawerState !== state) return;
+    setAccessSaveState(state, "所有改动已保存", "saved");
+    renderProjectAccessDrawer();
+    renderProjectAccess();
+    loadWsMemberList();
+    toast("已保存「" + (project ? project.name : "项目") + "」：" + accessLabel(access), "fs");
+  }).catch(function(ex){
+    if(state.closed || accessDrawerState !== state) return;
+    setAccessSaveState(state, ex.message || "保存失败，请重试", "error");
+    toast(ex.message || "保存失败", "bad");
+    renderProjectAccessDrawer();
+  }).then(function(){
+    if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+  });
+}
+function resetProjectAccessDefaults(){
+  var state = accessDrawerState;
+  if(!state || state.closed || state.busy) return;
+  var wsId = state.wsId;
+  var changes = {};
+  var grants = [];
+  projectAccessDrawerRows(state).forEach(function(row){
+    if(row.value !== defaultGrantFor(state.member)){
+      changes[row.project.id] = defaultGrantFor(state.member);
+      grants.push({ projectId:row.project.id, access:defaultGrantFor(state.member) });
+    }
+  });
+  if(!grants.length){ setAccessSaveState(state, "当前已符合默认口径", "saved"); return; }
+  setAccessDrawerBusy(state, true);
+  setAccessSaveState(state, "正在恢复默认…", "saving");
+  return API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/members/batch-project-access", {
+    userIds:[state.userId], grants:grants
+  }).then(function(){
+    updateProjectAccessCache(wsId, state.cache, state.userId, changes);
+    if(state.closed || accessDrawerState !== state) return;
+    setAccessSaveState(state, "已恢复默认口径", "saved");
+    renderProjectAccessDrawer();
+    renderProjectAccess();
+    loadWsMemberList();
+    toast("已恢复为默认项目权限", "fs");
+  }).catch(function(ex){
+    if(state.closed || accessDrawerState !== state) return;
+    setAccessSaveState(state, ex.message || "恢复失败，请重试", "error");
+    toast(ex.message || "恢复失败", "bad");
+    renderProjectAccessDrawer();
+  }).then(function(){
+    if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+  });
+}
+$("set-access") && $("set-access").addEventListener("click", function(e){
+  var b = e.target.closest("[data-access-filter]");
+  if(b) setAccessFilter(b.dataset.accessFilter);
+  var assign = e.target.closest("[data-access-assign]");
+  if(assign) openProjectAccessDrawer(assign.dataset.accessAssign);
 });
 /* ---------- 档位能力矩阵（可参与 / 可测试各能做什么） ---------- */
 var accessCapData = null;
@@ -2204,6 +2519,13 @@ function openInviteCreate(){
   var session = startGrantSession("invite", null, $("dlgInviteCreateOk"));
   var list = $("inviteGrantList");
   var summary = $("inviteGrantSummary");
+  var targetInput = $("inviteTargetEmail");
+  if(targetInput){
+    targetInput.value = "";
+    targetInput.removeAttribute("aria-invalid");
+    targetInput.closest(".field").classList.remove("invalid");
+  }
+  if($("inviteTypeHint")) $("inviteTypeHint").textContent = "链接 7 天有效，可多人使用，也可随时撤销";
   list.innerHTML = UI.skeletonRows(2);
   summary.textContent = "加载项目中…";
   UI.openModal(dlg);
@@ -2219,6 +2541,7 @@ function openInviteCreate(){
 function grantCountText(c){
   var parts = [];
   if(c.write) parts.push("可参与 " + c.write + " 个");
+  if(c.test) parts.push("可测试 " + c.test + " 个");
   if(c.read) parts.push("只读 " + c.read + " 个");
   return parts.join("、") + "项目";
 }
@@ -2227,20 +2550,34 @@ function submitInvite(){
   var btn = $("dlgInviteCreateOk");
   if(!btn || btn.disabled || !session || session.kind !== "invite" || !session.ready || session.busy) return;
   if(!isLiveSession(session)) return;
+  var targetInput = $("inviteTargetEmail");
+  var targetEmail = targetInput ? targetInput.value.trim() : "";
+  if(targetEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)){
+    if(targetInput){
+      targetInput.setAttribute("aria-invalid", "true");
+      targetInput.closest(".field").classList.add("invalid");
+      targetInput.focus();
+    }
+    return;
+  }
   session.busy = true;
   btn.disabled = true;
   var grants = session.projects.filter(function(p){
-    return session.draft[p.id] === "write" || session.draft[p.id] === "read";
+    return session.draft[p.id] === "write" || session.draft[p.id] === "test" || session.draft[p.id] === "read";
   }).map(function(p){
     return { projectId: p.id, access: session.draft[p.id] };
   });
   var counts = countGrants(session);
-  API.post("/api/workspaces/" + encodeURIComponent(session.wsId) + "/invites", { grants: grants })
+  var payload = { grants: grants };
+  if(targetEmail) payload.targetEmail = targetEmail;
+  API.post("/api/workspaces/" + encodeURIComponent(session.wsId) + "/invites", payload)
     .then(function(res){
       if(isLiveSession(session)) UI.closeModal($("dlgInviteCreate"));
-      copyToClipboard(inviteLink(res.id), grants.length
-        ? ("邀请链接已复制（加入后" + grantCountText(counts) + "；对方需先有账号）")
-        : "邀请链接已复制（加入后暂无项目权限，需在成员列表再分配）");
+      var usage = res && res.targeted
+        ? ("仅限 " + targetEmail + " 使用，无账号可凭链接自助注册")
+        : "通用链接可多人使用，对方需先有账号";
+      copyToClipboard(inviteLink(res.id), "邀请链接已复制（" + usage + "；" +
+        (grants.length ? ("加入后" + grantCountText(counts)) : "加入后暂无项目权限，需在成员列表再分配") + "）");
       if(rt.currentWs && rt.currentWs.id === session.wsId) loadInvites();
     }).catch(function(ex){
       toast(ex.message || "生成失败", "bad");
@@ -2256,6 +2593,13 @@ function submitInvite(){
       if($(id)) $(id).addEventListener("click", function(){ UI.closeModal(inviteDlg); });
     });
     if($("dlgInviteCreateOk")) $("dlgInviteCreateOk").addEventListener("click", submitInvite);
+    if($("inviteTargetEmail")) $("inviteTargetEmail").addEventListener("input", function(){
+      this.removeAttribute("aria-invalid");
+      this.closest(".field").classList.remove("invalid");
+      $("inviteTypeHint").textContent = this.value.trim()
+        ? "定向邀请 7 天有效，仅该邮箱可使用一次，可随时撤销"
+        : "链接 7 天有效，可多人使用，也可随时撤销";
+    });
     if($("inviteGrantList")) $("inviteGrantList").addEventListener("click", function(e){
       onGrantClick(e, $("inviteGrantSummary"));
     });
@@ -2283,11 +2627,16 @@ function renderInvites(){
     return;
   }
   listEl.innerHTML = rt.inviteCache.map(function(v){
-    var w = v.writeGrantCount || 0, r = v.readGrantCount || 0;
-    var grantText = (w || r) ? ("加入后" + grantCountText({ write: w, read: r })) : "加入后暂无项目";
+    var w = v.writeGrantCount || 0, t = v.testGrantCount || 0, r = v.readGrantCount || 0;
+    var grantText = (w || t || r) ? ("加入后" + grantCountText({ write:w, test:t, read:r })) : "加入后暂无项目";
+    var status = v.status || (v.acceptedAt ? "joined" : "pending");
+    var statusText = { pending:"待加入", joined:"已加入", expired:"已过期" }[status] || "待加入";
+    var targetText = v.targetEmail ? ("定向 · " + v.targetEmail) : "通用邀请";
     return '<div class="invite-row" data-invite-id="' + esc(v.id) + '">' +
+      '<span class="invite-status ' + esc(status) + '">' + statusText + '</span>' +
       '<code title="' + esc(inviteLink(v.id)) + '">' + esc(inviteLink(v.id)) + '</code>' +
-      '<span class="foot-note">有效期至 ' + esc(fmtShortMD(new Date(v.expiresAt))) + ' · 已加入 ' + (v.usedCount || 0) + ' 人' +
+      '<span class="foot-note">' + esc(targetText) + ' · 有效期至 ' + esc(fmtShortMD(new Date(v.expiresAt))) +
+        (v.targetEmail ? (status === "joined" ? " · 已接受" : " · 仅限该邮箱使用一次") : " · 已加入 " + (v.usedCount || 0) + " 人") +
         ' · ' + esc(grantText) + '</span>' +
       '<span class="row row-gap" style="gap:6px">' +
         '<button class="icon-btn sm" type="button" data-invite-copy title="复制链接" aria-label="复制链接">' + icon("copy", 14) + '</button>' +
@@ -3923,6 +4272,142 @@ if($("auditQ")) $("auditQ").addEventListener("keydown", function(e){
 if($("auditAction")) $("auditAction").addEventListener("change", function(){ loadAudit(1); });
 if($("auditResult")) $("auditResult").addEventListener("change", function(){ loadAudit(1); });
 
+/* ---------- 操作流水（全站，平台管理员） ---------- */
+var opState = { page:1, size:50, total:0, pages:1, loading:false, spaces:null, spacesPromise:null };
+var opSeq = 0;
+function opParams(){
+  return {
+    q: ($("opQ") && $("opQ").value.trim()) || "",
+    source: ($("opSource") && $("opSource").value) || "",
+    workspace: ($("opWorkspace") && $("opWorkspace").value) || "",
+    from: ($("opFrom") && $("opFrom").value) || "",
+    to: ($("opTo") && $("opTo").value) || ""
+  };
+}
+function loadOpSpaces(){
+  if(opState.spaces || opState.spacesPromise) return;
+  opState.spacesPromise = API.getGlobal("/api/admin/operations/spaces").then(function(list){
+    opState.spaces = list || [];
+    var sel = $("opWorkspace");
+    if(sel){
+      var cur = sel.value;
+      sel.innerHTML = '<option value="">全部空间</option>' + opState.spaces.map(function(s){
+        return '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>';
+      }).join("");
+      if(cur) sel.value = cur;
+    }
+  }).catch(function(){
+    opState.spacesPromise = null;
+  });
+}
+function opEntityText(o){
+  var title = String(o.entityTitle || "").trim();
+  if(!title) return o.entityId || "";
+  return o.entityNo ? (title + "（" + o.entityNo + "）") : title;
+}
+function loadOperations(page){
+  if(!$("opBody")) return;
+  /* 加载中允许再次发起（改筛选/翻页）：序号守卫只渲染最新一次，
+     旧写法直接 return 会把用户的新条件静默丢掉 */
+  var seq = ++opSeq;
+  opState.loading = true;
+  opState.page = page || 1;
+  var p = opParams();
+  p.page = opState.page;
+  p.size = opState.size;
+  $("opBody").innerHTML = '<tr><td colspan="7" class="audit-empty">加载中…</td></tr>';
+  loadOpSpaces();
+  API.getGlobal("/api/admin/operations", p).then(function(data){
+    if(seq !== opSeq) return;
+    opState.loading = false;
+    renderOperations(data || {});
+  }).catch(function(ex){
+    if(seq !== opSeq) return;
+    opState.loading = false;
+    $("opBody").innerHTML = '<tr><td colspan="7" class="audit-empty">加载失败：' +
+      esc(ex.message || "网络异常") + '</td></tr>';
+  });
+}
+function renderOperations(data){
+  var list = data.items || [];
+  opState.total = data.total || 0;
+  opState.page = data.page || 1;
+  opState.size = data.size || 50;
+  opState.pages = Math.max(1, Math.ceil(opState.total / opState.size));
+  if($("opCount")) $("opCount").textContent = "共 " + opState.total + " 条 · 全站";
+  if(!list.length){
+    $("opBody").innerHTML = '<tr><td colspan="7" class="audit-empty">当前条件下没有操作记录</td></tr>';
+  }else{
+    $("opBody").innerHTML = list.map(function(o){
+      var target = opEntityText(o) || "—";
+      var sub = o.projectName || "";
+      return '<tr>' +
+        '<td class="audit-time">' + esc(fmtAuditTs(o.at)) + '</td>' +
+        '<td class="audit-target">' + esc(o.workspaceName || "平台") + '</td>' +
+        '<td class="audit-actor">' + esc(o.actorName || "系统") + '</td>' +
+        '<td><span class="tag ' + (o.source === "security" ? "tag-danger" : "tag-ghost") + '">' +
+          esc(o.categoryLabel || o.category || "—") + '</span></td>' +
+        '<td><span class="tag tag-ghost">' + esc(o.actionLabel || o.action || "—") + '</span>' +
+          (o.result === "fail" ? ' <span class="tag tag-danger">失败</span>' : '') + '</td>' +
+        '<td class="audit-target" title="' + esc(target) + '">' + esc(target) +
+          (sub ? '<span class="audit-kind">' + esc(sub) + '</span>' : '') + '</td>' +
+        '<td class="audit-detail" title="' + esc(o.detail || "") + '">' + esc(o.detail || "—") + '</td>' +
+      '</tr>';
+    }).join("");
+  }
+  if($("opPage")){
+    $("opPage").textContent = opState.total
+      ? ("第 " + opState.page + " / " + opState.pages + " 页 · 未选开始日期时默认近 " + (data.defaultDays || 30) + " 天")
+      : "";
+  }
+  if($("opPrev")) $("opPrev").disabled = opState.page <= 1;
+  if($("opNext")) $("opNext").disabled = !data.hasMore;
+}
+function resetOpFilters(){
+  ["opQ","opFrom","opTo"].forEach(function(id){ if($(id)) $(id).value = ""; });
+  if($("opSource")) $("opSource").value = "";
+  if($("opWorkspace")) $("opWorkspace").value = "";
+  loadOperations(1);
+}
+function exportOperationsCsv(){
+  var p = opParams(), parts = [];
+  for(var k in p){
+    if(Object.prototype.hasOwnProperty.call(p, k) && p[k]) parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(p[k]));
+  }
+  var url = API.url("/api/admin/operations.csv" + (parts.length ? "?" + parts.join("&") : ""));
+  fetch(url, { credentials:"same-origin" }).then(function(res){
+    if(res.status === 401){ window.location.href = API.loginUrl; throw new Error("未登录"); }
+    if(!res.ok) throw new Error("请求失败（HTTP " + res.status + "）");
+    return res.blob();
+  }).then(function(blob){
+    var u = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = u;
+    a.download = "operations-" + rt.TODAY_ISO + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(u); }, 1500);
+    toast("已导出操作流水 CSV", "fs");
+  }).catch(function(ex){
+    toast("导出失败：" + (ex.message || "网络异常"), "bad");
+  });
+}
+if($("btnOpApply")) $("btnOpApply").addEventListener("click", function(){ loadOperations(1); });
+if($("btnOpReset")) $("btnOpReset").addEventListener("click", resetOpFilters);
+if($("btnOpCsv")) $("btnOpCsv").addEventListener("click", exportOperationsCsv);
+if($("opPrev")) $("opPrev").addEventListener("click", function(){
+  if(opState.page > 1) loadOperations(opState.page - 1);
+});
+if($("opNext")) $("opNext").addEventListener("click", function(){
+  if(opState.page < opState.pages) loadOperations(opState.page + 1);
+});
+if($("opQ")) $("opQ").addEventListener("keydown", function(e){
+  if(e.key === "Enter"){ e.preventDefault(); loadOperations(1); }
+});
+if($("opSource")) $("opSource").addEventListener("change", function(){ loadOperations(1); });
+if($("opWorkspace")) $("opWorkspace").addEventListener("change", function(){ loadOperations(1); });
+
 $("btnWsSave").addEventListener("click", function(){
   if(!rt.currentWs) return;
   var body = {
@@ -4303,7 +4788,7 @@ btnReset.addEventListener("click", function(){
       triggerDownload(BACKUP_NAME, JSON.stringify(data, null, 2), "application/json");
       return API.post("/api/import", {v:14, tasks:[], reqs:[], comments:[], deps:[], baseline:[], reqDocs:[], versions:[], demands:[], testCases:[], testCaseRuns:[], docComments:[], demandComments:[]});
     }).then(function(){
-      state.q = ""; state.owners = []; state.pris = []; state.cats = []; state.reqs = [];
+      state.q = ""; state.owners = []; state.pris = []; state.cats = []; state.reqs = []; state.reqSets = []; state.reqAll = false;
       state.tags = []; state.types = []; state.columns = []; state.completion = ""; state.due = null; state.focus = false; state.blocked = false;
       searchInput.value = "";
       searchWrap.classList.remove("has");
@@ -4782,6 +5267,26 @@ function findTeamAiPreset(id){
   for(var i = 0; i < list.length; i++){ if(list[i].id === id) return list[i]; }
   return null;
 }
+function teamAiSecondsOf(ms){ return ms == null ? "" : String(Math.round(ms / 1000)); }
+function teamAiTimeoutHint(id, effectiveMs, defaultMs){
+  var el = $(id);
+  if(!el) return;
+  var def = Math.round((defaultMs || 0) / 1000);
+  el.textContent = effectiveMs === defaultMs
+    ? "默认 " + def + " 秒"
+    : "默认 " + def + " 秒，当前已单独调整";
+}
+/* 秒与毫秒换算 + 范围校验；空输入表示沿用已保存值（没有则用默认值） */
+function teamAiTimeoutValue(id, minSec, maxSec, label){
+  var el = $(id);
+  var raw = el ? String(el.value || "").trim() : "";
+  if(!raw) return null;
+  var n = Number(raw);
+  if(!isFinite(n) || Math.floor(n) !== n || n < minSec || n > maxSec){
+    throw new Error(label + "需为 " + minSec + "–" + maxSec + " 之间的整数秒");
+  }
+  return n * 1000;
+}
 function renderTeamAiSettings(d){
   if(!$("teamAiProvider")) return;
   teamAiCfg = d;
@@ -4796,6 +5301,12 @@ function renderTeamAiSettings(d){
   $("teamAiBase").value = d.baseUrl || "";
   $("teamAiEnabled").checked = !!d.enabled;
   $("teamAiAllowPersonal").checked = d.allowPersonal !== false;
+  $("teamAiConnectTimeout").value = teamAiSecondsOf(d.connectTimeoutMs);
+  $("teamAiReadTimeout").value = teamAiSecondsOf(d.readTimeoutMs);
+  $("teamAiStreamTimeout").value = teamAiSecondsOf(d.streamTimeoutMs);
+  teamAiTimeoutHint("teamAiConnectTimeoutHint", d.connectTimeoutMs, d.defaultConnectTimeoutMs);
+  teamAiTimeoutHint("teamAiReadTimeoutHint", d.readTimeoutMs, d.defaultReadTimeoutMs);
+  teamAiTimeoutHint("teamAiStreamTimeoutHint", d.streamTimeoutMs, d.defaultStreamTimeoutMs);
   $("teamAiKey").value = "";
   $("teamAiKey").placeholder = d.hasKey
     ? "已保存 " + (d.apiKeyMasked || "****") + "（留空表示不修改）"
@@ -4829,6 +5340,16 @@ function loadTeamAiSettings(){
   });
 }
 function teamAiSettingsBody(clearKey){
+  var connect = teamAiTimeoutValue("teamAiConnectTimeout", 1, 60, "连接超时");
+  var read = teamAiTimeoutValue("teamAiReadTimeout", 5, 600, "回答超时");
+  var stream = teamAiTimeoutValue("teamAiStreamTimeout", 10, 900, "流式回答超时");
+  var savedRead = teamAiCfg && teamAiCfg.readTimeoutMs;
+  var savedStream = teamAiCfg && teamAiCfg.streamTimeoutMs;
+  var effRead = read == null ? (savedRead || 90000) : read;
+  var effStream = stream == null ? (savedStream || 200000) : stream;
+  if(effStream < effRead){
+    throw new Error("流式回答超时不能小于回答超时");
+  }
   return {
     provider: $("teamAiProvider").value,
     baseUrl: $("teamAiBase").value.trim(),
@@ -4836,7 +5357,10 @@ function teamAiSettingsBody(clearKey){
     apiKey: $("teamAiKey").value,
     clearKey: !!clearKey,
     enabled: $("teamAiEnabled").checked,
-    allowPersonal: $("teamAiAllowPersonal").checked
+    allowPersonal: $("teamAiAllowPersonal").checked,
+    connectTimeoutMs: connect,
+    readTimeoutMs: read,
+    streamTimeoutMs: stream
   };
 }
 function saveTeamAiSettings(clearKey){
@@ -4845,11 +5369,11 @@ function saveTeamAiSettings(clearKey){
     return d;
   });
 }
-/* 影响全员的变更先确认：关团队 AI、关个人 Key、换服务商 / 地址 / 模型 */
-function teamAiSaveImpact(){
+/* 影响全员的变更先确认：关团队 AI、关个人 Key、换服务商 / 地址 / 模型、改超时 */
+function teamAiSaveImpact(body){
   var c = teamAiCfg;
   if(!c) return "";
-  var body = teamAiSettingsBody(false);
+  body = body || teamAiSettingsBody(false);
   var wasEnabled = !!c.enabled;
   var wasAllow = c.allowPersonal !== false;
   if(wasEnabled && !body.enabled){
@@ -4863,6 +5387,12 @@ function teamAiSaveImpact(){
   if(c.provider && body.enabled && (body.provider !== (c.provider || "")
       || body.baseUrl !== (c.baseUrl || "") || body.model !== (c.model || ""))){
     return "更换服务商 / 接口地址 / 模型会立即影响全员的下一次 AI 调用。确定保存？";
+  }
+  var timeoutChanged = ["connectTimeoutMs", "readTimeoutMs", "streamTimeoutMs"].some(function(k){
+    return body[k] != null && body[k] !== c[k];
+  });
+  if(timeoutChanged){
+    return "超时设置会立即影响全员后续的 AI 调用：调得太小会把正常的长回答判成失败，调得太大则失败要等更久才提示。确定保存？";
   }
   return "";
 }
@@ -4878,7 +5408,9 @@ if($("teamAiProvider")){
   });
 }
 if($("teamAiSave")) $("teamAiSave").addEventListener("click", function(){
-  var impact = teamAiSaveImpact();
+  var body;
+  try { body = teamAiSettingsBody(false); } catch(ex){ toast(ex.message, "bad"); return; }
+  var impact = teamAiSaveImpact(body);
   if(impact && !window.confirm(impact)) return;
   var btn = this;
   btn.disabled = true;
@@ -4892,10 +5424,12 @@ if($("teamAiSave")) $("teamAiSave").addEventListener("click", function(){
   });
 });
 if($("teamAiTest")) $("teamAiTest").addEventListener("click", function(){
+  var body;
+  try { body = teamAiSettingsBody(false); } catch(ex){ toast(ex.message, "bad"); return; }
   var btn = this;
   btn.disabled = true;
   if($("teamAiResult")){ $("teamAiResult").hidden = false; $("teamAiResult").textContent = "正在测试连接…"; }
-  API.post("/api/admin/ai-settings/test", teamAiSettingsBody(false)).then(function(r){
+  API.post("/api/admin/ai-settings/test", body).then(function(r){
     btn.disabled = false;
     if($("teamAiResult")){
       $("teamAiResult").textContent = "连通正常：模型 " + (r.model || "—")
@@ -4915,6 +5449,100 @@ if($("teamAiClearKey")) $("teamAiClearKey").addEventListener("click", function()
     toast("已清除团队 API Key", "fs");
     if($("teamAiResult")){ $("teamAiResult").hidden = false; $("teamAiResult").textContent = "已清除，可以填入新的 Key"; }
   }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
+});
+
+/* ===== 运行与限制（平台管理员） ===== */
+/* 超时按毫秒存取、按整秒展示；其余字段原样提交。范围与后端枚举保持一致。 */
+var RT_FIELDS = [
+  { id:"rtNotifyConnect", key:"notifyConnectTimeoutMs", label:"推送连接超时", min:1, max:60, unit:"s", unitLabel:"秒" },
+  { id:"rtNotifyRead", key:"notifyReadTimeoutMs", label:"推送读取超时", min:1, max:600, unit:"s", unitLabel:"秒" },
+  { id:"rtWecomConnect", key:"wecomConnectTimeoutMs", label:"企微连接超时", min:1, max:60, unit:"s", unitLabel:"秒" },
+  { id:"rtWecomRead", key:"wecomReadTimeoutMs", label:"企微读取超时", min:1, max:600, unit:"s", unitLabel:"秒" },
+  { id:"rtGitConnect", key:"gitConnectTimeoutMs", label:"Git 连接超时", min:1, max:60, unit:"s", unitLabel:"秒" },
+  { id:"rtGitRead", key:"gitReadTimeoutMs", label:"Git 读取超时", min:1, max:600, unit:"s", unitLabel:"秒" },
+  { id:"rtShareDays", key:"shareDefaultDays", label:"分享链接默认有效期", min:1, max:365, unit:"n", unitLabel:"天" },
+  { id:"rtTokenDays", key:"apiTokenDays", label:"API 令牌默认有效期", min:1, max:3650, unit:"n", unitLabel:"天" },
+  { id:"rtRateRead", key:"apiRateReadPerMinute", label:"API 只读限流", min:1, max:10000, unit:"n", unitLabel:"次/分钟" },
+  { id:"rtRateWrite", key:"apiRateWritePerMinute", label:"API 写入限流", min:1, max:10000, unit:"n", unitLabel:"次/分钟" },
+  { id:"rtTrashDays", key:"trashRetainDays", label:"回收站保留", min:1, max:365, unit:"n", unitLabel:"天" },
+  { id:"rtNoticeDays", key:"notificationRetainDays", label:"站内通知保留", min:1, max:365, unit:"n", unitLabel:"天" },
+  { id:"rtAuditDays", key:"auditRetainDays", label:"审计日志保留", min:7, max:3650, unit:"n", unitLabel:"天" },
+  { id:"rtWecomMsgDays", key:"wecomMsgRetainDays", label:"企微消息保留", min:1, max:365, unit:"n", unitLabel:"天" },
+  { id:"rtAssistantDays", key:"assistantRetentionDays", label:"助手运行轨迹保留", min:7, max:3650, unit:"n", unitLabel:"天" }
+];
+var runtimeCfg = null;
+function rtDisplayValue(field, raw){
+  return field.unit === "s" ? Math.round((raw || 0) / 1000) : raw;
+}
+function rtHintText(field, effective, def){
+  var val = rtDisplayValue(field, effective);
+  var base = rtDisplayValue(field, def);
+  return effective === def
+    ? "默认 " + base + " " + field.unitLabel
+    : "默认 " + base + " " + field.unitLabel + "，当前已单独调整（" + val + " " + field.unitLabel + "）";
+}
+function renderRuntimeSettings(d){
+  if(!$("rtNotifyConnect")) return;
+  runtimeCfg = d;
+  var defaults = d.defaults || {};
+  RT_FIELDS.forEach(function(f){
+    var el = $(f.id);
+    if(el) el.value = String(rtDisplayValue(f, d[f.key]));
+    var hint = $(f.id + "Hint");
+    if(hint) hint.textContent = rtHintText(f, d[f.key], defaults[f.key]);
+  });
+  if($("runtimeUpdated")){
+    var when = d.updatedAt ? String(d.updatedAt).replace("T", " ").slice(0, 16) : "";
+    $("runtimeUpdated").textContent = d.updatedBy
+      ? "上次修改：" + d.updatedBy + (when ? " · " + when : "")
+      : "未单独调整过，全部沿用部署默认值";
+  }
+}
+function loadRuntimeSettings(){
+  if(!$("rtNotifyConnect")) return;
+  API.get("/api/admin/platform-settings").then(renderRuntimeSettings).catch(function(ex){
+    toast("运行参数加载失败：" + (ex.message || "未知错误"), "bad");
+  });
+}
+function runtimeBody(){
+  var body = {};
+  RT_FIELDS.forEach(function(f){
+    var el = $(f.id);
+    var raw = el ? String(el.value || "").trim() : "";
+    if(!raw) return;
+    var n = Number(raw);
+    if(!isFinite(n) || Math.floor(n) !== n || n < f.min || n > f.max){
+      throw new Error(f.label + "需为 " + f.min + "–" + f.max + " 之间的整数" + f.unitLabel);
+    }
+    body[f.key] = f.unit === "s" ? n * 1000 : n;
+  });
+  return body;
+}
+if($("runtimeSave")) $("runtimeSave").addEventListener("click", function(){
+  var body;
+  try { body = runtimeBody(); } catch(ex){ toast(ex.message, "bad"); return; }
+  var changed = Object.keys(body).filter(function(k){ return !runtimeCfg || body[k] !== runtimeCfg[k]; });
+  if(!changed.length){ toast("没有需要保存的修改", "warn"); return; }
+  if(!window.confirm("保存后立即对后续请求与定时任务生效，确定保存这 " + changed.length + " 项修改？")) return;
+  var btn = this;
+  btn.disabled = true;
+  API.put("/api/admin/platform-settings", body).then(function(d){
+    btn.disabled = false;
+    renderRuntimeSettings(d);
+    toast("运行参数已保存", "fs");
+  }).catch(function(ex){
+    btn.disabled = false;
+    toast(ex.message || "保存失败", "bad");
+  });
+});
+if($("runtimeResetAll")) $("runtimeResetAll").addEventListener("click", function(){
+  if(!runtimeCfg) return;
+  var defaults = runtimeCfg.defaults || {};
+  RT_FIELDS.forEach(function(f){
+    var el = $(f.id);
+    if(el) el.value = String(rtDisplayValue(f, defaults[f.key]));
+  });
+  toast("已填入默认值，点「保存」生效", "fs");
 });
 
 /* ===== AI 用量（平台管理员） ===== */
@@ -4943,6 +5571,7 @@ var AI_USAGE_LABELS = {
   "feature:release_summary": "发布摘要生成",
   "draft:acceptance": "验收标准生成",
   "draft:task_done": "完成标准生成",
+  "draft:form": "表单 AI 补全",
   "error": "失败",
   "unknown": "未知"
 };

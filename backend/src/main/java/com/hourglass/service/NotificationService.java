@@ -3,6 +3,7 @@ package com.hourglass.service;
 import com.hourglass.common.TaskCalc;
 import com.hourglass.common.Texts;
 import com.hourglass.common.Webhooks;
+import com.hourglass.config.OutboundTemplates;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.Task;
@@ -16,11 +17,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -80,7 +79,7 @@ public class NotificationService {
     /** 个人偏好：每日汇总可按人关闭 */
     private final UserNotificationPreferenceService preferenceService;
     private final WorkspaceMetaCache metaCache;
-    private final RestTemplate restTemplate;
+    private final OutboundTemplates templates;
     /** 有界发送池：不占用调度线程，同一时间最多 2 个 webhook 在飞 */
     private final ThreadPoolExecutor remindSender;
     /** 正在发送中的任务 id：多轮扫描重叠时同一任务不重复发送 */
@@ -104,7 +103,7 @@ public class NotificationService {
                                ProjectAccessService projectAccess,
                                UserNotificationPreferenceService preferenceService,
                                WorkspaceMetaCache metaCache,
-                               @Qualifier("webhookRestTemplate") RestTemplate restTemplate) {
+                               OutboundTemplates templates) {
         this.taskMapper = taskMapper;
         this.workspaceMapper = workspaceMapper;
         this.memberMapper = memberMapper;
@@ -113,8 +112,8 @@ public class NotificationService {
         this.projectAccess = projectAccess;
         this.preferenceService = preferenceService;
         this.metaCache = metaCache;
-        /* OPS-2：webhook 与 AI 共用出站连接池；该 bean 连接 2s / 读 3s、不跟随重定向 */
-        this.restTemplate = restTemplate;
+        /* OPS-2：webhook 与 AI 共用出站连接池；默认连接 2s / 读 3s、不跟随重定向，可在「运行与限制」里调整 */
+        this.templates = templates;
         this.remindSender = new ThreadPoolExecutor(2, 2, 60L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<Runnable>(SEND_QUEUE_CAPACITY),
                 new ThreadFactory() {
@@ -864,7 +863,7 @@ public class NotificationService {
             payload.put("text", text);
         }
         try {
-            String resp = restTemplate.postForObject(hook, payload, String.class);
+            String resp = templates.webhook().postForObject(hook, payload, String.class);
             if (!channelAccepted(channel, resp)) {
                 // 未解析出渠道成功码（HTML 错误页/空响应/跳转页等）一律视为失败：提醒会保留待重试，不误标已发送
                 log.warn("推送结果无法确认为成功（空间 {}，渠道 {}）：{}", ws.getId(), channel,

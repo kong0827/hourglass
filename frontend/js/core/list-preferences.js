@@ -24,9 +24,9 @@ var DEFS = {
     mode: "card",
     modes: ["card", "table"],
     required: "name",
-    labels: { name:"项目名称", status:"状态", description:"描述", ownerName:"负责人", plannedEnd:"计划结束", taskCount:"工作项数", doneCount:"完成数", progress:"进度", docCount:"文档数", firstReleasedAt:"首版上线日", createdAt:"创建时间", updatedAt:"更新时间" },
-    /* 1440 首屏不横向滚动：默认只保留 6 列，其余列进「显示字段」按需打开 */
-    defaults: ["name","status","ownerName","plannedEnd","taskCount","progress"]
+    labels: { name:"项目名称", status:"状态", description:"描述", ownerName:"负责人", repo:"代码仓库", plannedEnd:"计划结束", taskCount:"工作项数", doneCount:"完成数", progress:"进度", docCount:"文档数", firstReleasedAt:"首版上线日", createdAt:"创建时间", updatedAt:"更新时间" },
+    /* 1440 首屏不横向滚动：默认只保留 7 列，其余列进「显示字段」按需打开 */
+    defaults: ["name","status","ownerName","repo","plannedEnd","taskCount","progress"]
   },
   "portfolio": {
     mode: "card",
@@ -52,6 +52,15 @@ var DEFS = {
 };
 var cache = {};
 var pending = {};
+/* 「代码仓库」后加列只做一次性迁移：用户关掉该列后保存的偏好与老默认列完全相同，
+   无法从内容区分，用本机标记记住「已迁移/用户已自主选过」，不再每次加载强行补回 */
+var REPO_COL_KEY = "hg.listPref.repoCol.v1:";
+function repoColMigrated(key){
+  try{ return localStorage.getItem(REPO_COL_KEY + key) === "1"; }catch(e){ return false; }
+}
+function markRepoColMigrated(key){
+  try{ localStorage.setItem(REPO_COL_KEY + key, "1"); }catch(e){ /* 隐私模式等场景忽略 */ }
+}
 function wsKey(viewKey){ return ((rt.currentWs && rt.currentWs.id) || "none") + ":" + viewKey; }
 function defaults(viewKey){ return DEFS[viewKey].defaults.slice(); }
 function sanitize(viewKey, columns){
@@ -77,6 +86,13 @@ function load(viewKey){
     if(d && Array.isArray(d.columns) && d.columns.length) current.columns = sanitize(viewKey, d.columns);
     /* 编号列是后加的：老的服务端偏好里没有就补到标题后；用户仍可在「显示字段」里关掉或挪位 */
     if(DEFS[viewKey].labels.no && current.columns.indexOf("no") === -1) current.columns.splice(1, 0, "no");
+    /* 项目列表的「代码仓库」同为后加列：仅对未迁移过的老偏好补在负责人之后；
+       用户显式关掉过就尊重选择，不再强行补回 */
+    if(DEFS[viewKey].labels.repo && current.columns.indexOf("repo") === -1 && !repoColMigrated(key)){
+      var ownerAt = current.columns.indexOf("ownerName");
+      current.columns.splice(ownerAt === -1 ? 1 : ownerAt + 1, 0, "repo");
+      markRepoColMigrated(key);
+    }
     /* 服务端偏好晚到不能覆盖本次会话里用户已经选过的视图：
        否则先点「列表」再收到「看板」的返回，界面会停在骨架屏上 */
     if(d && !current.modeTouched && DEFS[viewKey].modes.indexOf(d.viewMode) !== -1) current.viewMode = d.viewMode;
@@ -94,6 +110,8 @@ function viewMode(viewKey){ return stateFor(viewKey).viewMode; }
 function labels(viewKey){ return DEFS[viewKey].labels; }
 function save(viewKey, next){
   var key = wsKey(viewKey);
+  /* 用户自主保存过列选择后，后加列迁移不再介入 */
+  if(DEFS[viewKey].labels.repo) markRepoColMigrated(key);
   var old = cache[key];
   cache[key] = { viewMode: next.viewMode, columns: sanitize(viewKey, next.columns), loaded: true,
     modeTouched: !!(old && old.modeTouched) };

@@ -7,6 +7,7 @@ import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead } from "../core/task-drawer.js";
 import { updateBrand } from "../core/filters.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { showView } from "../core/router.js";
 import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -19,6 +20,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { STAGE_META, stageActualOf, summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStageDrill } from "../lib/stage-panel.js";
 import { openPeoplePicker, peopleFieldHTML, memberToOption } from "../lib/people-picker.js";
+import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.js";
 
 /* datetime-local 按分钟记录：秒级差异既不可读，也会让未改动的计划被误判为有草稿 */
 function localMinute(s){ var text = localDatetime(s); return text ? text.slice(0, 16) : text; }
@@ -67,6 +69,8 @@ var verInline = null;              /* { id, field:"name"|"dates", busy } */
 var cache = null;                  /* { phase, vstats, versions, tasks } */
 var overviewCache = null;
 var allVersionsCache = null, allVersionsSeq = 0, allVersionsSel = [];
+/* 跨项目列表的发布单元：仓库绑定 + 项目列表推导，只读展示，随每次加载重建 */
+var releaseUnitIndex = emptyUnitIndex();
 var cacheReqId = null;             /* cache 对应的项目，跨项目视图来回切换后避免串项目 */
 var loadSeq = 0;
 var pendingPhaseLoad = false;      /* 项目列表未就绪时进入版本分析，等 ds:reqs-loaded 再补渲染 */
@@ -164,14 +168,30 @@ function syncReqSel(){
     }).join("")
     + projectOptionsHTML(list, rt.phaseReqId);
   if(!rt.phaseReqId && list.length) rt.phaseReqId = list[0].id;
-  if(rt.phaseReqId) phaseReq.value = rt.phaseReqId;
+  if(listUi.scopeType === "all") phaseReq.value = "__all";
+  else if(listUi.scopeType === "set") phaseReq.value = "__set:" + listUi.scopeId;
+  else if(rt.phaseReqId) phaseReq.value = rt.phaseReqId;
+  if(phaseReq.__scopeSelector) phaseReq.__scopeSelector.sync();
+  else phaseReq.__scopeSelector = mountSingleScope(phaseReq, { setPrefix:"__set:", projects:function(){
+    return rt.reqList.filter(function(r){ return !r.archivedAt || r.id === rt.phaseReqId; });
+  } });
 }
 /* 启动时的项目请求可能被更晚的刷新覆盖，本视图自己的 then 会拿到空列表；
    以最终落地的项目列表补一次同步，避免刷新后误判「还没有项目」 */
 window.addEventListener("ds:reqs-loaded", function(){
   if(document.body.dataset.view !== "phase" || !rt.reqsLoaded) return;
   if(viewMode === "allversions" || viewMode === "list"){
-    if(allVersionsCache) return;
+    if(allVersionsCache){
+      /* 版本先于项目列表落地时，发布单元按空项目列表推导过：项目到位后补建并重渲染 */
+      if(rt.reqList.length && !releaseUnitIndex.units.length){
+        loadRepos().then(function(list){
+          if(!allVersionsCache || (viewMode !== "list" && viewMode !== "allversions")) return;
+          releaseUnitIndex = buildUnitIndex(rt.reqList || [], list || []);
+          renderVersionList();
+        });
+      }
+      return;
+    }
     syncModeSeg();
     loadVersionList();
     return;
@@ -503,10 +523,15 @@ function syncVersionListPageHead(rows, scoped){
   var loading = scoped === null;
   var multi = listUi.scopeType !== "proj";
   var projects = vlistScopeProjects();
-  var listed = {}, listedN = 0;
-  (scoped || []).forEach(function(r){ if(!listed[r.reqId]){ listed[r.reqId] = 1; listedN++; } });
+  var listed = {}, listedN = 0, unitKeys = {}, unitN = 0;
+  (scoped || []).forEach(function(r){
+    if(!listed[r.reqId]){ listed[r.reqId] = 1; listedN++; }
+    var u = multi && releaseUnitIndex.unitByReq[r.reqId];
+    if(u && !unitKeys[u.key]){ unitKeys[u.key] = 1; unitN++; }
+  });
   var meta = loading ? "加载中…"
-    : (multi ? (listedN || projects.length) + " 个项目 · " : "") + (scoped || []).length + " 个版本"
+    : (multi ? (listedN || projects.length) + " 个项目 · " + (unitN ? unitN + " 个发布单元 · " : "") : "")
+      + (scoped || []).length + " 个版本"
       + (vlistLatestUpdated(scoped) ? " · 更新于 " + vlistLatestUpdated(scoped) : "");
   rt.phaseListScope = vlistScopeLabel();
   if(title) title.textContent = "版本";
@@ -618,6 +643,51 @@ function vlistReleaseHTML(r){
   return '<div class="vlist-rel is-empty">尚未创建发布计划</div>';
 }
 var VLIST_STATUS_TONE = { planned:"is-purple", active:"is-blue", released:"is-green", closed:"is-gray", canceled:"is-gray" };
+/* 发布单元分组带：只在跨项目范围、且该仓库被两个以上项目共用时出现 */
+function vlistUnitRowHTML(unit, n, cols){
+  var chips = unit.members.map(function(m){
+    return '<span class="vlist-uchip' + (m.main ? " is-main" : "") + '" title="'
+      + esc(m.main ? "主项目：承担这条版本线的版本管理" : "成员项目：与本单元共用同一仓库") + '">'
+      + esc(m.name) + (m.main ? '<i>主</i>' : '') + '</span>';
+  }).join("");
+  return '<tr class="vlist-unit-row"><td colspan="' + cols + '"><div class="vlist-unit">'
+    + '<span class="vlist-unit-badge">' + icon("branch", 13) + '发布单元</span>'
+    + '<span class="vlist-unit-repo" title="代码仓库：' + esc(unit.label) + '">' + esc(unit.label) + '</span>'
+    + '<span class="vlist-unit-chips">' + chips + '</span>'
+    + '<span class="vlist-unit-meta">' + unit.members.length + ' 个项目共用 · ' + n + ' 个版本</span>'
+    + '</div></td></tr>';
+}
+function vlistLooseRowHTML(n, cols){
+  return '<tr class="vlist-unit-row is-loose"><td colspan="' + cols + '"><div class="vlist-unit">'
+    + '<span class="vlist-unit-badge is-plain">其他项目</span>'
+    + '<span class="vlist-unit-meta">' + n + ' 个版本 · 独立发版，未与其他项目共用仓库</span>'
+    + '</div></td></tr>';
+}
+/* 返回渲染顺序：先按发布单元成组，组内沿用当前排序；未入组的行收在末尾 */
+function vlistDisplayGroups(rows, multi){
+  if(!multi || !releaseUnitIndex.units.length) return [{ unit:null, rows:rows }];
+  var order = [], bucket = {}, loose = [];
+  rows.forEach(function(r){
+    var u = releaseUnitIndex.unitByReq[r.reqId];
+    if(!u){ loose.push(r); return; }
+    if(!bucket[u.key]){ bucket[u.key] = { unit:u, rows:[] }; order.push(u.key); }
+    bucket[u.key].rows.push(r);
+  });
+  var groups = order.map(function(k){ return bucket[k]; });
+  if(loose.length) groups.push({ unit:null, rows:loose });
+  return groups;
+}
+function vlistGroupedBodyHTML(rows, multi, cols){
+  var groups = vlistDisplayGroups(rows, multi);
+  var hasUnit = groups.some(function(g){ return !!g.unit; });
+  var html = "";
+  groups.forEach(function(g){
+    if(g.unit) html += vlistUnitRowHTML(g.unit, g.rows.length, cols);
+    else if(hasUnit) html += vlistLooseRowHTML(g.rows.length, cols);
+    html += g.rows.map(vlistRowHTML).join("");
+  });
+  return html;
+}
 function vlistRowHTML(r){
   var multi = listUi.scopeType !== "proj";
   var total = r.taskCount || 0, done = r.doneTaskCount || 0;
@@ -678,7 +748,7 @@ function renderVersionList(){
     }) + '</div>';
   }else{
     var body = filtered.length
-      ? filtered.map(vlistRowHTML).join("")
+      ? vlistGroupedBodyHTML(filtered, multi, cols)
       : '<tr><td colspan="' + cols + '"><div class="allv-empty">没有匹配的版本，试试清空筛选。'
         + '<div class="vlist-empty-act"><button class="btn sm" type="button" data-vlist-reset>清空筛选</button></div></div></td></tr>';
     card = '<div class="panel vlist-card">' + vlistSelectionBarHTML(multi)
@@ -687,8 +757,9 @@ function renderVersionList(){
       + '<th>版本</th><th>工作项进度</th><th>需求覆盖</th><th>发布</th><th>下一步</th><th>状态</th><th class="vlist-act"></th>'
       + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
   }
+  var unitNote = multi && releaseUnitIndex.units.length ? "共用同一代码仓库的项目已合并为发布单元展示；" : "";
   var note = multi
-    ? '范围为「' + vlistScopeLabel() + '」：版本按项目汇总展示；新建版本需先选定一个具体项目。点版本行进入聚合视图。'
+    ? '范围为「' + vlistScopeLabel() + '」：' + unitNote + '版本按项目汇总展示；新建版本需先选定一个具体项目。点版本行进入聚合视图。'
     : '点任意版本行进入聚合视图；「下一步」由系统自动汇总，处理完自动消失。';
   var roBanner = !multi && !roleReadOnly() && !canEditReq(listUi.scopeId || rt.phaseReqId)
     ? '<div class="readonly-banner" role="status">'
@@ -707,7 +778,10 @@ function openNewVersionFromList(){
 }
 function exportVersionListCSV(){
   if(!allVersionsCache){ toast("版本列表还在加载，请稍后再导出", "warn"); return; }
-  var rows = vlistFiltered(allVersionsCache);
+  var filtered = vlistFiltered(allVersionsCache);
+  /* 导出顺序与页面一致：按发布单元成组 */
+  var rows = [];
+  vlistDisplayGroups(filtered, listUi.scopeType !== "proj").forEach(function(g){ rows = rows.concat(g.rows); });
   var lines = [["项目", "版本", "状态", "开始日期", "目标日期", "负责人", "已完成工作项", "工作项总数", "已覆盖需求", "需求总数", "下一计划时间", "下一计划环境", "下一计划状态", "生产成功次数", "预发成功次数", "最近生产发布", "待办数"]];
   rows.forEach(function(r){
     lines.push([r.projectName, r.versionName, versionStatusName(r.versionStatus), r.startDate || "", r.targetDate || "", r.ownerName || "",
@@ -784,9 +858,11 @@ function loadVersionList(){
   syncVersionListPageHead(allVersionsCache, null);
   phaseBody.innerHTML = UI.skeletonRows(5);
   var aliveMode = function(){ return current === allVersionsSeq && (viewMode === "list" || viewMode === "allversions"); };
-  return API.get("/api/versions/cross-project").then(function(rows){
+  /* 仓库绑定可能刚在分支页改过，每次加载都回源，发布单元与绑定保持一致 */
+  return Promise.all([API.get("/api/versions/cross-project"), loadRepos(true)]).then(function(res){
     if(!aliveMode()) return;
-    allVersionsCache = rows || [];
+    allVersionsCache = res[0] || [];
+    releaseUnitIndex = buildUnitIndex(rt.reqList || [], res[1] || []);
     var alive = {};
     allVersionsCache.forEach(function(r){ alive[r.versionId] = !versionEnded({ status:r.versionStatus }); });
     allVersionsSel = allVersionsSel.filter(function(id){ return alive[id]; });
@@ -1027,7 +1103,7 @@ function openDrillModal(scope, val, metric){
       state.doneScope = "all";
       if(searchInput) searchInput.value = "";
       if(searchWrap) searchWrap.classList.remove("has");
-      state.reqs = [rt.phaseReqId];
+      state.reqs = [rt.phaseReqId]; state.reqSets = []; state.reqAll = false;
       showView("board");
       reloadFilteredViews();
       toast("已按版本筛选看板：" + scopeName + "，已完成列仅预览最近完成项");

@@ -3,18 +3,28 @@
 <mapper namespace="com.hourglass.mapper.InviteMapper">
 
   <select id="selectById" resultType="Invite">
-    SELECT id, workspace_id, created_by, expires_at, used_count, created_at FROM invite WHERE id = #{id}
+    SELECT id, workspace_id, created_by, target_email, target_user_id, expires_at, used_count,
+           accepted_by, accepted_at, created_at
+    FROM invite WHERE id = #{id}
   </select>
 
   <!-- 加入 / 撤销共用的行锁：保证撤销与加入串行，撤销后不会再按旧授权落库 -->
   <select id="selectByIdForUpdate" resultType="Invite">
-    SELECT id, workspace_id, created_by, expires_at, used_count, created_at FROM invite WHERE id = #{id} FOR UPDATE
+    SELECT id, workspace_id, created_by, target_email, target_user_id, expires_at, used_count,
+           accepted_by, accepted_at, created_at
+    FROM invite WHERE id = #{id} FOR UPDATE
   </select>
 
   <select id="selectByWorkspace" resultType="Invite">
-    SELECT i.id, i.workspace_id, i.created_by, i.expires_at, i.used_count, i.created_at,
+    SELECT i.id, i.workspace_id, i.created_by, i.target_email, i.target_user_id,
+           i.expires_at, i.used_count, i.accepted_by, i.accepted_at, i.created_at,
+           CASE WHEN i.accepted_at IS NOT NULL THEN 'joined'
+                WHEN i.expires_at &lt; NOW() THEN 'expired'
+                ELSE 'pending' END AS status,
            (SELECT COUNT(*) FROM invite_project_grant g
              WHERE g.invite_id = i.id AND g.access = 'write') AS write_grant_count,
+           (SELECT COUNT(*) FROM invite_project_grant g
+             WHERE g.invite_id = i.id AND g.access = 'test') AS test_grant_count,
            (SELECT COUNT(*) FROM invite_project_grant g
              WHERE g.invite_id = i.id AND g.access = 'read') AS read_grant_count
     FROM invite i
@@ -28,12 +38,21 @@
   </select>
 
   <insert id="insert">
-    INSERT INTO invite (id, workspace_id, created_by, expires_at, used_count)
-    VALUES (#{id}, #{workspaceId}, #{createdBy}, #{expiresAt}, 0)
+    INSERT INTO invite (id, workspace_id, created_by, target_email, target_user_id, expires_at, used_count)
+    VALUES (#{id}, #{workspaceId}, #{createdBy}, #{targetEmail}, #{targetUserId}, #{expiresAt}, 0)
   </insert>
 
   <update id="incrUsedCount">
     UPDATE invite SET used_count = used_count + 1 WHERE id = #{id}
+  </update>
+
+  <update id="acceptTargeted">
+    UPDATE invite
+    SET used_count = used_count + 1,
+        target_user_id = COALESCE(target_user_id, #{userId}),
+        accepted_by = #{userId},
+        accepted_at = NOW()
+    WHERE id = #{id} AND target_email IS NOT NULL AND accepted_at IS NULL
   </update>
 
   <delete id="delete">

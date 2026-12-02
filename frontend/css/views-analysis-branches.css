@@ -892,30 +892,22 @@
 #view-settings .member-bulkbar .spacer{flex:1 1 auto;}
 #view-settings .member-bulkbar .btn{background:var(--surface);}
 #view-settings .member-bulkbar .link-btn{font-size:11.5px;}
-/* 项目权限浮层：贴单元格定位，逐项保存 */
-#view-settings .member-accespop{position:fixed;z-index:220;width:340px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-xl);}
-#view-settings .member-accespop[hidden]{display:none;}
-#view-settings .member-accespop .pop-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
-#view-settings .member-accespop .pop-head b{font-size:12.5px;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-#view-settings .member-accespop .pop-hint{margin:8px 12px 0;font-size:11px;line-height:16px;color:var(--text-3);}
-#view-settings .member-accespop .pop-list{max-height:min(52vh,360px);overflow:auto;padding:6px 8px;}
-#view-settings .member-accespop .pop-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:3px 4px;border-radius:6px;}
-#view-settings .member-accespop .pop-row:hover{background:var(--surface-hover);}
-#view-settings .member-accespop .pop-row .pname{flex:1 1 auto;min-width:0;font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-#view-settings .member-accespop .pop-row select{width:112px;height:26px;padding:0 22px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
-#view-settings .member-accespop .pop-row select:focus{outline:none;border-color:var(--primary-border);}
-#view-settings .member-accespop .pop-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);}
-#view-settings .member-accespop .pop-foot .spacer{flex:1 1 auto;}
-/* 批量弹层：成员 × 项目矩阵 */
-#view-settings .member-bulk-tbl{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;}
-#view-settings .member-bulk-tbl th,#view-settings .member-bulk-tbl td{padding:6px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}
-#view-settings .member-bulk-tbl th{background:#F9FAFB;font-size:11px;font-weight:550;color:var(--text-3);white-space:nowrap;}
-#view-settings .member-bulk-tbl th .col-quick{display:block;margin-top:3px;}
-#view-settings .member-bulk-tbl .mname{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#view-settings .member-bulk-tbl select{width:100%;height:26px;padding:0 20px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
-#view-settings .member-bulk-tbl select:focus{outline:none;border-color:var(--primary-border);}
-#view-settings .member-bulk-tbl .col-quick select{height:24px;font-size:11px;color:var(--text-3);}
-#view-settings .member-bulk-wrap{overflow:auto;max-width:100%;}
+/* 项目权限浮层：贴单元格定位，一次保存 */
+.member-accespop{position:fixed;z-index:220;width:360px;max-width:calc(100vw - 16px);background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-xl);}
+.member-accespop[hidden]{display:none;}
+.member-accespop .pop-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
+.member-accespop .pop-head b{font-size:12.5px;font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.member-accespop .pop-hint{margin:8px 12px 0;font-size:11px;line-height:16px;color:var(--text-3);}
+.member-accespop .pop-list{max-height:min(52vh,360px);overflow:auto;padding:6px 8px;}
+.member-accespop .pop-row{display:flex;align-items:center;gap:8px;min-height:34px;padding:3px 4px;border-radius:6px;}
+.member-accespop .pop-row:hover{background:var(--surface-hover);}
+.member-accespop .pop-row .pname{flex:1 1 auto;min-width:0;font-size:12px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.member-accespop .pop-row select{width:112px;height:26px;padding:0 22px 0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2398A2B3' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 5px center;background-size:10px;}
+.member-accespop .pop-row select:focus{outline:none;border-color:var(--primary-border);}
+.member-accespop .pop-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 12px;border-top:1px solid var(--border);}
+.member-accespop .pop-foot .spacer{flex:1 1 auto;}
+.member-accespop .pop-foot .tiny{flex:1 1 100%;}
+.member-accespop .pop-foot .btn{min-height:28px;}
 
 /* 可见范围矩阵：默认「可参与」弱化，只读与不可见才着色 */
 #view-settings .access-cell{

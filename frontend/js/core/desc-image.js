@@ -7,6 +7,7 @@
 import { API, csrfCookie } from "./api.js";
 import { shrinkImageFile } from "./img-fit.js";
 import { toast } from "./ui.js";
+import { imageUploadResult } from "./sun-editor.js";
 
 function clipboardFileName(file){
   if(!file || file.name !== "image.png") return file;
@@ -64,7 +65,9 @@ function createDescImageUploader(opts){
       if(res.status === 401){ window.location.href = API.loginUrl; throw new Error("未登录"); }
       return res.json().catch(function(){ return null; });
     }).then(function(json){
-      if(!json || json.code !== 0 || !json.data || !json.data.url) throw new Error((json && json.message) || "图片上传失败");
+      if(!json || json.code !== 0 || !json.data) throw new Error((json && json.message) || "图片上传失败");
+      if(!json.data.url && json.data.id) json.data.url = "/api/attachments/" + encodeURIComponent(json.data.id) + "/download";
+      if(!json.data.url) throw new Error((json && json.message) || "图片上传失败");
       return json.data;
     });
   }
@@ -81,9 +84,9 @@ function createDescImageUploader(opts){
 
   var draftEnabled = !!(opts.draftPath || typeof opts.uploadDraft === "function");
 
-  /* SunEditor 钩子：返回 false 表示自行处理，稍后调用 uploadHandler 插入图片 */
-  function handleBefore(files, info, core, uploadHandler){
-    var f = files && files[0];
+  /* v3 异步自行处理时返回 undefined；false 表示取消上传 */
+  function handleBefore(info, handler, $){
+    var f = info && info.files && info.files[0];
     if(!f) return false;
     if(!/^image\//.test(f.type || "") && !/\.(jpe?g|png|gif|webp)$/i.test(f.name || "")) return false;
     if(opts.readOnly && opts.readOnly()){
@@ -91,37 +94,30 @@ function createDescImageUploader(opts){
       return false;
     }
     f = clipboardFileName(f);
-    shrinkImageFile(f).then(function(shrunk){
+    return shrinkImageFile(f).then(function(shrunk){
       var file = shrunk || f;
       if(file.size > maxBytes){
         toast("图片超过 " + Math.round(maxBytes / 1024 / 1024) + "MB，未上传", "warn");
         return;
       }
+      function insert(data){
+        imageUploadResult($, info, { result: [{
+          url: API.url(data.url),
+          name: data.filename || file.name,
+          size: file.size
+        }] });
+      }
       var id = opts.targetId && opts.targetId();
       if(id){
-        uploadFile(id, file).then(function(data){
-          uploadHandler({ result: [{
-            url: API.url(data.url),
-            name: data.filename || file.name,
-            size: file.size
-          }] });
-        }).catch(function(ex){
+        return uploadFile(id, file).then(insert).catch(function(ex){
           toast((ex && ex.message) || "图片上传失败", "bad");
         });
-        return;
       }
       if(draftEnabled){
         /* 新建态直接传草稿：插入的就是正式附件地址，保存时后端认领，无需保存后二次回填 */
-        uploadDraft(file).then(function(data){
-          uploadHandler({ result: [{
-            url: API.url(data.url),
-            name: data.filename || file.name,
-            size: file.size
-          }] });
-        }).catch(function(ex){
+        return uploadDraft(file).then(insert).catch(function(ex){
           toast((ex && ex.message) || "图片上传失败", "bad");
         });
-        return;
       }
       if(opts.pendingEnabled && !opts.pendingEnabled()){
         toast(opts.targetHint || "请先保存后再上传图片", "warn");
@@ -134,9 +130,8 @@ function createDescImageUploader(opts){
         return;
       }
       pending.push({ key: "p" + (++seq), file: file, url: url });
-      uploadHandler({ result: [{ url: url, name: file.name, size: file.size }] });
+      insert({ url: url });
     });
-    return false;
   }
 
   /* 编辑器里删掉的占位不再上传，避免留下孤儿附件 */

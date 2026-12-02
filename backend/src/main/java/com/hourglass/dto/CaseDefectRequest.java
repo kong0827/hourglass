@@ -10,6 +10,10 @@ import javax.validation.constraints.Size;
 @Data
 public class CaseDefectRequest {
 
+    @NotBlank(message = "必须指定要转缺陷的执行记录")
+    @Size(max = 64, message = "执行记录不合法")
+    private String runId;
+
     @NotBlank(message = "缺陷必须选择严重度")
     @Pattern(regexp = "^(blocker|critical|major|minor)$", message = "严重度不合法")
     private String severity;

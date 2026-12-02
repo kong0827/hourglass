@@ -51,8 +51,9 @@ public class SecurityConfig {
             .addFilterBefore(new ApiTokenAuthFilter(apiTokens), ApiTokenRateLimitFilter.class)
             .authorizeRequests()
                 .antMatchers("/api/health").permitAll()
-                // 邀请链接：访客可查看邀请信息（join 加入需登录，走下方 authenticated）
+                // 邀请链接：访客可查看信息；定向邀请可自助注册，join 仍需登录
                 .antMatchers(HttpMethod.GET, "/api/invite/**").permitAll()
+                .antMatchers(HttpMethod.POST, "/api/invite/*/register").permitAll()
                 // 甘特图 / 交付说明只读分享：凭 token 访问，不需要登录（只读，无业务写接口）
                 .antMatchers(HttpMethod.GET, "/api/share/**").permitAll()
                 // 交付说明密码解锁与下载留痕：同样凭 token，不碰账号数据

@@ -198,6 +198,7 @@ public class BranchService {
         board.setOutcomeCounts(outcomeCountsOf(base));
         board.setRepoCounts(repoCountsOf(base));
         board.setAvgCycleDays(avgCycleDays(base));
+        board.setCycleCount(cycleCount(base));
         List<DevBranch> all = new ArrayList<DevBranch>();
         for (String status : LABELS.keySet()) {
             BranchBoard.Column col = new BranchBoard.Column();
@@ -313,11 +314,21 @@ public class BranchService {
     }
 
     private Double avgCycleDays(BranchQuery q) {
+        return branchMapper.selectAvgCycleDays(cycleQuery(q));
+    }
+
+    /** 与 avgCycleDays 完全同口径的样本数：跨项目合并平均周期时按它加权 */
+    private Integer cycleCount(BranchQuery q) {
+        Integer n = branchMapper.selectCycleCount(cycleQuery(q));
+        return n == null ? 0 : n;
+    }
+
+    private BranchQuery cycleQuery(BranchQuery q) {
         BranchQuery cq = copyOf(q);
         cq.setStatus(ST_RELEASED);
         /* 平均发布周期按状态统计，不跟随生命周期筛选（否则「只看进行中」会漏掉已判定完成的发布） */
         cq.setOutcome(null);
-        return branchMapper.selectAvgCycleDays(cq);
+        return cq;
     }
 
     private static int countOf(Map<String, Integer> counts, String status) {

@@ -55,6 +55,8 @@ class TestCaseServiceTest {
     private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final RequirementMapper reqs = mock(RequirementMapper.class);
     private final AttachmentService attachments = mock(AttachmentService.class);
+    private final com.hourglass.mapper.AttachmentMapper attachmentMapper =
+            mock(com.hourglass.mapper.AttachmentMapper.class);
     private final com.hourglass.mapper.TestPlanCaseMapper planCases = mock(com.hourglass.mapper.TestPlanCaseMapper.class);
     private final com.hourglass.mapper.TestPlanMapper plans = mock(com.hourglass.mapper.TestPlanMapper.class);
     private final AuditService auditService = mock(AuditService.class);
@@ -66,7 +68,7 @@ class TestCaseServiceTest {
     private final TestCaseService service =
             new TestCaseService(cases, runs, taskCommand, access, reqs,
                     demands, modules,
-                    mock(com.hourglass.mapper.AttachmentMapper.class), attachments,
+                    attachmentMapper, attachments,
                     plans,
                     planCases, auditService, mock(NumberSeqService.class),
                     caseTasks, tasks, members,
@@ -441,6 +443,55 @@ class TestCaseServiceTest {
         verify(runs, never()).insert(any(TestCaseRun.class));
     }
 
+    @Test
+    void runDetailReturnsSelectedRunAndItsEvidence() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "passed"));
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        run.setNote("历史失败备注");
+        run.setEnvironment("Chrome 120");
+        run.setBugTaskId("T1");
+        run.setExecutedBy("我");
+        run.setStepResults("[{\"idx\":1,\"status\":\"failed\",\"note\":\"报错\"}]");
+        when(runs.selectById("R1")).thenReturn(run);
+        com.hourglass.entity.Attachment evidence = new com.hourglass.entity.Attachment();
+        evidence.setId("A1");
+        evidence.setTargetId("R1");
+        evidence.setFilename("failure.png");
+        when(attachmentMapper.selectByTargets(WS, AttachmentService.KIND_CASE_RUN,
+                Collections.singletonList("R1"))).thenReturn(Collections.singletonList(evidence));
+
+        com.hourglass.dto.CaseRunView view = service.runDetail(WS, USER, "C1", "R1");
+
+        assertEquals("R1", view.getId());
+        assertEquals("failed", view.getStatus());
+        assertEquals("历史失败备注", view.getNote());
+        assertEquals("Chrome 120", view.getEnvironment());
+        assertEquals("T1", view.getBugTaskId());
+        assertEquals(1, view.getStepResults().size());
+        assertEquals("failure.png", view.getAttachments().get(0).getFilename());
+        verify(access).assertView(WS, USER, REQ);
+    }
+
+    @Test
+    void runDetailRejectsRunOutsideSelectedCase() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R9");
+        run.setCaseId("C2");
+        run.setWorkspaceId(WS);
+        when(runs.selectById("R9")).thenReturn(run);
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.runDetail(WS, USER, "C1", "R9"));
+
+        assertEquals(404, error.getCode());
+        verify(attachmentMapper, never()).selectByTargets(anyString(), anyString(), any());
+    }
+
     /* ---------- 逐步勾选 ---------- */
 
     private static com.hourglass.dto.CaseRunStepResult stepResult(int idx, String status, String note) {
@@ -534,11 +585,14 @@ class TestCaseServiceTest {
         when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
         TestCaseRun latest = new TestCaseRun();
         latest.setId("R1");
+        latest.setCaseId("C1");
+        latest.setWorkspaceId(WS);
         latest.setStatus("failed");
         latest.setStepResults("[{\"idx\":2,\"status\":\"failed\",\"note\":\"未出现锁定提示\"}]");
-        when(runs.selectLatestByCase("C1")).thenReturn(latest);
+        when(runs.selectByIdForUpdate("R1")).thenReturn(latest);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("major");
         service.fileDefect(USER, WS, "C1", req);
 
@@ -554,9 +608,16 @@ class TestCaseServiceTest {
     /* ---------- 失败转缺陷 ---------- */
 
     @Test
-    void fileDefectRejectsWhenLatestIsNotFailed() {
-        when(cases.selectById("C1")).thenReturn(existing("C1", "passed"));
+    void fileDefectRejectsWhenSelectedRunIsNotFailed() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("passed");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("major");
         AppException error = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
         assertEquals(400, error.getCode());
@@ -577,10 +638,14 @@ class TestCaseServiceTest {
 
         TestCaseRun latest = new TestCaseRun();
         latest.setId("R1");
+        latest.setCaseId("C1");
+        latest.setWorkspaceId(WS);
         latest.setStatus("failed");
-        when(runs.selectLatestByCase("C1")).thenReturn(latest);
+        latest.setNote("点击后无响应");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(latest);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("major");
         req.setEnvironment("Chrome");
         req.setFoundVersionId("V-1.2");
@@ -607,21 +672,85 @@ class TestCaseServiceTest {
     }
 
     @Test
-    void fileDefectSkipsRunLinkWhenLatestRunIsNotFailed() {
-        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+    void fileDefectUsesSelectedHistoricalRunEvenWhenLatestPassed() {
+        TestCase c = existing("C1", "passed");
+        c.setLatestNote("最新通过备注");
+        when(cases.selectById("C1")).thenReturn(c);
         Task task = new Task();
         task.setId("T1");
         when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
-        TestCaseRun stale = new TestCaseRun();
-        stale.setId("R2");
-        stale.setStatus("passed");
-        when(runs.selectLatestByCase("C1")).thenReturn(stale);
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        run.setNote("历史失败备注");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("minor");
         service.fileDefect(USER, WS, "C1", req);
 
         verify(cases).updateLatestBug(WS, "C1", "T1");
+        verify(runs).updateBugTask("R1", "T1");
+        ArgumentCaptor<com.hourglass.dto.TaskSaveRequest> captor =
+                ArgumentCaptor.forClass(com.hourglass.dto.TaskSaveRequest.class);
+        verify(taskCommand).create(eq(USER), eq(WS), captor.capture());
+        assertTrue(captor.getValue().getDescription().contains("历史失败备注"));
+        assertTrue(!captor.getValue().getDescription().contains("最新通过备注"));
+    }
+
+    @Test
+    void fileDefectRejectsMissingRunId() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setSeverity("major");
+        AppException error = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
+        assertEquals(400, error.getCode());
+        verify(runs, never()).selectByIdForUpdate(anyString());
+        verify(taskCommand, never()).create(anyString(), anyString(), any());
+    }
+
+    @Test
+    void fileDefectRejectsRunFromAnotherCase() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C2");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
+        req.setSeverity("major");
+        AppException error = assertThrows(AppException.class, () -> service.fileDefect(USER, WS, "C1", req));
+        assertEquals(404, error.getCode());
+        verify(taskCommand, never()).create(anyString(), anyString(), any());
+    }
+
+    @Test
+    void fileDefectReturnsExistingBugForSameRun() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", "failed"));
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        run.setBugTaskId("T1");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
+        Task task = new Task();
+        task.setId("T1");
+        task.setWorkspaceId(WS);
+        when(tasks.selectById("T1")).thenReturn(task);
+        CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
+        req.setSeverity("major");
+
+        Task result = service.fileDefect(USER, WS, "C1", req);
+
+        assertEquals("T1", result.getId());
+        verify(taskCommand, never()).create(anyString(), anyString(), any());
         verify(runs, never()).updateBugTask(anyString(), anyString());
     }
 
@@ -635,9 +764,15 @@ class TestCaseServiceTest {
         Task task = new Task();
         task.setId("T1");
         when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
-        when(runs.selectLatestByCase("C1")).thenReturn(null);
+        TestCaseRun run = new TestCaseRun();
+        run.setId("R1");
+        run.setCaseId("C1");
+        run.setWorkspaceId(WS);
+        run.setStatus("failed");
+        when(runs.selectByIdForUpdate("R1")).thenReturn(run);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("major");
         service.fileDefect(USER, WS, "C1", req);
 
@@ -660,14 +795,17 @@ class TestCaseServiceTest {
         when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
         TestCaseRun latest = new TestCaseRun();
         latest.setId("R1");
+        latest.setCaseId("C1");
+        latest.setWorkspaceId(WS);
         latest.setStatus("failed");
         latest.setExecutedBy("张三");
         latest.setEnvironment("Chrome 120");
         latest.setCreatedAt(java.time.LocalDateTime.of(2026, 11, 14, 10, 30));
-        when(runs.selectLatestByCase("C1")).thenReturn(latest);
+        when(runs.selectByIdForUpdate("R1")).thenReturn(latest);
         when(attachments.copyRunEvidenceToTask(USER, WS, "R1", "T1")).thenReturn(2);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("critical");
         req.setNote("  刷新后可复现  ");
         service.fileDefect(USER, WS, "C1", req);
@@ -695,10 +833,13 @@ class TestCaseServiceTest {
         when(taskCommand.create(eq(USER), eq(WS), any())).thenReturn(task);
         TestCaseRun latest = new TestCaseRun();
         latest.setId("R1");
+        latest.setCaseId("C1");
+        latest.setWorkspaceId(WS);
         latest.setStatus("failed");
-        when(runs.selectLatestByCase("C1")).thenReturn(latest);
+        when(runs.selectByIdForUpdate("R1")).thenReturn(latest);
 
         CaseDefectRequest req = new CaseDefectRequest();
+        req.setRunId("R1");
         req.setSeverity("minor");
         req.setCarryEvidence(false);
         service.fileDefect(USER, WS, "C1", req);

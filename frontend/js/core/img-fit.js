@@ -67,10 +67,12 @@ export function fitInsertedImage(img, editable){
       img.style.width = "100%";
       img.style.height = "auto";
       img.setAttribute("data-size", "100%,auto");
+      img.setAttribute("data-se-size", "100%,auto");
     }else{
       img.style.width = nw + "px";
       img.style.height = nh + "px";
       img.setAttribute("data-size", nw + "px," + nh + "px");
+      img.setAttribute("data-se-size", nw + "px," + nh + "px");
     }
   };
   if(img.complete && img.naturalWidth) fit();
@@ -82,7 +84,8 @@ export function fitInsertedImage(img, editable){
 function hasExplicitSize(img){
   if(img.style && img.style.width) return true;
   if(/^\d+$/.test(img.getAttribute("width") || "")) return true;
-  return /\d/.test(img.getAttribute("data-size") || "");
+  if(/\d/.test(img.getAttribute("data-size") || "")) return true;
+  return /\d/.test(img.getAttribute("data-se-size") || "");
 }
 
 var hintShown = false;

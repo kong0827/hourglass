@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AI 自然语言入口 · 工作项抽屉 1440</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--border:#E4E7EC;--border-strong:#D0D5DD;
+  --text:#101828;--text-2:#475467;--text-3:#667085;
+  --primary:#2563EB;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-fg:#067647;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-fg:#B54708;
+  --danger:#F04438;--danger-soft:#FEF3F2;--danger-fg:#B42318;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:11px;--r-xl:16px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{width:1440px;height:900px;overflow:hidden;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.571;-webkit-font-smoothing:antialiased}
+.app{display:flex;height:100%}
+/* sidebar */
+.side{width:212px;flex:0 0 212px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:9px;padding:6px 10px 16px;font-weight:700;font-size:16px;letter-spacing:-.01em}
+.brand .logo{width:22px;height:22px;border:2px solid var(--text);border-radius:7px;display:grid;place-items:center;font-size:10px}
+.nav{display:flex;flex-direction:column;gap:1px}
+.nav .item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px}
+.nav .item svg{opacity:.6}
+.nav .item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav .item.on svg{opacity:1}
+.nav .group{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:16px 10px 6px}
+.spacer{flex:1}
+.nav .foot{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)}
+.avatar{width:24px;height:24px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--text-2)}
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.topbar{height:64px;flex:0 0 64px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.topbar h1{font-size:18px;font-weight:650;margin:0;letter-spacing:-.01em}
+.topbar .sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.tbtn{width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-2)}
+.tbtn:hover{background:var(--surface-sunken)}
+.toolbar{height:52px;flex:0 0 52px;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.seg{display:flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px}
+.seg span{height:26px;padding:0 12px;display:flex;align-items:center;border-radius:6px;font-size:12px;color:var(--text-2)}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.chip{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--border);border-radius:var(--pill);font-size:12px;color:var(--text-2);background:var(--surface)}
+.chip .dot{width:6px;height:6px;border-radius:50%;background:var(--border-strong)}
+.board{flex:1;display:flex;gap:14px;padding:18px 20px;overflow:hidden}
+.col{width:246px;flex:0 0 246px;display:flex;flex-direction:column;gap:10px}
+.colhead{display:flex;align-items:center;gap:8px;height:28px;padding:0 4px}
+.colhead b{font-size:12px;font-weight:650;color:var(--text-2)}
+.colhead .n{font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:1px 7px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;box-shadow:var(--shadow-sm)}
+.card .t{font-size:13px;font-weight:600;line-height:1.45;color:var(--text)}
+.card .meta{display:flex;align-items:center;gap:6px;margin-top:8px}
+.card .tag{font-size:11px;color:var(--text-3)}
+.pri{width:7px;height:7px;border-radius:50%}
+.p-1{background:var(--warning)}
+.p-0{background:var(--danger)}
+.p-2{background:#2E90FA}
+.card.ghost{border-style:dashed;background:transparent;box-shadow:none;color:var(--text-3);font-size:12px;text-align:center;padding:14px}
+/* scrim + drawer */
+.scrim{position:absolute;inset:0;background:rgba(16,24,40,.18)}
+.drawer{position:absolute;top:0;right:0;bottom:0;width:572px;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);display:flex;flex-direction:column}
+.dhead{height:64px;flex:0 0 64px;display:flex;align-items:center;gap:10px;padding:0 14px 0 18px;border-bottom:1px solid var(--border)}
+.crumb{font-size:11px;color:var(--text-3);letter-spacing:.02em}
+.dtitle{font-size:15px;font-weight:650;letter-spacing:-.01em;margin-top:1px}
+.dhead .status{height:22px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border-radius:var(--pill);background:var(--primary-soft);color:var(--primary-fg);font-size:11px;font-weight:600}
+.dhead .actions{margin-left:auto;display:flex;align-items:center;gap:4px}
+/* AI 小标：28 幽灵按钮 + 16 星标 */
+.ai-btn{position:relative;width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--primary-fg);background:transparent;border:1px solid transparent;cursor:pointer}
+.ai-btn:hover{background:var(--primary-soft);border-color:var(--primary-border)}
+.ai-btn[aria-expanded="true"]{background:var(--primary-soft);border-color:var(--primary-border)}
+.ai-btn svg{width:16px;height:16px}
+.ai-btn.small{width:24px;height:24px;border-radius:6px}
+.ai-btn.small svg{width:14px;height:14px}
+.iconbtn{width:28px;height:28px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--text-3);cursor:pointer}
+.iconbtn:hover{background:var(--surface-sunken)}
+/* callout badges */
+.cb{position:absolute;z-index:30;width:18px;height:18px;border-radius:50%;background:var(--primary);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 3px #fff}
+/* drawer body */
+.dbody{flex:1;overflow:hidden;padding:18px 22px 0}
+.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 18px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.meta-grid .k{font-size:11px;color:var(--text-3);margin-bottom:4px}
+.meta-grid .v{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text)}
+.tabs{display:flex;gap:18px;height:44px;align-items:flex-end;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tabs span{height:34px;display:flex;align-items:center;font-size:13px;color:var(--text-3);border-bottom:2px solid transparent}
+.tabs span.on{color:var(--text);font-weight:600;border-bottom-color:var(--primary)}
+.sect{margin-bottom:18px}
+.sect .label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text-2);margin-bottom:8px}
+.sect .label .ai-btn{margin-left:auto}
+.txt{font-size:13px;line-height:1.75;color:var(--text-2);background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 12px}
+.draft{border:1px solid var(--primary-border);background:linear-gradient(180deg,#F7FAFF, #FFFFFF);border-radius:var(--r-md);padding:10px 12px}
+.draft-top{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--primary-fg);letter-spacing:.02em}
+.draft-top .badge{background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--pill);padding:1px 7px;font-weight:600;letter-spacing:0}
+.draft ul{margin:8px 0 9px;padding-left:18px;color:var(--text-2);font-size:12.5px;line-height:1.75}
+.draft li::marker{color:var(--primary)}
+.draft .acts{display:flex;gap:6px;align-items:center}
+.btn{height:26px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;gap:4px;cursor:pointer}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+.subs{display:flex;flex-direction:column;gap:6px}
+.sub-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:12.5px;color:var(--text-2)}
+.sub-row .box{width:14px;height:14px;border:1px solid var(--border-strong);border-radius:4px}
+.sub-row .p{margin-left:auto;font-size:11px;color:var(--text-3)}
+/* popover */
+.pop{position:absolute;z-index:40;top:60px;right:52px;width:312px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xl);overflow:hidden}
+.pop-head{padding:10px 12px 8px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:7px}
+.pop-head .k{font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--text-3);text-transform:uppercase}
+.pop-head .ctx{margin-left:auto;font-size:11px;color:var(--text-3);max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pop .group{padding:6px 6px 4px}
+.pop .g-title{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:4px 8px 3px}
+.pop .row{display:flex;align-items:flex-start;gap:9px;padding:8px;border-radius:var(--r-sm);cursor:pointer}
+.pop .row:hover{background:var(--surface-sunken)}
+.pop .row .ico{width:26px;height:26px;flex:0 0 26px;border-radius:7px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center}
+.pop .row .ico svg{width:15px;height:15px}
+.pop .row .txt2{min-width:0}
+.pop .row b{display:block;font-size:12.5px;font-weight:600;color:var(--text);line-height:1.4}
+.pop .row small{display:block;font-size:11px;color:var(--text-3);line-height:1.5;margin-top:1px}
+.pop .row .quota{margin-left:auto;flex:0 0 auto;font-size:10.5px;color:var(--text-3);padding-top:2px}
+.pop .row.off{opacity:.55;cursor:not-allowed}
+.pop .row.off .ico{background:var(--surface-sunken);color:var(--text-3)}
+.pop .row.off b{color:var(--text-3)}
+.pop-foot{border-top:1px solid var(--border);padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--primary-fg);cursor:pointer}
+.pop-foot:hover{background:var(--primary-soft)}
+.pop-foot .arrow{margin-left:auto}
+
+/* ---------- 自然语言入口 ---------- */
+.composer{width:340px}
+.scope-row{display:flex;gap:6px;padding:8px 12px 0}
+.scope-chip{height:20px;display:inline-flex;align-items:center;gap:4px;padding:0 7px;border:1px solid var(--border);border-radius:var(--pill);font-size:10.5px;color:var(--text-3);background:var(--surface)}
+.scope-chip.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.composer-box{margin:8px 12px 0;border:1px solid var(--border-strong);border-radius:var(--r-md);background:var(--surface);box-shadow:0 0 0 3px var(--primary-soft)}
+.composer-box.focus{border-color:var(--primary)}
+.composer-box textarea{display:block;width:100%;height:62px;resize:none;border:none;outline:none;background:transparent;padding:10px 12px 4px;font:inherit;font-size:13px;line-height:1.6;color:var(--text)}
+.composer-box textarea::placeholder{color:var(--text-3)}
+.composer-foot{display:flex;align-items:center;padding:4px 8px 8px 12px;gap:8px}
+.composer-foot .hint{font-size:10.5px;color:var(--text-3)}
+.composer-foot .send{margin-left:auto;width:30px;height:30px;border-radius:8px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:15px;font-weight:700}
+.say{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:11px 12px 6px;text-transform:uppercase}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px}
+.chips button{height:24px;padding:0 9px;border:1px solid var(--border);border-radius:var(--pill);background:var(--surface-sunken);font-size:11px;color:var(--text-2)}
+.chips button:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg)}
+.divider{height:1px;background:var(--border);margin:10px 12px 0}
+.sc-head{display:flex;align-items:baseline;gap:8px;padding:9px 12px 3px}
+.sc-head .t{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--text-3);text-transform:uppercase}
+.sc-head .h{margin-left:auto;font-size:10px;color:var(--text-3)}
+.slist{padding:0 6px 2px}
+.srow{display:flex;align-items:center;gap:9px;padding:6px;border-radius:var(--r-sm);cursor:pointer}
+.srow:hover{background:var(--surface-sunken)}
+.srow .ico{width:24px;height:24px;flex:0 0 24px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center}
+.srow .ico svg{width:14px;height:14px}
+.srow b{display:block;font-size:12.5px;font-weight:600;line-height:1.35;color:var(--text)}
+.srow small{display:block;font-size:10.5px;color:var(--text-3);line-height:1.45}
+.srow .go{margin-left:auto;flex:0 0 auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.srow .go.auto{color:var(--primary-fg);font-weight:600}
+.composer-note{padding:10px 12px 9px;font-size:10.5px;line-height:1.55;color:var(--text-3);border-top:1px solid var(--border);margin-top:8px}
+.composer-note b{color:var(--text-2);font-weight:600}
+
+/* ---------- 执行计划卡 ---------- */
+.plan{border:1px solid var(--primary-border);background:linear-gradient(180deg,#F7FAFF,#FFFFFF);border-radius:var(--r-lg);padding:12px 14px 12px;margin-bottom:16px;box-shadow:var(--shadow-sm)}
+.plan-top{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.02em;color:var(--primary-fg)}
+.plan-top .badge{background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--pill);padding:1px 7px;font-weight:600;letter-spacing:0}
+.plan-ask{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px;color:var(--text-2);line-height:1.55}
+.plan-ask b{font-weight:600;color:var(--text-3);flex:0 0 auto}
+.plan-ask .edit{margin-left:auto;flex:0 0 auto;font-size:11px;color:var(--primary-fg);font-weight:600}
+.steps{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.step{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface)}
+.step .box{width:15px;height:15px;flex:0 0 15px;margin-top:2px;border-radius:4px;background:var(--primary);border:1px solid var(--primary);position:relative}
+.step .box::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.step .body{min-width:0;flex:1}
+.step .line1{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.step .line1 b{font-size:12.5px;font-weight:600;color:var(--text)}
+.step .tgt{font-size:10.5px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--pill);padding:0 6px}
+.step small{display:block;margin-top:2px;font-size:11px;color:var(--text-3);line-height:1.5}
+.step .peek{flex:0 0 auto;font-size:11px;color:var(--text-2);text-decoration:underline;text-underline-offset:2px;padding-top:1px}
+.plan-sum{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--text-3)}
+.plan-sum b{color:var(--text-2);font-weight:600}
+.plan-acts{display:flex;align-items:center;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.plan-acts .btn{height:28px}
+.plan-acts .spacer2{margin-left:auto}
+.plan-note{margin-top:9px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.cont{margin-top:9px;display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:0 6px 0 10px;height:32px}
+.cont input{flex:1;border:none;outline:none;background:transparent;font:inherit;font-size:12px;color:var(--text)}
+.cont input::placeholder{color:var(--text-3)}
+.cont .send-s{width:24px;height:24px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-size:12px;font-weight:700}
+
+/* legend */
+.legend{position:absolute;left:20px;bottom:16px;z-index:50;background:rgba(255,255,255,.96);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-md);padding:10px 12px;font-size:11px;color:var(--text-2);max-width:430px}
+.legend b{font-size:11px;letter-spacing:.04em;color:var(--text-3);text-transform:uppercase}
+.legend .line{display:flex;align-items:flex-start;gap:7px;margin-top:5px;line-height:1.5}
+.legend .cb{position:static;flex:0 0 16px;width:16px;height:16px;font-size:9px;box-shadow:none;margin-top:1px}
+.legend .warn{color:var(--warning-fg);font-weight:600}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">沙</span>沙漏</div>
+    <div class="nav">
+      <div class="group">我的</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.6L21 9.3l-4.5 4.2 1.1 6.1L12 16.8 6.4 19.6l1.1-6.1L3 9.3l6.4-.7z"/></svg>我的工作</div>
+      <div class="group">交付</div>
+      <div class="item on"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M3 9h5M3 14h5"/></svg>工作项</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/></svg>文档</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3 7-7"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>测试</div>
+      <div class="group">分析</div>
+      <div class="item"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 4-6"/></svg>洞察</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="foot"><span class="avatar">孔</span>孔祥金</div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1>工作项</h1>
+        <div class="sub">沙漏演示空间 · 权限与安全</div>
+      </div>
+      <div class="right">
+        <span class="chip">负责人：我</span>
+        <span class="chip"><span class="dot"></span>进行中</span>
+        <button class="ai-btn" id="pageAi" title="AI：按当前页面填充、分析、关联"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8.6 2.8 10 7l4.2 1.4L10 9.8 8.6 14 7.2 9.8 3 8.4 7.2 7Z"/><path d="M15.2 13.2 15.9 15l1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z"/></svg></button>
+        
+        <button class="tbtn">⋯</button>
+      </div>
+    </header>
+    <div class="toolbar">
+      <div class="seg"><span class="on">看板</span><span>列表</span><span>树形</span></div>
+      <span class="chip">全部项目</span>
+      <span class="chip">全部负责人</span>
+      <span class="chip">优先级</span>
+    </div>
+
+    <div class="board">
+      <div class="col">
+        <div class="colhead"><b>待办</b><span class="n">6</span></div>
+        <div class="card"><div class="t">补充权限矩阵的边界用例</div><div class="meta"><span class="pri p-2"></span><span class="tag">K7 · 明天</span></div></div>
+        <div class="card"><div class="t">梳理角色与项目档位的映射</div><div class="meta"><span class="pri p-1"></span><span class="tag">K9 · 周五</span></div></div>
+        <div class="card ghost">+ 新建工作项</div>
+      </div>
+      <div class="col">
+        <div class="colhead"><b>进行中</b><span class="n">3</span></div>
+        <div class="card" style="border-color:var(--primary-border);box-shadow:0 0 0 2px var(--primary-soft)"><div class="t">重构权限校验中间件</div><div class="meta"><span class="pri p-0"></span><span class="tag">K1 · 今天</span></div></div>
+        <div class="card"><div class="t">缺陷关闭权限的提示文案</div><div class="meta"><span class="pri p-1"></span><span class="tag">K3 · 明天</span></div></div>
+      </div>
+      <div class="col">
+        <div class="colhead"><b>待验证</b><span class="n">2</span></div>
+        <div class="card"><div class="t">分享链接过期时间可配置</div><div class="meta"><span class="pri p-2"></span><span class="tag">K4 · 周五</span></div></div>
+      </div>
+    </div>
+
+    <div class="scrim"></div>
+
+    <!-- 抽屉 -->
+    <section class="drawer">
+      <div class="dhead">
+        <div>
+          <div class="crumb">工作项 / K1</div>
+          <div class="dtitle">重构权限校验中间件</div>
+        </div>
+        <span class="status">进行中</span>
+        <div class="actions">
+          <button class="ai-btn" aria-expanded="true" aria-label="对本工作项使用 AI"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8.6 2.8 10 7l4.2 1.4L10 9.8 8.6 14 7.2 9.8 3 8.4 7.2 7Z"/><path d="M15.2 13.2 15.9 15l1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z"/></svg></button>
+          
+          <button class="iconbtn">⋯</button>
+          <button class="iconbtn">✕</button>
+        </div>
+      </div>
+      <div class="dbody">
+        <div class="meta-grid">
+          <div><div class="k">项目</div><div class="v"><span class="pri p-2"></span>权限与安全</div></div>
+          <div><div class="k">负责人</div><div class="v"><span class="avatar" style="width:20px;height:20px;font-size:10px">孔</span>孔祥金</div></div>
+          <div><div class="k">优先级</div><div class="v"><span class="pri p-0"></span>P0</div></div>
+          <div><div class="k">预估 / 实际</div><div class="v" style="font-variant-numeric:tabular-nums">8h / 5.5h</div></div>
+        </div>
+        <div class="tabs"><span class="on">详情</span><span>评论 4</span><span>记录</span></div>
+
+    <!-- AI 执行计划（提交后） -->
+    <div class="plan" role="region" aria-label="AI 执行计划">
+      <div class="plan-top">AI 执行计划 <span class="badge">待确认 · 2 步</span><span style="margin-left:auto;font-weight:400;color:var(--text-3)">基于当前工作项与 2 篇关联文档</span></div>
+      <div class="plan-ask"><b>你说</b><span>把「完成标准」补成可验收的条目，并拆成子任务</span><span class="edit">改一句</span></div>
+      <div class="steps">
+        <div class="step">
+          <span class="box"></span>
+          <div class="body">
+            <div class="line1"><b>补全完成标准</b><span class="tgt">完成标准字段</span></div>
+            <small>新增 3 条可验收条目，保留你已写的 2 条；超出字段长度上限时只填入前两条并提示</small>
+          </div>
+          <span class="peek">预览</span>
+        </div>
+        <div class="step">
+          <span class="box"></span>
+          <div class="body">
+            <div class="line1"><b>拆成子任务</b><span class="tgt">子任务</span></div>
+            <small>新建 3 个：梳理权限判断入口 · 中间件与单测 · 补缺陷关闭权限用例；负责人暂为空</small>
+          </div>
+          <span class="peek">预览</span>
+        </div>
+      </div>
+      <div class="plan-sum"><b>将写入 2 处 · 新增 6 条内容</b><span>范围仅限本工作项</span></div>
+      <div class="plan-acts">
+        <button class="btn ghost">全部取消</button>
+        <span class="spacer2"></span>
+        <button class="btn">预览变更</button>
+        <button class="btn primary">确认执行 2 步</button>
+      </div>
+      <div class="plan-note">执行后逐条写入操作流水（谁、何时、前后值）；查看者可读不可执行。</div>
+      <div class="cont"><input type="text" placeholder="继续补充一句，例如：子任务都指派给我"><span class="send-s">↑</span></div>
+    </div>
+
+
+        <div class="sect">
+          <div class="label">描述<span class="ai-btn small" title="AI 补全描述"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8.6 2.8 10 7l4.2 1.4L10 9.8 8.6 14 7.2 9.8 3 8.4 7.2 7Z"/><path d="M15.2 13.2 15.9 15l1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z"/></svg></span></div>
+          <div class="txt">把任务、需求、文档与 API 四处分散的权限判断收敛到一个中间件，所有写接口只调用一次校验。</div>
+        </div>
+
+        <div class="sect">
+          <div class="label">完成标准<span class="ai-btn small" aria-expanded="true" title="AI 生成完成标准"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8.6 2.8 10 7l4.2 1.4L10 9.8 8.6 14 7.2 9.8 3 8.4 7.2 7Z"/><path d="M15.2 13.2 15.9 15l1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z"/></svg></span></div>
+          <div class="txt" style="font-size:12.5px;line-height:1.7">
+            <div style="color:var(--text)">当前 2 条（手写，保留）：</div>
+            1. 把四处分散的权限判断收敛到一个中间件。<br>
+            2. 所有写接口只调用一次校验。
+          </div>
+        </div>
+
+        <div class="sect">
+          <div class="label">子任务<span style="margin-left:auto;font-weight:400;color:var(--text-3)">2 / 4</span></div>
+          <div class="subs">
+            <div class="sub-row"><span class="box"></span>梳理现有权限判断入口<span class="p">孔祥金</span></div>
+            <div class="sub-row"><span class="box"></span>中间件与单测<span class="p">孔祥金</span></div>
+            <div class="sub-row"><span class="box" style="background:var(--primary);border-color:var(--primary)"></span><span style="color:var(--text-3);text-decoration:line-through">补充缺陷关闭权限用例</span><span class="p">已完成</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

@@ -2,13 +2,12 @@ package com.hourglass.wecom;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Qualifier;
+import com.hourglass.config.OutboundTemplates;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -20,13 +19,12 @@ import java.util.Map;
 @Component
 public class WeComApiClient {
 
-    private final RestTemplate rest;
+    private final OutboundTemplates templates;
     private final ObjectMapper json;
     private final WeComProperties props;
 
-    public WeComApiClient(@Qualifier("wecomRestTemplate") RestTemplate rest,
-                          ObjectMapper json, WeComProperties props) {
-        this.rest = rest;
+    public WeComApiClient(OutboundTemplates templates, ObjectMapper json, WeComProperties props) {
+        this.templates = templates;
         this.json = json;
         this.props = props;
     }
@@ -60,7 +58,7 @@ public class WeComApiClient {
         String url = props.getApiBaseUrl() + "/cgi-bin/message/send?access_token=" + enc(token);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        ResponseEntity<String> resp = rest.postForEntity(url,
+        ResponseEntity<String> resp = templates.wecom().postForEntity(url,
                 new HttpEntity<Map<String, Object>>(payload, headers), String.class);
         JsonNode node = parse(resp.getBody());
         requireOk(node);
@@ -98,7 +96,7 @@ public class WeComApiClient {
     }
 
     private JsonNode get(String url) {
-        ResponseEntity<String> resp = rest.getForEntity(url, String.class);
+        ResponseEntity<String> resp = templates.wecom().getForEntity(url, String.class);
         return parse(resp.getBody());
     }
 

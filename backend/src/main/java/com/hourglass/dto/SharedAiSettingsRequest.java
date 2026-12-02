@@ -30,4 +30,9 @@ public class SharedAiSettingsRequest {
     private Boolean enabled;
 
     private Boolean allowPersonal;
+
+    /** AI 超时（毫秒）；null=保持已保存的值（没有则沿用环境变量默认） */
+    private Integer connectTimeoutMs;
+    private Integer readTimeoutMs;
+    private Integer streamTimeoutMs;
 }

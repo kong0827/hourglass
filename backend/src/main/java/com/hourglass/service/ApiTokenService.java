@@ -47,7 +47,11 @@ public class ApiTokenService {
     private final UserMapper userMapper;
     private final SessionEpochService epochs;
     private final PasswordEncoder passwordEncoder;
-    private final int defaultDays;
+    private final int defaultDaysDefault;
+
+    /** 平台设置里的默认有效期优先；脱离 Spring 的单测未注入时退回构造参数 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
 
     public ApiTokenService(ApiTokenMapper tokenMapper, UserMapper userMapper, SessionEpochService epochs,
                            PasswordEncoder passwordEncoder,
@@ -56,7 +60,13 @@ public class ApiTokenService {
         this.userMapper = userMapper;
         this.epochs = epochs;
         this.passwordEncoder = passwordEncoder;
-        this.defaultDays = defaultDays;
+        this.defaultDaysDefault = defaultDays;
+    }
+
+    private int defaultTokenDays() {
+        return platformSettings == null
+                ? defaultDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.API_TOKEN_DAYS);
     }
 
     public ApiTokenCreated create(String userId, ApiTokenCreateRequest req, String ip) {
@@ -83,7 +93,7 @@ public class ApiTokenService {
             throw AppException.badRequest("令牌类型不合法");
         }
 
-        int days = req.getExpiresInDays() == null ? defaultDays : req.getExpiresInDays();
+        int days = req.getExpiresInDays() == null ? defaultTokenDays() : req.getExpiresInDays();
         if (days < 1 || days > 3650) {
             throw AppException.badRequest("有效期需在 1-3650 天之间");
         }

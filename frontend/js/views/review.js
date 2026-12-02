@@ -3,7 +3,8 @@
 import { API } from "../core/api.js";
 import { $, doneCountEl, pendingCount, pendingList, progCountEl, reviewHoursEl, reviewPendingBox } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { catNameById, catTag, currentRole, progressOf, projectOptionsHTML, reqNameById, rt, state, tagChip } from "../core/state.js";
+import { catNameById, catTag, currentRole, progressOf, projectGroups, projectOptionsHTML, reqNameById, rt, state, setNameById, tagChip } from "../core/state.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { activeView, showView } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
@@ -35,6 +36,21 @@ var REVIEW_REQ_KEY = "ds.reviewReq";
 var reviewReqId = (function(){
   try{ return localStorage.getItem(REVIEW_REQ_KEY) || ""; }catch(e){ return ""; }
 })();
+var reviewReqSetIds = [];
+function reviewSetId(){ return reviewReqId.indexOf("set:") === 0 ? reviewReqId.slice(4) : ""; }
+function reviewProjects(){
+  return (rt.reqList || []).filter(function(r){ return (!r.workspaceId || !rt.currentWs || r.workspaceId === rt.currentWs.id) && (!r.archivedAt || r.id === reviewReqId); });
+}
+function reviewSetProjects(){
+  return reviewSetId() ? reviewProjects().filter(function(r){ return r.setId === reviewSetId() && !r.archivedAt; }) : [];
+}
+function syncReviewSetIds(){ reviewReqSetIds = reviewSetProjects().map(function(r){ return r.id; }); }
+function mountReviewScope(){
+  var sel = $("reviewReq");
+  if(!sel) return;
+  if(sel.__scopeSelector){ sel.__scopeSelector.sync(); return; }
+  sel.__scopeSelector = mountSingleScope(sel, { mode:"single", allValue:"", setPrefix:"set:", projects:reviewProjects, title:"选择项目范围" });
+}
 /* 回顾范围：团队看全空间，我只看自己负责的工作项；团队口径仅空间负责人/管理员可用 */
 var REVIEW_SCOPE_KEY = "ds.reviewScope";
 var REVIEW_ROLE_KEY = "ds.reviewRole";
@@ -129,12 +145,15 @@ function setReviewScope(scope){
 function renderReviewReqOptions(){
   var sel = $("reviewReq");
   if(!sel) return;
-  var list = rt.reqList || [];
   /* 项目列表还没加载完时不能把已保存的项目清掉，否则刷新后会退回「全部项目」 */
-  var exists = list.some(function(r){ return String(r.id) === reviewReqId; });
-  if(reviewReqId && rt.reqsLoaded && !exists) reviewReqId = "";
-  sel.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, reviewReqId);
-  if(reviewReqId && !exists){
+  syncReviewSetIds();
+  var exists = reviewProjects().some(function(r){ return String(r.id) === reviewReqId; });
+  if(reviewReqId && rt.reqsLoaded && (reviewSetId() ? !reviewReqSetIds.length : !exists)) reviewReqId = "";
+  var setHTML = projectGroups(reviewProjects()).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc("set:" + g.set.id) + '"' + (reviewReqId === "set:" + g.set.id ? " selected" : "") + '>项目集 · ' + esc(g.set.name) + '</option>';
+  }).join("");
+  sel.innerHTML = '<option value="">全部项目</option>' + setHTML + projectOptionsHTML(reviewProjects(), reviewReqId);
+  if(reviewReqId && !exists && !reviewSetId()){
     /* 列表里暂时没有（尚未加载完）：补一个占位项，保持选中态与请求范围一致 */
     var opt = document.createElement("option");
     opt.value = reviewReqId;
@@ -142,6 +161,7 @@ function renderReviewReqOptions(){
     sel.appendChild(opt);
   }
   sel.value = reviewReqId;
+  mountReviewScope();
 }
 function isTeamScope(){
   return reviewScope === "team" && canReviewTeam();
@@ -158,16 +178,157 @@ function setReviewLoading(){
   $("reqDist").innerHTML = UI.skeletonRows(3);
   $("doneList").innerHTML = UI.skeletonRows(4);
 }
+function mergeReviewValues(values){
+  var present = values.filter(function(v){ return v !== undefined && v !== null; });
+  if(!present.length) return values[values.length - 1];
+  values = present;
+  if(values.every(function(v){ return Array.isArray(v) && v.every(function(x){ return typeof x === "number"; }); })){
+    var length = values.reduce(function(max,a){ return Math.max(max,a.length); },0), sums = [];
+    for(var i = 0; i < length; i++) sums.push(values.reduce(function(sum,a){ return sum + (Number(a[i]) || 0); },0));
+    return sums;
+  }
+  if(values.some(function(v){ return Array.isArray(v); })){
+    var keyed = [], plain = [], byKey = {};
+    values.forEach(function(list){ (list || []).forEach(function(row){
+      if(!row || typeof row !== "object"){ if(plain.indexOf(row) === -1) plain.push(row); return; }
+      var key = row.id || row.key || row.userId || row.reqId || row.taskId || row.name || row.date || "";
+      if(!key){ if(plain.indexOf(row) === -1) plain.push(row); return; }
+      if(!byKey[key]){ byKey[key] = Object.assign({}, row); keyed.push(byKey[key]); }
+      else byKey[key] = mergeReviewValues([byKey[key], row]);
+    }); });
+    return keyed.concat(plain);
+  }
+  if(values.every(function(v){ return v && typeof v === "object"; })){
+    var out = {}, keys = [];
+    values.forEach(function(v){ Object.keys(v).forEach(function(k){ if(keys.indexOf(k) === -1) keys.push(k); }); });
+    keys.forEach(function(k){ out[k] = mergeReviewValues(values.map(function(v){ return v[k]; })); });
+    return out;
+  }
+  if(values.every(function(v){ return typeof v === "number"; })) return values.reduce(function(a, b){ return a + b; }, 0);
+  return values[values.length - 1];
+}
+function recalcReviewRates(d){
+  var s = d.stats || {};
+  s.late = Math.max(0, (Number(s.withDue) || 0) - (Number(s.onTime) || 0));
+  s.onTimeRate = s.withDue ? Math.round((Number(s.onTime) || 0) * 100 / s.withDue) : 0;
+  var p = d.pace || {};
+  p.utilization = p.capacityMinutes ? Math.min(999, Math.round((Number(p.minutes) || 0) * 100 / p.capacityMinutes)) : 0;
+  p.onTimeRate = p.withDue ? Math.round((Number(p.onTime) || 0) * 100 / p.withDue) : 0;
+  p.dueRate = p.dueTotal ? Math.round((Number(p.dueOnTime) || 0) * 100 / p.dueTotal) : 0;
+  if(d.tests) d.tests.passRate = d.tests.runs ? Math.round((Number(d.tests.passed) || 0) * 100 / d.tests.runs) : 0;
+  if(d.quality){
+    d.quality.passRate = d.quality.runs ? Math.round((Number((d.quality.results || {}).passed) || 0) * 100 / d.quality.runs) : 0;
+  }
+  (d.reqDist || []).forEach(function(r){ r.progressPct = r.taskCount ? Math.round((Number(r.doneCount) || 0) * 100 / r.taskCount) : 0; });
+}
+function mergeReviewTeamMembers(parts){
+  var map = Object.create(null), out = [];
+  parts.forEach(function(p){
+    (p.members || []).forEach(function(row){
+      if(!row || !row.userId) return;
+      if(!map[row.userId]){ map[row.userId] = Object.assign({}, row); out.push(map[row.userId]); return; }
+      var target = map[row.userId];
+      ["created","started","done","open","minutes","overdue","blocked","docs","testDefects"].forEach(function(k){
+        if(row[k] != null) target[k] = (Number(target[k]) || 0) + (Number(row[k]) || 0);
+      });
+      target.load = Math.max(Number(target.load) || 0, Number(row.load) || 0);
+    });
+  });
+  out.forEach(function(row){
+    var runs = 0, passed = 0;
+    parts.forEach(function(p){
+      var hit = (p.members || []).filter(function(x){ return x.userId === row.userId; })[0];
+      if(!hit || !(Number(hit.testRuns) >= 0)) return;
+      var n = Number(hit.testRuns) || 0;
+      runs += n;
+      passed += n * (Number(hit.testPassRate) || 0) / 100;
+    });
+    row.testRuns = runs || -1;
+    row.testPassRate = runs ? Math.round(passed * 100 / runs) : 0;
+    row.unlogged = !row.minutes && (row.done > 0 || row.started > 0);
+  });
+  return out;
+}
+function mergeReviewQuality(parts){
+  var map = Object.create(null), out = [];
+  parts.forEach(function(p){
+    (((p.quality || {}).members) || []).forEach(function(row){
+      if(!row || !row.userId) return;
+      if(!map[row.userId]){ map[row.userId] = Object.assign({}, row); out.push(map[row.userId]); return; }
+      var target = map[row.userId];
+      ["runs","newCases","defects"].forEach(function(k){
+        if(row[k] != null) target[k] = (Number(target[k]) || 0) + (Number(row[k]) || 0);
+      });
+    });
+  });
+  out.forEach(function(row){
+    var runs = 0, passed = 0;
+    parts.forEach(function(p){
+      var hit = (((p.quality || {}).members) || []).filter(function(x){ return x.userId === row.userId; })[0];
+      if(!hit) return;
+      var n = Number(hit.runs) || 0;
+      runs += n;
+      passed += n * (Number(hit.passRate) || 0) / 100;
+    });
+    row.passRate = runs ? Math.round(passed * 100 / runs) : 0;
+  });
+  return out;
+}
+function mergeReviewData(parts){
+  var out = mergeReviewValues(parts);
+  ["weekOffset","weekStart","weekEnd","label","scope","role"].forEach(function(k){ if(parts[0] && parts[0][k] !== undefined) out[k] = parts[0][k]; });
+  if(out.pace && parts[0] && parts[0].pace) out.pace.capacityMinutes = parts[0].pace.capacityMinutes;
+  if(parts.some(function(p){ return p.members && p.members.some(function(m){ return m && m.userId; }); })) out.members = mergeReviewTeamMembers(parts);
+  if(out.quality){
+    out.quality.members = mergeReviewQuality(parts);
+    out.quality.participants = out.quality.members.length;
+    (out.quality.plans || []).forEach(function(plan){
+      plan.progress = plan.total ? Math.round((Number(plan.passed) || 0) * 100 / plan.total) : 0;
+    });
+  }
+  if(!parts[0].scope && out.stats) out.stats.members = 1;
+  recalcReviewRates(out);
+  return out;
+}
+function fetchReviewData(off, team){
+  var params = reviewParams(off);
+  if(team) params.scope = "team";
+  var ids = reviewSetProjects().map(function(r){ return r.id; });
+  if(!ids.length){
+    /* 项目集成员尚未加载时先取全量，列表到位后 enterReviewView 会按成员重取 */
+    if(reviewSetId()) delete params.reqId;
+    return API.get("/api/review", params);
+  }
+  return Promise.all(ids.map(function(id){ return API.get("/api/review", Object.assign({}, params, { reqId:id })); }))
+    .then(function(parts){
+      var out = mergeReviewData(parts);
+      out.reqId = reviewReqId;
+      out.reqName = "项目集 · " + (setNameById(reviewSetId()) || reviewSetId());
+      return out;
+    });
+}
+function teamResultData(d){
+  /* 团队详情接口只认单项目；项目集下不把 set: 下传，明细入口另行拦截 */
+  if(reviewSetId()) d.reqId = "";
+  return d;
+}
+var reviewTeamEl = $("reviewTeamView");
+if(reviewTeamEl) reviewTeamEl.addEventListener("click",function(e){
+  if(reviewSetId() && e.target.closest("[data-rvd]")){
+    e.preventDefault(); e.stopPropagation();
+    toast("项目集范围暂不支持团队明细抽屉，请选择单个项目查看", "warn");
+  }
+},true);
 function fetchReview(weekOffset){
   var team = isTeamScope();
   setReviewLoading();
   var seq = ++rt.reviewSeq;
   rt.reviewTarget = weekOffset === undefined ? null : weekOffset;
-  API.get("/api/review", reviewParams(weekOffset)).then(function(d){
+  fetchReviewData(weekOffset, team).then(function(d){
     if(seq !== rt.reviewSeq) return;
     rt.reviewTarget = d.weekOffset;
     if(team){
-      lastTeamData = d;
+      lastTeamData = teamResultData(d);
       applyWeekHeader(d);
       renderTeamReview(d);
       setReviewCopyable(teamHasEvents(d), "该周没有可复制的团队事件");
@@ -196,7 +357,7 @@ function enterReviewView(){
     var before = reviewReqId;
     renderReviewReqOptions();
     /* 本地记住的项目已被删除/不可见：第一次请求可能 404，列表到位后回到全部项目 */
-    if(before !== reviewReqId) fetchReview(null);
+    if(before !== reviewReqId || (before && reviewSetId())) fetchReview(null);
   });
   fetchReview(null);
 }
@@ -211,11 +372,11 @@ function navWeek(delta){
   rt.reviewTarget = off;
   setReviewLoading();
   var seq = ++rt.reviewSeq;
-  API.get("/api/review", reviewParams(off)).then(function(d){
+  fetchReviewData(off, team).then(function(d){
     if(seq !== rt.reviewSeq) return;
     rt.reviewTarget = d.weekOffset;
     if(team){
-      lastTeamData = d;
+      lastTeamData = teamResultData(d);
       applyWeekHeader(d);
       renderTeamReview(d);
       setReviewCopyable(teamHasEvents(d), "该周没有可复制的团队事件");
@@ -253,6 +414,7 @@ function navWeek(delta){
 function changeReviewReq(){
   var sel = $("reviewReq");
   reviewReqId = sel ? (sel.value || "") : "";
+  syncReviewSetIds();
   try{ localStorage.setItem(REVIEW_REQ_KEY, reviewReqId); }catch(e){ /* 受限环境忽略 */ }
   /* 切项目后重新自动定位该项目最近有记录的周，避免停在一个空周 */
   fetchReview(null);
@@ -473,7 +635,31 @@ function openReviewHours(kind){
   if(!d) return;
   var mine = kind === "mine";
   var params = { weekOffset:d.weekOffset, reqId:d.reqId || null, mine:mine ? 1 : null, limit:100 };
-  API.get("/api/review/hour-logs", params).then(function(page){
+  var ids = reviewSetId() ? reviewReqSetIds.slice() : [d.reqId || null];
+  function logsPage(offset){
+    var sources = ids.map(function(id){ return { id:id, rows:[], loaded:0, total:0, totalMinutes:0, done:false }; });
+    async function fill(){
+      while(sources.some(function(s){ return !s.done; }) && !sources.every(function(s){ return s.done || s.rows.length >= (offset || 0) + 100; })){
+        await Promise.all(sources.filter(function(s){ return !s.done; }).map(function(s){
+          return API.get("/api/review/hour-logs", Object.assign({}, params, { reqId:s.id, offset:s.loaded })).then(function(page){
+            s.rows = s.rows.concat((page && page.items) || []);
+            s.loaded += ((page && page.items) || []).length;
+            s.total = Number(page && page.total) || 0;
+            s.totalMinutes = Number(page && page.totalMinutes) || 0;
+            s.done = !(page && page.hasMore);
+          });
+        }));
+      }
+    }
+    return fill().then(function(){
+      var seen = {}, items = [];
+      sources.forEach(function(s){ s.rows.forEach(function(row){ if(!seen[row.id]){ seen[row.id] = 1; items.push(row); } }); });
+      /* 与服务端 ORDER BY started_at DESC, id DESC 同口径：合并各项目前缀后再切页，排序键不一致会重行/漏行 */
+      items.sort(function(a, b){ return String(b.startedAt || b.date || "").localeCompare(String(a.startedAt || a.date || "")) || (Number(b.id) - Number(a.id)); });
+      return { items:items.slice(offset || 0, (offset || 0) + 100), total:sources.reduce(function(n, s){ return n + s.total; }, 0), totalMinutes:sources.reduce(function(n, s){ return n + s.totalMinutes; }, 0), hasMore:sources.some(function(s){ return !s.done; }) };
+    });
+  }
+  logsPage(0).then(function(page){
     var rows = (page && page.items) || [];
     if(!rows.length){ toast(mine ? "该周期你没有任何计时记录" : "该周期暂无计时记录", "warn"); return; }
     var scopeText = (d.reqName ? "项目「" + d.reqName + "」" : (mine ? "全部项目" : "全空间")) + (mine ? " · 我的" : "");
@@ -481,8 +667,7 @@ function openReviewHours(kind){
       total: page.total,
       hasMore: page.hasMore,
       fetch: function(offset){
-        return API.get("/api/review/hour-logs",
-          Object.assign({}, params, { offset: offset }));
+        return logsPage(offset);
       }
     };
     openLogTable(mine ? "周回顾 · 计时明细 · 我的" : "周回顾 · 计时明细", rows,
@@ -785,6 +970,10 @@ function renderAiReport(r){
 function runAiReport(){
   var d = state.reviewData;
   if(!d || aiReportBusy) return;
+  if(String(d.reqId || "").indexOf("set:") === 0){
+    toast("AI 周报暂只支持单个项目，请选择具体项目后重试", "warn");
+    return;
+  }
   var btn = $("btnAiReport");
   var noteEl = $("reviewAiNote");
   var body = $("reviewAiBody");

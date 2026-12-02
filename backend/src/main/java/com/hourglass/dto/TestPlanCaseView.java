@@ -31,4 +31,12 @@ public class TestPlanCaseView {
     /** 用例全局最近结果（与计划内结果可能不同轮，列表并列展示） */
     private String latestStatus;
     private String latestBugTaskId;
+
+    /** 本计划内最近一轮执行：失败处理抽屉按该轮精确查看证据与缺陷 */
+    private String planRunId;
+    private String planRunEnvironment;
+    private Integer planRunEvidenceCount;
+    private String planRunBugTaskId;
+    private String planRunBugTaskTitle;
+    private String planRunBugTaskStatus;
 }

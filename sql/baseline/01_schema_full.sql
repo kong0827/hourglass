@@ -1,8 +1,8 @@
 -- ============================================================================
 -- sql/baseline/01_schema_full.sql · 沙漏 Hourglass 完整基线 DDL（MySQL 8，utf8mb4）
--- Updated 2026-12-01: full schema after migrations 01-159 (119 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144/152/153 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表、152 新增文档分享访问明细表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列、152 文档分享密码/水印/次数列、153 用例类型/适用阶段/标签列；154 新增用例评论表；155 新增附件正文索引表、156 新增文档章节索引表、157 新增用例评审列（不改表数）；158 新增测试计划用例分派列（不改表数）；159 新增 AI 助手运行、步骤轨迹、治理策略、分级授权、触发器与显式偏好六表）。
+-- Updated 2026-12-02: full schema after migrations 01-166 (122 tables；107/108/130 为数据回填、110/116/117/118/122/124/126/127/128/129/132/137/138/139/140/143/144/152/153 为列变更，均不改表数；123 新增周五补记承接表、131 新增文档收藏表、133 新增 AI 用量日聚合表、134 新增交付说明计划草稿表并扩展快照范围列、135 新增文档引用表、136 新增发布计划分享表、141 新增 API 个人访问令牌表、142 新增企业微信多企业免登与消息 5 张表、146 新增项目风险登记表、145 新增企业微信群机器人表、147 新增版本提测单与收件人 2 张表、152 新增文档分享访问明细表；138 发布计划名称列、139 用例集示例包标记列、140 需求业务提出日期列、143 通知企微开关列、144 发布准备按人企微入队时间列、152 文档分享密码/水印/次数列、153 用例类型/适用阶段/标签列；154 新增用例评论表；155 新增附件正文索引表、156 新增文档章节索引表、157 新增用例评审列（不改表数）；158 新增测试计划用例分派列（不改表数）；159 新增 AI 助手运行、步骤轨迹、治理策略、分级授权、触发器与显式偏好六表；161 增加团队 AI 超时三列（不改表数）、162 新增平台运行参数表；163 邀请增加定向邮箱/账号与接受记录列（不改表数）、164 需求描述放宽为 mediumtext 富文本（不改表数）、165 新增测试计划批量执行幂等两表、166 账号邮箱唯一索引（不改表数））。
 --
--- 完整结构与 sql/01-70、71-89 增量链等效（含 64 测试流程、65 计划-版本关联、66 新成员默认不参与、68 成员公司与项目角色标注、69 成员职能与标签选项、70 项目手动排序、71 富文本描述、74 用例编号、76 需求人工交付判定、77 测试负责人、78 版本终态、79 承诺基线、80 项目里程碑、81 交付说明、82 工作项编号、83 发布条目编号、84 需求编号、85 发布计划编号、86 快照需求编号、87 编号序列、88 用例-工作项追溯、89 发布测试检查策略、93 模块目录层级与用例集、94 文档分类树与空间级文档、95 团队共享 AI 配置、96 动态分组与指定成员可见、97 子任务排序、98 项目多仓库 Git 只读同步、99 文档可见范围、100 用例目录合并与嵌套分组、101 文档分类默认可见范围、102 工作项历史发布人工标记、103 需求池评论、104 需求关注人、105 需求已完成主状态、106 项目集与项目拆分、109 工作项终态已取消、110 评论正文放宽 2000 字、113 需求评审人、114 测试计划执行人、115 发布准备与计划关注、116 推送补充说明、117 企业微信群发送结果、118 保存视图参数放宽、119 交付说明分享补强、120 周五补记、121 轻量自动化与定时报告、123 周五补记未处理项承接、124 工作项创建人、125 文档表格格式、126 发布制品摘要选填、127 发布维护权限范围、128 文档回收站与分享复制开关、129 人工标记发布的空间可配置、130 已有列偏好补入发布态列、131 文档收藏、132 用例执行逐步结果、133 AI 用量日聚合、134 交付说明按发布计划生成、135 文档引用与反链、136 发布计划只读分享、137 本轮提测时间、140 需求业务提出日期、141 API 个人访问令牌、142 企业微信多企业免登与消息五表、145 企业微信群机器人、146 项目风险登记、147 版本提测单与收件人、148 版本已发布事实回填、149 缺陷关闭权限列、150 项目档位能力列、151 成员部门列、152 文档分享密码与访问明细、153 用例类型/适用阶段/标签列、154 用例评论表）；不包含历史业务数据回填。
+-- 完整结构与 sql/01-70、71-89 增量链等效（含 64 测试流程、65 计划-版本关联、66 新成员默认不参与、68 成员公司与项目角色标注、69 成员职能与标签选项、70 项目手动排序、71 富文本描述、74 用例编号、76 需求人工交付判定、77 测试负责人、78 版本终态、79 承诺基线、80 项目里程碑、81 交付说明、82 工作项编号、83 发布条目编号、84 需求编号、85 发布计划编号、86 快照需求编号、87 编号序列、88 用例-工作项追溯、89 发布测试检查策略、93 模块目录层级与用例集、94 文档分类树与空间级文档、95 团队共享 AI 配置、96 动态分组与指定成员可见、97 子任务排序、98 项目多仓库 Git 只读同步、99 文档可见范围、100 用例目录合并与嵌套分组、101 文档分类默认可见范围、102 工作项历史发布人工标记、103 需求池评论、104 需求关注人、105 需求已完成主状态、106 项目集与项目拆分、109 工作项终态已取消、110 评论正文放宽 2000 字、113 需求评审人、114 测试计划执行人、115 发布准备与计划关注、116 推送补充说明、117 企业微信群发送结果、118 保存视图参数放宽、119 交付说明分享补强、120 周五补记、121 轻量自动化与定时报告、123 周五补记未处理项承接、124 工作项创建人、125 文档表格格式、126 发布制品摘要选填、127 发布维护权限范围、128 文档回收站与分享复制开关、129 人工标记发布的空间可配置、130 已有列偏好补入发布态列、131 文档收藏、132 用例执行逐步结果、133 AI 用量日聚合、134 交付说明按发布计划生成、135 文档引用与反链、136 发布计划只读分享、137 本轮提测时间、140 需求业务提出日期、141 API 个人访问令牌、142 企业微信多企业免登与消息五表、145 企业微信群机器人、146 项目风险登记、147 版本提测单与收件人、148 版本已发布事实回填、149 缺陷关闭权限列、150 项目档位能力列、151 成员部门列、152 文档分享密码与访问明细、153 用例类型/适用阶段/标签列、154 用例评论表、155 附件正文索引、156 文档章节索引、157 用例评审列、158 测试计划用例分派列、159 AI 助手六表、161 团队 AI 超时三列、162 平台运行参数表、163 定向邀请列、164 需求描述富文本、165 测试计划批量执行幂等两表、166 账号邮箱唯一索引）；不包含历史业务数据回填。
 -- 全新部署执行本文件即可，无需再跑 sql/ 目录；已有库的日常升级仍使用 sql/ 增量脚本。
 -- 可重复执行（DROP TABLE IF EXISTS + CREATE TABLE）。
 -- ⚠ 本文件含 USE hourglass 与 DROP TABLE，只适用于目标库就是 hourglass 的全新部署。
@@ -49,6 +49,9 @@ CREATE TABLE `ai_shared_setting` (
   `api_key` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT 'API Key（AES-GCM 加密，v1: 前缀）',
   `enabled` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否启用该作用域的共享 AI',
   `allow_personal` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否允许成员改用个人 Key（仅 platform 行生效）',
+  `connect_timeout_ms` int DEFAULT NULL COMMENT 'AI 连接超时（毫秒），NULL=沿用环境变量默认',
+  `read_timeout_ms` int DEFAULT NULL COMMENT 'AI 回答/读取超时（毫秒），NULL=沿用环境变量默认',
+  `stream_timeout_ms` int DEFAULT NULL COMMENT 'AI 流式回答超时（毫秒），NULL=沿用环境变量默认',
   `updated_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '最近修改人显示名',
   `updated_at` datetime DEFAULT NULL COMMENT '最近修改时间',
   PRIMARY KEY (`id`),
@@ -142,7 +145,8 @@ CREATE TABLE `app_user` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_username` (`username`)
+  UNIQUE KEY `uk_username` (`username`),
+  UNIQUE KEY `uk_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `attachment`;
@@ -324,7 +328,7 @@ CREATE TABLE `demand` (
   `req_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '所属项目ID（requirement 表）',
   `demand_no` int DEFAULT NULL COMMENT '项目内需求编号（顺序分配，展示为 DM-001；空=尚未取号）',
   `title` varchar(80) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '需求标题',
-  `description` varchar(2000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '为什么做（背景与价值）',
+  `description` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '需求描述（富文本 HTML，兼容历史纯文本）',
   `source` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '来源（谁提的，如「财务 · 刘」）',
   `proposed_date` date DEFAULT NULL COMMENT '业务提出日期（业务第一次提出这件事的日期；空=未记录）',
   `item_kind` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '新功能' COMMENT '类型：新功能/体验优化/缺陷/其他',
@@ -635,11 +639,17 @@ CREATE TABLE `invite` (
   `id` varchar(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '邀请码（10 位大写字母数字）',
   `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '归属空间ID',
   `created_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '创建人用户ID',
+  `target_email` varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '定向受邀邮箱，NULL=通用邀请',
+  `target_user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '创建时匹配到的已有账号ID，NULL=尚无账号',
   `expires_at` datetime NOT NULL COMMENT '过期时间',
   `used_count` int NOT NULL DEFAULT '0' COMMENT '已通过该链接加入的人数',
+  `accepted_by` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '实际加入的账号ID',
+  `accepted_at` datetime DEFAULT NULL COMMENT '加入完成时间',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
-  KEY `idx_ws` (`workspace_id`)
+  KEY `idx_ws` (`workspace_id`),
+  KEY `idx_ws_target` (`workspace_id`,`target_email`),
+  KEY `idx_target_user` (`target_user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='空间邀请链接';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `invite_project_grant`;
@@ -2388,6 +2398,56 @@ CREATE TABLE `ai_agent_preference` (
   PRIMARY KEY (`workspace_id`,`user_id`,`pref_key`),
   KEY `idx_ai_agent_pref_user` (`workspace_id`,`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `platform_setting`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `platform_setting` (
+  `setting_key` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数键，如 notify.connect-timeout-ms',
+  `setting_value` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数值（字符串），按 key 约定解析',
+  `updated_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL COMMENT '最近修改人显示名',
+  `updated_at` datetime DEFAULT NULL COMMENT '最近修改时间',
+  PRIMARY KEY (`setting_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='平台级运行参数（覆盖环境变量默认值）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `test_plan_batch_run`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `test_plan_batch_run` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `workspace_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `user_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `plan_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `request_key` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `request_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `state` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'processing',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `completed_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_plan_batch_request` (`workspace_id`,`user_id`,`plan_id`,`request_key`),
+  KEY `idx_plan_batch_plan` (`plan_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='测试计划批量执行请求（幂等键与状态）';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `test_plan_batch_run_item`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `test_plan_batch_run_item` (
+  `id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `batch_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `item_index` int NOT NULL,
+  `case_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `state` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'pending',
+  `outcome` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `status` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `run_id` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `error_code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `message` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `lease_until` datetime DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_plan_batch_item` (`batch_id`,`item_index`),
+  KEY `idx_plan_batch_item_state` (`batch_id`,`state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='测试计划批量执行逐项进度与结果';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 

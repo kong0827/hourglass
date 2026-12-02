@@ -20,13 +20,14 @@ public final class HtmlSanitizer {
     private HtmlSanitizer() {
     }
 
-    /** 任务描述允许的标签：与 SunEditor 工具栏对齐， lighter than 需求文档。 */
+    /** 任务描述允许的标签：与 SunEditor 工具栏对齐（表格/分隔线/引用/代码块都在工具栏里，
+        服务端不能剥掉，否则保存一次就丢内容）；只去掉标题层级， lighter than 需求文档。 */
     private static final Safelist TASK_DESC_SAFELIST = Safelist.relaxed()
-            .removeTags("h1", "h2", "h3", "h4", "h5", "h6", "hr", "blockquote", "pre", "table",
-                    "thead", "tbody", "tr", "td", "th", "caption", "col", "colgroup")
-            .addTags("s")
+            .removeTags("h1", "h2", "h3", "h4", "h5", "h6")
+            /* relaxed 白名单本身不含 hr 与 s，工具栏有分隔线/删除线，需补上 */
+            .addTags("hr", "s")
             /* data-size 是 SunEditor 拖拽缩放写入的尺寸记录，需放行才能在 filterImages 里转成 style */
-            .addAttributes("img", "src", "alt", "width", "height", "data-size")
+            .addAttributes("img", "src", "alt", "width", "height", "data-size", "data-se-size")
             .addAttributes("a", "href", "title", "target", "rel")
             .addAttributes(":all", "class", "style")
             /* 描述图片存站内相对路径（/api/attachments/...），部署前缀由前端渲染时补；
@@ -38,7 +39,7 @@ public final class HtmlSanitizer {
     private static final int TASK_DESC_MAX = 3_000_000;
 
     private static final Set<String> STYLE_ALLOW = new HashSet<String>(
-            Arrays.asList("color", "background-color", "text-align"));
+            Arrays.asList("color", "background-color", "text-align", "width", "height"));
 
     private static final Pattern STYLE_VALUE =
             Pattern.compile("^[#a-zA-Z0-9(),.%\\s-]{1,60}$");
@@ -110,7 +111,9 @@ public final class HtmlSanitizer {
     private static void filterImages(org.jsoup.nodes.Element body) {
         for (org.jsoup.nodes.Element img : body.select("img")) {
             String src = img.attr("src");
-            boolean ok = (src.indexOf("/api/attachments/") >= 0
+            /* 站内路径必须以 / 开头再匹配附件前缀：indexOf 会把
+               "javascript:…/api/attachments/" 这类伪装 src 也放进来 */
+            boolean ok = ((src.startsWith("/") && src.contains("/api/attachments/"))
                     || src.startsWith("http://") || src.startsWith("https://"))
                     && src.length() <= 2048;
             if (!ok) {
@@ -121,6 +124,7 @@ public final class HtmlSanitizer {
             String width = img.attr("width");
             String height = img.attr("height");
             String dataSize = img.attr("data-size");
+            String seSize = img.attr("data-se-size");
             img.clearAttributes();
             img.attr("src", src);
             if (!alt.isEmpty()) {
@@ -133,7 +137,7 @@ public final class HtmlSanitizer {
             if (isPx(height)) {
                 img.attr("height", height);
             }
-            applyImgSize(img, dataSize);
+            applyImgSize(img, !dataSize.isEmpty() ? dataSize : seSize);
         }
     }
 

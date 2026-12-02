@@ -502,6 +502,7 @@ public class ManagerService {
                     matched.add(task);
                 }
             }
+            sortByCreatedDesc(matched);
         } else if ("delivery".equals(kind)) {
             String expected = bucket == null ? "" : bucket.trim();
             if (expected.isEmpty()) {
@@ -2215,7 +2216,7 @@ public class ManagerService {
                 LocalDateTime left = a.getCompletedAt();
                 LocalDateTime right = b.getCompletedAt();
                 if (left == null && right == null) {
-                    return 0;
+                    return a.getId().compareTo(b.getId());
                 }
                 if (left == null) {
                     return 1;
@@ -2223,7 +2224,9 @@ public class ManagerService {
                 if (right == null) {
                     return -1;
                 }
-                return right.compareTo(left);
+                int c = right.compareTo(left);
+                /* 同一时刻按 id 升序收口：跨项目合并下钻要求全序一致，否则翻页会重行/漏行 */
+                return c != 0 ? c : a.getId().compareTo(b.getId());
             }
         });
     }
@@ -2235,7 +2238,7 @@ public class ManagerService {
                 LocalDateTime left = a.getCreatedAt();
                 LocalDateTime right = b.getCreatedAt();
                 if (left == null && right == null) {
-                    return 0;
+                    return a.getId().compareTo(b.getId());
                 }
                 if (left == null) {
                     return 1;
@@ -2243,7 +2246,8 @@ public class ManagerService {
                 if (right == null) {
                     return -1;
                 }
-                return right.compareTo(left);
+                int c = right.compareTo(left);
+                return c != 0 ? c : a.getId().compareTo(b.getId());
             }
         });
     }

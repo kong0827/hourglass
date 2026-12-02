@@ -93,7 +93,10 @@ public class RequirementDocService {
 
     /** 回收站保留天数；与工作项回收站共用 app.trash.retain-days */
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
-    private int trashKeepDays = AppLimits.TRASH_RETAIN_DAYS;
+    private int trashKeepDaysDefault = AppLimits.TRASH_RETAIN_DAYS;
+    /** 平台设置里的参数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
 
     /** 文档可见范围（照用例分组三档），仅对已发布文档生效 */
     public static final String VIS_TEAM = "team";
@@ -867,7 +870,7 @@ public class RequirementDocService {
         deletionTrace.recordDelete(workspaceId, userId, "requirement_doc_delete", "requirement_doc", id,
                 d.getTitle(), "删除需求文档「" + d.getTitle() + "」（"
                         + (d.getReqId() == null ? "未归属项目" : "项目 " + d.getReqId())
-                        + "；移入回收站，" + trashKeepDays + " 天内可恢复）");
+                        + "；移入回收站，" + trashKeepDays() + " 天内可恢复）");
         /* 子文档提升到被删文档的父级，避免整棵子树变成孤儿 */
         docMapper.reparentChildren(workspaceId, id, d.getParentId());
         /* 回收站里的文档必须立刻对外不可见：旧公开链接直接吊销 */
@@ -880,7 +883,7 @@ public class RequirementDocService {
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
                 "delete", "将文档「" + d.getTitle() + "」移入回收站");
         notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已移入回收站",
-                trashKeepDays + " 天内可在文档列表的回收站中恢复，过期后自动清理");
+                trashKeepDays() + " 天内可在文档列表的回收站中恢复，过期后自动清理");
     }
 
     /** 项目被删除时连带清理（由 RequirementService 调用） */
@@ -1123,7 +1126,19 @@ public class RequirementDocService {
     private static final int UNLOCK_LOCK_MINUTES = 15;
     /** 分享链接默认有效期（天）；创建时未传 days 使用 */
     @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
-    private int shareDefaultDays = AppLimits.SHARE_DEFAULT_DAYS;
+    private int shareDefaultDaysDefault = AppLimits.SHARE_DEFAULT_DAYS;
+
+    private int trashKeepDays() {
+        return platformSettings == null
+                ? trashKeepDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.TRASH_RETAIN_DAYS);
+    }
+
+    private int shareDefaultDays() {
+        return platformSettings == null
+                ? shareDefaultDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.SHARE_DEFAULT_DAYS);
+    }
 
     /** 生成/重置分享链接：仅已发布文档可分享；权限=项目/空间可写者（分发已发布内容，不走创建人门控，与发布/改删区分） */
     public ReqDocShare createShare(String userId, String workspaceId, String docId) {
@@ -1153,7 +1168,7 @@ public class RequirementDocService {
             throw AppException.badRequest("仅团队共享文档可生成公开分享链接，请先调整可见范围");
         }
         int expireDays = days == null
-                ? Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, shareDefaultDays))
+                ? Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, shareDefaultDays()))
                 : Math.max(SHARE_DAYS_MIN, Math.min(SHARE_DAYS_MAX, days));
         ReqDocShare share = new ReqDocShare();
         share.setWorkspaceId(workspaceId);

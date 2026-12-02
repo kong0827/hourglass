@@ -9,11 +9,13 @@ import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
 import { fitInsertedImage, notifyResizeHint } from "./img-fit.js";
 import { attachEmojiButton } from "./emoji-kit.js";
+import { loadSunEditor, createSunEditor, bindEditorEvents, loadPurify, sanitizeEditorHTML, editorFallbackText } from "./sun-editor.js";
 import { companyChipHTML, companyNameOf, companyColor } from "../lib/company.js";
 import { loadProjectMembers, peekProjectMembers, memberRoleTitles, effectiveMemberRole, taskMemberLabel } from "../lib/member-labels.js";
 import { openPeoplePicker, optionSubText } from "../lib/people-picker.js";
 import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentSend, btnDeleteTask, btnTaskNew, btnSaveTask, btnSaveTaskContinue, btnTaskWatch, btnTimer, btnTimerAdd, rfHoursAdd, commentAttachChips, commentAttachTip, commentCount, commentList, dlgTimeAdd, dlgTimeAddCancel, dlgTimeAddOk, drawerNotice, drawerNoticeReload, drawerNoticeText, fAttach, fComments, fSubtasks, fTimeline, fTitle, fWork, iActual, iAttachFile, iBlocked, iBlockedReason, iCol, iComment, iCommentFiles, iDesc, iDue, iEstimate, iTestEstimate, iNote, iOwner, iProg, iRemind, iRemindTarget, iReq, iStart, iSubNew, iTags, iTimeDate, iTimeHours, iTimeNote, iTimeProject, iTimeUser, iTitle, progVal, segCat, segDue, segPri, segProg, segRecur, segStart, subCount, subList, tagWrap, taskDrawer, taskDrawerTitle, taskForm, taskWatchLabel, timelineBox, workLogList, workVal } from "./dom.js";
 import { icon } from "./icons.js";
+import { mountSingleScope, openProjectScope } from "./project-scope-selector.js";
 import { createMentionPicker } from "./mention-picker.js";
 import { canCloseBug, canEditReq, canEditTask, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
@@ -23,6 +25,8 @@ import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLin
 import { GS } from "../lib/gantt-shared.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { loadView, viewModule } from "./view-loader.js";
+/* 只读渲染也要清洗历史 HTML：预加载清洗库（编辑态由 loadSunEditor 绑定加载） */
+loadPurify().catch(function(){ /* 只读路径已降级为纯文本 */ });
 /* 树形视图懒加载：已加载才刷新，避免为一次刷新拉取整个模块 */
 function refreshTreeIfOpen(){
   var m = viewModule("tree");
@@ -231,7 +235,12 @@ function renderReadDesc(){
   var box = $("readDesc");
   if(!box || box.isContentEditable || inlineDesc) return;
   var html = readTask().description || "";
-  box.innerHTML = html ? (isHtml(html) ? descHtmlForEditor(html) : plainTextToHtml(html)) : "";
+  /* 历史 HTML 可能带脚本/事件属性：只读渲染必须经 DOMPurify，库未就绪时降级为文本 */
+  box.innerHTML = html
+    ? (isHtml(html)
+      ? (window.DOMPurify ? sanitizeEditorHTML(descHtmlForEditor(html)) : esc(html))
+      : plainTextToHtml(html))
+    : "";
 }
 function renderReadChecklist(){
   var list = rt.subtasksCache || [], done = 0;
@@ -657,52 +666,46 @@ function renderReadView(){
 }
 /* 任务描述富文本编辑器（SunEditor） */
 var taskDescEditor = null, taskDescEditorPromise = null, pendingTaskDesc = null, pendingDescReadOnly = null,
-    taskDescSuppressChange = false, sunEditorLibPromise = null;
+    taskDescSuppressChange = false, taskDescFallback = null;
 function plainTextToHtml(text){
   if(!text) return "";
   return text.split(/\n\n+/).map(function(p){
     return "<p>" + p.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>") + "</p>";
   }).join("");
 }
-function loadSunEditorLib(){
-  if(window.SUNEDITOR && window.SUNEDITOR_LANG && window.SUNEDITOR_LANG.zh_cn) return Promise.resolve();
-  if(sunEditorLibPromise) return sunEditorLibPromise;
-  function loadLang(){
-    return new Promise(function(resolve, reject){
-      var l = document.createElement("script");
-      l.src = "vendor/suneditor/lang/zh_cn.js";
-      l.onload = function(){ resolve(); };
-      l.onerror = function(){ reject(new Error("富文本编辑器中文语言包加载失败，请检查网络后重试")); };
-      document.head.appendChild(l);
-    });
-  }
-  sunEditorLibPromise = new Promise(function(resolve, reject){
-    if(window.SUNEDITOR) return resolve();
-    var css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = "vendor/suneditor/suneditor.min.css";
-    document.head.appendChild(css);
-    var s = document.createElement("script");
-    s.src = "vendor/suneditor/suneditor.min.js";
-    s.onload = function(){ resolve(); };
-    s.onerror = function(){ reject(new Error("富文本编辑器加载失败，请检查网络后重试")); };
-    document.head.appendChild(s);
-  }).then(loadLang).catch(function(e){
-    sunEditorLibPromise = null;
-    throw e;
-  });
-  return sunEditorLibPromise;
-}
 function syncTaskDescEditorReadOnly(){
+  if(taskDescFallback) taskDescFallback.disabled = !!pendingDescReadOnly;
   if(!taskDescEditor) return;
   if(pendingDescReadOnly) taskDescEditor.disable(); else taskDescEditor.enable();
+}
+/* 编辑器加载失败降级：iDesc 是空 div，不放输入区的话描述既看不见也改不了 */
+function showTaskDescFallback(){
+  var host = $("iDesc");
+  if(!host || taskDescFallback || taskDescEditor) return;
+  var ta = document.createElement("textarea");
+  ta.style.width = "100%";
+  ta.style.minHeight = "120px";
+  ta.setAttribute("aria-label", "描述（纯文本降级编辑）");
+  ta.value = editorFallbackText(pendingTaskDesc);
+  ta.addEventListener("input", function(){ rt.formDirty = true; });
+  host.appendChild(ta);
+  taskDescFallback = ta;
+  pendingTaskDesc = null;
+  syncTaskDescEditorReadOnly();
+  toast("富文本编辑器加载失败，已降级为纯文本编辑，请检查网络后重试", "warn");
 }
 function ensureTaskDescEditor(){
   if(taskDescEditor) return Promise.resolve(taskDescEditor);
   if(taskDescEditorPromise) return taskDescEditorPromise;
-  taskDescEditorPromise = loadSunEditorLib().then(function(){
+  taskDescEditorPromise = loadSunEditor().then(function(){
     if(!$("iDesc")){ taskDescEditorPromise = null; return null; }
-    taskDescEditor = SUNEDITOR.create("iDesc", {
+    if(taskDescFallback){
+      /* 编辑器恢复可用：把降级输入区的内容带回来再移除 */
+      pendingTaskDesc = taskDescFallback.value;
+      taskDescFallback.remove();
+      taskDescFallback = null;
+    }
+    taskDescEditor = createSunEditor("iDesc", {
       lang: window.SUNEDITOR_LANG.zh_cn,
       width: "100%",
       height: "auto",
@@ -725,16 +728,16 @@ function ensureTaskDescEditor(){
       charCounter: false,
       imageUploadSizeLimit: 3 * 1024 * 1024
     });
-    /* SunEditor 的上传钩子挂在实例上，创建后再赋值；写进 options 不会生效。
-       粘贴图片与工具栏选图都走这里，避免默认塞 base64。 */
-    taskDescEditor.onImageUploadBefore = taskDescImages.handleBefore;
-    taskDescEditor.onImageUpload = function(targetImg){
-      var host = $("iDesc");
-      var fresh = fitInsertedImage(targetImg, host && host.parentElement
-        ? host.parentElement.querySelector(".sun-editor-editable") : null);
-      if(fresh) notifyResizeHint();
-    };
-    taskDescEditor.onChange = function(){ if(taskDescSuppressChange) return; rt.formDirty = true; };
+    bindEditorEvents(taskDescEditor, {
+      onImageUploadBefore: taskDescImages.handleBefore,
+      onImageUpload: function(targetImg){
+        var host = $("iDesc");
+        var fresh = fitInsertedImage(targetImg, host && host.parentElement
+          ? host.parentElement.querySelector(".sun-editor-editable") : null);
+        if(fresh) notifyResizeHint();
+      },
+      onChange: function(){ if(taskDescSuppressChange) return; rt.formDirty = true; }
+    });
     attachEmojiButton($("iDesc"), taskDescEditor);
     syncTaskDescEditorReadOnly();
     if(pendingTaskDesc !== null){
@@ -773,12 +776,16 @@ function setTaskDescContent(htmlOrText){
       taskDescEditor.setContents(descHtmlForEditor(html), false);
     }finally{ taskDescSuppressChange = false; }
     pendingTaskDesc = null;
+  }else if(taskDescFallback){
+    taskDescFallback.value = editorFallbackText(pendingTaskDesc);
+    pendingTaskDesc = null;
   }else{
-    ensureTaskDescEditor();
+    ensureTaskDescEditor().catch(showTaskDescFallback);
   }
 }
 function getTaskDescContent(){
   if(taskDescEditor) return descHtmlForSave(taskDescEditor.getContents(true));
+  if(taskDescFallback) return taskDescFallback.value;
   if(pendingTaskDesc !== null) return pendingTaskDesc;
   return "";
 }
@@ -2328,6 +2335,11 @@ function populateReqSelect(keepId){
   }
   /* 项目下拉重建时值可能被收回（如项目已删）：记下来，避免把这次程序化变化当成用户换项目 */
   lastReqValue = iReq.value;
+  if(iReq.__scopeSelector) iReq.__scopeSelector.sync();
+  else iReq.__scopeSelector = mountSingleScope(iReq, {
+    mode:"owner", allowNone:true, isProjectDisabled:function(r){ return !canEditReq(r.id); },
+    projects:function(){ return rt.reqList.filter(function(r){ return !r.archivedAt || r.id === iReq.value; }); }
+  });
 }
 /* 项目候选以服务端花名册为准；未返回时不先开放全部空间成员。 */
 var projectRoleLoading = Object.create(null), projectRoleErrors = Object.create(null);
@@ -5137,9 +5149,9 @@ function startInlineDescEdit(el){
   el.hidden = true;
   el.parentElement.insertBefore(host, el.nextSibling);
   var st = inlineDesc = { el: el, host: host, box: null, ed: null, before: el.innerHTML || "" };
-  loadSunEditorLib().then(function(){
+  loadSunEditor().then(function(){
     if(inlineDesc !== st || !host.isConnected){ return; }
-    var ed = SUNEDITOR.create(host, {
+    var ed = createSunEditor(host, {
       lang: window.SUNEDITOR_LANG.zh_cn,
       width: "100%",
       height: "auto",
@@ -5158,10 +5170,12 @@ function startInlineDescEdit(el){
     var box = st.box;
     if(box) box.classList.add("inline-desc-editor");
     /* SunEditor 的上传钩子挂在实例上；粘贴与工具栏选图都走这里，避免默认塞 base64 */
-    ed.onImageUploadBefore = taskDescImages.handleBefore;
-    ed.onImageUpload = function(targetImg){
-      if(fitInsertedImage(targetImg, inlineDescEditable())) notifyResizeHint();
-    };
+    bindEditorEvents(ed, {
+      onImageUploadBefore: taskDescImages.handleBefore,
+      onImageUpload: function(targetImg){
+        if(fitInsertedImage(targetImg, inlineDescEditable())) notifyResizeHint();
+      }
+    });
     ed.setContents(descHtmlForEditor(st.before), false);
     var area = inlineDescEditable();
     if(!area){ endInlineDescEdit(false); return; }
@@ -5225,7 +5239,7 @@ function descImagesResized(beforeHtml, afterHtml){
   return false;
 }
 function descSizeOf(img){
-  var size = img.getAttribute("data-size");
+  var size = img.getAttribute("data-se-size") || img.getAttribute("data-size");
   if(!size){
     var w = img.style && img.style.width, h = img.style && img.style.height;
     size = w || h ? (w || "") + "," + (h || "") : "";
@@ -6603,54 +6617,45 @@ function openProjectFact(anchor){
     return;
   }
   var cur = iReq.value || "";
-  /* 与抽屉里的原生下拉同一份候选：未归档项目 + 当前（可能已归档）项目，按项目集分组 */
-  var list = rt.reqList.filter(function(r){ return !r.archivedAt || r.id === cur; });
-  var items = '<button class="menu-item" type="button" data-fact-req="">（无项目）' +
-    (!cur ? '<span class="k">当前</span>' : '') + '</button>';
-  projectGroups(list).forEach(function(g){
-    items += '<div class="menu-sec fact-sec">' + esc(g.set ? g.set.name : "未分组") + '</div>';
-    items += g.rows.map(function(r){
-      return '<button class="menu-item fact-sub" type="button" data-fact-req="' + esc(r.id) + '">' +
-        esc(r.name) + (r.containerKind ? "（公共）" : "") + (r.archivedAt ? "（已归档）" : "") +
-        (cur === r.id ? '<span class="k">当前</span>' : '') + '</button>';
-    }).join("");
+  openProjectScope(anchor, {
+    mode:"owner",
+    value:cur || null,
+    allowNone:true,
+    title:"所属项目",
+    projects:rt.reqList.filter(function(r){ return !r.archivedAt || r.id === cur; }),
+    isProjectDisabled:function(r){ return !canEditReq(r.id); },
+    onChange:function(next){
+      var target = next || "";
+      if(target === (iReq.value || "")) return;
+      if(target && !canEditReq(target)){ toast("你对该项目没有写权限", "warn"); return; }
+      var hasDemand = !!($("iDemand") && $("iDemand").value);
+      UI.showConfirm({
+        title: "切换所属项目？",
+        msg: hasDemand
+          ? "切换后会解除当前需求关联，并按新项目重载分类、计划版本与负责人候选。"
+          : "切换后会按新项目重载分类、计划版本与负责人候选。",
+        okText: "切换项目"
+      }).then(function(ok){
+        if(!ok || !rt.editingId) return;
+        var view = { tab: drawerTab, scroll: drawerBodyEl ? drawerBodyEl.scrollTop : 0 };
+        iReq.value = target;
+        iReq.dispatchEvent(new Event("change", { bubbles: true }));
+        var tries = 0;
+        (function waitVersionReady(){
+          if(!rt.editingId || rt.drawerReadOnly) return;
+          var vs = $("iVersion");
+          if(vs && vs.getAttribute("data-ready")){ factSave(); return; }
+          if(++tries > 80){
+            /* 版本候选没回来就不能整单保存：表单停在改选后的项目上是假关联，直接还原 */
+            toast("计划版本加载失败，项目未切换，已还原为原项目", "warn");
+            revertFailedFactSave(view);
+            return;
+          }
+          setTimeout(waitVersionReady, 100);
+        })();
+      });
+    }
   });
-  var el = factMenu("所属项目", items);
-  el.addEventListener("click", function(e){
-    var b = e.target.closest("[data-fact-req]");
-    if(!b) return;
-    var next = b.dataset.factReq || "";
-    UI.closeAllPops();
-    if(next === (iReq.value || "")) return;
-    if(next && !canEditReq(next)){ toast("你对该项目没有写权限", "warn"); return; }
-    var hasDemand = !!($("iDemand") && $("iDemand").value);
-    UI.showConfirm({
-      title: "切换所属项目？",
-      msg: hasDemand
-        ? "切换后会解除当前需求关联，并按新项目重载分类、计划版本与负责人候选。"
-        : "切换后会按新项目重载分类、计划版本与负责人候选。",
-      okText: "切换项目"
-    }).then(function(ok){
-      if(!ok || !rt.editingId) return;
-      var view = { tab: drawerTab, scroll: drawerBodyEl ? drawerBodyEl.scrollTop : 0 };
-      iReq.value = next;
-      iReq.dispatchEvent(new Event("change", { bubbles: true }));
-      var tries = 0;
-      (function waitVersionReady(){
-        if(!rt.editingId || rt.drawerReadOnly) return;
-        var vs = $("iVersion");
-        if(vs && vs.getAttribute("data-ready")){ factSave(); return; }
-        if(++tries > 80){
-          /* 版本候选没回来就不能整单保存：表单停在改选后的项目上是假关联，直接还原 */
-          toast("计划版本加载失败，项目未切换，已还原为原项目", "warn");
-          revertFailedFactSave(view);
-          return;
-        }
-        setTimeout(waitVersionReady, 100);
-      })();
-    });
-  });
-  openFactPop(el, anchor);
 }
 /* 关联卡依赖汇总：按当前工作项统计前置 / 后置条数（depState 打开抽屉即加载） */
 function depAssocCounts(){

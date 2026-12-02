@@ -5,6 +5,9 @@ import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } fro
 import { loadCategories } from "../core/app.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment } from "../core/attach-kit.js";
+import { createDescImageUploader } from "../core/desc-image.js";
+import { fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
+import { loadSunEditor, createSunEditor, bindEditorEvents, loadPurify, editorFallbackText } from "../core/sun-editor.js";
 import { attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
 import { $ } from "../core/dom.js";
 import { openDateAt } from "../core/date-picker.js";
@@ -14,6 +17,7 @@ import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
+import { expandedProjects, mountSingleScope, multiLabel, openProjectScope } from "../core/project-scope-selector.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
@@ -21,7 +25,7 @@ import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCa
 import { canEditReq, canManageCase, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
-import { PRIORITIES, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText } from "../lib/format.js";
+import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { STAGE_META } from "../lib/stage-hours.js";
 import { triggerDownload } from "../lib/download.js";
@@ -29,6 +33,9 @@ import { registerHelp, caliberMarkHTML, initCaliberHelp } from "../lib/caliber-h
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { defaultDraftOwnerOptions, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, readDraftOwner } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
+
+/* 只读渲染与编辑器共用 DOMPurify；加载失败时只读路径降级为纯文本 */
+loadPurify().catch(function(){ /* 降级路径已兜底 */ });
 
 var demandReq = $("demandReq"), demandsMeta = $("demandsMeta"), demandBody = $("demandBody"),
     demandGanttBar = $("demandGanttBar"), demandGanttHelp = $("demandGanttHelp"), demandsPage = $("demandsPage"),
@@ -245,11 +252,30 @@ function wsjfText(d){
 
 /* ---------- 加载 ---------- */
 
+var DEMAND_SET_PREFIX = "set:";
 function syncReqSel(){
   if(!demandReq) return;
   var list = rt.reqList.filter(function(r){ return !r.archivedAt || r.id === rt.demandReqId; });
-  demandReq.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, rt.demandReqId);
-  demandReq.value = rt.demandReqId || "";
+  /* 原生 select 对统一选择器保持空值=全部、项目 ID=单项目；项目集值仅用于交接，
+     随后的 change 立即展开，绝不把 set: 交给旧接口。 */
+  var setOptions = projectGroups(rt.reqList).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc(DEMAND_SET_PREFIX + g.set.id) + '">' + esc(g.set.name) + '（项目集）</option>';
+  }).join("");
+  demandReq.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, rt.demandReqId) + setOptions;
+  demandReq.value = rt.demandReqId || demSmart.boardReq || "";
+  if(demandReq.__scopeSelector) demandReq.__scopeSelector.sync();
+  else demandReq.__scopeSelector = mountSingleScope(demandReq, {
+    mode:"single", allValue:"", setPrefix:DEMAND_SET_PREFIX, title:"看板项目范围",
+    projects:function(){ return rt.reqList || []; }
+  });
+}
+function demandBoardScopeFromNative(raw){
+  if(raw.indexOf(DEMAND_SET_PREFIX) !== 0) return { reqId:raw || null, reqs:[] };
+  var setId = raw.slice(DEMAND_SET_PREFIX.length);
+  var reqs = (rt.reqList || []).filter(function(r){ return r.setId === setId && !r.archivedAt; }).map(function(r){ return r.id; });
+  if(reqs.length === 1) return { reqId:reqs[0], reqs:[] };
+  if(!reqs.length) toast("项目集没有可筛选项目，看板保持全部项目", "warn");
+  return { reqId:null, reqs:reqs };
 }
 var demandLoadSeq = 0;
 function readDemandRoute(){
@@ -301,6 +327,14 @@ function demandViewHash(mode){ return "#/demands?view=" + encodeURIComponent(mod
 /* 看板只有「全部 / 单个项目」，列表与甘特用多项目筛选。
    以 demSmart.reqs 为准对齐看板聚焦：0 个或 2 个以上都回到全部，1 个则聚焦该项目。 */
 function syncBoardScopeFromReqs(){
+  if(demSmart.boardReq){
+    var saved = demandBoardScopeFromNative(demSmart.boardReq);
+    if(saved.reqs.length && saved.reqs.slice().sort().join(",") === demSmart.reqs.slice().sort().join(",")){
+      rt.demandReqId = demSmart.boardReq;
+      return rt.demandReqId;
+    }
+    demSmart.boardReq = "";
+  }
   rt.demandReqId = demSmart.reqs.length === 1 ? demSmart.reqs[0] : null;
   return rt.demandReqId;
 }
@@ -326,7 +360,7 @@ function switchDemandMode(m){
 function openDemandWorkpage(status, stage){
   if(!COLS.some(function(c){ return c[0] === status; })) return;
   var fromWork = demWork.active;
-  var reqId = fromWork ? demWork.reqId : (rt.demandReqId || null);
+  var reqId = fromWork ? demWork.reqId : (rt.demandReqId || demSmart.boardReq || null);
   var q = fromWork ? demWork.q : (demSmart.q || "");
   var pris = fromWork ? demWork.pris.slice() : demSmart.pris.slice();
   demWork.active = false;
@@ -372,22 +406,24 @@ function loadDemands(opts){
     if(demandsMeta) demandsMeta.textContent = "";
     return;
   }
-  var reqId = rt.demandReqId;
+  var rawReqId = rt.demandReqId || demSmart.boardReq || "";
+  var boardScope = demandBoardScopeFromNative(rawReqId);
+  var reqs = boardScope.reqs.join(",");
   var wsId = rt.currentWs && rt.currentWs.id;
   if(!silent) demandBody.innerHTML = UI.skeletonRows(2);
   /* 「全部项目」没有版本清单可拉：卡片版本名由列表行自带，排期对话框按需求所属项目现查 */
   Promise.all([
     API.get("/api/demands/board", {
-      reqId: reqId, limit: DEMAND_BOARD_PAGE,
+      reqId: boardScope.reqId, reqs: reqs, limit: DEMAND_BOARD_PAGE,
       q: demSmart.q || null,
       pris: demSmart.pris.join(","),
       kinds: demSmart.kinds.join(","),
       cats: demSmart.cats.join(","),
       deliveryStage: demBoardStage === "all" ? null : demBoardStage
     }),
-    reqId ? API.get("/api/versions", { reqId: reqId }) : Promise.resolve([])
+    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId }) : Promise.resolve([])
   ]).then(function(rs){
-    if(seq !== demandLoadSeq || rt.demandReqId !== reqId) return;
+    if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
     if(listPrefs.viewMode("demand-pool") !== "board") return;
     demandBoard = rs[0].columns || {};
@@ -615,9 +651,11 @@ function loadMoreDemandColumn(status){
   if(!col || !col.hasMore) return Promise.resolve(false);
   var extra = demandColExtra[status] = demandColExtra[status] || [];
   var seq = demandLoadSeq;
-  var reqId = rt.demandReqId;
+  var rawReqId = rt.demandReqId || demSmart.boardReq || "";
+  var scope = demandBoardScopeFromNative(rawReqId);
   return API.get("/api/demands/page", {
-    reqId: reqId, status: status, offset: col.items.length + extra.length,
+    reqId: scope.reqId, status: status, offset: col.items.length + extra.length,
+    reqs: scope.reqs.join(","),
     limit: DEMAND_BOARD_PAGE,
     q: demSmart.q || null,
     pris: demSmart.pris.join(","),
@@ -625,7 +663,7 @@ function loadMoreDemandColumn(status){
     cats: demSmart.cats.join(","),
     deliveryStage: demStageKeys(status).indexOf(demBoardStage) >= 0 ? demBoardStage : null
   }).then(function(page){
-    if(seq !== demandLoadSeq || rt.demandReqId !== reqId) return false;
+    if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return false;
     var known = {};
     col.items.concat(extra).forEach(function(d){ known[d.id] = 1; });
     (page.items || []).forEach(function(d){
@@ -1036,9 +1074,11 @@ function cardHTML(d, opts){
 /* ---------- 主状态工作页：全局页签 + 筛选指标 + 分页泳道卡片 ---------- */
 
 function demWorkParams(offset, limit){
+  var scope = demandBoardScopeFromNative(demWork.reqId || "");
   return {
     status:demWork.status,
-    reqId:demWork.reqId || null,
+    reqId:scope.reqId || null,
+    reqs:scope.reqs.join(","),
     q:demWork.q || null,
     pris:demWork.pris.join(","),
     deliveryStage:demStageKeys(demWork.status).indexOf(demWork.stage) >= 0 ? demWork.stage : null,
@@ -1177,8 +1217,17 @@ function demWorkStageTabsHTML(){
     return '<button type="button" class="dem-work-tab' + (on ? " on" : "") + '" data-dem-work-stage="' + t[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '<b>' + t[2] + '</b></button>';
   }).join("") + caliberMarkHTML("demands.stage", false, "查看交付阶段如何变化") + '</nav>';
 }
+function demandScopeLabel(raw){
+  if(!raw) return "全空间";
+  if(raw.indexOf(DEMAND_SET_PREFIX) !== 0) return reqNameById(raw) || raw;
+  var set = (rt.projectSets || []).filter(function(s){ return s.id === raw.slice(DEMAND_SET_PREFIX.length); })[0];
+  return set ? set.name : "项目集";
+}
 function demWorkProjectOptions(){
-  return '<option value="all">全部项目</option>' + projectOptionsHTML(rt.reqList, demWork.reqId);
+  var sets = projectGroups(rt.reqList).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc(DEMAND_SET_PREFIX + g.set.id) + '">' + esc(g.set.name) + '（项目集）</option>';
+  }).join("");
+  return '<option value="all">全部项目</option>' + projectOptionsHTML(rt.reqList, demWork.reqId) + sets;
 }
 function demWorkPriorityOptions(){
   return '<option value="all">全部优先级</option>' + PRIORITIES.map(function(p){
@@ -1375,8 +1424,8 @@ function demWorkEvidenceCell(d){
 }
 function renderDemandWorkpage(){
   if(!demWork.response) return;
-  if(demandsMeta) demandsMeta.textContent = demWork.reqId ? reqNameById(demWork.reqId) : "全空间";
-  var scope = demWork.reqId ? reqNameById(demWork.reqId) : "全空间需求";
+  if(demandsMeta) demandsMeta.textContent = demandScopeLabel(demWork.reqId);
+  var scope = demandScopeLabel(demWork.reqId);
   var html = '<div class="dem-work-page"><header class="dem-work-head"><div class="dem-work-head-top"><button class="btn sm" type="button" data-dem-work-back>' + icon("left", 13) + ' 返回需求看板</button><span class="dem-work-scope">' + esc(scope) + '</span></div>'
     + '<div class="dem-work-title"><div><h1>' + esc(demWorkTitle()) + '</h1><p>' + esc(demWorkRule()) + '</p></div><span class="tag ghost">显示 ' + demWork.items.length + ' / ' + demWork.total + ' 条</span></div>'
     + demWorkStatusTabsHTML() + demWorkStageTabsHTML() + '</header>'
@@ -1390,6 +1439,15 @@ function renderDemandWorkpage(){
   }
   if(demWork.hasMore) html += '<button class="bkl-more dem-work-more" type="button" data-dem-work-more>加载更多（已加载 ' + demWork.items.length + ' / 共 ' + demWork.total + ' 条）</button>';
   demandBody.innerHTML = html + '</div>';
+  var projectFilter = demandBody.querySelector('[data-dem-work-filter="reqId"]');
+  if(projectFilter){
+    projectFilter.value = demWork.reqId || "all";
+    if(projectFilter.__scopeSelector) projectFilter.__scopeSelector.sync();
+    else projectFilter.__scopeSelector = mountSingleScope(projectFilter, {
+      allValue:"all", setPrefix:DEMAND_SET_PREFIX, title:"工作页项目范围",
+      projects:function(){ return rt.reqList || []; }
+    });
+  }
 }
 function resetDemWorkFilters(){
   demWork.reqId = null;
@@ -1873,7 +1931,7 @@ var DEM_SORTS = ["default","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
 var DEM_STATE_KEY = "ds.demandView.v1";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", pris:[], kinds:[], cats:[], reqs:[], q:"", collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", pris:[], kinds:[], cats:[], reqs:[], boardReq:"", q:"", collapsed:{} };
 function normalizeDemPreset(value){
   return value === "rej" || value === "canceled" || value === "cancelled" ? "closed" : value;
 }
@@ -2119,7 +2177,7 @@ function saveDemState(){
         current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort,
         /* 关键词属于临时查询上下文，不跨会话恢复 */
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
-        cats: demSmart.cats.slice(), reqs: demSmart.reqs.slice(), boardStage: demBoardStage,
+        cats: demSmart.cats.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
         gantt: { scale: demGantt.scale, rangeMode: demGantt.rangeMode, zoomDayW: demGantt.zoomDayW }
       }
     }));
@@ -2157,6 +2215,7 @@ function restoreDemState(){
   demSmart.kinds = demStrArr(v.kinds);
   demSmart.cats = demStrArr(v.cats);
   demSmart.reqs = demStrArr(v.reqs);
+  demSmart.boardReq = typeof v.boardReq === "string" ? v.boardReq : "";
   /* 旧快照里的关键词不再恢复，避免登录/刷新后搜索框自动出现上次的词 */
   demSmart.q = "";
   demBoardStage = v.boardStage === "all" || DELIVERY_STAGES.some(function(s){ return s[0] === v.boardStage; }) ? (v.boardStage || "all") : "all";
@@ -2203,8 +2262,10 @@ function applyDemView(v){
   demSmart.kinds = demStrArr(p.kinds);
   demSmart.cats = pruneUnknownCats(demStrArr(p.cats));
   demSmart.reqs = demStrArr(p.reqs);
+  demSmart.boardReq = typeof p.boardReq === "string" ? p.boardReq : "";
   demSmart.q = typeof p.q === "string" ? p.q : "";
   demSmart.collapsed = {};
+  syncBoardScopeFromReqs();
   demStateChanged();
   toast("已应用视图「" + v.name + "」", "fs");
 }
@@ -2308,19 +2369,17 @@ function demFilterMenuHTML(boardOnly){
     return '<button class="chip" type="button" data-dem-f="cats" data-dem-fv="' + esc(o.id) + '" aria-pressed="' + on + '">' +
       esc(o.name) + ' <span class="n">' + (counts.cats[o.id] || 0) + '</span></button>';
   }).join("");
-  var reqInner = "";
-  projectGroups(rt.reqList).forEach(function(g){
-    var chips = g.rows.map(function(r){
-      var on = demSmart.reqs.indexOf(r.id) !== -1;
-      if(!(counts.reqs[r.id] > 0) && !on) return "";
-      return '<button class="chip" type="button" data-dem-f="reqs" data-dem-fv="' + esc(r.id) + '" aria-pressed="' + on + '">' +
-        esc(r.name) + (r.containerKind ? "（公共）" : "") + ' <span class="n">' + (counts.reqs[r.id] || 0) + '</span></button>';
-    }).filter(Boolean);
-    if(!chips.length) return;
-    /* 组头项目数按实际露出的 chip 计，避免与 0 计数被隐藏的行对不上 */
-    reqInner += '<div class="fdd-grp"><span>' + esc(g.set ? g.set.name : "未分组") + '</span>'
-      + '<span class="n">' + chips.length + ' 个项目</span></div>' + chips.join("");
-  });
+  /* 项目段改为统一范围入口；已选项目仍以 chips 展示，计数与清空保留。
+     demSmart.reqs 始终存展开后的项目 ID，保存视图继续兼容旧 reqs 数组。 */
+  var reqInner = '<button class="chip ghost" type="button" data-dem-scope="multi" aria-haspopup="dialog">' +
+    icon("layers", 12) + ' ' + esc(multiLabel({ projects:demSmart.reqs }, rt.reqList)) +
+    ' <span class="n">' + demSmart.reqs.length + '</span></button>';
+  reqInner += demSmart.reqs.map(function(id){
+    var r = rt.reqList.filter(function(p){ return p.id === id; })[0];
+    return '<span class="chip' + (r ? "" : " is-disabled") + '" title="已选项目">' +
+      esc(r ? r.name : id) + ' <span class="n">' + (counts.reqs[id] || 0) + '</span></span>';
+  }).join("");
+  if(demSmart.reqs.length) reqInner += '<button class="chip ghost" type="button" data-dem-reqs-clear>清空项目</button>';
   var html = '<div class="menu-title">筛选需求</div>' +
     section("优先级", priInner) + section("类型", kindInner) + section("分类", catInner)
     + (boardOnly ? "" : section("项目", reqInner));
@@ -2330,11 +2389,44 @@ function demFilterMenuHTML(boardOnly){
   html += '<div class="menu-foot"><button class="btn sm" type="button" data-dem-f-reset>清空筛选</button></div>';
   return html;
 }
+function openDemandMultiScope(anchor){
+  if(!anchor) return;
+  var prevCatScope = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
+  openProjectScope(anchor, {
+    mode:"multi",
+    title:"项目范围",
+    value:{ projects:demSmart.reqs.slice() },
+    projects:rt.reqList || [],
+    onChange:function(next){
+      /* 项目集在交接层展开；移动端由选择器仅在「完成」时回调。 */
+      var reqs = expandedProjects(next, rt.reqList || []);
+      var nextCatScope = reqs.length === 1 ? reqs[0] : "";
+      demSmart.reqs = reqs;
+      if(nextCatScope !== prevCatScope) demSmart.cats = [];
+      prevCatScope = nextCatScope;
+      demStateChanged();
+    }
+  });
+}
 function openDemFilterPop(anchor, boardOnly){
   var el = document.createElement("div");
   el.className = "menu popover filter-dd";
   el.innerHTML = demFilterMenuHTML(boardOnly);
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-scope]")){
+      /* 关闭筛选 popover 会移除入口，改用稳定的工具条按钮作为范围面板锚点。 */
+      var scopeAnchor = demSmartBar && demSmartBar.querySelector("[data-dem-filter]");
+      UI.closeAllPops();
+      openDemandMultiScope(scopeAnchor);
+      return;
+    }
+    if(e.target.closest("[data-dem-reqs-clear]")){
+      demSmart.reqs = [];
+      demSmart.cats = [];
+      el.innerHTML = demFilterMenuHTML(boardOnly);
+      demStateChanged();
+      return;
+    }
     if(e.target.closest("[data-dem-f-reset]")){
       demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
       el.innerHTML = demFilterMenuHTML(boardOnly);
@@ -3092,7 +3184,7 @@ function demandFormAttFiles(){
   return demandAttKit ? demandAttKit.files() : [];
 }
 function demandFormSnapshot(){
-  return JSON.stringify([dReq.value, dTitle.value, demandSerializeRichText(dDesc), dAccept.value, dSource.value, dProposed.value, dKind.value,
+  return JSON.stringify([dReq.value, dTitle.value, demandGetDescContent(), dAccept.value, dSource.value, dProposed.value, dKind.value,
     dCategory.value, dExpect.value, formPri, dWsjfB.value, dWsjfU.value, dWsjfR.value, dWsjfE.value,
     dReviewer ? dReviewer.value : "", demandWatchPick.map(function(w){ return w.userId; }),
     demandFormAttFiles().map(function(f){ return f.name + ":" + f.size; })]);
@@ -3170,7 +3262,6 @@ function syncDemandReviewerSelect(selectedId){
 function closeDemandDialog(){
   demandFormSeq++;
   demandFormBaseline = null;
-  demandClearPendingImages();
   if(demandAttKit) demandAttKit.clear();
   editingDemandId = null;
   editingDemandStatus = null;
@@ -3209,6 +3300,13 @@ function openDemandDialog(d){
   /* 编辑态可换项目：仅在还有第二个可写项目时放开；迁移范围在提交前二次确认 */
   var canMove = !!d && demandProjectMovable(d) && demandMoveTargets(d.reqId).length > 1;
   dReq.disabled = !!d && !canMove;
+  if(dReq.__scopeSelector) dReq.__scopeSelector.sync();
+  else dReq.__scopeSelector = mountSingleScope(dReq, {
+    mode:"owner",
+    title:"所属项目",
+    projects:function(){ return editingDemandId ? demandMoveTargets(editingDemandReqId) : writableReqs(); },
+    isProjectDisabled:function(r){ return !canEditReq(r.id); }
+  });
   var reqHint = $("dReqHint");
   if(reqHint){
     reqHint.hidden = true;
@@ -3221,15 +3319,21 @@ function openDemandDialog(d){
     }
   }
   dTitle.value = d ? d.title : "";
-  demandClearPendingImages();
+  ensureDemandDescEditor().then(function(){
+    dDesc.style.display = "none";
+    demandSetDescContent(d ? d.description : "");
+  }).catch(function(){
+    /* 编辑器加载失败：降级为可见的纯文本 textarea，描述不能变成看不见也改不了 */
+    var raw = d ? d.description : "";
+    dDesc.style.display = "";
+    dDesc.value = isHtml(raw) ? editorFallbackText(raw) : demandDescText(raw);
+    demandUpdateDescCount();
+    toast("富文本编辑器加载失败，已降级为纯文本编辑，请检查网络后重试", "warn");
+  });
   /* 附件只在新建时在这里收集；编辑态的已有附件在详情「关联」页维护 */
   if(demandAttKit) demandAttKit.clear();
   var attField = $("fDemandAtts");
   if(attField) attField.hidden = !!d;
-  dDesc.innerHTML = d ? demandDetailHTML(d.description, false) : "";
-  demandWrapInlineImages(dDesc);
-  demandBindInlineImageResize(dDesc);
-  demandUpdateDescCount();
   dAccept.value = d ? (d.acceptText || "") : "";
   /* 来源联想：候选来自当前已加载需求的来源原值，只提示不代入 */
   var dlSource = $("dlDemandSource");
@@ -3280,7 +3384,9 @@ function openDemandDialog(d){
     : "已进入流转：标题与类型锁定；来源与业务提出日期可补录，优先级在列表改，交付日期用「调整排期」。";
   demandFormBaseline = demandFormSnapshot();
   updateDemandCheckResume();
-  UI.openModal($("dlgDemand"), "input");
+  var demandDialog = $("dlgDemand");
+  if(demandDialog) demandDialog.dataset.aiMode = d ? "edit" : "create";
+  UI.openModal(demandDialog, "input");
 }
 /* 已进入流转的需求只放开说明类字段；标题与类型锁住而不是提交后静默丢弃。
    优先级与期望交付服务端 PUT 同样不落库，改它们要走列表行内或详情事实条的专用端点。 */
@@ -3302,7 +3408,7 @@ function saveDemand(){
     return;
   }
   if(!canEditReq(dReq.value)){ denyDemandReadOnly(); return; }
-  var descText = demandSerializeRichText(dDesc);
+  var descText = demandGetDescContent();
   if(demandDescText(descText).length > DEM_DESC_MAX){
     toast("需求描述最多 " + DEM_DESC_MAX + " 字，请精简后再提交", "warn");
     try{ dDesc.focus(); }catch(e){ /* noop */ }
@@ -3358,9 +3464,7 @@ function doSaveDemand(body){
     if(seq === demandFormSeq) btnSaveDemand.disabled = false;
     toast(ex && ex.message ? ex.message : "保存失败", "bad");
   };
-  /* 描述里的图片和表单附件此时都还只是本地文件：保存时再逐个上传成需求附件 */
-  var pending = demandCommitPendingImages();
-  if(pending.length && String(body.description || "").indexOf("(pending:") === -1) pending = [];
+  /* 描述图片已在新建时上传为草稿，保存时由后端认领 */
   var editId = editingDemandId;
   var attFiles = demandFormAttFiles();
   var done = function(attText){
@@ -3409,39 +3513,10 @@ function doSaveDemand(body){
       : API.post("/api/demands", body);
   };
   var save = function(){
-    /* 编辑态已有 ID：先传图再把 pending 键换成 att 键，一次性保存 */
-    if(wasEdit && pending.length){
-      return demandUploadPendingImages(editId, pending).then(function(r){
-        body.description = demandReplacePendingTokens(body.description, r.mapping) || null;
-        demandReportImageUpload(Object.keys(r.mapping).length, r.failed);
-        return write().then(function(){ return attachThenDone(editId); });
-      });
-    }
-    if(!pending.length){
-      return write().then(function(created){
-        var targetId = wasEdit ? editId : (created && created.id);
-        if(!targetId) return attachMissing();
-        return attachThenDone(targetId);
-      });
-    }
-    /* 新建态附件接口要求需求已存在：先按无图文案建单，上传后把图片片段补回描述再保存一次 */
-    var withTokens = String(body.description || "");
-    body.description = demandDescText(withTokens) || null;
     return write().then(function(created){
-      if(!created || !created.id) return attachMissing();
-      return demandUploadPendingImages(created.id, pending).then(function(r){
-        demandReportImageUpload(Object.keys(r.mapping).length, r.failed);
-        var finalText = demandReplacePendingTokens(withTokens, r.mapping);
-        if(!finalText || finalText === (body.description || "")) return attachThenDone(created.id);
-        body.description = finalText;
-        body.revision = created.revision;
-        return API.put("/api/demands/" + encodeURIComponent(created.id), body).then(function(){
-          return attachThenDone(created.id);
-        }, function(){
-          toast("需求已创建、图片已上传，但描述回写失败，请打开需求后再保存一次", "warn");
-          return attachThenDone(created.id);
-        });
-      });
+      var targetId = wasEdit ? editId : (created && created.id);
+      if(!targetId) return attachMissing();
+      return attachThenDone(targetId);
     });
   };
   /* 换了项目先走两道确认；取消时恢复保存按钮，表单内容保持原样 */
@@ -4792,6 +4867,7 @@ function setDemandReturnOrigin(d, id){
 function closeDemandDetailIfOpen(){
   var layer = demandDetailLayer;
   if(!layer) return;
+  if(demandInlineDesc && demandInlineDesc.ctx.layer === layer) demandEndInlineDesc(false);
   demandDetailLayer = null;
   UI.closeModal(layer);
 }
@@ -5055,10 +5131,7 @@ function demandDetailPlain(text){
   var value = text == null ? "" : String(text);
   return value ? esc(value) : '<span class="muted">未填写</span>';
 }
-/* ---------- 需求描述内嵌图片 ----------
-   描述仍按纯文本存库，图片以 ![文件名](att:附件ID) 片段夹在文字里，可追加 |宽度：
-   库里没有 HTML，导出/搜索/纯文本消费者拿到的仍是文字；展示时替换成图片，摘要时剥掉片段。
-   新建表单尚未上传的图片先用 pending:临时键 占位，保存时上传成功后替换成 att 键。 */
+/* 历史描述中的 att: 图片标记仍在读取时转换为 HTML；新描述直接保存清洗后的富文本。 */
 var DEM_DESC_IMG_RE = /!\[([^\]\n]{0,80})\]\(att:([A-Za-z0-9_-]+)(?:\|(\d{1,4}))?\)/g;
 var DEM_DESC_PENDING_RE = /!\[([^\]\n]{0,80})\]\(pending:([A-Za-z0-9_-]+)(?:\|(\d{1,4}))?\)/g;
 var DEM_DESC_MAX = 2000;
@@ -5070,24 +5143,6 @@ function demandInlineWidth(width){
   if(!n || n < DEM_INLINE_MIN_W) return 0;
   return Math.min(DEM_INLINE_MAX_W, n);
 }
-function demandDescText(text){
-  return String(text == null ? "" : text)
-    .replace(DEM_DESC_IMG_RE, "")
-    .replace(DEM_DESC_PENDING_RE, "")
-    .replace(/[ \t]+$/gm, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .replace(/^\s+|\s+$/g, "");
-}
-function demandDescImgToken(att, width){
-  var name = String((att && att.filename) || "图片").replace(/[\[\]\r\n]/g, "").slice(0, 80);
-  var w = demandInlineWidth(width);
-  return "![" + (name || "图片") + "](att:" + att.id + (w ? "|" + w : "") + ")";
-}
-function demandDescPendingToken(name, key, width){
-  var clean = String(name || "图片").replace(/[\[\]\r\n]/g, "").slice(0, 80) || "图片";
-  var w = demandInlineWidth(width);
-  return "![" + clean + "](pending:" + key + (w ? "|" + w : "") + ")";
-}
 function demandInlineImgHTML(id, name, width){
   var w = demandInlineWidth(width);
   return '<img class="dem-inline-img" data-dem-inline-img="' + esc(id) + '"'
@@ -5095,299 +5150,116 @@ function demandInlineImgHTML(id, name, width){
     + ' data-dem-inline-name="' + esc(name || "图片") + '"'
     + ' src="' + attUrl(id) + '" alt="' + esc(name || "图片") + '" title="点击查看大图">';
 }
-/* 描述渲染：blank=false 时空内容返回空串（编辑器用），否则给只读态「未填写」占位 */
+/* 描述渲染：旧文本先转义，新 HTML 必须经 DOMPurify；库未就绪时降级为文本，绝不直插 */
 function demandDetailHTML(text, blank){
   var value = text == null ? "" : String(text);
   if(!value) return blank === false ? "" : '<span class="muted">未填写</span>';
-  var out = "", last = 0, m;
-  DEM_DESC_IMG_RE.lastIndex = 0;
-  while((m = DEM_DESC_IMG_RE.exec(value))){
-    out += esc(value.slice(last, m.index));
-    out += demandInlineImgHTML(m[2], m[1], m[3]);
-    last = m.index + m[0].length;
+  var html = demandEditorHTML(value);
+  html = html.split('src="/api/attachments/').join('src="' + API.base + '/api/attachments/');
+  if(isHtml(value) && !window.DOMPurify) return esc(value);
+  return window.DOMPurify ? window.DOMPurify.sanitize(html) : html;
+}
+function demandDescText(text){
+  if(isHtml(text)){
+    var box = document.createElement("div");
+    box.innerHTML = demandDetailHTML(text, false);
+    return (box.textContent || "").replace(/\s+/g, " ").trim();
   }
-  out += esc(value.slice(last));
-  return out;
+  return String(text == null ? "" : text)
+    .replace(DEM_DESC_IMG_RE, "")
+    .replace(DEM_DESC_PENDING_RE, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\s+|\s+$/g, "");
 }
-/* contenteditable 回写：文字节点原样保留，<br>/块级换行还原成 \n，内嵌图片还原成标记片段 */
-function demandSerializeRichText(el){
-  var out = "";
-  function walk(node){
-    if(node.nodeType === 3){
-      out += node.nodeValue.replace(/\u00a0/g, " ");
-      return;
-    }
-    if(node.nodeType !== 1) return;
-    /* 缩放/移除控件是编辑辅助，不能写进描述 */
-    if(node.hasAttribute && node.hasAttribute("data-dem-ui")) return;
-    var tag = node.tagName.toLowerCase();
-    /* 只读态的「未填写」是占位，不是正文：图片晚到、DOM 已退回读态时不能把它写进描述 */
-    if(node.classList && node.classList.contains("muted")) return;
-    if(tag === "br"){
-      out += "\n";
-      return;
-    }
-    if(tag === "img"){
-      var imgId = node.getAttribute("data-dem-inline-img");
-      var pend = node.getAttribute("data-dem-inline-pending");
-      var w = node.getAttribute("data-dem-inline-w");
-      var nm = node.getAttribute("data-dem-inline-name") || node.getAttribute("alt");
-      if(imgId) out += demandDescImgToken({ id: imgId, filename: nm }, w);
-      else if(pend) out += demandDescPendingToken(nm, pend, w);
-      return;
-    }
-    var block = tag === "div" || tag === "p";
-    if(block && out && !/\n$/.test(out)) out += "\n";
-    for(var i = 0; i < node.childNodes.length; i++) walk(node.childNodes[i]);
-    if(block && out && !/\n$/.test(out)) out += "\n";
-  }
-  for(var i = 0; i < el.childNodes.length; i++) walk(el.childNodes[i]);
-  return out.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+var demandDescEditor = null, demandDescEditorPromise = null, demandDescSuppress = false;
+var demandDescImages = createDescImageUploader({
+  readOnly: function(){ return false; },
+  readOnlyHint: "当前不可编辑",
+  targetId: function(){ return editingDemandId; },
+  uploadPath: function(id){ return "/api/demands/" + encodeURIComponent(id) + "/description-images"; },
+  draftPath: "/api/draft-images"
+});
+function ensureDemandDescEditor(){
+  if(demandDescEditorPromise) return demandDescEditorPromise;
+  demandDescEditorPromise = loadSunEditor().then(function(){
+    demandDescEditor = createSunEditor(dDesc, {
+      lang: window.SUNEDITOR_LANG.zh_cn,
+      width: "100%", height: "auto", minHeight: "150px",
+      placeholder: "背景、场景、要解决什么问题…",
+      buttonList: [["undo","redo"],["formatBlock"],["bold","underline","italic","strike"],
+        ["fontColor","hiliteColor"],["align","list"],["table","link","image"],["horizontalRule","removeFormat"]],
+      formats: ["p","blockquote","pre"], mode: "classic", resizingBar: false,
+      showPathLabel: false, charCounter: false, imageUploadSizeLimit: 3 * 1024 * 1024
+    });
+    bindEditorEvents(demandDescEditor, {
+      onImageUploadBefore: demandDescImages.handleBefore,
+      onImageUpload: function(img){
+        if(fitInsertedImage(img, demandDescEditable())) notifyResizeHint();
+        demandUpdateDescCount();
+      },
+      onChange: function(){ if(!demandDescSuppress) demandUpdateDescCount(); }
+    });
+    return demandDescEditor;
+  }).catch(function(e){ demandDescEditorPromise = null; throw e; });
+  return demandDescEditorPromise;
 }
-/* ---------- 描述图片缩放（编辑态） ----------
-   选中图片后出现右下角手柄：拖动按宽度等比缩放（高度自动），左右方向键微调；
-   宽度写进描述标记，只读态按保存的宽度渲染。新建表单里待上传的图片走同一套交互。 */
-var demandDescPending = [], demandDescPendingSeq = 0;
-
-function demandBuildInlineFigure(img){
-  var fig = document.createElement("span");
-  fig.className = "dem-inline-fig";
-  fig.setAttribute("data-dem-fig", "");
-  if(img.parentNode) img.parentNode.insertBefore(fig, img);
-  fig.appendChild(img);
-  var size = document.createElement("span");
-  size.className = "dem-inline-size";
-  size.setAttribute("data-dem-ui", "");
-  var del = document.createElement("button");
-  del.type = "button";
-  del.className = "dem-inline-del";
-  del.setAttribute("data-dem-ui", "");
-  del.setAttribute("data-dem-img-del", "");
-  del.setAttribute("aria-label", "移除图片");
-  del.title = "移除图片";
-  del.textContent = "×";
-  var handle = document.createElement("button");
-  handle.type = "button";
-  handle.className = "dem-inline-resize";
-  handle.setAttribute("data-dem-ui", "");
-  handle.setAttribute("data-dem-img-resize", "");
-  handle.setAttribute("aria-label", "调整图片大小，左右方向键微调");
-  handle.title = "拖动调整大小；左右方向键微调";
-  handle.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14h8V6"/><path d="M10 10l4 4"/></svg>';
-  fig.appendChild(size);
-  fig.appendChild(del);
-  fig.appendChild(handle);
-  demandSyncInlineFigureSize(img);
-  return fig;
+function demandDescEditable(){
+  if(!demandDescEditor || !dDesc) return null;
+  var box = dDesc.nextElementSibling;
+  return box && box.classList.contains("sun-editor") ? box.querySelector(".sun-editor-editable") : null;
 }
-function demandEnsureInlineFigure(img){
-  var fig = img.closest ? img.closest("[data-dem-fig]") : null;
-  return fig || demandBuildInlineFigure(img);
+function demandSetDescContent(html){
+  demandDescSuppress = true;
+  try{
+    if(demandDescEditor) demandDescEditor.setContents(demandHtmlForEditor(html), false);
+    else dDesc.value = isHtml(html) ? editorFallbackText(html) : (html || "");
+  }finally{ demandDescSuppress = false; }
+  demandUpdateDescCount();
 }
-function demandWrapInlineImages(host){
-  if(!host) return;
-  host.querySelectorAll("img.dem-inline-img").forEach(demandEnsureInlineFigure);
+function demandGetDescContent(){
+  return demandDescEditor ? demandHtmlForSave(demandDescEditor.getContents(true)) : (dDesc.value || "");
 }
-function demandSyncInlineFigureSize(img){
-  var fig = img.closest ? img.closest("[data-dem-fig]") : null;
-  var size = fig && fig.querySelector(".dem-inline-size");
-  if(!size) return;
-  var w = demandInlineWidth(img.getAttribute("data-dem-inline-w"));
-  size.textContent = w ? w + "px" : "原始";
-}
-function demandSetInlineImgWidth(img, width){
-  var w = demandInlineWidth(width);
-  if(w){
-    img.setAttribute("data-dem-inline-w", String(w));
-    img.style.width = w + "px";
-  }else{
-    img.removeAttribute("data-dem-inline-w");
-    img.style.removeProperty("width");
-  }
-  img.style.height = "auto";
-  demandSyncInlineFigureSize(img);
-}
-function demandSelectInlineFigure(host, fig){
-  host.querySelectorAll("[data-dem-fig].is-selected").forEach(function(f){
-    if(f !== fig) f.classList.remove("is-selected");
-  });
-  if(fig) fig.classList.add("is-selected");
-}
-function demandRemoveInlineFigure(host, fig){
-  var img = fig && fig.querySelector("img");
-  var key = img && img.getAttribute("data-dem-inline-pending");
-  if(key){
-    for(var i = 0; i < demandDescPending.length; i++){
-      if(demandDescPending[i].key === key){
-        try{ URL.revokeObjectURL(demandDescPending[i].url); }catch(e){ /* noop */ }
-        demandDescPending.splice(i, 1);
-        break;
-      }
-    }
-  }
-  if(fig) fig.remove();
-  if(host){ try{ host.focus(); }catch(e){ /* noop */ } }
-}
-function demandBindInlineImageResize(host){
-  if(!host || host.__demImgUi) return;
-  host.__demImgUi = true;
-  host.addEventListener("click", function(e){
-    var fig = e.target.closest ? e.target.closest("[data-dem-fig]") : null;
-    if(e.target.closest && e.target.closest("[data-dem-img-del]")){
-      e.preventDefault(); e.stopPropagation();
-      demandRemoveInlineFigure(host, fig);
-      return;
-    }
-    if(e.target.closest && e.target.closest("[data-dem-img-resize]")) return;
-    if(fig){
-      /* 图片块不是文本节点：点选只用于缩放，不抢光标 */
-      e.preventDefault();
-      demandSelectInlineFigure(host, fig);
-      return;
-    }
-    demandSelectInlineFigure(host, null);
-  });
-  host.addEventListener("pointerdown", function(e){
-    var handle = e.target.closest ? e.target.closest("[data-dem-img-resize]") : null;
-    if(!handle) return;
-    e.preventDefault();
-    e.stopPropagation();
-    var fig = handle.closest("[data-dem-fig]");
-    var img = fig && fig.querySelector("img");
-    if(!img) return;
-    demandSelectInlineFigure(host, fig);
-    var startX = e.clientX, startW = img.getBoundingClientRect().width;
-    var maxW = Math.max(DEM_INLINE_MIN_W, (host.clientWidth || 640) - 10);
-    function move(ev){
-      demandSetInlineImgWidth(img, Math.max(DEM_INLINE_MIN_W, Math.min(maxW, startW + ev.clientX - startX)));
-    }
-    function up(){
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      try{ host.focus(); }catch(err){ /* noop */ }
-    }
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-  });
-  host.addEventListener("keydown", function(e){
-    var handle = e.target.closest ? e.target.closest("[data-dem-img-resize]") : null;
-    if(!handle || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-    e.preventDefault();
-    var img = handle.closest("[data-dem-fig]").querySelector("img");
-    if(!img) return;
-    var cur = Math.round(img.getBoundingClientRect().width) || demandInlineWidth(img.getAttribute("data-dem-inline-w")) || 320;
-    var maxW = Math.max(DEM_INLINE_MIN_W, (host.clientWidth || 640) - 10);
-    demandSetInlineImgWidth(img, Math.max(DEM_INLINE_MIN_W, Math.min(maxW, cur + (e.key === "ArrowRight" ? 16 : -16))));
-  });
-}
-/* 上传前把 DOM 里的 pending 临时键对齐到待上传队列：删除过的图片不再上传 */
-function demandCommitPendingImages(){
-  var alive = {};
-  dDesc.querySelectorAll("[data-dem-inline-pending]").forEach(function(img){
-    alive[img.getAttribute("data-dem-inline-pending")] = 1;
-  });
-  demandDescPending = demandDescPending.filter(function(it){
-    if(alive[it.key]) return true;
-    try{ URL.revokeObjectURL(it.url); }catch(e){ /* noop */ }
-    return false;
-  });
-  return demandDescPending.slice();
-}
-function demandClearPendingImages(){
-  demandDescPending.forEach(function(it){
-    try{ URL.revokeObjectURL(it.url); }catch(e){ /* noop */ }
-  });
-  demandDescPending = [];
-}
-/* 新建/编辑表单：还没有需求 ID，先以 objectURL 占位插进编辑器，提交时再统一上传 */
 function demandUpdateDescCount(){
   var el = $("dDescCount");
-  if(!el || !dDesc) return 0;
-  var n = demandDescText(demandSerializeRichText(dDesc)).length;
+  if(!el) return 0;
+  var n = demandDescText(demandGetDescContent()).length;
   el.textContent = n + "/" + DEM_DESC_MAX;
   el.classList.toggle("is-over", n > DEM_DESC_MAX);
   return n;
 }
-function demandInsertFormFigures(files){
-  if(!dDesc) return;
-  var imgs = (files || []).filter(function(f){
-    return /^image\//.test(f.type || "") || /\.(jpe?g|png|gif|webp)$/i.test(f.name || "");
-  });
-  if(imgs.length < (files || []).length){
-    toast("描述只支持图片；其它文件请放到下方「附件」", "warn");
+/* 旧纯文本 / att: 图片标记转为编辑器 HTML；新 HTML 原样进入统一适配层 */
+function demandEditorHTML(text){
+  var value = text == null ? "" : String(text);
+  if(isHtml(value)) return value;
+  var out = "", last = 0, m;
+  value = value.replace(/\r\n/g, "\n");
+  DEM_DESC_IMG_RE.lastIndex = 0;
+  while((m = DEM_DESC_IMG_RE.exec(value))){
+    out += esc(value.slice(last, m.index)).replace(/\n/g, "<br>");
+    out += demandInlineImgHTML(m[2], m[1], m[3]);
+    last = m.index + m[0].length;
   }
-  if(!imgs.length) return;
-  var res = validateFiles(imgs, demandDescPending.length);
-  reportRejected(res.rejected);
-  if(!res.ok.length) return;
-  /* 粘贴/拖入时保留光标位置；点按钮时选区不在编辑器里，统一追加到末尾 */
-  var sel = window.getSelection();
-  var range = null;
-  if(sel && sel.rangeCount){
-    var r = sel.getRangeAt(0);
-    if(dDesc.contains(r.startContainer) && dDesc.contains(r.endContainer)) range = r;
+  out += esc(value.slice(last)).replace(/\n/g, "<br>");
+  return out;
+}
+function demandHtmlForEditor(html){
+  return demandEditorHTML(html).split('src="/api/attachments/').join('src="' + API.base + '/api/attachments/');
+}
+function demandHtmlForSave(html){
+  var out = String(html || "").split('src="' + API.base + '/api/attachments/').join('src="/api/attachments/');
+  var doc = new DOMParser().parseFromString(out, "text/html");
+  var nodes = doc.body.childNodes;
+  if(nodes.length === 1 && nodes[0].nodeType === 1 && nodes[0].classList.contains("sun-editor-editable")){
+    out = nodes[0].innerHTML;
   }
-  res.ok.forEach(function(f){
-    var key = "p" + (++demandDescPendingSeq);
-    var url = "";
-    try{ url = URL.createObjectURL(f); }catch(e){ /* 无预览图也不影响上传 */ }
-    demandDescPending.push({ key:key, file:f, url:url });
-    var img = document.createElement("img");
-    img.className = "dem-inline-img";
-    img.setAttribute("data-dem-inline-pending", key);
-    img.setAttribute("data-dem-inline-name", f.name || "图片");
-    if(url) img.setAttribute("src", url);
-    img.setAttribute("alt", f.name || "图片");
-    img.title = "提交后上传；拖动右下角可缩放";
-    var fig = demandEnsureInlineFigure(img);
-    if(range){
-      range.deleteContents();
-      range.insertNode(fig);
-      range.setStartAfter(fig);
-      range.collapse(true);
-    }else{
-      dDesc.appendChild(fig);
-    }
-  });
-  /* 点「插入图片」走的是文件选择器，焦点在 input 上，插完若不交回编辑器就无法继续输入；
-     先聚焦再把光标落到最后一张图之后（粘贴/拖入时聚焦不会打乱已有选区） */
-  try{ dDesc.focus(); }catch(e){ /* noop */ }
-  if(range){
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }else{
-    demandFocusEnd(dDesc);
-  }
-  demandUpdateDescCount();
+  return out;
 }
-/* 把描述里的 pending:临时键 换成上传后的 att:附件ID，宽度原样保留 */
-function demandReplacePendingTokens(text, mapping){
-  return String(text || "").replace(DEM_DESC_PENDING_RE, function(all, name, key, width){
-    var att = mapping[key];
-    return att ? demandDescImgToken(att, width) : "";
-  });
-}
-function demandUploadPendingImages(demandId, pending){
-  var mapping = {}, failed = 0;
-  var chain = Promise.resolve();
-  pending.forEach(function(it){
-    chain = chain.then(function(){
-      return uploadAttachment("/api/demands/" + encodeURIComponent(demandId) + "/attachments", it.file)
-        .then(function(att){ if(att && att.id) mapping[it.key] = att; else failed++; },
-              function(){ failed++; });
-    });
-  });
-  return chain.then(function(){
-    demandClearPendingImages();
-    return { mapping: mapping, failed: failed };
-  });
-}
-function demandReportImageUpload(okCount, failed){
-  if(failed) toast("图片上传：" + okCount + " 张成功，" + failed + " 张失败", "warn");
+function demandDescEditorHTML(html){
+  var value = demandHtmlForSave(html || "");
+  return /<img\b/i.test(value) ? value : (isHtml(value) ? value : demandEditorHTML(value));
 }
 /* ---------- 需求详情就地编辑 ----------
+
    文案（标题/描述/验收）点开即改，失焦或 ⌘/Ctrl+Enter 保存、Esc 还原；
    属性（优先级/期望交付/业务提出日期/目标版本/所属项目/分类/来源/评审人）点开弹层选择后直接保存；
    类型只在待评审点开弹层，进入流转后由状态动作决定；评审人进入流转后仍可更换。
@@ -5490,29 +5362,121 @@ function demandRenderField(el, ctx, field){
 }
 function demandFocusEnd(el){
   try{
+    if(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")){
+      var end = el.value.length;
+      el.setSelectionRange(end, end);
+      return;
+    }
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var last = null, node;
+    while((node = walker.nextNode())) last = node;
     var range = document.createRange();
-    range.selectNodeContents(el);
-    range.collapse(false);
+    if(last){
+      range.setStart(last, last.textContent.length);
+      range.collapse(true);
+    }else{
+      range.selectNodeContents(el);
+      range.collapse(false);
+    }
     var sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(range);
   }catch(e){ try{ el.focus(); }catch(err){ /* noop */ } }
+}
+var demandInlineDesc = null;
+function demandStartInlineDesc(el, ctx){
+  if(!el || demandInlineDesc) return;
+  var host = document.createElement("div");
+  host.className = "read-desc-edit";
+  host.style.minHeight = "100px";
+  el.hidden = true;
+  el.parentElement.insertBefore(host, el.nextSibling);
+  var st = demandInlineDesc = { el:el, host:host, ctx:ctx, before:demandFieldValue(ctx.d, "desc"), ed:null, box:null };
+  var images = createDescImageUploader({
+    targetId: function(){ return ctx.d.id; },
+    uploadPath: "/api/demands/" + encodeURIComponent(ctx.d.id) + "/description-images",
+    readOnly: function(){ return !canWriteDemand(ctx.d) || isClosedDemand(ctx.d); }
+  });
+  loadSunEditor().then(function(){
+    if(demandInlineDesc !== st || !host.isConnected) return;
+    var ed = createSunEditor(host, {
+      lang: window.SUNEDITOR_LANG.zh_cn, width: "100%", height: "auto", minHeight: "100px",
+      placeholder: "需求描述，可直接粘贴或拖入图片", buttonList: [], mode: "classic",
+      resizingBar: false, showPathLabel: false, charCounter: false, imageUploadSizeLimit: 3 * 1024 * 1024
+    });
+    if(demandInlineDesc !== st){ ed.destroy(); return; }
+    st.ed = ed;
+    st.box = host.nextElementSibling;
+    if(st.box) st.box.classList.add("inline-desc-editor");
+    bindEditorEvents(ed, {
+      onImageUploadBefore: images.handleBefore,
+      onImageUpload: function(img){ fitInsertedImage(img, st.box && st.box.querySelector(".sun-editor-editable")); }
+    });
+    ed.setContents(demandHtmlForEditor(st.before), false);
+    var area = st.box && st.box.querySelector(".sun-editor-editable");
+    if(!area){ demandEndInlineDesc(false); return; }
+    area.addEventListener("focusout", function(e){
+      setTimeout(function(){
+        if(demandInlineDesc !== st) return;
+        var active = document.activeElement;
+        if(active && (st.box.contains(active) || active.closest(".se-modal-area"))) return;
+        if(!e.relatedTarget && (!active || active === document.body)) return;
+        demandEndInlineDesc(true);
+      }, 0);
+    });
+    st.onPointerDown = function(e){
+      if(demandInlineDesc !== st) return;
+      if(st.box.contains(e.target) || (e.target.closest && e.target.closest(".se-modal-area"))) return;
+      demandEndInlineDesc(true);
+    };
+    document.addEventListener("pointerdown", st.onPointerDown, true);
+    if(st.box) st.box.addEventListener("keydown", function(e){
+      if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); demandEndInlineDesc(false); }
+      else if(e.key === "Enter" && (e.metaKey || e.ctrlKey)){ e.preventDefault(); e.stopPropagation(); demandEndInlineDesc(true); }
+    }, true);
+    area.focus();
+    demandFocusEnd(area);
+  }).catch(function(){
+    if(demandInlineDesc === st) demandEndInlineDesc(false);
+    toast("富文本编辑器加载失败，请检查网络后重试", "warn");
+  });
+}
+function demandEndInlineDesc(save){
+  var st = demandInlineDesc;
+  if(!st) return;
+  var val = "";
+  if(st.ed){
+    try{ val = demandHtmlForSave(st.ed.getContents(true)); }catch(e){ val = ""; }
+  }
+  /* 与表单提交同口径的字数上限：超限时保持编辑态，不能销毁编辑器把用户内容丢掉 */
+  if(save && demandDescText(val).length > DEM_DESC_MAX){
+    toast("需求描述最多 " + DEM_DESC_MAX + " 字，请精简后再保存", "warn");
+    var area = st.box && st.box.querySelector(".sun-editor-editable");
+    if(area) area.focus();
+    return;
+  }
+  demandInlineDesc = null;
+  if(st.onPointerDown) document.removeEventListener("pointerdown", st.onPointerDown, true);
+  if(st.ed){
+    try{ st.ed.destroy(); }catch(e){ /* noop */ }
+  }
+  if(st.box && st.box.parentElement) st.box.remove();
+  if(st.host && st.host.parentElement) st.host.remove();
+  st.el.hidden = false;
+  if(!save){ demandRenderField(st.el, st.ctx, "desc"); return; }
+  if(demandDescText(val) === demandDescText(st.before) && val === demandFieldValue(st.ctx.d, "desc")){
+    demandRenderField(st.el, st.ctx, "desc");
+    return;
+  }
+  demandPutField(st.ctx, { description:val || null }, "需求描述已保存");
 }
 function demandStartTextEdit(el, ctx, field){
   if(!el || el.isContentEditable) return;
   if(!canWriteDemand(ctx.d)){ denyDemandReadOnly(); return; }
   if(isClosedDemand(ctx.d)){ toast("已关闭的需求不能直接编辑", "warn"); return; }
   if(field === "title" && ctx.d.status !== "review") return;
-  /* 描述带内嵌图片：编辑态直接把图片还原成 <img>，失焦后再序列化回标记片段 */
-  if(field === "desc"){
-    var descVal = demandFieldValue(ctx.d, "desc");
-    if(descVal) el.innerHTML = demandDetailHTML(descVal);
-    else el.textContent = "";
-    demandWrapInlineImages(el);
-    demandBindInlineImageResize(el);
-  }else{
-    el.textContent = demandFieldValue(ctx.d, field);
-  }
+  if(field === "desc"){ demandStartInlineDesc(el, ctx); return; }
+  el.textContent = demandFieldValue(ctx.d, field);
   el.setAttribute("contenteditable", "true");
   el.setAttribute("role", "textbox");
   el.setAttribute("aria-multiline", field === "title" || field === "source" ? "false" : "true");
@@ -5537,11 +5501,10 @@ function demandCancelTextEdit(el, ctx, field){
 }
 function demandFinishTextEdit(el, ctx, field, save){
   if(!el || !el.isContentEditable) return;
-  /* 描述是富文本（文字 + 内嵌图片标记）：从 DOM 还原成库里的纯文本格式 */
-  var val = field === "desc" ? demandSerializeRichText(el)
-    : String(el.innerText || "").replace(/\u00a0/g, " ");
+  if(field === "desc") return;
+  var val = String(el.innerText || "").replace(/\u00a0/g, " ");
   if(field === "title" || field === "source") val = val.replace(/[\r\n]+/g, " ").replace(/^\s+|\s+$/g, "");
-  else if(field !== "desc") val = val.replace(/^\s+|\s+$/g, "");
+  else val = val.replace(/^\s+|\s+$/g, "");
   if(save && field === "title" && !val){
     toast("需求标题不能为空", "warn");
     try{ el.focus(); }catch(e){ /* noop */ }
@@ -5751,22 +5714,21 @@ function openDemandModuleFact(anchor, ctx){
 function openDemandProjectFact(anchor, ctx){
   var d = ctx.d;
   if(!demandProjectMovable(d)){ toast("当前状态不能更换所属项目", "warn"); return; }
-  var items = [];
-  projectGroups(demandMoveTargets(d.reqId)).forEach(function(g){
-    items.push({ header: esc(g.set ? g.set.name : "未分组") });
-    g.rows.forEach(function(req){
-      items.push({ value:req.id, current:req.id === d.reqId, sub:true,
-        html:esc(req.name) + (req.containerKind ? "（公共）" : "") + (req.archivedAt ? "（已归档）" : "") });
-    });
-  });
-  demInlineMenu(anchor, "所属项目", items, function(reqId){
-    if(reqId === d.reqId) return;
-    confirmDemandMove(d, reqId).then(function(ok){
-      if(!ok) return;
-      demandQuickSave(ctx, "move", { reqId:reqId }, "已移至「" + reqNameById(reqId) + "」");
-    }).catch(function(ex){
-      toast(ex && ex.message ? ex.message : "读取迁移范围失败", "bad");
-    });
+  openProjectScope(anchor, {
+    mode:"owner",
+    value:d.reqId,
+    title:"所属项目",
+    projects:demandMoveTargets(d.reqId),
+    isProjectDisabled:function(req){ return !canEditReq(req.id); },
+    onChange:function(reqId){
+      if(reqId === d.reqId) return;
+      confirmDemandMove(d, reqId).then(function(ok){
+        if(!ok) return;
+        demandQuickSave(ctx, "move", { reqId:reqId }, "已移至「" + reqNameById(reqId) + "」");
+      }).catch(function(ex){
+        toast(ex && ex.message ? ex.message : "读取迁移范围失败", "bad");
+      });
+    }
   });
 }
 function openDemandTypeFact(anchor, ctx){
@@ -6501,7 +6463,7 @@ function renderDemandDetail(d, opts){
     var titleEl = layer.querySelector("#demandDetailTitle");
     if(titleEl && !titleEl.isContentEditable) titleEl.textContent = d.title || "";
     var descEl = layer.querySelector("#demandDescView");
-    if(descEl && !descEl.isContentEditable) descEl.innerHTML = demandDetailHTML(d.description);
+    if(descEl && !descEl.isContentEditable && !(demandInlineDesc && demandInlineDesc.el === descEl)) descEl.innerHTML = demandDetailHTML(d.description);
     var acceptEl = layer.querySelector("#demandAcceptView");
     if(acceptEl && !acceptEl.isContentEditable) acceptEl.innerHTML = demandDetailPlain(d.acceptText);
     var facts = layer.querySelector("#demandFacts");
@@ -6542,76 +6504,6 @@ function renderDemandDetail(d, opts){
     if(wsjfBox) wsjfBox.innerHTML = demandWsjfFactHTML();
   }
   var detailCtx = { layer:layer, d:d, sync:syncReadViews };
-  /* 描述里插入图片：先上传成需求附件，再把 ![文件名](att:ID) 片段插到光标处；
-     与文字共用一套纯文本存储，导出/搜索不受影响 */
-  function insertDemandDescImages(files){
-    var descEl = layer.querySelector("#demandDescView");
-    if(!descEl) return;
-    if(!canEditText || isClosedDemand(d)){ denyDemandReadOnly(); return; }
-    /* 描述里只嵌入图片；其它文件属于「关联-附件」，避免在正文里留下无法显示的文件标记 */
-    var imgs = (files || []).filter(function(f){
-      return /^image\//.test(f.type || "") || /\.(jpe?g|png|gif|webp)$/i.test(f.name || "");
-    });
-    if(imgs.length < (files || []).length){
-      toast("描述只支持插入图片；其它文件请放到「关联 - 附件」", "warn");
-    }
-    if(!imgs.length) return;
-    var res = validateFiles(imgs, 0);
-    reportRejected(res.rejected);
-    if(!res.ok.length) return;
-    if(!descEl.isContentEditable) demandStartTextEdit(descEl, detailCtx, "desc");
-    try{ descEl.focus(); }catch(e){ /* noop */ }
-    var inserted = 0, failed = 0;
-    var chain = Promise.resolve();
-    res.ok.forEach(function(f){
-      chain = chain.then(function(){
-        return uploadAttachment("/api/demands/" + encodeURIComponent(id) + "/attachments", f).then(function(att){
-          if(!layer.isConnected || !att) return;
-          var img = document.createElement("img");
-          img.className = "dem-inline-img";
-          img.setAttribute("data-dem-inline-img", att.id);
-          img.setAttribute("data-dem-inline-name", att.filename || "图片");
-          img.setAttribute("src", attUrl(att.id));
-          img.setAttribute("alt", att.filename || "图片");
-          img.setAttribute("title", "点击查看大图");
-          /* 包一层缩放框：插入后即可拖动右下角调整大小 */
-          var fig = demandEnsureInlineFigure(img);
-          var sel = window.getSelection();
-          var range = null;
-          /* 只在仍处于编辑态时按光标插入；已失焦就追加到末尾，避免把选区抢回旧输入框 */
-          if(descEl.isContentEditable && sel && sel.rangeCount){
-            var r = sel.getRangeAt(0);
-            if(descEl.contains(r.startContainer) && descEl.contains(r.endContainer)) range = r;
-          }
-          if(range){
-            range.deleteContents();
-            range.insertNode(fig);
-            range.setStartAfter(fig);
-            range.collapse(true);
-            sel.removeAllRanges();
-            sel.addRange(range);
-          }else{
-            descEl.appendChild(fig);
-          }
-          inserted++;
-        }, function(){ failed++; });
-      });
-    });
-    chain.then(function(){
-      if(!layer.isConnected) return;
-      if(inserted){
-        /* 上传是异步的：期间可能已经失焦并保存过，此时图片只插进了 DOM。
-           这里按当前 DOM 重新序列化并走保存队列，保证重开详情后正文里的图片还在。 */
-        var nextText = demandSerializeRichText(descEl);
-        if(nextText !== demandFieldValue(detailCtx.d, "desc")){
-          demandPutField(detailCtx, { description: nextText || null },
-            inserted > 1 ? "已插入 " + inserted + " 张图片" : "图片已插入");
-        }
-        loadDemandAttachments(layer, id, writable);
-      }
-      if(failed) toast("图片上传：" + inserted + " 张成功，" + failed + " 张失败", "warn");
-    });
-  }
   layer.addEventListener("focusout", function(e){
     var textEl = e.target && e.target.closest ? e.target.closest("[data-dem-text]") : null;
     if(!textEl || !textEl.isContentEditable) return;
@@ -6668,14 +6560,12 @@ function renderDemandDetail(d, opts){
     if(body) body.scrollTop = 0;
   }
   layer.addEventListener("click", function(e){
-    if(e.target.closest("[data-dem-x]")){ UI.closeModal(layer); return; }
-    /* 描述里的内嵌图片：编辑态交给浏览器放光标，只读态点击看大图 */
-    var inlineImg = e.target.closest("[data-dem-inline-img]");
-    if(inlineImg){
-      var imgHost = inlineImg.closest("#demandDescView");
-      if(imgHost && imgHost.isContentEditable) return;
+    if(e.target.closest("[data-dem-x]")){ if(demandInlineDesc) demandEndInlineDesc(false); UI.closeModal(layer); return; }
+    var inlineImg = e.target.closest("#demandDescView img[src*='/api/attachments/']");
+    if(inlineImg && !demandInlineDesc){
       e.preventDefault();
-      openAttPreview({ attachment: { id: inlineImg.dataset.demInlineImg, filename: inlineImg.dataset.demInlineName || "图片" } });
+      var aid = inlineImg.getAttribute("src").split("/api/attachments/")[1].split("/")[0];
+      openAttPreview({ attachment: { id:aid, filename:inlineImg.getAttribute("alt") || "图片" } });
       return;
     }
     var copyNo = e.target.closest("[data-dem-copy-no]");
@@ -6919,16 +6809,7 @@ function renderDemandDetail(d, opts){
       ovFile.value = "";
       if(files.length) addDemandPendingFiles(layer, "ov", files);
     });
-    var descView = layer.querySelector("#demandDescView");
-    if(descView && canEditText && !isClosedDemand(d)){
-      bindFileDrop(descView, insertDemandDescImages, { paste: true, pasteTarget: descView });
-      var descImgInput = layer.querySelector("#demDescImgFile");
-      if(descImgInput) descImgInput.addEventListener("change", function(){
-        var files = descImgInput.files ? Array.prototype.slice.call(descImgInput.files) : [];
-        descImgInput.value = "";
-        if(files.length) insertDemandDescImages(files);
-      });
-    }
+
   }
   function uploadDemandFiles(files){
     if(!canInteract){ denyDemandReadOnly(); return; }
@@ -7021,11 +6902,14 @@ function demandLogChange(log){
 /* ---------- 事件 ---------- */
 
 if(demandReq) demandReq.addEventListener("change", function(){
-  var nextReq = demandReq.value || null;
+  var scope = demandBoardScopeFromNative(demandReq.value || "");
+  var nextReq = scope.reqId;
   if(nextReq !== rt.demandReqId) demSmart.cats = [];
   rt.demandReqId = nextReq;
-  /* 看板选中的项目同步进列表/甘特的项目筛选，切过去时不丢范围；也随本地快照恢复 */
-  demSmart.reqs = nextReq ? [nextReq] : [];
+  /* 看板选中的项目同步进列表/甘特的项目筛选；项目集值在选择器中保留，接口按展开项目查询 */
+  demSmart.reqs = scope.reqs.length ? scope.reqs.slice() : (nextReq ? [nextReq] : []);
+  demSmart.boardReq = scope.reqs.length ? demandReq.value : "";
+  if(demandReq.__scopeSelector) demandReq.__scopeSelector.sync();
   saveDemState();
   loadDemands();
 });
@@ -7102,26 +6986,12 @@ if($("dlgDemand")) $("dlgDemand").addEventListener("click", function(e){
   }
 });
 if(dTitle) dTitle.addEventListener("input", function(){ fDemandTitle.classList.remove("invalid"); });
-/* 描述：可粘贴/拖入图片；图片选中后可拖动右下角等比缩放，宽度写进描述标记 */
-if(dDesc){
-  demandBindInlineImageResize(dDesc);
-  bindFileDrop($("fDemandDesc") || dDesc, demandInsertFormFigures, { paste:true, pasteTarget:dDesc });
-  dDesc.addEventListener("input", demandUpdateDescCount);
-}
 /* 表单附件：只收集待传文件，提交成功后再挂到需求上 */
 if($("fDemandAttsMount")){
   demandAttKit = createAttachKit({
     mount: $("fDemandAttsMount"),
     compact: true,
     label: "点击选择附件"
-  });
-}
-if($("dDescImgBtn") && $("dDescImgFile")){
-  $("dDescImgBtn").addEventListener("click", function(){ $("dDescImgFile").click(); });
-  $("dDescImgFile").addEventListener("change", function(){
-    var input = $("dDescImgFile");
-    if(input.files && input.files.length) demandInsertFormFigures(Array.prototype.slice.call(input.files));
-    input.value = "";
   });
 }
 if($("segDemandPri")) $("segDemandPri").addEventListener("click", function(e){

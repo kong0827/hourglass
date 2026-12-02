@@ -68,6 +68,7 @@ public class DemandController {
     /** 需求池看板首屏：每个状态一列，只下发前 limit 条；搜索/优先级/类型/模块与列表同一口径 */
     @GetMapping("/api/demands/board")
     public ApiResult<DemandBoardResponse> board(@RequestParam(required = false) String reqId,
+                                                @RequestParam(required = false) String reqs,
                                                 @RequestParam(required = false) String q,
                                                 @RequestParam(required = false) String pris,
                                                 @RequestParam(required = false) String kinds,
@@ -75,7 +76,7 @@ public class DemandController {
                                                 @RequestParam(required = false) String deliveryStage,
                                                 @RequestParam(required = false) Integer limit,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
-        DemandQuery query = query(reqId, null, q, pris, kinds, cats, null, null, 0, limit);
+        DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, null, 0, limit);
         query.setDeliveryStage(deliveryStage);
         return ApiResult.ok(demandService.board(ctx.getWsId(), ctx.getUserId(), query));
     }

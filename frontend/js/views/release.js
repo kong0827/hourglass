@@ -5,6 +5,7 @@
 
 import { API } from "../core/api.js";
 import { showView } from "../core/router.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { projectOptionsHTML, projectRefsEnriched, reqSetId, rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { planStatusName, planStatusTone, releaseEnvironmentName, releasePlanNoText } from "../lib/format.js";
@@ -435,7 +436,10 @@ function renderPlanList(){
 }
 function wirePlanList(){
   var scope = host.querySelector("[data-rel-list-scope]");
-  if(scope) scope.addEventListener("change", function(){ planListState.scope = scope.value || "all"; renderPlanList(); });
+  if(scope){
+    scope.addEventListener("change", function(){ planListState.scope = scope.value || "all"; renderPlanList(); });
+    mountSingleScope(scope, { allValue:"all", setPrefix:"set:", projects:function(){ return planProjects(planListCache || []); } });
+  }
   var env = host.querySelector("[data-rel-list-env]");
   if(env) env.addEventListener("change", function(){ planListState.env = env.value; renderPlanList(); });
   var time = host.querySelector("[data-rel-list-time]");

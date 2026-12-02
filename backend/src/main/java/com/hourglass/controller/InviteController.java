@@ -3,6 +3,7 @@ package com.hourglass.controller;
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.InviteCreateRequest;
+import com.hourglass.dto.InviteRegisterRequest;
 import com.hourglass.entity.Invite;
 import com.hourglass.service.InviteService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.validation.Valid;
 import java.util.List;
 import java.util.Map;
 
@@ -64,5 +66,12 @@ public class InviteController {
     @PostMapping("/api/invite/{code}/join")
     public ApiResult<Map<String, Object>> join(@PathVariable String code) {
         return ApiResult.ok(inviteService.join(code, CurrentUser.id()));
+    }
+
+    /** 无账号用户凭定向邀请自助注册并加入（公开，但邀请码与邮箱双重绑定） */
+    @PostMapping("/api/invite/{code}/register")
+    public ApiResult<Map<String, Object>> register(@PathVariable String code,
+                                                   @Valid @RequestBody InviteRegisterRequest req) {
+        return ApiResult.ok(inviteService.register(code, req));
     }
 }

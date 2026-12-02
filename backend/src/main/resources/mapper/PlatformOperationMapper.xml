@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.PlatformOperationMapper">
+
+  <!--
+    全站操作流水（平台管理员）：跨空间聚合 5 类业务日志 + 安全审计。
+    来源：task_log / work_activity / demand_log / dev_branch_log / version_log / audit_log。
+    实体一律 LEFT JOIN：项目/文档/需求/分支/版本被删除后，历史流水仍要保留（标题回退为实体 ID）。
+    任务配置哨兵（task_id=CFG）归入 config 类型，仍保留在流水里。
+    统一列：source / category / uid / sort_id / at / workspace / actor / action / entity / detail / result。
+  -->
+  <sql id="opUnion">
+    SELECT 'business' AS source, CASE WHEN l.task_id = 'CFG' THEN 'config' ELSE 'task' END AS category,
+           CONCAT('task:', l.id) AS uid, l.id AS sort_id, l.created_at AS at,
+           l.workspace_id AS workspace_id, w.name AS workspace_name,
+           l.actor_id AS actor_id, COALESCE(NULLIF(u.display_name, ''), u.username) AS actor_name,
+           l.action AS action, l.detail AS detail,
+           l.task_id AS entity_id, t.title AS entity_title, t.item_no AS entity_no,
+           r.name AS project_name, NULL AS result
+      FROM task_log l
+      LEFT JOIN task t ON t.id = l.task_id AND t.workspace_id = l.workspace_id
+      LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = l.workspace_id
+      LEFT JOIN app_user u ON u.id = l.actor_id
+      LEFT JOIN workspace w ON w.id = l.workspace_id
+
+    UNION ALL
+
+    SELECT 'business', 'project',
+           CONCAT('project:', a.id), a.id, a.created_at,
+           a.workspace_id, w.name,
+           a.actor_id, COALESCE(NULLIF(a.actor_name, ''), NULLIF(u.display_name, ''), u.username),
+           a.action, a.detail,
+           a.entity_id, r.name, NULL,
+           r.name, NULL
+      FROM work_activity a
+      LEFT JOIN requirement r ON r.id = a.entity_id AND r.workspace_id = a.workspace_id
+      LEFT JOIN app_user u ON u.id = a.actor_id
+      LEFT JOIN workspace w ON w.id = a.workspace_id
+     WHERE a.entity_type = 'project'
+
+    UNION ALL
+
+    SELECT 'business', 'doc',
+           CONCAT('doc:', a.id), a.id, a.created_at,
+           a.workspace_id, w.name,
+           a.actor_id, COALESCE(NULLIF(a.actor_name, ''), NULLIF(u.display_name, ''), u.username),
+           a.action, a.detail,
+           a.entity_id, d.title, NULL,
+           r.name, NULL
+      FROM work_activity a
+      LEFT JOIN requirement_doc d ON d.id = a.entity_id AND d.workspace_id = a.workspace_id
+      LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = a.workspace_id
+      LEFT JOIN app_user u ON u.id = a.actor_id
+      LEFT JOIN workspace w ON w.id = a.workspace_id
+     WHERE a.entity_type = 'requirement_doc'
+
+    UNION ALL
+
+    SELECT 'business', 'demand',
+           CONCAT('demand:', dl.id), dl.id, dl.created_at,
+           dl.workspace_id, w.name,
+           dl.operator, COALESCE(NULLIF(u.display_name, ''), u.username),
+           dl.action, dl.note,
+           dl.demand_id, d.title, NULL,
+           r.name, NULL
+      FROM demand_log dl
+      LEFT JOIN demand d ON d.id = dl.demand_id AND d.workspace_id = dl.workspace_id
+      LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = dl.workspace_id
+      LEFT JOIN app_user u ON u.id = dl.operator
+      LEFT JOIN workspace w ON w.id = dl.workspace_id
+
+    UNION ALL
+
+    SELECT 'business', 'branch',
+           CONCAT('branch:', bl.id), 0, bl.created_at,
+           bl.workspace_id, w.name,
+           bl.actor_user_id, COALESCE(NULLIF(bl.actor_name, ''), NULLIF(u.display_name, ''), u.username),
+           bl.action, bl.detail,
+           bl.branch_id, b.name, NULL,
+           r.name, NULL
+      FROM dev_branch_log bl
+      LEFT JOIN dev_branch b ON b.id = bl.branch_id AND b.workspace_id = bl.workspace_id
+      LEFT JOIN requirement r ON r.id = b.req_id AND r.workspace_id = bl.workspace_id
+      LEFT JOIN app_user u ON u.id = bl.actor_user_id
+      LEFT JOIN workspace w ON w.id = bl.workspace_id
+
+    UNION ALL
+
+    SELECT 'business', 'version',
+           CONCAT('version:', vl.id), vl.id, vl.created_at,
+           vl.workspace_id, w.name,
+           vl.actor_id, COALESCE(NULLIF(u.display_name, ''), u.username),
+           vl.action, vl.reason,
+           vl.version_id, v.name, NULL,
+           r.name, NULL
+      FROM version_log vl
+      LEFT JOIN project_version v ON v.id = vl.version_id AND v.workspace_id = vl.workspace_id
+      LEFT JOIN requirement r ON r.id = v.req_id AND r.workspace_id = vl.workspace_id
+      LEFT JOIN app_user u ON u.id = vl.actor_id
+      LEFT JOIN workspace w ON w.id = vl.workspace_id
+
+    UNION ALL
+
+    SELECT 'security', COALESCE(NULLIF(a.target_type, ''), 'security'),
+           CONCAT('audit:', a.id), a.id, a.created_at,
+           a.workspace_id, w.name,
+           a.actor_id, a.actor_name,
+           a.action, a.detail,
+           a.target_id, a.target_name, NULL,
+           NULL, a.result
+      FROM audit_log a
+      LEFT JOIN workspace w ON w.id = a.workspace_id
+  </sql>
+
+  <sql id="opFilters">
+    <if test="source != null">AND x.source = #{source}</if>
+    <if test="category != null">AND x.category = #{category}</if>
+    <if test="workspaceId != null">AND x.workspace_id = #{workspaceId}</if>
+    <if test="actorId != null">AND x.actor_id = #{actorId}</if>
+    <if test="fromTs != null">AND x.at &gt;= #{fromTs}</if>
+    <if test="toTs != null">AND x.at &lt; #{toTs}</if>
+    <if test="keyword != null">
+      AND (x.actor_name LIKE CONCAT('%', #{keyword}, '%')
+        OR x.detail LIKE CONCAT('%', #{keyword}, '%')
+        OR x.entity_title LIKE CONCAT('%', #{keyword}, '%')
+        OR x.entity_no LIKE CONCAT('%', #{keyword}, '%')
+        OR x.workspace_name LIKE CONCAT('%', #{keyword}, '%')
+        OR x.project_name LIKE CONCAT('%', #{keyword}, '%'))
+    </if>
+  </sql>
+
+  <select id="selectPage" resultType="com.hourglass.dto.PlatformOperationItem">
+    SELECT x.source, x.category, x.uid, x.at, x.workspace_id, x.workspace_name,
+           x.actor_id, x.actor_name, x.action, x.detail, x.entity_id, x.entity_title,
+           x.entity_no, x.project_name, x.result
+      FROM (<include refid="opUnion"/>) x
+      <where>
+        <include refid="opFilters"/>
+      </where>
+     ORDER BY x.at DESC, x.sort_id DESC, x.uid DESC
+     LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="count" resultType="int">
+    SELECT COUNT(*)
+      FROM (<include refid="opUnion"/>) x
+      <where>
+        <include refid="opFilters"/>
+      </where>
+  </select>
+
+  <select id="selectWorkspaces" resultType="com.hourglass.dto.OperationWorkspaceOption">
+    SELECT id, name FROM workspace ORDER BY created_at ASC, id ASC
+  </select>
+</mapper>

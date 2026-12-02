@@ -4,6 +4,7 @@ import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { activeView } from "../core/router.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
 import { canEditReq, projectOptionsHTML, roleReadOnly, rt, state } from "../core/state.js";
 import { hashParam, openTaskById } from "../core/task-actions.js";
@@ -35,6 +36,8 @@ var branchRepoFilter = "";
 var branchRepoCache = [];
 var branchPendingGroups = [];
 var branchPendingSeq = 0;
+var branchMoreSeq = 0;
+var branchMoreBusy = {};
 var branchSelected = {};            /* 列表批量判定：id → true */
 var branchBulkBusy = false;
 var branchList = [];            /* 当前已加载的分支（首屏 + 滚动加载），抽屉/拖拽查用 */
@@ -46,6 +49,47 @@ var branchFilter = "";
 /* 深链来源：从「我的工作 · 待验收 / 待合并」进来时，明确标出筛选依据；用户改筛选即视为已接管 */
 var branchSource = null;          /* { from:"accept"|"merge"|"link", status:"testing"|"merging" } */
 var branchProjectFilter = "";
+var BRANCH_SET_PREFIX = "set:";
+var branchExtraByProject = {};   /* 项目集范围续页：status → projectId → 已加载分支 */
+var branchBoardInitial = {};     /* 项目集首屏快照，续页 offset 不混入已加载的更多页 */
+/* 范围候选与统一选择器同源：只额外保留当前历史归档项目；项目集按成员项目展开。 */
+function branchProjectCandidates(){
+  var cur = branchProjectFilter || "";
+  return (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === cur; });
+}
+function branchScopeProjectIds(){
+  var scope = branchProjectFilter || "";
+  if(scope.indexOf(BRANCH_SET_PREFIX) !== 0) return scope ? [scope] : null;
+  var setId = scope.slice(BRANCH_SET_PREFIX.length);
+  return branchProjectCandidates().filter(function(r){ return r.setId === setId; }).map(function(r){ return r.id; });
+}
+function branchInProjectScope(b){
+  var ids = branchScopeProjectIds();
+  return !ids || (b && ids.indexOf(b.reqId || "") !== -1);
+}
+function branchProjectScopeValid(value){
+  var scope = value || "";
+  if(!scope) return true;
+  if(scope.indexOf(BRANCH_SET_PREFIX) !== 0) return branchProjectCandidates().some(function(r){ return r.id === scope; });
+  var setId = scope.slice(BRANCH_SET_PREFIX.length);
+  return !!setId && branchProjectCandidates().some(function(r){ return r.setId === setId; });
+}
+/* 写操作只能落到唯一项目：项目集范围不直接作为仓库 / 分支归属值。 */
+function branchScopePresetProject(value){
+  var scope = value || "";
+  if(scope.indexOf(BRANCH_SET_PREFIX) !== 0) return scope;
+  var ids = branchScopeProjectIds();
+  return ids && ids.length === 1 ? ids[0] : "";
+}
+function branchProjectFilterName(){
+  var scope = branchProjectFilter || "";
+  if(scope.indexOf(BRANCH_SET_PREFIX) === 0){
+    var setId = scope.slice(BRANCH_SET_PREFIX.length), rows = branchProjectCandidates();
+    for(var i = 0; i < rows.length; i++) if(rows[i].setId === setId) return "项目集 · " + (rows[i].setName || setId);
+    return "项目集 · " + setId;
+  }
+  return scope ? (projectNameById(scope) || scope) : "";
+}
 var branchOwnerFilter = "";        /* 负责人筛选：按成员账号（owner_user_id），__none__ = 未指派；手填姓名的分支走关键词搜索 */
 var branchVersionFilter = "";      /* 版本筛选：分支通过关联工作项挂到项目版本，服务端按 version_task 反查 */
 var branchVersionCache = [];       /* 当前项目范围内有分支的版本（含计数） */
@@ -152,7 +196,8 @@ function branchStay(b){
 }
 function branchQueryParams(extra){
   var p = {};
-  if(branchProjectFilter) p.project = branchProjectFilter;
+  /* 旧接口只接受单个项目 ID；项目集在分支数据层展开过滤。 */
+  if(branchProjectFilter && branchProjectFilter.indexOf(BRANCH_SET_PREFIX) !== 0) p.project = branchProjectFilter;
   if(branchRepoFilter) p.repo = branchRepoFilter;
   if(branchOwnerFilter) p.ownerUserId = branchOwnerFilter;
   if(branchVersionFilter) p.version = branchVersionFilter;
@@ -200,12 +245,54 @@ function loadRepos(force){
 function gitEnabled(){
   return loadRepos().then(function(list){ return !!(list && list.length); });
 }
+/* 项目集没有服务端多项目参数：按成员项目取看板再合并，保留各项目分页与计数。 */
+function loadScopeBoard(params){
+  var ids = branchScopeProjectIds();
+  if(!ids) return API.get("/api/branches/board", params);
+  if(!ids.length) return Promise.resolve({ columns:{}, counts:{}, outcomeCounts:{}, repoCounts:{} });
+  return Promise.all(ids.map(function(id){
+    var p = {};
+    for(var k in params) p[k] = params[k];
+    p.project = id;
+    return API.get("/api/branches/board", p);
+  })).then(function(boards){
+    var out = { columns:{}, counts:{}, outcomeCounts:{}, repoCounts:{}, avgCycleDays:0, weight:0 };
+    function sumInto(target, src){
+      for(var k in src || {}) target[k] = (target[k] || 0) + (Number(src[k]) || 0);
+    }
+    boards.forEach(function(board){
+      board = board || {};
+      BRANCH_STATUS.forEach(function(s){
+        var col = board.columns && board.columns[s.id];
+        if(!col) return;
+        var dest = out.columns[s.id] || (out.columns[s.id] = { items:[], matched:0, hasMore:false });
+        dest.items = dest.items.concat(col.items || []);
+        dest.matched += col.matched || 0;
+        dest.hasMore = dest.hasMore || !!col.hasMore;
+      });
+      sumInto(out.counts, board.counts);
+      sumInto(out.outcomeCounts, board.outcomeCounts);
+      sumInto(out.repoCounts, board.repoCounts);
+      if(board.avgCycleDays != null){
+        /* 平均周期只统计已发布分支：按后端给的样本数加权，不能用全部状态条数（counts 还含 all 汇总键） */
+        var w = Number(board.cycleCount) || 0;
+        out.avgCycleDays += Number(board.avgCycleDays) * w;
+        out.weight += w;
+      }
+    });
+    if(!out.weight) out.avgCycleDays = null; else out.avgCycleDays /= out.weight;
+    delete out.weight;
+    return out;
+  });
+}
 function loadBranches(force){
   if(branchesLoaded && !force && branchBoard) return Promise.resolve(branchList);
   /* 筛选/搜索连续触发时只认最后一次请求，避免慢响应把新筛选结果盖回旧的 */
   var seq = ++branchLoadSeq;
+  branchMoreSeq++;
+  branchMoreBusy = {};
   return Promise.all([
-    API.get("/api/branches/board", branchQueryParams({ limit: BRANCH_BOARD_PAGE })),
+    loadScopeBoard(branchQueryParams({ limit: BRANCH_BOARD_PAGE })),
     API.getAllPages("/api/branches/options"),
     loadRepos()
   ]).then(function(res){
@@ -214,6 +301,12 @@ function loadBranches(force){
     branchRefs = res[1] || [];
     branchOptionCache = {};
     branchesLoaded = true;
+    branchExtraByProject = {};
+    branchBoardInitial = {};
+    BRANCH_STATUS.forEach(function(s){
+      var col = branchBoard.columns[s.id];
+      branchBoardInitial[s.id] = ((col && col.items) || []).slice();
+    });
     if(activeView === "branches") renderBranches();
     populateProjectFilter();
     populateRepoFilter();
@@ -228,8 +321,7 @@ function loadBranches(force){
 }
 function loadPendingGroups(){
   var seq = ++branchPendingSeq;
-  var p = {};
-  if(branchProjectFilter) p.project = branchProjectFilter;
+  var p = branchQueryParams({});
   if(branchRepoFilter) p.repo = branchRepoFilter;
   if(branchOwnerFilter) p.ownerUserId = branchOwnerFilter;
   if(branchVersionFilter) p.version = branchVersionFilter;
@@ -237,25 +329,79 @@ function loadPendingGroups(){
   if(kw) p.q = kw;
   return API.get("/api/branches/pending", p).then(function(groups){
     if(seq !== branchPendingSeq) return;
-    branchPendingGroups = groups || [];
+    var ids = branchScopeProjectIds();
+    branchPendingGroups = (groups || []).map(function(g){
+      var items = ids ? (g.items || []).filter(branchInProjectScope) : (g.items || []);
+      if(!items.length) return null;
+      var reqIds = [];
+      items.forEach(function(b){ if(b.reqId && reqIds.indexOf(b.reqId) === -1) reqIds.push(b.reqId); });
+      return Object.assign({}, g, {
+        items:items,
+        count:items.length,
+        reqId:reqIds.length === 1 ? reqIds[0] : "",
+        reqName:reqIds.length === 1 ? g.reqName : ""
+      });
+    }).filter(Boolean);
     renderPendingBar();
   }).catch(function(){ /* 待确认队列拉取失败不影响看板主流程 */ });
 }
 function loadMoreBranches(status){
   var col = branchBoard && branchBoard.columns[status];
-  if(!col) return;
+  if(!col || branchMoreBusy[status]) return;
+  var seq = ++branchMoreSeq;
+  var busy = branchMoreBusy;
+  var ids = branchScopeProjectIds();
+  var scopeKey = (ids || []).join(",");
+  busy[status] = true;
+  function appendUnique(target, items){
+    var known = {};
+    target.forEach(function(item){ known[item.id] = true; });
+    (items || []).forEach(function(item){
+      if(item && item.id && !known[item.id]){ known[item.id] = true; target.push(item); }
+    });
+  }
+  function current(){
+    return seq === branchMoreSeq && (branchScopeProjectIds() || []).join(",") === scopeKey;
+  }
+  if(ids){
+    var perProject = branchExtraByProject[status] || (branchExtraByProject[status] = {});
+    var base = branchBoardInitial[status] || [];
+    return Promise.all(ids.map(function(id){
+      var loaded = base.filter(function(b){ return b.reqId === id; }).length + (perProject[id] || []).length;
+      return API.get("/api/branches/page", branchQueryParams({ project:id, status:status, offset:loaded, limit:BRANCH_PAGE }))
+        .then(function(page){
+          page = page || {};
+          if(!current()) return null;
+          var items = page.items || [];
+          var target = perProject[id] || (perProject[id] = []);
+          appendUnique(target, items);
+          appendUnique(branchExtra[status], items);
+          appendUnique(branchList, items);
+          return page;
+        });
+    })).then(function(pages){
+      if(!current()) return;
+      pages = pages.filter(Boolean);
+      col.matched = pages.reduce(function(n, page){ return n + (page.total || 0); }, 0);
+      col.hasMore = pages.some(function(page){ return !!page.hasMore; });
+      renderBranches();
+    }).catch(function(ex){ if(current()) toast(ex.message || "加载更多失败", "bad"); })
+      .then(function(){ if(busy === branchMoreBusy) delete busy[status]; });
+  }
   var loaded = (col.items ? col.items.length : 0) + (branchExtra[status] || []).length;
-  API.get("/api/branches/page", branchQueryParams({ status: status, offset: loaded, limit: BRANCH_PAGE }))
+  return API.get("/api/branches/page", branchQueryParams({ status: status, offset: loaded, limit: BRANCH_PAGE }))
     .then(function(page){
+      if(!current()) return;
       page = page || {};
-      branchExtra[status] = (branchExtra[status] || []).concat(page.items || []);
+      appendUnique(branchExtra[status], page.items || []);
+      appendUnique(branchList, page.items || []);
       col.matched = page.total;
       col.hasMore = !!page.hasMore;
-      branchList = branchList.concat(page.items || []);
       if(page.counts) branchBoard.counts = page.counts;
       if(page.avgCycleDays != null) branchBoard.avgCycleDays = page.avgCycleDays;
       renderBranches();
-    }).catch(function(ex){ toast(ex.message || "加载更多失败", "bad"); });
+    }).catch(function(ex){ if(current()) toast(ex.message || "加载更多失败", "bad"); })
+    .then(function(){ if(busy === branchMoreBusy) delete busy[status]; });
 }
 function applyBranchDeepLink(){
   var status = hashParam("status"), from = hashParam("from");
@@ -369,16 +515,12 @@ function loadBranchRows(){
   var seq = ++branchRowsSeq;
   branchRowsLoading = true;
   renderBranches();
-  var p = {};
-  if(branchProjectFilter) p.project = branchProjectFilter;
-  if(branchRepoFilter) p.repo = branchRepoFilter;
-  if(branchOwnerFilter) p.ownerUserId = branchOwnerFilter;
-  if(branchVersionFilter) p.version = branchVersionFilter;
+  var p = branchQueryParams({});
   p.outcome = branchOutcomeFilter || "open";
   return API.getAllPages("/api/branches", p)
     .then(function(rows){
       if(seq !== branchRowsSeq) return;
-      branchRows = rows || [];
+      branchRows = (rows || []).filter(branchInProjectScope);
       branchRowsLoading = false;
       pruneBranchSelection();
       if(activeView === "branches") renderBranches();
@@ -397,6 +539,7 @@ function branchSearchText(){
 function filteredBranchRows(){
   var q = branchSearchText();
   return branchRows.filter(function(b){
+    if(!branchInProjectScope(b)) return false;
     if(branchOutcomeFilter !== "all" && (b.outcome || "open") !== branchOutcomeFilter) return false;
     if(branchRepoFilter){
       if(branchRepoFilter === "__none__"){ if(b.repoId) return false; }
@@ -607,14 +750,16 @@ function repoLabel(r){
 }
 /* 仓库筛选跟随项目：选了项目就只列该项目的仓库 */
 function projectRepos(){
+  var ids = branchScopeProjectIds();
   return branchRepoCache.filter(function(r){
-    return !branchProjectFilter || r.reqId === branchProjectFilter;
+    return !ids || ids.indexOf(r.reqId || "") !== -1;
   });
 }
 function scopeRepoToProject(){
   if(!branchRepoFilter || branchRepoFilter === "__none__" || !branchReposLoaded) return;
   var r = findRepo(branchRepoFilter);
-  if(!r || (branchProjectFilter && r.reqId !== branchProjectFilter)){
+  var ids = branchScopeProjectIds();
+  if(!r || (ids && ids.indexOf(r.reqId || "") === -1)){
     branchRepoFilter = "";
     if($("branchRepoFilter")) $("branchRepoFilter").value = "";
   }
@@ -811,7 +956,7 @@ function renderBranches(){
   box.classList.toggle("br-list-mode", branchViewMode === "list");
   var st = branchStat();
   var meta = $("branchMeta");
-  var projectFilterName = branchProjectFilter ? (projectNameById(branchProjectFilter) || "") : "";
+  var projectFilterName = branchProjectFilterName();
   /* 计数只留在列头（原型 BR-2）：这里只写筛选上下文，没筛选就整行收起 */
   if(meta){
     var extra = [];
@@ -1197,8 +1342,18 @@ function fillBranchReqOptions(sel, cur){
     return;
   }
   /* 只读项目不提供新建入口；保留当前值以免编辑已有分支时下拉变空 */
-  var list = (rt.reqList || []).filter(function(r){ return r.id === cur || canEditReq(r.id); });
+  var list = (rt.reqList || []).filter(function(r){ return r.id === cur || (!r.archivedAt && canEditReq(r.id)); });
   sel.innerHTML = '<option value="">空间级公共分支</option>' + projectOptionsHTML(list, cur);
+  sel.value = list.some(function(r){ return r.id === cur; }) ? cur : "";
+  if(sel.__scopeSelector) sel.__scopeSelector.sync();
+  else sel.__scopeSelector = mountSingleScope(sel, {
+    mode:"owner", allowNone:true, allValue:"", title:"归属项目",
+    projects:function(){
+      var current = sel.value || "";
+      return (rt.reqList || []).filter(function(r){ return r.id === current || (!r.archivedAt && canEditReq(r.id)); });
+    },
+    isProjectDisabled:function(p){ return !canEditReq(p.id); }
+  });
 }
 /* 所属仓库：只列该项目的仓库；没有绑定仓库或空间级分支时整个字段收起 */
 function branchReposFor(reqId){
@@ -1345,7 +1500,7 @@ function openBranchDialogWith(id, b, options){
   $("brTarget").value = b ? (b.targetBranch || "") : "";
   $("brNote").value = b ? (b.note || "") : "";
   fillBranchStatusOptions($("brStatus"), b ? b.status : "dev");
-  fillBranchReqOptions($("brReq"), b ? (b.reqId || "") : (fromTask ? taskProjectId : (branchProjectFilter || "")));
+  fillBranchReqOptions($("brReq"), b ? (b.reqId || "") : (fromTask ? taskProjectId : branchScopePresetProject(branchProjectFilter)));
   /* 所属仓库：新建时跟随项目与当前仓库筛选；编辑时只读展示（换仓库会打乱远程事实） */
   var chosenReq = ($("brReq") || {}).value || "";
   var initialRepo = "";
@@ -1742,13 +1897,22 @@ function populateProjectFilter(){
     return;
   }
   var cur = branchProjectFilter || "";
-  /* 归档项目默认不进候选（与用例 / 缺陷一致）；已选中时保留，避免筛选被动丢失。
-     分组与排序交给 projectOptionsHTML：集按 sortOrder、容器垫在集尾、未分组最后 */
-  var list = (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === cur; });
-  sel.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, cur);
-  var hasCur = list.some(function(r){ return r.id === cur; });
-  sel.value = hasCur ? cur : "";
-  if(!hasCur && branchProjectFilter) branchProjectFilter = "";
+  if(!branchProjectScopeValid(cur)){
+    branchProjectFilter = "";
+    cur = "";
+  }
+  /* 原生值仍保存项目 ID；项目集值由统一选择器写回，不发给旧接口。 */
+  var list = branchProjectCandidates();
+  var direct = cur.indexOf(BRANCH_SET_PREFIX) === 0 ? "" : cur;
+  var setOption = cur.indexOf(BRANCH_SET_PREFIX) === 0
+    ? '<option value="' + esc(cur) + '" selected>' + esc(branchProjectFilterName()) + '</option>' : "";
+  sel.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, direct) + setOption;
+  sel.value = cur || "";
+  if(sel.__scopeSelector) sel.__scopeSelector.sync();
+  else sel.__scopeSelector = mountSingleScope(sel, {
+    mode:"single", allValue:"", setPrefix:BRANCH_SET_PREFIX, title:"项目范围",
+    projects:branchProjectCandidates
+  });
 }
 /* 负责人筛选下拉：与分支新建/编辑同一份花名册口径（ownerOptions 传空串取空间级成员）。
    候选按当前项目范围带分支数，零结果成员不出现；未指派单独成项；成员已移出等失效值回落到「全部负责人」。 */
@@ -1782,15 +1946,12 @@ function populateOwnerFilter(){
   };
   paint(null);
   var seq = ++branchOwnerSeq;
-  var p = {};
-  if(branchProjectFilter) p.project = branchProjectFilter;
-  if(branchRepoFilter) p.repo = branchRepoFilter;
-  if(branchVersionFilter) p.version = branchVersionFilter;
+  var p = branchQueryParams({});
   p.outcome = branchOutcomeFilter || "open";
   API.getAllPages("/api/branches", p).then(function(rows){
     if(seq !== branchOwnerSeq) return;
     var counts = {};
-    (rows || []).forEach(function(b){
+    (rows || []).filter(branchInProjectScope).forEach(function(b){
       if(!b) return;
       if(b.ownerUserId){ counts[b.ownerUserId] = (counts[b.ownerUserId] || 0) + 1; return; }
       /* 与后端 __none__ 口径一致：账号与手填姓名都为空才算未指派 */
@@ -1816,10 +1977,10 @@ function populateVersionFilter(){
   if(!sel) return;
   var seq = ++branchVersionSeq;
   var p = {};
-  if(branchProjectFilter) p.project = branchProjectFilter;
+  if(branchProjectFilter && branchProjectFilter.indexOf(BRANCH_SET_PREFIX) !== 0) p.project = branchProjectFilter;
   API.get("/api/branches/versions", p).then(function(list){
     if(seq !== branchVersionSeq) return;
-    branchVersionCache = list || [];
+    branchVersionCache = (list || []).filter(function(v){ return branchInProjectScope({ reqId:v.reqId }); });
     var before = branchVersionFilter;
     paintVersionOptions();
     /* 视图里的版本已不在当前项目（或已被删）：清掉并重拉，避免停在一个空结果上 */
@@ -1890,7 +2051,10 @@ function syncBranchFilterControls(){
   var verSel = $("branchVersionFilter");
   if(verSel) verSel.value = branchVersionFilter || "";
   var prSel = $("branchProjectFilter");
-  if(prSel) prSel.value = branchProjectFilter || "";
+  if(prSel){
+    prSel.value = branchProjectFilter || "";
+    if(prSel.__scopeSelector) prSel.__scopeSelector.sync();
+  }
   var repoSel = $("branchRepoFilter");
   if(repoSel) repoSel.value = branchRepoFilter || "";
   var ocSel = $("branchOutcomeFilter");
@@ -1963,11 +2127,12 @@ function applyBranchView(v){
     toast("视图参数不合法，无法应用（可删除后重新保存）", "bad");
     return;
   }
-  branchProjectFilter = p.project && (rt.reqList || []).some(function(r){ return r.id === p.project; }) ? p.project : "";
+  branchProjectFilter = typeof p.project === "string" && branchProjectScopeValid(p.project) ? p.project : "";
   branchRepoFilter = typeof p.repo === "string" ? p.repo : "";
+  var viewProjectIds = branchScopeProjectIds();
   if(branchRepoFilter && branchRepoFilter !== "__none__" && branchRepoCache.length
      && !branchRepoCache.some(function(r){
-       return r.id === branchRepoFilter && (!branchProjectFilter || r.reqId === branchProjectFilter);
+       return r.id === branchRepoFilter && (!viewProjectIds || viewProjectIds.indexOf(r.reqId || "") !== -1);
      })){
     branchRepoFilter = "";
   }
@@ -2081,6 +2246,7 @@ function fillRepoReqOptions(cur){
     ensureReqs(function(){ fillRepoReqOptions(cur); });
     return;
   }
+  /* 仓库同步 / 迁移守卫要求唯一归属项目，保留原生单选，不接入范围选择器。 */
   var list = (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === cur; });
   sel.innerHTML = '<option value="">请选择项目</option>' + projectOptionsHTML(list, cur);
   if(cur) sel.value = cur;
@@ -2136,7 +2302,7 @@ function setRepoLevel(open){
 function resetRepoForm(repo, presetReqId){
   repoEditingId = repo ? repo.id : null;
   if($("repoId")) $("repoId").value = repo ? repo.id : "";
-  fillRepoReqOptions(repo ? (repo.reqId || "") : (presetReqId || branchProjectFilter || ""));
+  fillRepoReqOptions(repo ? (repo.reqId || "") : branchScopePresetProject(presetReqId || branchProjectFilter || ""));
   if($("repoName")) $("repoName").value = repo ? (repo.name || "") : "";
   if($("repoUrl")) $("repoUrl").value = repo ? (repo.repoUrl || "") : "";
   if($("repoRef")) $("repoRef").value = repo ? (repo.projectRef || "") : "";
@@ -2435,7 +2601,10 @@ function clearGroupOver(){
       if(pg){
         var pgEl = pg.parentNode;
         if(pgEl.dataset.project && pgEl.dataset.project !== "__none__") branchProjectFilter = pgEl.dataset.project;
-        if($("branchProjectFilter")) $("branchProjectFilter").value = branchProjectFilter;
+        if($("branchProjectFilter")){
+          $("branchProjectFilter").value = branchProjectFilter;
+          if($("branchProjectFilter").__scopeSelector) $("branchProjectFilter").__scopeSelector.sync();
+        }
         /* 版本候选跟随项目：换了项目就把版本条件收回，避免停在别项目的版本上 */
         branchVersionFilter = "";
         if($("branchVersionFilter")) $("branchVersionFilter").value = "";

@@ -63,6 +63,8 @@ function currentFilterParams(){
     /* 空值不写成 ""：视图参数按枚举白名单校验，空串会被判为非法值 */
     else p[f.k] = v || null;
   });
+  p.reqSets = (state.reqSets || []).slice();
+  p.reqAll = !!state.reqAll;
   return p;
 }
 function toggleFilterValue(key, value){

@@ -204,9 +204,9 @@ try{
     const caseId = created.id;
     const post = (status, env) => API.post("/api/test-cases/" + encodeURIComponent(caseId) + "/runs",
       { status, environment: env, note: "批次4 " + status + " @ " + env });
-    await post("failed", "E2E-Chrome");
+    const failedRun = await post("failed", "E2E-Chrome");
     const bug = await API.post("/api/test-cases/" + encodeURIComponent(caseId) + "/defect",
-      { severity: "major", environment: "E2E-Chrome", note: "批次4 下钻缺陷", carryEvidence: false });
+      { runId: failedRun.id, severity: "major", environment: "E2E-Chrome", note: "批次4 下钻缺陷", carryEvidence: false });
     await post("passed", "E2E-Chrome");
     await post("blocked", "E2E-Safari");
     await post("skipped", "E2E-Safari");

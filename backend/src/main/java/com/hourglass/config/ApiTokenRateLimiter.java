@@ -1,5 +1,7 @@
 package com.hourglass.config;
 
+import com.hourglass.service.PlatformSettingKey;
+import com.hourglass.service.PlatformSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -16,19 +18,32 @@ public class ApiTokenRateLimiter {
 
     private static final long WINDOW_MS = 60_000L;
 
-    private final int readPerMinute;
-    private final int writePerMinute;
+    private final int readPerMinuteDefault;
+    private final int writePerMinuteDefault;
     private final ConcurrentHashMap<String, Deque<Long>> hits =
             new ConcurrentHashMap<String, Deque<Long>>();
 
+    /** 平台设置里的限流值优先；脱离 Spring 的单测未注入时退回构造参数 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
     public ApiTokenRateLimiter(@Value("${app.api.rate.read-per-minute:120}") int readPerMinute,
                                @Value("${app.api.rate.write-per-minute:30}") int writePerMinute) {
-        this.readPerMinute = readPerMinute;
-        this.writePerMinute = writePerMinute;
+        this.readPerMinuteDefault = readPerMinute;
+        this.writePerMinuteDefault = writePerMinute;
+    }
+
+    private int limit(boolean write) {
+        if (platformSettings == null) {
+            return write ? writePerMinuteDefault : readPerMinuteDefault;
+        }
+        return platformSettings.getInt(write
+                ? PlatformSettingKey.API_RATE_WRITE_PER_MINUTE
+                : PlatformSettingKey.API_RATE_READ_PER_MINUTE);
     }
 
     public boolean allow(String tokenId, boolean write) {
-        int limit = write ? writePerMinute : readPerMinute;
+        int limit = limit(write);
         if (limit <= 0) {
             return true;
         }

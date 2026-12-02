@@ -2,6 +2,8 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.AppLimits;
+import com.hourglass.service.PlatformSettingKey;
+import com.hourglass.service.PlatformSettings;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -27,9 +29,25 @@ public class MetaController {
     @Value("${app.upload.allowed-ext:" + AppLimits.UPLOAD_ALLOWED_EXT + "}")
     private String uploadAllowedExt = AppLimits.UPLOAD_ALLOWED_EXT;
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
-    private int trashRetainDays = AppLimits.TRASH_RETAIN_DAYS;
+    private int trashRetainDaysDefault = AppLimits.TRASH_RETAIN_DAYS;
     @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
-    private int shareDefaultDays = AppLimits.SHARE_DEFAULT_DAYS;
+    private int shareDefaultDaysDefault = AppLimits.SHARE_DEFAULT_DAYS;
+
+    /** 平台设置里的运行参数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int trashRetainDays() {
+        return platformSettings == null
+                ? trashRetainDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.TRASH_RETAIN_DAYS);
+    }
+
+    private int shareDefaultDays() {
+        return platformSettings == null
+                ? shareDefaultDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.SHARE_DEFAULT_DAYS);
+    }
 
     @GetMapping("/api/meta")
     public ApiResult<Map<String, Object>> meta() {
@@ -40,10 +58,10 @@ public class MetaController {
         upload.put("allowedExt", new ArrayList<String>(AppLimits.parseExt(uploadAllowedExt)));
 
         Map<String, Object> trash = new LinkedHashMap<String, Object>();
-        trash.put("retainDays", trashRetainDays);
+        trash.put("retainDays", trashRetainDays());
 
         Map<String, Object> share = new LinkedHashMap<String, Object>();
-        share.put("defaultDays", Math.max(1, Math.min(365, shareDefaultDays)));
+        share.put("defaultDays", Math.max(1, Math.min(365, shareDefaultDays())));
 
         Map<String, Object> data = new LinkedHashMap<String, Object>();
         data.put("upload", upload);

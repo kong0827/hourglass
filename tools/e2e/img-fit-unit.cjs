@@ -40,12 +40,18 @@ const fresh = fakeImg({ nw: 200, nh: 100 });
 assert.equal(context.fitInsertedImage(fresh, null), true, "新图应视为首次插入");
 assert.equal(fresh.style.width, "200px");
 assert.equal(fresh.getAttribute("data-size"), "200px,100px");
+assert.equal(fresh.getAttribute("data-se-size"), "200px,100px");
 
 /* 新图：超宽 → 100% + auto */
 const wide = fakeImg({ nw: 400, nh: 200, maxW: 300 });
 assert.equal(context.fitInsertedImage(wide, null), true);
 assert.equal(wide.style.width, "100%");
 assert.equal(wide.getAttribute("data-size"), "100%,auto");
+assert.equal(wide.getAttribute("data-se-size"), "100%,auto");
+
+/* v3 原生尺寸属性同样视为已保存尺寸 */
+const v3Saved = fakeImg({ nw: 400, nh: 200, attrs: { "data-se-size": "220px,110px" } });
+assert.equal(context.fitInsertedImage(v3Saved, null), false, "v3 已存尺寸必须跳过");
 
 /* 已存尺寸（style 宽高）→ 不动、也不提示 */
 const saved = fakeImg({ nw: 400, nh: 200, attrs: { style: "width:220px;height:110px;" } });
@@ -71,4 +77,4 @@ context.notifyResizeHint();
 context.notifyResizeHint();
 assert.equal(notices.length, 1, "缩放提示只弹一次");
 
-console.log("img-fit-unit PASS (" + 10 + " assertions)");
+console.log("img-fit-unit PASS (" + 13 + " assertions)");

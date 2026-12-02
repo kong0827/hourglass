@@ -411,6 +411,9 @@ class AttachmentServiceTest {
         verify(mapper).updateTarget("A2", "W1", "U1", AttachmentService.KIND_TASK, "K9");
         assertEquals(0, svc.claimDraftImages("U1", "W1", "K9", "<p>无图</p>"));
         assertEquals(0, svc.claimDraftImages("U1", "W1", "K9", null));
+        assertEquals(2, svc.claimDraftImages("U1", "W1", AttachmentService.KIND_DEMAND, "D9", html));
+        verify(mapper).updateTarget("A1", "W1", "U1", AttachmentService.KIND_DEMAND, "D9");
+        verify(mapper).updateTarget("A2", "W1", "U1", AttachmentService.KIND_DEMAND, "D9");
     }
 
     @Test

@@ -61,6 +61,8 @@ public class CaseQuery {
     private String viewerId;
     /** 「全选筛选结果」后取消勾选的行 */
     private List<String> excludeIds;
+    /** 圈选用例：排除整个计划内用例，避免大计划传递过长的 ID 列表 */
+    private String excludePlanId;
     private int offset;
     private int limit = 100;
 

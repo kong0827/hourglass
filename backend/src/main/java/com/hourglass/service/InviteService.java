@@ -3,6 +3,7 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.InviteCreateRequest;
+import com.hourglass.dto.InviteRegisterRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Invite;
 import com.hourglass.entity.InviteProjectGrant;
@@ -49,6 +50,7 @@ public class InviteService {
     private final WorkspaceMapper workspaceMapper;
     private final WorkspaceMemberMapper memberMapper;
     private final UserMapper userMapper;
+    private final UserService userService;
     private final WorkspaceService workspaceService;
     /** 空间活动流：邀请生成/撤销属于空间配置变更，成员在活动页可见 */
     private final ActivityService activityService;
@@ -59,8 +61,8 @@ public class InviteService {
                          ProjectMemberMapper projectMemberMapper, RequirementMapper requirementMapper,
                          WorkspaceMapper workspaceMapper,
                          WorkspaceMemberMapper memberMapper, UserMapper userMapper,
-                         WorkspaceService workspaceService, ActivityService activityService,
-                         AuditService auditService) {
+                         UserService userService, WorkspaceService workspaceService,
+                         ActivityService activityService, AuditService auditService) {
         this.inviteMapper = inviteMapper;
         this.inviteGrantMapper = inviteGrantMapper;
         this.projectMemberMapper = projectMemberMapper;
@@ -68,6 +70,7 @@ public class InviteService {
         this.workspaceMapper = workspaceMapper;
         this.memberMapper = memberMapper;
         this.userMapper = userMapper;
+        this.userService = userService;
         this.workspaceService = workspaceService;
         this.activityService = activityService;
         this.auditService = auditService;
@@ -81,7 +84,7 @@ public class InviteService {
 
     /**
      * 生成邀请链接。grants 可为空：加入后默认不参与任何项目；
-     * 非空时只接受 write（可参与）/ read（只读），未列出的项目一律不可见。
+     * 非空时接受 write（可参与）/ test（可测试）/ read（只读），未列出的项目一律不可见。
      */
     @Transactional
     public Map<String, Object> create(String userId, String workspaceId, InviteCreateRequest request) {
@@ -90,6 +93,18 @@ public class InviteService {
         inv.setId(generateCode());
         inv.setWorkspaceId(workspaceId);
         inv.setCreatedBy(userId);
+        String targetEmail = request == null ? null : Texts.trimToNull(request.getTargetEmail());
+        if (targetEmail != null) {
+            AppUser target = userMapper.selectByEmail(targetEmail);
+            if (target != null && Boolean.TRUE.equals(target.getDisabled())) {
+                throw AppException.badRequest("该邮箱对应账号已停用，请先启用后再邀请");
+            }
+            if (target != null && memberMapper.selectMember(workspaceId, target.getId()) != null) {
+                throw AppException.badRequest("该邮箱对应账号已在当前空间内");
+            }
+            inv.setTargetEmail(targetEmail);
+            inv.setTargetUserId(target == null ? null : target.getId());
+        }
         inv.setExpiresAt(LocalDateTime.now().plusDays(EXPIRE_DAYS));
         inviteMapper.insert(inv);
 
@@ -109,8 +124,9 @@ public class InviteService {
                     continue;
                 }
                 if (!ProjectAccessService.ACCESS_WRITE.equals(access)
+                        && !ProjectAccessService.ACCESS_TEST.equals(access)
                         && !ProjectAccessService.ACCESS_READ.equals(access)) {
-                    throw AppException.badRequest("项目权限只能是可参与 / 只读 / 不可见");
+                    throw AppException.badRequest("项目权限只能是可参与 / 可测试 / 只读 / 不可见");
                 }
                 Requirement project = requirementMapper.selectById(projectId);
                 if (project == null || !workspaceId.equals(project.getWorkspaceId())) {
@@ -126,16 +142,20 @@ public class InviteService {
             }
         }
 
+        String inviteKind = inv.getTargetEmail() == null ? "邀请链接" : "定向邀请（" + maskEmail(inv.getTargetEmail()) + "）";
         activityService.logConfig(workspaceId, userId,
-                "生成邀请链接（预分配 " + grantCount + " 个项目，" + EXPIRE_DAYS + " 天内有效）");
+                "生成" + inviteKind + "（预分配 " + grantCount + " 个项目，" + EXPIRE_DAYS + " 天内有效）");
         /* 邀请码本身是 bearer 凭证，审计只记不可逆指纹，避免管理端二次扩散 */
         auditService.recordCurrent(workspaceId, "invite_create", "invite", inviteFingerprint(inv.getId()), null,
-                true, "生成邀请链接，预分配 " + grantCount + " 个项目，" + EXPIRE_DAYS + " 天内有效", null);
+                true, "生成" + inviteKind + "，预分配 " + grantCount + " 个项目，" + EXPIRE_DAYS + " 天内有效", null);
 
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("id", inv.getId());
         res.put("expiresAt", inv.getExpiresAt());
         res.put("grantCount", grantCount);
+        res.put("targeted", inv.getTargetEmail() != null);
+        res.put("targetEmail", inv.getTargetEmail());
+        res.put("targetUserId", inv.getTargetUserId());
         return res;
     }
 
@@ -181,7 +201,12 @@ public class InviteService {
         AppUser inviter = userMapper.selectById(inv.getCreatedBy());
         res.put("inviterName", inviter == null ? "" : inviter.getDisplayName());
         res.put("expiresAt", inv.getExpiresAt());
+        boolean targeted = inv.getTargetEmail() != null;
+        res.put("targeted", targeted);
+        res.put("targetEmailMasked", targeted ? maskEmail(inv.getTargetEmail()) : null);
+        res.put("status", inv.getAcceptedAt() == null ? "pending" : "joined");
         int write = 0;
+        int test = 0;
         int read = 0;
         List<InviteProjectGrant> grants = inviteGrantMapper.selectByInvite(inv.getId());
         if (grants != null) {
@@ -189,15 +214,29 @@ public class InviteService {
                 String access = ProjectAccessService.normalizeAccess(g.getAccess());
                 if (ProjectAccessService.ACCESS_WRITE.equals(access)) {
                     write++;
+                } else if (ProjectAccessService.ACCESS_TEST.equals(access)) {
+                    test++;
                 } else if (ProjectAccessService.ACCESS_READ.equals(access)) {
                     read++;
                 }
             }
         }
         res.put("writeGrantCount", write);
+        res.put("testGrantCount", test);
         res.put("readGrantCount", read);
         boolean member = viewerId != null && memberMapper.selectMember(inv.getWorkspaceId(), viewerId) != null;
         res.put("alreadyMember", member);
+        AppUser viewer = viewerId == null ? null : userMapper.selectById(viewerId);
+        boolean viewerMatchesTarget = targeted && viewer != null && inv.getTargetUserId() != null
+                && inv.getTargetUserId().equals(viewer.getId());
+        if (targeted && viewer != null && inv.getTargetUserId() == null) {
+            viewerMatchesTarget = viewer.getEmail() != null
+                    && viewer.getEmail().equalsIgnoreCase(inv.getTargetEmail());
+        }
+        res.put("viewerMatchesTarget", viewerMatchesTarget);
+        boolean emailTaken = targeted && userMapper.selectByEmail(inv.getTargetEmail()) != null;
+        res.put("canSelfRegister", targeted && inv.getAcceptedAt() == null
+                && inv.getTargetUserId() == null && !emailTaken);
         if (member) {
             res.put("workspaceId", inv.getWorkspaceId());
         }
@@ -216,24 +255,79 @@ public class InviteService {
     @Transactional
     public Map<String, Object> join(String code, String userId) {
         Invite inv = requireValid(code, true);
+        return joinLocked(inv, userId);
+    }
+
+    /** 凭定向邀请创建账号并加入；账号、空间成员与项目授权在同一事务内完成。 */
+    @Transactional
+    public Map<String, Object> register(String code, InviteRegisterRequest request) {
+        Invite inv = requireValid(code, true);
+        if (inv.getTargetEmail() == null) {
+            throw AppException.badRequest("通用邀请不支持自助注册，请先登录后加入");
+        }
+        if (inv.getAcceptedAt() != null) {
+            throw AppException.badRequest("该邀请已被使用，不能重复注册");
+        }
+        if (inv.getTargetUserId() != null || userMapper.selectByEmail(inv.getTargetEmail()) != null) {
+            throw AppException.conflict("该邮箱已有账号，请使用原账号登录后加入");
+        }
+        AppUser created = userService.registerFromInvite(request.getUsername(), request.getPassword(),
+                request.getDisplayName(), inv.getTargetEmail());
+        Map<String, Object> res = joinLocked(inv, created.getId());
+        auditService.record(inv.getWorkspaceId(), created.getId(), created.getDisplayName(),
+                "invite_register", "invite", inviteFingerprint(inv.getId()), null, true,
+                "凭定向邀请自助注册并加入空间", null);
+        return res;
+    }
+
+    private Map<String, Object> joinLocked(Invite inv, String userId) {
         Workspace ws = requireSharedWorkspace(inv);
         userMapper.lockById(userId);
+        AppUser user = userMapper.selectById(userId);
+        if (user == null || Boolean.TRUE.equals(user.getDisabled())) {
+            throw new AppException(403, "账号不存在或已停用");
+        }
+        validateTarget(inv, user);
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("workspaceId", inv.getWorkspaceId());
         res.put("workspaceName", ws.getName());
         if (memberMapper.selectMember(inv.getWorkspaceId(), userId) != null) {
+            if (inv.getTargetEmail() != null && inviteMapper.acceptTargeted(inv.getId(), userId) != 1) {
+                throw AppException.badRequest("该邀请已被使用");
+            }
             res.put("already", true);
             return res;
         }
         workspaceService.joinByInvite(inv.getWorkspaceId(), userId);
         int granted = applyGrants(inv, userId);
-        if (inviteMapper.incrUsedCount(inv.getId()) != 1) {
-            /* 行锁下仍未更新到，说明邀请已被撤销：整笔回滚，不留下半加入状态 */
-            throw AppException.notFound("邀请链接无效或已被撤销");
+        int updated = inv.getTargetEmail() == null
+                ? inviteMapper.incrUsedCount(inv.getId())
+                : inviteMapper.acceptTargeted(inv.getId(), userId);
+        if (updated != 1) {
+            /* 行锁下仍未更新到，说明邀请已被撤销或使用：整笔回滚，不留下半加入状态 */
+            throw AppException.notFound("邀请链接无效、已被撤销或已使用");
         }
         res.put("already", false);
         res.put("grantCount", granted);
         return res;
+    }
+
+    private void validateTarget(Invite inv, AppUser user) {
+        if (inv.getTargetEmail() == null) {
+            return;
+        }
+        if (inv.getAcceptedAt() != null) {
+            throw AppException.badRequest("该邀请已被使用，不能重复加入");
+        }
+        if (inv.getTargetUserId() != null) {
+            if (!inv.getTargetUserId().equals(user.getId())) {
+                throw new AppException(403, "该邀请仅限指定账号加入，请使用受邀邮箱对应的账号登录");
+            }
+            return;
+        }
+        if (user.getEmail() == null || !user.getEmail().equalsIgnoreCase(inv.getTargetEmail())) {
+            throw new AppException(403, "该邀请仅限受邀邮箱加入，请使用 " + inv.getTargetEmail() + " 登录");
+        }
     }
 
     /** 把邀请上预分配的项目权限落到新成员；项目已删除的授权跳过 */
@@ -299,6 +393,19 @@ public class InviteService {
             throw AppException.badRequest("邀请对应的空间不存在或已删除");
         }
         return ws;
+    }
+
+    private static String maskEmail(String email) {
+        if (email == null) {
+            return null;
+        }
+        int at = email.indexOf('@');
+        if (at <= 0) {
+            return "***";
+        }
+        String local = email.substring(0, at);
+        String head = local.substring(0, Math.min(1, local.length()));
+        return head + "***@" + email.substring(at + 1);
     }
 
     /**

@@ -42,6 +42,9 @@ public interface DevBranchMapper {
     /** 已发布分支的平均发布周期（天）；无样本返回 null */
     Double selectAvgCycleDays(@Param("q") com.hourglass.dto.BranchQuery q);
 
+    /** 平均发布周期的样本数（与 selectAvgCycleDays 同口径），供跨项目合并加权 */
+    Integer selectCycleCount(@Param("q") com.hourglass.dto.BranchQuery q);
+
     /**
      * 分支「影响版本」标签：task.branch_id × version_task 推导（无独立绑定）。
      * viewerId 非空时按项目可见性过滤（与 selectVisibleByWorkspace 同口径）。

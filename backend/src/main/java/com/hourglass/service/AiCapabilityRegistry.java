@@ -254,6 +254,15 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("title", true, "工作项标题"),
                         AiCapabilityParam.of("description", false, "工作项描述"))));
 
+    list.add(spec("field.form_draft", "AI 补全表单", "根据标题与已有内容生成描述、验收或完成标准、复现步骤草稿，逐项采纳不自动保存",
+                "field", Arrays.asList(CTX_DEMAND_FORM, CTX_TASK_DRAWER), "form_draft",
+                "/api/ai/drafts/form", null,
+                AiIntents.DRAFT_FORM, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("entityType", true, "demand / task / bug"),
+                        AiCapabilityParam.of("title", true, "标题"),
+                        AiCapabilityParam.of("description", false, "当前描述"))));
+
         list.add(spec("release.summary", "生成发布说明", "以交付说明的系统事实为依据，生成可编辑的变更摘要",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "markdown",
                 "/api/ai/release-summary", null,

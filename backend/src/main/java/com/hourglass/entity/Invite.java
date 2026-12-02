@@ -12,11 +12,21 @@ public class Invite {
     private String id;
     private String workspaceId;
     private String createdBy;
+    /** 定向受邀邮箱；为空表示旧版通用邀请 */
+    private String targetEmail;
+    /** 创建邀请时按邮箱匹配到的已有账号；自助注册成功后回填 */
+    private String targetUserId;
     private LocalDateTime expiresAt;
     private Integer usedCount;
+    private String acceptedBy;
+    private LocalDateTime acceptedAt;
     private LocalDateTime createdAt;
+    /** 列表展示用：pending / joined / expired */
+    private String status;
     /** 列表展示用：预分配为「可参与」的项目数（非表字段，仅 selectByWorkspace 填充） */
     private Integer writeGrantCount;
+    /** 列表展示用：预分配为「可测试」的项目数（非表字段，仅 selectByWorkspace 填充） */
+    private Integer testGrantCount;
     /** 列表展示用：预分配为「只读」的项目数（非表字段，仅 selectByWorkspace 填充） */
     private Integer readGrantCount;
 }

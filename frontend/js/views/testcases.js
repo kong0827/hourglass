@@ -10,6 +10,7 @@ import { attachEnvDict, recordEnv } from "../core/env-dict.js";
 import { icon } from "../core/icons.js";
 import { openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, taskLink } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
+import { canonicalMulti, expandedProjects, mountMultiScope, multiLabel, openProjectScope } from "../core/project-scope-selector.js";
 import { canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -84,6 +85,8 @@ var caseReqId = null;
 /* 用例与测试计划的浏览范围：false=只看 caseReqId，true=全部项目（按项目分组）
    默认全部项目：与需求池 / 工作项一致，先用「全部」出概览，再收窄到项目。 */
 var caseScopeAll = true;
+var caseScopeValue = { all:true, sets:[], projects:[] };
+var caseReqScopeSelector = null;
 var CASE_ALL_KEY = "__all__";
 var caseGroups = [];      /* 全部项目下按项目分组：{reqId,name,items,total,hasMore,error} */
 var caseFormReqId = null; /* 当前用例弹窗的所属项目：编辑取用例自身，新增取选定目标 */
@@ -107,6 +110,8 @@ var reportSeq = 0;
 var reportZero = false;
 var runsCaseId = null;
 var runsCaseTitle = "";
+var runsDetailRunId = null;
+var runsDetailPlanId = null;
 var runsSeq = 0;
 var runsList = [];
 var runCmpSel = ["", ""]; /* 步骤对比：本轮 / 对比轮 的 run id，空或失效时自动取最近两轮 */
@@ -133,6 +138,8 @@ var caseTaskError = null;
 var caseTaskQuery = "";
 var runningCaseId = null;
 var defectCaseId = null;
+var defectRunId = null;
+var defectPlanId = null;
 var runStatus = "passed";
 var caseKbId = null;        /* 键盘导航高亮的用例行：↑↓ 移动、Enter 开详情 */
 var runKit = null;          /* 执行弹框的待传证据收集器 */
@@ -140,13 +147,15 @@ var defectKit = null;       /* 转缺陷弹框的补充证据收集器：新建�
 var runRoundNo = 0;         /* 本轮是第几次执行（历史总数 + 1） */
 var runStepState = null;    /* 逐步勾选：与用例 steps 对齐的 [{status, note}]，默认全通过；null=无步骤 */
 var runQueue = null;        /* 连续执行队列：[{id, done}]，done=已执行过（默认跳过） */
+var runQueueSummary = null; /* 本次连续执行结果：passed / failed / blocked / skipped */
 var runQueueIdx = -1;       /* 当前在队列中的位置：-1 表示单条执行 */
 var runPlanId = null;       /* 从计划行内标记发起时带回计划 ID：记录后回写计划行 */
 var runOpenSeq = 0;         /* 异步取用例时的防串号标记 */
 var runAdvancing = false;   /* 连续执行切下一条的取数中：期间屏蔽重复提交 */
+var runSavedRun = null;     /* 执行已保存但缺陷创建失败：重试只提交缺陷 */
+var runDefectEnabled = false;
 var runEnvSession = "";     /* 本次页面会话最近填写的执行环境：连续执行切条时带过去，免重复输入 */
 var defectEvidence = [];    /* 最近一轮失败证据：转缺陷弹框展示与携带 */
-var defectEvSeq = 0;
 var loadSeq = 0;
 /* 项目需求池条目缓存：候选浮层先给一页，输入关键词后走服务端搜索 */
 var DEMAND_OPTIONS_PAGE_SIZE = 100;
@@ -213,7 +222,9 @@ function taskPublished(t){
     || (Array.isArray(t.publicationTargets) && t.publicationTargets.length));
 }
 var defSearchTimer = null;
-var defReqId = "";              /* "" = 全部项目；否则只看一个项目 */
+var defReqId = "";              /* 单项目范围；多项目 / 项目集 / 全部时为空 */
+var defScopeValue = { all:true, sets:[], projects:[] };
+var defReqScopeSelector = null;
 var DEFECT_ALL_KEY = "__all__";
 var defectOpenCount = 0;
 var defectBadgeReqId = null;
@@ -280,9 +291,26 @@ function isWritable(){ return !!caseReqId && canManageCase(caseReqId); }
 function caseWritable(c){ return canManageCase(c && c.reqId ? c.reqId : caseReqId); }
 /* 弹窗里的项目可能不是当前浏览项目（全部项目下从某一行编辑），写权限按弹窗项目算 */
 function caseFormWritable(){ return !!caseFormReqId && canManageCase(caseFormReqId); }
+function caseScopeIds(){
+  return expandedProjects(caseScopeValue, rt.reqList || [], {});
+}
+function caseScopeName(){
+  if(!caseScopeAll) return caseReqId ? reqNameOf(caseReqId) : "全部项目";
+  if(caseAllProj) return reqNameOf(caseAllProj);
+  return multiLabel(caseScopeValue, rt.reqList || [], {});
+}
 /* 全部项目只汇总可见且未归档的项目；归档项目仍可在单项目范围下单独查看 */
 function caseScopeVisibleProjects(){
-  return (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
+  var scope = (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
+  if(caseScopeValue.all) return scope;
+  var ids = caseScopeIds();
+  return scope.filter(function(r){ return ids.indexOf(r.id) !== -1; });
+}
+function caseScopeNativeValue(){
+  if(caseScopeValue.all) return (caseScopeAll && (tcMode === "cases" || tcMode === "plans")) ? CASE_ALL_KEY : (caseReqId || "");
+  var ids = caseScopeIds();
+  if(ids.length === 1 && !caseScopeValue.sets.length) return ids[0];
+  return CASE_ALL_KEY;
 }
 /* 全部项目壳内是否已收窄到某个项目 / 分组 */
 function caseAllNarrow(){ return !!(caseScopeAll && caseAllProj); }
@@ -346,24 +374,54 @@ function syncCaseBars(){
 
 /* ---------- 缺陷项目范围：浏览可跨项目，写操作必须落到单个项目 ---------- */
 function defectScopeProjects(){
-  return (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === defReqId; });
+  if(defReqId) return (rt.reqList || []).filter(function(r){ return r.id === defReqId; });
+  var scope = (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
+  if(defScopeValue.all) return scope;
+  var ids = expandedProjects(defScopeValue, rt.reqList || [], {});
+  return scope.filter(function(r){ return ids.indexOf(r.id) !== -1; });
 }
 function defectScopeReqIds(){
   if(defReqId) return [defReqId];
-  return (rt.reqList || []).filter(function(r){ return !r.archivedAt; }).map(function(r){ return r.id; });
+  return defectScopeProjects().map(function(r){ return r.id; });
 }
-function defectScopeKey(){ return defReqId || DEFECT_ALL_KEY; }
+function defectScopeKey(){ return JSON.stringify(defScopeValue); }
 function defectScopeName(){
-  return defReqId ? reqNameOf(defReqId) : "全部项目";
+  if(defReqId) return reqNameOf(defReqId);
+  return multiLabel(defScopeValue, rt.reqList || [], {});
 }
 function defectProjectName(id){ return id ? reqNameOf(id) : "无项目"; }
 function defectCreateTargets(){
-  var scope = (rt.reqList || []).filter(function(r){ return !r.archivedAt; });
+  var scope = defectScopeProjects();
   if(defReqId){
     return scope.some(function(r){ return r.id === defReqId; }) && canFileDefect(defReqId)
       ? [defReqId] : [];
   }
   return scope.filter(function(r){ return canFileDefect(r.id); }).map(function(r){ return r.id; });
+}
+/* 归属项目只返回一个项目 ID。候选先按业务能力收窄，再映射为 owner 选择器可落项目的条目；
+   test 档经业务能力许可后可建缺陷 / 计划，不能按工作项的 write 档误禁选。 */
+function openTestOwnerScope(anchor, targets, title, onChoose){
+  var allowed = {};
+  targets.forEach(function(id){ allowed[id] = true; });
+  var rows = (rt.reqList || []).filter(function(r){ return !r.archivedAt && allowed[r.id]; }).map(function(r){
+    var copy = {};
+    for(var k in r) copy[k] = r[k];
+    copy.access = "write";
+    return copy;
+  });
+  openProjectScope(anchor, {
+    mode: "owner",
+    title: title,
+    projects: rows,
+    isProjectDisabled: function(r){ return !allowed[r.id] || !!r.archivedAt; },
+    onChange: function(id){
+      if(!id || !allowed[id]) return;
+      var project = (rt.reqList || []).filter(function(r){ return r.id === id; })[0];
+      if(!project || project.archivedAt) return;
+      UI.closeAllPops();
+      onChoose(id);
+    }
+  });
 }
 /* 测试计划的新建目标：维护测试计划即可建计划（执行人按计划单独指派） */
 function planCreateTargets(){
@@ -373,10 +431,12 @@ function planCreateTargets(){
 function syncDefectProjectSel(){
   var sel = $("tcDefReq");
   if(!sel) return;
-  var list = defectScopeProjects();
-  if(defReqId && !list.some(function(r){ return r.id === defReqId; })) defReqId = "";
-  sel.innerHTML = '<option value="">全部项目</option>' + projectOptionsHTML(list, defReqId);
-  sel.value = defReqId;
+  var list = (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === defReqId; });
+  if(defReqId && !(rt.reqList || []).some(function(r){ return r.id === defReqId; })) defReqId = "";
+  sel.innerHTML = '<option value="' + DEFECT_ALL_KEY + '">全部项目</option>' + projectOptionsHTML(list, defReqId);
+  sel.value = defReqId || DEFECT_ALL_KEY;
+  if(sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
+  if(defReqScopeSelector) defReqScopeSelector.sync();
 }
 function syncDefectNewBtn(){
   var btn = $("btnDefectNew");
@@ -393,15 +453,15 @@ function syncReqSel(){
   var list = rt.reqList.filter(function(r){ return !r.archivedAt || r.id === caseReqId; });
   /* 一个项目都没有时没有可选范围：留一个禁用占位，避免控件整块空白 */
   var empty = !list.length;
-  var selected = (includeAll && caseScopeAll) ? CASE_ALL_KEY : caseReqId;
   sel.innerHTML = (empty ? '<option value="">无项目</option>' : "")
     + (includeAll && !empty ? '<option value="' + CASE_ALL_KEY + '">全部项目</option>' : "")
-    + projectOptionsHTML(list, selected);
+    + projectOptionsHTML(list, caseReqId);
   sel.disabled = empty;
-  if(!caseReqId && list.length) caseReqId = list[0].id;
-  sel.value = (includeAll && caseScopeAll) ? CASE_ALL_KEY : (caseReqId || "");
+  if(!caseScopeAll && !caseReqId && list.length) caseReqId = list[0].id;
+  sel.value = caseScopeNativeValue();
   /* 值对不上任何选项时（如「全部项目」已被收起）落到第一项，不留空白控件 */
   if(sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
+  if(caseReqScopeSelector) caseReqScopeSelector.sync();
 }
 /* 当前筛选条件（不含分页）：列表、分组段头、批量动作、按筛选加入计划与导出共用同一份口径。
    空值口径与服务端 CaseQuery 对齐：未执行=__untested、未归类/未设置=__none、缺陷开关=bugOnly。 */
@@ -843,12 +903,14 @@ function loadCasesAll(seq, opts){
     caseFacetCounts = { module:{}, owner:{}, priority:{}, creator:{} };
     syncFilterOptions();
     $("tcStats").innerHTML = "";
-    $("tcMeta").textContent = "全部项目";
+    $("tcMeta").textContent = caseScopeName();
     $("tcList").innerHTML = UI.emptyState({
-      icon: "folder", title: caseAllProj ? "该项目已不可用" : "没有可用项目",
+      icon: "folder", title: caseAllProj ? "该项目已不可用" : (caseScopeValue.all ? "没有可用项目" : "所选范围没有项目"),
       text: caseAllProj
         ? "项目可能已归档或失去查看权限；点上方「清空范围」回到全部项目。"
-        : (rt.reqList.length ? "项目都已归档，暂无用例可看。" : "先在「项目」里创建项目，测试用例按项目收纳。")
+        : (caseScopeValue.all
+          ? (rt.reqList.length ? "项目都已归档，暂无用例可看。" : "先在「项目」里创建项目，测试用例按项目收纳。")
+          : "项目可能已归档或失去查看权限，请重新选择项目范围。")
     });
     syncCaseBars();
     return Promise.resolve(false);
@@ -1899,8 +1961,9 @@ function loadDefects(opts){
   });
 }
 function resetDefectFilters(){
-  var scopeChanged = !!defReqId;
+  var scopeChanged = !!defReqId || !defScopeValue.all;
   defReqId = "";
+  defScopeValue = { all:true, sets:[], projects:[] };
   defStatus = "open";
   defSeverity = "all";
   defPriority = "all";
@@ -1925,13 +1988,13 @@ function resetDefectFilters(){
 var defViewsMenuEl = $("tcDefViewsMenu");
 function defectViewParams(){
   return {
-    scope: "defect", reqId: defReqId || "", severity: defSeverity, priority: defPriority,
+    scope: "defect", reqId: defReqId || "", scopeValue: defScopeValue, severity: defSeverity, priority: defPriority,
     status: defStatus, owner: defOwner, version: defVersion, pub: defPub,
     cat: defCat, tag: defTag, creator: defCreator, groupBy: defGroupBy, q: defSearch || ""
   };
 }
 function defectViewMeaningful(p){
-  return !!(p.reqId || p.severity !== "all" || p.priority !== "all" || p.status !== "open"
+  return !!(p.reqId || (p.scopeValue && !p.scopeValue.all) || p.severity !== "all" || p.priority !== "all" || p.status !== "open"
     || p.owner !== "all" || p.version !== "all" || p.pub !== "all" || p.cat !== "all" || p.tag !== "all"
     || p.creator !== "all" || p.groupBy || p.q);
 }
@@ -1944,6 +2007,8 @@ function applyDefectView(v){
     return;
   }
   defReqId = p.reqId && rt.reqList.some(function(r){ return r.id === p.reqId; }) ? p.reqId : "";
+  defScopeValue = defReqId ? { all:false, sets:[], projects:[defReqId] }
+    : canonicalMulti(p.scopeValue || { all:true }, rt.reqList || [], {});
   defSeverity = typeof p.severity === "string" && p.severity ? p.severity : "all";
   defPriority = typeof p.priority === "string" && p.priority ? p.priority : "all";
   defStatus = typeof p.status === "string" && p.status ? p.status : "open";
@@ -2619,9 +2684,16 @@ function caseMetaLine(c){
   if(c.demandTitle) parts.push("需求：" + assocLinkHTML("demand", c.demandId, c.demandTitle));
   return parts.join(" · ");
 }
+function latestRunUsesBug(c){ return !!c.latestBugTaskId && (c.latestRunBugTaskId === undefined || c.latestRunBugTaskId === c.latestBugTaskId); }
+function latestRunNeedsDefect(c){
+  return c.latestStatus === "failed" && (!c.latestBugTaskId || c.latestRunBugTaskId === null);
+}
 function reportCaseRow(c, kind){
   var bug = c.latestBugTaskId
     ? '<button class="btn sm ghost" type="button" data-report-bug="' + esc(c.id) + '" title="打开关联缺陷">缺陷 · ' + esc(cut(c.latestBugTaskTitle || c.latestBugTaskId, 16)) + '</button>'
+    : "";
+  var defect = latestRunNeedsDefect(c) && canFileDefect(c.reqId || caseReqId)
+    ? '<button class="btn sm ghost danger" type="button" data-report-defect="' + esc(c.id) + '">转缺陷</button>'
     : "";
   var ev = c.latestEvidenceCount
     ? '<button class="btn sm ghost" type="button" data-report-runs="' + esc(c.id) + '" title="查看执行历史与证据">证据 ' + c.latestEvidenceCount + '</button>'
@@ -2633,7 +2705,7 @@ function reportCaseRow(c, kind){
     + esc(c.title) + '</b></button><small>' + caseMetaLine(c) + '</small>'
     + (c.latestNote ? '<span class="rep-note">' + esc(c.latestNote) + '</span>' : '')
     + '</div>'
-    + '<div class="rep-acts">' + bug + ev + '</div>'
+    + '<div class="rep-acts">' + defect + bug + ev + '</div>'
     + '</div>';
 }
 function reportCaseById(id){
@@ -3481,6 +3553,8 @@ function runStepResultsHTML(r, steps){
 function openRunsDialog(id, title){
   var c = caseById(id);
   runsCaseId = id;
+  runsDetailRunId = null;
+  runsDetailPlanId = null;
   runsCaseTitle = title || (c ? c.title : "");
   runsList = [];
   $("runsTitle").textContent = "执行历史 · " + cut(runsCaseTitle, 18);
@@ -3496,6 +3570,27 @@ function openRunsDialog(id, title){
     renderRuns();
   }).catch(function(ex){
     if(seq === runsSeq) $("runsList").innerHTML = UI.errorState(ex.message || "执行历史加载失败");
+  });
+}
+function openRunDetailDialog(id, runId, title, planId){
+  var c = caseById(id);
+  runsCaseId = id;
+  runsDetailRunId = runId;
+  runsDetailPlanId = planId || null;
+  runsCaseTitle = title || (c ? c.title : "");
+  runsList = [];
+  $("runsTitle").textContent = "执行记录 · " + cut(runsCaseTitle, 18);
+  $("runsSub").textContent = "计划内最近一轮执行；失败证据与该轮缺陷均按此记录展示。";
+  $("runsList").innerHTML = UI.skeletonRows(2);
+  $("runsReadonlyHint").hidden = caseWritable(c);
+  var seq = ++runsSeq;
+  UI.openModal($("dlgCaseRuns"));
+  API.get("/api/test-cases/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(runId)).then(function(run){
+    if(seq !== runsSeq) return;
+    runsList = run ? [run] : [];
+    renderRuns();
+  }).catch(function(ex){
+    if(seq === runsSeq) $("runsList").innerHTML = UI.errorState(ex.message || "执行记录加载失败");
   });
 }
 /* 步骤对比：轮次选项 = 第N轮 · 时间 · 状态 */
@@ -3604,7 +3699,8 @@ function renderRuns(){
       : "";
     var bug = r.bugTaskId
       ? '<button class="btn sm ghost" type="button" data-run-bug="' + esc(r.bugTaskId) + '">缺陷工作项</button>'
-      : "";
+      : (r.status === "failed" && canFileDefect(rc ? rc.reqId || caseReqId : caseReqId)
+        ? '<button class="btn sm ghost danger" type="button" data-run-defect="' + esc(r.id) + '">转缺陷</button>' : '');
     var env = r.environment
       ? '<span class="run-env" title="执行环境：' + esc(r.environment) + '">' + esc(cut(r.environment, 26)) + '</span>'
       : "";
@@ -3643,7 +3739,8 @@ function uploadRunEvidence(caseId, runId, files){
   });
   chain.then(function(){
     toast(failed ? "证据上传：成功 " + done + " 个，失败 " + failed + " 个" : "已上传 " + done + " 个证据", failed ? "warn" : "fs");
-    openRunsDialog(caseId, runsCaseTitle);
+    if(runsDetailRunId) openRunDetailDialog(caseId, runsDetailRunId, runsCaseTitle, runsDetailPlanId);
+    else openRunsDialog(caseId, runsCaseTitle);
     loadCases();
   });
 }
@@ -3672,7 +3769,7 @@ function render(){
     $("tcPlans").hidden = false;
     $("tcStats").innerHTML = "";
     $("tcMeta").textContent = caseScopeAll
-      ? "全部项目 · 按项目分组"
+      ? caseScopeName() + " · 按项目分组"
       : (caseReqId ? "圈选 → 批量执行 → 完成留痕" : "");
     return;
   }
@@ -3718,7 +3815,7 @@ function render(){
       if(anyFilter) metaAll += " · 筛选出 " + caseTotal + " 条";
       else metaAll += " · 共 " + caseTotal + " 条";
     }else{
-      metaAll = "全部项目 · " + projects.length + " 个项目";
+      metaAll = caseScopeName() + " · " + projects.length + " 个项目";
       if(anyFilter) metaAll += " · 筛选出 " + caseTotal + " 条";
       else metaAll += " · 共 " + caseTotal + " 条";
     }
@@ -4273,7 +4370,7 @@ attachEnvDict($("runEnvironment"));
 attachEnvDict($("defectEnvironment"));
 function tcViewParams(){
   return {
-    scope: "testcase", reqId: caseReqId || "", all: caseScopeAll ? 1 : 0,
+    scope: "testcase", reqId: caseReqId || "", all: caseScopeAll ? 1 : 0, scopeValue: caseScopeValue,
     allProj: caseAllProj || "", allSet: caseAllSet || "",
     status: statusFilter, moduleId: moduleFilter, moduleSub: caseModuleSub ? 1 : 0,
     pri: priFilter, owner: ownerFilter, creator: creatorFilter, demandId: demandFilter, setId: setFilter,
@@ -4284,7 +4381,7 @@ function tcViewParams(){
   };
 }
 function tcViewMeaningful(p){
-  return !!(p.reqId || p.all || p.status !== "all" || p.moduleId !== "all" || p.pri !== "all"
+  return !!(p.reqId || p.all || (p.scopeValue && !p.scopeValue.all) || p.status !== "all" || p.moduleId !== "all" || p.pri !== "all"
     || p.owner !== "all" || p.creator !== "all" || p.demandId !== "all" || p.setId !== "all" || p.bug || p.q
     || p.groupBy || p.sort !== "created" || p.sortDir !== "desc" || p.pageSize !== 100
     || p.mode === "coverage" || p.mode === "report" || p.mode === "plans");
@@ -4337,12 +4434,40 @@ function applyTcView(v){
   caseGroupBy = CASE_GROUP_DIMS.some(function(d){ return d[0] === p.groupBy; }) ? (p.groupBy || "") : "";
   tcMode = p.mode === "coverage" ? "coverage"
     : (p.mode === "report" ? "report" : (p.mode === "plans" ? "plans" : "cases"));
-  /* 视图里保存的是「全部项目」时，只有用例与计划能恢复；覆盖矩阵与报告始终是单项目 */
-  caseScopeAll = !!((p.all === 1 || p.all === true) && (tcMode === "cases" || tcMode === "plans"));
+  var savedScope = p.scopeValue ? canonicalMulti(p.scopeValue, rt.reqList || [], {}) : null;
+  if(tcMode === "coverage" || tcMode === "report"){
+    var savedIds = savedScope ? expandedProjects(savedScope, rt.reqList || [], {}) : [];
+    var only = p.reqId && rt.reqList.some(function(r){ return r.id === p.reqId; }) ? p.reqId
+      : (savedIds.length === 1 ? savedIds[0] : (caseReqId && rt.reqList.some(function(r){ return r.id === caseReqId; }) ? caseReqId
+        : ((rt.reqList || []).filter(function(r){ return !r.archivedAt; })[0] || {}).id || ""));
+    caseReqId = only;
+    caseScopeValue = { all:false, sets:[], projects:only ? [only] : [] };
+    caseScopeAll = false;
+  }else if(savedScope){
+    var scopeIds = expandedProjects(savedScope, rt.reqList || [], {});
+    if(!savedScope.all && scopeIds.length === 1 && !savedScope.sets.length){
+      caseReqId = scopeIds[0];
+      caseScopeValue = { all:false, sets:[], projects:[caseReqId] };
+      caseScopeAll = false;
+    }else{
+      caseScopeValue = savedScope;
+      caseScopeAll = true;
+      caseReqId = "";
+    }
+  }else if(p.all === 1 || p.all === true){
+    caseScopeValue = { all:true, sets:[], projects:[] };
+    caseScopeAll = true;
+    caseReqId = "";
+  }else{
+    caseReqId = p.reqId && rt.reqList.some(function(r){ return r.id === p.reqId; }) ? p.reqId
+      : (caseReqId && rt.reqList.some(function(r){ return r.id === caseReqId; }) ? caseReqId : "");
+    caseScopeValue = { all:false, sets:[], projects:caseReqId ? [caseReqId] : [] };
+    caseScopeAll = false;
+  }
   if(caseScopeAll){ moduleFilter = "all"; demandFilter = "all"; setFilter = "all"; caseGroupBy = ""; }
   /* 全部项目壳内的收窄目标随视图保存；不合法时回到概览，避免落在一个不存在的项目上 */
   caseAllProj = caseScopeAll && typeof p.allProj === "string" && p.allProj
-    && rt.reqList.some(function(r){ return r.id === p.allProj; }) ? p.allProj : "";
+    && caseScopeVisibleProjects().some(function(r){ return r.id === p.allProj; }) ? p.allProj : "";
   caseAllSet = caseAllProj && typeof p.allSet === "string" ? p.allSet : "";
   if(caseAllProj){
     caseReqId = caseAllProj;
@@ -4458,8 +4583,7 @@ function syncTcDomain(){
   var cur = $("tcCrumbProj");
   if(!cur) return;
   syncTcDomainBranches();
-  var name = tcMode === "defects" ? defectScopeName()
-    : (caseScopeAll ? (caseAllProj ? reqNameOf(caseAllProj) : "全部项目") : (caseReqId ? reqNameOf(caseReqId) : "全部项目"));
+  var name = tcMode === "defects" ? defectScopeName() : caseScopeName();
   /* 项目集引入后，面包屑补一级「项目集」：项目归属不再只靠选项目时的分组猜 */
   var scopeId = tcDomainScopeId();
   var setName = scopeId ? setNameById(reqSetId(scopeId)) : "";
@@ -4478,7 +4602,7 @@ function tcScopeName(){
   if(tcMode === "defects") return defectScopeName();
   /* 覆盖矩阵与报告只落到单个项目，不能沿用用例页残留的「全部项目」口径 */
   if(tcMode === "coverage" || tcMode === "report") return caseReqId ? reqNameOf(caseReqId) : "全部项目";
-  if(caseScopeAll) return caseAllProj ? reqNameOf(caseAllProj) : "全部项目";
+  if(caseScopeAll) return caseAllProj ? reqNameOf(caseAllProj) : caseScopeName();
   return caseReqId ? reqNameOf(caseReqId) : "全部项目";
 }
 function paintTcTabCount(){
@@ -4574,6 +4698,15 @@ function setTcMode(mode){
   if(mode !== "bench" && mode !== "cases" && mode !== "defects" && mode !== "plans" && mode !== "coverage" && mode !== "report") return;
   if(mode === tcMode){ syncModeUI(); return; }
   tcMode = mode;
+  if(mode === "coverage" || mode === "report"){
+    var ids = caseScopeIds();
+    var only = ids.length === 1 ? ids[0]
+      : (caseReqId && (rt.reqList || []).some(function(r){ return r.id === caseReqId && !r.archivedAt; }) ? caseReqId
+        : ((rt.reqList || []).filter(function(r){ return !r.archivedAt; })[0] || {}).id || "");
+    caseReqId = only;
+    caseScopeValue = { all:false, sets:[], projects:only ? [only] : [] };
+    caseScopeAll = false;
+  }
   if(UI.popOpen($("tcDirMenu"))) UI.closeAllPops();
   syncReqSel();
   syncModeUI();
@@ -4979,7 +5112,7 @@ function caseRowHTML(c, segKey){
     ? '<span class="tc-blocked" title="' + esc(c.latestNote) + '">' + icon("alert", 12) + '<span class="tc-ell">' + esc(cut(c.latestNote, 30)) + '</span></span>'
     : "";
   if(blocked) flags.push(blocked);
-  if(c.latestBugResolved && c.latestStatus === "failed"){
+  if(c.latestBugResolved && c.latestStatus === "failed" && latestRunUsesBug(c)){
     flags.push('<span class="tc-retest-flag nw">缺陷已修复 · 待复测</span>');
   }
   var w = caseWritable(c);
@@ -5002,13 +5135,14 @@ function caseRowHTML(c, segKey){
   }
   if(c.latestBugTaskId){
     /* 关联缺陷已修复关闭、最新执行仍失败：提示「待复测」，点击回到缺陷确认后重测 */
-    var retest = c.latestBugResolved && c.latestStatus === "failed";
+    var retest = c.latestBugResolved && c.latestStatus === "failed" && latestRunUsesBug(c);
     /* 列窄，标签只留语义：缺陷标题进 tooltip，否则四个动作会把操作列撑到标题列没地方 */
     acts += '<button class="btn sm ghost' + (retest ? " tc-retest" : "") + '" type="button" data-tc-bug="' + esc(c.id) + '" title="'
       + (retest ? "关联缺陷已修复关闭，点击打开缺陷并复测确认：" : "打开关联缺陷：")
       + esc(c.latestBugTaskTitle || c.latestBugTaskId) + '">'
       + (retest ? icon("refresh", 13) + ' 待复测' : icon("alert", 13) + ' 缺陷') + '</button>';
-  }else if(w && c.latestStatus === "failed"){
+  }
+  if(latestRunNeedsDefect(c) && canFileDefect(c.reqId || caseReqId)){
     acts += '<button class="btn sm ghost danger" type="button" data-tc-defect="' + esc(c.id) + '">转缺陷</button>';
   }
   if(w){
@@ -5774,21 +5908,7 @@ function openCaseCreate(anchor){
      点击锚点，不能再拿隐藏按钮定位（getBoundingClientRect 全零会掉到左上角）。
      依次找真的渲染出来的锚点，最后才退回隐藏按钮保证浮层仍能打开 */
   var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='case-new']", "#pageActions", "#tcReq", "#btnCaseNew"]);
-  var el = document.createElement("div");
-  el.className = "menu";
-  el.innerHTML = '<div class="menu-title">新建用例到</div>'
-    + targets.map(function(id){
-      return '<button class="menu-item" type="button" data-case-target="' + esc(id) + '">'
-        + '<span>' + esc(reqNameOf(id)) + '</span></button>';
-    }).join("");
-  el.addEventListener("click", function(e){
-    var b = e.target.closest("[data-case-target]");
-    if(!b) return;
-    var id = b.getAttribute("data-case-target");
-    UI.closeAllPops();
-    openNewDialog(id);
-  });
-  UI.openPop(el, btn, { align: "right", width: 240, onClose: function(){ el.remove(); } });
+  openTestOwnerScope(btn, targets, "新建用例到", function(id){ openNewDialog(id); });
 }
 /* 需求详情「写用例」入口：以该需求为上下文打开新建用例抽屉（叠在详情之上） */
 function openCaseCreateForDemand(reqId, demand){
@@ -6050,8 +6170,10 @@ function caseDetailOverview(c, writable, testable){
     var bug = c.latestBugTaskId
       ? '<button class="btn sm ghost" type="button" data-case-bug="' + esc(c.latestBugTaskId) + '">缺陷 · '
         + esc(cut(c.latestBugTaskTitle || c.latestBugTaskId, 18)) + '</button>'
-      : ((testable || writable) && c.latestStatus !== "passed"
-        ? '<button class="btn sm ghost" type="button" data-case-defect>转缺陷</button>' : '');
+      : '';
+    if(latestRunNeedsDefect(c) && canFileDefect(c.reqId || caseReqId)){
+      bug += '<button class="btn sm ghost" type="button" data-case-defect>转缺陷</button>';
+    }
     last = '<section class="case-read-block"><h4>最近一次执行'
       + '<button class="btn sm ghost" type="button" data-case-tab="runs">全部记录</button></h4>'
       + '<div class="case-last-run">'
@@ -6144,7 +6266,9 @@ function caseDetailRunsHTML(c, writable){
   }
   return caseDetailRuns.map(function(r){
     var bug = r.bugTaskId
-      ? '<button class="btn sm ghost" type="button" data-case-bug="' + esc(r.bugTaskId) + '">缺陷工作项</button>' : '';
+      ? '<button class="btn sm ghost" type="button" data-case-bug="' + esc(r.bugTaskId) + '">缺陷工作项</button>'
+      : (r.status === "failed" && canFileDefect(c.reqId || caseReqId)
+        ? '<button class="btn sm ghost danger" type="button" data-case-defect="' + esc(r.id) + '">转缺陷</button>' : '');
     return '<div class="run-item"><div class="run-top">' + statusBadgeHTML(r.status)
       + '<span class="run-by">' + esc(r.executedBy || "—") + '</span>'
       + '<span class="run-at">' + esc(fmtTs(r.createdAt) || "—") + '</span>'
@@ -7209,7 +7333,8 @@ function caseFormDirty(){
 function runFormSnapshot(){
   var files = runKit ? runKit.files().map(function(f){ return f.name + ":" + f.size; }) : [];
   var steps = runStepState ? runStepState.map(function(s){ return s.status + "|" + s.note; }) : [];
-  return JSON.stringify([runStatus, $("runNote").value, $("runExecutor").value, $("runEnvironment").value, files, steps]);
+  return JSON.stringify([runStatus, $("runNote").value, $("runExecutor").value, $("runEnvironment").value, files, steps,
+    $("runDefectSeverity").value, $("runDefectFoundVersion").value, $("runDefectNote").value, $("runDefectCarry").checked]);
 }
 function runFormDirty(){ return !!runFormBaseline && runFormSnapshot() !== runFormBaseline; }
 function defectFormSnapshot(){
@@ -7274,9 +7399,11 @@ function closeRunDialog(){
   runFormBaseline = null;
   runningCaseId = null;
   runQueue = null;
+  runQueueSummary = null;
   runQueueIdx = -1;
   runPlanId = null;
   runAdvancing = false;
+  runSavedRun = null;
   runOpenSeq++;
   if(runKit){ runKit.destroy(); runKit = null; }
   UI.closeModal($("dlgCaseRun"));
@@ -7284,14 +7411,15 @@ function closeRunDialog(){
   if(planId && planDetail && planDetail.plan.id === planId) openPlanDetail(planId);
 }
 function tryCloseRunDialog(afterClose){
+  if(caseRunning){ toast("正在保存，请稍候", "warn"); return; }
   function finish(){
     closeRunDialog();
     if(afterClose) afterClose();
   }
   if(!runFormDirty()){ finish(); return; }
   UI.showConfirm({
-    title: "放弃本次执行记录？",
-    msg: "已填写的结果或备注不会保存。",
+    title: runSavedRun ? "放弃创建缺陷？" : "放弃本次执行记录？",
+    msg: runSavedRun ? "执行结果已保存，关闭后未创建的缺陷填写内容不会保留。" : "已填写的结果或备注不会保存。",
     okText: "放弃",
     cancelText: "继续填写"
   }).then(function(ok){ if(ok) finish(); });
@@ -7299,12 +7427,16 @@ function tryCloseRunDialog(afterClose){
 function closeDefectDialog(){
   defectFormBaseline = null;
   defectCaseId = null;
+  defectRunId = null;
+  defectPlanId = null;
   defectEvidence = [];
   if(defectKit){ defectKit.destroy(); defectKit = null; }
   UI.closeModal($("dlgCaseDefect"));
 }
 function closeRunsDialog(){
   runsCaseId = null;
+  runsDetailRunId = null;
+  runsDetailPlanId = null;
   runsCaseTitle = "";
   runsList = [];
   UI.closeModal($("dlgCaseRuns"));
@@ -7669,7 +7801,12 @@ function mountRunDialog(c, opts){
       if(opts.queue[qi].id === id){ runQueue = opts.queue; runQueueIdx = qi; break; }
     }
   }
+  runQueueSummary = runQueue ? (opts.summary || { passed: 0, failed: 0, blocked: 0, skipped: 0 }) : null;
   runRoundNo = 0;
+  runSavedRun = null;
+  if(runKit){ runKit.destroy(); runKit = null; }
+  runDefectEnabled = canFileDefect(c.reqId || caseReqId);
+  resetRunDefect(c.reqId || caseReqId);
   /* 逐步勾选从「全部通过」起步：快乐路径零点击，只点出问题的步骤 */
   runStepState = (c.steps && c.steps.length)
     ? c.steps.map(function(){ return { status: "passed", note: "" }; })
@@ -7682,13 +7819,12 @@ function mountRunDialog(c, opts){
   $("runFormTitle").textContent = (c.latestStatus ? "重新执行" : "执行") + " · " + (no ? no + " " : "") + cut(c.title, 20);
   renderRunContext(c, null);
   syncRunSeg();
-  if(runKit){ runKit.destroy(); runKit = null; }
   runKit = createAttachKit({
     mount: $("runKitMount"),
     paste: true,
     pasteTarget: $("dlgCaseRun"),
     label: "选择证据文件",
-    onChange: function(){ /* 待传文件变化纳入脏检查：快照实时读取 runKit.files() */ }
+    onChange: function(){ syncRunSeg(); }
   });
   runFormBaseline = null;
   UI.openModal($("dlgCaseRun"), "#segCaseRun [data-run-status]");
@@ -7718,16 +7854,19 @@ function runNextPendingIndex(){
 function renderRunQueueHint(){
   var hint = $("runQueueHint"), next = $("btnDoRunNext");
   if(!hint || !next) return;
+  if(runSavedRun){ hint.hidden = true; next.hidden = true; return; }
   if(!runQueue){ hint.hidden = true; next.hidden = true; return; }
   var remaining = 0;
   runQueue.forEach(function(q){ if(!q.done) remaining++; });
+  var anomalies = runQueueSummary ? (runQueueSummary.failed + runQueueSummary.blocked) : 0;
   hint.hidden = false;
-  hint.textContent = "连续执行 · 第 " + (runQueueIdx + 1) + "/" + runQueue.length + " 条 · 待处理 " + remaining + " 条";
+  hint.textContent = "连续执行 · 第 " + (runQueueIdx + 1) + "/" + runQueue.length + " 条 · 待处理 " + remaining + " 条"
+    + (anomalies ? " · 异常 " + anomalies : "");
   var nidx = runNextPendingIndex();
   next.hidden = false;
-  next.disabled = nidx < 0;
-  next.title = nidx < 0 ? "后面没有待执行的用例了" : "记录后自动打开下一条未执行用例";
-  next.textContent = nidx < 0 ? "已是最后一条" : "保存并下一条";
+  next.disabled = false;
+  next.textContent = nidx < 0 ? "保存并结束" : "保存并下一条";
+  next.title = nidx < 0 ? "记录后显示本轮连续执行摘要" : "记录后自动打开下一条未执行用例";
 }
 /* 列表连续执行队列：按当前渲染顺序，已执行过的标记 done，连续执行时默认跳过 */
 function buildListRunQueue(){
@@ -7800,7 +7939,7 @@ function renderRunContext(c, last){
   var box = $("runContext");
   if(!box || !c) return;
   var retestHint = "";
-  if(c.latestBugResolved && c.latestStatus === "failed" && c.latestBugTaskId){
+  if(c.latestBugResolved && c.latestStatus === "failed" && c.latestBugTaskId && latestRunUsesBug(c)){
     retestHint = '<div class="tc-run-retest">' + icon("refresh", 14)
       + '<span>关联缺陷「' + esc(cut(c.latestBugTaskTitle || c.latestBugTaskId, 24)) + '」已修复关闭，本轮执行用于复测确认。</span>'
       + '<button type="button" data-run-bug="' + esc(c.latestBugTaskId) + '">查看缺陷</button></div>';
@@ -7826,18 +7965,58 @@ function renderRunContext(c, last){
     + (c.testData ? '<div class="rc-block"><h4>测试数据</h4><p>' + esc(c.testData) + '</p></div>' : "")
     + '<div class="rc-block rc-steps-block"><h4>执行步骤 <button type="button" class="link-btn rs-reset" data-run-step-reset>全部重置为通过</button></h4>' + runStepListHTML(c.steps) + '</div>';
 }
+function resetRunDefect(reqId){
+  $("runNote").disabled = false;
+  $("runEnvironment").disabled = false;
+  $("runExecutor").disabled = false;
+  document.querySelectorAll("#segCaseRun [data-run-status], #runContext .rs-rs, #runContext .rs-reset, #runContext .rs-note, #runKitMount input").forEach(function(el){ el.disabled = false; });
+  $("runDefectNotice").hidden = true;
+  $("runDefectSection").hidden = true;
+  $("runDefectSeverity").value = "";
+  $("runDefectNote").value = "";
+  $("runDefectCarry").checked = true;
+  $("runDefectEvCount").textContent = "";
+  $("fRunDefectSeverity").classList.remove("invalid");
+  loadDefectVersions(reqId, $("runDefectFoundVersion"));
+}
+function loadDefectVersions(reqId, select){
+  if(!select) return;
+  select.dataset.reqId = reqId || "";
+  select.innerHTML = '<option value="">不指定</option>';
+  API.get("/api/versions", { reqId: reqId }).then(function(vs){
+    if(select.dataset.reqId !== (reqId || "")) return;
+    select.innerHTML = '<option value="">不指定</option>' + (vs || []).map(function(v){
+      return '<option value="' + esc(v.id) + '">' + esc(v.name || v.id) + '</option>';
+    }).join("");
+  }).catch(function(){ /* 版本加载失败不阻塞转缺陷 */ });
+}
 function syncRunSeg(){
   document.querySelectorAll("#segCaseRun [data-run-status]").forEach(function(b){
     var on = b.dataset.runStatus === runStatus;
     b.classList.toggle("primary", on);
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
+  var failed = runStatus === "failed";
+  $("runDefectSection").hidden = !failed || !runDefectEnabled;
+  $("runDefectNotice").hidden = !runSavedRun;
+  $("btnDoRunOnly").hidden = !failed || !runDefectEnabled || !!runSavedRun;
+  $("btnDoRun").textContent = runSavedRun ? "重试创建缺陷" : failed && runDefectEnabled ? "记录并转缺陷" : failed ? "记录失败" : "记录";
+  $("runDefectCarry").disabled = !failed || !runDefectEnabled;
+  var files = runKit ? runKit.files() : [];
+  $("runDefectEvCount").textContent = files.length ? "（已选择 " + files.length + " 个文件）" : "（本轮没有证据文件）";
 }
-function doRun(advance){
+function doRun(advance, onlyRecord){
   if(caseRunning || runAdvancing || !runningCaseId) return;
+  if(runSavedRun){ submitRunDefect(advance); return; }
   var caseId = runningCaseId;
   var fromPlan = runPlanId;
   var files = runKit ? runKit.files() : [];
+  var wantDefect = runStatus === "failed" && runDefectEnabled && !onlyRecord;
+  if(wantDefect && !$("runDefectSeverity").value){
+    $("fRunDefectSeverity").classList.add("invalid");
+    toast("缺陷必须选择严重度，或点「仅记录失败」", "warn");
+    return;
+  }
   /* 逐步勾选：备注留空且有失败步骤时按「第 N 步」自动汇总，缺陷与历史都能直接定位。
      只有真的标记了非通过步骤才提交逐步结果：全通过时以手工 seg 为准（整例崩溃等非步骤性失败可手选失败） */
   var noteText = $("runNote").value.trim();
@@ -7860,8 +8039,8 @@ function doRun(advance){
   }
   caseRunning = true;
   setCaseBusy($("btnDoRun"), true, files.length ? "记录并上传…" : "记录中…");
-  var nextBtn = $("btnDoRunNext");
-  if(nextBtn) nextBtn.disabled = true;
+  $("btnDoRunOnly").disabled = true;
+  renderRunQueueHint();
   var me = rt.currentUser || {};
   var executor = $("runExecutor").value;
   recordEnv($("runEnvironment").value);
@@ -7876,9 +8055,8 @@ function doRun(advance){
   }).then(function(run){
     var recorded = run && run.status ? run.status : runStatus;
     var runId = run && run.id;
-    if(!runId || !files.length){
-      return { uploaded: 0, failed: 0, recorded: recorded };
-    }
+    var saved = run || { id: runId, status: recorded };
+    if(!runId || !files.length) return { saved: saved, uploaded: 0, failed: 0 };
     var path = "/api/test-cases/" + encodeURIComponent(caseId) + "/runs/" + encodeURIComponent(runId) + "/attachments";
     var uploaded = 0, failed = 0;
     var chain = Promise.resolve();
@@ -7887,67 +8065,171 @@ function doRun(advance){
         return uploadAttachment(path, f).then(function(){ uploaded++; }, function(){ failed++; });
       });
     });
-    return chain.then(function(){ return { uploaded: uploaded, failed: failed, recorded: recorded }; });
+    return chain.then(function(){ return { saved: saved, uploaded: uploaded, failed: failed }; });
   }).then(function(res){
-    caseRunning = false;
-    setCaseBusy($("btnDoRun"), false);
-    /* 连续执行：本条已记录后，后面还有未执行的就原地切到下一条，不关弹框 */
     var lc = caseById(caseId);
-    if(lc) lc.latestStatus = res.recorded;
+    if(lc) lc.latestStatus = res.saved.status;
     if(runQueue && runQueueIdx >= 0) runQueue[runQueueIdx].done = true;
-    if(advance){
-      var nidx = runNextPendingIndex();
-      if(nidx >= 0){
-        runAdvancing = true;
-        openRunDialog(runQueue[nidx].id, { queue: runQueue, planId: runPlanId });
-        return;
-      }
+    if(runQueueSummary && RUN_STATUSES.indexOf(res.saved.status) >= 0) runQueueSummary[res.saved.status]++;
+    if(!wantDefect){
+      finishRun(res, advance, fromPlan);
+      return;
     }
-    closeRunDialog();
-    var msg = res.recorded === "failed" ? "已记录失败，可点击「转缺陷」生成缺陷工作项" : "执行结果已记录";
-    if(res.uploaded) msg += "，已上传 " + res.uploaded + " 个证据";
-    if(res.failed) msg += "，" + res.failed + " 个证据上传失败（可在「记录」里补传）";
-    toast(msg, res.failed ? "warn" : "fs");
-    /* 计划来源：closeRunDialog 已按计划刷新详情，不再动用例列表 */
-    if(fromPlan) return;
-    /* 页面停回原位置：不在刷新中出骨架屏，渲染后把视图滚动位置放回去 */
-    var viewEl = document.getElementById("view-testcases");
-    var keepTop = viewEl ? viewEl.scrollTop : 0;
-    function restoreCaseScroll(){ if(viewEl && viewEl.isConnected) viewEl.scrollTop = keepTop; }
-    loadCases({ quiet: true }).then(function(){
-      restoreCaseScroll();
-      requestAnimationFrame(restoreCaseScroll);
-      if(caseDetailId === caseId){
-        renderCaseDetail();
-        loadCaseDetailRuns(caseId);
-      }
+    /* 先记住已保存的执行：转缺陷失败时重试不会再次写执行流水 */
+    runSavedRun = res.saved;
+    return createRunDefect(caseId, runSavedRun).then(function(){
+      finishRun(res, advance, fromPlan, true);
+    }).catch(function(ex){
+      caseRunning = false;
+      setCaseBusy($("btnDoRun"), false);
+      $("btnDoRunOnly").disabled = false;
+      lockRecordedRun();
+      syncRunSeg();
+      toast(ex.message || "执行已记录，但缺陷创建失败，请重试", "warn");
+      refreshAfterRun(caseId, fromPlan);
     });
   }).catch(function(ex){
     caseRunning = false;
     setCaseBusy($("btnDoRun"), false);
+    $("btnDoRunOnly").disabled = false;
     renderRunQueueHint();
     toast(ex.message || "记录失败", "bad");
   });
 }
+function createRunDefect(caseId, run){
+  return API.post("/api/test-cases/" + encodeURIComponent(caseId) + "/defect", {
+    runId: run.id,
+    severity: $("runDefectSeverity").value,
+    environment: run.environment || null,
+    foundVersionId: $("runDefectFoundVersion").value || null,
+    note: $("runDefectNote").value.trim() || null,
+    carryEvidence: $("runDefectCarry").checked
+  });
+}
+function submitRunDefect(advance){
+  if(caseRunning || !runSavedRun) return;
+  if(!$("runDefectSeverity").value){
+    $("fRunDefectSeverity").classList.add("invalid");
+    toast("缺陷必须选择严重度", "warn");
+    return;
+  }
+  var caseId = runningCaseId, fromPlan = runPlanId;
+  var res = { saved: runSavedRun, uploaded: 0, failed: 0 };
+  caseRunning = true;
+  setCaseBusy($("btnDoRun"), true, "创建缺陷中…");
+  createRunDefect(caseId, runSavedRun).then(function(){
+    finishRun(res, advance, fromPlan, true);
+  }).catch(function(ex){
+    caseRunning = false;
+    setCaseBusy($("btnDoRun"), false);
+    toast(ex.message || "缺陷创建失败，请重试", "bad");
+  });
+}
+function lockRecordedRun(){
+  $("runNote").disabled = true;
+  $("runEnvironment").disabled = true;
+  $("runExecutor").disabled = true;
+  document.querySelectorAll("#segCaseRun [data-run-status], #runContext .rs-rs, #runContext .rs-reset, #runContext .rs-note, #runKitMount input").forEach(function(el){ el.disabled = true; });
+}
+function finishRun(res, advance, fromPlan, defectCreated){
+  var caseId = runningCaseId;
+  caseRunning = false;
+  setCaseBusy($("btnDoRun"), false);
+  /* 连续执行：本条已记录后，后面还有未执行的就原地切到下一条，不关弹框 */
+  if(advance){
+    var nidx = runNextPendingIndex();
+    if(nidx >= 0){
+      runAdvancing = true;
+      openRunDialog(runQueue[nidx].id, { queue: runQueue, planId: runPlanId, summary: runQueueSummary });
+      return;
+    }
+  }
+  var finishedQueue = advance ? runQueue : null;
+  var finishedSummary = advance ? runQueueSummary : null;
+  closeRunDialog();
+  var msg = defectCreated ? "执行结果与缺陷已记录" : res.saved.status === "failed" ? "已记录失败" : "执行结果已记录";
+  if(res.uploaded) msg += "，已上传 " + res.uploaded + " 个证据";
+  if(res.failed) msg += "，" + res.failed + " 个证据上传失败（可在「记录」里补传）";
+  toast(msg, res.failed ? "warn" : "fs");
+  refreshAfterRun(caseId, fromPlan);
+  if(finishedQueue && finishedSummary) showRunQueueSummary(finishedQueue, finishedSummary, fromPlan);
+}
+function refreshAfterRun(caseId, fromPlan){
+  if(fromPlan) return;
+  var viewEl = document.getElementById("view-testcases");
+  var keepTop = viewEl ? viewEl.scrollTop : 0;
+  function restoreCaseScroll(){ if(viewEl && viewEl.isConnected) viewEl.scrollTop = keepTop; }
+  loadCases({ quiet: true }).then(function(){
+    restoreCaseScroll();
+    requestAnimationFrame(restoreCaseScroll);
+    if(caseDetailId === caseId){
+      renderCaseDetail();
+      loadCaseDetailRuns(caseId);
+    }
+  });
+}
+function showRunQueueSummary(queue, summary, planId){
+  var unexecuted = queue.filter(function(q){ return !q.done; }).length;
+  var anomalies = (summary.failed || 0) + (summary.blocked || 0);
+  runSummaryPlanId = planId || null;
+  $("runSummaryTitle").textContent = anomalies ? "连续执行结束，仍有异常待处理" : "连续执行已结束";
+  $("runSummarySub").textContent = "失败与阻塞没有中断队列。以下只统计本次连续执行；未执行项仍保留在队列中。";
+  $("runSummaryMetrics").innerHTML = [
+    ["passed", "通过", summary.passed || 0],
+    ["failed", "失败", summary.failed || 0],
+    ["blocked", "阻塞", summary.blocked || 0],
+    ["skipped", "跳过", summary.skipped || 0],
+    ["none", "未执行", unexecuted]
+  ].map(function(m){
+    return '<span class="run-summary-metric ' + m[0] + '"><b>' + m[2] + '</b><span>' + m[1] + '</span></span>';
+  }).join("");
+  $("btnRunSummaryFailures").hidden = !(planId && anomalies);
+  UI.openModal($("dlgRunSummary"));
+}
+function closeRunSummary(){
+  runSummaryPlanId = null;
+  UI.closeModal($("dlgRunSummary"));
+}
 
 /* ---------- 失败转缺陷 ---------- */
 
-function openDefectDialog(id){
+function openDefectDialog(id, run){
   var c = caseById(id);
-  if(!c || !canFileDefect(c.reqId || caseReqId)){ toast("你对该项目没有提交缺陷权限，无法新建缺陷", "warn"); return; }
+  function withCase(cc){
+    if(!cc || !canFileDefect(cc.reqId || caseReqId)){ toast("你对该项目没有提交缺陷权限，无法新建缺陷", "warn"); return; }
+    function mountLoaded(selected){
+      if(!selected || selected.status !== "failed"){ toast("该执行记录不是失败状态，不能转缺陷", "warn"); return; }
+      if(selected.bugTaskId){ openTaskById(selected.bugTaskId); return; }
+      mountDefectDialog(cc, selected);
+    }
+    if(run && run.id && !run.attachments){
+      API.get("/api/test-cases/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run.id))
+        .then(mountLoaded).catch(function(ex){ toast(ex.message || "执行记录加载失败", "bad"); });
+      return;
+    }
+    if(run && run.id){ mountLoaded(run); return; }
+    API.get("/api/test-cases/" + encodeURIComponent(id) + "/runs", { limit: 1 }).then(function(page){
+      var latest = page && page.items && page.items[0];
+      mountLoaded(latest);
+    }).catch(function(ex){ toast(ex.message || "执行记录加载失败", "bad"); });
+  }
+  if(c){ withCase(c); return; }
+  API.get("/api/test-cases/" + encodeURIComponent(id)).then(withCase).catch(function(ex){ toast(ex.message || "用例加载失败", "bad"); });
+}
+function mountDefectDialog(c, run){
+  var id = c.id;
   defectCaseId = id;
-  $("caseDefectDesc").textContent = "「" + (c ? c.title : "") + "」将生成一条缺陷工作项：执行步骤、失败备注、执行人与环境自动写入描述。";
+  defectRunId = run.id;
+  $("caseDefectDesc").textContent = "「" + c.title + "」本次失败将生成一条缺陷工作项：执行步骤、失败备注、执行人与环境自动写入描述。";
   $("defectSeverity").value = "";
-  $("defectEnvironment").value = "";
+  $("defectEnvironment").value = run.environment || "";
   var fv = $("defectFoundVersion");
   if(fv){ fv.innerHTML = '<option value="">不指定</option>'; fv.value = ""; }
   $("defectNote").value = "";
   $("defectCarry").checked = true;
-  $("defectCarry").disabled = true;
-  $("defectEvCount").textContent = "";
-  $("defectEvidenceList").innerHTML = "";
   $("fDefectSeverity").classList.remove("invalid");
-  defectEvidence = [];
+  defectEvidence = run.attachments || [];
+  renderDefectEvidence();
   if(defectKit){ defectKit.destroy(); defectKit = null; }
   defectKit = createAttachKit({
     mount: $("defectAddKitMount"),
@@ -7958,27 +8240,9 @@ function openDefectDialog(id){
     pasteTarget: $("dlgCaseDefect"),
     onChange: function(){ /* 脏检查快照实时读取 defectKit.files() */ }
   });
-  var seq = ++defectEvSeq;
   defectFormBaseline = defectFormSnapshot();
   UI.openModal($("dlgCaseDefect"), "select");
-  /* 发现版本：只列用例所属项目的版本；未选=不关联，不阻塞转缺陷 */
-  API.get("/api/versions", { reqId: c.reqId || caseReqId }).then(function(vs){
-    if(defectCaseId !== id || !fv) return;
-    fv.innerHTML = '<option value="">不指定</option>' + (vs || []).map(function(v){
-      return '<option value="' + esc(v.id) + '">' + esc(v.name || v.id) + '</option>';
-    }).join("");
-    fv.value = "";
-  }).catch(function(){ /* 版本加载失败不阻塞转缺陷 */ });
-  /* 发现环境预填上一轮执行环境；证据清单取最近一轮失败附件 */
-  API.get("/api/test-cases/" + encodeURIComponent(id) + "/runs", { limit: 1 }).then(function(page){
-    if(seq !== defectEvSeq || defectCaseId !== id) return;
-    var last = page && page.items && page.items[0];
-    if(!last) return;
-    if(last.environment && !$("defectEnvironment").value) $("defectEnvironment").value = last.environment;
-    defectEvidence = last.status === "failed" ? (last.attachments || []) : [];
-    renderDefectEvidence();
-    defectFormBaseline = defectFormSnapshot();
-  }).catch(function(){ /* 预填失败不阻塞转缺陷 */ });
+  loadDefectVersions(c.reqId || caseReqId, fv);
 }
 function renderDefectEvidence(){
   var n = defectEvidence.length;
@@ -8007,6 +8271,7 @@ function doDefect(){
   recordEnv($("defectEnvironment").value);
   var extraFiles = defectKit ? defectKit.files().slice() : [];
   API.post("/api/test-cases/" + encodeURIComponent(defectCaseId) + "/defect", {
+    runId: defectRunId,
     severity: severity,
     environment: $("defectEnvironment").value.trim() || null,
     foundVersionId: ($("defectFoundVersion") && $("defectFoundVersion").value) || null,
@@ -8014,12 +8279,14 @@ function doDefect(){
     carryEvidence: $("defectCarry").checked
   }).then(function(task){
     var carried = $("defectCarry").checked && defectEvidence.length > 0;
+    var sourcePlanId = defectPlanId;
     closeDefectDialog();
     var open = function(){
       caseDefecting = false;
       setCaseBusy($("btnDoDefect"), false);
       toast("缺陷已创建" + (carried ? "，失败证据已复制到缺陷附件" : ""));
       loadCases().then(function(){ if(caseDetailId) renderCaseDetail(); });
+      if(sourcePlanId){ closePlanFailureDrawer(); openPlanDetail(sourcePlanId); }
       openTaskById(task.id);
     };
     if(!extraFiles.length){ open(); return; }
@@ -8054,14 +8321,27 @@ var planDetailSeq = 0;
 var planPendingOpen = null;   /* 跨视图跳转（交付报告）待打开的计划：列表加载完后落到详情，避免被 loadPlans 清掉 */
 var planSel = {};             /* 详情页批量执行勾选：caseId -> true */
 var planBatchStatus = "passed";
+var planBatchDraft = null;
+var planBatchRetry = null;
+var planBatchResultContext = null;
+var planFailureFilter = "all";
+var planFailureRequiredOnly = false;
+var runSummaryPlanId = null;
 var editingPlanId = null;
 var editingPlanUpdatedAt = null; /* 编辑计划的乐观锁基线：保存时回传，服务端发现已被他人修改返回 409 */
 var planFormReqId = null;     /* 当前计划弹窗的所属项目：编辑取计划自身，新增取选定目标 */
 var planSaving = false;
 var planDialogSeq = 0;
+var PLAN_PICK_PAGE_SIZE = 20;
 var planPickCases = [];
 var planPickSel = {};
 var planPickDemand = "";
+var planPickQuery = "";
+var planPickPage = 0;
+var planPickTotal = 0;
+var planPickLoading = false;
+var planPickSeq = 0;
+var planPickTimer = null;
 var pickingPlan = false;
 var planGroupErrors = {};     /* 全部项目下记录拉取失败的项目，渲染时逐项目提示 */
 var planSearch = "";          /* 计划搜索：名称 / 版本 / 备注 / 项目名 */
@@ -8100,9 +8380,9 @@ function syncPlanBar(){
   bar.hidden = tcMode !== "plans" || !!planDetail;
   var s = $("tcPlanSearch");
   if(s){
-    s.placeholder = caseScopeAll ? "搜索全部项目计划…" : "搜索本项目计划…";
-    s.title = caseScopeAll ? "在全部项目中搜索计划名称 / 版本" : "在所选项目内搜索计划名称 / 版本";
-    s.setAttribute("aria-label", caseScopeAll ? "在全部项目中搜索测试计划" : "在所选项目内搜索测试计划");
+    s.placeholder = caseScopeAll ? "搜索" + caseScopeName() + "计划…" : "搜索本项目计划…";
+    s.title = caseScopeAll ? "在" + caseScopeName() + "中搜索计划名称 / 版本" : "在所选项目内搜索计划名称 / 版本";
+    s.setAttribute("aria-label", caseScopeAll ? "在" + caseScopeName() + "中搜索测试计划" : "在所选项目内搜索测试计划");
   }
   var st = $("tcPlanStatus");
   if(st){
@@ -8429,7 +8709,7 @@ function openPlanDetail(id){
   var bar = $("tcPlanBar");
   if(bar) bar.hidden = true;
   $("tcPlans").innerHTML = UI.skeletonRows(4);
-  Promise.all([
+  return Promise.all([
     API.get("/api/test-plans/" + encodeURIComponent(id)),
     API.getAllPages("/api/test-plans/" + encodeURIComponent(id) + "/cases")
   ]).then(function(results){
@@ -8529,6 +8809,21 @@ function renderPlanDetail(){
     + '<span class="tc-stat"><b>' + (d.passRate == null ? "—" : d.passRate + "%") + '</b>通过率</span>'
     + '<span class="tc-stat over"><b>' + (p.defectCount || 0) + '</b>转缺陷</span>'
     + '</div>';
+  var anomalyN = (p.failedCount || 0) + (p.blockedCount || 0);
+  if(anomalyN){
+    head += '<section class="plan-failure-summary" aria-label="计划异常摘要">'
+      + '<div><h3>本轮执行还有 ' + anomalyN + ' 条异常需要处理</h3>'
+      + '<p>失败结果不会中断连续执行。可先完成剩余用例，再统一补充证据并转缺陷。</p>'
+      + '<div class="plan-failure-metrics">'
+      + '<span class="failed"><b>' + (p.failedCount || 0) + '</b>失败</span>'
+      + '<span class="blocked"><b>' + (p.blockedCount || 0) + '</b>阻塞</span>'
+      + '<span><b>' + Math.max(0, untested) + '</b>未执行</span>'
+      + '<span><b>' + (p.executedCount || 0) + '</b>已执行</span></div></div>'
+      + '<div class="plan-failure-summary-acts">'
+      + (editable ? '<button class="btn sm ghost" type="button" data-plan-failure-continue>继续执行未执行</button>' : "")
+      + '<button class="btn sm primary" type="button" data-plan-failures>处理失败 ' + anomalyN + '</button>'
+      + '</div></section>';
+  }
   head += planAssigneeStatsHTML(d.assigneeStats);
   var acts = '<div class="plan-acts">';
   if(editable && p.versionId){
@@ -8724,24 +9019,123 @@ function planAssigneeStatsHTML(stats){
     + '</div>';
 }
 var planRunBusy = false;
+function newPlanBatchKey(){
+  try{
+    if(window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
+  }catch(e){ /* 非安全上下文使用时间与随机串 */ }
+  return "pb" + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
 function doPlanBatchRun(){
   /* 执行记录是追加写：连点会重复记一批结果，提交中直接忽略 */
   if(planRunBusy || !planDetail) return;
   var ids = [];
   for(var k in planSel) if(planSel[k]) ids.push(k);
   if(!ids.length){ toast("先勾选要标记结果的用例", "warn"); return; }
-  var note = $("planRunNote") ? $("planRunNote").value.trim() : "";
-  var planId = planDetail.plan.id;
+  var draft = {
+    planId: planDetail.plan.id,
+    caseIds: ids,
+    status: planBatchStatus,
+    note: $("planRunNote") ? $("planRunNote").value.trim() : "",
+    environment: runEnvSession || "",
+    requestKey: newPlanBatchKey()
+  };
+  if(draft.status !== "failed" && draft.status !== "blocked"){
+    submitPlanBatchRun(draft);
+    return;
+  }
+  planBatchDraft = draft;
+  var label = STATUS_LABEL[draft.status] || draft.status;
+  $("planBatchRunTitle").textContent = "批量记录 " + ids.length + " 条" + label;
+  $("planBatchRunSub").textContent = "将向 " + ids.length + " 条用例各追加一条" + label + "执行记录，并更新计划内结果。";
+  $("planBatchEnvironment").value = draft.environment;
+  $("planBatchConfirmNote").value = draft.note;
+  $("btnPlanBatchConfirm").textContent = "记录 " + ids.length + " 条" + label;
+  UI.openModal($("dlgPlanBatchRun"), "#planBatchEnvironment");
+}
+function confirmPlanBatchRun(){
+  if(planRunBusy || !planBatchDraft) return;
+  var draft = planBatchDraft;
+  draft.environment = $("planBatchEnvironment").value.trim();
+  draft.note = $("planBatchConfirmNote").value.trim();
+  planBatchDraft = null;
+  UI.closeModal($("dlgPlanBatchRun"));
+  submitPlanBatchRun(draft);
+}
+function retryableBatchItem(item){
+  return item && item.outcome === "failed"
+    && (item.errorCode === "INTERNAL_ERROR" || /^HTTP_5/.test(item.errorCode || ""));
+}
+function submitPlanBatchRun(draft){
+  if(planRunBusy || !draft) return;
+  if(!draft.requestKey) draft.requestKey = newPlanBatchKey();
   var btn = document.querySelector("[data-plan-runs]");
   planRunBusy = true;
   if(btn) btn.disabled = true;
-  API.post("/api/test-plans/" + encodeURIComponent(planId) + "/runs",
-    { caseIds: ids, status: planBatchStatus, note: note || null })
-  .then(function(n){
-    toast("已记录 " + (n || 0) + " 条执行结果", "fs");
-    if(planDetail && planDetail.plan.id === planId) openPlanDetail(planId);
-  }).catch(function(ex){ toast(ex.message || "批量记录失败", "bad"); })
+  API.post("/api/test-plans/" + encodeURIComponent(draft.planId) + "/runs", {
+    caseIds: draft.caseIds,
+    status: draft.status,
+    note: draft.note || null,
+    environment: draft.environment || null,
+    requestKey: draft.requestKey
+  }).then(function(result){
+    draft.requestUnknown = false;
+    result = result || { requested: draft.caseIds.length, succeeded: 0, skipped: 0, failed: draft.caseIds.length, items: [] };
+    var retryIds = (result.items || []).filter(retryableBatchItem).map(function(item){ return item.caseId; });
+    planBatchRetry = retryIds.length ? {
+      planId: draft.planId, caseIds: retryIds, status: draft.status,
+      note: draft.note, environment: draft.environment
+    } : null;
+    if(planDetail && planDetail.plan.id === draft.planId) openPlanDetail(draft.planId);
+    if(result.skipped || result.failed) showPlanBatchResult(result, draft);
+    else toast("已记录 " + (result.succeeded || 0) + " 条执行结果", "fs");
+  }).catch(function(ex){
+    if(ex.network || !ex.code || ex.code >= 500 || ex.code === 409){
+      draft.requestUnknown = true;
+      planBatchRetry = draft;
+      showPlanBatchResult({
+        requested: draft.caseIds.length, succeeded: 0, skipped: 0, failed: 1,
+        items: [{ caseId: null, outcome: "failed", errorCode: "REQUEST_UNKNOWN", message: "响应未知，批量结果可能已部分或全部保存。" }]
+      }, draft);
+    }else toast(ex.message || "批量记录失败", "bad");
+  })
   .then(function(){ planRunBusy = false; if(btn) btn.disabled = false; });
+}
+function planCaseTitle(caseId){
+  var row = (planDetail && planDetail.cases || []).filter(function(c){ return c.caseId === caseId; })[0];
+  return row ? row.title : caseId;
+}
+function showPlanBatchResult(result, draft){
+  var items = result.items || [];
+  var exceptions = items.filter(function(item){ return item.outcome !== "saved"; });
+  planBatchResultContext = draft;
+  $("planBatchResultTitle").textContent = draft.requestUnknown ? "批量结果尚未确认" : "批量记录结果";
+  $("planBatchResultSub").textContent = draft.requestUnknown
+    ? "请求可能已部分或全部保存。重试会使用原请求凭据，只补未完成项，不重复写入已保存记录。"
+    : "已保存 " + (result.succeeded || 0) + " 条，跳过 " + (result.skipped || 0)
+      + " 条，保存失败 " + (result.failed || 0) + " 条。已保存结果不会重复写入。";
+  $("planBatchResultList").innerHTML = exceptions.length
+    ? exceptions.map(function(item){
+        var label = item.outcome === "skipped" ? "已跳过" : "保存失败";
+        return '<div class="plan-batch-result-item ' + (item.outcome === "failed" ? "failed" : "skipped") + '">'
+          + '<div><b>' + esc(planCaseTitle(item.caseId) || "批量请求") + '</b><span>' + label + '</span></div>'
+          + '<p>' + esc(item.message || item.errorCode || "未返回原因") + '</p></div>';
+      }).join("")
+    : '<p class="rep-empty">没有逐项异常。</p>';
+  $("btnPlanBatchRetry").hidden = !planBatchRetry;
+  $("btnPlanBatchRetry").textContent = draft.requestUnknown ? "重试原请求" : "重试保存失败项";
+  $("btnPlanBatchResultFailures").hidden = !((draft.status === "failed" || draft.status === "blocked") && result.succeeded);
+  UI.openModal($("dlgPlanBatchResult"));
+}
+function closePlanBatchResult(){
+  planBatchResultContext = null;
+  UI.closeModal($("dlgPlanBatchResult"));
+}
+function retryPlanBatchTechnical(){
+  if(!planBatchRetry || planRunBusy) return;
+  var draft = planBatchRetry;
+  planBatchRetry = null;
+  closePlanBatchResult();
+  submitPlanBatchRun(draft);
 }
 /* 计划行内快标：通过/跳过一键落库；失败/阻塞需要备注与证据，打开执行弹框并预设结果 */
 var planMarkBusy = {};
@@ -8760,17 +9154,123 @@ function markPlanCase(caseId, status){
   var seg = document.querySelector('[data-plan-mark-case="' + caseId + '"]');
   var box = seg ? seg.parentNode : null;
   if(box) box.classList.add("is-busy");
-  API.post("/api/test-plans/" + encodeURIComponent(planId) + "/runs", { caseIds: [caseId], status: status })
-    .then(function(){
+  var draft = { planId: planId, caseIds: [caseId], status: status, note: "", environment: runEnvSession || "", requestKey: newPlanBatchKey() };
+  /* 请求体必须与重试路径（submitPlanBatchRun）完全一致：服务端按 {caseIds,status,note,environment}
+     计算请求指纹，首发漏掉 note/environment 会让响应未知后的原凭据重试撞 409 */
+  API.post("/api/test-plans/" + encodeURIComponent(planId) + "/runs", {
+    caseIds: draft.caseIds, status: draft.status,
+    note: draft.note || null, environment: draft.environment || null,
+    requestKey: draft.requestKey
+  })
+    .then(function(result){
       delete planMarkBusy[caseId];
-      toast("已记录为" + (STATUS_LABEL[status] || status), "fs");
+      if(box) box.classList.remove("is-busy");
+      var retryIds = (result && result.items || []).filter(retryableBatchItem).map(function(item){ return item.caseId; });
+      planBatchRetry = retryIds.length ? {
+        planId: planId, caseIds: retryIds, status: status,
+        note: draft.note, environment: draft.environment
+      } : null;
+      if(result && (result.failed || result.skipped)) showPlanBatchResult(result, draft);
+      else toast("已记录为" + (STATUS_LABEL[status] || status), "fs");
       if(planDetail && planDetail.plan.id === planId) openPlanDetail(planId);
     }).catch(function(ex){
       delete planMarkBusy[caseId];
       if(box) box.classList.remove("is-busy");
-      toast(ex.message || "记录失败", "bad");
+      if(ex.network || !ex.code || ex.code >= 500 || ex.code === 409){
+        draft.requestUnknown = true;
+        planBatchRetry = draft;
+        showPlanBatchResult({
+          requested: 1, succeeded: 0, skipped: 0, failed: 1,
+          items: [{ caseId: caseId, outcome: "failed", errorCode: "REQUEST_UNKNOWN", message: "响应未知，结果可能已保存。" }]
+        }, draft);
+      }else toast(ex.message || "记录失败", "bad");
+      if(planDetail && planDetail.plan.id === planId) openPlanDetail(planId);
     });
 }
+function planFailureRows(){
+  var rows = (planDetail && planDetail.cases || []).filter(function(c){
+    return c.result === "failed" || c.result === "blocked";
+  });
+  if(planFailureFilter === "pending") rows = rows.filter(function(c){ return c.result === "failed" && !c.planRunBugTaskId; });
+  if(planFailureFilter === "linked") rows = rows.filter(function(c){ return !!c.planRunBugTaskId; });
+  if(planFailureRequiredOnly) rows = rows.filter(function(c){ return !!c.required; });
+  return rows;
+}
+function openPlanFailureDrawer(filter){
+  if(!planDetail) return;
+  if(filter) planFailureFilter = filter;
+  else {
+    planFailureFilter = "all";
+    planFailureRequiredOnly = false;
+  }
+  renderPlanFailures();
+  UI.openModal($("dlgPlanFailures"));
+}
+function closePlanFailureDrawer(){
+  UI.closeModal($("dlgPlanFailures"));
+}
+function renderPlanFailures(){
+  if(!planDetail) return;
+  var p = planDetail.plan;
+  var all = (planDetail.cases || []).filter(function(c){ return c.result === "failed" || c.result === "blocked"; });
+  var rows = planFailureRows();
+  $("planFailuresTitle").textContent = "处理失败与阻塞";
+  $("planFailuresSub").textContent = p.name + " · " + all.length + " 条异常 · 按计划内最近一次执行结果汇总";
+  document.querySelectorAll("[data-plan-failure-filter]").forEach(function(b){
+    var on = b.dataset.planFailureFilter === planFailureFilter;
+    b.classList.toggle("primary", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  $("planFailureRequiredOnly").checked = planFailureRequiredOnly;
+  $("planFailureCount").textContent = "当前 " + rows.length + " / " + all.length + " 条";
+  if(!rows.length){
+    $("planFailureList").innerHTML = UI.emptyState({
+      icon: "checkCircle", title: all.length ? "没有符合筛选条件的异常" : "没有待处理的失败或阻塞",
+      text: all.length ? "可切换筛选条件，或取消「只看必测」。" : "当前计划执行正常，可继续执行未完成用例。"
+    });
+    return;
+  }
+  var canExecute = p.status !== "done" && canExecuteCase(p.reqId);
+  var canDefect = canFileDefect(p.reqId);
+  $("planFailureList").innerHTML = rows.map(function(c){
+    var bugId = c.planRunBugTaskId || "";
+    var evidence = c.planRunEvidenceCount || 0;
+    var actions = [];
+    if(c.planRunId) actions.push('<button class="btn sm ghost" type="button" data-plan-failure-run="' + esc(c.caseId)
+      + '" data-plan-failure-run-id="' + esc(c.planRunId) + '">查看执行记录</button>');
+    if(c.result === "failed"){
+      if(bugId) actions.push('<button class="btn sm" type="button" data-plan-failure-bug="' + esc(bugId) + '">查看缺陷</button>');
+      else if(canDefect && c.planRunId) actions.push('<button class="btn sm primary" type="button" data-plan-failure-defect="'
+        + esc(c.caseId) + '" data-plan-failure-run-id="' + esc(c.planRunId) + '">转缺陷</button>');
+    }else if(canExecute){
+      actions.push('<button class="btn sm primary" type="button" data-plan-failure-to-failed="' + esc(c.caseId) + '">标记失败并转缺陷</button>');
+    }
+    return '<article class="plan-failure-item">'
+      + '<div class="plan-failure-item-head">' + statusBadgeHTML(c.result)
+      + (c.required ? '<span class="plan-req-tag">发布必测</span>' : "")
+      + '<b>' + esc(caseNoText(c)) + ' ' + esc(c.title) + '</b></div>'
+      + '<p class="plan-failure-meta">' + esc(c.executedBy || "未记录执行人") + ' · ' + esc(fmtTs(c.executedAt) || "时间未记录")
+      + (c.planRunEnvironment ? ' · ' + esc(cut(c.planRunEnvironment, 40)) : "") + '</p>'
+      + (c.note ? '<p class="plan-failure-note">' + esc(c.note) + '</p>' : "")
+      + '<div class="plan-failure-facts">'
+      + (evidence ? '<span>' + evidence + ' 份失败证据</span>' : '<span>无失败证据</span>')
+      + (bugId ? '<span>已关联缺陷：' + esc(cut(c.planRunBugTaskTitle || bugId, 28))
+        + (c.planRunBugTaskStatus ? '（' + esc(c.planRunBugTaskStatus) + '）' : "") + '</span>' : "")
+      + '</div><div class="plan-failure-actions">' + actions.join("") + '</div></article>';
+  }).join("");
+}
+function continuePlanUnexecuted(){
+  if(!planDetail) return;
+  planSel = {};
+  var n = 0;
+  (planDetail.cases || []).forEach(function(c){
+    if(!c.result){ planSel[c.caseId] = true; n++; }
+  });
+  closePlanFailureDrawer();
+  renderPlanDetail();
+  toast(n ? "已选 " + n + " 条未执行用例，可继续记录" : "没有未执行用例", n ? "fs" : "warn");
+}
+
 var planReqBusy = {};
 function togglePlanRequired(caseId, required){
   if(!planDetail || planReqBusy[caseId]) return;
@@ -8890,21 +9390,7 @@ function openPlanCreate(anchor){
     if(!targets.length){ toast("全部项目里没有可维护测试计划的项目，无法新建测试计划", "warn"); return; }
     if(targets.length === 1){ startPlanWizard(targets[0].id); return; }
     var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='plan-new']", "#tcBench", "#pageActions", "#tcReq", "#btnPlanNew"]);
-    var el = document.createElement("div");
-    el.className = "menu";
-    el.innerHTML = '<div class="menu-title">新建测试计划到</div>'
-      + targets.map(function(r){
-        return '<button class="menu-item" type="button" data-plan-target="' + esc(r.id) + '">'
-          + '<span>' + esc(r.name) + '</span></button>';
-      }).join("");
-    el.addEventListener("click", function(e){
-      var b = e.target.closest("[data-plan-target]");
-      if(!b) return;
-      var id = b.getAttribute("data-plan-target");
-      UI.closeAllPops();
-      startPlanWizard(id);
-    });
-    UI.openPop(el, btn, { align: "right", width: 240, onClose: function(){ el.remove(); } });
+    openTestOwnerScope(btn, targets.map(function(r){ return r.id; }), "新建测试计划到", function(id){ startPlanWizard(id); });
     return;
   }
   if(!caseReqId){ toast("先在上方选择一个项目，再新建测试计划", "warn"); if($("tcReq")) $("tcReq").focus(); return; }
@@ -9036,6 +9522,7 @@ function pwCreatePlan(){
       toast("计划「" + cut(plan.name, 20) + "」已创建；在用例列表筛选后，点批量条「加入计划」", "fs");
       caseReqId = reqId;
       caseScopeAll = false;
+      caseScopeValue = { all:false, sets:[], projects:[reqId] };
       caseAllProj = "";
       caseAllSet = "";
       syncReqSel();
@@ -9098,92 +9585,135 @@ function deletePlan(id){
   });
 }
 
-/* 圈选用例弹窗 */
+/* 圈选用例弹窗：服务端分页与筛选，只渲染当前页 */
+function planPickQueryParams(offset, limit){
+  var d = planDetail;
+  return {
+    reqId: d.plan.reqId,
+    excludePlanId: d.plan.id,
+    demandId: planPickDemand || null,
+    q: planPickQuery.trim() || null,
+    offset: offset || 0,
+    limit: limit || PLAN_PICK_PAGE_SIZE,
+    sort: "created",
+    sortDir: "desc"
+  };
+}
+function setPlanPickLoading(loading){
+  planPickLoading = loading;
+  $("btnPlanPickPrev").disabled = loading || planPickPage <= 0;
+  $("btnPlanPickNext").disabled = loading || (planPickPage + 1) * PLAN_PICK_PAGE_SIZE >= planPickTotal;
+  $("planPickDemand").disabled = loading;
+  $("planPickSearch").disabled = loading;
+  $("btnPlanPickAll").disabled = loading || !planPickCases.length;
+  $("btnPlanPickDemandAll").disabled = loading || !Object.keys(planPickSel).length;
+  syncPickCount();
+}
+function loadPlanPickPage(){
+  var seq = ++planPickSeq;
+  var query = planPickQueryParams(planPickPage * PLAN_PICK_PAGE_SIZE, PLAN_PICK_PAGE_SIZE);
+  setPlanPickLoading(true);
+  $("planPickList").innerHTML = UI.skeletonRows(5);
+  $("planPickPageInfo").textContent = "正在加载…";
+  API.get("/api/test-cases", query).then(function(page){
+    if(seq !== planPickSeq) return;
+    planPickCases = (page && page.items) || [];
+    planPickTotal = (page && page.total) || 0;
+    /* 池子变小（用例被删/移出项目）时当前页可能越界：夹回最后一页重取，避免停在空页 */
+    var lastPage = Math.max(0, Math.ceil(planPickTotal / PLAN_PICK_PAGE_SIZE) - 1);
+    if(planPickPage > lastPage){
+      planPickPage = lastPage;
+      loadPlanPickPage();
+      return;
+    }
+    setPlanPickLoading(false);
+    renderPlanPickList();
+  }).catch(function(ex){
+    if(seq !== planPickSeq) return;
+    planPickCases = [];
+    setPlanPickLoading(false);
+    $("planPickList").innerHTML = UI.errorState(ex.message || "用例加载失败");
+    $("planPickPageInfo").textContent = "加载失败";
+  });
+}
+function loadPlanPickDemandOptions(){
+  var seq = planPickSeq;
+  var query = planPickQueryParams(0, 1);
+  delete query.demandId;
+  delete query.q;
+  delete query.offset;
+  delete query.limit;
+  query.groupBy = "demand";
+  API.get("/api/test-cases/groups", query).then(function(groups){
+    if(seq !== planPickSeq) return;
+    var list = (groups || []).filter(function(g){ return g && g.total > 0; });
+    list.sort(function(a, b){
+      if(a.key === "__none__") return 1;
+      if(b.key === "__none__") return -1;
+      return String(a.label || "").localeCompare(String(b.label || ""), "zh-CN");
+    });
+    var total = list.reduce(function(n, g){ return n + g.total; }, 0);
+    $("planPickDemand").innerHTML = '<option value="">全部需求（' + total + '）</option>' + list.map(function(g){
+      return '<option value="' + esc(g.key) + '">' + esc(g.label || "未关联需求") + '（' + g.total + '）</option>';
+    }).join("");
+    $("planPickDemand").value = planPickDemand;
+    if($("planPickDemand").selectedIndex < 0){
+      planPickDemand = "";
+      $("planPickDemand").value = "";
+    }
+  }).catch(function(){
+    if(seq !== planPickSeq) return;
+    $("planPickDemand").innerHTML = '<option value="">全部需求</option>';
+    $("planPickDemand").value = "";
+  });
+}
 function openPlanPick(){
   var d = planDetail;
   if(!d) return;
+  planPickSeq++;
   pickingPlan = false;
   planPickSel = {};
   planPickDemand = "";
-  $("planPickList").innerHTML = UI.skeletonRows(3);
+  planPickQuery = "";
+  planPickPage = 0;
+  planPickTotal = 0;
+  planPickCases = [];
+  $("planPickSearch").value = "";
+  $("planPickList").innerHTML = UI.skeletonRows(5);
   $("planPickCount").textContent = "";
-  var demandSel = $("planPickDemand");
-  if(demandSel) demandSel.innerHTML = '<option value="">全部需求</option>';
+  $("planPickPageInfo").textContent = "正在加载…";
+  $("planPickSub").textContent = "从「" + (d.plan.name || "当前计划") + "」所属项目的用例库中挑选；翻页或筛选不会丢失已选。";
   UI.openModal($("dlgPlanPick"), "input");
-  loadAllCases({ reqId: d.plan.reqId }).then(function(page){
-    var inPlan = {};
-    (d.cases || []).forEach(function(c){ inPlan[c.caseId] = true; });
-    planPickCases = (page && page.items || []).filter(function(c){ return !inPlan[c.id]; });
-    if(!planPickCases.length){
-      $("planPickList").innerHTML = '<p class="rep-empty">项目用例库里的用例都已在本计划中。要更多用例可先在「用例」页录入或 Excel / CSV 导入。</p>';
-      $("btnDoPlanPick").disabled = true;
-      renderPlanPickDemandOptions();
-      return;
-    }
-    $("btnDoPlanPick").disabled = false;
-    renderPlanPickDemandOptions();
-    renderPlanPickList();
-  }).catch(function(ex){
-    $("planPickList").innerHTML = UI.errorState(ex.message || "用例加载失败");
-  });
-}
-/* 按需求归组候选用例：需求下拉只列还有可加入用例的需求 */
-function renderPlanPickDemandOptions(){
-  var sel = $("planPickDemand");
-  if(!sel) return;
-  var map = {}, list = [];
-  planPickCases.forEach(function(c){
-    var key = c.demandId || "__none__";
-    if(!map[key]){
-      map[key] = { id: key, title: c.demandTitle || "未关联需求", count: 0 };
-      list.push(map[key]);
-    }
-    map[key].count++;
-  });
-  list.sort(function(a, b){
-    if(a.id === "__none__") return 1;
-    if(b.id === "__none__") return -1;
-    return a.title.localeCompare(b.title, "zh-CN");
-  });
-  sel.innerHTML = '<option value="">全部需求（' + planPickCases.length + '）</option>'
-    + list.map(function(d){
-        return '<option value="' + esc(d.id) + '">' + esc(d.title) + '（' + d.count + '）</option>';
-      }).join("");
-  sel.value = planPickDemand || "";
-}
-function planPickVisibleCases(){
-  if(!planPickDemand) return planPickCases;
-  return planPickCases.filter(function(c){
-    return (c.demandId || "__none__") === planPickDemand;
-  });
+  loadPlanPickPage();
+  loadPlanPickDemandOptions();
 }
 function renderPlanPickList(){
-  var list = planPickVisibleCases();
-  if(!list.length){
-    $("planPickList").innerHTML = '<p class="rep-empty">该需求下没有可加入的用例。</p>';
-    syncPickCount();
-    return;
+  if(!planPickCases.length){
+    var filtered = !!(planPickDemand || planPickQuery.trim());
+    $("planPickList").innerHTML = '<p class="rep-empty">' + (filtered
+      ? "没有符合当前筛选条件的可加入用例。"
+      : "项目用例库里的用例都已在本计划中。要更多用例可先在「用例」页录入或 Excel / CSV 导入。") + '</p>';
+  }else{
+    $("planPickList").innerHTML = planPickCases.map(function(c){
+      return '<label class="pick-row"><input type="checkbox" data-pick-case="' + esc(c.id) + '"'
+        + (planPickSel[c.id] ? " checked" : "") + ' />'
+        + statusBadgeHTML(c.latestStatus)
+        + '<span class="pick-main"><b>' + esc(c.title) + '</b>'
+        + '<small>' + esc([c.demandTitle || "未关联需求", c.module, c.priority || "—"].filter(Boolean).join(" · ")) + '</small></span></label>';
+    }).join("");
   }
-  $("planPickList").innerHTML = list.map(function(c){
-    return '<label class="pick-row"><input type="checkbox" data-pick-case="' + esc(c.id) + '"'
-      + (planPickSel[c.id] ? " checked" : "") + ' />'
-      + statusBadgeHTML(c.latestStatus)
-      + '<span class="pick-main"><b>' + esc(c.title) + '</b>'
-      + '<small>' + esc([c.demandTitle || "未关联需求", c.module, c.priority || "—"].filter(Boolean).join(" · ")) + '</small></span></label>';
-  }).join("");
+  var pages = Math.max(1, Math.ceil(planPickTotal / PLAN_PICK_PAGE_SIZE));
+  $("planPickPageInfo").textContent = "第 " + (planPickPage + 1) + " / " + pages + " 页 · 当前筛选 " + planPickTotal + " 条";
+  setPlanPickLoading(false);
   syncPickCount();
 }
 function syncPickCount(){
   var n = Object.keys(planPickSel).length;
-  var label = "";
-  if(planPickDemand){
-    var hit = planPickCases.filter(function(c){ return (c.demandId || "__none__") === planPickDemand; })[0];
-    label = " · 当前需求：" + (hit ? (hit.demandTitle || "未关联需求") : "");
-  }
-  $("planPickCount").textContent = "已选 " + n + " / 可加入 " + planPickCases.length + " 条" + label;
+  $("planPickCount").textContent = "已选 " + n + " 条 · 当前筛选可加入 " + planPickTotal + " 条";
+  $("btnDoPlanPick").disabled = pickingPlan || planPickLoading || !n;
 }
 function doPlanPick(){
-  if(pickingPlan) return;
+  if(pickingPlan || planPickLoading) return;
   var ids = Object.keys(planPickSel);
   if(!ids.length){ toast("先勾选要加入的用例", "warn"); return; }
   pickingPlan = true;
@@ -11802,53 +12332,89 @@ function doPbfAdd(){
 
 /* ---------- 事件 ---------- */
 
-$("tcReq").addEventListener("change", function(){
-  var v = $("tcReq").value;
-  /* 目录与分组都是项目内结构：切项目后缓存、搜索词与展开态一并作废 */
+function resetCaseProjectFilters(){
   caseSetsReq = null;
   caseSets = [];
   caseSetsError = "";
   caseDirQuery = "";
   caseDirOpen = {};
-  if(v === CASE_ALL_KEY){
-    /* 覆盖矩阵/报告的项目下拉不提供全部，切回时必须仍是具体项目 */
-    if(tcMode !== "cases" && tcMode !== "plans"){ syncReqSel(); return; }
-    caseScopeAll = true;
-    caseAllProj = "";
-    caseAllSet = "";
-    /* 全部项目树的分组与「未分组」计数重取：离开期间可能在某个项目里改过分组 / 成员 */
-    caseAllSets = {};
-    caseAllSetSeq++;
-    /* 项目集名与顺序可能刚在项目页改过：进全部项目时刷新一次字典 */
-    refreshProjectSetDict();
-    stats = null;
-    moduleFilter = "all";
-    demandFilter = "all";
-    setFilter = "all";
-    caseGroupBy = "";
-  }else{
-    caseScopeAll = false;
-    caseAllProj = "";
-    caseAllSet = "";
-    stats = null;
-    caseReqId = v;
-    /* 目录节点 / 分组 / 需求都是项目内结构，切项目后条件不能带过去 */
-    moduleFilter = "all";
-    demandFilter = "all";
-    setFilter = "all";
-    caseSide = "set";
-  }
+  moduleFilter = "all";
+  demandFilter = "all";
+  setFilter = "all";
+  caseGroupBy = "";
+  planVersion = "";
   caseSetQuery = "";
   caseSetNoneTotal = 0;
-  /* 版本筛选属于项目内对象：切项目或切到全部项目后不能保留旧项目版本 */
-  planVersion = "";
+  stats = null;
   if(UI.popOpen($("tcDirMenu"))) UI.closeAllPops();
+}
+function reloadCaseScope(){
+  syncReqSel();
   syncModeUI();
   caseScrollTop();
   if(tcMode === "coverage") loadCoverage();
   else if(tcMode === "report") loadTestReport();
   else if(tcMode === "plans") loadPlans();
   else loadCases();
+}
+function applyCaseScope(next){
+  var value = canonicalMulti(next || {}, rt.reqList || [], {});
+  var ids = expandedProjects(value, rt.reqList || [], {});
+  if(tcMode === "coverage" || tcMode === "report"){
+    toast("覆盖矩阵和测试报告仅支持单项目", "warn");
+    return;
+  }
+  var all = value.all;
+  var single = !all && ids.length === 1 && !value.sets.length;
+  caseScopeValue = all ? { all:true, sets:[], projects:[] } : value;
+  caseScopeAll = !single;
+  caseReqId = single ? ids[0] : "";
+  caseAllProj = "";
+  caseAllSet = "";
+  if(value.all){
+    caseAllSets = {};
+    caseAllSetSeq++;
+    refreshProjectSetDict();
+  }
+  resetCaseProjectFilters();
+  reloadCaseScope();
+}
+function applyCaseProject(id){
+  if(!id || !(rt.reqList || []).some(function(r){ return r.id === id && !r.archivedAt; })) return;
+  caseScopeValue = { all:false, sets:[], projects:[id] };
+  caseScopeAll = false;
+  caseReqId = id;
+  caseAllProj = "";
+  caseAllSet = "";
+  resetCaseProjectFilters();
+  reloadCaseScope();
+}
+function applyDefectScope(next){
+  var value = canonicalMulti(next || {}, rt.reqList || [], {});
+  defReqId = "";
+  defScopeValue = value;
+  defectShown = DEFECT_PAGE;
+  defGroupOpen = {};
+  syncDefectProjectSel();
+  syncTcDomain();
+  loadDefects();
+}
+syncReqSel();
+caseReqScopeSelector = mountMultiScope($("tcReq"), {
+  allValue: CASE_ALL_KEY,
+  projectsOnly:function(){ return tcMode === "coverage" || tcMode === "report"; },
+  title: "用例 / 计划范围",
+  mode:function(){ return tcMode === "coverage" || tcMode === "report" ? "single" : "multi"; },
+  value:function(){
+    return tcMode === "coverage" || tcMode === "report" ? { kind:"project", id:caseReqId } : caseScopeValue;
+  },
+  projects:function(){
+    return (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === caseReqId; });
+  },
+  onChange:function(next){
+    if(tcMode === "coverage" || tcMode === "report") applyCaseProject(next && next.id);
+    else applyCaseScope(next);
+  }
 });
 if($("tcDomain")){
   $("tcDomain").addEventListener("click", function(e){
@@ -11866,7 +12432,7 @@ if($("tcDomain")){
       return;
     }
     if(to === "board" && reqId){
-      state.reqs = [reqId];
+      state.reqs = [reqId]; state.reqSets = []; state.reqAll = false;
       showView("board");
       reloadFilteredViews();
       return;
@@ -12010,14 +12576,15 @@ function clearCaseFilters(){
   if(had) toast(caseScopeAll ? "已清空用例筛选" : "已清空用例筛选，保留当前项目", "fs");
 }
 /* 缺陷 tab：筛选在前端派生（状态由列与回归结果计算），数据仍走任务列表 */
-if($("tcDefReq")){
-  $("tcDefReq").addEventListener("change", function(){
-    defReqId = $("tcDefReq").value;
-    defectShown = DEFECT_PAGE;
-    syncTcDomain();
-    loadDefects();
-  });
-}
+syncDefectProjectSel();
+defReqScopeSelector = mountMultiScope($("tcDefReq"), {
+  title: "缺陷范围",
+  value:function(){ return defScopeValue; },
+  projects:function(){
+    return (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === defReqId; });
+  },
+  onChange:applyDefectScope
+});
 $("tcDefSearch").addEventListener("input", function(){
   var value = this.value.trim().toLowerCase();
   if(value === defSearch) return;
@@ -12093,21 +12660,9 @@ function openDefectCreate(anchor){
     return;
   }
   var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='def-new']", "#pageActions", "#tcReq", "#btnDefectNew"]);
-  var el = document.createElement("div");
-  el.className = "menu";
-  el.innerHTML = '<div class="menu-title">新建缺陷到</div>'
-    + targets.map(function(id){
-      return '<button class="menu-item" type="button" data-def-target="' + esc(id) + '">'
-        + '<span>' + esc(reqNameOf(id)) + '</span></button>';
-    }).join("");
-  el.addEventListener("click", function(e){
-    var b = e.target.closest("[data-def-target]");
-    if(!b) return;
-    var id = b.getAttribute("data-def-target");
-    UI.closeAllPops();
+  openTestOwnerScope(btn, targets, "新建缺陷到", function(id){
     openTaskDrawer("backlog", null, { reqId: id, itemType: "bug" });
   });
-  UI.openPop(el, btn, { align: "right", width: 240, onClose: function(){ el.remove(); } });
 }
 /* 页头专属按钮：与原型 pagehead 的导入 / 新建 / 恢复默认 / 导出报告一一对应 */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
@@ -12395,6 +12950,8 @@ $("tcPlans").addEventListener("click", function(e){
   if((b = e.target.closest("[data-plan-back]"))){
     planDetailSeq++; planDetail = null; renderPlans(); refreshPlansQuiet(); return;
   }
+  if((b = e.target.closest("[data-plan-failures]"))){ openPlanFailureDrawer(); return; }
+  if((b = e.target.closest("[data-plan-failure-continue]"))){ continuePlanUnexecuted(); return; }
   if((b = e.target.closest("[data-plan-edit]"))){ openPlanDialog(b.dataset.planEdit); return; }
   if((b = e.target.closest("[data-plan-del]"))){ deletePlan(b.dataset.planDel); return; }
   if((b = e.target.closest("[data-plan-status]"))){ planStatusTo(b.dataset.planStatus); return; }
@@ -12485,20 +13042,41 @@ $("planPickList").addEventListener("change", function(e){
   if(box.checked) planPickSel[box.dataset.pickCase] = true;
   else delete planPickSel[box.dataset.pickCase];
   syncPickCount();
+  $("btnPlanPickDemandAll").disabled = !Object.keys(planPickSel).length;
+});
+$("planPickSearch").addEventListener("input", function(){
+  var value = this.value;
+  clearTimeout(planPickTimer);
+  planPickTimer = setTimeout(function(){
+    /* 弹窗已关闭就不再发请求：防抖回调晚于关闭时避免幽灵加载 */
+    if(!$("dlgPlanPick").classList.contains("open")) return;
+    planPickQuery = value;
+    planPickPage = 0;
+    loadPlanPickPage();
+  }, 250);
 });
 if($("planPickDemand")) $("planPickDemand").addEventListener("change", function(){
   planPickDemand = this.value || "";
-  renderPlanPickList();
+  planPickPage = 0;
+  loadPlanPickPage();
+});
+$("btnPlanPickPrev").addEventListener("click", function(){
+  if(planPickLoading || planPickPage <= 0) return;
+  planPickPage--;
+  loadPlanPickPage();
+});
+$("btnPlanPickNext").addEventListener("click", function(){
+  if(planPickLoading || (planPickPage + 1) * PLAN_PICK_PAGE_SIZE >= planPickTotal) return;
+  planPickPage++;
+  loadPlanPickPage();
 });
 if($("btnPlanPickDemandAll")) $("btnPlanPickDemandAll").addEventListener("click", function(){
-  if(!planPickDemand){ toast("先选择一个需求", "warn"); return; }
-  planPickVisibleCases().forEach(function(c){ planPickSel[c.id] = true; });
+  planPickSel = {};
   renderPlanPickList();
 });
 $("btnPlanPickAll").addEventListener("click", function(){
-  var list = planPickVisibleCases();
-  var allOn = list.length > 0 && list.every(function(c){ return !!planPickSel[c.id]; });
-  list.forEach(function(c){
+  var allOn = planPickCases.length > 0 && planPickCases.every(function(c){ return !!planPickSel[c.id]; });
+  planPickCases.forEach(function(c){
     if(allOn) delete planPickSel[c.id];
     else planPickSel[c.id] = true;
   });
@@ -13246,7 +13824,12 @@ $("caseDetailView").addEventListener("click", function(e){
     else decideCaseReview(caseDetailId, act);
     return;
   }
-  if(e.target.closest("[data-case-defect]")){ openDefectDialog(caseDetailId); return; }
+  if(e.target.closest("[data-case-defect]")){
+    var db = e.target.closest("[data-case-defect]");
+    var dr = (caseDetailRuns || []).filter(function(r){ return r.id === db.getAttribute("data-case-defect"); })[0];
+    openDefectDialog(caseDetailId, dr || null);
+    return;
+  }
   if(e.target.closest("[data-case-jump]")){
     var c0 = caseById(caseDetailId);
     if(c0 && c0.demandId) openDemandDetailById(c0.demandId);
@@ -13451,14 +14034,16 @@ $("caseDetailView").addEventListener("focusout", function(e){
 
 $("segCaseRun").addEventListener("click", function(e){
   var b = e.target.closest("[data-run-status]");
-  if(!b) return;
+  if(!b || caseRunning || runSavedRun) return;
   runStatus = b.dataset.runStatus;
   syncRunSeg();
 });
 $("btnDoRun").addEventListener("click", function(){ doRun(false); });
+if($("btnDoRunOnly")) $("btnDoRunOnly").addEventListener("click", function(){ doRun(false, true); });
 if($("btnDoRunNext")) $("btnDoRunNext").addEventListener("click", function(){ doRun(true); });
 /* 数字键 1–4 直接切换执行结果：拇指区快速记录，Enter 仍交给 Ctrl+Enter 提交 */
 $("dlgCaseRun").addEventListener("keydown", function(e){
+  if(caseRunning || runSavedRun) return;
   if(e.ctrlKey || e.metaKey || e.altKey) return;
   if(e.target.closest("input,textarea,select,[contenteditable]")) return;
   var map = { "1": "passed", "2": "failed", "3": "blocked", "4": "skipped" };
@@ -13499,7 +14084,66 @@ $("dlgCaseRunX").addEventListener("click", function(){ tryCloseRunDialog(); });
 UI.setModalCloseGuard($("dlgCaseRun"), function(){ tryCloseRunDialog(); });
 UI.setModalSubmit($("dlgCaseRun"), function(){ if(!caseRunning) doRun(); });
 
+$("dlgPlanBatchRunX").addEventListener("click", function(){ if(!planRunBusy){ planBatchDraft = null; UI.closeModal($("dlgPlanBatchRun")); } });
+$("btnPlanBatchCancel").addEventListener("click", function(){ if(!planRunBusy){ planBatchDraft = null; UI.closeModal($("dlgPlanBatchRun")); } });
+$("btnPlanBatchConfirm").addEventListener("click", confirmPlanBatchRun);
+UI.setModalCloseGuard($("dlgPlanBatchRun"), function(){ if(!planRunBusy){ planBatchDraft = null; UI.closeModal($("dlgPlanBatchRun")); } });
+UI.setModalSubmit($("dlgPlanBatchRun"), confirmPlanBatchRun);
+$("dlgPlanBatchResultX").addEventListener("click", closePlanBatchResult);
+$("btnPlanBatchResultClose").addEventListener("click", closePlanBatchResult);
+$("btnPlanBatchRetry").addEventListener("click", retryPlanBatchTechnical);
+$("btnPlanBatchResultFailures").addEventListener("click", function(){
+  var ctx = planBatchResultContext;
+  closePlanBatchResult();
+  if(ctx && ctx.planId) openPlanDetail(ctx.planId).then(function(){ openPlanFailureDrawer(); });
+});
+UI.setModalCloseGuard($("dlgPlanBatchResult"), closePlanBatchResult);
+$("dlgRunSummaryX").addEventListener("click", closeRunSummary);
+$("btnRunSummaryClose").addEventListener("click", closeRunSummary);
+$("btnRunSummaryFailures").addEventListener("click", function(){
+  var planId = runSummaryPlanId;
+  closeRunSummary();
+  if(planId) openPlanDetail(planId).then(function(){ openPlanFailureDrawer(); });
+});
+UI.setModalCloseGuard($("dlgRunSummary"), closeRunSummary);
+$("dlgPlanFailuresX").addEventListener("click", closePlanFailureDrawer);
+$("btnPlanFailureClose").addEventListener("click", closePlanFailureDrawer);
+$("btnPlanFailureContinue").addEventListener("click", continuePlanUnexecuted);
+$("planFailureRequiredOnly").addEventListener("change", function(){
+  planFailureRequiredOnly = this.checked;
+  renderPlanFailures();
+});
+UI.setModalCloseGuard($("dlgPlanFailures"), closePlanFailureDrawer);
+$("dlgPlanFailures").addEventListener("click", function(e){
+  var b;
+  if((b = e.target.closest("[data-plan-failure-filter]"))){
+    planFailureFilter = b.dataset.planFailureFilter;
+    renderPlanFailures();
+    return;
+  }
+  if((b = e.target.closest("[data-plan-failure-run]"))){
+    openRunDetailDialog(b.dataset.planFailureRun, b.dataset.planFailureRunId, planCaseTitle(b.dataset.planFailureRun), planDetail && planDetail.plan.id);
+    return;
+  }
+  if((b = e.target.closest("[data-plan-failure-bug]"))){ openTaskById(b.dataset.planFailureBug); return; }
+  if((b = e.target.closest("[data-plan-failure-defect]"))){
+    defectPlanId = planDetail && planDetail.plan.id;
+    openDefectDialog(b.dataset.planFailureDefect, { id: b.dataset.planFailureRunId });
+    return;
+  }
+  if((b = e.target.closest("[data-plan-failure-to-failed]")) && planDetail){
+    var planId = planDetail.plan.id;
+    var caseId = b.dataset.planFailureToFailed;
+    closePlanFailureDrawer();
+    openRunDialog(caseId, {
+      status: "failed", planId: planId,
+      queue: (planDetail.cases || []).map(function(c){ return { id: c.caseId, done: !!c.result }; })
+    });
+  }
+});
+
 $("btnDoDefect").addEventListener("click", doDefect);
+$("runDefectSeverity").addEventListener("change", function(){ $("fRunDefectSeverity").classList.remove("invalid"); });
 $("defectSeverity").addEventListener("change", function(){ $("fDefectSeverity").classList.remove("invalid"); });
 $("defectCarry").addEventListener("change", syncDefectCarryDim);
 $("dlgCaseDefect").addEventListener("click", function(e){
@@ -13542,19 +14186,33 @@ $("runsList").addEventListener("click", function(e){
   if(del){
     var caseId = runsCaseId;
     var caseTitle = runsCaseTitle;
+    var detailRunId = runsDetailRunId;
+    var detailPlanId = runsDetailPlanId;
     UI.showConfirm({ title: "删除证据", msg: "证据附件删除后不可恢复，确定删除？", okText: "删除证据" }).then(function(ok){
       if(!ok) return;
       del.disabled = true;
       API.del("/api/attachments/" + encodeURIComponent(del.dataset.runAttDel)).then(function(){
         toast("证据已删除", "fs");
-        if(caseId) openRunsDialog(caseId, caseTitle);
+        if(caseId && detailRunId) openRunDetailDialog(caseId, detailRunId, caseTitle, detailPlanId);
+        else if(caseId) openRunsDialog(caseId, caseTitle);
         loadCases();
       }).catch(function(ex){ del.disabled = false; toast(ex.message || "删除失败", "bad"); });
     });
     return;
   }
   var bug = e.target.closest("[data-run-bug]");
-  if(bug){ openTaskById(bug.dataset.runBug); }
+  if(bug){ openTaskById(bug.dataset.runBug); return; }
+  var defect = e.target.closest("[data-run-defect]");
+  if(defect){
+    var run = (runsList || []).filter(function(r){ return r.id === defect.dataset.runDefect; })[0];
+    if(run && runsCaseId){
+      var caseId = runsCaseId;
+      defectPlanId = runsDetailPlanId;
+      closeRunsDialog();
+      openDefectDialog(caseId, run);
+    }
+    return;
+  }
 });
 $("runsList").addEventListener("change", function(e){
   var cmpSel = e.target.closest("[data-cmp-sel]");
@@ -13678,10 +14336,12 @@ if($("tcReport")){
     var hit = null;
     var runs = e.target.closest("[data-report-runs]");
     var bug = e.target.closest("[data-report-bug]");
-    var id = runs ? runs.dataset.reportRuns : (bug ? bug.dataset.reportBug : "");
+    var defect = e.target.closest("[data-report-defect]");
+    var id = runs ? runs.dataset.reportRuns : (bug ? bug.dataset.reportBug : (defect ? defect.dataset.reportDefect : ""));
     if(id){
       hit = reportCaseById(id);
     }
+    if(defect){ openDefectDialog(id); return; }
     if(runs){ openRunsDialog(id, hit ? hit.title : ""); return; }
     if(bug){
       if(hit && hit.latestBugTaskId) openTaskById(hit.latestBugTaskId);
@@ -13720,6 +14380,8 @@ if($("dlgRepDrill")){
       else toast("未找到关联缺陷，可能已被删除", "warn");
       return;
     }
+    var defect = e.target.closest("[data-report-defect]");
+    if(defect){ openDefectDialog(defect.dataset.reportDefect); return; }
     var covRow = e.target.closest("[data-cov-demand]");
     if(covRow){ openDemandDetailById(covRow.dataset.covDemand); return; }
   });
@@ -13750,6 +14412,7 @@ function openDemandCoverage(reqId, demandId){
   if(!reqId){ toast("该需求未关联项目，无法查看用例覆盖", "warn"); return; }
   caseReqId = reqId;
   caseScopeAll = false;
+  caseScopeValue = { all:false, sets:[], projects:[reqId] };
   caseAllProj = "";
   caseAllSet = "";
   covPendingExpand = demandId || null;
@@ -13766,6 +14429,7 @@ function openCaseInProject(reqId, id, tab){
   var wasAll = caseScopeAll;
   if(reqId) caseReqId = reqId;
   caseScopeAll = false;
+  caseScopeValue = { all:false, sets:[], projects:reqId ? [reqId] : (caseReqId ? [caseReqId] : []) };
   caseAllProj = "";
   caseAllSet = "";
   /* 从全部项目跳进某个项目：执行结果计数要按目标项目重取，别挂着上一个项目的数 */
@@ -13810,7 +14474,11 @@ function setTcProject(reqId){
   caseAllSet = "";
   caseReqId = reqId;
   caseScopeAll = false;
-  if(tcMode === "defects") defReqId = reqId;
+  caseScopeValue = { all:false, sets:[], projects:[reqId] };
+  if(tcMode === "defects"){
+    defReqId = reqId;
+    defScopeValue = { all:false, sets:[], projects:[reqId] };
+  }
   syncReqSel();
   syncModeUI();
   if(document.body.dataset.view === "testcases"){

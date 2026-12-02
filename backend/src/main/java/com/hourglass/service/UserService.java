@@ -171,6 +171,21 @@ public class UserService implements UserDetailsService {
         return u;
     }
 
+    /** 仅由有效定向邀请调用：邮箱由邀请绑定，平台角色固定为普通用户。 */
+    @Transactional
+    public AppUser registerFromInvite(String username, String rawPassword, String displayName, String email) {
+        String un = Texts.trimToNull(username);
+        if (un == null) {
+            throw AppException.badRequest("请填写登录名");
+        }
+        if (userMapper.selectByUsername(un) != null) {
+            throw new AppException(409, "登录名已存在：" + un);
+        }
+        String name = Texts.trimToNull(displayName);
+        return createAccount(un, rawPassword, name == null ? un : Texts.cut(name, 32),
+                "user", Texts.trimToNull(email), false);
+    }
+
     /** 修改自己的显示名（与管理员改名同规则；不触碰角色；同步更新任务负责人名） */
     @Transactional
     public AppUser updateProfile(String id, ProfileUpdateRequest req) {
@@ -180,7 +195,14 @@ public class UserService implements UserDetailsService {
         u.setRole(null); // 只改显示名和邮箱：SQL 条件跳过 role 写入
         u.setDisplayName(newName);
         u.setEmail(uniqueEmail(Texts.trimToNull(req.getEmail()), id));
-        userMapper.update(u);
+        try {
+            userMapper.update(u);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            if (String.valueOf(e.getMessage()).contains("uk_email")) {
+                throw AppException.badRequest("该邮箱已被其他账号使用：" + req.getEmail());
+            }
+            throw e;
+        }
         syncTaskOwnerName(id, oldName, newName);
         return userMapper.selectById(id);
     }
@@ -243,7 +265,14 @@ public class UserService implements UserDetailsService {
         u.setDisplayName(newName);
         // 邮箱是登录凭据之一，编辑与其他账号重复时直接拒绝，而不是静默落库造成登录歧义
         u.setEmail(uniqueEmail(Texts.trimToNull(req.getEmail()), id));
-        userMapper.update(u);
+        try {
+            userMapper.update(u);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            if (String.valueOf(e.getMessage()).contains("uk_email")) {
+                throw AppException.badRequest("该邮箱已被其他账号使用：" + req.getEmail());
+            }
+            throw e;
+        }
         if (roleChanged) {
             /* 登录态里缓存了平台角色，降权/升权都让旧会话重新登录，避免保留旧 ROLE_ADMIN */
             sessionEpochs.bump(id);
@@ -377,7 +406,15 @@ public class UserService implements UserDetailsService {
         u.setRole(role);
         u.setEmail(uniqueEmail(email, id));
         u.setLastWorkspaceId(WorkspaceService.personalId(id));
-        userMapper.insert(u);
+        try {
+            userMapper.insert(u);
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            /* 服务层查重与写入之间仍有并发窗口：唯一索引兜底后翻译成友好提示，个人空间由自愈逻辑回收 */
+            if (String.valueOf(e.getMessage()).contains("uk_email")) {
+                throw AppException.badRequest("该邮箱已被其他账号使用：" + email);
+            }
+            throw new AppException(409, "登录名已存在：" + username);
+        }
         return userMapper.selectById(id);
     }
 

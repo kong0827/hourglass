@@ -682,6 +682,8 @@
     "/api/admin/ai-settings": {
       enabled: true, provider: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat",
       hasKey: true, apiKeyMasked: "sk-****9f3c", keyBroken: false, allowPersonal: true,
+      connectTimeoutMs: 10000, readTimeoutMs: 90000, streamTimeoutMs: 200000,
+      defaultConnectTimeoutMs: 10000, defaultReadTimeoutMs: 90000, defaultStreamTimeoutMs: 200000,
       status: "已就绪：全员调用走团队额度", updatedBy: "平台管理员", updatedAt: ts(-2, 15, 30),
       presets: [
         { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", keyHint: "platform.deepseek.com 创建 API Key" },
@@ -1495,6 +1497,9 @@
       if (typeof ab.model === "string") adminAi.model = ab.model;
       if (typeof ab.enabled === "boolean") adminAi.enabled = ab.enabled;
       if (typeof ab.allowPersonal === "boolean") adminAi.allowPersonal = ab.allowPersonal;
+      if (ab.connectTimeoutMs != null) adminAi.connectTimeoutMs = ab.connectTimeoutMs;
+      if (ab.readTimeoutMs != null) adminAi.readTimeoutMs = ab.readTimeoutMs;
+      if (ab.streamTimeoutMs != null) adminAi.streamTimeoutMs = ab.streamTimeoutMs;
       if (ab.clearKey) { adminAi.hasKey = false; adminAi.apiKeyMasked = ""; }
       else if (ab.apiKey) { adminAi.hasKey = true; adminAi.apiKeyMasked = "sk-****" + String(ab.apiKey).slice(-4); }
       adminAi.keyBroken = false;

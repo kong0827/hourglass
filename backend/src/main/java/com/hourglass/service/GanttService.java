@@ -63,7 +63,16 @@ public class GanttService {
     private static final int WEEK_CAPACITY_MINUTES = 5 * 8 * 60;
     /** 公开分享链接有效期（天）；默认 30，可由 app.share.default-days 覆盖 */
     @Value("${app.share.default-days:" + AppLimits.SHARE_DEFAULT_DAYS + "}")
-    private int shareDays = AppLimits.SHARE_DEFAULT_DAYS;
+    private int shareDaysDefault = AppLimits.SHARE_DEFAULT_DAYS;
+    /** 平台设置里的分享默认天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
+
+    private int shareDays() {
+        return platformSettings == null
+                ? shareDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.SHARE_DEFAULT_DAYS);
+    }
 
     private final TaskQueryService taskService;
     private final TaskMapper taskMapper;
@@ -641,7 +650,7 @@ public class GanttService {
         share.setWorkspaceId(workspaceId);
         share.setToken(Ids.genToken());
         share.setCreatedAt(LocalDateTime.now());
-        share.setExpiresAt(LocalDateTime.now().plusDays(Math.max(1, Math.min(365, shareDays))));
+        share.setExpiresAt(LocalDateTime.now().plusDays(Math.max(1, Math.min(365, shareDays()))));
         shareMapper.upsert(share);
         return shareMapper.selectByWorkspace(workspaceId);
     }

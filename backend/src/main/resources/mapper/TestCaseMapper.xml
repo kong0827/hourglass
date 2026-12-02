@@ -147,6 +147,7 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
            c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,
@@ -302,6 +303,9 @@
       AND c.id NOT IN
       <foreach collection="q.excludeIds" item="eid" open="(" separator="," close=")">#{eid}</foreach>
     </if>
+    <if test="q.excludePlanId != null">
+      AND NOT EXISTS (SELECT 1 FROM test_plan_case epc WHERE epc.case_id = c.id AND epc.plan_id = #{q.excludePlanId})
+    </if>
   </sql>
 
   <sql id="pageJoins">
@@ -370,6 +374,7 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
            c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,
@@ -404,6 +409,7 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
            c.reviewed_by, c.reviewed_by_user_id, c.reviewed_at,

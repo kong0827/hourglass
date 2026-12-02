@@ -19,6 +19,14 @@ public class SharedAiSettingsView {
     /** 密钥解不开时为 true：提示管理员重填（换过部署密钥会出现） */
     private boolean keyBroken;
     private boolean allowPersonal;
+    /** 当前生效的三项超时（毫秒）；未单独配置时等于环境变量默认值 */
+    private int connectTimeoutMs;
+    private int readTimeoutMs;
+    private int streamTimeoutMs;
+    /** 环境变量默认值（毫秒），界面用来提示「当前值是否被单独调整过」 */
+    private int defaultConnectTimeoutMs;
+    private int defaultReadTimeoutMs;
+    private int defaultStreamTimeoutMs;
     /** 一句话说明当前状态 */
     private String status;
     private String updatedBy;

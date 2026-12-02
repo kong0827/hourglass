@@ -34,7 +34,10 @@ public class RequirementDocTrashService {
     private static final Logger log = LoggerFactory.getLogger(RequirementDocTrashService.class);
     /** 回收站保留天数；与工作项回收站共用 app.trash.retain-days */
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
-    private int keepDays = AppLimits.TRASH_RETAIN_DAYS;
+    private int keepDaysDefault = AppLimits.TRASH_RETAIN_DAYS;
+    /** 平台设置里的保留天数优先；脱离 Spring 的单测未注入时退回字段默认值 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformSettings platformSettings;
     private static final int PURGE_BATCH_SIZE = 100;
 
     private final RequirementDocMapper docMapper;
@@ -184,12 +187,20 @@ public class RequirementDocTrashService {
     @Scheduled(cron = "0 45 4 * * *")
     public void scheduledPurge() {
         try {
-            int count = purgeExpired(LocalDateTime.now().minusDays(keepDays));
+            int days = keepDays();
+            int count = purgeExpired(LocalDateTime.now().minusDays(days));
             if (count > 0) {
-                log.info("文档回收站自动清理 {} 篇（删除已超过 {} 天）", count, keepDays);
+                log.info("文档回收站自动清理 {} 篇（删除已超过 {} 天）", count, days);
             }
         } catch (Exception e) {
             log.warn("文档回收站自动清理失败", e);
         }
+    }
+
+    /** 回收站保留天数：平台设置优先，未注入时用字段默认值 */
+    private int keepDays() {
+        return platformSettings == null
+                ? keepDaysDefault
+                : platformSettings.getInt(PlatformSettingKey.TRASH_RETAIN_DAYS);
     }
 }

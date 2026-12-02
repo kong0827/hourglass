@@ -1,8 +1,10 @@
 package com.hourglass.common;
 
 import com.hourglass.dto.AiConfig;
+import com.hourglass.service.AiRuntimeSettings;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.http.client.HttpClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpEntity;
@@ -12,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.ClientHttpRequest;
 import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -31,6 +34,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
@@ -58,33 +62,61 @@ public class AiClient {
     /**
      * 总预算默认 150 秒（含可能的 JSON 模式降级重试）：
      * 首轮已经用掉读超时的 2/3 时不再重试，避免两轮读超时顶到上游网关边界。
-     * 读超时与总预算可由 app.ai.read-timeout-ms 调整；调大时须同步调大
-     * app.ai.stream-timeout-ms 与 nginx 对 /api/ai/ 的 read timeout。
+     * 读超时由「设置 → 团队 AI」或 app.ai.read-timeout-ms 决定；调大时须同步调大
+     * 流式回答超时与 nginx 对 /api/ai/ 的 read timeout。
      */
-    @Value("${app.ai.read-timeout-ms:90000}")
-    private long aiReadTimeoutMs = 90000;
-
     private final ObjectMapper om = new ObjectMapper();
     private final RestTemplate rt;
+    private final AiRuntimeSettings runtime;
+    /** 出站连接池由 aiRestTemplate 提供，这里复用它按不同超时组合派生请求工厂 */
+    private final HttpClient httpClient;
+    private final Map<String, RestTemplate> timedTemplates = new ConcurrentHashMap<String, RestTemplate>();
     @Value("${app.ai.allow-private-network:false}")
     private boolean allowPrivateNetwork;
 
-    public AiClient(@Qualifier("aiRestTemplate") RestTemplate rt) {
+    public AiClient(@Qualifier("aiRestTemplate") RestTemplate rt, AiRuntimeSettings runtime) {
         this.rt = rt;
+        this.runtime = runtime;
+        this.httpClient = rt.getRequestFactory() instanceof HttpComponentsClientHttpRequestFactory
+                ? ((HttpComponentsClientHttpRequestFactory) rt.getRequestFactory()).getHttpClient()
+                : null;
+    }
+
+    /** 按「当前生效的连接/读超时」取 RestTemplate；同一组合复用，保存配置后自动换到新组合 */
+    private RestTemplate http() {
+        if (httpClient == null) {
+            return rt;
+        }
+        int connect = runtime.connectTimeoutMs();
+        int read = runtime.readTimeoutMs();
+        String key = connect + ":" + read;
+        RestTemplate cached = timedTemplates.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (timedTemplates.size() > 8) {
+            timedTemplates.clear();
+        }
+        HttpComponentsClientHttpRequestFactory f = new HttpComponentsClientHttpRequestFactory(httpClient);
+        f.setConnectTimeout(connect);
+        f.setReadTimeout(read);
+        RestTemplate created = new RestTemplate(f);
+        RestTemplate prev = timedTemplates.putIfAbsent(key, created);
+        return prev == null ? created : prev;
     }
 
     /** 总预算：默认 150 秒；读超时调大时同步增加，保留 60 秒给重试与序列化 */
     private long totalBudgetMs() {
-        return Math.max(150000L, aiReadTimeoutMs + 60000L);
+        return Math.max(150000L, runtime.readTimeoutMs() + 60000L);
     }
 
     /** 首轮用掉读超时的 2/3 后不再重试，避免两轮读超时顶到上游网关边界 */
     private long retryDeadlineMs() {
-        return Math.max(60000L, aiReadTimeoutMs * 2L / 3L);
+        return Math.max(60000L, runtime.readTimeoutMs() * 2L / 3L);
     }
 
     private String timeoutMessage() {
-        long seconds = Math.max(1L, Math.round(aiReadTimeoutMs / 1000.0));
+        long seconds = Math.max(1L, Math.round(runtime.readTimeoutMs() / 1000.0));
         return "AI 服务响应超时（已等待 " + seconds + " 秒）";
     }
 
@@ -207,7 +239,7 @@ public class AiClient {
         fmt.put("type", "json_object");
         body.put("response_format", fmt);
 
-        return rt.execute(url, HttpMethod.POST, new org.springframework.web.client.RequestCallback() {
+        return http().execute(url, HttpMethod.POST, new org.springframework.web.client.RequestCallback() {
             @Override
             public void doWithRequest(ClientHttpRequest request) throws IOException {
                 request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
@@ -397,7 +429,7 @@ public class AiClient {
             body.put("response_format", fmt);
         }
 
-        ResponseEntity<String> resp = rt.exchange(url, HttpMethod.POST,
+        ResponseEntity<String> resp = http().exchange(url, HttpMethod.POST,
                 new HttpEntity<Object>(body, h), String.class);
 
         String raw = resp.getBody();

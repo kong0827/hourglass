@@ -8,12 +8,14 @@ import { APP_LIMITS, sizeLabel, selectShareDays } from "../core/app-limits.js";
 import { openAttPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { attachEmojiButton } from "../core/emoji-kit.js";
+import { loadSunEditor, createSunEditor, bindEditorEvents, imageUploadResult } from "../core/sun-editor.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
 import { isMobile } from "../core/layout.js";
 import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns } from "../core/task-drawer.js";
 import { recordRecentVisit } from "../core/recent-visits.js";
+import { mountSingleScope } from "../core/project-scope-selector.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
@@ -244,36 +246,6 @@ function mdModePref(){
     return v === "edit" || v === "preview" ? v : "split";
   }catch(e){ return "split"; }
 }
-var sunEditorPromise = null;
-function loadSunEditor(){
-  if(window.SUNEDITOR && window.SUNEDITOR_LANG && window.SUNEDITOR_LANG.zh_cn) return Promise.resolve();
-  if(sunEditorPromise) return sunEditorPromise;
-  function loadLang(){
-    return new Promise(function(resolve, reject){
-      var l = document.createElement("script");
-      l.src = "vendor/suneditor/lang/zh_cn.js";
-      l.onload = function(){ resolve(); };
-      l.onerror = function(){ reject(new Error("富文本编辑器中文语言包加载失败，请检查网络后重试")); };
-      document.head.appendChild(l);
-    });
-  }
-  sunEditorPromise = new Promise(function(resolve, reject){
-    if(window.SUNEDITOR) return resolve();
-    var css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = "vendor/suneditor/suneditor.min.css";
-    document.head.appendChild(css);
-    var s = document.createElement("script");
-    s.src = "vendor/suneditor/suneditor.min.js";
-    s.onload = function(){ resolve(); };
-    s.onerror = function(){ reject(new Error("富文本编辑器加载失败，请检查网络后重试")); };
-    document.head.appendChild(s);
-  }).then(loadLang).catch(function(e){
-    sunEditorPromise = null;
-    throw e;
-  });
-  return sunEditorPromise;
-}
 var editorPromise = null;
 function ensureEditor(){
   if(reqEditor) return Promise.resolve(reqEditor);
@@ -285,7 +257,7 @@ function ensureEditor(){
       editorPromise = null;
       return null;
     }
-    reqEditor = SUNEDITOR.create("reqDocCanvas", {
+    reqEditor = createSunEditor("reqDocCanvas", {
       lang: window.SUNEDITOR_LANG.zh_cn,
       buttonList: [
         ["undo", "redo"],
@@ -309,32 +281,32 @@ function ensureEditor(){
       showPathLabel: false,
       imageUploadSizeLimit: 3 * 1024 * 1024
     });
-    /* 上传钩子挂在实例上（写进 options 不生效）：正文图上传成附件再插 URL，
-       替换 SunEditor 默认的 base64 直存，避免图片把正文 HTML 撑爆 */
-    reqEditor.onImageUploadBefore = uploadReqDocImage;
-    reqEditor.onImageUpload = function(targetImg){
-      var page = $("reqDocEditPage");
-      if(fitInsertedImage(targetImg, page ? page.querySelector(".sun-editor-editable") : null)) notifyResizeHint();
-    };
-    reqEditor.onChange = function(){
-      if(reqDocSuppressChange) return;
-      /* 程序化回填可能晚于抑制窗口触发 onChange：与基线一致就不算用户修改。
-         已脏后不再比：大正文（内嵌图片）每次按键都全量序列化会明显卡顿 */
-      if(!reqDocDirty && reqEditorBaseline != null && reqEditor.getContents(true) === reqEditorBaseline) return;
-      markReqDocDirty();
-      scheduleDraftSave();
-      scheduleTocRebuild();
-    };
-    /* 粘贴纯文本：把网页 / 微信粘贴进来的富文本换成转义后的纯文本；截图走剪贴板文件，不受影响 */
-    reqEditor.onPaste = function(e){
-      if(!reqDocPastePlainPref()) return;
-      var cd = e.clipboardData;
-      if(!cd) return;
-      if(cd.files && cd.files.length) return;
-      var text = cd.getData("text/plain");
-      if(!text) return;
-      return esc(text).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
-    };
+    bindEditorEvents(reqEditor, {
+      onImageUploadBefore: uploadReqDocImage,
+      onImageUpload: function(targetImg){
+        var page = $("reqDocEditPage");
+        if(fitInsertedImage(targetImg, page ? page.querySelector(".sun-editor-editable") : null)) notifyResizeHint();
+      },
+      onChange: function(){
+        if(reqDocSuppressChange) return;
+        /* 程序化回填可能晚于抑制窗口触发 onChange：与基线一致就不算用户修改。
+           已脏后不再比：大正文（内嵌图片）每次按键都全量序列化会明显卡顿 */
+        if(!reqDocDirty && reqEditorBaseline != null && reqEditor.getContents(true) === reqEditorBaseline) return;
+        markReqDocDirty();
+        scheduleDraftSave();
+        scheduleTocRebuild();
+      },
+      /* 粘贴纯文本：把网页 / 微信粘贴进来的富文本换成转义后的纯文本；截图走剪贴板文件，不受影响 */
+      onPaste: function(e){
+        if(!reqDocPastePlainPref()) return;
+        var cd = e.clipboardData;
+        if(!cd) return;
+        if(cd.files && cd.files.length) return;
+        var text = cd.getData("text/plain");
+        if(!text) return;
+        return esc(text).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
+      }
+    });
     rdaBindEditorSelection();
     attachEmojiButton($("reqDocCanvas"), reqEditor);
     return reqEditor;
@@ -357,12 +329,12 @@ function reqDocHtmlStripImg(html){
 }
 /* 正文图片上传：POST /api/req-docs/{id}/content-images，返回编辑器友好的 URL。
    先降采样再校验体积，与工作项描述同一套口径。 */
-function uploadReqDocImage(files, info, core, uploadHandler){
+function uploadReqDocImage(info, handler, $){
   if(!editingDocId){ toast("请先保存文档，再上传图片", "warn"); return false; }
   if(reqDocReadOnly){ toast("你对该文档没有编辑权限", "warn"); return false; }
-  var f = files[0];
+  var f = info.files && info.files[0];
   if(!f) return false;
-  shrinkImageFile(f).then(function(shrunk){
+  return shrinkImageFile(f).then(function(shrunk){
     f = shrunk;
     if(f.size > 3 * 1024 * 1024){ toast("图片超过 3MB，未上传", "warn"); return; }
     var fd = new FormData();
@@ -379,7 +351,7 @@ function uploadReqDocImage(files, info, core, uploadHandler){
       return res.json().catch(function(){ return null; });
     }).then(function(json){
       if(json && json.code === 0 && json.data && json.data.url){
-        uploadHandler({ result: [{ url: API.url(json.data.url), name: json.data.filename || f.name, size: f.size }] });
+        imageUploadResult($, info, { result: [{ url: API.url(json.data.url), name: json.data.filename || f.name, size: f.size }] });
       }else{
         toast((json && json.message) || "图片上传失败", "bad");
       }
@@ -5122,7 +5094,12 @@ function fillNewReqDocProjectOptions(selected){
   var proj = $("newReqDocProject");
   if(!proj) return;
   var prev = proj.value;
-  var writable = rt.reqList.filter(function(r){ return canEditReq(r.id); });
+  function writableProjects(){
+    return rt.reqList.filter(function(r){ return !r.archivedAt && canEditReq(r.id); }).map(function(r){
+      return Object.assign({}, r, { access:"write" });
+    });
+  }
+  var writable = writableProjects();
   var opts = "";
   if(!roleReadOnly()) opts += '<option value="">空间级（不挂项目）</option>';
   opts += projectOptionsHTML(writable);
@@ -5131,6 +5108,23 @@ function fillNewReqDocProjectOptions(selected){
   var cur = selected === undefined ? prev : selected;
   proj.value = cur || "";
   if(proj.value !== (cur || "")) proj.value = proj.options.length ? proj.options[0].value : "";
+  if(!proj.__scopeSelector){
+    proj.__scopeSelector = mountSingleScope(proj, {
+      mode:"owner", allowNone:true, title:"文档归属",
+      projects:writableProjects,
+      isProjectDisabled:function(r){ return !!r.archivedAt || !canEditReq(r.id); }
+    });
+  }
+  if(proj.__scopeSelector) syncNewReqDocProjectScopeLabel();
+}
+function syncNewReqDocProjectScopeLabel(){
+  var proj = $("newReqDocProject");
+  if(!proj || !proj.__scopeSelector) return;
+  proj.__scopeSelector.sync();
+  /* 原生 option 保留空间级文案与分类锁定的历史项目名 */
+  var opt = proj.options[proj.selectedIndex];
+  var text = opt && proj.__scopeSelector.trigger.querySelector(".scope-trigger-value");
+  if(text) text.textContent = opt.text;
 }
 /* 选中分类后项目由分类带出并禁用；未选分类时项目可选（关联非必选） */
 function syncNewReqDocProjFromCat(){
@@ -5149,6 +5143,9 @@ function syncNewReqDocProjFromCat(){
     proj.disabled = false;
     fillNewReqDocProjectOptions();
   }
+  syncNewReqDocProjectScopeLabel();
+  /* disabled 属性观察器随后也会 sync，等它完成再恢复原生 option 文案 */
+  Promise.resolve().then(syncNewReqDocProjectScopeLabel);
   syncNewReqDocPath();
 }
 function fillNewReqDocParents(selected){
@@ -9788,9 +9785,9 @@ function populateReqDocSelect(keep){
   if($("reqDocEditPage")) $("reqDocEditPage").addEventListener("wheel", docWheelHandler, { passive: false });
   applyDocZoom();
 
-  /* 阅读正文图片点击放大：站内附件图直接开灯箱；套了链接的图不拦，交给链接本身 */
+  /* 阅读正文与历史版本图片点击放大：站内附件图直接开灯箱；套了链接的图不拦，交给链接本身 */
   document.addEventListener("click", function(e){
-    var img = e.target.closest("#reqDocReaderBody img");
+    var img = e.target.closest("#reqDocReaderBody img, #reqDocHistoryReadBody img");
     if(!img || img.closest("a")) return;
     var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
     if(!m) return;

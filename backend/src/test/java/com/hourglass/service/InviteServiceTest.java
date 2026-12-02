@@ -2,6 +2,8 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.dto.InviteCreateRequest;
+import com.hourglass.dto.InviteRegisterRequest;
+import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Invite;
 import com.hourglass.entity.InviteProjectGrant;
 import com.hourglass.entity.ProjectMember;
@@ -54,11 +56,12 @@ class InviteServiceTest {
     private final WorkspaceMapper workspaceMapper = mock(WorkspaceMapper.class);
     private final WorkspaceMemberMapper memberMapper = mock(WorkspaceMemberMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
+    private final UserService userService = mock(UserService.class);
     private final WorkspaceService workspaceService = mock(WorkspaceService.class);
     private final ActivityService activityService = mock(ActivityService.class);
     private final AuditService auditService = mock(AuditService.class);
     private final InviteService service = new InviteService(inviteMapper, grantMapper, projectMemberMapper,
-            requirementMapper, workspaceMapper, memberMapper, userMapper, workspaceService,
+            requirementMapper, workspaceMapper, memberMapper, userMapper, userService, workspaceService,
             activityService, auditService);
 
     @BeforeEach
@@ -71,28 +74,33 @@ class InviteServiceTest {
         when(workspaceMapper.selectById(WS)).thenReturn(ws);
         when(requirementMapper.selectById("P1")).thenReturn(project("P1"));
         when(requirementMapper.selectById("P2")).thenReturn(project("P2"));
+        when(requirementMapper.selectById("P3")).thenReturn(project("P3"));
+        when(userMapper.selectById("U2")).thenReturn(user("U2", "member@example.com"));
     }
 
     @Test
-    void createStoresOnlyReadableOrWritableGrants() {
+    void createStoresReadableWritableOrTestableGrants() {
         InviteCreateRequest request = new InviteCreateRequest();
         request.setGrants(Arrays.asList(
                 grant("P1", "write"),
                 grant("P2", " read "),
+                grant("P3", "test"),
                 grant("P1", "read"),
-                grant("P3", "none"),
-                grant("P4", "default")));
+                grant("P4", "none"),
+                grant("P5", "default")));
 
         Map<String, Object> res = service.create("U1", WS, request);
 
-        assertEquals(2, res.get("grantCount"));
+        assertEquals(3, res.get("grantCount"));
         ArgumentCaptor<InviteProjectGrant> saved = ArgumentCaptor.forClass(InviteProjectGrant.class);
-        verify(grantMapper, times(2)).insert(saved.capture());
+        verify(grantMapper, times(3)).insert(saved.capture());
         List<InviteProjectGrant> grants = saved.getAllValues();
         assertEquals("P1", grants.get(0).getProjectId());
         assertEquals(ProjectAccessService.ACCESS_WRITE, grants.get(0).getAccess());
         assertEquals("P2", grants.get(1).getProjectId());
         assertEquals(ProjectAccessService.ACCESS_READ, grants.get(1).getAccess());
+        assertEquals("P3", grants.get(2).getProjectId());
+        assertEquals(ProjectAccessService.ACCESS_TEST, grants.get(2).getAccess());
     }
 
     @Test
@@ -141,18 +149,19 @@ class InviteServiceTest {
         when(memberMapper.selectMember(WS, "U2")).thenReturn(null);
         when(grantMapper.selectByInvite(CODE)).thenReturn(Arrays.asList(
                 inviteGrant("P1", "write"), inviteGrant("P2", "read"),
-                inviteGrant("P9", "read")));
+                inviteGrant("P3", "test"), inviteGrant("P9", "read")));
 
         Map<String, Object> res = service.join(CODE.toLowerCase(), "U2");
 
         assertFalse((Boolean) res.get("already"));
-        assertEquals(2, res.get("grantCount"), "已删除或跨空间的项目授权应跳过");
+        assertEquals(3, res.get("grantCount"), "已删除或跨空间的项目授权应跳过");
         verify(workspaceService).joinByInvite(WS, "U2");
         ArgumentCaptor<ProjectMember> upserted = ArgumentCaptor.forClass(ProjectMember.class);
-        verify(projectMemberMapper, times(2)).upsert(upserted.capture());
+        verify(projectMemberMapper, times(3)).upsert(upserted.capture());
         assertEquals(WS, upserted.getAllValues().get(0).getWorkspaceId());
         assertEquals("U2", upserted.getAllValues().get(0).getUserId());
         assertEquals(ProjectAccessService.ACCESS_WRITE, upserted.getAllValues().get(0).getAccess());
+        assertEquals(ProjectAccessService.ACCESS_TEST, upserted.getAllValues().get(2).getAccess());
         verify(inviteMapper).incrUsedCount(CODE);
     }
 
@@ -243,11 +252,13 @@ class InviteServiceTest {
     void infoCountsGrantsAndOnlyExposesWorkspaceIdToMembers() {
         when(inviteMapper.selectById(CODE)).thenReturn(invite(CODE));
         when(grantMapper.selectByInvite(CODE)).thenReturn(Arrays.asList(
-                inviteGrant("P1", "write"), inviteGrant("P2", "read"), inviteGrant("P3", "write")));
+                inviteGrant("P1", "write"), inviteGrant("P2", "read"),
+                inviteGrant("P3", "test"), inviteGrant("P4", "write")));
         when(memberMapper.selectMember(WS, "U2")).thenReturn(new com.hourglass.entity.WorkspaceMember());
 
         Map<String, Object> anon = service.info(CODE, null);
         assertEquals(2, anon.get("writeGrantCount"));
+        assertEquals(1, anon.get("testGrantCount"));
         assertEquals(1, anon.get("readGrantCount"));
         assertFalse((Boolean) anon.get("alreadyMember"));
         assertFalse(anon.containsKey("workspaceId"), "匿名访问不暴露空间 ID");
@@ -259,6 +270,130 @@ class InviteServiceTest {
         Map<String, Object> outsider = service.info(CODE, "U3");
         assertFalse((Boolean) outsider.get("alreadyMember"));
         assertFalse(outsider.containsKey("workspaceId"));
+    }
+
+    @Test
+    void createTargetedInviteBindsExistingAccountByEmail() {
+        AppUser target = user("U9", "new.member@example.com");
+        when(userMapper.selectByEmail("new.member@example.com")).thenReturn(target);
+        InviteCreateRequest request = new InviteCreateRequest();
+        request.setTargetEmail(" new.member@example.com ");
+
+        Map<String, Object> res = service.create("U1", WS, request);
+
+        assertEquals(true, res.get("targeted"));
+        assertEquals("U9", res.get("targetUserId"));
+        ArgumentCaptor<Invite> saved = ArgumentCaptor.forClass(Invite.class);
+        verify(inviteMapper).insert(saved.capture());
+        assertEquals("new.member@example.com", saved.getValue().getTargetEmail());
+        assertEquals("U9", saved.getValue().getTargetUserId());
+    }
+
+    @Test
+    void targetedJoinRejectsDifferentAccount() {
+        Invite inv = targetedInvite(CODE, "U9", "new.member@example.com");
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(inv);
+
+        assertEquals(403, assertThrows(AppException.class,
+                () -> service.join(CODE, "U2")).getCode());
+        verify(workspaceService, never()).joinByInvite(anyString(), anyString());
+    }
+
+    @Test
+    void targetedJoinMarksInviteAcceptedInsteadOfMultiUseCounterOnly() {
+        Invite inv = targetedInvite(CODE, "U2", "member@example.com");
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(inv);
+        when(inviteMapper.acceptTargeted(CODE, "U2")).thenReturn(1);
+        when(grantMapper.selectByInvite(CODE)).thenReturn(Collections.<InviteProjectGrant>emptyList());
+
+        Map<String, Object> res = service.join(CODE, "U2");
+
+        assertFalse((Boolean) res.get("already"));
+        verify(inviteMapper).acceptTargeted(CODE, "U2");
+        verify(inviteMapper, never()).incrUsedCount(anyString());
+    }
+
+    @Test
+    void registerFromTargetedInviteCreatesAccountAndJoinsAtomically() {
+        Invite inv = targetedInvite(CODE, null, "new.member@example.com");
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(inv);
+        when(userMapper.selectByEmail("new.member@example.com")).thenReturn(null);
+        when(userService.registerFromInvite("newbie", "secret123", "新同事", "new.member@example.com"))
+                .thenReturn(user("U9", "new.member@example.com"));
+        when(userMapper.selectById("U9")).thenReturn(user("U9", "new.member@example.com"));
+        when(inviteMapper.acceptTargeted(CODE, "U9")).thenReturn(1);
+        when(grantMapper.selectByInvite(CODE)).thenReturn(Collections.singletonList(inviteGrant("P1", "read")));
+        when(requirementMapper.selectById("P1")).thenReturn(project("P1"));
+        InviteRegisterRequest request = new InviteRegisterRequest();
+        request.setUsername("newbie");
+        request.setPassword("secret123");
+        request.setDisplayName("新同事");
+
+        Map<String, Object> res = service.register(CODE, request);
+
+        assertEquals(WS, res.get("workspaceId"));
+        assertEquals(1, res.get("grantCount"));
+        verify(userService).registerFromInvite("newbie", "secret123", "新同事", "new.member@example.com");
+        verify(workspaceService).joinByInvite(WS, "U9");
+        verify(projectMemberMapper).upsert(any(ProjectMember.class));
+        verify(inviteMapper).acceptTargeted(CODE, "U9");
+        verify(auditService).record(eq(WS), eq("U9"), eq("新同事"), eq("invite_register"),
+                eq("invite"), anyString(), isNull(), eq(true), anyString(), isNull());
+    }
+
+    @Test
+    void generalInviteCannotSelfRegister() {
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(invite(CODE));
+
+        InviteRegisterRequest request = new InviteRegisterRequest();
+        request.setUsername("newbie");
+        request.setPassword("secret123");
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.register(CODE, request)).getCode());
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void acceptedTargetedInviteCannotBeUsedAgain() {
+        Invite inv = targetedInvite(CODE, "U2", "member@example.com");
+        inv.setAcceptedAt(LocalDateTime.now());
+        when(inviteMapper.selectByIdForUpdate(CODE)).thenReturn(inv);
+
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.join(CODE, "U2")).getCode());
+        verify(workspaceService, never()).joinByInvite(anyString(), anyString());
+    }
+
+    @Test
+    void infoMasksTargetEmailAndAllowsSelfRegistrationOnlyWithoutAccount() {
+        Invite inv = targetedInvite(CODE, null, "new.member@example.com");
+        when(inviteMapper.selectById(CODE)).thenReturn(inv);
+        when(userMapper.selectByEmail("new.member@example.com")).thenReturn(null);
+
+        Map<String, Object> info = service.info(CODE, null);
+
+        assertEquals(true, info.get("targeted"));
+        assertEquals("n***@example.com", info.get("targetEmailMasked"));
+        assertEquals(true, info.get("canSelfRegister"));
+        assertFalse(info.containsKey("targetEmail"), "公开信息不暴露完整受邀邮箱");
+    }
+
+    private AppUser user(String id, String email) {
+        AppUser u = new AppUser();
+        u.setId(id);
+        u.setUsername(id.equals("U2") ? "member" : "newbie");
+        u.setDisplayName(id.equals("U2") ? "成员" : "新同事");
+        u.setEmail(email);
+        u.setRole("user");
+        u.setDisabled(false);
+        return u;
+    }
+
+    private Invite targetedInvite(String code, String targetUserId, String targetEmail) {
+        Invite inv = invite(code);
+        inv.setTargetEmail(targetEmail);
+        inv.setTargetUserId(targetUserId);
+        return inv;
     }
 
     private Requirement project(String id) {

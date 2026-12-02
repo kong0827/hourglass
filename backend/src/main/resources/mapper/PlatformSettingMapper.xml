@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.PlatformSettingMapper">
+
+  <select id="selectAll" resultType="PlatformSetting">
+    SELECT setting_key, setting_value, updated_by, updated_at
+    FROM platform_setting
+  </select>
+
+  <insert id="upsert">
+    INSERT INTO platform_setting (setting_key, setting_value, updated_by, updated_at)
+    VALUES (#{settingKey}, #{settingValue}, #{updatedBy}, NOW())
+    ON DUPLICATE KEY UPDATE
+      setting_value = VALUES(setting_value),
+      updated_by = VALUES(updated_by),
+      updated_at = VALUES(updated_at)
+  </insert>
+
+  <delete id="deleteByKey">
+    DELETE FROM platform_setting WHERE setting_key = #{settingKey}
+  </delete>
+</mapper>

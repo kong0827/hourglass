@@ -6,18 +6,17 @@ import com.hourglass.common.AiCrypto;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
+import com.hourglass.config.OutboundTemplates;
 import com.hourglass.entity.WeComCorp;
 import com.hourglass.entity.WeComGroupRobot;
 import com.hourglass.entity.WeComUserBind;
 import com.hourglass.mapper.WeComCorpMapper;
 import com.hourglass.mapper.WeComGroupRobotMapper;
 import com.hourglass.mapper.WeComUserBindMapper;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -49,7 +48,7 @@ public class WeComGroupRobotService {
     private final WeComUserBindMapper bindMapper;
     private final AiCrypto crypto;
     private final WeComProperties props;
-    private final RestTemplate rest;
+    private final OutboundTemplates templates;
     private final ObjectMapper json;
 
     public WeComGroupRobotService(WeComGroupRobotMapper mapper,
@@ -58,7 +57,7 @@ public class WeComGroupRobotService {
                                   WeComUserBindMapper bindMapper,
                                   AiCrypto crypto,
                                   WeComProperties props,
-                                  @Qualifier("webhookRestTemplate") RestTemplate rest,
+                                  OutboundTemplates templates,
                                   ObjectMapper json) {
         this.mapper = mapper;
         this.corpMapper = corpMapper;
@@ -66,7 +65,7 @@ public class WeComGroupRobotService {
         this.bindMapper = bindMapper;
         this.crypto = crypto;
         this.props = props;
-        this.rest = rest;
+        this.templates = templates;
         this.json = json;
     }
 
@@ -219,7 +218,7 @@ public class WeComGroupRobotService {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         try {
-            String resp = rest.postForObject(url, new HttpEntity<Map<String, Object>>(payload, headers), String.class);
+            String resp = templates.webhook().postForObject(url, new HttpEntity<Map<String, Object>>(payload, headers), String.class);
             JsonNode node = Texts.trimToNull(resp) == null ? null : json.readTree(resp);
             if (node == null || !node.has("errcode") || node.path("errcode").asInt(-1) != 0) {
                 String detail = node == null ? "空响应" : shortErrmsg(node.path("errmsg").asText(""));

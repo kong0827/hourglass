@@ -50,7 +50,9 @@
       <div class="ir"><span class="k">邀请人</span><span class="v" id="ivBy">—</span></div>
       <div class="ir"><span class="k">有效期</span><span class="v" id="ivExp">—</span></div>
       <div class="ir"><span class="k">项目权限</span><span class="v" id="ivGrant">—</span></div>
+      <div class="ir" id="irTarget" hidden><span class="k">受邀邮箱</span><span class="v" id="ivTarget">—</span></div>
     </div>
+    <p class="join-note" id="targetNote" hidden style="margin-bottom:12px"></p>
 
     <form id="fJoin" class="join-actions" hidden>
       <button class="btn primary lg" type="submit" id="btnJoin">一键加入</button>
@@ -58,9 +60,44 @@
     </form>
 
     <div id="needLogin" class="join-actions" hidden>
-      <p class="join-note">此邀请需要已有账号：请先登录，登录后会回到本页完成加入。</p>
+      <p class="join-note" id="needLoginNote">请先登录，登录后会回到本页完成加入。</p>
       <a class="btn primary lg" id="toLogin" href="login.html">登录后加入</a>
-      <p class="join-note">没有账号？请先联系管理员新建账号</p>
+      <p class="join-note" id="noAccountNote">没有账号？请先联系管理员新建账号</p>
+    </div>
+
+    <form id="fRegister" class="join-actions" hidden novalidate>
+      <div class="auth-err" id="registerErr" hidden>
+        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="M10 6.2v4.2"/><path d="M10 13.6h.01"/></svg>
+        <span id="registerErrMsg"></span>
+      </div>
+      <div class="stack" style="gap:14px;text-align:left">
+        <div class="field">
+          <label for="regName">显示名</label>
+          <input id="regName" type="text" maxlength="32" autocomplete="name" placeholder="同事在空间内看到的名字" />
+        </div>
+        <div class="field" id="fRegUsername">
+          <label for="regUsername">登录名 <span class="req">*</span></label>
+          <input id="regUsername" name="username" type="text" minlength="2" maxlength="32" pattern="[A-Za-z0-9_.\-]{2,32}" autocomplete="username" placeholder="字母、数字、_ . -" required />
+          <span class="err">登录名只允许字母、数字、_ . -，长度 2-32</span>
+        </div>
+        <div class="field" id="fRegPassword">
+          <label for="regPassword">密码 <span class="req">*</span></label>
+          <input id="regPassword" name="password" type="password" minlength="6" maxlength="64" autocomplete="new-password" placeholder="至少 6 位" required />
+          <span class="err">密码长度 6-64 位</span>
+        </div>
+      </div>
+      <button class="btn primary lg" type="submit" id="btnRegister">注册并加入空间</button>
+      <p class="join-note">账号邮箱将使用受邀邮箱，注册成功并加入后自动登录。</p>
+      <a class="btn lg" id="regToLogin" href="login.html">我已有账号，去登录</a>
+    </form>
+
+    <div id="targetMismatch" class="join-actions" hidden>
+      <p class="join-note" id="targetMismatchNote"></p>
+      <a class="btn primary lg" id="toSwitchLogin" href="login.html">切换账号</a>
+    </div>
+    <div id="inviteClosed" class="join-actions" hidden>
+      <p class="join-note" id="inviteClosedNote">该邀请已被使用，不能重复加入。</p>
+      <a class="btn primary lg" id="closedToLogin" href="login.html">登录已有账号</a>
     </div>
   </div>
 
@@ -83,11 +120,20 @@ import { API } from "./js/core/api.js";
   var ivBy = document.getElementById("ivBy");
   var ivExp = document.getElementById("ivExp");
   var ivGrant = document.getElementById("ivGrant");
+  var irTarget = document.getElementById("irTarget");
+  var ivTarget = document.getElementById("ivTarget");
+  var targetNote = document.getElementById("targetNote");
   var fJoin = document.getElementById("fJoin");
   var needLogin = document.getElementById("needLogin");
   var joinAsNote = document.getElementById("joinAsNote");
   var btnJoin = document.getElementById("btnJoin");
   var toLogin = document.getElementById("toLogin");
+  var fRegister = document.getElementById("fRegister");
+  var btnRegister = document.getElementById("btnRegister");
+  var registerErr = document.getElementById("registerErr");
+  var registerErrMsg = document.getElementById("registerErrMsg");
+  var targetMismatch = document.getElementById("targetMismatch");
+  var inviteClosed = document.getElementById("inviteClosed");
 
   function esc(s) {
     return String(s == null ? "" : s)
@@ -117,10 +163,11 @@ import { API } from "./js/core/api.js";
       .catch(function () { return null; });
   }
   /* 预分配说明：新成员默认不参与任何项目，邀请上勾选的项目加入后立即生效 */
-  function grantText(w, r) {
-    if (!w && !r) return "加入后暂无项目，待空间主分配";
+  function grantText(w, t, r) {
+    if (!w && !t && !r) return "加入后暂无项目，待空间主分配";
     var parts = [];
     if (w) parts.push("可参与 " + w + " 个");
+    if (t) parts.push("可测试 " + t + " 个");
     if (r) parts.push("只读 " + r + " 个");
     return "加入后" + parts.join("、") + "项目";
   }
@@ -129,8 +176,11 @@ import { API } from "./js/core/api.js";
     fail("链接缺少邀请码", "请使用空间主发来的完整邀请链接。");
     return;
   }
-  toLogin.href = API.appBase + "/login.html?next=" +
-    encodeURIComponent(API.appBase + "/join.html?code=" + code);
+  var joinUrl = API.appBase + "/join.html?code=" + encodeURIComponent(code);
+  var loginUrl = API.appBase + "/login.html?next=" + encodeURIComponent(joinUrl);
+  ["toLogin", "regToLogin", "toSwitchLogin", "closedToLogin"].forEach(function(id){
+    document.getElementById(id).href = loginUrl;
+  });
 
   var info = null, me = null, alreadyWsId = null;
 
@@ -165,18 +215,17 @@ import { API } from "./js/core/api.js";
       ivWs.textContent = info.workspaceName || "—";
       ivBy.textContent = info.inviterName || "空间主";
       ivExp.textContent = shortDate(info.expiresAt);
-      ivGrant.textContent = grantText(info.writeGrantCount || 0, info.readGrantCount || 0);
+      ivGrant.textContent = grantText(info.writeGrantCount || 0, info.testGrantCount || 0, info.readGrantCount || 0);
       document.getElementById("joinTitle").textContent = "加入「" + (info.workspaceName || "共享空间") + "」";
-
-      if (!me) {
-        stLoading.hidden = true;
-        stOk.hidden = false;
-        needLogin.hidden = false;
-        return;
+      if(info.targeted){
+        irTarget.hidden = false;
+        ivTarget.textContent = info.targetEmailMasked || "指定邮箱";
+        ivTarget.title = "完整邮箱仅空间管理员可见";
+        targetNote.hidden = false;
+        targetNote.textContent = "这是定向邀请，仅受邀邮箱可使用一次。";
       }
-      joinAsNote.textContent = "将以账号「" + (me.displayName || me.username) + "」（@" + me.username + "）加入";
       /* 已是成员时主按钮改为「进入空间」：以后端按空间 ID 判定为准，不按同名空间猜 */
-      if (info.alreadyMember && info.workspaceId) {
+      if(info.alreadyMember && info.workspaceId){
         alreadyWsId = info.workspaceId;
         btnJoin.textContent = "进入空间";
         ivGrant.textContent = "你已是该空间成员，项目权限以当前分配为准";
@@ -184,6 +233,40 @@ import { API } from "./js/core/api.js";
       }
       stLoading.hidden = true;
       stOk.hidden = false;
+      if(info.status === "joined"){
+        fJoin.hidden = !alreadyWsId;
+        if(!alreadyWsId){
+          inviteClosed.hidden = false;
+          document.getElementById("inviteClosedNote").textContent = me
+            ? "该定向邀请已由其他账号使用，当前账号不能加入。"
+            : "该定向邀请已被使用，不能重复加入。";
+        }
+        return;
+      }
+      if(!me){
+        fJoin.hidden = true;
+        if(info.targeted && info.canSelfRegister){
+          needLogin.hidden = true;
+          fRegister.hidden = false;
+        }else{
+          fRegister.hidden = true;
+          needLogin.hidden = false;
+          document.getElementById("needLoginNote").textContent = info.targeted
+            ? "该受邀邮箱已有账号，请使用原账号登录后加入。"
+            : "此邀请需要已有账号：请先登录，登录后会回到本页完成加入。";
+          document.getElementById("noAccountNote").hidden = !!info.targeted;
+        }
+        return;
+      }
+      if(info.targeted && !info.viewerMatchesTarget){
+        fJoin.hidden = true;
+        needLogin.hidden = true;
+        targetMismatch.hidden = false;
+        document.getElementById("targetMismatchNote").textContent =
+          "当前账号「" + (me.displayName || me.username) + "」不是受邀邮箱对应的账号，请切换后加入。";
+        return;
+      }
+      joinAsNote.textContent = "将以账号「" + (me.displayName || me.username) + "」（@" + me.username + "）加入";
       fJoin.hidden = false;
     })
     .catch(function (ex) {
@@ -215,10 +298,78 @@ import { API } from "./js/core/api.js";
     });
   });
 
+  function ensureCsrfToken() {
+    if (/(?:^|;\s*)XSRF-TOKEN=/.test(document.cookie)) return Promise.resolve();
+    return API.get("/api/health").catch(function () { /* 由注册请求统一提示 */ });
+  }
+  function registerError(msg) {
+    registerErrMsg.textContent = msg;
+    registerErr.hidden = false;
+  }
+  ["regUsername", "regPassword", "regName"].forEach(function(id){
+    document.getElementById(id).addEventListener("input", function(){
+      registerErr.hidden = true;
+      this.closest(".field").classList.remove("invalid");
+      this.removeAttribute("aria-invalid");
+    });
+  });
+  fRegister.addEventListener("submit", function(e){
+    e.preventDefault();
+    if(btnRegister.disabled) return;
+    var username = document.getElementById("regUsername").value.trim();
+    var password = document.getElementById("regPassword").value;
+    var displayName = document.getElementById("regName").value.trim();
+    var valid = true;
+    if(!/^[A-Za-z0-9_.-]{2,32}$/.test(username)){
+      document.getElementById("regUsername").closest(".field").classList.add("invalid");
+      valid = false;
+    }
+    if(password.length < 6 || password.length > 64){
+      document.getElementById("regPassword").closest(".field").classList.add("invalid");
+      valid = false;
+    }
+    if(!valid){
+      registerError("请检查登录名和密码格式");
+      return;
+    }
+    registerErr.hidden = true;
+    btnRegister.disabled = true;
+    btnRegister.classList.add("loading");
+    btnRegister.textContent = "注册并加入中…";
+    var joined = null;
+    ensureCsrfToken().then(function(){
+      return API.post("/api/invite/" + encodeURIComponent(code) + "/register", {
+        username: username, password: password, displayName: displayName
+      });
+    }).then(function(res){
+      joined = res;
+      return API.postForm("/api/auth/login",
+        "username=" + encodeURIComponent(username) + "&password=" + encodeURIComponent(password));
+    }).then(function(){
+      btnRegister.classList.remove("loading");
+      btnRegister.classList.remove("primary");
+      btnRegister.textContent = "注册成功，正在进入…";
+      return new Promise(function(resolve){ setTimeout(resolve, 400); });
+    }).then(function(){
+      return go(joined && joined.workspaceId);
+    }).catch(function(ex){
+      btnRegister.disabled = false;
+      btnRegister.classList.remove("loading");
+      btnRegister.textContent = "注册并加入空间";
+      if(joined){
+        registerError("账号已创建并加入空间，但自动登录失败。请点下方「我已有账号，去登录」。");
+        document.getElementById("regToLogin").classList.add("primary");
+      }else{
+        registerError((ex && ex.message) || "注册失败，请稍后重试。");
+      }
+    });
+  });
+
   function go(wsId) {
     function done() { window.location.href = API.appBase + "/"; }
-    if (wsId) API.post("/api/workspaces/" + encodeURIComponent(wsId) + "/select", {}).then(done, done);
-    else done();
+    if (wsId) return API.post("/api/workspaces/" + encodeURIComponent(wsId) + "/select", {}).then(done, done);
+    done();
+    return Promise.resolve();
   }
 })();
 </script>

@@ -39,15 +39,17 @@ public class SharedAiSettingService {
     private final AiCrypto crypto;
     private final AiClient aiClient;
     private final AuditService auditService;
+    private final AiRuntimeSettings runtime;
     @Value("${app.ai.allow-private-network:false}")
     private boolean allowPrivateNetwork;
 
     public SharedAiSettingService(AiSharedSettingMapper mapper, AiCrypto crypto, AiClient aiClient,
-                                  AuditService auditService) {
+                                  AuditService auditService, AiRuntimeSettings runtime) {
         this.mapper = mapper;
         this.crypto = crypto;
         this.aiClient = aiClient;
         this.auditService = auditService;
+        this.runtime = runtime;
     }
 
     public AiSharedSetting find(String scope, String scopeId) {
@@ -140,6 +142,12 @@ public class SharedAiSettingService {
     public SharedAiSettingsView view() {
         SharedAiSettingsView v = new SharedAiSettingsView();
         v.setPresets(AiProviders.all());
+        v.setDefaultConnectTimeoutMs(runtime.defaultConnectTimeoutMs());
+        v.setDefaultReadTimeoutMs(runtime.defaultReadTimeoutMs());
+        v.setDefaultStreamTimeoutMs(runtime.defaultStreamTimeoutMs());
+        v.setConnectTimeoutMs(runtime.connectTimeoutMs());
+        v.setReadTimeoutMs(runtime.readTimeoutMs());
+        v.setStreamTimeoutMs(runtime.streamTimeoutMs());
         AiSharedSetting s = findPlatform();
         if (s == null) {
             v.setAllowPersonal(true);
@@ -228,6 +236,25 @@ public class SharedAiSettingService {
             }
         }
 
+        Integer connectMs = req.getConnectTimeoutMs() != null
+                ? req.getConnectTimeoutMs()
+                : (saved == null ? null : saved.getConnectTimeoutMs());
+        Integer readMs = req.getReadTimeoutMs() != null
+                ? req.getReadTimeoutMs()
+                : (saved == null ? null : saved.getReadTimeoutMs());
+        Integer streamMs = req.getStreamTimeoutMs() != null
+                ? req.getStreamTimeoutMs()
+                : (saved == null ? null : saved.getStreamTimeoutMs());
+        int effConnect = connectMs == null ? runtime.defaultConnectTimeoutMs() : connectMs;
+        int effRead = readMs == null ? runtime.defaultReadTimeoutMs() : readMs;
+        int effStream = streamMs == null ? runtime.defaultStreamTimeoutMs() : streamMs;
+        validateTimeout(effConnect, AiRuntimeSettings.CONNECT_MIN_MS, AiRuntimeSettings.CONNECT_MAX_MS, "连接超时");
+        validateTimeout(effRead, AiRuntimeSettings.READ_MIN_MS, AiRuntimeSettings.READ_MAX_MS, "回答超时");
+        validateTimeout(effStream, AiRuntimeSettings.STREAM_MIN_MS, AiRuntimeSettings.STREAM_MAX_MS, "流式回答超时");
+        if (effStream < effRead) {
+            throw AppException.badRequest("流式回答超时不能小于回答超时：流式要覆盖整段回答的读取过程");
+        }
+
         AiSharedSetting s = new AiSharedSetting();
         s.setScope(SCOPE_PLATFORM);
         s.setScopeId(PLATFORM_ID);
@@ -237,8 +264,12 @@ public class SharedAiSettingService {
         s.setApiKey(cipher);
         s.setEnabled(enabled);
         s.setAllowPersonal(allowPersonal);
+        s.setConnectTimeoutMs(connectMs);
+        s.setReadTimeoutMs(readMs);
+        s.setStreamTimeoutMs(streamMs);
         s.setUpdatedBy(actorName);
         mapper.upsert(s);
+        runtime.refresh();
 
         List<String> changed = new ArrayList<String>();
         if (saved == null) {
@@ -261,6 +292,21 @@ public class SharedAiSettingService {
             boolean savedAllowPersonal = !Boolean.FALSE.equals(saved.getAllowPersonal());
             if (savedAllowPersonal != allowPersonal) {
                 changed.add("允许个人 Key");
+            }
+            int savedConnect = saved.getConnectTimeoutMs() == null
+                    ? runtime.defaultConnectTimeoutMs() : saved.getConnectTimeoutMs();
+            int savedRead = saved.getReadTimeoutMs() == null
+                    ? runtime.defaultReadTimeoutMs() : saved.getReadTimeoutMs();
+            int savedStream = saved.getStreamTimeoutMs() == null
+                    ? runtime.defaultStreamTimeoutMs() : saved.getStreamTimeoutMs();
+            if (savedConnect != effConnect) {
+                changed.add("连接超时");
+            }
+            if (savedRead != effRead) {
+                changed.add("回答超时");
+            }
+            if (savedStream != effStream) {
+                changed.add("流式回答超时");
             }
             if (Boolean.TRUE.equals(req.getClearKey())) {
                 if (hasStoredKey(saved)) {
@@ -331,6 +377,12 @@ public class SharedAiSettingService {
         m.put("tokens", r.promptTokens + r.completionTokens);
         m.put("source", "team");
         return m;
+    }
+
+    private static void validateTimeout(int ms, int min, int max, String label) {
+        if (ms < min || ms > max) {
+            throw AppException.badRequest(label + "需在 " + (min / 1000) + "–" + (max / 1000) + " 秒之间");
+        }
     }
 
     private void validateBaseUrl(String rawBase, String provider) {

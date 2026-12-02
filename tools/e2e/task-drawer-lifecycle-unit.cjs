@@ -53,7 +53,7 @@ function harness() {
     console, $,
     // 此处不调度焦点计时器；所有受测异步边界均由真实 Promise 驱动。
     setTimeout:() => 0, clearTimeout() {},
-    window:{ SUNEDITOR:{ create:() => ({ setContents(){}, getContents(){ return ""; }, disable(){}, enable(){} }) }, CURRENT_WORKSPACE:"" },
+    window:{ SUNEDITOR:{ create:() => ({ setContents(){}, getContents(){ return ""; }, disable(){}, enable(){} }) }, SUNEDITOR_LANG:{ zh_cn:{} }, CURRENT_WORKSPACE:"" },
     SUNEDITOR:{ create:() => ({ setContents(){}, getContents(){ return ""; }, disable(){}, enable(){} }) },
     document:{ body:{}, documentElement:{}, activeElement:null, createElement:tag => element(tag), createTextNode:text => ({ textContent:text }), querySelector:() => null },
     rt:{ taskFormSeq:0, editingId:null, formDirty:false, drawerReadOnly:false, colDefsCache:[], currentWs:{ id:"W1" }, reqList:[] },
@@ -95,7 +95,22 @@ function harness() {
       clear(){}, prune(){}, stripPending(html){ return html; }, hasPending(){ return false; },
       pendingCount(){ return 0; }, flush(){ return Promise.resolve({ html:"", uploaded:0, failed:0 }); }
     }),
-    TYPE_META:{ task:{ name:"任务", placeholder:"标题" } }, TYPE_ICONS:{ task:"" }
+    TYPE_META:{ task:{ name:"任务", placeholder:"标题" } }, TYPE_ICONS:{ task:"" },
+    /* SunEditor 兼容层与图片/表情工具：生命周期用例只关心描述内容的暂存与取回，编辑器异步就绪即可 */
+    loadSunEditor:() => Promise.resolve(),
+    loadPurify:() => Promise.resolve(),
+    sanitizeEditorHTML:html => html,
+    editorFallbackText:value => String(value || "").replace(/<[^>]+>/g, ""),
+    createSunEditor:() => ({
+      _html:"",
+      setContents(html){ this._html = html; },
+      getContents(){ return this._html; },
+      disable(){}, enable(){}, destroy(){}
+    }),
+    bindEditorEvents:() => {},
+    attachEmojiButton:() => {},
+    fitInsertedImage:() => null,
+    notifyResizeHint:() => {}
   };
   const domImport = drawerSource.match(/import \{ ([^}]+) \} from "\.\/dom\.js";/);
   assert.ok(domImport, "真实 DOM 导入边界必须存在");
