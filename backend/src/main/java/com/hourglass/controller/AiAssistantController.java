@@ -13,6 +13,10 @@ import com.hourglass.dto.AiAssistantPreview;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiAssistantRunView;
+import com.hourglass.dto.AiTaskBatchConfirmRequest;
+import com.hourglass.dto.AiTaskBatchConfirmResponse;
+import com.hourglass.dto.AiTaskBatchPreviewRequest;
+import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.entity.Workspace;
 import com.hourglass.dto.AiAssistantPlanStep;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
@@ -245,6 +249,24 @@ public class AiAssistantController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         /* 只读预检：不写库、不调用模型，与确认执行共用同一份服务端草稿与目标解析规则 */
         return ApiResult.ok(assistantService.preview(userId, ws.getId(), req));
+    }
+
+    /** 列表多选：一句话调整的预览（调用模型，但不写库） */
+    @PostMapping("/api/ai/tasks/batch/preview")
+    public ApiResult<AiTaskBatchPreviewResponse> batchPreview(@Valid @RequestBody AiTaskBatchPreviewRequest req,
+                                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.batchPreview(userId, ws.getId(), req));
+    }
+
+    /** 列表多选：按预览逐条写入，单项失败不影响其他 */
+    @PostMapping("/api/ai/tasks/batch/confirm")
+    public ApiResult<AiTaskBatchConfirmResponse> batchConfirm(@Valid @RequestBody AiTaskBatchConfirmRequest req,
+                                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.batchConfirm(userId, ws.getId(), req));
     }
 
     @GetMapping("/api/ai/assistant/runs")

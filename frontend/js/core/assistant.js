@@ -1397,7 +1397,7 @@ var CLEARABLE_UPDATE_FIELDS = {
 };
 function hasUpdateFields(d, action){
   var values = action === "update_task"
-    ? [d.ownerUserId, d.priority, d.startDate, d.dueDate, d.description]
+    ? [d.ownerUserId, d.priority, d.startDate, d.dueDate, d.description, d.linkDemandId]
     : [d.title, d.description, d.acceptText, d.source, d.itemKind, d.priority, d.expectDate, d.plannedStart, d.plannedEnd];
   if(values.some(function(v){ return !!v; })) return true;
   var clearable = CLEARABLE_UPDATE_FIELDS[action] || [];
@@ -1452,6 +1452,9 @@ function normalizeDraft(d){
     ownerUserId: d.ownerUserId || "",
     ownerName: d.ownerName || "",
     ownerOptions: list(d.ownerOptions),
+    linkDemandId: d.linkDemandId || "",
+    linkDemandTitle: d.linkDemandTitle || "",
+    linkDemandQuery: d.linkDemandQuery || "",
     dependsOnTaskId: stripDepPrefix(d.dependsOnTaskId),
     dependsOnTaskTitle: d.dependsOnTaskTitle || d.dependsOnTaskTitleDisplay || "",
     dependsOnTaskQuery: d.dependsOnTaskQuery || "",
@@ -1541,7 +1544,9 @@ function copyDraft(){
     reason: draft.action === "move_task" ? (draft.reason || "") : "",
     demandAction: draft.action === "demand_action" ? (draft.demandAction || "") : "",
     note: draft.action === "demand_action" || draft.action === "move_task" ? (draft.note || draft.reason || "") : "",
-    ownerUserId: draft.action === "update_task" || draft.action === "create_task" ? (draft.ownerUserId || "") : ""
+    ownerUserId: draft.action === "update_task" || draft.action === "create_task" ? (draft.ownerUserId || "") : "",
+    linkDemandId: draft.action === "update_task" ? (draft.linkDemandId || "") : "",
+    linkDemandQuery: draft.action === "update_task" ? (draft.linkDemandQuery || "") : ""
   };
 }
 
@@ -1774,11 +1779,21 @@ function updateTaskBody(){
       (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
   }
   var priorities = optionsHTML(["P0", "P1", "P2", "P3"].map(function(p){ return { value:p, label:(PRIO_LABEL[p] || p) }; }), draft.priority, "不修改");
+  var demandSel = "";
+  if(draft.demandCandidates.length){
+    var dh = optionsHTML(draft.demandCandidates, draft.linkDemandId, "不修改");
+    /* 已关联值不在候选里时宁可清空，避免提交一个界面看不到的需求 */
+    if(!dh.found) draft.linkDemandId = "";
+    demandSel = '<label class="ai-field"><span>关联需求 <em>仅同项目</em></span><select data-ai-update-demand>' + dh.html + '</select></label>';
+  } else if(draft.linkDemandQuery){
+    demandSel = '<div class="ai-target"><div class="ai-target-meta">没有匹配到可关联的需求：只能关联同项目需求，换个关键词再说一次。</div></div>';
+  }
   return html +
     '<div class="ai-field-row">' +
       '<label class="ai-field"><span>负责人</span><select data-ai-update-owner>' + optionsHTML(draft.ownerOptions, draft.ownerUserId, "不修改").html + '</select></label>' +
       '<label class="ai-field"><span>优先级</span><select data-ai-update-priority>' + priorities.html + '</select></label>' +
     '</div>' +
+    demandSel +
     '<div class="ai-field-row">' +
       '<label class="ai-field"><span>开始日期</span><input type="date" data-ai-update-start value="' + esc(draft.startDate) + '" /></label>' +
       '<label class="ai-field"><span>截止日期</span><input type="date" data-ai-update-due value="' + esc(draft.dueDate) + '" /></label>' +
@@ -1955,6 +1970,7 @@ function readDraftInputs(){
       uo = field("[data-ai-update-owner]"), up = field("[data-ai-update-priority]"),
       co = field("[data-ai-owner]"),
       us = field("[data-ai-update-start]"), ud = field("[data-ai-update-due]"),
+      udm = field("[data-ai-update-demand]"),
       ux = field("[data-ai-update-desc]");
   Array.prototype.slice.call(els.draftSlot.querySelectorAll("[data-ai-demand-update-field]")).forEach(function(el){
     draft[el.getAttribute("data-ai-demand-update-field")] = el.value;
@@ -1996,6 +2012,7 @@ function readDraftInputs(){
   if(up){ draft.priority = up.value; if(draft.touchedUpdate.priority) markUpdateCleared(draft, "priority", !draft.priority); }
   if(us){ draft.startDate = us.value; if(draft.touchedUpdate.startDate) markUpdateCleared(draft, "startDate", !draft.startDate); }
   if(ud){ draft.dueDate = ud.value; if(draft.touchedUpdate.dueDate) markUpdateCleared(draft, "dueDate", !draft.dueDate); }
+  if(udm){ draft.linkDemandId = udm.value; draft.linkDemandTitle = udm.value ? ownerLabel(draft.demandCandidates, udm.value) : ""; }
   if(ux){ draft.description = ux.value; if(draft.touchedUpdate.description) markUpdateCleared(draft, "description", !draft.description); }
   Array.prototype.slice.call(els.draftSlot.querySelectorAll("[data-ai-demand-update-field]")).forEach(function(el){
     var name = el.getAttribute("data-ai-demand-update-field");
@@ -2054,6 +2071,13 @@ function onDraftChange(e){
   if(bt){ pickBindTask(bt.value); return; }
   var tk = e.target.closest("[data-ai-task]");
   if(tk){ pickTask(tk.value); return; }
+  var updateDemand = e.target.closest("[data-ai-update-demand]");
+  if(updateDemand){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "linkDemandId"; });
+    renderDraft();
+    return;
+  }
   var owner = e.target.closest("[data-ai-owner], [data-ai-update-owner]");
   if(owner){
     readDraftInputs();
@@ -2201,6 +2225,7 @@ function draftNeeds(){
     if(!draft.targetColumn) need.push("目标列");
   } else if(draft.action === "update_task"){
     if(!draft.taskId) need.push("目标工作项");
+    if(draft.linkDemandQuery && !draft.linkDemandId) need.push("关联需求");
     if(!hasUpdateFields(draft, "update_task")) need.push("至少一个要更新的字段");
   } else if(draft.action === "update_demand"){
     if(!draft.demandId) need.push("目标需求");
@@ -2230,7 +2255,7 @@ function readyHint(){
   if(draft.action === "create_demand") return "确认后提交到需求池「待评审」；评审、排期仍按项目权限进行。";
   if(draft.action === "demand_action") return "确认后按你的权限与需求最新状态执行，并写入需求操作记录。";
   if(draft.action === "move_task") return "确认后按看板流转规则移动（不会强制越过规则），并写入工作项操作记录。";
-  if(draft.action === "update_task") return "确认后只更新填写的字段；目标、权限和并发状态仍由服务端复核。";
+  if(draft.action === "update_task") return "确认后只更新填写的字段；关联需求会按同项目与可见范围复核。";
   if(draft.action === "update_demand") return "确认后只更新填写的需求字段；留空字段保持不变，权限与状态由服务端复核。";
   if(draft.action === "add_subtask") return "确认后在所属工作项下新增子任务，并写入操作记录。";
   if(draft.action === "add_dependency") return "确认后新增工作项依赖；服务端会复核目标、权限与依赖状态。";
@@ -2309,6 +2334,7 @@ function confirmPayload(){
     if(draft.startDate) p.startDate = draft.startDate;
     if(draft.dueDate) p.dueDate = draft.dueDate;
     if(draft.description) p.description = draft.description;
+    if(draft.linkDemandId) p.linkDemandId = draft.linkDemandId;
     p.clearFields = list(draft.clearFields);
   } else if(draft.action === "update_demand"){
     p.demandId = draft.demandId;
@@ -3640,4 +3666,17 @@ function goHref(href){
   showView(view).then(function(){ closePanel(); });
 }
 
-export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant };
+/* 从工作项抽屉等入口打开：带一句预填提示，焦点落在输入框；发送仍由用户确认 */
+function openAssistantWith(prefill){
+  if(!enabled) return;
+  openPanel();
+  if(prefill && els && !els.input.value){
+    els.input.value = prefill;
+    els.input.dispatchEvent(new Event("input"));
+  }
+  setTimeout(function(){
+    try{ els.input.focus(); }catch(e){ /* noop */ }
+  }, 60);
+}
+
+export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith };

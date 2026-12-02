@@ -33,6 +33,10 @@ import com.hourglass.dto.AiAssistantUiAction;
 import com.hourglass.dto.AiCapability;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiConfigView;
+import com.hourglass.dto.AiTaskBatchConfirmRequest;
+import com.hourglass.dto.AiTaskBatchConfirmResponse;
+import com.hourglass.dto.AiTaskBatchPreviewRequest;
+import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.dto.AiUsage;
 import com.hourglass.dto.BoardQuery;
 import com.hourglass.dto.DemandActionRequest;
@@ -1361,7 +1365,53 @@ public class AiAssistantService {
                 d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
             }
         }
+        /* 关联需求：模型写关键词，服务端解析；跨项目需求不能关联，留给候选人重新选 */
+        String linkId = Texts.trimToNull(firstText(node, "linkDemandId", root));
+        String linkQuery = Texts.trimToNull(firstText(node, "linkDemandQuery", root));
+        if (linkQuery == null) {
+            linkQuery = Texts.trimToNull(firstText(node, "demandQuery", root));
+        }
+        d.setLinkDemandQuery(linkQuery);
+        if (linkId != null || linkQuery != null) {
+            Demand link = resolveDemandTarget(workspaceId, userId, linkId, null, linkQuery);
+            if (link != null && target != null && !java.util.Objects.equals(target.getReqId(), link.getReqId())) {
+                link = null;
+            }
+            if (link != null) {
+                d.setLinkDemandId(link.getId());
+                d.setLinkDemandTitle(link.getTitle());
+                d.getDemandCandidates().add(new AiAssistantOption(link.getId(), demandOptionLabel(link)));
+            }
+            if (linkQuery != null) {
+                for (Demand cand : searchDemands(workspaceId, userId, linkQuery)) {
+                    if (link != null && cand.getId().equals(link.getId())) {
+                        continue;
+                    }
+                    if (target != null && !java.util.Objects.equals(target.getReqId(), cand.getReqId())) {
+                        continue;
+                    }
+                    d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), demandOptionLabel(cand)));
+                }
+            }
+        }
         return d;
+    }
+
+    private static String demandOptionLabel(Demand d) {
+        String no = demandNoText(d.getDemandNo());
+        String title = Texts.cut(nz(d.getTitle()), 48);
+        return no == null ? title : title + " · " + no;
+    }
+
+    private static String demandNoText(Integer no) {
+        if (no == null || no <= 0) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(String.valueOf(no));
+        while (sb.length() < 3) {
+            sb.insert(0, '0');
+        }
+        return "DM-" + sb;
     }
 
     private void assignOwner(AiAssistantDraft d, String workspaceId, String userId, String raw) {
@@ -1412,6 +1462,29 @@ public class AiAssistantService {
             }
         }
         throw AppException.badRequest("负责人不属于当前空间或已停用");
+    }
+
+    /** 关联需求确认：必须可见且与工作项同项目；只写了关键词但没解析出来时要求重选，不静默忽略 */
+    private Demand requireLinkDemand(String workspaceId, String userId, Task task,
+                                     AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String requested = pick(req.getLinkDemandId(), draft.getLinkDemandId());
+        if (requested == null) {
+            if (Texts.trimToNull(req.getLinkDemandId()) != null) {
+                throw AppException.badRequest("请先选择要关联的需求");
+            }
+            if (draft.getLinkDemandQuery() != null) {
+                throw AppException.badRequest("没有唯一匹配到可关联的需求，请在卡片上重新选择");
+            }
+            return null;
+        }
+        Demand demand = loadVisibleDemand(workspaceId, userId, requested);
+        if (demand == null) {
+            throw AppException.badRequest("需求不存在或你没有访问权限");
+        }
+        if (!java.util.Objects.equals(task.getReqId(), demand.getReqId())) {
+            throw AppException.badRequest("只能关联工作项所在项目的需求");
+        }
+        return demand;
     }
 
     /** 带依赖的建工作项：项目 / 需求 / 日期都在确认时由前序结果注入，这里只留模板字段 */
@@ -1844,7 +1917,11 @@ public class AiAssistantService {
             return false;
         }
         String desc = updateText(req.getDescription(), draft.getDescription(), req, "description");
-        return desc == null || desc.equals(Texts.trimToNull(task.getDescription()));
+        if (desc != null && !desc.equals(Texts.trimToNull(task.getDescription()))) {
+            return false;
+        }
+        String linkId = updateValue(req.getLinkDemandId(), draft.getLinkDemandId(), req, "linkDemandId");
+        return linkId == null || linkId.equals(task.getDemandId());
     }
 
     private boolean demandFieldsMatch(Demand demand, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
@@ -2071,6 +2148,21 @@ public class AiAssistantService {
         boolean clearDesc = isCleared(req, "description");
         addUpdateChange(out, "description", "描述", previewText(task.getDescription()),
                 clearDesc ? null : previewText(pick(req.getDescription(), draft.getDescription())), clearDesc);
+        String linkId = pick(req.getLinkDemandId(), draft.getLinkDemandId());
+        if (linkId != null) {
+            Demand demand = loadVisibleDemand(workspaceId, userId, linkId);
+            if (demand == null) {
+                throw AppException.badRequest("需求不存在或你没有访问权限");
+            }
+            if (!java.util.Objects.equals(task.getReqId(), demand.getReqId())) {
+                throw AppException.badRequest("只能关联工作项所在项目的需求");
+            }
+            Demand current = loadVisibleDemand(workspaceId, userId, task.getDemandId());
+            out.getChanges().add(change("linkDemandId", "关联需求",
+                    current == null ? "未关联" : current.getTitle(), demand.getTitle()));
+        } else if (draft.getLinkDemandQuery() != null) {
+            throw AppException.badRequest("没有唯一匹配到可关联的需求，请先在卡片上选择");
+        }
         out.setTargetHref("#/board?task=" + encode(taskId));
     }
 
@@ -2690,6 +2782,7 @@ public class AiAssistantService {
             req.setStartDate(edit.getStartDate());
             req.setDueDate(edit.getDueDate());
             req.setDescription(edit.getDescription());
+            req.setLinkDemandId(edit.getLinkDemandId());
             req.setAcceptText(edit.getAcceptText());
             req.setDependencyType(edit.getDependencyType());
             req.setLagDays(edit.getLagDays());
@@ -3067,8 +3160,10 @@ public class AiAssistantService {
         LocalDate startDate = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
         LocalDate dueDate = updateValue(req.getDueDate(), draft.getDueDate(), req, "dueDate");
         String description = updateText(req.getDescription(), draft.getDescription(), req, "description");
+        Demand linkDemand = requireLinkDemand(workspaceId, userId, old, req, draft);
         boolean hasUpdate = owner != null || priority != null || startDate != null || dueDate != null || description != null
-                || isCleared(req, "startDate") || isCleared(req, "dueDate") || isCleared(req, "description");
+                || linkDemand != null || isCleared(req, "startDate") || isCleared(req, "dueDate")
+                || isCleared(req, "description");
         if (!hasUpdate) {
             throw AppException.badRequest("没有要更新的字段");
         }
@@ -3083,6 +3178,7 @@ public class AiAssistantService {
         if (startDate != null || isCleared(req, "startDate")) save.setStartDate(startDate);
         if (dueDate != null || isCleared(req, "dueDate")) save.setDueDate(dueDate);
         if (description != null || isCleared(req, "description")) save.setDescription(description);
+        if (linkDemand != null) save.setDemandId(linkDemand.getId());
         Task updated = taskService.update(userId, workspaceId, taskId, save);
         AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
         out.setKind("task");
@@ -3093,6 +3189,423 @@ public class AiAssistantService {
         out.setHref("#/board?task=" + updated.getId());
         out.setMessage("工作项「" + Texts.cut(nz(updated.getTitle()), 60) + "」已更新。");
         return out;
+    }
+
+    // ==================== 列表多选：一句话批量调整 ====================
+
+    private static final int MAX_BATCH_TASKS = 20;
+    private static final Set<String> BATCH_PRIORITIES = new HashSet<String>(Arrays.asList("P0", "P1", "P2", "P3"));
+    private final Map<String, BatchDraft> batchDrafts = new ConcurrentHashMap<String, BatchDraft>();
+
+    /**
+     * 解析用户对选中工作项的一句话调整，返回逐条预览；不写库。
+     * 支持字段：负责人 / 优先级 / 截止日 / 关联需求（需求须与各工作项同项目）。
+     */
+    public AiTaskBatchPreviewResponse batchPreview(String userId, String workspaceId,
+                                                   AiTaskBatchPreviewRequest req) {
+        requireMember(userId, workspaceId);
+        if (governance != null) {
+            governance.assertRunnable(workspaceId);
+            governance.assertBudget(workspaceId);
+        }
+        rateLimit(userId);
+        List<String> ids = distinctBatchIds(req.getTaskIds());
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("请先选择要调整的工作项");
+        }
+        String command = Texts.trimToNull(req.getCommand());
+        if (command == null) {
+            throw AppException.badRequest("请先描述要调整的内容");
+        }
+        if (command.length() > 300) {
+            throw AppException.badRequest("描述不能超过 300 字");
+        }
+        List<ProjectRef> projects = loadProjects(workspaceId, userId);
+        Map<String, String> projectNames = new HashMap<String, String>();
+        for (ProjectRef p : projects) {
+            projectNames.put(p.id, p.name);
+        }
+        List<Task> tasks = new ArrayList<Task>();
+        AiTaskBatchPreviewResponse out = new AiTaskBatchPreviewResponse();
+        Map<String, String> loadFailures = new LinkedHashMap<String, String>();
+        for (String id : ids) {
+            Task t = loadBatchTask(userId, workspaceId, id);
+            if (t == null) {
+                loadFailures.put(id, "工作项不存在或你没有访问权限");
+            } else {
+                tasks.add(t);
+            }
+        }
+        if (tasks.isEmpty()) {
+            throw AppException.badRequest("选中的工作项都不存在或你没有访问权限");
+        }
+
+        AiConfig cfg = configService.resolve(userId, workspaceId);
+        String sys = batchSystemPrompt();
+        String user = batchUserPrompt(tasks, projectNames, command);
+        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, user, null, "assistant",
+                new ArrayList<String>());
+        JsonNode root = parse(reply.content);
+        out.setAnswer(batchAnswer(text(root, "answer"), tasks.size()));
+
+        String ownerText = Texts.trimToNull(text(root, "owner"));
+        String priority = normalizeBatchPriority(text(root, "priority"), out.getWarnings());
+        LocalDate dueDate = parseBatchDate(text(root, "dueDate"), out.getWarnings());
+        String demandQuery = Texts.trimToNull(text(root, "demand"));
+        AppUser owner = resolveBatchOwner(workspaceId, ownerText, out.getWarnings());
+
+        if (owner == null && priority == null && dueDate == null && demandQuery == null) {
+            out.getWarnings().add("没有识别出可调整的字段；可以说清楚要改负责人、优先级、截止日或关联需求");
+        }
+
+        String requestId = UUID.randomUUID().toString().replace("-", "");
+        BatchDraft draft = new BatchDraft(userId, workspaceId);
+        for (Task t : tasks) {
+            AiTaskBatchPreviewResponse.Item item = new AiTaskBatchPreviewResponse.Item();
+            item.setTaskId(t.getId());
+            item.setItemNo(t.getItemNo() == null ? null : String.valueOf(t.getItemNo()));
+            item.setTitle(nz(t.getTitle()));
+            item.setProjectId(t.getReqId());
+            item.setProjectName(projectNames.get(t.getReqId()));
+            item.setColumnName(columnName(workspaceId, t.getBoardColumn()));
+            List<String> notes = new ArrayList<String>();
+            boolean writable = batchWritable(workspaceId, userId, t, notes);
+            BatchItem apply = new BatchItem(t.getId(), nz(t.getTitle()));
+
+            if (owner != null) {
+                String before = nz(t.getOwner());
+                String after = nz(owner.getDisplayName());
+                if (!after.equals(before)) {
+                    item.getChanges().add(new AiTaskBatchPreviewResponse.Change(
+                            "owner", "负责人", before.isEmpty() ? "未指派" : before, after));
+                    apply.ownerUserId = owner.getId();
+                    apply.ownerName = after;
+                }
+            }
+            if (priority != null) {
+                String before = t.getPriority() == null ? "P2" : t.getPriority().trim().toUpperCase(Locale.ROOT);
+                if (!priority.equals(before)) {
+                    item.getChanges().add(new AiTaskBatchPreviewResponse.Change(
+                            "priority", "优先级", before, priority));
+                    apply.priority = priority;
+                }
+            }
+            if (dueDate != null && !dueDate.equals(t.getDueDate())) {
+                item.getChanges().add(new AiTaskBatchPreviewResponse.Change("dueDate", "截止日",
+                        t.getDueDate() == null ? "未设置" : t.getDueDate().toString(), dueDate.toString()));
+                apply.dueDate = dueDate;
+            }
+            if (demandQuery != null && t.getReqId() != null) {
+                Demand target = resolveBatchDemand(workspaceId, userId, t.getReqId(), demandQuery, notes);
+                if (target != null && !target.getId().equals(t.getDemandId())) {
+                    Demand current = loadVisibleDemand(workspaceId, userId, t.getDemandId());
+                    item.getChanges().add(new AiTaskBatchPreviewResponse.Change("demand", "关联需求",
+                            current == null ? "未关联" : demandLabel(current),
+                            demandLabel(target)));
+                    apply.demandId = target.getId();
+                }
+            }
+            item.setApplicable(writable && !item.getChanges().isEmpty());
+            if (!writable) {
+                item.setReason(notes.isEmpty() ? "你对该项目没有编辑权限" : joinNotes(notes));
+            } else if (item.getChanges().isEmpty()) {
+                item.setReason(notes.isEmpty() ? "没有需要调整的字段" : joinNotes(notes));
+            } else if (!notes.isEmpty()) {
+                item.setReason(joinNotes(notes));
+            }
+            apply.applicable = item.isApplicable();
+            draft.items.add(apply);
+            out.getItems().add(item);
+        }
+        for (Map.Entry<String, String> e : loadFailures.entrySet()) {
+            AiTaskBatchPreviewResponse.Item item = new AiTaskBatchPreviewResponse.Item();
+            item.setTaskId(e.getKey());
+            item.setTitle("工作项 " + e.getKey());
+            item.setApplicable(false);
+            item.setReason(e.getValue());
+            out.getItems().add(item);
+        }
+        purgeBatchDrafts();
+        batchDrafts.put(requestId, draft);
+        out.setRequestId(requestId);
+        return out;
+    }
+
+    /** 按预览结果逐条写入；一条失败不影响其他，全部复用 TaskCommandService 的权限与校验。 */
+    public AiTaskBatchConfirmResponse batchConfirm(String userId, String workspaceId,
+                                                   AiTaskBatchConfirmRequest req) {
+        requireMember(userId, workspaceId);
+        purgeBatchDrafts();
+        String requestId = Texts.trimToNull(req.getRequestId());
+        BatchDraft draft = requestId == null ? null : batchDrafts.get(requestId);
+        if (draft == null || !userId.equals(draft.userId) || !workspaceId.equals(draft.workspaceId)) {
+            throw AppException.badRequest("预览已失效，请重新解析");
+        }
+        Set<String> wanted = new HashSet<String>();
+        if (req.getTaskIds() != null) {
+            for (String id : req.getTaskIds()) {
+                String v = Texts.trimToNull(id);
+                if (v != null) {
+                    wanted.add(v);
+                }
+            }
+        }
+        AiTaskBatchConfirmResponse out = new AiTaskBatchConfirmResponse();
+        for (BatchItem item : draft.items) {
+            if (!item.applicable || item.taskId == null) {
+                continue;
+            }
+            if (!wanted.isEmpty() && !wanted.contains(item.taskId)) {
+                continue;
+            }
+            Task old = loadBatchTask(userId, workspaceId, item.taskId);
+            if (old == null) {
+                out.getFailed().add(new AiTaskBatchConfirmResponse.Failure(
+                        item.taskId, item.title, "工作项不存在或你没有访问权限"));
+                continue;
+            }
+            try {
+                TaskSaveRequest save = new TaskSaveRequest();
+                BeanUtils.copyProperties(old, save);
+                save.setOldUpdatedAt(old.getUpdatedAt());
+                if (item.ownerUserId != null) {
+                    save.setOwnerUserId(item.ownerUserId);
+                    save.setOwner(item.ownerName);
+                }
+                if (item.priority != null) {
+                    save.setPriority(item.priority);
+                }
+                if (item.dueDate != null) {
+                    save.setDueDate(item.dueDate);
+                }
+                if (item.demandId != null) {
+                    save.setDemandId(item.demandId);
+                }
+                taskService.update(userId, workspaceId, item.taskId, save);
+                out.setUpdated(out.getUpdated() + 1);
+            } catch (Exception e) {
+                out.getFailed().add(new AiTaskBatchConfirmResponse.Failure(
+                        item.taskId, item.title, e.getMessage()));
+            }
+        }
+        batchDrafts.remove(requestId);
+        StringBuilder msg = new StringBuilder("已更新 ").append(out.getUpdated()).append(" 个工作项");
+        if (!out.getFailed().isEmpty()) {
+            msg.append("，").append(out.getFailed().size()).append(" 个未更新");
+        }
+        out.setMessage(msg.toString());
+        return out;
+    }
+
+    private static String batchSystemPrompt() {
+        return "你是工作项批量调整助手。用户选中了若干工作项并用一句话说明要统一调整的内容。\n"
+                + "只输出 JSON，不要解释，不要 Markdown 代码围栏：\n"
+                + "{\"owner\":\"成员显示名或空串\",\"priority\":\"P0/P1/P2/P3 或空串\","
+                + "\"dueDate\":\"YYYY-MM-DD 或空串\",\"demand\":\"需求标题关键词或空串\","
+                + "\"answer\":\"一句话说明这次会调整什么\"}\n"
+                + "规则：只输出用户明确要求的字段，其余留空；不要臆造；负责人只能写成员显示名；"
+                + "截止日必须换算成绝对日期（用给定今天）；需求只写标题关键词，由服务端按项目匹配。";
+    }
+
+    private static String batchUserPrompt(List<Task> tasks, Map<String, String> projectNames, String command) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("今天：").append(LocalDate.now()).append('\n');
+        sb.append("选中 ").append(tasks.size()).append(" 个工作项：\n");
+        for (Task t : tasks) {
+            sb.append("- 「").append(Texts.cut(nz(t.getTitle()), 60)).append("」");
+            String project = projectNames.get(t.getReqId());
+            if (project != null) {
+                sb.append(" 项目：").append(project);
+            }
+            sb.append(" 状态：").append(Consts.columnName(t.getBoardColumn()));
+            sb.append(" 负责人：").append(nz(t.getOwner()).isEmpty() ? "未指派" : nz(t.getOwner()));
+            sb.append(" 优先级：").append(t.getPriority() == null ? "P2" : t.getPriority());
+            sb.append(" 截止日：").append(t.getDueDate() == null ? "未设置" : t.getDueDate());
+            sb.append('\n');
+        }
+        sb.append("用户要说的话：").append(command);
+        return sb.toString();
+    }
+
+    private static String batchAnswer(String raw, int count) {
+        String answer = cleanAnswer(raw);
+        return answer.isEmpty() ? ("已按你的描述整理出 " + count + " 个工作项的调整预览，确认后才写入。") : answer;
+    }
+
+    private static List<String> distinctBatchIds(List<String> raw) {
+        List<String> out = new ArrayList<String>();
+        if (raw == null) {
+            return out;
+        }
+        Set<String> seen = new HashSet<String>();
+        for (String id : raw) {
+            String v = Texts.trimToNull(id);
+            if (v == null || v.length() > 32 || !seen.add(v)) {
+                continue;
+            }
+            out.add(v);
+            if (out.size() >= MAX_BATCH_TASKS) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    private static String normalizeBatchPriority(String raw, List<String> warnings) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        String p = v.toUpperCase(Locale.ROOT);
+        if (BATCH_PRIORITIES.contains(p)) {
+            return p;
+        }
+        warnings.add("无法识别优先级「" + v + "」，优先级未调整");
+        return null;
+    }
+
+    private static LocalDate parseBatchDate(String raw, List<String> warnings) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(v);
+        } catch (DateTimeParseException e) {
+            warnings.add("无法识别截止日「" + v + "」，截止日未调整");
+            return null;
+        }
+    }
+
+    private AppUser resolveBatchOwner(String workspaceId, String name, List<String> warnings) {
+        if (name == null) {
+            return null;
+        }
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members != null) {
+            for (AppUser m : members) {
+                if (name.equals(nz(m.getDisplayName()))) {
+                    return m;
+                }
+            }
+            AppUser fuzzy = null;
+            int hits = 0;
+            for (AppUser m : members) {
+                String dn = nz(m.getDisplayName());
+                if (!dn.isEmpty() && dn.contains(name)) {
+                    fuzzy = m;
+                    hits++;
+                }
+            }
+            if (hits == 1) {
+                return fuzzy;
+            }
+        }
+        warnings.add("没找到成员「" + name + "」，负责人未调整");
+        return null;
+    }
+
+    /** 需求按各工作项自己的项目匹配：精确标题优先，唯一命中才采用 */
+    private Demand resolveBatchDemand(String workspaceId, String userId, String reqId, String query,
+                                      List<String> notes) {
+        List<Demand> hits = new ArrayList<Demand>();
+        for (Demand d : searchDemands(workspaceId, userId, query)) {
+            if (d == null || !reqId.equals(d.getReqId())) {
+                continue;
+            }
+            String status = nz(d.getStatus());
+            if ("closed".equals(status) || "done".equals(status)
+                    || "rej".equals(status) || "canceled".equals(status)) {
+                continue;
+            }
+            hits.add(d);
+        }
+        for (Demand d : hits) {
+            if (query.equals(nz(d.getTitle()))) {
+                return d;
+            }
+        }
+        if (hits.size() == 1) {
+            return hits.get(0);
+        }
+        notes.add(hits.isEmpty()
+                ? "本项目没有匹配「" + query + "」的需求，关联需求未调整"
+                : "需求「" + query + "」匹配到多条，关联需求未调整");
+        return null;
+    }
+
+    private boolean batchWritable(String workspaceId, String userId, Task t, List<String> notes) {
+        try {
+            projectAccess.assertWriteForUpdate(workspaceId, userId, t.getReqId());
+            return true;
+        } catch (AppException e) {
+            return false;
+        }
+    }
+
+    private Task loadBatchTask(String userId, String workspaceId, String id) {
+        try {
+            Task t = taskQuery.forDeepLink(userId, id);
+            if (t == null || !workspaceId.equals(t.getWorkspaceId()) || t.getDeletedAt() != null) {
+                return null;
+            }
+            return t;
+        } catch (AppException e) {
+            return null;
+        }
+    }
+
+    private static String demandLabel(Demand d) {
+        String title = nz(d.getTitle());
+        return d.getDemandNo() == null ? title : title + " · DM-" + d.getDemandNo();
+    }
+
+    private static String joinNotes(List<String> notes) {
+        StringBuilder sb = new StringBuilder();
+        for (String n : notes) {
+            if (sb.length() > 0) {
+                sb.append("；");
+            }
+            sb.append(n);
+        }
+        return sb.toString();
+    }
+
+    private void purgeBatchDrafts() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, BatchDraft> e : batchDrafts.entrySet()) {
+            if (now - e.getValue().createdAt > DRAFT_TTL_MS) {
+                batchDrafts.remove(e.getKey());
+            }
+        }
+    }
+
+    private static final class BatchDraft {
+        final String userId;
+        final String workspaceId;
+        final long createdAt = System.currentTimeMillis();
+        final List<BatchItem> items = new ArrayList<BatchItem>();
+
+        BatchDraft(String userId, String workspaceId) {
+            this.userId = userId;
+            this.workspaceId = workspaceId;
+        }
+    }
+
+    private static final class BatchItem {
+        final String taskId;
+        final String title;
+        boolean applicable;
+        String ownerUserId;
+        String ownerName;
+        String priority;
+        LocalDate dueDate;
+        String demandId;
+
+        BatchItem(String taskId, String title) {
+            this.taskId = taskId;
+            this.title = title;
+        }
     }
 
     private AiAssistantConfirmResponse confirmUpdateDemand(String userId, String workspaceId,
@@ -3788,9 +4301,17 @@ public class AiAssistantService {
                 m.setHint("没有唯一匹配到当前空间的启用成员，请从列表选择");
                 list.add(m);
             }
+            if (d.getLinkDemandId() == null && d.getLinkDemandQuery() != null) {
+                AiAssistantMissing m = missing("linkDemandId", "关联需求");
+                m.getOptions().addAll(d.getDemandCandidates());
+                m.setHint(d.getDemandCandidates().isEmpty()
+                        ? "工作项所在项目里没有匹配的需求，换一个关键词或先创建需求"
+                        : "没有唯一匹配到需求，请从列表选择");
+                list.add(m);
+            }
             if (d.getOwnerUserId() == null && d.getPriority() == null && d.getStartDate() == null
-                    && d.getDueDate() == null && d.getDescription() == null) {
-                list.add(missing("ownerUserId", "要更新的字段（负责人、优先级、日期或描述）"));
+                    && d.getDueDate() == null && d.getDescription() == null && d.getLinkDemandId() == null) {
+                list.add(missing("ownerUserId", "要更新的字段（负责人、关联需求、优先级、日期或描述）"));
             }
             return list;
         }
@@ -4198,7 +4719,8 @@ public class AiAssistantService {
                 + "   - demand_action 需求状态流转：给出 demandAction(pass通过|rej拒绝|plan排期|replan调期|unpass撤回评审|unplan撤排|cancel取消|restore恢复|reopen重新打开)，"
                 + "用 demandQuery 写需求标题关键词由系统检索，不要编造 demandId；rej/replan/unplan/cancel/restore 需要 note 原因；plan/replan 可带 versionId/plannedStart/plannedEnd。\n"
                 + "   - move_task 工作项列流转：用 taskQuery 写工作项标题关键词由系统检索，不要编造 taskId；targetColumn 用列名(如 待处理/进行中/待测试/测试中/已完成)，可带 reason。\n"
-                + "   - update_task 更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 ownerUserId(成员姓名、登录名或账号ID)/priority(P0|P1|P2|P3)/startDate/dueDate/description，只改用户明确指定的字段。\n"
+                + "   - update_task 更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 ownerUserId(成员姓名、登录名或账号ID)/priority(P0|P1|P2|P3)/startDate/dueDate/description，"
+                + "要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段。\n"
                 + "   - update_demand 更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/priority/expectDate/plannedStart/plannedEnd，只改用户明确指定的字段。\n"
                 + "   - add_subtask 新增子任务：taskQuery 写所属工作项标题关键词，title 写子任务标题。\n"
                 + "   - add_dependency 新增依赖：taskQuery 写后继工作项，dependsOnTaskQuery 写前驱工作项；dependencyType 取 FS|SS|FF|SF（默认 FS），lagDays 为整数天数（默认 0，只填用户明确给出的值）。\n"
@@ -4235,7 +4757,7 @@ public class AiAssistantService {
                 + "\"draft\":{\"title\":\"\",\"description\":\"\",\"reqId\":\"\",\"priority\":\"P0|P1|P2|P3\","
                 + "\"itemType\":\"task|story|bug|epic\",\"startDate\":\"yyyy-MM-dd\",\"dueDate\":\"yyyy-MM-dd\",\"severity\":\"blocker|critical|major|minor\","
                 + "\"itemKind\":\"\",\"source\":\"\",\"expectDate\":\"yyyy-MM-dd\",\"acceptText\":\"\",\"bindTask\":\"true|false\",\"bindTaskId\":\"\","
-                + "\"demandQuery\":\"\",\"demandId\":\"\",\"demandAction\":\"\",\"note\":\"\",\"versionId\":\"\",\"plannedStart\":\"\",\"plannedEnd\":\"\","
+                + "\"demandQuery\":\"\",\"demandId\":\"\",\"linkDemandQuery\":\"\",\"linkDemandId\":\"\",\"demandAction\":\"\",\"note\":\"\",\"versionId\":\"\",\"plannedStart\":\"\",\"plannedEnd\":\"\","
                 + "\"taskQuery\":\"\",\"ownerUserId\":\"\",\"targetColumn\":\"\",\"reason\":\"\",\"capabilityId\":\"\","
                 + "\"dependsOnTaskQuery\":\"\",\"dependencyType\":\"FS|SS|FF|SF\",\"lagDays\":0,"
                 + "\"commentTargetType\":\"task|demand\",\"content\":\"\",\"mentionUserIds\":[],"

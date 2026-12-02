@@ -122,6 +122,36 @@ const AI_MOCK = `(() => {
       try{ window.__aiApplyReq = JSON.parse(init && init.body || "{}"); }catch(e){ window.__aiApplyReq = {}; }
       return Promise.resolve(json({ created: (window.__aiApplyReq.cases || []).length, skipped: 0, failed: [] }));
     }
+    /* 拆分确认弹窗：需求/版本候选与拆分、创建接口都在页面内 mock，避免依赖演示数据 */
+    if(u.pathname === "/hourglass/api/demands" && method === "GET"){
+      return Promise.resolve(json({ total:3, offset:0, limit:100, hasMore:false, items:[
+        { id:"E2Edm1", title:"登录改造", demandNo:1042, status:"pass" },
+        { id:"E2Edm2", title:"限流策略", demandNo:1043, status:"plan", versionId:"E2Ev1" },
+        { id:"E2Edm3", title:"已完成需求", demandNo:1044, status:"done" }
+      ] }));
+    }
+    if(u.pathname === "/hourglass/api/versions" && method === "GET"){
+      return Promise.resolve(json([
+        { id:"E2Ev1", name:"v2.3", status:"plan" },
+        { id:"E2Ev2", name:"v2.2", status:"released", releasedAt:"2026-11-01T00:00:00" },
+        { id:"E2Ev3", name:"v2.1", status:"closed" }
+      ]));
+    }
+    if(u.pathname.indexOf("/api/ai/reqdoc/") >= 0 && /\\/split$/.test(u.pathname)){
+      window.__aiSplitCalled = true;
+      return new Promise(resolve => setTimeout(() => resolve(json({
+        reqDocId:"E2EdocAiCase", reqDocTitle:"E2E-登录接口技术方案", docChars:1200,
+        tasks:[
+          { title:"登录限流策略", description:"按 IP + 账号限流", priority:"P1", reason:"独立可交付", dependsOnIndex:-1, draftIndex:0 },
+          { title:"登录审计日志", priority:"P2", reason:"共用审计字段", dependsOnIndex:0, draftIndex:1 }
+        ],
+        usage:{ totalTokens:100, promptTokens:80, completionTokens:20, model:"mock-model" }
+      })), 300));
+    }
+    if(u.pathname.indexOf("/api/ai/reqdoc/") >= 0 && /\\/tasks$/.test(u.pathname)){
+      try{ window.__aiSplitApplyReq = JSON.parse(init && init.body || "{}"); }catch(e){ window.__aiSplitApplyReq = {}; }
+      return Promise.resolve(json({ created:2, skipped:0, linked:0, failed:[] }));
+    }
     return window.__realFetch(url, init);
   };
   window.EventSource = class { constructor(){} addEventListener(){} removeEventListener(){} close(){} };
@@ -354,6 +384,66 @@ try{
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="split"]')`), "空间级文档仍可拆工作项");
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="audit"]')`), "空间级文档仍可查完成度");
   await click("#reqDocReader [data-rrd-ai]");
+
+  console.log("\n[E] 拆分确认可改类型 / 关联需求 / 版本");
+  await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC_AI)}, -1)); true`);
+  await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "回到技术方案文档", 20000);
+  await click("#reqDocReader [data-rrd-ai]");
+  await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开（拆分）", 8000);
+  await click('#rrdAiMenu [data-rrd-ai-act="split"]');
+  await waitFor(`document.getElementById("dlgAiSplit").classList.contains("open")`, "拆分草稿弹窗打开", 12000);
+  const splitItems = await evaluate(`document.querySelectorAll("#aiSplitList .ai-item").length`);
+  assert(splitItems === 2, "拆分草稿渲染 2 条（实际 " + splitItems + "）");
+  await waitFor(`document.querySelector("#aiSplitList [data-demand]") && document.querySelector("#aiSplitList [data-demand]").options.length > 1`, "需求候选回填", 8000);
+  const splitInit = await evaluate(`(() => {
+    const row = document.querySelector("#aiSplitList .ai-item");
+    const dem = row.querySelector("[data-demand]");
+    const ver = row.querySelector("[data-version]");
+    const sev = row.querySelector("[data-sev]");
+    return { type: row.querySelector("[data-type]").value, demand: dem.value,
+      sevHidden: getComputedStyle(sev).display === "none",
+      demOpts: Array.prototype.map.call(dem.options, o => o.textContent),
+      verOpts: Array.prototype.map.call(ver.options, o => o.textContent) };
+  })()`);
+  assert(splitInit.type === "task" && splitInit.demand === "" && splitInit.sevHidden,
+    "默认类型任务、不关联需求、不显示严重度");
+  assert(splitInit.demOpts.length === 3 && splitInit.demOpts[1].indexOf("登录改造") >= 0
+    && splitInit.demOpts[1].indexOf("DM-1042") >= 0
+    && splitInit.demOpts.indexOf("已完成需求 · DM-1044") < 0, "需求候选带标题与编号，排除已完成：" + splitInit.demOpts.join(" / "));
+  assert(splitInit.verOpts.length === 2 && splitInit.verOpts.indexOf("v2.2") < 0
+    && splitInit.verOpts.indexOf("v2.1") < 0, "版本候选排除已发布/已关闭版本");
+  const demandHint = await evaluate(`(() => {
+    const row = document.querySelector("#aiSplitList .ai-item");
+    const dem = row.querySelector("[data-demand]");
+    dem.value = "E2Edm2"; dem.dispatchEvent(new Event("change", { bubbles:true }));
+    return row.querySelector("[data-version]").options[0].textContent;
+  })()`);
+  assert(demandHint.indexOf("跟随需求版本") >= 0 && demandHint.indexOf("v2.3") >= 0,
+    "选中带目标版本的需求时提示跟随需求版本：" + demandHint);
+  const sevAfterBug = await evaluate(`(() => {
+    const row = document.querySelector("#aiSplitList .ai-item");
+    const type = row.querySelector("[data-type]");
+    type.value = "bug"; type.dispatchEvent(new Event("change", { bubbles:true }));
+    const sev = row.querySelector("[data-sev]");
+    return { shown: getComputedStyle(sev).display !== "none", value: sev.value };
+  })()`);
+  assert(sevAfterBug.shown && sevAfterBug.value === "major", "类型切到缺陷后出现严重度，默认一般");
+  await evaluate(`(() => {
+    const row = document.querySelector("#aiSplitList .ai-item");
+    const pick = (sel, val) => { const el = row.querySelector(sel); el.value = val; el.dispatchEvent(new Event("change", { bubbles:true })); };
+    pick("[data-sev]", "critical"); pick("[data-demand]", "E2Edm1"); pick("[data-version]", "E2Ev1");
+    return true;
+  })()`);
+  await click("#dlgAiSplitOk");
+  await waitFor(`!document.getElementById("dlgAiSplit").classList.contains("open")`, "创建后关闭拆分弹窗", 8000);
+  const splitReq = await evaluate(`window.__aiSplitApplyReq`);
+  assert(splitReq && splitReq.tasks && splitReq.tasks.length === 2, "只提交勾选的 2 条拆分草稿");
+  assert(splitReq && splitReq.tasks[0].itemType === "bug" && splitReq.tasks[0].severity === "critical"
+    && splitReq.tasks[0].demandId === "E2Edm1" && splitReq.tasks[0].versionId === "E2Ev1",
+    "首条类型/严重度/需求/版本随创建提交");
+  assert(splitReq && splitReq.tasks[1].itemType === "task" && splitReq.tasks[1].severity == null
+    && splitReq.tasks[1].demandId == null && splitReq.tasks[1].versionId == null,
+    "未改的条目保持默认，不臆造关联");
 
   await sleep(300);
   const errors = cdp.errors.filter(e => !/favicon/.test(e));

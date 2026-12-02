@@ -69,6 +69,12 @@ public class AiAssistantDraft {
     private String ownerName;
     private List<AiAssistantOption> ownerOptions = new ArrayList<AiAssistantOption>();
 
+    /* ---- update_task 关联需求：linkDemandId 为确认值，query 为模型写出的关键词 ---- */
+    private String linkDemandId;
+    private String linkDemandQuery;
+    /** 展示：已解析需求标题，确认时不回传 */
+    private String linkDemandTitle;
+
     /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
     private String demandQuery;
     private String dependsOnTaskId;

@@ -445,3 +445,26 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .cal-side-head h3{font-size:14px;font-weight:650;}
 .cal-side-list{display:flex;flex-direction:column;gap:var(--space-2);max-height:520px;overflow-y:auto;}
 .cal-side .card{padding:10px 10px 10px 13px;}
+
+/* ===================== 列表批量一句话调整 ===================== */
+/* 预览行：勾选后可应用；字段用「前 → 后」对照，未匹配到原因就地说明 */
+.ai-batch-sheet .sheet-body{max-height:min(78vh,720px);}
+.ai-batch-answer{margin:0;font-size:13px;line-height:20px;color:var(--text-2);}
+.ai-batch-warns{margin:0;padding-left:18px;font-size:12px;line-height:18px;color:var(--warning-fg);}
+.ai-batch-list{display:flex;flex-direction:column;gap:6px;max-height:44vh;overflow:auto;}
+.ai-batch-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface);cursor:pointer;}
+.ai-batch-row.off{opacity:.62;}
+.ai-batch-row input{margin-top:2px;flex:none;accent-color:var(--primary);}
+.ai-batch-main{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.ai-batch-title{font-size:13px;font-weight:600;color:var(--text);word-break:break-all;}
+.ai-batch-meta{font-size:12px;color:var(--text-3);}
+.ai-batch-chips{display:flex;flex-wrap:wrap;gap:4px 10px;}
+.ai-batch-chip{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;color:var(--text-2);}
+.ai-batch-chip b{font-weight:600;color:var(--text-3);}
+.ai-batch-chip i{font-style:normal;color:var(--text-3);}
+.ai-batch-chip .to{color:var(--primary-fg);font-weight:600;}
+.ai-batch-reason{font-size:12px;color:var(--text-3);}
+.ai-batch-fails{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px;font-size:12px;}
+.ai-batch-fails li{display:flex;gap:8px;justify-content:space-between;color:var(--text-2);}
+.ai-batch-fails em{font-style:normal;color:var(--danger-fg);text-align:right;}

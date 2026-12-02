@@ -64,6 +64,9 @@ public class AiAssistantConfirmRequest {
     private LocalDate dueDate;
     @Size(max = 2000, message = "描述不能超过 2000 字")
     private String description;
+    /** 关联需求：须与工作项同项目，确认时按可见范围重新校验 */
+    @Size(max = 32, message = "需求ID不合法")
+    private String linkDemandId;
 
     /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
     @Size(max = 2000, message = "验收标准不能超过 2000 字")

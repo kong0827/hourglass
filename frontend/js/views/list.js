@@ -14,6 +14,7 @@ import { guard, serverDecision } from "../core/transitions.js";
 import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
 import { moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
+import { openBatchAiDialog } from "../core/task-batch-ai.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { taskVersionsText, taskVersionLinksHTML, assocLinkHTML, taskIsPublished, taskPublicationHTML, taskPublicationText, CAT_DEFAULT_COLOR, COLUMNS, PRIORITIES, avatarHTML, colMeta, colName, demandNoText, duePresetDate, fmtShortMD, fmtTs, itemNoText, parseDate, priName, priTagHTML, severityBadgeHTML, spanText, typeBadgeHTML, typeName } from "../lib/format.js";
@@ -963,6 +964,7 @@ function syncListSelectionUI(){
       var pubOK = canBulkPublish(checkedIds);
       listBulkBar.innerHTML = '<div class="bulk-bar">' +
         '<span class="bk-n">已选 ' + n + ' 项</span>' +
+        '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>' +
         '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>' +
         '<button class="btn sm" type="button" data-bulk="owner">改负责人</button>' +
         '<button class="btn sm" type="button" data-bulk="due">改截止</button>' +
@@ -1000,7 +1002,7 @@ function canBulkPublish(ids){
   }
   return true;
 }
-function refreshAfterBulkPublication(){
+function refreshAfterBulkWrite(){
   rt.listSelected = {};
   loadList();
   loadBoard({silent:true});
@@ -1042,7 +1044,7 @@ function openBulkPublicationDialog(){
       UI.syncBusy(false);
       UI.closeModal(layer);
       toast("已标记 " + ((res && res.marked) || ids.length) + " 项为发布过（仅影响展示与筛选）", "fs");
-      refreshAfterBulkPublication();
+      refreshAfterBulkWrite();
     }).catch(function(ex){
       UI.syncBusy(false);
       ok.disabled = false;
@@ -1065,7 +1067,7 @@ function revokeBulkPublication(){
       .then(function(res){
         UI.syncBusy(false);
         toast("已撤销 " + ((res && res.revoked) || ids.length) + " 项发布标记", "fs");
-        refreshAfterBulkPublication();
+        refreshAfterBulkWrite();
       }).catch(function(ex){
         UI.syncBusy(false);
         toast(ex.message || "批量撤销失败", "bad");
@@ -1228,6 +1230,7 @@ if(listBulkBar){
     }
     if(kind === "pub"){ openBulkPublicationDialog(); return; }
     if(kind === "pub-revoke"){ revokeBulkPublication(); return; }
+    if(kind === "ai"){ openBatchAiDialog(bulkIds(), refreshAfterBulkWrite); return; }
     if(kind === "tag"){
       UI.showPrompt({ title: "批量添加标签", label: "标签名（≤16 字，已存在则跳过）", maxLength: 16, okText: "添加" })
         .then(function(input){

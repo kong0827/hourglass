@@ -19,6 +19,10 @@ import com.hourglass.dto.AiAssistantPlanStepResult;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiCapability;
+import com.hourglass.dto.AiTaskBatchConfirmRequest;
+import com.hourglass.dto.AiTaskBatchConfirmResponse;
+import com.hourglass.dto.AiTaskBatchPreviewRequest;
+import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiAssistantContext;
@@ -432,6 +436,89 @@ class AiAssistantServiceTest {
         assertEquals("U2", save.getValue().getOwnerUserId());
         assertEquals("doing", save.getValue().getBoardColumn());
         assertEquals(old.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+    }
+
+    @Test
+    void updateTaskResolvesSameProjectDemandQueryAndLinksOnConfirm() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        searchReturns(demand("D1", "P1", "pass", 7L));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "pass", 7L));
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+
+        assertEquals("update_task", chat.getIntent());
+        assertEquals("D1", chat.getDraft().getLinkDemandId(), "同项目唯一命中应直接解析成确认值");
+        assertEquals("需求 D1", chat.getDraft().getLinkDemandTitle());
+        assertTrue(values(chat.getDraft().getDemandCandidates()).contains("D1"));
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("未关联", changeOf(preview, "linkDemandId").getBefore());
+        assertEquals("需求 D1", changeOf(preview, "linkDemandId").getAfter());
+
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenReturn(old);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("D1", save.getValue().getDemandId());
+    }
+
+    @Test
+    void updateTaskLinkDemandRejectsCrossProjectHitAndAsksToChooseAgain() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        /* 搜到了别的项目的需求：不能自动关联，也不能塞进候选 */
+        searchReturns(demand("D2", "P2", "pass", 3L));
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+
+        assertNull(chat.getDraft().getLinkDemandId());
+        assertEquals("对账", chat.getDraft().getLinkDemandQuery());
+        assertTrue(chat.getDraft().getDemandCandidates().isEmpty(), "跨项目需求不能出现在候选里");
+        /* 预检只读，把问题放进 warnings 而不是抛给调用方 */
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("没有唯一匹配"));
+        AppException confirm = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, confirm.getCode());
+        assertTrue(confirm.getMessage().contains("重新选择"));
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void updateTaskLinkDemandCanBeChosenOnCardAfterQueryMissed() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        searchReturns();
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+        assertNull(chat.getDraft().getLinkDemandId());
+        Demand chosen = demand("D1", "P1", "pass", 7L);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(chosen);
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setLinkDemandId("D1");
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+        assertEquals("需求 D1", changeOf(preview, "linkDemandId").getAfter());
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenReturn(old);
+        service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("D1", save.getValue().getDemandId());
     }
 
     @Test
@@ -2287,6 +2374,193 @@ class AiAssistantServiceTest {
         assertEquals("create_task", step.getAction());
         assertEquals("ok", step.getStatus());
         assertEquals(Boolean.TRUE, step.getVerified());
+    }
+
+    // ==================== 列表多选：一句话批量调整 ====================
+
+    @Test
+    void batchPreviewShowsPerTaskFieldDifferences() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Task k1 = task("K1", WS, "doing");
+        k1.setOwner("张三");
+        k1.setOwnerUserId("U2");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setOwner("李四");
+        k2.setOwnerUserId("U3");
+        k2.setPriority("P1");
+        k2.setDueDate(LocalDate.of(2026, 12, 10));
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        modelSays("{\"owner\":\"李四\",\"priority\":\"P1\",\"dueDate\":\"2026-12-10\","
+                + "\"demand\":\"\",\"answer\":\"这两个都改由李四负责\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都交给李四，优先级 P1，12 月 10 日前完成"));
+
+        assertNotNull(out.getRequestId());
+        assertEquals(2, out.getItems().size());
+        AiTaskBatchPreviewResponse.Item first = out.getItems().get(0);
+        assertEquals("K1", first.getTaskId());
+        assertEquals("项目甲", first.getProjectName());
+        assertTrue(first.isApplicable());
+        assertEquals("张三", batchChangeOf(first, "owner").getBefore());
+        assertEquals("李四", batchChangeOf(first, "owner").getAfter());
+        assertEquals("P2", batchChangeOf(first, "priority").getBefore());
+        assertEquals("P1", batchChangeOf(first, "priority").getAfter());
+        assertEquals("未设置", batchChangeOf(first, "dueDate").getBefore());
+        assertEquals("2026-12-10", batchChangeOf(first, "dueDate").getAfter());
+        AiTaskBatchPreviewResponse.Item second = out.getItems().get(1);
+        assertFalse(second.isApplicable(), "三个字段都已与目标一致，不应再产生变更");
+        assertTrue(second.getChanges().isEmpty());
+        assertEquals("没有需要调整的字段", second.getReason());
+    }
+
+    @Test
+    void batchPreviewMatchesDemandInsideEachTaskProject() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        Task k1 = task("K1", WS, "doing");
+        Task k2 = task("K2", WS, "doing");
+        k2.setReqId("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        Demand hit = demand("D1", "P1", "plan", 1L);
+        hit.setTitle("对账中心");
+        Demand finished = demand("D2", "P1", "done", 1L);
+        finished.setTitle("对账中心");
+        searchReturns(hit, finished);
+        modelSays("{\"demand\":\"对账\",\"answer\":\"关联对账需求\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都关联对账需求"));
+
+        AiTaskBatchPreviewResponse.Item first = out.getItems().get(0);
+        assertTrue(first.isApplicable());
+        assertEquals("未关联", batchChangeOf(first, "demand").getBefore());
+        assertEquals("对账中心", batchChangeOf(first, "demand").getAfter());
+        AiTaskBatchPreviewResponse.Item second = out.getItems().get(1);
+        assertFalse(second.isApplicable(), "需求只在项目甲里，项目乙的工作项不能跨项目关联");
+        assertTrue(second.getReason().contains("本项目没有匹配"));
+    }
+
+    @Test
+    void batchPreviewWarnsWhenOwnerAndPriorityCannotBeResolved() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"owner\":\"王五\",\"priority\":\"特急\",\"answer\":\"尝试调整\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1"), "交给王五，优先级特急"));
+
+        assertTrue(out.getWarnings().contains("没找到成员「王五」，负责人未调整"));
+        assertTrue(out.getWarnings().contains("无法识别优先级「特急」，优先级未调整"));
+        assertFalse(out.getItems().get(0).isApplicable());
+        assertEquals("没有需要调整的字段", out.getItems().get(0).getReason());
+    }
+
+    @Test
+    void batchConfirmAppliesOnlyCheckedSubsetAndConsumesDraft() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task k1 = task("K1", WS, "doing");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setPriority("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        modelSays("{\"priority\":\"P0\",\"answer\":\"都提到 P0\"}");
+        AiTaskBatchPreviewResponse preview = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都提到 P0"));
+
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId(preview.getRequestId());
+        confirm.setTaskIds(Arrays.asList("K2"));
+        AiTaskBatchConfirmResponse out = service.batchConfirm(USER, WS, confirm);
+
+        assertEquals(1, out.getUpdated());
+        assertTrue(out.getFailed().isEmpty());
+        verify(taskService).update(eq(USER), eq(WS), eq("K2"), any(TaskSaveRequest.class));
+        verify(taskService, never()).update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class));
+        AppException again = assertThrows(AppException.class,
+                () -> service.batchConfirm(USER, WS, confirm));
+        assertEquals(400, again.getCode());
+        assertTrue(again.getMessage().contains("预览已失效"));
+    }
+
+    @Test
+    void batchConfirmKeepsOtherItemsWhenOneFailsAndPreservesUnchangedFields() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task k1 = task("K1", WS, "doing");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setPriority("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenThrow(new AppException(409, "状态已变化，请刷新后重试"));
+        modelSays("{\"priority\":\"P0\",\"answer\":\"都提到 P0\"}");
+        AiTaskBatchPreviewResponse preview = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都提到 P0"));
+
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId(preview.getRequestId());
+        AiTaskBatchConfirmResponse out = service.batchConfirm(USER, WS, confirm);
+
+        assertEquals(1, out.getUpdated());
+        assertEquals(1, out.getFailed().size());
+        assertEquals("K1", out.getFailed().get(0).getTaskId());
+        assertTrue(out.getFailed().get(0).getReason().contains("状态已变化"));
+        assertTrue(out.getMessage().contains("已更新 1 个工作项"));
+        assertTrue(out.getMessage().contains("1 个未更新"));
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K2"), save.capture());
+        assertEquals("doing", save.getValue().getBoardColumn(), "整单复制，不能把看板列冲掉");
+        assertEquals("登录页改版", save.getValue().getTitle());
+        assertEquals("P0", save.getValue().getPriority());
+        assertEquals(k2.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+    }
+
+    @Test
+    void batchConfirmRejectsUnknownDraft() {
+        member(USER);
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId("no-such-draft");
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.batchConfirm(USER, WS, confirm));
+
+        assertEquals(400, error.getCode());
+        verifyNoInteractions(taskService);
+    }
+
+    private static AiTaskBatchPreviewRequest batchRequest(List<String> ids, String command) {
+        AiTaskBatchPreviewRequest req = new AiTaskBatchPreviewRequest();
+        req.setTaskIds(ids);
+        req.setCommand(command);
+        return req;
+    }
+
+    private static AiTaskBatchPreviewResponse.Change batchChangeOf(
+            AiTaskBatchPreviewResponse.Item item, String field) {
+        for (AiTaskBatchPreviewResponse.Change change : item.getChanges()) {
+            if (field.equals(change.getField())) {
+                return change;
+            }
+        }
+        return null;
     }
 
     private static AiAssistantPreviewChange changeOf(AiAssistantPreview preview, String field) {

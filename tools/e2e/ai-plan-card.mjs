@@ -207,6 +207,16 @@ const harness = `<!doctype html>
     if(action === "log_time") missing.push({ field:"timeDate", label:"实际工作日期", hint:"补记日期不能晚于今天" });
     return { code:0, data:{ intent:action, answer:"请核对草稿。", requestId:"d-e2e-" + action, draft:base, missing:missing } };
   }
+  function linkDemandDraft(){
+    return { code:0, data:{ intent:"update_task", answer:"已按同项目需求整理。", requestId:"d-e2e-link",
+      draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页表单缺失",
+        linkDemandId:"D1", linkDemandTitle:"对账需求", linkDemandQuery:"对账",
+        demandCandidates:[{ value:"D1", label:"对账需求 · DM-012" },{ value:"D2", label:"结算需求 · DM-013" }] }, missing:[] } };
+  }
+  function linkDemandMissDraft(){
+    return { code:0, data:{ intent:"update_task", answer:"没有匹配到可关联的需求。", requestId:"d-e2e-link-miss",
+      draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页表单缺失", linkDemandQuery:"对账" }, missing:[] } };
+  }
   function planQuery(){
     return { code:0, data:{ intent:"plan", answer:"先查询再汇总。", requestId:"p-e2e-query",
       plan:{ title:"只读查询", summary:"检查当前项目", steps:[
@@ -286,6 +296,8 @@ const harness = `<!doctype html>
       if(asked.indexOf("日常操作") >= 0) return json(planDaily());
       if(asked.indexOf("回归") >= 0) return json(planClear());
       if(asked.indexOf("仅清空描述") >= 0) return json(planClearOnly());
+      if(asked.indexOf("关联需求未命中") >= 0) return json(linkDemandMissDraft());
+      if(asked.indexOf("关联需求") >= 0) return json(linkDemandDraft());
       var daily = ["update_task", "update_demand", "add_subtask", "add_dependency", "add_comment", "log_time"].filter(function(a){ return asked.indexOf(a) >= 0; })[0];
       if(daily) return json(dailyDraft(daily));
       return json(chatCalls.length === 1 ? planA() : chatCalls.length === 2 ? planTargets() : planSimple());
@@ -1280,6 +1292,34 @@ try {
   await waitFor(`window.__aiMock.taskConfirmCalls.length === ${taskClearBase + 1}`, "单步仅清空描述确认");
   const taskClear = await evaluate(`window.__aiMock.taskConfirmCalls[${taskClearBase}]`);
   check(JSON.stringify(taskClear.clearFields) === '["description"]' && !("description" in taskClear), "AB4 单步 clearFields 描述随确认提交");
+
+  // ---------- AC 更新工作项卡片可改关联需求（仅同项目候选） ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("关联需求卡片检查");
+  await waitFor(`!!document.querySelector("[data-ai-update-demand]")`, "AC0 关联需求下拉渲染");
+  const linkSel = await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-update-demand]");
+    return { value:s.value, n:s.options.length, first:s.options[0].textContent };
+  })()`);
+  check(linkSel.value === "D1" && linkSel.n === 3 && linkSel.first.indexOf("不修改") >= 0,
+    "AC1 关联需求默认选中服务端解析值，并可改回不修改");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-update-demand]");
+    s.value = "D2";
+    s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`document.querySelector("[data-ai-update-demand]").value === "D2"`, "AC2 改选另一条需求");
+  const linkBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${linkBase + 1}`, "AC3 关联需求随确认提交");
+  const linkBody = await evaluate(`window.__aiMock.taskConfirmCalls[${linkBase}]`);
+  check(linkBody.linkDemandId === "D2", "AC4 确认载荷带用户改选的需求，而不是模型原值");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("关联需求未命中检查");
+  await waitFor(`(document.querySelector(".ai-target-meta") || {}).textContent && document.querySelector(".ai-target-meta").textContent.indexOf("没有匹配到") >= 0`, "AC5 未命中给出重选提示");
+  check(await evaluate(`document.querySelector("[data-ai-confirm]").disabled`), "AC6 未解析到需求时确认禁用，需重选");
 
   check(errors.length === 0, "F1 页面无 JS 异常" + (errors.length ? "：" + errors.join(" | ") : ""));
 } catch (e) {

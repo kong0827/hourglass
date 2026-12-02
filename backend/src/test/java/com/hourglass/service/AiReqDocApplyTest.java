@@ -6,6 +6,7 @@ import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiSplitResponse;
 import com.hourglass.dto.GanttDepRequest;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.TaskMapper;
@@ -19,6 +20,8 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -42,8 +45,9 @@ class AiReqDocApplyTest {
     private final TaskCommandService taskService = mock(TaskCommandService.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final GanttService gantt = mock(GanttService.class);
+    private final DemandService demandService = mock(DemandService.class);
     private final AiReqDocService service = new AiReqDocService(docs, tasks, mock(AiConfigService.class),
-            mock(AiClient.class), taskService, access, gantt);
+            mock(AiClient.class), taskService, access, gantt, demandService);
     private int seq;
 
     @BeforeEach
@@ -95,6 +99,65 @@ class AiReqDocApplyTest {
         assertEquals(0, r.getLinked(), "前置被跳过时不连线");
         verify(tasks, never()).selectTitles(anyString(), any());
         verify(gantt, never()).createDep(anyString(), anyString(), any(GanttDepRequest.class));
+    }
+
+    @Test
+    void appliesDemandTypeAndVersionOnCreatedTask() {
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", PROJECT));
+        AiSplitResponse.DraftTask a = draft("接口实现", 0, -1);
+        a.setDemandId("D1");
+        a.setItemType("bug");
+        a.setSeverity("critical");
+        a.setVersionId("V1");
+
+        AiApplyResult r = service.applyTasks(USER, WS, DOC, Arrays.asList(a));
+
+        assertEquals(1, r.getCreated());
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("D1", save.getValue().getDemandId());
+        assertEquals("bug", save.getValue().getItemType());
+        assertEquals("critical", save.getValue().getSeverity());
+        assertEquals(Collections.singletonList("V1"), save.getValue().getVersionIds());
+    }
+
+    @Test
+    void bugWithoutSeverityDefaultsToMajor() {
+        AiSplitResponse.DraftTask a = draft("缺陷兜底", 0, -1);
+        a.setItemType("bug");
+
+        AiApplyResult r = service.applyTasks(USER, WS, DOC, Arrays.asList(a));
+
+        assertEquals(1, r.getCreated());
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("major", save.getValue().getSeverity());
+    }
+
+    @Test
+    void crossProjectDemandFailsOnlyThatItem() {
+        when(demandService.getVisible(WS, USER, "D9")).thenReturn(demand("D9", "P2"));
+        AiSplitResponse.DraftTask bad = draft("跨项目关联", 0, -1);
+        bad.setDemandId("D9");
+
+        AiApplyResult r = service.applyTasks(USER, WS, DOC, Arrays.asList(bad, draft("正常创建", 1, -1)));
+
+        assertEquals(1, r.getCreated());
+        assertEquals(1, r.getFailed().size());
+        assertEquals("跨项目关联", r.getFailed().get(0).getTitle());
+        assertTrue(r.getFailed().get(0).getReason().contains("同项目"));
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService, times(1)).create(eq(USER), eq(WS), save.capture());
+        assertNull(save.getValue().getDemandId());
+        assertEquals("task", save.getValue().getItemType());
+    }
+
+    private static Demand demand(String id, String reqId) {
+        Demand d = new Demand();
+        d.setId(id);
+        d.setReqId(reqId);
+        d.setTitle("需求 " + id);
+        return d;
     }
 
     @Test

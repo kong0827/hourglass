@@ -215,6 +215,15 @@
 .ai-item .ai-owner{height:24px;max-width:140px;padding:0 4px;font-size:12px;border-radius:var(--r-xs);
   border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;
   text-overflow:ellipsis;}
+/* AI 拆分草稿：类型/关联需求/版本就地下拉；需求名单可能很长，截断显示 */
+.ai-item .ai-type,.ai-item .ai-demand,.ai-item .ai-version{height:24px;max-width:150px;padding:0 4px;font-size:12px;
+  border-radius:var(--r-xs);border:1px solid var(--border);background:var(--surface);color:var(--text-2);
+  font-family:inherit;text-overflow:ellipsis;}
+.ai-item .ai-demand{max-width:200px;}
+/* 严重度只在类型切到缺陷时出现 */
+.ai-item .ai-sev{display:none;height:24px;max-width:110px;padding:0 4px;font-size:12px;border-radius:var(--r-xs);
+  border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;}
+.ai-item.is-bug .ai-sev{display:inline-block;}
 .ai-item .ai-case-module{height:24px;width:112px;padding:0 6px;font-size:12px;border-radius:var(--r-xs);
   border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-family:inherit;}
 .ai-case-steps{margin-top:2px;font-size:12px;color:var(--text-2);}
