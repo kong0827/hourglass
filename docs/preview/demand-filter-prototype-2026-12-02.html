@@ -1,0 +1,872 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求池筛选改版 · 交互原型 2026-12-02</title>
+<style>
+:root{
+  --bg:#f5f7fb;--surface:#ffffff;--surface-2:#f8fafc;--surface-3:#f1f4f9;
+  --line:#e5eaf2;--line-soft:#eef1f6;--line-strong:#d7dee9;
+  --text:#1f2937;--text-2:#5b6779;--text-3:#8a94a6;--text-inverse:#ffffff;
+  --primary:#3370ff;--primary-soft:#eef3ff;--primary-line:#c9d8ff;--primary-ink:#2456d9;
+  --green:#389e0d;--green-soft:#f0f9eb;--orange:#d48806;--orange-soft:#fff7e8;
+  --red:#cf1322;--red-soft:#fef1f0;--purple:#7a5af8;--purple-soft:#f4f3ff;
+  --shadow-md:0 8px 24px rgba(16,24,40,.10),0 2px 6px rgba(16,24,40,.06);
+  --shadow-lg:0 18px 44px rgba(16,24,40,.16),0 4px 10px rgba(16,24,40,.06);
+  --r-sm:8px;--r-md:10px;--r-lg:14px;--r-pill:999px;
+  --row-h:44px;
+}
+html[data-theme="dark"]{
+  --bg:#0f1420;--surface:#161d2b;--surface-2:#1b2333;--surface-3:#212b3d;
+  --line:#2a3548;--line-soft:#232d3f;--line-strong:#36445c;
+  --text:#e6ebf3;--text-2:#a6b1c2;--text-3:#7b8798;--text-inverse:#0f1420;
+  --primary:#5a8bff;--primary-soft:#1c2a4a;--primary-line:#2f4a86;--primary-ink:#a9c2ff;
+  --green:#73c84a;--green-soft:#1c2c18;--orange:#e0a43c;--orange-soft:#33270f;
+  --red:#f0665c;--red-soft:#3a1d1b;--purple:#a08dff;--purple-soft:#251f45;
+  --shadow-md:0 8px 24px rgba(0,0,0,.35);
+  --shadow-lg:0 18px 44px rgba(0,0,0,.45);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg);color:var(--text);
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+svg{display:block}
+.proto-bar{
+  height:40px;display:flex;align-items:center;gap:10px;padding:0 20px;
+  background:var(--surface);border-bottom:1px solid var(--line);
+  font-size:12px;color:var(--text-3);
+}
+.proto-bar b{color:var(--text);font-weight:600}
+.proto-bar .dot{width:4px;height:4px;border-radius:50%;background:var(--text-3)}
+.proto-bar .spacer{flex:1}
+.theme-btn{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;
+  border:1px solid var(--line);border-radius:var(--r-pill);color:var(--text-2);
+}
+.theme-btn:hover{border-color:var(--line-strong);color:var(--text)}
+
+.app-head{height:52px;display:flex;align-items:center;gap:14px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;letter-spacing:.2px}
+.brand-mark{width:24px;height:24px;border-radius:7px;background:var(--primary);color:#fff;display:grid;place-items:center}
+.crumb{color:var(--text-3);font-size:12px;display:flex;align-items:center;gap:6px}
+.crumb .sep{opacity:.6}
+
+.page{padding:18px 20px 40px}
+.page-title{display:flex;align-items:baseline;gap:10px;margin:0 0 14px}
+.page-title h1{font-size:19px;margin:0;letter-spacing:.2px}
+.page-title span{font-size:12px;color:var(--text-3)}
+
+.preset-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.preset-tab{position:relative;padding:9px 10px;color:var(--text-2);font-size:13px;border-radius:6px 6px 0 0}
+.preset-tab:hover{color:var(--text);background:var(--surface-2)}
+.preset-tab[aria-selected="true"]{color:var(--primary-ink);font-weight:600}
+.preset-tab[aria-selected="true"]::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:2px;border-radius:2px;background:var(--primary)}
+.preset-tab .n{color:var(--text-3);font-size:11px;margin-left:5px;font-weight:400}
+.preset-tab[aria-selected="true"] .n{color:var(--primary-ink)}
+
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.search{position:relative;flex:0 1 280px;min-width:200px}
+.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-3)}
+.search input{
+  width:100%;height:32px;padding:0 10px 0 32px;border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--surface);outline:none;color:var(--text);
+}
+.search input::placeholder{color:var(--text-3)}
+.search input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+
+.filter-wrap{position:relative}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);color:var(--text-2);
+  transition:border-color .15s,background .15s,color .15s;
+}
+.btn:hover{border-color:var(--line-strong);color:var(--text)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-ink);border-color:var(--primary-ink)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--surface-3)}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.filter-btn[data-active="true"]{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink)}
+.filter-btn .n{
+  min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-pill);
+  background:var(--primary);color:#fff;font-size:11px;display:inline-grid;place-items:center;
+}
+.toolbar .spacer{flex:1}
+.control{display:inline-flex;align-items:center;gap:6px;color:var(--text-3);font-size:12px;white-space:nowrap}
+.control select{
+  height:32px;padding:0 26px 0 10px;border:1px solid var(--line);border-radius:var(--r-sm);
+  background:var(--surface);color:var(--text-2);appearance:none;outline:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%238a94a6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 8l3-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 8px center;
+}
+.control select:focus{border-color:var(--primary)}
+.total{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+.active-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);font-size:12px;color:var(--text-3)}
+.active-bar[hidden]{display:none}
+.active-chip{
+  display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 4px 0 9px;border-radius:var(--r-pill);
+  background:var(--surface-3);color:var(--text-2);border:1px solid transparent;
+}
+.active-chip:hover{border-color:var(--line-strong)}
+.active-chip b{font-weight:500;color:var(--text)}
+.active-chip .x{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:var(--text-3)}
+.active-chip .x:hover{background:var(--line);color:var(--text)}
+.active-bar .clear{margin-left:auto;color:var(--text-3)}
+.active-bar .clear:hover{color:var(--text)}
+
+.table-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;position:relative}
+.table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.table th{
+  text-align:left;font-weight:500;color:var(--text-3);font-size:12px;
+  padding:9px 12px;background:var(--surface-2);border-bottom:1px solid var(--line);
+}
+.table td{padding:0 12px;height:var(--row-h);border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.table tbody tr:last-child td{border-bottom:0}
+.table tbody tr:hover td{background:var(--surface-2)}
+.table .num{color:var(--text-3);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.table .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.table .title:hover{color:var(--primary-ink);cursor:pointer}
+.cell-muted{color:var(--text-2)}
+.pri{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+.pri i{width:6px;height:6px;border-radius:50%;background:var(--text-3)}
+.pri[data-pri="P0"]{color:var(--red)}.pri[data-pri="P0"] i{background:var(--red)}
+.pri[data-pri="P1"]{color:var(--orange)}.pri[data-pri="P1"] i{background:var(--orange)}
+.pri[data-pri="P2"]{color:var(--primary-ink)}.pri[data-pri="P2"] i{background:var(--primary)}
+.pri[data-pri="P3"]{color:var(--text-3)}.pri[data-pri="P3"] i{background:var(--text-3)}
+.status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.status i{width:6px;height:6px;border-radius:50%}
+.status[data-st="待评审"] i{background:var(--orange)}
+.status[data-st="已排期"] i{background:var(--primary)}
+.status[data-st="进行中"] i{background:var(--purple)}
+.status[data-st="已完成"] i{background:var(--green)}
+.table-wrap{position:relative}
+.table-wrap.is-loading .table{opacity:.45;transition:opacity .15s}
+.table-wrap::after{
+  content:"";position:absolute;left:0;right:0;top:0;height:2px;background:var(--primary);
+  transform:scaleX(0);transform-origin:left;opacity:0;
+}
+.table-wrap.is-loading::after{animation:load 1s linear infinite;opacity:1}
+@keyframes load{0%{transform:scaleX(0)}60%{transform:scaleX(.7)}100%{transform:scaleX(1);opacity:0}}
+
+.empty{padding:56px 20px;text-align:center;color:var(--text-3)}
+.empty svg{margin:0 auto 10px;color:var(--text-3);opacity:.7}
+.empty b{display:block;color:var(--text-2);font-weight:500;margin-bottom:4px}
+.empty .btn{margin-top:14px}
+
+/* ---------- 筛选面板 ---------- */
+.panel{
+  position:absolute;top:calc(100% + 8px);left:0;z-index:60;width:440px;
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-lg);display:flex;flex-direction:column;max-height:min(78vh,640px);
+  animation:pop .14s ease-out;
+}
+@keyframes pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.panel[hidden]{display:none}
+.panel-head{display:flex;align-items:center;gap:8px;padding:12px 14px 10px;border-bottom:1px solid var(--line-soft)}
+.panel-head .t{font-weight:600;font-size:13px}
+.panel-head .sel{font-size:12px;color:var(--text-3)}
+.panel-head .sel b{color:var(--primary-ink);font-weight:600}
+.panel-head .clear{margin-left:auto;font-size:12px;color:var(--text-3)}
+.panel-head .clear:hover{color:var(--text)}
+.panel-body{padding:4px 14px 12px;overflow:auto;flex:1}
+.sec{padding:10px 0 4px}
+.sec + .sec{border-top:1px solid var(--line-soft)}
+.sec-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.sec-head .label{font-size:12px;color:var(--text-2);font-weight:500}
+.sec-head .hint{margin-left:auto;font-size:11px;color:var(--text-3)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.fchip{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;
+  border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);
+  color:var(--text-2);font-size:12px;transition:all .12s;
+}
+.fchip:hover{border-color:var(--line-strong);color:var(--text)}
+.fchip:focus{outline:none}
+.fchip:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.fchip .n{color:var(--text-3);font-size:11px}
+.fchip[aria-pressed="true"]{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink);font-weight:500}
+.fchip[aria-pressed="true"] .n{color:var(--primary-ink);opacity:.85}
+.fchip .tick{display:none;width:12px;height:12px}
+.fchip[aria-pressed="true"] .tick{display:block}
+
+.proj-search{position:relative;margin-bottom:8px}
+.proj-search svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-3)}
+.proj-search input{width:100%;height:30px;padding:0 10px 0 30px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);outline:none}
+.proj-search input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+.proj-list{max-height:196px;overflow:auto;border:1px solid var(--line-soft);border-radius:var(--r-md);padding:4px}
+.proj-group + .proj-group{margin-top:2px}
+.proj-group-head{
+  width:100%;display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;
+  color:var(--text-3);font-size:11px;text-align:left;
+}
+.proj-group-head:hover{background:var(--surface-2);color:var(--text-2)}
+.proj-group-head .caret{transition:transform .15s}
+.proj-group[data-open="false"] .caret{transform:rotate(-90deg)}
+.proj-group[data-open="false"] .proj-rows{display:none}
+.proj-group-head .n{margin-left:auto}
+.proj-row{
+  display:flex;align-items:center;gap:8px;padding:6px 8px 6px 20px;border-radius:6px;cursor:pointer;
+}
+.proj-row:hover{background:var(--surface-2)}
+.proj-row input{accent-color:var(--primary);width:14px;height:14px;margin:0;cursor:pointer}
+.proj-row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text-2)}
+.proj-row input:checked + .name{color:var(--text);font-weight:500}
+.proj-row .n{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.proj-row.all{background:transparent;padding-left:8px}
+.proj-row.all .name{color:var(--text-2)}
+.proj-none{padding:16px;text-align:center;color:var(--text-3);font-size:12px}
+.cat-locked{
+  display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:var(--r-md);
+  background:var(--surface-2);color:var(--text-3);font-size:12px;line-height:1.5;
+}
+.cat-locked svg{flex:0 0 auto;margin-top:1px;opacity:.8}
+.cat-note{font-size:11px;color:var(--orange);margin:6px 0 0}
+.panel-foot{
+  display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line);
+  background:var(--surface);border-radius:0 0 var(--r-lg) var(--r-lg);
+}
+.panel-foot .count{font-size:12px;color:var(--text-3)}
+.panel-foot .count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.panel-foot .spacer{flex:1}
+.panel-foot .note{font-size:11px;color:var(--text-3)}
+
+.toast{
+  position:fixed;left:50%;bottom:32px;transform:translateX(-50%) translateY(8px);
+  background:var(--text);color:var(--surface);padding:8px 14px;border-radius:var(--r-pill);
+  font-size:12px;opacity:0;pointer-events:none;transition:all .2s;z-index:100;
+  box-shadow:var(--shadow-md);
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (max-width:760px){
+  .proto-bar{display:none}
+  .page{padding:12px}
+  .toolbar .control span{display:none}
+  .search{flex:1 1 100%}
+  .panel{position:fixed;left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:80vh}
+  .table th:nth-child(7),.table td:nth-child(7),
+  .table th:nth-child(8),.table td:nth-child(8){display:none}
+  .total{display:none}
+}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <b>交互原型</b><span>需求池筛选改版</span><span class="dot"></span><span>2026-12-02</span>
+  <span class="spacer"></span>
+  <button class="theme-btn" id="themeBtn" type="button" aria-label="切换主题">
+    <svg id="themeIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4"/></svg>
+    <span id="themeLabel">深色</span>
+  </button>
+</div>
+
+<div class="app-head">
+  <div class="brand">
+    <span class="brand-mark">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></svg>
+    </span>
+    沙漏
+  </div>
+  <div class="crumb">需求<span class="sep">/</span><span>需求池</span></div>
+</div>
+
+<main class="page">
+  <div class="page-title">
+    <h1>需求池</h1>
+    <span>全部项目 · 18 条演示数据</span>
+  </div>
+
+  <div class="preset-tabs" role="tablist" aria-label="需求状态" id="presetTabs"></div>
+
+  <div class="toolbar">
+    <div class="search">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+      <input id="q" type="search" placeholder="搜索全部需求…" aria-label="搜索需求">
+    </div>
+
+    <div class="filter-wrap">
+      <button class="btn filter-btn" id="filterBtn" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M6.5 12h11M10 19h4"/></svg>
+        筛选<span class="n" id="filterCount" hidden>0</span>
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg>
+      </button>
+
+      <div class="panel" id="panel" hidden role="dialog" aria-label="筛选需求" aria-modal="false">
+        <div class="panel-head">
+          <span class="t">筛选需求</span>
+          <span class="sel" id="panelSel"></span>
+          <button class="clear" type="button" id="panelClear">清空筛选</button>
+        </div>
+        <div class="panel-body">
+          <section class="sec">
+            <div class="sec-head"><span class="label">优先级</span></div>
+            <div class="chips" id="priChips"></div>
+          </section>
+
+          <section class="sec">
+            <div class="sec-head"><span class="label">类型</span></div>
+            <div class="chips" id="kindChips"></div>
+          </section>
+
+          <section class="sec">
+            <div class="sec-head"><span class="label">项目</span><span class="hint">不选 = 全部项目</span></div>
+            <div class="proj-search">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4 4"/></svg>
+              <input id="projQ" type="search" placeholder="搜索项目" aria-label="搜索项目">
+            </div>
+            <div class="proj-list" id="projList"></div>
+          </section>
+
+          <section class="sec">
+            <div class="sec-head"><span class="label">分类</span><span class="hint" id="catHint"></span></div>
+            <div id="catBox"></div>
+          </section>
+        </div>
+        <div class="panel-foot">
+          <span class="count">当前结果 <b id="panelTotal">0</b> 条</span>
+          <span class="note" id="panelNote"></span>
+          <span class="spacer"></span>
+          <button class="btn sm primary" type="button" id="panelDone">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <span class="spacer"></span>
+    <span class="total" id="totalText"></span>
+    <label class="control"><span>分组</span>
+      <select aria-label="分组方式"><option>不分组</option><option>按状态</option><option>按优先级</option><option>按项目</option></select>
+    </label>
+    <label class="control"><span>二级</span>
+      <select aria-label="二级分组"><option>不分组</option><option>按状态</option><option>按类型</option></select>
+    </label>
+    <label class="control"><span>排序</span>
+      <select aria-label="排序方式"><option>默认排序</option><option>按优先级</option><option>按期望交付</option><option>按 WSJF</option></select>
+    </label>
+  </div>
+
+  <div class="active-bar" id="activeBar" hidden></div>
+
+  <div class="table-card">
+    <div class="table-wrap" id="tableWrap">
+      <table class="table">
+        <colgroup>
+          <col style="width:96px"><col><col style="width:88px"><col style="width:96px">
+          <col style="width:92px"><col style="width:132px"><col style="width:80px"><col style="width:96px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>编号</th><th>标题</th><th>优先级</th><th>类型</th><th>状态</th><th>项目</th><th>负责人</th><th>期望交付</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16l-6.5 7.5V19l-3 1.5v-8z"/></svg>
+        <b>没有符合条件的需求</b>
+        <span>可以放宽筛选条件或清空后重试</span>
+        <div><button class="btn sm" type="button" id="emptyClear">清空筛选</button></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var PRI = [
+    { id:"P0", name:"最高" },
+    { id:"P1", name:"高" },
+    { id:"P2", name:"中" },
+    { id:"P3", name:"低" }
+  ];
+  var KINDS = ["新功能", "体验优化", "缺陷"];
+  var STATUS = ["待评审", "已排期", "进行中", "已完成"];
+  var PRESETS = [
+    { id:"all", name:"全部" },
+    { id:"待评审", name:"待评审" },
+    { id:"已排期", name:"已排期" },
+    { id:"进行中", name:"进行中" },
+    { id:"已完成", name:"已完成" }
+  ];
+  var SETS = [
+    { id:"trade", name:"交易平台", projects:["p-trade","p-clear","p-risk"] },
+    { id:"data", name:"数据平台", projects:["p-dw","p-metric"] },
+    { id:"client", name:"客户端", projects:["p-mobile"] }
+  ];
+  var PROJECTS = [
+    { id:"p-trade", name:"集中交易系统", set:"trade" },
+    { id:"p-clear", name:"清算系统", set:"trade" },
+    { id:"p-risk", name:"风控中台", set:"trade" },
+    { id:"p-dw", name:"数据仓库", set:"data" },
+    { id:"p-metric", name:"指标平台", set:"data" },
+    { id:"p-mobile", name:"移动交易端", set:"client" }
+  ];
+  var CATS = {
+    "p-trade":["行情接入","撮合引擎","结算"],
+    "p-clear":["日终清算","对账"],
+    "p-risk":["风控规则","限额"],
+    "p-dw":["数据接入"],
+    "p-metric":["报表"],
+    "p-mobile":["行情","交易"]
+  };
+
+  /* 演示数据：计数、徽标、筛选结果全部从这一份数据派生 */
+  var DATA = [
+    { no:"REQ-2041", title:"期权组合保证金计算接入", pri:"P0", kind:"新功能", st:"待评审", proj:"p-trade", owner:"陈静", expect:"12-18", cat:"结算" },
+    { no:"REQ-2038", title:"行情快照订阅支持按需降级", pri:"P1", kind:"体验优化", st:"已排期", proj:"p-trade", owner:"李恒", expect:"12-12", cat:"行情接入" },
+    { no:"REQ-2035", title:"撮合延迟监控指标补齐", pri:"P2", kind:"新功能", st:"进行中", proj:"p-trade", owner:"王倩", expect:"12-20", cat:"撮合引擎" },
+    { no:"REQ-2031", title:"日终清算任务支持断点续跑", pri:"P1", kind:"新功能", st:"已排期", proj:"p-clear", owner:"赵磊", expect:"12-15", cat:"日终清算" },
+    { no:"REQ-2029", title:"对账差异自动生成工单", pri:"P2", kind:"体验优化", st:"待评审", proj:"p-clear", owner:"周敏", expect:"12-22", cat:"对账" },
+    { no:"REQ-2026", title:"客户限额变更审批流", pri:"P0", kind:"新功能", st:"待评审", proj:"p-risk", owner:"孙涛", expect:"12-10", cat:"限额" },
+    { no:"REQ-2023", title:"异常交易规则可视化配置", pri:"P1", kind:"新功能", st:"进行中", proj:"p-risk", owner:"孙涛", expect:"12-19", cat:"风控规则" },
+    { no:"REQ-2019", title:"风控命中日志查询偶发超时", pri:"P2", kind:"缺陷", st:"待评审", proj:"p-risk", owner:"吴迪", expect:"12-09", cat:"风控规则" },
+    { no:"REQ-2016", title:"新增融资融券业务数据接入", pri:"P2", kind:"新功能", st:"已排期", proj:"p-dw", owner:"郑爽", expect:"12-25", cat:"数据接入" },
+    { no:"REQ-2013", title:"数据血缘页面加载缓慢", pri:"P3", kind:"缺陷", st:"进行中", proj:"p-dw", owner:"郑爽", expect:"12-16", cat:"数据接入" },
+    { no:"REQ-2010", title:"监管报送指标口径对齐", pri:"P1", kind:"体验优化", st:"待评审", proj:"p-metric", owner:"钱峰", expect:"12-21", cat:"报表" },
+    { no:"REQ-2007", title:"指标卡片支持自定义排序", pri:"P3", kind:"体验优化", st:"已完成", proj:"p-metric", owner:"钱峰", expect:"12-02", cat:"报表" },
+    { no:"REQ-2004", title:"持仓页加载速度优化", pri:"P2", kind:"体验优化", st:"已排期", proj:"p-mobile", owner:"林悦", expect:"12-13", cat:"行情" },
+    { no:"REQ-2001", title:"支持指纹快速登录", pri:"P1", kind:"新功能", st:"待评审", proj:"p-mobile", owner:"林悦", expect:"12-11", cat:"交易" },
+    { no:"REQ-1998", title:"行情刷新偶发卡顿", pri:"P2", kind:"缺陷", st:"进行中", proj:"p-mobile", owner:"林悦", expect:"12-08", cat:"行情" },
+    { no:"REQ-1995", title:"交易委托撤单状态不同步", pri:"P0", kind:"缺陷", st:"进行中", proj:"p-trade", owner:"李恒", expect:"12-06", cat:"撮合引擎" },
+    { no:"REQ-1992", title:"清算文件上传支持批量校验", pri:"P3", kind:"新功能", st:"待评审", proj:"p-clear", owner:"赵磊", expect:"12-24", cat:"日终清算" },
+    { no:"REQ-1989", title:"历史行情表分区策略调整", pri:"P0", kind:"新功能", st:"已完成", proj:"p-dw", owner:"郑爽", expect:"11-28", cat:"数据接入" }
+  ];
+
+  var state = {
+    preset:"all",
+    q:"",
+    pris:[],
+    kinds:[],
+    projects:[],
+    cats:[],
+    open:false,
+    projQ:"",
+    collapsed:{},
+    catNote:""
+  };
+
+  var el = {
+    presetTabs: document.getElementById("presetTabs"),
+    q: document.getElementById("q"),
+    filterBtn: document.getElementById("filterBtn"),
+    filterCount: document.getElementById("filterCount"),
+    panel: document.getElementById("panel"),
+    panelSel: document.getElementById("panelSel"),
+    panelClear: document.getElementById("panelClear"),
+    panelTotal: document.getElementById("panelTotal"),
+    panelNote: document.getElementById("panelNote"),
+    panelDone: document.getElementById("panelDone"),
+    priChips: document.getElementById("priChips"),
+    kindChips: document.getElementById("kindChips"),
+    projQ: document.getElementById("projQ"),
+    projList: document.getElementById("projList"),
+    catBox: document.getElementById("catBox"),
+    catHint: document.getElementById("catHint"),
+    activeBar: document.getElementById("activeBar"),
+    tbody: document.getElementById("tbody"),
+    empty: document.getElementById("empty"),
+    emptyClear: document.getElementById("emptyClear"),
+    tableWrap: document.getElementById("tableWrap"),
+    totalText: document.getElementById("totalText"),
+    toast: document.getElementById("toast")
+  };
+
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function priName(id){ var p = PRI.filter(function(x){ return x.id === id; })[0]; return p ? p.name : id; }
+  function projName(id){ var p = PROJECTS.filter(function(x){ return x.id === id; })[0]; return p ? p.name : id; }
+  function toggle(arr, v){
+    var i = arr.indexOf(v);
+    if(i === -1) arr.push(v); else arr.splice(i, 1);
+  }
+  function baseRows(){
+    return DATA.filter(function(d){
+      if(state.preset !== "all" && d.st !== state.preset) return false;
+      if(state.q){
+        var hay = (d.title + " " + d.no + " " + projName(d.proj) + " " + d.owner).toLowerCase();
+        if(hay.indexOf(state.q.toLowerCase()) === -1) return false;
+      }
+      return true;
+    });
+  }
+  function filteredRows(){
+    return baseRows().filter(function(d){
+      if(state.pris.length && state.pris.indexOf(d.pri) === -1) return false;
+      if(state.kinds.length && state.kinds.indexOf(d.kind) === -1) return false;
+      if(state.projects.length && state.projects.indexOf(d.proj) === -1) return false;
+      if(state.cats.length && state.cats.indexOf(d.cat) === -1) return false;
+      return true;
+    });
+  }
+  function activeCount(){
+    return state.pris.length + state.kinds.length + state.projects.length + state.cats.length;
+  }
+
+  var renderTimer = null;
+  function scheduleTableRender(){
+    el.tableWrap.classList.add("is-loading");
+    if(renderTimer) clearTimeout(renderTimer);
+    renderTimer = setTimeout(function(){
+      renderTimer = null;
+      el.tableWrap.classList.remove("is-loading");
+      renderTable();
+    }, 260);
+  }
+
+  function renderPresets(){
+    var counts = {};
+    DATA.forEach(function(d){ counts[d.st] = (counts[d.st] || 0) + 1; });
+    el.presetTabs.innerHTML = PRESETS.map(function(p){
+      var n = p.id === "all" ? DATA.length : (counts[p.id] || 0);
+      return '<button class="preset-tab" type="button" role="tab" data-preset="' + p.id + '"' +
+        (state.preset === p.id ? ' aria-selected="true"' : ' aria-selected="false"') + '>' +
+        esc(p.name) + '<span class="n">' + n + '</span></button>';
+    }).join("");
+  }
+
+  function renderTable(){
+    var rows = filteredRows();
+    el.totalText.textContent = "共 " + rows.length + " 条";
+    el.panelTotal.textContent = rows.length;
+    el.empty.hidden = rows.length > 0;
+    el.tbody.parentNode.hidden = rows.length === 0;
+    if(!rows.length) return;
+    el.tbody.innerHTML = rows.map(function(d){
+      return '<tr>' +
+        '<td class="num">' + esc(d.no) + '</td>' +
+        '<td class="title" title="' + esc(d.title) + '">' + esc(d.title) + '</td>' +
+        '<td><span class="pri" data-pri="' + d.pri + '"><i></i>' + priName(d.pri) + '</span></td>' +
+        '<td class="cell-muted">' + esc(d.kind) + '</td>' +
+        '<td><span class="status" data-st="' + esc(d.st) + '"><i></i>' + esc(d.st) + '</span></td>' +
+        '<td class="cell-muted">' + esc(projName(d.proj)) + '</td>' +
+        '<td class="cell-muted">' + esc(d.owner) + '</td>' +
+        '<td class="cell-muted">' + esc(d.expect) + '</td>' +
+      '</tr>';
+    }).join("");
+  }
+
+  function chipsHTML(items){
+    return items.map(function(it){
+      return '<button class="fchip" type="button" data-dim="' + it.dim + '" data-value="' + esc(it.value) + '" aria-pressed="' + it.on + '">' +
+        '<svg class="tick" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 6.2 2.3 2.3 4.7-5"/></svg>' +
+        esc(it.label) + '<span class="n">' + it.count + '</span></button>';
+    }).join("");
+  }
+
+  function renderPriChips(){
+    var base = baseRows(), counts = {};
+    base.forEach(function(d){ counts[d.pri] = (counts[d.pri] || 0) + 1; });
+    el.priChips.innerHTML = chipsHTML(PRI.map(function(p){
+      return { dim:"pris", value:p.id, label:p.name, on:state.pris.indexOf(p.id) !== -1, count:counts[p.id] || 0 };
+    }));
+  }
+  function renderKindChips(){
+    var base = baseRows(), counts = {};
+    base.forEach(function(d){ counts[d.kind] = (counts[d.kind] || 0) + 1; });
+    el.kindChips.innerHTML = chipsHTML(KINDS.map(function(k){
+      return { dim:"kinds", value:k, label:k, on:state.kinds.indexOf(k) !== -1, count:counts[k] || 0 };
+    }));
+  }
+
+  function renderProjects(){
+    var base = baseRows(), counts = {};
+    base.forEach(function(d){ counts[d.proj] = (counts[d.proj] || 0) + 1; });
+    var q = state.projQ.trim().toLowerCase();
+    var html = '<label class="proj-row all">' +
+      '<input type="checkbox" data-master="1"' + (state.projects.length ? "" : " checked") + '>' +
+      '<span class="name">全部项目</span><span class="n">' + base.length + '</span></label>';
+    var any = false;
+    SETS.forEach(function(set){
+      var projs = set.projects.map(function(pid){
+        return PROJECTS.filter(function(p){ return p.id === pid; })[0];
+      }).filter(function(p){
+        return p && (!q || p.name.toLowerCase().indexOf(q) !== -1);
+      });
+      if(!projs.length) return;
+      any = true;
+      var setCount = projs.reduce(function(n, p){ return n + (counts[p.id] || 0); }, 0);
+      var open = state.collapsed[set.id] !== true || q;
+      html += '<div class="proj-group" data-open="' + (open ? "true" : "false") + '">' +
+        '<button class="proj-group-head" type="button" data-group="' + set.id + '">' +
+          '<svg class="caret" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg>' +
+          esc(set.name) + '<span class="n">' + setCount + '</span></button>' +
+        '<div class="proj-rows">' + projs.map(function(p){
+          return '<label class="proj-row">' +
+            '<input type="checkbox" data-proj="' + p.id + '"' + (state.projects.indexOf(p.id) !== -1 ? " checked" : "") + '>' +
+            '<span class="name">' + esc(p.name) + '</span><span class="n">' + (counts[p.id] || 0) + '</span></label>';
+        }).join("") + '</div></div>';
+    });
+    if(!any) html += '<div class="proj-none">没有匹配的项目</div>';
+    el.projList.innerHTML = html;
+  }
+
+  function renderCats(){
+    if(state.projects.length === 1){
+      var pid = state.projects[0];
+      var list = CATS[pid] || [];
+      var base = baseRows().filter(function(d){ return d.proj === pid; });
+      var counts = {};
+      base.forEach(function(d){ counts[d.cat] = (counts[d.cat] || 0) + 1; });
+      el.catHint.textContent = projName(pid);
+      el.catBox.innerHTML = '<div class="chips">' + chipsHTML(list.map(function(c){
+        return { dim:"cats", value:c, label:c, on:state.cats.indexOf(c) !== -1, count:counts[c] || 0 };
+      })) + '</div>' + (state.catNote ? '<div class="cat-note">' + esc(state.catNote) + '</div>' : "");
+    }else{
+      el.catHint.textContent = "";
+      el.catBox.innerHTML = '<div class="cat-locked">' +
+        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></svg>' +
+        '<span>分类属于单个项目，先在「项目」中只选一个项目，再按分类筛选。</span></div>' +
+        (state.catNote ? '<div class="cat-note">' + esc(state.catNote) + '</div>' : "");
+    }
+  }
+
+  function renderActiveBar(){
+    var parts = [];
+    if(state.pris.length){
+      parts.push({ dim:"pris", label:"优先级", text:state.pris.map(priName).join("、") });
+    }
+    if(state.kinds.length){
+      parts.push({ dim:"kinds", label:"类型", text:state.kinds.join("、") });
+    }
+    if(state.projects.length === 1){
+      parts.push({ dim:"projects", label:"项目", text:projName(state.projects[0]) });
+    }else if(state.projects.length > 1){
+      parts.push({ dim:"projects", label:"项目", text:projName(state.projects[0]) + " 等 " + state.projects.length + " 个" });
+    }
+    if(state.cats.length){
+      parts.push({ dim:"cats", label:"分类", text:state.cats.join("、") });
+    }
+    if(!parts.length){ el.activeBar.hidden = true; el.activeBar.innerHTML = ""; return; }
+    el.activeBar.hidden = false;
+    el.activeBar.innerHTML = '<span>已筛选</span>' + parts.map(function(p){
+      return '<span class="active-chip"><b>' + p.label + '</b>：' + esc(p.text) +
+        '<button class="x" type="button" data-remove="' + p.dim + '" aria-label="移除' + p.label + '筛选">' +
+        '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m3 3 6 6M9 3 3 9"/></svg></button></span>';
+    }).join("") + '<button class="clear" type="button" id="activeClear">清空筛选</button>';
+  }
+
+  function renderFilterButton(){
+    var n = activeCount();
+    el.filterBtn.dataset.active = n ? "true" : "false";
+    el.filterCount.hidden = n === 0;
+    el.filterCount.textContent = n;
+    el.panelSel.innerHTML = n ? '已选 <b>' + n + '</b> 项' : "未选择条件";
+  }
+
+  function syncPanel(){
+    renderPriChips();
+    renderKindChips();
+    renderProjects();
+    renderCats();
+  }
+
+  function renderAll(keepPanel){
+    renderPresets();
+    renderFilterButton();
+    renderActiveBar();
+    if(keepPanel) syncPanel();
+    renderTable();
+  }
+
+  function changed(opts){
+    opts = opts || {};
+    renderFilterButton();
+    renderActiveBar();
+    if(state.open) syncPanel();
+    scheduleTableRender();
+    if(opts.toast) showToast(opts.toast);
+  }
+
+  function showToast(msg){
+    el.toast.textContent = msg;
+    el.toast.classList.add("show");
+    clearTimeout(showToast.t);
+    showToast.t = setTimeout(function(){ el.toast.classList.remove("show"); }, 1800);
+  }
+
+  function openPanel(){
+    state.open = true;
+    state.projQ = "";
+    el.projQ.value = "";
+    syncPanel();
+    el.panel.hidden = false;
+    el.filterBtn.setAttribute("aria-expanded", "true");
+  }
+  function closePanel(){
+    state.open = false;
+    el.panel.hidden = true;
+    el.filterBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function onDimClick(dim, value){
+    var arr = state[dim];
+    toggle(arr, value);
+    if(dim === "projects"){
+      /* 项目维度用勾选行而不是 chip，这里不走到 */
+      return;
+    }
+    if(dim === "cats" && !state.cats.length) state.catNote = "";
+    changed();
+  }
+
+  el.priChips.addEventListener("click", function(e){
+    var b = e.target.closest("[data-dim]");
+    if(b) onDimClick(b.dataset.dim, b.dataset.value);
+  });
+  el.kindChips.addEventListener("click", function(e){
+    var b = e.target.closest("[data-dim]");
+    if(b) onDimClick(b.dataset.dim, b.dataset.value);
+  });
+  el.catBox.addEventListener("click", function(e){
+    var b = e.target.closest("[data-dim]");
+    if(b) onDimClick(b.dataset.dim, b.dataset.value);
+  });
+
+  el.projList.addEventListener("click", function(e){
+    var head = e.target.closest("[data-group]");
+    if(!head) return;
+    var g = head.parentNode;
+    state.collapsed[head.dataset.group] = g.dataset.open === "true";
+    g.dataset.open = g.dataset.open === "true" ? "false" : "true";
+  });
+  el.projList.addEventListener("change", function(e){
+    var cb = e.target;
+    if(!cb || cb.type !== "checkbox") return;
+    if(cb.hasAttribute("data-master")){
+      state.projects = [];
+      state.cats = [];
+      state.catNote = "";
+      changed();
+      return;
+    }
+    if(cb.dataset.proj) applyProjectCheckbox(cb.dataset.proj);
+  });
+  function applyProjectCheckbox(pid){
+    var wasSingle = state.projects.length === 1 ? state.projects[0] : "";
+    toggle(state.projects, pid);
+    var nowSingle = state.projects.length === 1 ? state.projects[0] : "";
+    if(wasSingle !== nowSingle && state.cats.length){
+      state.cats = [];
+      state.catNote = "项目范围变化，已清空分类筛选（分类依赖单个项目）";
+      clearTimeout(applyProjectCheckbox.t);
+      applyProjectCheckbox.t = setTimeout(function(){
+        state.catNote = "";
+        if(state.open) renderCats();
+      }, 3200);
+    }
+    changed();
+  }
+
+  el.activeBar.addEventListener("click", function(e){
+    var x = e.target.closest("[data-remove]");
+    if(x){
+      var dim = x.dataset.remove;
+      state[dim] = [];
+      if(dim === "projects" || dim === "cats") state.catNote = "";
+      changed();
+      return;
+    }
+    if(e.target.closest("#activeClear")){
+      clearAll();
+    }
+  });
+
+  function clearAll(){
+    state.pris = [];
+    state.kinds = [];
+    state.projects = [];
+    state.cats = [];
+    state.catNote = "";
+    changed({ toast:"已清空全部筛选" });
+  }
+
+  el.panelClear.addEventListener("click", function(){ clearAll(); });
+  el.emptyClear.addEventListener("click", function(){ clearAll(); });
+  el.panelDone.addEventListener("click", closePanel);
+  el.filterBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if(state.open) closePanel(); else openPanel();
+  });
+
+  el.q.addEventListener("input", function(){
+    clearTimeout(el.q.t);
+    el.q.t = setTimeout(function(){
+      state.q = el.q.value.trim();
+      if(state.open) syncPanel();
+      renderPresets();
+      scheduleTableRender();
+    }, 180);
+  });
+  el.projQ.addEventListener("input", function(){
+    state.projQ = el.projQ.value;
+    renderProjects();
+  });
+
+  el.presetTabs.addEventListener("click", function(e){
+    var t = e.target.closest("[data-preset]");
+    if(!t) return;
+    state.preset = t.dataset.preset;
+    renderPresets();
+    if(state.open) syncPanel();
+    scheduleTableRender();
+  });
+
+  el.panel.addEventListener("click", function(e){
+    /* 面板内点击（含被重绘替换的节点）不触发外部关闭逻辑 */
+    e.stopPropagation();
+  });
+  document.addEventListener("click", function(e){
+    if(!state.open) return;
+    if(el.panel.contains(e.target) || el.filterBtn.contains(e.target)) return;
+    closePanel();
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && state.open){
+      closePanel();
+      el.filterBtn.focus();
+    }
+  });
+
+  var themeBtn = document.getElementById("themeBtn");
+  var themeLabel = document.getElementById("themeLabel");
+  themeBtn.addEventListener("click", function(){
+    var dark = document.documentElement.dataset.theme === "dark";
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    themeLabel.textContent = dark ? "深色" : "浅色";
+  });
+
+  /* 演示入口：?open=1 直接展开面板；可带 pri=P0,P1 / kind=缺陷 / proj=p-trade / cat=结算 / preset=已排期 / theme=dark */
+  var params = new URLSearchParams(location.search);
+  if(params.get("theme") === "dark"){
+    document.documentElement.dataset.theme = "dark";
+    themeLabel.textContent = "浅色";
+  }
+  if(params.get("preset")) state.preset = params.get("preset");
+  if(params.get("pri")) state.pris = params.get("pri").split(",").filter(Boolean);
+  if(params.get("kind")) state.kinds = params.get("kind").split(",").filter(Boolean);
+  if(params.get("proj")) state.projects = params.get("proj").split(",").filter(Boolean);
+  if(params.get("cat")) state.cats = params.get("cat").split(",").filter(Boolean);
+
+  renderAll();
+  if(params.get("open") === "1") openPanel();
+  setInterval(function(){
+    if(!state.catNote) return;
+    if(!state.open) state.catNote = "";
+  }, 1000);
+})();
+</script>
+</body>
+</html>

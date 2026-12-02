@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 安排需求排期：目标版本可看详情、可就地新建</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085;
+    --primary:#2563EB; --primary-fg:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+    --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+    --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+    --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+    --r-xs:6px; --r-sm:8px; --r-lg:11px;
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+    --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+    --scrim:rgba(16,24,40,.32);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+    --dur:180ms; --ease:cubic-bezier(.2,.8,.2,1);
+    --select-chevron:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  }
+  html[data-theme="dark"]{
+    color-scheme:dark;
+    --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937;
+    --border:#25303D; --border-strong:#334153;
+    --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798;
+    --primary:#4C8DFF; --primary-fg:#8FB4FF; --primary-soft:#16243C; --primary-border:#2B4772;
+    --success:#32D583; --success-soft:#0E2A1D; --success-border:#1F5C3E; --success-fg:#75E0A7;
+    --warning-soft:#2A2110; --warning-border:#5C4A1E; --warning-fg:#FEC84B;
+    --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+    --info-soft:#10202F; --info-border:#1F4468; --info-fg:#84CAFF;
+    --shadow-md:0 4px 10px -2px rgba(0,0,0,.5),0 2px 4px -2px rgba(0,0,0,.35);
+    --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55),0 4px 8px -4px rgba(0,0,0,.35);
+    --ring-focus:0 0 0 3px rgba(76,141,255,.28);
+    --scrim:rgba(0,0,0,.55);
+    --select-chevron:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%237B8798' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg-app);color:var(--text);font-family:var(--font-sans);font-size:13px;line-height:1.5;}
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;}
+  input{font:inherit;color:inherit;}
+
+  .p-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:20px 24px 12px;}
+  .p-head h1{margin:0 0 4px;font-size:17px;font-weight:650;}
+  .p-head p{margin:0;color:var(--text-2);max-width:720px;}
+  .p-actions{display:flex;gap:8px;flex-shrink:0;}
+  .p-btn{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);font-size:12.5px;color:var(--text-2);}
+  .p-btn:hover{border-color:var(--border-strong);color:var(--text);}
+
+  .p-wrap{display:flex;gap:20px;padding:0 24px 28px;align-items:flex-start;}
+
+  /* ---------- 舞台：灰底 + 弹窗 ---------- */
+  .stage{position:relative;flex:1 1 auto;min-width:0;height:660px;border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--surface-sunken);}
+  .fake-board{position:absolute;inset:0;padding:18px 22px;display:flex;flex-direction:column;gap:10px;filter:saturate(.6);}
+  .fake-row{display:flex;align-items:center;gap:14px;height:46px;padding:0 14px;border-radius:var(--r-sm);background:var(--surface);border:1px solid var(--border);opacity:.55;}
+  .fake-row b{font-weight:600;font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .fake-row span{margin-left:auto;font-size:12px;color:var(--text-3);white-space:nowrap;}
+  .fake-row .pill{height:22px;padding:0 8px;border:1px solid var(--primary-border);border-radius:var(--r-xs);color:var(--primary-fg);font-size:11.5px;background:var(--primary-soft);display:inline-flex;align-items:center;}
+  .fake-row.ghost{opacity:.32;}
+
+  .modal{position:absolute;left:28px;top:24px;width:430px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);z-index:2;}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 10px;}
+  .modal-head h3{margin:0;font-size:15px;font-weight:650;}
+  .modal-x{width:26px;height:26px;border-radius:var(--r-xs);color:var(--text-3);display:grid;place-items:center;font-size:16px;}
+  .modal-x:hover{background:var(--surface-hover);color:var(--text);}
+  .m-body{padding:6px 18px 18px;display:flex;flex-direction:column;gap:14px;}
+  .field{position:relative;display:flex;flex-direction:column;gap:6px;}
+  .field > label{font-size:12px;font-weight:600;color:var(--text-2);}
+  .trigger{width:100%;height:34px;padding:0 36px 0 12px;border:1px solid var(--border);border-radius:var(--r-sm);background-color:var(--surface);background-image:var(--select-chevron);background-repeat:no-repeat;background-position:right 11px center;text-align:left;font-size:14px;display:flex;align-items:center;}
+  .trigger:hover{border-color:var(--border-strong);}
+  .trigger:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .trigger .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .input-fake{height:32px;border:1px solid var(--border);border-radius:7px;background:var(--surface);display:flex;align-items:center;padding:0 9px;font-size:12.5px;color:var(--text);}
+  .input-fake.empty{color:var(--text-3);}
+  .btn{height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;gap:6px;}
+  .btn:hover{border-color:var(--border-strong);}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+  .btn.primary:hover{filter:brightness(1.05);}
+  .btn.sm{height:28px;font-size:12px;}
+  .m-foot{display:flex;gap:8px;}
+  .hint{margin:0;font-size:12px;color:var(--text-3);}
+  .hint.warn{color:var(--warning-fg);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:var(--r-xs);padding:6px 8px;}
+
+  /* ---------- 版本菜单（与实现同款） ---------- */
+  .menu{position:absolute;z-index:9;left:0;top:calc(100% + 6px);width:322px;max-height:420px;overflow-y:auto;padding:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);}
+  .menu[hidden]{display:none;}
+  .menu-title{padding:6px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);}
+  .menu-note{padding:2px 10px 6px;font-size:11.5px;line-height:16px;color:var(--text-3);}
+  .menu-note.err{color:var(--danger-fg);}
+  .mi{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:6px 9px;border-radius:var(--r-xs);text-align:left;}
+  .mi:hover,.mi:focus-visible{background:var(--surface-hover);outline:none;}
+  .mi .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550;}
+  .mi .k{margin-left:auto;font-size:11px;color:var(--text-3);white-space:nowrap;}
+  .ver-row{display:flex;align-items:center;gap:4px;padding-right:5px;}
+  .ver-row .mi{flex:1 1 auto;min-width:0;}
+  .ver-main{display:flex;flex-direction:column;gap:1px;min-width:0;}
+  .ver-meta{font-size:11px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tag{flex:0 0 auto;height:18px;padding:0 6px;border-radius:var(--r-micro,4px);border:1px solid var(--border);font-size:10.5px;display:inline-flex;align-items:center;color:var(--text-2);}
+  .tag.ok{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg);}
+  .tag.plan{background:var(--info-soft);border-color:var(--info-border);color:var(--info-fg);}
+  .detail{display:inline-flex;flex:0 0 auto;align-items:center;gap:3px;height:22px;padding:0 7px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);font-size:11px;color:var(--text-2);}
+  .detail:hover{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-fg);}
+  .detail svg{width:12px;height:12px;}
+  .menu-foot{display:flex;gap:8px;padding:8px 6px 4px;border-top:1px solid var(--border);margin-top:4px;}
+  .menu-foot .btn{flex:1 1 0;}
+  .mfield{padding:2px 6px 8px;}
+  .mfield label{display:block;font-size:11px;font-weight:650;color:var(--text-3);margin:0 0 4px;}
+  .mfield input{width:100%;height:30px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);}
+  .mfield input:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+  .mfield input.invalid{border-color:var(--danger-fg);}
+  .skl{height:30px;margin:2px 6px;border-radius:var(--r-xs);background:linear-gradient(90deg,var(--surface-hover),var(--surface-sunken),var(--surface-hover));background-size:200% 100%;animation:sk 1.1s linear infinite;}
+  @keyframes sk{to{background-position:-200% 0}}
+  .spin{width:12px;height:12px;border:2px solid var(--border-strong);border-top-color:var(--primary);border-radius:50%;animation:sp .8s linear infinite;display:inline-block;}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* ---------- 右侧说明 ---------- */
+  .panel{width:330px;flex:0 0 auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px;}
+  .panel h2{font-size:12px;font-weight:700;letter-spacing:.04em;color:var(--text-3);margin:0 0 8px;}
+  .panel h2 + .seg{margin-bottom:16px;}
+  .seg{display:flex;flex-wrap:wrap;gap:6px;}
+  .seg button{height:26px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-xs);font-size:12px;color:var(--text-2);}
+  .seg button:hover{border-color:var(--border-strong);}
+  .seg button.on{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .panel ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;color:var(--text-2);}
+  .panel ol b{color:var(--text);font-weight:600;}
+  .panel .foot{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-3);line-height:1.6;}
+  .toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%) translateY(6px);max-width:88%;padding:8px 14px;border-radius:var(--r-sm);background:#101828;color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:opacity var(--dur) var(--ease),transform var(--dur) var(--ease);z-index:20;}
+  html[data-theme="dark"] .toast{background:#E7ECF3;color:#0D1219;}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  @media (max-width:1000px){
+    .p-wrap{flex-direction:column;}
+    .stage{width:100%;height:600px;}
+    .panel{width:100%;}
+  }
+</style>
+</head>
+<body>
+
+<header class="p-head">
+  <div>
+    <h1>安排需求排期 · 目标版本可看详情、可就地新建</h1>
+    <p>原型用于确认交互：版本下拉里的「详情」在新标签页打开版本详情（排期草稿不丢）；「新建版本」就在菜单里完成创建并自动选中。</p>
+  </div>
+  <div class="p-actions">
+    <button class="p-btn" id="themeBtn" type="button">深色</button>
+    <button class="p-btn" id="resetBtn" type="button">重置演示</button>
+  </div>
+</header>
+
+<main class="p-wrap">
+  <section class="stage" id="stage">
+    <div class="fake-board" aria-hidden="true">
+      <div class="fake-row"><b>客户自助改绑手机号</b><span>待评估</span><span>10-26 10:00</span><span class="pill">排期进入版本</span></div>
+      <div class="fake-row"><b>账单导出增加项目维度</b><span>待评估</span><span>12-01 10:50</span><span class="pill">排期进入版本</span></div>
+      <div class="fake-row"><b>v1.3 登录风控策略调整</b><span>已排期</span><span>计划 10-14 → 11-29</span></div>
+      <div class="fake-row ghost"><b>消息中心聚合未读数</b><span>待评估</span><span>08-04 10:00</span></div>
+      <div class="fake-row ghost"><b>移动端离线包更新提示</b><span>已通过</span><span>11-02 09:12</span></div>
+    </div>
+
+    <div class="modal" role="dialog" aria-label="安排需求排期（原型）">
+      <div class="modal-head">
+        <h3>安排需求排期</h3>
+        <button class="modal-x" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="m-body">
+        <div class="field">
+          <label id="verLabel">目标版本（选填）</label>
+          <button class="trigger" id="trigger" type="button" aria-haspopup="true" aria-expanded="true" aria-labelledby="verLabel">
+            <span class="txt" id="triggerTxt">V1.3</span>
+          </button>
+          <div class="menu" id="menu" role="group" aria-label="目标版本"></div>
+        </div>
+        <div class="grid2">
+          <div class="field"><label>计划开始</label><div class="input-fake">2026-11-18</div></div>
+          <div class="field"><label>计划结束</label><div class="input-fake">2026-11-30</div></div>
+        </div>
+        <div class="field">
+          <label>排期优先级</label>
+          <div class="input-fake">P2 · 中</div>
+        </div>
+        <div class="field">
+          <label>排期备注</label>
+          <div class="input-fake empty">选填：排期说明</div>
+        </div>
+        <p class="hint warn" id="dateHint" hidden>计划结束 11-30 晚于所选版本目标 11-24，请确认是否顺延目标。</p>
+        <div class="m-foot"><button class="btn primary" type="button" id="planBtn">排期</button></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+  </section>
+
+  <aside class="panel">
+    <h2>菜单状态</h2>
+    <div class="seg" id="states">
+      <button type="button" data-state="list" class="on">版本列表</button>
+      <button type="button" data-state="form">新建版本</button>
+      <button type="button" data-state="loading">加载中</button>
+      <button type="button" data-state="error">加载失败</button>
+      <button type="button" data-state="empty">没有版本</button>
+      <button type="button" data-state="noperm">无写权限</button>
+    </div>
+
+    <h2>交互说明</h2>
+    <ol>
+      <li><b>只替换下拉，不打断排期：</b>已填的开始/结束日期、备注保持原样；点「详情」在新标签页打开，弹窗不关。</li>
+      <li><b>每行给上下文：</b>版本名、目标日期、状态与工作项进度，选中行标「当前」，避免只凭版本号猜。</li>
+      <li><b>就地新建：</b>名称必填、目标日期选填，回车提交；创建成功自动选中并刷新「带入工作项」候选。</li>
+      <li><b>口径一致：</b>已发布 / 已关闭 / 已取消的版本不可选，与排期接口校验一致。</li>
+      <li><b>不设死胡同：</b>加载失败给重试、没有版本给新建、无写权限只读列表并隐藏新建。</li>
+    </ol>
+
+    <p class="foot">实现位置：<br />frontend/index.html #dlgDemandPlan<br />frontend/js/views/demands.js openPlanVersionPicker / createPlanVersion</p>
+  </aside>
+</main>
+
+<script>
+(function(){
+  var stage = document.getElementById("stage");
+  var trigger = document.getElementById("trigger");
+  var triggerTxt = document.getElementById("triggerTxt");
+  var menu = document.getElementById("menu");
+  var toastEl = document.getElementById("toast");
+  var dateHint = document.getElementById("dateHint");
+
+  var versions = [
+    { id:"v13", name:"V1.3", target:"11-24", status:"active", done:8, total:12 },
+    { id:"v12", name:"V1.2", target:"11-24", status:"planned", done:3, total:7 },
+    { id:"v11", name:"V1.1 · 首版交付", target:"09-30", status:"released" },
+    { id:"v10", name:"SXk01 客户门户重构 · 内部演示版（含权限改造与灰度开关）", target:"12-30", status:"planned" }
+  ];
+  /* 排期只能选未发布 / 未关闭 / 未取消的版本 */
+  function usable(){ return versions.filter(function(v){ return v.status !== "released" && v.status !== "closed" && v.status !== "canceled"; }); }
+  var state = "list";
+  var selectedId = "v13";
+  var open = true;
+  var canWrite = true;
+  var created = 0;
+
+  function verById(id){ for(var i=0;i<versions.length;i++) if(versions[i].id===id) return versions[i]; return null; }
+  function label(v){ return v.name + (v.target ? (" · 目标 " + v.target) : ""); }
+  function tagHTML(v){
+    if(v.status === "active") return '<span class="tag ok">进行中</span>';
+    if(v.status === "released") return '<span class="tag">已发布</span>';
+    return '<span class="tag plan">已计划</span>';
+  }
+  function versionsMenuHTML(){
+    var cur = selectedId;
+    var list = usable();
+    var rows = list.map(function(v){
+      return '<div class="ver-row">'
+        + '<button class="mi" type="button" data-pick="' + v.id + '">'
+          + '<span class="ver-main">'
+            + '<span style="display:flex;align-items:center;gap:6px;min-width:0">'
+              + '<span class="name">' + v.name + '</span>' + tagHTML(v)
+              + (v.id === cur ? '<span class="k">当前</span>' : '')
+            + '</span>'
+            + '<span class="ver-meta">' + (v.target ? "目标 " + v.target : "未设目标日期")
+              + (v.total ? " · 工作项 " + v.done + "/" + v.total : "") + '</span>'
+          + '</span>'
+        + '</button>'
+        + '<button class="detail" type="button" data-detail="' + v.id + '" aria-label="查看版本详情" title="在新标签页查看版本详情">'
+          + '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.9v.2"/></svg><span>详情</span>'
+        + '</button>'
+      + '</div>';
+    }).join("");
+    var foot = canWrite
+      ? '<div class="menu-foot"><button class="btn sm" type="button" data-new>＋ 新建版本</button></div>'
+      : '';
+    return '<div class="menu-title">目标版本</div>'
+      + '<button class="mi" type="button" data-pick="">暂不指定目标版本'
+        + (!cur ? '<span class="k">当前</span>' : '') + '</button>'
+      + rows
+      + (list.length ? "" : '<p class="menu-note">该项目还没有可排期的版本</p>')
+      + foot;
+  }
+  function formHTML(){
+    return '<div class="menu-title">新建版本</div>'
+      + '<p class="menu-note">所属项目：客户门户重构</p>'
+      + '<div class="mfield"><label>版本名称（必填）</label><input id="newName" maxlength="40" placeholder="如 V1.4 迭代" autocomplete="off" /></div>'
+      + '<div class="mfield"><label>目标日期（选填）</label><input id="newTarget" type="date" /></div>'
+      + '<p class="menu-note err" id="newErr" hidden>请填写版本名称</p>'
+      + '<div class="menu-foot"><button class="btn sm" type="button" data-back>返回</button>'
+        + '<button class="btn sm primary" type="button" data-save>创建并选中</button></div>';
+  }
+  function loadingHTML(){
+    return '<div class="menu-title">目标版本</div>'
+      + '<p class="menu-note"><span class="spin"></span> 正在读取版本…</p>'
+      + '<div class="skl"></div><div class="skl"></div><div class="skl"></div>';
+  }
+  function errorHTML(){
+    return '<div class="menu-title">目标版本</div>'
+      + '<p class="menu-note err">版本加载失败：网络连接已断开</p>'
+      + '<p class="menu-note">可先不指定版本完成排期，稍后在版本页补录。</p>'
+      + '<div class="menu-foot"><button class="btn sm" type="button" data-retry>重试</button>'
+        + (canWrite ? '<button class="btn sm" type="button" data-new>＋ 新建版本</button>' : '') + '</div>';
+  }
+
+  function render(){
+    if(state === "loading") menu.innerHTML = loadingHTML();
+    else if(state === "error") menu.innerHTML = errorHTML();
+    else if(state === "form") menu.innerHTML = formHTML();
+    else menu.innerHTML = versionsMenuHTML();
+    menu.hidden = !open;
+    trigger.setAttribute("aria-expanded", open ? "true" : "false");
+    var v = verById(selectedId);
+    triggerTxt.textContent = v ? label(v) : "暂不指定目标版本";
+    dateHint.hidden = !(v && v.target === "11-24");
+    document.querySelectorAll("#states button").forEach(function(b){
+      b.classList.toggle("on", b.dataset.state === state);
+    });
+  }
+
+  var toastTimer = null;
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove("on"); }, 2200);
+  }
+
+  trigger.addEventListener("click", function(){
+    open = !open;
+    if(open && (state === "form" || state === "loading" || state === "error")) state = "list";
+    render();
+  });
+
+  menu.addEventListener("click", function(e){
+    var pick = e.target.closest("[data-pick]");
+    if(pick){
+      var id = pick.getAttribute("data-pick");
+      selectedId = id;
+      open = false;
+      render();
+      toast(id ? ("已选「" + verById(id).name + "」，提交时写入目标版本") : "已改为暂不指定目标版本");
+      return;
+    }
+    var detail = e.target.closest("[data-detail]");
+    if(detail){
+      var dv = verById(detail.getAttribute("data-detail"));
+      toast("原型：将在新标签页打开「" + dv.name + "」的版本详情，排期草稿保留");
+      return;
+    }
+    if(e.target.closest("[data-new]")){ state = "form"; render(); var el = document.getElementById("newName"); if(el) el.focus(); return; }
+    if(e.target.closest("[data-back]")){ state = "list"; render(); return; }
+    if(e.target.closest("[data-retry]")){ state = "loading"; render(); setTimeout(function(){ state = "list"; render(); toast("版本列表已重新加载"); }, 700); return; }
+    if(e.target.closest("[data-save]")){
+      var nameEl = document.getElementById("newName");
+      var tEl = document.getElementById("newTarget");
+      var errEl = document.getElementById("newErr");
+      var name = (nameEl.value || "").trim();
+      if(!name){
+        if(errEl) errEl.hidden = false;
+        nameEl.classList.add("invalid");
+        nameEl.focus();
+        return;
+      }
+      created++;
+      var id = "new" + created;
+      var t = tEl.value ? String(tEl.value).substring(5) : "";
+      versions.push({ id:id, name:name, target:t, status:"planned" });
+      selectedId = id;
+      state = "list";
+      render();
+      toast("已新建版本「" + name + "」并选为目标版本，带入工作项候选中…");
+    }
+  });
+
+  document.addEventListener("click", function(e){
+    if(!open) return;
+    if(trigger.contains(e.target) || menu.contains(e.target)) return;
+    open = false;
+    render();
+  });
+
+  document.querySelectorAll("#states button").forEach(function(b){
+    b.addEventListener("click", function(){
+      state = b.dataset.state;
+      canWrite = state !== "noperm";
+      open = true;
+      render();
+      if(state === "noperm") toast("无项目写权限：只读列表，隐藏新建入口");
+    });
+  });
+
+  document.getElementById("themeBtn").addEventListener("click", function(){
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    this.textContent = dark ? "深色" : "浅色";
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", function(){
+    versions = versions.slice(0, 4);
+    selectedId = "v13"; state = "list"; canWrite = true; open = true; created = 0;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

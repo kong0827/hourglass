@@ -1,0 +1,1730 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>需求 AI · 双入口原型</title>
+<style>
+:root{
+  --bg:#f5f7fb; --surface:#ffffff; --surface-2:#f8fafc; --surface-3:#f1f5fb;
+  --line:#e5eaf2; --line-soft:#edf1f7;
+  --text:#1f2937; --text-2:#5b6779; --text-3:#8a94a6;
+  --primary:#3370ff; --primary-soft:#eaf1ff; --primary-line:#c9d9ff; --primary-ink:#2457d6;
+  --green:#389e0d; --green-soft:#f6ffed; --green-line:#c6e8b3;
+  --amber:#d48806; --amber-soft:#fffbe6; --amber-line:#ffe58f;
+  --red:#cf1322; --red-soft:#fff1f0; --red-line:#ffccc7;
+  --shadow:0 20px 60px rgba(16,24,40,.18);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+body[data-theme="dark"]{
+  --bg:#0e1116; --surface:#161a20; --surface-2:#1b2028; --surface-3:#20262f;
+  --line:#2a313c; --line-soft:#242b34;
+  --text:#e6eaf0; --text-2:#9aa5b5; --text-3:#6f7b8c;
+  --primary:#6b96ff; --primary-soft:#1a2740; --primary-line:#2c4370; --primary-ink:#a8c2ff;
+  --green:#5fb336; --green-soft:#15240f; --green-line:#2f5220;
+  --amber:#e0a44a; --amber-soft:#2a2317; --amber-line:#4a3a1c;
+  --red:#f07167; --red-soft:#2b1a1a; --red-line:#5a2b28;
+  --shadow:0 22px 70px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+::selection{background:var(--primary-soft)}
+
+.proto-head{
+  max-width:1240px; margin:0 auto; padding:18px 24px 12px;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap;
+}
+.brand{display:flex; gap:12px; align-items:center}
+.brand .mark{
+  width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+  background:linear-gradient(135deg,#4f8dfd,#3370ff); color:#fff; box-shadow:0 6px 16px rgba(51,112,255,.28);
+}
+.brand h1{font-size:17px;margin:0;letter-spacing:.2px}
+.brand p{margin:2px 0 0;color:var(--text-3);font-size:12px}
+.head-tools{display:flex;gap:8px;align-items:center}
+.btn{
+  border:1px solid var(--line); background:var(--surface); color:var(--text);
+  border-radius:9px; padding:7px 12px; font-size:12.5px; display:inline-flex; align-items:center; gap:6px;
+  transition:.16s border-color,.16s background,.16s color;
+}
+.btn:hover{border-color:var(--primary-line); color:var(--primary-ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-ink);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.btn.xs{height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.scene-tabs{max-width:1240px;margin:0 auto;padding:0 24px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.scene-tab{
+  border:1px solid transparent;background:transparent;color:var(--text-2);
+  border-radius:9px;padding:7px 12px;font-size:12.5px;display:inline-flex;gap:7px;align-items:center;
+}
+.scene-tab .num{
+  width:18px;height:18px;border-radius:50%;background:var(--surface-3);color:var(--text-3);
+  display:grid;place-items:center;font-size:11px;font-weight:600;
+}
+.scene-tab:hover{background:var(--surface);color:var(--text)}
+.scene-tab.on{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink)}
+.scene-tab.on .num{background:var(--primary);color:#fff}
+
+.demo-bar{
+  max-width:1240px;margin:10px auto 0;padding:0 24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+}
+.db-label{font-size:11.5px;color:var(--text-3)}
+.db-note{font-size:11.5px;color:var(--text-3)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:28px;background:var(--surface)}
+.seg button{border:none;background:transparent;padding:0 10px;font-size:11.5px;color:var(--text-2)}
+.seg button + button{border-left:1px solid var(--line-soft)}
+.seg button.on{background:var(--primary-soft);color:var(--primary-ink);font-weight:600}
+.scene-tip{
+  max-width:1240px;margin:10px auto 0;padding:0 24px;color:var(--text-2);font-size:12.5px;
+  display:flex;gap:8px;align-items:flex-start;
+}
+.scene-tip .spark{color:var(--primary);flex:none;margin-top:1px}
+.scene-tip b{color:var(--text)}
+
+.stage{max-width:1240px;margin:0 auto;padding:14px 24px 8px}
+.app-mock{
+  position:relative;height:800px;border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  background:var(--surface);box-shadow:0 1px 0 rgba(16,24,40,.03);
+}
+.bg-page{position:absolute;inset:0;display:flex;background:var(--surface)}
+.bg-side{width:180px;flex:none;border-right:1px solid var(--line-soft);padding:16px 12px;background:var(--surface-2)}
+.bg-side .logo-row{display:flex;gap:8px;align-items:center;font-weight:600;font-size:13px;padding:2px 6px 14px}
+.bg-side .dotmark{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,#4f8dfd,#2457d6)}
+.bg-nav{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-2)}
+.bg-nav span{padding:7px 8px;border-radius:7px}
+.bg-nav span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:inset 0 0 0 1px var(--line-soft)}
+.bg-main{flex:1;min-width:0;padding:16px 22px}
+.bg-top{display:flex;align-items:center;gap:10px;color:var(--text-3);font-size:12px}
+.bg-top .fake-search{
+  margin-left:auto;display:flex;align-items:center;gap:8px;width:230px;height:30px;padding:0 10px;
+  border:1px solid var(--line);border-radius:8px;color:var(--text-3);background:var(--surface);
+}
+.bg-head{display:flex;align-items:flex-end;gap:12px;margin:18px 0 12px}
+.bg-head h2{margin:0;font-size:18px;letter-spacing:.2px}
+.bg-head .sub{color:var(--text-3);font-size:12px;margin-bottom:2px}
+.bg-head .actions{margin-left:auto;display:flex;gap:8px}
+.bg-chips{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.bg-chips span{
+  border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px;color:var(--text-2);background:var(--surface);
+}
+.bg-chips span.on{background:var(--primary-soft);border-color:var(--primary-line);color:var(--primary-ink)}
+.mock-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.mock-table th{text-align:left;font-weight:500;color:var(--text-3);padding:8px 10px;border-bottom:1px solid var(--line-soft);font-size:11.5px}
+.mock-table td{padding:9px 10px;border-bottom:1px solid var(--line-soft);white-space:nowrap;color:var(--text-2)}
+.mock-table td.t{color:var(--text);font-weight:500}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}
+.st.wait{color:var(--amber);background:var(--amber-soft);border-color:var(--amber-line)}
+.st.plan{color:var(--primary-ink);background:var(--primary-soft);border-color:var(--primary-line)}
+
+.scrim{position:absolute;inset:0;background:rgba(15,23,42,.34);z-index:10}
+.drawer{
+  position:absolute;top:0;right:0;bottom:0;width:700px;max-width:94%;background:var(--surface);z-index:12;
+  display:flex;flex-direction:column;box-shadow:var(--shadow);
+}
+.drawer-head{display:flex;align-items:flex-start;gap:12px;padding:15px 20px 12px;border-bottom:1px solid var(--line-soft)}
+.dh-main{min-width:0;flex:1}
+.dh-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dh-title-row h2{margin:0;font-size:16px}
+.drawer-sub{margin:2px 0 0;color:var(--text-3);font-size:11.5px}
+.dh-actions{margin-left:auto;display:flex;align-items:center;gap:6px}
+.icon-btn{
+  width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-3);
+  display:grid;place-items:center;
+}
+.icon-btn:hover{background:var(--surface-3);color:var(--text)}
+.ai-pill{
+  height:26px;padding:0 8px;border:1px solid var(--primary-line);border-radius:7px;
+  background:var(--primary-soft);color:var(--primary-ink);font-size:11.5px;font-weight:600;
+  display:inline-flex;align-items:center;gap:4px;transition:.15s background,.15s border-color;
+}
+.ai-pill:hover{background:#dfeaff}
+.ai-pill.on{background:#dfeaff;border-color:var(--primary)}
+.ai-pill .star{color:var(--primary)}
+
+/* drawer AI popover */
+.dap{
+  position:absolute;top:58px;z-index:22;width:390px;max-height:calc(100% - 80px);overflow:auto;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 18px 44px rgba(16,24,40,.2);padding:10px;
+}
+.dap.at-title{left:18px;right:auto}
+.dap.at-right{right:16px;left:auto}
+.dap-head{display:flex;align-items:center;gap:7px;font-size:12px}
+.dap-head b{font-weight:600}
+.dap-ico{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.dap-scope{margin-left:2px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.dap-x{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:13px;line-height:1;padding:2px 4px}
+.dap-x:hover{color:var(--text)}
+.dap-input{display:flex;gap:6px;margin-top:9px}
+.dap-input input{
+  flex:1;min-width:0;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
+  padding:0 10px;font-size:12px;outline:none;
+}
+.dap-input input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+.dap-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dap-quick button{
+  border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:3px 8px;
+  font-size:11.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:4px;
+}
+.dap-quick button:hover{border-color:var(--primary-line);color:var(--primary-ink);background:var(--primary-soft)}
+.dap-quick button.off{opacity:.55;cursor:not-allowed}
+.dap-quick button.off:hover{border-color:var(--line);color:var(--text-2);background:var(--surface)}
+.dap-note{margin-top:8px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.dap-banner{
+  margin-top:8px;padding:5px 8px;border-radius:7px;background:var(--amber-soft);border:1px solid var(--amber-line);
+  color:var(--amber);font-size:11px;line-height:1.5;
+}
+.dap-result{margin-top:10px;border-top:1px solid var(--line-soft);padding-top:9px}
+.dap-res-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin-bottom:7px}
+.dap-res-head .mini{font-weight:400;color:var(--text-3);font-size:10.5px;margin-left:auto}
+.fld-list{display:flex;flex-direction:column;gap:5px}
+.fld-row{
+  display:grid;grid-template-columns:18px 84px minmax(0,1fr);gap:7px;align-items:flex-start;
+  padding:6px 7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;
+}
+.fld-row:hover{border-color:var(--primary-line);background:var(--surface-2)}
+.fld-row input{accent-color:var(--primary);margin:3px 0 0}
+.fld-name{font-size:11.5px;color:var(--text-2);line-height:1.6;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.fld-tag{font-size:9.5px;border-radius:999px;padding:0 5px;line-height:15px;font-weight:500}
+.fld-tag.edit{color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-line)}
+.fld-tag.new{color:var(--green);background:var(--green-soft);border:1px solid var(--green-line)}
+.fld-vals{min-width:0;font-size:11.5px;line-height:1.55}
+.fld-old{color:var(--text-3);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.fld-new{color:var(--green);background:var(--green-soft);border-radius:4px;padding:0 3px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dap-foot{display:flex;align-items:center;gap:6px;margin-top:9px;flex-wrap:wrap}
+.dap-foot .mini{font-size:10.5px;color:var(--text-3);margin-right:auto}
+.dap-load{display:flex;flex-direction:column;gap:7px;padding:4px 0}
+.sk{height:9px;border-radius:5px;background:linear-gradient(90deg,var(--surface-3) 25%,var(--surface-2) 37%,var(--surface-3) 63%);background-size:400% 100%;animation:sk 1.2s ease infinite}
+.sk.w70{width:70%}.sk.w92{width:92%}.sk.w55{width:55%}
+@keyframes sk{0%{background-position:100% 0}100%{background-position:0 0}}
+.dap-state{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 10px}
+.dap-state.err{border-color:var(--red-line);background:var(--red-soft)}
+.dap-state.warn{border-color:var(--amber-line);background:var(--amber-soft)}
+.dap-state b{display:block;font-size:12px;margin-bottom:4px}
+.dap-state.err b{color:var(--red)}
+.dap-state.warn b{color:var(--amber)}
+.dap-state p{margin:0 0 3px;font-size:11.5px;color:var(--text-2);line-height:1.55}
+.dap-state p .lbl{color:var(--text-3)}
+.dap-state .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.dup-row{
+  display:flex;align-items:center;gap:7px;padding:6px 7px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);font-size:11.5px;
+}
+.dup-row + .dup-row{margin-top:5px}
+.dup-row .no{font-family:var(--mono);font-size:10.5px;color:var(--text-3);flex:none;width:42px}
+.dup-row .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.dup-row .sim{flex:none;color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-line);border-radius:999px;padding:0 6px;font-size:10.5px}
+.dap-empty{font-size:11.5px;color:var(--text-3);padding:8px 2px}
+
+/* form */
+.drawer-body{flex:1;overflow:auto;padding:12px 20px 18px}
+.undostrip{
+  display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:11px;color:var(--green);
+  background:var(--green-soft);border:1px solid var(--green-line);border-radius:7px;padding:5px 9px;
+}
+.undostrip .grow{flex:1}
+.undostrip button{border:none;background:transparent;color:var(--green);font-size:11px;padding:0}
+.undostrip button:hover{text-decoration:underline}
+.stack{display:flex;flex-direction:column;gap:12px}
+.field{min-width:0;position:relative;border-radius:9px}
+.field label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);margin-bottom:5px;font-weight:500}
+.field label .req{color:var(--red)}
+.field label .opt{font-size:10.5px;color:var(--text-3);font-weight:400}
+.ai-tag{font-size:9.5px;font-weight:500;color:var(--primary-ink);background:var(--primary-soft);border:1px solid var(--primary-line);border-radius:999px;padding:0 5px;line-height:15px}
+.field input[type=text],.field select{width:100%;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:7px 10px;font-size:12.5px;outline:none}
+.field textarea{
+  width:100%;min-height:64px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);
+  padding:8px 10px;font-size:12.5px;line-height:1.55;outline:none;resize:vertical;
+}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+.form-sec{font-size:11.5px;color:var(--text-3);font-weight:600;letter-spacing:.3px;display:flex;align-items:center;gap:8px;margin-top:2px}
+.form-sec::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* editor */
+.editor{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--surface);transition:border-color .15s,box-shadow .15s}
+.editor:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.10)}
+.toolbar{display:flex;align-items:center;gap:2px;padding:4px 6px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.tb{
+  min-width:28px;height:28px;padding:0 5px;border:1px solid transparent;border-radius:6px;background:transparent;
+  color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;
+}
+.tb:hover{background:var(--surface-3);color:var(--text)}
+.tb.on{background:var(--primary-soft);color:var(--primary-ink);border-color:var(--primary-line)}
+.tb.wide{padding:0 7px;font-size:11.5px}
+.tb.txt{font-weight:600;font-size:13px;width:28px}
+.tb.txt.i{font-style:italic;font-family:Georgia,serif}
+.tb.txt.s{text-decoration:line-through}
+.tb.txt.a{position:relative}
+.tb.txt.a::after{content:"";position:absolute;left:7px;right:7px;bottom:5px;height:2px;border-radius:1px;background:var(--red)}
+.tb .caret{color:var(--text-3)}
+.tb-sep{width:1px;height:16px;background:var(--line);margin:0 5px;flex:none}
+.tb-grow{flex:1}
+.tb.ai{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink);font-weight:600;font-size:11.5px;padding:0 8px}
+.tb.ai:hover{background:#dfeaff}
+.tb.ai.on{background:#dfeaff;border-color:var(--primary)}
+.toolbar2{display:flex;align-items:center;gap:2px;padding:2px 6px;border-bottom:1px solid var(--line-soft)}
+.tb2{min-width:26px;height:24px;padding:0 6px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text-3);font-size:11.5px}
+.tb2:hover{background:var(--surface-3);color:var(--text)}
+.editable{min-height:150px;max-height:320px;overflow:auto;padding:10px 12px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;outline:none}
+.editable:empty::before{content:attr(data-ph);color:var(--text-3);pointer-events:none}
+.ed-meta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:var(--text-3)}
+.ed-meta .count{margin-left:auto;font-variant-numeric:tabular-nums}
+.ed-meta .count.is-over{color:var(--red);font-weight:600}
+.desc-undo{
+  display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:var(--green);
+  background:var(--green-soft);border:1px solid var(--green-line);border-radius:7px;padding:4px 8px;
+}
+.desc-undo .grow{flex:1}
+.desc-undo button{border:none;background:transparent;color:var(--green);font-size:11px;padding:0}
+
+/* desc AI menu + panel */
+.ai-menu{
+  position:absolute;right:6px;top:70px;z-index:8;width:286px;padding:6px;border:1px solid var(--line);
+  border-radius:10px;background:var(--surface);box-shadow:0 14px 34px rgba(16,24,40,.16);
+}
+.am-head{display:flex;align-items:center;gap:7px;padding:6px 8px 7px;font-size:12px}
+.am-head b{font-weight:600}
+.am-ico{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.am-scope{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.am-banner{margin:2px 6px 6px;padding:5px 8px;border-radius:7px;background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--amber);font-size:11px;line-height:1.5}
+.am-group{display:flex;align-items:center;gap:6px;padding:6px 8px 3px;font-size:10.5px;color:var(--text-3);font-weight:600;letter-spacing:.2px}
+.am-item{width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:7px;padding:6px 8px;display:flex;flex-direction:column;gap:1px}
+.am-item:hover{background:var(--primary-soft);border-color:var(--primary-line)}
+.am-item b{font-size:12px;font-weight:500;color:var(--text)}
+.am-item small{font-size:10.5px;color:var(--text-3);line-height:1.4}
+.am-item.off{opacity:.55;cursor:not-allowed}
+.am-item.off:hover{background:transparent;border-color:transparent}
+.am-note{margin:4px 8px 5px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.ai-panel{padding:10px 12px;border-bottom:1px solid var(--line-soft);background:var(--surface-2)}
+.ap-head{display:flex;align-items:center;gap:7px;font-size:12px}
+.ap-head b{font-weight:600}
+.ap-ico{width:19px;height:19px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.ap-scope{margin-left:4px;font-size:10.5px;color:var(--primary-ink);background:var(--primary-soft);border:1px solid var(--primary-line);border-radius:999px;padding:0 6px;line-height:16px}
+.ap-x{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:13px;line-height:1;padding:2px 4px}
+.ap-x:hover{color:var(--text)}
+.ap-body{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.df-row{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:flex-start}
+.df-row .df-l{font-size:10.5px;color:var(--text-3);padding-top:5px;text-align:right}
+.df-old,.df-new{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;line-height:1.65;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--surface)}
+.df-old{color:var(--text-2)}
+.df-new{color:var(--text);border-color:var(--primary-line)}
+.df-old i,.df-new i{color:var(--text-3);font-style:normal}
+.df-del{background:var(--red-soft);color:var(--red);text-decoration:line-through;border-radius:2px;padding:0 1px}
+.df-ins{background:var(--green-soft);color:var(--green);border-radius:2px;padding:0 1px}
+.ap-note{margin-top:1px;padding:5px 8px;border-radius:7px;background:var(--surface-3);color:var(--text-2);font-size:11px;line-height:1.55}
+.ap-foot{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ap-usage{font-size:10.5px;color:var(--text-3);margin-right:auto}
+.ap-read{font-size:12px;color:var(--text-2);line-height:1.7;white-space:pre-wrap}
+.ai-loading{display:flex;flex-direction:column;gap:7px;padding:3px 0}
+.ai-state{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 10px}
+.ai-state.err{border-color:var(--red-line);background:var(--red-soft)}
+.ai-state.warn{border-color:var(--amber-line);background:var(--amber-soft)}
+.ai-state b{display:block;font-size:12px;margin-bottom:4px}
+.ai-state.err b{color:var(--red)}
+.ai-state.warn b{color:var(--amber)}
+.ai-state p{margin:0 0 3px;font-size:11.5px;color:var(--text-2);line-height:1.55}
+.ai-state p .lbl{color:var(--text-3)}
+.ai-state .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.ai-custom{display:flex;gap:6px}
+.ai-custom input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:0 9px;font-size:12px;outline:none}
+.ai-custom input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+
+.drawer-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--line-soft);background:var(--surface)}
+.drawer-foot .foot-note{font-size:11.5px;color:var(--text-3);margin-right:auto}
+.toast{
+  position:absolute;left:50%;bottom:64px;transform:translate(-50%,8px);z-index:30;background:rgba(17,24,39,.92);
+  color:#fff;border-radius:9px;padding:7px 12px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* spec */
+.spec{max-width:1240px;margin:0 auto;padding:18px 24px 56px}
+.spec h2{font-size:16px;margin:0 0 4px}
+.spec > p{margin:0 0 14px;color:var(--text-2);font-size:12.5px}
+.spec-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.spec-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.spec-card h3{margin:0 0 6px;font-size:13px;display:flex;gap:7px;align-items:center}
+.spec-card h3 .n{width:18px;height:18px;border-radius:6px;background:var(--primary-soft);color:var(--primary-ink);display:grid;place-items:center;font-size:10.5px;font-weight:700;flex:none}
+.spec-card p,.spec-card li{color:var(--text-2);font-size:12px;margin:0}
+.spec-card ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
+.spec-card b{color:var(--text)}
+.spec-foot{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.spec-foot h3{margin:0 0 8px;font-size:13px}
+.spec-table{width:100%;border-collapse:collapse;font-size:12px}
+.spec-table th{text-align:left;font-weight:500;color:var(--text-3);padding:7px 10px;border-bottom:1px solid var(--line-soft);font-size:11.5px}
+.spec-table td{padding:8px 10px;border-bottom:1px solid var(--line-soft);color:var(--text-2);vertical-align:top}
+.spec-table td b{color:var(--text)}
+.spec-ask{color:var(--text-3);font-size:11.5px;margin-top:10px}
+.mono{font-family:var(--mono)}
+@media (max-width:1180px){
+  .spec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .drawer{width:100%}
+  .dap{width:min(390px,calc(100% - 36px))}
+}
+</style>
+</head>
+<body data-theme="light">
+
+<header class="proto-head">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></svg>
+    </div>
+    <div>
+      <h1>需求 AI · 双入口原型</h1>
+      <p>原型 · 2026-12-02 · 标题旁 AI 管整张表单，描述工具栏 AI 只管描述文字；位置与能力状态可切换</p>
+    </div>
+  </div>
+  <div class="head-tools">
+    <button class="btn" id="replay">重放当前场景</button>
+    <button class="btn" id="themeBtn">切换深色</button>
+  </div>
+</header>
+
+<nav class="scene-tabs" id="sceneTabs" aria-label="原型场景">
+  <button class="scene-tab" data-scene="1"><span class="num">1</span>双入口总览</button>
+  <button class="scene-tab" data-scene="2"><span class="num">2</span>整单起草（空表单）</button>
+  <button class="scene-tab" data-scene="3"><span class="num">3</span>整单修改（diff）</button>
+  <button class="scene-tab" data-scene="4"><span class="num">4</span>查重与拆工作项</button>
+  <button class="scene-tab" data-scene="5"><span class="num">5</span>双入口边界</button>
+</nav>
+
+<div class="demo-bar">
+  <span class="db-label">抽屉 AI</span>
+  <div class="seg" id="capDrawerSeg">
+    <button type="button" data-cap="ok" class="on">可用</button>
+    <button type="button" data-cap="noPerm">无权限</button>
+    <button type="button" data-cap="noQuota">额度用尽</button>
+    <button type="button" data-cap="fail">生成失败</button>
+  </div>
+  <span class="db-label">描述 AI</span>
+  <div class="seg" id="capDescSeg">
+    <button type="button" data-cap="ok" class="on">可用</button>
+    <button type="button" data-cap="noPerm">无权限</button>
+    <button type="button" data-cap="fail">生成失败</button>
+  </div>
+  <span class="db-label">AI 位置</span>
+  <div class="seg" id="posSeg">
+    <button type="button" data-pos="title" class="on">标题旁</button>
+    <button type="button" data-pos="right">关闭按钮左侧</button>
+  </div>
+  <span class="db-note" id="capNote">两个入口能力独立：抽屉 AI 不可用时，描述 AI 仍可改写文字</span>
+</div>
+
+<div class="scene-tip">
+  <span class="spark">✦</span>
+  <span id="sceneTipText"><b>双入口：</b>标题旁的 AI 作用于整张需求表单；描述工具栏的 AI 只处理当前选区或整段描述。</span>
+</div>
+
+<div class="stage">
+  <div class="app-mock">
+    <div class="bg-page">
+      <aside class="bg-side">
+        <div class="logo-row"><span class="dotmark"></span>沙漏</div>
+        <div class="bg-nav">
+          <span>我的工作</span><span>项目</span><span class="on">需求池</span><span>版本</span><span>测试</span><span>文档</span>
+        </div>
+      </aside>
+      <div class="bg-main">
+        <div class="bg-top">
+          <span>需求池 / 全部项目</span>
+          <span class="fake-search">搜索需求…</span>
+        </div>
+        <div class="bg-head">
+          <h2>需求池</h2>
+          <span class="sub">待评审 12 · 本周新增 5</span>
+          <span class="actions"><button class="btn primary sm">新建需求</button></span>
+        </div>
+        <div class="bg-chips">
+          <span class="on">全部</span><span>待评审</span><span>已排期</span><span>进行中</span><span>已交付</span>
+        </div>
+        <table class="mock-table">
+          <thead><tr><th>需求</th><th>项目</th><th>优先级</th><th>状态</th></tr></thead>
+          <tbody>
+            <tr><td class="t">回款汇总按月自动生成</td><td>财务数字化</td><td>P1</td><td><span class="st wait">待评审</span></td></tr>
+            <tr><td class="t">合同到期前 30 天提醒</td><td>合同管理</td><td>P2</td><td><span class="st plan">已排期</span></td></tr>
+            <tr><td class="t">供应商对账单导出 Excel</td><td>采购协同</td><td>P2</td><td><span class="st wait">待评审</span></td></tr>
+            <tr><td class="t">项目周报自动汇总工时</td><td>项目管理</td><td>P3</td><td><span class="st plan">已排期</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="scrim"></div>
+
+    <aside class="drawer" id="drawer">
+      <div class="drawer-head">
+        <div class="dh-main">
+          <div class="dh-title-row">
+            <h2>新建需求</h2>
+            <span id="aiSlotTitle"></span>
+          </div>
+          <p class="drawer-sub">需求池 · 沙漏空间</p>
+        </div>
+        <div class="dh-actions">
+          <span id="aiSlotRight"></span>
+          <button class="icon-btn" type="button" aria-label="关闭">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dap" id="dap" hidden></div>
+
+      <div class="drawer-body">
+        <div class="undostrip" id="undostrip" hidden>
+          <span id="undoText">AI 已更新字段</span>
+          <span class="grow"></span>
+          <button type="button" id="undoBtn">撤销</button>
+        </div>
+
+        <div class="stack">
+          <div class="grid2">
+            <div class="field">
+              <label data-f="project">所属项目 <span class="req">*</span></label>
+              <select id="fProject" aria-label="所属项目">
+                <option value="">请选择项目</option>
+                <option value="财务数字化">财务数字化</option>
+                <option value="合同管理">合同管理</option>
+                <option value="采购协同">采购协同</option>
+              </select>
+            </div>
+            <div class="field">
+              <label data-f="title">需求标题 <span class="req">*</span></label>
+              <input id="fTitle" type="text" placeholder="一句话说清要什么" aria-label="需求标题" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label data-f="desc">需求描述 <span class="opt">选填</span></label>
+            <div class="editor" id="editorBox">
+              <div class="toolbar" id="toolbar">
+                <button class="tb" type="button" title="撤销">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4 3 7l3 3"/><path d="M3.5 7H9a4 4 0 0 1 0 8H7"/></svg>
+                </button>
+                <button class="tb" type="button" title="重做">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4l3 3-3 3"/><path d="M12.5 7H7a4 4 0 0 0 0 8h2"/></svg>
+                </button>
+                <span class="tb-sep"></span>
+                <button class="tb wide" type="button" title="段落格式">格式
+                  <svg class="caret" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
+                </button>
+                <span class="tb-sep"></span>
+                <button class="tb txt" type="button" title="加粗">B</button>
+                <button class="tb txt" type="button" title="下划线" style="text-decoration:underline">U</button>
+                <button class="tb txt i" type="button" title="斜体">I</button>
+                <button class="tb txt s" type="button" title="删除线">S</button>
+                <button class="tb txt a" type="button" title="字体颜色">A</button>
+                <span class="tb-sep"></span>
+                <button class="tb" type="button" title="对齐">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 4h11M2.5 8h7M2.5 12h9.5"/></svg>
+                </button>
+                <button class="tb" type="button" title="列表">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 4h7.5M6 8h7.5M6 12h5.5"/><circle cx="3.2" cy="4" r=".8" fill="currentColor" stroke="none"/><circle cx="3.2" cy="8" r=".8" fill="currentColor" stroke="none"/><circle cx="3.2" cy="12" r=".8" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <button class="tb" type="button" title="表格">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.4"/><path d="M2.2 6.3h11.6M2.2 9.6h11.6M6.3 2.8v10.4"/></svg>
+                </button>
+                <button class="tb" type="button" title="链接">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6.7 9.3 9.3 6.7"/><path d="M7.5 4.6l1-1a2.7 2.7 0 0 1 3.8 3.8l-1 1"/><path d="M8.5 11.4l-1 1a2.7 2.7 0 0 1-3.8-3.8l1-1"/></svg>
+                </button>
+                <button class="tb" type="button" title="插入图片">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.4"/><circle cx="5.8" cy="6.2" r="1" fill="currentColor" stroke="none"/><path d="M3.4 11.4 6.8 8l2.2 2.2 1.7-1.6 1.9 2.8"/></svg>
+                </button>
+                <span class="tb-grow"></span>
+                <span class="tb-sep"></span>
+                <button class="tb ai" type="button" id="descAiBtn" aria-haspopup="true" aria-expanded="false" title="AI 写作助手（只处理描述文字）">
+                  <svg class="star" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6 9.55 5.9 13.8 7.45 9.55 9 8 13.3 6.45 9 2.2 7.45 6.45 5.9Z"/></svg>
+                  AI
+                </button>
+              </div>
+              <div class="toolbar2">
+                <button class="tb2" type="button" title="减少行距">—</button>
+                <button class="tb2" type="button" title="行高">Tx</button>
+              </div>
+              <div id="descPanelHost"></div>
+              <div class="editable" id="editable" contenteditable="true" data-ph="背景、场景、要解决什么问题…"></div>
+              <div class="ai-menu" id="descAiMenu" hidden>
+                <div class="am-head">
+                  <span class="am-ico"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6 9.55 5.9 13.8 7.45 9.55 9 8 13.3 6.45 9 2.2 7.45 6.45 5.9Z"/></svg></span>
+                  <b>AI 写作助手</b>
+                  <span class="am-scope" id="amScope">作用于整段</span>
+                </div>
+                <div class="am-banner" id="amBanner" hidden></div>
+                <div class="am-group">改这段文字</div>
+                <button class="am-item" type="button" data-act="polish"><b>润色</b><small>表达更清晰，去掉口语化说法</small></button>
+                <button class="am-item" type="button" data-act="expand"><b>扩写</b><small>补充场景、范围和判断口径</small></button>
+                <button class="am-item" type="button" data-act="shorten"><b>缩写</b><small>压成更短的一段，保留关键信息</small></button>
+                <button class="am-item" type="button" data-act="acceptance"><b>补验收标准</b><small>从描述里提取可验收的条件</small></button>
+                <button class="am-item" type="button" data-act="explain"><b>解释这段</b><small>说明它在讲什么，只读不改</small></button>
+                <button class="am-item" type="button" data-act="custom"><b>自定义要求…</b><small>例如：更简洁 / 面向非技术读者</small></button>
+                <div class="am-note">整张需求（起草 / 查重 / 拆工作项）用标题旁的 AI</div>
+              </div>
+            </div>
+            <div class="ed-meta">
+              <span>可粘贴/拖入截图；最多 2000 字，选中图片后可拖动右下角缩放</span>
+              <span class="count" id="dDescCount">0/2000</span>
+            </div>
+            <div class="desc-undo" id="descUndo" hidden>
+              <span id="descUndoText">描述已替换</span>
+              <span class="grow"></span>
+              <button type="button" id="descUndoBtn">撤销</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label data-f="accept" for="fAccept">验收标准 <span class="opt">选填</span></label>
+            <textarea id="fAccept" placeholder="做到什么程度算完成…"></textarea>
+          </div>
+
+          <div class="grid2">
+            <div class="field">
+              <label data-f="priority">优先级</label>
+              <div class="seg" style="height:32px" id="segPri">
+                <button type="button" data-pri="P0">P0</button>
+                <button type="button" data-pri="P1">P1</button>
+                <button type="button" data-pri="P2">P2</button>
+                <button type="button" data-pri="P3">P3</button>
+              </div>
+            </div>
+            <div class="field">
+              <label data-f="expect">期望交付日期 <span class="opt">选填</span></label>
+              <input id="fExpect" type="text" placeholder="例如 2026-12-31" aria-label="期望交付日期" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <span class="foot-note">AI 只给建议，确认后才写入；整单 AI 改字段，描述 AI 改文字</span>
+        <button class="btn ghost" type="button">取消</button>
+        <button class="btn primary" type="button">提交评审</button>
+      </div>
+    </aside>
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<section class="spec">
+  <h2>设计说明</h2>
+  <p>两个入口按「作用对象」分工，不再互相替代：整单 AI 管表单字段，描述 AI 管正文文字；能力与配额也分别计算。</p>
+  <div class="spec-grid">
+    <div class="spec-card">
+      <h3><span class="n">1</span>整单 AI（标题旁）</h3>
+      <ul>
+        <li>入口：标题右侧；也可切到关闭按钮左侧，避免长标题挤压。</li>
+        <li>动作：一句话起草、补全空白字段、查重、拆工作项。</li>
+        <li>空表单直接填；已有内容先给字段级 diff，勾选后写入。</li>
+        <li>拆项沿用已确认口径：工作项与测试用例默认全选，可逐项取消；新建抽屉需先保存。</li>
+        <li>截图输入沿用上一版右上角面板（相机按钮），本原型只演示一句话文本。</li>
+        <li>写入后字段带 AI 标记，可整体撤销。</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3><span class="n">2</span>描述 AI（编辑区）</h3>
+      <ul>
+        <li>入口：描述工具栏最右，只处理选区或整段描述。</li>
+        <li>动作：润色、扩写、缩写、补验收标准、解释、自定义。</li>
+        <li>建议卡原文-建议对照，确认才替换，可撤销。</li>
+        <li>补验收标准写入验收字段，不塞进描述正文。</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3><span class="n">3</span>边界与异常</h3>
+      <ul>
+        <li>两个入口能力独立：整单 AI 无权限不影响描述 AI。</li>
+        <li>拆工作项需要已保存需求 id；新建抽屉只给出口。</li>
+        <li>查重只读，不改表单；相似度由服务端计算。</li>
+        <li>失败统一标题 / 原因 / 下一步，带重试或改范围的出口。</li>
+      </ul>
+    </div>
+    <div class="spec-card">
+      <h3><span class="n">4</span>实现缺口</h3>
+      <ul>
+        <li>整单起草需新增「需求意图解析」接口，项目与枚举由服务端收口。</li>
+        <li>能力注册表补 <span class="mono">demand.drawer</span> 与 <span class="mono">demand.text</span> 两个能力。</li>
+        <li>描述文本接口解绑文档 id，支持草稿文本。</li>
+        <li>审计记录：入口、动作、字段变更、是否采用。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="spec-foot">
+    <h3>入口位置取舍</h3>
+    <table class="spec-table">
+      <thead><tr><th style="width:160px">位置</th><th>优点</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><b>标题旁（默认）</b></td>
+          <td>和标题同一视线，明确作用于整张需求；符合草图</td>
+          <td>标题较长时会把 AI 挤到下一行，需要限制标题宽度或换行规则</td>
+        </tr>
+        <tr>
+          <td><b>关闭按钮左侧</b></td>
+          <td>标题再长也不挤压；和关闭同属抽屉级操作</td>
+          <td>离标题远，需要 tooltip 说明「整张需求」</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="spec-ask">上一版确认的是关闭按钮左侧；本版默认标题旁以贴合草图，可在顶部「AI 位置」切换比较。建议：标题上限 80 字，若实际常超过 20 字，放关闭按钮左侧更稳。</p>
+  </div>
+</section>
+
+<script>
+(function(){
+  "use strict";
+
+  var $ = function(id){ return document.getElementById(id); };
+  var drawer = $("drawer");
+  var dap = $("dap");
+  var editable = $("editable");
+  var fProject = $("fProject");
+  var fTitle = $("fTitle");
+  var fAccept = $("fAccept");
+  var fExpect = $("fExpect");
+  var segPri = $("segPri");
+  var countEl = $("dDescCount");
+  var undoStrip = $("undostrip");
+  var undoText = $("undoText");
+  var toastEl = $("toast");
+
+  var DESC = "财务同事每月要手工汇总各项目的回款情况，再做成表格发到群里。\n常常要花半天时间，而且容易漏项。\n希望系统能按月自动生成回款汇总，并支持导出。";
+  var SENT = "常常要花半天时间，而且容易漏项。";
+  var ACCEPT_TEXT = "1. 每月 1 日自动生成上月回款汇总，覆盖全部在执行项目；\n2. 汇总包含回款金额、到账状态、逾期天数，口径与财务台账一致；\n3. 支持按项目、客户筛选并导出 Excel。";
+  var DRAFT = {
+    project: "财务数字化",
+    title: "回款汇总按月自动生成",
+    desc: DESC,
+    accept: ACCEPT_TEXT,
+    priority: "P1",
+    expect: "2026-12-31"
+  };
+  var FIELD_LABEL = { project: "项目", title: "标题", desc: "描述", accept: "验收标准", priority: "优先级", expect: "期望交付" };
+
+  var state = {
+    scene: 1,
+    theme: "light",
+    pri: "",
+    pos: "title",
+    capDrawer: "ok",
+    capDesc: "ok",
+    perms: {},   /* 字段权限：只用于原型提示，不做真实校验 */
+    undo: null,
+    descUndo: null
+  };
+
+  var dst = {
+    open: false,
+    view: "menu",
+    input: "",
+    rows: [],
+    seq: 0,
+    undo: null
+  };
+
+  var ds = {
+    status: "idle",
+    act: null,
+    scopeKind: "full",
+    sug: null,
+    seq: 0,
+    undo: null
+  };
+
+  var savedRange = null;
+  var savedText = "";
+
+  function esc(s){
+    return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  }
+  function textOf(el){ return (el.innerText || "").replace(/\u00a0/g, " "); }
+  function len(s){ return String(s || "").length; }
+  function clip(s, n){
+    s = String(s == null ? "" : s).replace(/\n/g, " ");
+    return s.length > n ? s.slice(0, n) + "…" : s;
+  }
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("on");
+    clearTimeout(toastEl.__t);
+    toastEl.__t = setTimeout(function(){ toastEl.classList.remove("on"); }, 2200);
+  }
+
+  /* ---------- 表单 ---------- */
+  function setPri(v){
+    state.pri = v || "";
+    Array.prototype.forEach.call(segPri.querySelectorAll("[data-pri]"), function(b){
+      b.classList.toggle("on", b.dataset.pri === state.pri);
+    });
+    if(!state.pri) removeAi("priority");
+  }
+  function updateCount(){
+    var n = len(textOf(editable));
+    countEl.textContent = n + "/2000";
+    countEl.classList.toggle("is-over", n > 2000);
+  }
+  function setDesc(text, skipTag){
+    editable.textContent = text || "";
+    updateCount();
+    clearSelection();
+    if(!skipTag) removeAi("desc");
+  }
+  function snapshotForm(){
+    return {
+      project: fProject.value,
+      title: fTitle.value,
+      desc: textOf(editable),
+      accept: fAccept.value,
+      priority: state.pri,
+      expect: fExpect.value
+    };
+  }
+  function restoreForm(s){
+    fProject.value = s.project || "";
+    fTitle.value = s.title || "";
+    setDesc(s.desc || "", true);
+    fAccept.value = s.accept || "";
+    setPri(s.priority || "");
+    fExpect.value = s.expect || "";
+    clearAiTags();
+  }
+  function filledFields(){
+    var rows = [];
+    if(fProject.value) rows.push("project");
+    if(fTitle.value.trim()) rows.push("title");
+    if(textOf(editable).trim()) rows.push("desc");
+    if(fAccept.value.trim()) rows.push("accept");
+    if(state.pri) rows.push("priority");
+    if(fExpect.value.trim()) rows.push("expect");
+    return rows;
+  }
+  function isEmptyForm(){
+    return !fTitle.value.trim() && !textOf(editable).trim() && !fAccept.value.trim();
+  }
+
+  function markAi(field){
+    var label = document.querySelector('label[data-f="' + field + '"]');
+    if(!label || label.querySelector(".ai-tag")) return;
+    var tag = document.createElement("span");
+    tag.className = "ai-tag";
+    tag.textContent = "AI";
+    label.appendChild(tag);
+  }
+  function removeAi(field){
+    var label = document.querySelector('label[data-f="' + field + '"]');
+    var tag = label && label.querySelector(".ai-tag");
+    if(tag) tag.remove();
+  }
+  function clearAiTags(){
+    Array.prototype.forEach.call(document.querySelectorAll("label .ai-tag"), function(t){ t.remove(); });
+  }
+  function setField(key, val){
+    if(key === "project") fProject.value = val || "";
+    else if(key === "title") fTitle.value = val || "";
+    else if(key === "desc") setDesc(val || "", true);
+    else if(key === "accept") fAccept.value = val || "";
+    else if(key === "priority") setPri(val || "");
+    else if(key === "expect") fExpect.value = val || "";
+    markAi(key);
+  }
+  function showUndo(label){
+    undoText.textContent = label;
+    undoStrip.hidden = false;
+  }
+  function hideUndo(){
+    undoStrip.hidden = true;
+    state.undo = null;
+  }
+
+  /* ---------- 字符 diff（描述 AI 用） ---------- */
+  function pushOp(ops, t, s){
+    if(!s) return;
+    var last = ops[ops.length - 1];
+    if(last && last.t === t) last.s += s;
+    else ops.push({ t: t, s: s });
+  }
+  function charDiff(a, b){
+    var n = a.length, m = b.length;
+    if(!n || !m || n * m > 400000){
+      var out = [];
+      if(a) pushOp(out, "del", a);
+      if(b) pushOp(out, "ins", b);
+      return out;
+    }
+    var dp = [];
+    for(var i = 0; i <= n; i++) dp.push(new Int32Array(m + 1));
+    for(i = n - 1; i >= 0; i--){
+      for(var j = m - 1; j >= 0; j--){
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    var ops = [], x = 0, y = 0;
+    while(x < n && y < m){
+      if(a[x] === b[y]){ pushOp(ops, "same", a[x]); x++; y++; }
+      else if(dp[x + 1][y] >= dp[x][y + 1]){ pushOp(ops, "del", a[x]); x++; }
+      else { pushOp(ops, "ins", b[y]); y++; }
+    }
+    while(x < n) pushOp(ops, "del", a[x++]);
+    while(y < m) pushOp(ops, "ins", b[y++]);
+    return ops;
+  }
+  function htmlOf(s){ return esc(s).replace(/\n/g, "<br>"); }
+  function diffRows(oldText, newText, labels){
+    var ops = charDiff(oldText || "", newText || "");
+    var oldHTML = "", newHTML = "";
+    ops.forEach(function(op){
+      if(op.t === "same"){ oldHTML += htmlOf(op.s); newHTML += htmlOf(op.s); }
+      else if(op.t === "del"){ oldHTML += '<span class="df-del">' + htmlOf(op.s) + "</span>"; }
+      else { newHTML += '<span class="df-ins">' + htmlOf(op.s) + "</span>"; }
+    });
+    return '<div class="df-row"><span class="df-l">' + labels[0] + '</span><div class="df-old">' + (oldHTML || "<i>（空）</i>") + "</div></div>"
+      + '<div class="df-row"><span class="df-l">' + labels[1] + '</span><div class="df-new">' + (newHTML || "<i>（空）</i>") + "</div></div>";
+  }
+
+  /* ---------- 整单 AI ---------- */
+  function dapScope(){
+    return "整张需求 · 已填 " + filledFields().length + "/6 字段";
+  }
+  function drawerBlocked(){
+    if(state.capDrawer === "noPerm") return "当前角色没有整单 AI 权限 · 联系空间管理员开启";
+    if(state.capDrawer === "noQuota") return "今日 AI 次数已用完 · 明天 0 点自动重置";
+    return "";
+  }
+  function openDap(){
+    closeDescMenu();
+    dst.open = true;
+    dst.view = "menu";
+    dst.rows = [];
+    renderDap();
+  }
+  function closeDap(){
+    dst.open = false;
+    dap.hidden = true;
+    drawerAiBtn().classList.remove("on");
+    drawerAiBtn().setAttribute("aria-expanded", "false");
+  }
+  function drawerAiBtn(){ return $("drawerAiBtn"); }
+  function setPos(pos){
+    state.pos = pos;
+    var btn = drawerAiBtn();
+    (pos === "title" ? $("aiSlotTitle") : $("aiSlotRight")).appendChild(btn);
+    dap.classList.toggle("at-title", pos === "title");
+    dap.classList.toggle("at-right", pos === "right");
+    Array.prototype.forEach.call($("posSeg").querySelectorAll("[data-pos]"), function(b){
+      b.classList.toggle("on", b.dataset.pos === pos);
+    });
+  }
+
+  function renderDap(){
+    if(!dst.open){ dap.hidden = true; return; }
+    dap.hidden = false;
+    dap.classList.toggle("at-title", state.pos === "title");
+    dap.classList.toggle("at-right", state.pos === "right");
+    var reason = drawerBlocked();
+    var head = '<div class="dap-head"><span class="dap-ico">'
+      + '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6 9.55 5.9 13.8 7.45 9.55 9 8 13.3 6.45 9 2.2 7.45 6.45 5.9Z"/></svg>'
+      + "</span><b>AI 助手</b><span class=\"dap-scope\">" + dapScope() + "</span>"
+      + '<button class="dap-x" type="button" data-dap="close" aria-label="收起">×</button></div>';
+
+    var body = "";
+    if(dst.view === "menu"){
+      var off = !!reason;
+      body = '<div class="dap-input"><input id="dapInput" type="text" maxlength="200" placeholder="例如：标题再短一点，补上期望交付日期" value="' + esc(dst.input) + '" />'
+        + '<button class="btn primary xs" type="button" data-dap="send">发送</button></div>'
+        + (reason ? '<div class="dap-banner">' + esc(reason) + "</div>" : "")
+        + '<div class="dap-quick">'
+        + '<button type="button" data-dact="draft" class="' + (off ? "off" : "") + '">一句话起草</button>'
+        + '<button type="button" data-dact="fill" class="' + (off ? "off" : "") + '">补全空白字段</button>'
+        + '<button type="button" data-dact="dup">查重</button>'
+        + '<button type="button" data-dact="split">拆工作项</button>'
+        + "</div>"
+        + '<div class="dap-note">整单操作只改表单字段；描述正文请用编辑区工具栏里的 AI。拆工作项需要已保存的需求。</div>';
+    }else if(dst.view === "loading"){
+      body = '<div class="dap-result"><div class="dap-load"><div class="sk w70"></div><div class="sk w92"></div><div class="sk w55"></div></div>'
+        + '<div class="dap-note">正在整理字段，先给建议不直接写入…</div></div>';
+    }else if(dst.view === "diff"){
+      var n = dst.rows.filter(function(r){ return r.checked; }).length;
+      body = '<div class="dap-result"><div class="dap-res-head">将修改 ' + dst.rows.length + ' 个字段<span class="mini">勾选写入</span></div>'
+        + '<div class="fld-list">' + dst.rows.map(function(r, i){
+          return '<label class="fld-row"><input type="checkbox" data-row="' + i + '"' + (r.checked ? " checked" : "") + " />"
+            + '<span class="fld-name">' + esc(r.label) + '<span class="fld-tag ' + (r.old ? "edit" : "new") + '">' + (r.old ? "修改" : "新增") + "</span></span>"
+            + '<span class="fld-vals"><span class="fld-old" title="' + esc(r.old) + '">' + (r.old ? esc(clip(r.old, 70)) : "（空）") + "</span>"
+            + '<span class="fld-new" title="' + esc(r.new) + '">' + esc(clip(r.new, 70)) + "</span></span></label>";
+        }).join("") + "</div>"
+        + '<div class="dap-foot"><span class="mini">空表单直接填；已有内容按字段确认</span>'
+        + '<button class="btn xs" type="button" data-dap="close">放弃</button>'
+        + '<button class="btn primary xs" type="button" data-dap="apply">应用选中（' + n + "）</button></div></div>";
+    }else if(dst.view === "done"){
+      body = '<div class="dap-result"><div class="dap-state warn" style="border-color:var(--green-line);background:var(--green-soft)"><b style="color:var(--green)">' + esc(dst.doneTitle || "已写入") + "</b>"
+        + "<p>" + esc(dst.doneNote || "") + "</p>"
+        + '<div class="acts"><button class="btn xs" type="button" data-dap="close">关闭</button></div></div></div>';
+    }else if(dst.view === "dup"){
+      body = '<div class="dap-result"><div class="dap-res-head">相似需求 2 条<span class="mini">只读，不改表单</span></div>'
+        + '<div class="dup-row"><span class="no">SX-218</span><span class="tt">回款汇总自动生成</span><span class="sim">88%</span><button class="btn xs" type="button" data-dup="1">查看</button></div>'
+        + '<div class="dup-row"><span class="no">SX-164</span><span class="tt">月度回款报表导出</span><span class="sim">72%</span><button class="btn xs" type="button" data-dup="2">查看</button></div>'
+        + '<div class="dap-note">相似度由服务端计算；打开后是只读详情，不会覆盖当前表单。</div>'
+        + '<div class="dap-foot"><span class="mini"></span><button class="btn xs" type="button" data-dap="back">返回</button></div></div>';
+    }else if(dst.view === "split"){
+      body = '<div class="dap-result"><div class="dap-state warn"><b>拆工作项 / 用例需要先保存需求</b>'
+        + "<p><span class=\"lbl\">原因：</span>当前是新建抽屉，草稿还没有需求 id，无法直接生成工作项与测试用例。</p>"
+        + "<p><span class=\"lbl\">下一步：</span>提交评审后，在需求详情右侧的 AI 里拆；拆出的工作项与用例默认全选，可逐项取消。</p>"
+        + '<div class="acts"><button class="btn primary xs" type="button" data-dap="submit">去提交评审</button>'
+        + '<button class="btn xs" type="button" data-dap="close">知道了</button></div></div></div>';
+    }else if(dst.view === "noblank"){
+      body = '<div class="dap-result"><div class="dap-state"><b>没有空白字段可补</b><p>项目、标题、描述、验收标准、优先级和期望日期都已有内容；需要修改请直接说改哪里。</p>'
+        + '<div class="acts"><button class="btn xs" type="button" data-dap="back">返回</button></div></div></div>';
+    }else if(dst.view === "nochange"){
+      body = '<div class="dap-result"><div class="dap-state"><b>没有识别到字段变化</b><p>可以换个说法，例如「标题改短」「补上期望交付日期」「优先级提到 P1」。</p>'
+        + '<div class="acts"><button class="btn xs" type="button" data-dap="back">返回</button></div></div></div>';
+    }else if(dst.view === "perm" || dst.view === "quota" || dst.view === "fail"){
+      var isPerm = dst.view === "perm", isQuota = dst.view === "quota";
+      body = '<div class="dap-result"><div class="dap-state ' + (isPerm || isQuota ? "warn" : "err") + '"><b>'
+        + (isPerm ? "没有整单 AI 权限" : isQuota ? "今日额度已用完" : "生成失败") + "</b>"
+        + "<p><span class=\"lbl\">原因：</span>" + (isPerm ? "当前角色未开启「需求抽屉 AI」能力。" : isQuota ? "今天的 AI 次数已达到空间上限（20/20）。" : "AI 网关响应超时（30s）。") + "</p>"
+        + "<p><span class=\"lbl\">下一步：</span>" + (isPerm ? "联系空间管理员在「设置 → AI 能力」中开启；描述 AI 不受影响。" : isQuota ? "明天 0 点自动重置；紧急情况联系管理员加配额。" : "稍后重试；如果只是改描述文字，可改用编辑区工具栏的 AI。") + "</p>"
+        + '<div class="acts">' + (isPerm || isQuota ? "" : '<button class="btn primary xs" type="button" data-dap="retry">重试</button>')
+        + '<button class="btn xs" type="button" data-dap="close">知道了</button></div></div></div>';
+    }
+    dap.innerHTML = head + body;
+    if(dst.view === "menu"){
+      var input = $("dapInput");
+      if(input && dst.focusInput){ input.focus(); input.select(); dst.focusInput = false; }
+    }
+  }
+
+  function runQuick(act){
+    if(state.capDrawer === "noPerm"){ dst.view = "perm"; renderDap(); return; }
+    if(state.capDrawer === "noQuota"){ dst.view = "quota"; renderDap(); return; }
+    if(act === "dup"){ dst.view = "dup"; renderDap(); return; }
+    if(act === "split"){ dst.view = "split"; renderDap(); return; }
+    dst.view = "loading"; renderDap();
+    var seq = ++dst.seq;
+    setTimeout(function(){
+      if(seq !== dst.seq) return;
+      if(state.capDrawer === "fail"){ dst.view = "fail"; renderDap(); return; }
+      if(act === "draft"){
+        if(isEmptyForm()){ applyDraftDirect(); return; }
+        dst.rows = Object.keys(DRAFT).map(function(k){
+          var old = k === "desc" ? textOf(editable) : (k === "priority" ? state.pri : (k === "project" ? fProject.value : (k === "title" ? fTitle.value : (k === "accept" ? fAccept.value : fExpect.value))));
+          return { key: k, label: FIELD_LABEL[k], old: old || "", new: DRAFT[k] || "", checked: true };
+        }).filter(function(r){ return r.old !== r.new; });
+        dst.view = dst.rows.length ? "diff" : "nochange";
+        renderDap();
+        return;
+      }
+      if(act === "fill"){
+        var blanks = [];
+        if(!fProject.value) blanks.push("project");
+        if(!fTitle.value.trim()) blanks.push("title");
+        if(!textOf(editable).trim()) blanks.push("desc");
+        if(!fAccept.value.trim()) blanks.push("accept");
+        if(!state.pri) blanks.push("priority");
+        if(!fExpect.value.trim()) blanks.push("expect");
+        if(!blanks.length){ dst.view = "noblank"; renderDap(); return; }
+        dst.rows = blanks.map(function(k){
+          return { key: k, label: FIELD_LABEL[k], old: "", new: DRAFT[k] || "", checked: true };
+        });
+        dst.view = "diff";
+        renderDap();
+      }
+    }, 700);
+  }
+
+  function applyDraftDirect(){
+    dst.undo = snapshotForm();
+    Object.keys(DRAFT).forEach(function(k){ setField(k, DRAFT[k]); });
+    dst.seq++;
+    closeDap();
+    showUndo("AI 已起草并填入 6 个字段");
+    toast("已按一句话填好，提交前请核对");
+  }
+
+  function runInstruction(){
+    var input = $("dapInput");
+    if(input) dst.input = input.value.trim();
+    if(!dst.input){ toast("先写一句要改什么"); return; }
+    if(state.capDrawer === "noPerm"){ dst.view = "perm"; renderDap(); return; }
+    if(state.capDrawer === "noQuota"){ dst.view = "quota"; renderDap(); return; }
+    dst.view = "loading"; renderDap();
+    var seq = ++dst.seq;
+    var text = dst.input;
+    setTimeout(function(){
+      if(seq !== dst.seq) return;
+      if(state.capDrawer === "fail"){ dst.view = "fail"; renderDap(); return; }
+      dst.rows = changesFor(text);
+      dst.view = dst.rows.length ? "diff" : "nochange";
+      renderDap();
+    }, 700);
+  }
+
+  function changesFor(text){
+    var t = String(text || "");
+    var rows = [];
+    if(/标题|短|简洁/.test(t)){
+      var nt = shorterTitle(fTitle.value);
+      if(nt !== fTitle.value) rows.push({ key: "title", label: "标题", old: fTitle.value, new: nt, checked: true });
+    }
+    if(/日期|交付|时间/.test(t)){
+      var nd = "2026-12-15";
+      if(nd !== fExpect.value) rows.push({ key: "expect", label: "期望交付", old: fExpect.value, new: nd, checked: true });
+    }
+    if(/验收|标准/.test(t)){
+      var na = fAccept.value.trim() ? fAccept.value + "\n补充：上线前提供一次历史数据回填说明。" : ACCEPT_TEXT;
+      rows.push({ key: "accept", label: "验收标准", old: fAccept.value, new: na, checked: true });
+    }
+    if(/优先级|紧急|优先/.test(t)){
+      var np = "P1";
+      if(np !== state.pri) rows.push({ key: "priority", label: "优先级", old: state.pri, new: np, checked: true });
+    }
+    if(/描述|背景|场景/.test(t)){
+      var nds = "财务每月需要人工汇总各项目回款并整理成表格发群，平均耗时半天且容易漏项；希望系统能按月自动生成回款汇总，并支持导出。";
+      if(nds !== textOf(editable)) rows.push({ key: "desc", label: "描述", old: textOf(editable), new: nds, checked: true });
+    }
+    if(!rows.length){
+      rows.push({ key: "accept", label: "验收标准", old: fAccept.value, new: fAccept.value.trim() ? fAccept.value + "\n补充：上线前提供一次历史数据回填说明。" : ACCEPT_TEXT, checked: true });
+      if(state.pri !== "P1") rows.push({ key: "priority", label: "优先级", old: state.pri, new: "P1", checked: true });
+    }
+    return rows.filter(function(r){ return r.old !== r.new; });
+  }
+  function shorterTitle(t){
+    t = (t || "").trim();
+    if(!t) return "回款汇总按月自动生成";
+    var s = t.replace(/按月|自动/g, "");
+    if(s.length < 4) return "回款汇总生成";
+    return s;
+  }
+
+  function applyRows(){
+    var picked = dst.rows.filter(function(r){ return r.checked; });
+    if(!picked.length){ toast("先勾选要写入的字段"); return; }
+    dst.undo = snapshotForm();
+    picked.forEach(function(r){ setField(r.key, r.new); });
+    var names = picked.map(function(r){ return r.label; }).join("、");
+    closeDap();
+    showUndo("AI 已更新 " + picked.length + " 个字段（" + names + "）");
+    toast("已写入，可撤销");
+  }
+
+  /* ---------- 描述 AI ---------- */
+  var descAiBtn = $("descAiBtn");
+  var descAiMenu = $("descAiMenu");
+  var descPanelHost = $("descPanelHost");
+  var descUndoBar = $("descUndo");
+  var descUndoText = $("descUndoText");
+
+  var ACT_LABEL = { polish: "润色", expand: "扩写", shorten: "缩写", acceptance: "补验收标准", explain: "解释这段", custom: "自定义要求" };
+
+  function updateScopeLabel(){
+    var sel = savedText && savedText.trim();
+    var n = sel ? len(savedText) : len(textOf(editable));
+    $("amScope").textContent = (sel ? "作用于选区 " : "作用于整段 ") + n + " 字";
+    return { selected: !!sel, text: sel ? savedText : textOf(editable), n: n };
+  }
+  function captureSelection(){
+    var sel = window.getSelection();
+    if(!sel || !sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+    if(!editable.contains(range.commonAncestorContainer)) return;
+    var text = sel.toString();
+    if(!text || !text.trim()) return;
+    savedRange = range.cloneRange();
+    savedText = text;
+    updateScopeLabel();
+  }
+  function clearSelection(){
+    savedRange = null;
+    savedText = "";
+    try{
+      var sel = window.getSelection();
+      if(sel && editable.contains(sel.anchorNode)) sel.removeAllRanges();
+    }catch(e){ /* noop */ }
+    updateScopeLabel();
+  }
+  function selectSentence(text){
+    var node = editable.firstChild;
+    if(!node || node.nodeType !== 3) return false;
+    var idx = node.textContent.indexOf(text);
+    if(idx < 0) return false;
+    var range = document.createRange();
+    range.setStart(node, idx);
+    range.setEnd(node, idx + text.length);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    savedRange = range.cloneRange();
+    savedText = text;
+    updateScopeLabel();
+    return true;
+  }
+  function replaceSelection(text){
+    var range = savedRange;
+    if(range && editable.contains(range.commonAncestorContainer)){
+      range.deleteContents();
+      var node = document.createTextNode(text);
+      range.insertNode(node);
+      var after = document.createRange();
+      after.setStartAfter(node);
+      after.collapse(true);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(after);
+      return true;
+    }
+    var all = textOf(editable);
+    var i = savedText ? all.indexOf(savedText) : -1;
+    if(i < 0) return false;
+    setDesc(all.slice(0, i) + text + all.slice(i + savedText.length), true);
+    return true;
+  }
+  function descBlockedReason(){
+    if(state.capDesc === "noPerm") return "当前角色没有描述写作 AI 的权限 · 联系空间管理员开启";
+    return "";
+  }
+  function openDescMenu(){
+    closeDap();
+    updateScopeLabel();
+    updateDescMenuState();
+    descAiMenu.hidden = false;
+    descAiBtn.classList.add("on");
+    descAiBtn.setAttribute("aria-expanded", "true");
+  }
+  function closeDescMenu(){
+    descAiMenu.hidden = true;
+    descAiBtn.classList.remove("on");
+    descAiBtn.setAttribute("aria-expanded", "false");
+  }
+  function updateDescMenuState(){
+    var s = updateScopeLabel();
+    var banner = $("amBanner");
+    var reason = descBlockedReason();
+    if(reason){
+      banner.hidden = false;
+      banner.textContent = reason;
+    }else if(!s.text.trim()){
+      banner.hidden = false;
+      banner.textContent = "描述还是空的，可先写几句或用整单 AI 起草。";
+    }else{
+      banner.hidden = true;
+    }
+    var off = !!reason || !s.text.trim();
+    Array.prototype.forEach.call(descAiMenu.querySelectorAll(".am-item[data-act]"), function(btn){
+      btn.classList.toggle("off", off);
+      btn.setAttribute("aria-disabled", off ? "true" : "false");
+    });
+  }
+
+  function suggestionFor(act, selected, text, instruction){
+    if(act === "acceptance"){
+      var oldAcc = fAccept.value || "";
+      return {
+        target: "accept",
+        title: "补验收标准",
+        oldText: oldAcc,
+        newText: oldAcc ? oldAcc + "\n" + ACCEPT_TEXT : ACCEPT_TEXT,
+        note: oldAcc ? "已有验收标准未被删除，在末尾追加从描述里提取的三个条件。" : "从描述中提取了时间、范围和导出三个可验收条件。",
+        usage: "估算 480 tokens · 今日剩余 12 次",
+        scope: "写入验收标准"
+      };
+    }
+    if(act === "explain"){
+      return {
+        target: "readonly",
+        title: "解释这段",
+        oldText: text,
+        newText: "",
+        note: "这段话在说明当前流程的痛点：人工汇总耗时长、缺少校验导致漏项，用来支撑「自动生成汇总」的必要性。",
+        usage: "估算 300 tokens · 今日剩余 12 次",
+        scope: selected ? "选区 " + len(text) + " 字" : "整段 " + len(text) + " 字"
+      };
+    }
+    var body;
+    if(act === "expand"){
+      body = selected
+        ? "目前人工汇总大约需要半天时间，项目较多时逐项核对容易遗漏；汇总口径和到账状态也难以保持一致。"
+        : "财务同事每月需要手工汇总各项目的回款情况，再整理成表格发到群里，平均要花半天时间；项目多时逐项核对容易漏项，汇总口径和到账状态也不统一。希望系统能按月自动生成回款汇总，支持按项目、客户筛选，并可导出 Excel。";
+    }else if(act === "shorten"){
+      body = selected
+        ? "人工汇总耗时半天，且容易漏项。"
+        : "每月人工汇总回款约需半天且易漏项，希望系统按月自动生成汇总并支持导出。";
+    }else if(act === "custom"){
+      var ins = (instruction || "").trim();
+      if(/短|简洁|精简/.test(ins)) body = "人工汇总回款耗时半天且容易漏项，希望按月自动生成并支持导出。";
+      else if(/详细|扩|具体/.test(ins)) body = "每月回款汇总目前依赖财务人工整理：逐个项目核对金额与到账状态，再汇总成表格发到群里，平均耗时半天，项目多时容易漏项。希望系统按月自动生成汇总，支持筛选与导出。";
+      else body = selected
+        ? "目前人工汇总需要半天时间，而且容易出现漏项。"
+        : "财务每月需要人工汇总各项目回款并整理成表格发群，平均耗时半天且容易漏项；希望系统能按月自动生成回款汇总，并支持导出。";
+    }else{
+      body = selected
+        ? "目前人工汇总需要半天时间，而且容易出现漏项。"
+        : "财务每月需要人工汇总各项目回款并整理成表格发群，平均耗时半天且容易漏项；希望系统能按月自动生成回款汇总，并支持导出。";
+    }
+    var note = act === "custom"
+      ? "已按「" + (instruction || "未填写要求") + "」调整；原型为固定示例，实际由模型生成。"
+      : (act === "polish" ? "压缩了口语化表达，保留「耗时长、易漏项」两个问题点。"
+        : act === "expand" ? "补充了项目多、口径不统一等场景，便于评审判断范围。"
+        : "保留结论，去掉过程描述，便于周会快速阅读。");
+    return {
+      target: "desc",
+      title: ACT_LABEL[act] || "AI 建议",
+      oldText: text,
+      newText: body,
+      note: note,
+      usage: "估算 " + (420 + len(text) * 3) + " tokens · 今日剩余 12 次",
+      scope: selected ? "选区 " + len(text) + " 字" : "整段 " + len(text) + " 字"
+    };
+  }
+
+  function renderDescPanel(){
+    descPanelHost.innerHTML = "";
+    if(ds.status === "idle") return;
+    var blockedView = ds.status === "perm" || ds.status === "over" || ds.status === "empty";
+    var head = '<div class="ap-head"><span class="ap-ico">'
+      + '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6 9.55 5.9 13.8 7.45 9.55 9 8 13.3 6.45 9 2.2 7.45 6.45 5.9Z"/></svg>'
+      + "</span><b>" + (blockedView ? "AI 写作助手" : "AI 建议 · " + esc(ACT_LABEL[ds.act] || "")) + "</b>"
+      + (ds.sug && ds.sug.scope ? '<span class="ap-scope">' + esc(ds.sug.scope) + "</span>" : "")
+      + '<button class="ap-x" type="button" data-dpanel="close" aria-label="收起">×</button></div>';
+
+    var body = "";
+    if(ds.status === "loading"){
+      body = '<div class="ap-body"><div class="ai-loading"><div class="sk w70"></div><div class="sk w92"></div><div class="sk w55"></div></div>'
+        + '<div class="ap-usage">正在按' + (ds.scopeKind === "selection" ? "选区" : "整段") + '生成，只给建议不改正文…</div></div>';
+    }else if(ds.status === "custom"){
+      body = '<div class="ap-body"><div class="ai-custom">'
+        + '<input id="customInput" type="text" maxlength="200" placeholder="例如：更简洁 / 面向非技术读者 / 补上范围" value="' + esc(ds.instruction || "") + '" />'
+        + '<button class="btn primary xs" type="button" data-dpanel="custom-go">生成</button></div>'
+        + '<div class="ap-note">要求最多 200 字；原型用固定示例，实际由模型按补充要求生成。</div></div>';
+    }else if(ds.status === "empty"){
+      body = '<div class="ap-body"><div class="ai-state warn"><b>先写几句再让 AI 处理</b>'
+        + "<p><span class=\"lbl\">原因：</span>描述还是空的，没有可处理的文字。</p>"
+        + "<p><span class=\"lbl\">下一步：</span>填入示例内容，或用标题旁的整单 AI 起草。</p>"
+        + '<div class="acts"><button class="btn primary xs" type="button" data-dpanel="fill">填入示例内容</button>'
+        + '<button class="btn xs" type="button" data-dpanel="close">知道了</button></div></div></div>';
+    }else if(ds.status === "perm"){
+      body = '<div class="ap-body"><div class="ai-state warn"><b>没有描述 AI 权限</b>'
+        + "<p><span class=\"lbl\">原因：</span>当前角色未开启「描述写作」AI 能力。</p>"
+        + "<p><span class=\"lbl\">下一步：</span>联系空间管理员在「设置 → AI 能力」中开启；整单 AI 不受影响。</p>"
+        + '<div class="acts"><button class="btn xs" type="button" data-dpanel="close">知道了</button></div></div></div>';
+    }else if(ds.status === "fail"){
+      body = '<div class="ap-body"><div class="ai-state err"><b>生成失败</b>'
+        + "<p><span class=\"lbl\">原因：</span>AI 网关响应超时（30s）。</p>"
+        + "<p><span class=\"lbl\">下一步：</span>稍后重试；如果选区较长，先缩短到 500 字内。</p>"
+        + '<div class="acts"><button class="btn primary xs" type="button" data-dpanel="retry">重试</button>'
+        + '<button class="btn xs" type="button" data-dpanel="pick">改选区</button>'
+        + '<button class="btn ghost xs" type="button" data-dpanel="close">放弃</button></div></div></div>';
+    }else if(ds.status === "ready" && ds.sug){
+      var sug = ds.sug;
+      if(sug.target === "readonly"){
+        body = '<div class="ap-body"><div class="ap-read">' + esc(sug.note) + "</div></div>"
+          + '<div class="ap-foot"><span class="ap-usage">' + esc(sug.usage) + "</span>"
+          + '<button class="btn ghost xs" type="button" data-dpanel="copy">复制</button>'
+          + '<button class="btn xs" type="button" data-dpanel="close">关闭</button></div>';
+      }else{
+        var labels = sug.target === "accept" ? ["原标准", "建议"] : ["原文", "建议"];
+        var primary = sug.target === "accept" ? "写入验收标准" : (ds.scopeKind === "selection" ? "替换选区" : "替换全文");
+        body = '<div class="ap-body">' + diffRows(sug.oldText, sug.newText, labels)
+          + '<div class="ap-note">修改说明：' + esc(sug.note) + "</div></div>"
+          + '<div class="ap-foot"><span class="ap-usage">' + esc(sug.usage) + "</span>"
+          + '<button class="btn ghost xs" type="button" data-dpanel="retry">重新生成</button>'
+          + '<button class="btn ghost xs" type="button" data-dpanel="copy">复制</button>'
+          + '<button class="btn primary xs" type="button" data-dpanel="apply">' + primary + "</button>"
+          + '<button class="btn ghost xs" type="button" data-dpanel="close">放弃</button></div>';
+      }
+    }
+    descPanelHost.innerHTML = '<div class="ai-panel">' + head + body + "</div>";
+    if(ds.status === "custom"){
+      var input = $("customInput");
+      if(input){ input.focus(); input.select(); }
+    }
+  }
+
+  function descScopeInfo(){
+    var selected = !!(savedText && savedText.trim());
+    return { selected: selected, text: selected ? savedText : textOf(editable) };
+  }
+  function startDesc(act){
+    closeDescMenu();
+    ds.act = act;
+    var s = descScopeInfo();
+    ds.scopeKind = s.selected ? "selection" : "full";
+    ds.instruction = "";
+    ds.sug = null;
+    if(state.capDesc === "noPerm"){ ds.status = "perm"; renderDescPanel(); return; }
+    if(!s.text.trim() && act !== "custom"){ ds.status = "empty"; renderDescPanel(); return; }
+    if(act === "custom"){ ds.status = "custom"; renderDescPanel(); return; }
+    generateDesc();
+  }
+  function generateDesc(){
+    ds.status = "loading";
+    renderDescPanel();
+    var seq = ++ds.seq;
+    var act = ds.act;
+    var s = descScopeInfo();
+    ds.scopeKind = s.selected ? "selection" : "full";
+    setTimeout(function(){
+      if(seq !== ds.seq) return;
+      if(state.capDesc === "fail"){ ds.status = "fail"; renderDescPanel(); return; }
+      ds.sug = suggestionFor(act, s.selected, s.text, ds.instruction);
+      ds.status = "ready";
+      renderDescPanel();
+    }, 700);
+  }
+  function applyDesc(){
+    if(!ds.sug) return;
+    var sug = ds.sug;
+    var prev = { desc: textOf(editable), accept: fAccept.value };
+    var ok = true;
+    if(sug.target === "accept"){
+      fAccept.value = sug.newText;
+      removeAi("accept");
+    }else if(ds.scopeKind === "selection"){
+      ok = replaceSelection(sug.newText);
+      if(!ok) setDesc(sug.newText, true);
+      removeAi("desc");
+    }else{
+      setDesc(sug.newText, true);
+      removeAi("desc");
+    }
+    if(!ok){ ds.status = "fail"; renderDescPanel(); return; }
+    ds.undo = prev;
+    descUndoText.textContent = sug.target === "accept" ? "验收标准已写入" : (ds.scopeKind === "selection" ? "描述已替换选区" : "描述已替换");
+    descUndoBar.hidden = false;
+    ds.status = "idle";
+    ds.sug = null;
+    clearSelection();
+    renderDescPanel();
+  }
+
+  /* ---------- 复制 ---------- */
+  function copyText(text){
+    try{
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){ toast("已复制"); }, function(){ fallbackCopy(text); });
+      }else fallbackCopy(text);
+    }catch(e){ fallbackCopy(text); }
+  }
+  function fallbackCopy(text){
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try{ document.execCommand("copy"); toast("已复制"); }catch(e){ toast("复制失败，请手动选择"); }
+    document.body.removeChild(ta);
+  }
+
+  /* ---------- 场景 ---------- */
+  var TIPS = {
+    1: "<b>双入口：</b>标题旁的 AI 作用于整张需求表单；描述工具栏的 AI 只处理当前选区或整段描述。两边菜单可以分别点开。",
+    2: "<b>整单起草：</b>空表单点「一句话起草」会直接填好 6 个字段，并给撤销；已有内容时会先给字段 diff。",
+    3: "<b>整单修改：</b>输入「把标题改短，补上期望交付日期」后发送，按字段给出 diff，勾选后写入。",
+    4: "<b>查重与拆工作项：</b>查重只读；拆工作项需要已保存的需求 id，新建抽屉只给提交出口。",
+    5: "<b>双入口边界：</b>在顶部切换两个入口的能力状态。抽屉 AI 无权限时，描述 AI 仍可正常改写。"
+  };
+
+  function resetForm(fill){
+    clearAiTags();
+    hideUndo();
+    descUndoBar.hidden = true;
+    ds.undo = null;
+    ds.status = "idle";
+    ds.sug = null;
+    ds.seq++;
+    descPanelHost.innerHTML = "";
+    closeDescMenu();
+    if(fill){
+      fProject.value = "财务数字化";
+      fTitle.value = "回款汇总按月自动生成";
+      setDesc(DESC, true);
+      fAccept.value = "";
+      setPri("P2");
+      fExpect.value = "2026-12-31";
+    }else{
+      fProject.value = "";
+      fTitle.value = "";
+      setDesc("", true);
+      fAccept.value = "";
+      setPri("");
+      fExpect.value = "";
+    }
+  }
+
+  function resetScene(scene){
+    state.scene = scene;
+    state.capDrawer = "ok";
+    state.capDesc = "ok";
+    setCapDrawer("ok", true);
+    setCapDesc("ok", true);
+    setPos("title");
+    closeDap();
+    dst.view = "menu";
+    dst.input = "";
+    dst.rows = [];
+    dst.undo = null;
+    dst.seq++;
+    state.undo = null;
+
+    if(scene === 2) resetForm(false);
+    else resetForm(true);
+    clearSelection();
+
+    if(scene === 1){
+      openDap();
+    }else if(scene === 2){
+      openDap();
+    }else if(scene === 3){
+      dst.input = "把标题改短，补上期望交付日期";
+      openDap();
+      dst.focusInput = true;
+      renderDap();
+    }else if(scene === 4){
+      openDap();
+    }else if(scene === 5){
+      closeDap();
+      state.capDrawer = "noPerm";
+      setCapDrawer("noPerm", true);
+      var node = editable.firstChild;
+      if(node && node.nodeType === 3 && node.textContent.indexOf(SENT) >= 0){
+        setTimeout(function(){ selectSentence(SENT); }, 60);
+      }
+    }
+    $("sceneTipText").innerHTML = TIPS[scene];
+    Array.prototype.forEach.call(document.querySelectorAll(".scene-tab"), function(t){
+      t.classList.toggle("on", Number(t.dataset.scene) === scene);
+    });
+  }
+
+  /* ---------- 能力 ---------- */
+  function setCapDrawer(cap, silent){
+    state.capDrawer = cap;
+    Array.prototype.forEach.call($("capDrawerSeg").querySelectorAll("button"), function(b){
+      b.classList.toggle("on", b.dataset.cap === cap);
+    });
+    if(dst.open) renderDap();
+    if(!silent) toast("抽屉 AI：" + ({ok:"可用",noPerm:"无权限",noQuota:"额度用尽",fail:"生成失败"}[cap]));
+  }
+  function setCapDesc(cap, silent){
+    state.capDesc = cap;
+    Array.prototype.forEach.call($("capDescSeg").querySelectorAll("button"), function(b){
+      b.classList.toggle("on", b.dataset.cap === cap);
+    });
+    if(!descAiMenu.hidden) updateDescMenuState();
+    if(!silent) toast("描述 AI：" + ({ok:"可用",noPerm:"无权限",fail:"生成失败"}[cap]));
+  }
+
+  /* ---------- 事件 ---------- */
+  var aiBtn = document.createElement("button");
+  aiBtn.type = "button";
+  aiBtn.className = "ai-pill";
+  aiBtn.id = "drawerAiBtn";
+  aiBtn.setAttribute("aria-haspopup", "dialog");
+  aiBtn.setAttribute("aria-expanded", "false");
+  aiBtn.title = "AI 助手（整张需求）";
+  aiBtn.innerHTML = '<svg class="star" width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.6 9.55 5.9 13.8 7.45 9.55 9 8 13.3 6.45 9 2.2 7.45 6.45 5.9Z"/></svg> AI 助手';
+  $("aiSlotTitle").appendChild(aiBtn);
+
+  aiBtn.addEventListener("mousedown", function(e){ e.preventDefault(); });
+  aiBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    if(dst.open) closeDap();
+    else{
+      aiBtn.classList.add("on");
+      aiBtn.setAttribute("aria-expanded", "true");
+      openDap();
+      aiBtn.classList.add("on");
+      aiBtn.setAttribute("aria-expanded", "true");
+    }
+  });
+
+  dap.addEventListener("mousedown", function(e){
+    if(e.target.closest("button")) e.preventDefault();
+  });
+  dap.addEventListener("click", function(e){
+    e.stopPropagation();
+    var close = e.target.closest('[data-dap="close"]');
+    if(close){ closeDap(); return; }
+    var apply = e.target.closest('[data-dap="apply"]');
+    if(apply){ applyRows(); return; }
+    var back = e.target.closest('[data-dap="back"]');
+    if(back){ dst.view = "menu"; renderDap(); return; }
+    var retry = e.target.closest('[data-dap="retry"]');
+    if(retry){ dst.view = "loading"; renderDap(); var sq = ++dst.seq; setTimeout(function(){ if(sq !== dst.seq) return; if(state.capDrawer === "fail"){ dst.view = "fail"; } else { dst.view = "menu"; } renderDap(); }, 700); return; }
+    var send = e.target.closest('[data-dap="send"]');
+    if(send){ runInstruction(); return; }
+    var submit = e.target.closest('[data-dap="submit"]');
+    if(submit){ closeDap(); toast("原型：跳到提交前体检"); return; }
+    var dup = e.target.closest("[data-dup]");
+    if(dup){ toast("原型：打开相似需求详情（只读）"); return; }
+    var quick = e.target.closest("[data-dact]");
+    if(quick){
+      if(quick.classList.contains("off")){
+        if(state.capDrawer === "noPerm"){ dst.view = "perm"; renderDap(); }
+        else if(state.capDrawer === "noQuota"){ dst.view = "quota"; renderDap(); }
+        return;
+      }
+      runQuick(quick.dataset.dact);
+    }
+  });
+  dap.addEventListener("input", function(e){
+    if(e.target.id === "dapInput") dst.input = e.target.value;
+  });
+  dap.addEventListener("change", function(e){
+    var cb = e.target.closest("input[data-row]");
+    if(!cb) return;
+    var idx = Number(cb.dataset.row);
+    if(dst.rows[idx]) dst.rows[idx].checked = cb.checked;
+    var n = dst.rows.filter(function(r){ return r.checked; }).length;
+    var btn = dap.querySelector('[data-dap="apply"]');
+    if(btn) btn.textContent = "应用选中（" + n + "）";
+  });
+  dap.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && e.target.id === "dapInput"){ e.preventDefault(); runInstruction(); }
+  });
+
+  descAiBtn.addEventListener("mousedown", function(e){ e.preventDefault(); });
+  descAiBtn.addEventListener("click", function(e){
+    e.stopPropagation();
+    captureSelection();
+    if(descAiMenu.hidden) openDescMenu(); else closeDescMenu();
+  });
+  descAiMenu.addEventListener("mousedown", function(e){ e.preventDefault(); });
+  descAiMenu.addEventListener("click", function(e){
+    e.stopPropagation();
+    var btn = e.target.closest("[data-act]");
+    if(!btn) return;
+    if(btn.classList.contains("off")){
+      if(state.capDesc === "noPerm"){ ds.act = btn.dataset.act; ds.status = "perm"; renderDescPanel(); }
+      else { ds.act = btn.dataset.act; ds.status = "empty"; renderDescPanel(); }
+      closeDescMenu();
+      return;
+    }
+    startDesc(btn.dataset.act);
+  });
+
+  descPanelHost.addEventListener("mousedown", function(e){
+    if(e.target.closest("[data-dpanel]")) e.preventDefault();
+  });
+  descPanelHost.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-dpanel]");
+    if(!btn) return;
+    var act = btn.dataset.dpanel;
+    if(act === "close"){ ds.status = "idle"; ds.sug = null; descPanelHost.innerHTML = ""; }
+    else if(act === "apply") applyDesc();
+    else if(act === "retry") generateDesc();
+    else if(act === "copy"){
+      var text = ds.sug ? (ds.sug.target === "readonly" ? ds.sug.note : ds.sug.newText) : "";
+      copyText(text);
+    }
+    else if(act === "fill"){ setDesc(DESC, true); selectSentence(SENT); ds.status = "idle"; renderDescPanel(); }
+    else if(act === "pick"){
+      ds.status = "idle"; descPanelHost.innerHTML = ""; closeDescMenu();
+      if(!selectSentence(SENT)) toast("请在描述里拖选一段文字");
+      else toast("已选中一句，点 AI 再试");
+    }
+    else if(act === "custom-go"){
+      var input = $("customInput");
+      ds.instruction = input ? input.value.trim() : "";
+      if(!ds.instruction){ toast("先写一句要求"); return; }
+      generateDesc();
+    }
+  });
+
+  document.addEventListener("click", function(e){
+    if(dst.open && !e.target.closest("#dap") && !e.target.closest("#drawerAiBtn")) closeDap();
+    if(!descAiMenu.hidden && !e.target.closest("#descAiMenu") && !e.target.closest("#descAiBtn")) closeDescMenu();
+  });
+  document.addEventListener("selectionchange", function(){
+    try{
+      var sel = window.getSelection();
+      if(sel && sel.rangeCount && editable.contains(sel.anchorNode) && !sel.isCollapsed) captureSelection();
+    }catch(e){ /* noop */ }
+  });
+  editable.addEventListener("input", function(){
+    updateCount();
+    removeAi("desc");
+    if(savedText && textOf(editable).indexOf(savedText) < 0){ savedText = ""; savedRange = null; }
+    updateScopeLabel();
+  });
+  editable.addEventListener("keyup", captureSelection);
+  editable.addEventListener("mouseup", captureSelection);
+
+  fTitle.addEventListener("input", function(){ removeAi("title"); });
+  fAccept.addEventListener("input", function(){ removeAi("accept"); });
+  fExpect.addEventListener("input", function(){ removeAi("expect"); });
+  fProject.addEventListener("change", function(){ removeAi("project"); });
+  segPri.addEventListener("click", function(e){
+    var b = e.target.closest("[data-pri]");
+    if(!b) return;
+    setPri(b.dataset.pri === state.pri ? "" : b.dataset.pri);
+    removeAi("priority");
+  });
+
+  $("undoBtn").addEventListener("click", function(){
+    if(!dst.undo) return;
+    restoreForm(dst.undo);
+    dst.undo = null;
+    hideUndo();
+    toast("已撤销");
+  });
+  $("descUndoBtn").addEventListener("click", function(){
+    if(!ds.undo) return;
+    setDesc(ds.undo.desc, true);
+    fAccept.value = ds.undo.accept;
+    ds.undo = null;
+    descUndoBar.hidden = true;
+    toast("已撤销描述改动");
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll(".scene-tab"), function(tab){
+    tab.addEventListener("click", function(e){ e.stopPropagation(); resetScene(Number(tab.dataset.scene)); });
+  });
+  $("capDrawerSeg").addEventListener("click", function(e){
+    e.stopPropagation();
+    var b = e.target.closest("[data-cap]");
+    if(!b) return;
+    setCapDrawer(b.dataset.cap);
+    if(dst.open && (state.capDrawer !== "ok")){ dst.view = "menu"; renderDap(); }
+  });
+  $("capDescSeg").addEventListener("click", function(e){
+    e.stopPropagation();
+    var b = e.target.closest("[data-cap]");
+    if(!b) return;
+    setCapDesc(b.dataset.cap);
+    if(ds.status !== "idle"){ ds.status = "idle"; descPanelHost.innerHTML = ""; }
+  });
+  $("posSeg").addEventListener("click", function(e){
+    e.stopPropagation();
+    var b = e.target.closest("[data-pos]");
+    if(!b) return;
+    setPos(b.dataset.pos);
+  });
+
+  $("replay").addEventListener("click", function(e){ e.stopPropagation(); resetScene(state.scene); });
+  $("themeBtn").addEventListener("click", function(e){
+    e.stopPropagation();
+    state.theme = state.theme === "light" ? "dark" : "light";
+    document.body.dataset.theme = state.theme;
+    this.textContent = state.theme === "light" ? "切换深色" : "切换浅色";
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key !== "Escape") return;
+    if(dst.open){ closeDap(); return; }
+    if(!descAiMenu.hidden){ closeDescMenu(); return; }
+    if(descPanelHost.innerHTML){ ds.status = "idle"; ds.sug = null; descPanelHost.innerHTML = ""; }
+  });
+
+  /* ---------- 初始化 ---------- */
+  resetScene(1);
+})();
+</script>
+</body>
+</html>
