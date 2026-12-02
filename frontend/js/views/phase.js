@@ -45,8 +45,8 @@ var PHASE_SCOPE = {
   allversions: { name:"全部项目", desc:"跨项目版本清单，可按项目集或项目筛选，勾选后新建发布计划" },
   overview: { name:"投入总览", desc:"项目级的首版 / 迭代投入与风险总览" }
 };
-/* 版本列表范围：单项目（默认）/ 项目集 / 全部项目；分析口径从同一个范围菜单进入 */
-var listUi = { scopeType:"proj", scopeId:"", status:"all", sort:"updated", q:"" };
+/* 版本列表范围：全部项目（默认）/ 项目集 / 单项目；分析口径从同一个范围菜单进入 */
+var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"updated", q:"" };
 function phaseModeFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var qi = raw.indexOf("?");
