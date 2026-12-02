@@ -31,9 +31,12 @@ public class AiCapabilityRegistry {
     /** 页面上下文：前端按当前页面筛能力，助手路由后续也复用这些标识 */
     public static final String CTX_REQDOC_READER = "reqdoc.reader";
     public static final String CTX_REQDOC_EDITOR = "reqdoc.editor";
+    public static final String CTX_REQDOC_NEW = "reqdoc.new";
     public static final String CTX_DEMAND_DETAIL = "demand.detail";
     public static final String CTX_DEMAND_FORM = "demand.form";
     public static final String CTX_TASK_DRAWER = "task.drawer";
+    public static final String CTX_VERSION_DRAWER = "version.drawer";
+    public static final String CTX_CASE_DRAWER = "case.drawer";
     public static final String CTX_RELEASE_DETAIL = "release.detail";
     public static final String CTX_REPORT_WEEKLY = "report.weekly";
     public static final String CTX_REPORT_INVESTMENT = "report.investment";
@@ -262,6 +265,60 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("entityType", true, "demand / task / bug"),
                         AiCapabilityParam.of("title", true, "标题"),
                         AiCapabilityParam.of("description", false, "当前描述"))));
+
+        list.add(spec("demand.intent", "一句话填需求", "把一句话解析成标题、描述、验收标准等字段草稿，先对比再写入表单",
+                "demand", Arrays.asList(CTX_DEMAND_FORM), "form_draft",
+                "/api/ai/drafts/demand-intent", null,
+                AiIntents.DRAFT_DEMAND_INTENT, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("text", true, "一句话需求，最多 500 字"))));
+
+        list.add(spec("task.intent", "一句话填工作项", "把一句话解析成标题、描述、优先级与计划日期草稿，先对比再写入表单",
+                "task", Arrays.asList(CTX_TASK_DRAWER), "form_draft",
+                "/api/ai/drafts/task-intent", null,
+                AiIntents.DRAFT_TASK_INTENT, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("text", true, "一句话工作项，最多 500 字"))));
+
+        list.add(spec("doc.intent", "一句话新建文档", "把一句话解析成文档名称、分类、类型与可见范围草稿，先对比再写入表单",
+                "doc", Arrays.asList(CTX_REQDOC_NEW), "form_draft",
+                "/api/ai/drafts/doc-intent", null,
+                AiIntents.DRAFT_DOC_INTENT, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "归属项目 ID"),
+                        AiCapabilityParam.of("text", true, "一句话文档，最多 500 字"))));
+
+        list.add(spec("version.intent", "一句话新建版本", "把一句话解析成版本名称、说明与计划日期草稿，先对比再写入表单",
+                "version", Arrays.asList(CTX_VERSION_DRAWER), "form_draft",
+                "/api/ai/drafts/version-intent", null,
+                AiIntents.DRAFT_VERSION_INTENT, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("text", true, "一句话版本，最多 500 字"))));
+
+        list.add(spec("version.desc", "改写版本说明", "润色、精简或扩写已有版本说明，只依据现有事实，不自动保存",
+                "version", Arrays.asList(CTX_VERSION_DRAWER), "text",
+                "/api/ai/drafts/version-desc", null,
+                AiIntents.DRAFT_VERSION_DESC, true, true, false, 15,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("name", true, "版本名称"),
+                        AiCapabilityParam.of("action", true, "polish / shorten / expand"),
+                        AiCapabilityParam.of("current", true, "当前版本说明"))));
+
+        list.add(spec("case.intent", "一句话新建用例", "把一句话解析成用例标题、优先级、类型、阶段与前置条件草稿，先对比再写入表单",
+                "case", Arrays.asList(CTX_CASE_DRAWER), "form_draft",
+                "/api/ai/drafts/case-intent", null,
+                AiIntents.DRAFT_CASE_INTENT, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("text", true, "一句话用例，最多 500 字"))));
+
+        list.add(spec("case.steps", "生成执行步骤", "按用例标题与前置条件生成可执行步骤与预期，回填表单不自动保存",
+                "case", Arrays.asList(CTX_CASE_DRAWER), "field_items",
+                "/api/ai/drafts/case-steps", null,
+                AiIntents.DRAFT_CASE_STEPS, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("title", true, "用例标题"),
+                        AiCapabilityParam.of("precondition", false, "前置条件"),
+                        AiCapabilityParam.of("existing", false, "已有步骤，避免重复"),
+                        AiCapabilityParam.of("count", false, "期望条数，服务端另有上限"))));
 
         list.add(spec("release.summary", "生成发布说明", "以交付说明的系统事实为依据，生成可编辑的变更摘要",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "markdown",

@@ -1341,6 +1341,24 @@
       var cdel = clean.split("/").pop();
       routes["/api/categories"] = routes["/api/categories"].filter(function (c) { return c.id !== cdel; });
       data = {};
+    } else if (clean === "/api/repos" && method === "GET") {
+      /* 项目页的仓库绑定与发布单元：生产按空间返回数组，前端直接 forEach；
+         漏掉会拿到 undefined 并把「全部项目」的仓库标签整块打空 */
+      data = [
+        { id: "RP1", workspaceId: "W1", name: "hourglass-web", projectRef: "frontend",
+          repoUrl: "git@gitlab.example.com:platform/hourglass-web.git", reqId: "R1",
+          defaultBranch: "main", createdAt: ts(-40, 10, 0) },
+        { id: "RP2", workspaceId: "W1", name: "settlement-api", projectRef: "backend",
+          repoUrl: "git@gitlab.example.com:settlement/api.git", reqId: "R2",
+          defaultBranch: "master", createdAt: ts(-60, 10, 0) }
+      ];
+    } else if (/^\/api\/workspaces\/[A-Za-z0-9_-]+\/member-roles$/.test(clean) && method === "GET") {
+      /* 成员/负载页按 userId 过滤这份数组；返回对象会让 (rows||[]).filter 直接抛错 */
+      data = [
+        { userId: "U1", projectId: "R1", roleTitle: "前端开发", secondaryRoleTitles: ["需求负责人"] },
+        { userId: "U2", projectId: "R1", roleTitle: "后端开发", secondaryRoleTitles: [] },
+        { userId: "U3", projectId: "R2", roleTitle: "测试", secondaryRoleTitles: ["质量保障"] }
+      ];
     } else if (clean === "/api/versions" && method === "GET") {
       /* 工作项抽屉的「计划版本」候选与版本页共用一份，生产按项目过滤 */
       var vqM = /[?&]reqId=([^&]*)/.exec(u);

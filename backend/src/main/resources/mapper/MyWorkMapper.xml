@@ -9,7 +9,8 @@
     d.wsjf_business, d.wsjf_urgency, d.wsjf_risk, d.wsjf_effort, d.created_by, d.reviewer_user_id, d.created_at, d.updated_at
   </sql>
 
-  <!-- 项目写权限：与 TaskMapper 可领取队列同一判定（显式 write / 默认 write / 显式 none 与 read 排除） -->
+  <!-- 项目写权限：与 TaskMapper 可领取队列同一判定（显式 write / 默认 write / 显式 none 与 read 排除）；
+       可测试档勾选「编辑工作项」后按 testWritable 纳入，与 ProjectAccessService.writableTier 同口径 -->
   <sql id="reviewWritableCond">
     (
       EXISTS (SELECT 1 FROM workspace_member wmr
@@ -23,7 +24,9 @@
                      OR EXISTS (SELECT 1 FROM project_member pmw
                                 WHERE pmw.workspace_id = d.workspace_id
                                   AND pmw.project_id = d.req_id
-                                  AND pmw.user_id = #{q.userId} AND pmw.access = 'write')
+                                  AND pmw.user_id = #{q.userId}
+                                  AND (pmw.access = 'write'
+                                       <if test="q.testWritable">OR pmw.access = 'test'</if>))
                      OR ((wm.project_access_mode IS NULL OR wm.project_access_mode &lt;&gt; 'assigned')
                          AND NOT EXISTS (SELECT 1 FROM project_member pmr
                                          WHERE pmr.workspace_id = d.workspace_id

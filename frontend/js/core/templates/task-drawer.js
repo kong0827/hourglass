@@ -353,12 +353,14 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
           <span class="hint" id="iReqHint" hidden></span>
         </div>
         <div class="ctx-item">
-          <label class="ctx-label" for="iOwner">负责人</label>
-          <select id="iOwner"></select>
+          <label class="ctx-label" for="iOwnerBtn">负责人</label>
+          <button type="button" class="people-field is-empty" id="iOwnerBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+          <select id="iOwner" hidden></select>
         </div>
         <div class="ctx-item">
-          <label class="ctx-label" for="iTestOwner">测试负责人</label>
-          <select id="iTestOwner" title="待测试 / 测试中由测试负责人承接；留空表示待领取"></select>
+          <label class="ctx-label" for="iTestOwnerBtn">测试负责人</label>
+          <button type="button" class="people-field is-empty" id="iTestOwnerBtn" aria-haspopup="dialog" aria-expanded="false" title="待测试 / 测试中由测试负责人承接；留空表示待领取"></button>
+          <select id="iTestOwner" hidden title="待测试 / 测试中由测试负责人承接；留空表示待领取"></select>
         </div>
         <div class="ctx-item" id="ctxColItem">
           <label class="ctx-label" for="iCol" id="ctxColLabel">新建到</label>
@@ -590,8 +592,9 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                         </select>
                       </div>
                       <div class="dep-field">
-                        <label class="dep-field-k" for="depNewOwner">负责人</label>
-                        <select class="input" id="depNewOwner"></select>
+                        <label class="dep-field-k" for="depNewOwnerBtn">负责人</label>
+                        <button type="button" class="people-field is-empty" id="depNewOwnerBtn" aria-haspopup="dialog" aria-expanded="false"></button>
+                        <select class="input" id="depNewOwner" hidden></select>
                       </div>
                       <div class="dep-field">
                         <label class="dep-field-k" for="depNewDue">截止</label>
@@ -809,10 +812,13 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
             <div class="drawer-card-head"><h3>关联</h3></div>
             <div class="field">
               <div class="field-label">
-                <label for="iVersion">计划版本</label>
+                <label for="iVersionTrigger">计划版本</label>
                 <button type="button" class="label-help" id="iVersionHelp" aria-label="查看版本与首版/迭代的区分逻辑" title="版本与首版/迭代怎么区分"></button>
               </div>
-              <select id="iVersion" multiple size="3" aria-label="计划版本（可多选）" title="按住 Cmd / Ctrl 增减选择"></select>
+              <button class="version-multi-trigger" type="button" id="iVersionTrigger" aria-haspopup="dialog" aria-disabled="true" disabled>
+                <span class="version-multi-txt is-empty" id="iVersionTxt">计划版本加载中…</span>
+              </button>
+              <select id="iVersion" multiple hidden aria-hidden="true" tabindex="-1"></select>
               <span class="hint" id="iVersionHint">全部取消即「待规划」；关联不代表实际交付</span>
               <span class="hint" id="iDemandTarget" aria-live="polite"></span>
             </div>

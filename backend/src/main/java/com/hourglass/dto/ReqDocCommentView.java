@@ -14,6 +14,8 @@ public class ReqDocCommentView {
     private String userName;
     private String content;
     private String quoteText;
+    private Integer quoteStart;
+    private Integer quoteEnd;
     private String parentId;
     private LocalDateTime createdAt;
     private boolean deletable;

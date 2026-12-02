@@ -15,6 +15,8 @@ public class DemandQuery {
     private String reqId;
     /** review/pass/plan/done/closed，null = 全部；旧 rej/canceled 输入归一为 closed */
     private String status;
+    /** 多状态筛选（列表/甘特），与 status 互斥；空表示不按状态过滤 */
+    private List<String> statuses = new ArrayList<String>();
     /** 派生阶段：waiting/active（已排期）、donePending/delivered（已完成） */
     private String deliveryStage;
     /** 目标版本；__none 表示未指定版本 */

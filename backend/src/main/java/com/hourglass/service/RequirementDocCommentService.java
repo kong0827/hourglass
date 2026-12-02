@@ -141,13 +141,24 @@ public class RequirementDocCommentService {
             }
         }
         List<String> mentioned = mentionTargets(content, req.getMentionUserIds(), workspaceId, userId);
+        String quoteText = Texts.cut(Texts.trimToNull(req.getQuoteText()), 500);
+        /* 锚点只在同时给出合法区间时保留：起点非负、终点在起点之后且跨度不超过引用文本上限 */
+        Integer quoteStart = req.getQuoteStart();
+        Integer quoteEnd = req.getQuoteEnd();
+        if (quoteText == null || quoteStart == null || quoteEnd == null
+                || quoteStart < 0 || quoteEnd <= quoteStart || quoteEnd - quoteStart > 500) {
+            quoteStart = null;
+            quoteEnd = null;
+        }
         RequirementDocComment c = new RequirementDocComment();
         c.setId(Ids.gen("DC"));
         c.setWorkspaceId(workspaceId);
         c.setDocId(docId);
         c.setUserId(userId);
         c.setContent(content);
-        c.setQuoteText(Texts.cut(Texts.trimToNull(req.getQuoteText()), 500));
+        c.setQuoteText(quoteText);
+        c.setQuoteStart(quoteStart);
+        c.setQuoteEnd(quoteEnd);
         c.setParentId(parentId);
         c.setMentions(toJson(mentioned));
         commentMapper.insert(c);
@@ -352,6 +363,8 @@ public class RequirementDocCommentService {
         v.setUserName(displayName(c.getUserId(), names));
         v.setContent(c.getContent());
         v.setQuoteText(c.getQuoteText());
+        v.setQuoteStart(c.getQuoteStart());
+        v.setQuoteEnd(c.getQuoteEnd());
         v.setParentId(c.getParentId());
         v.setCreatedAt(c.getCreatedAt());
         /* 可写成员可删任意评论；可测试成员只能删自己发表的 */

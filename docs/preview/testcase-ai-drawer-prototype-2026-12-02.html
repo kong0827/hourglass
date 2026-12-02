@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>测试用例抽屉 AI · 原型</title>
+<style>
+:root{
+  --bg:#f5f7fb; --surface:#ffffff; --surface-2:#f8fafc; --surface-3:#f1f5fb;
+  --line:#e5eaf2; --line-soft:#edf1f7;
+  --text:#1f2937; --text-2:#5b6779; --text-3:#8a94a6;
+  --primary:#3370ff; --primary-soft:#eaf1ff; --primary-line:#c9d9ff; --primary-ink:#2457d6;
+  --green:#389e0d; --green-soft:#f6ffed; --green-line:#c6e8b3;
+  --amber:#d48806; --amber-soft:#fffbe6; --amber-line:#ffe58f;
+  --red:#cf1322; --red-soft:#fff1f0; --red-line:#ffccc7;
+  --shadow:0 20px 60px rgba(16,24,40,.18);
+  --mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;
+}
+body[data-theme="dark"]{
+  --bg:#0e1116; --surface:#161a20; --surface-2:#1b2028; --surface-3:#20262f;
+  --line:#2a313c; --line-soft:#242b34;
+  --text:#e6eaf0; --text-2:#9aa5b5; --text-3:#6f7b8c;
+  --primary:#6b96ff; --primary-soft:#1a2740; --primary-line:#2c4370; --primary-ink:#a8c2ff;
+  --green:#5fb336; --green-soft:#15240f; --green-line:#2f5220;
+  --amber:#e0a44a; --amber-soft:#2a2317; --amber-line:#4a3a1c;
+  --red:#f07167; --red-soft:#2b1a1a; --red-line:#5a2b28;
+  --shadow:0 22px 70px rgba(0,0,0,.55);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--text);
+  font:13px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+::selection{background:var(--primary-soft)}
+
+.proto-head{
+  max-width:1240px; margin:0 auto; padding:18px 24px 12px;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap;
+}
+.brand{display:flex; gap:12px; align-items:center}
+.brand .mark{
+  width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+  background:linear-gradient(135deg,#4f8dfd,#3370ff); color:#fff; box-shadow:0 6px 16px rgba(51,112,255,.28);
+}
+.brand h1{font-size:17px;margin:0;letter-spacing:.2px}
+.brand p{margin:2px 0 0;color:var(--text-3);font-size:12px}
+.head-tools{display:flex;gap:8px;align-items:center}
+.btn{
+  border:1px solid var(--line); background:var(--surface); color:var(--text);
+  border-radius:9px; padding:7px 12px; font-size:12.5px; display:inline-flex; align-items:center; gap:6px;
+  transition:.16s border-color,.16s background,.16s color;
+}
+.btn:hover{border-color:var(--primary-line); color:var(--primary-ink)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-ink);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.btn.xs{height:26px;padding:0 9px;font-size:11.5px;border-radius:7px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+.scene-tabs{max-width:1240px;margin:0 auto;padding:0 24px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.scene-tab{
+  border:1px solid transparent;background:transparent;color:var(--text-2);
+  border-radius:9px;padding:7px 12px;font-size:12.5px;display:inline-flex;gap:7px;align-items:center;
+}
+.scene-tab .num{
+  width:18px;height:18px;border-radius:50%;background:var(--surface-3);color:var(--text-3);
+  display:grid;place-items:center;font-size:11px;font-weight:600;
+}
+.scene-tab:hover{background:var(--surface);color:var(--text)}
+.scene-tab.on{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink)}
+.scene-tab.on .num{background:var(--primary);color:#fff}
+
+.demo-bar{
+  max-width:1240px;margin:10px auto 0;padding:0 24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;
+}
+.db-label{font-size:11.5px;color:var(--text-3)}
+.db-note{font-size:11.5px;color:var(--text-3)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;height:28px;background:var(--surface)}
+.seg button{border:none;background:transparent;padding:0 10px;font-size:11.5px;color:var(--text-2)}
+.seg button + button{border-left:1px solid var(--line-soft)}
+.seg button.on{background:var(--primary-soft);color:var(--primary-ink);font-weight:600}
+.scene-tip{
+  max-width:1240px;margin:10px auto 0;padding:0 24px;color:var(--text-2);font-size:12.5px;
+  display:flex;gap:8px;align-items:flex-start;
+}
+.scene-tip .spark{color:var(--primary);flex:none;margin-top:1px}
+.scene-tip b{color:var(--text)}
+
+.stage{max-width:1240px;margin:0 auto;padding:14px 24px 8px}
+.app-mock{
+  position:relative;height:800px;border:1px solid var(--line);border-radius:18px;overflow:hidden;
+  background:var(--surface);box-shadow:0 1px 0 rgba(16,24,40,.03);
+}
+.bg-page{position:absolute;inset:0;display:flex;background:var(--surface)}
+.bg-side{width:180px;flex:none;border-right:1px solid var(--line-soft);padding:16px 12px;background:var(--surface-2)}
+.bg-side .logo-row{display:flex;gap:8px;align-items:center;font-weight:600;font-size:13px;padding:2px 6px 14px}
+.bg-side .dotmark{width:20px;height:20px;border-radius:6px;background:linear-gradient(135deg,#4f8dfd,#2457d6)}
+.bg-nav{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-2)}
+.bg-nav span{padding:7px 8px;border-radius:7px}
+.bg-nav span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:inset 0 0 0 1px var(--line-soft)}
+.bg-main{flex:1;min-width:0;padding:16px 22px}
+.bg-top{display:flex;align-items:center;gap:10px;color:var(--text-3);font-size:12px}
+.bg-top .fake-search{
+  margin-left:auto;display:flex;align-items:center;gap:8px;width:230px;height:30px;padding:0 10px;
+  border:1px solid var(--line);border-radius:8px;color:var(--text-3);background:var(--surface);
+}
+.bg-head{display:flex;align-items:flex-end;gap:12px;margin:18px 0 12px}
+.bg-head h2{margin:0;font-size:18px;letter-spacing:.2px}
+.bg-head .sub{color:var(--text-3);font-size:12px;margin-bottom:2px}
+.bg-head .actions{margin-left:auto;display:flex;gap:8px}
+.bg-chips{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.bg-chips span{
+  border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11.5px;color:var(--text-2);background:var(--surface);
+}
+.bg-chips span.on{background:var(--primary-soft);border-color:var(--primary-line);color:var(--primary-ink)}
+.mock-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.mock-table th{text-align:left;font-weight:500;color:var(--text-3);padding:8px 10px;border-bottom:1px solid var(--line-soft);font-size:11.5px}
+.mock-table td{padding:9px 10px;border-bottom:1px solid var(--line-soft);white-space:nowrap;color:var(--text-2)}
+.mock-table td.t{color:var(--text);font-weight:500}
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}
+.st.wait{color:var(--amber);background:var(--amber-soft);border-color:var(--amber-line)}
+.st.plan{color:var(--primary-ink);background:var(--primary-soft);border-color:var(--primary-line)}
+
+.scrim{position:absolute;inset:0;background:rgba(15,23,42,.34);z-index:10}
+.drawer{
+  position:absolute;top:0;right:0;bottom:0;width:700px;max-width:94%;background:var(--surface);z-index:12;
+  display:flex;flex-direction:column;box-shadow:var(--shadow);
+}
+.drawer-head{display:flex;align-items:flex-start;gap:12px;padding:15px 20px 12px;border-bottom:1px solid var(--line-soft)}
+.dh-main{min-width:0;flex:1}
+.dh-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dh-title-row h2{margin:0;font-size:16px}
+.drawer-sub{margin:2px 0 0;color:var(--text-3);font-size:11.5px}
+.dh-actions{margin-left:auto;display:flex;align-items:center;gap:6px}
+.icon-btn{
+  width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-3);
+  display:grid;place-items:center;
+}
+.icon-btn:hover{background:var(--surface-3);color:var(--text)}
+.ai-pill{
+  height:26px;padding:0 8px;border:1px solid var(--primary-line);border-radius:7px;
+  background:var(--primary-soft);color:var(--primary-ink);font-size:11.5px;font-weight:600;
+  display:inline-flex;align-items:center;gap:4px;transition:.15s background,.15s border-color;
+}
+.ai-pill:hover{background:#dfeaff}
+.ai-pill.on{background:#dfeaff;border-color:var(--primary)}
+.ai-pill .star{color:var(--primary)}
+
+/* drawer AI popover */
+.dap{
+  position:absolute;top:58px;z-index:22;width:390px;max-height:calc(100% - 80px);overflow:auto;
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  box-shadow:0 18px 44px rgba(16,24,40,.2);padding:10px;
+}
+.dap.at-title{left:18px;right:auto}
+.dap.at-right{right:16px;left:auto}
+.dap-head{display:flex;align-items:center;gap:7px;font-size:12px}
+.dap-head b{font-weight:600}
+.dap-ico{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.dap-scope{margin-left:2px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.dap-x{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:13px;line-height:1;padding:2px 4px}
+.dap-x:hover{color:var(--text)}
+.dap-input{display:flex;gap:6px;margin-top:9px}
+.dap-input input{
+  flex:1;min-width:0;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);
+  padding:0 10px;font-size:12px;outline:none;
+}
+.dap-input input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+.dap-quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dap-quick button{
+  border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:3px 8px;
+  font-size:11.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:4px;
+}
+.dap-quick button:hover{border-color:var(--primary-line);color:var(--primary-ink);background:var(--primary-soft)}
+.dap-quick button.off{opacity:.55;cursor:not-allowed}
+.dap-quick button.off:hover{border-color:var(--line);color:var(--text-2);background:var(--surface)}
+.dap-note{margin-top:8px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.dap-banner{
+  margin-top:8px;padding:5px 8px;border-radius:7px;background:var(--amber-soft);border:1px solid var(--amber-line);
+  color:var(--amber);font-size:11px;line-height:1.5;
+}
+.dap-result{margin-top:10px;border-top:1px solid var(--line-soft);padding-top:9px}
+.dap-res-head{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin-bottom:7px}
+.dap-res-head .mini{font-weight:400;color:var(--text-3);font-size:10.5px;margin-left:auto}
+.fld-list{display:flex;flex-direction:column;gap:5px}
+.fld-row{
+  display:grid;grid-template-columns:18px 84px minmax(0,1fr);gap:7px;align-items:flex-start;
+  padding:6px 7px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer;
+}
+.fld-row:hover{border-color:var(--primary-line);background:var(--surface-2)}
+.fld-row input{accent-color:var(--primary);margin:3px 0 0}
+.fld-name{font-size:11.5px;color:var(--text-2);line-height:1.6;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.fld-tag{font-size:9.5px;border-radius:999px;padding:0 5px;line-height:15px;font-weight:500}
+.fld-tag.edit{color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-line)}
+.fld-tag.new{color:var(--green);background:var(--green-soft);border:1px solid var(--green-line)}
+.fld-vals{min-width:0;font-size:11.5px;line-height:1.55}
+.fld-old{color:var(--text-3);text-decoration:line-through;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.fld-new{color:var(--green);background:var(--green-soft);border-radius:4px;padding:0 3px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dap-foot{display:flex;align-items:center;gap:6px;margin-top:9px;flex-wrap:wrap}
+.dap-foot .mini{font-size:10.5px;color:var(--text-3);margin-right:auto}
+.dap-load{display:flex;flex-direction:column;gap:7px;padding:4px 0}
+.sk{height:9px;border-radius:5px;background:linear-gradient(90deg,var(--surface-3) 25%,var(--surface-2) 37%,var(--surface-3) 63%);background-size:400% 100%;animation:sk 1.2s ease infinite}
+.sk.w70{width:70%}.sk.w92{width:92%}.sk.w55{width:55%}
+@keyframes sk{0%{background-position:100% 0}100%{background-position:0 0}}
+.dap-state{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 10px}
+.dap-state.err{border-color:var(--red-line);background:var(--red-soft)}
+.dap-state.warn{border-color:var(--amber-line);background:var(--amber-soft)}
+.dap-state b{display:block;font-size:12px;margin-bottom:4px}
+.dap-state.err b{color:var(--red)}
+.dap-state.warn b{color:var(--amber)}
+.dap-state p{margin:0 0 3px;font-size:11.5px;color:var(--text-2);line-height:1.55}
+.dap-state p .lbl{color:var(--text-3)}
+.dap-state .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.dup-row{
+  display:flex;align-items:center;gap:7px;padding:6px 7px;border:1px solid var(--line);border-radius:8px;
+  background:var(--surface);font-size:11.5px;
+}
+.dup-row + .dup-row{margin-top:5px}
+.dup-row .no{font-family:var(--mono);font-size:10.5px;color:var(--text-3);flex:none;width:42px}
+.dup-row .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.dup-row .sim{flex:none;color:var(--amber);background:var(--amber-soft);border:1px solid var(--amber-line);border-radius:999px;padding:0 6px;font-size:10.5px}
+.dap-empty{font-size:11.5px;color:var(--text-3);padding:8px 2px}
+
+/* form */
+.drawer-body{flex:1;overflow:auto;padding:12px 20px 18px}
+.undostrip{
+  display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:11px;color:var(--green);
+  background:var(--green-soft);border:1px solid var(--green-line);border-radius:7px;padding:5px 9px;
+}
+.undostrip .grow{flex:1}
+.undostrip button{border:none;background:transparent;color:var(--green);font-size:11px;padding:0}
+.undostrip button:hover{text-decoration:underline}
+.stack{display:flex;flex-direction:column;gap:12px}
+.field{min-width:0;position:relative;border-radius:9px}
+.field label{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);margin-bottom:5px;font-weight:500}
+.field label .req{color:var(--red)}
+.field label .opt{font-size:10.5px;color:var(--text-3);font-weight:400}
+.ai-tag{font-size:9.5px;font-weight:500;color:var(--primary-ink);background:var(--primary-soft);border:1px solid var(--primary-line);border-radius:999px;padding:0 5px;line-height:15px}
+.field input[type=text],.field select{width:100%;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);padding:7px 10px;font-size:12.5px;outline:none}
+.field textarea{
+  width:100%;min-height:64px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);
+  padding:8px 10px;font-size:12.5px;line-height:1.55;outline:none;resize:vertical;
+}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+.form-sec{font-size:11.5px;color:var(--text-3);font-weight:600;letter-spacing:.3px;display:flex;align-items:center;gap:8px;margin-top:2px}
+.form-sec::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* editor */
+.editor{position:relative;border:1px solid var(--line);border-radius:8px;background:var(--surface);transition:border-color .15s,box-shadow .15s}
+.editor:focus-within{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.10)}
+.toolbar{display:flex;align-items:center;gap:2px;padding:4px 6px;border-bottom:1px solid var(--line-soft);flex-wrap:wrap}
+.tb{
+  min-width:28px;height:28px;padding:0 5px;border:1px solid transparent;border-radius:6px;background:transparent;
+  color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:4px;font-size:12px;
+}
+.tb:hover{background:var(--surface-3);color:var(--text)}
+.tb.on{background:var(--primary-soft);color:var(--primary-ink);border-color:var(--primary-line)}
+.tb.wide{padding:0 7px;font-size:11.5px}
+.tb.txt{font-weight:600;font-size:13px;width:28px}
+.tb.txt.i{font-style:italic;font-family:Georgia,serif}
+.tb.txt.s{text-decoration:line-through}
+.tb.txt.a{position:relative}
+.tb.txt.a::after{content:"";position:absolute;left:7px;right:7px;bottom:5px;height:2px;border-radius:1px;background:var(--red)}
+.tb .caret{color:var(--text-3)}
+.tb-sep{width:1px;height:16px;background:var(--line);margin:0 5px;flex:none}
+.tb-grow{flex:1}
+.tb.ai{border-color:var(--primary-line);background:var(--primary-soft);color:var(--primary-ink);font-weight:600;font-size:11.5px;padding:0 8px}
+.tb.ai:hover{background:#dfeaff}
+.tb.ai.on{background:#dfeaff;border-color:var(--primary)}
+.toolbar2{display:flex;align-items:center;gap:2px;padding:2px 6px;border-bottom:1px solid var(--line-soft)}
+.tb2{min-width:26px;height:24px;padding:0 6px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text-3);font-size:11.5px}
+.tb2:hover{background:var(--surface-3);color:var(--text)}
+.editable{min-height:150px;max-height:320px;overflow:auto;padding:10px 12px;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;outline:none}
+.editable:empty::before{content:attr(data-ph);color:var(--text-3);pointer-events:none}
+.ed-meta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:var(--text-3)}
+.ed-meta .count{margin-left:auto;font-variant-numeric:tabular-nums}
+.ed-meta .count.is-over{color:var(--red);font-weight:600}
+.desc-undo{
+  display:flex;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:var(--green);
+  background:var(--green-soft);border:1px solid var(--green-line);border-radius:7px;padding:4px 8px;
+}
+.desc-undo .grow{flex:1}
+.desc-undo button{border:none;background:transparent;color:var(--green);font-size:11px;padding:0}
+
+/* desc AI menu + panel */
+.ai-menu{
+  position:absolute;right:6px;top:70px;z-index:8;width:286px;padding:6px;border:1px solid var(--line);
+  border-radius:10px;background:var(--surface);box-shadow:0 14px 34px rgba(16,24,40,.16);
+}
+.am-head{display:flex;align-items:center;gap:7px;padding:6px 8px 7px;font-size:12px}
+.am-head b{font-weight:600}
+.am-ico{width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.am-scope{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.am-banner{margin:2px 6px 6px;padding:5px 8px;border-radius:7px;background:var(--amber-soft);border:1px solid var(--amber-line);color:var(--amber);font-size:11px;line-height:1.5}
+.am-group{display:flex;align-items:center;gap:6px;padding:6px 8px 3px;font-size:10.5px;color:var(--text-3);font-weight:600;letter-spacing:.2px}
+.am-item{width:100%;text-align:left;border:1px solid transparent;background:transparent;border-radius:7px;padding:6px 8px;display:flex;flex-direction:column;gap:1px}
+.am-item:hover{background:var(--primary-soft);border-color:var(--primary-line)}
+.am-item b{font-size:12px;font-weight:500;color:var(--text)}
+.am-item small{font-size:10.5px;color:var(--text-3);line-height:1.4}
+.am-item.off{opacity:.55;cursor:not-allowed}
+.am-item.off:hover{background:transparent;border-color:transparent}
+.am-note{margin:4px 8px 5px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.ai-panel{padding:10px 12px;border-bottom:1px solid var(--line-soft);background:var(--surface-2)}
+.ap-head{display:flex;align-items:center;gap:7px;font-size:12px}
+.ap-head b{font-weight:600}
+.ap-ico{width:19px;height:19px;border-radius:6px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center;flex:none}
+.ap-scope{margin-left:4px;font-size:10.5px;color:var(--primary-ink);background:var(--primary-soft);border:1px solid var(--primary-line);border-radius:999px;padding:0 6px;line-height:16px}
+.ap-x{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:13px;line-height:1;padding:2px 4px}
+.ap-x:hover{color:var(--text)}
+.ap-body{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.df-row{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:flex-start}
+.df-row .df-l{font-size:10.5px;color:var(--text-3);padding-top:5px;text-align:right}
+.df-old,.df-new{border:1px solid var(--line);border-radius:7px;padding:5px 8px;font-size:12px;line-height:1.65;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--surface)}
+.df-old{color:var(--text-2)}
+.df-new{color:var(--text);border-color:var(--primary-line)}
+.df-old i,.df-new i{color:var(--text-3);font-style:normal}
+.df-del{background:var(--red-soft);color:var(--red);text-decoration:line-through;border-radius:2px;padding:0 1px}
+.df-ins{background:var(--green-soft);color:var(--green);border-radius:2px;padding:0 1px}
+.ap-note{margin-top:1px;padding:5px 8px;border-radius:7px;background:var(--surface-3);color:var(--text-2);font-size:11px;line-height:1.55}
+.ap-foot{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.ap-usage{font-size:10.5px;color:var(--text-3);margin-right:auto}
+.ap-read{font-size:12px;color:var(--text-2);line-height:1.7;white-space:pre-wrap}
+.ai-loading{display:flex;flex-direction:column;gap:7px;padding:3px 0}
+.ai-state{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:9px 10px}
+.ai-state.err{border-color:var(--red-line);background:var(--red-soft)}
+.ai-state.warn{border-color:var(--amber-line);background:var(--amber-soft)}
+.ai-state b{display:block;font-size:12px;margin-bottom:4px}
+.ai-state.err b{color:var(--red)}
+.ai-state.warn b{color:var(--amber)}
+.ai-state p{margin:0 0 3px;font-size:11.5px;color:var(--text-2);line-height:1.55}
+.ai-state p .lbl{color:var(--text-3)}
+.ai-state .acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap}
+.ai-custom{display:flex;gap:6px}
+.ai-custom input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:0 9px;font-size:12px;outline:none}
+.ai-custom input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.12)}
+
+.drawer-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--line-soft);background:var(--surface)}
+.drawer-foot .foot-note{font-size:11.5px;color:var(--text-3);margin-right:auto}
+.toast{
+  position:absolute;left:50%;bottom:64px;transform:translate(-50%,8px);z-index:30;background:rgba(17,24,39,.92);
+  color:#fff;border-radius:9px;padding:7px 12px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;
+}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* spec */
+.spec{max-width:1240px;margin:0 auto;padding:18px 24px 56px}
+.spec h2{font-size:16px;margin:0 0 4px}
+.spec > p{margin:0 0 14px;color:var(--text-2);font-size:12.5px}
+.spec-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.spec-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.spec-card h3{margin:0 0 6px;font-size:13px;display:flex;gap:7px;align-items:center}
+.spec-card h3 .n{width:18px;height:18px;border-radius:6px;background:var(--primary-soft);color:var(--primary-ink);display:grid;place-items:center;font-size:10.5px;font-weight:700;flex:none}
+.spec-card p,.spec-card li{color:var(--text-2);font-size:12px;margin:0}
+.spec-card ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
+.spec-card b{color:var(--text)}
+.spec-foot{margin-top:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px}
+.spec-foot h3{margin:0 0 8px;font-size:13px}
+.spec-table{width:100%;border-collapse:collapse;font-size:12px}
+.spec-table th{text-align:left;font-weight:500;color:var(--text-3);padding:7px 10px;border-bottom:1px solid var(--line-soft);font-size:11.5px}
+.spec-table td{padding:8px 10px;border-bottom:1px solid var(--line-soft);color:var(--text-2);vertical-align:top}
+.spec-table td b{color:var(--text)}
+.spec-ask{color:var(--text-3);font-size:11.5px;margin-top:10px}
+.mono{font-family:var(--mono)}
+@media (max-width:1180px){
+  .spec-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .drawer{width:100%}
+  .dap{width:min(390px,calc(100% - 36px))}
+}
+
+/* ---------- 三类抽屉共用补充 ---------- */
+.link-btn{border:none;background:transparent;color:var(--primary);font-size:11px;padding:0 0 0 6px}
+.link-btn:hover{text-decoration:underline}
+.spot{box-shadow:0 0 0 2px var(--primary),0 0 0 5px var(--primary-soft)!important;transition:box-shadow .2s}
+.seg.full{display:flex;width:100%;height:32px}
+.seg.full button{flex:1}
+.ro-value{height:32px;display:flex;align-items:center;padding:0 10px;border:1px solid var(--line-soft);border-radius:8px;background:var(--surface-2);color:var(--text-2);font-size:12.5px}
+.content-head{display:flex;align-items:center;gap:8px;margin-bottom:5px;position:relative}
+.content-head > label{margin:0!important;flex:1;min-width:0}
+.content-ai-wrap{position:relative;flex:none}
+.content-head .ai-menu{top:30px;right:0;width:280px}
+.content-head .ai-menu[hidden]{display:none}
+.outline-paper{min-height:158px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:10px 12px;font-size:12.5px;line-height:1.9;white-space:pre-wrap;outline:none}
+.outline-paper:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(51,112,255,.1)}
+.outline-paper:empty::before{content:attr(data-ph);color:var(--text-3)}
+.scope-chips{display:flex;gap:6px;flex-wrap:wrap;padding:7px 9px;border:1px dashed var(--line);border-radius:8px;background:var(--surface-2)}
+.scope-chips span{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--surface);border:1px solid var(--line);color:var(--text-2)}
+.scope-chips span.wi{border-color:var(--primary-line);color:var(--primary-ink);background:var(--primary-soft)}
+.steps-table{width:100%;border-collapse:collapse;font-size:12px}
+.steps-table th{text-align:left;font-weight:500;color:var(--text-3);font-size:11px;padding:5px 7px;border-bottom:1px solid var(--line-soft)}
+.steps-table td{padding:5px 6px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
+.steps-table tr:last-child td{border-bottom:0}
+.steps-table .st-no{width:26px;color:var(--text-3);font-family:var(--mono);font-size:11px}
+.steps-table input{width:100%;height:28px;border:1px solid transparent;border-radius:6px;background:transparent;padding:0 6px;font-size:12px;outline:none}
+.steps-table input:hover{border-color:var(--line-soft);background:var(--surface)}
+.steps-table input:focus{border-color:var(--primary);background:var(--surface);box-shadow:0 0 0 2px rgba(51,112,255,.1)}
+.more{border:1px solid var(--line-soft);border-radius:9px;padding:8px 10px 10px;background:var(--surface-2)}
+.more > summary{cursor:pointer;font-size:11.5px;color:var(--text-3);font-weight:600;list-style:none}
+.more > summary::-webkit-details-marker{display:none}
+.more > summary::before{content:"▸ ";color:var(--text-3)}
+.more[open] > summary::before{content:"▾ "}
+.more .grid2{margin-top:9px}
+.field-tools{display:flex;justify-content:flex-end;margin-bottom:5px}
+.ai-strip{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--text-2)}
+.ai-strip .dot{width:6px;height:6px;border-radius:50%;background:var(--primary)}
+.field textarea.desc{min-height:96px}
+.content-result{margin-top:8px;border:1px solid var(--line);border-radius:9px;padding:8px 9px;background:var(--surface-2)}
+.content-result[hidden]{display:none}
+.content-result .dap-res-head{margin-bottom:6px}
+.content-result .ap-foot{margin-top:7px}
+.content-result .ai-state{background:var(--surface)}
+.content-result .df-old,.content-result .df-new{max-height:150px}
+</style></head>
+<body>
+<header class="proto-head">
+  <div class="brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></svg>
+    </div>
+    <div>
+      <h1>用例 AI · 抽屉原型</h1>
+      <p>原型 · 2026-12-02 · 标题旁 AI 起草整条用例，步骤区 AI 只改步骤与预期</p>
+    </div>
+  </div>
+  <div class="head-tools">
+    <button class="btn" data-replay>重放当前场景</button>
+    <button class="btn" data-theme-btn>切换深色</button>
+  </div>
+</header>
+
+<nav class="scene-tabs" aria-label="原型场景">
+  <button class="scene-tab on" data-scene="1"><span class="num">1</span>双入口总览</button><button class="scene-tab" data-scene="2"><span class="num">2</span>一句话起草（空表单）</button><button class="scene-tab" data-scene="3"><span class="num">3</span>已有步骤（diff）</button><button class="scene-tab" data-scene="4"><span class="num">4</span>步骤 AI</button><button class="scene-tab" data-scene="5"><span class="num">5</span>边界与异常</button>
+</nav>
+
+<div class="demo-bar">
+  <span class="db-label">抽屉 AI</span>
+  <div class="seg">
+    <button type="button" data-cap="ok" class="on">可用</button>
+    <button type="button" data-cap="noPerm">无权限</button>
+    <button type="button" data-cap="noQuota">额度用尽</button>
+    <button type="button" data-cap="fail">生成失败</button>
+  </div>
+  <span class="db-label">正文 AI</span>
+  <div class="seg">
+    <button type="button" data-cap2="ok" class="on">可用</button>
+    <button type="button" data-cap2="noPerm">无权限</button>
+    <button type="button" data-cap2="fail">生成失败</button>
+  </div>
+  <span class="db-label">AI 位置</span>
+  <div class="seg">
+    <button type="button" data-pos="title" class="on">标题旁</button>
+    <button type="button" data-pos="right">关闭按钮左侧</button>
+  </div>
+  <span class="db-note">能力状态只影响抽屉 AI；步骤区 AI 独立受右侧开关控制。</span>
+</div>
+
+<div class="scene-tip">
+  <span class="spark">✦</span>
+  <span data-tip><b>双入口：</b>标题旁的 AI 起草整条用例；步骤区的 AI 只处理步骤与预期。</span>
+</div>
+
+<div class="stage">
+  <div class="app-mock">
+    <div class="bg-page">
+      <aside class="bg-side">
+        <div class="logo-row"><span class="dotmark"></span>沙漏</div>
+        <div class="bg-nav">
+          <span>我的工作</span><span>项目</span><span>需求池</span><span>文档</span><span>版本</span><span class="on">测试</span>
+        </div>
+      </aside>
+      <div class="bg-main">
+        <div class="bg-top">
+          <span>测试 / 财务数字化</span>
+          <span class="fake-search">搜索用例…</span>
+        </div>
+        <div class="bg-head">
+          <h2>测试用例</h2>
+          <span class="sub">本月新增 18 · 待补充 4</span>
+          <span class="actions"><button class="btn primary sm">新建用例</button></span>
+        </div>
+        <div class="bg-chips">
+          <span class="on">全部</span><span>功能</span><span>边界</span><span>异常</span><span>待补充</span>
+        </div>
+        <table class="mock-table">
+          <thead><tr><th>用例</th><th>需求</th><th>类型</th><th>优先级</th></tr></thead>
+          <tbody>
+            <tr><td class="t">回款汇总按月生成</td><td>回款汇总</td><td>功能</td><td>P1</td></tr><tr><td class="t">对账差异提示</td><td>回款汇总</td><td>边界</td><td>P2</td></tr><tr><td class="t">导出 Excel 字段完整</td><td>回款汇总</td><td>功能</td><td>P2</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="scrim"></div>
+
+    <aside class="drawer" aria-label="新建测试用例">
+      <div class="drawer-head">
+        <div class="dh-main">
+          <div class="dh-title-row">
+            <h2>新建测试用例</h2>
+            <button class="ai-pill" type="button" data-ai-entry title="AI 助手：一句话写用例、按需求生成步骤、补前置条件">
+              <span class="star">✦</span>AI
+            </button>
+          </div>
+          <p class="drawer-sub">财务数字化 / 回款 · 草稿</p>
+        </div>
+        <div class="dh-actions">
+          <button class="icon-btn" type="button" data-close aria-label="关闭">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="dap at-title" data-dap hidden>
+        <div class="dap-head">
+          <span class="dap-ico">✦</span><b>AI 助手</b>
+          <span class="dap-scope">作用于整张用例表单</span>
+          <button class="dap-x" type="button" data-dap-x aria-label="收起">×</button>
+        </div>
+        <div class="dap-state" data-dap-state hidden></div>
+        <div class="dap-input">
+          <input data-dap-input type="text" maxlength="500" placeholder="一句话描述要验证什么，例如：验证回款汇总能按月生成并导出" aria-label="一句话用例">
+          <button class="btn primary sm" type="button" data-dap-send>发送</button>
+        </div>
+        <div class="dap-quick">
+          <button type="button" data-quick="fill" title="标题 / 优先级 / 步骤">一句话写用例</button><button type="button" data-quick="fromDemand" title="读取关联需求的验收标准">按需求生成步骤</button><button type="button" data-quick="pre" title="追加到前置条件">补前置条件</button>
+        </div>
+        <div class="dap-result" data-dap-result hidden></div>
+        <div class="dap-note">AI 只填写表单，不会保存；已填内容先对比再写入。未关联需求时只生成通用步骤。</div>
+      </div>
+
+      <div class="drawer-body">
+        
+<div class="stack">
+  <div class="field" data-fwrap="title">
+    <label>用例标题 <span class="req">*</span><span class="ai-tag" data-tag="title" hidden>AI</span></label>
+    <input data-f="title" type="text" maxlength="100" placeholder="一句话说清验证什么">
+  </div>
+  <div class="grid2">
+    <div class="field" data-fwrap="demand">
+      <label>关联需求<span class="ai-tag" data-tag="demand" hidden>AI</span></label>
+      <select data-f="demand">
+        <option value="">未关联</option>
+        <option value="d1">回款汇总按月自动生成</option>
+        <option value="d2">合同到期前 30 天提醒</option>
+      </select>
+    </div>
+    <div class="field" data-fwrap="module">
+      <label>模块<span class="ai-tag" data-tag="module" hidden>AI</span></label>
+      <select data-f="module">
+        <option value="未指定">未指定</option>
+        <option value="回款">回款</option>
+        <option value="合同">合同</option>
+        <option value="导出">导出</option>
+      </select>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="field" data-fwrap="pri">
+      <label>优先级<span class="ai-tag" data-tag="pri" hidden>AI</span></label>
+      <div class="seg full" data-f="pri">
+        <button type="button" data-val="P0">P0</button>
+        <button type="button" data-val="P1">P1</button>
+        <button type="button" data-val="P2" class="on">P2</button>
+        <button type="button" data-val="P3">P3</button>
+      </div>
+    </div>
+    <div class="field" data-fwrap="type">
+      <label>用例类型<span class="ai-tag" data-tag="type" hidden>AI</span></label>
+      <select data-f="type">
+        <option value="功能">功能</option>
+        <option value="边界">边界</option>
+        <option value="异常">异常</option>
+      </select>
+    </div>
+  </div>
+  <div class="field" data-fwrap="stage">
+    <label>适用阶段<span class="ai-tag" data-tag="stage" hidden>AI</span></label>
+    <select data-f="stage">
+      <option value="冒烟">冒烟</option>
+      <option value="回归" selected>回归</option>
+      <option value="验收">验收</option>
+    </select>
+  </div>
+
+  <div class="field" data-fwrap="steps">
+    <div class="content-head">
+      <label>步骤与预期 <span class="opt">最多 30 行</span><span class="ai-tag" data-tag="steps" hidden>AI</span></label>
+      <div class="content-ai-wrap">
+        <button class="tb ai" type="button" data-content-ai title="正文 AI：只处理步骤">✦ AI</button>
+        <div class="ai-menu" data-content-menu hidden>
+          <div class="am-head"><span class="am-ico">✦</span><b>正文 AI</b><span class="am-scope">作用于步骤</span></div>
+          <div class="am-group">改这组步骤</div>
+          <button class="am-item" type="button" data-content-act="steps"><b>生成步骤</b><small>按标题与关联需求生成</small></button>
+          <button class="am-item" type="button" data-content-act="exp"><b>补充预期</b><small>为每步补可核对的预期</small></button>
+          <button class="am-item" type="button" data-content-act="align"><b>按需求对齐</b><small>对照需求验收标准重排</small></button>
+          <div class="am-note">整条用例（标题 / 属性 / 前置）用标题旁的 AI</div>
+        </div>
+      </div>
+    </div>
+    <table class="steps-table">
+      <thead><tr><th>#</th><th>操作步骤</th><th>预期结果</th></tr></thead>
+      <tbody id="stepBody" data-f="steps"></tbody>
+    </table>
+    <button class="btn xs" type="button" data-add-step style="margin-top:6px">+ 添加步骤</button>
+    <div class="content-result" data-content-result hidden></div>
+    <div class="desc-undo" data-content-undo hidden>
+      <span data-content-undo-text>已替换，可撤销</span><span class="grow"></span>
+      <button type="button" data-content-undo-btn>撤销</button>
+    </div>
+  </div>
+
+  <details class="more" open>
+    <summary>更多字段</summary>
+    <div class="field" data-fwrap="pre">
+      <label>前置条件<span class="ai-tag" data-tag="pre" hidden>AI</span></label>
+      <textarea data-f="pre" rows="2" placeholder="执行前需要准备什么…"></textarea>
+    </div>
+    <div class="field" data-fwrap="data" style="margin-top:8px">
+      <label>测试数据<span class="ai-tag" data-tag="data" hidden>AI</span></label>
+      <input data-f="data" type="text" maxlength="200" placeholder="例如：2026-11 有 3 个在执行项目">
+    </div>
+  </details>
+</div>
+      </div>
+      <div class="drawer-foot">
+        <span class="foot-note">AI 只填草稿，保存前由你核对</span>
+        <button class="btn ghost" type="button">取消</button>
+        <button class="btn primary" type="button">保存</button>
+      </div>
+    </aside>
+    <div class="toast" data-toast></div>
+  </div>
+</div>
+
+<section class="spec">
+  <h2>设计说明</h2>
+  <p>用例的价值在步骤与预期。抽屉 AI 负责把一句话变成可执行步骤，正文 AI 负责在手工步骤上补齐预期。</p>
+  <div class="spec-grid">
+    <article class="spec-card"><h3><span class="n">1</span>整单 AI（标题旁）</h3><ul><li>入口在标题右侧；用例标题上限 100 字，也可切到关闭按钮左侧。</li><li>动作：一句话写用例、按需求生成步骤、补前置条件。</li><li>空表单直接填；已有步骤先给 diff，确认后写入。</li><li>类型/优先级拿不准时留空，不猜。</li><li>写入后字段带 AI 标记，可逐项或整体撤销。</li></ul></article><article class="spec-card"><h3><span class="n">2</span>步骤 AI（步骤表）</h3><ul><li>入口在「步骤与预期」右上角，只改步骤表。</li><li>动作：生成步骤、补充预期、按需求对齐。</li><li>按行对照，替换/追加由用户点；可撤销。</li><li>最多 30 行；不改标题、属性与前置条件。</li></ul></article><article class="spec-card"><h3><span class="n">3</span>边界与异常</h3><ul><li>按需求生成步骤需先关联需求；未关联时定位到需求字段。</li><li>从文档批量生成用例仍在列表页向导，抽屉内不重复入口。</li><li>「保存并再建一条」不受 AI 影响；保存后清空草稿。</li><li>两个入口能力独立；失败卡统一给重试与关闭。</li></ul></article><article class="spec-card"><h3><span class="n">4</span>实现缺口</h3><ul><li>新增 <span class='mono'>testcase.intent</span> 与 <span class='mono'>testcase.steps</span>。</li><li>步骤需结构化数组契约（act / exp），不要回纯文本。</li><li>能力注册表补用例抽屉能力；批量生成沿用现有接口。</li><li>审计记录：入口、动作、字段变更、是否采用。</li></ul></article>
+  </div>
+  <div class="spec-foot">
+    <h3>入口位置取舍</h3>
+    <table class="spec-table">
+      <thead><tr><th style="width:160px">位置</th><th>优点</th><th>风险</th></tr></thead>
+      <tbody>
+        <tr><td><b>标题旁</b></td><td>和用例标题同一视线；符合其他抽屉的默认位置</td><td>标题上限 100 字，长标题会把 AI 挤到下一行</td></tr><tr><td><b>关闭按钮左侧（默认）</b></td><td>标题再长也不挤压</td><td>离标题远，需要 tooltip 说明「整条用例」</td></tr>
+      </tbody>
+    </table>
+    <p class="spec-ask">用例标题最长 100 字，实际更容易写长；建议默认关闭按钮左侧，本原型已按此摆放，可在顶部切换对比。</p>
+  </div>
+</section>
+
+<script type="application/json" id="cfg">{"quick":[{"k":"fill","n":"一句话写用例","h":"标题 / 优先级 / 步骤","patch":{"title":"回款汇总按月生成","demand":"d1","module":"回款","pri":"P1","type":"功能","stage":"回归","pre":"已配置回款台账与项目权限","data":"2026-11 有 3 个在执行项目","steps":[{"act":"进入回款汇总页，选择 2026 年 11 月","exp":"页面展示上月各项目回款汇总"},{"act":"点击导出","exp":"下载 Excel，字段与台账一致"}]}},{"k":"fromDemand","n":"按需求生成步骤","h":"读取关联需求的验收标准","requires":"demand","requireMsg":"先关联需求，再让 AI 生成步骤","direct":false,"patch":{"steps":[{"act":"在回款汇总页选择月份并生成","exp":"覆盖全部在执行项目，金额与台账一致"},{"act":"筛选项目后导出 Excel","exp":"导出文件包含回款金额、到账状态、逾期天数"},{"act":"切换无数据月份","exp":"展示空状态，不报错"}]}},{"k":"pre","n":"补前置条件","h":"追加到前置条件","patch":{"pre":"已配置回款台账；当前账号具备回款查看与导出权限；至少一个项目处于在执行状态。"}}],"content":{"field":"steps","actions":[{"k":"steps","n":"生成步骤","field":"steps","append":false,"next":[{"act":"进入回款汇总页，选择 2026 年 11 月","exp":"页面展示上月各项目回款汇总"},{"act":"按项目筛选后点击导出","exp":"下载 Excel，字段与台账一致"},{"act":"切换到无数据月份","exp":"展示空状态，不报错"}]},{"k":"exp","n":"补充预期","field":"steps","append":false,"next":[{"act":"进入回款汇总页，选择 2026 年 11 月","exp":"展示上月汇总，覆盖全部在执行项目"},{"act":"点击导出","exp":"Excel 包含回款金额、到账状态、逾期天数"}]},{"k":"align","n":"按需求对齐","field":"steps","append":false,"next":[{"act":"每月 1 日查看上月回款汇总","exp":"自动生成，覆盖全部在执行项目"},{"act":"核对汇总口径","exp":"回款金额、到账状态、逾期天数与财务台账一致"},{"act":"按项目/客户筛选并导出","exp":"导出的 Excel 与筛选结果一致"}]}]},"labels":{"title":"用例标题","demand":"关联需求","module":"模块","pri":"优先级","type":"用例类型","stage":"适用阶段","steps":"步骤与预期","pre":"前置条件","data":"测试数据"},"initial":{"title":"","demand":"","module":"未指定","pri":"P2","type":"功能","stage":"回归","pre":"","data":"","steps":[]},"old":{"title":"回款汇总","demand":"d1","module":"未指定","pri":"P2","type":"功能","stage":"回归","pre":"","data":"","steps":[{"act":"打开回款汇总页","exp":""}]},"draft":{"title":"回款汇总按月生成","demand":"d1","module":"回款","pri":"P1","type":"功能","stage":"回归","pre":"已配置回款台账与项目权限","data":"2026-11 有 3 个在执行项目","steps":[{"act":"进入回款汇总页，选择 2026 年 11 月","exp":"页面展示上月各项目回款汇总"},{"act":"点击导出","exp":"下载 Excel，字段与台账一致"}]},"typedPatch":{"title":"回款汇总按月生成"},"blankKeys":["title","steps"],"defaultPos":"right","scene4":{"fields":{"title":"回款汇总按月生成","demand":"d1","module":"回款","pri":"P1","steps":[{"act":"打开回款汇总页","exp":""}]}},"tips":["<b>双入口：</b>标题旁的 AI 起草整条用例；步骤区的 AI 只处理步骤与预期。","<b>空表单：</b>一句话生成标题、优先级、类型和步骤；确认写入才进表单。","<b>已有内容：</b>步骤按行对照，确认前不覆盖手工步骤；写入后可撤销。","<b>步骤 AI：</b>生成步骤/补充预期/按需求对齐，只改步骤表，不动标题与属性。","<b>边界：</b>按需求生成需先关联需求；批量从文档生成仍在列表页向导，不在抽屉。"],"inputPh":"一句话描述要验证什么，例如：验证回款汇总能按月生成并导出","emptyHint":"先一句话描述要验证什么"}</script>
+<script>
+var cfg = JSON.parse(document.getElementById("cfg").textContent);
+var state = { scene: 1, drawerCap: "ok", contentCap: "ok", pos: cfg.defaultPos || "title",
+  pending: null, contentPending: null, snaps: {}, contentSnap: null, lastContent: null };
+
+function $(s, r){ return (r || document).querySelector(s); }
+function $$(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+function esc(s){
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function short(s, n){ var t = String(s == null ? "" : s); return t.length > n ? t.slice(0, n) + "…" : t; }
+function toast(m){
+  var el = $("[data-toast]"); if(!el) return;
+  el.textContent = m; el.classList.add("on");
+  clearTimeout(el.__t); el.__t = setTimeout(function(){ el.classList.remove("on"); }, 1600);
+}
+
+/* ---------- 字段读写 ---------- */
+function readSteps(){
+  return $$("#stepBody .step-row").map(function(tr){
+    return { act: $(".st-act", tr).value, exp: $(".st-exp", tr).value };
+  });
+}
+function renderSteps(rows){
+  var body = $("#stepBody"); if(!body) return;
+  body.innerHTML = (rows || []).map(function(r, i){
+    return '<tr class="step-row"><td class="st-no">' + (i + 1) + '</td>'
+      + '<td><input class="st-act" value="' + esc(r.act || "") + '"></td>'
+      + '<td><input class="st-exp" value="' + esc(r.exp || "") + '"></td></tr>';
+  }).join("");
+}
+function readField(k){
+  if(k === "steps") return readSteps();
+  var el = $('[data-f="' + k + '"]'); if(!el) return "";
+  if(el.classList.contains("seg")){
+    var b = el.querySelector("button.on");
+    return b ? b.getAttribute("data-val") : "";
+  }
+  if(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return el.value;
+  return (el.innerText || el.textContent || "").trim();
+}
+function setField(k, v){
+  if(k === "steps"){ renderSteps(v || []); return; }
+  var el = $('[data-f="' + k + '"]'); if(!el) return;
+  if(el.classList.contains("seg")){
+    $$("button", el).forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-val") === v); });
+    return;
+  }
+  if(/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)){
+    el.value = v == null ? "" : v;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+  el.textContent = v == null ? "" : v;
+}
+function display(k, v){
+  if(k === "steps"){
+    return (v || []).map(function(r, i){
+      var exp = String(r.exp == null ? "" : r.exp).trim();
+      return (i + 1) + ". " + r.act + (exp ? " → " + exp : "");
+    }).join("\n");
+  }
+  var el = $('[data-f="' + k + '"]');
+  if(el && el.tagName === "SELECT"){
+    var opt = Array.prototype.slice.call(el.options).filter(function(o){ return o.value === v; })[0];
+    return opt ? opt.textContent.trim() : String(v == null ? "" : v);
+  }
+  return String(v == null ? "" : v);
+}
+function fieldLabel(k){ return (cfg.labels && cfg.labels[k]) || k; }
+function markTag(k){
+  var t = $('[data-fwrap="' + k + '"] [data-tag="' + k + '"]');
+  if(t) t.hidden = false;
+}
+function clearTags(){ $$("[data-tag]").forEach(function(t){ t.hidden = true; }); }
+function formBlank(){
+  return (cfg.blankKeys || []).every(function(k){
+    var v = readField(k);
+    return k === "steps" ? !(v && v.length) : !String(v || "").trim();
+  });
+}
+function focusField(k){
+  var el = $('[data-f="' + k + '"]');
+  if(el && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)){ try{ el.focus(); }catch(e){} }
+  var wrap = $('[data-fwrap="' + k + '"]');
+  if(wrap){
+    wrap.style.boxShadow = "0 0 0 2px var(--red)";
+    setTimeout(function(){ wrap.style.boxShadow = ""; }, 1400);
+  }
+}
+function changesFor(patch){
+  return Object.keys(patch).map(function(k){
+    return { key: k, label: fieldLabel(k), old: readField(k), next: patch[k] };
+  }).filter(function(ch){ return display(ch.key, ch.old) !== display(ch.key, ch.next); });
+}
+function applyChanges(changes){
+  changes.forEach(function(ch){
+    state.snaps[ch.key] = ch.old;
+    setField(ch.key, ch.next);
+    markTag(ch.key);
+  });
+}
+
+/* ---------- 整单 AI 面板 ---------- */
+function dap(){ return $("[data-dap]"); }
+function openDap(){ dap().hidden = false; var e = $("[data-ai-entry]"); if(e) e.classList.add("on"); }
+function closeDap(){ dap().hidden = true; var e = $("[data-ai-entry]"); if(e) e.classList.remove("on"); }
+function toggleDap(){ dap().hidden ? openDap() : closeDap(); }
+function dapShow(html){
+  var r = $("[data-dap-result]"); r.hidden = false; r.innerHTML = html;
+  var s = $("[data-dap-state]"); s.hidden = true;
+}
+function clearDapState(){ var s = $("[data-dap-state]"); s.hidden = true; s.innerHTML = ""; }
+function dapState(kind){
+  var r = $("[data-dap-result]"); r.hidden = true;
+  var s = $("[data-dap-state]"); s.hidden = false;
+  if(kind === "noPerm"){
+    s.className = "dap-state err";
+    s.innerHTML = "<b>没有使用抽屉 AI 的权限</b><p>当前账号对这张表单只有查看权限，或空间还没有开通 AI 能力。</p>"
+      + '<div class="acts"><a class="btn xs" href="#/workspace/members">查看成员设置</a></div>';
+  }else if(kind === "noQuota"){
+    s.className = "dap-state warn";
+    s.innerHTML = "<b>本月 AI 额度已用尽</b><p>额度由空间管理员分配，可在「用量」里查看消耗和重置时间。</p>"
+      + '<div class="acts"><a class="btn xs" href="#/usage">查看用量</a></div>';
+  }else{
+    s.className = "dap-state err";
+    s.innerHTML = "<b>生成失败</b><p>模型服务暂时不可用，表单内容没有改动。</p>"
+      + '<div class="acts"><button class="btn xs" data-dap-retry>重试</button><button class="btn xs ghost" data-dap-x>关闭</button></div>';
+  }
+}
+function diffHTML(changes){
+  var rows = changes.map(function(ch){
+    return '<div class="fld-row" data-frow="' + ch.key + '"><span></span>'
+      + '<div class="fld-name">' + esc(ch.label) + '</div>'
+      + '<div class="fld-vals">'
+      + '<span class="fld-old" title="' + esc(display(ch.key, ch.old)) + '">' + esc(short(display(ch.key, ch.old) || "空", 90)) + '</span>'
+      + '<span class="fld-new" title="' + esc(display(ch.key, ch.next)) + '">' + esc(short(display(ch.key, ch.next), 180)) + '</span>'
+      + '</div></div>';
+  }).join("");
+  return '<div class="dap-res-head">和现有内容有差异 <span class="mini">确认前不会覆盖</span></div>'
+    + '<div class="fld-list">' + rows + '</div>'
+    + '<div class="dap-foot"><span class="mini">确认后写入表单，不会自动保存</span>'
+    + '<button class="btn primary sm" data-dap-act="apply">确认写入</button>'
+    + '<button class="btn ghost sm" data-dap-act="discard">取消</button></div>';
+}
+function appliedHTML(changes){
+  var rows = changes.map(function(ch){
+    return '<div class="fld-row" data-frow="' + ch.key + '"><span></span>'
+      + '<div class="fld-name">' + esc(ch.label) + '</div>'
+      + '<div class="fld-vals"><span class="fld-new">' + esc(short(display(ch.key, ch.next), 180)) + '</span>'
+      + '<button class="link-btn" data-dap-act="undo-one" data-key="' + ch.key + '">撤销</button></div></div>';
+  }).join("");
+  return '<div class="dap-res-head">已填写 ' + changes.length + ' 项 <span class="mini">可逐项撤销</span></div>'
+    + '<div class="fld-list">' + rows + '</div>'
+    + '<div class="dap-foot"><span class="mini">已写入表单，仍需点保存</span>'
+    + '<button class="btn sm" data-dap-act="undo-all">全部撤销</button></div>';
+}
+function sendDap(){
+  if(state.drawerCap !== "ok"){ openDap(); dapState(state.drawerCap); return; }
+  var text = ($("[data-dap-input]").value || "").trim();
+  var patch = Object.assign({}, cfg.draft, cfg.typedPatch || {});
+  if(!text && cfg.emptyHint){ toast(cfg.emptyHint); return; }
+  var changes = changesFor(patch);
+  openDap();
+  if(!changes.length){ clearDapState(); dapShow('<div class="dap-empty">和现在的内容一致，没有要改的地方。</div>'); return; }
+  dapShow('<div class="dap-load"><div class="sk w92"></div><div class="sk w70"></div><div class="sk w55"></div></div>');
+  var direct = formBlank();
+  setTimeout(function(){
+    if(state.drawerCap !== "ok"){ dapState(state.drawerCap); return; }
+    if(direct){
+      applyChanges(changes);
+      state.pending = { mode: "applied", changes: changes };
+      dapShow(appliedHTML(changes));
+      toast("已按 AI 填写 " + changes.length + " 项，记得保存");
+    }else{
+      state.pending = { mode: "diff", changes: changes };
+      dapShow(diffHTML(changes));
+    }
+  }, 520);
+}
+function runQuick(k){
+  var q = cfg.quick.filter(function(x){ return x.k === k; })[0];
+  if(!q) return;
+  if(state.drawerCap !== "ok"){ openDap(); dapState(state.drawerCap); return; }
+  if(q.requires && !String(readField(q.requires) || "").trim()){
+    openDap(); toast(q.requireMsg || "先补全必要字段"); focusField(q.requires); return;
+  }
+  openDap();
+  var changes = changesFor(q.patch);
+  if(!changes.length){
+    clearDapState();
+    dapShow('<div class="dap-empty">和现在的内容一致，没有要改的地方。</div>');
+    return;
+  }
+  dapShow('<div class="dap-load"><div class="sk w92"></div><div class="sk w70"></div></div>');
+  var direct = formBlank() && q.direct !== false;
+  setTimeout(function(){
+    if(state.drawerCap !== "ok"){ dapState(state.drawerCap); return; }
+    if(direct){
+      applyChanges(changes);
+      state.pending = { mode: "applied", changes: changes };
+      dapShow(appliedHTML(changes));
+      toast("已按 AI 填写 " + changes.length + " 项");
+    }else{
+      state.pending = { mode: "diff", changes: changes };
+      dapShow(diffHTML(changes));
+    }
+  }, 520);
+}
+function onDapAct(btn){
+  var act = btn.getAttribute("data-dap-act");
+  if(act === "retry"){ clearDapState(); sendDap(); return; }
+  var p = state.pending; if(!p) return;
+  if(act === "discard"){
+    state.pending = null;
+    dapShow('<div class="dap-empty">已取消，没有写入。</div>');
+    return;
+  }
+  if(act === "apply"){
+    applyChanges(p.changes);
+    p.mode = "applied";
+    dapShow(appliedHTML(p.changes));
+    toast("已写入 " + p.changes.length + " 项，记得保存");
+    return;
+  }
+  if(act === "undo-all"){
+    p.changes.forEach(function(ch){ setField(ch.key, ch.old); });
+    state.pending = null;
+    dapShow('<div class="dap-empty">已撤销 AI 的填写。</div>');
+    return;
+  }
+  if(act === "undo-one"){
+    var key = btn.getAttribute("data-key");
+    var ch = null;
+    p.changes.forEach(function(x){ if(x.key === key) ch = x; });
+    if(!ch) return;
+    setField(key, ch.old);
+    p.changes = p.changes.filter(function(x){ return x.key !== key; });
+    var row = btn.closest("[data-frow]");
+    if(row) row.remove();
+    if(!p.changes.length){
+      state.pending = null;
+      dapShow('<div class="dap-empty">已撤销 AI 的填写。</div>');
+    }
+  }
+}
+
+/* ---------- 正文 AI ---------- */
+function contentMenu(){ return $("[data-content-menu]"); }
+function toggleContentMenu(){ var m = contentMenu(); if(m) m.hidden = !m.hidden; }
+function closeContentMenu(){ var m = contentMenu(); if(m) m.hidden = true; }
+function hideContentResult(){ var r = $("[data-content-result]"); if(r){ r.hidden = true; r.innerHTML = ""; } }
+function contentState(kind){
+  var r = $("[data-content-result]"); if(!r) return;
+  r.hidden = false;
+  var title = kind === "noPerm" ? "没有使用正文 AI 的权限"
+    : kind === "noQuota" ? "正文 AI 额度已用尽" : "生成失败";
+  var msg = kind === "noPerm" ? "抽屉 AI 不可用不影响这里；需要项目可写才能改写正文。"
+    : kind === "noQuota" ? "额度由空间统一分配，可查看用量后再试。"
+    : "模型服务暂时不可用，原文没有改动。";
+  r.innerHTML = '<div class="ai-state ' + (kind === "fail" ? "err" : "warn") + '"><b>' + title + '</b>'
+    + "<p>" + msg + "</p><div class=\"acts\"><a class=\"btn xs\" href=\"#/profile\">去 AI 设置</a>"
+    + (kind === "fail" ? '<button class="btn xs" data-content-retry>重试</button>' : "")
+    + "</div></div>";
+}
+function runContent(k){
+  closeContentMenu();
+  var act = cfg.content.actions.filter(function(x){ return x.k === k; })[0];
+  if(!act) return;
+  if(state.contentCap !== "ok"){ contentState(state.contentCap); return; }
+  var r = $("[data-content-result]"); if(!r) return;
+  r.hidden = false;
+  r.innerHTML = '<div class="ai-loading"><div class="sk w92"></div><div class="sk w70"></div><div class="sk w55"></div></div>';
+  state.lastContent = act;
+  setTimeout(function(){
+    if(state.contentCap !== "ok"){ contentState(state.contentCap); return; }
+    showContentCompare(act);
+    var wrap = $('[data-fwrap="' + act.field + '"]');
+    if(wrap && wrap.scrollIntoView) wrap.scrollIntoView({ block: "nearest" });
+  }, 520);
+}
+function showContentCompare(act){
+  var old = readField(act.field);
+  var next = act.next;
+  var r = $("[data-content-result]"); if(!r) return;
+  r.hidden = false;
+  if(act.read){
+    r.innerHTML = '<div class="ap-read">' + esc(act.readText || next) + '</div>'
+      + '<div class="ap-foot"><button class="btn sm ghost" data-content-cancel>关闭</button></div>';
+    return;
+  }
+  state.contentPending = { act: act, old: old, next: next };
+  var oldTxt = display(act.field, old) || "（空）";
+  var nextTxt = display(act.field, next);
+  r.innerHTML = '<div class="dap-res-head">' + esc(act.n) + ' <span class="mini">原文 → 建议</span></div>'
+    + '<div class="df-row"><span class="df-l">原文</span><div class="df-old">' + esc(oldTxt) + '</div></div>'
+    + '<div class="df-row"><span class="df-l">建议</span><div class="df-new">' + esc(nextTxt) + '</div></div>'
+    + '<div class="ap-foot"><span class="ap-usage">只改这一处，不保存</span>'
+    + '<button class="btn primary sm" data-content-replace>替换</button>'
+    + (act.append === false ? "" : '<button class="btn sm" data-content-append>插入到末尾</button>')
+    + '<button class="btn ghost sm" data-content-cancel>取消</button></div>';
+}
+function contentReplace(append){
+  var p = state.contentPending; if(!p) return;
+  state.contentSnap = { field: p.act.field, value: p.old };
+  var val = p.next;
+  if(append){
+    if(p.act.field === "steps") val = (p.old || []).concat(p.next || []);
+    else {
+      var old = String(p.old || "").replace(/\s+$/, "");
+      val = old ? old + "\n\n" + p.next : p.next;
+    }
+  }
+  setField(p.act.field, val);
+  markTag(p.act.field);
+  hideContentResult();
+  var u = $("[data-content-undo]");
+  if(u){ u.hidden = false; var t = $("[data-content-undo-text]", u); if(t) t.textContent = append ? "已追加，可撤销" : "已替换，可撤销"; }
+  toast(append ? "已追加到末尾，记得保存" : "已写入正文，记得保存");
+  state.contentPending = null;
+}
+function undoContent(){
+  var s = state.contentSnap; if(!s) return;
+  setField(s.field, s.value);
+  state.contentSnap = null;
+  var u = $("[data-content-undo]"); if(u) u.hidden = true;
+  toast("已撤销正文 AI 的修改");
+}
+
+/* ---------- 场景与演示条 ---------- */
+function syncCaps(){
+  $$("[data-cap]").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-cap") === state.drawerCap); });
+  $$("[data-cap2]").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-cap2") === state.contentCap); });
+}
+function setPos(p){
+  state.pos = p;
+  var entry = $("[data-ai-entry]"); var d = $("[data-dap]");
+  if(!entry || !d) return;
+  if(p === "right"){
+    var acts = $(".dh-actions");
+    var close = $(".dh-actions [data-close]");
+    acts.insertBefore(entry, close || null);
+    d.classList.add("at-right"); d.classList.remove("at-title");
+  }else{
+    $(".dh-title-row").appendChild(entry);
+    d.classList.add("at-title"); d.classList.remove("at-right");
+  }
+  $$("[data-pos]").forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-pos") === p); });
+}
+function resetAll(){
+  clearDapState(); closeDap(); closeContentMenu();
+  var dr = $("[data-dap-result]"); dr.hidden = true; dr.innerHTML = "";
+  hideContentResult();
+  var u = $("[data-content-undo]"); if(u) u.hidden = true;
+  clearTags();
+  state.pending = null; state.contentPending = null; state.contentSnap = null; state.snaps = {};
+  state.drawerCap = "ok"; state.contentCap = "ok"; syncCaps();
+  Object.keys(cfg.initial).forEach(function(k){ setField(k, cfg.initial[k]); });
+  var input = $("[data-dap-input]"); if(input) input.value = "";
+}
+function applyScene(n){
+  state.scene = n;
+  resetAll();
+  $$(".scene-tab").forEach(function(t){ t.classList.toggle("on", Number(t.getAttribute("data-scene")) === n); });
+  var tip = $("[data-tip]"); if(tip) tip.innerHTML = cfg.tips[n - 1];
+  if(n === 1){
+    setTimeout(function(){
+      $$("[data-ai-entry],[data-content-ai]").forEach(function(e){
+        e.classList.add("spot");
+        setTimeout(function(){ e.classList.remove("spot"); }, 1800);
+      });
+    }, 60);
+  }
+  if(n === 2){
+    var ch = changesFor(cfg.draft);
+    openDap(); applyChanges(ch);
+    state.pending = { mode: "applied", changes: ch };
+    dapShow(appliedHTML(ch));
+  }
+  if(n === 3){
+    Object.keys(cfg.old).forEach(function(k){ setField(k, cfg.old[k]); });
+    openDap();
+    var diff = changesFor(cfg.draft);
+    state.pending = { mode: "diff", changes: diff };
+    dapShow(diffHTML(diff));
+  }
+  if(n === 4){
+    Object.keys(cfg.scene4.fields).forEach(function(k){ setField(k, cfg.scene4.fields[k]); });
+    showContentCompare(cfg.content.actions[0]);
+  }
+  if(n === 5){
+    Object.keys(cfg.old).forEach(function(k){ setField(k, cfg.old[k]); });
+    state.drawerCap = "fail"; state.contentCap = "noPerm"; syncCaps();
+    openDap(); dapState("fail");
+    contentState("noPerm");
+  }
+}
+
+/* ---------- 事件 ---------- */
+document.addEventListener("click", function(e){
+  var t = e.target;
+  if(t.closest("[data-ai-entry]")){ toggleDap(); return; }
+  if(t.closest("[data-dap-x]")){ closeDap(); return; }
+  if(t.closest("[data-dap-send]")){ sendDap(); return; }
+  if(t.closest("[data-dap-retry]")){ clearDapState(); sendDap(); return; }
+  var q = t.closest("[data-quick]");
+  if(q){ runQuick(q.getAttribute("data-quick")); return; }
+  var da = t.closest("[data-dap-act]");
+  if(da){ onDapAct(da); return; }
+  if(t.closest("[data-content-ai]")){ toggleContentMenu(); return; }
+  var ca = t.closest("[data-content-act]");
+  if(ca){ runContent(ca.getAttribute("data-content-act")); return; }
+  if(t.closest("[data-content-retry]")){ if(state.lastContent) runContent(state.lastContent.k); return; }
+  if(t.closest("[data-content-replace]")){ contentReplace(false); return; }
+  if(t.closest("[data-content-append]")){ contentReplace(true); return; }
+  if(t.closest("[data-content-cancel]")){ hideContentResult(); state.contentPending = null; return; }
+  if(t.closest("[data-content-undo-btn]")){ undoContent(); return; }
+  var sc = t.closest("[data-scene]");
+  if(sc){ applyScene(Number(sc.getAttribute("data-scene"))); return; }
+  var cap = t.closest("[data-cap]");
+  if(cap){ state.drawerCap = cap.getAttribute("data-cap"); syncCaps(); return; }
+  var cap2 = t.closest("[data-cap2]");
+  if(cap2){ state.contentCap = cap2.getAttribute("data-cap2"); syncCaps(); return; }
+  var pos = t.closest("[data-pos]");
+  if(pos){ setPos(pos.getAttribute("data-pos")); return; }
+  if(t.closest("[data-replay]")){ applyScene(state.scene); return; }
+  if(t.closest("[data-theme-btn]")){
+    var dark = document.body.getAttribute("data-theme") === "dark";
+    document.body.setAttribute("data-theme", dark ? "" : "dark");
+    t.closest("[data-theme-btn]").textContent = dark ? "切换深色" : "切换浅色";
+    return;
+  }
+  if(t.closest("[data-add-step]")){
+    var rows = readSteps(); rows.push({ act: "", exp: "" }); renderSteps(rows); return;
+  }
+  if(!t.closest("[data-dap]") && !t.closest("[data-ai-entry]")) closeDap();
+  if(!t.closest("[data-content-menu]") && !t.closest("[data-content-ai]")) closeContentMenu();
+});
+document.addEventListener("keydown", function(e){
+  if(e.key === "Escape"){ closeDap(); closeContentMenu(); }
+});
+setPos(state.pos);
+syncCaps();
+applyScene(1);
+</script>
+</body></html>

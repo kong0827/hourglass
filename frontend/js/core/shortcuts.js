@@ -57,7 +57,7 @@ function moveTaskCol(t, delta){
     toast("「" + res.task.title + "」移动到「" + colName(res.to) + "」" +
       (res.autoTimerStarted ? " · 已开始计时" : "") +
       (res.autoTimerTask ? " · 已接着开始「" + res.autoTimerTask + "」的计时" : ""));
-    if(activeView === "list") loadList(); else loadBoard({animate:false, movedId: t.id});
+    if(activeView === "list") refreshListIfOpen() || loadList(); else loadBoard({animate:false, movedId: t.id});
     loadReqs();
     /* 移到不可计时列会由服务端停表；列表路径不会走 loadBoard，这里主动同步顶部胶囊与卡片 */
     loadRunningTimer();

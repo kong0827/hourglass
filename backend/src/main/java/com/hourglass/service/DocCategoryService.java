@@ -416,7 +416,7 @@ public class DocCategoryService {
             throw AppException.badRequest("「指定成员可见」至少要选一位成员");
         }
         if (ids.size() > 50) {
-            throw AppException.badRequest("指定成员最多 50 位，请改用团队共享");
+            throw AppException.badRequest("指定成员最多 50 人，请改用团队共享");
         }
         for (String uid : ids) {
             if (!projectAccess.canView(workspaceId, uid, scope.isEmpty() ? null : scope)) {

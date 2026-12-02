@@ -6,10 +6,11 @@ import lombok.Data;
 @Data
 public class AiAssistantConfirmResponse {
 
-    /** task | demand | subtask | dependency | comment | time | query */
+    /** task | demand | subtask | dependency | comment | time | version | query */
     private String kind;
     private String taskId;
     private String demandId;
+    private String versionId;
     private String title;
     private String href;
     /** 目标所在项目：计划里后续步骤用它确定项目，不需要再查一次 */

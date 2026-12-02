@@ -1272,6 +1272,10 @@ body.dragging-active{cursor:grabbing;user-select:none;}
 .ctx-path b{font-weight:600;color:var(--text);}
 .ctx-note{margin:0;font-size:11px;line-height:15px;color:var(--text-3);}
 .ctx select{height:34px;padding:0 32px 0 10px;background-color:var(--surface);font-size:13px;}
+/* 归属条与旁边下拉同高：两行信息压到 34px，不把整行撑高 */
+.ctx .people-field{min-height:34px;padding:4px 9px;gap:7px;}
+.ctx .people-field .pf-name{font-size:12px;}
+.ctx .people-field .pf-sub{font-size:10px;margin-top:0;}
 .auto{display:inline-flex;align-items:center;gap:var(--space-1);font-size:var(--fs-micro);font-weight:700;color:var(--success-fg);line-height:1;}
 .auto::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--success);}
 
@@ -1487,10 +1491,9 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 /* 侧滑弹窗占满整列高度：`.sheet.md` 在 .modal-layer 下的 100vh-80px 上限是居中弹窗的口径，
    两者同优先级且居中规则在后，会把侧滑也压短 80px、底部留出一条空隙 */
 .modal-layer.side .sheet.md{max-height:none;}
-/* 侧滑表单 640：比原来的 560 宽一档，日期成对和成员行不再挤；再宽会让单列表单显得空，
-   所以不跟工作项抽屉的 680 对齐。表单仍走单列：项目表单里日期成对、成员行需要整行，
-   压成两列会把长文本框挤到 250 左右，短字段在单列里本来就能自行分行 */
-.modal-layer.side .proj-dlg-body .stack.proj-form-grid{grid-template-columns:minmax(0,1fr);}
+/* 项目表单字段多（名称/描述/目标/负责人/项目集/计划/状态/成员/高级设置），
+   640 单列会一路堆到屏幕外；加宽到 840 后按两列成对排布，一屏能看到主要字段 */
+.modal-layer.side .sheet.proj-sheet{width:min(840px,100vw);}
 @keyframes ds-slide-in-right{from{opacity:.5;transform:translateX(28px);}to{opacity:1;transform:none;}}
 .sheet{
   width:100%;max-width:480px;background:var(--surface);
@@ -1761,8 +1764,12 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .pp-opt:disabled{opacity:.55;cursor:not-allowed;}
 .pp-opt:disabled:hover{background:none;}
 .pp-opt-main{flex:1 1 auto;min-width:0;}
-.pp-opt-name{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--text);font-weight:600;}
-.pp-opt-name .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pp-opt-name{display:flex;align-items:center;gap:6px;font-size:13px;line-height:20px;color:var(--text);font-weight:600;flex-wrap:wrap;row-gap:2px;}
+.pp-opt-name .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.pp-opt-name .role{display:inline-flex;align-items:center;font-size:11px;font-weight:550;line-height:16px;padding:0 6px;border-radius:var(--r-pill);background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-2);white-space:nowrap;flex:0 0 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;}
+.pp-opt-name .role.unset{opacity:.85;}
+.pp-opt-sub{display:flex;align-items:center;gap:5px;margin-top:1px;font-size:12px;line-height:16px;color:var(--text-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pp-opt-sub i{width:6px;height:6px;border-radius:2px;flex:0 0 auto;}
 .pp-opt-meta{display:flex;align-items:center;gap:5px;margin-top:1px;font-size:12px;line-height:16px;color:var(--text-3);min-width:0;flex-wrap:wrap;}
 .pp-opt-meta .role{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
 .pp-opt-meta .role.unset{opacity:.85;}
@@ -1837,6 +1844,65 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .dd-row[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
 .dd-row[aria-pressed="true"] .n{color:var(--primary-fg);}
 .chip svg{flex:0 0 auto;}
+
+/* ==================== 需求池筛选：项目内嵌多选（无二级弹层） ==================== */
+.dem-filter-pop{width:380px;max-height:min(600px,calc(100vh - 96px));}
+.dem-filter-pop .menu-title{padding:8px 10px 4px;}
+.dem-filter-pop .menu-field{padding:5px 8px 8px;}
+.demf-field-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
+.demf-field-head .group-label{margin:0;}
+.demf-clear{margin-left:auto;font-size:11.5px;padding:0 2px;}
+.demf-search{position:relative;display:block;margin:0 0 6px;}
+.demf-search > svg{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--text-3);pointer-events:none;}
+.demf-search .input{height:30px;padding-left:28px;font-size:12.5px;}
+.demf-list{
+  max-height:212px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm);
+  padding:2px 4px;overscroll-behavior:contain;
+}
+.demf-set + .demf-set{border-top:1px solid var(--border);}
+.demf-set-head{
+  display:flex;align-items:center;gap:6px;min-height:28px;padding:2px;
+  position:sticky;top:0;z-index:1;background:var(--surface);
+}
+.demf-fold{
+  display:grid;place-items:center;width:22px;height:22px;flex:0 0 auto;padding:0;border:0;border-radius:4px;
+  background:transparent;color:var(--text-3);cursor:pointer;
+}
+.demf-fold svg{transition:transform .15s ease;}
+.demf-fold.open svg{transform:rotate(-90deg);}
+.demf-fold:hover{background:var(--surface-active);color:var(--text);}
+.demf-dot{width:8px;height:8px;border-radius:2px;flex:0 0 auto;}
+.demf-set-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;color:var(--text-2);}
+.demf-set-count{font-size:11px;color:var(--text-3);white-space:nowrap;}
+.demf-set-body{padding:0 0 3px;}
+.demf-opt{
+  display:flex;align-items:center;gap:7px;min-height:28px;padding:2px 6px 2px 27px;
+  border-radius:var(--r-xs);cursor:pointer;font-size:12.5px;color:var(--text);
+}
+.demf-opt:hover{background:var(--surface-hover);}
+.demf-opt input[type="checkbox"]{width:14px;height:14px;margin:0;flex:0 0 auto;accent-color:var(--primary);cursor:pointer;}
+.demf-opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.demf-opt .n{font-size:11px;color:var(--text-3);font-weight:600;font-variant-numeric:tabular-nums;}
+.demf-opt.on{background:var(--primary-soft);}
+.demf-opt.on .demf-opt-name{color:var(--primary-fg);font-weight:600;}
+.demf-opt.on .n{color:var(--primary-fg);}
+.demf-empty{padding:14px 8px;text-align:center;font-size:12px;color:var(--text-3);}
+.demf-hint{margin:0;width:100%;font-size:11.5px;line-height:1.6;color:var(--text-3);}
+.demf-note{
+  width:100%;margin:4px 0 0;padding:5px 7px;border:1px solid var(--warning-border);border-radius:var(--r-xs);
+  background:var(--warning-soft);color:var(--warning-fg);font-size:11.5px;line-height:1.5;
+}
+.demf-foot{align-items:center;position:sticky;bottom:0;background:var(--surface);}
+.demf-foot .demf-foot-total{margin-right:auto;font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.demf-foot .btn{flex:0 0 auto;}
+@media (max-width:700px){
+  .dem-filter-pop{max-height:80vh;}
+  .dem-filter-pop .demf-list{max-height:none;}
+  .dem-filter-pop .demf-set-head{min-height:40px;}
+  .dem-filter-pop .demf-opt{min-height:40px;}
+  .dem-filter-pop .demf-fold{width:32px;height:32px;}
+  .dem-filter-pop .demf-search .input{height:38px;}
+}
 
 /* 通知中心 / 截止提醒面板（R-1）
    面板自身不滚动：页签与底部操作常驻，只有中间列表滚动，避免「查看全部」被长列表挤到最下面 */
@@ -2626,6 +2692,29 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .pp-lock{flex:0 0 auto;display:inline-flex;color:var(--text-3);}
 .pp-foot-actions{display:flex;gap:var(--space-2);padding:var(--space-2) 10px;border-top:1px solid var(--border);}
 .pp-foot-actions .btn:first-child{margin-left:auto;}
+/* 版本浮层：每行 meta + 详情出口；底部左侧「新建版本」与右侧取消/应用分开 */
+.ver-pick-row{display:flex;align-items:stretch;gap:4px;padding-right:4px;}
+.ver-pick-row .search-picker-option{flex:1 1 auto;min-width:0;}
+.ver-pick-meta{display:block;margin-top:1px;font-size:12px;line-height:16px;color:var(--text-3);}
+.ver-pick-meta .sp-tag{display:inline-flex;align-items:center;height:17px;padding:0 6px;border-radius:var(--r-pill);font-size:11px;font-weight:600;vertical-align:1px;}
+.ver-pick-detail{flex:0 0 auto;display:inline-flex;align-items:center;gap:3px;align-self:center;height:24px;padding:0 7px;
+  border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);font-size:11px;color:var(--text-2);cursor:pointer;}
+.ver-pick-detail:hover{border-color:var(--primary);background:var(--primary-soft);color:var(--primary-fg);}
+.ver-picker .pp-foot-gap{flex:1 1 auto;}
+.ver-picker .pp-foot-actions .btn:first-child{margin-left:0;}
+.ver-pick-form{padding:4px 0 6px;}
+/* 编辑态「计划版本」：原生多选换成摘要按钮（状态仍存于隐藏 select） */
+.version-multi-trigger{
+  width:100%;height:34px;padding:0 34px 0 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background-color:var(--surface);background-image:var(--select-chevron);background-repeat:no-repeat;background-position:right 10px center;
+  font-size:13px;line-height:1.5;color:var(--text);text-align:left;cursor:pointer;
+  transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);
+}
+.version-multi-trigger:hover:not(:disabled){border-color:var(--border-strong);}
+.version-multi-trigger:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.version-multi-trigger:disabled{background-color:var(--surface-sunken);color:var(--text-3);cursor:not-allowed;}
+.version-multi-txt{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.version-multi-txt.is-empty{color:var(--text-3);}
 /* 清除项（不关联 / 未设置）：⊘ 图标块与候选行图标同尺寸，避免纯文字行看着像标题 */
 .search-picker-clear .ci{flex:0 0 auto;display:inline-grid;place-items:center;width:20px;height:20px;
   border-radius:var(--r-xs);background:var(--surface-sunken);color:var(--text-3);}

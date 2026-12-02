@@ -1478,6 +1478,8 @@ public class BackupService {
         c.setUserId(author == null ? st.userId : author);
         c.setContent(content);
         c.setQuoteText(Texts.cut(Texts.trimToNull(b.getQuoteText()), 500));
+        c.setQuoteStart(b.getQuoteStart());
+        c.setQuoteEnd(b.getQuoteEnd());
         c.setCreatedAt(parseTs(b.getCreatedAt()));
         c.setParentId(parentId);
         c.setResolvedAt(parseTs(b.getResolvedAt()));

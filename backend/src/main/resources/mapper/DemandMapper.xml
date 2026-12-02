@@ -283,6 +283,10 @@
     WHERE d.workspace_id = #{q.workspaceId}
     <if test="q.reqId != null"> AND d.req_id = #{q.reqId} </if>
     <if test="q.status != null"> AND d.status = #{q.status} </if>
+    <if test="q.statuses != null and q.statuses.size() > 0">
+      AND d.status IN
+      <foreach collection="q.statuses" item="s" open="(" separator="," close=")">#{s}</foreach>
+    </if>
     <if test="q.deliveryStage != null"> AND <include refid="deliveryStageExpr"/> = #{q.deliveryStage} </if>
     <if test="q.versionId != null and q.versionId == '__none'"> AND d.version_id IS NULL </if>
     <if test="q.versionId != null and q.versionId != '__none'"> AND d.version_id = #{q.versionId} </if>

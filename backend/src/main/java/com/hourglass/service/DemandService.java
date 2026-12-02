@@ -130,8 +130,16 @@ public class DemandService {
         query.setLimit(Math.max(1, Math.min(MAX_PAGE_SIZE, query.getLimit())));
 
         Map<String, Integer> counts = countByStatus(query);
-        int total = query.getDeliveryStage() != null ? demandMapper.countPage(query)
-                : query.getStatus() == null ? sumCounts(counts) : countOf(counts, query.getStatus());
+        int total;
+        if (query.getDeliveryStage() != null) {
+            total = demandMapper.countPage(query);
+        } else if (query.getStatuses() != null && !query.getStatuses().isEmpty()) {
+            total = sumSelectedCounts(counts, query.getStatuses());
+        } else if (query.getStatus() == null) {
+            total = sumCounts(counts);
+        } else {
+            total = countOf(counts, query.getStatus());
+        }
         List<Demand> items = total <= query.getOffset()
                 ? new java.util.ArrayList<Demand>()
                 : demandMapper.selectPage(query);
@@ -634,11 +642,34 @@ public class DemandService {
 
     private void normalizeFilters(DemandQuery query) {
         query.setStatus(validStatus(query.getStatus()));
+        query.setStatuses(validStatuses(query.getStatuses()));
+        if (!query.getStatuses().isEmpty()) {
+            /* 多选状态与单状态互斥：多选时以 statuses 为准，避免两个条件 AND 出空集 */
+            query.setStatus(null);
+        }
         query.setDeliveryStage(validChoice(query.getDeliveryStage(), DELIVERY_STAGES));
         query.setCloseReason(validChoice(query.getCloseReason(), new String[]{"rej", "cancel", "dup"}));
         query.setCloseStage(validChoice(query.getCloseStage(), new String[]{"review", "pass", "plan", "done"}));
         query.setFocus(validChoice(query.getFocus(), new String[]{"high", "dueSoon", "risk"}));
         query.setVersionId(Texts.trimToNull(query.getVersionId()));
+    }
+
+    /** 多状态入参归一：非法值丢弃、旧值并入 closed、去重；选中全部等价于不筛选 */
+    private List<String> validStatuses(List<String> statuses) {
+        List<String> out = new ArrayList<String>();
+        if (statuses == null) {
+            return out;
+        }
+        for (String raw : statuses) {
+            String s = validStatus(raw);
+            if (s != null && !out.contains(s)) {
+                out.add(s);
+            }
+        }
+        if (out.size() >= DEMAND_STATUSES.length) {
+            out.clear();
+        }
+        return out;
     }
 
     private static String validChoice(String value, String[] choices) {
@@ -656,6 +687,7 @@ public class DemandService {
 
     private static void clearWorkFilters(DemandQuery query) {
         query.setStatus(null);
+        query.setStatuses(new ArrayList<String>());
         query.setDeliveryStage(null);
         query.setVersionId(null);
         query.setCloseReason(null);
@@ -761,6 +793,7 @@ public class DemandService {
     private Map<String, Integer> countByStatus(DemandQuery query) {
         DemandQuery countsQuery = copyOf(query);
         countsQuery.setStatus(null);
+        countsQuery.setStatuses(new ArrayList<String>());
         countsQuery.setDeliveryStage(null);
         Map<String, Integer> counts = new java.util.LinkedHashMap<String, Integer>();
         for (String status : DEMAND_STATUSES) {
@@ -790,11 +823,20 @@ public class DemandService {
         return sum;
     }
 
+    private int sumSelectedCounts(Map<String, Integer> counts, List<String> statuses) {
+        int sum = 0;
+        for (String status : statuses) {
+            sum += countOf(counts, status);
+        }
+        return sum;
+    }
+
     private DemandQuery copyOf(DemandQuery src) {
         DemandQuery q = new DemandQuery();
         q.setWorkspaceId(src.getWorkspaceId());
         q.setReqId(src.getReqId());
         q.setStatus(src.getStatus());
+        q.setStatuses(new ArrayList<String>(src.getStatuses()));
         q.setDeliveryStage(src.getDeliveryStage());
         q.setVersionId(src.getVersionId());
         q.setCloseReason(src.getCloseReason());

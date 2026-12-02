@@ -17,7 +17,7 @@ import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
-import { expandedProjects, mountSingleScope, multiLabel, openProjectScope } from "../core/project-scope-selector.js";
+import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
@@ -25,13 +25,13 @@ import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCa
 import { canEditReq, canManageCase, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
-import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText } from "../lib/format.js";
+import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { STAGE_META } from "../lib/stage-hours.js";
 import { triggerDownload } from "../lib/download.js";
 import { registerHelp, caliberMarkHTML, initCaliberHelp } from "../lib/caliber-help.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
-import { defaultDraftOwnerOptions, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, readDraftOwner } from "../lib/people-picker.js";
+import { defaultDraftOwnerOptions, draftOwnerFieldHTML, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, openDraftOwnerPicker, openPeoplePicker, peopleFieldHTML, readDraftOwner } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
 
 /* 只读渲染与编辑器共用 DOMPurify；加载失败时只读路径降级为纯文本 */
@@ -44,8 +44,10 @@ var demandReq = $("demandReq"), demandsMeta = $("demandsMeta"), demandBody = $("
     dProposed = $("dProposed"),
     dWsjfB = $("dWsjfB"), dWsjfU = $("dWsjfU"), dWsjfR = $("dWsjfR"), dWsjfE = $("dWsjfE"),
     fDemandTitle = $("fDemandTitle"), btnSaveDemand = $("btnSaveDemand"), demandFormTitle = $("demandFormTitle"),
-    dpVersion = $("dpVersion"), dpNote = $("dpNote"), fDemandPlanVer = $("fDemandPlanVer"), btnDoPlan = $("btnDoPlan"),
+    dpVersion = $("dpVersion"), dpVersionBtn = $("dpVersionBtn"), dpVersionTxt = $("dpVersionTxt"),
+    dpNote = $("dpNote"), fDemandPlanVer = $("fDemandPlanVer"), btnDoPlan = $("btnDoPlan"),
     dpPlannedStart = $("dpPlannedStart"), dpPlannedEnd = $("dpPlannedEnd"), dpPriority = $("dpPriority"),
+    dpPlanConflict = $("dpPlanConflict"),
     dpTaskBlock = $("fDemandPlanTasks"), dpTaskToggle = $("dpTaskToggle"), dpTaskSummary = $("dpTaskSummary"),
     dpTaskPicker = $("dpTaskPicker"), dpTaskExpandBtn = $("dpTaskExpandBtn"), dpTaskSearch = $("dpTaskSearch"),
     dpTaskCount = $("dpTaskCount"), dpTaskList = $("dpTaskList"), dpTaskEmpty = $("dpTaskEmpty");
@@ -160,6 +162,8 @@ var DEM_STAGE_NAMES = { review:"评审", plan:"排期", design:"设计", dev:"�
 var DEM_STAGE_COLORS = { review:"var(--text-3)", plan:"var(--info)", design:"var(--plum)", dev:"var(--primary)", test:"var(--warning)", complete:"var(--success)", release:"var(--success)" };
 var demGantt = { scale:"day", zoomDayW:28, rangeMode:"auto", anchorMonth:null, range:null, dayW:28, scrollLeft:0, scrolled:false, notice:"" };
 var versions = [];           /* 当前项目的版本（目标版本展示/排期选择） */
+var planVersions = null;     /* 排期弹窗可选版本：null=加载中，[]=无可用版本 */
+var planVersionsError = "";  /* 排期弹窗版本加载失败原因，空串表示正常 */
 var versionNames = {};       /* 列表模式：全空间 versionId → 名称 */
 var editingDemandId = null;
 var planDemandId = null;
@@ -391,11 +395,12 @@ function returnDemandBoard(){
   loadDemands();
 }
 function loadDemands(opts){
+  if(demFilterTimer){ clearTimeout(demFilterTimer); demFilterTimer = null; }
   var silent = !!(opts && opts.silent);
   var seq = ++demandLoadSeq;
   var mode = listPrefs.viewMode("demand-pool");
   syncModeUI(mode);
-  if(demWork.active){ loadDemandWorkpage(); return; }
+  if(demWork.active){ loadDemandWorkpage(silent); return; }
   if(mode === "gantt"){ loadDemandGantt(silent); return; }
   if(mode === "table"){ loadAllDemands(silent); return; }
   if(!rt.reqList.length){
@@ -456,7 +461,7 @@ function demandCacheSig(mode){
     mode,
     (rt.currentWs && rt.currentWs.id) || "",
     rt.demandReqId || "",
-    demSmart.preset, demSmart.q || "", demSmart.pris.join(","),
+    demSmart.preset, demSmart.q || "", demSmart.statuses.join(","), demSmart.pris.join(","),
     demSmart.kinds.join(","), demSmart.cats.join(","), demSmart.reqs.join(","),
     demSmart.sort, demSmart.sortDir,
     mode === "board" ? demBoardStage : ""
@@ -471,6 +476,7 @@ function saveDemandCache(mode){
     versionNames: versionNames,
     colExtra: demandColExtra,
     total: demandTotal,
+    statusCounts: demStatusCounts,
     hasMore: demandHasMore,
     serverFiltered: demandServerFiltered
   };
@@ -484,6 +490,7 @@ function applyDemandCache(mode){
   versionNames = c.versionNames;
   demandColExtra = c.colExtra;
   demandTotal = c.total;
+  demStatusCounts = c.statusCounts || null;
   demandHasMore = c.hasMore;
   demandServerFiltered = c.serverFiltered;
   demandLoadSeq++;   /* 切换前还没回来的请求不再覆盖当前形态 */
@@ -546,6 +553,7 @@ function enterDemandsView(){
 function demandPageParams(offset, limit){
   return {
     status: demSmart.preset === "all" ? null : demSmart.preset,
+    statuses: demSmart.preset === "all" ? demSmart.statuses.join(",") : "",
     q: demSmart.q || null,
     pris: demSmart.pris.join(","),
     kinds: demSmart.kinds.join(","),
@@ -580,6 +588,7 @@ function loadAllDemands(silent){
     demandBoard = null;
     demands = (page.items || []).slice();
     demandTotal = page.total || 0;
+    demStatusCounts = page.counts || null;
     demandHasMore = !!page.hasMore;
     versions = [];
     if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -592,8 +601,8 @@ function loadAllDemands(silent){
     });
   });
 }
-/* 行内编辑后的刷新：不闪骨架，按已加载深度补齐分页，并还原滚动位置。
-   服务端单页上限 100，加载超过一页时要继续取，否则改一个字段就把列表塌回第一页。 */
+/* 行内编辑与行内动作（评审、排期、关闭等）成功后的刷新：不闪骨架、不回到顶部，
+   并还原滚动位置。服务端单页上限 100，加载超过一页时要继续取，否则改一个字段就把列表塌回第一页。 */
 function refreshDemandsInline(){
   if(demWork.active || listPrefs.viewMode("demand-pool") !== "table"){ loadDemands({ silent:true }); return; }
   var depth = Math.max(DEMAND_TABLE_PAGE, demands.length);
@@ -610,6 +619,7 @@ function refreshDemandsInline(){
       if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
       acc = acc.concat(page.items || []);
       demandTotal = page.total || 0;
+      demStatusCounts = page.counts || demStatusCounts;
       demandHasMore = !!page.hasMore;
       if(demandHasMore && acc.length < depth) return step();
       if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -637,6 +647,7 @@ function loadMoreDemandTable(){
     if(seq !== demandLoadSeq) return false;
     mergeLoadedDemands(page.items);
     demandTotal = page.total || demandTotal;
+    demStatusCounts = page.counts || demStatusCounts;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -716,6 +727,7 @@ function loadDemandGantt(silent){
     demands = [];
     mergeGanttItems(page.items);
     demandTotal = page.total || 0;
+    demStatusCounts = page.counts || null;
     demandHasMore = !!page.hasMore;
     if(listPrefs.viewMode("demand-pool") !== "gantt") return;
     saveDemandCache("gantt");
@@ -736,6 +748,7 @@ function loadMoreDemandGantt(){
     if(seq !== demandLoadSeq) return false;
     mergeGanttItems(page.items);
     demandTotal = page.total || demandTotal;
+    demStatusCounts = page.counts || demStatusCounts;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -775,6 +788,7 @@ function syncModeUI(mode){
     && (mode !== "board" || (!rt.demandReqId || canEditReq(rt.demandReqId)))) ? "" : "none";
   syncDemGanttControls();
   syncDemBoard();
+  renderDemActiveBar();
 }
 function deliveryStageTag(stage, source){
   if(!stage) return "";
@@ -816,6 +830,7 @@ function demBoardStageFilterHTML(){
 function render(){
   var mode = listPrefs.viewMode("demand-pool");
   syncModeUI(mode);
+  syncOpenDemFilterFoot();
   syncDemandsPageHead();
   if(demWork.active){ renderDemandWorkpage(); return; }
   if(mode === "gantt"){ renderDemandGantt(); return; }
@@ -1091,11 +1106,12 @@ function demWorkParams(offset, limit){
     limit:Math.min(100, limit)
   };
 }
-function loadDemandWorkpage(){
+function loadDemandWorkpage(silent){
   var seq = ++demWork.seq;
   var status = demWork.status, stage = demWork.stage;
   var wsId = rt.currentWs && rt.currentWs.id;
-  demandBody.innerHTML = UI.skeletonRows(3);
+  /* 行内动作后的静默刷新不铺骨架：骨架会把滚动容器撑塌，视觉上等同于回到顶部 */
+  if(!silent) demandBody.innerHTML = UI.skeletonRows(3);
   API.get("/api/demands/workpage", demWorkParams(0, 50)).then(function(res){
     if(seq !== demWork.seq || !demWork.active || demWork.status !== status || demWork.stage !== stage) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
@@ -1649,14 +1665,34 @@ function startDemSourceEdit(btn){
   el.addEventListener("blur", function(){ finish(true); });
 }
 function demVersionCell(d){
-  /* 版本名与计划区间都按单行省略：列宽固定，日期串按连字符折断会读不出区间 */
+  /* 版本名与计划区间都按单行省略：列宽固定，日期串按连字符折断会读不出区间。
+     名称本身是通往版本详情的入口，调版本另给箭头，避免「点名字只能开菜单、看不到版本」 */
   var verName = demandVersionName(d);
-  var name = esc(verName || "—");
   var planned = plannedText(d);
   var note = planned ? '<span class="foot-note dem-ver-plan" title="计划 ' + esc(planned) + '">计划 ' + esc(planned) + '</span>' : '';
-  var head = demInlineVersionEditable(d)
-    ? demInlineTrigger("version", d, '<span class="dem-inline-txt' + (verName ? "" : " is-empty") + '">' + esc(verName || "未指定") + '</span>', "调整目标版本")
-    : '<span class="dem-ver-name' + (verName ? "" : " muted") + '" title="' + name + '">' + name + '</span>';
+  var head;
+  if(verName && d.versionId){
+    var stName = d.versionStatus ? versionStatusName(d.versionStatus) : "";
+    var dotCls = d.versionStatus === "active" ? "is-info" : d.versionStatus === "released" ? "is-success" : "is-mute";
+    head = '<span class="dem-ver-head">'
+      + '<i class="dem-ver-dot ' + dotCls + '" title="版本状态：' + esc(stName || "未知") + '"></i>'
+      + assocLinkHTML("version", d.versionId, verName, {
+          req:d.reqId, cls:"dem-ver-link",
+          title:"打开版本详情：" + verName + (stName ? "（" + stName + "）" : "")
+        })
+      + (demInlineVersionEditable(d)
+        ? '<button class="dem-inline-menu dem-ver-edit" type="button" data-dem-inline-menu="version" data-dem-id="' + esc(d.id) +
+          '" aria-haspopup="menu" aria-expanded="false" title="调整目标版本" aria-label="调整目标版本">' + icon("caretDown", 11) + '</button>'
+        : "")
+      + '</span>';
+  }else if(verName){
+    /* 拆分迁移留下的历史版本名没有可跳转的在册版本，按原值只读展示 */
+    head = '<span class="dem-ver-head"><i class="dem-ver-dot is-mute" aria-hidden="true"></i><span class="dem-ver-name" title="' + esc(verName) + '">' + esc(verName) + '</span></span>';
+  }else if(demInlineVersionEditable(d)){
+    head = demInlineTrigger("version", d, '<span class="dem-inline-txt is-empty">未指定</span>', "调整目标版本");
+  }else{
+    head = '<span class="dem-ver-name muted">—</span>';
+  }
   return '<span class="dem-ver-cell">' + head + note + '</span>';
 }
 /* 点开才出现选项：菜单项统一带「当前」标记，选中即保存；需要原因或版本的仍交给原弹窗 */
@@ -1779,63 +1815,198 @@ function openDemInlineMenu(btn){
     });
   }
 }
+function demVersionMenuMeta(v){
+  var bits = [];
+  var from = v.startDate ? String(v.startDate).substring(5, 10) : "";
+  var to = v.targetDate ? String(v.targetDate).substring(5, 10) : "";
+  if(from || to) bits.push("计划 " + (from || "未定") + " → " + (to || "未定"));
+  var total = Number(v.taskCount) || 0;
+  if(total) bits.push("工作项 " + (Number(v.doneCount) || 0) + "/" + total);
+  return bits.join(" · ");
+}
+/* 列表里的版本菜单与排期弹窗同口径：名称之外给出状态、计划区间、进度与说明，并留一个详情出口 */
+function demVersionMenuRowHTML(v, current){
+  var meta = demVersionMenuMeta(v);
+  return '<div class="plan-ver-row dem-ver-opt">'
+    + '<button class="menu-item dem-ver-item" type="button" role="option" aria-selected="' + current + '" data-dem-ver="' + esc(v.id) + '">'
+      + '<span class="dem-ver-opt-main">'
+        + '<span class="dem-ver-opt-top"><span class="dem-ver-opt-name">' + esc(v.name) + '</span>'
+          + versionStatusTagHTML(v.status) + (current ? '<span class="k">当前</span>' : '') + '</span>'
+        + (meta ? '<span class="dem-ver-opt-meta">' + esc(meta) + '</span>' : '')
+        + (v.description ? '<span class="dem-ver-opt-desc" title="' + esc(v.description) + '">' + esc(v.description) + '</span>' : '')
+      + '</span>'
+    + '</button>'
+    + '<button class="plan-ver-detail" type="button" data-dem-ver-detail="' + esc(v.id) + '" title="在新标签页查看版本详情" aria-label="查看版本详情">'
+      + PLAN_VER_ICON_INFO + '<span>详情</span></button>'
+  + '</div>';
+}
+/* 候选较多时才给搜索：先按名称、说明过滤，未指定始终留在列表顶部便于清除 */
+function demVersionRowsHTML(d, usable, query){
+  var q = (query || "").trim().toLowerCase();
+  var list = q ? usable.filter(function(v){
+    return String(v.name || "").toLowerCase().indexOf(q) !== -1
+      || String(v.description || "").toLowerCase().indexOf(q) !== -1;
+  }) : usable;
+  return '<button class="menu-item" type="button" data-dem-ver="">未指定' + (!d.versionId ? '<span class="k">当前</span>' : '') + '</button>'
+    + list.map(function(v){ return demVersionMenuRowHTML(v, v.id === d.versionId); }).join("")
+    + (list.length ? "" : '<p class="foot-note dem-ver-empty" style="padding:8px 10px;margin:0">'
+      + (q ? '没有匹配「' + esc(query.trim()) + '」的版本' : '该项目还没有可选版本') + '</p>');
+}
+function demVersionMenuListHTML(d, usable, query){
+  var canNew = canEditReq(d.reqId);
+  return '<div class="menu-title">目标版本</div>'
+    + '<p class="menu-note">调整后需填写调期原因；关联任务的版本与日期保持不变。</p>'
+    + (usable.length > 8 ? '<div class="menu-field dem-ver-search">' + icon("search", 13)
+      + '<input class="input" type="search" data-dem-ver-search aria-label="搜索版本" placeholder="搜索版本名称或说明"'
+      + ' value="' + esc(query || "") + '" autocomplete="off" /></div>' : '')
+    + '<div data-dem-ver-list>' + demVersionRowsHTML(d, usable, query) + '</div>'
+    + '<div class="menu-foot">'
+      + (canNew ? '<button class="btn sm" type="button" data-dem-ver-new>' + icon("plus", 13) + '新建版本</button>' : '')
+      + '<button class="btn sm" type="button" data-dem-ver-cancel>取消</button>'
+    + '</div>';
+}
+function demVersionMenuFormHTML(d, errText){
+  return '<div class="menu-title">新建版本</div>'
+    + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
+    + '<div class="menu-field"><label class="menu-label" for="demNewVerName">版本名称（必填）</label>'
+      + '<input class="input" id="demNewVerName" maxlength="40" placeholder="如 V1.3 迭代" autocomplete="off" /></div>'
+    + '<div class="menu-field"><label class="menu-label" for="demNewVerTarget">目标日期（选填）</label>'
+      + '<input class="input" id="demNewVerTarget" type="date" /></div>'
+    + '<p class="menu-note plan-ver-err" data-dem-new-err ' + (errText ? "" : "hidden") + '>' + esc(errText || "") + '</p>'
+    + '<div class="menu-foot"><button class="btn sm" type="button" data-dem-new-back>返回</button>'
+      + '<button class="btn sm primary" type="button" data-dem-new-save>创建并选中</button></div>';
+}
+/* 换 / 清目标版本与调期同规则：原因必填并写入需求时间线 */
+function demSetTargetVersion(d, vid, onSaved, queue){
+  UI.showPrompt({
+    title:"调整目标版本",
+    desc:(vid ? "目标版本将改为「" + versionName(vid) + "」" : "将清除目标版本") +
+      "，关联任务的版本与日期保持不变。",
+    label:"调期原因（必填）",
+    required:true,
+    maxLength:500,
+    okText:"保存"
+  }).then(function(note){
+    if(note === null) return;
+    if(!note.trim()){ toast("请填写调期原因", "warn"); return; }
+    var save = function(){ return API.post("/api/demands/" + encodeURIComponent(d.id) + "/version", {
+      revision: d.revision, versionId: vid, note: note.trim()
+    }); };
+    (queue || function(work){ return work(); })(save).then(function(res){
+      toast(vid ? "目标版本已调整为「" + versionName(vid) + "」" : "已清除目标版本", "fs");
+      refreshDemandsInline();
+      if(onSaved) onSaved(res);
+    }).catch(function(ex){
+      toast(ex.message || "调整目标版本失败", "bad");
+      if(ex.code === 409) refreshDemandsInline();
+    });
+  });
+}
+function demCreateVersion(menu, d, usable, onSaved, queue){
+  var nameEl = menu.querySelector("#demNewVerName"), targetEl = menu.querySelector("#demNewVerTarget");
+  var errEl = menu.querySelector("[data-dem-new-err]");
+  var name = (nameEl && nameEl.value || "").trim();
+  if(!name){
+    if(errEl){ errEl.hidden = false; errEl.textContent = "请填写版本名称"; }
+    if(nameEl) nameEl.focus();
+    return;
+  }
+  var btn = menu.querySelector("[data-dem-new-save]");
+  if(btn) btn.disabled = true;
+  API.post("/api/versions", {
+    reqId: d.reqId, name: name, status: "planned",
+    startDate: null, targetDate: (targetEl && targetEl.value) || null, description: null
+  }).then(function(v){
+    v = v || {};
+    versionNames[v.id] = v.name;
+    if(usable && !usable.some(function(x){ return x.id === v.id; })) usable.push(v);
+    UI.closeAllPops();
+    toast("已新建版本「" + v.name + "」，填写调期原因后写入目标版本", "fs");
+    demSetTargetVersion(d, v.id, onSaved, queue);
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    if(errEl){ errEl.hidden = false; errEl.textContent = ex.message || "新建版本失败"; }
+  });
+}
 function openDemandVersionMenu(anchor, d, onSaved, queue){
   if(!anchor || !d) return;
   if(!demInlineVersionEditable(d)){ denySchedule(); return; }
   var menu = document.createElement("div");
-  menu.className = "menu";
-  menu.style.minWidth = "220px";
+  menu.className = "menu dem-ver-menu";
+  menu.style.minWidth = "260px";
   menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
-  UI.openPop(menu, anchor, { align:"left", width:240, onClose:function(){ menu.remove(); } });
-  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
-    if(!document.body.contains(menu)) return;
-    var usable = (list || []).filter(function(v){
-      return (v.status !== "released" && v.status !== "closed" && v.status !== "canceled") || v.id === d.versionId;
-    });
-    usable.forEach(function(v){ versionNames[v.id] = v.name; });
-    menu.__versions = usable;
+  UI.openPop(menu, anchor, { align:"left", width:320, onClose:function(){ menu.remove(); } });
+  var usable = [], query = "";
+  function showList(focusSearch){
+    menu.innerHTML = demVersionMenuListHTML(d, usable, query);
+    if(focusSearch){
+      var searchEl = menu.querySelector("[data-dem-ver-search]");
+      if(searchEl) searchEl.focus();
+    }
+  }
+  function showLoadError(msg){
+    var canNew = canEditReq(d.reqId);
+    /* 加载失败不能只剩一行字：给重试与新建两个出口 */
     menu.innerHTML = '<div class="menu-title">目标版本</div>'
-      + '<button class="menu-item" type="button" data-dem-ver="">未指定' + (!d.versionId ? '<span class="k">当前</span>' : '') + '</button>'
-      + usable.map(function(v){
-        return '<button class="menu-item" type="button" data-dem-ver="' + esc(v.id) + '">' + esc(v.name) +
-          (v.id === d.versionId ? '<span class="k">当前</span>' : '') + '</button>';
-      }).join("")
-      + (usable.length ? "" : '<p class="foot-note" style="padding:8px 10px;margin:0">该项目还没有可选版本</p>')
-      + '<div class="menu-foot"><button class="btn sm" type="button" data-dem-ver-cancel>取消</button></div>';
-  }).catch(function(ex){
-    if(document.body.contains(menu)) menu.innerHTML = '<div class="menu-title">目标版本</div><p class="foot-note" style="padding:8px 10px;margin:0">' + esc(ex.message || "版本加载失败") + '</p>';
+      + '<p class="foot-note" style="padding:8px 10px;margin:0;color:var(--danger-fg)">' + esc(msg || "版本加载失败") + '</p>'
+      + '<div class="menu-foot">'
+        + '<button class="btn sm" type="button" data-dem-ver-retry>重试</button>'
+        + '<span style="flex:1 1 auto"></span>'
+        + (canNew ? '<button class="btn sm" type="button" data-dem-ver-new>' + icon("plus", 13) + '新建版本</button>' : '')
+        + '<button class="btn sm" type="button" data-dem-ver-cancel>取消</button>'
+      + '</div>';
+  }
+  function loadMenu(){
+    menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
+    API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+      if(!document.body.contains(menu)) return;
+      usable = (list || []).filter(function(v){
+        return (v.status !== "released" && v.status !== "closed" && v.status !== "canceled") || v.id === d.versionId;
+      });
+      usable.forEach(function(v){ versionNames[v.id] = v.name; });
+      menu.__versions = usable;
+      showList(false);
+    }).catch(function(ex){
+      if(document.body.contains(menu)) showLoadError(ex.message);
+    });
+  }
+  loadMenu();
+  menu.addEventListener("input", function(e){
+    if(!e.target.closest("[data-dem-ver-search]")) return;
+    query = e.target.value || "";
+    var list = menu.querySelector("[data-dem-ver-list]");
+    if(list) list.innerHTML = demVersionRowsHTML(d, usable, query);
   });
   menu.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-ver-cancel]")){ UI.closeAllPops(); return; }
+    if(e.target.closest("[data-dem-ver-retry]")){ loadMenu(); return; }
+    var detail = e.target.closest("[data-dem-ver-detail]");
+    if(detail){ openPlanVersionDetail(detail.getAttribute("data-dem-ver-detail"), d.reqId); return; }
+    if(e.target.closest("[data-dem-ver-new]")){
+      menu.innerHTML = demVersionMenuFormHTML(d);
+      var nameInput = menu.querySelector("#demNewVerName");
+      if(nameInput) nameInput.focus();
+      return;
+    }
+    if(e.target.closest("[data-dem-new-back]")){
+      showList(true);
+      return;
+    }
+    if(e.target.closest("[data-dem-new-save]")){ demCreateVersion(menu, d, usable, onSaved, queue); return; }
     var b = e.target.closest("[data-dem-ver]");
     if(!b) return;
     var vid = b.dataset.demVer || null;
     UI.closeAllPops();
     if(vid === (d.versionId || null)) return;
-    /* 换 / 清目标版本与调期同规则：原因必填并写入需求时间线 */
-    UI.showPrompt({
-      title:"调整目标版本",
-      desc:(vid ? "目标版本将改为「" + versionName(vid) + "」" : "将清除目标版本") +
-        "，关联任务的版本与日期保持不变。",
-      label:"调期原因（必填）",
-      required:true,
-      maxLength:500,
-      okText:"保存"
-    }).then(function(note){
-      if(note === null) return;
-      if(!note.trim()){ toast("请填写调期原因", "warn"); return; }
-      var save = function(){ return API.post("/api/demands/" + encodeURIComponent(d.id) + "/version", {
-        revision: d.revision, versionId: vid, note: note.trim()
-      }); };
-      (queue || function(work){ return work(); })(save).then(function(res){
-        toast(vid ? "目标版本已调整为「" + versionName(vid) + "」" : "已清除目标版本", "fs");
-        refreshDemandsInline();
-        if(onSaved) onSaved(res);
-      }).catch(function(ex){
-        toast(ex.message || "调整目标版本失败", "bad");
-        if(ex.code === 409) refreshDemandsInline();
-      });
-    });
+    demSetTargetVersion(d, vid, onSaved, queue);
+  });
+  menu.addEventListener("keydown", function(e){
+    if(e.key !== "Enter") return;
+    if(!e.target.closest("#demNewVerName, #demNewVerTarget")) return;
+    var saveBtn = menu.querySelector("[data-dem-new-save]");
+    if(!saveBtn || saveBtn.disabled) return;
+    e.preventDefault();
+    demCreateVersion(menu, d, usable, onSaved, queue);
   });
 }
 function demQuickUpdate(el, d, action, payload, okMsg, revert){
@@ -1931,17 +2102,50 @@ var DEM_SORTS = ["default","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
 var DEM_STATE_KEY = "ds.demandView.v1";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", pris:[], kinds:[], cats:[], reqs:[], boardReq:"", q:"", collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], reqs:[], boardReq:"", q:"", collapsed:{} };
+/* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
+var demStatusCounts = null;
 function normalizeDemPreset(value){
   return value === "rej" || value === "canceled" || value === "cancelled" ? "closed" : value;
 }
+function demStatusKeys(){
+  return COLS.map(function(c){ return c[0]; });
+}
+/* 多状态与页签互斥：页签是单状态视图，选中多状态后页签回到「全部需求」 */
+function demEffectiveStatuses(){
+  if(demSmart.preset !== "all") return [demSmart.preset];
+  return demSmart.statuses;
+}
+function normalizeDemStatuses(list){
+  var keys = demStatusKeys(), out = [];
+  (list || []).forEach(function(s){
+    s = normalizeDemPreset(String(s));
+    if(keys.indexOf(s) !== -1 && out.indexOf(s) === -1) out.push(s);
+  });
+  return out.length >= keys.length ? [] : out;
+}
+/* 面板里勾/取消状态：页签是单状态视图，一旦改成多选就回到「全部需求」 */
+function toggleDemStatusFilter(key){
+  if(demStatusKeys().indexOf(key) === -1) return;
+  var sel = demEffectiveStatuses().slice();
+  var i = sel.indexOf(key);
+  if(i === -1) sel.push(key); else sel.splice(i, 1);
+  var wasPreset = demSmart.preset;
+  if(wasPreset !== "all"){
+    demSmart.preset = "all";
+    if(demSmart.current === wasPreset) demSmart.current = "all";
+  }
+  demSmart.statuses = normalizeDemStatuses(sel);
+}
 var demSmartBar = null, demTabsBox = null, demSearchInput = null, demQTimer = null;
+var demFilterTimer = null, demFilterPopEl = null;
 
 function demBaseRows(){
   /* 列表模式的筛选已下推服务端：本地只渲染已加载页，避免分页后二次过滤导致条数对不上 */
   if(demandServerFiltered) return demands;
+  var statuses = demEffectiveStatuses();
   return demands.filter(function(d){
-    if(demSmart.preset !== "all" && d.status !== demSmart.preset) return false;
+    if(statuses.length && statuses.indexOf(d.status) === -1) return false;
     if(demSmart.pris.length && demSmart.pris.indexOf(d.priority || "P2") === -1) return false;
     if(demSmart.kinds.length && demSmart.kinds.indexOf(d.itemKind || "其他") === -1) return false;
     if(demSmart.cats.length && demSmart.cats.indexOf(d.categoryId || "") === -1) return false;
@@ -2034,7 +2238,7 @@ function demViewRows(){
   return demGroups().reduce(function(all, g){ return all.concat(g.rows); }, []);
 }
 function demFilterCount(){
-  return demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
+  return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
 }
 /* ---------- 看板紧凑搜索/筛选（聚焦项目搜该项目，「全部项目」搜整个空间；条件与列表共用） ---------- */
 function demBoardFilterCount(){
@@ -2166,6 +2370,55 @@ function syncDemControls(){
     if(bfc){ var bn = demBoardFilterCount(); bfc.hidden = bn === 0; bfc.textContent = bn; }
   }
   renderDemTabs();
+  renderDemActiveBar();
+}
+function clearDemSearchInputs(){
+  if(demSearchInput) demSearchInput.value = "";
+  if(demBoardInput) demBoardInput.value = "";
+}
+function demActiveChipHTML(dim, value, text, label){
+  return '<span class="chip chip-split dem-af-chip" aria-pressed="true">'
+    + '<button class="chip-main" type="button" data-dem-af-edit title="修改筛选">' + esc(text) + '</button>'
+    + '<button class="chip-x" type="button" data-dem-af-remove="' + dim + '"'
+    + (value ? ' data-dem-afv="' + esc(value) + '"' : "")
+    + ' title="移除该条件" aria-label="移除' + esc(label) + '">' + icon("close", 11) + '</button></span>';
+}
+/* 工具条常驻「已选条件」：关掉筛选面板后仍能看到并逐条移除 */
+function renderDemActiveBar(){
+  if(!demSmartBar) return;
+  var box = demSmartBar.querySelector("[data-dem-active-filters]");
+  if(!box) return;
+  var chips = [];
+  demSmart.statuses.forEach(function(s){ chips.push(demActiveChipHTML("statuses", s, "状态 " + statusName(s), "状态" + statusName(s))); });
+  demSmart.pris.forEach(function(p){ chips.push(demActiveChipHTML("pris", p, "优先级 " + priName(p), "优先级" + priName(p))); });
+  demSmart.kinds.forEach(function(k){ chips.push(demActiveChipHTML("kinds", k, "类型 " + k, "类型" + k)); });
+  demSmart.reqs.forEach(function(id){
+    var n = reqNameById(id) || id;
+    chips.push(demActiveChipHTML("reqs", id, "项目 " + n, "项目" + n));
+  });
+  demSmart.cats.forEach(function(id){
+    var n = catNameById(id) || "未命名分类";
+    chips.push(demActiveChipHTML("cats", id, "分类 " + n, "分类" + n));
+  });
+  if(demSmart.q) chips.push(demActiveChipHTML("q", "", "搜索 “" + demSmart.q + "”", "搜索条件"));
+  box.querySelector(".dem-af-chips").innerHTML = chips.join("");
+  box.hidden = !chips.length || demWork.active || listPrefs.viewMode("demand-pool") === "board";
+}
+function removeDemActiveCondition(dim, value){
+  if(dim === "q"){
+    demSmart.q = "";
+    clearDemSearchInputs();
+  }else{
+    var arr = demSmart[dim];
+    if(!arr) return;
+    var i = arr.indexOf(value);
+    if(i === -1) return;
+    arr.splice(i, 1);
+    if(dim === "statuses") demSmart.statuses = normalizeDemStatuses(demSmart.statuses);
+    /* 分类依赖单个项目：移除项目后不再唯一就一并清掉 */
+    if(dim === "reqs" && demSmart.cats.length && demSmart.reqs.length !== 1) demSmart.cats = [];
+  }
+  demStateChanged();
 }
 function saveDemState(){
   var ws = rt.currentWs && rt.currentWs.id;
@@ -2176,6 +2429,7 @@ function saveDemState(){
       view: {
         current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort,
         /* 关键词属于临时查询上下文，不跨会话恢复 */
+        statuses: demSmart.statuses.slice(),
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
         cats: demSmart.cats.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
         gantt: { scale: demGantt.scale, rangeMode: demGantt.rangeMode, zoomDayW: demGantt.zoomDayW }
@@ -2211,6 +2465,7 @@ function restoreDemState(){
   demSmart.group = DEM_GROUPS.indexOf(v.group) !== -1 ? v.group : "none";
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(v.subgroup) !== -1 && v.subgroup !== demSmart.group) ? v.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(v.sort) !== -1 ? v.sort : "default";
+  demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(v.statuses)) : [];
   demSmart.pris = demStrArr(v.pris);
   demSmart.kinds = demStrArr(v.kinds);
   demSmart.cats = demStrArr(v.cats);
@@ -2227,6 +2482,8 @@ function restoreDemState(){
   resetGanttTransient();
 }
 function demStateChanged(){
+  /* 筛选面板内的防抖请求尚未发出时，这里立即重载并取消它，避免重复请求 */
+  if(demFilterTimer){ clearTimeout(demFilterTimer); demFilterTimer = null; }
   syncDemControls();
   /* 三种模式的搜索/筛选/排序都下推服务端：看板也要重新取每一列的首屏与匹配数 */
   loadDemands();
@@ -2242,6 +2499,7 @@ function activateDemPreset(id){
   demSmart.group = "none";
   demSmart.subgroup = "none";
   demSmart.sort = "default";
+  demSmart.statuses = [];
   demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = []; demSmart.q = "";
   demSmart.collapsed = {};
   demStateChanged();
@@ -2258,6 +2516,7 @@ function applyDemView(v){
   demSmart.group = DEM_GROUPS.indexOf(p.group) !== -1 ? p.group : "none";
   demSmart.subgroup = (demSmart.group !== "none" && DEM_GROUPS.indexOf(p.subgroup) !== -1 && p.subgroup !== demSmart.group) ? p.subgroup : "none";
   demSmart.sort = DEM_SORTS.indexOf(p.sort) !== -1 ? p.sort : "default";
+  demSmart.statuses = demSmart.preset === "all" ? normalizeDemStatuses(demStrArr(p.statuses)) : [];
   demSmart.pris = demStrArr(p.pris);
   demSmart.kinds = demStrArr(p.kinds);
   demSmart.cats = pruneUnknownCats(demStrArr(p.cats));
@@ -2294,7 +2553,7 @@ function saveDemView(){
     var params = JSON.stringify({
       scope:"demand",
       preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort,
-      q:demSmart.q, pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
+      q:demSmart.q, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
       cats:demSmart.cats.slice(), reqs:demSmart.reqs.slice()
     });
     API.post("/api/views", { name:name, params:params }).then(function(saved){
@@ -2317,7 +2576,7 @@ function deleteDemView(id){
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
   });
 }
-function demFilterMenuHTML(boardOnly){
+function demFilterCounts(boardOnly){
   var counts = { pris:{}, kinds:{}, reqs:{}, cats:{} };
   var facets = boardOnly && demandBoard && demandBoard.facets;
   if(facets){
@@ -2326,7 +2585,8 @@ function demFilterMenuHTML(boardOnly){
     counts.kinds = facets.kinds || {};
     counts.cats = facets.cats || {};
   }else{
-    var base = demands.filter(function(d){ return boardOnly || demSmart.preset === "all" || d.status === demSmart.preset; });
+    var effStatuses = demEffectiveStatuses();
+    var base = demands.filter(function(d){ return boardOnly || !effStatuses.length || effStatuses.indexOf(d.status) !== -1; });
     base.forEach(function(d){
       var p = d.priority || "P2", k = d.itemKind || "其他", r = d.reqId || "__none", c = d.categoryId || "";
       counts.pris[p] = (counts.pris[p] || 0) + 1;
@@ -2335,11 +2595,80 @@ function demFilterMenuHTML(boardOnly){
       counts.cats[c] = (counts.cats[c] || 0) + 1;
     });
   }
-  function section(title, inner){
-    if(!inner) return "";
-    return '<div class="menu-field"><div class="group-label" style="margin-bottom:6px">' + title + '</div>' +
-      '<div class="row row-gap" style="flex-wrap:wrap;gap:6px">' + inner + '</div></div>';
+  return counts;
+}
+function demFilterResultTotal(boardOnly){
+  if(boardOnly) return demandBoard && demandBoard.counts ? Number(demandBoard.counts.all || 0) : 0;
+  return demandServerFiltered ? Number(demandTotal || 0) : 0;
+}
+function demFilterChipSection(title, inner){
+  if(!inner) return "";
+  return '<div class="menu-field"><div class="group-label" style="margin-bottom:6px">' + title + '</div>' +
+    '<div class="row row-gap" style="flex-wrap:wrap;gap:6px">' + inner + '</div></div>';
+}
+/* 项目内嵌在筛选面板里，按项目集分组；勾选即生效，不再打开二级范围弹层 */
+function demFilterProjListHTML(counts, ui){
+  var q = String(ui.projQ || "").trim().toLowerCase();
+  var groups = projectGroups(rt.reqList || []);
+  var html = "", shown = 0;
+  groups.forEach(function(g){
+    var setName = g.set ? g.set.name : "未分组";
+    var setHit = !!q && String(setName).toLowerCase().indexOf(q) !== -1;
+    var rows = g.rows.filter(function(p){
+      return !q || setHit || String(p.name || "").toLowerCase().indexOf(q) !== -1;
+    });
+    if(!rows.length) return;
+    shown += rows.length;
+    var key = g.set ? g.set.id : "__loose";
+    var open = !!q || !ui.folded[key];
+    var color = g.set && /^#[0-9a-f]{6}$/i.test(String(g.set.color || "")) ? g.set.color : "#98a2b3";
+    html += '<div class="demf-set">'
+      + '<div class="demf-set-head">'
+      + '<button class="demf-fold' + (open ? " open" : "") + '" type="button" data-demf-fold="' + esc(key) + '" aria-expanded="' + open + '" aria-label="' + (open ? "折叠" : "展开") + esc(setName) + '">' + icon("down", 12) + '</button>'
+      + (g.set ? '<i class="demf-dot" style="background:' + esc(color) + '"></i>' : "")
+      + '<span class="demf-set-name">' + esc(setName) + '</span>'
+      + '<span class="demf-set-count">' + g.rows.length + ' 个项目</span>'
+      + '</div>';
+    if(open){
+      html += '<div class="demf-set-body">' + rows.map(function(p){
+        var on = demSmart.reqs.indexOf(p.id) !== -1;
+        var n = Number(counts.reqs[p.id] || 0);
+        return '<label class="demf-opt' + (on ? " on" : "") + '">'
+          + '<input type="checkbox" data-demf-proj="' + esc(p.id) + '"' + (on ? " checked" : "") + '>'
+          + '<span class="demf-opt-name">' + esc(p.name) + '</span>'
+          + (n ? '<span class="n">' + n + '</span>' : "")
+          + '</label>';
+      }).join("") + '</div>';
+    }
+    html += '</div>';
+  });
+  return shown ? html : '<div class="demf-empty">没有匹配的项目</div>';
+}
+function demFilterCatNoteHTML(ui){
+  return ui.catNote ? '<p class="demf-note" data-demf-cat-note>' + esc(ui.catNote) + '</p>' : "";
+}
+function demFilterCatHTML(counts, ui, catScopeReq){
+  /* 分类只在单项目范围内有意义：跨项目会把不同项目的同名分类混在一起筛 */
+  if(!catScopeReq){
+    var hint = demSmart.reqs.length > 1
+      ? "分类属于单个项目，先在「项目」中只选一个项目，再按分类筛选。"
+      : "选择单个项目后，可按该项目的分类筛选。";
+    return demFilterChipSection("分类", '<p class="demf-hint">' + esc(hint) + '</p>' + demFilterCatNoteHTML(ui));
   }
+  var catOptions = (rt.categoriesCache || []).filter(function(c){ return c.projectId === catScopeReq; });
+  /* 空分类只用于分组呈现，不放进筛选项：服务端筛选按分类ID传参，空值无法与"未传"区分 */
+  var inner = catOptions.filter(function(o){ return o.id !== ""; }).map(function(o){
+    var on = demSmart.cats.indexOf(o.id) !== -1;
+    if(!(counts.cats[o.id] > 0) && !on) return "";
+    return '<button class="chip" type="button" data-dem-f="cats" data-dem-fv="' + esc(o.id) + '" aria-pressed="' + on + '">' +
+      esc(o.name) + ' <span class="n">' + (counts.cats[o.id] || 0) + '</span></button>';
+  }).join("");
+  if(!inner) return demFilterChipSection("分类", '<p class="demf-hint">当前条件下没有可用的分类。</p>' + demFilterCatNoteHTML(ui));
+  return demFilterChipSection("分类", inner + demFilterCatNoteHTML(ui));
+}
+function demFilterMenuHTML(boardOnly, ui){
+  ui = ui || { projQ:"", folded:{}, catNote:"" };
+  var counts = demFilterCounts(boardOnly);
   var priInner = Object.keys(PRI_ORDER).map(function(p){
     var on = demSmart.pris.indexOf(p) !== -1;
     if(!(counts.pris[p] > 0) && !on) return "";
@@ -2354,99 +2683,178 @@ function demFilterMenuHTML(boardOnly){
     return '<button class="chip" type="button" data-dem-f="kinds" data-dem-fv="' + esc(k) + '" aria-pressed="' + on + '">' +
       esc(k) + ' <span class="n">' + (counts.kinds[k] || 0) + '</span></button>';
   }).join("");
-  /* 分类只在单项目范围内有意义：看板取当前项目；列表要求恰好选中一个项目。
-     跨项目不再下发分类 chip，避免把不同项目的同名分类混在一起筛。 */
   var catScopeReq = boardOnly
     ? (rt.demandReqId || "")
     : (demSmart.reqs.length === 1 ? demSmart.reqs[0] : "");
-  var catOptions = catScopeReq
-    ? (rt.categoriesCache || []).filter(function(c){ return c.projectId === catScopeReq; })
-    : [];
-  /* 空分类只用于分组呈现，不放进筛选项：服务端筛选按分类ID传参，空值无法与"未传"区分 */
-  var catInner = catOptions.filter(function(o){ return o.id !== ""; }).map(function(o){
-    var on = demSmart.cats.indexOf(o.id) !== -1;
-    if(!(counts.cats[o.id] > 0) && !on) return "";
-    return '<button class="chip" type="button" data-dem-f="cats" data-dem-fv="' + esc(o.id) + '" aria-pressed="' + on + '">' +
-      esc(o.name) + ' <span class="n">' + (counts.cats[o.id] || 0) + '</span></button>';
-  }).join("");
-  /* 项目段改为统一范围入口；已选项目仍以 chips 展示，计数与清空保留。
-     demSmart.reqs 始终存展开后的项目 ID，保存视图继续兼容旧 reqs 数组。 */
-  var reqInner = '<button class="chip ghost" type="button" data-dem-scope="multi" aria-haspopup="dialog">' +
-    icon("layers", 12) + ' ' + esc(multiLabel({ projects:demSmart.reqs }, rt.reqList)) +
-    ' <span class="n">' + demSmart.reqs.length + '</span></button>';
-  reqInner += demSmart.reqs.map(function(id){
-    var r = rt.reqList.filter(function(p){ return p.id === id; })[0];
-    return '<span class="chip' + (r ? "" : " is-disabled") + '" title="已选项目">' +
-      esc(r ? r.name : id) + ' <span class="n">' + (counts.reqs[id] || 0) + '</span></span>';
-  }).join("");
-  if(demSmart.reqs.length) reqInner += '<button class="chip ghost" type="button" data-dem-reqs-clear>清空项目</button>';
-  var html = '<div class="menu-title">筛选需求</div>' +
-    section("优先级", priInner) + section("类型", kindInner) + section("分类", catInner)
-    + (boardOnly ? "" : section("项目", reqInner));
-  if(!priInner && !kindInner && !catInner && (boardOnly || !reqInner)){
+  /* 状态多选只在列表/甘特出现：看板每一列就是一个状态，再筛状态没有意义 */
+  var statusInner = "";
+  if(!boardOnly){
+    var selected = demEffectiveStatuses();
+    statusInner = COLS.map(function(c){
+      var on = selected.indexOf(c[0]) !== -1;
+      var n = demStatusCounts ? Number(demStatusCounts[c[0]] || 0) : null;
+      if(n === 0 && !on) return "";
+      return '<button class="chip" type="button" data-dem-status="' + esc(c[0]) + '" aria-pressed="' + on + '">'
+        + esc(c[1]) + (n === null ? "" : ' <span class="n">' + n + '</span>') + '</button>';
+    }).join("");
+  }
+  var html = '<div class="menu-title">筛选需求</div>'
+    + demFilterChipSection("状态", statusInner)
+    + demFilterChipSection("优先级", priInner)
+    + demFilterChipSection("类型", kindInner);
+  if(!boardOnly){
+    html += '<div class="menu-field demf-proj-field">'
+      + '<div class="demf-field-head"><span class="group-label">项目</span>'
+      + (demSmart.reqs.length ? '<button class="link-btn demf-clear" type="button" data-demf-proj-clear>清空</button>' : "")
+      + '</div>'
+      + '<label class="demf-search">' + icon("search", 13)
+      + '<input class="input" type="search" data-demf-q value="' + esc(ui.projQ || "") + '" placeholder="搜索项目或项目集" autocomplete="off" aria-label="搜索项目"></label>'
+      + '<div class="demf-list" data-demf-proj-list>' + demFilterProjListHTML(counts, ui) + '</div>'
+      + '</div>';
+  }
+  html += demFilterCatHTML(counts, ui, catScopeReq);
+  if(!priInner && !kindInner && (boardOnly || !(rt.reqList || []).length)){
     html += '<div class="menu-field"><p class="foot-note" style="margin:0">当前条件下没有可筛选的选项。</p></div>';
   }
-  html += '<div class="menu-foot"><button class="btn sm" type="button" data-dem-f-reset>清空筛选</button></div>';
+  html += '<div class="menu-foot demf-foot"><span class="demf-foot-total" data-demf-total>当前结果 ' + demFilterResultTotal(boardOnly) + ' 条</span>'
+    + '<button class="btn sm" type="button" data-dem-f-reset>清空筛选</button></div>';
   return html;
 }
-function openDemandMultiScope(anchor){
-  if(!anchor) return;
-  var prevCatScope = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
-  openProjectScope(anchor, {
-    mode:"multi",
-    title:"项目范围",
-    value:{ projects:demSmart.reqs.slice() },
-    projects:rt.reqList || [],
-    onChange:function(next){
-      /* 项目集在交接层展开；移动端由选择器仅在「完成」时回调。 */
-      var reqs = expandedProjects(next, rt.reqList || []);
-      var nextCatScope = reqs.length === 1 ? reqs[0] : "";
-      demSmart.reqs = reqs;
-      if(nextCatScope !== prevCatScope) demSmart.cats = [];
-      prevCatScope = nextCatScope;
-      demStateChanged();
-    }
-  });
+/* 筛选条件即时生效：面板不关，列表稍作防抖再拉取，连续勾选只发一次请求 */
+function scheduleDemFilterApply(){
+  syncDemControls();
+  if(demFilterTimer) clearTimeout(demFilterTimer);
+  demFilterTimer = setTimeout(function(){
+    demFilterTimer = null;
+    loadDemands({ silent:true });
+    saveDemState();
+  }, 180);
 }
 function openDemFilterPop(anchor, boardOnly){
+  var ui = { projQ:"", folded:{}, catNote:"" };
+  var catNoteTimer = null;
   var el = document.createElement("div");
-  el.className = "menu popover filter-dd";
-  el.innerHTML = demFilterMenuHTML(boardOnly);
+  el.className = "menu popover filter-dd dem-filter-pop";
+  el.dataset.boardOnly = boardOnly ? "1" : "0";
+  function armCatNote(){
+    if(catNoteTimer) clearTimeout(catNoteTimer);
+    catNoteTimer = setTimeout(function(){
+      catNoteTimer = null;
+      ui.catNote = "";
+      var note = el.querySelector("[data-demf-cat-note]");
+      if(note) note.remove();
+    }, 3200);
+  }
+  function focusBy(attr, value){
+    var nodes = el.querySelectorAll("[" + attr + "]");
+    for(var i = 0; i < nodes.length; i++){
+      if(nodes[i].getAttribute(attr) === value){
+        try{ nodes[i].focus({ preventScroll:true }); }catch(e){ nodes[i].focus(); }
+        return;
+      }
+    }
+  }
+  function paintAll(focusAttr, focusValue){
+    var top = el.scrollTop;
+    var list = el.querySelector("[data-demf-proj-list]");
+    var listTop = list ? list.scrollTop : 0;
+    el.innerHTML = demFilterMenuHTML(boardOnly, ui);
+    el.scrollTop = top;
+    var next = el.querySelector("[data-demf-proj-list]");
+    if(next) next.scrollTop = listTop;
+    if(focusAttr) focusBy(focusAttr, focusValue);
+  }
+  function paintProjList(foldKey){
+    var box = el.querySelector("[data-demf-proj-list]");
+    if(!box) return;
+    var top = box.scrollTop;
+    box.innerHTML = demFilterProjListHTML(demFilterCounts(boardOnly), ui);
+    box.scrollTop = top;
+    if(foldKey) focusBy("data-demf-fold", foldKey);
+  }
+  function clearCategoryIfScopeChanged(prevScope){
+    var nextScope = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
+    if(nextScope === prevScope || !demSmart.cats.length) return;
+    demSmart.cats = [];
+    ui.catNote = "项目范围变化，已清空分类筛选（分类依赖单个项目）";
+    armCatNote();
+  }
   el.addEventListener("click", function(e){
-    if(e.target.closest("[data-dem-scope]")){
-      /* 关闭筛选 popover 会移除入口，改用稳定的工具条按钮作为范围面板锚点。 */
-      var scopeAnchor = demSmartBar && demSmartBar.querySelector("[data-dem-filter]");
-      UI.closeAllPops();
-      openDemandMultiScope(scopeAnchor);
+    var fold = e.target.closest("[data-demf-fold]");
+    if(fold){
+      var key = fold.dataset.demfFold;
+      ui.folded[key] = !ui.folded[key];
+      paintProjList(key);
       return;
     }
-    if(e.target.closest("[data-dem-reqs-clear]")){
+    if(e.target.closest("[data-demf-proj-clear]")){
+      var prev = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
       demSmart.reqs = [];
-      demSmart.cats = [];
-      el.innerHTML = demFilterMenuHTML(boardOnly);
-      demStateChanged();
+      clearCategoryIfScopeChanged(prev);
+      paintAll();
+      scheduleDemFilterApply();
       return;
     }
     if(e.target.closest("[data-dem-f-reset]")){
-      demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
-      el.innerHTML = demFilterMenuHTML(boardOnly);
-      demStateChanged();
+      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
+      demSmart.q = "";
+      clearDemSearchInputs();
+      ui.catNote = "";
+      paintAll();
+      scheduleDemFilterApply();
+      return;
+    }
+    var st = e.target.closest("[data-dem-status]");
+    if(st){
+      toggleDemStatusFilter(st.dataset.demStatus);
+      paintAll();
+      scheduleDemFilterApply();
       return;
     }
     var b = e.target.closest("[data-dem-f]");
     if(!b) return;
-    var prevCatScope = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
-    var arr = demSmart[b.dataset.demF], i = arr.indexOf(b.dataset.demFv);
+    var arr = demSmart[b.dataset.demF];
+    if(!arr) return;
+    var i = arr.indexOf(b.dataset.demFv);
     if(i === -1) arr.push(b.dataset.demFv); else arr.splice(i, 1);
-    /* 分类候选只属于一个项目：项目范围一变就清空已选分类，避免筛出空结果 */
-    if(b.dataset.demF === "reqs"){
-      var nextCatScope = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
-      if(nextCatScope !== prevCatScope) demSmart.cats = [];
-    }
-    el.innerHTML = demFilterMenuHTML(boardOnly);
-    demStateChanged();
+    b.setAttribute("aria-pressed", i === -1 ? "true" : "false");
+    scheduleDemFilterApply();
   });
-  UI.openPop(el, anchor, {align:"left", width:320, onClose:function(){ el.remove(); }});
+  el.addEventListener("change", function(e){
+    var cb = e.target.closest("[data-demf-proj]");
+    if(!cb) return;
+    var pid = cb.dataset.demfProj;
+    var prev = demSmart.reqs.length === 1 ? demSmart.reqs[0] : "";
+    var i = demSmart.reqs.indexOf(pid);
+    if(cb.checked){ if(i === -1) demSmart.reqs.push(pid); }
+    else if(i !== -1) demSmart.reqs.splice(i, 1);
+    clearCategoryIfScopeChanged(prev);
+    paintAll("data-demf-proj", pid);
+    scheduleDemFilterApply();
+  });
+  el.addEventListener("input", function(e){
+    if(!e.target.matches("[data-demf-q]")) return;
+    ui.projQ = e.target.value;
+    if(e.isComposing) return;
+    paintProjList();
+  });
+  el.addEventListener("compositionend", function(e){
+    if(!e.target.matches("[data-demf-q]")) return;
+    ui.projQ = e.target.value;
+    paintProjList();
+  });
+  el.innerHTML = demFilterMenuHTML(boardOnly, ui);
+  demFilterPopEl = el;
+  UI.openPop(el, anchor, { align:"left", width:380, sheet:true, onClose:function(){
+    if(catNoteTimer) clearTimeout(catNoteTimer);
+    if(demFilterPopEl === el) demFilterPopEl = null;
+    el.remove();
+  }});
+}
+function syncOpenDemFilterFoot(){
+  if(!demFilterPopEl || !demFilterPopEl.__popOpen) return;
+  var total = demFilterPopEl.querySelector("[data-demf-total]");
+  if(total) total.textContent = "当前结果 " + demFilterResultTotal(demFilterPopEl.dataset.boardOnly === "1") + " 条";
 }
 function demCsvCell(value){
   var s = value === null || value === undefined ? "" : String(value);
@@ -2493,7 +2901,7 @@ function initDemSmartBar(){
     '<div class="smart-view-tools">' +
       '<span class="sv-seg-label">筛选</span>' +
       '<input class="input dem-search" type="search" data-dem-q placeholder="搜索全部需求…" title="在当前空间需求池中搜索需求 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前空间全部需求" />' +
-      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（优先级 / 类型 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 优先级 / 类型 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
       '<span class="sv-seg-label sv-seg-end">显示</span>' +
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-dem-group aria-label="分组方式">' +
         '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
@@ -2505,6 +2913,11 @@ function initDemSmartBar(){
         '<option value="default">默认排序</option><option value="priority">按优先级</option>' +
         '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select></label>' +
       '<span class="smart-view-spacer"></span>' +
+    '</div>' +
+    '<div class="dem-active-filters" data-dem-active-filters hidden>' +
+      '<span class="dem-af-label">已选</span>' +
+      '<div class="dem-af-chips"></div>' +
+      '<button class="link-btn dem-af-clear" type="button" data-dem-af-clear>清空筛选</button>' +
     '</div>';
   page.insertBefore(demSmartBar, demandBody);
   if(demandGanttBar) page.insertBefore(demandGanttBar, demandBody);
@@ -2587,6 +3000,20 @@ function initDemSmartBar(){
   demTabsBox = demSmartBar.querySelector(".smart-view-tabs");
   demSearchInput = demSmartBar.querySelector("[data-dem-q]");
   demSmartBar.addEventListener("click", function(e){
+    var afx = e.target.closest("[data-dem-af-remove]");
+    if(afx){ removeDemActiveCondition(afx.dataset.demAfRemove, afx.dataset.demAfv || ""); return; }
+    if(e.target.closest("[data-dem-af-clear]")){
+      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
+      demSmart.q = "";
+      clearDemSearchInputs();
+      demStateChanged();
+      return;
+    }
+    if(e.target.closest("[data-dem-af-edit]")){
+      var editAnchor = demSmartBar.querySelector("[data-dem-filter]");
+      if(editAnchor) openDemFilterPop(editAnchor);
+      return;
+    }
     var del = e.target.closest("[data-dem-view-del]");
     if(del){ deleteDemView(del.dataset.demViewDel); return; }
     var preset = e.target.closest("[data-dem-preset]");
@@ -3186,7 +3613,7 @@ function demandFormAttFiles(){
 function demandFormSnapshot(){
   return JSON.stringify([dReq.value, dTitle.value, demandGetDescContent(), dAccept.value, dSource.value, dProposed.value, dKind.value,
     dCategory.value, dExpect.value, formPri, dWsjfB.value, dWsjfU.value, dWsjfR.value, dWsjfE.value,
-    dReviewer ? dReviewer.value : "", demandWatchPick.map(function(w){ return w.userId; }),
+    dReviewer ? demReviewerSel.id : "", demandWatchPick.map(function(w){ return w.userId; }),
     demandFormAttFiles().map(function(f){ return f.name + ":" + f.size; })]);
 }
 function demandFormDirty(){
@@ -3211,53 +3638,137 @@ function renderDemandWatchChips(){
 function syncDemandWatchPicker(){
   var box = demandWatchBox();
   if(!box) return;
-  var sel = box.querySelector("[data-dem-form-watch-select]");
   var add = box.querySelector("[data-dem-form-watch-add]");
-  if(!sel) return;
+  if(!add) return;
   var projectId = dReq.value;
-  if(add) add.disabled = true;
-  if(!projectId || !rt.currentWs){ sel.innerHTML = '<option value="">先选项目</option>'; return; }
-  sel.innerHTML = '<option value="">加载成员…</option>';
-  var picked = {};
+  add.disabled = !projectId;
+  add.title = projectId ? "从项目成员中选择提醒人" : "先选择所属项目";
+}
+/* 提醒人也走统一人员浮层：候选仍是项目花名册排除自己和已在名单的人，选中后追加为 chip */
+function openDemandWatchPicker(anchor){
+  var projectId = dReq.value;
+  if(!projectId){ toast("先选择所属项目", "warn"); return; }
+  var picked = Object.create(null);
   demandWatchPick.forEach(function(w){ picked[w.userId] = 1; });
-  loadProjectMembers(rt.currentWs.id, projectId).then(function(roster){
-    if(!box.isConnected || dReq.value !== projectId || editingDemandId) return;
-    var me = rt.currentUser && rt.currentUser.id;
-    var opts = ((roster && roster.members) || []).filter(function(m){
-      return m && m.userId && m.userId !== me && !picked[m.userId];
+  var picker = null;
+  function load(){
+    if(!picker || !UI.popOpen(picker.el)) return;
+    picker.refresh({ loading:true, error:"" });
+    loadProjectMembers(rt.currentWs.id, projectId).then(function(roster){
+      if(!UI.popOpen(picker.el) || dReq.value !== projectId) return;
+      var me = rt.currentUser && rt.currentUser.id;
+      var opts = ((roster && roster.members) || []).filter(function(m){
+        return m && m.userId && m.userId !== me && !picked[m.userId];
+      }).map(memberToOption).filter(function(o){ return !!o.id; });
+      picker.refresh({ options:opts, loading:false, error:"", emptyText:"没有可添加的成员（可能已在名单里，或只剩你自己）" });
+    }).catch(function(ex){
+      if(UI.popOpen(picker.el)) picker.refresh({ loading:false, options:[], error:(ex && ex.message) || "网络异常" });
     });
-    sel.innerHTML = opts.length
-      ? '<option value="">选择成员…</option>' + opts.map(function(m){
-          return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.username || m.userId) + '</option>';
-        }).join("")
-      : '<option value="">没有可添加的成员</option>';
-    if(add) add.disabled = false;
-  }).catch(function(){
-    if(sel.isConnected) sel.innerHTML = '<option value="">成员加载失败</option>';
+  }
+  picker = openPeoplePicker({
+    anchor:anchor, title:"添加提醒人", options:[], loading:true, allowClear:false,
+    foot:"提醒人只接收这条需求的站内与邮件通知；提交人默认接收，无需重复添加。",
+    onRetry:load,
+    onPick:function(o){
+      if(!o) return;
+      demandWatchPick.push({ userId:o.id, name:o.name });
+      renderDemandWatchChips();
+      syncDemandWatchPicker();
+    }
   });
+  load();
 }
 function resetDemandWatchPick(){ demandWatchPick = []; renderDemandWatchChips(); }
-/* 评审人候选：项目花名册里可写的人；查看者与只读成员不能通过/拒绝需求，不列入 */
-function syncDemandReviewerSelect(selectedId){
-  if(!dReviewer) return;
-  var projectId = dReq.value;
-  var keep = selectedId !== undefined ? selectedId : dReviewer.value;
-  if(!projectId || !rt.currentWs){ dReviewer.innerHTML = '<option value="">先选项目</option>'; return; }
-  dReviewer.innerHTML = '<option value="">加载成员…</option>';
-  loadProjectMembers(rt.currentWs.id, projectId).then(function(roster){
-    if(!dReviewer.isConnected || dReq.value !== projectId) return;
+/* 评审人候选：项目花名册里可写的人；查看者与只读成员不能通过/拒绝需求，不列入。
+   表单用统一人员浮层展示公司 / 部门 / 岗位，候选口径与服务端保持一致。 */
+var demReviewerSel = { id:"", name:"" };
+var demReviewerCtx = { reqId:"", options:[], loading:false, error:"" };
+var demReviewerSeq = 0;
+function demandReviewerOptions(projectId){
+  return loadProjectMembers(rt.currentWs.id, projectId).then(function(roster){
     var me = rt.currentUser && rt.currentUser.id;
-    var opts = ((roster && roster.members) || []).filter(function(m){
+    return ((roster && roster.members) || []).filter(function(m){
       return m && m.userId && m.userId !== me && m.access !== "read";
-    });
-    dReviewer.innerHTML = '<option value="">未指派 · 项目可写成员都可以认领</option>' + opts.map(function(m){
-      return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.username || m.userId) + '</option>';
-    }).join("");
-    if(keep && opts.some(function(m){ return m.userId === keep; })) dReviewer.value = keep;
-    else dReviewer.value = "";
-  }).catch(function(){
-    if(dReviewer.isConnected) dReviewer.innerHTML = '<option value="">成员加载失败</option>';
+    }).map(memberToOption).filter(function(o){ return !!o.id; });
   });
+}
+function demReviewerOption(id, name){
+  if(!id) return null;
+  var hit = demReviewerCtx.options.filter(function(o){ return o.id === id; })[0];
+  return hit || { id:id, name:name || id, subText:"当前评审人 · 已不在候选范围" };
+}
+function renderDemandReviewerField(){
+  if(!dReviewer) return;
+  var opt = demReviewerOption(demReviewerSel.id, demReviewerSel.name);
+  var projectId = dReq.value;
+  var emptySub = !projectId ? "先选择所属项目"
+    : demReviewerCtx.loading ? "正在加载项目成员…"
+    : demReviewerCtx.error ? "成员加载失败，点击重试"
+    : "项目可写成员都可以认领";
+  dReviewer.innerHTML = peopleFieldHTML(opt, "未指派", emptySub);
+  dReviewer.classList.toggle("is-empty", !opt);
+  dReviewer.setAttribute("aria-label", opt ? ("评审人：" + opt.name + "，点击修改") : ("评审人：未指派，" + emptySub));
+}
+function syncDemandReviewerSelect(selectedId, selectedName){
+  if(!dReviewer) return;
+  demReviewerSel = { id:selectedId || "", name:selectedName || "" };
+  var projectId = dReq.value, seq = ++demReviewerSeq;
+  demReviewerCtx = { reqId:projectId, options:[], loading:!!projectId, error:"" };
+  if(!projectId || !rt.currentWs){ demReviewerCtx.loading = false; renderDemandReviewerField(); return; }
+  renderDemandReviewerField();
+  demandReviewerOptions(projectId).then(function(opts){
+    if(seq !== demReviewerSeq || dReq.value !== projectId || !dReviewer.isConnected) return;
+    demReviewerCtx.options = opts;
+    demReviewerCtx.loading = false;
+    renderDemandReviewerField();
+  }).catch(function(ex){
+    if(seq !== demReviewerSeq || !dReviewer.isConnected) return;
+    demReviewerCtx.loading = false;
+    demReviewerCtx.error = (ex && ex.message) || "网络异常";
+    renderDemandReviewerField();
+  });
+}
+function openDemandFormReviewerPicker(anchor){
+  if(!anchor || dReviewer.disabled) return;
+  var projectId = dReq.value;
+  if(!projectId){ toast("先选择所属项目", "warn"); return; }
+  var sameProject = demReviewerCtx.reqId === projectId;
+  var retain = demReviewerSel.id && !demReviewerCtx.options.some(function(o){ return o.id === demReviewerSel.id; })
+    ? { id:demReviewerSel.id, name:demReviewerSel.name || demReviewerSel.id } : null;
+  var picker = null;
+  function load(){
+    if(!picker || !UI.popOpen(picker.el)) return;
+    picker.refresh({ loading:true, error:"" });
+    demandReviewerOptions(projectId).then(function(opts){
+      if(!UI.popOpen(picker.el) || dReq.value !== projectId) return;
+      demReviewerCtx = { reqId:projectId, options:opts, loading:false, error:"" };
+      var unavailable = demReviewerSel.id && !opts.some(function(o){ return o.id === demReviewerSel.id; })
+        ? { id:demReviewerSel.id, name:demReviewerSel.name || demReviewerSel.id } : null;
+      picker.refresh({ options:opts, loading:false, error:"", currentId:demReviewerSel.id, currentName:demReviewerSel.name, unavailable:unavailable });
+      renderDemandReviewerField();
+    }).catch(function(ex){
+      if(!UI.popOpen(picker.el)) return;
+      demReviewerCtx = { reqId:projectId, options:[], loading:false, error:(ex && ex.message) || "网络异常" };
+      picker.refresh({ options:[], loading:false, error:demReviewerCtx.error, currentId:demReviewerSel.id, currentName:demReviewerSel.name, unavailable:retain });
+      renderDemandReviewerField();
+    });
+  }
+  picker = openPeoplePicker({
+    anchor:anchor, title:"评审人",
+    options:sameProject ? demReviewerCtx.options : [],
+    loading:!sameProject || demReviewerCtx.loading,
+    error:sameProject ? demReviewerCtx.error : "",
+    currentId:demReviewerSel.id, currentName:demReviewerSel.name,
+    unavailable:retain,
+    allowClear:true, clearLabel:"未指派 · 项目可写成员都可以认领",
+    foot:"评审人只决定待办归属：指派后进入对方「待我评审」；未指派时项目可写成员可以认领。公司 / 部门 / 岗位仅展示，不改变候选范围。",
+    onRetry:load,
+    onPick:function(o){
+      demReviewerSel = { id:o ? o.id : "", name:o ? o.name : "" };
+      renderDemandReviewerField();
+    }
+  });
+  if(!sameProject || demReviewerCtx.loading) load();
 }
 function closeDemandDialog(){
   demandFormSeq++;
@@ -3361,7 +3872,7 @@ function openDemandDialog(d){
   if(!d) syncDemandWatchPicker();
   /* 评审人：新建与待评审编辑可指派；已进入流转后由流转动作决定，表单不再改 */
   if(dReviewer) dReviewer.disabled = !!d && d.status !== "review";
-  syncDemandReviewerSelect(d ? (d.reviewerUserId || "") : "");
+  syncDemandReviewerSelect(d ? (d.reviewerUserId || "") : "", d ? demReviewerName(d) : "");
   dExpect.value = d ? (d.expectDate || "") : "";
   formPri = d ? (d.priority || "P2") : "P2";
   dWsjfB.value = d && d.wsjfBusiness != null ? d.wsjfBusiness : "";
@@ -3445,7 +3956,7 @@ function saveDemand(){
   if(!editingDemandId) body.watcherIds = demandWatchPick.map(function(w){ return w.userId; });
   /* 评审人只在新建或待评审整单编辑时提交；其他状态服务端也不会改 */
   if(!editingDemandId || editingDemandStatus === "review"){
-    body.reviewerUserId = dReviewer ? (dReviewer.value || null) : null;
+    body.reviewerUserId = demReviewerSel.id || null;
   }
   /* 只在新建或待评审编辑时体检；已经流转的需求编辑描述时不打断保存 */
   var checkable = !editingDemandId || editingDemandStatus === "review";
@@ -3482,7 +3993,9 @@ function doSaveDemand(body){
         if(demandReq) demandReq.value = body.reqId;
       }
     }
-    loadDemands();
+    /* 编辑是行内动作的延伸：原位刷新，别让整页回到顶部；新建（可能顺带切项目范围）仍从顶部重新加载 */
+    if(wasEdit) refreshDemandsInline();
+    else loadDemands();
   };
   /* 附件接口要求需求已存在，所以统一在写库成功后再传；返回追加到成功提示的文案 */
   var attach = function(demandId){
@@ -3675,7 +4188,7 @@ function deleteDemand(id){
     API.del("/api/demands/" + encodeURIComponent(id)).then(function(){
       toast("已删除「" + d.title + "」", "fs");
       closeDemandDetailIfOpen();
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
   });
 }
@@ -3691,12 +4204,12 @@ function claimDemandReview(id, btn){
     toast("已认领「" + d.title + "」，由你评审", "fs");
     var wasOpen = !!demandDetailLayer;
     closeDemandDetailIfOpen();
-    loadDemands();
+    refreshDemandsInline();
     if(wasOpen) showDemandDetail(id);
   }).catch(function(ex){
     if(btn) btn.disabled = false;
     toast(ex.message || "认领失败", "bad");
-    if(ex.code === 409){ closeDemandDetailIfOpen(); loadDemands(); }
+    if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
   });
 }
 function passDemand(id){
@@ -3707,7 +4220,7 @@ function passDemand(id){
     API.post("/api/demands/" + encodeURIComponent(id) + "/pass", { revision: d.revision }).then(function(){
       toast("已通过「" + d.title + "」，可排期进入版本", "fs");
       closeDemandDetailIfOpen();
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
       if(ex.code === 409) closeDemandDetailIfOpen();
@@ -3740,7 +4253,7 @@ function rejectDemand(id){
     API.post("/api/demands/" + encodeURIComponent(id) + "/rej", { note: note.trim(), revision: d.revision }).then(function(){
       toast("已记录评审不通过「" + d.title + "」", "fs");
       closeDemandDetailIfOpen();
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
       if(ex.code === 409) closeDemandDetailIfOpen();
@@ -3754,7 +4267,7 @@ function reopenDemand(id){
   API.post("/api/demands/" + encodeURIComponent(id) + "/reopen", { revision: d.revision }).then(function(){
     toast("已重新打开「" + d.title + "」，回到待评审", "fs");
     closeDemandDetailIfOpen();
-    loadDemands();
+    refreshDemandsInline();
   }).catch(function(ex){
     toast(ex.message || "操作失败", "bad");
     if(ex.code === 409) closeDemandDetailIfOpen();
@@ -3767,7 +4280,7 @@ function unpassDemand(id){
   API.post("/api/demands/" + encodeURIComponent(id) + "/unpass", { revision: d.revision }).then(function(){
     toast("已撤回「" + d.title + "」，回到待评审", "fs");
     closeDemandDetailIfOpen();
-    loadDemands();
+    refreshDemandsInline();
   }).catch(function(ex){
     toast(ex.message || "操作失败", "bad");
     if(ex.code === 409) closeDemandDetailIfOpen();
@@ -3785,10 +4298,10 @@ function reasonAction(id, action, title, desc){
       toast(title + "成功，关联任务未改变", "fs");
       closeDemandDetailIfOpen();
       drawerDemandOpts.reqId = null;
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "操作失败", "bad");
-      if(ex.code === 409){ closeDemandDetailIfOpen(); loadDemands(); }
+      if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
     });
   });
 }
@@ -3826,11 +4339,11 @@ function cancelDemand(id){
       closeDemandDetailIfOpen();
       drawerDemandOpts.reqId = null;
       toast("需求已关闭，关联任务未改变", "fs");
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       ok.disabled = false;
       toast(ex.message || "关闭失败", "bad");
-      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); loadDemands(); }
+      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); refreshDemandsInline(); }
     });
   });
   UI.openModal(layer, "select");
@@ -3868,28 +4381,202 @@ function openPlanDialog(id, replan){
   if(dpPriority) dpPriority.value = d.priority || "P2";
   resetPlanTasks();
   UI.openModal($("dlgDemandPlan"), "select");
-  dpVersion.innerHTML = '<option value="">加载中…</option>';
-  dpVersion.disabled = true;
-  /* 列表模式跨项目，版本要按需求所属项目取 */
+  planVersions = null;
+  planVersionsError = "";
+  dpVersion.value = "";
+  syncPlanVersionTrigger();
+  loadPlanVersions(d, id);
+}
+/* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions） */
+function loadPlanVersions(d, id){
+  id = id || planDemandId;
   API.get("/api/versions", { reqId: d.reqId }).then(function(list){
     if(planDemandId !== id) return;
     (list || []).forEach(function(v){ versionNames[v.id] = v.name; });
     if(listPrefs.viewMode("demand-pool") === "board") versions = list || [];
-    fillPlanVersions(d, list || []);
+    /* 与服务端排期校验同口径：已发布 / 已关闭 / 已取消的版本不能作为目标版本 */
+    planVersions = (list || []).filter(function(v){
+      return v.status !== "released" && v.status !== "closed" && v.status !== "canceled";
+    });
+    planVersionsError = "";
+    dpVersion.value = d.versionId && planVersions.some(function(v){ return v.id === d.versionId; }) ? d.versionId : "";
+    syncPlanVersionTrigger();
+    loadPlanTaskCandidates();
   }).catch(function(ex){
     if(planDemandId !== id) return;
-    dpVersion.innerHTML = '<option value="">（版本加载失败）</option>';
-    toast(ex.message || "版本加载失败", "bad");
+    planVersions = [];
+    planVersionsError = ex.message || "版本加载失败";
+    syncPlanVersionTrigger();
+    toast(planVersionsError, "bad");
   });
 }
-function fillPlanVersions(d, list){
-  var usable = list.filter(function(v){ return v.status !== "released"; });
-  dpVersion.innerHTML = '<option value="">暂不指定目标版本</option>' + usable.map(function(v){
-    return '<option value="' + esc(v.id) + '">' + esc(v.name) + (v.targetDate ? (" · 目标 " + String(v.targetDate).substring(5, 10)) : "") + '</option>';
+function planVersionLabel(v){
+  return v.name + (v.targetDate ? (" · 目标 " + String(v.targetDate).substring(5, 10)) : "");
+}
+function syncPlanVersionTrigger(){
+  if(!dpVersionBtn) return;
+  syncPlanConflictHint();
+  var loading = planVersions === null;
+  dpVersionBtn.setAttribute("aria-disabled", loading ? "true" : "false");
+  dpVersionBtn.setAttribute("aria-label", loading ? "目标版本加载中" : "选择目标版本");
+  if(!dpVersionTxt) return;
+  var cur = null;
+  (planVersions || []).forEach(function(v){ if(v.id === dpVersion.value) cur = v; });
+  if(loading){
+    dpVersionTxt.textContent = "加载中…";
+    dpVersionTxt.classList.add("is-empty");
+    return;
+  }
+  if(planVersionsError){
+    dpVersionTxt.textContent = "版本加载失败 · 可先不指定";
+    dpVersionTxt.classList.add("is-empty");
+    return;
+  }
+  dpVersionTxt.textContent = cur ? planVersionLabel(cur) : "暂不指定目标版本";
+  dpVersionTxt.classList.toggle("is-empty", !cur);
+}
+/* 计划结束晚于版本目标日期只提示不拦截：排期仍允许先落在晚于目标日的日期上 */
+function syncPlanConflictHint(){
+  if(!dpPlanConflict) return;
+  var end = dpPlannedEnd ? dpPlannedEnd.value : "";
+  var cur = null;
+  (planVersions || []).forEach(function(v){ if(v.id === dpVersion.value) cur = v; });
+  var target = cur && cur.targetDate ? String(cur.targetDate) : "";
+  if(!end || !target || end <= target){
+    dpPlanConflict.hidden = true;
+    dpPlanConflict.textContent = "";
+    return;
+  }
+  dpPlanConflict.textContent = "计划结束 " + end + " 晚于版本「" + cur.name + "」的目标日期 " + target + "，排期后会显示为超期风险。";
+  dpPlanConflict.hidden = false;
+}
+var PLAN_VER_ICON_INFO = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 7.2v4M8 4.9v.2"/></svg>';
+function planVersionMenuHTML(d){
+  var cur = dpVersion.value, canNew = canEditReq(d.reqId);
+  var rows = (planVersions || []).map(function(v){
+    return '<div class="plan-ver-row">'
+      + '<button class="menu-item" type="button" data-plan-ver-pick="' + esc(v.id) + '">'
+        + '<span class="plan-ver-txt">' + esc(planVersionLabel(v)) + '</span>'
+        + (v.id === cur ? '<span class="k">当前</span>' : '')
+      + '</button>'
+      + '<button class="plan-ver-detail" type="button" data-plan-ver-detail="' + esc(v.id) + '" title="在新标签页查看版本详情" aria-label="查看版本详情">'
+        + PLAN_VER_ICON_INFO + '<span>详情</span></button>'
+      + '</div>';
   }).join("");
-  dpVersion.disabled = false;
-  dpVersion.value = d.versionId && usable.some(function(v){ return v.id === d.versionId; }) ? d.versionId : "";
-  loadPlanTaskCandidates();
+  var empty = !planVersions || !planVersions.length
+    ? '<p class="menu-note">' + (planVersionsError ? "版本加载失败：" + esc(planVersionsError) : "该项目还没有可排期的版本") + '</p>' : "";
+  var foot = (planVersionsError ? '<button class="btn sm" type="button" data-plan-ver-retry>重试</button>' : "")
+    + (canNew ? '<button class="btn sm" type="button" data-plan-ver-new>' + icon("plus", 13) + '新建版本</button>' : "");
+  return '<div class="menu-title">目标版本</div>'
+    + '<button class="menu-item" type="button" data-plan-ver-pick="">暂不指定目标版本'
+      + (!cur ? '<span class="k">当前</span>' : '') + '</button>'
+    + rows + empty
+    + (foot ? '<div class="menu-foot">' + foot + '</div>' : "");
+}
+function planVersionFormHTML(d){
+  return '<div class="menu-title">新建版本</div>'
+    + '<p class="menu-note">所属项目：' + esc(reqNameById(d.reqId) || "当前项目") + '</p>'
+    + '<div class="menu-field"><label class="menu-label" for="planNewVerName">版本名称（必填）</label>'
+      + '<input class="input" id="planNewVerName" maxlength="40" placeholder="如 V1.3 迭代" autocomplete="off" /></div>'
+    + '<div class="menu-field"><label class="menu-label" for="planNewVerTarget">目标日期（选填）</label>'
+      + '<input class="input" id="planNewVerTarget" type="date" /></div>'
+    + '<p class="menu-note plan-ver-err" data-plan-new-err hidden></p>'
+    + '<div class="menu-foot"><button class="btn sm" type="button" data-plan-new-back>返回</button>'
+      + '<button class="btn sm primary" type="button" data-plan-new-save>创建并选中</button></div>';
+}
+function openPlanVersionPicker(){
+  if(!dpVersionBtn) return;
+  var d = findDemand(planDemandId);
+  if(!d || planVersions === null) return;
+  var opened = document.querySelector(".plan-ver-menu");
+  if(opened && opened.__popOpen){ UI.closeAllPops(); return; }
+  var menu = document.createElement("div");
+  menu.className = "menu plan-ver-menu";
+  menu.innerHTML = planVersionMenuHTML(d);
+  UI.openPop(menu, dpVersionBtn, { align:"left", width:300, onClose:function(){ menu.remove(); } });
+  menu.addEventListener("click", function(e){
+    var back = e.target.closest("[data-plan-new-back]");
+    if(back){
+      menu.innerHTML = planVersionMenuHTML(d);
+      var backFirst = menu.querySelector(".menu-item");
+      if(backFirst){ try{ backFirst.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
+      return;
+    }
+    var save = e.target.closest("[data-plan-new-save]");
+    if(save){ createPlanVersion(menu, d); return; }
+    var nw = e.target.closest("[data-plan-ver-new]");
+    if(nw){
+      menu.innerHTML = planVersionFormHTML(d);
+      var input = menu.querySelector("#planNewVerName");
+      if(input){ try{ input.focus({ preventScroll:true }); }catch(err){ /* noop */ } }
+      return;
+    }
+    var retry = e.target.closest("[data-plan-ver-retry]");
+    if(retry){
+      planVersions = null;
+      planVersionsError = "";
+      dpVersion.value = "";
+      syncPlanVersionTrigger();
+      UI.closeAllPops();
+      loadPlanVersions(d);
+      return;
+    }
+    var detail = e.target.closest("[data-plan-ver-detail]");
+    if(detail){ openPlanVersionDetail(detail.getAttribute("data-plan-ver-detail"), d.reqId); return; }
+    var pick = e.target.closest("[data-plan-ver-pick]");
+    if(!pick) return;
+    var vid = pick.getAttribute("data-plan-ver-pick") || "";
+    UI.closeAllPops();
+    if(vid === dpVersion.value) return;
+    dpVersion.value = vid;
+    syncPlanVersionTrigger();
+    loadPlanTaskCandidates();
+  });
+  menu.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" || !e.target.closest("#planNewVerName, #planNewVerTarget")) return;
+    var saveBtn = menu.querySelector("[data-plan-new-save]");
+    if(!saveBtn || saveBtn.disabled) return;
+    e.preventDefault();
+    createPlanVersion(menu, d);
+  });
+  var first = menu.querySelector(".menu-item");
+  if(first){ try{ first.focus({ preventScroll:true }); }catch(err2){ /* noop */ } }
+}
+function createPlanVersion(menu, d){
+  var nameEl = menu.querySelector("#planNewVerName"), targetEl = menu.querySelector("#planNewVerTarget");
+  var errEl = menu.querySelector("[data-plan-new-err]");
+  function fail(msg){
+    if(errEl){ errEl.hidden = false; errEl.textContent = msg; }
+    if(nameEl && !nameEl.value.trim()){ try{ nameEl.focus(); }catch(e){ /* noop */ } }
+  }
+  var name = (nameEl && nameEl.value || "").trim();
+  if(!name){ fail("请填写版本名称"); return; }
+  var btn = menu.querySelector("[data-plan-new-save]");
+  if(btn) btn.disabled = true;
+  if(errEl) errEl.hidden = true;
+  API.post("/api/versions", {
+    reqId: d.reqId, name: name, status: "planned",
+    startDate: null, targetDate: (targetEl && targetEl.value) || null, description: null
+  }).then(function(v){
+    v = v || {};
+    planVersions = (planVersions || []).filter(function(x){ return x.id !== v.id; }).concat([v]);
+    versionNames[v.id] = v.name;
+    dpVersion.value = v.id;
+    syncPlanVersionTrigger();
+    UI.closeAllPops();
+    loadPlanTaskCandidates();
+    toast("已新建版本「" + v.name + "」并选为目标版本", "fs");
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    fail(ex.message || "新建版本失败");
+  });
+}
+/* 版本详情是独立页面：新标签页打开，排期弹窗里已填的内容不被丢弃 */
+function openPlanVersionDetail(versionId, reqId){
+  if(!versionId) return;
+  var base = String(window.location.href).split("#")[0];
+  window.open(base + "#/version?id=" + encodeURIComponent(versionId)
+    + (reqId ? "&reqId=" + encodeURIComponent(reqId) : ""), "_blank", "noopener");
 }
 /* ---------- 排期内联带入工作项 ---------- */
 
@@ -4035,7 +4722,6 @@ function doPlan(){
   if(!planDemandId) return;
   if(!canScheduleDemand(findDemand(planDemandId))){ denySchedule(); return; }
   var verId = dpVersion.value, start = dpPlannedStart && dpPlannedStart.value, end = dpPlannedEnd && dpPlannedEnd.value;
-  if(dpVersion.disabled) return;
   if(start && end && start > end){ toast("计划开始日期不能晚于计划结束日期", "warn"); return; }
   if(planAction === "replan" && !dpNote.value.trim()){ toast("请填写调期原因", "warn"); dpNote.focus(); return; }
   /* 候选还在路上时提交会静默丢掉勾选：等一拍再排期 */
@@ -4056,7 +4742,7 @@ function doPlan(){
   }).catch(function(ex){
     btnDoPlan.disabled = false;
     toast(ex.message || "排期失败", "bad");
-    if(ex.code === 409){ UI.closeModal($("dlgDemandPlan")); planDemandId = null; closeDemandDetailIfOpen(); loadDemands(); }
+    if(ex.code === 409){ UI.closeModal($("dlgDemandPlan")); planDemandId = null; closeDemandDetailIfOpen(); refreshDemandsInline(); }
   });
 }
 /* 排期已落库：补关联失败只能单独提示补录入口，不能当成排期失败让用户重试 */
@@ -4068,7 +4754,7 @@ function finishPlan(demandId, action, verId, taskIds){
   var label = action === "replan" ? "已调期" : "已排期";
   planDemandId = null;
   drawerDemandOpts.reqId = null;
-  loadDemands();
+  refreshDemandsInline();
   if(taskIds && taskIds.length){
     API.post("/api/demands/" + encodeURIComponent(demandId) + "/version-tasks", {
       versionId: verId, taskIds: taskIds
@@ -4092,7 +4778,7 @@ function openDemandVersionBackfill(demandId, versionId, label, opts){
   function refreshHost(){
     if(opts.onDone){ opts.onDone({}); return; }
     closeDemandDetailIfOpen();
-    loadDemands();
+    refreshDemandsInline();
   }
   API.get("/api/demands/" + encodeURIComponent(demandId) + "/version-task-candidates", {
     versionId: versionId, offset: 0, limit: 100
@@ -4961,11 +5647,11 @@ function openJudgementDialog(id){
       closeDemandDetailIfOpen();
       toast("人工判定已保存，真实发布证据仍然优先", "fs");
       drawerDemandOpts.reqId = null;
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       ok.disabled = false;
       toast(ex.message || "保存判定失败", "bad");
-      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); loadDemands(); }
+      if(ex.code === 409){ UI.closeModal(layer); closeDemandDetailIfOpen(); refreshDemandsInline(); }
     });
   });
   UI.openModal(layer, "select");
@@ -4984,10 +5670,10 @@ function revokeJudgement(id){
       closeDemandDetailIfOpen();
       toast("人工判定已撤销，恢复自动派生结果", "fs");
       drawerDemandOpts.reqId = null;
-      loadDemands();
+      refreshDemandsInline();
     }).catch(function(ex){
       toast(ex.message || "撤销失败", "bad");
-      if(ex.code === 409){ closeDemandDetailIfOpen(); loadDemands(); }
+      if(ex.code === 409){ closeDemandDetailIfOpen(); refreshDemandsInline(); }
     });
   });
 }
@@ -5798,8 +6484,34 @@ function demReviewerMenu(anchor, d, apply){
     }
   });
 }
+/* 详情抽屉用统一人员浮层：展示公司 / 部门 / 岗位；候选与表单、列表行内同一口径 */
+function openDemandReviewerPicker(anchor, d, apply){
+  var curId = d.reviewerUserId || "", curName = demReviewerName(d);
+  var picker = null;
+  function load(){
+    if(!picker || !UI.popOpen(picker.el)) return;
+    picker.refresh({ loading:true, error:"" });
+    demandReviewerOptions(d.reqId).then(function(opts){
+      if(!UI.popOpen(picker.el)) return;
+      var unavailable = curId && !opts.some(function(o){ return o.id === curId; })
+        ? { id:curId, name:curName || curId } : null;
+      picker.refresh({ options:opts, loading:false, error:"", unavailable:unavailable });
+    }).catch(function(ex){
+      if(UI.popOpen(picker.el)) picker.refresh({ loading:false, options:[], error:(ex && ex.message) || "网络异常" });
+    });
+  }
+  picker = openPeoplePicker({
+    anchor:anchor, title:"评审人", options:[], loading:true,
+    currentId:curId, currentName:curName,
+    allowClear:true, clearLabel:"未指派 · 项目可写成员都可以认领",
+    foot:"评审人只决定待办归属：指派后进入对方「待我评审」；未指派时项目可写成员可以认领。公司 / 部门 / 岗位仅展示，不改变候选范围。",
+    onRetry:load,
+    onPick:function(o){ apply(o ? o.id : "", o ? o.name : ""); }
+  });
+  load();
+}
 function openDemandReviewerFact(anchor, ctx){
-  demReviewerMenu(anchor, ctx.d, function(next, name){
+  openDemandReviewerPicker(anchor, ctx.d, function(next, name){
     var reviewing = ctx.d.status === "review";
     demandQuickSave(ctx, "reviewer", { reviewerUserId:next || null },
       next ? ("评审人已指派给「" + name + "」")
@@ -6045,7 +6757,8 @@ function renderDemandAiSplit(res){
       +   (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '')
       +   '<div class="ai-meta">'
       +     '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>'
-      +     '<select class="ai-owner" data-owner="' + i + '" aria-label="处理人" title="处理人，默认是你；创建后仍可在详情里修改">'
+      +     draftOwnerFieldHTML(seedOpts, t.ownerUserId || meId, i)
+      +     '<select class="ai-owner" data-owner="' + i + '" hidden aria-label="处理人">'
       +       draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>'
       +     (t.duplicate ? '<span class="ai-tag p1" title="' + esc(t.duplicateOf || "") + '">已有同名</span>' : '')
       +     (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '')
@@ -6975,16 +7688,10 @@ if($("dlgDemand")) $("dlgDemand").addEventListener("click", function(e){
   var add = e.target.closest("[data-dem-form-watch-add]");
   if(add){
     if(add.disabled) return;
-    var sel = $("dlgDemand").querySelector("[data-dem-form-watch-select]");
-    var pickId = sel && sel.value;
-    if(!pickId){ toast("先选择要添加的成员", "warn"); return; }
-    if(demandWatchPick.some(function(w){ return w.userId === pickId; })) return;
-    var opt = sel.options[sel.selectedIndex];
-    demandWatchPick.push({ userId: pickId, name: opt ? opt.text : pickId });
-    renderDemandWatchChips();
-    syncDemandWatchPicker();
+    openDemandWatchPicker(add);
   }
 });
+if(dReviewer) dReviewer.addEventListener("click", function(){ openDemandFormReviewerPicker(dReviewer); });
 if(dTitle) dTitle.addEventListener("input", function(){ fDemandTitle.classList.remove("invalid"); });
 /* 表单附件：只收集待传文件，提交成功后再挂到需求上 */
 if($("fDemandAttsMount")){
@@ -7005,7 +7712,11 @@ if($("segDemandPri")) $("segDemandPri").addEventListener("click", function(e){
 });
 if($("dlgDemandPlanX")) $("dlgDemandPlanX").addEventListener("click", function(){ UI.closeModal($("dlgDemandPlan")); });
 if(btnDoPlan) btnDoPlan.addEventListener("click", doPlan);
-if(dpVersion) dpVersion.addEventListener("change", loadPlanTaskCandidates);
+if(dpVersionBtn) dpVersionBtn.addEventListener("click", openPlanVersionPicker);
+if(dpPlannedEnd){
+  dpPlannedEnd.addEventListener("input", syncPlanConflictHint);
+  dpPlannedEnd.addEventListener("change", syncPlanConflictHint);
+}
 if(dpTaskToggle) dpTaskToggle.addEventListener("change", syncPlanTaskUI);
 if(dpTaskExpandBtn) dpTaskExpandBtn.addEventListener("click", function(){
   if(!dpTaskPicker) return;
@@ -7449,6 +8160,13 @@ function bindDemandAiDialog(){
     if(!cb) return;
     var item = cb.closest(".ai-item");
     if(item) item.classList.toggle("on", cb.checked);
+  });
+  $("demandAiSplitList").addEventListener("click", function(e){
+    var btn = e.target.closest("[data-owner-btn]");
+    if(!btn) return;
+    var item = btn.closest(".ai-item");
+    var sel = item && item.querySelector("select[data-owner]");
+    if(sel) openDraftOwnerPicker(sel);
   });
 }
 bindDemandAiDialog();

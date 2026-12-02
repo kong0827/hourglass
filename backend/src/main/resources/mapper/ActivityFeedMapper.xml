@@ -5,7 +5,7 @@
   <!--
     项目可见性，与 ProjectAccessService.canView 同口径：
     - 显式 none 不可见；
-    - assigned 成员没有授权记录时默认不可见；
+    - assigned 成员没有授权记录时默认不可见（write / test / read 均可查看）；
     - 项目为空（未归类工作项 / 空间级分支）不受项目级限制。
     viewerId 为空表示 owner/admin/viewer，全量可见。
   -->
@@ -27,7 +27,7 @@
                        WHERE pma.workspace_id = #{workspaceId}
                          AND pma.project_id = ${pid}
                          AND pma.user_id = #{viewerId}
-                         AND pma.access IN ('write', 'read'))
+                         AND pma.access IN ('write', 'test', 'read'))
           )
         )
       )

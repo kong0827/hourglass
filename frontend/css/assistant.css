@@ -571,6 +571,117 @@ button.ai-fact:hover{border-color:var(--primary-border);background:var(--primary
   .ai-form-field-head span{display:none;}
 }
 
+/* ---------- 需求抽屉：右上角 AI 图标与浮层面板 ---------- */
+.panel-head.ai-demand-host{position:relative;}
+.panel-head.ai-demand-host > .ai-demand-entry{margin-left:auto;}
+.panel-head.ai-demand-host > #dlgDemandX{margin-left:0;}
+.ai-demand-entry{
+  width:28px;height:28px;flex:0 0 auto;display:grid;place-items:center;
+  border:1px solid transparent;border-radius:7px;background:transparent;
+  color:var(--primary-fg);cursor:pointer;
+  transition:background var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);
+}
+.ai-demand-entry:hover{background:var(--primary-soft);border-color:var(--primary-border);}
+.ai-demand-entry.is-off{color:var(--text-3);}
+.ai-demand-entry:focus-visible{outline:2px solid var(--primary);outline-offset:1px;}
+
+/* 挂在弹层上而不是表单里：侧滑表单的 .sheet / .sheet-body 都有滚动，绝对定位会被裁掉 */
+.ai-demand-pop{
+  position:absolute;top:58px;right:16px;z-index:2;
+  display:flex;flex-direction:column;width:min(392px,calc(100vw - 32px));
+  max-height:calc(100vh - 92px);overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-xl);
+}
+.ai-demand-pop[hidden]{display:none;}
+.ai-demand-pop-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);}
+.ai-demand-brand{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--text);}
+.ai-demand-brand svg{color:var(--primary);}
+.ai-demand-status{margin-left:auto;font-size:11px;color:var(--text-3);}
+.ai-demand-pop-head .icon-btn{flex:0 0 auto;}
+.ai-demand-quick{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;
+  padding:10px 12px;background:var(--surface-sunken);border-bottom:1px solid var(--border);
+}
+.ai-demand-chip{
+  display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  padding:8px 9px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);text-align:left;cursor:pointer;
+}
+.ai-demand-chip b{font-size:12px;font-weight:650;color:var(--text);}
+.ai-demand-chip span{font-size:10px;line-height:14px;color:var(--text-3);}
+.ai-demand-chip:hover{border-color:var(--primary-border);background:var(--primary-soft);}
+.ai-demand-chip:disabled{opacity:.55;cursor:progress;}
+.ai-demand-chat{
+  flex:1 1 auto;min-height:88px;max-height:320px;overflow:auto;
+  padding:10px 12px;display:flex;flex-direction:column;gap:8px;scrollbar-gutter:stable;
+}
+.ai-demand-msg.is-user{align-self:flex-end;max-width:86%;}
+.ai-demand-msg.is-ai{align-self:flex-start;max-width:100%;}
+.ai-demand-bubble{
+  padding:7px 10px;border-radius:var(--r-sm);font-size:12px;line-height:18px;
+  color:var(--text-2);background:var(--surface-sunken);
+  white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.ai-demand-msg.is-user .ai-demand-bubble{background:var(--primary-soft);color:var(--primary-fg);border:1px solid var(--primary-border);}
+.ai-demand-bubble.is-error{background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger-fg);}
+.ai-demand-bubble a{margin-left:4px;color:var(--primary);}
+.ai-demand-mini-acts{margin-top:4px;}
+.ai-demand-loading{display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:18px;color:var(--text-3);}
+.ai-demand-loading i{
+  width:12px;height:12px;border-radius:50%;
+  border:2px solid var(--primary-border);border-top-color:var(--primary);
+  animation:ai-demand-spin .8s linear infinite;
+}
+@keyframes ai-demand-spin{to{transform:rotate(360deg);}}
+.ai-demand-card{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);overflow:hidden;}
+.ai-demand-card-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+  padding:8px 10px;background:var(--surface-sunken);font-size:12px;line-height:17px;
+}
+.ai-demand-card-head b{font-weight:650;color:var(--text);}
+.ai-demand-card-head span{color:var(--text-3);font-size:11px;}
+.ai-demand-row{padding:7px 10px;border-top:1px solid var(--border);}
+.ai-demand-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--text-3);}
+.ai-demand-row-head .lab{font-weight:600;color:var(--text-2);}
+.ai-demand-old{font-size:11px;line-height:16px;color:var(--text-3);text-decoration:line-through;overflow-wrap:anywhere;}
+.ai-demand-new{font-size:12px;line-height:18px;color:var(--text);overflow-wrap:anywhere;}
+.ai-demand-card-foot{
+  display:flex;align-items:center;gap:6px;padding:8px 10px;
+  border-top:1px solid var(--border);background:var(--surface-sunken);
+}
+.ai-demand-card-foot .note{margin-right:auto;font-size:10px;line-height:14px;color:var(--text-3);}
+.ai-demand-compose{padding:9px 12px 10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:6px;}
+.ai-demand-compose textarea{
+  width:100%;min-height:46px;max-height:110px;resize:vertical;
+  padding:7px 9px;border:1px solid var(--border);border-radius:var(--r-xs);
+  background:var(--surface);font-size:13px;line-height:18px;color:var(--text);font-family:inherit;
+}
+.ai-demand-compose textarea:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
+.ai-demand-compose-foot{display:flex;align-items:center;gap:8px;}
+.ai-demand-count{margin-right:auto;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.ai-demand-tip{margin:0;padding:0 12px 10px;font-size:10px;line-height:15px;color:var(--text-3);}
+.ai-demand-flash{animation:ai-demand-flash 1.2s ease-out;}
+@keyframes ai-demand-flash{0%{background:var(--primary-soft);}100%{background:transparent;}}
+@media (max-width:560px){
+  .ai-demand-pop{top:52px;right:8px;width:calc(100vw - 16px);max-height:calc(100vh - 72px);}
+  .ai-demand-quick{grid-template-columns:1fr;gap:6px;}
+  .ai-demand-chip{flex-direction:row;align-items:baseline;gap:6px;padding:6px 8px;}
+  .ai-demand-chat{max-height:240px;}
+}
+
+/* 工作项抽屉：头部工具区比需求弹窗高，面板整体下移一行 */
+.ai-demand-pop.ai-task-pop{top:66px;}
+@media (max-width:560px){
+  .ai-demand-pop.ai-task-pop{top:60px;}
+}
+
+/* 文档 / 版本 / 用例抽屉：复用同一套面板，按各自头部高度微调 */
+.ai-demand-pop.ai-drawer-pop.is-case{top:66px;}
+@media (max-width:560px){
+  .ai-demand-pop.ai-drawer-pop.is-case{top:60px;}
+}
+
 /* ---------- 交付说明：AI 发布摘要草稿 ---------- */
 .ai-release-layer{position:fixed;inset:0;z-index:220;display:grid;place-items:center;padding:24px;}
 .ai-release-layer[hidden]{display:none;}

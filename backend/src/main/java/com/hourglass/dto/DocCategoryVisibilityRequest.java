@@ -13,6 +13,6 @@ public class DocCategoryVisibilityRequest {
     @Pattern(regexp = "team|members|personal", message = "可见范围只能是 team / members / personal")
     private String visibility;
 
-    @Size(max = 50, message = "指定成员最多 50 位，请改用团队共享")
+    @Size(max = 50, message = "指定成员最多 50 人，请改用团队共享")
     private List<String> memberIds;
 }

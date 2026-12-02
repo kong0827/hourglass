@@ -77,6 +77,13 @@ class ReleasePermissionServiceTest {
         assertEquals(403, viewer.getCode());
         assertTrue(viewer.getMessage().contains("查看者"), "查看者应得到只读说明，而不是笼统的写权限提示");
     }
+    @Test void testTierWithEditCapabilityCanManageRelease() {
+        member("member"); writableProject();
+        current("member", "test", "U");
+        assertDoesNotThrow(() -> service.assertManageReleaseForUpdate("U", "W", "P"),
+                "测试档勾选「编辑工作项」后，发布锁后复核不再按档位名一刀切");
+    }
+
     @Test void lockedRoleRevocationOverridesStaleAdmin() {
         member("admin"); writableProject(); assertTrue(service.canManageProject("U", "W", "P"));
         current("viewer", null, "U"); assertEquals(403, assertThrows(AppException.class, () -> service.assertManageProjectForUpdate("U", "W", "P")).getCode());
@@ -108,6 +115,20 @@ class ReleasePermissionServiceTest {
                 () -> service.assertManageProjectForUpdate("U", "W", "P")).getCode());
         when(access.canWithSnapshot(eq("W"), anyMap(), eq(AccessPolicyService.CAP_MANAGE_PROJECT))).thenReturn(true);
         assertDoesNotThrow(() -> service.assertManageProjectForUpdate("U", "W", "P"));
+    }
+
+    @Test void testTierManageProjectDoesNotRequireEditCapability() {
+        member("member");
+        Requirement project = new Requirement();
+        project.setWorkspaceId("W"); project.setOwnerUserId("U");
+        when(projects.selectById("P")).thenReturn(project);
+        when(access.canManageProject(any(WorkspaceMember.class), eq("W"), eq("P"), eq("U"))).thenReturn(true);
+        current("member", "test", "U");
+        when(access.canWithSnapshot(eq("W"), anyMap(), eq(AccessPolicyService.CAP_MANAGE_PROJECT))).thenReturn(true);
+
+        assertTrue(service.canManageProject("U", "W", "P"), "维护项目资料不依赖编辑工作项能力");
+        assertDoesNotThrow(() -> service.assertManageProjectForUpdate("U", "W", "P"),
+                "锁后复核同样只看「维护项目资料」，不再要求可写");
     }
 
     @Test void privilegedMembersBypassManageProjectCapability() {
@@ -179,6 +200,7 @@ class ReleasePermissionServiceTest {
     private void member(String role) { WorkspaceMember m = new WorkspaceMember(); m.setRole(role); when(members.selectMember("W", "U")).thenReturn(m); }
     private void writableProject() {
         when(access.canWrite(any(WorkspaceMember.class), eq("W"), eq("P"))).thenReturn(true);
+        when(access.canWithSnapshot(eq("W"), anyMap(), eq(AccessPolicyService.CAP_EDIT_WORKITEM))).thenReturn(true);
     }
     private void scope(String value) { when(workspaces.selectReleaseAccessScope("W")).thenReturn(value); }
     private void pubScope(String value) { when(workspaces.selectPublicationAccessScope("W")).thenReturn(value); }

@@ -27,17 +27,14 @@ public class ReleasePermissionService {
         this.releaseAccessScopes = releaseAccessScopes;
     }
 
-    private boolean writable(WorkspaceMember member, String workspaceId, String reqId) {
-        return member != null && projectAccess.canWrite(member, workspaceId, reqId);
-    }
-
     /**
      * 项目级管理：空间主/管理员天然可管；项目负责人还需具备「维护项目资料」能力，
      * 与项目信息、归档、分类删除等入口共用同一口径，避免能力开关只在前端生效。
+     * 不额外要求「编辑工作项」：两项能力在档位矩阵里独立配置。
      */
     public boolean canManageProject(String userId, String workspaceId, String reqId) {
         WorkspaceMember member = memberMapper.selectMember(workspaceId, userId);
-        if (!writable(member, workspaceId, reqId)) {
+        if (member == null) {
             return false;
         }
         if (ProjectAccessService.isPrivileged(member.getRole())) {
@@ -160,6 +157,31 @@ public class ReleasePermissionService {
         return false;
     }
 
+    /**
+     * 锁后可见快照：只做角色与可见性拦截，是否具备某项能力由调用方另行判定。
+     * 项目级管理不依赖「编辑工作项」，因此不能复用 writableSnapshot。
+     */
+    private Map<String, Object> visibleSnapshot(String userId, String workspaceId, String reqId) {
+        Map<String, Object> snapshot = memberMapper.selectDeliveryAccessForUpdate(workspaceId, userId, reqId);
+        if (snapshot == null || snapshot.get("role") == null) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + reqId);
+        }
+        String role = (String) snapshot.get("role");
+        if (ProjectAccessService.isPrivileged(role)) {
+            return snapshot;
+        }
+        if (ProjectAccessService.isViewer(role)) {
+            throw new AppException(403, "你在此空间是查看者，只能查看不能修改");
+        }
+        if (ProjectAccessService.ACCESS_NONE.equals(snapshot.get("access"))) {
+            throw AppException.notFound("项目不存在或你没有访问权限：" + reqId);
+        }
+        if (ProjectAccessService.ACCESS_READ.equals(snapshot.get("access"))) {
+            throw new AppException(403, "你对该项目只有查看权限");
+        }
+        return snapshot;
+    }
+
     /** Locking assertions are for delivery writes only, after project/task scope locks. */
     private Map<String, Object> writableSnapshot(String userId, String workspaceId, String reqId) {
         return writableSnapshot(userId, workspaceId, reqId, "你对该项目只有测试权限，不能修改工作项");
@@ -184,8 +206,9 @@ public class ReleasePermissionService {
         if (ProjectAccessService.ACCESS_READ.equals(snapshot.get("access"))) {
             throw new AppException(403, "你对该项目只有查看权限");
         }
-        if (ProjectAccessService.ACCESS_TEST.equals(snapshot.get("access"))) {
-            throw new AppException(403, testOnlyMessage);
+        if (!projectAccess.canWithSnapshot(workspaceId, snapshot, AccessPolicyService.CAP_EDIT_WORKITEM)) {
+            throw new AppException(403, ProjectAccessService.ACCESS_TEST.equals(snapshot.get("access"))
+                    ? testOnlyMessage : "你对该项目没有该操作权限：编辑工作项");
         }
         return snapshot;
     }
@@ -200,7 +223,7 @@ public class ReleasePermissionService {
     }
 
     public void assertManageProjectForUpdate(String userId, String workspaceId, String reqId) {
-        Map<String, Object> snapshot = writableSnapshot(userId, workspaceId, reqId);
+        Map<String, Object> snapshot = visibleSnapshot(userId, workspaceId, reqId);
         if (!managesSnapshot(userId, workspaceId, snapshot)) {
             throw new AppException(403, "仅空间主、管理员或项目负责人（且具备「维护项目资料」能力）可执行该项目级管理操作");
         }
@@ -218,7 +241,7 @@ public class ReleasePermissionService {
         if (scope.contains(ReleaseAccessScopeService.SCOPE_ADMIN) && "admin".equals(role)) {
             return;
         }
-        /* writableSnapshot 已确认可写（查看 / 不可见 / 仅测试均已抛出） */
+        /* writableSnapshot 已按「编辑工作项」能力确认可写（查看 / 不可见 / 缺该能力均已抛出） */
         if (scope.contains(ReleaseAccessScopeService.SCOPE_PROJECT_WRITE)) {
             return;
         }

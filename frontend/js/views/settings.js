@@ -90,12 +90,12 @@ trashList.addEventListener("click", function(e){
     if(row) row.remove();   // 乐观移除
     API.post("/api/tasks/" + encodeURIComponent(id) + "/restore", {}).then(function(){
       toast("已恢复「" + (title || "") + "」", "fs");
-      loadTrash();
+      loadTrash({silent:true});
       loadBoard({animate:false});
       loadReqs();
     }).catch(function(ex){
       toast(ex.message || "恢复失败", "bad");
-      loadTrash();
+      loadTrash({silent:true});
     });
     return;
   }
@@ -112,7 +112,7 @@ trashList.addEventListener("click", function(e){
       if(!ok) return;
       API.del("/api/tasks/" + encodeURIComponent(pg.dataset.trashPurge) + "/purge").then(function(){
         toast("已彻底删除", "fs");
-        loadTrash();
+        loadTrash({silent:true});
       }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
     });
   }
@@ -956,13 +956,14 @@ function renderMemberRows(){
   }
   var accessHint = $("thAccessHint"), titleHint = $("thTitleHint");
   if(accessHint) accessHint.textContent = isManager ? "（点击调整）" : "（只读）";
-  if(titleHint) titleHint.textContent = isManager ? "（仅展示，不授权）" : "（只读）";
+  if(titleHint) titleHint.textContent = isManager ? "（仅展示）" : "（只读）";
   if(rt.currentWs.type === "shared"){
     var tools = $("memberTools");
     if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>' : "";
   }
   if(!rows.length){
     wsMemberList.innerHTML = '<div class="foot-note" style="padding:14px 12px">没有符合条件的成员。</div>';
+    if(memberAccessPop.userId) closeMemberAccessPop();
     syncMemberSelectionControls(rows);
     return;
   }
@@ -1014,11 +1015,14 @@ function renderMemberRows(){
     '</div>';
   }).join("");
   syncMemberSelectionControls(rows);
-  /* 行重建后浮层的锚点会失效，按 userId 重新找一次 */
+  /* 行重建后浮层的锚点会失效，按 userId 重新找一次并补回行标记 */
   if(memberAccessPop.userId){
     var anchor = wsMemberList.querySelector('[data-member-access="' + memberAccessPop.userId + '"]');
-    if(anchor){ memberAccessPop.anchor = anchor; positionMemberAccessPop(); }
-    else closeMemberAccessPop();
+    if(anchor){
+      memberAccessPop.anchor = anchor;
+      setAccessEditingRow(memberAccessPop.userId, true);
+      positionMemberAccessPop();
+    }else closeMemberAccessPop();
   }
 }
 /* 部门就地编辑：回车或失焦保存，Esc 取消；留空表示清除 */
@@ -1146,36 +1150,62 @@ function renderMemberAccessPop(){
       '<button class="btn sm primary" type="button" data-pop-save>保存</button></div>';
   updateMemberAccessPopStat(state);
   updateMemberAccessPopControls(state);
+  if(!el.hidden) positionMemberAccessPop();
 }
+/* 浮层贴视口右侧：按锚点行上下可用空间限高，避免盖住当前行；放不下时列表内部滚动 */
 function positionMemberAccessPop(){
   var state = memberAccessPop;
   var el = state && state.el, anchor = state && state.anchor;
   if(!el || !anchor || el.hidden) return;
+  var docEl = document.documentElement;
+  var vw = docEl.clientWidth || window.innerWidth || 1440;
+  var vh = docEl.clientHeight || window.innerHeight || 900;
+  var margin = 12, gap = 6, topLimit = 56;
+  var width = Math.min(340, vw - margin * 2);
+  el.style.width = width + "px";
+  el.style.maxHeight = "none";
   var r = anchor.getBoundingClientRect();
-  var width = Math.min(360, (window.innerWidth || document.documentElement.clientWidth || 1440) - 16), margin = 8;
-  var vw = window.innerWidth || document.documentElement.clientWidth || 1440;
-  var vh = window.innerHeight || document.documentElement.clientHeight || 900;
-  var left = Math.min(Math.max(margin, r.left - 120), Math.max(margin, vw - width - margin));
-  var top = r.bottom + 6;
-  var popH = el.offsetHeight || 320;
-  if(top + popH > vh - margin) top = Math.max(margin, r.top - popH - 6);
-  el.style.left = left + "px";
+  var natural = el.offsetHeight || 320;
+  var spaceBelow = vh - margin - (r.bottom + gap);
+  var spaceAbove = (r.top - gap) - topLimit;
+  var top, height;
+  if(natural <= spaceBelow){ top = r.bottom + gap; height = natural; }
+  else if(natural <= spaceAbove){ top = r.top - gap - natural; height = natural; }
+  else if(spaceBelow >= spaceAbove){ top = r.bottom + gap; height = spaceBelow; }
+  else { height = spaceAbove; top = r.top - gap - height; }
+  height = Math.max(180, Math.min(height, vh - topLimit - margin));
+  if(top + height > vh - margin) top = Math.max(topLimit, vh - margin - height);
+  if(top < topLimit) top = topLimit;
+  el.style.maxHeight = height + "px";
+  el.style.left = Math.max(margin, vw - width - margin) + "px";
   el.style.top = top + "px";
+}
+/* 浮层贴在右侧时用行底色标记正在编辑的成员行，保持指向明确 */
+function setAccessEditingRow(userId, on){
+  if(!wsMemberList || !userId) return;
+  var row = wsMemberList.querySelector('.member-row[data-mid="' + userId + '"]');
+  if(row) row.classList.toggle("is-access-editing", !!on);
 }
 function closeMemberAccessPop(){
   if(!memberAccessPop.userId && !memberAccessPop.el) return;
   if(memberAccessPop.el) memberAccessPop.el.hidden = true;
+  setAccessEditingRow(memberAccessPop.userId, false);
   memberAccessPop = { userId:"", el:memberAccessPop.el || null, anchor:null, wsId:"", projects:[], original:{}, draft:{}, busy:false, error:"" };
 }
 function confirmDiscardMemberAccess(state, onDiscard){
   if(!state || state.busy || !memberAccessPopDirty(state)){ if(onDiscard) onDiscard(); return; }
+  if(state.confirming) return;
+  state.confirming = true;
   UI.showConfirm({
     title:"放弃未保存的改动？",
     msg:"项目权限尚未保存，放弃后仍保持原来的分配。",
     okText:"放弃改动",
     cancelText:"继续编辑",
     danger:false
-  }).then(function(ok){ if(ok && memberAccessPop === state && onDiscard) onDiscard(); });
+  }).then(function(ok){
+    state.confirming = false;
+    if(ok && memberAccessPop === state && onDiscard) onDiscard();
+  });
 }
 function requestCloseMemberAccessPop(){
   var state = memberAccessPop;
@@ -1221,6 +1251,7 @@ function openMemberAccessPop(anchor, userId){
   };
   renderMemberAccessPop();
   el.hidden = false;
+  setAccessEditingRow(userId, true);
   positionMemberAccessPop();
 }
 function saveMemberAccessPop(){
@@ -1291,7 +1322,13 @@ document.addEventListener("keydown", function(e){
   }
 }, true);
 window.addEventListener("resize", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); });
-window.addEventListener("scroll", function(){ if(memberAccessPop.userId) positionMemberAccessPop(); }, true);
+/* 浮层不跟随页面滚动：外层一滚就收起，浮层内部滚动（项目列表）除外；有草稿时先确认 */
+window.addEventListener("scroll", function(e){
+  if(!memberAccessPop.userId) return;
+  var el = memberAccessPop.el;
+  if(el && e.target && e.target.nodeType === 1 && el.contains(e.target)) return;
+  requestCloseMemberAccessPop();
+}, true);
 window.addEventListener("ds:settings-tab", function(e){ if(e.detail !== "members") requestCloseMemberAccessPop(); });
 /* ---------- 批量设置：勾选后一次改完，不再逐个开抽屉 ---------- */
 var memberBulkSheet = null;
@@ -1401,7 +1438,7 @@ function openMemberBulkRole(){
       UI.closeModal(layer);
       /* 改到自己：当前空间角色与菜单权限已变，整页重载拿新口径 */
       if(rt.currentUser && changing.some(function(m){ return m.userId === rt.currentUser.id; })){ window.location.reload(); return; }
-      if(isLiveBulkWs(wsId)) loadWsMemberList();
+      if(isLiveBulkWs(wsId)) loadWsMemberList({silent:true});
       toast("已调整 " + changed + " 人的空间角色为「" + roleLabel(role) + "」" + (changed < changing.length ? "，其余人保持不变" : ""), "fs");
     }).catch(function(ex){ memberBulkError(layer, ex); });
   });
@@ -1691,7 +1728,7 @@ function bulkRemoveMembers(){
     }, Promise.resolve()).then(function(){
       if(!isLiveBulkWs(wsId)) return;
       memberSelection.clear();
-      loadWsMemberList();
+      loadWsMemberList({silent:true});
       toast("已移出 " + (removable.length - failed) + " 人" + (failed ? "，" + failed + " 人失败请重试" : ""), failed ? "warn" : "fs");
     });
   });
@@ -1739,8 +1776,8 @@ function openMemberBulk(kind){
     }
   });
 })();
-function loadWsMemberList(){
-  wsMemberList.innerHTML = UI.skeletonRows(2);
+function loadWsMemberList(opts){
+  if(!(opts && opts.silent)) wsMemberList.innerHTML = UI.skeletonRows(2);
   var rawWsId = rt.currentWs.id;
   var wsId = encodeURIComponent(rawWsId);
   var myRole = rt.currentWs.myRole;
@@ -1845,7 +1882,7 @@ function editMemberLabel(userId, kind){
       m[field] = value;
       UI.closeModal(layer);
       window.dispatchEvent(new CustomEvent(isJob ? "ds:member-job-title-changed" : "ds:member-company-changed", {detail:{workspaceId:wsId, userId:userId, jobTitle:isJob ? value : undefined, companyName:isJob ? undefined : value}}));
-      if(rt.currentWs && rt.currentWs.id === wsId) loadWsMemberList();
+      if(rt.currentWs && rt.currentWs.id === wsId) loadWsMemberList({silent:true});
       toast(value ? "已保存" + (isJob ? "默认岗位" : "公司") + "「" + value + "」" : "已清除" + (isJob ? "默认岗位" : "公司"), "fs");
     }).catch(function(ex){ busy = false; form.querySelectorAll("button,input").forEach(function(el){ el.disabled = false; }); err.textContent = ex.message || "保存失败，请重试"; });
   });
@@ -1983,7 +2020,7 @@ wsMemberList.addEventListener("change", function(e){
     if(rt.currentUser && userId === rt.currentUser.id){ window.location.reload(); return; }
     /* 角色影响矩阵的整行展示（全部项目 / 逐项目），旧缓存必须作废后再刷新 */
     rt.projectAccessCache = null;
-    loadWsMemberList();
+    loadWsMemberList({silent:true});
     if(settingsTab === "members") loadProjectAccess();
   }).catch(function(ex){
     sel.disabled = false;
@@ -2264,7 +2301,7 @@ function saveProjectAccessCell(state, projectId, access){
     setAccessSaveState(state, "所有改动已保存", "saved");
     renderProjectAccessDrawer();
     renderProjectAccess();
-    loadWsMemberList();
+    loadWsMemberList({silent:true});
     toast("已保存「" + (project ? project.name : "项目") + "」：" + accessLabel(access), "fs");
   }).catch(function(ex){
     if(state.closed || accessDrawerState !== state) return;
@@ -2298,7 +2335,7 @@ function resetProjectAccessDefaults(){
     setAccessSaveState(state, "已恢复默认口径", "saved");
     renderProjectAccessDrawer();
     renderProjectAccess();
-    loadWsMemberList();
+    loadWsMemberList({silent:true});
     toast("已恢复为默认项目权限", "fs");
   }).catch(function(ex){
     if(state.closed || accessDrawerState !== state) return;
@@ -2318,8 +2355,6 @@ $("set-access") && $("set-access").addEventListener("click", function(e){
 /* ---------- 档位能力矩阵（可参与 / 可测试各能做什么） ---------- */
 var accessCapData = null;
 var accessCapBusy = false;
-/* 可测试不得具备的写权限类能力：与后端校验口径一致，前端只读展示 */
-var CAP_TEST_FORBIDDEN = ["edit_workitem", "manage_project"];
 function canManageAccessPolicy(){
   var role = rt.currentWs && rt.currentWs.myRole;
   return role === "owner" || role === "admin";
@@ -2375,7 +2410,6 @@ function renderAccessCapCfg(){
     var wChecked = write.indexOf(opt.value) >= 0;
     var tChecked = test.indexOf(opt.value) >= 0;
     var wLocked = opt.value === "edit_workitem";
-    var tLocked = CAP_TEST_FORBIDDEN.indexOf(opt.value) >= 0;
     return '<tr data-cap-row="' + esc(opt.value) + '">' +
       '<td><span class="access-cap-name">' + esc(opt.label) + '</span>' +
         '<span class="access-cap-desc">' + esc(opt.description || "") + '</span></td>' +
@@ -2383,8 +2417,7 @@ function renderAccessCapCfg(){
         (wChecked ? " checked" : "") + (wLocked || !canManage ? " disabled" : "") +
         (wLocked ? ' aria-label="可参与必选"' : '') + ' /></td>' +
       '<td class="access-cap-col"><input type="checkbox" data-cap-tier="test"' +
-        (tChecked ? " checked" : "") + (tLocked || !canManage ? " disabled" : "") +
-        (tLocked ? ' aria-label="可测试不支持该能力"' : '') + ' /></td>' +
+        (tChecked ? " checked" : "") + (!canManage ? " disabled" : "") + ' /></td>' +
     '</tr>';
   }).join("");
   box.innerHTML = '<table class="manager-tbl access-cap-table"><thead><tr>' +
@@ -2578,7 +2611,7 @@ function submitInvite(){
         : "通用链接可多人使用，对方需先有账号";
       copyToClipboard(inviteLink(res.id), "邀请链接已复制（" + usage + "；" +
         (grants.length ? ("加入后" + grantCountText(counts)) : "加入后暂无项目权限，需在成员列表再分配") + "）");
-      if(rt.currentWs && rt.currentWs.id === session.wsId) loadInvites();
+      if(rt.currentWs && rt.currentWs.id === session.wsId) loadInvites({silent:true});
     }).catch(function(ex){
       toast(ex.message || "生成失败", "bad");
     }).then(function(){
@@ -2608,10 +2641,10 @@ function submitInvite(){
 function inviteLink(code){
   return window.location.origin + API.appBase + "/join.html?code=" + encodeURIComponent(code);
 }
-function loadInvites(){
+function loadInvites(opts){
   var listEl = $("inviteList");
   if(!listEl || !rt.currentWs) return;
-  listEl.innerHTML = UI.skeletonRows(1);
+  if(!(opts && opts.silent)) listEl.innerHTML = UI.skeletonRows(1);
   API.getAllPages("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/invites").then(function(list){
     rt.inviteCache = list || [];
     renderInvites();
@@ -2645,8 +2678,8 @@ function renderInvites(){
     '</div>';
   }).join("");
 }
-function loadColCfg(){
-  colCfgList.innerHTML = UI.skeletonRows(2);
+function loadColCfg(opts){
+  if(!(opts && opts.silent)) colCfgList.innerHTML = UI.skeletonRows(2);
   API.get("/api/columns").then(function(defs){
     rt.doneColDef = null;
     rt.colDefsCache = (defs || []).filter(function(d){
@@ -2847,11 +2880,11 @@ colCfgList.addEventListener("click", function(e){
     var moved = rt.colDefsCache.splice(idx, 1)[0];
     rt.colDefsCache.splice(to, 0, moved);
     API.put("/api/columns/order", { ids: rt.colDefsCache.map(function(d){ return d.id; }) }).then(function(){
-      loadColCfg();
+      loadColCfg({silent:true});
       loadBoard({silent:true});
     }).catch(function(ex){
       toast(ex.message || "排序失败", "bad");
-      loadColCfg();
+      loadColCfg({silent:true});
     });
     return;
   }
@@ -2867,7 +2900,7 @@ colCfgList.addEventListener("click", function(e){
       if(!ok) return;
       API.del("/api/columns/" + encodeURIComponent(id)).then(function(){
         toast("已删除列「" + col.name + "」", "fs");
-        loadColCfg();
+        loadColCfg({silent:true});
         loadBoard({silent:true});
       }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
     });
@@ -2881,7 +2914,7 @@ $("btnColAdd").addEventListener("click", function(){
     toast("已添加列「" + name + "」", "fs");
     colNewName.value = "";
     if(colNewRule) colNewRule.value = "normal";
-    loadColCfg();
+    loadColCfg({silent:true});
     loadBoard({silent:true});
   }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
 });
@@ -2931,13 +2964,13 @@ function loadWsCatProjects(){
     wsCatList.innerHTML = '<div class="foot-note">项目加载失败：' + esc(ex.message || "网络异常") + '</div>';
   });
 }
-function loadWsCatCfg(){
+function loadWsCatCfg(opts){
   if(!wsCatList) return;
   var pid = wsCatProjectId();
   var seq = ++wsCatSeq;
   wsCatCache = [];
   if(!pid){ renderWsCatCfg(); return; }
-  wsCatList.innerHTML = UI.skeletonRows(2);
+  if(!(opts && opts.silent)) wsCatList.innerHTML = UI.skeletonRows(2);
   API.get("/api/categories?project=" + encodeURIComponent(pid)).then(function(list){
     if(seq !== wsCatSeq) return;
     wsCatCache = list || [];
@@ -2981,12 +3014,12 @@ function saveWsCatRow(id){
   if(!row) return;
   var name = row.querySelector("[data-wscat-name]").value.trim();
   var color = row.querySelector("[data-wscat-color]").value;
-  if(!name){ toast("分类名不能为空", "warn"); loadWsCatCfg(); return; }
+  if(!name){ toast("分类名不能为空", "warn"); loadWsCatCfg({silent:true}); return; }
   API.put("/api/categories/" + encodeURIComponent(id), { name: name, color: color }).then(function(){
     toast("已更新分类「" + name + "」", "fs");
-    loadWsCatCfg();
+    loadWsCatCfg({silent:true});
     wsCatRefreshDependents();
-  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadWsCatCfg(); });
+  }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); loadWsCatCfg({silent:true}); });
 }
 if(wsCatProjectSel) wsCatProjectSel.addEventListener("change", function(){ loadWsCatCfg(); });
 if(wsCatList) wsCatList.addEventListener("change", function(e){
@@ -3008,9 +3041,9 @@ if(wsCatList) wsCatList.addEventListener("click", function(e){
     var moved = wsCatCache.splice(idx, 1)[0];
     wsCatCache.splice(to, 0, moved);
     API.put("/api/categories/order?project=" + encodeURIComponent(wsCatProjectId()), { ids: wsCatCache.map(function(c){ return c.id; }) }).then(function(){
-      loadWsCatCfg();
+      loadWsCatCfg({silent:true});
       wsCatRefreshDependents();
-    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadWsCatCfg(); });
+    }).catch(function(ex){ toast(ex.message || "排序失败", "bad"); loadWsCatCfg({silent:true}); });
     return;
   }
   if(e.target.closest("[data-wscat-del]")){
@@ -3041,7 +3074,7 @@ if(wsCatList) wsCatList.addEventListener("click", function(e){
         if(!ok) return;
         API.del("/api/categories/" + encodeURIComponent(id) + "?targetId=" + encodeURIComponent(target.id)).then(function(){
           toast("已删除分类「" + cat.name + "」，工作项与需求已迁到「" + target.name + "」", "fs");
-          loadWsCatCfg();
+          loadWsCatCfg({silent:true});
           wsCatRefreshDependents();
         }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
       });
@@ -3057,7 +3090,7 @@ if(btnWsCatAdd) btnWsCatAdd.addEventListener("click", function(){
   API.post("/api/categories?project=" + encodeURIComponent(pid), { name: name, color: wsCatNewColor.value }).then(function(){
     toast("已添加分类「" + name + "」", "fs");
     wsCatNewName.value = "";
-    loadWsCatCfg();
+    loadWsCatCfg({silent:true});
     wsCatRefreshDependents();
   }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
 });
@@ -3084,8 +3117,8 @@ function renderPriorityCfg(){
   $("priorityCfgHint").textContent = readOnly ? "查看者只能查看，不能修改配置" : "保存后同步到工作项、需求、筛选与报表";
   setPriorityCfgBusy(priorityCfgBusy);
 }
-function loadPriorityCfg(){
-  $("priorityCfgList").innerHTML = UI.skeletonRows(2);
+function loadPriorityCfg(opts){
+  if(!(opts && opts.silent)) $("priorityCfgList").innerHTML = UI.skeletonRows(2);
   API.get("/api/priorities").then(function(defs){
     priorityCfgCache = defs || [];
     renderPriorityCfg();
@@ -3097,7 +3130,7 @@ function loadPriorityCfg(){
 }
 function afterPriorityCfgChange(message){
   return loadPriorities(null, true).then(function(){
-    loadPriorityCfg();
+    loadPriorityCfg({silent:true});
     loadBoard({silent:true});
     toast(message, "fs");
   });
@@ -3124,7 +3157,7 @@ $("btnPrioritySave").addEventListener("click", function(){
   }).catch(function(ex){
     setPriorityCfgBusy(false);
     toast(ex.message || "保存失败", "bad");
-    loadPriorityCfg();
+    loadPriorityCfg({silent:true});
   });
 });
 $("btnPriorityReset").addEventListener("click", function(){
@@ -3263,10 +3296,10 @@ function initReportHourOptions(){
   for(var h = 0; h < 24; h++) html += '<option value="' + h + '">' + pad2(h) + ":00</option>";
   sel.innerHTML = html;
 }
-function loadAutomation(){
+function loadAutomation(opts){
   if(!$("set-automation")) return;
   initReportHourOptions();
-  $("automationRules").innerHTML = UI.skeletonRows(3);
+  if(!(opts && opts.silent)) $("automationRules").innerHTML = UI.skeletonRows(3);
   API.get("/api/automation").then(function(d){
     automationData = d || {};
     renderAutomationRules();
@@ -3340,7 +3373,7 @@ function saveReportSubscriptions(){
     API.put("/api/automation/reports/weekly", weekly),
     API.put("/api/automation/reports/version", version)
   ]).then(function(){
-    loadAutomation();
+    loadAutomation({silent:true});
     toast("报告订阅已保存", "fs");
   }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); });
 }
@@ -3381,7 +3414,7 @@ document.querySelectorAll("[data-report-send]").forEach(function(btn){
     btn.disabled = true;
     API.post("/api/automation/reports/weekly/send").then(function(d){
       toast((d && d.message) || "已发送", d && d.sent ? "fs" : "warn");
-      loadAutomation();
+      loadAutomation({silent:true});
     }).catch(function(ex){ toast(ex.message || "发送失败", "bad"); }).then(function(){ btn.disabled = false; });
   });
 });
@@ -4572,7 +4605,7 @@ $("btnWsMemberAdd").addEventListener("click", function(){
   API.post("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/members", { username: un }).then(function(){
     toast("已添加成员 @" + un, "fs");
     resetMemberPicker();
-    loadWsMemberList();
+    loadWsMemberList({silent:true});
     loadWorkspaces(rt.currentUser);
   }).catch(function(ex){ toast(ex.message || "添加失败", "bad"); });
 });
@@ -4607,7 +4640,7 @@ wsMemberList.addEventListener("click", function(e){
     if(!ok) return;
     API.del("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/members/" + encodeURIComponent(uid)).then(function(){
       if(isSelf){ toast("已退出空间", "fs"); window.location.reload(); }
-      else { toast("已移除成员", "fs"); loadWsMemberList(); loadWorkspaces(rt.currentUser); }
+      else { toast("已移除成员", "fs"); loadWsMemberList({silent:true}); loadWorkspaces(rt.currentUser); }
     }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
   });
 });
@@ -4681,7 +4714,7 @@ $("inviteList").addEventListener("click", function(e){
       if(!ok) return;
       API.del("/api/workspaces/" + encodeURIComponent(rt.currentWs.id) + "/invites/" + encodeURIComponent(id)).then(function(){
         toast("已撤销邀请链接", "fs");
-        loadInvites();
+        loadInvites({silent:true});
       }).catch(function(ex){ toast(ex.message || "撤销失败", "bad"); });
     });
   }
@@ -5047,7 +5080,7 @@ function toggleUserDisabled(u){
     API.put("/api/admin/users/" + encodeURIComponent(u.id) + "/disabled?disabled=" + disabling, {}).then(function(){
       toast(disabling ? "已停用账号「" + u.displayName + "」（历史数据保留）"
                       : "已启用账号「" + u.displayName + "」", "fs");
-      loadUsers();
+      loadUsers(true);
     }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
   };
   if(!disabling){ run(); return; }
@@ -5066,7 +5099,7 @@ function removeUser(u){
     if(!ok) return;
     API.del("/api/admin/users/" + encodeURIComponent(u.id)).then(function(){
       toast("已删除账号「" + u.displayName + "」", "fs");
-      loadUsers();
+      loadUsers(true);
       loadUserMemberships(true);
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
   });
@@ -5134,7 +5167,7 @@ $("dlgUserEditForm").addEventListener("submit", function(e){
     editingUserId = null;
     UI.closeModal($("dlgUserEdit"));
     toast("已保存账号「" + name + "」", "fs");
-    loadUsers();
+    loadUsers(true);
     loadBoard({silent:true});
   }).catch(function(ex){
     btn.disabled = false;
@@ -5164,7 +5197,7 @@ $("btnUserAdd").addEventListener("click", function(){
     btn.disabled = false;
     toast("已创建账号「" + u.displayName + "」（@" + u.username + "）", "fs");
     $("uNewName").value = ""; $("uNewDisplay").value = ""; $("uNewPass").value = "";
-    loadUsers();
+    loadUsers(true);
   }).catch(function(ex){
     btn.disabled = false;
     toast(ex.message || "新建失败", "bad");

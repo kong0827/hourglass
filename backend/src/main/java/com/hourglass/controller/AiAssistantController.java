@@ -208,7 +208,8 @@ public class AiAssistantController {
                     "AI 助手确认执行被拒绝（" + e.getCode() + "）：" + e.getMessage(), request);
             throw e;
         }
-        String targetId = "demand".equals(out.getKind()) ? out.getDemandId() : out.getTaskId();
+        String targetId = "demand".equals(out.getKind()) ? out.getDemandId()
+                : "version".equals(out.getKind()) ? out.getVersionId() : out.getTaskId();
         audit.recordCurrent(ws.getId(), "ai_assistant_exec", out.getKind(), targetId, out.getTitle(), true,
                 "AI 助手确认执行：" + out.getMessage(), request);
         return ApiResult.ok(out);

@@ -117,7 +117,11 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
   "delivery", "investment", "workcolumn", "canceled", "tree", "chain",
   /* 周五补记顶层有 function bodyEl()，与 core/sheet-viewer 的 var bodyEl 同名；
      团队周回顾顶层有 render 等通用名。真实 ESM 各自独立作用域，平铺会互相覆盖 */
-  "catchup", "review-team", "mine"];
+  "catchup", "review-team", "mine",
+  /* record 顶层有 function wire / load，与 core/ui 的弹窗接线、core/nav-telemetry 的
+     埋点读写同名：平铺后函数声明互相覆盖，开确认框和切页面都会抛错。
+     同时它由 router 的 loadView("record") 加载，必须留在本清单里注册到 __HG_MODULES__ */
+  "record"];
 const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js"; })
   .concat(["core/list-preferences.js", "core/activity-ui.js", "views/manager-shared.js",
     /* view-loader 的 const cache 与 transitions.js 的 var cache 同名：
@@ -136,7 +140,21 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     /* 侧栏摆件顶层 function defs 与 lib/caliber-help 的同名函数撞车：平铺后口径说明的版本
        覆盖摆件版，外观面板渲染 7 个形态时直接抛「defs is not a function」，面板空白。
        真实 ESM 各文件独立作用域，没有这个问题 */
-    "core/side-ornament.js"]));
+    "core/side-ornament.js",
+    /* 表情面板的 const PANEL_W 与日期下拉的 var PANEL_W 同名：平铺后整包 SyntaxError，
+       预览稿完全不启动。真实 ESM 各文件独立作用域，没有这个问题 */
+    "core/emoji-kit.js",
+    /* 这两个模块顶层各有一个自己的 var state，平铺后会覆盖 core/state 的全局筛选状态，
+       所有筛选计数都开始读不存在的字段。真实 ESM 各文件独立作用域，没有这个问题 */
+    "core/release-ai.js", "core/similar-hints.js",
+    /* 导航埋点顶层 function load / save 与其它平铺模块同名：closeSegment 会调到别人的 load，
+       切页面直接抛「route.versionId of undefined」。真实 ESM 各自独立作用域 */
+    "core/nav-telemetry.js",
+    /* no-autofill 顶层 function scan 与 ai-field 的同名：平铺后函数声明被 ai-field 版覆盖，
+       no-autofill 模块初始化时调 scan(document) 实际跑进 ai-field.scan，此时 DAI 还在
+       var 提升阶段尚未赋值，新建文档/版本/用例抽屉的 AI 入口注入直接抛错。
+       真实 ESM 各文件独立作用域，没有这个问题 */
+    "core/no-autofill.js"]));
 
 /** 收集模块的导出表：外部名 → 本地标识符（export { open as openSearchPalette }） */
 function collectExports(code) {

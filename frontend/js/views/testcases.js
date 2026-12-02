@@ -18,7 +18,7 @@ import { activeView, showView, syncNavState, updateSubnavState } from "../core/r
 import { PRIORITIES, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
-import { memberToOption, optionSubText, openPeoplePicker } from "../lib/people-picker.js";
+import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
 import { openDemandDetailById } from "./demands.js";
 import { downloadCsv } from "./manager-shared.js";
@@ -738,6 +738,18 @@ function loadCases(opts){
     return false;
   });
 }
+/* 行内动作（评审通过 / 驳回、批量操作）后的刷新：不闪骨架、保留滚动位置，
+   否则在「待评审」队列里连续处理几条，每点一次都会被打回列表顶部。 */
+function loadCasesKeepingScroll(){
+  var viewEl = document.getElementById("view-testcases");
+  var keepTop = viewEl ? viewEl.scrollTop : 0;
+  function restore(){ if(viewEl && viewEl.isConnected) viewEl.scrollTop = keepTop; }
+  return loadCases({ quiet:true }).then(function(res){
+    restore();
+    requestAnimationFrame(restore);
+    return res;
+  });
+}
 /* ---------- 用例评审（可选启用） ---------- */
 function hideCaseReviewCtl(){
   var box = $("tcReviewCtl");
@@ -840,8 +852,8 @@ function decideCaseReview(id, action){
       { action: action, note: note || null }).then(function(row){
         applyCaseReviewRow(row);
         toast(action === "approve" ? "已通过评审" : "已驳回评审", "fs");
-        /* 待评审视图里该行已不属于队列：重新拉取让行从列表消失 */
-        if(reviewOnly) loadCases();
+        /* 待评审视图里该行已不属于队列：原地重拉让行消失，不打断继续评审的滚动位置 */
+        if(reviewOnly) loadCasesKeepingScroll();
         loadCaseReviewState(c.reqId);
       }).catch(function(ex){ toast(ex.message || "评审操作失败", "bad"); });
   }
@@ -1907,7 +1919,7 @@ function loadDefects(opts){
     return Promise.resolve(false);
   }
   var key = defectScopeKey();
-  if(!badgeOnly){
+  if(!badgeOnly && !(opts && opts.quiet)){
     $("tcDefRows").innerHTML = UI.skeletonRows(4);
     $("tcDefStats").innerHTML = "";
     $("tcDefFoot").textContent = "";
@@ -5016,7 +5028,7 @@ function saveBatchEdit(){
     $("btnBatchSave").disabled = false;
     UI.closeModal($("dlgCaseBatch"));
     clearCaseSel();
-    loadCases();
+    loadCasesKeepingScroll();
   }).catch(function(ex){
     caseBatchSaving = false;
     $("btnBatchSave").disabled = false;
@@ -5040,7 +5052,7 @@ function batchDeleteCases(){
       if(r && r.skipped) msg += "，跳过 " + r.skipped + " 条（已不存在或无权删除）";
       toast(msg, "fs");
       clearCaseSel();
-      loadCases();
+      loadCasesKeepingScroll();
     });
   }).catch(function(ex){ toast(ex.message || "批量删除失败", "bad"); });
 }
@@ -5063,7 +5075,7 @@ function batchApproveReview(){
       }
       toast(msg, "fs");
       clearCaseSel();
-      loadCases();
+      loadCasesKeepingScroll();
     });
   }).catch(function(ex){ toast(ex.message || "批量通过评审失败", "bad"); });
 }
@@ -6749,7 +6761,7 @@ function saveCaseDetailDraft(){
     });
     toast("用例已保存");
     renderCaseDetail();
-    loadCases();
+    loadCasesKeepingScroll();
   }).catch(function(ex){
     caseDetailSaving = false;
     setCaseBusy(btn, false);
@@ -6825,7 +6837,7 @@ function saveCasePatch(c, patch, okMsg, ed){
       if(!ed || caseInlineEdit === ed){ caseInlineEdit = null; caseInlineNewStep = null; }
       toast(okMsg || "已保存");
       renderCaseDetail();
-      loadCases();
+      loadCasesKeepingScroll();
       return true;
     }).catch(function(ex){
       toast(ex.message || "保存失败", "bad");
@@ -7540,7 +7552,7 @@ function removeCase(id){
   if(!window.confirm("删除用例「" + c.title + "」？其执行记录将一并删除。")) return;
   API.del("/api/test-cases/" + encodeURIComponent(id)).then(function(){
     toast("用例已删除");
-    loadCases();
+    loadCasesKeepingScroll();
   }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
 }
 
@@ -7550,7 +7562,7 @@ function copyCase(id){
   if(c && !caseWritable(c)){ toast("当前项目只读，无法复制用例", "warn"); return; }
   API.post("/api/test-cases/" + encodeURIComponent(id) + "/copy", {}).then(function(created){
     toast("已复制为「" + ((created && created.title) || "新用例") + "」");
-    loadCases();
+    loadCasesKeepingScroll();
   }).catch(function(ex){ toast(ex.message || "复制失败", "bad"); });
 }
 
@@ -7892,6 +7904,7 @@ function fillRunExecutor(){
     : '<option value="' + esc(me.id || "") + '">' + esc(me.displayName || "当前登录人") + '</option>';
   sel.innerHTML = opts;
   sel.value = me.id || "";
+  syncExecutorField("runExecutor");
 }
 function runStepListHTML(steps){
   if(!steps || !steps.length) return '<p class="rc-empty">该用例没有填写执行步骤。</p>';
@@ -7969,6 +7982,7 @@ function resetRunDefect(reqId){
   $("runNote").disabled = false;
   $("runEnvironment").disabled = false;
   $("runExecutor").disabled = false;
+  syncExecutorField("runExecutor");
   document.querySelectorAll("#segCaseRun [data-run-status], #runContext .rs-rs, #runContext .rs-reset, #runContext .rs-note, #runKitMount input").forEach(function(el){ el.disabled = false; });
   $("runDefectNotice").hidden = true;
   $("runDefectSection").hidden = true;
@@ -8129,6 +8143,7 @@ function lockRecordedRun(){
   $("runNote").disabled = true;
   $("runEnvironment").disabled = true;
   $("runExecutor").disabled = true;
+  syncExecutorField("runExecutor");
   document.querySelectorAll("#segCaseRun [data-run-status], #runContext .rs-rs, #runContext .rs-reset, #runContext .rs-note, #runKitMount input").forEach(function(el){ el.disabled = true; });
 }
 function finishRun(res, advance, fromPlan, defectCreated){
@@ -8156,12 +8171,7 @@ function finishRun(res, advance, fromPlan, defectCreated){
 }
 function refreshAfterRun(caseId, fromPlan){
   if(fromPlan) return;
-  var viewEl = document.getElementById("view-testcases");
-  var keepTop = viewEl ? viewEl.scrollTop : 0;
-  function restoreCaseScroll(){ if(viewEl && viewEl.isConnected) viewEl.scrollTop = keepTop; }
-  loadCases({ quiet: true }).then(function(){
-    restoreCaseScroll();
-    requestAnimationFrame(restoreCaseScroll);
+  loadCasesKeepingScroll().then(function(){
     if(caseDetailId === caseId){
       renderCaseDetail();
       loadCaseDetailRuns(caseId);
@@ -8285,7 +8295,7 @@ function doDefect(){
       caseDefecting = false;
       setCaseBusy($("btnDoDefect"), false);
       toast("缺陷已创建" + (carried ? "，失败证据已复制到缺陷附件" : ""));
-      loadCases().then(function(){ if(caseDetailId) renderCaseDetail(); });
+      loadCasesKeepingScroll().then(function(){ if(caseDetailId) renderCaseDetail(); });
       if(sourcePlanId){ closePlanFailureDrawer(); openPlanDetail(sourcePlanId); }
       openTaskById(task.id);
     };
@@ -9369,6 +9379,41 @@ function openPlanDialog(id, targetReqId){
     $("pVersion").value = cur;
   }).catch(function(){ /* 版本下拉失败不阻塞：保留当前关联 */ });
 }
+/* 执行人字段：隐藏 select 继续承载取值，按钮负责展示公司与打开统一浮层 */
+function syncExecutorField(selId){
+  var sel = $(selId), btn = $(selId + "Btn");
+  if(!sel || !btn) return;
+  var m = (rt.wsMembersCache || []).filter(function(x){ return x.userId === sel.value; })[0];
+  var opt = m ? memberToOption(m) : null;
+  var emptySub = selId === "runExecutor" ? "点击选择成员" : "未指派（不进「待我执行」）";
+  btn.innerHTML = peopleFieldHTML(opt, "未指派", emptySub);
+  btn.classList.toggle("is-empty", !opt);
+  btn.disabled = !!sel.disabled;
+  btn.setAttribute("aria-label", opt ? ("执行人：" + opt.name + "，点击修改") : "执行人：未指派，点击选择成员");
+}
+function openExecutorPicker(selId, title){
+  var sel = $(selId), btn = $(selId + "Btn");
+  if(!sel || !btn || btn.disabled) return;
+  var me = rt.currentUser || {};
+  var members = (rt.wsMembersCache || []).filter(function(m){ return (m.role || "member") !== "viewer"; });
+  var cur = members.filter(function(m){ return m.userId === sel.value; })[0];
+  openPeoplePicker({
+    anchor:btn, title:title,
+    options:members.map(memberToOption).filter(function(o){ return !!o.id; }),
+    currentId:sel.value || "", currentName:cur ? (cur.displayName || cur.username || cur.userId) : "",
+    allowClear:selId !== "runExecutor", clearLabel:"未指派",
+    emptyText:"暂无可指派成员",
+    foot:"执行人取当前空间成员；公司 / 部门 / 岗位仅展示。执行权限仍由服务端按项目校验。",
+    onPick:function(o){
+      sel.value = o ? o.id : "";
+      syncExecutorField(selId);
+    }
+  });
+}
+["pExecutor", "pwExecutor", "runExecutor"].forEach(function(selId){
+  var btn = $(selId + "Btn");
+  if(btn) btn.addEventListener("click", function(){ openExecutorPicker(selId, selId === "runExecutor" ? "执行人" : "计划执行人"); });
+});
 /* 计划执行人：空间成员（非查看者）；服务端再校验该项目是否可测试 */
 function fillPlanExecutor(current, selId){
   var sel = $(selId || "pExecutor");
@@ -9381,6 +9426,7 @@ function fillPlanExecutor(current, selId){
   }).join("");
   sel.innerHTML = opts;
   sel.value = current || "";
+  syncExecutorField(selId || "pExecutor");
 }
 /* 全部项目下新建计划先选项目；只有一个可测试项目时直接开向导。
    新建走三步向导（新手友好），编辑仍走原单页表单 openPlanDialog */
@@ -9560,7 +9606,7 @@ function savePlan(){
     setCaseBusy($("btnSavePlan"), false);
     UI.closeModal($("dlgPlan"));
     toast(editingPlanId ? "计划已更新" : "计划已创建", "fs");
-    loadPlans();
+    refreshPlansQuiet();
   }).catch(function(ex){
     planSaving = false;
     setCaseBusy($("btnSavePlan"), false);
@@ -9580,7 +9626,7 @@ function deletePlan(id){
     if(!ok) return;
     API.del("/api/test-plans/" + encodeURIComponent(id)).then(function(){
       toast("计划已删除", "fs");
-      loadPlans();
+      refreshPlansQuiet();
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
   });
 }
@@ -10092,7 +10138,7 @@ function afterStructureChange(){
     delete caseAllSets[caseReqId];
     loadCaseSetsAll(false);
   }
-  loadCases();
+  loadCasesKeepingScroll();
   return sets;
 }
 /* 分组写操作后的刷新：全部项目下只作废并重取该项目的树缓存，
@@ -11566,7 +11612,7 @@ function deleteCaseSet(id, reqId){
         loadCaseSetsAll(false);
         if(caseAllNarrow()) syncScopeBar();
         renderAllSetPanel();
-        if(caseAllProj === reqId && !caseAllSet) loadCases();
+        if(caseAllProj === reqId && !caseAllSet) loadCasesKeepingScroll();
       }else{
         afterStructureChange();
       }
@@ -12011,7 +12057,7 @@ function confirmPriorityDrop(t, drag){
     return API.put("/api/test-cases/batch", body).then(function(r){
       toast("已更新 " + ((r && r.updated) || 0) + " 条用例的优先级", "fs");
       clearCaseSel();
-      loadCases();
+      loadCasesKeepingScroll();
     }).catch(function(ex){ toast(ex.message || "改优先级失败", "bad"); });
   });
 }
@@ -12321,8 +12367,8 @@ function doPbfAdd(){
     if(out.setError) toast("用例已加入计划，但动态分组「" + dynName + "」创建失败：" + out.setError, "warn");
     clearCaseSel();
     if(out.set) afterStructureChange();
-    else loadCases();
-    if(tcMode === "plans") loadPlans();
+    else loadCasesKeepingScroll();
+    if(tcMode === "plans") refreshPlansQuiet();
   }).catch(function(ex){
     pbf.busy = false;
     syncPbfAddBtn();
@@ -12759,7 +12805,7 @@ window.addEventListener("ds:task-saved", function(){
   if(document.body.dataset.view === "testcases" && tcMode === "defects"){
     /* 列 / 回归状态变化会改写关闭与重开口径：重开次数缓存跟着范围一起失效 */
     defReopen.key = "";
-    loadDefects();
+    loadDefects({ quiet:true });
   }
 });
 /* 用例 / 计划 / 矩阵 / 报告的关系与分页口径：放在问号弹层里，避免占用工具栏 */
@@ -13482,7 +13528,7 @@ function dropOrder(e){
   }).then(function(){
     reorderBusy = false;
     toast("用例顺序已更新", "fs");
-    loadCases();
+    loadCasesKeepingScroll();
   }).catch(function(ex){
     reorderBusy = false;
     toast(ex.message || "调整顺序失败", "bad");
@@ -14195,7 +14241,7 @@ $("runsList").addEventListener("click", function(e){
         toast("证据已删除", "fs");
         if(caseId && detailRunId) openRunDetailDialog(caseId, detailRunId, caseTitle, detailPlanId);
         else if(caseId) openRunsDialog(caseId, caseTitle);
-        loadCases();
+        loadCasesKeepingScroll();
       }).catch(function(ex){ del.disabled = false; toast(ex.message || "删除失败", "bad"); });
     });
     return;

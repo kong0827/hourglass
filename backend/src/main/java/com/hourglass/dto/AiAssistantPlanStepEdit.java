@@ -51,6 +51,9 @@ public class AiAssistantPlanStepEdit {
     @Size(max = 32, message = "工作项ID不合法")
     private String bindTaskId;
 
+    /* ---- create_version ---- */
+    private LocalDate targetDate;
+
     /* ---- demand_action ---- */
     @Size(max = 16, message = "需求动作不合法")
     private String demandAction;

@@ -78,14 +78,9 @@
 }
 .nav-sec{display:block;padding:10px 9px 4px;margin-top:2px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--text-3);}
 .nav-sec:first-child{margin-top:0;}
-/* 长导航项截断时，hover 显示完整名称提示（JS 可动态写入 title） */
-.nav-item[title]:hover::after,.nav-item[title]:focus-visible::after{
-  content:attr(title);
-  position:absolute;left:calc(100% + 8px);top:50%;transform:translateY(-50%);
-  padding:5px 9px;border-radius:var(--r-sm);
-  background:var(--text);color:var(--surface);font-size:12px;font-weight:550;
-  white-space:nowrap;pointer-events:none;z-index:100;box-shadow:var(--shadow-md);
-}
+/* 完整名称由原生 title 提供；不要用侧栏内部的绝对定位气泡做提示：
+   .side-nav 是纵向滚动容器，内部溢出会被裁掉，还会把 overflow-x 撑出横向滚动条。
+   收起态（rail）的名称气泡是 body 级的 .rail-tip（见 core/shell.js）。 */
 .nav-item{
   display:flex;align-items:center;gap:8px;height:31px;padding:0 9px;margin-bottom:1px;
   border-radius:7px;width:100%;flex:0 0 auto;position:relative;

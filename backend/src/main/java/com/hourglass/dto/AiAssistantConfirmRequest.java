@@ -45,6 +45,10 @@ public class AiAssistantConfirmRequest {
     @Size(max = 32, message = "工作项ID不合法")
     private String bindTaskId;
 
+    /* ---- create_version ---- */
+    /** 版本目标发布日期；名称复用 title，项目复用 reqId */
+    private LocalDate targetDate;
+
     /* ---- demand_action ---- */
     @Size(max = 32, message = "需求ID不合法")
     private String demandId;

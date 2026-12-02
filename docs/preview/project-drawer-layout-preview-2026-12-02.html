@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>项目抽屉布局 · 原型 2026-12-02</title>
+<!-- 直接引用前端真实样式，保证原型与实现同源，不会出现样式漂移 -->
+<link rel="stylesheet" href="../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../frontend/css/layout.css" />
+<link rel="stylesheet" href="../../frontend/css/components.css" />
+<link rel="stylesheet" href="../../frontend/css/views-projects-settings.css" />
+<link rel="stylesheet" href="../../frontend/css/views-analysis-branches.css" />
+<style>
+  html, body{height:100%;margin:0;}
+  body{background:var(--bg);}
+  .pv-toolbar{
+    position:fixed;top:16px;left:16px;z-index:9999;display:flex;align-items:center;gap:8px;
+    padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);
+    box-shadow:var(--shadow-md);font-size:12.5px;color:var(--text-2);
+  }
+  .pv-toolbar .seg{height:30px;}
+  .pv-toolbar .seg button{height:28px;font-size:12.5px;}
+  .pv-note{position:fixed;left:16px;bottom:16px;z-index:9999;max-width:420px;padding:10px 12px;
+    border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-md);
+    font-size:12px;line-height:1.7;color:var(--text-2);}
+  .pv-note b{color:var(--text);}
+</style>
+</head>
+<body>
+
+<div class="pv-toolbar">
+  <span>视图</span>
+  <div class="seg" id="pvView">
+    <button type="button" data-pv-view="new" class="on">新建项目</button>
+    <button type="button" data-pv-view="edit">编辑项目</button>
+  </div>
+  <div class="seg" id="pvTheme">
+    <button type="button" data-pv-theme="light" class="on">亮</button>
+    <button type="button" data-pv-theme="dark">暗</button>
+  </div>
+</div>
+<div class="pv-note">
+  <b>布局要点</b>：抽屉 840 宽、字段两列成对（描述｜目标、负责人｜项目集、计划｜状态），标题与底部操作栏常驻，中间表单独立滚动。<br />
+  窄屏（≤760）自动回单列；切换“编辑项目”可看到发布策略与分类配置时的长表单表现。
+</div>
+
+<div class="modal-layer side open" id="dlgProject" role="dialog" aria-modal="true">
+  <div class="sheet md proj-sheet"><div class="sheet-body proj-dlg-body">
+    <div class="panel">
+      <div class="panel-head"><h3 id="pvTitle">新建项目</h3><button class="icon-btn sm" type="button" aria-label="关闭">×</button></div>
+      <div class="stack proj-form-grid">
+
+        <div class="form-sec span2">基本信息</div>
+        <div class="field span2">
+          <label>项目名称 <span class="req">*</span></label>
+          <input type="text" placeholder="例如：资金上场小程序" />
+        </div>
+        <div class="field">
+          <label>项目描述</label>
+          <textarea placeholder="选填：目标、范围、验收标准…"></textarea>
+        </div>
+        <div class="field">
+          <label>项目目标</label>
+          <textarea placeholder="选填：一句话说明这个项目要达成的结果，会显示在项目驾驶舱首屏"></textarea>
+        </div>
+
+        <div class="form-sec span2">计划与负责人</div>
+        <div class="field">
+          <label>项目负责人</label>
+          <select><option>未指定</option><option>孔祥劲</option></select>
+        </div>
+        <div class="field">
+          <label>所属项目集</label>
+          <select><option>未分组</option><option>资金业务平台</option></select>
+        </div>
+        <div class="row row-gap">
+          <div class="field" style="flex:1">
+            <label>计划开始</label>
+            <input type="date" />
+          </div>
+          <div class="field" style="flex:1">
+            <label>计划结束</label>
+            <input type="date" />
+          </div>
+        </div>
+        <div class="field">
+          <label>项目状态</label>
+          <div class="seg">
+            <button type="button" class="on">进行中</button>
+            <button type="button">已交付</button>
+            <button type="button">已搁置</button>
+          </div>
+        </div>
+
+        <div class="form-sec span2" id="pvMembersSec">项目成员</div>
+        <div class="field span2" id="pvMembers">
+          <label>初始成员 <small class="tc-optional">仅新建时生效</small></label>
+          <div class="proj-member-grid">
+            <div class="proj-member-row"><label class="proj-member-pick"><input type="checkbox" /><span class="proj-member-name">李静怡</span></label><select disabled><option>可参与</option></select></div>
+            <div class="proj-member-row"><label class="proj-member-pick"><input type="checkbox" checked /><span class="proj-member-name">王浩然</span></label><select><option>可参与</option><option>只读</option></select></div>
+            <div class="proj-member-row"><label class="proj-member-pick"><input type="checkbox" /><span class="proj-member-name">陈思远</span></label><select disabled><option>可参与</option></select></div>
+            <div class="proj-member-row"><label class="proj-member-pick"><input type="checkbox" /><span class="proj-member-name">赵敏</span><span class="proj-member-role">查看者</span></label><select disabled><option>只读</option></select></div>
+          </div>
+        </div>
+
+        <div class="form-sec span2">高级设置</div>
+        <div class="field span2" id="pvTemplate">
+          <label>项目模板 <small class="tc-optional">仅新建时生效</small></label>
+          <select><option>空白项目</option><option>标准研发项目</option></select>
+          <p class="foot-note">只补充缺失的列、文档骨架、测试分类与默认版本，不覆盖已有内容</p>
+        </div>
+        <div class="field span2" id="pvPolicy" hidden>
+          <label>发布检查策略</label>
+          <select><option>标准（默认）</option><option>严格</option><option>宽松</option></select>
+          <p class="foot-note">发布时按此判断测试证据：标准＝发布必测失败 / 阻塞才阻断，必测未执行只提醒；严格＝必测未执行、任意用例失败或未执行都阻断；宽松＝只提醒，不阻断。修改后立即生效；已确认的发布记录保留当时的策略和结论。</p>
+        </div>
+        <div class="field span2" id="pvCats" hidden>
+          <label>分类 <small class="tc-optional">按项目配置</small></label>
+          <div class="cfg-list">
+            <div class="cfg-row"><span class="handle">⋮⋮</span><input type="color" value="#3370ff" /><input type="text" value="客户跟进" /><button class="cc-act" type="button">↑</button><button class="cc-act" type="button">↓</button><button class="cc-act dan" type="button">×</button></div>
+            <div class="cfg-row"><span class="handle">⋮⋮</span><input type="color" value="#389e0d" /><input type="text" value="产品需求" /><button class="cc-act" type="button">↑</button><button class="cc-act" type="button">↓</button><button class="cc-act dan" type="button">×</button></div>
+            <div class="cfg-row"><span class="handle">⋮⋮</span><input type="color" value="#d48806" /><input type="text" value="数据报表" /><button class="cc-act" type="button">↑</button><button class="cc-act" type="button">↓</button><button class="cc-act dan" type="button">×</button></div>
+            <div class="cfg-row"><span class="handle">⋮⋮</span><input type="color" value="#98A2B3" /><input type="text" value="其他" /><button class="cc-act" type="button">↑</button><button class="cc-act" type="button">↓</button><button class="cc-act dan" type="button">×</button></div>
+          </div>
+          <div class="cfg-add">
+            <input type="color" value="#98A2B3" />
+            <input type="text" placeholder="新分类名，如：客户跟进" />
+            <button class="btn sm" type="button">添加分类</button>
+          </div>
+          <p class="foot-note">项目写成员可添加、改名与排序；删除分类需空间主、管理员或项目负责人且具备「维护项目资料」能力。</p>
+        </div>
+      </div>
+    </div>
+    <div class="proj-form-foot">
+      <div class="row row-gap">
+        <button class="btn primary" type="button" id="pvSave">新建项目</button>
+        <button class="btn" type="button" id="pvCancel" hidden>取消编辑</button>
+      </div>
+      <p class="foot-note">删除项目时其下工作项会保留，仅解除关联</p>
+    </div>
+  </div></div>
+</div>
+
+<script>
+  function setView(view){
+    var edit = view === "edit";
+    document.getElementById("pvTitle").textContent = edit ? "编辑项目" : "新建项目";
+    document.getElementById("pvSave").textContent = edit ? "保存" : "新建项目";
+    document.getElementById("pvCancel").hidden = !edit;
+    document.getElementById("pvTemplate").hidden = edit;
+    document.getElementById("pvPolicy").hidden = !edit;
+    document.getElementById("pvCats").hidden = !edit;
+    document.getElementById("pvMembersSec").hidden = edit;
+    document.getElementById("pvMembers").hidden = edit;
+    document.querySelectorAll("#pvView button").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-pv-view") === view);
+    });
+  }
+  function setTheme(theme){
+    document.documentElement.setAttribute("data-theme", theme);
+    document.querySelectorAll("#pvTheme button").forEach(function(b){
+      b.classList.toggle("on", b.getAttribute("data-pv-theme") === theme);
+    });
+  }
+  document.getElementById("pvView").addEventListener("click", function(e){
+    var b = e.target.closest("[data-pv-view]");
+    if(b) setView(b.getAttribute("data-pv-view"));
+  });
+  document.getElementById("pvTheme").addEventListener("click", function(e){
+    var b = e.target.closest("[data-pv-theme]");
+    if(b) setTheme(b.getAttribute("data-pv-theme"));
+  });
+  var params = new URLSearchParams(location.search);
+  if(params.get("view")) setView(params.get("view"));
+  if(params.get("theme")) setTheme(params.get("theme"));
+</script>
+</body>
+</html>

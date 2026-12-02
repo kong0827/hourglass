@@ -81,10 +81,11 @@ public class DemandController {
         return ApiResult.ok(demandService.board(ctx.getWsId(), ctx.getUserId(), query));
     }
 
-    /** 需求池分页：看板单列滚动加载 + 列表模式的筛选/排序/分页 */
+    /** 需求池分页：看板单列滚动加载 + 列表模式的筛选/排序/分页；statuses 为多状态筛选（与 status 互斥） */
     @GetMapping({"/api/demands", "/api/demands/page"})
     public ApiResult<DemandPage> page(@RequestParam(required = false) String reqId,
                                       @RequestParam(required = false) String status,
+                                      @RequestParam(required = false) String statuses,
                                       @RequestParam(required = false) String q,
                                       @RequestParam(required = false) String pris,
                                       @RequestParam(required = false) String kinds,
@@ -99,15 +100,17 @@ public class DemandController {
                                       @RequestParam(required = false) Integer offset,
                                       @RequestParam(required = false) Integer limit,
                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
+        query.setStatuses(csv(statuses));
         return ApiResult.ok(demandService.page(ctx.getWsId(), ctx.getUserId(),
-                extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
-                        deliveryStage, versionId, closeReason, closeStage, focus)));
+                extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
 
     /** 需求池甘特：分页口径同列表，额外下发每条需求的阶段时间轴 */
     @GetMapping("/api/demands/gantt")
     public ApiResult<DemandGanttPage> gantt(@RequestParam(required = false) String reqId,
                                             @RequestParam(required = false) String status,
+                                            @RequestParam(required = false) String statuses,
                                             @RequestParam(required = false) String q,
                                             @RequestParam(required = false) String pris,
                                             @RequestParam(required = false) String kinds,
@@ -122,9 +125,10 @@ public class DemandController {
                                             @RequestParam(required = false) Integer offset,
                                             @RequestParam(required = false) Integer limit,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
+        DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
+        query.setStatuses(csv(statuses));
         return ApiResult.ok(demandService.gantt(ctx.getWsId(), ctx.getUserId(),
-                extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
-                        deliveryStage, versionId, closeReason, closeStage, focus)));
+                extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
 
     @GetMapping("/api/demands/workpage")

@@ -163,6 +163,8 @@ AI 助手六表：`ai_agent_run` 保存持久计划、排队、取消与执行�
 
 `166_app_user_email_unique.sql` 给 `app_user.email` 补唯一索引 `uk_email`：邮箱可作登录标识，此前只有服务层查重，并发注册/改邮箱可能写入重复值，导致邮箱登录静默命中最早注册的账号。NULL 不参与唯一约束；存量若有重复邮箱，脚本显式报错并列出重复值，需人工清理后重跑。可重复执行，表数量不变（仍 122 张表）。
 
+`167_app_notification_ref_kind_widen.sql` 只把 `app_notification.ref_kind` 从 `VARCHAR(20)` 放宽到 `VARCHAR(32)`：版本提测通知写入的 `version_test_submission` 有 23 个字符，超出原列宽后站内通知写入失败并被静默丢弃（邮件不受影响）。不改写入值、不改判定规则、不回填数据；索引 `idx_user_ref` 随列宽重建，长度预算仍在 InnoDB 限制内。可按当前列宽判断跳过，可重复执行，执行后表数量不变（仍 122 张表）。已有库先执行本脚本，再启动新 jar。
+
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
 
 ## 3. 基线漂移校验

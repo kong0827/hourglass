@@ -363,8 +363,8 @@ function projectAccess(reqId){
   if(reqId){
     var map = rt.currentWs && rt.currentWs.projectAccess;
     if(map && map[reqId]){
-      /* 只有 write 才是可写；read/none/test 都只读工作项（test 只放开测试链路） */
-      return map[reqId] === "write" ? "write" : "read";
+      /* 可参与，或可测试勾选了「编辑工作项」，才算可写 */
+      return canCap(reqId, "edit_workitem") ? "write" : "read";
     }
     for(var i = 0; i < rt.reqList.length; i++){
       if(rt.reqList[i].id === reqId && rt.reqList[i].access === "read") return "read";
@@ -487,7 +487,7 @@ function canEditTask(t){
 /**
  * 测试链路门（测试计划 / 执行用例 / 转缺陷 / 认领测试）：
  * 查看者恒 false；owner/admin 全量；成员需项目档位放开任一测试能力。
- * 与后端 canTest 同口径：test 只放开测试，不改工作项。
+ * 与后端 canTest 同口径：任一测试链能力或编辑工作项放开即可。
  */
 function canTestProject(reqId){
   return canAnyCap(reqId, ACCESS_CAP_TEST_UNION);

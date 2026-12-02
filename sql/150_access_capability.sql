@@ -6,8 +6,8 @@
 -- 本次把「档位 → 能力」的映射下沉为空间级配置：
 --   * 只存与内置默认不同的覆盖；空值/脏值一律回落到默认（等于改动前行为）。
 --   * 「不可见」「只读」保持固定：分别没有任何能力、只有查看能力，不参与配置。
---   * 「可参与」必须保留 edit_workitem；「可测试」不允许 edit_workitem / manage_project，
---     避免把测试专岗配成项目写权限。
+--   * 「可参与」必须保留 edit_workitem；「可测试」默认不含写权限类能力，
+--     可由空间主 / 管理员按团队情况放开 edit_workitem / manage_project。
 --
 -- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/150_access_capability.sql
 -- 可重复执行；只加列，不回填数据。须先执行 149_workspace_bug_close_access_scope.sql。
