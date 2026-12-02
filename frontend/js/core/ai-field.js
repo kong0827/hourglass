@@ -559,11 +559,37 @@ function formTargetKey(ctx){
 function onFormGenerate(){
   var ctx = formContext();
   if(!ctx || !ctx.host || ctx.readOnly) return;
-  if(!ctx.projectId || !ctx.title){
-    toast("先选择所属项目并填写标题", "warn");
+  /* 项目和标题分开提示，并对准缺失的那个字段：合并成一句会让人以为项目没选上 */
+  var gap = !ctx.projectId ? "project" : (!ctx.title ? "title" : "");
+  if(gap){
+    var noun = ctx.mode === "demand" ? "需求" : (ctx.entityType === "bug" ? "缺陷" : "工作项");
+    toast(gap === "project" ? "先选择所属项目，再让 AI 补全" : "先填写" + noun + "标题，再让 AI 补全", "warn");
+    focusFormGap(ctx, gap);
     return;
   }
   runFormRequest(ctx);
+}
+
+function focusFormGap(ctx, gap){
+  var demand = ctx.mode === "demand";
+  if(gap === "project"){
+    var sel = id(demand ? "dReq" : "iReq");
+    var picker = sel && sel.__scopeSelector;
+    if(picker && picker.trigger && !picker.trigger.hidden && !picker.trigger.disabled){
+      try{ picker.trigger.focus(); }catch(e){ /* noop */ }
+      return;
+    }
+    if(sel && !sel.disabled){ try{ sel.focus(); }catch(e){ /* noop */ } }
+    return;
+  }
+  var input = id(demand ? "dTitle" : "iTitle");
+  if(!input || input.disabled) return;
+  /* 需求表单已有 input 监听会清掉 invalid；工作项只在保存前标记，这里不驻留错误态 */
+  if(demand){
+    var field = input.closest(".field");
+    if(field) field.classList.add("invalid");
+  }
+  try{ input.focus(); }catch(e){ /* noop */ }
 }
 
 function runFormRequest(ctx){
