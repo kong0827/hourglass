@@ -207,14 +207,7 @@ export function buildNlChanges(task, parsed){
         patch: { owner: parsed.owner.name, ownerUserId: parsed.owner.id || null } });
     }
   }
-  if(parsed.priority && String(task.priority || "") !== parsed.priority){
-    changes.push({ field: "priority", label: "优先级", before: task.priority || "—", after: parsed.priority,
-      patch: { priority: parsed.priority } });
-  }
-  if(parsed.dueDate && String(task.dueDate || "") !== parsed.dueDate){
-    changes.push({ field: "dueDate", label: "截止日", before: fmtDue(task.dueDate) || "未设置", after: fmtDue(parsed.dueDate),
-      patch: { dueDate: parsed.dueDate } });
-  }
+  /* 草稿行顺序与原型一致：负责人 → 关联需求 → 截止日 → 优先级 */
   if(parsed.demand){
     var dm = parsed.demand;
     if(dm.reqId && task.reqId && String(dm.reqId) !== String(task.reqId)){
@@ -223,6 +216,14 @@ export function buildNlChanges(task, parsed){
       changes.push({ field: "demandId", label: "关联需求", before: task.demandTitle || "未关联", after: demandLabel(dm),
         patch: { demandId: dm.id } });
     }
+  }
+  if(parsed.dueDate && String(task.dueDate || "") !== parsed.dueDate){
+    changes.push({ field: "dueDate", label: "截止日", before: fmtDue(task.dueDate) || "未设置", after: fmtDue(parsed.dueDate),
+      patch: { dueDate: parsed.dueDate } });
+  }
+  if(parsed.priority && String(task.priority || "") !== parsed.priority){
+    changes.push({ field: "priority", label: "优先级", before: task.priority || "—", after: parsed.priority,
+      patch: { priority: parsed.priority } });
   }
   return { changes: changes, blocked: blocked };
 }

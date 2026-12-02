@@ -212,3 +212,5 @@
 | 描述续写与零模型模板补全 | §4.5 | [inline-continue-1440](audit/prototypes/ai-permeation-2026-12-02/inline-continue-1440.html) | [inline-continue-390](audit/prototypes/ai-permeation-2026-12-02/inline-continue-390.html) |
 
 原型已逐张目视校验：无溢出、无遮盖错误；遮罩覆盖全视口，移动弹层吸底、批量条吸底。移动端页面带 viewport meta，避免仿真整页缩放。原型仅为设计资产，未改产品代码。
+
+工作项治理闭环另有 3 张落地原型（`docs/audit/prototypes/workitem-nl-2026-12-02/`），均已按原型实现：列表多选一句话调整（[batch-nl-1440](audit/prototypes/workitem-nl-2026-12-02/batch-nl-1440.html)）、抽屉内联一句话修改（[drawer-nl-1440](audit/prototypes/workitem-nl-2026-12-02/drawer-nl-1440.html) / [drawer-nl-390](audit/prototypes/workitem-nl-2026-12-02/drawer-nl-390.html)）、拆分确认逐项调负责人与关联需求（[split-nl-1440](audit/prototypes/workitem-nl-2026-12-02/split-nl-1440.html)）。三处都先出草稿、人确认后才写入，写入仍走现有接口。

@@ -20,6 +20,7 @@ import { createMentionPicker } from "./mention-picker.js";
 import { canCloseBug, canEditReq, canEditTask, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
 import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } from "./nl-edit.js";
+import { taskPayloadWith } from "./shortcuts.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
 import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
@@ -230,6 +231,7 @@ function drawerNlHintHTML(parsed, ctx, blocked){
   var warns = (parsed && parsed.warnings ? parsed.warnings.slice() : []);
   if(blocked) warns.push(blocked);
   var html = "识别依据：" + (bits.length ? bits.join(" · ") : "未识别到字段");
+  if(bits.length) html += "；可继续手动修改每一项";
   if(warns.length) html += '<br><span class="nl-warn">' + warns.map(esc).join("；") + "</span>";
   return html;
 }
@@ -243,8 +245,9 @@ function renderDrawerNlRows(){
       return '<div class="nl-crow' + (r.checked ? "" : " off") + '" data-nl-row="' + i + '">' +
         '<input type="checkbox" class="cbx" data-nl-check="' + i + '"' + (r.checked ? " checked" : "") + ' aria-label="包含这条变更">' +
         '<span class="nl-k">' + esc(r.label) + '</span>' +
+        '<span class="nl-vals">' +
         (r.before ? '<span class="nl-from">' + esc(r.before) + '</span><span class="nl-arrow">→</span>' : "") +
-        '<span class="nl-to" data-nl-value="' + i + '">' + esc(r.value) + '</span>' +
+        '<span class="nl-to" data-nl-value="' + i + '" title="' + esc(r.value) + '">' + esc(r.value) + '</span></span>' +
         '<button class="link-btn nl-edit" type="button" data-nl-edit="' + i + '">' + (r.checked ? "修改" : "恢复") + '</button>' +
       '</div>';
     }).join("");
@@ -366,7 +369,7 @@ function reloadDrawerAfterNl(id){
     taskCacheExtra[id] = fresh;
     rt.formDirty = false;
     openTaskDrawer(null, fresh, { restoreView: { tab: "overview", scroll: drawerBodyEl ? drawerBodyEl.scrollTop : 0 } });
-    showDrawerNlApplied();
+    /* 应用后的完成线已在写入成功时展示，这里不再重放；否则撤销后会被重新显示成「0 项」 */
   }).catch(function(){
     if(rt.editingId === id) renderReadView();
   });
