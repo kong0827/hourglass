@@ -1209,6 +1209,10 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .prep-card-head{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;}
 .prep-card-head>div:first-child{flex:1 1 300px;min-width:0;}
 .prep-card-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+/* 状态徽标可点击跳到「计划状态」：保留 tag 观感，hover/聚焦时给出可点击反馈 */
+.prep-status-jump{font-family:inherit;cursor:pointer;}
+.prep-status-jump:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+.prep-status-jump:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
 .prep-summary{display:grid;grid-template-columns:176px minmax(0,1fr);gap:18px;align-items:center;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);}
 .prep-big .n{font-size:26px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--text);}
 .prep-big .n small{font-size:12px;font-weight:500;color:var(--text-3);}

@@ -181,6 +181,8 @@ AI 助手六表：`ai_agent_run` 保存持久计划、排队、取消与执行�
 
 `177_demand_confirm_snooze.sql` 新增 `demand_confirm_snooze`（需求「待确认」队列的稍后提醒，按 `workspace_id + demand_id + user_id` 唯一，重复稍后只更新到期时间）：稍后只影响本人，到期后重新进入队列，不改需求状态与交付证据。只建表、不回填，可重复执行，执行后为 131 张表。已有库先执行本脚本，再启动新 jar。
 
+`178_release_artifact_ref_optional.sql` 把 `version_release.artifact_ref` 从 `NOT NULL` 放宽为可空：没有 CI / 制品库或临时补录时，记录人可以留空表示「未记录制品标识」，不再被卡住。同一版本已有成功生产事件时，更换制品由后端返回非阻断提示，由记录人确认事实，不再直接拒绝；发布判重、回滚与重部署对制品的比较口径不变。脚本按 `information_schema` 判断可空性，已放开的库跳过，执行后表数量不变。已有库先执行本脚本，再启动新 jar。
+
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
 
 ## 3. 基线漂移校验
