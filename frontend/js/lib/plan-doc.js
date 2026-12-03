@@ -7,7 +7,7 @@
 
 import { icon } from "../core/icons.js";
 import { DD } from "./delivery-doc.js";
-import { assocLinkHTML } from "./format.js";
+import { versionLinkHTML } from "./format.js";
 
 var esc = DD.esc;
 function nz(v) { return Number(v) || 0; }
@@ -325,7 +325,7 @@ function autoText(d, field) {
 
 function versionLink(x, view) {
   if (view.plainLinks) return esc(x.versionName || "");
-  return assocLinkHTML("version", x.versionId, x.versionName || "未命名版本", { req: x.reqId });
+  return versionLinkHTML(x.versionId, x.versionName, { req: x.reqId, plain:"—" });
 }
 function releaseCell(ch) {
   var rel = ch.release;

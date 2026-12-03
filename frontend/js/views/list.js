@@ -665,7 +665,7 @@ function versionGroupInfos(t){
     if(seen[id]) return;
     seen[id] = 1;
     var m = map[id];
-    out.push({key:id, label:(m && m.label) || names[i] || id});
+    out.push({key:id, label:(m && m.label) || names[i] || "已删除版本"});
   });
   return out;
 }

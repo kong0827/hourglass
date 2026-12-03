@@ -12,7 +12,7 @@ import { reqSetId, rt, setSortOf, setNameById } from "../core/state.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { DD } from "../lib/delivery-doc.js";
 import { PD } from "../lib/plan-doc.js";
-import { assocLinkHTML, planStatusName } from "../lib/format.js";
+import { assocLinkHTML, versionLinkHTML, planStatusName } from "../lib/format.js";
 import { printDeliveryPaper, registerDeliveryPrintSource, triggerDownload } from "../lib/download.js";
 import { openTaskById } from "../core/task-actions.js";
 
@@ -359,7 +359,7 @@ function renderAll() {
     + (plan
       ? '<span class="dl-chip">' + icon("layers", 11) + esc(data.scopeName || "发布计划")
         + (data.plan && data.plan.statusName ? " · " + esc(data.plan.statusName) : "") + "</span>"
-      : '<span class="dl-chip">' + esc(data.projectName || "未归属项目") + " · " + assocLinkHTML("version", data.versionId, data.versionName || "", { req:data.projectId, plain:"" }) + "</span>")
+      : '<span class="dl-chip">' + esc(data.projectName || "未归属项目") + " · " + versionLinkHTML(data.versionId, data.versionName, { req:data.projectId, plain:"" }) + "</span>")
     + (isLocked ? '<span class="dl-chip plum">' + icon("lock", 11) + "快照 " + esc(data.docNo || "") + "</span>" : "")
     + "</div>"
     + '<div class="dl-facts">'

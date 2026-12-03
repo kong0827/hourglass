@@ -174,7 +174,9 @@ function assocLinkHTML(kind, id, label, opts){
 /* 版本关联：名称缺失说明 version_task 指向的版本已不存在（版本表 LEFT JOIN 未命中）。
    此时回落不可点占位，避免把原始 id 渲染成点击后无目标的死链；有名称仍走 assocLinkHTML。 */
 function versionLinkHTML(id, name, opts){
-  if(name) return assocLinkHTML("version", id, name, opts);
+  var o = opts || {};
+  if(!id) return o.plain != null ? o.plain : (name ? esc(name) : "—");
+  if(name) return assocLinkHTML("version", id, name, o);
   return '<span class="assoc-dangling" title="关联版本已删除或不可见">已删除版本</span>';
 }
 function taskVersionLinksHTML(task, reqId){
@@ -330,7 +332,7 @@ function releaseSnapshotBodyHTML(record, taskId, opts){
       demandCell = '<button type="button" class="snap-link" data-snap-demand="' + esc(item.demandId) + '" title="打开需求详情">' + demandCell + '</button>';
     }
     /* 版本名在快照行里是可跳转的实体引用；summary 里保持纯文本，那是整条记录的展开开关 */
-    var versionCell = assocLinkHTML("version", record.versionId, record.versionName || record.versionId, { req:record.reqId, plain:"—" });
+    var versionCell = versionLinkHTML(record.versionId, record.versionName, { req:record.reqId, plain:"—" });
     return '<tr><td>' + taskCell + '</td><td>' + demandCell + '</td><td>' + esc(item.ownerName || item.ownerUserId || "—") + '</td><td>' + versionCell + '</td><td>' + esc(fmtReleaseTime(item.completedAt)) + '</td><td>' + esc(item.disposition || "—") + '</td></tr>';
   }).join("");
   return '<p class="hint">记录 ' + esc(releaseNoText(record.releaseNo) || ("#" + record.id)) + ' · 计划时间 ' + esc(fmtReleaseTime(releasePlanTime(record))) + ' · 记录时间 ' + esc(fmtReleaseTime(record.recordedAt)) + '</p>'
