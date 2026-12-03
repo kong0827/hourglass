@@ -50,6 +50,8 @@ public class AiAssistantDraft {
     /* ---- create_version / update_version ---- */
     /** 目标发布日期；版本名称复用 title，用户没有明确给出名称时由卡片补填，助手不自行编造 */
     private LocalDate targetDate;
+    /** title 是模型按现有版本习惯推断的建议名称（用户原话里没有）：卡片标注可改，计划摘要不得当成规则 */
+    private Boolean titleSuggested;
     /** update_version：模型写出的版本名称关键词与已解析目标 */
     private String versionQuery;
     private String versionTitle;

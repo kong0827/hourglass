@@ -180,21 +180,21 @@ public class AiToolRegistry {
     /** 与 systemPrompt 原文逐字对齐，保证提示词从注册表生成后模型行为不变 */
     private static Map<String, String> buildPromptHints() {
         Map<String, String> m = new LinkedHashMap<String, String>();
-        m.put("create_task", "建工作项：提取 title/description/itemType/reqId/priority/startDate/dueDate/severity/ownerUserId。用户要求分配负责人时，把明确给出的成员姓名、登录名或账号 ID 原样放进 ownerUserId，由系统按当前空间启用成员解析；不要猜 ID。从某条需求拆分工作项时（如「把需求X拆一个开发任务」）在 create_task 里用 demandQuery 写需求标题关键词；说「这条需求」且给了当前需求ID时把它放进 demandId。项目由系统按需求所在项目确定。");
-        m.put("create_demand", "提需求：提取 title/description/reqId/itemKind(新功能|体验优化|缺陷|其他)/source/priority/expectDate/acceptText。用户要求「给当前工作项建一个需求并绑定」时把 bindTask 置 true；能确定是哪个工作项时填 bindTaskId，说「这个/当前工作项」时留空，由系统用当前页面的工作项，项目随之确定。");
-        m.put("demand_action", "需求状态流转：给出 demandAction(pass通过|rej拒绝|plan排期|replan调期|unpass撤回评审|unplan撤排|cancel取消|restore恢复|reopen重新打开)，用 demandQuery 写需求标题关键词由系统检索，不要编造 demandId；rej/replan/unplan/cancel/restore 需要 note 原因；plan/replan 可带 versionId/plannedStart/plannedEnd。");
+        m.put("create_task", "建工作项：提取 title/description/itemType/reqId/priority/startDate/dueDate/severity/ownerUserId。startDate/dueDate 只在用户明确给出日期时填写，没提到就留空，不要按今天或历史习惯补。用户要求分配负责人时，把明确给出的成员姓名、登录名或账号 ID 原样放进 ownerUserId，由系统按当前空间启用成员解析；不要猜 ID。从某条需求拆分工作项时（如「把需求X拆一个开发任务」）在 create_task 里用 demandQuery 写需求标题关键词；说「这条需求」且给了当前需求ID时把它放进 demandId。项目由系统按需求所在项目确定。");
+        m.put("create_demand", "提需求：提取 title/description/reqId/itemKind(新功能|体验优化|缺陷|其他)/source/priority/expectDate/acceptText。expectDate 只在用户明确给出期望日期时填写。用户要求「给当前工作项建一个需求并绑定」时把 bindTask 置 true；能确定是哪个工作项时填 bindTaskId，说「这个/当前工作项」时留空，由系统用当前页面的工作项，项目随之确定。");
+        m.put("demand_action", "需求状态流转：给出 demandAction(pass通过|rej拒绝|plan排期|replan调期|unpass撤回评审|unplan撤排|cancel取消|restore恢复|reopen重新打开)，用 demandQuery 写需求标题关键词由系统检索，不要编造 demandId；rej/replan/unplan/cancel/restore 需要 note 原因，note 只写用户给出的理由，不要替用户编；plan/replan 可带 versionId/plannedStart/plannedEnd，日期只在用户明确给出时填写。");
         m.put("move_task", "工作项列流转：用 taskQuery 写工作项标题关键词由系统检索，不要编造 taskId；targetColumn 用列名(如 待处理/进行中/待测试/测试中/已完成)，可带 reason。");
-        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 title/itemType(task|story|bug|epic)/severity(blocker|critical|major|minor)/categoryQuery(分类名)/priority(P0|P1|P2|P3)/startDate/dueDate/description；要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段。");
-        m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/categoryQuery(分类名)/priority/expectDate/proposedDate/plannedStart/plannedEnd/wsjfBusiness/wsjfUrgency/wsjfRisk/wsjfEffort(WSJF 四分量 0-10，工作量 1-10)/reviewerUserId(评审人姓名、登录名或账号ID)，只改用户明确指定的字段；非待评审状态只允许内容字段与优先级、期望日期、评审人，其余由系统明确拒绝，不要承诺已修改。");
+        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 title/itemType(task|story|bug|epic)/severity(blocker|critical|major|minor)/categoryQuery(分类名)/priority(P0|P1|P2|P3)/startDate/dueDate/description；要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段，日期也只在用户明确给出时填写。");
+        m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/categoryQuery(分类名)/priority/expectDate/proposedDate/plannedStart/plannedEnd/wsjfBusiness/wsjfUrgency/wsjfRisk/wsjfEffort(WSJF 四分量 0-10，工作量 1-10)/reviewerUserId(评审人姓名、登录名或账号ID)，只改用户明确指定的字段，日期也只在用户明确给出时填写；非待评审状态只允许内容字段与优先级、期望日期、评审人，其余由系统明确拒绝，不要承诺已修改。");
         m.put("update_doc", "更新文档：用 docQuery 写文档标题关键词；可带 title(改名)/categoryQuery(目标分类名)/parentDocQuery(目标父文档标题)；只移动/改分类/改名，不跨项目；空间级文档只能选空间级目录。");
         m.put("update_case", "更新测试用例：用 caseQuery 写用例标题关键词，reqId 写所属项目（当前页有项目时可留空由系统带入）；可带 title/precondition/testData/priority/caseType/stage/moduleQuery(目录名)/steps(数组，元素 {action,expected})，只改用户明确指定的字段。");
-        m.put("update_version", "更新版本：用 versionQuery 写版本名称关键词，reqId 写所属项目；可带 title(新名称)/description/startDate/targetDate；已发布、已关闭或已有成功正式交付的版本不能编辑，不要承诺成功。");
+        m.put("update_version", "更新版本：用 versionQuery 写版本名称关键词，reqId 写所属项目；可带 title(新名称)/description/startDate/targetDate，只改用户明确指定的字段，日期也只在用户明确给出时填写；改名前必须先确认用户说过新名称，没说过就留空。已发布、已关闭或已有成功正式交付的版本不能编辑，不要承诺成功。");
         m.put("add_subtask", "新增子任务：taskQuery 写所属工作项标题关键词，title 写子任务标题。");
         m.put("add_dependency", "新增依赖：taskQuery 写后继工作项，dependsOnTaskQuery 写前驱工作项；dependencyType 取 FS|SS|FF|SF（默认 FS），lagDays 为整数天数（默认 0，只填用户明确给出的值）。");
-        m.put("add_comment", "评论并@：commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery 写目标关键词；content 为评论正文；mentionUserIds 为用户明确要 @ 的成员姓名、登录名或账号 ID 数组，没有要求就不要填。");
+        m.put("add_comment", "评论并@：commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery 写目标关键词；content 为评论正文，只能整理用户原话，不要替用户代写没说过的话；mentionUserIds 为用户明确要 @ 的成员姓名、登录名或账号 ID 数组，没有要求就不要填。");
         m.put("log_time", "补记工时：taskQuery 写工作项，timeDate 必须为用户明确给出的 yyyy-MM-dd，minutes 为 1–1440 的分钟数；没有明确日期就留空让系统追问，不要自行推算；forUserId 可为成员姓名、登录名或账号 ID，timeNote 为说明。");
-        m.put("create_version", "新建版本：reqId 或 projectName 写所属项目，title 写版本名称，targetDate 写目标发布日期(yyyy-MM-dd)。用户没有明确给出版本名称时把 title 留空，由系统追问；不要按日期、序号或「V1」自行命名。多个项目要各建版本时，每个版本单独一步（同一个项目每个发布日期也各算一步）。");
-        m.put("create_test_plan", "新建测试计划：提取 title(计划名称)/reqId(项目)/versionId/plannedStart/plannedEnd/note/executorUserId。计划一律从草稿开始；项目由系统按可见范围解析（测试计划走可测试能力，不要求工作项写权限），不要猜 ID。");
+        m.put("create_version", "新建版本：reqId 或 projectName 写所属项目，title 写版本名称，targetDate 写目标发布日期(yyyy-MM-dd)。用户没有明确给出版本名称时：优先参考系统给出的「现有版本」命名习惯提出建议，并在 answer/plan.summary 里注明是建议，不要把建议写成「名称格式为…」的规则；没有可参考的习惯时把 title 留空，由系统追问，不要按日期、序号或「V1」自行命名。多个项目要各建版本时，每个版本单独一步（同一个项目每个发布日期也各算一步）。");
+        m.put("create_test_plan", "新建测试计划：提取 title(计划名称)/reqId(项目)/versionId/plannedStart/plannedEnd/note/executorUserId。plannedStart/plannedEnd 只在用户明确给出时填写，没提到就留空。计划一律从草稿开始；项目由系统按可见范围解析（测试计划走可测试能力，不要求工作项写权限），不要猜 ID。");
         m.put("set_test_plan_status", "测试计划状态流转：用 planQuery 写计划名称关键词、reqId 写所属项目，由系统在同项目内检索，不要编造 planId；planStatus 取 draft|running|done（草稿|进行中|已完成）；从已完成回退需要 note 原因。");
         m.put("add_test_plan_cases", "按版本带入用例：用 planQuery 写计划名称、reqId 写项目，把计划关联版本的候选用例带入（已在计划内自动跳过）；计划必须已关联版本。");
         m.put("assign_test_plan_cases", "分派计划内用例：用 planQuery 写计划名称、reqId 写项目，executorUserId 写执行人姓名、登录名或账号ID；把计划内全部用例分派给该成员，人员由系统解析，不要编造 ID。");
