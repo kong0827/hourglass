@@ -4697,7 +4697,7 @@ function syncTcPageHead(){
         html += '<button class="btn primary" type="button" data-tc-head="plan-new">' + icon("plus", 14) + ' 新建计划</button>';
       }
     }else if(tcMode === "coverage"){
-      html += '<button class="btn" type="button" data-tc-head="cov-export">' + icon("download", 14) + ' 导出 CSV</button>';
+      html += '<button class="btn tc-head-primary" type="button" data-tc-head="cov-export">' + icon("download", 14) + ' 导出 CSV</button>';
     }else if(tcMode === "report"){
       html += '<button class="btn" type="button" data-tc-head="report-note">' + icon("infoCircle", 14) + ' 口径说明</button>'
         + (reportZero
@@ -8608,7 +8608,7 @@ function renderPlans(){
         : UI.emptyState({
           icon: "checklist", title: "全部项目下还没有测试计划",
           text: caseScopeVisibleProjects().some(function(p){ return canTestProject(p.id); })
-            ? "点右上角「新建计划」，选择目标项目后创建；计划按项目收纳，全部项目只做汇总浏览。"
+            ? "点「新建计划」，选择目标项目后创建；计划按项目收纳，全部项目只做汇总浏览。"
             : "当前没有可测试的项目；获得「可测试」权限后即可新建计划。"
         });
       if(planHasFilter()) wirePlanFilterEmpty();
@@ -8636,7 +8636,7 @@ function renderPlans(){
     box.innerHTML = planHasFilter() ? planFilterEmptyHTML() : UI.emptyState({
       icon: "checklist", title: "还没有测试计划",
       text: canTestProject(caseReqId)
-        ? "点右上角「新建计划」：圈选一批用例，批量记录结果，完成即留痕。"
+        ? "点「新建计划」：圈选一批用例，批量记录结果，完成即留痕。"
         : "测试计划按项目收纳；你在该项目没有测试权限。"
     });
     if(planHasFilter()) wirePlanFilterEmpty();

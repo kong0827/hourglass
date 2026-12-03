@@ -436,7 +436,9 @@ function syncSettingsPageHead(){
     html = '<button class="btn" type="button" data-set-act="notify-test" title="' + (isOwner ? "只走外部渠道，验证地址是否可达" : "仅空间主可测试推送") + '"' + (isOwner ? "" : " disabled") + '>发送测试推送</button>'
       + '<button class="btn primary" type="button" data-set-act="notify-save"' + (isOwner ? "" : " disabled") + ' title="' + (isOwner ? "" : "仅空间主可修改") + '">保存设置</button>';
   }else if(tab === "data"){
-    html = '<button class="btn primary" type="button" data-set-act="export-all"' + (isOwner ? "" : " disabled") + '>'
+    html = '<button class="btn primary" type="button" data-set-act="export-all"'
+      + ' title="' + (isOwner ? "导出完整备份（工作项、项目、工时、文档与分支）" : "仅空间主可导出完整备份") + '"'
+      + (isOwner ? "" : " disabled") + '>'
       + icon("download", 14) + '导出完整备份</button>';
   }
   if(acts){
@@ -445,6 +447,12 @@ function syncSettingsPageHead(){
       acts.innerHTML = html;
     }
     acts.hidden = !html;
+  }
+  var dataNote = $("setDataOwnerNote");
+  if(dataNote){
+    var showDataNote = tab === "data" && !isOwner;
+    dataNote.hidden = !showDataNote;
+    if(showDataNote) dataNote.textContent = "完整备份导出、导入覆盖与清空任务数据仅空间主可操作；你可以导出工作项 CSV 与本机导航记录。";
   }
 }
 function discardSettingsChanges(){

@@ -128,17 +128,32 @@
 }
 [data-layout="mobile"] #btnNew svg:first-child{width:20px;height:20px;}
 [data-layout="mobile"] #btnNew svg:last-child{display:none;}
-/* 测试域：桌面页头的专属动作在手机上收成右下 FAB，只留当前页的主操作，避免压住面包屑 */
-[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn:not(:last-child){
+/* 测试域：桌面页头的专属动作在手机上收成右下 FAB，只留当前页的主操作（问 AI 入口另行缩小上移，不能抢占主操作位） */
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn:not(.primary):not(.tc-head-primary):not(.ai-page-entry){
   display:none !important;
 }
-[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn:last-child{
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn.primary,
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .tc-head-primary{
   position:fixed;right:16px;bottom:calc(var(--tabbar-h) + var(--safe-b) + 34px);
   z-index:105;width:48px;height:48px;padding:0;border-radius:50%;
   font-size:0;gap:0;justify-content:center;
   box-shadow:var(--shadow-lg);
 }
-[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn:last-child svg{width:20px;height:20px;}
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn.primary svg,
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .tc-head-primary svg{width:20px;height:20px;}
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .btn.primary[disabled]{display:none !important;}
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .ai-page-entry{
+  position:fixed;right:20px;bottom:calc(var(--tabbar-h) + var(--safe-b) + 92px);
+  z-index:105;width:40px;height:40px;padding:0;border-radius:50%;
+  font-size:0;gap:0;justify-content:center;
+  box-shadow:var(--shadow-lg);
+}
+[data-layout="mobile"] body[data-view="testcases"] #pageActions .ai-page-entry svg{width:18px;height:18px;}
+[data-layout="mobile"] body.fab-away[data-view="testcases"] #pageActions .btn.primary,
+[data-layout="mobile"] body.fab-away[data-view="testcases"] #pageActions .tc-head-primary,
+[data-layout="mobile"] body.fab-away[data-view="testcases"] #pageActions .ai-page-entry{
+  transform:translateY(14px) scale(.92);opacity:0;pointer-events:none;
+}
 /* 列表页底部给 FAB 留安全区：滚到末尾时最后一条的状态徽标不被「+」压住 */
 [data-layout="mobile"] body[data-view="testcases"] .view{padding-bottom:calc(var(--tabbar-space) + 56px);}
 /* 触控热区：视觉尺寸不变，图标按钮与小按钮的点击区补到约 44px；工具条主按钮抬到 36px */
