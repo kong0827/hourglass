@@ -29,6 +29,10 @@ public interface RequirementMapper {
     List<Requirement> selectNamesByIds(@Param("workspaceId") String workspaceId,
                                        @Param("ids") List<String> ids);
 
+    /** 同一项目集下的所有项目（含容器项目）：公共区可见性与集内引用校验用 */
+    List<Requirement> selectBySet(@Param("workspaceId") String workspaceId,
+                                  @Param("setId") String setId);
+
     int insert(Requirement requirement);
 
     /** 空间内最大排序号；空空间返回 -1，新项目取 +1 排到末尾 */

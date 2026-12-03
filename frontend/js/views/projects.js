@@ -599,6 +599,16 @@ function groupedProjects(list){
   if(ungrouped.length) groups.push({ set:null, rows:ungrouped, ungrouped:true, header:true });
   return groups;
 }
+/* 项目集公共区入口：容器项目（拆分后的「xx-公共」）的文档对其他项目共享。
+   没有容器项目的集不显示入口，避免造出一个空公共区。 */
+function setCommonBtnHTML(group){
+  var container = (group.rows || []).filter(function(r){ return r.containerKind; })[0];
+  if(!container) return "";
+  var n = (reqDocList || []).filter(function(d){ return d.reqId === container.id; }).length;
+  return '<button class="req-set-common" type="button" data-set-common="' + esc(container.id) + '"' +
+    ' title="打开公共区文档：「' + esc(container.name) + '」的文档集内项目可直接引用">' +
+    icon("layers", 13) + '<span>公共区</span>' + (n ? '<span class="n">' + n + '</span>' : '') + '</button>';
+}
 function projectSetHeadHTML(group){
   var set = group.set, rows = group.rows, agg = projectSetSummary(rows);
   var manage = canManageSets() && set;
@@ -614,6 +624,7 @@ function projectSetHeadHTML(group){
     '<span class="req-set-meta">' + rows.length + ' 个项目 · ' + agg.tasks + ' 工作项 · ' + agg.done + ' 完成'
       + (agg.mvp + agg.post ? ' · 首版 ' + fmtMinutesShort(agg.mvp) + ' · 迭代 ' + fmtMinutesShort(agg.post) : '')
       + '</span>' +
+    setCommonBtnHTML(group) +
     riskStripHTML(agg.risk) +
     '<span class="progress mini req-set-progress" title="集内项目按工作项数加权的完成度"><span class="bar"><i style="width:' + agg.pct + '%"></i></span><span class="pv">' + agg.pct + '%</span></span>' +
     (manage ? '<span class="req-set-acts">' +
@@ -640,6 +651,7 @@ function projectSetNameCell(group, agg){
     '<span class="req-set-meta">' + group.rows.length + ' 个项目'
       + (agg.mvp + agg.post ? ' · 首版 ' + fmtMinutesShort(agg.mvp) + ' · 迭代 ' + fmtMinutesShort(agg.post) : '')
       + '</span>' +
+    setCommonBtnHTML(group) +
   '</span>';
 }
 /* 空值占位淡一档，与工作项列表 / 需求池的「—」同一颜色 */
@@ -1830,6 +1842,8 @@ reqListEl.addEventListener("click", function(e){
   if(projMore){ openProjectRowMenu(projMore, projMore.dataset.projectMore); return; }
   var setRisk = e.target.closest("[data-set-risk]");
   if(setRisk){ showView("risks"); return; }
+  var setCommon = e.target.closest("[data-set-common]");
+  if(setCommon){ setReqDocProjectFilter(setCommon.dataset.setCommon); showView("requirements"); return; }
   var setToggle = e.target.closest("[data-set-toggle]");
   if(setToggle){
     var tk = setToggle.dataset.setToggle;

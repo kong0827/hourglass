@@ -169,6 +169,32 @@ public class AiReqDocService {
         return sb.toString();
     }
 
+    /**
+     * 文档关联的工作项：跨项目引用后同一文档下可能挂着其他项目的任务，
+     * 按查看者的项目可见范围过滤后再喂给模型/回显，避免泄露无权查看的任务标题。
+     */
+    private List<Task> visibleDocTasks(String workspaceId, String userId, String docId) {
+        List<Task> all = taskMapper.selectByReqDoc(workspaceId, docId);
+        if (all == null || all.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, Boolean> byProject = new LinkedHashMap<>();
+        List<Task> out = new java.util.ArrayList<>();
+        for (Task t : all) {
+            String reqId = t.getReqId();
+            String key = reqId == null ? "" : reqId;
+            Boolean ok = byProject.get(key);
+            if (ok == null) {
+                ok = projectAccess.canView(workspaceId, userId, reqId);
+                byProject.put(key, ok);
+            }
+            if (ok) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
     // ==================== 完成度体检 ====================
 
     public AiAuditResponse audit(String userId, String workspaceId, String docId) {
@@ -179,7 +205,7 @@ public class AiReqDocService {
             throw AppException.badRequest("文档正文还是空的，没有可检查的内容");
         }
 
-        List<Task> mine = taskMapper.selectByReqDoc(workspaceId, docId);
+        List<Task> mine = visibleDocTasks(workspaceId, userId, docId);
 
         String body = text.length() > MAX_DOC_CHARS ? text.substring(0, MAX_DOC_CHARS) : text;
         StringBuilder taskList = new StringBuilder();

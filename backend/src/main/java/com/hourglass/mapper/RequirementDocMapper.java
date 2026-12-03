@@ -271,12 +271,14 @@ public interface RequirementDocMapper {
 
     int countDocLinksBack(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
 
-    /** 出链 / 反链可见列表：复用列表的 visibilityWhere 口径，不可见目标不进结果 */
+    /** 出链 / 反链可见列表：可见范围与文档列表一致（文档级 + 所属项目/公共区口径），不可见目标不进结果 */
     List<com.hourglass.dto.DocLinkView> selectDocLinksOut(@Param("workspaceId") String workspaceId,
                                                           @Param("docId") String docId,
-                                                          @Param("userId") String userId);
+                                                          @Param("userId") String userId,
+                                                          @Param("viewerId") String viewerId);
 
     List<com.hourglass.dto.DocLinkView> selectDocLinksBack(@Param("workspaceId") String workspaceId,
                                                            @Param("docId") String docId,
-                                                           @Param("userId") String userId);
+                                                           @Param("userId") String userId,
+                                                           @Param("viewerId") String viewerId);
 }

@@ -26,7 +26,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** 保存正文时，历史快照必须记录被替换掉的旧正文。 */
+/** 保存正文时，历史快照必须记录被替换掉的旧正文；同一项目集内换项目保留任务引用。 */
 class RequirementDocHistorySnapshotTest {
 
     private static final String WS = "W1";
@@ -44,6 +44,31 @@ class RequirementDocHistorySnapshotTest {
             mock(TaskMapper.class), mock(WorkActivityService.class), mock(DemandMapper.class),
             access, mock(NotificationEventService.class), mock(ReqDocShareMapper.class),
             mock(WorkspaceMapper.class), mock(DocPreviewService.class), mock(DeletionTraceService.class));
+
+    @Test
+    void movingWithinSameSetKeepsTaskReferences() {
+        stubMovingDoc();
+        Requirement target = project("R2", "S1");
+        when(reqs.selectById("R2")).thenReturn(target);
+
+        service.update(USER, WS, DOC, moveRequest("R2"));
+
+        org.mockito.Mockito.verify(docs, org.mockito.Mockito.never())
+                .clearTaskRefExceptReq(WS, DOC, "R2");
+        org.mockito.Mockito.verify(docs, org.mockito.Mockito.never())
+                .clearTaskRef(WS, DOC);
+    }
+
+    @Test
+    void movingOutOfSetClearsTaskReferences() {
+        stubMovingDoc();
+        Requirement target = project("R9", "S2");
+        when(reqs.selectById("R9")).thenReturn(target);
+
+        service.update(USER, WS, DOC, moveRequest("R9"));
+
+        org.mockito.Mockito.verify(docs).clearTaskRefExceptReq(WS, DOC, "R9");
+    }
 
     @Test
     void updateSnapshotsPreviousContent() {
@@ -83,5 +108,41 @@ class RequirementDocHistorySnapshotTest {
         verify(history).insert(saved.capture());
         assertEquals("旧标题", saved.getValue().getTitle());
         assertEquals("OLD", saved.getValue().getContent());
+    }
+
+    private void stubMovingDoc() {
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId(DOC);
+        doc.setWorkspaceId(WS);
+        doc.setReqId(REQ);
+        doc.setTitle("旧标题");
+        doc.setContent("OLD");
+        doc.setFormat("html");
+        doc.setStatus("active");
+        doc.setOwnerUserId(USER);
+        doc.setPublishedAt(LocalDateTime.now());
+        when(docs.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn("member");
+        when(reqs.selectById(REQ)).thenReturn(project(REQ, "S1"));
+        when(docs.update(any(RequirementDoc.class), nullable(LocalDateTime.class))).thenReturn(1);
+    }
+
+    private Requirement project(String id, String setId) {
+        Requirement r = new Requirement();
+        r.setId(id);
+        r.setWorkspaceId(WS);
+        r.setName("项目" + id);
+        r.setSetId(setId);
+        return r;
+    }
+
+    private ReqDocSaveRequest moveRequest(String reqId) {
+        ReqDocSaveRequest req = new ReqDocSaveRequest();
+        req.setReqId(reqId);
+        req.setTitle("旧标题");
+        req.setContent("OLD");
+        req.setFormat("html");
+        req.setStatus("active");
+        return req;
     }
 }

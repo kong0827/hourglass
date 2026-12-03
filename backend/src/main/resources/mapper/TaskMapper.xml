@@ -1730,17 +1730,19 @@
   </select>
 
   <select id="selectByReqDocPage" resultType="Task">
-    SELECT <include refid="cols"/> FROM task
-    WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL AND req_doc_id = #{reqDocId}
-      AND board_column &lt;&gt; 'canceled'
-    ORDER BY board_column, sort_order, id
+    SELECT <include refid="cols"/> FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL AND t.req_doc_id = #{reqDocId}
+      AND t.board_column &lt;&gt; 'canceled'
+    <include refid="visibleProject"/>
+    ORDER BY t.board_column, t.sort_order, t.id
     LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="countActiveByReqDoc" resultType="int">
-    SELECT COUNT(*) FROM task
-    WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL AND req_doc_id = #{reqDocId}
-      AND board_column &lt;&gt; 'canceled'
+    SELECT COUNT(*) FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL AND t.req_doc_id = #{reqDocId}
+      AND t.board_column &lt;&gt; 'canceled'
+    <include refid="visibleProject"/>
   </select>
 
   <select id="selectTitles" resultType="string">

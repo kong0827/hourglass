@@ -848,8 +848,12 @@ function docRowHTML(docSel, docId, assocEditable){
     ? '<button type="button" class="assoc-edit" data-assoc-edit="doc" aria-label="就地编辑关联文档" title="设置 / 更换关联文档">' + icon("edit", 13) + '</button>'
     : "";
   var text = assocText("iReqDoc") || (docSel && !docSel.getAttribute("data-ready") ? "加载中…" : "未设置");
+  var docReq = docId && docSel && docSel.selectedIndex >= 0
+    ? (docSel.options[docSel.selectedIndex].getAttribute("data-req") || "") : "";
+  var crossTag = docId && docReq && currentReqId() && docReq !== currentReqId()
+    ? ' <span class="tag tag-primary" title="文档属于其他项目，工作项仍在本项目">跨项目引用</span>' : "";
   var val = docId
-    ? '<button type="button" class="ev-link" data-ev-doc="' + esc(docId) + '" title="在新标签页打开关联文档">' + esc(text) + '</button>'
+    ? '<button type="button" class="ev-link" data-ev-doc="' + esc(docId) + '" title="在新标签页打开关联文档">' + esc(text) + '</button>' + crossTag
     : '<span class="ev-empty">' + esc(text) + '</span>';
   return '<dt>关联文档</dt><dd class="ev-assoc">' + val + edit + '</dd>';
 }
@@ -1166,6 +1170,8 @@ var formAsyncFields = [
 /* 记录关联下拉最后一次「已确认」的值：选项重建 / 异步回填也可能触发 change，
    这类伪事件不能当成用户选择去清空版本、史诗、需求等关联。 */
 var lastReqValue = null, lastDemandValue = null, lastVersionKey = null;
+/* 抽屉打开时的项目归属（用户改选后同步）：项目列表晚到时用来把被清空的下拉值补回 */
+var drawerReqIntent = "";
 function versionKeyOf(sel){ return selectedVersionIds(sel).slice().sort().join("\u0001"); }
 function formSettling(target){
   if(!target || !target.id) return false;
@@ -1301,13 +1307,39 @@ function ensureReqDoc(v){
 }
 var reqDocPickerEl = null;
 var reqDocPickerSeq = 0;
+function reqDocProject(reqId){
+  return (rt.reqList || []).find(function(r){ return r.id === reqId; }) || null;
+}
+/* 关联方式：current=当前项目；public=项目集公共区；set=集内其他项目（仅引用）；other=集外（需切换项目） */
+function reqDocRefMode(doc){
+  if(!doc || !doc.reqId) return "other";
+  var current = currentReqId();
+  if(doc.reqId === current) return "current";
+  var src = reqDocProject(doc.reqId);
+  var cur = reqDocProject(current);
+  var setId = cur && cur.setId ? cur.setId : "";
+  if(setId && src && src.setId === setId){
+    return src.containerKind ? "public" : "set";
+  }
+  return "other";
+}
 function selectableReqDoc(doc){
   if(!doc || !doc.reqId || !iReq) return false;
+  /* 集内（含公共区）文档直接引用，不要求用户可写源项目；集外沿用旧口径：能写该项目即可选，选后切换项目 */
+  if(reqDocRefMode(doc) !== "other") return true;
   return Array.prototype.some.call(iReq.options, function(o){ return o.value === doc.reqId; });
 }
 function reqDocPickerProjectName(doc){
-  var project = rt.reqList.find(function(r){ return r.id === doc.reqId; });
+  var project = reqDocProject(doc.reqId);
   return (project && project.name) || doc.reqName || "未归属项目";
+}
+function reqDocGroupLabel(doc){
+  var name = reqDocPickerProjectName(doc);
+  var mode = reqDocRefMode(doc);
+  if(mode === "current") return name + " · 当前项目";
+  if(mode === "public") return name + " · 公共区";
+  if(mode === "set") return name + " · 集内";
+  return name + " · 项目集外";
 }
 function renderReqDocPickerScope(el){
   var scope = el.querySelector("[data-req-doc-scope]");
@@ -1353,9 +1385,11 @@ function renderReqDocPickerResults(el){
       || reqDocPickerProjectName(doc).toLowerCase().indexOf(query) >= 0
       || docTypeName(doc.docType).toLowerCase().indexOf(query) >= 0;
   });
+  /* 分组顺序：当前项目 → 公共区 → 集内其他项目 → 项目集外（需切换项目） */
+  var modeRank = { current:0, public:1, set:2, other:3 };
   docs.sort(function(a, b){
-    if(a.reqId === current && b.reqId !== current) return -1;
-    if(b.reqId === current && a.reqId !== current) return 1;
+    var ra = modeRank[reqDocRefMode(a)], rb = modeRank[reqDocRefMode(b)];
+    if(ra !== rb) return ra - rb;
     var byProject = reqDocPickerProjectName(a).localeCompare(reqDocPickerProjectName(b), "zh-CN");
     if(byProject) return byProject;
     return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
@@ -1378,15 +1412,19 @@ function renderReqDocPickerResults(el){
     if(doc.reqId !== lastReqId){
       lastReqId = doc.reqId;
       var n = docs.filter(function(d){ return d.reqId === lastReqId; }).length;
-      html += '<div class="search-picker-group">' + esc(reqDocPickerProjectName(doc)) +
-        (doc.reqId === current ? " · 当前项目" : "") + ' · ' + n + ' 篇</div>';
+      html += '<div class="search-picker-group">' + esc(reqDocGroupLabel(doc)) + ' · ' + n + ' 篇</div>';
     }
     var selected = doc.id === selectedId;
+    var mode = reqDocRefMode(doc);
+    var meta = docTypeName(doc.docType);
+    if(mode === "public") meta += " · 集内共享";
+    else if(mode === "set") meta += " · 仅引用";
+    else if(mode === "other") meta += " · 将切换项目";
     html += '<button type="button" class="search-picker-option' + (selected ? " selected" : "") + '"' +
       ' data-req-doc-id="' + esc(doc.id) + '" aria-pressed="' + selected + '">' +
       '<span class="search-picker-option-main">' +
         '<span class="search-picker-option-title">' + esc(doc.title || "未命名文档") + '</span>' +
-        '<span class="search-picker-option-meta">' + esc(docTypeName(doc.docType)) + '</span>' +
+        '<span class="search-picker-option-meta">' + esc(meta) + '</span>' +
       '</span>' + (selected ? icon("check", 15) : "") + '</button>';
   });
   box.innerHTML = html;
@@ -1415,7 +1453,7 @@ function chooseReqDoc(el, docId){
   if(docId && !doc) return;
   if(!$("iReqDoc")) return;
   var oldReqId = currentReqId();
-  var changedProject = !!(doc && doc.reqId !== oldReqId);
+  var mode = doc ? reqDocRefMode(doc) : "current";
   function apply(){
     var sel = $("iReqDoc");
     if(!sel) return;
@@ -1428,11 +1466,21 @@ function chooseReqDoc(el, docId){
     var anchor = $("iReqDocPicker");
     if(anchor) anchor.focus({ preventScroll:true });
   }
-  if(!changedProject){ apply(); return; }
+  /* 当前项目 / 公共区 / 集内其他项目：只建立引用，所属项目与计划版本等字段都不动 */
+  if(!doc || mode !== "other"){
+    apply();
+    if(doc && mode !== "current"){
+      toast(mode === "public"
+        ? "已引用公共区文档，工作项所属项目未改变"
+        : "已引用集内文档，工作项所属项目未改变", "ok");
+    }
+    return;
+  }
+  /* 集外文档：引用不合法，只能切换所属项目后再关联（旧口径，补充集外说明） */
   var projectName = reqDocPickerProjectName(doc);
   UI.showConfirm({
-    title: oldReqId ? "切换所属项目并关联文档？" : "关联文档并设置所属项目？",
-    msg: "「" + esc(doc.title || "未命名文档") + "」属于项目「" + esc(projectName) + "」。" +
+    title: oldReqId ? "切换到「" + projectName + "」并关联？" : "设置所属项目为「" + projectName + "」并关联？",
+    msg: "「" + esc(doc.title || "未命名文档") + "」属于项目「" + esc(projectName) + "」，不在当前项目集内，不能直接引用。" +
       "关联后工作项所属项目会改为该项目；已选的计划版本、发现版本、所属史诗与关联需求将被清空，分类按新项目重选。",
     okText: oldReqId ? "切换并关联" : "设置并关联",
     cancelText: "取消",
@@ -1469,7 +1517,7 @@ function openReqDocPicker(){
       '</div>' +
     '</div>' +
     '<div class="search-picker-results" data-req-doc-results></div>' +
-    '<div class="search-picker-foot">无需先选项目；选择其他项目的文档时会先确认并同步所属项目</div>';
+    '<div class="search-picker-foot">集内文档（含公共区）只建立引用，不改变工作项所属项目；集外文档会提示切换项目</div>';
   reqDocPickerEl = el;
   anchor.setAttribute("aria-controls", el.id);
   UI.openPop(el, anchor, {
@@ -1527,6 +1575,15 @@ function openReqDocPicker(){
     }
   });
   renderReqDocPickerResults(el);
+  /* 集内/公共区判定依赖 rt.reqList；从「我的工作」「通知」等入口打开时可能还没拉过项目，
+     补齐后重排一次分组，避免把集内文档误判成集外、弹出不必要的切换确认 */
+  if(!rt.reqsLoaded){
+    loadReqs().then(function(){
+      if(seq !== reqDocPickerSeq || reqDocPickerEl !== el) return;
+      renderReqDocPickerScope(el);
+      renderReqDocPickerResults(el);
+    }).catch(function(){ /* 保持当前分组，下一次打开会重试 */ });
+  }
   loadView("requirements").then(function(m){
     if(seq !== reqDocPickerSeq || reqDocPickerEl !== el) return;
     el._module = m;
@@ -2611,6 +2668,12 @@ function defaultReqId(){
 function populateReqSelect(keepId){
   if(!iReq) return;
   var cur = keepId !== undefined ? keepId : iReq.value;
+  /* 深链/「我的工作」等入口可能在项目列表到达前就打开抽屉，空列表会把下拉值清空；
+     列表就绪后按打开时的归属补回，避免保存时把工作项误提交成「无项目」 */
+  if(!cur && rt.reqsLoaded && drawerReqIntent
+      && rt.reqList.some(function(r){ return r.id === drawerReqIntent; })){
+    cur = drawerReqIntent;
+  }
   var list = rt.reqList.filter(function(r){ return !r.archivedAt || r.id === cur; });
   var shared = !!(rt.currentWs && rt.currentWs.type !== "personal");
   /* 项目列表还没回来时不要误判成「没有项目」 */
@@ -3193,6 +3256,7 @@ function openTaskDrawer(colId, task, defaults){
   $("fVersionChangeReason").hidden = true;
   var prevEditingId = rt.editingId;
   rt.editingId = task ? task.id : null;
+  drawerReqIntent = task ? (task.reqId || "") : "";
   /* 换工作项时清掉上一条的一句话草稿与撤销快照；同一任务刷新（保存后重读）保留 */
   if(prevEditingId !== rt.editingId) resetDrawerNl();
   rt.formDirty = false;
@@ -3314,6 +3378,7 @@ function openTaskDrawer(colId, task, defaults){
     populateReqSelect(initialReqId);
     /* 基于需求池需求创建工作项（需求详情入口）：锁定需求所在项目；普通入口回落到默认项目 */
     iReq.value = initialReqId;
+    drawerReqIntent = initialReqId || "";
     if(defaults && defaults.demandId){
       rt.formDemandId = defaults.demandId;
       ensureDemand(defaults.demandId);
@@ -4237,6 +4302,7 @@ function forceCloseTaskDrawer(opts){
   drawerBackStack = [];
   syncDrawerBackBtn();
   rt.editingId = null;
+  drawerReqIntent = "";
   if(onClose){ try{ onClose(); }catch(e){ /* 刷新失败不影响关闭 */ } }
   if(opener && opener.isConnected && opener.focus){
     if(rt.drawerCloseTimer) clearTimeout(rt.drawerCloseTimer);
@@ -4421,6 +4487,7 @@ if(iReq) iReq.addEventListener("change", function(){
   var nowReq = iReq.value || "";
   if(nowReq === lastReqValue) return; // 选项重建等程序化事件：不能按换项目处理
   lastReqValue = nowReq;
+  drawerReqIntent = nowReq;
   if(!rt.editingId){ newVersionExplicit = false; newInheritedTarget = null; }
   ensureVersion([]); ensureFoundVersion(""); ensureEpic("");
   ensureBranch(($("iBranch") || {}).value, iReq.value);
@@ -4461,6 +4528,7 @@ if(iDemand) iDemand.addEventListener("change", function(){
     iReq.value = wantReq;
     /* 这里是程序化换项目，iReq 的 change 不会触发；同步记录避免后续伪 change 重跑一遍清空 */
     lastReqValue = iReq.value;
+    drawerReqIntent = iReq.value;
     ensureVersion([]); ensureFoundVersion(""); ensureEpic("");
     ensureBranch(($("iBranch") || {}).value, wantReq);
     ensureCatForProject(wantReq);
@@ -7416,7 +7484,7 @@ function openEpicDocAssocPicker(kind, anchor){
   var clearLabel = isEpic ? "无所属史诗" : "不关联";
   var foot = isEpic
     ? "候选为当前项目的史诗（不含本工作项）；选中即保存。"
-    : "候选为当前项目的文档；跨项目文档请到编辑态再改，避免工作项被搬动。选中即保存。";
+    : "候选为当前项目与集内（含公共区）的文档；选中即建立引用，不改变所属项目。集外文档请到编辑态再改。";
   var projId = currentReqId();
   var query = "";
   var el = document.createElement("div");
@@ -7439,13 +7507,17 @@ function openEpicDocAssocPicker(kind, anchor){
   function ready(){ return sel.getAttribute("data-ready") === "1"; }
   function options(){
     var out = [];
+    var curProj = reqDocProject(projId);
+    var curSet = curProj && curProj.setId ? curProj.setId : "";
     Array.prototype.forEach.call(sel.options, function(o){
       if(o.value === "") return;
       var docProj = o.getAttribute("data-req") || "";
-      var cross = !isEpic && docProj && docProj !== projId && o.value !== (sel.value || "");
-      if(cross) return;   // 非当前项目且非当前已关联：读态不提供，避免连带搬动工作项
+      var srcProj = reqDocProject(docProj);
+      var sameSet = !!(curSet && srcProj && srcProj.setId === curSet);
+      var cross = !isEpic && docProj && docProj !== projId && !sameSet && o.value !== (sel.value || "");
+      if(cross) return;   // 集外且非当前已关联：读态不提供，避免连带搬动工作项
       var label = (o.textContent || "").trim();
-      out.push({ id:o.value, label:label, other:!isEpic && !!docProj && docProj !== projId });
+      out.push({ id:o.value, label:label, other:!isEpic && !!docProj && docProj !== projId, common:!!(sameSet && srcProj && srcProj.containerKind) });
     });
     return out;
   }
@@ -7456,7 +7528,8 @@ function openEpicDocAssocPicker(kind, anchor){
   function optHTML(o, curId){
     var on = curId === o.id;
     var titleText = isEpic ? o.label : (o.label.split(" · ").pop() || o.label);
-    var meta = o.other ? '<span class="sp-tag">其他项目</span>' : "";
+    var meta = o.common ? '<span class="sp-tag">公共区 · 仅引用</span>'
+      : (o.other ? '<span class="sp-tag">集内 · 仅引用</span>' : "");
     return '<button class="search-picker-option' + (on ? " selected" : "") + '" type="button" role="option" aria-selected="' + on + '" data-pick="' + esc(o.id) + '">' +
       '<span class="sp-ico ' + (isEpic ? "epic" : "doc") + '" aria-hidden="true">' + icon(isEpic ? "layers" : "docW", 15) + '</span>' +
       '<span class="search-picker-option-main"><span class="sp-title">' + esc(titleText) + '</span>' +
@@ -7532,6 +7605,10 @@ function openEpicDocAssocPicker(kind, anchor){
     onClose:function(){ if(mo) mo.disconnect(); el.remove(); }
   });
   render();
+  /* 同集判定依赖 rt.reqList；未拉过项目时先补齐再重绘，否则集内文档会被当成集外隐藏 */
+  if(!rt.reqsLoaded){
+    loadReqs().then(function(){ if(UI.popOpen(el)) render(); }).catch(function(){ /* 保持当前候选 */ });
+  }
   setTimeout(function(){ if(UI.popOpen(el)) input.focus(); }, 40);
 }
 /* 计划版本选择浮层：读态就地编辑与编辑态表单共用同一套列表（搜索 / 状态 / 目标 / 进度 / 详情 / 新建），

@@ -24,6 +24,12 @@ html[data-theme="dark"] .req-set-head.proj-set-head{--set-ink:color-mix(in srgb,
 .req-set-ico{display:inline-flex;align-items:center;color:var(--text-3);flex:0 0 auto;}
 .req-set-meta{font-size:12px;color:var(--text-3);white-space:nowrap;}
 .req-set-progress{width:120px;margin-left:auto;flex:0 0 auto;}
+/* 项目集公共区入口：容器项目的共享文档，点开即按该项目筛文档 */
+.req-set-common{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;flex:0 0 auto;
+  border-radius:var(--r-sm);font:inherit;font-size:11.5px;font-weight:600;
+  color:var(--primary-fg);background:var(--primary-soft);white-space:nowrap;}
+.req-set-common:hover{filter:brightness(.96);}
+.req-set-common .n{font-family:var(--font-mono);font-size:11px;font-weight:500;opacity:.8;}
 /* 项目集风险条：集内未完成工作项的逾期 / 阻塞 / 停滞汇总，点击进入「逾期与阻塞」 */
 .req-set-risk{display:inline-flex;align-items:center;gap:5px;padding:0;border:none;background:none;
   cursor:pointer;flex:0 0 auto;font:inherit;}

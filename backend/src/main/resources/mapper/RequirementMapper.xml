@@ -49,6 +49,13 @@
     WHERE workspace_id = #{workspaceId} AND id = #{id} FOR UPDATE
   </select>
 
+  <!-- 同一项目集下的项目清单：公共区可见性并集、集内引用校验共用 -->
+  <select id="selectBySet" resultType="Requirement">
+    SELECT <include refid="cols"/> FROM requirement
+    WHERE workspace_id = #{workspaceId} AND set_id = #{setId}
+    ORDER BY sort_order, created_at, id
+  </select>
+
   <!-- 只按任务里出现的项目 id 取名称（搜索字段 / 甘特展示用） -->
   <select id="selectNamesByIds" resultType="Requirement">
     SELECT id, name FROM requirement

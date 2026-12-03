@@ -17,15 +17,30 @@
                AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
     FROM task t
     LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
-    LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id AND rd.req_id = t.req_id
+    <!-- 文档可跨项目引用（同集/公共区），不要求 rd.req_id = t.req_id；
+         标题是否返回按文档级可见 + 文档所属项目可见（与 ProjectAccessService.canViewDocProject 同口径） -->
+    LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id
       AND rd.id = t.req_doc_id AND rd.deleted_at IS NULL
       AND (rd.visibility IS NULL OR rd.visibility = 'team' OR rd.owner_user_id = #{userId}
            OR (rd.visibility = 'members' AND EXISTS (SELECT 1 FROM doc_visibility_member dvm
                WHERE dvm.doc_id = rd.id AND dvm.user_id = #{userId})))
       <if test="viewerId != null">
-        AND NOT EXISTS (SELECT 1 FROM project_member pm
-                        WHERE pm.workspace_id = rd.workspace_id AND pm.project_id = rd.req_id
-                          AND pm.user_id = #{viewerId} AND pm.access = 'none')
+        AND (
+          NOT EXISTS (SELECT 1 FROM project_member pm
+                      WHERE pm.workspace_id = rd.workspace_id AND pm.project_id = rd.req_id
+                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
+          OR EXISTS (SELECT 1 FROM requirement rd2
+                     JOIN requirement peer ON peer.workspace_id = rd2.workspace_id
+                                          AND peer.set_id = rd2.set_id AND peer.set_id IS NOT NULL
+                                          AND peer.id &lt;&gt; rd2.id
+                     LEFT JOIN project_member pm2 ON pm2.workspace_id = peer.workspace_id
+                            AND pm2.project_id = peer.id AND pm2.user_id = #{viewerId}
+                     LEFT JOIN workspace_member wm ON wm.workspace_id = peer.workspace_id
+                            AND wm.user_id = #{viewerId}
+                     WHERE rd2.id = rd.req_id AND rd2.container_kind = 'split_container'
+                       AND rd2.set_id IS NOT NULL AND wm.user_id IS NOT NULL
+                       AND COALESCE(pm2.access, CASE WHEN wm.project_access_mode = 'assigned' THEN 'none' ELSE 'write' END) &lt;&gt; 'none')
+        )
       </if>
       <if test="!seeAllDrafts">
         AND (rd.published_at IS NOT NULL OR rd.owner_user_id = #{userId})

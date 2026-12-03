@@ -168,6 +168,7 @@ public class TaskCompletionService {
         com.hourglass.dto.CompletionOwnerCount top =
                 summary.getTotal() == 0 ? null : recordMapper.topOwnerByRange(workspaceId, from, to, viewerId, pub);
         applyPublication(workspaceId, items);
+        hideInvisibleDocTitles(workspaceId, userId, items);
 
         com.hourglass.dto.CompletionPageResponse resp = new com.hourglass.dto.CompletionPageResponse();
         resp.setTotal(summary.getTotal());
@@ -182,6 +183,40 @@ public class TaskCompletionService {
             resp.setTopOwnerCount(top.getOwnerCount());
         }
         return resp;
+    }
+
+    /**
+     * 完成快照里的文档标题是历史值；工作项可以跨项目引用文档，快照读给项目成员时
+     * 还要按「文档所属项目是否可见」收口，口径与文档列表/版本明细一致。
+     * 文档已删除时保留完成当时的标题，这是快照本身的语义。
+     */
+    private void hideInvisibleDocTitles(String workspaceId, String userId, List<TaskCompletionRecord> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        java.util.Map<String, Boolean> projectVisible = new java.util.HashMap<String, Boolean>();
+        for (TaskCompletionRecord item : items) {
+            String docId = item.getReqDocId();
+            if (docId == null || item.getReqDocTitle() == null) {
+                continue;
+            }
+            RequirementDoc doc = requirementDocMapper.selectById(docId);
+            if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
+                continue;
+            }
+            String docProjectId = doc.getReqId();
+            String key = docProjectId == null ? "" : docProjectId;
+            Boolean visible = projectVisible.get(key);
+            if (visible == null) {
+                Requirement docProject = docProjectId == null ? null : reqMapper.selectById(docProjectId);
+                visible = projectAccess.canViewDocProject(workspaceId, userId, docProject);
+                projectVisible.put(key, visible);
+            }
+            if (!visible) {
+                item.setReqDocId(null);
+                item.setReqDocTitle(null);
+            }
+        }
     }
 
     private void applyPublication(String workspaceId, List<TaskCompletionRecord> items) {

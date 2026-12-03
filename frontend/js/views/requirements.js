@@ -10409,7 +10409,10 @@ function populateReqDocSelect(keep){
   var reqId = $("iReq") ? $("iReq").value : "";
   var cur = (keep === undefined ? sel.value : keep) || "";
   var opts = reqDocList.slice();
-  if(cur && !reqDocsLoaded && !opts.some(function(d){ return d.id === cur; })){
+  /* 已关联但不在可见列表（跨项目引用了自己看不到的文档、列表没加载完、文档已删）：
+     留一个占位项保住原值，避免编辑保存时把关联悄悄清掉 */
+  var orphan = !!cur && !opts.some(function(d){ return d.id === cur; });
+  if(orphan){
     opts.push({ id:cur, reqId:reqId, title:"当前关联文档", docType:"other" });
   }
   sel.innerHTML = '<option value="">不关联</option>' + opts.map(function(d){
@@ -10432,10 +10435,13 @@ function populateReqDocSelect(keep){
   if(trigger) trigger.title = selected ? (selected.title + "\n" + reqDocProjectName(selected.reqId)) : "搜索全部可见文档";
   var hint = $("iReqDocHint");
   if(hint){
+    var selectedProject = selected ? (rt.reqList || []).find(function(r){ return r.id === selected.reqId; }) : null;
     hint.textContent = rt.drawerReadOnly ? "只读项目不可修改关联文档"
       : (!reqDocsLoaded && cur ? "文档列表加载失败；现在保存会保留原关联"
-        : (selected ? reqDocProjectName(selected.reqId) + " · " + docTypeName(selected.docType)
-          : "无需先选项目；选其他项目的文档会先确认切换"));
+        : (orphan ? "当前关联文档不在可见范围或已删除；保存会保留关联"
+          : (selected ? (selectedProject && selectedProject.containerKind ? "公共区 · " : "") +
+              reqDocProjectName(selected.reqId) + " · " + docTypeName(selected.docType)
+            : "集内文档只建立引用，不改变工作项所属项目；集外文档会提示切换")));
   }
   syncAssocViewBtns();
   syncAssocRead();

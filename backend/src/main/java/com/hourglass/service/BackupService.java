@@ -348,6 +348,10 @@ public class BackupService {
                 /* 按备份里的项目顺序编号，恢复后列表与下拉框保持一致 */
                 req.setSortOrder(st.reqCount);
                 reqMapper.insert(req);
+                /* 项目集不随备份迁移；只有目标空间存在同一个集时才能保留，供任务—文档跨项目引用恢复时判定 */
+                if (Texts.trimToNull(req.getSetId()) != null) {
+                    st.reqSetId.put(id, req.getSetId());
+                }
                 st.reqCount++;
             }
         }
@@ -933,14 +937,19 @@ public class BackupService {
                 }
                 t.setRegressionStatus(regression);
             }
-            /* 关联需求：必须存在、同空间，且属于任务当前项目；跨空间导入找不到就置空 */
+            /* 关联文档：必须存在、同空间，且属于任务当前项目或同一项目集（跨项目引用）。
+               项目集在导入时可能因目标空间缺少该集而丢失，此时跨项目引用不再合法，按原口径置空。 */
             String reqDocId = Texts.trimToNull(b.getReqDocId());
             if (reqDocId != null && st.reqDocIdMap.containsKey(reqDocId)) {
                 reqDocId = st.reqDocIdMap.get(reqDocId);
             }
             if (reqDocId != null) {
                 String docReqId = st.reqDocReqId.get(reqDocId);
-                if (docReqId == null || t.getReqId() == null || !t.getReqId().equals(docReqId)) {
+                boolean sameProject = docReqId != null && t.getReqId() != null && t.getReqId().equals(docReqId);
+                String taskSetId = t.getReqId() == null ? null : st.reqSetId.get(t.getReqId());
+                String docSetId = docReqId == null ? null : st.reqSetId.get(docReqId);
+                boolean sameSet = taskSetId != null && taskSetId.equals(docSetId);
+                if (!sameProject && !sameSet) {
                     reqDocId = null;
                 }
             }
@@ -1717,6 +1726,8 @@ public class BackupService {
         final Map<String, String> reqIdMap = new HashMap<String, String>();
         /** 需求文档 id → 所属项目 id（本空间） */
         final Map<String, String> reqDocReqId = new HashMap<String, String>();
+        /** 落库项目 id → 项目集 id（只记录目标空间真实存在的集；跨项目引用合法性判定用） */
+        final Map<String, String> reqSetId = new HashMap<String, String>();
         final Set<String> branchIds = new HashSet<String>();
         final Set<String> colIds = new HashSet<String>();
         final Map<String, String> colNameToId = new HashMap<String, String>();

@@ -993,6 +993,77 @@ class BackupImportBatchTest {
     }
 
     @Test
+    void crossProjectDocRefSurvivesImportWithinSameSet() {
+        /* 同集跨项目文档引用是合法数据：恢复时不能因为文档不在任务项目下就断链 */
+        com.hourglass.mapper.ProjectSetMapper setMapper = mock(com.hourglass.mapper.ProjectSetMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "projectSetMapper", setMapper);
+        com.hourglass.entity.ProjectSet set = new com.hourglass.entity.ProjectSet();
+        set.setId("S1");
+        set.setWorkspaceId("W1");
+        set.setName("项目集");
+        when(setMapper.selectById("W1", "S1")).thenReturn(set);
+
+        BackupData data = backup(1);
+        data.setReqs(Arrays.asList(project("R1", "S1"), project("R2", "S1")));
+        BackupData.BackupReqDoc doc = new BackupData.BackupReqDoc();
+        doc.setId("D1");
+        doc.setReqId("R2");
+        doc.setTitle("集内文档");
+        data.setReqDocs(Collections.singletonList(doc));
+        data.getTasks().get(0).setReqId("R1");
+        data.getTasks().get(0).setReqDocId("D1");
+        stubImportedDoc("D1", "R2");
+
+        service.importData("U1", "W1", data);
+
+        assertEquals("D1", importedTask().getReqDocId());
+    }
+
+    @Test
+    void crossProjectDocRefDroppedWhenSetIsMissingOnImport() {
+        /* 项目集不随备份迁移：目标空间没有该集时，跨项目引用不再合法，回到旧口径置空 */
+        BackupData data = backup(1);
+        data.setReqs(Arrays.asList(project("R1", "S1"), project("R2", "S1")));
+        BackupData.BackupReqDoc doc = new BackupData.BackupReqDoc();
+        doc.setId("D1");
+        doc.setReqId("R2");
+        doc.setTitle("集内文档");
+        data.setReqDocs(Collections.singletonList(doc));
+        data.getTasks().get(0).setReqId("R1");
+        data.getTasks().get(0).setReqDocId("D1");
+        stubImportedDoc("D1", "R2");
+
+        service.importData("U1", "W1", data);
+
+        assertNull(importedTask().getReqDocId());
+    }
+
+    /** 模拟文档已落库：导入校验会重新读取本空间文档集合来解析「文档 → 所属项目」。 */
+    private void stubImportedDoc(String docId, String reqId) {
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId(docId);
+        doc.setWorkspaceId("W1");
+        doc.setReqId(reqId);
+        doc.setTitle("文档");
+        when(docMapper.selectAllByWorkspace("W1")).thenReturn(Collections.singletonList(doc));
+    }
+
+    private BackupData.BackupReq project(String id, String setId) {
+        BackupData.BackupReq project = new BackupData.BackupReq();
+        project.setId(id);
+        project.setName("项目" + id);
+        project.setSetId(setId);
+        return project;
+    }
+
+    private Task importedTask() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Task>> imported = ArgumentCaptor.forClass(List.class);
+        verify(taskMapper).insertBatch(imported.capture());
+        return imported.getValue().get(0);
+    }
+
+    @Test
     void historicalVersionNameSnapshotSurvivesImportWhenVersionIdIsCleared() {
         /* sql/106：目标版本留在原项目后清 version_id，只保留版本名快照，备份往返不能丢 */
         BackupData data = backupWithDemand("plan");

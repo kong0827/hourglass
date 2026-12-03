@@ -507,10 +507,13 @@ public interface TaskMapper {
     List<Task> selectByReqDoc(@Param("workspaceId") String workspaceId,
                               @Param("reqDocId") String reqDocId);
 
+    /** 文档详情「关联任务」分页：viewerId 非空时排除任务所在项目对查看者隐藏的项（跨项目引用口径） */
     List<Task> selectByReqDocPage(@Param("workspaceId") String workspaceId, @Param("reqDocId") String reqDocId,
+                                  @Param("viewerId") String viewerId,
                                   @Param("offset") int offset, @Param("limit") int limit);
 
-    int countActiveByReqDoc(@Param("workspaceId") String workspaceId, @Param("reqDocId") String reqDocId);
+    int countActiveByReqDoc(@Param("workspaceId") String workspaceId, @Param("reqDocId") String reqDocId,
+                            @Param("viewerId") String viewerId);
 
     /** AI 落库去重：空间内当前用户可见的任务标题（viewerId 非空时排除隐藏项目） */
     List<String> selectTitles(@Param("workspaceId") String workspaceId,

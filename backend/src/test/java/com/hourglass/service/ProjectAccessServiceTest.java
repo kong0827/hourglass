@@ -599,4 +599,64 @@ class ProjectAccessServiceTest {
         pm.setAccess(access);
         return pm;
     }
+
+    /* ==================== 项目集公共区与集内引用 ==================== */
+
+    @Test
+    void publicContainerDocOpenToVisibleMemberOfSameSetProject() {
+        com.hourglass.mapper.RequirementMapper projects = mock(com.hourglass.mapper.RequirementMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "requirementMapper", projects);
+        member("U2", ProjectAccessService.ROLE_MEMBER);
+        /* 容器项目对 U2 显式不可见，但同集的 R1 可见：公共区文档应放行阅读 */
+        when(grants.selectOne(WS, "R0", "U2")).thenReturn(grant("R0", "U2", ProjectAccessService.ACCESS_NONE));
+        when(grants.selectOne(WS, "R1", "U2")).thenReturn(null);
+        com.hourglass.entity.Requirement container = project("R0", "S1", ProjectAccessService.CONTAINER_SPLIT);
+        com.hourglass.entity.Requirement peer = project("R1", "S1", null);
+        when(projects.selectBySet(WS, "S1")).thenReturn(Arrays.asList(container, peer));
+
+        assertFalse(service.canView(WS, "U2", "R0"), "容器项目本身仍按项目可见范围");
+        assertTrue(service.canViewDocProject(WS, "U2", container), "公共区文档对集内可见成员开放");
+    }
+
+    @Test
+    void publicContainerDocStaysHiddenWithoutSameSetVisibility() {
+        com.hourglass.mapper.RequirementMapper projects = mock(com.hourglass.mapper.RequirementMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "requirementMapper", projects);
+        member("U2", ProjectAccessService.ROLE_MEMBER);
+        when(grants.selectOne(WS, "R0", "U2")).thenReturn(grant("R0", "U2", ProjectAccessService.ACCESS_NONE));
+        when(grants.selectOne(WS, "R1", "U2")).thenReturn(grant("R1", "U2", ProjectAccessService.ACCESS_NONE));
+        com.hourglass.entity.Requirement container = project("R0", "S1", ProjectAccessService.CONTAINER_SPLIT);
+        com.hourglass.entity.Requirement peer = project("R1", "S1", null);
+        when(projects.selectBySet(WS, "S1")).thenReturn(Arrays.asList(container, peer));
+
+        assertFalse(service.canViewDocProject(WS, "U2", container), "集内项目都不可见时，公共区也不放行");
+    }
+
+    @Test
+    void referenceAllowedForSameProjectAndSameSetOnly() {
+        com.hourglass.mapper.RequirementMapper projects = mock(com.hourglass.mapper.RequirementMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "requirementMapper", projects);
+        member("U2", ProjectAccessService.ROLE_MEMBER);
+        when(grants.selectOne(WS, "R1", "U2")).thenReturn(null);
+        when(grants.selectOne(WS, "R2", "U2")).thenReturn(null);
+        when(grants.selectOne(WS, "R9", "U2")).thenReturn(null);
+        com.hourglass.entity.Requirement taskProject = project("R1", "S1", null);
+        com.hourglass.entity.Requirement sameSet = project("R2", "S1", null);
+        com.hourglass.entity.Requirement otherSet = project("R9", "S2", null);
+
+        assertTrue(service.canReferenceDoc(WS, "U2", taskProject, taskProject), "本项目文档可引用");
+        assertTrue(service.canReferenceDoc(WS, "U2", taskProject, sameSet), "集内其他项目文档可引用");
+        assertFalse(service.canReferenceDoc(WS, "U2", taskProject, otherSet), "集外文档不允许直接引用");
+        assertFalse(service.canReferenceDoc(WS, "U2", project("R1", null, null), sameSet),
+                "未归集项目没有集内概念，不能跨项目引用");
+    }
+
+    private com.hourglass.entity.Requirement project(String id, String setId, String containerKind) {
+        com.hourglass.entity.Requirement r = new com.hourglass.entity.Requirement();
+        r.setId(id);
+        r.setWorkspaceId(WS);
+        r.setSetId(setId);
+        r.setContainerKind(containerKind);
+        return r;
+    }
 }

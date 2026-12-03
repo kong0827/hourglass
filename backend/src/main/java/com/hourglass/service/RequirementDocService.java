@@ -408,10 +408,12 @@ public class RequirementDocService {
         return d;
     }
 
-    /** 读取前校验项目可见范围与文档可见范围（不可见一律按不存在处理） */
+    /** 读取前校验项目可见范围与文档可见范围（不可见一律按不存在处理）。
+     *  公共区（容器项目）文档对同集项目的可见成员开放阅读：项目判定走 canViewDocProject。 */
     public RequirementDoc getVisible(String workspaceId, String userId, String id) {
         RequirementDoc d = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        Requirement docProject = d.getReqId() == null ? null : reqMapper.selectById(d.getReqId());
+        projectAccess.assertViewDocProject(workspaceId, userId, docProject);
         if (!canSeeDoc(d.getVisibility(), d.getOwnerUserId(), d.getPublishedAt(), userId,
                 projectAccess.roleOf(workspaceId, userId), isVisibilityMember(d, userId))) {
             throw AppException.notFound("文档不存在：" + id);
@@ -472,13 +474,16 @@ public class RequirementDocService {
         return tasks;
     }
 
-    public com.hourglass.dto.PageResult<Task> taskPage(String workspaceId, String id, int offset, int limit) {
+    public com.hourglass.dto.PageResult<Task> taskPage(String workspaceId, String userId, String id,
+                                                       int offset, int limit) {
         get(workspaceId, id);
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
-        int total = taskMapper.countActiveByReqDoc(workspaceId, id);
+        /* 跨项目引用后，同一文档下可能出现其他项目的任务：按查看者的项目可见范围过滤，避免泄露标题 */
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int total = taskMapper.countActiveByReqDoc(workspaceId, id, viewerId);
         List<Task> items = total <= safeOffset ? new java.util.ArrayList<Task>()
-                : taskMapper.selectByReqDocPage(workspaceId, id, safeOffset, safeLimit);
+                : taskMapper.selectByReqDocPage(workspaceId, id, viewerId, safeOffset, safeLimit);
         taskQueries.mergeTaskExtras(workspaceId, items);
         return com.hourglass.dto.PageResult.of(items, total, safeOffset, safeLimit);
     }
@@ -626,19 +631,26 @@ public class RequirementDocService {
             workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
                     "所属项目：" + projectDisplay(oldReqId) + " → " + projectDisplay(reqId));
         }
-        /* 文档换归属范围（项目↔项目、项目↔空间级）后，仍挂在旧范围下的任务会指向别处的文档：解掉这些关联 */
+        /* 文档换归属范围（项目↔项目、项目↔空间级）后，仍挂在旧范围下的任务会指向别处的文档：解掉这些关联。
+           同一项目集内换项目保留引用——集内引用本来就合法，不必让维护人重连一遍。
+           移出项目集 / 转为空间级时解绑，避免留下跨集或无所属的悬空引用。 */
         if (!java.util.Objects.equals(oldReqId, reqId)) {
-            java.util.List<String> affectedTaskIds;
-            if (reqId == null) {
-                /* 转为空间级：不再属于任何项目，全部任务引用都解绑（clearTaskRefExceptReq 对 null 项目会漏掉项目内任务） */
-                affectedTaskIds = taskMapper.selectIdsByReqDocForCascade(workspaceId, d.getId());
-                docMapper.clearTaskRef(workspaceId, d.getId());
-            } else {
-                affectedTaskIds = taskMapper.selectIdsByReqDocExceptReqForCascade(workspaceId, d.getId(), reqId);
-                docMapper.clearTaskRefExceptReq(workspaceId, d.getId(), reqId);
+            String oldSetId = projectSetId(workspaceId, oldReqId);
+            String newSetId = projectSetId(workspaceId, reqId);
+            boolean keepTaskRefs = oldSetId != null && oldSetId.equals(newSetId);
+            if (!keepTaskRefs) {
+                java.util.List<String> affectedTaskIds;
+                if (reqId == null) {
+                    /* 转为空间级：不再属于任何项目，全部任务引用都解绑（clearTaskRefExceptReq 对 null 项目会漏掉项目内任务） */
+                    affectedTaskIds = taskMapper.selectIdsByReqDocForCascade(workspaceId, d.getId());
+                    docMapper.clearTaskRef(workspaceId, d.getId());
+                } else {
+                    affectedTaskIds = taskMapper.selectIdsByReqDocExceptReqForCascade(workspaceId, d.getId(), reqId);
+                    docMapper.clearTaskRefExceptReq(workspaceId, d.getId(), reqId);
+                }
+                deletionTrace.logTaskCascade(workspaceId, userId, affectedTaskIds,
+                        "需求文档「" + d.getTitle() + "」已更换归属范围，自动解除关联");
             }
-            deletionTrace.logTaskCascade(workspaceId, userId, affectedTaskIds,
-                    "需求文档「" + d.getTitle() + "」已更换归属范围，自动解除关联");
             /* 旧范围的需求关联同样失效（关联要求同项目），避免需求详情里看到别处的文档 */
             docMapper.deleteDemandLinksByDoc(workspaceId, d.getId());
             /* 子文档留在旧范围，提升到本文档原来的父级，避免跨范围形成断掉的子树 */
@@ -934,7 +946,8 @@ public class RequirementDocService {
     public com.hourglass.dto.DocLinksResponse linksOf(String workspaceId, String userId, String docId) {
         getVisible(workspaceId, userId, docId);
         com.hourglass.dto.DocLinksResponse r = new com.hourglass.dto.DocLinksResponse();
-        r.setVisible(docMapper.selectDocLinksOut(workspaceId, docId, userId));
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        r.setVisible(docMapper.selectDocLinksOut(workspaceId, docId, userId, viewerId));
         r.setHiddenCount(Math.max(0, docMapper.countDocLinksOut(workspaceId, docId) - r.getVisible().size()));
         return r;
     }
@@ -943,7 +956,8 @@ public class RequirementDocService {
     public com.hourglass.dto.DocLinksResponse backlinksTo(String workspaceId, String userId, String docId) {
         getVisible(workspaceId, userId, docId);
         com.hourglass.dto.DocLinksResponse r = new com.hourglass.dto.DocLinksResponse();
-        r.setVisible(docMapper.selectDocLinksBack(workspaceId, docId, userId));
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        r.setVisible(docMapper.selectDocLinksBack(workspaceId, docId, userId, viewerId));
         r.setHiddenCount(Math.max(0, docMapper.countDocLinksBack(workspaceId, docId) - r.getVisible().size()));
         return r;
     }
@@ -2450,6 +2464,15 @@ public class RequirementDocService {
     private String projectDisplay(String reqId) {
         Requirement project = reqId == null ? null : reqMapper.selectById(reqId);
         return project == null || Texts.trimToNull(project.getName()) == null ? display(reqId) : project.getName();
+    }
+
+    /** 项目所属项目集；项目为空 / 未归组返回 null（用于判断换项目是否跨集） */
+    private String projectSetId(String workspaceId, String reqId) {
+        Requirement project = reqId == null ? null : reqMapper.selectById(reqId);
+        if (project == null || !workspaceId.equals(project.getWorkspaceId())) {
+            return null;
+        }
+        return Texts.trimToNull(project.getSetId());
     }
 
     private static String display(Object value) {

@@ -149,7 +149,7 @@ public class RequirementDocController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         docService.getVisible(ws.getId(), userId, id);
-        return ApiResult.ok(docService.taskPage(ws.getId(), id,
+        return ApiResult.ok(docService.taskPage(ws.getId(), userId, id,
                 offset == null ? 0 : offset, limit == null ? 100 : limit));
     }
 

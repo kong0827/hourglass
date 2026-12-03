@@ -19,6 +19,42 @@
     </if>
   </sql>
 
+  <!-- 文档所属项目对查看者是否可见：与 ProjectAccessService.canViewDocProject 同口径。
+       普通项目沿用「显式 none 才隐藏」；公共区（容器项目）文档额外对同集任一可见项目的成员开放。
+       viewerId 为 null（owner/admin/viewer）时不过滤。 -->
+  <sql id="docProjectVisibleWhere">
+    <if test="viewerId != null">
+      AND (
+        NOT EXISTS (SELECT 1 FROM project_member pm
+                    WHERE pm.workspace_id = d.workspace_id
+                      AND pm.project_id = d.req_id
+                      AND pm.user_id = #{viewerId}
+                      AND pm.access = 'none')
+        OR EXISTS (
+          SELECT 1
+          FROM requirement rd
+          JOIN requirement peer ON peer.workspace_id = rd.workspace_id
+                               AND peer.set_id = rd.set_id
+                               AND peer.set_id IS NOT NULL
+                               AND peer.id &lt;&gt; rd.id
+          LEFT JOIN project_member pm2
+                 ON pm2.workspace_id = peer.workspace_id
+                AND pm2.project_id = peer.id
+                AND pm2.user_id = #{viewerId}
+          LEFT JOIN workspace_member wm
+                 ON wm.workspace_id = peer.workspace_id
+                AND wm.user_id = #{viewerId}
+          WHERE rd.id = d.req_id
+            AND rd.container_kind = 'split_container'
+            AND rd.set_id IS NOT NULL
+            AND wm.user_id IS NOT NULL
+            AND COALESCE(pm2.access,
+                  CASE WHEN wm.project_access_mode = 'assigned' THEN 'none' ELSE 'write' END) &lt;&gt; 'none'
+        )
+      )
+    </if>
+  </sql>
+
   <!-- 列表与全局搜索共用的关键字谓词：同一口径，避免「列表能搜到、全局搜不到」 -->
   <sql id="keywordWhere">
     <choose>
@@ -51,13 +87,7 @@
         <!-- 草稿（published_at 为空）只对作者本人可见；口径同 RequirementDocService.canSeeDraft -->
         AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
       </if>
-      <if test="viewerId != null">
-        AND NOT EXISTS (SELECT 1 FROM project_member pm
-                        WHERE pm.workspace_id = d.workspace_id
-                          AND pm.project_id = d.req_id
-                          AND pm.user_id = #{viewerId}
-                          AND pm.access = 'none')
-      </if>
+      <include refid="docProjectVisibleWhere"/>
       <include refid="visibilityWhere"/>
     ORDER BY d.updated_at DESC
     LIMIT #{limit}
@@ -90,13 +120,7 @@
         <!-- 草稿（published_at 为空）只对作者本人可见；口径同 RequirementDocService.canSeeDraft -->
         AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
       </if>
-      <if test="viewerId != null">
-        AND NOT EXISTS (SELECT 1 FROM project_member pm
-                        WHERE pm.workspace_id = d.workspace_id
-                          AND pm.project_id = d.req_id
-                          AND pm.user_id = #{viewerId}
-                          AND pm.access = 'none')
-      </if>
+      <include refid="docProjectVisibleWhere"/>
       <include refid="visibilityWhere"/>
     ORDER BY d.updated_at DESC
     LIMIT #{limit}
@@ -114,11 +138,7 @@
     <if test="categoryId != null and categoryId != ''">
       AND d.category_id = #{categoryId}
     </if>
-    <if test="viewerId != null">
-      AND NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = d.workspace_id AND pm.project_id = d.req_id
-                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
-    </if>
+    <include refid="docProjectVisibleWhere"/>
     <if test="!seeAllDrafts">
       AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
     </if>
@@ -276,11 +296,7 @@
            d.created_at, d.updated_at, d.deleted_at, d.deleted_by
     FROM requirement_doc d
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NOT NULL
-    <if test="viewerId != null">
-      AND NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = d.workspace_id AND pm.project_id = d.req_id
-                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
-    </if>
+    <include refid="docProjectVisibleWhere"/>
     <if test="!seeAll">
       AND (d.deleted_by = #{userId} OR d.owner_user_id = #{userId})
     </if>
@@ -291,11 +307,7 @@
   <select id="countTrash" resultType="int">
     SELECT COUNT(*) FROM requirement_doc d
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NOT NULL
-    <if test="viewerId != null">
-      AND NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = d.workspace_id AND pm.project_id = d.req_id
-                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
-    </if>
+    <include refid="docProjectVisibleWhere"/>
     <if test="!seeAll">
       AND (d.deleted_by = #{userId} OR d.owner_user_id = #{userId})
     </if>
@@ -352,11 +364,7 @@
   <sql id="demandDocWhere">
     l.workspace_id = #{workspaceId} AND l.demand_id = #{demandId}
     AND d.deleted_at IS NULL
-    <if test="viewerId != null">
-      AND NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = d.workspace_id AND pm.project_id = d.req_id
-                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
-    </if>
+    <include refid="docProjectVisibleWhere"/>
     <if test="!seeAllDrafts">
       AND (d.published_at IS NOT NULL OR d.owner_user_id = #{userId})
     </if>
@@ -608,6 +616,7 @@
     INNER JOIN requirement_doc d ON d.id = l.to_doc_id AND d.workspace_id = l.workspace_id
     WHERE l.workspace_id = #{workspaceId} AND l.from_doc_id = #{docId} AND d.deleted_at IS NULL
     <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT 100
   </select>
@@ -618,6 +627,7 @@
     INNER JOIN requirement_doc d ON d.id = l.from_doc_id AND d.workspace_id = l.workspace_id
     WHERE l.workspace_id = #{workspaceId} AND l.to_doc_id = #{docId} AND d.deleted_at IS NULL
     <include refid="visibilityWhere"/>
+    <include refid="docProjectVisibleWhere"/>
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT 100
   </select>

@@ -151,7 +151,7 @@ public class TaskCommandService {
         t.setWorkspaceId(workspaceId);
         /* 创建人只在这里写：后续编辑、转派、流转都不改（sql/124） */
         t.setCreatedByUserId(Texts.trimToNull(userId));
-        applyRequest(userId, workspaceId, t, req, null, null, null);
+        applyRequest(userId, workspaceId, t, req, null, null, null, null);
         applyTestOwner(workspaceId, t, req, null);
         assertDemandProjectUnchanged(workspaceId, t.getDemandId(), demandProject);
         validateNewDemandLink(workspaceId, null, t);
@@ -281,7 +281,7 @@ public class TaskCommandService {
             req.setBoardColumn(Consts.COL_CANCELED);
         }
         applyRequest(userId, workspaceId, t, req, old.getOwnerUserId(), old.getDemandId(),
-                old.getBoardColumn());
+                old.getBoardColumn(), old.getReqDocId());
         applyTestOwner(workspaceId, t, req, old);
         projectAccess.assertWriteForUpdate(workspaceId, userId, t.getReqId());
         /* 旧客户端 / 快捷编辑没传里程碑时保留原值，避免被默认值清掉 */
@@ -566,7 +566,8 @@ public class TaskCommandService {
     }
 
     private void applyRequest(String userId, String workspaceId, Task t, TaskSaveRequest req,
-                              String oldOwnerUserId, String oldDemandId, String oldColumn) {
+                              String oldOwnerUserId, String oldDemandId, String oldColumn,
+                              String oldReqDocId) {
         String oldProjectId = t.getReqId();
         t.setTitle(req.getTitle().trim());
         t.setDescription(HtmlSanitizer.taskDescription(Texts.trimToNull(req.getDescription())));
@@ -616,9 +617,10 @@ public class TaskCommandService {
             }
         }
         String reqId = Texts.trimToNull(req.getReqId());
+        Requirement taskProject = null;
         if (reqId != null) {
-            Requirement r = reqMapper.selectById(reqId);
-            if (r == null || !workspaceId.equals(r.getWorkspaceId())) {
+            taskProject = reqMapper.selectById(reqId);
+            if (taskProject == null || !workspaceId.equals(taskProject.getWorkspaceId())) {
                 throw AppException.badRequest("所属项目不存在：" + reqId);
             }
         }
@@ -644,16 +646,41 @@ public class TaskCommandService {
                 t.setCategoryId(categoryId);
             }
         }
-        /* 关联需求：必须存在、同空间、且属于任务所选的那个项目。
-           项目为空 / 换了项目时，旧需求自动失效（前端也会在切项目时清空下拉）。 */
+        /* 关联文档：必须存在、同空间，且属于任务所选项目或同一项目集内的项目。
+           引用只记录文档 id，不改变任务所属项目。
+           编辑时若关联未变，不按当前查看者的读权限重新校验：跨项目引用可能来自他人，
+           能改任务不代表能读文档，普通保存不应把关联悄悄摘掉或直接报错。
+           项目没变时原样保留（含文档在回收站的情况，恢复后继续可用）；
+           只有换项目 / 转为无项目导致原引用不再合法时才自动解除。 */
         String reqDocId = Texts.trimToNull(req.getReqDocId());
         if (reqDocId != null) {
-            if (reqId == null) {
-                throw AppException.badRequest("请先选择所属项目，再关联文档");
-            }
-            RequirementDoc doc = requirementDocMapper.selectById(reqDocId);
-            if (doc == null || !workspaceId.equals(doc.getWorkspaceId()) || !reqId.equals(doc.getReqId())) {
-                throw AppException.badRequest("所选文档不属于该项目");
+            boolean unchangedRef = reqDocId.equals(Texts.trimToNull(oldReqDocId));
+            boolean projectChanged = !java.util.Objects.equals(oldProjectId, reqId);
+            if (unchangedRef) {
+                if (projectChanged) {
+                    RequirementDoc doc = requirementDocMapper.selectByIdAny(reqDocId);
+                    boolean keep = reqId != null && doc != null
+                            && workspaceId.equals(doc.getWorkspaceId());
+                    if (keep) {
+                        Requirement docProject = reqMapper.selectById(doc.getReqId());
+                        keep = projectAccess.canReferenceDoc(workspaceId, userId, taskProject, docProject);
+                    }
+                    if (!keep) {
+                        reqDocId = null;
+                    }
+                }
+            } else {
+                if (reqId == null) {
+                    throw AppException.badRequest("请先选择所属项目，再关联文档");
+                }
+                RequirementDoc doc = requirementDocMapper.selectById(reqDocId);
+                if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
+                    throw AppException.badRequest("所选文档不存在：" + reqDocId);
+                }
+                Requirement docProject = reqMapper.selectById(doc.getReqId());
+                if (!projectAccess.canReferenceDoc(workspaceId, userId, taskProject, docProject)) {
+                    throw AppException.badRequest("所选文档不在本项目集内，或你无权访问");
+                }
             }
         }
         t.setReqDocId(reqDocId);

@@ -3,10 +3,12 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.entity.ProjectMember;
+import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.ProjectMemberMapper;
 import com.hourglass.mapper.ProjectMemberRoleMapper;
+import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -48,6 +50,9 @@ public class ProjectAccessService {
     public static final String ROLE_MEMBER = "member";
     public static final String ROLE_VIEWER = "viewer";
 
+    /** 容器项目标记：拆分后的公共容器，其文档对同集项目的可见成员开放阅读。 */
+    public static final String CONTAINER_SPLIT = "split_container";
+
     /** 当前可持久化的取值；pm/dev/qa 只作为历史数据兼容读取，不再写入 */
     private static final Set<String> ACCESS_VALUES = new HashSet<String>();
 
@@ -72,6 +77,10 @@ public class ProjectAccessService {
     /** 档位能力配置；单测里不注入时为 null，按内置默认口径判定，等价于改造前行为。 */
     @Autowired(required = false)
     private AccessPolicyService accessPolicyService;
+
+    /** 公共区文档可见性需要同集项目清单；单测不注入时退回容器项目自身可见范围。 */
+    @Autowired(required = false)
+    private RequirementMapper requirementMapper;
 
     public ProjectAccessService(ProjectMemberMapper projectMemberMapper,
                                 WorkspaceMemberMapper memberMapper) {
@@ -157,6 +166,59 @@ public class ProjectAccessService {
             return true;
         }
         return !ACCESS_NONE.equals(effectiveAccess(workspaceId, projectId, member));
+    }
+
+    /**
+     * 文档所属项目对查看者是否可见。
+     * 普通项目沿用项目可见范围；公共区容器文档允许「同集任一项目可见」的成员阅读，
+     * 这样不需要把每个人都加进容器项目，也不会把公共文档变成全空间公开。
+     */
+    public boolean canViewDocProject(String workspaceId, String userId, Requirement project) {
+        if (project == null) {
+            return canView(workspaceId, userId, null);
+        }
+        if (canView(workspaceId, userId, project.getId())) {
+            return true;
+        }
+        if (!CONTAINER_SPLIT.equals(project.getContainerKind())
+                || project.getSetId() == null || requirementMapper == null) {
+            return false;
+        }
+        List<Requirement> peers = requirementMapper.selectBySet(workspaceId, project.getSetId());
+        if (peers == null || peers.isEmpty()) {
+            return false;
+        }
+        for (Requirement peer : peers) {
+            if (peer == null || project.getId().equals(peer.getId())) {
+                continue;
+            }
+            if (canView(workspaceId, userId, peer.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 文档读取门控：不可见按不存在处理，口径与 assertView 一致，额外放开公共区同集可见 */
+    public void assertViewDocProject(String workspaceId, String userId, Requirement project) {
+        if (!canViewDocProject(workspaceId, userId, project)) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+    }
+
+    /**
+     * 工作项能否引用某文档：文档必须可读，且工作项项目与文档项目相同或同属一个项目集。
+     * 引用只写 task.req_doc_id，不改变工作项归属。
+     */
+    public boolean canReferenceDoc(String workspaceId, String userId,
+                                   Requirement taskProject, Requirement docProject) {
+        if (taskProject == null || docProject == null) {
+            return false;
+        }
+        boolean sameProject = taskProject.getId().equals(docProject.getId());
+        String taskSetId = taskProject.getSetId();
+        boolean sameSet = taskSetId != null && taskSetId.equals(docProject.getSetId());
+        return (sameProject || sameSet) && canViewDocProject(workspaceId, userId, docProject);
     }
 
     public boolean canWrite(String workspaceId, String userId, String projectId) {
