@@ -171,11 +171,17 @@ function assocLinkHTML(kind, id, label, opts){
   return '<button type="button" class="assoc-link' + (o.cls ? " " + o.cls : "") + '"' + attrs +
     ' title="' + esc(title) + '" aria-label="' + esc(title) + '">' + (o.html != null ? o.html : text) + '</button>';
 }
+/* 版本关联：名称缺失说明 version_task 指向的版本已不存在（版本表 LEFT JOIN 未命中）。
+   此时回落不可点占位，避免把原始 id 渲染成点击后无目标的死链；有名称仍走 assocLinkHTML。 */
+function versionLinkHTML(id, name, opts){
+  if(name) return assocLinkHTML("version", id, name, opts);
+  return '<span class="assoc-dangling" title="关联版本已删除或不可见">已删除版本</span>';
+}
 function taskVersionLinksHTML(task, reqId){
   var ids = taskVersionIds(task);
   if(!ids.length) return "待规划";
   var names = Array.isArray((task || {}).versionNames) ? task.versionNames : [];
-  return ids.map(function(id, i){ return assocLinkHTML("version", id, names[i] || id, {req:reqId}); }).join("、");
+  return ids.map(function(id, i){ return versionLinkHTML(id, names[i], {req:reqId}); }).join("、");
 }
 function selectedVersionIds(select){
   if(!select) return [];
@@ -541,4 +547,4 @@ function taskDescText(desc, maxLen){
   return text;
 }
 
-export { isHtml, normalizedIds, taskVersionIds, taskVersionsText, assocLinkHTML, taskVersionLinksHTML, sameIds, selectedVersionIds, taskPublicationHTML, taskPublicationText, taskIsPublished, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, releaseSnapshotBodyHTML, taskHref, itemNoText, releaseNoText, demandNoText, releasePlanNoText, BACKUP_NAME, CAT_DEFAULT_COLOR, COLUMNS, COL_INDEX, DOC_TYPES, ITEM_TYPE_DESCS, PALETTE, PRIORITIES, SEVERITY_LABELS, VERSION_STATUS_META, PLAN_STATUS_META, demandGanttInfoHTML, docTypeName, addDays, avatarColor, avatarColorIndex, avatarHTML, axisTicks, colMeta, colName, dayDiff, dayKey, duePresetDate, elapsedText, spanText, fmtElapsed, fmtFull, fmtMD, fmtMinute, fmtMinutes, fmtMinutesShort, fmtShortMD, fmtSize, fmtTs, initial, iso, itemTypeInfoHTML, mdLite, pad2, parseDate, planStatusName, planStatusTagHTML, planStatusTone, priColor, priName, priTagHTML, recurLabel, reqStatusName, rgbaOf, severityBadgeHTML, startOfDay, startPresetDate, syncColumns, syncPriorities, taskDescText, typeBadgeHTML, typeName, versionPhaseInfoHTML, versionStatusName, versionStatusTagHTML, versionStatusTone, weekdayCN };
+export { isHtml, normalizedIds, taskVersionIds, taskVersionsText, assocLinkHTML, versionLinkHTML, taskVersionLinksHTML, sameIds, selectedVersionIds, taskPublicationHTML, taskPublicationText, taskIsPublished, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, releaseSnapshotBodyHTML, taskHref, itemNoText, releaseNoText, demandNoText, releasePlanNoText, BACKUP_NAME, CAT_DEFAULT_COLOR, COLUMNS, COL_INDEX, DOC_TYPES, ITEM_TYPE_DESCS, PALETTE, PRIORITIES, SEVERITY_LABELS, VERSION_STATUS_META, PLAN_STATUS_META, demandGanttInfoHTML, docTypeName, addDays, avatarColor, avatarColorIndex, avatarHTML, axisTicks, colMeta, colName, dayDiff, dayKey, duePresetDate, elapsedText, spanText, fmtElapsed, fmtFull, fmtMD, fmtMinute, fmtMinutes, fmtMinutesShort, fmtShortMD, fmtSize, fmtTs, initial, iso, itemTypeInfoHTML, mdLite, pad2, parseDate, planStatusName, planStatusTagHTML, planStatusTone, priColor, priName, priTagHTML, recurLabel, reqStatusName, rgbaOf, severityBadgeHTML, startOfDay, startPresetDate, syncColumns, syncPriorities, taskDescText, typeBadgeHTML, typeName, versionPhaseInfoHTML, versionStatusName, versionStatusTagHTML, versionStatusTone, weekdayCN };

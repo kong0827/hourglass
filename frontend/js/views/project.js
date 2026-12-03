@@ -10,7 +10,7 @@ import { openTaskById } from "../core/task-actions.js";
 import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, rt, state, statusBucket } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadCategories } from "../core/app.js";
-import { PRIORITIES, assocLinkHTML, avatarHTML, demandNoText, fmtMinutesShort, itemNoText, priName, priTagHTML,
+import { PRIORITIES, assocLinkHTML, versionLinkHTML, avatarHTML, demandNoText, fmtMinutesShort, itemNoText, priName, priTagHTML,
   severityBadgeHTML, taskDescText, taskPublicationHTML, taskVersionIds, typeBadgeHTML } from "../lib/format.js";
 import { companyChipHTML } from "../lib/company.js";
 import { DEFAULT_ROLE_TITLES, loadMemberLabelOptions, effectiveMemberRole, memberRoleTitles, labelFilterOption, labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
@@ -1599,7 +1599,7 @@ function pcTaskVersionsHTML(t){
   var ids = taskVersionIds(t);
   if(!ids.length) return '<span class="pc-none">待规划</span>';
   var names = Array.isArray(t.versionNames) ? t.versionNames : [];
-  return ids.map(function(id, i){ return assocLinkHTML("version", id, names[i] || id, { req:t.reqId }); }).join("、");
+  return ids.map(function(id, i){ return versionLinkHTML(id, names[i], { req:t.reqId }); }).join("、");
 }
 function pcTaskDueHTML(t){
   if(!t.dueDate) return '<span class="pc-none">未设截止</span>';

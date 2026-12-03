@@ -110,6 +110,8 @@ a.task-picker-link:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 .assoc-link:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 .assoc-link.tag{text-decoration:none;}
 .assoc-link.tag:hover{text-decoration:underline;}
+/* 悬空关联（如 version_task 指向已删除版本）：不可点、弱化并划线，保留「曾经关联」的事实 */
+.assoc-dangling{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--text-4);vertical-align:middle;cursor:default;}
 
 /* ===================== 4.2 表单控件 ===================== */
 .field{display:flex;flex-direction:column;gap:6px;min-width:0;}

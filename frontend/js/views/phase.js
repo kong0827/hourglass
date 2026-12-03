@@ -12,7 +12,7 @@ import { showView } from "../core/router.js";
 import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
-import { assocLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName } from "../lib/format.js";
+import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName } from "../lib/format.js";
 import { loadReqs } from "./board.js";
 import { branchMetaById, branchNameById, loadBranches, openBranchById, requestBranchStatus } from "./branches.js";
 import { openDemandDetailById, openDemandVersionBackfill } from "./demands.js";
@@ -1428,7 +1428,7 @@ function taskTable(mode){
       group = "";
       var vids = taskVersionIds(t), vnames = Array.isArray(t.versionNames) ? t.versionNames : [];
       groupCell = vids.length
-        ? vids.map(function(id, i){ return assocLinkHTML("version", id, vnames[i] || id, {req:t.reqId || rt.phaseReqId, cls:"tag ghost"}); }).join(" ")
+        ? vids.map(function(id, i){ return versionLinkHTML(id, vnames[i], {req:t.reqId || rt.phaseReqId, cls:"tag ghost"}); }).join(" ")
         : '<span class="tag ghost">待规划</span>';
     }
     return '<tr data-groups="' + esc(JSON.stringify(mode === "phase" ? [group] : (taskVersionIds(t).length ? taskVersionIds(t) : [""]))) + '" data-group="' + esc(group) + '" data-open-task="' + esc(t.id) + '"'
