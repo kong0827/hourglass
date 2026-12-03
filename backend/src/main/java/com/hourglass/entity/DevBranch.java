@@ -93,6 +93,12 @@ public class DevBranch {
     /** 来源仓库显示名 / 地址（列表 SQL 关联 project_repo 填充） */
     private String repoName;
     private String repoUrl;
+    /** 共享仓库的关联项目名（只含查看人可见项目，见 BranchService#fillRepoProjects） */
+    private java.util.List<String> repoProjectNames;
+    /** 与 repoProjectNames 同序的关联项目 ID，供前端按任一关联项目判定写权限 */
+    private java.util.List<String> repoProjectIds;
+    /** 关联项目数；大于 1 表示共享仓库 */
+    private Integer repoProjectCount;
     /** 判定人显示名（详情页填充） */
     private String decidedByName;
     /** 同一待确认分组内的条数（待确认列表用） */

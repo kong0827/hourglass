@@ -52,6 +52,9 @@ public class ProjectVersionService {
     private com.hourglass.mapper.DemandMapper demandMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
+    /** 范围变更通知：提交后由 VersionMemberService 按相关人名单投递 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskAuditLogger taskAudit;
     /** 状态同步规则：工作项开始处理后自动开始版本；测试环境可缺省（按开启处理）。 */
@@ -186,7 +189,7 @@ public class ProjectVersionService {
         version.setTargetDate(req.getTargetDate());
         versionMapper.insert(version);
         if (req.getTaskIds() != null) {
-            applyTasks(userId, version, req.getTaskIds(), req.getTaskChangeReason());
+            applyTasks(userId, version, req.getTaskIds(), req.getTaskChangeReason(), false);
         }
         if ("active".equals(version.getStatus())) {
             captureCommitment(version);
@@ -233,7 +236,7 @@ public class ProjectVersionService {
             throw new AppException(409, "版本已被其他人修改，请刷新后重试");
         }
         if (req.getTaskIds() != null) {
-            applyTasks(userId, old, req.getTaskIds(), req.getTaskChangeReason());
+            applyTasks(userId, old, req.getTaskIds(), req.getTaskChangeReason(), true);
         }
         if (becameActive) {
             captureCommitment(old);
@@ -495,7 +498,8 @@ public class ProjectVersionService {
         return "closed".equals(status) || "canceled".equals(status);
     }
 
-    private void applyTasks(String userId, ProjectVersion version, List<String> requestedIds, String reasonRaw) {
+    private void applyTasks(String userId, ProjectVersion version, List<String> requestedIds, String reasonRaw,
+                            boolean notifyScope) {
         if (isEnded(version.getStatus())) {
             throw AppException.badRequest("已关闭或已取消的版本不能调整工作项");
         }
@@ -554,6 +558,16 @@ public class ProjectVersionService {
                     Collections.singletonMap("versionIds", oldIds), Collections.singletonMap("versionIds", newIds), reason);
         }
         releaseService.log(userId, version.getWorkspaceId(), version.getId(), "version_scope", reason, null, selected);
+        if (notifyScope && eventPublisher != null) {
+            int added = 0;
+            int removed = 0;
+            for (Task task : changed) {
+                if (selected.contains(task.getId())) added++;
+                else removed++;
+            }
+            eventPublisher.publishEvent(new VersionScopeChangedEvent(version.getWorkspaceId(), version.getId(),
+                    userId, added, removed));
+        }
     }
 
     /**

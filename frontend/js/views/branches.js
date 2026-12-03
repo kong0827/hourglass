@@ -50,8 +50,6 @@ var branchFilter = "";
 var branchSource = null;          /* { from:"accept"|"merge"|"link", status:"testing"|"merging" } */
 var branchProjectFilter = "";
 var BRANCH_SET_PREFIX = "set:";
-var branchExtraByProject = {};   /* 项目集范围续页：status → projectId → 已加载分支 */
-var branchBoardInitial = {};     /* 项目集首屏快照，续页 offset 不混入已加载的更多页 */
 /* 范围候选与统一选择器同源：只额外保留当前历史归档项目；项目集按成员项目展开。 */
 function branchProjectCandidates(){
   var cur = branchProjectFilter || "";
@@ -65,7 +63,14 @@ function branchScopeProjectIds(){
 }
 function branchInProjectScope(b){
   var ids = branchScopeProjectIds();
-  return !ids || (b && ids.indexOf(b.reqId || "") !== -1);
+  if(!ids) return true;
+  if(!b) return false;
+  if(b.reqId && ids.indexOf(b.reqId) !== -1) return true;
+  /* 共享仓库分支的 reqId 只是主项目：任一关联项目落在范围内就算命中 */
+  if(b.repoProjectIds && b.repoProjectIds.length){
+    return b.repoProjectIds.some(function(pid){ return ids.indexOf(pid) !== -1; });
+  }
+  return false;
 }
 function branchProjectScopeValid(value){
   var scope = value || "";
@@ -161,9 +166,23 @@ function branchNameById(id){
   var b = branchById(id);
   return b ? b.name : "";
 }
-/* 分支的修改 / 改状态 / 删除与后端一致：按所属项目写权限；空间级公共分支对非查看者开放 */
+/* 分支的修改 / 改状态：共享仓库按「任一关联项目」写权限；手工分支与公共分支沿用项目口径 */
 function canEditBranch(b){
-  return !!b && canEditReq(b.reqId);
+  if(!b) return false;
+  if(b.repoProjectIds && b.repoProjectIds.length){
+    return b.repoProjectIds.some(function(pid){ return canEditReq(pid); });
+  }
+  return canEditReq(b.reqId);
+}
+function isPlatformAdmin(){
+  return !!(rt.currentUser && rt.currentUser.role === "admin");
+}
+function isBranchOwner(b){
+  return !!(b && b.ownerUserId && rt.currentUser && b.ownerUserId === rt.currentUser.id);
+}
+/* 删除口径与后端一致：分支负责人 / 空间主 / 平台管理员 */
+function canDeleteBranch(b){
+  return !!b && (isBranchOwner(b) || isWorkspaceOwner() || isPlatformAdmin());
 }
 /* 只读元数据：发布计划按工作项实时推导分支时使用，避免只拿到名称而丢失状态/目标分支 */
 function branchMetaById(id){
@@ -196,8 +215,15 @@ function branchStay(b){
 }
 function branchQueryParams(extra){
   var p = {};
-  /* 旧接口只接受单个项目 ID；项目集在分支数据层展开过滤。 */
-  if(branchProjectFilter && branchProjectFilter.indexOf(BRANCH_SET_PREFIX) !== 0) p.project = branchProjectFilter;
+  /* 单项目走 project；项目集一次请求多个项目（projects=id1,id2），共享仓库分支不会被重复计数 */
+  if(branchProjectFilter){
+    if(branchProjectFilter.indexOf(BRANCH_SET_PREFIX) === 0){
+      var setIds = branchScopeProjectIds();
+      if(setIds && setIds.length) p.projects = setIds.join(",");
+    } else {
+      p.project = branchProjectFilter;
+    }
+  }
   if(branchRepoFilter) p.repo = branchRepoFilter;
   if(branchOwnerFilter) p.ownerUserId = branchOwnerFilter;
   if(branchVersionFilter) p.version = branchVersionFilter;
@@ -245,45 +271,9 @@ function loadRepos(force){
 function gitEnabled(){
   return loadRepos().then(function(list){ return !!(list && list.length); });
 }
-/* 项目集没有服务端多项目参数：按成员项目取看板再合并，保留各项目分页与计数。 */
+/* 项目集范围由服务端 projects 参数一次查完，分页与计数都由后端统一口径 */
 function loadScopeBoard(params){
-  var ids = branchScopeProjectIds();
-  if(!ids) return API.get("/api/branches/board", params);
-  if(!ids.length) return Promise.resolve({ columns:{}, counts:{}, outcomeCounts:{}, repoCounts:{} });
-  return Promise.all(ids.map(function(id){
-    var p = {};
-    for(var k in params) p[k] = params[k];
-    p.project = id;
-    return API.get("/api/branches/board", p);
-  })).then(function(boards){
-    var out = { columns:{}, counts:{}, outcomeCounts:{}, repoCounts:{}, avgCycleDays:0, weight:0 };
-    function sumInto(target, src){
-      for(var k in src || {}) target[k] = (target[k] || 0) + (Number(src[k]) || 0);
-    }
-    boards.forEach(function(board){
-      board = board || {};
-      BRANCH_STATUS.forEach(function(s){
-        var col = board.columns && board.columns[s.id];
-        if(!col) return;
-        var dest = out.columns[s.id] || (out.columns[s.id] = { items:[], matched:0, hasMore:false });
-        dest.items = dest.items.concat(col.items || []);
-        dest.matched += col.matched || 0;
-        dest.hasMore = dest.hasMore || !!col.hasMore;
-      });
-      sumInto(out.counts, board.counts);
-      sumInto(out.outcomeCounts, board.outcomeCounts);
-      sumInto(out.repoCounts, board.repoCounts);
-      if(board.avgCycleDays != null){
-        /* 平均周期只统计已发布分支：按后端给的样本数加权，不能用全部状态条数（counts 还含 all 汇总键） */
-        var w = Number(board.cycleCount) || 0;
-        out.avgCycleDays += Number(board.avgCycleDays) * w;
-        out.weight += w;
-      }
-    });
-    if(!out.weight) out.avgCycleDays = null; else out.avgCycleDays /= out.weight;
-    delete out.weight;
-    return out;
-  });
+  return API.get("/api/branches/board", params);
 }
 function loadBranches(force){
   if(branchesLoaded && !force && branchBoard) return Promise.resolve(branchList);
@@ -301,12 +291,6 @@ function loadBranches(force){
     branchRefs = res[1] || [];
     branchOptionCache = {};
     branchesLoaded = true;
-    branchExtraByProject = {};
-    branchBoardInitial = {};
-    BRANCH_STATUS.forEach(function(s){
-      var col = branchBoard.columns[s.id];
-      branchBoardInitial[s.id] = ((col && col.items) || []).slice();
-    });
     if(activeView === "branches") renderBranches();
     populateProjectFilter();
     populateRepoFilter();
@@ -329,9 +313,10 @@ function loadPendingGroups(){
   if(kw) p.q = kw;
   return API.get("/api/branches/pending", p).then(function(groups){
     if(seq !== branchPendingSeq) return;
-    var ids = branchScopeProjectIds();
+    /* 项目集已由服务端按 projects 过滤；仅无服务端项目参数时才回退到客户端 reqId 过滤 */
+    var serverScoped = !!(p.project || p.projects);
     branchPendingGroups = (groups || []).map(function(g){
-      var items = ids ? (g.items || []).filter(branchInProjectScope) : (g.items || []);
+      var items = serverScoped ? (g.items || []) : (g.items || []).filter(branchInProjectScope);
       if(!items.length) return null;
       var reqIds = [];
       items.forEach(function(b){ if(b.reqId && reqIds.indexOf(b.reqId) === -1) reqIds.push(b.reqId); });
@@ -350,8 +335,7 @@ function loadMoreBranches(status){
   if(!col || branchMoreBusy[status]) return;
   var seq = ++branchMoreSeq;
   var busy = branchMoreBusy;
-  var ids = branchScopeProjectIds();
-  var scopeKey = (ids || []).join(",");
+  var scopeKey = branchProjectFilter || "";
   busy[status] = true;
   function appendUnique(target, items){
     var known = {};
@@ -361,32 +345,7 @@ function loadMoreBranches(status){
     });
   }
   function current(){
-    return seq === branchMoreSeq && (branchScopeProjectIds() || []).join(",") === scopeKey;
-  }
-  if(ids){
-    var perProject = branchExtraByProject[status] || (branchExtraByProject[status] = {});
-    var base = branchBoardInitial[status] || [];
-    return Promise.all(ids.map(function(id){
-      var loaded = base.filter(function(b){ return b.reqId === id; }).length + (perProject[id] || []).length;
-      return API.get("/api/branches/page", branchQueryParams({ project:id, status:status, offset:loaded, limit:BRANCH_PAGE }))
-        .then(function(page){
-          page = page || {};
-          if(!current()) return null;
-          var items = page.items || [];
-          var target = perProject[id] || (perProject[id] = []);
-          appendUnique(target, items);
-          appendUnique(branchExtra[status], items);
-          appendUnique(branchList, items);
-          return page;
-        });
-    })).then(function(pages){
-      if(!current()) return;
-      pages = pages.filter(Boolean);
-      col.matched = pages.reduce(function(n, page){ return n + (page.total || 0); }, 0);
-      col.hasMore = pages.some(function(page){ return !!page.hasMore; });
-      renderBranches();
-    }).catch(function(ex){ if(current()) toast(ex.message || "加载更多失败", "bad"); })
-      .then(function(){ if(busy === branchMoreBusy) delete busy[status]; });
+    return seq === branchMoreSeq && (branchProjectFilter || "") === scopeKey;
   }
   var loaded = (col.items ? col.items.length : 0) + (branchExtra[status] || []).length;
   return API.get("/api/branches/page", branchQueryParams({ status: status, offset: loaded, limit: BRANCH_PAGE }))
@@ -1192,6 +1151,10 @@ function branchCardBadges(b){
     out.push('<span class="br-tag-mini repo" title="' + esc("来源仓库：" + (b.repoUrl || b.repoName || b.repoId)) + '">'
       + esc(b.repoName || "已解绑仓库") + '</span>');
   }
+  if(hasRepo && b.repoProjectNames && b.repoProjectNames.length > 1){
+    out.push('<span class="br-tag-mini ok" title="' + esc("共享仓库，关联项目：" + b.repoProjectNames.join("、")) + '">'
+      + '共享 · ' + b.repoProjectNames.length + ' 个项目</span>');
+  }
   if(!hasRepo && branchRepoFilter === "__none__"){
     out.push('<span class="br-tag-mini" title="手工创建，没有绑定 GitLab 仓库">未归属仓库</span>');
   }
@@ -1251,7 +1214,7 @@ function openBranchStatusMenu(anchor, id){
   }).join("") +
     '<div class="menu-sep"></div>' +
     '<button class="menu-item" type="button" data-br-edit="1">编辑分支信息</button>' +
-    '<button class="menu-item danger" type="button" data-br-del="1">删除分支</button>';
+    (canDeleteBranch(b) ? '<button class="menu-item danger" type="button" data-br-del="1">删除分支</button>' : '');
   el.addEventListener("click", function(e){
     var set = e.target.closest("[data-br-set]");
     if(set){
@@ -1624,21 +1587,55 @@ function submitBranchDialog(){
 function deleteBranch(id){
   var b = branchById(id);
   if(!b) return;
-  if(!canEditBranch(b)){ toast("你对该项目只有查看权限，不能删除分支", "warn"); return; }
+  if(!canDeleteBranch(b)){ toast("仅分支负责人、空间主或平台管理员可删除分支", "warn"); return; }
   var n = b.taskCount || 0;
+  var hasRemote = !!b.repoId;
+  var msg = "「" + esc(b.name) + "」将被删除，操作记录一起清掉" +
+    (n ? ("；挂在它上面的 " + n + " 个工作项会解除关联（工作项本身保留）") : "") + "。" +
+    (b.repoProjectNames && b.repoProjectNames.length > 1
+      ? "<br><span class=\"foot-note\">该仓库由 " + esc(b.repoProjectNames.join("、")) + " 共用，删除分支会影响这些项目。</span>"
+      : "") +
+    (hasRemote
+      ? '<label class="br-check" style="margin-top:10px;display:flex"><input type="checkbox" id="brDelRemote" />' +
+        '<span>同时删除 GitLab 远程分支<span class="br-check-hint">默认只删沙漏里的记录，删除远程不可恢复</span></span></label>'
+      : "");
   UI.showConfirm({
     title: "删除分支",
-    msg: "「" + esc(b.name) + "」将被删除，操作记录一起清掉" +
-      (n ? ("；挂在它上面的 " + n + " 个工作项会解除关联（工作项本身保留）") : "") + "。确定删除？",
+    msg: msg,
     okText: "删除分支"
   }).then(function(ok){
     if(!ok) return;
-    API.del("/api/branches/" + encodeURIComponent(id)).then(function(){
-      if(brDrawerId === id) closeBranchDrawer();
-      toast("已删除「" + b.name + "」", "fs");
-      loadBranches(true);
-    }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
+    var remoteEl = document.getElementById("brDelRemote");
+    var remote = !!(remoteEl && remoteEl.checked);
+    if(!remote){ doDeleteBranch(b, id, false); return; }
+    UI.showPrompt({
+      title: "确认删除远程分支",
+      desc: "将从 GitLab 仓库「" + (b.repoName || b.repoUrl || b.repoId) + "」删除分支「" + b.name + "」，远程删除不可恢复。",
+      label: "输入分支名以确认", placeholder: b.name, required: true, okText: "删除远程分支"
+    }).then(function(v){
+      if(v == null) return;
+      if(v !== b.name){ toast("分支名不一致，已取消删除", "warn"); return; }
+      doDeleteBranch(b, id, true);
+    });
   });
+}
+function doDeleteBranch(b, id, remote){
+  API.del("/api/branches/" + encodeURIComponent(id) + (remote ? "?remote=true" : "")).then(function(){
+    if(brDrawerId === id) closeBranchDrawer();
+    toast(remote ? ("已删除「" + b.name + "」及远程分支") : ("已删除「" + b.name + "」"), "fs");
+    loadBranches(true);
+  }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
+}
+/** 认领：把当前用户设为负责人；共享仓库里任一关联项目可写者都能认领 */
+function claimBranch(b){
+  if(!b || !rt.currentUser) return;
+  API.put("/api/branches/" + encodeURIComponent(b.id), {
+    ownerUserId: rt.currentUser.id,
+    owner: rt.currentUser.displayName || null
+  }).then(function(nb){
+    toast("已认领「" + nb.name + "」", "fs");
+    loadBranches(true).then(function(){ if(brDrawerId === b.id) openBranchDrawer(b.id); });
+  }).catch(function(ex){ toast(ex.message || "认领失败", "bad"); });
 }
 function openBranchDrawer(id){
   API.get("/api/branches/" + encodeURIComponent(id)).then(function(b){
@@ -1768,6 +1765,10 @@ function renderBranchDrawer(b){
         ? esc(projectNameById(b.reqId) || b.reqId)
         : (b.projects && b.projects.length
             ? esc(b.projects.map(function(p){ return p.projectName || p.projectId || "未知"; }).join("、")) : "空间级公共分支")) + '</b></div>' +
+      (b.repoProjectNames && b.repoProjectNames.length > 1
+        ? '<div><span>共享仓库</span><b title="' + esc("关联项目：" + b.repoProjectNames.join("、")) + '">' +
+            esc(b.repoProjectNames.join("、")) + '</b></div>'
+        : '') +
     '</div>' +
     (b.note ? '<p class="br-drawer-note">' + esc(b.note) + '</p>' : '') +
     branchRemoteFactsHTML(b) +
@@ -1775,15 +1776,19 @@ function renderBranchDrawer(b){
     '<div class="br-sect"><h4>关联工作项</h4><div id="brTaskList" class="br-tasklist"><div class="tl-empty">加载中…</div></div></div>' +
     '<div class="br-sect"><h4>操作记录</h4><div id="brLogList" class="br-loglist"><div class="tl-empty">加载中…</div></div></div>' +
     '<div class="br-drawer-foot">' +
-      (editable
+      (canDeleteBranch(b)
         ? '<button class="btn ghost danger-text" type="button" id="brDrawerDelete">删除分支</button>'
-        : '<span class="foot-note">只读</span>') +
+        : (editable ? '' : '<span class="foot-note">只读</span>')) +
       '<span style="flex:1 1 auto"></span>' +
+      (editable && rt.currentUser && b.ownerUserId !== rt.currentUser.id
+        ? '<button class="btn" type="button" id="brDrawerClaim">认领</button>' : '') +
       (editable ? '<button class="btn" type="button" id="brDrawerEdit">编辑信息</button>' : '') +
     '</div>';
 
   var del = $("brDrawerDelete");
   if(del) del.addEventListener("click", function(){ deleteBranch(b.id); });
+  var claim = $("brDrawerClaim");
+  if(claim) claim.addEventListener("click", function(){ claimBranch(b); });
   var ed = $("brDrawerEdit");
   if(ed) ed.addEventListener("click", function(){ openBranchDialog(b.id); });
   var more = $("brStatusMore");
@@ -1977,10 +1982,20 @@ function populateVersionFilter(){
   if(!sel) return;
   var seq = ++branchVersionSeq;
   var p = {};
-  if(branchProjectFilter && branchProjectFilter.indexOf(BRANCH_SET_PREFIX) !== 0) p.project = branchProjectFilter;
+  if(branchProjectFilter){
+    if(branchProjectFilter.indexOf(BRANCH_SET_PREFIX) === 0){
+      var setIds = branchScopeProjectIds();
+      if(setIds && setIds.length) p.projects = setIds.join(",");
+    } else {
+      p.project = branchProjectFilter;
+    }
+  }
   API.get("/api/branches/versions", p).then(function(list){
     if(seq !== branchVersionSeq) return;
-    branchVersionCache = (list || []).filter(function(v){ return branchInProjectScope({ reqId:v.reqId }); });
+    /* 项目集由服务端 projects 过滤；只有无项目范围时才按 reqId 兜底筛 */
+    branchVersionCache = (p.project || p.projects)
+      ? (list || [])
+      : (list || []).filter(function(v){ return branchInProjectScope({ reqId:v.reqId }); });
     var before = branchVersionFilter;
     paintVersionOptions();
     /* 视图里的版本已不在当前项目（或已被删）：清掉并重拉，避免停在一个空结果上 */
@@ -2239,6 +2254,43 @@ function updateBranchModeUI(){
 
 var repoEditingId = null;
 var repoDetailOpen = false;
+/* 仓库共享：主项目之外勾选的同项目集项目 */
+var repoShareIds = [];
+function repoShareOptions(primary){
+  var list = rt.reqList || [];
+  var p = null;
+  for(var i = 0; i < list.length; i++) if(list[i].id === primary){ p = list[i]; break; }
+  if(!p || !p.setId) return null;
+  return list.filter(function(r){ return r.setId === p.setId && r.id !== primary && !r.archivedAt; });
+}
+function paintRepoShare(){
+  var field = $("repoShareField"), box = $("repoShareList"), hint = $("repoShareHint");
+  if(!field || !box) return;
+  var primary = (($("repoReq") || {}).value || "").trim();
+  var opts = repoShareOptions(primary);
+  if(opts == null){
+    field.hidden = true;
+    repoShareIds = [];
+    return;
+  }
+  field.hidden = false;
+  var valid = {};
+  if(!opts.length){
+    box.innerHTML = '<div class="br-share-empty">该项目没有同项目集的其他项目。共享只允许在同一项目集内。</div>';
+    if(hint) hint.textContent = "同一项目集内可以勾选其他项目共用仓库。";
+    repoShareIds = [];
+    return;
+  }
+  box.innerHTML = opts.map(function(r){
+    valid[r.id] = true;
+    var checked = repoShareIds.indexOf(r.id) !== -1;
+    return '<label class="br-share-item"><input type="checkbox" data-repo-share="' + esc(r.id) + '"' + (checked ? " checked" : "") + ' />' +
+      '<span>' + esc(r.name || r.id) + '</span>' +
+      '<span class="sub">' + esc(r.setName || "同项目集") + '</span></label>';
+  }).join("");
+  repoShareIds = repoShareIds.filter(function(id){ return !!valid[id]; });
+  if(hint) hint.textContent = "勾选后这些项目共用同一次同步，分支对它们都可见、可维护。";
+}
 function fillRepoReqOptions(cur){
   var sel = $("repoReq");
   if(!sel) return;
@@ -2250,6 +2302,7 @@ function fillRepoReqOptions(cur){
   var list = (rt.reqList || []).filter(function(r){ return !r.archivedAt || r.id === cur; });
   sel.innerHTML = '<option value="">请选择项目</option>' + projectOptionsHTML(list, cur);
   if(cur) sel.value = cur;
+  paintRepoShare();
 }
 function repoStatusBadge(r){
   var f = repoFreshness(r);
@@ -2260,6 +2313,11 @@ function repoStatusBadge(r){
 }
 function repoProjectLabel(r){
   return r.reqName || projectNameById(r.reqId) || r.reqId || "未关联项目";
+}
+/** 共享仓库的关联项目名（>1 个才返回，含主项目） */
+function repoSharedNames(r){
+  if(!r || !r.projects || r.projects.length < 2) return "";
+  return r.projects.map(function(p){ return p.projectName || p.projectId; }).join("、");
 }
 function paintRepoSyncCard(repo){
   var card = $("repoSyncCard");
@@ -2288,7 +2346,9 @@ function paintRepoSyncCard(repo){
 function paintRepoHead(repo){
   if($("dlgRepoDetailBadge")) $("dlgRepoDetailBadge").innerHTML = repo ? repoStatusBadge(repo) : "";
   if($("dlgRepoDetailSub") && repo){
+    var shared = repoSharedNames(repo);
     $("dlgRepoDetailSub").textContent = "所属项目：" + repoProjectLabel(repo) +
+      (shared ? "（共享：" + shared + "）" : "") +
       " · 已跟踪 " + (repo.openBranchCount || 0) + " 条进行中分支" +
       ((repo.pendingBranchCount || 0) ? " · " + repo.pendingBranchCount + " 条待确认" : "");
   }
@@ -2303,6 +2363,10 @@ function resetRepoForm(repo, presetReqId){
   repoEditingId = repo ? repo.id : null;
   if($("repoId")) $("repoId").value = repo ? repo.id : "";
   fillRepoReqOptions(repo ? (repo.reqId || "") : branchScopePresetProject(presetReqId || branchProjectFilter || ""));
+  repoShareIds = repo && repo.projects
+    ? repo.projects.map(function(p){ return p.projectId; }).filter(function(pid){ return pid && pid !== (repo.reqId || ""); })
+    : [];
+  paintRepoShare();
   if($("repoName")) $("repoName").value = repo ? (repo.name || "") : "";
   if($("repoUrl")) $("repoUrl").value = repo ? (repo.repoUrl || "") : "";
   if($("repoRef")) $("repoRef").value = repo ? (repo.projectRef || "") : "";
@@ -2360,6 +2424,8 @@ function repoRowHTML(r){
   var stats = '<span class="st"><i class="' + f.dot + '"></i>' + esc(f.text) + '</span>';
   if(r.openBranchCount != null) stats += '<span>' + r.openBranchCount + ' 条进行中</span>';
   if(r.pendingBranchCount) stats += '<span class="warn">' + r.pendingBranchCount + ' 条待确认</span>';
+  var shared = repoSharedNames(r);
+  if(shared) stats += '<span title="' + esc("共享仓库，关联项目：" + shared) + '">共享项目：' + esc(shared) + '</span>';
   if(r.lastSyncStatus === "error" && r.lastSyncError){
     stats += '<span class="err" title="' + esc(r.lastSyncError) + '">' + esc(r.lastSyncError) + '</span>';
   } else if(r.lastSyncStatus === "ok" && r.lastSyncSummary){
@@ -2425,6 +2491,9 @@ function openRepoMenu(anchor, id){
   });
   UI.openPop(el, anchor, { align: "right", sheet: true });
 }
+function notifyReposChanged(){
+  try{ window.dispatchEvent(new CustomEvent("ds:repos-changed")); }catch(e){ /* 非浏览器环境 */ }
+}
 function openRepoDialog(){
   if(!isWorkspaceOwner()){ toast("只有空间主可以管理仓库绑定", "warn"); return; }
   openRepoListLevel();
@@ -2443,8 +2512,10 @@ function submitRepoDialog(){
   if(!projectRef){ toast("请填写 GitLab 项目标识", "warn"); return; }
   var token = (($("repoToken") || {}).value || "").trim();
   var editingId = repoEditingId;
+  var projectIds = [reqId].concat(repoShareIds.filter(function(id){ return id && id !== reqId; }));
   var payload = {
     reqId: reqId,
+    projects: projectIds,
     name: (($("repoName") || {}).value || "").trim() || null,
     repoUrl: repoUrl,
     projectRef: projectRef,
@@ -2463,6 +2534,7 @@ function submitRepoDialog(){
     toast(editingId ? ("已保存仓库「" + (r.name || r.repoUrl) + "」") : ("已绑定仓库「" + (r.name || r.repoUrl) + "」"), "fs");
     var savedId = r && r.id ? r.id : editingId;
     return loadRepos(true).then(function(){
+      notifyReposChanged();
       paintRepoList();
       populateRepoFilter();
       loadBranches(true);
@@ -2481,6 +2553,7 @@ function toggleRepo(id){
   API.post("/api/repos/" + encodeURIComponent(id) + "/enabled?enabled=" + (r.syncEnabled === false ? "true" : "false"))
     .then(function(){ return loadRepos(true); })
     .then(function(){
+      notifyReposChanged();
       paintRepoList();
       if(repoDetailOpen && repoEditingId === id){ var fresh = findRepo(id); if(fresh) paintRepoHead(fresh); }
       toast(r.syncEnabled === false ? "已启用定时同步" : "已暂停定时同步", "fs");
@@ -2499,6 +2572,7 @@ function syncRepoNow(id){
       return loadRepos(true);
     })
     .then(function(){
+      notifyReposChanged();
       paintRepoList();
       if(repoDetailOpen && repoEditingId === id){ var fresh = findRepo(id); if(fresh) paintRepoHead(fresh); }
       loadBranches(true).then(function(){ if(branchViewMode === "list") loadBranchRows(); });
@@ -2799,6 +2873,17 @@ function clearGroupOver(){
   if($("dlgRepoCancel")) $("dlgRepoCancel").addEventListener("click", function(){ UI.closeModal($("dlgRepo")); });
   if($("repoDetailCancel")) $("repoDetailCancel").addEventListener("click", openRepoListLevel);
   if($("dlgRepoOk")) $("dlgRepoOk").addEventListener("click", submitRepoDialog);
+  if($("repoReq")) $("repoReq").addEventListener("change", paintRepoShare);
+  if($("repoShareList")) $("repoShareList").addEventListener("change", function(e){
+    var cb = e.target.closest("[data-repo-share]");
+    if(!cb) return;
+    var id = cb.dataset.repoShare;
+    if(cb.checked){
+      if(repoShareIds.indexOf(id) === -1) repoShareIds.push(id);
+    }else{
+      repoShareIds = repoShareIds.filter(function(x){ return x !== id; });
+    }
+  });
   if($("repoSyncNow")) $("repoSyncNow").addEventListener("click", function(){ if(repoEditingId) syncRepoNow(repoEditingId); });
   if($("repoList")){
     $("repoList").addEventListener("click", function(e){
@@ -2893,4 +2978,4 @@ function ensureBranchOptions(keep, projectId){
 function openBranchById(id){
   openBranchDrawer(id);
 }
-export { branchMetaById, branchNameById, branchesLoaded, ensureBranchOptions, enterBranchesView, gitEnabled, loadBranches, openBranchById, populateBranchSelect, renderBranches, requestBranchStatus };
+export { branchMetaById, branchNameById, branchesLoaded, ensureBranchOptions, enterBranchesView, gitEnabled, loadBranches, openBranchById, openRepoDialog, populateBranchSelect, renderBranches, requestBranchStatus };

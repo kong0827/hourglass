@@ -63,7 +63,11 @@
     ) tc ON tc.branch_id = b.id
     WHERE b.workspace_id = #{workspaceId}
     <if test="reqId != null and reqId != ''">
-      AND (b.req_id = #{reqId} OR b.req_id IS NULL)
+      AND (b.req_id = #{reqId} OR b.req_id IS NULL
+        OR (b.repo_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM project_repo_project pp
+          WHERE pp.repo_id = b.repo_id AND pp.workspace_id = b.workspace_id
+            AND pp.project_id = #{reqId})))
     </if>
     ORDER BY FIELD(b.status, 'dev', 'testing', 'merging', 'released'), b.updated_at DESC
   </select>
@@ -83,19 +87,50 @@
   <sql id="pageWhereBase">
     b.workspace_id = #{q.workspaceId}
     <if test="q.viewerId != null and q.viewerId != ''">
-      AND (b.req_id IS NULL OR NOT EXISTS (
-        SELECT 1 FROM project_member pm
-        WHERE pm.workspace_id = b.workspace_id
-          AND pm.project_id = b.req_id
-          AND pm.user_id = #{q.viewerId}
-          AND pm.access = 'none'))
+      AND (
+        b.req_id IS NULL
+        OR (b.repo_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM project_repo_project pp
+          WHERE pp.repo_id = b.repo_id AND pp.workspace_id = b.workspace_id
+            AND NOT EXISTS (SELECT 1 FROM project_member pm
+                            WHERE pm.workspace_id = b.workspace_id
+                              AND pm.project_id = pp.project_id
+                              AND pm.user_id = #{q.viewerId}
+                              AND pm.access = 'none')))
+        OR ((b.repo_id IS NULL OR NOT EXISTS (
+              SELECT 1 FROM project_repo_project pp2 WHERE pp2.repo_id = b.repo_id))
+            AND NOT EXISTS (
+              SELECT 1 FROM project_member pm2
+              WHERE pm2.workspace_id = b.workspace_id
+                AND pm2.project_id = b.req_id
+                AND pm2.user_id = #{q.viewerId}
+                AND pm2.access = 'none')))
     </if>
     <if test="q.projectId != null and q.projectId != ''">
       AND (b.req_id = #{q.projectId}
-        OR (b.req_id IS NULL AND NOT EXISTS (
+        OR (b.repo_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM project_repo_project ppf
+          WHERE ppf.repo_id = b.repo_id AND ppf.workspace_id = b.workspace_id
+            AND ppf.project_id = #{q.projectId}))
+        OR (b.repo_id IS NULL AND b.req_id IS NULL AND NOT EXISTS (
           SELECT 1 FROM task t2
           WHERE t2.branch_id = b.id AND t2.deleted_at IS NULL
             AND t2.req_id IS NOT NULL AND t2.req_id &lt;&gt; #{q.projectId})))
+    </if>
+    <!-- 项目集范围：直接归属其中任一项目，或共享仓库关联到其中任一项目 -->
+    <if test="q.projectIds != null and q.projectIds.size() > 0">
+      AND (b.req_id IN
+        <foreach collection="q.projectIds" item="pid" open="(" separator="," close=")">#{pid}</foreach>
+        OR (b.repo_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM project_repo_project ppm
+          WHERE ppm.repo_id = b.repo_id AND ppm.workspace_id = b.workspace_id
+            AND ppm.project_id IN
+            <foreach collection="q.projectIds" item="pid" open="(" separator="," close=")">#{pid}</foreach>))
+        OR (b.repo_id IS NULL AND b.req_id IS NULL AND NOT EXISTS (
+          SELECT 1 FROM task t2
+          WHERE t2.branch_id = b.id AND t2.deleted_at IS NULL
+            AND t2.req_id IS NOT NULL AND t2.req_id NOT IN
+            <foreach collection="q.projectIds" item="pid" open="(" separator="," close=")">#{pid}</foreach>)))
     </if>
     <if test="q.status != null and q.status != ''">
       AND b.status = #{q.status}
@@ -402,6 +437,11 @@
       AND b.outcome = 'pending'
     ORDER BY b.repo_id, b.updated_at DESC, b.id DESC
   </select>
+
+  <update id="updateReqIdByRepo">
+    UPDATE dev_branch SET req_id = #{reqId}, updated_at = updated_at
+    WHERE workspace_id = #{workspaceId} AND repo_id = #{repoId}
+  </update>
 
   <!-- 同步事实只动远程列与同步状态，不碰 updated_at（避免每 10 分钟把列表顺序洗一遍） -->
   <update id="updateRemoteFacts">

@@ -86,6 +86,9 @@ public class VersionReleaseService {
     private final ProjectAccessService access;
     private final TaskPublicationService taskPublication;
     private final NotificationEventService notifications;
+    /** 发布提醒除随发工作项负责人外，还覆盖手动名单与提测收件人：权限收口在服务侧 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionMemberMapper versionMembers;
     private final ObjectMapper json;
     private final NumberSeqService numberSeq;
     private final TransactionTemplate notificationTx;
@@ -1409,6 +1412,19 @@ public class VersionReleaseService {
                         "version_released",
                         "版本「" + versionName + "」已发布", "你负责的 " + count.getValue() + " 项任务已确认随该版本发布",
                         "version", versionId, projectId);
+            }
+            /* 手动名单与提测收件人也算相关人员；负责人已按任务条数单独收到，不重复推 */
+            if (versionMembers != null) {
+                java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>(
+                        versionMembers.selectManualUserIds(workspaceId, versionId));
+                others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
+                for (String related : others) {
+                    if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
+                    notifications.notifyLinkedAs(related, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+                            "version_released",
+                            "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
+                            "version", versionId, projectId);
+                }
             }
             return null;
         });

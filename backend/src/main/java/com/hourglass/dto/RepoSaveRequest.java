@@ -4,13 +4,19 @@ import lombok.Data;
 
 import javax.validation.constraints.Pattern;
 import javax.validation.constraints.Size;
+import java.util.List;
 
 /** 仓库绑定 / 编辑请求。token 留空表示不修改；clearToken=true 表示清除。 */
 @Data
 public class RepoSaveRequest {
 
+    /** 主项目：新建同步分支的默认归属；projects 未传时按它单项目绑定 */
     @Size(max = 32, message = "所属项目ID不合法")
     private String reqId;
+
+    /** 关联项目（含主项目，限同一项目集）；空则等价于 [reqId] */
+    @Size(max = 100, message = "一个仓库最多关联 100 个项目")
+    private List<@Size(max = 32, message = "关联项目ID不合法") String> projects;
 
     @Size(max = 80, message = "仓库名不能超过 80 字")
     private String name;

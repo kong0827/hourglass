@@ -26,6 +26,9 @@ var NOTIFY_ICON = {
   doc_changed: "projects",
   branch_status: "branch",
   version_released: "tag",
+  version_scope: "users",
+  version_remind: "bell",
+  version_overdue: "alert",
   version_deleted: "trash",
   release_prep: "bell",
   release_watch: "star",
@@ -195,7 +198,7 @@ function renderAlertPanel(){
 var MSG_TYPE_META = [
   { key:"work", label:"工作项", types:["task_remind","task_due","task_assigned","task_watch","task_updated","manager_nudge"] },
   { key:"doc", label:"文档", types:["doc_changed"] },
-  { key:"version", label:"发布", types:["version_released","version_deleted","branch_status","release_prep","release_watch"] },
+  { key:"version", label:"发布", types:["version_released","version_scope","version_remind","version_overdue","version_deleted","branch_status","release_prep","release_watch"] },
   { key:"demand", label:"需求", types:["demand_status","demand_watch"] },
   { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission","case_review"] },
   { key:"report", label:"报告", types:["weekly_report","version_report"] },
@@ -618,7 +621,8 @@ var NOTIFY_CHAR = {
   task_mention:"提", task_comment:"评", task_remind:"提", task_due:"期",
   task_assigned:"派", task_watch:"关", task_updated:"改", manager_nudge:"催",
   doc_changed:"文", demand_status:"需", demand_watch:"需",
-  version_released:"发", version_deleted:"发", branch_status:"支",
+  version_released:"发", version_scope:"版", version_remind:"醒", version_overdue:"期",
+  version_deleted:"发", branch_status:"支",
   release_prep:"备", release_watch:"关",
   weekly_report:"报", version_report:"报",
   version_test_submission:"测",
@@ -891,6 +895,13 @@ function routeNotificationLink(kind, refId, type){
     return true;
   }
   if(kind === "version"){
+    /* 名单相关提醒落在版本详情「概览」，而不是旧发布说明弹窗 */
+    if(type === "version_scope" || type === "version_remind" || type === "version_overdue"){
+      import("../views/version.js").then(function(m){
+        if(!stale()) m.openVersionDetail("", refId, "home");
+      }).catch(function(){ toast("无法打开版本详情，请稍后重试", "warn"); });
+      return true;
+    }
     if(type === "version_deleted"){
       go("phase", function(){ toast("该版本已删除，可在版本列表中查看历史", "warn"); });
       return true;

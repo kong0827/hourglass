@@ -67,6 +67,9 @@ public class PlatformOperationService {
         BUSINESS_ACTION_LABELS.put("release_plan", "发布计划");
         BUSINESS_ACTION_LABELS.put("version_test_submit", "发起提测");
         BUSINESS_ACTION_LABELS.put("version_test_receive", "接收提测");
+        BUSINESS_ACTION_LABELS.put("version_member_add", "加入相关人员");
+        BUSINESS_ACTION_LABELS.put("version_member_remove", "移出相关人员");
+        BUSINESS_ACTION_LABELS.put("version_remind", "提醒相关人员");
         BUSINESS_ACTION_LABELS.put("release_success", "发布成功");
         BUSINESS_ACTION_LABELS.put("release_failed", "发布失败");
         BUSINESS_ACTION_LABELS.put("release_rollback", "回滚");

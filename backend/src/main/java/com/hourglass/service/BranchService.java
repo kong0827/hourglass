@@ -28,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -76,25 +77,34 @@ public class BranchService {
     private final TaskMapper taskMapper;
     private final UserMapper userMapper;
     private final ProjectAccessService projectAccess;
+    private final BranchAccessService branchAccess;
     private final RequirementMapper requirementMapper;
     private final NotificationEventService notificationEvents;
     /** 删除不可逆：分支时间线会一起清掉，必须在删除前写独立墓碑 */
     private final DeletionTraceService deletionTrace;
+    /** 远程删除要用解密后的令牌，令牌只在 RepoService 里解 */
+    private final RepoService repoService;
+    private final com.hourglass.common.GitLabClient gitLab;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskQueryService taskQueries;
 
     public BranchService(DevBranchMapper branchMapper, ProjectRepoMapper repoMapper, TaskMapper taskMapper,
                          UserMapper userMapper,
-                         ProjectAccessService projectAccess, RequirementMapper requirementMapper,
-                         NotificationEventService notificationEvents, DeletionTraceService deletionTrace) {
+                         ProjectAccessService projectAccess, BranchAccessService branchAccess,
+                         RequirementMapper requirementMapper,
+                         NotificationEventService notificationEvents, DeletionTraceService deletionTrace,
+                         RepoService repoService, com.hourglass.common.GitLabClient gitLab) {
         this.branchMapper = branchMapper;
         this.repoMapper = repoMapper;
         this.taskMapper = taskMapper;
         this.userMapper = userMapper;
         this.projectAccess = projectAccess;
+        this.branchAccess = branchAccess;
         this.requirementMapper = requirementMapper;
         this.notificationEvents = notificationEvents;
         this.deletionTrace = deletionTrace;
+        this.repoService = repoService;
+        this.gitLab = gitLab;
     }
 
     public static String label(String status) {
@@ -106,24 +116,62 @@ public class BranchService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         List<DevBranch> branches = branchMapper.selectVisibleByWorkspace(workspaceId, viewerId, null);
         excludeHiddenProjectBranches(workspaceId, userId, branches);
-        fillVersions(workspaceId, viewerId, branches);
-        fillProjects(workspaceId, viewerId, branches);
+        decorate(workspaceId, viewerId, branches);
         return branches;
     }
 
-    /** 直接归属隐藏项目的分支不返回；空间级公共分支不受影响 */
+    /**
+     * 直接归属隐藏项目的分支不返回；共享仓库只要还有任一关联项目可见就保留，
+     * 空间级公共分支不受影响。
+     */
     private void excludeHiddenProjectBranches(String workspaceId, String userId, List<DevBranch> branches) {
         java.util.Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
-        if (hidden.isEmpty()) {
+        if (hidden.isEmpty() || branches.isEmpty()) {
             return;
         }
+        Map<String, List<String>> repoProjects = repoProjectsOf(workspaceId, branches);
         java.util.Iterator<DevBranch> it = branches.iterator();
         while (it.hasNext()) {
             DevBranch b = it.next();
-            if (b.getReqId() != null && hidden.contains(b.getReqId())) {
+            List<String> projectIds = b.getRepoId() == null ? null : repoProjects.get(b.getRepoId());
+            if (projectIds != null && !projectIds.isEmpty()) {
+                boolean anyVisible = false;
+                for (String projectId : projectIds) {
+                    if (!hidden.contains(projectId)) {
+                        anyVisible = true;
+                        break;
+                    }
+                }
+                if (!anyVisible) {
+                    it.remove();
+                }
+            } else if (b.getReqId() != null && hidden.contains(b.getReqId())) {
                 it.remove();
             }
         }
+    }
+
+    /** 批量取分支所属仓库的关联项目（repoId → projectIds），供可见性与项目筛选复用 */
+    private Map<String, List<String>> repoProjectsOf(String workspaceId, List<DevBranch> branches) {
+        List<String> repoIds = new ArrayList<String>();
+        for (DevBranch b : branches) {
+            if (b.getRepoId() != null && !repoIds.contains(b.getRepoId())) {
+                repoIds.add(b.getRepoId());
+            }
+        }
+        Map<String, List<String>> map = new LinkedHashMap<String, List<String>>();
+        if (repoIds.isEmpty()) {
+            return map;
+        }
+        for (com.hourglass.entity.ProjectRepoProject row : repoMapper.selectProjectsByRepoIds(workspaceId, repoIds)) {
+            List<String> list = map.get(row.getRepoId());
+            if (list == null) {
+                list = new ArrayList<String>();
+                map.put(row.getRepoId(), list);
+            }
+            list.add(row.getProjectId());
+        }
+        return map;
     }
 
     /**
@@ -140,18 +188,25 @@ public class BranchService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         List<DevBranch> branches = branchMapper.selectVisibleByWorkspace(workspaceId, viewerId, projectId);
         excludeHiddenProjectBranches(workspaceId, userId, branches);
-        fillVersions(workspaceId, viewerId, branches);
-        fillProjects(workspaceId, viewerId, branches);
+        decorate(workspaceId, viewerId, branches);
+        Map<String, List<String>> repoProjects = repoProjectsOf(workspaceId, branches);
         List<DevBranch> filtered = new ArrayList<DevBranch>();
         for (DevBranch b : branches) {
             if (projectId.equals(b.getReqId())) {
                 filtered.add(b);
                 continue;
             }
+            List<String> repoProjectIds = b.getRepoId() == null ? null : repoProjects.get(b.getRepoId());
+            if (repoProjectIds != null && repoProjectIds.contains(projectId)) {
+                filtered.add(b);
+                continue;
+            }
             List<BranchProjectTag> tags = b.getProjects();
             if (tags == null || tags.isEmpty()) {
-                /* 尚未关联任何任务的公共分支：任何项目都能选 */
-                filtered.add(b);
+                /* 尚未关联任何任务的公共手工分支：任何项目都能选 */
+                if (b.getRepoId() == null) {
+                    filtered.add(b);
+                }
                 continue;
             }
             for (BranchProjectTag tag : tags) {
@@ -233,11 +288,9 @@ public class BranchService {
         return com.hourglass.dto.PageResult.of(items, total, q.getOffset(), q.getLimit());
     }
 
-    /** 版本筛选候选：按项目范围统计，忽略状态/负责人/关键词/版本自身筛选。 */
-    public List<BranchVersionTag> versions(String workspaceId, String userId, String projectId) {
-        BranchQuery query = new BranchQuery();
-        query.setProjectId(projectId);
-        BranchQuery q = normalize(workspaceId, userId, query);
+    /** 版本筛选候选：按项目 / 项目集范围统计，忽略状态/负责人/关键词/版本自身筛选。 */
+    public List<BranchVersionTag> versions(String workspaceId, String userId, BranchQuery query) {
+        BranchQuery q = normalize(workspaceId, userId, query == null ? new BranchQuery() : query);
         q.setStatus(null);
         q.setVersionId(null);
         return branchMapper.selectVersionFacets(q);
@@ -248,6 +301,14 @@ public class BranchService {
         q.setWorkspaceId(workspaceId);
         q.setViewerId(projectAccess.viewerScope(workspaceId, userId));
         q.setProjectId(Texts.trimToNull(q.getProjectId()));
+        if (q.getProjectIds() != null) {
+            /* 同时传单项目与多项目时合并到 projectIds，SQL 只走一个条件分支 */
+            List<String> merged = normalizeProjectIds(q.getProjectIds(), q.getProjectId());
+            q.setProjectIds(merged);
+            if (merged != null) {
+                q.setProjectId(null);
+            }
+        }
         q.setOwnerUserId(Texts.trimToNull(q.getOwnerUserId()));
         q.setVersionId(Texts.trimToNull(q.getVersionId()));
         q.setRepoId(Texts.trimToNull(q.getRepoId()));
@@ -261,6 +322,23 @@ public class BranchService {
         q.setOffset(Math.max(0, q.getOffset()));
         q.setLimit(Math.max(1, Math.min(100, q.getLimit())));
         return q;
+    }
+
+    /** 多项目过滤只保留去重后的有效 ID；有单项目参数时并入，避免两个条件互相 AND */
+    static List<String> normalizeProjectIds(List<String> ids, String projectId) {
+        LinkedHashSet<String> set = new LinkedHashSet<String>();
+        if (ids != null) {
+            for (String id : ids) {
+                String t = Texts.trimToNull(id);
+                if (t != null) {
+                    set.add(t);
+                }
+            }
+        }
+        if (projectId != null) {
+            set.add(projectId);
+        }
+        return set.isEmpty() ? null : new ArrayList<String>(set);
     }
 
     private Map<String, Integer> countsOf(BranchQuery q) {
@@ -351,6 +429,7 @@ public class BranchService {
         q.setWorkspaceId(src.getWorkspaceId());
         q.setViewerId(src.getViewerId());
         q.setProjectId(src.getProjectId());
+        q.setProjectIds(src.getProjectIds() == null ? null : new ArrayList<String>(src.getProjectIds()));
         q.setOwnerUserId(src.getOwnerUserId());
         q.setVersionId(src.getVersionId());
         q.setRepoId(src.getRepoId());
@@ -368,15 +447,17 @@ public class BranchService {
         }
         fillVersions(workspaceId, viewerId, branches);
         fillProjects(workspaceId, viewerId, branches);
+        fillRepoProjects(workspaceId, viewerId, branches);
     }
 
     /** 分支详情（列表 + 抽屉共用实体）：带推导的影响版本标签与归属项目标签 */
     public DevBranch getDetail(String workspaceId, String userId, String id) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         fillVersions(workspaceId, viewerId, java.util.Collections.singletonList(b));
         fillProjects(workspaceId, viewerId, java.util.Collections.singletonList(b));
+        fillRepoProjects(workspaceId, viewerId, java.util.Collections.singletonList(b));
         /* selectById 不带计数：抽屉「关联工作项 x / y」与删除确认里的解除数量都依赖它 */
         DevBranch stats = branchMapper.selectTaskStats(workspaceId, viewerId, b.getId());
         b.setTaskCount(stats != null && stats.getTaskCount() != null ? stats.getTaskCount() : 0);
@@ -462,6 +543,52 @@ public class BranchService {
         }
     }
 
+    /** 共享仓库角标：只下发查看人可见的关联项目名，数量与名称同源 */
+    private void fillRepoProjects(String workspaceId, String viewerId, List<DevBranch> branches) {
+        if (branches.isEmpty()) {
+            return;
+        }
+        List<String> repoIds = new ArrayList<String>();
+        for (DevBranch b : branches) {
+            if (b.getRepoId() != null && !repoIds.contains(b.getRepoId())) {
+                repoIds.add(b.getRepoId());
+            }
+        }
+        if (repoIds.isEmpty()) {
+            return;
+        }
+        Map<String, List<com.hourglass.entity.ProjectRepoProject>> byRepo =
+                new LinkedHashMap<String, List<com.hourglass.entity.ProjectRepoProject>>();
+        for (com.hourglass.entity.ProjectRepoProject row : repoMapper.selectProjectsByRepoIds(workspaceId, repoIds)) {
+            List<com.hourglass.entity.ProjectRepoProject> list = byRepo.get(row.getRepoId());
+            if (list == null) {
+                list = new ArrayList<com.hourglass.entity.ProjectRepoProject>();
+                byRepo.put(row.getRepoId(), list);
+            }
+            list.add(row);
+        }
+        java.util.Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, viewerId);
+        for (DevBranch b : branches) {
+            if (b.getRepoId() == null) {
+                continue;
+            }
+            List<com.hourglass.entity.ProjectRepoProject> list = byRepo.get(b.getRepoId());
+            List<String> names = new ArrayList<String>();
+            List<String> projectIds = new ArrayList<String>();
+            if (list != null) {
+                for (com.hourglass.entity.ProjectRepoProject project : list) {
+                    if (!hidden.contains(project.getProjectId())) {
+                        names.add(project.getProjectName());
+                        projectIds.add(project.getProjectId());
+                    }
+                }
+            }
+            b.setRepoProjectNames(names);
+            b.setRepoProjectIds(projectIds);
+            b.setRepoProjectCount(names.size());
+        }
+    }
+
     public DevBranch get(String workspaceId, String id) {
         DevBranch b = branchMapper.selectById(id);
         if (b == null || !workspaceId.equals(b.getWorkspaceId())) {
@@ -485,8 +612,12 @@ public class BranchService {
             if (repo == null || !workspaceId.equals(repo.getWorkspaceId())) {
                 throw AppException.badRequest("所属仓库不存在：" + repoId);
             }
-            /* 仓库分支的归属项目来自仓库绑定；对不上说明调用方把两个项目的参数拼错了 */
-            if (reqId == null || !reqId.equals(repo.getReqId())) {
+            /* 仓库分支的归属项目来自仓库绑定的关联项目；对不上说明调用方把两个项目的参数拼错了 */
+            List<String> repoProjectIds = repoMapper.selectProjectIds(repoId);
+            if (repoProjectIds.isEmpty()) {
+                repoProjectIds = Collections.singletonList(repo.getReqId());
+            }
+            if (reqId == null || !repoProjectIds.contains(reqId)) {
                 throw AppException.badRequest("所属仓库不属于所选项目");
             }
             if (branchMapper.selectByRepoAndName(workspaceId, repoId, name) != null) {
@@ -526,8 +657,8 @@ public class BranchService {
     @Transactional
     public DevBranch update(String userId, String workspaceId, String id, BranchSaveRequest req) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
+        branchAccess.assertWrite(workspaceId, userId, b);
         String name = req.getName() == null ? b.getName() : normalizeName(req.getName());
         String reqId = req.getReqId() == null ? b.getReqId() : normalizeReqId(workspaceId, req.getReqId());
         projectAccess.assertWrite(workspaceId, userId, reqId);
@@ -604,8 +735,8 @@ public class BranchService {
     @Transactional
     public DevBranch changeStatus(String userId, String workspaceId, String id, BranchStatusRequest req) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
+        branchAccess.assertWrite(workspaceId, userId, b);
         String from = b.getStatus();
         String to = normalizeStatus(req.getStatus(), null);
         if (to == null) {
@@ -626,17 +757,39 @@ public class BranchService {
         return branchMapper.selectById(id);
     }
 
-    /** 删除分支：按项目写权限判定（空间级公共分支由非查看者操作）；先解绑任务，再删时间线与分支本身。 */
+    /**
+     * 删除分支：分支负责人、空间主或平台管理员可删。
+     *
+     * <p>同步分支可选「同时删除 GitLab 远程分支」：必须先远程删除成功再删本地，
+     * 远程失败时保留本地记录，避免本地没了远程还在、下次同步又冒出来。
+     * 分支时间线、任务关联一并清理，删除前写独立墓碑留痕。
+     */
     @Transactional
-    public void delete(String userId, String workspaceId, String id) {
+    public void delete(String userId, String workspaceId, String id, boolean deleteRemote, boolean platformAdmin) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, b.getReqId());
+        String role = projectAccess.roleOf(workspaceId, userId);
+        boolean branchOwner = userId != null && userId.equals(b.getOwnerUserId());
+        if (!branchOwner && !"owner".equals(role) && !platformAdmin) {
+            /* 无删权限时先按可见性判定：看不到的人不能借报错探知分支是否存在 */
+            branchAccess.assertView(workspaceId, userId, b);
+            throw new AppException(403, "仅分支负责人、空间主或平台管理员可删除分支");
+        }
+        int linkCount = b.getRepoId() == null ? 0 : repoMapper.countProjectLinks(b.getRepoId());
+        boolean remoteDeleted = false;
+        if (deleteRemote) {
+            deleteRemoteBranch(workspaceId, b);
+            remoteDeleted = true;
+        }
+        String sharedNote = linkCount > 1 ? "（该仓库由 " + linkCount + " 个项目共用）" : "";
         notifyOwner(b, userId, "分支「" + b.getName() + "」已被删除",
-                "分支及其时间线已被删除，关联任务已解绑");
+                (remoteDeleted
+                        ? "分支及其时间线已被删除，关联任务已解绑；GitLab 远程分支已同步删除"
+                        : "分支及其时间线已被删除，关联任务已解绑") + sharedNote);
         deletionTrace.recordDelete(workspaceId, userId, "branch_delete", "branch", id, b.getName(),
                 "删除分支「" + b.getName() + "」（"
                         + (b.getReqId() == null ? "空间级公共分支" : "项目 " + b.getReqId())
+                        + (linkCount > 1 ? "，共享仓库关联 " + linkCount + " 个项目" : "")
+                        + (remoteDeleted ? "，已同步删除 GitLab 远程分支" : "")
                         + "；关联任务已解绑，分支时间线一并清理）");
         java.util.List<String> affectedTaskIds = taskMapper.selectIdsByBranchForCascade(workspaceId, id);
         taskMapper.clearBranchRef(workspaceId, id);
@@ -646,10 +799,31 @@ public class BranchService {
         branchMapper.deleteById(workspaceId, id);
     }
 
+    /** 远程删除前置校验：手工分支/已解绑仓库直接拒绝；默认分支与受保护分支需先在 GitLab 调整 */
+    private void deleteRemoteBranch(String workspaceId, DevBranch b) {
+        if (b.getRepoId() == null) {
+            throw AppException.badRequest("这是手工维护的分支，没有 GitLab 远程分支可删除");
+        }
+        ProjectRepo repo = repoMapper.selectById(b.getRepoId());
+        if (repo == null || !workspaceId.equals(repo.getWorkspaceId())) {
+            throw AppException.badRequest("分支所属仓库已解绑，无法删除远程分支");
+        }
+        String token = repoService.tokenOf(repo);
+        com.hourglass.common.GitLabClient.RemoteBranch remote =
+                gitLab.getBranch(repo.getRepoUrl(), repo.getProjectRef(), token, b.getName());
+        if (remote != null && Boolean.TRUE.equals(remote.defaultBranch)) {
+            throw AppException.badRequest("「" + b.getName() + "」是仓库默认分支，不能在 GitLab 删除；请先更换默认分支");
+        }
+        if (remote != null && Boolean.TRUE.equals(remote.protectedBranch)) {
+            throw AppException.badRequest("「" + b.getName() + "」是受保护分支，请先在 GitLab 解除保护后再删除");
+        }
+        gitLab.deleteBranch(repo.getRepoUrl(), repo.getProjectRef(), token, b.getName());
+    }
+
     public com.hourglass.dto.PageResult<DevBranchLog> logs(
             String workspaceId, String userId, String id, int offset, int limit) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
         int total = branchMapper.countLogs(id);
@@ -662,7 +836,7 @@ public class BranchService {
     public com.hourglass.dto.PageResult<Task> tasks(
             String workspaceId, String userId, String id, int offset, int limit) {
         DevBranch b = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));

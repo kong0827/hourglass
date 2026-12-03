@@ -43,13 +43,15 @@ public class UserNotificationPreferenceService {
     public static final String DOC_MENTION = "doc_mention";
     /** 版本提测：被通知的人收到「某版本第 N 轮提测」，站内可直达版本测试页签接收 */
     public static final String VERSION_TEST_SUBMISSION = "version_test_submission";
+    /** 我参与的版本：范围变化、手动提醒与逾期提醒（负责人/测试收件人/手动加入的人都算） */
+    public static final String VERSION_WATCH = "version_watch";
     /** 用例评审：提交后通知项目负责人评审、通过/驳回后通知用例创建人 */
     public static final String CASE_REVIEW = "case_review";
 
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
             TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
-            VERSION_TEST_SUBMISSION, CASE_REVIEW));
+            VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
     /**
      * 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准。

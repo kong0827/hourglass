@@ -17,17 +17,31 @@
     ORDER BY r.created_at, r.id
   </select>
 
+  <!--
+    可见性：任一关联项目可见即可见；未回填关联表的老数据回落到主项目 req_id。
+    共享仓库不能让「主项目被隐藏」把其他项目的成员挡在外面。
+  -->
   <select id="selectVisible" resultType="ProjectRepo">
     SELECT <include refid="cols"/>
     FROM project_repo r
     LEFT JOIN requirement req ON req.id = r.req_id AND req.workspace_id = r.workspace_id
     WHERE r.workspace_id = #{workspaceId}
     <if test="viewerId != null and viewerId != ''">
-      AND NOT EXISTS (SELECT 1 FROM project_member pm
-                      WHERE pm.workspace_id = r.workspace_id
-                        AND pm.project_id = r.req_id
-                        AND pm.user_id = #{viewerId}
-                        AND pm.access = 'none')
+      AND (
+        EXISTS (SELECT 1 FROM project_repo_project pp
+                WHERE pp.repo_id = r.id AND pp.workspace_id = r.workspace_id
+                  AND NOT EXISTS (SELECT 1 FROM project_member pm
+                                  WHERE pm.workspace_id = r.workspace_id
+                                    AND pm.project_id = pp.project_id
+                                    AND pm.user_id = #{viewerId}
+                                    AND pm.access = 'none'))
+        OR (NOT EXISTS (SELECT 1 FROM project_repo_project pp2 WHERE pp2.repo_id = r.id)
+            AND NOT EXISTS (SELECT 1 FROM project_member pm2
+                            WHERE pm2.workspace_id = r.workspace_id
+                              AND pm2.project_id = r.req_id
+                              AND pm2.user_id = #{viewerId}
+                              AND pm2.access = 'none'))
+      )
     </if>
     ORDER BY r.created_at, r.id
   </select>
@@ -46,11 +60,15 @@
     WHERE r.workspace_id = #{workspaceId} AND r.repo_url = #{repoUrl} AND r.project_ref = #{projectRef}
   </select>
 
+  <!-- 项目视角的仓库：主项目命中或该仓库关联了此项目 -->
   <select id="selectByReq" resultType="ProjectRepo">
     SELECT <include refid="cols"/>
     FROM project_repo r
     LEFT JOIN requirement req ON req.id = r.req_id AND req.workspace_id = r.workspace_id
-    WHERE r.workspace_id = #{workspaceId} AND r.req_id = #{reqId}
+    WHERE r.workspace_id = #{workspaceId}
+      AND (r.req_id = #{reqId}
+        OR EXISTS (SELECT 1 FROM project_repo_project pp
+                   WHERE pp.repo_id = r.id AND pp.project_id = #{reqId}))
     ORDER BY r.created_at, r.id
   </select>
 
@@ -121,4 +139,60 @@
   <delete id="deleteByWorkspace">
     DELETE FROM project_repo WHERE workspace_id = #{workspaceId}
   </delete>
+
+  <!-- ==================== 仓库关联项目 ==================== -->
+
+  <select id="selectProjectsByRepoIds" resultType="com.hourglass.entity.ProjectRepoProject">
+    SELECT pp.repo_id AS repoId, pp.project_id AS projectId,
+           r.name AS projectName, r.set_id AS setId
+    FROM project_repo_project pp
+    LEFT JOIN requirement r ON r.id = pp.project_id AND r.workspace_id = pp.workspace_id
+    WHERE pp.workspace_id = #{workspaceId}
+    <if test="repoIds != null and repoIds.size() > 0">
+      AND pp.repo_id IN
+      <foreach collection="repoIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+    </if>
+    ORDER BY pp.created_at, pp.project_id
+  </select>
+
+  <select id="selectProjectIds" resultType="string">
+    SELECT project_id FROM project_repo_project
+    WHERE repo_id = #{repoId}
+    ORDER BY created_at, project_id
+  </select>
+
+  <insert id="insertProjectLinks">
+    INSERT IGNORE INTO project_repo_project (repo_id, project_id, workspace_id)
+    VALUES
+    <foreach collection="projectIds" item="pid" separator=",">
+      (#{repoId}, #{pid}, #{workspaceId})
+    </foreach>
+  </insert>
+
+  <delete id="deleteProjectLinks">
+    DELETE FROM project_repo_project WHERE repo_id = #{repoId}
+  </delete>
+
+  <delete id="deleteProjectLink">
+    DELETE FROM project_repo_project
+    WHERE workspace_id = #{workspaceId} AND repo_id = #{repoId} AND project_id = #{projectId}
+  </delete>
+
+  <delete id="deleteProjectLinksByProject">
+    DELETE FROM project_repo_project
+    WHERE workspace_id = #{workspaceId} AND project_id = #{projectId}
+  </delete>
+
+  <delete id="deleteProjectLinksByWorkspace">
+    DELETE FROM project_repo_project WHERE workspace_id = #{workspaceId}
+  </delete>
+
+  <select id="countProjectLinks" resultType="int">
+    SELECT COUNT(*) FROM project_repo_project WHERE repo_id = #{repoId}
+  </select>
+
+  <update id="updateReqId">
+    UPDATE project_repo SET req_id = #{reqId}, updated_at = NOW()
+    WHERE id = #{id} AND workspace_id = #{workspaceId}
+  </update>
 </mapper>

@@ -3496,6 +3496,20 @@
               <div id="setWeCom"></div>
             </div>
 
+            <div class="panel" data-set-pane="integration" id="set-repo" hidden>
+              <div class="panel-head">
+                <h3>代码仓库</h3>
+                <span class="meta-right" id="setRepoState">—</span>
+              </div>
+              <p class="set-hint">绑定 GitLab 仓库后，沙漏只读拉取分支与已合并 MR，不回写、不触发流水线。同步出的分支出现在项目驾驶舱和版本详情；每 10 分钟同步一次，可随时暂停。</p>
+              <div class="br-repo-list" id="setRepoList"><div class="tiny">加载中…</div></div>
+              <div class="set-actions">
+                <button class="btn primary" type="button" id="setRepoManage" hidden>管理仓库</button>
+                <button class="btn" type="button" id="setRepoBranches">查看分支页</button>
+                <span class="foot-note" id="setRepoHint">仅空间主可绑定与修改</span>
+              </div>
+            </div>
+
             <div class="panel" data-set-pane="integration" id="set-automation" hidden>
               <div class="panel-head">
                 <h3>自动化规则</h3>
@@ -4863,13 +4877,18 @@
         <input type="hidden" id="repoId" />
         <div class="br-dlg-2col">
           <label class="reqdoc-dlg-field">
-            <span>所属项目</span>
+            <span>主项目</span>
             <select id="repoReq"><option value="">请选择项目</option></select>
           </label>
           <label class="reqdoc-dlg-field">
             <span>仓库名</span>
             <input id="repoName" type="text" maxlength="80" placeholder="选填，默认取地址末段" autocomplete="off" />
           </label>
+        </div>
+        <div class="reqdoc-dlg-field" id="repoShareField" hidden>
+          <span>共享给同项目集的其他项目</span>
+          <div class="br-share-list" id="repoShareList"></div>
+          <p class="br-field-hint" id="repoShareHint">勾选后这些项目共用同一次同步，分支对它们都可见、可维护。</p>
         </div>
         <label class="reqdoc-dlg-field">
           <span>GitLab 地址</span>

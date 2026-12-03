@@ -464,6 +464,7 @@ public class TaskCascade {
             branchAliasMapper.deleteByWorkspace(workspaceId);
         }
         if (repoMapper != null) {
+            repoMapper.deleteProjectLinksByWorkspace(workspaceId);
             repoMapper.deleteByWorkspace(workspaceId);
         }
     }

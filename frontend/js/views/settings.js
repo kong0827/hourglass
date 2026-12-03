@@ -635,6 +635,7 @@ function setSettingsTab(tab){
   if(tab === "visibility" && isManager && !isPersonal){ loadProjectAccess(); loadAccessCapCfg(); }
   if(tab === "integration") loadAutomation();
   if(tab === "integration") renderWeComSpace();
+  if(tab === "integration") loadCodeRepos();
   if(tab === "integration" && isAdmin){ loadMailSettings(); loadTeamAiSettings(); loadAiUsage(); }
   if(tab === "platform" && isAdmin) setPlatformTab(platformTab);
   if(tab === "workflow") setWorkflowTab(wfTab);
@@ -5227,6 +5228,72 @@ $("dlgUserPwdForm").addEventListener("submit", function(e){
     btn.disabled = false;
     toast(ex.message || "重置失败", "bad");
   });
+});
+/* ===== 代码仓库：与分支页共用仓库绑定弹窗；仅空间主可管理 ===== */
+function repoStateText(r){
+  if(r.syncEnabled === false) return { text:"已暂停", cls:"", note:"定时同步已暂停，仍可手动同步" };
+  if(r.lastSyncStatus === "error") return { text:"同步失败", cls:"warn", note:r.lastSyncError || "上次同步失败" };
+  if(!r.lastSyncAt) return { text:"未同步", cls:"", note:"尚未执行过同步" };
+  return { text:"同步正常", cls:"ok", note:"" };
+}
+function syncRepoRoleUI(){
+  var isOwner = !!(rt.currentWs && rt.currentWs.myRole === "owner");
+  if($("setRepoManage")) $("setRepoManage").hidden = !isOwner;
+  if($("setRepoHint")) $("setRepoHint").textContent = isOwner
+    ? "令牌只保存密文；同一项目集内可让多个项目共用一次同步，已有同步分支的仓库不能更换主项目或地址"
+    : "仅空间主可绑定与修改仓库";
+  return isOwner;
+}
+function renderCodeRepos(list){
+  var box = $("setRepoList");
+  if(!box) return;
+  var isOwner = syncRepoRoleUI();
+  if($("setRepoState")) $("setRepoState").textContent = (list && list.length) ? (list.length + " 个仓库") : "尚未绑定";
+  if(!list || !list.length){
+    box.innerHTML = '<div class="br-repo-empty"><b>还没有绑定 GitLab 仓库</b><span>' +
+      (isOwner ? "点下方「管理仓库」为项目绑定仓库。" : "需要空间主完成绑定后才会显示仓库。") +
+      '</span></div>';
+    return;
+  }
+  box.innerHTML = list.map(function(r){
+    var st = repoStateText(r);
+    var note = st.note && st.note.length > 40 ? st.note.slice(0, 40) + "…" : st.note;
+    var sharedNames = (r.projects && r.projects.length > 1)
+      ? r.projects.map(function(p){ return p.projectName || p.projectId; }).join("、") : "";
+    return '<div class="br-repo-card' + (r.syncEnabled === false ? " paused" : "") + '">' +
+      '<div class="info">' +
+        '<div class="nm">' + esc(r.name || r.repoUrl || r.id) +
+          '<span class="br-tag-mini' + (st.cls ? " " + st.cls : "") + '">' + esc(st.text) + '</span>' +
+          (sharedNames ? '<span class="br-tag-mini ok" title="' + esc("共享仓库，关联项目：" + sharedNames) + '">共享 · ' + r.projects.length + ' 个项目</span>' : '') +
+        '</div>' +
+        '<div class="url" title="' + esc(r.repoUrl || "") + '">' + esc(r.repoUrl || "—") + ' · ' + esc(r.projectRef || "—") + '</div>' +
+        '<div class="meta br-repo-meta">' +
+          '<span>' + esc(r.reqName || "未关联项目") + (sharedNames ? '（共用：' + esc(sharedNames) + '）' : '') + '</span>' +
+          (r.lastSyncAt ? '<span>最近同步 ' + esc(fmtTs(r.lastSyncAt)) + '</span>' : '') +
+          (note ? '<span title="' + esc(st.note) + '">' + esc(note) + '</span>' : '') +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
+function loadCodeRepos(){
+  var box = $("setRepoList");
+  if(!box) return;
+  syncRepoRoleUI();
+  API.get("/api/repos").then(renderCodeRepos).catch(function(ex){
+    box.innerHTML = '<p class="tiny">仓库列表加载失败：' + esc(ex.message || "未知错误") + '</p>';
+  });
+}
+if($("setRepoManage")) $("setRepoManage").addEventListener("click", function(){
+  import("./branches.js").then(function(m){ m.openRepoDialog(); }).catch(function(){
+    toast("仓库管理暂不可用，请刷新后重试", "bad");
+  });
+});
+if($("setRepoBranches")) $("setRepoBranches").addEventListener("click", function(){
+  window.location.hash = "#/branches";
+});
+window.addEventListener("ds:repos-changed", function(){
+  if(settingsTab === "integration") loadCodeRepos();
 });
 function renderMailSettings(d){
   if(!$("mailHost")) return;

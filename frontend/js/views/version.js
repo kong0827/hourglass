@@ -21,7 +21,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
 import {
-  colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText, priName,
+  avatarHTML, colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText, priName,
   releaseEnvironmentName, releasePlanNoText, releaseNoText, releaseSnapshotBodyHTML, taskPublicationHTML, taskVersionIds, typeBadgeHTML,
   VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusTone
 } from "../lib/format.js";
@@ -139,6 +139,7 @@ var LOG_NAME = {
   version_create:"创建版本", version_update:"编辑版本", version_start:"开始开发",
   version_close:"关闭版本", version_cancel:"取消版本", version_scope:"调整版本范围",
   version_test_submit:"发起版本提测", version_test_receive:"接收版本提测",
+  version_member_add:"添加相关人员", version_member_remove:"移出相关人员", version_remind:"提醒相关人员",
   create:"创建版本", release:"发布"
 };
 
@@ -154,7 +155,7 @@ var st = {
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
+var extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -312,7 +313,7 @@ function adopt(route){
     st.version = null; st.stat = null; st.phase = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
-    extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
+    extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -435,6 +436,8 @@ function loadSide(current, reqId){
   fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
   /* 测试页签首屏聚合：范围与计数、计划、提测单与收件人、可通知成员 */
   fetchSide("test", current, function(){ return API.get("/api/versions/" + id + "/test-overview"); });
+  /* 相关人员：手动名单 + 工作项负责人 + 提测收件人；概览卡片与名单抽屉共用这一份 */
+  fetchSide("members", current, function(){ return API.get("/api/versions/" + id + "/members"); });
   loadNote(current);
 }
 function loadNote(current){
@@ -478,7 +481,7 @@ function fetchSide(key, current, get){
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
-var SIDE_TAB = { demands:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test" };
+var SIDE_TAB = { demands:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
 function sideArrived(key){
   syncTabCounts();
   /* 需求清单还负责给工作项行的关联 chip 供名字，所以它到位时工作项页也要重画；
@@ -499,7 +502,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side() };
+  extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
   load();
 }
 
@@ -971,11 +974,29 @@ function feedPanelHTML(){
       + '<span class="vd-feed-time">' + esc(fmtReleaseTime(r.t).slice(5, 16)) + '</span></li>';
   }).join("") + '</ul>');
 }
+/* 相关人员并集：手动名单 + 工作项负责人 + 提测收件人，手动名单优先占位 */
+function memberPeople(slot){
+  var out = [], seen = {};
+  ["manual", "owners", "testers"].forEach(function(k){
+    ((slot && slot.rows && slot.rows[k]) || []).forEach(function(r){
+      var key = r.userId || ("name:" + (r.userName || ""));
+      if(seen[key]) return;
+      seen[key] = 1;
+      out.push(r);
+    });
+  });
+  return out;
+}
+function memberName(r){ return r.userName || r.userId || "未知成员"; }
+function memberStackHTML(people){
+  if(!people.length) return "";
+  return '<span class="vd-avatar-stack">'
+    + people.slice(0, 5).map(function(r){ return avatarHTML(memberName(r)); }).join("")
+    + (people.length > 5 ? '<span class="vd-avatar-more">+' + (people.length - 5) + '</span>' : '')
+    + '</span>';
+}
 function infoPanelHTML(){
   var v = st.version || st.stat || {};
-  var members = {};
-  st.tasks.forEach(function(t){ var o = String(t.owner || "").trim(); if(o) members[o] = 1; });
-  var ownerCount = Object.keys(members).length;
   var remain = "";
   var target = dateText(v.targetDate);
   if(target){
@@ -988,16 +1009,209 @@ function infoPanelHTML(){
   var branchText = branchNames.length
     ? branchNames.slice(0, 2).join("、") + (branchNames.length > 2 ? " 等 " + branchNames.length + " 个" : "")
     : "未关联";
+  var slot = extra.members, people = memberPeople(slot), total = slot.rows ? num(slot.rows.totalCount) : null;
+  var memHTML;
+  if(slot.error) memHTML = '<span class="vd-member-fail">名单加载失败</span>';
+  else if(total === null) memHTML = '<span class="vd-member-fail">加载中…</span>';
+  else if(!total) memHTML = slot.rows.canManage
+    ? '<button class="btn sm ghost" type="button" data-vd-members>添加相关人员</button>'
+    : '<span class="vd-member-fail">暂无相关人员</span>';
+  else memHTML = '<span class="vd-member-entry">' + memberStackHTML(people)
+    + '<b>' + esc(total) + ' 人</b>'
+    + '<button class="btn sm" type="button" data-vd-members>' + (slot.rows.canManage ? "管理" : "查看") + '</button></span>';
   var rows = [
-    ["所属项目", reqNameById(st.reqId) || "—"],
-    ["目标日期", (target || "未设置") + (remain || "")],
-    ["参与成员", ownerCount ? ownerCount + " 人" : "未指派"],
-    ["关联分支", branchText],
-    ["创建于", dateText(v.createdAt) || "—"]
+    { label:"所属项目", html:esc(reqNameById(st.reqId) || "—") },
+    { label:"目标日期", html:esc((target || "未设置") + (remain || "")) },
+    { label:"相关人员", html:memHTML, cls:"vd-info-members" },
+    { label:"关联分支", html:esc(branchText) },
+    { label:"创建于", html:esc(dateText(v.createdAt) || "—") }
   ];
   return panel("版本信息", "", '<dl class="vd-info">' + rows.map(function(r){
-    return '<div><dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd></div>';
+    return '<div' + (r.cls ? ' class="' + r.cls + '"' : '') + '><dt>' + esc(r.label) + '</dt><dd>' + r.html + '</dd></div>';
   }).join("") + '</dl>');
+}
+/* ==================== 相关人员名单 ==================== */
+function memberGroupHTML(title, hint, rows, kind, canManage){
+  rows = rows || [];
+  var inner;
+  if(!rows.length){
+    inner = '<p class="vd-member-empty">' + (kind === "manual"
+      ? "还没有手动加入的成员；工作项负责人与提测收件人会自动出现，其他协作人可手动添加。"
+      : "暂无。") + '</p>';
+  }else{
+    inner = '<div class="vd-member-list">' + rows.map(function(r){
+      var name = memberName(r);
+      var sub = kind === "manual"
+        ? "由 " + (r.addedByName || "—") + " 添加" + (r.createdAt ? " · " + dateText(r.createdAt) : "")
+        : kind === "owners" ? "工作项负责人" : "提测收件人";
+      return '<div class="vd-member-row">' + avatarHTML(name)
+        + '<span class="vd-member-tx"><b>' + esc(name) + '</b><i>' + esc(sub) + '</i></span>'
+        + (kind === "manual" && canManage && r.userId
+          ? '<button class="icon-btn sm" type="button" data-vd-member-remove="' + esc(r.userId) + '" title="移出名单" aria-label="移出 ' + esc(name) + '">' + icon("close", 13) + '</button>'
+          : "")
+        + '</div>';
+    }).join("") + '</div>';
+  }
+  return '<section class="vd-member-sec"><div class="vd-member-sec-h">'
+    + '<h4>' + esc(title) + '<span class="tag ghost">' + rows.length + ' 人</span></h4>'
+    + (hint ? '<span class="vd-member-hint">' + esc(hint) + '</span>' : "") + '</div>' + inner + '</section>';
+}
+function openMembersSheet(){
+  if(!st.id) return;
+  var slot = extra.members;
+  if(slot.error){ toast(slot.error, "bad"); return; }
+  if(!slot.rows){ toast("名单还在加载，请稍后重试", "warn"); return; }
+  dismissToasts();
+  var d = slot.rows, canManage = d.canManage === true;
+  var layer = document.createElement("div");
+  layer.className = "modal-layer side";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-labelledby", "vdMembersTitle");
+  var footHint = canManage
+    ? "提醒只发给当前相关人员，操作人自己不会收到"
+    : "仅项目负责人或具备发布维护权限的成员可调整名单；版本发布或终态后名单锁定";
+  layer.innerHTML = '<div class="sheet vd-member-sheet">'
+    + '<div class="sheet-head"><div style="flex:1;min-width:0">'
+    + '<h2 id="vdMembersTitle">相关人员</h2>'
+    + '<div class="desc">' + esc((reqNameById(st.reqId) || "项目") + " · " + versionName() + " · 共 " + num(d.totalCount) + " 人") + '</div>'
+    + '</div><button class="icon-btn sm" type="button" data-vd-members-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<p class="vd-add-intro">相关人员 = 手动名单 + 工作项负责人 + 提测收件人；范围变化、发布与逾期提醒会同时发给这三类人。</p>'
+    + memberGroupHTML("手动名单", canManage ? "可增删，仅限本空间且对项目可见的成员" : "只读", d.manual, "manual", canManage)
+    + memberGroupHTML("工作项负责人", "自动派生 · 随版本工作项实时变化", d.owners, "owners", canManage)
+    + memberGroupHTML("提测收件人", "自动派生 · 历轮提测的接收人", d.testers, "testers", canManage)
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint">' + esc(footHint) + '</span><span style="flex:1"></span>'
+    + '<button class="btn" type="button" data-vd-members-remind' + (canManage && num(d.totalCount) ? "" : " disabled") + '>提醒相关人员</button>'
+    + (canManage ? '<button class="btn primary" type="button" data-vd-members-add>添加人员</button>' : "")
+    + '</div></div>';
+  document.body.appendChild(layer);
+  layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 200); };
+  UI.openModal(layer);
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-vd-members-x]")){ UI.closeModal(layer); return; }
+    var rm = e.target.closest("[data-vd-member-remove]");
+    if(rm){ removeVersionMember(rm.getAttribute("data-vd-member-remove"), rm, layer); return; }
+    if(e.target.closest("[data-vd-members-add]")){ openMemberPicker(layer); return; }
+    var remind = e.target.closest("[data-vd-members-remind]");
+    if(remind && !remind.disabled){ remindVersionMembers(remind); }
+  });
+}
+function removeVersionMember(userId, btn, layer){
+  UI.showConfirm({ title:"移出相关人员", danger:true, okText:"移出",
+    msg:"移出后该成员不再收到本版本的范围、发布与逾期提醒；作为工作项负责人或提测收件人的自动身份不受影响。" })
+    .then(function(ok){
+      if(!ok) return;
+      btn.disabled = true;
+      API.del("/api/versions/" + encodeURIComponent(st.id) + "/members/" + encodeURIComponent(userId)).then(function(){
+        UI.closeModal(layer);
+        toast("已移出名单", "ok");
+        reload();
+      }, function(ex){ btn.disabled = false; toast(ex.message || "移出失败", "bad"); });
+    });
+}
+function remindVersionMembers(btn){
+  btn.disabled = true;
+  API.post("/api/versions/" + encodeURIComponent(st.id) + "/members/remind", {}).then(function(res){
+    btn.disabled = false;
+    var n = num(res && res.recipients), delivered = num(res && res.delivered);
+    toast("已提醒 " + n + " 人" + (delivered < n ? "，其中 " + (n - delivered) + " 人关闭了通知未送达" : ""), "ok");
+  }, function(ex){
+    btn.disabled = false;
+    toast(ex.message || "提醒发送失败", "bad");
+  });
+}
+function openMemberPicker(parentLayer){
+  var wsId = rt.currentWs && rt.currentWs.id;
+  if(!wsId || !st.reqId){ toast("缺少项目上下文，无法加载成员", "bad"); return; }
+  var existing = {};
+  ((extra.members.rows && extra.members.rows.manual) || []).forEach(function(r){ if(r.userId) existing[r.userId] = 1; });
+  import("../lib/member-labels.js").then(function(m){
+    return m.loadProjectMembers(wsId, st.reqId);
+  }).then(function(data){
+    if(!alive(st.seq) || activeView !== "version") return;
+    var rows = ((data && data.members) || []).filter(function(m){ return m && m.userId && !existing[m.userId]; });
+    var layer = document.createElement("div");
+    layer.className = "modal-layer side";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-labelledby", "vdMemberPickTitle");
+    function rowHTML(m){
+      var name = m.displayName || m.username || m.userId;
+      var org = [(m.companyName || "未标注公司"), (m.effectiveRoleTitle || m.roleTitle || m.jobTitle || "未设岗位")].join(" · ");
+      var key = (name + " " + (m.username || "")).toLowerCase();
+      return '<label class="vd-pick-row" data-vd-member-row data-key="' + esc(key) + '">'
+        + '<input type="checkbox" data-vd-member-pick="' + esc(m.userId) + '">'
+        + '<span class="tx"><b>' + esc(name) + '</b><i>' + esc(org) + '</i></span>'
+        + '<span class="tag ghost">' + esc(m.access === "test" ? "可测试" : "成员") + '</span></label>';
+    }
+    layer.innerHTML = '<div class="sheet vd-add-sheet">'
+      + '<div class="sheet-head"><div style="flex:1;min-width:0">'
+      + '<h2 id="vdMemberPickTitle">添加相关人员</h2>'
+      + '<div class="desc">' + esc((reqNameById(st.reqId) || "项目") + " · " + versionName() + " · 仅本空间成员") + '</div>'
+      + '</div><button class="icon-btn sm" type="button" data-vd-members-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
+      + '<div class="sheet-body">'
+      + '<p class="vd-add-intro">只列本项目花名册里可见的成员；工作项负责人与提测收件人已自动纳入，无需重复添加。加入后会收到本版本的范围、发布与逾期提醒。</p>'
+      + '<input class="input" data-vd-member-q type="search" placeholder="搜索姓名或账号" autocomplete="off">'
+      + '<div class="vd-pick-head"><span data-vd-member-count></span>'
+      + '<button class="lnk" type="button" data-vd-member-all>全选 / 全不选</button></div>'
+      + '<div class="vd-pick-list vd-sub-list">' + (rows.map(rowHTML).join("")
+        || '<div class="vd-test-mini-empty"><span>项目花名册里没有可加入的成员：先让协作人加入空间并授权该项目。</span></div>') + '</div>'
+      + '</div>'
+      + '<div class="sheet-foot"><span class="hint">加入时可多选；已加入的人不会重复出现</span><span style="flex:1"></span>'
+      + '<button class="btn" type="button" data-vd-members-x>取消</button>'
+      + '<button class="btn primary" type="button" data-vd-member-confirm' + (rows.length ? "" : " disabled") + '>确认添加</button>'
+      + '</div></div>';
+    document.body.appendChild(layer);
+    layer.__uiOnClose = function(){ setTimeout(function(){ layer.remove(); }, 200); };
+    UI.openModal(layer);
+    function picked(){
+      return Array.prototype.map.call(layer.querySelectorAll("[data-vd-member-pick]:checked"), function(el){
+        return el.getAttribute("data-vd-member-pick");
+      });
+    }
+    function sync(){
+      var count = picked().length;
+      layer.querySelector("[data-vd-member-count]").textContent = "已选 " + count + " / " + rows.length + " 人";
+      layer.querySelector("[data-vd-member-confirm]").disabled = !count;
+    }
+    layer.addEventListener("change", function(e){
+      if(e.target.matches("[data-vd-member-pick]")) sync();
+    });
+    layer.addEventListener("input", function(e){
+      if(!e.target.matches("[data-vd-member-q]")) return;
+      var q = e.target.value.trim().toLowerCase();
+      layer.querySelectorAll("[data-vd-member-row]").forEach(function(el){
+        el.hidden = !!q && el.getAttribute("data-key").indexOf(q) === -1;
+      });
+    });
+    layer.addEventListener("click", function(e){
+      if(e.target.closest("[data-vd-members-x]")){ UI.closeModal(layer); return; }
+      if(e.target.closest("[data-vd-member-all]")){
+        var boxes = layer.querySelectorAll("[data-vd-member-pick]");
+        var allOn = boxes.length && Array.prototype.every.call(boxes, function(b){ return b.checked; });
+        Array.prototype.forEach.call(boxes, function(b){ b.checked = !allOn; });
+        sync();
+        return;
+      }
+      var go = e.target.closest("[data-vd-member-confirm]");
+      if(!go || go.disabled) return;
+      var ids = picked();
+      if(!ids.length){ toast("请至少选择一位成员", "warn"); return; }
+      go.disabled = true;
+      API.post("/api/versions/" + encodeURIComponent(st.id) + "/members", { userIds:ids }).then(function(){
+        UI.closeModal(layer);
+        if(parentLayer) UI.closeModal(parentLayer);
+        toast("已加入 " + ids.length + " 位相关人员", "ok");
+        reload();
+      }, function(ex){
+        go.disabled = false;
+        toast(ex.message || "加入失败", "bad");
+      });
+    });
+    sync();
+  }).catch(function(ex){ toast(ex.message || "加载项目成员失败", "bad"); });
 }
 function startCardHTML(){
   var demands = (extra.demands.rows || []).length;
@@ -3643,6 +3857,7 @@ function wire(){
     var tool = e.target.closest("[data-vd-tool]");
     if(tool){ runTool(tool.dataset.vdTool); return; }
     if(e.target.closest("[data-vd-delivery]")){ openDelivery(); return; }
+    if(e.target.closest("[data-vd-members]")){ openMembersSheet(); return; }
     var planChip = e.target.closest("[data-vd-plan-chip]");
     if(planChip){ st.planChip = planChip.getAttribute("data-vd-plan-chip"); renderAll(); return; }
     var relChip = e.target.closest("[data-vd-rel-chip]");

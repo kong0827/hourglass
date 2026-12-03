@@ -958,6 +958,12 @@ public class TaskCommandService {
             /* 版本侧成员表单带 revision 整表提交：这里不推进，它会把刚移除/加入的任务悄悄改回去 */
             versionMapper.touchRevision(workspaceId, versionId);
         }
+        if (eventPublisher != null) {
+            for (String versionId : delta) {
+                eventPublisher.publishEvent(new VersionScopeChangedEvent(workspaceId, versionId, userId,
+                        target.contains(versionId) ? 1 : 0, target.contains(versionId) ? 0 : 1));
+            }
+        }
         String note = "影响版本：" + current + " → " + target;
         java.util.Map<String, Object> after = versionState(workspaceId, target);
         after.put("inheritanceSource", old == null && req.getVersionIds() == null ? "demand" : "explicit");

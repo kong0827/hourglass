@@ -1225,10 +1225,13 @@ public class DeliveryNoteService {
         List<DeliveryNoteResponse.ChangeRow> rows = new ArrayList<DeliveryNoteResponse.ChangeRow>();
         for (Map<String, Object> log : releaseMapper.selectLogs(workspaceId, versionId)) {
             String action = str(log.get("action"));
-            /* 创建不是变更；发布结果由下面的发布记录逐条生成，日志再列一次会重复 */
+            /* 创建不是变更；发布结果由下面的发布记录逐条生成，日志再列一次会重复；
+               相关人员名单与提醒属于协作元数据，不进对外交付台账 */
             if ("version_create".equals(action) || "create".equals(action)
                     || "release_success".equals(action) || "release_failed".equals(action)
-                    || "release_rollback".equals(action)) {
+                    || "release_rollback".equals(action)
+                    || "version_member_add".equals(action) || "version_member_remove".equals(action)
+                    || "version_remind".equals(action)) {
                 continue;
             }
             DeliveryNoteResponse.ChangeRow row = new DeliveryNoteResponse.ChangeRow();

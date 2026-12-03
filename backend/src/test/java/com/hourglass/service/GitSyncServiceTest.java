@@ -42,6 +42,7 @@ class GitSyncServiceTest {
     @Mock private UserMapper userMapper;
     @Mock private RepoService repoService;
     @Mock private ProjectAccessService projectAccess;
+    @Mock private BranchAccessService branchAccess;
     @Mock private GitLabClient gitLab;
 
     private GitSyncService service;
@@ -50,7 +51,7 @@ class GitSyncServiceTest {
     @BeforeEach
     void setUp() {
         service = new GitSyncService(repoMapper, branchMapper, aliasMapper, userMapper,
-                repoService, projectAccess, gitLab);
+                repoService, projectAccess, branchAccess, gitLab);
         repo = new ProjectRepo();
         repo.setId(REPO);
         repo.setWorkspaceId(WS);

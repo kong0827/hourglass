@@ -1063,6 +1063,10 @@ public class DemandService {
         }
         if (added > 0) {
             versionMapper.touchRevision(workspaceId, versionId);
+            /* 排期带入与版本页手工调整同属范围变化：提交后通知相关人员 */
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new VersionScopeChangedEvent(workspaceId, versionId, userId, added, 0));
+            }
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("versionId", versionId);
