@@ -3083,7 +3083,7 @@ function releasePageSurface(host, v, returnHash){
   root.innerHTML = '<div class="page-toolbar release-page-bar">'
     + '<button class="btn sm ghost" type="button" data-release-back><span aria-hidden="true">←</span> 返回版本</button>'
     + '<span class="toolbar-meta"><b>' + esc(v.name) + '</b> · 发布工作台</span>'
-    + '<span class="toolbar-right"><span class="release-watch-slot" data-release-watch-slot></span><button class="btn sm ghost" type="button" data-release-plan-report title="按当前发布计划生成逐版本分章的交付报告">交付报告</button><button class="btn sm ghost" type="button" data-release-plan-share title="生成只读链接：对方无需登录即可查看计划范围与时间">分享计划</button><button class="btn sm ghost" type="button" data-release-view-version>查看版本</button><button class="btn sm ghost" type="button" data-release-history-entry>发布历史</button></span>'
+    + '<span class="toolbar-right"><span class="release-watch-slot" data-release-watch-slot></span><button class="btn sm ghost" type="button" data-release-plan-report title="按当前发布计划生成逐版本分章的交付报告">交付报告</button><button class="btn sm ghost" type="button" data-release-plan-share title="生成只读链接：对方无需登录即可查看计划范围与时间">分享计划</button></span>'
     + '</div><div class="release-body release-page-body" aria-live="polite"></div>';
   host.innerHTML = "";
   host.appendChild(root);
@@ -3093,21 +3093,19 @@ function releasePageSurface(host, v, returnHash){
     watchSlot: root.querySelector("[data-release-watch-slot]"),
     isPage: true,
     current: function(){ return document.body.dataset.view === "release"; },
-    /* 从版本详情下钻进来就回那一页；从版本列表 / 日程进来回版本页（日程的 onClose 会重拉列表） */
+    /* 从版本详情下钻进来就回那一页；从版本列表 / 日程进来统一落到版本详情：按钮叫「返回版本」，落点应为版本本身 */
     close: function(){
       if(returnHash){
         try{ history.pushState(null, "", returnHash); }catch(e){ /* file:// 等受限环境：直接切视图 */ }
         showView("version");
         return;
       }
-      showView("phase");
+      openVersionPage(v.reqId || rt.phaseReqId, v.id, "scope");
     },
     scrollTop: function(){ var sec = document.getElementById("view-release"); return sec ? sec.scrollTop : 0; },
     scrollTo: function(top){ var sec = document.getElementById("view-release"); if(sec) sec.scrollTop = top || 0; }
   };
   root.querySelector("[data-release-back]").addEventListener("click", function(){ surface.close(); });
-  var viewVersion = root.querySelector("[data-release-view-version]");
-  if(viewVersion) viewVersion.addEventListener("click", function(){ openVersionPage(v.reqId, v.id, "scope"); });
   return surface;
 }
 export function takeReleaseIntent(){
@@ -5604,7 +5602,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       + field("风险与回滚方案", '<textarea data-plan-risks maxlength="1000"' + disabled + '>' + esc(p.risks || "") + '</textarea>', "建议写清回滚命令、数据兼容处理和回滚后的验证步骤。")
       + field("计划状态", '<select data-plan-status' + disabled + '>' + options([["draft", "草稿"], ["ready", "就绪"], ["canceled", "取消"]].concat(p.status === "completed" ? [["completed", "已完成（只读）"]] : []), p.status || "draft") + '</select>', "只有「就绪」计划可被实际记录直接引用；就绪需要计划时间、负责人和至少 1 个工作项。修改已就绪的计划或取消计划需填写理由。")
       + (!locked ? '<div class="release-save-bar">' + field("计划变更理由", '<textarea class="textarea" rows="2" data-plan-reason maxlength="500" placeholder="修改已就绪计划或取消计划时必填"></textarea>', "修改已就绪计划或取消计划时必填；新建草稿可留空。") + '<p class="release-error" data-plan-error role="alert"></p><div class="release-save-acts"><button class="btn sm primary" data-release-save type="button">' + (p.id ? '保存此计划' : '新建独立计划') + '</button></div></div>' : planLockHTML) + '</section>';
-    var actualSection = mayPublish ? '<div class="release-actual"><section class="release-section release-actual-main"><h3>实际发布事实</h3><p class="hint">只填本次真实发生的交付；失败、测试和回滚记录不等于生产生效。</p><div class="form-grid">'
+    var actualSection = mayPublish ? '<div class="release-actual"><section class="release-section release-actual-main"><h3>实际发布事实</h3><p class="hint">只填本次真实发生的交付；失败、测试和回滚记录不等于生产生效。只需登记一次结果、不需要回滚 / 重部署 / 偏差说明？<button class="link-btn" type="button" data-release-quick-record>用快速记录页</button></p><div class="form-grid">'
         + field("本次关联计划", '<select data-release-planId' + actualDisabled + '>' + actualPlanOptions(a) + '</select>', "关联计划用于预检对比；无计划即紧急记录。环境或状态不一致的计划仍可选择，但必须填写原因。")
         + field("实际发生时间（本地）", '<input type="datetime-local" step="60" data-release-occurredAt value="' + esc(a.occurredAt) + '"' + actualDisabled + '>', "真实发生时间，不能晚于当前时间；与计划时间不同需填写原因。", true)
         + field("实际环境", '<select data-release-environment' + actualDisabled + '>' + options(envs, a.environment) + '</select>', "真实发布环境；与计划环境不同需填写原因。")
@@ -6155,7 +6153,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var tab = e.target.closest('[data-release-step]');
     if(tab){ switchTab(tab.getAttribute("data-release-step"), false); return; }
     if(e.target.closest('[data-release-draft]')){ saveActualDraft(); return; }
-    if(e.target.closest('[data-release-history-entry]')){ switchTab("history", false); return; }
+    if(e.target.closest('[data-release-quick-record]')){ publishVersion(id); return; }
     if(e.target.closest('[data-release-goto-actual]')){ switchTab("actual", true); return; }
     if(e.target.closest('[data-ready-scope]')){ openVersionPage(reqId, id, "demands"); return; }
     var expandBtn = e.target.closest('[data-plan-expand], [data-actual-expand]');

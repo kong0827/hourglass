@@ -82,6 +82,12 @@ function openPlanFix(){
     m.openReleasePage({ id: versionId, reqId: reqId, planId: plan ? plan.id : "", tab: "plan" });
   }).catch(function(ex){ toast(ex && ex.message || "打不开发布计划", "bad"); });
 }
+/* 需要回滚 / 重部署 / 偏差说明或完整字段时转到发布工作台的「实际发布」步：同一份正式链路，不是第二套 */
+function openWorkbenchActual(){
+  import("./release.js").then(function(m){
+    m.openReleasePage({ id: versionId, reqId: reqId, tab: "actual" });
+  }).catch(function(ex){ toast(ex && ex.message || "打不开发布工作台", "bad"); });
+}
 function openVersionTab(tab){
   var h = "#/version?id=" + encodeURIComponent(versionId) + (reqId ? "&reqId=" + encodeURIComponent(reqId) : "") + "&tab=" + tab;
   try{ history.pushState(null, "", h); }
@@ -441,6 +447,7 @@ function render(){
     + '</section>'
     + '<aside class="record-side">'
     + '<section class="panel"><div class="panel-head"><h3>填写说明</h3></div><div class="record-help">'
+    + '<p class="record-help-role">这里是<b>快速登记</b>：只登记一次结果。需要回滚 / 重部署 / 偏差说明或完整字段？请用<button class="link-btn" type="button" data-rec-workbench>发布工作台</button>。</p>'
     + '<p>· 记录的是<b>已经发生的事</b>，不是计划；填之前确认发布动作已执行。</p>'
     + '<p>· 同一制品再发一次记为「重部署」，不新增已发布工作项。</p>'
     + '<p>· 发布成功 ≠ 工作项自动完成，完成状态仍由负责人流转。</p>'
@@ -756,6 +763,7 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-rec-plan-ready]")){ openPlanFix(); return; }
+    if(e.target.closest("[data-rec-workbench]")){ openWorkbenchActual(); return; }
     if(e.target.closest("[data-rec-scope]")){ openVersionTab("scope"); return; }
     if(e.target.closest("[data-rec-records]")){ openVersionTab("releases"); return; }
     if(e.target.closest("[data-rec-retry-save]")){ save(); return; }
