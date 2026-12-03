@@ -1069,10 +1069,10 @@ function renderReqList(){
         '<span>' + esc(range || "未排期") + '</span><span aria-hidden="true">·</span><span>负责人 ' + esc(owner || "—") + '</span>'
         + projectRepoMetaHTML(r, unitIdx) +
       '</div>' +
-      '<div class="pf-prog" role="img" aria-label="完成度 ' + pct + '%"><i style="width:' + pct + '%' + (barColor ? ";background:" + barColor : "") + '"></i></div>' +
+      '<div class="pf-prog" role="img" aria-label="平均进度 ' + pct + '%"><i style="width:' + pct + '%' + (barColor ? ";background:" + barColor : "") + '"></i></div>' +
       '<div class="pf-foot"><span>' + done + ' / ' + total + ' 工作项</span>' +
         (overdue ? '<span class="pf-pct over" title="该项目未完成工作项中已逾期 ' + overdue + ' 项">' + overdue + ' 项逾期</span>'
-          : '<span class="pf-pct">' + pct + '%</span>') + '</div>' +
+          : '<span class="pf-pct" title="项目全部工作项完成度的平均值，不是「已完成/总数」占比">' + pct + '%</span>') + '</div>' +
       (open ? '<div class="req-expand" data-req-expand-body="' + esc(r.id) + '">' +
         '<section class="req-expand-section pf-expand-summary">' +
           (r.description ? '<div class="req-desc">' + esc(r.description) + '</div>' : '') +

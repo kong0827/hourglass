@@ -276,8 +276,13 @@ function msgPageListHTML(){
   var items = msgPageItems();
   if(!items.length){
     var what = rt.noticeFilter === "mention" ? "没有 @ 到我的通知" : (rt.noticeFilter === "unread" ? "没有未读通知" : "还没有通知");
+    var sub = rt.noticeFilter === "all" ? "工作项到点提醒、评论与指派都会出现在这里" : "切换「全部」查看历史通知";
+    var c = state.board ? state.board.counts : null;
+    if(rt.noticeFilter === "all" && c && (c.over || c.today)){
+      sub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「截止提醒」查看";
+    }
     return '<div class="ap-empty">' + icon("checkCircle", 22) + '<div style="margin-top:6px">' + what + '</div>'
-      + '<div class="ap-empty-sub">' + (rt.noticeFilter === "all" ? "工作项到点提醒、评论与指派都会出现在这里" : "切换「全部」查看历史通知") + '</div></div>';
+      + '<div class="ap-empty-sub">' + sub + '</div></div>';
   }
   return noticeGroupsHTML(items);
 }
@@ -565,9 +570,14 @@ function dayLabel(key){
 function noticeListHTML(){
   if(notifyState.loading && !notifyState.items.length) return UI.skeletonRows(4);
   if(!notifyState.items.length){
+    var dueSub = "工作项到点提醒、评论与指派都会出现在这里";
+    var c = state.board ? state.board.counts : null;
+    if(c && (c.over || c.today)){
+      dueSub = "另有 " + (c.over || 0) + " 项逾期、" + (c.today || 0) + " 项今天到期，切换到「截止提醒」查看";
+    }
     return '<div class="ap-empty">' + icon("checkCircle", 22) +
       '<div style="margin-top:6px">还没有通知</div>' +
-      '<div class="ap-empty-sub">工作项到点提醒、评论与指派都会出现在这里</div></div>';
+      '<div class="ap-empty-sub">' + dueSub + '</div></div>';
   }
   var items = msgFilteredItems();
   if(!items.length){

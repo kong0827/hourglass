@@ -58,7 +58,7 @@ public class TestCaseService {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /** 每页上限：列表仍用「加载更多」，页宽只影响一次取多少行 */
-    private static final int MAX_PAGE_SIZE = 200;
+    private static final int MAX_PAGE_SIZE = 100;
     /** 按筛选批量动作的单事务上限，超出明确报错而不是静默截断 */
     private static final int MAX_BATCH = 2000;
     private static final int MAX_EXCLUDE = 500;

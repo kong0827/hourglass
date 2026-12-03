@@ -192,14 +192,6 @@ function shown(el){
 function versionOverlayOpen(){
   return shown($("welcomeMask")) || shown($("tourMask"));
 }
-function otherLayerOpen(){
-  var d = $("taskDrawer");
-  return !!document.querySelector(".modal-layer.open")
-    || !!(d && d.classList && d.classList.contains("on"))
-    || shown($("aiPanel"));
-}
-function overlayOpen(){ return versionOverlayOpen() || otherLayerOpen(); }
-
 function lock(on){
   document.body.classList.toggle("ait-lock", !!on);
 }
@@ -660,7 +652,29 @@ function onKey(e){
   trap(e, $("aiTourCard"));
 }
 
-/* ==================== 自动弹出 ==================== */
+/* ==================== 自动提示（非阻塞横幅） ==================== */
+
+function aiBannerEl(){ return $("aiOnbBanner"); }
+function hideAiBanner(){
+  var el = aiBannerEl();
+  if(el) el.hidden = true;
+}
+function mountAiBanner(){
+  if(aiBannerEl()) return;
+  var el = document.createElement("div");
+  el.className = "ai-onb-banner";
+  el.id = "aiOnbBanner";
+  el.setAttribute("role", "status");
+  el.hidden = true;
+  el.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>'
+    + '<span id="aiOnbBannerText"></span>'
+    + '<span class="sp"></span>'
+    + '<button class="btn sm" type="button" data-ai-tour-open>查看指引</button>'
+    + '<button class="link-btn" type="button" data-ai-onb-dismiss>知道了</button>';
+  var anchor = $("readonlyBanner") || $("pageHead");
+  if(anchor && anchor.parentNode) anchor.parentNode.insertBefore(el, anchor.nextSibling);
+  else document.body.appendChild(el);
+}
 
 function whenUserReady(cb){
   if(rt.currentUser){ cb(); return; }
@@ -683,12 +697,17 @@ function whenWorkspaceReady(cb){
 function maybeAutoWelcome(){
   if(isMobile()) return;
   if(seen()) return;
-  if(overlayOpen()) return;
   if(!snapshot()) return;
   setTimeout(function(){
-    if(seen() || overlayOpen()) return;
+    if(seen()) return;
+    var el = aiBannerEl();
+    if(!el) return;
+    var v = snapshot(), tx = $("aiOnbBannerText");
+    if(tx) tx.innerHTML = (v && v.aiReady)
+      ? "<b>AI 已就绪</b>：6 个日常入口，1 分钟看清；不想看就点「知道了」，之后可从助手的「AI 能做什么」重看。"
+      : "<b>AI 还没启用</b>：先看看开通后入口会出现在哪些页面，点「查看指引」了解配置位置。";
+    el.hidden = false;
     markSeen();
-    openWelcome();
   }, 900);
 }
 
@@ -696,7 +715,8 @@ function maybeAutoWelcome(){
 
 function onDocClick(e){
   var t = e.target;
-  if(t.closest("[data-ai-tour-open]")){ openWelcome(); return; }
+  if(t.closest("[data-ai-onb-dismiss]")){ hideAiBanner(); return; }
+  if(t.closest("[data-ai-tour-open]")){ hideAiBanner(); openWelcome(); return; }
 
   var welcome = $("aiOnbMask");
   if(welcome && !welcome.hidden){
@@ -746,6 +766,7 @@ export function initAiTour(){
   var host = document.createElement("div");
   host.innerHTML = markup();
   while(host.firstChild) document.body.appendChild(host.firstChild);
+  mountAiBanner();
 
   document.addEventListener("click", onDocClick);
   document.addEventListener("keydown", onKey);

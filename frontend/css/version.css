@@ -366,6 +366,13 @@ body[data-view="version"] #pageHead{display:none;}
 .vd-tbl-wrap::-webkit-scrollbar{height:8px;}
 .vd-tbl-wrap::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-pill);}
 .vd-tbl-wrap::-webkit-scrollbar-thumb:hover{background:var(--text-3);}
+/* 列多的表在窄容器里需要左右滑动：冻结首列（名称），滚动时仍能对上行 */
+.vd-tbl-wrap .phase-tbl thead th:first-child,
+.vd-tbl-wrap .phase-tbl tbody td:first-child{
+  position:sticky;left:0;z-index:2;background:var(--surface);
+}
+.vd-tbl-wrap .phase-tbl thead th:first-child{background:var(--tbl-head);z-index:3;}
+.vd-tbl-wrap .phase-tbl tbody tr:hover td:first-child{background:var(--surface-hover);}
 .vd-tbl-wrap tbody tr[data-open-task],
 .vd-tbl-wrap tbody tr[data-vd-demand],
 .vd-tbl-wrap tbody tr[data-vd-milestone],

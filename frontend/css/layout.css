@@ -245,16 +245,21 @@ body[data-ws-role="viewer"] #btnNew,
 body[data-ws-role="viewer"] #btnVerNew,
 body[data-ws-role="viewer"] #ganttNew{display:none !important;}
 /* 只读横幅：常驻在页头下方，解释写入口为何隐藏；不占操作位 */
-.readonly-banner{
+.readonly-banner,.ai-onb-banner{
   display:flex;align-items:center;gap:8px;
   margin:0 0 10px;padding:8px 12px;
   border:1px solid var(--border);border-radius:var(--r-md);
   background:var(--surface-sunken);color:var(--text-2);
   font-size:12px;line-height:1.5;
 }
-.readonly-banner[hidden]{display:none;}
-.readonly-banner svg{flex:0 0 auto;color:var(--text-3);}
-.readonly-banner b{color:var(--text);font-weight:600;}
+.readonly-banner[hidden],.ai-onb-banner[hidden]{display:none;}
+.readonly-banner svg,.ai-onb-banner svg{flex:0 0 auto;color:var(--text-3);}
+.readonly-banner b,.ai-onb-banner b{color:var(--text);font-weight:600;}
+.ai-onb-banner svg{color:var(--primary);}
+.ai-onb-banner .sp{flex:1 1 auto;}
+.ai-onb-banner .btn,.ai-onb-banner .link-btn{flex:0 0 auto;}
+/* AI 不可用时抽屉按钮置灰；点击由 ai-actions 捕获拦截并说明原因 */
+#btnDrawerAi.is-off{opacity:.55;cursor:not-allowed;}
 /* 页内重复的创建主按钮：统一由页头「新建」承接，保留节点供脚本绑定 */
 .is-dup-action{display:none !important;}
 
@@ -549,7 +554,7 @@ body.side-rail .side-logout{justify-content:center;padding:0;width:32px;height:3
 body.side-rail .nav-item{justify-content:center;padding:0;position:relative;}
 body.side-rail .nav-item .nl{display:none;}
 /* rail 下分组标题变分隔线：保留分组节奏，同时不占文字宽度 */
-body.side-rail .nav-sec{display:block;height:1px;padding:0;margin:8px 10px;background:var(--border);border-top:none;}
+body.side-rail .nav-sec{display:block;height:1px;padding:0;margin:8px 10px;background:var(--border);border-top:none;overflow:hidden;font-size:0;line-height:0;color:transparent;}
 body.side-rail .nav-sec:first-child{display:none;}
 body.side-rail .nav-item.on::before{left:1px;}
 body.side-rail .nav-exp{display:none;}

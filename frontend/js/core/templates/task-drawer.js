@@ -26,7 +26,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.4 4.6 7 10l5.4 5.4"/></svg>
           <span id="drawerBackLabel">返回</span>
         </button>
-        <button class="btn sm" type="button" id="btnDrawerAi" hidden title="用一句话修改这个工作项（AI 起草，确认后写入）">
+        <button class="btn sm" type="button" id="btnDrawerAi" data-ai-cap="assistant.chat" hidden title="用一句话修改这个工作项（AI 起草，确认后写入）">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
           AI
         </button>

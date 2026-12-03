@@ -1,6 +1,7 @@
 /* core/task-drawer · 任务详情抽屉、评论、检查清单、附件、工时 */
 
 import { API } from "./api.js";
+import { get as aiCap, ready as aiReady } from "./ai-actions.js";
 import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
@@ -172,6 +173,7 @@ function setDrawerMode(mode){
   if(btnDrawerEdit) btnDrawerEdit.hidden = !isRead || rt.drawerReadOnly;
   if(btnDrawerAi) btnDrawerAi.hidden = !isRead || rt.drawerReadOnly || !rt.editingId;
   syncDrawerNlVisibility(isRead);
+  syncDrawerAiCapability();
   if(btnTaskNew) btnTaskNew.hidden = !rt.editingId || rt.drawerReadOnly;
   if(taskDrawerTitle) taskDrawerTitle.title = isRead ? "点击编辑工作项" : "";
   if(btnSaveTask) btnSaveTask.hidden = isRead || rt.drawerReadOnly;
@@ -201,6 +203,26 @@ function drawerNlEls(){
     applied: $("drawerNlApplied"), appliedText: $("drawerNlAppliedText"),
     undo: $("drawerNlUndo"), undoNote: $("drawerNlUndoNote")
   };
+}
+/* AI 按钮跟随能力注册表：不可用时置灰，点击由 ai-actions 的捕获拦截说明原因 */
+function syncDrawerAiCapability(){
+  if(!btnDrawerAi) return;
+  aiReady(function(){
+    var cap = aiCap("assistant.chat");
+    if(!cap) return;
+    var off = cap.available === false;
+    btnDrawerAi.classList.toggle("is-off", off);
+    if(off){
+      var reason = cap.unavailableReason || "AI 当前不可用，请先在个人设置中开通";
+      btnDrawerAi.setAttribute("data-ai-off", reason);
+      btnDrawerAi.setAttribute("aria-disabled", "true");
+      btnDrawerAi.title = reason;
+    }else{
+      btnDrawerAi.removeAttribute("data-ai-off");
+      btnDrawerAi.removeAttribute("aria-disabled");
+      btnDrawerAi.title = "用一句话修改这个工作项（AI 起草，确认后写入）";
+    }
+  });
 }
 function syncDrawerNlVisibility(isRead){
   var box = $("drawerNlCmd");
