@@ -103,7 +103,11 @@ function marker(kind, checked){
 function rowTags(p, owner, reason){
   var tags = [];
   if(p.containerKind) tags.push('<span class="scope-tag">公共</span>');
-  if(p.access === "read" || p.access === "none") tags.push('<span class="scope-tag">' + (owner ? "只读" : "只读") + "</span>");
+  if(p.accessTier === "test"){
+    tags.push('<span class="scope-tag" title="你的项目权限为可测试档，不能编辑工作项">可测试</span>');
+  }else if(p.access === "read" || p.access === "none"){
+    tags.push('<span class="scope-tag">' + (owner ? "只读" : "只读") + "</span>");
+  }
   if(reason && reason !== "只读" && reason !== "已归档") tags.push('<span class="scope-tag">' + esc(reason) + "</span>");
   if(p.archived) tags.push('<span class="scope-tag warn">已归档</span>');
   return tags.join("");
@@ -195,7 +199,9 @@ function openProjectScope(anchor, options){
       var included = mode === "multi" && isIncluded(p, g);
       var on = mode === "multi" ? included || includes(draft.projects, p.id)
         : mode === "owner" ? value === p.id : !!(value && value.kind === "project" && value.id === p.id);
-      var reason = p.archived ? "已归档" : (mode === "owner" && (p.access !== "write" || (opts.isProjectDisabled && opts.isProjectDisabled(p))) ? "只读" : (opts.isProjectDisabled && opts.isProjectDisabled(p) ? "当前不可选" : ""));
+      /* 是否可选只由宿主传入的 isProjectDisabled 决定：新建缺陷等场景按「提交缺陷」判定，
+         其余换项目场景仍按「编辑工作项」判定；不再在这里按 access 硬编码 */
+      var reason = p.archived ? "已归档" : (opts.isProjectDisabled && opts.isProjectDisabled(p) ? (mode === "owner" ? "只读" : "当前不可选") : "");
       var disabled = !!p.archived || !!reason || included || (opts.isProjectDisabled && opts.isProjectDisabled(p));
       var attr = mode === "multi" ? "data-scope-project" : (mode === "owner" ? "data-scope-owner" : "data-scope-project");
       return '<button class="scope-opt' + (disabled ? " is-disabled" : "") + (included && !p.archived ? " included" : "") + '" type="button" role="' + (mode === "multi" ? "checkbox" : "radio") + '" aria-checked="' + on + '" ' + attr + '="' + esc(p.id) + '"' + (disabled ? " disabled" : "") + ' title="' + esc((included ? "已随项目集包含：" : "") + (reason ? reason + "：" : "") + (g.set ? g.set.name + " / " : "") + p.name) + '">' +
@@ -277,7 +283,6 @@ function openProjectScope(anchor, options){
     var p = rows.filter(function(r){ return r.id === id; })[0];
     if(!p || p.archived || (opts.isProjectDisabled && opts.isProjectDisabled(p))) return;
     if(mode === "owner"){
-      if(p.access !== "write") return;
       value = id;
       render(); emit(); close();
     }else if(mode === "single"){

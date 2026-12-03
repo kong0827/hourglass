@@ -103,11 +103,32 @@ class RequirementServiceTest {
         assertEquals(90, progress.getMvpWorkMinutes(), "首版工时取一次聚合");
         assertEquals(30, progress.getPostWorkMinutes(), "迭代工时取一次聚合");
         assertEquals(50, progress.getOnTimePct(), "准时率=按时完成÷有截止日期的已完成");
+        assertEquals(ProjectAccessService.ACCESS_READ, progress.getAccessTier(), "未取到角色时按全局只读下发");
 
         verify(reqs, times(1)).selectPage(WS, VIEWER, 0, 100);
         verify(reqs, never()).selectAll(WS);
         verify(versions, never()).selectByReq(anyString(), anyString());
         verify(demands, never()).selectByWorkspace(WS);
+    }
+
+    @Test
+    void listExposesTestTierSeparatelyFromBinaryWriteAccess() {
+        when(access.viewerScope(WS, VIEWER)).thenReturn(VIEWER);
+        when(access.roleOf(WS, VIEWER)).thenReturn("member");
+        when(access.userGrants(WS, VIEWER))
+                .thenReturn(Collections.singletonMap("R1", ProjectAccessService.ACCESS_TEST));
+        /* 可测试档默认没有「编辑工作项」，二值 access 仍按只读 */
+        when(access.writableTier(WS, ProjectAccessService.ACCESS_TEST)).thenReturn(false);
+        when(reqs.countVisible(WS, VIEWER)).thenReturn(1);
+        when(reqs.selectPage(WS, VIEWER, 0, 100))
+                .thenReturn(Collections.singletonList(requirement("R1", "项目一")));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "timeLogMapper",
+                mock(com.hourglass.mapper.TimeLogMapper.class));
+
+        ReqProgress progress = service.list(WS, VIEWER).get(0);
+
+        assertEquals(ProjectAccessService.ACCESS_TEST, progress.getAccessTier(), "档位原样下发供前端展示");
+        assertEquals("read", progress.getAccess(), "可测试不能编辑工作项，二值口径仍为只读");
     }
 
     @Test

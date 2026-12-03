@@ -199,8 +199,11 @@ public class RequirementService {
             p.setFirstReleasedAt(r.getFirstReleasedAt());
             p.setCreatedAt(r.getCreatedAt());
             p.setUpdatedAt(r.getUpdatedAt());
-            /* 未配置按默认参与；显式档位按「编辑工作项」能力判定，可测试勾选后同样可写 */
+            /* 未配置按默认参与；显式档位按「编辑工作项」能力判定，可测试勾选后同样可写。
+               accessTier 保留原始档位，供前端把「可测试」与其写权限区分展示。 */
             String access = grants.get(r.getId());
+            p.setAccessTier(globalRead ? ProjectAccessService.ACCESS_READ
+                    : (access == null ? ProjectAccessService.ACCESS_WRITE : access));
             p.setAccess(!globalRead && (access == null || projectAccess.writableTier(workspaceId, access))
                     ? "write" : "read");
 

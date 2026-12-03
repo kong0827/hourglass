@@ -18,7 +18,7 @@ import { $, attachCount, attachList, btnActualAdd, btnCommentAttach, btnCommentS
 import { icon } from "./icons.js";
 import { mountSingleScope, openProjectScope } from "./project-scope-selector.js";
 import { createMentionPicker } from "./mention-picker.js";
-import { canCloseBug, canEditReq, canEditTask, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
+import { canCloseBug, canEditReq, canEditTask, canFileDefect, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
 import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } from "./nl-edit.js";
 import { taskPayloadWith } from "./shortcuts.js";
@@ -2438,6 +2438,14 @@ function applyDrawerReadOnly(readOnly){
   }
   var chipBtns = taskForm.querySelectorAll("#typeGroup [data-type], #sevGrid [data-sev]");
   for(var c = 0; c < chipBtns.length; c++) chipBtns[c].disabled = !!readOnly;
+  /* 只有「提交缺陷」能力的成员新建缺陷：类型锁在缺陷，避免切成普通工作项后被后端拒绝 */
+  var onlyFileDefect = !rt.editingId && iItemType && iItemType.value === "bug"
+    && !canEditReq(iReq ? iReq.value : null);
+  if(onlyFileDefect){
+    taskForm.querySelectorAll("#typeGroup [data-type]").forEach(function(b){
+      if(b.dataset.type !== "bug") b.disabled = true;
+    });
+  }
   if(drawerStatusPill) drawerStatusPill.disabled = !!readOnly;
   if(btnFootStatus) btnFootStatus.disabled = !!readOnly;
   /* 终态「已取消」：状态下拉与切换入口都锁死，只能走「恢复工作项」，避免把卡片悄悄复活 */
@@ -2661,7 +2669,12 @@ function populateReqSelect(keepId){
   lastReqValue = iReq.value;
   if(iReq.__scopeSelector) iReq.__scopeSelector.sync();
   else iReq.__scopeSelector = mountSingleScope(iReq, {
-    mode:"owner", allowNone:true, isProjectDisabled:function(r){ return !canEditReq(r.id); },
+    mode:"owner", allowNone:true,
+    /* 新建缺陷按「提交缺陷」放开项目，其余场景换项目仍要求可编辑工作项 */
+    isProjectDisabled:function(r){
+      var bugCreate = !rt.editingId && iItemType && iItemType.value === "bug";
+      return bugCreate ? !canFileDefect(r.id) : !canEditReq(r.id);
+    },
     projects:function(){ return rt.reqList.filter(function(r){ return !r.archivedAt || r.id === iReq.value; }); }
   });
 }
@@ -3220,9 +3233,12 @@ function openTaskDrawer(colId, task, defaults){
   rt.formDirty = false;
   /* 换任务后候选可能属于上一个项目，先清掉再按需重拉 */
   if(commentMentionPicker) commentMentionPicker.reset();
-  /* 新建任务先确定项目，再据其权限决定表单是否只读 */
+  /* 新建任务先确定项目，再据其权限决定表单是否只读。
+     新建缺陷只要求「提交缺陷」：可测试档没有编辑工作项也能提单，与后端建 bug 的口径一致。 */
   var initialReqId = task ? (task.reqId || "") : ((defaults && defaults.reqId) || defaultReqId());
-  var readOnly = task ? !canEditTask(task) : !canEditReq(initialReqId);
+  var creatingBug = !task && !!(defaults && defaults.itemType === "bug");
+  var readOnly = task ? !canEditTask(task)
+    : (creatingBug ? !canFileDefect(initialReqId) : !canEditReq(initialReqId));
   if(task) taskCacheExtra[task.id] = task;
   if(drawerNotice) drawerNotice.hidden = true;
   /* 分支 / 需求下拉改为按需加载：首次打开抽屉时才拉取对应视图模块，不拖首屏。
@@ -4460,6 +4476,12 @@ if(iReq) iReq.addEventListener("change", function(){
   refreshOwnerSelect();
   refreshTestOwnerSelect();
   refreshDepCreateOwners();
+  /* 新建态换项目会改变权限判定：从不可提缺陷的项目切到可提缺陷的项目要立即解除只读 */
+  if(!rt.editingId){
+    var wantReadOnly = (iItemType && iItemType.value === "bug")
+      ? !canFileDefect(iReq.value) : !canEditReq(iReq.value);
+    if(!!rt.drawerReadOnly !== wantReadOnly) applyDrawerReadOnly(wantReadOnly);
+  }
 });
 var iDemand = $("iDemand");
 if(iDemand) iDemand.addEventListener("change", function(){

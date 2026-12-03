@@ -44,4 +44,7 @@ public class ReqProgress {
     private java.time.LocalDateTime updatedAt;
     /** 当前用户对该项目的写权限：read=只读，write=可编辑；前端据此收敛写入口 */
     private String access;
+    /** 当前用户对该项目的有效档位：write=可参与，test=可测试，read=只读，none=不可见；
+     *  access 仍保留二值口径，档位只用于展示，不改变各写入口的判定 */
+    private String accessTier;
 }

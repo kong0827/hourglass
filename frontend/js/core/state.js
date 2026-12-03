@@ -368,7 +368,11 @@ function projectAccess(reqId){
       return canCap(reqId, "edit_workitem") ? "write" : "read";
     }
     for(var i = 0; i < rt.reqList.length; i++){
-      if(rt.reqList[i].id === reqId && rt.reqList[i].access === "read") return "read";
+      if(rt.reqList[i].id !== reqId) continue;
+      var tier = rt.reqList[i].accessTier;
+      /* 可测试同样不能编辑工作项，二值口径按只读处理 */
+      if(tier === "read" || tier === "none" || tier === "test") return "read";
+      if(rt.reqList[i].access === "read") return "read";
     }
   }
   return "write";
@@ -410,7 +414,10 @@ function effectiveTier(reqId){
       return (v === "read" || v === "none" || v === "test" || v === "write") ? v : "write";
     }
     for(var i = 0; i < rt.reqList.length; i++){
-      if(rt.reqList[i].id === reqId && rt.reqList[i].access === "read") return "read";
+      if(rt.reqList[i].id !== reqId) continue;
+      var tier = rt.reqList[i].accessTier;
+      if(tier === "read" || tier === "none" || tier === "test" || tier === "write") return tier;
+      if(rt.reqList[i].access === "read") return "read";
     }
   }
   return "write";

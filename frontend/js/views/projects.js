@@ -1057,7 +1057,9 @@ function renderReqList(){
         reqReleaseBadgeHTML(r) +
         (r.archivedAt ? '<span class="tag tag-ghost" title="已归档：默认视图隐藏">已归档</span>' : '') +
         (r.containerKind ? '<span class="tag tag-ghost" title="承接版本、发布与文档的公共容器">公共</span>' : '') +
-        (readOnly ? '<span class="tag tag-ghost" title="你对该项目只有查看权限">只读</span>' : '') +
+        (r.accessTier === "test"
+          ? '<span class="tag tag-ghost" title="你的项目权限为可测试档，不能编辑工作项">可测试</span>'
+          : readOnly ? '<span class="tag tag-ghost" title="你对该项目只有查看权限">只读</span>' : '') +
         '<span class="req-acts">' +
           (reorderEnabled() ? reqDragHTML(r.id) : "") +
           '<button class="icon-btn sm req-expand-btn' + (open ? " on" : "") + '" type="button" data-req-expand="' + esc(r.id) + '" aria-expanded="' + open + '" title="展开项目详情">' +
