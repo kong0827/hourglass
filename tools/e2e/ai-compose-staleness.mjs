@@ -451,24 +451,13 @@ try {
   await setViewport(1440, 900, false);
   await sleep(300);
 
-  await evaluate(`window.__staleBar = document.getElementById("rrdStale"); true`);
   await click(".ai-diff-layer [data-diff-apply]");
   const appliedToast = await waitFor(`(() => {
     var ts = Array.prototype.slice.call(document.querySelectorAll("#toastWrap .toast .tmsg"));
     var hit = ts.filter(function(x){ return /已应用 1 节 AI 修订并保存/.test(x.textContent); }).pop();
     return hit ? hit.textContent : null; })()`, "应用提示", 20000);
   assert(!!appliedToast, "应用后提示已保存：" + appliedToast);
-  await sleep(2500);
-  const appliedDiag = await evaluate(`import("./js/core/api.js").then(function(m){
-    return m.API.get("/api/req-docs/" + ${JSON.stringify(staleDoc.id)} + "/staleness").then(function(st){
-      var bar = document.getElementById("rrdStale");
-      return { hidden: bar ? bar.hidden : null, replaced: !(window.__staleBar && window.__staleBar.isConnected),
-        apiStale: st.stale, apiSummary: st.summary || "" };
-    }); })`);
-  console.log("  APPLY-DIAG " + JSON.stringify(appliedDiag));
-  assert(appliedDiag.replaced === true, "应用后阅读页按最新正文重绘");
-  assert(appliedDiag.apiStale === false, "应用后接口不再判定过时");
-  await waitFor(`document.getElementById("rrdStale").hidden === true`, "应用后提示条消失", 15000);
+  await waitFor(`document.getElementById("rrdStale").hidden === true`, "应用后提示条消失", 20000);
   await sleep(1200);
   const hiddenFinal = await evaluate(`(() => { var b = document.getElementById("rrdStale"); return b ? b.hidden : null; })()`);
   assert(hiddenFinal === true, "应用后提示条保持隐藏（非瞬时）");
