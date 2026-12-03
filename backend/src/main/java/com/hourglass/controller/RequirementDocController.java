@@ -5,6 +5,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.common.AppLimits;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.AiDocStalenessResponse;
 import com.hourglass.dto.ReqDocActivityView;
 import com.hourglass.dto.ReqDocNotifyRequest;
 import com.hourglass.dto.ReqDocPublishRequest;
@@ -25,6 +26,7 @@ import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkActivity;
 import com.hourglass.entity.Workspace;
 import com.hourglass.service.AttachmentService;
+import com.hourglass.service.DocStalenessService;
 import com.hourglass.service.HtmlDocxService;
 import com.hourglass.service.RequirementDocService;
 import com.hourglass.service.RequirementDocTrashService;
@@ -79,15 +81,18 @@ public class RequirementDocController {
     private final WorkspaceService workspaceService;
     private final HtmlDocxService htmlDocxService;
     private final AttachmentService attachmentService;
+    private final DocStalenessService stalenessService;
 
     public RequirementDocController(RequirementDocService docService, RequirementDocTrashService trashService,
                                     WorkspaceService workspaceService,
-                                    HtmlDocxService htmlDocxService, AttachmentService attachmentService) {
+                                    HtmlDocxService htmlDocxService, AttachmentService attachmentService,
+                                    DocStalenessService stalenessService) {
         this.docService = docService;
         this.trashService = trashService;
         this.workspaceService = workspaceService;
         this.htmlDocxService = htmlDocxService;
         this.attachmentService = attachmentService;
+        this.stalenessService = stalenessService;
     }
 
     /** 需求列表（含所属项目名、关联任务数、正文摘要），不含完整正文；keyword 按标题/正文模糊搜索 */
@@ -112,6 +117,15 @@ public class RequirementDocController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(docService.getVisible(ws.getId(), userId, id));
+    }
+
+    /** 文档陈旧检测：规则比较关联需求 / 工作项在文档更新后的变化，只读不写库 */
+    @GetMapping("/api/req-docs/{id}/staleness")
+    public ApiResult<AiDocStalenessResponse> staleness(@PathVariable String id,
+                                                       @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(stalenessService.check(userId, ws.getId(), id));
     }
 
     /** 文档关联的需求池需求（id / title / status / priority） */

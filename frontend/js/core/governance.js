@@ -28,7 +28,12 @@ var gov = {
   rows: [],
   selected: {},
   loading: false,
-  seq: 0
+  seq: 0,
+  page: 1,
+  pageSize: 30,
+  total: 0,
+  scan: null,
+  scanBusy: false
 };
 var projectsPending = false;
 
@@ -69,6 +74,81 @@ function enterGovernance(){
   ensureProjects();
   render();
   loadOverview();
+  loadScanState();
+}
+
+function loadScanState(){
+  API.get("/api/governance/scan").then(function(s){
+    gov.scan = s || null;
+    render();
+  }).catch(function(){
+    gov.scan = null;
+  });
+}
+
+function scanTotal(s){
+  var counts = (s && s.lastCounts) || {};
+  return Object.keys(counts).reduce(function(n, k){ return n + (Number(counts[k]) || 0); }, 0);
+}
+
+function scanHTML(){
+  var s = gov.scan;
+  if(!s) return "";
+  var on = !!s.enabled;
+  var total = scanTotal(s);
+  var chip = '<button class="gov-scan-chip' + (on ? " on" : "") + '" type="button"' +
+    (s.canManage ? ' data-gov-scan-toggle title="点击' + (on ? "关闭" : "开启") + '每周一 09:00 的关联治理扫描"' : ' disabled title="仅空间主或管理员可配置周扫"') +
+    '>' + icon("refresh", 13) + '周扫 周一 09:00 · ' + (on ? "开" : "关") + '</button>';
+  var note = s.lastRunAt
+    ? ('上次扫描 ' + esc(s.lastRunAt) + (total ? " · " + total + " 项" : " · 无缺口"))
+    : "尚未扫描";
+  var now = s.canManage
+    ? '<button class="btn sm" type="button" data-gov-scan-now title="按当前可见范围立即重新统计">' +
+      icon("refresh", 14) + '立即扫描</button>'
+    : '';
+  return '<div class="gov-scan">' + chip + '<span class="gov-scan-note">' + note + '</span>' + now + '</div>';
+}
+
+function toggleScan(){
+  if(!gov.scan || !gov.scan.canManage || gov.scanBusy) return;
+  var next = !gov.scan.enabled;
+  gov.scanBusy = true;
+  API.post("/api/governance/scan/toggle", { enabled: next }).then(function(s){
+    gov.scanBusy = false;
+    gov.scan = s || gov.scan;
+    render();
+    toast(next ? "已开启每周一 09:00 关联治理扫描" : "已关闭关联治理周扫", "fs");
+  }).catch(function(ex){
+    gov.scanBusy = false;
+    toast(ex.message || "设置失败", "bad");
+  });
+}
+
+function scanNow(){
+  if(gov.scanBusy) return;
+  gov.scanBusy = true;
+  API.post("/api/governance/scan/run").then(function(s){
+    gov.scanBusy = false;
+    gov.scan = s || gov.scan;
+    render();
+    var n = scanTotal(gov.scan);
+    toast(n ? ("扫描完成：共 " + n + " 项待处理") : "扫描完成：当前没有关联缺口", n ? "warn" : "fs");
+    return loadOverview();
+  }).catch(function(ex){
+    gov.scanBusy = false;
+    toast(ex.message || "扫描失败", "bad");
+  });
+}
+
+function exportList(){
+  var params = { kind: gov.kind };
+  if(gov.projectId) params.projectId = gov.projectId;
+  if(gov.includeIgnored) params.includeIgnored = "true";
+  API.download("/api/governance/export", params, "governance-" + gov.kind + ".csv").then(function(){
+    toast("已开始下载清单", "fs");
+  }).catch(function(ex){
+    toast(ex.message || "导出失败", "bad");
+  });
 }
 
 function ensureProjects(){
@@ -120,7 +200,7 @@ function render(){
   }).join("");
   body.innerHTML =
     '<div class="gov-head">' +
-      '<h3>关联治理</h3>' +
+      '<div class="gov-head-row"><h3>关联治理</h3>' + scanHTML() + '</div>' +
       '<p class="gov-sub">找出「工作项没有需求 / 需求没有工作项 / 需求没有文档」三类缺口。规则匹配优先，模型只做复核，写入前逐项确认。</p>' +
     '</div>' +
     '<div class="gov-tabs" role="tablist" aria-label="治理类型">' + tabs + '</div>' +
@@ -131,6 +211,7 @@ function render(){
       '<span class="gov-spacer"></span>' +
       '<span class="gov-hint" data-gov-hint>' + esc(meta.hint) + '</span>' +
       '<button class="btn sm" type="button" data-gov-refresh>' + icon("refresh", 14) + '刷新</button>' +
+      '<button class="btn sm" type="button" data-gov-export title="导出当前筛选的清单">' + icon("download", 14) + '导出清单</button>' +
       (gov.kind === "task_unlinked"
         ? '<button class="btn sm ghost" type="button" data-gov-golist title="把未关联需求条件带到工作项列表">去列表查看</button>'
         : '') +
@@ -154,7 +235,7 @@ function renderRows(){
     return;
   }
   var isTask = gov.kind === "task_unlinked";
-  var total = countOf(gov.kind);
+  var total = gov.total == null ? gov.rows.length : gov.total;
   var head = '<div class="gov-row gov-row-head" role="row">' +
     '<span class="gov-cbx"></span>' +
     '<span class="gov-name">' + (isTask ? "工作项" : "需求") + '</span>' +
@@ -163,10 +244,17 @@ function renderRows(){
     '<span class="gov-owner">负责人</span>' +
     '<span class="gov-time">更新</span>' +
     '<span class="gov-acts"></span></div>';
-  var more = total > gov.rows.length
-    ? '<p class="gov-more">共 ' + total + ' 项，当前展示最近更新的 ' + gov.rows.length + ' 项；可按项目缩小范围。</p>'
-    : '';
-  list.innerHTML = head + gov.rows.map(rowHTML).join("") + more;
+  list.innerHTML = head + gov.rows.map(rowHTML).join("") + pagerHTML(total);
+}
+
+function pagerHTML(total){
+  if(!total) return "";
+  var pages = Math.max(1, Math.ceil(total / gov.pageSize));
+  return '<div class="gov-pager"><span>共 ' + total + ' 条 · 第 ' + gov.page + ' / ' + pages + ' 页</span>' +
+    '<div class="gov-pager-acts">' +
+      '<button class="btn xs" type="button" data-gov-page="' + (gov.page - 1) + '"' + (gov.page <= 1 ? " disabled" : "") + '>上一页</button>' +
+      '<button class="btn xs" type="button" data-gov-page="' + (gov.page + 1) + '"' + (gov.page >= pages ? " disabled" : "") + '>下一页</button>' +
+    '</div></div>';
 }
 
 function rowHTML(r){
@@ -196,20 +284,28 @@ function rowHTML(r){
     '<span class="gov-acts">' + acts + '</span></div>';
 }
 
-function loadOverview(){
+function loadOverview(opts){
   var seq = ++gov.seq;
   gov.loading = true;
   renderRows();
-  var params = { kind: gov.kind };
+  var params = { kind: gov.kind, page: gov.page, pageSize: gov.pageSize };
   if(gov.projectId) params.projectId = gov.projectId;
   if(gov.includeIgnored) params.includeIgnored = "true";
-  API.get("/api/governance/overview", params).then(function(data){
+  return API.get("/api/governance/overview", params).then(function(data){
     if(seq !== gov.seq) return;
     gov.loading = false;
     gov.counts = (data && data.counts) || {};
     gov.rows = (data && data.rows) || [];
+    gov.total = data && data.total != null ? data.total : gov.rows.length;
+    gov.page = data && data.page ? data.page : gov.page;
+    gov.pageSize = data && data.pageSize ? data.pageSize : gov.pageSize;
     pruneSelection();
     render();
+    if(opts && opts.scanToast){
+      var sum = 0;
+      Object.keys(gov.counts).forEach(function(k){ sum += Number(gov.counts[k]) || 0; });
+      toast(sum ? ("扫描完成：共 " + sum + " 项待处理") : "扫描完成：当前没有关联缺口", sum ? "warn" : "fs");
+    }
   }).catch(function(ex){
     if(seq !== gov.seq) return;
     gov.loading = false;
@@ -228,6 +324,7 @@ function onGovChange(e){
   if(e.target.closest("[data-gov-project]")){
     gov.projectId = e.target.value || "";
     gov.selected = {};
+    gov.page = 1;
     render();
     loadOverview();
     return;
@@ -235,6 +332,7 @@ function onGovChange(e){
   if(e.target.closest("[data-gov-ignored]")){
     gov.includeIgnored = !!e.target.checked;
     gov.selected = {};
+    gov.page = 1;
     render();
     loadOverview();
     return;
@@ -253,12 +351,26 @@ function onGovClick(e){
     if(k !== gov.kind){
       gov.kind = k;
       gov.selected = {};
+      gov.page = 1;
       render();
       loadOverview();
     }
     return;
   }
   if(e.target.closest("[data-gov-refresh]")){ loadOverview(); return; }
+  if(e.target.closest("[data-gov-export]")){ exportList(); return; }
+  if(e.target.closest("[data-gov-scan-toggle]")){ toggleScan(); return; }
+  if(e.target.closest("[data-gov-scan-now]")){ scanNow(); return; }
+  var pageBtn = e.target.closest("[data-gov-page]");
+  if(pageBtn){
+    if(pageBtn.disabled) return;
+    var p = parseInt(pageBtn.dataset.govPage, 10);
+    if(!isFinite(p) || p < 1 || p === gov.page) return;
+    gov.page = p;
+    gov.selected = {};
+    loadOverview();
+    return;
+  }
   if(e.target.closest("[data-gov-golist]")){ goUnlinkedList(); return; }
   var open = e.target.closest("[data-gov-open]");
   if(open){ openRow(open.dataset.govOpen); return; }

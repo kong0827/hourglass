@@ -1048,6 +1048,12 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 /* ===================== 关联治理（设置 · 治理清单 + 归因弹窗 + 需求详情） ===================== */
 .gov-head{display:flex;flex-direction:column;gap:4px;margin-bottom:12px;}
 .gov-head h3{margin:0;font-size:15px;font-weight:680;letter-spacing:-.01em;}
+.gov-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.gov-scan{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.gov-scan-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-3);font-size:11.5px;font-weight:600;cursor:pointer;}
+.gov-scan-chip.on{background:var(--primary-soft);color:var(--primary-fg);border-color:transparent;}
+.gov-scan-chip:disabled{cursor:default;opacity:.75;}
+.gov-scan-note{font-size:11.5px;color:var(--text-3);}
 .gov-sub{margin:0;font-size:12px;line-height:1.7;color:var(--text-2);max-width:760px;}
 .gov-tabs{display:flex;flex-wrap:wrap;gap:4px;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--surface-sunken);}
 .gov-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:none;border-radius:7px;background:transparent;color:var(--text-2);font-size:12.5px;font-weight:550;cursor:pointer;}
@@ -1078,7 +1084,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .gov-proj,.gov-status,.gov-owner,.gov-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .gov-time{font-size:11.5px;color:var(--text-3);}
 .gov-acts{display:flex;align-items:center;justify-content:flex-end;gap:4px;}
-.gov-more{margin:0;padding:8px 12px;font-size:11.5px;color:var(--text-3);background:var(--surface-sunken);border-top:1px solid var(--border);}
+.gov-pager{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-top:1px solid var(--border);background:var(--surface-sunken);font-size:11.5px;color:var(--text-3);}
+.gov-pager-acts{display:flex;align-items:center;gap:6px;}
 .gov-empty{display:flex;align-items:center;gap:12px;padding:26px 16px;color:var(--text-3);}
 .gov-empty b{display:block;font-size:13px;color:var(--text);}
 .gov-empty p{margin:2px 0 0;font-size:12px;color:var(--text-3);}

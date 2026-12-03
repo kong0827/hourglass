@@ -20,6 +20,7 @@ import { createMentionPicker } from "../core/mention-picker.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { generateFromDoc } from "../core/ai-case.js";
+import { mountDocStaleness } from "../core/doc-staleness.js";
 import { apply as aiApplyCapabilities, menuHtml as aiMenuHtml, ready as aiCapsReady, snapshot as aiCapsSnapshot } from "../core/ai-actions.js";
 import * as activityUI from "../core/activity-ui.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
@@ -3275,6 +3276,18 @@ function renderReqDocReader(doc){
         '</span>' +
       '</div>' +
       '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
+      '<div class="rrd-stale" id="rrdStale" hidden role="status">' +
+        '<span class="rrd-stale-ico" aria-hidden="true">!</span>' +
+        '<div class="rrd-stale-main">' +
+          '<div class="rrd-stale-t" data-stale-summary>关联内容有变更</div>' +
+          '<button class="rrd-stale-toggle" type="button" data-stale-toggle aria-expanded="false">查看变更</button>' +
+          '<ul class="rrd-stale-list" data-stale-list hidden></ul>' +
+        '</div>' +
+        '<div class="rrd-stale-acts">' +
+          '<button class="btn sm soft" type="button" data-stale-ai title="按变更清单生成按节修订草稿（先预览，确认后写回）">✦ AI 修订草稿</button>' +
+          '<button class="btn sm ghost" type="button" data-stale-ignore title="本次不再提示；出现新变更时会再次提醒">忽略本次</button>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
     (doc.format === "sheet" ? '' :
       '<div class="rrd-find" id="rrdFindBar" hidden>' +
@@ -3373,6 +3386,18 @@ function renderReqDocReader(doc){
     watchRrdRel(id);
     bindRrdMention();
     renderReqDocCrumb($("rrdCrumb"), id);
+    mountDocStaleness(doc, {
+      canBody: canBody,
+      canRefresh: doc.format === "markdown",
+      isCurrent: function(){ return splitDocId === id && rrdRenderSeq === renderSeq; },
+      onApplied: function(saved){
+        if(splitDocId !== id || rrdRenderSeq !== renderSeq || !saved) return;
+        rrdDocDetail = saved;
+        renderReqDocReader(saved);
+        syncRrdDocTitle();
+        loadReqDocs(true);
+      }
+    });
   });
   if(doc.format === "sheet"){
     /* 表格阅读：只读挂载 Univer 工作簿，保留合并/样式/列宽 */
@@ -6465,10 +6490,11 @@ function renderReqDocToc(d){
     return '<div class="tocp-op"><span class="k">' + esc(reqDocTocKindName(op.kind)) + '</span>'
       + '<span>' + esc(op.detail || op.title || "") + '</span></div>';
   }).join("") || '<div class="tocp-op"><span>没有需要调整的结构</span></div>';
+  if($("dlgReqDocTocOpsN")) $("dlgReqDocTocOpsN").textContent = ops.length ? "（" + ops.length + "）" : "";
   $("dlgReqDocTocBefore").innerHTML = reqDocTocSectionsHTML(d.before, false);
   $("dlgReqDocTocAfter").innerHTML = reqDocTocSectionsHTML(d.after, true);
   $("dlgReqDocTocUsage").textContent = d.usage ? aiUsageText(d.usage) : "";
-  $("dlgReqDocTocApply").textContent = "应用移动（" + ops.length + " 项）";
+  $("dlgReqDocTocApply").textContent = "应用移动（" + ops.length + " 块）";
   $("dlgReqDocTocApply").disabled = !ops.length;
   var preview = $("dlgReqDocTocPreview");
   if(!preview) return;

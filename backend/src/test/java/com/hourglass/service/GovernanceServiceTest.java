@@ -134,10 +134,10 @@ class GovernanceServiceTest {
     @Test
     void overviewUsesVisibleScopeAndDefaultsToUnlinkedTasks() {
         when(access.viewerScope(WS, USER)).thenReturn(USER);
-        when(governance.countUnlinkedTasks(WS, USER, null)).thenReturn(4);
-        when(governance.countDemandsWithoutTask(WS, USER, null)).thenReturn(0);
-        when(governance.countDemandsWithoutDoc(WS, USER, null)).thenReturn(1);
-        when(governance.selectUnlinkedTasks(WS, USER, null, false, 200))
+        when(governance.countUnlinkedTasks(WS, USER, null, false)).thenReturn(4);
+        when(governance.countDemandsWithoutTask(WS, USER, null, false)).thenReturn(0);
+        when(governance.countDemandsWithoutDoc(WS, USER, null, false)).thenReturn(1);
+        when(governance.selectUnlinkedTasks(WS, USER, null, false, 30, 0))
                 .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
 
         GovernanceOverview out = service.overview(USER, WS, "unknown", null, false);
@@ -145,19 +145,59 @@ class GovernanceServiceTest {
         assertEquals(4, out.getCounts().get(GovernanceService.KIND_TASK_UNLINKED));
         assertEquals(0, out.getCounts().get(GovernanceService.KIND_DEMAND_NO_TASK));
         assertEquals(1, out.getCounts().get(GovernanceService.KIND_DEMAND_NO_DOC));
+        assertEquals(4, out.getTotal());
+        assertEquals(1, out.getPage());
+        assertEquals(30, out.getPageSize());
         assertNotNull(out.getRows());
-        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 200);
+        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 30, 0);
     }
 
     @Test
     void overviewSelectsDemandKinds() {
-        when(governance.selectDemandsWithoutDoc(WS, USER, PROJECT, true, 200))
+        when(governance.selectDemandsWithoutDoc(WS, USER, PROJECT, true, 30, 0))
                 .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
 
         service.overview(USER, WS, GovernanceService.KIND_DEMAND_NO_DOC, PROJECT, true);
 
-        verify(governance).selectDemandsWithoutDoc(WS, USER, PROJECT, true, 200);
-        verify(governance, never()).selectUnlinkedTasks(anyString(), any(), any(), eq(true), eq(200));
+        verify(governance).selectDemandsWithoutDoc(WS, USER, PROJECT, true, 30, 0);
+        verify(governance, never()).selectUnlinkedTasks(anyString(), any(), any(), eq(true), eq(30), eq(0));
+    }
+
+    @Test
+    void overviewClampsPageToLastPageAndCapsPageSize() {
+        when(governance.countUnlinkedTasks(WS, USER, null, false)).thenReturn(61);
+        when(governance.selectUnlinkedTasks(WS, USER, null, false, 30, 60))
+                .thenReturn(new ArrayList<GovernanceOverview.GovernanceRow>());
+
+        GovernanceOverview out = service.overview(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false, 99, 30);
+        assertEquals(61, out.getTotal());
+        assertEquals(3, out.getPage());
+        assertEquals(30, out.getPageSize());
+        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 30, 60);
+
+        GovernanceOverview capped = service.overview(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false, 1, 500);
+        assertEquals(100, capped.getPageSize());
+    }
+
+    @Test
+    void exportCsvEscapesCellsAndBlocksFormulaInjection() {
+        GovernanceOverview.GovernanceRow row = new GovernanceOverview.GovernanceRow();
+        row.setTitle("=HYPERLINK(\"x\")");
+        row.setDemandNo("DM-1,2");
+        row.setProjectName("项目\"甲\"");
+        row.setStatus("doing");
+        row.setOwner("张三");
+        row.setUpdatedAt("2026-12-01 09:00");
+        when(governance.selectUnlinkedTasks(WS, USER, null, false, 10000, 0))
+                .thenReturn(Collections.singletonList(row));
+
+        String csv = service.exportCsv(USER, WS, GovernanceService.KIND_TASK_UNLINKED, null, false);
+
+        assertTrue(csv.startsWith("类型,标题,需求编号,项目,状态,负责人,更新时间,已忽略\r\n"));
+        assertTrue(csv.contains("\"'=HYPERLINK(\"\"x\"\")\""));
+        assertTrue(csv.contains("\"DM-1,2\""));
+        assertTrue(csv.contains("\"项目\"\"甲\"\"\""));
+        verify(governance).selectUnlinkedTasks(WS, USER, null, false, 10000, 0);
     }
 
     /* ==================== 建议 ==================== */

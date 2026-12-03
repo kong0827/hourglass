@@ -55,7 +55,9 @@
 <meta name="apple-mobile-web-app-title" content="沙漏" />
 <!-- modulepreload:start（由 tools/gen-modulepreload.js 生成，勿手改） -->
 <link rel="modulepreload" href="js/core/ai-actions.js" />
+<link rel="modulepreload" href="js/core/ai-doc-compose.js" />
 <link rel="modulepreload" href="js/core/ai-field.js" />
+<link rel="modulepreload" href="js/core/ai-progress.js" />
 <link rel="modulepreload" href="js/core/api.js" />
 <link rel="modulepreload" href="js/core/app-limits.js" />
 <link rel="modulepreload" href="js/core/app.js" />
@@ -1842,6 +1844,7 @@
               </button>
             </div>
             <p class="reqdoc-dlg-msg" id="dlgReqDocTocSub">AI 草稿 · 预览态，尚未写入；确认后按新顺序整块移动正文。</p>
+            <h4 class="tocp-opshd">AI 操作序列<span id="dlgReqDocTocOpsN"></span></h4>
             <div class="tocp-ops" id="dlgReqDocTocOps"></div>
             <div class="tocp-compare">
               <div class="tocp-col">
@@ -4734,6 +4737,16 @@
                   </div>
                 </div>
 
+                <div class="ai-governance-block" id="meAiDomainBlock">
+                  <h5>能力域开关与授权档位</h5>
+                  <p class="set-hint">按能力域统一控制团队 AI 的可用范围：关闭后该域能力全部停用；「只建议」仍会出草稿，但不会写入。</p>
+                  <div class="ai-domain-list" id="meAiDomainList"></div>
+                  <div class="set-actions">
+                    <button class="btn" type="button" id="meAiDomainSave">保存能力域设置</button>
+                    <span class="foot-note" id="meAiDomainNote"></span>
+                  </div>
+                </div>
+
                 <div class="ai-governance-block">
                   <h5>显式偏好</h5>
                   <div class="ai-governance-list" id="meAiPreferenceList"></div>
@@ -4979,7 +4992,7 @@
           <span class="hint" id="dReqHint" hidden></span>
         </div>
         <div class="field" id="fDemandTitle">
-          <div class="demand-lbl"><label for="dTitle">需求标题 <span class="req">*</span></label><span class="demand-count" id="dTitleCount">0/80</span></div>
+          <div class="demand-lbl"><label for="dTitle">需求标题 <span class="req">*</span></label><span class="demand-count" id="dTitleCount" aria-live="polite">0/80</span></div>
           <input id="dTitle" type="text" maxlength="80" placeholder="一句话说清要什么，例如：缺陷关闭权限支持按项目覆盖" autocomplete="off" />
           <span class="err">请填写需求标题</span>
         </div>
@@ -4988,7 +5001,7 @@
           <textarea id="dDesc" aria-labelledby="dDescLabel" style="display:none"></textarea>
         </div>
         <div class="field">
-          <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt">建议填写</span><span class="demand-count" id="dAcceptCount">0/2000</span></div>
+          <div class="demand-lbl"><label for="dAccept">验收标准</label><span class="demand-opt" id="dAcceptOpt">建议填写</span><span class="demand-count" id="dAcceptCount" aria-live="polite">0/2000</span></div>
           <textarea id="dAccept" maxlength="2000" placeholder="做到什么程度算完成…&#10;例如：1. 项目设置可开启覆盖，并显示当前继承来源&#10;2. 覆盖只影响该项目，其他项目仍按空间设置"></textarea>
           <span class="hint">写得可验收，评审、排期和测试都会直接引用；留空时提交前体检会提醒。</span>
         </div>

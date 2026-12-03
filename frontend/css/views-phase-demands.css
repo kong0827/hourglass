@@ -1588,8 +1588,87 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
   .ai-prd-foot .ai-prd-hint{display:none;}
 }
 
+/* ===== 批3 · 工作项整理成文档预览（js/core/ai-doc-compose.js） ===== */
+.modal-layer.ai-doc-layer{padding:24px;align-items:stretch;}
+.ai-doc-sheet{
+  width:100%;max-width:1080px;margin:0 auto;height:100%;max-height:calc(100vh - 48px);
+  display:flex;flex-direction:column;overflow:hidden;border-radius:var(--r-lg);background:var(--surface);
+}
+.ai-doc-scroll{flex:1 1 auto;min-height:0;overflow:auto;background:var(--bg-app);}
+.ai-doc-main{display:flex;gap:16px;align-items:flex-start;max-width:1020px;margin:0 auto;padding:16px;}
+.ai-doc-doc{
+  flex:1 1 auto;min-width:0;background:var(--surface);border:1px solid var(--border);
+  border-radius:11px;box-shadow:var(--shadow-sm);padding:20px 24px 24px;
+}
+.ai-doc-title{display:block;}
+.ai-doc-title .input{width:100%;margin-top:4px;font-size:16px;font-weight:650;}
+.ai-doc-sec{padding:10px 0 2px;border-top:1px solid var(--border);margin-top:12px;}
+.ai-doc-sec h3{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;margin:0 0 6px;color:var(--text);}
+.ai-doc-sec h3 .no{color:var(--text-3);font-weight:600;}
+.ai-doc-sec .lead{font-size:12.5px;line-height:1.65;color:var(--text-2);margin:0 0 6px;}
+.ai-doc-tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;}
+.ai-doc-task{
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
+  padding:7px 10px;display:flex;flex-direction:column;gap:2px;
+}
+.ai-doc-task .tt{font-size:13px;font-weight:600;color:var(--text);}
+.ai-doc-task .mm{font-size:11px;color:var(--text-3);}
+.ai-doc-task .ex{font-size:11.5px;line-height:1.6;color:var(--text-2);}
+.ai-doc-side{width:280px;flex:0 0 280px;position:sticky;top:0;}
+.ai-doc-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:11px;
+  box-shadow:var(--shadow-sm);padding:12px;
+}
+.ai-doc-demand{display:flex;gap:8px;align-items:flex-start;cursor:pointer;}
+.ai-doc-demand input{margin-top:2px;flex:0 0 auto;}
+.ai-doc-demand span{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text);}
+.ai-doc-demand em{font-style:normal;font-size:11px;line-height:1.5;color:var(--text-3);}
+.ai-doc-card .field{margin-top:10px;}
+.ai-doc-card textarea.input{resize:vertical;}
+.ai-doc-card .foot-note{margin:8px 0 0;}
+
+@media (max-width:720px){
+  .modal-layer.ai-doc-layer{padding:0;}
+  .ai-doc-sheet{max-height:100vh;border-radius:0;}
+  .ai-doc-main{flex-direction:column;padding:10px;gap:12px;}
+  .ai-doc-doc{padding:16px 14px 20px;}
+  .ai-doc-side{width:100%;flex:0 0 auto;position:static;}
+}
+
+/* ===== 批3 · 文档 AI 修订草稿（js/core/doc-staleness.js） ===== */
+.modal-layer.ai-diff-layer{padding:24px;align-items:stretch;}
+.ai-diff-sheet{
+  width:100%;max-width:1000px;margin:0 auto;height:100%;max-height:calc(100vh - 48px);
+  display:flex;flex-direction:column;overflow:hidden;border-radius:var(--r-lg);background:var(--surface);
+}
+.ai-diff-scroll{flex:1 1 auto;min-height:0;overflow:auto;background:var(--bg-app);}
+.ai-diff-main{max-width:960px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:10px;}
+.ai-diff-note{font-size:12px;color:var(--text-3);margin:0 0 2px;}
+.ai-diff-sec{
+  display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--border);
+  border-radius:11px;background:var(--surface);box-shadow:var(--shadow-sm);
+}
+.ai-diff-head{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;color:var(--text);cursor:pointer;}
+.ai-diff-head .lv{font-size:10.5px;font-weight:600;color:var(--text-3);}
+.ai-diff-head .tag{margin-left:auto;font-size:10.5px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:0 7px;}
+.ai-diff-body{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.ai-diff-body .col{min-width:0;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);padding:6px 8px;}
+.ai-diff-body .col.after{border-color:var(--plum-border);}
+.ai-diff-body .cap{display:block;font-size:10.5px;font-weight:600;color:var(--text-3);margin-bottom:3px;}
+.ai-diff-body .col.after .cap{color:var(--plum-fg);}
+.ai-diff-body pre{
+  margin:0;font:inherit;font-size:12px;line-height:1.6;color:var(--text-2);
+  white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto;
+}
+@media (max-width:720px){
+  .modal-layer.ai-diff-layer{padding:0;}
+  .ai-diff-sheet{max-height:100vh;border-radius:0;}
+  .ai-diff-main{padding:10px;}
+  .ai-diff-body{grid-template-columns:1fr;}
+}
+
 /* ===== 屏7 · 描述续写灰字预览（js/core/ai-continue.js） ===== */
-/* 颜色与原型一致写具体值：--text-4 在 tokens.css 里没定义，--plum-soft 在浅色根节点上是循环引用 */
+/* 颜色值与原型一致（#98A2B3 + plum 渐变），不依赖编辑器主题对 span 的重写 */
 .ai-cont-ghost{
   color:#98A2B3;font-style:normal;white-space:pre-wrap;pointer-events:none;
   background:linear-gradient(90deg,rgba(122,90,248,.06),rgba(122,90,248,.02));border-radius:4px;

@@ -39,16 +39,23 @@ import com.hourglass.dto.AiTaskBatchPreviewRequest;
 import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.dto.AiUsage;
 import com.hourglass.dto.BoardQuery;
+import com.hourglass.dto.CaseModuleNode;
+import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.DemandCommentRequest;
 import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandSaveRequest;
+import com.hourglass.dto.DocCategoryNode;
 import com.hourglass.dto.GanttDepRequest;
 import com.hourglass.dto.ProjectVersionSaveRequest;
+import com.hourglass.dto.ReqDocReorderRequest;
+import com.hourglass.dto.ReqDocView;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.SubtaskRequest;
+import com.hourglass.dto.TestCaseSaveRequest;
+import com.hourglass.dto.TestCaseView;
 import com.hourglass.entity.TaskComment;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
@@ -59,11 +66,14 @@ import com.hourglass.entity.AppUser;
 import com.hourglass.entity.AiAgentRun;
 import com.hourglass.entity.AiAgentStep;
 import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.Category;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.ProjectVersion;
+import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Subtask;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskDependency;
+import com.hourglass.entity.TestCase;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
 import org.slf4j.Logger;
@@ -215,6 +225,7 @@ public class AiAssistantService {
     private final AiAgentGovernanceService governance;
     private final AiToolRegistry toolRegistry;
     private final TestPlanService testPlanService;
+    private final TestCaseService testCaseService;
     /** 计划里每步一个事务；为 null 时不额外开事务（单测直接构造时用） */
     private final TransactionTemplate stepTx;
     private final ObjectMapper om = new ObjectMapper()
@@ -246,7 +257,8 @@ public class AiAssistantService {
                               TaskCommentService taskCommentService, DemandCommentService demandCommentService,
                               TimeLogService timeLogService, AiAgentPlanStore planStore,
                               AiAgentGovernanceService governance, PlatformTransactionManager transactionManager,
-                              AiToolRegistry toolRegistry, TestPlanService testPlanService) {
+                              AiToolRegistry toolRegistry, TestPlanService testPlanService,
+                              TestCaseService testCaseService) {
         this.configService = configService;
         this.client = client;
         this.requirementService = requirementService;
@@ -274,6 +286,7 @@ public class AiAssistantService {
         this.governance = governance;
         this.toolRegistry = toolRegistry;
         this.testPlanService = testPlanService;
+        this.testCaseService = testCaseService;
         this.stepTx = transactionManager == null ? null : new TransactionTemplate(transactionManager);
         if (toolRegistry != null) {
             bindToolExecutors();
@@ -620,6 +633,7 @@ public class AiAssistantService {
                 || "demand_action".equals(intent) || "move_task".equals(intent) || "update_task".equals(intent)
                 || "update_demand".equals(intent) || "add_subtask".equals(intent) || "add_dependency".equals(intent)
                 || "add_comment".equals(intent) || "log_time".equals(intent) || "create_version".equals(intent)
+                || "update_version".equals(intent) || "update_doc".equals(intent) || "update_case".equals(intent)
                 || "create_test_plan".equals(intent) || "set_test_plan_status".equals(intent)
                 || "add_test_plan_cases".equals(intent) || "assign_test_plan_cases".equals(intent)
                 || "clarify".equals(intent);
@@ -817,6 +831,15 @@ public class AiAssistantService {
         if ("create_version".equals(intent)) {
             return versionDraft(root.get("draft"), projects, contextProject);
         }
+        if ("update_version".equals(intent)) {
+            return updateVersionDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
+        if ("update_doc".equals(intent)) {
+            return updateDocDraft(root.get("draft"), root, workspaceId, userId, projects, ctx);
+        }
+        if ("update_case".equals(intent)) {
+            return updateCaseDraft(root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
+        }
         if ("create_test_plan".equals(intent)) {
             return createTestPlanDraft(root.get("draft"), workspaceId, userId, projects, contextProject);
         }
@@ -857,6 +880,15 @@ public class AiAssistantService {
         }
         if ("create_version".equals(intent)) {
             return "请说明版本名称、所属项目和目标发布日期；例如「在支付网关项目下建一个「2026-12-10 发布」版本，目标 12 月 10 日」。";
+        }
+        if ("update_version".equals(intent)) {
+            return "请说明要更新哪个项目的哪个版本，以及要改的名称、说明或日期；例如「把支付网关的 V2.1 推迟到 12 月 20 日」。";
+        }
+        if ("update_doc".equals(intent)) {
+            return "请说明要改哪篇文档，以及新标题、目标分类或父文档；例如「把『登录页设计』改名为『登录页方案』并移到设计文档下」。";
+        }
+        if ("update_case".equals(intent)) {
+            return "请说明要改哪条用例，以及要改的标题、前置条件、测试数据、优先级、类型、阶段、目录或步骤。";
         }
         if ("create_test_plan".equals(intent)) {
             return "请说明计划名称和所属项目，例如「在支付网关项目下新建回归测试计划，下周三开始」。";
@@ -1144,8 +1176,16 @@ public class AiAssistantService {
         d.setItemKind(optionalItemKind(firstText(node, "itemKind", root)));
         d.setPriority(optionalPriority(firstText(node, "priority", root)));
         d.setExpectDate(date(firstText(node, "expectDate", root)));
+        d.setProposedDate(date(firstText(node, "proposedDate", root)));
         d.setPlannedStart(date(firstText(node, "plannedStart", root)));
         d.setPlannedEnd(date(firstText(node, "plannedEnd", root)));
+        d.setCategoryId(Texts.trimToNull(firstText(node, "categoryId", root)));
+        d.setCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", root)));
+        d.setWsjfBusiness(wsjfScore(firstText(node, "wsjfBusiness", root), 0));
+        d.setWsjfUrgency(wsjfScore(firstText(node, "wsjfUrgency", root), 0));
+        d.setWsjfRisk(wsjfScore(firstText(node, "wsjfRisk", root), 0));
+        d.setWsjfEffort(wsjfScore(firstText(node, "wsjfEffort", root), 1));
+        d.setReviewerQuery(Texts.trimToNull(firstText(node, "reviewerUserId", root)));
         Demand target = resolveDemandTarget(workspaceId, userId, d.getDemandId(),
                 ctx == null ? null : ctx.getDemandId(), query);
         if (target != null) {
@@ -1155,9 +1195,228 @@ public class AiAssistantService {
             d.setDemandStatusName(demandStatusName(target.getStatus()));
             d.setReqId(target.getReqId());
             fillProjectName(d, projects, target.getReqId());
+            fillDemandUpdateOptions(d, workspaceId, userId, target);
         } else if (query != null) {
             for (Demand cand : searchDemands(workspaceId, userId, query)) {
                 d.getDemandCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    /** 需求编辑卡片的分类与评审人选项：按需求所在项目；分类名/评审人姓名能唯一匹配时直接预填 */
+    private void fillDemandUpdateOptions(AiAssistantDraft d, String workspaceId, String userId, Demand target) {
+        for (Category cat : metaCache.categories(workspaceId)) {
+            if (!java.util.Objects.equals(target.getReqId(), cat.getProjectId())) {
+                continue;
+            }
+            d.getCategoryOptions().add(new AiAssistantOption(cat.getId(), nz(cat.getName())));
+        }
+        if (d.getCategoryId() != null) {
+            d.setCategoryName(optionLabel(d.getCategoryOptions(), d.getCategoryId()));
+        } else if (d.getCategoryQuery() != null) {
+            String id = matchOption(d.getCategoryOptions(), d.getCategoryQuery());
+            if (id != null) {
+                d.setCategoryId(id);
+                d.setCategoryName(optionLabel(d.getCategoryOptions(), id));
+            }
+        }
+        assignMemberOptions(d.getReviewerOptions(), workspaceId);
+        if (d.getReviewerQuery() != null) {
+            String id = matchMember(d.getReviewerOptions(), d.getReviewerQuery());
+            if (id != null) {
+                d.setReviewerUserId(id);
+                d.setReviewerName(optionLabel(d.getReviewerOptions(), id));
+            } else {
+                d.setReviewerName(d.getReviewerQuery());
+            }
+        }
+    }
+
+    private void assignMemberOptions(List<AiAssistantOption> out, String workspaceId) {
+        appendMemberOptions(out, userMapper.selectWorkspaceAssignable(workspaceId));
+    }
+
+    private void appendMemberOptions(List<AiAssistantOption> out, List<AppUser> members) {
+        if (members == null) {
+            return;
+        }
+        for (AppUser member : members) {
+            String name = Texts.trimToNull(member.getDisplayName());
+            out.add(new AiAssistantOption(member.getId(), name == null ? member.getUsername()
+                    : name + "（" + member.getUsername() + "）"));
+        }
+    }
+
+    private AiAssistantDraft updateDocDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                            List<ProjectRef> projects, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("update_doc");
+        d.setDocId(Texts.trimToNull(firstText(node, "docId", root)));
+        d.setDocQuery(Texts.trimToNull(firstText(node, "docQuery", root)));
+        d.setTitle(cleanText(firstText(node, "title", root), 100));
+        d.setDocCategoryId(Texts.trimToNull(firstText(node, "categoryId", root)));
+        d.setDocCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", root)));
+        d.setDocParentId(Texts.trimToNull(firstText(node, "parentDocId", root)));
+        d.setDocParentQuery(Texts.trimToNull(firstText(node, "parentDocQuery", root)));
+        RequirementDoc target = resolveDocTarget(workspaceId, userId, d.getDocId(),
+                ctx == null ? null : ctx.getDocId(), d.getDocQuery());
+        if (target != null) {
+            d.setDocId(target.getId());
+            d.setDocTitle(target.getTitle());
+            d.setReqId(target.getReqId());
+            fillProjectName(d, projects, target.getReqId());
+            fillDocOptions(d, workspaceId, userId);
+        } else if (d.getDocQuery() != null) {
+            for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocQuery())) {
+                d.getDocCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+            }
+        }
+        return d;
+    }
+
+    /** 文档分类/父文档候选：限文档所属范围（项目级或空间级），且排除自身作为父文档 */
+    private void fillDocOptions(AiAssistantDraft d, String workspaceId, String userId) {
+        String scope = d.getReqId();
+        for (DocCategoryNode node : docService.categoryOptions(workspaceId, userId, scope)) {
+            d.getDocCategoryOptions().add(new AiAssistantOption(node.getId(), node.getName()));
+        }
+        if (d.getDocCategoryId() != null) {
+            d.setDocCategoryName(optionLabel(d.getDocCategoryOptions(), d.getDocCategoryId()));
+        } else if (d.getDocCategoryQuery() != null) {
+            String id = matchOption(d.getDocCategoryOptions(), d.getDocCategoryQuery());
+            if (id != null) {
+                d.setDocCategoryId(id);
+                d.setDocCategoryName(optionLabel(d.getDocCategoryOptions(), id));
+            }
+        }
+        for (ReqDocView doc : searchDocs(workspaceId, userId, d.getDocParentQuery())) {
+            if (java.util.Objects.equals(scope, doc.getReqId()) && !doc.getId().equals(d.getDocId())) {
+                d.getDocParentCandidates().add(new AiAssistantOption(doc.getId(), Texts.cut(nz(doc.getTitle()), 60)));
+            }
+        }
+        if (d.getDocParentId() != null) {
+            d.setDocParentTitle(optionLabel(d.getDocParentCandidates(), d.getDocParentId()));
+        } else if (d.getDocParentQuery() != null) {
+            String id = matchOption(d.getDocParentCandidates(), d.getDocParentQuery());
+            if (id != null) {
+                d.setDocParentId(id);
+                d.setDocParentTitle(optionLabel(d.getDocParentCandidates(), id));
+            }
+        }
+    }
+
+    private AiAssistantDraft updateCaseDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                             List<ProjectRef> projects, String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("update_case");
+        d.setCaseId(Texts.trimToNull(firstText(node, "caseId", root)));
+        d.setCaseQuery(Texts.trimToNull(firstText(node, "caseQuery", root)));
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setTitle(cleanText(firstText(node, "title", root), 100));
+        d.setPrecondition(cleanText(firstText(node, "precondition", root), 1000));
+        d.setTestData(cleanText(firstText(node, "testData", root), 1000));
+        d.setPriority(optionalPriority(firstText(node, "priority", root)));
+        d.setCaseType(normalizeCaseType(firstText(node, "caseType", root)));
+        d.setStage(normalizeCaseStage(firstText(node, "stage", root)));
+        d.setCaseModuleId(Texts.trimToNull(firstText(node, "moduleId", root)));
+        d.setCaseModuleQuery(Texts.trimToNull(firstText(node, "moduleQuery", root)));
+        d.setSteps(readSteps(node.get("steps"), root));
+        if (reqId != null) {
+            fillCaseOptions(d, workspaceId, userId);
+            TestCase target = resolveCaseTarget(workspaceId, userId, d.getCaseId(), reqId, d.getCaseQuery());
+            if (target != null) {
+                d.setCaseId(target.getId());
+                d.setCaseTitle(target.getTitle());
+                d.setReqId(target.getReqId());
+                fillProjectName(d, projects, target.getReqId());
+                fillCaseOptions(d, workspaceId, userId);
+            } else if (d.getCaseQuery() != null) {
+                for (TestCaseView cand : searchCases(workspaceId, userId, reqId, d.getCaseQuery())) {
+                    d.getCaseCandidates().add(new AiAssistantOption(cand.getId(),
+                            (cand.getCaseNo() == null ? "" : "TC-" + cand.getCaseNo() + " ") + Texts.cut(nz(cand.getTitle()), 60)));
+                }
+            }
+        }
+        return d;
+    }
+
+    private void fillCaseOptions(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getReqId() == null) {
+            return;
+        }
+        for (CaseModuleNode node : testCaseService.moduleTree(workspaceId, userId, d.getReqId())) {
+            d.getCaseModuleOptions().add(new AiAssistantOption(node.getId(), node.getName()));
+        }
+        if (d.getCaseModuleId() != null) {
+            d.setCaseModuleName(optionLabel(d.getCaseModuleOptions(), d.getCaseModuleId()));
+        } else if (d.getCaseModuleQuery() != null) {
+            String id = matchOption(d.getCaseModuleOptions(), d.getCaseModuleQuery());
+            if (id != null) {
+                d.setCaseModuleId(id);
+                d.setCaseModuleName(optionLabel(d.getCaseModuleOptions(), id));
+            }
+        }
+    }
+
+    private AiAssistantDraft updateVersionDraft(JsonNode node, JsonNode root, String workspaceId, String userId,
+                                                List<ProjectRef> projects, String contextProject, AiAssistantContext ctx) {
+        if (node == null || !node.isObject()) {
+            node = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("update_version");
+        d.setVersionId(Texts.trimToNull(firstText(node, "versionId", root)));
+        d.setVersionQuery(Texts.trimToNull(firstText(node, "versionQuery", root)));
+        String reqId = Texts.trimToNull(firstText(node, "reqId", root));
+        if (reqId == null && ctx != null) {
+            reqId = Texts.trimToNull(ctx.getProjectId());
+        }
+        if (reqId == null) {
+            reqId = projectGuess(projects, contextProject);
+        }
+        if (reqId != null && findById(projects, reqId) == null) {
+            reqId = null;
+        }
+        d.setReqId(reqId);
+        fillProjectName(d, projects, reqId);
+        d.setTitle(cleanText(firstText(node, "title", root), 40));
+        d.setDescription(cleanText(firstText(node, "description", root), 2000));
+        d.setStartDate(date(firstText(node, "startDate", root)));
+        d.setTargetDate(date(firstText(node, "targetDate", root)));
+        if (reqId != null) {
+            List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+            ProjectVersion target = resolveVersionTarget(workspaceId, reqId, userId, d.getVersionId(), d.getVersionQuery());
+            if (target != null) {
+                d.setVersionId(target.getId());
+                d.setVersionTitle(target.getName());
+            } else if (d.getVersionQuery() != null) {
+                for (ProjectVersion v : versions) {
+                    if (containsIgnoreCase(v.getName(), d.getVersionQuery())) {
+                        d.getVersionCandidates().add(new AiAssistantOption(v.getId(), nz(v.getName())));
+                    }
+                }
+            } else {
+                for (ProjectVersion v : versions) {
+                    d.getVersionCandidates().add(new AiAssistantOption(v.getId(), nz(v.getName())));
+                }
             }
         }
         return d;
@@ -1392,6 +1651,11 @@ public class AiAssistantService {
         d.setTaskId(Texts.trimToNull(firstText(node, "taskId", root)));
         d.setTaskTitle(Texts.trimToNull(firstText(node, "taskQuery", root)));
         d.setTaskQuery(Texts.trimToNull(firstText(node, "taskQuery", root)));
+        d.setTitle(cleanText(firstText(node, "title", root), 60));
+        d.setItemType(optionalItemType(firstText(node, "itemType", root)));
+        d.setSeverity(optionalSeverity(firstText(node, "severity", root)));
+        d.setTaskCategoryId(Texts.trimToNull(firstText(node, "categoryId", root)));
+        d.setTaskCategoryQuery(Texts.trimToNull(firstText(node, "categoryQuery", root)));
         assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
         d.setPriority(optionalPriority(firstText(node, "priority", root)));
         d.setStartDate(date(firstText(node, "startDate", root)));
@@ -1404,6 +1668,7 @@ public class AiAssistantService {
             d.setTaskTitle(target.getTitle());
             d.setReqId(target.getReqId());
             fillProjectName(d, projects, target.getReqId());
+            fillTaskCategoryOptions(d, workspaceId, target.getReqId());
         } else if (d.getTaskTitle() != null) {
             for (Task cand : searchTasks(workspaceId, userId, d.getTaskTitle())) {
                 d.getTaskCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getTitle()), 60)));
@@ -1439,6 +1704,30 @@ public class AiAssistantService {
             }
         }
         return d;
+    }
+
+    /** 工作项分类候选：限任务所属项目；分类名能唯一匹配时直接预填 */
+    private void fillTaskCategoryOptions(AiAssistantDraft d, String workspaceId, String reqId) {
+        if (reqId == null) {
+            return;
+        }
+        for (Category cat : metaCache.categories(workspaceId)) {
+            if (!java.util.Objects.equals(reqId, cat.getProjectId())) {
+                continue;
+            }
+            d.getTaskCategoryOptions().add(new AiAssistantOption(cat.getId(), nz(cat.getName())));
+        }
+        if (d.getTaskCategoryId() != null) {
+            d.setTaskCategoryName(optionLabel(d.getTaskCategoryOptions(), d.getTaskCategoryId()));
+        } else if (d.getTaskCategoryQuery() != null) {
+            String id = matchOption(d.getTaskCategoryOptions(), d.getTaskCategoryQuery());
+            if (id != null) {
+                d.setTaskCategoryId(id);
+                d.setTaskCategoryName(optionLabel(d.getTaskCategoryOptions(), id));
+            } else {
+                d.setTaskCategoryName(d.getTaskCategoryQuery());
+            }
+        }
     }
 
     private static String demandOptionLabel(Demand d) {
@@ -1699,6 +1988,15 @@ public class AiAssistantService {
         if ("update_demand".equals(action)) {
             return "更新需求：" + targetStepLabel(d.getDemandIdFromStep(), d.getDemandTitle(), "需求");
         }
+        if ("update_doc".equals(action)) {
+            return "更新文档：" + targetStepLabel(null, d.getDocTitle(), "文档");
+        }
+        if ("update_case".equals(action)) {
+            return "更新用例：" + targetStepLabel(null, d.getCaseTitle(), "用例");
+        }
+        if ("update_version".equals(action)) {
+            return "更新版本：" + targetStepLabel(null, d.getVersionTitle(), "版本");
+        }
         if ("add_subtask".equals(action)) {
             return "新增子任务：" + (d.getTitle() == null ? "待填写标题" : Texts.cut(d.getTitle(), 30));
         }
@@ -1802,10 +2100,14 @@ public class AiAssistantService {
     }
 
     private static final Set<String> TASK_UPDATE_FIELDS = new HashSet<String>(Arrays.asList(
-            "ownerUserId", "priority", "startDate", "dueDate", "description"));
+            "ownerUserId", "priority", "startDate", "dueDate", "description",
+            "severity", "categoryId", "linkDemandId"));
     private static final Set<String> DEMAND_UPDATE_FIELDS = new HashSet<String>(Arrays.asList(
             "title", "description", "acceptText", "source", "itemKind", "priority",
-            "expectDate", "plannedStart", "plannedEnd"));
+            "expectDate", "plannedStart", "plannedEnd", "categoryId", "proposedDate",
+            "reviewerUserId", "wsjfBusiness", "wsjfUrgency", "wsjfRisk", "wsjfEffort"));
+    private static final Set<String> VERSION_UPDATE_FIELDS = new HashSet<String>(Arrays.asList(
+            "description", "startDate", "targetDate"));
 
     private AiAssistantConfirmResponse dispatchStep(String userId, String workspaceId,
                                                     AiAssistantDraft draft, AiAssistantConfirmRequest req) {
@@ -1822,6 +2124,9 @@ public class AiAssistantService {
         toolRegistry.bind("move_task", this::confirmMoveTask);
         toolRegistry.bind("update_task", this::confirmUpdateTask);
         toolRegistry.bind("update_demand", this::confirmUpdateDemand);
+        toolRegistry.bind("update_doc", this::confirmUpdateDoc);
+        toolRegistry.bind("update_case", this::confirmUpdateCase);
+        toolRegistry.bind("update_version", this::confirmUpdateVersion);
         toolRegistry.bind("add_subtask", this::confirmAddSubtask);
         toolRegistry.bind("add_dependency", this::confirmAddDependency);
         toolRegistry.bind("add_comment", this::confirmAddComment);
@@ -1940,6 +2245,42 @@ public class AiAssistantService {
             }
             return VerifyOutcome.ok("已核对：需求处于「" + demandStatusName(demand.getStatus()) + "」");
         }
+        if ("doc".equals(result.getKind())) {
+            RequirementDoc doc = loadVisibleDoc(workspaceId, userId, result.getDocId());
+            if (doc == null) {
+                return VerifyOutcome.fail("已提交，但未回读到文档，请刷新文档页确认");
+            }
+            String expectedTitle = Texts.trimToNull(pick(req.getDocTitle(), draft.getTitle()));
+            if (expectedTitle != null && !Texts.cut(expectedTitle, 100).equals(doc.getTitle())) {
+                return VerifyOutcome.fail("已提交，但文档标题回读与预期不一致，请刷新确认");
+            }
+            return VerifyOutcome.ok("已核对：文档「" + Texts.cut(nz(doc.getTitle()), 40) + "」存在");
+        }
+        if ("case".equals(result.getKind())) {
+            TestCase c = testCaseService.get(workspaceId, result.getCaseId());
+            if (c == null) {
+                return VerifyOutcome.fail("已提交，但未回读到测试用例，请刷新用例页确认");
+            }
+            if (!caseFieldsMatch(c, req, draft)) {
+                return VerifyOutcome.fail("已提交，但部分字段回读与预期不一致，请打开用例确认");
+            }
+            return VerifyOutcome.ok("已核对：用例「" + Texts.cut(nz(c.getTitle()), 40) + "」存在");
+        }
+        if ("version".equals(result.getKind()) && "update_version".equals(action)) {
+            ProjectVersion version = versionService.detail(workspaceId, result.getVersionId(), userId);
+            if (version == null) {
+                return VerifyOutcome.fail("已提交，但未回读到版本，请刷新版本页确认");
+            }
+            String expectedName = Texts.trimToNull(pick(req.getTitle(), draft.getTitle()));
+            if (expectedName != null && !Texts.cut(expectedName, 40).equals(version.getName())) {
+                return VerifyOutcome.fail("已提交，但版本名称回读与预期不一致，请刷新版本页确认");
+            }
+            LocalDate expectedTarget = updateValue(req.getTargetDate(), draft.getTargetDate(), req, "targetDate");
+            if (expectedTarget != null && !expectedTarget.equals(version.getTargetDate())) {
+                return VerifyOutcome.fail("已提交，但目标发布日期回读与预期不一致，请刷新版本页确认");
+            }
+            return VerifyOutcome.ok("已核对：版本「" + Texts.cut(nz(version.getName()), 40) + "」存在");
+        }
         return VerifyOutcome.ok(null);
     }
 
@@ -1948,6 +2289,27 @@ public class AiAssistantService {
     }
 
     private boolean taskFieldsMatch(Task task, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String title = updateText(req.getTitle(), draft.getTitle(), req, "title");
+        if (title != null && !Texts.cut(title, 60).equals(task.getTitle())) {
+            return false;
+        }
+        String itemType = Texts.trimToNull(req.getItemType()) != null
+                ? optionalItemType(req.getItemType()) : draft.getItemType();
+        if (itemType != null && !itemType.equals(nz(task.getItemType()))) {
+            return false;
+        }
+        String severity = Texts.trimToNull(req.getSeverity()) != null
+                ? optionalSeverity(req.getSeverity()) : draft.getSeverity();
+        if (severity != null && !severity.equals(nz(task.getSeverity()))) {
+            return false;
+        }
+        String categoryId = updateValue(req.getCategoryId(), draft.getTaskCategoryId(), req, "categoryId");
+        if (categoryId != null && !categoryId.equals(nz(task.getCategoryId()))) {
+            return false;
+        }
+        if (isCleared(req, "categoryId") && Texts.trimToNull(task.getCategoryId()) != null) {
+            return false;
+        }
         String priority = updateValue(req.getPriority(), draft.getPriority(), req, "priority");
         if (priority != null && !nz(normalizePriority(priority)).equals(task.getPriority())) {
             return false;
@@ -2001,7 +2363,70 @@ public class AiAssistantService {
         if (pe != null && !pe.equals(demand.getPlannedEnd())) {
             return false;
         }
-        return !isCleared(req, "plannedEnd") || demand.getPlannedEnd() == null;
+        if (isCleared(req, "plannedEnd") && demand.getPlannedEnd() != null) {
+            return false;
+        }
+        String categoryId = updateValue(req.getCategoryId(), draft.getCategoryId(), req, "categoryId");
+        if (categoryId != null && !categoryId.equals(demand.getCategoryId())) {
+            return false;
+        }
+        if (isCleared(req, "categoryId") && Texts.trimToNull(demand.getCategoryId()) != null) {
+            return false;
+        }
+        LocalDate proposed = updateValue(req.getProposedDate(), draft.getProposedDate(), req, "proposedDate");
+        if (proposed != null && !proposed.equals(demand.getProposedDate())) {
+            return false;
+        }
+        if (isCleared(req, "proposedDate") && demand.getProposedDate() != null) {
+            return false;
+        }
+        Integer wsjfB = req.getWsjfBusiness() != null ? req.getWsjfBusiness() : draft.getWsjfBusiness();
+        Integer wsjfU = req.getWsjfUrgency() != null ? req.getWsjfUrgency() : draft.getWsjfUrgency();
+        Integer wsjfR = req.getWsjfRisk() != null ? req.getWsjfRisk() : draft.getWsjfRisk();
+        Integer wsjfE = req.getWsjfEffort() != null ? req.getWsjfEffort() : draft.getWsjfEffort();
+        if (wsjfB != null && !wsjfB.equals(demand.getWsjfBusiness())) {
+            return false;
+        }
+        if (wsjfU != null && !wsjfU.equals(demand.getWsjfUrgency())) {
+            return false;
+        }
+        if (wsjfR != null && !wsjfR.equals(demand.getWsjfRisk())) {
+            return false;
+        }
+        if (wsjfE != null && !wsjfE.equals(demand.getWsjfEffort())) {
+            return false;
+        }
+        String reviewerId = pick(req.getReviewerUserId(), draft.getReviewerUserId());
+        if (reviewerId != null && !reviewerId.equals(demand.getReviewerUserId())) {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean caseFieldsMatch(TestCase c, AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String title = Texts.trimToNull(pick(req.getCaseTitle(), draft.getTitle()));
+        if (title != null && !Texts.cut(title, 100).equals(c.getTitle())) {
+            return false;
+        }
+        String priority = updateText(req.getPriority(), draft.getPriority(), req, "priority");
+        if (priority != null && !normalizePriority(priority).equals(c.getPriority())) {
+            return false;
+        }
+        String caseType = Texts.trimToNull(req.getCaseType()) != null
+                ? normalizeCaseType(req.getCaseType()) : draft.getCaseType();
+        if (caseType != null && !caseType.equals(c.getCaseType())) {
+            return false;
+        }
+        String stage = Texts.trimToNull(req.getStage()) != null
+                ? normalizeCaseStage(req.getStage()) : draft.getStage();
+        if (stage != null && !stage.equals(c.getStage())) {
+            return false;
+        }
+        String moduleId = pick(req.getModuleId(), draft.getCaseModuleId());
+        if (moduleId != null && !moduleId.equals(c.getModuleId())) {
+            return false;
+        }
+        return true;
     }
 
     // ==================== 执行前预检 ====================
@@ -2051,6 +2476,15 @@ public class AiAssistantService {
                     break;
                 case "update_demand":
                     previewUpdateDemand(out, userId, workspaceId, req, draft);
+                    break;
+                case "update_doc":
+                    previewUpdateDoc(out, userId, workspaceId, req, draft);
+                    break;
+                case "update_case":
+                    previewUpdateCase(out, userId, workspaceId, req, draft);
+                    break;
+                case "update_version":
+                    previewUpdateVersion(out, userId, workspaceId, req, draft);
                     break;
                 case "add_subtask":
                     previewSimple(out, "将在工作项下新增子任务", "subtask");
@@ -2208,6 +2642,22 @@ public class AiAssistantService {
         }
         projectAccess.assertWriteForUpdate(workspaceId, userId, task.getReqId());
         out.setTitle(task.getTitle());
+        addUpdateChange(out, "title", "标题", task.getTitle(),
+                pick(req.getTitle(), draft.getTitle()), false);
+        String itemType = Texts.trimToNull(req.getItemType()) != null
+                ? optionalItemType(req.getItemType()) : draft.getItemType();
+        addUpdateChange(out, "itemType", "类型", task.getItemType(), itemType, false);
+        String severity = Texts.trimToNull(req.getSeverity()) != null
+                ? optionalSeverity(req.getSeverity()) : draft.getSeverity();
+        addUpdateChange(out, "severity", "严重度", task.getSeverity(), severity, false);
+        String categoryId = updateValue(req.getCategoryId(), draft.getTaskCategoryId(), req, "categoryId");
+        if (categoryId != null || isCleared(req, "categoryId")) {
+            String catName = categoryId == null ? "未指定"
+                    : (draft.getTaskCategoryName() != null ? draft.getTaskCategoryName()
+                    : optionLabel(draft.getTaskCategoryOptions(), categoryId));
+            addChange(out, "categoryId", "分类",
+                    categoryName(workspaceId, task.getCategoryId()), catName);
+        }
         boolean clearOwner = isCleared(req, "ownerUserId");
         addUpdateChange(out, "ownerUserId", "负责人", task.getOwnerUserId(),
                 clearOwner ? null : pick(req.getOwnerUserId(), draft.getOwnerUserId()), clearOwner);
@@ -2249,23 +2699,232 @@ public class AiAssistantService {
             throw AppException.badRequest("请先选择要更新的需求");
         }
         Demand demand = demandService.getVisible(workspaceId, userId, demandId);
+        String status = demand.getStatus();
+        boolean fullEdit = "review".equals(status);
+        boolean done = "done".equals(status);
+        if (!fullEdit && !"pass".equals(status) && !"plan".equals(status) && !done) {
+            throw AppException.badRequest("已关闭的需求不能直接修改，请先恢复");
+        }
         out.setTitle(demand.getTitle());
-        addUpdateChange(out, "title", "标题", demand.getTitle(), pick(req.getTitle(), draft.getTitle()), false);
+        String title = updateText(req.getTitle(), draft.getTitle(), req, "title");
+        if (title != null && !fullEdit && !done) {
+            throw AppException.badRequest("当前状态不能修改标题，请先回到待评审");
+        }
+        addUpdateChange(out, "title", "标题", demand.getTitle(), title, false);
+        boolean quickPriority = !fullEdit;
         addUpdateChange(out, "priority", "优先级", demand.getPriority(),
                 normalizePriority(pick(req.getPriority(), draft.getPriority())), false);
         boolean clearExpect = isCleared(req, "expectDate");
+        if (!fullEdit && done && (clearExpect || req.getExpectDate() != null || draft.getExpectDate() != null)) {
+            throw AppException.badRequest("已完成需求不能直接修改期望交付");
+        }
         addUpdateChange(out, "expectDate", "期望日期", dateText(demand.getExpectDate()),
                 dateText(clearExpect ? null : (req.getExpectDate() != null ? req.getExpectDate() : draft.getExpectDate())),
                 clearExpect);
         boolean clearPs = isCleared(req, "plannedStart");
+        boolean clearPe = isCleared(req, "plannedEnd");
+        if (!fullEdit && (clearPs || clearPe || req.getPlannedStart() != null || draft.getPlannedStart() != null
+                || req.getPlannedEnd() != null || draft.getPlannedEnd() != null)) {
+            throw AppException.badRequest("只有待评审的需求可以调整计划开始/结束日期");
+        }
         addUpdateChange(out, "plannedStart", "计划开始", dateText(demand.getPlannedStart()),
                 dateText(clearPs ? null : (req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart())),
                 clearPs);
-        boolean clearPe = isCleared(req, "plannedEnd");
         addUpdateChange(out, "plannedEnd", "计划结束", dateText(demand.getPlannedEnd()),
                 dateText(clearPe ? null : (req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd())),
                 clearPe);
+        String categoryId = updateValue(req.getCategoryId(), draft.getCategoryId(), req, "categoryId");
+        if (categoryId != null || isCleared(req, "categoryId")) {
+            String catName = categoryId == null ? "未指定"
+                    : (draft.getCategoryName() != null ? draft.getCategoryName()
+                    : optionLabel(draft.getCategoryOptions(), categoryId));
+            addChange(out, "categoryId", "分类", categoryName(workspaceId, demand.getCategoryId()), catName);
+        }
+        LocalDate proposed = updateValue(req.getProposedDate(), draft.getProposedDate(), req, "proposedDate");
+        if (proposed != null || isCleared(req, "proposedDate")) {
+            addUpdateChange(out, "proposedDate", "提出日期", dateText(demand.getProposedDate()),
+                    dateText(proposed), isCleared(req, "proposedDate"));
+        }
+        Integer wsjfB = req.getWsjfBusiness() != null ? req.getWsjfBusiness() : draft.getWsjfBusiness();
+        Integer wsjfU = req.getWsjfUrgency() != null ? req.getWsjfUrgency() : draft.getWsjfUrgency();
+        Integer wsjfR = req.getWsjfRisk() != null ? req.getWsjfRisk() : draft.getWsjfRisk();
+        Integer wsjfE = req.getWsjfEffort() != null ? req.getWsjfEffort() : draft.getWsjfEffort();
+        if (wsjfB != null || wsjfU != null || wsjfR != null || wsjfE != null) {
+            out.getChanges().add(change("wsjf", "WSJF",
+                    demand.getWsjfScore() == null ? "未评分" : String.valueOf(demand.getWsjfScore()),
+                    "价值 " + nz(String.valueOf(wsjfB == null ? demand.getWsjfBusiness() : wsjfB))
+                            + " / 紧迫 " + nz(String.valueOf(wsjfU == null ? demand.getWsjfUrgency() : wsjfU))
+                            + " / 风险 " + nz(String.valueOf(wsjfR == null ? demand.getWsjfRisk() : wsjfR))
+                            + " / 工作量 " + nz(String.valueOf(wsjfE == null ? demand.getWsjfEffort() : wsjfE))));
+        }
+        String reviewerId = pick(req.getReviewerUserId(), draft.getReviewerUserId());
+        if (reviewerId != null || isCleared(req, "reviewerUserId")) {
+            String reviewerName = reviewerId == null ? "未指派"
+                    : (optionLabel(draft.getReviewerOptions(), reviewerId) != null
+                    ? optionLabel(draft.getReviewerOptions(), reviewerId) : draft.getReviewerName());
+            addChange(out, "reviewerUserId", "评审人",
+                    reviewerNameOf(workspaceId, demand.getReviewerUserId()), reviewerName);
+        }
         out.setTargetHref("#/demands?demand=" + encode(demandId));
+    }
+
+    private void previewUpdateDoc(AiAssistantPreview out, String userId, String workspaceId,
+                                  AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) {
+            throw AppException.badRequest("请先选择要更新的文档");
+        }
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) {
+            throw AppException.notFound("文档不存在或你没有访问权限");
+        }
+        out.setTitle(doc.getTitle());
+        out.getChanges().add(change("doc", "文档", null, doc.getTitle()));
+        String newTitle = Texts.trimToNull(pick(req.getDocTitle(), draft.getTitle()));
+        if (newTitle != null) {
+            out.getChanges().add(change("title", "标题", doc.getTitle(), newTitle));
+        }
+        String categoryId = req.getDocCategoryId() != null ? req.getDocCategoryId() : draft.getDocCategoryId();
+        if (categoryId != null || req.getDocCategoryId() != null || draft.getDocCategoryQuery() != null) {
+            String catName = categoryId == null ? "未分类"
+                    : (draft.getDocCategoryName() != null ? draft.getDocCategoryName()
+                    : optionLabel(draft.getDocCategoryOptions(), categoryId));
+            out.getChanges().add(change("categoryId", "分类",
+                    categoryName(workspaceId, doc.getCategoryId()), catName));
+        }
+        String parentId = req.getDocParentId() != null ? req.getDocParentId() : draft.getDocParentId();
+        if (parentId != null || req.getDocParentId() != null || draft.getDocParentQuery() != null) {
+            String parentName = Texts.trimToNull(parentId) == null ? "根级"
+                    : (draft.getDocParentTitle() != null ? draft.getDocParentTitle()
+                    : optionLabel(draft.getDocParentCandidates(), parentId));
+            RequirementDoc currentParent = loadVisibleDoc(workspaceId, userId, doc.getParentId());
+            out.getChanges().add(change("parentId", "父文档",
+                    currentParent == null ? "根级" : currentParent.getTitle(), parentName));
+        }
+        out.setTargetHref("#/requirements?doc=" + encode(docId) + "&view=read");
+    }
+
+    private void previewUpdateCase(AiAssistantPreview out, String userId, String workspaceId,
+                                   AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String caseId = pick(req.getCaseId(), draft.getCaseId());
+        if (caseId == null) {
+            throw AppException.badRequest("请先选择要更新的测试用例");
+        }
+        TestCase c = testCaseService.get(workspaceId, caseId);
+        if (c == null) {
+            throw AppException.notFound("测试用例不存在");
+        }
+        projectAccess.assertCapability(workspaceId, userId, c.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
+        out.setTitle(c.getTitle());
+        out.getChanges().add(change("case", "用例", null, c.getTitle()));
+        String title = Texts.trimToNull(pick(req.getCaseTitle(), draft.getTitle()));
+        if (title != null) {
+            out.getChanges().add(change("title", "标题", c.getTitle(), title));
+        }
+        String priority = updateText(req.getPriority(), draft.getPriority(), req, "priority");
+        if (priority != null) {
+            out.getChanges().add(change("priority", "优先级", c.getPriority(), normalizePriority(priority)));
+        }
+        String caseType = req.getCaseType() != null ? normalizeCaseType(req.getCaseType()) : draft.getCaseType();
+        if (caseType != null) {
+            out.getChanges().add(change("caseType", "用例类型", c.getCaseType(), caseType));
+        }
+        String stage = req.getStage() != null ? normalizeCaseStage(req.getStage()) : draft.getStage();
+        if (stage != null) {
+            out.getChanges().add(change("stage", "适用阶段", c.getStage(), stage));
+        }
+        String moduleId = pick(req.getModuleId(), draft.getCaseModuleId());
+        if (moduleId != null) {
+            out.getChanges().add(change("moduleId", "目录", c.getModule(),
+                    draft.getCaseModuleName() != null ? draft.getCaseModuleName()
+                            : optionLabel(draft.getCaseModuleOptions(), moduleId)));
+        }
+        boolean pre = req.getPrecondition() != null || draft.getPrecondition() != null;
+        if (pre) {
+            out.getChanges().add(change("precondition", "前置条件", previewText(c.getPrecondition()),
+                    previewText(req.getPrecondition() != null ? req.getPrecondition() : draft.getPrecondition())));
+        }
+        boolean data = req.getTestData() != null || draft.getTestData() != null;
+        if (data) {
+            out.getChanges().add(change("testData", "测试数据", previewText(c.getTestData()),
+                    previewText(req.getTestData() != null ? req.getTestData() : draft.getTestData())));
+        }
+        List<Map<String, String>> steps = req.getSteps() != null ? req.getSteps() : draft.getSteps();
+        if (steps != null) {
+            out.getChanges().add(change("steps", "执行步骤", null, steps.size() + " 条"));
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewUpdateVersion(AiAssistantPreview out, String userId, String workspaceId,
+                                      AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) {
+            throw AppException.badRequest("请先选择要更新的版本");
+        }
+        ProjectVersion version = versionService.detail(workspaceId, versionId, userId);
+        if (version == null) {
+            throw AppException.notFound("版本不存在或你没有访问权限");
+        }
+        if ("released".equals(version.getStatus())) {
+            throw AppException.badRequest("已发布的版本不能编辑");
+        }
+        if (Boolean.TRUE.equals(version.getContentLocked())) {
+            throw AppException.badRequest("版本已有成功正式发布记录，版本内容只读");
+        }
+        out.setTitle(version.getName());
+        out.getChanges().add(change("version", "版本", null, version.getName()));
+        String name = Texts.trimToNull(pick(req.getTitle(), draft.getTitle()));
+        if (name != null) {
+            out.getChanges().add(change("title", "版本名称", version.getName(), Texts.cut(name, 40)));
+        }
+        String description = updateText(req.getDescription(), draft.getDescription(), req, "description");
+        if (description != null || (req.getDescription() != null && description == null)
+                || isCleared(req, "description")) {
+            out.getChanges().add(change("description", "版本说明",
+                    previewText(version.getDescription()), previewText(description)));
+        }
+        LocalDate start = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
+        if (start != null || isCleared(req, "startDate")) {
+            addUpdateChange(out, "startDate", "开始日期", dateText(version.getStartDate()),
+                    dateText(start), isCleared(req, "startDate"));
+        }
+        LocalDate target = updateValue(req.getTargetDate(), draft.getTargetDate(), req, "targetDate");
+        if (target != null || isCleared(req, "targetDate")) {
+            addUpdateChange(out, "targetDate", "目标日期", dateText(version.getTargetDate()),
+                    dateText(target), isCleared(req, "targetDate"));
+        }
+        out.setTitle(version.getName());
+        out.setTargetHref("#/version?id=" + encode(versionId) + "&reqId=" + encode(version.getReqId()));
+    }
+
+    private String categoryName(String workspaceId, String id) {
+        String key = Texts.trimToNull(id);
+        if (key == null) {
+            return "未指定";
+        }
+        for (Category cat : metaCache.categories(workspaceId)) {
+            if (key.equals(cat.getId())) {
+                return nz(cat.getName());
+            }
+        }
+        return key;
+    }
+
+    private String reviewerNameOf(String workspaceId, String userId) {
+        String key = Texts.trimToNull(userId);
+        if (key == null) {
+            return "未指派";
+        }
+        List<AppUser> members = userMapper.selectWorkspaceAssignable(workspaceId);
+        if (members != null) {
+            for (AppUser member : members) {
+                if (key.equals(member.getId())) {
+                    return memberName(member);
+                }
+            }
+        }
+        return key;
     }
 
     private static void previewSimple(AiAssistantPreview out, String message, String kind) {
@@ -2345,8 +3004,14 @@ public class AiAssistantService {
         if ("create_demand".equals(action) || "demand_action".equals(action) || "update_demand".equals(action)) {
             return "demand";
         }
-        if ("create_version".equals(action)) {
+        if ("create_version".equals(action) || "update_version".equals(action)) {
             return "version";
+        }
+        if ("update_doc".equals(action)) {
+            return "doc";
+        }
+        if ("update_case".equals(action)) {
+            return "case";
         }
         if ("create_task".equals(action) || "move_task".equals(action) || "update_task".equals(action)) {
             return "task";
@@ -2435,7 +3100,8 @@ public class AiAssistantService {
     private static void validateClearFields(String action, List<String> fields) {
         if (fields == null || fields.isEmpty()) return;
         Set<String> allowed = "update_task".equals(action) ? TASK_UPDATE_FIELDS
-                : "update_demand".equals(action) ? DEMAND_UPDATE_FIELDS : null;
+                : "update_demand".equals(action) ? DEMAND_UPDATE_FIELDS
+                : "update_version".equals(action) ? VERSION_UPDATE_FIELDS : null;
         if (allowed == null) throw AppException.badRequest("当前动作不支持清空更新字段");
         for (String field : fields) {
             if (!allowed.contains(field)) throw AppException.badRequest("清空字段不合法：" + field);
@@ -3343,13 +4009,38 @@ public class AiAssistantService {
         }
         projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
         AppUser owner = isCleared(req, "ownerUserId") ? null : requireOwner(workspaceId, req, draft);
+        String title = updateText(req.getTitle(), draft.getTitle(), req, "title");
+        String itemType = Texts.trimToNull(req.getItemType()) != null
+                ? optionalItemType(req.getItemType()) : draft.getItemType();
+        if (Texts.trimToNull(req.getItemType()) != null && itemType == null) {
+            throw AppException.badRequest("工作项类型不合法");
+        }
+        String severity = Texts.trimToNull(req.getSeverity()) != null
+                ? optionalSeverity(req.getSeverity()) : draft.getSeverity();
+        if (Texts.trimToNull(req.getSeverity()) != null && severity == null) {
+            throw AppException.badRequest("缺陷严重度不合法");
+        }
+        String categoryId = updateValue(req.getCategoryId(), draft.getTaskCategoryId(), req, "categoryId");
+        if (categoryId == null && !isCleared(req, "categoryId") && draft.getTaskCategoryQuery() != null) {
+            throw AppException.badRequest("没有唯一匹配到分类，请在卡片上重新选择");
+        }
+        String finalType = itemType != null ? itemType : old.getItemType();
+        if (severity != null && !"bug".equals(finalType)) {
+            throw AppException.badRequest("只有缺陷可以设置严重度");
+        }
+        if ("bug".equals(finalType) && !"bug".equals(old.getItemType()) && severity == null
+                && !SEVERITIES.contains(old.getSeverity())) {
+            throw AppException.badRequest("改为缺陷需要先选择严重度");
+        }
         String priority = updateValue(req.getPriority(), draft.getPriority(), req, "priority");
         if (priority != null && priority.trim().isEmpty()) priority = null;
         LocalDate startDate = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
         LocalDate dueDate = updateValue(req.getDueDate(), draft.getDueDate(), req, "dueDate");
         String description = updateText(req.getDescription(), draft.getDescription(), req, "description");
         Demand linkDemand = requireLinkDemand(workspaceId, userId, old, req, draft);
-        boolean hasUpdate = owner != null || priority != null || startDate != null || dueDate != null || description != null
+        boolean hasUpdate = owner != null || title != null || itemType != null || severity != null
+                || categoryId != null || isCleared(req, "categoryId")
+                || priority != null || startDate != null || dueDate != null || description != null
                 || linkDemand != null || isCleared(req, "startDate") || isCleared(req, "dueDate")
                 || isCleared(req, "description");
         if (!hasUpdate) {
@@ -3358,6 +4049,13 @@ public class AiAssistantService {
         TaskSaveRequest save = new TaskSaveRequest();
         BeanUtils.copyProperties(old, save);
         save.setOldUpdatedAt(old.getUpdatedAt());
+        if (title != null) save.setTitle(Texts.cut(title, 60));
+        if (itemType != null) save.setItemType(itemType);
+        if (severity != null) save.setSeverity(severity);
+        /* 空串 = 明确清空分类（与 TaskCommandService 的「未指定」语义一致），null = 不改 */
+        if (categoryId != null || isCleared(req, "categoryId")) {
+            save.setCategoryId(categoryId == null ? "" : categoryId);
+        }
         if (owner != null) {
             save.setOwnerUserId(owner.getId());
             save.setOwner(owner.getDisplayName());
@@ -3796,11 +4494,21 @@ public class AiAssistantService {
         }
     }
 
+    /**
+     * 更新需求：待评审走整单保存；已通过 / 已排期 / 已完成只放行各状态真实支持的内容字段，
+     * 其余字段显式拒绝（不假成功）；优先级 / 期望交付 / 评审人在非待评审态走行内快捷入口。
+     */
     private AiAssistantConfirmResponse confirmUpdateDemand(String userId, String workspaceId,
                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
         String demandId = pick(req.getDemandId(), draft.getDemandId());
         if (demandId == null) throw AppException.badRequest("请先选择要更新的需求");
         Demand old = demandService.getVisible(workspaceId, userId, demandId);
+        String status = old.getStatus();
+        boolean fullEdit = "review".equals(status);
+        boolean done = "done".equals(status);
+        if (!fullEdit && !"pass".equals(status) && !"plan".equals(status) && !done) {
+            throw AppException.badRequest("已关闭的需求不能直接修改，请先恢复");
+        }
         DemandSaveRequest save = new DemandSaveRequest();
         BeanUtils.copyProperties(old, save);
         save.setRevision(old.getRevision());
@@ -3813,11 +4521,60 @@ public class AiAssistantService {
         LocalDate expectDate = updateValue(req.getExpectDate(), draft.getExpectDate(), req, "expectDate");
         LocalDate plannedStart = updateValue(req.getPlannedStart(), draft.getPlannedStart(), req, "plannedStart");
         LocalDate plannedEnd = updateValue(req.getPlannedEnd(), draft.getPlannedEnd(), req, "plannedEnd");
-        boolean hasUpdate = title != null || description != null || acceptText != null || source != null
-                || itemKind != null || priority != null || expectDate != null || plannedStart != null || plannedEnd != null
+        LocalDate proposedDate = updateValue(req.getProposedDate(), draft.getProposedDate(), req, "proposedDate");
+        String categoryId = updateValue(req.getCategoryId(), draft.getCategoryId(), req, "categoryId");
+        if (categoryId == null && !isCleared(req, "categoryId") && draft.getCategoryQuery() != null) {
+            throw AppException.badRequest("没有唯一匹配到分类，请在卡片上重新选择");
+        }
+        String reviewerId = pick(req.getReviewerUserId(), draft.getReviewerUserId());
+        boolean reviewerRequested = Texts.trimToNull(req.getReviewerUserId()) != null
+                || Texts.trimToNull(draft.getReviewerUserId()) != null
+                || Texts.trimToNull(draft.getReviewerQuery()) != null
+                || isCleared(req, "reviewerUserId");
+        if (reviewerId == null && !isCleared(req, "reviewerUserId") && reviewerRequested) {
+            throw AppException.badRequest("没有唯一匹配到评审人，请在卡片上重新选择");
+        }
+        Integer wsjfB = req.getWsjfBusiness() != null ? req.getWsjfBusiness() : draft.getWsjfBusiness();
+        Integer wsjfU = req.getWsjfUrgency() != null ? req.getWsjfUrgency() : draft.getWsjfUrgency();
+        Integer wsjfR = req.getWsjfRisk() != null ? req.getWsjfRisk() : draft.getWsjfRisk();
+        Integer wsjfE = req.getWsjfEffort() != null ? req.getWsjfEffort() : draft.getWsjfEffort();
+        boolean wsjfRequested = wsjfB != null || wsjfU != null || wsjfR != null || wsjfE != null
+                || isCleared(req, "wsjfBusiness") || isCleared(req, "wsjfUrgency")
+                || isCleared(req, "wsjfRisk") || isCleared(req, "wsjfEffort");
+        if (wsjfRequested) {
+            wsjfB = isCleared(req, "wsjfBusiness") ? null : (wsjfB != null ? wsjfB : old.getWsjfBusiness());
+            wsjfU = isCleared(req, "wsjfUrgency") ? null : (wsjfU != null ? wsjfU : old.getWsjfUrgency());
+            wsjfR = isCleared(req, "wsjfRisk") ? null : (wsjfR != null ? wsjfR : old.getWsjfRisk());
+            wsjfE = isCleared(req, "wsjfEffort") ? null : (wsjfE != null ? wsjfE : old.getWsjfEffort());
+        }
+        if (!fullEdit) {
+            /* 各状态真实支持的字段：不支持的显式拒绝，避免 update 静默忽略造成「显示成功但没改」 */
+            if (title != null && !done) {
+                throw AppException.badRequest("当前状态不能修改标题，请先回到待评审");
+            }
+            if (itemKind != null) {
+                throw AppException.badRequest("只有待评审的需求可以修改需求类型");
+            }
+            if (plannedStart != null || plannedEnd != null
+                    || isCleared(req, "plannedStart") || isCleared(req, "plannedEnd")) {
+                throw AppException.badRequest("只有待评审的需求可以调整计划开始/结束日期");
+            }
+            if (done && (expectDate != null || isCleared(req, "expectDate"))) {
+                throw AppException.badRequest("已完成需求不能直接修改期望交付");
+            }
+        }
+        boolean saveHas = title != null || description != null || acceptText != null || source != null
+                || itemKind != null || (fullEdit && priority != null) || (fullEdit && expectDate != null)
+                || plannedStart != null || plannedEnd != null || proposedDate != null
+                || categoryId != null || isCleared(req, "categoryId") || wsjfRequested
+                || (fullEdit && reviewerId != null) || (fullEdit && reviewerRequested)
                 || isCleared(req, "description") || isCleared(req, "acceptText") || isCleared(req, "source")
-                || isCleared(req, "expectDate") || isCleared(req, "plannedStart") || isCleared(req, "plannedEnd");
-        if (!hasUpdate) {
+                || (fullEdit && isCleared(req, "expectDate")) || isCleared(req, "plannedStart")
+                || isCleared(req, "plannedEnd") || isCleared(req, "proposedDate");
+        boolean quickPriority = !fullEdit && priority != null;
+        boolean quickExpect = !fullEdit && !done && (expectDate != null || isCleared(req, "expectDate"));
+        boolean quickReviewer = !fullEdit && reviewerRequested;
+        if (!saveHas && !quickPriority && !quickExpect && !quickReviewer) {
             throw AppException.badRequest("没有要更新的字段");
         }
         if (title != null) save.setTitle(Texts.cut(title, 80));
@@ -3825,11 +4582,38 @@ public class AiAssistantService {
         if (acceptText != null || isCleared(req, "acceptText")) save.setAcceptText(Texts.cut(acceptText, 2000));
         if (source != null || isCleared(req, "source")) save.setSource(Texts.cut(source, 40));
         if (itemKind != null) save.setItemKind(normalizeItemKind(itemKind));
-        if (priority != null) save.setPriority(normalizePriority(priority));
-        if (expectDate != null || isCleared(req, "expectDate")) save.setExpectDate(expectDate);
+        if (fullEdit && priority != null) save.setPriority(normalizePriority(priority));
+        if (fullEdit && (expectDate != null || isCleared(req, "expectDate"))) save.setExpectDate(expectDate);
         if (plannedStart != null || isCleared(req, "plannedStart")) save.setPlannedStart(plannedStart);
         if (plannedEnd != null || isCleared(req, "plannedEnd")) save.setPlannedEnd(plannedEnd);
-        Demand updated = demandService.update(userId, workspaceId, demandId, save);
+        if (proposedDate != null || isCleared(req, "proposedDate")) save.setProposedDate(proposedDate);
+        if (categoryId != null || isCleared(req, "categoryId")) save.setCategoryId(categoryId);
+        if (wsjfRequested) {
+            save.setWsjfBusiness(wsjfB);
+            save.setWsjfUrgency(wsjfU);
+            save.setWsjfRisk(wsjfR);
+            save.setWsjfEffort(wsjfE);
+        }
+        if (fullEdit && reviewerRequested) save.setReviewerUserId(reviewerId);
+        Demand updated = old;
+        if (saveHas) {
+            updated = demandService.update(userId, workspaceId, demandId, save);
+        }
+        if (quickPriority) {
+            DemandActionRequest action = demandAction(updated);
+            action.setPriority(normalizePriority(priority));
+            updated = demandService.quickPriority(userId, workspaceId, demandId, action);
+        }
+        if (quickExpect) {
+            DemandActionRequest action = demandAction(updated);
+            action.setExpectDate(expectDate);
+            updated = demandService.quickExpectDate(userId, workspaceId, demandId, action);
+        }
+        if (quickReviewer) {
+            DemandActionRequest action = demandAction(updated);
+            action.setReviewerUserId(reviewerId);
+            updated = demandService.quickReviewer(userId, workspaceId, demandId, action);
+        }
         AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
         out.setKind("demand");
         out.setDemandId(updated.getId());
@@ -3838,6 +4622,190 @@ public class AiAssistantService {
         out.setHref("#/demands");
         out.setStatusName(demandStatusName(updated.getStatus()));
         out.setMessage("需求「" + Texts.cut(nz(updated.getTitle()), 60) + "」已更新。");
+        return out;
+    }
+
+    private static DemandActionRequest demandAction(Demand d) {
+        DemandActionRequest action = new DemandActionRequest();
+        action.setRevision(d == null ? null : d.getRevision());
+        return action;
+    }
+
+    /** 更新文档：改名走 rename；分类 / 父文档走单条 reorder，未改的一端沿用现值，避免被重置到根级 */
+    private AiAssistantConfirmResponse confirmUpdateDoc(String userId, String workspaceId,
+                                                        AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String docId = pick(req.getDocId(), draft.getDocId());
+        if (docId == null) throw AppException.badRequest("请先选择要更新的文档");
+        RequirementDoc doc = loadVisibleDoc(workspaceId, userId, docId);
+        if (doc == null) throw AppException.notFound("文档不存在或你没有访问权限");
+        String newTitle = Texts.trimToNull(pick(req.getDocTitle(), draft.getTitle()));
+        boolean titleProvided = Texts.trimToNull(req.getDocTitle()) != null
+                || Texts.trimToNull(draft.getTitle()) != null;
+        if (titleProvided && newTitle == null) {
+            throw AppException.badRequest("文档标题不能为空");
+        }
+        String categoryId = req.getDocCategoryId() != null ? req.getDocCategoryId() : draft.getDocCategoryId();
+        boolean categoryProvided = req.getDocCategoryId() != null || draft.getDocCategoryId() != null
+                || draft.getDocCategoryQuery() != null;
+        if (categoryId == null && categoryProvided) {
+            throw AppException.badRequest("没有唯一匹配到文档分类，请在卡片上重新选择");
+        }
+        String parentId = req.getDocParentId() != null ? req.getDocParentId() : draft.getDocParentId();
+        boolean parentProvided = req.getDocParentId() != null || draft.getDocParentId() != null
+                || draft.getDocParentQuery() != null;
+        if (parentId == null && parentProvided) {
+            throw AppException.badRequest("没有唯一匹配到父文档，请在卡片上重新选择");
+        }
+        if (!titleProvided && !categoryProvided && !parentProvided) {
+            throw AppException.badRequest("没有要更新的字段");
+        }
+        RequirementDoc updated = doc;
+        if (titleProvided) {
+            updated = docService.rename(userId, workspaceId, docId, newTitle);
+        }
+        if (categoryProvided || parentProvided) {
+            ReqDocReorderRequest.Item item = new ReqDocReorderRequest.Item();
+            item.setId(docId);
+            item.setSortOrder(updated.getSortOrder() == null ? 0 : updated.getSortOrder());
+            item.setParentId(parentProvided
+                    ? (Texts.trimToNull(parentId) == null ? "" : parentId)
+                    : Texts.trimToNull(updated.getParentId() == null ? null : updated.getParentId()));
+            if (categoryProvided) {
+                item.setCategoryId(Texts.trimToNull(categoryId) == null ? "" : categoryId);
+            }
+            ReqDocReorderRequest rr = new ReqDocReorderRequest();
+            rr.setItems(new ArrayList<ReqDocReorderRequest.Item>(java.util.Collections.singletonList(item)));
+            docService.reorder(userId, workspaceId, rr);
+            updated = loadVisibleDoc(workspaceId, userId, docId);
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("doc");
+        out.setDocId(docId);
+        out.setTitle(updated == null ? newTitle : updated.getTitle());
+        out.setReqId(doc.getReqId());
+        out.setHref("#/requirements?doc=" + encode(docId) + "&view=read");
+        out.setMessage("文档「" + Texts.cut(nz(updated == null ? newTitle : updated.getTitle()), 60) + "」已更新。");
+        return out;
+    }
+
+    /** 更新测试用例：以原用例为基础整单保存，未提供的字段沿用原值（标签、主需求、步骤不会被清空） */
+    private AiAssistantConfirmResponse confirmUpdateCase(String userId, String workspaceId,
+                                                         AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String caseId = pick(req.getCaseId(), draft.getCaseId());
+        if (caseId == null) throw AppException.badRequest("请先选择要更新的测试用例");
+        TestCase old = testCaseService.get(workspaceId, caseId);
+        if (old == null) throw AppException.notFound("测试用例不存在");
+        projectAccess.assertCapability(workspaceId, userId, old.getReqId(), AccessPolicyService.CAP_MANAGE_CASE);
+        String title = Texts.trimToNull(pick(req.getCaseTitle(), draft.getTitle()));
+        if (Texts.trimToNull(req.getCaseTitle()) != null && title == null) {
+            throw AppException.badRequest("用例标题不能为空");
+        }
+        String precondition = updateText(req.getPrecondition(), draft.getPrecondition(), req, "precondition");
+        String testData = updateText(req.getTestData(), draft.getTestData(), req, "testData");
+        boolean clearPrecondition = req.getPrecondition() != null && precondition == null;
+        boolean clearTestData = req.getTestData() != null && testData == null;
+        String priority = updateText(req.getPriority(), draft.getPriority(), req, "priority");
+        String caseType = Texts.trimToNull(req.getCaseType()) != null
+                ? normalizeCaseType(req.getCaseType()) : draft.getCaseType();
+        if (Texts.trimToNull(req.getCaseType()) != null && caseType == null) {
+            throw AppException.badRequest("用例类型不合法");
+        }
+        String stage = Texts.trimToNull(req.getStage()) != null
+                ? normalizeCaseStage(req.getStage()) : draft.getStage();
+        if (Texts.trimToNull(req.getStage()) != null && stage == null) {
+            throw AppException.badRequest("适用阶段不合法");
+        }
+        String moduleId = pick(req.getModuleId(), draft.getCaseModuleId());
+        if (moduleId == null && draft.getCaseModuleQuery() != null) {
+            throw AppException.badRequest("没有唯一匹配到用例目录，请在卡片上重新选择");
+        }
+        List<Map<String, String>> requestedSteps = req.getSteps() != null ? req.getSteps() : draft.getSteps();
+        boolean hasUpdate = title != null || precondition != null || testData != null || priority != null
+                || caseType != null || stage != null || moduleId != null || requestedSteps != null
+                || clearPrecondition || clearTestData;
+        if (!hasUpdate) {
+            throw AppException.badRequest("没有要更新的字段");
+        }
+        TestCaseSaveRequest save = new TestCaseSaveRequest();
+        save.setReqId(old.getReqId());
+        save.setDemandId(old.getDemandId());
+        save.setTitle(Texts.cut(title != null ? title : old.getTitle(), 100));
+        save.setPrecondition(precondition != null || clearPrecondition
+                ? precondition : old.getPrecondition());
+        save.setTestData(testData != null || clearTestData ? testData : old.getTestData());
+        save.setPriority(priority != null ? normalizePriority(priority) : old.getPriority());
+        save.setCaseType(caseType != null ? caseType : old.getCaseType());
+        save.setStage(stage != null ? stage : old.getStage());
+        save.setModuleId(moduleId != null ? moduleId : old.getModuleId());
+        save.setModule(old.getModule());
+        save.setTags(readCaseTags(old.getTags()));
+        save.setSteps(requestedSteps != null ? toStepItems(requestedSteps) : readCaseSteps(old.getSteps()));
+        /* taskIds 传 null：保持原有工作项关联，避免整单保存顺带清空 */
+        save.setTaskIds(null);
+        TestCase updated = testCaseService.update(userId, workspaceId, caseId, save);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("case");
+        out.setCaseId(caseId);
+        out.setTitle(updated.getTitle());
+        out.setReqId(updated.getReqId());
+        out.setHref("#/testcases");
+        out.setMessage("测试用例「" + Texts.cut(nz(updated.getTitle()), 60) + "」已更新。");
+        return out;
+    }
+
+    /** 更新版本：沿用原状态与关联任务，只改名称 / 说明 / 日期；已发布、已关闭、已正式交付拒绝 */
+    private AiAssistantConfirmResponse confirmUpdateVersion(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String versionId = pick(req.getVersionId(), draft.getVersionId());
+        if (versionId == null) throw AppException.badRequest("请先选择要更新的版本");
+        String reqId = pick(req.getReqId(), draft.getReqId());
+        if (reqId == null) throw AppException.badRequest("请先选择版本所属项目");
+        ProjectVersion old;
+        try {
+            old = versionService.detail(workspaceId, versionId, userId);
+        } catch (AppException e) {
+            throw AppException.notFound("版本不存在或你没有访问权限");
+        }
+        if (!reqId.equals(old.getReqId())) {
+            throw AppException.badRequest("版本不属于所选项目");
+        }
+        if ("released".equals(old.getStatus())) {
+            throw AppException.badRequest("已发布的版本不能编辑");
+        }
+        if (Boolean.TRUE.equals(old.getContentLocked())) {
+            throw AppException.badRequest("版本已有成功正式发布记录，版本内容只读");
+        }
+        String name = Texts.trimToNull(pick(req.getTitle(), draft.getTitle()));
+        boolean nameProvided = Texts.trimToNull(req.getTitle()) != null || Texts.trimToNull(draft.getTitle()) != null;
+        if (nameProvided && name == null) {
+            throw AppException.badRequest("版本名称不能为空");
+        }
+        String description = updateText(req.getDescription(), draft.getDescription(), req, "description");
+        boolean clearDescription = description == null
+                && (req.getDescription() != null || isCleared(req, "description"));
+        LocalDate startDate = updateValue(req.getStartDate(), draft.getStartDate(), req, "startDate");
+        LocalDate targetDate = updateValue(req.getTargetDate(), draft.getTargetDate(), req, "targetDate");
+        boolean hasUpdate = nameProvided || description != null || startDate != null || targetDate != null
+                || clearDescription || isCleared(req, "startDate") || isCleared(req, "targetDate");
+        if (!hasUpdate) {
+            throw AppException.badRequest("没有要更新的字段");
+        }
+        ProjectVersionSaveRequest save = new ProjectVersionSaveRequest();
+        save.setReqId(old.getReqId());
+        save.setName(Texts.cut(name != null ? name : old.getName(), 40));
+        save.setDescription(description != null || clearDescription ? description : old.getDescription());
+        save.setStartDate(startDate != null || isCleared(req, "startDate") ? startDate : old.getStartDate());
+        save.setTargetDate(targetDate != null || isCleared(req, "targetDate") ? targetDate : old.getTargetDate());
+        save.setStatus("active".equals(old.getStatus()) ? "active" : "planned");
+        save.setRevision(old.getRevision());
+        ProjectVersion updated = versionService.update(userId, workspaceId, versionId, save);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("version");
+        out.setVersionId(updated.getId());
+        out.setTitle(updated.getName());
+        out.setReqId(updated.getReqId());
+        out.setHref("#/version?id=" + encode(updated.getId()) + "&reqId=" + encode(updated.getReqId()));
+        out.setMessage("版本「" + Texts.cut(nz(updated.getName()), 40) + "」已更新。");
         return out;
     }
 
@@ -4846,8 +5814,16 @@ public class AiAssistantService {
                 list.add(m);
             }
             if (d.getOwnerUserId() == null && d.getPriority() == null && d.getStartDate() == null
-                    && d.getDueDate() == null && d.getDescription() == null && d.getLinkDemandId() == null) {
-                list.add(missing("ownerUserId", "要更新的字段（负责人、关联需求、优先级、日期或描述）"));
+                    && d.getDueDate() == null && d.getDescription() == null && d.getLinkDemandId() == null
+                    && d.getTitle() == null && d.getItemType() == null && d.getSeverity() == null
+                    && d.getTaskCategoryId() == null && d.getTaskCategoryQuery() == null) {
+                list.add(missing("ownerUserId", "要更新的字段（标题、类型、负责人、分类、关联需求、优先级、日期或描述）"));
+            }
+            if (d.getTaskCategoryId() == null && d.getTaskCategoryQuery() != null) {
+                AiAssistantMissing m = missing("taskCategoryId", "分类");
+                m.getOptions().addAll(d.getTaskCategoryOptions());
+                m.setHint("没有唯一匹配到分类，请从列表选择");
+                list.add(m);
             }
             return list;
         }
@@ -4880,8 +5856,107 @@ public class AiAssistantService {
             }
             if (d.getTitle() == null && d.getDescription() == null && d.getAcceptText() == null
                     && d.getSource() == null && d.getItemKind() == null && d.getPriority() == null
-                    && d.getExpectDate() == null && d.getPlannedStart() == null && d.getPlannedEnd() == null) {
-                list.add(missing("title", "要更新的字段（标题、优先级、日期、说明或验收标准）"));
+                    && d.getExpectDate() == null && d.getPlannedStart() == null && d.getPlannedEnd() == null
+                    && d.getCategoryId() == null && d.getCategoryQuery() == null
+                    && d.getProposedDate() == null && d.getWsjfBusiness() == null && d.getWsjfUrgency() == null
+                    && d.getWsjfRisk() == null && d.getWsjfEffort() == null
+                    && d.getReviewerUserId() == null && d.getReviewerQuery() == null) {
+                list.add(missing("title", "要更新的字段（标题、分类、优先级、日期、说明、验收标准、WSJF 或评审人）"));
+            }
+            if (d.getCategoryId() == null && d.getCategoryQuery() != null) {
+                AiAssistantMissing m = missing("categoryId", "分类");
+                m.getOptions().addAll(d.getCategoryOptions());
+                m.setHint("没有唯一匹配到分类，请从列表选择");
+                list.add(m);
+            }
+            if (d.getReviewerUserId() == null && d.getReviewerQuery() != null) {
+                AiAssistantMissing m = missing("reviewerUserId", "评审人");
+                m.getOptions().addAll(d.getReviewerOptions());
+                m.setHint("没有唯一匹配到当前空间的启用成员，请从列表选择");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("update_doc".equals(intent)) {
+            if (Texts.trimToNull(d.getDocId()) == null) {
+                AiAssistantMissing m = missing("docId", "目标文档");
+                m.getOptions().addAll(d.getDocCandidates());
+                m.setHint(d.getDocCandidates().isEmpty()
+                        ? "没有找到匹配的文档，换一个标题关键词或从文档页打开后再说"
+                        : "匹配到多篇文档，请选择一篇");
+                list.add(m);
+                return list;
+            }
+            if (d.getTitle() == null && d.getDocCategoryId() == null && d.getDocCategoryQuery() == null
+                    && d.getDocParentId() == null && d.getDocParentQuery() == null) {
+                list.add(missing("title", "要更新的字段（标题、分类或父文档）"));
+            }
+            if (d.getDocCategoryId() == null && d.getDocCategoryQuery() != null) {
+                AiAssistantMissing m = missing("docCategoryId", "目标分类");
+                m.getOptions().addAll(d.getDocCategoryOptions());
+                m.setHint("没有唯一匹配到分类，请从列表选择");
+                list.add(m);
+            }
+            if (d.getDocParentId() == null && d.getDocParentQuery() != null) {
+                AiAssistantMissing m = missing("docParentId", "目标父文档");
+                m.getOptions().addAll(d.getDocParentCandidates());
+                m.setHint("没有唯一匹配到父文档，请从列表选择");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("update_case".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                AiAssistantMissing m = missing("reqId", "所属项目");
+                for (AiAssistantProject p : visibleOptions(projects)) {
+                    m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                }
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getCaseId()) == null) {
+                AiAssistantMissing m = missing("caseId", "目标用例");
+                m.getOptions().addAll(d.getCaseCandidates());
+                m.setHint(d.getCaseCandidates().isEmpty()
+                        ? "没有找到匹配的用例，换一个标题关键词或先确定所属项目"
+                        : "匹配到多条用例，请选择一条");
+                list.add(m);
+                return list;
+            }
+            if (d.getTitle() == null && d.getPrecondition() == null && d.getTestData() == null
+                    && d.getPriority() == null && d.getCaseType() == null && d.getStage() == null
+                    && d.getCaseModuleId() == null && d.getCaseModuleQuery() == null && d.getSteps() == null) {
+                list.add(missing("title", "要更新的字段（标题、前置条件、测试数据、优先级、类型、阶段、目录或步骤）"));
+            }
+            if (d.getCaseModuleId() == null && d.getCaseModuleQuery() != null) {
+                AiAssistantMissing m = missing("caseModuleId", "目录");
+                m.getOptions().addAll(d.getCaseModuleOptions());
+                m.setHint("没有唯一匹配到目录，请从列表选择");
+                list.add(m);
+            }
+            return list;
+        }
+        if ("update_version".equals(intent)) {
+            if (Texts.trimToNull(d.getReqId()) == null) {
+                AiAssistantMissing m = missing("reqId", "所属项目");
+                for (AiAssistantProject p : writableOptions(projects)) {
+                    m.getOptions().add(new AiAssistantOption(p.getId(), p.getName()));
+                }
+                list.add(m);
+                return list;
+            }
+            if (Texts.trimToNull(d.getVersionId()) == null) {
+                AiAssistantMissing m = missing("versionId", "目标版本");
+                m.getOptions().addAll(d.getVersionCandidates());
+                m.setHint(d.getVersionCandidates().isEmpty()
+                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                        : "匹配到多个版本，请选择一个");
+                list.add(m);
+                return list;
+            }
+            if (d.getTitle() == null && d.getDescription() == null && d.getStartDate() == null
+                    && d.getTargetDate() == null) {
+                list.add(missing("title", "要更新的字段（名称、说明、开始日期或目标日期）"));
             }
             return list;
         }
@@ -5022,6 +6097,15 @@ public class AiAssistantService {
         }
         if ("planId".equals(f)) return "要操作哪个测试计划？可以说出计划名称。";
         if ("planStatus".equals(f)) return "要把测试计划改成什么状态？可选草稿、进行中、已完成。";
+        if ("docId".equals(f)) return "要修改哪篇文档？可以说出文档标题。";
+        if ("docCategoryId".equals(f)) return "要移动到哪个分类？没有唯一匹配时请从列表选择。";
+        if ("docParentId".equals(f)) return "要放到哪个父文档下？没有唯一匹配时请从列表选择。";
+        if ("caseId".equals(f)) return "要修改哪条测试用例？可以说出标题或编号。";
+        if ("caseModuleId".equals(f)) return "用例要归到哪个目录？没有唯一匹配时请从列表选择。";
+        if ("versionId".equals(f) && "目标版本".equals(m.getLabel())) return "要修改哪个版本？可以说出版本名称。";
+        if ("taskCategoryId".equals(f)) return "工作项要归到哪个分类？没有唯一匹配时请从列表选择。";
+        if ("categoryId".equals(f)) return "需求要归到哪个分类？没有唯一匹配时请从列表选择。";
+        if ("reviewerUserId".equals(f)) return "由哪位成员评审这条需求？没有唯一匹配时请从列表选择。";
         if ("ownerUserId".equals(f)) return "请选择" + m.getLabel() + "。";
         if ("taskId".equals(f)) {
             return "要移动哪个工作项？可以说出标题。";
@@ -5090,6 +6174,311 @@ public class AiAssistantService {
             return null;
         }
         return t;
+    }
+
+    private List<ReqDocView> searchDocs(String workspaceId, String userId, String q) {
+        String query = Texts.trimToNull(q);
+        if (query == null) {
+            return new ArrayList<ReqDocView>();
+        }
+        try {
+            return docService.list(workspaceId, userId, query);
+        } catch (AppException e) {
+            return new ArrayList<ReqDocView>();
+        }
+    }
+
+    private RequirementDoc loadVisibleDoc(String workspaceId, String userId, String id) {
+        if (Texts.trimToNull(id) == null) {
+            return null;
+        }
+        try {
+            return docService.getVisible(workspaceId, userId, id);
+        } catch (AppException e) {
+            return null;
+        }
+    }
+
+    /** 文档目标：显式 ID → 当前页文档 → 标题唯一匹配；多条留给候选 */
+    private RequirementDoc resolveDocTarget(String workspaceId, String userId, String id,
+                                            String contextDocId, String query) {
+        RequirementDoc byId = loadVisibleDoc(workspaceId, userId, id);
+        if (byId != null) {
+            return byId;
+        }
+        RequirementDoc byContext = loadVisibleDoc(workspaceId, userId, contextDocId);
+        if (byContext != null) {
+            return byContext;
+        }
+        if (Texts.trimToNull(query) == null) {
+            return null;
+        }
+        List<ReqDocView> hits = new ArrayList<ReqDocView>();
+        for (ReqDocView doc : searchDocs(workspaceId, userId, query)) {
+            if (queryMatches(doc.getTitle(), query)) {
+                hits.add(doc);
+            }
+        }
+        if (hits.size() == 1) {
+            return loadVisibleDoc(workspaceId, userId, hits.get(0).getId());
+        }
+        return null;
+    }
+
+    private List<TestCaseView> searchCases(String workspaceId, String userId, String reqId, String q) {
+        String query = Texts.trimToNull(q);
+        if (reqId == null || query == null) {
+            return new ArrayList<TestCaseView>();
+        }
+        CaseQuery cq = new CaseQuery();
+        cq.setReqId(reqId);
+        cq.setQ(query);
+        cq.setOffset(0);
+        cq.setLimit(MAX_CANDIDATES);
+        try {
+            return testCaseService.page(workspaceId, userId, cq).getItems();
+        } catch (AppException e) {
+            return new ArrayList<TestCaseView>();
+        }
+    }
+
+    private TestCase resolveCaseTarget(String workspaceId, String userId, String id, String reqId, String query) {
+        if (Texts.trimToNull(id) != null) {
+            try {
+                TestCase c = testCaseService.get(workspaceId, id);
+                if (c == null || (reqId != null && !reqId.equals(c.getReqId()))) {
+                    return null;
+                }
+                /* 显式 ID 由模型给出：必须再核一次项目可见性，避免拿到不可见用例的标题 */
+                projectAccess.assertView(workspaceId, userId, c.getReqId());
+                return c;
+            } catch (AppException e) {
+                return null;
+            }
+        }
+        List<TestCaseView> hits = new ArrayList<TestCaseView>();
+        for (TestCaseView c : searchCases(workspaceId, userId, reqId, query)) {
+            if (queryMatches(c.getTitle(), query)) {
+                hits.add(c);
+            }
+        }
+        if (hits.size() == 1) {
+            try {
+                return testCaseService.get(workspaceId, hits.get(0).getId());
+            } catch (AppException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private ProjectVersion resolveVersionTarget(String workspaceId, String reqId, String userId,
+                                                String id, String query) {
+        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+        if (Texts.trimToNull(id) != null) {
+            for (ProjectVersion v : versions) {
+                if (id.equals(v.getId())) {
+                    return v;
+                }
+            }
+            return null;
+        }
+        ProjectVersion hit = null;
+        int count = 0;
+        for (ProjectVersion v : versions) {
+            if (queryMatches(v.getName(), query)) {
+                hit = v;
+                count++;
+            }
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private static boolean queryMatches(String text, String query) {
+        String q = Texts.trimToNull(query);
+        String t = Texts.trimToNull(text);
+        if (q == null || t == null) {
+            return false;
+        }
+        String lower = t.toLowerCase(Locale.ROOT);
+        String target = q.toLowerCase(Locale.ROOT);
+        return lower.equals(target) || lower.contains(target);
+    }
+
+    private static boolean containsIgnoreCase(String text, String query) {
+        return queryMatches(text, query);
+    }
+
+    private static String matchOption(List<AiAssistantOption> options, String query) {
+        String q = Texts.trimToNull(query);
+        if (q == null) {
+            return null;
+        }
+        String exact = null;
+        String partial = null;
+        int exactCount = 0;
+        int partialCount = 0;
+        for (AiAssistantOption o : options) {
+            if (q.equals(o.getLabel())) {
+                exact = o.getValue();
+                exactCount++;
+            } else if (o.getLabel() != null && o.getLabel().toLowerCase(Locale.ROOT).contains(q.toLowerCase(Locale.ROOT))) {
+                partial = o.getValue();
+                partialCount++;
+            }
+        }
+        if (exactCount == 1) {
+            return exact;
+        }
+        return partialCount == 1 ? partial : null;
+    }
+
+    /** 评审人解析：只认启用成员；同名多人时不下发猜测 */
+    private static String matchMember(List<AiAssistantOption> options, String query) {
+        String q = Texts.trimToNull(query);
+        if (q == null) {
+            return null;
+        }
+        String hit = null;
+        int count = 0;
+        for (AiAssistantOption o : options) {
+            if (o.getValue().equals(q) || q.equals(o.getLabel())
+                    || (o.getLabel() != null && o.getLabel().startsWith(q + "（"))) {
+                hit = o.getValue();
+                count++;
+            }
+        }
+        return count == 1 ? hit : null;
+    }
+
+    private static Integer wsjfScore(String raw, int min) {
+        Integer v = intValue(raw);
+        return v != null && v >= min && v <= 10 ? v : null;
+    }
+
+    private static String normalizeCaseType(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        return Arrays.asList("functional", "api", "perf", "security", "compat", "usability").contains(v) ? v : null;
+    }
+
+    private static String normalizeCaseStage(String raw) {
+        String v = Texts.trimToNull(raw);
+        if (v == null) {
+            return null;
+        }
+        return Arrays.asList("smoke", "regress", "accept", "system").contains(v) ? v : null;
+    }
+
+    /** 步骤：模型给数组，元素可写 action/expected（也兼容 action/result 与纯文本） */
+    private static List<Map<String, String>> readSteps(JsonNode node, JsonNode root) {
+        JsonNode arr = node == null || node.isMissingNode() ? (root == null ? null : root.get("steps")) : node;
+        if (arr == null || !arr.isArray()) {
+            return null;
+        }
+        List<Map<String, String>> out = new ArrayList<Map<String, String>>();
+        for (JsonNode step : arr) {
+            if (step == null || step.isNull()) {
+                continue;
+            }
+            String action;
+            String expected;
+            if (step.isTextual()) {
+                action = Texts.trimToNull(step.asText());
+                expected = null;
+            } else {
+                action = Texts.trimToNull(firstText(step, "action", step));
+                expected = Texts.trimToNull(firstText(step, "expected", step));
+                if (expected == null) {
+                    expected = Texts.trimToNull(firstText(step, "result", step));
+                }
+            }
+            if (action == null && expected == null) {
+                continue;
+            }
+            Map<String, String> row = new LinkedHashMap<String, String>();
+            row.put("action", Texts.cut(action, 200));
+            row.put("expected", Texts.cut(expected, 500));
+            out.add(row);
+        }
+        return out.isEmpty() ? null : out;
+    }
+
+    /** 原用例标签（JSON 数组）→ 保存请求要求的字符串列表，最多 8 个 */
+    private List<String> readCaseTags(String raw) {
+        List<String> out = new ArrayList<String>();
+        if (Texts.trimToNull(raw) == null) {
+            return out;
+        }
+        try {
+            JsonNode arr = om.readTree(raw);
+            if (arr != null && arr.isArray()) {
+                for (JsonNode n : arr) {
+                    String tag = Texts.trimToNull(n.asText());
+                    if (tag == null || out.contains(tag)) {
+                        continue;
+                    }
+                    out.add(tag.length() > 16 ? tag.substring(0, 16) : tag);
+                    if (out.size() >= 8) {
+                        break;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("用例标签解析失败，按无标签处理");
+        }
+        return out;
+    }
+
+    /** 原用例步骤（JSON 数组）→ 保存请求的步骤对象，未改步骤时原样写回 */
+    private List<TestCaseSaveRequest.StepItem> readCaseSteps(String raw) {
+        List<TestCaseSaveRequest.StepItem> out = new ArrayList<TestCaseSaveRequest.StepItem>();
+        if (Texts.trimToNull(raw) == null) {
+            return out;
+        }
+        try {
+            JsonNode arr = om.readTree(raw);
+            if (arr != null && arr.isArray()) {
+                for (JsonNode n : arr) {
+                    TestCaseSaveRequest.StepItem item = new TestCaseSaveRequest.StepItem();
+                    item.setAction(Texts.trimToNull(firstText(n, "action", n)));
+                    item.setExpected(Texts.trimToNull(firstText(n, "expected", n)) == null
+                            ? Texts.trimToNull(firstText(n, "result", n))
+                            : Texts.trimToNull(firstText(n, "expected", n)));
+                    if (item.getAction() != null || item.getExpected() != null) {
+                        out.add(item);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("用例步骤解析失败，按空步骤处理");
+        }
+        return out;
+    }
+
+    private static List<TestCaseSaveRequest.StepItem> toStepItems(List<Map<String, String>> rows) {
+        List<TestCaseSaveRequest.StepItem> out = new ArrayList<TestCaseSaveRequest.StepItem>();
+        if (rows == null) {
+            return out;
+        }
+        for (Map<String, String> row : rows) {
+            if (row == null) {
+                continue;
+            }
+            TestCaseSaveRequest.StepItem item = new TestCaseSaveRequest.StepItem();
+            item.setAction(Texts.trimToNull(row.get("action")));
+            String expected = Texts.trimToNull(row.get("expected"));
+            if (expected == null) {
+                expected = Texts.trimToNull(row.get("result"));
+            }
+            item.setExpected(expected);
+            if (item.getAction() != null || item.getExpected() != null) {
+                out.add(item);
+            }
+        }
+        return out;
     }
 
     /** 当前状态下当前用户可执行的流转：评审类要写权限，排期/发布类要管理权 */
@@ -5233,6 +6622,7 @@ public class AiAssistantService {
         String v = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
         if ("create_task".equals(v) || "create_demand".equals(v) || "demand_action".equals(v)
                 || "move_task".equals(v) || "update_task".equals(v) || "update_demand".equals(v)
+                || "update_doc".equals(v) || "update_case".equals(v) || "update_version".equals(v)
                 || "add_subtask".equals(v) || "add_dependency".equals(v) || "add_comment".equals(v)
                 || "log_time".equals(v) || "create_version".equals(v) || "create_test_plan".equals(v)
                 || "set_test_plan_status".equals(v) || "add_test_plan_cases".equals(v)
@@ -5284,6 +6674,10 @@ public class AiAssistantService {
                 + "\"targetDate\":\"yyyy-MM-dd\",\"projectName\":\"\","
                 + "\"demandQuery\":\"\",\"demandId\":\"\",\"linkDemandQuery\":\"\",\"linkDemandId\":\"\",\"demandAction\":\"\",\"note\":\"\",\"versionId\":\"\",\"planQuery\":\"\",\"planId\":\"\",\"planStatus\":\"draft|running|done\",\"plannedStart\":\"\",\"plannedEnd\":\"\","
                 + "\"taskQuery\":\"\",\"ownerUserId\":\"\",\"targetColumn\":\"\",\"reason\":\"\",\"capabilityId\":\"\","
+                + "\"categoryQuery\":\"\",\"categoryId\":\"\",\"proposedDate\":\"yyyy-MM-dd\",\"wsjfBusiness\":0,\"wsjfUrgency\":0,\"wsjfRisk\":0,\"wsjfEffort\":1,\"reviewerUserId\":\"\","
+                + "\"docQuery\":\"\",\"docId\":\"\",\"parentDocQuery\":\"\",\"parentDocId\":\"\","
+                + "\"caseQuery\":\"\",\"caseId\":\"\",\"precondition\":\"\",\"testData\":\"\",\"caseType\":\"functional|api|perf|security|compat|usability\",\"stage\":\"smoke|regress|accept|system\",\"moduleQuery\":\"\",\"moduleId\":\"\",\"steps\":[{\"action\":\"\",\"expected\":\"\"}],"
+                + "\"versionQuery\":\"\","
                 + "\"dependsOnTaskQuery\":\"\",\"dependencyType\":\"FS|SS|FF|SF\",\"lagDays\":0,"
                 + "\"commentTargetType\":\"task|demand\",\"content\":\"\",\"mentionUserIds\":[],"
                 + "\"timeDate\":\"yyyy-MM-dd\",\"minutes\":0,\"forUserId\":\"\",\"timeNote\":\"\"},\"question\":\"缺字段时只问一句\"}\n"
@@ -6216,6 +7610,33 @@ public class AiAssistantService {
 
     private static String optionalPriority(String raw) {
         return Texts.trimToNull(raw) == null ? null : normalizePriorityValue(raw);
+    }
+
+    /** 更新工作项类型：只接受明确值，空/无法识别都表示不改 */
+    private static String optionalItemType(String raw) {
+        String cn = Texts.trimToNull(raw);
+        if (cn == null) {
+            return null;
+        }
+        String v = cn.toLowerCase(Locale.ROOT);
+        if ("story".equals(v) || "用户故事".equals(cn) || "故事".equals(cn)) {
+            return "story";
+        }
+        if ("bug".equals(v) || "缺陷".equals(cn)) {
+            return "bug";
+        }
+        if ("epic".equals(v) || "史诗".equals(cn)) {
+            return "epic";
+        }
+        if ("task".equals(v) || "任务".equals(cn)) {
+            return "task";
+        }
+        return null;
+    }
+
+    /** 更新缺陷严重度：只接受明确值，空/无法识别都表示不改 */
+    private static String optionalSeverity(String raw) {
+        return Texts.trimToNull(raw) == null ? null : normalizeSeverity(raw);
     }
 
     static String normalizeDemandAction(String raw) {

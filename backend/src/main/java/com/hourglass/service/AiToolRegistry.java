@@ -184,8 +184,11 @@ public class AiToolRegistry {
         m.put("create_demand", "提需求：提取 title/description/reqId/itemKind(新功能|体验优化|缺陷|其他)/source/priority/expectDate/acceptText。用户要求「给当前工作项建一个需求并绑定」时把 bindTask 置 true；能确定是哪个工作项时填 bindTaskId，说「这个/当前工作项」时留空，由系统用当前页面的工作项，项目随之确定。");
         m.put("demand_action", "需求状态流转：给出 demandAction(pass通过|rej拒绝|plan排期|replan调期|unpass撤回评审|unplan撤排|cancel取消|restore恢复|reopen重新打开)，用 demandQuery 写需求标题关键词由系统检索，不要编造 demandId；rej/replan/unplan/cancel/restore 需要 note 原因；plan/replan 可带 versionId/plannedStart/plannedEnd。");
         m.put("move_task", "工作项列流转：用 taskQuery 写工作项标题关键词由系统检索，不要编造 taskId；targetColumn 用列名(如 待处理/进行中/待测试/测试中/已完成)，可带 reason。");
-        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 ownerUserId(成员姓名、登录名或账号ID)/priority(P0|P1|P2|P3)/startDate/dueDate/description，要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段。");
-        m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/priority/expectDate/plannedStart/plannedEnd，只改用户明确指定的字段。");
+        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 title/itemType(task|story|bug|epic)/severity(blocker|critical|major|minor)/categoryQuery(分类名)/priority(P0|P1|P2|P3)/startDate/dueDate/description；要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段。");
+        m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/categoryQuery(分类名)/priority/expectDate/proposedDate/plannedStart/plannedEnd/wsjfBusiness/wsjfUrgency/wsjfRisk/wsjfEffort(WSJF 四分量 0-10，工作量 1-10)/reviewerUserId(评审人姓名、登录名或账号ID)，只改用户明确指定的字段；非待评审状态只允许内容字段与优先级、期望日期、评审人，其余由系统明确拒绝，不要承诺已修改。");
+        m.put("update_doc", "更新文档：用 docQuery 写文档标题关键词；可带 title(改名)/categoryQuery(目标分类名)/parentDocQuery(目标父文档标题)；只移动/改分类/改名，不跨项目；空间级文档只能选空间级目录。");
+        m.put("update_case", "更新测试用例：用 caseQuery 写用例标题关键词，reqId 写所属项目（当前页有项目时可留空由系统带入）；可带 title/precondition/testData/priority/caseType/stage/moduleQuery(目录名)/steps(数组，元素 {action,expected})，只改用户明确指定的字段。");
+        m.put("update_version", "更新版本：用 versionQuery 写版本名称关键词，reqId 写所属项目；可带 title(新名称)/description/startDate/targetDate；已发布、已关闭或已有成功正式交付的版本不能编辑，不要承诺成功。");
         m.put("add_subtask", "新增子任务：taskQuery 写所属工作项标题关键词，title 写子任务标题。");
         m.put("add_dependency", "新增依赖：taskQuery 写后继工作项，dependsOnTaskQuery 写前驱工作项；dependencyType 取 FS|SS|FF|SF（默认 FS），lagDays 为整数天数（默认 0，只填用户明确给出的值）。");
         m.put("add_comment", "评论并@：commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery 写目标关键词；content 为评论正文；mentionUserIds 为用户明确要 @ 的成员姓名、登录名或账号 ID 数组，没有要求就不要填。");
@@ -276,6 +279,11 @@ public class AiToolRegistry {
                 "只改用户明确指定的字段；关联需求用 linkDemandQuery 由系统按同项目可见需求解析",
                 "task", AiToolSpec.Access.WRITE,
                 p("taskQuery", true, "工作项标题关键词"),
+                p("title", false, "新标题"),
+                p("itemType", false, "task|story|bug|epic"),
+                p("severity", false, "blocker|critical|major|minor"),
+                p("categoryQuery", false, "分类/模块名称"),
+                p("categoryId", false, "分类ID"),
                 p("ownerUserId", false, "负责人"),
                 p("priority", false, "P0|P1|P2|P3"),
                 p("startDate", false, "开始日期"),
@@ -284,7 +292,7 @@ public class AiToolRegistry {
                 p("linkDemandQuery", false, "关联需求标题或编号关键词")));
 
         list.add(write("update_demand", "demand", "更新需求",
-                "只改用户明确指定的字段",
+                "只改用户明确指定的字段；非待评审状态仅开放内容字段与可在行内调整的优先级、期望日期、评审人",
                 "demand", AiToolSpec.Access.WRITE,
                 p("demandQuery", true, "需求标题关键词"),
                 p("title", false, "标题"),
@@ -292,10 +300,56 @@ public class AiToolRegistry {
                 p("acceptText", false, "验收标准"),
                 p("source", false, "来源"),
                 p("itemKind", false, "类型"),
+                p("categoryQuery", false, "分类/模块名称"),
+                p("categoryId", false, "分类ID"),
                 p("priority", false, "优先级"),
                 p("expectDate", false, "期望日期"),
+                p("proposedDate", false, "业务提出日期"),
                 p("plannedStart", false, "计划开始"),
-                p("plannedEnd", false, "计划结束")));
+                p("plannedEnd", false, "计划结束"),
+                p("wsjfBusiness", false, "业务价值 0-10"),
+                p("wsjfUrgency", false, "时间紧迫度 0-10"),
+                p("wsjfRisk", false, "风险降低/机会 0-10"),
+                p("wsjfEffort", false, "工作量 1-10"),
+                p("reviewerUserId", false, "评审人姓名/登录名/账号 ID")));
+
+        list.add(writeGuarded("update_doc", "doc", "更新文档",
+                "按标题定位文档；可改标题、调整分类或父文档，均限同一项目（空间级文档限空间级目录）",
+                "requirement_doc",
+                p("docQuery", true, "文档标题关键词"),
+                p("docId", false, "文档 ID"),
+                p("title", false, "新标题"),
+                p("categoryQuery", false, "目标分类名称"),
+                p("categoryId", false, "目标分类 ID"),
+                p("parentDocQuery", false, "目标父文档标题关键词"),
+                p("parentDocId", false, "目标父文档 ID")));
+
+        list.add(writeGuarded("update_case", "test", "更新测试用例",
+                "按项目与标题定位用例；可改标题、前置条件、测试数据、优先级、类型、阶段、目录与执行步骤",
+                "test_case",
+                p("caseQuery", true, "用例标题关键词"),
+                p("caseId", false, "用例 ID"),
+                p("reqId", false, "所属项目"),
+                p("title", false, "新标题"),
+                p("precondition", false, "前置条件"),
+                p("testData", false, "测试数据"),
+                p("priority", false, "P0|P1|P2|P3"),
+                p("caseType", false, "functional|api|perf|security|compat|usability"),
+                p("stage", false, "smoke|regress|accept|system"),
+                p("moduleQuery", false, "目录节点名称"),
+                p("moduleId", false, "目录节点 ID"),
+                p("steps", false, "执行步骤数组[{action,expected}]")));
+
+        list.add(writeGuarded("update_version", "release", "更新版本",
+                "按项目与名称定位版本；可改名称、说明、开始与目标日期；已发布/已关闭/已正式交付的版本不可编辑",
+                "version",
+                p("versionQuery", true, "版本名称关键词"),
+                p("versionId", false, "版本 ID"),
+                p("reqId", false, "所属项目"),
+                p("title", false, "新版本名称"),
+                p("description", false, "版本说明"),
+                p("startDate", false, "开始日期 yyyy-MM-dd"),
+                p("targetDate", false, "目标日期 yyyy-MM-dd")));
 
         list.add(write("add_subtask", "task", "新增子任务",
                 "taskQuery 写所属工作项，title 写子任务标题",

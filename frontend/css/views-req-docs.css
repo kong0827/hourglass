@@ -777,6 +777,37 @@
 .rrd-title-row h3{margin:0;font-size:20px;font-weight:650;color:var(--text);line-height:1.35;}
 .rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;}
 .rrd-meta{margin-top:6px;font-size:12px;color:var(--text-3);}
+/* 批3 · 陈旧提示条：关联需求/工作项在文档更新后有变更（js/core/doc-staleness.js） */
+.rrd-stale{
+  display:flex;align-items:flex-start;gap:10px;margin:10px 0 2px;padding:8px 10px;
+  border:1px solid var(--warning-border);border-radius:var(--r-sm);background:var(--warning-soft);
+}
+.rrd-stale[hidden]{display:none;}
+.rrd-stale-ico{
+  width:18px;height:18px;flex:0 0 18px;border-radius:50%;display:grid;place-items:center;
+  font-size:11px;font-weight:700;color:var(--warning-fg);border:1px solid var(--warning-border);
+}
+.rrd-stale-main{min-width:0;flex:1 1 auto;}
+.rrd-stale-t{font-size:12.5px;font-weight:600;color:var(--warning-fg);}
+.rrd-stale-toggle{
+  border:0;background:none;padding:0;margin-top:2px;font:inherit;font-size:11.5px;
+  color:var(--text-2);text-decoration:underline;cursor:pointer;
+}
+.rrd-stale-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:220px;overflow:auto;}
+.rrd-stale-list[hidden]{display:none;}
+.rrd-stale-item{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);}
+.rrd-stale-item .k{
+  flex:0 0 auto;font-size:10.5px;font-weight:600;color:var(--warning-fg);background:var(--surface);
+  border:1px solid var(--warning-border);border-radius:var(--pill);padding:0 6px;
+}
+.rrd-stale-item .tt{font-weight:600;color:var(--text);}
+.rrd-stale-item .at{margin-left:auto;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.rrd-stale-more{font-size:11px;color:var(--text-3);}
+.rrd-stale-acts{display:flex;align-items:center;gap:4px;flex:0 0 auto;}
+@media (max-width:720px){
+  .rrd-stale{flex-wrap:wrap;}
+  .rrd-stale-acts{width:100%;justify-content:flex-end;}
+}
 /* 阅读页文档内查找：一条窄条，回车/Shift+回车切换命中 */
 .rrd-find{display:flex;align-items:center;gap:6px;margin:-6px 0 14px;padding:5px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
 .rrd-find[hidden]{display:none;}
@@ -1426,6 +1457,7 @@ mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
   flex:0 0 auto;max-height:132px;overflow-y:auto;margin:10px 18px 0;
   display:flex;flex-direction:column;gap:6px;
 }
+.tocp-opshd{margin:10px 18px 4px;font-size:11px;font-weight:600;color:var(--text-3);}
 .tocp-op{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-2);line-height:1.5;}
 .tocp-op .k{
   flex:0 0 auto;height:18px;padding:0 6px;border-radius:5px;

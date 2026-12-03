@@ -2550,6 +2550,9 @@ function renderCoverage(){
         + ' aria-label="' + (expanded ? "收起" : "展开") + '工作项覆盖">'
         + icon(expanded ? "chevronUp" : "chevronRight", 12) + '</button>'
       : '<span class="cov-toggle space"></span>';
+    var aiBtn = linked && !rowTotal && isWritable()
+      ? '<button class="cov-ai" type="button" data-cov-ai="' + esc(r.demandId) + '" title="用 AI 从这条需求补测试用例" aria-label="用 AI 补用例">✦ AI</button>'
+      : '';
     var row = '<div class="cov-row' + (linked ? " cov-link" : " cov-unlinked") + '"' +
       (linked ? ' role="button" tabindex="0" data-cov-demand="' + esc(r.demandId) + '" title="'
         + (rowTotal ? "查看需求详情" : "该需求还没有用例，点击查看需求详情") + '"' : '') + '>' +
@@ -2562,7 +2565,7 @@ function renderCoverage(){
       '<span>' + (r.untested || 0) + '</span>' +
       covCountHTML(r.bugCount, "cov-bug") +
       '<span><i class="cov-bar"><i style="width:' + pct + '%"></i></i>' + pct + '%</span>' +
-      '<span class="mini-tag ' + covCls + '">' + covTxt + '</span>' +
+      '<span class="cov-cover"><span class="mini-tag ' + covCls + '">' + covTxt + '</span>' + aiBtn + '</span>' +
     '</div>';
     if(expanded) row += covTaskChildrenHTML(r);
     return row;
@@ -7568,12 +7571,12 @@ function copyCase(id){
 
 /* ---------- AI 生成用例 ---------- */
 
-function openAiCaseSource(keepState){
+function openAiCaseSource(keepState, preset){
   if(caseScopeAll){ toast("AI 生成用例需要先切到单个项目", "warn"); return; }
   if(!caseReqId){ toast("先在上方选择一个项目，再生成用例", "warn"); if($("tcReq")) $("tcReq").focus(); return; }
   if(!isWritable()){ toast("当前项目只读，无法生成用例", "warn"); return; }
   aiCaseSourceReqId = caseReqId;
-  if(!keepState) aiCaseSource = "doc";
+  if(!keepState) aiCaseSource = preset && preset.source === "demand" ? "demand" : "doc";
   aiCaseDocs = { reqId: null, list: [], error: null };
   syncAiCaseSource();
   var req = null;
@@ -7582,8 +7585,14 @@ function openAiCaseSource(keepState){
   }
   $("aiCaseSourceHint").textContent = "当前项目：" + (req ? req.name : caseReqId);
   loadAiCaseDocs(caseReqId);
-  loadAiCaseDemands(caseReqId);
-  UI.openModal($("dlgAiCaseSource"), "#aiCaseDocSel");
+  var demandsReady = loadAiCaseDemands(caseReqId);
+  UI.openModal($("dlgAiCaseSource"), preset && preset.demandId ? "#aiCaseDemandSel" : "#aiCaseDocSel");
+  if(preset && preset.demandId){
+    demandsReady.then(function(){
+      var sel = $("aiCaseDemandSel");
+      if(sel && sel.value !== preset.demandId) sel.value = preset.demandId;
+    });
+  }
 }
 function syncAiCaseSource(){
   document.querySelectorAll("#aiCaseSourceSeg [data-ai-src]").forEach(function(b){
@@ -7769,7 +7778,10 @@ function applyAiCases(){
     if(r.skipped) msg += "，跳过 " + r.skipped + " 条同名";
     msg += aiApplyFailText(r.failed, "条");
     toast(msg, r.failed && r.failed.length ? "warn" : "fs");
-    if(reqId === caseReqId) loadCases();
+    if(reqId === caseReqId){
+      if(tcMode === "coverage") loadCoverage();
+      else loadCases();
+    }
   }).catch(function(ex){
     aiCaseApplying = false;
     btn.disabled = false;
@@ -14308,6 +14320,12 @@ if($("tcCoverage")){
     }
     var retry = e.target.closest("[data-cov-retry]");
     if(retry){ e.stopPropagation(); loadCoverageTasks(retry.dataset.covRetry); return; }
+    var aiBtn = e.target.closest("[data-cov-ai]");
+    if(aiBtn){
+      e.stopPropagation();
+      openAiCaseSource(false, { source:"demand", demandId: aiBtn.dataset.covAi });
+      return;
+    }
     var chip = e.target.closest("[data-cov-case]");
     if(chip){ e.stopPropagation(); openReportCase(chip.dataset.covCase); return; }
     if(e.target.closest("[data-cov-clear]")){

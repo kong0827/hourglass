@@ -28,7 +28,8 @@ var MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 var IMAGE_EDGE = 1400;
 var IMAGE_KEEP_BYTES = 900 * 1024;
 var ACTION_INTENTS = { create_task: 1, create_demand: 1, demand_action: 1, move_task: 1, update_task: 1,
-  update_demand: 1, add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1 };
+  update_demand: 1, update_doc: 1, update_case: 1, update_version: 1,
+  add_subtask: 1, add_dependency: 1, add_comment: 1, log_time: 1, clarify: 1 };
 var TYPE_LABEL = { story: "故事", task: "任务", bug: "缺陷", epic: "史诗" };
 var PRIO_LABEL = { P0: "P0 紧急", P1: "P1 高", P2: "P2 中", P3: "P3 低" };
 var SEVERITIES = [["blocker", "阻断"], ["critical", "严重"], ["major", "一般"], ["minor", "轻微"]];
@@ -1371,7 +1372,9 @@ var TARGET_STATUS = { pass: "pass", rej: "closed", plan: "plan", replan: "plan",
   reopen: "review", unplan: "pass", restore: "pass", cancel: "closed" };
 var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确认的需求",
   demand_action: "待确认的需求流转", move_task: "待确认的工作项流转", update_task: "待确认的工作项更新",
-  update_demand: "待确认的需求更新", add_subtask: "待确认的子任务", add_dependency: "待确认的工作项依赖",
+  update_demand: "待确认的需求更新", update_doc: "待确认的文档更新", update_case: "待确认的用例更新",
+  update_version: "待确认的版本更新",
+  add_subtask: "待确认的子任务", add_dependency: "待确认的工作项依赖",
   add_comment: "待确认的评论", log_time: "待确认的工时记录", create_version: "待确认的版本",
   create_test_plan: "待确认的测试计划", set_test_plan_status: "待确认的计划状态流转",
   add_test_plan_cases: "待确认的带入用例", assign_test_plan_cases: "待确认的用例分派" };
@@ -1379,6 +1382,11 @@ var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", la
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
 var COMMENT_TARGETS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }];
 var PLAN_STATUS = [{ value:"draft", label:"草稿" }, { value:"running", label:"进行中" }, { value:"done", label:"已完成" }];
+/* 用例类型 / 适用阶段：与服务端 normalizeCaseType / normalizeCaseStage 枚举保持一致 */
+var CASE_TYPE_OPTIONS = [["functional","功能"],["api","接口"],["perf","性能"],["security","安全"],["compat","兼容"],["usability","易用"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
+var CASE_STAGE_OPTIONS = [["smoke","冒烟"],["regress","回归"],["accept","验收"],["system","系统"]]
+  .map(function(o){ return { value:o[0], label:o[1] }; });
 function planStatusName(v){ if(v === "draft") return "草稿"; if(v === "running") return "进行中"; if(v === "done") return "已完成"; return v ? String(v) : ""; }
 
 function list(v){ return Array.isArray(v) ? v.slice() : []; }
@@ -1396,14 +1404,36 @@ function predecessorCandidates(d){
 function hasDemandUpdate(d){ return hasUpdateFields(d, "update_demand"); }
 /* clearFields 只认服务端允许清空的字段；负责人/优先级/标题/类型的留空仍是不修改。 */
 var CLEARABLE_UPDATE_FIELDS = {
-  update_task: ["startDate", "dueDate", "description"],
-  update_demand: ["description", "acceptText", "source", "expectDate", "plannedStart", "plannedEnd"]
+  update_task: ["startDate", "dueDate", "description", "categoryId"],
+  update_demand: ["description", "acceptText", "source", "expectDate", "plannedStart", "plannedEnd",
+    "categoryId", "proposedDate", "reviewerUserId", "wsjfBusiness", "wsjfUrgency", "wsjfRisk", "wsjfEffort"],
+  update_doc: ["docCategoryId", "docParentId"],
+  update_case: ["precondition", "testData"],
+  update_version: ["description", "startDate", "targetDate"]
 };
+function isUpdateCleared(d, action, field){
+  return list(d.clearFields).some(function(f){ return f === field; })
+    && list(CLEARABLE_UPDATE_FIELDS[action] || []).indexOf(field) >= 0;
+}
+function hasVal(v){ return v !== "" && v != null; }
 function hasUpdateFields(d, action){
-  var values = action === "update_task"
-    ? [d.ownerUserId, d.priority, d.startDate, d.dueDate, d.description, d.linkDemandId]
-    : [d.title, d.description, d.acceptText, d.source, d.itemKind, d.priority, d.expectDate, d.plannedStart, d.plannedEnd];
-  if(values.some(function(v){ return !!v; })) return true;
+  var values;
+  if(action === "update_task"){
+    values = [d.title, d.itemType, d.severity, d.taskCategoryId, d.ownerUserId, d.priority,
+      d.startDate, d.dueDate, d.description, d.linkDemandId];
+  } else if(action === "update_doc"){
+    values = [d.title, d.docCategoryId, d.docParentId];
+  } else if(action === "update_case"){
+    values = [d.title, d.precondition, d.testData, d.priority, d.caseType, d.stage, d.caseModuleId,
+      list(d.steps).length ? "steps" : ""];
+  } else if(action === "update_version"){
+    values = [d.title, d.description, d.startDate, d.targetDate];
+  } else {
+    values = [d.title, d.description, d.acceptText, d.source, d.itemKind, d.priority, d.expectDate,
+      d.plannedStart, d.plannedEnd, d.categoryId, d.proposedDate, d.reviewerUserId,
+      d.wsjfBusiness, d.wsjfUrgency, d.wsjfRisk, d.wsjfEffort];
+  }
+  if(values.some(hasVal)) return true;
   var clearable = CLEARABLE_UPDATE_FIELDS[action] || [];
   return list(d.clearFields).some(function(f){ return clearable.indexOf(f) >= 0; });
 }
@@ -1414,8 +1444,13 @@ function markUpdateCleared(d, field, cleared){
   d.clearFields = fields;
 }
 function updateFieldsPayload(p, d){
-  ["title", "description", "acceptText", "source", "itemKind", "priority", "expectDate", "plannedStart", "plannedEnd"].forEach(function(f){
+  ["title", "description", "acceptText", "source", "itemKind", "priority", "expectDate", "plannedStart",
+    "plannedEnd", "categoryId", "proposedDate", "reviewerUserId"].forEach(function(f){
     if(d[f]) p[f] = d[f];
+  });
+  /* WSJF 允许 0 分，不能用真假判断 */
+  ["wsjfBusiness", "wsjfUrgency", "wsjfRisk", "wsjfEffort"].forEach(function(f){
+    if(d[f] != null && d[f] !== "") p[f] = Number(d[f]);
   });
   p.clearFields = list(d.clearFields);
 }
@@ -1426,7 +1461,7 @@ function normalizeDraft(d){
     action: action,
     title: d.title || "",
     description: d.description || "",
-    itemType: TYPE_LABEL[d.itemType] ? d.itemType : "task",
+    itemType: TYPE_LABEL[d.itemType] ? d.itemType : (d.action === "update_task" ? "" : "task"),
     reqId: d.reqId || "",
     projectName: d.projectName || "",
     priority: d.priority || "",
@@ -1492,6 +1527,59 @@ function normalizeDraft(d){
     reason: d.reason || "",
     allowedActions: list(d.allowedActions),
     versions: list(d.versions),
+    /* update_doc：标题 / 分类 / 父文档 */
+    docId: d.docId || "",
+    docQuery: d.docQuery || "",
+    docTitle: d.docTitle || "",
+    docCategoryId: d.docCategoryId || "",
+    docCategoryName: d.docCategoryName || "",
+    docCategoryQuery: d.docCategoryQuery || "",
+    docParentId: d.docParentId || "",
+    docParentTitle: d.docParentTitle || "",
+    docParentQuery: d.docParentQuery || "",
+    docCandidates: list(d.docCandidates),
+    docCategoryOptions: list(d.docCategoryOptions),
+    docParentCandidates: list(d.docParentCandidates),
+    /* update_case：标题 / 前置 / 测试数据 / 优先级 / 类型 / 阶段 / 目录 / 步骤 */
+    caseId: d.caseId || "",
+    caseQuery: d.caseQuery || "",
+    caseTitle: d.caseTitle || "",
+    precondition: d.precondition || "",
+    testData: d.testData || "",
+    caseType: d.caseType || "",
+    stage: d.stage || "",
+    caseModuleId: d.caseModuleId || "",
+    caseModuleName: d.caseModuleName || "",
+    caseModuleQuery: d.caseModuleQuery || "",
+    caseCandidates: list(d.caseCandidates),
+    caseModuleOptions: list(d.caseModuleOptions),
+    steps: list(d.steps).map(function(s){
+      s = s || {};
+      return { action: s.action || "", expected: s.expected || s.result || "" };
+    }),
+    /* update_version：名称复用 title，另带说明与两个日期 */
+    versionQuery: d.versionQuery || "",
+    versionTitle: d.versionTitle || "",
+    versionCandidates: list(d.versionCandidates),
+    /* update_task 分类 */
+    taskCategoryId: d.taskCategoryId || "",
+    taskCategoryName: d.taskCategoryName || "",
+    taskCategoryQuery: d.taskCategoryQuery || "",
+    taskCategoryOptions: list(d.taskCategoryOptions),
+    /* update_demand 分类 / 提出日期 / WSJF / 评审人 */
+    categoryId: d.categoryId || "",
+    categoryName: d.categoryName || "",
+    categoryQuery: d.categoryQuery || "",
+    categoryOptions: list(d.categoryOptions),
+    proposedDate: d.proposedDate || "",
+    wsjfBusiness: typeof d.wsjfBusiness === "number" ? d.wsjfBusiness : null,
+    wsjfUrgency: typeof d.wsjfUrgency === "number" ? d.wsjfUrgency : null,
+    wsjfRisk: typeof d.wsjfRisk === "number" ? d.wsjfRisk : null,
+    wsjfEffort: typeof d.wsjfEffort === "number" ? d.wsjfEffort : null,
+    reviewerUserId: d.reviewerUserId || "",
+    reviewerName: d.reviewerName || "",
+    reviewerQuery: d.reviewerQuery || "",
+    reviewerOptions: list(d.reviewerOptions),
     planId: d.planId || "",
     planTitle: d.planTitle || "",
     planQuery: d.planQuery || "",
@@ -1515,7 +1603,8 @@ function normalizeDraft(d){
    拆分草稿的标题默认取自需求标题，同样不回传，只带需求 ID 让服务端重新解析 */
 function copyDraft(){
   var ownTitle = (draft.action === "create_task" && !draft.fromDemand) || draft.action === "create_demand"
-    || draft.action === "update_demand" || draft.action === "add_subtask"
+    || draft.action === "update_demand" || draft.action === "update_doc" || draft.action === "update_case"
+    || draft.action === "update_version" || draft.action === "add_subtask"
     || draft.action === "create_version" || draft.action === "create_test_plan";
   var planDates = draft.action === "create_test_plan" || draft.action === "update_demand" || draft.action === "demand_action";
   return {
@@ -1528,12 +1617,12 @@ function copyDraft(){
     expectDate: draft.expectDate || null,
     plannedStart: planDates ? (draft.plannedStart || null) : null,
     plannedEnd: planDates ? (draft.plannedEnd || null) : null,
-    itemType: draft.itemType || "task",
+    itemType: draft.action === "update_task" ? (draft.itemType || "") : (draft.itemType || "task"),
     reqId: draft.reqId || "",
     priority: draft.priority || "",
     startDate: draft.startDate || null,
     dueDate: draft.dueDate || null,
-    targetDate: draft.action === "create_version" ? (draft.targetDate || null) : null,
+    targetDate: draft.action === "create_version" || draft.action === "update_version" ? (draft.targetDate || null) : null,
     severity: draft.severity || "",
     boardColumn: draft.boardColumn || "backlog",
     fromDemand: !!draft.fromDemand,
@@ -1569,7 +1658,35 @@ function copyDraft(){
     planId: draft.planId || "",
     planTitle: draft.planTitle || "",
     planQuery: draft.planQuery || "",
-    planStatus: draft.planStatus || ""
+    planStatus: draft.planStatus || "",
+    /* update_doc：目标与待改字段 */
+    docId: draft.action === "update_doc" ? (draft.docId || "") : "",
+    docQuery: draft.action === "update_doc" ? (draft.docQuery || "") : "",
+    categoryQuery: draft.action === "update_task" ? (draft.taskCategoryQuery || "")
+      : draft.action === "update_doc" ? (draft.docCategoryQuery || "") : (draft.categoryQuery || ""),
+    parentDocQuery: draft.action === "update_doc" ? (draft.docParentQuery || "") : "",
+    parentDocId: draft.action === "update_doc" ? (draft.docParentId || "") : "",
+    /* update_case：目标与字段 */
+    caseId: draft.action === "update_case" ? (draft.caseId || "") : "",
+    caseQuery: draft.action === "update_case" ? (draft.caseQuery || "") : "",
+    precondition: draft.action === "update_case" ? (draft.precondition || "") : "",
+    testData: draft.action === "update_case" ? (draft.testData || "") : "",
+    caseType: draft.action === "update_case" ? (draft.caseType || "") : "",
+    stage: draft.action === "update_case" ? (draft.stage || "") : "",
+    moduleQuery: draft.action === "update_case" ? (draft.caseModuleQuery || "") : "",
+    moduleId: draft.action === "update_case" ? (draft.caseModuleId || "") : "",
+    steps: draft.action === "update_case" ? list(draft.steps) : null,
+    /* update_version：目标与待改字段 */
+    versionId: draft.action === "update_version" ? (draft.versionId || "") : "",
+    versionQuery: draft.action === "update_version" ? (draft.versionQuery || "") : "",
+    /* update_demand：分类 / 提出日期 / WSJF / 评审人 */
+    proposedDate: draft.action === "update_demand" ? (draft.proposedDate || null) : null,
+    reviewerUserId: draft.action === "update_demand" ? (draft.reviewerUserId || "") : "",
+    reviewerQuery: draft.action === "update_demand" ? (draft.reviewerQuery || "") : "",
+    wsjfBusiness: draft.action === "update_demand" ? draft.wsjfBusiness : null,
+    wsjfUrgency: draft.action === "update_demand" ? draft.wsjfUrgency : null,
+    wsjfRisk: draft.action === "update_demand" ? draft.wsjfRisk : null,
+    wsjfEffort: draft.action === "update_demand" ? draft.wsjfEffort : null
   };
 }
 
@@ -1827,6 +1944,108 @@ function versionBody(){
       chip(draft.targetDate ? "目标 " + draft.targetDate : "") + '</div>';
 }
 
+/* update_doc：改名 / 调整分类 / 调整父文档，均限文档所属范围 */
+function docBody(){
+  var html = "";
+  if(!draft.docId){
+    if(!draft.docCandidates.length){
+      return '<div class="ai-target"><div class="ai-target-meta">没有找到匹配的文档，请补充文档标题关键词。</div></div>';
+    }
+    return '<label class="ai-field"><span>目标文档</span><select data-ai-doc>' +
+      optionsHTML(draft.docCandidates, "", "请选择文档").html + '</select></label>';
+  }
+  html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.docTitle || "文档") + '</div>' +
+    (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
+  html += '<label class="ai-field"><span>文档标题 <em>留空则不修改</em></span>' +
+    '<input maxlength="100" data-ai-doc-title value="' + esc(draft.title) + '" placeholder="不修改" /></label>';
+  if(draft.docCategoryOptions.length){
+    var ch = optionsHTML(draft.docCategoryOptions, draft.docCategoryId, "不修改");
+    if(!ch.found && draft.docCategoryId) draft.docCategoryId = "";
+    html += '<label class="ai-field"><span>分类</span><select data-ai-doc-category>' +
+      ch.html + '<option value="__none__"' +
+      (isUpdateCleared(draft, "update_doc", "docCategoryId") ? " selected" : "") +
+      '>移出分类</option></select></label>';
+  }
+  if(draft.docParentCandidates.length){
+    var ph = optionsHTML(draft.docParentCandidates, draft.docParentId, "不修改");
+    if(!ph.found && draft.docParentId) draft.docParentId = "";
+    html += '<label class="ai-field"><span>父文档</span><select data-ai-doc-parent>' +
+      ph.html + '<option value="__root__"' +
+      (isUpdateCleared(draft, "update_doc", "docParentId") ? " selected" : "") +
+      '>移到根级</option></select></label>';
+  }
+  return html +
+    '<div class="ai-chips">' +
+      chip(draft.docCategoryId ? "分类 " + ownerLabel(draft.docCategoryOptions, draft.docCategoryId) : "") +
+      chip(draft.docParentId ? "父文档 " + ownerLabel(draft.docParentCandidates, draft.docParentId) : "") +
+    '</div>';
+}
+
+/* update_case：标题 / 前置 / 测试数据 / 优先级 / 类型 / 阶段 / 目录；步骤整体替换 */
+function caseBody(){
+  var html = "";
+  if(!draft.caseId){
+    if(!draft.caseCandidates.length){
+      return '<div class="ai-target"><div class="ai-target-meta">没有找到匹配的测试用例，请补充用例标题关键词。</div></div>';
+    }
+    return '<label class="ai-field"><span>目标用例</span><select data-ai-case>' +
+      optionsHTML(draft.caseCandidates, "", "请选择测试用例").html + '</select></label>';
+  }
+  html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.caseTitle || "测试用例") + '</div>' +
+    (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
+  html += '<label class="ai-field"><span>用例标题 <em>留空则不修改</em></span>' +
+    '<input maxlength="100" data-ai-case-title value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
+    '<label class="ai-field"><span>前置条件 <em>编辑后留空则清空</em></span><textarea maxlength="1000" data-ai-case-pre placeholder="编辑后留空则清空">' + esc(draft.precondition) + '</textarea></label>' +
+    '<label class="ai-field"><span>测试数据 <em>编辑后留空则清空</em></span><textarea maxlength="1000" data-ai-case-data placeholder="编辑后留空则清空">' + esc(draft.testData) + '</textarea></label>';
+  var prios = optionsHTML(["P0", "P1", "P2", "P3"].map(function(p){ return { value:p, label:(PRIO_LABEL[p] || p) }; }), draft.priority, "不修改");
+  var types = optionsHTML(CASE_TYPE_OPTIONS, draft.caseType, "不修改");
+  var stages = optionsHTML(CASE_STAGE_OPTIONS, draft.stage, "不修改");
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>优先级</span><select data-ai-case-priority>' + prios.html + '</select></label>' +
+      '<label class="ai-field"><span>用例类型</span><select data-ai-case-type>' + types.html + '</select></label>' +
+    '</div>' +
+    '<label class="ai-field"><span>适用阶段</span><select data-ai-case-stage>' + stages.html + '</select></label>';
+  if(draft.caseModuleOptions.length){
+    var mh = optionsHTML(draft.caseModuleOptions, draft.caseModuleId, "不修改");
+    if(!mh.found && draft.caseModuleId) draft.caseModuleId = "";
+    html += '<label class="ai-field"><span>用例目录</span><select data-ai-case-module>' + mh.html + '</select></label>';
+  } else if(draft.caseModuleQuery){
+    html += '<div class="ai-target"><div class="ai-target-meta">没有匹配到用例目录：只能选同项目目录，换个名称再说一次。</div></div>';
+  }
+  if(draft.steps.length){
+    html += '<div class="ai-target"><div class="ai-target-meta">执行步骤 · 确认后整体替换（共 ' +
+      draft.steps.length + ' 步，需调整请在对话里说明）</div>' +
+      draft.steps.map(function(s, i){
+        return '<div class="ai-target-meta">' + (i + 1) + '. ' + esc(s.action || "") +
+          (s.expected ? " → " + esc(s.expected) : "") + '</div>';
+      }).join("") + '</div>';
+  }
+  return html;
+}
+
+/* update_version：名称 / 说明 / 开始与目标发布日期；已发布或已正式交付由服务端拒绝 */
+function updateVersionBody(){
+  var html = "";
+  if(!draft.versionId){
+    if(!draft.versionCandidates.length){
+      return '<div class="ai-target"><div class="ai-target-meta">没有找到匹配的版本，请补充版本名称关键词。</div></div>';
+    }
+    return '<label class="ai-field"><span>目标版本</span><select data-ai-version-update>' +
+      optionsHTML(draft.versionCandidates, "", "请选择版本").html + '</select></label>';
+  }
+  html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.versionTitle || "版本") + '</div>' +
+    (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
+  return html +
+    '<label class="ai-field"><span>版本名称 <em>留空则不修改</em></span>' +
+      '<input maxlength="40" data-ai-version-name value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
+    '<label class="ai-field"><span>版本说明 <em>编辑后留空则清空</em></span>' +
+      '<textarea maxlength="2000" data-ai-version-desc placeholder="编辑后留空则清空">' + esc(draft.description) + '</textarea></label>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>开始日期</span><input type="date" data-ai-version-start value="' + esc(draft.startDate) + '" /></label>' +
+      '<label class="ai-field"><span>目标发布日期</span><input type="date" data-ai-version-target value="' + esc(draft.targetDate) + '" /></label>' +
+    '</div>';
+}
+
 function demandActionBody(){
   var html = "";
   if(!draft.demandId){
@@ -1910,6 +2129,23 @@ function updateTaskBody(){
       (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
   }
   var priorities = optionsHTML(["P0", "P1", "P2", "P3"].map(function(p){ return { value:p, label:(PRIO_LABEL[p] || p) }; }), draft.priority, "不修改");
+  var types = optionsHTML(Object.keys(TYPE_LABEL).map(function(t){
+    return { value: t, label: TYPE_LABEL[t] };
+  }), draft.itemType, "不修改");
+  var severitySel = draft.itemType === "bug"
+    ? '<label class="ai-field"><span>严重度</span><select data-ai-update-sev>' + severityOptions() + '</select></label>'
+    : "";
+  var categorySel = "";
+  if(draft.taskCategoryOptions.length){
+    var ch = optionsHTML(draft.taskCategoryOptions, draft.taskCategoryId, "不修改");
+    if(!ch.found && draft.taskCategoryId) draft.taskCategoryId = "";
+    categorySel = '<label class="ai-field"><span>分类 <em>仅同项目模块</em></span><select data-ai-update-category>' +
+      ch.html + '<option value="__none__"' +
+      (isUpdateCleared(draft, "update_task", "categoryId") ? " selected" : "") +
+      '>未指定分类</option></select></label>';
+  } else if(draft.taskCategoryQuery){
+    categorySel = '<div class="ai-target"><div class="ai-target-meta">没有匹配到分类：只能选同项目模块，换个名称再说一次。</div></div>';
+  }
   var demandSel = "";
   if(draft.demandCandidates.length){
     var dh = optionsHTML(draft.demandCandidates, draft.linkDemandId, "不修改");
@@ -1920,10 +2156,17 @@ function updateTaskBody(){
     demandSel = '<div class="ai-target"><div class="ai-target-meta">没有匹配到可关联的需求：只能关联同项目需求，换个关键词再说一次。</div></div>';
   }
   return html +
+    '<label class="ai-field"><span>标题 <em>留空则不修改</em></span>' +
+      '<input maxlength="60" data-ai-update-title value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
+    '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>类型</span><select data-ai-update-type>' + types.html + '</select></label>' +
+      severitySel +
+    '</div>' +
     '<div class="ai-field-row">' +
       '<label class="ai-field"><span>负责人</span><select data-ai-update-owner>' + optionsHTML(draft.ownerOptions, draft.ownerUserId, "不修改").html + '</select></label>' +
       '<label class="ai-field"><span>优先级</span><select data-ai-update-priority>' + priorities.html + '</select></label>' +
     '</div>' +
+    categorySel +
     demandSel +
     '<div class="ai-field-row">' +
       '<label class="ai-field"><span>开始日期</span><input type="date" data-ai-update-start value="' + esc(draft.startDate) + '" /></label>' +
@@ -1942,18 +2185,71 @@ function updateDemandBody(){
     html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.demandTitle || "需求") + '</div>' +
       (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
   }
-  html += '<label class="ai-field"><span>需求标题 <em>留空则不修改</em></span><input maxlength="80" data-ai-demand-update-field="title" value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
+  /* 状态决定可改字段：待评审整单可改；已通过/已排期只放行内容字段；已完成不能改期望交付 */
+  var st = draft.demandStatus;
+  var review = !st || st === "review";
+  var done = st === "done";
+  var allowTitle = review || done;
+  var allowExpect = !done;
+  var restricted = !!st && !review;
+  /* 当前状态下服务端会拒绝的字段直接清掉，避免界面上看不到却被提交 */
+  if(!allowTitle) draft.title = "";
+  if(!allowExpect){ draft.expectDate = ""; markUpdateCleared(draft, "expectDate", false); }
+  if(!review){
+    draft.itemKind = "";
+    draft.plannedStart = "";
+    draft.plannedEnd = "";
+    markUpdateCleared(draft, "itemKind", false);
+    markUpdateCleared(draft, "plannedStart", false);
+    markUpdateCleared(draft, "plannedEnd", false);
+  }
+  if(restricted){
+    html += '<div class="ai-draft-note">当前为' + esc(draft.demandStatusName || STATUS_NAME[st] || st) +
+      '，只能修改内容字段' + (done ? "与标题" : "，优先级 / 期望交付 / 评审人按行内快捷入口更新") + '。</div>';
+  }
+  html +=
+    (allowTitle ? '<label class="ai-field"><span>需求标题 <em>留空则不修改</em></span><input maxlength="80" data-ai-demand-update-field="title" value="' + esc(draft.title) + '" placeholder="不修改" /></label>' : '') +
     '<label class="ai-field"><span>需求说明 <em>编辑后留空则清空</em></span><textarea maxlength="2000" data-ai-demand-update-field="description" placeholder="编辑后留空则清空">' + esc(draft.description) + '</textarea></label>' +
     '<label class="ai-field"><span>验收标准 <em>编辑后留空则清空</em></span><textarea maxlength="2000" data-ai-demand-update-field="acceptText" placeholder="编辑后留空则清空">' + esc(draft.acceptText) + '</textarea></label>' +
     '<div class="ai-field-row"><label class="ai-field"><span>需求来源 <em>选填</em></span><input maxlength="40" data-ai-demand-update-field="source" value="' + esc(draft.source) + '" /></label>' +
-      '<label class="ai-field"><span>需求类型</span><select data-ai-demand-update-field="itemKind">' +
-        optionsHTML(ITEM_KINDS.map(function(k){ return { value:k, label:k }; }), draft.itemKind, "不修改").html + '</select></label></div>' +
+      (review ? '<label class="ai-field"><span>需求类型</span><select data-ai-demand-update-field="itemKind">' +
+        optionsHTML(ITEM_KINDS.map(function(k){ return { value:k, label:k }; }), draft.itemKind, "不修改").html + '</select></label>' : '') + '</div>' +
     '<div class="ai-field-row"><label class="ai-field"><span>优先级</span><select data-ai-demand-update-field="priority">' +
       optionsHTML(["P0", "P1", "P2", "P3"].map(function(p){ return { value:p, label:PRIO_LABEL[p] }; }), draft.priority, "不修改").html + '</select></label>' +
-      '<label class="ai-field"><span>期望日期</span><input type="date" data-ai-demand-update-field="expectDate" value="' + esc(draft.expectDate) + '" /></label></div>' +
-    '<div class="ai-field-row"><label class="ai-field"><span>计划开始</span><input type="date" data-ai-demand-update-field="plannedStart" value="' + esc(draft.plannedStart) + '" /></label>' +
+      (allowExpect ? '<label class="ai-field"><span>期望日期</span><input type="date" data-ai-demand-update-field="expectDate" value="' + esc(draft.expectDate) + '" /></label>' : '') + '</div>';
+  if(review){
+    html += '<div class="ai-field-row"><label class="ai-field"><span>计划开始</span><input type="date" data-ai-demand-update-field="plannedStart" value="' + esc(draft.plannedStart) + '" /></label>' +
       '<label class="ai-field"><span>计划结束</span><input type="date" data-ai-demand-update-field="plannedEnd" value="' + esc(draft.plannedEnd) + '" /></label></div>';
-  return html;
+  }
+  var catSel = "";
+  if(draft.categoryOptions.length){
+    var ch = optionsHTML(draft.categoryOptions, draft.categoryId, "不修改");
+    if(!ch.found && draft.categoryId) draft.categoryId = "";
+    catSel = '<label class="ai-field"><span>分类 <em>仅同项目</em></span><select data-ai-demand-update-field="categoryId">' +
+      ch.html + '<option value="__none__"' +
+      (isUpdateCleared(draft, "update_demand", "categoryId") ? " selected" : "") +
+      '>未指定分类</option></select></label>';
+  } else if(draft.categoryQuery){
+    catSel = '<div class="ai-target"><div class="ai-target-meta">没有匹配到分类：只能选同项目分类，换个名称再说一次。</div></div>';
+  }
+  var revSel = "";
+  if(draft.reviewerOptions.length){
+    var rh = optionsHTML(draft.reviewerOptions, draft.reviewerUserId, "不修改");
+    if(!rh.found && draft.reviewerUserId) draft.reviewerUserId = "";
+    revSel = '<label class="ai-field"><span>评审人</span><select data-ai-demand-update-field="reviewerUserId">' +
+      rh.html + '<option value="__clear__"' +
+      (isUpdateCleared(draft, "update_demand", "reviewerUserId") ? " selected" : "") +
+      '>清除评审人</option></select></label>';
+  } else if(draft.reviewerQuery){
+    revSel = '<div class="ai-target"><div class="ai-target-meta">没有匹配到评审人：只能选空间成员，换个名称再说一次。</div></div>';
+  }
+  return html +
+    '<label class="ai-field"><span>业务提出日期</span><input type="date" data-ai-demand-update-field="proposedDate" value="' + esc(draft.proposedDate) + '" /></label>' +
+    catSel + revSel +
+    '<div class="ai-field-row"><label class="ai-field"><span>WSJF 业务价值 <em>0–10</em></span><input type="number" min="0" max="10" step="1" data-ai-demand-update-field="wsjfBusiness" value="' + esc(draft.wsjfBusiness == null ? "" : draft.wsjfBusiness) + '" /></label>' +
+      '<label class="ai-field"><span>WSJF 时间紧迫 <em>0–10</em></span><input type="number" min="0" max="10" step="1" data-ai-demand-update-field="wsjfUrgency" value="' + esc(draft.wsjfUrgency == null ? "" : draft.wsjfUrgency) + '" /></label></div>' +
+    '<div class="ai-field-row"><label class="ai-field"><span>WSJF 风险降低 <em>0–10</em></span><input type="number" min="0" max="10" step="1" data-ai-demand-update-field="wsjfRisk" value="' + esc(draft.wsjfRisk == null ? "" : draft.wsjfRisk) + '" /></label>' +
+      '<label class="ai-field"><span>WSJF 工作量 <em>1–10</em></span><input type="number" min="1" max="10" step="1" data-ai-demand-update-field="wsjfEffort" value="' + esc(draft.wsjfEffort == null ? "" : draft.wsjfEffort) + '" /></label></div>';
 }
 
 function relationTargetBody(){
@@ -2037,6 +2333,9 @@ function confirmLabel(){
   if(draft.action === "move_task") return "确认移动";
   if(draft.action === "update_task") return "确认更新";
   if(draft.action === "update_demand") return "确认更新";
+  if(draft.action === "update_doc") return "确认更新";
+  if(draft.action === "update_case") return "确认更新";
+  if(draft.action === "update_version") return "确认更新";
   if(draft.action === "add_subtask") return "确认新增子任务";
   if(draft.action === "add_dependency") return "确认新增依赖";
   if(draft.action === "add_comment") return "确认发表评论";
@@ -2056,6 +2355,9 @@ function renderDraft(){
     : draft.action === "move_task" ? moveTaskBody()
     : draft.action === "update_task" ? updateTaskBody()
     : draft.action === "update_demand" ? updateDemandBody()
+    : draft.action === "update_doc" ? docBody()
+    : draft.action === "update_case" ? caseBody()
+    : draft.action === "update_version" ? updateVersionBody()
     : draft.action === "add_subtask" ? addSubtaskBody()
     : draft.action === "add_dependency" ? addDependencyBody()
     : draft.action === "add_comment" ? addCommentBody()
@@ -2088,13 +2390,27 @@ function renderDraft(){
 function field(sel){ return els.draftSlot.querySelector(sel); }
 
 function noteDraftUpdateInput(e){
-  if(!draft || (draft.action !== "update_task" && draft.action !== "update_demand")) return;
-  var el = e.target.closest("[data-ai-demand-update-field], [data-ai-update-owner], [data-ai-update-priority], [data-ai-update-start], [data-ai-update-due], [data-ai-update-desc]");
+  if(!draft) return;
+  var el = e.target.closest("[data-ai-demand-update-field], [data-ai-update-owner], [data-ai-update-priority], " +
+    "[data-ai-update-start], [data-ai-update-due], [data-ai-update-desc], [data-ai-update-title], " +
+    "[data-ai-update-type], [data-ai-update-sev], [data-ai-update-category], [data-ai-doc-title], " +
+    "[data-ai-doc-category], [data-ai-doc-parent], [data-ai-case-title], [data-ai-case-pre], " +
+    "[data-ai-case-data], [data-ai-case-priority], [data-ai-case-type], [data-ai-case-stage], " +
+    "[data-ai-case-module], [data-ai-version-name], [data-ai-version-desc], [data-ai-version-start], " +
+    "[data-ai-version-target]");
   if(!el) return;
   var name = el.getAttribute("data-ai-demand-update-field");
   if(!name){
     var attrs = { "data-ai-update-owner": "ownerUserId", "data-ai-update-priority": "priority",
-      "data-ai-update-start": "startDate", "data-ai-update-due": "dueDate", "data-ai-update-desc": "description" };
+      "data-ai-update-start": "startDate", "data-ai-update-due": "dueDate", "data-ai-update-desc": "description",
+      "data-ai-update-title": "title", "data-ai-update-type": "itemType", "data-ai-update-sev": "severity",
+      "data-ai-update-category": "taskCategoryId", "data-ai-doc-title": "title",
+      "data-ai-doc-category": "docCategoryId", "data-ai-doc-parent": "docParentId",
+      "data-ai-case-title": "title", "data-ai-case-pre": "precondition", "data-ai-case-data": "testData",
+      "data-ai-case-priority": "priority", "data-ai-case-type": "caseType", "data-ai-case-stage": "stage",
+      "data-ai-case-module": "caseModuleId", "data-ai-version-name": "title",
+      "data-ai-version-desc": "description", "data-ai-version-start": "startDate",
+      "data-ai-version-target": "targetDate" };
     for(var attr in attrs){
       if(el.hasAttribute(attr)){ name = attrs[attr]; break; }
     }
@@ -2112,8 +2428,77 @@ function readDraftInputs(){
       udm = field("[data-ai-update-demand]"),
       ux = field("[data-ai-update-desc]");
   Array.prototype.slice.call(els.draftSlot.querySelectorAll("[data-ai-demand-update-field]")).forEach(function(el){
-    draft[el.getAttribute("data-ai-demand-update-field")] = el.value;
+    var name = el.getAttribute("data-ai-demand-update-field");
+    var touched = !!draft.touchedUpdate[name];
+    if(name === "categoryId" && el.value === "__none__"){
+      draft.categoryId = ""; markUpdateCleared(draft, "categoryId", true); return;
+    }
+    if(name === "reviewerUserId" && el.value === "__clear__"){
+      draft.reviewerUserId = ""; markUpdateCleared(draft, "reviewerUserId", true); return;
+    }
+    if(!touched && el.value === "") return;
+    draft[name] = name.indexOf("wsjf") === 0 ? (el.value === "" ? null : Number(el.value)) : el.value;
+    if((CLEARABLE_UPDATE_FIELDS.update_demand || []).indexOf(name) >= 0){
+      markUpdateCleared(draft, name, !el.value);
+    }
   });
+  /* update_doc：标题留空即不修改；分类 / 父文档的「不修改」与「移出」用哨兵值区分 */
+  var docTitleEl = field("[data-ai-doc-title]");
+  if(docTitleEl && (draft.touchedUpdate.title || docTitleEl.value)) draft.title = docTitleEl.value;
+  var docCatEl = field("[data-ai-doc-category]");
+  if(docCatEl){
+    if(docCatEl.value === "__none__"){ draft.docCategoryId = ""; markUpdateCleared(draft, "docCategoryId", true); }
+    else { draft.docCategoryId = docCatEl.value; markUpdateCleared(draft, "docCategoryId", false); }
+  }
+  var docParentEl = field("[data-ai-doc-parent]");
+  if(docParentEl){
+    if(docParentEl.value === "__root__"){ draft.docParentId = ""; markUpdateCleared(draft, "docParentId", true); }
+    else { draft.docParentId = docParentEl.value; markUpdateCleared(draft, "docParentId", false); }
+  }
+  /* update_case：文本编辑后留空才清空，未触碰的空值不写入 */
+  var caseTitleEl = field("[data-ai-case-title]");
+  if(caseTitleEl && (draft.touchedUpdate.title || caseTitleEl.value)) draft.title = caseTitleEl.value;
+  var casePreEl = field("[data-ai-case-pre]");
+  if(casePreEl && (draft.touchedUpdate.precondition || casePreEl.value)){
+    draft.precondition = casePreEl.value;
+    markUpdateCleared(draft, "precondition", !casePreEl.value);
+  }
+  var caseDataEl = field("[data-ai-case-data]");
+  if(caseDataEl && (draft.touchedUpdate.testData || caseDataEl.value)){
+    draft.testData = caseDataEl.value;
+    markUpdateCleared(draft, "testData", !caseDataEl.value);
+  }
+  var casePrioEl = field("[data-ai-case-priority]"); if(casePrioEl) draft.priority = casePrioEl.value;
+  var caseTypeEl = field("[data-ai-case-type]"); if(caseTypeEl) draft.caseType = caseTypeEl.value;
+  var caseStageEl = field("[data-ai-case-stage]"); if(caseStageEl) draft.stage = caseStageEl.value;
+  var caseModuleEl = field("[data-ai-case-module]"); if(caseModuleEl) draft.caseModuleId = caseModuleEl.value;
+  /* update_version */
+  var vNameEl = field("[data-ai-version-name]");
+  if(vNameEl && (draft.touchedUpdate.title || vNameEl.value)) draft.title = vNameEl.value;
+  var vDescEl = field("[data-ai-version-desc]");
+  if(vDescEl && (draft.touchedUpdate.description || vDescEl.value)){
+    draft.description = vDescEl.value;
+    if(draft.action === "update_version") markUpdateCleared(draft, "description", !vDescEl.value);
+  }
+  var vStartEl = field("[data-ai-version-start]");
+  if(vStartEl && (draft.touchedUpdate.startDate || vStartEl.value)){
+    draft.startDate = vStartEl.value;
+    if(draft.action === "update_version") markUpdateCleared(draft, "startDate", !vStartEl.value);
+  }
+  /* update_task：标题 / 类型 / 严重度 / 分类 */
+  var updateTitleEl = field("[data-ai-update-title]");
+  if(updateTitleEl && (draft.touchedUpdate.title || updateTitleEl.value)) draft.title = updateTitleEl.value;
+  var updateTypeEl = field("[data-ai-update-type]");
+  if(updateTypeEl){
+    draft.itemType = updateTypeEl.value;
+    if(draft.itemType !== "bug"){ draft.severity = ""; markUpdateCleared(draft, "severity", false); }
+  }
+  var updateSevEl = field("[data-ai-update-sev]"); if(updateSevEl) draft.severity = updateSevEl.value;
+  var updateCatEl = field("[data-ai-update-category]");
+  if(updateCatEl){
+    if(updateCatEl.value === "__none__"){ draft.taskCategoryId = ""; markUpdateCleared(draft, "categoryId", true); }
+    else { draft.taskCategoryId = updateCatEl.value; markUpdateCleared(draft, "categoryId", false); }
+  }
   var relationTask = field("[data-ai-relation-task]"), commentTask = field("[data-ai-comment-task]");
   if(relationTask){ draft.taskId = relationTask.value; draft.taskTitle = ownerLabel(taskCandidates(draft), relationTask.value); }
   if(commentTask){ draft.taskId = commentTask.value; draft.taskTitle = ownerLabel(taskCandidates(draft), commentTask.value); }
@@ -2134,7 +2519,11 @@ function readDraftInputs(){
     }
   }
   var date = field("[data-ai-time-date]"); if(date) draft.timeDate = date.value;
-  var versionTarget = field("[data-ai-version-target]"); if(versionTarget) draft.targetDate = versionTarget.value;
+  var versionTarget = field("[data-ai-version-target]");
+  if(versionTarget && (draft.touchedUpdate.targetDate || versionTarget.value !== "")){
+    draft.targetDate = versionTarget.value;
+    if(draft.action === "update_version") markUpdateCleared(draft, "targetDate", !versionTarget.value);
+  }
   var mins = field("[data-ai-minutes]"); if(mins) draft.minutes = mins.value === "" ? null : Number(mins.value);
   var forUser = field("[data-ai-for-user]"); if(forUser){ draft.forUserId = forUser.value; draft.forUserName = forUser.value ? ownerLabel(draft.mentionOptions, forUser.value) : ""; }
   var timeNote = field("[data-ai-time-note]"); if(timeNote) draft.timeNote = timeNote.value;
@@ -2163,10 +2552,6 @@ function readDraftInputs(){
   if(ud){ draft.dueDate = ud.value; if(draft.touchedUpdate.dueDate) markUpdateCleared(draft, "dueDate", !draft.dueDate); }
   if(udm){ draft.linkDemandId = udm.value; draft.linkDemandTitle = udm.value ? ownerLabel(draft.demandCandidates, udm.value) : ""; }
   if(ux){ draft.description = ux.value; if(draft.touchedUpdate.description) markUpdateCleared(draft, "description", !draft.description); }
-  Array.prototype.slice.call(els.draftSlot.querySelectorAll("[data-ai-demand-update-field]")).forEach(function(el){
-    var name = el.getAttribute("data-ai-demand-update-field");
-    if(draft.touchedUpdate[name]) markUpdateCleared(draft, name, !el.value);
-  });
   if(n){
     if(draft.action === "move_task") draft.reason = n.value; else draft.note = n.value;
   }
@@ -2206,11 +2591,25 @@ function onDraftChange(e){
     if(draft.action === "update_demand"){
       readDraftInputs(); draft.demandId = dm.value;
       draft.demandTitle = ownerLabel(draft.demandCandidates, dm.value);
+      draft.demandStatus = "";
+      draft.demandStatusName = "";
       missing = (missing || []).filter(function(m){ return m.field !== "demandId"; });
-      renderDraft(); return;
+      renderDraft();
+      if(dm.value) hydrateDemandUpdate(dm.value);
+      return;
     }
     pickDemand(dm.value); return;
   }
+  var docPick = e.target.closest("[data-ai-doc]");
+  if(docPick){ pickDoc(docPick.value); return; }
+  var docSel = e.target.closest("[data-ai-doc-category], [data-ai-doc-parent]");
+  if(docSel){ readDraftInputs(); renderDraft(); return; }
+  var casePick = e.target.closest("[data-ai-case]");
+  if(casePick){ pickCase(casePick.value); return; }
+  var verPick = e.target.closest("[data-ai-version-update]");
+  if(verPick){ pickVersionUpdate(verPick.value); return; }
+  var updateTypeSel = e.target.closest("[data-ai-update-type]");
+  if(updateTypeSel){ readDraftInputs(); renderDraft(); return; }
   var relationTask = e.target.closest("[data-ai-relation-task], [data-ai-comment-task]");
   if(relationTask){
     readDraftInputs();
@@ -2426,6 +2825,94 @@ function pickTask(id){
   renderDraft();
 }
 
+/* update_doc：候选跨项目检索，选中后按文档所属项目补分类与父文档候选 */
+function flattenDocCats(nodes, out){
+  list(nodes).forEach(function(n){
+    if(!n) return;
+    out.push({ value: n.id, label: n.name || n.id });
+    flattenDocCats(n.children, out);
+  });
+  return out;
+}
+function pickDoc(id){
+  if(!id) return;
+  readDraftInputs();
+  draft.docId = id;
+  draft.docQuery = "";
+  missing = (missing || []).filter(function(m){ return m.field !== "docId"; });
+  renderDraft();
+  API.get("/api/req-docs/" + encodeURIComponent(id)).then(function(doc){
+    if(!draft || draft.action !== "update_doc" || draft.docId !== id) return;
+    var scope = doc.reqId || "";
+    draft.docTitle = doc.title || "";
+    draft.reqId = scope;
+    var p = writableProjects().filter(function(x){ return x.id === scope; })[0];
+    draft.projectName = p ? p.name : "";
+    var cats = API.get("/api/doc-categories").then(function(all){
+      var out = [];
+      list(all).forEach(function(n){
+        if(!n || (n.reqId || "") !== scope) return;
+        out.push({ value: n.id, label: n.name || n.id });
+        flattenDocCats(n.children, out);
+      });
+      return out;
+    }).catch(function(){ return []; });
+    var docs = API.get("/api/req-docs", { limit: 500 }).then(function(page){
+      return list(page && page.items).filter(function(x){
+        return x && x.id !== id && (x.reqId || "") === scope;
+      }).map(function(x){ return { value: x.id, label: x.title || x.id }; });
+    }).catch(function(){ return []; });
+    Promise.all([cats, docs]).then(function(res){
+      if(!draft || draft.action !== "update_doc" || draft.docId !== id) return;
+      draft.docCategoryOptions = res[0];
+      draft.docParentCandidates = res[1];
+      renderDraft();
+    });
+  }).catch(function(ex){
+    appendError((ex && ex.message) || "文档不存在或无权查看");
+  });
+}
+
+function pickCase(id){
+  if(!id) return;
+  var cand = draft.caseCandidates.filter(function(c){ return c.value === id; })[0];
+  readDraftInputs();
+  draft.caseId = id;
+  draft.caseTitle = cand ? cand.label : "";
+  missing = (missing || []).filter(function(m){ return m.field !== "caseId"; });
+  renderDraft();
+}
+
+function pickVersionUpdate(id){
+  if(!id) return;
+  var cand = draft.versionCandidates.filter(function(c){ return c.value === id; })[0];
+  readDraftInputs();
+  draft.versionId = id;
+  draft.versionTitle = cand ? cand.label : "";
+  missing = (missing || []).filter(function(m){ return m.field !== "versionId"; });
+  renderDraft();
+}
+
+/* update_demand：候选选中后补状态、项目与分类候选；评审人候选仅服务端草稿已解析时提供 */
+function hydrateDemandUpdate(id){
+  API.get("/api/demands/" + encodeURIComponent(id)).then(function(d){
+    if(!draft || draft.action !== "update_demand" || draft.demandId !== id) return;
+    draft.demandStatus = d.status || "";
+    draft.demandStatusName = STATUS_NAME[d.status] || d.status || "";
+    draft.reqId = d.reqId || draft.reqId;
+    var p = writableProjects().filter(function(x){ return x.id === d.reqId; })[0];
+    draft.projectName = p ? p.name : "";
+    renderDraft();
+    API.get("/api/categories", { project: d.reqId }).then(function(cats){
+      if(!draft || draft.action !== "update_demand" || draft.demandId !== id) return;
+      draft.categoryOptions = list(cats).map(function(c){ return { value: c.id, label: c.name }; });
+      renderDraft();
+    }).catch(function(){ /* 分类加载失败不阻塞其它字段 */ });
+  }).catch(function(ex){
+    appendError((ex && ex.message) || "需求不存在或无权查看");
+  });
+}
+
 function draftNeeds(){
   var need = [];
   if((draft.action === "create_task" || draft.action === "update_task") && draft.ownerName && !draft.ownerUserId) need.push("负责人");
@@ -2446,10 +2933,24 @@ function draftNeeds(){
   } else if(draft.action === "update_task"){
     if(!draft.taskId) need.push("目标工作项");
     if(draft.linkDemandQuery && !draft.linkDemandId) need.push("关联需求");
+    if(draft.taskCategoryQuery && !draft.taskCategoryId) need.push("分类");
+    if(draft.itemType === "bug" && !draft.severity) need.push("严重度");
     if(!hasUpdateFields(draft, "update_task")) need.push("至少一个要更新的字段");
   } else if(draft.action === "update_demand"){
     if(!draft.demandId) need.push("目标需求");
+    if(draft.categoryQuery && !draft.categoryId) need.push("分类");
+    if(draft.reviewerQuery && !draft.reviewerUserId) need.push("评审人");
     if(!hasDemandUpdate(draft)) need.push("至少一个要更新的字段");
+  } else if(draft.action === "update_doc"){
+    if(!draft.docId) need.push("目标文档");
+    if(!hasUpdateFields(draft, "update_doc")) need.push("至少一个要更新的字段");
+  } else if(draft.action === "update_case"){
+    if(!draft.caseId) need.push("目标用例");
+    if(!hasUpdateFields(draft, "update_case")) need.push("至少一个要更新的字段");
+  } else if(draft.action === "update_version"){
+    if(!draft.versionId) need.push("目标版本");
+    if(!draft.reqId) need.push("所属项目");
+    if(!hasUpdateFields(draft, "update_version")) need.push("至少一个要更新的字段");
   } else if(draft.action === "add_subtask"){
     if(!draft.taskId) need.push("所属工作项");
     if(!(draft.title || "").trim()) need.push("子任务标题");
@@ -2494,6 +2995,9 @@ function readyHint(){
   if(draft.action === "move_task") return "确认后按看板流转规则移动（不会强制越过规则），并写入工作项操作记录。";
   if(draft.action === "update_task") return "确认后只更新填写的字段；关联需求会按同项目与可见范围复核。";
   if(draft.action === "update_demand") return "确认后只更新填写的需求字段；留空字段保持不变，权限与状态由服务端复核。";
+  if(draft.action === "update_doc") return "确认后按文档可见范围改名或调整分类 / 父文档；留空字段保持不变。";
+  if(draft.action === "update_case") return "确认后只更新填写的用例字段，标签、主需求与工作项关联保持不变。";
+  if(draft.action === "update_version") return "确认后沿用原状态与关联工作项，只改名称 / 说明 / 日期；已发布或已正式交付的版本会被拒绝。";
   if(draft.action === "add_subtask") return "确认后在所属工作项下新增子任务，并写入操作记录。";
   if(draft.action === "add_dependency") return "确认后新增工作项依赖；服务端会复核目标、权限与依赖状态。";
   if(draft.action === "add_comment") return "确认后发表评论；仅提醒所选空间成员，不会自动解析或新增 @。";
@@ -2571,6 +3075,11 @@ function confirmPayload(){
     p.note = String(draft.reason || "").trim();
   } else if(draft.action === "update_task"){
     p.taskId = draft.taskId;
+    if(String(draft.title || "").trim()) p.title = String(draft.title).trim();
+    if(draft.itemType) p.itemType = draft.itemType;
+    if(draft.severity) p.severity = draft.severity;
+    if(draft.taskCategoryId) p.categoryId = draft.taskCategoryId;
+    else if(isUpdateCleared(draft, "update_task", "categoryId")) p.categoryId = "";
     if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
     if(draft.priority) p.priority = draft.priority;
     if(draft.startDate) p.startDate = draft.startDate;
@@ -2581,6 +3090,35 @@ function confirmPayload(){
   } else if(draft.action === "update_demand"){
     p.demandId = draft.demandId;
     updateFieldsPayload(p, draft);
+  } else if(draft.action === "update_doc"){
+    p.docId = draft.docId;
+    if(String(draft.title || "").trim()) p.docTitle = String(draft.title).trim();
+    if(draft.docCategoryId) p.docCategoryId = draft.docCategoryId;
+    else if(isUpdateCleared(draft, "update_doc", "docCategoryId")) p.docCategoryId = "";
+    if(draft.docParentId) p.docParentId = draft.docParentId;
+    else if(isUpdateCleared(draft, "update_doc", "docParentId")) p.docParentId = "";
+  } else if(draft.action === "update_case"){
+    p.caseId = draft.caseId;
+    if(String(draft.title || "").trim()) p.caseTitle = String(draft.title).trim();
+    if(draft.precondition) p.precondition = draft.precondition;
+    else if(isUpdateCleared(draft, "update_case", "precondition")) p.precondition = "";
+    if(draft.testData) p.testData = draft.testData;
+    else if(isUpdateCleared(draft, "update_case", "testData")) p.testData = "";
+    if(draft.priority) p.priority = draft.priority;
+    if(draft.caseType) p.caseType = draft.caseType;
+    if(draft.stage) p.stage = draft.stage;
+    if(draft.caseModuleId) p.moduleId = draft.caseModuleId;
+    if(draft.steps.length) p.steps = draft.steps.map(function(s){
+      return { action: s.action || "", expected: s.expected || "" };
+    });
+  } else if(draft.action === "update_version"){
+    p.versionId = draft.versionId;
+    if(draft.reqId) p.reqId = draft.reqId;
+    if(String(draft.title || "").trim()) p.title = String(draft.title).trim();
+    if(draft.description) p.description = draft.description;
+    if(draft.startDate) p.startDate = draft.startDate;
+    if(draft.targetDate) p.targetDate = draft.targetDate;
+    p.clearFields = list(draft.clearFields);
   } else if(draft.action === "add_subtask"){
     p.taskId = draft.taskId;
     p.title = String(draft.title || "").trim();
@@ -2723,7 +3261,8 @@ function afterConfirm(action, res){
     var hrefLabel = res.href.indexOf("#/board") === 0 ? "打开工作项"
       : res.href.indexOf("#/demands") === 0 ? "查看需求"
       : res.href.indexOf("#/version") === 0 ? "打开版本"
-      : res.href.indexOf("#/testcases") === 0 ? "打开测试计划"
+      : res.href.indexOf("#/requirements") === 0 ? "打开文档"
+      : res.href.indexOf("#/testcases") === 0 ? (action === "update_case" ? "打开用例" : "打开测试计划")
       : res.href.indexOf("#/gantt") === 0 ? "打开甘特图" : "查看结果";
     links.push({ label: hrefLabel, href: res.href });
   }
@@ -2736,6 +3275,7 @@ function afterConfirm(action, res){
   var successText = {
     create_task: "已创建工作项", create_demand: "需求已提交", demand_action: "需求已更新",
     move_task: "工作项已移动", update_task: "工作项已更新", update_demand: "需求已更新",
+    update_doc: "文档已更新", update_case: "用例已更新", update_version: "版本已更新",
     add_subtask: "子任务已新增", add_dependency: "依赖已新增", add_comment: "评论已发表", log_time: "工时已记录",
     create_version: "版本已创建",
     create_test_plan: "已新建测试计划", set_test_plan_status: "计划状态已更新",

@@ -1,9 +1,11 @@
 package com.hourglass.service;
 
+import com.hourglass.common.AiDomains;
 import com.hourglass.dto.AiCapabilitiesView;
 import com.hourglass.dto.AiCapability;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,6 +34,9 @@ class AiCapabilityRegistryTest {
             if (c.isRequiresWrite()) {
                 assertTrue(c.getUsageIntent() != null, "写类能力应计入用量：" + c.getId());
             }
+            if (!"assistant.chat".equals(c.getId())) {
+                assertNotNull(c.getDomain(), "缺少能力域：" + c.getId());
+            }
         }
         /* 文档页三个入口必须都在，避免后续改名把菜单弄空 */
         assertNotNull(AiCapabilityRegistry.find("reqdoc.split"));
@@ -51,6 +56,42 @@ class AiCapabilityRegistryTest {
     @Test
     void unknownCapabilityFailsLoudly() {
         assertThrows(IllegalArgumentException.class, () -> AiCapabilityRegistry.find("reqdoc.missing"));
+    }
+
+    @Test
+    void domainMappingMatchesRegisteredCapabilities() {
+        Set<String> registered = new HashSet<String>();
+        for (AiCapability c : AiCapabilityRegistry.all()) {
+            registered.add(c.getId());
+        }
+        for (String id : AiDomains.mappedCapabilityIds()) {
+            assertTrue(registered.contains(id), "能力域映射了未注册的能力：" + id);
+        }
+        assertNull(AiDomains.domainOf("assistant.chat"), "助手是复合能力，不参与域开关");
+    }
+
+    @Test
+    void assembleOverlaysDisabledDomains() {
+        Set<String> disabled = new HashSet<String>(Arrays.asList(AiDomains.ATTRIBUTION));
+
+        AiCapabilitiesView v = AiCapabilityRegistry.assemble(AiCapabilityRegistry.all(), true, "正常",
+                "team", "团队 AI", "owner", true, new HashMap<String, Integer>(), 0, disabled);
+
+        AiCapability audit = byId(v, "reqdoc.audit");
+        assertFalse(audit.isAvailable(), "关闭的域不应可用");
+        assertTrue(audit.getUnavailableReason().contains("归因"));
+
+        AiCapability draft = byId(v, "field.form_draft");
+        assertTrue(draft.isAvailable(), "未关闭的草稿域仍可用");
+        assertEquals(AiDomains.DRAFT, draft.getDomain());
+
+        AiCapability cases = byId(v, "reqdoc.testcases");
+        assertTrue(cases.isAvailable(), "未关闭的成文域仍可用");
+        assertEquals(AiDomains.COMPOSE, cases.getDomain());
+
+        AiCapability assistant = byId(v, "assistant.chat");
+        assertNull(assistant.getDomain(), "助手不参与域开关");
+        assertTrue(assistant.isAvailable());
     }
 
     @Test

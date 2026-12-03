@@ -8,6 +8,7 @@ import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 确认执行：只接受服务端下发的 requestId，草稿以服务端缓存为准。
@@ -64,6 +65,10 @@ public class AiAssistantConfirmRequest {
     /* ---- update_task ---- */
     @Size(max = 32, message = "负责人账号ID不合法")
     private String ownerUserId;
+    @Size(max = 16, message = "工作项类型不合法")
+    private String itemType;
+    @Size(max = 32, message = "分类ID不合法")
+    private String categoryId;
     private LocalDate startDate;
     private LocalDate dueDate;
     @Size(max = 2000, message = "描述不能超过 2000 字")
@@ -75,6 +80,49 @@ public class AiAssistantConfirmRequest {
     /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
     @Size(max = 2000, message = "验收标准不能超过 2000 字")
     private String acceptText;
+    /* ---- update_demand 补充字段：分类 / 提出日期 / WSJF / 评审人 ---- */
+    private LocalDate proposedDate;
+    @Min(value = 0, message = "WSJF 分值不能小于 0")
+    @Max(value = 10, message = "WSJF 分值不能大于 10")
+    private Integer wsjfBusiness;
+    @Min(value = 0, message = "WSJF 分值不能小于 0")
+    @Max(value = 10, message = "WSJF 分值不能大于 10")
+    private Integer wsjfUrgency;
+    @Min(value = 0, message = "WSJF 分值不能小于 0")
+    @Max(value = 10, message = "WSJF 分值不能大于 10")
+    private Integer wsjfRisk;
+    @Min(value = 1, message = "WSJF 工作量不能小于 1")
+    @Max(value = 10, message = "WSJF 工作量不能大于 10")
+    private Integer wsjfEffort;
+    @Size(max = 32, message = "评审人ID不合法")
+    private String reviewerUserId;
+
+    /* ---- update_doc ---- */
+    @Size(max = 32, message = "文档ID不合法")
+    private String docId;
+    @Size(max = 100, message = "文档标题不能超过 100 字")
+    private String docTitle;
+    @Size(max = 32, message = "文档分类ID不合法")
+    private String docCategoryId;
+    @Size(max = 32, message = "父文档ID不合法")
+    private String docParentId;
+
+    /* ---- update_case ---- */
+    @Size(max = 32, message = "用例ID不合法")
+    private String caseId;
+    @Size(max = 100, message = "用例标题不能超过 100 字")
+    private String caseTitle;
+    @Size(max = 1000, message = "前置条件不能超过 1000 字")
+    private String precondition;
+    @Size(max = 1000, message = "测试数据不能超过 1000 字")
+    private String testData;
+    @Size(max = 16, message = "用例类型不合法")
+    private String caseType;
+    @Size(max = 16, message = "适用阶段不合法")
+    private String stage;
+    @Size(max = 32, message = "用例目录ID不合法")
+    private String moduleId;
+    private List<Map<String, String>> steps;
     @Size(max = 32, message = "前驱工作项ID不合法")
     private String dependsOnTaskId;
     @Size(max = 2, message = "依赖类型不合法")

@@ -78,8 +78,7 @@ function placeGhost(st, text) {
   span.className = "ai-cont-ghost";
   span.setAttribute("contenteditable", "false");
   /* 编辑器自带 span 颜色规则，灰字样式同时走内联，确保任何编辑器主题下都可见。
-     颜色写具体值：主题里没有 --text-4，--plum-soft 在浅色根节点上是循环引用，
-     用 var() 会变成无效值而继承正文颜色，灰字就消失了 */
+     颜色与原型一致取具体值（#98A2B3 + plum 渐变），不依赖令牌被编辑器主题重写 */
   span.style.cssText = "color:#98A2B3;"
     + "background:linear-gradient(90deg,rgba(122,90,248,.06),rgba(122,90,248,.02));border-radius:4px;"
     + "font-style:normal;white-space:pre-wrap;pointer-events:none;";

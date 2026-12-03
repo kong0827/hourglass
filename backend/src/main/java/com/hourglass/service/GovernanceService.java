@@ -65,7 +65,9 @@ public class GovernanceService {
     private static final List<String> KINDS =
             Arrays.asList(KIND_TASK_UNLINKED, KIND_DEMAND_NO_TASK, KIND_DEMAND_NO_DOC);
 
-    private static final int LIST_LIMIT = 200;
+    public static final int PAGE_SIZE = 30;
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int EXPORT_LIMIT = 10000;
     private static final int MAX_SUGGEST = 20;
     private static final int MAX_APPLY = 50;
     private static final int CANDIDATES_PER_TASK = 3;
@@ -108,25 +110,86 @@ public class GovernanceService {
 
     public GovernanceOverview overview(String userId, String workspaceId, String kind,
                                        String projectId, boolean includeIgnored) {
+        return overview(userId, workspaceId, kind, projectId, includeIgnored, 1, PAGE_SIZE);
+    }
+
+    public GovernanceOverview overview(String userId, String workspaceId, String kind,
+                                       String projectId, boolean includeIgnored,
+                                       int page, int pageSize) {
         String k = normalizeKind(kind);
         String pid = Texts.trimToNull(projectId);
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        int size = Math.max(1, Math.min(MAX_PAGE_SIZE, pageSize));
 
         GovernanceOverview out = new GovernanceOverview();
         out.getCounts().put(KIND_TASK_UNLINKED,
-                governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid));
+                governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, false));
         out.getCounts().put(KIND_DEMAND_NO_TASK,
-                governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid));
+                governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, false));
         out.getCounts().put(KIND_DEMAND_NO_DOC,
-                governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid));
+                governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, false));
+
+        int total = KIND_DEMAND_NO_TASK.equals(k)
+                ? governanceMapper.countDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored)
+                : KIND_DEMAND_NO_DOC.equals(k)
+                    ? governanceMapper.countDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored)
+                    : governanceMapper.countUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored);
+        int pages = total <= 0 ? 1 : (total + size - 1) / size;
+        int current = Math.max(1, Math.min(page, pages));
+        int offset = (current - 1) * size;
+
         if (KIND_DEMAND_NO_TASK.equals(k)) {
-            out.setRows(governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored, LIST_LIMIT));
+            out.setRows(governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored, size, offset));
         } else if (KIND_DEMAND_NO_DOC.equals(k)) {
-            out.setRows(governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored, LIST_LIMIT));
+            out.setRows(governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored, size, offset));
         } else {
-            out.setRows(governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored, LIST_LIMIT));
+            out.setRows(governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored, size, offset));
         }
+        out.setTotal(total);
+        out.setPage(current);
+        out.setPageSize(size);
         return out;
+    }
+
+    /** 当前筛选下的全部行（上限 1 万），供 CSV 导出；列与清单一致。 */
+    public String exportCsv(String userId, String workspaceId, String kind,
+                            String projectId, boolean includeIgnored) {
+        String k = normalizeKind(kind);
+        String pid = Texts.trimToNull(projectId);
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        List<GovernanceOverview.GovernanceRow> rows;
+        if (KIND_DEMAND_NO_TASK.equals(k)) {
+            rows = governanceMapper.selectDemandsWithoutTask(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+        } else if (KIND_DEMAND_NO_DOC.equals(k)) {
+            rows = governanceMapper.selectDemandsWithoutDoc(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+        } else {
+            rows = governanceMapper.selectUnlinkedTasks(workspaceId, viewerId, pid, includeIgnored, EXPORT_LIMIT, 0);
+        }
+        boolean task = KIND_TASK_UNLINKED.equals(k);
+        StringBuilder sb = new StringBuilder("类型,标题,需求编号,项目,状态,负责人,更新时间,已忽略\r\n");
+        for (GovernanceOverview.GovernanceRow r : rows) {
+            sb.append(csvCell(task ? "工作项" : "需求")).append(',')
+                    .append(csvCell(r.getTitle())).append(',')
+                    .append(csvCell(r.getDemandNo())).append(',')
+                    .append(csvCell(r.getProjectName())).append(',')
+                    .append(csvCell(r.getStatus())).append(',')
+                    .append(csvCell(r.getOwner())).append(',')
+                    .append(csvCell(r.getUpdatedAt())).append(',')
+                    .append(csvCell(r.isIgnored() ? "是" : "否")).append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    /** 标准 CSV 转义；同时防公式注入（= + - @ 开头加单引号）。 */
+    private String csvCell(String raw) {
+        String s = raw == null ? "" : raw;
+        if (!s.isEmpty() && "=+-@\t\r".indexOf(s.charAt(0)) >= 0) {
+            s = "'" + s;
+        }
+        if (s.indexOf(',') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0) {
+            s = '"' + s.replace("\"", "\"\"") + '"';
+        }
+        return s;
     }
 
     private String normalizeKind(String kind) {

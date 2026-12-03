@@ -15,6 +15,7 @@ import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD,
 import { moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openBatchAiDialog } from "../core/task-batch-ai.js";
+import { openDocComposeDialog } from "../core/ai-doc-compose.js";
 import { openTaskAttribution } from "../core/governance.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
@@ -969,6 +970,7 @@ function syncListSelectionUI(){
       listBulkBar.innerHTML = '<div class="bulk-bar">' +
         '<span class="bk-n">已选 ' + n + ' 项</span>' +
         '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>' +
+        '<button class="btn sm soft" type="button" data-bulk="doc" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
         '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>' +
         '<button class="btn sm" type="button" data-bulk="owner">改负责人</button>' +
         '<button class="btn sm" type="button" data-bulk="due">改截止</button>' +
@@ -1236,6 +1238,19 @@ if(listBulkBar){
     if(kind === "pub"){ openBulkPublicationDialog(); return; }
     if(kind === "pub-revoke"){ revokeBulkPublication(); return; }
     if(kind === "ai"){ openBatchAiDialog(bulkIds(), refreshAfterBulkWrite); return; }
+    if(kind === "doc"){
+      var docIds = bulkIds();
+      var projectId = null, why = "";
+      for(var di = 0; di < docIds.length; di++){
+        var dt = rt.listCache[docIds[di]];
+        if(!dt || !dt.reqId){ why = "所选工作项里有未归属项目的条目，请取消选择后再整理"; break; }
+        if(projectId && dt.reqId !== projectId){ why = "只能把同一项目下的工作项整理成一份文档"; break; }
+        projectId = dt.reqId;
+      }
+      if(why){ toast(why, "warn"); return; }
+      openDocComposeDialog(docIds, refreshAfterBulkWrite);
+      return;
+    }
     if(kind === "tag"){
       UI.showPrompt({ title: "批量添加标签", label: "标签名（≤16 字，已存在则跳过）", maxLength: 16, okText: "添加" })
         .then(function(input){

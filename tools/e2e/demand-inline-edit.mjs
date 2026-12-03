@@ -8,7 +8,7 @@ import path from "node:path";
 
 const BASE = (process.env.E2E_BASE || "http://127.0.0.1:8081/hourglass").replace(/\/+$/, "");
 const USER = process.env.E2E_USER || "admin";
-const PASS = process.env.E2E_PASS || "123456";
+const PASS = process.env.E2E_PASS || "admin123";
 
 function findChrome(){
   const candidates = [
@@ -786,38 +786,46 @@ try{
         document.querySelector(".modal-layer.open.demand-detail #demandFacts [data-dem-fact='reviewer']").click();
         return true; })()`);
       const revMenu = await waitFor(`(() => {
-        const items = [...document.querySelectorAll(".menu [data-dem-fact-rev]")];
-        return items.length ? { n: items.length } : null;
-      })()`, "评审人菜单");
-      assert(revMenu.n >= 1, `评审人菜单加载候选（${revMenu.n} 项）`);
-      const revPick = await evaluate(`(() => {
-        const items = [...document.querySelectorAll(".menu [data-dem-fact-rev]")];
-        const cur = ${JSON.stringify(revBefore || "")};
-        const hit = items.find(i => (i.dataset.demFactRev || "") !== cur);
-        if(!hit) return null;
-        hit.click();
-        return { id: hit.dataset.demFactRev || "" };
-      })()`);
-      if(!revPick){
-        skip("评审人没有其他候选（未指派已是唯一选项）");
+        const pp = document.querySelector(".people-picker");
+        if(!pp) return null;
+        const items = [...pp.querySelectorAll("[data-pick]")].filter(i => i.dataset.pick !== "__retained__");
+        if(items.length) return { n: items.length };
+        return pp.querySelector(".pp-empty") ? { n: 0 } : null;
+      })()`, "评审人浮层加载候选");
+      if(revMenu.n === 0){
+        skip("项目可写成员为空，评审人暂无可指派候选");
         await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
       }else{
-        const revFired = await waitFor(`window.__writes.some(w => w.method === "PUT")`, "评审人 PUT 发出").then(() => true).catch(() => false);
-        if(!revFired){
-          skip("评审人选择后没有发出 PUT（当前值可能就是选中项）");
+        const revPick = await evaluate(`(() => {
+          const items = [...document.querySelectorAll(".people-picker [data-pick]")]
+            .filter(i => i.dataset.pick !== "__retained__");
+          const cur = ${JSON.stringify(revBefore || "")};
+          const hit = items.find(i => (i.dataset.pick || "") !== cur);
+          if(!hit) return null;
+          hit.click();
+          return { id: hit.dataset.pick || "" };
+        })()`);
+        if(!revPick){
+          skip("评审人没有其他候选（未指派已是唯一选项）");
           await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
         }else{
-          await sleep(1200);
-          const revAfter = await evaluate(`(async () => {
-            const r = await fetch("api/demands/${metaTarget.id}"); const j = await r.json(); const d = j.data || j;
-            const row = document.querySelector(".modal-layer.open.demand-detail #demandFacts [data-dem-fact='reviewer'] .rf-v");
-            return { server: d.reviewerUserId || null, view: row ? row.textContent.trim() : null, kind: d.itemKind };
-          })()`);
-          assert(revAfter.server === (revPick.id || null), `评审人已落库（${revBefore || "未指派"} → ${revAfter.server || "未指派"}）`);
-          assert(revPick.id ? (!!revAfter.view && revAfter.view !== "未指派") : revAfter.view === "未指派",
-            "详情概览的评审人显示保存后的值");
-          assert(revAfter.kind === (nextKind || metaTarget.kind), "改评审人没有把需求类型改回去");
-          pendingRestores.push({ id: metaTarget.id, patch: { reviewerUserId: revBefore } });
+          const revFired = await waitFor(`window.__writes.some(w => w.method === "PUT")`, "评审人 PUT 发出").then(() => true).catch(() => false);
+          if(!revFired){
+            skip("评审人选择后没有发出 PUT（当前值可能就是选中项）");
+            await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+          }else{
+            await sleep(1200);
+            const revAfter = await evaluate(`(async () => {
+              const r = await fetch("api/demands/${metaTarget.id}"); const j = await r.json(); const d = j.data || j;
+              const row = document.querySelector(".modal-layer.open.demand-detail #demandFacts [data-dem-fact='reviewer'] .rf-v");
+              return { server: d.reviewerUserId || null, view: row ? row.textContent.trim() : null, kind: d.itemKind };
+            })()`);
+            assert(revAfter.server === (revPick.id || null), `评审人已落库（${revBefore || "未指派"} → ${revAfter.server || "未指派"}）`);
+            assert(revPick.id ? (!!revAfter.view && revAfter.view !== "未指派") : revAfter.view === "未指派",
+              "详情概览的评审人显示保存后的值");
+            assert(revAfter.kind === (nextKind || metaTarget.kind), "改评审人没有把需求类型改回去");
+            pendingRestores.push({ id: metaTarget.id, patch: { reviewerUserId: revBefore } });
+          }
         }
       }
       await shot("dem-inline-07-detail-meta.png");

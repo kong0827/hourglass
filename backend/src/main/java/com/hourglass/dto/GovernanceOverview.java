@@ -17,6 +17,10 @@ public class GovernanceOverview {
     /** task_unlinked / demand_no_task / demand_no_doc */
     private Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
     private List<GovernanceRow> rows = new ArrayList<GovernanceRow>();
+    /** 当前筛选下的总行数（含已忽略时计入已忽略行） */
+    private int total;
+    private int page = 1;
+    private int pageSize;
 
     @Data
     public static class GovernanceRow {

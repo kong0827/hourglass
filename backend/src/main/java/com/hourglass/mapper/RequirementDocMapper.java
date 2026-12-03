@@ -172,6 +172,10 @@ public interface RequirementDocMapper {
 
     int countDemandsByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
 
+    /** 陈旧检测：文档关联需求的时间戳快照（需求更新时间 + 建立关联时间） */
+    List<com.hourglass.dto.StaleDemandRow> selectDemandsForStaleness(@Param("workspaceId") String workspaceId,
+                                                                     @Param("docId") String docId);
+
     int linkDemand(@Param("workspaceId") String workspaceId, @Param("demandId") String demandId,
                    @Param("docId") String docId, @Param("userId") String userId);
 

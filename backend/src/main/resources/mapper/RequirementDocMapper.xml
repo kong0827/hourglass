@@ -420,6 +420,15 @@
     WHERE l.workspace_id = #{workspaceId} AND l.doc_id = #{docId}
   </select>
 
+  <select id="selectDemandsForStaleness" resultType="com.hourglass.dto.StaleDemandRow">
+    SELECT dm.id AS id, dm.title AS title, dm.status AS status,
+           dm.updated_at AS updatedAt, l.created_at AS linkedAt
+    FROM demand_doc_link l
+    INNER JOIN demand dm ON dm.id = l.demand_id AND dm.workspace_id = l.workspace_id
+    WHERE l.workspace_id = #{workspaceId} AND l.doc_id = #{docId}
+    ORDER BY dm.updated_at DESC, dm.id DESC
+  </select>
+
   <insert id="linkDemand">
     INSERT IGNORE INTO demand_doc_link (workspace_id, demand_id, doc_id, created_by)
     VALUES (#{workspaceId}, #{demandId}, #{docId}, #{userId})

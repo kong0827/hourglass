@@ -1,6 +1,6 @@
 /* 需求池看板「全部项目 / 聚焦项目」E2E（仿 tools/e2e/backup-numbers.mjs，CDP）
-   覆盖：全部项目默认进入 + 按项目泳道分组、聚焦项目后卡片动作回归
-   （评审通过 → 排期（暂不指定版本）→ 撤排 → 更多菜单出现 → 详情抽屉打开）、
+   覆盖：全部项目默认进入 + 默认按类型归堆、不分组时平铺且卡片自带项目标签、
+   聚焦项目后卡片动作回归（评审通过 → 排期（暂不指定版本）→ 撤排 → 更多菜单出现 → 详情抽屉打开）、
    范围切换计数跟随、控制台报错。自建临时空间，结束即删。
    Node 18 无原生 WebSocket，用本地 ws 包（/tmp/e2e-ws/node_modules）兜底。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -167,41 +167,75 @@ try{
   assert(doneColScope.exists === true, "已完成列存在（由完成判定自动进出）");
   assert(doneColScope.head.indexOf("已完成") >= 0, "已完成列标题正确（实际：" + doneColScope.head + "）");
 
-  /* 1. 默认全部项目：选择器值 + meta 文案 + 泳道分组 */
+  /* 1. 默认全部项目：选择器值 + meta 文案 + 列内按类型归堆（BOARD-5） */
   const scopeDefault = await evaluate(`(() => {
     const sel = document.getElementById("demandReq");
     return { value: sel ? sel.value : "missing", text: sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "" };
   })()`);
   assert(scopeDefault.value === "", "全部项目为默认值（选择器 value 为空串）");
   assert((scopeDefault.text || "").indexOf("全部项目") >= 0, "选择器显示「全部项目」");
+  await evaluate(`(() => {
+    const sel = document.querySelector(".dem-board-bar [data-demb-group]");
+    sel.value = "kind";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(`(() => {
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    return col && col.querySelectorAll(".bkl-lane.is-dim").length >= 1;
+  })()`, "待评审列按类型泳道渲染", 15000);
   const lanes = await evaluate(`(() => {
     const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
-    return Array.from(col.querySelectorAll(".bkl-lane")).map(l => ({
+    return Array.from(col.querySelectorAll(".bkl-lane.is-dim")).map(l => ({
       name: l.querySelector(".bkl-lane-name").textContent,
       count: l.querySelector(".bkl-lane-count").textContent,
       cards: l.querySelectorAll(".bkl-card").length
     }));
   })()`);
-  assert(lanes.length === 2, "待评审列出现两个项目泳道（实际 " + lanes.length + "）");
-  assert(lanes[0].name === "看板回归项目A" + stamp && lanes[0].cards === 2, "泳道1=项目A，2 张卡");
-  assert(lanes[1].name === "看板回归项目B" + stamp && lanes[1].cards === 1, "泳道2=项目B，1 张卡");
+  assert(lanes.length >= 1, "待评审列出现类型泳道（实际 " + lanes.length + "）");
+  const allScopeTags = await evaluate(`(() => {
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    return Array.from(col.querySelectorAll(".bkl-card")).map(c => c.textContent);
+  })()`);
+  assert(allScopeTags.length === 3, "全部项目下待评审列 3 张卡（实际 " + allScopeTags.length + "）");
+  assert(allScopeTags.some(t => t.indexOf("看板回归项目A" + stamp) >= 0)
+    && allScopeTags.some(t => t.indexOf("看板回归项目B" + stamp) >= 0),
+    "按类型归堆时卡片自带项目标签");
+  await evaluate(`(() => {
+    const sel = document.querySelector(".dem-board-bar [data-demb-group]");
+    sel.value = "none";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(`(() => {
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    return col && col.querySelectorAll(".bkl-lane").length === 0 && col.querySelectorAll(".bkl-card").length === 3;
+  })()`, "不分组后待评审列平铺 3 张卡", 15000);
+  const flatTags = await evaluate(`(() => {
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    return Array.from(col.querySelectorAll(".bkl-card")).map(c => c.textContent);
+  })()`);
+  assert(flatTags.some(t => t.indexOf("看板回归项目A" + stamp) >= 0)
+    && flatTags.some(t => t.indexOf("看板回归项目B" + stamp) >= 0),
+    "不分组平铺时卡片仍保留项目标签");
   const metaAll = await evaluate(`document.getElementById("demandsMeta").textContent`);
-  assert(metaAll.indexOf("全部项目") >= 0, "meta 显示「全部项目」范围（实际：" + metaAll + "）");
+  assert(metaAll === "", "看板页头不重复范围文案，作用范围只在选择器（实际：" + metaAll + "）");
   const barVisibleAll = await evaluate(`!document.querySelector(".dem-board-bar").hidden`);
   assert(barVisibleAll === true, "全部项目下紧凑搜索条可见");
   const newBtnAll = await evaluate(`document.getElementById("btnDemandNew").style.display !== "none"`);
   assert(newBtnAll === true, "全部项目下「提需求」按钮可见");
 
-  /* 2. 泳道内卡片动作：全部项目模式下通过 A1（经泳道内卡片主按钮） */
+  /* 2. 卡片动作：全部项目模式下通过 A1（经待评审卡主按钮） */
   const passInLane = await evaluate(`(() => {
-    const col = document.querySelector('#demandBody .bkl-col[data-col="pass"]');
-    const btn = col && col.querySelector('[data-dem-pass]');
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    const card = Array.from(col.querySelectorAll(".bkl-card")).find(c => c.textContent.indexOf("回归需求A1") >= 0);
+    const btn = card && card.querySelector('[data-dem-pass]');
     if(!btn) return null;
     btn.click();
     return btn.dataset.demPass;
   })()`);
-  assert(passInLane === dA1.id, "全部项目模式：泳道内「通过」按钮存在并点击");
-  await waitFor(`document.querySelectorAll('#demandBody .bkl-col[data-col="pass"] .bkl-card').length === 1`, "A1 进入已通过列（泳道形态）", 15000);
+  assert(passInLane === dA1.id, "全部项目模式：待评审卡「通过」按钮存在并点击");
+  await waitFor(`document.querySelectorAll('#demandBody .bkl-col[data-col="pass"] .bkl-card').length === 1`, "A1 进入已通过列", 15000);
 
   /* 3. 切到聚焦项目A */
   await evaluate(`(() => {
@@ -216,7 +250,7 @@ try{
     return !document.querySelector('#demandBody .bkl-lane');
   })()`, "聚焦项目A：无泳道、2 张卡", 15000);
   const metaFocus = await evaluate(`document.getElementById("demandsMeta").textContent`);
-  assert(metaFocus.indexOf("看板回归项目A") >= 0, "meta 显示项目A名（实际：" + metaFocus + "）");
+  assert(metaFocus === "", "聚焦项目后页头仍不重复范围文案（实际：" + metaFocus + "）");
   const selText = await evaluate(`document.getElementById("demandReq").selectedOptions[0].textContent`);
   assert(selText === "看板回归项目A" + stamp, "选择器切到项目A");
 
@@ -250,8 +284,9 @@ try{
   })()`, "排期弹窗打开");
   assert(dlgPlan === true, "排期弹窗打开");
   const planVerReady = await waitFor(`(() => {
-    const sel = document.getElementById("dpVersion") || document.querySelector("#dlgDemandPlan select");
-    return sel && !sel.disabled && !sel.textContent.includes("加载中") ? sel.textContent : false;
+    const btn = document.getElementById("dpVersionBtn");
+    const txt = document.getElementById("dpVersionTxt");
+    return btn && txt && btn.getAttribute("aria-disabled") !== "true" ? txt.textContent : false;
   })()`, "版本下拉就绪");
   assert((planVerReady || "").indexOf("暂不指定目标版本") >= 0, "版本下拉含「暂不指定目标版本」（实际：" + planVerReady + "）");
   await evaluate(`(() => { document.getElementById("btnDoPlan").click(); return true; })()`);
@@ -291,27 +326,24 @@ try{
   })()`);
   /* 撤排需填原因：UI.showPrompt 弹出 */
   const promptShown = await waitFor(`(() => {
-    const prompt = document.querySelector(".prompt-pop, #uiPrompt, [role='dialog'].prompt");
-    if(prompt) return true;
-    const any = Array.from(document.querySelectorAll("input")).find(i => (i.placeholder || "").indexOf("原因") >= 0 || i.closest(".ui-prompt"));
-    return !!any;
+    return !!document.querySelector(".modal-layer.open form.sheet [data-prompt-cancel]");
   })()`, "撤排原因输入框出现", 8000);
   const unplanNote = await evaluate(`(() => {
-    const dlg = document.querySelector(".modal.open, .ui-prompt");
+    const dlg = document.querySelector(".modal-layer.open form.sheet");
     if(!dlg) return null;
     const input = dlg.querySelector("input, textarea");
-    return input ? { ph: input.placeholder, cls: dlg.className } : { cls: dlg.className };
+    return input ? { ph: input.placeholder, tag: input.tagName } : { tag: "missing" };
   })()`);
   console.log("  INFO 撤排原因控件：" + JSON.stringify(unplanNote));
   await evaluate(`(() => {
-    const dlg = document.querySelector(".modal.open, .ui-prompt");
+    const dlg = document.querySelector(".modal-layer.open form.sheet");
     if(!dlg) return false;
     const input = dlg.querySelector("input, textarea");
     if(!input) return false;
     const proto = Object.getPrototypeOf(input);
     Object.getOwnPropertyDescriptor(proto, "value").set.call(input, "回归测试撤排原因");
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    const ok = Array.from(dlg.querySelectorAll("button")).find(b => /确定|确认|保存/.test(b.textContent) && b.classList.contains("primary"));
+    const ok = dlg.querySelector('button[type="submit"]');
     if(!ok) return false;
     ok.click();
     return true;
@@ -324,27 +356,30 @@ try{
 
   /* 5. 详情抽屉（聚焦项目下点击卡片标题） */
   const detailOpened = await evaluate(`(() => {
-    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
-    const title = col && col.querySelector('.bkl-card .link-title');
-    if(!title) return null;
-    title.click();
-    return true;
+    const cols = Array.from(document.querySelectorAll('#demandBody .bkl-col'));
+    for(const col of cols){
+      const title = Array.from(col.querySelectorAll(".bkl-card .link-title"))
+        .find(t => t.textContent.indexOf("回归需求A1") >= 0) || col.querySelector(".bkl-card .link-title");
+      if(title){ title.click(); return true; }
+    }
+    return null;
   })()`);
   assert(detailOpened === true, "聚焦项目：卡片标题可点击打开详情");
   const drawerShown = await waitFor(`(() => {
-    const drawer = document.querySelector(".drawer.open, .ui-drawer.open, #demandDrawer");
-    return drawer && drawer.offsetParent !== null ? drawer.className : false;
+    const drawer = document.querySelector(".modal-layer.open.demand-detail");
+    return drawer ? drawer.className : false;
   })()`, "需求详情抽屉打开", 8000);
   console.log("  INFO 详情抽屉：" + JSON.stringify(drawerShown));
   await evaluate(`(() => {
-    const x = document.querySelector(".drawer.open .drawer-x, .drawer .close, [data-dem-detail-x]");
+    const x = document.querySelector(".modal-layer.open.demand-detail [data-dem-x]");
     if(x){ x.click(); return true; }
-    const drawer = document.querySelector(".drawer.open");
+    const drawer = document.querySelector(".modal-layer.open.demand-detail");
     if(drawer){ drawer.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }
     return !!drawer;
   })()`);
+  await waitFor(`!document.querySelector(".modal-layer.open.demand-detail")`, "需求详情抽屉关闭");
 
-  /* 6. 切回全部项目，泳道恢复且 A1/A2 状态正确分布 */
+  /* 6. 切回全部项目：仍为不分组平铺三张卡，A1/A2 状态正确分布 */
   await evaluate(`(() => {
     const sel = document.getElementById("demandReq");
     sel.value = "";
@@ -352,9 +387,9 @@ try{
     return true;
   })()`);
   await waitFor(`(() => {
-    const lanes = document.querySelectorAll('#demandBody .bkl-lane');
-    return lanes.length === 2 && document.querySelectorAll('#demandBody .bkl-card').length === 3;
-  })()`, "切回全部项目：两个泳道、三张卡", 15000);
+    return document.querySelectorAll('#demandBody .bkl-lane').length === 0
+      && document.querySelectorAll('#demandBody .bkl-card').length === 3;
+  })()`, "切回全部项目：不分组平铺三张卡", 15000);
   const backDist = await evaluate(`(() => {
     const passCol = document.querySelector('#demandBody .bkl-col[data-col="pass"]');
     const reviewCol = document.querySelector('#demandBody .bkl-col[data-col="review"]');
@@ -364,6 +399,16 @@ try{
     };
   })()`);
   assert(backDist.passCount === 2 && backDist.reviewCount === 1, "全部项目下状态分布正确：已通过2 / 待评审1");
+  await evaluate(`(() => {
+    const sel = document.querySelector(".dem-board-bar [data-demb-group]");
+    sel.value = "kind";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+  await waitFor(`(() => {
+    const col = document.querySelector('#demandBody .bkl-col[data-col="review"]');
+    return col && col.querySelectorAll(".bkl-lane.is-dim").length === 1;
+  })()`, "切回全部项目后按类型归堆恢复（1 个泳道）", 15000);
 
   /* 7. 控制台与页面异常 */
   if(cdp.errors.length === 0 && cdp.pageErrors.length === 0) pass("无 console.error / 页面异常");

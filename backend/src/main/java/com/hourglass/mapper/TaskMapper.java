@@ -496,6 +496,13 @@ public interface TaskMapper {
     List<String> selectTitlesByReq(@Param("workspaceId") String workspaceId,
                                    @Param("reqId") String reqId, @Param("limit") int limit);
 
+    /** AI 工作项整理成文档：按 ID 批量取当前空间内的任务（调用方校验项目一致与可见性） */
+    List<Task> selectByIdsInWorkspace(@Param("workspaceId") String workspaceId, @Param("ids") List<String> ids);
+
+    /** 文档陈旧检测：含回收站任务，用于判断文档更新后新增 / 修改 / 删除 */
+    List<Task> selectByReqDocForStaleness(@Param("workspaceId") String workspaceId,
+                                          @Param("reqDocId") String reqDocId);
+
     /** AI 体检：某需求下的任务（只取展示 / 判定所需列） */
     List<Task> selectByReqDoc(@Param("workspaceId") String workspaceId,
                               @Param("reqDocId") String reqDocId);

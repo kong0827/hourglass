@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作项整理成文档 预览态 390</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--tbl-head:#F9FAFB;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success-soft:#ECFDF3;--success-fg:#067647;--warning-soft:#FFFAEB;--warning-fg:#B54708;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;--plum-border:#D9D6FE;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{width:390px;height:1120px;overflow:hidden;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.app{position:relative;display:flex;flex-direction:column;height:100%}
+.m-top{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+.m-top .back{color:var(--text-3);font-size:14px}
+.m-top h1{font-size:15px;font-weight:650;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-body{flex:1;min-height:0;overflow:hidden;padding:12px;position:relative}
+.m-tabs{display:flex;gap:6px;overflow:hidden;margin-bottom:10px}
+.tag{height:20px;display:inline-flex;align-items:center;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap}
+.tag.gray{background:var(--surface-sunken);color:var(--text-2)}
+.tag.blue{background:var(--primary-soft);color:var(--primary-fg)}
+.tag.green{background:var(--success-soft);color:var(--success-fg)}
+.tag.amber{background:var(--warning-soft);color:var(--warning-fg)}
+.tag.plum{background:var(--plum-soft);color:var(--plum-fg)}
+.mcard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:var(--shadow-sm)}
+.mcard .t{font-size:12.5px;font-weight:600}
+.mcard .mrow{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-3);flex-wrap:wrap}
+.mcard .mrow .right{margin-left:auto}
+.mcard.sel{box-shadow:inset 0 0 0 1px var(--primary-border);background:#F5F8FF}
+.ck{width:16px;height:16px;border-radius:4px;border:1px solid var(--border-strong);display:inline-grid;place-items:center;background:var(--surface);vertical-align:middle;flex:0 0 16px}
+.ck.on{background:var(--primary);border-color:var(--primary);color:#fff;font-size:10px}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ai{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600}
+.mbar{position:absolute;left:12px;right:12px;bottom:12px;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--text);color:#fff;border-radius:10px;font-size:12px;z-index:10}
+.mbar .right{margin-left:auto;display:flex;gap:6px}
+.mbar .btn{border-color:transparent;color:#fff;background:transparent;height:28px;font-size:11.5px}
+.bsheet{position:fixed;left:0;right:auto;width:390px;bottom:0;background:var(--surface);border-radius:14px 14px 0 0;box-shadow:var(--shadow-xl);z-index:20;display:flex;flex-direction:column;max-height:94%}
+.bsheet .hd{padding:12px 14px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+.bsheet .hd h2{margin:0;font-size:14px;font-weight:650;flex:1}
+.bsheet .bd{flex:1;min-height:0;overflow:auto;padding:10px 14px}
+.bsheet .ft{padding:10px 14px calc(10px + 8px);border-top:1px solid var(--border);display:flex;gap:8px;align-items:center}
+.bsheet .ft .btn{flex:1;min-width:0;padding:0 8px;font-size:11px}
+.confirmbar{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--plum-border);background:var(--plum-soft);border-radius:9px;margin-bottom:10px}
+.confirmbar .t{font-size:12px;font-weight:650;color:var(--plum-fg)}
+.confirmbar .ico{width:20px;height:20px;flex:0 0 20px;border-radius:6px;background:var(--surface);color:var(--plum-fg);display:grid;place-items:center;font-size:11px;border:1px solid var(--plum-border)}
+.muted{color:var(--text-3);font-size:11px}
+.doc{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px}
+.doc h2{font-size:15px;font-weight:700;margin:0 0 4px}
+.doc h3{font-size:13px;font-weight:650;margin:14px 0 5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.doc h3 .cnt{font-size:10.5px;font-weight:600;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:1px 6px}
+.doc p{font-size:12px;color:var(--text-2);margin:4px 0}
+.doc ul{margin:4px 0;padding-left:16px;font-size:12px;color:var(--text-2)}
+.doc li{margin:3px 0}
+.doc .ev{color:var(--text-3)}
+.optbox{display:flex;align-items:flex-start;gap:8px;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--tbl-head)}
+.optbox .tt{font-size:11.5px;font-weight:600}
+.optbox .dd{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.facts{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.facts .tag{height:20px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="m-top"><span class="back">‹</span><h1>工作项</h1><span class="tag gray">已选 5</span></div>
+  <div class="m-body">
+    <div class="m-tabs"><span class="tag blue">列表</span><span class="tag gray">看板</span><span class="tag gray">甘特</span></div>
+    <div class="mcard sel"><div style="display:flex;gap:8px;align-items:flex-start"><span class="ck on">✓</span><div style="flex:1"><div class="t">对账单导出接口</div><div class="mrow"><span class="tag blue">进行中</span><span>张慧鹏</span><span class="right">未关联</span></div></div></div></div>
+    <div class="mcard sel"><div style="display:flex;gap:8px;align-items:flex-start"><span class="ck on">✓</span><div style="flex:1"><div class="t">导出文件流乱码修复</div><div class="mrow"><span class="tag blue">进行中</span><span>刘恬恬</span><span class="right">未关联</span></div></div></div></div>
+    <div class="mcard sel"><div style="display:flex;gap:8px;align-items:flex-start"><span class="ck on">✓</span><div style="flex:1"><div class="t">项目筛选器支持多选</div><div class="mrow"><span class="tag amber">待开始</span><span>王磊</span><span class="right">未关联</span></div></div></div></div>
+    <div class="mcard sel"><div style="display:flex;gap:8px;align-items:flex-start"><span class="ck on">✓</span><div style="flex:1"><div class="t">导出记录保留 30 天</div><div class="mrow"><span class="tag amber">待开始</span><span>王磊</span><span class="right">未关联</span></div></div></div></div>
+    <div class="mcard sel"><div style="display:flex;gap:8px;align-items:flex-start"><span class="ck on">✓</span><div style="flex:1"><div class="t">导出按钮空态提示</div><div class="mrow"><span class="tag green">已完成</span><span>刘恬恬</span><span class="right">未关联</span></div></div></div></div>
+    <div class="mbar"><span>已选 5 项</span><span class="right"><button class="btn">改负责人</button><button class="btn" style="background:rgba(122,90,248,.24)">✦ 整理成文档</button></span></div>
+  </div>
+  <div class="bsheet">
+    <div class="hd"><span class="ico" style="width:22px;height:22px;border-radius:6px;background:var(--plum-soft);color:var(--plum-fg);display:grid;place-items:center;border:1px solid var(--plum-border)">✦</span><h2>AI 草稿 · 预览态</h2><span class="tag plum">未落库</span></div>
+    <div class="bd">
+      <div class="confirmbar"><span class="ico">✦</span><div style="flex:1"><div class="t">只出草稿：保存后是未发布文档</div><div class="muted">工作项 5 · 章节 2 · 未写入数据</div></div></div>
+      <div class="doc">
+        <h2>对账单导出 · 功能说明</h2>
+        <p class="muted" style="color:var(--text-3);font-size:11px">由 5 个工作项整理 · 草稿 v1 · 按模块聚章节</p>
+        <h3>1 对账单导出 <span class="cnt">3 个工作项</span></h3>
+        <ul>
+          <li>对账单导出接口 <span class="ev">（进行中 · 张慧鹏）</span></li>
+          <li>导出文件流乱码修复 <span class="ev">（进行中 · 刘恬恬）</span></li>
+          <li>导出记录保留 30 天 <span class="ev">（待开始 · 王磊）</span></li>
+        </ul>
+        <h3>2 导出筛选与提示 <span class="cnt">2 个工作项</span></h3>
+        <ul>
+          <li>项目筛选器支持多选 <span class="ev">（待开始 · 王磊）</span></li>
+          <li>导出按钮空态提示 <span class="ev">（已完成 · 刘恬恬）</span></li>
+        </ul>
+      </div>
+      <div class="factbox" style="margin-top:10px"><div class="optbox"><span class="ck"></span><div><div class="tt">同时反推需求草稿</div><div class="dd">保存后打开新建需求表单，按这组工作项预填，人确认才创建</div></div></div></div>
+    </div>
+    <div class="ft"><button class="btn">放弃</button><button class="btn primary">确认保存</button></div>
+  </div>
+</div>
+</body>
+</html>

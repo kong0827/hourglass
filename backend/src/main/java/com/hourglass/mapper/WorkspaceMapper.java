@@ -44,6 +44,21 @@ public interface WorkspaceMapper {
 
     int updateAccessPolicy(@Param("id") String id, @Param("policy") String policy);
 
+    /** 更新周扫开关与下次执行时间（关：nextAt 传 null） */
+    int updateGovScan(@Param("id") String id, @Param("enabled") boolean enabled,
+                      @Param("nextAt") java.time.LocalDateTime nextAt);
+
+    /** 回写周扫完成时间、计数与下一次执行时间 */
+    int finishGovScan(@Param("id") String id, @Param("lastAt") java.time.LocalDateTime lastAt,
+                      @Param("counts") String counts, @Param("nextAt") java.time.LocalDateTime nextAt);
+
+    /** 到期待扫的空间（next_at 为空也返回，用于首次排期而不立即扫描） */
+    List<String> selectDueGovScans(@Param("now") java.time.LocalDateTime now, @Param("limit") int limit);
+
+    /** 乐观占位：只有仍在到期状态的记录才能推进 next_at，避免多实例重复扫描 */
+    int claimGovScan(@Param("id") String id, @Param("now") java.time.LocalDateTime now,
+                     @Param("nextAt") java.time.LocalDateTime nextAt);
+
     int deleteById(String id);
 
     /** 该账号是唯一空间主的共享空间数量（删账号前校验，其他空间主不受影响） */

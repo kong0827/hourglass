@@ -871,17 +871,12 @@ function render(){
       + '</div>';
   }).join("") + '</div>';
 }
-/* 全部项目模式下按项目分泳道，泳道头即项目名，卡片不再重复；聚焦项目时直接平铺。
-   选了分组维度时改用维度组头（BOARD-5），项目不再作为默认泳道。 */
+/* 列内始终按所选维度归堆（BOARD-5）；默认按类型，项目归属由卡片标签承担，
+   选「不分组」时直接平铺。 */
 function demBoardCardsHTML(items){
   if(!items.length) return "";
   if(demSmart.group !== "none") return demDimLanesHTML(items);
   return items.map(cardHTML).join("");
-  return demBoardLanes(items).map(function(g){
-    return '<div class="bkl-lane"><div class="bkl-lane-head"><span class="bkl-lane-name">' + esc(g.label) + '</span>'
-      + '<span class="bkl-lane-count">' + g.rows.length + ' 条</span></div>'
-      + g.rows.map(function(d){ return cardHTML(d); }).join("") + '</div>';
-  }).join("");
 }
 function demDimLanesHTML(items){
   var dim = demSmart.group, subDim = demSubDim();
@@ -909,26 +904,6 @@ function demDimLanesHTML(items){
     return '<div class="bkl-lane is-dim"><div class="bkl-lane-head"><span class="bkl-lane-name">' + esc(g.label) + '</span>'
       + '<span class="bkl-lane-count">' + g.rows.length + ' 条</span></div>' + body + '</div>';
   }).join("");
-}
-/* 泳道顺序跟随项目选择器（空间 sort_order），不在 reqList 的项目兜底排最后 */
-function demBoardLanes(items){
-  var groups = {}, order = [];
-  items.forEach(function(d){
-    var key = d.reqId || "__none";
-    if(!groups[key]){ groups[key] = []; order.push(key); }
-    groups[key].push(d);
-  });
-  var rank = {};
-  rt.reqList.forEach(function(r, i){ rank[r.id] = i; });
-  order.sort(function(a, b){
-    var ai = rank[a] === undefined ? 9999 : rank[a], bi = rank[b] === undefined ? 9999 : rank[b];
-    if(ai !== bi) return ai - bi;
-    return demBoardLaneLabel(a).localeCompare(demBoardLaneLabel(b), "zh-CN");
-  });
-  return order.map(function(k){ return { key:k, label:demBoardLaneLabel(k), rows:groups[k] }; });
-}
-function demBoardLaneLabel(key){
-  return key === "__none" ? "未归类" : (reqNameById(key) || "未命名项目");
 }
 /* 行内只保留当前状态的主操作，其余动作收进“更多”，删除仍走危险色与确认 */
 function demandMenuItems(d, opts){
@@ -3890,6 +3865,9 @@ function openDemandDialog(d){
   var headSub = $("demandHeadSub"), headTag = $("demandHeadTag");
   if(headSub) headSub.textContent = d ? "保存后只更新内容，不改变当前状态" : "提交后进入待评审，通过后才进入已通过";
   if(headTag) headTag.textContent = d ? statusName(d.status) : "待评审";
+  /* 编辑态验收行已挂 AI 生成入口，不再保留「建议填写」提示，避免两个小胶囊并排 */
+  var acceptOpt = $("dAcceptOpt");
+  if(acceptOpt) acceptOpt.hidden = !!d;
   var footNote = $("demandFootNote");
   if(footNote){
     footNote.hidden = false;

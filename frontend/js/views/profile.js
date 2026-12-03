@@ -729,6 +729,7 @@ if($("meAiClear")){
 /* ==================== AI 执行治理 ==================== */
 var aiGovernance = null;
 var aiGovernanceProjects = [];
+var aiDomains = null;
 var AI_GRANT_ACTIONS = {
   create_task: "新建工作项", create_demand: "新建需求", demand_action: "需求流转",
   move_task: "工作项移列", update_task: "更新工作项", update_demand: "更新需求",
@@ -760,6 +761,7 @@ function loadAiGovernance(){
     fillAiGovernanceProjects();
   }).catch(function(){ aiGovernanceProjects = []; });
   loadAiTriggers();
+  loadAiDomains();
 }
 function renderAiGovernance(){
   if(!aiGovernance) return;
@@ -793,6 +795,72 @@ function fillAiGovernanceProjects(){
       return '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + '</option>';
     }).join("");
     el.value = current;
+  });
+}
+function loadAiDomains(){
+  var box = $("meAiDomainList");
+  if(!box) return;
+  box.innerHTML = '<div class="foot-note">加载中…</div>';
+  API.get("/api/ai/assistant/governance/domains").then(function(d){
+    aiDomains = d || { domains: [] };
+    renderAiDomains();
+  }).catch(function(ex){
+    aiDomains = null;
+    box.innerHTML = '<div class="foot-note">能力域加载失败：' + esc(ex.message || "未知错误") + '</div>';
+  });
+}
+function renderAiDomains(){
+  var box = $("meAiDomainList");
+  if(!box || !aiDomains) return;
+  var canManage = !!aiDomains.canManage;
+  var rows = aiDomains.domains || [];
+  box.innerHTML = rows.length ? rows.map(function(r){
+    var enabled = r.enabled !== false, suggest = r.tier === "suggest";
+    return '<div class="ai-domain-row' + (enabled ? '' : ' is-off') + '" data-domain-row="' + esc(r.domain) + '">' +
+      '<div class="ai-domain-main"><b>' + esc(r.name) +
+        ' <span class="ai-domain-count">' + (r.capabilityCount || 0) + ' 项能力</span></b>' +
+        '<small>' + esc(r.description || "") + '</small></div>' +
+      '<label class="ai-domain-switch"><input type="checkbox" data-domain-switch="' + esc(r.domain) + '"' +
+        (enabled ? ' checked' : '') + (canManage ? '' : ' disabled') + ' /> 开启</label>' +
+      '<div class="ai-domain-tiers" role="group" aria-label="授权档位">' +
+        '<button type="button" data-domain-tier="suggest" aria-pressed="' + suggest + '"' +
+          (canManage ? '' : ' disabled') + '>只建议</button>' +
+        '<button type="button" data-domain-tier="confirm" aria-pressed="' + (!suggest) + '"' +
+          (canManage ? '' : ' disabled') + '>确认执行</button>' +
+      '</div></div>';
+  }).join("") : '<div class="foot-note">暂无能力域。</div>';
+  var saveBtn = $("meAiDomainSave");
+  if(saveBtn) saveBtn.disabled = !canManage;
+  var note = $("meAiDomainNote");
+  if(note){
+    note.textContent = canManage ? "按能力域统一生效；只建议档位不会直接写入。"
+      : "只有空间主或管理员可以调整能力域。";
+    note.className = "foot-note";
+  }
+}
+function findAiDomain(id){
+  var list = (aiDomains && aiDomains.domains) || [];
+  for(var i = 0; i < list.length; i++){ if(list[i].domain === id) return list[i]; }
+  return null;
+}
+function saveAiDomains(){
+  if(!aiDomains || !aiDomains.canManage) return;
+  var btn = $("meAiDomainSave");
+  var payload = (aiDomains.domains || []).map(function(r){
+    return { domain: r.domain, enabled: r.enabled !== false, tier: r.tier === "suggest" ? "suggest" : "confirm" };
+  });
+  if(!payload.length) return;
+  btn.disabled = true;
+  API.post("/api/ai/assistant/governance/domains", { domains: payload }).then(function(d){
+    btn.disabled = false;
+    aiDomains = d || aiDomains;
+    renderAiDomains();
+    aiGovernanceMessage("能力域设置已保存");
+  }).catch(function(ex){
+    btn.disabled = false;
+    aiGovernanceMessage(ex.message || "保存能力域失败", true);
+    var note = $("meAiDomainNote");
+    if(note){ note.textContent = ex.message || "保存能力域失败"; note.className = "foot-note is-error"; }
   });
 }
 function saveAiPolicy(){
@@ -930,6 +998,27 @@ function setAiTriggerEnabled(id, enabled){
 if($("meAiPolicySave")) $("meAiPolicySave").addEventListener("click", saveAiPolicy);
 if($("meAiGrantSave")) $("meAiGrantSave").addEventListener("click", saveAiGrant);
 if($("meAiPreferenceSave")) $("meAiPreferenceSave").addEventListener("click", saveAiPreference);
+if($("meAiDomainSave")) $("meAiDomainSave").addEventListener("click", saveAiDomains);
+if($("meAiDomainList")) $("meAiDomainList").addEventListener("change", function(e){
+  var sw = e.target.closest("[data-domain-switch]");
+  if(!sw || !aiDomains) return;
+  var row = findAiDomain(sw.dataset.domainSwitch);
+  if(!row) return;
+  row.enabled = sw.checked;
+  var el = sw.closest(".ai-domain-row");
+  if(el) el.classList.toggle("is-off", !sw.checked);
+});
+if($("meAiDomainList")) $("meAiDomainList").addEventListener("click", function(e){
+  var btn = e.target.closest("[data-domain-tier]");
+  if(!btn || !aiDomains) return;
+  var wrap = btn.closest("[data-domain-row]");
+  var row = wrap ? findAiDomain(wrap.dataset.domainRow) : null;
+  if(!row) return;
+  row.tier = btn.dataset.domainTier;
+  wrap.querySelectorAll("[data-domain-tier]").forEach(function(b){
+    b.setAttribute("aria-pressed", String(b === btn));
+  });
+});
 if($("meAiTriggerCreate")) $("meAiTriggerCreate").addEventListener("click", createAiTrigger);
 if($("meAiTriggerType")) $("meAiTriggerType").addEventListener("change", syncAiTriggerFields);
 if($("meAiTriggerList")) $("meAiTriggerList").addEventListener("click", function(e){

@@ -99,7 +99,9 @@ function render(dlg) {
   var sections = state.sections || [];
   dlg.querySelector("#aiPrdFacts").textContent = factsLine(state.demand, res);
   var meta = demandTag(state.demand) || "";
-  meta = (meta ? meta + " · " : "") + "AI 草稿 v1 · 章节模板固定六段 · 未落库";
+  var ver = state.demand && state.demand.versionName;
+  meta = (meta ? meta + " · " : "") + (ver ? "版本 " + ver + " · " : "")
+    + "AI 草稿 v1 · 章节模板固定六段 · 未落库";
   dlg.querySelector("#aiPrdMeta").textContent = meta;
   var body = dlg.querySelector("#aiPrdSections");
   body.innerHTML = sections.map(function (s, i) {

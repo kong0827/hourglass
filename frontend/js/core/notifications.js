@@ -949,6 +949,7 @@ function routeNotificationLink(kind, refId, type){
     return true;
   }
   if(kind === "workspace"){ go("settings"); return true; }
+  if(kind === "governance"){ go("settings", function(m){ m.setSettingsTab("governance"); }); return true; }
   if(kind === "member"){ go("settings", function(m){ m.setSettingsTab("members"); }); return true; }
   if(kind === "mywork"){ go("mine"); return true; }
   return false;

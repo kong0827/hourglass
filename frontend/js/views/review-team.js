@@ -15,6 +15,8 @@ var detailLoading = false;
 var detailError = "";
 var detailTrigger = null;
 var memberFilter = "all";
+/* 团队周回顾 AI 起草：按「周 + 项目」保存，编辑中切周前不应串到另一周 */
+var draft = null;
 
 var DETAIL_LABEL = {
   "dem-created": "需求 · 本周新增",
@@ -710,6 +712,212 @@ function emptyHTML(d) {
     '<button class="btn" type="button" data-rv-refresh>刷新</button></div></div>';
 }
 
+/* -------------------- 团队周回顾 AI 起草 -------------------- */
+
+function weekKey(d) {
+  return String(d.weekOffset) + "|" + (d.reqId || "");
+}
+
+function newDraft() {
+  return {
+    key: "", loadedKey: "", summary: "", nextFocus: "",
+    savedSummary: "", savedNextFocus: "", saved: false, savedAt: "", savedBy: "",
+    loading: false, aiBusy: false, saving: false, error: ""
+  };
+}
+
+/** 渲染前先把状态对齐到当前周：同一周保留编辑中内容，换周则重置 */
+function prepareDraft(d) {
+  var key = weekKey(d);
+  if (!draft || draft.key !== key) {
+    draft = newDraft();
+    draft.key = key;
+  }
+}
+
+function draftCardHTML(d) {
+  var wk = weekWord(d);
+  var st = draft || newDraft();
+  return '<section class="rv-card rv-draft" aria-labelledby="rvDraftTitle">' +
+    '<div class="rv-card-head">' +
+      '<span class="rv-draft-ico">' + icon("ai", 14) + "</span>" +
+      '<h2 id="rvDraftTitle">' + wk + "总结与下周关注</h2>" +
+      '<span class="rv-hint">同步到周会或上级，可编辑后保存</span>' +
+      '<div class="rv-card-act">' +
+        '<span class="rv-tag plum">AI 草稿</span>' +
+        '<button class="rv-draft-ai" type="button" data-rv-draft="ai"' + (st.aiBusy ? " disabled" : "") + ">" +
+          icon("ai", 13) + (st.aiBusy ? "起草中…" : "AI 起草") + "</button>" +
+      "</div>" +
+    "</div>" +
+    '<div class="rv-draft-body">' +
+      '<div class="rv-draft-block">' +
+        '<label for="rvDraftSummary">本周总结 <span class="n">建议 2–4 条，一条一行</span></label>' +
+        '<textarea id="rvDraftSummary" data-rv-draft-field="summary" spellcheck="false" ' +
+          'placeholder="点右上角 AI 起草，或直接写下本周关键进展"></textarea>' +
+      "</div>" +
+      '<div class="rv-draft-block">' +
+        '<label for="rvDraftNext">下周关注点 <span class="n">从风险与进行中推出，不发明新方向</span></label>' +
+        '<textarea id="rvDraftNext" data-rv-draft-field="nextFocus" spellcheck="false" ' +
+          'placeholder="下周需要盯的风险、进行中的事、即将到期的里程碑"></textarea>' +
+      "</div>" +
+    "</div>" +
+    '<div class="rv-draft-foot">' +
+      '<button class="btn primary sm" type="button" data-rv-draft="save">保存草稿</button>' +
+      '<button class="btn sm" type="button" data-rv-draft="undo" disabled>撤销未保存</button>' +
+      '<span class="rv-draft-meta" id="rvDraftMeta"></span>' +
+      '<span class="sp"></span>' +
+      '<span class="rv-draft-range">' + wk + " " + esc(md(d.weekStart)) + " — " + esc(md(d.weekEnd)) + "</span>" +
+    "</div>" +
+    '<div class="rv-draft-note"><span class="dot"></span>数字来自' + wk +
+      "回顾统计，AI 只引用不新增；保存后团队与管理员可见。</div>" +
+    "</section>";
+}
+
+function paintDraftValues() {
+  if (!draft) return;
+  var s = $("rvDraftSummary");
+  var n = $("rvDraftNext");
+  if (s && document.activeElement !== s) s.value = draft.summary || "";
+  if (n && document.activeElement !== n) n.value = draft.nextFocus || "";
+}
+
+function syncDraftUI() {
+  var st = draft;
+  if (!st) return;
+  st.dirty = (st.summary || "") !== (st.savedSummary || "") ||
+    (st.nextFocus || "") !== (st.savedNextFocus || "");
+  var aiBtn = document.querySelector('#reviewTeamView [data-rv-draft="ai"]');
+  var saveBtn = document.querySelector('#reviewTeamView [data-rv-draft="save"]');
+  var undoBtn = document.querySelector('#reviewTeamView [data-rv-draft="undo"]');
+  if (aiBtn) {
+    aiBtn.disabled = st.aiBusy;
+    aiBtn.innerHTML = icon("ai", 13) + (st.aiBusy ? "起草中…" : "AI 起草");
+  }
+  if (saveBtn) saveBtn.disabled = st.saving;
+  if (undoBtn) undoBtn.disabled = !st.dirty || st.saving;
+  var meta = $("rvDraftMeta");
+  if (!meta) return;
+  if (st.error) { meta.className = "rv-draft-meta err"; meta.textContent = st.error; }
+  else if (st.aiBusy) { meta.className = "rv-draft-meta"; meta.textContent = "AI 正在按本周统计起草…"; }
+  else if (st.saving) { meta.className = "rv-draft-meta"; meta.textContent = "保存中…"; }
+  else if (st.dirty) { meta.className = "rv-draft-meta dirty"; meta.textContent = "未保存 · 修改尚未提交"; }
+  else if (st.saved) {
+    meta.className = "rv-draft-meta save";
+    meta.textContent = "已保存" + (st.savedBy ? " · " + st.savedBy : "") + (st.savedAt ? " · " + st.savedAt : "");
+  } else { meta.className = "rv-draft-meta"; meta.textContent = st.loading ? "读取草稿…" : "还没有草稿，可点 AI 起草或直接填写"; }
+}
+
+function loadDraft(d) {
+  var key = weekKey(d);
+  var st = draft;
+  st.loading = true;
+  st.error = "";
+  syncDraftUI();
+  API.get("/api/review/team/draft", { weekOffset: d.weekOffset, reqId: d.reqId || null })
+    .then(function (v) {
+      if (!draft || draft.key !== key) return;
+      draft.loading = false;
+      draft.loadedKey = key;
+      draft.saved = !!(v && v.saved);
+      draft.summary = (v && v.summary) || "";
+      draft.nextFocus = (v && v.nextFocus) || "";
+      draft.savedSummary = draft.summary;
+      draft.savedNextFocus = draft.nextFocus;
+      draft.savedAt = (v && v.updatedAt) || "";
+      draft.savedBy = (v && v.updatedBy) || "";
+      paintDraftValues();
+      syncDraftUI();
+    })
+    .catch(function (ex) {
+      if (!draft || draft.key !== key) return;
+      draft.loading = false;
+      draft.error = (ex && ex.message) || "草稿读取失败";
+      syncDraftUI();
+    });
+}
+
+function hydrateDraft(d) {
+  paintDraftValues();
+  syncDraftUI();
+  var key = weekKey(d);
+  if (draft.loadedKey !== key && !draft.loading) loadDraft(d);
+}
+
+function runDraft(d) {
+  var st = draft;
+  if (!st || st.aiBusy) return;
+  var key = weekKey(d);
+  st.aiBusy = true;
+  st.error = "";
+  syncDraftUI();
+  API.post("/api/ai/review/team-draft", { weekOffset: d.weekOffset, reqId: d.reqId || null })
+    .then(function (res) {
+      if (!draft || draft.key !== key) return;
+      draft.aiBusy = false;
+      draft.summary = (res && res.summary) || "";
+      draft.nextFocus = (res && res.nextFocus) || "";
+      paintDraftValues();
+      syncDraftUI();
+    })
+    .catch(function (ex) {
+      if (!draft || draft.key !== key) return;
+      draft.aiBusy = false;
+      draft.error = (ex && ex.message) || "AI 起草失败，请重试";
+      syncDraftUI();
+    });
+}
+
+function saveDraft(d) {
+  var st = draft;
+  if (!st || st.saving) return;
+  var summary = st.summary || "";
+  var nextFocus = st.nextFocus || "";
+  if (!summary.trim() && !nextFocus.trim()) {
+    st.error = "本周总结与下周关注点不能都为空";
+    syncDraftUI();
+    return;
+  }
+  var key = weekKey(d);
+  st.saving = true;
+  st.error = "";
+  syncDraftUI();
+  API.put("/api/review/team/draft", {
+    weekOffset: d.weekOffset, reqId: d.reqId || "", summary: summary, nextFocus: nextFocus
+  }).then(function (v) {
+    if (!draft || draft.key !== key) return;
+    draft.saving = false;
+    draft.saved = true;
+    draft.savedSummary = summary;
+    draft.savedNextFocus = nextFocus;
+    draft.savedAt = (v && v.updatedAt) || "";
+    draft.savedBy = (v && v.updatedBy) || "";
+    syncDraftUI();
+  }).catch(function (ex) {
+    if (!draft || draft.key !== key) return;
+    draft.saving = false;
+    draft.error = (ex && ex.message) || "保存失败，请重试";
+    syncDraftUI();
+  });
+}
+
+function undoDraft() {
+  var st = draft;
+  if (!st) return;
+  st.summary = st.savedSummary || "";
+  st.nextFocus = st.savedNextFocus || "";
+  st.error = "";
+  paintDraftValues();
+  syncDraftUI();
+}
+
+function onDraftInput(e) {
+  var ta = e.target.closest("[data-rv-draft-field]");
+  if (!ta || !draft) return;
+  draft[ta.dataset.rvDraftField] = ta.value;
+  draft.error = "";
+  syncDraftUI();
+}
+
 function renderTeamReview(d) {
   closeDetailDrawer(false);
   teamData = d;
@@ -722,12 +930,14 @@ function renderTeamReview(d) {
     el.innerHTML = emptyHTML(d);
     return;
   }
-  el.innerHTML = briefHTML(d) + statTableHTML(d) +
+  prepareDraft(d);
+  el.innerHTML = briefHTML(d) + draftCardHTML(d) + statTableHTML(d) +
     '<div class="rv-grid2">' + completionHTML(d) + releaseHTML(d) + "</div>" +
     qualityHTML(d) +
     docsHTML(d) +
     membersHTML(d) +
     '<div class="rv-grid2">' + projectsHTML(d) + risksHTML(d) + "</div>";
+  hydrateDraft(d);
 }
 
 function renderTeamLoading() {
@@ -838,6 +1048,14 @@ function openItem(kind, id) {
 
 var teamEl = $("reviewTeamView");
 if (teamEl) teamEl.addEventListener("click", function (e) {
+  var draftBtn = e.target.closest("[data-rv-draft]");
+  if (draftBtn) {
+    var act = draftBtn.dataset.rvDraft;
+    if (act === "ai") runDraft(teamData);
+    else if (act === "save") saveDraft(teamData);
+    else if (act === "undo") undoDraft();
+    return;
+  }
   var b = e.target.closest("[data-rvd]");
   if (b) { toggleDetail(b.dataset.rvd, b); return; }
   var item = e.target.closest("[data-rv-id]");
@@ -856,6 +1074,7 @@ if (teamEl) teamEl.addEventListener("click", function (e) {
   var chip = e.target.closest("[data-rv-mfilter]");
   if (chip) { setMemberFilter(chip.dataset.rvMfilter); return; }
 });
+if (teamEl) teamEl.addEventListener("input", onDraftInput);
 
 /* 明细抽屉：关闭 / 重试 / 条目跳转都在抽屉内处理，页面只负责打开 */
 (function wireDetailDrawer() {

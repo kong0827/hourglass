@@ -239,6 +239,29 @@
     },
     postForm: function (path, urlencoded) {
       return request("POST", path, urlencoded, true);
+    },
+    /* 下载类接口（CSV 等）直接走 fetch，避免 JSON 解析；自动带当前空间与登录态 */
+    download: function (path, params, fallbackName) {
+      var url = resolveRoot(path + buildQuery(params));
+      if (window.CURRENT_WORKSPACE) {
+        url += (url.indexOf("?") === -1 ? "?" : "&") + "workspace=" + encodeURIComponent(window.CURRENT_WORKSPACE);
+      }
+      return fetch(url, { credentials: "same-origin" }).then(function (res) {
+        if (!res.ok) throw new Error("导出失败（HTTP " + res.status + "）");
+        var cd = res.headers.get("Content-Disposition") || "";
+        var hit = /filename="?([^";]+)"?/.exec(cd);
+        return res.blob().then(function (blob) {
+          var a = document.createElement("a");
+          var obj = URL.createObjectURL(blob);
+          a.href = obj;
+          a.download = fallbackName || (hit && hit[1]) || "export.csv";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(obj); }, 5000);
+          return true;
+        });
+      });
     }
 };
 
