@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
+import com.hourglass.common.DefectMeta;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiConfig;
@@ -9,6 +10,7 @@ import com.hourglass.dto.AiSplitResponse;
 import com.hourglass.dto.AiUsage;
 import com.hourglass.dto.GanttDepRequest;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.TaskMapper;
@@ -19,6 +21,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,11 +57,13 @@ public class AiReqDocService {
     private final TaskCommandService taskService;
     private final ProjectAccessService projectAccess;
     private final GanttService ganttService;
+    private final DemandService demandService;
     private final ObjectMapper om = new ObjectMapper();
 
     public AiReqDocService(RequirementDocService docService, TaskMapper taskMapper,
                            AiConfigService configService, AiClient client, TaskCommandService taskService,
-                           ProjectAccessService projectAccess, GanttService ganttService) {
+                           ProjectAccessService projectAccess, GanttService ganttService,
+                           DemandService demandService) {
         this.docService = docService;
         this.taskMapper = taskMapper;
         this.configService = configService;
@@ -66,6 +71,7 @@ public class AiReqDocService {
         this.taskService = taskService;
         this.projectAccess = projectAccess;
         this.ganttService = ganttService;
+        this.demandService = demandService;
     }
 
     // ==================== 拆分成任务草稿 ====================
@@ -340,6 +346,41 @@ public class AiReqDocService {
                 req.setReqId(doc.getReqId());
                 req.setReqDocId(docId);
                 req.setProgress(0);
+                req.setItemType(normalizeItemType(d.getItemType()));
+                if ("bug".equals(req.getItemType())) {
+                    /* 缺陷必须带严重度；拆分卡片默认「一般」，模型草稿缺省时也按一般兜底 */
+                    String severity = trim(d.getSeverity(), 16);
+                    if (severity.isEmpty()) {
+                        severity = DefectMeta.SEVERITY_MAJOR;
+                    } else if (!DefectMeta.isSeverity(severity)) {
+                        throw AppException.badRequest("缺陷严重度不合法");
+                    }
+                    req.setSeverity(severity);
+                }
+                String demandId = trim(d.getDemandId(), 32);
+                if (!demandId.isEmpty()) {
+                    /* 关联需求必须可见且与文档同项目：由这里复核，避免把跨项目需求带进工作项 */
+                    if (doc.getReqId() == null) {
+                        throw AppException.badRequest("空间级文档不能关联需求");
+                    }
+                    Demand demand;
+                    try {
+                        demand = demandService.getVisible(workspaceId, userId, demandId);
+                    } catch (AppException e) {
+                        demand = null;
+                    }
+                    if (demand == null) {
+                        throw AppException.badRequest("需求不存在或你没有访问权限");
+                    }
+                    if (!doc.getReqId().equals(demand.getReqId())) {
+                        throw AppException.badRequest("只能关联同项目的需求");
+                    }
+                    req.setDemandId(demand.getId());
+                }
+                String versionId = trim(d.getVersionId(), 32);
+                if (!versionId.isEmpty()) {
+                    req.setVersionIds(Collections.singletonList(versionId));
+                }
                 Task t = taskService.create(userId, workspaceId, req);
                 out.setCreated(out.getCreated() + 1);
                 createdByIndex.put(d.getDraftIndex() == null ? pos : d.getDraftIndex(), t.getId());
@@ -426,6 +467,15 @@ public class AiReqDocService {
             tr.prepend(cells.toString());
         }
         return d.text().replace("\\n", "\n").replaceAll("\n{3,}", "\n\n").trim();
+    }
+
+    /** 拆分确认里的类型只收工作项类型；空或未知按 task，避免把任意字符串写进看板 */
+    static String normalizeItemType(String t) {
+        String v = t == null ? "" : t.trim().toLowerCase(Locale.ROOT);
+        if (v.equals("bug") || v.equals("story") || v.equals("epic")) {
+            return v;
+        }
+        return "task";
     }
 
     static String normalizePriority(String p) {

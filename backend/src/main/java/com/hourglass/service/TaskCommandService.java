@@ -519,6 +519,40 @@ public class TaskCommandService {
         return savedTaskResponse(userId, workspaceId, tid);
     }
 
+    /**
+     * 关联治理撤销：需求与负责人一起恢复到批次记录的前值（两者都可为空）。
+     * 不走整单 update —— 该接口无法把需求清空，也会把未提交字段一并回写；
+     * 权限、锁与审计口径与详情保存一致，需求完成状态对前后两个需求各重算一次。
+     */
+    @Transactional
+    public void restoreGovernance(String userId, String workspaceId, String taskId,
+                                  String demandId, String ownerUserId, String ownerName) {
+        Task old = scopeLock.lockTask(workspaceId, taskId);
+        if (old == null || old.getDeletedAt() != null) {
+            throw AppException.notFound("任务不存在");
+        }
+        projectAccess.assertViewTask(workspaceId, userId, old);
+        projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+        String beforeDemand = old.getDemandId();
+        if (taskMapper.restoreGovernanceFields(workspaceId, taskId, Texts.trimToNull(demandId),
+                Texts.trimToNull(ownerUserId), Texts.trimToNull(ownerName)) != 1) {
+            throw new AppException(409, "任务已被其他人修改，请刷新后重试");
+        }
+        Task after = new Task();
+        after.setId(taskId);
+        after.setDemandId(demandId);
+        logDemandChange(userId, workspaceId, old, after);
+        audit.log(userId, workspaceId, taskId, "update",
+                "撤销关联治理写入：「" + old.getTitle() + "」");
+        demandCompletion.refreshCompletion(workspaceId, beforeDemand);
+        if (!Objects.equals(beforeDemand, Texts.trimToNull(demandId))) {
+            demandCompletion.refreshCompletion(workspaceId, Texts.trimToNull(demandId));
+        }
+        if (eventPublisher != null && !AiAgentTriggerService.isAiAction()) {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, "task.changed", old.getReqId()));
+        }
+    }
+
     /** 保存响应与详情一致：读取落库后的绑定，并按最终项目/负责人重新计算发布权限。 */
     private Task savedTaskResponse(String userId, String workspaceId, String id) {
         Task result = taskMapper.selectById(id);

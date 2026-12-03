@@ -20,10 +20,11 @@ import { createMentionPicker } from "../core/mention-picker.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { generateFromDoc } from "../core/ai-case.js";
+import { mountDocStaleness } from "../core/doc-staleness.js";
 import { apply as aiApplyCapabilities, menuHtml as aiMenuHtml, ready as aiCapsReady, snapshot as aiCapsSnapshot } from "../core/ai-actions.js";
 import * as activityUI from "../core/activity-ui.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
-import { DOC_TYPES, PRIORITIES, assocLinkHTML, avatarHTML, colName, docTypeName, fmtTs, pad2, priName, taskDescText, taskPublicationHTML, typeBadgeHTML } from "../lib/format.js";
+import { DOC_TYPES, PRIORITIES, SEVERITY_LABELS, assocLinkHTML, avatarHTML, colName, demandNoText, docTypeName, fmtTs, pad2, priName, taskDescText, taskPublicationHTML, typeBadgeHTML, typeName } from "../lib/format.js";
 import { defaultDraftOwnerOptions, draftOwnerFieldHTML, draftOwnerOptionsHTML, fillDraftOwnerSelects, loadDraftOwnerOptions, memberToOption, openDraftOwnerPicker, optionSubText, readDraftOwner } from "../lib/people-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import * as textDiff from "../lib/text-diff.js";
@@ -3275,6 +3276,18 @@ function renderReqDocReader(doc){
         '</span>' +
       '</div>' +
       '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
+      '<div class="rrd-stale" id="rrdStale" hidden role="status">' +
+        '<span class="rrd-stale-ico" aria-hidden="true">!</span>' +
+        '<div class="rrd-stale-main">' +
+          '<div class="rrd-stale-t" data-stale-summary>关联内容有变更</div>' +
+          '<button class="rrd-stale-toggle" type="button" data-stale-toggle aria-expanded="false">查看变更</button>' +
+          '<ul class="rrd-stale-list" data-stale-list hidden></ul>' +
+        '</div>' +
+        '<div class="rrd-stale-acts">' +
+          '<button class="btn sm soft" type="button" data-stale-ai title="按变更清单生成按节修订草稿（先预览，确认后写回）">✦ AI 修订草稿</button>' +
+          '<button class="btn sm ghost" type="button" data-stale-ignore title="本次不再提示；出现新变更时会再次提醒">忽略本次</button>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
     (doc.format === "sheet" ? '' :
       '<div class="rrd-find" id="rrdFindBar" hidden>' +
@@ -3373,6 +3386,18 @@ function renderReqDocReader(doc){
     watchRrdRel(id);
     bindRrdMention();
     renderReqDocCrumb($("rrdCrumb"), id);
+    mountDocStaleness(doc, {
+      canBody: canBody,
+      canRefresh: doc.format === "markdown",
+      isCurrent: function(){ return splitDocId === id && rrdRenderSeq === renderSeq; },
+      onApplied: function(saved){
+        if(splitDocId !== id || rrdRenderSeq !== renderSeq || !saved) return;
+        rrdDocDetail = saved;
+        renderReqDocReader(saved);
+        syncRrdDocTitle();
+        loadReqDocs(true);
+      }
+    });
   });
   if(doc.format === "sheet"){
     /* 表格阅读：只读挂载 Univer 工作簿，保留合并/样式/列宽 */
@@ -6383,6 +6408,10 @@ function continueReqDocRoute(){
 var aiSplitDrafts = [];
 /* 连续打开不同项目的拆分弹窗时，丢弃上一轮迟到的处理人候选，避免把 A 项目成员填进 B 项目 */
 var aiSplitOwnerSeq = 0;
+/* 关联需求/版本候选与处理人同理：按项目加载，迟到结果不能填进新一轮弹窗 */
+var aiSplitAssocSeq = 0;
+var SPLIT_ITEM_TYPES = ["task", "story", "bug"];
+var SPLIT_SEVERITIES = ["blocker", "critical", "major", "minor"];
 var aiBusy = false;
 /* 本轮草稿的归属文档：编辑页和阅读页共用同一个确认弹窗，创建时以它为准而非当前编辑器 */
 var aiSplitCtx = null;
@@ -6437,6 +6466,120 @@ function runAiSplit(src){
   /* 编辑页可能带着未保存的正文，先落库再拆；阅读页读到的就是已保存版本 */
   if(src.mode === "edit") ensureReqDocSaved(start); else start();
 }
+/* ==================== 目录重排：AI 提议 → 预览 → 应用 / 撤销 ==================== */
+var reqDocTocProposal = null;
+function reqDocTocKindName(k){
+  return k === "merge" ? "合并" : (k === "level" ? "层级" : "移动");
+}
+function reqDocTocSectionsHTML(list, isAfter){
+  var html = "";
+  (list || []).forEach(function(s){
+    var lvl = Math.max(1, Math.min(4, s.level || 2));
+    var moved = isAfter && s.note && s.note.indexOf("移入") >= 0;
+    html += '<div class="tocp-it l' + lvl + (moved ? " mv" : "") + '">'
+      + '<span class="tt">' + esc(s.title || "（无标题）") + '</span>'
+      + (s.note ? '<span class="nt">' + esc(s.note) + '</span>' : "")
+      + '</div>';
+  });
+  return html || '<div class="tocp-empty">—</div>';
+}
+function renderReqDocToc(d){
+  if(!$("dlgReqDocToc")) return;
+  var ops = d.ops || [];
+  $("dlgReqDocTocOps").innerHTML = ops.map(function(op){
+    return '<div class="tocp-op"><span class="k">' + esc(reqDocTocKindName(op.kind)) + '</span>'
+      + '<span>' + esc(op.detail || op.title || "") + '</span></div>';
+  }).join("") || '<div class="tocp-op"><span>没有需要调整的结构</span></div>';
+  if($("dlgReqDocTocOpsN")) $("dlgReqDocTocOpsN").textContent = ops.length ? "（" + ops.length + "）" : "";
+  $("dlgReqDocTocBefore").innerHTML = reqDocTocSectionsHTML(d.before, false);
+  $("dlgReqDocTocAfter").innerHTML = reqDocTocSectionsHTML(d.after, true);
+  $("dlgReqDocTocUsage").textContent = d.usage ? aiUsageText(d.usage) : "";
+  $("dlgReqDocTocApply").textContent = "应用移动（" + ops.length + " 块）";
+  $("dlgReqDocTocApply").disabled = !ops.length;
+  var preview = $("dlgReqDocTocPreview");
+  if(!preview) return;
+  if(d.format === "markdown"){
+    preview.textContent = "预览加载中…";
+    loadMarkdownLib().then(function(){
+      if(!reqDocTocProposal || reqDocTocProposal !== d) return;
+      var html = "";
+      try{ html = window.marked.parse(d.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
+      preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html, REQ_DOC_SANITIZE_CFG) : "";
+    }).catch(function(){ preview.textContent = d.content || ""; });
+  }else{
+    preview.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(d.content || "", REQ_DOC_SANITIZE_CFG) : "";
+  }
+}
+function openReqDocToc(){
+  if(aiBusy) return;
+  if(!editingDocId){ toast("先打开一份文档", "warn"); return; }
+  if(reqDocReadOnly){ toast("你对该文档没有编辑权限", "warn"); return; }
+  if(isUniverDoc() || isSheetDoc()){ toast("在线文档与表格暂不支持目录重排", "warn"); return; }
+  var src = reqDocEditAiSrc();
+  var start = function(){
+    aiBusy = true;
+    aiBtnBusy($("reqDocAiBtn"), true, "整理中…");
+    AIProgress.run({
+      title: "AI 整理目录",
+      desc: "正在读「" + (src.title || "当前文档") + "」的标题树，提出整块移动建议…",
+      hint: "通常需要 10–30 秒；确认前不会写入正文",
+      errorText: aiErrMsg,
+      request: function(signal){
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(src.docId) + "/toc", {}, signal);
+      },
+      onSuccess: function(d){
+        if(!d || !(d.ops || []).length){
+          toast("目录结构已经比较清楚，没有需要调整的地方", "fs");
+          return;
+        }
+        if(editingDocId !== src.docId) return;
+        reqDocTocProposal = d;
+        renderReqDocToc(d);
+        UI.openModal($("dlgReqDocToc"));
+      }
+    }).then(function(){
+      aiBusy = false;
+      aiBtnBusy($("reqDocAiBtn"), false);
+    });
+  };
+  /* 正文有未保存修改：先落库，提议与保存历史都基于同一版 */
+  ensureReqDocSaved(start);
+}
+function setReqDocTocContent(content){
+  if(isMarkdownDoc()){
+    var canvas = $("reqDocMdCanvas");
+    if(!canvas) return false;
+    canvas.value = content || "";
+    renderMarkdownPreview();
+    updateReqDocCount();
+  }else{
+    if(!reqEditor) return false;
+    setReqEditorContents(content || "");
+  }
+  rebuildToc();
+  markReqDocDirty();
+  return true;
+}
+function applyReqDocToc(){
+  var d = reqDocTocProposal;
+  if(!d || !d.content) return;
+  var docId = editingDocId;
+  var baseline = currentReqDocContent();
+  if(!setReqDocTocContent(d.content)){ toast("正文编辑器还没准备好，请稍后再试", "warn"); return; }
+  reqDocTocProposal = null;
+  UI.closeModal($("dlgReqDocToc"));
+  saveReqDoc({ silent: true }).then(function(doc){
+    if(!doc){ toast("目录已应用，但自动保存失败，请手动保存", "warn"); return; }
+    if(editingDocId !== docId) return;
+    UI.toastAction("目录已重排并保存", "撤销", function(){
+      if(editingDocId !== docId){ toast("已切换文档，没有撤销", "warn"); return; }
+      if(!setReqDocTocContent(baseline)) return;
+      saveReqDoc({ silent: true }).then(function(saved){
+        toast(saved ? "已撤销目录重排" : "已恢复正文，但保存失败，请手动保存", saved ? "fs" : "warn");
+      });
+    }, "fs", 10000);
+  });
+}
 /* 用例归属文档所在项目：生成只读正文，创建时才校验项目写权限 */
 function runAiCaseGen(src){
   if(!src) src = reqDocEditAiSrc();
@@ -6460,8 +6603,8 @@ function renderAiSplit(d){
   var hasDep = aiSplitDrafts.some(function(t){ return t.dependsOnIndex >= 0; });
   $("dlgAiSplitMsg").textContent = "「" + (d.reqDocTitle || "") + "」正文 " + (d.docChars || 0)
     + " 字，AI 拆出 " + aiSplitDrafts.length + " 条。勾选的会创建到"
-    + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本文档，标题、优先级和处理人可直接改（处理人默认是你）"
-    + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
+    + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本文档，标题、优先级、处理人、类型、关联需求与版本可直接改"
+    + (proj ? "（关联需求只能选本项目）" : "") + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
   var seedOpts = defaultDraftOwnerOptions();
   var meId = seedOpts.length ? seedOpts[0].id : "";
   $("aiSplitList").innerHTML = aiSplitDrafts.map(function(t, i){
@@ -6469,16 +6612,23 @@ function renderAiSplit(d){
     var opts = PRIORITIES.map(function(x){
       return '<option value="' + x + '"' + (x === p ? " selected" : "") + '>' + x + ' · ' + esc(priName(x)) + '</option>';
     }).join("");
-    return '<div class="ai-item on" data-i="' + i + '">' +
+    return '<div class="ai-item on' + (t.itemType === "bug" ? " is-bug" : "") + '" data-i="' + i + '">' +
       '<input type="checkbox" checked data-pick="' + i + '" aria-label="选择工作项">' +
       '<div class="ai-main">' +
         '<input class="ai-title" type="text" maxlength="60" value="' + esc(t.title) + '" data-title="' + i + '" aria-label="工作项标题">' +
         (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '') +
         '<div class="ai-meta">' +
           '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>' +
+          '<select class="ai-type" data-type="' + i + '" aria-label="类型">' + splitTypeOptionsHTML(t.itemType) + '</select>' +
+          '<select class="ai-sev" data-sev="' + i + '" aria-label="严重度" title="缺陷严重度，仅类型为缺陷时需要">'
+            + splitSeverityOptionsHTML(t.severity) + '</select>' +
           draftOwnerFieldHTML(seedOpts, t.ownerUserId || meId, i) +
           '<select class="ai-owner" data-owner="' + i + '" hidden aria-label="处理人">'
             + draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>' +
+          '<select class="ai-demand" data-demand="' + i + '" aria-label="关联需求" title="只能关联本项目需求；稍后可在详情里调整">'
+            + splitAssocHeadHTML("不关联需求") + '</select>' +
+          '<select class="ai-version" data-version="' + i + '" aria-label="版本" title="可稍后在详情里调整">'
+            + splitAssocHeadHTML("不加入版本") + '</select>' +
           (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '') +
           (t.reason ? '<span class="ai-reason">' + esc(t.reason) + '</span>' : '') +
         '</div>' +
@@ -6491,6 +6641,89 @@ function renderAiSplit(d){
     if(seq !== aiSplitOwnerSeq || !opts || !opts.length) return;
     fillDraftOwnerSelects($("aiSplitList"), opts);
   });
+  var assocSeq = ++aiSplitAssocSeq;
+  loadSplitAssocOptions(ctx.reqId).then(function(opts){
+    if(assocSeq !== aiSplitAssocSeq) return;
+    fillSplitAssocSelects($("aiSplitList"), opts);
+  });
+}
+function splitTypeOptionsHTML(value){
+  var cur = SPLIT_ITEM_TYPES.indexOf(value) >= 0 ? value : "task";
+  return SPLIT_ITEM_TYPES.map(function(v){
+    return '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + esc(typeName(v)) + '</option>';
+  }).join("");
+}
+/* 严重度只在类型为「缺陷」时显示，默认一般；其它类型不随创建提交 */
+function splitSeverityOptionsHTML(value){
+  var cur = SPLIT_SEVERITIES.indexOf(value) >= 0 ? value : "major";
+  return SPLIT_SEVERITIES.map(function(v){
+    return '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + esc(SEVERITY_LABELS[v] || v) + '</option>';
+  }).join("");
+}
+function splitAssocHeadHTML(label){
+  return '<option value="">' + label + '</option>';
+}
+/* 关联需求/版本候选按文档所属项目加载；空间级文档没有项目，只留「不关联」 */
+function loadSplitAssocOptions(reqId){
+  if(!reqId) return Promise.resolve({ demands: [], versions: [] });
+  return Promise.all([
+    API.getAllPages("/api/demands", { reqId: reqId }).catch(function(){ return []; }),
+    API.get("/api/versions", { reqId: reqId }).catch(function(){ return []; })
+  ]).then(function(res){
+    var demands = (res[0] || []).filter(function(d){
+      /* 已关闭/已完成的需求不能再新建关联工作项（与服务端校验一致） */
+      return ["closed", "done", "rej", "canceled"].indexOf(d.status) < 0;
+    }).map(function(d){
+      var label = d.title || "";
+      if(d.demandNo) label += " · " + demandNoText(d.demandNo);
+      /* 计划状态的需求带目标版本；工作项不选版本时后端会跟随它 */
+      return { value: d.id, label: label, versionId: d.status === "plan" ? (d.versionId || "") : "" };
+    });
+    var versions = (res[1] || []).filter(function(v){ return !v.releasedAt && ["released", "closed", "canceled"].indexOf(v.status) < 0; })
+      .map(function(v){ return { value: v.id, label: v.name }; });
+    return { demands: demands, versions: versions };
+  }).catch(function(){ return { demands: [], versions: [] }; });
+}
+function fillSplitAssocSelects(root, opts){
+  if(!root) return;
+  fillDemands(root.querySelectorAll("[data-demand]"), opts.demands);
+  fillOne(root.querySelectorAll("[data-version]"), "不加入版本", opts.versions);
+  function fillDemands(list, items){
+    Array.prototype.slice.call(list).forEach(function(sel){
+      var keep = sel.value;
+      sel.innerHTML = splitAssocHeadHTML("不关联需求") + items.map(function(o){
+        return '<option value="' + esc(o.value) + '" data-target-version="' + esc(o.versionId || "") + '">'
+          + esc(o.label) + '</option>';
+      }).join("");
+      if(keep) sel.value = keep;
+    });
+  }
+  function fillOne(list, head, items){
+    Array.prototype.slice.call(list).forEach(function(sel){
+      /* 候选回来前用户可能已经改过，保留当前选择 */
+      var keep = sel.value;
+      sel.innerHTML = splitAssocHeadHTML(head) + items.map(function(o){
+        return '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>';
+      }).join("");
+      if(keep) sel.value = keep;
+    });
+  }
+}
+/* 选中的需求若带目标版本且工作项没选版本，就说明「不选=跟随需求版本」，避免和后端实际行为不一致 */
+function syncSplitDemandHint(row){
+  if(!row) return;
+  var dem = row.querySelector("[data-demand]");
+  var ver = row.querySelector("[data-version]");
+  if(!dem || !ver || !ver.options.length) return;
+  var opt = dem.options[dem.selectedIndex];
+  var target = opt ? (opt.getAttribute("data-target-version") || "") : "";
+  var head = ver.options[0];
+  var label = "不加入版本";
+  if(target && !ver.value){
+    var match = Array.prototype.filter.call(ver.options, function(o){ return o.value === target; })[0];
+    label = match ? "跟随需求版本（" + match.textContent + "）" : "跟随需求版本";
+  }
+  head.textContent = label;
 }
 function applyAiSplit(){
   var ctx = aiSplitCtx;
@@ -6506,11 +6739,20 @@ function applyAiSplit(){
     var title = (titleEl ? titleEl.value : src.title || "").trim();
     if(!title) continue;
     var priEl = nodes[i].querySelector("[data-pri]");
+    var typeEl = nodes[i].querySelector("[data-type]");
+    var sevEl = nodes[i].querySelector("[data-sev]");
+    var demandEl = nodes[i].querySelector("[data-demand]");
+    var versionEl = nodes[i].querySelector("[data-version]");
     var owner = readDraftOwner(nodes[i]);
+    var itemType = typeEl ? typeEl.value : (src.itemType || "task");
     picked.push({
       title: title,
       description: src.description || "",
       priority: priEl ? priEl.value : (src.priority || "P2"),
+      itemType: itemType,
+      severity: itemType === "bug" && sevEl ? sevEl.value : null,
+      demandId: demandEl && demandEl.value ? demandEl.value : null,
+      versionId: versionEl && versionEl.value ? versionEl.value : null,
       owner: owner.owner || null,
       ownerUserId: owner.ownerUserId || null,
       dependsOnIndex: src.dependsOnIndex == null ? -1 : src.dependsOnIndex,
@@ -7435,17 +7677,31 @@ if($("reqDocAiSplit")){
   if($("reqDocAiAsk")) $("reqDocAiAsk").addEventListener("click", function(){
     openAiDocInsight(reqDocEditAiSrc(), "ask");
   });
+  if($("reqDocAiToc")) $("reqDocAiToc").addEventListener("click", function(){ openReqDocToc(); });
+  if($("dlgReqDocTocX")) $("dlgReqDocTocX").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
+  if($("dlgReqDocTocCancel")) $("dlgReqDocTocCancel").addEventListener("click", function(){ reqDocTocProposal = null; UI.closeModal($("dlgReqDocToc")); });
+  if($("dlgReqDocTocApply")) $("dlgReqDocTocApply").addEventListener("click", applyReqDocToc);
   $("dlgAiSplitCancel").addEventListener("click", function(){ UI.closeModal($("dlgAiSplit")); });
   $("dlgAiSplitX").addEventListener("click", function(){ UI.closeModal($("dlgAiSplit")); });
   $("dlgAiSplitOk").addEventListener("click", applyAiSplit);
   $("dlgAiAuditClose").addEventListener("click", function(){ UI.closeModal($("dlgAiAudit")); });
   $("dlgAiAuditX").addEventListener("click", function(){ UI.closeModal($("dlgAiAudit")); });
-  /* 勾选态与卡片底色联动：一眼看出哪几条会被创建 */
+  /* 勾选态与卡片底色联动：一眼看出哪几条会被创建；类型切到缺陷时才显示严重度 */
   $("aiSplitList").addEventListener("change", function(e){
-    var cb = e.target;
-    if(!cb || cb.type !== "checkbox") return;
-    var item = cb.closest(".ai-item");
-    if(item) item.classList.toggle("on", cb.checked);
+    var target = e.target;
+    if(!target) return;
+    if(target.matches("[data-type]")){
+      var item = target.closest(".ai-item");
+      if(item) item.classList.toggle("is-bug", target.value === "bug");
+      return;
+    }
+    if(target.matches("[data-demand], [data-version]")){
+      syncSplitDemandHint(target.closest(".ai-item"));
+      return;
+    }
+    if(target.type !== "checkbox") return;
+    var card = target.closest(".ai-item");
+    if(card) card.classList.toggle("on", target.checked);
   });
   $("aiSplitList").addEventListener("click", function(e){
     var btn = e.target.closest("[data-owner-btn]");

@@ -475,3 +475,60 @@
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .comp-stat-s{font-size:12px;color:var(--text-3);margin-top:2px;}
+
+/* ===================== 抽屉：一句话修改（workitem-nl 原型） ===================== */
+.nl-cmdbar{
+  border:1px solid var(--primary-border);
+  background:linear-gradient(180deg,var(--primary-soft),var(--surface));
+  border-radius:var(--r-md);
+  padding:10px 12px 11px;margin-bottom:10px;
+}
+.nl-cmdbar-head{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;color:var(--primary-fg);}
+.nl-cmdbar-head svg{flex:0 0 auto;}
+.nl-cmdbar-tag{
+  margin-left:auto;font-size:11px;font-weight:600;color:var(--text-3);
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-pill);padding:1px 8px;
+}
+.nl-cmdbar-line{display:flex;align-items:center;gap:8px;margin-top:8px;}
+.nl-cmdbar-line .input{flex:1 1 auto;min-width:0;height:34px;}
+.nl-cmdbar-line .btn{height:34px;flex:0 0 auto;}
+.nl-hint{margin-top:8px;font-size:11.5px;line-height:17px;color:var(--text-3);}
+.nl-hint b{color:var(--text-2);font-weight:600;}
+.nl-hint .nl-warn{color:var(--warning-fg);}
+.nl-draft{
+  margin-top:10px;border:1px solid var(--primary-border);background:var(--surface);
+  border-radius:var(--r-sm);padding:9px 10px 10px;
+}
+.nl-draft-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--primary-fg);letter-spacing:.02em;}
+.nl-draft-head .nl-badge{
+  background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-pill);
+  padding:0 6px;font-size:10px;font-weight:600;color:var(--text-3);line-height:16px;
+}
+.nl-draft-head .nl-count{margin-left:auto;font-weight:600;color:var(--text-3);font-size:11px;letter-spacing:0;}
+.nl-rows{margin:8px 0 9px;display:flex;flex-direction:column;gap:2px;}
+.nl-crow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r-sm);font-size:12.5px;color:var(--text-2);}
+.nl-crow:hover{background:var(--primary-soft);}
+.nl-crow.off{opacity:.55;}
+.nl-crow .nl-k{width:60px;flex:0 0 60px;color:var(--text-3);font-size:12px;}
+.nl-crow .nl-vals{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;}
+.nl-crow .nl-from{color:var(--text-3);text-decoration:line-through;text-decoration-color:var(--border-strong);}
+.nl-crow .nl-arrow{color:var(--text-3);font-size:11px;}
+.nl-crow .nl-to{color:var(--text);font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.nl-crow .nl-edit{margin-left:auto;font-size:11px;flex:0 0 auto;}
+.nl-crow .nl-control{height:26px;flex:1 1 auto;min-width:0;font-size:12px;padding:0 6px;}
+.nl-crow .cbx{flex:0 0 auto;}
+.nl-empty{padding:8px;font-size:12px;color:var(--text-3);}
+.nl-draft-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.nl-draft-acts .nl-note{margin-left:auto;font-size:11px;color:var(--text-3);}
+.nl-applied{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--text-2);}
+.nl-applied .link-btn{font-weight:600;}
+.nl-applied #drawerNlUndoNote{margin-left:auto;font-size:11px;color:var(--text-3);}
+@media (max-width:700px){
+  .nl-cmdbar-line{flex-wrap:wrap;}
+  .nl-cmdbar-line .btn{width:100%;}
+  .nl-draft-acts .nl-note{flex:1 1 100%;margin-left:0;}
+  .nl-crow{flex-wrap:wrap;}
+  .nl-crow .nl-k{width:auto;flex:0 0 auto;}
+  /* 窄屏把「前后值」整体换到第二行，避免箭头落在行尾、值孤零零折行 */
+  .nl-crow .nl-vals{flex:1 1 100%;order:5;padding-left:22px;}
+}

@@ -9,7 +9,6 @@ import com.hourglass.mapper.AiAgentMapper;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,9 +19,14 @@ import java.util.UUID;
 @Service
 public class AiAgentGovernanceService {
 
-    private static final Set<String> ACTIONS = new HashSet<String>(Arrays.asList(
-            "create_task", "create_demand", "demand_action", "move_task", "update_task", "update_demand",
-            "add_subtask", "add_dependency", "add_comment", "log_time", "query"));
+    /** 可由治理授权的动作：写动作来自工具注册表，另加只读 query；新增写动作自动纳入 */
+    private static final Set<String> ACTIONS = buildActions();
+
+    private static Set<String> buildActions() {
+        Set<String> actions = new HashSet<String>(AiToolRegistry.autoActions());
+        actions.add("query");
+        return actions;
+    }
 
     private final AiAgentMapper mapper;
     private final AiUsageService usageService;

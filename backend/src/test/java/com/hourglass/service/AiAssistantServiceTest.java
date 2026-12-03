@@ -19,6 +19,10 @@ import com.hourglass.dto.AiAssistantPlanStepResult;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiCapability;
+import com.hourglass.dto.AiTaskBatchConfirmRequest;
+import com.hourglass.dto.AiTaskBatchConfirmResponse;
+import com.hourglass.dto.AiTaskBatchPreviewRequest;
+import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiAssistantContext;
@@ -36,11 +40,18 @@ import com.hourglass.entity.TaskDependency;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.ReqDocReorderRequest;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.dto.TestCaseSaveRequest;
+import com.hourglass.dto.PageResult;
+import com.hourglass.dto.TestPlanSaveRequest;
+import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
+import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.TestCase;
 import com.hourglass.dto.ProjectVersionSaveRequest;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
@@ -106,13 +117,15 @@ class AiAssistantServiceTest {
     private final TaskCommentService taskCommentService = mock(TaskCommentService.class);
     private final DemandCommentService demandCommentService = mock(DemandCommentService.class);
     private final TimeLogService timeLogService = mock(TimeLogService.class);
+    private final TestPlanService testPlanService = mock(TestPlanService.class);
+    private final TestCaseService testCaseService = mock(TestCaseService.class);
     private final AiAgentPlanStore planStore = new MemoryPlanStore();
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
             userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-            demandCommentService, timeLogService, planStore, null, null);
+            demandCommentService, timeLogService, planStore, null, null, new AiToolRegistry(), testPlanService, testCaseService);
 
     // ==================== 固定模板只读查询 ====================
 
@@ -541,6 +554,89 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void updateTaskResolvesSameProjectDemandQueryAndLinksOnConfirm() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        searchReturns(demand("D1", "P1", "pass", 7L));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "pass", 7L));
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+
+        assertEquals("update_task", chat.getIntent());
+        assertEquals("D1", chat.getDraft().getLinkDemandId(), "同项目唯一命中应直接解析成确认值");
+        assertEquals("需求 D1", chat.getDraft().getLinkDemandTitle());
+        assertTrue(values(chat.getDraft().getDemandCandidates()).contains("D1"));
+
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("未关联", changeOf(preview, "linkDemandId").getBefore());
+        assertEquals("需求 D1", changeOf(preview, "linkDemandId").getAfter());
+
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenReturn(old);
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("D1", save.getValue().getDemandId());
+    }
+
+    @Test
+    void updateTaskLinkDemandRejectsCrossProjectHitAndAsksToChooseAgain() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        /* 搜到了别的项目的需求：不能自动关联，也不能塞进候选 */
+        searchReturns(demand("D2", "P2", "pass", 3L));
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+
+        assertNull(chat.getDraft().getLinkDemandId());
+        assertEquals("对账", chat.getDraft().getLinkDemandQuery());
+        assertTrue(chat.getDraft().getDemandCandidates().isEmpty(), "跨项目需求不能出现在候选里");
+        /* 预检只读，把问题放进 warnings 而不是抛给调用方 */
+        AiAssistantPreview preview = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertFalse(preview.isCanExecute());
+        assertTrue(preview.getWarnings().get(0).contains("没有唯一匹配"));
+        AppException confirm = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, confirm.getCode());
+        assertTrue(confirm.getMessage().contains("重新选择"));
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void updateTaskLinkDemandCanBeChosenOnCardAfterQueryMissed() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task old = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(old);
+        searchReturns();
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"linkDemandQuery\":\"对账\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页改版关联到对账那条需求"));
+        assertNull(chat.getDraft().getLinkDemandId());
+        Demand chosen = demand("D1", "P1", "pass", 7L);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(chosen);
+
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setLinkDemandId("D1");
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+        assertEquals("需求 D1", changeOf(preview, "linkDemandId").getAfter());
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenReturn(old);
+        service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("D1", save.getValue().getDemandId());
+    }
+
+    @Test
     void oneSentencePlanCreatesMovesAndReassignsNewTask() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
@@ -604,7 +700,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, governance, null);
+                demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), null, testCaseService);
         Task created = task("K9", WS, "backlog");
         when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
 
@@ -718,6 +814,328 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void updateDocRenamesAndMovesWithSingleReorder() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc original = doc("R1", "P1", "登录页文档", null, 5);
+        original.setCategoryId("C10");
+        final RequirementDoc[] current = { original };
+        when(docService.getVisible(WS, USER, "R1")).thenAnswer(invocation -> current[0]);
+        when(docService.rename(eq(USER), eq(WS), eq("R1"), anyString())).thenAnswer(invocation -> {
+            RequirementDoc renamed = doc("R1", "P1", invocation.getArgument(3),
+                    current[0].getParentId(), current[0].getSortOrder());
+            renamed.setCategoryId(current[0].getCategoryId());
+            current[0] = renamed;
+            return renamed;
+        });
+        org.mockito.Mockito.doAnswer(invocation -> {
+            ReqDocReorderRequest.Item item = ((ReqDocReorderRequest) invocation.getArgument(2)).getItems().get(0);
+            current[0].setSortOrder(item.getSortOrder());
+            current[0].setParentId("".equals(item.getParentId()) ? null : item.getParentId());
+            current[0].setCategoryId("".equals(item.getCategoryId()) ? null : item.getCategoryId());
+            return null;
+        }).when(docService).reorder(eq(USER), eq(WS), any(ReqDocReorderRequest.class));
+        modelSays("{\"intent\":\"update_doc\",\"draft\":{\"docId\":\"R1\",\"title\":\"登录页方案\","
+                + "\"categoryId\":\"C11\",\"parentDocId\":\"R3\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页文档改名并移到接口文档下"));
+        assertEquals("update_doc", chat.getIntent());
+        assertEquals("R1", chat.getDraft().getDocId());
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        verify(docService).rename(USER, WS, "R1", "登录页方案");
+        ArgumentCaptor<ReqDocReorderRequest> reorder = ArgumentCaptor.forClass(ReqDocReorderRequest.class);
+        verify(docService).reorder(eq(USER), eq(WS), reorder.capture());
+        assertEquals(1, reorder.getValue().getItems().size());
+        assertEquals("R1", reorder.getValue().getItems().get(0).getId());
+        assertEquals(Integer.valueOf(5), reorder.getValue().getItems().get(0).getSortOrder(), "排序序号沿用原值");
+        assertEquals("R3", reorder.getValue().getItems().get(0).getParentId());
+        assertEquals("C11", reorder.getValue().getItems().get(0).getCategoryId());
+        assertEquals("doc", out.getKind());
+        assertEquals("登录页方案", out.getTitle());
+        assertEquals("#/requirements?doc=R1&view=read", out.getHref());
+    }
+
+    @Test
+    void updateDocCategoryOnlyKeepsExistingParentAndSkipsRename() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        RequirementDoc original = doc("R1", "P1", "登录页文档", "R9", 2);
+        original.setCategoryId("C10");
+        final RequirementDoc[] current = { original };
+        when(docService.getVisible(WS, USER, "R1")).thenAnswer(invocation -> current[0]);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            ReqDocReorderRequest.Item item = ((ReqDocReorderRequest) invocation.getArgument(2)).getItems().get(0);
+            current[0].setCategoryId("".equals(item.getCategoryId()) ? null : item.getCategoryId());
+            return null;
+        }).when(docService).reorder(eq(USER), eq(WS), any(ReqDocReorderRequest.class));
+        modelSays("{\"intent\":\"update_doc\",\"draft\":{\"docId\":\"R1\",\"categoryId\":\"C11\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把登录页文档移到设计分类"));
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<ReqDocReorderRequest> reorder = ArgumentCaptor.forClass(ReqDocReorderRequest.class);
+        verify(docService).reorder(eq(USER), eq(WS), reorder.capture());
+        assertEquals("R9", reorder.getValue().getItems().get(0).getParentId(), "只改分类不能把父文档重置到根级");
+        assertEquals("C11", reorder.getValue().getItems().get(0).getCategoryId());
+        verify(docService, never()).rename(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void updateCaseReplacesFieldsAndStepsAndPreservesLinks() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCase original = testCase("TC1", "P1", "登录校验-正常");
+        original.setDemandId("D9");
+        original.setPrecondition("已登录");
+        original.setTestData("账号 A");
+        original.setPriority("P2");
+        original.setCaseType("functional");
+        original.setStage("regress");
+        original.setModuleId("M1");
+        original.setModule("登录");
+        original.setTags("[\"登录\"]");
+        original.setSteps("[{\"action\":\"打开登录页\",\"expected\":\"看到表单\"}]");
+        final TestCase[] current = { original };
+        when(testCaseService.get(WS, "TC1")).thenAnswer(invocation -> current[0]);
+        when(testCaseService.update(eq(USER), eq(WS), eq("TC1"), any(TestCaseSaveRequest.class)))
+                .thenAnswer(invocation -> {
+                    TestCaseSaveRequest save = invocation.getArgument(3);
+                    TestCase updated = testCase("TC1", "P1", save.getTitle());
+                    updated.setDemandId(save.getDemandId());
+                    updated.setPrecondition(save.getPrecondition());
+                    updated.setTestData(save.getTestData());
+                    updated.setPriority(save.getPriority());
+                    updated.setCaseType(save.getCaseType());
+                    updated.setStage(save.getStage());
+                    updated.setModuleId(save.getModuleId());
+                    current[0] = updated;
+                    return updated;
+                });
+        modelSays("{\"intent\":\"update_case\",\"draft\":{\"caseId\":\"TC1\",\"reqId\":\"P1\","
+                + "\"title\":\"登录校验-正常（改）\",\"testData\":\"账号 B\",\"priority\":\"P1\","
+                + "\"caseType\":\"api\",\"stage\":\"accept\",\"moduleId\":\"M2\","
+                + "\"steps\":[{\"action\":\"输入账号密码\",\"expected\":\"登录成功\"},"
+                + "{\"action\":\"刷新页面\",\"expected\":\"保持登录\"}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("改用例"));
+        assertEquals("update_case", chat.getIntent());
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        /* 卡片上把前置条件留空：以空串表达清空，不靠 clearFields */
+        confirm.setPrecondition("");
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<TestCaseSaveRequest> save = ArgumentCaptor.forClass(TestCaseSaveRequest.class);
+        verify(testCaseService).update(eq(USER), eq(WS), eq("TC1"), save.capture());
+        assertEquals("P1", save.getValue().getReqId());
+        assertEquals("D9", save.getValue().getDemandId(), "整单保存不能顺带清空主需求");
+        assertEquals(Arrays.asList("登录"), save.getValue().getTags());
+        assertNull(save.getValue().getPrecondition(), "留空并确认后应清空前置条件");
+        assertEquals("账号 B", save.getValue().getTestData());
+        assertEquals("P1", save.getValue().getPriority());
+        assertEquals("api", save.getValue().getCaseType());
+        assertEquals("accept", save.getValue().getStage());
+        assertEquals("M2", save.getValue().getModuleId());
+        assertEquals(2, save.getValue().getSteps().size());
+        assertEquals("刷新页面", save.getValue().getSteps().get(1).getAction());
+        assertNull(save.getValue().getTaskIds(), "保持原有工作项关联");
+        assertEquals("case", out.getKind());
+        assertEquals("#/testcases", out.getHref());
+    }
+
+    @Test
+    void updateVersionCommitsNameAndClearsDescriptionAndStartDate() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion original = version("V1", "P1", "V1.0", "planned", 4L);
+        original.setDescription("旧说明");
+        original.setStartDate(LocalDate.of(2026, 11, 1));
+        original.setTargetDate(LocalDate.of(2026, 12, 1));
+        final ProjectVersion[] current = { original };
+        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(original));
+        when(versionService.detail(WS, "V1", USER)).thenAnswer(invocation -> current[0]);
+        when(versionService.update(eq(USER), eq(WS), eq("V1"), any(ProjectVersionSaveRequest.class)))
+                .thenAnswer(invocation -> {
+                    ProjectVersionSaveRequest save = invocation.getArgument(3);
+                    ProjectVersion updated = version("V1", "P1", save.getName(), save.getStatus(), 5L);
+                    updated.setDescription(save.getDescription());
+                    updated.setStartDate(save.getStartDate());
+                    updated.setTargetDate(save.getTargetDate());
+                    current[0] = updated;
+                    return updated;
+                });
+        modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V1\",\"reqId\":\"P1\","
+                + "\"title\":\"V1.1\",\"targetDate\":\"2026-12-20\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把 V1.0 改名并推迟到 12 月 20 日"));
+        assertEquals("update_version", chat.getIntent());
+        AiAssistantConfirmRequest confirm = confirmOf(chat.getRequestId());
+        confirm.setClearFields(Arrays.asList("description", "startDate"));
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<ProjectVersionSaveRequest> save = ArgumentCaptor.forClass(ProjectVersionSaveRequest.class);
+        verify(versionService).update(eq(USER), eq(WS), eq("V1"), save.capture());
+        assertEquals("V1.1", save.getValue().getName());
+        assertNull(save.getValue().getDescription());
+        assertNull(save.getValue().getStartDate());
+        assertEquals(LocalDate.of(2026, 12, 20), save.getValue().getTargetDate());
+        assertEquals("planned", save.getValue().getStatus(), "非进行中的版本保持计划中");
+        assertEquals(Long.valueOf(4L), save.getValue().getRevision(), "沿用原版本号做并发保护");
+        assertEquals("version", out.getKind());
+        assertEquals("#/version?id=V1&reqId=P1", out.getHref());
+    }
+
+    @Test
+    void updateVersionRejectsReleasedAndLockedContent() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion released = version("V1", "P1", "V1.0", "released", 3L);
+        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(released));
+        when(versionService.detail(WS, "V1", USER)).thenReturn(released);
+        modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V1\",\"reqId\":\"P1\",\"title\":\"V1.1\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我改一下已发布版本的名称"));
+        AppException releasedError = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, releasedError.getCode());
+        assertTrue(releasedError.getMessage().contains("已发布"));
+
+        ProjectVersion locked = version("V2", "P1", "V2.0", "active", 6L);
+        locked.setContentLocked(true);
+        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(locked));
+        when(versionService.detail(WS, "V2", USER)).thenReturn(locked);
+        modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V2\",\"reqId\":\"P1\",\"title\":\"V2.1\"}}");
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, request("帮我改一下已交付版本的名称"));
+        AppException lockedError = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(second.getRequestId())));
+        assertTrue(lockedError.getMessage().contains("只读"));
+        verify(versionService, never()).update(anyString(), anyString(), anyString(),
+                any(ProjectVersionSaveRequest.class));
+    }
+
+    @Test
+    void updateTaskExtendsTitleTypeSeverityAndCategory() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task original = task("K1", WS, "doing");
+        original.setItemType("task");
+        original.setCategoryId("C1");
+        original.setPriority("P2");
+        final Task[] current = { original };
+        when(taskQuery.forDeepLink(USER, "K1")).thenAnswer(invocation -> current[0]);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class))).thenAnswer(invocation -> {
+            TaskSaveRequest save = invocation.getArgument(3);
+            Task updated = task("K1", WS, "doing");
+            updated.setTitle(save.getTitle());
+            updated.setItemType(save.getItemType());
+            updated.setSeverity(save.getSeverity());
+            updated.setCategoryId(save.getCategoryId());
+            updated.setPriority(save.getPriority());
+            current[0] = updated;
+            return updated;
+        });
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"title\":\"登录页表单必填校验\","
+                + "\"itemType\":\"bug\",\"severity\":\"critical\",\"categoryId\":\"C2\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把这条改成缺陷"));
+        assertEquals("update_task", chat.getIntent());
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K1"), save.capture());
+        assertEquals("登录页表单必填校验", save.getValue().getTitle());
+        assertEquals("bug", save.getValue().getItemType());
+        assertEquals("critical", save.getValue().getSeverity());
+        assertEquals("C2", save.getValue().getCategoryId());
+        assertEquals("doing", save.getValue().getBoardColumn());
+        assertEquals("P2", save.getValue().getPriority());
+    }
+
+    @Test
+    void updateTaskRejectsSeverityWhenTypeStaysNonBug() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task original = task("K1", WS, "doing");
+        original.setItemType("task");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(original);
+        modelSays("{\"intent\":\"update_task\",\"draft\":{\"taskId\":\"K1\",\"severity\":\"critical\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给任务设置严重度"));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, error.getCode());
+        assertTrue(error.getMessage().contains("只有缺陷"));
+        verify(taskService, never()).update(anyString(), anyString(), anyString(), any(TaskSaveRequest.class));
+    }
+
+    @Test
+    void updateDemandDoneStateAllowsContentButRejectsExpectDate() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand original = demand("D1", "P1", "done", 20L);
+        original.setDescription("原说明");
+        Demand updated = demand("D1", "P1", "done", 21L);
+        updated.setTitle("新标题");
+        updated.setAcceptText("补充验收");
+        updated.setDescription("原说明");
+        final Demand[] current = { original };
+        when(demandService.getVisible(WS, USER, "D1")).thenAnswer(invocation -> current[0]);
+        when(demandService.update(eq(USER), eq(WS), eq("D1"), any(DemandSaveRequest.class))).thenAnswer(invocation -> {
+            current[0] = updated;
+            return updated;
+        });
+        modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\","
+                + "\"title\":\"新标题\",\"acceptText\":\"补充验收\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("改已完成需求的标题"));
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        ArgumentCaptor<DemandSaveRequest> save = ArgumentCaptor.forClass(DemandSaveRequest.class);
+        verify(demandService).update(eq(USER), eq(WS), eq("D1"), save.capture());
+        assertEquals("新标题", save.getValue().getTitle());
+        assertEquals("补充验收", save.getValue().getAcceptText());
+        assertEquals("原说明", save.getValue().getDescription());
+        assertEquals(Long.valueOf(20L), save.getValue().getRevision());
+        assertEquals("demand", out.getKind());
+        assertEquals("已完成", out.getStatusName());
+
+        modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\",\"expectDate\":\"2026-12-30\"}}");
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, request("改已完成需求的期望交付"));
+        AppException error = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(second.getRequestId())));
+        assertEquals(400, error.getCode());
+        assertTrue(error.getMessage().contains("期望交付"));
+    }
+
+    @Test
+    void updateDemandDoneStatePriorityUsesQuickActionWithLatestRevision() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Demand original = demand("D1", "P1", "done", 20L);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(original);
+        Demand updated = demand("D1", "P1", "done", 21L);
+        when(demandService.quickPriority(eq(USER), eq(WS), eq("D1"), any(DemandActionRequest.class)))
+                .thenReturn(updated);
+        modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\",\"priority\":\"P0\"}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把已完成需求优先级调到 P0"));
+
+        service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<DemandActionRequest> action = ArgumentCaptor.forClass(DemandActionRequest.class);
+        verify(demandService).quickPriority(eq(USER), eq(WS), eq("D1"), action.capture());
+        assertEquals(Long.valueOf(20L), action.getValue().getRevision(), "快捷动作要带最新版本号");
+        assertEquals("P0", action.getValue().getPriority());
+        verify(demandService, never()).update(anyString(), anyString(), anyString(), any(DemandSaveRequest.class));
+    }
+
+    @Test
     void rolledBackSingleStepCanRetryWithoutReturningCachedSuccess() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
@@ -741,7 +1159,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, null, tx);
+                demandCommentService, timeLogService, planStore, null, tx, new AiToolRegistry(), null, testCaseService);
         AiAssistantResponse chat = transactional.chat(USER, WS, WS_NAME, request("优先级改为紧急"));
         assertEquals("update_task", chat.getIntent());
         assertNotNull(chat.getDraft());
@@ -2395,6 +2813,193 @@ class AiAssistantServiceTest {
         assertEquals(Boolean.TRUE, step.getVerified());
     }
 
+    // ==================== 列表多选：一句话批量调整 ====================
+
+    @Test
+    void batchPreviewShowsPerTaskFieldDifferences() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        Task k1 = task("K1", WS, "doing");
+        k1.setOwner("张三");
+        k1.setOwnerUserId("U2");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setOwner("李四");
+        k2.setOwnerUserId("U3");
+        k2.setPriority("P1");
+        k2.setDueDate(LocalDate.of(2026, 12, 10));
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        modelSays("{\"owner\":\"李四\",\"priority\":\"P1\",\"dueDate\":\"2026-12-10\","
+                + "\"demand\":\"\",\"answer\":\"这两个都改由李四负责\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都交给李四，优先级 P1，12 月 10 日前完成"));
+
+        assertNotNull(out.getRequestId());
+        assertEquals(2, out.getItems().size());
+        AiTaskBatchPreviewResponse.Item first = out.getItems().get(0);
+        assertEquals("K1", first.getTaskId());
+        assertEquals("项目甲", first.getProjectName());
+        assertTrue(first.isApplicable());
+        assertEquals("张三", batchChangeOf(first, "owner").getBefore());
+        assertEquals("李四", batchChangeOf(first, "owner").getAfter());
+        assertEquals("P2", batchChangeOf(first, "priority").getBefore());
+        assertEquals("P1", batchChangeOf(first, "priority").getAfter());
+        assertEquals("未设置", batchChangeOf(first, "dueDate").getBefore());
+        assertEquals("2026-12-10", batchChangeOf(first, "dueDate").getAfter());
+        AiTaskBatchPreviewResponse.Item second = out.getItems().get(1);
+        assertFalse(second.isApplicable(), "三个字段都已与目标一致，不应再产生变更");
+        assertTrue(second.getChanges().isEmpty());
+        assertEquals("没有需要调整的字段", second.getReason());
+    }
+
+    @Test
+    void batchPreviewMatchesDemandInsideEachTaskProject() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        Task k1 = task("K1", WS, "doing");
+        Task k2 = task("K2", WS, "doing");
+        k2.setReqId("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        Demand hit = demand("D1", "P1", "plan", 1L);
+        hit.setTitle("对账中心");
+        Demand finished = demand("D2", "P1", "done", 1L);
+        finished.setTitle("对账中心");
+        searchReturns(hit, finished);
+        modelSays("{\"demand\":\"对账\",\"answer\":\"关联对账需求\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都关联对账需求"));
+
+        AiTaskBatchPreviewResponse.Item first = out.getItems().get(0);
+        assertTrue(first.isApplicable());
+        assertEquals("未关联", batchChangeOf(first, "demand").getBefore());
+        assertEquals("对账中心", batchChangeOf(first, "demand").getAfter());
+        AiTaskBatchPreviewResponse.Item second = out.getItems().get(1);
+        assertFalse(second.isApplicable(), "需求只在项目甲里，项目乙的工作项不能跨项目关联");
+        assertTrue(second.getReason().contains("本项目没有匹配"));
+    }
+
+    @Test
+    void batchPreviewWarnsWhenOwnerAndPriorityCannotBeResolved() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        assignableMembers();
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(task("K1", WS, "doing"));
+        modelSays("{\"owner\":\"王五\",\"priority\":\"特急\",\"answer\":\"尝试调整\"}");
+
+        AiTaskBatchPreviewResponse out = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1"), "交给王五，优先级特急"));
+
+        assertTrue(out.getWarnings().contains("没找到成员「王五」，负责人未调整"));
+        assertTrue(out.getWarnings().contains("无法识别优先级「特急」，优先级未调整"));
+        assertFalse(out.getItems().get(0).isApplicable());
+        assertEquals("没有需要调整的字段", out.getItems().get(0).getReason());
+    }
+
+    @Test
+    void batchConfirmAppliesOnlyCheckedSubsetAndConsumesDraft() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task k1 = task("K1", WS, "doing");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setPriority("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        modelSays("{\"priority\":\"P0\",\"answer\":\"都提到 P0\"}");
+        AiTaskBatchPreviewResponse preview = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都提到 P0"));
+
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId(preview.getRequestId());
+        confirm.setTaskIds(Arrays.asList("K2"));
+        AiTaskBatchConfirmResponse out = service.batchConfirm(USER, WS, confirm);
+
+        assertEquals(1, out.getUpdated());
+        assertTrue(out.getFailed().isEmpty());
+        verify(taskService).update(eq(USER), eq(WS), eq("K2"), any(TaskSaveRequest.class));
+        verify(taskService, never()).update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class));
+        AppException again = assertThrows(AppException.class,
+                () -> service.batchConfirm(USER, WS, confirm));
+        assertEquals(400, again.getCode());
+        assertTrue(again.getMessage().contains("预览已失效"));
+    }
+
+    @Test
+    void batchConfirmKeepsOtherItemsWhenOneFailsAndPreservesUnchangedFields() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task k1 = task("K1", WS, "doing");
+        k1.setPriority("P2");
+        Task k2 = task("K2", WS, "doing");
+        k2.setPriority("P2");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(k1);
+        when(taskQuery.forDeepLink(USER, "K2")).thenReturn(k2);
+        when(taskService.update(eq(USER), eq(WS), eq("K1"), any(TaskSaveRequest.class)))
+                .thenThrow(new AppException(409, "状态已变化，请刷新后重试"));
+        modelSays("{\"priority\":\"P0\",\"answer\":\"都提到 P0\"}");
+        AiTaskBatchPreviewResponse preview = service.batchPreview(USER, WS, batchRequest(
+                Arrays.asList("K1", "K2"), "都提到 P0"));
+
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId(preview.getRequestId());
+        AiTaskBatchConfirmResponse out = service.batchConfirm(USER, WS, confirm);
+
+        assertEquals(1, out.getUpdated());
+        assertEquals(1, out.getFailed().size());
+        assertEquals("K1", out.getFailed().get(0).getTaskId());
+        assertTrue(out.getFailed().get(0).getReason().contains("状态已变化"));
+        assertTrue(out.getMessage().contains("已更新 1 个工作项"));
+        assertTrue(out.getMessage().contains("1 个未更新"));
+        ArgumentCaptor<TaskSaveRequest> save = ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskService).update(eq(USER), eq(WS), eq("K2"), save.capture());
+        assertEquals("doing", save.getValue().getBoardColumn(), "整单复制，不能把看板列冲掉");
+        assertEquals("登录页改版", save.getValue().getTitle());
+        assertEquals("P0", save.getValue().getPriority());
+        assertEquals(k2.getUpdatedAt(), save.getValue().getOldUpdatedAt());
+    }
+
+    @Test
+    void batchConfirmRejectsUnknownDraft() {
+        member(USER);
+        AiTaskBatchConfirmRequest confirm = new AiTaskBatchConfirmRequest();
+        confirm.setRequestId("no-such-draft");
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.batchConfirm(USER, WS, confirm));
+
+        assertEquals(400, error.getCode());
+        verifyNoInteractions(taskService);
+    }
+
+    private static AiTaskBatchPreviewRequest batchRequest(List<String> ids, String command) {
+        AiTaskBatchPreviewRequest req = new AiTaskBatchPreviewRequest();
+        req.setTaskIds(ids);
+        req.setCommand(command);
+        return req;
+    }
+
+    private static AiTaskBatchPreviewResponse.Change batchChangeOf(
+            AiTaskBatchPreviewResponse.Item item, String field) {
+        for (AiTaskBatchPreviewResponse.Change change : item.getChanges()) {
+            if (field.equals(change.getField())) {
+                return change;
+            }
+        }
+        return null;
+    }
+
     private static AiAssistantPreviewChange changeOf(AiAssistantPreview preview, String field) {
         for (AiAssistantPreviewChange change : preview.getChanges()) {
             if (field.equals(change.getField())) {
@@ -2419,6 +3024,167 @@ class AiAssistantServiceTest {
         c.setAvailable(available);
         c.setUnavailableReason(reason);
         return c;
+    }
+
+    // ==================== 测试计划（B1） ====================
+
+    @Test
+    void createTestPlanDraftUsesVisibleProjectForTesterWithoutWritePermission() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        /* 测试链路走「可测试」：可见但不可写也能建计划 */
+        allow("P1", true, false);
+        when(versionMapper.selectByReq(WS, "P1")).thenReturn(new ArrayList<ProjectVersion>());
+        modelSays("{\"intent\":\"create_test_plan\",\"draft\":{\"reqId\":\"P1\",\"title\":\"回归测试\","
+                + "\"plannedStart\":\"2026-12-05\",\"plannedEnd\":\"2026-12-06\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给项目甲建一个回归测试计划"));
+        assertEquals("create_test_plan", chat.getIntent());
+        assertNotNull(chat.getRequestId());
+        AiAssistantDraft draft = chat.getDraft();
+        assertEquals("P1", draft.getReqId());
+        assertEquals("项目甲", draft.getProjectName());
+        assertTrue(chat.getMissing().isEmpty(), "可测试项目不应再追问项目");
+
+        TestPlanView created = new TestPlanView();
+        created.setId("TP1");
+        created.setReqId("P1");
+        created.setName("回归测试");
+        created.setStatus("draft");
+        when(testPlanService.create(eq(USER), eq(WS), any(TestPlanSaveRequest.class))).thenReturn(created);
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertEquals("草稿", out.getStatusName());
+        assertEquals("#/testcases", out.getHref());
+
+        ArgumentCaptor<TestPlanSaveRequest> save = ArgumentCaptor.forClass(TestPlanSaveRequest.class);
+        verify(testPlanService).create(eq(USER), eq(WS), save.capture());
+        assertEquals("P1", save.getValue().getReqId());
+        assertEquals("回归测试", save.getValue().getName());
+        assertEquals(LocalDate.of(2026, 12, 5), save.getValue().getPlannedStart());
+        assertEquals(LocalDate.of(2026, 12, 6), save.getValue().getPlannedEnd());
+        assertNull(save.getValue().getStatus(), "状态由服务强制草稿，助手不传");
+    }
+
+    @Test
+    void setTestPlanStatusResolvesPlanByNameAndCommits() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "running", 5)), 1, 0, 100));
+        modelSays("{\"intent\":\"set_test_plan_status\",\"draft\":{\"reqId\":\"P1\","
+                + "\"planQuery\":\"回归\",\"planStatus\":\"done\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲的回归测试计划标记完成"));
+        assertEquals("set_test_plan_status", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+        assertEquals("running", chat.getDraft().getPlanCurrentStatus());
+        assertTrue(chat.getMissing().isEmpty(), "计划唯一命中且无需回退原因时不应追问");
+
+        when(testPlanService.setStatus(eq(USER), eq(WS), eq("TP1"), eq("done"), any()))
+                .thenReturn(plan("TP1", "回归测试", "done", 5));
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertEquals("#/testcases", out.getHref());
+
+        ArgumentCaptor<String> reason = ArgumentCaptor.forClass(String.class);
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP1"), eq("done"), reason.capture());
+        assertNull(reason.getValue(), "进行中→完成不需要回退原因");
+    }
+
+    @Test
+    void setTestPlanStatusUsesCardSelectionOverride() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        /* 同名词命中多条：草稿不带 planId，由卡片补选 */
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(
+                        plan("TP1", "回归测试", "running", 3),
+                        plan("TP2", "回归冒烟", "draft", 2)), 2, 0, 100));
+        modelSays("{\"intent\":\"set_test_plan_status\",\"draft\":{\"reqId\":\"P1\",\"planQuery\":\"回归\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲的回归计划标记完成"));
+        assertNull(chat.getDraft().getPlanId());
+        assertTrue(chat.getMissing().stream().anyMatch(m -> "planId".equals(m.getField())));
+
+        when(testPlanService.setStatus(eq(USER), eq(WS), eq("TP2"), eq("done"), any()))
+                .thenReturn(plan("TP2", "回归冒烟", "done", 2));
+        AiAssistantConfirmRequest req = confirmOf(chat.getRequestId());
+        req.setPlanId("TP2");
+        req.setPlanStatus("done");
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, req);
+        assertEquals("test_plan", out.getKind());
+        verify(testPlanService).setStatus(eq(USER), eq(WS), eq("TP2"), eq("done"), any());
+    }
+
+    @Test
+    void addTestPlanCasesPreviewsAndCommitsVersionCandidates() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "draft", 0)), 1, 0, 100));
+        Map<String, Object> preview = new HashMap<String, Object>();
+        preview.put("newCount", 3);
+        preview.put("alreadyCount", 2);
+        when(testPlanService.versionCasesPreview(eq(USER), eq(WS), eq("TP1"))).thenReturn(preview);
+        modelSays("{\"intent\":\"add_test_plan_cases\",\"draft\":{\"reqId\":\"P1\",\"planQuery\":\"回归\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲回归计划的版本用例都带入"));
+        assertEquals("add_test_plan_cases", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+
+        AiAssistantPreview pre = service.preview(USER, WS, confirmOf(chat.getRequestId()));
+        assertTrue(pre.isCanExecute());
+        assertTrue(pre.getChanges().stream().anyMatch(c -> "3 条".equals(c.getAfter())),
+                "预检应展示按版本带入的新增条数");
+
+        Map<String, Object> result = new HashMap<String, Object>();
+        result.put("added", 3);
+        result.put("skipped", 2);
+        result.put("planCaseCount", 5);
+        when(testPlanService.addVersionCases(eq(USER), eq(WS), eq("TP1"), any())).thenReturn(result);
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        assertTrue(out.getMessage().contains("3"), "回执应包含实际带入条数");
+    }
+
+    @Test
+    void assignTestPlanCasesResolvesExecutorAndCommits() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, false);
+        assignableMembers();
+        when(testPlanService.page(eq(WS), eq(USER), eq("P1"), any(), eq(0), eq(100)))
+                .thenReturn(PageResult.of(Arrays.asList(plan("TP1", "回归测试", "running", 4)), 1, 0, 100));
+        modelSays("{\"intent\":\"assign_test_plan_cases\",\"draft\":{\"reqId\":\"P1\","
+                + "\"planQuery\":\"回归\",\"executorUserId\":\"张三\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把项目甲回归计划分派给张三"));
+        assertEquals("assign_test_plan_cases", chat.getIntent());
+        assertEquals("TP1", chat.getDraft().getPlanId());
+        assertEquals("U2", chat.getDraft().getOwnerUserId());
+        assertEquals("张三", chat.getDraft().getOwnerName());
+        assertTrue(chat.getMissing().isEmpty());
+
+        when(testPlanService.assignAllCases(eq(USER), eq(WS), eq("TP1"), eq("U2"))).thenReturn(4);
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        assertEquals("test_plan", out.getKind());
+        verify(testPlanService).assignAllCases(eq(USER), eq(WS), eq("TP1"), eq("U2"));
+        assertTrue(out.getMessage().contains("张三"));
+    }
+
+    private static TestPlanView plan(String id, String name, String status, int caseCount) {
+        TestPlanView v = new TestPlanView();
+        v.setId(id);
+        v.setReqId("P1");
+        v.setName(name);
+        v.setStatus(status);
+        v.setCaseCount(caseCount);
+        return v;
     }
 
     private void modelSays(String json) {
@@ -2458,6 +3224,37 @@ class AiAssistantServiceTest {
         t.setBoardColumn(column);
         t.setTitle("登录页改版");
         return t;
+    }
+
+    private static RequirementDoc doc(String id, String reqId, String title, String parentId, Integer sortOrder) {
+        RequirementDoc d = new RequirementDoc();
+        d.setId(id);
+        d.setWorkspaceId(WS);
+        d.setReqId(reqId);
+        d.setTitle(title);
+        d.setParentId(parentId);
+        d.setSortOrder(sortOrder);
+        return d;
+    }
+
+    private static TestCase testCase(String id, String reqId, String title) {
+        TestCase c = new TestCase();
+        c.setId(id);
+        c.setWorkspaceId(WS);
+        c.setReqId(reqId);
+        c.setTitle(title);
+        return c;
+    }
+
+    private static ProjectVersion version(String id, String reqId, String name, String status, Long revision) {
+        ProjectVersion v = new ProjectVersion();
+        v.setId(id);
+        v.setWorkspaceId(WS);
+        v.setReqId(reqId);
+        v.setName(name);
+        v.setStatus(status);
+        v.setRevision(revision);
+        return v;
     }
 
     private static List<String> values(List<AiAssistantOption> options) {

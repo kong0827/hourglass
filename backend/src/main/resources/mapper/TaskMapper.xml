@@ -1146,6 +1146,9 @@
     <if test="query.noDue">
       AND t.due_date IS NULL
     </if>
+    <if test="query.unlinked">
+      AND t.demand_id IS NULL
+    </if>
     <if test="query.dueFrom != null">
       AND t.due_date &gt;= #{query.dueFrom}
     </if>
@@ -1704,6 +1707,18 @@
       AND title IS NOT NULL AND TRIM(title) &lt;&gt; ''
     ORDER BY board_column, sort_order, id
     LIMIT #{limit}
+  </select>
+
+  <select id="selectByIdsInWorkspace" resultType="Task">
+    SELECT <include refid="cols"/> FROM task
+    WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+      AND id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="selectByReqDocForStaleness" resultType="Task">
+    SELECT id, title, board_column, created_at, updated_at, deleted_at FROM task
+    WHERE workspace_id = #{workspaceId} AND req_doc_id = #{reqDocId}
   </select>
 
   <select id="selectByReqDoc" resultType="Task">

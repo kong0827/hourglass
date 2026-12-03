@@ -41,6 +41,9 @@ public class AiCapability {
     /** 前端进度文案用的预估秒数 */
     private int estimatedSeconds;
 
+    /** 能力域：draft / compose / attribution / governance；null = 不参与域开关（助手） */
+    private String domain;
+
     /** 每日额度；null = 不限额（部署配置 app.ai.capability.daily-limit 为 0） */
     private Integer dailyLimit;
     /** 今日已用次数；null = 该能力不按次数计量 */

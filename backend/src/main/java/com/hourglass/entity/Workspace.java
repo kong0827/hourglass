@@ -38,6 +38,14 @@ public class Workspace {
     /** 可把缺陷（item_type=bug）移到已完成的身份，逗号分隔：owner,admin,project_test */
     private String bugCloseAccessScope;
 
+    /** 关联治理周扫开关；NULL 按开启处理 */
+    private Boolean govScanEnabled;
+    /** 下次周扫时间；NULL=尚未排期 */
+    private LocalDateTime govScanNextAt;
+    private LocalDateTime govScanLastAt;
+    /** 上次周扫三类缺口计数（JSON） */
+    private String govScanLastCounts;
+
     /** 非表字段：当前用户在该空间的角色 owner/member */
     private String myRole;
     /** 非表字段：成员数 */

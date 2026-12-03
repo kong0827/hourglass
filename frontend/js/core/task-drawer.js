@@ -19,6 +19,8 @@ import { mountSingleScope, openProjectScope } from "./project-scope-selector.js"
 import { createMentionPicker } from "./mention-picker.js";
 import { canCloseBug, canEditReq, canEditTask, canTestProject, catNameById, colRuleOf, denyDefectClose, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, roleReadOnly, rt, state, taskById, taskCacheExtra, timerAllowed } from "./state.js";
 import { loadRunningTimer } from "./task-actions.js";
+import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } from "./nl-edit.js";
+import { taskPayloadWith } from "./shortcuts.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
 import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
@@ -77,6 +79,7 @@ var drawerMode = "edit", drawerTab = "overview", timelineCache = [];
 var drawerBackStack = [];
 var drawerTabsEl = $("drawerTabs"), drawerBodyEl = $("drawerBody"),
     drawerStatusPill = $("drawerStatusPill"), btnDrawerEdit = $("btnDrawerEdit"),
+    btnDrawerAi = $("btnDrawerAi"),
     btnFootStatus = $("btnFootStatus"), btnFootWatch = $("btnFootWatch"),
     btnCancelItem = $("btnCancelItem"), btnRestoreItem = $("btnRestoreItem");
 function drawerColMeta(id){
@@ -167,6 +170,8 @@ function setDrawerMode(mode){
   if(assocBox) assocBox.hidden = isRead;
   if(drawerTabsEl) drawerTabsEl.hidden = !rt.editingId;
   if(btnDrawerEdit) btnDrawerEdit.hidden = !isRead || rt.drawerReadOnly;
+  if(btnDrawerAi) btnDrawerAi.hidden = !isRead || rt.drawerReadOnly || !rt.editingId;
+  syncDrawerNlVisibility(isRead);
   if(btnTaskNew) btnTaskNew.hidden = !rt.editingId || rt.drawerReadOnly;
   if(taskDrawerTitle) taskDrawerTitle.title = isRead ? "点击编辑工作项" : "";
   if(btnSaveTask) btnSaveTask.hidden = isRead || rt.drawerReadOnly;
@@ -183,6 +188,260 @@ function setDrawerMode(mode){
   taskForm.classList.toggle("is-create", !rt.editingId);
   setDrawerTab("overview");
   syncInlineTextAffordance();
+}
+
+/* ==================== 一句话修改（workitem-nl 原型） ====================
+   解析在本机完成，只出草稿；点「应用」才走原有 PUT /api/tasks/{id}，不新增接口。 */
+var drawerNlCtx = null, drawerNlRows = [], drawerNlAppliedState = null, drawerNlUndoTimer = 0;
+function drawerNlEls(){
+  return {
+    box: $("drawerNlCmd"), input: $("drawerNlInput"), run: $("drawerNlRun"),
+    hint: $("drawerNlHint"), draft: $("drawerNlDraft"), rows: $("drawerNlRows"),
+    count: $("drawerNlCount"), apply: $("drawerNlApply"), discard: $("drawerNlDiscard"),
+    applied: $("drawerNlApplied"), appliedText: $("drawerNlAppliedText"),
+    undo: $("drawerNlUndo"), undoNote: $("drawerNlUndoNote")
+  };
+}
+function syncDrawerNlVisibility(isRead){
+  var box = $("drawerNlCmd");
+  if(box) box.hidden = !isRead || rt.drawerReadOnly || !rt.editingId;
+}
+function clearDrawerNlUndo(){
+  if(drawerNlUndoTimer){ clearTimeout(drawerNlUndoTimer); drawerNlUndoTimer = 0; }
+  drawerNlAppliedState = null;
+}
+function resetDrawerNl(){
+  var e = drawerNlEls();
+  clearDrawerNlUndo();
+  drawerNlCtx = null;
+  drawerNlRows = [];
+  if(e.input) e.input.value = "";
+  if(e.hint){ e.hint.hidden = true; e.hint.innerHTML = ""; }
+  if(e.draft) e.draft.hidden = true;
+  if(e.applied) e.applied.hidden = true;
+  if(e.rows) e.rows.innerHTML = "";
+}
+function drawerNlHintHTML(parsed, ctx, blocked){
+  var bits = [];
+  if(ctx){
+    bits.push("负责人候选 " + (ctx.owners || []).length + " 人");
+    bits.push("当前项目需求 " + (ctx.demands || []).length + " 条");
+  }
+  if(parsed && parsed.dueDate) bits.push("「" + (parsed.duePhrase || fmtDue(parsed.dueDate)) + "」解析为 " + fmtDue(parsed.dueDate));
+  var warns = (parsed && parsed.warnings ? parsed.warnings.slice() : []);
+  if(blocked) warns.push(blocked);
+  var html = "识别依据：" + (bits.length ? bits.join(" · ") : "未识别到字段");
+  if(bits.length) html += "；可继续手动修改每一项";
+  if(warns.length) html += '<br><span class="nl-warn">' + warns.map(esc).join("；") + "</span>";
+  return html;
+}
+function renderDrawerNlRows(){
+  var e = drawerNlEls();
+  if(!e.rows) return;
+  if(!drawerNlRows.length){
+    e.rows.innerHTML = '<div class="nl-empty">没有识别到可写入的变更（支持负责人 / 优先级 / 截止日 / 关联需求）</div>';
+  }else{
+    e.rows.innerHTML = drawerNlRows.map(function(r, i){
+      return '<div class="nl-crow' + (r.checked ? "" : " off") + '" data-nl-row="' + i + '">' +
+        '<input type="checkbox" class="cbx" data-nl-check="' + i + '"' + (r.checked ? " checked" : "") + ' aria-label="包含这条变更">' +
+        '<span class="nl-k">' + esc(r.label) + '</span>' +
+        '<span class="nl-vals">' +
+        (r.before ? '<span class="nl-from">' + esc(r.before) + '</span><span class="nl-arrow">→</span>' : "") +
+        '<span class="nl-to" data-nl-value="' + i + '" title="' + esc(r.value) + '">' + esc(r.value) + '</span></span>' +
+        '<button class="link-btn nl-edit" type="button" data-nl-edit="' + i + '">' + (r.checked ? "修改" : "恢复") + '</button>' +
+      '</div>';
+    }).join("");
+  }
+  var n = drawerNlRows.filter(function(r){ return r.checked; }).length;
+  if(e.count) e.count.textContent = n ? (n + " 项待确认") : "";
+  if(e.apply){
+    e.apply.disabled = n === 0;
+    e.apply.textContent = "应用 " + n + " 项变更";
+  }
+}
+function openDrawerNlEditor(index){
+  var row = drawerNlRows[index], ctx = drawerNlCtx || { owners: [], demands: [] };
+  var host = document.querySelector('[data-nl-value="' + index + '"]');
+  if(!row || !host) return;
+  var html = "";
+  if(row.field === "owner"){
+    html = '<select class="input nl-control" data-nl-control="' + index + '" aria-label="选择负责人">' +
+      (ctx.owners || []).map(function(o){
+        return '<option value="' + esc(o.id) + '" data-name="' + esc(o.name) + '"' +
+          (String(o.id) === String(row.ownerId || "") ? " selected" : "") + '>' + esc(o.name) + '</option>';
+      }).join("") + '</select>';
+  }else if(row.field === "priority"){
+    html = '<select class="input nl-control" data-nl-control="' + index + '" aria-label="选择优先级">' +
+      PRIORITIES.map(function(p){
+        return '<option value="' + esc(p) + '"' + (p === row.value ? " selected" : "") + '>' + esc(priName(p)) + '</option>';
+      }).join("") + '</select>';
+  }else if(row.field === "dueDate"){
+    html = '<input class="input nl-control" type="date" data-nl-control="' + index + '" aria-label="选择截止日" value="' + esc(row.dueDate || "") + '">';
+  }else if(row.field === "demandId"){
+    html = '<select class="input nl-control" data-nl-control="' + index + '" aria-label="选择关联需求">' +
+      (ctx.demands || []).map(function(d){
+        var label = demandLabel(d);
+        return '<option value="' + esc(d.id) + '" data-label="' + esc(label) + '"' +
+          (String(d.id) === String(row.demandId || "") ? " selected" : "") + '>' + esc(label) + '</option>';
+      }).join("") + '</select>';
+  }
+  if(!html) return;
+  host.outerHTML = html;
+  row.editing = true;
+}
+function commitDrawerNlControl(index, el){
+  var row = drawerNlRows[index];
+  if(!row || !el) return;
+  if(row.field === "owner"){
+    var opt = el.options[el.selectedIndex];
+    row.ownerId = el.value;
+    row.value = (opt && opt.dataset.name) || (opt ? opt.textContent.trim() : "");
+    row.patch = { owner: row.value, ownerUserId: el.value || null };
+  }else if(row.field === "priority"){
+    row.value = el.value;
+    row.patch = { priority: el.value };
+  }else if(row.field === "dueDate"){
+    row.dueDate = el.value;
+    row.value = fmtDue(el.value) || "未设置";
+    row.patch = { dueDate: el.value || null };
+  }else if(row.field === "demandId"){
+    var opt2 = el.options[el.selectedIndex];
+    row.demandId = el.value;
+    row.value = (opt2 && opt2.dataset.label) || el.value;
+    row.patch = { demandId: el.value };
+  }
+  row.editing = false;
+}
+function runDrawerNl(){
+  var e = drawerNlEls();
+  if(!e.input || !e.run) return;
+  var text = (e.input.value || "").trim();
+  if(!text){ toast("先描述要怎么改这个工作项", "warn"); e.input.focus(); return; }
+  var task = readTask();
+  if(!task || !task.id) return;
+  var reqId = task.reqId || currentProjectId();
+  e.run.disabled = true;
+  e.run.textContent = "解析中…";
+  var ready = drawerNlCtx ? Promise.resolve(drawerNlCtx) : loadNlContext(reqId ? [reqId] : []);
+  ready.then(function(ctx){
+    drawerNlCtx = ctx || { owners: [], demands: [] };
+    var parsed = parseTaskCommand(text, drawerNlCtx);
+    var res = buildNlChanges(task, parsed);
+    drawerNlRows = res.changes.map(function(c){
+      return {
+        field: c.field, label: c.label, before: c.before, value: c.after,
+        patch: c.patch, checked: true, editing: false,
+        ownerId: c.field === "owner" ? (c.patch.ownerUserId || "") : "",
+        dueDate: c.field === "dueDate" ? (c.patch.dueDate || "") : "",
+        demandId: c.field === "demandId" ? (c.patch.demandId || "") : ""
+      };
+    });
+    clearDrawerNlUndo();
+    if(e.hint){ e.hint.hidden = false; e.hint.innerHTML = drawerNlHintHTML(parsed, drawerNlCtx, res.blocked); }
+    if(e.applied) e.applied.hidden = true;
+    if(e.draft) e.draft.hidden = drawerNlRows.length === 0;
+    renderDrawerNlRows();
+  }).catch(function(ex){
+    toast((ex && ex.message) || "解析失败，请重试", "bad");
+  }).then(function(){
+    if(e.run){ e.run.disabled = false; e.run.textContent = "生成变更"; }
+  });
+}
+function showDrawerNlApplied(){
+  var e = drawerNlEls();
+  if(!e.applied) return;
+  e.applied.hidden = false;
+  if(e.appliedText) e.appliedText.textContent = "已应用 " + (drawerNlAppliedState ? drawerNlAppliedState.count : 0) + " 项变更并记入活动记录";
+  if(e.undo){ e.undo.hidden = false; e.undo.disabled = false; }
+  if(e.undoNote) e.undoNote.hidden = false;
+  if(drawerNlUndoTimer) clearTimeout(drawerNlUndoTimer);
+  drawerNlUndoTimer = setTimeout(function(){
+    drawerNlUndoTimer = 0;
+    var x = drawerNlEls();
+    if(x.undo) x.undo.hidden = true;
+    if(x.undoNote) x.undoNote.hidden = true;
+    drawerNlAppliedState = null;
+  }, 5 * 60 * 1000);
+}
+function reloadDrawerAfterNl(id){
+  API.get("/api/task/" + encodeURIComponent(id)).then(function(fresh){
+    if(!fresh || rt.editingId !== id) return;
+    taskCacheExtra[id] = fresh;
+    rt.formDirty = false;
+    openTaskDrawer(null, fresh, { restoreView: { tab: "overview", scroll: drawerBodyEl ? drawerBodyEl.scrollTop : 0 } });
+    /* 应用后的完成线已在写入成功时展示，这里不再重放；否则撤销后会被重新显示成「0 项」 */
+  }).catch(function(){
+    if(rt.editingId === id) renderReadView();
+  });
+  refreshListIfOpen();
+  loadBoard({ silent: true });
+  loadReqs();
+  refreshCalendarIfOpen();
+  refreshGanttIfOpen();
+  refreshTreeIfOpen();
+  refreshChainIfOpen();
+  refreshAssociationViews();
+  window.dispatchEvent(new CustomEvent("ds:task-saved", { detail: { id: id, created: false } }));
+}
+function applyDrawerNl(){
+  var e = drawerNlEls();
+  var picked = drawerNlRows.filter(function(r){ return r.checked; });
+  if(!picked.length) return;
+  var task = readTask();
+  if(!task || !task.id) return;
+  var patch = {};
+  picked.forEach(function(r){ for(var k in r.patch) patch[k] = r.patch[k]; });
+  var original = {
+    owner: task.owner || "", ownerUserId: task.ownerUserId || null,
+    priority: task.priority || "", dueDate: task.dueDate || null, demandId: task.demandId || ""
+  };
+  var count = picked.length;
+  if(e.apply){ e.apply.disabled = true; e.apply.textContent = "写入中…"; }
+  UI.syncBusy(true);
+  API.put("/api/tasks/" + encodeURIComponent(task.id), taskPayloadWith(task, patch)).then(function(){
+    UI.syncBusy(false);
+    toast("已应用 " + count + " 项变更，并记入活动记录", "fs");
+    drawerNlAppliedState = { id: task.id, count: count, patch: patch, original: original };
+    drawerNlRows = [];
+    if(e.draft) e.draft.hidden = true;
+    if(e.hint) e.hint.hidden = true;
+    if(e.input) e.input.value = "";
+    showDrawerNlApplied();
+    reloadDrawerAfterNl(task.id);
+  }).catch(function(ex){
+    UI.syncBusy(false);
+    if(e.apply){ e.apply.disabled = false; e.apply.textContent = "应用 " + count + " 项变更"; }
+    toast((ex && ex.message) || "写入失败，改动未保存", "bad");
+  });
+}
+function undoDrawerNl(){
+  var snap = drawerNlAppliedState;
+  if(!snap) return;
+  var task = readTask();
+  if(!task || task.id !== snap.id) return;
+  var patch = {};
+  if(Object.prototype.hasOwnProperty.call(snap.patch, "owner")){
+    patch.owner = snap.original.owner || "";
+    patch.ownerUserId = snap.original.ownerUserId || null;
+  }
+  if(Object.prototype.hasOwnProperty.call(snap.patch, "priority")) patch.priority = snap.original.priority;
+  if(Object.prototype.hasOwnProperty.call(snap.patch, "dueDate")) patch.dueDate = snap.original.dueDate || null;
+  /* 空串=明确解除关联；null 会被后端当成「保留原值」 */
+  if(Object.prototype.hasOwnProperty.call(snap.patch, "demandId")) patch.demandId = snap.original.demandId || "";
+  var e = drawerNlEls();
+  if(e.undo) e.undo.disabled = true;
+  UI.syncBusy(true);
+  API.put("/api/tasks/" + encodeURIComponent(task.id), taskPayloadWith(task, patch)).then(function(){
+    UI.syncBusy(false);
+    clearDrawerNlUndo();
+    if(e.applied) e.applied.hidden = true;
+    toast("已撤销这次变更", "fs");
+    reloadDrawerAfterNl(task.id);
+  }).catch(function(ex){
+    UI.syncBusy(false);
+    if(e.undo) e.undo.disabled = false;
+    toast((ex && ex.message) || "撤销失败，请重试", "bad");
+  });
 }
 function enterDrawerEdit(opts){
   if(!rt.editingId) return;
@@ -2932,7 +3191,10 @@ function openTaskDrawer(colId, task, defaults){
   newInheritedTarget = null;
   $("iVersionChangeReason").value = (defaults && defaults.versionChangeReason) || "";
   $("fVersionChangeReason").hidden = true;
+  var prevEditingId = rt.editingId;
   rt.editingId = task ? task.id : null;
+  /* 换工作项时清掉上一条的一句话草稿与撤销快照；同一任务刷新（保存后重读）保留 */
+  if(prevEditingId !== rt.editingId) resetDrawerNl();
   rt.formDirty = false;
   /* 换任务后候选可能属于上一个项目，先清掉再按需重拉 */
   if(commentMentionPicker) commentMentionPicker.reset();
@@ -5248,6 +5510,64 @@ $("btnCancelTask").addEventListener("click", function(){
 });
 $("taskScrim").addEventListener("click", tryCloseTaskDrawer);
 if(btnDrawerEdit) btnDrawerEdit.addEventListener("click", function(){ enterDrawerEdit(); });
+/* 动态导入避免 assistant ⇄ task-drawer 的顶层循环依赖 */
+if(btnDrawerAi) btnDrawerAi.addEventListener("click", function(){
+  import("./assistant.js").then(function(m){
+    if(!m.isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭"); return; }
+    m.openAssistantWith("");
+  }).catch(function(){ /* 助手模块加载失败时保持静默，不阻塞抽屉 */ });
+});
+/* 一句话修改：入口、预览、应用与撤销（读态且可编辑时可见） */
+var drawerNlRunBtn = $("drawerNlRun"), drawerNlInputEl = $("drawerNlInput");
+if(drawerNlRunBtn) drawerNlRunBtn.addEventListener("click", runDrawerNl);
+if(drawerNlInputEl){
+  drawerNlInputEl.addEventListener("keydown", function(e){
+    if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); runDrawerNl(); }
+  });
+}
+var drawerNlDiscardBtn = $("drawerNlDiscard");
+if(drawerNlDiscardBtn) drawerNlDiscardBtn.addEventListener("click", function(){
+  var e = drawerNlEls();
+  drawerNlRows = [];
+  if(e.draft) e.draft.hidden = true;
+  if(e.hint) e.hint.hidden = true;
+  if(e.input){ e.input.value = ""; e.input.focus(); }
+});
+var drawerNlApplyBtn = $("drawerNlApply");
+if(drawerNlApplyBtn) drawerNlApplyBtn.addEventListener("click", applyDrawerNl);
+var drawerNlUndoBtn = $("drawerNlUndo");
+if(drawerNlUndoBtn) drawerNlUndoBtn.addEventListener("click", undoDrawerNl);
+var drawerNlRowsBox = $("drawerNlRows");
+if(drawerNlRowsBox){
+  drawerNlRowsBox.addEventListener("change", function(e){
+    var cb = e.target.closest("[data-nl-check]");
+    if(cb){
+      var idx = Number(cb.dataset.nlCheck);
+      if(drawerNlRows[idx]) drawerNlRows[idx].checked = cb.checked;
+      renderDrawerNlRows();
+      return;
+    }
+    var ctl = e.target.closest("[data-nl-control]");
+    if(ctl){
+      commitDrawerNlControl(Number(ctl.dataset.nlControl), ctl);
+      renderDrawerNlRows();
+    }
+  });
+  drawerNlRowsBox.addEventListener("click", function(e){
+    var b = e.target.closest("[data-nl-edit]");
+    if(!b) return;
+    var idx = Number(b.dataset.nlEdit), row = drawerNlRows[idx];
+    if(!row) return;
+    if(row.editing){
+      var ctl = drawerNlRowsBox.querySelector('[data-nl-control="' + idx + '"]');
+      if(ctl) commitDrawerNlControl(idx, ctl);
+      renderDrawerNlRows();
+      return;
+    }
+    if(!row.checked){ row.checked = true; renderDrawerNlRows(); return; }
+    openDrawerNlEditor(idx);
+  });
+}
 var btnDrawerBack = $("btnDrawerBack");
 if(btnDrawerBack) btnDrawerBack.addEventListener("click", drawerGoBack);
 /* ==================== 读态正文点开即改：标题 / 描述 ====================

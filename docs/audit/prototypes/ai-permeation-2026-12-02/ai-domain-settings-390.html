@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 能力域设置 390</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --plum-soft:#F4F3FF;--plum-fg:#5B3FD1;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.topbar{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 12px}
+.topbar h1{font-size:16px;font-weight:650;margin:0}
+.topbar .sub{font-size:11.5px;color:var(--text-3);margin-top:2px}
+.content{padding:10px 12px 24px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);padding:12px}
+.ai-governance-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px}
+.ai-governance-head h4{margin:0;font-size:14px;line-height:20px;font-weight:650;color:var(--text)}
+.ai-governance-head span{font-size:11.5px;line-height:17px;color:var(--text-3)}
+.set-hint{font-size:11.5px;line-height:17px;color:var(--text-3);margin:6px 0 0}
+.ai-governance-block{margin-top:12px;padding-top:12px;border-top:1px dashed var(--border)}
+.ai-governance-block h5{margin:0 0 8px;font-size:13px;line-height:19px;font-weight:650;color:var(--text-2)}
+.set-actions{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.foot-note{font-size:11px;line-height:16px;color:var(--text-3)}
+.ai-domain-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.ai-domain-row{display:grid;grid-template-columns:1fr;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken)}
+.ai-domain-row.is-off{opacity:.6}
+.ai-domain-main{min-width:0}
+.ai-domain-main b{display:flex;align-items:center;gap:7px;font-size:12px;line-height:18px;font-weight:600;color:var(--text)}
+.ai-domain-main small{display:block;margin-top:2px;color:var(--text-3);font-size:11px;line-height:16px;overflow-wrap:anywhere}
+.ai-domain-count{font-weight:500;color:var(--text-3)}
+.ai-domain-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;color:var(--text-2)}
+.ai-domain-switch input{width:auto}
+.ai-domain-tiers{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface);align-self:flex-start}
+.ai-domain-tiers button{border:0;background:transparent;color:var(--text-3);font:inherit;font-size:12px;line-height:18px;padding:5px 12px;cursor:pointer}
+.ai-domain-tiers button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.ai-domain-tiers button:first-child{border-right:1px solid var(--border)}
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>AI 设置</h1>
+    <div class="sub">当前空间 · 团队共享 AI · 王五的空间</div>
+  </header>
+  <div class="content">
+    <section class="card">
+      <div class="ai-governance-head">
+        <h4>执行治理</h4>
+        <span>修改前仍需确认，自动执行必须明确授权</span>
+      </div>
+      <div class="ai-governance-block">
+        <h5>能力域开关与授权档位</h5>
+        <p class="set-hint">关闭后该域能力全部停用；「只建议」仍会出草稿，但不会写入。</p>
+        <div class="ai-domain-list">
+          <div class="ai-domain-row">
+            <div class="ai-domain-main">
+              <b>草稿 <span class="ai-domain-count">12 项能力</span></b>
+              <small>字段草稿、一句话填单、选区改写、描述续写等只回填表单、不自动保存的能力</small>
+            </div>
+            <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+            <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+              <button type="button" aria-pressed="false">只建议</button>
+              <button type="button" aria-pressed="true">确认执行</button>
+            </div>
+          </div>
+          <div class="ai-domain-row">
+            <div class="ai-domain-main">
+              <b>成文 <span class="ai-domain-count">12 项能力</span></b>
+              <small>生成需求文档、摘要、用例、拆分工作项、周回顾与投入/组合总结等成篇或成批产出</small>
+            </div>
+            <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+            <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+              <button type="button" aria-pressed="false">只建议</button>
+              <button type="button" aria-pressed="true">确认执行</button>
+            </div>
+          </div>
+          <div class="ai-domain-row is-off">
+            <div class="ai-domain-main">
+              <b>归因 <span class="ai-domain-count">2 项能力</span></b>
+              <small>检查文档完成度、提问文档等读数据给判断的能力</small>
+            </div>
+            <label class="ai-domain-switch"><input type="checkbox"> 开启</label>
+            <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+              <button type="button" aria-pressed="false">只建议</button>
+              <button type="button" aria-pressed="true">确认执行</button>
+            </div>
+          </div>
+          <div class="ai-domain-row">
+            <div class="ai-domain-main">
+              <b>治理 <span class="ai-domain-count">1 项能力</span></b>
+              <small>关联治理归因建议等可批量写入的治理动作</small>
+            </div>
+            <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+            <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+              <button type="button" aria-pressed="true">只建议</button>
+              <button type="button" aria-pressed="false">确认执行</button>
+            </div>
+          </div>
+        </div>
+        <div class="set-actions">
+          <button class="btn primary">保存能力域设置</button>
+          <span class="foot-note">按能力域统一生效；只建议档位不会直接写入。</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

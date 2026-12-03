@@ -67,6 +67,10 @@ public class ChangeBroadcastFilter extends OncePerRequestFilter {
         if (uri.startsWith("/api/notifications")) {
             return;
         }
+        /* 团队周回顾草稿是空间主/管理员正在编辑的文本，保存不应打断他人正在编辑的同页草稿 */
+        if (uri.startsWith("/api/review/team/draft")) {
+            return;
+        }
         /* Word 导入预览与导出只是文档转换，不写库；选文件预览是高频动作，不能让全空间白刷新 */
         if (uri.startsWith("/api/req-docs/import-word") || uri.startsWith("/api/req-docs/export-docx")) {
             return;

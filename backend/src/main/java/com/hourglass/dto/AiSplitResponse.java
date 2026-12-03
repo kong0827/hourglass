@@ -51,5 +51,17 @@ public class AiSplitResponse {
         private String duplicateOf;
         /** 默认勾选（前端可改） */
         private boolean selected = true;
+        /** 确认弹窗里选的关联需求；须与文档同项目，服务端复核可见范围 */
+        @Size(max = 32, message = "需求ID不合法")
+        private String demandId;
+        /** 确认弹窗里改过的工作项类型：task/story/bug，缺省 task */
+        @Size(max = 16, message = "工作项类型不合法")
+        private String itemType;
+        /** 类型为 bug 时的严重度：blocker/critical/major/minor；缺省按「一般」创建 */
+        @Size(max = 16, message = "缺陷严重度不合法")
+        private String severity;
+        /** 确认弹窗里选的版本；须属于文档所属项目 */
+        @Size(max = 32, message = "版本ID不合法")
+        private String versionId;
     }
 }

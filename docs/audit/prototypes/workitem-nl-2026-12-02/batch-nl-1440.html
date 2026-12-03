@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>列表批量 · 一句话调整 · 1440</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">沙</span>沙漏</div>
+    <nav class="nav">
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>我的工作</div>
+      <div class="item on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v10H3z"/></svg>项目</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>需求池</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l2.5 2.5L16 9"/></svg>工作项</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h7"/></svg>版本与发布</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4h6v4l3 10H6L9 8z"/></svg>测试</div>
+      <div class="group">知识</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>文档</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>报表</div>
+    </nav>
+    <div class="spacer"></div>
+    <div class="nav foot"><span class="avatar">孔</span>孔祥金</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="crumb">项目 / 增长平台</div>
+        <h1>工作项</h1>
+      </div>
+      <div class="right">
+        <button class="btn sm">筛选</button>
+        <button class="btn sm soft">新建工作项</button>
+        <button class="tbtn">⋯</button>
+      </div>
+    </header>
+    <div class="toolbar">
+      <div class="seg"><span class="on">列表</span><span>看板</span><span>甘特</span><span>日历</span></div>
+      <span class="chip"><span class="dot"></span>版本：12 月迭代</span>
+      <span class="chip">负责人：全部</span>
+      <span class="chip">状态：未完成</span>
+      <span class="chip">共 23 项</span>
+    </div>
+
+    <div class="list-wrap">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th style="width:34px"><span class="cbx on" style="display:inline-block"></span></th>
+            <th style="width:84px">编号</th>
+            <th>标题</th>
+            <th style="width:82px">状态</th>
+            <th style="width:70px">优先级</th>
+            <th style="width:108px">负责人</th>
+            <th style="width:150px">关联需求</th>
+            <th style="width:84px">截止日</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="sel">
+            <td><span class="cbx on" style="display:inline-block"></span></td>
+            <td class="no">HG-2384</td>
+            <td class="ttl">重构登录限流策略</td>
+            <td><span class="st-chip">进行中</span></td>
+            <td><span class="pri-chip p1">P1</span></td>
+            <td><span class="owner"><span class="avatar sm">孔</span>我</span></td>
+            <td class="demand-cell">未关联</td>
+            <td>10-18</td>
+          </tr>
+          <tr class="sel">
+            <td><span class="cbx on" style="display:inline-block"></span></td>
+            <td class="no">HG-2385</td>
+            <td class="ttl">补充登录审计日志</td>
+            <td><span class="st-chip">进行中</span></td>
+            <td><span class="pri-chip p1">P1</span></td>
+            <td><span class="owner"><span class="avatar sm">王</span>王五</span></td>
+            <td class="demand-cell">未关联</td>
+            <td>10-20</td>
+          </tr>
+          <tr class="sel">
+            <td><span class="cbx on" style="display:inline-block"></span></td>
+            <td class="no">HG-2386</td>
+            <td class="ttl">短信验证码降级方案</td>
+            <td><span class="st-chip">待办</span></td>
+            <td><span class="pri-chip p2">P2</span></td>
+            <td><span class="owner"><span class="avatar sm">王</span>王五</span></td>
+            <td class="demand-cell">未关联</td>
+            <td>10-22</td>
+          </tr>
+          <tr>
+            <td><span class="cbx" style="display:inline-block"></span></td>
+            <td class="no">HG-2387</td>
+            <td class="ttl">统一第三方授权回调地址</td>
+            <td><span class="st-chip">待办</span></td>
+            <td><span class="pri-chip p2">P2</span></td>
+            <td><span class="owner"><span class="avatar sm">李</span>李四</span></td>
+            <td class="demand-cell has">登录改造 REQ-1042</td>
+            <td>10-24</td>
+          </tr>
+          <tr>
+            <td><span class="cbx" style="display:inline-block"></span></td>
+            <td class="no">HG-2381</td>
+            <td class="ttl">登录页埋点补充</td>
+            <td><span class="st-chip">待办</span></td>
+            <td><span class="pri-chip p3">P3</span></td>
+            <td><span class="owner"><span class="avatar sm">孔</span>孔祥金</span></td>
+            <td class="demand-cell">未关联</td>
+            <td>10-28</td>
+          </tr>
+          <tr>
+            <td><span class="cbx" style="display:inline-block"></span></td>
+            <td class="no">HG-2379</td>
+            <td class="ttl">登录错误码规范化</td>
+            <td><span class="st-chip">已完成</span></td>
+            <td><span class="pri-chip p2">P2</span></td>
+            <td><span class="owner"><span class="avatar sm">李</span>李四</span></td>
+            <td class="demand-cell has">登录改造 REQ-1042</td>
+            <td>10-12</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="bulkbar">
+      <span class="n">已选 3 项</span>
+      <span class="div"></span>
+      <button class="bb ai">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+        用一句话调整
+      </button>
+      <button class="bb">移动到项目</button>
+      <button class="bb danger">删除</button>
+      <button class="bb" style="border-color:transparent;padding:0 6px">✕</button>
+    </div>
+
+    <section class="popover" aria-label="AI 批量调整">
+      <div class="pop-head">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--primary)" style="color:var(--primary-fg)"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+        <span class="ttl">用一句话调整已选工作项</span>
+        <span class="ctx">作用于已选 3 项 · 先预览再写入</span>
+      </div>
+      <div class="pop-body">
+        <div class="cmdline" style="margin-top:0">
+          <div class="input"><span class="ph">这三条都关联「登录改造」需求，负责人给李四，优先级 P1，截止日统一 10-24</span><span class="caret"></span></div>
+          <button class="btn primary" style="height:36px">重新解析</button>
+        </div>
+        <table class="preview-tbl">
+          <thead><tr><th style="width:34px"></th><th style="width:286px">工作项</th><th>变更内容</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><span class="cbx on" style="display:inline-block"></span></td>
+              <td class="taskcell">重构登录限流策略<span class="no">HG-2384 · 进行中</span></td>
+              <td>
+                <div class="chgwrap">
+                  <span class="chgchip"><span class="lab">负责人</span><span class="from2">我</span><span class="arrow">→</span><span class="to2">李四</span></span>
+                  <span class="chgchip"><span class="lab">关联需求</span><span class="from2">未关联</span><span class="arrow">→</span><span class="to2">登录改造 REQ-1042</span></span>
+                  <span class="chgchip"><span class="lab">优先级</span><span class="to2">P1</span></span>
+                  <span class="chgchip"><span class="lab">截止日</span><span class="from2">10-18</span><span class="arrow">→</span><span class="to2">10-24</span></span>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="cbx on" style="display:inline-block"></span></td>
+              <td class="taskcell">补充登录审计日志<span class="no">HG-2385 · 进行中</span></td>
+              <td>
+                <div class="chgwrap">
+                  <span class="chgchip"><span class="lab">负责人</span><span class="from2">王五</span><span class="arrow">→</span><span class="to2">李四</span></span>
+                  <span class="chgchip"><span class="lab">关联需求</span><span class="from2">未关联</span><span class="arrow">→</span><span class="to2">登录改造 REQ-1042</span></span>
+                  <span class="chgchip"><span class="lab">优先级</span><span class="to2">P1</span></span>
+                  <span class="chgchip"><span class="lab">截止日</span><span class="from2">10-20</span><span class="arrow">→</span><span class="to2">10-24</span></span>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td><span class="cbx on" style="display:inline-block"></span></td>
+              <td class="taskcell">短信验证码降级方案<span class="no">HG-2386 · 待办</span></td>
+              <td>
+                <div class="chgwrap">
+                  <span class="chgchip"><span class="lab">负责人</span><span class="from2">王五</span><span class="arrow">→</span><span class="to2">李四</span></span>
+                  <span class="chgchip"><span class="lab">关联需求</span><span class="from2">未关联</span><span class="arrow">→</span><span class="to2">登录改造 REQ-1042</span></span>
+                  <span class="chgchip"><span class="lab">优先级</span><span class="from2">P2</span><span class="arrow">→</span><span class="to2">P1</span></span>
+                  <span class="chgchip"><span class="lab">截止日</span><span class="from2">10-22</span><span class="arrow">→</span><span class="to2">10-24</span></span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="hintline" style="margin-top:8px">逐条可取消；单项失败不影响其他，结果里可只重试失败项。关联需求须与各工作项同项目。</div>
+      </div>
+      <div class="pop-foot">
+        <span class="note">确认后才写入，并逐条记入活动记录</span>
+        <div class="right">
+          <button class="btn">取消</button>
+          <button class="btn primary">应用 3 项变更</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

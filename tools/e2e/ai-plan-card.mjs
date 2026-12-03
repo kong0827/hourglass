@@ -9,7 +9,11 @@
      Q/R 五类日常动作（更新需求/子任务/依赖/评论/工时）：渲染、编辑、确认载荷、
          多步创建→依赖注入目标禁用、dep: 候选剥离、未解决与未来工时状态；
     S–W 空字段 touched、执行错误恢复、SSE error、重置取消、会话计划恢复轮询。
-   运行：node tools/e2e/ai-plan-card.mjs
+    Z1–Z5 测试计划四类卡片：新建计划回填与确认载荷、状态流转、已完成回退原因、
+         多候选计划补选与详情补齐、执行人必填与分派载荷。
+    AD–AE 批次1 更新卡：文档改名/移目录/移根级、用例字段与步骤整体替换、版本字段清空，
+         以及 update_task 标题/类型/严重度/分类与 update_demand 已完成态字段限制。
+   运行：node tools/e2e/ai-plan-card.mjs（E2E_MOBILE=1 时 390 视口）
    说明：不需要后端与数据库。静态预览只托管 frontend/，助手接口全部在页面内 mock；
          harness 页跑完即删。截图落 E2E_SHOT_DIR（默认 /tmp）。 */
 import { spawn } from "node:child_process";
@@ -207,6 +211,108 @@ const harness = `<!doctype html>
     if(action === "log_time") missing.push({ field:"timeDate", label:"实际工作日期", hint:"补记日期不能晚于今天" });
     return { code:0, data:{ intent:action, answer:"请核对草稿。", requestId:"d-e2e-" + action, draft:base, missing:missing } };
   }
+  function tpOwners(){ return [
+    { value:"U2", label:"张三（zhangsan）" },{ value:"U3", label:"李四（lisi）" }
+  ]; }
+  function tpCreateChat(){
+    return { code:0, data:{ intent:"create_test_plan", answer:"请核对计划信息。", requestId:"tp-create",
+      draft:{ action:"create_test_plan", reqId:"P1", projectName:"项目甲", title:"回归测试",
+        plannedStart:"2026-12-05", plannedEnd:"2026-12-06", note:"范围：登录与支付",
+        versions:[{ value:"V1", label:"V1.0" },{ value:"V2", label:"V2.0" }],
+        versionId:"V1", versionName:"V1.0",
+        ownerOptions:tpOwners(), ownerUserId:"U2", ownerName:"张三" }, missing:[] } };
+  }
+  function tpStatusChat(){
+    return { code:0, data:{ intent:"set_test_plan_status", answer:"请核对状态流转。", requestId:"tp-status",
+      draft:{ action:"set_test_plan_status", reqId:"P1", projectName:"项目甲", planId:"TP1", planTitle:"回归测试",
+        planCurrentStatus:"running", planCurrentStatusName:"进行中", planCaseCount:5,
+        versionId:"V1", versionName:"V1.0", planStatus:"done" }, missing:[] } };
+  }
+  function tpRollbackChat(){
+    return { code:0, data:{ intent:"set_test_plan_status", answer:"从已完成回退需要填写原因。", requestId:"tp-rollback",
+      draft:{ action:"set_test_plan_status", reqId:"P1", projectName:"项目甲", planId:"TP1", planTitle:"回归测试",
+        planCurrentStatus:"done", planCurrentStatusName:"已完成", planCaseCount:5,
+        versionId:"V1", versionName:"V1.0", planStatus:"draft" },
+      missing:[{ field:"note", label:"从已完成回退的原因" }] } };
+  }
+  function tpAddCasesChat(){
+    return { code:0, data:{ intent:"add_test_plan_cases", answer:"命中多条测试计划，请先选一条。", requestId:"tp-add",
+      draft:{ action:"add_test_plan_cases", reqId:"P1", projectName:"项目甲", planQuery:"回归",
+        planCandidates:[{ value:"TP1", label:"回归测试" },{ value:"TP2", label:"回归冒烟" }] },
+      missing:[{ field:"planId", label:"测试计划", hint:"匹配到多条测试计划，请选择一条",
+        options:[{ value:"TP1", label:"回归测试" },{ value:"TP2", label:"回归冒烟" }] }] } };
+  }
+  function tpAssignChat(){
+    return { code:0, data:{ intent:"assign_test_plan_cases", answer:"请确认执行人。", requestId:"tp-assign",
+      draft:{ action:"assign_test_plan_cases", reqId:"P1", projectName:"项目甲", planId:"TP1", planTitle:"回归测试",
+        planCurrentStatus:"running", planCurrentStatusName:"进行中", planCaseCount:4,
+        versionId:"V1", versionName:"V1.0", ownerOptions:tpOwners(), ownerUserId:"U2", ownerName:"张三" },
+      missing:[] } };
+  }
+  function tpPlanDetail(id){
+    var smoke = id === "TP2";
+    return { code:0, data:{ plan:{ id:id, reqId:"P1", name:smoke ? "回归冒烟" : "回归测试",
+        status:smoke ? "running" : "done", versionId:smoke ? "V2" : "V1",
+        versionName:smoke ? "V2.0" : "V1.0", caseCount:smoke ? 2 : 5 },
+      passRate:null, assigneeStats:[] } };
+  }
+  function linkDemandDraft(){    return { code:0, data:{ intent:"update_task", answer:"已按同项目需求整理。", requestId:"d-e2e-link",
+      draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页表单缺失",
+        linkDemandId:"D1", linkDemandTitle:"对账需求", linkDemandQuery:"对账",
+        demandCandidates:[{ value:"D1", label:"对账需求 · DM-012" },{ value:"D2", label:"结算需求 · DM-013" }] }, missing:[] } };
+  }
+  function linkDemandMissDraft(){
+    return { code:0, data:{ intent:"update_task", answer:"没有匹配到可关联的需求。", requestId:"d-e2e-link-miss",
+      draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页表单缺失", linkDemandQuery:"对账" }, missing:[] } };
+  }
+  function docDraft(){
+    return { code:0, data:{ intent:"update_doc", answer:"匹配到两篇文档，选中后再改。", requestId:"d-e2e-doc",
+      draft:{ action:"update_doc", docQuery:"登录页", docCandidates:[
+        { value:"R1", label:"登录页文档" },{ value:"R2", label:"登录页改版说明" }] }, missing:[] } };
+  }
+  function docEditDraft(){
+    return { code:0, data:{ intent:"update_doc", answer:"请核对要更新的文档字段。", requestId:"d-e2e-doc-edit",
+      draft:{ action:"update_doc", docId:"R1", docTitle:"登录页文档", reqId:"P1", projectName:"项目甲",
+        title:"登录页文档", docCategoryId:"C11", docCategoryName:"登录",
+        docCategoryOptions:[{ value:"C10", label:"产品文档" },{ value:"C11", label:"登录" }],
+        docParentId:"R3", docParentCandidates:[{ value:"R3", label:"登录页接口" }] }, missing:[] } };
+  }
+  function caseDraft(){
+    return { code:0, data:{ intent:"update_case", answer:"匹配到两条用例，选中后再改。", requestId:"d-e2e-case",
+      draft:{ action:"update_case", caseQuery:"登录校验", caseCandidates:[
+        { value:"TC1", label:"登录校验-正常" },{ value:"TC2", label:"登录校验-失败" }] }, missing:[] } };
+  }
+  function caseEditDraft(){
+    return { code:0, data:{ intent:"update_case", answer:"请核对要更新的用例字段。", requestId:"d-e2e-case-edit",
+      draft:{ action:"update_case", caseId:"TC1", caseTitle:"登录校验-正常", reqId:"P1", projectName:"项目甲",
+        title:"登录校验-正常（改）", precondition:"已登录", testData:"账号 A", priority:"P1",
+        caseType:"api", stage:"regress", caseModuleId:"M2",
+        caseModuleOptions:[{ value:"M1", label:"登录" },{ value:"M2", label:"鉴权" }],
+        steps:[{ action:"输入账号密码", expected:"登录成功" },{ action:"刷新页面", expected:"保持登录" }] }, missing:[] } };
+  }
+  function versionDraft(){
+    return { code:0, data:{ intent:"update_version", answer:"匹配到两个版本，选中后再改。", requestId:"d-e2e-version",
+      draft:{ action:"update_version", versionQuery:"V1", versionCandidates:[
+        { value:"V1", label:"V1.0" },{ value:"V2", label:"V2.0" }] }, missing:[] } };
+  }
+  function versionEditDraft(){
+    return { code:0, data:{ intent:"update_version", answer:"请核对要更新的版本字段。", requestId:"d-e2e-version-edit",
+      draft:{ action:"update_version", versionId:"V1", versionTitle:"V1.0", reqId:"P1", projectName:"项目甲",
+        title:"V1.0", description:"首个正式版本", startDate:"2026-12-01", targetDate:"2026-12-20" }, missing:[] } };
+  }
+  function taskExtendDraft(){
+    return { code:0, data:{ intent:"update_task", answer:"请核对要更新的工作项字段。", requestId:"d-e2e-task-extend",
+      draft:{ action:"update_task", taskId:"K1", taskTitle:"登录页表单缺失", reqId:"P1", projectName:"项目甲",
+        title:"登录页表单必填校验", itemType:"task", priority:"P2",
+        taskCategoryId:"C1", taskCategoryName:"登录",
+        taskCategoryOptions:[{ value:"C1", label:"登录" },{ value:"C2", label:"支付" }] }, missing:[] } };
+  }
+  function demandExtendDraft(){
+    return { code:0, data:{ intent:"update_demand", answer:"请核对需求更新字段。", requestId:"d-e2e-demand-extend",
+      draft:{ action:"update_demand", demandCandidates:[
+        { value:"D1", label:"登录页改版" },{ value:"D3", label:"结算需求" }],
+        priority:"P2", acceptText:"支持手机号登录" }, missing:[] } };
+  }
   function planQuery(){
     return { code:0, data:{ intent:"plan", answer:"先查询再汇总。", requestId:"p-e2e-query",
       plan:{ title:"只读查询", summary:"检查当前项目", steps:[
@@ -278,6 +384,19 @@ const harness = `<!doctype html>
       chatCalls.push(JSON.parse(opts.body));
       var last = chatCalls[chatCalls.length - 1].messages;
       var asked = last.length ? last[last.length - 1].content : "";
+      if(asked.indexOf("建回归测试计划") >= 0) return json(tpCreateChat());
+      if(asked.indexOf("把回归计划标记完成") >= 0) return json(tpStatusChat());
+      if(asked.indexOf("改回草稿") >= 0) return json(tpRollbackChat());
+      if(asked.indexOf("带入版本用例") >= 0 || asked.indexOf("版本用例") >= 0) return json(tpAddCasesChat());
+      if(asked.indexOf("分派给张三") >= 0) return json(tpAssignChat());
+      if(asked.indexOf("改文档已选") >= 0) return json(docEditDraft());
+      if(asked.indexOf("改文档") >= 0) return json(docDraft());
+      if(asked.indexOf("改用例已选") >= 0) return json(caseEditDraft());
+      if(asked.indexOf("改用例") >= 0) return json(caseDraft());
+      if(asked.indexOf("改版本已选") >= 0) return json(versionEditDraft());
+      if(asked.indexOf("改版本") >= 0) return json(versionDraft());
+      if(asked.indexOf("扩展字段：工作项") >= 0) return json(taskExtendDraft());
+      if(asked.indexOf("扩展字段：需求") >= 0) return json(demandExtendDraft());
       if(asked.indexOf("只读查询") >= 0) return json(planQuery());
       if(asked.indexOf("自动授权") >= 0) return json(createOwnerDraft(true));
       if(asked.indexOf("交给张三") >= 0) return json(createOwnerDraft(false));
@@ -286,6 +405,8 @@ const harness = `<!doctype html>
       if(asked.indexOf("日常操作") >= 0) return json(planDaily());
       if(asked.indexOf("回归") >= 0) return json(planClear());
       if(asked.indexOf("仅清空描述") >= 0) return json(planClearOnly());
+      if(asked.indexOf("关联需求未命中") >= 0) return json(linkDemandMissDraft());
+      if(asked.indexOf("关联需求") >= 0) return json(linkDemandDraft());
       var daily = ["update_task", "update_demand", "add_subtask", "add_dependency", "add_comment", "log_time"].filter(function(a){ return asked.indexOf(a) >= 0; })[0];
       if(daily) return json(dailyDraft(daily));
       return json(chatCalls.length === 1 ? planA() : chatCalls.length === 2 ? planTargets() : planSimple());
@@ -301,7 +422,20 @@ const harness = `<!doctype html>
         warnings:[], changes:[{ field:"acceptText", label:"验收标准", before:"原验收", after:pvBody.acceptText || "" }] } });
     }
     if(u.indexOf("/api/ai/assistant/tasks/confirm") >= 0){
-      taskConfirmCalls.push(JSON.parse(opts.body));
+      var taskConfirmBody = JSON.parse(opts.body);
+      taskConfirmCalls.push(taskConfirmBody);
+      if(String(taskConfirmBody.requestId || "").indexOf("tp-") === 0){
+        return json({ code:0, data:{ kind:"test_plan", title:"回归测试", href:"#/testcases",
+          statusName:"草稿", message:"测试计划已处理。" } });
+      }
+      if(taskConfirmBody.requestId === "d-e2e-doc") return json({ code:0, data:{ kind:"doc", title:"登录页文档",
+        href:"#/requirements?doc=R1&view=read", message:"文档已更新。" } });
+      if(taskConfirmBody.requestId === "d-e2e-doc-edit") return json({ code:0, data:{ kind:"doc", title:"登录页文档（新）",
+        href:"#/requirements?doc=R1&view=read", message:"文档已更新。" } });
+      if(taskConfirmBody.requestId === "d-e2e-case-edit") return json({ code:0, data:{ kind:"case",
+        title:"登录校验-正常（改）", href:"#/testcases", message:"用例已更新。" } });
+      if(taskConfirmBody.requestId === "d-e2e-version-edit") return json({ code:0, data:{ kind:"version",
+        title:"V1.1", href:"#/version?id=V1&reqId=P1", message:"版本已更新。" } });
       if(mode === "confirmHoldSuccess") return later().then(function(){ return { code:0, data:{ kind:"task", taskId:"K9", title:"旧草稿", message:"旧确认完成。" } }; });
       if(mode === "confirmHold403") return later().then(function(){ throw { code:403, message:"旧确认无权" }; });
       if(mode === "confirmHold404") return later().then(function(){ throw { code:404, message:"旧确认不存在" }; });
@@ -393,6 +527,45 @@ const harness = `<!doctype html>
           { index:1, status:"failed", message:"工作项状态已变化，请刷新后重试" }
         ] } });
       return json(mode === "retry" ? retryResult(body) : firstResult(body));
+    }
+    if(u.indexOf("/api/test-plans/") >= 0 && (opts.method || "GET") === "GET"){
+      var tpId = u.split("/api/test-plans/")[1].split("?")[0];
+      return json(tpPlanDetail(tpId));
+    }
+    if(u.indexOf("/api/test-plans") >= 0){
+      return json({ code:0, data:{ total:0, offset:0, limit:100, hasMore:false, items:[] } });
+    }
+    if(u.indexOf("/api/req-docs/") >= 0 && (opts.method || "GET") === "GET"){
+      var docId = u.split("/api/req-docs/")[1].split("?")[0];
+      var docTitles = { R1:"登录页文档", R2:"登录页改版说明" };
+      return json({ code:0, data:{ id:docId, reqId:"P1", title:docTitles[docId] || "文档" } });
+    }
+    if(u.indexOf("/api/req-docs") >= 0 && (opts.method || "GET") === "GET"){
+      return json({ code:0, data:{ total:3, offset:0, limit:500, hasMore:false, items:[
+        { id:"R1", reqId:"P1", title:"登录页文档" },
+        { id:"R3", reqId:"P1", title:"登录页接口" },
+        { id:"R9", reqId:"P2", title:"别的项目文档" }
+      ] } });
+    }
+    if(u.indexOf("/api/doc-categories") >= 0){
+      return json({ code:0, data:[
+        { id:"C10", reqId:"P1", name:"产品文档", children:[{ id:"C11", reqId:"P1", name:"登录" }] },
+        { id:"C20", reqId:"P2", name:"其他项目目录" }
+      ] });
+    }
+    if(u.indexOf("/api/demands/D1") >= 0){
+      return json({ code:0, data:{ id:"D1", title:"登录页改版", status:"done", reqId:"P1",
+        revision:2, canSchedule:true, plannedStart:"2026-12-01", plannedEnd:"2026-12-10" } });
+    }
+    if(u.indexOf("/api/demands/D3") >= 0){
+      return json({ code:0, data:{ id:"D3", title:"结算需求", status:"review", reqId:"P1",
+        revision:1, canSchedule:true } });
+    }
+    if(u.indexOf("/api/categories") >= 0){
+      return json({ code:0, data:[{ id:"DC1", name:"登录" },{ id:"DC2", name:"支付" }] });
+    }
+    if(u.indexOf("/api/versions") >= 0){
+      return json({ code:0, data:[{ id:"V1", name:"V1.0", status:"plan" },{ id:"V2", name:"V2.0", status:"plan" }] });
     }
     if(u.indexOf("/api/demands/D2") >= 0){
       return json({ code:0, data:{ id:"D2", title:"结算需求", status:"review", reqId:"P1",
@@ -503,7 +676,9 @@ try {
   for (const d of ["Page", "Runtime", "Network", "Log", "Debugger"]) await call(`${d}.enable`);
   try { await call("Network.setBypassServiceWorker", { bypass: true }); } catch (e) {}
   try { await call("Network.setCacheDisabled", { cacheDisabled: true }); } catch (e) {}
-  await call("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 1000 });
+  await call("Emulation.setDeviceMetricsOverride", process.env.E2E_MOBILE === "1"
+    ? { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 }
+    : { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false, screenWidth: 1440, screenHeight: 1000 });
   try { await call("Page.bringToFront"); } catch (e) {}
 
   const evaluate = async expr => {
@@ -1280,6 +1455,368 @@ try {
   await waitFor(`window.__aiMock.taskConfirmCalls.length === ${taskClearBase + 1}`, "单步仅清空描述确认");
   const taskClear = await evaluate(`window.__aiMock.taskConfirmCalls[${taskClearBase}]`);
   check(JSON.stringify(taskClear.clearFields) === '["description"]' && !("description" in taskClear), "AB4 单步 clearFields 描述随确认提交");
+
+  // ---------- AC 更新工作项卡片可改关联需求（仅同项目候选） ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("关联需求卡片检查");
+  await waitFor(`!!document.querySelector("[data-ai-update-demand]")`, "AC0 关联需求下拉渲染");
+  const linkSel = await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-update-demand]");
+    return { value:s.value, n:s.options.length, first:s.options[0].textContent };
+  })()`);
+  check(linkSel.value === "D1" && linkSel.n === 3 && linkSel.first.indexOf("不修改") >= 0,
+    "AC1 关联需求默认选中服务端解析值，并可改回不修改");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-update-demand]");
+    s.value = "D2";
+    s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`document.querySelector("[data-ai-update-demand]").value === "D2"`, "AC2 改选另一条需求");
+  const linkBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${linkBase + 1}`, "AC3 关联需求随确认提交");
+  const linkBody = await evaluate(`window.__aiMock.taskConfirmCalls[${linkBase}]`);
+  check(linkBody.linkDemandId === "D2", "AC4 确认载荷带用户改选的需求，而不是模型原值");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("关联需求未命中检查");
+  await waitFor(`(document.querySelector(".ai-target-meta") || {}).textContent && document.querySelector(".ai-target-meta").textContent.indexOf("没有匹配到") >= 0`, "AC5 未命中给出重选提示");
+  check(await evaluate(`document.querySelector("[data-ai-confirm]").disabled`), "AC6 未解析到需求时确认禁用，需重选");
+
+  // ---------- AD 批次1：文档 / 用例 / 版本更新卡 ----------
+  const resetAi = () => evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  const setField = (selector, value, eventName) => evaluate(`(function(){
+    var el = document.querySelector(${JSON.stringify(selector)});
+    if(!el) return false;
+    el.value = ${JSON.stringify(value)};
+    el.dispatchEvent(new Event(${JSON.stringify(eventName || "change")}, { bubbles:true }));
+    return true;
+  })()`);
+
+  await resetAi();
+  await sendChat("改文档：登录页文档");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="update_doc"] [data-ai-doc]')`, "AD1 文档候选卡");
+  const docCardHead = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="update_doc"]');
+    return { head:(c.querySelector(".ai-draft-head") || {}).textContent || "",
+      options:c.querySelector("[data-ai-doc]").options.length };
+  })()`);
+  check(docCardHead.head.indexOf("待确认的文档更新") >= 0 && docCardHead.options === 3, "AD1 文档候选下拉与卡片标题");
+  await setField("[data-ai-doc]", "R1");
+  await waitFor(`!!document.querySelector("[data-ai-doc-category]") && !!document.querySelector("[data-ai-doc-parent]")`, "AD2 选中后补分类与父文档");
+  const docOpts = await evaluate(`(function(){
+    var cat = document.querySelector("[data-ai-doc-category]");
+    var par = document.querySelector("[data-ai-doc-parent]");
+    return { cat:[].map.call(cat.options, function(o){ return o.value; }),
+      par:[].map.call(par.options, function(o){ return o.value; }),
+      target:(document.querySelector('[data-ai-action-kind="update_doc"] .ai-target-title') || {}).textContent || "" };
+  })()`);
+  check(docOpts.target.indexOf("登录页文档") >= 0, "AD2 选中文档显示标题");
+  check(docOpts.cat.length === 4 && docOpts.cat.indexOf("C11") >= 0 && docOpts.cat.indexOf("__none__") >= 0, "AD3 分类只列同项目并含移出");
+  check(docOpts.par.length === 3 && docOpts.par.indexOf("R3") >= 0 && docOpts.par.indexOf("R9") < 0 && docOpts.par.indexOf("__root__") >= 0, "AD4 父文档只列同项目并含根级");
+  await setField("[data-ai-doc-category]", "C11");
+  await waitFor(`document.querySelector("[data-ai-doc-category]").value === "C11"`, "AD5 选择分类");
+  await setField("[data-ai-doc-parent]", "__root__");
+  await waitFor(`document.querySelector("[data-ai-doc-parent]").value === "__root__"`, "AD5 选择根级");
+  await shot("ai-update-doc-card.png");
+  await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:1, mobile:true });
+  await shot("ai-update-doc-card-390.png");
+  await call("Emulation.setDeviceMetricsOverride", process.env.E2E_MOBILE === "1"
+    ? { width:390, height:844, deviceScaleFactor:1, mobile:true, screenWidth:390, screenHeight:844 }
+    : { width:1440, height:1000, deviceScaleFactor:1, mobile:false, screenWidth:1440, screenHeight:1000 });
+  let adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AD6 文档确认");
+  let adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.docId === "R1" && adBody.docCategoryId === "C11" && adBody.docParentId === "" && !("docTitle" in adBody), "AD6 文档确认载荷：分类、根级、未改标题不传");
+  await waitFor(`Array.prototype.slice.call(document.querySelectorAll(".ai-msg [data-ai-href]")).some(function(b){
+    return b.getAttribute("data-ai-href").indexOf("#/requirements?doc=R1") === 0 && b.textContent.indexOf("打开文档") >= 0; })`, "AD7 文档回执入口");
+  check(true, "AD7 文档成功回执给出打开文档");
+
+  await sendChat("改文档已选");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="update_doc"] [data-ai-doc-category]')`, "AD8 已选文档卡");
+  await setField("[data-ai-doc-title]", "登录页文档（新）", "input");
+  await setField("[data-ai-doc-category]", "__none__");
+  await waitFor(`document.querySelector("[data-ai-doc-category]").value === "__none__"`, "AD8 移出分类保持可见");
+  adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AD8 文档二次确认");
+  adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.docId === "R1" && adBody.docTitle === "登录页文档（新）" && adBody.docCategoryId === "" && adBody.docParentId === "R3", "AD8 文档标题/移出分类/保留父文档随确认提交");
+
+  await resetAi();
+  await sendChat("改用例：登录校验");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="update_case"] [data-ai-case]')`, "AD9 用例候选卡");
+  await setField("[data-ai-case]", "TC1");
+  await waitFor(`(document.querySelector('[data-ai-action-kind="update_case"] .ai-target-title') || {}).textContent && document.querySelector('[data-ai-action-kind="update_case"] .ai-target-title').textContent.indexOf("登录校验-正常") >= 0`, "AD9 选中用例");
+  check(true, "AD9 选中用例后显示目标");
+
+  await sendChat("改用例已选");
+  await waitFor(`!!document.querySelector("[data-ai-case-module]") && !!document.querySelector("[data-ai-case-type]")`, "AD10 用例字段卡");
+  const caseCard = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="update_case"]');
+    var val = function(sel){ var el = c.querySelector(sel); return el ? el.value : "(none)"; };
+    return { title:val("[data-ai-case-title]"), pre:val("[data-ai-case-pre]"), data:val("[data-ai-case-data]"),
+      prio:val("[data-ai-case-priority]"), type:val("[data-ai-case-type]"), stage:val("[data-ai-case-stage]"),
+      module:val("[data-ai-case-module]"), text:c.textContent };
+  })()`);
+  check(caseCard.title === "登录校验-正常（改）" && caseCard.pre === "已登录" && caseCard.data === "账号 A", "AD10 用例标题/前置/数据回填");
+  check(caseCard.prio === "P1" && caseCard.type === "api" && caseCard.stage === "regress" && caseCard.module === "M2", "AD11 用例优先级/类型/阶段/目录回填");
+  check(caseCard.text.indexOf("共 2 步") >= 0 && caseCard.text.indexOf("输入账号密码") >= 0, "AD12 步骤只读展示并提示整体替换");
+  await setField("[data-ai-case-pre]", "", "input");
+  await setField("[data-ai-case-stage]", "accept");
+  await waitFor(`document.querySelector("[data-ai-case-stage]").value === "accept"`, "AD12 改阶段");
+  const casePreviewBase = await evaluate(`window.__aiMock.previewCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-preview]").click(); true`);
+  await waitFor(`window.__aiMock.previewCalls.length === ${casePreviewBase + 1}`, "AD13 用例预检请求");
+  const casePreview = await evaluate(`window.__aiMock.previewCalls[${casePreviewBase}]`);
+  check(casePreview.caseId === "TC1" && casePreview.precondition === "" && casePreview.stage === "accept"
+    && Array.isArray(casePreview.steps) && casePreview.steps.length === 2, "AD13 预检载荷应用清空与阶段修改");
+  adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AD13 用例确认");
+  adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.caseId === "TC1" && adBody.caseTitle === "登录校验-正常（改）" && adBody.precondition === ""
+    && adBody.testData === "账号 A" && adBody.priority === "P1" && adBody.caseType === "api"
+    && adBody.stage === "accept" && adBody.moduleId === "M2", "AD14 用例确认载荷带清空/字段/目录");
+  check(adBody.steps.length === 2 && adBody.steps[0].action === "输入账号密码" && adBody.steps[0].expected === "登录成功", "AD15 用例步骤随确认整体提交");
+  await waitFor(`Array.prototype.slice.call(document.querySelectorAll(".ai-msg [data-ai-href]")).some(function(b){
+    return b.getAttribute("data-ai-href") === "#/testcases" && b.textContent.indexOf("打开用例") >= 0; })`, "AD16 用例回执入口");
+  check(true, "AD16 用例成功回执给出打开用例");
+
+  await resetAi();
+  await sendChat("改版本：V1.0");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="update_version"] [data-ai-version-update]')`, "AD17 版本候选卡");
+  await setField("[data-ai-version-update]", "V1");
+  await waitFor(`(document.querySelector('[data-ai-action-kind="update_version"] .ai-target-title') || {}).textContent && document.querySelector('[data-ai-action-kind="update_version"] .ai-target-title').textContent.indexOf("V1.0") >= 0`, "AD17 选中版本");
+  check(true, "AD17 选中版本后显示目标");
+
+  await sendChat("改版本已选");
+  await waitFor(`!!document.querySelector("[data-ai-version-name]") && !!document.querySelector("[data-ai-version-target]")`, "AD18 版本字段卡");
+  const verCard = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="update_version"]');
+    return { name:(c.querySelector("[data-ai-version-name]") || {}).value || "",
+      desc:(c.querySelector("[data-ai-version-desc]") || {}).value || "",
+      start:(c.querySelector("[data-ai-version-start]") || {}).value || "",
+      target:(c.querySelector("[data-ai-version-target]") || {}).value || "" };
+  })()`);
+  check(verCard.name === "V1.0" && verCard.desc === "首个正式版本" && verCard.start === "2026-12-01" && verCard.target === "2026-12-20", "AD18 版本名称/说明/日期回填");
+  await setField("[data-ai-version-name]", "V1.1", "input");
+  await setField("[data-ai-version-desc]", "", "input");
+  await setField("[data-ai-version-target]", "", "input");
+  await shot("ai-update-version-card.png");
+  adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AD19 版本确认");
+  adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.versionId === "V1" && adBody.reqId === "P1" && adBody.title === "V1.1" && adBody.startDate === "2026-12-01", "AD19 版本名称与开始日期随确认提交");
+  check(!("description" in adBody) && !("targetDate" in adBody)
+    && JSON.stringify(adBody.clearFields) === '["description","targetDate"]', "AD20 版本清空说明与目标日期写入 clearFields");
+  await waitFor(`Array.prototype.slice.call(document.querySelectorAll(".ai-msg [data-ai-href]")).some(function(b){
+    return b.getAttribute("data-ai-href").indexOf("#/version?id=V1") === 0 && b.textContent.indexOf("打开版本") >= 0; })`, "AD21 版本回执入口");
+  check(true, "AD21 版本成功回执给出打开版本");
+
+  // ---------- AE 批次1：扩展 update_task / update_demand 字段 ----------
+  await resetAi();
+  await sendChat("扩展字段：工作项");
+  await waitFor(`!!document.querySelector("[data-ai-update-title]") && !!document.querySelector("[data-ai-update-category]")`, "AE1 工作项扩展字段卡");
+  const taskCard = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="update_task"]');
+    return { title:(c.querySelector("[data-ai-update-title]") || {}).value || "",
+      type:(c.querySelector("[data-ai-update-type]") || {}).value || "",
+      cat:(c.querySelector("[data-ai-update-category]") || {}).value || "",
+      sev:!!c.querySelector("[data-ai-update-sev]") };
+  })()`);
+  check(taskCard.title === "登录页表单必填校验" && taskCard.type === "task" && taskCard.cat === "C1", "AE1 工作项标题/类型/分类回填");
+  check(taskCard.sev === false, "AE2 非缺陷不显示严重度");
+  await setField("[data-ai-update-type]", "bug");
+  await waitFor(`!!document.querySelector("[data-ai-update-sev]")`, "AE2 切换缺陷后出现严重度");
+  check(true, "AE3 切换为缺陷后出现严重度");
+  await setField("[data-ai-update-sev]", "critical");
+  await setField("[data-ai-update-category]", "C2");
+  await waitFor(`document.querySelector("[data-ai-update-category]").value === "C2"`, "AE3 改分类");
+  adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AE4 工作项确认");
+  adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.taskId === "K1" && adBody.title === "登录页表单必填校验" && adBody.itemType === "bug"
+    && adBody.severity === "critical" && adBody.categoryId === "C2" && adBody.priority === "P2", "AE4 工作项确认载荷带标题/类型/严重度/分类");
+
+  await resetAi();
+  await sendChat("扩展字段：需求");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="update_demand"] [data-ai-demand-update]')`, "AE5 需求目标候选");
+  await setField("[data-ai-demand-update]", "D1");
+  await waitFor(`(document.querySelector('[data-ai-action-kind="update_demand"] .ai-draft-note') || {}).textContent.indexOf("已完成") >= 0`, "AE5 选中已完成需求");
+  const demandCard = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="update_demand"]');
+    return { hasTitle:!!c.querySelector('[data-ai-demand-update-field="title"]'),
+      hasExpect:!!c.querySelector('[data-ai-demand-update-field="expectDate"]'),
+      hasStart:!!c.querySelector('[data-ai-demand-update-field="plannedStart"]'),
+      hasKind:!!c.querySelector('[data-ai-demand-update-field="itemKind"]'),
+      cat:(c.querySelector('[data-ai-demand-update-field="categoryId"]') || {}).value || "",
+      note:(c.querySelector(".ai-draft-note") || {}).textContent || "" };
+  })()`);
+  check(demandCard.hasTitle && !demandCard.hasExpect && !demandCard.hasStart && !demandCard.hasKind, "AE6 已完成需求隐藏期望日期/计划/类型");
+  check(demandCard.note.indexOf("只能修改内容字段") >= 0 && demandCard.cat === "", "AE7 已完成需求给出字段限制说明");
+  await waitFor(`!!document.querySelector('[data-ai-demand-update-field="categoryId"]') && document.querySelector('[data-ai-demand-update-field="categoryId"]').options.length === 4`, "AE7 分类候选加载");
+  await setField('[data-ai-demand-update-field="title"]', "登录页改版（完成）", "input");
+  await setField('[data-ai-demand-update-field="categoryId"]', "DC2");
+  await setField('[data-ai-demand-update-field="proposedDate"]', "2026-12-02", "input");
+  await setField('[data-ai-demand-update-field="wsjfBusiness"]', "5", "input");
+  adBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector("[data-ai-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${adBase + 1}`, "AE8 需求确认");
+  adBody = await evaluate(`window.__aiMock.taskConfirmCalls[${adBase}]`);
+  check(adBody.demandId === "D1" && adBody.title === "登录页改版（完成）" && adBody.categoryId === "DC2"
+    && adBody.proposedDate === "2026-12-02" && adBody.wsjfBusiness === 5 && adBody.acceptText === "支持手机号登录", "AE8 需求确认载荷带标题/分类/提出日期/WSJF");
+  check(!("expectDate" in adBody) && !("plannedStart" in adBody) && !("itemKind" in adBody)
+    && JSON.stringify(adBody.clearFields) === "[]", "AE9 已完成需求不提交被限制字段也不误清空");
+
+  // ---------- Z1–Z5 测试计划四类卡片 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("给项目甲建回归测试计划");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="create_test_plan"]')`, "Z1 创建测试计划卡");
+  let tp = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="create_test_plan"]');
+    return {
+      title: (c.querySelector("[data-ai-title]") || {}).value || "",
+      start: (c.querySelector("[data-ai-tp-start]") || {}).value || "",
+      end: (c.querySelector("[data-ai-tp-end]") || {}).value || "",
+      version: (c.querySelector("[data-ai-version]") || {}).value || "",
+      versionOptions: c.querySelector("[data-ai-version]") ? c.querySelector("[data-ai-version]").options.length : 0,
+      owner: (c.querySelector("[data-ai-owner]") || {}).value || "",
+      note: (c.querySelector("[data-ai-note]") || {}).value || "",
+      project: (c.querySelector(".ai-target-title") || {}).textContent || "",
+      confirmDisabled: (c.querySelector("[data-ai-confirm]") || {}).disabled
+    };
+  })()`);
+  check(tp.title === "回归测试", "Z1.1 计划名称回填");
+  check(tp.start === "2026-12-05" && tp.end === "2026-12-06", "Z1.2 计划起止日期回填");
+  check(tp.version === "V1" && tp.versionOptions === 3, "Z1.3 版本候选含「不关联」并可预选");
+  check(tp.owner === "U2" && tp.note.indexOf("登录与支付") >= 0, "Z1.4 执行人与说明回填");
+  check(tp.project.indexOf("项目甲") >= 0, "Z1.5 项目按可见范围展示");
+  check(tp.confirmDisabled === false, "Z1.6 信息齐全可直接确认");
+  var tpBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector('[data-ai-confirm]').click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z1.7 创建计划确认");
+  var tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
+  check(tpBody.reqId === "P1" && tpBody.title === "回归测试", "Z1.8 确认载荷带项目与名称");
+  check(tpBody.versionId === "V1" && tpBody.plannedStart === "2026-12-05" && tpBody.plannedEnd === "2026-12-06", "Z1.9 版本与日期随确认提交");
+  check(tpBody.ownerUserId === "U2" && tpBody.note.indexOf("登录与支付") >= 0, "Z1.10 执行人与说明随确认提交");
+  await waitFor(`Array.prototype.slice.call(document.querySelectorAll(".ai-msg [data-ai-href]")).some(function(b){
+    return b.getAttribute("data-ai-href") === "#/testcases" && b.textContent.indexOf("打开测试计划") >= 0; })`, "Z1.11 成功回执给出测试计划入口");
+
+  await sendChat("把回归计划标记完成");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="set_test_plan_status"]')`, "Z2 状态流转卡");
+  tp = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="set_test_plan_status"]');
+    return {
+      text: c.textContent || "",
+      status: (c.querySelector("[data-ai-tp-status]") || {}).value || "",
+      confirmDisabled: (c.querySelector("[data-ai-confirm]") || {}).disabled
+    };
+  })()`);
+  check(tp.text.indexOf("回归测试") >= 0 && tp.text.indexOf("进行中") >= 0, "Z2.1 已解析计划显示名称与当前状态");
+  check(tp.status === "done" && tp.confirmDisabled === false, "Z2.2 目标状态预选且可确认");
+  tpBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector('[data-ai-confirm]').click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z2.3 状态流转确认");
+  tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
+  check(tpBody.planId === "TP1" && tpBody.planStatus === "done" && !("note" in tpBody), "Z2.4 确认载荷带计划与目标状态");
+
+  await sendChat("把已完成计划改回草稿");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="set_test_plan_status"]')`, "Z3 回退卡");
+  tp = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="set_test_plan_status"]');
+    return {
+      status: (c.querySelector("[data-ai-tp-status]") || {}).value || "",
+      disabled: (c.querySelector("[data-ai-confirm]") || {}).disabled,
+      hint: (c.querySelector("[data-ai-hint]") || {}).textContent || ""
+    };
+  })()`);
+  check(tp.status === "draft" && tp.disabled === true, "Z3.1 已完成回退到草稿需先填原因");
+  check(tp.hint.indexOf("回退") >= 0, "Z3.2 提示说明缺回退原因");
+  await evaluate(`(function(){
+    var el = document.querySelector("[data-ai-note]");
+    el.value = "需求变更，重新打开"; el.dispatchEvent(new Event("input", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`document.querySelector("[data-ai-confirm]").disabled === false`, "Z3.3 填写原因后可确认");
+  check(true, "Z3.3 填写原因后解除限制");
+  tpBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector('[data-ai-confirm]').click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z3.4 回退确认");
+  tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
+  check(tpBody.note === "需求变更，重新打开", "Z3.5 回退原因随确认提交");
+
+  await sendChat("把回归计划的版本用例带入");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="add_test_plan_cases"]')`, "Z4 带入用例卡");
+  tp = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="add_test_plan_cases"]');
+    var s = c.querySelector("[data-ai-tp-plan]");
+    return { hasSelect: !!s, options: s ? s.options.length : 0,
+      disabled: (c.querySelector("[data-ai-confirm]") || {}).disabled };
+  })()`);
+  check(tp.hasSelect && tp.options === 3 && tp.disabled === true, "Z4.1 多条计划给下拉且未选时禁用确认");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-tp-plan]");
+    s.value = "TP2"; s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="add_test_plan_cases"]');
+    return !!c && c.textContent.indexOf("回归冒烟") >= 0 && c.textContent.indexOf("V2.0") >= 0;
+  })()`, "Z4.2 选中计划后补详情");
+  check(await evaluate(`!document.querySelector("[data-ai-tp-plan]")`), "Z4.2 选中后改为静态目标");
+  tpBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await evaluate(`document.querySelector('[data-ai-confirm]').click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z4.3 带入用例确认");
+  tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
+  check(tpBody.planId === "TP2", "Z4.4 确认载荷带卡片补选的计划");
+
+  await sendChat("把回归计划的版本用例带入");
+  await waitFor(`!!document.querySelector('[data-ai-tp-plan]')`, "Z4.5 再次带入用例");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-tp-plan]");
+    s.value = "TP1"; s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="add_test_plan_cases"]');
+    return !!c && c.textContent.indexOf("计划已完成") >= 0;
+  })()`, "Z4.6 已完成计划给出警告");
+  check(true, "Z4.6 已完成计划给出警告");
+
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("把回归计划分派给张三");
+  await waitFor(`!!document.querySelector('[data-ai-action-kind="assign_test_plan_cases"]')`, "Z5 分派卡");
+  tp = await evaluate(`(function(){
+    var c = document.querySelector('[data-ai-action-kind="assign_test_plan_cases"]');
+    return { owner: (c.querySelector("[data-ai-owner]") || {}).value || "",
+      disabled: (c.querySelector("[data-ai-confirm]") || {}).disabled,
+      chips: c.textContent };
+  })()`);
+  check(tp.owner === "U2" && tp.disabled === false, "Z5.1 执行人预选且可确认");
+  check(tp.chips.indexOf("4 条用例") >= 0, "Z5.2 展示将分派的用例数");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-owner]");
+    s.value = ""; s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  await waitFor(`document.querySelector("[data-ai-confirm]").disabled === true`, "Z5.3 清空执行人后禁用");
+  check(true, "Z5.3 清空执行人后禁用");
+  await evaluate(`(function(){
+    var s = document.querySelector("[data-ai-owner]");
+    s.value = "U2"; s.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  tpBase = await evaluate(`window.__aiMock.taskConfirmCalls.length`);
+  await waitFor(`document.querySelector("[data-ai-confirm]").disabled === false`, "Z5.4 重新选择后可确认");
+  await evaluate(`document.querySelector('[data-ai-confirm]').click(); true`);
+  await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z5.5 分派确认");
+  tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
+  check(tpBody.planId === "TP1" && tpBody.ownerUserId === "U2", "Z5.6 确认载荷带计划与执行人");
 
   check(errors.length === 0, "F1 页面无 JS 异常" + (errors.length ? "：" + errors.join(" | ") : ""));
 } catch (e) {

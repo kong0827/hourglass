@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.AiDomainMapper">
+
+  <resultMap id="domainMap" type="com.hourglass.entity.AiDomainSetting">
+    <id property="workspaceId" column="workspace_id"/>
+    <id property="domain" column="domain"/>
+    <result property="enabled" column="enabled"/>
+    <result property="tier" column="tier"/>
+    <result property="updatedBy" column="updated_by"/>
+    <result property="updatedAt" column="updated_at"/>
+  </resultMap>
+
+  <select id="selectByWorkspace" resultMap="domainMap">
+    SELECT workspace_id, domain, enabled, tier, updated_by, updated_at
+    FROM ai_domain_setting
+    WHERE workspace_id = #{workspaceId}
+  </select>
+
+  <insert id="upsert">
+    INSERT INTO ai_domain_setting (workspace_id, domain, enabled, tier, updated_by, updated_at)
+    VALUES (#{workspaceId}, #{domain}, #{enabled}, #{tier}, #{updatedBy}, #{updatedAt})
+    ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), tier = VALUES(tier),
+      updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)
+  </insert>
+
+</mapper>

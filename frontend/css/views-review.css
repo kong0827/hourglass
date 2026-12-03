@@ -455,6 +455,48 @@ details[open] .rv-rel-chev{transform:rotate(180deg)}
 .rv-loading{padding:14px 16px}
 .rv-sd-loading{padding:4px 0 2px}
 
+/* -------------------- 团队周回顾 AI 起草 -------------------- */
+.rv-draft-ico{
+  width:22px;height:22px;border-radius:6px;background:var(--plum-soft);color:var(--plum-fg);
+  display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;
+}
+.rv-draft-ico svg{width:14px;height:14px}
+.rv-draft-ai{
+  height:28px;padding:0 10px;border:1px solid var(--plum-border);border-radius:7px;
+  background:var(--plum-soft);color:var(--plum-fg);font:inherit;font-size:12px;font-weight:600;
+  display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;
+}
+.rv-draft-ai svg{width:13px;height:13px}
+.rv-draft-ai:hover:not([disabled]){border-color:var(--plum)}
+.rv-draft-ai[disabled]{opacity:.6;cursor:not-allowed}
+.rv-draft-body{
+  display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px;
+  padding:12px 16px 0;
+}
+.rv-draft-block{display:flex;flex-direction:column;gap:5px;min-width:0}
+.rv-draft-block label{
+  font-size:11.5px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+}
+.rv-draft-block label .n{font-weight:500;color:var(--text-3)}
+.rv-draft-block textarea{
+  width:100%;min-height:132px;resize:vertical;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface);padding:9px 10px;font:inherit;font-size:12.5px;line-height:1.7;color:var(--text);
+}
+.rv-draft-block textarea:focus{outline:none;border-color:var(--plum-border);box-shadow:0 0 0 3px var(--plum-soft)}
+.rv-draft-block textarea::placeholder{color:var(--text-4)}
+.rv-draft-foot{display:flex;align-items:center;gap:10px;padding:10px 16px 12px;flex-wrap:wrap}
+.rv-draft-meta{font-size:11.5px;color:var(--text-3)}
+.rv-draft-meta.save{color:var(--success-fg)}
+.rv-draft-meta.dirty{color:var(--warning-fg)}
+.rv-draft-meta.err{color:var(--danger-fg)}
+.rv-draft-foot .sp{flex:1}
+.rv-draft-range{font-size:11.5px;color:var(--text-3)}
+.rv-draft-note{
+  display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-3);
+  padding:0 16px 12px;line-height:1.5;
+}
+.rv-draft-note .dot{width:5px;height:5px;border-radius:50%;background:var(--plum);flex:0 0 auto}
+
 /* -------------------- 响应式 -------------------- */
 @media (max-width:1100px){
   .rv-grid2{grid-template-columns:1fr}
@@ -462,6 +504,10 @@ details[open] .rv-rel-chev{transform:rotate(180deg)}
 }
 @media (max-width:720px){
   .rv-card-head{flex-wrap:wrap;min-height:44px;padding:8px 12px;gap:2px 8px}
+  .rv-draft-body{grid-template-columns:1fr;padding:12px 12px 0}
+  .rv-draft-foot{padding:10px 12px 12px}
+  .rv-draft-range{display:none}
+  .rv-draft-block textarea{min-height:120px}
   .rv-card-head .rv-hint{flex-basis:100%;order:3;white-space:normal;line-height:1.5}
   .rv-card-head .rv-hint::before{content:none}
   .rv-card-act{margin-left:auto}

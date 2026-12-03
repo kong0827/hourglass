@@ -461,6 +461,25 @@ public class TestPlanService {
         return done;
     }
 
+    /**
+     * 计划内全部用例分派给同一执行人（空值=取消分派）；供助手「把测试计划 X 分派给某人」使用。
+     * 计划为空时报错，避免空操作被当成成功。
+     */
+    @Transactional
+    public int assignAllCases(String userId, String workspaceId, String planId, String assigneeUserId) {
+        TestPlan p = requirePlan(workspaceId, planId);
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
+        assertEditable(p);
+        List<String> caseIds = planCaseMapper.selectCaseIds(planId);
+        if (caseIds == null || caseIds.isEmpty()) {
+            throw AppException.badRequest("计划还没有圈选用例，无法分派");
+        }
+        com.hourglass.dto.PlanCaseAssignRequest req = new com.hourglass.dto.PlanCaseAssignRequest();
+        req.setCaseIds(caseIds);
+        req.setAssigneeUserId(assigneeUserId);
+        return assignCases(userId, workspaceId, planId, req);
+    }
+
     /** 分派给我的计划内用例：跨计划聚合（计划未完成、项目可见且未归档） */
     public com.hourglass.dto.PageResult<com.hourglass.dto.MyTestTaskRow> myCases(
             String workspaceId, String userId, boolean pendingOnly, int offset, int limit) {

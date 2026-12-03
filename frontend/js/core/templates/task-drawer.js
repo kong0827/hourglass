@@ -26,6 +26,10 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.4 4.6 7 10l5.4 5.4"/></svg>
           <span id="drawerBackLabel">返回</span>
         </button>
+        <button class="btn sm" type="button" id="btnDrawerAi" hidden title="用一句话修改这个工作项（AI 起草，确认后写入）">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>
+          AI
+        </button>
         <button class="btn sm" type="button" id="btnDrawerEdit" hidden title="编辑工作项字段">
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12.8 3.6l3.6 3.6M4 16l1-4 9.4-9.4a1.6 1.6 0 0 1 2.3 0l1.7 1.7a1.6 1.6 0 0 1 0 2.3L9 16.2z"/></svg>
           编辑
@@ -91,6 +95,36 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
       <div class="drawer-pane" data-drawer-pane="overview">
         <!-- 阅读态概览：一屏看全状态与进度 -->
         <div class="read-overview" id="drawerReadOverview" hidden>
+          <!-- 一句话修改：贴在概览顶部，先生成变更草稿，人确认后才写入 -->
+          <section class="nl-cmdbar" id="drawerNlCmd" hidden aria-label="用一句话修改这个工作项">
+            <div class="nl-cmdbar-head">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+              <b>用一句话修改这个工作项</b>
+              <span class="nl-cmdbar-tag">先预览 · 确认后写入</span>
+            </div>
+            <div class="nl-cmdbar-line">
+              <input class="input" id="drawerNlInput" type="text" maxlength="200" autocomplete="off" aria-label="用一句话描述要怎么改" placeholder="关联「登录改造」需求，负责人给李四，下周五截止">
+              <button class="btn primary" type="button" id="drawerNlRun">生成变更</button>
+            </div>
+            <div class="nl-hint" id="drawerNlHint" hidden></div>
+            <div class="nl-draft" id="drawerNlDraft" hidden>
+              <div class="nl-draft-head">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+                <b>AI 变更草稿</b><span class="nl-badge">未写入</span><span class="nl-count" id="drawerNlCount"></span>
+              </div>
+              <div class="nl-rows" id="drawerNlRows"></div>
+              <div class="nl-draft-acts">
+                <button class="btn primary sm" type="button" id="drawerNlApply">应用变更</button>
+                <button class="btn ghost sm" type="button" id="drawerNlDiscard">放弃</button>
+                <span class="nl-note">确认后写入并记入活动记录，5 分钟内可撤销</span>
+              </div>
+            </div>
+            <div class="nl-applied" id="drawerNlApplied" hidden>
+              <span id="drawerNlAppliedText"></span>
+              <button class="link-btn" type="button" id="drawerNlUndo">撤销</button>
+              <span class="nl-note" id="drawerNlUndoNote">5 分钟内可撤销</span>
+            </div>
+          </section>
           <div class="read-facts wi-facts" id="readFacts" aria-label="工作项概览">
             <!-- 第一层：谁做、多急、何时交，决定要不要马上处理 -->
             <div class="wi-row wi-row-main">

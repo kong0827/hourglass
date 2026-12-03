@@ -1,0 +1,247 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.GovernanceMapper">
+
+  <!-- 与看板/需求池同一可见口径：成员被设为 none 的项目不出现 -->
+  <sql id="taskVisible">
+    <if test="viewerId != null">
+      AND NOT EXISTS (SELECT 1 FROM project_member pm
+                      WHERE pm.workspace_id = t.workspace_id
+                        AND pm.project_id = t.req_id
+                        AND pm.user_id = #{viewerId}
+                        AND pm.access = 'none')
+    </if>
+  </sql>
+  <sql id="demandVisible">
+    <if test="viewerId != null">
+      AND NOT EXISTS (SELECT 1 FROM project_member pm
+                      WHERE pm.workspace_id = d.workspace_id
+                        AND pm.project_id = d.req_id
+                        AND pm.user_id = #{viewerId}
+                        AND pm.access = 'none')
+    </if>
+  </sql>
+
+  <!-- ==================== 工作项无需求 ==================== -->
+  <sql id="unlinkedWhere">
+    t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+    AND t.demand_id IS NULL
+    AND t.req_id IS NOT NULL
+    AND t.board_column &lt;&gt; 'done' AND t.board_column &lt;&gt; 'canceled'
+    <if test="projectId != null"> AND t.req_id = #{projectId} </if>
+    <include refid="taskVisible"/>
+  </sql>
+
+  <select id="countUnlinkedTasks" resultType="int">
+    SELECT COUNT(*) FROM task t
+    WHERE <include refid="unlinkedWhere"/>
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = t.workspace_id AND gi.kind = 'task_unlinked' AND gi.target_id = t.id)
+    </if>
+  </select>
+
+  <select id="selectUnlinkedTasks" resultType="com.hourglass.dto.GovernanceOverview$GovernanceRow">
+    SELECT t.id, t.title, t.item_type, bc.name AS status, t.req_id AS projectId, r.name AS projectName,
+           t.owner, t.owner_user_id, DATE_FORMAT(t.updated_at, '%Y-%m-%d %H:%i') AS updatedAt,
+           EXISTS (SELECT 1 FROM governance_ignore gi
+                   WHERE gi.workspace_id = t.workspace_id AND gi.kind = 'task_unlinked' AND gi.target_id = t.id) AS ignored
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    WHERE <include refid="unlinkedWhere"/>
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = t.workspace_id AND gi.kind = 'task_unlinked' AND gi.target_id = t.id)
+    </if>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==================== 需求无工作项 / 无文档 ==================== -->
+  <sql id="activeDemandWhere">
+    d.workspace_id = #{workspaceId}
+    AND d.status NOT IN ('done', 'closed', 'rej', 'canceled')
+    <if test="projectId != null"> AND d.req_id = #{projectId} </if>
+    <include refid="demandVisible"/>
+  </sql>
+
+  <select id="countDemandsWithoutTask" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE <include refid="activeDemandWhere"/>
+      AND NOT EXISTS (SELECT 1 FROM task t
+                      WHERE t.workspace_id = d.workspace_id AND t.demand_id = d.id AND t.deleted_at IS NULL)
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_task' AND gi.target_id = d.id)
+    </if>
+  </select>
+
+  <select id="selectDemandsWithoutTask" resultType="com.hourglass.dto.GovernanceOverview$GovernanceRow">
+    SELECT d.id, d.title, d.demand_no, d.status, d.req_id AS projectId, r.name AS projectName,
+           COALESCE(u.display_name, u.username) AS owner, d.reviewer_user_id AS ownerUserId,
+           DATE_FORMAT(d.updated_at, '%Y-%m-%d %H:%i') AS updatedAt,
+           EXISTS (SELECT 1 FROM governance_ignore gi
+                   WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_task' AND gi.target_id = d.id) AS ignored
+    FROM demand d
+    LEFT JOIN requirement r ON r.workspace_id = d.workspace_id AND r.id = d.req_id
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE <include refid="activeDemandWhere"/>
+      AND NOT EXISTS (SELECT 1 FROM task t
+                      WHERE t.workspace_id = d.workspace_id AND t.demand_id = d.id AND t.deleted_at IS NULL)
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_task' AND gi.target_id = d.id)
+    </if>
+    ORDER BY d.updated_at DESC, d.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countDemandsWithoutDoc" resultType="int">
+    SELECT COUNT(*) FROM demand d
+    WHERE <include refid="activeDemandWhere"/>
+      AND NOT EXISTS (SELECT 1 FROM demand_doc_link l
+                      JOIN requirement_doc doc ON doc.workspace_id = l.workspace_id AND doc.id = l.doc_id
+                      WHERE l.workspace_id = d.workspace_id AND l.demand_id = d.id AND doc.deleted_at IS NULL)
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_doc' AND gi.target_id = d.id)
+    </if>
+  </select>
+
+  <select id="selectDemandsWithoutDoc" resultType="com.hourglass.dto.GovernanceOverview$GovernanceRow">
+    SELECT d.id, d.title, d.demand_no, d.status, d.req_id AS projectId, r.name AS projectName,
+           COALESCE(u.display_name, u.username) AS owner, d.reviewer_user_id AS ownerUserId,
+           DATE_FORMAT(d.updated_at, '%Y-%m-%d %H:%i') AS updatedAt,
+           EXISTS (SELECT 1 FROM governance_ignore gi
+                   WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_doc' AND gi.target_id = d.id) AS ignored
+    FROM demand d
+    LEFT JOIN requirement r ON r.workspace_id = d.workspace_id AND r.id = d.req_id
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE <include refid="activeDemandWhere"/>
+      AND NOT EXISTS (SELECT 1 FROM demand_doc_link l
+                      JOIN requirement_doc doc ON doc.workspace_id = l.workspace_id AND doc.id = l.doc_id
+                      WHERE l.workspace_id = d.workspace_id AND l.demand_id = d.id AND doc.deleted_at IS NULL)
+    <if test="!includeIgnored">
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = d.workspace_id AND gi.kind = 'demand_no_doc' AND gi.target_id = d.id)
+    </if>
+    ORDER BY d.updated_at DESC, d.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <!-- ==================== 归因计算输入 ==================== -->
+  <select id="selectTaskRows" resultType="com.hourglass.dto.GovernanceTaskRow">
+    SELECT t.id, t.title, LEFT(t.description, 500) AS description, t.item_type, bc.name AS status,
+           t.req_id AS projectId, r.name AS projectName, t.owner, t.owner_user_id, t.demand_id
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL
+      AND t.req_id IS NOT NULL
+      <include refid="taskVisible"/>
+      AND t.id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="selectDemandCandidates" resultType="com.hourglass.dto.DemandCandidateRow">
+    SELECT d.id, d.demand_no, d.title, LEFT(d.description, 500) AS description,
+           d.req_id AS projectId, r.name AS projectName, d.status,
+           d.reviewer_user_id, COALESCE(u.display_name, u.username) AS reviewerName
+    FROM demand d
+    LEFT JOIN requirement r ON r.workspace_id = d.workspace_id AND r.id = d.req_id
+    LEFT JOIN app_user u ON u.id = d.reviewer_user_id
+    WHERE d.workspace_id = #{workspaceId}
+      AND d.req_id = #{projectId}
+      AND d.status NOT IN ('done', 'closed', 'rej', 'canceled')
+      AND d.title IS NOT NULL AND d.title != ''
+      <include refid="demandVisible"/>
+    ORDER BY d.updated_at DESC, d.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectProjectUnlinkedTasks" resultType="com.hourglass.dto.GovernanceTaskRow">
+    SELECT t.id, t.title, LEFT(t.description, 500) AS description, t.item_type, bc.name AS status,
+           t.req_id AS projectId, r.name AS projectName, t.owner, t.owner_user_id, t.demand_id
+    FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.demand_id IS NULL
+      AND t.req_id = #{projectId}
+      AND t.board_column &lt;&gt; 'done' AND t.board_column &lt;&gt; 'canceled'
+      AND NOT EXISTS (SELECT 1 FROM governance_ignore gi
+                      WHERE gi.workspace_id = t.workspace_id AND gi.kind = 'task_unlinked' AND gi.target_id = t.id)
+      <include refid="taskVisible"/>
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+
+  <select id="countDemandTasks" resultType="int">
+    SELECT COUNT(*) FROM task
+    WHERE workspace_id = #{workspaceId} AND demand_id = #{demandId} AND deleted_at IS NULL
+  </select>
+
+  <select id="countDemandDocs" resultType="int">
+    SELECT COUNT(*) FROM demand_doc_link l
+    JOIN requirement_doc doc ON doc.workspace_id = l.workspace_id AND doc.id = l.doc_id
+    WHERE l.workspace_id = #{workspaceId} AND l.demand_id = #{demandId} AND doc.deleted_at IS NULL
+  </select>
+
+  <!-- ==================== 忽略名单 ==================== -->
+  <insert id="upsertIgnore">
+    INSERT INTO governance_ignore (workspace_id, kind, target_id, reason, created_by)
+    VALUES (#{workspaceId}, #{kind}, #{targetId}, #{reason}, #{createdBy})
+    ON DUPLICATE KEY UPDATE reason = VALUES(reason), created_by = VALUES(created_by)
+  </insert>
+
+  <delete id="deleteIgnore">
+    DELETE FROM governance_ignore
+    WHERE workspace_id = #{workspaceId} AND kind = #{kind} AND target_id = #{targetId}
+  </delete>
+
+  <!-- ==================== 批次持久化 ==================== -->
+  <insert id="insertBatch">
+    INSERT INTO governance_batch (id, workspace_id, user_id, batch_no, item_count)
+    VALUES (#{id}, #{workspaceId}, #{userId}, #{batchNo}, #{itemCount})
+  </insert>
+
+  <update id="updateBatchCount">
+    UPDATE governance_batch SET item_count = #{itemCount}
+    WHERE workspace_id = #{workspaceId} AND id = #{batchId}
+  </update>
+
+  <insert id="insertBatchItem">
+    INSERT INTO governance_batch_item
+      (batch_id, target_type, target_id, field, before_value, before_label, after_value, after_label)
+    VALUES (#{batchId}, #{targetType}, #{targetId}, #{field}, #{beforeValue}, #{beforeLabel},
+            #{afterValue}, #{afterLabel})
+  </insert>
+
+  <select id="selectBatch" resultType="com.hourglass.dto.GovernanceBatchRow">
+    SELECT id, batch_no, user_id, item_count,
+           DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS createdAt,
+           DATE_FORMAT(undone_at, '%Y-%m-%d %H:%i') AS undoneAt
+    FROM governance_batch
+    WHERE workspace_id = #{workspaceId} AND id = #{batchId}
+  </select>
+
+  <select id="selectBatchItems" resultType="com.hourglass.dto.GovernanceBatchRow">
+    SELECT i.target_type, i.target_id, i.field, i.before_value, i.before_label,
+           i.after_value, i.after_label, COALESCE(t.title, i.target_id) AS title
+    FROM governance_batch_item i
+    LEFT JOIN task t ON t.id = i.target_id AND t.workspace_id = (
+      SELECT b.workspace_id FROM governance_batch b WHERE b.id = i.batch_id
+    )
+    WHERE i.batch_id = #{batchId}
+    ORDER BY i.id
+  </select>
+
+  <update id="markBatchUndone">
+    UPDATE governance_batch SET undone_at = NOW()
+    WHERE workspace_id = #{workspaceId} AND id = #{batchId} AND undone_at IS NULL
+  </update>
+
+</mapper>

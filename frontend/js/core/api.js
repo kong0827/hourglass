@@ -86,9 +86,9 @@
         opts.body = JSON.stringify(body);
       }
     }
-    /* 默认 20s 超时；AI / 导入导出给 180s，避免慢模型或大备份被误杀 */
+    /* 默认 20s 超时；AI / 导入导出 / 归因建议给 180s，避免慢模型或大备份被误杀 */
     var path = url.split("?")[0];
-    var timeout = /\/api\/(ai|import|export)(\/|$)/.test(path) ? 180000 : 20000;
+    var timeout = /\/api\/(ai|import|export)(\/|$)|\/api\/governance\/suggest$/.test(path) ? 180000 : 20000;
     var ctrl = window.AbortController ? new AbortController() : null;
     var timer = null;
     var timedOut = false;
@@ -239,6 +239,29 @@
     },
     postForm: function (path, urlencoded) {
       return request("POST", path, urlencoded, true);
+    },
+    /* 下载类接口（CSV 等）直接走 fetch，避免 JSON 解析；自动带当前空间与登录态 */
+    download: function (path, params, fallbackName) {
+      var url = resolveRoot(path + buildQuery(params));
+      if (window.CURRENT_WORKSPACE) {
+        url += (url.indexOf("?") === -1 ? "?" : "&") + "workspace=" + encodeURIComponent(window.CURRENT_WORKSPACE);
+      }
+      return fetch(url, { credentials: "same-origin" }).then(function (res) {
+        if (!res.ok) throw new Error("导出失败（HTTP " + res.status + "）");
+        var cd = res.headers.get("Content-Disposition") || "";
+        var hit = /filename="?([^";]+)"?/.exec(cd);
+        return res.blob().then(function (blob) {
+          var a = document.createElement("a");
+          var obj = URL.createObjectURL(blob);
+          a.href = obj;
+          a.download = fallbackName || (hit && hit[1]) || "export.csv";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(obj); }, 5000);
+          return true;
+        });
+      });
     }
 };
 

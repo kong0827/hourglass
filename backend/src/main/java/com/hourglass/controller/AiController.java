@@ -20,6 +20,7 @@ import com.hourglass.dto.AiReviewResponse;
 import com.hourglass.dto.AiSelectionRequest;
 import com.hourglass.dto.AiSelectionResponse;
 import com.hourglass.dto.AiSplitResponse;
+import com.hourglass.dto.AiTeamDraftResponse;
 import com.hourglass.dto.AiTestCaseRequest;
 import com.hourglass.dto.AiTestCaseResponse;
 import com.hourglass.dto.AiUsage;
@@ -149,6 +150,7 @@ public class AiController {
                                                      @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
+        capabilityGuard.checkApply(ws.getId(), "demand.split");
         return ApiResult.ok(demandSplitService.applyTasks(userId, ws.getId(), id, req.getTasks()));
     }
 
@@ -169,6 +171,7 @@ public class AiController {
                                           @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
+        capabilityGuard.checkApply(ws.getId(), "reqdoc.split");
         return ApiResult.ok(reqDocService.applyTasks(userId, ws.getId(), id, req.getTasks()));
     }
 
@@ -237,6 +240,7 @@ public class AiController {
                                                @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
+        capabilityGuard.checkApply(ws.getId(), "reqdoc.testcases");
         return ApiResult.ok(testCaseService.applyCases(userId, ws.getId(), req));
     }
 
@@ -283,6 +287,21 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "report.portfolio",
                 () -> portfolioService.summarize(userId, ws.getId(), req), AiPortfolioSummaryResponse::getUsage));
+    }
+
+    /**
+     * 团队周回顾「AI 起草」：按本周团队流转/测试/文档事实出「总结」与「下周关注点」。
+     * 只回草稿、不落库；人工编辑后走 {@code PUT /api/review/team/draft} 保存。
+     */
+    @PostMapping("/api/ai/review/team-draft")
+    public ApiResult<AiTeamDraftResponse> teamDraft(@RequestBody(required = false) AiReviewRequest req,
+                                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiReviewRequest body = req == null ? new AiReviewRequest() : req;
+        return ApiResult.ok(run(ws.getId(), "report.team_draft",
+                () -> reviewService.teamDraft(userId, ws.getId(), body.getWeekOffset(), body.getReqId()),
+                AiTeamDraftResponse::getUsage));
     }
 
     /** 统一校验额度、计时并写入用量：失败也记一条，管理员能看到哪类能力出错 */

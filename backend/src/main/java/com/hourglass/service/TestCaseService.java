@@ -360,6 +360,13 @@ public class TestCaseService {
         return paths;
     }
 
+    /** 助手等外部调用：按项目取可见的目录树（只读，不改变筛选口径） */
+    public List<com.hourglass.dto.CaseModuleNode> moduleTree(String workspaceId, String userId, String reqId) {
+        String rid = ensureProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, rid);
+        return moduleService.tree(workspaceId, userId, rid);
+    }
+
     /** 分组段头标签：嵌套分组显示「父组 / 子组」，同级重名时也能区分 */
     private static Map<String, String> setPaths(List<com.hourglass.dto.CaseSetView> rows) {
         Map<String, com.hourglass.dto.CaseSetView> byId = new LinkedHashMap<String, com.hourglass.dto.CaseSetView>();

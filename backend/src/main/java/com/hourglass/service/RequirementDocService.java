@@ -228,6 +228,19 @@ public class RequirementDocService {
         return list(workspaceId, userId, null);
     }
 
+    /** 助手等外部调用：按文档归属范围取可见分类树节点（空间级 reqId=null） */
+    public List<com.hourglass.dto.DocCategoryNode> categoryOptions(String workspaceId, String userId, String reqId) {
+        String scope = reqId == null ? "" : reqId;
+        List<com.hourglass.dto.DocCategoryNode> out = new java.util.ArrayList<com.hourglass.dto.DocCategoryNode>();
+        for (com.hourglass.dto.DocCategoryNode node : docCategories.listAll(workspaceId, userId)) {
+            String nodeScope = node.getReqId() == null ? "" : node.getReqId();
+            if (scope.equals(nodeScope)) {
+                out.add(node);
+            }
+        }
+        return out;
+    }
+
     public List<ReqDocView> list(String workspaceId, String userId, String keyword) {
         List<ReqDocView> out = new java.util.ArrayList<ReqDocView>();
         int offset = 0;

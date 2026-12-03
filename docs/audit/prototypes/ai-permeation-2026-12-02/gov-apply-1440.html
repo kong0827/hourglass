@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>批量归属确认浮层 1440</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--tbl-head:#F9FAFB;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-hover:#1D4ED8;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-fg:#067647;--success-border:#A6F4C5;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-fg:#B54708;--warning-border:#FEDF89;
+  --danger:#F04438;--danger-soft:#FEF3F2;--danger-fg:#B42318;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;--plum-border:#D9D6FE;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{overflow:hidden;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.app{position:relative;display:flex;height:100%;overflow:hidden}
+.side{width:212px;flex:0 0 212px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:9px;padding:6px 10px 16px;font-weight:700;font-size:16px}
+.brand .logo{width:22px;height:22px;border:2px solid var(--text);border-radius:7px;display:grid;place-items:center;font-size:10px}
+.nav{display:flex;flex-direction:column;gap:1px}
+.nav .item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px}
+.nav .item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav .group{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:16px 10px 6px}
+.nav .sub{height:26px;padding:0 10px 0 34px;font-size:12px;color:var(--text-2);display:flex;align-items:center;border-radius:6px}
+.nav .sub.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.spacer{flex:1}
+.foot{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)}
+.avatar{width:24px;height:24px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--text-2)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.topbar{height:54px;flex:0 0 54px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.topbar h1{font-size:18px;font-weight:650;margin:0}
+.topbar .sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.toolbar{height:48px;flex:0 0 48px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.toolbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.content{flex:1;min-height:0;padding:14px 20px;overflow:hidden}
+.seg{display:flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px}
+.seg span{height:26px;padding:0 12px;display:flex;align-items:center;gap:6px;border-radius:6px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.seg .n{font-size:10.5px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:0 6px;line-height:16px}
+.seg span.on .n{background:var(--primary-soft);color:var(--primary-fg)}
+.chip{height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 10px;border:1px solid var(--border);border-radius:var(--pill);font-size:12px;color:var(--text-2);background:var(--surface);white-space:nowrap}
+.chip.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.chip .x{color:var(--text-3);font-size:11px}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.sm{height:24px;padding:0 8px;font-size:11px;border-radius:6px}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+.btn.ai{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:11px;box-shadow:var(--shadow-sm)}
+.card .hd{height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:650}
+.card .hd .right{margin-left:auto;display:flex;gap:8px;align-items:center}
+.card .bd{padding:12px 14px}
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{height:34px;background:var(--tbl-head);font-size:11px;font-weight:550;color:var(--text-3);text-align:left;padding:0 12px;border-bottom:1px solid var(--border)}
+.tbl td{height:44px;font-size:12px;color:var(--text-2);padding:0 12px;border-bottom:1px solid #F2F4F7;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .t{font-size:12.5px;font-weight:600;color:var(--text)}
+.tbl .link{color:var(--primary-fg);font-weight:550;font-size:13px}
+.tbl .none{color:var(--text-3)}
+.ck{width:16px;height:16px;border-radius:4px;border:1px solid var(--border-strong);display:inline-grid;place-items:center;background:var(--surface);vertical-align:middle}
+.ck.on{background:var(--primary);border-color:var(--primary);color:#fff;font-size:10px}
+.tag{height:20px;display:inline-flex;align-items:center;padding:0 7px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap}
+.tag.gray{background:var(--surface-sunken);color:var(--text-2)}
+.tag.blue{background:var(--primary-soft);color:var(--primary-fg)}
+.tag.green{background:var(--success-soft);color:var(--success-fg)}
+.tag.amber{background:var(--warning-soft);color:var(--warning-fg)}
+.tag.plum{background:var(--plum-soft);color:var(--plum-fg)}
+.tag.red{background:var(--danger-soft);color:var(--danger-fg)}
+.conf{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3)}
+.conf .bar{width:34px;height:4px;border-radius:2px;background:var(--surface-sunken);overflow:hidden}
+.conf .bar i{display:block;height:100%;border-radius:2px;background:var(--success)}
+.conf.mid .bar i{background:var(--warning)}
+.conf.low .bar i{background:var(--danger)}
+.muted{color:var(--text-3);font-size:11.5px}
+.reason{font-size:11px;color:var(--text-3);margin-top:2px}
+.scrim{position:fixed;inset:0;background:rgba(16,24,40,.28);z-index:15}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;max-height:86%;background:var(--surface);border-radius:14px;box-shadow:var(--shadow-xl);z-index:20;display:flex;flex-direction:column;overflow:hidden}
+.modal .hd{flex:0 0 auto;padding:15px 20px 12px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:10px}
+.modal .hd h2{margin:0;font-size:16px;font-weight:650}
+.modal .bd{flex:1;min-height:0;overflow:hidden;padding:12px 20px}
+.modal .ft{flex:0 0 auto;padding:12px 20px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px}
+.modal .ft .right{margin-left:auto;display:flex;gap:8px}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:640px;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);display:flex;flex-direction:column;z-index:20}
+.sheet .hd{flex:0 0 auto;padding:15px 22px 13px;border-bottom:1px solid var(--border);display:flex;align-items:flex-start;gap:12px}
+.sheet .hd h2{font-size:17px;font-weight:650;margin:0}
+.sheet .bd{flex:1;min-height:0;overflow:hidden;padding:13px 22px}
+.s-x{margin-left:auto;width:30px;height:30px;border-radius:8px;border:0;background:transparent;color:var(--text-3);font-size:16px;display:grid;place-items:center}
+.rowcard{border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:var(--surface)}
+.rowcard.off{background:var(--tbl-head);border-style:dashed}
+.rowcard .top{display:flex;align-items:center;gap:8px}
+.rowcard .top .t{font-size:12.5px;font-weight:600}
+.rowcard .top .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.sel{height:28px;border:1px solid var(--border);border-radius:7px;background:var(--surface);display:flex;align-items:center;gap:6px;padding:0 9px;font-size:12px;color:var(--text);min-width:0}
+.sel .car{margin-left:auto;color:var(--text-3);font-size:10px}
+.pick{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:8px;border:1px solid transparent}
+.pick.on{background:var(--primary-soft);border-color:var(--primary-border)}
+.pick .rd{width:14px;height:14px;border-radius:50%;border:1px solid var(--border-strong);margin-top:2px;flex:0 0 14px;display:grid;place-items:center}
+.pick.on .rd{border-color:var(--primary);background:var(--primary);color:#fff;font-size:8px}
+.pick .tt{font-size:12px;font-weight:600;color:var(--text)}
+.gapline{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--warning-border);background:var(--warning-soft);border-radius:8px;margin-bottom:8px;font-size:12px;color:var(--warning-fg)}
+.gapline .right{margin-left:auto;display:flex;gap:6px}
+.gapline.info{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg)}
+.aibar{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--plum-border);border-radius:10px;background:linear-gradient(180deg,#FAF9FF,#FFFFFF);margin-bottom:10px}
+.aibar .ico{width:24px;height:24px;flex:0 0 24px;border-radius:7px;background:var(--plum-soft);color:var(--plum-fg);display:grid;place-items:center;font-size:12px}
+.aibar .t{font-size:12.5px;font-weight:600;color:var(--plum-fg)}
+.aibar .right{margin-left:auto;display:flex;gap:6px;align-items:center}
+.confirmbar{position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--plum-border);background:var(--plum-soft);border-radius:10px;margin-bottom:12px;z-index:5}
+.confirmbar .t{font-size:12.5px;font-weight:650;color:var(--plum-fg)}
+.confirmbar .right{margin-left:auto;display:flex;gap:8px}
+.doc{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:18px 22px}
+.doc h2{font-size:17px;font-weight:700;margin:0 0 4px}
+.doc h3{font-size:14px;font-weight:650;margin:16px 0 6px;display:flex;align-items:center;gap:8px}
+.doc h4{font-size:12.5px;font-weight:650;margin:10px 0 4px}
+.doc p{font-size:12.5px;color:var(--text-2);margin:4px 0}
+.doc ul{margin:4px 0;padding-left:18px;font-size:12.5px;color:var(--text-2)}
+.doc li{margin:2px 0}
+.lock{height:18px;padding:0 6px;border-radius:5px;background:var(--surface-sunken);color:var(--text-3);font-size:10px;font-weight:600;display:inline-flex;align-items:center;gap:4px}
+.todo{height:18px;padding:0 6px;border-radius:5px;background:var(--warning-soft);color:var(--warning-fg);font-size:10px;font-weight:600;display:inline-flex;align-items:center}
+.blockmove{border:1px dashed var(--plum-border);background:#FBFAFF;border-radius:8px;padding:6px 10px;margin:6px 0}
+.tocwrap{display:flex;gap:14px;align-items:flex-start}
+.toc{width:230px;flex:0 0 230px}
+.toc .it{display:flex;align-items:center;gap:6px;height:26px;font-size:12px;color:var(--text-2);padding:0 8px;border-radius:6px}
+.toc .it.l2{padding-left:22px;font-size:11.5px}
+.toc .it.mv{background:var(--plum-soft);color:var(--plum-fg);font-weight:600}
+.toc .it .ar{margin-left:auto;font-size:10px;color:var(--plum-fg)}
+.oplist{display:flex;flex-direction:column;gap:6px}
+.op{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border:1px solid var(--border);border-radius:8px;font-size:11.5px;color:var(--text-2)}
+.op .k{flex:0 0 auto;height:18px;padding:0 6px;border-radius:5px;background:var(--plum-soft);color:var(--plum-fg);font-size:10px;font-weight:600;display:inline-flex;align-items:center}
+.editor{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden}
+.editor .tb{height:38px;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid var(--border);background:var(--tbl-head);color:var(--text-2);font-size:12px}
+.editor .tb span{width:26px;height:26px;display:grid;place-items:center;border-radius:6px}
+.editor .area{padding:12px 14px;font-size:12.5px;color:var(--text-2);min-height:150px}
+.ghost{color:var(--text-4);background:linear-gradient(90deg,rgba(122,90,248,.06),rgba(122,90,248,.02));border-radius:4px}
+.contbar{display:inline-flex;align-items:center;gap:8px;margin-top:8px;padding:6px 10px;border:1px solid var(--plum-border);background:var(--plum-soft);border-radius:8px;font-size:11.5px;color:var(--plum-fg)}
+.kbd{height:17px;padding:0 5px;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;background:var(--surface);font-size:10px;color:var(--text-2);display:inline-flex;align-items:center}
+.bulkbar{position:absolute;left:20px;right:20px;bottom:14px;height:46px;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--text);color:#fff;border-radius:10px;box-shadow:var(--shadow-xl);z-index:10;font-size:12px}
+.bulkbar .right{margin-left:auto;display:flex;gap:8px}
+.bulkbar .btn{border-color:transparent}
+.bulkbar .btn.primary{background:var(--primary)}
+.pop{position:absolute;width:360px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-xl);z-index:25;padding:10px}
+.pop .hd{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--plum-fg);padding:2px 4px 8px}
+.pop .ft{display:flex;gap:6px;justify-content:flex-end;padding-top:8px;border-top:1px solid var(--border);margin-top:6px}
+/* mobile */
+body.m{width:390px}
+.m .app{flex-direction:column}
+.m-top{height:46px;flex:0 0 46px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--surface);border-bottom:1px solid var(--border)}
+.m-top .back{color:var(--text-3);font-size:14px}
+.m-top h1{font-size:15px;font-weight:650;margin:0;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-body{flex:1;min-height:0;overflow:hidden;padding:12px;position:relative}
+.m-tabs{display:flex;gap:6px;overflow:hidden;margin-bottom:10px}
+.mcard{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:var(--shadow-sm)}
+.mcard .t{font-size:12.5px;font-weight:600}
+.mcard .mrow{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-3);flex-wrap:wrap}
+.mcard .mrow .right{margin-left:auto}
+.bsheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-radius:14px 14px 0 0;box-shadow:var(--shadow-xl);z-index:20;display:flex;flex-direction:column;max-height:78%}
+.bsheet .hd{padding:12px 14px 10px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+.bsheet .hd h2{margin:0;font-size:14px;font-weight:650;flex:1}
+.bsheet .bd{flex:1;min-height:0;overflow:auto;padding:10px 14px}
+.bsheet .ft{padding:10px 14px calc(10px + 8px);border-top:1px solid var(--border);display:flex;gap:8px}
+.bsheet .ft .btn{flex:1}
+.mbar{position:absolute;left:12px;right:12px;bottom:12px;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--text);color:#fff;border-radius:10px;font-size:12px;z-index:10}
+.mbar .right{margin-left:auto;display:flex;gap:6px}
+.m .confirmbar{flex-wrap:wrap}
+.m .doc{padding:14px}
+.m .tocwrap{flex-direction:column}
+.m .toc{width:100%;flex:1}
+
+body{width:1440px;height:900px}
+</style>
+</head>
+<body class="">
+
+<div class="app">
+<div class="side">
+  <div class="brand"><span class="logo">⧖</span>沙漏</div>
+  <div class="nav">
+    <div class="group">我的</div>
+    <div class="item">我的工作</div>
+    <div class="item">周回顾</div>
+    <div class="group">规划</div>
+    <div class="item">需求池</div>
+    <div class="item">项目</div>
+    <div class="item">版本</div>
+    <div class="group">交付</div>
+    <div class="item">工作项</div>
+    <div class="item">文档</div>
+    <div class="item">测试</div>
+    <div class="group">分析</div>
+    <div class="item">洞察</div>
+    <div class="item on">设置</div>
+    <div class="sub on">关联治理</div><div class="sub">成员与授权</div><div class="sub">操作流水</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="foot"><span class="avatar">a</span>admin</div>
+</div>
+  <div class="main">
+    <div class="topbar"><div><h1>设置 · 关联治理</h1><div class="sub">运营研发中心 · 共享空间</div></div></div>
+    <div class="content" style="filter:saturate(.9)">
+      <div class="card"><div class="hd">未关联需求的工作项</div>
+        <table class="tbl"><tr><th style="width:36px"></th><th>工作项</th><th>项目 / 模块</th><th>负责人</th><th>AI 归因建议</th></tr>
+        <tr><td><span class="ck on">✓</span></td><td><span class="t">对账单导出接口</span></td><td>运营研发中心 / 账务模块</td><td>张慧鹏</td><td>DM-132 对账单导出</td></tr><tr><td><span class="ck on">✓</span></td><td><span class="t">导出文件流乱码修复</span></td><td>运营研发中心 / 账务模块</td><td>刘恬恬</td><td>DM-132 对账单导出</td></tr><tr><td><span class="ck on">✓</span></td><td><span class="t">台账写入重试补偿</span></td><td>运营研发中心 / 台账模块</td><td>范静</td><td>DM-142 外接台账写入节点调整</td></tr><tr><td><span class="ck"></span></td><td><span class="t">回调超时订单状态修复</span></td><td>运营研发中心 / 支付模块</td><td>石雅斌</td><td>DM-148 支付回调状态机</td></tr>
+        </table></div>
+    </div>
+    <div class="scrim"></div>
+    <div class="modal">
+      <div class="hd"><div><h2>批量确认归属 · 4 条</h2><div class="muted" style="margin-top:3px">写入 demand_id 与人确认后的指派 · 批次号 GOV-1202-03 · 可在清单 / 流水 / 历史一步撤销</div></div>
+        <button class="s-x">×</button></div>
+      <div class="bd">
+        
+<div class="rowcard">
+  <div class="top"><span class="ck on">✓</span><span class="t">对账单导出接口</span>
+    <span class="muted">账务模块</span>
+    <div class="right"><button class="btn sm ghost">跳过</button></div></div>
+  <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start">
+    <div style="flex:1;min-width:0">
+      <div class="muted" style="margin-bottom:4px">归入需求（可改选）</div>
+      <div class="sel"><span class="link" style="font-size:12px">DM-132 对账单导出</span><span class="conf "><span class="bar"><i style="width:86%"></i></span>0.86</span><span class="car">▾</span></div>
+      <div class="reason">标题与描述命中「导出 + 对账单」，同模块近 90 天活跃需求</div>
+    </div>
+    <div style="flex:0 0 218px">
+      <div class="muted" style="margin-bottom:4px">负责人推荐（只推荐）</div>
+      <div class="sel"><span class="avatar" style="width:18px;height:18px;font-size:9px">张</span>张慧鹏<span class="car">▾</span></div>
+      <div class="reason">DM-132 需求负责人</div>
+    </div>
+  </div>
+</div>
+        
+<div class="rowcard">
+  <div class="top"><span class="ck on">✓</span><span class="t">导出文件流乱码修复</span>
+    <span class="muted">账务模块</span>
+    <div class="right"><button class="btn sm ghost">跳过</button></div></div>
+  <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start">
+    <div style="flex:1;min-width:0">
+      <div class="muted" style="margin-bottom:4px">归入需求（可改选）</div>
+      <div class="sel"><span class="link" style="font-size:12px">DM-132 对账单导出</span><span class="conf "><span class="bar"><i style="width:78%"></i></span>0.78</span><span class="car">▾</span></div>
+      <div class="reason">描述含导出文件流与编码，与 DM-132 验收标准同口径</div>
+    </div>
+    <div style="flex:0 0 218px">
+      <div class="muted" style="margin-bottom:4px">负责人推荐（只推荐）</div>
+      <div class="sel"><span class="avatar" style="width:18px;height:18px;font-size:9px">刘</span>刘恬恬<span class="car">▾</span></div>
+      <div class="reason">保持现负责人（近 30 天执行人）</div>
+    </div>
+  </div>
+</div>
+        
+<div class="rowcard">
+  <div class="top"><span class="ck on">✓</span><span class="t">台账写入重试补偿</span>
+    <span class="muted">台账模块</span>
+    <div class="right"><button class="btn sm ghost">跳过</button></div></div>
+  <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start">
+    <div style="flex:1;min-width:0">
+      <div class="muted" style="margin-bottom:4px">归入需求（可改选）</div>
+      <div class="sel"><span class="link" style="font-size:12px">DM-142 外接台账写入节点调整</span><span class="conf mid"><span class="bar"><i style="width:71%"></i></span>0.71</span><span class="car">▾</span></div>
+      <div class="reason">标题命中台账写入节点，重试补偿属其范围</div>
+    </div>
+    <div style="flex:0 0 218px">
+      <div class="muted" style="margin-bottom:4px">负责人推荐（只推荐）</div>
+      <div class="sel"><span class="avatar" style="width:18px;height:18px;font-size:9px">范</span>范静<span class="car">▾</span></div>
+      <div class="reason">DM-142 需求负责人</div>
+    </div>
+  </div>
+</div>
+        
+<div class="rowcard off">
+  <div class="top"><span class="ck"></span><span class="t">回调超时订单状态修复</span>
+    <span class="muted">支付模块</span>
+    <div class="right"><span class="tag amber">需人工判断 · 默认不选</span><button class="btn sm ghost">跳过</button></div></div>
+  <div style="display:flex;gap:10px;margin-top:8px;align-items:flex-start">
+    <div style="flex:1;min-width:0">
+      <div class="muted" style="margin-bottom:4px">归入需求（可改选）</div>
+      <div class="sel"><span class="link" style="font-size:12px">DM-148 支付回调状态机</span><span class="conf low"><span class="bar"><i style="width:41%"></i></span>0.41</span><span class="car">▾</span></div>
+      <div class="reason">仅标题部分命中，描述证据不足</div>
+    </div>
+    <div style="flex:0 0 218px">
+      <div class="muted" style="margin-bottom:4px">负责人推荐（只推荐）</div>
+      <div class="sel"><span class="avatar" style="width:18px;height:18px;font-size:9px">石</span>石雅斌<span class="car">▾</span></div>
+      <div class="reason">保持现负责人</div>
+    </div>
+  </div>
+</div>
+      </div>
+      <div class="ft"><span class="muted">低置信行默认不勾选 · 可改选候选或跳过后人工处理</span>
+        <div class="right"><button class="btn">取消</button><button class="btn primary">确认写入（3）</button></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

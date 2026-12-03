@@ -1110,7 +1110,7 @@ public class ReviewTeamService {
         return Math.max(1, days);
     }
 
-    private Range range(Integer weekOffset) {
+    Range range(Integer weekOffset) {
         LocalDate today = LocalDate.now();
         LocalDate monday = today.minusDays(today.getDayOfWeek().getValue() - 1);
         int offset = weekOffset == null ? -1 : Math.max(-52, Math.min(0, weekOffset));
@@ -1259,7 +1259,8 @@ public class ReviewTeamService {
         return value == null ? 0 : value;
     }
 
-    private static final class Range {
+    /** 周区间：草稿等复用同一口径，包内可见 */
+    static final class Range {
         int offset;
         LocalDate start;
         LocalDate end;

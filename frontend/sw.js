@@ -7,7 +7,7 @@
    1) 发布时 tools/stamp-sw.js 按 SHELL 内容哈希改写 CACHE_NAME，前端一改 sw.js 就变；
    2) 页面每次打开主动 registration.update()，不等浏览器最多约 24 小时的自动检查；
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。 */
-var CACHE_NAME = "hourglass-shell-v314";
+var CACHE_NAME = "hourglass-shell-v321";
 var SHELL = [
   "./",
   "index.html",
@@ -56,6 +56,10 @@ var SHELL = [
   "js/core/attach-kit.js",
   "js/core/assistant.js",
   "js/core/ai-field.js",
+  "js/core/ai-continue.js",
+  "js/core/ai-prd.js",
+  "js/core/ai-doc-compose.js",
+  "js/core/doc-staleness.js",
   "js/core/combo.js",
   "js/core/date-picker.js",
   "js/core/desc-image.js",
@@ -71,6 +75,7 @@ var SHELL = [
   "js/core/filters.js",
   "js/core/emoji-kit.js",
   "js/core/fullscreen.js",
+  "js/core/governance.js",
   "js/core/group-dims.js",
   "js/core/icons.js",
   "js/core/html-import.js",
@@ -82,6 +87,7 @@ var SHELL = [
   "js/core/mention-picker.js",
   "js/core/mobile-rules.js",
   "js/core/nav-telemetry.js",
+  "js/core/nl-edit.js",
   "js/core/no-autofill.js",
   "js/core/gestures.js",
   "js/core/notifications.js",
@@ -100,8 +106,10 @@ var SHELL = [
   "js/core/sand-say.js",
   "js/core/shortcuts.js",
   "js/core/state.js",
+  "js/core/nl-edit.js",
   "js/core/sun-editor.js",
   "js/core/task-actions.js",
+  "js/core/task-batch-ai.js",
   "js/core/task-drawer.js",
   "js/core/templates/index.js",
   "js/core/templates/overlays.js",

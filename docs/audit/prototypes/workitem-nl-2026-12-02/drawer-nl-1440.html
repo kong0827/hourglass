@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>工作项抽屉 · 一句话修改 · 1440</title>
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">沙</span>沙漏</div>
+    <nav class="nav">
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>我的工作</div>
+      <div class="item on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h7l2 2h9v10H3z"/></svg>项目</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>需求池</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l2.5 2.5L16 9"/></svg>工作项</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h7"/></svg>版本与发布</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 4h6v4l3 10H6L9 8z"/></svg>测试</div>
+      <div class="group">知识</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l3 3v15H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>文档</div>
+      <div class="item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>报表</div>
+    </nav>
+    <div class="spacer"></div>
+    <div class="nav foot"><span class="avatar">孔</span>孔祥金</div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="crumb">项目 / 增长平台</div>
+        <h1>工作项</h1>
+      </div>
+      <div class="right">
+        <button class="btn sm">筛选</button>
+        <button class="btn sm soft">新建工作项</button>
+        <button class="tbtn">⋯</button>
+      </div>
+    </header>
+    <div class="toolbar">
+      <div class="seg"><span>列表</span><span class="on">看板</span><span>甘特</span><span>日历</span></div>
+      <span class="chip"><span class="dot"></span>版本：12 月迭代</span>
+      <span class="chip">负责人：全部</span>
+      <span class="chip">共 23 项</span>
+    </div>
+
+    <div style="flex:1;display:flex;gap:14px;padding:18px 20px;overflow:hidden">
+      <div style="width:246px;flex:0 0 246px">
+        <div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 4px"><b style="font-size:12px;color:var(--text-2)">待办</b><span style="font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:1px 7px">5</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;box-shadow:var(--shadow-sm)">
+            <div style="font-size:13px;font-weight:600;line-height:1.45">统一第三方授权回调地址</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span style="width:7px;height:7px;border-radius:50%;background:var(--p2)"></span><span style="font-size:11px;color:var(--text-3)">HG-2387 · P2</span><span class="avatar sm" style="margin-left:auto">王</span></div>
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;box-shadow:var(--shadow-sm)">
+            <div style="font-size:13px;font-weight:600;line-height:1.45">登录页埋点补充</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span style="width:7px;height:7px;border-radius:50%;background:var(--p3)"></span><span style="font-size:11px;color:var(--text-3)">HG-2381 · P3</span><span class="avatar sm" style="margin-left:auto">孔</span></div>
+          </div>
+        </div>
+      </div>
+      <div style="width:246px;flex:0 0 246px">
+        <div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 4px"><b style="font-size:12px;color:var(--text-2)">进行中</b><span style="font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:1px 7px">3</span></div>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
+          <div style="background:var(--surface);border:2px solid var(--primary);border-radius:var(--r-md);padding:11px 12px;box-shadow:var(--shadow-md)">
+            <div style="font-size:13px;font-weight:600;line-height:1.45">重构登录限流策略</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span style="width:7px;height:7px;border-radius:50%;background:var(--p1)"></span><span style="font-size:11px;color:var(--text-3)">HG-2384 · P1</span><span class="avatar sm" style="margin-left:auto">孔</span></div>
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;box-shadow:var(--shadow-sm)">
+            <div style="font-size:13px;font-weight:600;line-height:1.45">补充登录审计日志</div>
+            <div style="display:flex;align-items:center;gap:6px;margin-top:8px"><span style="width:7px;height:7px;border-radius:50%;background:var(--p1)"></span><span style="font-size:11px;color:var(--text-3)">HG-2385 · P1</span><span class="avatar sm" style="margin-left:auto">王</span></div>
+          </div>
+        </div>
+      </div>
+      <div style="width:246px;flex:0 0 246px">
+        <div style="display:flex;align-items:center;gap:8px;height:28px;padding:0 4px"><b style="font-size:12px;color:var(--text-2)">评审</b><span style="font-size:11px;color:var(--text-3);background:var(--surface-sunken);border-radius:var(--pill);padding:1px 7px">1</span></div>
+      </div>
+    </div>
+
+    <div style="position:absolute;inset:0;background:rgba(16,24,40,.10);z-index:4"></div>
+
+    <aside class="drawer" role="dialog" aria-label="工作项详情">
+      <div class="dhead">
+        <div>
+          <div class="crumb">增长平台 / 工作项</div>
+          <div class="dtitle2">重构登录限流策略 <span class="status">进行中</span></div>
+        </div>
+        <div class="actions">
+          <button class="tbtn">☆</button>
+          <button class="tbtn">⋯</button>
+          <button class="tbtn">✕</button>
+        </div>
+      </div>
+
+      <div class="dbody">
+        <div class="cmdbar">
+          <div class="top">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+            用一句话修改这个工作项
+            <span class="tag">先预览 · 确认后写入</span>
+          </div>
+          <div class="cmdline">
+            <div class="input"><span class="ph">关联「登录改造」需求，负责人给李四，下周五截止</span><span class="caret"></span></div>
+            <button class="btn primary lg">生成变更</button>
+          </div>
+          <div class="hintline" style="margin-top:8px">识别依据：<b>负责人候选 8 人</b> · <b>当前项目需求 5 条</b> · 「下周五」解析为 <b>10-24</b>；可继续手动修改每一项。</div>
+        </div>
+
+        <div class="draft" style="margin-top:12px">
+          <div class="draft-top">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.3 6.2L20.5 10.5l-6.2 2.3L12 19l-2.3-6.2L3.5 10.5l6.2-2.3z"/></svg>
+            AI 变更草稿
+            <span class="badge2">未写入</span>
+            <span class="count">3 项待确认</span>
+          </div>
+          <div class="rows">
+            <div class="crow">
+              <span class="cbx on"></span>
+              <span class="k2">负责人</span>
+              <span class="from2">我</span><span class="arrow">→</span><span class="to2">李四</span>
+              <span class="editlink">修改</span>
+            </div>
+            <div class="crow">
+              <span class="cbx on"></span>
+              <span class="k2">关联需求</span>
+              <span class="from2">未关联</span><span class="arrow">→</span>
+              <span class="to2">登录改造 <span class="no" style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)">REQ-1042</span><span class="proj">增长平台</span></span>
+              <span class="editlink">修改</span>
+            </div>
+            <div class="crow">
+              <span class="cbx on"></span>
+              <span class="k2">截止日</span>
+              <span class="from2">10-18</span><span class="arrow">→</span><span class="to2">10-24</span>
+              <span class="editlink">修改</span>
+            </div>
+            <div class="crow off">
+              <span class="cbx"></span>
+              <span class="k2">优先级</span>
+              <span class="from2">P1</span><span class="arrow">→</span><span class="to2">P0</span>
+              <span class="editlink">恢复</span>
+            </div>
+          </div>
+          <div class="acts">
+            <button class="btn primary sm">应用 3 项变更</button>
+            <button class="btn ghost sm">放弃</button>
+            <span class="note">确认后写入并记入活动记录，5 分钟内可撤销</span>
+          </div>
+        </div>
+
+        <div class="dmeta" style="margin-top:14px">
+          <div><div class="k">负责人</div><div class="v"><span class="avatar sm">孔</span>我</div></div>
+          <div><div class="k">优先级</div><div class="v"><span class="pri-chip p1">P1</span></div></div>
+          <div><div class="k">截止日</div><div class="v">10-18</div></div>
+          <div><div class="k">项目 / 版本</div><div class="v">增长平台 · 12 月迭代</div></div>
+          <div><div class="k">关联需求</div><div class="v" style="color:var(--text-3)">未关联</div></div>
+          <div><div class="k">类型</div><div class="v">任务</div></div>
+        </div>
+
+        <div class="dtabs"><span class="on">详情</span><span>子任务 2</span><span>评论</span><span>活动</span></div>
+        <div class="sect-label">描述</div>
+        <div class="txt">按 IP + 账号双维度限流：单 IP 每分钟 60 次、单账号每分钟 10 次；命中后返回 429，并记录 IP、账号、设备指纹与命中规则，便于后续审计与规则调优。</div>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

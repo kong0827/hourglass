@@ -441,6 +441,33 @@ button.ai-fact:hover{border-color:var(--primary-border);background:var(--primary
   .ai-governance .ai-field-wide{grid-column:auto;}
 }
 
+/* 能力域开关与授权档位 */
+.ai-domain-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px;}
+.ai-domain-row{
+  display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:12px;
+  padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-sunken);transition:opacity .15s ease;
+}
+.ai-domain-row.is-off{opacity:.6;}
+.ai-domain-main{min-width:0;}
+.ai-domain-main b{display:flex;align-items:center;gap:7px;font-size:12px;line-height:18px;font-weight:600;color:var(--text);}
+.ai-domain-main small{display:block;margin-top:2px;color:var(--text-3);font-size:11px;line-height:16px;overflow-wrap:anywhere;}
+.ai-domain-count{font-weight:500;color:var(--text-3);}
+.ai-domain-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;color:var(--text-2);white-space:nowrap;}
+.ai-domain-switch input{width:auto;}
+.ai-domain-tiers{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface);}
+.ai-domain-tiers button{
+  border:0;background:transparent;color:var(--text-3);font:inherit;font-size:12px;line-height:18px;
+  padding:4px 9px;cursor:pointer;
+}
+.ai-domain-tiers button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.ai-domain-tiers button:first-child{border-right:1px solid var(--border);}
+.ai-domain-tiers button:disabled{cursor:default;opacity:.5;}
+@media (max-width:760px){
+  .ai-domain-row{grid-template-columns:1fr;align-items:flex-start;}
+  .ai-domain-tiers{align-self:flex-start;}
+}
+
 /* ---------- 设置页：助手用量 ---------- */
 .ai-usage-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px;}
 .ai-usage-kpi{

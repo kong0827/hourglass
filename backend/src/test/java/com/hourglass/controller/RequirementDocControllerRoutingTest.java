@@ -48,7 +48,8 @@ class RequirementDocControllerRoutingTest {
 
         mvc = MockMvcBuilders.standaloneSetup(new RequirementDocController(docService,
                         mock(com.hourglass.service.RequirementDocTrashService.class), workspaceService,
-                        mock(HtmlDocxService.class), mock(AttachmentService.class)))
+                        mock(HtmlDocxService.class), mock(AttachmentService.class),
+                        mock(com.hourglass.service.DocStalenessService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
         LoginUser user = new LoginUser("U1", "u1", "x", "我", "user");

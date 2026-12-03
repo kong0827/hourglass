@@ -47,9 +47,43 @@ public class AiAssistantDraft {
     private boolean bindTask;
     private String bindTaskId;
 
-    /* ---- create_version ---- */
+    /* ---- create_version / update_version ---- */
     /** 目标发布日期；版本名称复用 title，用户没有明确给出名称时由卡片补填，助手不自行编造 */
     private LocalDate targetDate;
+    /** update_version：模型写出的版本名称关键词与已解析目标 */
+    private String versionQuery;
+    private String versionTitle;
+    private List<AiAssistantOption> versionCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- update_doc：重命名 / 调整分类 / 调整父级（均限同项目） ---- */
+    private String docId;
+    private String docQuery;
+    private String docTitle;
+    private String docCategoryId;
+    private String docCategoryName;
+    private String docCategoryQuery;
+    private String docParentId;
+    private String docParentTitle;
+    private String docParentQuery;
+    private List<AiAssistantOption> docCandidates = new ArrayList<AiAssistantOption>();
+    private List<AiAssistantOption> docCategoryOptions = new ArrayList<AiAssistantOption>();
+    private List<AiAssistantOption> docParentCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- update_case：标题 / 前置 / 测试数据 / 优先级 / 类型 / 阶段 / 目录 / 步骤 ---- */
+    private String caseId;
+    private String caseQuery;
+    private String caseTitle;
+    private String precondition;
+    private String testData;
+    private String caseType;
+    private String stage;
+    private String caseModuleId;
+    private String caseModuleName;
+    private String caseModuleQuery;
+    /** 步骤：action 操作、expected 预期；确认时整体替换 */
+    private List<Map<String, String>> steps;
+    private List<AiAssistantOption> caseCandidates = new ArrayList<AiAssistantOption>();
+    private List<AiAssistantOption> caseModuleOptions = new ArrayList<AiAssistantOption>();
 
     /* ---- demand_action ---- */
     private String demandId;
@@ -74,8 +108,33 @@ public class AiAssistantDraft {
     private String ownerName;
     private List<AiAssistantOption> ownerOptions = new ArrayList<AiAssistantOption>();
 
+    /* ---- update_task 关联需求：linkDemandId 为确认值，query 为模型写出的关键词 ---- */
+    private String linkDemandId;
+    private String linkDemandQuery;
+    /** 展示：已解析需求标题，确认时不回传 */
+    private String linkDemandTitle;
+    /* ---- update_task 分类：按项目模块名解析 ---- */
+    private String taskCategoryId;
+    private String taskCategoryName;
+    private String taskCategoryQuery;
+    private List<AiAssistantOption> taskCategoryOptions = new ArrayList<AiAssistantOption>();
+
     /* ---- update_demand / add_subtask / add_dependency / add_comment / log_time ---- */
     private String demandQuery;
+    /* ---- update_demand：分类、业务提出日期、WSJF 四分量、评审人 ---- */
+    private String categoryId;
+    private String categoryName;
+    private String categoryQuery;
+    private List<AiAssistantOption> categoryOptions = new ArrayList<AiAssistantOption>();
+    private LocalDate proposedDate;
+    private Integer wsjfBusiness;
+    private Integer wsjfUrgency;
+    private Integer wsjfRisk;
+    private Integer wsjfEffort;
+    private String reviewerUserId;
+    private String reviewerName;
+    private String reviewerQuery;
+    private List<AiAssistantOption> reviewerOptions = new ArrayList<AiAssistantOption>();
     private String dependsOnTaskId;
     private String dependsOnTaskTitle;
     private String dependsOnTaskQuery;
@@ -91,6 +150,22 @@ public class AiAssistantDraft {
     private String forUserId;
     private String forUserName;
     private String timeNote;
+
+    /* ---- 测试计划：create_test_plan / set_test_plan_status / add_test_plan_cases / assign_test_plan_cases ---- */
+    /** 已解析的计划 ID 与标题；确认时据此重新加载并复核权限与状态 */
+    private String planId;
+    private String planTitle;
+    /** 模型写出的计划名称关键词，用于在同项目内检索 */
+    private String planQuery;
+    /** 目标状态 draft|running|done（create_test_plan 不填） */
+    private String planStatus;
+    /** 服务端回填的计划当前状态与状态名（展示用，确认时不回传） */
+    private String planCurrentStatus;
+    private String planCurrentStatusName;
+    /** 加入用例后计划内用例数（展示用） */
+    private Integer planCaseCount;
+    /** 计划有多条候选时供用户选择 */
+    private List<AiAssistantOption> planCandidates = new ArrayList<AiAssistantOption>();
 
     /* ---- 计划内依赖：只能引用更早步骤，确认时用前序结果注入 ---- */
     /** create_task 拆分自 / demand_action 目标：前序步骤新建的需求序号 */

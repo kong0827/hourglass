@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>团队周回顾 AI 起草 390</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-fg:#067647;
+  --warning:#F79009;--warning-fg:#B54708;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;--plum-border:#D9D6FE;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.topbar{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:1px solid var(--border);padding:10px 12px}
+.topbar .line{display:flex;align-items:center;gap:8px}
+.topbar h1{font-size:16px;font-weight:650;margin:0;flex:0 0 auto}
+.topbar .sub{width:100%;font-size:11.5px;color:var(--text-3);margin-top:2px}
+.seg{display:flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;margin-left:auto}
+.seg span{height:24px;padding:0 10px;display:flex;align-items:center;border-radius:6px;font-size:11.5px;color:var(--text-2);white-space:nowrap}
+.seg span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-sm)}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ai{border-color:var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-weight:600}
+.content{padding:10px 12px 24px}
+.rv-brief{display:flex;align-items:flex-start;gap:8px;padding:10px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-sm);color:var(--text-2);font-size:12px;line-height:1.65}
+.rv-brief .ic{flex:0 0 auto;width:20px;height:20px;border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);display:grid;place-items:center;font-size:11px;margin-top:1px}
+.rv-brief b{color:var(--text);font-weight:600}
+.rv-card{margin-top:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);overflow:hidden}
+.rv-card-head{display:flex;align-items:center;gap:7px;min-height:46px;padding:8px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.rv-card-head h2{font-size:13px;font-weight:650;margin:0;flex:1 1 auto;min-width:0}
+.rv-card-head .hint{display:none}
+.rv-card-act{display:flex;align-items:center;gap:6px;margin-left:auto}
+.rv-draft .ai-ico{width:20px;height:20px;border-radius:6px;background:var(--plum-soft);color:var(--plum-fg);display:grid;place-items:center;font-size:12px;flex:0 0 auto}
+.rv-draft-body{display:grid;grid-template-columns:1fr;gap:10px;padding:10px 12px 0}
+.rv-draft-block{display:flex;flex-direction:column;gap:5px;min-width:0}
+.rv-draft-block label{font-size:11.5px;font-weight:600;color:var(--text-2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rv-draft-block label .n{font-weight:500;color:var(--text-3)}
+.rv-draft-block textarea{width:100%;min-height:118px;resize:vertical;border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:9px 10px;font:inherit;font-size:12.5px;line-height:1.7;color:var(--text)}
+.rv-draft-block textarea:focus{outline:none;border-color:var(--plum-border);box-shadow:0 0 0 3px rgba(122,90,248,.12)}
+.rv-draft-foot{display:flex;align-items:center;gap:8px;padding:10px 12px 12px;flex-wrap:wrap}
+.rv-draft-foot .meta{font-size:11px;color:var(--text-3);flex-basis:100%;order:3}
+.rv-draft-foot .meta.dirty{color:var(--warning-fg)}
+.rv-draft-foot .sp{display:none}
+.rv-draft-note{display:flex;align-items:flex-start;gap:6px;font-size:11px;color:var(--text-3);padding:0 12px 12px;line-height:1.55}
+.rv-draft-note .dot{width:5px;height:5px;border-radius:50%;background:var(--plum);flex:0 0 auto;margin-top:6px}
+.tag{font-size:10px;line-height:16px;padding:0 6px;border-radius:var(--pill);background:var(--plum-soft);color:var(--plum-fg);font-weight:600}
+.rv-stat-skel{margin-top:10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);padding:12px}
+.rv-stat-skel .row{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-top:8px}
+.rv-stat-skel .cell{height:30px;border-radius:6px;background:var(--surface-sunken)}
+.rv-stat-skel .hd{height:12px;width:100px;border-radius:5px;background:var(--surface-sunken)}
+html,body{width:100%;max-width:100%}
+.rv-card,.rv-brief,.content,.topbar{max-width:100%}
+.rv-draft-body,.rv-draft-block,textarea{min-width:0;max-width:100%}
+*{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="line">
+    <h1>工作回顾</h1>
+    <div class="seg"><span class="on">团队</span><span>我的</span></div>
+    <button class="btn" type="button">复制</button>
+  </div>
+  <div class="sub">上周 11-24 — 11-30 · 事件按周统计，快照截至当前时点</div>
+</header>
+<div class="content">
+  <div class="rv-brief">
+    <span class="ic">✦</span>
+    <div>上周团队<b>新增 18 个工作项</b>、流转 <b>42 次</b>、完成 <b>15 个</b>；需求完成 <b>3</b> 项；测试执行 <b>36</b> 条、通过率 <b>92%</b>。</div>
+  </div>
+
+  <section class="rv-card rv-draft" aria-labelledby="rvDraftTitle">
+    <div class="rv-card-head">
+      <span class="ai-ico">✦</span>
+      <h2 id="rvDraftTitle">本周总结与下周关注</h2>
+      <div class="rv-card-act">
+        <span class="tag">AI 草稿</span>
+        <button class="btn ai" type="button">✦ AI 起草</button>
+      </div>
+    </div>
+    <div class="rv-draft-body">
+      <div class="rv-draft-block">
+        <label for="draftSummary">本周总结 <span class="n">2–4 条，一条一行</span></label>
+        <textarea id="draftSummary" spellcheck="false">- 交付客户门户 2.4.0 登录态续期与对账导出优化，2 个需求完成并随 2.4.0 发布覆盖。
+- 数据看板指标口径统一完成，报表权限前端路由进入测试中；测试执行 36 条，通过率 92%，修复关闭 5 个缺陷。
+- 文档新增 4 篇、发布 3 篇，客户门户 2.4.1 回归测试记录已归档。</textarea>
+      </div>
+      <div class="rv-draft-block">
+        <label for="draftNext">下周关注点 <span class="n">从风险与进行中推出</span></label>
+        <textarea id="draftNext" spellcheck="false">- 数据看板报表权限仍在测试中，关注跨项目权限配置与回归时间。
+- 订单中心 1.8.3 联调延期 2 天，需确认接口对齐与发布窗口。
+- 遗留 P0 缺陷 1 个未关闭，下周优先回归。
+- 李婷上周无记录，确认工作安排与在途任务。</textarea>
+      </div>
+    </div>
+    <div class="rv-draft-foot">
+      <button class="btn primary" type="button">保存草稿</button>
+      <button class="btn" type="button">撤销未保存</button>
+      <span class="meta dirty">未保存 · AI 草稿只含本周统计</span>
+    </div>
+    <div class="rv-draft-note"><span class="dot"></span>数字来自周回顾统计，AI 只引用不新增；保存后团队与管理员可见。</div>
+  </section>
+
+  <div class="rv-stat-skel">
+    <div class="hd"></div>
+    <div class="row"><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>
+    <div class="row"><div class="cell"></div><div class="cell"></div><div class="cell"></div></div>
+  </div>
+</div>
+</body>
+</html>

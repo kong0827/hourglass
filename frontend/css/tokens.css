@@ -28,6 +28,7 @@
   --text:#101828;
   --text-2:#475467;
   --text-3:#667085;
+  --text-4:#98A2B3;
   --text-inverse:#FFFFFF;
   --scrim:rgba(16,24,40,.32);
 
@@ -156,7 +157,6 @@
   --green:var(--success);     --green-soft:var(--success-soft);
   --amber:var(--warning);     --amber-soft:var(--warning-soft);
   --red:var(--danger);        --red-soft:var(--danger-soft);
-  --plum-soft:var(--plum-soft);
 
   --side-w:var(--sidebar-w);
   --side-w-rail:var(--sidebar-w-rail);
@@ -190,6 +190,7 @@ html[data-theme="dark"]{
   --text:#E7ECF3;
   --text-2:#A9B4C2;
   --text-3:#7B8798;
+  --text-4:#5F6B7A;
   --text-inverse:#0D1219;
   --scrim:rgba(0,0,0,.55);
 

@@ -1,5 +1,6 @@
 package com.hourglass.service;
 
+import com.hourglass.common.AiDomains;
 import com.hourglass.common.AiIntents;
 import com.hourglass.common.AiReadiness;
 import com.hourglass.dto.AiCapabilitiesView;
@@ -13,9 +14,11 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * AI 能力注册表：页面按钮、助手与用量看板共用同一份能力定义。
@@ -35,6 +38,7 @@ public class AiCapabilityRegistry {
     public static final String CTX_DEMAND_DETAIL = "demand.detail";
     public static final String CTX_DEMAND_FORM = "demand.form";
     public static final String CTX_TASK_DRAWER = "task.drawer";
+    public static final String CTX_TASK_LIST = "tasks.list";
     public static final String CTX_VERSION_DRAWER = "version.drawer";
     public static final String CTX_CASE_DRAWER = "case.drawer";
     public static final String CTX_RELEASE_DETAIL = "release.detail";
@@ -50,17 +54,20 @@ public class AiCapabilityRegistry {
     private final AiUsageService usageService;
     private final RequirementService requirementService;
     private final ProjectAccessService projectAccess;
+    private final AiDomainSettingService domainSettings;
 
     /** 同一空间同一能力的每日调用上限；0 = 不限额（默认，保持既有行为） */
     @Value("${app.ai.capability.daily-limit:0}")
     private int dailyLimit;
 
     public AiCapabilityRegistry(AiConfigService configService, AiUsageService usageService,
-                                RequirementService requirementService, ProjectAccessService projectAccess) {
+                                RequirementService requirementService, ProjectAccessService projectAccess,
+                                AiDomainSettingService domainSettings) {
         this.configService = configService;
         this.usageService = usageService;
         this.requirementService = requirementService;
         this.projectAccess = projectAccess;
+        this.domainSettings = domainSettings;
     }
 
     public AiCapabilitiesView view(String userId, String workspaceId) {
@@ -68,7 +75,8 @@ public class AiCapabilityRegistry {
         String role = projectAccess.roleOf(workspaceId, userId);
         return assemble(SPECS, AiReadiness.ready(cfg), cfg.getStatus(), cfg.getSource(), cfg.getSourceName(),
                 role, canWriteAnyProject(workspaceId, userId, role),
-                usageService.callsToday(workspaceId), dailyLimit);
+                usageService.callsToday(workspaceId), dailyLimit,
+                domainSettings.disabledDomains(workspaceId));
     }
 
     /** 按当前用户的配置、写权限与额度解析一项能力；未知 id 或不可用时返回带原因的副本 */
@@ -104,6 +112,14 @@ public class AiCapabilityRegistry {
     static AiCapabilitiesView assemble(List<AiCapability> specs, boolean aiReady, String aiStatus,
                                       String aiSource, String aiSourceName, String role, boolean canWrite,
                                       Map<String, Integer> usedToday, int limit) {
+        return assemble(specs, aiReady, aiStatus, aiSource, aiSourceName, role, canWrite, usedToday, limit,
+                Collections.<String>emptySet());
+    }
+
+    /** 带能力域覆盖的组装：关闭的域置为不可用并给出原因，其余逻辑与不限额版本一致。 */
+    static AiCapabilitiesView assemble(List<AiCapability> specs, boolean aiReady, String aiStatus,
+                                      String aiSource, String aiSourceName, String role, boolean canWrite,
+                                      Map<String, Integer> usedToday, int limit, Set<String> disabledDomains) {
         AiCapabilitiesView v = new AiCapabilitiesView();
         v.setAiReady(aiReady);
         v.setAiStatus(aiStatus);
@@ -127,17 +143,24 @@ public class AiCapabilityRegistry {
             c.setRemainingToday(effectiveLimit > 0 && used != null
                     ? Math.max(0, effectiveLimit - used) : null);
 
+            String domain = spec.getDomain();
+            boolean domainDisabled = domain != null && disabledDomains != null && disabledDomains.contains(domain);
             boolean writeOk = !spec.isRequiresWrite() || canWrite;
             boolean quotaOk = effectiveLimit <= 0 || (used != null && used < effectiveLimit);
-            c.setAvailable(aiReady && writeOk && quotaOk);
-            c.setUnavailableReason(reason(aiReady, aiStatus, writeOk, quotaOk, effectiveLimit));
+            c.setAvailable(aiReady && writeOk && quotaOk && !domainDisabled);
+            c.setUnavailableReason(reason(aiReady, aiStatus, writeOk, quotaOk, effectiveLimit,
+                    domainDisabled ? AiDomains.name(domain) : null));
             out.add(c);
         }
         v.setCapabilities(out);
         return v;
     }
 
-    private static String reason(boolean aiReady, String aiStatus, boolean writeOk, boolean quotaOk, int limit) {
+    private static String reason(boolean aiReady, String aiStatus, boolean writeOk, boolean quotaOk, int limit,
+                                 String disabledDomainName) {
+        if (disabledDomainName != null) {
+            return "「" + disabledDomainName + "」能力已在本空间关闭，联系空间管理员开启";
+        }
         if (!aiReady) {
             return aiStatus == null || aiStatus.trim().isEmpty()
                     ? "还没有可用的 AI，请先到「个人设置 → AI 设置」配置" : aiStatus;
@@ -334,6 +357,14 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("weekOffset", false, "相对本周的偏移，0 = 本周"),
                         AiCapabilityParam.of("reqId", false, "只看某个项目"))));
 
+        /* 团队周回顾起草：只用团队页现有统计，产出两段草稿，人工编辑后另存，不自动入正文 */
+        list.add(spec("report.team_draft", "起草周回顾", "按团队本周流转/测试/文档事实起草「总结」与「下周关注点」，人工编辑后保存",
+                "report", Arrays.asList(CTX_REPORT_WEEKLY), "text",
+                "/api/ai/review/team-draft", null,
+                AiIntents.TEAM_WEEKLY, false, false, false, 30,
+                params(AiCapabilityParam.of("weekOffset", false, "相对本周的偏移，默认上周"),
+                        AiCapabilityParam.of("reqId", false, "只看某个项目"))));
+
         list.add(spec("report.investment", "生成投入总结", "把当前周期与筛选下的投入事实写成团队工作总结",
                 "report", Arrays.asList(CTX_REPORT_INVESTMENT), "markdown",
                 "/api/ai/investment/summary", null,
@@ -346,6 +377,55 @@ public class AiCapabilityRegistry {
                 "/api/ai/portfolio/summary", null,
                 AiIntents.PORTFOLIO, false, false, false, 40,
                 params()));
+
+        /*
+         * 关联治理：规则层先给同项目候选，模型只复核置信度与理由；
+         * 写入必须人工逐项确认，人员只推荐不自动指派。
+         */
+        list.add(spec("governance.attribute", "关联归因建议", "为未关联需求的工作项列出同项目候选需求与推荐负责人，人工确认后批量写入",
+                "governance", Arrays.asList(CTX_GLOBAL), "attribution",
+                "/api/governance/suggest", "/api/governance/apply",
+                AiIntents.GOVERNANCE_ATTRIBUTION, true, false, false, 20,
+                params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"))));
+
+        /* 目录重排：只给移动 / 层级 / 合并建议，前端预览确认后才走原有保存 */
+        list.add(spec("reqdoc.toc", "整理目录", "读标题树，提出整块移动 / 升降级 / 合并建议，预览确认后才写入正文",
+                "doc", Arrays.asList(CTX_REQDOC_EDITOR), "toc_plan",
+                "/api/ai/reqdoc/{id}/toc", null,
+                AiIntents.REQDOC_TOC, true, false, true, 30,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
+        /* 工作项整理成文档：按模块聚章，预览确认后才建文档，可选反推需求草稿 */
+        list.add(spec("reqdoc.compose", "整理成文档", "把勾选的工作项按模块聚成章节，预览确认后保存为文档草稿，可选反推需求草稿",
+                "task", Arrays.asList(CTX_TASK_LIST), "doc_draft",
+                "/api/ai/tasks/doc-draft", "/api/ai/tasks/doc-apply",
+                AiIntents.REQDOC_COMPOSE, true, true, true, 40,
+                params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"),
+                        AiCapabilityParam.of("title", false, "文档标题，留空由服务端给建议"))));
+
+        /* 陈旧修订：文档关联对象变更后，按节给修订草稿；预览勾选后才走原有保存 */
+        list.add(spec("reqdoc.refresh", "修订过时内容", "关联需求或工作项变更后，按节给出修订草稿，勾选确认后才写入正文",
+                "doc", Arrays.asList(CTX_REQDOC_READER), "refresh_plan",
+                "/api/ai/reqdoc/{id}/refresh", null,
+                AiIntents.REQDOC_REFRESH, true, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
+        /* 需求成文：按固定六段给草稿，确认后走新建文档接口落草稿态，不自动发布 */
+        list.add(spec("demand.prd", "生成需求文档", "按六段模板把需求字段、关联工作项与用例整理成需求文档草稿，确认后才创建",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL), "prd_draft",
+                "/api/ai/demands/{id}/prd", null,
+                AiIntents.DEMAND_PRD, false, false, true, 40,
+                params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"))));
+
+        /* 描述续写：只给一句灰字，采纳才插入；失败静默不出条 */
+        list.add(spec("describe.continue", "描述续写", "停顿或 Ctrl+Space 时给一句灰字续写，采纳才插入编辑器，不自动保存",
+                "field", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_FORM, CTX_TASK_DRAWER), "text",
+                "/api/ai/describe/continue", null,
+                AiIntents.DESCRIBE_CONTINUE, false, false, false, 8,
+                params(AiCapabilityParam.of("kind", true, "demand / task"),
+                        AiCapabilityParam.of("id", true, "对象 ID"),
+                        AiCapabilityParam.of("field", true, "description / acceptText"),
+                        AiCapabilityParam.of("before", false, "光标前的正文"))));
 
         /* 助手是复合能力：内部按问题路由只读查询与草稿，走自己的限流，不按能力次数计量 */
         list.add(spec("assistant.chat", "问 AI 助手", "用自然语言查询数据、起草工作项或需求",
@@ -378,6 +458,7 @@ public class AiCapabilityRegistry {
         c.setLongRunning(longRunning);
         c.setEstimatedSeconds(seconds);
         c.setParams(params);
+        c.setDomain(AiDomains.domainOf(id));
         return c;
     }
 

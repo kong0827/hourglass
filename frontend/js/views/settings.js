@@ -8,6 +8,7 @@ import { attachCombo } from "../core/combo.js";
 import { $, actCount, actExportBtn, actExportMenu, actFilterBadge, actFilterBtn, actFilterPop, actList, actTypes, btnNotifySave, channelCards, notifyStatus, notifyStatusText, searchInput, searchWrap, wsWebhookHint, wsWebhookLabel } from "../core/dom.js";
 import { navTelemetryCsv } from "../core/nav-telemetry.js";
 import { routeNotificationLink } from "../core/notifications.js";
+import { enterGovernance } from "../core/governance.js";
 import { openTaskById } from "../core/task-actions.js";
 import { saveViewState } from "../core/filters-ui.js";
 import { openImportDialog } from "../core/import-wizard.js";
@@ -398,7 +399,7 @@ function syncSettingsPageHead(){
   var isManager = isOwner || rt.currentWs.myRole === "admin";
   var titles = {
     space: "空间", members: "成员与角色", visibility: "项目可见范围", workflow: "工作流",
-    integration: "通知与集成", data: "数据与审计", platform: "平台"
+    integration: "通知与集成", data: "数据与审计", governance: "关联治理", platform: "平台"
   };
   var subs = {
     space: "设置 · 仅空间主与管理员可修改名称与推送目标。",
@@ -407,6 +408,7 @@ function syncSettingsPageHead(){
     workflow: "设置 · 这里只配置规则；卡片放到哪一列仍在工作项里操作。",
     integration: "设置 · 站内通知始终可用；外部渠道失败不会影响站内消息。",
     data: "设置 · 导出按用途分组；导入与清空属于破坏性操作，单独放在下方。",
+    governance: "设置 · 列出需求与工作项的关联缺口；AI 只给建议，写入前逐项确认。",
     platform: "设置 · 平台设置只对平台管理员开放。"
   };
   var phTitle = $("pageTitleText"), phSub = $("pageSub"), pill = $("pagePill"), acts = $("pageActions");
@@ -629,6 +631,7 @@ function setSettingsTab(tab){
   if($("set-team-ai")) $("set-team-ai").hidden = tab !== "integration" || !isAdmin;
   if($("set-ai-usage")) $("set-ai-usage").hidden = tab !== "integration" || !isAdmin;
   if(tab === "data") loadTrash({silent:true});
+  if(tab === "governance") enterGovernance();
   if(tab === "workflow") loadWsCatProjects();
   /* 切换页签时清掉成员搜索残留：避免上一次选中的账号在下一次打开时仍留在输入框里 */
   if(prevTab !== tab && (prevTab === "members" || tab === "members")) resetMemberPicker();

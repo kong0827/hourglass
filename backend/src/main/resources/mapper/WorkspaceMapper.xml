@@ -6,13 +6,14 @@
     w.id, w.name, w.type, w.notify_webhook, w.notify_channel, w.notify_enabled,
     w.notify_in_app_enabled, w.notify_token,
     w.notify_last_at, w.notify_last_status, w.release_access_scope, w.publication_access_scope,
-    w.bug_close_access_scope,
+    w.bug_close_access_scope, w.gov_scan_enabled, w.gov_scan_next_at, w.gov_scan_last_at, w.gov_scan_last_counts,
     w.owner_id, w.created_at, w.updated_at
   </sql>
 
   <sql id="plainCols">
     id, name, type, notify_webhook, notify_channel, notify_enabled, notify_in_app_enabled, notify_token,
     notify_last_at, notify_last_status, release_access_scope, publication_access_scope, bug_close_access_scope,
+    gov_scan_enabled, gov_scan_next_at, gov_scan_last_at, gov_scan_last_counts,
     owner_id, created_at, updated_at
   </sql>
 
@@ -88,6 +89,33 @@
   </select>
   <update id="updateAccessPolicy">
     UPDATE workspace SET access_policy = #{policy}, updated_at = NOW() WHERE id = #{id}
+  </update>
+
+  <!-- 关联治理周扫：开关与下一次执行时间 -->
+  <update id="updateGovScan">
+    UPDATE workspace
+    SET gov_scan_enabled = #{enabled}, gov_scan_next_at = #{nextAt}, updated_at = NOW()
+    WHERE id = #{id}
+  </update>
+
+  <update id="finishGovScan">
+    UPDATE workspace
+    SET gov_scan_last_at = #{lastAt}, gov_scan_last_counts = #{counts},
+        gov_scan_next_at = #{nextAt}, updated_at = NOW()
+    WHERE id = #{id}
+  </update>
+
+  <select id="selectDueGovScans" resultType="string">
+    SELECT id FROM workspace
+    WHERE gov_scan_enabled = 1 AND (gov_scan_next_at IS NULL OR gov_scan_next_at &lt;= #{now})
+    ORDER BY (gov_scan_next_at IS NOT NULL), gov_scan_next_at
+    LIMIT #{limit}
+  </select>
+
+  <update id="claimGovScan">
+    UPDATE workspace SET gov_scan_next_at = #{nextAt}
+    WHERE id = #{id} AND gov_scan_enabled = 1
+      AND (gov_scan_next_at IS NULL OR gov_scan_next_at &lt;= #{now})
   </update>
 
   <delete id="deleteById">

@@ -13,6 +13,11 @@ import com.hourglass.dto.AiAssistantPreview;
 import com.hourglass.dto.AiAssistantRequest;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.AiAssistantRunView;
+import com.hourglass.dto.AiDomainSettingsRequest;
+import com.hourglass.dto.AiTaskBatchConfirmRequest;
+import com.hourglass.dto.AiTaskBatchConfirmResponse;
+import com.hourglass.dto.AiTaskBatchPreviewRequest;
+import com.hourglass.dto.AiTaskBatchPreviewResponse;
 import com.hourglass.entity.Workspace;
 import com.hourglass.dto.AiAssistantPlanStep;
 import com.hourglass.dto.AiAssistantPlanStepEdit;
@@ -22,6 +27,7 @@ import com.hourglass.entity.AiAgentTrigger;
 import com.hourglass.service.AiAgentGovernanceService;
 import com.hourglass.service.AiAgentTriggerService;
 import com.hourglass.service.AiAssistantService;
+import com.hourglass.service.AiDomainSettingService;
 import com.hourglass.service.AiRuntimeSettings;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.AuditService;
@@ -74,19 +80,21 @@ public class AiAssistantController {
     private final AiUsageService usageService;
     private final AiAgentGovernanceService governance;
     private final AiAgentTriggerService triggers;
+    private final AiDomainSettingService domainSettings;
     /** 流式回答的 SseEmitter 超时由「设置 → 团队 AI」控制，且不要超过 nginx 的读超时 */
     private final AiRuntimeSettings runtime;
 
     public AiAssistantController(AiAssistantService assistantService, WorkspaceService workspaceService,
                                  AuditService audit, AiUsageService usageService,
                                  AiAgentGovernanceService governance, AiAgentTriggerService triggers,
-                                 AiRuntimeSettings runtime) {
+                                 AiDomainSettingService domainSettings, AiRuntimeSettings runtime) {
         this.assistantService = assistantService;
         this.workspaceService = workspaceService;
         this.audit = audit;
         this.usageService = usageService;
         this.governance = governance;
         this.triggers = triggers;
+        this.domainSettings = domainSettings;
         this.runtime = runtime;
     }
 
@@ -248,6 +256,24 @@ public class AiAssistantController {
         return ApiResult.ok(assistantService.preview(userId, ws.getId(), req));
     }
 
+    /** 列表多选：一句话调整的预览（调用模型，但不写库） */
+    @PostMapping("/api/ai/tasks/batch/preview")
+    public ApiResult<AiTaskBatchPreviewResponse> batchPreview(@Valid @RequestBody AiTaskBatchPreviewRequest req,
+                                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.batchPreview(userId, ws.getId(), req));
+    }
+
+    /** 列表多选：按预览逐条写入，单项失败不影响其他 */
+    @PostMapping("/api/ai/tasks/batch/confirm")
+    public ApiResult<AiTaskBatchConfirmResponse> batchConfirm(@Valid @RequestBody AiTaskBatchConfirmRequest req,
+                                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(assistantService.batchConfirm(userId, ws.getId(), req));
+    }
+
     @GetMapping("/api/ai/assistant/runs")
     public ApiResult<List<AiAssistantRunView>> runs(@RequestParam(required = false, defaultValue = "20") int limit,
                                                     @RequestParam(required = false) String workspace) {
@@ -353,6 +379,23 @@ public class AiAssistantController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         governance.savePreference(userId, ws.getId(), body.get("key"), body.get("value"));
         return ApiResult.ok(null);
+    }
+
+    /** 团队 AI 能力域开关与授权档位（空间级，全成员共用；查看不需特权，修改需空间主/管理员） */
+    @GetMapping("/api/ai/assistant/governance/domains")
+    public ApiResult<Map<String, Object>> domains(@RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(domainSettings.view(userId, ws.getId()));
+    }
+
+    @PostMapping("/api/ai/assistant/governance/domains")
+    public ApiResult<Map<String, Object>> saveDomains(@RequestBody AiDomainSettingsRequest body,
+                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(domainSettings.save(userId, ws.getId(),
+                body == null ? null : body.getDomains()));
     }
 
     @GetMapping("/api/ai/assistant/triggers")

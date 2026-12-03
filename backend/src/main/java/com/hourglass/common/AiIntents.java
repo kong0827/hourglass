@@ -17,6 +17,8 @@ public final class AiIntents {
     public static final String REQDOC_ASK = "feature:reqdoc_ask";
     public static final String DEMAND_SPLIT = "feature:demand_split";
     public static final String WEEKLY = "feature:weekly";
+    /** 团队周回顾「AI 起草」：按团队流转/测试/文档事实出总结与下周关注点 */
+    public static final String TEAM_WEEKLY = "feature:team_weekly";
     public static final String INVESTMENT = "feature:investment";
     public static final String PORTFOLIO = "feature:portfolio";
     public static final String RELEASE_SUMMARY = "feature:release_summary";
@@ -30,6 +32,12 @@ public final class AiIntents {
     public static final String DRAFT_CASE_INTENT = "draft:case_intent";
     public static final String DRAFT_VERSION_DESC = "draft:version_desc";
     public static final String DRAFT_CASE_STEPS = "draft:case_steps";
+    public static final String GOVERNANCE_ATTRIBUTION = "feature:governance_attribution";
+    public static final String REQDOC_TOC = "feature:reqdoc_toc";
+    public static final String REQDOC_COMPOSE = "feature:reqdoc_compose";
+    public static final String REQDOC_REFRESH = "feature:reqdoc_refresh";
+    public static final String DEMAND_PRD = "feature:demand_prd";
+    public static final String DESCRIBE_CONTINUE = "feature:describe_continue";
 
     private AiIntents() {
     }

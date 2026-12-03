@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 能力域设置 1440</title>
+<style>
+:root{
+  --bg-app:#F7F8FA;--surface:#FFFFFF;--surface-sunken:#F2F4F7;--tbl-head:#F9FAFB;
+  --border:#E4E7EC;--border-strong:#D0D5DD;--text:#101828;--text-2:#475467;--text-3:#667085;--text-4:#98A2B3;
+  --primary:#2563EB;--primary-hover:#1D4ED8;--primary-soft:#EFF4FF;--primary-border:#BFD3FE;--primary-fg:#1D4ED8;
+  --success:#12B76A;--success-soft:#ECFDF3;--success-fg:#067647;--success-border:#A6F4C5;
+  --warning:#F79009;--warning-soft:#FFFAEB;--warning-fg:#B54708;--warning-border:#FEDF89;
+  --plum:#7A5AF8;--plum-soft:#F4F3FF;--plum-fg:#5B3FD1;--plum-border:#D9D6FE;
+  --danger:#D92D20;--danger-soft:#FEF3F2;--danger-border:#FECDCA;--danger-fg:#B42318;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --r-sm:8px;--r-md:10px;--r-lg:12px;--pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --ring-focus:0 0 0 3px rgba(37,99,235,.15);
+}
+*{box-sizing:border-box}html,body{margin:0;padding:0;height:100%}
+body{background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
+.app{display:flex;height:100%;overflow:hidden}
+.side{width:212px;flex:0 0 212px;background:var(--surface);border-right:1px solid var(--border);padding:14px 10px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:9px;padding:6px 10px 16px;font-weight:700;font-size:16px}
+.brand .logo{width:22px;height:22px;border:2px solid var(--text);border-radius:7px;display:grid;place-items:center;font-size:10px}
+.nav{display:flex;flex-direction:column;gap:1px}
+.nav .item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px}
+.nav .item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav .group{font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3);padding:16px 10px 6px}
+.spacer{flex:1}
+.foot{display:flex;align-items:center;gap:8px;padding:8px 10px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)}
+.avatar{width:24px;height:24px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--text-2)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{height:54px;flex:0 0 54px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--border);background:var(--surface)}
+.topbar h1{font-size:18px;font-weight:650;margin:0}
+.topbar .sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:5px;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text-3)}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+.content{flex:1;min-height:0;padding:18px 22px;overflow:auto}
+.card{max-width:820px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);padding:18px 20px}
+.card h2{font-size:15px;line-height:22px;font-weight:650;margin:0 0 4px}
+.card .lead{font-size:12px;line-height:18px;color:var(--text-3);margin:0 0 6px}
+.ai-governance{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+.ai-governance-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px}
+.ai-governance-head h4{margin:0;font-size:14px;line-height:20px;font-weight:650;color:var(--text)}
+.ai-governance-head span{font-size:12px;line-height:17px;color:var(--text-3)}
+.set-hint{font-size:12px;line-height:18px;color:var(--text-3);margin:6px 0 0}
+.ai-governance-block{margin-top:14px;padding-top:12px;border-top:1px dashed var(--border)}
+.ai-governance-block h5{margin:0 0 8px;font-size:13px;line-height:19px;font-weight:650;color:var(--text-2)}
+.ai-governance-list{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.ai-governance-row{display:flex;align-items:center;gap:10px;min-width:0;padding:6px 9px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);font-size:12px;line-height:18px;color:var(--text-2)}
+.ai-governance-row b{flex:0 0 auto;font-weight:600;color:var(--text)}
+.ai-governance-row span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.ai-governance-row em{flex:0 0 auto;font-style:normal;color:var(--text-3)}
+.ai-governance-row em.is-auto{color:var(--primary-fg);font-weight:600}
+.set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+.set-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.field label{display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:4px}
+.field input,.field select{width:100%;height:32px;border:1px solid var(--border);border-radius:7px;background:var(--surface);padding:0 9px;font:inherit;font-size:12.5px;color:var(--text)}
+.set-actions{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+.foot-note{font-size:11.5px;line-height:17px;color:var(--text-3)}
+.foot-note.is-error{color:var(--danger-fg)}
+
+/* 能力域开关与授权档位（与 products 一致） */
+.ai-domain-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.ai-domain-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:12px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);transition:opacity .15s ease}
+.ai-domain-row.is-off{opacity:.6}
+.ai-domain-main{min-width:0}
+.ai-domain-main b{display:flex;align-items:center;gap:7px;font-size:12px;line-height:18px;font-weight:600;color:var(--text)}
+.ai-domain-main small{display:block;margin-top:2px;color:var(--text-3);font-size:11px;line-height:16px;overflow-wrap:anywhere}
+.ai-domain-count{font-weight:500;color:var(--text-3)}
+.ai-domain-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:18px;color:var(--text-2);white-space:nowrap}
+.ai-domain-switch input{width:auto}
+.ai-domain-tiers{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;background:var(--surface)}
+.ai-domain-tiers button{border:0;background:transparent;color:var(--text-3);font:inherit;font-size:12px;line-height:18px;padding:4px 9px;cursor:pointer}
+.ai-domain-tiers button[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.ai-domain-tiers button:first-child{border-right:1px solid var(--border)}
+.ai-domain-tiers button:disabled{cursor:default;opacity:.5}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><span class="logo">H</span>沙漏</div>
+    <nav class="nav">
+      <div class="item">我的工作</div>
+      <div class="group">设置</div>
+      <div class="item">个人资料</div>
+      <div class="item on">AI 设置</div>
+      <div class="item">通知</div>
+      <div class="item">外观</div>
+    </nav>
+    <div class="spacer"></div>
+    <div class="foot"><span class="avatar">王</span>王五 · 空间主</div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1>AI 设置</h1>
+        <div class="sub">当前空间 · 团队共享 AI · 王五的空间</div>
+      </div>
+      <div class="right"><button class="btn ghost">上一步</button></div>
+    </header>
+    <div class="content">
+      <div class="card">
+        <h2>AI 助手与能力</h2>
+        <p class="lead">配置模型来源、执行治理与个人偏好。所有写入仍先出草稿，由人确认后落库。</p>
+
+        <section class="ai-governance" aria-label="AI 治理">
+          <div class="ai-governance-head">
+            <h4>执行治理</h4>
+            <span>当前空间 · 修改前仍需确认，自动执行必须明确授权</span>
+          </div>
+          <p class="set-hint">后台执行和定时/事件触发只会在对应动作已获得 auto 授权时真正写入；默认 confirm 仍会先给出计划等待确认。</p>
+
+          <div class="ai-governance-block">
+            <h5>空间策略</h5>
+            <div class="set-grid three">
+              <div class="field"><label>紧急停止 AI</label><input value="未启用" disabled></div>
+              <div class="field"><label>每日调用预算</label><input value="100" disabled></div>
+              <div class="field"><label>每日 Token 预算</label><input value="200000" disabled></div>
+            </div>
+            <div class="set-actions"><button class="btn">保存空间策略</button><span class="foot-note">今日已用 12 次调用 / 18,400 tokens；0 表示不限制。</span></div>
+          </div>
+
+          <div class="ai-governance-block">
+            <h5>自动执行授权</h5>
+            <div class="ai-governance-list">
+              <div class="ai-governance-row"><b>新建工作项</b><span>所有可写项目</span><em>confirm</em></div>
+              <div class="ai-governance-row"><b>工作项移列</b><span>客户门户</span><em class="is-auto">auto</em></div>
+            </div>
+            <div class="set-grid three">
+              <div class="field"><label>动作</label><input value="新建工作项" disabled></div>
+              <div class="field"><label>项目范围</label><input value="所有可写项目" disabled></div>
+              <div class="field"><label>授权模式</label><input value="confirm · 每次确认" disabled></div>
+            </div>
+            <div class="set-actions"><button class="btn">保存授权</button><span class="foot-note">auto 仅对所选动作与项目范围生效，可随时改回 confirm。</span></div>
+          </div>
+
+          <div class="ai-governance-block" id="meAiDomainBlock">
+            <h5>能力域开关与授权档位</h5>
+            <p class="set-hint">按能力域统一控制团队 AI 的可用范围：关闭后该域能力全部停用；「只建议」仍会出草稿，但不会写入。</p>
+            <div class="ai-domain-list" id="meAiDomainList">
+              <div class="ai-domain-row" data-domain-row="draft">
+                <div class="ai-domain-main">
+                  <b>草稿 <span class="ai-domain-count">12 项能力</span></b>
+                  <small>字段草稿、一句话填单、选区改写、描述续写等只回填表单、不自动保存的能力</small>
+                </div>
+                <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+                <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+                  <button type="button" aria-pressed="false">只建议</button>
+                  <button type="button" aria-pressed="true">确认执行</button>
+                </div>
+              </div>
+              <div class="ai-domain-row" data-domain-row="compose">
+                <div class="ai-domain-main">
+                  <b>成文 <span class="ai-domain-count">12 项能力</span></b>
+                  <small>生成需求文档、摘要、用例、拆分工作项、周回顾与投入/组合总结等成篇或成批产出</small>
+                </div>
+                <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+                <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+                  <button type="button" aria-pressed="false">只建议</button>
+                  <button type="button" aria-pressed="true">确认执行</button>
+                </div>
+              </div>
+              <div class="ai-domain-row is-off" data-domain-row="attribution">
+                <div class="ai-domain-main">
+                  <b>归因 <span class="ai-domain-count">2 项能力</span></b>
+                  <small>检查文档完成度、提问文档等读数据给判断的能力</small>
+                </div>
+                <label class="ai-domain-switch"><input type="checkbox"> 开启</label>
+                <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+                  <button type="button" aria-pressed="false">只建议</button>
+                  <button type="button" aria-pressed="true">确认执行</button>
+                </div>
+              </div>
+              <div class="ai-domain-row" data-domain-row="governance">
+                <div class="ai-domain-main">
+                  <b>治理 <span class="ai-domain-count">1 项能力</span></b>
+                  <small>关联治理归因建议等可批量写入的治理动作</small>
+                </div>
+                <label class="ai-domain-switch"><input type="checkbox" checked> 开启</label>
+                <div class="ai-domain-tiers" role="group" aria-label="授权档位">
+                  <button type="button" aria-pressed="true">只建议</button>
+                  <button type="button" aria-pressed="false">确认执行</button>
+                </div>
+              </div>
+            </div>
+            <div class="set-actions">
+              <button class="btn primary">保存能力域设置</button>
+              <span class="foot-note">按能力域统一生效；只建议档位不会直接写入。</span>
+            </div>
+          </div>
+
+          <div class="ai-governance-block">
+            <h5>显式偏好</h5>
+            <div class="ai-governance-list">
+              <div class="ai-governance-row"><b>回复语言</b><span>简体中文</span></div>
+            </div>
+            <div class="set-grid">
+              <div class="field"><label>偏好键</label><input value="回复语言" disabled></div>
+              <div class="field"><label>偏好值</label><input value="简体中文" disabled></div>
+            </div>
+            <div class="set-actions"><button class="btn">保存偏好</button><span class="foot-note">相同键再次保存会覆盖旧值。</span></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

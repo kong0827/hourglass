@@ -11,6 +11,8 @@ public class AiAssistantConfirmResponse {
     private String taskId;
     private String demandId;
     private String versionId;
+    private String docId;
+    private String caseId;
     private String title;
     private String href;
     /** 目标所在项目：计划里后续步骤用它确定项目，不需要再查一次 */

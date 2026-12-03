@@ -1,0 +1,1478 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 项目集公共区与集内引用（A/B） · 2026-12-03</title>
+<style>
+/* ===== 设计令牌：取 frontend/css/tokens.css 浅色/深色关键值 ===== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3; --text-inverse:#FFFFFF; --scrim:rgba(16,24,40,.32);
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-micro:4px; --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ring-focus:0 0 0 3px var(--primary-soft);
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --sidebar-w:216px; --topbar-h:46px; --app-foot-h:0px;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153; --head-border:#33414F;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-4:#5F6B7A; --text-inverse:#0D1219; --scrim:rgba(0,0,0,.55);
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success:#32D583; --success-soft:#0E2A1D; --success-border:#1F5C3E; --success-fg:#75E0A7;
+  --warning:#FDB022; --warning-soft:#2A2110; --warning-border:#5C4A1E; --warning-fg:#FEC84B;
+  --danger:#F97066; --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+  --info:#53B1FD; --info-soft:#10202F; --info-border:#1F4468; --info-fg:#84CAFF;
+  --plum:#9B8AFB; --plum-soft:#1D1933; --plum-border:#3B3266; --plum-fg:#B9ACFC;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-sm:0 2px 4px -2px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.35);
+  --shadow-md:0 4px 10px -2px rgba(0,0,0,.5),0 2px 4px -2px rgba(0,0,0,.35);
+  --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55),0 4px 8px -4px rgba(0,0,0,.35);
+  --shadow-xl:0 24px 48px -12px rgba(0,0,0,.6);
+  --ring-focus:0 0 0 3px rgba(76,141,255,.28);
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;}
+input,select,textarea{font:inherit;color:inherit;}
+a{color:var(--primary-fg);}
+[hidden]{display:none !important;}
+.spacer{flex:1 1 auto;}
+.mono{font-family:var(--font-mono);}
+.tiny{font-size:11px;color:var(--text-3);}
+.muted{color:var(--text-3);}
+.strong{font-weight:650;color:var(--text);}
+.hint-line{font-size:12px;color:var(--text-3);line-height:18px;}
+
+/* ===== 基础控件 ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text-2);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{filter:brightness(.96);}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:7px;}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.btn svg{flex:0 0 auto;}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+.icon-btn.sm{width:24px;height:24px;}
+.link-btn{border:0;background:none;padding:0;color:var(--primary-fg);font-size:12px;cursor:pointer;}
+.link-btn:hover{text-decoration:underline;}
+.tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:11px;line-height:1;white-space:nowrap;font-weight:600;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3);font-weight:550;}
+.tag-success{background:var(--success-soft);color:var(--success-fg);}
+.tag-warning{background:var(--warning-soft);color:var(--warning-fg);}
+.tag-info{background:var(--info-soft);color:var(--info-fg);}
+.tag-plain{border:1px solid var(--border);background:var(--surface);color:var(--text-3);font-weight:550;}
+.tag-11{height:18px;padding:0 6px;font-size:10.5px;}
+.dot{width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.45;display:inline-block;margin:0 5px;vertical-align:1px;}
+.avatar{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;flex:0 0 auto;}
+.avatar.lg{width:26px;height:26px;font-size:11px;}
+.avatar.stack{margin-left:-5px;border:2px solid var(--surface);}
+.avatars{display:inline-flex;align-items:center;}
+.avatars .avatar:first-child{margin-left:0;}
+
+/* ===== 外壳 ===== */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;height:var(--topbar-h);padding:0 16px 0 18px;background:var(--surface);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;width:calc(var(--sidebar-w) - 34px);flex:0 0 auto;font-size:14.5px;font-weight:700;letter-spacing:.02em;}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--primary);color:#fff;box-shadow:var(--shadow-xs);}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-sunken);font-size:12px;color:var(--text-2);white-space:nowrap;}
+.ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--success);}
+.search-fake{display:flex;align-items:center;gap:7px;height:28px;width:236px;padding:0 9px;border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:12px;background:var(--surface-sunken);white-space:nowrap;}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;min-width:0;}
+.role-switch{display:flex;align-items:center;gap:7px;height:30px;padding:0 4px 0 9px;border:1px dashed var(--border-strong);border-radius:var(--r-pill);background:var(--surface);}
+.role-switch .rs-k{font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.03em;white-space:nowrap;}
+.seg{display:inline-flex;gap:1px;height:26px;padding:2px;border-radius:7px;background:var(--surface-sunken);}
+.seg button{height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--text-3);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;}
+.seg button:hover{color:var(--text);}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}
+.topbar .avatar{width:26px;height:26px;font-size:11px;}
+.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);min-height:calc(100vh - var(--topbar-h));}
+.sidenav{position:sticky;top:var(--topbar-h);align-self:start;height:calc(100vh - var(--topbar-h));overflow:auto;padding:12px 10px 10px;border-right:1px solid var(--border);background:var(--surface);}
+.nav-sec{display:block;margin:10px 9px 4px;font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.05em;}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12.5px;font-weight:500;text-align:left;cursor:pointer;}
+.nav-item svg{width:16px;height:16px;flex:0 0 auto;opacity:.9;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+.nav-sub{display:flex;flex-direction:column;gap:1px;padding:2px 0 2px 34px;}
+.nav-sub-item{height:26px;padding:0 8px;border:0;border-radius:6px;background:none;color:var(--text-3);font-size:12px;text-align:left;cursor:pointer;}
+.nav-sub-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-sub-item.on{color:var(--primary-fg);font-weight:600;}
+.nav-sep{height:1px;margin:8px 9px;background:var(--border);}
+.side-foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--border);}
+.side-user{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left;}
+.side-user:hover{background:var(--surface-hover);}
+.side-user .su-name{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.2;}
+.side-user .su-role{font-size:10.5px;color:var(--text-3);line-height:1.35;}
+.main{min-width:0;padding:14px 20px 40px;}
+
+/* ===== 页头 / 工具条 ===== */
+.proto-banner{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:8px 10px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);background:var(--surface);font-size:12px;color:var(--text-3);flex-wrap:wrap;}
+.proto-banner .pb-tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--plum-soft);color:var(--plum-fg);font-size:10.5px;font-weight:700;letter-spacing:.03em;}
+.proto-banner b{color:var(--text-2);font-weight:650;}
+.proto-banner .pb-flow{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text-3);}
+.proto-banner .pb-flow span{display:inline-flex;align-items:center;gap:4px;}
+.proto-banner .pb-flow i{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--surface-sunken);color:var(--text-2);font-size:9.5px;font-style:normal;font-weight:700;}
+.proto-banner .pb-acts{display:flex;align-items:center;gap:6px;margin-left:auto;}
+.page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px;}
+.page-head h1{display:flex;align-items:center;gap:8px;margin:0;font-size:19px;line-height:1.25;font-weight:700;letter-spacing:-.01em;}
+.page-sub{margin:3px 0 0;font-size:11.5px;color:var(--text-3);line-height:1.6;}
+.page-head .actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;}
+.toolbar{display:flex;align-items:center;gap:8px;height:48px;margin-bottom:10px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);}
+.toolbar .tf-search{display:flex;align-items:center;gap:6px;height:30px;width:250px;padding:0 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-3);}
+.toolbar .tf-search input{flex:1 1 auto;min-width:0;height:26px;border:0;background:transparent;padding:0;outline:none;font-size:12px;color:var(--text);}
+.toolbar .tf-search:focus-within{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+.toolbar .spacer{flex:1 1 auto;}
+.crumb{display:flex;align-items:center;gap:6px;margin-bottom:9px;font-size:12px;color:var(--text-3);}
+.crumb button{border:0;background:none;padding:0;color:var(--text-3);cursor:pointer;font-size:12px;}
+.crumb button:hover{color:var(--primary-fg);text-decoration:underline;}
+.crumb b{color:var(--text-2);font-weight:600;}
+
+/* ===== 项目集 ===== */
+.set-block{position:relative;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);overflow:hidden;}
+.set-block::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--set-color,var(--primary));}
+.set-head{display:flex;align-items:center;gap:8px;height:46px;padding:0 12px 0 14px;border-bottom:1px solid var(--border);background:var(--tbl-head);}
+.set-head .set-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--surface);border:1px solid var(--border);color:var(--primary-fg);}
+.set-head b{font-size:13px;font-weight:650;color:var(--text);}
+.set-meta{font-size:11.5px;color:var(--text-3);white-space:nowrap;}
+.set-progress{display:flex;align-items:center;gap:7px;margin-left:4px;}
+.set-progress .bar{width:96px;height:5px;border-radius:99px;background:var(--surface-active);overflow:hidden;}
+.set-progress .bar i{display:block;height:100%;border-radius:99px;background:var(--primary);}
+.set-progress .pv{font-size:11px;font-weight:650;color:var(--text-2);font-variant-numeric:tabular-nums;}
+.set-common-link{display:inline-flex;align-items:center;gap:5px;height:24px;margin-left:6px;padding:0 8px;border:1px solid var(--primary-border);border-radius:6px;background:var(--primary-soft);color:var(--primary-fg);font-size:11.5px;font-weight:650;cursor:pointer;}
+.set-common-link:hover{filter:brightness(.98);}
+.set-common-link .n{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--surface);font-size:10px;font-variant-numeric:tabular-nums;}
+.set-acts{display:flex;align-items:center;gap:2px;margin-left:auto;}
+.common-strip{display:flex;align-items:center;gap:12px;width:100%;margin:12px 14px 4px;width:calc(100% - 28px);padding:11px 12px;border:1px solid var(--primary-border);border-radius:var(--r-md);background:linear-gradient(90deg,var(--primary-soft),var(--surface) 62%);cursor:pointer;text-align:left;}
+.common-strip:hover{border-color:var(--primary);box-shadow:var(--shadow-sm);}
+.cs-ico{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--surface);border:1px solid var(--primary-border);color:var(--primary-fg);flex:0 0 auto;}
+.cs-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.cs-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;color:var(--text);}
+.cs-desc{font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.cs-stats{display:flex;align-items:center;gap:3px;margin-left:auto;font-size:11.5px;color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums;}
+.cs-stats b{color:var(--text);font-weight:700;}
+.cs-owners{font-size:11.5px;color:var(--text-3);white-space:nowrap;}
+.cs-go{display:inline-flex;align-items:center;gap:4px;color:var(--primary-fg);font-size:12px;font-weight:650;white-space:nowrap;}
+.project-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:12px 14px 14px;}
+.project-card{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px 13px 10px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s;}
+.project-card:hover{border-color:var(--primary-border);box-shadow:var(--shadow-sm);}
+.project-card.is-focus{border-color:var(--primary-border);background:linear-gradient(180deg,var(--surface),var(--primary-soft) 180%);}
+.pc-top{display:flex;align-items:center;gap:7px;min-width:0;}
+.pc-name{border:0;background:none;padding:0;font-size:13px;font-weight:650;color:var(--text);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pc-name:hover{color:var(--primary-fg);}
+.pc-meta{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pc-meta .dot{margin:0 1px;}
+.pc-prog{height:5px;border-radius:99px;background:var(--surface-active);overflow:hidden;}
+.pc-prog i{display:block;height:100%;border-radius:99px;background:var(--primary);}
+.pc-foot{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-3);}
+.pc-foot .pct{font-weight:650;color:var(--text-2);font-variant-numeric:tabular-nums;}
+.pc-foot .link-btn{margin-left:auto;font-size:11px;}
+.pc-readonly{position:absolute;right:10px;top:10px;}
+
+/* ===== 公共区 ===== */
+.scope-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;}
+.scope-card{display:flex;flex-direction:column;gap:3px;padding:11px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.scope-card .sc-k{font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.03em;}
+.scope-card b{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--text);}
+.scope-card .sc-d{font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tabs{display:flex;align-items:center;gap:18px;height:40px;padding:0 14px;border:1px solid var(--border);border-bottom:0;border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--surface);}
+.tab{position:relative;height:40px;padding:0;border:0;background:none;color:var(--text-3);font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+.tab:hover{color:var(--text);}
+.tab.on{color:var(--text);}
+.tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--primary);border-radius:2px;}
+.tab .cnt{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--surface-sunken);color:var(--text-3);font-size:10px;font-weight:650;}
+.panel{border:1px solid var(--border);border-radius:0 0 var(--r-lg) var(--r-lg);background:var(--surface);overflow:hidden;}
+.tbl-head{display:grid;align-items:center;height:34px;padding:0 14px;background:var(--tbl-head);border-bottom:1px solid var(--head-border);font-size:11px;font-weight:550;color:var(--text-3);}
+.tbl-head span{white-space:nowrap;}
+.tbl-row{display:grid;align-items:center;width:100%;min-height:58px;padding:8px 14px;border:0;border-bottom:1px solid var(--border);background:var(--surface);text-align:left;cursor:pointer;color:var(--text-2);font-size:12px;}
+.tbl-row:last-child{border-bottom:0;}
+.tbl-row:hover{background:var(--surface-hover);}
+.tbl-row .tr-title{display:flex;align-items:flex-start;gap:9px;min-width:0;}
+.tbl-row .tr-title .doc-ico{margin-top:1px;}
+.tr-title .tt-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.tr-title .tt-main b{font-size:12.5px;font-weight:600;color:var(--text);line-height:18px;}
+.tr-title .tt-main em{font-style:normal;font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tr-go{justify-self:end;color:var(--primary-fg);font-size:11.5px;font-weight:600;}
+.doc-ico{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--surface-sunken);color:var(--text-3);flex:0 0 auto;}
+.doc-ico.pub{background:var(--primary-soft);color:var(--primary-fg);}
+.doc-ico.lg{width:36px;height:36px;border-radius:9px;}
+.refs-note{display:flex;align-items:flex-start;gap:7px;margin:12px 14px 0;padding:9px 10px;border:1px solid var(--info-border);border-radius:var(--r-sm);background:var(--info-soft);color:var(--info-fg);font-size:11.5px;line-height:1.6;}
+.ref-group{border-bottom:1px solid var(--border);}
+.ref-group:last-child{border-bottom:0;}
+.ref-group-head{display:flex;align-items:center;gap:7px;height:34px;padding:0 14px;background:var(--tbl-head);font-size:11px;font-weight:600;color:var(--text-3);}
+.ref-group-head .pdot{width:7px;height:7px;border-radius:50%;background:var(--set-color,var(--primary));}
+.ref-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.2fr) 100px 90px;gap:10px;align-items:center;min-height:44px;padding:7px 14px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2);}
+.ref-row:hover{background:var(--surface-hover);}
+.ref-task{border:0;background:none;padding:0;text-align:left;color:var(--text);font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ref-task:hover{color:var(--primary-fg);}
+.ref-doc{border:0;background:none;padding:0;text-align:left;color:var(--primary-fg);font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ref-doc:hover{text-decoration:underline;}
+.ref-by{font-size:11.5px;color:var(--text-3);white-space:nowrap;}
+
+/* ===== 文档详情 ===== */
+.doc-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px;}
+.doc-title-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0;}
+.doc-title-row h1{margin:0;font-size:20px;line-height:1.3;font-weight:700;letter-spacing:-.01em;}
+.doc-head .meta{margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);}
+.doc-head .actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;}
+.readonly-note{display:flex;align-items:flex-start;gap:7px;margin-bottom:12px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);font-size:11.5px;color:var(--text-2);line-height:1.6;}
+.readonly-note b{color:var(--text);font-weight:650;}
+.doc-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;align-items:start;}
+.doc-main{padding:26px 34px 34px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);min-width:0;}
+.doc-main .lead{margin:0 0 16px;font-size:14px;line-height:1.75;color:var(--text-2);}
+.doc-main h2{margin:24px 0 8px;font-size:15px;font-weight:650;letter-spacing:-.005em;}
+.doc-main p{margin:0 0 10px;font-size:13px;line-height:1.8;color:var(--text-2);}
+.doc-main ul{margin:0 0 12px;padding-left:20px;color:var(--text-2);font-size:13px;line-height:1.85;}
+.doc-main li::marker{color:var(--text-4);}
+.doc-main code{padding:1px 5px;border:1px solid var(--border);border-radius:5px;background:var(--surface-sunken);font:12px var(--font-mono);color:var(--text);}
+.code{margin:8px 0 14px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);font:12px/1.75 var(--font-mono);color:var(--text-2);white-space:pre-wrap;overflow:auto;}
+.callout{display:flex;align-items:flex-start;gap:8px;margin:12px 0 4px;padding:10px 12px;border:1px solid var(--primary-border);border-radius:var(--r-sm);background:var(--primary-soft);color:var(--text-2);font-size:12.5px;line-height:1.65;}
+.callout b{color:var(--primary-fg);font-weight:650;}
+.mini-tbl{width:100%;border-collapse:collapse;margin:6px 0 14px;font-size:12px;}
+.mini-tbl th{padding:7px 9px;border-bottom:1px solid var(--head-border);background:var(--tbl-head);color:var(--text-3);font-size:10.5px;font-weight:600;text-align:left;}
+.mini-tbl td{padding:7px 9px;border-bottom:1px solid var(--border);color:var(--text-2);}
+.doc-rail{display:flex;flex-direction:column;gap:10px;position:sticky;top:60px;}
+.rail-card{padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.rail-card h3{margin:0 0 10px;font-size:12.5px;font-weight:650;color:var(--text);}
+.rail-kv{display:flex;align-items:flex-start;gap:10px;padding:5px 0;font-size:12px;color:var(--text-2);}
+.rail-kv .k{width:54px;flex:0 0 auto;color:var(--text-3);}
+.rail-kv .v{min-width:0;}
+.rail-list{display:flex;flex-direction:column;gap:1px;margin:0 -6px;}
+.rail-ref{display:flex;align-items:flex-start;gap:8px;padding:7px 6px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer;}
+.rail-ref:hover{background:var(--surface-hover);}
+.rail-ref .rr-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.rail-ref b{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rail-ref span{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rail-ref .tag{flex:0 0 auto;margin-top:1px;}
+.timeline{display:flex;flex-direction:column;gap:10px;margin-top:2px;}
+.tl-item{display:flex;gap:9px;font-size:11.5px;color:var(--text-3);}
+.tl-dot{width:7px;height:7px;border-radius:50%;background:var(--primary);margin-top:5px;flex:0 0 auto;}
+.tl-item b{display:block;color:var(--text-2);font-weight:600;margin-bottom:1px;}
+
+/* ===== 抽屉 ===== */
+.drawer-layer{position:fixed;inset:0;z-index:80;display:flex;justify-content:flex-end;}
+.drawer-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .18s var(--ease-out);}
+.drawer{position:relative;display:flex;flex-direction:column;width:1080px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .22s var(--ease-out);}
+@keyframes slide{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.dr-head{flex:0 0 auto;display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 22px;border-bottom:1px solid var(--border);}
+.dr-head .head-ico{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--info-soft);color:var(--info-fg);flex:0 0 auto;}
+.dr-title{min-width:0;flex:1 1 auto;}
+.dr-title-line{display:flex;align-items:center;gap:8px;min-width:0;}
+.dr-title h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0;}
+.dr-sub{margin-top:1px;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dr-sub .dot{margin:0 5px;}
+.status-pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--info-border);border-radius:var(--r-pill);background:var(--info-soft);color:var(--info-fg);font-size:11px;font-weight:600;}
+.status-pill i{width:5px;height:5px;border-radius:50%;background:currentColor;}
+.dr-tools{display:flex;align-items:center;gap:4px;flex:0 0 auto;}
+.dr-tabs{flex:0 0 auto;display:flex;align-items:center;gap:20px;height:40px;padding:0 24px;border-bottom:1px solid var(--border);}
+.dr-tab{position:relative;height:40px;border:0;background:none;color:var(--text-3);font-size:12.5px;font-weight:600;cursor:pointer;}
+.dr-tab:hover{color:var(--text);}
+.dr-tab.on{color:var(--text);}
+.dr-tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--primary);border-radius:2px;}
+.dr-body{flex:1 1 auto;min-height:0;overflow:auto;padding:20px 24px 32px;}
+.dr-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;}
+.dr-left{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.fact-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+.fact{display:flex;flex-direction:column;gap:3px;padding:11px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.fact .k{font-size:10.5px;font-weight:600;color:var(--text-3);}
+.fact .v{font-size:14px;font-weight:650;color:var(--text);}
+.fact .s{font-size:10.5px;color:var(--text-3);}
+.dr-card{padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.dr-card h3{margin:0 0 10px;font-size:12.5px;font-weight:650;color:var(--text);}
+.prog-line{display:flex;align-items:center;gap:9px;}
+.prog-line .bar{flex:1 1 auto;height:7px;border-radius:99px;background:var(--surface-active);overflow:hidden;}
+.prog-line .bar i{display:block;height:100%;border-radius:99px;background:var(--primary);}
+.prog-line b{font-size:13px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
+.dr-desc{margin:0;font-size:12.5px;line-height:1.8;color:var(--text-2);}
+.dr-side{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.side-card{padding:13px 14px;}
+.side-card h3{margin:0 0 6px;font-size:12.5px;font-weight:650;color:var(--text);}
+.meta-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px;border-bottom:1px dashed var(--border);font-size:12px;color:var(--text-2);}
+.meta-row:last-of-type{border-bottom:0;}
+.meta-row .mk{color:var(--text-3);}
+.meta-row .mv{font-weight:600;color:var(--text);text-align:right;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.doc-field{position:relative;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);}
+.doc-field-head{display:flex;align-items:center;gap:5px;margin-bottom:6px;}
+.doc-field-head .k{font-size:11.5px;font-weight:600;color:var(--text-2);}
+.mini-edit{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border:1px dashed var(--border-strong);border-radius:5px;background:var(--surface);color:var(--text-3);cursor:pointer;}
+.mini-edit:hover{color:var(--primary-fg);border-color:var(--primary-border);background:var(--primary-soft);}
+.mini-edit:disabled{opacity:.45;cursor:not-allowed;}
+.doc-chip{display:flex;align-items:center;gap:8px;min-height:42px;padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.doc-chip.is-pub{border-color:var(--primary-border);background:var(--primary-soft);}
+.doc-chip .dc-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--surface);border:1px solid var(--border);color:var(--text-3);flex:0 0 auto;}
+.doc-chip.is-pub .dc-ico{color:var(--primary-fg);border-color:var(--primary-border);}
+.doc-chip .dc-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.doc-chip .dc-main b{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.doc-chip .dc-main span{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.doc-chip .tag{flex:0 0 auto;}
+.doc-empty{display:flex;align-items:center;height:36px;padding:0 9px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);color:var(--text-3);font-size:12px;background:var(--surface);}
+.doc-hint{margin-top:6px;font-size:10.5px;line-height:1.5;color:var(--text-3);}
+.doc-hint.warn{color:var(--warning-fg);}
+
+/* ===== 文档选择器 ===== */
+.picker{position:absolute;right:-14px;top:calc(100% + 6px);z-index:30;width:448px;max-width:calc(100vw - 32px);border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-lg);overflow:hidden;animation:pop .14s var(--ease-out);}
+@keyframes pop{from{transform:translateY(-3px);opacity:.7}to{transform:none;opacity:1}}
+.pk-head{padding:9px;border-bottom:1px solid var(--border);background:var(--surface);}
+.pk-search{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:1px solid var(--border);border-radius:7px;color:var(--text-3);}
+.pk-search:focus-within{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+.pk-search input{flex:1 1 auto;min-width:0;height:26px;border:0;background:transparent;outline:none;font-size:12px;color:var(--text);}
+.pk-tools{display:flex;align-items:center;gap:7px;margin-top:7px;}
+.pk-tools select{height:26px;max-width:180px;padding:0 24px 0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-size:11.5px;color:var(--text-2);outline:none;}
+.pk-count{margin-left:auto;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.pk-body{max-height:238px;overflow:auto;padding:4px 0 6px;}
+.pk-group{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;height:26px;padding:0 12px;background:var(--surface-sunken);font-size:10.5px;font-weight:650;color:var(--text-3);letter-spacing:.02em;}
+.pk-group .g-count{margin-left:auto;font-weight:550;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.pk-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 12px;border:0;background:var(--surface);text-align:left;cursor:pointer;color:var(--text-2);}
+.pk-row:hover{background:var(--surface-hover);}
+.pk-row:disabled{opacity:.6;cursor:not-allowed;}
+.pk-row:disabled:hover{background:var(--surface);}
+.pk-row .pk-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--surface-sunken);color:var(--text-3);flex:0 0 auto;}
+.pk-row.is-pub .pk-ico{background:var(--primary-soft);color:var(--primary-fg);}
+.pk-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.pk-title{display:flex;align-items:center;gap:5px;min-width:0;font-size:12px;font-weight:600;color:var(--text);}
+.pk-title span.t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pk-meta{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pk-side{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:0 0 auto;}
+.pk-side .src{font-size:10px;color:var(--text-3);}
+.pk-act{font-size:11px;font-weight:650;color:var(--primary-fg);}
+.pk-row.selected{background:var(--primary-soft);}
+.pk-row.selected .pk-act{color:var(--primary-fg);}
+.pk-locked{display:flex;align-items:center;gap:8px;padding:8px 12px;color:var(--text-3);font-size:11.5px;background:var(--surface);}
+.pk-locked .pk-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--surface-sunken);color:var(--text-4);}
+.pk-locked .pk-lk-main{display:flex;flex-direction:column;gap:1px;}
+.pk-locked b{font-weight:600;color:var(--text-3);}
+.pk-locked span{font-size:10.5px;color:var(--text-4);}
+.pk-empty{padding:22px 12px;text-align:center;font-size:11.5px;color:var(--text-3);}
+.pk-foot{display:flex;align-items:flex-start;gap:6px;padding:8px 10px;border-top:1px solid var(--border);background:var(--surface-sunken);font-size:10.5px;line-height:1.6;color:var(--text-3);}
+.pk-foot .spacer{flex:1 1 auto;}
+
+/* ===== 弹层 / 抽屉式设置 ===== */
+.modal-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;}
+.modal-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .16s var(--ease-out);}
+.modal{position:relative;width:540px;max-width:100%;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xl);overflow:hidden;animation:pop .16s var(--ease-out);}
+.modal-head{display:flex;align-items:center;gap:10px;padding:16px 18px 0;}
+.modal-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em;flex:1 1 auto;}
+.modal-sub{margin:6px 18px 12px;font-size:12px;line-height:1.65;color:var(--text-3);}
+.modal-body{padding:0 18px 4px;}
+.radio-card{display:flex;align-items:flex-start;gap:10px;margin-bottom:8px;padding:11px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer;}
+.radio-card:hover{border-color:var(--border-strong);}
+.radio-card.on{border-color:var(--primary-border);background:var(--primary-soft);box-shadow:0 0 0 1px var(--primary-border) inset;}
+.radio-card input{position:absolute;opacity:0;pointer-events:none;}
+.rc-radio{width:15px;height:15px;margin-top:2px;border:1.5px solid var(--border-strong);border-radius:50%;background:var(--surface);flex:0 0 auto;position:relative;}
+.radio-card.on .rc-radio{border-color:var(--primary);}
+.radio-card.on .rc-radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--primary);}
+.rc-main{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.rc-main b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--text);}
+.rc-main span{font-size:11.5px;line-height:1.6;color:var(--text-3);}
+.modal-foot{display:flex;align-items:center;gap:8px;padding:12px 18px 16px;border-top:1px solid var(--border);background:var(--surface);}
+.modal-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
+.sheet-layer{position:fixed;inset:0;z-index:100;display:flex;justify-content:flex-end;}
+.sheet{position:relative;display:flex;flex-direction:column;width:470px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .2s var(--ease-out);}
+.sheet-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 20px;border-bottom:1px solid var(--border);}
+.sheet-head h2{margin:0;font-size:15px;font-weight:650;flex:1 1 auto;}
+.sheet-body{flex:1 1 auto;overflow:auto;padding:16px 20px 24px;}
+.sheet-sec{padding:14px 0;border-bottom:1px solid var(--border);}
+.sheet-sec:first-child{padding-top:2px;}
+.sheet-sec:last-child{border-bottom:0;}
+.sheet-sec h3{display:flex;align-items:center;gap:6px;margin:0 0 8px;font-size:12.5px;font-weight:650;color:var(--text);}
+.sheet-sec h3 .cnt{font-weight:550;color:var(--text-3);}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:12px;}
+.field label{font-size:11.5px;font-weight:600;color:var(--text-2);}
+.input,.select{height:34px;padding:0 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);outline:none;font-size:12px;color:var(--text);}
+.input:focus,.select:focus{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+.radio-line{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer;}
+.radio-line.on{border-color:var(--primary-border);background:var(--primary-soft);}
+.radio-line input{margin-top:2px;}
+.radio-line .rl-main{display:flex;flex-direction:column;gap:2px;}
+.radio-line b{font-size:12px;font-weight:600;color:var(--text);}
+.radio-line span{font-size:11px;color:var(--text-3);line-height:1.5;}
+.person-row{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:12px;color:var(--text-2);}
+.person-row:last-of-type{border-bottom:0;}
+.person-row .who{display:flex;flex-direction:column;gap:1px;}
+.person-row .who b{font-size:12px;font-weight:600;color:var(--text);}
+.person-row .who span{font-size:10.5px;color:var(--text-3);}
+.person-row .tag{margin-left:auto;}
+.sheet-foot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--border);}
+.sheet-foot .spacer{flex:1 1 auto;}
+
+/* ===== 说明面板 ===== */
+.spec-layer{position:fixed;inset:0;z-index:110;display:flex;justify-content:flex-end;}
+.spec-scrim{position:absolute;inset:0;background:rgba(16,24,40,.18);}
+.spec-panel{position:relative;display:flex;flex-direction:column;width:450px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .2s var(--ease-out);}
+.spec-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 20px;border-bottom:1px solid var(--border);}
+.spec-head h2{margin:0;font-size:15px;font-weight:650;flex:1 1 auto;}
+.spec-body{flex:1 1 auto;overflow:auto;padding:16px 20px 32px;}
+.spec-body h3{margin:16px 0 7px;font-size:12.5px;font-weight:650;color:var(--text);}
+.spec-body h3:first-child{margin-top:0;}
+.spec-body p{margin:0 0 8px;font-size:12px;line-height:1.75;color:var(--text-2);}
+.spec-body ul{margin:0 0 10px;padding-left:18px;font-size:12px;line-height:1.8;color:var(--text-2);}
+.spec-body li::marker{color:var(--text-4);}
+.spec-body b{color:var(--text);font-weight:650;}
+.spec-body code{padding:1px 4px;border:1px solid var(--border);border-radius:4px;background:var(--surface-sunken);font:11px var(--font-mono);}
+.spec-flow{display:flex;flex-direction:column;gap:0;margin:6px 0 12px;}
+.spec-step{display:flex;gap:9px;position:relative;padding-bottom:12px;}
+.spec-step:last-child{padding-bottom:0;}
+.spec-step .n{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;flex:0 0 auto;z-index:1;}
+.spec-step:not(:last-child)::before{content:"";position:absolute;left:9.5px;top:20px;bottom:0;width:1px;background:var(--border);}
+.spec-step .t{font-size:12px;line-height:1.65;color:var(--text-2);}
+.spec-step .t b{display:block;color:var(--text);}
+.spec-note{padding:9px 10px;border-radius:7px;background:var(--warning-soft);color:var(--warning-fg);font-size:11.5px;line-height:1.65;}
+.spec-note.info{background:var(--info-soft);color:var(--info-fg);}
+
+/* ===== toast ===== */
+.toast{position:fixed;left:50%;bottom:30px;z-index:200;transform:translate(-50%,8px);display:flex;align-items:center;gap:7px;max-width:min(640px,calc(100vw - 40px));padding:9px 12px;border:1px solid var(--border);border-radius:9px;background:var(--text);color:var(--text-inverse);font-size:12px;line-height:1.5;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;}
+.toast.on{opacity:1;transform:translate(-50%,0);}
+.toast .ti{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.14);flex:0 0 auto;}
+
+/* ===== 小屏适配 ===== */
+@media (max-width:1180px){
+  .project-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .doc-layout{grid-template-columns:minmax(0,1fr);}
+  .doc-rail{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));}
+  .dr-grid{grid-template-columns:minmax(0,1fr);}
+  .dr-side{max-width:520px;}
+  .search-fake{display:none;}
+}
+@media (max-width:760px){
+  .shell{grid-template-columns:1fr;}
+  .sidenav{display:none;}
+  .topbar{padding:0 10px;gap:8px;}
+  .topbar .brand{width:auto;}
+  .ws-pill,.role-switch{display:none;}
+  .role-switch .rs-k{display:none;}
+  .project-grid,.scope-grid{grid-template-columns:1fr;}
+  .set-meta,.cs-owners{display:none;}
+  .dr-body{padding:14px;}
+  .doc-main{padding:18px;}
+  .fact-grid{grid-template-columns:1fr;}
+  .dr-side{max-width:none;}
+  .dr-head{padding:0 10px 0 12px;gap:7px;}
+  .dr-head .head-ico{display:none;}
+  .dr-title-line .status-pill{display:none;}
+  .dr-tools{gap:2px;}
+  .dr-tools .btn.sm.soft{display:none;}
+  .dr-tabs{gap:14px;padding:0 14px;}
+  .picker{right:0;width:calc(100vw - 28px);max-width:calc(100vw - 28px);}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 3h9.2M5.4 17h9.2M6.4 3c0 3.4 2 4.6 3.6 6.1 1.6 1.5 3.6 2.7 3.6 6.1M13.6 3c0 3.4-2 4.6-3.6 6.1-1.6 1.5-3.6 2.7-3.6 6.1"/></svg>
+    </span>
+    沙漏
+  </div>
+  <span class="ws-pill"><i></i>运营研发中心</span>
+  <span class="search-fake">
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.8" cy="8.8" r="4.8"/><path d="M12.4 12.4 16 16"/></svg>
+    搜索工作项、文档…
+  </span>
+  <div class="topbar-right">
+    <div class="role-switch" title="切换演示视角，查看不同权限下的界面">
+      <span class="rs-k">原型视角</span>
+      <div class="seg" id="roleSeg">
+        <button type="button" data-role="lead" aria-pressed="true">集负责人</button>
+        <button type="button" data-role="member" aria-pressed="false">项目成员</button>
+        <button type="button" data-role="viewer" aria-pressed="false">只读成员</button>
+      </div>
+    </div>
+    <button class="icon-btn" type="button" data-action="spec" title="原型说明" aria-label="原型说明">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v13.5H5.5A1.5 1.5 0 0 0 4 18Z"/><path d="M4 16.5A1.5 1.5 0 0 1 5.5 15H16"/></svg>
+    </button>
+    <button class="icon-btn" type="button" data-action="theme" title="切换明暗" aria-label="切换明暗">
+      <svg id="themeIcon" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4"/></svg>
+    </button>
+    <span class="avatar" id="topAvatar">王</span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" aria-label="主导航">
+    <span class="nav-sec">我的</span>
+    <button class="nav-item" type="button" data-nav="mine"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 12.4 8l5.6.5-4.2 3.7 1.2 5.5L10 14.9l-5 2.8 1.2-5.5L2 8.5 7.6 8Z"/></svg>我的工作</button>
+    <button class="nav-item" type="button" data-nav="review"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M6.8 10.3 9 12.5l4.4-4.7"/></svg>周回顾</button>
+    <span class="nav-sec">规划</span>
+    <button class="nav-item" type="button" data-nav="demands"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 4.2h13.2v8.4l-3.2 3.2H3.4Z"/><path d="M13.4 15.8v-3.2h3.2"/><path d="M6.6 8h6.8M6.6 11.2h4.4"/></svg>需求池</button>
+    <button class="nav-item on" type="button" data-nav="projects" id="navProjects"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 6.2a1.8 1.8 0 0 1 1.8-1.8h3.2l1.8 2h6.8a1.8 1.8 0 0 1 1.8 1.8v7.4a1.8 1.8 0 0 1-1.8 1.8H4.6a1.8 1.8 0 0 1-1.8-1.8Z"/></svg>项目</button>
+    <div class="nav-sub">
+      <button class="nav-sub-item" type="button" data-nav="portfolio">组合概览</button>
+      <button class="nav-sub-item on" type="button" data-nav="projects">项目列表</button>
+    </div>
+    <button class="nav-item" type="button" data-nav="phase"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="4.4" cy="10" r="1.9"/><circle cx="10" cy="10" r="1.9"/><circle cx="15.6" cy="10" r="1.9"/><path d="M6.3 10h1.8M11.9 10h1.8"/></svg>版本</button>
+    <span class="nav-sec">交付</span>
+    <button class="nav-item" type="button" data-nav="workitems"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.6" width="3.8" height="12.8" rx="1.4"/><rect x="8.2" y="3.6" width="3.8" height="8.6" rx="1.4"/><rect x="13.4" y="3.6" width="3.6" height="11" rx="1.4"/></svg>工作项</button>
+    <button class="nav-item" type="button" data-nav="requirements"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3.5h8l4 4v9H4Z"/><path d="M12 3.5v4h4M7 11h6M7 14h4"/></svg>文档</button>
+    <button class="nav-item" type="button" data-nav="testcases"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="13.6" height="13.6" rx="2.4"/><path d="M6.6 6.2h6.8v2H6.6zM6.6 10.4h3.2M6.6 13.6h3.2"/><path d="M12.6 10.4l1.6 1.6 2-2.4"/></svg>测试</button>
+    <span class="nav-sec">分析</span>
+    <button class="nav-item" type="button" data-nav="insight"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 15.6 7.4 9l3.4 3 5.6-8.4"/><path d="M2.6 17.4h14.8"/><circle cx="9.6" cy="12.6" r="1.1"/><circle cx="17" cy="4.2" r="1.1"/></svg>洞察</button>
+    <button class="nav-item" type="button" data-nav="settings"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5.2 3.4v3.4M5.2 10.2v6.4M10 3.4v6M10 12.8v3.8M14.8 3.4v8.2M14.8 15v1.6"/><circle cx="5.2" cy="8.4" r="1.9"/><circle cx="10" cy="11" r="1.9"/><circle cx="14.8" cy="13.2" r="1.9"/></svg>设置</button>
+    <div class="side-foot">
+      <button class="side-user" type="button" data-action="toast" data-msg="原型：个人设置入口">
+        <span class="avatar" id="sideAvatar">王</span>
+        <span style="min-width:0">
+          <span class="su-name" id="sideName">王敏</span>
+          <span class="su-role" id="sideRole">集负责人 · 流程引擎</span>
+        </span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="main">
+    <div id="view-projects"></div>
+    <div id="view-common" hidden></div>
+    <div id="view-doc" hidden></div>
+  </main>
+</div>
+
+<div id="overlayRoot"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ============================================================
+   数据（演示用）
+   ============================================================ */
+const ICONS = {
+  folder: '<path d="M3.2 6A2 2 0 0 1 5.2 4h3.2l1.8 2.2h5.6a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H5.2a2 2 0 0 1-2-2Z"/>',
+  doc: '<path d="M5 3.5h6.5L15 7v9.5H5Z"/><path d="M11.5 3.5V7H15M7.5 10h5M7.5 12.6h3.5"/>',
+  book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v13.5H5.5A1.5 1.5 0 0 0 4 18Z"/><path d="M4 16.5A1.5 1.5 0 0 1 5.5 15H16"/>',
+  lock: '<rect x="4.5" y="8.5" width="11" height="8" rx="2"/><path d="M7 8.5V6.8a3 3 0 0 1 6 0v1.7"/>',
+  link: '<path d="M8.4 11.6a3.4 3.4 0 0 0 4.8 0l2.6-2.6a3.4 3.4 0 0 0-4.8-4.8L9.8 5.4"/><path d="M11.6 8.4a3.4 3.4 0 0 0-4.8 0L4.2 11a3.4 3.4 0 0 0 4.8 4.8l1.1-1.1"/>',
+  users: '<path d="M7.2 9.2a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M2.6 16.4c0-2.5 2.1-4.2 4.6-4.2s4.6 1.7 4.6 4.2"/><path d="M13.2 4.4a2.6 2.6 0 0 1 0 4.8M14.4 12.4c1.8.3 3 1.8 3 3.9"/>',
+  settings: '<circle cx="10" cy="10" r="2.4"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4"/>',
+  chevron: '<path d="M6 8l4 4 4-4"/>',
+  chevronR: '<path d="M8 6l4 4-4 4"/>',
+  search: '<circle cx="8.8" cy="8.8" r="4.8"/><path d="M12.4 12.4 16 16"/>',
+  plus: '<path d="M10 4.2v11.6M4.2 10h11.6"/>',
+  check: '<path d="M4.4 10.4l3.4 3.2 7.8-7.6"/>',
+  more: '<circle cx="4.6" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.4" cy="10" r="1.1" fill="currentColor" stroke="none"/>',
+  close: '<path d="M4 4l12 12M16 4 4 16"/>',
+  arrowL: '<path d="M12.4 4.6 7 10l5.4 5.4"/>',
+  arrowR: '<path d="M7.6 4.6 13 10l-5.4 5.4"/>',
+  info: '<circle cx="10" cy="10" r="7.4"/><path d="M10 9v4.2M10 6.6h.01"/>',
+  edit: '<path d="M12.8 3.6l3.6 3.6M4 16l1-4 9.4-9.4a1.6 1.6 0 0 1 2.3 0l1.7 1.7a1.6 1.6 0 0 1 0 2.3L9 16.2z"/>',
+  eye: '<path d="M2.2 10s2.8-5 7.8-5 7.8 5 7.8 5-2.8 5-7.8 5-7.8-5-7.8-5Z"/><circle cx="10" cy="10" r="2.2"/>',
+  clock: '<circle cx="10" cy="10" r="7.2"/><path d="M10 6.2V10l2.8 1.8"/>',
+  external: '<path d="M11.4 3.8H16V8.4M16 3.8 9.4 10.4"/><path d="M13.6 11.6v3.2H5.2V6.4h3.2"/>',
+  user: '<circle cx="10" cy="7.2" r="3"/><path d="M4.2 16.6c.6-2.8 2.9-4.4 5.8-4.4s5.2 1.6 5.8 4.4"/>',
+  spark: '<path d="M12 2l1.9 5.1L19 9l-5.1 1.9L12 16l-1.9-5.1L5 9l5.1-1.9z"/>',
+  branch: '<circle cx="5.2" cy="5" r="1.8"/><circle cx="5.2" cy="15" r="1.8"/><circle cx="14.8" cy="7.4" r="1.8"/><path d="M5.2 6.8v6.4M7 5h4.2a1.8 1.8 0 0 1 1.8 1.8v.6"/>'
+};
+function icon(name, size){ const s = size || 16; return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>'; }
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+
+const ROLES = {
+  lead:   { key:'lead',   name:'王敏', initial:'王', label:'集负责人', short:'集负责人', desc:'流程引擎 · 集负责人', canPublicWrite:true,  canManage:true,  canEditTask:true },
+  member: { key:'member', name:'陈晓', initial:'陈', label:'外接项目成员', short:'项目成员', desc:'外接 · 项目成员', canPublicWrite:false, canManage:false, canEditTask:true },
+  viewer: { key:'viewer', name:'周静', initial:'周', label:'只读成员', short:'只读成员', desc:'空间只读成员', canPublicWrite:false, canManage:false, canEditTask:false }
+};
+
+const SET = { id:'s1', name:'流程引擎', color:'#2563EB', projectCount:7 };
+const PROJECTS = [
+  { id:'p1', name:'外接', owner:'陈晓', start:'11-01', end:'12-20', done:12, total:20, docs:5, pct:60 },
+  { id:'p2', name:'主机托管', owner:'李强', start:'11-05', end:'12-15', done:8, total:14, docs:4, pct:57 },
+  { id:'p3', name:'程序化报备', owner:'周静', start:'11-10', end:'12-10', done:3, total:9, docs:3, pct:33 },
+  { id:'p4', name:'流程引擎基础功能', owner:'王敏', start:'10-20', end:'12-30', done:18, total:26, docs:8, pct:69 },
+  { id:'p5', name:'合规管理', owner:'赵磊', start:'11-15', end:'01-15', done:6, total:11, docs:3, pct:55 },
+  { id:'p6', name:'提高出金比例', owner:'孙悦', start:'11-20', end:'12-28', done:2, total:7, docs:2, pct:29 },
+  { id:'p7', name:'中金所套保额度申请', owner:'刘洋', start:'12-01', end:'01-20', done:0, total:4, docs:1, pct:0 }
+];
+const PROJECT_BY_ID = Object.fromEntries(PROJECTS.map(function(p){ return [p.id, p]; }));
+const COMMON = { id:'p0', name:'公共区', owners:['王敏','李强'], docs:3, refs:6 };
+
+let DOCS = [
+  { id:'d1', title:'接入规范 v2', type:'规范', scope:'set', projectId:null, visibility:'team', owners:['王敏','李强'], updated:'11-30', summary:'统一网关接入、鉴权方式与错误码约定', stale:false },
+  { id:'d2', title:'环境与部署说明', type:'说明', scope:'set', projectId:null, visibility:'team', owners:['李强'], updated:'11-28', summary:'测试 / 灰度 / 生产环境与发布窗口', stale:false },
+  { id:'d3', title:'发布检查清单', type:'清单', scope:'set', projectId:null, visibility:'team', owners:['王敏'], updated:'11-26', summary:'上线前必须确认的 12 项检查', stale:false },
+  { id:'d4', title:'外接网关对接说明', type:'说明', scope:'project', projectId:'p1', visibility:'team', owners:['陈晓'], updated:'11-29', summary:'外接项目的回调、签名与联调记录', stale:false },
+  { id:'d5', title:'主机托管接入清单', type:'清单', scope:'project', projectId:'p2', visibility:'team', owners:['李强'], updated:'11-25', summary:'托管环境开通与出口 IP 登记', stale:false },
+  { id:'d6', title:'报备材料模板', type:'模板', scope:'project', projectId:'p3', visibility:'team', owners:['周静'], updated:'11-22', summary:'程序化报备所需的材料与填写样例', stale:false },
+  { id:'d7', title:'主机托管值班表', type:'说明', scope:'project', projectId:'p2', visibility:'personal', owners:['李强'], updated:'11-21', summary:'内部值班安排', stale:false }
+];
+function getDoc(id){ return DOCS.find(function(d){ return d.id === id; }) || null; }
+function projectName(id){ if(!id) return '公共区'; const p = PROJECT_BY_ID[id]; return p ? p.name : '未知项目'; }
+function sourceLabel(doc){ return doc.scope === 'set' ? '公共区' : projectName(doc.projectId); }
+function docPublic(doc){ return doc.scope === 'set'; }
+
+const TASKS = {
+  'WI-102': { id:'WI-102', title:'网关鉴权改造', projectId:'p1', owner:'陈晓', pri:'P1', status:'进行中', start:'12-02', due:'12-06', progress:40, hours:'6h', docId:'d4', demand:'—', branch:'feature/auth-v2', version:'流程引擎 2.4', desc:'网关鉴权从签名串切换为 OAuth2，需要同步改造回调校验与错误码映射。' },
+  'WI-088': { id:'WI-088', title:'部署脚本调整', projectId:'p2', owner:'李强', pri:'P1', status:'进行中', start:'11-28', due:'12-05', progress:55, hours:'9h', docId:'d2', demand:'—', branch:'release/hosting', version:'流程引擎 2.4', desc:'调整灰度环境部署脚本，补齐回滚步骤。' },
+  'WI-091': { id:'WI-091', title:'灰度环境准备', projectId:'p2', owner:'李强', pri:'P2', status:'待开始', start:'12-03', due:'12-08', progress:10, hours:'1h', docId:'d2', demand:'—', branch:'release/hosting', version:'流程引擎 2.4', desc:'准备灰度环境与监控看板。' },
+  'WI-073': { id:'WI-073', title:'报备接口联调', projectId:'p3', owner:'周静', pri:'P2', status:'进行中', start:'11-27', due:'12-04', progress:70, hours:'12h', docId:'d1', demand:'—', branch:'feature/report-api', version:'流程引擎 2.4', desc:'按接入规范完成报备接口联调与错误码对齐。' }
+};
+const REFS = [
+  { taskId:'WI-102', docId:'d1', by:'陈晓', at:'11-30 14:20' },
+  { taskId:'WI-102', docId:'d3', by:'陈晓', at:'11-30 14:10' },
+  { taskId:'WI-088', docId:'d1', by:'李强', at:'11-29 10:05' },
+  { taskId:'WI-088', docId:'d2', by:'李强', at:'11-28 17:40' },
+  { taskId:'WI-091', docId:'d2', by:'李强', at:'11-28 17:42' },
+  { taskId:'WI-073', docId:'d1', by:'周静', at:'11-27 11:15' }
+];
+
+/* ============================================================
+   状态
+   ============================================================ */
+const state = {
+  role:'lead',
+  view:'projects',
+  docId:'d1',
+  commonTab:'docs',
+  refMode:'ref',
+  refDocId:null,
+  picker:{ open:false, q:'', filter:'' },
+  drawer:{ open:false, taskId:'WI-102' },
+  sheet:null,
+  spec:false,
+  theme:'light'
+};
+function role(){ return ROLES[state.role]; }
+function currentTask(){ return TASKS[state.drawer.taskId] || TASKS['WI-102']; }
+function isDocWritable(doc){
+  if(!doc) return false;
+  if(state.role === 'viewer') return false;
+  if(state.role === 'lead') return true;
+  if(doc.scope === 'set') return false;
+  return doc.projectId === 'p1';
+}
+function visibleDocs(){
+  return DOCS.filter(function(d){ return d.visibility !== 'personal'; });
+}
+function refsOf(docId){ return REFS.filter(function(r){ return r.docId === docId; }); }
+function uniqueRefTasks(){ const m = {}; REFS.forEach(function(r){ m[r.taskId] = 1; }); return Object.keys(m).length; }
+
+/* ============================================================
+   视图：项目列表
+   ============================================================ */
+function viewProjects(){
+  const r = role();
+  const accessText = r.key === 'lead' ? '可维护' : (r.key === 'member' ? '可引用' : '只读');
+  return '' +
+  '<div class="proto-banner">' +
+    '<span class="pb-tag">原型 A/B</span>' +
+    '<span><b>A</b> 集内引用文档 · <b>B</b> 项目集公共区</span>' +
+    '<span class="pb-flow">' +
+      '<span><i>1</i>项目列表</span><span>→</span>' +
+      '<span><i>2</i>公共区</span><span>→</span>' +
+      '<span><i>3</i>公共文档</span><span>→</span>' +
+      '<span><i>4</i>工作项引用</span>' +
+    '</span>' +
+    '<span class="pb-acts">' +
+      '<button class="btn sm" type="button" data-action="open-common">看公共区</button>' +
+      '<button class="btn sm" type="button" data-action="open-task" data-task="WI-102">看关联选择器</button>' +
+      '<button class="btn sm" type="button" data-action="spec">说明</button>' +
+    '</span>' +
+  '</div>' +
+  '<div class="page-head">' +
+    '<div>' +
+      '<h1>项目</h1>' +
+      '<p class="page-sub">7 个项目 · 1 个项目集 · 3 篇公共文档 · 6 处引用</p>' +
+    '</div>' +
+    '<div class="actions">' +
+      '<button class="btn" type="button" data-action="toast" data-msg="原型：打开项目集管理">管理项目集</button>' +
+      '<button class="btn primary" type="button" data-action="toast" data-msg="原型：打开新建项目">' + icon('plus', 14) + '新建项目</button>' +
+    '</div>' +
+  '</div>' +
+  '<div class="toolbar">' +
+    '<div class="seg"><button type="button" aria-pressed="true">按分组</button><button type="button" aria-pressed="false" data-action="toast" data-msg="原型：全部平铺视图">全部平铺</button></div>' +
+    '<div class="tf-search">' + icon('search', 14) + '<input type="search" placeholder="搜索项目…" aria-label="搜索项目" /></div>' +
+    '<span class="spacer"></span>' +
+    '<span class="hint-line">当前视角：' + esc(r.label) + ' · ' + accessText + '</span>' +
+  '</div>' +
+  '<div class="set-block" style="--set-color:' + SET.color + '">' +
+    '<div class="set-head">' +
+      '<button class="icon-btn sm" type="button" title="收起项目集" data-action="toast" data-msg="原型：收起项目集">' + icon('chevron', 14) + '</button>' +
+      '<span class="set-ico">' + icon('folder', 14) + '</span>' +
+      '<b>' + esc(SET.name) + '</b>' +
+      '<span class="tag tag-ghost">进行中</span>' +
+      '<span class="set-meta">7 个项目 · 128 工作项 · 64 完成</span>' +
+      '<span class="set-progress"><span class="bar"><i style="width:62%"></i></span><span class="pv">62%</span></span>' +
+      '<button class="set-common-link" type="button" data-action="open-common">' + icon('book', 13) + '公共区 <span class="n">3</span></button>' +
+      '<span class="set-acts">' +
+        '<button class="icon-btn sm" type="button" title="编辑项目集" data-action="toast" data-msg="原型：编辑项目集">' + icon('edit', 14) + '</button>' +
+        '<button class="icon-btn sm" type="button" title="更多" data-action="toast" data-msg="原型：项目集更多操作">' + icon('more', 14) + '</button>' +
+      '</span>' +
+    '</div>' +
+    commonStrip(accessText) +
+    '<div class="project-grid">' + PROJECTS.map(projectCard).join('') + '</div>' +
+  '</div>';
+}
+function commonStrip(accessText){
+  return '<button class="common-strip" type="button" data-action="open-common">' +
+    '<span class="cs-ico">' + icon('book', 17) + '</span>' +
+    '<span class="cs-main">' +
+      '<span class="cs-title">公共区 <span class="tag tag-primary">集内共享</span><span class="tag tag-ghost">' + esc(accessText) + '</span></span>' +
+      '<span class="cs-desc">集内 7 个项目共享的文档与规范，项目可直接引用；底层沿用「流程引擎-公共」</span>' +
+    '</span>' +
+    '<span class="cs-stats"><b>3</b> 篇文档 <span class="dot"></span> <b>6</b> 处引用</span>' +
+    '<span class="cs-owners">维护人 王敏、李强 · 自动</span>' +
+    '<span class="cs-go">进入' + icon('arrowR', 13) + '</span>' +
+  '</button>';
+}
+function projectCard(p){
+  const focus = p.id === 'p1';
+  return '<article class="project-card' + (focus ? ' is-focus' : '') + '" data-action="project" data-id="' + p.id + '">' +
+    '<div class="pc-top">' +
+      '<button class="pc-name" type="button" data-action="project" data-id="' + p.id + '">' + esc(p.name) + '</button>' +
+      '<span class="tag tag-info">进行中</span>' +
+    '</div>' +
+    '<div class="pc-meta"><span>负责人 ' + esc(p.owner) + '</span><span class="dot"></span><span>计划 ' + p.start + ' → ' + p.end + '</span></div>' +
+    '<div class="pc-prog"><i style="width:' + p.pct + '%"></i></div>' +
+    '<div class="pc-foot">' +
+      '<span>' + p.done + ' / ' + p.total + ' 工作项</span>' +
+      '<span class="pct">' + p.pct + '%</span>' +
+      (focus ? '<button class="link-btn" type="button" data-action="open-task" data-task="WI-102">打开 WI-102 →</button>' : '') +
+    '</div>' +
+  '</article>';
+}
+
+/* ============================================================
+   视图：公共区
+   ============================================================ */
+function viewCommon(){
+  const r = role();
+  const canManage = r.canManage;
+  const canNew = r.canPublicWrite;
+  const refTaskCount = uniqueRefTasks();
+  return '' +
+  '<div class="crumb"><button type="button" data-action="back-projects">项目</button><span>/</span><span>' + esc(SET.name) + '</span><span>/</span><b>公共区</b></div>' +
+  '<div class="page-head">' +
+    '<div>' +
+      '<h1>公共区 <span class="tag tag-primary">集内共享</span></h1>' +
+      '<p class="page-sub">' + esc(SET.name) + '项目集的共享文档与规范 · 集内 7 个项目可引用</p>' +
+    '</div>' +
+    '<div class="actions">' +
+      '<button class="btn" type="button" data-action="common-settings">' + icon('info', 14) + '公共区规则</button>' +
+      '<button class="btn primary" type="button" data-action="new-doc" ' + (canNew ? '' : 'disabled title="仅「流程引擎-公共」可写成员可新建"') + '>' + icon('plus', 14) + '新建公共文档</button>' +
+    '</div>' +
+  '</div>' +
+  '<div class="scope-grid">' +
+    '<div class="scope-card"><span class="sc-k">可见范围</span><b>' + icon('users', 14) + '集内 7 个项目</b><span class="sc-d">按各项目可见成员取并集；查看者只读</span></div>' +
+    '<div class="scope-card"><span class="sc-k">可编辑</span><b>' + icon('edit', 14) + '维护人 王敏、李强</b><span class="sc-d">自动取「流程引擎-公共」可写成员；空间主 / 管理员同权</span></div>' +
+    '<div class="scope-card"><span class="sc-k">引用</span><b>' + icon('link', 14) + '6 处 · ' + refTaskCount + ' 个工作项</b><span class="sc-d">引用只读，不改变工作项归属</span></div>' +
+  '</div>' +
+  '<div class="tabs">' +
+    '<button class="tab ' + (state.commonTab === 'docs' ? 'on' : '') + '" type="button" data-tab="docs">文档 <span class="cnt">' + DOCS.filter(docPublic).length + '</span></button>' +
+    '<button class="tab ' + (state.commonTab === 'refs' ? 'on' : '') + '" type="button" data-tab="refs">引用记录 <span class="cnt">' + REFS.length + '</span></button>' +
+  '</div>' +
+  '<div class="panel">' + (state.commonTab === 'docs' ? commonDocsPanel() : commonRefsPanel()) + '</div>';
+}
+function docRow(doc){
+  const refs = refsOf(doc.id).length;
+  return '<button class="tbl-row" type="button" data-action="open-doc" data-doc="' + doc.id + '" style="grid-template-columns:minmax(0,1fr) 66px 118px 110px 82px 58px">' +
+    '<span class="tr-title">' +
+      '<span class="doc-ico ' + (docPublic(doc) ? 'pub' : '') + '">' + icon('doc', 14) + '</span>' +
+      '<span class="tt-main"><b>' + esc(doc.title) + '</b><em>' + esc(doc.summary) + '</em></span>' +
+    '</span>' +
+    '<span class="tag tag-ghost">' + esc(doc.type) + '</span>' +
+    '<span class="hint-line">' + esc(doc.owners.join('、')) + '</span>' +
+    '<span><span class="tag tag-primary">' + refs + ' 个工作项</span></span>' +
+    '<span class="hint-line">' + esc(doc.updated) + '</span>' +
+    '<span class="tr-go">打开</span>' +
+  '</button>';
+}
+function commonDocsPanel(){
+  return '<div class="tbl-head" style="grid-template-columns:minmax(0,1fr) 66px 118px 110px 82px 58px"><span>文档</span><span>类型</span><span>维护人</span><span>被引用</span><span>更新时间</span><span></span></div>' +
+    DOCS.filter(docPublic).map(docRow).join('');
+}
+function commonRefsPanel(){
+  const groups = {};
+  REFS.forEach(function(r){ const t = TASKS[r.taskId]; const pid = t ? t.projectId : 'p1'; (groups[pid] = groups[pid] || []).push(r); });
+  let html = '<div class="refs-note">' + icon('info', 14) + '<span>引用是只读关系：工作项仍属于原项目；文档更新会同步。移入回收站时引用保留（恢复后原样），彻底删除时引用自动解除。项目移出项目集后，历史引用保留只读，新建引用仅限集内。</span></div>';
+  Object.keys(groups).forEach(function(pid){
+    const p = PROJECT_BY_ID[pid];
+    html += '<div class="ref-group" style="--set-color:' + (p ? '#2563EB' : '#98A2B3') + '">' +
+      '<div class="ref-group-head"><span class="pdot"></span>' + esc(p ? p.name : '未知项目') + ' · ' + groups[pid].length + ' 处</div>' +
+      groups[pid].map(function(r){
+        const t = TASKS[r.taskId]; const d = getDoc(r.docId);
+        return '<div class="ref-row">' +
+          '<button class="ref-task" type="button" data-action="open-task" data-task="' + esc(r.taskId) + '">' + esc(t ? t.id + ' ' + t.title : r.taskId) + '</button>' +
+          '<button class="ref-doc" type="button" data-action="open-doc" data-doc="' + esc(r.docId) + '">' + esc(d ? d.title : r.docId) + '</button>' +
+          '<span class="ref-by">负责人 ' + esc(r.by) + '</span>' +
+          '<span class="ref-by">更新 ' + esc(r.at) + '</span>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+  });
+  return html;
+}
+
+/* ============================================================
+   视图：公共文档详情
+   ============================================================ */
+function viewDoc(){
+  const doc = getDoc(state.docId) || DOCS[0];
+  const refs = refsOf(doc.id);
+  const writable = isDocWritable(doc);
+  const r = role();
+  let note = '';
+  if(!writable){
+    note = '<div class="readonly-note">' + icon(r.key === 'viewer' ? 'eye' : 'lock', 14) + '<span>' +
+      (r.key === 'viewer'
+        ? '<b>只读成员：</b>你可以阅读本文，但不能引用或编辑。'
+        : '<b>你可以阅读并引用本文；</b>编辑仅限「流程引擎-公共」可写成员（王敏、李强）与空间管理员。') +
+      '</span></div>';
+  }
+  return '' +
+  '<div class="crumb"><button type="button" data-action="back-common">公共区</button><span>/</span><b>' + esc(doc.title) + '</b></div>' +
+  '<div class="doc-head">' +
+    '<div style="min-width:0">' +
+      '<div class="doc-title-row">' +
+        '<span class="doc-ico lg ' + (docPublic(doc) ? 'pub' : '') + '">' + icon('doc', 18) + '</span>' +
+        '<h1>' + esc(doc.title) + '</h1>' +
+        '<span class="tag tag-primary">' + (docPublic(doc) ? '公共区' : projectName(doc.projectId)) + '</span>' +
+        '<span class="tag tag-ghost">' + (doc.visibility === 'personal' ? '仅自己' : '集内可见') + '</span>' +
+      '</div>' +
+      '<div class="meta">' +
+        '<span>维护人 ' + esc(doc.owners.join('、')) + '</span><span class="dot"></span>' +
+        '<span>更新于 ' + esc(doc.updated) + '</span><span class="dot"></span>' +
+        '<span>被 ' + refs.length + ' 个工作项引用</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="actions">' +
+      '<button class="btn" type="button" data-action="doc-refs" data-doc="' + doc.id + '">' + icon('link', 14) + '引用记录</button>' +
+      '<button class="btn primary" type="button" data-action="edit-doc" ' + (writable ? '' : 'disabled title="仅公共项目可写成员或空间管理员可编辑"') + '>' + icon('edit', 14) + '编辑</button>' +
+      '<button class="icon-btn" type="button" title="更多" data-action="toast" data-msg="原型：复制链接、导出、移动文档">' + icon('more', 16) + '</button>' +
+    '</div>' +
+  '</div>' +
+  note +
+  '<div class="doc-layout">' +
+    '<article class="doc-main">' + docBody(doc) + '</article>' +
+    '<aside class="doc-rail">' +
+      railScope(doc) +
+      railRefs(doc, refs) +
+      railTimeline(doc) +
+    '</aside>' +
+  '</div>';
+}
+function docBody(doc){
+  if(doc.id === 'd1'){
+    return '' +
+      '<p class="lead">本文约定流程引擎项目集内各子项目接入统一网关的流程、鉴权方式与错误码，适用于集内 7 个项目。引用本文不会改变工作项的所属项目。</p>' +
+      '<div class="callout">' + icon('info', 15) + '<span><b>适用范围</b>　流程引擎集内所有项目；本文由公共区维护，项目只引用、不复制。</span></div>' +
+      '<h2>1. 接入前准备</h2>' +
+      '<ul>' +
+        '<li>在「公共区」登记应用名称、负责人与回调域名；</li>' +
+        '<li>在「主机托管」项目登记出口 IP，等待环境开通；</li>' +
+        '<li>确认所属项目的发布窗口与灰度策略，避免与其他子项目冲突。</li>' +
+      '</ul>' +
+      '<h2>2. 鉴权方式</h2>' +
+      '<p>所有请求携带 <code>Authorization: Bearer &lt;token&gt;</code>。token 有效期 2 小时，过期返回 <code>401</code>；刷新 token 不延长原 token 的有效期。</p>' +
+      '<pre class="code">POST /api/v2/gateway/token\nContent-Type: application/json\n\n{\n  "app_id": "wj-102",\n  "secret": "******"\n}</pre>' +
+      '<h2>3. 错误码</h2>' +
+      '<table class="mini-tbl">' +
+        '<thead><tr><th>错误码</th><th>含义</th><th>处理建议</th></tr></thead>' +
+        '<tbody>' +
+          '<tr><td><code>401</code></td><td>token 过期或签名不合法</td><td>刷新 token 后重试一次</td></tr>' +
+          '<tr><td><code>403</code></td><td>项目未开通网关权限</td><td>联系公共区维护人登记项目</td></tr>' +
+          '<tr><td><code>429</code></td><td>触发限流</td><td>按 <code>Retry-After</code> 退避，避免立即重试</td></tr>' +
+        '</tbody>' +
+      '</table>' +
+      '<h2>4. 变更记录</h2>' +
+      '<ul><li><b>11-30 v2</b>：补充限流与重试约定；</li><li><b>11-18 v1</b>：首次发布。</li></ul>';
+  }
+  return '<p class="lead">' + esc(doc.summary) + '。本文属于「' + (docPublic(doc) ? '公共区' : projectName(doc.projectId)) + '」，引用不会改变工作项所属项目。</p>' +
+    '<div class="callout">' + icon('info', 15) + '<span><b>归属</b>　' + (docPublic(doc) ? '流程引擎 · 公共区' : projectName(doc.projectId)) + '；维护人：' + esc(doc.owners.join('、')) + '。</span></div>' +
+    '<h2>1. 适用场景</h2><p>' + esc(doc.summary) + '。如与所在项目约定不一致，以项目负责人确认的口径为准。</p>' +
+    '<h2>2. 使用方式</h2><ul><li>在项目内直接引用本文，无需复制；</li><li>需要修改时联系维护人，避免各项目出现多个版本；</li><li>引用后可在工作项的「关联文档」中看到来源标签。</li></ul>' +
+    '<h2>3. 变更记录</h2><ul><li><b>' + esc(doc.updated) + '</b>：最近一次更新；</li><li>更早记录请在「历史版本」中查看。</li></ul>';
+}
+function railScope(doc){
+  return '<section class="rail-card">' +
+    '<h3>归属与可见</h3>' +
+    '<div class="rail-kv"><span class="k">归属</span><span class="v">' + (docPublic(doc) ? '流程引擎 · 公共区' : projectName(doc.projectId)) + '</span></div>' +
+    '<div class="rail-kv"><span class="k">可见</span><span class="v">' + (doc.visibility === 'personal' ? '仅维护人' : (docPublic(doc) ? '集内 7 个项目' : projectName(doc.projectId) + ' 项目成员')) + '</span></div>' +
+    '<div class="rail-kv"><span class="k">维护人</span><span class="v">' + esc(doc.owners.join('、')) + '</span></div>' +
+    '<p class="hint-line" style="margin-top:6px">引用是只读关系，不会复制文档内容。</p>' +
+  '</section>';
+}
+function railRefs(doc, refs){
+  return '<section class="rail-card">' +
+    '<h3>被引用 ' + refs.length + ' 处</h3>' +
+    '<div class="rail-list">' +
+      (refs.length ? refs.map(function(r){
+        const t = TASKS[r.taskId];
+        return '<button class="rail-ref" type="button" data-action="open-task" data-task="' + esc(r.taskId) + '">' +
+          '<span class="tag tag-ghost tag-11">' + esc(t ? projectName(t.projectId) : '项目') + '</span>' +
+          '<span class="rr-main"><b>' + esc(t ? t.id + ' ' + t.title : r.taskId) + '</b><span>引用人 ' + esc(r.by) + ' · ' + esc(r.at) + '</span></span>' +
+        '</button>';
+      }).join('') : '<p class="hint-line" style="margin:0">还没有工作项引用本文。</p>') +
+    '</div>' +
+  '</section>';
+}
+function railTimeline(doc){
+  return '<section class="rail-card">' +
+    '<h3>最近更新</h3>' +
+    '<div class="timeline">' +
+      '<div class="tl-item"><span class="tl-dot"></span><span><b>' + esc(doc.updated) + '　' + esc(doc.owners[0]) + '</b>更新「' + esc(doc.summary) + '」</span></div>' +
+      '<div class="tl-item"><span class="tl-dot" style="background:var(--text-4)"></span><span><b>11-18</b>首次发布，进入公共区</span></div>' +
+    '</div>' +
+  '</section>';
+}
+
+/* ============================================================
+   工作项抽屉
+   ============================================================ */
+function viewDrawer(){
+  const t = currentTask();
+  const r = role();
+  const doc = t.docId ? getDoc(t.docId) : null;
+  const canEdit = r.canEditTask;
+  const cross = doc && doc.projectId && doc.projectId !== t.projectId;
+  const docChip = doc
+    ? '<div class="doc-chip ' + (docPublic(doc) ? 'is-pub' : '') + '">' +
+        '<span class="dc-ico">' + icon('doc', 13) + '</span>' +
+        '<span class="dc-main"><b>' + esc(doc.title) + '</b><span>' + esc(sourceLabel(doc)) + ' · ' + esc(doc.type) + '</span></span>' +
+        '<span class="tag ' + (docPublic(doc) ? 'tag-primary' : 'tag-ghost') + '">' + (docPublic(doc) ? '公共区' : (cross ? '跨项目引用' : '本项目')) + '</span>' +
+      '</div>'
+    : '<div class="doc-empty">未关联文档</div>';
+  return '<div class="drawer-layer" role="dialog" aria-modal="true" aria-label="工作项详情">' +
+    '<div class="drawer-scrim" data-action="close-drawer"></div>' +
+    '<form class="drawer" onsubmit="return false">' +
+      '<div class="dr-head">' +
+        '<span class="head-ico">' + icon('doc', 15) + '</span>' +
+        '<div class="dr-title">' +
+          '<div class="dr-title-line"><h2>' + esc(t.id) + ' ' + esc(t.title) + '</h2><span class="status-pill"><i></i>' + esc(t.status) + '</span></div>' +
+          '<div class="dr-sub">' + esc(projectName(t.projectId)) + '<span class="dot"></span>任务<span class="dot"></span>创建于 11-28</div>' +
+        '</div>' +
+        '<div class="dr-tools">' +
+          '<button class="btn sm soft" type="button" data-action="toast" data-msg="原型：AI 一句话修改（未展开）" ' + (canEdit ? '' : 'disabled title="只读成员不能修改工作项"') + '>' + icon('spark', 13) + 'AI</button>' +
+          '<button class="btn sm" type="button" data-action="toast" data-msg="原型：编辑工作项字段" ' + (canEdit ? '' : 'disabled title="只读成员不能修改工作项"') + '>' + icon('edit', 13) + '编辑</button>' +
+          '<button class="icon-btn" type="button" title="更多" data-action="toast" data-msg="原型：复制链接、移到回收站">' + icon('more', 16) + '</button>' +
+          '<button class="icon-btn" type="button" title="关闭" data-action="close-drawer">' + icon('close', 16) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dr-tabs">' +
+        '<button class="dr-tab on" type="button">概览</button>' +
+        '<button class="dr-tab" type="button" data-action="toast" data-msg="原型：执行页（检查项 / 工时 / 测试）">执行</button>' +
+        '<button class="dr-tab" type="button" data-action="toast" data-msg="原型：关联页（需求 / 版本 / 文档）">关联</button>' +
+        '<button class="dr-tab" type="button" data-action="toast" data-msg="原型：动态页">动态</button>' +
+      '</div>' +
+      '<div class="dr-body">' +
+        '<div class="dr-grid">' +
+          '<div class="dr-left">' +
+            '<div class="fact-grid">' +
+              '<div class="fact"><span class="k">负责人</span><span class="v">' + esc(t.owner) + '</span><span class="s">外接 · 研发</span></div>' +
+              '<div class="fact"><span class="k">优先级</span><span class="v">' + esc(t.pri) + '</span><span class="s">影响本期发布</span></div>' +
+              '<div class="fact"><span class="k">计划时间</span><span class="v">' + esc(t.start) + ' → ' + esc(t.due) + '</span><span class="s">共 5 天</span></div>' +
+            '</div>' +
+            '<section class="dr-card">' +
+              '<h3>进度与工时</h3>' +
+              '<div class="prog-line"><span class="bar"><i style="width:' + t.progress + '%"></i></span><b>' + t.progress + '%</b><span class="hint-line">实际工时 ' + esc(t.hours) + '</span></div>' +
+            '</section>' +
+            '<section class="dr-card">' +
+              '<h3>描述</h3>' +
+              '<p class="dr-desc">' + esc(t.desc) + '</p>' +
+            '</section>' +
+          '</div>' +
+          '<aside class="dr-side">' +
+            '<section class="dr-card side-card">' +
+              '<h3>归属与关联</h3>' +
+              '<div class="meta-row"><span class="mk">项目</span><span class="mv">' + esc(projectName(t.projectId)) + '</span></div>' +
+              '<div class="meta-row"><span class="mk">类型</span><span class="mv">任务</span></div>' +
+              '<div class="meta-row"><span class="mk">计划版本</span><span class="mv">' + esc(t.version) + '</span></div>' +
+              '<div class="meta-row"><span class="mk">所属分支</span><span class="mv">' + esc(t.branch) + '</span></div>' +
+              '<div class="meta-row"><span class="mk">关联需求</span><span class="mv">' + esc(t.demand) + '</span></div>' +
+              '<div class="doc-field">' +
+                '<div class="doc-field-head"><span class="k">关联文档</span>' +
+                  '<button class="mini-edit" type="button" data-action="open-picker" ' + (canEdit ? '' : 'disabled title="只读成员不能修改工作项"') + ' aria-label="设置关联文档" title="设置 / 更换关联文档">' + icon('edit', 11) + '</button>' +
+                '</div>' +
+                docChip +
+                '<div class="doc-hint ' + (canEdit ? '' : 'warn') + '">' + (canEdit ? '可引用本集文档；跨项目只建立引用，不改变所属项目。' : '只读成员不能修改工作项，也无法新增引用。') + '</div>' +
+                (state.picker.open ? viewPicker() : '') +
+              '</div>' +
+            '</section>' +
+            '<section class="dr-card side-card">' +
+              '<h3>引用说明</h3>' +
+              '<p class="hint-line" style="margin:0">公共区与集内其他项目的文档只建立引用；工作项仍属于「' + esc(projectName(t.projectId)) + '」，计划版本、史诗与关联需求都不会变化。</p>' +
+            '</section>' +
+          '</aside>' +
+        '</div>' +
+      '</div>' +
+    '</form>' +
+  '</div>';
+}
+
+/* ============================================================
+   文档选择器
+   ============================================================ */
+function pickerGroups(){
+  const t = currentTask();
+  const docs = visibleDocs();
+  const current = docs.filter(function(d){ return d.scope === 'project' && d.projectId === t.projectId; });
+  const pub = docs.filter(function(d){ return d.scope === 'set'; });
+  const other = docs.filter(function(d){ return d.scope === 'project' && d.projectId !== t.projectId; });
+  const filter = state.picker.filter;
+  const match = function(d){ return !filter || (filter === 'current' ? d.projectId === t.projectId && d.scope === 'project' : (filter === 'pub' ? d.scope === 'set' : d.projectId === filter)); };
+  return { current:current.filter(match), pub:pub.filter(match), other:other.filter(match) };
+}
+function pkRow(doc){
+  const t = currentTask();
+  const selected = t.docId === doc.id;
+  const cross = doc.scope === 'project' && doc.projectId !== t.projectId;
+  const refs = refsOf(doc.id).length;
+  const canEdit = role().canEditTask;
+  return '<button class="pk-row ' + (docPublic(doc) ? 'is-pub' : '') + (selected ? ' selected' : '') + '" type="button" data-pick="' + doc.id + '" ' + (canEdit ? '' : 'disabled title="只读成员不能新增引用"') + '>' +
+    '<span class="pk-ico">' + icon('doc', 13) + '</span>' +
+    '<span class="pk-main">' +
+      '<span class="pk-title"><span class="t">' + esc(doc.title) + '</span>' + (docPublic(doc) ? '<span class="tag tag-primary tag-11">公共区</span>' : '') + '</span>' +
+      '<span class="pk-meta">' + esc(doc.type) + ' · ' + refs + ' 处引用 · ' + esc(doc.updated) + ' 更新</span>' +
+    '</span>' +
+    '<span class="pk-side">' +
+      '<span class="src">' + esc(sourceLabel(doc)) + '</span>' +
+      (selected ? '<span class="pk-act">已关联</span>' : (!canEdit ? '<span class="pk-act">只读</span>' : (cross ? '<span class="pk-act">引用…</span>' : '<span class="pk-act">引用</span>'))) +
+    '</span>' +
+  '</button>';
+}
+function pkGroup(title, badge, rows){
+  if(!rows.length) return '';
+  return '<div class="pk-group">' + esc(title) + (badge ? ' ' + badge : '') + '<span class="g-count">' + rows.length + ' 篇</span></div>' + rows.map(pkRow).join('');
+}
+function viewPicker(){
+  const g = pickerGroups();
+  const q = state.picker.q.trim().toLowerCase();
+  const hit = function(d){ return !q || (d.title + ' ' + d.type + ' ' + sourceLabel(d)).toLowerCase().indexOf(q) >= 0; };
+  const c = g.current.filter(hit), p = g.pub.filter(hit), o = g.other.filter(hit);
+  const total = c.length + p.length + o.length;
+  const currentProj = projectName(currentTask().projectId);
+  const groups = pkGroup('当前项目 · ' + currentProj, '', c) +
+    pkGroup(SET.name + ' · 公共区', '<span class="tag tag-primary tag-11">集内共享</span>', p) +
+    pkGroup('集内其他项目', '<span class="tag tag-ghost tag-11">仅引用</span>', o);
+  const locked = DOCS.some(function(d){ return d.visibility === 'personal'; });
+  return '<div class="picker" role="dialog" aria-label="选择关联文档">' +
+    '<div class="pk-head">' +
+      '<div class="pk-search">' + icon('search', 14) + '<input id="pkSearch" type="search" placeholder="搜索文档标题、项目或类型" value="' + esc(state.picker.q) + '" autocomplete="off" />' + '</div>' +
+      '<div class="pk-tools">' +
+        '<select id="pkFilter" aria-label="按项目筛选">' +
+          '<option value="">全部项目</option>' +
+          '<option value="current"' + (state.picker.filter === 'current' ? ' selected' : '') + '>当前项目</option>' +
+          '<option value="pub"' + (state.picker.filter === 'pub' ? ' selected' : '') + '>公共区</option>' +
+          '<option value="p2"' + (state.picker.filter === 'p2' ? ' selected' : '') + '>主机托管</option>' +
+          '<option value="p3"' + (state.picker.filter === 'p3' ? ' selected' : '') + '>程序化报备</option>' +
+        '</select>' +
+        '<span class="pk-count">' + total + ' 篇</span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="pk-body">' +
+      (total ? groups : '<div class="pk-empty">没有找到匹配文档，试试文档标题、项目名或类型。</div>') +
+      (locked ? '<div class="pk-locked"><span class="pk-ico">' + icon('lock', 12) + '</span><span class="pk-lk-main"><b>另有 1 篇文档无权查看</b><span>不展示标题；需要时联系文档维护人</span></span></div>' : '') +
+    '</div>' +
+    '<div class="pk-foot">' + icon('info', 12) + '<span>' + (role().canEditTask ? '仅可引用「' + esc(SET.name) + '」集内文档；引用不会改变工作项所属项目。' : '只读成员可查看文档，但不能修改工作项或新增引用。') + '</span><span class="spacer"></span><button class="link-btn" type="button" data-action="why">了解规则</button></div>' +
+  '</div>';
+}
+
+/* ============================================================
+   确认弹层：引用 vs 搬迁
+   ============================================================ */
+function viewReferModal(){
+  const doc = getDoc(state.refDocId) || DOCS[0];
+  const t = currentTask();
+  return '<div class="modal-layer" role="dialog" aria-modal="true" aria-label="选择关联方式">' +
+    '<div class="modal-scrim" data-action="close-modal"></div>' +
+    '<div class="modal">' +
+      '<div class="modal-head"><h2>引用「' + esc(doc.title) + '」？</h2><button class="icon-btn" type="button" data-action="close-modal" aria-label="关闭">' + icon('close', 16) + '</button></div>' +
+      '<p class="modal-sub">该文档属于「' + esc(projectName(doc.projectId)) + '」。请选择关联方式；引用不会复制文档。</p>' +
+      '<div class="modal-body">' +
+        '<label class="radio-card ' + (state.refMode === 'ref' ? 'on' : '') + '">' +
+          '<input type="radio" name="refMode" value="ref" ' + (state.refMode === 'ref' ? 'checked' : '') + ' />' +
+          '<span class="rc-radio"></span>' +
+          '<span class="rc-main"><b>仅引用 <span class="tag tag-primary tag-11">推荐</span></b><span>工作项仍留在「' + esc(projectName(t.projectId)) + '」；计划版本、史诗、关联需求都不变。文档更新会同步。</span></span>' +
+        '</label>' +
+        '<label class="radio-card ' + (state.refMode === 'move' ? 'on' : '') + '">' +
+          '<input type="radio" name="refMode" value="move" ' + (state.refMode === 'move' ? 'checked' : '') + ' />' +
+          '<span class="rc-radio"></span>' +
+          '<span class="rc-main"><b>改为「' + esc(projectName(doc.projectId)) + '」并关联</b><span>工作项搬到文档所属项目；已选的计划版本、发现版本、史诗与关联需求将清空，分类需重选。</span></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="modal-foot">' +
+        '<span class="hint">' + (state.refMode === 'ref' ? '引用只读，不会改变归属。' : '搬迁会清空部分关联字段。') + '</span>' +
+        '<button class="btn" type="button" data-action="close-modal">取消</button>' +
+        '<button class="btn primary" type="button" data-action="confirm-refer">' + (state.refMode === 'ref' ? '确认引用' : '切换并关联') + '</button>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ============================================================
+   公共区规则 / 新建文档
+   ============================================================ */
+function viewSettingsSheet(){
+  return '<div class="sheet-layer">' +
+    '<div class="drawer-scrim" data-action="close-sheet"></div>' +
+    '<div class="sheet" role="dialog" aria-modal="true" aria-label="公共区规则">' +
+      '<div class="sheet-head"><h2>公共区规则</h2><button class="icon-btn" type="button" data-action="close-sheet" aria-label="关闭">' + icon('close', 16) + '</button></div>' +
+      '<div class="sheet-body">' +
+        '<div class="callout" style="margin-bottom:14px">' + icon('info', 14) + '<span>公共区不新建对象：底层就是现有「流程引擎-公共」项目，入口、版本与发布都沿用该项目。</span></div>' +
+        '<section class="sheet-sec">' +
+          '<h3>可见范围</h3>' +
+          '<p class="hint-line">集内 7 个项目的可见成员取并集；文档自身的可见范围（团队共享 / 指定成员）继续生效。查看者只读。</p>' +
+        '</section>' +
+        '<section class="sheet-sec">' +
+          '<h3>维护人 <span class="tag tag-ghost">自动</span></h3>' +
+          '<p class="hint-line">直接沿用「流程引擎-公共」项目的可写成员（当前：王敏、李强），空间主 / 管理员同权。不新增维护人名单。</p>' +
+          '<p class="hint-line" style="margin-top:6px">调整维护人 = 在「项目 → 流程引擎-公共 → 成员与权限」里改可写成员，公共区自动跟随。</p>' +
+        '</section>' +
+        '<section class="sheet-sec">' +
+          '<h3>编辑与新建</h3>' +
+          '<p class="hint-line">编辑、新建、发布与删除都要求「流程引擎-公共」可写；新建后创建人成为该文档负责人。</p>' +
+        '</section>' +
+        '<section class="sheet-sec">' +
+          '<h3>引用</h3>' +
+          '<p class="hint-line">集内项目可引用公共区文档，只读、不改工作项归属；引用不计入项目进度与完成率。</p>' +
+        '</section>' +
+        '<section class="sheet-sec">' +
+          '<h3>项目移出项目集</h3>' +
+          '<p class="hint-line">历史引用保留只读；新建引用仅限集内。移出只解绑归组，不删除项目、文档或引用数据。</p>' +
+        '</section>' +
+      '</div>' +
+      '<div class="sheet-foot"><span class="spacer"></span><button class="btn primary" type="button" data-action="close-sheet">知道了</button></div>' +
+    '</div>' +
+  '</div>';
+}
+function viewNewDocSheet(){
+  return '<div class="sheet-layer">' +
+    '<div class="drawer-scrim" data-action="close-sheet"></div>' +
+    '<div class="sheet" role="dialog" aria-modal="true" aria-label="新建公共文档">' +
+      '<div class="sheet-head"><h2>新建公共文档</h2><button class="icon-btn" type="button" data-action="close-sheet" aria-label="关闭">' + icon('close', 16) + '</button></div>' +
+      '<div class="sheet-body">' +
+        '<div class="field"><label for="ndTitle">文档标题</label><input class="input" id="ndTitle" type="text" maxlength="100" placeholder="例如：灰度发布操作手册" /></div>' +
+        '<div class="field"><label for="ndType">类型</label><select class="select" id="ndType"><option>规范</option><option>说明</option><option>清单</option><option>模板</option></select></div>' +
+        '<div class="sheet-sec" style="padding-bottom:8px">' +
+          '<h3>归属</h3>' +
+          '<div class="radio-line on" style="cursor:default"><span class="rl-main"><b>流程引擎 · 公共区</b><span>底层沿用「流程引擎-公共」，版本与发布仍从这里进入。</span></span></div>' +
+        '</div>' +
+        '<div class="sheet-sec">' +
+          '<h3>可见范围</h3>' +
+          '<label class="radio-line on"><input type="radio" name="ndVis" value="team" checked /><span class="rl-main"><b>集内共享</b><span>集内 7 个项目的可见成员都能阅读与引用。</span></span></label>' +
+          '<label class="radio-line"><input type="radio" name="ndVis" value="members" /><span class="rl-main"><b>指定成员</b><span>仅维护人与勾选成员可见。</span></span></label>' +
+        '</div>' +
+        '<div class="callout" style="margin-top:4px">' + icon('info', 14) + '<span>新建后你将成为该文档负责人；维护人仍按「流程引擎-公共」可写成员自动带出。项目只能引用，不会复制本文。</span></div>' +
+      '</div>' +
+      '<div class="sheet-foot"><span class="spacer"></span><button class="btn" type="button" data-action="close-sheet">取消</button><button class="btn primary" type="button" data-action="create-doc">创建并编辑</button></div>' +
+    '</div>' +
+  '</div>';
+}
+
+/* ============================================================
+   说明面板
+   ============================================================ */
+function viewSpec(){
+  return '<div class="spec-layer">' +
+    '<div class="spec-scrim" data-action="close-spec"></div>' +
+    '<aside class="spec-panel" role="dialog" aria-modal="true" aria-label="原型说明">' +
+      '<div class="spec-head"><h2>原型说明 · A / B</h2><button class="icon-btn" type="button" data-action="close-spec" aria-label="关闭">' + icon('close', 16) + '</button></div>' +
+      '<div class="spec-body">' +
+        '<h3>这版验证什么</h3>' +
+        '<p><b>A 集内引用：</b>工作项可以选择本集公共区或集内其他项目的文档，建立引用但不改变所属项目。</p>' +
+        '<p><b>B 公共区：</b>把现有「流程引擎-公共」容器项目产品化为项目集公共区，明确入口、可见范围与自动派生的维护人。</p>' +
+        '<h3>建议走查路径</h3>' +
+        '<div class="spec-flow">' +
+          '<div class="spec-step"><span class="n">1</span><span class="t"><b>集负责人视角</b>项目列表 → 公共区 → 打开「接入规范 v2」→ 查看被引用。</span></div>' +
+          '<div class="spec-step"><span class="n">2</span><span class="t"><b>项目成员视角</b>打开 WI-102 → 关联文档 → 选择公共区文档（一键引用）→ 选择主机托管文档（确认仅引用）。</span></div>' +
+          '<div class="spec-step"><span class="n">3</span><span class="t"><b>只读成员视角</b>同一路径，确认编辑与引用入口被锁住，且有明确原因。</span></div>' +
+        '</div>' +
+        '<h3>关键规则</h3>' +
+        '<ul>' +
+          '<li><b>候选范围：</b>当前项目 + 本项目集公共区 + 集内其他项目；不跨集。</li>' +
+          '<li><b>可见性：</b>只列当前用户可读的文档；无权查看的只显示数量，不暴露标题。</li>' +
+          '<li><b>引用不改归属：</b>工作项留在原项目；旧「切换项目并关联」降为次要选项，并明示清空字段。</li>' +
+          '<li><b>新建引用：</b>需要工作项写权限；公共区文档对只读成员仍不可引用（引用关系写在任务上）。</li>' +
+          '<li><b>公共区权限：</b>可见=集内项目可见成员并集；可写=空间主/管理员 + 「流程引擎-公共」项目可写成员（维护人自动派生，不新增名单）；查看者只读。</li>' +
+          '<li><b>文档变化：</b>集内换项目保留引用；转空间级或移出项目集时解除引用（沿用现有解绑逻辑）；移入回收站引用保留，彻底删除时解除。</li>' +
+          '<li><b>统计：</b>引用不计入项目进度与完成率（维持现状）；文档被引用数与公共区引用记录单列，不重复计工作项。</li>' +
+        '</ul>' +
+        '<h3>已确认口径</h3>' +
+        '<ul>' +
+          '<li>集内普通项目文档允许被其他项目引用；首次引用弹确认，默认「仅引用」，不移动工作项。</li>' +
+          '<li>公共区维护人不单独配置：自动取「流程引擎-公共」项目可写成员，空间主/管理员同权。</li>' +
+          '<li>引用不进入项目进度与统计，只在被引用文档与被引用数中体现。</li>' +
+        '</ul>' +
+        '<h3>边界</h3>' +
+        '<div class="spec-note info">本原型只覆盖<b>文档</b>：公共区里的版本、发布沿用现有容器项目入口，需求/用例的集级归属不在本轮。</div>' +
+        '<ul>' +
+          '<li>候选范围不含跨集引用：只列当前项目 + 公共区 + 同集其他项目。</li>' +
+          '<li>项目移出项目集后历史引用保留只读；新建引用仅限集内。</li>' +
+          '<li>引用记录展示工作项负责人与最近更新时间，不新增引用审计表；引用本身以 task.req_doc_id 为准。</li>' +
+        '</ul>' +
+      '</div>' +
+    '</aside>' +
+  '</div>';
+}
+
+/* ============================================================
+   渲染与交互
+   ============================================================ */
+const rootViews = {
+  projects: document.getElementById('view-projects'),
+  common: document.getElementById('view-common'),
+  doc: document.getElementById('view-doc')
+};
+function renderViews(){
+  rootViews.projects.innerHTML = viewProjects();
+  rootViews.common.innerHTML = viewCommon();
+  rootViews.doc.innerHTML = viewDoc();
+  rootViews.projects.hidden = state.view !== 'projects';
+  rootViews.common.hidden = state.view !== 'common';
+  rootViews.doc.hidden = state.view !== 'doc';
+  const r = role();
+  document.getElementById('topAvatar').textContent = r.initial;
+  document.getElementById('sideAvatar').textContent = r.initial;
+  document.getElementById('sideName').textContent = r.name;
+  document.getElementById('sideRole').textContent = r.desc;
+  document.querySelectorAll('#roleSeg [data-role]').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.role === state.role ? 'true' : 'false');
+  });
+  document.querySelectorAll('.nav-item[data-nav="projects"]').forEach(function(b){ b.classList.add('on'); });
+}
+function renderOverlays(){
+  let html = '';
+  if(state.drawer.open) html += viewDrawer();
+  if(state.refDocId) html += viewReferModal();
+  if(state.sheet === 'settings') html += viewSettingsSheet();
+  if(state.sheet === 'newdoc') html += viewNewDocSheet();
+  if(state.spec) html += viewSpec();
+  document.getElementById('overlayRoot').innerHTML = html;
+  if(state.picker.open){
+    const inp = document.getElementById('pkSearch');
+    if(inp){ inp.focus(); const v = inp.value; inp.value = ''; inp.value = v; }
+  }
+}
+function renderAll(){ renderViews(); renderOverlays(); }
+function toast(msg){
+  const el = document.getElementById('toast');
+  el.innerHTML = '<span class="ti">' + icon('check', 11) + '</span><span>' + esc(msg) + '</span>';
+  el.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function(){ el.classList.remove('on'); }, 2800);
+}
+function setView(v, opts){
+  state.view = v;
+  if(opts && opts.docId) state.docId = opts.docId;
+  if(opts && opts.tab) state.commonTab = opts.tab;
+  state.picker.open = false;
+  state.refDocId = null;
+  state.sheet = null;
+  window.scrollTo({ top:0, behavior:'instant' in window ? 'instant' : 'auto' });
+  renderAll();
+}
+function openTask(id){
+  if(!TASKS[id]) return;
+  state.drawer.open = true;
+  state.drawer.taskId = id;
+  state.picker.open = false;
+  state.refDocId = null;
+  renderOverlays();
+}
+function closeDrawer(){
+  state.drawer.open = false;
+  state.picker.open = false;
+  state.refDocId = null;
+  renderOverlays();
+}
+function openPicker(){
+  if(!role().canEditTask){ toast('只读成员不能修改工作项，无法新增引用'); return; }
+  state.picker.open = true;
+  state.picker.q = '';
+  state.picker.filter = '';
+  renderOverlays();
+}
+function applyDoc(docId, mode){
+  const doc = getDoc(docId); if(!doc) return;
+  const t = currentTask();
+  if(mode === 'move'){
+    t.projectId = doc.projectId;
+    t.demand = '—';
+    t.branch = '待重选';
+    t.version = '待重选';
+    t.docId = doc.id;
+    toast('已将工作项改为「' + projectName(doc.projectId) + '」并关联「' + doc.title + '」；计划版本、发现版本、史诗与关联需求已清空');
+  }else{
+    t.docId = doc.id;
+    toast('已引用「' + doc.title + '」（' + sourceLabel(doc) + '），工作项仍属于「' + projectName(t.projectId) + '」');
+  }
+  state.picker.open = false;
+  state.refDocId = null;
+  renderOverlays();
+  renderViews();
+}
+function pickDoc(docId){
+  const doc = getDoc(docId); if(!doc) return;
+  const t = currentTask();
+  if(t.docId === docId){ state.picker.open = false; renderOverlays(); return; }
+  if(doc.scope === 'project' && doc.projectId !== t.projectId){
+    state.refDocId = docId;
+    state.refMode = 'ref';
+    state.picker.open = false;
+    renderOverlays();
+    return;
+  }
+  applyDoc(docId, 'ref');
+}
+function createDoc(){
+  if(!role().canPublicWrite){ toast('仅「流程引擎-公共」可写成员可新建公共文档'); return; }
+  const input = document.getElementById('ndTitle');
+  const title = input ? input.value.trim() : '';
+  if(!title){ toast('请先填写文档标题'); if(input) input.focus(); return; }
+  const typeSel = document.getElementById('ndType');
+  const vis = document.querySelector('input[name="ndVis"]:checked');
+  const doc = {
+    id:'d' + (Date.now()),
+    title:title,
+    type:typeSel ? typeSel.value : '说明',
+    scope:'set',
+    projectId:null,
+    visibility:vis ? vis.value : 'team',
+    owners:[role().name],
+    updated:'今天',
+    summary:'新建的公共文档',
+    stale:false
+  };
+  DOCS.push(doc);
+  state.sheet = null;
+  state.commonTab = 'docs';
+  state.view = 'common';
+  renderAll();
+  toast('已创建「' + title + '」，归属流程引擎 · 公共区');
+}
+
+/* ============================================================
+   事件
+   ============================================================ */
+document.addEventListener('click', function(e){
+  /* 选择器外点关闭 */
+  if(state.picker.open && !e.target.closest('.doc-field') && !e.target.closest('.modal')){
+    state.picker.open = false;
+    renderOverlays();
+  }
+  const act = e.target.closest('[data-action]');
+  if(act){
+    const a = act.dataset.action;
+    if(a === 'open-common'){ setView('common'); return; }
+    if(a === 'back-projects'){ setView('projects'); return; }
+    if(a === 'back-common'){ setView('common'); return; }
+    if(a === 'open-doc'){ setView('doc', { docId:act.dataset.doc }); return; }
+    if(a === 'open-task'){ openTask(act.dataset.task); return; }
+    if(a === 'project'){ toast('原型：进入「' + projectName(act.dataset.id) + '」项目驾驶舱（未展开）'); return; }
+    if(a === 'close-drawer'){ closeDrawer(); return; }
+    if(a === 'open-picker'){ openPicker(); return; }
+    if(a === 'close-modal'){ state.refDocId = null; renderOverlays(); return; }
+    if(a === 'confirm-refer'){ applyDoc(state.refDocId, state.refMode); return; }
+    if(a === 'common-settings'){ state.sheet = 'settings'; renderOverlays(); return; }
+    if(a === 'new-doc'){ if(!role().canPublicWrite){ toast('仅「流程引擎-公共」可写成员可新建公共文档'); return; } state.sheet = 'newdoc'; renderOverlays(); return; }
+    if(a === 'close-sheet'){ state.sheet = null; renderOverlays(); return; }
+    if(a === 'create-doc'){ createDoc(); return; }
+    if(a === 'doc-refs'){ setView('common', { tab:'refs' }); return; }
+    if(a === 'edit-doc'){
+      const doc = getDoc(state.docId);
+      if(!isDocWritable(doc)){ toast('仅公共项目可写成员或空间管理员可编辑'); return; }
+      toast('原型：进入「' + doc.title + '」编辑器（未展开）');
+      return;
+    }
+    if(a === 'spec'){ state.spec = true; renderOverlays(); return; }
+    if(a === 'close-spec'){ state.spec = false; renderOverlays(); return; }
+    if(a === 'theme'){ toggleTheme(); return; }
+    if(a === 'why'){ state.spec = true; renderOverlays(); return; }
+    if(a === 'toast'){ toast(act.dataset.msg || '原型操作'); return; }
+  }
+  const pick = e.target.closest('[data-pick]');
+  if(pick){ pickDoc(pick.dataset.pick); return; }
+  const docEl = e.target.closest('[data-doc]');
+  if(docEl && !e.target.closest('[data-action]')){ setView('doc', { docId:docEl.dataset.doc }); return; }
+  const tab = e.target.closest('[data-tab]');
+  if(tab){ state.commonTab = tab.dataset.tab; renderViews(); return; }
+  const roleBtn = e.target.closest('[data-role]');
+  if(roleBtn){
+    state.role = roleBtn.dataset.role;
+    state.picker.open = false;
+    state.refDocId = null;
+    state.sheet = null;
+    renderAll();
+    toast('已切换为「' + role().label + '」，权限与按钮状态已同步');
+    return;
+  }
+  const nav = e.target.closest('[data-nav]');
+  if(nav && nav.dataset.nav !== 'projects'){
+    toast('本原型聚焦「集内引用 + 公共区」，该页面未展开');
+    return;
+  }
+});
+document.addEventListener('input', function(e){
+  if(e.target.id === 'pkSearch'){
+    state.picker.q = e.target.value;
+    renderOverlays();
+  }
+});
+document.addEventListener('change', function(e){
+  if(e.target.id === 'pkFilter'){
+    state.picker.filter = e.target.value;
+    renderOverlays();
+    return;
+  }
+  if(e.target.name === 'refMode'){
+    state.refMode = e.target.value;
+    renderOverlays();
+  }
+});
+document.addEventListener('keydown', function(e){
+  if(e.key !== 'Escape') return;
+  if(state.refDocId){ state.refDocId = null; renderOverlays(); return; }
+  if(state.sheet){ state.sheet = null; renderOverlays(); return; }
+  if(state.picker.open){ state.picker.open = false; renderOverlays(); return; }
+  if(state.drawer.open){ closeDrawer(); return; }
+  if(state.spec){ state.spec = false; renderOverlays(); return; }
+});
+function toggleTheme(){
+  state.theme = state.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = state.theme;
+  const iconEl = document.getElementById('themeIcon');
+  if(iconEl){
+    iconEl.innerHTML = state.theme === 'dark'
+      ? '<path d="M15.5 12.2A6.2 6.2 0 0 1 7.8 4.5a6.6 6.6 0 1 0 7.7 7.7Z"/>'
+      : '<circle cx="10" cy="10" r="3.2"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4"/>';
+  }
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+renderAll();
+
+/* 供截图/演示用的 hash 快捷入口：
+   #common / #doc / #task / #picker / #refer / #spec / #dark / #role=member|viewer */
+(function bootFromHash(){
+  const h = String(location.hash || '').replace(/^#/, '');
+  const params = new URLSearchParams(h.replace(/;/g, '&'));
+  if(params.get('role') && ROLES[params.get('role')]) state.role = params.get('role');
+  if(h.indexOf('dark') >= 0){ state.theme = 'dark'; document.documentElement.dataset.theme = 'dark'; }
+  if(h.indexOf('common') >= 0) state.view = 'common';
+  if(h.indexOf('doc') >= 0) state.view = 'doc';
+  if(h.indexOf('task') >= 0){ state.drawer.open = true; }
+  if(h.indexOf('picker') >= 0){ state.drawer.open = true; state.picker.open = true; }
+  if(h.indexOf('refer') >= 0){ state.drawer.open = true; state.refDocId = 'd5'; }
+  if(h.indexOf('spec') >= 0) state.spec = true;
+  if(h.indexOf('settings') >= 0){ state.view = 'common'; state.sheet = 'settings'; }
+  if(h.indexOf('newdoc') >= 0){ state.view = 'common'; state.sheet = 'newdoc'; }
+  renderAll();
+})();
+</script>
+</body>
+</html>
