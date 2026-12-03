@@ -3505,6 +3505,12 @@ public class AiAssistantService {
         if (build == null || build.plan == null || build.plan.getSteps().size() != record.steps.size()) {
             throw AppException.badRequest("这次没有生成可执行的修正计划，请补充要改哪一步");
         }
+        /* 改版提示里没提日期时，以原步骤草稿为基准：相同值视为已确认可保留，模型重新编的日期清掉 */
+        for (int i = 0; i < record.steps.size(); i++) {
+            AiAssistantPlanStep step = build.plan.getSteps().get(i);
+            clearUnmentionedDates(step.getDraft(), feedback, record.steps.get(i).step.getDraft());
+            step.setMissing(missingForStep(step.getDraft(), projects, step.getAction(), null));
+        }
         for (StepState st : record.steps) {
             if (STATUS_OK.equals(st.status)) {
                 AiAssistantPlanStep replacement = build.plan.getSteps().get(st.step.getIndex());
