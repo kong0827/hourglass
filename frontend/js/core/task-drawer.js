@@ -1332,16 +1332,20 @@ var reqDocPickerSeq = 0;
 function reqDocProject(reqId){
   return (rt.reqList || []).find(function(r){ return r.id === reqId; }) || null;
 }
-/* 关联方式：current=当前项目；public=项目集公共区；set=集内其他项目（仅引用）；other=集外（需切换项目） */
+/* 关联方式：current=当前项目；public=项目集公共区；set=集内其他项目（仅引用）；other=集外（需切换项目）。
+   项目集/容器信息优先取文档自带字段：受限成员（按项目授权）的 rt.reqList 里没有公共区容器项目，
+   只靠本地列表会把同集公共区文档误判成「集外」，候选被整体过滤掉。 */
 function reqDocRefMode(doc){
   if(!doc || !doc.reqId) return "other";
   var current = currentReqId();
   if(doc.reqId === current) return "current";
-  var src = reqDocProject(doc.reqId);
   var cur = reqDocProject(current);
   var setId = cur && cur.setId ? cur.setId : "";
-  if(setId && src && src.setId === setId){
-    return src.containerKind ? "public" : "set";
+  var src = reqDocProject(doc.reqId);
+  var srcSetId = doc.reqSetId || (src && src.setId) || "";
+  var srcContainer = doc.reqContainerKind || (src && src.containerKind) || "";
+  if(setId && srcSetId && srcSetId === setId){
+    return srcContainer ? "public" : "set";
   }
   return "other";
 }
@@ -1370,7 +1374,12 @@ function renderReqDocPickerScope(el){
   var projects = {}, ids = [];
   el._docs.filter(selectableReqDoc).forEach(function(doc){
     if(projects[doc.reqId]) return;
-    projects[doc.reqId] = { id:doc.reqId, name:reqDocPickerProjectName(doc) };
+    projects[doc.reqId] = {
+      id:doc.reqId,
+      name:reqDocPickerProjectName(doc),
+      setId:doc.reqSetId || "",
+      containerKind:doc.reqContainerKind || null
+    };
     ids.push(doc.reqId);
   });
   var previous = scope.value;
@@ -7557,11 +7566,14 @@ function openEpicDocAssocPicker(kind, anchor){
       if(o.value === "") return;
       var docProj = o.getAttribute("data-req") || "";
       var srcProj = reqDocProject(docProj);
-      var sameSet = !!(curSet && srcProj && srcProj.setId === curSet);
+      /* 受限成员的 rt.reqList 里没有公共区容器项目：集/容器信息以选项上的 data 属性为准 */
+      var docSet = o.getAttribute("data-set") || (srcProj && srcProj.setId) || "";
+      var docContainer = o.getAttribute("data-container") || (srcProj && srcProj.containerKind) || "";
+      var sameSet = !!(curSet && docSet === curSet);
       var cross = !isEpic && docProj && docProj !== projId && !sameSet && o.value !== (sel.value || "");
       if(cross) return;   // 集外且非当前已关联：读态不提供，避免连带搬动工作项
       var label = (o.textContent || "").trim();
-      out.push({ id:o.value, label:label, other:!isEpic && !!docProj && docProj !== projId, common:!!(sameSet && srcProj && srcProj.containerKind) });
+      out.push({ id:o.value, label:label, other:!isEpic && !!docProj && docProj !== projId, common:!!(sameSet && docContainer) });
     });
     return out;
   }

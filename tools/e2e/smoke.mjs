@@ -274,13 +274,19 @@ async function main(){
     await waitFor(`document.body.dataset.view === "portfolio"`, "项目列表");
     await waitFor(`(() => { const row = document.querySelector('[data-open-project="${created.id}"]'); if(row) row.click(); return !!row; })()`, "临时项目行");
     await waitFor(`document.body.dataset.view === "project"`, "项目驾驶舱");
-    await waitFor(`document.querySelectorAll(".project-delivery-card").length === 4`, "交付卡片");
+    /* 分支卡只在配置了 Git 仓库时出现：无仓库实例是 3 张（文档/测试/版本），不要写死 4 */
+    await waitFor(`document.querySelectorAll(".project-delivery-card").length >= 3`, "交付卡片");
+    const hasBranchCard = await evaluate(`!!document.querySelector('[data-project-open="branches"]')`);
+    const cardCount = hasBranchCard ? 4 : 3;
+    await waitFor(`document.querySelectorAll(".project-delivery-card").length === ${cardCount}`, "交付卡片数量");
     await waitFor(`[...document.querySelectorAll(".project-delivery-card b")].every(b => b.textContent !== "—")`, "交付卡片数据", 15000);
     const cards = await evaluate(`[...document.querySelectorAll(".project-delivery-card")].map(b => b.textContent.replace(/\\s+/g, " ").trim())`);
-    assert(cards.length === 4, "交付卡片应为 4 张");
-    pass("驾驶舱交付卡片：" + cards.join(" / "));
+    assert(cards.length === cardCount, "交付卡片应为 " + cardCount + " 张");
+    pass("驾驶舱交付卡片 " + cardCount + " 张：" + cards.join(" / "));
 
-    for(const [kind, expected] of [["docs", "requirements"], ["tests", "testcases"], ["versions", "phase"], ["branches", "branches"]]){
+    const cardJumps = [["docs", "requirements"], ["tests", "testcases"], ["versions", "phase"]];
+    if(hasBranchCard) cardJumps.push(["branches", "branches"]);
+    for(const [kind, expected] of cardJumps){
       const view = await evaluate("document.body.dataset.view");
       if(view !== "project"){
         await evaluate("location.hash = '#/portfolio'");
@@ -322,16 +328,24 @@ async function main(){
   }finally{
     try{
       if(cdp && sessionId && created && created.id){
+        /* 删除项目要求空间主；用管理员跑冒烟时退回归档，避免测试数据留在默认视图里 */
         const res = await cdp.send("Runtime.evaluate", {
           expression: `(async () => {
             const { API } = await import("./js/core/api.js");
-            await API.del("/api/reqs/" + encodeURIComponent(${JSON.stringify(created.id)}) + "?confirm=" + encodeURIComponent(${JSON.stringify(created.name)}));
-            return true;
+            const id = ${JSON.stringify(created.id)};
+            try{
+              await API.del("/api/reqs/" + encodeURIComponent(id) + "?confirm=" + encodeURIComponent(${JSON.stringify(created.name)}));
+              return "deleted";
+            }catch(e){
+              await API.put("/api/reqs/" + encodeURIComponent(id) + "/archive?archived=true");
+              return "archived";
+            }
           })()`,
           awaitPromise: true, returnByValue: true
         }, sessionId);
-        const ok = res && res.result && res.result.value === true;
-        console.log(ok ? "  清理：临时项目已删除" : "  清理：临时项目删除失败，请手工删除 " + created.name);
+        const outcome = res && res.result && res.result.value;
+        console.log(outcome === "deleted" ? "  清理：临时项目已删除"
+          : (outcome === "archived" ? "  清理：非空间主，临时项目已归档（未删除）" : "  清理：临时项目处理失败，请手工处理 " + created.name));
       }
     }catch(e){
       console.log("  清理失败：" + e.message + "，请手工删除 " + (created && created.name));

@@ -28,18 +28,20 @@ class ReleaseRequestValidationTest {
         assertNamesField("environment", validator.validate(missing));
 
         missing.setEnvironment("production");
-        assertNamesField("targetKeys", validator.validate(missing));
-
-        missing.setTargetKeys(Collections.singletonList("cluster-east"));
+        /* 发布目标与制品标识已改为选填（sql/178）：缺失不报字段错误，只有元素/格式非法才报 */
+        assertTrue(validator.validate(missing).stream()
+                        .noneMatch(v -> v.getPropertyPath().toString().equals("targetKeys")),
+                "发布目标已改为选填，缺失时不应报错");
         assertNamesField("coverage", validator.validate(missing));
 
         missing.setCoverage("full");
-        assertNamesField("artifactRef", validator.validate(missing));
-
-        missing.setArtifactRef("release/app");
+        assertTrue(validator.validate(missing).stream()
+                        .noneMatch(v -> v.getPropertyPath().toString().equals("artifactRef")),
+                "制品标识已改为选填，缺失时不应报错");
         assertTrue(validator.validate(missing).stream()
                         .noneMatch(v -> v.getPropertyPath().toString().equals("artifactDigest")),
                 "制品 SHA256 已改为选填，缺失时不应报错");
+        assertNamesField("operation", validator.validate(missing));
 
         missing.setOperation("deploy");
         assertNamesField("actualTaskIds", validator.validate(missing));

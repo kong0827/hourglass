@@ -16,6 +16,10 @@ public class ReqDocView {
     private String categoryId;
     /** 所属项目名 */
     private String reqName;
+    /** 所属项目所在项目集（空 = 未归集）；前端判定「集内 / 公共区 / 集外」用，受限成员的项目列表里可能没有容器项目 */
+    private String reqSetId;
+    /** 所属项目的容器类型（split_container = 项目集公共区），口径同 requirement.container_kind */
+    private String reqContainerKind;
     private String title;
     /** 分类代码，见 DocumentType */
     private String docType;

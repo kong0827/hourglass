@@ -150,7 +150,7 @@
   <select id="selectViewByWorkspace" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
            d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
-           r.name AS req_name,
+           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            COALESCE(tc.task_count, 0) AS task_count,
@@ -375,7 +375,7 @@
   <select id="selectByDemand" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.title, d.doc_type, d.format, d.sort_order,
            d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
-           r.name AS req_name,
+           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            COALESCE(tc.task_count, 0) AS task_count,
@@ -544,7 +544,7 @@
   <select id="selectFavoriteViews" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
            d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
-           r.name AS req_name,
+           r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            COALESCE(tc.task_count, 0) AS task_count,

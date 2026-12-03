@@ -8799,7 +8799,8 @@ function enterDocHistoryView(){
     reqDocHistoryCurrentNo = maxNo + 1;
     if(nameEl) nameEl.textContent = doc ? (doc.title || "未命名文档") : "文档不可见";
     if(projEl){
-      var projName = doc && doc.reqId ? reqNameById(doc.reqId) : "";
+      /* 受限成员的项目列表里没有项目集公共区容器项目，项目名回落到文档自带 reqName */
+      var projName = doc && doc.reqId ? (reqNameById(doc.reqId) || doc.reqName || "") : "";
       projEl.textContent = projName ? " · " + projName : "";
     }
     reqDocHistorySel = null;
@@ -10329,7 +10330,8 @@ function renderReqDocTrash(items, append){
   }
   var html = items.map(function(d){
     var left = reqDocTrashDaysLeft(d.deletedAt);
-    var proj = d.reqId ? reqNameById(d.reqId) : "";
+    /* 回收站行不带 reqName，受限成员靠 reqDocProjectName 的文档列表回退取项目名 */
+    var proj = d.reqId ? reqDocProjectName(d.reqId) : "";
     var who = [proj || "未归属项目", d.owner || ""].filter(Boolean).join(" · ");
     return '<div class="trash-item" data-dtrash-row="' + esc(d.id) + '">' +
       '<span class="ti-main">' +
@@ -10468,7 +10470,8 @@ function populateReqDocSelect(keep){
     opts.push({ id:cur, reqId:reqId, title:"当前关联文档", docType:"other" });
   }
   sel.innerHTML = '<option value="">不关联</option>' + opts.map(function(d){
-    return '<option value="' + esc(d.id) + '" data-req="' + esc(d.reqId || "") + '">' +
+    return '<option value="' + esc(d.id) + '" data-req="' + esc(d.reqId || "") + '"' +
+      ' data-set="' + esc(d.reqSetId || "") + '" data-container="' + esc(d.reqContainerKind || "") + '">' +
       esc(docTypeName(d.docType)) + ' · ' + esc(d.title) + '</option>';
   }).join("");
   var selected = null;
@@ -10491,7 +10494,7 @@ function populateReqDocSelect(keep){
     hint.textContent = rt.drawerReadOnly ? "只读项目不可修改关联文档"
       : (!reqDocsLoaded && cur ? "文档列表加载失败；现在保存会保留原关联"
         : (orphan ? "当前关联文档不在可见范围或已删除；保存会保留关联"
-          : (selected ? (selectedProject && selectedProject.containerKind ? "公共区 · " : "") +
+          : (selected ? ((selectedProject && selectedProject.containerKind) || selected.reqContainerKind ? "公共区 · " : "") +
               reqDocProjectName(selected.reqId) + " · " + docTypeName(selected.docType)
             : "集内文档只建立引用，不改变工作项所属项目；集外文档会提示切换")));
   }
