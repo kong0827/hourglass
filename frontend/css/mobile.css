@@ -319,6 +319,10 @@ body.mob-sheet-open{overflow:hidden;}
 /* 列表「视图设置」入口：工具栏收进面板后仍保留入口 */
 [data-layout="mobile"] #view-list .smart-list-bar{position:relative;}
 [data-layout="mobile"] #view-list .smart-view-tabs{padding-right:78px;}
+/* 需求状态页签较多：窄屏换行，避免末尾「已关闭」被硬切；列表页有悬浮设置按钮仍保持横向滚动 */
+[data-layout="mobile"] #view-demands .smart-view-tabs{
+  flex-wrap:wrap;height:auto;overflow:visible;row-gap:4px;
+}
 .smart-mob-settings{display:none;}
 [data-layout="mobile"] #view-list .smart-mob-settings{
   display:inline-flex;align-items:center;gap:5px;

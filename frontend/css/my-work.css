@@ -376,10 +376,12 @@ body[data-view="mine"] #pageHead.mw-empty .ph-acts{display:none !important;}
 [data-layout="mobile"] .mw-page{gap:0;}
 [data-layout="mobile"] .mw-tabs{
   margin-top:4px;border-bottom:1px solid var(--border);
+  flex-wrap:wrap;height:auto;
   overflow-x:auto;scrollbar-width:none;
 }
 [data-layout="mobile"] .mw-tabs::-webkit-scrollbar{display:none;}
-[data-layout="mobile"] .mw-tab{height:46px;margin-right:18px;font-size:13px;}
+/* 收紧间距让四个页签在 390 一行放下；再多则换行，避免末尾被硬切 */
+[data-layout="mobile"] .mw-tab{height:46px;margin-right:10px;font-size:13px;}
 [data-layout="mobile"] .mw-brief{
   margin-top:10px;padding:9px 11px;font-size:12px;
   flex-wrap:wrap;gap:6px 8px;align-items:flex-start;
