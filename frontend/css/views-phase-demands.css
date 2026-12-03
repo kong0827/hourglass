@@ -1743,3 +1743,42 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 
 /* 屏5 入口：关联文档卡片头右侧，复用 AI 动作色 */
 .read-card-head .dem-ai-prd{margin-left:auto;}
+
+/* ===== 发布表单「AI 修正」确认层（js/core/release-ai-fix.js） ===== */
+.ai-fix-state{margin:0 0 10px;font-size:12.5px;line-height:1.7;color:var(--text-2);}
+.ai-fix-state.is-error{
+  padding:8px 10px;border:1px solid var(--danger-border);border-radius:var(--r-sm);
+  background:var(--danger-soft);color:var(--danger-fg);
+}
+.ai-fix-state .btn{margin-left:8px;vertical-align:middle;}
+.ai-fix-list{display:flex;flex-direction:column;gap:8px;}
+.ai-fix-row{
+  display:flex;gap:10px;align-items:flex-start;padding:10px 12px;cursor:pointer;
+  border:1px solid var(--border);border-radius:11px;background:var(--surface);
+  transition:border-color var(--dur-base),background var(--dur-base);
+}
+.ai-fix-row:hover{border-color:var(--border-strong);background:var(--surface-sunken);}
+.ai-fix-row input[type=checkbox]{
+  flex:0 0 auto;width:16px;height:16px;margin:2px 0 0;accent-color:var(--primary);cursor:pointer;
+}
+.ai-fix-main{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto;}
+.ai-fix-field{font-size:12.5px;font-weight:650;color:var(--text);}
+.ai-fix-change{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--text-2);}
+.ai-fix-change .from{
+  padding:1px 6px;border-radius:var(--r-sm);background:var(--surface-sunken);
+  color:var(--text-3);text-decoration:line-through;word-break:break-word;
+}
+.ai-fix-change .arrow{color:var(--text-3);}
+.ai-fix-change .to{
+  padding:1px 6px;border-radius:var(--r-sm);background:var(--plum-soft);
+  color:var(--plum-fg);font-weight:600;word-break:break-word;
+}
+.ai-fix-reason{font-size:11.5px;line-height:1.6;color:var(--text-3);}
+.ai-fix-note{
+  margin:10px 0 0;padding:8px 10px;font-size:12px;line-height:1.65;color:var(--text-2);
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);
+}
+@media (max-width:720px){
+  .modal-layer.ai-fix-layer{padding:0;}
+  .ai-fix-row{padding:9px 10px;}
+}

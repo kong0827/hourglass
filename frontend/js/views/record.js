@@ -12,6 +12,7 @@ import {
   releasePlanNoText, releaseNoText, taskVersionIds
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
+import { openReleaseFix } from "../core/release-ai-fix.js";
 
 var host = null, seq = 0;
 var ver = null, reqId = "", versionId = "";
@@ -629,11 +630,14 @@ function actBtn(act){
 function errorHTML(){
   if(!errorMsg) return "";
   var info = errorInfo || { title:"没保存成功", detail:errorMsg, hint:"", acts:[] };
+  var acts = (info.acts || []).map(actBtn).filter(Boolean);
+  if(canPublish()){
+    acts.push('<button class="btn sm soft" type="button" data-rec-ai-fix title="按报错与候选清单给出可确认的字段修正；只改本页表单，不自动保存">让 AI 修正</button>');
+  }
   return '<div class="record-error-h">' + iconText("alert") + '<b>' + esc(info.title) + '</b></div>'
     + '<p class="record-error-d">' + esc(info.detail || errorMsg) + '</p>'
     + (info.hint ? '<p class="record-error-hint">' + esc(info.hint) + '</p>' : "")
-    + (info.acts && info.acts.length ? '<div class="record-error-acts">'
-      + info.acts.map(actBtn).filter(Boolean).join("") + '</div>' : "");
+    + (acts.length ? '<div class="record-error-acts">' + acts.join("") + '</div>' : "");
 }
 function showError(msg, focusSel, ex){
   readInputs();
@@ -651,6 +655,64 @@ function showError(msg, focusSel, ex){
   if(!el) return;
   if(el.matches("input,select,textarea")) el.classList.add("is-error");
   try{ el.focus({ preventScroll:true }); }catch(e2){ /* noop */ }
+}
+/* 报错时让 AI 按候选清单给字段修正：只回填本页 form，保存仍由用户点 */
+function aiErrorText(){
+  var parts = [];
+  if(errorInfo && errorInfo.title) parts.push("现象：" + errorInfo.title);
+  if(errorMsg) parts.push("原始报错：" + errorMsg);
+  if(errorInfo && errorInfo.hint) parts.push("页面建议：" + errorInfo.hint);
+  return parts.join("\n").slice(0, 1000);
+}
+function openFix(){
+  readInputs();
+  openReleaseFix({
+    mode: "record",
+    projectId: reqId,
+    versionName: ver ? ver.name : "",
+    error: aiErrorText(),
+    draft: {
+      planId: form.planId,
+      environment: form.environment,
+      result: form.result,
+      relatedReleaseId: form.relatedReleaseId,
+      artifactRef: form.artifactRef
+    },
+    plans: plans.map(function(p){
+      return {
+        id: p.id, name: planDisplayName(p),
+        environment: p.environment || "production", coverage: p.coverage || "full",
+        status: p.status || "draft", plannedAt: p.plannedAt || "",
+        targetKeys: (p.targetKeys || []).join("\n")
+      };
+    }),
+    events: records.map(function(r){
+      return {
+        id: r.id, label: releaseNoText(r.releaseNo) || ("#" + r.id),
+        result: r.result || "", environment: r.environment || "",
+        operation: r.operation || "", artifactRef: r.artifactRef || "",
+        artifactDigest: r.artifactDigest || "", occurredAt: r.occurredAt || "",
+        targetKeys: (r.targetKeys || []).join("\n")
+      };
+    }),
+    members: members.map(function(m){ return { id: m.id, name: m.name }; }),
+    onApply: applyAiFixes
+  });
+}
+function applyAiFixes(changes){
+  var allowed = ["planId", "environment", "result", "relatedReleaseId", "artifactRef"], n = 0;
+  readInputs();
+  changes.forEach(function(ch){
+    if(!ch || allowed.indexOf(ch.field) === -1) return;
+    form[ch.field] = ch.to || "";
+    n++;
+  });
+  if(form.result !== "failed") form.failureReason = "";
+  if(form.result === "rollback" || form.result === "redeploy") syncRelated(false);
+  else form.relatedReleaseId = "";
+  errorMsg = ""; errorInfo = null;
+  render();
+  toast("已写入 AI 建议的 " + n + " 项，请核对后再保存", "fs");
 }
 function wire(){
   host.querySelector("[data-rec-plan]").addEventListener("change", function(e){
@@ -707,6 +769,7 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-rec-retry]")){ load(parseRoute() || {}); return; }
+    if(e.target.closest("[data-rec-ai-fix]")){ openFix(); return; }
     if(e.target.closest("[data-rec-save]")){ save(); return; }
   });
   host.addEventListener("input", function(e){

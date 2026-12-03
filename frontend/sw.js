@@ -98,6 +98,7 @@ var SHELL = [
   "js/core/realtime.js",
   "js/core/recent-visits.js",
   "js/core/release-ai.js",
+  "js/core/release-ai-fix.js",
   "js/core/router.js",
   "js/core/search-palette.js",
   "js/core/shell.js",

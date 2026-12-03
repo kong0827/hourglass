@@ -350,6 +350,15 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("versionId", true, "版本 ID"),
                         AiCapabilityParam.of("planId", false, "发布计划 ID"))));
 
+        list.add(spec("release.fix", "AI 修正发布表单", "校验拦住时按报错与候选清单给出可确认的字段修正，只回填表单不自动保存",
+                "release", Arrays.asList(CTX_RELEASE_DETAIL), "field_changes",
+                "/api/ai/release-fix", null,
+                AiIntents.RELEASE_FIX, true, true, false, 20,
+                params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
+                        AiCapabilityParam.of("mode", true, "record = 发布记录，workbench = 发布工作台"),
+                        AiCapabilityParam.of("versionName", false, "版本名称"),
+                        AiCapabilityParam.of("error", true, "校验拦截的报错文案"))));
+
         list.add(spec("report.weekly", "润色周报", "把这一周的回顾数据润色成可以直接发出去的周报",
                 "report", Arrays.asList(CTX_REPORT_WEEKLY), "text",
                 "/api/ai/review/polish", null,

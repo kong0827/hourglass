@@ -14,6 +14,8 @@ import com.hourglass.dto.AiDraftRequest;
 import com.hourglass.dto.AiDraftResponse;
 import com.hourglass.dto.AiFormDraftRequest;
 import com.hourglass.dto.AiFormDraftResponse;
+import com.hourglass.dto.AiReleaseFixRequest;
+import com.hourglass.dto.AiReleaseFixResponse;
 import com.hourglass.dto.AiTaskIntentRequest;
 import com.hourglass.dto.AiTaskIntentResponse;
 import com.hourglass.dto.AiVersionDescRequest;
@@ -26,6 +28,7 @@ import com.hourglass.service.AiCapabilityRegistry;
 import com.hourglass.service.AiDemandIntentService;
 import com.hourglass.service.AiDrawerService;
 import com.hourglass.service.AiDraftService;
+import com.hourglass.service.AiReleaseFixService;
 import com.hourglass.service.AiTaskIntentService;
 import com.hourglass.service.AiUsageService;
 import com.hourglass.service.WorkspaceService;
@@ -49,18 +52,21 @@ public class AiDraftController {
     private final AiDemandIntentService demandIntentService;
     private final AiTaskIntentService taskIntentService;
     private final AiDrawerService drawerService;
+    private final AiReleaseFixService releaseFixService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
     private final AiCapabilityGuard capabilityGuard;
 
     public AiDraftController(AiDraftService draftService, AiDemandIntentService demandIntentService,
                              AiTaskIntentService taskIntentService, AiDrawerService drawerService,
+                             AiReleaseFixService releaseFixService,
                              WorkspaceService workspaceService,
                              AiUsageService usageService, AiCapabilityGuard capabilityGuard) {
         this.draftService = draftService;
         this.demandIntentService = demandIntentService;
         this.taskIntentService = taskIntentService;
         this.drawerService = drawerService;
+        this.releaseFixService = releaseFixService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
         this.capabilityGuard = capabilityGuard;
@@ -233,6 +239,26 @@ public class AiDraftController {
         long started = System.currentTimeMillis();
         try {
             AiCaseStepsResponse res = drawerService.caseSteps(userId, ws.getId(), req);
+            usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
+            return ApiResult.ok(res);
+        } catch (RuntimeException e) {
+            usageService.record(ws.getId(), intent, null, false, System.currentTimeMillis() - started);
+            throw e;
+        }
+    }
+
+    /** 发布记录 / 工作台被校验拦住时给出字段修正建议：只回给表单，用户在弹层里勾选后才写入，不自动保存 */
+    @PostMapping("/api/ai/release-fix")
+    public ApiResult<AiReleaseFixResponse> releaseFix(@Valid @RequestBody AiReleaseFixRequest req,
+                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        String capabilityId = "release.fix";
+        capabilityGuard.check(ws.getId(), capabilityId);
+        String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
+        long started = System.currentTimeMillis();
+        try {
+            AiReleaseFixResponse res = releaseFixService.generate(userId, ws.getId(), req);
             usageService.record(ws.getId(), intent, res.getUsage(), true, System.currentTimeMillis() - started);
             return ApiResult.ok(res);
         } catch (RuntimeException e) {
