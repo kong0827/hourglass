@@ -7,6 +7,7 @@ import com.hourglass.common.Texts;
 import com.hourglass.common.Webhooks;
 import com.hourglass.dto.RepoSaveRequest;
 import com.hourglass.entity.ProjectRepo;
+import com.hourglass.entity.ProjectRepoProject;
 import com.hourglass.entity.Requirement;
 import com.hourglass.mapper.DevBranchMapper;
 import com.hourglass.mapper.ProjectRepoMapper;
@@ -15,7 +16,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -52,6 +55,7 @@ public class RepoService {
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
         List<ProjectRepo> repos = repoMapper.selectVisible(workspaceId, viewerId);
         fillBranchCounts(workspaceId, repos);
+        fillProjects(workspaceId, userId, repos);
         for (ProjectRepo repo : repos) {
             publicView(repo);
         }
@@ -68,9 +72,61 @@ public class RepoService {
 
     public ProjectRepo getPublic(String workspaceId, String userId, String id) {
         ProjectRepo repo = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, repo.getReqId());
+        assertRepoView(workspaceId, userId, repo);
         fillBranchCounts(workspaceId, java.util.Collections.singletonList(repo));
+        fillProjects(workspaceId, userId, java.util.Collections.singletonList(repo));
         return publicView(repo);
+    }
+
+    /** 共享仓库：任一关联项目可见即可见；未回填关联表时回落到主项目。 */
+    private void assertRepoView(String workspaceId, String userId, ProjectRepo repo) {
+        List<String> projectIds = repoMapper.selectProjectIds(repo.getId());
+        if (projectIds.isEmpty()) {
+            projectIds = java.util.Collections.singletonList(repo.getReqId());
+        }
+        for (String projectId : projectIds) {
+            if (projectAccess.canView(workspaceId, userId, projectId)) {
+                return;
+            }
+        }
+        throw AppException.notFound("项目不存在或你没有访问权限：" + repo.getReqId());
+    }
+
+    /** 批量补关联项目；只下发查看人可见的项目，避免带出隐藏项目名。 */
+    private void fillProjects(String workspaceId, String userId, List<ProjectRepo> repos) {
+        if (repos.isEmpty()) {
+            return;
+        }
+        List<String> ids = new ArrayList<String>();
+        for (ProjectRepo repo : repos) {
+            ids.add(repo.getId());
+        }
+        Map<String, List<ProjectRepoProject>> byRepo = new HashMap<String, List<ProjectRepoProject>>();
+        for (ProjectRepoProject row : repoMapper.selectProjectsByRepoIds(workspaceId, ids)) {
+            List<ProjectRepoProject> list = byRepo.get(row.getRepoId());
+            if (list == null) {
+                list = new ArrayList<ProjectRepoProject>();
+                byRepo.put(row.getRepoId(), list);
+            }
+            list.add(row);
+        }
+        java.util.Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
+        for (ProjectRepo repo : repos) {
+            List<ProjectRepoProject> list = byRepo.get(repo.getId());
+            if (list == null) {
+                list = new ArrayList<ProjectRepoProject>();
+            } else if (!hidden.isEmpty()) {
+                List<ProjectRepoProject> visible = new ArrayList<ProjectRepoProject>();
+                for (ProjectRepoProject project : list) {
+                    if (!hidden.contains(project.getProjectId())) {
+                        visible.add(project);
+                    }
+                }
+                list = visible;
+            }
+            repo.setProjects(list);
+            repo.setShared(list.size() > 1);
+        }
     }
 
     /** 仓库列表与详情要显示「进行中 / 待确认」：一次按仓库×生命周期汇总，避免每个仓库各查一次 */
@@ -107,13 +163,16 @@ public class RepoService {
         repo.setId(Ids.gen("R"));
         repo.setWorkspaceId(workspaceId);
         repo.setCreatedBy(userId);
-        apply(repo, workspaceId, req, true);
+        List<String> projectIds = resolveProjectIds(req, true, repo);
+        String primary = resolvePrimary(req, repo, projectIds);
+        apply(repo, workspaceId, req, true, projectIds, primary);
         try {
             repoMapper.insert(repo);
         } catch (org.springframework.dao.DuplicateKeyException e) {
             throw AppException.badRequest("同一空间已绑定该项目（地址 + 项目标识）："
                     + repo.getRepoUrl() + " / " + repo.getProjectRef());
         }
+        repoMapper.insertProjectLinks(repo.getId(), workspaceId, projectIds);
         return publicView(repoMapper.selectById(repo.getId()));
     }
 
@@ -121,15 +180,16 @@ public class RepoService {
     public ProjectRepo update(String userId, String workspaceId, String id, RepoSaveRequest req) {
         ProjectRepo repo = get(workspaceId, id);
         boolean hasBranches = !branchMapper.selectByRepo(workspaceId, id).isEmpty();
-        if (Texts.trimToNull(req.getReqId()) != null
-                && !repo.getReqId().equals(req.getReqId().trim())
-                && hasBranches) {
-            /* 已跟踪分支的 req_id 来自旧项目；换项目会让「谁的仓库分支」彻底错位 */
-            throw AppException.badRequest("该仓库已有同步分支，不能更换所属项目；请先解绑仓库");
+        /* projects 为空表示本次不调整关联（兼容旧前端只传 reqId） */
+        List<String> projectIds = resolveProjectIds(req, false, repo);
+        String primary = projectIds == null ? repo.getReqId() : resolvePrimary(req, repo, projectIds);
+        if (primary != null && !primary.equals(repo.getReqId()) && hasBranches) {
+            /* 已跟踪分支的 req_id 来自旧主项目；换主项目会让「谁的仓库分支」彻底错位 */
+            throw AppException.badRequest("该仓库已有同步分支，不能更换主项目；请先解绑仓库");
         }
         String oldUrl = Texts.trimToNull(repo.getRepoUrl());
         String oldRef = Texts.trimToNull(repo.getProjectRef());
-        apply(repo, workspaceId, req, false);
+        apply(repo, workspaceId, req, false, projectIds, primary);
         if (hasBranches && (!Objects.equals(oldUrl, Texts.trimToNull(repo.getRepoUrl()))
                 || !Objects.equals(oldRef, Texts.trimToNull(repo.getProjectRef())))) {
             /* 换地址或项目标识等于换一个远程仓库：已有分支的 SHA/合并事实会张冠李戴 */
@@ -141,6 +201,10 @@ public class RepoService {
             throw AppException.badRequest("同一空间已绑定该项目（地址 + 项目标识）："
                     + repo.getRepoUrl() + " / " + repo.getProjectRef());
         }
+        if (projectIds != null) {
+            repoMapper.deleteProjectLinks(id);
+            repoMapper.insertProjectLinks(id, workspaceId, projectIds);
+        }
         return publicView(repoMapper.selectById(id));
     }
 
@@ -151,9 +215,15 @@ public class RepoService {
         return publicView(repoMapper.selectById(id));
     }
 
+    /** 项目删除：只解除关联；没有剩余关联的仓库才删除（共享仓库留给其他项目继续同步）。 */
     @Transactional
     public void deleteByReq(String workspaceId, String reqId) {
-        repoMapper.deleteByReq(workspaceId, reqId);
+        repoMapper.deleteProjectLinksByProject(workspaceId, reqId);
+        for (ProjectRepo repo : repoMapper.selectByWorkspace(workspaceId)) {
+            if (repoMapper.countProjectLinks(repo.getId()) == 0) {
+                repoMapper.deleteById(workspaceId, repo.getId());
+            }
+        }
     }
 
     /** 同步用明文令牌；密文解不开时明确要求重填，绝不把密文当令牌发出去 */
@@ -179,17 +249,49 @@ public class RepoService {
         return repo;
     }
 
-    private void apply(ProjectRepo repo, String workspaceId, RepoSaveRequest req, boolean creating) {
-        String reqId = Texts.trimToNull(req.getReqId());
-        if (creating && reqId == null) {
-            throw AppException.badRequest("请选择所属项目");
+    /**
+     * 请求里的关联项目：显式 projects 优先，并与 reqId 合并；更新时两者都没传返回 null，
+     * 表示「本次不动关联」（旧前端只改令牌/导入策略）。
+     */
+    private List<String> resolveProjectIds(RepoSaveRequest req, boolean creating, ProjectRepo repo) {
+        if (!creating && req.getProjects() == null) {
+            /* 更新时只有显式传了关联项目数组才调整关联；旧调用只改令牌/导入策略 */
+            return null;
         }
-        if (reqId != null) {
-            Requirement r = requirementMapper.selectById(reqId);
-            if (r == null || !workspaceId.equals(r.getWorkspaceId())) {
-                throw AppException.badRequest("所属项目不存在：" + reqId);
+        LinkedHashSet<String> ids = new LinkedHashSet<String>();
+        if (req.getProjects() != null) {
+            for (String raw : req.getProjects()) {
+                String id = Texts.trimToNull(raw);
+                if (id != null) {
+                    ids.add(id);
+                }
             }
-            repo.setReqId(reqId);
+        }
+        String reqId = Texts.trimToNull(req.getReqId());
+        if (reqId != null) {
+            ids.add(reqId);
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("请至少保留一个关联项目");
+        }
+        return new ArrayList<String>(ids);
+    }
+
+    private String resolvePrimary(RepoSaveRequest req, ProjectRepo repo, List<String> projectIds) {
+        String primary = Texts.trimToNull(req.getReqId());
+        if (primary == null) {
+            primary = Texts.trimToNull(repo.getReqId());
+        }
+        if (primary == null || !projectIds.contains(primary)) {
+            primary = projectIds.get(0);
+        }
+        return primary;
+    }
+
+    private void apply(ProjectRepo repo, String workspaceId, RepoSaveRequest req, boolean creating,
+                       List<String> projectIds, String primary) {
+        if (projectIds != null) {
+            applyProjects(repo, workspaceId, projectIds, primary);
         }
         String repoUrl = normalizeUrl(req.getRepoUrl(), creating);
         if (repoUrl != null) {
@@ -255,6 +357,35 @@ public class RepoService {
                 repo.setTokenCipher(aiCrypto.encrypt(token));
             }
         }
+    }
+
+    /**
+     * 关联项目校验：全部属于当前空间；多于一个时必须是同一项目集。
+     * 没有项目集的项目不能共享 —— 共享的边界是项目集，不是空间。
+     */
+    private void applyProjects(ProjectRepo repo, String workspaceId, List<String> projectIds, String primary) {
+        String sharedSetId = null;
+        String sharedSetName = null;
+        for (String projectId : projectIds) {
+            Requirement r = requirementMapper.selectById(projectId);
+            if (r == null || !workspaceId.equals(r.getWorkspaceId())) {
+                throw AppException.badRequest("所属项目不存在：" + projectId);
+            }
+            String setId = Texts.trimToNull(r.getSetId());
+            if (projectIds.size() > 1) {
+                if (setId == null) {
+                    throw AppException.badRequest("「" + r.getName() + "」不属于任何项目集，不能与其他项目共用仓库");
+                }
+                if (sharedSetId == null) {
+                    sharedSetId = setId;
+                    sharedSetName = r.getName();
+                } else if (!sharedSetId.equals(setId)) {
+                    throw AppException.badRequest("共用仓库只允许同一项目集内的项目：「"
+                            + sharedSetName + "」与「" + r.getName() + "」不在同一项目集");
+                }
+            }
+        }
+        repo.setReqId(primary);
     }
 
     private String normalizeUrl(String raw, boolean creating) {

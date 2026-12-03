@@ -42,6 +42,23 @@ public interface DemandMapper {
     /** 交付驾驶舱版本筛选项：按当前其他筛选条件聚合 */
     List<Map<String, Object>> selectWorkpageVersions(@Param("q") DemandQuery query);
 
+    /** 待确认汇总：与队列同一筛选口径，按原因聚合；snoozed 计数由调用方另查。 */
+    Map<String, Object> confirmCounts(@Param("q") DemandQuery query);
+
+    /** 待确认「稍后提醒」：同一需求同一人只保留一条到期时间。 */
+    int upsertConfirmSnooze(@Param("workspaceId") String workspaceId,
+                            @Param("demandId") String demandId,
+                            @Param("userId") String userId,
+                            @Param("until") java.time.LocalDateTime until);
+
+    int deleteConfirmSnooze(@Param("workspaceId") String workspaceId,
+                            @Param("demandId") String demandId,
+                            @Param("userId") String userId);
+
+    int deleteConfirmSnoozes(@Param("workspaceId") String workspaceId,
+                             @Param("userId") String userId,
+                             @Param("ids") List<String> ids);
+
     /** 项目列表需求计数：只返回聚合结果，不加载需求明细 */
     List<Map<String, Object>> countGroupByReq(@Param("workspaceId") String workspaceId);
 

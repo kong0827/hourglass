@@ -37,7 +37,7 @@ var caseCreators = [];
 var caseFacetCounts = { module:{}, owner:{}, priority:{}, creator:{} };
 var caseModuleNodes = [];  /* 项目目录树：服务端 DFS 扁平列表，带层级与计数 */
 var caseModuleIdCounts = {};
-var casePageSize = 100;    /* 每页条数：50 / 100 / 200 */
+var casePageSize = 100;    /* 每页条数：50 / 100（服务端单页上限 100） */
 var caseSort = "created";
 var caseSortDir = "desc";
 var caseSearchWide = false; /* false 只搜标题/编号/分类，true 才搜前置、数据与步骤 */
@@ -4445,7 +4445,7 @@ function applyTcView(v){
   caseSearchWide = !!(p.wide === 1 || p.wide === true);
   caseSort = CASE_SORTS.some(function(s){ return s[0] === p.sort; }) ? p.sort : "created";
   caseSortDir = p.sortDir === "asc" ? "asc" : "desc";
-  casePageSize = [50, 100, 200].indexOf(Number(p.pageSize)) >= 0 ? Number(p.pageSize) : 100;
+  casePageSize = [50, 100].indexOf(Number(p.pageSize)) >= 0 ? Number(p.pageSize) : 100;
   caseGroupBy = CASE_GROUP_DIMS.some(function(d){ return d[0] === p.groupBy; }) ? (p.groupBy || "") : "";
   tcMode = p.mode === "coverage" ? "coverage"
     : (p.mode === "report" ? "report" : (p.mode === "plans" ? "plans" : "cases"));
@@ -12570,7 +12570,7 @@ if($("tcGroupBy")){
 }
 if($("tcPageSize")){
   $("tcPageSize").addEventListener("change", function(){
-    casePageSize = Number(this.value) || 100;
+    casePageSize = Math.min(100, Number(this.value) || 100);
     loadCases();
   });
 }

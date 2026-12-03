@@ -407,6 +407,7 @@ function buildDom(){
         '<div class="ai-head-title">AI 助手</div>' +
         '<div class="ai-head-sub" id="aiHeadSub">正在读取当前空间…</div>' +
       '</div>' +
+      '<button class="ai-what-btn" type="button" data-ai-tour-open title="AI 能做什么">AI 能做什么</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-history aria-label="历史会话" title="历史会话">' + icon("clock", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-reset aria-label="新对话" title="新对话">' + icon("plus", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-close aria-label="关闭助手">' + icon("close", 16) + '</button>' +
@@ -530,7 +531,19 @@ function bind(){
   });
   els.draftSlot.addEventListener("input", function(e){
     if(planState) onPlanEdit(e);
-    else { noteDraftUpdateInput(e); clearPreview(); syncDraftState(); }
+    else {
+      noteDraftUpdateInput(e);
+      clearPreview();
+      if(draft && draft.action === "create_version" && e.target.matches("[data-ai-title]")){
+        draft.titleSuggested = false;
+        dropSuggestionBadge(e.target);
+      }
+      if(draft && draft.action === "update_version" && e.target.matches("[data-ai-version-name]")){
+        draft.titleSuggested = false;
+        dropSuggestionBadge(e.target);
+      }
+      syncDraftState();
+    }
   });
   els.draftSlot.addEventListener("change", function(e){
     if(planState) onPlanChange(e);
@@ -1933,7 +1946,7 @@ function createDemandBody(){
 }
 
 function versionBody(){
-  return '<label class="ai-field"><span>版本名称</span>' +
+  return '<label class="ai-field"><span>版本名称' + (draft.titleSuggested ? ' <em>建议，可修改</em>' : '') + '</span>' +
       '<input type="text" maxlength="40" data-ai-title value="' + esc(draft.title) + '" placeholder="例如 V0.9 或 2026-12-10 发布" />' +
     '</label>' +
     '<div class="ai-field-row">' +
@@ -1942,6 +1955,13 @@ function versionBody(){
     '</div>' +
     '<div class="ai-chips">' + chip(draft.projectName) +
       chip(draft.targetDate ? "目标 " + draft.targetDate : "") + '</div>';
+}
+
+/* 用户改过名称后就不再是系统建议，撤掉标签避免误导 */
+function dropSuggestionBadge(input){
+  var label = input && input.closest("label");
+  var em = label && label.querySelector("span em");
+  if(em && em.parentNode) em.parentNode.removeChild(em);
 }
 
 /* update_doc：改名 / 调整分类 / 调整父文档，均限文档所属范围 */
@@ -2036,7 +2056,8 @@ function updateVersionBody(){
   html += '<div class="ai-target"><div class="ai-target-title">' + esc(draft.versionTitle || "版本") + '</div>' +
     (draft.projectName ? '<div class="ai-target-meta">' + esc(draft.projectName) + '</div>' : "") + '</div>';
   return html +
-    '<label class="ai-field"><span>版本名称 <em>留空则不修改</em></span>' +
+    '<label class="ai-field"><span>版本名称' +
+      (draft.titleSuggested ? ' <em>建议，可修改</em>' : ' <em>留空则不修改</em>') + '</span>' +
       '<input maxlength="40" data-ai-version-name value="' + esc(draft.title) + '" placeholder="不修改" /></label>' +
     '<label class="ai-field"><span>版本说明 <em>编辑后留空则清空</em></span>' +
       '<textarea maxlength="2000" data-ai-version-desc placeholder="编辑后留空则清空">' + esc(draft.description) + '</textarea></label>' +
@@ -3569,7 +3590,7 @@ function planFieldsHTML(step){
       }
     }
   } else if(step.action === "create_version"){
-    html += '<label class="ai-field"><span>版本名称</span>' +
+    html += '<label class="ai-field"><span>版本名称' + (d.titleSuggested ? ' <em>建议，可修改</em>' : '') + '</span>' +
         '<input type="text" maxlength="40" data-ai-plan-edit="title" data-ai-plan-index="' + idx + '"' +
           ' value="' + esc(d.title) + '" placeholder="版本名称" /></label>';
     if(step.projectSlot){
@@ -3922,6 +3943,10 @@ function onPlanEdit(e){
   if(!step || step.status === "ok") return;
   var f = el.getAttribute("data-ai-plan-edit");
   var val = el.value;
+  if(f === "title" && step.action === "create_version"){
+    step.draft.titleSuggested = false;
+    dropSuggestionBadge(el);
+  }
   if(f === "commentTargetType" && (typeof step.draft.demandIdFromStep === "number" || typeof step.draft.taskIdFromStep === "number")) return;
   if(f === "mentionUserIds"){
     val = Array.prototype.slice.call(el.selectedOptions).map(function(o){ return o.value; });
@@ -4506,4 +4531,7 @@ function openAssistantWith(prefill){
   }, 60);
 }
 
-export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith };
+/* 供 AI 引导等外部模块收起面板：面板已收起时是空操作 */
+function closeAssistant(){ closePanel(); }
+
+export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant };

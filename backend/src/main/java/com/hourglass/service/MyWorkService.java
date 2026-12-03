@@ -89,6 +89,9 @@ public class MyWorkService {
         /* 待我执行：测试计划执行人是我、未完成；只算当前空间 */
         int planCount = myWorkMapper.countMyTestPlans(workspaceId, userId);
 
+        /* 待我确认：指派给我的人工确认型里程碑（自动型不进待办） */
+        int milestoneCount = myWorkMapper.countMyMilestones(workspaceId, userId);
+
         /* 未归档项目数（按可见范围）：前端据此把空空间的「新建工作项」换成「新建项目」 */
         int projectCount = requirementMapper.countActive(workspaceId,
                 projectAccess.viewerScope(workspaceId, userId));
@@ -99,6 +102,7 @@ public class MyWorkService {
         pending.put("test", testCount);
         pending.put("review", reviewCount);
         pending.put("plans", planCount);
+        pending.put("milestones", milestoneCount);
 
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("pending", pending);
@@ -124,6 +128,35 @@ public class MyWorkService {
         List<com.hourglass.dto.MyTestPlanRow> items = total <= safeOffset
                 ? new ArrayList<com.hourglass.dto.MyTestPlanRow>()
                 : myWorkMapper.selectMyTestPlans(workspaceId, userId, safeOffset, safeLimit);
+        Map<String, Object> res = new LinkedHashMap<String, Object>();
+        res.put("items", items);
+        res.put("total", total);
+        res.put("offset", safeOffset);
+        res.put("limit", safeLimit);
+        res.put("hasMore", safeOffset + items.size() < total);
+        res.put("updatedAt", LocalDateTime.now().format(TIME_FORMAT));
+        return res;
+    }
+
+    /** 待我确认：指派给我的人工确认型里程碑分页（未达成、项目可见且未归档） */
+    public Map<String, Object> milestones(String workspaceId, String userId, int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.max(1, Math.min(MAX_PAGE_SIZE, limit));
+        int total = myWorkMapper.countMyMilestones(workspaceId, userId);
+        List<com.hourglass.dto.MyMilestoneRow> items = total <= safeOffset
+                ? new ArrayList<com.hourglass.dto.MyMilestoneRow>()
+                : myWorkMapper.selectMyMilestones(workspaceId, userId, safeOffset, safeLimit);
+        java.time.LocalDate today = java.time.LocalDate.now();
+        for (com.hourglass.dto.MyMilestoneRow row : items) {
+            if (row.getTargetDate() != null && row.getTargetDate().isBefore(today)) {
+                long days = java.time.temporal.ChronoUnit.DAYS.between(row.getTargetDate(), today);
+                row.setStatus("overdue");
+                row.setGapText("已逾期 " + days + " 天，等待确认或改期");
+            } else {
+                row.setStatus("pending");
+                row.setGapText("等待负责人确认达成");
+            }
+        }
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("items", items);
         res.put("total", total);

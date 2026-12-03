@@ -155,6 +155,10 @@ public interface DevBranchMapper {
     /** 项目删除：仓库绑定清除，分支转为人工墓碑 */
     int detachByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
+    /** 共享仓库的主项目被删除：把该仓库下分支的 req_id 改到剩余关联项目（不刷新 updated_at） */
+    int updateReqIdByRepo(@Param("workspaceId") String workspaceId, @Param("repoId") String repoId,
+                          @Param("reqId") String reqId);
+
     int insert(DevBranch branch);
 
     /** 只更新基础信息（名字/负责人/目标分支/备注），状态走 updateStatus */

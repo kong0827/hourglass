@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>通用检索工具 · 对话原型（P1 / P2）</title>
+<link rel="stylesheet" href="../../frontend/css/tokens.css" />
+<link rel="stylesheet" href="../../frontend/css/base.css" />
+<link rel="stylesheet" href="../../frontend/css/components.css" />
+<link rel="stylesheet" href="../../frontend/css/assistant.css" />
+<style>
+  /* ===== 仅原型壳层；助手面板全部复用真实 assistant.css ===== */
+  body{display:block;height:auto;overflow-y:auto;background:var(--bg-app);}
+
+  .proto-head{
+    max-width:1240px;margin:0 auto;padding:18px 24px 10px;
+    display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  }
+  .proto-brand{display:flex;gap:12px;align-items:center;}
+  .proto-brand .mark{
+    width:38px;height:38px;border-radius:11px;display:grid;place-items:center;flex:none;
+    background:linear-gradient(135deg,var(--primary-hover),var(--primary));color:var(--text-inverse);
+    box-shadow:0 6px 16px rgba(37,99,235,.28);
+  }
+  .proto-brand h1{font-size:17px;margin:0;letter-spacing:.2px;}
+  .proto-brand p{margin:2px 0 0;color:var(--text-3);font-size:12px;}
+  .proto-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+
+  .scene-tabs{max-width:1240px;margin:0 auto;padding:0 24px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+  .scene-tab{
+    border:1px solid transparent;background:transparent;color:var(--text-2);border-radius:9px;
+    padding:7px 12px;font-size:12.5px;display:inline-flex;gap:7px;align-items:center;
+  }
+  .scene-tab .num{
+    width:18px;height:18px;border-radius:50%;background:var(--surface-active);color:var(--text-2);
+    display:grid;place-items:center;font-size:11px;font-weight:600;
+  }
+  .scene-tab:hover{background:var(--surface);color:var(--text);}
+  .scene-tab.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+  .scene-tab.on .num{background:var(--primary);color:var(--text-inverse);}
+
+  .scene-tip{
+    max-width:1240px;margin:10px auto 0;padding:0 24px;color:var(--text-2);font-size:12.5px;
+    display:flex;gap:8px;align-items:flex-start;min-height:20px;
+  }
+  .scene-tip .spark{color:var(--primary);flex:none;margin-top:1px;}
+  .scene-tip b{color:var(--text);}
+
+  .stage{max-width:1240px;margin:0 auto;padding:14px 24px 8px;}
+  .app-mock{
+    position:relative;height:900px;border:1px solid var(--border);border-radius:var(--r-xl);
+    overflow:hidden;background:var(--surface);box-shadow:var(--shadow-sm);
+  }
+  .bg-page{position:absolute;inset:0;display:flex;background:var(--surface);}
+  .bg-side{
+    width:196px;flex:none;border-right:1px solid var(--border);background:var(--surface-sunken);
+    padding:14px 10px;display:flex;flex-direction:column;gap:4px;
+  }
+  .bg-brand{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13.5px;padding:2px 8px 12px;}
+  .bg-brand .dotmark{width:22px;height:22px;border-radius:7px;background:var(--primary);color:var(--text-inverse);
+    display:grid;place-items:center;font-size:11px;font-weight:700;}
+  .bg-ws{display:flex;align-items:center;gap:7px;padding:7px 8px;border:1px solid var(--border);
+    border-radius:8px;background:var(--surface);font-size:12px;color:var(--text-2);margin-bottom:8px;}
+  .bg-ws .wsav{width:18px;height:18px;border-radius:5px;background:var(--primary-soft);color:var(--primary-fg);
+    display:grid;place-items:center;font-size:10px;font-weight:700;}
+  .bg-nav{display:flex;flex-direction:column;gap:1px;font-size:12.5px;color:var(--text-2);}
+  .bg-nav span{padding:7px 9px;border-radius:7px;}
+  .bg-nav span.on{background:var(--surface);color:var(--text);font-weight:600;box-shadow:inset 0 0 0 1px var(--border);}
+  .bg-main{flex:1;min-width:0;padding:14px 20px;display:flex;flex-direction:column;}
+  .bg-top{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:12px;}
+  .bg-top .sep{color:var(--border-strong);}
+  .bg-top .fake-search{
+    margin-left:auto;display:flex;align-items:center;gap:7px;width:300px;height:30px;padding:0 10px;
+    border:1px solid var(--border);border-radius:8px;color:var(--text-3);background:var(--surface);font-size:12px;
+  }
+  .bg-top .fake-search kbd{margin-left:auto;font-family:var(--font-mono);font-size:10.5px;
+    padding:1px 5px;border:1px solid var(--border);border-radius:4px;color:var(--text-3);background:var(--surface-sunken);}
+  .bg-head{display:flex;align-items:flex-end;gap:12px;margin:16px 0 12px;}
+  .bg-head h2{margin:0;font-size:18px;letter-spacing:.2px;}
+  .bg-head .sub{color:var(--text-3);font-size:12px;margin-bottom:2px;}
+  .bg-head .actions{margin-left:auto;display:flex;gap:8px;}
+  .bg-chips{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;}
+  .bg-chips span{
+    border:1px solid var(--border);border-radius:var(--r-pill);padding:3px 9px;
+    font-size:11.5px;color:var(--text-2);background:var(--surface);
+  }
+  .bg-chips span.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .mock-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .mock-table th{
+    text-align:left;font-weight:600;color:var(--text-3);font-size:11.5px;
+    padding:0 10px 8px;border-bottom:1px solid var(--border);white-space:nowrap;
+  }
+  .mock-table td{padding:9px 10px;border-bottom:1px solid var(--border);color:var(--text-2);white-space:nowrap;}
+  .mock-table td.t{color:var(--text);font-weight:550;}
+  .mock-table .proj{display:inline-flex;align-items:center;gap:5px;}
+  .mock-table .proj i{width:7px;height:7px;border-radius:2px;background:var(--primary);flex:none;}
+  .mock-table .proj i.g{background:var(--success);}
+  .mock-table .proj i.a{background:var(--warning);}
+  .mock-table .st{display:inline-block;padding:1px 7px;border-radius:var(--r-pill);font-size:11px;}
+  .mock-table .st-review{background:var(--warning-soft);color:var(--warning-fg);}
+  .mock-table .st-pass{background:var(--success-soft);color:var(--success-fg);}
+  .mock-table .st-doing{background:var(--primary-soft);color:var(--primary-fg);}
+  .mock-table .st-draft{background:var(--surface-sunken);color:var(--text-2);}
+
+  /* 面板在原型里贴住 mock 右下角，而不是贴浏览器视口 */
+  .stage .ai-panel{position:absolute;right:20px;bottom:20px;top:auto;height:860px;z-index:4;}
+  .stage .ai-fab{position:absolute;right:24px;bottom:24px;z-index:4;}
+
+  /* 阶段标记 */
+  .phase-badge{
+    display:inline-block;margin-right:6px;padding:0 6px;border-radius:var(--r-pill);
+    background:var(--surface-active);color:var(--text-2);font-size:10.5px;font-weight:700;
+    line-height:16px;letter-spacing:.02em;
+  }
+  .phase-badge.p2{background:var(--primary-soft);color:var(--primary-fg);}
+
+  /* 命中类型徽标（混合类型结果必须能分辨对象类型） */
+  .ai-hit-type{
+    display:inline-block;margin-right:6px;padding:0 6px;border-radius:var(--r-pill);
+    border:1px solid var(--border);background:var(--surface);color:var(--text-2);
+    font-size:10.5px;font-weight:700;font-style:normal;line-height:16px;vertical-align:1px;
+  }
+  .ai-hit-type.t-doc{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+  .ai-hit-type.t-demand{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg);}
+  .ai-hit-type.t-case{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg);}
+  .ai-hit-type.t-attachment{background:var(--surface-sunken);border-color:var(--border);color:var(--text-2);}
+
+  /* 检索参数（可折叠，默认收起） */
+  .ai-trace{
+    margin-top:9px;padding:6px 9px;border:1px dashed var(--border);border-radius:var(--r-sm);
+    background:var(--surface);
+  }
+  .ai-trace summary{
+    display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none;
+    font-size:12px;line-height:18px;color:var(--text-2);
+  }
+  .ai-trace summary::-webkit-details-marker{display:none;}
+  .ai-trace summary .arrow{margin-left:auto;color:var(--text-3);transition:transform var(--dur-fast);}
+  .ai-trace[open] summary .arrow{transform:rotate(180deg);}
+  .ai-trace .pchips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;}
+  .ai-trace .pchip{
+    padding:1px 7px;border-radius:var(--r-pill);border:1px solid var(--border);
+    background:var(--surface-sunken);font-size:11.5px;color:var(--text-2);line-height:17px;
+  }
+  .ai-trace .pchip b{color:var(--text);font-weight:600;}
+
+  /* 权限说明行 */
+  .ai-note-line{
+    display:flex;align-items:center;gap:5px;margin-top:8px;
+    font-size:12px;line-height:18px;color:var(--text-3);flex-wrap:wrap;
+  }
+  .ai-note-line .lnk{color:var(--primary-fg);font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+
+  /* 失败卡：标题 / 原因 / 下一步 + 出口（不用一句服务端原话） */
+  .ai-err{display:flex;flex-direction:column;gap:5px;}
+  .ai-err .t{font-size:13.5px;line-height:19px;font-weight:650;color:var(--danger-fg);}
+  .ai-err .r{font-size:13px;line-height:19px;color:var(--text);}
+  .ai-err .n{font-size:12.5px;line-height:18px;color:var(--text-2);}
+  .ai-err .acts{display:flex;gap:8px;margin-top:4px;}
+
+  /* 阶段对照 */
+  .phase-legend{
+    max-width:1240px;margin:0 auto;padding:12px 24px 40px;
+    display:grid;grid-template-columns:1fr 1fr;gap:14px;
+  }
+  .phase-card{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:12px 14px;}
+  .phase-card .ph{display:flex;align-items:center;gap:2px;font-size:13px;font-weight:650;color:var(--text);margin-bottom:6px;}
+  .phase-card ul{margin:0;padding-left:18px;color:var(--text-2);font-size:12.5px;line-height:20px;}
+  .phase-card li+li{margin-top:3px;}
+
+  .proto-toast{
+    position:fixed;left:50%;bottom:28px;z-index:900;max-width:min(560px,calc(100vw - 40px));
+    transform:translate(-50%,14px);opacity:0;pointer-events:none;width:max-content;
+    padding:8px 14px;border-radius:var(--r-pill);background:var(--text);color:var(--surface);
+    font-size:12.5px;line-height:18px;box-shadow:var(--shadow-lg);transition:opacity .16s,transform .16s;
+  }
+  .proto-toast.on{opacity:1;transform:translate(-50%,0);}
+
+  /* 场景重放：消息逐条入场 */
+  @keyframes protoMsgIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+  .ai-msgs.replay .ai-msg{animation:protoMsgIn .26s var(--ease-out) both;}
+
+  @media (max-width:1080px){
+    .bg-side{display:none;}
+    .phase-legend{grid-template-columns:1fr;}
+  }
+  @media (max-width:760px){
+    .proto-head,.scene-tabs,.scene-tip,.stage,.phase-legend{padding-left:14px;padding-right:14px;}
+    .app-mock{height:760px;}
+    .stage .ai-panel{right:8px;left:8px;bottom:8px;width:auto;height:calc(100% - 16px);}
+  }
+</style>
+</head>
+<body>
+
+<header class="proto-head">
+  <div class="proto-brand">
+    <div class="mark" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M18.6 15.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7Z"/></svg>
+    </div>
+    <div>
+      <h1>通用检索工具 · 对话原型</h1>
+      <p>P1 显式检索 + P2 模型检索 · 2026-12-03 · 复用全局搜索（⌘K）口径，不新建引擎</p>
+    </div>
+  </div>
+  <div class="proto-tools">
+    <button class="btn sm" type="button" data-replay>重放当前场景</button>
+    <button class="btn sm" type="button" data-theme-btn>切换深色</button>
+  </div>
+</header>
+
+<nav class="scene-tabs" aria-label="原型场景">
+  <button class="scene-tab on" data-scene="1"><span class="num">1</span>P1 · 显式检索</button>
+  <button class="scene-tab" data-scene="2"><span class="num">2</span>P1 · 防抢</button>
+  <button class="scene-tab" data-scene="3"><span class="num">3</span>P2 · 模型检索</button>
+  <button class="scene-tab" data-scene="4"><span class="num">4</span>P2 · 空态与权限</button>
+  <button class="scene-tab" data-scene="5"><span class="num">5</span>P2 · 失败重试</button>
+</nav>
+
+<div class="scene-tip" id="sceneTip"><span class="spark">✦</span><span data-tip></span></div>
+
+<main class="stage">
+  <div class="app-mock">
+    <!-- 背景业务页：需求池，仅用于给悬浮助手一个真实落点 -->
+    <div class="bg-page" aria-hidden="true">
+      <aside class="bg-side">
+        <div class="bg-brand"><span class="dotmark">漏</span>沙漏</div>
+        <div class="bg-ws"><span class="wsav">沙</span>沙漏演示空间</div>
+        <nav class="bg-nav">
+          <span>工作台</span>
+          <span class="on">需求池</span>
+          <span>文档</span>
+          <span>工作项</span>
+          <span>版本</span>
+          <span>测试</span>
+          <span>报表</span>
+        </nav>
+      </aside>
+      <div class="bg-main">
+        <div class="bg-top">
+          <span>需求池</span><span class="sep">/</span><span>全部需求</span>
+          <span class="fake-search">
+            <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.9 12.9 17 17"/></svg>
+            搜索需求、文档、用例…<kbd>⌘K</kbd>
+          </span>
+        </div>
+        <div class="bg-head">
+          <h2>需求池</h2>
+          <span class="sub">12 个进行中 · 4 个待评审</span>
+          <span class="actions">
+            <button class="btn sm" type="button" tabindex="-1">导入</button>
+            <button class="btn sm primary" type="button" tabindex="-1">新建需求</button>
+          </span>
+        </div>
+        <div class="bg-chips">
+          <span class="on">全部项目</span><span>本次版本</span><span>我负责的</span><span>待评审</span><span>已关闭</span>
+        </div>
+        <table class="mock-table">
+          <thead>
+            <tr><th style="width:38%">需求</th><th>项目</th><th>状态</th><th>负责人</th><th>更新时间</th></tr>
+          </thead>
+          <tbody>
+            <tr><td class="t">登录鉴权改造</td><td><span class="proj"><i></i>用户中心</span></td><td><span class="st st-review">评审中</span></td><td>张明</td><td>12-02 16:40</td></tr>
+            <tr><td class="t">登录失败锁定策略</td><td><span class="proj"><i></i>用户中心</span></td><td><span class="st st-pass">已通过</span></td><td>张明</td><td>12-01 09:05</td></tr>
+            <tr><td class="t">订单导出性能优化</td><td><span class="proj"><i class="g"></i>订单中心</span></td><td><span class="st st-doing">已排期</span></td><td>李蕾</td><td>11-30 15:22</td></tr>
+            <tr><td class="t">支付回调重试机制</td><td><span class="proj"><i class="a"></i>支付网关</span></td><td><span class="st st-review">评审中</span></td><td>王浩</td><td>11-29 10:08</td></tr>
+            <tr><td class="t">退款对账说明</td><td><span class="proj"><i class="a"></i>支付网关</span></td><td><span class="st st-draft">草稿</span></td><td>李蕾</td><td>11-28 17:45</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <button class="ai-fab" type="button" id="aiFab" aria-label="打开沙漏 AI" hidden>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M18.6 15.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7Z"/></svg>
+    </button>
+
+    <section class="ai-panel" id="aiPanel" aria-label="沙漏 AI 助手">
+      <div class="ai-head">
+        <span class="ai-head-ic" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M18.6 15.6l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7Z"/></svg>
+        </span>
+        <div class="ai-head-txt">
+          <div class="ai-head-title">沙漏 AI</div>
+          <div class="ai-head-sub">当前空间 · 沙漏演示</div>
+        </div>
+        <button class="ai-icon-btn" type="button" data-history aria-label="历史会话" title="历史会话">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M10 5.8V10l3 1.8"/></svg>
+        </button>
+        <button class="ai-icon-btn" type="button" id="aiClose" aria-label="收起助手" title="收起">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m5 5 10 10M15 5 5 15"/></svg>
+        </button>
+      </div>
+
+      <div class="ai-body" id="aiBody">
+        <div class="ai-msgs" id="aiMsgs" aria-live="polite"></div>
+      </div>
+
+      <div class="ai-compose">
+        <div class="ai-compose-row">
+          <button class="ai-attach-btn" type="button" data-attach aria-label="添加截图">
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4.4v11.2M4.4 10h11.2"/></svg>
+          </button>
+          <textarea id="aiInput" rows="1" placeholder="问问沙漏 AI，或直接找东西…" aria-label="输入问题"></textarea>
+          <button class="ai-send" type="button" id="aiSend" aria-label="发送">
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 10h12.4M10.6 4.8 15.8 10l-5.2 5.2"/></svg>
+          </button>
+        </div>
+        <div class="ai-foot">示例数据 · 与 ⌘K 全局搜索同源，结果只展示前 N 条</div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<section class="phase-legend" aria-label="P1 与 P2 范围对照">
+  <div class="phase-card">
+    <div class="ph"><span class="phase-badge">P1</span>先做：显式检索 + 防抢</div>
+    <ul>
+      <li>检索动词 + 对象名词同时命中才触发，直接查全局搜索，<b>0 次模型调用</b>。</li>
+      <li>判定顺序放在统计工具之后、FAQ 之前，不抢“有多少…”与“怎么做…”。</li>
+      <li>关键词 + 全类型，每类最多 5 条；只说“前 N 条”，不谎报总数。</li>
+      <li>深链覆盖：工作项 / 需求 / 文档；用例与项目留到 P2。</li>
+      <li>0 命中给扩宽建议与“在全局搜索中打开”出口。</li>
+    </ul>
+  </div>
+  <div class="phase-card">
+    <div class="ph"><span class="phase-badge p2">P2</span>随后：模型检索 + 多条件</div>
+    <ul>
+      <li>注册 <b>search</b> 读工具，由模型从自然语言提取项目 / 版本 / 状态 / 负责人 / 日期。</li>
+      <li>附件纳入结果，点击回到所属任务 / 需求 / 文档 / 用例。</li>
+      <li>用例与项目补齐深链；多条件结果注明被条件排除的条数。</li>
+      <li>可见范围沿用搜索服务：他人未发布草稿、无权限对象不进结果。</li>
+      <li>失败给“标题 / 原因 / 下一步 + 重试”，重试可直接恢复结果。</li>
+    </ul>
+  </div>
+</section>
+
+<div class="proto-toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  'use strict';
+
+  var LIMIT = 5;
+  var AS_OF = '2026-12-03 11:20';
+  var TYPE_LABEL = { doc:'文档', demand:'需求', case:'用例', attachment:'附件', task:'工作项', project:'项目' };
+
+  var P1_RESULTS = [
+    { type:'doc', title:'登录设计说明', project:'用户中心', status:'已发布', updated:'12-03 10:12', href:'#/requirements?doc=1024&view=read' },
+    { type:'demand', title:'登录鉴权改造', project:'用户中心', status:'评审中', updated:'12-02 16:40', href:'#/demands?demand=2048' },
+    { type:'demand', title:'登录失败锁定策略', project:'用户中心', status:'已通过', updated:'12-01 09:05', href:'#/demands?demand=2051' },
+    { type:'case', title:'登录失败锁定', project:'用户中心', status:'未执行', updated:'12-02 14:20', href:'' }
+  ];
+
+  var P2_RESULTS = [
+    { type:'attachment', title:'登录超时抓包.har', project:'用户中心', status:'附件 · 所属用例「登录失败锁定」', updated:'12-02 15:02', href:'' },
+    { type:'case', title:'登录失败锁定', project:'用户中心', status:'未执行', updated:'12-02 14:20', href:'#/testcases?case=3301' },
+    { type:'case', title:'登录验证码过期', project:'用户中心', status:'未执行', updated:'12-02 11:08', href:'#/testcases?case=3305' },
+    { type:'case', title:'登录审计日志', project:'用户中心', status:'未执行', updated:'12-01 17:44', href:'#/testcases?case=3312' }
+  ];
+
+  var CASE_RESULTS = [
+    { type:'case', title:'登录失败锁定', project:'用户中心', status:'未执行', updated:'12-02 14:20', href:'#/testcases?case=3301' },
+    { type:'case', title:'登录验证码过期', project:'用户中心', status:'未执行', updated:'12-02 11:08', href:'#/testcases?case=3305' },
+    { type:'case', title:'登录审计日志', project:'用户中心', status:'未执行', updated:'12-01 17:44', href:'#/testcases?case=3312' }
+  ];
+
+  var PERM_DOC = { type:'doc', title:'登录设计说明', project:'用户中心', status:'已发布', updated:'12-03 10:12', href:'#/requirements?doc=1024&view=read' };
+  var BROADEN_DOC = { type:'doc', title:'支付退款对账说明', project:'支付网关', status:'已发布', updated:'11-28 10:30', href:'#/requirements?doc=1031&view=read' };
+
+  var els = {
+    msgs: document.getElementById('aiMsgs'),
+    body: document.getElementById('aiBody'),
+    panel: document.getElementById('aiPanel'),
+    fab: document.getElementById('aiFab'),
+    input: document.getElementById('aiInput'),
+    send: document.getElementById('aiSend'),
+    tip: document.querySelector('[data-tip]'),
+    toast: document.getElementById('toast')
+  };
+
+  /* ---------- 基础渲染 ---------- */
+  function h(tag, cls, text){
+    var e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(text != null) e.textContent = text;
+    return e;
+  }
+  function esc(v){
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(ch){
+      return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[ch];
+    });
+  }
+  function scrollBottom(){ els.body.scrollTop = els.body.scrollHeight; }
+
+  function appendUser(text){
+    var m = h('div','ai-msg user');
+    m.textContent = text;
+    els.msgs.appendChild(m);
+    scrollBottom();
+    return m;
+  }
+
+  function contextLine(phase, label){
+    var c = h('div','ai-context');
+    var b = h('span','phase-badge' + (phase === 'P2' ? ' p2' : ''), phase);
+    c.appendChild(b);
+    c.appendChild(document.createTextNode(label || '对话'));
+    return c;
+  }
+
+  function factsEl(list){
+    var w = h('div','ai-facts');
+    list.forEach(function(f){
+      var row = h('div','ai-fact' + (f.tone ? ' tone-' + f.tone : ''));
+      row.appendChild(h('span','ai-fact-label', f.label));
+      row.appendChild(h('span','ai-fact-value', f.value));
+      w.appendChild(row);
+    });
+    return w;
+  }
+
+  function resultsEl(list){
+    var w = h('div','ai-results');
+    list.forEach(function(r){
+      var b = h('button','ai-result');
+      b.type = 'button';
+      b.setAttribute('data-hit', r.title);
+      var t = h('span','ai-result-title');
+      var tag = h('em','ai-hit-type t-' + r.type, TYPE_LABEL[r.type] || '对象');
+      t.appendChild(tag);
+      t.appendChild(document.createTextNode(r.title));
+      b.appendChild(t);
+      var meta = [r.project, r.status, r.updated ? '更新 ' + r.updated : ''].filter(Boolean).join(' · ');
+      b.appendChild(h('span','ai-result-meta', meta));
+      w.appendChild(b);
+    });
+    return w;
+  }
+
+  function traceEl(t){
+    var d = document.createElement('details');
+    d.className = 'ai-trace';
+    var s = document.createElement('summary');
+    s.innerHTML = '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.9 12.9 17 17"/></svg>'
+      + '检索参数（模型从自然语言提取，可在全局搜索复核）'
+      + '<span class="arrow">▾</span>';
+    d.appendChild(s);
+    var wrap = h('div','pchips');
+    [['关键词',t.q],['项目',t.project],['负责人',t.owner],['状态',t.status],['类型',t.types]].forEach(function(pair){
+      var chip = h('span','pchip');
+      chip.innerHTML = esc(pair[0]) + ' <b>' + esc(pair[1]) + '</b>';
+      wrap.appendChild(chip);
+    });
+    d.appendChild(wrap);
+    return d;
+  }
+
+  function noteLineEl(o){
+    var line = h('div','ai-note-line');
+    line.innerHTML = '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6 16.4 5v5c0 3.6-2.6 6.4-6.4 7.6C6.2 16.4 3.6 13.6 3.6 10V5Z"/></svg>'
+      + '<span>' + esc(o.text) + '</span>'
+      + (o.action ? '<button type="button" class="lnk" data-explain="' + esc(o.action) + '">' + esc(o.action) + '</button>' : '');
+    return line;
+  }
+
+  function linksEl(list){
+    var w = h('div','ai-links');
+    list.forEach(function(l){
+      var b = h('button','ai-link');
+      b.type = 'button';
+      b.setAttribute('data-open', l.label);
+      b.appendChild(document.createTextNode(l.label));
+      b.insertAdjacentHTML('beforeend', '<svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h10"/><path d="M10.6 6.2 14.4 10l-3.8 3.8"/></svg>');
+      w.appendChild(b);
+    });
+    return w;
+  }
+
+  function suggestEl(list){
+    var w = h('div','ai-suggest');
+    list.forEach(function(s){
+      var b = h('button', null, s.label);
+      b.type = 'button';
+      if(s.action) b.setAttribute('data-broaden', '1');
+      else b.setAttribute('data-open', s.label);
+      w.appendChild(b);
+    });
+    return w;
+  }
+
+  function feedbackEl(){
+    var w = h('div','ai-feedback');
+    w.innerHTML = '<span>这条回答</span>'
+      + '<button type="button" data-fb="1">有用</button>'
+      + '<button type="button" data-fb="0">没用</button>';
+    return w;
+  }
+
+  function appendBot(opt){
+    var m = h('div','ai-msg bot');
+    m.appendChild(contextLine(opt.phase || 'P1', opt.label));
+    var md = h('div','ai-md');
+    md.innerHTML = opt.html || '';
+    m.appendChild(md);
+    if(opt.trace) m.appendChild(traceEl(opt.trace));
+    if(opt.facts && opt.facts.length) m.appendChild(factsEl(opt.facts));
+    if(opt.results && opt.results.length) m.appendChild(resultsEl(opt.results));
+    if(opt.suggest && opt.suggest.length) m.appendChild(suggestEl(opt.suggest));
+    if(opt.noteLine) m.appendChild(noteLineEl(opt.noteLine));
+    if(opt.links && opt.links.length) m.appendChild(linksEl(opt.links));
+    m.appendChild(feedbackEl());
+    if(opt.provenance) m.appendChild(h('div','ai-provenance', opt.provenance));
+    els.msgs.appendChild(m);
+    scrollBottom();
+    return m;
+  }
+
+  function appendTyping(){
+    var m = h('div','ai-msg typing');
+    m.innerHTML = '<span class="ai-typing-dot"></span><span class="ai-typing-dot"></span><span class="ai-typing-dot"></span>';
+    els.msgs.appendChild(m);
+    scrollBottom();
+    return m;
+  }
+
+  /* 计数从结果集派生，徽标与事实行同源 */
+  function factsFor(results, extra){
+    var order = ['doc','demand','case','attachment','task','project'];
+    var counts = {};
+    results.forEach(function(r){ counts[r.type] = (counts[r.type] || 0) + 1; });
+    var out = [];
+    order.forEach(function(type){
+      if(counts[type]) out.push({ label: TYPE_LABEL[type], value: String(counts[type]) });
+    });
+    return out.concat(extra || []);
+  }
+
+  /* ---------- 五个场景 ---------- */
+  var SCENES = {
+    1: {
+      tip:'<b>P1 显式检索：</b>检索动词 + 对象名词同时出现才触发，直接查全局搜索，<b>0 次模型调用</b>；只说“前 N 条”，不谎报总数。',
+      render:function(){
+        appendUser('登录相关的需求、文档和用例都有哪些？');
+        appendBot({
+          phase:'P1', label:'显式检索 · 未调用模型',
+          html:'找到 <b>' + P1_RESULTS.length + '</b> 项，按 文档 → 需求 → 用例 排列，每类最多 ' + LIMIT + ' 条。',
+          facts: factsFor(P1_RESULTS, [{ label:'模型调用', value:'0 次', tone:'good' }]),
+          results: P1_RESULTS,
+          links: [{ label:'打开需求池' }, { label:'打开「登录设计说明」' }, { label:'在全局搜索中查看' }],
+          provenance:'数据截至 ' + AS_OF + ' · 来源：全局搜索（与 ⌘K 同源，可见范围一致）'
+        });
+      }
+    },
+    2: {
+      tip:'<b>P1 防抢：</b>统计与知识库先判定——“有多少…”走统计工具，“怎么…”走 FAQ，检索快路径只在这两者之后生效，不抢答。',
+      render:function(){
+        appendUser('有多少进行中的任务？');
+        appendBot({
+          phase:'P1', label:'统计工具 · 不走检索',
+          html:'当前空间进行中的工作项有 <b>12</b> 个，其中今日到期 3 个、已逾期 2 个。',
+          facts: [
+            { label:'进行中', value:'12' },
+            { label:'今日到期', value:'3', tone:'warn' },
+            { label:'已逾期', value:'2', tone:'danger' },
+            { label:'负责人', value:'张明 5' }
+          ],
+          links: [{ label:'打开工作台' }],
+          provenance:'数据截至 ' + AS_OF + ' · 来源：工作项统计'
+        });
+        appendUser('怎么新建需求？');
+        appendBot({
+          phase:'P1', label:'知识库直答 · 命中 FAQ',
+          html:'在「需求池」右上角点「新建需求」，填写标题和所属项目即可；评审通过后才会进入排期。字段说明可以看使用手册。',
+          links: [{ label:'打开需求池' }, { label:'查看使用手册' }],
+          provenance:'来源：用户使用手册 · 需求池'
+        });
+      }
+    },
+    3: {
+      tip:'<b>P2 模型检索：</b>复杂多条件由模型调用 search 工具；参数可展开核对，结果按类型排序并截断每类 5 条；用例与项目在此阶段补齐深链。',
+      render:function(slow){
+        appendUser('用户中心里张明负责、还没执行完的登录相关用例，顺便带上相关附件');
+        var answer = function(){
+          appendBot({
+            phase:'P2', label:'模型检索 · 调用 search 1 次',
+            html:'按「关键词 登录 · 项目 用户中心 · 负责人 张明 · 状态 未执行」检索，命中 <b>' + P2_RESULTS.length + '</b> 项；另有 1 条执行中的用例按条件排除。',
+            trace:{ q:'登录', project:'用户中心', owner:'张明', status:'未执行', types:'用例 · 附件' },
+            facts: factsFor(P2_RESULTS, [
+              { label:'条件外', value:'1', tone:'warn' },
+              { label:'模型调用', value:'1 次' }
+            ]),
+            results: P2_RESULTS,
+            links: [{ label:'打开用例页' }, { label:'在全局搜索中筛选' }],
+            provenance:'模型路径 · 结果按类型排序，每类截断 ' + LIMIT + ' 条 · 数据截至 ' + AS_OF
+          });
+        };
+        if(slow){
+          var typing = appendTyping();
+          setTimeout(function(){ typing.remove(); answer(); }, 900);
+        } else {
+          answer();
+        }
+      }
+    },
+    4: {
+      tip:'<b>P2 空态与权限：</b>可见范围与 ⌘K 一致，他人草稿不出结果并给解释入口；0 命中给扩宽建议，点击「换成「退款」再试」可看扩宽后的结果。',
+      render:function(){
+        appendUser('找一下登录相关的文档');
+        appendBot({
+          phase:'P1', label:'显式检索',
+          html:'找到 <b>1</b> 篇登录相关文档。',
+          facts:[{ label:'文档', value:'1' }, { label:'模型调用', value:'0 次', tone:'good' }],
+          results:[PERM_DOC],
+          noteLine:{ text:'可见范围与 ⌘K 一致：他人未发布的草稿不会出现在结果里。', action:'为什么有些内容搜不到？' },
+          links:[{ label:'打开「登录设计说明」' }],
+          provenance:'数据截至 ' + AS_OF + ' · 来源：全局搜索'
+        });
+        appendUser('退款对账相关的文档');
+        appendBot({
+          phase:'P1', label:'显式检索 · 空结果',
+          html:'没找到「退款对账」相关文档。',
+          facts:[{ label:'命中', value:'0', tone:'warn' }],
+          suggest:[
+            { label:'换成「退款」再试', action:'broaden' },
+            { label:'扩大到全部类型' },
+            { label:'在全局搜索中打开' }
+          ],
+          provenance:'数据截至 ' + AS_OF + ' · 来源：全局搜索'
+        });
+      }
+    },
+    5: {
+      tip:'<b>P2 失败重试：</b>失败不是一句服务端原话——给“标题 / 原因 / 下一步 + 出口”；重试后直接恢复结果，不用重新问一遍。',
+      render:function(){
+        appendUser('登录相关的用例');
+        var err = h('div','ai-msg error');
+        err.setAttribute('role','alert');
+        err.innerHTML = '<div class="ai-err">'
+          + '<div class="t">检索没有完成</div>'
+          + '<div class="r">搜索服务响应超时（超过 8 秒）。</div>'
+          + '<div class="n">可以重试一次；若持续失败，先在 ⌘K 全局搜索里查，或联系空间管理员。</div>'
+          + '<div class="acts">'
+          + '<button class="btn sm primary" type="button" data-retry>重试</button>'
+          + '<button class="btn sm" type="button" data-open="在全局搜索中打开">在全局搜索中打开</button>'
+          + '</div></div>';
+        els.msgs.appendChild(err);
+        scrollBottom();
+      }
+    }
+  };
+
+  var current = 1;
+
+  function renderScene(n, slow){
+    current = n;
+    document.querySelectorAll('.scene-tab').forEach(function(t){
+      t.classList.toggle('on', Number(t.getAttribute('data-scene')) === n);
+    });
+    els.tip.innerHTML = SCENES[n].tip;
+    els.msgs.innerHTML = '';
+    els.msgs.classList.remove('replay');
+    SCENES[n].render(slow);
+    // 重放时给消息逐条入场
+    Array.prototype.forEach.call(els.msgs.children, function(m, i){
+      m.style.animationDelay = (i * 70) + 'ms';
+    });
+    els.msgs.classList.add('replay');
+  }
+
+  /* ---------- 交互 ---------- */
+  var toastTimer = null;
+  function toast(msg){
+    els.toast.textContent = msg;
+    els.toast.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ els.toast.classList.remove('on'); }, 2400);
+  }
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('button, summary');
+    if(!t) return;
+
+    var tab = t.closest('[data-scene]');
+    if(tab){ renderScene(Number(tab.getAttribute('data-scene'))); return; }
+
+    if(t.closest('[data-replay]')){ renderScene(current); toast('已重放场景 ' + current); return; }
+
+    if(t.closest('[data-theme-btn]')){
+      var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+      t.closest('[data-theme-btn]').textContent = dark ? '切换深色' : '切换浅色';
+      return;
+    }
+
+    if(t.closest('[data-fb]')){
+      var wrap = t.closest('.ai-feedback');
+      if(!wrap || wrap.getAttribute('data-sent')) return;
+      wrap.setAttribute('data-sent','1');
+      wrap.querySelectorAll('button').forEach(function(b){
+        b.disabled = true;
+        if(b === t) b.classList.add('on');
+      });
+      return;
+    }
+
+    if(t.closest('[data-explain]')){
+      toast('可见范围与 ⌘K 一致：他人未发布草稿、无权限项目不会出现在结果里。');
+      return;
+    }
+
+    if(t.closest('[data-broaden]')){
+      broadenDemo();
+      return;
+    }
+
+    if(t.closest('[data-retry]')){
+      retryDemo(t.closest('[data-retry]'));
+      return;
+    }
+
+    var open = t.closest('[data-open], [data-hit]');
+    if(open){
+      if(open.hasAttribute('data-hit')){
+        toast('真实页面会打开：' + open.getAttribute('data-hit') + (open.querySelector('.t-attachment') ? '（附件不直接下载，先回到所属对象）' : ''));
+      } else {
+        toast('真实页面会打开：' + open.getAttribute('data-open'));
+      }
+      return;
+    }
+
+    if(t.closest('[data-attach]')){ toast('截图可一起发：非空图片会跳过知识库直答，直接交给模型。'); return; }
+    if(t.closest('[data-history]')){ toast('原型：这里会是本机历史会话列表。'); return; }
+  });
+
+  function broadenDemo(){
+    appendUser('退款 相关的文档');
+    var typing = appendTyping();
+    setTimeout(function(){
+      typing.remove();
+      appendBot({
+        phase:'P1', label:'显式检索 · 已扩宽',
+        html:'把关键词放宽到「退款」后，找到 <b>1</b> 篇文档。',
+        facts: factsFor([BROADEN_DOC], [{ label:'模型调用', value:'0 次', tone:'good' }]),
+        results:[BROADEN_DOC],
+        links:[{ label:'打开「支付退款对账说明」' }],
+        provenance:'数据截至 ' + AS_OF + ' · 来源：全局搜索'
+      });
+    }, 800);
+  }
+
+  function retryDemo(btn){
+    if(btn.disabled) return;
+    btn.disabled = true;
+    btn.classList.add('loading');
+    var errMsg = btn.closest('.ai-msg.error');
+    setTimeout(function(){
+      if(errMsg) errMsg.remove();
+      var typing = appendTyping();
+      setTimeout(function(){
+        typing.remove();
+        appendBot({
+          phase:'P2', label:'显式检索 · 重试成功',
+          html:'重试成功，找到 <b>' + CASE_RESULTS.length + '</b> 条登录相关用例。',
+          facts: factsFor(CASE_RESULTS, [{ label:'模型调用', value:'0 次', tone:'good' }]),
+          results: CASE_RESULTS,
+          links:[{ label:'打开用例页' }],
+          provenance:'数据截至 2026-12-03 11:22 · 来源：全局搜索'
+        });
+      }, 800);
+    }, 700);
+  }
+
+  els.send.addEventListener('click', function(){
+    var text = els.input.value.trim();
+    if(!text){ els.input.focus(); return; }
+    els.input.value = '';
+    appendUser(text);
+    var typing = appendTyping();
+    setTimeout(function(){
+      typing.remove();
+      var note = h('div','ai-msg note','原型演示：完整回答见上方 5 个场景——P1 显式检索 / P1 防抢 / P2 模型检索 / P2 空态与权限 / P2 失败重试。');
+      els.msgs.appendChild(note);
+      scrollBottom();
+    }, 700);
+  });
+  els.input.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+      e.preventDefault();
+      els.send.click();
+    }
+  });
+
+  document.getElementById('aiClose').addEventListener('click', function(){
+    els.panel.hidden = true;
+    els.fab.hidden = false;
+  });
+  els.fab.addEventListener('click', function(){
+    els.fab.hidden = true;
+    els.panel.hidden = false;
+    scrollBottom();
+  });
+
+  renderScene(1);
+})();
+</script>
+</body>
+</html>

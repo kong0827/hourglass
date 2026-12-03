@@ -78,6 +78,9 @@ public class WorkspaceService {
     private final TaskWatchMapper taskWatchMapper;
     /** 需求关注关系同样只在本空间有效，成员退出/移除时清理 */
     private final com.hourglass.mapper.DemandWatchMapper demandWatchMapper;
+    /** 版本 Related 名单只对本空间有效：负责人/测试人实时派生不需清，手动加入的随成员退出清理 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionMemberMapper versionMemberMapper;
     /** 任务/项目/文档/分支/依赖/附件等清空清单统一收口在 TaskCascade */
     private final TaskCascade cascade;
     /** 配置审计日志 */
@@ -845,6 +848,7 @@ public class WorkspaceService {
             /* 关注关系只在本空间有效，退出后清理，重新加入需重新关注 */
             taskWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
             demandWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
+            if (versionMemberMapper != null) versionMemberMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
             activityService.logConfig(workspaceId, userId, "退出空间");
             CacheSync.evictAfterCommitOrNow(() -> memberCache.evict(workspaceId, targetUserId));
             return;
@@ -874,6 +878,7 @@ public class WorkspaceService {
         /* 关注关系只在本空间有效，移除后清理，重新加入需重新关注 */
         taskWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
         demandWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
+        if (versionMemberMapper != null) versionMemberMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
         AppUser target = userMapper.selectById(targetUserId);
         activityService.logConfig(workspaceId, userId, "移除成员「"
                 + (target == null || target.getDisplayName() == null ? targetUserId : target.getDisplayName()) + "」");

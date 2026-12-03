@@ -444,6 +444,7 @@ public class TaskCascade {
         /* 里程碑条件引用的是被清空的任务；JSON 备份暂不迁移里程碑，导入后不保留旧条件 */
         milestoneMapper.deleteLogsByWorkspace(workspaceId);
         milestoneMapper.deleteTaskLinksByWorkspace(workspaceId);
+        milestoneMapper.deleteRemindersByWorkspace(workspaceId);
         milestoneMapper.deleteByWorkspace(workspaceId);
         if (clearSnapshots) {
             /* 完成归档是任务的派生物；整体替换时先清，再按导入后的任务重建 */
@@ -464,6 +465,7 @@ public class TaskCascade {
             branchAliasMapper.deleteByWorkspace(workspaceId);
         }
         if (repoMapper != null) {
+            repoMapper.deleteProjectLinksByWorkspace(workspaceId);
             repoMapper.deleteByWorkspace(workspaceId);
         }
     }

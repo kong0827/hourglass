@@ -351,6 +351,44 @@ class VersionReleaseServiceTest {
         shortDigest.setArtifactDigest("864967b402570fa42e0192315b1e99bd3cb007b4");
         code(400, () -> service.preview("U", "W", "V", shortDigest));
     }
+    @Test void deployWithoutArtifactOrTargetsIsRecordedAsFact() {
+        ReleaseConfirmRequest r = request(null, "no-artifact");
+        r.setArtifactRef(null); r.setArtifactDigest(null); r.setTargetKeys(Collections.emptyList()); r.setCoverage("unknown");
+        ReleasePreviewResponse p = service.preview("U", "W", "V", r);
+        assertTrue(p.isCanPublish()); assertFalse(p.isRequiresDeviationReason());
+        r.setScopeToken(p.getScopeToken()); r.setPlanRevision(p.getPlanRevision());
+        VersionRelease saved = service.confirm("U", "W", "V", r);
+        assertNull(saved.getArtifactRef()); assertTrue(saved.getTargetKeys().isEmpty());
+    }
+    @Test void changedArtifactAfterSuccessfulProductionIsNoticeNotBlocked() {
+        VersionRelease first = confirm(request(plan("production"), "artifact-first"));
+        ReleaseConfirmRequest r = request(null, "artifact-second");
+        r.setArtifactRef("build2");
+        ReleasePreviewResponse p = service.preview("U", "W", "V", r);
+        assertFalse(p.isRequiresDeviationReason());
+        assertTrue(p.isCanPublish());
+        assertTrue(p.getNotices().stream().anyMatch(n -> n.contains("制品")), p.getNotices().toString());
+        r.setScopeToken(p.getScopeToken()); r.setPlanRevision(p.getPlanRevision());
+        VersionRelease second = service.confirm("U", "W", "V", r);
+        assertEquals("build2", second.getArtifactRef());
+        assertNotEquals(first.getArtifactRef(), second.getArtifactRef());
+    }
+    @Test void redeployWithoutArtifactInheritsReferencedEventArtifact() {
+        VersionRelease original = confirm(request(plan("production"), "inherit-original"));
+        ReleaseConfirmRequest r = request(null, "inherit-redeploy");
+        r.setOperation("redeploy"); r.setRelatedReleaseId(original.getId());
+        r.setArtifactRef(null); r.setArtifactDigest(null); r.setDeviationReason("Reinstall same artifact");
+        VersionRelease again = confirm(r);
+        assertEquals(original.getArtifactRef(), again.getArtifactRef());
+        assertEquals(original.getArtifactDigest(), again.getArtifactDigest());
+    }
+    @Test void rollbackStillRequiresExplicitTargets() {
+        VersionRelease first = confirm(request(plan("production"), "rollback-targets"));
+        ReleaseConfirmRequest r = request(null, "rollback-no-target");
+        r.setOperation("rollback"); r.setRelatedReleaseId(first.getId());
+        r.setTargetKeys(Collections.emptyList()); r.setDeviationReason("Rollback without target");
+        code(400, () -> service.preview("U", "W", "V", r));
+    }
     @Test void testRecordsDoNotNotifyAndReplayLookupIsReadOnly() {
         VersionRelease record = confirm(request(plan("test"), "test")); assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty());
         when(mapper.selectByKey("W", "V", "test")).thenReturn(record); when(mapper.selectItems("W", record.getId())).thenReturn(record.getItems());

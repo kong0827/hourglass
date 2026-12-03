@@ -39,11 +39,14 @@ class BranchServiceTest {
     private final TaskMapper taskMapper = mock(TaskMapper.class);
     private final UserMapper userMapper = mock(UserMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
+    private final BranchAccessService branchAccess = mock(BranchAccessService.class);
     private final RequirementMapper requirementMapper = mock(RequirementMapper.class);
     private final NotificationEventService events = mock(NotificationEventService.class);
     private final DeletionTraceService deletionTrace = mock(DeletionTraceService.class);
+    private final RepoService repoService = mock(RepoService.class);
+    private final com.hourglass.common.GitLabClient gitLab = mock(com.hourglass.common.GitLabClient.class);
     private final BranchService service = new BranchService(branchMapper, repoMapper, taskMapper, userMapper, access,
-            requirementMapper, events, deletionTrace);
+            branchAccess, requirementMapper, events, deletionTrace, repoService, gitLab);
 
     @Test
     void listFillsDerivedVersionTagsSortedByVersionLifecycle() {
@@ -188,12 +191,10 @@ class BranchServiceTest {
         b.setReqId("R1");
         b.setOwnerUserId("U2");
         when(branchMapper.selectById("B1")).thenReturn(b);
+        when(access.roleOf(WS, "U1")).thenReturn("owner");
         when(taskMapper.selectIdsByBranchForCascade(WS, "B1")).thenReturn(Arrays.asList("K1", "K2"));
 
-        service.delete("U1", WS, "B1");
-
-        verify(access).assertView(WS, "U1", "R1");
-        verify(access).assertWrite(WS, "U1", "R1");
+        service.delete("U1", WS, "B1", false, false);
         verify(events).notifyLinked("U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
                 "分支「B1」已被删除", "分支及其时间线已被删除，关联任务已解绑", "branch", "B1", "R1");
         verify(deletionTrace).logTaskCascade(WS, "U1", Arrays.asList("K1", "K2"),
@@ -210,23 +211,25 @@ class BranchServiceTest {
         b.setOwnerUserId("U2");
         when(branchMapper.selectById("B1")).thenReturn(b);
 
-        service.delete("U2", WS, "B1");
+        service.delete("U2", WS, "B1", false, false);
 
         verifyNoInteractions(events);
         verify(branchMapper).deleteById(WS, "B1");
     }
 
     @Test
-    void deleteSpaceLevelBranchChecksWriteWithoutProject() {
+    void deleteByNonOwnerIsRejectedWithoutTouchingBranch() {
         DevBranch b = branch("B1");
-        b.setReqId(null);
+        b.setReqId("R1");
+        b.setOwnerUserId("U2");
         when(branchMapper.selectById("B1")).thenReturn(b);
+        when(access.roleOf(WS, "U1")).thenReturn("member");
 
-        service.delete("U1", WS, "B1");
-
-        verify(access).assertView(WS, "U1", null);
-        verify(access).assertWrite(WS, "U1", null);
-        verify(branchMapper).deleteById(WS, "B1");
+        /* 非负责人、非空间主、非平台管理员：只做可见性判定后返回 403 */
+        org.junit.jupiter.api.Assertions.assertThrows(com.hourglass.common.AppException.class,
+                () -> service.delete("U1", WS, "B1", false, false));
+        verify(branchAccess).assertView(WS, "U1", b);
+        verify(branchMapper, org.mockito.Mockito.never()).deleteById(WS, "B1");
     }
 
     @Test

@@ -626,6 +626,13 @@
 .br-sync-card-facts .msg{flex:1 1 100%;line-height:17px;color:var(--text-2);overflow-wrap:anywhere;}
 .br-sync-card-facts .msg.err{color:var(--danger-fg);}
 .br-field-hint{margin:0;font-size:12px;line-height:16px;color:var(--text-3);}
+/* 共享仓库：同项目集项目多选 */
+.br-share-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--r-md);max-height:180px;overflow:auto;background:var(--surface);}
+.br-share-item{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:13px;color:var(--text-2);cursor:pointer;border-bottom:1px solid var(--border);}
+.br-share-item:last-child{border-bottom:0;}
+.br-share-item input{width:14px;height:14px;flex:0 0 auto;}
+.br-share-item .sub{margin-left:auto;font-size:12px;color:var(--text-3);}
+.br-share-empty{padding:10px 11px;font-size:12px;line-height:16px;color:var(--text-3);}
 
 @media (max-width:760px){
   .br-facts{grid-template-columns:1fr;}

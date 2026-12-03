@@ -86,6 +86,9 @@ public class VersionReleaseService {
     private final ProjectAccessService access;
     private final TaskPublicationService taskPublication;
     private final NotificationEventService notifications;
+    /** 发布提醒除随发工作项负责人外，还覆盖手动名单与提测收件人：权限收口在服务侧 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionMemberMapper versionMembers;
     private final ObjectMapper json;
     private final NumberSeqService numberSeq;
     private final TransactionTemplate notificationTx;
@@ -851,6 +854,7 @@ public class VersionReleaseService {
                     request.getDeviationReason() != null ? request.getDeviationReason() : "本次实际范围未选择"));
         }
         response.setWarnings(c.warnings);
+        response.setNotices(c.notices);
         response.setRequiresDeviationReason(!c.warnings.isEmpty());
         ReleaseCheckResponse testCheck = evaluate(workspaceId, version, c.plan);
         response.setTestCheck(testCheck);
@@ -1172,6 +1176,8 @@ public class VersionReleaseService {
         Map<String, VersionReleaseItem> relatedItems = new TreeMap<String, VersionReleaseItem>();
         List<String> omitted = new ArrayList<String>();
         List<String> warnings = new ArrayList<String>();
+        /** 非阻断提示：只展示事实，不要求填写原因，也不影响 canPublish */
+        List<String> notices = new ArrayList<String>();
         List<Task> scope;
         boolean scopeDeviation;
     }
@@ -1271,18 +1277,23 @@ public class VersionReleaseService {
         }
         if ("production".equals(r.getEnvironment()) && !"rollback".equals(r.getOperation())) {
             Set<String> targets = new HashSet<String>(r.getTargetKeys());
+            boolean artifactNoticed = false;
             for (VersionRelease prior : mapper.selectRecordsForUpdate(workspaceId, version.getId())) {
                 if (!"success".equals(prior.getResult()) || !"production".equals(prior.getEnvironment())
                         || "rollback".equals(prior.getOperation())) continue;
-                if (!Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest()) || !Objects.equals(prior.getArtifactRef(), r.getArtifactRef())) {
+                boolean sameArtifact = Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest())
+                        && Objects.equals(prior.getArtifactRef(), r.getArtifactRef());
+                /* 同一版本换制品是异常信号，但不再硬拦：摆出已有事实让记录人确认，避免卡住补录 */
+                if (!sameArtifact && !artifactNoticed) {
                     String priorNo = Nos.release(mapper.selectReleaseNo(workspaceId, prior.getId()));
-                    throw new AppException(409, "已有成功生产事件" + (priorNo.isEmpty() ? "" : " " + priorNo)
+                    c.notices.add("已有成功生产事件" + (priorNo.isEmpty() ? "" : " " + priorNo)
                             + "使用的制品是「" + (prior.getArtifactRef() == null ? "未记录" : prior.getArtifactRef())
-                            + "」，同一版本不可更换；重新部署请用「重部署」，补丁请新建版本");
+                            + "」，与本次记录的制品不同；同一版本更换制品属异常，请确认事实无误（重新部署可用「重部署」，补丁建议新建版本）");
+                    artifactNoticed = true;
                 }
                 /* 同一计划、同一产物、同一目标集合的「部署」不是新事实：重复提交会虚增发布次数。
                    重新部署用 redeploy，回滚后恢复也用 redeploy，均不受此限。 */
-                if ("deploy".equals(r.getOperation()) && Objects.equals(prior.getPlanId(), r.getPlanId())
+                if (sameArtifact && "deploy".equals(r.getOperation()) && Objects.equals(prior.getPlanId(), r.getPlanId())
                         && new HashSet<String>(prior.getTargetKeys()).equals(targets)) {
                     Integer releaseNo = mapper.selectReleaseNo(workspaceId, prior.getId());
                     throw new AppException(409, "已有相同的成功生产事件"
@@ -1326,6 +1337,10 @@ public class VersionReleaseService {
         if ((rollback || redeploy) && c.related == null) throw AppException.badRequest("重部署或回滚必须关联成功事件");
         if (c.related == null) return;
         if (rollback || redeploy) {
+            /* 制品标识与实际目标键均已改为选填：重部署 / 回滚未填时沿用被引用事件，填了必须一致，
+               既不丢同一制品的约束，也不逼用户手抄一遍 */
+            if (r.getArtifactRef() == null) r.setArtifactRef(c.related.getArtifactRef());
+            if (r.getArtifactDigest() == null) r.setArtifactDigest(c.related.getArtifactDigest());
             if (!"success".equals(c.related.getResult()) || "rollback".equals(c.related.getOperation()) || !r.getEnvironment().equals(c.related.getEnvironment())
                     || !Objects.equals(r.getArtifactRef(), c.related.getArtifactRef()) || !Objects.equals(r.getArtifactDigest(), c.related.getArtifactDigest())
                     || !c.related.getTargetKeys().containsAll(r.getTargetKeys())) throw AppException.badRequest("关联事件的环境、产物及目标范围不匹配（回滚 / 重部署须与被引用事件填相同的制品标识与 SHA256）");
@@ -1338,13 +1353,17 @@ public class VersionReleaseService {
         if (r == null || r.getOccurredAt() == null || r.getOccurredAt().toInstant().isAfter(Instant.now())) throw AppException.badRequest("精确实际时间必填且不能在未来");
         r.setOccurredAt(r.getOccurredAt().withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
         r.setPlanId(Texts.trimToNull(r.getPlanId())); r.setRelatedReleaseId(Texts.trimToNull(r.getRelatedReleaseId())); r.setDeviationReason(Texts.trimToNull(r.getDeviationReason()));
-        r.setActualTaskIds(identities(r.getActualTaskIds(), 32, "实际任务")); r.setTargetKeys(identities(r.getTargetKeys(), 128, "发布目标"));
-        dimensions(r.getEnvironment(), r.getCoverage(), r.getTargetKeys());
+        r.setActualTaskIds(identities(r.getActualTaskIds(), 32, "实际任务"));
+        r.setTargetKeys(identities(r.getTargetKeys() == null ? Collections.<String>emptyList() : r.getTargetKeys(), 128, "发布目标"));
+        validateDimensions(r.getEnvironment(), r.getCoverage());
         String artifactRef = Texts.trimToNull(r.getArtifactRef());
         String artifactDigest = Texts.trimToNull(r.getArtifactDigest());
-        if (!Arrays.asList("deploy", "redeploy", "rollback").contains(r.getOperation()) || artifactRef == null || artifactRef.length() > 500
+        /* 制品标识与实际目标键均选填：没有 CI 制品信息或说不清目标时，不该卡住事实记录；
+           回滚仍要求明确目标，放到 validateRelation 里按操作类型判断 */
+        if (!Arrays.asList("deploy", "redeploy", "rollback").contains(r.getOperation())
+                || (artifactRef != null && artifactRef.length() > 500)
                 || Texts.trimToNull(r.getExecutorUserId()) == null)
-            throw AppException.badRequest("操作、产物及实际执行人必填");
+            throw AppException.badRequest("操作及实际执行人必填，制品标识不超过 500 字");
         /* 制品 SHA-256 选填：有 CI 的团队可填；填了仍必须是完整 64 位，不能拿 commit id 冒充 */
         if (artifactDigest != null && !artifactDigest.matches("[a-fA-F0-9]{64}"))
             throw AppException.badRequest("制品 SHA256 必须是 64 位十六进制，或留空表示未记录");
@@ -1361,8 +1380,12 @@ public class VersionReleaseService {
     }
 
     private void dimensions(String environment, String coverage, List<String> targets) {
-        if (!Arrays.asList("production", "staging", "test").contains(environment) || !Arrays.asList("full", "partial", "unknown").contains(coverage)) throw AppException.badRequest("环境或覆盖类型无效");
+        validateDimensions(environment, coverage);
         if (!"unknown".equals(coverage) && targets.isEmpty()) throw AppException.badRequest("已知覆盖必须明确目标身份");
+    }
+
+    private void validateDimensions(String environment, String coverage) {
+        if (!Arrays.asList("production", "staging", "test").contains(environment) || !Arrays.asList("full", "partial", "unknown").contains(coverage)) throw AppException.badRequest("环境或覆盖类型无效");
     }
 
     private Map<String, Task> taskMap(List<Task> tasks) {
@@ -1409,6 +1432,19 @@ public class VersionReleaseService {
                         "version_released",
                         "版本「" + versionName + "」已发布", "你负责的 " + count.getValue() + " 项任务已确认随该版本发布",
                         "version", versionId, projectId);
+            }
+            /* 手动名单与提测收件人也算相关人员；负责人已按任务条数单独收到，不重复推 */
+            if (versionMembers != null) {
+                java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>(
+                        versionMembers.selectManualUserIds(workspaceId, versionId));
+                others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
+                for (String related : others) {
+                    if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
+                    notifications.notifyLinkedAs(related, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+                            "version_released",
+                            "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
+                            "version", versionId, projectId);
+                }
             }
             return null;
         });

@@ -91,6 +91,12 @@ var PENDING_DEFS = {
     head: ["测试计划", "项目", "进度", "截止", "状态"], grid: "mw-g-plan",
     empty: "目前没有指派给你的测试计划", go: "testcases", unit: "个"
   },
+  milestones: {
+    title: "待我确认的里程碑", icon: "calendar", tint: "amber",
+    desc: "负责人是你、尚未达成的人工确认型里程碑；发布型与工作项型只按证据自动判定",
+    head: ["里程碑", "项目", "目标日期", "状态", "缺口证据"], grid: "mw-g-ms",
+    empty: "目前没有待你确认的里程碑", go: "project", unit: "个"
+  },
   review: {
     title: "待我评审的需求", icon: "review", tint: "amber",
     desc: "指派给你的优先；未指派的按项目写权限进入公共队列；不含你本人提交的需求",
@@ -117,7 +123,7 @@ var GROUP_ITEMS = [
   { key: "status", label: "按状态" },
   { key: "priority", label: "按优先级" }
 ];
-var TYPE_LABEL = { task: "工作项", bug: "缺陷", demand: "需求", plan: "测试计划", release: "发布计划" };
+var TYPE_LABEL = { task: "工作项", bug: "缺陷", demand: "需求", plan: "测试计划", release: "发布计划", milestone: "里程碑" };
 var STATUS_RANK = {
   "阻塞": 0, "待处理": 1, "进行中": 2, "待测试": 3, "测试中": 4, "评审中": 5,
   "已排期": 6, "就绪": 7, "计划中": 8, "执行中": 9, "已完成": 10, "已关闭": 11, "已取消": 12, "已发布": 13, "草稿": 14
@@ -168,7 +174,7 @@ function enc(v) { return encodeURIComponent(v == null ? "" : v); }
 function page0() { return { items: [], offset: 0, hasMore: false, total: 0 }; }
 function freshSrc() {
   return {
-    pending: { tasks: page0(), review: page0(), plans: page0() },
+    pending: { tasks: page0(), review: page0(), plans: page0(), milestones: page0() },
     created: { demands: page0(), tasks: page0(), statusCounts: null },
     watched: { tasks: page0(), demands: page0(), plans: page0() }
   };
@@ -236,9 +242,9 @@ function identityText() {
 }
 function sectionOrder() {
   var title = roleTitle();
-  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "test", "dev"];
-  if (/测试/.test(title)) return ["plan", "test", "dev", "review"];
-  return ["plan", "dev", "test", "review"];
+  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "test", "dev", "milestones"];
+  if (/测试/.test(title)) return ["plan", "test", "dev", "review", "milestones"];
+  return ["plan", "dev", "test", "review", "milestones"];
 }
 function reviewAllowed() { return !mw.counts || mw.counts.reviewAvailable !== false; }
 function num(v) { return Number(v) || 0; }
@@ -248,9 +254,9 @@ function tabCount(key) {
   var server, loaded;
   if (key === "pending") {
     var p = mw.counts.pending || {};
-    server = num(p.tasks) + num(p.review) + num(p.plans);
+    server = num(p.tasks) + num(p.review) + num(p.plans) + num(p.milestones);
     var all = pendingData();
-    loaded = all.dev.length + all.test.length + all.review.length + all.plan.length;
+    loaded = all.dev.length + all.test.length + all.review.length + all.plan.length + all.milestones.length;
   } else if (key === "created") {
     server = num(mw.counts.created) + num(mw.counts.createdTasks);
     loaded = createdData().length;
@@ -404,6 +410,24 @@ function planRowModel(p) {
   };
 }
 
+/* 人工确认里程碑：字段与 /api/my-work/milestones 对齐，状态与缺口证据由服务端派生 */
+function milestoneRowModel(m) {
+  var due = planDueInfo(m.targetDate);
+  var nowWs = rt.currentWs || {};
+  var overdue = m.status === "overdue";
+  return {
+    kind: "milestone", type: "milestone", id: m.id, reqId: m.reqId || "", wsId: nowWs.id || "", wsName: nowWs.name || "",
+    title: m.name || "未命名里程碑", project: m.reqName || reqNameOf(m.reqId), version: "",
+    pri: "", blocked: false, col: "",
+    dueKind: due.kind, dueN: due.n, dueDate: m.targetDate || "",
+    updatedTs: 0, updatedRaw: "", requested: "", requestedRaw: "",
+    progress: 0, testDone: 0, testTotal: 0,
+    status: m.status || "pending", statusLabel: overdue ? "已延期" : "未达成", tone: overdue ? "red" : "gray",
+    gapText: m.gapText || "", submitter: "", expect: "", createdTs: 0, createdRaw: "",
+    viewRole: "", raw: m
+  };
+}
+
 /* ---------------- 计数与列表请求 ---------------- */
 
 function loadCounts(force) {
@@ -459,6 +483,9 @@ function fetchCreatedTasks(offset) {
 function fetchTestPlans(offset) {
   return API.get("/api/my-work/test-plans", { offset: offset, limit: PAGE });
 }
+function fetchMilestones(offset) {
+  return API.get("/api/my-work/milestones", { offset: offset, limit: PAGE });
+}
 function fetchReleasePlans(offset) {
   return API.get("/api/my-work/release-plans", { view: "watch", offset: offset, limit: PAGE });
 }
@@ -476,6 +503,7 @@ function applySource(tab, key, res, append) {
   if (tab === "pending") {
     if (key === "tasks") src.pending.tasks = mergePage(src.pending.tasks, res, append);
     else if (key === "plans") src.pending.plans = mergePage(src.pending.plans, res, append);
+    else if (key === "milestones") src.pending.milestones = mergePage(src.pending.milestones, res, append);
     else src.pending.review = mergePage(src.pending.review, res, append);
     return;
   }
@@ -494,7 +522,7 @@ function applySource(tab, key, res, append) {
   }
 }
 function resetTabSource(tab) {
-  if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0() };
+  if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0(), milestones: page0() };
   else if (tab === "created") mw.src.created = { demands: page0(), tasks: page0(), statusCounts: mw.src.created.statusCounts };
   else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0() };
 }
@@ -536,11 +564,15 @@ function loadTab(tab, opts) {
     var tOff = append ? mw.src.pending.tasks.offset : 0;
     var rOff = append ? mw.src.pending.review.offset : 0;
     var pOff = append ? mw.src.pending.plans.offset : 0;
+    var msOff = append ? mw.src.pending.milestones.offset : 0;
     if (!append || mw.src.pending.tasks.hasMore) {
       jobs.push({ key: "tasks", run: function () { return fetchTasks("pending", "open", tOff); } });
     }
     if (!append || mw.src.pending.plans.hasMore) {
       jobs.push({ key: "plans", run: function () { return fetchTestPlans(pOff); } });
+    }
+    if (!append || mw.src.pending.milestones.hasMore) {
+      jobs.push({ key: "milestones", run: function () { return fetchMilestones(msOff); } });
     }
     if (reviewAllowed() && (!append || mw.src.pending.review.hasMore)) {
       jobs.push({ key: "review", run: function () { return fetchDemands("review", rOff); } });
@@ -895,7 +927,7 @@ function updatedCell(r) {
 
 function rowAttrs(r, view) {
   var what = r.kind === "task" ? (r.itemType === "bug" ? "缺陷" : "工作项")
-    : (r.kind === "plan" ? "测试计划" : (r.kind === "release" ? "发布计划" : "需求"));
+    : (r.kind === "plan" ? "测试计划" : (r.kind === "release" ? "发布计划" : (r.kind === "milestone" ? "里程碑" : "需求")));
   return ' role="button" tabindex="0" data-open="' + r.kind + '" data-id="' + esc(r.id) + '" data-ws="' + esc(r.wsId) +
     '" data-req="' + esc(r.reqId || "") + '" data-version="' + esc(r.versionId || "") +
     '" data-title="' + esc(r.title) + '" aria-label="打开' + what + '：' + esc(r.title) + '"';
@@ -917,6 +949,15 @@ function planRow(r) {
   return '<div class="mw-row mw-g-plan"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
     '<div>' + (r.project ? esc(r.project) : '<span class="mw-muted">—</span>') + '</div>' +
     '<div>' + planProgCell(r) + '</div><div>' + dueCell(r) + '</div><div>' + statusCell(r) + '</div></div>';
+}
+function msGapCell(r) {
+  if (!r.gapText) return '<span class="mw-muted">—</span>';
+  return '<span class="mw-ms-gap" title="' + esc(r.gapText) + '">' + esc(r.gapText) + '</span>';
+}
+function milestoneRow(r) {
+  return '<div class="mw-row mw-g-ms"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
+    '<div>' + (r.project ? esc(r.project) : '<span class="mw-muted">—</span>') + '</div>' +
+    '<div>' + dueCell(r) + '</div><div>' + statusCell(r) + '</div><div>' + msGapCell(r) + '</div></div>';
 }
 function reviewRow(r) {
   /* 未指派的需求给一个就地认领入口：认领只写入评审人，不会顺带通过 */
@@ -1010,7 +1051,8 @@ function pendingData() {
   });
   var review = (mw.src.pending.review.items || []).map(function (d) { return demandRow(d); });
   var plan = (mw.src.pending.plans.items || []).map(function (p) { return planRowModel(p); });
-  return { dev: dev, test: test, review: review, plan: plan };
+  var milestones = (mw.src.pending.milestones.items || []).map(function (m) { return milestoneRowModel(m); });
+  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones };
 }
 function createdData() {
   var demands = (mw.src.created.demands.items || []).map(function (d) { return demandRow(d); });
@@ -1029,12 +1071,15 @@ function pendingHTML() {
     if (k === "review") return reviewAllowed();
     /* 没有被指派的计划就不出现这一块，避免给所有人多加一张空卡片 */
     if (k === "plan" && !data.plan.length && !num(mw.counts && mw.counts.pending && mw.counts.pending.plans)) return false;
+    if (k === "milestones" && !data.milestones.length
+      && !num(mw.counts && mw.counts.pending && mw.counts.pending.milestones)) return false;
     return true;
   });
   var html = "";
   order.forEach(function (key) {
     var def = PENDING_DEFS[key];
-    var fn = key === "dev" ? devRow : key === "test" ? testRow : key === "plan" ? planRow : reviewRow;
+    var fn = key === "dev" ? devRow : key === "test" ? testRow : key === "plan" ? planRow
+      : key === "milestones" ? milestoneRow : reviewRow;
     html += sectionHTML(key, def, data[key], fn, "pending");
   });
   return html;
@@ -1076,8 +1121,10 @@ function watchedHTML() {
 function moreLine(tab) {
   var loaded = 0, total = 0;
   if (tab === "pending") {
-    loaded = mw.src.pending.tasks.items.length + mw.src.pending.review.items.length + mw.src.pending.plans.items.length;
-    total = mw.src.pending.tasks.total + mw.src.pending.review.total + mw.src.pending.plans.total;
+    loaded = mw.src.pending.tasks.items.length + mw.src.pending.review.items.length + mw.src.pending.plans.items.length
+      + mw.src.pending.milestones.items.length;
+    total = mw.src.pending.tasks.total + mw.src.pending.review.total + mw.src.pending.plans.total
+      + mw.src.pending.milestones.total;
   } else if (tab === "created") {
     loaded = mw.src.created.demands.items.length + mw.src.created.tasks.items.length;
     total = mw.src.created.demands.total + mw.src.created.tasks.total;
@@ -1105,7 +1152,7 @@ function briefHTML() {
   var tab = currentTab();
   if (tab === "pending") {
     var data = pendingData();
-    var items = data.dev.concat(data.test, data.plan, data.review);
+    var items = data.dev.concat(data.test, data.plan, data.review, data.milestones);
     var total = mw.counts ? tabCount("pending") : items.length;
     if (!total && !items.length) {
       if (noProjectYet()) {
@@ -1180,7 +1227,8 @@ function briefHTML() {
 function briefTone() {
   if (currentTab() !== "pending") return "";
   var data = pendingData();
-  var risk = data.dev.concat(data.test, data.plan, data.review).some(function (r) { return r.dueKind === "overdue" || r.blocked; });
+  var risk = data.dev.concat(data.test, data.plan, data.review, data.milestones)
+    .some(function (r) { return r.dueKind === "overdue" || r.blocked; });
   return risk ? " warn" : "";
 }
 function countLabel(tab) {
@@ -1436,7 +1484,8 @@ function resetTabData(tab) {
   mw.loading[tab] = true;
 }
 function tabHasData(tab) {
-  if (tab === "pending") return !!(mw.src.pending.tasks.items.length || mw.src.pending.review.items.length || mw.src.pending.plans.items.length);
+  if (tab === "pending") return !!(mw.src.pending.tasks.items.length || mw.src.pending.review.items.length
+    || mw.src.pending.plans.items.length || mw.src.pending.milestones.items.length);
   if (tab === "created") return !!(mw.src.created.demands.items.length || mw.src.created.tasks.items.length);
   if (tab === "watched") return !!(mw.src.watched.tasks.items.length || mw.src.watched.demands.items.length || mw.src.watched.plans.items.length);
   return false;
@@ -1444,7 +1493,8 @@ function tabHasData(tab) {
 function tabRawEmpty(tab) {
   if (tabHasData(tab)) return false;
   if (mw.counts) return num(tabCount(tab)) === 0;
-  if (tab === "pending") return !mw.src.pending.tasks.total && !mw.src.pending.review.total && !mw.src.pending.plans.total && !tabHasData(tab);
+  if (tab === "pending") return !mw.src.pending.tasks.total && !mw.src.pending.review.total && !mw.src.pending.plans.total
+    && !mw.src.pending.milestones.total && !tabHasData(tab);
   if (tab === "created") return !mw.src.created.demands.total && !mw.src.created.tasks.total && !tabHasData(tab);
   if (tab === "watched") return !mw.src.watched.tasks.total && !mw.src.watched.demands.total && !mw.src.watched.plans.total && !tabHasData(tab);
   return true;
@@ -1860,6 +1910,13 @@ function openRow(kind, id, ws, reqId, title, versionId) {
     import("./demands.js").then(function (m) { m.openDemandDetailById(id); }).catch(function () {
       toast("需求详情打开失败", "bad");
     });
+    return;
+  }
+  if (kind === "milestone") {
+    /* 里程碑详情挂在项目驾驶舱：先打开弹层（会带出所属项目），再切到项目视图 */
+    import("./project.js").then(function (m) {
+      return m.openMilestoneById(id).then(function () { goView("project"); });
+    }).catch(function () { toast("里程碑打开失败", "bad"); });
     return;
   }
   if (ws && rt.currentWs && ws !== rt.currentWs.id) {

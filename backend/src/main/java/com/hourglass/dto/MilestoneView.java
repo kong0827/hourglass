@@ -17,6 +17,7 @@ public class MilestoneView {
 
     private String id;
     private String reqId;
+    private String reqName;
     private String name;
     private String kind;
     private String versionId;
@@ -24,8 +25,16 @@ public class MilestoneView {
     private LocalDate targetDate;
     private String ownerUserId;
     private String ownerName;
+    private String projectOwnerUserId;
+    private String projectOwnerName;
     private Boolean keyMilestone;
     private String note;
+    /** 提前提醒档位（天）；空列表表示不提醒 */
+    private List<Integer> reminderOffsets = new ArrayList<Integer>();
+    /** 缺口证据：当前还差什么才能达成（由后端按条件推导） */
+    private String gapText;
+    /** 提醒计划：已到档位与下次提醒，供列表与详情直接展示 */
+    private String remindText;
     /** pending / achieved / overdue / canceled / achieved_rolled_back / evidence_missing */
     private String status;
     private LocalDateTime achievedAt;

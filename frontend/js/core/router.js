@@ -549,7 +549,8 @@ function refreshActiveView(opts){
   else if(activeView === "requirements") loadView("requirements").then(function(m){ m.loadReqDocs(!!(opts && opts.manual)); });
   else if(activeView === "testcases") loadView("testcases").then(function(m){ m.enterTestCasesView(); });
   else if(activeView === "phase") loadView("phase").then(function(m){ m.enterPhaseView(); });
-  else if(activeView === "demands") loadView("demands").then(function(m){ m.enterDemandsView(); });
+  /* 需求池在实时同步里是「原地补数据」：整页重进会把临时关键词清空并用骨架顶掉列表 */
+  else if(activeView === "demands") loadView("demands").then(function(m){ m.refreshDemandsInline(); });
   else if(activeView === "portfolio") loadView("portfolio").then(function(m){ m.loadPortfolio({silent:true}); });
   else if(activeView === "project") loadView("project").then(function(m){ m.loadProject({silent:true}); });
   else if(activeView === "workload") loadView("workload").then(function(m){ m.loadWorkload({silent:true}); });

@@ -1,0 +1,1223 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 里程碑提醒与集成 · 2026-12-03</title>
+<style>
+/* ===== 设计令牌（对齐 frontend/css/tokens.css 的浅色/深色关键值） ===== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3; --text-inverse:#FFFFFF; --scrim:rgba(16,24,40,.32);
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ring-focus:0 0 0 3px var(--primary-soft);
+  --sidebar-w:208px; --topbar-h:46px;
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --tbl-head:#1A222D; --border:#25303D; --border-strong:#334153; --head-border:#33414F;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-4:#5F6B7A; --text-inverse:#0D1219; --scrim:rgba(0,0,0,.55);
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success:#32D583; --success-soft:#0E2A1D; --success-border:#1F5C3E; --success-fg:#75E0A7;
+  --warning:#FDB022; --warning-soft:#2A2110; --warning-border:#5C4A1E; --warning-fg:#FEC84B;
+  --danger:#F97066; --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+  --info:#53B1FD; --info-soft:#10202F; --info-border:#1F4468; --info-fg:#84CAFF;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-sm:0 2px 4px -2px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.35);
+  --shadow-lg:0 12px 24px -6px rgba(0,0,0,.55),0 4px 8px -4px rgba(0,0,0,.35);
+  --shadow-xl:0 24px 48px -12px rgba(0,0,0,.6);
+  --ring-focus:0 0 0 3px rgba(76,141,255,.28);
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;}
+input,select,textarea{font:inherit;color:inherit;}
+a{color:var(--primary-fg);}
+[hidden]{display:none !important;}
+.spacer{flex:1 1 auto;}
+.mono{font-family:var(--font-mono);}
+.tiny{font-size:11px;color:var(--text-3);}
+.muted{color:var(--text-3);}
+.strong{font-weight:650;color:var(--text);}
+
+/* ===== 基础控件 ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text-2);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{filter:brightness(.96);}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:7px;}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--primary-fg);}
+.btn.ghost:hover{background:var(--primary-soft);}
+.btn.danger{color:var(--danger-fg);border-color:var(--danger-border);background:var(--danger-soft);}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+.tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:11px;line-height:1;white-space:nowrap;font-weight:600;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3);font-weight:550;}
+.tag-success{background:var(--success-soft);color:var(--success-fg);}
+.tag-warning{background:var(--warning-soft);color:var(--warning-fg);}
+.tag-danger{background:var(--danger-soft);color:var(--danger-fg);}
+.tag-info{background:var(--info-soft);color:var(--info-fg);}
+.tag-plain{border:1px solid var(--border);background:var(--surface);color:var(--text-3);font-weight:550;}
+.dot{width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.45;display:inline-block;margin:0 5px;vertical-align:1px;}
+.avatar{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;flex:0 0 auto;}
+.avatar.lg{width:26px;height:26px;font-size:11px;}
+.avatars{display:inline-flex;align-items:center;gap:3px;}
+
+/* ===== 外壳 ===== */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;height:var(--topbar-h);padding:0 16px 0 18px;background:var(--surface);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;width:calc(var(--sidebar-w) - 34px);flex:0 0 auto;font-size:14.5px;font-weight:700;letter-spacing:.02em;}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--primary);color:#fff;box-shadow:var(--shadow-xs);}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-sunken);font-size:12px;color:var(--text-2);white-space:nowrap;}
+.ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--success);}
+.search-fake{display:flex;align-items:center;gap:7px;height:28px;width:220px;padding:0 9px;border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:12px;background:var(--surface-sunken);white-space:nowrap;}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;min-width:0;}
+.seg{display:inline-flex;gap:1px;height:26px;padding:2px;border-radius:7px;background:var(--surface-sunken);}
+.seg button{height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--text-3);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;}
+.seg button:hover{color:var(--text);}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}
+.bell{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text-2);cursor:pointer;}
+.bell:hover{background:var(--surface-hover);}
+.bell .badge{position:absolute;top:-3px;right:-3px;min-width:14px;height:14px;padding:0 3px;border-radius:var(--r-pill);background:var(--danger);color:#fff;font-size:9.5px;font-weight:700;line-height:14px;text-align:center;box-shadow:0 0 0 2px var(--surface);}
+.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);min-height:calc(100vh - var(--topbar-h));}
+.sidenav{position:sticky;top:var(--topbar-h);align-self:start;height:calc(100vh - var(--topbar-h));overflow:auto;padding:12px 10px 10px;border-right:1px solid var(--border);background:var(--surface);}
+.nav-sec{display:block;margin:10px 9px 4px;font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.05em;}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12.5px;font-weight:500;text-align:left;cursor:pointer;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+.nav-item .n-badge{margin-left:auto;min-width:17px;height:17px;padding:0 5px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:10.5px;font-weight:700;line-height:17px;text-align:center;}
+.nav-item.on .n-badge{background:var(--surface);color:var(--primary-fg);}
+.side-foot{margin-top:14px;padding-top:12px;border-top:1px solid var(--border);}
+.side-user{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;border:0;border-radius:8px;background:none;cursor:pointer;text-align:left;}
+.main{min-width:0;padding:20px;}
+
+/* ===== 页面骨架 ===== */
+.page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:14px;}
+.page-head h1{margin:0;font-size:18px;line-height:26px;font-weight:700;letter-spacing:-.01em;}
+.page-head .sub{margin:2px 0 0;font-size:12px;color:var(--text-3);}
+.page-acts{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.panel{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);margin-bottom:14px;overflow:hidden;}
+.panel-head{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border);}
+.panel-head b{font-size:13px;font-weight:650;}
+.panel-head .sub{font-size:11.5px;color:var(--text-3);}
+.panel-body{padding:12px 14px;}
+.panel-body.flush{padding:0;}
+.attn{display:flex;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--warning-border);border-radius:var(--r-md);background:var(--warning-soft);color:var(--warning-fg);margin-bottom:14px;font-size:12.5px;}
+.attn b{font-weight:700;}
+.attn .acts{display:flex;gap:6px;margin-left:auto;}
+.attn.btn-quiet{background:var(--warning-soft);color:var(--warning-fg);border-color:var(--warning-border);}
+
+/* ===== 统计格 ===== */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--border);}
+.stats > div{padding:11px 14px;border-right:1px solid var(--border);}
+.stats > div:last-child{border-right:0;}
+.stats b{display:block;font-size:19px;line-height:24px;font-weight:700;letter-spacing:-.01em;}
+.stats span{font-size:11.5px;color:var(--text-3);}
+.stats b.danger{color:var(--danger-fg);}
+.stats b.warn{color:var(--warning-fg);}
+
+/* ===== 表格（极简横线） ===== */
+.tbl-wrap{overflow:auto;}
+table.tbl{width:100%;border-collapse:collapse;font-size:12.5px;}
+table.tbl th{height:34px;padding:0 12px;border-bottom:1px solid var(--head-border);background:var(--tbl-head);color:var(--text-3);font-size:11.5px;font-weight:600;text-align:left;white-space:nowrap;}
+table.tbl td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:middle;}
+table.tbl tr:last-child td{border-bottom:0;}
+table.tbl tbody tr[data-ms-open]{cursor:pointer;}
+table.tbl tbody tr[data-ms-open]:hover td{background:var(--surface-hover);}
+table.tbl tr.is-done td{color:var(--text-3);}
+table.tbl tr.is-done .ms-name b{font-weight:600;color:var(--text-3);}
+.ms-name{max-width:260px;}
+.ms-name b{font-weight:650;}
+.ms-sub{display:block;margin-top:2px;font-size:11px;color:var(--text-3);}
+.ms-gap{max-width:300px;font-size:12px;color:var(--text-2);}
+.ms-remind{font-size:11px;color:var(--text-3);white-space:nowrap;}
+.cell-r{text-align:right;}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.empty{padding:26px 14px;text-align:center;color:var(--text-3);font-size:12.5px;}
+
+/* ===== 我的工作 ===== */
+.tabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--border);margin-bottom:14px;}
+.tabs button{height:36px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--text-3);font-size:12.5px;font-weight:600;cursor:pointer;}
+.tabs button:hover{color:var(--text);}
+.tabs button[aria-pressed="true"]{color:var(--text);border-bottom-color:var(--primary);}
+.tabs button .n{margin-left:5px;color:var(--text-4);font-weight:600;}
+.work-list{display:flex;flex-direction:column;}
+.work-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);}
+.work-row:last-child{border-bottom:0;}
+.work-row:hover{background:var(--surface-hover);}
+.work-main{min-width:0;flex:1;}
+.work-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;}
+.work-meta{margin-top:3px;font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.work-note{margin-top:4px;font-size:11.5px;color:var(--text-3);}
+.work-row.todo .work-title{color:var(--text);}
+.work-row.watch{background:var(--surface-sunken);}
+.work-row.watch:hover{background:var(--surface-active);}
+.list-foot{padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-sunken);font-size:11.5px;color:var(--text-3);}
+
+/* ===== 通知中心 ===== */
+.msg-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-3);font-size:12px;font-weight:550;cursor:pointer;}
+.chip .n{color:var(--text-4);font-weight:600;}
+.chip[aria-pressed="true"]{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.chip[aria-pressed="true"] .n{color:var(--primary-fg);opacity:.75;}
+.msg-list{display:flex;flex-direction:column;}
+.msg{display:flex;gap:12px;padding:13px 14px;border-bottom:1px solid var(--border);}
+.msg:last-child{border-bottom:0;}
+.msg:hover{background:var(--surface-hover);}
+.msg.unread{background:var(--primary-soft);}
+.msg.unread:hover{background:var(--primary-soft);}
+.msg-dot{width:7px;height:7px;border-radius:50%;background:var(--primary);margin-top:7px;flex:0 0 auto;}
+.msg:not(.unread) .msg-dot{background:transparent;}
+.msg-main{min-width:0;flex:1;}
+.msg-title{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;flex-wrap:wrap;}
+.msg-body{margin-top:3px;font-size:12px;color:var(--text-2);}
+.msg-meta{margin-top:5px;display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text-3);flex-wrap:wrap;}
+.msg-acts{display:flex;align-items:center;gap:6px;flex:0 0 auto;align-self:center;}
+
+/* ===== 组合概览 ===== */
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:14px;}
+.kpi{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:12px 14px;}
+.kpi b{display:block;font-size:22px;line-height:28px;font-weight:700;}
+.kpi span{font-size:11.5px;color:var(--text-3);}
+.kpi em{display:block;margin-top:2px;font-style:normal;font-size:11px;color:var(--text-4);}
+.kpi.alert b{color:var(--danger-fg);}
+.proj-list{display:flex;flex-direction:column;}
+.proj-row{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);}
+.proj-row:last-child{border-bottom:0;}
+.proj-name{font-size:13px;font-weight:600;min-width:150px;}
+.proj-name small{display:block;font-size:11px;color:var(--text-3);font-weight:400;margin-top:1px;}
+.proj-bar{flex:1;height:6px;border-radius:var(--r-pill);background:var(--surface-sunken);overflow:hidden;min-width:80px;}
+.proj-bar i{display:block;height:100%;background:var(--primary);border-radius:var(--r-pill);}
+.timeline{display:flex;align-items:stretch;gap:0;padding:16px 14px 8px;overflow:auto;}
+.tl-node{position:relative;flex:1 1 0;min-width:116px;padding-top:16px;border-top:2px solid var(--border);}
+.tl-node::before{content:"";position:absolute;top:-5px;left:0;width:8px;height:8px;border-radius:50%;background:var(--border-strong);}
+.tl-node.over{border-top-color:var(--danger-border);}
+.tl-node.over::before{background:var(--danger);}
+.tl-node.done{border-top-color:var(--success-border);}
+.tl-node.done::before{background:var(--success);}
+.tl-node.due::before{background:var(--warning);}
+.tl-node b{display:block;font-size:12px;font-weight:600;padding-right:10px;}
+.tl-node span{display:block;font-size:11px;color:var(--text-3);margin-top:2px;padding-right:10px;}
+.tl-node em{font-style:normal;font-size:10.5px;color:var(--text-4);}
+
+/* ===== 抽屉与弹层 ===== */
+.layer{position:fixed;inset:0;z-index:60;background:var(--scrim);display:flex;justify-content:flex-end;}
+.drawer{width:min(560px,94vw);height:100%;background:var(--surface);box-shadow:var(--shadow-xl);display:flex;flex-direction:column;animation:slide .18s cubic-bezier(.2,.8,.2,1);}
+@keyframes slide{from{transform:translateX(24px);opacity:.6;}to{transform:none;opacity:1;}}
+.drawer-head{display:flex;align-items:flex-start;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);}
+.drawer-head h2{margin:0;font-size:15px;line-height:22px;font-weight:700;}
+.drawer-head .sub{margin:2px 0 0;font-size:11.5px;color:var(--text-3);}
+.drawer-body{flex:1;overflow:auto;padding:14px 16px;}
+.drawer-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--surface-sunken);}
+.meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-bottom:12px;}
+.meta-grid .k{display:block;font-size:10.5px;color:var(--text-4);letter-spacing:.03em;}
+.meta-grid .v{display:block;font-size:12.5px;margin-top:1px;}
+.gap-box{padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);font-size:12px;color:var(--text-2);}
+.gap-box b{display:block;font-size:11px;color:var(--text-3);font-weight:600;margin-bottom:3px;}
+.logs{margin:12px 0 0;padding:0;list-style:none;}
+.logs li{display:flex;gap:10px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:12px;color:var(--text-2);}
+.logs li:last-child{border-bottom:0;}
+.logs .t{flex:0 0 92px;font-size:11px;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.form-row{margin-bottom:11px;}
+.form-row > label{display:block;font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:5px;}
+.input,.select,.textarea{width:100%;border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);padding:7px 9px;font-size:12.5px;outline:none;}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--primary);box-shadow:var(--ring-focus);}
+.textarea{resize:vertical;min-height:62px;}
+.form-2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.chips{display:flex;flex-wrap:wrap;gap:6px;}
+.schip{height:26px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-3);font-size:11.5px;font-weight:600;cursor:pointer;}
+.schip[aria-pressed="true"]{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.kind-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:11px;}
+.kind-card{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);padding:9px 10px;text-align:left;cursor:pointer;}
+.kind-card b{display:block;font-size:12px;font-weight:650;}
+.kind-card span{display:block;margin-top:2px;font-size:10.5px;color:var(--text-3);line-height:15px;}
+.kind-card[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft);}
+.kind-card[aria-pressed="true"] b{color:var(--primary-fg);}
+.check{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-2);}
+.check input{margin-top:2px;}
+details.more{border:1px solid var(--border);border-radius:var(--r-sm);padding:8px 10px;margin-bottom:11px;}
+details.more summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--text-2);}
+details.more[open] summary{margin-bottom:9px;}
+.form-sec{border:1px solid var(--border);border-radius:var(--r-sm);padding:11px 12px;margin-bottom:11px;}
+.form-sec > b{display:block;font-size:12px;font-weight:650;margin-bottom:2px;}
+.form-sec > .sub{font-size:11px;color:var(--text-3);margin-bottom:9px;}
+.pick-list{max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-xs);}
+.pick-item{display:flex;align-items:center;gap:8px;padding:7px 9px;border-bottom:1px solid var(--border);font-size:12px;}
+.pick-item:last-child{border-bottom:0;}
+.pick-item small{margin-left:auto;color:var(--text-3);font-size:10.5px;}
+.toast-wrap{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:8px;align-items:center;}
+.toast{display:flex;align-items:center;gap:8px;padding:9px 14px;border-radius:var(--r-pill);background:var(--text);color:var(--text-inverse);font-size:12.5px;box-shadow:var(--shadow-lg);animation:pop .16s ease-out;}
+@keyframes pop{from{transform:translateY(6px);opacity:0;}to{transform:none;opacity:1;}}
+.total-note{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding:8px 12px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);background:var(--surface);font-size:11.5px;color:var(--text-3);}
+.total-note b{color:var(--text-2);font-weight:600;}
+.demo-tag{margin-left:2px;padding:1px 6px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:10.5px;font-weight:600;}
+
+@media (max-width: 980px){
+  .shell{grid-template-columns:minmax(0,1fr);}
+  .sidenav{position:static;height:auto;display:flex;gap:6px;overflow:auto;border-right:0;border-bottom:1px solid var(--border);padding:8px 10px;}
+  .nav-sec{display:none;}
+  .nav-item{width:auto;flex:0 0 auto;height:29px;padding:0 10px;}
+  .nav-item .n-badge{margin-left:4px;}
+  .side-foot{display:none;}
+  .main{padding:14px;}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .stats > div:nth-child(2){border-right:0;}
+  .stats > div:nth-child(-n+2){border-bottom:1px solid var(--border);}
+  .kpis{grid-template-columns:1fr;}
+  .form-2,.meta-grid{grid-template-columns:1fr;}
+  .attn{flex-wrap:wrap;}
+  .attn .acts{margin-left:0;}
+  table.tbl{min-width:760px;}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">沙</span>沙漏</div>
+  <span class="ws-pill"><i></i>数据平台空间</span>
+  <div class="search-fake">搜索项目、工作项、文档</div>
+  <span class="demo-tag">演示日期 2026-12-03</span>
+  <div class="topbar-right">
+    <button class="bell" id="btnBell" title="通知中心" aria-label="通知中心">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.2 8.2a4.8 4.8 0 0 1 9.6 0c0 4 1.5 5.2 1.5 5.2H3.7s1.5-1.2 1.5-5.2Z"/><path d="M8.4 16a1.8 1.8 0 0 0 3.2 0"/></svg>
+      <span class="badge" id="bellBadge">0</span>
+    </button>
+    <div class="seg" id="themeSeg">
+      <button type="button" data-theme-set="light" aria-pressed="true">浅色</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">深色</button>
+    </div>
+    <span class="avatar lg" title="孔祥劲 · 项目负责人">孔</span>
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="sidenav" id="sidenav"></nav>
+  <main class="main" id="main"></main>
+</div>
+
+<div id="layerRoot"></div>
+<div class="toast-wrap" id="toastRoot"></div>
+
+<script>
+/* =========================================================================
+   演示数据与派生口径
+   · 所有计数、徽标、提醒档位都由同一份 MOCK 派生，不写死展示值
+   · 固定演示日期，保证每次打开看到同一组状态
+   ========================================================================= */
+var TODAY = "2026-12-03";
+var ME = "孔祥劲";
+
+var MOCK = {
+  projects: [
+    { id:"p1", name:"数据中台 V2", owner:"王敏", progress:64 },
+    { id:"p2", name:"风控引擎", owner:"孔祥劲", progress:41 }
+  ],
+  versions: [
+    { id:"v23", name:"V2.3", project:"p1", status:"进行中", target:"2026-12-05" },
+    { id:"v22", name:"V2.2", project:"p1", status:"已发布", target:"2026-11-18" },
+    { id:"v18", name:"V1.8", project:"p2", status:"进行中", target:"2026-11-20" }
+  ],
+  tasks: [
+    { id:"t1", title:"接口联调与异常码收敛", project:"p1", due:"2026-12-03", status:"todo" },
+    { id:"t2", title:"审计日志字段补齐", project:"p1", due:"2026-12-04", status:"todo" },
+    { id:"t3", title:"对账回调", project:"p1", status:"open" },
+    { id:"t4", title:"退款流程", project:"p1", status:"open" },
+    { id:"t5", title:"网关切换", project:"p2", status:"moved" }
+  ],
+  milestones: [
+    { id:"M1", project:"p1", name:"生产环境上线", kind:"version", key:true, target:"2026-12-01", owner:"孔祥劲", versionId:"v23" },
+    { id:"M2", project:"p1", name:"客户验收", kind:"manual", key:true, target:"2026-11-28", owner:"孔祥劲" },
+    { id:"M3", project:"p1", name:"支付模块联调完成", kind:"tasks", key:false, target:"2026-12-06", owner:"孔祥劲", taskIds:["t3","t4"] },
+    { id:"M4", project:"p2", name:"安全评审通过", kind:"manual", key:false, target:"2026-12-09", owner:"李强" },
+    { id:"M5", project:"p1", name:"数据迁移完成", kind:"tasks", key:true, target:"2026-11-30", owner:"孔祥劲", taskIds:["t1","t2"], achievedAt:"2026-11-30" },
+    { id:"M6", project:"p2", name:"旧系统下线", kind:"tasks", key:false, target:"2026-12-15", owner:"李强", evidenceMissing:true },
+    { id:"M7", project:"p2", name:"灰度扩量到 50%", kind:"version", key:false, target:"2026-11-20", owner:"李强", versionId:"v18" }
+  ],
+  notices: [
+    { id:"N1", ref:"M1", kind:"milestone_overdue", time:"今天 09:20", read:false },
+    { id:"N2", ref:"M2", kind:"milestone_todo", time:"今天 09:20", read:false },
+    { id:"N3", ref:"M3", kind:"milestone_due", time:"今天 09:20", read:true },
+    { id:"N4", ref:"", kind:"task_due", time:"08:30", read:true, title:"工作项今天到期：接口联调与异常码收敛", body:"数据中台 V2 · 负责人 孔祥劲" },
+    { id:"N5", ref:"M5", kind:"milestone_achieved", time:"昨天 18:02", read:true }
+  ],
+  logs: {
+    M1: [
+      { time:"12-01 09:20", text:"到期提醒已发送：孔祥劲（负责人）、王敏（项目负责人）" },
+      { time:"12-02 09:20", text:"逾期提醒已发送：首次逾期" },
+      { time:"12-03 09:20", text:"逾期提醒已发送：D+2" }
+    ],
+    M2: [
+      { time:"11-28 09:20", text:"到期提醒已发送：待负责人确认" },
+      { time:"12-01 09:20", text:"逾期提醒已发送：D+3" }
+    ]
+  },
+  prefs: { channelInApp:true, channelMail:false, channelWecom:false, offsets:{ "7":true, "3":true, "1":true, "0":true } },
+  state: { view:"mine", mineTab:"pending", noticeType:"all", noticeUnreadOnly:false, onlyAttention:false, projectId:"p1" }
+};
+
+/* ---------- 日期与状态派生 ---------- */
+function pad(n){ return n < 10 ? "0" + n : String(n); }
+function parseDate(s){ var p = String(s).split("-"); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
+function fmtDate(s){ var p = String(s).split("-"); return p[0] + "-" + p[1] + "-" + p[2]; }
+function shortDate(s){ var p = String(s).split("-"); return p[1] + "-" + p[2]; }
+function addDays(s, n){ var d = parseDate(s); d.setDate(d.getDate() + n); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+function diffDays(from, to){ return Math.round((parseDate(to) - parseDate(from)) / 86400000); }
+function daysLeft(m){ return diffDays(TODAY, m.target); }
+
+function statusOf(m){
+  if(m.canceled) return "canceled";
+  if(m.achievedAt) return "achieved";
+  if(m.evidenceMissing) return "evidence_missing";
+  return daysLeft(m) < 0 ? "overdue" : "pending";
+}
+var STATUS_META = {
+  pending: { label:"未达成", cls:"tag-ghost" },
+  overdue: { label:"已延期", cls:"tag-danger" },
+  achieved: { label:"已达成", cls:"tag-success" },
+  achieved_rolled_back: { label:"已达成 · 已回滚", cls:"tag-warning" },
+  evidence_missing: { label:"证据缺失", cls:"tag-warning" },
+  canceled: { label:"已取消", cls:"tag-ghost" }
+};
+function kindName(k){ return k === "version" ? "版本发布后" : (k === "tasks" ? "工作项完成后" : "人工确认"); }
+function statusTag(m){ var s = STATUS_META[statusOf(m)] || STATUS_META.pending; return '<span class="tag ' + s.cls + '">' + s.label + '</span>'; }
+function projectOf(id){ return MOCK.projects.filter(function(p){ return p.id === id; })[0] || { name:"—", owner:"—" }; }
+function versionOf(id){ return MOCK.versions.filter(function(v){ return v.id === id; })[0] || null; }
+function milestoneOf(id){ return MOCK.milestones.filter(function(m){ return m.id === id; })[0] || null; }
+
+/* 条件引用：版本名 / 关联工作项数 / 人工型为空 */
+function conditionOf(m){
+  if(m.kind === "version") { var v = versionOf(m.versionId); return v ? v.name : "未关联版本"; }
+  if(m.kind === "tasks") return "关联 " + (m.taskIds || []).length + " 个工作项";
+  return "无（人工确认）";
+}
+/* 缺口证据：由达成方式与数据派生，不是写死文案 */
+function gapOf(m){
+  var s = statusOf(m);
+  if(s === "achieved") {
+    if(m.kind === "tasks") return "关联 " + (m.taskIds || []).length + " 项工作项全部完成";
+    if(m.kind === "version") { var v = versionOf(m.versionId); return (v ? v.name : "版本") + " production 发布成功"; }
+    return "负责人已确认" + (m.achievedNote ? "：" + m.achievedNote : "");
+  }
+  if(s === "canceled") return "已取消 · " + (m.cancelReason || "未填原因");
+  if(s === "evidence_missing") return "关联工作项已被移出项目，需补条件或改期";
+  if(m.kind === "manual") return "等待" + m.owner + "确认" + (m.owner === ME ? "（可附验收说明）" : "");
+  if(m.kind === "version") {
+    var ver = versionOf(m.versionId);
+    return (ver ? ver.name : "关联版本") + " 尚无 production 成功发布记录";
+  }
+  var open = (m.taskIds || []).map(function(id){ return MOCK.tasks.filter(function(t){ return t.id === id; })[0]; }).filter(function(t){ return t && t.status === "open"; });
+  if(!open.length) return "关联工作项均已完成，等待系统判定";
+  return "还差 " + open.length + " 项工作项：" + open.map(function(t){ return t.title; }).join("、");
+}
+
+/* 提醒档位：临期 T-7 / T-3 / T-1 / 当天，逾期后每周；统一按目标日期与演示日期推导 */
+function remindInfo(m){
+  var s = statusOf(m);
+  if(s === "achieved") return { sent:[], next:"已达成，不再提醒" };
+  if(s === "canceled") return { sent:[], next:"—" };
+  if(s === "evidence_missing") return { sent:[], next:"暂停（证据缺失）" };
+  var sent = [], pending = [];
+  ["7","3","1","0"].forEach(function(k){
+    var day = addDays(m.target, -Number(k));
+    if(day <= TODAY) sent.push(k); else pending.push(k);
+  });
+  var next;
+  if(daysLeft(m) < 0){
+    next = "逾期 D+" + Math.abs(daysLeft(m)) + " · 此后每周";
+  } else if (pending.length){
+    next = "T-" + pending[0] + "（" + shortDate(addDays(m.target, -Number(pending[0]))) + "）";
+  } else {
+    next = "今天 09:20 已发";
+  }
+  return { sent: sent, next: next };
+}
+/* 收件人：关键里程碑 = 负责人 + 项目负责人；非关键 = 仅负责人（按推荐口径） */
+function recipientsOf(m){
+  var list = [m.owner];
+  if(m.key) {
+    var owner = projectOf(m.project).owner;
+    if(owner && list.indexOf(owner) < 0) list.push(owner + "（项目负责人）");
+  }
+  return list;
+}
+function remindSummary(m){
+  var r = remindInfo(m);
+  var sent = r.sent.length ? "已发 T-" + r.sent.join(" / T-") : "未到提醒档位";
+  return sent + " · " + r.next;
+}
+
+/* ---------- 聚合计数（同一份数据派生） ---------- */
+function activeOf(projectId){
+  return MOCK.milestones.filter(function(m){ return (!projectId || m.project === projectId) && statusOf(m) !== "canceled"; });
+}
+function isDueSoon(m){ var d = daysLeft(m); return statusOf(m) === "pending" && d >= 0 && d <= 7; }
+function counts(){
+  var live = activeOf("");
+  var criticalOverdue = live.filter(function(m){ return m.key && statusOf(m) === "overdue"; }).length;
+  var overdue = live.filter(function(m){ return statusOf(m) === "overdue"; }).length;
+  var dueSoon = live.filter(isDueSoon).length;
+  var missing = live.filter(function(m){ return statusOf(m) === "evidence_missing"; }).length;
+  var achieved = live.filter(function(m){ return statusOf(m) === "achieved"; }).length;
+  var manualTodo = live.filter(function(m){ return m.kind === "manual" && m.owner === ME && (statusOf(m) === "pending" || statusOf(m) === "overdue"); }).length;
+  var taskTodo = MOCK.tasks.filter(function(t){ return t.status === "todo"; }).length;
+  var unread = MOCK.notices.filter(function(n){ return !n.read; }).length;
+  return { criticalOverdue:criticalOverdue, overdue:overdue, dueSoon:dueSoon, missing:missing,
+    achieved:achieved, manualTodo:manualTodo, taskTodo:taskTodo, pending:manualTodo + taskTodo,
+    unread:unread,
+    noticeMilestone: MOCK.notices.filter(function(n){ return n.kind.indexOf("milestone_") === 0; }).length,
+    noticeTask: MOCK.notices.filter(function(n){ return n.kind.indexOf("task_") === 0; }).length };
+}
+function projectCounts(pid){
+  var list = activeOf(pid);
+  return {
+    achieved: list.filter(function(m){ return statusOf(m) === "achieved"; }).length,
+    pending: list.filter(function(m){ return statusOf(m) === "pending"; }).length,
+    overdue: list.filter(function(m){ return statusOf(m) === "overdue"; }).length,
+    missing: list.filter(function(m){ return statusOf(m) === "evidence_missing"; }).length,
+    dueSoon: list.filter(isDueSoon).length,
+    criticalOverdue: list.filter(function(m){ return m.key && statusOf(m) === "overdue"; }).length
+  };
+}
+
+/* ---------- 工具 ---------- */
+function esc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+    return ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[c];
+  });
+}
+function toast(msg){
+  var root = document.getElementById("toastRoot");
+  var el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  root.appendChild(el);
+  setTimeout(function(){ el.remove(); }, 2600);
+}
+function initials(name){ return String(name || "?").slice(0, 1); }
+
+/* =========================================================================
+   渲染
+   ========================================================================= */
+function renderSidenav(){
+  var c = counts();
+  var items = [
+    { sec:"我的" },
+    { view:"mine", label:"我的工作", badge:c.pending },
+    { view:"review", label:"周回顾", badge:c.criticalOverdue },
+    { sec:"项目" },
+    { view:"project", label:"项目驾驶舱" },
+    { view:"portfolio", label:"组合概览", badge:c.criticalOverdue },
+    { sec:"消息与设置" },
+    { view:"messages", label:"通知中心", badge:c.unread },
+    { view:"settings", label:"提醒设置" }
+  ];
+  document.getElementById("sidenav").innerHTML = items.map(function(it){
+    if(it.sec) return '<span class="nav-sec">' + it.sec + '</span>';
+    var badge = it.badge ? '<span class="n-badge">' + it.badge + '</span>' : "";
+    return '<button type="button" class="nav-item' + (MOCK.state.view === it.view ? " on" : "") + '" data-nav="' + it.view + '">'
+      + '<span>' + it.label + '</span>' + badge + '</button>';
+  }).join("") + '<div class="side-foot"><button type="button" class="side-user">'
+    + '<span class="avatar lg">' + initials(ME) + '</span><span><b style="display:block;font-size:12px">' + ME + '</b><small style="font-size:10.5px;color:var(--text-3)">项目负责人 · 数据平台空间</small></span>'
+    + '</button></div>';
+}
+function renderBell(){
+  var badge = document.getElementById("bellBadge");
+  var n = counts().unread;
+  badge.textContent = n;
+  badge.hidden = n === 0;
+}
+function renderTheme(){
+  document.documentElement.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  var dark = document.documentElement.dataset.theme === "dark";
+  document.querySelectorAll("[data-theme-set]").forEach(function(b){
+    b.setAttribute("aria-pressed", String(b.dataset.themeSet === (dark ? "dark" : "light")));
+  });
+}
+
+function sortMilestones(list){
+  var rank = { overdue:0, evidence_missing:1, pending:2, achieved:3, achieved_rolled_back:3, canceled:4 };
+  return list.slice().sort(function(a, b){
+    var ra = rank[statusOf(a)], rb = rank[statusOf(b)];
+    if(ra !== rb) return ra - rb;
+    return String(a.target).localeCompare(String(b.target));
+  });
+}
+
+/* ---------- 视图：我的工作 ---------- */
+function viewMine(){
+  var c = counts();
+  var tab = MOCK.state.mineTab;
+  var manual = MOCK.milestones.filter(function(m){ return m.kind === "manual" && m.owner === ME && (statusOf(m) === "pending" || statusOf(m) === "overdue"); });
+  var todoTasks = MOCK.tasks.filter(function(t){ return t.status === "todo"; });
+  var watched = MOCK.milestones.filter(function(m){ return m.kind !== "manual" && statusOf(m) !== "canceled"; });
+
+  var body = "";
+  if(tab === "pending"){
+    body += '<section class="panel"><div class="panel-head"><b>待我处理</b><span class="sub">只列需要你动作的事。自动型里程碑不进这里，只在通知中心知会。</span></div><div class="work-list">';
+    manual.forEach(function(m){
+      var s = statusOf(m);
+      body += '<div class="work-row todo">'
+        + '<span class="avatar lg">' + initials(m.owner) + '</span>'
+        + '<div class="work-main"><div class="work-title"><span class="tag tag-warning">里程碑 · 待确认</span>' + esc(m.name) + '</div>'
+        + '<div class="work-meta">' + esc(projectOf(m.project).name) + '<span class="dot"></span>人工确认型<span class="dot"></span>负责人 ' + esc(m.owner) + '</div>'
+        + '<div class="work-note">' + (s === "overdue" ? '<span style="color:var(--danger-fg);font-weight:600">已逾期 ' + Math.abs(daysLeft(m)) + ' 天</span> · ' : "") + esc(gapOf(m)) + '</div></div>'
+        + '<button type="button" class="btn sm primary" data-ms-open="' + m.id + '">去确认</button></div>';
+    });
+    todoTasks.forEach(function(t){
+      var td = diffDays(TODAY, t.due);
+      var dueText = td < 0 ? "已逾期 " + Math.abs(td) + " 天" : (td === 0 ? "今天到期" : (td === 1 ? "明天到期" : td + " 天后到期"));
+      body += '<div class="work-row todo">'
+        + '<span class="avatar lg">' + initials(ME) + '</span>'
+        + '<div class="work-main"><div class="work-title"><span class="tag tag-info">工作项</span>' + esc(t.title) + '</div>'
+        + '<div class="work-meta">' + esc(projectOf(t.project).name) + '<span class="dot"></span>' + dueText + '</div></div>'
+        + '<button type="button" class="btn sm" data-noop="工作项在原页面处理">打开</button></div>';
+    });
+    body += '</div><div class="list-foot">当前 ' + c.pending + ' 条：工作项 ' + c.taskTodo + ' 条 + 待确认里程碑 ' + c.manualTodo + ' 条。里程碑只在你需要确认时出现。</div></section>';
+  } else if(tab === "created"){
+    body += '<section class="panel"><div class="panel-head"><b>我发起的</b><span class="sub">按创建人聚合，和「待我处理」口径一致。</span></div><div class="work-list">'
+      + '<div class="work-row"><span class="avatar lg">' + initials(ME) + '</span><div class="work-main"><div class="work-title"><span class="tag tag-info">工作项</span>审计日志字段补齐</div><div class="work-meta">数据中台 V2<span class="dot"></span>明天到期</div></div></div>'
+      + '<div class="work-row"><span class="avatar lg">' + initials(ME) + '</span><div class="work-main"><div class="work-title"><span class="tag tag-ghost">需求</span>审计日志查询页</div><div class="work-meta">数据中台 V2<span class="dot"></span>评审中</div></div></div>'
+      + '</div></section>';
+  } else {
+    body += '<section class="panel"><div class="panel-head"><b>我关注的</b><span class="sub">自动型里程碑只做知会，不占待办计数。</span></div><div class="work-list">';
+    watched.forEach(function(m){
+      body += '<div class="work-row watch">'
+        + '<span class="avatar lg">' + initials(m.owner) + '</span>'
+        + '<div class="work-main"><div class="work-title">' + esc(m.name) + ' ' + statusTag(m) + (m.key ? ' <span class="tag tag-primary">关键</span>' : '') + '</div>'
+        + '<div class="work-meta">' + esc(projectOf(m.project).name) + '<span class="dot"></span>' + kindName(m.kind) + '<span class="dot"></span>目标 ' + fmtDate(m.target) + '</div>'
+        + '<div class="work-note">' + esc(gapOf(m)) + '</div></div>'
+        + '<button type="button" class="btn sm" data-ms-open="' + m.id + '">查看</button></div>';
+    });
+    body += '</div><div class="list-foot">知会不等于待办：这些里程碑由系统判定，你不需要在待办里关闭它们。</div></section>';
+  }
+
+  return '<div class="page-head"><div><h1>我的工作</h1><p class="sub">跨空间聚合。里程碑只在「需要你确认」时进入待办。</p></div></div>'
+    + '<div class="tabs">'
+    + '<button type="button" data-mine-tab="pending" aria-pressed="' + (tab === "pending") + '">待我处理<span class="n">' + c.pending + '</span></button>'
+    + '<button type="button" data-mine-tab="created" aria-pressed="' + (tab === "created") + '">我发起的<span class="n">2</span></button>'
+    + '<button type="button" data-mine-tab="watched" aria-pressed="' + (tab === "watched") + '">我关注的<span class="n">' + watched.length + '</span></button>'
+    + '</div>' + body;
+}
+
+/* ---------- 视图：项目驾驶舱 ---------- */
+function viewProject(){
+  var pid = MOCK.state.projectId;
+  var p = projectOf(pid);
+  var list = sortMilestones(activeOf(pid));
+  var pc = projectCounts(pid);
+  var attention = list.filter(function(m){
+    var s = statusOf(m);
+    return s === "overdue" || s === "evidence_missing" || isDueSoon(m);
+  });
+  var shown = MOCK.state.onlyAttention ? attention : list;
+  var nextNode = list.filter(function(m){ return statusOf(m) === "pending"; }).sort(function(a, b){ return String(a.target).localeCompare(String(b.target)); })[0];
+
+  var rows = shown.map(function(m){
+    var s = statusOf(m);
+    var done = s === "achieved" || s === "canceled";
+    var r = remindInfo(m);
+    return '<tr class="' + (done ? "is-done" : "") + '" data-ms-open="' + m.id + '" tabindex="0" title="打开里程碑详情">'
+      + '<td class="ms-name"><b>' + esc(m.name) + '</b>' + (m.key ? ' <span class="tag tag-primary">关键</span>' : '') + '</td>'
+      + '<td>' + kindName(m.kind) + (s === "evidence_missing" ? '<span class="ms-sub">条件需补充</span>' : '') + '</td>'
+      + '<td class="num">' + fmtDate(m.target) + '</td>'
+      + '<td>' + esc(m.owner) + '</td>'
+      + '<td>' + statusTag(m) + '</td>'
+      + '<td class="ms-gap">' + esc(gapOf(m)) + '</td>'
+      + '<td class="ms-remind">' + esc(r.next) + '</td>'
+      + '</tr>';
+  }).join("");
+
+  var attnBar = attention.length
+    ? '<div class="attn"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 3.5 18 17H2L10 3.5Z"/><path d="M10 8v4M10 14.6v.2"/></svg>'
+      + '<span><b>' + attention.length + ' 个里程碑需要处理</b> · 关键逾期 ' + pc.criticalOverdue + ' · 7 天内临期 ' + pc.dueSoon + (pc.missing ? ' · 证据缺失 ' + pc.missing : '') + '</span>'
+      + '<div class="acts"><button type="button" class="btn sm" data-attention="' + (MOCK.state.onlyAttention ? "0" : "1") + '" aria-pressed="' + MOCK.state.onlyAttention + '">' + (MOCK.state.onlyAttention ? "显示全部" : "只看需处理") + '</button></div></div>'
+    : '<div class="total-note"><b>没有需要处理的里程碑。</b>逾期、临期与证据缺失才会出现在这里。</div>';
+
+  return '<div class="page-head"><div><h1>' + esc(p.name) + ' <span class="tiny" style="font-weight:400">项目驾驶舱</span></h1>'
+    + '<p class="sub">负责人 ' + esc(p.owner) + ' · 里程碑状态按证据推导，不可手改</p></div>'
+    + '<div class="page-acts">'
+    + '<select class="select" style="width:auto;height:32px" data-project-pick>'
+    + MOCK.projects.map(function(x){ return '<option value="' + x.id + '"' + (x.id === pid ? " selected" : "") + '>' + esc(x.name) + '</option>'; }).join("")
+    + '</select>'
+    + '<button type="button" class="btn primary sm" data-create-ms>新建里程碑</button></div></div>'
+    + attnBar
+    + '<section class="panel">'
+    + '<div class="panel-head"><b>里程碑</b><span class="sub">状态按证据推导，不可手改</span>'
+    + '<span class="spacer"></span><span class="tiny">逾期 ' + pc.overdue + ' · 临期 ' + pc.dueSoon + '</span></div>'
+    + '<div class="stats">'
+    + '<div><b>' + pc.achieved + '</b><span>已达成</span></div>'
+    + '<div><b>' + pc.pending + '</b><span>未达成</span></div>'
+    + '<div><b class="' + (pc.overdue ? "danger" : "") + '">' + pc.overdue + '</b><span>已延期</span></div>'
+    + '<div><b>' + (nextNode ? Math.max(0, daysLeft(nextNode)) + ' 天' : '—') + '</b><span>距下个节点' + (nextNode ? ' · ' + esc(nextNode.name) : '') + '</span></div>'
+    + '</div>'
+    + (shown.length
+      ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>里程碑</th><th>达成方式</th><th class="num">目标日期</th><th>负责人</th><th>状态</th><th>缺口证据</th><th>提醒</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : '<div class="empty">当前筛选没有里程碑。<button type="button" class="btn ghost sm" data-attention="0">显示全部</button></div>')
+    + '</section>'
+    + '<div class="total-note">提醒口径：关键里程碑发给负责人 + 项目负责人；非关键只发负责人。人工确认型才会出现在「待我处理」。</div>';
+}
+
+/* ---------- 视图：通知中心 ---------- */
+function noticeTypeKey(kind){
+  if(kind.indexOf("milestone_") === 0) return "milestone";
+  if(kind.indexOf("task_") === 0) return "task";
+  if(kind.indexOf("version_") === 0) return "version";
+  return "other";
+}
+function noticeOf(n){
+  if(!n.ref) return { title:n.title, body:n.body, tag:'<span class="tag tag-info">工作项</span>', to:"", ms:null };
+  var m = milestoneOf(n.ref);
+  if(!m) return { title:n.title || "里程碑已删除", body:n.body || "", tag:'<span class="tag tag-ghost">里程碑</span>', to:"", ms:null };
+  var d = daysLeft(m);
+  if(n.kind === "milestone_overdue"){
+    return { ms:m, title:(m.key ? "关键里程碑" : "里程碑") + "已逾期 " + Math.abs(d) + " 天：" + m.name,
+      body:projectOf(m.project).name + " · " + gapOf(m),
+      tag:'<span class="tag tag-danger">' + (m.key ? "逾期 · 关键" : "逾期") + '</span>',
+      to:recipientsOf(m).join("、") };
+  }
+  if(n.kind === "milestone_due"){
+    return { ms:m, title:"还有 " + d + " 天到期：" + m.name,
+      body:projectOf(m.project).name + " · " + gapOf(m),
+      tag:'<span class="tag tag-warning">临期 · T-' + d + '</span>',
+      to:recipientsOf(m).join("、") };
+  }
+  if(n.kind === "milestone_todo"){
+    return { ms:m, title:"待你确认：" + m.name,
+      body:projectOf(m.project).name + " · " + (d < 0 ? "已逾期 " + Math.abs(d) + " 天" : "还有 " + d + " 天") + " · 确认或改期",
+      tag:'<span class="tag tag-warning">待确认</span>',
+      to:recipientsOf(m).join("、") };
+  }
+  return { ms:m, title:"已达成：" + m.name,
+    body:projectOf(m.project).name + " · " + gapOf(m),
+    tag:'<span class="tag tag-success">已达成</span>',
+    to:recipientsOf(m).join("、") };
+}
+function viewMessages(){
+  var c = counts();
+  var type = MOCK.state.noticeType;
+  var list = MOCK.notices.filter(function(n){
+    if(type !== "all" && noticeTypeKey(n.kind) !== type) return false;
+    if(MOCK.state.noticeUnreadOnly && n.read) return false;
+    return true;
+  });
+  var chips = [
+    { key:"all", label:"全部", n:MOCK.notices.length },
+    { key:"milestone", label:"里程碑", n:c.noticeMilestone },
+    { key:"task", label:"工作项", n:c.noticeTask },
+    { key:"version", label:"发布", n:0 }
+  ].map(function(x){
+    return '<button type="button" class="chip" data-notice-type="' + x.key + '" aria-pressed="' + (type === x.key) + '">' + x.label + '<span class="n">' + x.n + '</span></button>';
+  }).join("");
+
+  var rows = list.map(function(n){
+    var v = noticeOf(n);
+    var acts = '<button type="button" class="btn sm ghost" data-notice-read="' + n.id + '"' + (n.read ? ' disabled' : '') + '>标为已读</button>';
+    if(v.ms){
+      var st = statusOf(v.ms);
+      acts = '<button type="button" class="btn sm" data-ms-open="' + v.ms.id + '">查看</button>';
+      if(st !== "achieved" && st !== "canceled"){
+        acts += '<button type="button" class="btn sm ghost" data-reschedule="' + v.ms.id + '">改期</button>';
+        acts += '<button type="button" class="btn sm ghost" data-notice-read="' + n.id + '"' + (n.read ? ' disabled' : '') + '>已处理</button>';
+      } else {
+        acts += '<button type="button" class="btn sm ghost" data-notice-read="' + n.id + '"' + (n.read ? ' disabled' : '') + '>标为已读</button>';
+      }
+    }
+    return '<div class="msg' + (n.read ? "" : " unread") + '">'
+      + '<span class="msg-dot" aria-hidden="true"></span>'
+      + '<div class="msg-main"><div class="msg-title">' + v.tag + esc(v.title) + '</div>'
+      + '<div class="msg-body">' + esc(v.body) + '</div>'
+      + '<div class="msg-meta"><span>' + esc(n.time) + '</span>'
+      + (v.to ? '<span class="dot"></span><span>发送给 ' + esc(v.to) + '</span>' : '')
+      + '</div></div>'
+      + '<div class="msg-acts">' + acts + '</div></div>';
+  }).join("");
+
+  return '<div class="page-head"><div><h1>通知中心</h1><p class="sub">里程碑通知带缺口证据，处置动作就在卡片上。</p></div>'
+    + '<div class="page-acts"><div class="seg">'
+    + '<button type="button" data-unread-only="0" aria-pressed="' + (!MOCK.state.noticeUnreadOnly) + '">全部</button>'
+    + '<button type="button" data-unread-only="1" aria-pressed="' + MOCK.state.noticeUnreadOnly + '">未读</button>'
+    + '</div><button type="button" class="btn sm" data-readall>全部标为已读</button></div></div>'
+    + '<div class="msg-chips">' + chips + '</div>'
+    + '<section class="panel"><div class="msg-list">'
+    + (rows || '<div class="empty">当前筛选没有通知。</div>')
+    + '</div><div class="list-foot">首期只做站内；邮件与企业微信后续接入。同一里程碑同一档位当天只发一条，改期后按新日期重排。</div></section>';
+}
+
+/* ---------- 视图：周回顾 ---------- */
+function viewReview(){
+  var c = counts();
+  function keyFirst(list){
+    return sortMilestones(list).sort(function(a, b){ return (b.key ? 1 : 0) - (a.key ? 1 : 0); });
+  }
+  var overdue = keyFirst(activeOf("").filter(function(m){ return statusOf(m) === "overdue"; }));
+  var upcoming = keyFirst(activeOf("").filter(isDueSoon));
+  function row(m, note){
+    return '<div class="work-row"><span class="tag ' + (statusOf(m) === "overdue" ? "tag-danger" : "tag-warning") + '">' + (statusOf(m) === "overdue" ? "逾期 " + Math.abs(daysLeft(m)) + " 天" : "还有 " + daysLeft(m) + " 天") + '</span>'
+      + '<div class="work-main"><div class="work-title">' + esc(m.name) + (m.key ? ' <span class="tag tag-primary">关键</span>' : '') + '</div>'
+      + '<div class="work-meta">' + esc(projectOf(m.project).name) + '<span class="dot"></span>负责人 ' + esc(m.owner) + '<span class="dot"></span>' + kindName(m.kind) + '</div></div>'
+      + '<button type="button" class="btn sm" data-ms-open="' + m.id + '">查看</button></div>';
+  }
+  return '<div class="page-head"><div><h1>周回顾</h1><p class="sub">里程碑的达成、逾期与下周临期自动进入回顾，不再由人回忆。</p></div>'
+    + '<div class="page-acts"><button type="button" class="btn sm soft" data-noop="已带入周报草稿">带入周报草稿</button></div></div>'
+    + '<div class="kpis">'
+    + '<div class="kpi alert"><b>' + c.overdue + '</b><span>本周逾期</span><em>其中关键 ' + c.criticalOverdue + ' 个</em></div>'
+    + '<div class="kpi"><b>' + c.dueSoon + '</b><span>下周临期</span><em>按目标日期落在 7 天内</em></div>'
+    + '<div class="kpi"><b>' + c.achieved + '</b><span>本周达成</span><em>含发布型与工作项型</em></div>'
+    + '</div>'
+    + '<section class="panel"><div class="panel-head"><b>本周逾期</b><span class="sub">' + overdue.length + ' 个</span></div><div class="work-list">'
+    + (overdue.map(function(m){ return row(m); }).join("") || '<div class="empty">本周没有逾期的里程碑。</div>')
+    + '</div></section>'
+    + '<section class="panel"><div class="panel-head"><b>下周临期</b><span class="sub">' + upcoming.length + ' 个</span></div><div class="work-list">'
+    + (upcoming.map(function(m){ return row(m); }).join("") || '<div class="empty">下周没有临期里程碑。</div>')
+    + '</div></section>';
+}
+
+/* ---------- 视图：组合概览 ---------- */
+function viewPortfolio(){
+  var c = counts();
+  var nodes = sortMilestones(activeOf("")).filter(function(m){ return m.key || statusOf(m) === "achieved"; })
+    .sort(function(a, b){ return String(a.target).localeCompare(String(b.target)); });
+  var timeline = nodes.map(function(m){
+    var s = statusOf(m);
+    var cls = s === "overdue" ? "over" : (s === "achieved" ? "done" : (isDueSoon(m) ? "due" : ""));
+    return '<div class="tl-node ' + cls + '" data-ms-open="' + m.id + '" style="cursor:pointer">'
+      + '<b>' + esc(m.name) + '</b><span>' + esc(projectOf(m.project).name) + '</span>'
+      + '<em>' + fmtDate(m.target) + (s === "overdue" ? " · 逾期 " + Math.abs(daysLeft(m)) + " 天" : "") + '</em></div>';
+  }).join("");
+
+  var projRows = MOCK.projects.map(function(p){
+    var pc = projectCounts(p.id);
+    var internalOverdue = pc.overdue - pc.criticalOverdue;
+    return '<div class="proj-row"><div class="proj-name">' + esc(p.name) + '<small>负责人 ' + esc(p.owner) + '</small></div>'
+      + '<div class="proj-bar"><i style="width:' + p.progress + '%"></i></div>'
+      + '<span class="tiny" style="width:34px;text-align:right">' + p.progress + '%</span>'
+      + '<span class="tag ' + (pc.criticalOverdue ? "tag-danger" : "tag-ghost") + '">关键逾期 ' + pc.criticalOverdue + '</span>'
+      + (internalOverdue ? '<span class="tag tag-ghost">内部逾期 ' + internalOverdue + '</span>' : '')
+      + '<span class="tag ' + (pc.dueSoon ? "tag-warning" : "tag-ghost") + '">临期 ' + pc.dueSoon + '</span>'
+      + (pc.missing ? '<span class="tag tag-warning">证据缺失 ' + pc.missing + '</span>' : '')
+      + '</div>';
+  }).join("");
+
+  return '<div class="page-head"><div><h1>组合概览</h1><p class="sub">只对关键里程碑做对外承诺的暴露，内部检查点留在项目内。</p></div></div>'
+    + '<div class="kpis">'
+    + '<div class="kpi alert"><b>' + c.criticalOverdue + '</b><span>关键里程碑逾期</span><em>会触发项目负责人提醒</em></div>'
+    + '<div class="kpi"><b>' + c.dueSoon + '</b><span>7 天内临期</span><em>含关键与非关键</em></div>'
+    + '<div class="kpi"><b>' + c.achieved + '</b><span>本月达成</span><em>按达成时间统计</em></div>'
+    + '</div>'
+    + '<section class="panel"><div class="panel-head"><b>关键节点</b><span class="sub">按目标日排序 · 逾期红色、临期黄色、已达成绿色</span></div>'
+    + '<div class="timeline">' + (timeline || '<div class="empty">还没有关键里程碑。</div>') + '</div></section>'
+    + '<section class="panel"><div class="panel-head"><b>项目</b><span class="sub">里程碑健康度不进入项目列表列，避免多一列低密度指标</span></div>'
+    + '<div class="proj-list">' + projRows + '</div></section>';
+}
+
+/* ---------- 视图：提醒设置 ---------- */
+function viewSettings(){
+  var p = MOCK.prefs;
+  function channel(label, key, note, disabled){
+    return '<label class="check" style="padding:8px 0;border-bottom:1px solid var(--border)">'
+      + '<input type="checkbox" data-pref="' + key + '"' + (p[key] ? " checked" : "") + (disabled ? " disabled" : "") + '>'
+      + '<span><b style="font-size:12.5px">' + label + '</b><small style="display:block;color:var(--text-3);font-size:11px">' + note + '</small></span>'
+      + (disabled ? '<span class="tag tag-ghost" style="margin-left:auto">后续版本</span>' : '')
+      + '</label>';
+  }
+  var offsets = ["7","3","1","0"].map(function(k){
+    return '<button type="button" class="schip" data-offset="' + k + '" aria-pressed="' + (!!p.offsets[k]) + '">' + (k === "0" ? "当天" : "T-" + k) + '</button>';
+  }).join("");
+
+  return '<div class="page-head"><div><h1>提醒设置</h1><p class="sub">个人级设置；空间级处理规则不扩展到里程碑，避免与工作项提醒混淆。</p></div></div>'
+    + '<section class="panel"><div class="panel-head"><b>里程碑提醒</b><span class="sub">首期只开站内</span></div><div class="panel-body">'
+    + channel("站内通知", "channelInApp", "顶栏铃铛与通知中心；逾期、临期、待确认与达成都在这里", false)
+    + channel("邮件", "channelMail", "发送到个人邮箱", true)
+    + channel("企业微信", "channelWecom", "沿用空间已配置的企业微信通道", true)
+    + '<div style="margin-top:14px"><div style="font-size:11.5px;font-weight:600;color:var(--text-2);margin-bottom:6px">默认提前档位</div>'
+    + '<div class="chips">' + offsets + '</div>'
+    + '<p class="tiny" style="margin:6px 0 0">叠加在目标日期上：T-7 / T-3 / T-1 / 当天各发一次，逾期后每周一次。</p></div>'
+    + '</div></section>'
+    + '<section class="panel"><div class="panel-head"><b>按关键分级</b><span class="sub">提醒对象的唯一依据</span></div><div class="panel-body">'
+    + '<div class="form-sec"><b>关键里程碑</b><div class="sub">对外承诺、客户节点、发布节点</div>'
+    + '<div class="tiny">发给负责人 + 项目负责人。逾期后提醒至首次响应。</div></div>'
+    + '<div class="form-sec"><b>非关键里程碑</b><div class="sub">内部检查点</div>'
+    + '<div class="tiny">只发负责人。逾期后降为每周一次。</div></div>'
+    + '<div class="form-sec" style="margin-bottom:0"><b>人工确认型</b><div class="sub">评审、验收</div>'
+    + '<div class="tiny">除通知外，进入负责人的「待我处理」。自动型不进待办。</div></div>'
+    + '<div style="display:flex;justify-content:flex-end;margin-top:12px"><button type="button" class="btn primary sm" data-save-prefs>保存设置</button></div>'
+    + '</div></section>';
+}
+
+/* ---------- 主渲染 ---------- */
+var VIEWS = { mine:viewMine, project:viewProject, messages:viewMessages, review:viewReview, portfolio:viewPortfolio, settings:viewSettings };
+function render(){
+  renderSidenav();
+  renderBell();
+  renderTheme();
+  document.getElementById("main").innerHTML = (VIEWS[MOCK.state.view] || viewMine)();
+  bindProjectPick();
+}
+function bindProjectPick(){
+  var el = document.querySelector("[data-project-pick]");
+  if(el) el.addEventListener("change", function(){ MOCK.state.projectId = el.value; render(); });
+}
+
+/* =========================================================================
+   抽屉：里程碑详情 / 改期 / 创建
+   ========================================================================= */
+function openDrawer(html){
+  var root = document.getElementById("layerRoot");
+  root.innerHTML = '<div class="layer" data-layer>' + html + '</div>';
+  var layer = root.querySelector("[data-layer]");
+  layer.addEventListener("mousedown", function(e){ if(e.target === layer) closeDrawer(); });
+  document.addEventListener("keydown", onEsc);
+}
+function closeDrawer(){
+  document.getElementById("layerRoot").innerHTML = "";
+  document.removeEventListener("keydown", onEsc);
+}
+function onEsc(e){ if(e.key === "Escape") closeDrawer(); }
+
+function detailHTML(m){
+  var s = statusOf(m), meta = STATUS_META[s];
+  var r = remindInfo(m);
+  var logs = (MOCK.logs[m.id] || []).map(function(l){
+    return '<li><span class="t">' + esc(l.time) + '</span><span>' + esc(l.text) + '</span></li>';
+  }).join("");
+  var acts = '<button type="button" class="btn sm ghost" data-drawer-close>关闭</button><span class="spacer"></span>';
+  if(s !== "canceled" && s !== "achieved"){
+    if(m.kind === "manual") acts += '<button type="button" class="btn sm primary" data-achieve="' + m.id + '">标记达成</button>';
+    if(s !== "evidence_missing") acts += '<button type="button" class="btn sm soft" data-reschedule-form="' + m.id + '">改期</button>';
+    acts += '<button type="button" class="btn sm danger" data-cancel-form="' + m.id + '">取消</button>';
+  }
+  return '<aside class="drawer" role="dialog" aria-modal="true" aria-label="里程碑详情">'
+    + '<div class="drawer-head"><div style="flex:1;min-width:0">'
+    + '<h2>' + esc(m.name) + '</h2>'
+    + '<p class="sub">' + esc(projectOf(m.project).name) + ' · ' + kindName(m.kind) + (m.key ? ' · 关键里程碑' : '') + '</p></div>'
+    + '<span class="tag ' + meta.cls + '">' + meta.label + '</span>'
+    + '<button type="button" class="icon-btn" data-drawer-close aria-label="关闭">✕</button></div>'
+    + '<div class="drawer-body">'
+    + '<div class="meta-grid">'
+    + '<div><span class="k">目标日期</span><span class="v">' + fmtDate(m.target) + (s === "overdue" ? ' <span class="tag tag-danger">逾期 ' + Math.abs(daysLeft(m)) + ' 天</span>' : "") + '</span></div>'
+    + '<div><span class="k">负责人</span><span class="v">' + esc(m.owner) + '</span></div>'
+    + '<div><span class="k">达成方式</span><span class="v">' + kindName(m.kind) + (m.key ? ' · 关键' : ' · 非关键') + '</span></div>'
+    + '<div><span class="k">条件引用</span><span class="v">' + esc(conditionOf(m)) + '</span></div>'
+    + '<div><span class="k">提醒对象</span><span class="v">' + esc(recipientsOf(m).join("、")) + '</span></div>'
+    + '<div><span class="k">下次提醒</span><span class="v">' + esc(r.next) + '</span></div>'
+    + '</div>'
+    + '<div class="gap-box"><b>缺口证据</b>' + esc(gapOf(m)) + '</div>'
+    + '<div style="margin-top:12px"><b style="font-size:12px">动态</b>'
+    + (logs ? '<ul class="logs">' + logs + '</ul>' : '<p class="tiny" style="margin:6px 0 0">暂无动态。</p>')
+    + '</div>'
+    + '<div id="drawerForm"></div>'
+    + '</div>'
+    + '<div class="drawer-foot">' + acts + '</div></aside>';
+}
+function openDetail(id){
+  var m = milestoneOf(id);
+  if(!m) return;
+  openDrawer(detailHTML(m));
+}
+function openReschedule(id){
+  var m = milestoneOf(id);
+  if(!m) return;
+  openDrawer(detailHTML(m));
+  var form = document.getElementById("drawerForm");
+  form.innerHTML = '<div class="form-sec" style="margin-top:14px"><b>改期</b><div class="sub">只改目标日期，不改条件；原因写入动态。</div>'
+    + '<div class="form-2"><div class="form-row"><label>原日期</label><div class="input" style="background:var(--surface-sunken)">' + fmtDate(m.target) + '</div></div>'
+    + '<div class="form-row"><label>新目标日期</label><input class="input" type="date" id="rsDate" value="' + addDays(m.target, 7) + '"></div></div>'
+    + '<div class="form-row"><label>改期原因（必填）</label><textarea class="textarea" id="rsReason" placeholder="例如：客户验收排期后移"></textarea></div>'
+    + '<p class="tiny">确认后提醒按新日期重排：T-7 / T-3 / T-1 / 当天，逾期节奏重新计算。</p>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" class="btn sm ghost" data-drawer-close>取消</button>'
+    + '<button type="button" class="btn sm primary" data-do-reschedule="' + id + '">确认改期</button></div></div>';
+  var input = document.getElementById("rsDate");
+  if(input) input.focus();
+}
+function openCancel(id){
+  var m = milestoneOf(id);
+  if(!m) return;
+  openDrawer(detailHTML(m));
+  document.getElementById("drawerForm").innerHTML = '<div class="form-sec" style="margin-top:14px"><b>取消里程碑</b><div class="sub">取消不删除，保留历史并从统计中扣减。</div>'
+    + '<div class="form-row"><label>取消原因（必填）</label><textarea class="textarea" id="ccReason" placeholder="例如：范围调整，节点不再适用"></textarea></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" class="btn sm ghost" data-drawer-close>返回</button>'
+    + '<button type="button" class="btn sm danger" data-do-cancel="' + id + '">确认取消</button></div></div>';
+}
+function openAchieve(id){
+  var m = milestoneOf(id);
+  if(!m) return;
+  openDrawer(detailHTML(m));
+  document.getElementById("drawerForm").innerHTML = '<div class="form-sec" style="margin-top:14px"><b>确认达成</b><div class="sub">确认人：孔祥劲 · ' + TODAY + '</div>'
+    + '<div class="form-row"><label>验收说明（可选）</label><textarea class="textarea" id="acNote" placeholder="例如：客户书面验收通过"></textarea></div>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">'
+    + '<button type="button" class="btn sm ghost" data-drawer-close>返回</button>'
+    + '<button type="button" class="btn sm primary" data-do-achieve="' + id + '">确认达成</button></div></div>';
+}
+function openCreate(){
+  var pid = MOCK.state.projectId;
+  var p = projectOf(pid);
+  var versions = MOCK.versions.filter(function(v){ return v.project === pid && v.status !== "已发布"; });
+  var openTasks = MOCK.tasks.filter(function(t){ return t.project === pid && t.status === "open"; });
+  openDrawer('<aside class="drawer" role="dialog" aria-modal="true" aria-label="新建里程碑">'
+    + '<div class="drawer-head"><div style="flex:1;min-width:0"><h2>新建里程碑</h2>'
+    + '<p class="sub">一条里程碑只表达一条达成条件；提醒默认给负责人，关键里程碑才追加项目负责人。</p></div>'
+    + '<button type="button" class="icon-btn" data-drawer-close aria-label="关闭">✕</button></div>'
+    + '<div class="drawer-body">'
+    + '<div class="kind-cards">'
+    + '<button type="button" class="kind-card" data-kind="version" aria-pressed="true"><b>版本发布后</b><span>production 成功才算</span></button>'
+    + '<button type="button" class="kind-card" data-kind="tasks" aria-pressed="false"><b>工作项完成</b><span>关联项全部完成</span></button>'
+    + '<button type="button" class="kind-card" data-kind="manual" aria-pressed="false"><b>人工确认</b><span>评审 / 验收</span></button>'
+    + '</div>'
+    + '<div class="form-row"><label>名称</label><input class="input" id="newName" maxlength="120" placeholder="留空自动生成"></div>'
+    + '<div class="form-2"><div class="form-row"><label>目标日期</label><input class="input" type="date" id="newDate" value="' + addDays(TODAY, 14) + '"></div>'
+    + '<div class="form-row"><label>负责人</label><select class="select" id="newOwner"><option value="' + esc(ME) + '">' + esc(ME) + '（我）</option><option value="' + esc(p.owner) + '">' + esc(p.owner) + '</option></select></div></div>'
+    + '<div class="form-row" data-cond="version"><label>关联版本</label><select class="select" id="newVersion">'
+    + (versions.length ? versions.map(function(v){ return '<option value="' + v.id + '">' + esc(v.name) + '（' + v.status + '）</option>'; }).join("") : '<option value="">暂无可用版本</option>')
+    + '</select></div>'
+    + '<div class="form-row" data-cond="tasks" hidden><label>关联工作项</label><div class="pick-list" id="newTasks">'
+    + (openTasks.length ? openTasks.map(function(t){ return '<label class="pick-item"><input type="checkbox" value="' + t.id + '"><span>' + esc(t.title) + '</span><small>未完成</small></label>'; }).join("") : '<div class="empty" style="padding:14px">没有未完成的工作项</div>')
+    + '</div><p class="tiny" style="margin:5px 0 0">全部完成才算达成；重开会回到未达成。</p></div>'
+    + '<label class="check" style="padding:6px 0"><input type="checkbox" id="newKey" checked><span>关键里程碑<small style="display:block;color:var(--text-3);font-size:11px">用于对外承诺与组合概览；提醒发给负责人 + 项目负责人</small></span></label>'
+    + '<details class="more" open><summary data-more-summary>更多设置 · 提前 7/3/1 天 + 当天 · 站内</summary>'
+    + '<div class="form-row"><label>提前提醒</label><div class="chips" id="newOffsets">'
+    + '<button type="button" class="schip" data-new-offset="7" aria-pressed="true">T-7</button>'
+    + '<button type="button" class="schip" data-new-offset="3" aria-pressed="true">T-3</button>'
+    + '<button type="button" class="schip" data-new-offset="1" aria-pressed="true">T-1</button>'
+    + '<button type="button" class="schip" data-new-offset="0" aria-pressed="true">当天</button>'
+    + '</div></div>'
+    + '<div class="form-row"><label>提醒对象</label><div class="gap-box" id="newRecipients">计算中…</div></div>'
+    + '<div class="form-row"><label>说明（可选）</label><textarea class="textarea" id="newNote" placeholder="一句话说明这个节点的承诺"></textarea></div>'
+    + '</details>'
+    + '</div>'
+    + '<div class="drawer-foot"><button type="button" class="btn sm ghost" data-drawer-close>取消</button><span class="spacer"></span>'
+    + '<button type="button" class="btn sm primary" data-do-create>新建里程碑</button></div></aside>');
+  syncRecipients();
+  syncMoreSummary();
+}
+
+/* =========================================================================
+   事件
+   ========================================================================= */
+document.addEventListener("click", function(e){
+  var nav = e.target.closest("[data-nav]");
+  if(nav){ MOCK.state.view = nav.dataset.nav; render(); return; }
+
+  var themeBtn = e.target.closest("[data-theme-set]");
+  if(themeBtn){
+    document.documentElement.dataset.theme = themeBtn.dataset.themeSet;
+    renderTheme();
+    return;
+  }
+
+  if(e.target.closest("#btnBell")){ MOCK.state.view = "messages"; render(); return; }
+
+  var tab = e.target.closest("[data-mine-tab]");
+  if(tab){ MOCK.state.mineTab = tab.dataset.mineTab; render(); return; }
+
+  var attn = e.target.closest("[data-attention]");
+  if(attn){ MOCK.state.onlyAttention = attn.dataset.attention === "1"; render(); return; }
+
+  var notiType = e.target.closest("[data-notice-type]");
+  if(notiType){ MOCK.state.noticeType = notiType.dataset.noticeType; render(); return; }
+
+  var unread = e.target.closest("[data-unread-only]");
+  if(unread){ MOCK.state.noticeUnreadOnly = unread.dataset.unreadOnly === "1"; render(); return; }
+
+  if(e.target.closest("[data-readall]")){
+    MOCK.notices.forEach(function(n){ n.read = true; });
+    render(); toast("已全部标为已读"); return;
+  }
+
+  var readOne = e.target.closest("[data-notice-read]");
+  if(readOne){
+    var n = MOCK.notices.filter(function(x){ return x.id === readOne.dataset.noticeRead; })[0];
+    if(n){ n.read = true; render(); toast("已标为已读"); }
+    return;
+  }
+
+  var msOpen = e.target.closest("[data-ms-open]");
+  if(msOpen){ openDetail(msOpen.dataset.msOpen); return; }
+
+  if(e.target.closest("[data-create-ms]")){ openCreate(); return; }
+
+  var resched = e.target.closest("[data-reschedule]");
+  if(resched){ openReschedule(resched.dataset.reschedule); return; }
+
+  /* 抽屉内动作 */
+  if(e.target.closest("[data-drawer-close]")){ closeDrawer(); return; }
+
+  var rsForm = e.target.closest("[data-reschedule-form]");
+  if(rsForm){ openReschedule(rsForm.dataset.rescheduleForm); return; }
+
+  var ccForm = e.target.closest("[data-cancel-form]");
+  if(ccForm){ openCancel(ccForm.dataset.cancelForm); return; }
+
+  var acForm = e.target.closest("[data-achieve]");
+  if(acForm){ openAchieve(acForm.dataset.achieve); return; }
+
+  var doRs = e.target.closest("[data-do-reschedule]");
+  if(doRs){
+    var mid = doRs.dataset.doReschedule, m = milestoneOf(mid);
+    var date = document.getElementById("rsDate").value;
+    var reason = document.getElementById("rsReason").value.trim();
+    if(!reason){ toast("请填写改期原因"); return; }
+    if(!date || date === m.target){ toast("目标日期没有变化"); return; }
+    m.target = date;
+    logOf(mid).unshift({ time:shortDate(TODAY) + " 10:05", text:"改期：" + fmtDate(m.target === date ? m.target : date) + " · " + reason });
+    closeDrawer(); render();
+    toast("已改期，提醒按新日期重排");
+    return;
+  }
+
+  var doCc = e.target.closest("[data-do-cancel]");
+  if(doCc){
+    var cm = milestoneOf(doCc.dataset.doCancel);
+    var creason = document.getElementById("ccReason").value.trim();
+    if(!creason){ toast("请填写取消原因"); return; }
+    cm.canceled = true; cm.cancelReason = creason;
+    logOf(cm.id).unshift({ time:shortDate(TODAY) + " 10:05", text:"取消里程碑 · " + creason });
+    closeDrawer(); render(); toast("已取消，历史保留");
+    return;
+  }
+
+  var doAc = e.target.closest("[data-do-achieve]");
+  if(doAc){
+    var am = milestoneOf(doAc.dataset.doAchieve);
+    var note = document.getElementById("acNote").value.trim();
+    am.achievedAt = TODAY; am.achievedNote = note;
+    logOf(am.id).unshift({ time:shortDate(TODAY) + " 10:05", text:"确认达成" + (note ? " · " + note : "") });
+    MOCK.notices.unshift({ id:"N" + Date.now(), ref:am.id, kind:"milestone_achieved", time:"刚刚", read:false });
+    closeDrawer(); render(); toast("已标记达成，并通知项目负责人");
+    return;
+  }
+
+  /* 新建抽屉 */
+  var kindBtn = e.target.closest("[data-kind]");
+  if(kindBtn){
+    document.querySelectorAll("[data-kind]").forEach(function(b){ b.setAttribute("aria-pressed", String(b === kindBtn)); });
+    document.querySelectorAll("[data-cond]").forEach(function(box){ box.hidden = box.dataset.cond !== kindBtn.dataset.kind; });
+    var hint = document.getElementById("newName");
+    if(hint) hint.placeholder = kindBtn.dataset.kind === "version" ? "留空使用「版本名 发布」" : (kindBtn.dataset.kind === "tasks" ? "留空使用「关联工作项全部完成」" : "留空使用「项目里程碑」");
+    return;
+  }
+
+  var newOffset = e.target.closest("[data-new-offset]");
+  if(newOffset){
+    var on = newOffset.getAttribute("aria-pressed") === "true";
+    newOffset.setAttribute("aria-pressed", String(!on));
+    syncMoreSummary();
+    return;
+  }
+
+  if(e.target.closest("[data-do-create]")){
+    createMilestone();
+    return;
+  }
+
+  var off = e.target.closest("[data-offset]");
+  if(off){
+    var key = off.dataset.offset;
+    MOCK.prefs.offsets[key] = !MOCK.prefs.offsets[key];
+    off.setAttribute("aria-pressed", String(MOCK.prefs.offsets[key]));
+    return;
+  }
+
+  if(e.target.closest("[data-save-prefs]")){ toast("提醒设置已保存"); return; }
+
+  var noop = e.target.closest("[data-noop]");
+  if(noop){ toast(noop.dataset.noop); return; }
+});
+
+document.addEventListener("change", function(e){
+  var pref = e.target.closest("[data-pref]");
+  if(pref){ MOCK.prefs[pref.dataset.pref] = pref.checked; toast("提醒设置已保存"); return; }
+  var keyEl = e.target.closest("#newKey");
+  if(keyEl){ syncRecipients(); return; }
+  var ownerEl = e.target.closest("#newOwner");
+  if(ownerEl){ syncRecipients(); return; }
+  var details = e.target.closest("details.more");
+  if(details) syncMoreSummary();
+});
+document.addEventListener("toggle", function(e){
+  if(e.target.matches && e.target.matches("details.more")) syncMoreSummary();
+}, true);
+
+function logOf(id){ if(!MOCK.logs[id]) MOCK.logs[id] = []; return MOCK.logs[id]; }
+function syncRecipients(){
+  var box = document.getElementById("newRecipients");
+  var key = document.getElementById("newKey");
+  var owner = document.getElementById("newOwner");
+  if(!box || !key || !owner) return;
+  var p = projectOf(MOCK.state.projectId);
+  box.textContent = key.checked
+    ? "负责人 " + owner.value + " + 项目负责人 " + p.owner + "（关键里程碑）"
+    : "仅负责人 " + owner.value + "（非关键里程碑）";
+}
+function syncMoreSummary(){
+  var d = document.querySelector("details.more");
+  var sum = document.querySelector("[data-more-summary]");
+  if(!d || !sum) return;
+  var on = Array.prototype.slice.call(document.querySelectorAll("[data-new-offset][aria-pressed='true']")).map(function(b){ return b.dataset.newOffset; });
+  var text = on.length ? "提前 " + on.map(function(x){ return x === "0" ? "当天" : "T-" + x; }).join(" / ") + " · 站内" : "不提醒 · 站内";
+  sum.textContent = "更多设置 · " + text;
+}
+function createMilestone(){
+  var kind = (document.querySelector("[data-kind][aria-pressed='true']") || {}).dataset;
+  kind = kind ? kind.kind : "version";
+  var name = (document.getElementById("newName").value || "").trim();
+  var date = document.getElementById("newDate").value || addDays(TODAY, 14);
+  var owner = document.getElementById("newOwner").value;
+  var key = document.getElementById("newKey").checked;
+  var note = (document.getElementById("newNote").value || "").trim();
+  var pid = MOCK.state.projectId;
+  var m = { id:"M" + Date.now(), project:pid, name:name || (kind === "version" ? "新版本发布" : (kind === "tasks" ? "关联工作项全部完成" : "项目里程碑")),
+    kind:kind, key:key, target:date, owner:owner };
+  if(kind === "version"){
+    var v = document.getElementById("newVersion");
+    m.versionId = v && v.value ? v.value : "";
+    if(m.versionId) m.name = name || (versionOf(m.versionId).name + " 发布");
+  }
+  if(kind === "tasks"){
+    var ids = Array.prototype.slice.call(document.querySelectorAll("#newTasks input:checked")).map(function(x){ return x.value; });
+    if(!ids.length){ toast("至少选择 1 个工作项"); return; }
+    m.taskIds = ids;
+  }
+  if(note) m.note = note;
+  MOCK.milestones.push(m);
+  logOf(m.id).unshift({ time:shortDate(TODAY) + " 10:05", text:"创建里程碑 · " + kindName(kind) });
+  closeDrawer(); render();
+  toast("已创建里程碑，提醒已按设定排期");
+}
+
+/* 初始化：支持 ?view=mine|project|messages|review|portfolio|settings&theme=dark&project=p2 */
+(function initFromQuery(){
+  var q = new URLSearchParams(location.search);
+  var view = q.get("view");
+  if(view && VIEWS[view]) MOCK.state.view = view;
+  var theme = q.get("theme");
+  if(theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+  var pid = q.get("project");
+  if(pid && MOCK.projects.some(function(p){ return p.id === pid; })) MOCK.state.projectId = pid;
+  var drawer = q.get("drawer");
+  if(drawer === "detail") MOCK.state.__open = "M1";
+  if(drawer === "create") MOCK.state.__openCreate = true;
+})();
+render();
+if(MOCK.state.__open) openDetail(MOCK.state.__open);
+if(MOCK.state.__openCreate) openCreate();
+</script>
+</body>
+</html>

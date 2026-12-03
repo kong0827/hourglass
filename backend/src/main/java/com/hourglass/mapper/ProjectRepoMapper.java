@@ -46,4 +46,33 @@ public interface ProjectRepoMapper {
     int deleteByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
     int deleteByWorkspace(@Param("workspaceId") String workspaceId);
+
+    /* ---------------- 仓库关联项目（同项目集共享） ---------------- */
+
+    /** 批量取仓库的关联项目（含项目名与项目集ID），列表/看板补展示用 */
+    List<com.hourglass.entity.ProjectRepoProject> selectProjectsByRepoIds(
+            @Param("workspaceId") String workspaceId,
+            @Param("repoIds") List<String> repoIds);
+
+    /** 单个仓库的关联项目ID（权限判定用） */
+    List<String> selectProjectIds(@Param("repoId") String repoId);
+
+    int insertProjectLinks(@Param("repoId") String repoId, @Param("workspaceId") String workspaceId,
+                           @Param("projectIds") List<String> projectIds);
+
+    int deleteProjectLinks(@Param("repoId") String repoId);
+
+    int deleteProjectLink(@Param("workspaceId") String workspaceId,
+                          @Param("repoId") String repoId, @Param("projectId") String projectId);
+
+    int deleteProjectLinksByProject(@Param("workspaceId") String workspaceId,
+                                    @Param("projectId") String projectId);
+
+    int deleteProjectLinksByWorkspace(@Param("workspaceId") String workspaceId);
+
+    int countProjectLinks(@Param("repoId") String repoId);
+
+    /** 项目删除后把仓库主项目改到剩余关联项目 */
+    int updateReqId(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                    @Param("reqId") String reqId);
 }

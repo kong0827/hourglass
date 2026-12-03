@@ -22,6 +22,8 @@ public final class AiIntents {
     public static final String INVESTMENT = "feature:investment";
     public static final String PORTFOLIO = "feature:portfolio";
     public static final String RELEASE_SUMMARY = "feature:release_summary";
+    /** 发布记录 / 工作台被校验拦住时，按报错与候选清单给出可确认的字段修正 */
+    public static final String RELEASE_FIX = "feature:release_fix";
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";
     public static final String DRAFT_TASK_DONE = "draft:task_done";
     public static final String DRAFT_FORM = "draft:form";

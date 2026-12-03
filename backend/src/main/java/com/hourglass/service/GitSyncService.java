@@ -53,17 +53,20 @@ public class GitSyncService {
     private final UserMapper userMapper;
     private final RepoService repoService;
     private final ProjectAccessService projectAccess;
+    private final BranchAccessService branchAccess;
     private final GitLabClient gitLab;
 
     public GitSyncService(ProjectRepoMapper repoMapper, DevBranchMapper branchMapper,
                           DevBranchAliasMapper aliasMapper, UserMapper userMapper,
-                          RepoService repoService, ProjectAccessService projectAccess, GitLabClient gitLab) {
+                          RepoService repoService, ProjectAccessService projectAccess,
+                          BranchAccessService branchAccess, GitLabClient gitLab) {
         this.repoMapper = repoMapper;
         this.branchMapper = branchMapper;
         this.aliasMapper = aliasMapper;
         this.userMapper = userMapper;
         this.repoService = repoService;
         this.projectAccess = projectAccess;
+        this.branchAccess = branchAccess;
         this.gitLab = gitLab;
     }
 
@@ -375,6 +378,13 @@ public class GitSyncService {
         q.setStatus(null);
         q.setOutcome(null);
         q.setProjectId(Texts.trimToNull(q.getProjectId()));
+        if (q.getProjectIds() != null) {
+            java.util.List<String> merged = BranchService.normalizeProjectIds(q.getProjectIds(), q.getProjectId());
+            q.setProjectIds(merged);
+            if (merged != null) {
+                q.setProjectId(null);
+            }
+        }
         q.setOwnerUserId(Texts.trimToNull(q.getOwnerUserId()));
         q.setVersionId(Texts.trimToNull(q.getVersionId()));
         q.setRepoId(Texts.trimToNull(q.getRepoId()));
@@ -453,8 +463,8 @@ public class GitSyncService {
         if (b == null || !workspaceId.equals(b.getWorkspaceId())) {
             throw AppException.notFound("分支不存在：" + branchId);
         }
-        projectAccess.assertView(workspaceId, userId, b.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, b.getReqId());
+        branchAccess.assertView(workspaceId, userId, b);
+        branchAccess.assertWrite(workspaceId, userId, b);
 
         String decision = normalizeDecision(req.getDecision());
         String rawReason = Texts.trimToNull(req.getReason());

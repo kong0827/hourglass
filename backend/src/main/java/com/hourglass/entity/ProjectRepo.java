@@ -42,8 +42,12 @@ public class ProjectRepo {
     /* ---- 非表字段：读接口展示，绝不携带令牌 ---- */
     /** 是否已配置访问令牌 */
     private Boolean tokenConfigured;
-    /** 所属项目名 */
+    /** 所属项目名（主项目） */
     private String reqName;
+    /** 关联项目（含主项目）；多于一个即共享仓库 */
+    private java.util.List<ProjectRepoProject> projects;
+    /** 是否被多个项目共用（展示用） */
+    private Boolean shared;
     /** 该仓库下进行中（outcome=open）的分支数 */
     private Integer openBranchCount;
     /** 该仓库下待确认（outcome=pending）的分支数 */

@@ -4,8 +4,8 @@
 
   <sql id="cols">
     id, workspace_id, req_id, name, kind, version_id, target_date, owner_user_id,
-    is_key AS keyMilestone, note, achieved_at, achieved_note, confirmed_by_user_id,
-    canceled_at, cancel_reason, revision, created_at, updated_at
+    is_key AS keyMilestone, note, reminder_offsets AS reminderOffsets, achieved_at, achieved_note,
+    confirmed_by_user_id, canceled_at, cancel_reason, revision, created_at, updated_at
   </sql>
 
   <select id="selectByReq" resultType="ProjectMilestone">
@@ -38,6 +38,33 @@
     WHERE workspace_id = #{workspaceId} AND id = #{id} FOR UPDATE
   </select>
 
+  <!-- 提醒扫描：未取消、目标日不晚于 to（含已逾期），达成状态由服务层按证据推导 -->
+  <select id="selectReminderCandidates" resultType="ProjectMilestone">
+    SELECT <include refid="cols"/> FROM project_milestone
+    WHERE workspace_id = #{workspaceId}
+      AND canceled_at IS NULL
+      AND target_date &lt;= #{to}
+      AND (kind &lt;&gt; 'manual' OR achieved_at IS NULL)
+    ORDER BY target_date, created_at, id
+  </select>
+
+  <insert id="insertReminderIgnore">
+    INSERT IGNORE INTO project_milestone_reminder
+      (workspace_id, milestone_id, user_id, slot, target_date)
+    VALUES (#{workspaceId}, #{milestoneId}, #{userId}, #{slot}, #{targetDate})
+  </insert>
+
+  <delete id="deleteReminder">
+    DELETE FROM project_milestone_reminder
+    WHERE workspace_id = #{workspaceId} AND milestone_id = #{milestoneId}
+      AND user_id = #{userId} AND slot = #{slot} AND target_date = #{targetDate}
+  </delete>
+
+  <delete id="deleteRemindersByMilestone">
+    DELETE FROM project_milestone_reminder
+    WHERE workspace_id = #{workspaceId} AND milestone_id = #{milestoneId}
+  </delete>
+
   <select id="countByVersion" resultType="int">
     SELECT COUNT(*) FROM project_milestone
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
@@ -46,10 +73,11 @@
   <insert id="insert">
     INSERT INTO project_milestone
       (id, workspace_id, req_id, name, kind, version_id, target_date, owner_user_id,
-       is_key, note, achieved_at, achieved_note, confirmed_by_user_id, revision, created_at, updated_at)
+       is_key, note, reminder_offsets, achieved_at, achieved_note, confirmed_by_user_id,
+       revision, created_at, updated_at)
     VALUES
       (#{id}, #{workspaceId}, #{reqId}, #{name}, #{kind}, #{versionId}, #{targetDate}, #{ownerUserId},
-       #{keyMilestone}, #{note}, #{achievedAt}, #{achievedNote}, #{confirmedByUserId}, 0,
+       #{keyMilestone}, #{note}, #{reminderOffsets}, #{achievedAt}, #{achievedNote}, #{confirmedByUserId}, 0,
        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
   </insert>
 
@@ -148,6 +176,16 @@
     ORDER BY id DESC
     LIMIT 50
   </select>
+
+  <delete id="deleteRemindersByReq">
+    DELETE r FROM project_milestone_reminder r
+    INNER JOIN project_milestone m ON m.workspace_id = r.workspace_id AND m.id = r.milestone_id
+    WHERE r.workspace_id = #{workspaceId} AND m.req_id = #{reqId}
+  </delete>
+
+  <delete id="deleteRemindersByWorkspace">
+    DELETE FROM project_milestone_reminder WHERE workspace_id = #{workspaceId}
+  </delete>
 
   <delete id="deleteByReq">
     DELETE FROM project_milestone WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}

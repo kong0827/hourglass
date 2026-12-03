@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="css/workcolumn.css" />
 <link rel="stylesheet" href="css/version.css" />
 <link rel="stylesheet" href="css/tour.css" />
+<link rel="stylesheet" href="css/ai-tour.css" />
 <link rel="stylesheet" href="css/plan-wizard.css" />
 <link rel="stylesheet" href="css/gantt.css" />
 <link rel="stylesheet" href="css/manager.css" />
@@ -58,6 +59,7 @@
 <link rel="modulepreload" href="js/core/ai-doc-compose.js" />
 <link rel="modulepreload" href="js/core/ai-field.js" />
 <link rel="modulepreload" href="js/core/ai-progress.js" />
+<link rel="modulepreload" href="js/core/ai-tour.js" />
 <link rel="modulepreload" href="js/core/api.js" />
 <link rel="modulepreload" href="js/core/app-limits.js" />
 <link rel="modulepreload" href="js/core/app.js" />
@@ -1279,6 +1281,7 @@
               <button class="btn sm" type="button" id="btnDemandColumns" hidden>显示字段</button>
               <button type="button" class="label-help" id="demandGanttHelp" aria-label="查看需求池甘特的计算逻辑" title="甘特怎么画" hidden></button>
               <span id="demandFlowHelp"></span>
+              <button class="btn sm dem-confirm-entry" type="button" id="btnDemandConfirm" title="待确认：跨过完成或交付边界，但证据还差一步的需求">待确认<i class="dec-badge" id="demandConfirmCount" hidden></i></button>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
               </button>
@@ -2201,7 +2204,6 @@
                   <select id="tcPageSize" class="mini-select" aria-label="每页条数" title="每页条数">
                     <option value="50">每页 50 条</option>
                     <option value="100" selected>每页 100 条</option>
-                    <option value="200">每页 200 条</option>
                   </select>
                   <button class="btn sm ghost" type="button" id="tcGrpToggleAll" hidden>全部折叠</button>
                 </div>
@@ -3542,6 +3544,20 @@
               <div id="setWeCom"></div>
             </div>
 
+            <div class="panel" data-set-pane="integration" id="set-repo" hidden>
+              <div class="panel-head">
+                <h3>代码仓库</h3>
+                <span class="meta-right" id="setRepoState">—</span>
+              </div>
+              <p class="set-hint">绑定 GitLab 仓库后，沙漏只读拉取分支与已合并 MR，不回写、不触发流水线。同步出的分支出现在项目驾驶舱和版本详情；每 10 分钟同步一次，可随时暂停。</p>
+              <div class="br-repo-list" id="setRepoList"><div class="tiny">加载中…</div></div>
+              <div class="set-actions">
+                <button class="btn primary" type="button" id="setRepoManage" hidden>管理仓库</button>
+                <button class="btn" type="button" id="setRepoBranches">查看分支页</button>
+                <span class="foot-note" id="setRepoHint">仅空间主可绑定与修改</span>
+              </div>
+            </div>
+
             <div class="panel" data-set-pane="integration" id="set-automation" hidden>
               <div class="panel-head">
                 <h3>自动化规则</h3>
@@ -4604,6 +4620,7 @@
             <div class="panel" id="me-ai">
               <div class="panel-head">
                 <h3>AI 设置</h3>
+                <button class="link-btn" type="button" id="meAiTourReplay" data-ai-tour-open>重播 AI 引导</button>
                 <span class="meta-right" id="meAiState">—</span>
               </div>
               <p class="set-hint">用于 AI 助手、文档拆成工作项、完成度检查、生成测试用例和 AI 周报。管理员开通团队 AI 后，打开开关即可使用；也可以继续用自己的 API Key，费用从个人额度扣除。</p>
@@ -4923,13 +4940,18 @@
         <input type="hidden" id="repoId" />
         <div class="br-dlg-2col">
           <label class="reqdoc-dlg-field">
-            <span>所属项目</span>
+            <span>主项目</span>
             <select id="repoReq"><option value="">请选择项目</option></select>
           </label>
           <label class="reqdoc-dlg-field">
             <span>仓库名</span>
             <input id="repoName" type="text" maxlength="80" placeholder="选填，默认取地址末段" autocomplete="off" />
           </label>
+        </div>
+        <div class="reqdoc-dlg-field" id="repoShareField" hidden>
+          <span>共享给同项目集的其他项目</span>
+          <div class="br-share-list" id="repoShareList"></div>
+          <p class="br-field-hint" id="repoShareHint">勾选后这些项目共用同一次同步，分支对它们都可见、可维护。</p>
         </div>
         <label class="reqdoc-dlg-field">
           <span>GitLab 地址</span>

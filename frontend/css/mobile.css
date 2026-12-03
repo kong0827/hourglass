@@ -498,6 +498,9 @@ body.mob-sheet-open{overflow:hidden;}
 [data-layout="mobile"] #view-mine .toolbar-right,
 [data-layout="mobile"] #view-list .toolbar-right{margin-left:0;flex-wrap:wrap;gap:var(--space-2);}
 
+/* AI 首次提示在手机上省略：桌面才自动出横幅 */
+[data-layout="mobile"] .ai-onb-banner{display:none !important;}
+
 /* 列表：手机不显示表头与字段设置，卡片流 */
 [data-layout="mobile"] .list-head{display:none !important;}
 [data-layout="mobile"] .list-scroll{

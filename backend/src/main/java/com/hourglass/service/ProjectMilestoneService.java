@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -71,21 +72,48 @@ public class ProjectMilestoneService {
     public List<MilestoneView> list(String workspaceId, String reqId, String userId) {
         Requirement req = requireProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, reqId);
-        List<ProjectMilestone> milestones = milestoneMapper.selectByReq(workspaceId, reqId);
+        return buildViews(workspaceId, req, milestoneMapper.selectByReq(workspaceId, reqId));
+    }
+
+    /**
+     * 提醒扫描用：整空间到期候选（含已逾期），不做个人可见性校验。
+     * 收件人可见性由通知投递层再校验；这里只负责把达成状态算准。
+     */
+    public List<MilestoneView> viewsForReminder(String workspaceId, LocalDate to) {
+        List<ProjectMilestone> candidates = milestoneMapper.selectReminderCandidates(workspaceId, to);
+        if (candidates.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<String, List<ProjectMilestone>> byReq = new LinkedHashMap<String, List<ProjectMilestone>>();
+        for (ProjectMilestone m : candidates) {
+            byReq.computeIfAbsent(m.getReqId(), key -> new ArrayList<ProjectMilestone>()).add(m);
+        }
+        List<MilestoneView> out = new ArrayList<MilestoneView>();
+        for (Map.Entry<String, List<ProjectMilestone>> entry : byReq.entrySet()) {
+            Requirement req = reqMapper.selectById(entry.getKey());
+            if (req == null || !workspaceId.equals(req.getWorkspaceId())) {
+                continue;
+            }
+            out.addAll(buildViews(workspaceId, req, entry.getValue()));
+        }
+        return out;
+    }
+
+    private List<MilestoneView> buildViews(String workspaceId, Requirement req, List<ProjectMilestone> milestones) {
         if (milestones.isEmpty()) {
             return Collections.emptyList();
         }
-        List<Task> tasks = taskMapper.selectByReq(workspaceId, reqId);
+        List<Task> tasks = taskMapper.selectByReq(workspaceId, req.getId());
         Map<String, Task> taskById = new HashMap<String, Task>();
         for (Task t : tasks) {
             taskById.put(t.getId(), t);
         }
         Map<String, List<MilestoneTaskLink>> linksByMilestone = new HashMap<String, List<MilestoneTaskLink>>();
-        for (MilestoneTaskLink link : milestoneMapper.selectTaskLinksByReq(workspaceId, reqId)) {
+        for (MilestoneTaskLink link : milestoneMapper.selectTaskLinksByReq(workspaceId, req.getId())) {
             linksByMilestone.computeIfAbsent(link.getMilestoneId(), key -> new ArrayList<MilestoneTaskLink>()).add(link);
         }
         Map<String, ProjectVersion> versionById = new HashMap<String, ProjectVersion>();
-        for (ProjectVersion v : versionMapper.selectByReq(workspaceId, reqId)) {
+        for (ProjectVersion v : versionMapper.selectByReq(workspaceId, req.getId())) {
             versionById.put(v.getId(), v);
         }
         Map<String, AppUser> users = usersOf(milestones, req);
@@ -108,7 +136,7 @@ public class ProjectMilestoneService {
                 records = releasesByVersion.computeIfAbsent(milestone.getVersionId(),
                         key -> releaseMapper.selectRecords(workspaceId, key));
             }
-            out.add(toView(milestone, linked, linkCount, versionById.get(milestone.getVersionId()), records, users));
+            out.add(toView(milestone, linked, linkCount, versionById.get(milestone.getVersionId()), records, users, req));
         }
         return out;
     }
@@ -145,6 +173,7 @@ public class ProjectMilestoneService {
         milestone.setOwnerUserId(owner == null ? req.getOwnerUserId() : owner);
         milestone.setKeyMilestone(request.getKeyMilestone() == null || request.getKeyMilestone());
         milestone.setNote(Texts.cut(Texts.trimToNull(request.getNote()), 500));
+        milestone.setReminderOffsets(reminderOffsetsOf(request.getReminderOffsets()));
         milestoneMapper.insert(milestone);
         if (!tasks.isEmpty()) {
             milestoneMapper.insertTasks(workspaceId, milestone.getId(), idsOf(tasks));
@@ -179,7 +208,7 @@ public class ProjectMilestoneService {
                 ? Collections.<VersionRelease>emptyList()
                 : releaseMapper.selectRecords(workspaceId, version.getId());
         Map<String, AppUser> users = usersOf(Collections.singletonList(milestone), req);
-        MilestoneView view = toView(milestone, tasks, linkCount, version, records, users);
+        MilestoneView view = toView(milestone, tasks, linkCount, version, records, users, req);
         view.setLogs(logs(workspaceId, milestone.getId(), users));
         return view;
     }
@@ -228,6 +257,8 @@ public class ProjectMilestoneService {
         if (milestoneMapper.reschedule(workspaceId, id, request.getTargetDate(), milestone.getRevision()) != 1) {
             throw new AppException(409, "里程碑已被其他人修改，请刷新后重试");
         }
+        /* 改期后按新日期重排：旧日期上已发的档位不再拦住新档位 */
+        milestoneMapper.deleteRemindersByMilestone(workspaceId, id);
         log(workspaceId, id, "reschedule",
                 milestone.getTargetDate() + " → " + request.getTargetDate() + " · " + inline(reason), userId);
         return detail(workspaceId, id, userId);
@@ -249,6 +280,7 @@ public class ProjectMilestoneService {
         if (milestoneMapper.cancel(workspaceId, id, reason, milestone.getRevision()) != 1) {
             throw new AppException(409, "里程碑已被其他人修改，请刷新后重试");
         }
+        milestoneMapper.deleteRemindersByMilestone(workspaceId, id);
         log(workspaceId, id, "cancel", "取消里程碑 · " + inline(reason), userId);
         return detail(workspaceId, id, userId);
     }
@@ -269,6 +301,7 @@ public class ProjectMilestoneService {
         if (milestoneMapper.achieveManual(workspaceId, id, note, userId, milestone.getRevision()) != 1) {
             throw new AppException(409, "里程碑已被其他人修改，请刷新后重试");
         }
+        milestoneMapper.deleteRemindersByMilestone(workspaceId, id);
         log(workspaceId, id, "achieve",
                 "确认达成" + (note == null ? "" : " · " + inline(note)), userId);
         return detail(workspaceId, id, userId);
@@ -297,6 +330,7 @@ public class ProjectMilestoneService {
 
     @Transactional
     public void deleteByReq(String workspaceId, String reqId) {
+        milestoneMapper.deleteRemindersByReq(workspaceId, reqId);
         milestoneMapper.deleteLogsByReq(workspaceId, reqId);
         milestoneMapper.deleteTaskLinksByReq(workspaceId, reqId);
         milestoneMapper.deleteByReq(workspaceId, reqId);
@@ -492,10 +526,14 @@ public class ProjectMilestoneService {
     }
 
     private MilestoneView toView(ProjectMilestone m, List<Task> tasks, int linkCount, ProjectVersion version,
-                                 List<VersionRelease> records, Map<String, AppUser> users) {
+                                 List<VersionRelease> records, Map<String, AppUser> users, Requirement req) {
         MilestoneView view = new MilestoneView();
         view.setId(m.getId());
         view.setReqId(m.getReqId());
+        view.setReqName(req == null ? null : req.getName());
+        view.setProjectOwnerUserId(req == null ? null : req.getOwnerUserId());
+        view.setProjectOwnerName(req == null ? null : displayName(users, req.getOwnerUserId()));
+        view.setReminderOffsets(parseOffsets(m.getReminderOffsets()));
         view.setName(m.getName());
         view.setKind(m.getKind());
         view.setVersionId(m.getVersionId());
@@ -536,6 +574,7 @@ public class ProjectMilestoneService {
         boolean rolledBack = false;
         if (m.getCanceledAt() != null) {
             view.setStatus("canceled");
+            fillDisplay(view, m, version, tasks, linkCount, missing);
             return view;
         }
         if (KIND_MANUAL.equals(m.getKind())) {
@@ -625,7 +664,144 @@ public class ProjectMilestoneService {
         } else {
             view.setStatus("pending");
         }
+        fillDisplay(view, m, version, tasks, linkCount, missing);
         return view;
+    }
+
+    /** 缺口证据与提醒计划都由当前状态派生，前端不再各写一套文案。 */
+    private void fillDisplay(MilestoneView view, ProjectMilestone m, ProjectVersion version,
+                             List<Task> tasks, int linkCount, int missing) {
+        view.setGapText(gapText(view, m, version, tasks));
+        view.setRemindText(remindText(view));
+    }
+
+    private String gapText(MilestoneView view, ProjectMilestone m, ProjectVersion version, List<Task> tasks) {
+        String status = view.getStatus();
+        if ("canceled".equals(status)) {
+            return "已取消 · " + (Texts.trimToNull(m.getCancelReason()) == null ? "未填原因" : m.getCancelReason());
+        }
+        if ("achieved".equals(status) || "achieved_rolled_back".equals(status)) {
+            if (KIND_TASKS.equals(m.getKind())) {
+                return "关联 " + view.getTaskCount() + " 项工作项全部完成";
+            }
+            if (KIND_VERSION.equals(m.getKind())) {
+                String name = version == null ? "关联版本" : version.getName();
+                return "achieved_rolled_back".equals(status)
+                        ? name + " 的 production 发布已回滚，当前无成功记录"
+                        : name + " production 发布成功 " + view.getReleaseCount() + " 次";
+            }
+            return "负责人已确认" + (Texts.trimToNull(m.getAchievedNote()) == null ? "" : "：" + m.getAchievedNote());
+        }
+        if ("evidence_missing".equals(status)) {
+            return "关联工作项已被删除或移出项目，需补条件或改期";
+        }
+        if (KIND_MANUAL.equals(m.getKind())) {
+            return "等待" + (Texts.trimToNull(view.getOwnerName()) == null ? "负责人" : view.getOwnerName()) + "确认";
+        }
+        if (KIND_VERSION.equals(m.getKind())) {
+            return (version == null ? "关联版本" : version.getName()) + " 尚无 production 成功发布记录";
+        }
+        List<String> open = new ArrayList<String>();
+        for (Task task : tasks) {
+            if (!Consts.COL_DONE.equals(task.getBoardColumn())) {
+                open.add(task.getTitle());
+            }
+        }
+        if (open.isEmpty()) {
+            return "关联工作项均已完成，等待系统判定";
+        }
+        String preview = String.join("、", open.size() > 3 ? open.subList(0, 3) : open);
+        return "还差 " + open.size() + " 项工作项：" + preview + (open.size() > 3 ? " 等" : "");
+    }
+
+    /**
+     * 提醒计划：已到档位 + 下次档位；逾期后每周一次。
+     * 只表达时间安排，是否真的送达以通知中心为准。
+     */
+    private String remindText(MilestoneView view) {
+        String status = view.getStatus();
+        if ("achieved".equals(status) || "achieved_rolled_back".equals(status)) {
+            return "已达成，不再提醒";
+        }
+        if ("canceled".equals(status)) {
+            return "—";
+        }
+        if ("evidence_missing".equals(status)) {
+            return "暂停（证据缺失）";
+        }
+        LocalDate target = view.getTargetDate();
+        if (target == null) {
+            return "—";
+        }
+        List<Integer> offsets = view.getReminderOffsets();
+        if (offsets == null || offsets.isEmpty()) {
+            return "未设置提醒";
+        }
+        LocalDate today = LocalDate.now();
+        List<Integer> sent = new ArrayList<Integer>();
+        List<Integer> pending = new ArrayList<Integer>();
+        for (Integer offset : offsets) {
+            LocalDate at = target.minusDays(offset);
+            if (!at.isAfter(today)) {
+                sent.add(offset);
+            } else {
+                pending.add(offset);
+            }
+        }
+        String sentText = sent.isEmpty() ? "未到提醒档位"
+                : "已发 " + slotList(sent);
+        long overdueDays = java.time.temporal.ChronoUnit.DAYS.between(target, today);
+        if (overdueDays > 0) {
+            return sentText + " · 逾期 D+" + overdueDays + " · 此后每周";
+        }
+        String next = pending.isEmpty() ? "今天已发" : "下次 " + slotList(pending.subList(0, 1));
+        return sentText + " · " + next;
+    }
+
+    private static String slotList(List<Integer> offsets) {
+        List<String> slots = new ArrayList<String>();
+        for (Integer offset : offsets) {
+            slots.add(offset != null && offset == 0 ? "T-0" : "T-" + offset);
+        }
+        return String.join(" / ", slots);
+    }
+
+    /** 请求里的档位：null 用默认 7/3/1/0；空列表表示不提醒；去重后从大到小存。 */
+    private static String reminderOffsetsOf(List<Integer> requested) {
+        if (requested == null) {
+            return "7,3,1,0";
+        }
+        java.util.TreeSet<Integer> sorted = new java.util.TreeSet<Integer>(Collections.reverseOrder());
+        for (Integer value : requested) {
+            if (value != null && value >= 0 && value <= 30) {
+                sorted.add(value);
+            }
+        }
+        List<String> parts = new ArrayList<String>();
+        for (Integer value : sorted) {
+            parts.add(String.valueOf(value));
+        }
+        return String.join(",", parts);
+    }
+
+    private static List<Integer> parseOffsets(String raw) {
+        List<Integer> values = new ArrayList<Integer>();
+        String text = Texts.trimToNull(raw);
+        if (text == null) {
+            return values;
+        }
+        for (String part : text.split(",")) {
+            try {
+                int value = Integer.parseInt(part.trim());
+                if (value >= 0 && value <= 30 && !values.contains(value)) {
+                    values.add(value);
+                }
+            } catch (NumberFormatException ignored) {
+                /* 脏数据跳过，不影响其它档位 */
+            }
+        }
+        values.sort(Collections.reverseOrder());
+        return values;
     }
 
     /** 日志 detail 列只有 500 字符，原因/说明可达 500，拼接前缀前先截断 */

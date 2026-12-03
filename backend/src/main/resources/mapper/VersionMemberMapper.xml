@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.VersionMemberMapper">
+
+  <select id="selectManual" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT vm.user_id AS userId,
+           u.display_name AS userName,
+           vm.added_by AS addedBy,
+           a.display_name AS addedByName,
+           vm.created_at AS createdAt
+    FROM version_member vm
+    JOIN workspace_member m ON m.workspace_id = vm.workspace_id AND m.user_id = vm.user_id
+    LEFT JOIN app_user u ON u.id = vm.user_id
+    LEFT JOIN app_user a ON a.id = vm.added_by
+    WHERE vm.workspace_id = #{workspaceId} AND vm.version_id = #{versionId}
+    ORDER BY vm.created_at ASC, vm.user_id ASC
+  </select>
+
+  <select id="selectOwners" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT DISTINCT t.owner_user_id AS userId,
+           COALESCE(NULLIF(u.display_name, ''), t.owner) AS userName
+    FROM version_task vt
+    JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
+    LEFT JOIN app_user u ON u.id = t.owner_user_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL
+      AND (
+        (t.owner_user_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM workspace_member m
+          WHERE m.workspace_id = vt.workspace_id AND m.user_id = t.owner_user_id))
+        OR (t.owner_user_id IS NULL AND t.owner IS NOT NULL AND TRIM(t.owner) &lt;&gt; '')
+      )
+    ORDER BY userName ASC
+  </select>
+
+  <select id="selectTesters" resultType="com.hourglass.dto.VersionMemberView">
+    SELECT DISTINCT r.user_id AS userId,
+           COALESCE(NULLIF(u.display_name, ''), r.user_name) AS userName
+    FROM version_test_submission_recipient r
+    JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
+    JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id
+    LEFT JOIN app_user u ON u.id = r.user_id
+    WHERE s.workspace_id = #{workspaceId} AND s.version_id = #{versionId}
+    ORDER BY userName ASC
+  </select>
+
+  <select id="selectManualUserIds" resultType="string">
+    SELECT vm.user_id
+    FROM version_member vm
+    JOIN workspace_member m ON m.workspace_id = vm.workspace_id AND m.user_id = vm.user_id
+    WHERE vm.workspace_id = #{workspaceId} AND vm.version_id = #{versionId}
+  </select>
+
+  <select id="selectTesterUserIds" resultType="string">
+    SELECT DISTINCT r.user_id
+    FROM version_test_submission_recipient r
+    JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
+    JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id
+    WHERE s.workspace_id = #{workspaceId} AND s.version_id = #{versionId}
+  </select>
+
+  <select id="selectRelatedUserIds" resultType="string">
+    SELECT vm.user_id
+    FROM version_member vm
+    JOIN workspace_member m ON m.workspace_id = vm.workspace_id AND m.user_id = vm.user_id
+    WHERE vm.workspace_id = #{workspaceId} AND vm.version_id = #{versionId}
+    UNION
+    SELECT t.owner_user_id
+    FROM version_task vt
+    JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
+    JOIN workspace_member m ON m.workspace_id = vt.workspace_id AND m.user_id = t.owner_user_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL AND t.owner_user_id IS NOT NULL
+    UNION
+    SELECT r.user_id
+    FROM version_test_submission_recipient r
+    JOIN version_test_submission s ON s.id = r.submission_id AND s.workspace_id = r.workspace_id
+    JOIN workspace_member m ON m.workspace_id = s.workspace_id AND m.user_id = r.user_id
+    WHERE s.workspace_id = #{workspaceId} AND s.version_id = #{versionId}
+  </select>
+
+  <insert id="insertIgnore">
+    INSERT IGNORE INTO version_member (version_id, user_id, workspace_id, added_by)
+    VALUES (#{versionId}, #{userId}, #{workspaceId}, #{addedBy})
+  </insert>
+
+  <delete id="delete">
+    DELETE FROM version_member
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND user_id = #{userId}
+  </delete>
+
+  <delete id="deleteByVersion">
+    DELETE FROM version_member
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </delete>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM version_member WHERE workspace_id = #{workspaceId}
+  </delete>
+
+  <delete id="deleteByWorkspaceUser">
+    DELETE FROM version_member WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </delete>
+
+  <delete id="deleteAllByUser">
+    DELETE FROM version_member WHERE user_id = #{userId}
+  </delete>
+
+  <select id="selectOverdueVersions" resultType="com.hourglass.entity.ProjectVersion">
+    SELECT id, workspace_id AS workspaceId, req_id AS reqId, name, status,
+           start_date AS startDate, target_date AS targetDate, created_at AS createdAt
+    FROM project_version
+    WHERE status IN ('planned', 'active')
+      AND target_date IS NOT NULL
+      AND target_date &lt; #{today}
+    ORDER BY target_date ASC, id ASC
+  </select>
+
+  <select id="countOpenTasks" resultType="int">
+    SELECT COUNT(*)
+    FROM version_task vt
+    JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL
+      AND t.board_column NOT IN ('done', 'canceled')
+  </select>
+
+  <select id="countTasks" resultType="int">
+    SELECT COUNT(*)
+    FROM version_task vt
+    JOIN task t ON t.id = vt.task_id AND t.workspace_id = vt.workspace_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL
+  </select>
+</mapper>

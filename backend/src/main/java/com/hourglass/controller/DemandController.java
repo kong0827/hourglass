@@ -97,11 +97,17 @@ public class DemandController {
                                       @RequestParam(required = false) String closeReason,
                                       @RequestParam(required = false) String closeStage,
                                       @RequestParam(required = false) String focus,
+                                      @RequestParam(required = false) String confirmReason,
+                                      @RequestParam(required = false) String confirmView,
+                                      @RequestParam(required = false) String owner,
                                       @RequestParam(required = false) Integer offset,
                                       @RequestParam(required = false) Integer limit,
                                       @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
         query.setStatuses(csv(statuses));
+        query.setConfirmReason(confirmReason);
+        query.setConfirmView(confirmView);
+        query.setOwner(owner);
         return ApiResult.ok(demandService.page(ctx.getWsId(), ctx.getUserId(),
                 extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
@@ -152,6 +158,70 @@ public class DemandController {
         return ApiResult.ok(demandService.workpage(ctx.getWsId(), ctx.getUserId(),
                 extended(query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit),
                         deliveryStage, versionId, closeReason, closeStage, focus)));
+    }
+
+    /** 待确认队列汇总：按需求聚合，只提示证据还差一步的需求；与队列共用项目/搜索/我相关筛选 */
+    @GetMapping("/api/demands/confirm/summary")
+    public ApiResult<Map<String, Object>> confirmSummary(@RequestParam(required = false) String reqId,
+                                                         @RequestParam(required = false) String reqs,
+                                                         @RequestParam(required = false) String q,
+                                                         @RequestParam(required = false) String owner,
+                                                         @CurrentWorkspace WorkspaceCtx ctx) {
+        DemandQuery query = new DemandQuery();
+        query.setReqId(reqId == null || reqId.trim().isEmpty() ? null : reqId.trim());
+        query.setReqs(csv(reqs));
+        query.setQ(q == null || q.trim().isEmpty() ? null : q.trim());
+        query.setOwner(owner == null || owner.trim().isEmpty() ? null : owner.trim());
+        return ApiResult.ok(demandService.confirmSummary(ctx.getWsId(), ctx.getUserId(), query));
+    }
+
+    /** 待确认「稍后提醒」：只影响本人队列 */
+    @PostMapping("/api/demands/{id}/confirm-snooze")
+    public ApiResult<Map<String, Object>> snoozeConfirm(@PathVariable String id,
+                                                        @RequestBody(required = false) Map<String, Object> body,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.snoozeConfirm(ctx.getWsId(), ctx.getUserId(), id, intValue(body, "days")));
+    }
+
+    @DeleteMapping("/api/demands/{id}/confirm-snooze")
+    public ApiResult<Void> unsnoozeConfirm(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        demandService.unsnoozeConfirm(ctx.getWsId(), ctx.getUserId(), id);
+        return ApiResult.ok();
+    }
+
+    @PostMapping("/api/demands/confirm/snooze")
+    public ApiResult<Integer> snoozeConfirmBatch(@RequestBody(required = false) Map<String, Object> body,
+                                                 @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.snoozeConfirmBatch(ctx.getWsId(), ctx.getUserId(),
+                stringList(body, "ids"), intValue(body, "days")));
+    }
+
+    @PostMapping("/api/demands/confirm/unsnooze")
+    public ApiResult<Integer> unsnoozeConfirmBatch(@RequestBody(required = false) Map<String, Object> body,
+                                                   @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.unsnoozeConfirmBatch(ctx.getWsId(), ctx.getUserId(),
+                stringList(body, "ids")));
+    }
+
+    private static Integer intValue(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return null;
+        }
+        Object v = body.get(key);
+        return v instanceof Number ? ((Number) v).intValue() : null;
+    }
+
+    private static List<String> stringList(Map<String, Object> body, String key) {
+        List<String> out = new java.util.ArrayList<String>();
+        if (body == null || !(body.get(key) instanceof List)) {
+            return out;
+        }
+        for (Object item : (List<?>) body.get(key)) {
+            if (item != null) {
+                out.add(String.valueOf(item));
+            }
+        }
+        return out;
     }
 
     private static DemandQuery extended(DemandQuery query, String deliveryStage, String versionId,

@@ -17,6 +17,7 @@ import { loadReqs } from "./board.js";
 import { branchMetaById, branchNameById, loadBranches, openBranchById, requestBranchStatus } from "./branches.js";
 import { openDemandDetailById, openDemandVersionBackfill } from "./demands.js";
 import { openMilestoneDetail } from "../lib/milestone-ui.js";
+import { openReleaseFix } from "../core/release-ai-fix.js";
 import { STAGE_META, stageActualOf, summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageRowHTML, stageDrillRows, stageHoursText, openStageDrill } from "../lib/stage-panel.js";
 import { openPeoplePicker, peopleFieldHTML, memberToOption } from "../lib/people-picker.js";
@@ -3082,7 +3083,7 @@ function releasePageSurface(host, v, returnHash){
   root.innerHTML = '<div class="page-toolbar release-page-bar">'
     + '<button class="btn sm ghost" type="button" data-release-back><span aria-hidden="true">←</span> 返回版本</button>'
     + '<span class="toolbar-meta"><b>' + esc(v.name) + '</b> · 发布工作台</span>'
-    + '<span class="toolbar-right"><span class="release-watch-slot" data-release-watch-slot></span><button class="btn sm ghost" type="button" data-release-plan-report title="按当前发布计划生成逐版本分章的交付报告">交付报告</button><button class="btn sm ghost" type="button" data-release-plan-share title="生成只读链接：对方无需登录即可查看计划范围与时间">分享计划</button><button class="btn sm ghost" type="button" data-release-view-version>查看版本</button><button class="btn sm ghost" type="button" data-release-history-entry>发布历史</button></span>'
+    + '<span class="toolbar-right"><span class="release-watch-slot" data-release-watch-slot></span><button class="btn sm ghost" type="button" data-release-plan-report title="按当前发布计划生成逐版本分章的交付报告">交付报告</button><button class="btn sm ghost" type="button" data-release-plan-share title="生成只读链接：对方无需登录即可查看计划范围与时间">分享计划</button></span>'
     + '</div><div class="release-body release-page-body" aria-live="polite"></div>';
   host.innerHTML = "";
   host.appendChild(root);
@@ -3092,21 +3093,19 @@ function releasePageSurface(host, v, returnHash){
     watchSlot: root.querySelector("[data-release-watch-slot]"),
     isPage: true,
     current: function(){ return document.body.dataset.view === "release"; },
-    /* 从版本详情下钻进来就回那一页；从版本列表 / 日程进来回版本页（日程的 onClose 会重拉列表） */
+    /* 从版本详情下钻进来就回那一页；从版本列表 / 日程进来统一落到版本详情：按钮叫「返回版本」，落点应为版本本身 */
     close: function(){
       if(returnHash){
         try{ history.pushState(null, "", returnHash); }catch(e){ /* file:// 等受限环境：直接切视图 */ }
         showView("version");
         return;
       }
-      showView("phase");
+      openVersionPage(v.reqId || rt.phaseReqId, v.id, "scope");
     },
     scrollTop: function(){ var sec = document.getElementById("view-release"); return sec ? sec.scrollTop : 0; },
     scrollTo: function(top){ var sec = document.getElementById("view-release"); if(sec) sec.scrollTop = top || 0; }
   };
   root.querySelector("[data-release-back]").addEventListener("click", function(){ surface.close(); });
-  var viewVersion = root.querySelector("[data-release-view-version]");
-  if(viewVersion) viewVersion.addEventListener("click", function(){ openVersionPage(v.reqId, v.id, "scope"); });
   return surface;
 }
 export function takeReleaseIntent(){
@@ -4146,14 +4145,12 @@ export function mountReleaseWorkspace(pageHost, opts){
     var target = st.expanded ? box.querySelector('[data-' + prefix + '-search]') : btn;
     if(target){ try{ target.focus({preventScroll:true}); }catch(ex){ try{ target.focus(); }catch(ex2){ /* noop */ } } }
   }
-  /* 实际发布就绪条件：字段是否齐备、为什么需要、缺失去哪里补；与提交按钮共用同一份判定 */
+  /* 实际发布就绪条件：只保留记录事实必不可少的三项；制品与目标键均可留空 */
   function actualNeedItems(a){
     a = a || actualDraft;
     return [
       {key:"occurredAt", label:"实际发生时间", ok:!!a.occurredAt, need:"用于和计划时间比对，也是审计事实的时间锚点", go:"去填写", sel:'[data-release-occurredAt]'},
       {key:"executorUserId", label:"实际执行人", ok:!!a.executorUserId, need:"执行人独立于记录人，便于追溯是谁操作的", go:"去选择", sel:'[data-release-executorUserId]'},
-      {key:"artifactRef", label:"制品标识", ok:!!String(a.artifactRef || "").trim(), need:"证明本次部署的是哪个构建，不能只写版本名", go:"去填写", sel:'[data-release-artifactRef]'},
-      {key:"targetKeys", label:"实际目标键", ok:lines(a.targetKeys).length > 0, need:"回滚与影响范围都要按目标键核对", go:"去填写", sel:'[data-release-targetKeys]'},
       {key:"actualTaskIds", label:"实际交付工作项", ok:a.actualTaskIds.length > 0, need:"发布快照按本次实际交付的工作项生成", go:"去勾选", sel:'[data-actual-task]'}
     ];
   }
@@ -4752,6 +4749,14 @@ export function mountReleaseWorkspace(pageHost, opts){
     var sum = det.querySelector("[data-release-advanced-summary]");
     if(sum) sum.textContent = coverageName(a.coverage) + " · " + releaseOperationName(a.operation) + (a.relatedReleaseId ? " · 已关联事件" : "") + (a.result === "failed" ? " · 记录失败" : "");
   }
+  /* 说明与风险默认收起：摘要显示是否已填写，避免两条长文本框把计划表单拉长 */
+  function syncPlanAdvanced(){
+    var det = layer.querySelector("[data-plan-advanced]"); if(!det) return;
+    var sum = det.querySelector("[data-plan-advanced-summary]"); if(!sum) return;
+    var notesEl = layer.querySelector("[data-plan-notes]"), risksEl = layer.querySelector("[data-plan-risks]");
+    var notes = notesEl ? notesEl.value.trim() : "", risks = risksEl ? risksEl.value.trim() : "";
+    sum.textContent = (notes ? "已填说明" : "无说明") + " · " + (risks ? "已填风险" : "无风险");
+  }
   function checkPolicyName(p){ return {strict:"严格", standard:"标准", loose:"宽松"}[p] || "标准"; }
   function checkCaseNames(c){
     return esc(c.caseNo || c.caseId || "") + (c.title ? " · " + esc(c.title) : "") + (c.result ? "（" + esc(c.result === "untested" ? "未执行" : c.result === "blocked" ? "阻塞" : c.result === "failed" ? "失败" : c.result) + "）" : "");
@@ -4875,11 +4880,15 @@ export function mountReleaseWorkspace(pageHost, opts){
       + seg(d.unconfirmedCount, "seg-pending") + seg(d.unassignedCount, "seg-none") + '</div>';
   }
   function prepStatusTag(d){
-    if(d.countdown && d.countdown.overdue) return '<span class="tag tag-danger">已过发布日</span>';
-    if(d.plan && d.plan.status === "completed") return '<span class="tag">已完成</span>';
-    if(d.plan && d.plan.status === "canceled") return '<span class="tag">已取消</span>';
-    if(d.plan && d.plan.status === "draft") return '<span class="tag">未就绪</span>';
-    return '<span class="tag tag-warning">进行中</span>';
+    var cls, text;
+    if(d.countdown && d.countdown.overdue){ cls = "tag tag-danger"; text = "已过发布日"; }
+    else if(d.plan && d.plan.status === "completed"){ cls = "tag"; text = "已完成"; }
+    else if(d.plan && d.plan.status === "canceled"){ cls = "tag"; text = "已取消"; }
+    else if(d.plan && d.plan.status === "draft"){ cls = "tag"; text = "未就绪"; }
+    else { cls = "tag tag-warning"; text = "进行中"; }
+    /* 徽标是计划状态的派生展示，点击跳到「计划状态」直接改，不再让用户自己找字段 */
+    return '<button class="' + cls + ' prep-status-jump" type="button" data-prep-status'
+      + ' title="跳到「计划状态」修改" aria-label="计划状态：' + esc(text) + '，点击跳到计划状态修改">' + esc(text) + '</button>';
   }
   function prepChannels(v){
     if(!v) return [];
@@ -5596,12 +5605,14 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<div data-plan-sync-host></div>'
       + '<div data-plan-branches-host></div>'
       + (!locked ? '<p class="release-readiness" data-plan-readiness></p>' : '')
-      + heading("说明与状态", "计划说明、风险与回滚方案；计划状态决定能否被实际记录引用。")
+      + heading("说明与状态", "计划说明、风险与回滚方案为选填，收起时摘要显示是否已填写；计划状态决定能否被实际记录引用。")
+      + '<details class="release-advanced" data-plan-advanced><summary>说明与风险 <span class="mute" data-plan-advanced-summary></span></summary>'
       + field("计划说明", '<textarea data-plan-notes maxlength="2000"' + disabled + '>' + esc(p.notes || "") + '</textarea>')
       + field("风险与回滚方案", '<textarea data-plan-risks maxlength="1000"' + disabled + '>' + esc(p.risks || "") + '</textarea>', "建议写清回滚命令、数据兼容处理和回滚后的验证步骤。")
+      + '</details>'
       + field("计划状态", '<select data-plan-status' + disabled + '>' + options([["draft", "草稿"], ["ready", "就绪"], ["canceled", "取消"]].concat(p.status === "completed" ? [["completed", "已完成（只读）"]] : []), p.status || "draft") + '</select>', "只有「就绪」计划可被实际记录直接引用；就绪需要计划时间、负责人和至少 1 个工作项。修改已就绪的计划或取消计划需填写理由。")
       + (!locked ? '<div class="release-save-bar">' + field("计划变更理由", '<textarea class="textarea" rows="2" data-plan-reason maxlength="500" placeholder="修改已就绪计划或取消计划时必填"></textarea>', "修改已就绪计划或取消计划时必填；新建草稿可留空。") + '<p class="release-error" data-plan-error role="alert"></p><div class="release-save-acts"><button class="btn sm primary" data-release-save type="button">' + (p.id ? '保存此计划' : '新建独立计划') + '</button></div></div>' : planLockHTML) + '</section>';
-    var actualSection = mayPublish ? '<div class="release-actual"><section class="release-section release-actual-main"><h3>实际发布事实</h3><p class="hint">只填本次真实发生的交付；失败、测试和回滚记录不等于生产生效。</p><div class="form-grid">'
+    var actualSection = mayPublish ? '<div class="release-actual"><section class="release-section release-actual-main"><h3>实际发布事实</h3><p class="hint">只填本次真实发生的交付；失败、测试和回滚记录不等于生产生效。只需登记一次结果、不需要回滚 / 重部署 / 偏差说明？<button class="link-btn" type="button" data-release-quick-record>用快速记录页</button></p><div class="form-grid">'
         + field("本次关联计划", '<select data-release-planId' + actualDisabled + '>' + actualPlanOptions(a) + '</select>', "关联计划用于预检对比；无计划即紧急记录。环境或状态不一致的计划仍可选择，但必须填写原因。")
         + field("实际发生时间（本地）", '<input type="datetime-local" step="60" data-release-occurredAt value="' + esc(a.occurredAt) + '"' + actualDisabled + '>', "真实发生时间，不能晚于当前时间；与计划时间不同需填写原因。", true)
         + field("实际环境", '<select data-release-environment' + actualDisabled + '>' + options(envs, a.environment) + '</select>', "真实发布环境；与计划环境不同需填写原因。")
@@ -5610,9 +5621,9 @@ export function mountReleaseWorkspace(pageHost, opts){
         + '<div data-release-diff></div>'
         + '<div data-release-check-host></div>'
         + '<div class="form-grid">' + field("实际执行人（独立于记录人）", releaseOwnerControl("actual", a.executorUserId, actualDisabled), "实际执行发布的人，独立于记录人。", true)
-        + field("制品标识", '<input type="text" data-release-artifactRef maxlength="500" placeholder="如 hourglass-server.jar#8b44737" value="' + esc(a.artifactRef) + '"' + actualDisabled + '>', "可识别的制品名或构建号，例如 jar 名#提交号，提交号写在这里；不要用普通版本名代替制品证据。", true)
+        + field("制品标识（选填）", '<input type="text" data-release-artifactRef maxlength="500" placeholder="如 hourglass-server.jar#8b44737，可留空" value="' + esc(a.artifactRef) + '"' + actualDisabled + '>', "选填。填可识别的制品名或构建号，例如 jar 名#提交号；没有 CI 制品信息时可留空，同一版本更换制品会在预检里提示。")
         + field("SHA256（选填）", '<input type="text" data-release-artifactDigest maxlength="64" placeholder="64 位十六进制，可留空" value="' + esc(a.artifactDigest) + '"' + actualDisabled + '>', "选填。填就填制品文件的完整 64 位十六进制 SHA-256；commit id 是 40 位源码哈希，不能填在这里。") + '</div>'
-        + field("实际目标键（每行一个）", '<textarea data-release-targetKeys placeholder="如 prod-shanghai-a，每行一个"' + actualDisabled + '>' + esc(a.targetKeys) + '</textarea>', "本次实际涉及的部署目标或服务键，每行一个；回滚时必须是引用事件目标的子集。", true)
+        + field("实际目标键（每行一个，选填）", '<textarea data-release-targetKeys placeholder="如 prod-shanghai-a，每行一个；可留空"' + actualDisabled + '>' + esc(a.targetKeys) + '</textarea>', "选填。本次实际涉及的部署目标或服务键，每行一个；回滚时必须填写，且必须是引用事件目标的子集。")
         + heading("本次实际交付哪些工作项（与计划分别保存）", "只勾选本次真实交付的工作项，至少 1 项；未完成项会触发预检，需要填写原因。") + taskRows("actual", a.actualTaskIds, !!actualDisabled)
         + '<details class="release-advanced" data-release-advanced' + (advancedOpen ? ' open' : '') + '><summary>高级与异常字段 <span class="mute" data-release-advanced-summary></span></summary><div class="form-grid">'
         + field("实际覆盖", '<select data-release-coverage' + actualDisabled + '>' + options(coverage, a.coverage) + '</select>', "本次实际覆盖范围；与计划覆盖不同需填写原因。")
@@ -5621,9 +5632,9 @@ export function mountReleaseWorkspace(pageHost, opts){
         + field("实际说明", '<textarea data-release-notes maxlength="2000"' + actualDisabled + '>' + esc(a.notes) + '</textarea>')
         + field("失败原因（失败时必填）", '<textarea data-release-failureReason maxlength="1000" placeholder="记录失败时必填，说明失败环节与现象"' + actualDisabled + '>' + esc(a.failureReason) + '</textarea>', "实际结果为失败时必须填写失败环节与现象。", a.result === "failed") + '</details>'
         + field("未按计划发布的原因（偏差或异常时必填）", '<textarea data-release-deviationReason maxlength="1000" placeholder="例如：环境临时切换 / 客户紧急窗口 / 计划内 2 项未完成"' + actualDisabled + '>' + esc(a.deviationReason) + '</textarea>', "无计划、环境 / 覆盖 / 范围 / 时间与计划不一致、包含未完成项或发布检查有阻断项时必填；只记录事实，不改写工作项状态。预览被拦时也会定位到这里。")
-        + '<p class="release-error" data-actual-error role="alert"></p><div class="release-preview-row"><button class="btn sm" data-release-preview type="button">预览本次范围与预检结果</button><span class="hint">预览通过后，才能在本页右侧「就绪条件」里记录发布。</span></div><div data-release-scope><p class="hint">尚未预览</p></div></section>' + readinessCardHTML() + '</div>' : '';
+        + '<p class="release-error" data-actual-error role="alert"></p><div class="release-preview-row"><button class="btn sm" data-release-preview type="button">预览本次范围与预检结果</button><button class="btn sm soft" data-release-ai-fix type="button"' + actualDisabled + ' title="按报错与候选清单给出可确认的字段修正；只改本页表单，不自动保存">让 AI 修正</button><span class="hint">预览通过后，才能在本页右侧「就绪条件」里记录发布。</span></div><div data-release-scope><p class="hint">尚未预览</p></div></section>' + readinessCardHTML() + '</div>' : '';
     var historySection = '<section class="release-section"><h3>发布历史</h3><div class="row row-gap"><select data-history-result aria-label="历史结果">' + options([["", "全部结果"], ["published", "已发布（生产成功，不含回滚）"], ["success", "全部成功（含测试 / 回滚）"], ["failed", "失败"]], filters.result) + '</select><select data-history-environment aria-label="历史环境">' + options([["", "全部环境"]].concat(envs), filters.environment) + '</select><select data-history-operation aria-label="历史操作">' + options([["", "全部操作"], ["deploy", "部署"], ["publish", "发布"], ["redeploy", "重部署"], ["rollback", "回滚"]], filters.operation) + '</select></div><div data-release-record-list></div><div class="row row-gap"><button class="btn sm" data-history-prev type="button">上一页</button><span class="hint" data-history-count></span><button class="btn sm" data-history-next type="button">下一页</button></div></section>';
-    var versionLogSection = '<section class="release-section"><h3>版本操作记录</h3><p class="hint">创建、编辑、开始、关闭 / 取消与范围调整的留痕；与上面的正式发布记录分开，后者只记真实部署事实。</p><div data-version-log><p class="hint">加载中…</p></div></section>';
+    var versionLogSection = '<section class="release-section"><h3>版本操作记录</h3><p class="hint">创建、编辑、开始、关闭 / 取消与范围调整的留痕。</p><div data-version-log><p class="hint">加载中…</p></div></section>';
     var contentSection = '<section class="release-section"><h3>版本内容</h3><p class="hint">目标就绪日：' + esc(v.targetDate || "未设置") + '。版本内容不等于计划范围，更不等于实际发布范围。' + (versionContentLocked(v) ? '已有成功正式发布，内容范围只读；可创建新计划和独立事件。' : '') + '</p><ul class="release-scope">' + contentTasks.map(function(t){ return '<li><a class="snap-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开">' + esc(t.title) + '</a> · ' + esc(colName(t.boardColumn)) + ' ' + taskPublicationHTML(t) + '</li>'; }).join('') + '</ul></section>';
     var banner = planJustSaved ? '<div class="release-next" data-release-next><span>计划已保存' + (planSavedRevision != null ? '（修订 ' + esc(planSavedRevision) + '）' : '') + '。下一步：记录本次实际发布。</span><button class="btn sm primary" type="button" data-release-goto-actual>去记录实际发布</button></div>' : '';
     /* 第 2 步不可用时在顶部直接说明原因，而不是等用户点进来才发现被弹回计划页 */
@@ -5640,7 +5651,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       + (mayPublish ? '<div class="release-panel" id="release-panel-actual" data-release-panel="actual"' + (activeTab === "actual" ? '' : ' hidden') + '>' + actualSection + '</div>' : '')
       + '<div class="release-panel" id="release-panel-history" data-release-panel="history"' + (activeTab === "history" ? '' : ' hidden') + '>' + historySection + versionLogSection + contentSection + '</div>';
     inheritSig = ""; diffSig = "";
-    renderHistory(); renderVersionLog(); renderCheck(); renderPrep(); syncWatch(); syncPlanShareBtn(); syncControls(); syncAdvanced(); updateChecklists(); renderScopeState(true); refreshPlanBranches(); filterPicker("plan"); filterPicker("actual"); error(storageError); UI.wireTooltips(dlg.body);
+    renderHistory(); renderVersionLog(); renderCheck(); renderPrep(); syncWatch(); syncPlanShareBtn(); syncControls(); syncAdvanced(); syncPlanAdvanced(); updateChecklists(); renderScopeState(true); refreshPlanBranches(); filterPicker("plan"); filterPicker("actual"); error(storageError); UI.wireTooltips(dlg.body);
     if(restoreScroll != null){ dlg.scrollTo(restoreScroll); restoreScroll = null; }
     if(entryFocus){ entryFocus = false; focusActual(); }
     if(mayManage && activeTab === "plan") ensurePlanTaskPool();
@@ -5720,9 +5731,9 @@ export function mountReleaseWorkspace(pageHost, opts){
   }
   function validate(b){
     if(!b.occurredAt || new Date(b.occurredAt).getTime() > Date.now()) return "请填写不晚于当前时间的实际发生时间";
-    if(!b.artifactRef || (b.artifactDigest && !/^[a-f0-9]{64}$/.test(b.artifactDigest))) return "制品标识必填；SHA256 要么留空，要么填完整 64 位十六进制（commit id 不算）";
+    if(b.artifactDigest && !/^[a-f0-9]{64}$/.test(b.artifactDigest)) return "SHA256 要么留空，要么填完整 64 位十六进制（commit id 不算）";
     if(!b.executorUserId || !members.some(function(m){ return (m.userId || m.id) === b.executorUserId; })) return "请选择当前成员作为独立实际执行人";
-    if(!b.actualTaskIds.length || !b.targetKeys.length) return "请明确选择实际工作项和至少一个目标键";
+    if(!b.actualTaskIds.length) return "请明确选择实际工作项";
     if(b.result === "failed" && !b.failureReason) return "记录失败必须填写失败原因（展开「高级与异常字段」）";
     if(actualAnomalies(b).length && !b.deviationReason) return "本次事实有异常，需填写「未按计划发布的原因」；也可先处理下方列出的异常项。";
     if(b.result === "success" && releaseCheck && releaseCheck.verdict === "block" && !String(b.deviationReason || "").trim()) return "发布检查存在阻断项：成功发布须填写「未按计划发布的原因」";
@@ -5730,9 +5741,87 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(b.relatedReleaseId && (!ref || ref.environment !== b.environment || ref.operation === "rollback")) return "请选择同环境可引用的正式事件";
     if(b.operation === "rollback"){
       if(!ref || ref.result !== "success") return "回滚必须引用成功部署 / 重部署事件";
+      if(!b.targetKeys.length) return "回滚必须填写实际目标键（每行一个）";
       if(b.actualTaskIds.some(function(tid){ return recordTaskIds(ref).indexOf(tid) === -1; }) || b.targetKeys.some(function(key){ return normalizedIds(ref.targetKeys).indexOf(key) === -1; })) return "回滚范围与目标必须是被引用成功事件的子集";
     }
     return "";
+  }
+  /* 校验拦住后，让 AI 按候选清单给字段修正：只写回 actualDraft 与表单，不自动预览 / 保存 */
+  function openActualAiFix(){
+    if(busy || !mayPublish || !current()) return;
+    if(pending || storageError){ toast("本机还有未处理的发布请求或草稿异常，处理后再让 AI 修正", "warn"); return; }
+    var b = context();
+    var checkMsg = validate(b);
+    var shown = String((layer.querySelector("[data-actual-error]") || {}).textContent || "").trim();
+    var text = [shown, checkMsg].filter(function(s){ return s; }).filter(function(s, i, arr){ return arr.indexOf(s) === i; }).join("\n").slice(0, 1000);
+    if(!text){
+      toast("先点「预览本次范围与预检结果」；被校验拦下后，AI 才能按报错给出修正", "warn");
+      return;
+    }
+    openReleaseFix({
+      mode: "workbench",
+      projectId: reqId,
+      versionName: v.name || "",
+      error: text,
+      draft: {
+        planId: actualDraft.planId || "",
+        environment: actualDraft.environment || "",
+        result: actualDraft.result || "",
+        operation: actualDraft.operation || "",
+        coverage: actualDraft.coverage || "",
+        relatedReleaseId: actualDraft.relatedReleaseId || "",
+        artifactRef: actualDraft.artifactRef || "",
+        artifactDigest: actualDraft.artifactDigest || "",
+        targetKeys: actualDraft.targetKeys || ""
+      },
+      plans: plans.map(function(p){
+        return {
+          id: p.id, name: planLabel(p),
+          environment: p.environment || "production", coverage: p.coverage || "full",
+          status: p.status || "draft", plannedAt: p.plannedAt || "",
+          targetKeys: normalizedIds(p.targetKeys).join("\n")
+        };
+      }),
+      events: records.map(function(r){
+        return {
+          id: r.id, label: releaseNoText(r.releaseNo) || ("#" + r.id),
+          result: r.result || "", environment: r.environment || "",
+          operation: r.operation || "", artifactRef: r.artifactRef || "",
+          artifactDigest: r.artifactDigest || "", occurredAt: r.occurredAt || "",
+          targetKeys: normalizedIds(r.targetKeys).join("\n")
+        };
+      }),
+      members: members.map(function(m){ return { id: m.userId || m.id, name: m.name || m.userId || m.id }; }),
+      onApply: applyActualAiChanges
+    });
+  }
+  function applyActualAiChanges(changes){
+    var allowed = ["planId", "environment", "result", "operation", "coverage", "relatedReleaseId", "targetKeys", "artifactRef", "artifactDigest"];
+    readActual();
+    var picked = changes.filter(function(ch){ return ch && allowed.indexOf(ch.field) !== -1; });
+    picked.forEach(function(ch){
+      actualDraft[ch.field] = ch.to == null ? "" : String(ch.to);
+      if(ch.field === "planId") actualPlanTouched = true;
+      else if(ch.field !== "relatedReleaseId") actualTouched[ch.field] = true;
+    });
+    if(actualDraft.result !== "failed"){
+      actualDraft.failureReason = "";
+      var failEl = layer.querySelector("[data-release-failureReason]");
+      if(failEl) failEl.value = "";
+    }
+    syncAiFieldInputs();
+    refreshActualReferences();
+    syncActualFieldInputs();
+    invalidatePreview(); syncAdvanced(); updateChecklists(); filterPicker("actual");
+    error("", "actual"); renderScopeState(true);
+    toast("已写入 AI 建议的 " + picked.length + " 项，请核对后重新预览", "fs");
+  }
+  function syncAiFieldInputs(){
+    [["[data-release-result]", "result"], ["[data-release-operation]", "operation"],
+      ["[data-release-artifactRef]", "artifactRef"], ["[data-release-artifactDigest]", "artifactDigest"]].forEach(function(pair){
+      var el = layer.querySelector(pair[0]);
+      if(el) el.value = actualDraft[pair[1]] || "";
+    });
   }
   function runPreview(){
     if(busy || !mayPublish || !current()) return;
@@ -5775,7 +5864,7 @@ export function mountReleaseWorkspace(pageHost, opts){
         layer.querySelector('[data-release-scope]').innerHTML = '<h4>本次明确选择 ' + b.actualTaskIds.length + ' 项 · 计划未选入 ' + omittedIds.length + ' 项</h4><p class="hint">预检不改写实际选择；事实异常需理由。环境 ' + esc(releaseEnvironmentName(b.environment)) + ' · 目标 ' + esc(b.targetKeys.join('、')) + ' · ' + esc(fmtReleaseTime(b.occurredAt)) + '</p>'
           + '<h4>明确实际范围（selected）</h4><ul class="release-scope">' + b.actualTaskIds.map(scopeTask).join('') + '</ul>'
           + '<h4>计划未选入本次事实（omitted）</h4>' + (omittedIds.length ? '<ul class="release-scope">' + omittedIds.map(scopeTask).join('') + '</ul>' : '<p class="hint">无计划遗漏项</p>')
-          + '<h4>预检提示（不改变工作状态）</h4>' + (rs.warnings || []).map(function(w){ return '<p class="hint">' + esc(typeof w === "string" ? w : JSON.stringify(w)) + '</p>'; }).join('')
+          + '<h4>预检提示（不改变工作状态）</h4>' + (rs.notices || []).map(function(w){ return '<p class="hint">提示：' + esc(typeof w === "string" ? w : JSON.stringify(w)) + '</p>'; }).join('') + (rs.warnings || []).map(function(w){ return '<p class="hint">' + esc(typeof w === "string" ? w : JSON.stringify(w)) + '</p>'; }).join('')
           + '<ul class="release-scope">' + (rs.excluded || []).filter(function(x){ return omittedIds.indexOf((x.task || {}).id || x.taskId) === -1; }).map(function(x){ return '<li>预检异常：' + esc((x.task || {}).title || x.title || x.taskId || "—") + ' · ' + esc(x.reason || x.disposition || "—") + '</li>'; }).join('') + '</ul>';
         syncControls();
         /* 窄屏右栏会堆到表单下方：预览可用时把「就绪条件」带进视野，找不到记录按钮的问题就没有了 */
@@ -5899,7 +5988,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       if(e.target.matches('[data-plan-task]')){ filterPicker("plan"); refreshPlanBranches(); }
       updateChecklists();
       /* 计划面边填边校验「就绪」必填项；非就绪状态不清空其它提示 */
-      if(scope === "plan") validatePlanReady();
+      if(scope === "plan"){ validatePlanReady(); syncPlanAdvanced(); }
       if(e.target.matches('[data-release-operation], [data-release-environment], [data-release-coverage], [data-release-relatedReleaseId], [data-release-planId]')){
         if(e.target.matches('[data-release-operation], [data-release-environment]')) actualDraft.relatedReleaseId = "";
         refreshActualReferences();
@@ -6032,6 +6121,18 @@ export function mountReleaseWorkspace(pageHost, opts){
     }
     if(e.target.closest('[data-release-watch-toggle]')){ toggleWatch(); return; }
     if(e.target.closest('[data-prep-retry]')){ loadPrep(); return; }
+    if(e.target.closest('[data-prep-status]')){
+      var statusSel = layer.querySelector('[data-plan-status]');
+      if(!statusSel){ toast("当前没有可修改的发布计划", "warn"); return; }
+      /* 只读态沿用计划表单的锁定说明，别只报「不能改」却不说原因 */
+      if(statusSel.disabled){
+        var lockHint = layer.querySelector('[data-plan-lock] .hint');
+        toast(lockHint ? lockHint.textContent : "计划当前只读，不能修改状态", "warn");
+        return;
+      }
+      flashField('[data-plan-status]');
+      return;
+    }
     if(e.target.closest('[data-prep-me]')){ openMyPrep(); return; }
     if(e.target.closest('[data-prep-history]')){ openPushHistory(); return; }
     var prepNotify = e.target.closest('[data-prep-notify]');
@@ -6062,7 +6163,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var tab = e.target.closest('[data-release-step]');
     if(tab){ switchTab(tab.getAttribute("data-release-step"), false); return; }
     if(e.target.closest('[data-release-draft]')){ saveActualDraft(); return; }
-    if(e.target.closest('[data-release-history-entry]')){ switchTab("history", false); return; }
+    if(e.target.closest('[data-release-quick-record]')){ publishVersion(id); return; }
     if(e.target.closest('[data-release-goto-actual]')){ switchTab("actual", true); return; }
     if(e.target.closest('[data-ready-scope]')){ openVersionPage(reqId, id, "demands"); return; }
     var expandBtn = e.target.closest('[data-plan-expand], [data-actual-expand]');
@@ -6128,6 +6229,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     }
     if(e.target.closest('[data-plan-new]')){ if(mayManage) confirmDiscardPlan(function(){ readActual(); planId = ""; planJustSaved = false; planScopeVersionIds = null; planVersionQuery = ""; planVersionShowReleased = false; planTaskFetchKey = ""; planTaskErrorKey = ""; prepState.planId = ""; prepState.data = null; watchState.planId = ""; watchState.loaded = false; invalidatePreview(); render(); }); return; }
     if(e.target.closest('[data-release-preview]')){ runPreview(); return; }
+    if(e.target.closest('[data-release-ai-fix]')){ openActualAiFix(); return; }
     /* 异常清单内的就地处理：取消勾选 / 聚焦原因输入 / 回计划面核对 */
     var anomalyDrop = e.target.closest('[data-anomaly-drop]');
     if(anomalyDrop){

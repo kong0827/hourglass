@@ -179,23 +179,25 @@ var NOTIFY_EVENTS = {
   task_updated: ["工作项变更与提醒", "我负责的工作项字段变更、移列、移入回收站或恢复"],
   demand_status: ["需求与版本动态", "我提交的需求、负责的文档与分支状态变化，或所在版本发布/删除"],
   demand_watch: ["我关注的需求", "关注的需求状态流转、内容编辑、行内优先级/期望交付调整或新评论"],
+  version_watch: ["我参与的版本", "作为版本相关人员收到范围变化、发布、逾期提醒与手动催办；负责人/提测收件人/手动加入的人都算"],
   test_plan_assigned: ["测试计划指派", "被指派为测试计划的执行人，或执行人变更为我"],
   version_test_submission: ["版本提测", "被通知某版本发起新一轮提测；站内消息可直达版本「测试」页签接收"],
   case_review: ["用例评审", "被提名为待评审时通知项目负责人，评审通过或被驳回时通知用例创建人"],
   release_prep: ["发布准备提醒", "向负责的发布计划工作项推送准备确认、临近发布里程碑提醒"],
   release_watch: ["我关注的发布计划", "关注的计划改期、范围或版本变化、进入就绪与发布日提醒"],
+  milestone_reminder: ["里程碑到期提醒", "我负责的里程碑在到期前 7/3/1 天与当天提醒；关键里程碑同时通知项目负责人（仅站内）"],
   daily_digest: ["每日工作项汇总", "每天 09:00 汇总我负责的逾期/今日到期工作项（仅站内）"]
 };
 /* 展示分组：同一类打扰放在一起，用户能就近判断要不要全关 */
 var NOTIFY_GROUPS = [
   { title: "工作项", types: ["task_assigned", "task_comment", "task_watch", "task_updated"] },
-  { title: "需求与版本", types: ["demand_status", "demand_watch", "release_prep", "release_watch", "doc_mention"] },
+  { title: "需求与版本", types: ["demand_status", "demand_watch", "version_watch", "release_prep", "release_watch", "milestone_reminder", "doc_mention"] },
   { title: "测试", types: ["test_plan_assigned", "version_test_submission", "case_review"] },
   { title: "每日汇总", types: ["daily_digest"] }
 ];
 /* 仅重要事件：直接指向我的（指派/评论@/关注/提测）与低频日报保留，广播类关闭，邮件全关；企微只覆盖白名单事件，不随预设改动 */
 var NOTIFY_PRESET = {
-  inApp: ["task_assigned", "task_comment", "doc_mention", "task_watch", "demand_watch", "test_plan_assigned", "version_test_submission", "case_review", "release_prep", "release_watch", "daily_digest"],
+  inApp: ["task_assigned", "task_comment", "doc_mention", "task_watch", "demand_watch", "version_watch", "test_plan_assigned", "version_test_submission", "case_review", "release_prep", "release_watch", "milestone_reminder", "daily_digest"],
   email: []
 };
 /* 企微只推白名单事件，其余行在企微列显示「—」，避免给出无效开关 */
@@ -244,8 +246,8 @@ function renderNotificationPreferences(items){
 }
 function notificationPrefRow(p){
   var meta = NOTIFY_EVENTS[p.eventType] || [p.eventType, ""];
-  /* daily_digest 只有站内一种投递方式，邮件列留空而不是给个假开关 */
-  var emailCell = p.eventType === "daily_digest"
+  /* daily_digest 与 milestone_reminder 首期只有站内一种投递方式，邮件列留空而不是给个假开关 */
+  var emailCell = (p.eventType === "daily_digest" || p.eventType === "milestone_reminder")
     ? '<span class="foot-note">—</span>'
     : '<label><input type="checkbox" data-notify-email ' + (p.email ? "checked" : "") + ' /><span>接收</span></label>';
   /* 企微只推指派/测试指派/发布准备/版本提测，其余事件同样留空 */

@@ -260,6 +260,104 @@ public class DemandService {
     }
 
     /**
+     * 待确认队列汇总：与列表同一筛选口径，按原因聚合，不含分页。
+     * 只提示跨过完成 / 交付边界但证据还差一步的需求；稍后提醒按人记录，不计入当前队列。
+     */
+    public Map<String, Object> confirmSummary(String workspaceId, String userId, DemandQuery query) {
+        prepare(workspaceId, userId, query);
+        normalizeFilters(query);
+        query.setFocus("confirm");
+        query.setConfirmReason(null);
+        query.setConfirmView(null);
+        Map<String, Object> raw = demandMapper.confirmCounts(query);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("total", numberOrZero(raw, "total"));
+        out.put("projects", numberOrZero(raw, "projects"));
+        out.put("cases", numberOrZero(raw, "cases"));
+        out.put("version", numberOrZero(raw, "versionCnt"));
+        out.put("evidence", numberOrZero(raw, "evidenceCnt"));
+        out.put("oldestDays", numberOrZero(raw, "oldestDays"));
+        DemandQuery snoozed = copyOf(query);
+        snoozed.setConfirmView("snoozed");
+        out.put("snoozed", demandMapper.countPage(snoozed));
+        return out;
+    }
+
+    /** 待确认「稍后提醒」：只影响本人的队列，不改需求状态与证据。 */
+    @Transactional
+    public Map<String, Object> snoozeConfirm(String workspaceId, String userId, String demandId, Integer days) {
+        Demand d = requireDemand(workspaceId, demandId);
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        LocalDateTime until = confirmSnoozeUntil(days);
+        demandMapper.upsertConfirmSnooze(workspaceId, demandId, userId, until);
+        Map<String, Object> out = new LinkedHashMap<String, Object>();
+        out.put("demandId", demandId);
+        out.put("snoozedUntil", until);
+        return out;
+    }
+
+    @Transactional
+    public int snoozeConfirmBatch(String workspaceId, String userId, List<String> demandIds, Integer days) {
+        if (demandIds == null || demandIds.isEmpty()) {
+            return 0;
+        }
+        if (demandIds.size() > MAX_PAGE_SIZE) {
+            throw AppException.badRequest("一次最多稍后 " + MAX_PAGE_SIZE + " 条需求");
+        }
+        LocalDateTime until = confirmSnoozeUntil(days);
+        int count = 0;
+        for (String demandId : demandIds) {
+            Demand d = requireDemand(workspaceId, Texts.trimToNull(demandId));
+            projectAccess.assertView(workspaceId, userId, d.getReqId());
+            demandMapper.upsertConfirmSnooze(workspaceId, d.getId(), userId, until);
+            count++;
+        }
+        return count;
+    }
+
+    @Transactional
+    public void unsnoozeConfirm(String workspaceId, String userId, String demandId) {
+        Demand d = requireDemand(workspaceId, demandId);
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        demandMapper.deleteConfirmSnooze(workspaceId, demandId, userId);
+    }
+
+    @Transactional
+    public int unsnoozeConfirmBatch(String workspaceId, String userId, List<String> demandIds) {
+        if (demandIds == null || demandIds.isEmpty()) {
+            return 0;
+        }
+        if (demandIds.size() > MAX_PAGE_SIZE) {
+            throw AppException.badRequest("一次最多恢复 " + MAX_PAGE_SIZE + " 条需求");
+        }
+        java.util.List<String> ids = new ArrayList<String>();
+        for (String demandId : demandIds) {
+            String id = Texts.trimToNull(demandId);
+            if (id == null) {
+                continue;
+            }
+            Demand d = requireDemand(workspaceId, id);
+            projectAccess.assertView(workspaceId, userId, d.getReqId());
+            ids.add(id);
+        }
+        return ids.isEmpty() ? 0 : demandMapper.deleteConfirmSnoozes(workspaceId, userId, ids);
+    }
+
+    private static LocalDateTime confirmSnoozeUntil(Integer days) {
+        int span = days == null ? 7 : days;
+        span = Math.max(1, Math.min(30, span));
+        return LocalDateTime.now().plusDays(span);
+    }
+
+    private static long numberOrZero(Map<String, Object> row, String key) {
+        if (row == null || row.get(key) == null) {
+            return 0L;
+        }
+        Object v = row.get(key);
+        return v instanceof Number ? ((Number) v).longValue() : 0L;
+    }
+
+    /**
      * 甘特：分页口径与列表一致，只对当前页做批量聚合，避免逐条查询。
      * 阶段时间只取真实记录（流转日志/关联文档/工作项/用例/版本），缺记录不推算。
      */
@@ -613,6 +711,7 @@ public class DemandService {
 
     private void prepare(String workspaceId, String userId, DemandQuery query) {
         query.setWorkspaceId(workspaceId);
+        query.setUserId(userId);
         if (query.getReqId() != null) {
             requireProject(workspaceId, query.getReqId());
             projectAccess.assertView(workspaceId, userId, query.getReqId());
@@ -650,7 +749,13 @@ public class DemandService {
         query.setDeliveryStage(validChoice(query.getDeliveryStage(), DELIVERY_STAGES));
         query.setCloseReason(validChoice(query.getCloseReason(), new String[]{"rej", "cancel", "dup"}));
         query.setCloseStage(validChoice(query.getCloseStage(), new String[]{"review", "pass", "plan", "done"}));
-        query.setFocus(validChoice(query.getFocus(), new String[]{"high", "dueSoon", "risk"}));
+        query.setFocus(validChoice(query.getFocus(), new String[]{"high", "dueSoon", "risk", "confirm"}));
+        query.setConfirmReason(validChoice(query.getConfirmReason(), new String[]{"cases", "version", "evidence"}));
+        query.setConfirmView(validChoice(query.getConfirmView(), new String[]{"snoozed"}));
+        if (!"confirm".equals(query.getFocus())) {
+            query.setConfirmReason(null);
+            query.setConfirmView(null);
+        }
         query.setVersionId(Texts.trimToNull(query.getVersionId()));
     }
 
@@ -842,15 +947,19 @@ public class DemandService {
         q.setCloseReason(src.getCloseReason());
         q.setCloseStage(src.getCloseStage());
         q.setFocus(src.getFocus());
+        q.setConfirmReason(src.getConfirmReason());
+        q.setConfirmView(src.getConfirmView());
         q.setQ(src.getQ());
         q.setPris(src.getPris());
         q.setKinds(src.getKinds());
         q.setCats(src.getCats());
         q.setReqs(src.getReqs());
+        q.setOwner(src.getOwner());
         q.setSort(src.getSort());
         q.setOffset(src.getOffset());
         q.setLimit(src.getLimit());
         q.setViewerId(src.getViewerId());
+        q.setUserId(src.getUserId());
         return q;
     }
 
@@ -1063,6 +1172,10 @@ public class DemandService {
         }
         if (added > 0) {
             versionMapper.touchRevision(workspaceId, versionId);
+            /* 排期带入与版本页手工调整同属范围变化：提交后通知相关人员 */
+            if (eventPublisher != null) {
+                eventPublisher.publishEvent(new VersionScopeChangedEvent(workspaceId, versionId, userId, added, 0));
+            }
         }
         Map<String, Object> out = new LinkedHashMap<String, Object>();
         out.put("versionId", versionId);

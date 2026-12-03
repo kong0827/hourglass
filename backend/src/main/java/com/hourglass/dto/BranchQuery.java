@@ -14,6 +14,8 @@ public class BranchQuery {
     private String viewerId;
     /** 直接归属该项目的分支 + 归属于该项目（或尚未关联任务）的公共分支 */
     private String projectId;
+    /** 项目集范围：非空时按多个项目过滤（与 projectId 二选一，同时传时合并） */
+    private java.util.List<String> projectIds;
     private String status;
     /**
      * 生命周期：open / done / canceled / ignored / pending / all（空 = 不限）。

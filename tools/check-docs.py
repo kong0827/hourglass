@@ -26,6 +26,7 @@ COPY_PAIRS = [
     # 帮助中心加载的是 user-guide.md；frontend/用户使用手册.md 是另一份被相对链接引用的副本。
     ("用户使用手册.md", "user-guide.md"),
     ("用户使用手册.md", "用户使用手册.md"),
+    ("接口契约.md", "接口契约.md"),
 ]
 
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")

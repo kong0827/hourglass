@@ -61,13 +61,24 @@ function layerEl(title, desc, html){
   return layer;
 }
 
+function remindAudience(m){
+  var parts = [];
+  if(m.ownerName) parts.push(m.ownerName + "（负责人）");
+  if(m.keyMilestone && m.projectOwnerName && m.projectOwnerName !== m.ownerName){
+    parts.push(m.projectOwnerName + "（项目负责人）");
+  }
+  return parts.length ? parts.join(" · ") : "未设置";
+}
+
 function detailHTML(m, canWrite){
   var tag = milestoneStatusTag(m);
   var rows = [
     ["达成方式", esc(milestoneKindName(m.kind)) + (m.versionName ? " · " + assocLinkHTML("version", m.versionId, m.versionName, { req:m.reqId }) : "")],
     ["目标日期", m.targetDate ? esc(m.targetDate) : "未设置"],
     ["负责人", esc(m.ownerName || "未指派")],
-    ["证据", esc(milestoneEvidence(m))]
+    ["证据", esc(milestoneEvidence(m))],
+    ["提醒对象", esc(remindAudience(m))],
+    ["提醒计划", esc(m.remindText || "—")]
   ];
   if(m.note) rows.push(["说明", esc(m.note)]);
   if(m.achievedNote) rows.push(["达成说明", esc(m.achievedNote)]);
@@ -96,6 +107,7 @@ function detailHTML(m, canWrite){
     + '<dl class="ms-detail-meta">' + rows.map(function(r){
       return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>';
     }).join("") + '</dl>'
+    + (m.gapText ? '<div class="ms-gap-box"><b>缺口证据</b><span>' + esc(m.gapText) + '</span></div>' : "")
     + acts + '<div id="msActionBox"></div>'
     + '<div class="ms-log-box"><b>动态</b>' + (logs ? '<ul class="ms-logs">' + logs + '</ul>' : '<p class="foot-note">暂无动态</p>') + '</div>';
 }

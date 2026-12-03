@@ -20,11 +20,14 @@ import com.hourglass.entity.VersionRelease;
 import com.hourglass.service.VersionReleaseService;
 import java.util.Map;
 import com.hourglass.dto.VersionEndRequest;
+import com.hourglass.dto.VersionMemberAddRequest;
+import com.hourglass.dto.VersionMembersResponse;
 import com.hourglass.dto.VersionOverviewResponse;
 import com.hourglass.dto.VersionStatsResponse;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
 import com.hourglass.service.ProjectVersionService;
+import com.hourglass.service.VersionMemberService;
 import com.hourglass.service.VersionPhaseService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,12 +47,14 @@ public class ProjectVersionController {
     private final ProjectVersionService versionService;
     private final VersionPhaseService phaseService;
     private final VersionReleaseService releaseService;
+    private final VersionMemberService memberService;
 
     public ProjectVersionController(ProjectVersionService versionService, VersionPhaseService phaseService,
-                                    VersionReleaseService releaseService) {
+                                    VersionReleaseService releaseService, VersionMemberService memberService) {
         this.versionService = versionService;
         this.phaseService = phaseService;
         this.releaseService = releaseService;
+        this.memberService = memberService;
     }
 
     @GetMapping("/api/versions")
@@ -130,6 +135,32 @@ public class ProjectVersionController {
                                             @Valid @RequestBody ProjectVersionSaveRequest req,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(versionService.update(ctx.getUserId(), ctx.getWsId(), id, req));
+    }
+
+    /** 版本相关人员：手动名单 + 工作项负责人 + 测试收件人（后两者只读）。 */
+    @GetMapping("/api/versions/{id}/members")
+    public ApiResult<VersionMembersResponse> members(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(memberService.list(ctx.getWsId(), id, ctx.getUserId()));
+    }
+
+    @PostMapping("/api/versions/{id}/members")
+    public ApiResult<VersionMembersResponse> addMembers(@PathVariable String id,
+                                                        @RequestBody VersionMemberAddRequest request,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(memberService.add(ctx.getUserId(), ctx.getWsId(), id,
+                request == null ? null : request.getUserIds()));
+    }
+
+    @DeleteMapping("/api/versions/{id}/members/{userId}")
+    public ApiResult<VersionMembersResponse> removeMember(@PathVariable String id, @PathVariable String userId,
+                                                          @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(memberService.remove(ctx.getUserId(), ctx.getWsId(), id, userId));
+    }
+
+    /** 手动提醒当前相关人：返回实际投递人数，便于如实提示「部分成员关闭了通知」。 */
+    @PostMapping("/api/versions/{id}/members/remind")
+    public ApiResult<Map<String, Object>> remindMembers(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(memberService.remind(ctx.getUserId(), ctx.getWsId(), id));
     }
 
     /** 计划编辑器：当前用户可管理的项目/版本选项；实际记录仍按单个版本提交。 */

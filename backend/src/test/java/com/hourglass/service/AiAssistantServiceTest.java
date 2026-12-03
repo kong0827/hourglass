@@ -318,6 +318,96 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void versionNameSuggestionsFollowExistingNamesAndAreMarkedAsSuggestions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "外接"), project("P2", "主机托管")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        when(versionMapper.selectByReq(WS, "P1")).thenReturn(Arrays.asList(
+                version("V1", "P1", "V1.0", "released", 1L),
+                version("V2", "P1", "V1.1", "planned", 2L)));
+        when(versionMapper.selectByReq(WS, "P2")).thenReturn(new ArrayList<ProjectVersion>());
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"summary\":\"为两个项目各创建一个版本\",\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"title\":\"V1.2\",\"targetDate\":\"2026-12-03\"}},"
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P2\",\"title\":\"V1.0\",\"targetDate\":\"2026-12-03\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME,
+                request("帮我把外接项目和主机托管项目各创建一个版本"));
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
+        assertTrue(prompt.getValue().contains("现有版本"), "生成前要把目标项目的现有版本交给模型参考");
+        assertTrue(prompt.getValue().contains("V1.0、V1.1"));
+        assertTrue(prompt.getValue().contains("下一个候选：V1.2"), "统一 V主.次 命名时给出下一个候选");
+        assertEquals("plan", chat.getIntent());
+        assertTrue(chat.getPlan().getSteps().get(0).getDraft().getTitleSuggested(),
+                "用户没说的名称只能算建议");
+        assertTrue(chat.getPlan().getSteps().get(1).getDraft().getTitleSuggested(),
+                "没有历史命名的项目更不能把自拟名称当规则");
+        assertTrue(chat.getPlan().getSummary().contains("建议"), "摘要要标明名称只是建议");
+
+        modelSays("{\"intent\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"title\":\"V2.0\","
+                + "\"targetDate\":\"2026-12-03\"}}");
+        AiAssistantResponse explicit = service.chat(USER, WS, WS_NAME,
+                request("在外接项目建一个版本，名称用 V2.0"));
+        assertNull(explicit.getDraft().getTitleSuggested(), "用户原话明确给出的名称不打建议标记");
+    }
+
+    @Test
+    void createVersionWithoutMentionedDateAsksForItInsteadOfUsingModelDate() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"title\":\"V1.0\","
+                + "\"targetDate\":\"2026-12-03\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我在项目甲建一个版本"));
+
+        assertEquals("clarify", chat.getIntent());
+        assertNull(chat.getDraft().getTargetDate(), "用户没提日期时不能采信模型自拟的发布日期");
+        assertTrue(chat.getMissing().stream().anyMatch(m -> "目标发布日期".equals(m.getLabel())));
+    }
+
+    @Test
+    void planWithoutDateDropsModelSuppliedTargetDates() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
+                project("P1", "项目甲"), project("P2", "项目乙")));
+        allow("P1", true, true);
+        allow("P2", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P1\",\"targetDate\":\"2026-12-03\"}},"
+                + "{\"action\":\"create_version\",\"draft\":{\"reqId\":\"P2\",\"targetDate\":\"2026-12-03\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给项目甲和项目乙各建一个版本"));
+
+        assertEquals("plan", chat.getIntent());
+        for (AiAssistantPlanStep step : chat.getPlan().getSteps()) {
+            assertNull(step.getDraft().getTargetDate(), "计划里也不能用模型按今天补的日期");
+            assertTrue(step.getMissing().stream().anyMatch(m -> "目标发布日期".equals(m.getLabel())));
+        }
+    }
+
+    @Test
+    void updateVersionNameNotInUserWordsIsMarkedAsSuggestion() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion original = version("V1", "P1", "V1.0", "planned", 4L);
+        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(original));
+        when(versionService.detail(WS, "V1", USER)).thenReturn(original);
+        modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V1\",\"reqId\":\"P1\","
+                + "\"title\":\"V1.1\",\"targetDate\":\"2026-12-20\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把 V1.0 推迟到 12 月 20 日"));
+
+        assertEquals("update_version", chat.getIntent());
+        assertEquals(Boolean.TRUE, chat.getDraft().getTitleSuggested(), "用户没说改名时，模型补的名称只能算建议");
+        assertEquals(LocalDate.of(2026, 12, 20), chat.getDraft().getTargetDate(), "用户明确给出的日期要保留");
+    }
+
+    @Test
     void versionDraftFlagsMissingNameAndRejectsReadOnlyOrHiddenProject() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
@@ -1106,7 +1196,7 @@ class AiAssistantServiceTest {
         assertEquals("已完成", out.getStatusName());
 
         modelSays("{\"intent\":\"update_demand\",\"draft\":{\"demandId\":\"D1\",\"expectDate\":\"2026-12-30\"}}");
-        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, request("改已完成需求的期望交付"));
+        AiAssistantResponse second = service.chat(USER, WS, WS_NAME, request("改已完成需求的期望交付到 12 月 30 日"));
         AppException error = assertThrows(AppException.class,
                 () -> service.confirm(USER, WS, confirmOf(second.getRequestId())));
         assertEquals(400, error.getCode());
@@ -1262,6 +1352,22 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void logTimeIgnoresModelDateWhenUserDidNotMentionOne() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        Task target = task("K1", WS, "doing");
+        when(taskQuery.forDeepLink(USER, "K1")).thenReturn(target);
+        modelSays("{\"intent\":\"log_time\",\"draft\":{\"taskId\":\"K1\","
+                + "\"timeDate\":\"2026-12-03\",\"minutes\":90}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给登录页补记90分钟"));
+
+        assertNull(chat.getDraft().getTimeDate(), "没提日期就不能用今天或模型自拟的日期顶替");
+        assertEquals("timeDate", chat.getMissing().get(0).getField());
+    }
+
+    @Test
     void dailyActionsComposeWithCreatedTaskDependencies() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
@@ -1289,7 +1395,7 @@ class AiAssistantServiceTest {
                 + "{\"action\":\"add_comment\",\"draft\":{\"commentTargetType\":\"task\",\"taskIdFromStep\":1,\"content\":\"请确认\"}},"
                 + "{\"action\":\"log_time\",\"draft\":{\"taskIdFromStep\":1,\"timeDate\":\"2026-11-30\",\"minutes\":30}}]}}");
 
-        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建接口和登录页，登录页等接口完成，加子任务评论并记工时"));
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建接口和登录页，登录页等接口完成，加子任务评论并记 11 月 30 日 30 分钟工时"));
         assertEquals("plan", chat.getIntent());
         AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
 
@@ -1377,7 +1483,7 @@ class AiAssistantServiceTest {
         modelSays("{\"intent\":\"create_demand\",\"draft\":{\"title\":\"导出对账单\",\"reqId\":\"P1\","
                 + "\"itemKind\":\"功能\",\"source\":\"财务 · 刘\",\"priority\":\"P1\",\"expectDate\":\"2026-12-01\"}}");
 
-        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我在项目甲提一个导出对账单的需求"));
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我在项目甲提一个导出对账单的需求，期望 12 月 1 日交付"));
         assertEquals("create_demand", chat.getIntent());
         assertEquals("项目甲", chat.getDraft().getProjectName());
 
@@ -3038,7 +3144,7 @@ class AiAssistantServiceTest {
         modelSays("{\"intent\":\"create_test_plan\",\"draft\":{\"reqId\":\"P1\",\"title\":\"回归测试\","
                 + "\"plannedStart\":\"2026-12-05\",\"plannedEnd\":\"2026-12-06\"}}");
 
-        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给项目甲建一个回归测试计划"));
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("给项目甲建一个回归测试计划，12 月 5 日到 12 月 6 日"));
         assertEquals("create_test_plan", chat.getIntent());
         assertNotNull(chat.getRequestId());
         AiAssistantDraft draft = chat.getDraft();

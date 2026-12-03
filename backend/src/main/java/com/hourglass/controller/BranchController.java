@@ -47,6 +47,7 @@ public class BranchController {
     @GetMapping("/api/branches/board")
     public ApiResult<com.hourglass.dto.BranchBoard> board(@RequestParam(required = false) String workspace,
                                                           @RequestParam(required = false) String project,
+                                                          @RequestParam(required = false) String projects,
                                                           @RequestParam(required = false) String ownerUserId,
                                                           @RequestParam(required = false) String version,
                                                           @RequestParam(required = false) String repo,
@@ -57,6 +58,7 @@ public class BranchController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
         query.setProjectId(project);
+        query.setProjectIds(splitProjects(projects));
         query.setOwnerUserId(ownerUserId);
         query.setVersionId(version);
         query.setRepoId(repo);
@@ -73,6 +75,7 @@ public class BranchController {
     public ApiResult<com.hourglass.dto.BranchPage> page(@RequestParam(required = false) String workspace,
                                                         @RequestParam(required = false) String status,
                                                         @RequestParam(required = false) String project,
+                                                        @RequestParam(required = false) String projects,
                                                         @RequestParam(required = false) String ownerUserId,
                                                         @RequestParam(required = false) String version,
                                                         @RequestParam(required = false) String repo,
@@ -85,6 +88,7 @@ public class BranchController {
         com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
         query.setStatus(status);
         query.setProjectId(project);
+        query.setProjectIds(splitProjects(projects));
         query.setOwnerUserId(ownerUserId);
         query.setVersionId(version);
         query.setRepoId(repo);
@@ -116,10 +120,14 @@ public class BranchController {
     @GetMapping("/api/branches/versions")
     public ApiResult<List<com.hourglass.dto.BranchVersionTag>> versions(
             @RequestParam(required = false) String workspace,
-            @RequestParam(required = false) String project) {
+            @RequestParam(required = false) String project,
+            @RequestParam(required = false) String projects) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(branchService.versions(ws.getId(), userId, project));
+        com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
+        query.setProjectId(project);
+        query.setProjectIds(splitProjects(projects));
+        return ApiResult.ok(branchService.versions(ws.getId(), userId, query));
     }
 
     /** 待确认队列：按仓库分组，条数与「待确认」chips 同口径 */
@@ -127,6 +135,7 @@ public class BranchController {
     public ApiResult<List<com.hourglass.dto.BranchPendingGroup>> pending(
             @RequestParam(required = false) String workspace,
             @RequestParam(required = false) String project,
+            @RequestParam(required = false) String projects,
             @RequestParam(required = false) String repo,
             @RequestParam(required = false) String ownerUserId,
             @RequestParam(required = false) String version,
@@ -135,6 +144,7 @@ public class BranchController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         com.hourglass.dto.BranchQuery query = new com.hourglass.dto.BranchQuery();
         query.setProjectId(project);
+        query.setProjectIds(splitProjects(projects));
         query.setRepoId(repo);
         query.setOwnerUserId(ownerUserId);
         query.setVersionId(version);
@@ -228,12 +238,28 @@ public class BranchController {
 
     @DeleteMapping("/api/branches/{id}")
     public ApiResult<Void> delete(@PathVariable String id,
-                                  @RequestParam(required = false) String workspace) {
+                                  @RequestParam(required = false) String workspace,
+                                  @RequestParam(required = false, defaultValue = "false") boolean remote) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        /* 删除分支会清掉操作记录并解除任务关联：仅空间主可执行 */
-        workspaceService.requireOwner(userId, ws.getId());
-        branchService.delete(userId, ws.getId(), id);
+        /* 删除权限在服务层判定：分支负责人 / 空间主 / 平台管理员；remote=true 时同步删除 GitLab 远程分支 */
+        boolean platformAdmin = "admin".equals(CurrentUser.get().getRole());
+        branchService.delete(userId, ws.getId(), id, remote, platformAdmin);
         return ApiResult.ok(null);
+    }
+
+    /** projects=id1,id2：项目集范围一次请求，服务端按多项目过滤，避免前端逐项目合并导致重复与计数虚高 */
+    private static List<String> splitProjects(String projects) {
+        if (projects == null || projects.trim().isEmpty()) {
+            return null;
+        }
+        List<String> ids = new java.util.ArrayList<String>();
+        for (String part : projects.split(",")) {
+            String id = part.trim();
+            if (!id.isEmpty()) {
+                ids.add(id);
+            }
+        }
+        return ids.isEmpty() ? null : ids;
     }
 }

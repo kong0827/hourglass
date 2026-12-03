@@ -1069,7 +1069,9 @@ function renderReqList(){
         reqReleaseBadgeHTML(r) +
         (r.archivedAt ? '<span class="tag tag-ghost" title="已归档：默认视图隐藏">已归档</span>' : '') +
         (r.containerKind ? '<span class="tag tag-ghost" title="承接版本、发布与文档的公共容器">公共</span>' : '') +
-        (readOnly ? '<span class="tag tag-ghost" title="你对该项目只有查看权限">只读</span>' : '') +
+        (r.accessTier === "test"
+          ? '<span class="tag tag-ghost" title="你的项目权限为可测试档，不能编辑工作项">可测试</span>'
+          : readOnly ? '<span class="tag tag-ghost" title="你对该项目只有查看权限">只读</span>' : '') +
         '<span class="req-acts">' +
           (reorderEnabled() ? reqDragHTML(r.id) : "") +
           '<button class="icon-btn sm req-expand-btn' + (open ? " on" : "") + '" type="button" data-req-expand="' + esc(r.id) + '" aria-expanded="' + open + '" title="展开项目详情">' +
@@ -1081,10 +1083,10 @@ function renderReqList(){
         '<span>' + esc(range || "未排期") + '</span><span aria-hidden="true">·</span><span>负责人 ' + esc(owner || "—") + '</span>'
         + projectRepoMetaHTML(r, unitIdx) +
       '</div>' +
-      '<div class="pf-prog" role="img" aria-label="完成度 ' + pct + '%"><i style="width:' + pct + '%' + (barColor ? ";background:" + barColor : "") + '"></i></div>' +
+      '<div class="pf-prog" role="img" aria-label="平均进度 ' + pct + '%"><i style="width:' + pct + '%' + (barColor ? ";background:" + barColor : "") + '"></i></div>' +
       '<div class="pf-foot"><span>' + done + ' / ' + total + ' 工作项</span>' +
         (overdue ? '<span class="pf-pct over" title="该项目未完成工作项中已逾期 ' + overdue + ' 项">' + overdue + ' 项逾期</span>'
-          : '<span class="pf-pct">' + pct + '%</span>') + '</div>' +
+          : '<span class="pf-pct" title="项目全部工作项完成度的平均值，不是「已完成/总数」占比">' + pct + '%</span>') + '</div>' +
       (open ? '<div class="req-expand" data-req-expand-body="' + esc(r.id) + '">' +
         '<section class="req-expand-section pf-expand-summary">' +
           (r.description ? '<div class="req-desc">' + esc(r.description) + '</div>' : '') +

@@ -47,7 +47,7 @@ public final class AiDomains {
         Map<String, String> map = new LinkedHashMap<String, String>();
         put(map, DRAFT, "field.acceptance", "field.task_done", "field.form_draft",
                 "demand.intent", "task.intent", "doc.intent", "version.intent", "case.intent",
-                "version.desc", "case.steps", "describe.continue", "reqdoc.selection");
+                "version.desc", "case.steps", "describe.continue", "reqdoc.selection", "release.fix");
         put(map, COMPOSE, "demand.prd", "reqdoc.summary", "reqdoc.testcases", "reqdoc.split",
                 "reqdoc.selection_tasks", "demand.split", "reqdoc.toc", "reqdoc.compose",
                 "reqdoc.refresh", "release.summary", "report.weekly", "report.team_draft",

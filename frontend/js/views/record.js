@@ -12,6 +12,7 @@ import {
   releasePlanNoText, releaseNoText, taskVersionIds
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
+import { openReleaseFix } from "../core/release-ai-fix.js";
 
 var host = null, seq = 0;
 var ver = null, reqId = "", versionId = "";
@@ -23,7 +24,7 @@ var form = blankForm();
 function blankForm(){
   return {
     planId:"", environment:"production", result:"success", occurredAt:"", executorUserId:"",
-    artifactRef:"manual", artifactDigest:"", failureReason:"", deviationReason:"", relatedReleaseId:""
+    artifactRef:"", artifactDigest:"", failureReason:"", deviationReason:"", relatedReleaseId:""
   };
 }
 function pad(n){ return (n < 10 ? "0" : "") + n; }
@@ -80,6 +81,12 @@ function openPlanFix(){
   import("./release.js").then(function(m){
     m.openReleasePage({ id: versionId, reqId: reqId, planId: plan ? plan.id : "", tab: "plan" });
   }).catch(function(ex){ toast(ex && ex.message || "打不开发布计划", "bad"); });
+}
+/* 需要回滚 / 重部署 / 偏差说明或完整字段时转到发布工作台的「实际发布」步：同一份正式链路，不是第二套 */
+function openWorkbenchActual(){
+  import("./release.js").then(function(m){
+    m.openReleasePage({ id: versionId, reqId: reqId, tab: "actual" });
+  }).catch(function(ex){ toast(ex && ex.message || "打不开发布工作台", "bad"); });
 }
 function openVersionTab(tab){
   var h = "#/version?id=" + encodeURIComponent(versionId) + (reqId ? "&reqId=" + encodeURIComponent(reqId) : "") + "&tab=" + tab;
@@ -145,8 +152,8 @@ function priorProdEvent(){
     return r.result === "success" && r.environment === "production" && r.operation !== "rollback";
   })[0] || null;
 }
-/* 生产且非回滚时，制品必须与已有成功事件一致；回滚不受制品更换限制 */
-function artifactLocked(){
+/* 已有生产成功事件：制品默认带入，但不再锁定，更换制品只做异常提示 */
+function hasPriorProduction(){
   return form.environment === "production" && form.result !== "rollback" && !!priorProdEvent();
 }
 function relatedRecord(){
@@ -161,16 +168,18 @@ function adoptArtifact(ref){
 function requestTargets(){
   var plan = selectedPlan();
   if(plan && (plan.targetKeys || []).length) return plan.targetKeys.slice();
-  /* 后端要求被引用事件的目标覆盖本次目标；计划外再发一次时，目标沿用被引用的那次成功发布 */
-  var ref = form.result === "redeploy" ? relatedRecord() : null;
-  return ref && (ref.targetKeys || []).length ? ref.targetKeys.slice() : ["手动记录"];
+  /* 计划外：重部署 / 回滚沿用被引用事件的目标；普通部署可留空，交给后端记为未填目标 */
+  var ref = form.result === "redeploy" || form.result === "rollback" ? relatedRecord() : null;
+  return ref && (ref.targetKeys || []).length ? ref.targetKeys.slice() : [];
 }
 /* 同一计划、同一产物、同一目标的重复「部署」不是新事实，与后端 409 同口径先在页面上拦下；
    重部署本身就是「再发一次」，不受重复拦截 */
 function priorDuplicate(){
-  if(form.result === "redeploy" || !artifactLocked()) return null;
+  if(form.result === "redeploy" || !hasPriorProduction()) return null;
   var plan = selectedPlan(), p = priorProdEvent();
   if(!p || String(p.planId || "") !== (plan ? plan.id : "")) return null;
+  /* 制品不同就是新事实，与后端同口径：只拦同一制品、同一计划、同一目标的重复部署 */
+  if(String(form.artifactRef || "") !== String(p.artifactRef || "") || String(form.artifactDigest || "") !== String(p.artifactDigest || "")) return null;
   var prev = p.targetKeys || [], targets = requestTargets();
   if(prev.length !== targets.length || prev.some(function(k){ return targets.indexOf(k) === -1; })) return null;
   return p;
@@ -381,7 +390,7 @@ function priorHTML(){
   return iconText("info")
     + '<div class="record-prior-tx"><b>已有生产成功记录 ' + esc(no) + ' · 制品 ' + esc(p.artifactRef || "未记录") + '</b>'
     + '<span>' + esc(fmtReleaseTime(p.occurredAt).slice(5, 16) + sha)
-    + '。同一版本的产物不可更换：本次沿用该产物。要再发一次请在结果里选「重部署」并关联这条记录；换产物请新建后续版本。</span></div>'
+    + '。本次可沿用该产物，也可填写不同制品（属异常，会提示确认）；再发一次建议选「重部署」并关联这条记录，换制品建议新建后续版本。</span></div>'
     + '<button class="btn sm primary" type="button" data-rec-set-redeploy>按「重部署」记录本次发布</button>'
     + '<button class="btn sm" type="button" data-rec-newversion>新建后续版本</button>';
 }
@@ -394,7 +403,7 @@ function render(){
     + '<section class="panel record-card">'
     + '<div class="panel-head"><h3>记录发布</h3><span class="meta-right">' + esc(ver.name) + ' · ' + esc(releaseEnvironmentName(form.environment)) + '</span></div>'
     + lock
-    + '<div id="recPrior" class="record-prior"' + (artifactLocked() ? "" : " hidden") + '>' + priorHTML() + '</div>'
+    + '<div id="recPrior" class="record-prior"' + (hasPriorProduction() ? "" : " hidden") + '>' + priorHTML() + '</div>'
     + '<div id="recError" class="record-error"' + (errorMsg ? "" : " hidden") + ' role="alert">' + errorHTML() + '</div>'
     + '<div class="record-body">'
     /* ① 计划 */
@@ -414,9 +423,9 @@ function render(){
     + '<input type="datetime-local" data-rec-time value="' + esc(form.occurredAt) + '" aria-label="发布发生时间"></label>'
     + '<label class="record-fld"><span>执行人<i class="req">*</i></span>'
     + '<select data-rec-owner aria-label="实际执行人">' + ownerOptionsHTML() + '</select></label>'
-    + '<label class="record-fld"><span>制品 / SHA</span>'
-    + '<input type="text" data-rec-artifact value="' + esc(form.artifactRef) + '" placeholder="例：build-486 或 9f3e2c1；手动记录可填 manual" maxlength="500" aria-label="制品标识"'
-    + (artifactLocked() ? ' readonly aria-readonly="true" class="is-locked"' : "") + '></label>'
+    + '<label class="record-fld"><span>制品 / SHA <i class="opt">选填</i></span>'
+    + '<input type="text" data-rec-artifact value="' + esc(form.artifactRef) + '" placeholder="例：build-486；没有制品信息可留空" maxlength="500" aria-label="制品标识"'
+    + '></label>'
     + '</div>'
     + '<label class="record-fld" id="recFailWrap"' + (form.result === "failed" ? "" : " hidden") + '><span>失败原因<i class="req">*</i></span>'
     + '<textarea rows="2" data-rec-failure placeholder="例：数据库迁移脚本超时">' + esc(form.failureReason) + '</textarea></label>'
@@ -438,6 +447,7 @@ function render(){
     + '</section>'
     + '<aside class="record-side">'
     + '<section class="panel"><div class="panel-head"><h3>填写说明</h3></div><div class="record-help">'
+    + '<p class="record-help-role">这里是<b>快速登记</b>：只登记一次结果。需要回滚 / 重部署 / 偏差说明或完整字段？请用<button class="link-btn" type="button" data-rec-workbench>发布工作台</button>。</p>'
     + '<p>· 记录的是<b>已经发生的事</b>，不是计划；填之前确认发布动作已执行。</p>'
     + '<p>· 同一制品再发一次记为「重部署」，不新增已发布工作项。</p>'
     + '<p>· 发布成功 ≠ 工作项自动完成，完成状态仍由负责人流转。</p>'
@@ -498,20 +508,16 @@ function paintResult(){
   }
   paintArtifact();
 }
-/* 制品锁定随「环境 / 结果」变化：生产非回滚沿用已成功事件的制品并置灰，其它环境恢复可编辑 */
+/* 制品：回滚沿用被引用事件；首次加载已有成功记录时带入上次制品，允许改写 */
 function paintArtifact(){
   var input = host.querySelector("[data-rec-artifact]");
   if(input){
-    if(artifactLocked()) adoptArtifact(priorProdEvent());
-    else if(form.result === "rollback") adoptArtifact(relatedRecord());
+    if(form.result === "rollback") adoptArtifact(relatedRecord());
     if(input.value !== form.artifactRef) input.value = form.artifactRef;
-    input.readOnly = artifactLocked();
-    input.setAttribute("aria-readonly", input.readOnly ? "true" : "false");
-    input.classList.toggle("is-locked", input.readOnly);
   }
   var box = host.querySelector("#recPrior");
   if(box){
-    box.hidden = !artifactLocked();
+    box.hidden = !hasPriorProduction();
     box.innerHTML = box.hidden ? "" : priorHTML();
   }
 }
@@ -564,11 +570,6 @@ function explainError(msg, ex){
     if(/关联事件/.test(msg)) return {
     title:"回滚 / 重部署与被引用事件对不上", detail:msg,
     hint:"环境、制品、SHA256 与发布目标都要能对上被引用的成功事件；换一条同链路的成功记录再保存，制品与计划外目标会自动沿用。", acts:[]
-  };
-  if(/不可更换|产物/.test(msg)) return {
-    title:"同一版本的产物不可更换", detail:msg,
-    hint:"该版本已有生产成功记录，之后只能沿用同一制品（含 SHA256）。再发一次选「重部署」；换制品请新建后续版本。",
-    acts:["redeploy","newversion"]
   };
   if(/必须关联成功事件/.test(msg)) return {
     title:"重部署 / 回滚要选一条成功记录", detail:msg,
@@ -636,11 +637,14 @@ function actBtn(act){
 function errorHTML(){
   if(!errorMsg) return "";
   var info = errorInfo || { title:"没保存成功", detail:errorMsg, hint:"", acts:[] };
+  var acts = (info.acts || []).map(actBtn).filter(Boolean);
+  if(canPublish()){
+    acts.push('<button class="btn sm soft" type="button" data-rec-ai-fix title="按报错与候选清单给出可确认的字段修正；只改本页表单，不自动保存">让 AI 修正</button>');
+  }
   return '<div class="record-error-h">' + iconText("alert") + '<b>' + esc(info.title) + '</b></div>'
     + '<p class="record-error-d">' + esc(info.detail || errorMsg) + '</p>'
     + (info.hint ? '<p class="record-error-hint">' + esc(info.hint) + '</p>' : "")
-    + (info.acts && info.acts.length ? '<div class="record-error-acts">'
-      + info.acts.map(actBtn).filter(Boolean).join("") + '</div>' : "");
+    + (acts.length ? '<div class="record-error-acts">' + acts.join("") + '</div>' : "");
 }
 function showError(msg, focusSel, ex){
   readInputs();
@@ -658,6 +662,64 @@ function showError(msg, focusSel, ex){
   if(!el) return;
   if(el.matches("input,select,textarea")) el.classList.add("is-error");
   try{ el.focus({ preventScroll:true }); }catch(e2){ /* noop */ }
+}
+/* 报错时让 AI 按候选清单给字段修正：只回填本页 form，保存仍由用户点 */
+function aiErrorText(){
+  var parts = [];
+  if(errorInfo && errorInfo.title) parts.push("现象：" + errorInfo.title);
+  if(errorMsg) parts.push("原始报错：" + errorMsg);
+  if(errorInfo && errorInfo.hint) parts.push("页面建议：" + errorInfo.hint);
+  return parts.join("\n").slice(0, 1000);
+}
+function openFix(){
+  readInputs();
+  openReleaseFix({
+    mode: "record",
+    projectId: reqId,
+    versionName: ver ? ver.name : "",
+    error: aiErrorText(),
+    draft: {
+      planId: form.planId,
+      environment: form.environment,
+      result: form.result,
+      relatedReleaseId: form.relatedReleaseId,
+      artifactRef: form.artifactRef
+    },
+    plans: plans.map(function(p){
+      return {
+        id: p.id, name: planDisplayName(p),
+        environment: p.environment || "production", coverage: p.coverage || "full",
+        status: p.status || "draft", plannedAt: p.plannedAt || "",
+        targetKeys: (p.targetKeys || []).join("\n")
+      };
+    }),
+    events: records.map(function(r){
+      return {
+        id: r.id, label: releaseNoText(r.releaseNo) || ("#" + r.id),
+        result: r.result || "", environment: r.environment || "",
+        operation: r.operation || "", artifactRef: r.artifactRef || "",
+        artifactDigest: r.artifactDigest || "", occurredAt: r.occurredAt || "",
+        targetKeys: (r.targetKeys || []).join("\n")
+      };
+    }),
+    members: members.map(function(m){ return { id: m.id, name: m.name }; }),
+    onApply: applyAiFixes
+  });
+}
+function applyAiFixes(changes){
+  var allowed = ["planId", "environment", "result", "relatedReleaseId", "artifactRef"], n = 0;
+  readInputs();
+  changes.forEach(function(ch){
+    if(!ch || allowed.indexOf(ch.field) === -1) return;
+    form[ch.field] = ch.to || "";
+    n++;
+  });
+  if(form.result !== "failed") form.failureReason = "";
+  if(form.result === "rollback" || form.result === "redeploy") syncRelated(false);
+  else form.relatedReleaseId = "";
+  errorMsg = ""; errorInfo = null;
+  render();
+  toast("已写入 AI 建议的 " + n + " 项，请核对后再保存", "fs");
 }
 function wire(){
   host.querySelector("[data-rec-plan]").addEventListener("change", function(e){
@@ -701,6 +763,7 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-rec-plan-ready]")){ openPlanFix(); return; }
+    if(e.target.closest("[data-rec-workbench]")){ openWorkbenchActual(); return; }
     if(e.target.closest("[data-rec-scope]")){ openVersionTab("scope"); return; }
     if(e.target.closest("[data-rec-records]")){ openVersionTab("releases"); return; }
     if(e.target.closest("[data-rec-retry-save]")){ save(); return; }
@@ -714,6 +777,7 @@ function wire(){
       return;
     }
     if(e.target.closest("[data-rec-retry]")){ load(parseRoute() || {}); return; }
+    if(e.target.closest("[data-rec-ai-fix]")){ openFix(); return; }
     if(e.target.closest("[data-rec-save]")){ save(); return; }
   });
   host.addEventListener("input", function(e){
@@ -740,7 +804,6 @@ function validate(){
   if(isNaN(at.getTime())) return { msg:"发布时间格式不正确", sel:"[data-rec-time]" };
   if(at.getTime() > Date.now() + 60000) return { msg:"发布时间不能晚于当前时间；记录的是已经发生的事", sel:"[data-rec-time]" };
   if(!form.executorUserId) return { msg:"请选择实际执行人", sel:"[data-rec-owner]" };
-  if(!form.artifactRef.trim()) return { msg:"请填写制品标识；手动记录可填 manual", sel:"[data-rec-artifact]" };
   if(!actualIds().length) return { msg:"该版本还没有可登记的工作项，先在工作项页补齐再记录发布", sel:"" };
   if(form.result === "failed" && !form.failureReason.trim()) return { msg:"记录失败必须填写失败原因", sel:"[data-rec-failure]" };
   if(form.result === "rollback"){
@@ -771,7 +834,7 @@ function releaseBody(){
     environment: form.environment,
     targetKeys: requestTargets(),
     coverage: (plan && plan.coverage) || "unknown",
-    artifactRef: form.artifactRef.trim(),
+    artifactRef: form.artifactRef.trim() || null,
     artifactDigest: form.artifactDigest || null,
     operation: form.result === "rollback" ? "rollback" : form.result === "redeploy" ? "redeploy" : "deploy",
     relatedReleaseId: form.result === "rollback" || form.result === "redeploy" ? form.relatedReleaseId : null,

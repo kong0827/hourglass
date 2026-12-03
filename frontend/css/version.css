@@ -366,6 +366,13 @@ body[data-view="version"] #pageHead{display:none;}
 .vd-tbl-wrap::-webkit-scrollbar{height:8px;}
 .vd-tbl-wrap::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-pill);}
 .vd-tbl-wrap::-webkit-scrollbar-thumb:hover{background:var(--text-3);}
+/* 列多的表在窄容器里需要左右滑动：冻结首列（名称），滚动时仍能对上行 */
+.vd-tbl-wrap .phase-tbl thead th:first-child,
+.vd-tbl-wrap .phase-tbl tbody td:first-child{
+  position:sticky;left:0;z-index:2;background:var(--surface);
+}
+.vd-tbl-wrap .phase-tbl thead th:first-child{background:var(--tbl-head);z-index:3;}
+.vd-tbl-wrap .phase-tbl tbody tr:hover td:first-child{background:var(--surface-hover);}
 .vd-tbl-wrap tbody tr[data-open-task],
 .vd-tbl-wrap tbody tr[data-vd-demand],
 .vd-tbl-wrap tbody tr[data-vd-milestone],
@@ -501,6 +508,8 @@ body[data-view="record"] #pageHead{display:none;}
 .record-help{padding:10px 14px 12px;font-size:11.5px;color:var(--text-3);line-height:1.85;}
 .record-help p{margin:0;}
 .record-help b{color:var(--text);font-weight:600;}
+.record-help .record-help-role{color:var(--text-2);margin-bottom:4px;}
+.record-help .record-help-role .link-btn{font-size:11.5px;padding:0 2px;}
 .record-affects{padding:9px 14px 12px;display:flex;flex-direction:column;gap:7px;}
 .record-affect{display:flex;flex-direction:column;gap:1px;font-size:12px;line-height:1.5;}
 .record-affect span{font-size:10.5px;color:var(--text-3);}
@@ -729,6 +738,35 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-info>div{display:flex;gap:10px;font-size:12.5px;}
 .vd-info dt{flex:0 0 auto;width:64px;color:var(--text-3);}
 .vd-info dd{margin:0;color:var(--text);min-width:0;}
+/* 参与成员：头像叠放 + 人数 + 名单入口 */
+.vd-info-members>dd{flex:1 1 auto;}
+.vd-member-entry{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;}
+.vd-member-entry>b{font-weight:600;font-size:12.5px;}
+.vd-avatar-stack{display:inline-flex;align-items:center;}
+.vd-avatar-stack .avatar{width:24px;height:24px;font-size:10.5px;border:2px solid var(--surface);margin-left:-6px;}
+.vd-avatar-stack .avatar:first-child{margin-left:0;}
+.vd-avatar-more{display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:24px;margin-left:-6px;
+  padding:0 5px;border-radius:999px;border:2px solid var(--surface);background:var(--surface-sunken);
+  color:var(--text-3);font-size:10.5px;font-weight:600;}
+.vd-member-fail{color:var(--text-3);}
+
+/* 相关人员名单抽屉 */
+.modal-layer.side .sheet.vd-member-sheet{width:min(520px,100vw);}
+.vd-member-sheet .sheet-body{display:flex;flex-direction:column;gap:16px;}
+.vd-member-sec{display:flex;flex-direction:column;gap:8px;}
+.vd-member-sec-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+.vd-member-sec-h h4{margin:0;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:620;color:var(--text);}
+.vd-member-hint{font-size:11.5px;color:var(--text-3);line-height:1.5;}
+.vd-member-list{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;}
+.vd-member-row{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--surface);border-bottom:1px solid var(--border);}
+.vd-member-row:last-child{border-bottom:0;}
+.vd-member-row .avatar{flex:0 0 auto;width:26px;height:26px;font-size:11px;}
+.vd-member-tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.vd-member-tx b{font-size:12.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.vd-member-tx i{font-style:normal;font-size:11.5px;color:var(--text-3);}
+.vd-member-empty{margin:0;padding:12px;border:1px dashed var(--border);border-radius:var(--r-sm);
+  font-size:12px;color:var(--text-3);line-height:1.6;background:var(--surface);}
+.vd-pick-row[hidden]{display:none;}
 .vd-start-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:0 16px 16px;}
 .vd-start-step{display:flex;flex-direction:column;align-items:flex-start;gap:10px;
   padding:16px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);}

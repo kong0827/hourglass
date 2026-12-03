@@ -199,8 +199,11 @@ public class RequirementService {
             p.setFirstReleasedAt(r.getFirstReleasedAt());
             p.setCreatedAt(r.getCreatedAt());
             p.setUpdatedAt(r.getUpdatedAt());
-            /* 未配置按默认参与；显式档位按「编辑工作项」能力判定，可测试勾选后同样可写 */
+            /* 未配置按默认参与；显式档位按「编辑工作项」能力判定，可测试勾选后同样可写。
+               accessTier 保留原始档位，供前端把「可测试」与其写权限区分展示。 */
             String access = grants.get(r.getId());
+            p.setAccessTier(globalRead ? ProjectAccessService.ACCESS_READ
+                    : (access == null ? ProjectAccessService.ACCESS_WRITE : access));
             p.setAccess(!globalRead && (access == null || projectAccess.writableTier(workspaceId, access))
                     ? "write" : "read");
 
@@ -596,6 +599,11 @@ public class RequirementService {
         List<com.hourglass.entity.DevBranch> affected = new ArrayList<com.hourglass.entity.DevBranch>();
         for (com.hourglass.entity.DevBranch b : namespace) {
             if (reqId.equals(b.getReqId())) {
+                /* 共享仓库仍被其他项目使用：主项目改挂后分支保留，不能转成空间级墓碑 */
+                if (b.getRepoId() != null && repoMapper != null
+                        && repoMapper.countProjectLinks(b.getRepoId()) > 1) {
+                    continue;
+                }
                 affected.add(b);
             } else {
                 taken.add(b.getName());
@@ -629,12 +637,23 @@ public class RequirementService {
             return;
         }
         List<com.hourglass.entity.ProjectRepo> repos = repoMapper.selectByReq(workspaceId, reqId);
-        if (branchAliasMapper != null) {
-            for (com.hourglass.entity.ProjectRepo repo : repos) {
-                branchAliasMapper.deleteByRepo(workspaceId, repo.getId());
+        for (com.hourglass.entity.ProjectRepo repo : repos) {
+            repoMapper.deleteProjectLink(workspaceId, repo.getId(), reqId);
+            List<String> remaining = repoMapper.selectProjectIds(repo.getId());
+            if (remaining.isEmpty()) {
+                if (branchAliasMapper != null) {
+                    branchAliasMapper.deleteByRepo(workspaceId, repo.getId());
+                }
+                repoMapper.deleteById(workspaceId, repo.getId());
+                continue;
+            }
+            if (reqId.equals(repo.getReqId())) {
+                /* 主项目被删：交给剩余关联项目里最早的一个，分支归属同步改挂 */
+                String next = remaining.get(0);
+                repoMapper.updateReqId(workspaceId, repo.getId(), next);
+                branchMapper.updateReqIdByRepo(workspaceId, repo.getId(), next);
             }
         }
-        repoMapper.deleteByReq(workspaceId, reqId);
     }
 
     private static String uniqueBranchName(String name, String suffix, java.util.Set<String> taken) {

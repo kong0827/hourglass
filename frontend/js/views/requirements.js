@@ -70,6 +70,8 @@ var mdMode = "split";
 var mdLibPromise = null;
 var mdRenderTimer = null;
 var mdPreviewSeq = 0;
+/* 进入分屏时让预览先对齐到源码当前滚动位置（只生效一次） */
+var mdAlignPreviewToEditor = false;
 /* 阅读页按「文档 + 版本」缓存已清洗/装饰的正文片段，返回时只克隆，不再重复解析 */
 var reqDocRenderCache = [];
 var REQ_DOC_RENDER_CACHE_MAX = 4;
@@ -7761,6 +7763,18 @@ function rebuildMarkdownEditToc(src){
   tocItems = items;
   renderToc();
 }
+/* 滚动比例：重渲染会清空预览的滚动位置，用它按新高度换算还原 */
+function mdScrollRatio(el){
+  if(!el) return 0;
+  var max = el.scrollHeight - el.clientHeight;
+  return max > 0 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0;
+}
+function applyMdPreviewScroll(ratio){
+  var box = $("reqDocMdPreview");
+  if(!box || mdMode === "edit" || !ratio) return;
+  var max = box.scrollHeight - box.clientHeight;
+  if(max > 0) box.scrollTop = ratio * max;
+}
 function renderMarkdownPreview(){
   var box = $("reqDocMdPreview");
   /* 只要编辑页打开就要渲染：isReqDocEditing 只代表有未保存修改，首屏打开时正文也得先画出来 */
@@ -7775,6 +7789,10 @@ function renderMarkdownPreview(){
       rebuildMarkdownEditToc(src);
       return;
     }
+    /* 切到分屏时预览可能是旧的：跟随源码当前位置；其余重渲染保持预览原有位置，别跳回顶部 */
+    var keepRatio = mdScrollRatio(box);
+    if(mdAlignPreviewToEditor) keepRatio = mdScrollRatio(canvas);
+    mdAlignPreviewToEditor = false;
     /* 预览是本地渲染，仍走 DOMPurify：文档内容可能来自导入文件 */
     var html = "";
     try{ html = window.marked.parse(src, { gfm: true, breaks: false }); }catch(e){ html = ""; }
@@ -7786,6 +7804,7 @@ function renderMarkdownPreview(){
     }
     decorateCodeBlocks(box);
     rebuildToc();
+    applyMdPreviewScroll(keepRatio);
   }).catch(function(ex){
     if(seq !== mdPreviewSeq || !isReqDocEditorOpen()) return;
     box.innerHTML = '<div class="rt-empty">' + esc(ex.message || "Markdown 预览加载失败") + '</div>';
@@ -7802,8 +7821,41 @@ function scheduleMdPreview(){
   if(!isReqDocEditorOpen()) return;
   mdRenderTimer = setTimeout(function(){ mdRenderTimer = null; renderMarkdownPreview(); }, 300);
 }
+/* 分屏滚动联动：源码与预览按滚动比例互相跟随；程序触发的一侧短暂忽略，避免来回抖动 */
+var MD_SCROLL_SYNC_GUARD_MS = 80;
+function bindMdScrollSync(){
+  var ta = $("reqDocMdCanvas"), pv = $("reqDocMdPreview");
+  if(!ta || !pv) return;
+  var guardTa = 0, guardPv = 0;
+  var panesJoined = function(){
+    if(mdMode !== "split") return false;
+    var a = ta.getBoundingClientRect(), b = pv.getBoundingClientRect();
+    /* 窄屏下两栏改为上下堆叠，各自独立滚动，不联动 */
+    return b.left >= a.right - 8 && b.bottom > a.top + 4;
+  };
+  var follow = function(src, dst){
+    if(!panesJoined()) return;
+    var max = dst.scrollHeight - dst.clientHeight;
+    if(max <= 0) return;
+    var ratio = mdScrollRatio(src);
+    if(dst === pv) guardPv = Date.now() + MD_SCROLL_SYNC_GUARD_MS;
+    else guardTa = Date.now() + MD_SCROLL_SYNC_GUARD_MS;
+    dst.scrollTop = ratio * max;
+  };
+  ta.addEventListener("scroll", function(){
+    if(Date.now() < guardTa) return;
+    follow(ta, pv);
+  }, { passive: true });
+  pv.addEventListener("scroll", function(){
+    refreshTocActive();
+    if(Date.now() < guardPv) return;
+    follow(pv, ta);
+  }, { passive: true });
+}
 function setMdMode(mode, skipRender){
+  var prevMode = mdMode;
   mdMode = mode === "edit" || mode === "preview" ? mode : "split";
+  if(mdMode === "split" && prevMode !== "split") mdAlignPreviewToEditor = true;
   var split = $("reqDocMdSplit");
   if(split){
     split.classList.remove("md-edit", "md-split", "md-preview");
@@ -11514,9 +11566,7 @@ function populateReqDocSelect(keep){
       });
     }
   })();
-  if($("reqDocMdPreview")){
-    $("reqDocMdPreview").addEventListener("scroll", function(){ refreshTocActive(); }, { passive: true });
-  }
+  bindMdScrollSync();
   if($("reqDocAddTask")) $("reqDocAddTask").addEventListener("click", createReqDocTask);
   if($("reqDocTaskList")) $("reqDocTaskList").addEventListener("click", function(e){
     var task = e.target.closest("[data-reqdoc-task]");

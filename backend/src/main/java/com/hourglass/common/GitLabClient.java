@@ -50,6 +50,10 @@ public class GitLabClient {
         public String sha;
         public LocalDateTime committedAt;
         public String author;
+        /** GitLab 仓库默认分支：不允许从这里删除 */
+        public Boolean defaultBranch;
+        /** 受保护分支：删除前需先在 GitLab 解除保护 */
+        public Boolean protectedBranch;
     }
 
     public static class MergedMr {
@@ -69,6 +73,8 @@ public class GitLabClient {
             }
             RemoteBranch b = new RemoteBranch();
             b.name = dto.name;
+            b.defaultBranch = dto.isDefault;
+            b.protectedBranch = dto.isProtected;
             if (dto.commit != null) {
                 b.sha = dto.commit.id;
                 b.committedAt = parseTime(dto.commit.committedDate);
@@ -98,12 +104,93 @@ public class GitLabClient {
         return out;
     }
 
-    private <T> List<T> getAll(String repoUrl, String projectRef, String token, String path,
-                               ParameterizedTypeReference<List<T>> type) {
+    /** 单个远程分支事实；不存在返回 null（删除前预检默认分支/保护分支用） */
+    public RemoteBranch getBranch(String repoUrl, String projectRef, String token, String branchName) {
+        ensureReachable(repoUrl);
+        String uri = trimSlash(repoUrl) + "/api/v4/projects/" + encode(projectRef)
+                + "/repository/branches/" + encode(branchName);
+        long startedAt = System.currentTimeMillis();
+        try {
+            ResponseEntity<BranchDto> resp = templates.git().exchange(URI.create(uri), HttpMethod.GET,
+                    new HttpEntity<Void>(headers(token)), BranchDto.class);
+            BranchDto dto = resp.getBody();
+            if (dto == null) {
+                return null;
+            }
+            RemoteBranch b = new RemoteBranch();
+            b.name = dto.name;
+            b.defaultBranch = dto.isDefault;
+            b.protectedBranch = dto.isProtected;
+            if (dto.commit != null) {
+                b.sha = dto.commit.id;
+                b.committedAt = parseTime(dto.commit.committedDate);
+                b.author = dto.commit.authorName;
+            }
+            return b;
+        } catch (RestClientResponseException ex) {
+            if (ex.getRawStatusCode() == 404) {
+                return null;
+            }
+            log.warn("GitLab 查询分支失败：project={} status={} 耗时={}ms",
+                    projectRef, ex.getRawStatusCode(), System.currentTimeMillis() - startedAt);
+            throw AppException.badRequest(gitErrorMessage(ex.getRawStatusCode(), ex.getStatusText()));
+        } catch (Exception ex) {
+            log.warn("GitLab 查询分支异常：project={} 耗时={}ms - {}",
+                    projectRef, System.currentTimeMillis() - startedAt, safeMessage(ex));
+            throw AppException.badRequest("无法访问 GitLab：" + safeMessage(ex));
+        }
+    }
+
+    /** 删除远程分支：404 视为已不存在（幂等重试安全）；默认/保护分支需调用方先预检 */
+    public void deleteBranch(String repoUrl, String projectRef, String token, String branchName) {
+        ensureReachable(repoUrl);
+        String uri = trimSlash(repoUrl) + "/api/v4/projects/" + encode(projectRef)
+                + "/repository/branches/" + encode(branchName);
+        long startedAt = System.currentTimeMillis();
+        try {
+            templates.git().exchange(URI.create(uri), HttpMethod.DELETE,
+                    new HttpEntity<Void>(headers(token)), Void.class);
+        } catch (RestClientResponseException ex) {
+            int status = ex.getRawStatusCode();
+            if (status == 404) {
+                log.info("GitLab 远程分支已不存在，按删除成功处理：project={} branch={}", projectRef, branchName);
+                return;
+            }
+            log.warn("GitLab 删除分支失败：project={} branch={} status={} 耗时={}ms",
+                    projectRef, branchName, status, System.currentTimeMillis() - startedAt);
+            throw AppException.badRequest(deleteErrorMessage(status, ex.getStatusText()));
+        } catch (Exception ex) {
+            log.warn("GitLab 删除分支异常：project={} branch={} 耗时={}ms - {}",
+                    projectRef, branchName, System.currentTimeMillis() - startedAt, safeMessage(ex));
+            throw AppException.badRequest("无法访问 GitLab：" + safeMessage(ex));
+        }
+        log.info("GitLab 删除远程分支成功：project={} branch={} 耗时={}ms",
+                projectRef, branchName, System.currentTimeMillis() - startedAt);
+    }
+
+    private void ensureReachable(String repoUrl) {
         String err = Webhooks.check(repoUrl, allowPrivate);
         if (err != null) {
             throw AppException.badRequest(err + "（自建内网 GitLab 需开启 app.git.allow-private）");
         }
+    }
+
+    private static String deleteErrorMessage(int status, String statusText) {
+        if (status == 401 || status == 403) {
+            return "GitLab 鉴权失败或令牌没有删除分支权限（需要 api 权限，只读令牌无法删除）";
+        }
+        if (status == 400 || status == 405 || status == 422) {
+            return "GitLab 拒绝删除该分支（多为默认分支或受保护分支，请先在 GitLab 解除保护/更换默认分支）";
+        }
+        if (status == 429) {
+            return "GitLab 请求过于频繁，请稍后重试";
+        }
+        return "GitLab 返回 " + status + (statusText == null || statusText.isEmpty() ? "" : " " + statusText);
+    }
+
+    private <T> List<T> getAll(String repoUrl, String projectRef, String token, String path,
+                               ParameterizedTypeReference<List<T>> type) {
+        ensureReachable(repoUrl);
         String base = trimSlash(repoUrl) + "/api/v4/projects/" + encode(projectRef);
         List<T> all = new ArrayList<T>();
         long startedAt = System.currentTimeMillis();
@@ -205,6 +292,10 @@ public class GitLabClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class BranchDto {
         public String name;
+        @com.fasterxml.jackson.annotation.JsonProperty("default")
+        public Boolean isDefault;
+        @com.fasterxml.jackson.annotation.JsonProperty("protected")
+        public Boolean isProtected;
         public CommitDto commit;
     }
 

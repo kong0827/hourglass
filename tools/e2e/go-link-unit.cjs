@@ -92,6 +92,11 @@ function makeHarness(opts) {
   return { context, opened, notices, landed, loc };
 }
 
+/* 通知条目的深链属性：评论类通知与任务评论共用 task_comment 类型，只能按 refTaskId 有无区分 */
+function itemHTML(context, n) {
+  return context.noticeItemHTML({ lead: n, items: [n] });
+}
+
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 (async function run() {
@@ -131,7 +136,41 @@ const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve()
     assert.equal(h.opened.length, 0);
   }
 
-  console.log("OK：邮件深链单测通过（测试计划解包 / 失效回退 / 跨空间无权限）");
+  // 4) 需求评论通知：type=task_comment 但没有 refTaskId，必须挂 demand 深链，点击后进需求详情
+  {
+    const h = makeHarness({});
+    const n = {
+      id: 1, type: "task_comment", refTaskId: null, refKind: "demand", refId: "DMD1",
+      workspaceId: "W1", title: "需求「登录改造」有新评论", body: "张三：补充一下",
+      readAt: "2026-12-03 10:00:00", createdAt: "2026-12-03 10:00:00"
+    };
+    const html = itemHTML(h.context, n);
+    assert.ok(html.indexOf('data-apn-kind="demand"') >= 0, "需求评论通知应带 demand 深链");
+    assert.ok(html.indexOf('data-apn-ref="DMD1"') >= 0, "需求评论通知应带需求 ID");
+    assert.ok(html.indexOf("data-apn-task=") < 0, "需求评论通知不应误挂任务深链");
+
+    h.context.notifyState.items = [n];
+    h.context.openFromNotification({ apn: "1", apnIds: "1", apnKind: "demand", apnRef: "DMD1", apnWs: "W1" });
+    await flush();
+    assert.deepEqual(h.landed, ["demands"], "点击需求评论通知应进入需求池视图");
+    assert.deepEqual(h.opened, [{ kind: "demand", id: "DMD1" }], "应打开对应需求详情");
+    assert.equal(h.notices.length, 0, "正常跳转不应有告警");
+  }
+
+  // 5) 任务评论通知仍是任务深链，不能改走 refKind 分支
+  {
+    const h = makeHarness({});
+    const n = {
+      id: 2, type: "task_comment", refTaskId: "T1", refKind: null, refId: null,
+      workspaceId: "W1", title: "「修复登录」有新评论", body: "李四：收到",
+      readAt: "2026-12-03 10:00:00", createdAt: "2026-12-03 10:00:00"
+    };
+    const html = itemHTML(h.context, n);
+    assert.ok(html.indexOf('data-apn-task="T1"') >= 0, "任务评论应保留任务深链");
+    assert.ok(html.indexOf("data-apn-kind=") < 0, "任务评论不应带对象类型深链");
+  }
+
+  console.log("OK：邮件深链单测通过（测试计划解包 / 失效回退 / 跨空间无权限 / 评论通知深链）");
 })().catch((e) => {
   console.error("FAIL: " + (e && e.stack ? e.stack : e));
   process.exit(1);
