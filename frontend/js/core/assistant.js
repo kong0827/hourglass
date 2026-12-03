@@ -407,6 +407,7 @@ function buildDom(){
         '<div class="ai-head-title">AI 助手</div>' +
         '<div class="ai-head-sub" id="aiHeadSub">正在读取当前空间…</div>' +
       '</div>' +
+      '<button class="ai-what-btn" type="button" data-ai-tour-open title="AI 能做什么">AI 能做什么</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-history aria-label="历史会话" title="历史会话">' + icon("clock", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-reset aria-label="新对话" title="新对话">' + icon("plus", 16) + '</button>' +
       '<button class="ai-icon-btn" type="button" data-ai-close aria-label="关闭助手">' + icon("close", 16) + '</button>' +
@@ -4506,4 +4507,7 @@ function openAssistantWith(prefill){
   }, 60);
 }
 
-export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith };
+/* 供 AI 引导等外部模块收起面板：面板已收起时是空操作 */
+function closeAssistant(){ closePanel(); }
+
+export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant };

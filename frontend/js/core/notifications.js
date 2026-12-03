@@ -37,7 +37,10 @@ var NOTIFY_ICON = {
   member_removed: "users",
   manager_nudge: "alert",
   weekly_report: "calendar",
-  version_report: "stats"
+  version_report: "stats",
+  milestone_confirm: "calendar",
+  milestone_due: "clock",
+  milestone_overdue: "alert"
 };
 /* 只有任务类通知的 refTaskId 才是任务 ID；需求/文档/分支等走 refKind + refId */
 var TASK_REF_TYPES = {
@@ -202,6 +205,7 @@ var MSG_TYPE_META = [
   { key:"demand", label:"需求", types:["demand_status","demand_watch"] },
   { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission","case_review"] },
   { key:"report", label:"报告", types:["weekly_report","version_report"] },
+  { key:"milestone", label:"里程碑", types:["milestone_confirm","milestone_due","milestone_overdue"] },
   { key:"comment", label:"评论", types:["task_comment","task_mention"] },
   { key:"member", label:"成员与角色", types:["project_access","member_role","member_removed"] }
 ];
@@ -626,6 +630,7 @@ var NOTIFY_CHAR = {
   release_prep:"备", release_watch:"关",
   weekly_report:"报", version_report:"报",
   version_test_submission:"测",
+  milestone_confirm:"碑", milestone_due:"碑", milestone_overdue:"期",
   case_review:"评",
   project_access:"权", member_role:"人", member_removed:"人"
 };
@@ -662,8 +667,9 @@ function noticeItemHTML(g){
     '<button class="apn-hit" type="button"' +
     ' data-apn="' + esc(x.id) + '" data-apn-ids="' + esc(ids) + '"' +
     (isTaskRef(x.type) && x.refTaskId ? ' data-apn-task="' + esc(x.refTaskId) + '"' : "") +
-    /* 「已被移出空间」不带深链：历史数据里的 workspace 链接指向已无权进入的空间 */
-    (!isTaskRef(x.type) && x.type !== "member_removed" && x.refKind && x.refId
+    /* 评论类通知（需求/文档/用例评论）沿用 task_comment 类型但没有 refTaskId，靠 refKind/refId 定位：
+       不能按类型一刀切排除，否则点击后没有跳转目标。 */
+    (!x.refTaskId && x.type !== "member_removed" && x.refKind && x.refId
       ? ' data-apn-kind="' + esc(x.refKind) + '" data-apn-ref="' + esc(x.refId) + '"' : "") +
     (x.workspaceId ? ' data-apn-ws="' + esc(x.workspaceId) + '"' : "") +
     ' title="' + esc(x.title) + '">' +
@@ -959,6 +965,16 @@ function routeNotificationLink(kind, refId, type){
     go("project");
     return true;
   }
+  if(kind === "milestone"){
+    /* 通知只带里程碑 ID：先读详情换出所属项目，再落到项目驾驶舱打开详情弹层 */
+    API.get("/api/milestones/" + encodeURIComponent(refId)).then(function(ms){
+      if(stale()) return;
+      if(!ms || !ms.reqId){ toast("里程碑缺少所属项目，无法定位", "warn"); return; }
+      rt.managerProjectId = ms.reqId;
+      return go("project", function(m){ if(m.openMilestoneById) m.openMilestoneById(refId, ms); });
+    }).catch(function(ex){ toast(ex.message || "无法打开里程碑，请稍后重试", "warn"); });
+    return true;
+  }
   if(kind === "workspace"){ go("settings"); return true; }
   if(kind === "governance"){ go("settings", function(m){ m.setSettingsTab("governance"); }); return true; }
   if(kind === "member"){ go("settings", function(m){ m.setSettingsTab("members"); }); return true; }
@@ -979,7 +995,7 @@ function handleGoLink(){
   var wsId = params ? params.get("ws") || "" : "";
   var type = params ? params.get("type") || "" : "";
   var known = ["task", "demand", "doc", "branch", "case", "test_plan", "version",
-    "version_report", "version_test_submission", "release_plan", "project", "workspace", "member", "mywork"];
+    "version_report", "version_test_submission", "release_plan", "project", "milestone", "workspace", "member", "mywork"];
   function fallback(message){
     if(seq !== goLinkSeq) return Promise.resolve(false);
     if(message) toast(message, "warn");

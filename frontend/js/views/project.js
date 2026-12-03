@@ -688,7 +688,9 @@ function milestoneRowHTML(m){
     + '<td class="num">' + esc(fmtDate(m.targetDate)) + '</td>'
     + '<td>' + esc(m.ownerName || "未指派") + '</td>'
     + '<td>' + milestoneStatusTag(m) + '</td>'
-    + '<td class="ms-evidence">' + esc(milestoneEvidence(m)) + '</td></tr>';
+    + '<td class="ms-evidence">' + esc(milestoneEvidence(m)) + '</td>'
+    + '<td class="ms-gap">' + esc(m.gapText || "—") + '</td>'
+    + '<td class="ms-remind">' + esc(m.remindText || "—") + '</td></tr>';
 }
 function milestonePanelInner(){
   var head = '<div class="manager-panel-head"><b>里程碑</b><span>状态按证据推导，不可手改</span>'
@@ -713,7 +715,7 @@ function milestonePanelInner(){
     + '<div><b>' + esc(stats.next) + '</b><span>距下个节点' + (stats.nextName ? " · " + esc(stats.nextName) : "") + '</span></div>'
     + '</div>'
     + '<div class="tbl-wrap"><table class="manager-tbl ms-tbl"><thead><tr><th>里程碑</th><th>达成方式</th><th class="num">目标日期</th>'
-    + '<th>负责人</th><th>状态</th><th>证据</th></tr></thead><tbody>'
+    + '<th>负责人</th><th>状态</th><th>证据</th><th>缺口证据</th><th>提醒</th></tr></thead><tbody>'
     + list.map(milestoneRowHTML).join("") + '</tbody></table></div>';
 }
 function paintMilestones(){
@@ -759,6 +761,33 @@ function openMilestoneDetailById(id){
       loadMilestones(changedReqId || reqId, true);
       notifyMilestonesChanged(changedReqId || reqId);
     }
+  });
+}
+/* 通知深链：只带里程碑 ID，先读详情换出所属项目，再按项目写权限决定操作按钮 */
+function openMilestoneById(id, provided){
+  var pending = provided ? Promise.resolve(provided) : API.get("/api/milestones/" + encodeURIComponent(id));
+  return pending.then(function(ms){
+    if(!ms || !ms.reqId){ toast("里程碑缺少所属项目，无法定位", "warn"); return; }
+    rt.managerProjectId = ms.reqId;
+    var canWrite;
+    if(cache && cache.project && cache.project.id === ms.reqId){
+      canWrite = Promise.resolve(!!cache.canWriteProject);
+    }else{
+      canWrite = API.get("/api/manager/projects/" + encodeURIComponent(ms.reqId))
+        .then(function(p){ return !!(p && p.canWriteProject); })
+        .catch(function(){ return false; });
+    }
+    return canWrite.then(function(ok){
+      openMilestoneDetail(ms, {
+        canWrite: ok,
+        onChanged: function(reqId){
+          loadMilestones(reqId || ms.reqId, true);
+          notifyMilestonesChanged(reqId || ms.reqId);
+        }
+      });
+    });
+  }).catch(function(ex){
+    toast(ex.message || "无法打开里程碑，请稍后重试", "warn");
   });
 }
 function defaultMilestoneDate(offsetDays){
@@ -846,6 +875,13 @@ function openMilestoneCreate(){
     + '<p class="foot-note" data-ms-task-empty hidden>没有匹配的工作项，试试清空搜索或切换筛选。</p>'
     + '<p class="foot-note" data-ms-task-hint>关联工作项全部完成才算达成。</p></div>'
     + '<label class="ms-check"><input type="checkbox" data-ms-key checked>关键里程碑（用于概览提示，不影响判定）</label>'
+    + '<div class="ms-remind"><div class="ms-remind-head"><span>到期提醒</span><small data-ms-remind-hint></small></div>'
+    + '<div class="ms-remind-chips">'
+    + '<label class="ms-chip"><input type="checkbox" value="7" data-ms-off checked><span>T-7</span></label>'
+    + '<label class="ms-chip"><input type="checkbox" value="3" data-ms-off checked><span>T-3</span></label>'
+    + '<label class="ms-chip"><input type="checkbox" value="1" data-ms-off checked><span>T-1</span></label>'
+    + '<label class="ms-chip"><input type="checkbox" value="0" data-ms-off checked><span>当天</span></label>'
+    + '</div></div>'
     + '<label>说明（可选）<textarea class="textarea" data-ms-note maxlength="500" rows="2"></textarea></label>'
     + '<div class="phase-acts"><button class="btn sm primary" type="button" data-ms-save>新建里程碑</button>'
     + '<button class="btn sm ghost" type="button" data-ms-close>取消</button></div>'
@@ -861,7 +897,28 @@ function openMilestoneCreate(){
   var saveBtn = layer.querySelector("[data-ms-save]");
   paintMilestoneOwner(ownerEl, ownerDefault);
   if(milestoneOwnerCandidates(reqId) === null){
-    loadRoster(reqId).then(function(){ if(layer.isConnected) paintMilestoneOwner(ownerEl, ownerDefault); });
+    loadRoster(reqId).then(function(){ if(layer.isConnected){ paintMilestoneOwner(ownerEl, ownerDefault); syncRemindHint(); } });
+  }
+  function selectedOffsets(){
+    return Array.prototype.slice.call(layer.querySelectorAll("[data-ms-off]"))
+      .filter(function(x){ return x.checked; })
+      .map(function(x){ return Number(x.value); });
+  }
+  function remindRecipientsText(){
+    var ownerName = ownerEl.selectedIndex >= 0 ? ownerEl.options[ownerEl.selectedIndex].text : "";
+    var parts = ownerName ? [ownerName + "（负责人）"] : [];
+    if(layer.querySelector("[data-ms-key]").checked){
+      var projectOwner = (cache && cache.project && cache.project.ownerName) || "";
+      if(projectOwner && projectOwner !== ownerName) parts.push(projectOwner + "（项目负责人）");
+    }
+    return parts.length ? parts.join(" · ") : "创建后按负责人发送";
+  }
+  function syncRemindHint(){
+    var hint = layer.querySelector("[data-ms-remind-hint]");
+    if(!hint) return;
+    hint.textContent = selectedOffsets().length
+      ? "发送给：" + remindRecipientsText() + " · 站内通知，每日 9:20 扫描"
+      : "已关闭提醒；之后无法补发历史档位";
   }
   var versions = [];
   function selectedTasks(){
@@ -941,6 +998,7 @@ function openMilestoneCreate(){
   layer.addEventListener("change", function(e){
     if(e.target.matches("[data-ms-state]")){ msState = e.target.value; filterTasks(); return; }
     if(e.target.matches("[data-ms-scope]")){ msScope = e.target.value; filterTasks(); return; }
+    if(e.target.matches("[data-ms-off]") || e.target.matches("[data-ms-key]") || e.target === ownerEl){ syncRemindHint(); }
     if(e.target.matches("[data-ms-task]")){
       dateEl.dataset.touched = "";
       syncRule();
@@ -964,7 +1022,8 @@ function openMilestoneCreate(){
       keyMilestone: layer.querySelector("[data-ms-key]").checked,
       note: layer.querySelector("[data-ms-note]").value.trim() || null,
       versionId: kind === "version" ? versionEl.value : null,
-      taskIds: kind === "tasks" ? taskIds : null
+      taskIds: kind === "tasks" ? taskIds : null,
+      reminderOffsets: selectedOffsets()
     };
     saveBtn.disabled = true;
     API.post("/api/milestones", body).then(function(){ 
@@ -978,6 +1037,7 @@ function openMilestoneCreate(){
     });
   });
   syncRule();
+  syncRemindHint();
 }
 function moduleDeviation(value){
   return value === null || value === undefined ? "—" : ((value > 0 ? "+" : "") + value + "%");
@@ -2522,4 +2582,4 @@ if($("projectBody")){
   $("projectBody").addEventListener("keydown", onKeydown);
 }
 
-export { enterProjectView, loadProject };
+export { enterProjectView, loadProject, openMilestoneById };

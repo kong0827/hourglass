@@ -201,7 +201,14 @@ function markSeen(){
   try{ localStorage.setItem(SEEN_KEY, "1"); }catch(e){ /* 受限环境忽略 */ }
 }
 
+/* AI 首次引导（core/ai-tour.js）可能同时就绪：两套遮罩不能叠在一起 */
+function aiOverlayOpen(){
+  var w = $("aiOnbMask"), t = $("aiTourMask");
+  return !!((w && !w.hidden) || (t && !t.hidden));
+}
+
 function openWelcome(){
+  if(aiOverlayOpen()) return;
   var mask = $("welcomeMask");
   if(!mask) return;
   lastFocus = document.activeElement;
@@ -235,6 +242,7 @@ function focusCard(){
 }
 
 function startTour(){
+  if(aiOverlayOpen()) return;
   closeWelcome(true);
   var mask = $("tourMask");
   if(!mask) return;
@@ -386,6 +394,7 @@ function syncReplay(){
 }
 function maybeAutoWelcome(){
   if(!inVersionScope()) return;
+  if(aiOverlayOpen()) return;
   var seen = null;
   try{ seen = localStorage.getItem(SEEN_KEY); }catch(e){ seen = null; }
   if(seen) return;

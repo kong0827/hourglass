@@ -22,6 +22,8 @@ public class MilestoneSaveRequest {
     private LocalDate targetDate;
     private String ownerUserId;
     private Boolean keyMilestone;
+    /** 提前提醒档位（天），默认 7/3/1/0；空列表表示不提醒 */
+    private List<Integer> reminderOffsets;
     @Size(max = 500)
     private String note;
 }

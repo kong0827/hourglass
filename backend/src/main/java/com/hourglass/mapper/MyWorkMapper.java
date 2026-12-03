@@ -31,4 +31,12 @@ public interface MyWorkMapper {
                                                             @Param("userId") String userId,
                                                             @Param("offset") int offset,
                                                             @Param("limit") int limit);
+
+    /** 待我处理：指派给我、尚未达成或取消的人工确认型里程碑 */
+    int countMyMilestones(@Param("workspaceId") String workspaceId, @Param("userId") String userId);
+
+    List<com.hourglass.dto.MyMilestoneRow> selectMyMilestones(@Param("workspaceId") String workspaceId,
+                                                              @Param("userId") String userId,
+                                                              @Param("offset") int offset,
+                                                              @Param("limit") int limit);
 }

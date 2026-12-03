@@ -25,6 +25,29 @@ public interface ProjectMilestoneMapper {
 
     ProjectMilestone selectByIdForUpdate(@Param("workspaceId") String workspaceId, @Param("id") String id);
 
+    /** 提醒扫描候选：未取消、目标日不晚于 to，达成状态由服务层推导 */
+    List<ProjectMilestone> selectReminderCandidates(@Param("workspaceId") String workspaceId,
+                                                    @Param("to") LocalDate to);
+
+    int insertReminderIgnore(@Param("workspaceId") String workspaceId,
+                             @Param("milestoneId") String milestoneId,
+                             @Param("userId") String userId,
+                             @Param("slot") String slot,
+                             @Param("targetDate") LocalDate targetDate);
+
+    int deleteReminder(@Param("workspaceId") String workspaceId,
+                       @Param("milestoneId") String milestoneId,
+                       @Param("userId") String userId,
+                       @Param("slot") String slot,
+                       @Param("targetDate") LocalDate targetDate);
+
+    int deleteRemindersByMilestone(@Param("workspaceId") String workspaceId,
+                                   @Param("milestoneId") String milestoneId);
+
+    int deleteRemindersByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    int deleteRemindersByWorkspace(@Param("workspaceId") String workspaceId);
+
     int countByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
     int insert(ProjectMilestone milestone);

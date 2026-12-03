@@ -175,7 +175,7 @@ public class VersionMemberService {
         return result;
     }
 
-    /** 范围变化：提交后执行，回滚则不发；只提醒调整前已在名单中的人。 */
+    /** 范围变化：提交后执行，回滚则不发；按提交后的相关人并集投递（含本次新纳入的负责人/收件人），排除操作人本人。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onScopeChanged(VersionScopeChangedEvent event) {

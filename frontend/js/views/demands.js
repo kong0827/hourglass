@@ -26,7 +26,7 @@ import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
 import { canEditReq, canManageCase, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
-import { UI, esc, toast, copyToClipboard } from "../core/ui.js";
+import { UI, esc, toast, toastAction, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
@@ -109,7 +109,23 @@ var DEMAND_STAGE_HELP = {
   ],
   note: "阶段实时计算、不落库，只在「已排期 / 已完成」上出现。优先级：真实发布 > 人工已交付 > 待发布；开工证据只决定已排期内的推进中。"
 };
-registerHelp({ "demands.flow": DEMAND_FLOW_HELP, "demands.stage": DEMAND_STAGE_HELP });
+/* 待确认「?」：被动队列的判定口径与边界 */
+var DEMAND_CONFIRM_HELP = {
+  title: "待确认怎么判定",
+  rows: [
+    ["用例未通过", "关联工作项全部完成，但用例还没全部通过（0 条用例按通过处理）。补齐用例执行后需求会自动完成，不需要手动改需求状态。", "warn"],
+    ["缺目标版本", "需求已完成（或满足完成条件），但没有关联目标版本。交付阶段只能停在「待发布」，关联同项目未发布版本后才能进入发布流程。", "mute"],
+    ["缺发布证据", "目标版本已标记发布，但发布记录里没有该需求，也没有人工交付判定。补录真实生产发布，或对历史条目做人工交付判定。", "warn"],
+    ["不进入队列", "工作项进行中、待测试、测试中属于正常执行；已交付、已关闭或已有成功生产发布/人工交付的需求也不再提示。", "mute"],
+    ["稍后提醒", "按人记录 7 天，只影响自己的队列；需求状态、证据与其他人看到的结果都不变。到期后重新进入队列。", "mute"]
+  ],
+  note: "队列只做被动提示：改工作项状态不会弹窗询问是否调整需求状态；完成与退回仍由系统按工作项、用例与发布证据自动判定。"
+};
+registerHelp({
+  "demands.flow": DEMAND_FLOW_HELP,
+  "demands.stage": DEMAND_STAGE_HELP,
+  "demands.confirm": DEMAND_CONFIRM_HELP
+});
 initCaliberHelp();
 var PRI_ORDER = { P0: 0, P1: 1, P2: 2, P3: 3 };
 var STATUS_ORDER = { review: 0, pass: 1, plan: 2, done: 3, closed: 4, rej: 4, canceled: 4 };
@@ -131,6 +147,16 @@ var demWork = {
   group:"version", sort:"expect", layout:demWorkLayoutPref(),
   items:[], total:0, hasMore:false,
   response:null, seq:0, timer:null
+};
+/* 待确认队列：按需求聚合的被动提示，不改需求主状态，也不在工作项流转时弹窗询问 */
+var DEM_CONFIRM_REASONS = {
+  cases:{ label:"用例未全部通过", cls:"tag-warning" },
+  version:{ label:"缺目标版本", cls:"tag-info" },
+  evidence:{ label:"缺发布证据", cls:"tag-plum" }
+};
+var demConfirm = {
+  filter:"all", q:"", mine:false, items:[], total:0, hasMore:false,
+  summary:null, loaded:false, seq:0, selected:{}, timer:null
 };
 function demWorkLayoutPref(){
   var v = "";
@@ -291,7 +317,8 @@ function readDemandRoute(){
   var name = q >= 0 ? raw.substring(0, q) : raw;
   var params = new URLSearchParams(q >= 0 ? raw.substring(q + 1) : "");
   var status = params.get("status");
-  var valid = COLS.some(function(c){ return c[0] === status; });
+  var isConfirm = status === "confirm";
+  var valid = isConfirm || COLS.some(function(c){ return c[0] === status; });
   if(name !== "demands" || !valid){
     if(demWork.active){ demWork.active = false; demWork.seq++; }
     return false;
@@ -306,6 +333,20 @@ function readDemandRoute(){
     demWork.focus = "all";
     demWork.group = status === "plan" || status === "done" ? "version" : (status === "closed" ? "reason" : "project");
     demWork.sort = status === "pass" ? "wsjf" : (status === "closed" ? "created" : "expect");
+    if(isConfirm){
+      demWork.group = "project";
+      demWork.sort = "updated";
+      demConfirm.filter = "all";
+      demConfirm.q = "";
+      demConfirm.mine = false;
+      demConfirm.selected = {};
+      demConfirm.items = [];
+      demConfirm.total = 0;
+      demConfirm.hasMore = false;
+      demConfirm.summary = null;
+      demConfirm.loaded = false;
+      demConfirm.seq++;
+    }
   }
   demWork.active = true;
   demWork.status = status;
@@ -389,12 +430,44 @@ function openDemandWorkpage(status, stage){
   catch(e){ window.location.hash = demandWorkHash(status, demWork.stage); }
   loadDemands();
 }
-function returnDemandBoard(){
+/* 待确认是独立聚合视图：沿用工作页的外壳与项目范围，但排序固定按最近更新 */
+function openDemandConfirm(){
+  var fromConfirm = demWork.active && demWork.status === "confirm";
+  var reqId = demWork.active ? demWork.reqId : (rt.demandReqId || demSmart.boardReq || null);
+  var q = demWork.active ? demWork.q : (demSmart.q || "");
+  var pris = demWork.active ? demWork.pris.slice() : demSmart.pris.slice();
   demWork.active = false;
+  demWork.status = "confirm";
+  demWork.reqId = reqId;
+  demWork.q = q;
+  demWork.pris = pris;
+  demWork.stage = "all";
+  demWork.items = [];
+  demWork.response = null;
+  if(!fromConfirm){
+    demConfirm.filter = "all";
+    demConfirm.q = "";
+    demConfirm.mine = false;
+    demConfirm.selected = {};
+    demConfirm.items = [];
+    demConfirm.total = 0;
+    demConfirm.hasMore = false;
+    demConfirm.summary = null;
+    demConfirm.loaded = false;
+  }
+  demConfirm.seq++;
+  demWork.active = true;
+  try{ history.pushState(null, "", "#/demands?status=confirm"); }
+  catch(e){ window.location.hash = "#/demands?status=confirm"; }
+  loadDemands();
+}
+function returnDemandBoard(){  demWork.active = false;
   demWork.seq++;
+  demConfirm.seq++;
   var h = demandViewHash(listPrefs.viewMode("demand-pool"));
   try{ history.pushState(null, "", h); }
   catch(e){ window.location.hash = h; }
+  refreshDemandConfirmBadge();
   loadDemands();
 }
 function loadDemands(opts){
@@ -522,6 +595,7 @@ function enterDemandsView(){
   var routeMode = readDemandViewParam();
   syncDemControls();
   syncDemandsPageHead();
+  refreshDemandConfirmBadge();
   /* 浏览器可能无视 autocomplete，把上次搜索词直接写回输入框；以 demSmart.q 为准清理 */
   [0, 300, 1000, 2000, 4000].forEach(function(ms){ setTimeout(reconcileDemSearchInputs, ms); });
   loadViews().then(renderDemTabs);
@@ -547,6 +621,7 @@ function enterDemandsView(){
       demandBody.innerHTML = UI.skeletonRows(2);
       loadReqs().then(function(){
         syncReqSel();
+        refreshDemandConfirmBadge();
         loadDemands();
       });
     }
@@ -772,6 +847,13 @@ function syncModeUI(mode){
   if(demandReq) demandReq.hidden = demWork.active || mode !== "board";
   var bc = $("btnDemandColumns");
   if(bc) bc.hidden = demWork.active || mode !== "table";
+  var dc = $("btnDemandConfirm");
+  if(dc){
+    var confirmOn = demWork.active && demWork.status === "confirm";
+    dc.hidden = demWork.active && !confirmOn;
+    dc.classList.toggle("on", confirmOn);
+    dc.setAttribute("aria-pressed", confirmOn ? "true" : "false");
+  }
   /* 工作页自带筛选与分组，不叠加看板/列表工具条 */
   if(demSmartBar) demSmartBar.hidden = demWork.active || mode === "board";
   if(demBoardBar) demBoardBar.hidden = demWork.active || mode !== "board";
@@ -1085,6 +1167,7 @@ function demWorkParams(offset, limit){
   };
 }
 function loadDemandWorkpage(silent){
+  if(demWork.status === "confirm"){ loadDemandConfirm(silent); return; }
   var seq = ++demWork.seq;
   var status = demWork.status, stage = demWork.stage;
   var wsId = rt.currentWs && rt.currentWs.id;
@@ -1127,8 +1210,290 @@ function loadMoreDemandWorkpage(){
     return false;
   });
 }
-function demWorkMetric(label, value, note, warn){
-  return '<div class="dem-work-metric"><span>' + esc(label) + '</span><b' + (warn ? ' class="warn"' : '') + '>' + esc(value) + '</b><small>' + esc(note) + '</small></div>';
+/* ---------- 待确认队列：按需求聚合的被动提示 ---------- */
+
+function demConfirmScope(){ return demandBoardScopeFromNative(demWork.reqId || ""); }
+function demConfirmParams(offset, limit){
+  var scope = demConfirmScope();
+  return {
+    reqId: scope.reqId || null,
+    reqs: scope.reqs.join(","),
+    q: demConfirm.q || null,
+    focus: "confirm",
+    confirmReason: ["cases", "version", "evidence"].indexOf(demConfirm.filter) >= 0 ? demConfirm.filter : null,
+    confirmView: demConfirm.filter === "snoozed" ? "snoozed" : null,
+    owner: demConfirm.mine && rt.currentUser ? rt.currentUser.id : null,
+    sort: "updated",
+    offset: offset,
+    limit: Math.min(100, limit)
+  };
+}
+function demConfirmScopeParams(){
+  var scope = demConfirmScope();
+  return {
+    reqId: scope.reqId || null,
+    reqs: scope.reqs.join(","),
+    q: demConfirm.q || null,
+    owner: demConfirm.mine && rt.currentUser ? rt.currentUser.id : null
+  };
+}
+function loadDemandConfirm(silent){
+  var seq = ++demConfirm.seq;
+  var wsId = rt.currentWs && rt.currentWs.id;
+  if(!silent) demandBody.innerHTML = UI.skeletonRows(3);
+  Promise.all([
+    API.get("/api/demands", demConfirmParams(0, 50)),
+    API.get("/api/demands/confirm/summary", demConfirmScopeParams())
+  ]).then(function(rs){
+    if(seq !== demConfirm.seq || !demWork.active || demWork.status !== "confirm") return;
+    if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
+    var page = rs[0] || {};
+    demConfirm.items = page.items || [];
+    demConfirm.total = page.total || 0;
+    demConfirm.hasMore = !!page.hasMore;
+    demConfirm.summary = rs[1] || {};
+    demConfirm.loaded = true;
+    var selected = {};
+    demConfirm.items.forEach(function(d){ if(demConfirm.selected[d.id]) selected[d.id] = true; });
+    demConfirm.selected = selected;
+    render();
+  }).catch(function(ex){
+    if(seq !== demConfirm.seq || !demWork.active || demWork.status !== "confirm") return;
+    demandBody.innerHTML = UI.emptyState({ icon:"alert", title:"待确认加载失败", text:ex.message || "网络异常，请稍后重试" });
+  });
+}
+function loadMoreDemandConfirm(){
+  if(!demConfirm.hasMore) return Promise.resolve(false);
+  var seq = demConfirm.seq;
+  var btn = demandBody.querySelector("[data-dec-more]");
+  if(btn){ btn.disabled = true; btn.textContent = "加载中…"; }
+  return API.get("/api/demands", demConfirmParams(demConfirm.items.length, 50)).then(function(page){
+    if(seq !== demConfirm.seq || !demWork.active || demWork.status !== "confirm") return false;
+    var known = {};
+    demConfirm.items.forEach(function(d){ known[d.id] = true; });
+    (page.items || []).forEach(function(d){ if(!known[d.id]) demConfirm.items.push(d); });
+    demConfirm.total = page.total || demConfirm.total;
+    demConfirm.hasMore = !!page.hasMore;
+    render();
+    return true;
+  }).catch(function(ex){
+    toast("加载更多失败：" + (ex.message || "网络异常"), "bad");
+    return false;
+  });
+}
+function demConfirmReasons(d){
+  var out = [];
+  if(!d || (d.status !== "plan" && d.status !== "done")) return out;
+  if(d.deliveredAt || d.manualDeliveryStage === "delivered") return out;
+  var taskTotal = Number(d.taskCount) || 0, taskDone = Number(d.taskDone) || 0;
+  var cases = Number(d.caseCount) || 0, passed = Number(d.casePassed) || 0;
+  if(taskTotal > 0 && taskDone >= taskTotal && passed < cases) out.push("cases");
+  if(d.status === "done" && !d.versionId) out.push("version");
+  if(d.versionId && d.versionStatus === "released") out.push("evidence");
+  return out;
+}
+/* 抽屉概览的被动提示：与待确认队列同一套原因判定，只解释差哪一步，不阻断操作 */
+function demandConfirmHintHTML(d){
+  var reasons = demConfirmReasons(d);
+  if(!reasons.length) return "";
+  function has(k){ return reasons.indexOf(k) >= 0; }
+  var title = "", desc = "", acts = "";
+  if(has("cases")){
+    title = "工作项已全部完成，但用例还没有全部通过";
+    desc = "用例 " + (Number(d.casePassed) || 0) + "/" + (Number(d.caseCount) || 0)
+      + " 通过。补齐后需求会自动完成，不需要手动改需求状态。";
+    acts += '<button class="btn sm soft" type="button" data-dem-cases>查看未通过用例</button>';
+  }else if(has("version")){
+    title = "需求已完成，但还没有目标版本";
+    desc = "没有目标版本时，交付阶段只能停在「已完成 · 待发布」。关联同项目、未发布的版本后才能进入发布流程。";
+    acts += '<button class="btn sm soft" type="button" data-demand-goto="delivery">查看交付证据</button>';
+  }else if(has("evidence")){
+    title = "版本已发布，但没有找到该需求的发布记录";
+    desc = "目标版本「" + (demandVersionName(d) || "—") + "」已标记发布，但发布记录里没有该需求。补录发布记录，或对历史条目做人工交付判定。";
+    acts += '<button class="btn sm soft" type="button" data-demand-goto="delivery">补发布记录</button>'
+      + '<button class="btn sm ghost" type="button" data-demand-goto="delivery">人工判定</button>';
+  }
+  acts += '<button class="btn sm ghost" type="button" data-dem-hint-snooze>稍后 7 天</button>';
+  return '<section class="dem-confirm-hint" data-dem-confirm-hint>'
+    + '<span class="dch-ico" aria-hidden="true">' + icon("alert", 14) + '</span>'
+    + '<div class="dch-main"><h4>' + esc(title) + '</h4><p>' + esc(desc) + '</p>'
+    +   '<div class="dch-acts">' + acts + '</div></div>'
+    + '</section>';
+}
+function demConfirmEvidenceText(d){
+  var taskTotal = Number(d.taskCount) || 0, taskDone = Number(d.taskDone) || 0;
+  var cases = Number(d.caseCount) || 0, passed = Number(d.casePassed) || 0;
+  var parts = ["工作项 " + taskDone + "/" + taskTotal];
+  if(cases) parts.push("用例 " + passed + "/" + cases + " 通过");
+  else parts.push("尚未登记用例");
+  return parts.join(" · ");
+}
+function demConfirmCount(key){
+  var s = demConfirm.summary || {};
+  if(key === "all") return Number(s.total) || 0;
+  return Number(s[key]) || 0;
+}
+function demConfirmRowHTML(d){
+  var reasons = demConfirmReasons(d);
+  var tags = reasons.map(function(k){
+    var r = DEM_CONFIRM_REASONS[k];
+    return '<span class="tag ' + r.cls + '">' + r.label + '</span>';
+  }).join(" ");
+  if(demConfirm.filter === "snoozed") tags += ' <span class="tag ghost">已稍后</span>';
+  var checked = demConfirm.selected[d.id] ? " checked" : "";
+  var actions = demConfirm.filter === "snoozed"
+    ? '<button class="btn sm soft" type="button" data-dec-unsnooze="' + esc(d.id) + '">恢复提醒</button>'
+      + '<button class="btn sm ghost" type="button" data-dec-open="' + esc(d.id) + '">打开</button>'
+    : '<button class="btn sm soft" type="button" data-dec-open="' + esc(d.id) + '">处理</button>'
+      + '<button class="btn sm ghost" type="button" data-dec-snooze="' + esc(d.id) + '">稍后 7 天</button>';
+  var no = demandNoText(d.demandNo);
+  var extra = [];
+  if(rt.reqList.length > 1 || !d.reqId) extra.push(reqNameById(d.reqId) || "未归类");
+  var submitter = demCreatorName(d) || demReviewerName(d);
+  if(submitter) extra.push("提交 " + submitter);
+  if(d.priority) extra.push(d.priority);
+  extra.push(demandVersionName(d) || "未关联版本");
+  return '<article class="dem-confirm-row" data-dec-row="' + esc(d.id) + '">'
+    + '<label class="dec-check"><input type="checkbox" data-dec-check="' + esc(d.id) + '"' + checked
+    + ' aria-label="选择 ' + esc(d.title) + '"></label>'
+    + '<div class="dec-main"><div class="dec-title-line">'
+    +   '<button class="link-title" type="button" data-dec-open="' + esc(d.id) + '" title="查看需求详情">' + esc(d.title) + '</button>'
+    +   statusTag(d.status)
+    +   (no ? '<span class="dem-no">' + esc(no) + '</span>' : '')
+    + '</div><div class="dec-meta">' + esc(extra.join(" · ")) + '</div></div>'
+    + '<div class="dec-reason">' + tags + '<div class="dec-evidence">' + esc(demConfirmEvidenceText(d)) + '</div></div>'
+    + '<div class="dec-updated"><span>更新于</span><b>' + esc(d.updatedAt ? String(d.updatedAt).substring(5, 10) : "—") + '</b></div>'
+    + '<div class="dec-acts">' + actions + '</div>'
+    + '</article>';
+}
+function demConfirmKpisHTML(){
+  var s = demConfirm.summary || {};
+  var oldest = Number(s.oldestDays) || 0;
+  return '<section class="dem-work-metrics" aria-label="待确认指标">'
+    + demWorkMetric("待确认需求", demConfirmCount("all") + " 条", "按需求聚合，不按工作项")
+    + demWorkMetric("涉及项目", (Number(s.projects) || 0) + " 个", "去重项目数")
+    + demWorkMetric("最久未处理", oldest ? oldest + " 天" : "—", "按需求最近更新时间", oldest >= 3)
+    + demWorkMetric("卡在用例", demConfirmCount("cases") + " 条", "工作项已完成但用例未全部通过")
+    + '</section>';
+}
+function demConfirmTabsHTML(){
+  var tabs = [["all", "全部"], ["cases", "用例未通过"], ["version", "缺版本"], ["evidence", "缺发布证据"], ["snoozed", "已稍后"]];
+  return '<nav class="dem-work-tabs" aria-label="按原因筛选待确认需求">' + tabs.map(function(t){
+    var on = demConfirm.filter === t[0];
+    return '<button type="button" class="dem-work-tab' + (on ? " on" : "") + '" data-dec-filter="' + t[0] + '"'
+      + (on ? ' aria-current="page"' : '') + '>' + esc(t[1]) + '<b>' + demConfirmCount(t[0]) + '</b></button>';
+  }).join("") + caliberMarkHTML("demands.confirm", false, "查看待确认口径") + '</nav>';
+}
+function demConfirmFiltersHTML(){
+  var sets = projectGroups(rt.reqList).filter(function(g){ return !!g.set; }).map(function(g){
+    return '<option value="' + esc(DEMAND_SET_PREFIX + g.set.id) + '">' + esc(g.set.name) + '（项目集）</option>';
+  }).join("");
+  return '<div class="dem-work-filters dem-confirm-filters">'
+    + '<input class="input dem-work-search" type="search" data-dec-q value="' + esc(demConfirm.q) + '" placeholder="搜索需求标题、编号、项目…" aria-label="搜索待确认需求">'
+    + '<select class="mini-select" data-dec-project aria-label="按项目筛选"><option value="all">全部项目</option>'
+    + projectOptionsHTML(rt.reqList, demWork.reqId) + sets + '</select>'
+    + '<label class="dec-mine"><input type="checkbox" data-dec-mine' + (demConfirm.mine ? " checked" : "") + '> 只看我相关</label>'
+    + '<span class="dec-tip">评审人或提交人是我</span>'
+    + '</div>';
+}
+function demConfirmBatchBarHTML(){
+  var ids = Object.keys(demConfirm.selected).filter(function(id){ return demConfirm.selected[id]; });
+  return '<div class="dec-batch"' + (ids.length ? "" : " hidden") + '><span data-dec-batch-text>已选 ' + ids.length + ' 项</span>'
+    + '<button class="btn xs soft" type="button" data-dec-batch-snooze>稍后 7 天</button>'
+    + '<button class="btn xs ghost" type="button" data-dec-batch-clear>取消选择</button></div>';
+}
+function demConfirmEmptyText(){
+  if(demConfirm.filter === "snoozed") return "没有稍后的提醒。";
+  if(demConfirm.q) return "没有匹配「" + demConfirm.q + "」的需求。";
+  return "当前筛选下没有待确认需求。";
+}
+function renderDemandConfirm(){
+  if(!demConfirm.loaded) return;
+  if(demandsMeta) demandsMeta.textContent = demandScopeLabel(demWork.reqId);
+  var rows = demConfirm.items.map(demConfirmRowHTML).join("");
+  var html = '<div class="dem-work-page dem-confirm-page">'
+    + '<header class="dem-work-head">'
+    +   '<div class="dem-work-head-top"><button class="btn sm" type="button" data-dem-work-back>' + icon("left", 13) + ' 返回需求看板</button>'
+    +     '<span class="dem-work-scope">' + esc(demandScopeLabel(demWork.reqId)) + '</span></div>'
+    +   '<div class="dem-work-title"><div><h1>待确认 <span class="dem-work-total">' + demConfirmCount("all") + '</span></h1>'
+    +     '<p>按需求聚合的系统提示：跨过完成或交付边界，但证据还差一步。不打断工作项操作，也不要求执行人改需求状态。</p></div></div>'
+    + '</header>'
+    + demConfirmKpisHTML()
+    + demConfirmTabsHTML()
+    + demConfirmFiltersHTML()
+    + demConfirmBatchBarHTML()
+    + (rows ? '<div class="dem-confirm-list">' + rows + '</div>'
+      : '<div class="dem-work-empty">' + UI.emptyState({ icon:"filterOff", title:demConfirmEmptyText(), text:"完成条件仍由系统自动判定；这里只做被动提醒。" }) + '</div>')
+    + (demConfirm.hasMore ? '<button class="bkl-more dem-work-more" type="button" data-dec-more>加载更多（已加载 ' + demConfirm.items.length + ' / 共 ' + demConfirm.total + ' 条）</button>' : '')
+    + '<p class="list-foot">口径：只提示「跨过边界但还差证据」的需求；工作项进行中、待测试、测试中属于正常执行，不进入待确认。需求完成与退回仍由系统自动判定，不要求手工改需求状态。</p>'
+    + '</div>';
+  demandBody.innerHTML = html;
+  var projectFilter = demandBody.querySelector("[data-dec-project]");
+  if(projectFilter){
+    projectFilter.value = demWork.reqId || "all";
+    if(projectFilter.__scopeSelector) projectFilter.__scopeSelector.sync();
+    else projectFilter.__scopeSelector = mountSingleScope(projectFilter, {
+      allValue:"all", setPrefix:DEMAND_SET_PREFIX, title:"待确认项目范围",
+      projects:function(){ return rt.reqList || []; }
+    });
+  }
+  syncDemConfirmBatch();
+}
+function syncDemConfirmBatch(){
+  var bar = demandBody && demandBody.querySelector(".dec-batch");
+  if(!bar) return;
+  var ids = Object.keys(demConfirm.selected).filter(function(id){ return demConfirm.selected[id]; });
+  bar.hidden = ids.length === 0;
+  var text = bar.querySelector("[data-dec-batch-text]");
+  if(text) text.textContent = "已选 " + ids.length + " 项";
+}
+function refreshDemandConfirmBadge(){
+  var el = $("demandConfirmCount");
+  if(!el) return;
+  var raw = demWork.active ? (demWork.reqId || "") : (rt.demandReqId || demSmart.boardReq || "");
+  /* 项目集范围要展开成项目 ID；项目清单未加载时先不请求，避免误报「项目集没有可筛选项目」 */
+  if(raw.indexOf(DEMAND_SET_PREFIX) === 0 && !(rt.reqList || []).length) return;
+  var scope = demandBoardScopeFromNative(raw);
+  API.get("/api/demands/confirm/summary", { reqId:scope.reqId || null, reqs:scope.reqs.join(",") }).then(function(s){
+    var n = Number(s && s.total) || 0;
+    el.textContent = n > 99 ? "99+" : String(n);
+    el.hidden = n <= 0;
+  }).catch(function(){ /* 角标失败不打扰 */ });
+}
+function demConfirmSnooze(ids){
+  if(!ids.length) return;
+  var single = ids.length === 1;
+  var req = single
+    ? API.post("/api/demands/" + encodeURIComponent(ids[0]) + "/confirm-snooze", { days:7 })
+    : API.post("/api/demands/confirm/snooze", { days:7, ids:ids });
+  req.then(function(){
+    demConfirm.selected = {};
+    toastAction(single ? "已稍后 7 天，期间不再出现在待确认" : "已稍后 " + ids.length + " 条需求", "撤销", function(){
+      var back = single
+        ? API.del("/api/demands/" + encodeURIComponent(ids[0]) + "/confirm-snooze")
+        : API.post("/api/demands/confirm/unsnooze", { ids:ids });
+      back.then(function(){
+        if(demWork.active && demWork.status === "confirm") loadDemandConfirm();
+        refreshDemandConfirmBadge();
+      }).catch(function(ex){ toast("撤销失败：" + (ex.message || "网络异常"), "bad"); });
+    });
+    if(demWork.active && demWork.status === "confirm") loadDemandConfirm(true);
+    refreshDemandConfirmBadge();
+  }).catch(function(ex){
+    toast("稍后提醒失败：" + (ex.message || "网络异常"), "bad");
+  });
+}
+function demConfirmUnsnooze(id){
+  API.del("/api/demands/" + encodeURIComponent(id) + "/confirm-snooze").then(function(){
+    if(demWork.active && demWork.status === "confirm") loadDemandConfirm(true);
+    refreshDemandConfirmBadge();
+    toast("已恢复提醒");
+  }).catch(function(ex){
+    toast("恢复提醒失败：" + (ex.message || "网络异常"), "bad");
+  });
+}
+
+function demWorkMetric(label, value, note, warn){  return '<div class="dem-work-metric"><span>' + esc(label) + '</span><b' + (warn ? ' class="warn"' : '') + '>' + esc(value) + '</b><small>' + esc(note) + '</small></div>';
 }
 function demWorkMetricsHTML(){
   var m = demWork.response && demWork.response.metrics || {};
@@ -1417,6 +1782,7 @@ function demWorkEvidenceCell(d){
   return '<span class="dwl-ev" title="' + esc(text.join(" · ")) + '">' + html.join('<i class="dwl-sep">·</i>') + '</span>';
 }
 function renderDemandWorkpage(){
+  if(demWork.status === "confirm"){ renderDemandConfirm(); return; }
   if(!demWork.response) return;
   if(demandsMeta) demandsMeta.textContent = demandScopeLabel(demWork.reqId);
   var scope = demandScopeLabel(demWork.reqId);
@@ -2459,12 +2825,13 @@ function restoreDemState(){
   }
   resetGanttTransient();
 }
-function demStateChanged(){
+function demStateChanged(opts){
   /* 筛选面板内的防抖请求尚未发出时，这里立即重载并取消它，避免重复请求 */
   if(demFilterTimer){ clearTimeout(demFilterTimer); demFilterTimer = null; }
   syncDemControls();
-  /* 三种模式的搜索/筛选/排序都下推服务端：看板也要重新取每一列的首屏与匹配数 */
-  loadDemands();
+  /* 三种模式的搜索/筛选/排序都下推服务端：看板也要重新取每一列的首屏与匹配数。
+     搜索是边走边查：静默重载保留旧行，避免骨架把滚动位置撑塌。 */
+  loadDemands({ silent: !!(opts && opts.silent) });
   saveDemState();
 }
 function activateDemPreset(id){
@@ -2972,7 +3339,7 @@ function initDemSmartBar(){
     demBoardTimer = setTimeout(function(){
       demBoardTimer = null;
       demSmart.q = demBoardInput.value.trim();
-      demStateChanged();
+      demStateChanged({ silent:true });
     }, 300);
   });
   demTabsBox = demSmartBar.querySelector(".smart-view-tabs");
@@ -3052,7 +3419,7 @@ function initDemSmartBar(){
     demQTimer = setTimeout(function(){
       demQTimer = null;
       demSmart.q = demSearchInput.value.trim();
-      demStateChanged();
+      demStateChanged({ silent:true });
     }, 300);
   });
   syncDemControls();
@@ -7077,6 +7444,7 @@ function renderDemandDetail(d, opts){
     + '<div class="drawer-body demand-body" id="demandDetailBody">'
     +   '<div class="drawer-pane" data-dem-pane="overview">'
     +     demandFactsHTML()
+    +     demandConfirmHintHTML(d)
     +     (isClosedDemand(d) ? '<p class="foot-note">历史保留；' + esc((d.closeReason === "rej" || d.status === "rej") ? "可重新打开回到「待评审」。" : "可恢复至「" + restoreTargetName(d) + "」。") + '</p>' : '')
     +     (d.deliveryEvidenceMissing ? '<p class="foot-note">目标版本已发布，但没有有效生产发布记录；请人工补录真实交付证据。</p>' : '')
     +     '<section class="read-card">'
@@ -7371,6 +7739,27 @@ function renderDemandDetail(d, opts){
     if(cDel){ deleteDemandComment(layer, id, cDel.dataset.demCommentDel); return; }
     if(e.target.closest("#demCommentSend")){ submitDemandComment(layer, id, "tab"); return; }
     if(e.target.closest("#demOvCommentSend")){ submitDemandComment(layer, id, "ov"); return; }
+    var hintSnooze = e.target.closest("[data-dem-hint-snooze]");
+    if(hintSnooze && !hintSnooze.disabled){
+      hintSnooze.disabled = true;
+      API.post("/api/demands/" + encodeURIComponent(id) + "/confirm-snooze", { days:7 }).then(function(){
+        hintSnooze.textContent = "已稍后 7 天";
+        refreshDemandConfirmBadge();
+        if(demWork.active && demWork.status === "confirm") loadDemandConfirm(true);
+        toastAction("已稍后 7 天，期间不再出现在待确认", "撤销", function(){
+          API.del("/api/demands/" + encodeURIComponent(id) + "/confirm-snooze").then(function(){
+            hintSnooze.disabled = false;
+            hintSnooze.textContent = "稍后 7 天";
+            refreshDemandConfirmBadge();
+            if(demWork.active && demWork.status === "confirm") loadDemandConfirm(true);
+          }).catch(function(ex){ toast("撤销失败：" + (ex.message || "网络异常"), "bad"); });
+        });
+      }).catch(function(ex){
+        hintSnooze.disabled = false;
+        toast("稍后提醒失败：" + (ex.message || "网络异常"), "bad");
+      });
+      return;
+    }
     var go = e.target.closest("[data-demand-goto]");
     if(go){ setDemandTab(go.dataset.demandGoto); return; }
     var relJump = e.target.closest("[data-dem-rel-jump]");
@@ -7680,6 +8069,10 @@ if($("btnDemandNew")) $("btnDemandNew").addEventListener("click", function(){
   if(!rt.reqList.length){ toast("先在「项目」里创建项目", "warn"); return; }
   openDemandDialog(null);
 });
+if($("btnDemandConfirm")) $("btnDemandConfirm").addEventListener("click", function(){
+  if(demWork.active && demWork.status === "confirm") return;
+  openDemandConfirm();
+});
 /* 需求池页头专属动作（与项目页共用 #pageActions，按各自 data-* 分发） */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
   if(e.target.closest("[data-dem-head-export]")){ exportDemCsv(); return; }
@@ -7862,6 +8255,30 @@ if(demandGanttBar){
 if(demandBody) demandBody.addEventListener("click", function(e){
   var back = e.target.closest("[data-dem-work-back]");
   if(back){ returnDemandBoard(); return; }
+  var decFilter = e.target.closest("[data-dec-filter]");
+  if(decFilter){
+    if(demConfirm.filter === decFilter.dataset.decFilter) return;
+    demConfirm.filter = decFilter.dataset.decFilter;
+    demConfirm.selected = {};
+    loadDemandConfirm();
+    return;
+  }
+  var decOpen = e.target.closest("[data-dec-open]");
+  if(decOpen){ showDemandDetail(decOpen.dataset.decOpen); return; }
+  var decSnooze = e.target.closest("[data-dec-snooze]");
+  if(decSnooze){ demConfirmSnooze([decSnooze.dataset.decSnooze]); return; }
+  var decUnsnooze = e.target.closest("[data-dec-unsnooze]");
+  if(decUnsnooze){ demConfirmUnsnooze(decUnsnooze.dataset.decUnsnooze); return; }
+  var decBatchSnooze = e.target.closest("[data-dec-batch-snooze]");
+  if(decBatchSnooze){
+    var selectedIds = Object.keys(demConfirm.selected).filter(function(id){ return demConfirm.selected[id]; });
+    if(selectedIds.length) demConfirmSnooze(selectedIds);
+    return;
+  }
+  var decBatchClear = e.target.closest("[data-dec-batch-clear]");
+  if(decBatchClear){ demConfirm.selected = {}; render(); return; }
+  var decMore = e.target.closest("[data-dec-more]");
+  if(decMore){ loadMoreDemandConfirm(); return; }
   var ws = e.target.closest("[data-dem-work-status]");
   if(ws){ openDemandWorkpage(ws.dataset.demWorkStatus, "all"); return; }
   var wst = e.target.closest("[data-dem-work-stage]");
@@ -7966,6 +8383,28 @@ if(demandBody){
       loadDemands();
       return;
     }
+    var decCheck = e.target.closest("[data-dec-check]");
+    if(decCheck){
+      var decId = decCheck.dataset.decCheck;
+      if(decCheck.checked) demConfirm.selected[decId] = true;
+      else delete demConfirm.selected[decId];
+      syncDemConfirmBatch();
+      return;
+    }
+    var decMine = e.target.closest("[data-dec-mine]");
+    if(decMine && demWork.status === "confirm"){
+      demConfirm.mine = !!decMine.checked;
+      demConfirm.selected = {};
+      loadDemandConfirm();
+      return;
+    }
+    var decProject = e.target.closest("[data-dec-project]");
+    if(decProject && demWork.status === "confirm"){
+      demWork.reqId = decProject.value === "all" ? null : decProject.value;
+      demConfirm.selected = {};
+      loadDemandConfirm();
+      return;
+    }
     var filter = e.target.closest("[data-dem-work-filter]");
     if(!filter || !demWork.active) return;
     var key = filter.dataset.demWorkFilter, value = filter.value;
@@ -7978,6 +8417,16 @@ if(demandBody){
     if(key === "group") render(); else loadDemands();
   });
   demandBody.addEventListener("input", function(e){
+    var decQ = e.target.closest("[data-dec-q]");
+    if(decQ && demWork.status === "confirm"){
+      if(demConfirm.timer) clearTimeout(demConfirm.timer);
+      demConfirm.timer = setTimeout(function(){
+        demConfirm.timer = null;
+        demConfirm.q = decQ.value.trim();
+        loadDemandConfirm();
+      }, 300);
+      return;
+    }
     var q = e.target.closest("[data-dem-work-q]");
     if(!q || !demWork.active) return;
     if(demWork.timer) clearTimeout(demWork.timer);
@@ -8230,4 +8679,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, render };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render };

@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="css/workcolumn.css" />
 <link rel="stylesheet" href="css/version.css" />
 <link rel="stylesheet" href="css/tour.css" />
+<link rel="stylesheet" href="css/ai-tour.css" />
 <link rel="stylesheet" href="css/plan-wizard.css" />
 <link rel="stylesheet" href="css/gantt.css" />
 <link rel="stylesheet" href="css/manager.css" />
@@ -58,6 +59,7 @@
 <link rel="modulepreload" href="js/core/ai-doc-compose.js" />
 <link rel="modulepreload" href="js/core/ai-field.js" />
 <link rel="modulepreload" href="js/core/ai-progress.js" />
+<link rel="modulepreload" href="js/core/ai-tour.js" />
 <link rel="modulepreload" href="js/core/api.js" />
 <link rel="modulepreload" href="js/core/app-limits.js" />
 <link rel="modulepreload" href="js/core/app.js" />
@@ -1279,6 +1281,7 @@
               <button class="btn sm" type="button" id="btnDemandColumns" hidden>显示字段</button>
               <button type="button" class="label-help" id="demandGanttHelp" aria-label="查看需求池甘特的计算逻辑" title="甘特怎么画" hidden></button>
               <span id="demandFlowHelp"></span>
+              <button class="btn sm dem-confirm-entry" type="button" id="btnDemandConfirm" title="待确认：跨过完成或交付边界，但证据还差一步的需求">待确认<i class="dec-badge" id="demandConfirmCount" hidden></i></button>
               <button class="icon-btn sm" type="button" data-view-fullscreen aria-label="全屏查看" title="全屏查看（Esc 退出）" aria-pressed="false">
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
               </button>
@@ -4618,6 +4621,7 @@
             <div class="panel" id="me-ai">
               <div class="panel-head">
                 <h3>AI 设置</h3>
+                <button class="link-btn" type="button" id="meAiTourReplay" data-ai-tour-open>重播 AI 引导</button>
                 <span class="meta-right" id="meAiState">—</span>
               </div>
               <p class="set-hint">用于 AI 助手、文档拆成工作项、完成度检查、生成测试用例和 AI 周报。管理员开通团队 AI 后，打开开关即可使用；也可以继续用自己的 API Key，费用从个人额度扣除。</p>

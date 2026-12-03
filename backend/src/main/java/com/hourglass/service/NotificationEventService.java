@@ -388,6 +388,7 @@ public class NotificationEventService {
         if ("test_plan".equals(kind)) return "打开测试计划";
         if ("version_test_submission".equals(kind)) return "打开提测";
         if ("release_plan".equals(kind)) return "打开发布计划";
+        if ("milestone".equals(kind)) return "打开里程碑";
         if ("version_report".equals(kind)) return "打开发布说明";
         if ("branch".equals(kind)) return "打开分支";
         if ("project".equals(kind)) return "打开项目";

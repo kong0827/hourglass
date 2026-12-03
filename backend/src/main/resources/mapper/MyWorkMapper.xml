@@ -174,4 +174,40 @@
     ORDER BY p.planned_end IS NULL, p.planned_end, p.created_at DESC, p.id DESC
     LIMIT #{limit} OFFSET #{offset}
   </select>
+
+  <!-- 待我处理：人工确认型里程碑；自动型只出现在项目与通知中心 -->
+  <sql id="myMilestoneFrom">
+    FROM project_milestone ms
+    JOIN requirement r ON r.id = ms.req_id AND r.workspace_id = ms.workspace_id
+    JOIN workspace_member m ON m.workspace_id = ms.workspace_id AND m.user_id = #{userId}
+    LEFT JOIN app_user u ON u.id = ms.owner_user_id
+  </sql>
+
+  <sql id="myMilestoneWhere">
+    WHERE ms.workspace_id = #{workspaceId}
+      AND ms.owner_user_id = #{userId}
+      AND ms.kind = 'manual'
+      AND ms.canceled_at IS NULL
+      AND ms.achieved_at IS NULL
+      AND r.archived_at IS NULL
+      AND (m.role IN ('owner', 'admin')
+           OR NOT EXISTS (SELECT 1 FROM project_member pm
+                          WHERE pm.workspace_id = ms.workspace_id
+                            AND pm.project_id = ms.req_id
+                            AND pm.user_id = #{userId}
+                            AND pm.access = 'none'))
+  </sql>
+
+  <select id="countMyMilestones" resultType="int">
+    SELECT COUNT(*) <include refid="myMilestoneFrom"/> <include refid="myMilestoneWhere"/>
+  </select>
+
+  <select id="selectMyMilestones" resultType="com.hourglass.dto.MyMilestoneRow">
+    SELECT ms.id, ms.req_id, r.name AS req_name, ms.name, ms.target_date,
+           ms.owner_user_id, u.display_name AS owner_name, ms.is_key AS keyMilestone, ms.note
+    <include refid="myMilestoneFrom"/>
+    <include refid="myMilestoneWhere"/>
+    ORDER BY ms.target_date, ms.created_at, ms.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
 </mapper>

@@ -11,6 +11,7 @@ import { initAiActions } from "./core/ai-actions.js";
 import { initReleaseAi } from "./core/release-ai.js";
 import { initSimilarHints } from "./core/similar-hints.js";
 import { initTour } from "./core/tour.js";
+import { initAiTour } from "./core/ai-tour.js";
 import { initLayout, isMobile } from "./core/layout.js";
 import { loadMe } from "./core/app.js";
 import { loadAppLimits } from "./core/app-limits.js";
@@ -125,6 +126,8 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   initSimilarHints();
   /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
   try{ initTour(); }catch(e){ /* noop */ }
+  /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
+  try{ initAiTour(); }catch(e){ /* noop */ }
   /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
   import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
   /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */

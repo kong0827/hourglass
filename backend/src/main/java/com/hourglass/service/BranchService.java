@@ -661,7 +661,11 @@ public class BranchService {
         branchAccess.assertWrite(workspaceId, userId, b);
         String name = req.getName() == null ? b.getName() : normalizeName(req.getName());
         String reqId = req.getReqId() == null ? b.getReqId() : normalizeReqId(workspaceId, req.getReqId());
-        projectAccess.assertWrite(workspaceId, userId, reqId);
+        /* 共享仓库分支的 reqId 只是主项目，维护权限已按「任一关联项目可写」判定；
+           只有真的换归属项目时才需要校验目标项目写权限 */
+        if (!eq(reqId, b.getReqId())) {
+            projectAccess.assertWrite(workspaceId, userId, reqId);
+        }
         /* 换仓库等于换一套远程事实与命名空间：不在这里支持，避免同步把两条分支的事实搅在一起 */
         String repoId = Texts.trimToNull(req.getRepoId());
         if (repoId != null && !repoId.equals(b.getRepoId())) {

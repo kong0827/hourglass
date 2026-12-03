@@ -47,11 +47,13 @@ public class UserNotificationPreferenceService {
     public static final String VERSION_WATCH = "version_watch";
     /** 用例评审：提交后通知项目负责人评审、通过/驳回后通知用例创建人 */
     public static final String CASE_REVIEW = "case_review";
+    /** 里程碑提醒：目标日前 T-7/T-3/T-1/当天，逾期后每周；首期只开站内 */
+    public static final String MILESTONE_REMINDER = "milestone_reminder";
 
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
             TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
-            VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW));
+            VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
     /**
      * 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准。

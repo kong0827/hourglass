@@ -23,8 +23,12 @@ public class DemandQuery {
     private String versionId;
     private String closeReason;
     private String closeStage;
-    /** high/dueSoon/risk */
+    /** high/dueSoon/risk/confirm；confirm=待确认队列（跨过完成或交付边界但证据还差一步） */
     private String focus;
+    /** 待确认原因：cases/version/evidence；仅 focus=confirm 时生效 */
+    private String confirmReason;
+    /** 待确认视图：snoozed 只看本人稍后的需求；空表示在当前队列中 */
+    private String confirmView;
     private String q;
     /** 负责人账号ID：评审人优先，未评审时回落创建人 */
     private String owner;
@@ -43,6 +47,8 @@ public class DemandQuery {
     private int limit = 50;
     /** 项目可见范围：null 表示不过滤（owner/admin/viewer） */
     private String viewerId;
+    /** 当前登录人：待确认队列按人记录「稍后提醒」 */
+    private String userId;
 
     /** 搜索词里的需求编号（DM-001 / dm1 / 纯数字）；不是编号形态返回 null，走文本匹配 */
     public Integer getItemNo() {

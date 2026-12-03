@@ -162,7 +162,7 @@
   </sql>
 
   <sql id="conditionalDeliveryEvidenceJoins">
-    <if test="q.deliveryStage != null or q.focus == 'risk'">
+    <if test="q.deliveryStage != null or q.focus == 'risk' or q.focus == 'confirm'">
       <include refid="deliveryEvidenceJoins"/>
     </if>
   </sql>
@@ -278,6 +278,36 @@
     LIMIT #{limit}
   </select>
 
+  <!-- 待确认队列：按需求聚合，只提示跨过完成或交付边界、证据还差一步的需求。
+       cases：工作项全部完成但用例未全部通过；version：已完成但没有目标版本；
+       evidence：目标版本已发布，但还没有该需求的有效发布或人工交付。 -->
+  <sql id="confirmCasesCond">
+    COALESCE(ev_task.taskCount, 0) &gt; 0
+    AND COALESCE(ev_task.taskDone, 0) &gt;= COALESCE(ev_task.taskCount, 0)
+    AND COALESCE(ev_case.casePassed, 0) &lt; COALESCE(ev_case.caseCount, 0)
+  </sql>
+
+  <sql id="confirmVersionCond">
+    d.status = 'done' AND d.version_id IS NULL
+  </sql>
+
+  <sql id="confirmEvidenceCond">
+    d.version_id IS NOT NULL AND EXISTS (
+      SELECT 1 FROM project_version pv_confirm
+      WHERE pv_confirm.workspace_id = d.workspace_id AND pv_confirm.id = d.version_id
+        AND pv_confirm.status = 'released')
+  </sql>
+
+  <sql id="confirmQueueCond">
+    d.status IN ('plan', 'done')
+    AND <include refid="effectiveDeliveredAt"/> IS NULL
+    AND (
+      (<include refid="confirmCasesCond"/>)
+      OR (<include refid="confirmVersionCond"/>)
+      OR (<include refid="confirmEvidenceCond"/>)
+    )
+  </sql>
+
   <!-- 分页查询的共享 WHERE：看板单列 / 列表筛选 / 计数复用同一口径 -->
   <sql id="pageWhere">
     WHERE d.workspace_id = #{q.workspaceId}
@@ -297,6 +327,26 @@
       AND d.expect_date IS NOT NULL AND d.expect_date &lt;= DATE_ADD(CURRENT_DATE, INTERVAL 30 DAY)
     </if>
     <if test="q.focus == 'risk'"> AND (<include refid="deliveryRiskExpr"/>) </if>
+    <if test="q.focus == 'confirm'">
+      AND (<include refid="confirmQueueCond"/>)
+      <if test="q.confirmReason == 'cases'"> AND (<include refid="confirmCasesCond"/>) </if>
+      <if test="q.confirmReason == 'version'"> AND (<include refid="confirmVersionCond"/>) </if>
+      <if test="q.confirmReason == 'evidence'"> AND (<include refid="confirmEvidenceCond"/>) </if>
+      <if test="q.userId != null">
+        <choose>
+          <when test="q.confirmView == 'snoozed'">
+            AND EXISTS (SELECT 1 FROM demand_confirm_snooze sn
+                        WHERE sn.workspace_id = d.workspace_id AND sn.demand_id = d.id
+                          AND sn.user_id = #{q.userId} AND sn.snoozed_until &gt; NOW())
+          </when>
+          <otherwise>
+            AND NOT EXISTS (SELECT 1 FROM demand_confirm_snooze sn
+                            WHERE sn.workspace_id = d.workspace_id AND sn.demand_id = d.id
+                              AND sn.user_id = #{q.userId} AND sn.snoozed_until &gt; NOW())
+          </otherwise>
+        </choose>
+      </if>
+    </if>
     <if test="q.owner != null">
       AND (d.reviewer_user_id = #{q.owner} OR d.created_by = #{q.owner})
     </if>
@@ -350,6 +400,9 @@
       </when>
       <when test="q.sort == 'created'">
         ORDER BY d.created_at DESC, d.id
+      </when>
+      <when test="q.sort == 'updated'">
+        ORDER BY d.updated_at DESC, d.id
       </when>
       <otherwise>
         ORDER BY FIELD(d.status, 'review', 'pass', 'plan', 'done', 'closed', 'rej', 'canceled'),
@@ -423,6 +476,37 @@
     <include refid="deliveryEvidenceJoins"/>
     <include refid="pageWhere"/>
   </select>
+
+  <!-- 待确认汇总：与队列同一 WHERE（含项目范围/搜索/我相关），按原因分别计数；不含分页。 -->
+  <select id="confirmCounts" resultType="map">
+    SELECT COUNT(*) AS total,
+           COUNT(DISTINCT d.req_id) AS projects,
+           COALESCE(SUM(CASE WHEN (<include refid="confirmCasesCond"/>) THEN 1 ELSE 0 END), 0) AS cases,
+           COALESCE(SUM(CASE WHEN (<include refid="confirmVersionCond"/>) THEN 1 ELSE 0 END), 0) AS versionCnt,
+           COALESCE(SUM(CASE WHEN (<include refid="confirmEvidenceCond"/>) THEN 1 ELSE 0 END), 0) AS evidenceCnt,
+           COALESCE(MAX(GREATEST(0, DATEDIFF(CURRENT_DATE, DATE(d.updated_at)))), 0) AS oldestDays
+    FROM demand d
+    <include refid="deliveryEvidenceJoins"/>
+    <include refid="pageWhere"/>
+  </select>
+
+  <!-- 待确认「稍后提醒」：按人记录，同一需求同一人只保留一条到期时间。 -->
+  <insert id="upsertConfirmSnooze">
+    INSERT INTO demand_confirm_snooze (workspace_id, demand_id, user_id, snoozed_until, created_at, updated_at)
+    VALUES (#{workspaceId}, #{demandId}, #{userId}, #{until}, NOW(), NOW())
+    ON DUPLICATE KEY UPDATE snoozed_until = VALUES(snoozed_until), updated_at = NOW()
+  </insert>
+
+  <delete id="deleteConfirmSnooze">
+    DELETE FROM demand_confirm_snooze
+    WHERE workspace_id = #{workspaceId} AND demand_id = #{demandId} AND user_id = #{userId}
+  </delete>
+
+  <delete id="deleteConfirmSnoozes">
+    DELETE FROM demand_confirm_snooze
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND demand_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </delete>
 
   <select id="selectWorkpageVersions" resultType="map">
     SELECT COALESCE(d.version_id, '__none') AS versionId,

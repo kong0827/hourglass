@@ -43,6 +43,15 @@ public class MyWorkController {
                 offset == null ? 0 : offset, limit == null ? 20 : limit));
     }
 
+    /** 待我确认：指派给我的人工确认型里程碑 */
+    @GetMapping("/api/my-work/milestones")
+    public ApiResult<Map<String, Object>> milestones(@RequestParam(required = false) Integer offset,
+                                                     @RequestParam(required = false) Integer limit,
+                                                     @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(myWorkService.milestones(ctx.getWsId(), ctx.getUserId(),
+                offset == null ? 0 : offset, limit == null ? 20 : limit));
+    }
+
     /** 我发起的 / 我关注的 / 待我评审：分页、关键词、优先级与项目筛选 */
     @GetMapping("/api/my-demands")
     public ApiResult<Map<String, Object>> demands(@RequestParam(required = false) String view,

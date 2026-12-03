@@ -19,6 +19,8 @@ public class ProjectMilestone {
     private String ownerUserId;
     private Boolean keyMilestone;
     private String note;
+    /** 提前提醒档位，逗号分隔天数；默认 7,3,1,0，空串表示不提醒 */
+    private String reminderOffsets;
     /** 仅人工确认写入；版本型与工作项型由条件实时推导 */
     private LocalDateTime achievedAt;
     private String achievedNote;
