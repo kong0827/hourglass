@@ -4749,6 +4749,14 @@ export function mountReleaseWorkspace(pageHost, opts){
     var sum = det.querySelector("[data-release-advanced-summary]");
     if(sum) sum.textContent = coverageName(a.coverage) + " · " + releaseOperationName(a.operation) + (a.relatedReleaseId ? " · 已关联事件" : "") + (a.result === "failed" ? " · 记录失败" : "");
   }
+  /* 说明与风险默认收起：摘要显示是否已填写，避免两条长文本框把计划表单拉长 */
+  function syncPlanAdvanced(){
+    var det = layer.querySelector("[data-plan-advanced]"); if(!det) return;
+    var sum = det.querySelector("[data-plan-advanced-summary]"); if(!sum) return;
+    var notesEl = layer.querySelector("[data-plan-notes]"), risksEl = layer.querySelector("[data-plan-risks]");
+    var notes = notesEl ? notesEl.value.trim() : "", risks = risksEl ? risksEl.value.trim() : "";
+    sum.textContent = (notes ? "已填说明" : "无说明") + " · " + (risks ? "已填风险" : "无风险");
+  }
   function checkPolicyName(p){ return {strict:"严格", standard:"标准", loose:"宽松"}[p] || "标准"; }
   function checkCaseNames(c){
     return esc(c.caseNo || c.caseId || "") + (c.title ? " · " + esc(c.title) : "") + (c.result ? "（" + esc(c.result === "untested" ? "未执行" : c.result === "blocked" ? "阻塞" : c.result === "failed" ? "失败" : c.result) + "）" : "");
@@ -5597,9 +5605,11 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<div data-plan-sync-host></div>'
       + '<div data-plan-branches-host></div>'
       + (!locked ? '<p class="release-readiness" data-plan-readiness></p>' : '')
-      + heading("说明与状态", "计划说明、风险与回滚方案；计划状态决定能否被实际记录引用。")
+      + heading("说明与状态", "计划说明、风险与回滚方案为选填，收起时摘要显示是否已填写；计划状态决定能否被实际记录引用。")
+      + '<details class="release-advanced" data-plan-advanced><summary>说明与风险 <span class="mute" data-plan-advanced-summary></span></summary>'
       + field("计划说明", '<textarea data-plan-notes maxlength="2000"' + disabled + '>' + esc(p.notes || "") + '</textarea>')
       + field("风险与回滚方案", '<textarea data-plan-risks maxlength="1000"' + disabled + '>' + esc(p.risks || "") + '</textarea>', "建议写清回滚命令、数据兼容处理和回滚后的验证步骤。")
+      + '</details>'
       + field("计划状态", '<select data-plan-status' + disabled + '>' + options([["draft", "草稿"], ["ready", "就绪"], ["canceled", "取消"]].concat(p.status === "completed" ? [["completed", "已完成（只读）"]] : []), p.status || "draft") + '</select>', "只有「就绪」计划可被实际记录直接引用；就绪需要计划时间、负责人和至少 1 个工作项。修改已就绪的计划或取消计划需填写理由。")
       + (!locked ? '<div class="release-save-bar">' + field("计划变更理由", '<textarea class="textarea" rows="2" data-plan-reason maxlength="500" placeholder="修改已就绪计划或取消计划时必填"></textarea>', "修改已就绪计划或取消计划时必填；新建草稿可留空。") + '<p class="release-error" data-plan-error role="alert"></p><div class="release-save-acts"><button class="btn sm primary" data-release-save type="button">' + (p.id ? '保存此计划' : '新建独立计划') + '</button></div></div>' : planLockHTML) + '</section>';
     var actualSection = mayPublish ? '<div class="release-actual"><section class="release-section release-actual-main"><h3>实际发布事实</h3><p class="hint">只填本次真实发生的交付；失败、测试和回滚记录不等于生产生效。只需登记一次结果、不需要回滚 / 重部署 / 偏差说明？<button class="link-btn" type="button" data-release-quick-record>用快速记录页</button></p><div class="form-grid">'
@@ -5624,7 +5634,7 @@ export function mountReleaseWorkspace(pageHost, opts){
         + field("未按计划发布的原因（偏差或异常时必填）", '<textarea data-release-deviationReason maxlength="1000" placeholder="例如：环境临时切换 / 客户紧急窗口 / 计划内 2 项未完成"' + actualDisabled + '>' + esc(a.deviationReason) + '</textarea>', "无计划、环境 / 覆盖 / 范围 / 时间与计划不一致、包含未完成项或发布检查有阻断项时必填；只记录事实，不改写工作项状态。预览被拦时也会定位到这里。")
         + '<p class="release-error" data-actual-error role="alert"></p><div class="release-preview-row"><button class="btn sm" data-release-preview type="button">预览本次范围与预检结果</button><button class="btn sm soft" data-release-ai-fix type="button"' + actualDisabled + ' title="按报错与候选清单给出可确认的字段修正；只改本页表单，不自动保存">让 AI 修正</button><span class="hint">预览通过后，才能在本页右侧「就绪条件」里记录发布。</span></div><div data-release-scope><p class="hint">尚未预览</p></div></section>' + readinessCardHTML() + '</div>' : '';
     var historySection = '<section class="release-section"><h3>发布历史</h3><div class="row row-gap"><select data-history-result aria-label="历史结果">' + options([["", "全部结果"], ["published", "已发布（生产成功，不含回滚）"], ["success", "全部成功（含测试 / 回滚）"], ["failed", "失败"]], filters.result) + '</select><select data-history-environment aria-label="历史环境">' + options([["", "全部环境"]].concat(envs), filters.environment) + '</select><select data-history-operation aria-label="历史操作">' + options([["", "全部操作"], ["deploy", "部署"], ["publish", "发布"], ["redeploy", "重部署"], ["rollback", "回滚"]], filters.operation) + '</select></div><div data-release-record-list></div><div class="row row-gap"><button class="btn sm" data-history-prev type="button">上一页</button><span class="hint" data-history-count></span><button class="btn sm" data-history-next type="button">下一页</button></div></section>';
-    var versionLogSection = '<section class="release-section"><h3>版本操作记录</h3><p class="hint">创建、编辑、开始、关闭 / 取消与范围调整的留痕；与上面的正式发布记录分开，后者只记真实部署事实。</p><div data-version-log><p class="hint">加载中…</p></div></section>';
+    var versionLogSection = '<section class="release-section"><h3>版本操作记录</h3><p class="hint">创建、编辑、开始、关闭 / 取消与范围调整的留痕。</p><div data-version-log><p class="hint">加载中…</p></div></section>';
     var contentSection = '<section class="release-section"><h3>版本内容</h3><p class="hint">目标就绪日：' + esc(v.targetDate || "未设置") + '。版本内容不等于计划范围，更不等于实际发布范围。' + (versionContentLocked(v) ? '已有成功正式发布，内容范围只读；可创建新计划和独立事件。' : '') + '</p><ul class="release-scope">' + contentTasks.map(function(t){ return '<li><a class="snap-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开">' + esc(t.title) + '</a> · ' + esc(colName(t.boardColumn)) + ' ' + taskPublicationHTML(t) + '</li>'; }).join('') + '</ul></section>';
     var banner = planJustSaved ? '<div class="release-next" data-release-next><span>计划已保存' + (planSavedRevision != null ? '（修订 ' + esc(planSavedRevision) + '）' : '') + '。下一步：记录本次实际发布。</span><button class="btn sm primary" type="button" data-release-goto-actual>去记录实际发布</button></div>' : '';
     /* 第 2 步不可用时在顶部直接说明原因，而不是等用户点进来才发现被弹回计划页 */
@@ -5641,7 +5651,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       + (mayPublish ? '<div class="release-panel" id="release-panel-actual" data-release-panel="actual"' + (activeTab === "actual" ? '' : ' hidden') + '>' + actualSection + '</div>' : '')
       + '<div class="release-panel" id="release-panel-history" data-release-panel="history"' + (activeTab === "history" ? '' : ' hidden') + '>' + historySection + versionLogSection + contentSection + '</div>';
     inheritSig = ""; diffSig = "";
-    renderHistory(); renderVersionLog(); renderCheck(); renderPrep(); syncWatch(); syncPlanShareBtn(); syncControls(); syncAdvanced(); updateChecklists(); renderScopeState(true); refreshPlanBranches(); filterPicker("plan"); filterPicker("actual"); error(storageError); UI.wireTooltips(dlg.body);
+    renderHistory(); renderVersionLog(); renderCheck(); renderPrep(); syncWatch(); syncPlanShareBtn(); syncControls(); syncAdvanced(); syncPlanAdvanced(); updateChecklists(); renderScopeState(true); refreshPlanBranches(); filterPicker("plan"); filterPicker("actual"); error(storageError); UI.wireTooltips(dlg.body);
     if(restoreScroll != null){ dlg.scrollTo(restoreScroll); restoreScroll = null; }
     if(entryFocus){ entryFocus = false; focusActual(); }
     if(mayManage && activeTab === "plan") ensurePlanTaskPool();
@@ -5978,7 +5988,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       if(e.target.matches('[data-plan-task]')){ filterPicker("plan"); refreshPlanBranches(); }
       updateChecklists();
       /* 计划面边填边校验「就绪」必填项；非就绪状态不清空其它提示 */
-      if(scope === "plan") validatePlanReady();
+      if(scope === "plan"){ validatePlanReady(); syncPlanAdvanced(); }
       if(e.target.matches('[data-release-operation], [data-release-environment], [data-release-coverage], [data-release-relatedReleaseId], [data-release-planId]')){
         if(e.target.matches('[data-release-operation], [data-release-environment]')) actualDraft.relatedReleaseId = "";
         refreshActualReferences();

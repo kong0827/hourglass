@@ -23,7 +23,7 @@ import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-pan
 import {
   avatarHTML, colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText, priName,
   releaseEnvironmentName, releasePlanNoText, releaseNoText, releaseSnapshotBodyHTML, taskPublicationHTML, taskVersionIds, typeBadgeHTML,
-  VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusTone
+  VERSION_STATUS_META, PLAN_STATUS_META, planStatusTone
 } from "../lib/format.js";
 import { gitEnabled, openBranchById } from "./branches.js";
 
@@ -109,7 +109,7 @@ registerHelp({
 initCaliberHelp();
 
 /* 11-27 原型：详情默认落「概览」，回答「这个版本处在哪一步、还缺什么」；
-   页签＝概览 / 工作项 / 需求 / 发布 / 交付说明。操作记录不再占页签位（动态并入概览最近动态），
+   页签＝概览 / 工作项 / 需求 / 发布 / 交付报告。操作记录不再占页签位（动态并入概览最近动态），
    旧深链 tab=log 仍保留；工时构成等深页仍由 tab=overview 直达 */
 var TABS = [
   { key:"home", label:"概览" },
@@ -168,8 +168,17 @@ function statusName(s){
   /* 收敛到 lib/format 的 VERSION_STATUS_META（P2-11）：版本状态名称与色调全站单一来源 */
   return (VERSION_STATUS_META[s] || {}).name || s || "—";
 }
-function statusTag(s){
-  return versionStatusTagHTML(s);
+function statusTag(s, tip){
+  /* 正常态（计划中 / 进行中）的说明不占版面，收进徽标 title；配色名称仍取 VERSION_STATUS_META 单一来源 */
+  var m = VERSION_STATUS_META[s] || {};
+  return '<span class="tag ' + (m.tone || "ghost") + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>'
+    + esc(m.name || s || "—") + '</span>';
+}
+/* 正常态状态提示：作为状态徽标的 hover，替代整条横幅 */
+function statusTagTip(s){
+  if(s === "planned") return "计划中：可以调整范围；实际发布时间与结果在发布工作台记录，不会改动计划快照。";
+  if(s === "active") return "进行中：范围仍可调整；实际发布时间与结果在发布工作台记录，不会改动计划快照。";
+  return "";
 }
 function dateText(s){ return s ? String(s).substring(0, 10) : ""; }
 function pctText(v){ return (v === null || v === undefined) ? "—" : ((v > 0 ? "+" : "") + v + "%"); }
@@ -416,6 +425,20 @@ function scopeTasks(all, stats){
   });
   return rows;
 }
+function sideId(){ return encodeURIComponent(st.id); }
+function sideTestReq(){ return API.get("/api/versions/" + sideId() + "/test-overview"); }
+function sideMembersReq(){ return API.get("/api/versions/" + sideId() + "/members"); }
+/* 非首屏侧栏数据：空闲 / 进页签时再取，降低首屏并发；已到位或正在加载则不重复请求 */
+function deferSide(fn){
+  if(typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 1500 });
+  else setTimeout(fn, 250);
+}
+function ensureSide(key){
+  var slot = extra[key];
+  if(!st.id || slot.rows || slot.loading || slot.error) return;
+  if(key === "test") fetchSide("test", st.seq, sideTestReq);
+  else if(key === "members") fetchSide("members", st.seq, sideMembersReq);
+}
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
   fetchSide("demands", current, function(){
@@ -434,11 +457,13 @@ function loadSide(current, reqId){
   fetchSide("log", current, function(){ return API.get("/api/versions/" + id + "/release-history"); });
   /* 概览的两块只读聚合：发布检查口径（需求覆盖）与交付说明待确认数；失败只影响概览对应卡片 */
   fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
-  /* 测试页签首屏聚合：范围与计数、计划、提测单与收件人、可通知成员 */
-  fetchSide("test", current, function(){ return API.get("/api/versions/" + id + "/test-overview"); });
-  /* 相关人员：手动名单 + 工作项负责人 + 提测收件人；概览卡片与名单抽屉共用这一份 */
-  fetchSide("members", current, function(){ return API.get("/api/versions/" + id + "/members"); });
   loadNote(current);
+  /* 测试聚合与相关人员不进首屏关键路径：空闲时补取；直接进「测试」页签或打开名单抽屉会即时触发 */
+  deferSide(function(){
+    if(!alive(current)) return;
+    ensureSide("test");
+    ensureSide("members");
+  });
 }
 function loadNote(current){
   var id = encodeURIComponent(st.id);
@@ -588,18 +613,15 @@ function syncDescToggle(){
 }
 /* 工具页「工时与构成」不在常规页签里，进入时补一个临时页签，避免没有选中态 */
 function navTabs(){
-  var list = TABS.concat([{ key:"__delivery", label:"交付说明" }]);
+  var list = TABS.concat([{ key:"__delivery", label:"交付报告" }]);
   return st.tab === "overview" ? list.concat([{ key:"overview", label:"工时与构成" }]) : list;
 }
-/* 状态说明条：一行讲清「现在能做什么、记录去哪里」，替代把锁定原因藏在按钮 disabled 里 */
+/* 状态说明条：只在只读 / 终态占一行解释原因；计划中 / 进行中属正常态，
+   说明收进状态徽标 title（见 statusTagTip），不再整条占用首屏 */
 function statusBannerHTML(){
   var v = st.version || st.stat || {};
   var text, tone = "info";
-  if(v.status === "planned"){
-    text = "当前为计划中：可以调整范围；实际发布时间与结果在发布工作台记录，不会改动计划快照。";
-  }else if(v.status === "active"){
-    text = "当前为进行中：范围仍可调整；实际发布时间与结果在发布工作台记录，不会改动计划快照。";
-  }else if(v.status === "released"){
+  if(v.status === "released"){
     text = "已正式发布：范围与计划快照只读；如需更正，请在发布工作台登记回滚或重部署，不覆盖本次事实。";
     tone = "success";
   }else if(v.status === "closed"){
@@ -705,7 +727,7 @@ function headHTML(){
   return '<header class="vd-head">'
     + '<div class="vd-head-top">' + backBtn()
     + '<h1 class="vd-title" title="' + esc(versionName()) + '">' + esc(versionName()) + '</h1>'
-    + statusTag(v.status) + lock
+    + statusTag(v.status, statusTagTip(v.status)) + lock
     + '<span class="sp"></span>' + switcherHTML()
     + '<button class="icon-btn sm" type="button" data-vd-refresh title="刷新版本详情" aria-label="刷新版本详情">' + icon("refresh", 15) + '</button>'
     + '</div>'
@@ -1059,6 +1081,8 @@ function memberGroupHTML(title, hint, rows, kind, canManage){
 function openMembersSheet(){
   if(!st.id) return;
   var slot = extra.members;
+  /* 名单是懒加载：还没取过就现在补取，避免用户点开时只看到「加载中」 */
+  if(!slot.rows && !slot.loading && !slot.error) ensureSide("members");
   if(slot.error){ toast(slot.error, "bad"); return; }
   if(!slot.rows){ toast("名单还在加载，请稍后重试", "warn"); return; }
   dismissToasts();
@@ -2205,9 +2229,8 @@ function demandsPanelHTML(){
           : '')
         + '</td></tr>';
   }).join("");
-  return panel("已排需求", '<span class="meta-right">' + slot.rows.length + ' 项 · 目标版本指向本版本，不含已关闭</span>',
-    tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th>', body)
-    + '<p class="foot-note">需求按「目标版本」规划，工作项按「计划版本」归组。</p>');
+  return panel("已排需求", '<span class="meta-right" title="需求按「目标版本」规划，工作项按「计划版本」归组。">' + slot.rows.length + ' 项 · 目标版本指向本版本，不含已关闭</span>',
+    tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th>', body));
 }
 
 /* ==================== 发布 ==================== */
@@ -2364,12 +2387,11 @@ function releaseTimelineItemHTML(r){
 function recordsPanel(){
   var slot = extra.records;
   var head = '<div class="panel-head vd-rel-head"><h3>发布记录</h3>'
-    + '<span class="vd-rel-hint">记录存事实：只追加、不可改</span><span class="sp"></span>'
+    + '<span class="vd-rel-hint" title="失败与回滚也保留；生产成功 + 非回滚 + 覆盖版本全部完成后，计划自动变「已完成」。">记录存事实：只追加、不可改</span><span class="sp"></span>'
     + '<span class="seg mini vd-rel-chips" role="group" aria-label="按结果筛选发布记录">'
     + REL_CHIPS.map(function(c){
       return '<button type="button" data-vd-rel-chip="' + c[0] + '" aria-pressed="' + (st.relChip === c[0] ? "true" : "false") + '">' + c[1] + '</button>';
     }).join("") + '</span></div>';
-  var foot = '<p class="foot-note vd-rel-foot">失败与回滚也保留；生产成功 + 非回滚 + 覆盖版本全部完成后，计划自动变「已完成」。</p>';
   if(slot.error) return '<section class="panel vd-panel vd-rel-records">' + head
     + '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p></section>';
   if(!slot.rows) return '<section class="panel vd-panel vd-rel-records">' + head + UI.skeletonRows(2) + '</section>';
@@ -2380,7 +2402,7 @@ function recordsPanel(){
       ? '<ol class="vd-timeline">' + rows.map(releaseTimelineItemHTML).join("") + '</ol>'
       : '<p class="hint vd-tl-empty">没有匹配的发布记录，切换上方筛选看看。</p>')
     : '<div class="vd-rel-empty"><b>还没有发布记录</b><p>发布动作执行完后，回到这里记录真实结果——成功、失败、回滚都算事实。</p></div>';
-  return '<section class="panel vd-panel vd-rel-records">' + head + body + foot + '</section>';
+  return '<section class="panel vd-panel vd-rel-records">' + head + body + '</section>';
 }
 
 /* ==================== 测试（版本提测） ==================== */
@@ -3769,6 +3791,8 @@ function setTab(key){
   if(TAB_KEYS.indexOf(key) === -1 || key === st.tab) return;
   st.tab = key;
   syncRoute(true);
+  /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调 */
+  if(key === "test") ensureSide("test");
   renderAll();
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");
