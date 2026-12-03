@@ -264,6 +264,27 @@
 .wl-loadcell .foot-note{font-size:11px;line-height:16px;white-space:nowrap;}
 .wl-projcell{min-width:150px;font-size:12px;line-height:20px;color:var(--text-2);}
 .wl-projcell b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums;}
+/* 手机档位：按人视图从横向表格折叠为两列信息块，避免隐藏 400px 需要横滑 */
+[data-layout="mobile"] .wl-tbl thead{display:none;}
+[data-layout="mobile"] .wl-tbl,[data-layout="mobile"] .wl-tbl tbody{display:block;width:100%;}
+[data-layout="mobile"] .wl-tbl tbody tr{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;
+  padding:12px 0;border-bottom:1px solid var(--border);
+}
+[data-layout="mobile"] .wl-tbl tbody tr:first-child{padding-top:0;}
+[data-layout="mobile"] .wl-tbl tbody tr:last-child{border-bottom:0;padding-bottom:0;}
+[data-layout="mobile"] .wl-tbl td{display:block;padding:0;border:0;min-width:0;max-width:none;}
+[data-layout="mobile"] .wl-tbl td:first-child{grid-column:1/-1;}
+[data-layout="mobile"] .wl-tbl td:nth-child(2){grid-column:1/-1;}
+[data-layout="mobile"] .wl-tbl td:nth-child(3),
+[data-layout="mobile"] .wl-tbl td:nth-child(4){grid-column:auto;}
+[data-layout="mobile"] .wl-tbl td:nth-child(5),
+[data-layout="mobile"] .wl-tbl td:nth-child(6){grid-column:1/-1;}
+[data-layout="mobile"] .wl-tbl td[data-label]::before{content:attr(data-label);display:block;margin-bottom:3px;font-size:11px;font-weight:500;color:var(--text-3);}
+[data-layout="mobile"] .wl-tbl .wl-loadcell{min-width:0;max-width:none;}
+[data-layout="mobile"] .wl-tbl .wl-loadcell .foot-note{white-space:normal;}
+[data-layout="mobile"] .wl-tbl .wl-week-company{max-width:none;white-space:normal;}
+[data-layout="mobile"] .wl-tbl .wl-projcell{min-width:0;}
 /* —— 成员工作台子页面 —— */
 .member-page{display:flex;flex-direction:column;gap:14px;min-width:0;padding-bottom:24px;}
 .member-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap;padding:var(--space-4);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);}
@@ -428,7 +449,7 @@ button.manager-overload-note:hover{border-color:var(--warning);}
 @media(max-width:1279px){.manager-drill-tbl .drill-cost{display:none;}}
 .manager-overload-note b{color:var(--warning-fg)}.manager-overload-note span{color:var(--text-2);}
 @media(max-width:1279px){.manager-kpis{grid-template-columns:1fr 1fr}.manager-two-col,.manager-chart-grid{grid-template-columns:1fr}.manager-risk-grid{grid-template-columns:1fr}.manager-project-grid{grid-template-columns:1fr 1fr}}
-@media(max-width:760px){.manager-kpis,.manager-project-grid{grid-template-columns:1fr}.manager-epic{grid-template-columns:1fr}.manager-epic-sub{text-align:left}.manager-toolbar{align-items:flex-start}.manager-chart{height:180px}}
+@media(max-width:760px){.manager-kpis{grid-template-columns:1fr 1fr}.manager-project-grid{grid-template-columns:1fr}.manager-epic{grid-template-columns:1fr}.manager-epic-sub{text-align:left}.manager-toolbar{align-items:flex-start}.manager-chart{height:180px}}
 
 /* 项目驾驶舱首屏：目标 + 负责人/计划 + 风险信号 */
 .project-brief{display:flex;gap:var(--space-6);align-items:flex-start;justify-content:space-between;flex-wrap:wrap;}

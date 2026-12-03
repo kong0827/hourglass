@@ -959,6 +959,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
   .access-summary thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
   .access-summary tr{padding:12px;margin-bottom:8px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);}
   .access-summary td{display:grid;grid-template-columns:80px minmax(0,1fr);gap:8px;padding:5px 0;border:0;text-align:left!important;}
+  /* 单元格里的多个子元素统一落在值列，避免自动换行掉进 80px 标签列 */
+  .access-summary td > *{grid-column:2;min-width:0;}
   .access-summary td::before{content:attr(data-label);font-size:12px;color:var(--text-3);}
   .access-summary td:nth-child(1)::before{content:"成员";}
   .access-summary td:nth-child(2)::before{content:"空间角色";}

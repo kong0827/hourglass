@@ -1056,6 +1056,8 @@
   #view-settings .set-toolbar{height:auto;padding:8px 12px;margin:-14px -16px 10px;gap:6px;}
   /* 分组容器里的工具条选择器更具体，手机档位要同步放开固定高度 */
   #view-settings .set-panelgroup > .set-toolbar{height:auto;padding:8px 12px;gap:6px;}
+  /* 工作流分区页签在窄屏放不下，允许换行而不是被容器裁切 */
+  #view-settings .set-toolbar > .seg{flex-wrap:wrap;height:auto;}
   #view-settings .colcfg-head{display:none;}
   #view-settings .colcfg-row{
     grid-template-columns:16px 24px minmax(0,1fr) auto auto;

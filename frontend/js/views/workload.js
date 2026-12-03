@@ -695,12 +695,12 @@ function memberTableRowsHTML(views){
       + avatarHTML(m.name, "sm") + '<b>' + esc(m.name) + '</b></button></div>'
       + '<span class="wl-week-company">' + esc(m.companyName || "未设公司") + ' · ' + esc(roleText) + '</span></td>'
       + '<td><div class="wl-loadcell">' + loadBarHTML(m.loadPct) + '<span class="foot-note" title="' + esc(capacityReason(m)) + '">' + capacityLineHTML(m) + '</span></div></td>'
-      + '<td class="num"><b>' + fmtHours(loadRemainingOf(m)) + '</b></td>'
-      + '<td class="num">' + fmtHours(periodMinutes(m)) + '</td>'
-      + '<td><span class="tag tag-ghost">进行中 ' + mv.counts.doing + '</span> ' + (mv.counts.overdue
+      + '<td class="num" data-label="待完成"><b>' + fmtHours(loadRemainingOf(m)) + '</b></td>'
+      + '<td class="num" data-label="' + esc(periodLabel()) + '已计">' + fmtHours(periodMinutes(m)) + '</td>'
+      + '<td data-label="工作项"><span class="tag tag-ghost">进行中 ' + mv.counts.doing + '</span> ' + (mv.counts.overdue
         ? '<span class="tag tag-danger">逾期 ' + mv.counts.overdue + '</span>'
         : '<span class="tag tag-ghost">逾期 0</span>') + '</td>'
-      + '<td class="wl-projcell">' + (proj || '<span class="roster-empty">暂无参与项目</span>') + '</td>'
+      + '<td class="wl-projcell" data-label="项目工时">' + (proj || '<span class="roster-empty">暂无参与项目</span>') + '</td>'
     + '</tr>';
   }).join("");
 }

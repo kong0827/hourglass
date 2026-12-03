@@ -7,8 +7,12 @@
   background:var(--surface);border:1px solid var(--border);border-radius:11px;
 }
 #view-investment .inv-controls .manager-actions-mobile{flex:1 1 100%;}
-.inv-field{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);min-width:0;}
+.inv-field{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);min-width:0;white-space:nowrap;}
 .inv-field .mini-select{min-width:104px;max-width:190px;}
+/* 项目范围选择器在窄屏沿用全局 100% 宽会挤扁标签，这里改为自适应 */
+@media (max-width:700px){
+  .inv-field .scope-trigger{width:auto;min-width:120px;max-width:none;flex:1 1 auto;}
+}
 .inv-seg{display:inline-flex;padding:3px;background:var(--surface-sunken);border-radius:var(--r-sm);gap:2px;flex:0 0 auto;}
 .inv-seg button{height:26px;padding:0 11px;border-radius:var(--r-xs);font-size:12px;font-weight:600;color:var(--text-2);white-space:nowrap;}
 .inv-seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}

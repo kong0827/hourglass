@@ -437,9 +437,11 @@ function wireMeAnchor(){
   }
   function spy(){
     var panels = view.querySelectorAll(".set-panels .panel[id]");
-    var cur = panels.length ? panels[0].id : null;
+    var cur = null;
     var best = -1e9;
     panels.forEach(function(p){
+      if(!p.offsetParent) return;
+      if(!cur) cur = p.id;
       var top = p.getBoundingClientRect().top;
       if(top - 140 <= 0 && top > best){ best = top; cur = p.id; }
     });

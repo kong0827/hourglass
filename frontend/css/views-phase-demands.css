@@ -1390,7 +1390,7 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
   border:1px solid var(--border);border-radius:var(--r-lg);
 }
 .vlist-scope{position:relative;display:inline-flex;}
-.vlist-scope-select{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--text-3);}
+.vlist-scope-select{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--text-3);white-space:nowrap;}
 .vlist-scope-select>.scope-trigger{min-width:170px;max-width:260px;}
 .vlist-analysis .vlist-scope-btn{height:34px;}
 .vlist-scope-btn{

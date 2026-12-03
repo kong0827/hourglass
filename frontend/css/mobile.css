@@ -850,7 +850,6 @@ body.mob-sheet-open{overflow:hidden;}
 [data-layout="mobile"] .reqdoc-kanban,
 [data-layout="mobile"] .reqdoc-split,
 [data-layout="mobile"] .channel-cards,
-[data-layout="mobile"] .manager-kpis,
 [data-layout="mobile"] .manager-two-col,
 [data-layout="mobile"] .manager-chart-grid,
 [data-layout="mobile"] .manager-risk-grid,
@@ -859,6 +858,8 @@ body.mob-sheet-open{overflow:hidden;}
 [data-layout="mobile"] .ver-grid,
 [data-layout="mobile"] .bkl,
 [data-layout="mobile"] .wsjf-grid{grid-template-columns:1fr;}
+/* 项目驾驶舱 / 风险登记 KPI：窄屏两列，避免逐张单列拉长首屏 */
+[data-layout="mobile"] .manager-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}
 [data-layout="mobile"] .field-row{flex-direction:column;}
 [data-layout="mobile"] .wl-add-grid{grid-template-columns:1fr;}
 [data-layout="mobile"] .wl-add input,[data-layout="mobile"] .wl-add select{min-height:44px;}
