@@ -1,0 +1,2089 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>原型 · 构建部署（自动构建 / 自动升级 / 回滚） · 2026-12-03</title>
+<style>
+/* ===== 设计令牌：与 frontend/css/tokens.css 浅色主题一致 ===== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3; --text-inverse:#FFFFFF; --scrim:rgba(16,24,40,.32);
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-micro:4px; --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ring-focus:0 0 0 3px var(--primary-soft);
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+  --sidebar-w:216px; --topbar-h:46px;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;background:var(--bg-app);color:var(--text);font:13px/1.55 var(--font-sans);-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;}
+input,select,textarea{font:inherit;color:inherit;}
+a{color:var(--primary-fg);}
+[hidden]{display:none !important;}
+.spacer{flex:1 1 auto;}
+.mono{font-family:var(--font-mono);}
+.tiny{font-size:11px;color:var(--text-3);}
+.muted{color:var(--text-3);}
+.strong{font-weight:650;color:var(--text);}
+.num{font-variant-numeric:tabular-nums;}
+
+/* ===== 基础控件 ===== */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text-2);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s,background .15s;}
+.btn:hover{border-color:var(--border-strong);color:var(--text);}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn.primary:hover{filter:brightness(.96);}
+.btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.btn.danger{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg);}
+.btn.sm{height:28px;padding:0 10px;font-size:12px;border-radius:7px;}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.btn svg{flex:0 0 auto;}
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text);}
+.link-btn{border:0;background:none;padding:0;color:var(--primary-fg);font-size:12px;cursor:pointer;}
+.link-btn:hover{text-decoration:underline;}
+.link-btn:disabled{color:var(--text-3);opacity:.6;cursor:not-allowed;text-decoration:none;}
+.tag{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 7px;border-radius:var(--r-pill);font-size:11px;line-height:1;white-space:nowrap;font-weight:600;}
+.tag-primary{background:var(--primary-soft);color:var(--primary-fg);}
+.tag-ghost{background:var(--surface-sunken);color:var(--text-3);font-weight:550;}
+.tag-success{background:var(--success-soft);color:var(--success-fg);}
+.tag-warning{background:var(--warning-soft);color:var(--warning-fg);}
+.tag-danger{background:var(--danger-soft);color:var(--danger-fg);}
+.tag-info{background:var(--info-soft);color:var(--info-fg);}
+.tag-plain{border:1px solid var(--border);background:var(--surface);color:var(--text-3);font-weight:550;}
+.dot{width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.45;display:inline-block;margin:0 5px;vertical-align:1px;}
+.avatar{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;flex:0 0 auto;}
+
+/* 状态徽标 */
+.st{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:99px;font-size:10.5px;font-weight:650;white-space:nowrap;}
+.st i{width:5px;height:5px;border-radius:50%;background:currentColor;flex:0 0 auto;}
+.st.success{background:var(--success-soft);color:var(--success-fg);}
+.st.failed{background:var(--danger-soft);color:var(--danger-fg);}
+.st.running{background:var(--info-soft);color:var(--info-fg);}
+.st.running i{animation:blink 1s infinite;}
+.st.queued,.st.canceled{background:var(--surface-sunken);color:var(--text-3);}
+.st.rolled{background:var(--warning-soft);color:var(--warning-fg);}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* ===== 外壳 ===== */
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:12px;height:var(--topbar-h);padding:0 16px 0 18px;background:var(--surface);border-bottom:1px solid var(--border);}
+.brand{display:flex;align-items:center;gap:8px;width:calc(var(--sidebar-w) - 34px);flex:0 0 auto;font-size:14.5px;font-weight:700;letter-spacing:.02em;}
+.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--primary);color:#fff;box-shadow:var(--shadow-xs);}
+.ws-pill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-sunken);font-size:12px;color:var(--text-2);white-space:nowrap;}
+.ws-pill i{width:6px;height:6px;border-radius:50%;background:var(--success);}
+.search-fake{display:flex;align-items:center;gap:7px;height:28px;width:236px;padding:0 9px;border:1px solid var(--border);border-radius:7px;color:var(--text-3);font-size:12px;background:var(--surface-sunken);white-space:nowrap;}
+.topbar-right{display:flex;align-items:center;gap:10px;margin-left:auto;}
+.shell{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);min-height:calc(100vh - var(--topbar-h));}
+.sidenav{position:sticky;top:var(--topbar-h);align-self:start;height:calc(100vh - var(--topbar-h));overflow:auto;padding:12px 10px 10px;border-right:1px solid var(--border);background:var(--surface);}
+.nav-sec{display:block;margin:10px 9px 4px;font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.05em;}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;height:31px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text-2);font-size:12.5px;font-weight:500;text-align:left;cursor:pointer;}
+.nav-item svg{width:16px;height:16px;flex:0 0 auto;opacity:.9;}
+.nav-item:hover{background:var(--surface-hover);color:var(--text);}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650;}
+.nav-item .new-dot{margin-left:auto;display:inline-flex;align-items:center;height:16px;padding:0 5px;border-radius:5px;background:var(--plum-soft);color:var(--plum-fg);font-size:9.5px;font-weight:700;}
+.main{min-width:0;padding:14px 20px 40px;}
+
+/* ===== 原型横幅 / 页头 ===== */
+.proto-banner{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:8px 10px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);background:var(--surface);font-size:12px;color:var(--text-3);flex-wrap:wrap;}
+.proto-banner .pb-tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;background:var(--plum-soft);color:var(--plum-fg);font-size:10.5px;font-weight:700;letter-spacing:.03em;}
+.proto-banner b{color:var(--text-2);font-weight:650;}
+.proto-banner .pb-acts{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.proto-banner .pb-lab{font-size:10.5px;font-weight:600;color:var(--text-3);}
+.crumb{display:flex;align-items:center;gap:6px;margin-bottom:9px;font-size:12px;color:var(--text-3);}
+.crumb b{color:var(--text-2);font-weight:600;}
+.page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px;}
+.page-head h1{display:flex;align-items:center;gap:8px;margin:0;font-size:19px;line-height:1.25;font-weight:700;letter-spacing:-.01em;}
+.page-sub{margin:3px 0 0;font-size:11.5px;color:var(--text-3);line-height:1.6;}
+.page-head .actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:0 0 auto;}
+
+/* ===== 页签 ===== */
+.tabs{display:flex;align-items:center;gap:18px;height:40px;padding:0 14px;border:1px solid var(--border);border-bottom:0;border-radius:var(--r-lg) var(--r-lg) 0 0;background:var(--surface);}
+.tab{position:relative;height:40px;padding:0;border:0;background:none;color:var(--text-3);font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+.tab:hover{color:var(--text);}
+.tab.on{color:var(--text);}
+.tab.on::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--primary);border-radius:2px;}
+.tab .cnt{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--surface-sunken);color:var(--text-3);font-size:10px;font-weight:650;}
+.panel{border:1px solid var(--border);border-top:0;border-radius:0 0 var(--r-lg) var(--r-lg);background:var(--surface);overflow:hidden;}
+.panel.plain{border-top:1px solid var(--border);border-radius:var(--r-lg);margin-bottom:10px;}
+
+/* ===== 工具条 ===== */
+.toolbar{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px;border-bottom:1px solid var(--border);background:var(--surface);}
+.toolbar .spacer{flex:1 1 auto;}
+.tf-search{display:flex;align-items:center;gap:6px;height:30px;width:250px;padding:0 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-3);}
+.tf-search input{flex:1 1 auto;min-width:0;height:26px;border:0;background:transparent;padding:0;outline:none;font-size:12px;color:var(--text);}
+.tf-search:focus-within{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+.seg{display:inline-flex;gap:1px;height:26px;padding:2px;border-radius:7px;background:var(--surface-sunken);}
+.seg button{height:22px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--text-3);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;}
+.seg button:hover{color:var(--text);}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}
+.mini-select{height:30px;padding:0 26px 0 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12px;color:var(--text-2);outline:none;}
+.mini-select:focus{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+
+/* ===== KPI ===== */
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px;}
+.kpi{padding:11px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.kpi .k{font-size:10.5px;font-weight:600;color:var(--text-3);letter-spacing:.02em;}
+.kpi .v{display:flex;align-items:center;gap:6px;margin-top:3px;font-size:14.5px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kpi .s{margin-top:2px;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ===== 流水线卡 ===== */
+.pipe-card{border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);margin-bottom:10px;overflow:hidden;}
+.pipe-head{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border);background:linear-gradient(90deg,var(--primary-soft),var(--surface) 55%);}
+.pipe-ico{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:var(--surface);border:1px solid var(--primary-border);color:var(--primary-fg);flex:0 0 auto;}
+.pipe-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.pipe-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;color:var(--text);}
+.pipe-desc{font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.pipe-acts{display:flex;align-items:center;gap:6px;margin-left:auto;flex:0 0 auto;}
+.pipe-body{display:flex;align-items:center;gap:14px;padding:10px 14px;flex-wrap:wrap;}
+.pipe-kv{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3);}
+.pipe-kv b{color:var(--text-2);font-weight:600;}
+.pipe-kv .ok{color:var(--success-fg);font-weight:650;}
+.pipe-kv .warn{color:var(--warning-fg);font-weight:650;}
+
+/* ===== 表格 ===== */
+.tbl-head,.tbl-row{display:grid;align-items:center;gap:10px;padding:0 14px;}
+.tbl-head{height:34px;background:var(--tbl-head);border-bottom:1px solid var(--head-border);font-size:11px;font-weight:550;color:var(--text-3);}
+.tbl-row{min-height:54px;border-bottom:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--text-2);}
+.tbl-row:last-child{border-bottom:0;}
+.tbl-row:hover{background:var(--surface-hover);}
+.tbl-row .cell-main{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.tbl-row .cell-main b{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tbl-row .cell-main span{font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tbl-row .mono{font-size:11.5px;}
+.row-acts{display:flex;align-items:center;gap:4px;justify-content:flex-end;}
+.builds-grid{grid-template-columns:74px minmax(0,1.6fr) 96px 88px 64px 118px;}
+.deploys-grid{grid-template-columns:76px minmax(0,1.4fr) 64px 76px 74px 92px 112px;}
+.artifacts-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1.2fr) 70px 106px 82px 138px;}
+.rels-grid{grid-template-columns:72px 76px 72px minmax(0,1.2fr) 82px 88px 92px 118px;}
+.path-chip{display:inline-flex;align-items:center;padding:1px 5px;border:1px solid var(--border);border-radius:5px;background:var(--surface-sunken);font:10.5px var(--font-mono);color:var(--text-2);white-space:nowrap;}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:2px 0 10px;padding:8px 10px;border:1px dashed var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.flow .fi{font-size:11px;color:var(--text-2);white-space:nowrap;}
+.flow .fa{font-size:10px;color:var(--text-3);opacity:.55;}
+.hook-box{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
+.hook-head{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;}
+.hook-ico{display:grid;place-items:center;width:24px;height:24px;border-radius:6px;background:var(--warning-soft);color:var(--warning-fg);flex:0 0 auto;}
+.hook-title{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.hook-title b{font-size:12px;font-weight:650;color:var(--text);}
+.hook-title span{font-size:10.5px;line-height:1.5;color:var(--text-3);}
+.hook-side{display:flex;align-items:center;gap:8px;}
+.mf-list{display:flex;flex-direction:column;gap:6px;}
+.mf-row{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
+.mf-ico{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-3);flex:0 0 auto;}
+.mf-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.mf-main b{font-size:11.5px;font-weight:600;color:var(--text);}
+.mf-main span{font-size:10px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.mf-row > .num{white-space:nowrap;flex:0 0 auto;}
+.manifest-box{border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);padding:3px 10px;}
+.mf-line{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:11px;color:var(--text-3);}
+.mf-line:last-child{border-bottom:0;}
+.mf-line .mono{min-width:0;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.empty-row{padding:34px 16px;text-align:center;color:var(--text-3);font-size:12px;}
+.empty-row .e-ico{display:grid;place-items:center;width:34px;height:34px;margin:0 auto 8px;border-radius:9px;background:var(--surface-sunken);color:var(--text-3);}
+
+/* ===== 部署横幅 ===== */
+.prod-banner{display:flex;align-items:center;gap:10px;margin:12px 14px;padding:10px 12px;border:1px solid var(--success-border);border-radius:var(--r-md);background:linear-gradient(90deg,var(--success-soft),var(--surface) 65%);}
+.prod-banner .pb-ico{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--success-border);color:var(--success-fg);flex:0 0 auto;}
+.prod-banner .pb-main{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.prod-banner .pb-main b{font-size:12.5px;font-weight:650;color:var(--text);}
+.prod-banner .pb-main span{font-size:11px;color:var(--text-3);}
+.prod-banner .pb-side{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto;}
+
+/* ===== 构建抽屉 ===== */
+.drawer-layer{position:fixed;inset:0;z-index:80;display:flex;justify-content:flex-end;}
+.drawer-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .18s var(--ease-out);}
+.drawer{position:relative;display:flex;flex-direction:column;width:800px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .22s var(--ease-out);}
+@keyframes slide{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.dr-head{flex:0 0 auto;display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 22px;border-bottom:1px solid var(--border);}
+.dr-head .head-ico{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--info-soft);color:var(--info-fg);flex:0 0 auto;}
+.dr-title{min-width:0;flex:1 1 auto;}
+.dr-title-line{display:flex;align-items:center;gap:8px;min-width:0;}
+.dr-title h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dr-sub{margin-top:1px;font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.dr-body{flex:1 1 auto;min-height:0;overflow:auto;padding:18px 22px 28px;}
+.dr-grid{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;align-items:start;}
+.dr-left{display:flex;flex-direction:column;gap:12px;min-width:0;}
+.dr-side{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.dr-card{padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.dr-card h3{margin:0 0 10px;font-size:12.5px;font-weight:650;color:var(--text);display:flex;align-items:center;gap:6px;}
+.dr-card h3 .hint{font-weight:550;color:var(--text-3);font-size:11px;}
+.dr-foot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:10px 20px;border-top:1px solid var(--border);background:var(--surface);}
+.dr-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
+
+/* 步骤 */
+.steps{display:flex;flex-direction:column;}
+.step{display:flex;gap:10px;padding:10px 0;border-bottom:1px dashed var(--border);}
+.step:last-child{border-bottom:0;padding-bottom:0;}
+.step:first-child{padding-top:0;}
+.step .si{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;border:1.5px solid var(--border-strong);color:var(--text-4);background:var(--surface);}
+.step.done .si{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg);}
+.step.run .si{border-color:var(--primary);color:var(--primary);}
+.step.run .si::after{content:"";width:9px;height:9px;border:2px solid transparent;border-top-color:var(--primary);border-right-color:var(--primary);border-radius:50%;animation:spin .7s linear infinite;}
+.step.fail .si{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg);}
+@keyframes spin{to{transform:rotate(360deg)}}
+.step .sm{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.step .sm b{font-size:12px;font-weight:600;color:var(--text);}
+.step .sm span{font-size:11px;color:var(--text-3);}
+.step .st-time{font-size:10.5px;color:var(--text-4);font-variant-numeric:tabular-nums;flex:0 0 auto;}
+
+/* 日志 */
+.log{height:252px;overflow:auto;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);padding:10px 12px;font:11.5px/1.8 var(--font-mono);color:var(--text-2);}
+.log .ln{white-space:pre-wrap;word-break:break-all;}
+.log .t{color:var(--text-4);margin-right:7px;}
+.log .cmd{color:var(--text);font-weight:600;}
+.log .ok{color:var(--success-fg);}
+.log .err{color:var(--danger-fg);}
+.log .warn{color:var(--warning-fg);}
+.log .mut{color:var(--text-3);}
+.log-empty{padding:22px 0;text-align:center;color:var(--text-3);font-size:11.5px;}
+
+/* 事实行 */
+.kv{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;min-height:30px;padding:4px 0;border-bottom:1px dashed var(--border);font-size:12px;}
+.kv:last-child{border-bottom:0;}
+.kv .k{color:var(--text-3);flex:0 0 auto;}
+.kv .v{color:var(--text-2);text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.kv .v.mono{font-size:11.5px;}
+.copy-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-sunken);font:11px var(--font-mono);color:var(--text-2);cursor:pointer;}
+.copy-chip:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+
+/* 开关 */
+.switch{position:relative;display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;}
+.switch input{position:absolute;opacity:0;pointer-events:none;}
+.switch .track{position:relative;width:34px;height:20px;border-radius:99px;background:var(--surface-active);transition:background .15s;flex:0 0 auto;}
+.switch .track::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:var(--shadow-xs);transition:transform .15s;}
+.switch input:checked + .track{background:var(--primary);}
+.switch input:checked + .track::after{transform:translateX(14px);}
+.switch input:disabled + .track{opacity:.5;}
+.switch .sw-lab{font-size:12px;color:var(--text-2);}
+.switch .sw-lab b{font-weight:600;color:var(--text);}
+
+/* 设置卡片 */
+.set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 14px 14px;}
+.set-card{padding:13px 14px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.set-card.wide{grid-column:1/-1;}
+.set-card h3{margin:0 0 4px;font-size:12.5px;font-weight:650;color:var(--text);}
+.set-card .sc-sub{margin:0 0 10px;font-size:11px;line-height:1.55;color:var(--text-3);}
+.set-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:34px;border-bottom:1px dashed var(--border);}
+.set-row:last-child{border-bottom:0;}
+.set-row .sr-lab{font-size:12px;color:var(--text-2);}
+.set-row .sr-lab span{display:block;font-size:10.5px;color:var(--text-3);}
+.set-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface);}
+.set-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
+.check-line{display:flex;align-items:flex-start;gap:8px;padding:6px 0;font-size:12px;color:var(--text-2);}
+.check-line input{margin-top:2px;}
+.check-line span{font-size:10.5px;color:var(--text-3);display:block;}
+
+/* ===== 抽屉式新建 ===== */
+.sheet-layer{position:fixed;inset:0;z-index:85;display:flex;justify-content:flex-end;}
+.sheet{position:relative;display:flex;flex-direction:column;width:540px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .2s var(--ease-out);}
+.sheet-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 20px;border-bottom:1px solid var(--border);}
+.sheet-head h2{margin:0;font-size:15px;font-weight:650;flex:1 1 auto;}
+.sheet-body{flex:1 1 auto;overflow:auto;padding:16px 20px 24px;}
+.sheet-foot{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid var(--border);}
+.sheet-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px;}
+.field > label{font-size:11.5px;font-weight:600;color:var(--text-2);}
+.field .fh{font-size:10.5px;color:var(--text-3);line-height:1.55;}
+.input,.select,.textarea{width:100%;border:1px solid var(--border);border-radius:7px;background:var(--surface);outline:none;font-size:12px;color:var(--text);}
+.input,.select{height:34px;padding:0 10px;}
+.textarea{padding:8px 10px;min-height:72px;resize:vertical;line-height:1.6;}
+.input:focus,.select:focus,.textarea:focus{border-color:var(--primary-border);box-shadow:var(--ring-focus);}
+.repo-chip{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.repo-chip .rc-ico{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:var(--surface);border:1px solid var(--border);color:var(--text-2);flex:0 0 auto;}
+.repo-chip .rc-main{display:flex;flex-direction:column;gap:1px;min-width:0;}
+.repo-chip .rc-main b{font-size:12px;font-weight:600;color:var(--text);}
+.repo-chip .rc-main span{font-size:10.5px;color:var(--text-3);}
+.commit-list{display:flex;flex-direction:column;gap:6px;max-height:238px;overflow:auto;}
+.commit-card{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);cursor:pointer;}
+.commit-card:hover{border-color:var(--border-strong);}
+.commit-card.on{border-color:var(--primary-border);background:var(--primary-soft);}
+.commit-card .cc-radio{width:14px;height:14px;margin-top:2px;border:1.5px solid var(--border-strong);border-radius:50%;background:var(--surface);flex:0 0 auto;position:relative;}
+.commit-card.on .cc-radio{border-color:var(--primary);}
+.commit-card.on .cc-radio::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--primary);}
+.commit-card .cc-main{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 auto;}
+.commit-card .cc-main b{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.commit-card .cc-main span{font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.commit-card .cc-sha{font:10.5px var(--font-mono);color:var(--text-3);flex:0 0 auto;}
+.commit-card.failed-hint .cc-main b::after{content:" · 上次构建失败";color:var(--danger-fg);font-weight:550;font-size:10px;}
+
+/* ===== 弹窗 ===== */
+.modal-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;}
+.modal-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .16s var(--ease-out);}
+.modal{position:relative;width:600px;max-width:100%;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xl);overflow:hidden;animation:pop .16s var(--ease-out);}
+.modal.sm{width:560px;}
+@keyframes pop{from{transform:translateY(-4px);opacity:.7}to{transform:none;opacity:1}}
+.modal-head{display:flex;align-items:center;gap:10px;padding:16px 18px 0;}
+.modal-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em;flex:1 1 auto;}
+.modal-sub{margin:6px 18px 12px;font-size:12px;line-height:1.65;color:var(--text-3);}
+.modal-body{padding:0 18px 4px;max-height:62vh;overflow:auto;}
+.modal-foot{display:flex;align-items:center;gap:8px;padding:12px 18px 16px;border-top:1px solid var(--border);}
+.modal-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
+.summary{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);padding:4px 12px;margin-bottom:12px;}
+.warn-box{display:flex;align-items:flex-start;gap:8px;margin:10px 0 4px;padding:9px 10px;border:1px solid var(--warning-border);border-radius:var(--r-sm);background:var(--warning-soft);color:var(--warning-fg);font-size:11.5px;line-height:1.65;}
+.warn-box b{font-weight:650;}
+.info-box{display:flex;align-items:flex-start;gap:8px;margin:10px 0 4px;padding:9px 10px;border:1px solid var(--info-border);border-radius:var(--r-sm);background:var(--info-soft);color:var(--info-fg);font-size:11.5px;line-height:1.65;}
+
+/* 说明面板 */
+.spec-layer{position:fixed;inset:0;z-index:110;display:flex;justify-content:flex-end;}
+.spec-scrim{position:absolute;inset:0;background:rgba(16,24,40,.18);}
+.spec-panel{position:relative;display:flex;flex-direction:column;width:470px;max-width:100vw;height:100%;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-xl);animation:slide .2s var(--ease-out);}
+.spec-head{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px 0 20px;border-bottom:1px solid var(--border);}
+.spec-head h2{margin:0;font-size:15px;font-weight:650;flex:1 1 auto;}
+.spec-body{flex:1 1 auto;overflow:auto;padding:16px 20px 32px;}
+.spec-body h3{margin:16px 0 7px;font-size:12.5px;font-weight:650;color:var(--text);}
+.spec-body h3:first-child{margin-top:0;}
+.spec-body p{margin:0 0 8px;font-size:12px;line-height:1.75;color:var(--text-2);}
+.spec-body ol,.spec-body ul{margin:0 0 10px;padding-left:18px;font-size:12px;line-height:1.8;color:var(--text-2);}
+.spec-body li::marker{color:var(--text-4);}
+.spec-body b{color:var(--text);font-weight:650;}
+.spec-body code{padding:1px 4px;border:1px solid var(--border);border-radius:4px;background:var(--surface-sunken);font:11px var(--font-mono);}
+.spec-flow{display:flex;flex-direction:column;gap:0;margin:6px 0 12px;}
+.spec-step{display:flex;gap:9px;position:relative;padding-bottom:12px;}
+.spec-step:last-child{padding-bottom:0;}
+.spec-step .n{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);font-size:10.5px;font-weight:700;flex:0 0 auto;z-index:1;}
+.spec-step:not(:last-child)::before{content:"";position:absolute;left:9.5px;top:20px;bottom:0;width:1px;background:var(--border);}
+.spec-step .t{font-size:12px;line-height:1.65;color:var(--text-2);}
+.spec-step .t b{display:block;color:var(--text);}
+.spec-note{padding:9px 10px;border-radius:7px;background:var(--warning-soft);color:var(--warning-fg);font-size:11.5px;line-height:1.65;}
+.spec-note.info{background:var(--info-soft);color:var(--info-fg);}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:30px;z-index:200;transform:translate(-50%,8px);display:flex;align-items:center;gap:7px;max-width:min(680px,calc(100vw - 40px));padding:9px 12px;border:1px solid var(--border);border-radius:9px;background:var(--text);color:var(--text-inverse);font-size:12px;line-height:1.5;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;}
+.toast.on{opacity:1;transform:translate(-50%,0);}
+.toast .ti{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:rgba(255,255,255,.14);flex:0 0 auto;}
+/* 截图直达态：关掉进场动画，避免 headless 截图截到半透明中间帧 */
+.shot-still *{animation:none!important;transition:none!important;}
+
+/* 小屏 */
+@media (max-width:1180px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .dr-grid{grid-template-columns:minmax(0,1fr);}
+  .dr-side{max-width:560px;}
+  .set-grid{grid-template-columns:1fr;}
+  .search-fake{display:none;}
+}
+@media (max-width:760px){
+  .shell{grid-template-columns:1fr;}
+  .sidenav{display:none;}
+  .topbar{padding:0 10px;gap:8px;}
+  .topbar .brand{width:auto;}
+  .ws-pill{display:none;}
+  .main{padding:12px;}
+  .proto-banner .pb-acts{margin-left:0;width:100%;flex-wrap:wrap;}
+  .page-head{flex-direction:column;gap:8px;}
+  .page-head .actions{margin-left:0;width:100%;flex-wrap:wrap;}
+  .kpis{grid-template-columns:1fr;}
+  .toolbar{height:auto;flex-wrap:wrap;padding:8px 12px;}
+  .tf-search{width:100%;}
+  .builds-grid,.deploys-grid,.artifacts-grid,.rels-grid{grid-template-columns:1fr 1fr;}
+  .tbl-head{display:none;}
+  .tbl-row{border:1px solid var(--border);border-radius:8px;margin:8px;padding:10px;grid-template-columns:1fr;}
+  .pipe-body{flex-wrap:wrap;row-gap:6px;}
+  .drawer,.sheet{width:100vw;}
+  .dr-foot{flex-wrap:wrap;}
+  .dr-foot .hint{flex:0 0 100%;margin-right:0;}
+  .mf-line > span:first-child{white-space:nowrap;flex:0 0 auto;}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2h12M6 22h12M7 2v4l5 6 5-6V2M7 22v-4l5-6 5 6v4"/></svg>
+    </span>
+    沙漏
+  </div>
+  <span class="ws-pill"><i></i>产品研发空间</span>
+  <div class="search-fake">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    搜索工作项、文档、构建
+  </div>
+  <div class="topbar-right">
+    <span class="tiny">孔祥金</span>
+    <span class="avatar">孔</span>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="sidenav">
+    <span class="nav-sec">工作</span>
+    <button class="nav-item" data-view="mine">我的工作</button>
+    <button class="nav-item" data-view="projects">项目</button>
+    <button class="nav-item" data-view="versions">版本</button>
+    <span class="nav-sec">交付</span>
+    <button class="nav-item" data-view="plans" id="navRelease">发布计划</button>
+    <button class="nav-item on" data-view="ci" id="navCI">构建部署 <span class="new-dot">新增</span></button>
+    <button class="nav-item" data-view="test">测试</button>
+    <button class="nav-item" data-view="bugs">缺陷</button>
+    <span class="nav-sec">知识</span>
+    <button class="nav-item" data-view="docs">文档</button>
+    <span class="nav-sec">洞察</span>
+    <button class="nav-item" data-view="reports">报表</button>
+  </aside>
+
+  <main class="main" id="main"></main>
+</div>
+
+<div id="overlayRoot"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ============================================================
+   原型状态与假数据
+   ============================================================ */
+var state = {
+  view: "ci",            /* ci | release | other */
+  ciTab: "builds",       /* builds | deploys | artifacts | pipeline */
+  role: "admin",         /* admin | member | viewer */
+  scenario: "normal",
+  builds: [],
+  deployments: [],
+  releases: [],
+  pipelineId: "pl-hourglass",
+  pipeFilter: "all",
+  buildStatus: "all",
+  depOp: "all",
+  artPipe: "all",
+  artKeep: "all",
+  hooks: { pre: true, post: true, timeout: 60, policy: "block" },
+  prodBuildId: "B-20261203-02",
+  activeBuildId: null,
+  activeDeployId: null,
+  newBuild: { pipeId: "pl-hourglass", branch: "main", commit: "a3f9c21", mode: "all" },
+  pendingDeployId: null,
+  rollbackDepId: null,
+  specOpen: false,
+  timers: [],
+  seqBuild: 3,
+  seqDep: 12,
+  seqRel: 11
+};
+
+/* 流水线：一个项目仓库一条；构建方式可按项目不同 */
+var PIPELINES = [
+  { id: "pl-hourglass", name: "沙漏", repo: "kong0827/hourglass", provider: "GitHub",
+    kind: "static", kindName: "后端 jar + 前端静态包",
+    backend: "Maven · JDK 8", backendCmd: "mvn -B -DskipTests clean package",
+    frontend: "静态直出 · 无 npm 构建", frontendCmd: "—（前端为静态文件，仅打 SW 版本号）",
+    artifact: "hourglass-server.jar + frontend.tar.gz", health: "/hourglass/api/health", service: "hourglass",
+    deploy: "替换 jar + 同步前端目录", keep: 5 },
+  { id: "pl-erp", name: "ERP 管理台", repo: "gitlab.example.com/erp/erp-web", provider: "GitLab",
+    kind: "vue", kindName: "后端 jar + Vue 前端包",
+    backend: "Maven · JDK 8", backendCmd: "mvn -B -DskipTests clean package",
+    frontend: "Vue 2 · npm run build:prod", frontendCmd: "npm ci && npm run build:prod", dist: "dist/",
+    artifact: "erp-server.jar + dist.tar.gz", health: "/erp/api/health", service: "erp-api",
+    deploy: "替换 jar + 同步 dist 到 Nginx 目录", keep: 5 }
+];
+function pipeOf(id){ return PIPELINES.find(function(p){ return p.id === id; }) || PIPELINES[0]; }
+function curPipe(){ return pipeOf(state.pipelineId); }
+function isVue(p){ return p && p.kind === "vue"; }
+
+var ARTIFACT_ROOT = "/opt/hourglass/artifacts";
+var HOOK_PRE = "deploy/hooks/pre-deploy.sh";
+var HOOK_POST = "deploy/hooks/post-deploy.sh";
+
+var BRANCHES = [
+  { name: "main", commits: [
+    { sha: "a3f9c21", full: "a3f9c21e0b7d44c9a1b2c3d4e5f60718293a4b5c", subject: "fix: 发布工作台按钮间距与构建记录对齐", author: "孔祥金", at: "今天 09:32" },
+    { sha: "7b2d110", full: "7b2d1104c9e1a2b3c4d5e6f708192a3b4c5d6e7f", subject: "feat: 新增构建产物条带与部署入口", author: "孔祥金", at: "今天 09:05", failed: true },
+    { sha: "e14c8a0", full: "e14c8a09b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3", subject: "docs: 补充发布与构建说明", author: "孔祥金", at: "昨天 18:40" },
+    { sha: "2f0a9de", full: "2f0a9de8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2", subject: "test: 注册表用例纳入 create_version", author: "孔祥金", at: "昨天 16:22" }
+  ]},
+  { name: "release/1.7", commits: [
+    { sha: "c81e004", full: "c81e004a1b2c3d4e5f60718293a4b5c6d7e8f901", subject: "chore: 1.7 收口，更新 SW 缓存版本", author: "孔祥金", at: "昨天 18:05" },
+    { sha: "5d2f8ac", full: "5d2f8ac7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1", subject: "fix: 导出编码兼容 Excel", author: "孔祥金", at: "昨天 15:12" }
+  ]}
+];
+
+var ERP_BRANCHES = [
+  { name: "main", commits: [
+    { sha: "9c4e712", full: "9c4e712b3d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a", subject: "feat(vue): 订单列表支持批量导出", author: "陈晓", at: "今天 08:50" },
+    { sha: "41ab903", full: "41ab903e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a", subject: "fix(vue): 修复菜单折叠状态丢失", author: "陈晓", at: "昨天 17:31", failed: true },
+    { sha: "d70c1e8", full: "d70c1e8f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b", subject: "chore: 升级 vue-cli 到 5.0.8", author: "陈晓", at: "昨天 15:02" }
+  ]},
+  { name: "release/2.3", commits: [
+    { sha: "8b7c6d5", full: "8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c", subject: "chore: 2.3 版本冻结", author: "陈晓", at: "昨天 19:02" }
+  ]}
+];
+function branchesOf(pipeId){ return pipeId === "pl-erp" ? ERP_BRANCHES : BRANCHES; }
+
+var BASE_BUILDS = [
+  { id: "B-20261203-02", pipeId: "pl-hourglass", status: "success", branch: "main", sha: "a3f9c21", subject: "fix: 发布工作台按钮间距与构建记录对齐", author: "孔祥金", at: "今天 09:38", dur: "3m12s", size: "62.4 MB", digest: "9f2c8d1a7e3b4c2d", trigger: "push main", mode: "全部", deployed: true },
+  { id: "B-20261203-01", pipeId: "pl-hourglass", status: "failed", branch: "main", sha: "7b2d110", subject: "feat: 新增构建产物条带与部署入口", author: "孔祥金", at: "今天 09:12", dur: "1m48s", size: "—", digest: "—", trigger: "手动", mode: "全部", error: "后端编译失败：RequirementDocController.java:128 找不到符号", deployed: false },
+  { id: "B-20261202-11", pipeId: "pl-erp", status: "success", branch: "main", sha: "9c4e712", subject: "feat(vue): 订单列表支持批量导出", author: "陈晓", at: "昨天 19:34", dur: "4m22s", size: "18.6 MB", digest: "3c7e91b0d5a2f684", trigger: "push main", mode: "全部", deployed: false },
+  { id: "B-20261202-10", pipeId: "pl-erp", status: "failed", branch: "main", sha: "41ab903", subject: "fix(vue): 修复菜单折叠状态丢失", author: "陈晓", at: "昨天 17:40", dur: "2m07s", size: "—", digest: "—", trigger: "手动", mode: "全部", error: "npm run build:prod 失败：dist 未生成", deployed: false },
+  { id: "B-20261202-03", pipeId: "pl-hourglass", status: "success", branch: "release/1.7", sha: "c81e004", subject: "chore: 1.7 收口，更新 SW 缓存版本", author: "孔祥金", at: "昨天 18:05", dur: "2m56s", size: "62.1 MB", digest: "77ab31c9e2f4a8b1", trigger: "push release/1.7", mode: "全部", deployed: true },
+  { id: "B-20261202-02", pipeId: "pl-hourglass", status: "success", branch: "main", sha: "e14c8a0", subject: "docs: 补充发布与构建说明", author: "孔祥金", at: "昨天 16:40", dur: "3m01s", size: "62.3 MB", digest: "5b8e2f7c1d9a3b64", trigger: "MR 合并", mode: "全部", deployed: true },
+  { id: "B-20261202-01", pipeId: "pl-hourglass", status: "canceled", branch: "main", sha: "2f0a9de", subject: "test: 注册表用例纳入 create_version", author: "孔祥金", at: "昨天 16:22", dur: "0m42s", size: "—", digest: "—", trigger: "手动", mode: "全部", deployed: false },
+  { id: "B-20261201-01", pipeId: "pl-hourglass", status: "success", branch: "main", sha: "9b1c7d2", subject: "perf: 构建记录列表改为懒加载", author: "孔祥金", at: "12-01 20:12", dur: "3m05s", size: "62.0 MB", digest: "b7e6d5c4a3f29180", trigger: "push main", mode: "全部", deployed: false },
+  { id: "B-20261201-02", pipeId: "pl-hourglass", status: "success", branch: "release/1.7", sha: "5d2f8ac", subject: "fix: 导出编码兼容 Excel", author: "孔祥金", at: "12-01 18:46", dur: "2m51s", size: "61.8 MB", digest: "a1b2c3d4e5f60718", trigger: "push release/1.7", mode: "全部", deployed: true },
+  { id: "B-20261129-01", pipeId: "pl-hourglass", status: "success", branch: "main", sha: "3d8f1a2", subject: "feat: 周报筛选条件持久化", author: "孔祥金", at: "11-29 15:20", dur: "2m47s", size: "61.9 MB", digest: "c3d4e5f60718293a", trigger: "push main", mode: "全部", deployed: false }
+];
+
+var BASE_DEPLOYS = [
+  { id: "DEP-012", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261203-02", env: "生产", result: "success", by: "自动", at: "今天 09:52", sql: 0, auto: true, checkpoint: "ci-B-20261203-02", rel: "REL-011", related: null },
+  { id: "DEP-011", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-03", env: "生产", result: "success", by: "孔祥金", at: "昨天 18:20", sql: 2, auto: false, checkpoint: "ci-B-20261202-03", rel: "REL-010", related: null },
+  { id: "DEP-010", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-02", env: "生产", result: "success", by: "孔祥金", at: "昨天 17:02", sql: 0, auto: false, checkpoint: "ci-B-20261202-02", rel: "REL-009", related: null },
+  { id: "DEP-009", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261201-01", env: "生产", result: "failed", by: "自动", at: "12-02 10:20", sql: 1, auto: true, checkpoint: "ci-B-20261201-01", rel: "REL-008", related: "DEP-008", note: "后置命令超时，已自动回滚" },
+  { id: "DEP-008", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "rollback", buildId: "B-20261201-02", env: "生产", result: "success", by: "自动", at: "12-02 10:21", sql: 0, auto: true, checkpoint: "ci-B-20261201-02", rel: "REL-007", related: "DEP-009", note: "自动回滚到上一成功产物" }
+];
+
+var BASE_RELEASES = [
+  { no: "REL-011", op: "deploy", result: "success", buildId: "B-20261203-02", env: "生产", by: "孔祥金", at: "今天 09:52", related: null },
+  { no: "REL-010", op: "deploy", result: "success", buildId: "B-20261202-03", env: "生产", by: "孔祥金", at: "昨天 18:20", related: null },
+  { no: "REL-009", op: "deploy", result: "success", buildId: "B-20261202-02", env: "生产", by: "孔祥金", at: "昨天 17:02", related: null },
+  { no: "REL-008", op: "deploy", result: "failed", buildId: "B-20261201-01", env: "生产", by: "孔祥金", at: "12-02 10:20", related: "REL-007" },
+  { no: "REL-007", op: "rollback", result: "success", buildId: "B-20261201-02", env: "生产", by: "自动", at: "12-02 10:21", related: "REL-008" }
+];
+
+/* ============================================================
+   工具函数
+   ============================================================ */
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function depHook(d){ return (d && d.hook) || state.hooks; }
+function hookSummary(hk){
+  var names = [];
+  if(hk.pre) names.push("前置");
+  if(hk.post) names.push("后置");
+  if(!names.length) return "未启用";
+  return names.join(" + ") + " · " + hk.timeout + "s · " + (hk.policy === "block" ? "失败阻断并回滚" : "失败仅告警");
+}
+function byId(id){ return document.getElementById(id); }
+function buildOf(id){ return state.builds.find(function(b){ return b.id === id; }); }
+function depOf(id){ return state.deployments.find(function(d){ return d.id === id; }); }
+function canDo(what){
+  if(what === "build") return state.role === "admin" || state.role === "member";
+  return state.role === "admin";
+}
+function nowText(){
+  var d = new Date();
+  return "今天 " + String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+}
+function clearTimers(){ state.timers.forEach(function(t){ clearTimeout(t); clearInterval(t); }); state.timers = []; }
+function later(fn, ms){ state.timers.push(setTimeout(fn, ms)); }
+
+function toast(msg, kind){
+  var el = byId("toast");
+  el.innerHTML = '<span class="ti">' + (kind === "bad" ? "!" : kind === "warn" ? "!" : "✓") + '</span><span>' + esc(msg) + '</span>';
+  el.classList.add("on");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function(){ el.classList.remove("on"); }, 2800);
+}
+
+function statusPill(s){
+  var map = {
+    success: ["success","成功"], failed: ["failed","失败"], running: ["running","运行中"],
+    queued: ["queued","排队中"], canceled: ["canceled","已取消"], rolled: ["rolled","已回滚"]
+  };
+  var m = map[s] || ["queued","未知"];
+  return '<span class="st ' + m[0] + '"><i></i>' + m[1] + '</span>';
+}
+function opName(op){
+  return op === "deploy" ? "部署并升级" : op === "rollback" ? "回滚" : op === "upgrade" ? "自动升级" : "部署";
+}
+function triggerName(t){
+  if(t === "push main") return "push main";
+  return t;
+}
+function shortSha(b){ return b ? b.sha : "—"; }
+function fullSha(b, salt){
+  var base = ((b && b.digest && b.digest !== "—") ? b.digest : "0000000000000000").replace(/[^a-f0-9]/gi, "").toLowerCase();
+  var pad = "3f7c1a9b5d2e8f4061c3b7a9d5e2f8406b1c9d3a7f5e2c8b4d6a0f1e3c5b7d9a";
+  var s = base + pad;
+  if(salt) s = String(salt) + s;
+  return s.slice(0, 64);
+}
+function isRollbackTarget(buildId){
+  return state.deployments.some(function(d){ return d.op === "rollback" && d.buildId === buildId && d.result === "success"; });
+}
+function artifactRows(){
+  var seen = {};
+  return state.builds.filter(function(b){ return b.status === "success"; }).map(function(b){
+    var p = pipeOf(b.pipeId);
+    seen[p.id] = (seen[p.id] || 0) + 1;
+    var keep = b.id === state.prodBuildId ? "prod"
+      : isRollbackTarget(b.id) ? "rollback"
+      : seen[p.id] > p.keep ? "prune" : "keep";
+    return { b: b, p: p, keep: keep, ordinal: seen[p.id] };
+  });
+}
+function keepTag(k){
+  if(k === "prod") return '<span class="tag tag-success">生产运行</span>';
+  if(k === "rollback") return '<span class="tag tag-info">回滚目标</span>';
+  if(k === "prune") return '<span class="tag tag-warning">待清理</span>';
+  return '<span class="tag tag-ghost">保留</span>';
+}
+function artifactFiles(b){
+  var p = pipeOf(b.pipeId);
+  var vue = isVue(p);
+  return [
+    { name: vue ? "erp-server.jar" : "hourglass-server.jar", size: vue ? "16.2 MB" : "58.2 MB", sha: fullSha(b) },
+    { name: vue ? "dist.tar.gz" : "frontend.tar.gz", size: vue ? "2.4 MB" : "4.2 MB", sha: fullSha(b, "7f") },
+    { name: "manifest.json", size: "1.1 KB", sha: fullSha(b, "c1") }
+  ];
+}
+
+/* ============================================================
+   导航与主视图
+   ============================================================ */
+function resetData(){
+  state.builds = clone(BASE_BUILDS);
+  state.deployments = clone(BASE_DEPLOYS);
+  state.releases = clone(BASE_RELEASES);
+  state.prodBuildId = "B-20261203-02";
+  state.seqBuild = 3; state.seqDep = 12; state.seqRel = 11;
+  state.activeBuildId = null;
+  state.pipelineId = "pl-hourglass";
+  state.pipeFilter = "all";
+  state.buildStatus = "all";
+  state.depOp = "all";
+  state.artPipe = "all";
+  state.artKeep = "all";
+  state.hooks = { pre: true, post: true, timeout: 60, policy: "block" };
+  state.newBuild = { pipeId: "pl-hourglass", branch: "main", commit: "a3f9c21", mode: "all" };
+  state.pendingDeployId = null;
+  state.rollbackDepId = null;
+  clearTimers();
+  closeOverlays();
+}
+
+function setView(v){
+  if(v !== "ci" && v !== "release"){
+    toast("原型仅开放「构建部署」与「版本 → 发布工作台」两个入口");
+    return;
+  }
+  state.view = v;
+  document.querySelectorAll(".nav-item").forEach(function(n){ n.classList.remove("on"); });
+  var target = v === "ci" ? document.getElementById("navCI") : document.getElementById("navRelease");
+  if(target) target.classList.add("on");
+  render();
+}
+
+function render(){
+  var main = byId("main");
+  main.innerHTML = state.view === "ci" ? renderCI() : renderRelease();
+  wire();
+}
+
+function renderCI(){
+  var html = '';
+  html += '<div class="proto-banner">'
+    + '<span class="pb-tag">原型</span>'
+    + '<span>一个入口三条开关：<b>自动构建 · 自动部署升级 · 失败回滚</b>；构建方式按项目配置（JDK 8 / Vue）</span>'
+    + '<span class="pb-acts">'
+    + '<span class="pb-lab">场景</span>'
+    + '<span class="seg" role="group" aria-label="场景">'
+    + scenBtn("normal","正常") + scenBtn("failure","构建失败") + scenBtn("auto","自动升级") + scenBtn("empty","空态")
+    + '</span>'
+    + '<span class="pb-lab">角色</span>'
+    + '<span class="seg" role="group" aria-label="角色">'
+    + roleBtn("admin","管理员") + roleBtn("member","成员") + roleBtn("viewer","访客")
+    + '</span>'
+    + '<button class="btn sm" data-act="open-spec">交互说明</button>'
+    + '</span>'
+    + '</div>';
+
+  var prod = buildOf(state.prodBuildId);
+  var latest = state.builds.filter(function(b){ return b.status === "success"; })[0];
+  var autoOn = state.scenario === "auto";
+  html += '<div class="crumb"><b>产品研发空间</b><span>/</span><span>构建部署</span></div>';
+  html += '<div class="page-head">'
+    + '<div><h1>构建部署</h1><p class="page-sub">合并 main 自动构建；构建成功可按开关自动部署并升级，失败自动回滚。</p></div>'
+    + '<div class="actions">'
+    + '<select class="mini-select" data-pipeline aria-label="流水线">'
+    + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (x.id === state.pipelineId ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(x.provider) + '</option>'; }).join("")
+    + '</select>'
+    + '<button class="btn sm" data-act="open-settings">设置</button>'
+    + '<button class="btn sm primary" data-act="open-new"' + (canDo("build") ? '' : ' disabled title="仅项目成员及以上可发起构建"') + '>'
+    + ico("play",13) + '运行一次</button>'
+    + '</div></div>';
+
+  html += '<div class="kpis">'
+    + '<div class="kpi"><div class="k">生产运行</div><div class="v">' + esc(pipeOf(prod ? prod.pipeId : state.pipelineId).name) + ' · ' + esc(prod ? prod.id : "—") + '</div><div class="s">' + esc(prod ? prod.branch + ' @ ' + prod.sha : "暂无部署") + ' · ' + esc(prod ? prod.at : '—') + '</div></div>'
+    + '<div class="kpi"><div class="k">最近构建</div><div class="v">' + (latest ? statusPill(latest.status) : '—') + '</div><div class="s">' + esc(latest ? pipeOf(latest.pipeId).name + ' · ' + latest.id + ' · ' + latest.dur : "还没有构建") + '</div></div>'
+    + '<div class="kpi"><div class="k">自动部署</div><div class="v">' + (autoOn ? '<span class="tag tag-success">已开启</span>' : '<span class="tag tag-ghost">未开启</span>') + '</div><div class="s">构建成功后部署 + 健康检查；失败自动回滚</div></div>'
+    + '</div>';
+
+  html += '<div class="tabs">'
+    + tabBtn("builds","构建记录", state.builds.length)
+    + tabBtn("deploys","部署记录", state.deployments.length)
+    + tabBtn("artifacts","制品", artifactRows().length)
+    + tabBtn("pipeline","设置", 0)
+    + '</div><div class="panel">';
+  if(state.ciTab === "builds") html += renderBuildsTab();
+  else if(state.ciTab === "deploys") html += renderDeploysTab();
+  else if(state.ciTab === "artifacts") html += renderArtifactsTab();
+  else html += renderPipelineTab();
+  html += '</div>';
+  return html;
+}
+
+function scenBtn(v,label){ return '<button type="button" data-scen="' + v + '" aria-pressed="' + (state.scenario === v ? "true" : "false") + '">' + label + '</button>'; }
+function roleBtn(v,label){ return '<button type="button" data-role="' + v + '" aria-pressed="' + (state.role === v ? "true" : "false") + '">' + label + '</button>'; }
+function tabBtn(v,label,cnt){
+  return '<button class="tab' + (state.ciTab === v ? ' on' : '') + '" data-tab="' + v + '">' + label + (cnt ? '<span class="cnt">' + cnt + '</span>' : '') + '</button>';
+}
+
+function renderBuildsTab(){
+  var list = state.builds.filter(function(b){
+    var byPipe = state.pipeFilter === "all" || b.pipeId === state.pipeFilter;
+    var byStatus = state.buildStatus === "all" || b.status === state.buildStatus;
+    return byPipe && byStatus;
+  });
+  var html = '<div class="toolbar">'
+    + '<select class="mini-select" data-pipe-filter aria-label="项目">'
+    + '<option value="all"' + (state.pipeFilter === "all" ? ' selected' : '') + '>全部项目</option>'
+    + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (state.pipeFilter === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join("")
+    + '</select>'
+    + '<select class="mini-select" data-build-status aria-label="状态">'
+    + [["all","全部状态"],["success","成功"],["failed","失败"],["running","运行中"]].map(function(x){
+        return '<option value="' + x[0] + '"' + (state.buildStatus === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join("")
+    + '</select>'
+    + '<div class="spacer"></div>'
+    + '<div class="tf-search">' + ico("search",13) + '<input type="search" placeholder="搜索构建号、提交信息" aria-label="搜索构建"></div>'
+    + '</div>';
+
+  html += '<div class="tbl-head builds-grid"><span>状态</span><span>构建 / 提交</span><span>分支</span><span>触发</span><span>耗时</span><span style="text-align:right">操作</span></div>';
+  if(!list.length){
+    html += '<div class="empty-row"><div class="e-ico">' + ico("box",17) + '</div>没有符合条件的构建。代码合并到 main 后会自动构建，也可以点「运行一次」。</div>';
+  } else {
+    html += list.map(buildRowHTML).join("");
+  }
+  return html;
+}
+
+function buildRowHTML(b){
+  var p = pipeOf(b.pipeId);
+  var acts = '<button class="link-btn" data-act="open-build" data-id="' + b.id + '">详情</button>';
+  if(b.status === "success"){
+    acts += ' <button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>部署</button>';
+  }
+  if(b.status === "failed"){
+    acts += ' <button class="link-btn" data-act="retry-build" data-id="' + b.id + '"' + (canDo("build") ? '' : ' disabled') + '>重试</button>';
+  }
+  return '<div class="tbl-row builds-grid">'
+    + '<span>' + statusPill(b.status) + '</span>'
+    + '<span class="cell-main"><b><span class="tag tag-ghost">' + esc(p.name) + '</span> <span class="mono">' + esc(b.id) + '</span></b><span>' + esc(b.subject) + '</span></span>'
+    + '<span class="mono">' + esc(b.branch) + '</span>'
+    + '<span class="tiny">' + esc(triggerName(b.trigger)) + '</span>'
+    + '<span class="tiny num">' + esc(b.dur) + '</span>'
+    + '<span class="row-acts">' + acts + '</span>'
+    + '</div>';
+}
+
+function renderDeploysTab(){
+  var list = state.deployments.filter(function(d){ return state.depOp === "all" || d.op === state.depOp; });
+  var html = '<div class="toolbar">'
+    + '<select class="mini-select" data-dep-op aria-label="操作">'
+    + [["all","全部操作"],["deploy","部署"],["rollback","回滚"]].map(function(x){
+        return '<option value="' + x[0] + '"' + (state.depOp === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join("")
+    + '</select>'
+    + '<div class="spacer"></div><span class="tiny">回滚新增记录、不删历史；数据库不随回滚，SQL 只前滚</span></div>';
+  html += '<div class="tbl-head deploys-grid"><span>编号</span><span>构建 / 代码版本</span><span>环境</span><span>结果</span><span>执行人</span><span>时间</span><span style="text-align:right">操作</span></div>';
+  if(!list.length){
+    html += '<div class="empty-row"><div class="e-ico">' + ico("server",17) + '</div>还没有部署记录。构建成功后点「部署」。</div>';
+  } else {
+    html += list.map(depRowHTML).join("");
+  }
+  return html;
+}
+
+function depRowHTML(d){
+  var b = buildOf(d.buildId);
+  var acts = '<button class="link-btn" data-act="open-deploy-detail" data-id="' + d.id + '">详情</button>';
+  if(d.result === "success" && d.op !== "rollback"){
+    acts += ' <button class="link-btn" data-act="open-rollback" data-id="' + d.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>回滚</button>';
+  }
+  return '<div class="tbl-row deploys-grid">'
+    + '<span class="cell-main"><b class="mono">' + esc(d.id) + '</b><span>' + (d.op === "rollback" ? '<span class="tag tag-warning">回滚</span>' : '<span class="tag tag-primary">部署</span>') + '</span></span>'
+    + '<span class="cell-main"><b class="mono">' + esc(d.buildId) + '</b><span>' + esc(b ? pipeOf(b.pipeId).name + ' · ' + b.branch + ' @ ' + b.sha : "构建已清理") + (d.note ? ' · ' + esc(d.note) : '') + '</span></span>'
+    + '<span>' + esc(d.env) + '</span>'
+    + '<span>' + statusPill(d.result) + '</span>'
+    + '<span class="tiny">' + esc(d.by) + '</span>'
+    + '<span class="tiny">' + esc(d.at) + '</span>'
+    + '<span class="row-acts">' + acts + '</span>'
+    + '</div>';
+}
+
+function renderArtifactsTab(){
+  var all = artifactRows();
+  var list = all.filter(function(r){
+    var byPipe = state.artPipe === "all" || r.b.pipeId === state.artPipe;
+    var byKeep = state.artKeep === "all" || r.keep === state.artKeep;
+    return byPipe && byKeep;
+  });
+  var html = '<div class="toolbar">'
+    + '<select class="mini-select" data-art-pipe aria-label="项目">'
+    + '<option value="all"' + (state.artPipe === "all" ? ' selected' : '') + '>全部项目</option>'
+    + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (state.artPipe === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join("")
+    + '</select>'
+    + '<select class="mini-select" data-art-keep aria-label="保留状态">'
+    + [["all","全部保留状态"],["prod","生产运行"],["rollback","回滚目标"],["keep","保留"],["prune","待清理"]].map(function(x){
+        return '<option value="' + x[0] + '"' + (state.artKeep === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join("")
+    + '</select>'
+    + '<div class="spacer"></div>'
+    + '<span class="tiny">目录 <code class="path-chip">' + ARTIFACT_ROOT + '</code> · 每个项目保留最近 5 份；生产与回滚目标不清理</span>'
+    + '</div>';
+  html += '<div class="tbl-head artifacts-grid"><span>构建 / 项目</span><span>产物</span><span>大小</span><span>sha256</span><span>保留</span><span style="text-align:right">操作</span></div>';
+  if(!list.length){
+    html += '<div class="empty-row"><div class="e-ico">' + ico("box",17) + '</div>没有符合条件的制品。构建成功后会落到产物目录，可随时用来部署或回滚。</div>';
+  } else {
+    html += list.map(artifactRowHTML).join("");
+  }
+  return html;
+}
+
+function artifactRowHTML(r){
+  var b = r.b, p = r.p;
+  var acts = '';
+  if(r.keep === "prune"){
+    acts = '<button class="link-btn" disabled title="超出保留份数，下次构建后清理">部署</button>';
+  } else {
+    acts = '<button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>部署</button>';
+  }
+  acts += ' <button class="link-btn" data-act="open-manifest" data-id="' + b.id + '">清单</button>'
+    + ' <button class="link-btn" data-act="open-build" data-id="' + b.id + '">详情</button>';
+  return '<div class="tbl-row artifacts-grid">'
+    + '<span class="cell-main"><b><span class="tag tag-ghost">' + esc(p.name) + '</span> <span class="mono">' + esc(b.id) + '</span></b><span>' + esc(b.branch + ' @ ' + b.sha + ' · ' + b.at) + '</span></span>'
+    + '<span class="cell-main"><b class="mono" style="font-size:11.5px">' + esc(p.artifact) + '</b><span>3 个文件 · 含 manifest.json</span></span>'
+    + '<span class="tiny num">' + esc(b.size) + '</span>'
+    + '<span><button class="copy-chip" data-act="copy-digest" data-digest="' + esc(fullSha(b)) + '">' + esc(fullSha(b).slice(0,10)) + '… ' + ico("copy",11) + '</button></span>'
+    + '<span>' + keepTag(r.keep) + '</span>'
+    + '<span class="row-acts">' + acts + '</span>'
+    + '</div>';
+}
+
+function renderPipelineTab(){
+  var auto = state.scenario === "auto";
+  var p = curPipe();
+  var admin = state.role === "admin";
+  var hk = state.hooks;
+  var dis = admin ? '' : ' disabled title="维护命令仅空间管理员可修改"';
+  var frontRows = isVue(p)
+    ? '<div class="set-row"><span class="sr-lab">安装依赖<span>按 lockfile 安装，命中 ~/.npm 缓存时更快</span></span><span class="mono tiny">npm ci</span></div>'
+      + '<div class="set-row"><span class="sr-lab">构建命令</span><span class="mono tiny">npm run build:prod</span></div>'
+      + '<div class="set-row"><span class="sr-lab">产物目录</span><span class="mono tiny">' + esc(p.dist) + '</span></div>'
+    : '<div class="set-row"><span class="sr-lab">前端构建<span>静态文件无需编译，仅生成 SW 缓存版本号</span></span><span class="mono tiny">node tools/stamp-sw.js --inplace</span></div>'
+      + '<div class="set-row"><span class="sr-lab">前端产物</span><span class="mono tiny">frontend/ → frontend.tar.gz</span></div>';
+  var flow = ["校验产物","备份","应用 SQL","切换产物","重启","健康检查","后置命令"].map(function(s, i, a){
+    return '<span class="fi">' + esc(s) + '</span>' + (i < a.length - 1 ? '<span class="fa">→</span>' : '');
+  }).join("");
+  return '<div class="set-grid">'
+    + '<div class="set-card">'
+    + '<h3>项目与仓库</h3><p class="sc-sub">一个项目一条流水线，切换不影响其他项目。</p>'
+    + '<div class="set-row"><span class="sr-lab">流水线</span><select class="mini-select" data-pipeline aria-label="流水线">'
+    + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (x.id === state.pipelineId ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join("")
+    + '</select></div>'
+    + '<div class="set-row"><span class="sr-lab">仓库<span>' + esc(p.repo) + '</span></span><span class="tag tag-success">已连接 · ' + esc(p.provider) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">默认分支</span><select class="mini-select">'
+    + branchesOf(p.id).map(function(b){ return '<option>' + esc(b.name) + '</option>'; }).join("")
+    + '</select></div>'
+    + '<label class="check-line"><input type="checkbox" checked><span><b style="font-size:12px;color:var(--text-2)">合并到 main 自动构建</b>：push 或 MR 合并都触发；release/* 只手动</span></label>'
+    + '</div>'
+    + '<div class="set-card">'
+    + '<h3>构建方式</h3><p class="sc-sub">按项目声明构建步骤；runner 只装用到的工具链。</p>'
+    + '<div class="set-row"><span class="sr-lab">项目类型</span><span class="tag tag-plain">' + esc(p.kindName) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">后端<span>' + esc(p.backend) + '</span></span><span class="mono tiny">' + esc(p.backendCmd) + '</span></div>'
+    + frontRows
+    + '<div class="set-row"><span class="sr-lab">产物</span><span class="mono tiny">' + esc(p.artifact) + '</span></div>'
+    + '</div>'
+    + '<div class="set-card wide">'
+    + '<h3>部署与升级</h3><p class="sc-sub">部署机只负责从制品目录切换产物、重启和健康检查；首期只支持生产。</p>'
+    + '<div class="set-row"><span class="sr-lab">自动部署并升级<span>构建成功后自动切换产物、重启、健康检查</span></span><label class="switch"><input type="checkbox" ' + (auto ? 'checked' : '') + ' data-toggle="autoDeploy"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">失败自动回滚<span>健康检查或后置命令失败时切回上一运行版本</span></span><label class="switch"><input type="checkbox" ' + (auto ? 'checked' : '') + ' data-toggle="autoRollback"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">健康检查<span>返回 200 视为升级成功</span></span><span class="mono tiny">' + esc(p.health) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">部署方式</span><span class="tiny">' + esc(p.deploy) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">产物目录<span>只读；按构建号落盘，部署与回滚都从这里取</span></span><span class="mono tiny">' + ARTIFACT_ROOT + '/&lt;构建号&gt;/</span></div>'
+    + '<div class="set-row"><span class="sr-lab">产物保留</span><select class="mini-select"><option>最近 5 份</option><option>最近 10 份</option><option>最近 20 份</option></select></div>'
+    + '<div class="hook-box">'
+    + '<div class="hook-head"><span class="hook-ico">' + ico("settings",14) + '</span><div class="hook-title"><b>维护命令</b><span>只执行仓库里固定路径的脚本，不提供任意命令编辑；' + (admin ? '修改对下一次部署生效' : '仅空间管理员可修改') + '。</span></div></div>'
+    + '<div class="flow" aria-label="部署步骤">' + flow + '</div>'
+    + '<div class="set-row"><span class="sr-lab">前置命令<span>切换产物前执行；失败则中止部署</span></span><span class="hook-side"><code class="path-chip">' + HOOK_PRE + '</code><label class="switch"><input type="checkbox" ' + (hk.pre ? 'checked' : '') + dis + ' data-toggle="hookPre"><span class="track"></span></label></span></div>'
+    + '<div class="set-row"><span class="sr-lab">后置命令<span>重启并健康检查后执行；失败可按策略处理</span></span><span class="hook-side"><code class="path-chip">' + HOOK_POST + '</code><label class="switch"><input type="checkbox" ' + (hk.post ? 'checked' : '') + dis + ' data-toggle="hookPost"><span class="track"></span></label></span></div>'
+    + '<div class="set-row"><span class="sr-lab">命令超时</span><select class="mini-select" data-hook-timeout' + dis + '>'
+    + [60,120,300].map(function(n){ return '<option value="' + n + '"' + (hk.timeout === n ? ' selected' : '') + '>' + n + ' 秒</option>'; }).join("")
+    + '</select></div>'
+    + '<div class="set-row"><span class="sr-lab">命令失败</span><select class="mini-select" data-hook-policy' + dis + '>'
+    + [["block","阻断并自动回滚"],["warn","仅告警，继续完成"]].map(function(x){ return '<option value="' + x[0] + '"' + (hk.policy === x[0] ? ' selected' : '') + '>' + x[1] + '</option>'; }).join("")
+    + '</select></div>'
+    + '</div>'
+    + '</div>'
+    + '</div>'
+    + '<div class="set-foot"><span class="hint">发起构建：项目成员及以上 · 部署/回滚：空间管理员或项目负责人 · 维护命令：空间管理员 · runner 在线（JDK 8 · Maven · Node 20）</span>'
+    + '<button class="btn sm" data-act="save-settings">保存</button>'
+    + '<button class="btn sm primary" data-act="save-settings">保存并运行一次</button></div>';
+}
+
+/* ============================================================
+   发布工作台（版本页入口）
+   ============================================================ */
+function renderRelease(){
+  var html = '';
+  html += '<div class="proto-banner">'
+    + '<span class="pb-tag">原型</span>'
+    + '<span>版本 → 发布工作台：<b>实际发布</b>页签新增「构建产物」条带，部署后自动写入发布记录</span>'
+    + '<span class="pb-acts"><button class="btn sm" data-act="back-ci">去构建部署</button><button class="btn sm" data-act="open-spec">交互说明</button></span>'
+    + '</div>';
+  html += '<div class="crumb"><b>项目 Alpha</b><span>/</span><b>版本 v1.8</b><span>/</span><span>发布工作台</span></div>';
+  html += '<div class="page-head"><div><h1>v1.8 发布工作台</h1><p class="page-sub">计划 → 构建 → 部署并升级 → 实际记录；回滚从记录行发起。</p></div>'
+    + '<div class="actions"><span class="tag tag-warning">待发布</span><button class="btn sm">交付报告</button><button class="btn sm">分享</button></div></div>';
+  html += '<div class="tabs"><button class="tab" data-rel-tab="plan">计划</button><button class="tab on" data-rel-tab="actual">实际发布</button><button class="tab" data-rel-tab="history">历史与内容</button></div>';
+  html += '<div class="panel">';
+  html += '<div class="pipe-card" style="margin:12px 14px">'
+    + '<div class="pipe-head"><span class="pipe-ico">' + ico("git",17) + '</span>'
+    + '<div class="pipe-main"><div class="pipe-title">构建产物 <span class="tag tag-plain">kong0827/hourglass</span></div>'
+    + '<div class="pipe-desc">当前生产 = ' + esc(state.prodBuildId) + ' · 部署成功后自动带入下面记录</div></div>'
+    + '<div class="pipe-acts"><button class="btn sm" data-act="open-history">全部构建</button>'
+    + '<button class="btn sm primary" data-act="open-new"' + (canDo("build") ? '' : ' disabled') + '>' + ico("play",13) + '新建构建</button></div></div>'
+    + '<div class="pipe-body">'
+    + '<span class="pipe-kv">最近成功 <b class="mono">' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).id || "—") + '</b></span>'
+    + '<span class="pipe-kv">代码版本 <b class="mono">' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).sha || "—") + '</b></span>'
+    + '<span class="pipe-kv">产物 <b class="mono">' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).digest || "—") + '</b></span>'
+    + '<span class="spacer"></span>'
+    + '<button class="btn sm soft" data-act="deploy-build" data-id="' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).id || "") + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>用此产物部署并升级</button>'
+    + '</div></div>';
+
+  html += '<div class="toolbar"><span class="tiny">正式发布记录 <b class="strong">' + state.releases.length + '</b> 条</span><div class="spacer"></div>'
+    + '<select class="mini-select"><option>全部环境</option><option>生产</option></select>'
+    + '<select class="mini-select"><option>全部操作</option><option>部署</option><option>回滚</option></select></div>';
+  html += '<div class="tbl-head rels-grid"><span>记录</span><span>环境</span><span>操作</span><span>产物 / 构建</span><span>结果</span><span>执行人</span><span>时间</span><span style="text-align:right">操作</span></div>';
+  if(!state.releases.length){
+    html += '<div class="empty-row"><div class="e-ico">' + ico("history",17) + '</div>还没有正式发布记录。构建成功后部署会自动写入一条。</div>';
+  } else {
+    html += state.releases.map(relRowHTML).join("");
+  }
+  html += '</div>';
+  return html;
+}
+
+function relRowHTML(r){
+  var b = buildOf(r.buildId);
+  var acts = '<button class="link-btn" data-act="open-build" data-id="' + r.buildId + '">构建</button>';
+  if(r.op !== "rollback" && r.result === "success"){
+    acts += ' <button class="link-btn" data-act="open-rollback-by-release" data-id="' + r.no + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>回滚</button>';
+  }
+  return '<div class="tbl-row rels-grid">'
+    + '<span class="mono">' + esc(r.no) + '</span>'
+    + '<span>' + esc(r.env) + '</span>'
+    + '<span>' + (r.op === "rollback" ? '<span class="tag tag-warning">回滚</span>' : '<span class="tag tag-primary">部署</span>') + '</span>'
+    + '<span class="cell-main"><b class="mono">' + esc(r.buildId) + '</b><span>' + esc(b ? b.branch + ' @ ' + b.sha : "—") + '</span></span>'
+    + '<span>' + statusPill(r.result) + '</span>'
+    + '<span class="tiny">' + esc(r.by) + '</span>'
+    + '<span class="tiny">' + esc(r.at) + '</span>'
+    + '<span class="row-acts">' + acts + '</span>'
+    + '</div>';
+}
+
+/* ============================================================
+   新建构建
+   ============================================================ */
+function openNewBuild(){
+  if(!canDo("build")) return toast("仅项目成员及以上可发起构建", "warn");
+  var p = pipeOf(state.pipelineId);
+  var brs = branchesOf(p.id);
+  state.newBuild = { pipeId: p.id, branch: brs[0].name, commit: brs[0].commits[0].sha, mode: "all" };
+  var root = byId("overlayRoot");
+  root.innerHTML = '<div class="sheet-layer"><div class="drawer-scrim" data-close="sheet"></div>'
+    + '<section class="sheet" role="dialog" aria-label="新建构建">'
+    + '<div class="sheet-head"><span class="dr-title"><h2 style="margin:0;font-size:15px;">新建构建</h2></span>'
+    + '<button class="icon-btn" data-close="sheet" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<div class="field"><label>流水线</label><select class="select" data-nb-pipe>' + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (p.id === x.id ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(x.provider) + ' · ' + esc(x.kindName) + '</option>'; }).join("") + '</select></div>'
+    + '<div class="field"><label>分支</label><select class="select" data-nb-branch>' + brs.map(function(b){ return '<option value="' + esc(b.name) + '"' + (state.newBuild.branch === b.name ? ' selected' : '') + '>' + esc(b.name) + '</option>'; }).join("") + '</select></div>'
+    + '<div class="field"><label>选择提交</label><div class="commit-list" data-nb-commits>' + commitCards(p.id, state.newBuild.branch, state.newBuild.commit) + '</div>'
+    + '<span class="fh">固定到所选 commit 的 SHA，结果可复现；默认取最新提交。</span></div>'
+    + '<div class="field"><label>构建范围</label><span class="seg" data-nb-mode>'
+    + '<button type="button" data-mode="all" aria-pressed="' + (state.newBuild.mode === "all") + '">全部</button>'
+    + '<button type="button" data-mode="backend" aria-pressed="' + (state.newBuild.mode === "backend") + '">仅后端</button>'
+    + '<button type="button" data-mode="frontend" aria-pressed="' + (state.newBuild.mode === "frontend") + '">仅前端</button>'
+    + '</span></div>'
+    + '<div class="info-box">' + ico("info",14) + '<span>' + (isVue(p) ? '前端执行 <code>npm ci && npm run build:prod</code>；首次约 1–2 分钟，预计 3–5 分钟。' : '前端为静态文件，仅生成 SW 缓存版本号；预计 2–4 分钟。') + '版本与发布计划在部署时选择。</span></div>'
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint">产物保留最近 ' + p.keep + ' 份</span>'
+    + '<button class="btn sm" data-close="sheet">取消</button>'
+    + '<button class="btn sm primary" data-act="start-build">' + ico("play",13) + '开始构建</button></div>'
+    + '</section></div>';
+  wire();
+}
+
+function commitCards(pipeId, branch, selected){
+  var list = branchesOf(pipeId);
+  var b = list.find(function(x){ return x.name === branch; }) || list[0];
+  return b.commits.map(function(c){
+    return '<div class="commit-card' + (c.sha === selected ? ' on' : '') + (c.failed ? ' failed-hint' : '') + '" data-commit="' + esc(c.sha) + '" role="button" tabindex="0">'
+      + '<span class="cc-radio"></span>'
+      + '<div class="cc-main"><b>' + esc(c.subject) + '</b><span>' + esc(c.author) + ' · ' + esc(c.at) + '</span></div>'
+      + '<span class="cc-sha">' + esc(c.sha) + '</span>'
+      + '</div>';
+  }).join("");
+}
+
+function refreshCommitCards(){
+  var box = document.querySelector("[data-nb-commits]");
+  if(box) box.innerHTML = commitCards(state.newBuild.pipeId, state.newBuild.branch, state.newBuild.commit);
+}
+
+/* ============================================================
+   构建详情 + 日志
+   ============================================================ */
+function openBuild(id){
+  var b = buildOf(id);
+  if(!b) return;
+  state.activeBuildId = id;
+  var root = byId("overlayRoot");
+  root.innerHTML = buildDrawerHTML(b);
+  wire();
+  var log = document.getElementById("buildLog");
+  if(log) log.scrollTop = log.scrollHeight;
+}
+
+function buildDrawerHTML(b){
+  var relVer = b.pipeId === "pl-hourglass" ? "v1.8" : "2.3";
+  var running = b.status === "running";
+  var footer = '';
+  if(running){
+    footer = '<span class="hint">正在执行；关闭抽屉不会中断构建</span><button class="btn sm" data-act="cancel-build" data-id="' + b.id + '">取消构建</button>';
+  } else if(b.status === "success"){
+    footer = '<span class="hint">' + (b.deployed ? '已部署到生产 · ' : '构建成功，可部署到生产 · ') + '产物 sha256 ' + esc((b.digest||"").slice(0,8)) + '…</span>'
+      + '<button class="btn sm" data-act="open-history">构建记录</button>'
+      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>' + ico("zap",13) + (b.deployed ? '重新部署并升级' : '部署并升级') + '</button>';
+  } else if(b.status === "failed"){
+    footer = '<span class="hint">构建失败，不会产生可部署产物</span><button class="btn sm" data-act="copy-log">复制日志</button><button class="btn sm primary" data-act="retry-build" data-id="' + b.id + '">' + ico("refresh",13) + '重试</button>';
+  } else {
+    footer = '<span class="hint">构建已取消</span><button class="btn sm" data-act="retry-build" data-id="' + b.id + '">重新构建</button>';
+  }
+
+  var stepHTML = buildStepsHTML(b);
+  var logHTML = buildLogHTML(b);
+
+  return '<div class="drawer-layer"><div class="drawer-scrim" data-close="drawer"></div>'
+    + '<section class="drawer" role="dialog" aria-label="构建详情">'
+    + '<div class="dr-head"><span class="head-ico">' + ico("box",16) + '</span>'
+    + '<div class="dr-title"><div class="dr-title-line"><h2 class="mono">' + esc(b.id) + '</h2>' + statusPill(b.status) + '</div>'
+    + '<div class="dr-sub">' + esc(b.branch) + ' @ ' + esc(b.sha) + ' · ' + esc(b.subject) + '</div></div>'
+    + '<button class="icon-btn" data-close="drawer" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="dr-body"><div class="dr-grid"><div class="dr-left">'
+    + '<div class="dr-card"><h3>执行步骤 <span class="hint">串行 · 单机 runner</span></h3><div class="steps" data-steps>' + stepHTML + '</div></div>'
+    + '<div class="dr-card"><h3>构建日志 <span class="hint">实时 · 保留 90 天</span></h3><div class="log" id="buildLog">' + logHTML + '</div></div>'
+    + '</div><div class="dr-side">'
+    + '<div class="dr-card"><h3>构建信息</h3>'
+    + kv("项目", esc(pipeOf(b.pipeId).name)) + kv("触发方式", esc(b.trigger)) + kv("触发人", esc(b.author))
+    + kv("开始时间", esc(b.at)) + kv("耗时", esc(b.dur))
+    + kv("构建范围", esc(b.mode || "全部")) + kv("Runner", "runner-01 · 在线") + '</div>'
+    + '<div class="dr-card"><h3>产物</h3>'
+    + kv("文件", b.status === "success" ? esc(pipeOf(b.pipeId).artifact) : "—")
+    + kv("大小", esc(b.size || "—"))
+    + '<div class="kv"><span class="k">sha256</span><span class="v">' + (b.digest && b.digest !== "—" ? '<button class="copy-chip" data-act="copy-digest" data-digest="' + esc(b.digest) + '">' + esc(b.digest.slice(0,12)) + '… ' + ico("copy",11) + '</button>' : "—") + '</span></div>'
+    + '</div>'
+    + '<div class="dr-card"><h3>关联</h3>'
+    + '<div class="kv"><span class="k">版本</span><span class="v">' + relVer + '</span></div>'
+    + '<div class="kv"><span class="k">发布计划</span><span class="v">' + relVer + ' 生产发布</span></div>'
+    + '<div class="kv"><span class="k">包含需求</span><span class="v">3 个 / 5 项</span></div>'
+    + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px"><span class="tag tag-ghost">REQ-118 构建产物</span><span class="tag tag-ghost">REQ-121 自动升级</span><span class="tag tag-ghost">REQ-123 回滚入口</span></div>'
+    + '</div>'
+    + '<div class="dr-card"><h3>部署</h3>'
+    + (b.deployed ? '<div class="kv"><span class="k">状态</span><span class="v"><span class="tag tag-success">已部署并升级</span></span></div><div class="kv"><span class="k">部署记录</span><span class="v mono">' + esc((state.deployments.find(function(d){return d.buildId === b.id && d.op !== "rollback";})||{}).id || "—") + '</span></div>'
+      : '<p class="tiny" style="margin:0 0 8px">构建成功后可按配置自动部署，也可以在这里手动部署。</p>')
+    + '</div>'
+    + '</div></div></div>'
+    + '<div class="dr-foot">' + footer + '</div>'
+    + '</section></div>';
+}
+
+function kv(k,v){ return '<div class="kv"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>'; }
+
+function stepState(b, i){
+  if(b.status === "success") return "done";
+  if(b.status === "failed"){
+    var fs = typeof b._failStep === "number" ? b._failStep : 1;
+    if(i < fs) return "done";
+    if(i === fs) return "fail";
+    return "";
+  }
+  if(b.status === "running"){
+    var cur = b._step || 0;
+    if(i < cur) return "done";
+    if(i === cur) return "run";
+    return "";
+  }
+  return "";
+}
+
+function buildStepDefs(b){
+  var p = pipeOf(b.pipeId);
+  if(isVue(p)){
+    return [
+      ["拉取代码", "git fetch --depth 1 · checkout " + b.sha],
+      ["后端编译", "mvn -B -DskipTests clean package"],
+      ["前端构建", "npm ci && npm run build:prod → " + p.dist],
+      ["产物校验", "sha256sum manifest.json"]
+    ];
+  }
+  return [
+    ["拉取代码", "git fetch --depth 1 · checkout " + b.sha],
+    ["后端编译", "mvn -B -DskipTests clean package"],
+    ["前端打包", "tar + node tools/stamp-sw.js"],
+    ["产物校验", "sha256sum manifest.json"]
+  ];
+}
+
+function buildStepsHTML(b){
+  var names = buildStepDefs(b);
+  return names.map(function(n, i){
+    var s = stepState(b, i);
+    var icon = s === "done" ? ico("check",11) : s === "fail" ? ico("x",11) : "";
+    var time = s === "done" ? "完成" : s === "fail" ? "失败" : s === "run" ? "进行中" : "";
+    return '<div class="step ' + s + '" data-step="' + i + '"><span class="si">' + icon + '</span>'
+      + '<span class="sm"><b>' + esc(n[0]) + '</b><span>' + esc(n[1]) + '</span></span>'
+      + '<span class="st-time">' + time + '</span></div>';
+  }).join("");
+}
+
+function buildLogHTML(b){
+  var p = pipeOf(b.pipeId);
+  var vue = isVue(p);
+  if(b.status === "failed"){
+    if(vue){
+      return '<div class="ln"><span class="t">17:40:02</span><span class="cmd">$ git fetch --depth 1 origin ' + esc(b.sha) + '</span></div>'
+        + '<div class="ln"><span class="t">17:40:04</span><span class="ok">✓ 代码已检出 · ' + esc(b.sha) + '</span></div>'
+        + '<div class="ln"><span class="t">17:40:05</span><span class="cmd">$ mvn -B -DskipTests clean package</span></div>'
+        + '<div class="ln"><span class="t">17:40:49</span><span class="ok">✓ 后端编译完成 · erp-server.jar（22.1 MB）</span></div>'
+        + '<div class="ln"><span class="t">17:40:50</span><span class="cmd">$ npm ci</span></div>'
+        + '<div class="ln"><span class="t">17:41:24</span><span class="ok">✓ 依赖安装完成 · 1,284 packages（缓存命中 61%）</span></div>'
+        + '<div class="ln"><span class="t">17:41:25</span><span class="cmd">$ npm run build:prod</span></div>'
+        + '<div class="ln"><span class="t">17:42:06</span><span class="err">ERROR Failed to compile with 1 error</span></div>'
+        + '<div class="ln"><span class="t">17:42:06</span><span class="err">ERROR in ./src/views/order/List.vue · Syntax Error: Unexpected token (128:18)</span></div>'
+        + '<div class="ln"><span class="t">17:42:07</span><span class="err">构建失败：前端构建失败（npm run build:prod 退出码 1）</span></div>';
+    }
+    return '<div class="ln"><span class="t">09:12:04</span><span class="cmd">$ git fetch --depth 1 origin 7b2d110</span></div>'
+      + '<div class="ln"><span class="t">09:12:06</span><span class="ok">✓ 代码已检出 · 7b2d110</span></div>'
+      + '<div class="ln"><span class="t">09:12:08</span><span class="cmd">$ mvn -B -DskipTests clean package</span></div>'
+      + '<div class="ln"><span class="t">09:13:31</span><span class="err">ERROR COMPILATION ERROR : RequirementDocController.java:[128,24] 找不到符号</span></div>'
+      + '<div class="ln"><span class="t">09:13:31</span><span class="err">ERROR 符号: 方法 buildArtifactBand()</span></div>'
+      + '<div class="ln"><span class="t">09:13:32</span><span class="err">构建失败：后端编译错误（1 个文件）</span></div>';
+  }
+  if(b.status === "running"){
+    return '<div class="ln"><span class="t">09:38:02</span><span class="cmd">$ git fetch --depth 1 origin ' + esc(b.sha) + '</span></div>'
+      + '<div class="ln"><span class="t">09:38:04</span><span class="ok">✓ 代码已检出</span></div>';
+  }
+  if(b.status === "canceled"){
+    return '<div class="ln"><span class="t">16:22:09</span><span class="cmd">$ git fetch --depth 1 origin ' + esc(b.sha) + '</span></div>'
+      + '<div class="ln"><span class="t">16:22:51</span><span class="warn">构建被孔祥金取消</span></div>';
+  }
+  if(vue){
+    return '<div class="ln"><span class="t">19:34:01</span><span class="cmd">$ git fetch --depth 1 origin ' + esc(b.sha) + '</span></div>'
+      + '<div class="ln"><span class="t">19:34:04</span><span class="ok">✓ 代码已检出 · ' + esc(b.sha) + '</span></div>'
+      + '<div class="ln"><span class="t">19:34:05</span><span class="cmd">$ mvn -B -DskipTests clean package</span></div>'
+      + '<div class="ln"><span class="t">19:34:52</span><span class="ok">✓ 后端编译完成 · erp-server.jar（22.1 MB）</span></div>'
+      + '<div class="ln"><span class="t">19:34:53</span><span class="cmd">$ npm ci</span></div>'
+      + '<div class="ln"><span class="t">19:35:27</span><span class="ok">✓ 依赖安装完成 · 1,284 packages（缓存命中 78%）</span></div>'
+      + '<div class="ln"><span class="t">19:35:28</span><span class="cmd">$ npm run build:prod</span></div>'
+      + '<div class="ln"><span class="t">19:37:41</span><span class="ok">✓ 前端构建完成 · dist/（13.8 MB，gzip 后 3.2 MB）</span></div>'
+      + '<div class="ln"><span class="t">19:37:42</span><span class="cmd">$ tar -czf dist.tar.gz dist/</span></div>'
+      + '<div class="ln"><span class="t">19:37:44</span><span class="cmd">$ sha256sum manifest.json</span></div>'
+      + '<div class="ln"><span class="t">19:37:45</span><span class="ok">✓ 产物就绪 · 18.6 MB · sha256:3c7e91b0…</span></div>'
+      + '<div class="ln"><span class="t">19:37:46</span><span class="mut">构建成功，等待部署</span></div>';
+  }
+  return '<div class="ln"><span class="t">09:38:02</span><span class="cmd">$ git fetch --depth 1 origin ' + esc(b.sha) + '</span></div>'
+    + '<div class="ln"><span class="t">09:38:04</span><span class="ok">✓ 代码已检出 · ' + esc(b.sha) + '</span></div>'
+    + '<div class="ln"><span class="t">09:38:05</span><span class="cmd">$ mvn -B -DskipTests clean package</span></div>'
+    + '<div class="ln"><span class="t">09:38:47</span><span class="ok">✓ 后端编译完成 · hourglass-server.jar（58.2 MB）</span></div>'
+    + '<div class="ln"><span class="t">09:38:48</span><span class="cmd">$ tar -czf hourglass-frontend.tar.gz frontend/</span></div>'
+    + '<div class="ln"><span class="t">09:39:03</span><span class="ok">✓ 前端打包完成 · SW hourglass-shell-9f2c8d1a</span></div>'
+    + '<div class="ln"><span class="t">09:39:04</span><span class="cmd">$ sha256sum manifest.json</span></div>'
+    + '<div class="ln"><span class="t">09:39:05</span><span class="ok">✓ 产物就绪 · 62.4 MB · sha256:9f2c8d1a…</span></div>'
+    + '<div class="ln"><span class="t">09:39:06</span><span class="mut">构建成功，等待部署</span></div>';
+}
+
+function appendLog(html){
+  var log = document.getElementById("buildLog");
+  if(!log) return;
+  log.insertAdjacentHTML("beforeend", html);
+  log.scrollTop = log.scrollHeight;
+}
+function logLine(t, cls, text){
+  return '<div class="ln"><span class="t">' + t + '</span><span class="' + (cls || "") + '">' + esc(text) + '</span></div>';
+}
+function setStep(i, s){
+  var el = document.querySelector('[data-step="' + i + '"]');
+  if(!el) return;
+  el.className = "step " + s;
+  var si = el.querySelector(".si");
+  if(si) si.innerHTML = s === "done" ? ico("check",11) : s === "fail" ? ico("x",11) : "";
+  var tm = el.querySelector(".st-time");
+  if(tm) tm.textContent = s === "done" ? "完成" : s === "fail" ? "失败" : s === "run" ? "进行中" : "";
+  var b = buildOf(state.activeBuildId);
+  if(b){ b._step = i; }
+}
+
+/* ============================================================
+   构建模拟
+   ============================================================ */
+function startBuild(fail, auto){
+  if(!canDo("build")) return toast("仅项目成员及以上可发起构建", "warn");
+  var pipeId = state.newBuild.pipeId;
+  var p = pipeOf(pipeId);
+  var vue = isVue(p);
+  var branch = state.newBuild.branch;
+  var commit = null;
+  var br = branchesOf(pipeId).find(function(x){ return x.name === branch; });
+  if(br){ commit = br.commits.find(function(c){ return c.sha === state.newBuild.commit; }) || br.commits[0]; }
+  var seq = ++state.seqBuild;
+  var b = {
+    id: "B-20261203-0" + seq + (seq > 9 ? "" : ""),
+    pipeId: pipeId,
+    status: "running",
+    branch: branch,
+    sha: commit ? commit.sha : "a3f9c21",
+    subject: commit ? commit.subject : "手动构建",
+    author: "孔祥金",
+    at: nowText(),
+    dur: "0m00s",
+    size: "—",
+    digest: "—",
+    trigger: "手动",
+    mode: state.newBuild.mode === "backend" ? "仅后端" : state.newBuild.mode === "frontend" ? "仅前端" : "全部",
+    deployed: false,
+    _step: 0,
+    _failStep: vue ? 2 : 1,
+    _auto: !!auto
+  };
+  state.builds.unshift(b);
+  closeOverlays();
+  openBuild(b.id);
+  render();
+
+  later(function(){
+    setStep(0, "done");
+    appendLog(logLine("09:40", "cmd", "$ git fetch --depth 1 origin " + b.sha));
+    appendLog(logLine("09:40", "ok", "✓ 代码已检出 · " + b.sha));
+    setStep(1, "run");
+    appendLog(logLine("09:40", "cmd", vue ? "$ mvn -B -DskipTests clean package" : "$ mvn -B -DskipTests clean package"));
+  }, 500);
+
+  if(fail){
+    later(function(){
+      b.status = "failed";
+      b.dur = vue ? "2m07s" : "1m52s";
+      b.error = vue ? "npm run build:prod 失败：dist 未生成" : "后端编译失败";
+      if(vue){
+        setStep(1, "done");
+        appendLog(logLine("09:41", "ok", "✓ 后端编译完成 · erp-server.jar（22.1 MB）"));
+        setStep(2, "fail");
+        appendLog(logLine("09:41", "cmd", "$ npm ci"));
+        appendLog(logLine("09:42", "ok", "✓ 依赖安装完成（缓存命中 61%）"));
+        appendLog(logLine("09:42", "cmd", "$ npm run build:prod"));
+        appendLog(logLine("09:42", "err", "ERROR Failed to compile with 1 error"));
+        appendLog(logLine("09:42", "err", "ERROR in ./src/views/order/List.vue · Syntax Error: Unexpected token (128:18)"));
+        appendLog(logLine("09:42", "err", "构建失败：前端构建失败（npm run build:prod 退出码 1）"));
+        toast("构建失败：Vue 前端构建错误", "bad");
+      } else {
+        setStep(1, "fail");
+        appendLog(logLine("09:42", "err", "ERROR COMPILATION ERROR : RequirementDocController.java:[128,24] 找不到符号"));
+        appendLog(logLine("09:42", "err", "构建失败：后端编译错误（1 个文件）"));
+        toast("构建失败：后端编译错误", "bad");
+      }
+      refreshDrawerAndMain(b);
+    }, 2100);
+    return;
+  }
+
+  later(function(){
+    setStep(1, "done");
+    appendLog(logLine("09:41", "ok", vue ? "✓ 后端编译完成 · erp-server.jar（22.1 MB）" : "✓ 后端编译完成 · hourglass-server.jar（58.2 MB）"));
+    setStep(2, "run");
+    if(vue){
+      appendLog(logLine("09:41", "cmd", "$ npm ci"));
+      appendLog(logLine("09:41", "ok", "✓ 依赖安装完成 · 1,284 packages（缓存命中 78%）"));
+      appendLog(logLine("09:41", "cmd", "$ npm run build:prod"));
+    } else {
+      appendLog(logLine("09:41", "cmd", "$ tar -czf hourglass-frontend.tar.gz frontend/"));
+    }
+  }, 1800);
+
+  later(function(){
+    setStep(2, "done");
+    appendLog(logLine("09:41", "ok", vue ? "✓ 前端构建完成 · dist/（13.8 MB）" : "✓ 前端打包完成 · SW hourglass-shell-9f2c8d1a"));
+    setStep(3, "run");
+    appendLog(logLine("09:41", "cmd", "$ sha256sum manifest.json"));
+  }, 3000);
+
+  later(function(){
+    b.status = "success";
+    b._step = 4;
+    b.digest = vue ? "3c7e91b0d5a2f684" : "9f2c8d1a7e3b4c2d";
+    b.size = vue ? "18.6 MB" : "62.4 MB";
+    b.dur = vue ? "4m18s" : "3m04s";
+    setStep(3, "done");
+    appendLog(logLine("09:41", "ok", "✓ 产物就绪 · " + b.size + " · sha256:" + b.digest.slice(0,8) + "…"));
+    refreshDrawerAndMain(b);
+    if(auto || b._auto){
+      appendLog(logLine("09:41", "warn", "自动升级：构建成功，按流水线策略开始部署并升级"));
+      later(function(){ doDeploy(b.id, true, true); }, 700);
+    } else {
+      toast("构建成功，可部署到生产");
+    }
+  }, 3900);
+}
+
+function retryBuild(id){
+  var b = buildOf(id);
+  if(!b) return;
+  if(!canDo("build")) return toast("仅项目成员及以上可发起构建", "warn");
+  closeOverlays();
+  state.newBuild = { pipeId: b.pipeId, branch: b.branch, commit: b.sha, mode: b.mode === "仅后端" ? "backend" : b.mode === "仅前端" ? "frontend" : "all" };
+  openNewBuild();
+}
+
+function cancelBuild(id){
+  var b = buildOf(id);
+  if(!b || b.status !== "running") return;
+  clearTimers();
+  b.status = "canceled";
+  b.dur = "0m31s";
+  refreshDrawerAndMain(b);
+  toast("构建已取消", "warn");
+}
+
+function refreshDrawerAndMain(b){
+  var drawer = document.querySelector(".drawer");
+  if(drawer && state.activeBuildId === b.id){
+    byId("overlayRoot").innerHTML = buildDrawerHTML(b);
+    wire();
+  }
+  render();
+}
+
+/* ============================================================
+   部署 / 升级
+   ============================================================ */
+function openDeploy(id){
+  if(!canDo("deploy")) return toast("仅空间管理员或项目负责人可部署生产", "warn");
+  var b = buildOf(id);
+  if(!b || b.status !== "success") return;
+  state.pendingDeployId = id;
+  var p = pipeOf(b.pipeId);
+  var root = byId("overlayRoot");
+  root.insertAdjacentHTML("beforeend",
+    '<div class="modal-layer" data-modal="deploy"><div class="modal-scrim" data-close="modal"></div>'
+    + '<div class="modal" role="dialog" aria-label="部署并升级">'
+    + '<div class="modal-head"><h2>部署到生产</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="modal-sub">切换产物、重启 ' + esc(p.service) + ' 并做健康检查；成功后写入正式发布记录。</div>'
+    + '<div class="modal-body">'
+    + '<div class="summary">'
+    + kv("项目", esc(p.name))
+    + '<div class="kv"><span class="k">构建</span><span class="v mono">' + esc(b.id) + ' @ ' + esc(b.sha) + '</span></div>'
+    + '<div class="kv"><span class="k">产物</span><span class="v mono">' + esc(p.artifact) + ' · sha256 ' + esc(b.digest.slice(0,8)) + '…</span></div>'
+    + '<div class="kv"><span class="k">环境</span><span class="v">生产 · 单机 · systemd</span></div>'
+    + '<div class="kv"><span class="k">维护命令</span><span class="v">' + hookSummary(state.hooks) + '</span></div>'
+    + '</div>'
+    + '<div class="field"><label>发布计划</label><select class="select"><option>' + (p.id === "pl-hourglass" ? 'v1.8 生产发布（覆盖 5 个工作项）' : '2.3 生产发布（覆盖 3 个工作项）') + '</option><option>不关联计划</option></select></div>'
+    + '<div class="field"><label>失败时回滚到</label><select class="select"><option>自动：上一成功部署 ' + esc(prevDeployLabel(b.id)) + '</option></select>'
+    + '<span class="fh">健康检查不通过时自动切回。</span></div>'
+    + '<label class="check-line"><input type="checkbox" data-deploy-confirm><span><b style="font-size:12px;color:var(--text-2)">我确认在生产环境执行部署</b>，会重启服务；数据库不回退，SQL 只前滚。</span></label>'
+    + '</div>'
+    + '<div class="modal-foot"><span class="hint">仅空间管理员 / 项目负责人可执行</span>'
+    + '<button class="btn sm" data-close="modal">取消</button>'
+    + '<button class="btn sm primary" data-act="confirm-deploy" disabled>' + ico("zap",13) + '部署并升级</button></div>'
+    + '</div></div>');
+  wire();
+}
+
+function prevDeployLabel(buildId){
+  var idx = state.deployments.findIndex(function(d){ return d.buildId === buildId && d.result === "success" && d.op !== "rollback"; });
+  var older = null;
+  for(var i = (idx < 0 ? 0 : idx + 1); i < state.deployments.length; i++){
+    if(state.deployments[i].result === "success" && state.deployments[i].op !== "rollback"){ older = state.deployments[i]; break; }
+  }
+  if(!older) return "（暂无，仅回退到当前运行版本）";
+  return older.id + " · " + older.buildId;
+}
+
+function confirmDeploy(){
+  var id = state.pendingDeployId;
+  if(!id) return;
+  var b = buildOf(id);
+  if(!b) return;
+  closeModal();
+  state.pendingDeployId = null;
+  if(!document.querySelector(".drawer")) openBuild(id);
+  var p = pipeOf(b.pipeId);
+  appendLog(logLine("09:53", "warn", "部署：写入 checkpoint，准备替换产物"));
+  setTimeout(function(){
+    appendLog(logLine("09:53", "cmd", "$ systemctl restart " + p.service));
+    appendLog(logLine("09:53", "ok", "✓ 服务已重启 · PID 28411"));
+    appendLog(logLine("09:54", "cmd", "$ curl -fsS " + p.health));
+    appendLog(logLine("09:54", "ok", "✓ 健康检查 200 · " + b.sha));
+    later(function(){ finalizeDeploy(id, "deploy", false); }, 900);
+  }, 800);
+}
+
+function doDeploy(id, auto, keepDrawer){
+  var b = buildOf(id);
+  if(!b) return;
+  if(!canDo("deploy")){
+    if(auto){
+      appendLog(logLine("09:41", "err", "自动升级失败：当前配置缺少部署权限，请由管理员开启自动升级"));
+      toast("自动升级被跳过：缺少生产部署权限", "warn");
+    }
+    return;
+  }
+  if(!keepDrawer) openBuild(id);
+  var p = pipeOf(b.pipeId);
+  appendLog(logLine("09:41", "warn", "部署：写入 checkpoint ci-" + id));
+  later(function(){
+    appendLog(logLine("09:41", "cmd", "$ systemctl restart " + p.service));
+    appendLog(logLine("09:41", "ok", "✓ 服务已重启"));
+    appendLog(logLine("09:42", "cmd", "$ curl -fsS " + p.health));
+    appendLog(logLine("09:42", "ok", "✓ 健康检查 200 · 升级完成"));
+    later(function(){ finalizeDeploy(id, auto ? "auto" : "deploy", auto); }, 700);
+  }, 800);
+}
+
+function finalizeDeploy(buildId, kind, auto){
+  var b = buildOf(buildId);
+  if(!b) return;
+  b.deployed = true;
+  state.prodBuildId = buildId;
+  var depId = "DEP-0" + (++state.seqDep);
+  var relNo = "REL-0" + (++state.seqRel);
+  var dep = { id: depId, op: "deploy", buildId: buildId, env: "生产", result: "success", by: kind === "auto" ? "自动" : "孔祥金", at: nowText(), sql: 0, auto: kind === "auto", checkpoint: "ci-" + buildId, rel: relNo, related: null, hook: clone(state.hooks) };
+  state.deployments.unshift(dep);
+  state.releases.unshift({ no: relNo, op: "deploy", result: "success", buildId: buildId, env: "生产", by: "孔祥金", at: nowText(), related: null });
+  appendLog(logLine("09:42", "ok", "✓ 部署完成 · " + depId + " · 发布记录 " + relNo + " 已生成"));
+  refreshDrawerAndMain(b);
+  if(kind === "auto"){
+    toast("自动升级完成：生产已切到 " + buildId + "（" + relNo + "）");
+  } else {
+    toast("已部署并升级，发布记录 " + relNo + " 已生成");
+  }
+}
+
+/* ============================================================
+   回滚
+   ============================================================ */
+function openRollback(depId){
+  if(!canDo("deploy")) return toast("仅空间管理员或项目负责人可回滚", "warn");
+  var dep = depOf(depId);
+  if(!dep) return;
+  var idx = state.deployments.indexOf(dep);
+  var target = null;
+  for(var i = idx + 1; i < state.deployments.length; i++){
+    var d = state.deployments[i];
+    if(d.result === "success" && d.op !== "rollback"){ target = d; break; }
+  }
+  var targetBuild = target ? buildOf(target.buildId) : null;
+  state.rollbackDepId = depId;
+  var root = byId("overlayRoot");
+  root.insertAdjacentHTML("beforeend",
+    '<div class="modal-layer" data-modal="rollback"><div class="modal-scrim" data-close="modal"></div>'
+    + '<div class="modal sm" role="dialog" aria-label="回滚">'
+    + '<div class="modal-head"><h2>回滚生产</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="modal-sub">回滚不会删除记录；它会用上一份成功产物重新部署并升级，新增一条回滚记录。</div>'
+    + '<div class="modal-body">'
+    + '<div class="summary">'
+    + '<div class="kv"><span class="k">当前运行</span><span class="v mono">' + esc(dep.buildId) + ' · ' + esc(dep.id) + '</span></div>'
+    + '<div class="kv"><span class="k">回滚目标</span><span class="v">' + (targetBuild ? esc(target.id + ' · ' + targetBuild.branch + ' @ ' + targetBuild.sha) : "上一运行版本") + '</span></div>'
+    + '<div class="kv"><span class="k">环境</span><span class="v">生产</span></div>'
+    + '</div>'
+    + '<div class="warn-box">' + ico("alert",14) + '<span><b>数据库不会回退。</b>回滚只替换 jar 与前端静态资源；' + (target && target.sql ? '目标部署之后执行过 ' + target.sql + ' 个 SQL 脚本，需人工核对。' : '若目标构建之后执行过 SQL，需人工处理。') + '</span></div>'
+    + '<div class="field" style="margin-top:10px"><label>回滚原因（必填）</label><textarea class="textarea" data-rollback-reason placeholder="例如：v1.8 登录页样式错位，先回退到 release/1.7 产物"></textarea>'
+    + '<span class="fh">原因会写入发布记录与审计日志。</span></div>'
+    + '<label class="check-line"><input type="checkbox" data-rollback-confirm><span><b style="font-size:12px;color:var(--text-2)">我已知悉数据库不会回退</b>；回滚后版本与计划状态可能需要复核。</span></label>'
+    + '</div>'
+    + '<div class="modal-foot"><span class="hint">仅空间管理员 / 项目负责人可执行</span>'
+    + '<button class="btn sm" data-close="modal">取消</button>'
+    + '<button class="btn sm danger" data-act="confirm-rollback" disabled>' + ico("undo",13) + '确认回滚</button></div>'
+    + '</div></div>');
+  wire();
+}
+
+function confirmRollback(){
+  var dep = depOf(state.rollbackDepId);
+  if(!dep) return;
+  var idx = state.deployments.indexOf(dep);
+  var target = null;
+  for(var i = idx + 1; i < state.deployments.length; i++){
+    var d = state.deployments[i];
+    if(d.result === "success" && d.op !== "rollback"){ target = d; break; }
+  }
+  closeModal();
+  var targetBuildId = target ? target.buildId : state.prodBuildId;
+  state.prodBuildId = targetBuildId;
+  var depId = "DEP-0" + (++state.seqDep);
+  var relNo = "REL-0" + (++state.seqRel);
+  var prodRel = state.releases.find(function(r){ return r.op === "deploy" && r.result === "success"; });
+  state.deployments.unshift({ id: depId, op: "rollback", buildId: targetBuildId, env: "生产", result: "success", by: "孔祥金", at: nowText(), sql: 0, auto: false, checkpoint: "ci-" + targetBuildId, rel: relNo, related: dep.id, hook: clone(depHook(dep)) });
+  state.releases.unshift({ no: relNo, op: "rollback", result: "success", buildId: targetBuildId, env: "生产", by: "孔祥金", at: nowText(), related: prodRel ? prodRel.no : null });
+  render();
+  toast("已回滚到 " + targetBuildId + "，回滚记录 " + depId + " / " + relNo);
+}
+
+/* ============================================================
+   制品清单 / 部署详情
+   ============================================================ */
+function openManifest(id){
+  var b = buildOf(id);
+  if(!b) return;
+  var p = pipeOf(b.pipeId);
+  var files = artifactFiles(b);
+  var row = artifactRows().find(function(r){ return r.b.id === b.id; });
+  var keep = row ? row.keep : "keep";
+  var filesHTML = files.map(function(f){
+    return '<div class="mf-row"><span class="mf-ico">' + ico("box",14) + '</span>'
+      + '<span class="mf-main"><b class="mono">' + esc(f.name) + '</b><span class="mono tiny">sha256 ' + esc(f.sha) + '</span></span>'
+      + '<span class="tiny num">' + esc(f.size) + '</span></div>';
+  }).join("");
+  var root = ARTIFACT_ROOT + "/" + b.id + "/";
+  var root2 = '<div class="sheet-layer"><div class="drawer-scrim" data-close="sheet"></div>'
+    + '<section class="sheet" role="dialog" aria-label="产物清单">'
+    + '<div class="sheet-head"><span class="dr-title"><h2 style="margin:0;font-size:15px;">产物清单</h2></span>'
+    + '<span class="mono tiny">' + esc(b.id) + '</span>'
+    + '<button class="icon-btn" data-close="sheet" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="sheet-body">'
+    + '<div class="summary" style="margin-bottom:14px">'
+    + kv("项目", esc(p.name))
+    + '<div class="kv"><span class="k">构建</span><span class="v mono">' + esc(b.id) + ' @ ' + esc(b.sha) + '</span></div>'
+    + '<div class="kv"><span class="k">产物目录</span><span class="v mono">' + esc(root) + '</span></div>'
+    + '<div class="kv"><span class="k">保留状态</span><span class="v">' + keepTag(keep) + '</span></div>'
+    + '</div>'
+    + '<div class="field" style="margin-bottom:6px"><label>文件（' + files.length + '）</label></div>'
+    + '<div class="mf-list">' + filesHTML + '</div>'
+    + '<div class="field" style="margin-top:16px"><label>清单</label>'
+    + '<div class="manifest-box"><div class="mf-line"><span>manifest.json</span><span class="mono tiny">' + esc(root + "manifest.json") + '</span></div>'
+    + '<div class="mf-line"><span>构建号 / 提交</span><span class="mono tiny">' + esc(b.id + " · " + b.sha) + '</span></div>'
+    + '<div class="mf-line"><span>工具链</span><span class="mono tiny">' + esc(toolchainLabel(p)) + '</span></div>'
+    + '<div class="mf-line"><span>生成时间</span><span class="mono tiny">' + esc(b.at + " · 耗时 " + b.dur) + '</span></div></div>'
+    + '</div>'
+    + '<div class="info-box">' + ico("info",14) + '<span>部署与回滚都从该目录取产物，不会重新打包；清理只删未被生产或回滚引用的旧构建。</span></div>'
+    + '</div>'
+    + '<div class="sheet-foot"><span class="hint">' + (keep === "prune" ? "已超出保留份数，下次构建后清理" : "可部署 · 产物不可变") + '</span>'
+    + '<button class="btn sm" data-close="sheet">关闭</button>'
+    + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (keep === "prune" || !canDo("deploy") ? ' disabled title="' + (keep === "prune" ? "待清理，不可部署" : "仅空间管理员或项目负责人可部署生产") + '"' : '') + '>' + ico("zap",13) + '用于部署</button></div>'
+    + '</section></div>';
+  byId("overlayRoot").innerHTML = root2;
+  wire();
+}
+
+function toolchainLabel(p){
+  return isVue(p) ? "JDK 8.0.412 · Maven 3.9.9 · Node 20.18.0" : "JDK 8.0.412 · Maven 3.9.9 · Node 20.18.0（仅 stamp-sw）";
+}
+
+function openDeployDetail(id){
+  var d = depOf(id);
+  if(!d) return;
+  state.activeDeployId = id;
+  byId("overlayRoot").innerHTML = deployDrawerHTML(d);
+  wire();
+  if(d.result === "failed"){
+    var log = document.getElementById("deployLog");
+    if(log) log.scrollTop = log.scrollHeight;
+  }
+}
+
+function deployStepDefs(d, b){
+  var p = pipeOf(b.pipeId);
+  var rollback = d.op === "rollback";
+  var hk = depHook(d);
+  var defs = [
+    ["校验产物", "sha256 对比 manifest.json"],
+    ["备份当前版本", "current → backups/" + d.id],
+    ["应用 SQL", d.sql ? d.sql + " 个脚本 · 只前滚" : "无待执行脚本"],
+    [rollback ? "切换回旧产物" : "切换产物", "releases/" + d.buildId + " → current"],
+    ["重启服务", "systemctl restart " + p.service],
+    ["健康检查", "GET " + p.health + " → 200"]
+  ];
+  if(hk.post) defs.push(["后置维护命令", HOOK_POST + " · " + hk.timeout + "s"]);
+  return defs;
+}
+
+function deployStepHTML(d, b){
+  var defs = deployStepDefs(d, b);
+  return defs.map(function(n, i){
+    var s = d.result === "success" ? "done" : d.result === "failed" ? (i < defs.length - 1 ? "done" : "fail") : "run";
+    var icon = s === "done" ? ico("check",11) : s === "fail" ? ico("x",11) : "";
+    var time = s === "done" ? "完成" : s === "fail" ? "失败" : "";
+    return '<div class="step ' + s + '"><span class="si">' + icon + '</span>'
+      + '<span class="sm"><b>' + esc(n[0]) + '</b><span>' + esc(n[1]) + '</span></span>'
+      + '<span class="st-time">' + time + '</span></div>';
+  }).join("");
+}
+
+function deployLogHTML(d, b){
+  var p = pipeOf(b.pipeId);
+  var hk = depHook(d);
+  var head = '<div class="ln"><span class="t">·</span><span class="cmd">$ verify ' + esc(ARTIFACT_ROOT + "/" + d.buildId) + '/manifest.json</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 产物校验通过 · sha256 ' + esc(fullSha(b).slice(0, 12)) + '…</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="cmd">$ cp -a current backups/' + esc(d.id) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 已备份当前版本</span></div>';
+  var sql = d.sql
+    ? '<div class="ln"><span class="t">·</span><span class="cmd">$ mysql hourglass &lt; sql/167_ci_build.sql</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="ok">✓ ' + d.sql + ' 个 SQL 脚本执行完成 · 只前滚</span></div>'
+    : '<div class="ln"><span class="t">·</span><span class="mut">无待执行 SQL</span></div>';
+  var switchName = d.op === "rollback" ? "切换回旧产物" : "切换产物";
+  var core = '<div class="ln"><span class="t">·</span><span class="cmd">$ ln -sfn releases/' + esc(d.buildId) + ' current</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ ' + switchName + ' · ' + esc(d.buildId) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="cmd">$ systemctl restart ' + esc(p.service) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 服务已重启 · PID 28411</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="cmd">$ curl -fsS ' + esc(p.health) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 健康检查 200 · ' + esc(b.sha) + '</span></div>';
+  if(d.result === "failed"){
+    return head + sql + core
+      + '<div class="ln"><span class="t">·</span><span class="cmd">$ bash ' + HOOK_POST + '</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="cmd">$ ./build-cache.sh</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="err">ERROR 后置维护命令超时（' + hk.timeout + 's），退出码 124</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="warn">按策略阻断并自动回滚到 B-20261201-02</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="cmd">$ ln -sfn releases/B-20261201-02 current &amp;&amp; systemctl restart ' + esc(p.service) + '</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="ok">✓ 自动回滚完成 · 回滚记录 DEP-008</span></div>';
+  }
+  var hook = hk.post
+    ? '<div class="ln"><span class="t">·</span><span class="cmd">$ bash ' + HOOK_POST + '</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="ok">✓ 后置维护命令完成（0.8s）</span></div>'
+    : '<div class="ln"><span class="t">·</span><span class="mut">未启用后置维护命令</span></div>';
+  return head + sql + core + hook
+    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 部署完成 · 发布记录 ' + esc(d.rel || "—") + ' 已生成</span></div>';
+}
+
+function deployDrawerHTML(d){
+  var b = buildOf(d.buildId);
+  if(!b) return "";
+  var p = pipeOf(b.pipeId);
+  var failed = d.result === "failed";
+  var rollback = d.op === "rollback";
+  var footer = '';
+  if(failed){
+    footer = '<span class="hint">已自动回滚到 B-20261201-02（DEP-008）</span>'
+      + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
+      + '<button class="btn sm" data-act="open-deploy-detail" data-id="' + (d.related || "") + '">回滚记录</button>'
+      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>' + ico("refresh",13) + '修复后重新部署</button>';
+  } else if(rollback){
+    footer = '<span class="hint">回滚记录 · 原部署 ' + esc(d.related || "—") + '</span>'
+      + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
+      + '<button class="btn sm" data-act="open-deploy-detail" data-id="' + (d.related || "") + '">原部署</button>';
+  } else {
+    footer = '<span class="hint">已部署到生产 · 发布记录 ' + esc(d.rel || "—") + '</span>'
+      + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
+      + '<button class="btn sm" data-act="open-release">发布记录</button>'
+      + '<button class="btn sm danger" data-act="open-rollback" data-id="' + d.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>' + ico("undo",13) + '回滚此部署</button>';
+  }
+  var hk = depHook(d);
+  var hookState = !hk.post
+    ? '<div class="kv"><span class="k">后置命令</span><span class="v"><span class="tag tag-ghost">未启用</span></span></div>'
+    : failed
+      ? '<div class="kv"><span class="k">后置命令</span><span class="v"><span class="tag tag-danger">超时 · 已阻断</span></span></div>'
+      : '<div class="kv"><span class="k">后置命令</span><span class="v"><span class="tag tag-success">成功 · 0.8s</span></span></div>';
+  return '<div class="drawer-layer"><div class="drawer-scrim" data-close="drawer"></div>'
+    + '<section class="drawer" role="dialog" aria-label="部署详情">'
+    + '<div class="dr-head"><span class="head-ico">' + ico("server",16) + '</span>'
+    + '<div class="dr-title"><div class="dr-title-line"><h2 class="mono">' + esc(d.id) + '</h2>' + statusPill(d.result) + (rollback ? '<span class="tag tag-warning">回滚</span>' : '') + '</div>'
+    + '<div class="dr-sub">' + esc(p.name) + ' · ' + esc(b.id) + ' @ ' + esc(b.sha) + ' · ' + esc(d.at) + '</div></div>'
+    + '<button class="icon-btn" data-close="drawer" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="dr-body"><div class="dr-grid"><div class="dr-left">'
+    + '<div class="dr-card"><h3>部署步骤 <span class="hint">串行 · 失败即停</span></h3><div class="steps">' + deployStepHTML(d, b) + '</div></div>'
+    + '<div class="dr-card"><h3>部署日志 <span class="hint">含维护命令输出</span></h3><div class="log" id="deployLog" style="height:' + (failed ? 330 : 252) + 'px">' + deployLogHTML(d, b) + '</div></div>'
+    + '</div><div class="dr-side">'
+    + '<div class="dr-card"><h3>部署信息</h3>'
+    + kv("项目", esc(p.name)) + kv("构建", '<span class="mono">' + esc(b.id) + '</span>') + kv("操作", rollback ? "回滚" : "部署并升级")
+    + kv("环境", "生产 · 单机 · systemd") + kv("执行人", esc(d.by)) + kv("时间", esc(d.at))
+    + kv("触发", d.auto ? "自动" : "手动") + kv("SQL", d.sql ? d.sql + " 个脚本 · 只前滚" : "无")
+    + '</div>'
+    + '<div class="dr-card"><h3>产物</h3>'
+    + kv("文件", '<span class="mono" style="font-size:11px">' + esc(p.artifact) + '</span>')
+    + kv("大小", esc(b.size))
+    + '<div class="kv"><span class="k">sha256</span><span class="v"><button class="copy-chip" data-act="copy-digest" data-digest="' + esc(fullSha(b)) + '">' + esc(fullSha(b).slice(0, 10)) + '… ' + ico("copy",11) + '</button></span></div>'
+    + '<div class="kv"><span class="k">目录</span><span class="v mono" style="font-size:10.5px">' + esc(ARTIFACT_ROOT + "/" + b.id) + '</span></div>'
+    + '</div>'
+    + '<div class="dr-card"><h3>维护命令</h3>'
+    + '<div class="kv"><span class="k">前置命令</span><span class="v">' + (hk.pre ? '<code class="path-chip">' + HOOK_PRE + '</code>' : '<span class="tag tag-ghost">未启用</span>') + '</span></div>'
+    + hookState
+    + '<div class="kv"><span class="k">失败策略</span><span class="v">' + (hk.policy === "block" ? "阻断并自动回滚" : "仅告警") + '</span></div>'
+    + '</div>'
+    + '<div class="dr-card"><h3>关联</h3>'
+    + '<div class="kv"><span class="k">发布记录</span><span class="v mono">' + esc(d.rel || "—") + '</span></div>'
+    + (d.related ? '<div class="kv"><span class="k">' + (rollback ? "原部署" : "回滚记录") + '</span><span class="v mono">' + esc(d.related) + '</span></div>' : '')
+    + '</div>'
+    + '</div></div></div>'
+    + '<div class="dr-foot">' + footer + '</div>'
+    + '</section></div>';
+}
+
+/* ============================================================
+   关闭 / 事件
+   ============================================================ */
+function closeModal(){
+  var el = document.querySelector('[data-modal]');
+  if(el) el.remove();
+}
+function closeOverlays(){
+  byId("overlayRoot").innerHTML = "";
+  state.specOpen = false;
+}
+function openHistory(){
+  if(state.view === "ci") state.ciTab = "builds";
+  else state.view = "ci";
+  closeOverlays();
+  render();
+}
+
+function wire(){
+  /* 事件统一委托，避免重复绑定 */
+  if(wire._bound) return;
+  wire._bound = true;
+
+  document.addEventListener("click", function(e){
+    var t;
+    if((t = e.target.closest("[data-close]"))){
+      var kind = t.getAttribute("data-close");
+      if(kind === "modal") closeModal();
+      else closeOverlays();
+      return;
+    }
+    if((t = e.target.closest("[data-view]"))){
+      var v = t.getAttribute("data-view");
+      if(v === "ci" || v === "versions") setView("ci");
+      else if(v === "plans") setView("release");
+      else toast("本原型聚焦构建部署，其他菜单保持现有设计");
+      return;
+    }
+    if((t = e.target.closest("[data-tab]"))){
+      state.ciTab = t.getAttribute("data-tab");
+      render();
+      return;
+    }
+    if((t = e.target.closest("[data-scen]"))){
+      applyScenario(t.getAttribute("data-scen"));
+      return;
+    }
+    if((t = e.target.closest("[data-role]"))){
+      state.role = t.getAttribute("data-role");
+      render();
+      toast("已切换为" + (state.role === "admin" ? "管理员" : state.role === "member" ? "项目成员" : "访客") + "视角");
+      return;
+    }
+    if((t = e.target.closest("[data-rel-tab]"))){
+      var rt = t.getAttribute("data-rel-tab");
+      if(rt !== "actual") toast("原型只实现「实际发布」页签，其余页签沿用现有设计");
+      else render();
+      return;
+    }
+    if((t = e.target.closest("[data-commit]"))){
+      if(document.querySelector("[data-nb-commits]")){
+        state.newBuild.commit = t.getAttribute("data-commit");
+        refreshCommitCards();
+      }
+      return;
+    }
+    if((t = e.target.closest("[data-mode]"))){
+      state.newBuild.mode = t.getAttribute("data-mode");
+      var btns = document.querySelectorAll("[data-mode]");
+      btns.forEach(function(x){ x.setAttribute("aria-pressed", String(x.getAttribute("data-mode") === state.newBuild.mode)); });
+      return;
+    }
+
+    var actEl = e.target.closest("[data-act]");
+    if(!actEl) return;
+    if(actEl.disabled) return;
+    var act = actEl.getAttribute("data-act");
+    var id = actEl.getAttribute("data-id");
+
+    if(act === "open-new") openNewBuild();
+    else if(act === "start-build"){
+      var commit = state.newBuild.commit;
+      var br = branchesOf(state.newBuild.pipeId).find(function(x){ return x.name === state.newBuild.branch; });
+      var c = br && br.commits.find(function(x){ return x.sha === commit; });
+      startBuild(c && c.failed && state.scenario === "failure", false);
+    }
+    else if(act === "open-build"){ if(id) openBuild(id); }
+    else if(act === "open-manifest"){ if(id) openManifest(id); }
+    else if(act === "open-deploy-detail"){ if(id) openDeployDetail(id); }
+    else if(act === "open-release"){ closeOverlays(); setView("release"); }
+    else if(act === "retry-build"){ retryBuild(id); }
+    else if(act === "cancel-build"){ cancelBuild(id); }
+    else if(act === "deploy-build"){ openDeploy(id); }
+    else if(act === "confirm-deploy"){ confirmDeploy(); }
+    else if(act === "open-rollback"){ openRollback(id); }
+    else if(act === "confirm-rollback"){ confirmRollback(); }
+    else if(act === "open-rollback-by-release"){
+      var rel = state.releases.find(function(r){ return r.no === id; });
+      var dep = rel ? state.deployments.find(function(d){ return d.buildId === rel.buildId && d.op !== "rollback"; }) : null;
+      if(dep) openRollback(dep.id); else toast("该记录没有可回滚的部署", "warn");
+    }
+    else if(act === "open-spec"){ openSpec(); }
+    else if(act === "go-settings"){ state.ciTab = "pipeline"; render(); }
+    else if(act === "open-settings"){ state.ciTab = "pipeline"; render(); }
+    else if(act === "open-history"){ openHistory(); }
+    else if(act === "back-ci"){ state.view = "ci"; state.ciTab = "builds"; render(); }
+    else if(act === "save-settings"){ toast("配置已保存，对下一次构建生效"); }
+    else if(act === "copy-log"){ toast("失败日志已复制"); }
+    else if(act === "copy-digest"){
+      var d = actEl.getAttribute("data-digest") || "";
+      try{ navigator.clipboard && navigator.clipboard.writeText(d); }catch(ex){}
+      toast("已复制 sha256：" + d);
+    }
+    else if(act === "apply-scenario"){ /* noop */ }
+  });
+
+  document.addEventListener("change", function(e){
+    var t = e.target;
+    if(t.matches("[data-pipeline]")){
+      state.pipelineId = t.value;
+      if(state.ciTab === "builds") state.pipeFilter = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-pipe-filter]")){
+      state.pipeFilter = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-build-status]")){
+      state.buildStatus = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-dep-op]")){
+      state.depOp = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-art-pipe]")){
+      state.artPipe = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-art-keep]")){
+      state.artKeep = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-hook-timeout]")){
+      state.hooks.timeout = parseInt(t.value, 10) || 60;
+      toast("维护命令超时已改为 " + state.hooks.timeout + " 秒");
+      return;
+    }
+    if(t.matches("[data-hook-policy]")){
+      state.hooks.policy = t.value;
+      toast(t.value === "block" ? "维护命令失败将阻断并自动回滚" : "维护命令失败仅告警");
+      return;
+    }
+    if(t.matches("[data-nb-pipe]")){
+      var np = pipeOf(t.value);
+      var nbrs = branchesOf(np.id);
+      state.newBuild.pipeId = np.id;
+      state.newBuild.branch = nbrs[0].name;
+      state.newBuild.commit = nbrs[0].commits[0].sha;
+      openNewBuild();
+      return;
+    }
+    if(t.matches("[data-nb-branch]")){
+      state.newBuild.branch = t.value;
+      var br = branchesOf(state.newBuild.pipeId).find(function(x){ return x.name === t.value; });
+      state.newBuild.commit = br ? br.commits[0].sha : "";
+      refreshCommitCards();
+      return;
+    }
+    if(t.matches("[data-deploy-confirm],[data-rollback-confirm]")){
+      var selector = t.matches("[data-deploy-confirm]") ? '[data-act="confirm-deploy"]' : '[data-act="confirm-rollback"]';
+      var btn = document.querySelector(selector);
+      if(!btn) return;
+      if(t.matches("[data-deploy-confirm]")) btn.disabled = !t.checked;
+      else {
+        var reason = document.querySelector("[data-rollback-reason]");
+        var ok = t.checked && reason && reason.value.trim().length >= 4;
+        btn.disabled = !ok;
+      }
+      return;
+    }
+    if(t.matches("[data-toggle]")){
+      var name = t.getAttribute("data-toggle");
+      if(name === "autoDeploy" || name === "autoRollback"){
+        /* 开启自动部署即进入「自动升级」场景；自动回滚只影响演示文案 */
+        if(name === "autoDeploy" && t.checked){
+          state.scenario = "auto";
+          toast("已开启自动升级：构建成功后将自动部署并升级");
+        } else if(name === "autoDeploy") {
+          state.scenario = "normal";
+        }
+        state.ciTab = "pipeline";
+        render();
+      } else if(name === "hookPre" || name === "hookPost"){
+        if(name === "hookPre") state.hooks.pre = t.checked;
+        else state.hooks.post = t.checked;
+        toast((name === "hookPre" ? "前置" : "后置") + "维护命令已" + (t.checked ? "启用" : "停用"));
+      }
+    }
+  });
+
+  document.addEventListener("input", function(e){
+    if(e.target.matches("[data-rollback-reason]")){
+      var cb = document.querySelector("[data-rollback-confirm]");
+      var btn = document.querySelector('[data-act="confirm-rollback"]');
+      if(btn) btn.disabled = !(cb && cb.checked) || e.target.value.trim().length < 4;
+    }
+  });
+
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape"){
+      if(document.querySelector("[data-modal]")) closeModal();
+      else if(document.querySelector(".drawer-layer,.sheet-layer")) closeOverlays();
+    }
+  });
+}
+
+/* ============================================================
+   场景 / 说明
+   ============================================================ */
+function applyScenario(name){
+  state.scenario = name;
+  resetData();
+  state.view = "ci";
+  state.ciTab = "builds";
+  render();
+  if(name === "failure"){
+    var failed = state.builds.find(function(b){ return b.status === "failed"; });
+    if(failed) openBuild(failed.id);
+    toast("已切到失败场景：查看失败步骤与日志");
+  } else if(name === "auto"){
+    later(function(){
+      state.newBuild = { pipeId: "pl-hourglass", branch: "main", commit: "a3f9c21", mode: "all" };
+      startBuild(false, true);
+      toast("自动升级演示：构建成功后自动部署并升级");
+    }, 300);
+  } else if(name === "empty"){
+    state.builds = [];
+    state.deployments = [];
+    state.releases = [];
+    render();
+  } else {
+    toast("已恢复：正常构建与部署");
+  }
+}
+
+function openSpec(){
+  var root = byId("overlayRoot");
+  var existing = document.querySelector(".spec-layer");
+  if(existing){ existing.remove(); return; }
+  root.insertAdjacentHTML("beforeend",
+    '<div class="spec-layer"><div class="spec-scrim" data-close="spec"></div>'
+    + '<section class="spec-panel" role="dialog" aria-label="交互说明">'
+    + '<div class="spec-head"><h2>交互说明</h2><button class="icon-btn" data-close="spec" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="spec-body">'
+    + '<h3>入口</h3>'
+    + '<p>只新增一个菜单「<b>构建部署</b>」，页头切换流水线；下方四个页签：构建记录、部署记录、制品、设置。版本页的「发布工作台 → 实际发布」保留一条产物条带，发布时直接取用，不复制第二套流程。</p>'
+    + '<h3>主流程</h3>'
+    + '<div class="spec-flow">'
+    + '<div class="spec-step"><span class="n">1</span><div class="t"><b>运行一次</b>选流水线、分支、commit，固定 SHA；合并 main 也会自动触发。</div></div>'
+    + '<div class="spec-step"><span class="n">2</span><div class="t"><b>构建落制品目录</b>拉代码 → 后端 Maven → 前端构建（Vue 走 npm，静态项目走打包）→ 校验 sha256，写入 <code>/opt/hourglass/artifacts/&lt;构建号&gt;/</code>。</div></div>'
+    + '<div class="spec-step"><span class="n">3</span><div class="t"><b>部署</b>选发布计划，确认后校验产物 → 备份 → SQL → 切换 → 重启 → 健康检查 → 后置命令。</div></div>'
+    + '<div class="spec-step"><span class="n">4</span><div class="t"><b>写发布记录</b>关联版本与计划，沿用现有完成逻辑。</div></div>'
+    + '<div class="spec-step"><span class="n">5</span><div class="t"><b>回滚</b>从部署行发起，重放制品目录里上一份成功产物并新增回滚记录。</div></div>'
+    + '</div>'
+    + '<h3>多项目与构建方式</h3>'
+    + '<ul><li>一个项目仓库一条流水线，页头切换，互不影响。</li>'
+    + '<li>后端固定 <b>Maven + JDK 8</b>；前端按项目：<b>Vue</b> 执行 <code>npm ci && npm run build:prod</code> 取 <code>dist/</code>，静态项目只打 SW 版本号。</li>'
+    + '<li>构建记录带项目标签，产物按项目落目录：<code>jar + dist.tar.gz</code> 或 <code>jar + frontend.tar.gz</code>。</li></ul>'
+    + '<h3>制品与产物目录</h3>'
+    + '<p>构建成功即落入不可变的制品目录，部署和回滚都从这里取，不重新打包；项目不接制品库，按构建号目录存放即可。</p>'
+    + '<ul><li>目录：<code>/opt/hourglass/artifacts/&lt;构建号&gt;/</code>，含 jar、前端包、<code>manifest.json</code>（文件 + sha256 + 工具链）。</li>'
+    + '<li>「制品」页签只看成功产物，可按项目、保留状态筛选；行内可看清单、部署、跳构建详情。</li>'
+    + '<li>每个项目保留最近 5 份；<b>生产运行</b>与<b>最近回滚目标</b>不清理，超出的最旧一份标「待清理」，下次构建后删除。</li></ul>'
+    + '<h3>维护命令</h3>'
+    + '<p>不开放任意 shell 编辑器；只执行仓库里固定路径的两个脚本，避免生产上出现无法审计的命令。</p>'
+    + '<ul><li>前置 <code>deploy/hooks/pre-deploy.sh</code>：切换产物前执行，失败即中止。</li>'
+    + '<li>后置 <code>deploy/hooks/post-deploy.sh</code>：重启并健康检查后执行，可做缓存刷新等收尾。</li>'
+    + '<li>超时 60 秒（可调 120/300）；失败策略二选一：<b>阻断并自动回滚</b>或仅告警继续。输出写进部署日志。</li>'
+    + '<li>维护命令仅空间管理员可改；部署历史里的 DEP-009 即后置命令超时、自动回滚到 DEP-008 的例子。</li></ul>'
+    + '<h3>自动化的三条开关</h3>'
+    + '<ul><li><b>自动构建</b>：合并 main / MR 合并触发；release/* 只手动。</li>'
+    + '<li><b>自动部署</b>：构建成功后进入部署队列。</li>'
+    + '<li><b>自动升级</b>：部署后重启并健康检查；失败自动回滚上一版本。</li></ul>'
+    + '<h3>简洁原则</h3>'
+    + '<p>主页面只做「看状态、跑一次、看记录、取产物」；列不超过 6 个，日志、sha256、SQL、维护命令输出等细节进详情抽屉或清单；配置仍只有三块（项目与仓库、构建方式、部署与升级），维护命令收在部署卡内，默认关闭或按需开启。</p>'
+    + '<h3>状态与权限</h3>'
+    + '<ul><li>构建：排队中 / 运行中 / 成功 / 失败 / 已取消。</li>'
+    + '<li>部署：部署中 / 成功 / 失败 / 已回滚；失败记录标明是否自动回滚。</li>'
+    + '<li>发起构建：项目成员及以上；部署、回滚与维护命令：空间管理员（项目负责人可部署，但不能改维护命令）。</li></ul>'
+    + '<h3>回滚语义</h3>'
+    + '<p class="spec-note">只回滚代码产物（jar + 前端），不回退数据库。目标构建之后执行过 SQL 时强提示；回滚新增记录，不删除历史。</p>'
+    + '<h3>与现有模型的关系</h3>'
+    + '<p>部署 = 现有发布记录的 <code>operation=deploy</code>；升级成功才写入正式记录；回滚 = <code>operation=rollback</code> 并关联原发布。产物引用与摘要自动取自构建，不再手填。</p>'
+    + '<h3>刻意不做</h3>'
+    + '<p>不做多环境编排、灰度/蓝绿、审批流、制品库、任意脚本或命令编辑器；维护动作固定为备份、SQL、切换、重启、健康检查与两个仓库钩子，首期只覆盖单机生产环境。</p>'
+    + '</div></section></div>');
+  wire();
+}
+
+/* ============================================================
+   ico
+   ============================================================ */
+var ICONS = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  play: '<path d="M7 5v14l11-7z" fill="currentColor" stroke="none"/>',
+  git: '<circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="8" r="2.4"/><path d="M6 8.4v7.2M8.4 6h3.4a4 4 0 0 1 4 4v0"/><path d="m15.8 12.2 2.2 2.2 2.2-2.2"/>',
+  box: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 4v4h4M12 7v5l3 2"/>',
+  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14h-3"/>',
+  zap: '<path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6L20 8"/><path d="M20 3v5h-5"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  alert: '<path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17h.01"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a7.7 7.7 0 0 0 .1-2l2-1.5-2-3.4-2.3.9a7.7 7.7 0 0 0-1.7-1L15.2 5h-4l-.3 2.5a7.7 7.7 0 0 0-1.7 1l-2.3-.9-2 3.4L6.5 13a7.7 7.7 0 0 0 .1 2l-2 1.5 2 3.4 2.3-.9a7.7 7.7 0 0 0 1.7 1l.3 2.5h4l.3-2.5a7.7 7.7 0 0 0 1.7-1l2.3.9 2-3.4-2-1.5Z"/>'
+};
+function ico(name, size){
+  var p = ICONS[name] || ICONS.info;
+  return '<svg width="' + (size || 14) + '" height="' + (size || 14) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
+}
+
+/* ============================================================
+   启动
+   ============================================================ */
+resetData();
+render();
+
+/* 截图直达态：?shot=build|fail|deploy|rollback|release|settings|artifacts|manifest|deploydetail|deployfail */
+(function bootShot(){
+  var q = "";
+  try{ q = new URLSearchParams(location.search).get("shot") || ""; }catch(ex){}
+  if(!q) return;
+  document.documentElement.classList.add("shot-still");
+  if(q === "release"){ setView("release"); }
+  else if(q === "settings"){ state.ciTab = "pipeline"; render(); }
+  else if(q === "build"){ openBuild("B-20261203-02"); }
+  else if(q === "fail"){ openBuild("B-20261203-01"); }
+  else if(q === "deploy"){ openBuild("B-20261203-02"); openDeploy("B-20261203-02"); }
+  else if(q === "rollback"){ openRollback("DEP-012"); }
+  else if(q === "vue"){ state.pipelineId = "pl-erp"; state.pipeFilter = "pl-erp"; render(); openBuild("B-20261202-11"); }
+  else if(q === "newbuild"){ openNewBuild(); }
+  else if(q === "artifacts"){ state.ciTab = "artifacts"; render(); }
+  else if(q === "manifest"){ openManifest("B-20261203-02"); }
+  else if(q === "deploydetail"){ openDeployDetail("DEP-012"); }
+  else if(q === "deployfail"){ state.ciTab = "deploys"; render(); openDeployDetail("DEP-009"); }
+})();
+</script>
+</body>
+</html>
