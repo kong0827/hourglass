@@ -42,6 +42,8 @@ public class RequirementDocCommentService {
 
     private static final Logger log = LoggerFactory.getLogger(RequirementDocCommentService.class);
     private static final int PREVIEW_LEN = 120;
+    /** 多轮回复的最大拉取深度：父子链超过该层不再继续展开（前端缩进也会封顶） */
+    private static final int MAX_REPLY_DEPTH = 8;
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RequirementDocCommentMapper commentMapper;
@@ -82,35 +84,61 @@ public class RequirementDocCommentService {
         int total = commentMapper.countTopByDoc(workspaceId, docId, unresolvedOnly);
         List<RequirementDocComment> tops = total <= safeOffset ? new ArrayList<RequirementDocComment>()
                 : commentMapper.selectTopByDoc(workspaceId, docId, unresolvedOnly, safeOffset, safeLimit);
-        List<String> parentIds = new ArrayList<String>();
+        /* 多轮回复：自顶向下逐层拉取子孙，直到无新回复或达到深度上限（前端缩进同样封顶） */
+        Map<String, List<RequirementDocComment>> childrenByParent = new HashMap<String, List<RequirementDocComment>>();
+        List<String> frontier = new ArrayList<String>();
         for (RequirementDocComment t : tops) {
-            parentIds.add(t.getId());
+            frontier.add(t.getId());
         }
-        List<RequirementDocComment> replies = parentIds.isEmpty() ? Collections.<RequirementDocComment>emptyList()
-                : commentMapper.selectRepliesByParents(workspaceId, docId, parentIds);
+        int replyDepth = 0;
+        while (!frontier.isEmpty() && replyDepth < MAX_REPLY_DEPTH) {
+            List<RequirementDocComment> kids = commentMapper.selectRepliesByParents(workspaceId, docId, frontier);
+            if (kids == null || kids.isEmpty()) {
+                break;
+            }
+            List<String> next = new ArrayList<String>();
+            for (RequirementDocComment k : kids) {
+                List<RequirementDocComment> bucket = childrenByParent.get(k.getParentId());
+                if (bucket == null) {
+                    bucket = new ArrayList<RequirementDocComment>();
+                    childrenByParent.put(k.getParentId(), bucket);
+                }
+                bucket.add(k);
+                next.add(k.getId());
+            }
+            frontier = next;
+            replyDepth++;
+        }
 
         List<RequirementDocComment> all = new ArrayList<RequirementDocComment>(tops);
-        all.addAll(replies);
+        for (List<RequirementDocComment> bucket : childrenByParent.values()) {
+            all.addAll(bucket);
+        }
         Map<String, String> userNames = namesOf(all);
         boolean canWrite = projectAccess.canWrite(workspaceId, userId, doc.getReqId());
         boolean canInteract = projectAccess.canInteract(workspaceId, userId, doc.getReqId());
 
-        Map<String, List<ReqDocCommentView>> replyMap = new HashMap<String, List<ReqDocCommentView>>();
-        for (RequirementDocComment r : replies) {
-            List<ReqDocCommentView> bucket = replyMap.get(r.getParentId());
-            if (bucket == null) {
-                bucket = new ArrayList<ReqDocCommentView>();
-                replyMap.put(r.getParentId(), bucket);
-            }
-            bucket.add(toView(r, userNames, canWrite, canInteract, userId));
-        }
         List<ReqDocCommentView> views = new ArrayList<ReqDocCommentView>(tops.size());
         for (RequirementDocComment t : tops) {
-            ReqDocCommentView v = toView(t, userNames, canWrite, canInteract, userId);
-            v.setReplies(replyMap.get(t.getId()));
-            views.add(v);
+            views.add(buildViewTree(t, childrenByParent, userNames, canWrite, canInteract, userId));
         }
         return com.hourglass.dto.PageResult.of(views, total, safeOffset, safeLimit);
+    }
+
+    private ReqDocCommentView buildViewTree(RequirementDocComment c,
+                                            Map<String, List<RequirementDocComment>> childrenByParent,
+                                            Map<String, String> userNames, boolean canWrite, boolean canInteract,
+                                            String actorId) {
+        ReqDocCommentView v = toView(c, userNames, canWrite, canInteract, actorId);
+        List<RequirementDocComment> kids = childrenByParent.get(c.getId());
+        if (kids != null && !kids.isEmpty()) {
+            List<ReqDocCommentView> replies = new ArrayList<ReqDocCommentView>(kids.size());
+            for (RequirementDocComment k : kids) {
+                replies.add(buildViewTree(k, childrenByParent, userNames, canWrite, canInteract, actorId));
+            }
+            v.setReplies(replies);
+        }
+        return v;
     }
 
     public Map<String, Integer> counts(String workspaceId, String userId, String docId) {
@@ -135,9 +163,6 @@ public class RequirementDocCommentService {
             parent = commentMapper.selectById(parentId);
             if (parent == null || !workspaceId.equals(parent.getWorkspaceId()) || !docId.equals(parent.getDocId())) {
                 throw AppException.notFound("父评论不存在：" + parentId);
-            }
-            if (parent.getParentId() != null) {
-                throw AppException.badRequest("只支持一层回复");
             }
         }
         List<String> mentioned = mentionTargets(content, req.getMentionUserIds(), workspaceId, userId);
@@ -235,10 +260,27 @@ public class RequirementDocCommentService {
         } else {
             projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
         }
-        if (c.getParentId() == null) {
-            commentMapper.deleteByParent(workspaceId, docId, commentId);
+        /* 多轮回复：删除某条评论时连同其整棵子树一起删除 */
+        List<String> toDelete = new ArrayList<String>();
+        toDelete.add(commentId);
+        List<String> frontier = new ArrayList<String>();
+        frontier.add(commentId);
+        int depth = 0;
+        while (!frontier.isEmpty() && depth < MAX_REPLY_DEPTH) {
+            List<RequirementDocComment> kids = commentMapper.selectRepliesByParents(workspaceId, docId, frontier);
+            if (kids == null || kids.isEmpty()) {
+                break;
+            }
+            frontier = new ArrayList<String>();
+            for (RequirementDocComment k : kids) {
+                toDelete.add(k.getId());
+                frontier.add(k.getId());
+            }
+            depth++;
         }
-        commentMapper.delete(workspaceId, commentId);
+        for (String id : toDelete) {
+            commentMapper.delete(workspaceId, id);
+        }
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "update", "删除了一条评论");
         auditService.recordCurrent(workspaceId, "comment_delete", "comment", commentId, doc.getTitle(), true,
@@ -256,23 +298,23 @@ public class RequirementDocCommentService {
         String preview = author + "：" + Texts.cut(content, PREVIEW_LEN);
         Set<String> skip = new HashSet<String>(mentioned);
         for (String uid : mentioned) {
-            notificationEvents.notifyLinked(uid, doc.getWorkspaceId(),
+            notificationEvents.notifyLinkedRef(uid, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.TASK_COMMENT,
-                    "文档「" + doc.getTitle() + "」提到了你", preview, "doc", doc.getId(), doc.getReqId());
+                    "文档「" + doc.getTitle() + "」提到了你", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
         }
         String owner = Texts.trimToNull(doc.getOwnerUserId());
         if (owner != null && !owner.equals(actorId) && !skip.contains(owner)) {
-            notificationEvents.notifyLinked(owner, doc.getWorkspaceId(),
+            notificationEvents.notifyLinkedRef(owner, doc.getWorkspaceId(),
                     UserNotificationPreferenceService.TASK_COMMENT,
-                    "文档「" + doc.getTitle() + "」有新评论", preview, "doc", doc.getId(), doc.getReqId());
+                    "文档「" + doc.getTitle() + "」有新评论", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
             skip.add(owner);
         }
         if (parent != null) {
             String parentAuthor = Texts.trimToNull(parent.getUserId());
             if (parentAuthor != null && !parentAuthor.equals(actorId) && !skip.contains(parentAuthor)) {
-                notificationEvents.notifyLinked(parentAuthor, doc.getWorkspaceId(),
+                notificationEvents.notifyLinkedRef(parentAuthor, doc.getWorkspaceId(),
                         UserNotificationPreferenceService.TASK_COMMENT,
-                        "文档「" + doc.getTitle() + "」的评论有回复", preview, "doc", doc.getId(), doc.getReqId());
+                        "文档「" + doc.getTitle() + "」的评论有回复", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
             }
         }
     }

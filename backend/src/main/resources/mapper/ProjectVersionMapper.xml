@@ -62,7 +62,7 @@
     ORDER BY target_date, created_at, id
   </select>
 
-  <select id="selectCrossProjectRows" resultType="com.hourglass.dto.CrossProjectVersionRow">
+  <sql id="crossProjectRows">
     SELECT r.id AS reqId, r.name AS projectName,
       v.id AS versionId, v.name AS versionName, v.status AS versionStatus,
       v.start_date AS startDate, v.target_date AS targetDate, v.released_at AS releasedAt,
@@ -142,7 +142,17 @@
     FROM project_version v
     INNER JOIN requirement r ON r.workspace_id = v.workspace_id AND r.id = v.req_id
     WHERE v.workspace_id = #{workspaceId} AND r.archived_at IS NULL
+    <if test="setId != null">AND r.set_id = #{setId}</if>
     ORDER BY v.updated_at DESC, v.created_at DESC, v.id DESC
+  </sql>
+
+  <select id="selectCrossProjectRows" resultType="com.hourglass.dto.CrossProjectVersionRow">
+    <include refid="crossProjectRows"/>
+  </select>
+
+  <!-- 项目集聚合：只取该集项目的可见版本；权限与跨项目清单同口径 -->
+  <select id="selectCrossProjectRowsBySet" resultType="com.hourglass.dto.CrossProjectVersionRow">
+    <include refid="crossProjectRows"/>
   </select>
 
   <select id="countGroupByReq" resultType="java.util.HashMap">

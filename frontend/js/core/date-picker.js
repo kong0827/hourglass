@@ -32,8 +32,8 @@ function shouldUseNative() {
   if (document.body && document.body.getAttribute("data-layout") === "mobile") return true;
   try { return window.matchMedia("(max-width:700px)").matches; } catch (e) { return false; }
 }
-/* 位于筛选等浮层内的日期输入暂不接管：浮层由 UI.openPop 管理，
-   打开独立面板会连带关闭宿主菜单，导致输入框失效。 */
+/* 位于筛选等浮层内的日期输入走内嵌面板：浮层由 UI.openPop 管理，
+   另开 body 浮层会连带关闭宿主菜单，所以面板改为嵌在宿主里打开。 */
 function insidePopover(el) {
   return !!(el.closest && el.closest(".menu"));
 }
@@ -203,6 +203,73 @@ function open(input) {
   try { input.focus({ preventScroll: true }); } catch (e) { /* noop */ }
 }
 
+/* 浮层（.menu）内的日期输入：面板嵌进宿主浮层，不能走 UI.openPop——
+   那会先关闭宿主菜单，把「新建版本」等正在填写的表单一起收掉。 */
+function openNested(input) {
+  var host = input.closest ? input.closest(".menu") : null;
+  if (!host) return;
+  if (active && active.input === input) { closeActive(); return; }
+  closeActive();
+  input.readOnly = true;
+  input.setAttribute("data-dp", "1");
+  input.setAttribute("aria-haspopup", "dialog");
+  input.setAttribute("aria-expanded", "true");
+
+  var el = buildPanel({
+    type: input.type,
+    value: input.value,
+    min: input.min,
+    max: input.max,
+    keepOpen: input.type === "datetime-local",
+    onPick: function (v) {
+      if (!document.contains(input)) { closeActive(); return; }
+      commit(input, v);
+    }
+  });
+  el.style.position = "fixed";
+  host.appendChild(el);
+
+  function place() {
+    var r = input.getBoundingClientRect();
+    var w = el.offsetWidth || PANEL_W, h = el.offsetHeight || 300;
+    var left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    el.style.left = left + "px";
+    el.style.top = top + "px";
+  }
+  place();
+
+  function close() {
+    if (active && active.el === el) active = null;
+    document.removeEventListener("pointerdown", onDown, true);
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("scroll", place, true);
+    window.removeEventListener("resize", place);
+    el.remove();
+    input.setAttribute("aria-expanded", "false");
+  }
+  function onDown(e) {
+    if (!document.contains(host)) { close(); return; }
+    if (el.contains(e.target) || e.target === input) return;
+    close();
+  }
+  function onKey(e) {
+    if (e.key === "Escape") { e.stopPropagation(); close(); }
+  }
+  document.addEventListener("pointerdown", onDown, true);
+  /* 挂在 window 上：宿主菜单的 Esc 监听在 document 捕获阶段（先注册先触发），
+     这里必须更早拦下，否则 Esc 会把正在填写的宿主浮层一起关掉。 */
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("scroll", place, true);
+  window.addEventListener("resize", place);
+  active = { input: input, el: el, close: close };
+  /* 焦点移进面板：回车/空格只作用于日期格，不再冒泡触发宿主表单的提交快捷 */
+  var first = el.querySelector(".dp-day.is-sel:not([disabled])") || el.querySelector(".dp-day.is-today:not([disabled])")
+    || el.querySelector(".dp-day:not([disabled])") || el.querySelector(".dp-nav") || el;
+  try { first.focus({ preventScroll: true }); } catch (e) { /* noop */ }
+}
+
 /**
  * 在指定位置打开日期面板（不依赖 input，供 .due-pop 等自定义浮层使用）。
  * @param {{left:number,top:number,bottom:number}} rect 触发按钮的视口坐标
@@ -242,8 +309,8 @@ document.addEventListener("click", function (e) {
     if (input.hasAttribute("data-dp")) { input.readOnly = false; input.removeAttribute("data-dp"); }
     return;
   }
-  if (insidePopover(input)) return;
   e.preventDefault();                         // 阻止原生日历弹层
+  if (insidePopover(input)) { openNested(input); return; }
   open(input);
 }, true);
 
@@ -251,7 +318,8 @@ document.addEventListener("keydown", function (e) {
   if (e.key !== "Enter" && e.key !== " ") return;
   var input = document.activeElement;
   if (!isSupportedInput(input) || input.disabled) return;
-  if (shouldUseNative() || insidePopover(input)) return;
+  if (shouldUseNative()) return;
   e.preventDefault();
+  if (insidePopover(input)) { openNested(input); return; }
   open(input);
 }, true);

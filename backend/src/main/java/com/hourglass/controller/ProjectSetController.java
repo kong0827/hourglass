@@ -4,8 +4,10 @@ import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.ProjectSetOrderRequest;
 import com.hourglass.dto.ProjectSetSaveRequest;
+import com.hourglass.dto.ProjectSetVersionReleaseResponse;
 import com.hourglass.entity.ProjectSet;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.ProjectSetAggregationService;
 import com.hourglass.service.ProjectSetService;
 import com.hourglass.service.WorkspaceService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -28,10 +30,14 @@ import java.util.List;
 public class ProjectSetController {
 
     private final ProjectSetService projectSetService;
+    private final ProjectSetAggregationService aggregationService;
     private final WorkspaceService workspaceService;
 
-    public ProjectSetController(ProjectSetService projectSetService, WorkspaceService workspaceService) {
+    public ProjectSetController(ProjectSetService projectSetService,
+                                ProjectSetAggregationService aggregationService,
+                                WorkspaceService workspaceService) {
         this.projectSetService = projectSetService;
+        this.aggregationService = aggregationService;
         this.workspaceService = workspaceService;
     }
 
@@ -39,6 +45,17 @@ public class ProjectSetController {
     public ApiResult<List<ProjectSet>> list(@RequestParam(required = false) String workspace) {
         Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
         return ApiResult.ok(projectSetService.list(ws.getId(), CurrentUser.id()));
+    }
+
+    /**
+     * 项目集「版本与发布」聚合（方案 A）：版本仍归各子项目，
+     * 本接口只汇总集内可见项目、版本与包含这些版本的发布计划。
+     */
+    @GetMapping("/api/project-sets/{id}/version-release")
+    public ApiResult<ProjectSetVersionReleaseResponse> versionRelease(@PathVariable String id,
+                                                                      @RequestParam(required = false) String workspace) {
+        Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
+        return ApiResult.ok(aggregationService.versionRelease(ws.getId(), CurrentUser.id(), id));
     }
 
     @PostMapping("/api/project-sets")

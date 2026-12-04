@@ -2130,8 +2130,14 @@ function versionReasonNeeded(d){
   var sel = $("iVersion");
   if(!sel || !sel.getAttribute("data-ready")) return false;
   var ids = selectedVersionIds(sel);
-  if(task) return !sameIds(taskVersionIds(task), ids);
-  return !task && d && d.status === "plan" && !!targetVersionOf(d) && ids.indexOf(targetVersionOf(d)) === -1;
+  var target = d && d.status === "plan" ? targetVersionOf(d) : "";
+  if(task){
+    var cur = taskVersionIds(task);
+    if(sameIds(cur, ids)) return false;
+    var removed = cur.some(function(id){ return ids.indexOf(id) === -1; });
+    return removed || (!!target && ids.indexOf(target) === -1);
+  }
+  return !task && !!target && ids.indexOf(target) === -1;
 }
 function syncVersionReason(){
   var d = demandTargetCache[drawerDemandId()];
@@ -5590,18 +5596,24 @@ taskForm.addEventListener("submit", function(e){
     });
   }
   setSaveLoading(true);
-  /* 只有实际改版/新建偏离需求目标才要求理由；编辑其他字段不写版本调整理由。 */
+  /* 只有移除已有版本、替换版本或改动后偏离需求目标才要求理由；从空到有直接保存。 */
   var demandId = payload.demandId === null ? (rt.formDemandId || "") : payload.demandId;
-  var needsTarget = !wasEdit && !!demandId;
+  var nextIds = payload.versionIds === null ? null : normalizedIds(payload.versionIds);
+  var currentIds = wasEdit ? taskVersionIds(current) : [];
+  var setChanged = wasEdit && nextIds !== null && !sameIds(nextIds, currentIds);
+  var removed = setChanged && currentIds.some(function(id){ return nextIds.indexOf(id) === -1; });
+  var needsTarget = !!demandId && (!wasEdit || setChanged);
   (needsTarget ? loadDemandTarget(demandId) : Promise.resolve(null)).then(function(d){
     if(seq !== rt.taskFormSeq) return null;
-    var changed = wasEdit && payload.versionIds !== null && !sameIds(payload.versionIds, taskVersionIds(current));
-    var deviated = !wasEdit && d && d.status === "plan" && !!targetVersionOf(d) && normalizedIds(payload.versionIds).indexOf(targetVersionOf(d)) === -1;
-    if(!changed && !deviated) return true;
+    var target = d && d.status === "plan" ? targetVersionOf(d) : "";
+    var deviated = !!target && (wasEdit
+      ? (setChanged && nextIds.indexOf(target) === -1)
+      : (nextIds !== null && nextIds.indexOf(target) === -1));
+    if(!removed && !deviated) return true;
     var field = $("fVersionChangeReason"), input = $("iVersionChangeReason");
     field.hidden = false;
     if(input.value.trim()){ payload.versionChangeReason = input.value.trim(); return true; }
-    return UI.showPrompt({title:"版本调整理由", desc:changed ? "计划版本发生变化，请说明调整原因。" : "当前计划版本偏离需求目标，请说明原因。", label:"理由（必填）"}).then(function(reason){
+    return UI.showPrompt({title:"版本调整理由", desc:removed ? "移除了已有计划版本，请说明调整原因。" : "调整后的计划版本偏离需求目标，请说明原因。", label:"理由（必填）"}).then(function(reason){
       if(seq !== rt.taskFormSeq) return false;
       if(reason === null) return false;
       reason = reason.trim();
@@ -6341,7 +6353,7 @@ function renderAttachments(list){
   if(attachCount) attachCount.textContent = lastAttList.length ? lastAttList.length + " 个" : "";
   syncDrawerFacts();
   if(!lastAttList.length){
-    attachList.innerHTML = '<div class="attach-empty">暂无附件 · 把文件拖到这里，或点下方「上传文件」（图片、PDF、Office、txt、md、zip，单个 ≤' + maxSizeLabel() + '）</div>';
+    attachList.innerHTML = '<div class="attach-empty">暂无附件 · 把文件拖到这里，或点下方「上传文件」（图片、PDF、Office、txt、md、压缩包，单个 ≤' + maxSizeLabel() + '）</div>';
     return;
   }
   attachList.innerHTML = lastAttList.map(function(a){

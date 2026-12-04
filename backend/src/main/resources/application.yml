@@ -76,7 +76,7 @@ app:
     # 工作项评论附件一次最多几个（需求池评论沿用 max-files）
     comment-max-files: ${UPLOAD_COMMENT_MAX_FILES:5}
     # 允许的扩展名（逗号分隔，不带点）；前后端都以这里为准
-    allowed-ext: ${UPLOAD_ALLOWED_EXT:jpg,jpeg,png,gif,webp,pdf,txt,md,html,htm,zip,xlsx,doc,docx,xls,ppt,pptx}
+    allowed-ext: ${UPLOAD_ALLOWED_EXT:jpg,jpeg,png,gif,webp,pdf,txt,md,html,htm,zip,7z,rar,xlsx,doc,docx,xls,ppt,pptx}
   # 数据保留期：回收站里的工作项与需求文档共用；每天凌晨分批清理
   trash:
     retain-days: ${TRASH_RETAIN_DAYS:30}

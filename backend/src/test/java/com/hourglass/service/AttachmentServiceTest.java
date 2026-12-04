@@ -153,6 +153,29 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void uploadAllows7zArchive() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        TaskLogMapper logMapper = mock(TaskLogMapper.class);
+        Task task = new Task();
+        task.setWorkspaceId("W1");
+        when(taskMapper.selectById("K1")).thenReturn(task);
+        AttachmentService svc = new AttachmentService(mapper, taskMapper, logMapper, mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
+                mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
+                mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
+                mock(AttachmentIndexService.class));
+        ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
+
+        MockMultipartFile file = new MockMultipartFile("file", "资料.7z",
+                "application/x-7z-compressed", new byte[]{1, 2, 3});
+        svc.upload("U1", "W1", "K1", AttachmentService.KIND_TASK, file);
+
+        verify(mapper).insert(argThat(a -> a.getStoredName().endsWith(".7z") && "资料.7z".equals(a.getFilename())));
+        verify(logMapper).insert(argThat(l -> "上传附件「资料.7z」".equals(l.getDetail())));
+    }
+
+    @Test
     void uploadHonorsConfiguredLimitAndExtension() throws Exception {
         AttachmentMapper mapper = mock(AttachmentMapper.class);
         TaskMapper taskMapper = mock(TaskMapper.class);

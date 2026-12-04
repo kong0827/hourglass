@@ -10,6 +10,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.*;
 import java.util.*;
@@ -43,11 +44,12 @@ class VersionReleaseServiceTest {
     private final ReleasePrepService releasePrep = mock(ReleasePrepService.class);
     private final AutomationSettingsService automation = mock(AutomationSettingsService.class);
     private final ReportService reports = mock(ReportService.class);
+    private final DemandService demandService = mock(DemandService.class);
     private final VersionReleaseService service = new VersionReleaseService(mapper, versions, reqMapper,
             demands, users, versionTasks, members, locks, permissions, access,
             mock(TaskPublicationService.class), notifications, json, tx, numberSeq,
             planCases, caseTasks, cases, testPlans, audits, workActivities, taskLogs,
-            mock(CaseSetService.class), demandCompletion, releasePrep, automation, reports);
+            mock(CaseSetService.class), demandCompletion, releasePrep, automation, reports, demandService);
     private final Map<String, VersionReleasePlan> plans = new HashMap<String, VersionReleasePlan>();
     private final Map<String, VersionRelease> records = new HashMap<String, VersionRelease>();
     private final Map<String, List<VersionReleaseItem>> items = new HashMap<String, List<VersionReleaseItem>>();
@@ -704,6 +706,59 @@ class VersionReleaseServiceTest {
         assertEquals("Project", tasks.get(0).getReqName());
         assertEquals("Other", tasks.get(2).getReqName());
         verify(versionTasks).enrichTasks(eq("W"), eq(tasks));
+    }
+
+    @Test void readyPlanAutoSchedulesPassDemandIntoBoundVersion() {
+        scope.get(0).setDemandId("D1");
+        Demand demand = new Demand();
+        demand.setId("D1"); demand.setWorkspaceId("W"); demand.setReqId("P");
+        demand.setStatus("pass"); demand.setRevision(3L); demand.setPriority("P1");
+        when(demands.selectByIds(eq("W"), anyList())).thenReturn(Collections.singletonList(demand));
+        when(versionTasks.selectVersionRowsByTaskIds(eq("W"), anyList()))
+                .thenReturn(Collections.singletonList(binding("T1", "V", "1.0")));
+
+        VersionReleasePlan saved = service.savePlan("U", "W", "V", planRequest("production"));
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        org.mockito.ArgumentCaptor<DemandActionRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(DemandActionRequest.class);
+        verify(demandService).plan(eq("U"), eq("W"), eq("D1"), captor.capture());
+        assertEquals("V", captor.getValue().getVersionId());
+        assertEquals(Long.valueOf(3L), captor.getValue().getRevision());
+        assertTrue(captor.getValue().getNote().contains(saved.getId()), "自动排期要留下计划来源");
+    }
+
+    @Test void draftPlanDoesNotAutoScheduleDemands() {
+        scope.get(0).setDemandId("D1");
+        Demand demand = new Demand();
+        demand.setId("D1"); demand.setWorkspaceId("W"); demand.setReqId("P");
+        demand.setStatus("pass"); demand.setRevision(3L);
+        when(demands.selectByIds(eq("W"), anyList())).thenReturn(Collections.singletonList(demand));
+        ReleasePlanRequest request = planRequest("production");
+        request.setStatus("draft"); request.setPlannedAt(null);
+
+        VersionReleasePlan saved = service.savePlan("U", "W", "V", request);
+        assertTrue(TransactionSynchronizationManager.getSynchronizations().isEmpty(), "草稿不代表承诺，不登记自动排期");
+        service.autoSchedulePlannedDemands("U", "W", saved);
+        verifyNoInteractions(demandService);
+    }
+
+    @Test void autoScheduleSkipsDemandAlreadyPlannedOrNotPassed() {
+        scope.get(0).setDemandId("D1"); scope.get(1).setDemandId("D2");
+        Demand planned = new Demand();
+        planned.setId("D1"); planned.setWorkspaceId("W"); planned.setReqId("P");
+        planned.setStatus("plan"); planned.setRevision(4L);
+        Demand reviewing = new Demand();
+        reviewing.setId("D2"); reviewing.setWorkspaceId("W"); reviewing.setReqId("P");
+        reviewing.setStatus("review"); reviewing.setRevision(1L);
+        when(demands.selectByIds(eq("W"), anyList())).thenReturn(Arrays.asList(planned, reviewing));
+        when(versionTasks.selectVersionRowsByTaskIds(eq("W"), anyList()))
+                .thenReturn(Arrays.asList(binding("T1", "V", "1.0"), binding("T2", "V", "1.0")));
+
+        VersionReleasePlan saved = service.savePlan("U", "W", "V", planRequest("production"));
+        service.autoSchedulePlannedDemands("U", "W", saved);
+
+        verifyNoInteractions(demandService);
     }
 
     private VersionReleasePlan multiVersionPlan() {

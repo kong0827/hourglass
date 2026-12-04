@@ -59,6 +59,8 @@ public class AttachmentController {
         EXT_MIME.put("html", "text/html");
         EXT_MIME.put("htm", "text/html");
         EXT_MIME.put("zip", "application/zip");
+        EXT_MIME.put("7z", "application/x-7z-compressed");
+        EXT_MIME.put("rar", "application/vnd.rar");
         EXT_MIME.put("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         EXT_MIME.put("doc", "application/msword");
         EXT_MIME.put("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");

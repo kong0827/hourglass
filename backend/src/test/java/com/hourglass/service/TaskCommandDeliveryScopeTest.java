@@ -524,6 +524,34 @@ class TaskCommandDeliveryScopeTest {
     }
 
     @Test
+    void editFirstBindingNeedsNoReasonButStillChecksAdjustPermission() {
+        TaskSaveRequest req = request();
+        req.setVersionIds(Collections.singletonList("V1"));
+        service.update("U1", "W1", "K1", req);
+        verify(bindings).insertBatch("W1", "V1", Collections.singletonList("K1"));
+        verify(members).selectDeliveryAccessForUpdate("W1", "U1", "R1");
+    }
+
+    @Test
+    void editFirstBindingStillRejectsUserOutsideOwnerAndManager() {
+        old.setOwnerUserId("U2");
+        TaskSaveRequest req = request();
+        req.setVersionIds(Collections.singletonList("V1"));
+        AppException denied = assertThrows(AppException.class, () -> update(req));
+        assertEquals(403, denied.getCode());
+        verify(bindings, never()).insertBatch(anyString(), anyString(), anyList());
+    }
+
+    @Test
+    void createExplicitTargetMatchSkipsAdjustmentCheck() {
+        TaskSaveRequest req = request();
+        req.setVersionIds(Collections.singletonList("V1"));
+        service.create("U1", "W1", req);
+        verify(bindings).insertBatch(eq("W1"), eq("V1"), anyList());
+        verify(members, never()).selectDeliveryAccessForUpdate(anyString(), anyString(), anyString());
+    }
+
+    @Test
     void unreleasedTaskCanRollForwardFromReleasedVersionWithReason() {
         version("V1", "released", "R1");
         persistedBindings.put("K1", new ArrayList<String>(Collections.singletonList("V1")));

@@ -610,6 +610,8 @@ import { openSheetView } from "./core/sheet-editor.js";
       } else {
         html = d.content || "";
       }
+      /* 正文里的站内附件图存的是相对路径，分享页在子路径部署下要补前缀 */
+      if (API.base && html) html = html.split('src="/api/attachments/').join('src="' + API.base + '/api/attachments/');
       body.innerHTML = window.DOMPurify.sanitize(html);
       var links = body.querySelectorAll("a[href]");
       for (var i = 0; i < links.length; i++) {

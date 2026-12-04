@@ -732,7 +732,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               <div class="att-chips" id="attachPendingChips" hidden></div>
               <div class="row row-gap" style="margin-top:8px">
                 <button class="btn sm" type="button" id="btnAttach">上传文件（可多选 / 拖入 / 粘贴截图）</button>
-                <span class="foot-note">支持 <span data-file-types>jpg/png/gif/webp/pdf/txt/md/html/zip/xlsx/xls/doc/docx/ppt/pptx</span> · 单个 ≤<span data-file-max>10MB</span></span>
+                <span class="foot-note">支持 <span data-file-types>jpg/png/gif/webp/pdf/txt/md/html/zip/7z/rar/xlsx/xls/doc/docx/ppt/pptx</span> · 单个 ≤<span data-file-max>10MB</span></span>
                 <input type="file" id="iAttachFile" hidden multiple />
               </div>
               <p class="sub-hint">复现步骤 / 环境 / 备注等输入框里粘贴截图，也会作为附件上传。</p>
@@ -824,7 +824,7 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
             </div>
             <div class="field" id="fVersionChangeReason" hidden>
               <label class="field-label" for="iVersionChangeReason">版本调整理由 <span class="req">*</span></label>
-              <textarea id="iVersionChangeReason" class="textarea" rows="2" maxlength="500" placeholder="说明顺延、解除计划或偏离需求目标的原因"></textarea>
+              <textarea id="iVersionChangeReason" class="textarea" rows="2" maxlength="500" placeholder="说明移出、替换版本或偏离需求目标的原因"></textarea>
             </div>
             <div class="field">
               <div class="field-label">
@@ -885,13 +885,13 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
                   <textarea id="iComment" maxlength="2000" placeholder="写下讨论、结论或卡点…（输入 @ 可提及成员，Ctrl/⌘ + Enter 发送）"></textarea>
                   <div class="comment-attach-chips" id="commentAttachChips" hidden></div>
                   <div class="comment-compose-actions">
-                    <button class="btn sm soft" type="button" id="btnCommentAttach" data-file-max-title="添加附件（图片、PDF、Office、txt、md、zip，单个 ≤{size}）" title="添加附件（图片、PDF、Office、txt、md、zip，单个 ≤10MB）">
+                    <button class="btn sm soft" type="button" id="btnCommentAttach" data-file-max-title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤{size}）" title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤10MB）">
                       <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 6.4 7.2 11.8a2.2 2.2 0 0 0 3.1 3.1l5.4-5.4a3.8 3.8 0 0 0-5.4-5.4L4.8 9.6a5.4 5.4 0 0 0 7.6 7.6l3.4-3.4"/></svg>
                       附件
                     </button>
                     <span class="comment-attach-tip" id="commentAttachTip"></span>
                     <input type="file" id="iCommentFiles" multiple hidden
-                           accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.md,.html,.htm,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx" data-attach-accept>
+                           accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.md,.html,.htm,.zip,.7z,.rar,.doc,.docx,.xls,.xlsx,.ppt,.pptx" data-attach-accept>
                     <span class="spacer"></span>
                     <button class="btn primary" type="button" id="btnCommentSend">发送</button>
                   </div>

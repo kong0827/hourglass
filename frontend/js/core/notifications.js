@@ -680,7 +680,8 @@ function noticeItemHTML(g){
     /* 评论类通知（需求/文档/用例评论）沿用 task_comment 类型但没有 refTaskId，靠 refKind/refId 定位：
        不能按类型一刀切排除，否则点击后没有跳转目标。 */
     (!x.refTaskId && x.type !== "member_removed" && x.refKind && x.refId
-      ? ' data-apn-kind="' + esc(x.refKind) + '" data-apn-ref="' + esc(x.refId) + '"' : "") +
+      ? ' data-apn-kind="' + esc(x.refKind) + '" data-apn-ref="' + esc(x.refId) + '"'
+        + (x.refSubId ? ' data-apn-sub="' + esc(x.refSubId) + '"' : "") : "") +
     (x.workspaceId ? ' data-apn-ws="' + esc(x.workspaceId) + '"' : "") +
     ' title="' + esc(x.title) + '">' +
     '<span class="apn-ic">' + esc(notifyChar(x.type)) + '</span>' +
@@ -870,7 +871,7 @@ function openAlertCenterFromBubble(){
   UI.openPop(panel, bell, {align:"left"});
 }
 /* 非任务通知深链：kind 决定目标页面，模块按需加载，避免通知中心与各视图循环依赖 */
-function routeNotificationLink(kind, refId, type){
+function routeNotificationLink(kind, refId, type, sub){
   if(!kind || (kind !== "mywork" && !refId)) return false;
   /* 部分类型要先读详情再落页面：序号变了说明已有更新的跳转，旧回调不再抢导航 */
   var seq = goLinkSeq;
@@ -898,7 +899,20 @@ function routeNotificationLink(kind, refId, type){
     }).catch(function(ex){ toast(ex.message || "无法打开用例，请稍后重试", "warn"); });
     return true;
   }
-  if(kind === "doc"){ go("requirements", function(m){ m.openReqDocAndJump(refId); }); return true; }
+  if(kind === "doc"){
+    /* 文档评论（@我/有新评论/回复我）都落在阅读模式评论侧栏，并高亮被通知的那条；
+       文档更新/发布等仍打开编辑页。旧通知没有 refSubId 时只打开评论区、不精确高亮。 */
+    var isDocComment = !!sub || type === "task_comment" || type === "task_mention";
+    if(isDocComment){
+      go("requirements", function(m){
+        if(m.openReqDocComments) m.openReqDocComments(refId, sub || "");
+        else m.openReqDocAndJump(refId);
+      });
+    }else{
+      go("requirements", function(m){ m.openReqDocAndJump(refId); });
+    }
+    return true;
+  }
   if(kind === "branch"){ go("branches", function(m){ if(m.openBranchById) m.openBranchById(refId); }); return true; }
   if(kind === "test_plan"){
     /* 详情接口返回 {plan, passRate, assigneeStats}，所属项目在 plan 内层 */
@@ -1036,6 +1050,7 @@ function openFromNotification(ds){
   var taskId = ds.apnTask || "";
   var refKind = ds.apnKind || "";
   var refId = ds.apnRef || "";
+  var refSub = ds.apnSub || "";
   var wsId = ds.apnWs || "";
   var ids = String(ds.apnIds || ds.apn || "").split(",").map(Number).filter(function(n){ return n > 0; });
   var item = null;
@@ -1082,7 +1097,7 @@ function openFromNotification(ds){
       title: "打开其他空间的通知",
       okText: "切换并打开",
       linkTitle: item ? item.title : "",
-      openLink: { kind: refKind, id: refId, type: item ? item.type : "" }
+      openLink: { kind: refKind, id: refId, type: item ? item.type : "", sub: refSub }
     });
     return;
   }
@@ -1090,7 +1105,7 @@ function openFromNotification(ds){
     openTaskById(taskId);
     return;
   }
-  routeNotificationLink(refKind, refId, item ? item.type : "");
+  routeNotificationLink(refKind, refId, item ? item.type : "", refSub);
 }
 
 (function(){

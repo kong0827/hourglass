@@ -153,7 +153,7 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
       }
     }catch(e){ pendingLink = null; }
     if(pendingLink && pendingLink.kind && pendingLink.id){
-      routeNotificationLink(pendingLink.kind, pendingLink.id, pendingLink.type);
+      routeNotificationLink(pendingLink.kind, pendingLink.id, pendingLink.type, pendingLink.sub);
     }
   });
   loadReqs();

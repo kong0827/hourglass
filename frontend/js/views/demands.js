@@ -5523,7 +5523,7 @@ function loadDemandAttachments(layer, id, writable){
     box.__attList = list || [];
     setDemandRelCount(layer, "atts", box.__attList.length);
     if(!box.__attList.length){
-      box.innerHTML = '<div class="attach-empty">暂无附件（图片、PDF、Office、txt、md、zip，单个 ≤' + maxSizeLabel() + '）</div>';
+      box.innerHTML = '<div class="attach-empty">暂无附件（图片、PDF、Office、txt、md、压缩包，单个 ≤' + maxSizeLabel() + '）</div>';
       return;
     }
     box.innerHTML = box.__attList.map(function(a){

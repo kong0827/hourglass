@@ -5554,10 +5554,11 @@ public class AiAssistantService {
         int ok = 0;
         int failed = 0;
         int skipped = 0;
+        int pending = 0;
         for (StepState st : record.steps) {
             AiAssistantPlanStepResult r = new AiAssistantPlanStepResult();
             r.setIndex(st.step.getIndex());
-            r.setStatus(st.status == null ? STATUS_SKIPPED : st.status);
+            r.setStatus(st.status == null ? "pending" : st.status);
             r.setMessage(st.message);
             if (st.result != null) {
                 r.setKind(st.result.getKind());
@@ -5572,15 +5573,18 @@ public class AiAssistantService {
                 ok++;
             } else if (STATUS_FAILED.equals(r.getStatus())) {
                 failed++;
-            } else {
+            } else if (STATUS_SKIPPED.equals(r.getStatus())) {
                 skipped++;
+            } else {
+                pending++;
             }
             out.getResults().add(r);
         }
         out.setFailed(failed > 0);
         out.setStatus(record.steps.isEmpty() ? "completed"
                 : (failed > 0 ? "failed" : (ok + skipped == record.steps.size() ? "completed" : "partial")));
-        out.setSummary("共 " + record.steps.size() + " 步：成功 " + ok + "、失败 " + failed + "、跳过 " + skipped);
+        out.setSummary("共 " + record.steps.size() + " 步：成功 " + ok + "、失败 " + failed + "、跳过 " + skipped
+                + (pending > 0 ? "、未执行 " + pending : ""));
         return out;
     }
 

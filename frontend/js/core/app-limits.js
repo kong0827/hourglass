@@ -10,7 +10,7 @@ export var APP_LIMITS = {
   uploadMaxFiles: 20,
   commentMaxFiles: 5,
   attachAllowedExt: ["jpg", "jpeg", "png", "gif", "webp", "pdf", "txt", "md", "html", "htm", "zip",
-    "xlsx", "doc", "docx", "xls", "ppt", "pptx"],
+    "7z", "rar", "xlsx", "doc", "docx", "xls", "ppt", "pptx"],
   trashRetainDays: 30,
   shareDays: 30
 };

@@ -7,6 +7,7 @@ import com.hourglass.common.Consts;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.PlanVersionRow;
 import com.hourglass.dto.ReleaseConfirmRequest;
 import com.hourglass.dto.ReleasePlanOptionRow;
@@ -92,6 +93,8 @@ public class VersionReleaseService {
     private final ObjectMapper json;
     private final NumberSeqService numberSeq;
     private final TransactionTemplate notificationTx;
+    /** 计划就绪后的需求排期逐条独立事务：单条失败不回滚计划，也不连带其他需求 */
+    private final TransactionTemplate scheduleTx;
     /** 发布检查：读取计划用例结果、需求与工作项覆盖；只读，不写用例状态 */
     private final com.hourglass.mapper.TestPlanCaseMapper planCaseMapper;
     private final com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper;
@@ -112,6 +115,8 @@ public class VersionReleaseService {
     private final AutomationSettingsService automation;
     /** 版本报告订阅：成功生产发布后按订阅人发送 */
     private final ReportService reports;
+    /** 计划就绪闭环：把范围内仍未排期的需求自动排入对应版本 */
+    private final DemandService demandService;
 
     public VersionReleaseService(ReleaseMapper mapper, ProjectVersionMapper versionMapper,
                                  RequirementMapper reqMapper, DemandMapper demandMapper, UserMapper userMapper,
@@ -132,7 +137,8 @@ public class VersionReleaseService {
                                  DemandCompletionService demandCompletion,
                                  ReleasePrepService releasePrep,
                                  AutomationSettingsService automation,
-                                 ReportService reports) {
+                                 ReportService reports,
+                                 DemandService demandService) {
         this.mapper = mapper;
         this.versionMapper = versionMapper;
         this.reqMapper = reqMapper;
@@ -159,8 +165,11 @@ public class VersionReleaseService {
         this.releasePrep = releasePrep;
         this.automation = automation;
         this.reports = reports;
+        this.demandService = demandService;
         this.notificationTx = new TransactionTemplate(transactionManager);
         this.notificationTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.scheduleTx = new TransactionTemplate(transactionManager);
+        this.scheduleTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     private ProjectVersion requireVersion(String userId, String workspaceId, String id) {
@@ -604,6 +613,14 @@ public class VersionReleaseService {
         return rows;
     }
 
+    /** 项目集版本与发布：只取包含该集可见版本的计划，就绪结论与发布日程同口径。 */
+    public List<ReleasePlanRow> planScheduleForSet(String userId, String workspaceId, String setId) {
+        String viewerId = access.viewerScope(workspaceId, userId);
+        List<ReleasePlanRow> rows = mapper.selectPlanScheduleBySet(workspaceId, viewerId, setId, 500);
+        attachPlanReadiness(workspaceId, rows);
+        return rows;
+    }
+
     /**
      * 列表的就绪检查：按计划覆盖的每个版本跑真实检查，结论取最差、阻断与提醒数相加。
      * 只有「就绪 / 已完成」需要结论（草稿标未检查）；列表最多 500 行，超预算的行留空而不是拖慢整页。
@@ -781,7 +798,108 @@ public class VersionReleaseService {
         } catch (Exception e) {
             log.warn("发布计划关注通知失败（不影响保存）：workspace={} plan={}", workspaceId, saved.getId(), e);
         }
+        /* 就绪即范围内需求排期的承诺：提交后自动排入，避免需求池一直停留在「待规划」 */
+        if ("ready".equals(saved.getStatus()) && plannedHasDemand(scope, ids)) {
+            scheduleDemandsAfterCommit(userId, workspaceId, saved);
+        }
         return saved;
+    }
+
+    /** 范围里至少要挂着一个需求才值得登记提交后任务，纯工作项计划不产生额外同步器。 */
+    private static boolean plannedHasDemand(Map<String, Task> scope, List<String> ids) {
+        for (String id : ids) {
+            Task task = scope.get(id);
+            if (task != null && Texts.trimToNull(task.getDemandId()) != null) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 登记提交后自动排期。需求排期要写状态、通知和流转日志，逻辑较重；
+     * 若在计划事务内直接调用，单条失败会把整个计划标记回滚，所以放到提交之后执行。
+     */
+    private void scheduleDemandsAfterCommit(final String userId, final String workspaceId,
+                                            final VersionReleasePlan plan) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            autoSchedulePlannedDemands(userId, workspaceId, plan);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    autoSchedulePlannedDemands(userId, workspaceId, plan);
+                } catch (Exception e) {
+                    log.warn("计划就绪自动排期失败（计划已保存）：workspace={} plan={}", workspaceId, plan.getId(), e);
+                }
+            }
+        });
+    }
+
+    /**
+     * 把就绪计划覆盖、但仍处于「已通过」的需求自动排入对应版本。
+     * 目标版本优先取该需求工作项在计划内的绑定版本，其次取同项目在计划中的首个未关闭版本；
+     * 单条失败只记日志，不影响计划本身，也不阻断其他需求。
+     */
+    void autoSchedulePlannedDemands(String userId, String workspaceId, VersionReleasePlan plan) {
+        if (plan == null || !"ready".equals(plan.getStatus())
+                || plan.getVersionIds() == null || plan.getVersionIds().isEmpty()
+                || plan.getPlannedTaskIds() == null || plan.getPlannedTaskIds().isEmpty()) {
+            return;
+        }
+        Set<String> planVersionIds = new HashSet<String>(plan.getVersionIds());
+        Map<String, ProjectVersion> firstByProject = new LinkedHashMap<String, ProjectVersion>();
+        for (String versionId : plan.getVersionIds()) {
+            ProjectVersion version = versionMapper.selectById(versionId);
+            if (version == null || !workspaceId.equals(version.getWorkspaceId()) || !isSchedulable(version)) continue;
+            firstByProject.putIfAbsent(version.getReqId(), version);
+        }
+        if (firstByProject.isEmpty()) return;
+        Map<String, String> boundVersion = new HashMap<String, String>();
+        for (TaskVersionBinding row : versionTaskMapper.selectVersionRowsByTaskIds(workspaceId, plan.getPlannedTaskIds())) {
+            if (!planVersionIds.contains(row.getVersionId())) continue;
+            ProjectVersion version = versionMapper.selectById(row.getVersionId());
+            if (version != null && isSchedulable(version)) boundVersion.putIfAbsent(row.getTaskId(), row.getVersionId());
+        }
+        Set<String> plannedTaskIds = new HashSet<String>(plan.getPlannedTaskIds());
+        Map<String, String> versionByDemand = new LinkedHashMap<String, String>();
+        for (Task task : mapper.selectScopeForVersions(workspaceId, new ArrayList<String>(planVersionIds))) {
+            String demandId = Texts.trimToNull(task.getDemandId());
+            if (demandId == null || !plannedTaskIds.contains(task.getId()) || versionByDemand.containsKey(demandId)) continue;
+            String target = boundVersion.get(task.getId());
+            if (target == null) {
+                ProjectVersion fallback = firstByProject.get(task.getReqId());
+                target = fallback == null ? null : fallback.getId();
+            }
+            if (target != null) versionByDemand.put(demandId, target);
+        }
+        if (versionByDemand.isEmpty()) return;
+        List<Demand> demands = demandMapper.selectByIds(workspaceId, new ArrayList<String>(versionByDemand.keySet()));
+        Map<String, Demand> byId = new HashMap<String, Demand>();
+        for (Demand demand : demands) byId.put(demand.getId(), demand);
+        for (Map.Entry<String, String> entry : versionByDemand.entrySet()) {
+            final Demand demand = byId.get(entry.getKey());
+            if (demand == null || !"pass".equals(demand.getStatus())) continue;
+            final DemandActionRequest request = new DemandActionRequest();
+            request.setVersionId(entry.getValue());
+            request.setRevision(demand.getRevision());
+            request.setNote("发布计划「" + (plan.getName() == null ? plan.getId() : plan.getName())
+                    + "」标为就绪时自动排入");
+            try {
+                scheduleTx.execute(new org.springframework.transaction.support.TransactionCallbackWithoutResult() {
+                    @Override protected void doInTransactionWithoutResult(org.springframework.transaction.TransactionStatus status) {
+                        demandService.plan(userId, workspaceId, demand.getId(), request);
+                    }
+                });
+            } catch (Exception e) {
+                log.warn("计划就绪自动排期跳过：workspace={} plan={} demand={} reason={}",
+                        workspaceId, plan.getId(), demand.getId(), e.getMessage());
+            }
+        }
+    }
+
+    private static boolean isSchedulable(ProjectVersion version) {
+        return !"released".equals(version.getStatus()) && version.getReleasedAt() == null
+                && !"closed".equals(version.getStatus()) && !"canceled".equals(version.getStatus());
     }
 
     /** 锁定计划涉及的全部项目与版本；任一项目无管理权限即拒绝，避免跨项目越权写入。 */

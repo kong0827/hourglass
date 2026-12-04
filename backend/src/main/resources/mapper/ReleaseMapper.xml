@@ -193,8 +193,9 @@
                                WHERE y.workspace_id = p.workspace_id AND y.plan_id = p.id)))
     ORDER BY p.created_at DESC, p.id DESC
   </select>
-  <!-- 跨项目发布日程：只读；项目可见范围与项目列表同口径，归档项目不进入日程。 -->
-  <select id="selectPlanSchedule" resultType="com.hourglass.dto.ReleasePlanRow">
+  <!-- 跨项目发布日程：只读；项目可见范围与项目列表同口径，归档项目不进入日程。
+       片段被不同入参的语句共用，可选筛选项先判 containsKey，避免未传的键在 OGNL 判空时抛 Parameter not found。 -->
+  <sql id="planScheduleRows">
     SELECT rp.id AS id, rp.workspace_id AS workspaceId, rp.version_id AS versionId,
       pv.name AS versionName, pv.status AS versionStatus, pv.target_date AS versionTargetDate,
       pv.req_id AS reqId, r.name AS projectName,
@@ -249,21 +250,31 @@
         INNER JOIN requirement pr ON pr.workspace_id = v.workspace_id AND pr.id = v.req_id
         WHERE x.workspace_id = rp.workspace_id AND x.plan_id = rp.id
           AND pr.archived_at IS NULL
-          <if test="reqId != null">AND v.req_id = #{reqId}</if>
+          <if test="_parameter.containsKey('reqId') and reqId != null">AND v.req_id = #{reqId}</if>
+          <if test="setId != null">AND pr.set_id = #{setId}</if>
           <if test="viewerId != null">
             AND NOT EXISTS (SELECT 1 FROM project_member pm
               WHERE pm.workspace_id = x.workspace_id AND pm.project_id = v.req_id
                 AND pm.user_id = #{viewerId} AND pm.access = 'none')
           </if>
       )
-      <if test="from != null">AND rp.planned_at &gt;= #{from}</if>
-      <if test="to != null">AND rp.planned_at &lt; DATE_ADD(#{to}, INTERVAL 1 DAY)</if>
-      <if test="environment != null">AND rp.environment = #{environment}</if>
-      <if test="statuses != null">
+      <if test="_parameter.containsKey('from') and from != null">AND rp.planned_at &gt;= #{from}</if>
+      <if test="_parameter.containsKey('to') and to != null">AND rp.planned_at &lt; DATE_ADD(#{to}, INTERVAL 1 DAY)</if>
+      <if test="_parameter.containsKey('environment') and environment != null">AND rp.environment = #{environment}</if>
+      <if test="_parameter.containsKey('statuses') and statuses != null">
         AND rp.status IN <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
       </if>
     ORDER BY (rp.planned_at IS NULL), rp.planned_at, rp.id
     LIMIT #{limit}
+  </sql>
+
+  <select id="selectPlanSchedule" resultType="com.hourglass.dto.ReleasePlanRow">
+    <include refid="planScheduleRows"/>
+  </select>
+
+  <!-- 项目集聚合：只取包含该集内可见版本的计划；多集共享的计划在每个集各出现一次 -->
+  <select id="selectPlanScheduleBySet" resultType="com.hourglass.dto.ReleasePlanRow">
+    <include refid="planScheduleRows"/>
   </select>
   <insert id="insertPlan">
     INSERT INTO version_release_plan

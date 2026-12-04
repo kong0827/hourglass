@@ -22,7 +22,7 @@ public final class AppLimits {
     public static final int UPLOAD_COMMENT_MAX_FILES = 5;
     /** 允许的扩展名（逗号分隔，不带点） */
     public static final String UPLOAD_ALLOWED_EXT =
-            "jpg,jpeg,png,gif,webp,pdf,txt,md,html,htm,zip,xlsx,doc,docx,xls,ppt,pptx";
+            "jpg,jpeg,png,gif,webp,pdf,txt,md,html,htm,zip,7z,rar,xlsx,doc,docx,xls,ppt,pptx";
     /** 回收站保留天数（工作项与需求文档共用） */
     public static final int TRASH_RETAIN_DAYS = 30;
     /** 企微消息记录保留天数 */

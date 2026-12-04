@@ -52,6 +52,11 @@ public interface ReleaseMapper {
                                                              @Param("statuses") List<String> statuses,
                                                              @Param("viewerId") String viewerId,
                                                              @Param("limit") int limit);
+    /** 项目集聚合：只取包含该集可见版本的计划，供项目集「版本与发布」一次拉取。 */
+    List<com.hourglass.dto.ReleasePlanRow> selectPlanScheduleBySet(@Param("workspaceId") String workspaceId,
+                                                                  @Param("viewerId") String viewerId,
+                                                                  @Param("setId") String setId,
+                                                                  @Param("limit") int limit);
     VersionReleasePlan selectPlanForUpdate(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     /** 只读取计划：交付说明聚合不占计划行锁 */
     VersionReleasePlan selectPlan(@Param("workspaceId") String workspaceId, @Param("planId") String planId);

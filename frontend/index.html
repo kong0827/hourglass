@@ -1524,8 +1524,12 @@
                   <button type="button" data-md-mode="split" aria-pressed="true">分屏</button>
                   <button type="button" data-md-mode="preview" aria-pressed="false">预览</button>
                 </div>
-                <span class="reqdoc-mdhint">Markdown · 支持标题、列表、表格、代码块</span>
+                <button class="btn sm ghost" type="button" id="reqDocMdImage" title="插入图片：也可以直接粘贴截图或把图片文件拖进正文">
+                  <span data-icon="image"></span>&nbsp;插入图片
+                </button>
+                <span class="reqdoc-mdhint">Markdown · 支持标题、列表、表格、代码块；图片可粘贴或拖入，点击可调尺寸</span>
               </div>
+              <input type="file" id="reqDocMdImageFile" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
               <div class="reqdoc-mdsplit" id="reqDocMdSplit">
                 <textarea id="reqDocMdCanvas" spellcheck="false" aria-label="Markdown 正文"
                           placeholder="在这里写 Markdown：&#10;# 目标&#10;## 方案&#10;- 说明…"></textarea>
@@ -1567,7 +1571,7 @@
               <div class="att-drop" tabindex="0" role="button" aria-label="选择或拖入文件" id="reqDocAttachDrop">
                 <span class="att-drop-ico" data-icon="upload"></span>
                 <span class="att-drop-text"><b>点击选择</b>，或将文件拖到这里，也可粘贴截图（zip 仅可下载）</span>
-                <input type="file" id="reqDocAttachFile" class="att-drop-input" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.md,.html,.htm,.zip,.xlsx,.doc,.docx,.xls,.ppt,.pptx" data-attach-accept tabindex="-1" aria-hidden="true">
+                <input type="file" id="reqDocAttachFile" class="att-drop-input" multiple accept=".jpg,.jpeg,.png,.gif,.webp,.pdf,.txt,.md,.html,.htm,.zip,.7z,.rar,.xlsx,.doc,.docx,.xls,.ppt,.pptx" data-attach-accept tabindex="-1" aria-hidden="true">
               </div>
             </div>
           </section>

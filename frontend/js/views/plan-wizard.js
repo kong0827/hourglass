@@ -21,6 +21,7 @@ function blankWizard(){
     showOff: false, name: "", env: "production", plannedAt: "",
     owner: "", notes: "", risks: "", coverage: "full", targets: "",
     demandSel: {}, taskSel: {}, fallbackGroups: [], fallbackIndex: {},
+    scheduling: "",
     exception: "",
     versions: null, versionsError: "",
     demands: null, tasks: null, contentError: "", contentKey: "",
@@ -254,6 +255,29 @@ function loadContent(){
         demands.push(d);
       });
     });
+    W.tasks = Array.isArray(rs[1]) ? rs[1] : [];
+    var tasksByDemand = {};
+    W.tasks.forEach(function(t){
+      if(!t.demandId) return;
+      (tasksByDemand[t.demandId] = tasksByDemand[t.demandId] || []).push(t);
+    });
+    /* 未挂版本的需求：目标版本为空，但已有工作项排进覆盖版本。
+       发布计划只存工作项，勾选这类需求只携带其在覆盖版本内的工作项，不改需求排期。 */
+    var seenDemand = {};
+    demands.forEach(function(d){ seenDemand[d.id] = 1; });
+    rs[0].forEach(function(list){
+      if(!Array.isArray(list)) return;
+      list.forEach(function(d){
+        if(seenDemand[d.id] || d.versionId || d.status !== "pass") return;
+        var owned = tasksByDemand[d.id];
+        if(!owned || !owned.length) return;
+        d._project = owned[0].reqName || "";
+        d._version = "未挂版本";
+        d._unscheduled = true;
+        seenDemand[d.id] = 1;
+        demands.push(d);
+      });
+    });
     demands.sort(function(a, b){
       return String(a._project).localeCompare(String(b._project), "zh")
         || String(a._version).localeCompare(String(b._version), "zh")
@@ -263,7 +287,6 @@ function loadContent(){
     demands.forEach(function(d){ alive[d.id] = 1; });
     Object.keys(W.demandSel).forEach(function(id){ if(!alive[id]) delete W.demandSel[id]; });
     W.demands = demands;
-    W.tasks = Array.isArray(rs[1]) ? rs[1] : [];
     W.fallbackGroups = buildFallbackGroups(allById, alive);
     W.fallbackIndex = {};
     W.fallbackGroups.forEach(function(g){
@@ -469,8 +492,10 @@ function step2HTML(){
   }else{
     var parts = [];
     if(rows.length){
+      var hasUnscheduled = rows.some(function(d){ return d._unscheduled; });
       parts.push('<div class="pw-card"><div class="pw-card-h"><b>需求</b>'
-        + '<span class="pw-hint">勾选需求会携带其下全部工作项（含已完成）</span></div>'
+        + '<span class="pw-hint">勾选需求会携带其下全部工作项（含已完成）'
+        + (hasUnscheduled ? '；未挂版本的需求只携带覆盖版本内的工作项，计划标为「就绪」时会自动排入，也可点「排入本版本」提前排期' : '') + '</span></div>'
         + '<div class="pw-table-wrap"><table class="pw-table"><thead><tr>'
         + '<th class="pw-col-ck"><input type="checkbox" data-pw-selectall aria-label="全选需求" title="全选 / 取消全选"'
         + (rows.length && selN === rows.length ? " checked" : "") + '></th>'
@@ -543,9 +568,22 @@ function demandRowHTML(d){
   var done = tasks.length - open;
   var on = !!W.demandSel[d.id];
   var cases = Number(d.caseCount) || 0;
-  return '<tr class="' + (on ? "is-on" : "") + '" data-pw-demand-open="' + esc(d.id) + '" tabindex="0" title="打开需求详情">'
+  var canSchedule = d._unscheduled && d.canSchedule === true;
+  var rowTitle = d._unscheduled
+    ? "需求未排期；勾选只携带它在覆盖版本内的工作项，不改需求目标版本。"
+      + (canSchedule ? "点「排入本版本」可把需求排入覆盖版本；计划标为就绪时也会自动排入。" : "") + "打开需求详情"
+    : "打开需求详情";
+  var versionMark = d._unscheduled
+    ? '<span class="tag tag-warning">未挂版本</span>'
+    : esc(d._version);
+  /* 未挂版本但具备排期权限：一键排进覆盖版本，排期后按正常需求携带全部工作项。 */
+  var scheduleBtn = canSchedule
+    ? ' <button class="btn sm primary" type="button" data-pw-schedule="' + esc(d.id) + '"'
+      + (W.scheduling ? " disabled" : "") + '>' + (W.scheduling === d.id ? "排入中…" : "排入本版本") + '</button>'
+    : '';
+  return '<tr class="' + (on ? "is-on" : "") + '" data-pw-demand-open="' + esc(d.id) + '" tabindex="0" title="' + esc(rowTitle) + '">'
     + '<td class="pw-col-ck"><input type="checkbox" data-pw-demand="' + esc(d.id) + '" aria-label="纳入「' + esc(d.title) + '」"' + (on ? " checked" : "") + '></td>'
-    + '<td><b class="pw-dt">' + esc(d.title) + '</b><i class="pw-dsub"><span class="tag">' + esc(d._project) + '</span> ' + esc(d._version) + '</i></td>'
+    + '<td><b class="pw-dt">' + esc(d.title) + '</b><i class="pw-dsub"><span class="tag">' + esc(d._project) + '</span> ' + versionMark + scheduleBtn + '</i></td>'
     + '<td>' + (d.priority ? priTagHTML(d.priority) : "—") + '</td>'
     + '<td>' + (tasks.length
       ? (on ? (tasks.length + ' 项已自动携带' + (open ? '' : '<span class="pw-muted"> · 均已完成</span>')) : tasks.length + ' 项（未纳入）')
@@ -960,11 +998,71 @@ function openDemand(id){
     .catch(function(ex){ toast(ex.message || "打开需求详情失败", "bad"); });
 }
 
+/* 未挂版本但有排期权限的需求：可直接排进覆盖版本；排期后重新加载候选并保留勾选。 */
+function planVersionCandidates(d){
+  return selectedRows().filter(function(r){ return r.reqId === d.reqId; });
+}
+function scheduleDemandVersion(d, row){
+  if(!W || W.scheduling || !d || !row) return;
+  W.scheduling = d.id;
+  render();
+  API.post("/api/demands/" + encodeURIComponent(d.id) + "/plan", {
+    versionId: row.versionId,
+    plannedStart: null,
+    plannedEnd: null,
+    priority: d.priority || "P2",
+    revision: d.revision,
+    note: null
+  }).then(function(){
+    if(!W) return;
+    W.scheduling = "";
+    /* 排期成功后需求会出现在版本需求表里：保留勾选，继续携带其工作项 */
+    W.demandSel[d.id] = true;
+    toast("已将「" + demandLabel(d) + "」排入「" + row.versionName + "」", "fs");
+    loadContent();
+  }).catch(function(ex){
+    if(!W) return;
+    W.scheduling = "";
+    toast(ex.message || "排入版本失败", "bad");
+    if(ex.code === 409) loadContent(); else render();
+  });
+}
+function pickScheduleVersion(anchor, cands, onPick){
+  var el = document.createElement("div");
+  el.className = "menu";
+  el.innerHTML = '<div class="menu-title">排入哪个版本</div>'
+    + cands.map(function(r){
+      return '<button class="menu-item" type="button" data-pw-pick-version="' + esc(r.versionId) + '">'
+        + esc(r.versionName) + '<span class="pw-muted"> · ' + esc(dayText(r.targetDate)) + '</span></button>';
+    }).join("");
+  UI.openPop(el, anchor, { align:"left", width:Math.min(280, window.innerWidth - 16), onClose:function(){ el.remove(); } });
+  el.addEventListener("click", function(e){
+    var b = e.target.closest("[data-pw-pick-version]");
+    if(!b) return;
+    var id = b.getAttribute("data-pw-pick-version");
+    UI.closeAllPops();
+    var hit = cands.filter(function(r){ return r.versionId === id; })[0];
+    if(hit) onPick(hit);
+  });
+}
+function scheduleDemandIntoPlan(btn){
+  var id = btn.getAttribute("data-pw-schedule");
+  var d = (W.demands || []).filter(function(x){ return x.id === id; })[0];
+  if(!d || !d._unscheduled || d.canSchedule !== true || W.scheduling) return;
+  var cands = planVersionCandidates(d);
+  if(!cands.length){ toast("覆盖版本里没有该需求所属项目的版本", "warn"); return; }
+  if(cands.length === 1){ scheduleDemandVersion(d, cands[0]); return; }
+  pickScheduleVersion(btn, cands, function(row){ scheduleDemandVersion(d, row); });
+}
+
 function bind(){
   if(!host || host.__pwWired) return;
   host.__pwWired = true;
   host.addEventListener("click", function(e){
     if(!W || !e.target.closest) return;
+    /* 需求行整行可点开详情，行内按钮必须先于行点击处理，否则会被提前 return 吃掉 */
+    var sch = e.target.closest("[data-pw-schedule]");
+    if(sch){ scheduleDemandIntoPlan(sch); return; }
     var row = e.target.closest("[data-pw-demand-open]");
     if(row){
       if(e.target.closest("input,button,a,td.pw-col-ck")) return;

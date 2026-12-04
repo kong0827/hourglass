@@ -19,6 +19,8 @@ public class AppNotification {
     /** 非任务通知的关联对象：demand / doc / branch / version / project / workspace */
     private String refKind;
     private String refId;
+    /** 关联对象内的子对象 ID（如文档评论 ID），供通知精确落点；空=打开对象本身 */
+    private String refSubId;
     /** 通知对应业务对象所属项目：项目被设为不可见后，历史通知随之隐藏；空=不按项目过滤 */
     private String reqId;
     private LocalDateTime readAt;

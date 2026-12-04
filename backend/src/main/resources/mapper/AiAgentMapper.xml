@@ -211,12 +211,12 @@
 
   <update id="updateStep">
     UPDATE ai_agent_step
-    SET status = #{status}, message = #{message}, result_json = #{resultJson},
-        before_json = #{beforeJson}, after_json = #{afterJson}, updated_at = #{updatedAt}
-    WHERE id = #{id}
+    SET status = #{step.status}, message = #{step.message}, result_json = #{step.resultJson},
+        before_json = #{step.beforeJson}, after_json = #{step.afterJson}, updated_at = #{step.updatedAt}
+    WHERE id = #{step.id}
       AND EXISTS (
         SELECT 1 FROM ai_agent_run r
-        WHERE r.id = #{runId} AND r.version = #{version} AND r.status = 'running'
+        WHERE r.id = #{step.runId} AND r.version = #{step.version} AND r.status = 'running'
           AND r.locked_by = #{owner} AND r.locked_until &gt; NOW()
       )
   </update>

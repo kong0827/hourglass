@@ -55,7 +55,7 @@ public interface AiAgentMapper {
     AiAgentStep selectStepForUpdate(@Param("runId") String runId, @Param("version") int version,
                                     @Param("stepNo") int stepNo);
 
-    int updateStep(AiAgentStep step, @Param("owner") String owner);
+    int updateStep(@Param("step") AiAgentStep step, @Param("owner") String owner);
 
     AiAgentPolicy selectPolicy(String workspaceId);
 

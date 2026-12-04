@@ -468,3 +468,34 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .ai-batch-fails{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px;font-size:12px;}
 .ai-batch-fails li{display:flex;gap:8px;justify-content:space-between;color:var(--text-2);}
 .ai-batch-fails em{font-style:normal;color:var(--danger-fg);text-align:right;}
+
+/* 工作项列表：版本列即可调整。名称仍负责跳转版本详情，箭头专管调整 */
+.list-row .row-ver-cell{display:flex;align-items:center;gap:3px;min-width:0;}
+.list-row .row-ver-links{display:flex;align-items:center;gap:2px;min-width:0;overflow:hidden;white-space:nowrap;}
+.list-row .row-ver-edit{
+  flex:0 0 auto;width:16px;height:20px;display:grid;place-items:center;padding:0;
+  border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-3);
+  cursor:pointer;opacity:.5;transition:opacity var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out);
+}
+.list-row .row-ver-edit:hover,
+.list-row .row-ver-edit:focus-visible,
+.list-row .row-ver-edit[aria-expanded="true"]{opacity:1;background:var(--surface-hover);}
+.list-row .row-ver-edit:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+
+/* 计划版本调整菜单：单项与批量共用一套行样式 */
+.ver-edit-menu{min-width:320px;max-width:360px;}
+.ver-edit-menu .menu-note{padding:0 10px 6px;}
+.ver-edit-list{display:flex;flex-direction:column;gap:1px;padding:2px 4px 4px;}
+.ver-edit-row{display:flex;align-items:flex-start;gap:4px;border-radius:6px;}
+.ver-edit-row:hover{background:var(--surface-hover);}
+.ver-edit-pick{display:flex;align-items:flex-start;gap:8px;flex:1 1 auto;min-width:0;padding:6px;border-radius:6px;cursor:pointer;}
+.ver-edit-row.is-locked .ver-edit-pick{cursor:default;}
+.ver-edit-pick .cbx{flex:0 0 auto;margin-top:2px;}
+.ver-edit-main{display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0;text-align:left;}
+.ver-edit-top{display:flex;align-items:center;gap:6px;min-width:0;}
+.ver-edit-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600;color:var(--text);}
+.ver-edit-meta,.ver-edit-desc{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:11.5px;line-height:15px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.ver-edit-lock{flex:0 0 auto;padding:0 5px;border:1px solid var(--border);border-radius:var(--r-pill);
+  font-size:10.5px;line-height:15px;color:var(--text-3);}
+.ver-edit-menu .plan-ver-detail{align-self:center;}

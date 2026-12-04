@@ -980,16 +980,23 @@ public class TaskCommandService {
             ProjectVersion targetVersion = taskMapper.selectVersionForScope(workspaceId, versionId);
             if (targetVersion == null || task.getReqId() == null
                     || !task.getReqId().equals(targetVersion.getReqId())) {
-                throw AppException.badRequest("影响版本不存在或不属于任务所在项目，请显式调整 versionIds 并填写原因：" + versionId);
+                throw AppException.badRequest("影响版本不存在或不属于任务所在项目，请显式调整 versionIds：" + versionId);
             }
         }
         boolean changed = !current.equals(target);
-        boolean overrideDemand = old == null && req.getVersionIds() != null && demandVersion != null
+        boolean createOverride = old == null && req.getVersionIds() != null && demandVersion != null
                 && !target.contains(demandVersion);
-        String reason = Texts.trimToNull(req.getVersionChangeReason());
-        if ((old != null && changed) || overrideDemand) {
+        /* 权限按「版本集合是否变化」判定，与是否需要理由解耦：从空到有同样要过权限校验。 */
+        if ((old != null && changed) || createOverride) {
             assertAdjustVersion(userId, workspaceId, old == null ? task : old);
-            if (reason == null) throw AppException.badRequest("调整版本必须填写 versionChangeReason");
+        }
+        /* 只有移除已有版本、替换已有版本或改动后偏离需求目标版本才要理由；从空到有直接保存。 */
+        boolean removed = !target.containsAll(current);
+        boolean deviated = demandVersion != null && !target.contains(demandVersion)
+                && (createOverride || (old != null && changed));
+        String reason = Texts.trimToNull(req.getVersionChangeReason());
+        if ((removed || deviated) && reason == null) {
+            throw AppException.badRequest("移除已有版本或偏离需求目标版本时必须填写 versionChangeReason");
         }
         java.util.Set<String> delta = new java.util.TreeSet<String>(current);
         delta.addAll(target);
@@ -1008,7 +1015,7 @@ public class TaskCommandService {
             }
         }
         task.setVersionIds(new java.util.ArrayList<String>(target));
-        if (!changed && !overrideDemand) return null;
+        if (!changed && !createOverride) return null;
         for (String versionId : delta) {
             if (target.contains(versionId)) {
                 if (versionTaskMapper.insertBatch(workspaceId, versionId, java.util.Collections.singletonList(taskId)) != 1)

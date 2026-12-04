@@ -72,6 +72,16 @@ public class AppNotificationService {
     public PushResult pushImmediate(String userId, String workspaceId, String type,
                                     String title, String body, String refTaskId,
                                     String refKind, String refId, String reqId) {
+        return pushImmediate(userId, workspaceId, type, title, body, refTaskId, refKind, refId, reqId, null);
+    }
+
+    /**
+     * @param refSubId 关联对象内的子对象 ID（如文档评论 ID），通知中心据此精确定位；
+     *                 为空时只打开关联对象本身。
+     */
+    public PushResult pushImmediate(String userId, String workspaceId, String type,
+                                    String title, String body, String refTaskId,
+                                    String refKind, String refId, String reqId, String refSubId) {
         if (userId == null || workspaceId == null || title == null) {
             return PushResult.FAILED;
         }
@@ -85,6 +95,7 @@ public class AppNotificationService {
             n.setRefTaskId(refTaskId);
             n.setRefKind(refKind);
             n.setRefId(refId);
+            n.setRefSubId(refSubId);
             n.setReqId(reqId != null ? reqId : ("project".equals(refKind) ? refId : null));
             mapper.insert(n);
             return PushResult.INSERTED;

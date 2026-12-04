@@ -112,6 +112,17 @@ public class NotificationEventService {
     }
 
     /**
+     * 同 {@link #notifyLinked}，额外记录子对象 ID（如文档评论 ID），供通知中心精确定位到具体评论。
+     * 邮件深链仍只到文档；精确落点仅站内通知消费。
+     */
+    public boolean notifyLinkedRef(String recipientUserId, String workspaceId, String eventType,
+                                   String title, String body, String refKind, String refId,
+                                   String refSubId, String targetReqId) {
+        return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId).ok;
+    }
+
+    /**
      * 事件偏好与通知中心类型分开：如版本发布沿用「需求与版本动态」偏好，但按「发布」分类展示。
      * @return false 表示没有投递出任何渠道（个人偏好关闭或投递失败）
      */
@@ -191,7 +202,7 @@ public class NotificationEventService {
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody) {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
-                refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody, true, true);
+                refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody, true, true, null);
     }
 
     /**
@@ -205,7 +216,7 @@ public class NotificationEventService {
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 title, body, null, "version_test_submission", submissionId, targetReqId,
-                allowInApp, null, null, null, allowMail, allowWecom).delivered;
+                allowInApp, null, null, null, allowMail, allowWecom, null).delivered;
     }
 
     /**
@@ -215,7 +226,8 @@ public class NotificationEventService {
     private DeliveryOutcome deliver(String recipientUserId, String workspaceId, String eventType, String notificationType,
                                     String title, String body, String refTaskId, String refKind, String refId,
                                     String targetReqId, boolean allowInApp, String mailSuffix,
-                                    String mailTitle, String mailBody, boolean allowMail, boolean allowWecom) {
+                                    String mailTitle, String mailBody, boolean allowMail, boolean allowWecom,
+                                    String refSubId) {
         if (recipientUserId == null) {
             return DeliveryOutcome.NOTHING;
         }
@@ -247,7 +259,7 @@ public class NotificationEventService {
         boolean delivered = false;
         if (allowInApp && Boolean.TRUE.equals(preference.getInApp()) && inAppEnabled(workspaceId)) {
             AppNotificationService.PushResult result = inAppService.pushImmediate(recipientUserId,
-                    workspaceId, notificationType, title, body, refTaskId, refKind, refId, targetReqId);
+                    workspaceId, notificationType, title, body, refTaskId, refKind, refId, targetReqId, refSubId);
             if (result == AppNotificationService.PushResult.INSERTED) {
                 delivered = true;
             } else {

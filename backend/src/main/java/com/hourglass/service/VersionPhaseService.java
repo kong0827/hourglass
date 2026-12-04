@@ -262,10 +262,18 @@ public class VersionPhaseService {
 
     /** 跨项目版本清单：只列当前用户可见的项目，并标出能否创建发布计划。 */
     public List<CrossProjectVersionRow> crossProjectVersions(String workspaceId, String userId) {
+        return crossProjectVersions(workspaceId, userId, null);
+    }
+
+    /** 项目集聚合视图：在跨项目清单上按项目集收窄，可见性与权限口径完全复用。 */
+    public List<CrossProjectVersionRow> crossProjectVersions(String workspaceId, String userId, String setId) {
         Set<String> hidden = projectAccess.hiddenProjectIds(workspaceId, userId);
         Map<String, Boolean> canManage = new HashMap<String, Boolean>();
         List<CrossProjectVersionRow> rows = new ArrayList<CrossProjectVersionRow>();
-        for (CrossProjectVersionRow row : versionMapper.selectCrossProjectRows(workspaceId)) {
+        List<CrossProjectVersionRow> source = setId == null
+                ? versionMapper.selectCrossProjectRows(workspaceId)
+                : versionMapper.selectCrossProjectRowsBySet(workspaceId, setId);
+        for (CrossProjectVersionRow row : source) {
             if (hidden.contains(row.getReqId())) {
                 continue;
             }

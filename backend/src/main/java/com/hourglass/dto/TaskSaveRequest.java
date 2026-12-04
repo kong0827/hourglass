@@ -101,7 +101,7 @@ public class TaskSaveRequest {
     @Size(max = 100, message = "影响版本最多 100 个")
     private List<String> versionIds;
 
-    /** 已有任务调整版本，以及创建时偏离需求目标版本的原因。 */
+    /** 移除/替换已有版本，或改动后偏离需求目标版本时的原因；从空到有不需要。 */
     private String versionChangeReason;
 
     /** 关联需求池需求ID（demand，须属于任务所选项目）；空=解除关联（更新时不传保持原值） */

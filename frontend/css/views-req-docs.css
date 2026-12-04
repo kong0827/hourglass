@@ -187,7 +187,10 @@
 /* ---------------- Markdown：源码 / 分屏 / 预览 ---------------- */
 .reqdoc-mdwrap{flex:1;min-width:0;}
 .reqdoc-mdtoolbar{display:flex;align-items:center;gap:var(--space-3);padding:2px 0 10px;}
-.reqdoc-mdhint{font-size:12px;color:var(--text-3);}
+.reqdoc-mdhint{font-size:12px;color:var(--text-3);margin-left:auto;}
+.reqdoc-mdtoolbar .btn{flex:0 0 auto;}
+/* 拖入图片时正文区给出接收提示（bindFileDrop 维护 .is-dragover） */
+.reqdoc-mdwrap.is-dragover .reqdoc-mdsplit{outline:2px dashed var(--primary);outline-offset:-4px;border-radius:var(--r-md);}
 .reqdoc-mdsplit{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start;}
 .reqdoc-mdsplit textarea{
   width:100%;min-height:calc(100vh - 250px);resize:vertical;padding:14px 16px;
@@ -333,6 +336,23 @@
 .markdown-body th{background:var(--surface-sunken);font-weight:650;text-align:left;}
 .markdown-body img{max-width:100%;height:auto;border-radius:var(--r-xs);}
 #reqDocReaderBody img{cursor:zoom-in;}
+/* Markdown 编辑预览：图片可点选调尺寸 */
+.reqdoc-mdpreview img.md-img-resize{cursor:pointer;transition:box-shadow var(--dur-fast) var(--ease-out);}
+.reqdoc-mdpreview img.md-img-resize:hover{box-shadow:0 0 0 2px var(--primary-soft),0 0 0 3px var(--primary);}
+.reqdoc-imgsize{
+  position:fixed;z-index:1200;display:flex;align-items:center;gap:2px;padding:4px;font-size:12px;color:var(--text-2);
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);box-shadow:var(--shadow-lg);
+}
+.reqdoc-imgsize[hidden]{display:none;}
+.reqdoc-imgsize-lab{padding:0 6px 0 4px;color:var(--text-3);white-space:nowrap;}
+.reqdoc-imgsize button{height:26px;padding:0 8px;border:none;border-radius:var(--r-xs);background:none;
+  color:var(--text-2);font:inherit;cursor:pointer;white-space:nowrap;}
+.reqdoc-imgsize button:hover{background:var(--surface-hover);color:var(--text);}
+.reqdoc-imgsize-custom{display:inline-flex;align-items:center;gap:4px;padding-left:6px;margin-left:2px;
+  border-left:1px solid var(--border);white-space:nowrap;}
+.reqdoc-imgsize-custom input{width:64px;height:26px;padding:0 6px;border:1px solid var(--border);border-radius:var(--r-xs);
+  background:var(--surface);color:var(--text);font:inherit;}
+.reqdoc-imgsize-custom input:focus{outline:none;border-color:var(--border-strong);}
 .markdown-body a{color:var(--primary-fg);text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;}
 .markdown-body hr{border:none;border-top:1px solid var(--border);margin:20px 0;}
 .reqdoc-demand-list{max-height:240px;overflow:auto;}
@@ -507,6 +527,8 @@
 .reqdoc-comment-body{font-size:13px;line-height:1.65;color:var(--text);word-break:break-word;white-space:pre-wrap;}
 .reqdoc-comment-actions-r{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap;}
 .reqdoc-comment-replies{margin-left:16px;padding-left:10px;border-left:2px solid var(--border);display:flex;flex-direction:column;gap:6px;margin-top:6px;}
+/* 多轮回复：只保留第一层缩进，更深的回复对齐到同一层级，避免越缩越窄 */
+.reqdoc-comment-replies.is-deep{margin-left:0;}
 .reqdoc-comment-item.is-reply{padding:var(--space-2);border-radius:var(--r-xs);}
 .reqdoc-comment-item.is-resolved{opacity:.7;}
 .reqdoc-resolved-badge{font-size:11px;padding:1px 6px;border-radius:var(--r-micro);background:var(--green-soft,#e6f9ed);color:var(--green,#1a9e4b);font-weight:600;}
@@ -587,6 +609,8 @@
 @media (max-width:1080px){
   .reqdoc-editwrap{display:block;}
   .reqdoc-toc{display:none;}
+  .reqdoc-mdtoolbar{flex-wrap:wrap;}
+  .reqdoc-mdhint{margin-left:0;}
   .reqdoc-mdsplit{grid-template-columns:1fr;}
   .reqdoc-mdsplit.md-split .reqdoc-mdpreview{border-color:var(--border);border-radius:var(--r-md);padding:14px 16px;}
 }
@@ -979,6 +1003,8 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .perm-cat .cr{font-size:12px;color:var(--text-2);padding:2px 0;}
 .perm-cat .cr b{color:var(--text);}
 .reqdoc-comment-item.flash{border-color:var(--primary);background:var(--primary-soft);}
+/* 编辑页：点击引用块后，正文里对应段落短暂高亮 */
+.editdoc-quote-hit{background:var(--primary-soft)!important;border-radius:2px;box-shadow:0 0 0 2px var(--primary-soft);transition:background .3s var(--ease-out);}
 mark.rrd-hl{background:var(--primary-soft);color:inherit;padding:0;border-radius:2px;
   border-bottom:2px solid var(--primary);cursor:pointer;}
 mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
