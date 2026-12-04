@@ -155,6 +155,11 @@ class AiAgentGovernanceServiceTest {
         assertEquals("zh-CN", captor.getValue().getPrefValue());
         assertEquals(400, assertThrows(AppException.class,
                 () -> service.savePreference(USER, WS, "language", repeat('x', 1001))).getCode());
+
+        service.deletePreference(USER, WS, "  language  ");
+        org.mockito.Mockito.verify(mapper).deletePreference(WS, USER, "language");
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.deletePreference(USER, WS, "   ")).getCode());
     }
 
     private static AiAgentGrant grant(String action, String projectId, String mode, boolean enabled) {

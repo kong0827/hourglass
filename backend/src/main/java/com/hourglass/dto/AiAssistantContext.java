@@ -11,6 +11,11 @@ public class AiAssistantContext {
     private String taskId;
     private String demandId;
     private String versionId;
+    /** 当前发布计划 id（发布工作台/计划交付说明页），只用于把就绪检查收窄到该计划 */
+    private String releasePlanId;
+    /** 测试用例 / 测试计划的详情页上下文；服务端仍按可见范围重新校验 */
+    private String caseId;
+    private String testPlanId;
     private String docId;
     /** 当前页面标题快照，仅用于消除「这个版本/这篇文档」指代，不代替服务端可见性校验 */
     private String pageTitle;

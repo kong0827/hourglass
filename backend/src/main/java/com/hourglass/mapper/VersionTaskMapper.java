@@ -21,6 +21,9 @@ public interface VersionTaskMapper {
     /** 承诺基线快照来源：版本当前绑定的工作项与预估 */
     List<Task> selectCommitmentTasks(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     List<String> selectVersionIdsByTask(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
+    /** 版本当前绑定的全部工作项 ID（不做可见性过滤，批量调整范围时用于保留不可见成员） */
+    List<String> selectTaskIdsByVersion(@Param("workspaceId") String workspaceId,
+                                        @Param("versionId") String versionId);
     /** 版本报告：版本当前绑定的未取消工作项及完成/预估/实际工时 */
     List<Task> selectReportTasks(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     List<TaskVersionBinding> selectVersionRowsByTaskIds(@Param("workspaceId") String workspaceId,

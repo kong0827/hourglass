@@ -165,6 +165,12 @@ app:
     # 超限时能力注册表把该项置为不可用，服务端校验返回 429。
     capability:
       daily-limit: ${AI_CAPABILITY_DAILY_LIMIT:0}
+    # 助手单用户限流：默认 20 次 / 10 分钟；0 = 不限流（仅建议评测/内部账号临时使用）
+    assistant:
+      rate-limit: ${AI_ASSISTANT_RATE_LIMIT:20}
+      rate-window-minutes: ${AI_ASSISTANT_RATE_WINDOW_MINUTES:10}
+    # 单次上游请求的输出 token 上限；0 = 不传，交给厂商默认值。防止长回答失控与费用不可预期。
+    max-tokens: ${AI_MAX_TOKENS:4096}
   git:
     # 出站超时（毫秒）：连接 / 读取；自建 GitLab 分页慢时可调大
     connect-timeout-ms: ${GIT_CONNECT_TIMEOUT_MS:5000}

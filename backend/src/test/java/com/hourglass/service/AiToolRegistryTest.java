@@ -25,7 +25,7 @@ class AiToolRegistryTest {
     /* 测试计划（B1）为确认制写动作：不进多步计划白名单、不参与 auto 授权 */
     private static final List<String> GUARDED_WRITES = Arrays.asList(
             "create_test_plan", "set_test_plan_status", "add_test_plan_cases", "assign_test_plan_cases",
-            "update_doc", "update_case", "update_version");
+            "update_doc", "update_case", "update_version", "version_action", "set_branch_status");
 
     private static final List<String> READS = Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace", "release_readiness",

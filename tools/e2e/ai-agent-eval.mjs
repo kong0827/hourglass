@@ -93,7 +93,10 @@ function validateCase(testCase, response) {
   if (expect.draftAction && (!response.draft || response.draft.action !== expect.draftAction)) errors.push("draft.action=" + (response.draft && response.draft.action) + "，期望 " + expect.draftAction);
   if (expect.draftContains && response.draft) {
     for (const [field, wanted] of Object.entries(expect.draftContains)) {
-      if (!valueMatches(response.draft[field], wanted)) errors.push("draft." + field + "=" + response.draft[field] + "，期望 " + wanted);
+      /* 标题是「包含」语义（模型会补动词/修饰），枚举字段（priority/itemType）仍要求精确命中 */
+      const actual = response.draft[field];
+      const ok = field === "title" ? String(actual || "").includes(String(wanted)) : valueMatches(actual, wanted);
+      if (!ok) errors.push("draft." + field + "=" + actual + "，期望 " + wanted);
     }
   }
   if (expect.planActions) {

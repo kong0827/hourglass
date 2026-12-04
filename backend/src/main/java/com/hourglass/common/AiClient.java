@@ -73,6 +73,9 @@ public class AiClient {
     private final Map<String, RestTemplate> timedTemplates = new ConcurrentHashMap<String, RestTemplate>();
     @Value("${app.ai.allow-private-network:false}")
     private boolean allowPrivateNetwork;
+    /** 输出 token 上限：0 = 不传；默认 4096，避免长回答与费用失控 */
+    @Value("${app.ai.max-tokens:4096}")
+    private int maxTokens;
 
     public AiClient(@Qualifier("aiRestTemplate") RestTemplate rt, AiRuntimeSettings runtime) {
         this.rt = rt;
@@ -205,12 +208,47 @@ public class AiClient {
                              List<String> imageDataUrls, Consumer<String> onDelta) {
         long startedAt = System.currentTimeMillis();
         List<Map<String, Object>> messages = buildMessages(systemPrompt, userPrompt, imageDataUrls);
+        /* 记录是否已经向界面推过增量：推过就不能再重试，否则同一段回答会出现两次 */
+        final boolean[] emitted = {false};
+        final Consumer<String> tracked = onDelta == null ? null : new Consumer<String>() {
+            @Override
+            public void accept(String delta) {
+                emitted[0] = true;
+                onDelta.accept(delta);
+            }
+        };
         try {
-            Reply reply = doStream(cfg, url, messages, onDelta);
+            Reply reply = doStream(cfg, url, messages, tracked, true);
             logReply(cfg, url, reply, false, System.currentTimeMillis() - startedAt);
             return reply;
         } catch (HttpStatusCodeException e) {
             String detail = upstreamMessage(e.getResponseBodyAsString(StandardCharsets.UTF_8));
+            /* 与整段接口一致：上游不支持 JSON 模式时去掉 response_format 重试一次；
+               只在还没推过增量时做，避免用户先看到半段回答又被重新生成覆盖 */
+            if (onDelta != null && !emitted[0] && e.getRawStatusCode() == 400
+                    && !visionUnsupported(detail)) {
+                long used = System.currentTimeMillis() - startedAt;
+                if (used <= retryDeadlineMs() && totalBudgetMs() - used >= 30000L) {
+                    try {
+                        Reply reply = doStream(cfg, url, messages, tracked, false);
+                        reply.jsonFallback = true;
+                        reply.jsonModeUsed = false;
+                        logReply(cfg, url, reply, true, System.currentTimeMillis() - startedAt);
+                        return reply;
+                    } catch (HttpStatusCodeException retryError) {
+                        detail = upstreamMessage(retryError.getResponseBodyAsString(StandardCharsets.UTF_8));
+                        log.warn("AI 流式去掉 JSON 模式后仍失败 {}：model={} detail={}",
+                                retryError.getRawStatusCode(), cfg.getModel(), brief(detail));
+                        throw new AppException(502, errorMessage(retryError.getRawStatusCode(),
+                                retryError.getResponseBodyAsString(StandardCharsets.UTF_8),
+                                cfg.shared() ? cfg.getSourceLabel() : null), retryError);
+                    } catch (ResourceAccessException retryError) {
+                        log.warn("AI 流式降级重试连接失败：model={} {}", cfg.getModel(),
+                                brief(String.valueOf(retryError.getMessage())));
+                        throw new AppException(504, timeoutMessage() + "，请检查网络或换更快的模型", retryError);
+                    }
+                }
+            }
             log.warn("AI 流式上游返回 {}：model={} detail={}", e.getRawStatusCode(), cfg.getModel(), brief(detail));
             throw new AppException(502, errorMessage(e.getRawStatusCode(),
                     e.getResponseBodyAsString(StandardCharsets.UTF_8),
@@ -228,16 +266,21 @@ public class AiClient {
     }
 
     private Reply doStream(AiConfig cfg, String url, final List<Map<String, Object>> messages,
-                           final Consumer<String> onDelta) {
+                           final Consumer<String> onDelta, final boolean jsonMode) {
         final Map<String, Object> body = new LinkedHashMap<String, Object>();
         body.put("model", cfg.getModel());
         body.put("messages", messages);
         body.put("temperature", 0.2);
         body.put("stream", true);
         body.put("stream_options", Collections.<String, Object>singletonMap("include_usage", true));
-        Map<String, Object> fmt = new LinkedHashMap<String, Object>();
-        fmt.put("type", "json_object");
-        body.put("response_format", fmt);
+        if (maxTokens > 0) {
+            body.put("max_tokens", maxTokens);
+        }
+        if (jsonMode) {
+            Map<String, Object> fmt = new LinkedHashMap<String, Object>();
+            fmt.put("type", "json_object");
+            body.put("response_format", fmt);
+        }
 
         return http().execute(url, HttpMethod.POST, new org.springframework.web.client.RequestCallback() {
             @Override
@@ -256,18 +299,18 @@ public class AiClient {
                 if (ct != null && !ct.isCompatibleWith(MediaType.TEXT_EVENT_STREAM)
                         && ct.isCompatibleWith(MediaType.APPLICATION_JSON)) {
                     String raw = StreamUtils.copyToString(response.getBody(), StandardCharsets.UTF_8);
-                    Reply r = parseCompletion(cfg, raw, true);
+                    Reply r = parseCompletion(cfg, raw, jsonMode);
                     if (onDelta != null && r.content != null && !r.content.isEmpty()) {
                         onDelta.accept(r.content);
                     }
                     return r;
                 }
-                return readStream(cfg, response.getBody(), onDelta);
+                return readStream(cfg, response.getBody(), onDelta, jsonMode);
             }
         });
     }
 
-    private Reply readStream(AiConfig cfg, InputStream in, Consumer<String> onDelta) throws IOException {
+    private Reply readStream(AiConfig cfg, InputStream in, Consumer<String> onDelta, boolean jsonMode) throws IOException {
         BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         StringBuilder content = new StringBuilder();
         int promptTokens = 0;
@@ -321,7 +364,7 @@ public class AiClient {
         r.model = model;
         r.promptTokens = promptTokens;
         r.completionTokens = completionTokens;
-        r.jsonModeUsed = true;
+        r.jsonModeUsed = jsonMode;
         r.sourceLabel = cfg.usageLabel();
         return r;
     }
@@ -423,6 +466,9 @@ public class AiClient {
         body.put("messages", messages);
         body.put("temperature", 0.2);
         body.put("stream", false);
+        if (maxTokens > 0) {
+            body.put("max_tokens", maxTokens);
+        }
         if (json) {
             Map<String, Object> fmt = new LinkedHashMap<String, Object>();
             fmt.put("type", "json_object");
@@ -536,7 +582,8 @@ public class AiClient {
     static String errorMessage(int code, String body, String sharedLabel) {
         String detail = upstreamMessage(body);
         boolean shared = sharedLabel != null && !sharedLabel.isEmpty();
-        if (quotaExhausted(body)) {
+        /* 402 是 DeepSeek 等厂商「余额不足」的专用状态码，即便 body 里没有额度关键词也要说人话 */
+        if (code == 402 || quotaExhausted(body)) {
             return shared
                     ? sharedLabel + " 的账户额度不足（" + code + "）：请联系平台管理员充值或更换 Key" + suffix(detail)
                     : "厂商账户额度不足（" + code + "）：请到厂商控制台充值或关闭「仅使用免费额度」模式，"
@@ -579,6 +626,9 @@ public class AiClient {
         }
         String b = body.toLowerCase();
         return b.contains("insufficient_quota")
+                || b.contains("insufficient balance")
+                || b.contains("insufficient_balance")
+                || b.contains("balance is not enough")
                 || b.contains("free quota exhausted")
                 || b.contains("quota exhausted")
                 || b.contains("arrearage")

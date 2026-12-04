@@ -14561,4 +14561,19 @@ function openPlanInProject(reqId, planId){
   setTcMode("plans");
 }
 
-export { currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject };
+/* 助手上下文：当前打开着的用例详情 / 测试计划详情；只作线索，服务端会再校验可见性 */
+function aiContext(){
+  var out = {};
+  var dc = caseDetailId ? caseById(caseDetailId) : null;
+  if(dc){
+    out.caseId = dc.id;
+    if(dc.reqId) out.projectId = dc.reqId;
+  }
+  if(planDetail && planDetail.plan && planDetail.plan.id){
+    out.testPlanId = planDetail.plan.id;
+    if(!out.projectId && planDetail.plan.reqId) out.projectId = planDetail.plan.reqId;
+  }
+  return out;
+}
+
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject };

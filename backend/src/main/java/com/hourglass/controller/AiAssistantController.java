@@ -33,6 +33,7 @@ import com.hourglass.service.AiUsageService;
 import com.hourglass.service.AuditService;
 import com.hourglass.service.WorkspaceService;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -378,6 +379,15 @@ public class AiAssistantController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         governance.savePreference(userId, ws.getId(), body.get("key"), body.get("value"));
+        return ApiResult.ok(null);
+    }
+
+    @DeleteMapping("/api/ai/assistant/governance/preferences")
+    public ApiResult<Void> deletePreference(@RequestParam String key,
+                                            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        governance.deletePreference(userId, ws.getId(), key);
         return ApiResult.ok(null);
     }
 

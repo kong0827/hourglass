@@ -61,6 +61,18 @@ class AiClientTest {
         assertTrue(AiClient.quotaExhausted(body));
     }
 
+    /** DeepSeek 余额不足返回 402 + Insufficient Balance，不能落成通用「服务返回错误」 */
+    @Test
+    void deepseekInsufficientBalanceOn402IsNamedAsQuota() {
+        String body = "{\"error\":{\"message\":\"Insufficient Balance\",\"type\":\"unknown_error\","
+                + "\"code\":\"invalid_request_error\"}}";
+
+        String message = AiClient.errorMessage(402, body);
+
+        assertTrue(message.contains("额度不足"), message);
+        assertTrue(AiClient.quotaExhausted(body));
+    }
+
     @Test
     void plain403StaysKeyOrPermissionHint() {
         String message = AiClient.errorMessage(403, "{\"error\":{\"message\":\"Invalid API key\"}}");

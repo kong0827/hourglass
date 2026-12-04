@@ -226,6 +226,10 @@ public class AiAgentGovernanceService {
     }
 
     public void deletePreference(String userId, String workspaceId, String key) {
-        mapper.deletePreference(workspaceId, userId, key);
+        String k = key == null ? "" : key.trim();
+        if (k.isEmpty() || k.length() > 64) {
+            throw AppException.badRequest("偏好键不合法");
+        }
+        mapper.deletePreference(workspaceId, userId, k);
     }
 }

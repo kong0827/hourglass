@@ -44,8 +44,15 @@ import com.hourglass.dto.ReqDocReorderRequest;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TaskMoveRequest;
 import com.hourglass.dto.TaskSaveRequest;
+import com.hourglass.dto.CaseQuery;
+import com.hourglass.dto.CaseRunRequest;
+import com.hourglass.dto.CaseRunStepResult;
+import com.hourglass.dto.CaseRunView;
+import com.hourglass.dto.TestCasePage;
 import com.hourglass.dto.TestCaseSaveRequest;
+import com.hourglass.dto.TestCaseView;
 import com.hourglass.dto.PageResult;
+import com.hourglass.entity.TestCaseRun;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.AppUser;
@@ -53,6 +60,8 @@ import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.TestCase;
 import com.hourglass.dto.ProjectVersionSaveRequest;
+import com.hourglass.dto.BranchStatusRequest;
+import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.AiAgentMapper;
@@ -62,6 +71,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -120,12 +130,18 @@ class AiAssistantServiceTest {
     private final TestPlanService testPlanService = mock(TestPlanService.class);
     private final TestCaseService testCaseService = mock(TestCaseService.class);
     private final AiAgentPlanStore planStore = new MemoryPlanStore();
+    private final AiAgentGovernanceService governance = mock(AiAgentGovernanceService.class);
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
             userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-            demandCommentService, timeLogService, planStore, null, null, new AiToolRegistry(), testPlanService, testCaseService);
+            demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), testPlanService, testCaseService, null, null);
+
+    @org.junit.jupiter.api.BeforeEach
+    void stubGovernancePreferences() {
+        when(governance.preferences(anyString(), anyString())).thenReturn(new java.util.LinkedHashMap<String, String>());
+    }
 
     // ==================== 固定模板只读查询 ====================
 
@@ -790,7 +806,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), null, testCaseService);
+                demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), null, testCaseService, null, null);
         Task created = task("K9", WS, "backlog");
         when(taskService.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
 
@@ -1108,6 +1124,87 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void versionActionStartsPlannedVersion() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion planned = version("V1", "P1", "V1.0", "planned", 4L);
+        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(planned));
+        ProjectVersion active = version("V1", "P1", "V1.0", "active", 5L);
+        when(versionService.start(USER, WS, "V1")).thenReturn(active);
+        modelSays("{\"intent\":\"version_action\",\"draft\":{\"reqId\":\"P1\",\"lifecycleAction\":\"start\","
+                + "\"versionQuery\":\"V1.0\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("开始 V1.0 的开发"));
+        assertEquals("version_action", chat.getIntent());
+        assertEquals("V1", chat.getDraft().getVersionId());
+        assertEquals("planned", chat.getDraft().getVersionCurrentStatus(), "草稿回填当前状态");
+        assertTrue(chat.getMissing().isEmpty(), "计划中的版本开始不需要多余字段");
+
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirmOf(chat.getRequestId()));
+        verify(versionService).start(USER, WS, "V1");
+        assertEquals("version", out.getKind());
+        assertEquals("进行中", out.getStatusName());
+        assertEquals("#/version?id=V1&reqId=P1", out.getHref());
+    }
+
+    @Test
+    void versionActionCloseRequiresReason() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(versionService.list(WS, "P1", USER))
+                .thenReturn(Arrays.asList(version("V1", "P1", "V1.0", "active", 4L)));
+        modelSays("{\"intent\":\"version_action\",\"draft\":{\"reqId\":\"P1\",\"lifecycleAction\":\"close\","
+                + "\"versionQuery\":\"V1.0\"}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("关闭 V1.0"));
+        assertEquals("clarify", chat.getIntent(), "缺原因时下发追问卡片");
+        assertNotNull(chat.getDraft());
+        assertTrue(chat.getMissing().stream().anyMatch(m -> "versionLifecycleReason".equals(m.getField())));
+        assertTrue(chat.getMissing().stream().anyMatch(m -> "关闭原因".equals(m.getLabel())));
+
+        AppException error = assertThrows(AppException.class,
+                () -> service.confirm(USER, WS, confirmOf(chat.getRequestId())));
+        assertEquals(400, error.getCode());
+        assertTrue(error.getMessage().contains("关闭原因"));
+        verify(versionService, never()).end(anyString(), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void setBranchStatusResolvesAndConfirms() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        BranchService branchService = mock(BranchService.class);
+        DevBranch branch = branch("B1", "P1", "feature/login", "dev");
+        when(branchService.list(WS, USER, "P1")).thenReturn(Arrays.asList(branch));
+        AiOpsService ops = new AiOpsService(null, null, null, null, branchService,
+                null, null, null, null, null);
+        AiAssistantService withOps = serviceWithOps(ops);
+        modelSays("{\"intent\":\"set_branch_status\",\"draft\":{\"reqId\":\"P1\","
+                + "\"branchQuery\":\"feature/login\",\"status\":\"testing\",\"note\":\"测试环境已部署\"}}");
+
+        AiAssistantResponse chat = withOps.chat(USER, WS, WS_NAME, request("把 feature/login 改成待测试"));
+        assertEquals("set_branch_status", chat.getIntent());
+        assertEquals("B1", chat.getDraft().getBranchId());
+        assertEquals("dev", chat.getDraft().getBranchCurrentStatus());
+
+        DevBranch updated = branch("B1", "P1", "feature/login", "testing");
+        when(branchService.changeStatus(eq(USER), eq(WS), eq("B1"), any(BranchStatusRequest.class)))
+                .thenReturn(updated);
+        AiAssistantConfirmResponse out = withOps.confirm(USER, WS, confirmOf(chat.getRequestId()));
+
+        ArgumentCaptor<BranchStatusRequest> req = ArgumentCaptor.forClass(BranchStatusRequest.class);
+        verify(branchService).changeStatus(eq(USER), eq(WS), eq("B1"), req.capture());
+        assertEquals("testing", req.getValue().getStatus());
+        assertEquals("测试环境已部署", req.getValue().getNote());
+        assertEquals("branch", out.getKind());
+        assertEquals("#/branches", out.getHref());
+        assertEquals("待测试", out.getStatusName());
+    }
+
+    @Test
     void updateTaskExtendsTitleTypeSeverityAndCategory() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
@@ -1249,7 +1346,7 @@ class AiAssistantServiceTest {
                 projectAccess, taskService, new AssistantFaqService(), new AssistantManualService(), demandService,
                 taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService, userMapper,
                 insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-                demandCommentService, timeLogService, planStore, null, tx, new AiToolRegistry(), null, testCaseService);
+                demandCommentService, timeLogService, planStore, null, tx, new AiToolRegistry(), null, testCaseService, null, null);
         AiAssistantResponse chat = transactional.chat(USER, WS, WS_NAME, request("优先级改为紧急"));
         assertEquals("update_task", chat.getIntent());
         assertNotNull(chat.getDraft());
@@ -3432,6 +3529,195 @@ class AiAssistantServiceTest {
         return chat.getRequestId();
     }
 
+    @Test
+    void runTestCaseDraftCarriesStepsAndConfirmSendsStepResults() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId("P1");
+        c.setTitle("支付回调幂等");
+        c.setSteps("[{\"action\":\"打开回调页\",\"expected\":\"显示订单\"},"
+                + "{\"action\":\"重复发送回调\",\"expected\":\"只入账一次\"}]");
+        when(testCaseService.get(WS, "C1")).thenReturn(c);
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"run_test_case\",\"answer\":\"整理好了\","
+                        + "\"draft\":{\"caseId\":\"C1\",\"runStatus\":\"failed\"}}"));
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("把支付回调幂等用例记为失败"));
+        assertEquals("run_test_case", chat.getIntent());
+        assertEquals(2, chat.getDraft().getRunSteps().size(), "草稿要带上用例步骤供逐步勾选");
+        assertEquals("打开回调页", chat.getDraft().getRunSteps().get(0).get("action"));
+
+        TestCaseRun saved = new TestCaseRun();
+        saved.setId("R1");
+        saved.setStatus("failed");
+        when(testCaseService.run(eq(USER), eq(WS), eq("C1"), any(CaseRunRequest.class))).thenReturn(saved);
+
+        AiAssistantConfirmRequest confirm = new AiAssistantConfirmRequest();
+        confirm.setRequestId(chat.getRequestId());
+        CaseRunStepResult step1 = new CaseRunStepResult();
+        step1.setIdx(1);
+        step1.setStatus("passed");
+        CaseRunStepResult step2 = new CaseRunStepResult();
+        step2.setIdx(2);
+        step2.setStatus("failed");
+        step2.setNote("重复入账");
+        confirm.setStepResults(Arrays.asList(step1, step2));
+        AiAssistantConfirmResponse out = service.confirm(USER, WS, confirm);
+
+        ArgumentCaptor<CaseRunRequest> captor = ArgumentCaptor.forClass(CaseRunRequest.class);
+        verify(testCaseService).run(eq(USER), eq(WS), eq("C1"), captor.capture());
+        assertEquals(2, captor.getValue().getStepResults().size(), "逐步结果要随确认提交");
+        assertEquals("failed", captor.getValue().getStepResults().get(1).getStatus());
+        assertEquals("失败", out.getStatusName(), "提示文案以落库后的推导结果为准");
+    }
+
+    @Test
+    void failureDiagnosisFeedsRunHistoryToModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId("P1");
+        c.setCaseNo(1);
+        c.setTitle("支付回调幂等");
+        c.setSteps("[{\"action\":\"重复发送回调\",\"expected\":\"只入账一次\"}]");
+        when(testCaseService.get(WS, "C1")).thenReturn(c);
+        TestCasePage page = new TestCasePage();
+        page.getItems().add(caseView("C1", "支付回调幂等", "P1"));
+        page.setTotal(1);
+        when(testCaseService.page(eq(WS), eq(USER), any(CaseQuery.class))).thenReturn(page);
+
+        CaseRunView run = new CaseRunView();
+        run.setId("R1");
+        run.setStatus("failed");
+        run.setNote("第2步没有提示");
+        run.setEnvironment("iOS 18");
+        run.setCreatedAt(LocalDateTime.of(2026, 12, 4, 10, 0));
+        CaseRunStepResult failedStep = new CaseRunStepResult();
+        failedStep.setIdx(2);
+        failedStep.setStatus("failed");
+        failedStep.setNote("无提示");
+        run.setStepResults(Arrays.asList(failedStep));
+        when(testCaseService.runs(WS, USER, "C1", 0, 8))
+                .thenReturn(PageResult.of(Arrays.asList(run), 1, 0, 8));
+
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"失败集中在第 2 步，建议先核对测试数据\"}"));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                request("「支付回调幂等」用例为什么第2步一直失败？"));
+
+        assertTrue(res.getAnswer().contains("第 2 步"), "诊断回答直接返回给用户");
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
+        String evidence = prompt.getValue();
+        assertTrue(evidence.contains("最近执行记录"), "诊断提示词要带执行历史");
+        assertTrue(evidence.contains("第2步没有提示"), "执行备注要进入证据");
+        assertTrue(evidence.contains("连续失败 1 次"), "统计连续失败次数");
+        assertTrue(evidence.contains("第 2 步失败最集中"), "统计失败最集中的步骤");
+    }
+
+    @Test
+    void rememberWritesPreferenceWithoutModel() {
+        member(USER);
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, request("记住：回答尽量简短，先给结论"));
+
+        verifyNoInteractions(client);
+        verify(governance).savePreference(USER, WS, "记忆1", "回答尽量简短，先给结论");
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.getAnswer().contains("已记住"));
+        assertEquals("#/profile", res.getLinks().get(0).getHref(), "回答里给出查看/删除入口");
+    }
+
+    @Test
+    void rememberRejectsSecretsAndWriteCommands() {
+        member(USER);
+        AiAssistantResponse secret = service.chat(USER, WS, WS_NAME, request("记住我的密码是 abc123"));
+        assertTrue(secret.getAnswer().contains("敏感"));
+        verifyNoInteractions(client);
+
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"需要先确认用例\"}"));
+        AiAssistantResponse command = service.chat(USER, WS, WS_NAME, request("记住把登录页需求改成已完成"));
+
+        verify(governance, never()).savePreference(eq(USER), eq(WS), anyString(), anyString());
+        assertEquals("需要先确认用例", command.getAnswer(), "带写动作的口令不能被静默存成偏好");
+    }
+
+    @Test
+    void runTestCaseUsesCasePageContextWhenTargetOmitted() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId("P1");
+        c.setTitle("支付回调幂等");
+        c.setSteps("[{\"action\":\"打开回调页\",\"expected\":\"显示订单\"}]");
+        when(testCaseService.get(WS, "C1")).thenReturn(c);
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"run_test_case\",\"answer\":\"整理好了\","
+                        + "\"draft\":{\"runStatus\":\"passed\"}}"));
+
+        AiAssistantRequest req = request("把这个用例记为通过");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("testcases");
+        ctx.setProjectId("P1");
+        ctx.setCaseId("C1");
+        req.setContext(ctx);
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("run_test_case", chat.getIntent());
+        assertEquals("C1", chat.getDraft().getCaseId(), "详情页省略目标时用当前用例兜底");
+        assertEquals("支付回调幂等", chat.getDraft().getCaseTitle());
+    }
+
+    @Test
+    void failureDiagnosisPrefersCasePageContext() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId("P1");
+        c.setCaseNo(1);
+        c.setTitle("支付回调幂等");
+        c.setSteps("[{\"action\":\"重复发送回调\",\"expected\":\"只入账一次\"}]");
+        when(testCaseService.get(WS, "C1")).thenReturn(c);
+        when(testCaseService.runs(WS, USER, "C1", 0, 8))
+                .thenReturn(PageResult.of(new ArrayList<CaseRunView>(), 0, 0, 8));
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"第 2 步失败，先核对回调幂等测试数据\"}"));
+
+        AiAssistantRequest req = request("第2步为什么一直失败？");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("testcases");
+        ctx.setProjectId("P1");
+        ctx.setCaseId("C1");
+        req.setContext(ctx);
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertTrue(res.getAnswer().contains("第 2 步"));
+        verify(testCaseService, never()).page(anyString(), anyString(), any(CaseQuery.class));
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
+        assertTrue(prompt.getValue().contains("【用例】TC-001 「支付回调幂等」"), "直接使用当前页用例");
+    }
+
     private void member(String userId) {
         when(projectAccess.roleOf(WS, userId)).thenReturn(ProjectAccessService.ROLE_MEMBER);
     }
@@ -3439,6 +3725,27 @@ class AiAssistantServiceTest {
     private void allow(String projectId, boolean canView, boolean canWrite) {
         when(projectAccess.canView(WS, USER, projectId)).thenReturn(canView);
         when(projectAccess.canWrite(WS, USER, projectId)).thenReturn(canWrite);
+    }
+
+    /** 带分支治理门面的服务实例，供 set_branch_status 的确认路径使用 */
+    private AiAssistantService serviceWithOps(AiOpsService opsService) {
+        return new AiAssistantService(
+                configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
+                new AssistantManualService(),
+                demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
+                userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
+                demandCommentService, timeLogService, planStore, null, null, new AiToolRegistry(), testPlanService,
+                testCaseService, null, opsService);
+    }
+
+    private static DevBranch branch(String id, String reqId, String name, String status) {
+        DevBranch b = new DevBranch();
+        b.setId(id);
+        b.setWorkspaceId(WS);
+        b.setReqId(reqId);
+        b.setName(name);
+        b.setStatus(status);
+        return b;
     }
 
     private static AiAssistantRequest request(String message) {
@@ -3602,5 +3909,13 @@ class AiAssistantServiceTest {
         p.setId(id);
         p.setName(name);
         return p;
+    }
+
+    private static TestCaseView caseView(String id, String title, String reqId) {
+        TestCaseView v = new TestCaseView();
+        v.setId(id);
+        v.setTitle(title);
+        v.setReqId(reqId);
+        return v;
     }
 }

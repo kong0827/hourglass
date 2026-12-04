@@ -787,8 +787,12 @@ function renderAiGovernance(){
   }).join("") : '<div class="foot-note">尚无授权；默认全部为 confirm。</div>';
   var prefs = aiGovernance.preferences || {}, keys = Object.keys(prefs);
   $("meAiPreferenceList").innerHTML = keys.length ? keys.map(function(k){
-    return '<div class="ai-governance-row"><b>' + esc(k) + '</b><span>' + esc(prefs[k]) + '</span></div>';
-  }).join("") : '<div class="foot-note">尚无显式偏好。</div>';
+    return '<div class="ai-governance-row"><b>' + esc(k) + '</b><span title="' + esc(prefs[k]) + '">' + esc(prefs[k]) + '</span>'
+      + '<span class="ai-pref-actions">'
+      + '<button class="btn sm ghost" type="button" data-ai-pref-edit="' + esc(k) + '">编辑</button>'
+      + '<button class="btn sm ghost" type="button" data-ai-pref-del="' + esc(k) + '">删除</button>'
+      + '</span></div>';
+  }).join("") : '<div class="foot-note">尚无显式偏好。也可以在对话里说「记住：回答先给结论」。</div>';
 }
 function fillAiGovernanceProjects(){
   [["meAiGrantProject", "所有可写项目"], ["meAiTriggerProject", "当前空间"]].forEach(function(pair){
@@ -926,6 +930,28 @@ function saveAiPreference(){
     aiGovernanceMessage(ex.message || "保存偏好失败", true);
   });
 }
+function editAiPreference(key){
+  var prefs = (aiGovernance && aiGovernance.preferences) || {};
+  $("meAiPreferenceKey").value = key;
+  $("meAiPreferenceValue").value = prefs[key] || "";
+  aiGovernanceMessage("已填入偏好，修改后保存即可覆盖");
+  try{ $("meAiPreferenceValue").focus(); }catch(e){ /* noop */ }
+}
+function deleteAiPreference(key){
+  UI.showConfirm({
+    title: "删除偏好",
+    msg: "删除后，助手不会再按「" + esc(key) + "」这条偏好回答。",
+    okText: "删除偏好"
+  }).then(function(ok){
+    if(!ok) return;
+    API.del("/api/ai/assistant/governance/preferences?key=" + encodeURIComponent(key)).then(function(){
+      aiGovernanceMessage("偏好已删除");
+      loadAiGovernance();
+    }).catch(function(ex){
+      aiGovernanceMessage(ex.message || "删除偏好失败", true);
+    });
+  });
+}
 function loadAiTriggers(){
   var box = $("meAiTriggerList");
   if(!box) return;
@@ -1002,6 +1028,12 @@ function setAiTriggerEnabled(id, enabled){
 if($("meAiPolicySave")) $("meAiPolicySave").addEventListener("click", saveAiPolicy);
 if($("meAiGrantSave")) $("meAiGrantSave").addEventListener("click", saveAiGrant);
 if($("meAiPreferenceSave")) $("meAiPreferenceSave").addEventListener("click", saveAiPreference);
+if($("meAiPreferenceList")) $("meAiPreferenceList").addEventListener("click", function(e){
+  var edit = e.target.closest("[data-ai-pref-edit]");
+  if(edit){ editAiPreference(edit.getAttribute("data-ai-pref-edit")); return; }
+  var del = e.target.closest("[data-ai-pref-del]");
+  if(del) deleteAiPreference(del.getAttribute("data-ai-pref-del"));
+});
 if($("meAiDomainSave")) $("meAiDomainSave").addEventListener("click", saveAiDomains);
 if($("meAiDomainList")) $("meAiDomainList").addEventListener("change", function(e){
   var sw = e.target.closest("[data-domain-switch]");

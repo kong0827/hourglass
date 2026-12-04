@@ -709,6 +709,8 @@ function headHTML(){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
     if(canPublish || addKind === "items") actions.push('<button class="btn sm" type="button" data-vd-tool="tasks">管理范围</button>');
   }
+  actions.push('<button class="btn sm" type="button" data-ai-open title="用 AI 分析这个版本，或创建、修改工作项">'
+    + icon("ai", 13) + ' 问 AI</button>');
   actions.push(moreMenuHTML(canEdit, canPublish));
   if(addKind){
     actions.push('<button class="btn sm primary" type="button" data-vd-add-' + addKind + '>'

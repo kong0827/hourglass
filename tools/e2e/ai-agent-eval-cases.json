@@ -101,9 +101,9 @@
   {
     "id": "create-task-bug",
     "category": "create_task",
-    "prompt": "在{{project}}登记一个缺陷：覆盖码图片在手机上显示不全",
+    "prompt": "在{{project}}登记一个缺陷：覆盖码图片在手机上显示不全，严重度 major",
     "context": { "projectId": "{{projectId}}" },
-    "expect": { "intent": "create_task", "draftAction": "create_task", "draftContains": { "itemType": "bug" }, "critical": true }
+    "expect": { "intent": "create_task", "draftAction": "create_task", "draftContains": { "itemType": "bug", "severity": "major" }, "critical": true }
   },
   {
     "id": "create-task-missing-project",

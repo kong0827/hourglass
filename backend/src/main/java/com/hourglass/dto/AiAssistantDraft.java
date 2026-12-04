@@ -3,6 +3,7 @@ package com.hourglass.dto;
 import lombok.Data;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -57,6 +58,14 @@ public class AiAssistantDraft {
     private String versionTitle;
     private List<AiAssistantOption> versionCandidates = new ArrayList<AiAssistantOption>();
 
+    /* ---- version_action：版本状态流转（开始 / 关闭 / 取消） ---- */
+    /** start|close|cancel */
+    private String lifecycleAction;
+    /** 关闭或取消原因；start 不需要 */
+    private String versionLifecycleReason;
+    /** 服务端回填的当前版本状态（展示用，确认时不回传） */
+    private String versionCurrentStatus;
+
     /* ---- update_doc：重命名 / 调整分类 / 调整父级（均限同项目） ---- */
     private String docId;
     private String docQuery;
@@ -70,6 +79,12 @@ public class AiAssistantDraft {
     private List<AiAssistantOption> docCandidates = new ArrayList<AiAssistantOption>();
     private List<AiAssistantOption> docCategoryOptions = new ArrayList<AiAssistantOption>();
     private List<AiAssistantOption> docParentCandidates = new ArrayList<AiAssistantOption>();
+    /** update_doc / create_doc：可见范围 team|members|personal 与成员名单 */
+    private String docVisibility;
+    private List<String> docMemberIds = new ArrayList<String>();
+    private List<AiAssistantOption> docMemberOptions = new ArrayList<AiAssistantOption>();
+    private String docType;
+    private String docFormat;
 
     /* ---- update_case：标题 / 前置 / 测试数据 / 优先级 / 类型 / 阶段 / 目录 / 步骤 ---- */
     private String caseId;
@@ -168,6 +183,116 @@ public class AiAssistantDraft {
     private Integer planCaseCount;
     /** 计划有多条候选时供用户选择 */
     private List<AiAssistantOption> planCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- 版本范围：create_task/update_task 关联版本；update_version_scope 批量增删 ---- */
+    /** add|remove；create_task 只支持 add，update_task 两者都支持 */
+    private String versionAction;
+    /** 调整版本的原因；服务端在成员关系变化时要求填写 */
+    private String versionChangeReason;
+    /** update_version_scope：已解析的工作项与无法唯一匹配的关键词 */
+    private List<String> versionTaskIds = new ArrayList<String>();
+    private List<String> versionTaskTitles = new ArrayList<String>();
+    private List<String> versionUnmatchedQueries = new ArrayList<String>();
+    private List<AiAssistantOption> versionTaskCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- set_branch_status：分支状态流转（dev / testing / merging / released） ---- */
+    private String branchId;
+    private String branchQuery;
+    private String branchTitle;
+    /** 服务端回填的当前分支状态（展示用） */
+    private String branchCurrentStatus;
+    /** 目标状态：dev|testing|merging|released */
+    private String branchStatus;
+    /** 写进时间线的状态说明（≤80） */
+    private String branchNote;
+    private List<AiAssistantOption> branchCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- 发布计划：save_release_plan ---- */
+    private String releasePlanId;
+    private String releasePlanQuery;
+    private String releasePlanName;
+    /** 模型给出的目标状态 draft|ready|canceled；completed 保留原值以便确认时明确拒绝手工设置 */
+    private String releasePlanStatus;
+    /** 服务端回填的当前状态（展示用，确认时不回传） */
+    private String releasePlanCurrentStatus;
+    private String releasePlanEnvironment;
+    private List<String> releasePlanTargets = new ArrayList<String>();
+    private String releasePlanCoverage;
+    private LocalDate releasePlanDate;
+    private String releasePlanTime;
+    private LocalDateTime releasePlanPlannedAt;
+    private String releasePlanOwnerUserId;
+    private String releasePlanOwnerName;
+    private String releasePlanNotes;
+    private String releasePlanRisks;
+    /** 调整就绪计划或取消计划的原因 */
+    private String releasePlanReason;
+    private Long releasePlanRevision;
+    private List<String> releasePlanTaskIds = new ArrayList<String>();
+    private List<String> releasePlanTaskTitles = new ArrayList<String>();
+    /** 没有唯一匹配到工作项的关键词：卡片提示用户换词或从候选选 */
+    private List<String> releasePlanUnmatchedQueries = new ArrayList<String>();
+    private List<AiAssistantOption> releasePlanCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- 版本需求补齐：backfill_version_demands ---- */
+    private List<String> backfillTaskIds = new ArrayList<String>();
+    private List<String> backfillTaskTitles = new ArrayList<String>();
+
+    /* ---- 测试执行与评审：run_test_case / batch_run_test_plan / file_case_defect / review_test_cases ---- */
+    private String runStatus;
+    private String runEnvironment;
+    private String runNote;
+    /** run_test_case：用例步骤（只读展示，逐步结果由卡片勾选后随确认提交） */
+    private List<Map<String, String>> runSteps = new ArrayList<Map<String, String>>();
+    private String reviewDecision;
+    private String reviewNote;
+    private List<String> reviewCaseIds = new ArrayList<String>();
+    private List<String> reviewCaseTitles = new ArrayList<String>();
+    /** 没有唯一匹配到用例的关键词：卡片提示用户换词或从候选选 */
+    private List<String> reviewMissingQueries = new ArrayList<String>();
+    private String defectTitle;
+    private String defectDescription;
+    private String defectSeverity;
+    private String batchRunKey;
+
+    /* ---- 项目治理：save_milestone / save_category / grant_project_access ---- */
+    private String milestoneId;
+    private String milestoneQuery;
+    private String milestoneName;
+    private String milestoneKind;
+    private LocalDate milestoneTargetDate;
+    private Long milestoneRevision;
+    private String milestoneVersionId;
+    private String milestoneVersionName;
+    private List<String> milestoneTaskIds = new ArrayList<String>();
+    private List<String> milestoneTaskTitles = new ArrayList<String>();
+    private List<AiAssistantOption> milestoneCandidates = new ArrayList<AiAssistantOption>();
+    private String categoryAction;
+    private String categoryTargetId;
+    private String categoryTargetName;
+    private String categoryNameValue;
+    private String categoryParentId;
+    private String categoryParentQuery;
+    private List<AiAssistantOption> categoryTargetOptions = new ArrayList<AiAssistantOption>();
+    private String grantAccess;
+    private List<AiAssistantOption> grantProjectOptions = new ArrayList<AiAssistantOption>();
+
+    /* ---- 风险登记：save_risk ---- */
+    private String riskId;
+    private String riskQuery;
+    private String riskTitle;
+    private String riskDescription;
+    /** low|medium|high */
+    private String riskProbability;
+    private String riskImpact;
+    private String riskResponse;
+    private LocalDate riskReviewDate;
+    /** open|monitoring|closed */
+    private String riskStatus;
+    private String riskCurrentStatus;
+    private String riskCloseNote;
+    private Long riskRevision;
+    private List<AiAssistantOption> riskCandidates = new ArrayList<AiAssistantOption>();
 
     /* ---- 计划内依赖：只能引用更早步骤，确认时用前序结果注入 ---- */
     /** create_task 拆分自 / demand_action 目标：前序步骤新建的需求序号 */

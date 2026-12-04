@@ -1501,4 +1501,15 @@ function refreshRevisions() {
   }).catch(function () { /* 修订记录只是附录，失败不打扰 */ });
 }
 
-export { enterDeliveryView, openDeliveryNote, openPlanDeliveryNote, refreshFromHash };
+/* 助手上下文：计划交付说明没有版本 id 时，从计划正文的第一章补一个版本与项目 */
+function aiContext() {
+  if (!data) return null;
+  var ch = (data.versionChapters || [])[0] || null;
+  return {
+    projectId: data.projectId || (ch && ch.reqId) || "",
+    versionId: data.versionId || (ch && ch.versionId) || "",
+    releasePlanId: isPlanData(data) ? (data.scopeId || planId) : ""
+  };
+}
+
+export { enterDeliveryView, openDeliveryNote, openPlanDeliveryNote, refreshFromHash, aiContext };

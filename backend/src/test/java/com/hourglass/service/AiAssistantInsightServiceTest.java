@@ -42,6 +42,7 @@ class AiAssistantInsightServiceTest {
     private final ManagerService managerService = mock(ManagerService.class);
     private final VersionPhaseService versionPhaseService = mock(VersionPhaseService.class);
     private final DeliveryNoteService deliveryNoteService = mock(DeliveryNoteService.class);
+    private final VersionReleaseService versionReleaseService = mock(VersionReleaseService.class);
     private final DemandService demandService = mock(DemandService.class);
     private final ActivityService activityService = mock(ActivityService.class);
     private final WorkspaceMetaCache metaCache = mock(WorkspaceMetaCache.class);
@@ -49,7 +50,7 @@ class AiAssistantInsightServiceTest {
 
     private final AiAssistantInsightService service = new AiAssistantInsightService(
             requirementService, projectAccess, taskQuery, managerService, versionPhaseService,
-            deliveryNoteService, demandService, activityService, metaCache, userMapper);
+            deliveryNoteService, versionReleaseService, demandService, activityService, metaCache, userMapper);
 
     @Test
     void detectRoutesDataQuestionsButNotHowToOrWrites() {

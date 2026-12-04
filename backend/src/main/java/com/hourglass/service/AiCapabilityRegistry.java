@@ -378,7 +378,8 @@ public class AiCapabilityRegistry {
                 "report", Arrays.asList(CTX_REPORT_INVESTMENT), "markdown",
                 "/api/ai/investment/summary", null,
                 AiIntents.INVESTMENT, false, false, false, 30,
-                params(AiCapabilityParam.of("period", false, "统计周期"),
+                params(AiCapabilityParam.of("from", false, "统计开始日期（缺省最近 30 天）"),
+                        AiCapabilityParam.of("to", false, "统计结束日期（缺省今天）"),
                         AiCapabilityParam.of("projectId", false, "项目筛选"))));
 
         list.add(spec("report.portfolio", "生成组合分析", "把跨项目统计写成结论、主要风险与建议动作",

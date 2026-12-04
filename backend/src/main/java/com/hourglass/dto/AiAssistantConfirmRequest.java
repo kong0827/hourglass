@@ -154,7 +154,88 @@ public class AiAssistantConfirmRequest {
     @Size(max = 16, message = "目标列不合法")
     private String targetColumn;
 
+    /* ---- save_release_plan ---- */
+    @Size(max = 32, message = "发布计划ID不合法")
+    private String releasePlanId;
+    private java.time.LocalDateTime plannedAt;
+    @Size(max = 16, message = "发布环境不合法")
+    private String environment;
+    @Size(max = 16, message = "覆盖范围不合法")
+    private String coverage;
+    private List<String> targetKeys;
+    private List<String> plannedTaskIds;
+    @Size(max = 16, message = "发布计划状态不合法")
+    private String releasePlanStatus;
+    @Size(max = 2000, message = "发布说明过长")
+    private String notes;
+    @Size(max = 1000, message = "风险说明过长")
+    private String risks;
+
+    /* ---- update_version_scope / backfill_version_demands ---- */
+    @Size(max = 16, message = "版本范围动作不合法")
+    private String versionAction;
+    private List<String> versionTaskIds;
+    private List<String> backfillTaskIds;
+
+    /* ---- run_test_case / batch_run_test_plan / review_test_cases ---- */
+    @Size(max = 16, message = "执行结果不合法")
+    private String runStatus;
+    @Size(max = 500, message = "执行备注过长")
+    private String runNote;
+    /** 逐步执行结果：非空时服务端以步骤推导总结果，与页面勾选同口径 */
+    @javax.validation.Valid
+    private List<CaseRunStepResult> stepResults;
+    @Size(max = 16, message = "评审结论不合法")
+    private String reviewDecision;
+    @Size(max = 64, message = "批量执行凭据不合法")
+    private String batchRunKey;
+    private List<String> caseIds;
+
+    /* ---- save_milestone ---- */
+    @Size(max = 32, message = "里程碑ID不合法")
+    private String milestoneId;
+    @Size(max = 16, message = "里程碑类型不合法")
+    private String milestoneKind;
+
+    /* ---- save_category ---- */
+    @Size(max = 32, message = "上级分类ID不合法")
+    private String categoryParentId;
+
+    /* ---- grant_project_access ---- */
+    @Size(max = 16, message = "项目权限不合法")
+    private String grantAccess;
+
+    /* ---- create_doc / update_doc ---- */
+    @Size(max = 16, message = "文档可见范围不合法")
+    private String visibility;
+    private List<String> memberIds;
+    @Size(max = 16, message = "文档类型不合法")
+    private String docType;
+
     /** 更新卡上明确留空的字段；这些字段不参与本次更新 */
     @Size(max = 16, message = "清空字段列表不合法")
     private List<String> clearFields;
+
+    /* ---- 风险登记：save_risk ---- */
+    private String riskId;
+    private String riskTitle;
+    private String riskDescription;
+    private String riskProbability;
+    private String riskImpact;
+    private String riskResponse;
+    private java.time.LocalDate riskReviewDate;
+    private String riskStatus;
+    private String riskCloseNote;
+    private Long riskRevision;
+
+    /* ---- 版本状态流转：version_action ---- */
+    /** start|close|cancel */
+    private String lifecycleAction;
+    private String versionLifecycleReason;
+
+    /* ---- 分支状态流转：set_branch_status ---- */
+    private String branchId;
+    /** dev|testing|merging|released */
+    private String branchStatus;
+    private String branchNote;
 }

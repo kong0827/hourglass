@@ -188,6 +188,7 @@ public class AiToolRegistry {
         m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/categoryQuery(分类名)/priority/expectDate/proposedDate/plannedStart/plannedEnd/wsjfBusiness/wsjfUrgency/wsjfRisk/wsjfEffort(WSJF 四分量 0-10，工作量 1-10)/reviewerUserId(评审人姓名、登录名或账号ID)，只改用户明确指定的字段，日期也只在用户明确给出时填写；非待评审状态只允许内容字段与优先级、期望日期、评审人，其余由系统明确拒绝，不要承诺已修改。");
         m.put("update_doc", "更新文档：用 docQuery 写文档标题关键词；可带 title(改名)/categoryQuery(目标分类名)/parentDocQuery(目标父文档标题)；只移动/改分类/改名，不跨项目；空间级文档只能选空间级目录。");
         m.put("update_case", "更新测试用例：用 caseQuery 写用例标题关键词，reqId 写所属项目（当前页有项目时可留空由系统带入）；可带 title/precondition/testData/priority/caseType/stage/moduleQuery(目录名)/steps(数组，元素 {action,expected})，只改用户明确指定的字段。");
+        m.put("create_test_case", "新建测试用例：reqId 写项目（当前页有项目可留空由系统带入），title 写用例标题；可带 precondition/testData/priority/caseType/stage/moduleQuery(目录名)/steps(数组，元素 {action,expected})；只填用户明确给出的内容，不要编造步骤或预期结果。");
         m.put("update_version", "更新版本：用 versionQuery 写版本名称关键词，reqId 写所属项目；可带 title(新名称)/description/startDate/targetDate，只改用户明确指定的字段，日期也只在用户明确给出时填写；改名前必须先确认用户说过新名称，没说过就留空。已发布、已关闭或已有成功正式交付的版本不能编辑，不要承诺成功。");
         m.put("add_subtask", "新增子任务：taskQuery 写所属工作项标题关键词，title 写子任务标题。");
         m.put("add_dependency", "新增依赖：taskQuery 写后继工作项，dependsOnTaskQuery 写前驱工作项；dependencyType 取 FS|SS|FF|SF（默认 FS），lagDays 为整数天数（默认 0，只填用户明确给出的值）。");
@@ -198,6 +199,18 @@ public class AiToolRegistry {
         m.put("set_test_plan_status", "测试计划状态流转：用 planQuery 写计划名称关键词、reqId 写所属项目，由系统在同项目内检索，不要编造 planId；planStatus 取 draft|running|done（草稿|进行中|已完成）；从已完成回退需要 note 原因。");
         m.put("add_test_plan_cases", "按版本带入用例：用 planQuery 写计划名称、reqId 写项目，把计划关联版本的候选用例带入（已在计划内自动跳过）；计划必须已关联版本。");
         m.put("assign_test_plan_cases", "分派计划内用例：用 planQuery 写计划名称、reqId 写项目，executorUserId 写执行人姓名、登录名或账号ID；把计划内全部用例分派给该成员，人员由系统解析，不要编造 ID。");
+        m.put("update_version_scope", "批量调整版本范围：reqId 写项目、versionQuery 写版本名称，versionAction 取 add|remove，taskQueries 写工作项标题关键词数组；只处理你明确点名的工作项，不要自己扩充范围。");
+        m.put("save_release_plan", "新建或修改发布计划：reqId 写项目、versionQuery 写版本名称；修改时用 planQuery 定位已有计划并填写 planName/planStatus 等新值，未提到的字段沿用原计划。planStatus 只能 draft|ready|canceled，completed 由成功正式发布自动写入，绝不能手工设置。ready 需要 plannedAt、负责人和任务范围。");
+        m.put("backfill_version_demands", "版本需求批量补齐：reqId 写项目、versionQuery 写版本名称；只补齐版本内未关联需求的工作项，taskQueries 可用关键词收窄范围，缺省为全部缺失项，单次最多 20 项。");
+        m.put("run_test_case", "执行测试用例：reqId 写项目、caseQuery 写用例标题关键词，runStatus 取 passed|failed|blocked|skipped，可带 runEnvironment/runNote；结果由服务端按用例当前状态与权限重新校验。");
+        m.put("batch_run_test_plan", "批量执行测试计划：reqId 写项目、planQuery 写计划名称，runStatus 缺省 passed；批量执行有幂等键，重试时沿用 batchRunKey。");
+        m.put("file_case_defect", "失败用例转缺陷：reqId 写项目、caseQuery 写用例标题；只有最近一次执行为 failed 的用例才能转缺陷，可带缺陷标题/描述/严重度。");
+        m.put("review_test_cases", "评审测试用例：reqId 写项目、caseQueries 写用例标题数组，reviewDecision 取 approve|reject；驳回必须给出 reviewNote 原因，只处理明确点名的用例。");
+        m.put("save_milestone", "新建或修改里程碑：reqId 写项目；新建时给 name/kind（version|tasks|manual），版本型用 versionQuery、工作项型用 taskQueries、可选 targetDate/ownerUserId/note；修改时用 milestoneQuery 定位已有里程碑，只改明确提到的字段。");
+        m.put("save_category", "新建或修改分类：reqId 写项目，name 写分类名称；修改时用 categoryQuery 定位已有分类，parentQuery 写上级分类名称（留空保持/置顶）。");
+        m.put("grant_project_access", "调整成员项目权限：reqId 写项目、memberUserId 写成员姓名/登录名/账号ID、access 取 write|read|test|none；人员与项目都由系统按空间可见范围解析。");
+        m.put("create_doc", "新建文档：reqId 写项目、title 写标题，可带 categoryQuery 分类、docType、visibility(team|members|personal)；先建空白文档，正文再由人补充。");
+        m.put("save_risk", "登记或更新风险：reqId 写项目；新建时给 title/description/probability(low|medium|high)/impact(low|medium|high)/response/reviewDate；修改或关闭已有风险时用 riskQuery 写标题关键词定位，status 取 open|monitoring|closed，关闭必须给 closeNote。只改用户明确提到的字段，日期只在明确给出时填写。");
         m.put("my_work", "我的工作项概况");
         m.put("project_health", "项目健康度，args: project(项目名或ID)");
         m.put("version_progress", "版本进度，args: project, version(版本名或ID)");
@@ -242,7 +255,9 @@ public class AiToolRegistry {
                 p("severity", false, "blocker|critical|major|minor"),
                 p("ownerUserId", false, "成员姓名/登录名/账号 ID"),
                 p("demandQuery", false, "来源需求标题关键词"),
-                p("demandId", false, "来源需求 ID")));
+                p("demandId", false, "来源需求 ID"),
+                p("versionQuery", false, "影响版本名称关键词"),
+                p("versionChangeReason", false, "调整版本的原因")));
 
         list.add(write("create_demand", "demand", "提需求",
                 "提取标题/描述/项目/类型/来源/优先级/期望日期/验收标准；可给当前工作项建需求并绑定",
@@ -289,7 +304,10 @@ public class AiToolRegistry {
                 p("startDate", false, "开始日期"),
                 p("dueDate", false, "截止日期"),
                 p("description", false, "描述"),
-                p("linkDemandQuery", false, "关联需求标题或编号关键词")));
+                p("linkDemandQuery", false, "关联需求标题或编号关键词"),
+                p("versionQuery", false, "影响版本名称关键词"),
+                p("versionAction", false, "add|remove"),
+                p("versionChangeReason", false, "调整版本的原因")));
 
         list.add(write("update_demand", "demand", "更新需求",
                 "只改用户明确指定的字段；非待评审状态仅开放内容字段与可在行内调整的优先级、期望日期、评审人",
@@ -322,7 +340,9 @@ public class AiToolRegistry {
                 p("categoryQuery", false, "目标分类名称"),
                 p("categoryId", false, "目标分类 ID"),
                 p("parentDocQuery", false, "目标父文档标题关键词"),
-                p("parentDocId", false, "目标父文档 ID")));
+                p("parentDocId", false, "目标父文档 ID"),
+                p("visibility", false, "team|members|personal"),
+                p("memberIds", false, "可见成员姓名/登录名/账号 ID 数组")));
 
         list.add(writeGuarded("update_case", "test", "更新测试用例",
                 "按项目与标题定位用例；可改标题、前置条件、测试数据、优先级、类型、阶段、目录与执行步骤",
@@ -331,6 +351,20 @@ public class AiToolRegistry {
                 p("caseId", false, "用例 ID"),
                 p("reqId", false, "所属项目"),
                 p("title", false, "新标题"),
+                p("precondition", false, "前置条件"),
+                p("testData", false, "测试数据"),
+                p("priority", false, "P0|P1|P2|P3"),
+                p("caseType", false, "functional|api|perf|security|compat|usability"),
+                p("stage", false, "smoke|regress|accept|system"),
+                p("moduleQuery", false, "目录节点名称"),
+                p("moduleId", false, "目录节点 ID"),
+                p("steps", false, "执行步骤数组[{action,expected}]")));
+
+        list.add(writeGuarded("create_test_case", "test", "新建测试用例",
+                "在同项目内新建一条用例；标题必填，前置条件、测试数据、优先级、类型、阶段、目录与步骤可选",
+                "test_case",
+                p("title", true, "用例标题"),
+                p("reqId", false, "所属项目（当前页有项目可留空）"),
                 p("precondition", false, "前置条件"),
                 p("testData", false, "测试数据"),
                 p("priority", false, "P0|P1|P2|P3"),
@@ -350,6 +384,24 @@ public class AiToolRegistry {
                 p("description", false, "版本说明"),
                 p("startDate", false, "开始日期 yyyy-MM-dd"),
                 p("targetDate", false, "目标日期 yyyy-MM-dd")));
+
+        list.add(writeGuarded("version_action", "release", "版本状态流转",
+                "按项目与名称定位版本后开始开发、关闭或取消；关闭与取消必须填写原因，已发布/已结束的版本不可再操作",
+                "version",
+                p("versionQuery", true, "版本名称关键词"),
+                p("versionId", false, "版本 ID"),
+                p("reqId", false, "所属项目"),
+                p("action", true, "start|close|cancel"),
+                p("reason", false, "关闭或取消原因（close/cancel 必填）")));
+
+        list.add(writeGuarded("set_branch_status", "branch", "分支状态流转",
+                "按名称定位分支后改为 开发中/待测试/待合并/已发布；可附一句状态说明写进时间线",
+                "branch",
+                p("branchQuery", true, "分支名称关键词"),
+                p("branchId", false, "分支 ID"),
+                p("reqId", false, "所属项目（用于缩小范围）"),
+                p("status", true, "dev|testing|merging|released"),
+                p("note", false, "状态说明（≤80 字）")));
 
         list.add(write("add_subtask", "task", "新增子任务",
                 "taskQuery 写所属工作项，title 写子任务标题",
@@ -423,6 +475,129 @@ public class AiToolRegistry {
                 p("reqId", true, "所属项目"),
                 p("planQuery", true, "计划名称关键词"),
                 p("executorUserId", true, "执行人姓名/登录名/账号 ID")));
+
+        // ---------- 版本范围 / 发布计划 / 需求补齐 ----------
+        list.add(writeGuarded("update_version_scope", "release", "批量调整版本范围",
+                "把一个版本的工作项批量加入或移出；任务按标题关键词解析，确认前后均按权限与版本状态复核",
+                "version",
+                p("reqId", true, "所属项目"),
+                p("versionQuery", true, "版本名称关键词"),
+                p("versionAction", true, "add|remove"),
+                p("taskQueries", true, "工作项标题关键词数组"),
+                p("taskChangeReason", false, "调整原因")));
+
+        list.add(writeGuarded("save_release_plan", "release", "新建或修改发布计划",
+                "在版本下创建或修改发布计划；已完成状态由成功正式发布自动写入，不能手工设置",
+                "release_plan",
+                p("reqId", true, "所属项目"),
+                p("versionQuery", true, "版本名称关键词"),
+                p("planQuery", false, "要修改的计划名称关键词（留空为新建）"),
+                p("planName", false, "计划名称"),
+                p("planStatus", false, "draft|ready|canceled"),
+                p("environment", false, "production|staging|test"),
+                p("targetKeys", false, "发布目标数组"),
+                p("coverage", false, "full|partial|unknown"),
+                p("plannedAt", false, "计划发布时间 yyyy-MM-dd HH:mm"),
+                p("ownerUserId", false, "负责人姓名/登录名/账号 ID"),
+                p("taskQueries", false, "计划任务标题关键词数组（缺省取版本全部工作项）"),
+                p("notes", false, "计划说明"),
+                p("risks", false, "风险提示"),
+                p("reason", false, "变更原因（就绪计划调整或取消时必填）")));
+
+        list.add(writeGuarded("backfill_version_demands", "demand", "版本需求批量补齐",
+                "为版本内未关联需求的工作项逐一新建需求并绑定，单次最多 20 项",
+                "demand",
+                p("reqId", true, "所属项目"),
+                p("versionQuery", true, "版本名称关键词"),
+                p("taskQueries", false, "工作项标题关键词数组（缺省取版本内全部未关联需求的工作项）")));
+
+        // ---------- 测试执行与评审 ----------
+        list.add(writeGuarded("run_test_case", "test", "执行测试用例",
+                "按项目与标题定位用例并登记一次执行结果 passed|failed|blocked|skipped",
+                "test_case",
+                p("reqId", true, "所属项目"),
+                p("caseQuery", true, "用例标题关键词"),
+                p("runStatus", true, "passed|failed|blocked|skipped"),
+                p("runEnvironment", false, "执行环境"),
+                p("runNote", false, "执行说明")));
+
+        list.add(writeGuarded("batch_run_test_plan", "test", "批量执行测试计划",
+                "把测试计划内待执行的用例按同一结果批量登记；幂等键防止重复提交",
+                "test_plan",
+                p("reqId", true, "所属项目"),
+                p("planQuery", true, "计划名称关键词"),
+                p("runStatus", false, "passed|failed|blocked|skipped（缺省 passed）"),
+                p("batchRunKey", false, "幂等键，同一次批量执行沿用同一个值")));
+
+        list.add(writeGuarded("file_case_defect", "test", "失败用例转缺陷",
+                "把最近一次执行失败的用例转为缺陷工作项，并回填到该次执行记录",
+                "task",
+                p("reqId", true, "所属项目"),
+                p("caseQuery", true, "用例标题关键词"),
+                p("title", false, "缺陷标题"),
+                p("description", false, "缺陷描述"),
+                p("severity", false, "blocker|critical|major|minor")));
+
+        list.add(writeGuarded("review_test_cases", "test", "评审测试用例",
+                "按标题批量通过或驳回待评审用例；驳回必须填写原因",
+                "test_case",
+                p("reqId", true, "所属项目"),
+                p("caseQueries", true, "用例标题关键词数组"),
+                p("reviewDecision", true, "approve|reject"),
+                p("reviewNote", false, "评审说明（驳回必填）")));
+
+        // ---------- 项目治理与文档 ----------
+        list.add(writeGuarded("save_milestone", "project", "新建或修改里程碑",
+                "按项目创建里程碑（版本型/工作项型/手动），或按名称修改已有里程碑",
+                "milestone",
+                p("reqId", true, "所属项目"),
+                p("milestoneQuery", false, "要修改的里程碑名称关键词（留空为新建）"),
+                p("name", false, "里程碑名称"),
+                p("kind", false, "version|tasks|manual"),
+                p("versionQuery", false, "版本型里程碑关联的版本名称"),
+                p("taskQueries", false, "工作项型里程碑的工作项标题关键词数组"),
+                p("targetDate", false, "目标日期 yyyy-MM-dd"),
+                p("ownerUserId", false, "负责人"),
+                p("note", false, "说明")));
+
+        list.add(writeGuarded("save_category", "project", "新建或修改分类",
+                "在同一项目内新建分类，或按名称修改已有分类的名称与上级分类",
+                "category",
+                p("reqId", true, "所属项目"),
+                p("categoryQuery", false, "要修改的分类名称关键词（留空为新建）"),
+                p("name", true, "分类名称"),
+                p("parentQuery", false, "上级分类名称关键词")));
+
+        list.add(writeGuarded("grant_project_access", "project", "调整成员项目权限",
+                "把某位空间成员在指定项目上的可见/可写/可测试权限设为 write|read|test|none",
+                "project_access",
+                p("reqId", true, "所属项目"),
+                p("memberUserId", true, "成员姓名/登录名/账号 ID"),
+                p("access", true, "write|read|test|none")));
+
+        list.add(writeGuarded("create_doc", "doc", "新建文档",
+                "在项目下新建一篇空白文档，可指定分类、父文档与可见范围",
+                "requirement_doc",
+                p("reqId", true, "所属项目"),
+                p("title", true, "文档标题"),
+                p("categoryQuery", false, "分类名称"),
+                p("docType", false, "文档类型"),
+                p("visibility", false, "team|members|personal"),
+                p("memberIds", false, "可见成员姓名/登录名/账号 ID 数组")));
+
+        list.add(writeGuarded("save_risk", "risk", "登记或更新风险",
+                "新建/更新/关闭项目风险；标题、概率、影响必填，关闭需说明；已有风险用标题关键词定位",
+                "project_risk",
+                p("reqId", true, "所属项目"),
+                p("riskQuery", false, "已有风险标题关键词（留空为新建）"),
+                p("title", true, "风险标题"),
+                p("description", false, "风险描述"),
+                p("probability", true, "low|medium|high"),
+                p("impact", true, "low|medium|high"),
+                p("response", false, "应对措施"),
+                p("reviewDate", false, "复盘日期 yyyy-MM-dd"),
+                p("status", false, "open|monitoring|closed"),
+                p("closeNote", false, "关闭说明")));
 
         // ---------- 只读查询（存量 8 个，委托 AiAssistantInsightService） ----------
         list.add(read("my_work", "report", "我的工作项概况", "当前用户的在工作项、待办与压力概览"));

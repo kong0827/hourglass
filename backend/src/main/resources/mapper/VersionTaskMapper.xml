@@ -90,6 +90,13 @@
     SELECT version_id FROM version_task WHERE workspace_id = #{workspaceId} AND task_id = #{taskId} ORDER BY version_id
   </select>
 
+  <select id="selectTaskIdsByVersion" resultType="string">
+    SELECT vt.task_id FROM version_task vt
+    INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId} AND t.deleted_at IS NULL
+    ORDER BY vt.task_id
+  </select>
+
   <select id="selectReportTasks" resultType="Task">
     SELECT t.id, t.title, t.board_column, t.completed_at, t.estimate_minutes, t.item_type AS itemType,
            (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl

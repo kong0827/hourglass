@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>原型 · 构建部署（自动构建 / 自动升级 / 回滚） · 2026-12-03</title>
+<title>原型 · 构建部署（自动构建 / 测试到生产 / 回滚） · 2026-12-03</title>
 <style>
 /* ===== 设计令牌：与 frontend/css/tokens.css 浅色主题一致 ===== */
 :root{
@@ -281,6 +281,10 @@ a{color:var(--primary-fg);}
 .set-row:last-child{border-bottom:0;}
 .set-row .sr-lab{font-size:12px;color:var(--text-2);}
 .set-row .sr-lab span{display:block;font-size:10.5px;color:var(--text-3);}
+.env-box{border:1px solid var(--border);border-radius:var(--r-sm);padding:0 10px;margin:8px 0 10px;background:var(--surface);}
+.env-top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border);}
+.env-top b{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text);}
+.env-top .tiny{text-align:right;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .set-foot{display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface);}
 .set-foot .hint{font-size:11px;color:var(--text-3);margin-right:auto;}
 .check-line{display:flex;align-items:flex-start;gap:8px;padding:6px 0;font-size:12px;color:var(--text-2);}
@@ -321,7 +325,7 @@ a{color:var(--primary-fg);}
 .commit-card.failed-hint .cc-main b::after{content:" · 上次构建失败";color:var(--danger-fg);font-weight:550;font-size:10px;}
 
 /* ===== 弹窗 ===== */
-.modal-layer{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;}
+.modal-layer{position:fixed;inset:0;z-index:100;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:20px;}
 .modal-scrim{position:absolute;inset:0;background:var(--scrim);animation:fade .16s var(--ease-out);}
 .modal{position:relative;width:600px;max-width:100%;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xl);overflow:hidden;animation:pop .16s var(--ease-out);}
 .modal.sm{width:560px;}
@@ -397,6 +401,25 @@ a{color:var(--primary-fg);}
   .dr-foot{flex-wrap:wrap;}
   .dr-foot .hint{flex:0 0 100%;margin-right:0;}
   .mf-line > span:first-child{white-space:nowrap;flex:0 0 auto;}
+  .modal-layer{padding:10px;}
+  .modal-body{padding:0 12px 4px;}
+  .modal-head{padding:12px 12px 0;}
+  .modal-sub{margin:6px 12px 10px;}
+  .modal-foot{padding:10px 12px 12px;flex-wrap:wrap;row-gap:8px;}
+  .modal-foot .hint{flex:0 0 100%;margin-right:0;}
+  .summary .kv{flex-wrap:wrap;row-gap:2px;}
+  .summary .kv .v{text-align:left;}
+  .set-row{flex-wrap:wrap;row-gap:4px;padding:6px 0;}
+  .set-row .sr-lab{min-width:0;}
+  .set-row .sr-lab, .set-row .sr-lab *{overflow-wrap:anywhere;}
+  .set-row > select{max-width:100%;}
+  .set-row > .mono.tiny{white-space:normal;overflow-wrap:anywhere;text-align:left;min-width:0;}
+  .env-top{flex-wrap:wrap;row-gap:2px;}
+  .env-top .tiny{text-align:left;white-space:normal;overflow-wrap:anywhere;}
+  .hook-side{max-width:100%;flex-wrap:wrap;row-gap:4px;justify-content:flex-end;}
+  .hook-side .path-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+  .set-foot{flex-wrap:wrap;row-gap:8px;}
+  .set-foot .hint{flex:0 0 100%;}
 }
 </style>
 </head>
@@ -459,9 +482,12 @@ var state = {
   pipeFilter: "all",
   buildStatus: "all",
   depOp: "all",
+  depEnv: "all",
   artPipe: "all",
   artKeep: "all",
   hooks: { pre: true, post: true, timeout: 60, policy: "block" },
+  envCfg: { test: { auto: true, rb: true }, prod: { auto: false, rb: true } },
+  deployEnv: "测试",
   prodBuildId: "B-20261203-02",
   activeBuildId: null,
   activeDeployId: null,
@@ -537,8 +563,11 @@ var BASE_BUILDS = [
 ];
 
 var BASE_DEPLOYS = [
-  { id: "DEP-012", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261203-02", env: "生产", result: "success", by: "自动", at: "今天 09:52", sql: 0, auto: true, checkpoint: "ci-B-20261203-02", rel: "REL-011", related: null },
-  { id: "DEP-011", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-03", env: "生产", result: "success", by: "孔祥金", at: "昨天 18:20", sql: 2, auto: false, checkpoint: "ci-B-20261202-03", rel: "REL-010", related: null },
+  { id: "DEP-015", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261203-02", env: "生产", result: "success", by: "自动", at: "今天 09:52", sql: 0, auto: true, checkpoint: "ci-B-20261203-02", rel: "REL-011", related: null },
+  { id: "DEP-014", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261203-02", env: "测试", result: "success", by: "自动", at: "今天 09:40", sql: 0, auto: true, checkpoint: "ci-B-20261203-02", rel: null, related: null, note: "测试环境自动部署" },
+  { id: "DEP-013", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-11", env: "测试", result: "success", by: "陈晓", at: "昨天 19:40", sql: 0, auto: false, checkpoint: "ci-B-20261202-11", rel: null, related: null, note: "ERP 联调" },
+  { id: "DEP-012", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-03", env: "生产", result: "success", by: "孔祥金", at: "昨天 18:20", sql: 2, auto: false, checkpoint: "ci-B-20261202-03", rel: "REL-010", related: null },
+  { id: "DEP-011", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-03", env: "测试", result: "success", by: "孔祥金", at: "昨天 18:12", sql: 0, auto: false, checkpoint: "ci-B-20261202-03", rel: null, related: null, note: "1.7 回归验证" },
   { id: "DEP-010", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261202-02", env: "生产", result: "success", by: "孔祥金", at: "昨天 17:02", sql: 0, auto: false, checkpoint: "ci-B-20261202-02", rel: "REL-009", related: null },
   { id: "DEP-009", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "deploy", buildId: "B-20261201-01", env: "生产", result: "failed", by: "自动", at: "12-02 10:20", sql: 1, auto: true, checkpoint: "ci-B-20261201-01", rel: "REL-008", related: "DEP-008", note: "后置命令超时，已自动回滚" },
   { id: "DEP-008", hook: { pre: true, post: true, timeout: 60, policy: "block" }, op: "rollback", buildId: "B-20261201-02", env: "生产", result: "success", by: "自动", at: "12-02 10:21", sql: 0, auto: true, checkpoint: "ci-B-20261201-02", rel: "REL-007", related: "DEP-009", note: "自动回滚到上一成功产物" }
@@ -568,6 +597,37 @@ function hookSummary(hk){
 function byId(id){ return document.getElementById(id); }
 function buildOf(id){ return state.builds.find(function(b){ return b.id === id; }); }
 function depOf(id){ return state.deployments.find(function(d){ return d.id === id; }); }
+function envKey(env){ return env === "测试" ? "test" : "prod"; }
+function envName(key){ return key === "test" ? "测试" : "生产"; }
+function envTarget(p, env){
+  var test = env === "测试";
+  return {
+    env: test ? "测试" : "生产",
+    host: test ? "test-01" : "prod-01",
+    dir: test ? "/srv/" + p.service + "-test" : "/srv/" + p.service,
+    service: test ? p.service + "-test" : p.service,
+    health: p.health,
+    url: test ? "http://test-01" + p.health : "https://hourglass.example.com" + p.health
+  };
+}
+function currentDeployFor(env, pipeId){
+  return state.deployments.find(function(d){
+    if(d.env !== env || d.result !== "success") return false;
+    var b = buildOf(d.buildId);
+    return !!b && b.pipeId === pipeId;
+  }) || null;
+}
+function currentBuildId(env, pipeId){
+  var d = currentDeployFor(env, pipeId);
+  return d ? d.buildId : null;
+}
+function canDeploy(env){
+  if(env === "测试") return state.role === "admin" || state.role === "member";
+  return state.role === "admin";
+}
+function envTag(env){
+  return env === "测试" ? '<span class="tag tag-info">测试</span>' : '<span class="tag tag-ghost">生产</span>';
+}
 function canDo(what){
   if(what === "build") return state.role === "admin" || state.role === "member";
   return state.role === "admin";
@@ -596,7 +656,7 @@ function statusPill(s){
   return '<span class="st ' + m[0] + '"><i></i>' + m[1] + '</span>';
 }
 function opName(op){
-  return op === "deploy" ? "部署并升级" : op === "rollback" ? "回滚" : op === "upgrade" ? "自动升级" : "部署";
+  return op === "deploy" ? "部署并升级" : op === "rollback" ? "回滚" : op === "upgrade" ? "自动部署" : "部署";
 }
 function triggerName(t){
   if(t === "push main") return "push main";
@@ -618,7 +678,10 @@ function artifactRows(){
   return state.builds.filter(function(b){ return b.status === "success"; }).map(function(b){
     var p = pipeOf(b.pipeId);
     seen[p.id] = (seen[p.id] || 0) + 1;
-    var keep = b.id === state.prodBuildId ? "prod"
+    var prodCur = currentBuildId("生产", p.id);
+    var testCur = currentBuildId("测试", p.id);
+    var keep = b.id === prodCur ? "prod"
+      : b.id === testCur ? "test"
       : isRollbackTarget(b.id) ? "rollback"
       : seen[p.id] > p.keep ? "prune" : "keep";
     return { b: b, p: p, keep: keep, ordinal: seen[p.id] };
@@ -626,6 +689,7 @@ function artifactRows(){
 }
 function keepTag(k){
   if(k === "prod") return '<span class="tag tag-success">生产运行</span>';
+  if(k === "test") return '<span class="tag tag-info">测试运行</span>';
   if(k === "rollback") return '<span class="tag tag-info">回滚目标</span>';
   if(k === "prune") return '<span class="tag tag-warning">待清理</span>';
   return '<span class="tag tag-ghost">保留</span>';
@@ -648,15 +712,18 @@ function resetData(){
   state.deployments = clone(BASE_DEPLOYS);
   state.releases = clone(BASE_RELEASES);
   state.prodBuildId = "B-20261203-02";
-  state.seqBuild = 3; state.seqDep = 12; state.seqRel = 11;
+  state.seqBuild = 3; state.seqDep = 15; state.seqRel = 11;
   state.activeBuildId = null;
   state.pipelineId = "pl-hourglass";
   state.pipeFilter = "all";
   state.buildStatus = "all";
   state.depOp = "all";
+  state.depEnv = "all";
   state.artPipe = "all";
   state.artKeep = "all";
   state.hooks = { pre: true, post: true, timeout: 60, policy: "block" };
+  state.envCfg = { test: { auto: true, rb: true }, prod: { auto: false, rb: true } };
+  state.deployEnv = "测试";
   state.newBuild = { pipeId: "pl-hourglass", branch: "main", commit: "a3f9c21", mode: "all" };
   state.pendingDeployId = null;
   state.rollbackDepId = null;
@@ -686,11 +753,11 @@ function renderCI(){
   var html = '';
   html += '<div class="proto-banner">'
     + '<span class="pb-tag">原型</span>'
-    + '<span>一个入口三条开关：<b>自动构建 · 自动部署升级 · 失败回滚</b>；构建方式按项目配置（JDK 8 / Vue）</span>'
+    + '<span>一个入口三条开关：<b>自动构建 · 分环境自动部署 · 失败回滚</b>；构建一次产物，可分别部署到测试与生产</span>'
     + '<span class="pb-acts">'
     + '<span class="pb-lab">场景</span>'
     + '<span class="seg" role="group" aria-label="场景">'
-    + scenBtn("normal","正常") + scenBtn("failure","构建失败") + scenBtn("auto","自动升级") + scenBtn("empty","空态")
+    + scenBtn("normal","正常") + scenBtn("failure","构建失败") + scenBtn("auto","自动部署") + scenBtn("empty","空态")
     + '</span>'
     + '<span class="pb-lab">角色</span>'
     + '<span class="seg" role="group" aria-label="角色">'
@@ -700,12 +767,14 @@ function renderCI(){
     + '</span>'
     + '</div>';
 
-  var prod = buildOf(state.prodBuildId);
+  var testDep = currentDeployFor("测试", state.pipelineId);
+  var prodDep = currentDeployFor("生产", state.pipelineId);
+  var testB = testDep ? buildOf(testDep.buildId) : null;
+  var prodB = prodDep ? buildOf(prodDep.buildId) : null;
   var latest = state.builds.filter(function(b){ return b.status === "success"; })[0];
-  var autoOn = state.scenario === "auto";
   html += '<div class="crumb"><b>产品研发空间</b><span>/</span><span>构建部署</span></div>';
   html += '<div class="page-head">'
-    + '<div><h1>构建部署</h1><p class="page-sub">合并 main 自动构建；构建成功可按开关自动部署并升级，失败自动回滚。</p></div>'
+    + '<div><h1>构建部署</h1><p class="page-sub">合并 main 自动构建；同一份产物先部署测试、再部署生产；生产成功才写发布记录。</p></div>'
     + '<div class="actions">'
     + '<select class="mini-select" data-pipeline aria-label="流水线">'
     + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (x.id === state.pipelineId ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(x.provider) + '</option>'; }).join("")
@@ -716,9 +785,9 @@ function renderCI(){
     + '</div></div>';
 
   html += '<div class="kpis">'
-    + '<div class="kpi"><div class="k">生产运行</div><div class="v">' + esc(pipeOf(prod ? prod.pipeId : state.pipelineId).name) + ' · ' + esc(prod ? prod.id : "—") + '</div><div class="s">' + esc(prod ? prod.branch + ' @ ' + prod.sha : "暂无部署") + ' · ' + esc(prod ? prod.at : '—') + '</div></div>'
+    + '<div class="kpi"><div class="k">测试运行</div><div class="v">' + (testB ? esc(pipeOf(testB.pipeId).name) + ' · <span class="mono">' + esc(testB.id) + '</span>' : '<span class="tag tag-ghost">暂无部署</span>') + '</div><div class="s">' + (testB ? esc(testB.branch + ' @ ' + testB.sha) + ' · ' + esc(testDep.at) + ' · ' + (state.envCfg.test.auto ? '自动部署已开' : '手动部署') : '构建成功后可先部署测试') + '</div></div>'
+    + '<div class="kpi"><div class="k">生产运行</div><div class="v">' + (prodB ? esc(pipeOf(prodB.pipeId).name) + ' · <span class="mono">' + esc(prodB.id) + '</span>' : '<span class="tag tag-ghost">暂无部署</span>') + '</div><div class="s">' + (prodB ? esc(prodB.branch + ' @ ' + prodB.sha) + ' · ' + esc(prodDep.at) + ' · ' + (state.envCfg.prod.auto ? '自动部署已开' : '手动部署') : '测试通过后再部署生产') + '</div></div>'
     + '<div class="kpi"><div class="k">最近构建</div><div class="v">' + (latest ? statusPill(latest.status) : '—') + '</div><div class="s">' + esc(latest ? pipeOf(latest.pipeId).name + ' · ' + latest.id + ' · ' + latest.dur : "还没有构建") + '</div></div>'
-    + '<div class="kpi"><div class="k">自动部署</div><div class="v">' + (autoOn ? '<span class="tag tag-success">已开启</span>' : '<span class="tag tag-ghost">未开启</span>') + '</div><div class="s">构建成功后部署 + 健康检查；失败自动回滚</div></div>'
     + '</div>';
 
   html += '<div class="tabs">'
@@ -772,16 +841,19 @@ function renderBuildsTab(){
 
 function buildRowHTML(b){
   var p = pipeOf(b.pipeId);
+  var runT = b.status === "success" && currentBuildId("测试", b.pipeId) === b.id;
+  var runP = b.status === "success" && currentBuildId("生产", b.pipeId) === b.id;
+  var runTags = (runT ? ' <span class="tag tag-info">测试运行</span>' : '') + (runP ? ' <span class="tag tag-success">生产运行</span>' : '');
   var acts = '<button class="link-btn" data-act="open-build" data-id="' + b.id + '">详情</button>';
   if(b.status === "success"){
-    acts += ' <button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>部署</button>';
+    acts += ' <button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDeploy("测试") ? '' : ' disabled title="仅项目成员及以上可部署"') + '>部署</button>';
   }
   if(b.status === "failed"){
     acts += ' <button class="link-btn" data-act="retry-build" data-id="' + b.id + '"' + (canDo("build") ? '' : ' disabled') + '>重试</button>';
   }
   return '<div class="tbl-row builds-grid">'
     + '<span>' + statusPill(b.status) + '</span>'
-    + '<span class="cell-main"><b><span class="tag tag-ghost">' + esc(p.name) + '</span> <span class="mono">' + esc(b.id) + '</span></b><span>' + esc(b.subject) + '</span></span>'
+    + '<span class="cell-main"><b><span class="tag tag-ghost">' + esc(p.name) + '</span> <span class="mono">' + esc(b.id) + '</span>' + runTags + '</b><span>' + esc(b.subject) + '</span></span>'
     + '<span class="mono">' + esc(b.branch) + '</span>'
     + '<span class="tiny">' + esc(triggerName(b.trigger)) + '</span>'
     + '<span class="tiny num">' + esc(b.dur) + '</span>'
@@ -790,17 +862,26 @@ function buildRowHTML(b){
 }
 
 function renderDeploysTab(){
-  var list = state.deployments.filter(function(d){ return state.depOp === "all" || d.op === state.depOp; });
+  var list = state.deployments.filter(function(d){
+    var byOp = state.depOp === "all" || d.op === state.depOp;
+    var byEnv = state.depEnv === "all" || d.env === state.depEnv;
+    return byOp && byEnv;
+  });
   var html = '<div class="toolbar">'
+    + '<select class="mini-select" data-dep-env aria-label="环境">'
+    + [["all","全部环境"],["测试","测试"],["生产","生产"]].map(function(x){
+        return '<option value="' + x[0] + '"' + (state.depEnv === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
+      }).join("")
+    + '</select>'
     + '<select class="mini-select" data-dep-op aria-label="操作">'
     + [["all","全部操作"],["deploy","部署"],["rollback","回滚"]].map(function(x){
         return '<option value="' + x[0] + '"' + (state.depOp === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
       }).join("")
     + '</select>'
-    + '<div class="spacer"></div><span class="tiny">回滚新增记录、不删历史；数据库不随回滚，SQL 只前滚</span></div>';
+    + '<div class="spacer"></div><span class="tiny">测试部署不写发布记录；生产成功才写入 · 回滚只换产物，数据库不随回滚</span></div>';
   html += '<div class="tbl-head deploys-grid"><span>编号</span><span>构建 / 代码版本</span><span>环境</span><span>结果</span><span>执行人</span><span>时间</span><span style="text-align:right">操作</span></div>';
   if(!list.length){
-    html += '<div class="empty-row"><div class="e-ico">' + ico("server",17) + '</div>还没有部署记录。构建成功后点「部署」。</div>';
+    html += '<div class="empty-row"><div class="e-ico">' + ico("server",17) + '</div>没有符合条件的部署记录。构建成功后点「部署」，默认进测试环境。</div>';
   } else {
     html += list.map(depRowHTML).join("");
   }
@@ -811,12 +892,12 @@ function depRowHTML(d){
   var b = buildOf(d.buildId);
   var acts = '<button class="link-btn" data-act="open-deploy-detail" data-id="' + d.id + '">详情</button>';
   if(d.result === "success" && d.op !== "rollback"){
-    acts += ' <button class="link-btn" data-act="open-rollback" data-id="' + d.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>回滚</button>';
+    acts += ' <button class="link-btn" data-act="open-rollback" data-id="' + d.id + '"' + (canDeploy(d.env) ? '' : ' disabled title="' + (d.env === "测试" ? "仅项目成员及以上可回滚测试" : "仅空间管理员或项目负责人可回滚生产") + '"') + '>回滚</button>';
   }
   return '<div class="tbl-row deploys-grid">'
     + '<span class="cell-main"><b class="mono">' + esc(d.id) + '</b><span>' + (d.op === "rollback" ? '<span class="tag tag-warning">回滚</span>' : '<span class="tag tag-primary">部署</span>') + '</span></span>'
     + '<span class="cell-main"><b class="mono">' + esc(d.buildId) + '</b><span>' + esc(b ? pipeOf(b.pipeId).name + ' · ' + b.branch + ' @ ' + b.sha : "构建已清理") + (d.note ? ' · ' + esc(d.note) : '') + '</span></span>'
-    + '<span>' + esc(d.env) + '</span>'
+    + '<span>' + envTag(d.env) + '</span>'
     + '<span>' + statusPill(d.result) + '</span>'
     + '<span class="tiny">' + esc(d.by) + '</span>'
     + '<span class="tiny">' + esc(d.at) + '</span>'
@@ -837,12 +918,12 @@ function renderArtifactsTab(){
     + PIPELINES.map(function(x){ return '<option value="' + esc(x.id) + '"' + (state.artPipe === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join("")
     + '</select>'
     + '<select class="mini-select" data-art-keep aria-label="保留状态">'
-    + [["all","全部保留状态"],["prod","生产运行"],["rollback","回滚目标"],["keep","保留"],["prune","待清理"]].map(function(x){
+    + [["all","全部保留状态"],["prod","生产运行"],["test","测试运行"],["rollback","回滚目标"],["keep","保留"],["prune","待清理"]].map(function(x){
         return '<option value="' + x[0] + '"' + (state.artKeep === x[0] ? ' selected' : '') + '>' + x[1] + '</option>';
       }).join("")
     + '</select>'
     + '<div class="spacer"></div>'
-    + '<span class="tiny">目录 <code class="path-chip">' + ARTIFACT_ROOT + '</code> · 每个项目保留最近 5 份；生产与回滚目标不清理</span>'
+    + '<span class="tiny">目录 <code class="path-chip">' + ARTIFACT_ROOT + '</code> · 每个项目保留最近 5 份；测试/生产运行与回滚目标不清理</span>'
     + '</div>';
   html += '<div class="tbl-head artifacts-grid"><span>构建 / 项目</span><span>产物</span><span>大小</span><span>sha256</span><span>保留</span><span style="text-align:right">操作</span></div>';
   if(!list.length){
@@ -859,7 +940,7 @@ function artifactRowHTML(r){
   if(r.keep === "prune"){
     acts = '<button class="link-btn" disabled title="超出保留份数，下次构建后清理">部署</button>';
   } else {
-    acts = '<button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>部署</button>';
+    acts = '<button class="link-btn" data-act="deploy-build" data-id="' + b.id + '"' + (canDeploy("测试") ? '' : ' disabled title="仅项目成员及以上可部署"') + '>部署</button>';
   }
   acts += ' <button class="link-btn" data-act="open-manifest" data-id="' + b.id + '">清单</button>'
     + ' <button class="link-btn" data-act="open-build" data-id="' + b.id + '">详情</button>';
@@ -874,11 +955,14 @@ function artifactRowHTML(r){
 }
 
 function renderPipelineTab(){
-  var auto = state.scenario === "auto";
   var p = curPipe();
   var admin = state.role === "admin";
   var hk = state.hooks;
   var dis = admin ? '' : ' disabled title="维护命令仅空间管理员可修改"';
+  var et = envTarget(p, "测试");
+  var ep = envTarget(p, "生产");
+  var cfgT = state.envCfg.test;
+  var cfgP = state.envCfg.prod;
   var frontRows = isVue(p)
     ? '<div class="set-row"><span class="sr-lab">安装依赖<span>按 lockfile 安装，命中 ~/.npm 缓存时更快</span></span><span class="mono tiny">npm ci</span></div>'
       + '<div class="set-row"><span class="sr-lab">构建命令</span><span class="mono tiny">npm run build:prod</span></div>'
@@ -908,15 +992,24 @@ function renderPipelineTab(){
     + '<div class="set-row"><span class="sr-lab">产物</span><span class="mono tiny">' + esc(p.artifact) + '</span></div>'
     + '</div>'
     + '<div class="set-card wide">'
-    + '<h3>部署与升级</h3><p class="sc-sub">部署机只负责从制品目录切换产物、重启和健康检查；首期只支持生产。</p>'
-    + '<div class="set-row"><span class="sr-lab">自动部署并升级<span>构建成功后自动切换产物、重启、健康检查</span></span><label class="switch"><input type="checkbox" ' + (auto ? 'checked' : '') + ' data-toggle="autoDeploy"><span class="track"></span></label></div>'
-    + '<div class="set-row"><span class="sr-lab">失败自动回滚<span>健康检查或后置命令失败时切回上一运行版本</span></span><label class="switch"><input type="checkbox" ' + (auto ? 'checked' : '') + ' data-toggle="autoRollback"><span class="track"></span></label></div>'
-    + '<div class="set-row"><span class="sr-lab">健康检查<span>返回 200 视为升级成功</span></span><span class="mono tiny">' + esc(p.health) + '</span></div>'
+    + '<h3>部署与升级</h3><p class="sc-sub">构建一次产物；测试、生产各自切换、重启、健康检查与回滚。测试部署不写发布记录，生产成功才写。</p>'
+    + '<div class="env-box">'
+    + '<div class="env-top"><b>' + envTag("测试") + ' 测试环境</b><span class="tiny">' + esc(et.host + ' · ' + et.dir + ' · ' + et.service) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">自动部署<span>构建成功后先自动进测试</span></span><label class="switch"><input type="checkbox" ' + (cfgT.auto ? 'checked' : '') + ' data-toggle="envAuto" data-env="测试"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">失败自动回滚<span>健康检查或后置命令失败时切回上一测试产物</span></span><label class="switch"><input type="checkbox" ' + (cfgT.rb ? 'checked' : '') + ' data-toggle="envRb" data-env="测试"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">健康检查</span><span class="mono tiny">' + esc(et.url) + '</span></div>'
+    + '</div>'
+    + '<div class="env-box">'
+    + '<div class="env-top"><b>' + envTag("生产") + ' 生产环境</b><span class="tiny">' + esc(ep.host + ' · ' + ep.dir + ' · ' + ep.service) + '</span></div>'
+    + '<div class="set-row"><span class="sr-lab">自动部署<span>默认关闭；测试通过后手动上线</span></span><label class="switch"><input type="checkbox" ' + (cfgP.auto ? 'checked' : '') + ' data-toggle="envAuto" data-env="生产"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">失败自动回滚<span>健康检查或后置命令失败时切回上一生产产物</span></span><label class="switch"><input type="checkbox" ' + (cfgP.rb ? 'checked' : '') + ' data-toggle="envRb" data-env="生产"><span class="track"></span></label></div>'
+    + '<div class="set-row"><span class="sr-lab">健康检查</span><span class="mono tiny">' + esc(ep.url) + '</span></div>'
+    + '</div>'
     + '<div class="set-row"><span class="sr-lab">部署方式</span><span class="tiny">' + esc(p.deploy) + '</span></div>'
-    + '<div class="set-row"><span class="sr-lab">产物目录<span>只读；按构建号落盘，部署与回滚都从这里取</span></span><span class="mono tiny">' + ARTIFACT_ROOT + '/&lt;构建号&gt;/</span></div>'
+    + '<div class="set-row"><span class="sr-lab">产物目录<span>只读；按构建号落盘，测试与生产都从这里取</span></span><span class="mono tiny">' + ARTIFACT_ROOT + '/&lt;构建号&gt;/</span></div>'
     + '<div class="set-row"><span class="sr-lab">产物保留</span><select class="mini-select"><option>最近 5 份</option><option>最近 10 份</option><option>最近 20 份</option></select></div>'
     + '<div class="hook-box">'
-    + '<div class="hook-head"><span class="hook-ico">' + ico("settings",14) + '</span><div class="hook-title"><b>维护命令</b><span>只执行仓库里固定路径的脚本，不提供任意命令编辑；' + (admin ? '修改对下一次部署生效' : '仅空间管理员可修改') + '。</span></div></div>'
+    + '<div class="hook-head"><span class="hook-ico">' + ico("settings",14) + '</span><div class="hook-title"><b>维护命令</b><span>只执行仓库里固定路径的脚本，不提供任意命令编辑；测试与生产共用一套，脚本内用 <code>APP_ENV</code> 区分；' + (admin ? '修改对下一次部署生效' : '仅空间管理员可修改') + '。</span></div></div>'
     + '<div class="flow" aria-label="部署步骤">' + flow + '</div>'
     + '<div class="set-row"><span class="sr-lab">前置命令<span>切换产物前执行；失败则中止部署</span></span><span class="hook-side"><code class="path-chip">' + HOOK_PRE + '</code><label class="switch"><input type="checkbox" ' + (hk.pre ? 'checked' : '') + dis + ' data-toggle="hookPre"><span class="track"></span></label></span></div>'
     + '<div class="set-row"><span class="sr-lab">后置命令<span>重启并健康检查后执行；失败可按策略处理</span></span><span class="hook-side"><code class="path-chip">' + HOOK_POST + '</code><label class="switch"><input type="checkbox" ' + (hk.post ? 'checked' : '') + dis + ' data-toggle="hookPost"><span class="track"></span></label></span></div>'
@@ -929,7 +1022,7 @@ function renderPipelineTab(){
     + '</div>'
     + '</div>'
     + '</div>'
-    + '<div class="set-foot"><span class="hint">发起构建：项目成员及以上 · 部署/回滚：空间管理员或项目负责人 · 维护命令：空间管理员 · runner 在线（JDK 8 · Maven · Node 20）</span>'
+    + '<div class="set-foot"><span class="hint">发起构建与测试部署：项目成员及以上 · 生产部署/回滚：空间管理员或项目负责人 · 维护命令：空间管理员 · runner 在线（JDK 8 · Maven · Node 20）</span>'
     + '<button class="btn sm" data-act="save-settings">保存</button>'
     + '<button class="btn sm primary" data-act="save-settings">保存并运行一次</button></div>';
 }
@@ -952,7 +1045,7 @@ function renderRelease(){
   html += '<div class="pipe-card" style="margin:12px 14px">'
     + '<div class="pipe-head"><span class="pipe-ico">' + ico("git",17) + '</span>'
     + '<div class="pipe-main"><div class="pipe-title">构建产物 <span class="tag tag-plain">kong0827/hourglass</span></div>'
-    + '<div class="pipe-desc">当前生产 = ' + esc(state.prodBuildId) + ' · 部署成功后自动带入下面记录</div></div>'
+    + '<div class="pipe-desc">当前生产 = ' + esc(currentBuildId("生产", "pl-hourglass") || "—") + ' · 生产部署成功后自动带入下面记录（测试部署不写）</div></div>'
     + '<div class="pipe-acts"><button class="btn sm" data-act="open-history">全部构建</button>'
     + '<button class="btn sm primary" data-act="open-new"' + (canDo("build") ? '' : ' disabled') + '>' + ico("play",13) + '新建构建</button></div></div>'
     + '<div class="pipe-body">'
@@ -960,11 +1053,10 @@ function renderRelease(){
     + '<span class="pipe-kv">代码版本 <b class="mono">' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).sha || "—") + '</b></span>'
     + '<span class="pipe-kv">产物 <b class="mono">' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).digest || "—") + '</b></span>'
     + '<span class="spacer"></span>'
-    + '<button class="btn sm soft" data-act="deploy-build" data-id="' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).id || "") + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>用此产物部署并升级</button>'
+    + '<button class="btn sm soft" data-act="deploy-build" data-env="生产" data-id="' + esc((state.builds.filter(function(b){return b.status==="success";})[0]||{}).id || "") + '"' + (canDeploy("生产") ? '' : ' disabled title="生产部署仅空间管理员或项目负责人"') + '>用此产物部署到生产</button>'
     + '</div></div>';
 
-  html += '<div class="toolbar"><span class="tiny">正式发布记录 <b class="strong">' + state.releases.length + '</b> 条</span><div class="spacer"></div>'
-    + '<select class="mini-select"><option>全部环境</option><option>生产</option></select>'
+  html += '<div class="toolbar"><span class="tiny">正式发布记录 <b class="strong">' + state.releases.length + '</b> 条 · 仅生产成功写入</span><div class="spacer"></div>'
     + '<select class="mini-select"><option>全部操作</option><option>部署</option><option>回滚</option></select></div>';
   html += '<div class="tbl-head rels-grid"><span>记录</span><span>环境</span><span>操作</span><span>产物 / 构建</span><span>结果</span><span>执行人</span><span>时间</span><span style="text-align:right">操作</span></div>';
   if(!state.releases.length){
@@ -980,7 +1072,7 @@ function relRowHTML(r){
   var b = buildOf(r.buildId);
   var acts = '<button class="link-btn" data-act="open-build" data-id="' + r.buildId + '">构建</button>';
   if(r.op !== "rollback" && r.result === "success"){
-    acts += ' <button class="link-btn" data-act="open-rollback-by-release" data-id="' + r.no + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>回滚</button>';
+    acts += ' <button class="link-btn" data-act="open-rollback-by-release" data-id="' + r.no + '"' + (canDeploy("生产") ? '' : ' disabled title="生产回滚仅空间管理员或项目负责人"') + '>回滚</button>';
   }
   return '<div class="tbl-row rels-grid">'
     + '<span class="mono">' + esc(r.no) + '</span>'
@@ -1064,9 +1156,12 @@ function buildDrawerHTML(b){
   if(running){
     footer = '<span class="hint">正在执行；关闭抽屉不会中断构建</span><button class="btn sm" data-act="cancel-build" data-id="' + b.id + '">取消构建</button>';
   } else if(b.status === "success"){
-    footer = '<span class="hint">' + (b.deployed ? '已部署到生产 · ' : '构建成功，可部署到生产 · ') + '产物 sha256 ' + esc((b.digest||"").slice(0,8)) + '…</span>'
+    var runTest = currentBuildId("测试", b.pipeId) === b.id;
+    var runProd = currentBuildId("生产", b.pipeId) === b.id;
+    var runTxt = runTest && runProd ? '测试与生产当前都运行此产物' : runTest ? '测试环境当前运行此产物' : runProd ? '生产环境当前运行此产物' : '构建成功，尚未部署';
+    footer = '<span class="hint">' + runTxt + ' · 产物 sha256 ' + esc((b.digest||"").slice(0,8)) + '…</span>'
       + '<button class="btn sm" data-act="open-history">构建记录</button>'
-      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>' + ico("zap",13) + (b.deployed ? '重新部署并升级' : '部署并升级') + '</button>';
+      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (canDeploy("测试") ? '' : ' disabled title="访客不能部署"') + '>' + ico("zap",13) + '部署</button>';
   } else if(b.status === "failed"){
     footer = '<span class="hint">构建失败，不会产生可部署产物</span><button class="btn sm" data-act="copy-log">复制日志</button><button class="btn sm primary" data-act="retry-build" data-id="' + b.id + '">' + ico("refresh",13) + '重试</button>';
   } else {
@@ -1099,11 +1194,26 @@ function buildDrawerHTML(b){
     + '<div class="kv"><span class="k">版本</span><span class="v">' + relVer + '</span></div>'
     + '<div class="kv"><span class="k">发布计划</span><span class="v">' + relVer + ' 生产发布</span></div>'
     + '<div class="kv"><span class="k">包含需求</span><span class="v">3 个 / 5 项</span></div>'
-    + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px"><span class="tag tag-ghost">REQ-118 构建产物</span><span class="tag tag-ghost">REQ-121 自动升级</span><span class="tag tag-ghost">REQ-123 回滚入口</span></div>'
+    + '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px"><span class="tag tag-ghost">REQ-118 构建产物</span><span class="tag tag-ghost">REQ-121 自动部署</span><span class="tag tag-ghost">REQ-123 回滚入口</span></div>'
     + '</div>'
     + '<div class="dr-card"><h3>部署</h3>'
-    + (b.deployed ? '<div class="kv"><span class="k">状态</span><span class="v"><span class="tag tag-success">已部署并升级</span></span></div><div class="kv"><span class="k">部署记录</span><span class="v mono">' + esc((state.deployments.find(function(d){return d.buildId === b.id && d.op !== "rollback";})||{}).id || "—") + '</span></div>'
-      : '<p class="tiny" style="margin:0 0 8px">构建成功后可按配置自动部署，也可以在这里手动部署。</p>')
+    + (b.status !== "success"
+        ? '<p class="tiny" style="margin:0">构建成功后才能部署。</p>'
+        : (function(){
+            var dT = state.deployments.find(function(d){ return d.buildId === b.id && d.env === "测试" && d.op !== "rollback"; });
+            var dP = state.deployments.find(function(d){ return d.buildId === b.id && d.env === "生产" && d.op !== "rollback"; });
+            function line(d, env){
+              var cur = currentBuildId(env, b.pipeId) === b.id;
+              return '<div class="kv"><span class="k">' + env + '</span><span class="v">'
+                + (d ? '<span class="tag ' + (cur ? 'tag-success' : 'tag-ghost') + '">' + (cur ? '当前运行' : '曾部署') + '</span> <span class="mono tiny">' + esc(d.id) + '</span>' : '<span class="tiny">未部署</span>')
+                + '</span></div>';
+            }
+            return line(dT, "测试") + line(dP, "生产")
+              + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'
+              + '<button class="btn sm soft" data-act="deploy-build" data-env="测试" data-id="' + b.id + '"' + (canDeploy("测试") ? '' : ' disabled') + '>' + (dT ? '重新部署测试' : '部署到测试') + '</button>'
+              + '<button class="btn sm soft" data-act="deploy-build" data-env="生产" data-id="' + b.id + '"' + (canDeploy("生产") ? '' : ' disabled title="生产部署仅空间管理员或项目负责人"') + '>' + (dP ? '重新部署生产' : '部署到生产') + '</button>'
+              + '</div>';
+          })())
     + '</div>'
     + '</div></div></div>'
     + '<div class="dr-foot">' + footer + '</div>'
@@ -1338,10 +1448,10 @@ function startBuild(fail, auto){
     appendLog(logLine("09:41", "ok", "✓ 产物就绪 · " + b.size + " · sha256:" + b.digest.slice(0,8) + "…"));
     refreshDrawerAndMain(b);
     if(auto || b._auto){
-      appendLog(logLine("09:41", "warn", "自动升级：构建成功，按流水线策略开始部署并升级"));
-      later(function(){ doDeploy(b.id, true, true); }, 700);
+      appendLog(logLine("09:41", "warn", "自动部署：构建成功，按流水线策略先部署到测试环境（生产仍需确认）"));
+      later(function(){ doDeploy(b.id, true, true, "测试"); }, 700);
     } else {
-      toast("构建成功，可部署到生产");
+      toast("构建成功，可部署到测试或生产");
     }
   }, 3900);
 }
@@ -1377,43 +1487,62 @@ function refreshDrawerAndMain(b){
 /* ============================================================
    部署 / 升级
    ============================================================ */
-function openDeploy(id){
-  if(!canDo("deploy")) return toast("仅空间管理员或项目负责人可部署生产", "warn");
+function openDeploy(id, keepEnv){
   var b = buildOf(id);
   if(!b || b.status !== "success") return;
-  state.pendingDeployId = id;
+  if(!canDeploy("测试")) return toast("访客不能部署，请切换到项目成员或管理员", "warn");
+  if(!keepEnv) state.deployEnv = "测试";
+  if(state.deployEnv === "生产" && !canDeploy("生产")) state.deployEnv = "测试";
+  var env = state.deployEnv;
+  var isProd = env === "生产";
+  var tb = envTarget(pipeOf(b.pipeId), env);
   var p = pipeOf(b.pipeId);
+  state.pendingDeployId = id;
   var root = byId("overlayRoot");
   root.insertAdjacentHTML("beforeend",
     '<div class="modal-layer" data-modal="deploy"><div class="modal-scrim" data-close="modal"></div>'
-    + '<div class="modal" role="dialog" aria-label="部署并升级">'
-    + '<div class="modal-head"><h2>部署到生产</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
-    + '<div class="modal-sub">切换产物、重启 ' + esc(p.service) + ' 并做健康检查；成功后写入正式发布记录。</div>'
+    + '<div class="modal" role="dialog" aria-label="部署">'
+    + '<div class="modal-head"><h2>' + (isProd ? '部署到生产' : '部署到测试') + '</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="modal-sub">' + (isProd ? '切换生产产物、重启 ' + esc(tb.service) + ' 并做健康检查；成功后写入正式发布记录。' : '切换测试产物、重启 ' + esc(tb.service) + ' 并做健康检查；测试部署不写发布记录。') + '</div>'
     + '<div class="modal-body">'
+    + '<div class="field"><label>部署环境</label><div class="seg" role="group" aria-label="部署环境">'
+    + '<button type="button" data-act="deploy-env" data-id="' + esc(b.id) + '" data-env="测试" aria-pressed="' + (!isProd ? 'true' : 'false') + '">测试环境</button>'
+    + '<button type="button" data-act="deploy-env" data-id="' + esc(b.id) + '" data-env="生产" aria-pressed="' + (isProd ? 'true' : 'false') + '"' + (canDeploy("生产") ? '' : ' disabled title="生产部署仅空间管理员或项目负责人"') + '>生产环境</button>'
+    + '</div><span class="fh">构建一次产物，可先测试再上生产；同一构建号在两套环境各自留部署记录。</span></div>'
     + '<div class="summary">'
     + kv("项目", esc(p.name))
     + '<div class="kv"><span class="k">构建</span><span class="v mono">' + esc(b.id) + ' @ ' + esc(b.sha) + '</span></div>'
     + '<div class="kv"><span class="k">产物</span><span class="v mono">' + esc(p.artifact) + ' · sha256 ' + esc(b.digest.slice(0,8)) + '…</span></div>'
-    + '<div class="kv"><span class="k">环境</span><span class="v">生产 · 单机 · systemd</span></div>'
+    + '<div class="kv"><span class="k">环境</span><span class="v">' + envTag(env) + ' ' + esc(tb.host) + ' · ' + esc(tb.dir) + '</span></div>'
     + '<div class="kv"><span class="k">维护命令</span><span class="v">' + hookSummary(state.hooks) + '</span></div>'
     + '</div>'
-    + '<div class="field"><label>发布计划</label><select class="select"><option>' + (p.id === "pl-hourglass" ? 'v1.8 生产发布（覆盖 5 个工作项）' : '2.3 生产发布（覆盖 3 个工作项）') + '</option><option>不关联计划</option></select></div>'
-    + '<div class="field"><label>失败时回滚到</label><select class="select"><option>自动：上一成功部署 ' + esc(prevDeployLabel(b.id)) + '</option></select>'
-    + '<span class="fh">健康检查不通过时自动切回。</span></div>'
-    + '<label class="check-line"><input type="checkbox" data-deploy-confirm><span><b style="font-size:12px;color:var(--text-2)">我确认在生产环境执行部署</b>，会重启服务；数据库不回退，SQL 只前滚。</span></label>'
+    + (isProd
+      ? '<div class="field"><label>发布计划</label><select class="select"><option>' + (p.id === "pl-hourglass" ? 'v1.8 生产发布（覆盖 5 个工作项）' : '2.3 生产发布（覆盖 3 个工作项）') + '</option><option>不关联计划</option></select></div>'
+      : '<div class="info-box" style="margin-bottom:12px">' + ico("info",13) + '<span>测试部署不关联发布计划、不写正式发布记录；验证通过后再部署生产。</span></div>')
+    + '<div class="field"><label>失败时回滚到</label><select class="select"><option>自动：上一成功部署 ' + esc(prevDeployLabel(b.id, env)) + '</option></select>'
+    + '<span class="fh">健康检查或维护命令失败时自动切回。</span></div>'
+    + (isProd
+      ? '<label class="check-line"><input type="checkbox" data-deploy-confirm><span><b style="font-size:12px;color:var(--text-2)">我确认在生产环境执行部署</b>，会重启服务；数据库不回退，SQL 只前滚。</span></label>'
+      : '<div class="info-box">' + ico("info",13) + '<span><b>测试环境可直接部署。</b>同样不回退数据库；确认不需要额外审批。</span></div>')
     + '</div>'
-    + '<div class="modal-foot"><span class="hint">仅空间管理员 / 项目负责人可执行</span>'
+    + '<div class="modal-foot"><span class="hint">' + (isProd ? '仅空间管理员 / 项目负责人可执行' : '项目成员及以上可执行') + '</span>'
     + '<button class="btn sm" data-close="modal">取消</button>'
-    + '<button class="btn sm primary" data-act="confirm-deploy" disabled>' + ico("zap",13) + '部署并升级</button></div>'
+    + '<button class="btn sm primary" data-act="confirm-deploy"' + (isProd ? ' disabled' : '') + '>' + ico("zap",13) + (isProd ? '部署并升级' : '部署到测试') + '</button></div>'
     + '</div></div>');
   wire();
 }
 
-function prevDeployLabel(buildId){
-  var idx = state.deployments.findIndex(function(d){ return d.buildId === buildId && d.result === "success" && d.op !== "rollback"; });
+function prevDeployLabel(buildId, env){
+  var cur = buildOf(buildId);
+  var pipeId = cur ? cur.pipeId : null;
+  var idx = state.deployments.findIndex(function(d){ return d.buildId === buildId && d.env === env && d.result === "success" && d.op !== "rollback"; });
   var older = null;
   for(var i = (idx < 0 ? 0 : idx + 1); i < state.deployments.length; i++){
-    if(state.deployments[i].result === "success" && state.deployments[i].op !== "rollback"){ older = state.deployments[i]; break; }
+    var d = state.deployments[i];
+    if(d.env !== env || d.result !== "success" || d.op === "rollback") continue;
+    var b = buildOf(d.buildId);
+    if(pipeId && (!b || b.pipeId !== pipeId)) continue;
+    older = d; break;
   }
   if(!older) return "（暂无，仅回退到当前运行版本）";
   return older.id + " · " + older.buildId;
@@ -1424,94 +1553,112 @@ function confirmDeploy(){
   if(!id) return;
   var b = buildOf(id);
   if(!b) return;
+  var env = state.deployEnv || "测试";
+  if(!canDeploy(env)) return toast("当前角色不能部署到" + env, "warn");
   closeModal();
   state.pendingDeployId = null;
   if(!document.querySelector(".drawer")) openBuild(id);
   var p = pipeOf(b.pipeId);
-  appendLog(logLine("09:53", "warn", "部署：写入 checkpoint，准备替换产物"));
+  var tb = envTarget(p, env);
+  appendLog(logLine("09:53", "warn", "部署到" + env + "：" + tb.host + " · 写入 checkpoint，准备替换产物"));
   setTimeout(function(){
-    appendLog(logLine("09:53", "cmd", "$ systemctl restart " + p.service));
+    appendLog(logLine("09:53", "cmd", "$ systemctl restart " + tb.service));
     appendLog(logLine("09:53", "ok", "✓ 服务已重启 · PID 28411"));
-    appendLog(logLine("09:54", "cmd", "$ curl -fsS " + p.health));
+    appendLog(logLine("09:54", "cmd", "$ curl -fsS " + tb.url));
     appendLog(logLine("09:54", "ok", "✓ 健康检查 200 · " + b.sha));
-    later(function(){ finalizeDeploy(id, "deploy", false); }, 900);
+    later(function(){ finalizeDeploy(id, "deploy", false, env); }, 900);
   }, 800);
 }
 
-function doDeploy(id, auto, keepDrawer){
+function doDeploy(id, auto, keepDrawer, env){
   var b = buildOf(id);
   if(!b) return;
-  if(!canDo("deploy")){
+  env = env || (auto ? "生产" : "测试");
+  if(!canDeploy(env)){
     if(auto){
-      appendLog(logLine("09:41", "err", "自动升级失败：当前配置缺少部署权限，请由管理员开启自动升级"));
-      toast("自动升级被跳过：缺少生产部署权限", "warn");
+      appendLog(logLine("09:41", "err", "自动部署失败：当前配置缺少" + env + "部署权限，请由管理员开启"));
+      toast("自动部署被跳过：缺少" + env + "部署权限", "warn");
     }
     return;
   }
   if(!keepDrawer) openBuild(id);
   var p = pipeOf(b.pipeId);
-  appendLog(logLine("09:41", "warn", "部署：写入 checkpoint ci-" + id));
+  var tb = envTarget(p, env);
+  appendLog(logLine("09:41", "warn", "部署到" + env + "：写入 checkpoint ci-" + id));
   later(function(){
-    appendLog(logLine("09:41", "cmd", "$ systemctl restart " + p.service));
+    appendLog(logLine("09:41", "cmd", "$ systemctl restart " + tb.service));
     appendLog(logLine("09:41", "ok", "✓ 服务已重启"));
-    appendLog(logLine("09:42", "cmd", "$ curl -fsS " + p.health));
-    appendLog(logLine("09:42", "ok", "✓ 健康检查 200 · 升级完成"));
-    later(function(){ finalizeDeploy(id, auto ? "auto" : "deploy", auto); }, 700);
+    appendLog(logLine("09:42", "cmd", "$ curl -fsS " + tb.url));
+    appendLog(logLine("09:42", "ok", "✓ 健康检查 200 · 部署完成"));
+    later(function(){ finalizeDeploy(id, auto ? "auto" : "deploy", auto, env); }, 700);
   }, 800);
 }
 
-function finalizeDeploy(buildId, kind, auto){
+function finalizeDeploy(buildId, kind, auto, env){
   var b = buildOf(buildId);
   if(!b) return;
+  env = env || "生产";
   b.deployed = true;
-  state.prodBuildId = buildId;
+  if(env === "生产") state.prodBuildId = buildId;
   var depId = "DEP-0" + (++state.seqDep);
-  var relNo = "REL-0" + (++state.seqRel);
-  var dep = { id: depId, op: "deploy", buildId: buildId, env: "生产", result: "success", by: kind === "auto" ? "自动" : "孔祥金", at: nowText(), sql: 0, auto: kind === "auto", checkpoint: "ci-" + buildId, rel: relNo, related: null, hook: clone(state.hooks) };
+  var relNo = null;
+  if(env === "生产") relNo = "REL-0" + (++state.seqRel);
+  var dep = { id: depId, op: "deploy", buildId: buildId, env: env, result: "success", by: kind === "auto" ? "自动" : "孔祥金", at: nowText(), sql: 0, auto: kind === "auto", checkpoint: "ci-" + buildId, rel: relNo, related: null, hook: clone(state.hooks) };
   state.deployments.unshift(dep);
-  state.releases.unshift({ no: relNo, op: "deploy", result: "success", buildId: buildId, env: "生产", by: "孔祥金", at: nowText(), related: null });
-  appendLog(logLine("09:42", "ok", "✓ 部署完成 · " + depId + " · 发布记录 " + relNo + " 已生成"));
+  if(relNo) state.releases.unshift({ no: relNo, op: "deploy", result: "success", buildId: buildId, env: env, by: "孔祥金", at: nowText(), related: null });
+  appendLog(logLine("09:42", "ok", "✓ 部署完成 · " + depId + (relNo ? " · 发布记录 " + relNo + " 已生成" : " · 测试环境不写发布记录")));
   refreshDrawerAndMain(b);
   if(kind === "auto"){
-    toast("自动升级完成：生产已切到 " + buildId + "（" + relNo + "）");
-  } else {
+    toast("自动部署完成：" + env + "已切到 " + buildId + (relNo ? "（" + relNo + "）" : ""));
+  } else if(relNo){
     toast("已部署并升级，发布记录 " + relNo + " 已生成");
+  } else {
+    toast("已部署到测试环境，验证通过后可再部署生产");
   }
 }
 
 /* ============================================================
    回滚
    ============================================================ */
-function openRollback(depId){
-  if(!canDo("deploy")) return toast("仅空间管理员或项目负责人可回滚", "warn");
-  var dep = depOf(depId);
-  if(!dep) return;
+function prevSuccessOf(dep){
+  var cur = buildOf(dep.buildId);
+  var pipeId = cur ? cur.pipeId : null;
   var idx = state.deployments.indexOf(dep);
-  var target = null;
   for(var i = idx + 1; i < state.deployments.length; i++){
     var d = state.deployments[i];
-    if(d.result === "success" && d.op !== "rollback"){ target = d; break; }
+    if(d.env !== dep.env || d.result !== "success" || d.op === "rollback") continue;
+    var b = buildOf(d.buildId);
+    if(pipeId && (!b || b.pipeId !== pipeId)) continue;
+    return d;
   }
+  return null;
+}
+
+function openRollback(depId){
+  var dep = depOf(depId);
+  if(!dep) return;
+  if(!canDeploy(dep.env)) return toast(dep.env === "测试" ? "仅项目成员及以上可回滚测试" : "仅空间管理员或项目负责人可回滚生产", "warn");
+  var target = prevSuccessOf(dep);
   var targetBuild = target ? buildOf(target.buildId) : null;
   state.rollbackDepId = depId;
   var root = byId("overlayRoot");
   root.insertAdjacentHTML("beforeend",
     '<div class="modal-layer" data-modal="rollback"><div class="modal-scrim" data-close="modal"></div>'
     + '<div class="modal sm" role="dialog" aria-label="回滚">'
-    + '<div class="modal-head"><h2>回滚生产</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
-    + '<div class="modal-sub">回滚不会删除记录；它会用上一份成功产物重新部署并升级，新增一条回滚记录。</div>'
+    + '<div class="modal-head"><h2>回滚' + (dep.env === "测试" ? "测试环境" : "生产环境") + '</h2><button class="icon-btn" data-close="modal" aria-label="关闭">' + ico("x",16) + '</button></div>'
+    + '<div class="modal-sub">回滚不会删除记录；它会用同一环境的上一份成功产物重新部署，新增一条回滚记录。</div>'
     + '<div class="modal-body">'
     + '<div class="summary">'
     + '<div class="kv"><span class="k">当前运行</span><span class="v mono">' + esc(dep.buildId) + ' · ' + esc(dep.id) + '</span></div>'
-    + '<div class="kv"><span class="k">回滚目标</span><span class="v">' + (targetBuild ? esc(target.id + ' · ' + targetBuild.branch + ' @ ' + targetBuild.sha) : "上一运行版本") + '</span></div>'
-    + '<div class="kv"><span class="k">环境</span><span class="v">生产</span></div>'
+    + '<div class="kv"><span class="k">回滚目标</span><span class="v">' + (targetBuild ? esc(target.id + ' · ' + targetBuild.branch + ' @ ' + targetBuild.sha) : "（暂无更早的成功部署）") + '</span></div>'
+    + '<div class="kv"><span class="k">环境</span><span class="v">' + envTag(dep.env) + '</span></div>'
     + '</div>'
     + '<div class="warn-box">' + ico("alert",14) + '<span><b>数据库不会回退。</b>回滚只替换 jar 与前端静态资源；' + (target && target.sql ? '目标部署之后执行过 ' + target.sql + ' 个 SQL 脚本，需人工核对。' : '若目标构建之后执行过 SQL，需人工处理。') + '</span></div>'
     + '<div class="field" style="margin-top:10px"><label>回滚原因（必填）</label><textarea class="textarea" data-rollback-reason placeholder="例如：v1.8 登录页样式错位，先回退到 release/1.7 产物"></textarea>'
-    + '<span class="fh">原因会写入发布记录与审计日志。</span></div>'
+    + '<span class="fh">原因会写入部署记录与审计日志' + (dep.env === "生产" ? "，并关联发布记录" : "") + '。</span></div>'
     + '<label class="check-line"><input type="checkbox" data-rollback-confirm><span><b style="font-size:12px;color:var(--text-2)">我已知悉数据库不会回退</b>；回滚后版本与计划状态可能需要复核。</span></label>'
     + '</div>'
-    + '<div class="modal-foot"><span class="hint">仅空间管理员 / 项目负责人可执行</span>'
+    + '<div class="modal-foot"><span class="hint">' + (dep.env === "测试" ? "项目成员及以上可执行" : "仅空间管理员 / 项目负责人可执行") + '</span>'
     + '<button class="btn sm" data-close="modal">取消</button>'
     + '<button class="btn sm danger" data-act="confirm-rollback" disabled>' + ico("undo",13) + '确认回滚</button></div>'
     + '</div></div>');
@@ -1521,22 +1668,22 @@ function openRollback(depId){
 function confirmRollback(){
   var dep = depOf(state.rollbackDepId);
   if(!dep) return;
-  var idx = state.deployments.indexOf(dep);
-  var target = null;
-  for(var i = idx + 1; i < state.deployments.length; i++){
-    var d = state.deployments[i];
-    if(d.result === "success" && d.op !== "rollback"){ target = d; break; }
-  }
+  if(!canDeploy(dep.env)) return toast("当前角色不能回滚" + dep.env, "warn");
+  var target = prevSuccessOf(dep);
   closeModal();
-  var targetBuildId = target ? target.buildId : state.prodBuildId;
-  state.prodBuildId = targetBuildId;
+  var env = dep.env;
+  var cur = buildOf(dep.buildId);
+  var pipeId = cur ? cur.pipeId : state.pipelineId;
+  var targetBuildId = target ? target.buildId : (currentBuildId(env, pipeId) || dep.buildId);
+  if(env === "生产") state.prodBuildId = targetBuildId;
   var depId = "DEP-0" + (++state.seqDep);
-  var relNo = "REL-0" + (++state.seqRel);
-  var prodRel = state.releases.find(function(r){ return r.op === "deploy" && r.result === "success"; });
-  state.deployments.unshift({ id: depId, op: "rollback", buildId: targetBuildId, env: "生产", result: "success", by: "孔祥金", at: nowText(), sql: 0, auto: false, checkpoint: "ci-" + targetBuildId, rel: relNo, related: dep.id, hook: clone(depHook(dep)) });
-  state.releases.unshift({ no: relNo, op: "rollback", result: "success", buildId: targetBuildId, env: "生产", by: "孔祥金", at: nowText(), related: prodRel ? prodRel.no : null });
+  var relNo = null;
+  if(env === "生产") relNo = "REL-0" + (++state.seqRel);
+  var prodRel = env === "生产" ? state.releases.find(function(r){ return r.op === "deploy" && r.result === "success"; }) : null;
+  state.deployments.unshift({ id: depId, op: "rollback", buildId: targetBuildId, env: env, result: "success", by: "孔祥金", at: nowText(), sql: 0, auto: false, checkpoint: "ci-" + targetBuildId, rel: relNo, related: dep.id, hook: clone(depHook(dep)) });
+  if(relNo) state.releases.unshift({ no: relNo, op: "rollback", result: "success", buildId: targetBuildId, env: env, by: "孔祥金", at: nowText(), related: prodRel ? prodRel.no : null });
   render();
-  toast("已回滚到 " + targetBuildId + "，回滚记录 " + depId + " / " + relNo);
+  toast("已回滚" + env + "到 " + targetBuildId + "，回滚记录 " + depId + (relNo ? " / " + relNo : "（测试不写发布记录）"));
 }
 
 /* ============================================================
@@ -1575,11 +1722,11 @@ function openManifest(id){
     + '<div class="mf-line"><span>工具链</span><span class="mono tiny">' + esc(toolchainLabel(p)) + '</span></div>'
     + '<div class="mf-line"><span>生成时间</span><span class="mono tiny">' + esc(b.at + " · 耗时 " + b.dur) + '</span></div></div>'
     + '</div>'
-    + '<div class="info-box">' + ico("info",14) + '<span>部署与回滚都从该目录取产物，不会重新打包；清理只删未被生产或回滚引用的旧构建。</span></div>'
+    + '<div class="info-box">' + ico("info",14) + '<span>测试与生产部署、回滚都从该目录取产物，不会重新打包；清理只删未在任一环境运行或作为回滚目标的旧构建。</span></div>'
     + '</div>'
     + '<div class="sheet-foot"><span class="hint">' + (keep === "prune" ? "已超出保留份数，下次构建后清理" : "可部署 · 产物不可变") + '</span>'
     + '<button class="btn sm" data-close="sheet">关闭</button>'
-    + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (keep === "prune" || !canDo("deploy") ? ' disabled title="' + (keep === "prune" ? "待清理，不可部署" : "仅空间管理员或项目负责人可部署生产") + '"' : '') + '>' + ico("zap",13) + '用于部署</button></div>'
+    + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (keep === "prune" || !canDeploy("测试") ? ' disabled title="' + (keep === "prune" ? "待清理，不可部署" : "仅项目成员及以上可部署") + '"' : '') + '>' + ico("zap",13) + '用于部署</button></div>'
     + '</section></div>';
   byId("overlayRoot").innerHTML = root2;
   wire();
@@ -1603,6 +1750,7 @@ function openDeployDetail(id){
 
 function deployStepDefs(d, b){
   var p = pipeOf(b.pipeId);
+  var tb = envTarget(p, d.env || "生产");
   var rollback = d.op === "rollback";
   var hk = depHook(d);
   var defs = [
@@ -1610,8 +1758,8 @@ function deployStepDefs(d, b){
     ["备份当前版本", "current → backups/" + d.id],
     ["应用 SQL", d.sql ? d.sql + " 个脚本 · 只前滚" : "无待执行脚本"],
     [rollback ? "切换回旧产物" : "切换产物", "releases/" + d.buildId + " → current"],
-    ["重启服务", "systemctl restart " + p.service],
-    ["健康检查", "GET " + p.health + " → 200"]
+    ["重启服务", "systemctl restart " + tb.service],
+    ["健康检查", "GET " + tb.url + " → 200"]
   ];
   if(hk.post) defs.push(["后置维护命令", HOOK_POST + " · " + hk.timeout + "s"]);
   return defs;
@@ -1631,7 +1779,10 @@ function deployStepHTML(d, b){
 
 function deployLogHTML(d, b){
   var p = pipeOf(b.pipeId);
+  var tb = envTarget(p, d.env || "生产");
   var hk = depHook(d);
+  var relDep = d.related ? depOf(d.related) : null;
+  var relBuildId = relDep ? relDep.buildId : "—";
   var head = '<div class="ln"><span class="t">·</span><span class="cmd">$ verify ' + esc(ARTIFACT_ROOT + "/" + d.buildId) + '/manifest.json</span></div>'
     + '<div class="ln"><span class="t">·</span><span class="ok">✓ 产物校验通过 · sha256 ' + esc(fullSha(b).slice(0, 12)) + '…</span></div>'
     + '<div class="ln"><span class="t">·</span><span class="cmd">$ cp -a current backups/' + esc(d.id) + '</span></div>'
@@ -1643,48 +1794,58 @@ function deployLogHTML(d, b){
   var switchName = d.op === "rollback" ? "切换回旧产物" : "切换产物";
   var core = '<div class="ln"><span class="t">·</span><span class="cmd">$ ln -sfn releases/' + esc(d.buildId) + ' current</span></div>'
     + '<div class="ln"><span class="t">·</span><span class="ok">✓ ' + switchName + ' · ' + esc(d.buildId) + '</span></div>'
-    + '<div class="ln"><span class="t">·</span><span class="cmd">$ systemctl restart ' + esc(p.service) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="cmd">$ systemctl restart ' + esc(tb.service) + '</span></div>'
     + '<div class="ln"><span class="t">·</span><span class="ok">✓ 服务已重启 · PID 28411</span></div>'
-    + '<div class="ln"><span class="t">·</span><span class="cmd">$ curl -fsS ' + esc(p.health) + '</span></div>'
+    + '<div class="ln"><span class="t">·</span><span class="cmd">$ curl -fsS ' + esc(tb.url) + '</span></div>'
     + '<div class="ln"><span class="t">·</span><span class="ok">✓ 健康检查 200 · ' + esc(b.sha) + '</span></div>';
   if(d.result === "failed"){
     return head + sql + core
       + '<div class="ln"><span class="t">·</span><span class="cmd">$ bash ' + HOOK_POST + '</span></div>'
       + '<div class="ln"><span class="t">·</span><span class="cmd">$ ./build-cache.sh</span></div>'
       + '<div class="ln"><span class="t">·</span><span class="err">ERROR 后置维护命令超时（' + hk.timeout + 's），退出码 124</span></div>'
-      + '<div class="ln"><span class="t">·</span><span class="warn">按策略阻断并自动回滚到 B-20261201-02</span></div>'
-      + '<div class="ln"><span class="t">·</span><span class="cmd">$ ln -sfn releases/B-20261201-02 current &amp;&amp; systemctl restart ' + esc(p.service) + '</span></div>'
-      + '<div class="ln"><span class="t">·</span><span class="ok">✓ 自动回滚完成 · 回滚记录 DEP-008</span></div>';
+      + '<div class="ln"><span class="t">·</span><span class="warn">按策略阻断并自动回滚到 ' + esc(relBuildId) + '</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="cmd">$ ln -sfn releases/' + esc(relBuildId) + ' current &amp;&amp; systemctl restart ' + esc(tb.service) + '</span></div>'
+      + '<div class="ln"><span class="t">·</span><span class="ok">✓ 自动回滚完成 · 回滚记录 ' + esc(d.related || "—") + '</span></div>';
   }
   var hook = hk.post
     ? '<div class="ln"><span class="t">·</span><span class="cmd">$ bash ' + HOOK_POST + '</span></div>'
       + '<div class="ln"><span class="t">·</span><span class="ok">✓ 后置维护命令完成（0.8s）</span></div>'
     : '<div class="ln"><span class="t">·</span><span class="mut">未启用后置维护命令</span></div>';
+  var done = d.rel
+    ? '✓ 部署完成 · 发布记录 ' + esc(d.rel) + ' 已生成'
+    : '✓ 部署完成 · 测试环境不写发布记录';
   return head + sql + core + hook
-    + '<div class="ln"><span class="t">·</span><span class="ok">✓ 部署完成 · 发布记录 ' + esc(d.rel || "—") + ' 已生成</span></div>';
+    + '<div class="ln"><span class="t">·</span><span class="ok">' + done + '</span></div>';
 }
 
 function deployDrawerHTML(d){
   var b = buildOf(d.buildId);
   if(!b) return "";
   var p = pipeOf(b.pipeId);
+  var tb = envTarget(p, d.env || "生产");
   var failed = d.result === "failed";
   var rollback = d.op === "rollback";
+  var relDep = d.related ? depOf(d.related) : null;
+  var relBuildId = relDep ? relDep.buildId : "—";
   var footer = '';
   if(failed){
-    footer = '<span class="hint">已自动回滚到 B-20261201-02（DEP-008）</span>'
+    footer = '<span class="hint">已自动回滚到 ' + esc(relBuildId) + '（' + esc(d.related || "—") + '）</span>'
       + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
       + '<button class="btn sm" data-act="open-deploy-detail" data-id="' + (d.related || "") + '">回滚记录</button>'
-      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可部署生产"') + '>' + ico("refresh",13) + '修复后重新部署</button>';
+      + '<button class="btn sm primary" data-act="deploy-build" data-id="' + b.id + '" data-env="' + esc(d.env) + '"' + (canDeploy(d.env) ? '' : ' disabled title="当前角色不能部署' + esc(d.env) + '"') + '>' + ico("refresh",13) + '修复后重新部署</button>';
   } else if(rollback){
-    footer = '<span class="hint">回滚记录 · 原部署 ' + esc(d.related || "—") + '</span>'
+    footer = '<span class="hint">' + esc(d.env) + '回滚记录 · 原部署 ' + esc(d.related || "—") + '</span>'
       + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
       + '<button class="btn sm" data-act="open-deploy-detail" data-id="' + (d.related || "") + '">原部署</button>';
+  } else if(d.env === "测试"){
+    footer = '<span class="hint">已部署到测试 · 不写发布记录</span>'
+      + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
+      + '<button class="btn sm danger" data-act="open-rollback" data-id="' + d.id + '"' + (canDeploy(d.env) ? '' : ' disabled title="仅项目成员及以上可回滚测试"') + '>' + ico("undo",13) + '回滚此部署</button>';
   } else {
     footer = '<span class="hint">已部署到生产 · 发布记录 ' + esc(d.rel || "—") + '</span>'
       + '<button class="btn sm" data-act="open-build" data-id="' + b.id + '">构建详情</button>'
       + '<button class="btn sm" data-act="open-release">发布记录</button>'
-      + '<button class="btn sm danger" data-act="open-rollback" data-id="' + d.id + '"' + (canDo("deploy") ? '' : ' disabled title="仅空间管理员或项目负责人可回滚"') + '>' + ico("undo",13) + '回滚此部署</button>';
+      + '<button class="btn sm danger" data-act="open-rollback" data-id="' + d.id + '"' + (canDeploy(d.env) ? '' : ' disabled title="仅空间管理员或项目负责人可回滚生产"') + '>' + ico("undo",13) + '回滚此部署</button>';
   }
   var hk = depHook(d);
   var hookState = !hk.post
@@ -1695,7 +1856,7 @@ function deployDrawerHTML(d){
   return '<div class="drawer-layer"><div class="drawer-scrim" data-close="drawer"></div>'
     + '<section class="drawer" role="dialog" aria-label="部署详情">'
     + '<div class="dr-head"><span class="head-ico">' + ico("server",16) + '</span>'
-    + '<div class="dr-title"><div class="dr-title-line"><h2 class="mono">' + esc(d.id) + '</h2>' + statusPill(d.result) + (rollback ? '<span class="tag tag-warning">回滚</span>' : '') + '</div>'
+    + '<div class="dr-title"><div class="dr-title-line"><h2 class="mono">' + esc(d.id) + '</h2>' + statusPill(d.result) + envTag(d.env) + (rollback ? '<span class="tag tag-warning">回滚</span>' : '') + '</div>'
     + '<div class="dr-sub">' + esc(p.name) + ' · ' + esc(b.id) + ' @ ' + esc(b.sha) + ' · ' + esc(d.at) + '</div></div>'
     + '<button class="icon-btn" data-close="drawer" aria-label="关闭">' + ico("x",16) + '</button></div>'
     + '<div class="dr-body"><div class="dr-grid"><div class="dr-left">'
@@ -1703,8 +1864,8 @@ function deployDrawerHTML(d){
     + '<div class="dr-card"><h3>部署日志 <span class="hint">含维护命令输出</span></h3><div class="log" id="deployLog" style="height:' + (failed ? 330 : 252) + 'px">' + deployLogHTML(d, b) + '</div></div>'
     + '</div><div class="dr-side">'
     + '<div class="dr-card"><h3>部署信息</h3>'
-    + kv("项目", esc(p.name)) + kv("构建", '<span class="mono">' + esc(b.id) + '</span>') + kv("操作", rollback ? "回滚" : "部署并升级")
-    + kv("环境", "生产 · 单机 · systemd") + kv("执行人", esc(d.by)) + kv("时间", esc(d.at))
+    + kv("项目", esc(p.name)) + kv("构建", '<span class="mono">' + esc(b.id) + '</span>') + kv("操作", rollback ? "回滚" : d.env === "测试" ? "部署" : "部署并升级")
+    + kv("环境", esc(d.env) + ' · ' + esc(tb.host) + ' · ' + esc(tb.service)) + kv("执行人", esc(d.by)) + kv("时间", esc(d.at))
     + kv("触发", d.auto ? "自动" : "手动") + kv("SQL", d.sql ? d.sql + " 个脚本 · 只前滚" : "无")
     + '</div>'
     + '<div class="dr-card"><h3>产物</h3>'
@@ -1719,7 +1880,7 @@ function deployDrawerHTML(d){
     + '<div class="kv"><span class="k">失败策略</span><span class="v">' + (hk.policy === "block" ? "阻断并自动回滚" : "仅告警") + '</span></div>'
     + '</div>'
     + '<div class="dr-card"><h3>关联</h3>'
-    + '<div class="kv"><span class="k">发布记录</span><span class="v mono">' + esc(d.rel || "—") + '</span></div>'
+    + '<div class="kv"><span class="k">发布记录</span><span class="v mono">' + (d.rel ? esc(d.rel) : '<span class="hint">测试部署不写发布记录</span>') + '</span></div>'
     + (d.related ? '<div class="kv"><span class="k">' + (rollback ? "原部署" : "回滚记录") + '</span><span class="v mono">' + esc(d.related) + '</span></div>' : '')
     + '</div>'
     + '</div></div></div>'
@@ -1819,13 +1980,23 @@ function wire(){
     else if(act === "open-release"){ closeOverlays(); setView("release"); }
     else if(act === "retry-build"){ retryBuild(id); }
     else if(act === "cancel-build"){ cancelBuild(id); }
-    else if(act === "deploy-build"){ openDeploy(id); }
+    else if(act === "deploy-build"){
+      var wantEnv = actEl.getAttribute("data-env");
+      if(wantEnv) state.deployEnv = wantEnv;
+      openDeploy(id, !!wantEnv);
+    }
+    else if(act === "deploy-env"){
+      var modal = document.querySelector('[data-modal]');
+      if(modal) modal.remove();
+      state.deployEnv = actEl.getAttribute("data-env") || "测试";
+      openDeploy(id, true);
+    }
     else if(act === "confirm-deploy"){ confirmDeploy(); }
     else if(act === "open-rollback"){ openRollback(id); }
     else if(act === "confirm-rollback"){ confirmRollback(); }
     else if(act === "open-rollback-by-release"){
       var rel = state.releases.find(function(r){ return r.no === id; });
-      var dep = rel ? state.deployments.find(function(d){ return d.buildId === rel.buildId && d.op !== "rollback"; }) : null;
+      var dep = rel ? state.deployments.find(function(d){ return d.buildId === rel.buildId && d.env === "生产" && d.op !== "rollback"; }) : null;
       if(dep) openRollback(dep.id); else toast("该记录没有可回滚的部署", "warn");
     }
     else if(act === "open-spec"){ openSpec(); }
@@ -1863,6 +2034,11 @@ function wire(){
     }
     if(t.matches("[data-dep-op]")){
       state.depOp = t.value;
+      render();
+      return;
+    }
+    if(t.matches("[data-dep-env]")){
+      state.depEnv = t.value;
       render();
       return;
     }
@@ -1916,14 +2092,13 @@ function wire(){
     }
     if(t.matches("[data-toggle]")){
       var name = t.getAttribute("data-toggle");
-      if(name === "autoDeploy" || name === "autoRollback"){
-        /* 开启自动部署即进入「自动升级」场景；自动回滚只影响演示文案 */
-        if(name === "autoDeploy" && t.checked){
-          state.scenario = "auto";
-          toast("已开启自动升级：构建成功后将自动部署并升级");
-        } else if(name === "autoDeploy") {
-          state.scenario = "normal";
-        }
+      if(name === "envAuto" || name === "envRb"){
+        var ek = envKey(t.getAttribute("data-env"));
+        state.envCfg[ek][name === "envAuto" ? "auto" : "rb"] = t.checked;
+        var en = envName(ek);
+        toast(name === "envAuto"
+          ? (t.checked ? "已开启" + en + "自动部署" + (ek === "prod" ? "：生产构建成功后仍会要求确认" : "：构建成功后自动进测试") : "已关闭" + en + "自动部署")
+          : (t.checked ? "已开启" + en + "失败自动回滚" : "已关闭" + en + "失败自动回滚"));
         state.ciTab = "pipeline";
         render();
       } else if(name === "hookPre" || name === "hookPost"){
@@ -1964,10 +2139,11 @@ function applyScenario(name){
     if(failed) openBuild(failed.id);
     toast("已切到失败场景：查看失败步骤与日志");
   } else if(name === "auto"){
+    state.envCfg.test.auto = true;
     later(function(){
       state.newBuild = { pipeId: "pl-hourglass", branch: "main", commit: "a3f9c21", mode: "all" };
       startBuild(false, true);
-      toast("自动升级演示：构建成功后自动部署并升级");
+      toast("自动部署演示：构建成功后自动进入测试环境");
     }, 300);
   } else if(name === "empty"){
     state.builds = [];
@@ -1990,13 +2166,19 @@ function openSpec(){
     + '<div class="spec-body">'
     + '<h3>入口</h3>'
     + '<p>只新增一个菜单「<b>构建部署</b>」，页头切换流水线；下方四个页签：构建记录、部署记录、制品、设置。版本页的「发布工作台 → 实际发布」保留一条产物条带，发布时直接取用，不复制第二套流程。</p>'
+    + '<h3>测试 / 生产双环境</h3>'
+    + '<p>构建一次产物，同一构建号可分别部署到测试与生产；两套环境各有自己的当前版本、部署历史、回滚与健康检查。</p>'
+    + '<ul><li><b>测试</b>：默认入口，<code>test-01</code> 上独立目录与服务（<code>*-test</code>）；构建成功后可按开关自动部署；测试部署<b>不关联发布计划、不写正式发布记录</b>。</li>'
+    + '<li><b>生产</b>：<code>prod-01</code>；默认手动，部署前勾选确认；成功后写入正式发布记录，沿用现有收口逻辑。</li>'
+    + '<li>当前环境从部署记录派生（每个项目 + 环境最新一条成功部署），不单独维护字段；回滚只在同一环境、同一项目内找上一份成功产物。</li>'
+    + '<li>维护命令两环境共用一套脚本，脚本内用 <code>APP_ENV</code> 区分；部署接口带 <code>--env</code>。</li></ul>'
     + '<h3>主流程</h3>'
     + '<div class="spec-flow">'
     + '<div class="spec-step"><span class="n">1</span><div class="t"><b>运行一次</b>选流水线、分支、commit，固定 SHA；合并 main 也会自动触发。</div></div>'
     + '<div class="spec-step"><span class="n">2</span><div class="t"><b>构建落制品目录</b>拉代码 → 后端 Maven → 前端构建（Vue 走 npm，静态项目走打包）→ 校验 sha256，写入 <code>/opt/hourglass/artifacts/&lt;构建号&gt;/</code>。</div></div>'
-    + '<div class="spec-step"><span class="n">3</span><div class="t"><b>部署</b>选发布计划，确认后校验产物 → 备份 → SQL → 切换 → 重启 → 健康检查 → 后置命令。</div></div>'
-    + '<div class="spec-step"><span class="n">4</span><div class="t"><b>写发布记录</b>关联版本与计划，沿用现有完成逻辑。</div></div>'
-    + '<div class="spec-step"><span class="n">5</span><div class="t"><b>回滚</b>从部署行发起，重放制品目录里上一份成功产物并新增回滚记录。</div></div>'
+    + '<div class="spec-step"><span class="n">3</span><div class="t"><b>部署到测试</b>校验产物 → 备份 → SQL → 切换 → 重启测试服务 → 健康检查 → 后置命令；不写发布记录。</div></div>'
+    + '<div class="spec-step"><span class="n">4</span><div class="t"><b>部署到生产</b>同一份产物；选发布计划、勾选确认后重复切换与检查，成功后写正式发布记录并关联版本与计划。</div></div>'
+    + '<div class="spec-step"><span class="n">5</span><div class="t"><b>回滚</b>从某环境的部署行发起，重放该环境上一份成功产物并新增回滚记录；生产回滚同时写发布记录。</div></div>'
     + '</div>'
     + '<h3>多项目与构建方式</h3>'
     + '<ul><li>一个项目仓库一条流水线，页头切换，互不影响。</li>'
@@ -2006,29 +2188,32 @@ function openSpec(){
     + '<p>构建成功即落入不可变的制品目录，部署和回滚都从这里取，不重新打包；项目不接制品库，按构建号目录存放即可。</p>'
     + '<ul><li>目录：<code>/opt/hourglass/artifacts/&lt;构建号&gt;/</code>，含 jar、前端包、<code>manifest.json</code>（文件 + sha256 + 工具链）。</li>'
     + '<li>「制品」页签只看成功产物，可按项目、保留状态筛选；行内可看清单、部署、跳构建详情。</li>'
-    + '<li>每个项目保留最近 5 份；<b>生产运行</b>与<b>最近回滚目标</b>不清理，超出的最旧一份标「待清理」，下次构建后删除。</li></ul>'
+    + '<li>每个项目保留最近 5 份；<b>生产运行</b>、<b>测试运行</b>与<b>最近回滚目标</b>不清理，超出的最旧一份标「待清理」，下次构建后删除。</li></ul>'
     + '<h3>维护命令</h3>'
     + '<p>不开放任意 shell 编辑器；只执行仓库里固定路径的两个脚本，避免生产上出现无法审计的命令。</p>'
     + '<ul><li>前置 <code>deploy/hooks/pre-deploy.sh</code>：切换产物前执行，失败即中止。</li>'
     + '<li>后置 <code>deploy/hooks/post-deploy.sh</code>：重启并健康检查后执行，可做缓存刷新等收尾。</li>'
     + '<li>超时 60 秒（可调 120/300）；失败策略二选一：<b>阻断并自动回滚</b>或仅告警继续。输出写进部署日志。</li>'
-    + '<li>维护命令仅空间管理员可改；部署历史里的 DEP-009 即后置命令超时、自动回滚到 DEP-008 的例子。</li></ul>'
+    + '<li>测试与生产<b>共用一套脚本</b>，脚本内读 <code>APP_ENV</code>（test/prod）区分目录与端口；部署任务创建时冻结当时的脚本配置。</li>'
+    + '<li>维护命令仅空间管理员可改；部署历史里的 DEP-009 即生产后置命令超时、自动回滚到 DEP-008 的例子。</li></ul>'
     + '<h3>自动化的三条开关</h3>'
     + '<ul><li><b>自动构建</b>：合并 main / MR 合并触发；release/* 只手动。</li>'
-    + '<li><b>自动部署</b>：构建成功后进入部署队列。</li>'
-    + '<li><b>自动升级</b>：部署后重启并健康检查；失败自动回滚上一版本。</li></ul>'
+    + '<li><b>自动部署到测试</b>：默认开启；构建成功后自动进入测试环境队列。</li>'
+    + '<li><b>自动部署到生产</b>：默认关闭；开启后仍需人工确认，不会静默上生产。</li>'
+    + '<li><b>失败自动回滚</b>：按环境各自开关；健康检查或维护命令失败时切回该环境上一份成功产物。</li></ul>'
     + '<h3>简洁原则</h3>'
     + '<p>主页面只做「看状态、跑一次、看记录、取产物」；列不超过 6 个，日志、sha256、SQL、维护命令输出等细节进详情抽屉或清单；配置仍只有三块（项目与仓库、构建方式、部署与升级），维护命令收在部署卡内，默认关闭或按需开启。</p>'
     + '<h3>状态与权限</h3>'
     + '<ul><li>构建：排队中 / 运行中 / 成功 / 失败 / 已取消。</li>'
-    + '<li>部署：部署中 / 成功 / 失败 / 已回滚；失败记录标明是否自动回滚。</li>'
-    + '<li>发起构建：项目成员及以上；部署、回滚与维护命令：空间管理员（项目负责人可部署，但不能改维护命令）。</li></ul>'
+    + '<li>部署：部署中 / 成功 / 失败 / 已回滚；记录带环境标签（测试 / 生产），失败记录标明是否自动回滚。</li>'
+    + '<li>发起构建、部署到测试、回滚测试：项目成员及以上。</li>'
+    + '<li>生产部署与生产回滚：空间管理员或项目负责人；维护命令仅空间管理员可改。</li></ul>'
     + '<h3>回滚语义</h3>'
-    + '<p class="spec-note">只回滚代码产物（jar + 前端），不回退数据库。目标构建之后执行过 SQL 时强提示；回滚新增记录，不删除历史。</p>'
+    + '<p class="spec-note">只回滚代码产物（jar + 前端），不回退数据库。回滚限定同一环境：测试回滚不触碰生产，反之亦然；生产回滚写发布记录，测试回滚只写部署记录。目标构建之后执行过 SQL 时强提示；回滚新增记录，不删除历史。</p>'
     + '<h3>与现有模型的关系</h3>'
-    + '<p>部署 = 现有发布记录的 <code>operation=deploy</code>；升级成功才写入正式记录；回滚 = <code>operation=rollback</code> 并关联原发布。产物引用与摘要自动取自构建，不再手填。</p>'
+    + '<p>生产部署 = 现有发布记录的 <code>operation=deploy</code>，成功才写入；生产回滚 = <code>operation=rollback</code> 并关联原发布；测试部署与回滚只进部署记录，不写 <code>VersionRelease</code>。产物引用与摘要自动取自构建，不再手填。</p>'
     + '<h3>刻意不做</h3>'
-    + '<p>不做多环境编排、灰度/蓝绿、审批流、制品库、任意脚本或命令编辑器；维护动作固定为备份、SQL、切换、重启、健康检查与两个仓库钩子，首期只覆盖单机生产环境。</p>'
+    + '<p>只做测试与生产两套固定环境，不做任意环境编排、灰度/蓝绿、审批流、制品库、任意脚本或命令编辑器；维护动作固定为备份、SQL、切换、重启、健康检查与两个仓库钩子，首期只覆盖单机测试机与单机生产机。</p>'
     + '</div></section></div>');
   wire();
 }
@@ -2065,7 +2250,7 @@ function ico(name, size){
 resetData();
 render();
 
-/* 截图直达态：?shot=build|fail|deploy|rollback|release|settings|artifacts|manifest|deploydetail|deployfail */
+/* 截图直达态：?shot=build|fail|deploy|deployprod|rollback|rollbacktest|depenv|release|settings|artifacts|manifest|deploydetail|deployfail|testdetail */
 (function bootShot(){
   var q = "";
   try{ q = new URLSearchParams(location.search).get("shot") || ""; }catch(ex){}
@@ -2075,13 +2260,17 @@ render();
   else if(q === "settings"){ state.ciTab = "pipeline"; render(); }
   else if(q === "build"){ openBuild("B-20261203-02"); }
   else if(q === "fail"){ openBuild("B-20261203-01"); }
-  else if(q === "deploy"){ openBuild("B-20261203-02"); openDeploy("B-20261203-02"); }
+  else if(q === "deploy"){ state.deployEnv = "测试"; openBuild("B-20261203-02"); openDeploy("B-20261203-02", true); }
+  else if(q === "deployprod"){ state.deployEnv = "生产"; openBuild("B-20261203-02"); openDeploy("B-20261203-02", true); }
   else if(q === "rollback"){ openRollback("DEP-012"); }
+  else if(q === "rollbacktest"){ openRollback("DEP-014"); }
   else if(q === "vue"){ state.pipelineId = "pl-erp"; state.pipeFilter = "pl-erp"; render(); openBuild("B-20261202-11"); }
   else if(q === "newbuild"){ openNewBuild(); }
   else if(q === "artifacts"){ state.ciTab = "artifacts"; render(); }
   else if(q === "manifest"){ openManifest("B-20261203-02"); }
-  else if(q === "deploydetail"){ openDeployDetail("DEP-012"); }
+  else if(q === "deploydetail"){ openDeployDetail("DEP-015"); }
+  else if(q === "testdetail"){ openDeployDetail("DEP-014"); }
+  else if(q === "depenv"){ state.ciTab = "deploys"; state.depEnv = "测试"; render(); }
   else if(q === "deployfail"){ state.ciTab = "deploys"; render(); openDeployDetail("DEP-009"); }
 })();
 </script>

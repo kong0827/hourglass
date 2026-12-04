@@ -8,6 +8,7 @@ import com.hourglass.dto.AiInvestmentSummaryResponse;
 import com.hourglass.dto.AiUsage;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -41,6 +42,13 @@ public class AiInvestmentService {
                                                  AiInvestmentSummaryRequest request) {
         AiConfig cfg = configService.resolve(userId, workspaceId);
         AiInvestmentSummaryRequest req = request == null ? new AiInvestmentSummaryRequest() : request;
+        /* 能力声明里 from/to 是可选：缺省按最近 30 天（含今天）统计，避免模型调用时因缺参数直接 400 */
+        if (blank(req.getTo())) {
+            req.setTo(LocalDate.now().toString());
+        }
+        if (blank(req.getFrom())) {
+            req.setFrom(LocalDate.parse(req.getTo()).minusDays(29).toString());
+        }
         Map<String, Object> data = managerService.investmentMemberBreakdown(workspaceId, userId,
                 req.getFrom(), req.getTo(), req.getReqId(), req.getRoleTitle(), req.getCompanyName(),
                 req.getMemberUserIds(), MAX_ITEMS_PER_MEMBER);
@@ -222,6 +230,10 @@ public class AiInvestmentService {
 
     private static String str(Object value) {
         return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     private static int num(Object value) {

@@ -15,6 +15,7 @@ import com.hourglass.dto.DeliveryNoteResponse;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.ReleaseCheckResponse;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.VersionOverviewResponse;
@@ -94,6 +95,7 @@ public class AiAssistantInsightService {
     private final ManagerService managerService;
     private final VersionPhaseService versionPhaseService;
     private final DeliveryNoteService deliveryNoteService;
+    private final VersionReleaseService versionReleaseService;
     private final DemandService demandService;
     private final ActivityService activityService;
     private final WorkspaceMetaCache metaCache;
@@ -102,6 +104,7 @@ public class AiAssistantInsightService {
     public AiAssistantInsightService(RequirementService requirementService, ProjectAccessService projectAccess,
                                      TaskQueryService taskQuery, ManagerService managerService,
                                      VersionPhaseService versionPhaseService, DeliveryNoteService deliveryNoteService,
+                                     VersionReleaseService versionReleaseService,
                                      DemandService demandService, ActivityService activityService,
                                      WorkspaceMetaCache metaCache, UserMapper userMapper) {
         this.requirementService = requirementService;
@@ -110,6 +113,7 @@ public class AiAssistantInsightService {
         this.managerService = managerService;
         this.versionPhaseService = versionPhaseService;
         this.deliveryNoteService = deliveryNoteService;
+        this.versionReleaseService = versionReleaseService;
         this.demandService = demandService;
         this.activityService = activityService;
         this.metaCache = metaCache;
@@ -135,10 +139,18 @@ public class AiAssistantInsightService {
         if (s.isEmpty() || s.length() > 60) {
             return null;
         }
-        if (s.matches(".*(怎么|如何|怎样|在哪|为什么|设置|配置|入口|手册|教程).*")) {
+        /* 「进度怎么样」「情况如何」是在问数据，不能因为带「怎么」就当成操作咨询；
+           只有「怎么创建 / 怎么设置」这类才是 how-to */
+        if (s.matches(".*(如何|怎样|在哪|为什么|设置|配置|入口|手册|教程).*")
+                || s.matches(".*怎么(?!样).*")) {
             return null;
         }
         if (s.matches(".*(帮我|给我|替我|把|将).{0,8}(创建|新建|建|加|提|移|挪|改|排期|通过|拒绝|驳回|取消|恢复|拆).*")) {
+            return null;
+        }
+        /* 一句话里带写动作的（「再建一个」「然后移到进行中」）是多步计划或写操作，
+           不能被前半句的只读问法抢走；只有纯数据问题才走确定性查询 */
+        if (s.matches(".*(创建|新建|建一个|加一个|登记|上报|提交|改成|改为|修改|更新|移到|挪到|移动到|删除|删掉|指派|分配|补记|评论|拆成|拆解|生成).*")) {
             return null;
         }
         if (s.matches(".*(能发|可以发|发布就绪|还缺什么|缺什么证据|证据缺口|发布体检).*")) {
@@ -170,7 +182,9 @@ public class AiAssistantInsightService {
                 || s.matches(".*(哪个项目|哪些项目).{0,8}(风险|健康|问题|延期).*")) {
             return "project_health";
         }
-        if (s.matches(".*(我的工作|我手头|我手上|我负责|我这周|我本周|我的任务概况).*")) {
+        /* 明确带逾期 / 到期 / 阻塞筛选的，交给旧模板精确筛选，my_work 只兜底总体概况 */
+        if (s.matches(".*(我的工作|我手头|我手上|我负责|我这周|我本周|我的任务概况).*")
+                && !s.matches(".*(逾期|超期|过期|拖期|延误|今天|今日|到期|截止|阻塞|被卡|卡住|卡点).*")) {
             return "my_work";
         }
         return null;
@@ -811,6 +825,36 @@ public class AiAssistantInsightService {
         res.getFacts().add(fact("发布证据", evidence + " 条", evidence > 0 ? "good" : "warn", null));
         res.getFacts().add(fact("缺口", missing + " 项", missing > 0 ? "warn" : "good", null));
 
+        /* 停在发布工作台时带上计划级检查：同一版本的不同计划范围不同，不能用版本级数字代替 */
+        ReleaseCheckResponse check = null;
+        String planId = ctx == null ? null : Texts.trimToNull(ctx.getReleasePlanId());
+        if (planId != null) {
+            try {
+                check = versionReleaseService.releaseCheck(userId, workspaceId, version.getId(), planId);
+            } catch (RuntimeException ignored) {
+                /* 计划被删除或已不在当前版本：退回版本级体检，不因旧页面上下文报错 */
+            }
+        }
+        if (check != null) {
+            String verdict = "pass".equals(check.getVerdict()) ? "通过"
+                    : "block".equals(check.getVerdict()) ? "有阻断" : "有提醒";
+            res.getFacts().add(fact("计划检查", verdict,
+                    "pass".equals(check.getVerdict()) ? "good" : "block".equals(check.getVerdict()) ? "danger" : "warn", null));
+            int blockers = check.getBlockers() == null ? 0 : check.getBlockers().size();
+            int reminders = check.getReminders() == null ? 0 : check.getReminders().size();
+            res.getFacts().add(fact("阻断项", blockers + " 项", blockers > 0 ? "danger" : "good", null));
+            res.getFacts().add(fact("提醒项", reminders + " 项", reminders > 0 ? "warn" : "good", null));
+            if (check.getRequiredTotal() != null && check.getRequiredTotal() > 0) {
+                res.getFacts().add(fact("必测用例", nz(check.getRequiredPassed()) + "/" + check.getRequiredTotal() + " 通过",
+                        nz(check.getRequiredFailed()) > 0 ? "danger"
+                                : nz(check.getRequiredUntested()) > 0 ? "warn" : "good", null));
+            }
+            if (check.getDemandsTotal() != null && check.getDemandsTotal() > 0) {
+                res.getFacts().add(fact("需求覆盖", nz(check.getDemandsCovered()) + "/" + check.getDemandsTotal(),
+                        nz(check.getDemandsCovered()) >= check.getDemandsTotal() ? "good" : "warn", null));
+            }
+        }
+
         StringBuilder answer = new StringBuilder();
         answer.append("版本「").append(note.getVersionName()).append("」发布就绪检查：");
         if (missing == 0) {
@@ -828,6 +872,19 @@ public class AiAssistantInsightService {
         }
         if (note.getRisks() != null && !note.getRisks().isEmpty()) {
             answer.append("另列出 ").append(Math.min(3, note.getRisks().size())).append(" 条风险。");
+        }
+        if (check != null) {
+            answer.append("按当前发布计划的检查：");
+            if ("pass".equals(check.getVerdict())) {
+                answer.append("没有阻断项。");
+            } else {
+                int blockers = check.getBlockers() == null ? 0 : check.getBlockers().size();
+                answer.append("有 ").append(blockers).append(" 项阻断");
+                if (check.getBlockers() != null && !check.getBlockers().isEmpty()) {
+                    answer.append("，例如「").append(cut(check.getBlockers().get(0), 40)).append("」");
+                }
+                answer.append("。");
+            }
         }
         res.setAnswer(answer.toString());
         for (int i = 0; i < Math.min(3, note.getRisks() == null ? 0 : note.getRisks().size()); i++) {
