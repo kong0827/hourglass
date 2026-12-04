@@ -230,6 +230,8 @@ public class AiAssistantDraft {
     private Long releasePlanRevision;
     private List<String> releasePlanTaskIds = new ArrayList<String>();
     private List<String> releasePlanTaskTitles = new ArrayList<String>();
+    /** 计划链里版本尚未创建时先存原始关键词，确认时按真实版本范围解析 */
+    private List<String> releasePlanTaskQueries = new ArrayList<String>();
     /** 没有唯一匹配到工作项的关键词：卡片提示用户换词或从候选选 */
     private List<String> releasePlanUnmatchedQueries = new ArrayList<String>();
     private List<AiAssistantOption> releasePlanCandidates = new ArrayList<AiAssistantOption>();
@@ -303,6 +305,8 @@ public class AiAssistantDraft {
     private Integer dependsOnTaskIdFromStep;
     /** create_task / create_demand 所属项目：前序步骤新建需求所在项目的序号 */
     private Integer reqIdFromStep;
+    /** save_release_plan 目标版本：前序步骤新建版本的序号 */
+    private Integer versionIdFromStep;
 
     /* ---- 展示：服务端解析回填，确认时不回传 ---- */
     private String projectName;

@@ -1,6 +1,7 @@
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 import { API, csrfCookie } from "../core/api.js";
+import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
 import { previewable } from "../core/att-preview.js";
@@ -5977,6 +5978,13 @@ function openEditDialog(id){
     renderCaseDetail();
   }
   startCaseDetailEdit();
+}
+
+/* 助手页能力桥：打开用例并进入编辑态，再交给抽屉里的步骤草稿（生成与采纳仍由用户确认） */
+function aiStartCaseSteps(id){
+  if(!id) return;
+  openEditDialog(id);
+  setTimeout(function(){ runPageCapability("case.steps"); }, 220);
 }
 function caseDefectsOf(runs){
   var seen = {}, out = [];
@@ -14576,4 +14584,4 @@ function aiContext(){
   return out;
 }
 
-export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject };
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps };

@@ -195,11 +195,21 @@ try{
 
   /* ---------------- 阅读侧栏评论 ---------------- */
   await call("Page.navigate", { url: BASE + "/#/requirements?doc=" + docId + "&view=read" });
-  await sleep(300);
+  /* 只改 hash 时导航不重建文档：等 hash 真正落到 view=read 再 reload，避免 reload 抢在 URL 提交前 */
+  for(let i = 0; i < 40; i++){
+    if(await evaluate(`location.hash.indexOf("view=read") !== -1`)) break;
+    await sleep(100);
+  }
   await call("Page.reload", { ignoreCache: false });
+  for(let i = 0; i < 100; i++){
+    if(await evaluate(`document.readyState === "complete"`).catch(() => false)) break;
+    await sleep(150);
+  }
   await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs)`, "应用初始化", 30000);
   await waitFor("!!document.getElementById('rrdCommentsBtn')", "阅读模式", 30000);
-  await evaluate(`(() => { document.getElementById('rrdCommentsBtn').click(); return true; })()`);
+  /* 侧栏在宽屏默认展开：已展开时不要再点，否则会把侧栏收起 */
+  await evaluate(`(() => { const p = document.getElementById('rrdComments');
+    if(p && p.hidden) document.getElementById('rrdCommentsBtn').click(); return true; })()`);
   await waitFor("!document.getElementById('rrdComments').hidden && !!document.getElementById('rrdCommentAttach')", "评论侧栏");
 
   await waitFor(`!!document.querySelector('#rrdCommentList [data-rrd-comment-id="${editorComment.id}"]')`, "阅读侧栏评论列表", 30000);

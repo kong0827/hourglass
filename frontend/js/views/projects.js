@@ -102,6 +102,8 @@ function groupCountOf(list){
   return n + (loose ? 1 : 0);
 }
 function syncProjectsPageHead(list){
+  /* 列表异步加载可能晚于切走；不要把项目页标题写回别的视图 */
+  if(document.body.dataset.view !== "projects") return;
   var t = $("pageTitleText");
   if(t) t.textContent = "项目";
   var pill = $("pagePill");
@@ -625,6 +627,8 @@ function projectSetHeadHTML(group){
       + (agg.mvp + agg.post ? ' · 首版 ' + fmtMinutesShort(agg.mvp) + ' · 迭代 ' + fmtMinutesShort(agg.post) : '')
       + '</span>' +
     setCommonBtnHTML(group) +
+    (set ? '<button class="req-set-common" type="button" data-set-versions="' + esc(set.id) + '"' +
+      ' title="按项目集查看版本与发布：一条版本覆盖多个项目">' + icon("tag", 13) + '<span>版本</span></button>' : '') +
     riskStripHTML(agg.risk) +
     '<span class="progress mini req-set-progress" title="集内项目按工作项数加权的完成度"><span class="bar"><i style="width:' + agg.pct + '%"></i></span><span class="pv">' + agg.pct + '%</span></span>' +
     (manage ? '<span class="req-set-acts">' +
@@ -1846,6 +1850,15 @@ reqListEl.addEventListener("click", function(e){
   if(setRisk){ showView("risks"); return; }
   var setCommon = e.target.closest("[data-set-common]");
   if(setCommon){ setReqDocProjectFilter(setCommon.dataset.setCommon); showView("requirements"); return; }
+  var setVersions = e.target.closest("[data-set-versions]");
+  if(setVersions){
+    var svSetId = setVersions.dataset.setVersions;
+    var svHash = "#/set-versions?set=" + encodeURIComponent(svSetId);
+    try{ history.pushState(null, "", svHash); }
+    catch(err){ window.location.hash = svHash; }
+    showView("set-versions");
+    return;
+  }
   var setToggle = e.target.closest("[data-set-toggle]");
   if(setToggle){
     var tk = setToggle.dataset.setToggle;

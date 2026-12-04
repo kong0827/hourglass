@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /** 跨项目版本清单：可见项目下的版本、工作项数、需求覆盖、下一计划与管理权限。 */
 @Data
@@ -39,4 +40,6 @@ public class CrossProjectVersionRow {
     private Boolean canManage;
     /** 系统自动汇总的待办条数：前端只展示数量，明细仍进版本详情。 */
     private Integer todoCount;
+    /** 覆盖项目与逐项目就绪事实；存量单项目版本回落到自身 reqId。 */
+    private List<VersionCoverageView> coverageProjects;
 }

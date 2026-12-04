@@ -100,6 +100,23 @@ public class AiAssistantPlanStepEdit {
     @Size(max = 16, message = "目标列不合法")
     private String targetColumn;
 
+    /* ---- save_release_plan（计划名称复用 title，变更原因复用 note） ---- */
+    @Size(max = 32, message = "发布计划ID不合法")
+    private String releasePlanId;
+    @Size(max = 16, message = "发布计划状态不合法")
+    private String releasePlanStatus;
+    @Size(max = 16, message = "发布环境不合法")
+    private String releasePlanEnvironment;
+    @Size(max = 16, message = "覆盖范围不合法")
+    private String releasePlanCoverage;
+    private java.time.LocalDateTime releasePlanPlannedAt;
+    private List<String> releasePlanTargets;
+    private List<String> releasePlanTaskIds;
+    @Size(max = 2000, message = "发布说明过长")
+    private String releasePlanNotes;
+    @Size(max = 1000, message = "风险说明过长")
+    private String releasePlanRisks;
+
     /** 更新步骤上明确留空的字段；这些字段不参与本次更新 */
     @Size(max = 16, message = "清空字段列表不合法")
     private List<String> clearFields;

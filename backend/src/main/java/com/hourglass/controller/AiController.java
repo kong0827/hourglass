@@ -6,6 +6,7 @@ import com.hourglass.dto.AiApplyRequest;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiCaseApplyRequest;
+import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiDocAskRequest;
@@ -27,6 +28,7 @@ import com.hourglass.dto.AiUsage;
 import com.hourglass.entity.Workspace;
 import com.hourglass.service.AiCapabilityGuard;
 import com.hourglass.service.AiCapabilityRegistry;
+import com.hourglass.service.AiCommentInsightService;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
 import com.hourglass.service.AiDocInsightService;
@@ -72,6 +74,7 @@ public class AiController {
     private final AiPortfolioService portfolioService;
     private final AiSelectionService selectionService;
     private final AiDocInsightService insightService;
+    private final AiCommentInsightService commentInsightService;
     private final WorkspaceService workspaceService;
     private final AiUsageService usageService;
     private final AiCapabilityGuard capabilityGuard;
@@ -81,6 +84,7 @@ public class AiController {
                         AiReviewService reviewService, AiTestCaseService testCaseService,
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
                         AiSelectionService selectionService, AiDocInsightService insightService,
+                        AiCommentInsightService commentInsightService,
                         WorkspaceService workspaceService, AiUsageService usageService,
                         AiCapabilityGuard capabilityGuard) {
         this.configService = configService;
@@ -92,6 +96,7 @@ public class AiController {
         this.portfolioService = portfolioService;
         this.selectionService = selectionService;
         this.insightService = insightService;
+        this.commentInsightService = commentInsightService;
         this.workspaceService = workspaceService;
         this.usageService = usageService;
         this.capabilityGuard = capabilityGuard;
@@ -199,6 +204,17 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "reqdoc.summary",
                 () -> insightService.summary(userId, ws.getId(), id), AiDocSummaryResponse::getUsage));
+    }
+
+    /** 文档评论总结：结论、未决、待办与风险、逐条建议；只读，不写评论 */
+    @PostMapping("/api/ai/reqdoc/{id}/comments/summary")
+    public ApiResult<AiCommentSummaryResponse> commentSummary(@PathVariable String id,
+                                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "reqdoc.comment_summary",
+                () -> commentInsightService.commentSummary(userId, ws.getId(), id),
+                AiCommentSummaryResponse::getUsage));
     }
 
     /** 单文档问答：只在本篇章节里检索，回答引用可点回具体章节 */

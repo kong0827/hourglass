@@ -13,7 +13,7 @@ import { avatarHTML, COLUMNS, PRIORITIES, colName, dayDiff, dayKey, fmtMD, fmtMi
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { loadReqs, pending } from "./board.js";
 import { openLogTable, openTaskTable } from "./manager-shared.js";
-import { closeDetailDrawer, currentTeamReportText, renderTeamError, renderTeamLoading, renderTeamReview, teamHasEvents } from "./review-team.js";
+import { aiRunTeamDraft, closeDetailDrawer, currentTeamReportText, renderTeamError, renderTeamLoading, renderTeamReview, teamHasEvents } from "./review-team.js";
 import { aiBtnBusy, aiErrMsg, aiUsageText } from "./requirements.js";
 
 registerHelp({
@@ -1025,4 +1025,20 @@ if($("btnAiReportCopy")) $("btnAiReportCopy").addEventListener("click", function
   copyToClipboard(hit.report, "已复制周报", "复制失败，请手动选择文本");
 });
 
-export { distHTML, enterReviewView };
+/* 助手桥：把报表能力落到当前页已有的 AI 生成流程，弹窗、进度与用量仍走原链路 */
+function aiReviewScope(){
+  return isTeamScope() ? "team" : "me";
+}
+function aiRunWeeklyReport(attempt){
+  attempt = attempt || 0;
+  if(!state.reviewData){
+    /* 助手卡片常在刚切页时点击：等周回顾数据就绪再跑 */
+    if(attempt < 20){ setTimeout(function(){ aiRunWeeklyReport(attempt + 1); }, 500); return; }
+    toast("周回顾还没加载完成，请稍后再试", "warn");
+    return;
+  }
+  if(aiReportBusy) return;
+  runAiReport();
+}
+
+export { distHTML, enterReviewView, aiReviewScope, aiRunWeeklyReport, aiRunTeamDraft };

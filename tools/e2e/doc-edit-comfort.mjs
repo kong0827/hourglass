@@ -1,10 +1,11 @@
-/* 文档编辑体验批次：粘贴纯文本开关 + 打印剥离划线高亮 + 标签页标题/图片懒加载/md 快捷键 E2E
+/* 文档编辑体验批次（统一所见即所得编辑器版）：升级 + 打印 + 标题/图片 + 查找条 E2E
    覆盖：
-     A 粘贴纯文本：开关切换并持久化；开启后富文本粘贴只留纯文本（换行转 <br>、HTML 转义）；
-        关闭后恢复富文本粘贴；截图（剪贴板文件）不受影响的路径不拦默认行为。
+     A 存量 HTML / Markdown 读时升级：不再进入 SunEditor / Markdown 源码编辑器，
+       统一挂载 Univer 画布，显示「已用新编辑器打开」提示，格式徽标统一为「文档」。
      B 打印：正文里的划线评论高亮（mark.rrd-hl）不进入打印件；打印样式含标题避孤儿/换行保护/外链补 URL。
-     C 标签页标题跟随文档（阅读/编辑/关闭三态还原）、阅读图片 loading="lazy"、
-        Markdown 编辑 Ctrl+B/Ctrl+I 包裹记号。
+     C 标签页标题跟随文档（阅读/编辑/关闭三态还原）、阅读图片 loading="lazy" 且能真实加载。
+     D 统一编辑器 Ctrl+F 应用内查找条（HTML 存量文档升级后）。
+   说明：旧「粘贴纯文本开关」「Markdown Ctrl+B/I 包裹记号」属于已下线的分格式编辑器，随统一编辑器一并退役。
    数据：E2Ews01 + E2Eu01（本批自建账号体系，见 doc-favorite-dup-section.mjs），按 doc_id 精确清理。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
@@ -220,10 +221,28 @@ try{
       const { API } = await import("./js/core/api.js");
       const h = await API.post("/api/req-docs", { title: "${T_PREFIX}-粘贴样本",
         content: "<p>E2E 粘贴样本正文</p>", format: "html", docType: "other", status: "draft", visibility: "team" });
-      /* data URI 图片不走网络（避免 404 干扰网络断言），懒加载断言只关心 img 属性 */
-      const m = await API.post("/api/req-docs", { title: "${T_PREFIX}-快捷键样本",
-        content: "# 标题\\n\\n快捷键样本正文\\n\\n![示意图](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\\n",
-        format: "markdown", docType: "other", status: "draft", visibility: "team" });
+      const m = await API.post("/api/req-docs", { title: "${T_PREFIX}-升级样本",
+        content: "# 标题\\n\\n升级样本正文\\n", format: "markdown", docType: "other", status: "draft", visibility: "team" });
+      /* 正文图片走站内附件：data URI 会被阅读页 DOMPurify 清洗掉，懒加载/真实加载都要真图片 */
+      const c = document.createElement("canvas"); c.width = 8; c.height = 8;
+      const g = c.getContext("2d"); g.fillStyle = "#356"; g.fillRect(0, 0, 8, 8);
+      const blob = await new Promise(r => c.toBlob(r, "image/png"));
+      const fd = new FormData();
+      fd.append("file", new File([blob], "lazy.png", { type: "image/png" }));
+      const csrf = (document.cookie.match(/(?:^|;\\s*)XSRF-TOKEN=([^;]*)/) || [])[1] || "";
+      const resp = await fetch(API.base + "/api/req-docs/" + m.id + "/content-images", {
+        method: "POST", credentials: "same-origin",
+        headers: { "X-XSRF-TOKEN": decodeURIComponent(csrf), "X-Client-Id": window.DS_CLIENT_ID || "" },
+        body: fd
+      });
+      const j = await resp.json();
+      const url = j && j.data && j.data.url;
+      if(!url) throw new Error("正文图片上传失败：" + JSON.stringify(j));
+      await API.put("/api/req-docs/" + m.id, { title: "${T_PREFIX}-升级样本", format: "markdown",
+        content: "# 标题\\n\\n升级样本正文\\n\\n![示意图](" + url + ")\\n" });
+      /* 发布两篇样本：干净状态关闭时不再弹「仍是草稿」确认，关闭链更好走（不影响格式与升级提示） */
+      await API.put("/api/req-docs/" + h.id + "/publish", { published: true });
+      await API.put("/api/req-docs/" + m.id + "/publish", { published: true });
       return { html: h.id, md: m.id };
     })()`);
     created.html = ids.html;
@@ -231,78 +250,47 @@ try{
     assert(!!created.html && !!created.md, "两篇样本文档已创建");
   });
 
-  const openEditor = async () => {
-    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.html)}))`);
-    await waitFor(`!!document.querySelector("#reqDocEditPage .sun-editor-editable") && !document.getElementById("reqDocEditPage").hidden`, "富文本编辑器就绪", 25000);
+  const openEditor = async id => {
+    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(id || created.html)}))`);
+    await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.querySelector("#reqDocUniverBody canvas")`, "统一编辑器就绪", 30000);
   };
-
-  await section("[A] 粘贴纯文本开关", async () => {
-    await showRequirements();
-    await openEditor();
-    const chipOk = await evaluate(`(() => {
-      const b = document.getElementById("reqDocPastePlain");
-      if(!b || b.offsetParent === null) return "missing";
-      return b.getAttribute("aria-pressed");
-    })()`);
-    assert(chipOk === "false", "开关默认关闭（aria-pressed=false）");
-
-    /* 开启开关 */
-    await evaluate(`document.getElementById("reqDocPastePlain").click(); true`);
-    await sleep(200);
-    assert(await evaluate(`document.getElementById("reqDocPastePlain").getAttribute("aria-pressed")`) === "true", "点击后开启");
-    assert(await evaluate(`localStorage.getItem("ds.reqDocPastePlain")`) === "1", "偏好写入 localStorage");
-
-    /* 富文本粘贴：text/html 有样式，开启后应只剩纯文本 */
-    await evaluate(`(() => {
-      const ed = document.querySelector("#reqDocEditPage .sun-editor-editable");
-      ed.focus();
-      const dt = new DataTransfer();
-      dt.setData("text/plain", "第一行\\n第二行 <b>不应保留</b>");
-      dt.setData("text/html", "<b style=\\"color:red\\">第一行</b><p>第二行 &lt;b&gt;不应保留&lt;/b&gt;</p>");
-      ed.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      return true;
-    })()`);
+  const closeEditorDiscard = async () => {
+    await evaluate(`import("./js/views/requirements.js").then(m => m.tryCloseReqDocEditor()); true`);
     await sleep(400);
-    const onHtml = await evaluate(`document.querySelector("#reqDocEditPage .sun-editor-editable").innerHTML`);
-    assert(onHtml.indexOf("第一行") !== -1 && onHtml.indexOf("第二行") !== -1, "开启后纯文本内容进入正文");
-    assert(onHtml.indexOf("<br") !== -1, "换行转成 <br>");
-    assert(!/<b[ >]/.test(onHtml) && onHtml.indexOf("color:red") === -1, "富文本标签与样式被剥掉");
-    assert(onHtml.indexOf("不应保留") !== -1 && onHtml.indexOf("<b>不应保留</b>") === -1, "粘贴内容里的 HTML 字面量按文本处理");
-    await shot("paste-plain-on");
+    await evaluate(`(() => { const b = document.getElementById("dlgReqDocCloseDiscard"); if(b && !b.hidden) b.click(); return true; })()`);
+    await waitFor(`document.getElementById("reqDocEditPage").hidden`, "编辑页已关闭", 10000);
+  };
+  const editorState = () => evaluate(`(() => ({
+    sun: !!document.querySelector("#reqDocEditPage .sun-editor-editable"),
+    md: (() => { const b = document.getElementById("reqDocMdBody"); return !!b && b.offsetParent !== null; })(),
+    canvas: !!document.querySelector("#reqDocUniverBody canvas"),
+    noteShown: !document.getElementById("reqDocUpgradeNote").hidden,
+    noteText: (document.getElementById("reqDocUpgradeText") || {}).textContent || "",
+    badge: (document.getElementById("reqDocFormat") || {}).textContent || "",
+    saved: (document.getElementById("reqDocSaved") || {}).textContent || ""
+  }))()`);
 
-    /* 关闭开关：富文本粘贴恢复 */
-    await evaluate(`document.getElementById("reqDocPastePlain").click(); true`);
-    await sleep(200);
-    await evaluate(`(() => {
-      const ed = document.querySelector("#reqDocEditPage .sun-editor-editable");
-      ed.focus();
-      const dt = new DataTransfer();
-      dt.setData("text/plain", "富文本恢复");
-      dt.setData("text/html", "<b>富文本恢复</b>");
-      ed.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      return true;
-    })()`);
-    await sleep(400);
-    const offHtml = await evaluate(`document.querySelector("#reqDocEditPage .sun-editor-editable").innerHTML`);
-    /* SunEditor 会把 <b> 规范化为 <strong>，两者都算富文本保留 */
-    assert(/<(b|strong)[ >]/.test(offHtml), "关闭后 <b>/<strong> 保留（恢复富文本粘贴）");
-    await shot("paste-plain-off");
-
-    /* 偏好持久化：刷新后仍是关（刚才关掉的） */
-    await call("Page.navigate", { url: BASE + "/" });
-    await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && !!rt.currentWs && rt.reqsLoaded)`, "刷新后初始化", 20000);
-    assert(await evaluate(`localStorage.getItem("ds.reqDocPastePlain")`) === "0", "刷新后偏好保持关闭");
-
-    /* 收尾：清空正文，避免脏关闭弹窗影响后续 */
+  await section("[A] 存量 HTML / Markdown 统一升级到所见即所得编辑器", async () => {
     await showRequirements();
-    await openEditor();
-    await evaluate(`(() => {
-      const ed = document.querySelector("#reqDocEditPage .sun-editor-editable");
-      ed.innerHTML = "<p>E2E 粘贴样本正文</p>";
-      ed.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
-    })()`);
-    await sleep(500);
+    await openEditor(created.html);
+    const h = await editorState();
+    assert(!h.sun, "HTML 文档不再进入 SunEditor");
+    assert(h.canvas, "HTML 文档挂载统一编辑器画布");
+    assert(h.noteShown && h.noteText.indexOf("HTML") !== -1, "显示升级提示并注明 HTML（" + h.noteText + "）");
+    assert(h.badge === "文档", "格式徽标统一为「文档」");
+    assert(h.saved.indexOf("未保存") === -1, "读时升级不把文档标成未保存（" + h.saved + "）");
+    await shot("unified-html");
+    await closeEditorDiscard();
+
+    await openEditor(created.md);
+    const m = await editorState();
+    assert(!m.md && !m.sun, "Markdown 源码编辑器不再出现");
+    assert(m.canvas, "Markdown 文档同样挂载统一编辑器画布");
+    assert(m.noteShown && m.noteText.indexOf("Markdown") !== -1, "升级提示注明 Markdown（" + m.noteText + "）");
+    assert(m.badge === "文档", "Markdown 格式徽标同样为「文档」");
+    assert(m.saved.indexOf("未保存") === -1, "Markdown 读时升级同样不置脏（" + m.saved + "）");
+    await shot("unified-markdown");
+    await closeEditorDiscard();
   });
 
   await section("[B] 打印剥离划线高亮与版式", async () => {
@@ -338,142 +326,62 @@ try{
     assert(html.indexOf("E2E 粘贴样本正文") !== -1, "正文进入打印件");
   });
 
-  await section("[C] 标签页标题 / 图片懒加载 / md 快捷键", async () => {
+  await section("[C] 标签页标题 / 阅读图片懒加载与真实加载", async () => {
     const titleNow = () => evaluate(`document.title.replace(/^\\(\\d+\\+?\\)\\s*/, "")`);
     /* 阅读态：标题跟随文档名 */
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(created.md)}, -1)); true`);
     await waitFor(`!!document.querySelector("#reqDocReaderBody img")`, "阅读器正文（含图）就绪", 15000);
-    assert((await titleNow()).indexOf("快捷键样本 · 沙漏") !== -1, "阅读态标题跟随文档名");
-    /* 懒加载：正文图片带 loading="lazy" */
+    assert((await titleNow()).indexOf("升级样本 · 沙漏") !== -1, "阅读态标题跟随文档名");
+    /* 懒加载：正文图片带 loading="lazy"，并确实能从站内附件加载出来 */
     const lazy = await evaluate(`(() => {
       const imgs = document.querySelectorAll("#reqDocReaderBody img");
       return { total: imgs.length, lazy: document.querySelectorAll('#reqDocReaderBody img[loading="lazy"]').length };
     })()`);
     assert(lazy.total >= 1 && lazy.lazy === lazy.total, "阅读正文图片全部 loading=lazy（" + lazy.lazy + "/" + lazy.total + "）");
+    await waitFor(`(() => { const i = document.querySelector("#reqDocReaderBody img"); return !!i && i.complete && i.naturalWidth > 0; })()`, "阅读正文图片真实加载", 12000);
+    const loaded = await evaluate(`(() => { const i = document.querySelector("#reqDocReaderBody img");
+      return { w: i.naturalWidth, src: i.getAttribute("src") || "" }; })()`);
+    assert(loaded.w > 0, "阅读正文图片正常显示（宽 " + loaded.w + "）");
+    assert(loaded.src.indexOf("/api/attachments/") !== -1, "图片来自站内附件：" + loaded.src);
 
     /* 切回目录态：标题还原为视图标题 */
     await evaluate(`(() => { const b = document.querySelector('#reqDocListPage [data-rdmode="tree"]'); if(b) b.click(); return true; })()`);
     await sleep(400);
     assert((await titleNow()) === "文档 · 沙漏", "离开阅读态标题还原视图标题");
 
-    /* 编辑态：标题跟随 + 快捷键包裹记号 */
-    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.md)}))`);
-    await waitFor(`!document.getElementById("reqDocEditPage").hidden && (document.getElementById("reqDocMdCanvas") || {}).value
-      && document.getElementById("reqDocMdCanvas").value.indexOf("快捷键样本正文") !== -1`, "markdown 编辑器就绪", 20000);
-    assert((await titleNow()).indexOf("快捷键样本 · 沙漏") !== -1, "编辑态标题跟随文档名");
-    const wrapB = await evaluate(`(() => {
-      const ta = document.getElementById("reqDocMdCanvas");
-      ta.focus();
-      const s = ta.value.indexOf("快捷键");
-      ta.setSelectionRange(s, s + 3);
-      ta.dispatchEvent(new KeyboardEvent("keydown", { key: "b", ctrlKey: true, bubbles: true, cancelable: true }));
-      return { value: ta.value, selStart: ta.selectionStart, selEnd: ta.selectionEnd };
-    })()`);
-    assert(wrapB.value.indexOf("**快捷键**样本正文") !== -1, "Ctrl+B 选中文字包裹 ** 记号");
-    assert(wrapB.selEnd - wrapB.selStart === 3 && wrapB.value.slice(wrapB.selStart, wrapB.selEnd) === "快捷键",
-      "加粗后选区落在记号内侧的文字上");
-    const wrapI = await evaluate(`(() => {
-      const ta = document.getElementById("reqDocMdCanvas");
-      const s = ta.value.indexOf("样本正文");
-      ta.setSelectionRange(s, s + 2);
-      ta.dispatchEvent(new KeyboardEvent("keydown", { key: "i", metaKey: true, bubbles: true, cancelable: true }));
-      return ta.value;
-    })()`);
-    assert(wrapI.indexOf("*样本*正文") !== -1, "⌘+I 选中文字包裹 * 记号");
-    await shot("md-shortcut");
+    /* 编辑态：标题跟随；Markdown 源码编辑器已下线，统一走画布 */
+    await openEditor(created.md);
+    assert((await titleNow()).indexOf("升级样本 · 沙漏") !== -1, "编辑态标题跟随文档名");
+    const inEditor = await editorState();
+    assert(inEditor.canvas && !inEditor.md && !inEditor.sun, "Markdown 编辑态为统一编辑器画布");
+    await shot("unified-md-edit");
 
-    /* 关闭编辑页（有未保存修改 → 丢弃）后标题还原 */
-    await evaluate(`import("./js/views/requirements.js").then(m => m.tryCloseReqDocEditor()); true`);
-    await sleep(400);
-    await evaluate(`(() => { const b = document.getElementById("dlgReqDocCloseDiscard"); if(b && !b.hidden) b.click(); return true; })()`);
-    await waitFor(`document.getElementById("reqDocEditPage").hidden`, "编辑页已关闭", 10000);
+    /* 关闭编辑页后标题还原视图标题 */
+    await closeEditorDiscard();
     assert((await titleNow()) === "文档 · 沙漏", "关闭编辑页后标题还原视图标题");
   });
 
-  await section("[D] 编辑页查找替换（富文本 + Markdown）", async () => {
-    const closeEditorDiscard = async () => {
-      await evaluate(`import("./js/views/requirements.js").then(m => m.tryCloseReqDocEditor()); true`);
-      await sleep(400);
-      await evaluate(`(() => { const b = document.getElementById("dlgReqDocCloseDiscard"); if(b && !b.hidden) b.click(); return true; })()`);
-      await waitFor(`document.getElementById("reqDocEditPage").hidden`, "编辑页已关闭", 10000);
-    };
-    /* Markdown 路径：查找 → 替换当前 → 全部替换 */
-    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.md)}))`);
-    await waitFor(`!document.getElementById("reqDocEditPage").hidden && (document.getElementById("reqDocMdCanvas") || {}).value
-      && document.getElementById("reqDocMdCanvas").value.indexOf("快捷键样本正文") !== -1`, "markdown 编辑器就绪", 20000);
+  await section("[D] 统一编辑器查找条（HTML 存量升级后）", async () => {
+    await openEditor(created.html);
     await evaluate(`(() => {
-      const ta = document.getElementById("reqDocMdCanvas");
-      ta.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+      const t = document.getElementById("reqDocTitle");
+      t.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+      return true;
+    })()`);
+    await waitFor(`(() => { const b = document.getElementById("reqFindBar"); return !!b && !b.hidden; })()`, "查找条打开", 5000);
+    await evaluate(`(() => {
+      const fi = document.getElementById("reqFindInput");
+      fi.value = "粘贴样本";
+      fi.dispatchEvent(new Event("input", { bubbles: true }));
       return true;
     })()`);
     await sleep(300);
-    assert(await evaluate(`!document.getElementById("reqFindBar").hidden`), "Ctrl+F 打开查找条（md）");
-    const mdFind = await evaluate(`(() => {
-      const fi = document.getElementById("reqFindInput");
-      fi.value = "正文";
-      fi.dispatchEvent(new Event("input", { bubbles: true }));
-      const ta = document.getElementById("reqDocMdCanvas");
-      return { cnt: document.getElementById("reqFindCount").textContent,
-        selStart: ta.selectionStart, selEnd: ta.selectionEnd,
-        selText: ta.value.slice(ta.selectionStart, ta.selectionEnd) };
-    })()`);
-    assert(mdFind.cnt === "1 / 1" && mdFind.selText === "正文", "md 查找命中 1 处并选中（" + JSON.stringify(mdFind) + "）");
-    const mdRepl = await evaluate(`(() => {
-      const fr = document.getElementById("reqFindRepl");
-      fr.value = "文字";
-      fr.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-      return document.getElementById("reqDocMdCanvas").value;
-    })()`);
-    assert(mdRepl.indexOf("快捷键样本文字") !== -1, "替换当前（Enter）生效");
-    const mdAll = await evaluate(`(() => {
-      const fi = document.getElementById("reqFindInput");
-      fi.value = "标题";
-      fi.dispatchEvent(new Event("input", { bubbles: true }));
-      /* 全部替换读的是「替换为」输入框：上一段填过「文字」，这里显式改成「主题」 */
-      document.getElementById("reqFindRepl").value = "主题";
-      document.querySelector('[data-req-find="replall"]').click();
-      return { v: document.getElementById("reqDocMdCanvas").value,
-        cnt: document.getElementById("reqFindCount").textContent };
-    })()`);
-    assert(mdAll.v.indexOf("# 主题") !== -1, "全部替换生效（# 主题）");
-    assert(mdAll.cnt.indexOf("已替换 1 处") !== -1, "全部替换计数提示");
-    await evaluate(`document.querySelector('[data-req-find="close"]').click(); true`);
+    const cnt = await evaluate(`document.getElementById("reqFindCount").textContent`);
+    assert(cnt.indexOf("1 / 1") === 0, "统一编辑器查找命中 1 处（" + cnt + "）");
+    await evaluate(`document.querySelector('#reqFindBar [data-req-find="close"]').click(); true`);
     await sleep(200);
-    assert(await evaluate(`document.getElementById("reqFindBar").hidden`), "关闭查找条（md）");
+    assert(await evaluate(`document.getElementById("reqFindBar").hidden`), "关闭查找条");
     await closeEditorDiscard();
-
-    /* 富文本路径：查找 mark 高亮 → 全部替换 → 高亮不残留 */
-    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.html)}))`);
-    await waitFor(`!!document.querySelector("#reqDocEditPage .sun-editor-editable") && !document.getElementById("reqDocEditPage").hidden`, "富文本编辑器就绪", 25000);
-    await evaluate(`(() => {
-      const ed = document.querySelector("#reqDocEditPage .sun-editor-editable");
-      ed.dispatchEvent(new KeyboardEvent("keydown", { key: "f", metaKey: true, bubbles: true, cancelable: true }));
-      return true;
-    })()`);
-    await sleep(300);
-    assert(await evaluate(`!document.getElementById("reqFindBar").hidden`), "⌘+F 打开查找条（富文本）");
-    const richFind = await evaluate(`(() => {
-      const fi = document.getElementById("reqFindInput");
-      fi.value = "样本";
-      fi.dispatchEvent(new Event("input", { bubbles: true }));
-      return { hits: document.querySelectorAll("#reqDocEditPage .sun-editor-editable mark.req-hit").length,
-        cnt: document.getElementById("reqFindCount").textContent };
-    })()`);
-    assert(richFind.hits === 1 && richFind.cnt === "1 / 1", "富文本查找 mark 高亮 1 处（" + JSON.stringify(richFind) + "）");
-    const richAll = await evaluate(`(() => {
-      const fr = document.getElementById("reqFindRepl");
-      fr.value = "示例";
-      document.querySelector('[data-req-find="replall"]').click();
-      const ed = document.querySelector("#reqDocEditPage .sun-editor-editable");
-      return { text: ed.textContent, marks: ed.querySelectorAll("mark.req-hit").length,
-        cnt: document.getElementById("reqFindCount").textContent };
-    })()`);
-    assert(richAll.text.indexOf("E2E 粘贴示例正文") !== -1, "富文本全部替换生效");
-    assert(richAll.marks === 0, "替换后高亮 mark 不残留");
-    assert(richAll.cnt.indexOf("已替换 1 处") !== -1, "富文本替换计数提示");
-    await shot("find-replace");
-    await closeEditorDiscard();
-    assert(await evaluate(`document.getElementById("reqFindBar").hidden`), "关闭编辑页后查找条一并关闭");
   });
 
   /* 收尾：删样本文档并回读基线 */

@@ -50,6 +50,9 @@ public class TestPlanService {
     private final com.hourglass.mapper.WorkspaceMemberMapper memberMapper;
     private final NotificationEventService notificationEvents;
     private final PlanBatchRunService batchRunService;
+    /** 项目集级版本：覆盖范围内的项目都能把计划关联到该版本。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
 
     public TestPlanService(TestPlanMapper planMapper, TestPlanCaseMapper planCaseMapper,
                            TestCaseMapper caseMapper, TestCaseService caseService,
@@ -248,17 +251,24 @@ public class TestPlanService {
         return date == null ? "未设置" : date.toString();
     }
 
-    /** 关联版本必须属于本空间、本项目；空值表示不关联 */
+    /** 关联版本必须属于本空间，且计划项目在版本覆盖范围内；空值表示不关联 */
     private String checkVersion(String workspaceId, String reqId, String versionId) {
         String id = Texts.trimToNull(versionId);
         if (id == null) {
             return null;
         }
         com.hourglass.entity.ProjectVersion v = versionMapper.selectById(id);
-        if (v == null || !workspaceId.equals(v.getWorkspaceId()) || !java.util.Objects.equals(reqId, v.getReqId())) {
+        if (v == null || !workspaceId.equals(v.getWorkspaceId())) {
+            throw AppException.badRequest("关联版本不存在或不属于该项目");
+        }
+        if (!java.util.Objects.equals(reqId, v.getReqId()) && !coveredBy(workspaceId, id, reqId)) {
             throw AppException.badRequest("关联版本不存在或不属于该项目");
         }
         return id;
+    }
+
+    private boolean coveredBy(String workspaceId, String versionId, String reqId) {
+        return versionProjects != null && versionProjects.selectProjectIds(workspaceId, versionId).contains(reqId);
     }
 
     /** 状态流转：done 前必须已圈选用例；done 后禁止再改内容（快照口径）。回退到未完成必须说明原因并留痕 */

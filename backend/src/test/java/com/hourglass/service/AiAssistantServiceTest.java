@@ -64,6 +64,8 @@ import com.hourglass.dto.BranchStatusRequest;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.VersionReleasePlan;
+import com.hourglass.dto.ReleasePlanRequest;
 import com.hourglass.mapper.AiAgentMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.UserMapper;
@@ -131,12 +133,13 @@ class AiAssistantServiceTest {
     private final TestCaseService testCaseService = mock(TestCaseService.class);
     private final AiAgentPlanStore planStore = new MemoryPlanStore();
     private final AiAgentGovernanceService governance = mock(AiAgentGovernanceService.class);
+    private final AiOpsService opsService = mock(AiOpsService.class);
     private final AiAssistantService service = new AiAssistantService(
             configService, client, requirementService, projectAccess, taskService, new AssistantFaqService(),
             new AssistantManualService(),
             demandService, taskWorkflow, taskQuery, metaCache, releasePermission, versionMapper, versionService,
             userMapper, insightService, capabilityRegistry, docService, subtaskService, ganttService, taskCommentService,
-            demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), testPlanService, testCaseService, null, null);
+            demandCommentService, timeLogService, planStore, governance, null, new AiToolRegistry(), testPlanService, testCaseService, null, opsService);
 
     @org.junit.jupiter.api.BeforeEach
     void stubGovernancePreferences() {
@@ -2057,6 +2060,299 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void docSummaryAndAskRouteToDocCapabilities() {
+        AiAssistantContext doc = new AiAssistantContext();
+        doc.setDocId("DOC1");
+        assertEquals("reqdoc.summary", AiAssistantService.capabilityIdOf("总结下这个文档", doc));
+        assertEquals("reqdoc.summary", AiAssistantService.capabilityIdOf("帮我总结一下", doc));
+        assertEquals("reqdoc.summary", AiAssistantService.capabilityIdOf("这篇文档讲了什么", doc));
+        assertEquals("reqdoc.summary", AiAssistantService.capabilityIdOf("提炼一下要点", doc));
+        assertEquals("reqdoc.ask", AiAssistantService.capabilityIdOf("文档里的验收标准是什么", doc));
+        assertEquals("reqdoc.ask", AiAssistantService.capabilityIdOf("当前文档有哪些风险", doc));
+        assertNull(AiAssistantService.capabilityIdOf("总结一下本周工作", doc), "周总结不是文档摘要");
+        assertNull(AiAssistantService.capabilityIdOf("总结一下我的任务", doc), "我的任务不是文档摘要");
+        assertNull(AiAssistantService.capabilityIdOf("怎么总结文档", doc), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("文档里的字段怎么配置", doc), "操作咨询不提问");
+        assertNull(AiAssistantService.capabilityIdOf("文档里的测试用例覆盖哪些场景", doc), "能力咨询不提问");
+        assertNull(AiAssistantService.capabilityIdOf("总结一下这个文档", new AiAssistantContext()),
+                "没有文档上下文不路由");
+    }
+
+    @Test
+    void docAskCarriesQuestionIntoPageAction() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.ask"))
+                .thenReturn(capability("reqdoc.ask", "提问文档", "只在本篇文档的章节里检索并带引用回答", true, null));
+        AiAssistantRequest req = request("文档里的验收标准是什么");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setDocId("DOC1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("capability", res.getIntent());
+        assertNotNull(res.getUiAction());
+        assertEquals("DOC1", res.getUiAction().getParams().get("docId"));
+        assertEquals("文档里的验收标准是什么", res.getUiAction().getParams().get("question"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void fieldDraftsRouteByCurrentObject() {
+        AiAssistantContext task = new AiAssistantContext();
+        task.setTaskId("T1");
+        assertEquals("field.task_done", AiAssistantService.capabilityIdOf("帮我补几条完成标准", task));
+        assertEquals("field.task_done", AiAssistantService.capabilityIdOf("生成完成标准", task));
+        assertNull(AiAssistantService.capabilityIdOf("完成标准怎么写", task), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("补几条完成标准", new AiAssistantContext()), "没有对象不路由");
+
+        AiAssistantContext demand = new AiAssistantContext();
+        demand.setDemandId("D1");
+        assertEquals("field.acceptance", AiAssistantService.capabilityIdOf("帮我补几条验收标准", demand));
+        assertEquals("field.acceptance", AiAssistantService.capabilityIdOf("写一下验收条件", demand));
+        assertNull(AiAssistantService.capabilityIdOf("验收标准怎么定", demand), "操作咨询不执行");
+        assertEquals("demand.split", AiAssistantService.capabilityIdOf("把验收标准拆成工作项", demand), "拆分优先");
+
+        AiAssistantContext testCase = new AiAssistantContext();
+        testCase.setCaseId("C1");
+        assertEquals("case.steps", AiAssistantService.capabilityIdOf("生成执行步骤", testCase));
+        assertEquals("case.steps", AiAssistantService.capabilityIdOf("帮我补几条测试步骤", testCase));
+        assertNull(AiAssistantService.capabilityIdOf("步骤怎么设置", testCase), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("生成的步骤有哪些", testCase), "疑问词不执行");
+    }
+
+    @Test
+    void demandPrdAndReleaseSummaryRouteByObject() {
+        AiAssistantContext demand = new AiAssistantContext();
+        demand.setDemandId("D1");
+        assertEquals("demand.prd", AiAssistantService.capabilityIdOf("生成需求文档", demand));
+        assertEquals("demand.prd", AiAssistantService.capabilityIdOf("把这个需求整理成PRD", demand));
+        assertNull(AiAssistantService.capabilityIdOf("需求文档怎么生成", demand), "操作咨询不执行");
+        assertEquals("field.acceptance", AiAssistantService.capabilityIdOf("补验收标准", demand), "验收不抢需求文档");
+
+        AiAssistantContext version = new AiAssistantContext();
+        version.setVersionId("V1");
+        assertEquals("release.summary", AiAssistantService.capabilityIdOf("生成发布说明", version));
+        assertEquals("release.summary", AiAssistantService.capabilityIdOf("总结这次发布", version));
+        assertNull(AiAssistantService.capabilityIdOf("发布流程怎么走", version), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("生成发布说明", new AiAssistantContext()), "没有版本上下文不路由");
+
+        AiAssistantContext plan = new AiAssistantContext();
+        plan.setReleasePlanId("RP1");
+        assertEquals("release.summary", AiAssistantService.capabilityIdOf("写个发布摘要", plan));
+    }
+
+    @Test
+    void prdAndReleaseCarryTargetIdsIntoPageActions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "pass", 7L));
+        when(versionService.detail(WS, "V1", USER)).thenReturn(new ProjectVersion());
+        when(capabilityRegistry.resolve(USER, WS, "demand.prd"))
+                .thenReturn(capability("demand.prd", "生成需求文档", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "release.summary"))
+                .thenReturn(capability("release.summary", "生成发布说明", "", true, null));
+
+        AiAssistantRequest prdReq = request("生成需求文档");
+        AiAssistantContext prdCtx = new AiAssistantContext();
+        prdCtx.setDemandId("D1");
+        prdReq.setContext(prdCtx);
+        AiAssistantResponse prdRes = service.chat(USER, WS, WS_NAME, prdReq);
+        assertEquals("capability", prdRes.getIntent());
+        assertEquals("D1", prdRes.getUiAction().getParams().get("demandId"));
+
+        AiAssistantRequest releaseReq = request("生成发布说明");
+        AiAssistantContext releaseCtx = new AiAssistantContext();
+        releaseCtx.setVersionId("V1");
+        releaseReq.setContext(releaseCtx);
+        AiAssistantResponse releaseRes = service.chat(USER, WS, WS_NAME, releaseReq);
+        assertEquals("capability", releaseRes.getIntent());
+        assertEquals("V1", releaseRes.getUiAction().getParams().get("versionId"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void fieldCapabilitiesCarryObjectIdsIntoPageActions() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(taskQuery.forDeepLink(USER, "T1")).thenReturn(task("T1", WS, "doing"));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "pass", 7L));
+        when(testCaseService.get(WS, "C1")).thenReturn(testCase("C1", "P1", "登录用例"));
+        when(capabilityRegistry.resolve(USER, WS, "field.task_done"))
+                .thenReturn(capability("field.task_done", "完成标准草稿", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "field.acceptance"))
+                .thenReturn(capability("field.acceptance", "验收标准草稿", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "case.steps"))
+                .thenReturn(capability("case.steps", "生成执行步骤", "", true, null));
+
+        AiAssistantRequest taskReq = request("帮我补几条完成标准");
+        AiAssistantContext taskCtx = new AiAssistantContext();
+        taskCtx.setTaskId("T1");
+        taskReq.setContext(taskCtx);
+        AiAssistantResponse taskRes = service.chat(USER, WS, WS_NAME, taskReq);
+        assertEquals("capability", taskRes.getIntent());
+        assertEquals("T1", taskRes.getUiAction().getParams().get("taskId"));
+
+        AiAssistantRequest demandReq = request("帮我补几条验收标准");
+        AiAssistantContext demandCtx = new AiAssistantContext();
+        demandCtx.setDemandId("D1");
+        demandReq.setContext(demandCtx);
+        AiAssistantResponse demandRes = service.chat(USER, WS, WS_NAME, demandReq);
+        assertEquals("capability", demandRes.getIntent());
+        assertEquals("D1", demandRes.getUiAction().getParams().get("demandId"));
+
+        AiAssistantRequest caseReq = request("生成执行步骤");
+        AiAssistantContext caseCtx = new AiAssistantContext();
+        caseCtx.setCaseId("C1");
+        caseReq.setContext(caseCtx);
+        AiAssistantResponse caseRes = service.chat(USER, WS, WS_NAME, caseReq);
+        assertEquals("capability", caseRes.getIntent());
+        assertEquals("C1", caseRes.getUiAction().getParams().get("caseId"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void reportCapabilitiesRouteByViewAndSubView() {
+        AiAssistantContext me = new AiAssistantContext();
+        me.setView("review");
+        me.setSubView("me");
+        assertEquals("report.weekly", AiAssistantService.capabilityIdOf("帮我润色周报", me));
+        assertEquals("report.weekly", AiAssistantService.capabilityIdOf("总结本周", me));
+        assertNull(AiAssistantService.capabilityIdOf("周报怎么写", me), "操作咨询不执行");
+        assertEquals("report.team_draft", AiAssistantService.capabilityIdOf("总结团队本周", me), "团队口径优先");
+
+        AiAssistantContext team = new AiAssistantContext();
+        team.setView("review");
+        team.setSubView("team");
+        assertEquals("report.team_draft", AiAssistantService.capabilityIdOf("起草团队周回顾", team));
+        assertEquals("report.team_draft", AiAssistantService.capabilityIdOf("帮我写下周关注点", team));
+        assertEquals("report.team_draft", AiAssistantService.capabilityIdOf("总结本周", team), "团队范围落到起草");
+
+        AiAssistantContext investment = new AiAssistantContext();
+        investment.setView("investment");
+        assertEquals("report.investment", AiAssistantService.capabilityIdOf("生成投入总结", investment));
+        assertEquals("report.investment", AiAssistantService.capabilityIdOf("总结一下这个周期的工时投入", investment));
+        assertNull(AiAssistantService.capabilityIdOf("工时口径怎么算", investment), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("生成投入总结", new AiAssistantContext()), "没有视图不路由");
+
+        AiAssistantContext portfolio = new AiAssistantContext();
+        portfolio.setView("portfolio");
+        assertEquals("report.portfolio", AiAssistantService.capabilityIdOf("生成组合分析", portfolio));
+        assertEquals("report.portfolio", AiAssistantService.capabilityIdOf("分析一下所有项目风险", portfolio));
+        assertNull(AiAssistantService.capabilityIdOf("组合分析怎么看", portfolio), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("生成组合分析", new AiAssistantContext()), "没有视图不路由");
+    }
+
+    @Test
+    void reportCapabilitiesReturnCardsOnlyOnTheirPages() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "report.weekly"))
+                .thenReturn(capability("report.weekly", "润色周报", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "report.team_draft"))
+                .thenReturn(capability("report.team_draft", "起草周回顾", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "report.investment"))
+                .thenReturn(capability("report.investment", "生成投入总结", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "report.portfolio"))
+                .thenReturn(capability("report.portfolio", "生成组合分析", "", true, null));
+
+        AiAssistantRequest weeklyReq = request("帮我润色周报");
+        AiAssistantContext weeklyCtx = new AiAssistantContext();
+        weeklyCtx.setView("review");
+        weeklyCtx.setSubView("me");
+        weeklyReq.setContext(weeklyCtx);
+        AiAssistantResponse weeklyRes = service.chat(USER, WS, WS_NAME, weeklyReq);
+        assertEquals("capability", weeklyRes.getIntent());
+        assertEquals("report.weekly", weeklyRes.getUiAction().getCapabilityId());
+
+        AiAssistantRequest teamReq = request("起草团队周回顾");
+        AiAssistantContext teamCtx = new AiAssistantContext();
+        teamCtx.setView("review");
+        teamCtx.setSubView("team");
+        teamReq.setContext(teamCtx);
+        AiAssistantResponse teamRes = service.chat(USER, WS, WS_NAME, teamReq);
+        assertEquals("capability", teamRes.getIntent());
+        assertEquals("report.team_draft", teamRes.getUiAction().getCapabilityId());
+
+        AiAssistantRequest invReq = request("生成投入总结");
+        AiAssistantContext invCtx = new AiAssistantContext();
+        invCtx.setView("investment");
+        invReq.setContext(invCtx);
+        AiAssistantResponse invRes = service.chat(USER, WS, WS_NAME, invReq);
+        assertEquals("capability", invRes.getIntent());
+        assertEquals("report.investment", invRes.getUiAction().getCapabilityId());
+
+        AiAssistantRequest pfReq = request("生成组合分析");
+        AiAssistantContext pfCtx = new AiAssistantContext();
+        pfCtx.setView("portfolio");
+        pfReq.setContext(pfCtx);
+        AiAssistantResponse pfRes = service.chat(USER, WS, WS_NAME, pfReq);
+        assertEquals("capability", pfRes.getIntent());
+        assertEquals("report.portfolio", pfRes.getUiAction().getCapabilityId());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void docCommentTocAndRefreshRouteByDocContext() {
+        AiAssistantContext doc = new AiAssistantContext();
+        doc.setDocId("DOC1");
+        assertEquals("reqdoc.comment_summary", AiAssistantService.capabilityIdOf("总结一下评论", doc));
+        assertEquals("reqdoc.comment_summary", AiAssistantService.capabilityIdOf("把评论区讨论汇总一下", doc));
+        assertNull(AiAssistantService.capabilityIdOf("评论怎么总结", doc), "操作咨询不执行");
+        assertEquals("reqdoc.toc", AiAssistantService.capabilityIdOf("整理一下目录", doc));
+        assertEquals("reqdoc.toc", AiAssistantService.capabilityIdOf("优化章节结构", doc));
+        assertNull(AiAssistantService.capabilityIdOf("目录怎么整理", doc), "操作咨询不执行");
+        assertEquals("reqdoc.refresh", AiAssistantService.capabilityIdOf("按最新变更修订文档", doc));
+        assertEquals("reqdoc.refresh", AiAssistantService.capabilityIdOf("文档内容过时了，帮我更新", doc));
+        assertNull(AiAssistantService.capabilityIdOf("更新一下文档", doc), "普通更新交给写操作");
+        assertNull(AiAssistantService.capabilityIdOf("整理一下目录", new AiAssistantContext()), "没有文档上下文不路由");
+    }
+
+    @Test
+    void docRemainingCapabilitiesReturnCardsWithDocId() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.comment_summary"))
+                .thenReturn(capability("reqdoc.comment_summary", "总结评论", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.toc"))
+                .thenReturn(capability("reqdoc.toc", "整理目录", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "reqdoc.refresh"))
+                .thenReturn(capability("reqdoc.refresh", "修订过时内容", "", true, null));
+
+        AiAssistantRequest cmtReq = request("总结一下评论");
+        AiAssistantContext cmtCtx = new AiAssistantContext();
+        cmtCtx.setDocId("DOC1");
+        cmtReq.setContext(cmtCtx);
+        AiAssistantResponse cmtRes = service.chat(USER, WS, WS_NAME, cmtReq);
+        assertEquals("capability", cmtRes.getIntent());
+        assertEquals("reqdoc.comment_summary", cmtRes.getUiAction().getCapabilityId());
+        assertEquals("DOC1", cmtRes.getUiAction().getParams().get("docId"));
+
+        AiAssistantRequest tocReq = request("整理一下目录");
+        AiAssistantContext tocCtx = new AiAssistantContext();
+        tocCtx.setDocId("DOC1");
+        tocReq.setContext(tocCtx);
+        AiAssistantResponse tocRes = service.chat(USER, WS, WS_NAME, tocReq);
+        assertEquals("capability", tocRes.getIntent());
+        assertEquals("reqdoc.toc", tocRes.getUiAction().getCapabilityId());
+
+        AiAssistantRequest refreshReq = request("按最新变更修订文档");
+        AiAssistantContext refreshCtx = new AiAssistantContext();
+        refreshCtx.setDocId("DOC1");
+        refreshReq.setContext(refreshCtx);
+        AiAssistantResponse refreshRes = service.chat(USER, WS, WS_NAME, refreshReq);
+        assertEquals("capability", refreshRes.getIntent());
+        assertEquals("reqdoc.refresh", refreshRes.getUiAction().getCapabilityId());
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
     void capabilityRequestRoutesToPageActionWithoutCallingModel() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
@@ -2381,6 +2677,113 @@ class AiAssistantServiceTest {
         assertTrue(trace.get(0).getAfterJson().contains("D9"));
         assertTrue(trace.get(0).getResultJson().contains("D9"), "结果与轨迹一并持久化");
         assertEquals("ok", trace.get(0).getStatus());
+    }
+
+    @Test
+    void planChainsNewVersionIntoReleasePlanAndDefaultsTaskScope() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"title\":\"1.2.0\",\"reqId\":\"P1\",\"targetDate\":\"2026-12-30\"}},"
+                + "{\"action\":\"save_release_plan\",\"draft\":{\"versionIdFromStep\":0,\"planStatus\":\"draft\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建 1.2.0 版本并给它建发布计划"));
+
+        assertEquals("plan", chat.getIntent(), chat.getAnswer());
+        assertEquals(2, chat.getPlan().getSteps().size());
+        AiAssistantPlanStep planStep = chat.getPlan().getSteps().get(1);
+        assertEquals("save_release_plan", planStep.getAction());
+        assertEquals(Integer.valueOf(0), planStep.getDraft().getVersionIdFromStep());
+        assertTrue(planStep.getMissing().isEmpty(), "版本由前一步创建，不再追问项目与版本");
+
+        ProjectVersion created = version("V9", "P1", "1.2.0", "planning", 1L);
+        created.setTasks(new ArrayList<Task>());
+        when(versionService.create(eq(USER), eq(WS), any(ProjectVersionSaveRequest.class))).thenReturn(created);
+        when(versionService.detail(WS, "V9", USER)).thenReturn(created);
+        VersionReleasePlan saved = new VersionReleasePlan();
+        saved.setId("RP1");
+        saved.setName("1.2.0 发布计划");
+        saved.setStatus("draft");
+        when(opsService.saveReleasePlan(eq(USER), eq(WS), eq("V9"), any(ReleasePlanRequest.class))).thenReturn(saved);
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, planConfirm(chat.getRequestId()));
+
+        assertEquals(2, out.getResults().size());
+        for (AiAssistantPlanStepResult r : out.getResults()) {
+            assertEquals("ok", r.getStatus(), r.getMessage());
+        }
+        ArgumentCaptor<ReleasePlanRequest> planSave = ArgumentCaptor.forClass(ReleasePlanRequest.class);
+        verify(opsService).saveReleasePlan(eq(USER), eq(WS), eq("V9"), planSave.capture());
+        assertTrue(planSave.getValue().getPlannedTaskIds().isEmpty(), "新版本初始为空，任务范围为空而不是追问");
+    }
+
+    @Test
+    void planStepEditAppliesReleasePlanEnvironmentAndCoverage() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"title\":\"1.2.0\",\"reqId\":\"P1\",\"targetDate\":\"2026-12-30\"}},"
+                + "{\"action\":\"save_release_plan\",\"draft\":{\"versionIdFromStep\":0,\"planStatus\":\"draft\"}}]}}");
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建 1.2.0 版本并给它建发布计划"));
+
+        ProjectVersion created = version("V9", "P1", "1.2.0", "planning", 1L);
+        created.setTasks(new ArrayList<Task>());
+        when(versionService.create(eq(USER), eq(WS), any(ProjectVersionSaveRequest.class))).thenReturn(created);
+        when(versionService.detail(WS, "V9", USER)).thenReturn(created);
+        VersionReleasePlan saved = new VersionReleasePlan();
+        saved.setId("RP1");
+        saved.setName("1.2.0 发布计划");
+        saved.setStatus("draft");
+        when(opsService.saveReleasePlan(eq(USER), eq(WS), eq("V9"), any(ReleasePlanRequest.class))).thenReturn(saved);
+
+        AiAssistantPlanConfirmRequest req = planConfirm(chat.getRequestId());
+        AiAssistantPlanStepEdit edit = new AiAssistantPlanStepEdit();
+        edit.setIndex(1);
+        edit.setReleasePlanEnvironment("staging");
+        edit.setReleasePlanCoverage("partial");
+        req.setSteps(Arrays.asList(edit));
+
+        AiAssistantPlanConfirmResponse out = service.confirmPlan(USER, WS, req);
+        for (AiAssistantPlanStepResult r : out.getResults()) {
+            assertEquals("ok", r.getStatus(), r.getMessage());
+        }
+        ArgumentCaptor<ReleasePlanRequest> planSave = ArgumentCaptor.forClass(ReleasePlanRequest.class);
+        verify(opsService).saveReleasePlan(eq(USER), eq(WS), eq("V9"), planSave.capture());
+        assertEquals("staging", planSave.getValue().getEnvironment(), "计划卡改的发布环境要生效");
+        assertEquals("partial", planSave.getValue().getCoverage(), "计划卡改的覆盖率要生效");
+    }
+
+    @Test
+    void planRejectsReleasePlanDependingOnNonVersionStep() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_task\",\"draft\":{\"title\":\"表单必填校验\",\"reqId\":\"P1\"}},"
+                + "{\"action\":\"save_release_plan\",\"draft\":{\"versionIdFromStep\":0}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建一个任务并给它建发布计划"));
+
+        assertEquals("answer", chat.getIntent());
+        assertNull(chat.getPlan());
+        verifyNoInteractions(opsService);
+    }
+
+    @Test
+    void planRejectsTaskDependencyPointingToNonTaskStep() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        modelSays("{\"intent\":\"plan\",\"plan\":{\"steps\":["
+                + "{\"action\":\"create_version\",\"draft\":{\"title\":\"1.2.0\",\"reqId\":\"P1\",\"targetDate\":\"2026-12-30\"}},"
+                + "{\"action\":\"move_task\",\"draft\":{\"taskIdFromStep\":0,\"targetColumn\":\"doing\"}}]}}");
+
+        AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("建版本再把上一步移到进行中"));
+
+        assertEquals("answer", chat.getIntent());
+        assertNull(chat.getPlan());
     }
 
     @Test

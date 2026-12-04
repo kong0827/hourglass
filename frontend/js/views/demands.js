@@ -1,6 +1,7 @@
 /* views/demands · 需求池：五态看板、主状态工作页与交付证据派生阶段 */
 
 import { API } from "../core/api.js";
+import { runPageCapability } from "../core/ai-field.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { openPrdPreview } from "../core/ai-prd.js";
 import { attachContinuation } from "../core/ai-continue.js";
@@ -4255,7 +4256,11 @@ function openDemandDialog(d){
   demandFormBaseline = demandFormSnapshot();
   updateDemandCheckResume();
   var demandDialog = $("dlgDemand");
-  if(demandDialog) demandDialog.dataset.aiMode = d ? "edit" : "create";
+  if(demandDialog){
+    demandDialog.dataset.aiMode = d ? "edit" : "create";
+    /* 表单里也带上目标 id，助手在编辑态同样能定位到这条需求 */
+    if(d){ demandDialog.dataset.aiDemand = d.id; } else { delete demandDialog.dataset.aiDemand; }
+  }
   UI.openModal(demandDialog, "input");
 }
 /* 已进入流转的需求只放开说明类字段；标题与类型锁住而不是提交后静默丢弃。
@@ -8543,6 +8548,33 @@ function openDemandById(id){
   });
 }
 
+/* 助手页能力桥：从详情回到可编辑表单，再交给字段级验收标准草稿（生成与采纳仍由用户确认） */
+function aiAcceptanceById(id){
+  if(!id) return;
+  var dlg = $("dlgDemand");
+  if(dlg && dlg.classList.contains("open") && editingDemandId === id){
+    runPageCapability("field.acceptance");
+    return;
+  }
+  closeDemandDetailIfOpen();
+  openDemandById(id).then(function(ok){
+    if(!ok) return;
+    setTimeout(function(){ runPageCapability("field.acceptance"); }, 220);
+  });
+}
+
+/* 助手页能力桥：按当前需求生成需求文档草稿，预览里人工确认后才落文档 */
+function aiPrdById(id){
+  if(!id) return;
+  var d = findDemand(id);
+  if(d){ openPrdPreview(d); return; }
+  API.get("/api/demands/" + encodeURIComponent(id)).then(function(row){
+    openPrdPreview(row);
+  }).catch(function(ex){
+    toast(ex.message || "需求不存在或无权查看", "warn");
+  });
+}
+
 /* 只读详情入口：供用例覆盖矩阵等外部视图跳转，查看者 / 无写权限也能打开 */
 function openDemandDetailById(id){
   return showDemandDetail(id);
@@ -8679,4 +8711,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById };

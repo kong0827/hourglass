@@ -83,8 +83,11 @@ class ProjectVersionServiceTest {
             mock(com.hourglass.mapper.DeliveryNoteMapper.class);
     private final com.hourglass.mapper.ProjectMilestoneMapper milestones =
             mock(com.hourglass.mapper.ProjectMilestoneMapper.class);
+    private final com.hourglass.mapper.VersionProjectMapper versionProjects =
+            mock(com.hourglass.mapper.VersionProjectMapper.class);
     private final ProjectVersionService service = new ProjectVersionService(versions, versionTasks, tasks, reqs,
-            access, lock, permissions, releases, releaseService, deletionTrace, commitments, deliveryNotes, milestones);
+            access, lock, permissions, releases, releaseService, deletionTrace, commitments, versionProjects,
+            deliveryNotes, milestones);
 
     @BeforeEach
     void setUp() {

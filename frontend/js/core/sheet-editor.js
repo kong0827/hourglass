@@ -272,12 +272,18 @@ export async function openSheetView(opts){
   }catch(e){ /* 版本差异时退回插件自带的 onSteady 注册 */ }
 
   var dirtySub = null;
-  if(!opts.readOnly && typeof opts.onDirty === "function" && typeof univer.onCommandExecuted === "function"){
-    dirtySub = univer.onCommandExecuted(function(command){
-      var id = command && command.id ? String(command.id) : "";
-      if(/selection|Selection|cursor|Cursor|focus|Focus|scroll|Scroll|activate|Activate|hover|Hover/.test(id)) return;
-      opts.onDirty();
-    });
+  if(!opts.readOnly && typeof opts.onDirty === "function"){
+    /* 实例本身没有 onCommandExecuted：命令事件在 ICommandService 上，旧写法恒为 undefined（改动不置脏） */
+    var cmdInjector = typeof univer.__getInjector === "function" ? univer.__getInjector() : null;
+    var UC = window.UniverCore;
+    var cmdService = cmdInjector && UC && UC.ICommandService ? cmdInjector.get(UC.ICommandService) : null;
+    if(cmdService && typeof cmdService.onCommandExecuted === "function"){
+      dirtySub = cmdService.onCommandExecuted(function(command){
+        var id = command && command.id ? String(command.id) : "";
+        if(/selection|Selection|cursor|Cursor|focus|Focus|scroll|Scroll|activate|Activate|hover|Hover/.test(id)) return;
+        opts.onDirty();
+      });
+    }
   }
 
   var mention = null;

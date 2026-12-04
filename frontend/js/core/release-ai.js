@@ -127,9 +127,9 @@ function onClick(e){
   }
 }
 
-function open(){
+function open(scopeOverride){
   buildPanel();
-  var scope = scopeFromHash();
+  var scope = scopeOverride || scopeFromHash();
   if(!scope){
     toast("先打开一份版本或发布计划的交付说明", "warn");
     return;
@@ -139,6 +139,11 @@ function open(){
   panel.hidden = false;
   document.body.classList.add("ai-release-open");
   generate();
+}
+
+/* 助手页能力桥：交付说明可能由外层面板调用，范围由当前页上下文给出，不依赖按钮与路由 */
+function openReleaseSummary(scope){
+  open(scope);
 }
 
 function close(){
@@ -270,4 +275,4 @@ function usageText(u){
   return (u.totalTokens || 0) + " tokens · " + (u.sourceLabel || "我的额度");
 }
 
-export { initReleaseAi };
+export { initReleaseAi, openReleaseSummary };

@@ -5,7 +5,7 @@ import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { openTaskById } from "../core/task-actions.js";
 import { showView } from "../core/router.js";
-import { UI, esc } from "../core/ui.js";
+import { UI, esc, toast } from "../core/ui.js";
 import { fmtMinutesShort } from "../lib/format.js";
 
 var teamData = null;
@@ -843,6 +843,18 @@ function hydrateDraft(d) {
   if (draft.loadedKey !== key && !draft.loading) loadDraft(d);
 }
 
+/* 助手桥：团队周回顾页的「起草」诉求直接复用本页 AI 起草，草稿仍需人工保存 */
+function aiRunTeamDraft(attempt){
+  attempt = attempt || 0;
+  if(!teamData || !draft){
+    /* 助手卡片常在刚切页时点击：等团队范围数据就绪再跑 */
+    if(attempt < 20){ setTimeout(function(){ aiRunTeamDraft(attempt + 1); }, 500); return; }
+    toast("请先把周回顾切到「团队」范围并等加载完成", "warn");
+    return;
+  }
+  runDraft(teamData);
+}
+
 function runDraft(d) {
   var st = draft;
   if (!st || st.aiBusy) return;
@@ -1156,4 +1168,4 @@ function currentTeamReportText() {
   return teamData ? teamReportText(teamData) : "";
 }
 
-export { renderTeamReview, renderTeamLoading, renderTeamError, applyMemberFilter, teamHasEvents, teamReportText, currentTeamReportText, closeDetailDrawer };
+export { renderTeamReview, renderTeamLoading, renderTeamError, applyMemberFilter, teamHasEvents, teamReportText, currentTeamReportText, closeDetailDrawer, aiRunTeamDraft };

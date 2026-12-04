@@ -106,6 +106,7 @@ const shot = async name => {
 };
 
 const created = { html: null, md: null };
+let renamedTitle = "";
 const testDocIds = () => {
   const rows = sqlRaw(`SELECT id FROM requirement_doc WHERE workspace_id='${WS}' AND title LIKE '${T_PREFIX}%'`);
   return (rows.stdout || "").trim().split("\n").filter(Boolean);
@@ -206,6 +207,8 @@ try{
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(id)}))`);
     await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.getElementById("reqDocTitle")
       && document.getElementById("reqDocTitle").value !== ""`, "编辑页与标题框就绪", 25000);
+    /* 存量 HTML / Markdown 读时升级：等统一编辑器画布真正挂载后再改标题保存 */
+    await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "统一编辑器画布已挂载", 30000);
   };
   /* 关闭编辑页：有未保存修改点「不保存」；干净草稿点「留在草稿」 */
   const closeEditorDiscard = async () => {
@@ -279,12 +282,25 @@ try{
     const act = sql(`SELECT COUNT(*) FROM work_activity WHERE workspace_id='${WS}' AND entity_type='requirement_doc'
       AND entity_id='${created.html}' AND detail LIKE '标题：%' AND detail LIKE '%改名%'`);
     assert(act === "1", "活动留痕记录标题变更（" + act + " 行）");
-    assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.html}'`) === "0", "只改标题不产生历史版本");
+    /* 存量 HTML 首次保存会转成统一快照，并把原文归档：恰好 1 版历史 */
+    assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.html}'`) === "1", "存量文档首次保存归档原文（1 版）");
+    assert(sql(`SELECT format FROM requirement_doc WHERE id='${created.html}'`) === "univer", "首次保存后格式转为统一快照");
     assert(await evaluate(`document.getElementById("reqDocTitle").value`) === newTitle, "保存后标题框保持新标题");
+
+    /* 已是统一快照：再只改标题不应再产生历史版本 */
+    renamedTitle = newTitle + "·二";
+    await setTitleInput(renamedTitle);
+    await blurTitleInput();
+    await sleep(250);
+    assert((await savedText()).indexOf("未保存") !== -1, "再次改名后进入未保存状态");
+    await evaluate(`document.getElementById("reqDocSave").click(); true`);
+    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "第二次保存完成", 15000);
+    assert(docTitleOf(created.html) === renamedTitle, "第二次改名已落库");
+    assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.html}'`) === "1", "统一快照只改标题不产生历史版本");
   });
 
   await section("[C] 空标题拦截与 Esc 还原", async () => {
-    const kept = T_PREFIX + "-富文本（改名）";
+    const kept = renamedTitle;
     await setTitleInput("");
     await blurTitleInput();
     await sleep(250);
@@ -305,22 +321,38 @@ try{
     assert(docTitleOf(created.html) === kept, "未保存的临时标题没有落库");
   });
 
-  await section("[D] Markdown：标题与正文一起保存", async () => {
+  await section("[D] Markdown：标题与正文一起保存（统一编辑器）", async () => {
     await closeEditorDiscard();
     await openEditor(created.md);
+    await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "统一编辑器画布就绪", 30000);
     const newTitle = T_PREFIX + "-第二篇（改）";
     await setTitleInput(newTitle);
+    /* 统一编辑器正文是画布：走应用内查找替换，与真实用户 Ctrl+F 改正文同一条链路 */
     await evaluate(`(() => {
-      const ta = document.getElementById("reqDocMdCanvas");
-      ta.value = ta.value.replace("第二篇正文", "第二篇正文补一句");
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      const t = document.getElementById("reqDocTitle");
+      t.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
       return true;
     })()`);
+    await waitFor(`(() => { const b = document.getElementById("reqFindBar"); return !!b && !b.hidden; })()`, "查找条打开", 5000);
+    await evaluate(`(() => {
+      const fi = document.getElementById("reqFindInput");
+      fi.value = "第二篇正文";
+      fi.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    await sleep(250);
+    await evaluate(`(() => {
+      document.getElementById("reqFindRepl").value = "第二篇正文补一句";
+      document.querySelector('#reqFindBar [data-req-find="replall"]').click();
+      return true;
+    })()`);
+    await sleep(400);
+    await evaluate(`document.querySelector('#reqFindBar [data-req-find="close"]').click(); true`);
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
     await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
     assert(docTitleOf(created.md) === newTitle, "标题与正文一起落库");
     assert(sql(`SELECT content LIKE '%补一句%' FROM requirement_doc WHERE id='${created.md}'`) === "1", "正文同步落库");
-    assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.md}'`) === "1", "正文变更留一版历史");
+    assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.md}'`) === "1", "正文变更留一版历史（归档原文）");
     await shot("md-title-saved");
   });
 
@@ -340,12 +372,12 @@ try{
     assert((await savedText()).indexOf("未保存") !== -1, "恢复草稿后置脏");
     await closeEditorDiscard();
     assert(await evaluate(`localStorage.getItem("hg.docDraft:${created.html}")`) == null, "放弃后本地草稿已清理");
-    assert(docTitleOf(created.html) === T_PREFIX + "-富文本（改名）", "放弃草稿不改服务端标题");
+    assert(docTitleOf(created.html) === renamedTitle, "放弃草稿不改服务端标题");
   });
 
   await section("[F] 切换文档时标题框重置", async () => {
     await openEditor(created.html);
-    assert(await evaluate(`document.getElementById("reqDocTitle").value`) === T_PREFIX + "-富文本（改名）", "打开第一篇显示其标题");
+    assert(await evaluate(`document.getElementById("reqDocTitle").value`) === renamedTitle, "打开第一篇显示其标题");
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.md)}))`);
     await waitFor(`document.getElementById("reqDocTitle").value === ${JSON.stringify(T_PREFIX + "-第二篇（改）")}`, "切换后标题重置", 15000);
     assert(await evaluate(`document.getElementById("reqDocTitle").value`) === T_PREFIX + "-第二篇（改）", "切到第二篇显示第二篇标题");

@@ -38,6 +38,9 @@ public interface ReleaseMapper {
                                                           @Param("taskIds") List<String> taskIds);
     /** Project-scoped current reads; the all-tasks guard deliberately includes trash and unbound tasks. */
     List<Task> selectActiveTasksByProjectForUpdate(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    /** 项目集级版本：一次锁住覆盖范围内全部项目的活动工作项 */
+    List<Task> selectActiveTasksByProjectsForUpdate(@Param("workspaceId") String workspaceId,
+                                                    @Param("projectIds") List<String> projectIds);
     List<Task> selectAllTasksByProjectForUpdate(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     List<VersionRelease> selectRecordsByProjectForUpdate(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     List<VersionRelease> selectRecordsForUpdate(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.VersionReleaseProjectMapper">
+
+  <select id="selectProjectIds" resultType="string">
+    SELECT project_id FROM version_release_project
+    WHERE workspace_id = #{workspaceId} AND release_id = #{releaseId}
+    ORDER BY project_id
+  </select>
+
+  <insert id="insertBatch">
+    INSERT INTO version_release_project (workspace_id, release_id, version_id, project_id) VALUES
+    <foreach collection="projectIds" item="projectId" separator=",">
+      (#{workspaceId}, #{releaseId}, #{versionId}, #{projectId})
+    </foreach>
+  </insert>
+
+  <delete id="deleteByRelease">
+    DELETE FROM version_release_project WHERE workspace_id = #{workspaceId} AND release_id = #{releaseId}
+  </delete>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM version_release_project WHERE workspace_id = #{workspaceId}
+  </delete>
+</mapper>

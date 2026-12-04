@@ -262,16 +262,17 @@ try{
     await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="close"]'); if(b) b.click(); return true; })()`);
   });
 
-  await section("[B] 富文本：Ctrl+F 打开同一查找条", async () => {
+  await section("[B] 富文本：读时升级到统一编辑器，Ctrl+F 仍可用", async () => {
     await closeEditorDiscard();
     await openEditor(created.html);
-    /* SunEditor 异步挂载：等可编辑区出现且正文已灌入，避免查找跑在空文档上 */
-    await waitFor(`(() => { const el = document.querySelector("#reqDocEditPage .sun-editor-editable"); return !!el && el.textContent.indexOf("目标词") !== -1; })()`, "富文本正文就绪", 10000);
+    /* html 存量文档不再进 SunEditor：读时升级为统一编辑器 */
+    await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "富文本升级为统一编辑器", 30000);
+    await sleep(600);
     await ctrlF();
     await waitFor(`(() => { const b = document.getElementById("reqFindBar"); return !!b && !b.hidden; })()`, "查找条出现", 5000);
     await typeFind("目标词");
     await sleep(300);
-    assert((await findCount()).indexOf("1 / 2") === 0, "富文本命中 2 处：" + (await findCount()));
+    assert((await findCount()).indexOf("1 / 2") === 0, "富文本（已升级）命中 2 处：" + (await findCount()));
     await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="close"]'); if(b) b.click(); return true; })()`);
   });
 
@@ -341,37 +342,22 @@ try{
     })()`);
   });
 
-  await section("[E] 引用入口按格式显隐 + Ctrl+K", async () => {
-    await closeEditorDiscard();
-    await openEditor(created.md);
-    const mdRef = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !!b && b.style.display !== "none"; })()`);
-    assert(mdRef, "Markdown 显示「引用」入口");
-    await ctrlK();
-    await waitFor(`!!document.getElementById("dlgReqRefPick") && document.getElementById("dlgReqRefPick").classList.contains("open")`, "引用选择器打开", 5000);
-    assert(true, "Markdown Ctrl+K 打开引用选择器");
-    await evaluate(`(() => { const b = document.getElementById("reqRefPickCancel"); if(b) b.click(); return true; })()`);
-
-    await closeEditorDiscard();
-    await openEditor(created.html);
-    await waitFor(`!!document.querySelector("#reqDocEditPage .sun-editor-editable")`, "富文本正文就绪", 10000);
-    const htmlRef = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !!b && b.style.display !== "none"; })()`);
-    assert(htmlRef, "富文本显示「引用」入口");
-    await ctrlK();
-    await waitFor(`!!document.getElementById("dlgReqRefPick") && document.getElementById("dlgReqRefPick").classList.contains("open")`, "富文本引用选择器打开", 5000);
-    assert(true, "富文本 Ctrl+K 打开引用选择器");
-    await evaluate(`(() => { const b = document.getElementById("reqRefPickCancel"); if(b) b.click(); return true; })()`);
-
-    await closeEditorDiscard();
-    await openEditor(created.univer);
-    await waitFor(`!!document.querySelector('#reqDocUniverBody [data-u-comp="workbench-layout"]')`, "在线文档画布就绪", 30000);
-    const univerRef = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !!b && b.style.display === "none"; })()`);
-    assert(univerRef, "在线文档隐藏「引用」入口");
-
+  await section("[E] 统一编辑器与表格都隐藏「引用」入口", async () => {
+    for(const [id, label] of [[created.md, "Markdown"], [created.html, "富文本"], [created.univer, "在线文档"]]){
+      await closeEditorDiscard();
+      await openEditor(id);
+      await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, label + "编辑器就绪", 30000);
+      await sleep(400);
+      const hidden = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn");
+        return !b || b.style.display === "none" || b.hidden === true; })()`);
+      assert(hidden, label + "（统一编辑器）隐藏「引用」入口");
+    }
     await closeEditorDiscard();
     await openEditor(created.sheet);
     await waitFor(`!!document.querySelector('#reqDocSheetBody [data-u-comp="workbench-layout"]')`, "表格画布就绪", 30000);
-    const sheetRef = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !!b && b.style.display === "none"; })()`);
-    assert(sheetRef, "表格隐藏「引用」入口");
+    const sheetHidden = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn");
+      return !b || b.style.display === "none" || b.hidden === true; })()`);
+    assert(sheetHidden, "表格隐藏「引用」入口");
   });
 
   await section("[F] 阅读渲染：装饰、评论高亮与同版本缓存", async () => {
@@ -384,7 +370,7 @@ try{
     await evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");
       const doc = await API.get("/api/req-docs/${created.md}");
-      await API.put("/api/req-docs/${created.md}", { title: doc.title, content: ${JSON.stringify(markdown)} });
+      await API.put("/api/req-docs/${created.md}", { title: doc.title, content: ${JSON.stringify(markdown)}, format: "markdown" });
       await API.post("/api/req-docs/${created.md}/comments", { content: "第一条引用评论", quoteText: "第一段引用评论" });
       await API.post("/api/req-docs/${created.md}/comments", { content: "第二条引用评论", quoteText: "性能验证标题" });
       return true;
@@ -420,33 +406,27 @@ try{
     })()`);
   });
 
-  await section("[G] Markdown 纯编辑：轻量大纲与保存保留选区", async () => {
-    /* 回归守卫：干净状态（无未保存修改）打开也要立即渲染预览与大纲 */
-    await evaluate(`localStorage.setItem("ds.reqMdMode", "split"); true`);
-    await openEditor(created.md);
-    await waitFor(`document.getElementById("reqDocMdPreview").textContent.indexOf("渲染缓存正文") !== -1`, "干净状态打开即渲染预览", 10000);
-    assert(true, "无未保存修改时打开 Markdown：分屏预览直接渲染");
-    await waitFor(`document.getElementById("reqDocTocBody").querySelectorAll('[data-toc-go]').length >= 2`, "干净状态打开即生成大纲", 5000);
-    assert(true, "无未保存修改时打开 Markdown：大纲直接生成");
-    await evaluate(`localStorage.setItem("ds.reqMdMode", "edit"); true`);
-    await openEditor(created.md);
-    const previewBefore = await evaluate(`document.getElementById("reqDocMdPreview").innerHTML`);
-    await evaluate(`(() => {
-      const canvas = document.getElementById("reqDocMdCanvas");
-      canvas.value = canvas.value + "\\n## 新增轻量标题\\n";
-      canvas.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
+  await section("[G] 统一编辑器：干净打开即生成大纲，保存后无升级提示", async () => {
+    const gid = await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      const de = await import("./js/core/doc-editor.js");
+      await de.ensureVendor();
+      const snap = window.UniverDocsUi.convertClipboardHtmlToDocumentData(
+        "<h1>总览</h1><p>正文</p><h2>细节</h2><p>更多</p>", "e2e-consistency-toc");
+      const d = await API.post("/api/req-docs", { title: "${T_PREFIX}-大纲", content: JSON.stringify(snap),
+        format: "univer", docType: "other", status: "draft", visibility: "team" });
+      return d.id;
     })()`);
-    await waitFor(`document.getElementById("reqDocTocBody").textContent.indexOf("新增轻量标题") !== -1`, "纯编辑模式大纲更新", 5000);
-    assert(await evaluate(`document.getElementById("reqDocMdPreview").innerHTML`) === previewBefore, "纯编辑模式不渲染隐藏预览");
-    await evaluate(`document.querySelector('#reqDocMdSeg [data-md-mode="split"]').click(); true`);
-    await waitFor(`document.getElementById("reqDocMdPreview").textContent.indexOf("新增轻量标题") !== -1`, "切回分屏后预览更新", 5000);
-    assert(true, "切回分屏时按需渲染完整预览");
-    await evaluate(`(() => { const c = document.getElementById("reqDocMdCanvas"); c.focus(); c.setSelectionRange(2, 2); return true; })()`);
+    created.g = gid;
+    await closeEditorDiscard();
+    await openEditor(gid);
+    await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "统一编辑器就绪", 30000);
+    await waitFor(`document.getElementById("reqDocTocBody").querySelectorAll('[data-toc-go]').length >= 2`, "干净打开即生成大纲", 8000);
+    assert(true, "无未保存修改时打开：大纲直接生成");
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
-    assert(await evaluate(`document.getElementById("reqDocMdCanvas").selectionStart`) === 2, "保存后正文与选区均保留");
-    await evaluate(`localStorage.setItem("ds.reqMdMode", "split"); true`);
+    await sleep(1500);
+    const noteHidden = await evaluate(`(() => { const n = document.getElementById("reqDocUpgradeNote"); return !n || n.hidden === true; })()`);
+    assert(noteHidden, "已是统一快照的文档保存后不出现升级提示");
   });
 
   console.log("\n汇总：失败 " + failed + " 项");

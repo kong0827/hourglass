@@ -1106,4 +1106,9 @@ window.addEventListener("ds:reqs-loaded", function(){
   renderPortfolio();
 });
 
-export { enterPortfolioView, loadPortfolio };
+/* 助手桥：组合概览页的「分析」诉求直接打开本页 AI 分析浮层 */
+function openPortfolioAi(){
+  openAiSheet();
+}
+
+export { enterPortfolioView, loadPortfolio, openPortfolioAi };

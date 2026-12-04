@@ -90,6 +90,11 @@ public class VersionReleaseService {
     /** 发布提醒除随发工作项负责人外，还覆盖手动名单与提测收件人：权限收口在服务侧 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMembers;
+    /** 项目集级版本：覆盖项目与单次发布实际覆盖项目；缺省时按旧口径只视为版本所属项目。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionReleaseProjectMapper releaseProjects;
     private final ObjectMapper json;
     private final NumberSeqService numberSeq;
     private final TransactionTemplate notificationTx;
@@ -973,12 +978,18 @@ public class VersionReleaseService {
         }
         response.setWarnings(c.warnings);
         response.setNotices(c.notices);
-        response.setRequiresDeviationReason(!c.warnings.isEmpty());
+        response.setReleaseProjectIds(c.releaseProjectIds);
+        response.setPartialRelease(c.releaseProjectIds.size() < c.coverageProjectIds.size());
+        if (versionProjects != null) {
+            response.setCoverageProjects(versionProjects.selectCoverageViews(workspaceId, Collections.singletonList(versionId)));
+        }
+        response.setRequiresDeviationReason(!c.warnings.isEmpty() || c.coverageDeviation);
         ReleaseCheckResponse testCheck = evaluate(workspaceId, version, c.plan);
         response.setTestCheck(testCheck);
         boolean testBlocked = "block".equals(testCheck.getVerdict());
         response.setCanPublish(!request.getActualTaskIds().isEmpty()
                 && (c.warnings.isEmpty() || request.getDeviationReason() != null)
+                && (!c.coverageDeviation || request.getDeviationReason() != null)
                 && (!testBlocked || request.getDeviationReason() != null));
         response.setScopeToken(token(version, c, request));
         return response;
@@ -1000,6 +1011,7 @@ public class VersionReleaseService {
                 throw new AppException(409, "重复提交标识已用于不同的发布内容");
             }
             repeated.setItems(mapper.selectItemsForUpdate(workspaceId, repeated.getId()));
+            hydrateReleaseProjects(workspaceId, repeated);
             return repeated;
         }
         Context c = context(workspaceId, version, request);
@@ -1007,6 +1019,10 @@ public class VersionReleaseService {
                 || !token(version, c, request).equals(request.getScopeToken())) throw new AppException(409, "确认上下文已变化，请重新预览");
         boolean success = "success".equals(request.getResult());
         if (c.scopeDeviation && request.getDeviationReason() == null) throw new AppException(422, "计划或任务版本偏离必须说明原因");
+        /* 部分发布或含未就绪项目仍允许记录事实，但必须留下偏差原因 */
+        if (success && c.coverageDeviation && request.getDeviationReason() == null) {
+            throw new AppException(422, "部分发布或含未就绪项目，请填写偏差原因");
+        }
         if (success && request.getActualTaskIds().isEmpty()) throw new AppException(422, "成功记录必须明确选择实际任务");
         if (success && !c.warnings.isEmpty() && request.getDeviationReason() == null) throw new AppException(422, "异常事实必须填写「未按计划发布的原因」");
         /* 发布检查阻断项不禁止记录事实，但必须留下未按计划发布的原因；结论随记录冻结 */
@@ -1044,6 +1060,9 @@ public class VersionReleaseService {
         record.setRequestHash(hash);
         record.setPlanSnapshot(planSnapshot(c.plan, testCheck));
         insertRecordWithNo(record);
+        if (releaseProjects != null && c.releaseProjectIds != null && !c.releaseProjectIds.isEmpty()) {
+            releaseProjects.insertBatch(workspaceId, record.getId(), versionId, c.releaseProjectIds);
+        }
         Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
         for (String id : request.getActualTaskIds()) {
             Task task = c.actual.get(id);
@@ -1123,7 +1142,15 @@ public class VersionReleaseService {
         }
         VersionRelease saved = mapper.selectByKeyForUpdate(workspaceId, versionId, request.getIdempotencyKey());
         saved.setItems(mapper.selectItemsForUpdate(workspaceId, saved.getId()));
+        hydrateReleaseProjects(workspaceId, saved);
         return saved;
+    }
+
+    /** 发布记录的实际覆盖项目；非集级版本没有行，保持空列表。 */
+    private void hydrateReleaseProjects(String workspaceId, VersionRelease record) {
+        if (releaseProjects != null && record != null && record.getId() != null) {
+            record.setReleaseProjectIds(releaseProjects.selectProjectIds(workspaceId, record.getId()));
+        }
     }
 
     public List<VersionRelease> records(String userId, String workspaceId, String versionId) {
@@ -1138,6 +1165,7 @@ public class VersionReleaseService {
                 : found == null ? Collections.emptyList() : Collections.singletonList(found);
         for (VersionRelease record : records) {
             record.setItems(mapper.selectItems(workspaceId, record.getId()));
+            hydrateReleaseProjects(workspaceId, record);
             if (record.getRelatedReleaseId() != null) {
                 record.setRelatedReleaseNo(mapper.selectReleaseNo(workspaceId, record.getRelatedReleaseId()));
             }
@@ -1298,10 +1326,17 @@ public class VersionReleaseService {
         List<String> notices = new ArrayList<String>();
         List<Task> scope;
         boolean scopeDeviation;
+        /** 版本覆盖项目；没有显式覆盖行时只包含 version.reqId。 */
+        List<String> coverageProjectIds;
+        /** 本次发布实际覆盖的项目。 */
+        List<String> releaseProjectIds;
+        /** 部分发布或含未就绪项目：成功时必须填写偏差原因。 */
+        boolean coverageDeviation;
     }
 
     private Context context(String workspaceId, ProjectVersion version, ReleasePreviewRequest r) {
         Context c = new Context();
+        c.coverageProjectIds = coverageProjectIds(workspaceId, version);
         c.project = mapper.selectProjectForUpdate(workspaceId, version.getReqId());
         if (c.project == null) throw AppException.notFound("项目不存在");
         Map<String, Object> membership = memberMapper.selectDeliveryAccessForUpdate(workspaceId, r.getExecutorUserId(), null);
@@ -1338,7 +1373,9 @@ public class VersionReleaseService {
             if (!Objects.equals(c.plan.getEnvironment(), r.getEnvironment()) || !Objects.equals(c.plan.getCoverage(), r.getCoverage())
                     || !new HashSet<String>(c.plan.getTargetKeys()).equals(new HashSet<String>(r.getTargetKeys()))) c.warnings.add("实际环境或目标范围偏离计划");
         }
-        for (Demand demand : mapper.selectDemandsByProjectForUpdate(workspaceId, version.getReqId())) c.demands.put(demand.getId(), demand);
+        for (String projectId : c.coverageProjectIds) {
+            for (Demand demand : mapper.selectDemandsByProjectForUpdate(workspaceId, projectId)) c.demands.put(demand.getId(), demand);
+        }
         /* 存量跨项目关联（sql/106 口径 7）：任务的需求可能属于其他项目，
            快照仍要留下需求编号与标题；按空间批量补齐，只读展示，不改关联本身 */
         List<String> legacyDemandIds = new ArrayList<String>();
@@ -1369,11 +1406,11 @@ public class VersionReleaseService {
             if ("rollback".equals(r.getOperation())) {
                 if (!c.relatedItems.containsKey(id)) throw AppException.badRequest("回滚任务必须是关联成功事件的实际任务子集");
                 task = mapper.selectTaskForUpdate(workspaceId, id);
-                if (task != null && version.getReqId().equals(task.getReqId())) c.actual.put(id, task);
+                if (task != null && c.coverageProjectIds.contains(task.getReqId())) c.actual.put(id, task);
                 continue;
             }
             if (task == null) throw AppException.badRequest("实际任务不存在或不在当前版本范围");
-            if (!workspaceId.equals(task.getWorkspaceId()) || !version.getReqId().equals(task.getReqId())) throw AppException.badRequest("实际任务必须属于同一空间及项目");
+            if (!workspaceId.equals(task.getWorkspaceId()) || !c.coverageProjectIds.contains(task.getReqId())) throw AppException.badRequest("实际任务必须属于同一空间及版本覆盖项目");
             c.actual.put(id, task);
             if (c.plan != null && !c.planned.containsKey(id)) c.warnings.add("任务 " + id + " 不在计划范围");
             /* occurredAt 存的是 UTC：完成日是本地日，比较前先换算到同一时区，否则跨零点会误报完成日晚于实际时间 */
@@ -1425,7 +1462,62 @@ public class VersionReleaseService {
         tokenTasks.addAll(c.planned.values());
         tokenTasks.addAll(c.actual.values());
         populateTaskVersions(workspaceId, tokenTasks);
+        c.releaseProjectIds = selectReleaseProjects(c, r);
+        c.coverageDeviation = c.releaseProjectIds.size() < c.coverageProjectIds.size()
+                || hasNotReadyProject(workspaceId, version.getId(), c.releaseProjectIds);
         return c;
+    }
+
+    /** 版本覆盖项目；没有显式覆盖行时回落为所属项目，保持旧版本口径。 */
+    private List<String> coverageProjectIds(String workspaceId, ProjectVersion version) {
+        if (versionProjects == null) {
+            return Collections.singletonList(version.getReqId());
+        }
+        List<String> ids = versionProjects.selectProjectIds(workspaceId, version.getId());
+        if (ids == null || ids.isEmpty()) {
+            return Collections.singletonList(version.getReqId());
+        }
+        return ids;
+    }
+
+    /** 本次实际发布项目必须是覆盖范围的子集；不填表示覆盖范围全部项目。 */
+    private List<String> selectReleaseProjects(Context c, ReleasePreviewRequest r) {
+        List<String> requested = r.getReleaseProjectIds();
+        if (requested == null || requested.isEmpty()) {
+            return new ArrayList<String>(c.coverageProjectIds);
+        }
+        for (String projectId : requested) {
+            if (!c.coverageProjectIds.contains(projectId)) {
+                throw AppException.badRequest("发布项目不在版本覆盖范围内：" + projectId);
+            }
+        }
+        return new ArrayList<String>(requested);
+    }
+
+    /** 项目就绪 = 有工作项、无阻塞且全部完成；未就绪仍可发布，但必须记录偏差原因。 */
+    private boolean hasNotReadyProject(String workspaceId, String versionId, List<String> projectIds) {
+        if (versionProjects == null) {
+            return false;
+        }
+        Map<String, com.hourglass.dto.VersionCoverageView> views =
+                new HashMap<String, com.hourglass.dto.VersionCoverageView>();
+        for (com.hourglass.dto.VersionCoverageView view :
+                versionProjects.selectCoverageViews(workspaceId, Collections.singletonList(versionId))) {
+            views.put(view.getProjectId(), view);
+        }
+        for (String projectId : projectIds) {
+            com.hourglass.dto.VersionCoverageView view = views.get(projectId);
+            if (view == null) {
+                continue;
+            }
+            int tasks = view.getTaskCount() == null ? 0 : view.getTaskCount();
+            int done = view.getDoneCount() == null ? 0 : view.getDoneCount();
+            int blocked = view.getBlockedCount() == null ? 0 : view.getBlockedCount();
+            if (tasks <= 0 || blocked > 0 || done < tasks) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Hydrate every locked task instance from the same batched current binding reads. */
@@ -1472,6 +1564,8 @@ public class VersionReleaseService {
         r.setOccurredAt(r.getOccurredAt().withOffsetSameInstant(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS));
         r.setPlanId(Texts.trimToNull(r.getPlanId())); r.setRelatedReleaseId(Texts.trimToNull(r.getRelatedReleaseId())); r.setDeviationReason(Texts.trimToNull(r.getDeviationReason()));
         r.setActualTaskIds(identities(r.getActualTaskIds(), 32, "实际任务"));
+        r.setReleaseProjectIds(r.getReleaseProjectIds() == null ? null
+                : identities(r.getReleaseProjectIds(), 32, "发布项目"));
         r.setTargetKeys(identities(r.getTargetKeys() == null ? Collections.<String>emptyList() : r.getTargetKeys(), 128, "发布目标"));
         validateDimensions(r.getEnvironment(), r.getCoverage());
         String artifactRef = Texts.trimToNull(r.getArtifactRef());
@@ -1517,6 +1611,7 @@ public class VersionReleaseService {
         input.put("planId", r.getPlanId()); input.put("occurredAt", r.getOccurredAt()); input.put("environment", r.getEnvironment()); input.put("targetKeys", r.getTargetKeys()); input.put("coverage", r.getCoverage());
         input.put("artifactRef", r.getArtifactRef()); input.put("artifactDigest", r.getArtifactDigest()); input.put("operation", r.getOperation()); input.put("relatedReleaseId", r.getRelatedReleaseId());
         input.put("actualTaskIds", r.getActualTaskIds()); input.put("executorUserId", r.getExecutorUserId()); input.put("deviationReason", r.getDeviationReason());
+        input.put("releaseProjectIds", c.releaseProjectIds != null ? c.releaseProjectIds : r.getReleaseProjectIds());
         return digest(encode(Arrays.asList(input, version, c.project, c.plan, c.plannedVersion, c.plannedScope, c.scope, c.planned, c.actual, c.demands, c.related, c.executor)));
     }
 

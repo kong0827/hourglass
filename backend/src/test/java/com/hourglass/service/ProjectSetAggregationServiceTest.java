@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.dto.CrossProjectVersionRow;
 import com.hourglass.dto.ProjectSetVersionReleaseResponse;
 import com.hourglass.dto.ReleasePlanRow;
+import com.hourglass.dto.VersionCoverageView;
 import com.hourglass.entity.ProjectSet;
 import com.hourglass.entity.Requirement;
 import com.hourglass.mapper.ProjectSetMapper;
@@ -91,6 +92,31 @@ class ProjectSetAggregationServiceTest {
     }
 
     @Test
+    void containerOwnedSetVersionCountsOnceWhenItCoversProjects() {
+        when(sets.selectById(WS, SET)).thenReturn(projectSet());
+        when(access.canManage(WS, USER)).thenReturn(false);
+        when(access.hiddenProjectIds(WS, USER)).thenReturn(new HashSet<String>(Collections.singletonList("P2")));
+        when(reqs.selectBySet(WS, SET)).thenReturn(Arrays.asList(
+                project("P1", null, false),
+                project("P2", null, false),
+                project("P3", ProjectAccessService.CONTAINER_SPLIT, false)));
+        CrossProjectVersionRow containerVersion = version("V3", "P3", "planned");
+        containerVersion.setCoverageProjects(Collections.singletonList(coverage("V3", "P1")));
+        when(phaseService.crossProjectVersions(WS, USER, SET)).thenReturn(Arrays.asList(
+                version("V1", "P1", "active"),
+                containerVersion));
+        when(releaseService.planScheduleForSet(USER, WS, SET))
+                .thenReturn(Collections.<ReleasePlanRow>emptyList());
+
+        ProjectSetVersionReleaseResponse out = service.versionRelease(WS, USER, SET);
+
+        /* 容器承接的集级版本已覆盖子项目，属于真实版本，需计入一次 */
+        assertEquals(Integer.valueOf(2), out.getSummary().getVersionCount());
+        assertEquals(Integer.valueOf(1), out.getSummary().getActiveVersionCount());
+        assertEquals(Integer.valueOf(2), out.getSummary().getPendingVersionCount());
+    }
+
+    @Test
     void managerSeesEmptySetWithZeroCounts() {
         when(sets.selectById(WS, SET)).thenReturn(projectSet());
         when(access.canManage(WS, USER)).thenReturn(true);
@@ -133,5 +159,12 @@ class ProjectSetAggregationServiceTest {
         row.setReqId(reqId);
         row.setVersionStatus(status);
         return row;
+    }
+
+    private static VersionCoverageView coverage(String versionId, String projectId) {
+        VersionCoverageView view = new VersionCoverageView();
+        view.setVersionId(versionId);
+        view.setProjectId(projectId);
+        return view;
     }
 }

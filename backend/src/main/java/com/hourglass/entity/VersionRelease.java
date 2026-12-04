@@ -47,5 +47,7 @@ public class VersionRelease {
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String requestHash;
     private String planSnapshot;
+    /** 本次实际发布的覆盖项目（集级版本）；非持久化，读取时按 version_release_project 现查。 */
+    private List<String> releaseProjectIds = new ArrayList<String>();
     private List<VersionReleaseItem> items = new ArrayList<VersionReleaseItem>();
 }

@@ -13,6 +13,7 @@ import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.VersionCommitmentMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,8 @@ public class ProjectVersionService {
     /** 删除不可逆：版本自身没有独立时间线，删除后只剩任务侧变更，必须留墓碑 */
     private final DeletionTraceService deletionTrace;
     private final VersionCommitmentMapper commitmentMapper;
+    /** 版本覆盖项目：项目集级版本一次声明多个参与项目 */
+    private final VersionProjectMapper versionProjectMapper;
     /** 交付说明快照可能已对外分享：有快照的版本只能归档，不能删除 */
     private final com.hourglass.mapper.DeliveryNoteMapper deliveryNotes;
     /** 发布型里程碑引用版本：有引用的版本不能删除，避免里程碑悬空 */
@@ -67,6 +70,7 @@ public class ProjectVersionService {
                                  DeliveryScopeLock scopeLock, ReleasePermissionService permissions,
                                  com.hourglass.mapper.ReleaseMapper releases, VersionReleaseService releaseService,
                                  DeletionTraceService deletionTrace, VersionCommitmentMapper commitmentMapper,
+                                 VersionProjectMapper versionProjectMapper,
                                  com.hourglass.mapper.DeliveryNoteMapper deliveryNotes,
                                  com.hourglass.mapper.ProjectMilestoneMapper milestoneMapper) {
         this.versionMapper = versionMapper;
@@ -80,6 +84,7 @@ public class ProjectVersionService {
         this.releaseService = releaseService;
         this.deletionTrace = deletionTrace;
         this.commitmentMapper = commitmentMapper;
+        this.versionProjectMapper = versionProjectMapper;
         this.deliveryNotes = deliveryNotes;
         this.milestoneMapper = milestoneMapper;
     }
@@ -98,6 +103,7 @@ public class ProjectVersionService {
             version.setCanManageReleasePlan(manage);
             version.setCanPublish(manage);
         }
+        enrichCoverage(workspaceId, Collections.singletonList(version));
         return version;
     }
 
@@ -151,7 +157,28 @@ public class ProjectVersionService {
                 version.setCanPublish(manage);
             }
         }
+        enrichCoverage(workspaceId, versions);
         return versions;
+    }
+
+    /** 一次批量补齐覆盖项目与逐项目就绪事实，避免 N+1。 */
+    private void enrichCoverage(String workspaceId, List<ProjectVersion> versions) {
+        if (versions == null || versions.isEmpty()) {
+            return;
+        }
+        List<String> ids = new ArrayList<String>();
+        for (ProjectVersion version : versions) {
+            ids.add(version.getId());
+        }
+        Map<String, List<com.hourglass.dto.VersionCoverageView>> grouped =
+                new HashMap<String, List<com.hourglass.dto.VersionCoverageView>>();
+        for (com.hourglass.dto.VersionCoverageView row : versionProjectMapper.selectCoverageViews(workspaceId, ids)) {
+            grouped.computeIfAbsent(row.getVersionId(), key -> new ArrayList<com.hourglass.dto.VersionCoverageView>()).add(row);
+        }
+        for (ProjectVersion version : versions) {
+            List<com.hourglass.dto.VersionCoverageView> rows = grouped.get(version.getId());
+            version.setCoverageProjects(rows == null ? Collections.emptyList() : rows);
+        }
     }
 
     public List<Task> taskOptions(String workspaceId, String reqId) {
@@ -169,12 +196,41 @@ public class ProjectVersionService {
         return tasks;
     }
 
+    /** 集级版本：一次返回覆盖范围内全部项目的候选工作项，供新建/调整范围时勾选。 */
+    public List<Task> taskOptionsForProjects(String workspaceId, String reqId, List<String> projectIds, String userId) {
+        requireProject(workspaceId, reqId);
+        projectAccess.assertView(workspaceId, userId, reqId);
+        List<String> scope = projectIds == null || projectIds.isEmpty()
+                ? Collections.singletonList(reqId) : projectIds;
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = new ArrayList<Task>();
+        Set<String> seen = new LinkedHashSet<String>();
+        for (String projectId : scope) {
+            projectAccess.assertView(workspaceId, userId, projectId);
+            for (Task task : versionTaskMapper.selectOptionsByReq(workspaceId, projectId, userId, viewerId, seeAllDrafts)) {
+                if (seen.add(task.getId())) {
+                    tasks.add(task);
+                }
+            }
+        }
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        publications.enrichTasks(workspaceId, tasks);
+        return tasks;
+    }
+
     @Transactional
     public ProjectVersion create(String userId, String workspaceId, ProjectVersionSaveRequest req) {
         requireProject(workspaceId, req.getReqId());
         projectAccess.assertWrite(workspaceId, userId, req.getReqId());
-        scopeLock.lockProjects(workspaceId, req.getReqId());
+        List<String> coverage = resolveCoverageProjects(workspaceId, userId, req.getReqId(), req.getProjectIds());
+        scopeLock.lockProjects(workspaceId, lockIds(req.getReqId(), coverage));
         projectAccess.assertWriteForUpdate(workspaceId, userId, req.getReqId());
+        for (String projectId : coverage) {
+            if (!projectId.equals(req.getReqId())) {
+                projectAccess.assertWriteForUpdate(workspaceId, userId, projectId);
+            }
+        }
         validateDates(req);
         String name = normalizeName(req.getName());
         requireUniqueName(workspaceId, req.getReqId(), name, null);
@@ -188,6 +244,9 @@ public class ProjectVersionService {
         version.setStartDate(req.getStartDate());
         version.setTargetDate(req.getTargetDate());
         versionMapper.insert(version);
+        if (req.getProjectIds() != null) {
+            saveCoverage(userId, workspaceId, version, coverage, req.getTaskChangeReason());
+        }
         if (req.getTaskIds() != null) {
             applyTasks(userId, version, req.getTaskIds(), req.getTaskChangeReason(), false);
         }
@@ -203,7 +262,16 @@ public class ProjectVersionService {
     public ProjectVersion update(String userId, String workspaceId, String id, ProjectVersionSaveRequest req) {
         ProjectVersion old = get(workspaceId, id);
         projectAccess.assertView(workspaceId, userId, old.getReqId());
-        scopeLock.lockProjects(workspaceId, old.getReqId());
+        List<String> currentCoverage = versionProjectMapper.selectProjectIds(workspaceId, id);
+        List<String> nextCoverage = req.getProjectIds() == null ? null
+                : resolveCoverageProjects(workspaceId, userId, old.getReqId(), req.getProjectIds());
+        List<String> lockIds = new ArrayList<String>();
+        lockIds.add(old.getReqId());
+        lockIds.addAll(currentCoverage);
+        if (nextCoverage != null) {
+            lockIds.addAll(nextCoverage);
+        }
+        scopeLock.lockProjects(workspaceId, lockIds.toArray(new String[0]));
         old = getForUpdate(workspaceId, id);
         if (!java.util.Objects.equals(req.getRevision(), old.getRevision())) {
             throw new AppException(409, "版本已被其他人修改，请刷新后重试");
@@ -213,6 +281,13 @@ public class ProjectVersionService {
             throw AppException.badRequest("版本不能移到其他项目");
         }
         projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+        if (nextCoverage != null) {
+            for (String projectId : nextCoverage) {
+                if (!projectId.equals(old.getReqId())) {
+                    projectAccess.assertWriteForUpdate(workspaceId, userId, projectId);
+                }
+            }
+        }
         String name = normalizeName(req.getName());
         requireUniqueName(workspaceId, old.getReqId(), name, id);
         if ("released".equals(old.getStatus())) {
@@ -234,6 +309,9 @@ public class ProjectVersionService {
         old.setStatus(nextStatus);
         if (versionMapper.update(old) != 1) {
             throw new AppException(409, "版本已被其他人修改，请刷新后重试");
+        }
+        if (nextCoverage != null) {
+            saveCoverage(userId, workspaceId, old, nextCoverage, req.getTaskChangeReason());
         }
         if (req.getTaskIds() != null) {
             applyTasks(userId, old, req.getTaskIds(), req.getTaskChangeReason(), true);
@@ -511,9 +589,16 @@ public class ProjectVersionService {
             }
             selected.add(id);
         }
+        List<String> coverage = coverageOf(version);
         Map<String, Task> available = new java.util.TreeMap<String, Task>();
-        for (Task task : releases.selectActiveTasksByProjectForUpdate(version.getWorkspaceId(), version.getReqId())) {
-            available.put(task.getId(), task);
+        if (coverage.size() == 1 && coverage.get(0).equals(version.getReqId())) {
+            for (Task task : releases.selectActiveTasksByProjectForUpdate(version.getWorkspaceId(), version.getReqId())) {
+                available.put(task.getId(), task);
+            }
+        } else {
+            for (Task task : releases.selectActiveTasksByProjectsForUpdate(version.getWorkspaceId(), coverage)) {
+                available.put(task.getId(), task);
+            }
         }
         for (String taskId : selected) {
             if (!available.containsKey(taskId)) {
@@ -537,8 +622,11 @@ public class ProjectVersionService {
         projectAccess.assertWriteForUpdate(version.getWorkspaceId(), userId, version.getReqId());
         for (Task previous : changed) {
             Task task = scopeLock.lockTask(version.getWorkspaceId(), previous.getId());
-            if (task.getDeletedAt() != null || !version.getReqId().equals(task.getReqId())) {
+            if (task.getDeletedAt() != null || !coverage.contains(task.getReqId())) {
                 throw new AppException(409, "任务所属项目或状态已变化，请刷新后重试");
+            }
+            if (!version.getReqId().equals(task.getReqId())) {
+                projectAccess.assertWriteForUpdate(version.getWorkspaceId(), userId, task.getReqId());
             }
             List<String> oldIds = before.get(task.getId());
             List<String> newIds = new ArrayList<String>(oldIds);
@@ -597,6 +685,92 @@ public class ProjectVersionService {
             throw new AppException(409, "承诺基线写入冲突，请刷新后重试");
         }
         version.setCommitmentAt(java.time.LocalDateTime.now());
+    }
+
+    /** 显式覆盖项目；空行回落到 req_id，与存量版本口径一致。 */
+    private List<String> coverageOf(ProjectVersion version) {
+        List<String> ids = versionProjectMapper.selectProjectIds(version.getWorkspaceId(), version.getId());
+        if (ids == null || ids.isEmpty()) {
+            return Collections.singletonList(version.getReqId());
+        }
+        return ids;
+    }
+
+    private static String[] lockIds(String reqId, List<String> coverage) {
+        LinkedHashSet<String> ids = new LinkedHashSet<String>();
+        ids.add(reqId);
+        ids.addAll(coverage);
+        return ids.toArray(new String[0]);
+    }
+
+    /**
+     * 覆盖项目只能落在同一项目集内；普通项目始终包含自身，拆分容器按选择执行。
+     * 写入需要覆盖项目的写权限，避免把不可见项目的工作项并入版本。
+     */
+    private List<String> resolveCoverageProjects(String workspaceId, String userId, String reqId, List<String> raw) {
+        Requirement main = reqMapper.selectById(reqId);
+        boolean container = main != null && ProjectAccessService.CONTAINER_SPLIT.equals(main.getContainerKind());
+        LinkedHashSet<String> picked = new LinkedHashSet<String>();
+        if (raw != null) {
+            for (String value : raw) {
+                String id = Texts.trimToNull(value);
+                if (id != null) {
+                    picked.add(id);
+                }
+            }
+        }
+        if (!container) {
+            picked.add(reqId);
+        }
+        List<String> out = new ArrayList<String>(picked);
+        for (String projectId : out) {
+            Requirement project = reqMapper.selectById(projectId);
+            if (project == null || !workspaceId.equals(project.getWorkspaceId()) || project.getArchivedAt() != null) {
+                throw AppException.badRequest("覆盖项目不存在或已归档：" + projectId);
+            }
+            if (main != null && !java.util.Objects.equals(main.getSetId(), project.getSetId())) {
+                throw AppException.badRequest("覆盖项目必须与版本所属项目在同一项目集");
+            }
+            projectAccess.assertWrite(workspaceId, userId, projectId);
+        }
+        return out;
+    }
+
+    /**
+     * 替换覆盖项目。范围缩小时一并解除不再覆盖的项目的工作项关联，
+     * 避免出现「版本里有某项目工作项、覆盖范围却没有该项目」的悬空事实。
+     */
+    private void saveCoverage(String userId, String workspaceId, ProjectVersion version,
+                              List<String> projects, String reason) {
+        List<String> current = versionProjectMapper.selectProjectIds(workspaceId, version.getId());
+        if (new java.util.HashSet<String>(current).equals(new java.util.HashSet<String>(projects))) {
+            return;
+        }
+        versionProjectMapper.deleteByVersion(workspaceId, version.getId());
+        if (!projects.isEmpty()) {
+            versionProjectMapper.insertBatch(workspaceId, version.getId(), projects);
+        }
+        Set<String> coverage = projects.isEmpty()
+                ? Collections.singleton(version.getReqId()) : new java.util.HashSet<String>(projects);
+        for (String taskId : versionTaskMapper.selectTaskIdsByVersion(workspaceId, version.getId())) {
+            Task task = taskMapper.selectById(taskId);
+            if (task == null || !workspaceId.equals(task.getWorkspaceId()) || coverage.contains(task.getReqId())) {
+                continue;
+            }
+            List<String> oldIds = taskMapper.selectTaskVersionsForScope(workspaceId, taskId);
+            if (versionTaskMapper.deleteBinding(workspaceId, taskId, version.getId()) != 1) {
+                throw new AppException(409, "任务版本关系已变化，请刷新后重试");
+            }
+            taskMapper.touchDeliveryRevision(workspaceId, taskId);
+            List<String> newIds = new ArrayList<String>(oldIds);
+            newIds.remove(version.getId());
+            Collections.sort(newIds);
+            taskAudit.logChange(userId, workspaceId, taskId, "version_change", "调整版本覆盖项目",
+                    Collections.singletonMap("versionIds", oldIds),
+                    Collections.singletonMap("versionIds", newIds),
+                    Texts.trimToNull(reason) == null ? "调整版本覆盖项目" : reason);
+        }
+        releaseService.log(userId, workspaceId, version.getId(), "version_scope", reason, null, projects);
     }
 
     private void validateDates(ProjectVersionSaveRequest request) {

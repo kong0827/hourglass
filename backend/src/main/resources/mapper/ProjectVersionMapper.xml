@@ -71,25 +71,37 @@
       (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
         INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
        WHERE vt.workspace_id = v.workspace_id AND vt.version_id = v.id
-         AND t.req_id = v.req_id AND t.deleted_at IS NULL
+         AND (t.req_id = v.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+                 AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
          AND t.board_column &lt;&gt; 'canceled') AS taskCount,
       (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
         INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
        WHERE vt.workspace_id = v.workspace_id AND vt.version_id = v.id
-         AND t.req_id = v.req_id AND t.deleted_at IS NULL
+         AND (t.req_id = v.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+                 AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
          AND t.board_column = 'done') AS doneTaskCount,
       (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
         INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
        WHERE vt.workspace_id = v.workspace_id AND vt.version_id = v.id
-         AND t.req_id = v.req_id AND t.deleted_at IS NULL
+         AND (t.req_id = v.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+                 AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
          AND t.board_column NOT IN ('done', 'canceled')
          AND (t.estimate_minutes IS NULL OR t.estimate_minutes = 0)) AS unestimatedTaskCount,
       /* 需求覆盖与发布检查同口径：已关闭/驳回/取消的需求退出分母，有用例才算覆盖 */
       (SELECT COUNT(*) FROM demand d
-       WHERE d.workspace_id = v.workspace_id AND d.req_id = v.req_id AND d.version_id = v.id
+       WHERE d.workspace_id = v.workspace_id AND d.version_id = v.id
+         AND (d.req_id = v.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+                 AND vp.project_id = d.req_id))
          AND d.status NOT IN ('closed', 'rej', 'canceled')) AS demandCount,
       (SELECT COUNT(*) FROM demand d
-       WHERE d.workspace_id = v.workspace_id AND d.req_id = v.req_id AND d.version_id = v.id
+       WHERE d.workspace_id = v.workspace_id AND d.version_id = v.id
+         AND (d.req_id = v.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+                 AND vp.project_id = d.req_id))
          AND d.status NOT IN ('closed', 'rej', 'canceled')
          AND EXISTS (SELECT 1 FROM test_case c
                       WHERE c.workspace_id = d.workspace_id AND c.req_id = d.req_id AND c.demand_id = d.id)) AS coveredDemandCount,

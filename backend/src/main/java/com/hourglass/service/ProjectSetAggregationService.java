@@ -82,13 +82,19 @@ public class ProjectSetAggregationService {
         int versionCount = 0;
         int active = 0;
         int pending = 0;
+        /* 集级版本可能由容器项目持有并覆盖多个子项目：按 versionId 去重，一次版本只计一次 */
+        Set<String> countedVersions = new HashSet<String>();
         for (CrossProjectVersionRow row : versions) {
             Integer old = versionCounts.get(row.getReqId());
             if (old != null) {
                 versionCounts.put(row.getReqId(), old + 1);
             }
-            /* 容器项目只保留历史版本展示，不进入集级计数，与项目数同口径 */
-            if (containers.contains(row.getReqId())) {
+            /* 容器项目：拆分前的历史版本不计数；作为集级版本时已覆盖子项目，需计入 */
+            if (containers.contains(row.getReqId())
+                    && (row.getCoverageProjects() == null || row.getCoverageProjects().isEmpty())) {
+                continue;
+            }
+            if (!countedVersions.add(row.getVersionId())) {
                 continue;
             }
             versionCount++;

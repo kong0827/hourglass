@@ -66,6 +66,9 @@ public class VersionPhaseService {
     private final ReleasePermissionService permissions;
     private final ReleaseMapper releaseMapper;
     private final com.hourglass.mapper.VersionCommitmentMapper commitmentMapper;
+    /** 项目集级版本：跨项目清单补覆盖项目；缺省时按旧口径只覆盖 reqId。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
 
@@ -271,7 +274,7 @@ public class VersionPhaseService {
         Map<String, Boolean> canManage = new HashMap<String, Boolean>();
         List<CrossProjectVersionRow> rows = new ArrayList<CrossProjectVersionRow>();
         List<CrossProjectVersionRow> source = setId == null
-                ? versionMapper.selectCrossProjectRows(workspaceId)
+                ? versionMapper.selectCrossProjectRows(workspaceId, null)
                 : versionMapper.selectCrossProjectRowsBySet(workspaceId, setId);
         for (CrossProjectVersionRow row : source) {
             if (hidden.contains(row.getReqId())) {
@@ -285,6 +288,19 @@ public class VersionPhaseService {
             row.setCanManage(manage);
             row.setTodoCount(listTodoCount(row));
             rows.add(row);
+        }
+        if (!rows.isEmpty() && versionProjects != null) {
+            List<String> ids = new ArrayList<String>();
+            for (CrossProjectVersionRow row : rows) ids.add(row.getVersionId());
+            Map<String, List<com.hourglass.dto.VersionCoverageView>> grouped =
+                    new HashMap<String, List<com.hourglass.dto.VersionCoverageView>>();
+            for (com.hourglass.dto.VersionCoverageView view : versionProjects.selectCoverageViews(workspaceId, ids)) {
+                grouped.computeIfAbsent(view.getVersionId(), key -> new ArrayList<com.hourglass.dto.VersionCoverageView>()).add(view);
+            }
+            for (CrossProjectVersionRow row : rows) {
+                List<com.hourglass.dto.VersionCoverageView> coverage = grouped.get(row.getVersionId());
+                row.setCoverageProjects(coverage == null ? Collections.emptyList() : coverage);
+            }
         }
         return rows;
     }

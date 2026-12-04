@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>文档评论 · AI 助手原型（2026-12-04）</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-fg:#067647;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-fg:#B42318;
+    --warn:#DC6803; --warn-soft:#FFF6ED; --warn-fg:#B54708;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{font-family:var(--font-sans);color:var(--text);background:var(--bg-app);-webkit-font-smoothing:antialiased;}
+  button{font-family:inherit;cursor:pointer;}
+  svg{display:block;}
+
+  .topbar{height:52px;display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:5;}
+  .brand{font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .crumb{font-size:13px;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:600;}
+  .topbar .sp{flex:1;}
+  .tb-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--surface-hover);}
+
+  .stage{display:flex;height:calc(100% - 52px);min-height:0;}
+
+  .reader{flex:1;min-width:0;overflow:auto;padding:30px 40px 60px;}
+  .doc{max-width:720px;margin:0 auto;}
+  .doc h1{font-size:24px;line-height:1.3;margin:0 0 6px;letter-spacing:.2px;}
+  .doc .meta{font-size:12px;color:var(--text-4);margin-bottom:22px;display:flex;gap:12px;flex-wrap:wrap;}
+  .doc p{font-size:14.5px;line-height:1.85;color:var(--text-2);margin:0 0 15px;}
+  .doc h2{font-size:16px;margin:26px 0 10px;color:var(--text);}
+  .doc .hl{background:#FFF6D9;border-radius:3px;box-shadow:0 0 0 2px #FFF6D9;position:relative;}
+  .doc .hl::after{content:"2";position:absolute;top:-20px;right:-8px;font-size:10px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-pill);padding:1px 6px;}
+
+  .panel{width:388px;flex:none;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+  .panel-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);}
+  .tabs{display:flex;gap:2px;flex:1;}
+  .tab{border:none;background:transparent;font-size:13px;color:var(--text-3);padding:4px 8px;border-radius:var(--r-xs);font-weight:500;}
+  .tab.active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .tab .n{font-size:11px;margin-left:3px;color:var(--primary-fg);}
+  .pico{width:26px;height:26px;border:none;background:transparent;color:var(--text-3);border-radius:var(--r-xs);display:inline-flex;align-items:center;justify-content:center;}
+  .pico:hover{background:var(--surface-hover);}
+
+  .cfilter{display:flex;align-items:center;gap:8px;padding:9px 14px 8px;}
+  .seg{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;gap:2px;}
+  .seg button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:4px 8px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:4px;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);font-weight:600;}
+  .seg .n{font-size:11px;color:var(--text-4);}
+  .seg button[aria-pressed="true"] .n{color:var(--primary-fg);}
+  .cfilter .sp{flex:1;}
+  .ai-btn{border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-size:12px;font-weight:600;padding:5px 9px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:5px;}
+  .ai-btn:hover{background:#E6EEFF;}
+  .ai-btn[disabled]{opacity:.55;cursor:default;}
+
+  .list{flex:1;overflow:auto;padding:4px 14px 12px;display:flex;flex-direction:column;gap:10px;}
+
+  .ai-card{border:1px solid var(--primary-border);border-radius:var(--r-md);background:linear-gradient(180deg,#F8FAFF 0%,#FFFFFF 55%);padding:11px 12px 10px;box-shadow:var(--shadow-sm);}
+  .ai-card.loading{background:var(--surface);border-style:dashed;border-color:var(--border-strong);}
+  .ai-card.error{background:var(--danger-soft);border-color:#FDA29B;}
+  .ai-head{display:flex;align-items:center;gap:7px;margin-bottom:8px;}
+  .ai-ico{width:22px;height:22px;border-radius:6px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;flex:none;}
+  .ai-title{font-size:12.5px;font-weight:650;color:var(--text);}
+  .ai-sub{font-size:11px;color:var(--text-4);}
+  .ai-head .sp{flex:1;}
+  .ai-x{border:none;background:transparent;color:var(--text-4);width:20px;height:20px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;}
+  .ai-x:hover{background:rgba(16,24,40,.06);color:var(--text-2);}
+  .ai-sec{margin-top:8px;}
+  .ai-sec h5{margin:0 0 4px;font-size:11px;letter-spacing:.2px;color:var(--text-3);font-weight:650;display:flex;align-items:center;gap:5px;}
+  .ai-sec h5 i{width:5px;height:5px;border-radius:50%;background:var(--primary);display:block;}
+  .ai-sec.open h5 i{background:var(--warn);}
+  .ai-sec.todo h5 i{background:var(--success);}
+  .ai-sec ul{margin:0;padding:0 0 0 2px;list-style:none;display:flex;flex-direction:column;gap:4px;}
+  .ai-sec li{position:relative;padding-left:10px;font-size:12.5px;line-height:1.6;color:var(--text-2);}
+  .ai-sec li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--border-strong);}
+  .ai-sec li b{color:var(--text);font-weight:600;}
+  .ai-sec li .who{font-size:11px;color:var(--text-4);margin-left:4px;}
+  .todo-row{display:flex;align-items:flex-start;gap:6px;font-size:12.5px;line-height:1.6;color:var(--text-2);padding:3px 0;}
+  .todo-row .tx{flex:1;}
+  .todo-row .tx em{font-style:normal;color:var(--text-4);font-size:11px;margin-left:4px;}
+  .mini-link{border:none;background:transparent;color:var(--primary-fg);font-size:11.5px;padding:0;white-space:nowrap;}
+  .mini-link:hover{text-decoration:underline;}
+  .todo-row .risk{color:var(--warn-fg);background:var(--warn-soft);border:1px solid #FEDF89;border-radius:4px;font-size:10.5px;padding:0 5px;line-height:16px;flex:none;}
+  .ai-foot{display:flex;align-items:center;gap:10px;margin-top:9px;padding-top:8px;border-top:1px dashed var(--border);}
+  .ai-foot .src{flex:1;font-size:10.5px;color:var(--text-4);line-height:1.4;}
+  .ai-foot .acts{display:flex;gap:8px;}
+  .ai-foot .acts button{border:none;background:transparent;color:var(--text-3);font-size:11.5px;padding:0;}
+  .ai-foot .acts button:hover{color:var(--primary-fg);}
+
+  .ai-loading{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--text-2);padding:2px 0;}
+  .spin{width:16px;height:16px;border:2px solid var(--primary-border);border-top-color:var(--primary);border-radius:50%;animation:sp .8s linear infinite;flex:none;}
+  @keyframes sp{to{transform:rotate(360deg);}}
+  .ai-step{font-size:11px;color:var(--text-4);margin-left:auto;font-variant-numeric:tabular-nums;}
+  .ai-error{font-size:12.5px;color:var(--danger-fg);line-height:1.6;display:flex;gap:7px;align-items:flex-start;}
+  .ai-error .acts{margin-left:auto;display:flex;gap:8px;flex:none;}
+  .ai-error .acts button{border:none;background:transparent;color:var(--danger-fg);font-size:11.5px;padding:0;text-decoration:underline;}
+
+  .card{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:11px 12px;box-shadow:var(--shadow-xs);}
+  .card.reply{margin-left:14px;background:var(--surface-sunken);padding:9px 10px;}
+  .c-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;}
+  .ava{width:26px;height:26px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;}
+  .ava.a1{background:#7A9BEF;} .ava.a2{background:#8FB7A3;} .ava.a3{background:#C0A2D8;}
+  .who2{font-size:13px;font-weight:600;color:var(--text);}
+  .when{font-size:11.5px;color:var(--text-4);}
+  .c-head .sp{flex:1;}
+  .st{font-size:10.5px;padding:1px 6px;border-radius:var(--r-pill);border:1px solid var(--border);color:var(--text-3);}
+  .st.open{border-color:#FEC84B;background:var(--warn-soft);color:var(--warn-fg);}
+  .st.done{border-color:#A6F4C5;background:var(--success-soft);color:var(--success-fg);}
+  .qchip{border-left:3px solid var(--primary);background:var(--primary-soft);border-radius:0 var(--r-xs) var(--r-xs) 0;padding:5px 8px;font-size:12px;color:var(--text-2);margin-bottom:7px;line-height:1.5;}
+  .c-body{font-size:13px;line-height:1.7;color:var(--text-2);}
+  .shot{margin:9px 0 2px;position:relative;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;max-width:230px;background:#fff;}
+  .shot .bar{height:16px;background:var(--surface-sunken);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:4px;padding:0 6px;}
+  .shot .bar i{width:5px;height:5px;border-radius:50%;background:#CDD3DD;display:block;}
+  .shot .rows{padding:10px 9px;display:flex;flex-direction:column;gap:6px;position:relative;}
+  .shot .r{height:7px;border-radius:3px;background:#EDF0F4;}
+  .shot .r.w1{width:78%} .shot .r.w2{width:92%} .shot .r.w3{width:60%} .shot .r.w4{width:84%}
+  .shot .red{position:absolute;right:10px;top:22px;width:86px;height:34px;border:2px dashed var(--danger);border-radius:4px;background:rgba(240,68,56,.05);}
+  .c-acts{display:flex;align-items:center;gap:12px;margin-top:9px;}
+  .c-acts button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:0;display:inline-flex;align-items:center;gap:4px;}
+  .c-acts button:hover{color:var(--primary-fg);}
+
+  .sug{margin-top:9px;border:1px dashed var(--primary-border);background:#FBFCFF;border-radius:var(--r-xs);padding:7px 8px;display:flex;gap:7px;align-items:flex-start;}
+  .sug .sico{color:var(--primary);flex:none;margin-top:2px;}
+  .sug .stx{flex:1;font-size:11.5px;line-height:1.6;color:var(--text-2);}
+  .sug .stx b{color:var(--text);}
+  .sug .sacts{display:flex;gap:8px;flex:none;}
+  .sug .sacts button{border:none;background:transparent;color:var(--primary-fg);font-size:11px;padding:0;}
+  .sug .sacts button.ghost{color:var(--text-4);}
+
+  .composer{flex:none;border-top:1px solid var(--border);padding:10px 14px 12px;background:var(--surface);}
+  .composer .qchip{display:flex;align-items:center;gap:6px;margin-bottom:8px;}
+  .composer .qchip .x{margin-left:auto;border:none;background:transparent;color:var(--text-4);font-size:14px;line-height:1;padding:0;}
+  .draft-tag{display:inline-flex;align-items:center;gap:4px;font-size:10.5px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-pill);padding:0 6px;line-height:16px;margin-bottom:6px;}
+  .composer textarea{width:100%;resize:none;min-height:64px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-xs);font:inherit;font-size:13px;line-height:1.6;color:var(--text);background:var(--surface);outline:none;}
+  .composer textarea:focus{border-color:var(--primary);}
+  .cact{display:flex;align-items:center;gap:8px;margin-top:8px;}
+  .btn{border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12.5px;padding:6px 10px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:5px;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.soft{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+  .btn.primary{border:none;background:var(--primary);color:#fff;font-weight:600;padding:7px 14px;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .cact .sp{flex:1;}
+  .hint{font-size:10.5px;color:var(--text-4);margin-top:6px;line-height:1.5;}
+
+  .fab{display:none;}
+  .notes{max-width:720px;margin:22px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-xs);}
+  .notes h4{margin:0 0 10px;font-size:13px;color:var(--text);}
+  .notes ol{margin:0;padding-left:18px;font-size:12.5px;line-height:1.8;color:var(--text-2);}
+  .notes code{background:var(--surface-sunken);border-radius:3px;padding:0 4px;font-size:11.5px;}
+
+  .demo{margin:10px 20px 0;display:flex;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-4);}
+  .demo button{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);font-size:11px;padding:3px 9px;color:var(--text-3);}
+  .demo button.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+
+  @media (max-width:720px){
+    .topbar{padding:0 12px;}
+    .stage{display:block;height:calc(100% - 52px);}
+    .reader{display:none;}
+    .panel{width:100%;height:100%;border-left:none;}
+    .cfilter{padding:8px 12px;}
+    .list{padding:2px 12px 10px;}
+    .composer{padding:10px 12px 14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));}
+    .demo{display:none;}
+  }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">沙漏</span>
+  <span class="crumb">运营研发中心 / <b>文档</b> / 提高出金比例</span>
+  <span class="sp"></span>
+  <button class="tb-ico" aria-label="搜索">⌕</button>
+  <button class="tb-ico" aria-label="帮助">?</button>
+</div>
+
+<div class="demo">
+  <span>状态演示：</span>
+  <button class="on" data-state="result">总结结果</button>
+  <button data-state="loading">生成中</button>
+  <button data-state="error">失败</button>
+</div>
+
+<div class="stage">
+  <main class="reader">
+    <article class="doc">
+      <h1>提高出金比例</h1>
+      <div class="meta"><span>需求文档</span><span>负责人 刘恬恬</span><span>更新 12-04 17:52</span><span>已发布</span></div>
+      <p>本需求调整对账补偿任务中的出金比例计算方式，覆盖运营后台与结算接口两处。目标是把比例调整从人工配置改为按规则自动计算，减少月底集中改配置带来的对账差异。</p>
+      <h2>1. 背景</h2>
+      <p>当前出金比例由运营在补偿任务里手工填写，月底会出现多版本并存。财务对账时需要逐笔核对，平均每周占用 6 小时。</p>
+      <h2>2. 计算口径</h2>
+      <p><span class="hl">出金比例按自然月计算，取当月生效的补偿规则，跨月任务以任务创建时间归属。</span></p>
+      <p>补偿规则由运营在「对账补偿」页维护，规则变更不影响已创建任务；历史任务按创建时规则快照计算，不做追溯重算。</p>
+      <h2>3. 接口与字段</h2>
+      <p>结算接口新增 <code>settlementRatio</code> 字段，保留原 <code>ratio</code> 字段兼容一个版本；比例精度保留 4 位小数，向下取整。</p>
+    </article>
+    <div class="notes">
+      <h4>原型说明</h4>
+      <ol>
+        <li><b>入口收敛为一个 AI 主操作。</b>评论工具行右侧只放「AI 总结」；提取待办/风险、逐条建议并入总结结果，不再各摆一个按钮。</li>
+        <li><b>总结只读、不写库。</b>结果卡展示结论、未决与分歧、待办与风险；「转为评论草稿」只填入输入框，不自动发表。</li>
+        <li><b>逐条建议不自动改状态。</b>每条未解决评论下给一行建议，可「填入回复」或忽略；是否解决仍由人点。</li>
+        <li><b>长请求有反馈。</b>生成中显示计时与当前步骤，失败给原因和「重试」，关闭卡片不中断已发请求的用量记录。</li>
+        <li><b>移动端 390。</b>评论面板全屏，AI 总结留在筛选行，结果卡与建议行同宽；操作按钮不换行溢出。</li>
+      </ol>
+    </div>
+  </main>
+
+  <aside class="panel" aria-label="文档评论">
+    <div class="panel-head">
+      <div class="tabs">
+        <button class="tab active">评论<span class="n">5</span></button>
+        <button class="tab">权限说明</button>
+      </div>
+      <button class="pico" title="切换密度" aria-label="切换密度">▤</button>
+      <button class="pico" title="展开" aria-label="展开">⤢</button>
+      <button class="pico" title="关闭" aria-label="关闭">✕</button>
+    </div>
+
+    <div class="cfilter">
+      <div class="seg" role="group" aria-label="评论筛选">
+        <button aria-pressed="true">未解决<span class="n">3</span></button>
+        <button aria-pressed="false">全部<span class="n">5</span></button>
+        <button aria-pressed="false">提到我<span class="n">1</span></button>
+      </div>
+      <span class="sp"></span>
+      <button class="ai-btn" id="aiSummaryBtn" title="总结当前评论：结论、未决点、待办与风险">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.6 3.9L13.5 6.5 9.6 8.1 8 12l-1.6-3.9L2.5 6.5l3.9-1.6L8 1z"/><path d="M12.6 10.4l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7.7-1.7z"/></svg>
+        AI 总结
+      </button>
+    </div>
+
+    <div class="list" id="list">
+      <!-- AI 总结结果卡 -->
+      <section class="ai-card" id="aiCard">
+        <div class="ai-head">
+          <span class="ai-ico"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.6 3.9L13.5 6.5 9.6 8.1 8 12l-1.6-3.9L2.5 6.5l3.9-1.6L8 1z"/></svg></span>
+          <div>
+            <div class="ai-title">AI 总结</div>
+            <div class="ai-sub">基于 5 条评论 · 3 条未解决</div>
+          </div>
+          <span class="sp"></span>
+          <button class="ai-x" title="关闭总结" aria-label="关闭总结">✕</button>
+        </div>
+
+        <div class="ai-sec">
+          <h5><i></i>结论</h5>
+          <ul>
+            <li>大家确认 <b>出金比例按自然月、取当月生效规则</b>，跨月任务按创建时间归属。</li>
+            <li>结算接口保留 <code>ratio</code> 一个版本，新增 <code>settlementRatio</code> 同步返回，精度 4 位小数。</li>
+            <li>历史任务不追溯重算，规则变更只影响新任务。</li>
+          </ul>
+        </div>
+
+        <div class="ai-sec open">
+          <h5><i></i>未决与分歧</h5>
+          <ul>
+            <li><b>跨月任务的边界</b>：按创建时间还是生效时间，方案未落定。<span class="who">刘恬恬、王磊各有说法</span></li>
+            <li><b>对账口径</b>：财务要求保留调整记录，目前只留最终值。<span class="who">陈晨</span></li>
+            <li><b>旧字段下线时间</b>：兼容一个版本还是两个版本未确认。<span class="who">王磊</span></li>
+          </ul>
+        </div>
+
+        <div class="ai-sec todo">
+          <h5><i></i>待办与风险</h5>
+          <div class="todo-row"><span class="tx">确认跨月任务归属口径，回写到 2. 计算口径<em>刘恬恬</em></span><button class="mini-link">转工作项</button></div>
+          <div class="todo-row"><span class="tx">补充比例调整留痕字段与对账导出<em>王磊</em></span><button class="mini-link">转工作项</button></div>
+          <div class="todo-row"><span class="risk">风险</span><span class="tx">两位负责人对归属口径理解相反，若直接开发会返工</span><button class="mini-link">转工作项</button></div>
+        </div>
+
+        <div class="ai-foot">
+          <span class="src">生成于 12-04 18:20 · 只读，不改文档与评论</span>
+          <span class="acts"><button>复制</button><button>转为评论草稿</button><button>重新总结</button></span>
+        </div>
+      </section>
+
+      <!-- 生成中状态（默认隐藏） -->
+      <section class="ai-card loading" id="aiLoading" hidden>
+        <div class="ai-head">
+          <span class="ai-ico"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.6 3.9L13.5 6.5 9.6 8.1 8 12l-1.6-3.9L2.5 6.5l3.9-1.6L8 1z"/></svg></span>
+          <div class="ai-title">正在总结评论</div>
+          <span class="sp"></span>
+          <button class="ai-x" title="取消显示" aria-label="取消显示">✕</button>
+        </div>
+        <div class="ai-loading"><span class="spin"></span><span>正在阅读 5 条评论，整理结论与待办…</span><span class="ai-step">12s</span></div>
+        <div class="hint">通常需要 10–30 秒；可以先继续阅读，结果回来会显示在这里。</div>
+      </section>
+
+      <!-- 失败状态（默认隐藏） -->
+      <section class="ai-card error" id="aiError" hidden>
+        <div class="ai-error">
+          <span>AI 服务暂时不可用，请稍后重试。</span>
+          <span class="acts"><button>重试</button><button>收起</button></span>
+        </div>
+      </section>
+
+      <!-- 评论 1：带 AI 建议 -->
+      <div class="card">
+        <div class="c-head"><span class="ava a2">刘</span><span class="who2">刘恬恬</span><span class="when">18:02</span><span class="sp"></span><span class="st open">未解决</span></div>
+        <div class="qchip">出金比例按自然月计算，取当月生效的补偿规则…</div>
+        <div class="c-body">跨月任务这条想确认下：如果 1 月创建、2 月执行，按哪个月的规则？我倾向按创建时间，和现在的对账口径一致。</div>
+        <div class="sug">
+          <span class="sico"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.6 3.9L13.5 6.5 9.6 8.1 8 12l-1.6-3.9L2.5 6.5l3.9-1.6L8 1z"/></svg></span>
+          <span class="stx"><b>AI 建议：</b>这条与总结里的「跨月任务边界」是同一分歧，建议先拉王磊确认口径，再回复结论，避免两处各说一套。</span>
+          <span class="sacts"><button>填入回复</button><button class="ghost">忽略</button></span>
+        </div>
+        <div class="c-acts"><button>回复</button><button>解决</button><button>转工作项</button><button>删除</button></div>
+      </div>
+
+      <div class="card">
+        <div class="c-head"><span class="ava a1">王</span><span class="who2">王磊</span><span class="when">17:48</span><span class="sp"></span><span class="st open">未解决</span></div>
+        <div class="c-body">接口这块补一张字段对照，老字段最好留两个版本再下线，给下游留迁移时间。</div>
+        <div class="shot" role="img" aria-label="接口字段对照截图">
+          <div class="bar"><i></i><i></i><i></i></div>
+          <div class="rows"><div class="r w2"></div><div class="r w1"></div><div class="r w4"></div><div class="r w3"></div><div class="red"></div></div>
+        </div>
+        <div class="c-acts"><button>回复</button><button>解决</button><button>转工作项</button><button>删除</button></div>
+      </div>
+
+      <div class="card reply">
+        <div class="c-head"><span class="ava a3">陈</span><span class="who2">陈晨</span><span class="when">17:40</span><span class="sp"></span></div>
+        <div class="c-body">对账导出里希望能看到调整前后两个值，只留最终值财务对不上。</div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <div class="qchip"><span>回复 @刘恬恬</span><button class="x" aria-label="取消回复">✕</button></div>
+      <div class="draft-tag">✦ AI 草稿 · 可修改后发表</div>
+      <textarea id="composerText">跨月任务按任务创建时间归属，和现有对账口径一致；这条我会在 2. 计算口径里补一句「跨月任务以创建时间为准」，你看是否 OK？</textarea>
+      <div class="cact">
+        <button class="btn soft">＋ 附件</button>
+        <button class="btn">引用选中</button>
+        <span class="sp"></span>
+        <button class="btn primary">发表评论</button>
+      </div>
+      <div class="hint">AI 草稿只填入输入框，不会自动发表；换行代表新评论。</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+  function show(state){
+    ["aiCard","aiLoading","aiError"].forEach(function(id){
+      document.getElementById(id).hidden = (id !== ({result:"aiCard",loading:"aiLoading",error:"aiError"})[state]);
+    });
+    document.querySelectorAll(".demo button").forEach(function(b){
+      b.classList.toggle("on", b.dataset.state === state);
+    });
+  }
+  document.querySelectorAll(".demo button").forEach(function(b){
+    b.addEventListener("click", function(){ show(b.dataset.state); });
+  });
+  var qs = new URLSearchParams(location.search).get("state");
+  if(qs) show(qs);
+</script>
+</body>
+</html>

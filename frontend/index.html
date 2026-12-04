@@ -32,6 +32,7 @@
 <link rel="stylesheet" href="css/stage-hours.css" />
 <link rel="stylesheet" href="css/workcolumn.css" />
 <link rel="stylesheet" href="css/version.css" />
+<link rel="stylesheet" href="css/set-versions.css" />
 <link rel="stylesheet" href="css/tour.css" />
 <link rel="stylesheet" href="css/ai-tour.css" />
 <link rel="stylesheet" href="css/plan-wizard.css" />
@@ -211,6 +212,7 @@
         <button class="nav-exp" type="button" data-nav-exp="phase" aria-label="展开版本" aria-expanded="false"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg></button>
         <div class="nav-sub">
           <button class="nav-sub-item" type="button" data-view="phase">版本列表</button>
+          <button class="nav-sub-item" type="button" data-view="set-versions">项目集版本</button>
           <button class="nav-sub-item" type="button" data-view="release">发布计划</button>
           <button class="nav-sub-item" type="button" data-view="delivery">交付报告</button>
         </div>
@@ -1240,6 +1242,11 @@
         </div></div></div>
       </section>
 
+      <!-- ===== 项目集版本：一条版本覆盖多个项目（#/set-versions?set=&tab=） ===== -->
+      <section class="view" id="view-set-versions" aria-label="项目集版本">
+        <div id="setVersionsBody"></div>
+      </section>
+
       <!-- ===== 版本详情子页（从版本卡 / 全部版本 / 发布计划 / 驾驶舱穿透） ===== -->
       <section class="view" id="view-version" aria-label="版本详情">
         <div id="versionBody"></div>
@@ -1410,29 +1417,10 @@
             <span class="reqdoc-crumb" id="reqDocCrumb">
               <span class="reqdoc-crumb-proj" id="reqDocCrumbProj"></span>
               <span class="reqdoc-crumb-sep" aria-hidden="true">/</span>
-              <input id="reqDocTitle" class="reqdoc-title" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="未命名文档" aria-label="文档标题">
+              <span class="reqdoc-crumb-cat" id="reqDocCrumbCat"></span>
             </span>
             <span class="reqdoc-fmt" id="reqDocFormat" hidden></span>
-            <label class="reqdoc-parent" title="文档分类（决定归属项目 / 空间级与树中位置）">
-              <span>分类</span>
-              <select id="reqDocCategory" aria-label="文档分类"></select>
-            </label>
-            <label class="reqdoc-parent" title="文档类型">
-              <span>类型</span>
-              <select id="reqDocType" aria-label="文档类型"></select>
-            </label>
-            <label class="reqdoc-parent" title="上级文档">
-              <span>上级</span>
-              <select id="reqDocParent" aria-label="上级文档"></select>
-            </label>
             <span class="reqdoc-saved" id="reqDocSaved"></span>
-            <span class="reqdoc-count" id="reqDocCount"></span>
-            <button class="chip" type="button" id="reqDocPastePlain" aria-pressed="false" title="开启后，从网页 / 微信等粘贴只保留纯文本；截图粘贴不受影响">粘贴纯文本</button>
-            <span class="seg mini doc-zoom" role="group" aria-label="正文缩放">
-              <button type="button" data-doc-zoom="out" title="缩小正文（Ctrl/⌘ + 滚轮）" aria-label="缩小正文"><span data-icon="zoomOut"></span></button>
-              <button type="button" data-doc-zoom="reset" data-doc-zoom-val title="恢复 100%">100%</button>
-              <button type="button" data-doc-zoom="in" title="放大正文（Ctrl/⌘ + 滚轮）" aria-label="放大正文"><span data-icon="zoomIn"></span></button>
-            </span>
             <span class="reqdoc-actions">
               <span class="reqdoc-ai">
                 <button class="btn sm ghost ai-action" type="button" id="reqDocAiBtn" aria-haspopup="true" aria-expanded="false" title="AI 辅助：拆工作项 / 检查完成度 / 生成测试用例">
@@ -1508,7 +1496,43 @@
             <input type="file" id="reqDocImportFile" hidden accept=".docx,.doc,.md,.markdown,.txt,.html,.htm,.xlsx">
           </div>
 
+          <!-- 存量文档读时升级提示：只在内存转换，首次保存才落库并留原文 -->
+          <div class="reqdoc-upgrade-note" id="reqDocUpgradeNote" hidden>
+            <span class="reqdoc-upgrade-ico" data-icon="ai"></span>
+            <span class="reqdoc-upgrade-text" id="reqDocUpgradeText">这篇文档已用新编辑器打开；首次保存后原文会自动存入历史版本，可随时恢复。</span>
+            <button class="link-btn" type="button" id="reqDocUpgradeHistory">查看历史版本</button>
+            <button class="icon-btn sm" type="button" id="reqDocUpgradeDismiss" aria-label="知道了" title="知道了">
+              <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>
+            </button>
+          </div>
+
           <div class="reqdoc-editwrap">
+            <div class="reqdoc-docmain">
+              <!-- 页面内标题：飞书 / 企微文档的主标题在纸面上，不在顶部工具条里 -->
+              <div class="reqdoc-pagetitle">
+                <input id="reqDocTitle" class="reqdoc-title" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="未命名文档" aria-label="文档标题">
+                <div class="reqdoc-docmeta">
+                  <label class="reqdoc-parent" title="文档分类（决定归属项目 / 空间级与树中位置）">
+                    <span>分类</span>
+                    <select id="reqDocCategory" aria-label="文档分类"></select>
+                  </label>
+                  <label class="reqdoc-parent" title="文档类型">
+                    <span>类型</span>
+                    <select id="reqDocType" aria-label="文档类型"></select>
+                  </label>
+                  <label class="reqdoc-parent" title="上级文档">
+                    <span>上级</span>
+                    <select id="reqDocParent" aria-label="上级文档"></select>
+                  </label>
+                  <span class="reqdoc-count" id="reqDocCount"></span>
+                  <button class="chip" type="button" id="reqDocPastePlain" aria-pressed="false" title="开启后，从网页 / 微信等粘贴只保留纯文本；截图粘贴不受影响">粘贴纯文本</button>
+                  <span class="seg mini doc-zoom" role="group" aria-label="正文缩放">
+                    <button type="button" data-doc-zoom="out" title="缩小正文（Ctrl/⌘ + 滚轮）" aria-label="缩小正文"><span data-icon="zoomOut"></span></button>
+                    <button type="button" data-doc-zoom="reset" data-doc-zoom-val title="恢复 100%">100%</button>
+                    <button type="button" data-doc-zoom="in" title="放大正文（Ctrl/⌘ + 滚轮）" aria-label="放大正文"><span data-icon="zoomIn"></span></button>
+                  </span>
+                </div>
+              </div>
             <div class="reqdoc-editbody" id="reqDocRichBody">
               <textarea id="reqDocCanvas" aria-label="文档正文"></textarea>
             </div>
@@ -1535,6 +1559,7 @@
                           placeholder="在这里写 Markdown：&#10;# 目标&#10;## 方案&#10;- 说明…"></textarea>
                 <div class="reqdoc-mdpreview markdown-body" id="reqDocMdPreview"></div>
               </div>
+            </div>
             </div>
             <!-- 大纲：从正文标题（h1-h4）自动生成，点击跳转、滚动高亮、可折叠 -->
             <aside class="reqdoc-toc" id="reqDocToc" aria-label="文档大纲">
@@ -1582,8 +1607,10 @@
           <section class="reqdoc-comments" id="reqDocCommentsPanel" data-sec="comments" aria-labelledby="reqDocCommentsTitle">
             <div class="reqdoc-tasks-head">
               <h3 id="reqDocCommentsTitle"><button class="reqdoc-sec-fold" type="button" aria-expanded="true" aria-controls="reqDocCommentList"><span class="sec-caret" data-icon="caretDown"></span>文档评论 <span id="reqDocCommentsCount"></span></button></h3>
+              <button class="cmtai-summary-btn" type="button" id="reqDocAiSummaryBtn" hidden>✦ AI 总结</button>
               <label class="reqdoc-unresolved-toggle"><input type="checkbox" id="reqDocUnresolvedOnly"> 只看未解决</label>
             </div>
+            <div class="cmtai-slot" id="reqDocAiCommentCard" hidden></div>
             <div class="reqdoc-comment-list" id="reqDocCommentList"></div>
             <div class="reqdoc-comment-form" id="reqDocCommentForm">
               <div class="reqdoc-comment-quotechip" id="reqDocCommentReplyChip" hidden>
@@ -1596,6 +1623,7 @@
                 <span class="qc-text" id="reqDocCommentQuoteText"></span>
                 <button class="qc-x" type="button" id="reqDocCommentQuoteClear" title="移除引用" aria-label="移除引用">×</button>
               </div>
+              <div class="cmtai-draft-tag" id="reqDocCommentDraftTag" hidden>✦ AI 草稿 · 可修改后发表</div>
               <textarea id="reqDocCommentInput" rows="2" placeholder="写下你的评论；截图可直接粘贴"></textarea>
               <div class="comment-attach-chips" id="reqDocCommentFiles" hidden></div>
               <div class="reqdoc-comment-actions">
@@ -1668,11 +1696,10 @@
                   <label class="reqdoc-dlg-field">
                     <span>正文格式</span>
                     <select id="newReqDocFormat">
-                      <option value="markdown">Markdown（默认，可导入导出）</option>
-                      <option value="univer">富文本</option>
+                      <option value="univer">文档（默认）</option>
                       <option value="sheet">表格（Excel）</option>
                     </select>
-                    <small id="newReqDocFormatHint">Markdown：轻量排版，支持导入 / 导出，适合技术方案与接口文档。</small>
+                    <small id="newReqDocFormatHint">文档：像 Word 一样所见即所得，支持标题、列表、表格与图片。</small>
                   </label>
                 </div>
                 <div class="nd-src-body" id="newReqDocTemplateBody" hidden>

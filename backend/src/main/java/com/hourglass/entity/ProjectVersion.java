@@ -1,5 +1,6 @@
 package com.hourglass.entity;
 
+import com.hourglass.dto.VersionCoverageView;
 import lombok.Data;
 
 import java.time.LocalDate;
@@ -37,4 +38,6 @@ public class ProjectVersion {
     private Integer doneCount;
     private Integer progressPct;
     private List<Task> tasks;
+    /** 覆盖项目与逐项目就绪事实；未显式声明时回落到只覆盖 reqId。 */
+    private List<VersionCoverageView> coverageProjects;
 }

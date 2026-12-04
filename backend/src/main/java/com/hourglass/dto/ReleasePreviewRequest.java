@@ -36,6 +36,9 @@ public class ReleasePreviewRequest {
     @NotBlank(message = "请填写执行人 executorUserId")
     @Size(max = 32, message = "执行人账号ID不合法")
     private String executorUserId;
+    /** 本次实际发布的覆盖项目（集级版本）；不传=覆盖范围全部项目 */
+    @Size(max = 100, message = "发布项目最多 100 项")
+    private List<String> releaseProjectIds;
     @Size(max = 1000, message = "偏差原因不能超过 1000 字")
     private String deviationReason;
 }

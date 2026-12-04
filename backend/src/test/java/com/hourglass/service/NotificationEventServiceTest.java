@@ -45,7 +45,7 @@ class NotificationEventServiceTest {
                 "assigned", "body", "K1");
 
         verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
-                "assigned", "body", "K1", null, null, null);
+                "assigned", "body", "K1", null, null, null, null);
         verify(deliveries).enqueue("u1@example.com", "assigned", "body",
                 UserNotificationPreferenceService.TASK_ASSIGNED, "K1");
     }
@@ -225,7 +225,7 @@ class NotificationEventServiceTest {
 
         /* 站内保持一句话，邮件换成带详情的新文案，深链仍追加在邮件末尾 */
         verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
-                "任务负责人变更：修复登录超时", "任务「修复登录超时」已指派给你", "K1", null, null, null);
+                "任务负责人变更：修复登录超时", "任务「修复登录超时」已指派给你", "K1", null, null, null, null);
         verify(deliveries).enqueue("u1@example.com", "王五 把「修复登录超时」转派给你",
                 "王五 把工作项转派给你：\n\n标题：修复登录超时\n\n打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_assigned",
                 UserNotificationPreferenceService.TASK_ASSIGNED, "K1");
@@ -259,7 +259,7 @@ class NotificationEventServiceTest {
 
         /* 偏好仍读评论开关，站内类型写成 task_mention，供「提及我」筛选命中 */
         verify(inApp).pushImmediate("U1", "W1", NotificationEventService.MENTION_TYPE,
-                "「Task」提到了你", "body", "K1", null, null, "R1");
+                "「Task」提到了你", "body", "K1", null, null, "R1", null);
         verify(deliveries, never()).enqueue(anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
@@ -292,7 +292,7 @@ class NotificationEventServiceTest {
                 "assigned", "body", "K1");
 
         verify(inApp).pushImmediate(anyString(), anyString(), anyString(), anyString(), anyString(),
-                anyString(), any(), any(), any());
+                anyString(), any(), any(), any(), any());
         verifyNoInteractions(wecom);
     }
 

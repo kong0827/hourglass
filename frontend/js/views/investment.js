@@ -1506,4 +1506,16 @@ if($("investmentBody")){
   });
 });
 
-export { enterInvestmentView, loadInvestment };
+/* 助手桥：投入报表页的「总结」诉求复用本页 AI 总结（进度、导出与用量口径不变） */
+function aiRunInvestmentSummary(attempt){
+  attempt = attempt || 0;
+  if(!cache || loading){
+    /* 助手卡片常在刚切页时点击：等本页数据就绪再跑，避免把加载中当成不可用 */
+    if(attempt < 20){ setTimeout(function(){ aiRunInvestmentSummary(attempt + 1); }, 500); return; }
+    toast("投入数据还没加载完成，请稍后再试", "warn");
+    return;
+  }
+  runAiSummary();
+}
+
+export { enterInvestmentView, loadInvestment, aiRunInvestmentSummary };

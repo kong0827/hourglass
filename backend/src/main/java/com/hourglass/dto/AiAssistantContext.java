@@ -7,6 +7,8 @@ import lombok.Data;
 public class AiAssistantContext {
 
     private String view;
+    /** 同一路由下的子视图（周回顾页的 team / me），只用于把报表能力落到正确范围 */
+    private String subView;
     private String projectId;
     private String taskId;
     private String demandId;

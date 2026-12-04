@@ -114,8 +114,13 @@ public class ProjectVersionController {
     }
 
     @GetMapping("/api/versions/task-options")
-    public ApiResult<List<Task>> taskOptions(@RequestParam String reqId, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.taskOptions(ctx.getWsId(), reqId, ctx.getUserId()));
+    public ApiResult<List<Task>> taskOptions(@RequestParam String reqId,
+                                             @RequestParam(required = false) List<String> projectIds,
+                                             @CurrentWorkspace WorkspaceCtx ctx) {
+        if (projectIds == null || projectIds.isEmpty()) {
+            return ApiResult.ok(versionService.taskOptions(ctx.getWsId(), reqId, ctx.getUserId()));
+        }
+        return ApiResult.ok(versionService.taskOptionsForProjects(ctx.getWsId(), reqId, projectIds, ctx.getUserId()));
     }
 
     @PostMapping("/api/versions")

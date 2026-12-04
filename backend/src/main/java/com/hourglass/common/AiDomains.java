@@ -52,7 +52,7 @@ public final class AiDomains {
                 "reqdoc.selection_tasks", "demand.split", "reqdoc.toc", "reqdoc.compose",
                 "reqdoc.refresh", "release.summary", "report.weekly", "report.team_draft",
                 "report.investment", "report.portfolio");
-        put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask");
+        put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary");
         put(map, GOVERNANCE, "governance.attribute");
         CAPABILITY_DOMAIN = Collections.unmodifiableMap(map);
     }

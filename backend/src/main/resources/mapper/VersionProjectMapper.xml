@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.VersionProjectMapper">
+
+  <select id="selectProjectIds" resultType="string">
+    SELECT project_id FROM version_project
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+    ORDER BY created_at, project_id
+  </select>
+
+  <!-- 覆盖行存在时以显式范围为准；没有覆盖行的存量版本回落到 req_id，与旧口径一致。 -->
+  <select id="selectCoverageViews" resultType="com.hourglass.dto.VersionCoverageView">
+    SELECT cov.version_id AS versionId, cov.project_id AS projectId, r.name AS projectName,
+      (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+       WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+         AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+         AND t.board_column &lt;&gt; 'canceled') AS taskCount,
+      (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+       WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+         AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+         AND t.board_column = 'done') AS doneCount,
+      (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+       WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+         AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+         AND t.board_column NOT IN ('done', 'canceled') AND t.is_blocked = 1) AS blockedCount,
+      (SELECT COUNT(*) FROM demand d
+       WHERE d.workspace_id = #{workspaceId} AND d.req_id = cov.project_id AND d.version_id = cov.version_id
+         AND d.status NOT IN ('closed', 'rej', 'canceled')) AS demandCount,
+      (SELECT COUNT(*) FROM version_release_project vrp
+        INNER JOIN version_release vr ON vr.workspace_id = vrp.workspace_id AND vr.id = vrp.release_id
+       WHERE vrp.workspace_id = #{workspaceId} AND vrp.version_id = cov.version_id
+         AND vrp.project_id = cov.project_id AND vr.result = 'success'
+         AND vr.environment = 'production' AND vr.operation IN ('deploy', 'redeploy')) > 0 AS released
+    FROM (
+      SELECT vp.version_id, vp.project_id FROM version_project vp
+       WHERE vp.workspace_id = #{workspaceId} AND vp.version_id IN
+       <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+      UNION
+      SELECT pv.id AS version_id, pv.req_id AS project_id FROM project_version pv
+       WHERE pv.workspace_id = #{workspaceId} AND pv.id IN
+       <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+         AND NOT EXISTS (SELECT 1 FROM version_project x
+                          WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
+    ) cov
+    INNER JOIN requirement r ON r.workspace_id = #{workspaceId} AND r.id = cov.project_id
+    ORDER BY cov.version_id, r.sort_order, r.name
+  </select>
+
+  <insert id="insertBatch">
+    INSERT INTO version_project (workspace_id, version_id, project_id) VALUES
+    <foreach collection="projectIds" item="projectId" separator=",">
+      (#{workspaceId}, #{versionId}, #{projectId})
+    </foreach>
+  </insert>
+
+  <delete id="deleteByVersion">
+    DELETE FROM version_project WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </delete>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM version_project WHERE workspace_id = #{workspaceId}
+  </delete>
+</mapper>

@@ -233,6 +233,12 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
                         AiCapabilityParam.of("question", true, "问题，最多 500 字"))));
 
+        list.add(spec("reqdoc.comment_summary", "总结评论", "总结文档评论的结论、未决问题、待办与风险，并给逐条处理建议；只读不发表",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "markdown",
+                "/api/ai/reqdoc/{id}/comments/summary", null,
+                AiIntents.REQDOC_COMMENT_SUMMARY, false, false, true, 40,
+                params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
+
         list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准或解释选中的文字，只给建议不自动改文档",
                 "doc", Arrays.asList(CTX_REQDOC_EDITOR), "text",
                 "/api/ai/reqdoc/{id}/selection", null,

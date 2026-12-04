@@ -155,6 +155,18 @@ const harness = `<!doctype html>
           draft:{ action:"create_task", title:"埋点校验", itemType:"task", reqId:"P1" }, missing:[] }
       ] } } };
   }
+  function planReleaseChain(){
+    return { code:0, data:{ intent:"plan", answer:"先建版本，再给它建发布计划。", requestId:"p-e2e-release",
+      plan:{ title:"建版本并制定发布计划", summary:"新建版本后创建发布计划", steps:[
+        { index:0, action:"create_version", label:"新建版本「1.2.0」",
+          draft:{ action:"create_version", title:"1.2.0", reqId:"P1", projectName:"项目甲", targetDate:"2026-12-30" }, missing:[] },
+        { index:1, action:"save_release_plan", label:"创建发布计划（第 1 步新建的版本）",
+          draft:{ action:"save_release_plan", versionIdFromStep:0, releasePlanName:"", releasePlanStatus:"",
+            releasePlanEnvironment:"", releasePlanCoverage:"", releasePlanNotes:"", releasePlanRisks:"",
+            releasePlanReason:"", releasePlanTaskIds:[], releasePlanTaskQueries:[], releasePlanUnmatchedQueries:[],
+            ownerOptions:owners() }, missing:[] }
+      ] } } };
+  }
   function planTargets(){
     var cols = [{ value:"backlog", label:"待处理" },{ value:"doing", label:"进行中" },{ value:"test", label:"待测试" }];
     return { code:0, data:{ intent:"plan", answer:"目标还没定，先补选再执行。", requestId:"p-e2e-target",
@@ -403,6 +415,7 @@ const harness = `<!doctype html>
       if(asked.indexOf("建任务移列换人") >= 0) return json(agentPlan());
       if(asked.indexOf("更新字段") >= 0) return json(planUpdate());
       if(asked.indexOf("日常操作") >= 0) return json(planDaily());
+      if(asked.indexOf("发布计划链") >= 0) return json(planReleaseChain());
       if(asked.indexOf("回归") >= 0) return json(planClear());
       if(asked.indexOf("仅清空描述") >= 0) return json(planClearOnly());
       if(asked.indexOf("关联需求未命中") >= 0) return json(linkDemandMissDraft());
@@ -1817,6 +1830,36 @@ try {
   await waitFor(`window.__aiMock.taskConfirmCalls.length === ${tpBase + 1}`, "Z5.5 分派确认");
   tpBody = await evaluate(`window.__aiMock.taskConfirmCalls[${tpBase}]`);
   check(tpBody.planId === "TP1" && tpBody.ownerUserId === "U2", "Z5.6 确认载荷带计划与执行人");
+
+  // ---------- AL 一句话建版本并制定发布计划：版本由前一步注入，名称/原因落到通用字段 ----------
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
+  await sendChat("发布计划链：建 1.2.0 并制定发布计划");
+  await waitFor(`document.querySelectorAll(".ai-plan-step").length === 2`, "AL0 发布计划链计划卡");
+  const releaseInfo = await evaluate(`(function(){
+    var s = document.querySelector('.ai-plan-step[data-ai-plan-step="1"]');
+    return { text:s ? s.textContent : "", injected:!!(s && s.querySelector('[data-ai-plan-injected]')),
+      queue:!!document.querySelector("[data-ai-plan-queue]"),
+      disabled:!!(document.querySelector("[data-ai-plan-confirm]") || {}).disabled };
+  })()`);
+  check(releaseInfo.text.indexOf("来自第 1 步") >= 0 && releaseInfo.injected, "AL1 发布计划步骤显示版本来自第 1 步");
+  check(!releaseInfo.queue, "AL2 含发布计划的计划不展示后台执行入口");
+  check(!releaseInfo.disabled, "AL3 版本注入后无需再补项目与版本即可确认");
+  await evaluate(`(function(){
+    var name = document.querySelector('[data-ai-plan-edit="releasePlanName"]');
+    name.value = "1.2.0 上线计划"; name.dispatchEvent(new Event("input", { bubbles:true }));
+    var reason = document.querySelector('[data-ai-plan-edit="releasePlanReason"]');
+    reason.value = "客户要求本月上线"; reason.dispatchEvent(new Event("input", { bubbles:true }));
+    return true;
+  })()`);
+  const releaseBase = await evaluate(`window.__aiMock.confirmCalls.length`);
+  await evaluate(`window.__aiMock.setMode("update"); document.querySelector("[data-ai-plan-confirm]").click(); true`);
+  await waitFor(`window.__aiMock.confirmCalls.length === ${releaseBase + 1}`, "AL4 发布计划链确认请求");
+  const releaseBody = await evaluate(`window.__aiMock.confirmCalls[${releaseBase}]`);
+  const releaseStep = (releaseBody.steps || []).filter(function(s){ return s.index === 1; })[0] || {};
+  check(releaseStep.title === "1.2.0 上线计划" && releaseStep.note === "客户要求本月上线",
+    "AL5 计划名称与调整原因落到 title / note" + (releaseStep.title === "1.2.0 上线计划" ? "" : "：" + JSON.stringify(releaseBody.steps)));
+  check(!("releasePlanName" in releaseStep) && !("versionId" in releaseStep), "AL6 不提交前端专名字段，版本由服务端注入");
+  await evaluate(`document.querySelector("[data-ai-reset]").click(); true`);
 
   check(errors.length === 0, "F1 页面无 JS 异常" + (errors.length ? "：" + errors.join(" | ") : ""));
 } catch (e) {

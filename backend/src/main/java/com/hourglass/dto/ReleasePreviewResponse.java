@@ -16,6 +16,11 @@ public class ReleasePreviewResponse {
     private String coverage;
     private List<String> actualTaskIds;
     private List<String> plannedTaskIds;
+    /** 本次实际发布的覆盖项目；coverageProjects 为版本全部覆盖项目的就绪事实。 */
+    private List<String> releaseProjectIds;
+    private List<VersionCoverageView> coverageProjects = new ArrayList<VersionCoverageView>();
+    /** 部分发布（实际项目少于覆盖范围）时为 true，前端展示「部分发布」。 */
+    private boolean partialRelease;
     private boolean requiresDeviationReason;
     private Long planRevision;
     private String scopeToken;

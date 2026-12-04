@@ -15,8 +15,9 @@ public interface ProjectVersionMapper {
     /** 备份导出：整空间版本（含已发布） */
     List<ProjectVersion> selectByWorkspace(@Param("workspaceId") String workspaceId);
 
-    /** 跨项目版本清单：工作项数与最近生产发布时间在 SQL 侧聚合，版本按目标/发布日期倒序 */
-    List<CrossProjectVersionRow> selectCrossProjectRows(@Param("workspaceId") String workspaceId);
+    /** 跨项目版本清单：工作项数与最近生产发布时间在 SQL 侧聚合，版本按目标/发布日期倒序；setId 为空表示全部项目 */
+    List<CrossProjectVersionRow> selectCrossProjectRows(@Param("workspaceId") String workspaceId,
+                                                        @Param("setId") String setId);
 
     /** 项目集聚合视图：只取指定项目集内项目的版本，其余口径与跨项目清单一致 */
     List<CrossProjectVersionRow> selectCrossProjectRowsBySet(@Param("workspaceId") String workspaceId,

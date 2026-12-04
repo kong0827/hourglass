@@ -41,7 +41,9 @@
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
-      AND t.req_id = pv.req_id AND t.deleted_at IS NULL
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
       AND t.board_column &lt;&gt; 'canceled'
     ORDER BY t.id FOR UPDATE
   </select>
@@ -52,13 +54,15 @@
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
-      AND t.req_id = pv.req_id AND t.deleted_at IS NULL
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
       AND t.board_column &lt;&gt; 'canceled'
     ORDER BY t.id
   </select>
   <select id="selectDemandIdsByVersion" resultType="string">
     SELECT id FROM demand
-    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId} AND version_id = #{versionId}
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
   </select>
   <select id="selectScopeForVersions" resultType="Task" useCache="false" flushCache="true">
     SELECT DISTINCT t.*, t.is_blocked AS blocked,
@@ -69,7 +73,9 @@
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id IN
     <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
-      AND t.req_id = pv.req_id AND t.deleted_at IS NULL
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
       AND t.board_column &lt;&gt; 'canceled'
     ORDER BY t.id
   </select>
@@ -131,6 +137,13 @@
   </sql>
   <select id="selectActiveTasksByProjectForUpdate" resultType="Task" useCache="false" flushCache="true">
     <include refid="projectTasks"/> AND t.deleted_at IS NULL
+    ORDER BY t.id FOR UPDATE
+  </select>
+  <select id="selectActiveTasksByProjectsForUpdate" resultType="Task" useCache="false" flushCache="true">
+    SELECT t.*, t.is_blocked AS blocked FROM task t
+    WHERE t.workspace_id = #{workspaceId} AND t.req_id IN
+    <foreach collection="projectIds" item="projectId" open="(" separator="," close=")">#{projectId}</foreach>
+      AND t.deleted_at IS NULL
     ORDER BY t.id FOR UPDATE
   </select>
   <select id="selectAllTasksByProjectForUpdate" resultType="Task" useCache="false" flushCache="true">

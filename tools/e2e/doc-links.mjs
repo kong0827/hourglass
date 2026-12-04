@@ -1,6 +1,6 @@
 /* 反链面板批次 E2E：正文引用文档 + 阅读页「引用 / 被引用」
    覆盖：
-     A 编辑页「引用」按钮：picker 搜索并插入 Markdown 站内链接（hgdoc://），保存后落 doc_link；
+     A 统一编辑器隐藏旧「引用」插入按钮；存量正文里的 hgdoc:// 链接保存后仍解析落 doc_link；
      B 阅读页「被引用」：目标文档底部出现来源文档，点击跳转到来源（阅读态）；
      C 阅读页「引用」+ 正文链接点击：出链列表与正文 hgdoc:// 点击都走应用内跳转；
      D 权限占位：收窄可见范围后，无权查看的引用只显示计数与「不可见」文案，不泄露标题。
@@ -189,6 +189,18 @@ try{
       console.log("  ERROR " + name + "：" + e.message + where);
     }
   };
+  const closeEditor = async () => {
+    await evaluate(`import("./js/views/requirements.js").then(m => m.tryCloseReqDocEditor()); true`);
+    await sleep(400);
+    await evaluate(`(() => {
+      const discard = document.getElementById("dlgReqDocCloseDiscard");
+      if(discard && !discard.hidden){ discard.click(); return "discard"; }
+      const leave = document.getElementById("dlgReqDocCloseCancel");
+      if(leave && leave.textContent === "留在草稿"){ leave.click(); return "leave"; }
+      return "none";
+    })()`);
+    await waitFor(`document.getElementById("reqDocEditPage").hidden`, "编辑页已关闭", 10000);
+  };
 
   const created = {};
   await login(LOGIN_USER, PASS);
@@ -208,29 +220,27 @@ try{
     assert(!!created.a && !!created.b && !!created.c, "A/B/C 三篇样本文档已创建，C 已发布且仅负责人可见");
   });
 
-  await section("[A] 引用按钮 + picker 插入（Markdown）", async () => {
+  await section("[A] 统一编辑器：旧引用入口收敛，存量 hgdoc 引用仍落库", async () => {
     await showRequirements();
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(created.a)}))`);
-    await waitFor(`!!document.getElementById("reqDocMdCanvas") && !document.getElementById("reqDocEditPage").hidden`, "Markdown 编辑器就绪", 20000);
-    assert(await evaluate(`!!document.getElementById("reqDocRefBtn")`), "「引用」按钮已注入编辑页工具栏");
-    await evaluate(`document.getElementById("reqDocRefBtn").click(); true`);
-    await waitFor(`document.getElementById("dlgReqRefPick").classList.contains("open")`, "引用选择弹框打开", 8000);
-    const input = "reqRefPickQuery";
-    await evaluate(`(() => { const el = document.getElementById(${JSON.stringify(input)});
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, "B目标");
-      el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
-    await waitFor(`!!document.querySelector('#reqRefPickList [data-ref-pick]')`, "搜索结果出现", 10000);
-    await evaluate(`document.querySelector('#reqRefPickList [data-ref-pick]').click(); true`);
-    await waitFor(`!document.getElementById("dlgReqRefPick").classList.contains("open")`, "选择后弹框关闭", 8000);
-    const md = await evaluate(`document.getElementById("reqDocMdCanvas").value`);
-    assert(md.includes("](hgdoc://" + created.b + ")") && md.includes("B目标"), "Markdown 正文插入 [标题](hgdoc://id) 站内链接");
-    await evaluate(`document.getElementById("reqDocSave").click(); true`);
+    await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.querySelector("#reqDocUniverBody canvas")`, "统一编辑器就绪", 30000);
+    const refHidden = await evaluate(`(() => { const b = document.getElementById("reqDocRefBtn"); return !b || b.style.display === "none"; })()`);
+    assert(refHidden, "统一编辑器隐藏旧「引用」插入入口（已收敛）");
+    /* 存量引用靠正文解析：用 API 写入 hgdoc 链接，验证服务端保存时仍重建 doc_link */
+    await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      const d = await API.get("/api/req-docs/${created.a}");
+      await API.put("/api/req-docs/${created.a}", { title: d.title, format: "markdown",
+        content: "# A来源\\n\\n见 [B目标](hgdoc://${created.b})\\n" });
+      return true;
+    })()`);
     let n = "0";
     for(let i = 0; i < 50 && n !== "1"; i++){
       await sleep(200);
       n = sql(`SELECT COUNT(*) FROM doc_link WHERE workspace_id='${WS}' AND from_doc_id='${created.a}' AND to_doc_id='${created.b}'`);
     }
-    assert(n === "1", "保存后 doc_link 落库（A → B）");
+    assert(n === "1", "存量 hgdoc 链接保存后 doc_link 落库（A → B）");
+    await closeEditor();
   });
 
   await section("[B] 被引用面板（B 视角）", async () => {

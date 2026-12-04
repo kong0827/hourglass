@@ -32,6 +32,10 @@ public class ProjectVersionSaveRequest {
     @Size(max = 500, message = "单个版本最多关联 500 个任务")
     private List<String> taskIds;
 
+    /** 覆盖项目（项目集级版本）；不传=只覆盖 reqId，传空数组=恢复为只覆盖 reqId。 */
+    @Size(max = 100, message = "单个版本最多覆盖 100 个项目")
+    private List<String> projectIds;
+
     private Long revision;
 
     @Size(max = 500)

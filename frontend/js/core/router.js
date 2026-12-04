@@ -73,6 +73,7 @@ var VIEWS = {
   projects: { title:"项目", sub:"项目集下的项目与全局健康度", enter:lazyEnter("projects", "enterProjectsView") },
   phase:    { title:"版本", sub:"版本计划、工作项范围与交付情况", enter:lazyEnter("phase", "enterPhaseView") },
   version:  { title:"版本详情", sub:"计划与实际、工时构成与发布记录", enter:lazyEnter("version", "enterVersionView") },
+  "set-versions": { title:"项目集版本", sub:"一条版本覆盖多个项目；一次生产发布一条记录", enter:lazyEnter("set-versions", "enterSetVersionsView") },
   record:   { title:"记录发布", sub:"记录已经发生的发布事实；与计划不符会要求写偏差理由", enter:lazyEnter("record", "enterRecordView") },
   release:  { title:"发布计划", sub:"跨项目统一排期；计划存意图，实际结果以发布记录为准", enter:lazyEnter("release", "enterReleaseView") },
   "plan-wizard": { title:"新建发布计划", sub:"计划描述「打算什么时候、交付哪些内容」；实际交付以发布记录为准", enter:lazyEnter("plan-wizard", "enterPlanWizardView") },
@@ -98,7 +99,7 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
+  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"projects",
   analysis:"insight", report:"insight", investment:"insight",
@@ -157,7 +158,7 @@ var TAB_OF = {
   mine: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
-  portfolio: "projects", project: "projects", phase: "projects", version: "projects", delivery: "projects",
+  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", version: "projects", delivery: "projects",
   messages: "messages",
   settings: "me", profile: "me"
 };
@@ -447,7 +448,7 @@ function syncViewHash(name){
   if(window.location.hash === h) return;
   /* 分支、工作项列、需求主状态工作页、版本详情与文档深链：保留查询参数，避免 showView 抹掉下钻位置；
      phase/testcases/requirements/branches/demands 还承载全局「新建」菜单的 ?new=1 跨视图创建参数 */
-  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "testcases")
+  if((name === "branches" || name === "workcolumn" || name === "canceled" || name === "delivery" || name === "demands" || name === "version" || name === "record" || name === "release" || name === "plan-wizard" || name === "requirements" || name === "dochistory" || name === "workload" || name === "phase" || name === "set-versions" || name === "testcases")
       && String(window.location.hash || "").indexOf(h + "?") === 0) return;
   /* pushState：让浏览器后退能回到上一个视图；file:// 等受限环境降级为直接改 hash */
   try{ history.pushState(null, "", h); }
@@ -486,6 +487,10 @@ window.addEventListener("popstate", function(){
     /* 同一版本内换页签 / 改筛选，或后退到另一个版本：都交给详情页对齐 */
     var vdMod = viewModule("version");
     if(vdMod && vdMod.refreshFromHash) vdMod.refreshFromHash();
+  }else if(n === "set-versions"){
+    /* 项目集版本：后退/前进换项目集或页签都交给子页对齐 */
+    var svMod = viewModule("set-versions");
+    if(svMod && svMod.refreshFromHash) svMod.refreshFromHash();
   }else if(n === "record"){
     /* 记录发布：后退/前进换版本或换计划都交给子页对齐 */
     var recMod = viewModule("record");
@@ -527,6 +532,11 @@ window.addEventListener("hashchange", function(){
     if(pwMod && pwMod.refreshFromHash) pwMod.refreshFromHash();
     return;
   }
+  if(viewFromHash() === "set-versions" && activeView === "set-versions"){
+    var svMod = viewModule("set-versions");
+    if(svMod && svMod.refreshFromHash) svMod.refreshFromHash();
+    return;
+  }
   if(viewFromHash() === "dochistory" && activeView === "dochistory"){
     var rhMod = viewModule("requirements");
     if(rhMod && rhMod.refreshDocHistoryFromHash) rhMod.refreshDocHistoryFromHash();
@@ -549,6 +559,7 @@ function refreshActiveView(opts){
   else if(activeView === "requirements") loadView("requirements").then(function(m){ m.loadReqDocs(!!(opts && opts.manual)); });
   else if(activeView === "testcases") loadView("testcases").then(function(m){ m.enterTestCasesView(); });
   else if(activeView === "phase") loadView("phase").then(function(m){ m.enterPhaseView(); });
+  else if(activeView === "set-versions") loadView("set-versions").then(function(m){ m.reloadSetVersions(); });
   /* 需求池在实时同步里是「原地补数据」：整页重进会把临时关键词清空并用骨架顶掉列表 */
   else if(activeView === "demands") loadView("demands").then(function(m){ m.refreshDemandsInline(); });
   else if(activeView === "portfolio") loadView("portfolio").then(function(m){ m.loadPortfolio({silent:true}); });

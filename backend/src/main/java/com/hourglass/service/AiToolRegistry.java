@@ -200,7 +200,7 @@ public class AiToolRegistry {
         m.put("add_test_plan_cases", "按版本带入用例：用 planQuery 写计划名称、reqId 写项目，把计划关联版本的候选用例带入（已在计划内自动跳过）；计划必须已关联版本。");
         m.put("assign_test_plan_cases", "分派计划内用例：用 planQuery 写计划名称、reqId 写项目，executorUserId 写执行人姓名、登录名或账号ID；把计划内全部用例分派给该成员，人员由系统解析，不要编造 ID。");
         m.put("update_version_scope", "批量调整版本范围：reqId 写项目、versionQuery 写版本名称，versionAction 取 add|remove，taskQueries 写工作项标题关键词数组；只处理你明确点名的工作项，不要自己扩充范围。");
-        m.put("save_release_plan", "新建或修改发布计划：reqId 写项目、versionQuery 写版本名称；修改时用 planQuery 定位已有计划并填写 planName/planStatus 等新值，未提到的字段沿用原计划。planStatus 只能 draft|ready|canceled，completed 由成功正式发布自动写入，绝不能手工设置。ready 需要 plannedAt、负责人和任务范围。");
+        m.put("save_release_plan", "新建或修改发布计划：reqId 写项目、versionQuery 写版本名称；修改时用 planQuery 定位已有计划并填写 planName/planStatus 等新值，未提到的字段沿用原计划。planStatus 只能 draft|ready|canceled，completed 由成功正式发布自动写入，绝不能手工设置。ready 需要 plannedAt、负责人和任务范围。若当前计划的上一步刚新建版本（create_version），这一步不要写 versionQuery，改为在 draft 写 versionIdFromStep=该版本步骤的序号（从 0 起），系统会用那一步新建的版本。");
         m.put("backfill_version_demands", "版本需求批量补齐：reqId 写项目、versionQuery 写版本名称；只补齐版本内未关联需求的工作项，taskQueries 可用关键词收窄范围，缺省为全部缺失项，单次最多 20 项。");
         m.put("run_test_case", "执行测试用例：reqId 写项目、caseQuery 写用例标题关键词，runStatus 取 passed|failed|blocked|skipped，可带 runEnvironment/runNote；结果由服务端按用例当前状态与权限重新校验。");
         m.put("batch_run_test_plan", "批量执行测试计划：reqId 写项目、planQuery 写计划名称，runStatus 缺省 passed；批量执行有幂等键，重试时沿用 batchRunKey。");
@@ -486,7 +486,7 @@ public class AiToolRegistry {
                 p("taskQueries", true, "工作项标题关键词数组"),
                 p("taskChangeReason", false, "调整原因")));
 
-        list.add(writeGuarded("save_release_plan", "release", "新建或修改发布计划",
+        list.add(writePlannable("save_release_plan", "release", "新建或修改发布计划",
                 "在版本下创建或修改发布计划；已完成状态由成功正式发布自动写入，不能手工设置",
                 "release_plan",
                 p("reqId", true, "所属项目"),
@@ -650,6 +650,18 @@ public class AiToolRegistry {
         AiToolSpec s = write(id, module, label, summary, auditKind, AiToolSpec.Access.WRITE, params);
         s.setConfirm(AiToolSpec.ConfirmPolicy.CONFIRM_ONLY);
         s.setSupportsPlan(false);
+        return s;
+    }
+
+    /**
+     * 允许出现在多步计划里、但仍必须逐项人工确认的写动作：计划本身要用户确认，
+     * 且不允许转后台（后台要求每步有 auto 授权）。用于需要跟随前一步结果的动作。
+     */
+    private static AiToolSpec writePlannable(String id, String module, String label, String summary,
+                                             String auditKind, AiToolSpec.Param... params) {
+        AiToolSpec s = write(id, module, label, summary, auditKind, AiToolSpec.Access.WRITE, params);
+        s.setConfirm(AiToolSpec.ConfirmPolicy.CONFIRM_ONLY);
+        s.setSupportsPlan(true);
         return s;
     }
 

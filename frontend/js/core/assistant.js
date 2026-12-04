@@ -18,7 +18,8 @@ import { openTaskById } from "./task-actions.js";
 import { openTaskDrawer } from "./task-drawer.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { refreshGanttIfOpen } from "../views/calendar.js";
-import { initAiFields } from "./ai-field.js";
+import { initAiFields, runPageCapability } from "./ai-field.js";
+import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
 
 var MAX_HISTORY = 8;
@@ -496,7 +497,12 @@ function bind(){
     if(capBtn){
       runCapability(capBtn.getAttribute("data-ai-capability"), {
         docId: capBtn.getAttribute("data-ai-cap-doc") || "",
-        demandId: capBtn.getAttribute("data-ai-cap-demand") || ""
+        demandId: capBtn.getAttribute("data-ai-cap-demand") || "",
+        taskId: capBtn.getAttribute("data-ai-cap-task") || "",
+        caseId: capBtn.getAttribute("data-ai-cap-case") || "",
+        versionId: capBtn.getAttribute("data-ai-cap-version") || "",
+        planId: capBtn.getAttribute("data-ai-cap-plan") || "",
+        question: capBtn.getAttribute("data-ai-cap-question") || ""
       });
       return;
     }
@@ -1122,7 +1128,12 @@ function appendCapability(container, action){
     '<div class="ai-cap-foot">' +
       '<button class="btn sm primary" type="button" data-ai-capability="' + esc(action.capabilityId) + '"' +
         ' data-ai-cap-doc="' + esc(params.docId || "") + '"' +
-        ' data-ai-cap-demand="' + esc(params.demandId || "") + '">开始</button>' +
+        ' data-ai-cap-demand="' + esc(params.demandId || "") + '"' +
+        ' data-ai-cap-task="' + esc(params.taskId || "") + '"' +
+        ' data-ai-cap-case="' + esc(params.caseId || "") + '"' +
+        ' data-ai-cap-version="' + esc(params.versionId || "") + '"' +
+        ' data-ai-cap-plan="' + esc(params.planId || "") + '"' +
+        ' data-ai-cap-question="' + esc(params.question || "") + '">开始</button>' +
     '</div>';
   container.appendChild(card);
   scrollBottom();
@@ -1138,6 +1149,77 @@ function runCapability(capId, params){
     }).catch(function(){ /* loadView 已给出提示 */ });
     return;
   }
+  /* 字段草稿：先切到可编辑的表单/抽屉，再交给字段级 AI 链路；生成与采纳仍由用户确认 */
+  if(capId === "field.task_done"){
+    closePanel();
+    var drawer = document.querySelector("#taskDrawer .drawer");
+    var editBtn = document.getElementById("btnDrawerEdit");
+    if(drawer && drawer.classList.contains("read-mode") && editBtn && !editBtn.hidden){
+      editBtn.click();
+      setTimeout(function(){ runPageCapability("field.task_done"); }, 220);
+    }else{
+      runPageCapability("field.task_done");
+    }
+    return;
+  }
+  if(capId === "field.acceptance"){
+    if(!params.demandId){ appendError("当前页没有打开的需求，请先打开需求详情。"); return; }
+    closePanel();
+    loadView("demands").then(function(m){
+      if(m && m.aiAcceptanceById) m.aiAcceptanceById(params.demandId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "case.steps"){
+    if(!params.caseId){ appendError("当前页没有打开的用例，请先打开用例详情。"); return; }
+    closePanel();
+    loadView("testcases").then(function(m){
+      if(m && m.aiStartCaseSteps) m.aiStartCaseSteps(params.caseId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "demand.prd"){
+    if(!params.demandId){ appendError("当前页没有打开的需求，请先打开需求详情。"); return; }
+    closePanel();
+    loadView("demands").then(function(m){
+      if(m && m.aiPrdById) m.aiPrdById(params.demandId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "release.summary"){
+    var scope = null;
+    if(params.versionId) scope = { scopeType: "version", scopeId: params.versionId };
+    else if(params.planId) scope = { scopeType: "plan", scopeId: params.planId };
+    if(!scope){ appendError("当前页没有打开的版本或发布计划，请先打开交付说明。"); return; }
+    closePanel();
+    openReleaseSummary(scope);
+    return;
+  }
+  /* 报表三页：直接走该页已有的 AI 生成入口，进度、用量与导出保持原样 */
+  if(capId === "report.weekly"){
+    closePanel();
+    loadView("review").then(function(m){ if(m && m.aiRunWeeklyReport) m.aiRunWeeklyReport(); })
+      .catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "report.team_draft"){
+    closePanel();
+    loadView("review").then(function(m){ if(m && m.aiRunTeamDraft) m.aiRunTeamDraft(); })
+      .catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "report.investment"){
+    closePanel();
+    loadView("investment").then(function(m){ if(m && m.aiRunInvestmentSummary) m.aiRunInvestmentSummary(); })
+      .catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "report.portfolio"){
+    closePanel();
+    loadView("portfolio").then(function(m){ if(m && m.openPortfolioAi) m.openPortfolioAi(); })
+      .catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
   var docId = params.docId;
   if(!docId && activeView === "requirements"){
     var rm = viewModule("requirements");
@@ -1146,7 +1228,7 @@ function runCapability(capId, params){
   if(!docId){ appendError("当前页没有打开的需求文档，请先打开文档，或从文档页右上角的 AI 菜单操作。"); return; }
   closePanel();
   loadView("requirements").then(function(m){
-    if(m && m.runDocAiCapability) m.runDocAiCapability(capId, docId);
+    if(m && m.runDocAiCapability) m.runDocAiCapability(capId, docId, params.question || "");
   }).catch(function(){ /* loadView 已给出提示 */ });
 }
 
@@ -1709,6 +1791,7 @@ function normalizeDraft(d){
     taskIdFromStep: typeof d.taskIdFromStep === "number" ? d.taskIdFromStep : null,
     dependsOnTaskIdFromStep: typeof d.dependsOnTaskIdFromStep === "number" ? d.dependsOnTaskIdFromStep : null,
     reqIdFromStep: typeof d.reqIdFromStep === "number" ? d.reqIdFromStep : null,
+    versionIdFromStep: typeof d.versionIdFromStep === "number" ? d.versionIdFromStep : null,
     /* update_version_scope / backfill_version_demands */
     versionAction: d.versionAction === "remove" ? "remove" : (d.versionAction === "add" ? "add" : ""),
     versionChangeReason: d.versionChangeReason || "",
@@ -1736,6 +1819,7 @@ function normalizeDraft(d){
     releasePlanRevision: typeof d.releasePlanRevision === "number" ? d.releasePlanRevision : null,
     releasePlanTaskIds: list(d.releasePlanTaskIds),
     releasePlanTaskTitles: list(d.releasePlanTaskTitles),
+    releasePlanTaskQueries: list(d.releasePlanTaskQueries),
     releasePlanUnmatchedQueries: list(d.releasePlanUnmatchedQueries),
     releasePlanCandidates: list(d.releasePlanCandidates),
     /* run_test_case / file_case_defect / batch_run_test_plan / review_test_cases */
@@ -2151,7 +2235,7 @@ function releasePlanBody(){
       (draft.releasePlanCurrentStatus ? chip("当前 " + releasePlanStatusName(draft.releasePlanCurrentStatus)) : "") + '</div>';
   }
   var status = draft.releasePlanStatus === "completed" ? "" : draft.releasePlanStatus;
-  html += '<label class="ai-field"><span>计划名称</span><input maxlength="120" data-ai-rp-name value="' +
+  html += '<label class="ai-field"><span>计划名称</span><input maxlength="80" data-ai-rp-name value="' +
     esc(draft.releasePlanName) + '" placeholder="默认：版本名 + 发布计划" /></label>';
   html += '<div class="ai-field-row">' +
     '<label class="ai-field"><span>目标状态</span><select data-ai-rp-status>' +
@@ -4670,9 +4754,12 @@ function planTargetOptions(step, fld){
 
 function planNeedsProject(step){
   var d = step.draft;
-  return (step.action === "create_task" || step.action === "create_demand" || step.action === "create_version")
+  if((step.action === "create_task" || step.action === "create_demand" || step.action === "create_version")
     && !d.reqId && !d.fromDemand && !d.bindTask
-    && typeof d.reqIdFromStep !== "number" && typeof d.demandIdFromStep !== "number";
+    && typeof d.reqIdFromStep !== "number" && typeof d.demandIdFromStep !== "number") return true;
+  /* 独立发布计划：没有跟随前一步新建版本时，先要确定项目才能解析版本 */
+  return step.action === "save_release_plan"
+    && typeof d.versionIdFromStep !== "number" && !d.versionId && !d.reqId;
 }
 
 /* 服务端对缺失项目 / 目标列给了推荐值时预选，并把预选值作为本次改动提交：
@@ -4721,6 +4808,7 @@ function planDepsOf(step){
   if(typeof d.taskIdFromStep === "number") out.push(d.taskIdFromStep);
   if(typeof d.dependsOnTaskIdFromStep === "number") out.push(d.dependsOnTaskIdFromStep);
   if(typeof d.reqIdFromStep === "number") out.push(d.reqIdFromStep);
+  if(typeof d.versionIdFromStep === "number") out.push(d.versionIdFromStep);
   return out;
 }
 
@@ -4787,6 +4875,17 @@ function stepNeeds(step){
     if(!(d.title || "").trim()) need.push("版本名称");
     if(!d.reqId && !projectFromStep) need.push("所属项目");
     if(!d.targetDate) need.push("目标发布日期");
+  } else if(step.action === "save_release_plan"){
+    if(typeof d.versionIdFromStep !== "number" && !d.versionId) need.push("目标版本");
+    if(!projectFromStep && typeof d.versionIdFromStep !== "number" && !d.reqId && !d.versionId) need.push("所属项目");
+    if(d.releasePlanStatus === "completed") need.push("草稿 / 就绪 / 已取消（已完成不可手工设置）");
+    if(d.releasePlanStatus === "ready"){
+      if(!d.releasePlanPlannedAt) need.push("计划发布时间");
+      if(!d.ownerUserId) need.push("计划负责人");
+      if(!list(d.releasePlanTaskIds).length && !list(d.releasePlanTaskQueries).length
+        && typeof d.versionIdFromStep !== "number") need.push("计划任务范围");
+    }
+    if(d.releasePlanStatus === "canceled" && !(d.releasePlanReason || "").trim()) need.push("取消原因");
   }
   return need;
 }
@@ -4890,6 +4989,54 @@ function planFieldsHTML(step){
     html += '<label class="ai-field"><span>目标发布日期</span>' +
         '<input type="date" data-ai-plan-edit="targetDate" data-ai-plan-index="' + idx + '"' +
           ' value="' + esc(d.targetDate) + '" /></label>';
+  } else if(step.action === "save_release_plan"){
+    if(typeof d.versionIdFromStep === "number"){
+      html += '<label class="ai-field"><span>目标版本 <em>来自第 ' + (d.versionIdFromStep + 1) + ' 步，不可修改</em></span>' +
+        '<select disabled data-ai-plan-injected="versionId"><option>等待前序步骤创建版本</option></select></label>';
+    } else if(step.projectSlot){
+      var rpProjs = step.projectOptions || [];
+      html += rpProjs.length
+        ? '<label class="ai-field"><span>所属项目</span>' + planSelect(step, "reqId", rpProjs, "请选择项目") + '</label>'
+        : '<div class="ai-target"><div class="ai-target-meta">没有可写的项目，无法创建发布计划。</div></div>';
+    } else if(!d.versionId){
+      var rpVers = planMissingOptions(step, "versionId");
+      html += rpVers.length
+        ? '<label class="ai-field"><span>目标版本</span>' + planSelect(step, "versionId", rpVers, "请选择版本") + '</label>'
+        : '<div class="ai-target"><div class="ai-target-meta">没有找到匹配的版本，换个名称或先确定项目。</div></div>';
+    } else {
+      html += '<div class="ai-target"><div class="ai-target-meta">目标版本</div>' +
+        '<div class="ai-target-title">' + esc(d.versionTitle || d.versionId) + '</div></div>';
+    }
+    html += '<label class="ai-field"><span>计划名称 <em>留空默认版本名 + 发布计划</em></span>' +
+        '<input type="text" maxlength="80" data-ai-plan-edit="releasePlanName" data-ai-plan-index="' + idx + '"' +
+          ' value="' + esc(d.releasePlanName) + '" placeholder="默认：版本名 + 发布计划" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>目标状态</span>' +
+          planSelect(step, "releasePlanStatus", RP_STATUS_OPTIONS, "默认草稿") + '</label>' +
+        '<label class="ai-field"><span>发布环境</span>' +
+          planSelect(step, "releasePlanEnvironment", RP_ENV_OPTIONS, "默认生产") + '</label>' +
+      '</div>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划发布时间 <em>就绪时必填</em></span>' +
+          '<input type="datetime-local" data-ai-plan-edit="releasePlanPlannedAt" data-ai-plan-index="' + idx + '"' +
+            ' value="' + esc(localDateTimeInput(d.releasePlanPlannedAt)) + '" /></label>' +
+        '<label class="ai-field"><span>覆盖率</span>' +
+          planSelect(step, "releasePlanCoverage", RP_COVERAGE_OPTIONS, "默认未知") + '</label>' +
+      '</div>' +
+      '<label class="ai-field"><span>计划负责人 <em>就绪时必填</em></span>' +
+        planSelect(step, "ownerUserId", d.ownerOptions, "暂不指定") + '</label>';
+    if(typeof d.versionIdFromStep === "number"){
+      html += '<div class="ai-plan-msg">任务范围取第 ' + (d.versionIdFromStep + 1) + ' 步新建版本内的工作项；新版本初始为空，可创建后到版本页补充。</div>';
+    } else if(list(d.releasePlanTaskTitles).length){
+      html += '<div class="ai-target"><div class="ai-target-meta">计划任务范围（' + d.releasePlanTaskTitles.length + ' 项）</div>' +
+        '<div class="ai-target-title">' + esc(d.releasePlanTaskTitles.slice(0, 4).join("、") + (d.releasePlanTaskTitles.length > 4 ? " 等" : "")) + '</div></div>';
+    }
+    html += '<label class="ai-field"><span>发布说明 <em>选填</em></span>' +
+        '<textarea maxlength="2000" data-ai-plan-edit="releasePlanNotes" data-ai-plan-index="' + idx + '" placeholder="发布内容或影响范围">' + esc(d.releasePlanNotes) + '</textarea></label>' +
+      '<label class="ai-field"><span>风险说明 <em>选填</em></span>' +
+        '<textarea maxlength="1000" data-ai-plan-edit="releasePlanRisks" data-ai-plan-index="' + idx + '" placeholder="已知风险与应对">' + esc(d.releasePlanRisks) + '</textarea></label>' +
+      '<label class="ai-field"><span>调整原因 <em>调整就绪计划或取消时必填</em></span>' +
+        '<textarea maxlength="500" data-ai-plan-edit="releasePlanReason" data-ai-plan-index="' + idx + '" placeholder="会写入发布计划操作记录">' + esc(d.releasePlanReason) + '</textarea></label>';
   } else if(step.action === "demand_action"){
     if(typeof d.demandIdFromStep !== "number"){
       if(!d.demandId){
@@ -5076,7 +5223,9 @@ function planStepHTML(step, eff){
   } else if(step.status === "ok"){
     var href = step.result && step.result.href
       ? '<button class="ai-rebind" type="button" data-ai-href="' + esc(step.result.href) + '">' +
-          (step.result.kind === "demand" ? "查看需求" : "打开工作项") + '</button>' : "";
+          (step.result.kind === "demand" ? "查看需求"
+            : step.result.kind === "release_plan" ? "查看发布计划"
+            : step.result.kind === "version" ? "查看版本" : "打开工作项") + '</button>' : "";
     meta += '<div class="ai-plan-msg ok">' + esc(step.statusText || "已完成") + href + '</div>';
     if(step.result && step.result.verified === false){
       meta += '<div class="ai-plan-msg warn">' +
@@ -5111,7 +5260,12 @@ function planFootHTML(){
     return '<button class="btn sm" type="button" disabled>' + stateText + '</button>' +
       '<button class="btn sm" type="button" data-ai-plan-cancel' + (planCanceling || planCancelRequested ? " disabled" : "") + '>取消执行</button>';
   }
-  var queueBtn = '<button class="btn sm" type="button" data-ai-plan-queue>后台执行</button>';
+  /* 发布计划等必须逐项确认的步骤不能转后台，服务端也会拒绝，这里先不展示入口 */
+  var queueNeedsConfirm = false;
+  for(var qi = 0; qi < planState.steps.length; qi++){
+    if(planState.steps[qi].action === "save_release_plan"){ queueNeedsConfirm = true; break; }
+  }
+  var queueBtn = queueNeedsConfirm ? "" : '<button class="btn sm" type="button" data-ai-plan-queue>后台执行</button>';
   if(planRunStatus === "canceled"){
     return '<span class="foot-note">已取消执行</span><button class="btn sm primary" type="button" data-ai-plan-discard>关闭</button>';
   }
@@ -5385,13 +5539,20 @@ function executePlan(background){
     if(!Object.prototype.hasOwnProperty.call(planEdits, k)) continue;
     var fields = planEdits[k];
     if(!fields || !Object.keys(fields).length) continue;
-    var edit = { index: Number(k) };
+    var stepIdx = Number(k), rpStep = planStepByIndex(stepIdx);
+    var edit = { index: stepIdx };
     for(var f in fields){
       if(!Object.prototype.hasOwnProperty.call(fields, f)) continue;
       /* 清空字段不传空串：由 clearFields 表达，避免日期解析或默认值把空串变成新值 */
       if(!fields[f] && !Array.isArray(fields[f]) && f !== "lagDays") continue;
       if(f === "minutes" && validMinutes(fields[f]) == null) continue;
-      edit[f] = fields[f];
+      /* 发布计划名称与调整原因在行内用专名字段，提交时落到通用 title / note */
+      var out = f;
+      if(rpStep && rpStep.action === "save_release_plan"){
+        if(f === "releasePlanName") out = "title";
+        else if(f === "releasePlanReason") out = "note";
+      }
+      edit[out] = fields[f];
     }
     if(Object.keys(edit).length > 1) steps.push(edit);
   }
@@ -5701,6 +5862,10 @@ function currentContext(){
   if(rt.editingId) ctx.taskId = rt.editingId;
   var dl = document.querySelector(".modal-layer[data-ai-demand]");
   if(dl) ctx.demandId = dl.getAttribute("data-ai-demand");
+  if(!ctx.demandId){
+    var dform = document.getElementById("dlgDemand");
+    if(dform && dform.classList.contains("open") && dform.dataset.aiDemand) ctx.demandId = dform.dataset.aiDemand;
+  }
   var q = hashParams();
   if(q.doc) ctx.docId = q.doc;
   /* 编辑页的文档 id 不在 hash 里：从需求文档模块取当前打开的那一篇 */
@@ -5712,6 +5877,14 @@ function currentContext(){
     }
   }
   if(activeView === "version" && q.id) ctx.versionId = q.id;
+  /* 周回顾页团队 / 我 两种范围：让服务端把周报与团队起草落到正确的一档 */
+  if(activeView === "review"){
+    var rm = viewModule("review");
+    if(rm && rm.aiReviewScope){
+      var scope = rm.aiReviewScope();
+      if(scope) ctx.subView = scope;
+    }
+  }
   if(activeView === "release"){
     if(q.id) ctx.versionId = q.id;
     if(q.plan) ctx.releasePlanId = q.plan;
@@ -5889,11 +6062,12 @@ function goHref(href){
   showView(view).then(function(){ closePanel(); });
 }
 
-/* 从工作项抽屉等入口打开：带一句预填提示，焦点落在输入框；发送仍由用户确认 */
-function openAssistantWith(prefill){
+/* 从工作项抽屉等入口打开：带一句预填提示，焦点落在输入框；发送仍由用户确认。
+   opts.replace 为 true 时用新提示覆盖输入框（字段级「AI 起草」连点时以最新上下文为准）。 */
+function openAssistantWith(prefill, opts){
   if(!enabled) return;
   openPanel();
-  if(prefill && els && !els.input.value){
+  if(prefill && els && ((opts && opts.replace) || !els.input.value)){
     els.input.value = prefill;
     els.input.dispatchEvent(new Event("input"));
   }

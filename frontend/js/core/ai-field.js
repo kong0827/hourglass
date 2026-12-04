@@ -3479,4 +3479,54 @@ function text(s){
   return s == null ? "" : String(s).trim();
 }
 
-export { initAiFields };
+/* ==================== 助手页能力桥 ====================
+   右下角助手只负责把能力 id 交回页面；这里复用已有的字段草稿与抽屉 AI 链路，
+   配额、就绪检查、草稿对比与采纳都走各自原有流程，不另开口子。 */
+function runPageCapability(capId){
+  if(capId === "field.acceptance") return triggerFieldDraft("acceptance");
+  if(capId === "field.task_done") return triggerFieldDraft("taskDone");
+  if(capId === "case.steps"){
+    runCaseSteps();
+    return true;
+  }
+  return false;
+}
+
+/* 草稿按钮由 scan() 注入：目标表单没打开或只读时按钮不存在，返回 false 让调用方给出提示。
+   编辑器可能晚于表单打开才就绪，注入前先等一小会儿，仍没有就自己补一次注入并触发。 */
+function triggerFieldDraft(kind, attempt){
+  attempt = attempt || 0;
+  var hostId = kind === "acceptance" ? "dAccept" : "iDesc";
+  var host = document.getElementById(hostId);
+  var field = host && host.closest(".field");
+  var btn = field && field.querySelector("[data-ai-field-btn]");
+  if((!field || !btn) && attempt < 25){
+    setTimeout(function(){ triggerFieldDraft(kind, attempt + 1); }, 80);
+    return true;
+  }
+  if(!field) return false;
+  if(field.getAttribute("data-ai-busy") === "1") return true;
+  if(btn && !btn.disabled){
+    btn.click();
+    return true;
+  }
+  var label = kind === "acceptance"
+    ? field.querySelector('label[for="dAccept"]')
+    : (field.querySelector(".field-label") || field.previousElementSibling);
+  inject(field, label, kind);
+  btn = field.querySelector("[data-ai-field-btn]");
+  if(btn && !btn.disabled){
+    btn.click();
+    return true;
+  }
+  field.setAttribute("data-ai-field", kind);
+  var payload = collect(kind);
+  if(!payload.projectId || !payload.title){
+    toast(DRAFT[kind].missing, "warn");
+    return true;
+  }
+  runRequest(field, kind, payload);
+  return true;
+}
+
+export { initAiFields, runPageCapability };
