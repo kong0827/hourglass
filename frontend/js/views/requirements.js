@@ -3,9 +3,9 @@
 import { API, csrfCookie } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAttachment, validateFiles, reportRejected } from "../core/attach-kit.js";
-import { APP_LIMITS, sizeLabel, selectShareDays } from "../core/app-limits.js";
-import { openAttPreview } from "../core/att-preview.js";
+import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAttachment, validateFiles, reportRejected, thumbUrl, fmtSize } from "../core/attach-kit.js";
+import { APP_LIMITS, sizeLabel, selectShareDays, attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
+import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { attachEmojiButton } from "../core/emoji-kit.js";
 import { loadSunEditor, createSunEditor, bindEditorEvents, imageUploadResult } from "../core/sun-editor.js";
@@ -1516,6 +1516,9 @@ var rrdQuote = null;
 /* 划线引用的正文锚点：阅读正文渲染后的字符区间，用来精确还原高亮与跳转 */
 var rrdQuoteAnchor = null;
 var rrdReplyTo = null;
+/* 文档评论待上传附件：与工作项评论同口径，发送时先建评论再逐个挂到评论上 */
+var rrdCommentFiles = [];
+var reqDocCommentFiles = [];
 var rrdSelText = "";
 var rrdSelAnchor = null;
 var rrdFlashCommentId = null;
@@ -3485,6 +3488,7 @@ function renderReqDocReader(doc){
   var canBody = canEditDocBody(doc);
   rrdCommentsDocId = doc.id;
   rrdComments = [];
+  clearDocCommentFiles("reader");
   rrdCommentsOpen = false;
   rrdActiveTab = "comments";
   /* 评论对「可测试及以上」也开放；文档编辑仍按 canWrite */
@@ -3626,8 +3630,14 @@ function renderReqDocReader(doc){
             '<span class="qc-text" id="rrdReplyText"></span>' +
             '<button class="qc-x" type="button" id="rrdReplyClear" title="取消回复" aria-label="取消回复">×</button>' +
           '</div>' +
-          '<textarea id="rrdCommentInput" rows="2" placeholder="写下你的评论…"></textarea>' +
+          '<textarea id="rrdCommentInput" rows="2" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员；截图可直接粘贴"></textarea>' +
+          '<div class="comment-attach-chips" id="rrdCommentFiles" hidden></div>' +
           '<div class="reqdoc-comment-actions">' +
+            '<span class="dem-comment-actions-l">' +
+              '<input type="file" id="rrdCommentFileInput" class="rrdc-file" multiple accept="' + attachmentAccept() + '" hidden>' +
+              '<button class="btn sm soft" type="button" id="rrdCommentAttach" title="添加附件；截图也可以直接粘贴">' + icon("clip", 13) + ' 附件</button>' +
+              '<span class="foot-note" id="rrdAttachTip"></span>' +
+            '</span>' +
             '<button class="btn sm primary" type="button" id="rrdCommentSend">发表评论</button>' +
           '</div>' +
         '</div>' +
@@ -3655,6 +3665,7 @@ function renderReqDocReader(doc){
     loadRrdCommentCount(id);
     watchRrdRel(id);
     bindRrdMention();
+    bindRrdCommentAttach();
     renderReqDocCrumb($("rrdCrumb"), id);
     mountDocStaleness(doc, {
       canBody: canBody,
@@ -4599,6 +4610,7 @@ function renderRrdCommentItem(c, isReply, hideQuote, depth){
     + '</div>'
     + (!hideQuote && c.quoteText ? docQuoteHTML(c.quoteText, rrdDocDetail && rrdDocDetail.format === "sheet", c.id, true) : '')
     + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
+    + rrdCommentAttachmentsHTML(c.attachments)
     + actions
     + '</div>';
 }
@@ -4779,15 +4791,154 @@ function loadRrdComments(){
     list.innerHTML = '<div class="reqdoc-comment-empty">' + esc(ex.message || "评论加载失败") + '</div>';
   });
 }
+/* ---------- 文档评论附件：与工作项/需求评论同口径 ----------
+   阅读侧栏（reader）与编辑页（editor）两个评论框共用：评论先落库，
+   再把待传文件逐个挂到评论上；图片给内联缩略图与灯箱 */
+function docCommentFilesOf(scope){
+  return scope === "editor" ? reqDocCommentFiles : rrdCommentFiles;
+}
+function docCommentFileEls(scope){
+  return scope === "editor"
+    ? { box:"reqDocCommentFiles", input:"reqDocCommentFileInput", tip:"reqDocCommentAttachTip" }
+    : { box:"rrdCommentFiles", input:"rrdCommentFileInput", tip:"rrdAttachTip" };
+}
+function docCommentCanAttach(scope){
+  return scope === "editor" ? !roleReadOnly() : !!rrdCanComment;
+}
+function docCommentPendingIsImg(f){
+  return /^image\//.test((f && f.type) || "")
+    || /\.(jpe?g|png|gif|webp|bmp|svg)$/i.test((f && f.name) || "");
+}
+function docCommentPendingThumb(f){
+  if(!docCommentPendingIsImg(f)) return "";
+  if(!f.__thumbUrl){
+    try{ f.__thumbUrl = window.URL.createObjectURL(f); }catch(e){ return ""; }
+  }
+  return f.__thumbUrl;
+}
+function docCommentRevokeThumb(f){
+  if(f && f.__thumbUrl){
+    try{ window.URL.revokeObjectURL(f.__thumbUrl); }catch(e){ /* 已释放或浏览器不支持 */ }
+    f.__thumbUrl = null;
+  }
+}
+function renderDocCommentFiles(scope){
+  var ids = docCommentFileEls(scope);
+  var list = docCommentFilesOf(scope);
+  var box = $(ids.box);
+  if(!box) return;
+  var tip = $(ids.tip);
+  box.hidden = !list.length;
+  box.innerHTML = list.map(function(f, i){
+    var thumb = docCommentPendingThumb(f);
+    var canPrev = localPreviewable(f.name);
+    var prevKey = canPrev
+      ? ' data-doc-pending-prev="' + i + '" data-doc-pending-scope="' + scope + '"' : "";
+    return '<span class="comment-attach-chip' + (thumb ? " is-img" : "") + '">'
+      + (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt=""' + prevKey + '>' : '')
+      + '<span class="ca-name' + (canPrev ? " is-prev" : "") + '" title="' + esc(f.name) + (canPrev ? " · 点击预览" : "") + '"' + prevKey + '>' + esc(f.name) + '</span>'
+      + '<span class="ca-size">' + esc(fmtSize(f.size)) + '</span>'
+      + '<button type="button" data-doc-pending-rm="' + i + '" data-doc-pending-scope="' + scope + '" title="移除" aria-label="移除附件">×</button>'
+      + '</span>';
+  }).join("");
+  if(tip) tip.textContent = list.length ? ("待上传 " + list.length + " 个") : "";
+}
+function addDocCommentFiles(scope, files){
+  if(!docCommentCanAttach(scope)){ toast("你对该项目只有查看权限", "warn"); return; }
+  var list = docCommentFilesOf(scope);
+  var res = validateFiles(files, list.length);
+  reportRejected(res.rejected);
+  res.ok.forEach(function(f){ list.push(f); });
+  if(res.ok.length) renderDocCommentFiles(scope);
+}
+function clearDocCommentFiles(scope){
+  var list = docCommentFilesOf(scope);
+  list.forEach(docCommentRevokeThumb);
+  if(scope === "editor") reqDocCommentFiles = [];
+  else rrdCommentFiles = [];
+  var input = $(docCommentFileEls(scope).input);
+  if(input) input.value = "";
+  renderDocCommentFiles(scope);
+}
+function uploadDocCommentFiles(commentId, files){
+  var failed = 0;
+  var chain = Promise.resolve();
+  files.forEach(function(f){
+    chain = chain.then(function(){
+      return uploadAttachment("/api/req-doc-comments/" + encodeURIComponent(commentId) + "/attachments", f)
+        .catch(function(){ failed++; });
+    });
+  });
+  return chain.then(function(){ return failed; });
+}
+/* 评论附件：图片内联缩略图（点击进灯箱），其它类型给扩展名 + 文件名 */
+function rrdAttExt(name){
+  var s = String(name || "");
+  var i = s.lastIndexOf(".");
+  return i >= 0 && i < s.length - 1 ? s.slice(i + 1).toUpperCase().slice(0, 4) : "FILE";
+}
+function rrdCommentAttachmentsHTML(files){
+  if(!files || !files.length) return "";
+  var imgs = files.filter(function(a){ return kindOf(a && a.filename) === "image"; });
+  var docs = files.filter(function(a){ return kindOf(a && a.filename) !== "image"; });
+  var out = "";
+  if(imgs.length){
+    out += '<div class="dem-comment-imgs">' + imgs.map(function(a){
+      var name = a.filename || "图片";
+      return '<a class="dem-comment-img" href="' + downloadUrl(a.id) + '" target="_blank" rel="noopener"'
+        + ' data-att-prev="' + esc(a.id) + '" data-att-name="' + esc(name) + '" data-att-size="' + (Number(a.size) || 0) + '"'
+        + ' title="' + esc(name) + ' · 点击查看大图">'
+        + '<img src="' + thumbUrl(a.id) + '" alt="' + esc(name) + '" loading="lazy"></a>';
+    }).join("") + '</div>';
+  }
+  if(docs.length){
+    out += '<div class="dem-comment-atts">' + docs.map(function(a){
+      var canPrev = previewable(a.filename);
+      var isSheet = /\.(xlsx|xls)$/i.test(a.filename || "");
+      var key = canPrev ? ' data-att-prev="' + esc(a.id) + '"' : (isSheet ? ' data-att-sheet="' + esc(a.id) + '"' : "");
+      var tip = canPrev ? "在线查看" : (isSheet ? "打开表格" : "下载");
+      return '<a class="dem-comment-att" href="' + downloadUrl(a.id) + '" target="_blank" rel="noopener"'
+        + ' data-att-name="' + esc(a.filename || "附件") + '" data-att-size="' + (Number(a.size) || 0) + '"'
+        + ' title="' + esc(a.filename || "附件") + ' · ' + tip + '"' + key + '>'
+        + '<span class="dem-att-ext">' + esc(rrdAttExt(a.filename)) + '</span>'
+        + '<span class="dem-att-meta"><span class="dem-att-name">' + esc(a.filename || "附件") + '</span>'
+        + '<span class="dem-att-size">' + esc(fmtSize(a.size)) + '</span></span></a>';
+    }).join("") + '</div>';
+  }
+  return out;
+}
+/* 评论附件按 id 找回对象：预览/表格弹层需要文件名与大小 */
+function rrdFindCommentAtt(attId){
+  var found = null;
+  function walk(c){
+    if(found) return;
+    (c.attachments || []).forEach(function(a){ if(!found && a.id === attId) found = a; });
+    (c.replies || []).forEach(walk);
+  }
+  rrdComments.forEach(walk);
+  return found;
+}
+/* 附件链接 → 预览对象：编辑页不保留评论数据，用渲染时写下的文件名兜底 */
+function docCommentAttFromEl(el, attId){
+  return rrdFindCommentAtt(attId) || {
+    id: attId,
+    filename: el.getAttribute("data-att-name") || "",
+    size: Number(el.getAttribute("data-att-size")) || 0
+  };
+}
 function submitRrdComment(){
   if(!rrdCommentsDocId) return;
   if(!rrdCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   var ta = $("rrdCommentInput");
   var content = (ta && ta.value || "").trim();
-  if(!content){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  var pending = docCommentFilesOf("reader").slice();
+  /* 对齐工作项评论：只发附件也可以，正文用占位文案满足后端必填 */
+  if(!content && !pending.length){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
   var btn = $("rrdCommentSend");
+  if(btn && btn.disabled) return;
   if(btn) btn.disabled = true;
-  var body = { content: content };
+  var docId = rrdCommentsDocId;
+  var body = { content: content || "上传了附件" };
   if(rrdQuote) body.quoteText = rrdQuote;
   if(rrdQuote && rrdQuoteAnchor){
     body.quoteStart = rrdQuoteAnchor.start;
@@ -4796,13 +4947,19 @@ function submitRrdComment(){
   if(rrdReplyTo) body.parentId = rrdReplyTo;
   var mentionIds = rrdMentionPicker ? rrdMentionPicker.idsInText(content) : [];
   if(mentionIds.length) body.mentionUserIds = mentionIds;
-  API.post("/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments", body).then(function(){
+  API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments", body).then(function(created){
+    if(!pending.length || !created || !created.id) return 0;
+    return uploadDocCommentFiles(created.id, pending);
+  }).then(function(failed){
     if(ta) ta.value = "";
+    clearDocCommentFiles("reader");
     if(rrdMentionPicker){ rrdMentionPicker.close(); rrdMentionPicker.clearPicked(); }
     setRrdQuote(null);
     setRrdReplyTo(null);
+    if(failed) toast("评论已发表，" + failed + " 个附件上传失败", "warn");
+    else if(pending.length) toast("评论已发表，附件已上传", "fs");
     loadRrdComments();
-    loadRrdCommentCount(rrdCommentsDocId);
+    loadRrdCommentCount(docId);
   }).catch(function(ex){ toast(ex.message || "评论发表失败", "bad"); })
   .then(function(){ if(btn) btn.disabled = false; });
 }
@@ -5016,6 +5173,22 @@ function bindRrdMention(){
       return API.get("/api/req-docs/" + encodeURIComponent(docId) + "/mention-candidates");
     }
   });
+}
+/* 阅读侧栏评论附件：截图粘贴 / 拖入评论框、点「附件」选择文件，待传清单即时回显 */
+function bindRrdCommentAttach(){
+  var ta = $("rrdCommentInput");
+  var form = $("rrdCommentForm");
+  if(form){
+    bindFileDrop(form, function(files){ addDocCommentFiles("reader", files); },
+      { paste: true, pasteTarget: ta || form });
+  }
+  var pick = $("rrdCommentFileInput");
+  if(pick) pick.addEventListener("change", function(){
+    var files = pick.files ? Array.prototype.slice.call(pick.files) : [];
+    pick.value = "";
+    if(files.length) addDocCommentFiles("reader", files);
+  });
+  renderDocCommentFiles("reader");
 }
 function ensureRrdSelBubble(){  if(rrdSelBubble) return rrdSelBubble;
   var b = document.createElement("button");
@@ -6688,6 +6861,7 @@ function openReqDocEditor(id){
     setReqDocCommentQuote(null);
     reqDocLatestSel = null;
     setReqDocReplyTo(null);
+    clearDocCommentFiles("editor");
     loadReqDocComments(doc.id);
     loadReqDocAttachments(doc.id);
     if(!reqDocReadOnly) setTimeout(function(){ checkDraftRecovery(doc.id); }, 500);
@@ -6708,6 +6882,7 @@ function closeReqDocEditor(){
   editingDocId = null;
   syncRrdDocTitle();
   if(reqDocCommentMention) reqDocCommentMention.reset();
+  clearDocCommentFiles("editor");
   reqDirtyReset();
   renderReqDocMode();
   /* 阅读视图里刚编辑过：右侧正文可能是旧的，重新拉一次 */
@@ -8665,6 +8840,7 @@ function renderCommentItem(c, depth){
     + '</div>'
     + (c.quoteText ? docQuoteHTML(c.quoteText, isSheetDoc(), c.id, true) : '')
     + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
+    + rrdCommentAttachmentsHTML(c.attachments)
     + actions
     + '</div>';
   var kids = c.replies || [];
@@ -8687,21 +8863,30 @@ function submitReqDocComment(){
   if(!editingDocId || roleReadOnly()){ toast("查看者不能发表评论", "warn"); return; }
   var ta = $("reqDocCommentInput");
   var content = (ta && ta.value || "").trim();
-  if(!content){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  var pending = docCommentFilesOf("editor").slice();
+  /* 对齐阅读侧栏：只发附件也可以，正文用占位文案满足后端必填 */
+  if(!content && !pending.length){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
   var btn = $("reqDocCommentSend");
   if(btn && btn.disabled) return;
   if(btn) btn.disabled = true;
-  var body = { content: content };
+  var docId = editingDocId;
+  var body = { content: content || "上传了附件" };
   if(reqDocCommentQuote) body.quoteText = reqDocCommentQuote;
   if(reqDocReplyTo) body.parentId = reqDocReplyTo;
   var mentionIds = reqDocCommentMention ? reqDocCommentMention.idsInText(content) : [];
   if(mentionIds.length) body.mentionUserIds = mentionIds;
-  API.post("/api/req-docs/" + encodeURIComponent(editingDocId) + "/comments", body).then(function(){
+  API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments", body).then(function(created){
+    if(!pending.length || !created || !created.id) return 0;
+    return uploadDocCommentFiles(created.id, pending);
+  }).then(function(failed){
     if(ta) ta.value = "";
+    clearDocCommentFiles("editor");
     if(reqDocCommentMention){ reqDocCommentMention.close(); reqDocCommentMention.clearPicked(); }
     setReqDocCommentQuote(null);
     setReqDocReplyTo(null);
-    loadReqDocComments(editingDocId);
+    if(failed) toast("评论已发表，" + failed + " 个附件上传失败", "warn");
+    else if(pending.length) toast("评论已发表，附件已上传", "fs");
+    loadReqDocComments(docId);
   }).catch(function(ex){ toast(ex.message || "评论发表失败", "bad"); })
   .then(function(){ if(btn) btn.disabled = false; });
 }
@@ -11370,6 +11555,46 @@ function populateReqDocSelect(keep){
         return;
       }
       if(e.target.closest("#rrdCommentSend")){ submitRrdComment(); return; }
+      /* 阅读侧栏评论附件：待传预览/移除 + 已发表图片灯箱与表格查看 */
+      var dpv = e.target.closest("[data-doc-pending-prev]");
+      if(dpv){
+        var dpvScope = dpv.getAttribute("data-doc-pending-scope") === "editor" ? "editor" : "reader";
+        var dpvFile = docCommentFilesOf(dpvScope)[Number(dpv.getAttribute("data-doc-pending-prev"))];
+        if(dpvFile) openAttPreview({ file: dpvFile });
+        return;
+      }
+      var drm = e.target.closest("[data-doc-pending-rm]");
+      if(drm){
+        var drmScope = drm.getAttribute("data-doc-pending-scope") === "editor" ? "editor" : "reader";
+        var drmList = docCommentFilesOf(drmScope);
+        var drmAt = Number(drm.getAttribute("data-doc-pending-rm"));
+        docCommentRevokeThumb(drmList[drmAt]);
+        drmList.splice(drmAt, 1);
+        renderDocCommentFiles(drmScope);
+        return;
+      }
+      if(e.target.closest("#rrdCommentAttach")){
+        var rrdPick = $("rrdCommentFileInput");
+        if(rrdPick) rrdPick.click();
+        return;
+      }
+      var rpv = e.target.closest("#rrdComments [data-att-prev]");
+      if(rpv){
+        e.preventDefault();
+        var rpvAtt = rrdFindCommentAtt(rpv.getAttribute("data-att-prev"));
+        if(rpvAtt) openAttPreview({ attachment: rpvAtt });
+        return;
+      }
+      var rps = e.target.closest("#rrdComments [data-att-sheet]");
+      if(rps){
+        e.preventDefault();
+        var rpsAtt = rrdFindCommentAtt(rps.getAttribute("data-att-sheet"));
+        if(!rpsAtt) return;
+        import("../core/sheet-viewer.js").then(function(m){
+          m.openSheet({ attachment: rpsAtt, canEdit: false });
+        });
+        return;
+      }
       if(e.target.closest("#rrdQuoteClear")){ setRrdQuote(null); return; }
       if(e.target.closest("#rrdReplyClear")){ setRrdReplyTo(null); return; }
       var rep = e.target.closest("[data-rrd-reply-comment]");
@@ -11801,6 +12026,42 @@ function populateReqDocSelect(keep){
   if($("reqDocHistoryNext")) $("reqDocHistoryNext").addEventListener("click", function(){ reqDocHistoryJumpHunk(1); });
   if($("reqDocCommentSend")) $("reqDocCommentSend").addEventListener("click", submitReqDocComment);
   if($("reqDocCommentQuoteBtn")) $("reqDocCommentQuoteBtn").addEventListener("click", quoteReqDocSelection);
+  /* 编辑页评论附件：截图粘贴 / 拖入评论框、点「附件」选择文件，待传清单即时回显 */
+  if($("reqDocCommentAttach")) $("reqDocCommentAttach").addEventListener("click", function(){
+    if(roleReadOnly()){ toast("查看者不能发表评论", "warn"); return; }
+    var pick = $("reqDocCommentFileInput");
+    if(pick) pick.click();
+  });
+  if($("reqDocCommentFileInput")){
+    var reqDocCmtFile = $("reqDocCommentFileInput");
+    reqDocCmtFile.setAttribute("accept", attachmentAccept());
+    reqDocCmtFile.addEventListener("change", function(){
+      var files = reqDocCmtFile.files ? Array.prototype.slice.call(reqDocCmtFile.files) : [];
+      reqDocCmtFile.value = "";
+      if(files.length) addDocCommentFiles("editor", files);
+    });
+  }
+  if($("reqDocCommentForm")){
+    bindFileDrop($("reqDocCommentForm"), function(files){ addDocCommentFiles("editor", files); },
+      { paste: true, pasteTarget: $("reqDocCommentInput") || $("reqDocCommentForm") });
+    $("reqDocCommentForm").addEventListener("click", function(e){
+      var pv = e.target.closest("[data-doc-pending-prev]");
+      if(pv){
+        var pvFile = reqDocCommentFiles[Number(pv.getAttribute("data-doc-pending-prev"))];
+        if(pvFile) openAttPreview({ file: pvFile });
+        return;
+      }
+      var rm = e.target.closest("[data-doc-pending-rm]");
+      if(rm){
+        var rmAt = Number(rm.getAttribute("data-doc-pending-rm"));
+        docCommentRevokeThumb(reqDocCommentFiles[rmAt]);
+        reqDocCommentFiles.splice(rmAt, 1);
+        renderDocCommentFiles("editor");
+        return;
+      }
+    });
+    renderDocCommentFiles("editor");
+  }
   if($("reqDocCommentQuoteClear")) $("reqDocCommentQuoteClear").addEventListener("click", function(){ setReqDocCommentQuote(null); });
   if($("reqDocCommentReplyClear")) $("reqDocCommentReplyClear").addEventListener("click", function(){ setReqDocReplyTo(null); });
   if($("reqDocUnresolvedOnly")) $("reqDocUnresolvedOnly").addEventListener("change", function(){ if(editingDocId) loadReqDocComments(editingDocId); });
@@ -11847,6 +12108,21 @@ function populateReqDocSelect(keep){
       /* 富文本引用：点击定位到编辑器正文对应位置 */
       var qloc = e.target.closest(".reqdoc-comment-quote[data-rrd-quote-comment]");
       if(qloc){ locateEditDocQuote((qloc.textContent || "").trim()); return; }
+      var ePv = e.target.closest("[data-att-prev]");
+      if(ePv){
+        e.preventDefault();
+        openAttPreview({ attachment: docCommentAttFromEl(ePv, ePv.getAttribute("data-att-prev")) });
+        return;
+      }
+      var eSh = e.target.closest("[data-att-sheet]");
+      if(eSh){
+        e.preventDefault();
+        var eShAtt = docCommentAttFromEl(eSh, eSh.getAttribute("data-att-sheet"));
+        import("../core/sheet-viewer.js").then(function(m){
+          m.openSheet({ attachment: eShAtt, canEdit: false });
+        });
+        return;
+      }
       var btn = e.target.closest("[data-del-comment]");
       if(btn){
         var item = btn.closest("[data-comment-id]");

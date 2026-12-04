@@ -54,13 +54,14 @@ public class AttachmentService {
     @Value("${app.upload.allowed-ext:" + AppLimits.UPLOAD_ALLOWED_EXT + "}")
     private String allowedExtCsv = AppLimits.UPLOAD_ALLOWED_EXT;
 
-    /** 附件目标类型（sql/24 泛化）：任务 / 需求池需求 / 用例执行记录（失败证据）/ 任务评论 / 需求评论 / 需求文档 */
+    /** 附件目标类型（sql/24 泛化）：任务 / 需求池需求 / 用例执行记录（失败证据）/ 任务评论 / 需求评论 / 需求文档 / 文档评论 */
     public static final String KIND_TASK = "task";
     public static final String KIND_DEMAND = "demand";
     public static final String KIND_CASE_RUN = "case_run";
     public static final String KIND_COMMENT = "comment";
     public static final String KIND_DEMAND_COMMENT = "demand_comment";
     public static final String KIND_DOC = "doc";
+    public static final String KIND_DOC_COMMENT = "doc_comment";
     /** 草稿图：新建实体前先粘贴上传，target_id 存上传者 id，仅上传者可见；创建/保存时按正文认领 */
     public static final String KIND_DRAFT = "draft";
 
@@ -75,6 +76,7 @@ public class AttachmentService {
     private final TestCaseRunMapper caseRunMapper;
     private final com.hourglass.mapper.TaskCommentMapper commentMapper;
     private final com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
+    private final com.hourglass.mapper.RequirementDocCommentMapper docCommentMapper;
     private final RequirementDocMapper docMapper;
     private final ProjectAccessService projectAccess;
     private final AttachmentIndexService indexService;
@@ -87,6 +89,7 @@ public class AttachmentService {
                              TestCaseMapper caseMapper, TestCaseRunMapper caseRunMapper,
                              com.hourglass.mapper.TaskCommentMapper commentMapper,
                              com.hourglass.mapper.DemandCommentMapper demandCommentMapper,
+                             com.hourglass.mapper.RequirementDocCommentMapper docCommentMapper,
                              RequirementDocMapper docMapper,
                              ProjectAccessService projectAccess,
                              AttachmentIndexService indexService) {
@@ -98,6 +101,7 @@ public class AttachmentService {
         this.caseRunMapper = caseRunMapper;
         this.commentMapper = commentMapper;
         this.demandCommentMapper = demandCommentMapper;
+        this.docCommentMapper = docCommentMapper;
         this.docMapper = docMapper;
         this.projectAccess = projectAccess;
         this.indexService = indexService;
@@ -117,6 +121,14 @@ public class AttachmentService {
             return Collections.emptyList();
         }
         return attachmentMapper.selectByTargets(workspaceId, KIND_DEMAND_COMMENT, commentIds);
+    }
+
+    /** 文档评论附件：评论列表一次批量取齐 */
+    public List<Attachment> docCommentsAttachments(String workspaceId, List<String> commentIds) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return attachmentMapper.selectByTargets(workspaceId, KIND_DOC_COMMENT, commentIds);
     }
 
     public com.hourglass.dto.PageResult<Attachment> list(
@@ -242,6 +254,13 @@ public class AttachmentService {
             RequirementDoc doc = docMapper.selectById(a.getTargetId());
             if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
                 throw AppException.notFound("附件所属文档不存在或已删除");
+            }
+            assertDocDraftVisible(workspaceId, userId, doc);
+            ref = new TargetRef("doc", doc.getId(), doc.getTitle(), doc.getReqId(), false);
+        } else if (KIND_DOC_COMMENT.equals(a.getTargetKind())) {
+            RequirementDoc doc = docOfComment(workspaceId, a.getTargetId());
+            if (doc == null) {
+                throw AppException.notFound("附件所属评论或文档不存在");
             }
             assertDocDraftVisible(workspaceId, userId, doc);
             ref = new TargetRef("doc", doc.getId(), doc.getTitle(), doc.getReqId(), false);
@@ -406,6 +425,12 @@ public class AttachmentService {
                 assertDocDraftVisible(workspaceId, userId, doc);
             }
         }
+        if (KIND_DOC_COMMENT.equals(a.getTargetKind())) {
+            RequirementDoc doc = docOfComment(workspaceId, a.getTargetId());
+            if (doc != null) {
+                assertDocDraftVisible(workspaceId, userId, doc);
+            }
+        }
         if (KIND_DRAFT.equals(a.getTargetKind())) {
             /* 草稿只属于上传者；正文里移除图片时走这里即时清理，不写业务日志 */
             if (userId == null || !userId.equals(a.getTargetId())) {
@@ -549,6 +574,17 @@ public class AttachmentService {
         deleteFilesAfterCommit(list);
     }
 
+    /** 文档评论（含其回复）删除时，评论上的附件一并清理 */
+    @Transactional
+    public void deleteByDocComments(String workspaceId, List<String> commentIds) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return;
+        }
+        List<Attachment> list = attachmentMapper.selectByTargets(workspaceId, KIND_DOC_COMMENT, commentIds);
+        attachmentMapper.deleteByTargets(workspaceId, KIND_DOC_COMMENT, commentIds);
+        deleteFilesAfterCommit(list);
+    }
+
     /** 导入覆盖/清空空间数据时调用 */
     public void deleteAllWithFiles(String workspaceId) {
         List<Attachment> list = attachmentMapper.selectAllByWorkspace(workspaceId);
@@ -661,6 +697,14 @@ public class AttachmentService {
             assertDocDraftVisible(workspaceId, userId, doc);
             return doc.getReqId();
         }
+        if (KIND_DOC_COMMENT.equals(kind)) {
+            RequirementDoc doc = docOfComment(workspaceId, targetId);
+            if (doc == null) {
+                throw AppException.notFound("评论不存在：" + targetId);
+            }
+            assertDocDraftVisible(workspaceId, userId, doc);
+            return doc.getReqId();
+        }
         Task t = taskMapper.selectById(targetId);
         if (t == null || !workspaceId.equals(t.getWorkspaceId()) || t.getDeletedAt() != null) {
             throw AppException.notFound("任务不存在：" + targetId);
@@ -711,6 +755,19 @@ public class AttachmentService {
         return d;
     }
 
+    /** 文档评论 → 所属文档；评论或文档不存在/不同空间返回 null */
+    private RequirementDoc docOfComment(String workspaceId, String commentId) {
+        com.hourglass.entity.RequirementDocComment c = docCommentMapper.selectById(commentId);
+        if (c == null || !workspaceId.equals(c.getWorkspaceId())) {
+            return null;
+        }
+        RequirementDoc doc = docMapper.selectById(c.getDocId());
+        if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
+            return null;
+        }
+        return doc;
+    }
+
     /** 附件目标是否仍存在（任务在回收站中仍算存在）；未归类任务 reqId 为空但目标存在，需与孤儿区分 */
     private boolean targetExists(String workspaceId, String targetId, String kind) {
         if (KIND_DEMAND.equals(kind)) {
@@ -729,6 +786,10 @@ public class AttachmentService {
         if (KIND_DOC.equals(kind)) {
             RequirementDoc doc = docMapper.selectById(targetId);
             return doc != null && workspaceId.equals(doc.getWorkspaceId());
+        }
+        if (KIND_DOC_COMMENT.equals(kind)) {
+            RequirementDoc doc = docOfComment(workspaceId, targetId);
+            return doc != null;
         }
         Task t = taskMapper.selectById(targetId);
         return t != null && workspaceId.equals(t.getWorkspaceId());
@@ -755,6 +816,10 @@ public class AttachmentService {
         if (KIND_DOC.equals(kind)) {
             RequirementDoc doc = docMapper.selectById(targetId);
             return doc == null || !workspaceId.equals(doc.getWorkspaceId()) ? null : doc.getReqId();
+        }
+        if (KIND_DOC_COMMENT.equals(kind)) {
+            RequirementDoc doc = docOfComment(workspaceId, targetId);
+            return doc == null ? null : doc.getReqId();
         }
         Task t = taskMapper.selectById(targetId);
         return t == null || !workspaceId.equals(t.getWorkspaceId()) ? null : t.getReqId();
@@ -792,6 +857,17 @@ public class AttachmentService {
         deleteFilesAfterCommit(list);
     }
 
+    /** 文档或项目删除后，评论行已清空：清理失主的文档评论附件 */
+    @Transactional
+    public void deleteOrphanDocCommentAttachments(String workspaceId) {
+        List<Attachment> list = attachmentMapper.selectOrphanDocComments(workspaceId);
+        if (list.isEmpty()) {
+            return;
+        }
+        attachmentMapper.deleteOrphanDocComments(workspaceId);
+        deleteFilesAfterCommit(list);
+    }
+
     private String extOf(String filename) {
         int idx = filename.lastIndexOf('.');
         if (idx < 0 || idx == filename.length() - 1) {
@@ -823,7 +899,8 @@ public class AttachmentService {
             }
             return;
         }
-        if (KIND_CASE_RUN.equals(kind) || KIND_DOC.equals(kind) || KIND_DRAFT.equals(kind)) {
+        if (KIND_CASE_RUN.equals(kind) || KIND_DOC.equals(kind)
+                || KIND_DOC_COMMENT.equals(kind) || KIND_DRAFT.equals(kind)) {
             return;
         }
         String taskId = targetId;

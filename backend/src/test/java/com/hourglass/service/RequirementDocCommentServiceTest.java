@@ -50,9 +50,10 @@ class RequirementDocCommentServiceTest {
     private final AuditService auditService = mock(AuditService.class);
     private final NotificationEventService notificationEvents = mock(NotificationEventService.class);
     private final TaskCommandService taskCommandService = mock(TaskCommandService.class);
+    private final AttachmentService attachmentService = mock(AttachmentService.class);
     private final RequirementDocCommentService service = new RequirementDocCommentService(
             commentMapper, docMapper, userMapper, memberMapper, access, workActivityService, auditService,
-            notificationEvents, taskCommandService);
+            notificationEvents, taskCommandService, attachmentService);
 
     @Test
     void listReturnsCommentsForVisibleDoc() {
@@ -198,6 +199,57 @@ class RequirementDocCommentServiceTest {
 
         assertTrue(views.get(0).isDeletable(), "可测试成员可删自己发表的评论");
         assertFalse(views.get(1).isDeletable(), "非作者即使可测试也不可删");
+    }
+
+    @Test
+    void listFillsAttachmentsForTopAndReplies() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        RequirementDocComment top = comment(USER, "top");
+        top.setId("C1");
+        RequirementDocComment reply = comment(OTHER, "reply");
+        reply.setId("C2");
+        reply.setParentId("C1");
+        when(commentMapper.countTopByDoc(WS, DOC, false)).thenReturn(1);
+        when(commentMapper.selectTopByDoc(WS, DOC, false, 0, 100)).thenReturn(Collections.singletonList(top));
+        when(commentMapper.selectRepliesByParents(WS, DOC, Collections.singletonList("C1")))
+                .thenReturn(Collections.singletonList(reply));
+        when(userMapper.selectByIds(any()))
+                .thenReturn(Arrays.asList(user(USER, "Me"), user(OTHER, "Other")));
+        when(attachmentService.docCommentsAttachments(eq(WS), any()))
+                .thenReturn(Arrays.asList(attachment("A1", "C1"), attachment("A2", "C2")));
+
+        com.hourglass.dto.PageResult<ReqDocCommentView> page = service.list(WS, USER, DOC, false, 0, 100);
+        ReqDocCommentView topView = page.getItems().get(0);
+
+        assertEquals("A1", topView.getAttachments().get(0).getId());
+        assertEquals("A2", topView.getReplies().get(0).getAttachments().get(0).getId());
+    }
+
+    @Test
+    void deleteRemovesAttachmentsOfWholeSubtree() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(commentMapper.selectById("C1")).thenReturn(comment(USER, "x"));
+        RequirementDocComment reply = comment(OTHER, "r");
+        reply.setId("C2");
+        reply.setParentId("C1");
+        when(commentMapper.selectRepliesByParents(WS, DOC, Collections.singletonList("C1")))
+                .thenReturn(Collections.singletonList(reply));
+
+        service.delete(USER, WS, DOC, "C1");
+
+        verify(attachmentService).deleteByDocComments(WS, Arrays.asList("C1", "C2"));
+    }
+
+    private com.hourglass.entity.Attachment attachment(String id, String commentId) {
+        com.hourglass.entity.Attachment a = new com.hourglass.entity.Attachment();
+        a.setId(id);
+        a.setWorkspaceId(WS);
+        a.setTargetKind(AttachmentService.KIND_DOC_COMMENT);
+        a.setTargetId(commentId);
+        a.setFilename(id + ".png");
+        return a;
     }
 
     private RequirementDoc doc(String reqId) {

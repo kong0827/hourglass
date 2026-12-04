@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>文档评论 · 图片上传原型（2026-12-04）</title>
+<style>
+  :root{
+    --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+    --success:#12B76A; --success-soft:#ECFDF3; --success-fg:#067647;
+    --danger:#F04438; --danger-soft:#FEF3F2; --danger-fg:#B42318;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+    --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+    --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{font-family:var(--font-sans);color:var(--text);background:var(--bg-app);-webkit-font-smoothing:antialiased;}
+  button{font-family:inherit;cursor:pointer;}
+
+  /* 顶部栏 */
+  .topbar{height:52px;display:flex;align-items:center;gap:10px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:5;}
+  .brand{font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .crumb{font-size:13px;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:600;}
+  .topbar .sp{flex:1;}
+  .tb-ico{width:30px;height:30px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--surface-hover);}
+
+  .stage{display:flex;height:calc(100% - 52px);min-height:0;}
+  .scrim{display:none;}
+
+  /* 文档阅读区 */
+  .reader{flex:1;min-width:0;overflow:auto;padding:30px 40px 60px;}
+  .doc{max-width:760px;margin:0 auto;}
+  .doc h1{font-size:24px;line-height:1.3;margin:0 0 6px;letter-spacing:.2px;}
+  .doc .meta{font-size:12px;color:var(--text-4);margin-bottom:22px;display:flex;gap:12px;flex-wrap:wrap;}
+  .doc p{font-size:14.5px;line-height:1.85;color:var(--text-2);margin:0 0 15px;}
+  .doc h2{font-size:16px;margin:26px 0 10px;color:var(--text);}
+  .doc .hl{background:#FFF6D9;border-radius:3px;box-shadow:0 0 0 2px #FFF6D9;position:relative;}
+  .doc .hl::after{content:"评论";position:absolute;top:-20px;right:-6px;font-size:10px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-pill);padding:1px 6px;}
+  .doc figure{margin:18px 0;}
+
+  /* 右侧评论面板 */
+  .panel{width:372px;flex:none;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column;min-height:0;}
+  .panel-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);}
+  .panel-head h3{font-size:14px;margin:0;font-weight:650;}
+  .cnt{display:inline-flex;min-width:17px;height:17px;padding:0 5px;align-items:center;justify-content:center;font-size:11px;color:var(--primary-fg);background:var(--primary-soft);border-radius:var(--r-pill);}
+  .panel-head .sp{flex:1;}
+  .pico{width:26px;height:26px;border:none;background:transparent;color:var(--text-3);border-radius:var(--r-xs);display:inline-flex;align-items:center;justify-content:center;font-size:14px;}
+  .pico:hover{background:var(--surface-hover);}
+
+  .cfilter{display:flex;gap:4px;padding:10px 14px 6px;}
+  .seg{display:inline-flex;background:var(--surface-sunken);border-radius:var(--r-sm);padding:2px;gap:2px;}
+  .seg button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:4px 9px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:4px;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);font-weight:600;}
+  .seg .n{font-size:11px;color:var(--text-4);}
+  .seg button[aria-pressed="true"] .n{color:var(--primary-fg);}
+
+  .list{flex:1;overflow:auto;padding:8px 14px 12px;display:flex;flex-direction:column;gap:10px;}
+  .card{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:11px 12px;box-shadow:var(--shadow-xs);}
+  .card.reply{margin-left:14px;background:var(--surface-sunken);border-color:var(--border);}
+  .c-head{display:flex;align-items:center;gap:8px;margin-bottom:7px;}
+  .ava{width:26px;height:26px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;color:#fff;}
+  .ava.a1{background:#7A9BEF;} .ava.a2{background:#8FB7A3;} .ava.a3{background:#C0A2D8;}
+  .who{font-size:13px;font-weight:600;color:var(--text);}
+  .when{font-size:11.5px;color:var(--text-4);}
+  .c-head .sp{flex:1;}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 0 2px var(--success-soft);}
+  .qchip{border-left:3px solid var(--primary);background:var(--primary-soft);border-radius:0 var(--r-xs) var(--r-xs) 0;padding:5px 8px;font-size:12px;color:var(--text-2);margin-bottom:7px;line-height:1.5;}
+  .c-body{font-size:13px;line-height:1.7;color:var(--text-2);}
+  .shot{margin:9px 0 2px;position:relative;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden;max-width:240px;background:#fff;}
+  .shot .bar{height:16px;background:var(--surface-sunken);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:4px;padding:0 6px;}
+  .shot .bar i{width:5px;height:5px;border-radius:50%;background:#CDD3DD;display:block;}
+  .shot .rows{padding:10px 9px;display:flex;flex-direction:column;gap:6px;position:relative;}
+  .shot .r{height:7px;border-radius:3px;background:#EDF0F4;}
+  .shot .r.w1{width:78%} .shot .r.w2{width:92%} .shot .r.w3{width:60%} .shot .r.w4{width:84%}
+  .shot .red{position:absolute;right:10px;top:22px;width:86px;height:34px;border:2px dashed var(--danger);border-radius:4px;background:rgba(240,68,56,.05);}
+  .shot .cap{position:absolute;right:6px;bottom:5px;font-size:10px;color:var(--text-4);background:rgba(255,255,255,.9);padding:1px 5px;border-radius:var(--r-pill);}
+  .shot:hover{box-shadow:var(--shadow-sm);}
+  .shot:hover .zoom{opacity:1;}
+  .shot .zoom{position:absolute;left:0;top:16px;right:0;bottom:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;background:rgba(16,24,40,.28);opacity:0;transition:.15s;}
+  .filechip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-xs);padding:5px 8px;font-size:12px;color:var(--text-2);margin-top:8px;}
+  .filechip .ic{width:22px;height:22px;border-radius:5px;background:var(--danger-soft);color:var(--danger-fg);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;}
+  .c-acts{display:flex;gap:12px;margin-top:9px;}
+  .c-acts button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:0;}
+  .c-acts button:hover{color:var(--primary-fg);}
+
+  /* 输入区（新增附件能力） */
+  .composer{flex:none;border-top:1px solid var(--border);padding:11px 14px 12px;background:var(--surface);}
+  .composer .qchip{margin-bottom:8px;}
+  .composer textarea{width:100%;resize:none;min-height:58px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-xs);font:inherit;font-size:13px;color:var(--text);background:var(--surface);outline:none;}
+  .composer textarea:focus{border-color:var(--primary);}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+  .achip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-xs);padding:3px 6px 3px 3px;font-size:12px;color:var(--text-2);max-width:100%;}
+  .achip .th{width:22px;height:22px;border-radius:50%;object-fit:cover;flex:none;}
+  .achip .th.pdf{border-radius:5px;background:var(--danger-soft);color:var(--danger-fg);display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;width:22px;height:22px;}
+  .achip .nm{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .achip .sz{color:var(--text-4);font-variant-numeric:tabular-nums;}
+  .achip .x{border:none;background:transparent;color:var(--text-4);padding:0 2px;font-size:14px;line-height:1;}
+  .achip .x:hover{color:var(--danger-fg);}
+  .cact{display:flex;align-items:center;gap:8px;margin-top:9px;}
+  .btn{border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12.5px;padding:6px 10px;border-radius:var(--r-xs);display:inline-flex;align-items:center;gap:6px;}
+  .btn:hover{background:var(--surface-hover);}
+  .btn.soft{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+  .btn.primary{border:none;background:var(--primary);color:#fff;font-weight:600;padding:7px 14px;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .cact .sp{flex:1;}
+  .tip{font-size:11px;color:var(--text-4);}
+  .hint{font-size:11px;color:var(--text-4);margin-top:7px;line-height:1.5;}
+  .hint kbd{font-family:var(--font-sans);font-size:10px;border:1px solid var(--border-strong);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--text-3);}
+
+  /* 复用图例 */
+  .notes{max-width:760px;margin:22px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-xs);}
+  .notes h4{margin:0 0 10px;font-size:13px;color:var(--text);}
+  .notes ol{margin:0;padding-left:18px;font-size:12.5px;line-height:1.85;color:var(--text-2);}
+  .notes code{font-family:var(--font-sans);font-size:11.5px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:4px;padding:0 4px;color:var(--text-2);}
+  .tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:var(--r-pill);background:var(--success-soft);color:var(--success-fg);border:1px solid #A6F4C5;margin-left:6px;}
+
+  /* 移动端：底部评论面板 */
+  @media (max-width:640px){
+    .topbar{padding:0 12px;} .crumb{display:none;}
+    .reader{padding:18px 16px 40px;}
+    .doc h1{font-size:20px;}
+    .notes{display:none;}
+    .stage{height:calc(100% - 52px);position:relative;}
+    .scrim{display:block;position:absolute;inset:0;background:rgba(16,24,40,.32);z-index:8;}
+    .panel{position:absolute;left:0;right:0;bottom:0;width:auto;height:74%;border-left:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 30px rgba(16,24,40,.18);z-index:9;}
+    .panel::before{content:"";width:38px;height:4px;border-radius:99px;background:var(--border-strong);margin:7px auto 0;display:block;}
+    .panel-head{padding-top:6px;}
+    .shot{max-width:100%;}
+    .achip .nm{max-width:120px;}
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand">沙漏</span>
+    <span class="crumb">运营研发中心 <span>/</span> 文档 <span>/</span> <b>PRD · 支付对账补偿</b></span>
+    <span class="sp"></span>
+    <button class="tb-ico" title="搜索">⌕</button>
+    <button class="tb-ico" title="目录">☰</button>
+  </header>
+
+  <div class="stage">
+    <main class="reader">
+      <article class="doc">
+        <h1>PRD · 支付对账补偿</h1>
+        <div class="meta"><span>格式：富文本</span><span>负责人：王一鸣</span><span>更新于 今天 10:12</span><span>可见：项目成员</span></div>
+        <p>背景：三方渠道对账存在分钟级延迟，部分订单在日切后才回执成功，导致当日对账出现「单边账」。本需求补齐 T+1 的补偿链路，保证账实一致。</p>
+        <h2>2.1 补偿任务触发</h2>
+        <p>补偿任务<span class="hl">需在 T+1 02:00 前完成对账扫描</span>，对仍未回执的订单生成补偿单并进入重试队列，重试上限 3 次。</p>
+        <p>失败订单统一落到「差异池」，由运营在工作台人工确认；确认动作需留痕（谁、何时、前后状态）。</p>
+        <h2>2.2 差异处理</h2>
+        <p>差异池按渠道、金额区间分桶；支持导出 CSV 并回链到原订单详情。</p>
+      </article>
+    </main>
+
+    <aside class="panel" id="panel" aria-label="评论">
+      <div class="panel-head">
+        <h3>评论</h3><span class="cnt">3</span>
+        <span class="sp"></span>
+        <button class="pico" title="切换密度">▤</button>
+        <button class="pico" aria-label="关闭">✕</button>
+      </div>
+
+      <div class="cfilter">
+        <div class="seg" role="group" aria-label="评论筛选">
+          <button aria-pressed="true">未解决<span class="n">3</span></button>
+          <button aria-pressed="false">全部<span class="n">8</span></button>
+          <button aria-pressed="false">提到我<span class="n">1</span></button>
+        </div>
+      </div>
+
+      <div class="list">
+        <div class="card">
+          <div class="c-head">
+            <span class="ava a1">王</span>
+            <span class="who">王一鸣</span>
+            <span class="when">今天 10:24</span>
+            <span class="sp"></span><span class="dot" title="未解决"></span>
+          </div>
+          <div class="qchip">引用：「补偿任务需在 T+1 02:00 前完成对账扫描」</div>
+          <div class="c-body">对账差异截图如下，红框这条就是日切后才回执的漏单。</div>
+          <div class="shot" title="点击查看大图">
+            <div class="bar"><i></i><i></i><i></i></div>
+            <div class="rows">
+              <div class="r w2"></div><div class="r w1"></div><div class="r w4"></div><div class="r w3"></div>
+              <div class="red"></div>
+            </div>
+            <div class="cap">对账差异.png</div>
+            <div class="zoom">点击查看大图</div>
+          </div>
+          <div class="c-acts"><button>回复</button><button>解决</button><button>转工作项</button></div>
+        </div>
+
+        <div class="card reply">
+          <div class="c-head">
+            <span class="ava a2">李</span>
+            <span class="who">李静</span>
+            <span class="when">今天 10:31</span>
+            <span class="sp"></span><span class="dot" title="未解决"></span>
+          </div>
+          <div class="c-body">收到，重试上限 3 次后进差异池，这块和运营确认过没问题。</div>
+          <div class="c-acts"><button>回复</button><button>解决</button></div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="qchip">引用：「需在 T+1 02:00 前完成对账扫描」</div>
+        <textarea rows="2" placeholder="写下你的评论…（可粘贴截图，@ 提及成员）">补充一张重试队列的监控截图，峰值在 01:40 左右。</textarea>
+
+        <!-- 新增：待上传附件 chips（复用工作项评论的 comment-attach-chips） -->
+        <div class="chips">
+          <span class="achip"><img class="th" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22'%3E%3Crect width='22' height='22' fill='%23E9EEF6'/%3E%3Crect x='3' y='4' width='16' height='3' fill='%23C7D2E2'/%3E%3Crect x='3' y='9' width='11' height='3' fill='%23C7D2E2'/%3E%3Crect x='14' y='12' width='5' height='5' fill='none' stroke='%23F04438' stroke-width='1.5'/%3E%3C/svg%3E" /><span class="nm">监控-重试峰值.png</span><span class="sz">412KB</span><button class="x" title="移除">×</button></span>
+          <span class="achip"><span class="th pdf">PDF</span><span class="nm">重试队列说明.pdf</span><span class="sz">1.2MB</span><button class="x" title="移除">×</button></span>
+        </div>
+
+        <div class="cact">
+          <button class="btn soft" title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤10MB）">＋ 附件</button>
+          <span class="tip">待上传 2 个</span>
+          <span class="sp"></span>
+          <button class="btn primary">发表评论</button>
+        </div>
+        <div class="hint">可直接粘贴截图或拖入图片（jpg/png/gif/webp，单个 ≤10MB）；<kbd>⌘</kbd>/<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 发送。</div>
+      </div>
+    </aside>
+    <div class="scrim"></div>
+  </div>
+
+  <div class="notes">
+    <h4>复用与落地说明 <span class="tag">可复用工作项评论能力</span></h4>
+    <ol>
+      <li><b>上传/校验/粘贴截图</b>：直接复用 <code>core/attach-kit.js</code>（<code>validateFiles</code> / <code>uploadAttachment</code> / <code>bindFileDrop</code>），与工作项评论同一套大小与类型限制。</li>
+      <li><b>待上传 chips 与缩略图</b>：复用 <code>.comment-attach-chips</code> / <code>.comment-attach-chip.is-img</code> 与 <code>att-preview</code> 灯箱，视觉与工作项评论一致。</li>
+      <li><b>评论卡片内联图</b>：沿用工作项评论的「内联缩略图 + 点开大图」渲染，不需新组件。</li>
+      <li><b>后端范式</b>：照搬「需求池评论」——先建评论、再按 commentId 传附件；文档评论需新增 <code>KIND_DOC_COMMENT</code> 与 <code>POST /api/req-doc-comments/{commentId}/attachments</code>，并在评论视图返回附件。</li>
+    </ol>
+  </div>
+</body>
+</html>

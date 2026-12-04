@@ -10,6 +10,7 @@ import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentView;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.entity.AppUser;
+import com.hourglass.entity.Attachment;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.RequirementDocComment;
 import com.hourglass.entity.Task;
@@ -55,6 +56,7 @@ public class RequirementDocCommentService {
     private final AuditService auditService;
     private final NotificationEventService notificationEvents;
     private final TaskCommandService taskCommandService;
+    private final AttachmentService attachmentService;
 
     public RequirementDocCommentService(RequirementDocCommentMapper commentMapper,
                                         RequirementDocMapper docMapper,
@@ -64,7 +66,8 @@ public class RequirementDocCommentService {
                                         WorkActivityService workActivityService,
                                         AuditService auditService,
                                         NotificationEventService notificationEvents,
-                                        TaskCommandService taskCommandService) {
+                                        TaskCommandService taskCommandService,
+                                        AttachmentService attachmentService) {
         this.commentMapper = commentMapper;
         this.docMapper = docMapper;
         this.userMapper = userMapper;
@@ -74,6 +77,7 @@ public class RequirementDocCommentService {
         this.auditService = auditService;
         this.notificationEvents = notificationEvents;
         this.taskCommandService = taskCommandService;
+        this.attachmentService = attachmentService;
     }
 
     public com.hourglass.dto.PageResult<ReqDocCommentView> list(String workspaceId, String userId, String docId,
@@ -122,7 +126,43 @@ public class RequirementDocCommentService {
         for (RequirementDocComment t : tops) {
             views.add(buildViewTree(t, childrenByParent, userNames, canWrite, canInteract, userId));
         }
+        fillAttachments(workspaceId, views);
         return com.hourglass.dto.PageResult.of(views, total, safeOffset, safeLimit);
+    }
+
+    /** 顶层与各层回复一次批量取附件，避免逐条评论查询 */
+    private void fillAttachments(String workspaceId, List<ReqDocCommentView> views) {
+        if (views == null || views.isEmpty()) {
+            return;
+        }
+        List<ReqDocCommentView> flat = new ArrayList<ReqDocCommentView>();
+        List<String> ids = new ArrayList<String>();
+        for (ReqDocCommentView v : views) {
+            collectViewIds(v, flat, ids);
+        }
+        Map<String, List<Attachment>> byComment = new HashMap<String, List<Attachment>>();
+        for (Attachment a : attachmentService.docCommentsAttachments(workspaceId, ids)) {
+            List<Attachment> bucket = byComment.get(a.getTargetId());
+            if (bucket == null) {
+                bucket = new ArrayList<Attachment>();
+                byComment.put(a.getTargetId(), bucket);
+            }
+            bucket.add(a);
+        }
+        for (ReqDocCommentView v : flat) {
+            List<Attachment> list = byComment.get(v.getId());
+            v.setAttachments(list == null ? Collections.<Attachment>emptyList() : list);
+        }
+    }
+
+    private void collectViewIds(ReqDocCommentView v, List<ReqDocCommentView> flat, List<String> ids) {
+        flat.add(v);
+        ids.add(v.getId());
+        if (v.getReplies() != null) {
+            for (ReqDocCommentView r : v.getReplies()) {
+                collectViewIds(r, flat, ids);
+            }
+        }
     }
 
     private ReqDocCommentView buildViewTree(RequirementDocComment c,
@@ -281,6 +321,7 @@ public class RequirementDocCommentService {
         for (String id : toDelete) {
             commentMapper.delete(workspaceId, id);
         }
+        attachmentService.deleteByDocComments(workspaceId, toDelete);
         workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, docId, userId,
                 "update", "删除了一条评论");
         auditService.recordCurrent(workspaceId, "comment_delete", "comment", commentId, doc.getTitle(), true,
@@ -417,6 +458,7 @@ public class RequirementDocCommentService {
         v.setResolvedByName(c.getResolvedBy() == null ? null : displayName(c.getResolvedBy(), names));
         v.setMentionUserIds(fromJson(c.getMentions()));
         v.setTaskId(c.getTaskId());
+        v.setAttachments(Collections.<Attachment>emptyList());
         return v;
     }
 

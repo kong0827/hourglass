@@ -146,6 +146,18 @@
       AND NOT EXISTS (SELECT 1 FROM demand_comment c WHERE c.id = attachment.target_id)
   </delete>
 
+  <select id="selectOrphanDocComments" resultType="Attachment">
+    SELECT <include refid="cols"/> FROM attachment
+    WHERE workspace_id = #{workspaceId} AND target_kind = 'doc_comment'
+      AND NOT EXISTS (SELECT 1 FROM req_doc_comment c WHERE c.id = attachment.target_id)
+  </select>
+
+  <delete id="deleteOrphanDocComments">
+    DELETE FROM attachment
+    WHERE workspace_id = #{workspaceId} AND target_kind = 'doc_comment'
+      AND NOT EXISTS (SELECT 1 FROM req_doc_comment c WHERE c.id = attachment.target_id)
+  </delete>
+
   <delete id="deleteAllByWorkspace">
     DELETE FROM attachment WHERE workspace_id = #{workspaceId}
   </delete>

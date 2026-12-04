@@ -1596,12 +1596,19 @@
                 <span class="qc-text" id="reqDocCommentQuoteText"></span>
                 <button class="qc-x" type="button" id="reqDocCommentQuoteClear" title="移除引用" aria-label="移除引用">×</button>
               </div>
-              <textarea id="reqDocCommentInput" rows="2" placeholder="写下你的评论…"></textarea>
+              <textarea id="reqDocCommentInput" rows="2" placeholder="写下你的评论；截图可直接粘贴"></textarea>
+              <div class="comment-attach-chips" id="reqDocCommentFiles" hidden></div>
               <div class="reqdoc-comment-actions">
-                <button class="btn sm soft" type="button" id="reqDocCommentQuoteBtn" title="先在正文中选中内容，再点这里引用为批注上下文"><span data-icon="quote"></span>&nbsp;引用选中</button>
-                <button class="btn sm primary" type="button" id="reqDocCommentSend">发表评论</button>
+                <span class="dem-comment-actions-l">
+                  <input type="file" id="reqDocCommentFileInput" class="rrdc-file" multiple hidden>
+                  <button class="btn sm soft" type="button" id="reqDocCommentAttach" title="添加附件；截图也可以直接粘贴"><span data-icon="clip"></span>&nbsp;附件</button>
+                  <span class="foot-note" id="reqDocCommentAttachTip"></span>
+                </span>
+                <span class="reqdoc-comment-actions-r">
+                  <button class="btn sm soft" type="button" id="reqDocCommentQuoteBtn" title="先在正文中选中内容，再点这里引用为批注上下文"><span data-icon="quote"></span>&nbsp;引用选中</button>
+                  <button class="btn sm primary" type="button" id="reqDocCommentSend">发表评论</button>
+                </span>
               </div>
-            </div>
           </section>
         </div>
 

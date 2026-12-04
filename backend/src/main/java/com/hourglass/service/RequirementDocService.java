@@ -918,6 +918,8 @@ public class RequirementDocService {
            只删 requirement_doc 会留下悬空引用，任务详情里看不到但数据已经不一致。 */
         docMapper.deleteDemandLinksByReq(workspaceId, reqId);
         commentMapper.deleteByReq(workspaceId, reqId);
+        /* 评论行已清空：连同其上的附件记录与磁盘文件一起清理 */
+        attachmentService.deleteOrphanDocCommentAttachments(workspaceId);
         historyMapper.deleteByReq(workspaceId, reqId);
         for (String docId : docMapper.selectIdsByReq(workspaceId, reqId)) {
             docMapper.clearTaskRef(workspaceId, docId);

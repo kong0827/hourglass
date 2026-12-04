@@ -81,5 +81,10 @@ public interface AttachmentMapper {
 
     int deleteOrphanDemandComments(@Param("workspaceId") String workspaceId);
 
+    /** 文档/评论删除后遗留的文档评论附件（评论行已不存在） */
+    List<Attachment> selectOrphanDocComments(@Param("workspaceId") String workspaceId);
+
+    int deleteOrphanDocComments(@Param("workspaceId") String workspaceId);
+
     int deleteAllByWorkspace(@Param("workspaceId") String workspaceId);
 }

@@ -55,6 +55,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -140,6 +141,7 @@ class AttachmentServiceTest {
         AttachmentService svc = new AttachmentService(mapper, taskMapper, logMapper, mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -163,6 +165,7 @@ class AttachmentServiceTest {
         AttachmentService svc = new AttachmentService(mapper, taskMapper, logMapper, mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -186,6 +189,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -217,6 +221,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         /* 相对目录正是线上故障配置：transferTo 会把它解析到 Tomcat 上传临时目录 */
@@ -249,6 +254,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -276,6 +282,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
                 mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
@@ -305,6 +312,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         when(mapper.selectById("A9")).thenReturn(attachment("A9", "A9.png"));
@@ -354,6 +362,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         when(mapper.selectById("A9")).thenReturn(attachment("A9", "A9.png"));
@@ -373,6 +382,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
@@ -456,5 +466,42 @@ class AttachmentServiceTest {
 
         assertFalse(Files.exists(dir.resolve("A1.png")), "过期草稿的记录与文件都应清理");
         assertTrue(Files.exists(dir.resolve("A2.png")), "并发认领后不再删除文件");
+    }
+
+    @Test
+    void uploadDocCommentRequiresExistingCommentAndInteraction() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        com.hourglass.mapper.RequirementDocCommentMapper commentMapper =
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class);
+        com.hourglass.mapper.RequirementDocMapper docMapper = mock(com.hourglass.mapper.RequirementDocMapper.class);
+        ProjectAccessService access = mock(ProjectAccessService.class);
+        AttachmentService svc = new AttachmentService(mapper, mock(TaskMapper.class), mock(TaskLogMapper.class),
+                mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
+                mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
+                mock(com.hourglass.mapper.DemandCommentMapper.class), commentMapper, docMapper,
+                access, mock(AttachmentIndexService.class));
+        ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
+        MockMultipartFile img = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
+
+        assertEquals(404, assertThrows(AppException.class,
+                () -> svc.upload("U1", "W1", "C404", AttachmentService.KIND_DOC_COMMENT, img)).getCode(),
+                "评论不存在时按不存在处理");
+
+        com.hourglass.entity.RequirementDocComment c = new com.hourglass.entity.RequirementDocComment();
+        c.setId("C1");
+        c.setWorkspaceId("W1");
+        c.setDocId("D1");
+        when(commentMapper.selectById("C1")).thenReturn(c);
+        com.hourglass.entity.RequirementDoc d = new com.hourglass.entity.RequirementDoc();
+        d.setId("D1");
+        d.setWorkspaceId("W1");
+        d.setReqId("R1");
+        d.setPublishedAt(java.time.LocalDateTime.now());
+        when(docMapper.selectById("D1")).thenReturn(d);
+        org.mockito.Mockito.doThrow(new AppException(403, "只读")).when(access).assertInteract("W1", "U1", "R1");
+
+        assertEquals(403, assertThrows(AppException.class,
+                () -> svc.upload("U1", "W1", "C1", AttachmentService.KIND_DOC_COMMENT, img)).getCode());
+        verify(mapper, org.mockito.Mockito.never()).insert(any(Attachment.class));
     }
 }

@@ -539,7 +539,7 @@
 .reqdoc-comment-form{display:flex;flex-direction:column;gap:var(--space-2);}
 .reqdoc-comment-form textarea{width:100%;resize:vertical;min-height:60px;padding:var(--space-2) 10px;border:1px solid var(--border);border-radius:var(--r-xs);font:inherit;font-size:13px;background:var(--surface);}
 .reqdoc-comment-form textarea:focus{outline:none;border-color:var(--primary);}
-.reqdoc-comment-form .reqdoc-comment-actions{display:flex;justify-content:space-between;}
+.reqdoc-comment-form .reqdoc-comment-actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;}
 .reqdoc-comment-quotechip{display:flex;align-items:flex-start;gap:var(--space-2);padding:var(--space-2) 10px;background:var(--primary-soft);border:1px solid var(--primary-border);border-left:3px solid var(--primary);border-radius:0 var(--r-xs) var(--r-xs) 0;font-size:12px;line-height:1.55;color:var(--text-2);}
 .reqdoc-comment-quotechip[hidden]{display:none;}
 .reqdoc-comment-quotechip .qc-text{flex:1;max-height:64px;overflow-y:auto;word-break:break-word;white-space:pre-wrap;}

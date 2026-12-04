@@ -144,6 +144,8 @@ public class RequirementDocTrashService {
                     "关联需求文档「" + name + "」已彻底删除，自动解除关联");
         }
         commentMapper.deleteByDoc(workspaceId, d.getId());
+        /* 评论行已清空：连同其上的附件记录与磁盘文件一起清理 */
+        attachmentService.deleteOrphanDocCommentAttachments(workspaceId);
         historyMapper.deleteByDoc(workspaceId, d.getId());
         shareMapper.deleteByDoc(workspaceId, d.getId());
         docMapper.deleteVisibilityMembersByDoc(workspaceId, d.getId());

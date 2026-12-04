@@ -1,5 +1,6 @@
 package com.hourglass.dto;
 
+import com.hourglass.entity.Attachment;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -25,5 +26,7 @@ public class ReqDocCommentView {
     private String resolvedByName;
     private List<String> mentionUserIds;
     private String taskId;
+    /** 评论附件（attachment.target_kind = doc_comment） */
+    private List<Attachment> attachments;
     private List<ReqDocCommentView> replies;
 }
