@@ -2756,6 +2756,48 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void followUpPromptCarriesPreviousReleasePlanFields() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"已按新环境重排\"}"));
+
+        AiAssistantRequest req = request("把发布环境改成预发，覆盖范围调成部分");
+        AiAssistantDraft draft = new AiAssistantDraft();
+        draft.setAction("save_release_plan");
+        draft.setVersionId("V1");
+        draft.setReleasePlanName("1.2.0 发布计划");
+        draft.setReleasePlanStatus("draft");
+        draft.setReleasePlanEnvironment("staging");
+        draft.setReleasePlanCoverage("partial");
+        draft.setReleasePlanPlannedAt(LocalDateTime.of(2026, 12, 20, 10, 0));
+        draft.setReleasePlanTargets(Arrays.asList("应用 A", "网关"));
+        draft.setReleasePlanTaskIds(Arrays.asList("K1", "K2"));
+        draft.setReleasePlanNotes("先灰度");
+        draft.setReleasePlanRisks("回滚窗口短");
+        draft.setReleasePlanReason("避开月末");
+        req.setDraft(draft);
+
+        service.chat(USER, WS, WS_NAME, req);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean(), any());
+        String text = prompt.getValue();
+        assertTrue(text.contains("目标版本ID：V1"), "版本目标要带回");
+        assertTrue(text.contains("发布计划名称：1.2.0 发布计划"), "计划名称要带回");
+        assertTrue(text.contains("发布环境：staging"), "发布环境要带回");
+        assertTrue(text.contains("覆盖范围：partial"), "覆盖范围要带回");
+        assertTrue(text.contains("计划发布时间：2026-12-20"), "计划发布时间要带回");
+        assertTrue(text.contains("发布目标：应用 A、网关"), "发布目标要带回");
+        assertTrue(text.contains("计划工作项ID"), "任务范围要带回");
+        assertTrue(text.contains("发布说明：先灰度"));
+        assertTrue(text.contains("风险说明：回滚窗口短"));
+        assertTrue(text.contains("调整原因：避开月末"));
+    }
+
+    @Test
     void planRejectsReleasePlanDependingOnNonVersionStep() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));

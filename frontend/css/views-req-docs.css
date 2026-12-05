@@ -863,9 +863,13 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .rrd-empty-title{font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px;}
 .rrd-empty-text{font-size:13px;color:var(--text-3);line-height:1.6;}
 .rrd-head{border-bottom:1px solid var(--border);padding-bottom:12px;margin-bottom:16px;}
-.rrd-title-row{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;}
-.rrd-title-row h3{margin:0;font-size:20px;font-weight:650;color:var(--text);line-height:1.35;}
-.rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;}
+.rrd-title-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;}
+/* 阅读页标题与编辑页页面内标题同一档（编辑页 .reqdoc-title 30px / 700）；
+   编辑入口固定在标题行右侧，操作条单独成行，避免窄栏（评论打开）时按钮被挤到第三行 */
+.rrd-title-row h3{margin:0;flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-size:30px;font-weight:700;letter-spacing:-.01em;color:var(--text);line-height:1.35;}
+@media (max-width:640px){.rrd-title-row h3{font-size:24px;}}
+.rrd-edit-cta{flex:0 0 auto;}
+.rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-top:10px;}
 .rrd-meta{margin-top:6px;font-size:12px;color:var(--text-3);}
 /* 批3 · 陈旧提示条：关联需求/工作项在文档更新后有变更（js/core/doc-staleness.js） */
 .rrd-stale{
@@ -938,7 +942,25 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
    宽度取 min(100%, 100%/缩放)：放大时反向补偿填满栏宽，
    缩小时保持栏宽（否则 125% 的布局盒会撑出横向滚动）。 */
 #view-requirements{--doc-zoom:1;}
-#reqDocReaderBody{zoom:var(--doc-zoom);width:min(100%, calc(100% / var(--doc-zoom)));}
+/* 阅读页与编辑页同一套正文口径：15px / 1.7（编辑页 Univer 正文 11.25pt≈15px）。
+   只作用于阅读正文，历史版本弹窗与分享页的 .markdown-body 不受影响。 */
+#reqDocReaderBody{zoom:var(--doc-zoom);width:min(100%, calc(100% / var(--doc-zoom)));
+  font-size:15px;line-height:1.7;}
+/* Univer 快照转 HTML 时标题只带对齐/行距，字号来自命名样式；
+   阅读页按 data-heading-level 还原与编辑页一致的层级（H1 24 / H2 20 / H3 18）。 */
+#reqDocReaderBody .UniverHeading{font-weight:700;line-height:1.4;color:var(--text);}
+#reqDocReaderBody .UniverHeading[data-heading-level="1"]{font-size:24px;margin:26px 0 10px;}
+#reqDocReaderBody .UniverHeading[data-heading-level="2"]{font-size:20px;margin:22px 0 8px;}
+#reqDocReaderBody .UniverHeading[data-heading-level="3"]{font-size:18px;margin:18px 0 8px;}
+#reqDocReaderBody .UniverHeading[data-heading-level="4"]{font-size:16px;margin:14px 0 6px;}
+#reqDocReaderBody .UniverHeading[data-heading-level="5"]{font-size:15px;margin:12px 0 6px;}
+/* 旧 Markdown 文档在阅读页也按同一层级显示（历史版本弹窗仍是自己的 14px/1.8） */
+#reqDocReaderBody h1{font-size:24px;}
+#reqDocReaderBody h2{font-size:20px;}
+#reqDocReaderBody h3{font-size:18px;}
+#reqDocReaderBody h4{font-size:16px;}
+/* 表格文字与正文同档（编辑页表格继承正文 15px，这里不再单独降到 14px） */
+#reqDocReaderBody table{font-size:inherit;}
 /* 缩放控件：阅读页头与编辑页工具栏共用一套样式 */
 .doc-zoom{flex:none;}
 .doc-zoom button{display:grid;place-items:center;}
@@ -978,6 +1000,12 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .rrd-resizer.dragging .wchip{opacity:1;}
 /* 宽度过渡只在按钮展开 / 收起时启用，拖动跟手不延迟 */
 #rrdComments.anim{transition:width .18s var(--ease-out);}
+/* 窄屏（手机）不再并排：正文保持全宽，评论落到正文下方，和编辑页「文档评论」分区一致 */
+@media (max-width:760px){
+  #reqDocReader.with-comments{display:block;}
+  #reqDocReader.with-comments .rrd-resizer{display:none;}
+  #reqDocReader.with-comments .rrd-comments{width:auto;margin-top:14px;position:static;max-height:none;}
+}
 /* 评论侧栏容量 B：紧凑行约 44px，姓名 + 引用 + 首句 + 回复数 / 时间；点击展开全文 */
 .rrdc-compact-row{display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px 9px;text-align:left;
   border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);cursor:pointer;}

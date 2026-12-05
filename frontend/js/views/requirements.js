@@ -3628,7 +3628,10 @@ function renderReqDocReader(doc){
       '<div class="rrd-crumb" id="rrdCrumb"></div>' +
       '<div class="rrd-title-row">' +
         '<h3><span class="rrd-title-text">' + esc(doc.title) + '</span>' + pubBadge + docVisChip(doc) + '</h3>' +
-        '<span class="rrd-acts">' +
+        '<button class="btn sm primary rrd-edit-cta" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
+      '</div>' +
+      '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
+      '<span class="rrd-acts">' +
           docZoomControlHTML() +
           '<span class="vdiv" aria-hidden="true"></span>' +
           (doc.format === "sheet" ? '' :
@@ -3660,11 +3663,7 @@ function renderReqDocReader(doc){
               '<button class="menu-item" type="button" data-rrd-act="print">' + icon("print", 14) + '打印 / 导出 PDF</button>' +
             '</div>' +
           '</span>' +
-          '<span class="vdiv" aria-hidden="true"></span>' +
-          '<button class="btn sm primary" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑文档</button>' +
         '</span>' +
-      '</div>' +
-      '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
       '<div class="rrd-stale" id="rrdStale" hidden role="status">' +
         '<span class="rrd-stale-ico" aria-hidden="true">!</span>' +
         '<div class="rrd-stale-main">' +

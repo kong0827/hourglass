@@ -10219,6 +10219,48 @@ public class AiAssistantService {
                 sb.append("待绑定工作项ID（继续补字段时原样放进 draft.bindTaskId，bindTask 保持 true）：")
                         .append(previous.getBindTaskId()).append("\n");
             }
+            if ("save_release_plan".equals(previous.getAction())) {
+                if (Texts.trimToNull(previous.getVersionId()) != null) {
+                    sb.append("目标版本ID：").append(nz(previous.getVersionId())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getVersionQuery()) != null) {
+                    sb.append("目标版本关键词：").append(nz(previous.getVersionQuery())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanId()) != null) {
+                    sb.append("发布计划ID：").append(nz(previous.getReleasePlanId())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanName()) != null) {
+                    sb.append("发布计划名称：").append(nz(previous.getReleasePlanName())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanStatus()) != null) {
+                    sb.append("发布计划状态：").append(nz(previous.getReleasePlanStatus())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanEnvironment()) != null) {
+                    sb.append("发布环境：").append(nz(previous.getReleasePlanEnvironment())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanCoverage()) != null) {
+                    sb.append("覆盖范围：").append(nz(previous.getReleasePlanCoverage())).append("\n");
+                }
+                if (previous.getReleasePlanPlannedAt() != null) {
+                    sb.append("计划发布时间：").append(previous.getReleasePlanPlannedAt()).append("\n");
+                }
+                if (previous.getReleasePlanTargets() != null && !previous.getReleasePlanTargets().isEmpty()) {
+                    sb.append("发布目标：").append(String.join("、", previous.getReleasePlanTargets())).append("\n");
+                }
+                if (previous.getReleasePlanTaskIds() != null && !previous.getReleasePlanTaskIds().isEmpty()) {
+                    sb.append("计划工作项ID（继续补字段时原样放进 draft.releasePlanTaskIds）：")
+                            .append(String.join("、", previous.getReleasePlanTaskIds())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanNotes()) != null) {
+                    sb.append("发布说明：").append(nz(previous.getReleasePlanNotes())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanRisks()) != null) {
+                    sb.append("风险说明：").append(nz(previous.getReleasePlanRisks())).append("\n");
+                }
+                if (Texts.trimToNull(previous.getReleasePlanReason()) != null) {
+                    sb.append("调整原因：").append(nz(previous.getReleasePlanReason())).append("\n");
+                }
+            }
         }
 
         sb.append("\n对话（按时间顺序，最后一条是用户本轮消息）：\n");
