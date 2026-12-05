@@ -325,7 +325,7 @@ try{
     await clickSel(`.rs-node[data-rs-doc="${created.members}"]`);
     await waitFor(`!!document.querySelector('#reqDocReader [data-rrd-perm]')`, "阅读器打开成员文档", 15000);
     await clickSel("#reqDocReader [data-rrd-perm]");
-    await waitFor(`!document.getElementById("rrdPanePerm").hidden && /可见范围/.test(document.getElementById("rrdPanePerm").textContent)`, "权限说明面板", 10000);
+    await waitFor(`!!document.getElementById("rrdPermPop") && !document.getElementById("rrdPermPop").hidden && /可见范围/.test(document.getElementById("rrdPanePerm").textContent)`, "权限说明浮层", 10000);
     const perm = await evaluate(`(() => { const p = document.getElementById("rrdPanePerm");
       return { text: p.textContent.replace(/\\s+/g, " "), edit: !!p.querySelector("[data-doc-vis-edit]") }; })()`);
     assert(/指定成员（1 人）/.test(perm.text) && /李娜/.test(perm.text), "权限说明回显「指定成员（1 人）：李娜」");
@@ -361,8 +361,8 @@ try{
     await clickSel(`.rs-node[data-rs-doc="${created.narrow}"]`);
     await waitFor(`!!document.querySelector('#reqDocReader [data-rrd-perm]')`, "打开收窄样本", 15000);
     await clickSel("#reqDocReader [data-rrd-perm]");
-    await waitFor(`!!document.querySelector('#rrdPanePerm [data-doc-vis-edit]')`, "调整入口", 10000);
-    await clickSel('#rrdPanePerm [data-doc-vis-edit]');
+    await waitFor(`!!document.querySelector('#rrdPermPop #rrdPanePerm [data-doc-vis-edit]')`, "调整入口", 10000);
+    await clickSel('#rrdPermPop #rrdPanePerm [data-doc-vis-edit]');
     await waitFor(`!![...document.querySelectorAll(".modal-layer.open")].find(l => /调整可见范围/.test(l.textContent))`, "调整弹窗", 10000);
     assert(await evaluate(`(() => { const l = [...document.querySelectorAll(".modal-layer.open")].find(x => /调整可见范围/.test(x.textContent));
       const radios = [...l.querySelectorAll('#docVisDlgOpts input[type=radio]')];
@@ -539,8 +539,8 @@ try{
     await clickSel(`.rs-node[data-rs-doc="${created.team}"]`);
     await waitFor(`!!document.querySelector('#reqDocReader [data-rrd-perm]')`, "打开团队共享文档", 15000);
     await clickSel("#reqDocReader [data-rrd-perm]");
-    await waitFor(`!!document.querySelector('#rrdPanePerm [data-doc-vis-edit]')`, "管理员可见调整入口", 10000);
-    await clickSel('#rrdPanePerm [data-doc-vis-edit]');
+    await waitFor(`!!document.querySelector('#rrdPermPop #rrdPanePerm [data-doc-vis-edit]')`, "管理员可见调整入口", 10000);
+    await clickSel('#rrdPermPop #rrdPanePerm [data-doc-vis-edit]');
     await waitFor(`!![...document.querySelectorAll(".modal-layer.open")].find(l => /调整可见范围/.test(l.textContent))`, "管理员调整弹窗", 10000);
     const locked = await evaluate(`(() => { const l = [...document.querySelectorAll(".modal-layer.open")].find(x => /调整可见范围/.test(x.textContent));
       const rs = [...l.querySelectorAll('#docVisDlgOpts input[type=radio]')];

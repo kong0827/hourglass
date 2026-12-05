@@ -612,13 +612,17 @@ public class RequirementDocService {
                 DocumentType.parseOrOther(d.getDocType()).getLabel());
         boolean bodyChanged = !java.util.Objects.equals(oldContent, d.getContent())
                 || !java.util.Objects.equals(oldSheetContent, d.getSheetContent());
+        /* 就地编辑的自动保存已在服务端落库，但不再逐条刷历史版本与动态 */
+        boolean quietAutosave = Boolean.TRUE.equals(req.getAutosave());
         if (bodyChanged) {
-            /* 快照的是修改前正文：历史版本用来恢复旧内容，不能存成修改后的新版本 */
-            if (Texts.trimToNull(oldContent) != null || Texts.trimToNull(oldSheetContent) != null) {
-                snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat);
+            if (!quietAutosave) {
+                /* 快照的是修改前正文：历史版本用来恢复旧内容，不能存成修改后的新版本 */
+                if (Texts.trimToNull(oldContent) != null || Texts.trimToNull(oldSheetContent) != null) {
+                    snapshot(userId, d, oldTitle, oldContent, oldSheetContent, oldFormat);
+                }
+                workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
+                        "update", "更新了正文");
             }
-            workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId,
-                    "update", "更新了正文");
             notifySheetMentions(userId, d, oldSheetContent, d.getSheetContent(), false);
         }
         recordChange(userId, workspaceId, id, "状态", oldStatus, d.getStatus());
@@ -662,7 +666,7 @@ public class RequirementDocService {
                 || oldDocType != DocumentType.parseOrOther(d.getDocType())
                 || !Objects.equals(oldReqId, d.getReqId())
                 || !Objects.equals(oldVisNorm, newVisibility);
-        if (changed) {
+        if (changed && !quietAutosave) {
             notifyDocOwner(d, userId, "文档「" + d.getTitle() + "」已更新",
                     "文档内容或属性有更新");
         }

@@ -222,15 +222,20 @@ try{
   await call("Page.navigate", { url: BASE + "/login.html" });
   await login();
 
-  console.log("\n[A] 阅读侧栏默认展开与偏好记忆");
+  console.log("\n[A] 阅读侧栏默认收起、手动展开与偏好记忆");
   await evaluate(`localStorage.removeItem("ds.rrdCommentsOpen"); true`);
   await openDoc();
   await waitFor(`!!document.querySelector("#rrdComments")`, "侧栏渲染");
+  const collapsed = await evaluate(`(() => { const a = document.getElementById("rrdComments");
+    return { hidden: a.hidden, withComments: document.getElementById("reqDocReader").classList.contains("with-comments") }; })()`);
+  assert(collapsed.hidden === true, "1440 打开文档时评论侧栏默认收起（正文优先）");
+  assert(collapsed.withComments === false, "默认不进入 with-comments 挤压布局");
+  await click("#rrdCommentsBtn");
+  await waitFor(`!document.getElementById("rrdComments").hidden`, "手动展开侧栏", 5000);
   const opened = await evaluate(`(() => { const a = document.getElementById("rrdComments");
     return { hidden: a.hidden, withComments: document.getElementById("reqDocReader").classList.contains("with-comments"),
       width: a.getBoundingClientRect().width }; })()`);
-  assert(opened.hidden === false, "1440 打开文档时评论侧栏默认展开");
-  assert(opened.withComments === true && opened.width >= 260, "侧栏占用 280px 且有 with-comments 布局");
+  assert(opened.withComments === true && opened.width >= 300, "侧栏默认 340px 且有 with-comments 布局");
   assert(await evaluate(`(() => { const f = document.getElementById("aiFab"); return !!f && getComputedStyle(f).display === "none"; })()`), "侧栏展开时收起右下 AI 助手入口（避免压住发表评论）");
   await waitFor(`document.querySelectorAll("#rrdCommentList .reqdoc-comment-item").length >= 2`, "评论加载");
   await shot("reader-default-open");
@@ -266,6 +271,8 @@ try{
   await waitFor(`document.readyState === "complete" && !!document.body && !!document.body.dataset.view`, "1440 页面就绪", 20000);
   await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "1440 初始化", 25000);
   await openDoc();
+  await click("#rrdCommentsBtn");
+  await waitFor(`!document.getElementById("rrdComments").hidden`, "重新展开评论侧栏", 5000);
   await waitFor(`document.querySelectorAll("#rrdCommentList .reqdoc-comment-item").length >= 2`, "评论重新加载");
 
   console.log("\n[B] 一键总结");

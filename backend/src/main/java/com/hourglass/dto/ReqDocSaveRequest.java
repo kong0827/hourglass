@@ -59,4 +59,10 @@ public class ReqDocSaveRequest {
      */
     @Size(max = 40, message = "文档版本不合法")
     private String updatedAt;
+
+    /**
+     * 阅读态就地编辑的静默自动保存：正文已变化也只落库，不再逐次生成历史版本、
+     * 「更新了正文」动态与负责人通知；一次编辑会话的首次保存仍按常规保存记录。
+     */
+    private Boolean autosave;
 }
