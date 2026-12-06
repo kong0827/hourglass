@@ -175,6 +175,14 @@
     WHERE workspace_id = #{workspaceId} AND plan_id = #{planId} AND user_id = #{userId}
   </select>
 
+  <select id="selectWatcherRows" resultType="map">
+    SELECT w.user_id AS userId, COALESCE(u.display_name, w.user_id) AS name
+    FROM version_release_plan_watch w
+    LEFT JOIN app_user u ON u.id = w.user_id
+    WHERE w.workspace_id = #{workspaceId} AND w.plan_id = #{planId}
+    ORDER BY u.display_name, w.user_id
+  </select>
+
   <insert id="insertWatchIgnore">
     INSERT IGNORE INTO version_release_plan_watch (workspace_id, plan_id, user_id)
     VALUES (#{workspaceId}, #{planId}, #{userId})

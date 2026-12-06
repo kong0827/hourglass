@@ -3,7 +3,7 @@
 import { brandSub } from "./dom.js";
 import { reloadFilteredViews, toggleIn } from "./filters-ui.js";
 import { VIEWS, activeView } from "./router.js";
-import { rt, state, totalTaskCount } from "./state.js";
+import { rt, reqNameById, state, totalTaskCount } from "./state.js";
 
 function esc(s){
   return String(s == null ? "" : s)
@@ -80,6 +80,38 @@ function setFilterValue(key, value){
   reloadFilteredViews();
 }
 function boardParams(extra){ return filterParams(extra); }
+
+/* 当前筛选的人类可读摘要：只作为 AI 助手理解「我现在看的是哪一批」的线索，不参与取数 */
+var FILTER_LABELS = { q:"关键词", owners:"负责人", testOwners:"测试负责人", pris:"优先级", cats:"分类",
+  reqs:"项目", tags:"标签", types:"类型", versions:"版本", completion:"完成情况", pubState:"发布状态",
+  due:"截止", noDue:"无截止日期", dueFrom:"截止不早于", dueTo:"截止不晚于", startFrom:"开始不早于",
+  startTo:"开始不晚于", focus:"需关注", blocked:"阻塞", unlinked:"未关联版本" };
+var FILTER_VALUE_LABELS = {
+  due: { over:"已逾期", today:"今天到期", week:"本周到期" },
+  pubState: { unreleased:"未发布", partial:"部分发布", published:"已发布", rolled_back:"已回滚" },
+  completion: { none:"未开始", partial:"进行中", done:"已完成" }
+};
+function filterValueText(key, v){
+  if(key === "reqs") return v.map(function(id){ return reqNameById(id) || id; }).join("、");
+  var map = FILTER_VALUE_LABELS[key];
+  if(map && !Array.isArray(v) && map[v]) return map[v];
+  return v.join ? v.join("、") : String(v);
+}
+function currentFilterSummary(){
+  var parts = [];
+  FILTER_KEYS.forEach(function(f){
+    if(f.k === "doneScope") return;
+    var v = state[f.s || f.k];
+    if(Array.isArray(v)){
+      if(v.length) parts.push(FILTER_LABELS[f.k] + "：" + filterValueText(f.k, v));
+    } else if(v === true){
+      parts.push(FILTER_LABELS[f.k] || f.k);
+    } else if(typeof v === "string" && v){
+      parts.push(FILTER_LABELS[f.k] + "：" + filterValueText(f.k, v));
+    }
+  });
+  return parts.length ? parts.slice(0, 8).join("；") : "";
+}
 function routeHasId(){
   var h = (location.hash || "").replace(/^#\/?/, "");
   var qi = h.indexOf("?");
@@ -177,4 +209,4 @@ function workpageScopeQuery(){
   return parts.join("&");
 }
 
-export { boardParams, currentFilterParams, filterParams, setFilterValue, toggleFilterValue, updateBrand, workpageScopeQuery };
+export { boardParams, currentFilterParams, currentFilterSummary, filterParams, setFilterValue, toggleFilterValue, updateBrand, workpageScopeQuery };

@@ -763,29 +763,54 @@ function memberJoinedText(m){
   if(!m || !m.createdAt) return "—";
   return String(m.createdAt).slice(0, 10);
 }
-/* 相对默认「参与」的例外：只读 / 不可见；按项目分配的成员把显式「参与」也算例外 */
+/* 只认四个显式档位；其它（空串/历史值）返回空串，交给调用方按继承链回落 */
+function accessRaw(v){ return (v === "read" || v === "none" || v === "write" || v === "test") ? v : ""; }
+/* 某成员的项目集默认权限：setId → access（未设置的不在表中） */
+function accessSetGrantMap(userId){
+  var map = {};
+  ((rt.projectAccessCache && rt.projectAccessCache.setGrants) || []).forEach(function(g){
+    if(g && g.userId === userId && g.setId){ var v = accessRaw(g.access); if(v) map[g.setId] = v; }
+  });
+  return map;
+}
+/* 某成员的项目级覆盖：只有 origin=project 的行才算覆盖，项目集继承与不可见种子不算 */
+function accessOverrideMap(userId){
+  var map = {};
+  ((rt.projectAccessCache && rt.projectAccessCache.grants) || []).forEach(function(g){
+    if(g && g.userId === userId && g.projectId && g.origin === "project"){
+      var v = accessRaw(g.access); if(v) map[g.projectId] = v;
+    }
+  });
+  return map;
+}
+/* 项目有效权限：项目级覆盖 > 项目集默认 > 成员默认（assigned 不可见，其余可参与） */
+function accessEffective(project, overrides, setMap, def){
+  var ov = overrides[project.id];
+  if(ov) return ov;
+  if(project.setId && setMap[project.setId]) return setMap[project.setId];
+  return def;
+}
+/* 相对默认口径的例外 = 项目级覆盖数量（项目集继承不算例外，避免整集被当成偏离） */
 function memberExceptionInfo(m){
   var data = rt.projectAccessCache;
   var role = m.role || "member";
   if(role !== "member") return { read:0, none:0, write:0, test:0, total:(data && data.projects ? data.projects.length : 0), exceptions:0, assigned:false };
   var projects = data && data.projects ? data.projects : [];
-  var raw = {};
-  ((data && data.grants) || []).forEach(function(g){
-    if(g && g.userId === m.userId && g.projectId) raw[g.projectId] = g.access;
-  });
-  var read = 0, none = 0, write = 0, test = 0;
+  var overrides = accessOverrideMap(m.userId);
+  var setMap = accessSetGrantMap(m.userId);
+  var def = defaultGrantFor(m);
+  var read = 0, none = 0, write = 0, test = 0, exceptions = 0;
   projects.forEach(function(p){
-    var v = effectiveGrant(raw[p.id], m);
+    if(overrides[p.id]) exceptions++;
+    var v = accessEffective(p, overrides, setMap, def);
     if(v === "read") read++;
     else if(v === "none") none++;
     else if(v === "test") test++;
     else write++;
   });
-  var assigned = m.projectAccessMode === "assigned";
   return {
-    read:read, none:none, write:write, test:test, total:projects.length, assigned:assigned,
-    /* 与默认值不同的都算例外：非分配成员默认 write，分配成员默认 none */
-    exceptions: read + test + (assigned ? write : none)
+    read:read, none:none, write:write, test:test, total:projects.length,
+    assigned: m.projectAccessMode === "assigned", exceptions: exceptions
   };
 }
 var MEMBER_CHEV = '<svg class="chev" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>';
@@ -1081,20 +1106,20 @@ function startMemberDeptEdit(btn){
   input.select();
 }
 /* ---------- 项目权限浮层：草稿一次保存 ---------- */
-function memberGrantSelectHTML(m, rawValue){
+function memberGrantSelectHTML(m, rawValue, project){
   var own = (rawValue === "write" || rawValue === "test" || rawValue === "read" || rawValue === "none");
-  var html = '<option value="default"' + (own ? "" : " selected") + '>默认（' + accessLabel(defaultGrantFor(m)) + '）</option>';
+  /* 默认项按项目集继承标注，避免把「跟随项目集：只读」误显示成成员默认「可参与」 */
+  var inherited = project && project.setId ? (accessSetGrantMap(m.userId)[project.setId] || "") : "";
+  var defaultText = inherited ? "跟随项目集：" + accessLabel(inherited) : "默认（" + accessLabel(defaultGrantFor(m)) + "）";
+  var html = '<option value="default"' + (own ? "" : " selected") + '>' + defaultText + '</option>';
   ACCESS_OPTIONS.forEach(function(o){
     html += '<option value="' + o.value + '"' + (own && o.value === rawValue ? " selected" : "") + '>' + o.label + '</option>';
   });
   return html;
 }
+/* 浮层/批量用：只取项目级覆盖（origin=project）；项目集继承与不可见种子都不是用户显式设置 */
 function memberGrantRawMap(userId){
-  var raw = {};
-  ((rt.projectAccessCache && rt.projectAccessCache.grants) || []).forEach(function(g){
-    if(g && g.userId === userId && g.projectId) raw[g.projectId] = g.access;
-  });
-  return raw;
+  return accessOverrideMap(userId);
 }
 function memberAccessStatText(m){
   var n = memberExceptionInfo(m).exceptions;
@@ -1148,7 +1173,7 @@ function renderMemberAccessPop(){
     return '<div class="pop-row"><span class="pname" title="' + esc(p.name) + '">' + esc(p.name) + '</span>' +
       '<select data-pop-project="' + esc(p.id) + '" aria-label="' + esc((m.displayName || m.username || "") + " · " + p.name) + '"' +
       (state.busy ? " disabled" : "") + '>' +
-      memberGrantSelectHTML(m, state.draft[p.id]) + '</select></div>';
+      memberGrantSelectHTML(m, state.draft[p.id], p) + '</select></div>';
   }).join("");
   el.innerHTML = '<div class="pop-head"><b>分配项目 · ' + esc(m.displayName || m.username || m.userId) + '</b>' +
       '<span class="spacer" style="flex:1 1 auto"></span>' +
@@ -1492,7 +1517,7 @@ function memberBulkProjectRows(state){
       '<small>' + esc(m.username || m.userId) + '</small></span>' +
       '<select data-bulk-user="' + esc(m.userId) + '" data-bulk-project="' + esc(project.id) +
         '" aria-label="' + esc((m.displayName || m.username || "") + " · " + project.name) + '">' +
-        memberGrantSelectHTML(m, state.draft[m.userId][project.id]) + '</select></label>';
+        memberGrantSelectHTML(m, state.draft[m.userId][project.id], project) + '</select></label>';
   }).join("") + '</div>';
 }
 function renderMemberBulkProjectRows(state){
@@ -1555,7 +1580,7 @@ function openMemberBulkProjects(){
           '</select></label><button class="btn sm" type="button" data-bulk-project-apply>应用到全部 ' + members.length + ' 人</button></div>' +
         '<div data-bulk-project-rows></div>' +
         '<div class="member-project-summary" data-bulk-project-summary></div>' +
-        '<p class="hint">「默认」= 可参与成员默认全部可参与，按项目分配的成员默认不可见；保存后一次性写入，同一组成员任一失败整批回滚。</p>' +
+        '<p class="hint">「默认」= 跟随项目集设置，未设置项目集时回到成员默认口径（可参与成员默认全部可参与，按项目分配的成员默认不可见）；保存后一次性写入，同一组成员任一失败整批回滚。</p>' +
       '</div>', true);
     state.layer = layer;
     memberBulkProjectState = state;
@@ -2164,7 +2189,7 @@ function projectAccessSummaryHTML(m){
   if(info.read) chips.push('<span class="member-chip c-read">只读 ' + info.read + '</span>');
   if(info.none) chips.push('<span class="member-chip c-none">不可见 ' + info.none + '</span>');
   return '<div class="access-summary-chips">' + (chips.length ? chips.join("") : '<span class="tiny">暂无项目</span>') + '</div>' +
-    '<span class="access-summary-note">' + (info.exceptions ? info.exceptions + ' 处与默认口径不同' : '全部符合默认口径') + '</span>';
+    '<span class="access-summary-note">' + (info.exceptions ? info.exceptions + ' 处项目级覆盖' : '无项目级覆盖') + '</span>';
 }
 function syncAccessFilterButtons(){
   document.querySelectorAll("#set-access [data-access-filter]").forEach(function(b){
@@ -2185,20 +2210,133 @@ $("accessSearch") && $("accessSearch").addEventListener("input", function(){
   if(rt.projectAccessCache) renderProjectAccess();
 });
 var accessDrawerState = null;
-function updateProjectAccessCache(wsId, cache, userId, changes){
-  if(!rt.currentWs || rt.currentWs.id !== wsId || rt.projectAccessCache !== cache) return;
-  cache.grants = cache.grants || [];
-  Object.keys(changes).forEach(function(projectId){
-    cache.grants = cache.grants.filter(function(g){
-      return !(g.userId === userId && g.projectId === projectId);
-    });
-    cache.grants.push({ userId:userId, projectId:projectId, access:changes[projectId] });
+var ACCESS_ORDER = ["write", "test", "read", "none"];
+function accessChevronSVG(){
+  return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>';
+}
+function findAccessMember(userId){
+  var data = rt.projectAccessCache;
+  return data && (data.members || []).find(function(m){ return m.userId === userId; });
+}
+function accessProjectById(projectId){
+  var data = rt.projectAccessCache;
+  return ((data && data.projects) || []).find(function(p){ return p.id === projectId; });
+}
+function accessSetSelectOptions(selected){
+  var html = '<option value="__unset"' + (!selected ? " selected" : "") + '>未设置</option>';
+  ACCESS_ORDER.forEach(function(v){
+    html += '<option value="' + v + '"' + (selected === v ? " selected" : "") + '>' + accessLabel(v) + '</option>';
   });
+  return html;
+}
+function accessInheritLabel(set, setAccess, def){
+  if(set && setAccess) return "跟随项目集：" + accessLabel(setAccess);
+  return "跟随默认：" + accessLabel(def);
+}
+function accessProjectSelectOptions(set, setAccess, def, override){
+  var html = '<option value="__inherit"' + (!override ? " selected" : "") + '>' +
+    esc(accessInheritLabel(set, setAccess, def)) + '</option>';
+  ACCESS_ORDER.forEach(function(v){
+    html += '<option value="' + v + '"' + (override === v ? " selected" : "") + '>' + accessLabel(v) + '</option>';
+  });
+  return html;
+}
+function accessSelectClass(effective, inherited){
+  return inherited ? "is-inherit" : ("is-" + (effective || "write"));
+}
+/* 汇总当前成员的「项目集默认 + 项目级覆盖」，用于按项目集分组渲染 */
+function accessDrawerGroups(state){
+  var data = rt.projectAccessCache || {};
+  var projects = data.projects || [];
+  var sets = data.sets || [];
+  var setMap = accessSetGrantMap(state.userId);
+  var overrides = accessOverrideMap(state.userId);
+  var def = defaultGrantFor(state.member);
+  var setIds = {};
+  sets.forEach(function(s){ setIds[s.id] = true; });
+  var groups = sets.map(function(s){
+    return { set:s, access:(setMap[s.id] || ""), projects:projects.filter(function(p){ return p.setId === s.id; }) };
+  }).filter(function(g){ return g.projects.length; });
+  var ungrouped = projects.filter(function(p){ return !p.setId || !setIds[p.setId]; });
+  return { groups:groups, ungrouped:ungrouped, overrides:overrides, setMap:setMap, def:def, projects:projects };
+}
+function accessProjectRowHTML(project, set, setAccess, overrides, def){
+  var override = overrides[project.id] || "";
+  var overridden = !!override;
+  var inherited = setAccess || def;
+  var effective = overridden ? override : inherited;
+  var sub;
+  if(overridden){
+    sub = "项目级覆盖 · 优先于" + (set && setAccess ? "项目集「" + esc(set.name) + "」" : "成员默认口径");
+  } else if(set && setAccess){
+    sub = "继承自项目集「" + esc(set.name) + "」";
+  } else if(set){
+    sub = "项目集未设置 · 跟随成员默认口径";
+  } else {
+    sub = "未归入项目集 · 跟随成员默认口径";
+  }
+  var code = project.code || project.key || project.id;
+  return '<div class="project-row' + (overridden ? " overridden" : "") + '">' +
+    '<div class="project-name"><div class="nm"><b title="' + esc(project.name) + '">' + esc(project.name) + '</b>' +
+      '<span class="code">' + esc(code) + '</span>' +
+      (overridden ? '<span class="override-tag">覆盖</span>' : '') +
+    '</div><small>' + sub + '</small></div>' +
+    '<select class="access-select ' + accessSelectClass(effective, !overridden) + '" ' +
+      'data-access-set="' + esc(set ? set.id : "__ungrouped") + '" data-access-project="' + esc(project.id) + '" ' +
+      'aria-label="' + esc(project.name + " 的权限") + '">' +
+      accessProjectSelectOptions(set, setAccess, def, override) + '</select></div>';
+}
+function accessSetGroupHTML(state, set, setAccess, allProjects, visible, hideEmpty, overrides, def){
+  if(hideEmpty && !visible.length) return "";
+  var total = allProjects.length;
+  var overrideCount = allProjects.filter(function(p){ return !!overrides[p.id]; }).length;
+  var inheritCount = total - overrideCount;
+  var open = state.open[set.id] !== false;
+  var note = overrideCount
+    ? '<div class="set-note"><span>' + overrideCount + ' 个项目级覆盖' +
+        (setAccess ? "不受项目集变更影响" : "优先于成员默认口径") + '</span>' +
+        '<button type="button" data-access-clear-set="' + esc(set.id) + '">' +
+        (setAccess ? "全部改为跟随" : "全部恢复默认") + '</button></div>'
+    : "";
+  var rows = visible.map(function(p){ return accessProjectRowHTML(p, set, setAccess, overrides, def); }).join("");
+  return '<section class="set-group" style="--set-color:' + esc(set.color || "#2563EB") + '">' +
+    '<div class="set-head">' +
+      '<button class="set-toggle" type="button" data-access-toggle-set="' + esc(set.id) + '" aria-expanded="' + (open ? "true" : "false") + '" aria-label="展开或收起项目集">' + accessChevronSVG() + '</button>' +
+      '<span class="set-dot"></span>' +
+      '<div class="set-title"><b>' + esc(set.name) + '</b><span>' + total + ' 个项目 · ' + inheritCount + ' 跟随 · ' + overrideCount + ' 覆盖</span></div>' +
+      '<label class="set-access"><span>项目集默认</span><select class="access-select ' + (setAccess ? "is-" + setAccess : "is-unset") + '" data-access-set-grant="' + esc(set.id) + '" aria-label="' + esc(set.name + " 的项目集默认权限") + '">' + accessSetSelectOptions(setAccess) + '</select></label>' +
+    '</div>' + note +
+    '<div class="set-body"' + (open ? "" : " hidden") + '>' + rows + '</div></section>';
+}
+function accessUngroupedHTML(state, allProjects, visible, hideEmpty, overrides, def){
+  if(hideEmpty && !visible.length) return "";
+  var total = allProjects.length;
+  var overrideCount = allProjects.filter(function(p){ return !!overrides[p.id]; }).length;
+  var open = state.open.__ungrouped !== false;
+  var note = overrideCount
+    ? '<div class="set-note"><span>' + overrideCount + ' 个项目级覆盖</span>' +
+        '<button type="button" data-access-clear-set="__ungrouped">全部恢复默认</button></div>'
+    : "";
+  var rows = visible.map(function(p){ return accessProjectRowHTML(p, null, "", overrides, def); }).join("");
+  return '<section class="set-group neutral">' +
+    '<div class="set-head">' +
+      '<button class="set-toggle" type="button" data-access-toggle-set="__ungrouped" aria-expanded="' + (open ? "true" : "false") + '" aria-label="展开或收起未分组项目">' + accessChevronSVG() + '</button>' +
+      '<span class="set-dot"></span>' +
+      '<div class="set-title"><b>未分组项目</b><span>' + total + ' 个项目 · 只能逐个项目设置</span></div>' +
+    '</div>' + note +
+    '<div class="set-body"' + (open ? "" : " hidden") + '>' + rows + '</div></section>';
 }
 function openProjectAccessDrawer(userId){
-  var data = rt.projectAccessCache;
-  var member = data && (data.members || []).find(function(m){ return m.userId === userId; });
-  if(!data || !member || (member.role || "member") !== "member") return;
+  if(!rt.currentWs) return;
+  var wsId = rt.currentWs.id;
+  var member = findAccessMember(userId);
+  if(!rt.projectAccessCache || rt.projectAccessCache.wsId !== wsId || !member){
+    fetchAccessData(wsId).then(function(){
+      if(rt.currentWs && rt.currentWs.id === wsId) openProjectAccessDrawer(userId);
+    }).catch(function(ex){ toast(ex.message || "项目可见范围加载失败", "bad"); });
+    return;
+  }
+  if((member.role || "member") !== "member") return;
   if(accessDrawerState) UI.closeModal(accessDrawerState.layer);
   var layer = document.createElement("div");
   layer.className = "modal-layer side access-assign-layer";
@@ -2206,9 +2344,10 @@ function openProjectAccessDrawer(userId){
   layer.setAttribute("aria-modal", "true");
   var titleId = "accessAssignTitle" + Date.now();
   layer.setAttribute("aria-labelledby", titleId);
+  var who = member.displayName || member.username || userId;
   layer.innerHTML = '<div class="sheet access-assign-sheet">' +
     '<div class="sheet-head"><div><h2 id="' + titleId + '">分配项目</h2>' +
-      '<div class="desc">' + esc(member.displayName || member.username || userId) + ' · ' + esc(member.username || "") + '</div></div>' +
+      '<div class="desc">' + esc(who) + ' · ' + esc(member.username || "") + '</div></div>' +
       '<button class="icon-btn" type="button" data-access-close aria-label="关闭">×</button></div>' +
     '<div class="access-assign-tools">' +
       '<label class="tf-search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>' +
@@ -2217,20 +2356,26 @@ function openProjectAccessDrawer(userId){
         '<button type="button" data-access-project-filter="all" aria-pressed="true">全部 <span data-access-project-all></span></button>' +
         '<button type="button" data-access-project-filter="except" aria-pressed="false">只看例外 <span data-access-project-except></span></button>' +
       '</div><button class="btn link sm" type="button" data-access-reset>恢复默认</button></div>' +
+      '<p class="access-rule-hint"><b>项目集设置只影响「跟随项目集」的项目</b>；单独改过的项目保持项目级覆盖，不会被项目集变更覆盖。</p>' +
     '</div>' +
+    '<div class="access-drawer-summary" data-access-summary aria-live="polite"></div>' +
     '<div class="sheet-body access-assign-body"><div class="access-assign-list"></div></div>' +
     '<div class="sheet-foot"><span class="access-save-state" data-access-save-state role="status">所有改动已保存</span>' +
       '<span class="spacer"></span><button class="btn primary" type="button" data-access-close>完成</button></div></div>';
   document.body.appendChild(layer);
-  var state = { layer:layer, wsId:data.wsId || (rt.currentWs && rt.currentWs.id), cache:data,
-    userId:userId, member:member, query:"", filter:"all", busy:false, closed:false };
+  var state = { layer:layer, wsId:wsId, cache:rt.projectAccessCache, userId:userId, member:member,
+    query:"", filter:"all", open:{}, busy:false, closed:false };
   accessDrawerState = state;
   layer.__uiOnClose = function(){ state.closed = true; if(accessDrawerState === state) accessDrawerState = null; };
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-access-close]")){ UI.closeModal(layer); return; }
     var filterBtn = e.target.closest("[data-access-project-filter]");
     if(filterBtn){ state.filter = filterBtn.dataset.accessProjectFilter; renderProjectAccessDrawer(); return; }
-    if(e.target.closest("[data-access-reset]")) resetProjectAccessDefaults();
+    var toggle = e.target.closest("[data-access-toggle-set]");
+    if(toggle){ var gid = toggle.dataset.accessToggleSet; state.open[gid] = (state.open[gid] === false); renderProjectAccessDrawer(); return; }
+    var clear = e.target.closest("[data-access-clear-set]");
+    if(clear){ confirmClearSetOverrides(state, clear.dataset.accessClearSet); return; }
+    if(e.target.closest("[data-access-reset]")) confirmResetAllAccess(state);
   });
   layer.addEventListener("input", function(e){
     if(!e.target.matches("[data-access-project-search]")) return;
@@ -2238,28 +2383,19 @@ function openProjectAccessDrawer(userId){
     renderProjectAccessDrawer();
   });
   layer.addEventListener("change", function(e){
-    var sel = e.target.closest("[data-access-user][data-access-project]");
-    if(sel) saveProjectAccessCell(state, sel.dataset.accessProject, normalizeAccess(sel.value));
+    var setSel = e.target.closest("[data-access-set-grant]");
+    if(setSel){ saveSetAccess(state, setSel.dataset.accessSetGrant, setSel.value); return; }
+    var projSel = e.target.closest("[data-access-project]");
+    if(projSel){ saveProjectAccessInDrawer(state, projSel.dataset.accessProject, projSel.value); }
   });
   UI.openModal(layer);
   renderProjectAccessDrawer();
   var search = layer.querySelector("[data-access-project-search]");
   if(search) search.focus();
 }
-function projectAccessDrawerRows(state){
-  var data = state.cache;
-  var raw = {};
-  (data.grants || []).forEach(function(g){
-    if(g.userId === state.userId && g.projectId) raw[g.projectId] = g.access;
-  });
-  return (data.projects || []).map(function(p){
-    var value = effectiveGrant(raw[p.id], state.member);
-    return { project:p, value:value, exception:value !== defaultGrantFor(state.member) };
-  });
-}
 function setAccessDrawerBusy(state, busy){
   state.busy = busy;
-  state.layer.querySelectorAll("select, [data-access-reset], [data-access-close]").forEach(function(el){ el.disabled = busy; });
+  state.layer.querySelectorAll("select, [data-access-reset], [data-access-close], [data-access-clear-set], [data-access-toggle-set]").forEach(function(el){ el.disabled = busy; });
 }
 function setAccessSaveState(state, text, kind){
   var el = state.layer.querySelector("[data-access-save-state]");
@@ -2268,99 +2404,228 @@ function setAccessSaveState(state, text, kind){
 function renderProjectAccessDrawer(){
   var state = accessDrawerState;
   if(!state || state.closed) return;
-  var rows = projectAccessDrawerRows(state);
-  var exceptCount = rows.filter(function(r){ return r.exception; }).length;
-  var q = state.query.trim().toLowerCase();
-  var visible = rows.filter(function(r){
-    if(state.filter === "except" && !r.exception) return false;
+  if(!rt.projectAccessCache || rt.projectAccessCache.wsId !== state.wsId) return;
+  state.cache = rt.projectAccessCache;
+  var g = accessDrawerGroups(state);
+  var projects = g.projects, def = g.def, overrides = g.overrides, setMap = g.setMap;
+  var onlyExcept = state.filter === "except";
+  var q = (state.query || "").trim().toLowerCase();
+  function match(p){
     if(!q) return true;
-    return [r.project.name, r.project.code, r.project.key, r.project.id].some(function(v){
-      return (v || "").toLowerCase().indexOf(q) !== -1;
-    });
-  });
+    return [p.name, p.code, p.key, p.id].some(function(v){ return (v || "").toLowerCase().indexOf(q) !== -1; });
+  }
+  function visible(list){
+    return list.filter(function(p){ if(onlyExcept && !overrides[p.id]) return false; return match(p); });
+  }
+  var total = projects.length;
+  var overrideTotal = projects.filter(function(p){ return !!overrides[p.id]; }).length;
+  var counts = { write:0, test:0, read:0, none:0 };
+  projects.forEach(function(p){ var v = accessEffective(p, overrides, setMap, def); counts[v] = (counts[v] || 0) + 1; });
+
   state.layer.querySelectorAll("[data-access-project-filter]").forEach(function(b){
     b.setAttribute("aria-pressed", b.dataset.accessProjectFilter === state.filter ? "true" : "false");
   });
   var allCount = state.layer.querySelector("[data-access-project-all]");
   var exceptEl = state.layer.querySelector("[data-access-project-except]");
-  if(allCount) allCount.textContent = rows.length;
-  if(exceptEl) exceptEl.textContent = exceptCount;
+  if(allCount) allCount.textContent = total;
+  if(exceptEl) exceptEl.textContent = overrideTotal;
   var desc = state.layer.querySelector(".desc");
   if(desc) desc.textContent = (state.member.displayName || state.member.username || state.userId) + " · " +
-    rows.length + " 个项目，" + exceptCount + " 处例外";
+    total + " 个项目，" + overrideTotal + " 处项目级覆盖";
+  var summary = state.layer.querySelector("[data-access-summary]");
+  if(summary) summary.innerHTML = '<span class="sum-label">有效权限</span>' +
+    '<span class="sum-chip w"><i></i>可参与 ' + counts.write + '</span>' +
+    '<span class="sum-chip t"><i></i>可测试 ' + counts.test + '</span>' +
+    '<span class="sum-chip r"><i></i>只读 ' + counts.read + '</span>' +
+    '<span class="sum-chip n"><i></i>不可见 ' + counts.none + '</span>' +
+    '<span class="sum-chip o"><i></i>项目级覆盖 ' + overrideTotal + '</span>';
+
   var list = state.layer.querySelector(".access-assign-list");
   if(!list) return;
-  list.innerHTML = visible.length ? visible.map(function(row){
-    var p = row.project;
-    return '<div class="access-assign-row"><div class="access-project-name"><b title="' + esc(p.name) + '">' + esc(p.name) + '</b>' +
-      '<span>' + esc(p.code || p.key || p.id) + (row.exception ? " · 例外" : "") + '</span></div>' +
-      '<select class="access-select is-' + esc(row.value) + '" data-access-user="' + esc(state.userId) + '" data-access-project="' + esc(p.id) +
-      '" aria-label="' + esc((state.member.displayName || state.userId) + " · " + p.name) + '">' + accessOptions(row.value) + '</select></div>';
-  }).join("") : UI.emptyState({ compact:true, icon:"search", title:"没有符合条件的项目", text:"换个项目名称，或切回全部项目。" });
+  var hideEmpty = onlyExcept || !!q;
+  var html = "", visibleTotal = 0;
+  g.groups.forEach(function(group){
+    var vis = visible(group.projects);
+    visibleTotal += vis.length;
+    html += accessSetGroupHTML(state, group.set, group.access, group.projects, vis, hideEmpty, overrides, def);
+  });
+  if(g.ungrouped.length){
+    var uv = visible(g.ungrouped);
+    visibleTotal += uv.length;
+    html += accessUngroupedHTML(state, g.ungrouped, uv, hideEmpty, overrides, def);
+  }
+  if(!visibleTotal){
+    list.innerHTML = UI.emptyState({
+      compact:true, icon:"search",
+      title: onlyExcept ? "没有项目级覆盖" : "没有匹配的项目",
+      text: onlyExcept ? "所有项目都跟随项目集或成员默认口径。" : "换个项目名称或编号，或切回全部项目。"
+    });
+  } else {
+    list.innerHTML = html;
+  }
 }
-function saveProjectAccessCell(state, projectId, access){
-  if(!state || state.closed || state.busy) return;
+/* 保存后统一从服务端重取：项目集展开会改动多个项目行，本地补丁无法准确反映 origin */
+function refreshAccessDrawer(state){
   var wsId = state.wsId;
-  var project = (state.cache.projects || []).find(function(p){ return p.id === projectId; });
-  var changes = {}; changes[projectId] = access;
+  return fetchAccessData(wsId).then(function(){
+    if(state.closed || accessDrawerState !== state) return;
+    if(!rt.currentWs || rt.currentWs.id !== wsId) return;
+    var m = findAccessMember(state.userId);
+    if(m) state.member = m;
+    renderProjectAccessDrawer();
+    renderProjectAccess();
+    loadWsMemberList({ silent:true });
+  });
+}
+function saveSetAccess(state, setId, rawValue){
+  if(!state || state.closed || state.busy) return;
+  var value = rawValue === "__unset" ? "" : rawValue;
   setAccessDrawerBusy(state, true);
   setAccessSaveState(state, "正在保存…", "saving");
-  return API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/project-access", {
-    userId:state.userId, projectId:projectId, access:access
-  }).then(function(){
-    updateProjectAccessCache(wsId, state.cache, state.userId, changes);
-    if(state.closed || accessDrawerState !== state) return;
-    setAccessSaveState(state, "所有改动已保存", "saved");
-    renderProjectAccessDrawer();
-    renderProjectAccess();
-    loadWsMemberList({silent:true});
-    toast("已保存「" + (project ? project.name : "项目") + "」：" + accessLabel(access), "fs");
-  }).catch(function(ex){
-    if(state.closed || accessDrawerState !== state) return;
-    setAccessSaveState(state, ex.message || "保存失败，请重试", "error");
-    toast(ex.message || "保存失败", "bad");
-    renderProjectAccessDrawer();
-  }).then(function(){
-    if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
-  });
+  return API.put("/api/workspaces/" + encodeURIComponent(state.wsId) +
+      "/members/" + encodeURIComponent(state.userId) + "/set-access", { setId:setId, access:value })
+    .then(function(){ return refreshAccessDrawer(state); })
+    .then(function(){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, "所有改动已保存", "saved");
+      var set = ((rt.projectAccessCache && rt.projectAccessCache.sets) || []).find(function(s){ return s.id === setId; });
+      toast((set ? "项目集「" + set.name + "」" : "项目集") +
+        (value ? "默认权限已设为「" + accessLabel(value) + "」" : "已取消统一设置"));
+    }).catch(function(ex){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, ex.message || "保存失败，请重试", "error");
+      toast(ex.message || "保存失败", "bad");
+      renderProjectAccessDrawer();
+    }).then(function(){
+      if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+    });
 }
-function resetProjectAccessDefaults(){
-  var state = accessDrawerState;
+function saveProjectAccessInDrawer(state, projectId, rawValue){
   if(!state || state.closed || state.busy) return;
-  var wsId = state.wsId;
-  var changes = {};
-  var grants = [];
-  projectAccessDrawerRows(state).forEach(function(row){
-    if(row.value !== defaultGrantFor(state.member)){
-      changes[row.project.id] = defaultGrantFor(state.member);
-      grants.push({ projectId:row.project.id, access:defaultGrantFor(state.member) });
-    }
-  });
-  if(!grants.length){ setAccessSaveState(state, "当前已符合默认口径", "saved"); return; }
+  var project = accessProjectById(projectId);
+  var setMap = accessSetGrantMap(state.userId);
+  var setAccess = project && project.setId ? (setMap[project.setId] || "") : "";
+  var def = defaultGrantFor(state.member);
+  var inherited = setAccess || def;
+  var access = (rawValue === "__inherit" || rawValue === inherited) ? "" : rawValue;
+  setAccessDrawerBusy(state, true);
+  setAccessSaveState(state, "正在保存…", "saving");
+  return API.put("/api/workspaces/" + encodeURIComponent(state.wsId) + "/project-access", {
+    userId:state.userId, projectId:projectId, access:access
+  }).then(function(){ return refreshAccessDrawer(state); })
+    .then(function(){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, "所有改动已保存", "saved");
+      var name = project ? project.name : "项目";
+      toast(access ? "「" + name + "」已设为「" + accessLabel(access) + "」（项目级覆盖）" : "「" + name + "」已恢复跟随");
+    }).catch(function(ex){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, ex.message || "保存失败，请重试", "error");
+      toast(ex.message || "保存失败", "bad");
+      renderProjectAccessDrawer();
+    }).then(function(){
+      if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+    });
+}
+function overriddenProjectIdsInSet(state, setId){
+  var data = rt.projectAccessCache || {};
+  var projects = data.projects || [];
+  var sets = data.sets || [];
+  var overrides = accessOverrideMap(state.userId);
+  var setIds = {};
+  sets.forEach(function(s){ setIds[s.id] = true; });
+  return projects.filter(function(p){
+    if(!overrides[p.id]) return false;
+    if(setId === "__ungrouped") return !p.setId || !setIds[p.setId];
+    return p.setId === setId;
+  }).map(function(p){ return p.id; });
+}
+function confirmClearSetOverrides(state, setId){
+  if(!state || state.closed || state.busy) return;
+  var data = rt.projectAccessCache || {};
+  var sets = data.sets || [];
+  var set = setId === "__ungrouped" ? null : sets.find(function(s){ return s.id === setId; });
+  var ids = overriddenProjectIdsInSet(state, setId);
+  if(!ids.length){ setAccessSaveState(state, "没有需要清除的项目级覆盖", "saved"); return; }
+  var setAccess = set ? (accessSetGrantMap(state.userId)[setId] || "") : "";
+  var target = setAccess ? "改为跟随项目集「" + accessLabel(setAccess) + "」"
+    : "恢复成员默认口径（" + accessLabel(defaultGrantFor(state.member)) + "）";
+  UI.showConfirm({
+    title: setAccess ? "改为跟随项目集？" : "恢复成员默认口径？",
+    msg: (set ? "「" + (set.name || "") + "」的 " : "未分组项目的 ") + ids.length + " 个项目级覆盖将" + target + "。",
+    okText: "确认"
+  }).then(function(ok){ if(ok) applyClearSetOverrides(state, ids); });
+}
+function applyClearSetOverrides(state, ids){
+  setAccessDrawerBusy(state, true);
+  setAccessSaveState(state, "正在保存…", "saving");
+  return API.put("/api/workspaces/" + encodeURIComponent(state.wsId) + "/members/batch-project-access", {
+    userIds:[state.userId], grants: ids.map(function(id){ return { projectId:id, access:"" }; })
+  }).then(function(){ return refreshAccessDrawer(state); })
+    .then(function(){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, "所有改动已保存", "saved");
+      toast("已清除 " + ids.length + " 个项目级覆盖");
+    }).catch(function(ex){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, ex.message || "保存失败，请重试", "error");
+      toast(ex.message || "保存失败", "bad");
+      renderProjectAccessDrawer();
+    }).then(function(){
+      if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+    });
+}
+function confirmResetAllAccess(state){
+  if(!state || state.closed || state.busy) return;
+  var total = ((rt.projectAccessCache && rt.projectAccessCache.projects) || []).length;
+  UI.showConfirm({
+    title: "恢复全部默认？",
+    msg: "将清除所有项目集设置和项目级覆盖，" + total + " 个项目回到成员默认口径（" +
+      accessLabel(defaultGrantFor(state.member)) + "）。此操作只影响该成员的项目权限。",
+    okText: "恢复默认"
+  }).then(function(ok){ if(ok) resetAllAccess(state); });
+}
+function resetAllAccess(state){
+  var data = rt.projectAccessCache || {};
+  var sets = data.sets || [];
+  var projects = data.projects || [];
+  var setMap = accessSetGrantMap(state.userId);
+  var overrides = accessOverrideMap(state.userId);
+  var setIdsToClear = sets.filter(function(s){ return setMap[s.id]; }).map(function(s){ return s.id; });
+  var projectIds = projects.filter(function(p){ return overrides[p.id]; }).map(function(p){ return p.id; });
+  if(!setIdsToClear.length && !projectIds.length){ setAccessSaveState(state, "当前已符合默认口径", "saved"); return; }
   setAccessDrawerBusy(state, true);
   setAccessSaveState(state, "正在恢复默认…", "saving");
-  return API.put("/api/workspaces/" + encodeURIComponent(wsId) + "/members/batch-project-access", {
-    userIds:[state.userId], grants:grants
-  }).then(function(){
-    updateProjectAccessCache(wsId, state.cache, state.userId, changes);
-    if(state.closed || accessDrawerState !== state) return;
-    setAccessSaveState(state, "已恢复默认口径", "saved");
-    renderProjectAccessDrawer();
-    renderProjectAccess();
-    loadWsMemberList({silent:true});
-    toast("已恢复为默认项目权限", "fs");
-  }).catch(function(ex){
-    if(state.closed || accessDrawerState !== state) return;
-    setAccessSaveState(state, ex.message || "恢复失败，请重试", "error");
-    toast(ex.message || "恢复失败", "bad");
-    renderProjectAccessDrawer();
-  }).then(function(){
-    if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+  var chain = Promise.resolve();
+  setIdsToClear.forEach(function(setId){
+    chain = chain.then(function(){
+      return API.put("/api/workspaces/" + encodeURIComponent(state.wsId) +
+        "/members/" + encodeURIComponent(state.userId) + "/set-access", { setId:setId, access:"" });
+    });
   });
+  if(projectIds.length){
+    chain = chain.then(function(){
+      return API.put("/api/workspaces/" + encodeURIComponent(state.wsId) + "/members/batch-project-access", {
+        userIds:[state.userId], grants: projectIds.map(function(id){ return { projectId:id, access:"" }; })
+      });
+    });
+  }
+  return chain.then(function(){ return refreshAccessDrawer(state); })
+    .then(function(){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, "已恢复默认口径", "saved");
+      toast("已恢复为默认项目权限");
+    }).catch(function(ex){
+      if(state.closed || accessDrawerState !== state) return;
+      setAccessSaveState(state, ex.message || "恢复失败，请重试", "error");
+      toast(ex.message || "恢复失败", "bad");
+      /* 恢复是多请求串行执行，中途失败时服务端可能已改一部分，重新拉取避免本地缓存与实际不一致 */
+      refreshAccessDrawer(state).catch(function(){ renderProjectAccessDrawer(); });
+    }).then(function(){
+      if(!state.closed && accessDrawerState === state) setAccessDrawerBusy(state, false);
+    });
 }
 $("set-access") && $("set-access").addEventListener("click", function(e){
-  var b = e.target.closest("[data-access-filter]");
-  if(b) setAccessFilter(b.dataset.accessFilter);
   var assign = e.target.closest("[data-access-assign]");
   if(assign) openProjectAccessDrawer(assign.dataset.accessAssign);
 });
@@ -4113,7 +4378,7 @@ var AUDIT_LABEL = {
   branch_delete:"删除分支", version_delete:"删除版本"
 };
 var AUDIT_TARGET = {
-  auth:"登录", user:"账号", workspace:"空间", member:"成员", project:"项目", data:"数据",
+  auth:"登录", user:"账号", workspace:"空间", member:"成员", project:"项目", project_set:"项目集", data:"数据",
   invite:"邀请", mail_settings:"邮件配置", ai_shared_setting:"团队 AI", gantt_share:"甘特分享",
   test_case:"测试用例", test_plan:"测试计划", comment:"评论",
   test_module:"用例目录", case_set:"用例分组",
@@ -4633,7 +4898,7 @@ wsMemberList.addEventListener("click", function(e){
     return;
   }
   var accessBtn = e.target.closest("[data-member-access]");
-  if(accessBtn){ openMemberAccessPop(accessBtn, accessBtn.dataset.memberAccess); return; }
+  if(accessBtn){ closeMemberAccessPop(); openProjectAccessDrawer(accessBtn.dataset.memberAccess); return; }
   var titleBtn = e.target.closest("[data-member-title]");
   if(titleBtn){
     closeMemberAccessPop();

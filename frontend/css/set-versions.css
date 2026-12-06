@@ -13,9 +13,16 @@
 .sv-page .nowrap,.sv-sheet .nowrap{white-space:nowrap;}
 .sv-page .spacer,.sv-sheet .spacer{flex:1 1 auto;}
 
-/* ---- KPI ---- */
+/* ---- KPI（可下钻：按钮形态） ---- */
 .sv-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
-.sv-kpi{padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);}
+.sv-kpi{position:relative;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-sm);font:inherit;color:inherit;text-align:left;cursor:pointer;
+  transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out);}
+.sv-kpi:hover{border-color:var(--border-strong);box-shadow:var(--shadow-md);transform:translateY(-1px);}
+.sv-kpi:active{transform:none;box-shadow:var(--shadow-sm);}
+.sv-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.sv-kpi-go{position:absolute;top:9px;right:12px;font-size:10.5px;line-height:14px;color:var(--text-3);}
+.sv-kpi:hover .sv-kpi-go{color:var(--primary-fg);}
 .sv-kpi .k{font-size:12px;color:var(--text-3);}
 .sv-kpi .v{margin-top:6px;font-size:24px;font-weight:650;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;}
 .sv-kpi .v .s{margin-left:4px;font-size:12px;font-weight:500;color:var(--text-3);}
@@ -25,7 +32,8 @@
   background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-md);
   font-size:13px;line-height:19px;color:var(--text-2);}
 .sv-callout b{color:var(--text);font-weight:650;}
-.sv-callout .link-btn{margin-left:auto;font-size:12px;color:var(--primary-fg);white-space:nowrap;}
+.sv-callout-acts{margin-left:auto;display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;}
+.sv-callout .link-btn{font-size:12px;color:var(--primary-fg);white-space:nowrap;}
 
 /* ---- 页签 ---- */
 .sv-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);}
@@ -47,12 +55,15 @@
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);}
 .sv-search .inp:hover{border-color:var(--border-strong);}
 .sv-search .inp:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.sv-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer;white-space:nowrap;}
+.sv-check input[type="checkbox"]{width:14px;height:14px;accent-color:var(--primary);}
 
 /* ---- 表格（复用 .phase-tbl 的密度） ---- */
 .sv-tbl-wrap{overflow-x:auto;}
 .sv-tbl thead th.r,.sv-tbl tbody td.r{text-align:right;}
 .sv-tbl tbody tr.data:hover{background:var(--surface-hover);}
 .sv-tbl tbody tr[data-sv-row]{cursor:pointer;}
+.sv-row-acts{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end;}
 .sv-tbl .sv-vname{font-size:13px;font-weight:600;color:var(--text);text-align:left;padding:0;}
 .sv-tbl .sv-vname:hover{color:var(--primary-fg);}
 .sv-tbl .link-btn{font-size:inherit;}
@@ -70,6 +81,21 @@
 .sv-chip.is-released{background:var(--success-soft);color:var(--success-fg);}
 .sv-chip.more{background:transparent;border:1px dashed var(--border);color:var(--text-3);}
 .sv-chip + .sv-chip{margin-left:0;}
+button.sv-chip.is-link{border:0;font:inherit;font-size:11px;cursor:pointer;
+  transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);}
+button.sv-chip.is-link:hover{background:var(--primary-soft);color:var(--primary-fg);}
+button.sv-chip.is-link:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+button.sv-chip.is-link.is-released:hover{background:var(--success-border);color:var(--success-fg);}
+
+/* ---- 集内项目下钻列表 ---- */
+.sv-proj-row{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface);font:inherit;font-size:13px;color:var(--text);
+  text-align:left;cursor:pointer;}
+.sv-proj-row + .sv-proj-row{margin-top:6px;}
+.sv-proj-row:hover{border-color:var(--border-strong);background:var(--surface-hover);}
+.sv-proj-row:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+.sv-go{flex:0 0 auto;font-size:11.5px;font-weight:550;color:var(--primary-fg);white-space:nowrap;}
+.sv-proj-row:hover .sv-go{text-decoration:underline;}
 
 /* 就绪进度 */
 .sv-progress{display:flex;align-items:center;gap:8px;min-width:0;}
@@ -106,6 +132,14 @@
 .sv-section-title.sv-row .link-btn:hover{text-decoration:underline;}
 .sv-desc{font-size:13px;line-height:20px;color:var(--text-2);white-space:pre-wrap;word-break:break-word;}
 
+/* 相关人员：集级详情只读展示成员，管理/提醒在完整版本页 */
+.sv-member-chips{display:flex;flex-wrap:wrap;gap:6px;}
+.sv-member-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border:1px solid var(--border);
+  border-radius:999px;background:var(--surface-sunken);font-size:12px;color:var(--text-2);max-width:180px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sv-member-chip.owner{border-color:var(--primary-border,var(--border-strong));color:var(--text);font-weight:550;}
+.sv-member-chip .sv-member-tag{font-size:10px;color:var(--text-3);}
+
 .sv-alert{padding:10px 12px;border-radius:var(--r-md);border:1px solid var(--border);
   background:var(--surface-sunken);font-size:12.5px;line-height:19px;color:var(--text-2);}
 .sv-alert b{color:var(--text);font-weight:650;}
@@ -122,6 +156,11 @@
 .sv-cov-row + .sv-cov-row{margin-top:6px;}
 .sv-cov-row.edit{cursor:pointer;background:var(--surface);}
 .sv-cov-row.edit:hover{border-color:var(--border-strong);}
+button.sv-cov-row.is-link{width:100%;background:var(--surface);font:inherit;text-align:left;cursor:pointer;}
+button.sv-cov-row.is-link:hover{border-color:var(--border-strong);background:var(--surface-hover);}
+button.sv-cov-row.is-link:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+button.sv-cov-row.is-link .sv-go{font-size:11px;opacity:0;transition:opacity var(--dur-fast) var(--ease-out);}
+button.sv-cov-row.is-link:hover .sv-go,button.sv-cov-row.is-link:focus-visible .sv-go{opacity:1;}
 .sv-cov-name{flex:0 1 auto;min-width:0;max-width:42%;font-size:12.5px;font-weight:550;color:var(--text);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sv-cov-row .sv-progress{flex:0 1 180px;min-width:100px;}
@@ -181,7 +220,7 @@
   .sv-kpi{padding:12px;}
   .sv-kpi .v{font-size:20px;}
   .sv-callout{font-size:12.5px;}
-  .sv-callout .link-btn{margin-left:0;}
+  .sv-callout-acts{margin-left:0;}
   .sv-search{flex:1 1 100%;max-width:none;}
   .sv-pick-head .sv-sub{display:none;}
   .sv-why-nums{grid-template-columns:1fr;}

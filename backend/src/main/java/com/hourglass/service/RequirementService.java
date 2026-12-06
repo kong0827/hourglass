@@ -252,9 +252,9 @@ public class RequirementService {
         r.setSetId(projectSetService.normalizeSetId(workspaceId, req.getSetId()));
         r.setSortOrder(reqMapper.selectMaxSortOrder(workspaceId) + 1);
         reqMapper.insert(r);
-        /* 新项目默认只对空间主/管理员可见：先给 assigned 成员补不可见种子，
-           再让创建者显式可参与，避免 assigned 成员建完项目后自己看不到 */
-        projectAccess.seedAssignedNone(workspaceId);
+        /* 新项目先展开所属项目集的成员授权，再给 assigned 成员补不可见种子；
+           最后让创建者显式可参与，避免 assigned 成员建完项目后自己看不到 */
+        projectAccess.applyProjectSet(workspaceId, id, r.getSetId());
         com.hourglass.entity.WorkspaceMember creator = memberMapper.selectMember(workspaceId, userId);
         if (ProjectAccessService.isAssigned(creator)) {
             projectAccess.saveGrant(workspaceId, userId, id, ProjectAccessService.ACCESS_WRITE);
@@ -303,6 +303,8 @@ public class RequirementService {
             String newSetId = projectSetService.normalizeSetId(workspaceId, req.getSetId());
             if (!java.util.Objects.equals(old.getSetId(), newSetId)) {
                 reqMapper.updateSetId(workspaceId, id, newSetId);
+                /* 换集后按新集重算继承权限；项目级覆盖保持，未归集则回到成员默认口径 */
+                projectAccess.applyProjectSet(workspaceId, id, newSetId);
                 java.util.Map<String, String> setNames = projectSetService.nameMap(workspaceId);
                 recordChange(workspaceId, id, "项目集",
                         old.getSetId() == null ? null : setNames.get(old.getSetId()),
@@ -333,6 +335,8 @@ public class RequirementService {
         String newSetId = projectSetService.normalizeSetId(workspaceId, rawSetId);
         if (!java.util.Objects.equals(old.getSetId(), newSetId)) {
             reqMapper.updateSetId(workspaceId, id, newSetId);
+            /* 换集后按新集重算继承权限；项目级覆盖保持，未归集则回到成员默认口径 */
+            projectAccess.applyProjectSet(workspaceId, id, newSetId);
             java.util.Map<String, String> setNames = projectSetService.nameMap(workspaceId);
             recordChange(workspaceId, id, "项目集",
                     old.getSetId() == null ? null : setNames.get(old.getSetId()),

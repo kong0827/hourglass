@@ -139,6 +139,23 @@ public class TestCaseService {
         this.caseCommentMapper = caseCommentMapper;
     }
 
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventPublisher(org.springframework.context.ApplicationEventPublisher publisher) {
+        this.eventPublisher = publisher;
+    }
+
+    /** 业务事件只用于触发 AI 代理，投递失败不能回滚执行记录 */
+    private void publishAgentEvent(String workspaceId, String type, String projectId) {
+        if (eventPublisher == null) return;
+        try {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, type, projectId));
+        } catch (RuntimeException ignore) {
+            log.warn("AI 触发事件投递失败：{} {}", type, projectId);
+        }
+    }
+
     /* ---------- 查询 ---------- */
 
     public List<TestCaseView> list(String workspaceId, String userId, String reqId) {
@@ -671,6 +688,10 @@ public class TestCaseService {
             }
         }
         s.setUntested(s.getTotal() - s.getPassed() - s.getFailed() - s.getBlocked() - s.getSkipped());
+        Map<String, Object> span = caseMapper.selectLatestSpan(workspaceId, rid);
+        s.setLatestAtMin(dateTimeOf(span, "min_at"));
+        s.setLatestAtMax(dateTimeOf(span, "max_at"));
+        s.setStale30(intOf(span, "stale30"));
         return s;
     }
 
@@ -699,7 +720,22 @@ public class TestCaseService {
         return val instanceof Number ? ((Number) val).intValue() : 0;
     }
 
-    /** 执行流水聚合：按执行人 / 环境 / 轮次的结果分布与通过率（口径同概览，跳过不计入分母） */
+    /** MyBatis 以 HashMap 接收 DATETIME 时驱动可能返回 Timestamp 或 LocalDateTime，两种都接住 */
+    private static java.time.LocalDateTime dateTimeOf(java.util.Map<String, Object> row, String key) {
+        Object val = row == null ? null : row.get(key);
+        if (val instanceof java.time.LocalDateTime) {
+            return (java.time.LocalDateTime) val;
+        }
+        if (val instanceof java.sql.Timestamp) {
+            return ((java.sql.Timestamp) val).toLocalDateTime();
+        }
+        if (val instanceof java.util.Date) {
+            return new java.sql.Timestamp(((java.util.Date) val).getTime()).toLocalDateTime();
+        }
+        return null;
+    }
+
+    /** 执行流水聚合：按执行人 / 环境 / 用例内执行次数的结果分布与通过率（口径同概览，跳过不计入分母） */
     public CaseRunStatsView runStats(String workspaceId, String userId, String reqId) {
         String rid = ensureProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, rid);
@@ -750,16 +786,16 @@ public class TestCaseService {
         return view;
     }
 
-    /** 维度桶展示名：空键与轮次做人类可读化 */
+    /** 维度桶展示名：空键与执行次数做人类可读化 */
     private String bucketLabel(String dim, String key, String rawLabel) {
         if ("round".equals(dim)) {
             if ("1".equals(key)) {
                 return "首次执行";
             }
             if ("2".equals(key)) {
-                return "第 2 轮";
+                return "第 2 次";
             }
-            return "第 3 轮及以上";
+            return "第 3 次及以上";
         }
         if ("__none".equals(key)) {
             return "environment".equals(dim) ? "未记录环境" : "未记录执行人";
@@ -1743,6 +1779,10 @@ public class TestCaseService {
             applyPlanCaseResult(workspaceId, planIdTrimmed, id, status, note, executorName, executorId);
         }
         demandCompletion.refreshCompletion(workspaceId, c.getDemandId());
+        if (CaseMeta.STATUS_FAILED.equals(status)) {
+            /* 失败执行触发 AI 代理（如自动起草缺陷/归因），事件在事务提交后异步消费 */
+            publishAgentEvent(workspaceId, "test.failed", c.getReqId());
+        }
         return runMapper.selectById(run.getId());
     }
 
@@ -1778,6 +1818,13 @@ public class TestCaseService {
         v.setSteps(parseSteps(v.getStepsJson()));
         v.setTags(parseTags(v.getTagsJson()));
         return v;
+    }
+
+    /** 覆盖版本（只读派生）：不落库，随工作项的版本归属变化实时反映 */
+    public List<com.hourglass.dto.CaseVersionRow> versions(String workspaceId, String userId, String caseId) {
+        TestCase c = get(workspaceId, caseId);
+        projectAccess.assertView(workspaceId, userId, c.getReqId());
+        return caseMapper.selectVersionsByCase(workspaceId, caseId);
     }
 
     /**

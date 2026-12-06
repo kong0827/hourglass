@@ -19,6 +19,9 @@ public class ReqDocCommentView {
     private Integer quoteEnd;
     private String parentId;
     private LocalDateTime createdAt;
+    private LocalDateTime editedAt;
+    /** 作者本人且当前仍可交互时才可编辑正文 */
+    private boolean editable;
     private boolean deletable;
     private boolean resolved;
     private LocalDateTime resolvedAt;
@@ -26,6 +29,8 @@ public class ReqDocCommentView {
     private String resolvedByName;
     private List<String> mentionUserIds;
     private String taskId;
+    /** 表情回应：固定 emoji 的计数与当前用户是否已回应 */
+    private List<ReqDocCommentReactionView> reactions;
     /** 评论附件（attachment.target_kind = doc_comment） */
     private List<Attachment> attachments;
     private List<ReqDocCommentView> replies;

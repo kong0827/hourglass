@@ -26,6 +26,9 @@ public interface VersionTaskMapper {
                                         @Param("versionId") String versionId);
     /** 版本报告：版本当前绑定的未取消工作项及完成/预估/实际工时 */
     List<Task> selectReportTasks(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    /** 各项目在版本范围内关联到工作项的用例数：测试编排判断是否还有可带入内容 */
+    List<Map<String, Object>> selectCaseCandidateCountsByVersion(@Param("workspaceId") String workspaceId,
+                                                                 @Param("versionId") String versionId);
     List<TaskVersionBinding> selectVersionRowsByTaskIds(@Param("workspaceId") String workspaceId,
                                                        @Param("taskIds") List<String> taskIds);
     List<TaskVersionBinding> selectBindingsByWorkspace(@Param("workspaceId") String workspaceId);

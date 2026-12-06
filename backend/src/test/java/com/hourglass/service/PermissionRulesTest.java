@@ -371,7 +371,8 @@ class PermissionRulesTest {
                 ProjectAccessService.ACCESS_DEV, ProjectAccessService.ACCESS_QA, "default", "")) {
             projectAccessService.saveGrant(WS, MEMBER, PROJECT, legacy);
         }
-        verify(projectMemberMapper, org.mockito.Mockito.times(5)).deleteOne(WS, PROJECT, MEMBER);
+        /* 空值只清项目级覆盖；项目集继承行与不可见种子不在这里删 */
+        verify(projectMemberMapper, org.mockito.Mockito.times(5)).deleteOverride(WS, PROJECT, MEMBER);
         verify(projectMemberMapper, never()).upsert(any(ProjectMember.class));
     }
 

@@ -9,6 +9,7 @@ import com.hourglass.dto.PlanBatchRunResult;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.Workspace;
+import com.hourglass.service.TestPlanBatchService;
 import com.hourglass.service.TestPlanService;
 import com.hourglass.service.WorkspaceService;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -32,11 +33,67 @@ import java.util.Map;
 public class TestPlanController {
 
     private final TestPlanService planService;
+    private final TestPlanBatchService batchService;
     private final WorkspaceService workspaceService;
 
-    public TestPlanController(TestPlanService planService, WorkspaceService workspaceService) {
+    public TestPlanController(TestPlanService planService, TestPlanBatchService batchService,
+                              WorkspaceService workspaceService) {
         this.planService = planService;
+        this.batchService = batchService;
         this.workspaceService = workspaceService;
+    }
+
+    /** 批量关联版本：逐项校验所属项目与版本覆盖关系，允许部分成功 */
+    @PostMapping("/api/test-plans/batch-version")
+    public ApiResult<com.hourglass.dto.PlanBatchActionResult> batchVersion(
+            @Valid @RequestBody com.hourglass.dto.PlanBatchActionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(batchService.linkVersion(userId, ws.getId(), req.getIds(), req.getVersionId()));
+    }
+
+    /** 批量改状态：从已完成回退需带原因；逐项返回结果 */
+    @PostMapping("/api/test-plans/batch-status")
+    public ApiResult<com.hourglass.dto.PlanBatchActionResult> batchStatus(
+            @Valid @RequestBody com.hourglass.dto.PlanBatchActionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(batchService.setStatus(userId, ws.getId(), req.getIds(), req.getStatus(), req.getReason()));
+    }
+
+    /** 批量删除计划：逐项权限校验，失败项保留 */
+    @PostMapping("/api/test-plans/batch-delete")
+    public ApiResult<com.hourglass.dto.PlanBatchActionResult> batchDelete(
+            @Valid @RequestBody com.hourglass.dto.PlanBatchActionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(batchService.delete(userId, ws.getId(), req.getIds()));
+    }
+
+    /** 详情页批量标记/取消发布必测 */
+    @PostMapping("/api/test-plans/{id}/cases/batch-required")
+    public ApiResult<com.hourglass.dto.PlanBatchActionResult> batchRequired(
+            @PathVariable String id,
+            @Valid @RequestBody com.hourglass.dto.PlanBatchActionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(batchService.setRequired(userId, ws.getId(), id, req.getCaseIds(),
+                Boolean.TRUE.equals(req.getRequired())));
+    }
+
+    /** 详情页批量移出计划 */
+    @PostMapping("/api/test-plans/{id}/cases/batch-remove")
+    public ApiResult<com.hourglass.dto.PlanBatchActionResult> batchRemove(
+            @PathVariable String id,
+            @Valid @RequestBody com.hourglass.dto.PlanBatchActionRequest req,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(batchService.removeCases(userId, ws.getId(), id, req.getCaseIds()));
     }
 
     @GetMapping("/api/test-plans")

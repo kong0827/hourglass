@@ -126,6 +126,19 @@
     SELECT * FROM test_case WHERE id = #{id}
   </select>
 
+  <!-- 覆盖版本由此派生：用例挂的工作项 → 版本任务 → 项目版本；集级版本同样能反查到 -->
+  <select id="selectVersionsByCase" resultType="com.hourglass.dto.CaseVersionRow">
+    SELECT DISTINCT pv.id AS version_id, pv.name AS version_name, pv.status AS version_status,
+           pv.req_id AS project_id, r.name AS project_name
+    FROM test_case_task ct
+    INNER JOIN task t ON t.id = ct.task_id AND t.workspace_id = ct.workspace_id AND t.deleted_at IS NULL
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    LEFT JOIN requirement r ON r.id = pv.req_id AND r.workspace_id = pv.workspace_id
+    WHERE ct.workspace_id = #{workspaceId} AND ct.case_id = #{caseId}
+    ORDER BY pv.name, pv.id
+  </select>
+
   <select id="selectByWorkspace" resultType="com.hourglass.entity.TestCase">
     SELECT * FROM test_case
     WHERE workspace_id = #{workspaceId}
@@ -147,6 +160,9 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           t.owner AS latest_bug_owner, t.severity AS latest_bug_severity,
+           t.board_column AS latest_bug_column, t.updated_at AS latest_bug_updated_at,
+           t.item_no AS latest_bug_item_no,
            (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
@@ -165,6 +181,14 @@
     FROM test_case
     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId} AND latest_status IS NOT NULL
     GROUP BY latest_status
+  </select>
+
+  <!-- 最近执行区间：只统计执行过的用例；stale30 只统计已执行但超过 30 天未跑，不含从未执行 -->
+  <select id="selectLatestSpan" resultType="java.util.HashMap">
+    SELECT MIN(latest_at) AS min_at, MAX(latest_at) AS max_at,
+           COALESCE(SUM(CASE WHEN latest_at &lt; DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END), 0) AS stale30
+    FROM test_case
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId} AND latest_at IS NOT NULL
   </select>
 
   <!-- 用例有效性：转出过缺陷的用例（按执行流水 bug_task_id 去重）、缺陷转出次数、长期未执行（>90 天或从未执行） -->
@@ -374,6 +398,9 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           t.owner AS latest_bug_owner, t.severity AS latest_bug_severity,
+           t.board_column AS latest_bug_column, t.updated_at AS latest_bug_updated_at,
+           t.item_no AS latest_bug_item_no,
            (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,
@@ -409,6 +436,9 @@
            c.case_type, c.stage, c.tags AS tags_json, c.steps AS steps_json,
            c.latest_status, c.latest_note, c.latest_by, c.latest_at,
            c.latest_bug_task_id, t.title AS latest_bug_task_title,
+           t.owner AS latest_bug_owner, t.severity AS latest_bug_severity,
+           t.board_column AS latest_bug_column, t.updated_at AS latest_bug_updated_at,
+           t.item_no AS latest_bug_item_no,
            (SELECT r.bug_task_id FROM test_case_run r WHERE r.case_id = c.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS latest_run_bug_task_id,
            (CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL AND t.board_column = 'done' THEN 1 ELSE 0 END) AS latest_bug_resolved,
            c.review_status, c.review_note, c.review_requested_by, c.review_requested_at,

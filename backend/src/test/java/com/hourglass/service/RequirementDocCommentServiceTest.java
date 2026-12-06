@@ -1,6 +1,7 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.dto.ReqDocCommentEditRequest;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentView;
 import com.hourglass.entity.AppUser;
@@ -240,6 +241,71 @@ class RequirementDocCommentServiceTest {
         service.delete(USER, WS, DOC, "C1");
 
         verify(attachmentService).deleteByDocComments(WS, Arrays.asList("C1", "C2"));
+    }
+
+    @Test
+    void editAllowsAuthorAndMarksEdited() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(commentMapper.selectById("C1")).thenReturn(comment(USER, "old"));
+        when(userMapper.selectByIds(any())).thenReturn(Collections.singletonList(user(USER, "Me")));
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(access.canInteract(WS, USER, REQ)).thenReturn(true);
+
+        ReqDocCommentEditRequest req = new ReqDocCommentEditRequest();
+        req.setContent("  new text  ");
+        ReqDocCommentView view = service.edit(USER, WS, DOC, "C1", req);
+
+        assertEquals("new text", view.getContent());
+        assertTrue(view.getEditedAt() != null, "编辑后应记录编辑时间");
+        assertTrue(view.isEditable(), "作者本人应可编辑");
+        verify(commentMapper).updateContent(eq(WS), eq("C1"), eq("new text"), isNull(),
+                any(java.time.LocalDateTime.class));
+    }
+
+    @Test
+    void editRejectsNonAuthor() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(commentMapper.selectById("C1")).thenReturn(comment(OTHER, "old"));
+
+        ReqDocCommentEditRequest req = new ReqDocCommentEditRequest();
+        req.setContent("hijack");
+        assertThrows(AppException.class, () -> service.edit(USER, WS, DOC, "C1", req));
+        verify(commentMapper, never()).updateContent(anyString(), anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void reactTogglesEmojiAndReportsMine() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        RequirementDocComment c = comment(USER, "x");
+        when(commentMapper.selectById("C1")).thenReturn(c);
+        when(userMapper.selectByIds(any())).thenReturn(Collections.singletonList(user(USER, "Me")));
+
+        ReqDocCommentView added = service.react(USER, WS, DOC, "C1", "👍");
+        assertEquals(1, added.getReactions().size());
+        assertEquals("👍", added.getReactions().get(0).getEmoji());
+        assertEquals(1, added.getReactions().get(0).getCount());
+        assertTrue(added.getReactions().get(0).isMine());
+        assertEquals(Collections.singletonList("Me"), added.getReactions().get(0).getUserNames());
+        verify(commentMapper).updateReactions(eq(WS), eq("C1"), contains("👍"));
+
+        ReqDocCommentView removed = service.react(USER, WS, DOC, "C1", "👍");
+        assertTrue(removed.getReactions().isEmpty(), "再点一次应取消回应");
+        verify(commentMapper).updateReactions(eq(WS), eq("C1"), isNull());
+    }
+
+    @Test
+    void reactRejectsUnknownEmoji() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(commentMapper.selectById("C1")).thenReturn(comment(USER, "x"));
+
+        assertThrows(AppException.class, () -> service.react(USER, WS, DOC, "C1", "🍕"));
+        verify(commentMapper, never()).updateReactions(anyString(), anyString(), any());
     }
 
     private com.hourglass.entity.Attachment attachment(String id, String commentId) {

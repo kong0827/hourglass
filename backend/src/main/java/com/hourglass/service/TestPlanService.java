@@ -303,6 +303,26 @@ public class TestPlanService {
         return planMapper.selectViewById(id);
     }
 
+    /** 只调整关联版本（批量关联版本用）：版本仍须属于本项目或覆盖本项目。 */
+    @Transactional
+    public void setVersion(String userId, String workspaceId, String id, String versionId) {
+        TestPlan p = requirePlan(workspaceId, id);
+        projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
+        assertEditable(p);
+        String next = checkVersion(workspaceId, p.getReqId(), versionId);
+        if (java.util.Objects.equals(next, p.getVersionId())) {
+            return;
+        }
+        com.hourglass.entity.ProjectVersion oldV =
+                p.getVersionId() == null ? null : versionMapper.selectById(p.getVersionId());
+        com.hourglass.entity.ProjectVersion newV = next == null ? null : versionMapper.selectById(next);
+        String oldName = p.getVersionId() == null ? "未关联" : (oldV == null ? "已删除版本" : oldV.getName());
+        String newName = next == null ? "未关联" : (newV == null ? next : newV.getName());
+        planMapper.updateVersionId(id, next);
+        auditService.recordCurrent(workspaceId, "test_plan_version", "test_plan", id, p.getName(), true,
+                "测试计划「" + p.getName() + "」关联版本：" + oldName + " → " + newName, null);
+    }
+
     @Transactional
     public void delete(String userId, String workspaceId, String id) {
         TestPlan p = requirePlan(workspaceId, id);
@@ -534,7 +554,7 @@ public class TestPlanService {
         out.put("requiredCount", view == null ? 0 : view.getRequiredCount());
         out.put("newCases", fresh);
         out.put("already", already);
-        out.put("missingTasks", planMapper.selectTasksWithoutCases(workspaceId, version.getId()));
+        out.put("missingTasks", planMapper.selectTasksWithoutCases(workspaceId, p.getReqId(), version.getId()));
         out.put("newCount", fresh.size());
         out.put("alreadyCount", already.size());
         return out;

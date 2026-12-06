@@ -85,6 +85,9 @@ public class TaskCommandService {
     /** 工作项创建即进入处理态时，用于触发版本状态同步规则 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    /** 集级版本经 version_project 覆盖多项目：绑定校验需同时认版本归属与显式覆盖 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
 
     public TaskCommandService(TaskMapper taskMapper, RequirementMapper reqMapper, SubtaskMapper subtaskMapper,
                               CategoryMapper categoryMapper, UserMapper userMapper,
@@ -938,6 +941,21 @@ public class TaskCommandService {
         return epicId;
     }
 
+    /** 目标版本是否覆盖该项目：项目自有版本（req_id）或集级版本经 version_project 显式覆盖。 */
+    private boolean versionCoversProject(String workspaceId, ProjectVersion version, String projectId) {
+        if (version == null || projectId == null || !workspaceId.equals(version.getWorkspaceId())) {
+            return false;
+        }
+        if (projectId.equals(version.getReqId())) {
+            return true;
+        }
+        if (versionProjects == null) {
+            return false;
+        }
+        List<String> covered = versionProjects.selectProjectIds(workspaceId, version.getId());
+        return covered != null && covered.contains(projectId);
+    }
+
     private void lockBindingProjects(String workspaceId, Task observed, TaskSaveRequest request, String demandProject) {
         java.util.Set<String> projects = new java.util.TreeSet<String>();
         if (observed != null && observed.getReqId() != null) projects.add(observed.getReqId());
@@ -978,8 +996,7 @@ public class TaskCommandService {
         }
         for (String versionId : target) {
             ProjectVersion targetVersion = taskMapper.selectVersionForScope(workspaceId, versionId);
-            if (targetVersion == null || task.getReqId() == null
-                    || !task.getReqId().equals(targetVersion.getReqId())) {
+            if (!versionCoversProject(workspaceId, targetVersion, task.getReqId())) {
                 throw AppException.badRequest("影响版本不存在或不属于任务所在项目，请显式调整 versionIds：" + versionId);
             }
         }

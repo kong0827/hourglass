@@ -90,6 +90,9 @@ public class DemandService {
     /** 风险可关联需求：需求删除后保留风险，只解除关联 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
+    /** 集级版本经 version_project 覆盖多项目：排期/带入校验需同时认版本归属与显式覆盖 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
     /** 列表/详情回填提交人显示名：只按 createdBy 查名，不做任何推断 */
     @org.springframework.beans.factory.annotation.Autowired
     private com.hourglass.mapper.UserMapper userMapper;
@@ -1070,7 +1073,7 @@ public class DemandService {
             throw AppException.conflict("目标版本与需求当前排期不一致，请刷新后重试");
         }
         ProjectVersion v = versionMapper.selectById(versionId);
-        if (v == null || !workspaceId.equals(v.getWorkspaceId()) || !d.getReqId().equals(v.getReqId())) {
+        if (!versionCoversProject(workspaceId, v, d.getReqId())) {
             throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
         }
         int safeOffset = Math.max(0, offset);
@@ -1112,7 +1115,7 @@ public class DemandService {
             throw AppException.conflict("目标版本与需求当前排期不一致，请刷新后重试");
         }
         ProjectVersion version = versionMapper.selectByIdForUpdate(workspaceId, versionId);
-        if (version == null || !d.getReqId().equals(version.getReqId())) {
+        if (!versionCoversProject(workspaceId, version, d.getReqId())) {
             throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
         }
         if ("released".equals(version.getStatus()) || version.getReleasedAt() != null
@@ -1837,9 +1840,8 @@ public class DemandService {
         String versionId = body == null ? null : Texts.trimToNull(body.getVersionId());
         ProjectVersion target = null;
         if (versionId != null) {
-            target = demandMapper.selectScheduleVersion(workspaceId, d.getReqId(), versionId);
-            if (target == null || !workspaceId.equals(target.getWorkspaceId())
-                    || !d.getReqId().equals(target.getReqId())) {
+            target = scheduleVersionForUpdate(workspaceId, d.getReqId(), versionId);
+            if (!versionCoversProject(workspaceId, target, d.getReqId())) {
                 throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
             }
             if ("released".equals(target.getStatus()) || target.getReleasedAt() != null
@@ -2084,8 +2086,8 @@ public class DemandService {
         String versionId = Texts.trimToNull(body.getVersionId());
         ProjectVersion v = null;
         if (versionId != null) {
-            v = demandMapper.selectScheduleVersion(workspaceId, d.getReqId(), versionId);
-            if (v == null || !workspaceId.equals(v.getWorkspaceId()) || !d.getReqId().equals(v.getReqId())) {
+            v = scheduleVersionForUpdate(workspaceId, d.getReqId(), versionId);
+            if (!versionCoversProject(workspaceId, v, d.getReqId())) {
                 throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
             }
             if ("released".equals(v.getStatus()) || v.getReleasedAt() != null
@@ -2167,8 +2169,8 @@ public class DemandService {
         if (versionId == null) {
             throw AppException.badRequest("请选择目标版本");
         }
-        ProjectVersion v = demandMapper.selectScheduleVersion(workspaceId, d.getReqId(), versionId);
-        if (v == null || !workspaceId.equals(v.getWorkspaceId()) || !d.getReqId().equals(v.getReqId())) {
+        ProjectVersion v = scheduleVersionForUpdate(workspaceId, d.getReqId(), versionId);
+        if (!versionCoversProject(workspaceId, v, d.getReqId())) {
             throw AppException.badRequest("目标版本不存在或不属于该需求所在项目：" + versionId);
         }
         if ("released".equals(v.getStatus()) || v.getReleasedAt() != null
@@ -2407,6 +2409,27 @@ public class DemandService {
         if (priority != null && !priority.matches("P[0-3]")) {
             throw AppException.badRequest("优先级不合法");
         }
+    }
+
+    /** 目标版本是否覆盖该项目：项目自有版本（req_id）或集级版本经 version_project 显式覆盖。 */
+    private boolean versionCoversProject(String workspaceId, ProjectVersion version, String projectId) {
+        if (version == null || projectId == null || !workspaceId.equals(version.getWorkspaceId())) {
+            return false;
+        }
+        if (projectId.equals(version.getReqId())) {
+            return true;
+        }
+        if (versionProjects == null) {
+            return false;
+        }
+        List<String> covered = versionProjects.selectProjectIds(workspaceId, version.getId());
+        return covered != null && covered.contains(projectId);
+    }
+
+    /** 按需求所属项目取版本并加锁：自有版本走原查询，集级版本（覆盖项目）回落到按 ID 加锁读取。 */
+    private ProjectVersion scheduleVersionForUpdate(String workspaceId, String projectId, String versionId) {
+        ProjectVersion v = demandMapper.selectScheduleVersion(workspaceId, projectId, versionId);
+        return v != null ? v : versionMapper.selectByIdForUpdate(workspaceId, versionId);
     }
 
     /** 业务提出日期是过去发生的事实，不能晚于今天（与人工交付判定生效日期同口径） */

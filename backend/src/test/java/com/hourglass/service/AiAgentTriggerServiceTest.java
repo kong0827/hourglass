@@ -65,6 +65,17 @@ class AiAgentTriggerServiceTest {
     }
 
     @Test
+    void releaseAndFailedRunEventsAreAcceptedForEventTriggers() {
+        AiAgentTrigger released = trigger("event");
+        released.setEventType("version.published");
+        assertEquals("version.published", service.save(USER, WS, released).getEventType());
+
+        AiAgentTrigger failed = trigger("event");
+        failed.setEventType("test.failed");
+        assertEquals("test.failed", service.save(USER, WS, failed).getEventType());
+    }
+
+    @Test
     void updatingAnotherUsersTriggerIsRejectedWithoutUpsert() {
         AiAgentTrigger existing = trigger("event");
         existing.setId("T1");

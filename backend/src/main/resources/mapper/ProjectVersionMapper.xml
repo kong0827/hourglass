@@ -13,6 +13,16 @@
     ORDER BY FIELD(status, 'active', 'planned', 'released', 'closed', 'canceled'), created_at DESC, id
   </select>
 
+  <!-- 测试计划可关联的版本：本项目自己的版本 + 覆盖本项目的集级版本 -->
+  <select id="selectByReqCovering" resultType="ProjectVersion">
+    SELECT <include refid="cols"/> FROM project_version pv
+    WHERE pv.workspace_id = #{workspaceId}
+      AND (pv.req_id = #{reqId} OR EXISTS (
+        SELECT 1 FROM version_project vp
+        WHERE vp.workspace_id = pv.workspace_id AND vp.version_id = pv.id AND vp.project_id = #{reqId}))
+    ORDER BY FIELD(pv.status, 'active', 'planned', 'released', 'closed', 'canceled'), pv.created_at DESC, pv.id
+  </select>
+
   <select id="selectById" resultType="ProjectVersion">
     SELECT <include refid="cols"/> FROM project_version WHERE id = #{id}
   </select>

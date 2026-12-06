@@ -12,12 +12,14 @@ import { API, csrfCookie } from "./api.js";
 import { icon } from "./icons.js";
 import { VIEWS, activeView, showView } from "./router.js";
 import { UI, esc, toast } from "./ui.js";
-import { projectOptionsHTML, projectRefsEnriched, rt } from "./state.js";
+import { projectOptionsHTML, projectRefsEnriched, rt, state } from "./state.js";
+import { currentFilterSummary } from "./filters.js";
 import { loadView, viewModule } from "./view-loader.js";
 import { openTaskById } from "./task-actions.js";
 import { openTaskDrawer } from "./task-drawer.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { refreshGanttIfOpen } from "../views/calendar.js";
+import { aiContext as mineAiContext } from "../views/mine.js";
 import { initAiFields, runPageCapability } from "./ai-field.js";
 import { openReleaseSummary } from "./release-ai.js";
 import { openAttPreview } from "./att-preview.js";
@@ -785,18 +787,34 @@ function contextSuggestions(){
     if(q.plan) return ["这个发布计划还缺什么？", "这个版本现在能发了吗？"];
     return ["发布还缺什么？", "这个版本进度到哪了？"];
   }
-  if(v === "record") return ["这次发布要记录哪些信息？", "这个版本进度到哪了？"];
+  if(v === "record") return ["这个发布计划还缺什么？", "这个版本现在能发了吗？", "这次发布要记录哪些信息？"];
   if(v === "delivery") return q.planId
     ? ["这份计划交付说明还缺什么？", "这个发布计划现在能完成吗？"]
     : ["发布还缺什么？", "这个版本进度到哪了？"];
   if(v === "demands") return ["哪些需求没排期？", "最近改了什么？"];
   if(v === "workload") return ["谁最忙？", "哪个项目风险最高？"];
+  if(v === "report") return ["哪个项目风险最高？", "最近改了什么？", "这周团队完成了什么？"];
   if(v === "analysis") return ["最近改了什么？", "哪个项目风险最高？"];
   if(v === "risks") return ["我手头还有哪些没完成的工作项？", "谁最忙？"];
-  if(v === "riskregister") return ["登记一条这个项目的风险", "还有哪些高风险没关闭？", "哪个项目风险最高？"];
-  if(v === "testcases") return ["为这个项目新建一条用例", "这个项目还缺哪些用例？", "最近一周的测试结论怎么样？"];
+  if(v === "riskregister") return ["还有哪些高风险没关闭？", "哪些风险复盘逾期了？", "登记一条这个项目的风险"];
+  if(v === "testcases"){
+    /* 测试域按子页面收窄问法：计划详情问计划、覆盖率问覆盖、用例库问评审与新建 */
+    var tm = viewModule("testcases");
+    var tctx = tm && tm.aiContext ? tm.aiContext() : null;
+    if(tctx && tctx.testPlanId){
+      return ["这个计划覆盖率怎么样？", "这个计划还有哪些必测没通过？", "这个计划的风险在哪？"];
+    }
+    if(tctx && tctx.caseId){
+      return ["这条用例最近为什么失败？", "这条用例还缺什么步骤？", "这条用例覆盖了哪些需求？"];
+    }
+    var mode = tm && tm.currentTcMode ? tm.currentTcMode() : "";
+    if(mode === "coverage") return ["当前覆盖率怎么样？", "哪些需求还没有用例覆盖？", "哪些必测需求缺少用例？"];
+    if(mode === "plans") return ["测试计划进度怎么样？", "哪个计划风险最高？", "为这个项目新建一个测试计划"];
+    if(mode === "cases") return ["为这个项目新建一条用例", "哪些需求还没有用例覆盖？", "这个项目的用例评审进度怎么样？"];
+    return ["测试计划进度怎么样？", "为这个项目新建一条用例", "最近一周的测试结论怎么样？"];
+  }
   if(v === "branches") return ["这个项目的分支进展怎么样？", "哪些分支还有未完成的工作项？"];
-  if(v === "review") return ["这周团队完成了什么？", "这周有哪些风险？"];
+  if(v === "review") return ["这周团队完成了什么？", "这周还有哪些高风险没关闭？"];
   if(v === "board" || v === "mine") return ["我手头还有哪些没完成的工作项？", "谁最忙？"];
   return [];
 }
@@ -5927,7 +5945,27 @@ function currentContext(){
       if(tctx.caseId) ctx.caseId = tctx.caseId;
       if(tctx.testPlanId) ctx.testPlanId = tctx.testPlanId;
       if(tctx.projectId) ctx.projectId = tctx.projectId;
+      if(tctx.subView) ctx.subView = tctx.subView;
     }
+  }
+  if(activeView === "report"){
+    var rp = viewModule("report");
+    var rctx = rp && rp.aiContext ? rp.aiContext() : null;
+    if(rctx){
+      if(rctx.projectId) ctx.projectId = rctx.projectId;
+      if(rctx.versionId) ctx.versionId = rctx.versionId;
+    }
+  }
+  /* 列表/看板：把当前筛选摘要带给助手，回答就能落到「你现在看的这一批」 */
+  if(activeView === "list" || activeView === "board"){
+    var fs = currentFilterSummary();
+    if(fs) ctx.filters = fs;
+    if(state.reqs && state.reqs.length === 1) ctx.projectId = state.reqs[0];
+  }
+  if(activeView === "mine"){
+    /* mine 是首屏静态加载模块，不在 viewModule 的懒加载登记表里，直接取上下文 */
+    var mctx = mineAiContext();
+    if(mctx && mctx.filters) ctx.filters = mctx.filters;
   }
   if(!ctx.projectId && q.reqId){
     ctx.projectId = q.reqId;
@@ -5985,7 +6023,7 @@ function ensurePageEntry(bar){
 /* 有业务对象上下文、但页级操作区常为空的页面：补一个页头「问 AI」，与悬浮球共用面板。
    非对象页（设置 / 个人 / 消息等）不再单独加图标，交给全局悬浮球。 */
 var HEADER_ENTRY_VIEWS = { project:1, version:1, release:1, record:1, delivery:1, "plan-wizard":1,
-  testcases:1, branches:1, riskregister:1, review:1 };
+  testcases:1, branches:1, riskregister:1, review:1, report:1 };
 
 function mountHeaderEntry(){
   var acts = document.querySelector(".ph-acts");

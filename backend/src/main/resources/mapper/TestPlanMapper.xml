@@ -81,6 +81,7 @@
     FROM task t
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.req_id = #{reqId}
       AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
       AND NOT EXISTS (
         SELECT 1 FROM test_case_task ct
@@ -126,6 +127,10 @@
 
   <update id="updateStatus">
     UPDATE test_plan SET status = #{status}, updated_at = NOW() WHERE id = #{id}
+  </update>
+
+  <update id="updateVersionId">
+    UPDATE test_plan SET version_id = #{versionId}, updated_at = NOW() WHERE id = #{id}
   </update>
 
   <delete id="deleteById">

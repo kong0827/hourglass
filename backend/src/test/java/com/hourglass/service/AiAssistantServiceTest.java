@@ -1713,7 +1713,8 @@ class AiAssistantServiceTest {
         released.setId("V0");
         released.setName("v0.9");
         released.setStatus("released");
-        when(versionMapper.selectByReq(WS, "P1")).thenReturn(Arrays.asList(open, released));
+        /* 排期候选=本项目版本 ∪ 覆盖本项目的集级版本 */
+        when(versionMapper.selectByReqCovering(WS, "P1")).thenReturn(Arrays.asList(open, released));
         modelSays("{\"intent\":\"demand_action\",\"draft\":{\"demandQuery\":\"对账\",\"demandAction\":\"replan\",\"note\":\"依赖延期\"}}");
 
         AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("对账需求调期，依赖延期"));
@@ -3682,7 +3683,7 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         /* 测试链路走「可测试」：可见但不可写也能建计划 */
         allow("P1", true, false);
-        when(versionMapper.selectByReq(WS, "P1")).thenReturn(new ArrayList<ProjectVersion>());
+        when(versionMapper.selectByReqCovering(WS, "P1")).thenReturn(new ArrayList<ProjectVersion>());
         modelSays("{\"intent\":\"create_test_plan\",\"draft\":{\"reqId\":\"P1\",\"title\":\"回归测试\","
                 + "\"plannedStart\":\"2026-12-05\",\"plannedEnd\":\"2026-12-06\"}}");
 

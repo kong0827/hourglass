@@ -6,8 +6,10 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.TestPlanView;
+import com.hourglass.dto.VersionCoverageView;
 import com.hourglass.dto.VersionTestMemberOption;
 import com.hourglass.dto.VersionTestOverviewResponse;
+import com.hourglass.dto.VersionTestProjectRow;
 import com.hourglass.dto.VersionTestRecipientView;
 import com.hourglass.dto.VersionTestSubmissionRequest;
 import com.hourglass.dto.VersionTestSubmissionView;
@@ -20,6 +22,7 @@ import com.hourglass.mapper.AppNotificationMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TestPlanMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTestSubmissionMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.springframework.stereotype.Service;
@@ -55,6 +58,8 @@ public class VersionTestService {
     private final WorkspaceMemberMapper memberMapper;
     private final TaskMapper taskMapper;
     private final TestPlanMapper planMapper;
+    private final VersionProjectMapper versionProjects;
+    private final com.hourglass.mapper.VersionTaskMapper versionTasks;
     private final NumberSeqService numberSeq;
     private final NotificationEventService notifications;
     private final AppNotificationMapper appNotifications;
@@ -63,7 +68,9 @@ public class VersionTestService {
 
     public VersionTestService(VersionTestSubmissionMapper submissions, ProjectVersionMapper versionMapper,
                               ProjectAccessService projectAccess, WorkspaceMemberMapper memberMapper,
-                              TaskMapper taskMapper, TestPlanMapper planMapper, NumberSeqService numberSeq,
+                              TaskMapper taskMapper, TestPlanMapper planMapper, VersionProjectMapper versionProjects,
+                              com.hourglass.mapper.VersionTaskMapper versionTasks,
+                              NumberSeqService numberSeq,
                               NotificationEventService notifications, AppNotificationMapper appNotifications,
                               AuditService auditService, VersionReleaseService releaseService) {
         this.submissions = submissions;
@@ -72,6 +79,8 @@ public class VersionTestService {
         this.memberMapper = memberMapper;
         this.taskMapper = taskMapper;
         this.planMapper = planMapper;
+        this.versionProjects = versionProjects;
+        this.versionTasks = versionTasks;
         this.numberSeq = numberSeq;
         this.notifications = notifications;
         this.appNotifications = appNotifications;
@@ -85,7 +94,15 @@ public class VersionTestService {
         ProjectVersion version = requireVersion(workspaceId, versionId);
         projectAccess.assertView(workspaceId, userId, version.getReqId());
 
-        List<VersionTestTaskRow> tasks = submissions.selectVersionTasks(workspaceId, versionId);
+        /* 集级版本范围可能跨覆盖项目：只把当前用户可见项目的工作项放进清单，避免越权暴露 */
+        List<VersionTestTaskRow> tasks = new ArrayList<VersionTestTaskRow>();
+        for (VersionTestTaskRow row : submissions.selectVersionTasks(workspaceId, versionId)) {
+            String reqId = Texts.trimToNull(row.getReqId());
+            if (reqId == null || reqId.equals(version.getReqId())
+                    || projectAccess.canView(workspaceId, userId, reqId)) {
+                tasks.add(row);
+            }
+        }
         VersionTestOverviewResponse out = new VersionTestOverviewResponse();
         out.setVersionId(version.getId());
         out.setVersionName(version.getName());
@@ -104,12 +121,19 @@ public class VersionTestService {
             }
         }
 
-        List<TestPlanView> plans = planMapper.selectViewByVersion(workspaceId, versionId);
+        List<TestPlanView> plans = new ArrayList<TestPlanView>();
+        for (TestPlanView plan : planMapper.selectViewByVersion(workspaceId, versionId)) {
+            if (plan.getReqId() == null || plan.getReqId().equals(version.getReqId())
+                    || projectAccess.canView(workspaceId, userId, plan.getReqId())) {
+                plans.add(plan);
+            }
+        }
         out.setPlans(plans);
         for (TestPlanView plan : plans) {
             out.setCaseTotal(out.getCaseTotal() + plan.getCaseCount());
             out.setRequiredCount(out.getRequiredCount() + plan.getRequiredCount());
         }
+        out.setProjects(buildProjects(userId, workspaceId, version, tasks, plans, caseCandidateCounts(workspaceId, versionId)));
 
         List<VersionTestSubmissionView> views = new ArrayList<VersionTestSubmissionView>();
         for (VersionTestSubmission s : submissions.selectByVersion(workspaceId, versionId, MAX_ROUNDS)) {
@@ -137,8 +161,84 @@ public class VersionTestService {
         return out;
     }
 
-    /* ---------- 发起提测 ---------- */
+    /** 覆盖项目测试编排：只统计当前用户可见项目，缺计划的覆盖项目由前端一键补建。 */
+    private List<VersionTestProjectRow> buildProjects(String userId, String workspaceId, ProjectVersion version,
+                                                      List<VersionTestTaskRow> tasks, List<TestPlanView> plans,
+                                                      Map<String, Integer> candidateCounts) {
+        List<VersionTestProjectRow> rows = new ArrayList<VersionTestProjectRow>();
+        List<String> versionIds = new ArrayList<String>();
+        versionIds.add(version.getId());
+        for (VersionCoverageView cov : versionProjects.selectCoverageViews(workspaceId, versionIds)) {
+            String pid = Texts.trimToNull(cov.getProjectId());
+            if (pid == null || !projectAccess.canView(workspaceId, userId, pid)) {
+                continue;
+            }
+            VersionTestProjectRow row = new VersionTestProjectRow();
+            row.setProjectId(pid);
+            row.setProjectName(cov.getProjectName() == null ? pid : cov.getProjectName());
+            Integer candidates = candidateCounts.get(pid);
+            row.setCandidateCount(candidates == null ? 0 : candidates);
+            row.setCanCreate(projectAccess.can(workspaceId, userId, pid,
+                    AccessPolicyService.CAP_MANAGE_TEST_PLAN));
+            for (VersionTestTaskRow task : tasks) {
+                String taskReq = Texts.trimToNull(task.getReqId());
+                if (taskReq == null) {
+                    taskReq = version.getReqId();
+                }
+                if (!pid.equals(taskReq)) {
+                    continue;
+                }
+                row.setTaskCount(row.getTaskCount() + 1);
+                if (isQueue(task.getBoardColumn())) {
+                    row.setInQueue(row.getInQueue() + 1);
+                } else if (Consts.COL_DONE.equals(task.getBoardColumn())) {
+                    row.setTested(row.getTested() + 1);
+                } else {
+                    row.setDev(row.getDev() + 1);
+                }
+            }
+            TestPlanView latest = null;
+            for (TestPlanView plan : plans) {
+                if (!pid.equals(plan.getReqId())) {
+                    continue;
+                }
+                row.setPlanCount(row.getPlanCount() + 1);
+                row.setCaseCount(row.getCaseCount() + plan.getCaseCount());
+                row.setRequiredCount(row.getRequiredCount() + plan.getRequiredCount());
+                if (latest == null || isNewer(plan, latest)) {
+                    latest = plan;
+                }
+            }
+            if (latest != null) {
+                row.setFirstPlanId(latest.getId());
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
 
+    private Map<String, Integer> caseCandidateCounts(String workspaceId, String versionId) {
+        Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+        for (Map<String, Object> item : versionTasks.selectCaseCandidateCountsByVersion(workspaceId, versionId)) {
+            Object pid = item.get("projectId");
+            Object n = item.get("caseCount");
+            if (pid != null) {
+                counts.put(String.valueOf(pid), n instanceof Number ? ((Number) n).intValue() : 0);
+            }
+        }
+        return counts;
+    }
+
+    private static boolean isNewer(TestPlanView a, TestPlanView b) {
+        java.time.LocalDateTime at = a.getUpdatedAt() != null ? a.getUpdatedAt() : a.getCreatedAt();
+        java.time.LocalDateTime bt = b.getUpdatedAt() != null ? b.getUpdatedAt() : b.getCreatedAt();
+        if (at == null) {
+            return false;
+        }
+        return bt == null || at.isAfter(bt);
+    }
+
+    /* ---------- 发起提测 ---------- */
     @Transactional
     public VersionTestSubmissionView create(String userId, String workspaceId, String versionId,
                                             VersionTestSubmissionRequest req) {

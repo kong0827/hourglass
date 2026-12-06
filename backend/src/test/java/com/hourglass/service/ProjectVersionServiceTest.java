@@ -573,12 +573,12 @@ class ProjectVersionServiceTest {
     }
 
     @Test
-    void batchVersionChangesRequireReasonBeforeChangingTaskLinks() {
+    void batchRemovalStillRequiresReasonBeforeChangingTaskLinks() {
         mockVersion(version("V1", "R1"));
         when(releases.selectActiveTasksByProjectForUpdate(WS, "R1"))
-                .thenReturn(Collections.singletonList(task("T1", null, USER)));
+                .thenReturn(Collections.singletonList(task("T1", "V1", USER)));
         ProjectVersionSaveRequest request = updateRequest();
-        request.setTaskIds(Collections.singletonList("T1"));
+        request.setTaskIds(Collections.emptyList());
         request.setTaskChangeReason(" ");
         assertEquals(400, assertThrows(AppException.class,
                 () -> service.update(USER, WS, "V1", request)).getCode());
@@ -588,6 +588,23 @@ class ProjectVersionServiceTest {
         verify(tasks).selectTaskVersionsForScope(WS, "T1");
         verify(tasks, never()).touchDeliveryRevision(anyString(), anyString());
         verify(tasks, never()).update(any(Task.class));
+    }
+
+    @Test
+    void batchAdditionWithoutReasonIsRecordedWithAutomaticNote() {
+        mockVersion(version("V1", "R1"));
+        Task attach = task("T1", null, USER);
+        when(releases.selectActiveTasksByProjectForUpdate(WS, "R1"))
+                .thenReturn(Collections.singletonList(attach));
+        when(lock.lockTask(WS, "T1")).thenReturn(attach);
+        ProjectVersionSaveRequest request = updateRequest();
+        request.setTaskIds(Collections.singletonList("T1"));
+        service.update(USER, WS, "V1", request);
+        verify(versionTasks).insertBatch(WS, "V1", Collections.singletonList("T1"));
+        verify(taskAudit).logChange(USER, WS, "T1", "version_change", "调整规划版本",
+                Collections.singletonMap("versionIds", Collections.emptyList()),
+                Collections.singletonMap("versionIds", Collections.singletonList("V1")),
+                "新增 1 项工作项到版本「V1」");
     }
 
     @Test

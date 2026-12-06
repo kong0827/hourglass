@@ -81,6 +81,9 @@ public class WorkspaceService {
     /** 版本 Related 名单只对本空间有效：负责人/测试人实时派生不需清，手动加入的随成员退出清理 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMemberMapper;
+    /** 项目集级授权只在本空间有效：成员退出/移除、空间清空时一并清理 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.ProjectSetMemberMapper projectSetMemberMapper;
     /** 任务/项目/文档/分支/依赖/附件等清空清单统一收口在 TaskCascade */
     private final TaskCascade cascade;
     /** 配置审计日志 */
@@ -415,6 +418,7 @@ public class WorkspaceService {
         memberMapper.deleteAllByWorkspace(workspaceId);
         projectMemberMapper.deleteAllByWorkspace(workspaceId);
         projectMemberRoleMapper.deleteAllByWorkspace(workspaceId);
+        if (projectSetMemberMapper != null) projectSetMemberMapper.deleteAllByWorkspace(workspaceId);
         inviteMapper.deleteAllByWorkspace(workspaceId);
         inviteGrantMapper.deleteAllByWorkspace(workspaceId);
         memberLabelOptions.deleteAllByWorkspace(workspaceId);
@@ -440,6 +444,7 @@ public class WorkspaceService {
         transitionMapper.deleteAllByWorkspace(workspaceId);
         projectMemberMapper.deleteAllByWorkspace(workspaceId);
         projectMemberRoleMapper.deleteAllByWorkspace(workspaceId);
+        if (projectSetMemberMapper != null) projectSetMemberMapper.deleteAllByWorkspace(workspaceId);
         projectSetMapper.deleteAllByWorkspace(workspaceId);
         projectSplitMapMapper.deleteAllByWorkspace(workspaceId);
         CacheSync.evictAfterCommitOrNow(() -> metaCache.evict(workspaceId));
@@ -821,6 +826,8 @@ public class WorkspaceService {
             /* 担任管理员/查看者期间新建的项目不会补种子（只对 member 补），这里补齐 none，
                让按 access='none' 过滤的 SQL 与 Java 判定保持一致 */
             projectMemberMapper.seedAssignedNone(workspaceId);
+            /* 项目集默认授权在担任管理员期间不会物化到新项目，退回成员时补展开（幂等） */
+            projectAccessService.rematerializeSetGrants(workspaceId, targetUserId);
         }
         AppUser u = userMapper.selectById(targetUserId);
         activityService.logConfig(workspaceId, operatorId, "调整成员空间角色「"
@@ -845,6 +852,7 @@ public class WorkspaceService {
             memberMapper.delete(workspaceId, targetUserId);
             projectMemberMapper.deleteByUser(workspaceId, targetUserId);
             projectMemberRoleMapper.deleteByUser(workspaceId, targetUserId);
+            if (projectSetMemberMapper != null) projectSetMemberMapper.deleteByUser(workspaceId, targetUserId);
             /* 关注关系只在本空间有效，退出后清理，重新加入需重新关注 */
             taskWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
             demandWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
@@ -875,6 +883,7 @@ public class WorkspaceService {
         memberMapper.delete(workspaceId, targetUserId);
         projectMemberMapper.deleteByUser(workspaceId, targetUserId);
         projectMemberRoleMapper.deleteByUser(workspaceId, targetUserId);
+        if (projectSetMemberMapper != null) projectSetMemberMapper.deleteByUser(workspaceId, targetUserId);
         /* 关注关系只在本空间有效，移除后清理，重新加入需重新关注 */
         taskWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);
         demandWatchMapper.deleteByWorkspaceUser(workspaceId, targetUserId);

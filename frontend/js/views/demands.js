@@ -7814,11 +7814,16 @@ function renderDemandDetail(d, opts){
     var at = e.target.closest("[data-dem-addtask]");
     if(at){
       if(!canSplit){ toast("已关闭或已完成的需求不能新拆工作项", "warn"); return; }
+      /* 标题与描述先按需求预填（描述取纯文本 + 验收标准），用户可照常改写 */
+      var prefillDesc = demandDescText(d.description || "");
+      var acceptText = String(d.acceptText || "").trim();
+      if(acceptText) prefillDesc += (prefillDesc ? "\n\n" : "") + "验收标准：\n" + acceptText;
       /* 抽屉叠在需求详情之上；关闭抽屉回到详情，关联列表随之刷新 */
       openTaskDrawer("backlog", null, {
         reqId: d.reqId, demandId: d.id, versionIds: d.status === "plan" && d.versionId ? [d.versionId] : [],
         startDate: d.plannedStart, dueDate: d.plannedEnd || d.expectDate,
         categoryId: d.categoryId || null,
+        title: d.title || "", description: prefillDesc,
         onClose: function(){ refreshDemandWork(layer, id, d.versionId); }
       });
       return;

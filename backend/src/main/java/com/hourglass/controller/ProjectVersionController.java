@@ -58,8 +58,11 @@ public class ProjectVersionController {
     }
 
     @GetMapping("/api/versions")
-    public ApiResult<List<ProjectVersion>> list(@RequestParam String reqId, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.list(ctx.getWsId(), reqId, ctx.getUserId()));
+    public ApiResult<List<ProjectVersion>> list(@RequestParam String reqId,
+                                                @RequestParam(required = false) Boolean includeCovering,
+                                                @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.list(ctx.getWsId(), reqId, ctx.getUserId(),
+                Boolean.TRUE.equals(includeCovering)));
     }
 
     /** 跨项目发布日程：from/to 为计划时间区间（yyyy-MM-dd），project 为项目 ID，env/status 可选。 */

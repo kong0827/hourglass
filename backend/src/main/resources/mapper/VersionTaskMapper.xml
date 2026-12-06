@@ -108,6 +108,18 @@
     ORDER BY t.id
   </select>
 
+  <!-- 各覆盖项目在版本范围内可用于带入计划的用例数（测试编排判断是否还有可带入内容） -->
+  <select id="selectCaseCandidateCountsByVersion" resultType="map">
+    SELECT t.req_id AS projectId, COUNT(DISTINCT c.id) AS caseCount
+    FROM test_case c
+    INNER JOIN test_case_task ct ON ct.workspace_id = c.workspace_id AND ct.case_id = c.id
+    INNER JOIN task t ON t.id = ct.task_id AND t.workspace_id = ct.workspace_id
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+    GROUP BY t.req_id
+  </select>
+
   <!-- 列表视图「影响版本」列：按本页任务 id 批量取绑定版本ID与名称 -->
   <select id="selectVersionRowsByTaskIds" resultType="com.hourglass.dto.TaskVersionBinding">
     SELECT vt.task_id AS taskId, vt.version_id AS versionId, pv.name AS versionName

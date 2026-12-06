@@ -177,6 +177,23 @@ public class VersionReleaseService {
         this.scheduleTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setEventPublisher(org.springframework.context.ApplicationEventPublisher publisher) {
+        this.eventPublisher = publisher;
+    }
+
+    /** 业务事件只用于触发 AI 代理，投递失败不能回滚发布记录 */
+    private void publishAgentEvent(String workspaceId, String type, String projectId) {
+        if (eventPublisher == null) return;
+        try {
+            eventPublisher.publishEvent(new AiAgentBusinessEvent(workspaceId, type, projectId));
+        } catch (RuntimeException ignore) {
+            log.warn("AI 触发事件投递失败：{} {}", type, projectId);
+        }
+    }
+
     private ProjectVersion requireVersion(String userId, String workspaceId, String id) {
         ProjectVersion version = versionMapper.selectById(id);
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
@@ -366,11 +383,25 @@ public class VersionReleaseService {
         check.setWorkItemsTotal(workItemsTotal);
         check.setWorkItemsCovered(workItemsCovered);
 
-        List<com.hourglass.dto.CaseCoverageRow> demands = caseMapper.selectCoverageByDemand(workspaceId, version.getReqId());
+        /* 需求覆盖分母按覆盖项目逐个项目取，集级版本不能只看版本所属项目 */
+        Set<String> coverageProjects = new java.util.LinkedHashSet<String>();
+        coverageProjects.add(version.getReqId());
+        if (versionProjects != null) {
+            List<String> covered = versionProjects.selectProjectIds(workspaceId, version.getId());
+            if (covered != null) {
+                for (String pid : covered) {
+                    if (Texts.trimToNull(pid) != null) coverageProjects.add(pid);
+                }
+            }
+        }
+        Set<String> countedDemandIds = new HashSet<String>();
         int demandsTotal = 0, demandsCovered = 0;
-        if (demands != null) {
+        for (String pid : coverageProjects) {
+            List<com.hourglass.dto.CaseCoverageRow> demands = caseMapper.selectCoverageByDemand(workspaceId, pid);
+            if (demands == null) continue;
             for (com.hourglass.dto.CaseCoverageRow row : demands) {
                 if (!scopeDemandIds.contains(row.getDemandId())) continue;
+                if (!countedDemandIds.add(row.getDemandId())) continue;
                 /* 已驳回 / 已取消的需求不再要求用例覆盖，否则会报「仍有需求没有任何用例」的假信号 */
                 if (isDroppedDemand(row.getDemandStatus())) continue;
                 demandsTotal++;
@@ -1060,6 +1091,10 @@ public class VersionReleaseService {
         record.setRequestHash(hash);
         record.setPlanSnapshot(planSnapshot(c.plan, testCheck));
         insertRecordWithNo(record);
+        if (success && !"rollback".equals(request.getOperation())) {
+            /* 成功发布事件在事务提交后异步触发 AI 代理（如自动起草发布说明） */
+            publishAgentEvent(workspaceId, "version.published", record.getReqId());
+        }
         if (releaseProjects != null && c.releaseProjectIds != null && !c.releaseProjectIds.isEmpty()) {
             releaseProjects.insertBatch(workspaceId, record.getId(), versionId, c.releaseProjectIds);
         }

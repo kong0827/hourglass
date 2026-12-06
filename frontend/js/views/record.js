@@ -12,6 +12,7 @@ import {
   releasePlanNoText, releaseNoText, taskVersionIds
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
+import { openAssistantWith } from "../core/assistant.js";
 import { openReleaseFix } from "../core/release-ai-fix.js";
 
 var host = null, seq = 0;
@@ -353,6 +354,24 @@ function compareHTML(){
       + '<span class="tag ' + (r.tone === "ok" ? "tag-success" : "tag-warning") + '">' + (r.tone === "ok" ? "通过" : "有偏差") + '</span></div>';
   }).join("");
 }
+/* 偏差理由起草：把比对结果作为事实交给助手生成可粘贴的说明；
+   草稿只出现在对话里，不回填、不保存，粘贴前由用户核对 */
+function draftDeviation(){
+  readInputs();
+  var plan = selectedPlan();
+  var st = compareState();
+  var labels = { success:"成功", failed:"失败", rollback:"回滚", redeploy:"重部署" };
+  var parts = [];
+  parts.push("请起草一段可直接粘贴到「偏差理由」里的发布说明，2–3 句、只陈述事实，不要执行任何操作。");
+  if(ver) parts.push("版本：" + ver.name);
+  parts.push(plan
+    ? "发布计划：" + planDisplayName(plan) + "（状态 " + planStatusName(plan.status) + "，计划环境 " + releaseEnvironmentName(plan.environment) + "）"
+    : "本次为计划外发布，未关联发布计划。");
+  parts.push("实际记录：环境 " + releaseEnvironmentName(form.environment) + "，结果 " + (labels[form.result] || form.result)
+    + (form.occurredAt ? "，时间 " + form.occurredAt.replace("T", " ") : ""));
+  parts.push("偏差项：" + (st.deviations.length ? st.deviations.join("、") : "无"));
+  openAssistantWith(parts.join("\n"), { replace:true });
+}
 function affectsRows(){
   var plan = selectedPlan();
   var versions = plan ? (plan.versions || []).map(function(v){ return v.versionName; }).filter(Boolean) : [];
@@ -436,7 +455,11 @@ function render(){
     + '<section class="record-sec"><div class="record-sec-h"><span class="record-no">3</span><div><b>和计划一致吗？</b>'
     + '<p>系统自动与所选计划比对；不一致的项必须填理由，理由进入发布记录。</p></div></div>'
     + '<div class="record-compare" id="recCompare">' + compareHTML() + '</div>'
-    + '<label class="record-fld" id="recReasonWrap"><span>偏差理由<i class="opt" id="recReasonOpt">有偏差时必填</i></span>'
+    + '<label class="record-fld" id="recReasonWrap"><span>偏差理由<i class="opt" id="recReasonOpt">有偏差时必填</i>'
+    + (compareState().deviations.length
+      ? ' <button class="link-btn" type="button" data-rec-draft-reason title="按当前比对结果起草一段说明；只填到对话里，粘贴前请自行核对">✦ AI 起草</button>'
+      : '')
+    + '</span>'
     + '<textarea rows="2" data-rec-deviation placeholder="例：按 12-06 评审结论使用 #482 制品，运营配置随下个计划发布……">' + esc(form.deviationReason) + '</textarea>'
     + '<em class="record-err" id="recReasonErr" hidden>有偏差时必须填写理由，否则无法保存</em></label>'
     + '</section>'
@@ -778,6 +801,7 @@ function wire(){
     }
     if(e.target.closest("[data-rec-retry]")){ load(parseRoute() || {}); return; }
     if(e.target.closest("[data-rec-ai-fix]")){ openFix(); return; }
+    if(e.target.closest("[data-rec-draft-reason]")){ draftDeviation(); return; }
     if(e.target.closest("[data-rec-save]")){ save(); return; }
   });
   host.addEventListener("input", function(e){

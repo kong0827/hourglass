@@ -183,6 +183,8 @@ public class ProjectSetService {
         if (old == null) {
             throw AppException.notFound("项目集不存在：" + id);
         }
+        /* 先清集级授权与物化行，再解绑项目：解绑后的项目回到成员默认口径 */
+        projectAccess.clearProjectSet(workspaceId, id);
         int unbound = setMapper.unbindProjects(workspaceId, id);
         setMapper.deleteById(workspaceId, id);
         audit.recordCurrent(workspaceId, "project_set_delete", "project_set", id, old.getName(),

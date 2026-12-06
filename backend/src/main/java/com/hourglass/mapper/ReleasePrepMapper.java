@@ -71,6 +71,10 @@ public interface ReleasePrepMapper {
 
     int countWatchers(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
 
+    /** 关注者名单（含显示名），按名字排序。 */
+    List<Map<String, Object>> selectWatcherRows(@Param("workspaceId") String workspaceId,
+                                                @Param("planId") String planId);
+
     int countMyWatch(@Param("workspaceId") String workspaceId, @Param("planId") String planId,
                      @Param("userId") String userId);
 

@@ -6,6 +6,8 @@ import com.hourglass.common.AppException;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Mentions;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.ReqDocCommentEditRequest;
+import com.hourglass.dto.ReqDocCommentReactionView;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentView;
 import com.hourglass.dto.TaskSaveRequest;
@@ -26,9 +28,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +49,9 @@ public class RequirementDocCommentService {
     private static final int PREVIEW_LEN = 120;
     /** 多轮回复的最大拉取深度：父子链超过该层不再继续展开（前端缩进也会封顶） */
     private static final int MAX_REPLY_DEPTH = 8;
+    /** 固定回应集：前端按同一顺序渲染，避免任意 emoji 入库 */
+    public static final List<String> ALLOWED_REACTIONS =
+            Collections.unmodifiableList(Arrays.asList("👍", "❤️", "😄", "🎉", "👀"));
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RequirementDocCommentMapper commentMapper;
@@ -239,6 +246,60 @@ public class RequirementDocCommentService {
     }
 
     @Transactional
+    public ReqDocCommentView edit(String userId, String workspaceId, String docId, String commentId,
+                                  ReqDocCommentEditRequest req) {
+        RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
+        RequirementDocComment c = requireComment(workspaceId, docId, commentId);
+        if (userId == null || !userId.equals(c.getUserId())) {
+            throw new AppException(403, "只能编辑自己发表的评论");
+        }
+        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        String content = Texts.trimToNull(req == null ? null : req.getContent());
+        if (content == null) {
+            throw AppException.badRequest("评论内容不能为空");
+        }
+        List<String> mentioned = mentionTargets(content,
+                req == null ? null : req.getMentionUserIds(), workspaceId, userId);
+        LocalDateTime now = LocalDateTime.now();
+        commentMapper.updateContent(workspaceId, commentId, content, toJson(mentioned), now);
+        c.setContent(content);
+        c.setMentions(toJson(mentioned));
+        c.setEditedAt(now);
+        auditService.recordCurrent(workspaceId, "comment_edit", "comment", commentId, doc.getTitle(), true,
+                "编辑了文档「" + doc.getTitle() + "」下的一条评论", null);
+        return toView(c, workspaceId, userId, doc.getReqId());
+    }
+
+    @Transactional
+    public ReqDocCommentView react(String userId, String workspaceId, String docId, String commentId, String emoji) {
+        RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
+        projectAccess.assertInteract(workspaceId, userId, doc.getReqId());
+        String glyph = Texts.trimToNull(emoji);
+        if (glyph == null || !ALLOWED_REACTIONS.contains(glyph)) {
+            throw AppException.badRequest("不支持的表情回应");
+        }
+        RequirementDocComment c = requireComment(workspaceId, docId, commentId);
+        Map<String, List<String>> map = reactionMap(c.getReactions());
+        List<String> users = map.get(glyph);
+        if (users == null) {
+            users = new ArrayList<String>();
+            map.put(glyph, users);
+        }
+        if (userId != null && users.contains(userId)) {
+            users.remove(userId);
+        } else {
+            users.add(userId);
+        }
+        if (users.isEmpty()) {
+            map.remove(glyph);
+        }
+        String json = map.isEmpty() ? null : toReactionJson(map);
+        commentMapper.updateReactions(workspaceId, commentId, json);
+        c.setReactions(json);
+        return toView(c, workspaceId, userId, doc.getReqId());
+    }
+
+    @Transactional
     public ReqDocCommentView resolve(String userId, String workspaceId, String docId, String commentId,
                                      boolean resolved) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
@@ -421,6 +482,9 @@ public class RequirementDocCommentService {
             if (row.getResolvedBy() != null) {
                 userIds.add(row.getResolvedBy());
             }
+            for (List<String> reactionUsers : reactionMap(row.getReactions()).values()) {
+                userIds.addAll(reactionUsers);
+            }
         }
         Map<String, String> names = new HashMap<String, String>();
         if (!userIds.isEmpty()) {
@@ -450,14 +514,18 @@ public class RequirementDocCommentService {
         v.setQuoteEnd(c.getQuoteEnd());
         v.setParentId(c.getParentId());
         v.setCreatedAt(c.getCreatedAt());
+        v.setEditedAt(c.getEditedAt());
         /* 可写成员可删任意评论；可测试成员只能删自己发表的 */
-        v.setDeletable(canWrite || (canInteract && actorId != null && actorId.equals(c.getUserId())));
+        boolean mine = canInteract && actorId != null && actorId.equals(c.getUserId());
+        v.setEditable(mine);
+        v.setDeletable(canWrite || mine);
         v.setResolved(c.getResolvedAt() != null);
         v.setResolvedAt(c.getResolvedAt());
         v.setResolvedBy(c.getResolvedBy());
         v.setResolvedByName(c.getResolvedBy() == null ? null : displayName(c.getResolvedBy(), names));
         v.setMentionUserIds(fromJson(c.getMentions()));
         v.setTaskId(c.getTaskId());
+        v.setReactions(reactionViews(c.getReactions(), names, actorId));
         v.setAttachments(Collections.<Attachment>emptyList());
         return v;
     }
@@ -514,5 +582,57 @@ public class RequirementDocCommentService {
         } catch (Exception e) {
             return Collections.emptyList();
         }
+    }
+
+    private static Map<String, List<String>> reactionMap(String raw) {
+        String text = Texts.trimToNull(raw);
+        Map<String, List<String>> out = new LinkedHashMap<String, List<String>>();
+        if (text == null) {
+            return out;
+        }
+        try {
+            Map<String, List<String>> parsed = JSON.readValue(
+                    text, new TypeReference<LinkedHashMap<String, List<String>>>() {});
+            if (parsed != null) {
+                for (Map.Entry<String, List<String>> e : parsed.entrySet()) {
+                    if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) {
+                        out.put(e.getKey(), e.getValue());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            /* 坏数据按无回应处理，不阻塞评论列表 */
+        }
+        return out;
+    }
+
+    private static String toReactionJson(Map<String, List<String>> map) {
+        try {
+            return JSON.writeValueAsString(map);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private List<ReqDocCommentReactionView> reactionViews(String raw, Map<String, String> names, String actorId) {
+        Map<String, List<String>> map = reactionMap(raw);
+        List<ReqDocCommentReactionView> out = new ArrayList<ReqDocCommentReactionView>();
+        for (String emoji : ALLOWED_REACTIONS) {
+            List<String> users = map.get(emoji);
+            if (users == null || users.isEmpty()) {
+                continue;
+            }
+            ReqDocCommentReactionView v = new ReqDocCommentReactionView();
+            v.setEmoji(emoji);
+            v.setCount(users.size());
+            v.setMine(actorId != null && users.contains(actorId));
+            List<String> who = new ArrayList<String>(users.size());
+            for (String uid : users) {
+                who.add(displayName(uid, names));
+            }
+            v.setUserNames(who);
+            out.add(v);
+        }
+        return out;
     }
 }

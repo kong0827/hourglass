@@ -5,6 +5,7 @@ import com.hourglass.common.CurrentWorkspace;
 import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.ReleasePrepCheckRequest;
 import com.hourglass.dto.ReleasePrepNotifyRequest;
+import com.hourglass.dto.ReleaseWatchInviteRequest;
 import com.hourglass.service.ReleasePrepService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -110,6 +111,28 @@ public class ReleasePrepController {
     @DeleteMapping("/api/release-plans/{id}/watch")
     public ApiResult<Map<String, Object>> unwatch(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(prepService.unwatch(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
+    /** 关注者名单；有发布维护权限时返回可邀请的版本相关人员。 */
+    @GetMapping("/api/release-plans/{id}/watchers")
+    public ApiResult<Map<String, Object>> watchers(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(prepService.watchers(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
+    /** 邀请本空间成员关注；成员需对计划内至少一个项目可见。 */
+    @PostMapping("/api/release-plans/{id}/watchers")
+    public ApiResult<Map<String, Object>> inviteWatchers(@PathVariable String id,
+                                                         @RequestBody(required = false) ReleaseWatchInviteRequest request,
+                                                         @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(prepService.inviteWatchers(ctx.getUserId(), ctx.getWsId(), id,
+                request == null ? null : request.getUserIds()));
+    }
+
+    /** 移出关注者。 */
+    @DeleteMapping("/api/release-plans/{id}/watchers/{userId}")
+    public ApiResult<Map<String, Object>> removeWatcher(@PathVariable String id, @PathVariable String userId,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(prepService.removeWatcher(ctx.getUserId(), ctx.getWsId(), id, userId));
     }
 
     /** 我的工作 → 我的关注：发布计划分页（view=watch）。 */

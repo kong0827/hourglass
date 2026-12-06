@@ -62,7 +62,8 @@ class WorkspaceControllerProjectAccessTest {
         notificationEvents = mock(NotificationEventService.class);
         mvc = MockMvcBuilders.standaloneSetup(new WorkspaceController(workspaceService, mock(UserMapper.class),
                         projectAccessService, projectMemberRoleService,
-                        requirementMapper, activityService, notificationEvents, auditService,
+                        requirementMapper, mock(com.hourglass.mapper.ProjectSetMapper.class),
+                        activityService, notificationEvents, auditService,
                         mock(com.hourglass.service.ReleaseAccessScopeService.class),
                         mock(com.hourglass.service.BugCloseAccessScopeService.class),
                         mock(com.hourglass.service.AccessPolicyService.class)))

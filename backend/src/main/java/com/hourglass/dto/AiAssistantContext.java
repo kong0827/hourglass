@@ -21,4 +21,6 @@ public class AiAssistantContext {
     private String docId;
     /** 当前页面标题快照，仅用于消除「这个版本/这篇文档」指代，不代替服务端可见性校验 */
     private String pageTitle;
+    /** 列表/看板/我的工作等页面的筛选摘要（负责人、优先级等），只作为理解「当前视图」的线索 */
+    private String filters;
 }

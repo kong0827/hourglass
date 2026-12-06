@@ -241,7 +241,22 @@
 #view-testcases .empty-state p{font-size:11.5px;line-height:1.6;}
 /* 计划行只有四格：状态 / 主体 / 结果计数 / 操作。用例行的九列网格不适用计划行，
    否则主体会被压到 50px、计数被顶到最右，文字逐字换行 */
-.tc-row.plan-row{grid-template-columns:auto minmax(0,1fr) auto minmax(140px,auto);}
+.tc-row.plan-row{grid-template-columns:18px auto minmax(0,1fr) auto minmax(140px,auto);}
+.plan-row > .cbx{flex:none;cursor:pointer;}
+.plan-row > .cbx:disabled{cursor:default;opacity:.4;}
+.plan-bulkbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px;padding:7px 10px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);}
+.plan-bulk-all{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2,var(--text));}
+.plan-bulk-count{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.plan-bulkbar .sp{flex:1;}
+.plan-bulk-del{color:var(--danger,#B42318);}
+.plan-bulk-hint{font-size:11px;color:var(--text-3);white-space:nowrap;}
+.bulkv-field{display:flex;flex-direction:column;gap:6px;margin:10px 0 14px;font-size:12px;color:var(--text-3);}
+.bulkv-field select{height:34px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text);font-size:13px;}
+.modal-actions{display:flex;justify-content:flex-end;gap:8px;}
+@media (max-width:640px){
+  .plan-bulk-hint{display:none;}
+  .plan-bulkbar{gap:6px;}
+}
 .tc-row.plan-row .plan-counts{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px;}
 .tc-row.plan-row .tc-secondary{display:inline-flex;align-items:center;gap:4px;}
 .plan-bar{height:4px;border-radius:2px;background:var(--surface-sunken);margin-top:6px;overflow:hidden;}
@@ -252,12 +267,30 @@
 .plan-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin:8px 0 10px;}
 .plan-note-inp{flex:1 1 220px;min-width:160px;height:30px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);font-size:13px;color:var(--text);}
 .plan-stats{margin:4px 0 6px;}
-/* 计划需求范围：由计划内用例主需求派生，chips 只读 */
-.plan-scope{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 8px;}
-.plan-scope-label{font-size:12px;color:var(--text-3);}
+/* 计划详情统计 chips：通过/失败/阻塞等可点即筛列表；进度/通过率保持纯展示 */
+.plan-stats button.tc-stat{cursor:pointer;}
+.plan-stats button.tc-stat:hover:not([disabled]){background:var(--surface-hover);border-color:var(--border-strong);}
+.plan-stats button.tc-stat.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.plan-stats button.tc-stat.on b{color:var(--primary-fg);}
+.plan-stats button.tc-stat[disabled]{cursor:default;opacity:.7;}
+.plan-stats button.tc-stat[disabled]:hover{background:var(--surface);border-color:var(--border);}
+.plan-filter-note{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin:0 0 8px;font-size:12px;color:var(--text-2);}
+/* 计划需求范围：由计划内用例主需求派生，chips 只读；需求多时折叠为摘要 + 前几条 */
+.plan-scope{display:flex;align-items:flex-start;gap:6px 10px;flex-wrap:wrap;margin:2px 0 8px;}
+.plan-scope-label{display:inline-flex;align-items:center;gap:8px;flex:none;font-size:12px;color:var(--text-3);min-height:24px;}
+.plan-scope-sum{color:var(--text-2,var(--text));font-variant-numeric:tabular-nums;}
+.plan-scope-chips{display:contents;}
 .plan-scope-chip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 9px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);font-size:12px;color:var(--text);}
 .plan-scope-chip b{font-weight:600;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .plan-scope-count{color:var(--text-3);white-space:nowrap;}
+.plan-scope-bad{display:inline-flex;align-items:center;padding:0 6px;height:18px;border-radius:var(--r-pill);background:var(--danger-soft,#FEECEB);color:var(--danger-strong,#B42318);font-size:11px;font-weight:600;white-space:nowrap;}
+.plan-scope-toggle{flex:none;align-self:center;height:24px;}
+.plan-scope-toggle svg{margin-left:2px;}
+@media (max-width:640px){
+  .plan-scope{gap:6px;}
+  .plan-scope-label{width:100%;}
+  .plan-scope-chip b{max-width:120px;}
+}
 .plan-req-tag{display:inline-flex;align-items:center;padding:0 6px;height:18px;border-radius:var(--r-pill);background:var(--warn-soft,#FFF4E5);color:var(--warn-strong,#B54708);font-size:11px;font-weight:600;white-space:nowrap;}
 .plan-req-toggle{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text-3);cursor:pointer;}
 .plan-req-toggle:hover{border-color:var(--primary);color:var(--primary);}
@@ -420,6 +453,18 @@
 /* 视图与分组是呈现控制，不与筛选混排：宽度不足时整组换行并靠右 */
 .tc-def-endtools{display:inline-flex;align-items:center;gap:8px;margin-left:auto;}
 .tc-def-endtools .mini-select{flex:0 0 auto;}
+/* 分组是两层呈现控制，合在一颗带标签的胶囊里，才不会被误读成两个独立筛选 */
+.tc-def-groups{display:inline-flex;align-items:center;height:30px;margin-left:2px;border:1px solid var(--border);border-radius:7px;background:var(--surface);overflow:hidden;transition:border-color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out);}
+.tc-def-groups:hover{border-color:var(--border-strong);}
+.tc-def-groups.is-active{border-color:var(--primary-border);background:var(--primary-soft);}
+.tc-def-groups-label{display:inline-flex;align-items:center;gap:4px;height:100%;padding:0 2px 0 8px;color:var(--text-3);font-size:11px;font-weight:600;white-space:nowrap;user-select:none;}
+.tc-def-groups-label svg{width:13px;height:13px;}
+.tc-def-groups.is-active .tc-def-groups-label{color:var(--primary-fg);}
+.tc-def-groups .tc-def-gselect{height:28px;flex:0 0 auto;padding:0 21px 0 3px;border:0;border-radius:0;background-color:transparent;background-position:right 4px center;background-size:12px;color:var(--text-2);}
+.tc-def-groups .tc-def-gselect:hover{background-color:transparent;color:var(--text);}
+.tc-def-groups .tc-def-gselect:focus{outline:none;box-shadow:inset 0 0 0 1px var(--primary-border);}
+.tc-def-groups .tc-def-gselect.is-filtered{background-color:transparent;color:var(--primary-fg);}
+.tc-def-groups .tc-def-gselect + .tc-def-gselect{padding-left:8px;border-left:1px solid var(--border);}
 .tc-defbar.is-expanded .tc-def-more{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
 .tc-defbar .def-more-only{display:none;}
 .tc-defbar.is-expanded .def-more-only{display:inline-flex;}
@@ -519,6 +564,16 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .tc-def-pri .pdot{font-size:12px;white-space:nowrap;}
 .tc-def-head{height:34px;padding:0 14px;background:var(--tbl-head);border-bottom:1px solid var(--border);font-size:11px;letter-spacing:.01em;color:var(--text-3);font-weight:550;}
 .tc-def-head .ta-r{text-align:right;}
+/* 列头排序：按钮外观与列头一致，只在悬停/激活时露箭头，避免表头变成一排按钮 */
+.tc-def-sort{display:inline-flex;align-items:center;gap:3px;padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;color:inherit;cursor:pointer;border-radius:4px;}
+.tc-def-sort:hover{color:var(--text);}
+.tc-def-sort:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.tc-def-sort.on{color:var(--text-2);font-weight:650;}
+.tc-def-sort-arrow{display:inline-flex;justify-content:center;width:9px;font-size:10px;line-height:1;color:var(--primary);}
+/* 关系快筛：只看我提的 / 我负责的 / 待我回归，放在列表上方单独一行，不挤常用筛选 */
+.tc-def-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;}
+.tc-def-quick[hidden]{display:none;}
+.tc-def-quick-label{font-size:11px;color:var(--text-3);margin-right:2px;}
 .tc-def-row{min-height:48px;border-bottom:1px solid var(--border);cursor:pointer;}
 .tc-def-row:last-child{border-bottom:none;}
 .tc-def-row:hover{background:var(--surface-hover);}
@@ -579,7 +634,13 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .tc-dgrp-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .tc-dgrp-count{font-size:11px;font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .tc-dgrp-open{margin-left:auto;font-size:11px;font-weight:500;color:var(--text-3);font-variant-numeric:tabular-nums;}
-.tc-dgrp.is-collapsed .tc-def-row{display:none;}
+.tc-dgrp.is-collapsed > .tc-dgrp-body{display:none;}
+/* 二级分组：主段内嵌一层浅色段头，缩进补出层级，行宽保持不变以免列错位 */
+.tc-dgrp-sub-head{padding:6px 14px 6px 30px;background:var(--surface);font-size:11.5px;font-weight:600;color:var(--text-2);}
+.tc-dgrp-sub-head:hover{background:var(--surface-hover);}
+.tc-dgrp-sub-head .tc-dgrp-caret{color:var(--text-3);}
+.tc-dgrp-sub-head .tc-dgrp-count{font-size:11px;font-weight:500;}
+.tc-dgrp-sub-head .tc-dgrp-open{font-size:11px;}
 .tc-def-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--text-3);}
 .tc-def-foot > span:first-child{display:inline-flex;align-items:center;gap:7px;}
 @media (max-width:1100px){
@@ -608,6 +669,12 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-defbar .mini-select{flex:1 1 calc(50% - 4px);min-width:0;}
   .tc-def-endtools{flex:1 1 100%;justify-content:flex-end;margin-left:0;}
   .tc-def-endtools .mini-select{flex:0 1 auto;min-width:0;}
+  .tc-def-groups{flex:0 1 auto;min-width:0;margin-left:0;}
+  .tc-def-groups .tc-def-gselect{flex:0 1 auto;min-width:0;max-width:132px;}
+  /* 窄屏关系快筛横滑一行，不额外占两行高度 */
+  .tc-def-quick{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px;scrollbar-width:none;}
+  .tc-def-quick::-webkit-scrollbar{display:none;}
+  .tc-dgrp-sub-head{padding-left:24px;}
 }
 /* 表格行：按原型列头对齐（编号 / 用例 / 分组 / 优先级 / 最近结果 / 执行人 / 更新 / 操作） */
 /* 操作列宽度由脚本统一测量（--tc-acts-w）：每行是独立 grid，写 auto 会被行内按钮撑成不同宽度，
@@ -1228,7 +1295,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-setd-who-n{margin-left:0;flex:1 1 100%;}
 }
 
-/* 测试报告：项目内最近一轮执行结果汇总 */
+/* 测试报告：项目内每个用例最近一次执行结果汇总 */
 .view.rep-mode #tcFilterBar .tc-search,
 .view.rep-mode #tcModule,
 .view.rep-mode #tcPri,
@@ -1243,8 +1310,17 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .rep-actions{display:flex;gap:6px;flex:0 0 auto;}
 .rep-tiles{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:14px;}
 /* 报告页骨架对齐原型：导出范围 banner + KPI + 主列 / 右侧章节导航 */
-.rep-scope-note{display:flex;align-items:center;gap:6px;margin:-4px 0 12px;font-size:11.5px;color:var(--text-3);}
+.rep-scope-note{display:flex;align-items:center;gap:6px;margin:-4px 0 4px;font-size:11.5px;color:var(--text-3);}
 .rep-scope-note svg{flex:0 0 auto;}
+.rep-span-note{margin:0 0 12px 18px;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+/* 缺陷小结：失败区的状态构成 + 严重度分布，先给结论再看逐条 */
+.rep-bugbrief{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--border);background:var(--surface-sunken);}
+.rep-bugbrief-k{font-size:11px;font-weight:650;color:var(--text-3);}
+.rep-bugsev{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--text-2);}
+.rep-stale{margin-top:2px;font-size:11px;color:var(--warning-fg);}
+/* 复制简报弹层：等宽文本区便于核对后再复制 */
+.rep-brief-text{width:100%;min-height:240px;max-height:52vh;resize:vertical;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface-sunken);color:var(--text);font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;}
 .rep-evidence-body{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 14px 6px;}
 .rep-evidence-main{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:3px;}
 .rep-evidence-main b{font-size:13px;color:var(--text);font-weight:650;}
@@ -1319,7 +1395,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .rep-cov-row:last-child{border-bottom:none;}
 .rep-cov-row > span:first-child{flex:1 1 auto;min-width:0;color:var(--text);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .rep-cov-row > span:nth-child(2){color:var(--text-3);white-space:nowrap;}
-/* 执行统计聚合：按执行人 / 环境 / 轮次的通过率 */
+/* 执行统计聚合：按执行人 / 环境 / 用例内执行次数的通过率 */
 .rep-runstats .rs-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:0;padding:10px 14px 0;}
 .rs-col h4{margin:0 0 8px;font-size:13px;color:var(--text-2);font-weight:650;}
 .rs-rows{display:flex;flex-direction:column;gap:7px;}
@@ -1373,7 +1449,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .rs-drill-mute{color:var(--text-3);}
 .rs-drill-more{margin:8px 0 0;}
 @media (max-width:900px){.rs-drill-table{min-width:640px;}}
-/* 报告 KPI 卡下钻：四卡可点开明细弹层，结果 chip 切换明细范围 */
+/* 报告 KPI 卡下钻：五卡可点开明细弹层，结果 chip 切换明细范围 */
 .rep-kpi.is-drill{position:relative;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out);}
 .rep-kpi.is-drill:hover{border-color:var(--primary);background:var(--surface-hover);}
 .rep-kpi.is-drill:focus-visible{outline:2px solid var(--primary);outline-offset:1px;}

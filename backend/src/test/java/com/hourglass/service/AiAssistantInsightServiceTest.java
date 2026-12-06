@@ -3,10 +3,16 @@ package com.hourglass.service;
 import com.hourglass.dto.AiAssistantContext;
 import com.hourglass.dto.AiAssistantFact;
 import com.hourglass.dto.AiAssistantResponse;
+import com.hourglass.dto.CaseCoverageRow;
+import com.hourglass.dto.PageResult;
+import com.hourglass.dto.ProjectRiskView;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.ReviewResponse;
 import com.hourglass.dto.TaskListResponse;
+import com.hourglass.dto.TestPlanView;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
@@ -47,10 +53,16 @@ class AiAssistantInsightServiceTest {
     private final ActivityService activityService = mock(ActivityService.class);
     private final WorkspaceMetaCache metaCache = mock(WorkspaceMetaCache.class);
     private final UserMapper userMapper = mock(UserMapper.class);
+    private final TestPlanService testPlanService = mock(TestPlanService.class);
+    private final TestCaseService testCaseService = mock(TestCaseService.class);
+    private final BranchService branchService = mock(BranchService.class);
+    private final ProjectRiskService projectRiskService = mock(ProjectRiskService.class);
+    private final ReviewService reviewService = mock(ReviewService.class);
 
     private final AiAssistantInsightService service = new AiAssistantInsightService(
             requirementService, projectAccess, taskQuery, managerService, versionPhaseService,
-            deliveryNoteService, versionReleaseService, demandService, activityService, metaCache, userMapper);
+            deliveryNoteService, versionReleaseService, demandService, activityService, metaCache, userMapper,
+            testPlanService, testCaseService, branchService, projectRiskService, reviewService);
 
     @Test
     void detectRoutesDataQuestionsButNotHowToOrWrites() {
@@ -59,6 +71,12 @@ class AiAssistantInsightServiceTest {
         assertEquals("team_load", service.detect("谁最忙？", null));
         assertEquals("demand_gaps", service.detect("有哪些需求没排期？", null));
         assertEquals("release_readiness", service.detect("v2.3 能发了吗？", null));
+        assertEquals("test_plan_progress", service.detect("测试计划进度怎么样？", null));
+        assertEquals("test_coverage", service.detect("问下测试覆盖率", null));
+        assertEquals("test_coverage", service.detect("哪些需求还没有用例覆盖？", null));
+        assertEquals("branch_progress", service.detect("这个项目的分支进展怎么样？", null));
+        assertEquals("risk_register", service.detect("还有哪些高风险没关闭？", null));
+        assertEquals("review_week", service.detect("这周团队完成了什么？", null));
 
         AiAssistantContext demand = new AiAssistantContext();
         demand.setDemandId("D1");
@@ -168,6 +186,143 @@ class AiAssistantInsightServiceTest {
         assertTrue(res.getAnswer().contains("没有取到数据"));
     }
 
+    @Test
+    void testPlanProgressAggregatesVisibleProjectPlans() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        TestPlanView running = plan("回归计划", "running", 10, 6, 5, 1, 0, 1, 2);
+        TestPlanView done = plan("冒烟", "done", 5, 5, 5, 0, 0, 0, 0);
+        when(testPlanService.page(WS, USER, "P1", null, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(running, done), 2, 0, 100));
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        AiAssistantResponse res = service.run("test_plan_progress", USER, WS, null, "测试计划进度怎么样", args);
+
+        assertNotNull(res);
+        assertFact(res, "测试计划", "2 个 · 执行中 1 个");
+        assertFact(res, "已执行", "11 / 15 条");
+        assertFact(res, "通过率", "100.0%");
+        assertFact(res, "失败", "1 条");
+        assertFact(res, "转出缺陷", "2 个");
+        assertTrue(res.getAnswer().contains("失败 1 条"));
+    }
+
+    @Test
+    void coverageCountsUncoveredDemandsAndExecutedCases() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(testCaseService.coverage(WS, USER, "P1")).thenReturn(Arrays.asList(
+                coverageRow("D1", "登录", 3, 1, 1, 0, 1),
+                coverageRow("D2", "导出", 0, 0, 0, 0, 0),
+                coverageRow(null, "未关联需求", 2, 0, 0, 0, 2)));
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        AiAssistantResponse res = service.run("test_coverage", USER, WS, null, "测试覆盖率", args);
+
+        assertNotNull(res);
+        assertFact(res, "需求覆盖", "1 / 2 个 · 50%");
+        assertFact(res, "未覆盖需求", "1 个");
+        assertFact(res, "用例执行覆盖", "2 / 5 条 · 40%");
+        assertFact(res, "未关联需求用例", "2 条");
+        assertTrue(res.getAnswer().contains("需求覆盖率 50%"));
+    }
+
+    private CaseCoverageRow coverageRow(String demandId, String title, int total, int passed, int failed,
+                                        int blocked, int untested) {
+        CaseCoverageRow row = new CaseCoverageRow();
+        row.setDemandId(demandId);
+        row.setDemandTitle(title);
+        row.setCaseTotal(total);
+        row.setPassed(passed);
+        row.setFailed(failed);
+        row.setBlocked(blocked);
+        row.setSkipped(0);
+        row.setUntested(untested);
+        row.setBugCount(0);
+        return row;
+    }
+
+    @Test
+    void branchProgressCountsStatusesAndLinkedTasks() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(branchService.list(WS, USER, "P1")).thenReturn(Arrays.asList(
+                branch("feature/login", "dev", 3, 1, "张三"),
+                branch("feature/pay", "merging", 2, 2, null),
+                branch("release/1.2", "released", 5, 5, null)));
+
+        AiAssistantResponse res = service.run("branch_progress", USER, WS, null, "分支进展", null);
+
+        assertNotNull(res);
+        assertFact(res, "分支", "3 条");
+        assertFact(res, "开发中", "1 条");
+        assertFact(res, "待合并", "1 条");
+        assertFact(res, "已发布", "1 条");
+        assertFact(res, "关联工作项完成", "8 / 10 条");
+        assertTrue(res.getAnswer().contains("待合并 1"));
+    }
+
+    @Test
+    void riskRegisterHighlightsOpenRisks() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        Map<String, Object> counts = new HashMap<String, Object>();
+        counts.put("active", 2);
+        counts.put("high", 1);
+        counts.put("reviewOverdue", 1);
+        counts.put("dueSoon", 1);
+        counts.put("stale", 0);
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("counts", counts);
+        data.put("items", Arrays.asList(
+                risk("数据迁移失败", "P1", "支付网关", true, true, false, "open", "张三"),
+                risk("依赖延期", "P1", "支付网关", false, false, true, "monitoring", "李四"),
+                risk("已关闭风险", "P1", "支付网关", false, false, false, "closed", null)));
+        when(projectRiskService.list(WS, USER, "P1", null, null)).thenReturn(data);
+
+        AiAssistantResponse res = service.run("risk_register", USER, WS, null, "还有哪些高风险", null);
+
+        assertNotNull(res);
+        assertFact(res, "未关闭风险", "2 条");
+        assertFact(res, "高风险", "1 条");
+        assertFact(res, "复盘逾期", "1 条");
+        assertFact(res, "7 天内复盘", "1 条");
+        assertTrue(res.getAnswer().contains("2 条未关闭风险"));
+    }
+
+    @Test
+    void reviewWeekUsesPersonalScopeForRegularMember() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(projectAccess.roleOf(WS, USER)).thenReturn("member");
+        ReviewResponse review = new ReviewResponse();
+        review.setLabel("本周");
+        review.setWeekStart("2026-11-30");
+        review.setWeekEnd("2026-12-06");
+        ReviewResponse.Stats stats = new ReviewResponse.Stats();
+        stats.setDone(3);
+        stats.setWithDue(2);
+        stats.setOnTimeRate(100);
+        stats.setLate(0);
+        review.setStats(stats);
+        review.setDoing(2);
+        review.setOpenP0(0);
+        ReviewResponse.WorkMinutes minutes = new ReviewResponse.WorkMinutes();
+        minutes.setMineWeek(150);
+        review.setWorkMinutes(minutes);
+        when(reviewService.review(eq(WS), eq(USER), any(), any(), eq(true))).thenReturn(review);
+
+        AiAssistantResponse res = service.run("review_week", USER, WS, null, "这周团队完成了什么", null);
+
+        assertNotNull(res);
+        assertFact(res, "完成", "3 项");
+        assertFact(res, "按期率", "100%");
+        assertFact(res, "本周期工时", "2.5 h");
+        assertTrue(res.getAnswer().contains("完成 3 项"));
+    }
+
     private static void assertFact(AiAssistantResponse res, String label, String value) {
         for (AiAssistantFact f : res.getFacts()) {
             if (label.equals(f.getLabel())) {
@@ -176,6 +331,45 @@ class AiAssistantInsightServiceTest {
             }
         }
         throw new AssertionError("没有找到指标：" + label);
+    }
+
+    private static TestPlanView plan(String name, String status, int cases, int executed, int passed,
+                                     int failed, int blocked, int skipped, int defects) {
+        TestPlanView v = new TestPlanView();
+        v.setName(name);
+        v.setStatus(status);
+        v.setCaseCount(cases);
+        v.setExecutedCount(executed);
+        v.setPassedCount(passed);
+        v.setFailedCount(failed);
+        v.setBlockedCount(blocked);
+        v.setSkippedCount(skipped);
+        v.setDefectCount(defects);
+        return v;
+    }
+
+    private static DevBranch branch(String name, String status, int tasks, int done, String owner) {
+        DevBranch b = new DevBranch();
+        b.setName(name);
+        b.setStatus(status);
+        b.setTaskCount(tasks);
+        b.setDoneCount(done);
+        b.setOwner(owner);
+        return b;
+    }
+
+    private static ProjectRiskView risk(String title, String reqId, String projectName, boolean high,
+                                        boolean reviewOverdue, boolean dueSoon, String status, String owner) {
+        ProjectRiskView v = new ProjectRiskView();
+        v.setTitle(title);
+        v.setReqId(reqId);
+        v.setProjectName(projectName);
+        v.setHigh(high);
+        v.setReviewOverdue(reviewOverdue);
+        v.setDueSoon(dueSoon);
+        v.setStatus(status);
+        v.setOwnerName(owner);
+        return v;
     }
 
     private static ReqProgress project(String id, String name) {

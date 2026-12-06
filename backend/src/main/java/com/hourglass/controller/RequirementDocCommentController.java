@@ -2,6 +2,8 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.dto.ReqDocCommentEditRequest;
+import com.hourglass.dto.ReqDocCommentReactRequest;
 import com.hourglass.dto.ReqDocCommentRequest;
 import com.hourglass.dto.ReqDocCommentResolveRequest;
 import com.hourglass.dto.ReqDocCommentView;
@@ -64,6 +66,26 @@ public class RequirementDocCommentController {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(commentService.create(userId, ws.getId(), docId, req));
+    }
+
+    @PutMapping("/api/req-docs/{docId}/comments/{commentId}")
+    public ApiResult<ReqDocCommentView> edit(@PathVariable String docId,
+                                             @PathVariable String commentId,
+                                             @Valid @RequestBody ReqDocCommentEditRequest req,
+                                             @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(commentService.edit(userId, ws.getId(), docId, commentId, req));
+    }
+
+    @PostMapping("/api/req-docs/{docId}/comments/{commentId}/reaction")
+    public ApiResult<ReqDocCommentView> react(@PathVariable String docId,
+                                              @PathVariable String commentId,
+                                              @Valid @RequestBody ReqDocCommentReactRequest req,
+                                              @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(commentService.react(userId, ws.getId(), docId, commentId, req.getEmoji()));
     }
 
     @PutMapping("/api/req-docs/{docId}/comments/{commentId}/resolve")

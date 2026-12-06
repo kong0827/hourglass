@@ -67,6 +67,10 @@ public class UserService implements UserDetailsService {
     @Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMemberMapper;
 
+    /** 项目集级授权，账号删除时清理；单测不注入时为 null */
+    @Autowired(required = false)
+    private com.hourglass.mapper.ProjectSetMemberMapper projectSetMemberMapper;
+
     @Value("${app.auth.username:admin}")
     private String bootstrapUser;
 
@@ -365,6 +369,9 @@ public class UserService implements UserDetailsService {
         // 退出所有共享空间 + 清空个人空间配置数据
         memberMapper.deleteAllByUser(id);
         projectMemberMapper.deleteAllByUser(id);
+        if (projectSetMemberMapper != null) {
+            projectSetMemberMapper.deleteAllByUser(id);
+        }
         if (projectMemberRoleMapper != null) {
             projectMemberRoleMapper.deleteAllByUser(id);
         }

@@ -25,6 +25,8 @@ public class VersionTestOverviewResponse {
     private int caseTotal;
     private int requiredCount;
     private List<TestPlanView> plans = new ArrayList<TestPlanView>();
+    /** 覆盖项目测试编排：按项目汇总范围与计划，缺计划的覆盖项目可一键补建 */
+    private List<VersionTestProjectRow> projects = new ArrayList<VersionTestProjectRow>();
     /** 最近 20 轮，轮次倒序 */
     private List<VersionTestSubmissionView> submissions = new ArrayList<VersionTestSubmissionView>();
     private List<VersionTestMemberOption> members = new ArrayList<VersionTestMemberOption>();

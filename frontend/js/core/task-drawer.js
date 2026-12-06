@@ -3410,7 +3410,9 @@ function openTaskDrawer(colId, task, defaults){
     if(btnRestoreItem) btnRestoreItem.hidden = true;
     if(btnTaskNew) btnTaskNew.hidden = true;
     startedDone = false;
-    iTitle.value = ""; setTaskDescContent("");
+    /* 从需求详情拆解时带入需求标题与描述，避免用户重打一遍；仍可全部改写 */
+    iTitle.value = (defaults && defaults.title) || "";
+    setTaskDescContent((defaults && defaults.description) || "");
     /* 甘特图双击空白处新建时预填起止日期；普通入口保持为空 */
     iStart.value = (defaults && defaults.startDate) || "";
     iDue.value = (defaults && defaults.dueDate) || "";

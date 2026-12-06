@@ -251,7 +251,9 @@
       rp.environment AS environment, rp.coverage AS coverage, rp.status AS status,
       rp.revision AS revision, rp.notes AS notes, rp.risks AS risks,
       (SELECT COUNT(*) FROM version_release_plan_task pt
-        WHERE pt.workspace_id = rp.workspace_id AND pt.plan_id = rp.id) AS plannedTaskCount
+        WHERE pt.workspace_id = rp.workspace_id AND pt.plan_id = rp.id) AS plannedTaskCount,
+      (SELECT COUNT(*) FROM version_release_plan_watch w
+        WHERE w.workspace_id = rp.workspace_id AND w.plan_id = rp.id) AS watcherCount
     FROM version_release_plan rp
     INNER JOIN project_version pv ON pv.workspace_id = rp.workspace_id AND pv.id = rp.version_id
     INNER JOIN requirement r ON r.workspace_id = pv.workspace_id AND r.id = pv.req_id

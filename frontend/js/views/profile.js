@@ -965,9 +965,15 @@ function loadAiTriggers(){
 function renderAiTriggers(list){
   var box = $("meAiTriggerList");
   if(!box) return;
+  var eventLabels = {
+    "demand.changed": "需求变更",
+    "task.changed": "工作项变更",
+    "version.published": "版本发布",
+    "test.failed": "用例执行失败"
+  };
   box.innerHTML = list.length ? list.map(function(t){
     var rule = t.triggerType === "schedule" ? (t.scheduleCron || "—") :
-      (t.eventType === "demand.changed" ? "需求变更" : "工作项变更");
+      (eventLabels[t.eventType] || t.eventType || "工作项变更");
     var project = aiGovernanceProjects.filter(function(p){ return p.id === t.projectId; })[0];
     return '<div class="ai-governance-row ai-trigger-row"><div><b>' + esc(t.name || "未命名触发器") + '</b>' +
       '<small>' + esc(rule) + (t.projectId ? " · " + esc(project ? project.name : t.projectId) : " · 当前空间") + '</small>' +

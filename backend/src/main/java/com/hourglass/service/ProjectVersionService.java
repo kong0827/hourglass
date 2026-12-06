@@ -108,9 +108,16 @@ public class ProjectVersionService {
     }
 
     public List<ProjectVersion> list(String workspaceId, String reqId, String userId) {
+        return list(workspaceId, reqId, userId, false);
+    }
+
+    /** includeCovering=true 时把覆盖本项目的集级版本也纳入候选（测试计划关联用）。 */
+    public List<ProjectVersion> list(String workspaceId, String reqId, String userId, boolean includeCovering) {
         requireProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, reqId);
-        List<ProjectVersion> versions = versionMapper.selectByReq(workspaceId, reqId);
+        List<ProjectVersion> versions = includeCovering
+                ? versionMapper.selectByReqCovering(workspaceId, reqId)
+                : versionMapper.selectByReq(workspaceId, reqId);
         versions.sort((a, b) -> {
             int byStatus = Integer.compare(versionStatusRank(a.getStatus()), versionStatusRank(b.getStatus()));
             if (byStatus != 0) {
@@ -617,7 +624,17 @@ public class ProjectVersionService {
             throw AppException.badRequest("版本已有成功正式发布记录，内容成员关系已冻结");
         }
         String reason = Texts.trimToNull(reasonRaw);
-        if (reason == null) throw AppException.badRequest("请填写任务版本调整原因");
+        /* 只增不减属于低风险调整：不拦用户，自动记一条可追溯的原因；
+           移出会缩小交付范围、影响被移出方的排期，仍必须由人说明。 */
+        if (reason == null) {
+            int added = 0, removed = 0;
+            for (Task task : changed) {
+                if (selected.contains(task.getId())) added++;
+                else removed++;
+            }
+            if (removed > 0) throw AppException.badRequest("请填写任务版本调整原因（移出工作项时必填）");
+            reason = "新增 " + added + " 项工作项到版本「" + version.getName() + "」";
+        }
         /* 版本内容调整与新建版本同口径：项目写成员即可，锁后复核一次 */
         projectAccess.assertWriteForUpdate(version.getWorkspaceId(), userId, version.getReqId());
         for (Task previous : changed) {

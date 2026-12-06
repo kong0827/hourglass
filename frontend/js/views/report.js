@@ -623,4 +623,12 @@ if($("reportBody")){
   });
 }
 
-export { enterReportView, loadReport };
+/* 助手上下文：当前报表范围的项目与版本；项目集范围不当作单个项目 */
+function aiContext(){
+  return {
+    projectId: reqId && reqId.indexOf("set:") !== 0 ? reqId : null,
+    versionId: versionId || null
+  };
+}
+
+export { enterReportView, loadReport, aiContext };

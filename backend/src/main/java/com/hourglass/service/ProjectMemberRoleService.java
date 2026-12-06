@@ -68,9 +68,13 @@ public class ProjectMemberRoleService {
         boolean canEdit = canEditRole(workspaceId, project, viewerId);
         Map<String, ProjectMemberRole> roles = rolesByUser(workspaceId, project.getId());
         Map<String, String> grants = new HashMap<String, String>();
+        Map<String, String> grantOrigins = new HashMap<String, String>();
         for (ProjectMember pm : projectMemberMapper.selectByWorkspace(workspaceId)) {
             if (project.getId().equals(pm.getProjectId())) {
                 grants.put(pm.getUserId(), pm.getAccess());
+                if (pm.getOrigin() != null) {
+                    grantOrigins.put(pm.getUserId(), pm.getOrigin());
+                }
             }
         }
 
@@ -105,7 +109,7 @@ public class ProjectMemberRoleService {
             view.setRoleSource(MemberLabelRules.roleSource(primary, job));
             view.setSecondaryRoleTitles(secondaryOf(row));
             view.setAccess(access);
-            view.setSource(sourceOf(project, m));
+            view.setSource(sourceOf(project, m, grantOrigins.get(m.getUserId())));
             view.setCanEditRole(canEdit);
             views.add(view);
         }
@@ -295,8 +299,8 @@ public class ProjectMemberRoleService {
         return projectAccess.canManageProject(workspaceId, userId, project.getId(), project.getOwnerUserId());
     }
 
-    /** 来源解释的是“为什么能看到”，不是权限值本身。 */
-    private static String sourceOf(Requirement project, WorkspaceMember m) {
+    /** 来源解释的是“为什么能看到”，不是权限值本身。项目集继承与项目级覆盖分开显示。 */
+    private static String sourceOf(Requirement project, WorkspaceMember m, String origin) {
         if (project.getOwnerUserId() != null && project.getOwnerUserId().equals(m.getUserId())) {
             return "项目负责人";
         }
@@ -305,6 +309,12 @@ public class ProjectMemberRoleService {
         }
         if (ProjectAccessService.ROLE_ADMIN.equals(m.getRole())) {
             return "空间管理员";
+        }
+        if (ProjectAccessService.ORIGIN_SET.equals(origin)) {
+            return "项目集授权";
+        }
+        if (ProjectAccessService.ORIGIN_PROJECT.equals(origin)) {
+            return "项目授权";
         }
         if (!ProjectAccessService.isAssigned(m)) {
             return "空间默认参与";

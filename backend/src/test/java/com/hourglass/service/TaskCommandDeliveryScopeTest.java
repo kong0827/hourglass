@@ -31,6 +31,7 @@ class TaskCommandDeliveryScopeTest {
     private final DemandMapper demands = mock(DemandMapper.class);
     private final ProjectVersionMapper versions = mock(ProjectVersionMapper.class);
     private final VersionTaskMapper bindings = mock(VersionTaskMapper.class);
+    private final VersionProjectMapper versionProjects = mock(VersionProjectMapper.class);
     private final TaskSupport support = mock(TaskSupport.class);
     private final TaskAuditLogger audit = mock(TaskAuditLogger.class);
     private final DeliveryScopeLock locks = mock(DeliveryScopeLock.class);
@@ -55,6 +56,7 @@ class TaskCommandDeliveryScopeTest {
     @BeforeEach
     void prepare() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "publications", publications);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
         when(tasks.update(any(Task.class))).thenReturn(1);
         // 这些用例聚焦交付权限，负责人成员可见性使用合法基线。
         when(access.canView(eq("W1"), anyString(), anyString())).thenReturn(true);
@@ -707,6 +709,58 @@ class TaskCommandDeliveryScopeTest {
         req.setVersionIds(Collections.singletonList("V2"));
         req.setVersionChangeReason("变更");
         assertThrows(AppException.class, () -> update(req));
+        verify(bindings, never()).insertBatch(anyString(), anyString(), anyList());
+    }
+
+    /* 集级版本：任务属于覆盖项目 R2，已绑定的版本 V9 由 R1 创建、经 version_project 覆盖 R2。
+       普通保存沿用旧绑定（versionIds 未传），覆盖关系放行后保存成功且不改绑定。 */
+    @Test
+    void setVersionCoveredProjectTaskCanBeSavedByOwningProjectCoverage() {
+        old.setReqId("R2");
+        old.setItemNo(7);
+        old.setDemandId(null);
+        Requirement r2 = new Requirement();
+        r2.setId("R2");
+        r2.setWorkspaceId("W1");
+        when(projects.selectById("R2")).thenReturn(r2);
+        version("V9", "planned", "R1");
+        when(versionProjects.selectProjectIds("W1", "V9"))
+                .thenReturn(Arrays.asList("R1", "R2"));
+        persistedBindings.put("K1", new ArrayList<String>(Collections.singletonList("V9")));
+        TaskSaveRequest req = request();
+        req.setReqId("R2");
+        req.setDemandId("");
+
+        Task result = service.update("U1", "W1", "K1", req);
+
+        assertEquals(Collections.singletonList("V9"), result.getVersionIds());
+        verify(versionProjects).selectProjectIds("W1", "V9");
+        verify(tasks).update(any(Task.class));
+        verify(bindings, never()).deleteByTaskId(anyString(), anyString());
+        verify(bindings, never()).insertBatch(anyString(), anyString(), anyList());
+    }
+
+    /* 集级版本覆盖不到的项目仍按旧口径拒绝：V9 归属 R1 且只覆盖 R1，R3 的任务不能沿用该绑定。 */
+    @Test
+    void uncoveredProjectTaskStillRejectedForSetVersion() {
+        old.setReqId("R3");
+        old.setItemNo(7);
+        old.setDemandId(null);
+        Requirement r3 = new Requirement();
+        r3.setId("R3");
+        r3.setWorkspaceId("W1");
+        when(projects.selectById("R3")).thenReturn(r3);
+        version("V9", "planned", "R1");
+        when(versionProjects.selectProjectIds("W1", "V9")).thenReturn(Collections.singletonList("R1"));
+        persistedBindings.put("K1", new ArrayList<String>(Collections.singletonList("V9")));
+        TaskSaveRequest req = request();
+        req.setReqId("R3");
+        req.setDemandId("");
+
+        AppException failure = assertThrows(AppException.class, () -> service.update("U1", "W1", "K1", req));
+
+        assertTrue(failure.getMessage().contains("不属于任务所在项目"), failure.getMessage());
+        verify(tasks, never()).update(any());
         verify(bindings, never()).insertBatch(anyString(), anyString(), anyList());
     }
 

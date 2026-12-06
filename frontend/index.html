@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="css/workcolumn.css" />
 <link rel="stylesheet" href="css/version.css" />
 <link rel="stylesheet" href="css/set-versions.css" />
+<link rel="stylesheet" href="css/version-guide.css" />
 <link rel="stylesheet" href="css/tour.css" />
 <link rel="stylesheet" href="css/ai-tour.css" />
 <link rel="stylesheet" href="css/plan-wizard.css" />
@@ -211,9 +212,10 @@
         </button>
         <button class="nav-exp" type="button" data-nav-exp="phase" aria-label="展开版本" aria-expanded="false"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg></button>
         <div class="nav-sub">
-          <button class="nav-sub-item" type="button" data-view="phase">版本列表</button>
           <button class="nav-sub-item" type="button" data-view="set-versions">项目集版本</button>
+          <button class="nav-sub-item" type="button" data-view="phase" data-sub-alias="version-guide">版本列表</button>
           <button class="nav-sub-item" type="button" data-view="release">发布计划</button>
+          <button class="nav-sub-item" type="button" data-view="record">记录发布</button>
           <button class="nav-sub-item" type="button" data-view="delivery">交付报告</button>
         </div>
       </div>
@@ -356,6 +358,7 @@
           </button>
           <div class="menu" id="helpMenu" hidden style="right:0;top:calc(100% + 6px);min-width:180px">
             <button class="menu-item" type="button" data-help="shortcuts">快捷键帮助 <span class="k">?</span></button>
+            <button class="menu-item" type="button" data-help="version-guide">版本与发布引导</button>
             <button class="menu-item" type="button" data-help="manual">帮助中心</button>
             <button class="menu-item" type="button" data-help="github">GitHub 仓库</button>
           </div>
@@ -1247,6 +1250,11 @@
         <div id="setVersionsBody"></div>
       </section>
 
+      <!-- ===== 版本与发布引导：怎么建、怎么排、怎么推（#/version-guide） ===== -->
+      <section class="view" id="view-version-guide" aria-label="版本与发布引导">
+        <div id="versionGuideBody"></div>
+      </section>
+
       <!-- ===== 版本详情子页（从版本卡 / 全部版本 / 发布计划 / 驾驶舱穿透） ===== -->
       <section class="view" id="view-version" aria-label="版本详情">
         <div id="versionBody"></div>
@@ -1380,9 +1388,26 @@
           <div class="reqdoc-tree" id="reqDocTree" hidden></div>
           <!-- 看板：按状态分列，拖拽卡片流转状态 -->
           <div class="reqdoc-kanban" id="reqDocKanban" hidden></div>
-          <!-- 阅读：左树右文，树上选文档右侧直接读 -->
+          <!-- 阅读：左树右文，树上选文档右侧直接读；顶部一条阅读工具条脱离正文 -->
           <div class="reqdoc-split" id="reqDocSplit">
-            <div class="reqdoc-split-tree" id="reqDocSplitTree"></div>
+            <div class="rrd-bar" id="rrdBar" hidden></div>
+            <div class="reqdoc-split-tree" id="reqDocTreePanel">
+              <div class="rsp-head">
+                <div class="rsp-tabs" role="tablist" aria-label="目录与大纲">
+                  <button class="rsp-tab" type="button" role="tab" data-rsp-tab="tree" aria-selected="true">目录</button>
+                  <button class="rsp-tab" type="button" role="tab" data-rsp-tab="toc" aria-selected="false">大纲</button>
+                </div>
+                <button class="rsp-collapse" type="button" data-rsp-collapse aria-label="收起目录面板" title="收起目录，正文占满宽度">
+                  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/><path d="m12.4 7.8-2.2 2.2 2.2 2.2"/></svg>
+                </button>
+              </div>
+              <div class="rsp-tree" id="reqDocSplitTree"></div>
+              <div class="rsp-outline" id="reqDocSplitOutline" hidden></div>
+            </div>
+            <button class="rsp-rail" id="reqDocTreeRail" type="button" data-rsp-rail aria-label="展开目录面板" title="展开目录">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/><path d="m9.4 7.8 2.2 2.2-2.2 2.2"/></svg>
+              <span class="rsp-rail-txt">目录</span>
+            </button>
             <div class="rs-tree-resizer" id="reqDocTreeResizer" role="separator" aria-orientation="vertical" aria-label="拖动调整文档目录宽度，双击复位" tabindex="0" title="拖动调整目录宽度 · 双击复位"><span class="wchip"></span></div>
             <div class="reqdoc-reader" id="reqDocReader">
               <div class="rrd-empty">
@@ -2082,7 +2107,7 @@
             </span>
             <span class="tc-covctl" id="tcCovCtl" hidden>
               <button class="tc-cov-chip" type="button" data-cov-filter="uncovered" aria-pressed="false" title="只看没有用例覆盖的需求">只看未覆盖</button>
-              <button class="tc-cov-chip" type="button" data-cov-filter="failed" aria-pressed="false" title="只看最近一轮有失败用例的需求">只看失败</button>
+              <button class="tc-cov-chip" type="button" data-cov-filter="failed" aria-pressed="false" title="只看最近一次执行有失败用例的需求">只看失败</button>
               <span class="tc-searchwrap tc-cov-search">
                 <span class="tc-search-ic" data-icon="search" aria-hidden="true"></span>
                 <input id="tcCovSearch" type="search" class="tc-search" placeholder="搜需求标题" aria-label="按需求标题搜索覆盖矩阵" autocomplete="off" />
@@ -2182,13 +2207,18 @@
             <select id="tcDefTag" class="mini-select def-more-only" aria-label="按标签筛选缺陷"></select>
             <select id="tcDefCreator" class="mini-select def-more-only" aria-label="按提出人筛选缺陷"></select>
             <input id="tcDefSearch" type="search" class="tc-search" placeholder="搜索本项目缺陷…" title="在所选项目内搜索缺陷 / 编号 / 用例 / 分类 / 标签 / 提出人" aria-label="在所选项目内搜索缺陷" />
-            <button class="btn sm soft" type="button" id="tcDefReset" title="恢复默认：全部项目 · 未关闭，并清除严重度、优先级、负责人、提出人、发现版本、分类、标签、分组与搜索"><span data-icon="refresh"></span>&nbsp;恢复默认</button>
+            <button class="btn sm soft" type="button" id="tcDefReset" title="恢复默认：全部项目 · 未关闭，并清除严重度、优先级、负责人、提出人、发现版本、分类、标签、关系快筛、排序、分组与搜索"><span data-icon="refresh"></span>&nbsp;恢复默认</button>
             <span class="tc-def-endtools">
+              <button class="btn sm ghost" type="button" id="tcDefExport" title="导出当前筛选与排序的缺陷为 CSV"><span data-icon="download"></span>&nbsp;导出</button>
               <span class="views-menu-wrap">
                 <button class="btn sm ghost" type="button" id="tcDefViewsBtn" aria-haspopup="true" aria-expanded="false" title="缺陷视图：保存当前项目、状态与筛选条件">视图列表</button>
                 <div class="menu popover" id="tcDefViewsMenu" hidden></div>
               </span>
-              <select id="tcDefGroupBy" class="mini-select" aria-label="分组维度" title="按维度分段显示缺陷"></select>
+              <span class="tc-def-groups" id="tcDefGroups">
+                <span class="tc-def-groups-label" aria-hidden="true"><span data-icon="layers"></span>分组</span>
+                <select id="tcDefGroupBy" class="mini-select tc-def-gselect" aria-label="分组维度" title="按维度分段显示缺陷"></select>
+                <select id="tcDefGroupBy2" class="mini-select tc-def-gselect" aria-label="二级分组" title="在主分组内再按维度分段（最多两级）" hidden></select>
+              </span>
             </span>
           </div>
           <div class="tc-filterbar tc-planbar" id="tcPlanBar" hidden>
@@ -2205,11 +2235,12 @@
             <button class="btn sm soft" type="button" id="tcPlanClearFilter" hidden title="清空计划搜索、状态与版本筛选"><span data-icon="close"></span>&nbsp;清空筛选</button>
           </div>
           <div class="tc-defects" id="tcDefects" hidden>
+            <div class="tc-def-quick" id="tcDefQuick" role="group" aria-label="关系快捷筛选" hidden></div>
             <div class="tc-def-stats" id="tcDefStats"></div>
             <div class="tc-def-metrics" id="tcDefMetrics" hidden></div>
             <div class="tc-def-card">
-              <div class="tc-def-head" aria-hidden="true">
-                <span class="ta-r">序号</span><span>严重度</span><span>优先级</span><span>缺陷</span><span>状态</span><span>负责人</span><span>提出人</span><span>发现版本</span><span>关联用例</span><span class="ta-r">更新</span>
+              <div class="tc-def-head" id="tcDefHead">
+                <span class="ta-r">序号</span><span><button class="tc-def-sort" type="button" data-def-sort="severity">严重度<span class="tc-def-sort-arrow" aria-hidden="true"></span></button></span><span><button class="tc-def-sort" type="button" data-def-sort="priority">优先级<span class="tc-def-sort-arrow" aria-hidden="true"></span></button></span><span>缺陷</span><span><button class="tc-def-sort" type="button" data-def-sort="status">状态<span class="tc-def-sort-arrow" aria-hidden="true"></span></button></span><span>负责人</span><span>提出人</span><span><button class="tc-def-sort" type="button" data-def-sort="version">发现版本<span class="tc-def-sort-arrow" aria-hidden="true"></span></button></span><span>关联用例</span><span class="ta-r"><button class="tc-def-sort" type="button" data-def-sort="updated">更新<span class="tc-def-sort-arrow" aria-hidden="true"></span></button></span>
               </div>
               <div id="tcDefRows"></div>
             </div>
@@ -4847,6 +4878,8 @@
                       <select id="meAiTriggerEvent">
                         <option value="demand.changed">需求变更</option>
                         <option value="task.changed">工作项变更</option>
+                        <option value="version.published">版本发布</option>
+                        <option value="test.failed">用例执行失败</option>
                       </select>
                     </div>
                     <div class="field ai-field-wide">

@@ -51,6 +51,8 @@ class DemandServiceScheduleTest {
     private final com.hourglass.mapper.TestCaseMapper cases = mock(com.hourglass.mapper.TestCaseMapper.class);
     private final com.hourglass.mapper.DemandCommentMapper demandComments =
             mock(com.hourglass.mapper.DemandCommentMapper.class);
+    private final com.hourglass.mapper.VersionProjectMapper versionProjects =
+            mock(com.hourglass.mapper.VersionProjectMapper.class);
     private final DeletionTraceService deletionTrace = mock(DeletionTraceService.class);
     private final NumberSeqService numberSeq = mock(NumberSeqService.class);
     private final com.hourglass.mapper.CategoryMapper categories =
@@ -78,6 +80,7 @@ class DemandServiceScheduleTest {
                 mock(com.hourglass.mapper.DemandDeliveryJudgementMapper.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "caseTaskMapper", caseTasks);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "demandCommentMapper", demandComments);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "taskAudit", taskAudit);
         lenient().when(demands.selectDetail(any(), anyString()))
                 .thenAnswer(inv -> demands.selectById(inv.getArgument(1)));
@@ -117,6 +120,65 @@ class DemandServiceScheduleTest {
         body.setVersionId("V1");
         body.setNote(reason);
         return body;
+    }
+
+    /* 集级版本：需求属于覆盖项目 R2，目标版本 V9 由 R1 创建、经 version_project 覆盖 R2。
+       selectScheduleVersion 按需求 req_id 过滤查不到版本，回落按 ID 加锁读取后由覆盖关系放行，排期成功。 */
+    @Test
+    void setVersionCoveredProjectDemandCanBeScheduled() {
+        demand.setReqId("R2");
+        Requirement r2 = new Requirement();
+        r2.setId("R2");
+        r2.setWorkspaceId("W1");
+        when(projects.selectById("R2")).thenReturn(r2);
+        when(projects.selectByIdForUpdate("W1", "R2")).thenReturn(r2);
+        ProjectVersion setVersion = new ProjectVersion();
+        setVersion.setId("V9");
+        setVersion.setWorkspaceId("W1");
+        setVersion.setReqId("R1");
+        setVersion.setName("集级版本");
+        setVersion.setStatus("planning");
+        when(versions.selectByIdForUpdate("W1", "V9")).thenReturn(setVersion);
+        when(versionProjects.selectProjectIds("W1", "V9"))
+                .thenReturn(java.util.Arrays.asList("R1", "R2"));
+        DemandActionRequest body = action(null);
+        body.setVersionId("V9");
+
+        Demand result = service.plan("U1", "W1", "D1", body);
+
+        assertEquals("plan", result.getStatus());
+        assertEquals("V9", result.getVersionId());
+        assertEquals("集级版本", result.getVersionName());
+        assertEquals(5L, result.getRevision());
+        verify(versions).selectByIdForUpdate("W1", "V9");
+        verify(versionProjects).selectProjectIds("W1", "V9");
+        verify(demands).update(any(Demand.class));
+    }
+
+    /* 集级版本覆盖不到的项目仍按旧口径拒绝：V9 归属 R1 且只覆盖 R1，R3 不能排入。 */
+    @Test
+    void uncoveredProjectDemandStillRejectedForSetVersion() {
+        demand.setReqId("R3");
+        Requirement r3 = new Requirement();
+        r3.setId("R3");
+        r3.setWorkspaceId("W1");
+        when(projects.selectById("R3")).thenReturn(r3);
+        when(projects.selectByIdForUpdate("W1", "R3")).thenReturn(r3);
+        ProjectVersion setVersion = new ProjectVersion();
+        setVersion.setId("V9");
+        setVersion.setWorkspaceId("W1");
+        setVersion.setReqId("R1");
+        setVersion.setName("集级版本");
+        setVersion.setStatus("planning");
+        when(versions.selectByIdForUpdate("W1", "V9")).thenReturn(setVersion);
+        when(versionProjects.selectProjectIds("W1", "V9")).thenReturn(Collections.singletonList("R1"));
+        DemandActionRequest body = action(null);
+        body.setVersionId("V9");
+
+        AppException failure = assertThrows(AppException.class, () -> service.plan("U1", "W1", "D1", body));
+
+        assertTrue(failure.getMessage().contains("不属于该需求所在项目"), failure.getMessage());
+        verify(demands, never()).update(any(Demand.class));
     }
 
     @Test

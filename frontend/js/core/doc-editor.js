@@ -148,12 +148,15 @@ function ensureStyle(){
   var style = document.createElement("style");
   style.textContent = [
     ".univer-doc-host{position:absolute;inset:0;}",
-    /* 单行工具栏：顶部细分割线、按钮 30 高、hover 浅底，贴近飞书文档 */
+    /* 单行工具栏：38 高、24 按钮、组内 2px、组间细分隔，紧贴页头 meta 行 */
     ".univer-doc-host [data-u-comp=\"headerbar\"]{background:transparent;border-bottom:1px solid #EDEFF3;}",
-    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"]{min-height:42px;padding:0 6px;gap:2px;}",
-    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] button{border-radius:6px;color:#344054;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"]{min-height:38px;height:38px;padding:0 2px;gap:0;background:var(--surface,#fff);border-bottom:1px solid #F0F2F5;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] > .univer-grid{gap:2px;padding:0 4px;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] button{border-radius:6px;color:#475467;}",
     ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] button:hover{background:#F2F3F5;}",
-    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] [data-u-comp=\"ribbon-grid-group\"]{gap:2px;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] button[disabled]{color:#C0C4CC;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] [data-u-command=\"doc.command.paste-special\"]{gap:5px;padding:0 5px;color:#475467;font-size:12px;}",
+    ".univer-doc-host [data-u-comp=\"ribbon-toolbar\"] .univer-toolbar-selector-trigger{opacity:.65;}",
     ".univer-toolbar-container,.univer-doc-host [data-u-comp=\"workbench-skeleton-toolbar\"],.univer-doc-host [data-u-comp=\"ribbon-toolbar\"]{position:sticky;top:0;z-index:5;}",
     ".univer-doc-readonly .univer-toolbar-container,.univer-doc-readonly [data-u-comp=\"workbench-skeleton-toolbar\"],.univer-doc-readonly [data-u-comp=\"ribbon-toolbar\"],.univer-doc-readonly [data-u-comp=\"headerbar\"]{display:none;}",
     /* 站内已有协作浮条（评论 / 复制链接 / 引用转发），隐藏 Univer 自带的选区格式浮条避免双浮条 */
@@ -503,6 +506,53 @@ export async function openDocView(opts){
     },
     selectHit: function(hit){
       try{ doc.setSelection(hit.start, hit.end); }catch(ex){ /* 忽略定位失败 */ }
+    },
+    /* 按一段引用文字定位并选中：只读画布/编辑器都能用。
+       先按段内精确匹配，跨段或空白不同再在全量文本里忽略空白重找；
+       approxStart 是阅读态记录的字符偏移，多处命中时用来挑最近的一处。 */
+    locateText: function(text, approxStart){
+      var q = String(text || "").replace(/\s+/g, " ").trim();
+      if(!q) return false;
+      var start = -1, end = -1;
+      var hits = [];
+      try{ hits = this.findHits(q); }catch(ex){ hits = []; }
+      if(hits.length){
+        var best = hits[0];
+        if(typeof approxStart === "number" && !isNaN(approxStart)){
+          var gap = Math.abs(best.start - approxStart);
+          for(var i = 1; i < hits.length; i++){
+            var g = Math.abs(hits[i].start - approxStart);
+            if(g < gap){ gap = g; best = hits[i]; }
+          }
+        }
+        start = best.start; end = best.end;
+      }else{
+        var full = "";
+        try{ full = this.getText(); }catch(ex){ full = ""; }
+        var norm = "", map = [], prevSpace = false;
+        for(var k = 0; k < full.length; k++){
+          var ch = full.charAt(k);
+          if(/\s/.test(ch)){
+            if(norm.length === 0 || prevSpace) continue;
+            norm += " "; map.push(k); prevSpace = true;
+          }else{
+            norm += ch; map.push(k); prevSpace = false;
+          }
+        }
+        var nq = q.replace(/\s+/g, "");
+        var idx = nq ? norm.indexOf(nq) : -1;
+        if(idx >= 0){
+          start = map[idx];
+          end = map[idx + nq.length - 1] + 1;
+        }
+      }
+      if(start < 0 || end <= start) return false;
+      try{ doc.setSelection(start, end); }catch(ex){ return false; }
+      try{
+        var canvas = host.querySelector("canvas");
+        if(canvas && typeof canvas.focus === "function") canvas.focus();
+      }catch(ex){ /* 版本差异时忽略聚焦 */ }
+      return true;
     },
     replaceHit: function(hit, text){
       try{ hit.range.setText(String(text == null ? "" : text)); }catch(ex){ /* 忽略 */ }

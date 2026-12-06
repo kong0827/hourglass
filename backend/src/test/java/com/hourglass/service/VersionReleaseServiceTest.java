@@ -58,6 +58,7 @@ class VersionReleaseServiceTest {
     private final Map<String, List<PlanVersionRow>> planVersionRows = new HashMap<String, List<PlanVersionRow>>();
     private final List<Task> scope = new ArrayList<Task>();
     private final List<TaskVersionBinding> bindings = new ArrayList<TaskVersionBinding>();
+    private final List<AiAgentBusinessEvent> events = new ArrayList<AiAgentBusinessEvent>();
     private ProjectVersion version;
     private static final OffsetDateTime TIME = OffsetDateTime.now(ZoneOffset.UTC).minusDays(2).withNano(0);
     private static final String DIGEST = String.join("", Collections.nCopies(64, "a"));
@@ -65,6 +66,7 @@ class VersionReleaseServiceTest {
     @BeforeEach void setup() {
         TransactionSynchronizationManager.initSynchronization();
         TransactionSynchronizationManager.setActualTransactionActive(true);
+        service.setEventPublisher(e -> events.add((AiAgentBusinessEvent) e));
         when(automation.enabled(anyString(), anyString())).thenReturn(true);
         version = new ProjectVersion(); version.setId("V"); version.setWorkspaceId("W"); version.setReqId("P");
         version.setName("1.0"); version.setRevision(0L); version.setStatus("active");
@@ -168,6 +170,17 @@ class VersionReleaseServiceTest {
         verify(demandCompletion).refreshCompletion(eq("W"),
                 org.mockito.ArgumentMatchers.<Collection<String>>argThat(
                         ids -> new ArrayList<String>(ids).equals(Arrays.asList("D1"))));
+    }
+    @Test void successPublishesVersionPublishedEventForProject() {
+        confirm(request(plan("production"), "publish-event"));
+        assertTrue(events.stream().anyMatch(e -> "version.published".equals(e.getType())
+                && "P".equals(e.getProjectId()) && "W".equals(e.getWorkspaceId())));
+    }
+    @Test void failedRecordDoesNotPublishVersionPublishedEvent() {
+        ReleaseConfirmRequest r = request(plan("production"), "failed-no-event");
+        r.setResult("failed"); r.setFailureReason("build failed");
+        confirm(r);
+        assertTrue(events.isEmpty());
     }
     @Test void nonProductionSuccessDoesNotTouchDemandCompletion() {
         scope.get(0).setDemandId("D1");

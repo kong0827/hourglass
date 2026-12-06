@@ -74,6 +74,7 @@ var VIEWS = {
   phase:    { title:"版本", sub:"版本计划、工作项范围与交付情况", enter:lazyEnter("phase", "enterPhaseView") },
   version:  { title:"版本详情", sub:"计划与实际、工时构成与发布记录", enter:lazyEnter("version", "enterVersionView") },
   "set-versions": { title:"项目集版本", sub:"一条版本覆盖多个项目；一次生产发布一条记录", enter:lazyEnter("set-versions", "enterSetVersionsView") },
+  "version-guide": { title:"版本与发布引导", sub:"项目多时怎么建版本、排先后、选计划和推动进展", enter:lazyEnter("version-guide", "enterVersionGuideView") },
   record:   { title:"记录发布", sub:"记录已经发生的发布事实；与计划不符会要求写偏差理由", enter:lazyEnter("record", "enterRecordView") },
   release:  { title:"发布计划", sub:"跨项目统一排期；计划存意图，实际结果以发布记录为准", enter:lazyEnter("release", "enterReleaseView") },
   "plan-wizard": { title:"新建发布计划", sub:"计划描述「打算什么时候、交付哪些内容」；实际交付以发布记录为准", enter:lazyEnter("plan-wizard", "enterPlanWizardView") },
@@ -99,7 +100,7 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
+  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"projects",
   analysis:"insight", report:"insight", investment:"insight",
@@ -107,7 +108,7 @@ var NAV_OF = {
 };
 /* 点击一级入口落到的默认视图；workitems / insight 记住上次用过的视图 */
 var NAV_HOME = {
-  mine:"mine", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"phase",
+  mine:"mine", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"set-versions",
   workitems:"board", requirements:"requirements", testcases:"testcases", branches:"branches",
   insight:"analysis", workload:"workload", risks:"risks", settings:"settings"
 };
@@ -158,7 +159,7 @@ var TAB_OF = {
   mine: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
-  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", version: "projects", delivery: "projects",
+  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
   messages: "messages",
   settings: "me", profile: "me"
 };
@@ -261,6 +262,40 @@ function syncNavState(name){
     if(exp) exp.setAttribute("aria-expanded", open ? "true" : "false");
   });
 }
+/* 视图加载/渲染失败时给可见反馈：只吞掉异常会让页面静默空白，排查只能靠控制台 */
+function viewErrorHost(name){
+  return document.getElementById("view-" + name);
+}
+function clearViewError(name){
+  var sec = viewErrorHost(name);
+  var box = sec && sec.querySelector(".hg-view-error");
+  if(box) box.remove();
+}
+function showViewError(name, err){
+  console.error("[view] " + name + " 加载失败", err);
+  var sec = viewErrorHost(name);
+  if(!sec) return;
+  clearViewError(name);
+  var box = document.createElement("div");
+  box.className = "hg-view-error";
+  box.setAttribute("role", "alert");
+  box.innerHTML = '<div class="hg-view-error-card">'
+    + '<b>这个页面没能加载出来</b>'
+    + '<p>可能是网络抖动，或刚发布的版本还没生效。其他页面不受影响。</p>'
+    + '<div class="hg-view-error-acts">'
+    + '<button type="button" class="btn sm primary" data-view-error-retry>重新加载</button>'
+    + '<button type="button" class="btn sm ghost" data-view-error-home>回到看板</button>'
+    + '</div></div>';
+  box.querySelector("[data-view-error-retry]").addEventListener("click", function(){
+    box.remove();
+    showView(name);
+  });
+  box.querySelector("[data-view-error-home]").addEventListener("click", function(){
+    box.remove();
+    showView("board");
+  });
+  sec.appendChild(box);
+}
 function showView(name){
   /* 兼容旧入口：回收站→数据与审计、用户管理→平台 */
   if(name === "trash"){ settingsTabPending = "data"; showView("settings"); return; }
@@ -324,7 +359,15 @@ function showView(name){
   var entered = loadPriorities().then(function(){
     if(!isCurrent()) return null;
     return VIEWS[name].enter ? VIEWS[name].enter(isCurrent) : null;
-  }).catch(function(){ return null; });
+  }).then(function(r){
+    if(isCurrent()) clearViewError(name);
+    return r;
+  }).catch(function(err){
+    /* 只有用户还停在这一页时才提示；已经切走的失败不打扰当前页面 */
+    if(isCurrent()) showViewError(name, err);
+    else console.error("[view] " + name + " 加载失败", err);
+    return null;
+  });
   /* 看板不在当前视图时只置脏，切回来再渲染一次 */
   if(name === "board" && rt.boardDirty){ rt.boardDirty = false; render({animate:false}); }
   return entered;

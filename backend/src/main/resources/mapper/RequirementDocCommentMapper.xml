@@ -4,7 +4,7 @@
 
   <sql id="cols">
     id, workspace_id, doc_id, user_id, content, quote_text, quote_start, quote_end, parent_id,
-    resolved_at, resolved_by, mentions, task_id, created_at, updated_at
+    resolved_at, resolved_by, mentions, task_id, reactions, edited_at, created_at, updated_at
   </sql>
 
   <insert id="insert">
@@ -76,6 +76,17 @@
   <update id="updateResolve">
     UPDATE req_doc_comment
     SET resolved_at = #{resolvedAt}, resolved_by = #{resolvedBy}
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </update>
+
+  <update id="updateContent">
+    UPDATE req_doc_comment
+    SET content = #{content}, mentions = #{mentions}, edited_at = #{editedAt}, updated_at = CURRENT_TIMESTAMP
+    WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </update>
+
+  <update id="updateReactions">
+    UPDATE req_doc_comment SET reactions = #{reactions}
     WHERE workspace_id = #{workspaceId} AND id = #{id}
   </update>
 

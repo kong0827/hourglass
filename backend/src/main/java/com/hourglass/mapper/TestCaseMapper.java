@@ -13,6 +13,10 @@ public interface TestCaseMapper {
 
     TestCase selectById(@Param("id") String id);
 
+    /** 用例覆盖版本：经验证工作项反查版本任务 → 项目版本（含集级版本），按版本去重 */
+    List<com.hourglass.dto.CaseVersionRow> selectVersionsByCase(@Param("workspaceId") String workspaceId,
+                                                                @Param("caseId") String caseId);
+
     /** 备份导出：空间下全部用例 */
     List<TestCase> selectByWorkspace(@Param("workspaceId") String workspaceId);
 
@@ -92,6 +96,9 @@ public interface TestCaseMapper {
 
     /** 项目用例概览：latest_status 计数（未执行不在此列，由调用方按总数反推） */
     List<Map<String, Object>> countGroupByStatus(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    /** 最近执行区间与超 30 天未跑数：只统计执行过的用例 */
+    Map<String, Object> selectLatestSpan(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
     /** 用例有效性补充：转出过缺陷的用例数 / 缺陷转出次数 / 长期未执行用例数 */
     Map<String, Object> selectEffectiveness(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);

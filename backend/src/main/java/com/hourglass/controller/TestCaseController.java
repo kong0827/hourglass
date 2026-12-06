@@ -327,6 +327,16 @@ public class TestCaseController {
         return ApiResult.ok(caseService.view(ws.getId(), userId, id));
     }
 
+    /** 覆盖版本（派生只读）：通过用例关联的工作项反查所在版本 */
+    @GetMapping("/api/test-cases/{id}/versions")
+    public ApiResult<java.util.List<com.hourglass.dto.CaseVersionRow>> versions(
+            @PathVariable String id,
+            @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(caseService.versions(ws.getId(), userId, id));
+    }
+
     /** 执行历史与失败证据（最近在前） */
     @GetMapping("/api/test-cases/{id}/runs")
     public ApiResult<com.hourglass.dto.PageResult<CaseRunView>> runs(

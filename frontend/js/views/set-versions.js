@@ -15,9 +15,9 @@ import {
 var host = null, layer = null, seq = 0, busy = false;
 var data = null, versions = [], records = [], recordsByVersion = {};
 var members = null;
-var detail = null, detailEdit = false, detailCov = {};
+var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var nv = null, rel = null;
-var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "" };
+var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: false };
 var lastSetId = "";
 var LOCAL_KEY = "hg.setVersions.set";
 var TAB_KEYS = ["versions", "plans", "records"];
@@ -129,6 +129,8 @@ export function refreshFromHash(){
   if(!route) return;
   if(route.tab && TAB_KEYS.indexOf(route.tab) >= 0 && route.tab !== state.tab){
     state.tab = route.tab;
+    state.status = "all";
+    state.q = "";
     render();
     return;
   }
@@ -235,6 +237,28 @@ function covReady(c){
   return tasks > 0 && !(Number(c.blockedCount) > 0) && (Number(c.doneCount) || 0) >= tasks;
 }
 function readyCount(v){ return coverageOf(v).filter(covReady).length; }
+function covBlockedCount(v){
+  return coverageOf(v).reduce(function(n, c){ return n + (Number(c.blockedCount) || 0); }, 0);
+}
+function notReadyCount(v){ return Math.max(0, coverageOf(v).length - readyCount(v)); }
+function versionDue(v){
+  return String(v.nextPlanAt || v.targetDate || "").slice(0, 10);
+}
+function todayStr(){
+  var d = new Date();
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+}
+/* 待处理：还没收口（进行中/计划中/部分发布），且确实有卡点或已过期；
+   已发布/已关闭/已取消不再占「需要处理」的位置。 */
+function needsAttention(v){
+  var key = statusKey(v);
+  if(key === "released" || key === "closed" || key === "canceled") return false;
+  if(key === "partial") return true;
+  if(covBlockedCount(v) > 0) return true;
+  var due = versionDue(v);
+  if(due && due < todayStr()) return true;
+  return notReadyCount(v) > 0;
+}
 function statusKey(v){
   if(v.versionStatus === "released" && releasedCount(v) < coverageOf(v).length) return "partial";
   return v.versionStatus;
@@ -302,10 +326,15 @@ function render(){
     + kpisHTML(summary)
     + '<div class="sv-callout"><span class="tag tag-primary">建议形态</span>'
     + '<span><b>版本跟着项目集走。</b>1 条版本覆盖多个项目，工作项从各项目挂入，生产发布只写 1 条记录。</span>'
-    + '<button class="link-btn" type="button" data-sv-why>与「每项目各建版本」的差别</button></div>'
+    + '<span class="sv-callout-acts">'
+    + '<button class="link-btn" type="button" data-sv-guide>怎么安排先后与发布</button>'
+    + '<button class="link-btn" type="button" data-sv-why>与「每项目各建版本」的差别</button>'
+    + '</span></div>'
     + tabsHTML()
     + '<div class="sv-panel">'
-    +   '<div class="sv-toolbar">' + filtersHTML() + '</div>'
+    +   '<div class="sv-toolbar">' + filtersHTML()
+      + (state.tab === "plans" ? '<button class="btn sm primary" type="button" data-sv-new-plan>＋ 新建计划</button>' : "")
+      + '</div>'
     +   (state.tab === "versions" ? versionsTableHTML(versionRows)
         : state.tab === "plans" ? plansTableHTML(planRows)
         : recordsTableHTML(recordRows))
@@ -343,14 +372,52 @@ function kpisHTML(summary){
     return n + Math.max(0, covTaskCount(v) - covDoneCount(v));
   }, 0);
   var items = [
-    { k:"集内项目", v:Number(summary.projectCount) || setProjects(state.setId).length, s:"个" },
-    { k:"进行中版本", v:active, s:"个" },
-    { k:"待完成工作项", v:pending, s:"项" },
-    { k:"发布记录", v:records.length, s:"条" }
+    { key:"projects", k:"集内项目", v:Number(summary.projectCount) || setProjects(state.setId).length, s:"个", hint:"查看集内项目并进入项目驾驶舱" },
+    { key:"active", k:"进行中版本", v:active, s:"个", hint:"只看进行中的版本" },
+    { key:"pending", k:"待完成工作项", v:pending, s:"项", hint:"按未就绪项目排序，先看清卡住的项目" },
+    { key:"records", k:"发布记录", v:records.length, s:"条", hint:"查看集内发布记录" }
   ];
   return '<div class="sv-kpis">' + items.map(function(m){
-    return '<div class="sv-kpi"><div class="k">' + m.k + '</div><div class="v">' + m.v + '<span class="s">' + m.s + '</span></div></div>';
+    return '<button class="sv-kpi" type="button" data-sv-kpi="' + m.key + '" title="' + esc(m.hint) + '">'
+      + '<span class="sv-kpi-go" aria-hidden="true">查看 ›</span>'
+      + '<span class="k">' + m.k + '</span><span class="v">' + m.v + '<span class="s">' + m.s + '</span></span></button>';
   }).join("") + '</div>';
+}
+function openSetProjects(){
+  var refs = ((data && data.projects) || []).filter(function(p){ return !p.container; });
+  if(!refs.length){
+    refs = setProjects(state.setId).filter(function(p){ return !isContainer(p); }).map(function(p){ return { id:p.id, name:p.name, versionCount:p.versionCount }; });
+  }
+  var rows = refs.map(function(p){
+    return '<button class="sv-proj-row" type="button" data-sv-open-project="' + esc(p.id) + '">'
+      + '<span class="sv-strong">' + esc(p.name) + '</span>'
+      + '<span class="spacer"></span>'
+      + '<span class="sv-sub">' + (Number(p.versionCount) || 0) + ' 个版本</span>'
+      + '<span class="sv-go">进入驾驶舱 →</span>'
+      + '</button>';
+  }).join("");
+  openSheet(sheetShell({
+    title:"集内项目",
+    sub:setName(state.setId) + " · 点项目进入驾驶舱看进度与风险",
+    body:'<div class="sv-section"><div class="sv-section-title">项目 · ' + refs.length + '</div>'
+      + (rows || '<div class="sv-sub">这个项目集还没有可交付项目</div>') + '</div>',
+    foot:'<div class="sheet-foot"><div class="spacer"></div><button class="btn" type="button" data-sv-close>关闭</button></div>'
+  }));
+}
+function drillKpi(kind){
+  if(kind === "projects"){ openSetProjects(); return; }
+  if(kind === "records"){ setTab("records"); return; }
+  state.tab = "versions";
+  state.project = "all";
+  state.q = "";
+  state.riskOnly = false;
+  if(kind === "active"){ state.status = "active"; state.sort = "smart"; }
+  else { state.status = "all"; state.sort = "readiness"; }
+  try{ history.replaceState(null, "", "#/set-versions?set=" + encodeURIComponent(state.setId)); }
+  catch(e){ /* 忽略 */ }
+  render();
+  var panel = host && host.querySelector(".sv-panel");
+  if(panel && panel.scrollIntoView){ try{ panel.scrollIntoView({ block:"start", behavior:"smooth" }); }catch(e){ /* 忽略 */ } }
 }
 
 function tabsHTML(){
@@ -373,8 +440,10 @@ function filtersHTML(){
         return '<option value="' + esc(p.id) + '"' + (state.project === p.id ? " selected" : "") + '>' + esc(p.name) + '</option>';
       }).join("") + '</select>';
     html += statusOptionsHTML();
+    html += sortOptionsHTML();
+    html += '<label class="sv-check"><input type="checkbox" data-sv-risk' + (state.riskOnly ? " checked" : "") + '> 只看待处理</label>';
   }else if(state.tab === "plans"){
-    html += statusOptionsHTML();
+    html += planStatusOptionsHTML();
     html += '<span class="tag tag-ghost">发布窗口跟随版本</span>';
   }else{
     html += envOptionsHTML();
@@ -403,6 +472,25 @@ function statusOptionsHTML(){
     + options.map(function(o){ return '<option value="' + o[0] + '"' + (state.status === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("")
     + '</select>';
 }
+/* 发布计划页签用的是计划状态，和版本状态不是一套值 */
+function planStatusOptionsHTML(){
+  var options = [
+    ["all", "全部状态"], ["draft", planStatusName("draft")], ["ready", planStatusName("ready")],
+    ["completed", planStatusName("completed")], ["canceled", planStatusName("canceled")]
+  ];
+  return '<select class="mini-select" data-sv-filter="status" aria-label="按计划状态筛选">'
+    + options.map(function(o){ return '<option value="' + o[0] + '"' + (state.status === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("")
+    + '</select>';
+}
+function sortOptionsHTML(){
+  var options = [
+    ["smart", "排序：先看得推进的"], ["target", "排序：计划发布日"],
+    ["readiness", "排序：未就绪项目"], ["blocked", "排序：阻塞数"]
+  ];
+  return '<select class="mini-select" data-sv-filter="sort" aria-label="排序方式">'
+    + options.map(function(o){ return '<option value="' + o[0] + '"' + (state.sort === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("")
+    + '</select>';
+}
 function envOptionsHTML(){
   var options = [["all", "全部环境"], ["production", "生产"], ["staging", "预发布"], ["test", "测试"]];
   return '<select class="mini-select" data-sv-filter="env" aria-label="按环境筛选">'
@@ -410,26 +498,41 @@ function envOptionsHTML(){
     + '</select>';
 }
 
+function cmpDueAsc(a, b){
+  var da = versionDue(a), db = versionDue(b);
+  if(!da && !db) return 0;
+  if(!da) return 1;
+  if(!db) return -1;
+  return da.localeCompare(db);
+}
 function filteredVersions(){
   var q = state.q.trim().toLowerCase();
   var rows = versions.filter(function(v){
     var cov = coverageOf(v);
     if(state.project !== "all" && !cov.some(function(c){ return c.projectId === state.project; })) return false;
     if(state.status !== "all" && statusKey(v) !== state.status) return false;
+    if(state.riskOnly && !needsAttention(v)) return false;
     if(!q) return true;
     var text = [v.versionName, v.projectName, cov.map(function(c){ return projectName(c.projectId); }).join(" ")].join(" ").toLowerCase();
     var recNo = (recordsByVersion[v.versionId] || []).map(recordNo).join(" ").toLowerCase();
     return text.indexOf(q) >= 0 || recNo.indexOf(q) >= 0;
   });
-  /* 先看得推进的：进行中/部分发布在前，计划中次之，已关闭/已取消最后；同类按计划发布日新到旧。 */
-  var order = { active:0, partial:1, planned:2, released:3, closed:4, canceled:5 };
-  rows.sort(function(a, b){
-    var d = (order[statusKey(a)] == null ? 9 : order[statusKey(a)]) - (order[statusKey(b)] == null ? 9 : order[statusKey(b)]);
-    if(d) return d;
-    var ta = a.targetDate || "", tb = b.targetDate || "";
-    if(ta !== tb) return tb.localeCompare(ta);
-    return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-  });
+  var byUpdated = function(a, b){ return String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); };
+  if(state.sort === "target"){
+    rows.sort(function(a, b){ return cmpDueAsc(a, b) || byUpdated(a, b); });
+  }else if(state.sort === "readiness"){
+    rows.sort(function(a, b){ return notReadyCount(b) - notReadyCount(a) || cmpDueAsc(a, b) || byUpdated(a, b); });
+  }else if(state.sort === "blocked"){
+    rows.sort(function(a, b){ return covBlockedCount(b) - covBlockedCount(a) || cmpDueAsc(a, b) || byUpdated(a, b); });
+  }else{
+    /* 智能：先看得推进的，同类里计划发布日近的在前，方便决定先后顺序 */
+    var order = { active:0, partial:1, planned:2, released:3, closed:4, canceled:5 };
+    rows.sort(function(a, b){
+      var d = (order[statusKey(a)] == null ? 9 : order[statusKey(a)]) - (order[statusKey(b)] == null ? 9 : order[statusKey(b)]);
+      if(d) return d;
+      return cmpDueAsc(a, b) || byUpdated(a, b);
+    });
+  }
   return rows;
 }
 function filteredPlans(){
@@ -460,7 +563,9 @@ function chipsHTML(v){
   var rest = cov.length - shown.length;
   return '<span class="sv-chips" title="' + esc(cov.map(function(c){ return projectName(c.projectId); }).join("、")) + '">'
     + shown.map(function(c){
-        return '<span class="sv-chip' + (c.released ? " is-released" : "") + '">' + esc(projectName(c.projectId)) + '</span>';
+        var name = projectName(c.projectId);
+        return '<button class="sv-chip is-link' + (c.released ? " is-released" : "") + '" type="button"'
+          + ' data-sv-open-project="' + esc(c.projectId) + '" title="进入 ' + esc(name) + ' 的项目驾驶舱">' + esc(name) + '</button>';
       }).join("")
     + (rest > 0 ? '<span class="sv-chip more">+' + rest + '</span>' : "")
     + '</span>';
@@ -469,10 +574,11 @@ function chipsHTML(v){
 function versionsTableHTML(rows){
   if(!rows.length){
     if(!versions.length) return emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new");
+    if(state.riskOnly) return emptyHTML("没有待处理的版本", "取消「只看待处理」或清除筛选后重试", "reset");
     return emptyHTML("没有匹配的版本", "调整覆盖项目、状态或搜索词后重试", "reset");
   }
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
-    + '<col style="width:21%"><col style="width:18%"><col style="width:8%"><col style="width:10%"><col style="width:17%"><col style="width:10%"><col style="width:9%"><col style="width:7%">'
+    + '<col style="width:20%"><col style="width:17%"><col style="width:8%"><col style="width:10%"><col style="width:16%"><col style="width:10%"><col style="width:8%"><col style="width:11%">'
     + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
   rows.forEach(function(v){
     var cov = coverageOf(v);
@@ -504,7 +610,7 @@ function versionsTableHTML(rows){
       : v.versionStatus === "released" ? (fullyReleased ? "已发布" : "待补发剩余项目")
       : v.targetDate ? "未排发布计划" : "未排计划";
     html += '<tr class="data" data-sv-row="' + esc(v.versionId) + '">'
-      + '<td><button class="link-btn sv-vname" type="button" data-sv-detail="' + esc(v.versionId) + '">' + esc(v.versionName) + '</button>'
+      + '<td><button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
       + '<div class="sv-sub">' + (cov.length > 1 ? '发布单元版本 · 主项目 ' + esc(projectName(v.reqId)) : '项目版本 · 单项目') + '</div></td>'
       + '<td>' + chipsHTML(v) + '</td>'
       + '<td>' + statusPill(v) + '</td>'
@@ -514,12 +620,13 @@ function versionsTableHTML(rows){
           : v.targetDate ? esc(v.targetDate) : '<span class="muted">—</span>')
       + '<div class="sv-sub">' + planSub + '</div></td>'
       + '<td class="nowrap">' + recHTML + '</td>'
-      + '<td class="r">'
+      + '<td class="r"><span class="sv-row-acts">'
       + (fullyReleased
-          ? '<button class="btn sm" type="button" data-sv-detail="' + esc(v.versionId) + '">详情</button>'
+          ? '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
           : '<button class="btn sm soft" type="button" data-sv-release="' + esc(v.versionId) + '"'
               + (tasks ? '' : ' title="先在版本里挂入工作项"') + '>' + (released ? "补记发布" : "记录发布") + '</button>')
-      + '</td></tr>';
+      + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
+      + '</span></td></tr>';
   });
   return html + '</tbody></table></div>';
 }
@@ -537,7 +644,10 @@ function planName(p){
 }
 
 function plansTableHTML(rows){
-  if(!rows.length) return emptyHTML("没有匹配的发布计划", "计划由版本的计划发布日派生，清空搜索后重试", "reset");
+  if(!rows.length){
+    if(!plans().length) return emptyHTML("这个项目集还没有发布计划", "发布计划在版本的「发布」页排期后生成，也可以从左侧「发布计划」统一新建", "");
+    return emptyHTML("没有匹配的发布计划", "调整计划状态或搜索词后重试", "reset");
+  }
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:22%"><col style="width:23%"><col style="width:18%"><col style="width:14%"><col style="width:11%"><col style="width:8%"><col style="width:4%">'
     + '</colgroup><thead><tr><th>发布计划</th><th>对应版本</th><th>覆盖项目</th><th>发布窗口</th><th>检查</th><th>状态</th><th class="r">操作</th></tr></thead><tbody>';
@@ -554,7 +664,7 @@ function plansTableHTML(rows){
       + '<td><div class="sv-strong">' + esc(no || "计划") + '</div><div class="sv-sub">' + esc(planName(p))
       + (p._groupCount > 1 ? ' · 同期 ' + p._groupCount + ' 条计划' : '') + '</div></td>'
       + '<td>' + (v
-          ? '<button class="link-btn sv-vname" type="button" data-sv-detail="' + esc(v.versionId) + '">' + esc(v.versionName) + '</button>'
+          ? '<button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
           : '<span>' + esc(p.versionNames || p.versionName || "—") + '</span>')
       + '<div class="sv-sub">' + esc(releaseEnvironmentName(p.environment)) + '</div></td>'
       + '<td><span class="sv-chips" title="' + esc(projects.join("、")) + '">'
@@ -581,7 +691,7 @@ function recordsTableHTML(rows){
     var deviated = !!r.deviationReason || r.coverage === "partial" || (r.releaseProjectIds && r.releaseProjectIds.length && coverageOf(v).length > r.releaseProjectIds.length);
     html += '<tr class="data">'
       + '<td><div class="mono sv-strong">' + esc(recordNo(r)) + '</div><div class="sv-sub">' + esc(releaseEnvironmentName(r.environment)) + ' · ' + esc(r.result === "success" ? "成功" : r.result === "failed" ? "失败" : r.result || "—") + '</div></td>'
-      + '<td><button class="link-btn sv-vname" type="button" data-sv-detail="' + esc(v.versionId) + '">' + esc(v.versionName) + '</button>'
+      + '<td><button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
       + '<div class="sv-sub">1 个版本 · ' + names.length + ' 个项目</div></td>'
       + '<td><span class="sv-chips" title="' + esc(names.join("、")) + '">'
       + (names.length ? names.slice(0, 2).map(function(n){ return '<span class="sv-chip">' + esc(n) + '</span>'; }).join("") : '<span class="muted">—</span>')
@@ -667,6 +777,13 @@ function openWhy(){
 }
 
 /* ---- 新建版本 ---- */
+
+/* 计划页签就地新建：走与其他入口相同的 4 步向导，保存/取消后回到本页 */
+function openNewPlan(){
+  if(!deliverableWritable(state.setId).length){ toast("你对集内项目没有写权限，无法新建发布计划", "warn"); return; }
+  import("./plan-wizard.js").then(function(m){ m.openPlanWizard({ from:"set-versions" }); })
+    .catch(function(ex){ toast(ex && ex.message || "打不开新建计划向导", "bad"); });
+}
 
 function openNewVersion(){
   var writable = writableProjects(state.setId);
@@ -792,10 +909,16 @@ function focusField(sel){
 function openDetail(versionId){
   var v = versionById(versionId);
   if(!v){ toast("版本已不可见，请刷新", "warn"); return; }
-  detail = null; detailEdit = false; detailCov = {};
+  detail = null; detailEdit = false; detailCov = {}; detailMembers = null;
   openSheet(sheetShell({ title:v.versionName, sub:"正在加载版本范围…", body:UI.skeletonRows(4) }));
-  API.get("/api/versions/" + encodeURIComponent(versionId)).then(function(full){
+  Promise.all([
+    API.get("/api/versions/" + encodeURIComponent(versionId)),
+    /* 相关人员是增强信息：失败只隐藏该段，不影响版本范围与发布记录 */
+    API.get("/api/versions/" + encodeURIComponent(versionId) + "/members").catch(function(){ return null; })
+  ]).then(function(rs){
+    var full = rs[0];
     detail = full || {};
+    detailMembers = rs[1] || null;
     detail.coverageProjects = (detail.coverageProjects && detail.coverageProjects.length)
       ? normalizedCoverage(detail, detail.coverageProjects)
       : coverageOf(v);
@@ -812,6 +935,32 @@ function detailStatus(){
   if(v.status === "released" && released < cov.length) return { key:"partial", label:"部分发布", tone:"tag-warning" };
   var meta = VERSION_STATUS_META[v.status] || VERSION_STATUS_META.planned;
   return { key:v.status, label:meta.name, tone:meta.tone };
+}
+function detailMembersHTML(){
+  var m = detailMembers;
+  if(!m) return "";
+  var seen = {}, people = [];
+  ["manual", "owners", "testers"].forEach(function(k){
+    (m[k] || []).forEach(function(r){
+      var key = r.userId || ("n:" + (r.userName || ""));
+      if(seen[key]) return;
+      seen[key] = 1;
+      people.push({ name: r.userName || r.userId || "未知成员", kind: k });
+    });
+  });
+  var total = m.totalCount != null ? Number(m.totalCount) : people.length;
+  if(!total && !people.length){
+    return '<div class="sv-section"><div class="sv-section-title">相关人员 · 0</div>'
+      + '<div class="sv-sub">暂无相关人员；工作项负责人与提测收件人会自动出现，可在完整版本页添加并提醒。</div></div>';
+  }
+  var chips = people.map(function(p){
+    var tag = p.kind === "owners" ? "负责人" : p.kind === "testers" ? "测试" : "";
+    return '<span class="sv-member-chip' + (p.kind === "owners" ? " owner" : "") + '" title="' + esc(p.name) + '">'
+      + esc(p.name) + (tag ? '<span class="sv-member-tag">' + tag + '</span>' : '') + '</span>';
+  }).join("");
+  var more = people.length > 20 ? '<span class="sv-sub">等 ' + people.length + ' 人</span>' : "";
+  return '<div class="sv-section"><div class="sv-section-title">相关人员 · ' + total + '</div>'
+    + '<div class="sv-member-chips">' + chips + more + '</div></div>';
 }
 function renderDetailSheet(){
   var v = detail || {};
@@ -879,13 +1028,14 @@ function renderDetailSheet(){
       : Number(c.blockedCount) > 0 ? '<span class="tag tag-danger">' + c.blockedCount + ' 阻塞</span>'
       : covReady(c) ? '<span class="tag tag-primary">就绪</span>'
       : '<span class="tag tag-warning">未完成</span>';
-    return '<div class="sv-cov-row">'
+    return '<button class="sv-cov-row is-link" type="button" data-sv-open-project="' + esc(c.projectId) + '" title="进入 ' + esc(projectName(c.projectId)) + ' 的项目驾驶舱">'
       + '<span class="sv-cov-name">' + esc(projectName(c.projectId)) + mainTag + '</span>'
       + '<span class="sv-progress"><span class="bar"><i class="' + (t && d >= t ? "full" : "") + '" style="width:' + pct + '%"></i></span>'
       + '<span class="sv-progress-num">' + d + '/' + t + '</span></span>'
       + '<span class="sv-sub">' + (Number(c.demandCount) || 0) + ' 需求</span>'
       + '<span class="spacer"></span>' + gate
-      + '</div>';
+      + '<span class="sv-go" aria-hidden="true">进入 ›</span>'
+      + '</button>';
   }).join("");
   var actions = [];
   actions.push('<button class="btn" type="button" data-sv-open-version="' + esc(v.id) + '">打开完整版本页</button>');
@@ -928,6 +1078,7 @@ function renderDetailSheet(){
     + banner
     + '<div class="sv-section"><div class="sv-section-title">覆盖项目 · ' + cov.length + '</div>'
     + (covRows || '<div class="sv-sub">尚未设置覆盖项目</div>') + '</div>'
+    + detailMembersHTML()
     + (v.description ? '<div class="sv-section"><div class="sv-section-title">版本说明</div><div class="sv-desc">' + esc(v.description) + '</div></div>' : "")
     + recHTML
     + '<div class="sv-note">' + (v.contentLocked
@@ -1311,11 +1462,18 @@ function goSet(id){
   if(!id || id === state.setId) return;
   state.setId = id;
   state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
+  state.sort = "smart"; state.riskOnly = false;
   lastSetId = id;
   storeSet(id);
   try{ history.pushState(null, "", "#/set-versions?set=" + encodeURIComponent(id) + (state.tab !== "versions" ? "&tab=" + state.tab : "")); }
   catch(e){ window.location.hash = "#/set-versions?set=" + encodeURIComponent(id); }
   loadSet(false);
+}
+function openProjectCockpit(projectId){
+  if(!projectId) return;
+  closeSheet();
+  rt.managerProjectId = projectId;
+  showView("project");
 }
 function openVersionPage(versionId){
   var v = versionById(versionId);
@@ -1339,6 +1497,8 @@ function openPlan(planId){
 
 function onLayerClick(e){
   if(e.target.closest("[data-sv-close]") || e.target === layer){ closeSheet(); return; }
+  var layerProj = e.target.closest("[data-sv-open-project]");
+  if(layerProj){ openProjectCockpit(layerProj.dataset.svOpenProject); return; }
   var ai = e.target.closest("[data-sv-ai]");
   if(ai){
     var kind = ai.getAttribute("data-sv-ai");
@@ -1437,14 +1597,21 @@ function onLayerInput(e){
 }
 
 function onHostClick(e){
+  var kpi = e.target.closest("[data-sv-kpi]");
+  if(kpi){ drillKpi(kpi.dataset.svKpi); return; }
+  var proj = e.target.closest("[data-sv-open-project]");
+  if(proj){ openProjectCockpit(proj.dataset.svOpenProject); return; }
   if(e.target.closest("[data-sv-why]")){ openWhy(); return; }
+  if(e.target.closest("[data-sv-guide]")){ showView("version-guide"); return; }
   if(e.target.closest("[data-sv-ai-summary]")){ aiSummaryPrompt(); return; }
   var tab = e.target.closest("[data-sv-tab]");
   if(tab){ setTab(tab.dataset.svTab); return; }
   if(e.target.closest("[data-sv-refresh]")){ loadSet(true); return; }
   if(e.target.closest("[data-sv-new]")){ openNewVersion(); return; }
+  if(e.target.closest("[data-sv-new-plan]")){ openNewPlan(); return; }
   if(e.target.closest("[data-sv-reset]")){
     state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
+    state.sort = "smart"; state.riskOnly = false;
     render(); return;
   }
   var detailBtn = e.target.closest("[data-sv-detail]");
@@ -1455,15 +1622,20 @@ function onHostClick(e){
   if(planBtn){ openPlan(planBtn.dataset.svPlan); return; }
   var recBtn = e.target.closest("[data-sv-record]");
   if(recBtn){ openRecord(recBtn.dataset.svRecordVersion, recBtn.dataset.svRecord); return; }
-  /* 整行可点开详情，减少去瞄准小链接 */
+  /* 整行单击直接进版本详情页；覆盖范围速览保留在行内「覆盖」按钮 */
   var row = e.target.closest("tr[data-sv-row]");
-  if(row && !e.target.closest("button,a,input,select,label")){ openDetail(row.dataset.svRow); return; }
+  if(row && !e.target.closest("button,a,input,select,label")){ openVersionPage(row.dataset.svRow); return; }
   var goProjects = e.target.closest("[data-sv-go-projects]");
   if(goProjects){ showView("projects"); return; }
 }
 function onHostChange(e){
   var setSel = e.target.closest("[data-sv-set]");
   if(setSel){ goSet(setSel.value); return; }
+  if(e.target.closest("[data-sv-risk]")){
+    state.riskOnly = !!e.target.checked;
+    render();
+    return;
+  }
   var f = e.target.closest("[data-sv-filter]");
   if(f){
     state[f.dataset.svFilter] = f.value;
@@ -1485,6 +1657,8 @@ function setTab(tab){
   if(TAB_KEYS.indexOf(tab) < 0) return;
   state.tab = tab;
   state.q = "";
+  /* 版本状态与计划状态不是一套值，切页签必须回到「全部」 */
+  state.status = "all";
   try{ history.replaceState(null, "", "#/set-versions?set=" + encodeURIComponent(state.setId) + (tab !== "versions" ? "&tab=" + tab : "")); }
   catch(e){ /* 忽略 */ }
   render();

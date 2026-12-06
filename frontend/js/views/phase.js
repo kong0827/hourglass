@@ -11,6 +11,7 @@ import { mountSingleScope } from "../core/project-scope-selector.js";
 import { showView } from "../core/router.js";
 import { canEditReq, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
+import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { bindRetry } from "../core/utils.js";
 import { assocLinkHTML, versionLinkHTML, normalizedIds, taskVersionIds, taskVersionsText, sameIds, taskPublicationHTML, taskHref, fmtReleaseTime, localDatetime, releaseEnvironmentName, releaseOperationName, releasePlanTime, releaseSnapshotHTML, itemNoText, releaseNoText, releasePlanNoText, COLUMNS, colName, dayKey, dayDiff, parseDate, fmtMinute, fmtMinutesShort, versionPhaseInfoHTML, VERSION_STATUS_META, PLAN_STATUS_META, versionStatusTagHTML, planStatusName } from "../lib/format.js";
 import { loadReqs } from "./board.js";
@@ -47,7 +48,9 @@ var PHASE_SCOPE = {
   overview: { name:"投入总览", desc:"项目级的首版 / 迭代投入与风险总览" }
 };
 /* 版本列表范围：全部项目（默认）/ 项目集 / 单项目；分析口径从同一个范围菜单进入 */
-var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"updated", q:"" };
+var listUi = { scopeType:"all", scopeId:"", status:"all", sort:"smart", q:"" };
+/* 首次进入列表落到可写范围，避免停在「全部项目 + 新建版本禁用」；一次加载只判断一次 */
+var vlistDefaultDone = false;
 function phaseModeFromHash(){
   var raw = String(window.location.hash || "").replace(/^#\/?/, "");
   var qi = raw.indexOf("?");
@@ -475,20 +478,49 @@ function vlistScopedRows(rows){
     return true;
   });
 }
+function vlistCov(r){ return (r && r.coverageProjects) || []; }
+function vlistCovDone(r){
+  return vlistCov(r).filter(function(c){ return !!c.released; }).length;
+}
+/* 部分发布与项目集版本页同口径：覆盖多个项目、已有项目发布成功、还有项目没发。
+   旧数据没有逐项目发布行时全为未发布，靠 done>0 挡住，不会把存量已发布版本误标成部分发布。 */
+function vlistStatusKey(r){
+  if(r.versionStatus === "released"){
+    var n = vlistCov(r).length, done = vlistCovDone(r);
+    if(n > 1 && done > 0 && done < n) return "partial";
+  }
+  return r.versionStatus;
+}
+function vlistStatusName(key){
+  return key === "partial" ? "部分发布" : versionStatusName(key);
+}
+/* 计划发布日：与集页一致，优先下一计划时间，其次目标日期 */
+function vlistDue(r){ return String((r && (r.nextPlanAt || r.targetDate)) || "").slice(0, 10); }
+function vlistCmpDue(a, b){
+  var da = vlistDue(a), db = vlistDue(b);
+  if(!da && !db) return 0;
+  if(!da) return 1;
+  if(!db) return -1;
+  return da < db ? -1 : (da > db ? 1 : 0);
+}
+/* 待处理优先：进行中 → 部分发布 → 计划中 → 已发布 → 已关闭/取消，同一档按计划发布日近的在前 */
+var VLIST_STATUS_ORDER = { active:0, partial:1, planned:2, released:3, closed:4, canceled:5 };
+function vlistCmpSmart(a, b){
+  var d = (VLIST_STATUS_ORDER[vlistStatusKey(a)] == null ? 9 : VLIST_STATUS_ORDER[vlistStatusKey(a)])
+    - (VLIST_STATUS_ORDER[vlistStatusKey(b)] == null ? 9 : VLIST_STATUS_ORDER[vlistStatusKey(b)]);
+  if(d) return d;
+  return vlistCmpDue(a, b) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+}
 function vlistFiltered(rows){
   var q = String(listUi.q || "").trim().toLowerCase();
   var out = vlistScopedRows(rows);
-  if(listUi.status !== "all") out = out.filter(function(r){ return r.versionStatus === listUi.status; });
+  if(listUi.status !== "all") out = out.filter(function(r){ return vlistStatusKey(r) === listUi.status; });
   if(q) out = out.filter(function(r){ return String(r.versionName || "").toLowerCase().indexOf(q) !== -1; });
   out.sort(function(a, b){
     if(listUi.sort === "name") return String(a.versionName || "").localeCompare(String(b.versionName || ""), "zh");
-    if(listUi.sort === "target"){
-      var at = a.targetDate || "", bt = b.targetDate || "";
-      if(!at && bt) return 1;
-      if(at && !bt) return -1;
-      if(at !== bt) return at < bt ? -1 : 1;
-    }
-    return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    if(listUi.sort === "target") return vlistCmpDue(a, b) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    if(listUi.sort === "updated") return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    return vlistCmpSmart(a, b);
   });
   return out;
 }
@@ -590,8 +622,8 @@ function vlistAnalysisMenuHTML(){
 }
 function vlistToolbarHTML(){
   var chevron = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 8l3-3.5"/></svg>';
-  var statuses = [["all", "全部"], ["active", "进行中"], ["planned", "计划中"], ["released", "已发布"]];
-  var sorts = [["updated", "按更新时间"], ["target", "按目标日期"], ["name", "按名称"]];
+  var statuses = [["all", "全部"], ["active", "进行中"], ["planned", "计划中"], ["partial", "部分发布"], ["released", "已发布"], ["closed", "已关闭"], ["canceled", "已取消"]];
+  var sorts = [["smart", "待处理优先"], ["target", "计划发布日"], ["updated", "最近更新"], ["name", "按名称"]];
   return '<div class="vlist-bar">'
     + '<span class="vlist-scope-select">范围'
     + '<select data-vlist-scope aria-label="版本范围">' + vlistScopeSelectOptions() + '</select></span>'
@@ -611,6 +643,7 @@ function vlistToolbarHTML(){
       return '<option value="' + s[0] + '"' + (listUi.sort === s[0] ? ' selected' : '') + '>' + s[1] + '</option>';
     }).join("")
     + '</select></label>'
+    + (isAssistantEnabled() ? '<button class="link-btn vlist-ai" type="button" data-vlist-ai>✦ AI 汇总</button>' : '')
     + '<div class="vlist-search">' + icon("search", 14)
     + '<input type="search" data-vlist-q value="' + esc(listUi.q) + '" placeholder="搜索版本名称" aria-label="搜索版本名称" autocomplete="off"></div>'
     + '</div>';
@@ -631,6 +664,11 @@ function vlistSelectionBarHTML(multi){
 }
 function vlistReleaseHTML(r){
   var prod = r.productionSuccessCount || 0, stage = r.stagingSuccessCount || 0;
+  if(vlistStatusKey(r) === "partial"){
+    var covN = vlistCov(r).length, covRel = vlistCovDone(r);
+    return '<div class="vlist-rel">已发布 ' + covRel + '/' + covN + ' 个项目</div>'
+      + '<div class="vlist-sub is-warn">还有 ' + (covN - covRel) + ' 个项目未发布</div>';
+  }
   if(prod > 0){
     var d = vlistMD(r.latestReleaseDate || r.releasedAt || r.targetDate);
     return '<div class="vlist-rel">生产发布 ' + (d || "已") + ' 成功</div>'
@@ -648,7 +686,7 @@ function vlistReleaseHTML(r){
   if(versionEnded({ status:r.versionStatus })) return '<div class="vlist-rel is-empty">未发布</div>';
   return '<div class="vlist-rel is-empty">尚未创建发布计划</div>';
 }
-var VLIST_STATUS_TONE = { planned:"is-purple", active:"is-blue", released:"is-green", closed:"is-gray", canceled:"is-gray" };
+var VLIST_STATUS_TONE = { planned:"is-purple", active:"is-blue", partial:"is-orange", released:"is-green", closed:"is-gray", canceled:"is-gray" };
 /* 发布单元分组带：只在跨项目范围、且该仓库被两个以上项目共用时出现 */
 function vlistUnitRowHTML(unit, n, cols){
   var chips = unit.members.map(function(m){
@@ -713,19 +751,28 @@ function vlistRowHTML(r){
     return "未定日期";
   })();
   var todo = r.todoCount || 0;
-  var statusName = versionStatusName(r.versionStatus);
+  var statusKey = vlistStatusKey(r);
+  var statusName = vlistStatusName(statusKey);
+  var covN = vlistCov(r).length, covRel = vlistCovDone(r);
+  var covNames = vlistCov(r).map(function(c){ return c.projectName || ""; }).filter(Boolean).join("、");
+  var covChip = covN > 1
+    ? '<span class="vlist-cov-count" title="覆盖项目：' + esc(covNames || ("共 " + covN + " 个项目")) + '">覆盖 ' + covN + ' 个项目</span>'
+    : "";
+  var todoHTML = todo > 0
+    ? '<span class="vlist-pill is-orange" title="打开版本详情处理待办"><i></i>' + todo + ' 件事待处理</span>'
+    : (statusKey === "partial"
+      ? '<span class="vlist-pill is-orange" title="打开版本详情查看各项目发布情况"><i></i>还有 ' + (covN - covRel) + ' 个项目未发布</span>'
+      : '<span class="vlist-pill is-gray"><i></i>无待办</span>');
   return '<tr' + (selected ? ' class="is-selected"' : '') + ' data-ver-row="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" tabindex="0" role="button" aria-label="进入「' + esc(r.versionName) + '」的版本详情">'
     + (multi ? '<td class="vlist-check"><label class="vlist-pick" title="' + esc(pickTitle) + '"><input type="checkbox" data-allv-pick="' + esc(r.versionId) + '"'
       + (selected ? ' checked' : '') + (pickable ? '' : ' disabled') + ' aria-label="选择 ' + esc(r.versionName) + '"></label></td>' : '')
     + '<td class="vlist-name-cell" data-l="版本"><button class="vlist-name allv-vname" type="button" data-ver-open="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '" title="打开「' + esc(r.versionName) + '」的版本详情页">' + esc(r.versionName) + '</button>'
-    + '<div class="vlist-sub">' + (multi ? '<span class="vlist-proj">' + esc(r.projectName) + '</span>' : '') + esc(range) + ' · 负责人 ' + esc(r.ownerName || "未指派") + '</div></td>'
+    + '<div class="vlist-sub">' + (multi ? '<span class="vlist-proj">' + esc(r.projectName) + '</span>' : '') + covChip + esc(range) + ' · 负责人 ' + esc(r.ownerName || "未指派") + '</div></td>'
     + '<td class="vlist-progress" data-l="工作项进度"><div class="vlist-pbar"><i class="' + barTone + '" style="width:' + pct + '%"></i></div><span class="vlist-pct">' + done + '/' + total + '</span></td>'
     + '<td class="vlist-demand" data-l="需求覆盖" title="已覆盖 ' + (r.coveredDemandCount || 0) + ' / 共 ' + (r.demandCount || 0) + ' 个需求">' + (r.coveredDemandCount || 0) + '/' + (r.demandCount || 0) + '</td>'
     + '<td class="vlist-release" data-l="发布">' + vlistReleaseHTML(r) + '</td>'
-    + '<td data-l="下一步">' + (todo > 0
-      ? '<span class="vlist-pill is-orange" title="打开版本详情处理待办"><i></i>' + todo + ' 件事待处理</span>'
-      : '<span class="vlist-pill is-gray"><i></i>无待办</span>') + '</td>'
-    + '<td data-l="状态"><span class="vlist-pill ' + (VLIST_STATUS_TONE[r.versionStatus] || "is-gray") + '"><i></i>' + esc(statusName) + '</span></td>'
+    + '<td data-l="下一步">' + todoHTML + '</td>'
+    + '<td data-l="状态"><span class="vlist-pill ' + (VLIST_STATUS_TONE[statusKey] || "is-gray") + '"><i></i>' + esc(statusName) + '</span></td>'
     + '<td class="vlist-act" data-l="操作"><button class="btn sm soft" type="button" data-ver-open="' + esc(r.versionId) + '" data-ver-req="' + esc(r.reqId) + '">' + (ended ? '查看' : '继续推进') + '</button></td>'
     + '</tr>';
 }
@@ -772,7 +819,17 @@ function renderVersionList(){
       + '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 10S5.2 4.8 10 4.8 17.6 10 17.6 10 14.8 15.2 10 15.2 2.4 10 2.4 10Z"/><circle cx="10" cy="10" r="2.2"/></svg>'
       + '<span><b>只读项目</b>：你没有该项目的写入权限，可查看与导出。</span></div>'
     : "";
-  phaseBody.innerHTML = roBanner + vlistToolbarHTML() + card + '<p class="vlist-foot">' + esc(note) + '</p>';
+  /* 项目集范围看到的是「按项目各建」的版本；跨项目联合发布要去集级版本，别让用户在这页反复建版本 */
+  var setBanner = listUi.scopeType === "set"
+    ? '<div class="vlist-set-banner" role="note">'
+      + '<div class="vlist-set-banner-main"><b>这里按项目汇总现有版本。</b>'
+      + '一次发布要覆盖集内多个项目时，去「项目集版本」建 1 条版本、记 1 条发布记录。</div>'
+      + '<div class="vlist-set-banner-acts">'
+      + '<button class="link-btn" type="button" data-vlist-guide>怎么安排先后与发布</button>'
+      + '<button class="btn sm primary" type="button" data-vlist-set-versions="' + esc(listUi.scopeId) + '">打开项目集版本</button>'
+      + '</div></div>'
+    : "";
+  phaseBody.innerHTML = roBanner + setBanner + vlistToolbarHTML() + card + '<p class="vlist-foot">' + esc(note) + '</p>';
   wireVersionList();
 }
 function openNewVersionFromList(){
@@ -788,9 +845,11 @@ function exportVersionListCSV(){
   /* 导出顺序与页面一致：按发布单元成组 */
   var rows = [];
   vlistDisplayGroups(filtered, listUi.scopeType !== "proj").forEach(function(g){ rows = rows.concat(g.rows); });
-  var lines = [["项目", "版本", "状态", "开始日期", "目标日期", "负责人", "已完成工作项", "工作项总数", "已覆盖需求", "需求总数", "下一计划时间", "下一计划环境", "下一计划状态", "生产成功次数", "预发成功次数", "最近生产发布", "待办数"]];
+  var lines = [["项目", "版本", "状态", "覆盖项目数", "覆盖项目", "开始日期", "目标日期", "负责人", "已完成工作项", "工作项总数", "已覆盖需求", "需求总数", "下一计划时间", "下一计划环境", "下一计划状态", "生产成功次数", "预发成功次数", "最近生产发布", "待办数"]];
   rows.forEach(function(r){
-    lines.push([r.projectName, r.versionName, versionStatusName(r.versionStatus), r.startDate || "", r.targetDate || "", r.ownerName || "",
+    lines.push([r.projectName, r.versionName, vlistStatusName(vlistStatusKey(r)),
+      vlistCov(r).length || 1, vlistCov(r).map(function(c){ return c.projectName || ""; }).filter(Boolean).join("、"),
+      r.startDate || "", r.targetDate || "", r.ownerName || "",
       r.doneTaskCount || 0, r.taskCount || 0, r.coveredDemandCount || 0, r.demandCount || 0,
       r.nextPlanAt || "", vlistEnvName(r.nextPlanEnvironment), r.nextPlanStatus || "",
       r.productionSuccessCount || 0, r.stagingSuccessCount || 0, r.latestReleaseDate || "", r.todoCount || 0]);
@@ -856,16 +915,80 @@ function wireVersionList(){
   });
   var reset = phaseBody.querySelector("[data-vlist-reset]");
   if(reset) reset.addEventListener("click", function(){ listUi.status = "all"; listUi.q = ""; renderVersionList(); });
+  var setVerBtn = phaseBody.querySelector("[data-vlist-set-versions]");
+  if(setVerBtn) setVerBtn.addEventListener("click", function(){
+    var setId = setVerBtn.getAttribute("data-vlist-set-versions") || listUi.scopeId || "";
+    var h = "#/set-versions" + (setId ? "?set=" + encodeURIComponent(setId) : "");
+    try{ history.pushState(null, "", h); }
+    catch(e){ window.location.hash = h; }
+    showView("set-versions");
+  });
+  var guideBtn = phaseBody.querySelector("[data-vlist-guide]");
+  if(guideBtn) guideBtn.addEventListener("click", function(){ showView("version-guide"); });
   var emptyNew = phaseBody.querySelector(".vlist-card [data-empty-action]");
   if(emptyNew) emptyNew.addEventListener("click", openNewVersionFromList);
   var fresh = document.querySelector("#pageActions [data-vlist-new]");
   if(fresh) fresh.addEventListener("click", openNewVersionFromList);
   var exp = document.querySelector("#pageActions [data-vlist-export]");
   if(exp) exp.addEventListener("click", exportVersionListCSV);
+  var ai = phaseBody.querySelector("[data-vlist-ai]");
+  if(ai) ai.addEventListener("click", openVlistAi);
+}
+/* AI 汇总只带当前范围的事实，结论与建议由助手给；发送仍由用户确认 */
+function vlistAiPrompt(){
+  var rows = vlistFiltered(allVersionsCache || []);
+  if(!rows.length) return "";
+  var labels = { active:"进行中", partial:"部分发布", planned:"计划中", released:"已发布", closed:"已关闭", canceled:"已取消" };
+  var counts = {}, parts = [];
+  rows.forEach(function(r){
+    var key = vlistStatusKey(r);
+    counts[key] = (counts[key] || 0) + 1;
+  });
+  ["active", "partial", "planned", "released", "closed", "canceled"].forEach(function(k){
+    if(counts[k]) parts.push(labels[k] + " " + counts[k]);
+  });
+  var open = ["active", "partial", "planned"];
+  var focus = rows.filter(function(r){ return open.indexOf(vlistStatusKey(r)) >= 0; }).slice(0, 6).map(function(r){
+    var key = vlistStatusKey(r), bits = [];
+    if(key === "partial") bits.push("已发布 " + vlistCovDone(r) + "/" + vlistCov(r).length + " 个项目");
+    if(r.todoCount) bits.push(r.todoCount + " 件事待处理");
+    if(vlistDue(r)) bits.push("计划 " + vlistDue(r) + (r.nextPlanEnvironment ? " " + vlistEnvName(r.nextPlanEnvironment) : "") + " 发布");
+    if(!bits.length) bits.push("暂无发布计划");
+    return "「" + r.versionName + "」（" + r.projectName + " · " + labels[key] + "：" + bits.join("，") + "）";
+  });
+  return "请汇总当前版本视图「" + vlistScopeLabel() + "」：" + rows.length + " 个版本（" + parts.join("、") + "）。"
+    + (focus.length ? "需要先看的版本：\n- " + focus.join("\n- ") + "\n" : "")
+    + "请按优先级给出这周先推进哪些版本、各自的卡点，以及部分发布还需要补的发布动作。";
+}
+function openVlistAi(){
+  if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+  var prompt = vlistAiPrompt();
+  if(!prompt){ toast("当前范围内还没有可汇总的版本", "warn"); return; }
+  openAssistantWith(prompt, { replace: true });
+}
+/* 首次进入版本列表落到可写项目（其次可写项目集），避免停在「全部项目 + 新建版本禁用」 */
+function vlistApplyDefaultScope(){
+  if(vlistDefaultDone) return;
+  vlistDefaultDone = true;
+  if(viewMode !== "list" || listUi.scopeType !== "all") return;
+  var projects = vlistAllProjects();
+  var own = projects.filter(function(p){ return canEditReq(p.id); });
+  if(own.length){
+    listUi.scopeType = "proj";
+    listUi.scopeId = own[0].id;
+    rt.phaseReqId = own[0].id;
+    return;
+  }
+  if(roleReadOnly()) return;
+  var hit = (rt.projectSets || []).filter(function(s){
+    return projects.some(function(p){ return reqSetId(p.id) === s.id; });
+  })[0];
+  if(hit){ listUi.scopeType = "set"; listUi.scopeId = hit.id; }
 }
 function loadVersionList(){
   /* 深链 ?pmode=allversions 直接落全部项目；项目集范围在菜单里已写入 scopeType，保持不动 */
   if(viewMode === "allversions" && listUi.scopeType === "proj"){ listUi.scopeType = "all"; listUi.scopeId = ""; }
+  vlistApplyDefaultScope();
   if(listUi.scopeType === "proj" && !listUi.scopeId) listUi.scopeId = rt.phaseReqId || ((rt.reqList || [])[0] || {}).id || "";
   var current = ++allVersionsSeq;
   rt.phaseProjectName = listUi.scopeType === "proj" ? (reqNameById(listUi.scopeId) || "") : "";
@@ -4942,7 +5065,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       + '<span class="metric pending"><i></i>未确认 <b>' + esc(d.unconfirmedCount) + '</b></span>'
       + '<span class="metric none"><i></i>未指派 <b>' + esc(d.unassignedCount) + '</b></span>'
       + '</div></div></div>'
-      + '<div class="prep-meta"><span>关注 <b>' + esc(d.watcherCount || 0) + '</b> 人' + (d.watching ? ' · 你已关注' : '') + '</span>'
+      + '<div class="prep-meta"><button class="link prep-watchers-link" type="button" data-prep-watchers title="查看关注成员，或邀请版本相关人员关注">关注 <b>' + esc(d.watcherCount || 0) + '</b> 人' + (d.watching ? ' · 你已关注' : '') + '</button>'
       + (latest
         ? '<span>最近推送 <b>' + esc(fmtReleaseTime(latest.createdAt)) + '</b> · ' + esc(prepPushSummary(latest)) + '</span>'
           + '<button class="link" type="button" data-prep-history>推送记录</button>'
@@ -5270,6 +5393,153 @@ export function mountReleaseWorkspace(pageHost, opts){
       if(e.target.matches("[data-prep-ch]")){ st.channels[e.target.getAttribute("data-prep-ch")] = e.target.checked; renderPush(); }
     });
     loadRecipients();
+  }
+  /* 关注名单弹窗：列出关注者；发布维护者可邀请版本相关人员或移出关注者，所有人都能关注/取消关注自己 */
+  function openWatchersSheet(){
+    var plan = selectedPlan();
+    if(!plan || !plan.id){ toast("请先选择发布计划", "warn"); return; }
+    var pid = plan.id, enc = encodeURIComponent(pid);
+    var me = (rt.currentUser && rt.currentUser.id) || "";
+    var st = { loading:true, error:"", data:null, sel:{}, q:"", focusSearch:false, inviting:false, removing:"", toggling:false };
+    var wlayer = document.createElement("div");
+    wlayer.className = "modal-layer prep-watch-layer";
+    wlayer.setAttribute("role", "dialog"); wlayer.setAttribute("aria-modal", "true"); wlayer.setAttribute("aria-label", "关注成员");
+    wlayer.__uiOnClose = function(){ setTimeout(function(){ wlayer.remove(); }, 0); };
+    document.body.appendChild(wlayer);
+    UI.openModal(wlayer);
+    function syncOuter(){
+      var d = st.data || {};
+      watchState.watching = !!d.watching;
+      watchState.count = Number(d.count) || 0;
+      if(prepState.data){
+        prepState.data.watching = watchState.watching;
+        prepState.data.watcherCount = watchState.count;
+      }
+      renderWatch(); renderPrep();
+    }
+    function filteredCandidates(){
+      var q = st.q.toLowerCase();
+      return ((st.data && st.data.candidates) || []).filter(function(it){
+        return !q || String(it.name || "").toLowerCase().indexOf(q) !== -1;
+      });
+    }
+    function renderSheet(){
+      var d = st.data || {};
+      var rows = d.watchers || [];
+      var manage = !!d.canManage;
+      var body = '<div class="sheet prep-watch-sheet"><div class="sheet-head"><div style="flex:1;min-width:0"><h2>关注成员</h2>'
+        + '<p class="desc">' + esc(planLabel(plan)) + ' · 关注后接收改期、范围变化、进入就绪与发布日提醒；关注不代表负责。</p></div>'
+        + '<button class="icon-btn sm" type="button" data-prep-watch-close aria-label="关闭">' + icon("close", 15) + '</button></div>'
+        + '<div class="sheet-body prep-watch-body">';
+      if(st.loading){
+        body += UI.skeletonRows(3);
+      }else if(st.error){
+        body += '<p class="release-error" role="alert">关注名单加载失败：' + esc(st.error) + '</p>'
+          + '<button class="btn sm" type="button" data-prep-watch-retry>重试</button>';
+      }else{
+        body += '<div class="field-label">当前关注 · ' + esc(rows.length) + ' 人</div>';
+        body += rows.length
+          ? '<div class="prep-member-list">' + rows.map(function(it){
+              var isMe = me && it.userId === me;
+              return '<div class="prep-watch-row"><span class="nm">' + esc(it.name || it.userId || "—") + (isMe ? ' <span class="tag">你</span>' : '') + '</span>'
+                + '<span class="spacer"></span>'
+                + (manage && !isMe ? '<button class="link" type="button" data-prep-watch-remove="' + esc(it.userId) + '"' + (st.removing === it.userId ? " disabled" : "") + '>移出</button>' : '')
+                + '</div>';
+            }).join("") + '</div>'
+          : '<p class="hint">还没有人关注。' + (manage ? '可在下方邀请版本相关人员。' : '') + '</p>';
+        body += '<label class="prep-check-line"><input type="checkbox" data-prep-watch-self' + (d.watching ? " checked" : "") + (st.toggling ? " disabled" : "") + '> 我关注这个计划</label>';
+        if(manage){
+          var cands = filteredCandidates();
+          body += '<div class="field-label">邀请关注 <span class="sub-note">来自计划版本的相关人员</span></div>';
+          if((d.candidates || []).length){
+            body += '<div class="prep-pick"><div class="prep-pick-tools"><input type="search" class="input" data-prep-watch-search placeholder="搜索成员" value="' + esc(st.q) + '" aria-label="搜索成员">'
+              + '<button class="btn sm" type="button" data-prep-watch-all>全选</button><button class="btn sm" type="button" data-prep-watch-clear>清空</button></div>'
+              + '<div class="prep-member-list">' + (cands.length ? cands.map(function(it){
+                  return '<label class="prep-member-row"><input type="checkbox" data-prep-watch-pick="' + esc(it.userId) + '"' + (st.sel[it.userId] ? " checked" : "") + '>'
+                    + '<span class="nm">' + esc(it.name || "—") + (it.isOwner ? ' <span class="tag">计划负责人</span>' : '') + '</span></label>';
+                }).join("") : '<p class="hint">没有匹配的成员。</p>') + '</div></div>';
+          }else{
+            body += '<p class="hint">计划版本的相关人员都已在关注名单中。</p>';
+          }
+        }
+      }
+      body += '</div>';
+      var picked = Object.keys(st.sel).filter(function(k){ return st.sel[k]; }).length;
+      var canInvite = manage && (st.data && (st.data.candidates || []).length) && picked > 0 && !st.inviting;
+      body += '<div class="sheet-foot"><span>' + (manage ? '邀请后对方会收到一条关注通知' : '只能调整自己的关注') + '</span><div class="acts">'
+        + '<button class="btn" type="button" data-prep-watch-close>关闭</button>'
+        + (manage ? '<button class="btn primary" type="button" data-prep-watch-invite' + (canInvite ? "" : " disabled") + '>'
+            + (st.inviting ? "邀请中…" : picked ? "邀请关注 " + picked + " 人" : "邀请关注") + '</button>' : '')
+        + '</div></div></div>';
+      wlayer.innerHTML = body;
+      var search = wlayer.querySelector("[data-prep-watch-search]");
+      if(search && st.focusSearch){ try{ search.focus(); search.setSelectionRange(st.q.length, st.q.length); }catch(e){ /* noop */ } st.focusSearch = false; }
+    }
+    function load(){
+      st.loading = true; st.error = ""; renderSheet();
+      API.get("/api/release-plans/" + enc + "/watchers").then(function(rs){
+        st.loading = false; st.data = rs || {}; renderSheet();
+      }).catch(function(ex){
+        st.loading = false; st.error = ex.message || "网络异常"; renderSheet();
+      });
+    }
+    function invite(){
+      var ids = Object.keys(st.sel).filter(function(k){ return st.sel[k]; });
+      if(!ids.length || st.inviting) return;
+      st.inviting = true; st.error = ""; renderSheet();
+      API.post("/api/release-plans/" + enc + "/watchers", { userIds: ids }).then(function(rs){
+        st.inviting = false; st.data = rs || st.data; st.sel = {};
+        syncOuter(); renderSheet();
+        var n = rs && rs.invited;
+        toast(n ? "已邀请 " + n + " 人关注" : "这些成员已在关注名单中", "fs");
+      }).catch(function(ex){
+        st.inviting = false; st.error = ex.message || "邀请失败"; renderSheet();
+      });
+    }
+    function remove(uid){
+      if(!uid || st.removing) return;
+      st.removing = uid; st.error = ""; renderSheet();
+      API.del("/api/release-plans/" + enc + "/watchers/" + encodeURIComponent(uid)).then(function(rs){
+        st.removing = ""; st.data = rs || st.data;
+        syncOuter(); renderSheet();
+        toast("已移出关注名单", "fs");
+      }).catch(function(ex){
+        st.removing = ""; st.error = ex.message || "移出失败"; renderSheet();
+      });
+    }
+    function toggleSelf(on){
+      if(st.toggling) return;
+      st.toggling = true; st.error = "";
+      var req = on ? API.post("/api/release-plans/" + enc + "/watch") : API.del("/api/release-plans/" + enc + "/watch");
+      req.then(function(rs){
+        st.toggling = false;
+        watchState.loaded = true;
+        watchState.watching = !!(rs && rs.watching);
+        watchState.count = Number(rs && rs.count) || 0;
+        syncOuter();
+        load();
+        toast(on ? "已关注此发布计划，改期与范围变化会提醒你" : "已取消关注此发布计划", "fs");
+      }).catch(function(ex){
+        st.toggling = false; st.error = ex.message || (on ? "关注失败" : "取消关注失败"); renderSheet();
+      });
+    }
+    wlayer.addEventListener("click", function(e){
+      if(e.target.closest("[data-prep-watch-close]")){ UI.closeModal(wlayer); return; }
+      if(e.target.closest("[data-prep-watch-retry]")){ load(); return; }
+      if(e.target.closest("[data-prep-watch-all]")){ filteredCandidates().forEach(function(it){ st.sel[it.userId] = true; }); renderSheet(); return; }
+      if(e.target.closest("[data-prep-watch-clear]")){ st.sel = {}; renderSheet(); return; }
+      if(e.target.closest("[data-prep-watch-invite]")){ invite(); return; }
+      var rm = e.target.closest("[data-prep-watch-remove]");
+      if(rm){ remove(rm.getAttribute("data-prep-watch-remove")); return; }
+    });
+    wlayer.addEventListener("input", function(e){
+      if(e.target.matches("[data-prep-watch-search]")){ st.q = e.target.value; st.focusSearch = true; renderSheet(); }
+    });
+    wlayer.addEventListener("change", function(e){
+      if(e.target.matches("[data-prep-watch-self]")){ toggleSelf(e.target.checked); return; }
+      if(e.target.matches("[data-prep-watch-pick]")){ st.sel[e.target.getAttribute("data-prep-watch-pick")] = e.target.checked; renderSheet(); }
+    });
+    load();
   }
   /* 推送记录：最近批次、渠道结果与未回执名单 */
   function openPushHistory(){
@@ -6134,6 +6404,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       return;
     }
     if(e.target.closest('[data-prep-me]')){ openMyPrep(); return; }
+    if(e.target.closest('[data-prep-watchers]')){ openWatchersSheet(); return; }
     if(e.target.closest('[data-prep-history]')){ openPushHistory(); return; }
     var prepNotify = e.target.closest('[data-prep-notify]');
     if(prepNotify){ openPrepNotify({only:prepNotify.hasAttribute("data-only")}); return; }
@@ -6415,6 +6686,8 @@ function openVersionTasks(id, fresh, preset, opts){
     var av = taskVersionIds(a).indexOf(id) !== -1 ? 0 : 1, bv = taskVersionIds(b).indexOf(id) !== -1 ? 0 : 1;
     return av - bv || String(a.title || "").localeCompare(String(b.title || ""), "zh-CN");
   });
+  /* 打开时的已关联集合：保存时只按「是否移出」决定理由必填，纯新增自动记录 */
+  var initiallyBound = rows.filter(function(t){ return taskVersionIds(t).indexOf(id) !== -1; }).map(function(t){ return t.id; });
   var layer = document.createElement("div");
   layer.className = "modal-layer";
   layer.setAttribute("role", "dialog");
@@ -6439,7 +6712,7 @@ function openVersionTasks(id, fresh, preset, opts){
     + '<button class="btn sm release-picker-expand" type="button" data-version-task-expand aria-expanded="false" title="放大或收起工作项列表">' + icon("expand", 13) + '<span>放大</span></button>'
     + '</div><div class="version-task-list"></div>'
     + '<p class="hint" data-version-task-empty hidden>没有匹配的工作项，试试清空搜索或切换筛选。</p>'
-    + '<label class="field version-change-reason">版本调整理由（变更关联时必填）<textarea data-task-change-reason maxlength="500" placeholder="说明新增、顺延或移出此版本的原因"></textarea></label></div>'
+    + '<label class="field version-change-reason">版本调整理由（移出工作项时必填）<textarea data-task-change-reason maxlength="500" placeholder="新增可直接保存；移出时说明顺延或移出原因"></textarea></label></div>'
     + '<div class="sheet-foot"><button class="btn" type="button" data-version-task-new>+ 在此版本新建工作项</button>'
     + '<span style="flex:1"></span><button class="btn" type="button" data-version-task-cancel>取消</button>'
     + '<button class="btn primary" type="button" data-version-task-save>保存关联</button></div></div>';
@@ -6641,7 +6914,12 @@ function openVersionTasks(id, fresh, preset, opts){
     var changed = rows.some(function(t){ return !!selected[t.id] !== (taskVersionIds(t).indexOf(id) !== -1); });
     if(!changed){ UI.closeModal(layer); toast("版本工作项关联未变化"); return; }
     var reason = layer.querySelector('[data-task-change-reason]').value.trim();
-    if(!reason){ toast("请填写版本调整理由", "warn"); layer.querySelector('[data-task-change-reason]').focus(); return; }
+    var removed = initiallyBound.some(function(tid){ return taskIds.indexOf(tid) === -1; });
+    if(!reason && removed){ toast("移出工作项时请填写版本调整理由", "warn"); layer.querySelector('[data-task-change-reason]').focus(); return; }
+    if(!reason){
+      var added = taskIds.filter(function(tid){ return initiallyBound.indexOf(tid) === -1; }).length;
+      reason = "新增 " + added + " 项工作项到版本「" + v.name + "」";
+    }
     guard.setBusy(true);
     API.put("/api/versions/" + encodeURIComponent(id), {
       reqId: v.reqId,
@@ -6698,7 +6976,7 @@ function openUnboundTasks(){
     + '<button class="btn sm" type="button" data-unbound-done title="只保留已完成工作项的勾选">仅选已完成</button>'
     + '<button class="btn sm" type="button" data-unbound-clear title="取消所有勾选">清空</button>'
     + '<span class="version-task-count"></span></div><div class="version-task-list"></div>'
-    + '<label class="field version-change-reason">版本调整理由（变更关联时必填）<textarea data-task-change-reason maxlength="500" placeholder="说明新增、顺延或移出此版本的原因"></textarea></label></div>'
+    + '<label class="field version-change-reason">版本调整理由（选填，留空自动记录）<textarea data-task-change-reason maxlength="500" placeholder="需要时可补充说明；留空自动记录为分配到该版本"></textarea></label></div>'
     + '<div class="sheet-foot"><span style="flex:1"></span><button class="btn" type="button" data-unbound-cancel>取消</button>'
     + '<button class="btn primary" type="button" data-unbound-save>分配所选工作项</button></div></div>';
   function selVer(){ return targets.find(function(v){ return v.id === layer.querySelector("[data-unbound-ver]").value; }) || targets[0]; }
@@ -6771,7 +7049,8 @@ function openUnboundTasks(){
     var picked = selectedIds();
     if(!picked.length){ toast("请至少勾选一个工作项", "warn"); return; }
     var reason = layer.querySelector('[data-task-change-reason]').value.trim();
-    if(!reason){ toast("请填写版本调整理由", "warn"); layer.querySelector('[data-task-change-reason]').focus(); return; }
+    /* 这里只有「把未绑定工作项加入目标版本」，不移出任何已有关系；理由留空自动记录 */
+    if(!reason) reason = "分配 " + picked.length + " 项工作项到版本「" + target.name + "」";
     guard.setBusy(true);
     var targetId = target.id;
     /* 提交前重新读取目标和成员范围；已有正式交付（后端 contentLocked）的内容不可编辑。 */

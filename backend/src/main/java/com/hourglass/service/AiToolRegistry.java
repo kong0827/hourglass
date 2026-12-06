@@ -219,6 +219,11 @@ public class AiToolRegistry {
         m.put("team_load", "成员负载，args: project(可选)");
         m.put("demand_gaps", "需求缺口（未排期/无工作项/无用例）");
         m.put("change_log", "最近变更，args: project(可选)");
+        m.put("test_plan_progress", "测试计划进度与通过率，args: project(项目名或ID，可选)、plan(计划名关键词，可选)");
+        m.put("test_coverage", "需求与用例覆盖率：未覆盖需求、用例执行覆盖、失败/阻塞，args: project(项目名或ID，可选)、plan(计划名关键词，可选；有当前计划上下文时可省略)");
+        m.put("branch_progress", "分支进展，args: project(项目名或ID，可选)");
+        m.put("risk_register", "风险台账，args: project(项目名或ID，可选)");
+        m.put("review_week", "周回顾数据，args: project(项目名或ID，可选)、week(相对本周偏移：0 本周、-1 上周，可选)");
         return m;
     }
 
@@ -616,6 +621,21 @@ public class AiToolRegistry {
         list.add(read("demand_gaps", "report", "需求缺口", "未排期/无工作项/无用例的需求清单"));
         list.add(read("change_log", "report", "最近变更", "近期需求/工作项变更流水",
                 p("project", false, "项目名或 ID")));
+
+        // ---------- 只读查询（测试 / 分支 / 风险 / 周回顾） ----------
+        list.add(read("test_plan_progress", "test", "测试计划进度", "测试计划的执行进度、通过率与缺陷数",
+                p("project", false, "项目名或 ID"),
+                p("plan", false, "计划名称关键词")));
+        list.add(read("test_coverage", "test", "测试覆盖率", "需求覆盖率、未覆盖需求与用例执行覆盖",
+                p("project", false, "项目名或 ID"),
+                p("plan", false, "计划名称关键词")));
+        list.add(read("branch_progress", "release", "分支进展", "分支状态分布与关联工作项完成情况",
+                p("project", false, "项目名或 ID")));
+        list.add(read("risk_register", "risk", "风险台账", "未关闭风险、高风险、复盘逾期与即将到期",
+                p("project", false, "项目名或 ID")));
+        list.add(read("review_week", "report", "周回顾数据", "本周完成、按期率、进行中与工时",
+                p("project", false, "项目名或 ID"),
+                p("week", false, "相对本周偏移：0 本周、-1 上周")));
 
         // ---------- 页面能力（桥接，不重复定义；assistant.chat 是助手自身，不作为工具） ----------
         for (AiCapability c : AiCapabilityRegistry.all()) {

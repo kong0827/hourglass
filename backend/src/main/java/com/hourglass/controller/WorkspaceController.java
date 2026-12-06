@@ -20,9 +20,11 @@ import com.hourglass.dto.WorkspaceUpdateRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.ProjectMember;
 import com.hourglass.entity.ProjectMemberRole;
+import com.hourglass.entity.ProjectSet;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
+import com.hourglass.mapper.ProjectSetMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.service.AccessPolicyService;
@@ -63,6 +65,7 @@ public class WorkspaceController {
     private final ProjectAccessService projectAccessService;
     private final ProjectMemberRoleService projectMemberRoleService;
     private final RequirementMapper requirementMapper;
+    private final ProjectSetMapper projectSetMapper;
     private final ActivityService activityService;
     private final NotificationEventService notificationEvents;
     private final AuditService audit;
@@ -74,6 +77,7 @@ public class WorkspaceController {
                                ProjectAccessService projectAccessService,
                                ProjectMemberRoleService projectMemberRoleService,
                                RequirementMapper requirementMapper,
+                               ProjectSetMapper projectSetMapper,
                                ActivityService activityService,
                                NotificationEventService notificationEvents,
                                AuditService audit,
@@ -85,6 +89,7 @@ public class WorkspaceController {
         this.projectAccessService = projectAccessService;
         this.projectMemberRoleService = projectMemberRoleService;
         this.requirementMapper = requirementMapper;
+        this.projectSetMapper = projectSetMapper;
         this.activityService = activityService;
         this.notificationEvents = notificationEvents;
         this.audit = audit;
@@ -441,6 +446,9 @@ public class WorkspaceController {
         result.put("members", members);
         result.put("projects", projects);
         result.put("grants", grants);
+        /* 分配抽屉按项目集分组：集合清单 + 成员×项目集默认权限 */
+        result.put("sets", projectSetMapper.selectAll(id));
+        result.put("setGrants", projectAccessService.setGrants(id));
         return ApiResult.ok(result);
     }
 
@@ -569,6 +577,58 @@ public class WorkspaceController {
             notificationEvents.notifySystem(userId, id, NotificationEventService.PROJECT_ACCESS,
                     "项目可见范围已调整（" + changes.size() + " 个项目）",
                     "你在空间「" + ws.getName() + "」中的项目权限已调整：" + summary,
+                    null, "member", userId);
+        }
+        return ApiResult.ok();
+    }
+
+    /**
+     * 保存成员在某项目集的默认权限（分配抽屉的项目集行）。
+     * 空值表示取消设置：集内「跟随项目集」的项目回到成员默认口径，项目级覆盖不受影响。
+     */
+    @PutMapping("/api/workspaces/{id}/members/{userId}/set-access")
+    public ApiResult<Void> saveMemberSetAccess(@PathVariable String id, @PathVariable String userId,
+                                               @RequestBody MemberSetAccessRequest req,
+                                               HttpServletRequest request) {
+        String me = CurrentUser.id();
+        Workspace ws = workspaceService.requireMember(me, id);
+        projectAccessService.requireManage(id, me);
+        requireSharedWorkspace(ws, "项目可见范围");
+        String setId = req == null || req.getSetId() == null ? null : req.getSetId().trim();
+        if (setId == null || setId.isEmpty()) {
+            throw AppException.badRequest("请选择项目集");
+        }
+        ProjectSet set = projectSetMapper.selectById(id, setId);
+        if (set == null) {
+            throw AppException.notFound("项目集不存在或不属于当前空间：" + setId);
+        }
+        WorkspaceMember target = null;
+        for (WorkspaceMember m : workspaceService.members(me, id)) {
+            if (userId.equals(m.getUserId())) {
+                target = m;
+                break;
+            }
+        }
+        if (target == null) {
+            throw AppException.notFound("成员不存在：" + userId);
+        }
+        String previous = projectAccessService.configuredSetAccess(id, setId, userId);
+        String saved = projectAccessService.saveSetGrant(id, userId, setId, req.getAccess());
+        if (ProjectAccessService.normalizeAccess(previous).equals(saved)) {
+            return ApiResult.ok();
+        }
+        String name = target.getDisplayName() == null ? userId : target.getDisplayName();
+        String label = saved.isEmpty() ? "未设置（跟随成员默认）" : accessLabel(saved);
+        activityService.logConfig(id, me,
+                "调整成员「" + name + "」在项目集「" + set.getName() + "」的默认权限 → " + label);
+        audit.recordCurrent(id, "role_change", "project_set", setId, set.getName(), true,
+                "成员 " + name + " 在项目集「" + set.getName() + "」的默认权限改为「" + label + "」", request);
+        if (!me.equals(userId)) {
+            notificationEvents.notifySystem(userId, id, NotificationEventService.PROJECT_ACCESS,
+                    "项目集权限已调整：「" + set.getName() + "」",
+                    "你在空间「" + ws.getName() + "」中项目集「" + set.getName()
+                            + "」的默认权限已调整为「" + label + "」",
+                    /* 通知中心按 member 深链回成员页；project_set 只作为审计实体类型 */
                     null, "member", userId);
         }
         return ApiResult.ok();
@@ -757,6 +817,28 @@ public class WorkspaceController {
 
         public void setProjectId(String projectId) {
             this.projectId = projectId;
+        }
+
+        public String getAccess() {
+            return access;
+        }
+
+        public void setAccess(String access) {
+            this.access = access;
+        }
+    }
+
+    /** 分配抽屉的项目集行：成员在某项目集的默认权限，空=取消设置 */
+    public static class MemberSetAccessRequest {
+        private String setId;
+        private String access;
+
+        public String getSetId() {
+            return setId;
+        }
+
+        public void setSetId(String setId) {
+            this.setId = setId;
         }
 
         public String getAccess() {

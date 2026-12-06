@@ -3,11 +3,13 @@ package com.hourglass.service;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.entity.ProjectMember;
+import com.hourglass.entity.ProjectSetMember;
 import com.hourglass.entity.Requirement;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.ProjectMemberMapper;
 import com.hourglass.mapper.ProjectMemberRoleMapper;
+import com.hourglass.mapper.ProjectSetMemberMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
@@ -45,6 +47,11 @@ public class ProjectAccessService {
     public static final String MODE_ALL = "all";
     public static final String MODE_ASSIGNED = "assigned";
 
+    /** project_member.origin：项目级覆盖优先于项目集继承，种子只是 assigned 成员的不可见行。 */
+    public static final String ORIGIN_PROJECT = "project";
+    public static final String ORIGIN_SET = "set";
+    public static final String ORIGIN_SEED = "seed";
+
     public static final String ROLE_OWNER = "owner";
     public static final String ROLE_ADMIN = "admin";
     public static final String ROLE_MEMBER = "member";
@@ -81,6 +88,10 @@ public class ProjectAccessService {
     /** 公共区文档可见性需要同集项目清单；单测不注入时退回容器项目自身可见范围。 */
     @Autowired(required = false)
     private RequirementMapper requirementMapper;
+
+    /** 项目集级授权；单测不注入时按「未设置项目集默认」处理。 */
+    @Autowired(required = false)
+    private ProjectSetMemberMapper projectSetMemberMapper;
 
     public ProjectAccessService(ProjectMemberMapper projectMemberMapper,
                                 WorkspaceMemberMapper memberMapper) {
@@ -791,11 +802,13 @@ public class ProjectAccessService {
     }
 
     /**
-     * 保存单个单元格。归一化后为空表示「未指定」：
-     * assigned 成员落 none（默认不可见），其余成员删除记录回到默认参与。
-     * 历史弹窗可能仍提交 pm/dev/qa，一律收敛为默认参与。
+     * 保存单个「成员 × 项目」。
      *
-     * @return 实际生效的权限值；空串表示已删除记录（默认参与）
+     * <p>非空值 = 项目级覆盖（origin=project），优先级最高；历史 pm/dev/qa 收敛为默认参与。
+     * 空值 = 恢复继承：先删项目级覆盖，再按「项目集授权 &gt; 成员默认口径」重新落行。
+     * 这样「可参与」等显式选择会保留覆盖意图，不会被之后的项目集变更改写。</p>
+     *
+     * @return 实际生效的权限值；空串表示已回到成员默认口径（可参与）
      */
     public String saveGrant(String workspaceId, String userId, String projectId, String access) {
         if (projectId == null) {
@@ -808,17 +821,40 @@ public class ProjectAccessService {
         WorkspaceMember target = memberMapper.selectMember(workspaceId, userId);
         boolean assigned = isAssigned(target);
         if (value.isEmpty()) {
-            value = assigned ? ACCESS_NONE : "";
-        } else if (ACCESS_WRITE.equals(value) && !assigned) {
-            /* 存量成员缺记录即可参与，显式 write 是冗余行：删掉保持「只存例外」 */
-            value = "";
-        }
-        if (value.isEmpty()) {
-            projectMemberMapper.deleteOne(workspaceId, projectId, userId);
+            projectMemberMapper.deleteOverride(workspaceId, projectId, userId);
+            String inherited = inheritedSetAccess(workspaceId, userId, projectId);
+            if (!inherited.isEmpty()) {
+                upsertGrant(workspaceId, userId, projectId, inherited, ORIGIN_SET);
+                return inherited;
+            }
+            if (assigned) {
+                /* assigned 成员缺行会被旧 SQL 当成「可见」，必须保留不可见种子 */
+                upsertGrant(workspaceId, userId, projectId, ACCESS_NONE, ORIGIN_SEED);
+                return ACCESS_NONE;
+            }
             return "";
         }
-        upsertGrant(workspaceId, userId, projectId, value);
+        upsertGrant(workspaceId, userId, projectId, value, ORIGIN_PROJECT);
         return value;
+    }
+
+    /** 项目当前归组的项目集；未注入 requirementMapper 或未归集时返回 null。 */
+    private String projectSetId(String workspaceId, String projectId) {
+        if (requirementMapper == null || projectId == null) {
+            return null;
+        }
+        Requirement project = requirementMapper.selectById(projectId);
+        return project == null ? null : project.getSetId();
+    }
+
+    /** 该项目所属项目集给该成员的默认权限；未设置返回空串。 */
+    private String inheritedSetAccess(String workspaceId, String userId, String projectId) {
+        String setId = projectSetId(workspaceId, projectId);
+        if (setId == null || projectSetMemberMapper == null) {
+            return "";
+        }
+        ProjectSetMember row = projectSetMemberMapper.selectOne(workspaceId, setId, userId);
+        return row == null ? "" : normalizeAccess(row.getAccess());
     }
 
     /** saveGrant 的返回值换算成有效权限：空串按成员模式回落 */
@@ -872,17 +908,124 @@ public class ProjectAccessService {
         return changed;
     }
 
-    private void upsertGrant(String workspaceId, String userId, String projectId, String access) {
+    private void upsertGrant(String workspaceId, String userId, String projectId, String access, String origin) {
         ProjectMember pm = new ProjectMember();
         pm.setWorkspaceId(workspaceId);
         pm.setProjectId(projectId);
         pm.setUserId(userId);
         pm.setAccess(access);
+        pm.setOrigin(origin);
         projectMemberMapper.upsert(pm);
     }
 
     /** 为 assigned 成员补齐缺失项目的 none 种子行；幂等，加入 / 建项目 / 启动自检都会调用 */
     public void seedAssignedNone(String workspaceId) {
+        projectMemberMapper.seedAssignedNone(workspaceId);
+    }
+
+    /* ==================== 项目集级授权 ==================== */
+
+    /** 项目集级显式授权清单（前端区分「跟随项目集」与「项目级覆盖」）。 */
+    public List<ProjectSetMember> setGrants(String workspaceId) {
+        return projectSetMemberMapper == null
+                ? new ArrayList<ProjectSetMember>()
+                : projectSetMemberMapper.selectByWorkspace(workspaceId);
+    }
+
+    /** 某成员在某项目集上的显式默认权限；未设置返回空串。 */
+    public String configuredSetAccess(String workspaceId, String setId, String userId) {
+        if (setId == null || projectSetMemberMapper == null) {
+            return "";
+        }
+        ProjectSetMember row = projectSetMemberMapper.selectOne(workspaceId, setId, userId);
+        return row == null ? "" : normalizeAccess(row.getAccess());
+    }
+
+    /**
+     * 保存成员的项目集默认权限：空值表示取消设置，回到成员默认口径。
+     * 写入后在事务内展开到集内项目（项目级覆盖保持不动），
+     * 取消设置时先删继承行再补 assigned 成员的不可见种子。
+     *
+     * @return 实际保存的项目集默认值；空串表示已取消设置
+     */
+    @Transactional
+    public String saveSetGrant(String workspaceId, String userId, String setId, String access) {
+        if (setId == null || setId.trim().isEmpty()) {
+            throw AppException.badRequest("请选择项目集");
+        }
+        String value = normalizeAccess(access);
+        if (!value.isEmpty() && !ACCESS_VALUES.contains(value)) {
+            throw AppException.badRequest("项目集默认权限取值不合法：" + access);
+        }
+        WorkspaceMember target = memberMapper.selectMember(workspaceId, userId);
+        if (target == null) {
+            throw AppException.notFound("成员不存在：" + userId);
+        }
+        if (!ROLE_MEMBER.equals(target.getRole())) {
+            throw AppException.badRequest(isPrivileged(target.getRole())
+                    ? "空间主/管理员天然拥有全部项目，无需单独配置"
+                    : "查看者对整个空间只读，无需配置项目可见范围");
+        }
+        if (projectSetMemberMapper == null) {
+            return "";
+        }
+        if (value.isEmpty()) {
+            projectSetMemberMapper.deleteOne(workspaceId, setId, userId);
+            projectMemberMapper.deleteSetRowsByUserSet(workspaceId, userId, setId);
+            /* 取消继承后 assigned 成员需要重新补不可见种子，否则缺行会被当成可见 */
+            projectMemberMapper.seedAssignedNone(workspaceId);
+            return "";
+        }
+        ProjectSetMember row = new ProjectSetMember();
+        row.setWorkspaceId(workspaceId);
+        row.setSetId(setId);
+        row.setUserId(userId);
+        row.setAccess(value);
+        projectSetMemberMapper.upsert(row);
+        /* 先清旧继承行再物化，避免取值调低后残留更高权限 */
+        projectMemberMapper.deleteSetRowsByUserSet(workspaceId, userId, setId);
+        projectMemberMapper.materializeSetGrant(workspaceId, userId, setId, value);
+        return value;
+    }
+
+    /**
+     * 项目新建 / 换集：按当前归组重新展开项目集授权，并补齐 assigned 成员的不可见种子。
+     * 项目级覆盖行始终保留，不参与改写。
+     */
+    public void applyProjectSet(String workspaceId, String projectId, String setId) {
+        projectMemberMapper.deleteSetRowsByProject(workspaceId, projectId);
+        if (setId != null && !setId.isEmpty()) {
+            projectMemberMapper.materializeProjectSet(workspaceId, projectId, setId);
+        }
+        projectMemberMapper.seedAssignedNone(workspaceId);
+    }
+
+    /**
+     * 角色退回成员时补给：管理员 / 查看者期间新建的项目不会物化项目集继承行，
+     * 这里把成员已设置的项目集默认权限重新展开一遍（幂等，项目级覆盖不动）。
+     */
+    public void rematerializeSetGrants(String workspaceId, String userId) {
+        if (projectSetMemberMapper == null) {
+            return;
+        }
+        List<ProjectSetMember> rows = projectSetMemberMapper.selectByUser(workspaceId, userId);
+        if (rows == null) {
+            return;
+        }
+        for (ProjectSetMember grant : rows) {
+            String access = normalizeAccess(grant == null ? null : grant.getAccess());
+            if (grant != null && grant.getSetId() != null && !access.isEmpty()) {
+                projectMemberMapper.materializeSetGrant(workspaceId, userId, grant.getSetId(), access);
+            }
+        }
+    }
+
+    /** 项目集删除前：清掉集级授权与已物化的继承行，项目回到未分组后按成员默认口径 */
+    public void clearProjectSet(String workspaceId, String setId) {
+        if (projectSetMemberMapper != null) {
+            projectSetMemberMapper.deleteBySet(workspaceId, setId);
+        }
+        projectMemberMapper.deleteSetRowsBySet(workspaceId, setId);
         projectMemberMapper.seedAssignedNone(workspaceId);
     }
 

@@ -937,6 +937,11 @@ function save(status){
 function afterSave(anchor, saved){
   var planId = saved && saved.id ? saved.id : "";
   /* 原型：从哪进入退回哪——计划列表回列表、全部版本回跨项目选版、版本发布页回该版本发布页签 */
+  if(W.from === "set-versions"){
+    goHash("#/set-versions");
+    showView("set-versions");
+    return;
+  }
   if(W.from === "plans"){
     goHash("#/release");
     showView("release");
@@ -971,6 +976,11 @@ function goVersion(id, reqId, tab, planId){
 
 function cancel(){
   if(!W) return;
+  if(W.from === "set-versions"){
+    goHash("#/set-versions");
+    showView("set-versions");
+    return;
+  }
   if(W.from === "plans" || (!W.anchor && W.from !== "phase")){
     goHash("#/release");
     showView("release");

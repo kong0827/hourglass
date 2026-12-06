@@ -50,7 +50,8 @@
     版本提测不会代填。用例数与最近结果由用例关联反查。
   -->
   <select id="selectVersionTasks" resultType="com.hourglass.dto.VersionTestTaskRow">
-    SELECT t.id, t.title, t.item_type, t.owner, t.owner_user_id, t.board_column,
+    SELECT t.id, t.title, t.item_type, t.req_id, r.name AS project_name,
+           t.owner, t.owner_user_id, t.board_column,
            t.sort_order, t.test_round_requested_at,
            (SELECT COUNT(*) FROM test_case_task ct
              WHERE ct.workspace_id = t.workspace_id AND ct.task_id = t.id) AS case_count,
@@ -63,8 +64,12 @@
     FROM task t
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    LEFT JOIN requirement r ON r.id = t.req_id AND r.workspace_id = t.workspace_id
     WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
-      AND t.req_id = pv.req_id AND t.deleted_at IS NULL
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id))
+      AND t.deleted_at IS NULL
       AND t.board_column &lt;&gt; 'canceled'
     ORDER BY FIELD(t.board_column, 'backlog', 'todo', 'doing', 'test', 'testing', 'done'),
              t.sort_order, t.id

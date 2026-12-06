@@ -9968,7 +9968,8 @@ public class AiAssistantService {
         if (reqId == null) {
             return out;
         }
-        for (ProjectVersion v : versionMapper.selectByReq(workspaceId, reqId)) {
+        /* 计划可以关联本项目自己的版本，也可以关联覆盖本项目的集级版本 */
+        for (ProjectVersion v : versionMapper.selectByReqCovering(workspaceId, reqId)) {
             if (!"released".equals(v.getStatus()) && v.getReleasedAt() == null) {
                 out.add(v);
             }
@@ -10159,6 +10160,13 @@ public class AiAssistantService {
         }
         if (ctx != null && Texts.trimToNull(ctx.getDocId()) != null) {
             sb.append("当前文档ID（仅作查询线索）：").append(ctx.getDocId()).append("\n");
+        }
+        String filters = ctx == null ? null : Texts.trimToNull(ctx.getFilters());
+        if (filters != null) {
+            filters = Texts.cut(filters.replaceAll("[\\r\\n\\t]+", " ").replace("<", "").replace(">", "").trim(), 120);
+            if (!filters.isEmpty()) {
+                sb.append("当前页面筛选（只用于理解「当前视图」，查询仍按可见范围取数）：").append(filters).append("\n");
+            }
         }
         sb.append("\n可见项目（id | 名称 | 是否可写）：\n");
         if (projects.isEmpty()) {

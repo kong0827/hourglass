@@ -15,14 +15,20 @@ import com.hourglass.dto.DeliveryNoteResponse;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.PageResult;
+import com.hourglass.dto.ProjectRiskView;
 import com.hourglass.dto.ReleaseCheckResponse;
 import com.hourglass.dto.ReqProgress;
+import com.hourglass.dto.ReviewResponse;
 import com.hourglass.dto.TaskListResponse;
+import com.hourglass.dto.CaseCoverageRow;
+import com.hourglass.dto.TestPlanCaseView;
+import com.hourglass.dto.TestPlanView;
 import com.hourglass.dto.VersionOverviewResponse;
 import com.hourglass.dto.VersionStatsResponse;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.Demand;
+import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.UserMapper;
 import org.springframework.stereotype.Service;
@@ -65,7 +71,8 @@ public class AiAssistantInsightService {
 
     private static final Set<String> TOOLS = new LinkedHashSet<String>(Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace",
-            "release_readiness", "team_load", "demand_gaps", "change_log"));
+            "release_readiness", "team_load", "demand_gaps", "change_log",
+            "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week"));
 
     private static final Map<String, String> WORK_STATUS = new HashMap<String, String>();
     private static final Map<String, String> VERSION_STATUS = new HashMap<String, String>();
@@ -100,13 +107,21 @@ public class AiAssistantInsightService {
     private final ActivityService activityService;
     private final WorkspaceMetaCache metaCache;
     private final UserMapper userMapper;
+    private final TestPlanService testPlanService;
+    private final TestCaseService testCaseService;
+    private final BranchService branchService;
+    private final ProjectRiskService projectRiskService;
+    private final ReviewService reviewService;
 
     public AiAssistantInsightService(RequirementService requirementService, ProjectAccessService projectAccess,
                                      TaskQueryService taskQuery, ManagerService managerService,
                                      VersionPhaseService versionPhaseService, DeliveryNoteService deliveryNoteService,
                                      VersionReleaseService versionReleaseService,
                                      DemandService demandService, ActivityService activityService,
-                                     WorkspaceMetaCache metaCache, UserMapper userMapper) {
+                                     WorkspaceMetaCache metaCache, UserMapper userMapper,
+                                     TestPlanService testPlanService, TestCaseService testCaseService,
+                                     BranchService branchService,
+                                     ProjectRiskService projectRiskService, ReviewService reviewService) {
         this.requirementService = requirementService;
         this.projectAccess = projectAccess;
         this.taskQuery = taskQuery;
@@ -118,6 +133,11 @@ public class AiAssistantInsightService {
         this.activityService = activityService;
         this.metaCache = metaCache;
         this.userMapper = userMapper;
+        this.testPlanService = testPlanService;
+        this.testCaseService = testCaseService;
+        this.branchService = branchService;
+        this.projectRiskService = projectRiskService;
+        this.reviewService = reviewService;
     }
 
     public boolean supports(String tool) {
@@ -159,6 +179,10 @@ public class AiAssistantInsightService {
         if (s.matches(".*(谁最忙|谁比较忙|负载|工作量|忙不忙|超载).*")) {
             return "team_load";
         }
+        /* 覆盖率是另一套口径（需求/用例是否有覆盖），先于需求缺口与计划执行进度接走 */
+        if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖).*")) {
+            return "test_coverage";
+        }
         if (s.matches(".*(哪些|什么|多少|几条|几个|有没有).{0,10}需求.{0,10}(没排期|未排期|没工作项|没有工作项|没用例|没有用例|缺口|漏了).*")
                 || s.matches(".*需求缺口.*")) {
             return "demand_gaps";
@@ -178,14 +202,32 @@ public class AiAssistantInsightService {
                 || (ctx != null && Texts.trimToNull(ctx.getVersionId()) != null && s.matches(".*(进度|到哪|什么时候发|情况).*"))) {
             return "version_progress";
         }
+        /* 分支问题必带「分支」，优先于项目健康，避免「这个项目的分支进展」被项目健康抢走 */
+        if (s.matches(".*(分支).{0,10}(进展|进度|状态|情况|怎么样|多少|几个|哪些|未完成|没完成).*")
+                || s.matches(".*(哪些|多少|几个|几条).{0,6}分支.*")) {
+            return "branch_progress";
+        }
+        /* 测试计划/执行数据：必须带测试语义词，避免误伤「生成测试用例」这类写操作（上方已先排除写动词） */
+        if (s.matches(".*(测试计划|用例执行|执行结果|通过率|测试结论|测试情况|测试进度|回归结果|回归情况).*")) {
+            return "test_plan_progress";
+        }
         if (s.matches(".*(项目|这个项目|项目里).{0,10}(健康|健康度|情况|怎么样|风险|进展|进度|状态).*")
                 || s.matches(".*(哪个项目|哪些项目).{0,8}(风险|健康|问题|延期).*")) {
             return "project_health";
+        }
+        /* 风险台账：带风险且问清单/数量/未关闭；「哪个项目风险最高」已被上面的项目健康先接走 */
+        if (s.matches(".*(风险).{0,10}(台账|清单|还有|哪些|几个|多少|未关闭|没关闭|高风险|复盘|到期).*")
+                || s.matches(".*(还有|哪些|几个|多少).{0,6}(高风险|风险).*")) {
+            return "risk_register";
         }
         /* 明确带逾期 / 到期 / 阻塞筛选的，交给旧模板精确筛选，my_work 只兜底总体概况 */
         if (s.matches(".*(我的工作|我手头|我手上|我负责|我这周|我本周|我的任务概况).*")
                 && !s.matches(".*(逾期|超期|过期|拖期|延误|今天|今日|到期|截止|阻塞|被卡|卡住|卡点).*")) {
             return "my_work";
+        }
+        /* 周回顾：带「团队/大家/整体」或明确的完成/产出问法；个人「我这周」已由 my_work 先接 */
+        if (s.matches(".*(这周|本周|上周|这个星期|最近一周).{0,10}(团队|大家|整体|完成|产出|做了|结论|回顾).*")) {
+            return "review_week";
         }
         return null;
     }
@@ -224,6 +266,21 @@ public class AiAssistantInsightService {
             }
             if ("change_log".equals(tool)) {
                 return changeLog(userId, workspaceId, projectId, projects);
+            }
+            if ("test_plan_progress".equals(tool)) {
+                return testPlanProgress(userId, workspaceId, projects, projectId, a.get("plan"));
+            }
+            if ("test_coverage".equals(tool)) {
+                return testCoverage(userId, workspaceId, projects, projectId, a.get("plan"), ctx);
+            }
+            if ("branch_progress".equals(tool)) {
+                return branchProgress(userId, workspaceId, projects, projectId);
+            }
+            if ("risk_register".equals(tool)) {
+                return riskRegister(userId, workspaceId, projects, projectId);
+            }
+            if ("review_week".equals(tool)) {
+                return reviewWeek(userId, workspaceId, projects, projectId, a.get("week"));
             }
         } catch (RuntimeException e) {
             /* 越权/不存在不向外抛：助手只给可读提示，不暴露目标是否存在 */
@@ -896,6 +953,9 @@ public class AiAssistantInsightService {
         res.getLinks().add(link("#/delivery?versionId=" + note.getVersionId(), "交付说明"));
         res.getLinks().add(link("#/release?id=" + note.getVersionId()
                 + (note.getProjectId() == null ? "" : "&reqId=" + note.getProjectId()), "发布工作台"));
+        res.getLinks().add(link("#/record?versionId=" + note.getVersionId()
+                + (note.getProjectId() == null ? "" : "&reqId=" + note.getProjectId())
+                + (planId == null ? "" : "&planId=" + planId), "记录发布"));
         return res;
     }
 
@@ -1070,6 +1130,443 @@ public class AiAssistantInsightService {
         res.getLinks().add(link("#/analysis", "运营概览"));
         res.getLinks().add(link("#/demands", "需求池"));
         return res;
+    }
+
+    // ==================== 测试计划进度 ====================
+
+    private AiAssistantResponse testPlanProgress(String userId, String workspaceId, List<Project> projects,
+                                                 String projectId, String planQuery) {
+        AiAssistantResponse res = base("test_plan_progress");
+        String keyword = Texts.trimToNull(planQuery);
+        String lower = keyword == null ? null : keyword.toLowerCase();
+        List<Project> scope = new ArrayList<Project>();
+        if (projectId == null) {
+            scope.addAll(projects);
+        } else {
+            scope.add(new Project(projectId, projectName(projectId, projects)));
+        }
+        List<TestPlanView> plans = new ArrayList<TestPlanView>();
+        for (Project p : scope) {
+            PageResult<TestPlanView> page = testPlanService.page(workspaceId, userId, p.id, null, 0, 100);
+            if (page == null || page.getItems() == null) {
+                continue;
+            }
+            for (TestPlanView v : page.getItems()) {
+                if (lower != null && (v.getName() == null || !v.getName().toLowerCase().contains(lower))) {
+                    continue;
+                }
+                plans.add(v);
+            }
+        }
+        String scopeLabel = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scopeLabel);
+        if (plans.isEmpty()) {
+            res.setAnswer(scopeLabel + (keyword == null ? "还没有测试计划。可以在「测试 → 测试计划」里从用例库圈选一批。"
+                    : "没有名称包含「" + keyword + "」的测试计划。"));
+            res.getLinks().add(link("#/testcases", "测试"));
+            return res;
+        }
+        int cases = 0, executed = 0, passed = 0, failed = 0, blocked = 0, skipped = 0, defects = 0, running = 0;
+        for (TestPlanView v : plans) {
+            cases += v.getCaseCount();
+            executed += v.getExecutedCount();
+            passed += v.getPassedCount();
+            failed += v.getFailedCount();
+            blocked += v.getBlockedCount();
+            skipped += v.getSkippedCount();
+            defects += v.getDefectCount();
+            if ("running".equals(v.getStatus())) {
+                running++;
+            }
+        }
+        int rateBase = executed - skipped;
+        String rate = rateBase <= 0 ? "—"
+                : String.format(java.util.Locale.ROOT, "%.1f%%", passed * 100.0 / rateBase);
+        res.getFacts().add(fact("测试计划", plans.size() + " 个 · 执行中 " + running + " 个", "normal", "#/testcases"));
+        res.getFacts().add(fact("用例", cases + " 条", "normal", null));
+        res.getFacts().add(fact("已执行", executed + " / " + cases + " 条", executed < cases ? "warn" : "good", null));
+        res.getFacts().add(fact("通过率", rate, "normal", null));
+        res.getFacts().add(fact("失败", failed + " 条", failed > 0 ? "danger" : "good", null));
+        res.getFacts().add(fact("阻塞 / 跳过", blocked + " / " + skipped + " 条", blocked > 0 ? "warn" : "normal", null));
+        res.getFacts().add(fact("转出缺陷", defects + " 个", defects > 0 ? "warn" : "normal", "#/testcases"));
+        for (TestPlanView v : plans.subList(0, Math.min(SHOW_FACTS, plans.size()))) {
+            String value = planStatusLabel(v.getStatus()) + " · 进度 " + v.getExecutedCount() + "/" + v.getCaseCount()
+                    + " · 通过 " + v.getPassedCount() + " · 失败 " + v.getFailedCount();
+            if (Texts.trimToNull(v.getVersionName()) != null) {
+                value += " · " + v.getVersionName();
+            }
+            res.getFacts().add(fact(cut(nz(v.getName()), 30), value, v.getFailedCount() > 0 ? "warn" : "normal", "#/testcases"));
+        }
+        res.setAnswer(scopeLabel + "有 " + plans.size() + " 个测试计划、共 " + cases + " 条用例，已执行 " + executed
+                + " 条，通过率 " + rate + "，失败 " + failed + " 条、转出缺陷 " + defects
+                + " 个。下面列出最近的 " + Math.min(SHOW_FACTS, plans.size()) + " 个计划。");
+        res.getLinks().add(link("#/testcases", "测试"));
+        return res;
+    }
+
+    // ==================== 测试覆盖率 ====================
+
+    /**
+     * 需求/用例覆盖：项目范围看「有多少需求还没有用例」；计划范围只看计划圈进来的用例。
+     * 覆盖率只读，不改变任何用例或计划状态。
+     */
+    private AiAssistantResponse testCoverage(String userId, String workspaceId, List<Project> projects,
+                                             String projectId, String planQuery, AiAssistantContext ctx) {
+        AiAssistantResponse res = base("test_coverage");
+        String pid = Texts.trimToNull(projectId);
+        TestPlanView plan = null;
+        String ctxPlanId = ctx == null ? null : Texts.trimToNull(ctx.getTestPlanId());
+        String keyword = Texts.trimToNull(planQuery);
+        if (ctxPlanId != null) {
+            Map<String, Object> detail = testPlanService.detail(workspaceId, userId, ctxPlanId);
+            if (detail != null && detail.get("plan") instanceof TestPlanView) {
+                plan = (TestPlanView) detail.get("plan");
+            }
+        } else if (keyword != null && pid != null) {
+            PageResult<TestPlanView> page = testPlanService.page(workspaceId, userId, pid, null, 0, 100);
+            if (page != null && page.getItems() != null) {
+                for (TestPlanView v : page.getItems()) {
+                    if (v.getName() != null && v.getName().toLowerCase().contains(keyword.toLowerCase())) {
+                        plan = v;
+                        break;
+                    }
+                }
+            }
+        }
+        if (plan != null) {
+            pid = plan.getReqId();
+        }
+        if (pid == null) {
+            res.setAnswer("要统计覆盖率，需要先选定一个项目。可以在「测试」页选好项目后再问，或告诉我项目名。");
+            res.getLinks().add(link("#/testcases", "测试"));
+            return res;
+        }
+        String projectName = projectName(pid, projects);
+        List<CaseCoverageRow> rows = testCaseService.coverage(workspaceId, userId, pid);
+        List<CaseCoverageRow> demands = new ArrayList<CaseCoverageRow>();
+        CaseCoverageRow unlinked = null;
+        int totalDemands = 0, coveredDemands = 0, projectCases = 0, projectExecuted = 0;
+        for (CaseCoverageRow row : rows == null ? new ArrayList<CaseCoverageRow>() : rows) {
+            if (Texts.trimToNull(row.getDemandId()) == null) {
+                unlinked = row;
+                continue;
+            }
+            demands.add(row);
+            totalDemands++;
+            int ct = nz(row.getCaseTotal());
+            projectCases += ct;
+            projectExecuted += Math.max(0, ct - nz(row.getUntested()));
+            if (ct > 0) {
+                coveredDemands++;
+            }
+        }
+        if (unlinked != null) {
+            projectCases += nz(unlinked.getCaseTotal());
+            projectExecuted += Math.max(0, nz(unlinked.getCaseTotal()) - nz(unlinked.getUntested()));
+        }
+
+        if (plan != null) {
+            List<TestPlanCaseView> cases = allPlanCases(workspaceId, userId, plan.getId());
+            Set<String> planDemands = new LinkedHashSet<String>();
+            int total = 0, executed = 0, passed = 0, failed = 0, required = 0, requiredPassed = 0;
+            for (TestPlanCaseView c : cases) {
+                total++;
+                if (Texts.trimToNull(c.getDemandId()) != null) {
+                    planDemands.add(c.getDemandId());
+                }
+                String result = Texts.trimToNull(c.getResult());
+                if (result != null) {
+                    executed++;
+                }
+                if ("passed".equals(result)) {
+                    passed++;
+                }
+                if ("failed".equals(result)) {
+                    failed++;
+                }
+                if (Boolean.TRUE.equals(c.getRequired())) {
+                    required++;
+                    if ("passed".equals(result)) {
+                        requiredPassed++;
+                    }
+                }
+            }
+            int outside = 0;
+            List<CaseCoverageRow> uncovered = new ArrayList<CaseCoverageRow>();
+            for (CaseCoverageRow row : demands) {
+                if (!planDemands.contains(row.getDemandId())) {
+                    outside++;
+                    if (nz(row.getCaseTotal()) == 0) {
+                        uncovered.add(row);
+                    }
+                }
+            }
+            res.setContextLabel(nz(plan.getName()));
+            res.getFacts().add(fact("计划覆盖需求", planDemands.size() + " / " + totalDemands + " 个",
+                    outside > 0 ? "warn" : "good", "#/testcases"));
+            res.getFacts().add(fact("计划调用例", total + " 条", "normal", null));
+            res.getFacts().add(fact("已执行", executed + " / " + total + " 条",
+                    executed < total ? "warn" : "good", null));
+            res.getFacts().add(fact("必测通过", requiredPassed + " / " + required + " 条",
+                    required > 0 && requiredPassed < required ? "warn" : "good", null));
+            res.getFacts().add(fact("失败", failed + " 条", failed > 0 ? "danger" : "good", null));
+            res.getFacts().add(fact("计划外需求", outside + " 个", outside > 0 ? "warn" : "good", null));
+            for (CaseCoverageRow row : uncovered.subList(0, Math.min(SHOW_FACTS, uncovered.size()))) {
+                res.getFacts().add(fact(cut(nz(row.getDemandTitle()), 30), "还没有用例", "warn", "#/testcases"));
+            }
+            res.setAnswer("测试计划「" + nz(plan.getName()) + "」覆盖 " + planDemands.size() + " 个需求、"
+                    + total + " 条用例，已执行 " + executed + " 条、通过 " + passed + " 条，必测 " + required
+                    + " 条中通过 " + requiredPassed + " 条。项目「" + projectName + "」共 " + totalDemands
+                    + " 个需求，其中 " + outside + " 个不在本计划内，另有 " + uncovered.size()
+                    + " 个需求还没有任何用例。");
+            res.getLinks().add(link("#/testcases", "测试计划"));
+            return res;
+        }
+
+        int failedCases = 0, blockedCases = 0;
+        List<CaseCoverageRow> uncovered = new ArrayList<CaseCoverageRow>();
+        for (CaseCoverageRow row : demands) {
+            failedCases += nz(row.getFailed());
+            blockedCases += nz(row.getBlocked());
+            if (nz(row.getCaseTotal()) == 0) {
+                uncovered.add(row);
+            }
+        }
+        int totalCases = projectCases;
+        int executedCases = projectExecuted;
+        int unlinkedCases = unlinked == null ? 0 : nz(unlinked.getCaseTotal());
+        int demandPct = totalDemands <= 0 ? 0 : Math.round(coveredDemands * 100f / totalDemands);
+        int casePct = totalCases <= 0 ? 0 : Math.round(executedCases * 100f / totalCases);
+        res.setContextLabel("项目「" + projectName + "」");
+        res.getFacts().add(fact("需求覆盖", coveredDemands + " / " + totalDemands + " 个 · " + demandPct + "%",
+                demandPct >= 80 ? "good" : "warn", "#/testcases"));
+        res.getFacts().add(fact("未覆盖需求", uncovered.size() + " 个",
+                uncovered.isEmpty() ? "good" : "warn", "#/testcases"));
+        res.getFacts().add(fact("用例执行覆盖", executedCases + " / " + totalCases + " 条 · " + casePct + "%",
+                casePct >= 80 ? "good" : "warn", null));
+        res.getFacts().add(fact("失败 / 阻塞", failedCases + " / " + blockedCases + " 条",
+                failedCases + blockedCases > 0 ? "danger" : "good", null));
+        if (unlinkedCases > 0) {
+            res.getFacts().add(fact("未关联需求用例", unlinkedCases + " 条", "normal", null));
+        }
+        for (CaseCoverageRow row : uncovered.subList(0, Math.min(SHOW_FACTS, uncovered.size()))) {
+            res.getFacts().add(fact(cut(nz(row.getDemandTitle()), 30), "还没有用例", "warn", "#/testcases"));
+        }
+        res.setAnswer("项目「" + projectName + "」需求覆盖率 " + demandPct + "%（" + totalDemands + " 个需求中 "
+                + coveredDemands + " 个有用例），用例执行覆盖 " + casePct + "%（" + totalCases + " 条中 "
+                + executedCases + " 条有结果），失败 " + failedCases + " 条、阻塞 " + blockedCases
+                + " 条。下面列出 " + Math.min(SHOW_FACTS, uncovered.size()) + " 个还没有用例的需求。");
+        res.getLinks().add(link("#/testcases", "测试覆盖率"));
+        return res;
+    }
+
+    private List<TestPlanCaseView> allPlanCases(String workspaceId, String userId, String planId) {
+        List<TestPlanCaseView> out = new ArrayList<TestPlanCaseView>();
+        int offset = 0;
+        while (offset < 5000) {
+            PageResult<TestPlanCaseView> page = testPlanService.cases(workspaceId, userId, planId, offset, 100);
+            if (page == null || page.getItems() == null || page.getItems().isEmpty()) {
+                break;
+            }
+            out.addAll(page.getItems());
+            offset += page.getItems().size();
+            if (page.getItems().size() < 100) {
+                break;
+            }
+        }
+        return out;
+    }
+
+    // ==================== 分支进展 ====================
+
+    private AiAssistantResponse branchProgress(String userId, String workspaceId, List<Project> projects,
+                                               String projectId) {
+        AiAssistantResponse res = base("branch_progress");
+        List<DevBranch> branches = projectId == null ? branchService.list(workspaceId, userId)
+                : branchService.list(workspaceId, userId, projectId);
+        if (branches == null) {
+            branches = new ArrayList<DevBranch>();
+        }
+        String scopeLabel = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scopeLabel);
+        int dev = 0, testing = 0, merging = 0, released = 0, tasks = 0, done = 0;
+        List<DevBranch> open = new ArrayList<DevBranch>();
+        for (DevBranch b : branches) {
+            tasks += nz(b.getTaskCount());
+            done += nz(b.getDoneCount());
+            String status = b.getStatus();
+            if ("released".equals(status)) {
+                released++;
+                continue;
+            }
+            if ("testing".equals(status)) {
+                testing++;
+            } else if ("merging".equals(status)) {
+                merging++;
+            } else {
+                dev++;
+            }
+            open.add(b);
+        }
+        res.getFacts().add(fact("分支", branches.size() + " 条", "normal", "#/branches"));
+        res.getFacts().add(fact("开发中", dev + " 条", "normal", null));
+        res.getFacts().add(fact("待测试", testing + " 条", testing > 0 ? "warn" : "normal", null));
+        res.getFacts().add(fact("待合并", merging + " 条", merging > 0 ? "warn" : "good", null));
+        res.getFacts().add(fact("已发布", released + " 条", "good", null));
+        res.getFacts().add(fact("关联工作项完成", done + " / " + tasks + " 条", done < tasks ? "warn" : "good", "#/branches"));
+        for (DevBranch b : open.subList(0, Math.min(SHOW_FACTS, open.size()))) {
+            String value = BranchService.label(b.getStatus()) + " · 工作项 " + nz(b.getDoneCount()) + "/" + nz(b.getTaskCount());
+            if (Texts.trimToNull(b.getOwner()) != null) {
+                value += " · " + b.getOwner();
+            }
+            res.getFacts().add(fact(cut(nz(b.getName()), 32), value, "normal", "#/branches"));
+        }
+        if (branches.isEmpty()) {
+            res.setAnswer(scopeLabel + "还没有分支。可以在「分支」页登记或从仓库同步。");
+        } else {
+            res.setAnswer(scopeLabel + "有 " + branches.size() + " 条分支：开发中 " + dev + "、待测试 " + testing
+                    + "、待合并 " + merging + "、已发布 " + released + "。关联工作项已完成 " + done + " / " + tasks
+                    + " 条。下面列出未发布的分支。");
+        }
+        res.getLinks().add(link("#/branches", "分支"));
+        return res;
+    }
+
+    // ==================== 风险台账 ====================
+
+    private AiAssistantResponse riskRegister(String userId, String workspaceId, List<Project> projects,
+                                             String projectId) {
+        AiAssistantResponse res = base("risk_register");
+        Map<String, Object> data = projectRiskService.list(workspaceId, userId, projectId, null, null);
+        Map<?, ?> counts = data == null ? null : (Map<?, ?>) data.get("counts");
+        List<?> raw = data == null ? null : (List<?>) data.get("items");
+        List<ProjectRiskView> items = new ArrayList<ProjectRiskView>();
+        if (raw != null) {
+            for (Object o : raw) {
+                if (o instanceof ProjectRiskView) {
+                    items.add((ProjectRiskView) o);
+                }
+            }
+        }
+        String scopeLabel = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scopeLabel);
+        int active = countOf(counts, "active");
+        int high = countOf(counts, "high");
+        int reviewOverdue = countOf(counts, "reviewOverdue");
+        int dueSoon = countOf(counts, "dueSoon");
+        int stale = countOf(counts, "stale");
+        res.getFacts().add(fact("未关闭风险", active + " 条", active > 0 ? "warn" : "good", "#/riskregister"));
+        res.getFacts().add(fact("高风险", high + " 条", high > 0 ? "danger" : "good", null));
+        res.getFacts().add(fact("复盘逾期", reviewOverdue + " 条", reviewOverdue > 0 ? "danger" : "good", null));
+        res.getFacts().add(fact("7 天内复盘", dueSoon + " 条", dueSoon > 0 ? "warn" : "normal", null));
+        res.getFacts().add(fact("超过 14 天未更新", stale + " 条", stale > 0 ? "warn" : "good", null));
+        /* 先高风险、再复盘逾期 / 即将到期，未关闭的才值得提醒 */
+        List<ProjectRiskView> open = new ArrayList<ProjectRiskView>();
+        for (ProjectRiskView v : items) {
+            if (!"closed".equals(v.getStatus())) {
+                open.add(v);
+            }
+        }
+        java.util.Collections.sort(open, new Comparator<ProjectRiskView>() {
+            @Override
+            public int compare(ProjectRiskView a, ProjectRiskView b) {
+                int scoreA = (a.isHigh() ? 8 : 0) + (a.isReviewOverdue() ? 4 : 0) + (a.isDueSoon() ? 2 : 0);
+                int scoreB = (b.isHigh() ? 8 : 0) + (b.isReviewOverdue() ? 4 : 0) + (b.isDueSoon() ? 2 : 0);
+                return scoreB - scoreA;
+            }
+        });
+        for (ProjectRiskView v : open.subList(0, Math.min(SHOW_FACTS, open.size()))) {
+            String value = riskStatusLabel(v.getStatus());
+            if (v.isHigh()) {
+                value += " · 高风险";
+            }
+            if (v.getProjectName() != null) {
+                value += " · " + v.getProjectName();
+            }
+            if (Texts.trimToNull(v.getOwnerName()) != null) {
+                value += " · " + v.getOwnerName();
+            }
+            if (v.getReviewDate() != null) {
+                value += " · 复盘 " + v.getReviewDate();
+            }
+            res.getFacts().add(fact(cut(nz(v.getTitle()), 30), value, v.isHigh() ? "danger" : "normal", "#/riskregister"));
+        }
+        if (active == 0) {
+            res.setAnswer(scopeLabel + "没有未关闭的风险。");
+        } else {
+            res.setAnswer(scopeLabel + "有 " + active + " 条未关闭风险，其中高风险 " + high + " 条、复盘逾期 "
+                    + reviewOverdue + " 条、7 天内需要复盘 " + dueSoon + " 条。下面列出最需要注意的 "
+                    + Math.min(SHOW_FACTS, open.size()) + " 条。");
+        }
+        res.getLinks().add(link("#/riskregister", "风险登记"));
+        res.getLinks().add(link("#/risks", "逾期与阻塞"));
+        return res;
+    }
+
+    // ==================== 周回顾数据 ====================
+
+    private AiAssistantResponse reviewWeek(String userId, String workspaceId, List<Project> projects,
+                                           String projectId, String weekArg) {
+        AiAssistantResponse res = base("review_week");
+        Integer offset = null;
+        String week = Texts.trimToNull(weekArg);
+        if (week != null) {
+            try {
+                offset = Integer.valueOf(week);
+            } catch (NumberFormatException ignore) {
+                /* 非数字按自动选周处理 */
+            }
+        }
+        boolean privileged = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        ReviewResponse review = reviewService.review(workspaceId, userId, projectId, offset, !privileged);
+        String scopeLabel = projectId == null ? (privileged ? "全空间" : "我")
+                : (privileged ? "项目「" + projectName(projectId, projects) + "」" : "我在项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scopeLabel);
+        ReviewResponse.Stats stats = review.getStats();
+        int weekMinutes = privileged ? review.getWorkMinutes().getSpaceWeek() : review.getWorkMinutes().getMineWeek();
+        String hours = String.format(java.util.Locale.ROOT, "%.1f h", weekMinutes / 60.0);
+        res.getFacts().add(fact("周期", nz(review.getLabel()) + " · " + nz(review.getWeekStart()) + " ~ " + nz(review.getWeekEnd()),
+                "normal", "#/review"));
+        res.getFacts().add(fact("完成", stats.getDone() + " 项", stats.getDone() > 0 ? "good" : "normal", "#/review"));
+        res.getFacts().add(fact("按期率", stats.getWithDue() == 0 ? "—" : stats.getOnTimeRate() + "%", "normal", null));
+        res.getFacts().add(fact("延期完成", stats.getLate() + " 项", stats.getLate() > 0 ? "warn" : "good", null));
+        res.getFacts().add(fact("进行中", review.getDoing() + " 项", "normal", "#/board"));
+        res.getFacts().add(fact("未关闭 P0", review.getOpenP0() + " 条", review.getOpenP0() > 0 ? "danger" : "good", "#/demands"));
+        res.getFacts().add(fact("本周期工时", hours, "normal", null));
+        res.setAnswer(scopeLabel + "在" + nz(review.getLabel()) + "（" + nz(review.getWeekStart()) + " ~ "
+                + nz(review.getWeekEnd()) + "）完成 " + stats.getDone() + " 项，按期率 "
+                + (stats.getWithDue() == 0 ? "不适用" : stats.getOnTimeRate() + "%") + "，延期 " + stats.getLate()
+                + " 项；当前进行中 " + review.getDoing() + " 项、未关闭 P0 " + review.getOpenP0() + " 条。");
+        res.getLinks().add(link("#/review", privileged ? "团队周回顾" : "我的周回顾"));
+        return res;
+    }
+
+    private static String planStatusLabel(String status) {
+        if ("running".equals(status)) {
+            return "执行中";
+        }
+        if ("done".equals(status)) {
+            return "已完成";
+        }
+        return "草稿";
+    }
+
+    private static String riskStatusLabel(String status) {
+        if ("monitoring".equals(status)) {
+            return "跟进中";
+        }
+        if ("closed".equals(status)) {
+            return "已关闭";
+        }
+        return "待处理";
+    }
+
+    private static int countOf(Map<?, ?> counts, String key) {
+        if (counts == null) {
+            return 0;
+        }
+        Object v = counts.get(key);
+        return v instanceof Number ? ((Number) v).intValue() : 0;
     }
 
     // ==================== 解析与格式化 ====================

@@ -2,35 +2,39 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hourglass.mapper.ProjectMemberMapper">
 
+  <sql id="cols">
+    workspace_id, project_id, user_id, access, origin, created_at, updated_at
+  </sql>
+
   <select id="selectByWorkspace" resultType="ProjectMember">
-    SELECT workspace_id, project_id, user_id, access, created_at, updated_at
+    SELECT <include refid="cols"/>
     FROM project_member
     WHERE workspace_id = #{workspaceId}
     ORDER BY user_id, project_id
   </select>
 
   <select id="selectByUser" resultType="ProjectMember">
-    SELECT workspace_id, project_id, user_id, access, created_at, updated_at
+    SELECT <include refid="cols"/>
     FROM project_member
     WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
   </select>
 
   <select id="selectOne" resultType="ProjectMember">
-    SELECT workspace_id, project_id, user_id, access, created_at, updated_at
+    SELECT <include refid="cols"/>
     FROM project_member
     WHERE workspace_id = #{workspaceId} AND project_id = #{projectId} AND user_id = #{userId}
   </select>
 
   <insert id="upsert">
-    INSERT INTO project_member (workspace_id, project_id, user_id, access)
-    VALUES (#{workspaceId}, #{projectId}, #{userId}, #{access})
-    ON DUPLICATE KEY UPDATE access = VALUES(access), updated_at = CURRENT_TIMESTAMP
+    INSERT INTO project_member (workspace_id, project_id, user_id, access, origin)
+    VALUES (#{workspaceId}, #{projectId}, #{userId}, #{access}, COALESCE(#{origin}, 'project'))
+    ON DUPLICATE KEY UPDATE access = VALUES(access), origin = VALUES(origin), updated_at = CURRENT_TIMESTAMP
   </insert>
 
   <!-- 新成员加入 / 新建项目 / 启动自检：补齐 assigned 成员的「不可见」种子，已有授权不覆盖 -->
   <insert id="seedAssignedNone">
-    INSERT INTO project_member (workspace_id, project_id, user_id, access)
-    SELECT m.workspace_id, r.id, m.user_id, 'none'
+    INSERT INTO project_member (workspace_id, project_id, user_id, access, origin)
+    SELECT m.workspace_id, r.id, m.user_id, 'none', 'seed'
     FROM workspace_member m
     JOIN requirement r ON r.workspace_id = m.workspace_id
     LEFT JOIN project_member pm
@@ -39,6 +43,54 @@
       AND m.project_access_mode = 'assigned'
       AND m.role = 'member'
       AND pm.user_id IS NULL
+  </insert>
+
+  <delete id="deleteOverride">
+    DELETE FROM project_member
+    WHERE workspace_id = #{workspaceId} AND project_id = #{projectId} AND user_id = #{userId}
+      AND origin = 'project'
+  </delete>
+
+  <delete id="deleteSetRowsByProject">
+    DELETE FROM project_member
+    WHERE workspace_id = #{workspaceId} AND project_id = #{projectId} AND origin = 'set'
+  </delete>
+
+  <delete id="deleteSetRowsByUserSet">
+    DELETE pm FROM project_member pm
+    JOIN requirement r ON r.id = pm.project_id AND r.workspace_id = pm.workspace_id
+    WHERE pm.workspace_id = #{workspaceId} AND pm.user_id = #{userId}
+      AND r.set_id = #{setId} AND pm.origin = 'set'
+  </delete>
+
+  <delete id="deleteSetRowsBySet">
+    DELETE pm FROM project_member pm
+    JOIN requirement r ON r.id = pm.project_id AND r.workspace_id = pm.workspace_id
+    WHERE pm.workspace_id = #{workspaceId} AND r.set_id = #{setId} AND pm.origin = 'set'
+  </delete>
+
+  <!-- 项目集授权物化：先由服务层删除旧继承行，再按集内项目批量写 set 行；项目级覆盖不覆盖 -->
+  <insert id="materializeSetGrant">
+    INSERT INTO project_member (workspace_id, project_id, user_id, access, origin)
+    SELECT r.workspace_id, r.id, #{userId}, #{access}, 'set'
+    FROM requirement r
+    LEFT JOIN project_member pm
+      ON pm.workspace_id = r.workspace_id AND pm.project_id = r.id AND pm.user_id = #{userId}
+    WHERE r.workspace_id = #{workspaceId} AND r.set_id = #{setId}
+      AND (pm.user_id IS NULL OR pm.origin &lt;&gt; 'project')
+    ON DUPLICATE KEY UPDATE access = VALUES(access), origin = 'set', updated_at = CURRENT_TIMESTAMP
+  </insert>
+
+  <insert id="materializeProjectSet">
+    INSERT INTO project_member (workspace_id, project_id, user_id, access, origin)
+    SELECT sm.workspace_id, #{projectId}, sm.user_id, sm.access, 'set'
+    FROM project_set_member sm
+    JOIN workspace_member m ON m.workspace_id = sm.workspace_id AND m.user_id = sm.user_id AND m.role = 'member'
+    LEFT JOIN project_member pm
+      ON pm.workspace_id = sm.workspace_id AND pm.project_id = #{projectId} AND pm.user_id = sm.user_id
+    WHERE sm.workspace_id = #{workspaceId} AND sm.set_id = #{setId}
+      AND (pm.user_id IS NULL OR pm.origin &lt;&gt; 'project')
+    ON DUPLICATE KEY UPDATE access = VALUES(access), origin = 'set', updated_at = CURRENT_TIMESTAMP
   </insert>
 
   <delete id="deleteOne">

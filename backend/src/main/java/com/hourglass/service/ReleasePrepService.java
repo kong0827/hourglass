@@ -16,6 +16,7 @@ import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.ReleaseMapper;
 import com.hourglass.mapper.ReleasePrepMapper;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.mapper.VersionMemberMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import com.hourglass.wecom.WeComGroupRobotService;
 import com.hourglass.wecom.WeComNotifyService;
@@ -66,6 +67,7 @@ public class ReleasePrepService {
     private final ProjectAccessService access;
     private final ReleasePermissionService permissions;
     private final WorkspaceMemberMapper memberMapper;
+    private final VersionMemberMapper versionMembers;
     private final UserMapper userMapper;
     private final UserNotificationPreferenceService preferences;
     private final AppNotificationService inApp;
@@ -77,7 +79,8 @@ public class ReleasePrepService {
 
     public ReleasePrepService(ReleasePrepMapper prepMapper, ReleaseMapper releaseMapper,
                               ProjectAccessService access, ReleasePermissionService permissions,
-                              WorkspaceMemberMapper memberMapper, UserMapper userMapper,
+                              WorkspaceMemberMapper memberMapper, VersionMemberMapper versionMembers,
+                              UserMapper userMapper,
                               UserNotificationPreferenceService preferences, AppNotificationService inApp,
                               MailDeliveryService mail, NotificationEventService notifications,
                               NotificationService groupPush, WeComNotifyService wecomNotify,
@@ -87,6 +90,7 @@ public class ReleasePrepService {
         this.access = access;
         this.permissions = permissions;
         this.memberMapper = memberMapper;
+        this.versionMembers = versionMembers;
         this.userMapper = userMapper;
         this.preferences = preferences;
         this.inApp = inApp;
@@ -532,6 +536,127 @@ public class ReleasePrepService {
         requireView(userId, workspaceId, planId);
         prepMapper.deleteWatch(workspaceId, planId, userId);
         return watchStatus(userId, workspaceId, planId);
+    }
+
+    /** 关注者名单；有发布维护权限时附带可邀请的版本相关人员，供一键邀请关注。 */
+    public Map<String, Object> watchers(String userId, String workspaceId, String planId) {
+        PlanContext ctx = requireView(userId, workspaceId, planId);
+        return watchersResponse(userId, workspaceId, ctx);
+    }
+
+    @Transactional
+    public Map<String, Object> inviteWatchers(String actorId, String workspaceId, String planId,
+                                              List<String> userIds) {
+        PlanContext ctx = requireManage(actorId, workspaceId, planId);
+        if (userIds == null || userIds.isEmpty()) {
+            throw AppException.badRequest("请选择要邀请关注的成员");
+        }
+        LinkedHashSet<String> targets = new LinkedHashSet<String>();
+        for (String raw : userIds) {
+            String target = Texts.trimToNull(raw);
+            if (target != null) targets.add(target);
+        }
+        if (targets.isEmpty()) {
+            throw AppException.badRequest("请选择要邀请关注的成员");
+        }
+        String actorName = displayName(actorId);
+        int invited = 0;
+        for (String target : targets) {
+            WorkspaceMember member = memberMapper.selectMember(workspaceId, target);
+            if (member == null) {
+                throw AppException.badRequest("只能邀请本空间成员关注发布计划");
+            }
+            if (!visibleToPlan(workspaceId, target, ctx.versions)) {
+                throw AppException.badRequest("「" + displayName(member) + "」对计划项目不可见，无法接收计划提醒");
+            }
+            if (prepMapper.insertWatchIgnore(workspaceId, planId, target) <= 0) {
+                continue;
+            }
+            invited++;
+            if (target.equals(actorId)) {
+                continue;
+            }
+            try {
+                notifications.notifyLinked(target, workspaceId,
+                        UserNotificationPreferenceService.RELEASE_WATCH,
+                        "关注邀请 · " + planLabel(ctx.plan),
+                        "「" + (actorName == null ? "计划负责人" : actorName) + "」邀请你关注发布计划「"
+                                + planLabel(ctx.plan) + "」；改期、范围变化、进入就绪与发布日会提醒你。",
+                        "release_plan", planId, visibleReqId(workspaceId, target, ctx.versions),
+                        deepLinkSuffix(workspaceId, planId, false));
+            } catch (Exception e) {
+                log.warn("关注邀请通知失败（不影响邀请结果）：plan={} user={}", planId, target, e);
+            }
+        }
+        Map<String, Object> res = watchersResponse(actorId, workspaceId, ctx);
+        res.put("invited", invited);
+        return res;
+    }
+
+    @Transactional
+    public Map<String, Object> removeWatcher(String actorId, String workspaceId, String planId,
+                                             String targetUserId) {
+        PlanContext ctx = requireManage(actorId, workspaceId, planId);
+        String target = Texts.trimToNull(targetUserId);
+        if (target == null) {
+            throw AppException.badRequest("请选择要移出的关注者");
+        }
+        prepMapper.deleteWatch(workspaceId, planId, target);
+        return watchersResponse(actorId, workspaceId, ctx);
+    }
+
+    private Map<String, Object> watchersResponse(String userId, String workspaceId, PlanContext ctx) {
+        String planId = ctx.plan.getId();
+        List<Map<String, Object>> rows = prepMapper.selectWatcherRows(workspaceId, planId);
+        Set<String> watchingIds = new LinkedHashSet<String>();
+        for (Map<String, Object> row : rows) {
+            Object id = row.get("userId");
+            if (id != null) watchingIds.add(String.valueOf(id));
+        }
+        boolean manage = canManage(userId, workspaceId, ctx.versions);
+        Map<String, Object> res = new LinkedHashMap<String, Object>();
+        res.put("watchers", rows);
+        res.put("count", rows.size());
+        res.put("watching", watchingIds.contains(userId));
+        res.put("canManage", manage);
+        res.put("candidates", manage ? watchCandidates(workspaceId, ctx, watchingIds) : new ArrayList<Map<String, Object>>());
+        return res;
+    }
+
+    /** 可邀请名单 = 计划覆盖版本的相关人员（手动名单 + 工作项负责人 + 提测收件人）∪ 计划负责人。 */
+    private List<Map<String, Object>> watchCandidates(String workspaceId, PlanContext ctx, Set<String> watchingIds) {
+        LinkedHashMap<String, Boolean> related = new LinkedHashMap<String, Boolean>();
+        for (PlanVersionRow version : ctx.versions) {
+            for (String target : versionMembers.selectRelatedUserIds(workspaceId, version.getVersionId())) {
+                if (target != null) related.put(target, Boolean.TRUE);
+            }
+        }
+        String owner = Texts.trimToNull(ctx.plan.getOwnerUserId());
+        if (owner != null) related.put(owner, Boolean.TRUE);
+        Map<String, WorkspaceMember> members = new LinkedHashMap<String, WorkspaceMember>();
+        for (WorkspaceMember member : memberMapper.selectByWorkspace(workspaceId)) {
+            if (member.getUserId() != null) members.put(member.getUserId(), member);
+        }
+        List<Map<String, Object>> items = new ArrayList<Map<String, Object>>();
+        for (String target : related.keySet()) {
+            if (watchingIds.contains(target)) continue;
+            WorkspaceMember member = members.get(target);
+            if (member == null) continue;
+            if (!visibleToPlan(workspaceId, target, ctx.versions)) continue;
+            Map<String, Object> item = new LinkedHashMap<String, Object>();
+            item.put("userId", target);
+            item.put("name", displayName(member));
+            item.put("isOwner", target.equals(owner));
+            items.add(item);
+        }
+        items.sort(Comparator.comparing(it -> String.valueOf(it.get("name"))));
+        return items;
+    }
+
+    private String displayName(WorkspaceMember member) {
+        if (member == null) return null;
+        String name = Texts.trimToNull(member.getDisplayName());
+        return name != null ? name : member.getUserId();
     }
 
     public int countMyWatchedPlans(String workspaceId, String userId) {

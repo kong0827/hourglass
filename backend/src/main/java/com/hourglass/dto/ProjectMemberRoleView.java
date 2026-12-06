@@ -24,7 +24,7 @@ public class ProjectMemberRoleView {
     private java.util.List<String> secondaryRoleTitles = java.util.Collections.emptyList();
     /** write / test / read */
     private String access;
-    /** 项目负责人 / 空间主 / 空间管理员 / 空间默认参与 / 项目授权 */
+    /** 项目负责人 / 空间主 / 空间管理员 / 空间默认参与 / 项目授权 / 项目集授权 */
     private String source;
     private boolean canEditRole;
 }

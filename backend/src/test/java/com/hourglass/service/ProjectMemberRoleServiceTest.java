@@ -81,14 +81,18 @@ class ProjectMemberRoleServiceTest {
         WorkspaceMember plain = member(PLAIN, "member", null);
         WorkspaceMember hidden = member("U-hidden", "member", "assigned");
         WorkspaceMember granted = member("U-granted", "member", "assigned");
+        WorkspaceMember setGranted = member("U-set", "member", "assigned");
         WorkspaceMember viewer = member(VIEWER, "viewer", null);
         when(memberMapper.selectByWorkspace(WS)).thenReturn(Arrays.asList(
-                owner, admin, plain, hidden, granted, viewer));
+                owner, admin, plain, hidden, granted, setGranted, viewer));
 
         List<ProjectMember> grants = new ArrayList<ProjectMember>();
         grants.add(grant(PLAIN, "write"));
         grants.add(grant("U-hidden", "none"));
         grants.add(grant("U-granted", "read"));
+        ProjectMember setGrant = grant("U-set", "test");
+        setGrant.setOrigin(ProjectAccessService.ORIGIN_SET);
+        grants.add(setGrant);
         when(projectMemberMapper.selectByWorkspace(WS)).thenReturn(grants);
 
         ProjectMemberRole role = new ProjectMemberRole();
@@ -105,7 +109,7 @@ class ProjectMemberRoleServiceTest {
         for (ProjectMemberRoleView v : overview.getMembers()) {
             byUser.put(v.getUserId(), v);
         }
-        assertEquals(4, overview.getMembers().size());
+        assertEquals(5, overview.getMembers().size());
         assertFalse(byUser.containsKey(VIEWER));
         assertFalse(byUser.containsKey("U-hidden"));
 
@@ -116,6 +120,8 @@ class ProjectMemberRoleServiceTest {
         assertEquals("前端", byUser.get(PLAIN).getRoleTitle());
         assertEquals("项目授权", byUser.get("U-granted").getSource());
         assertEquals("read", byUser.get("U-granted").getAccess());
+        assertEquals("项目集授权", byUser.get("U-set").getSource());
+        assertEquals("test", byUser.get("U-set").getAccess());
         assertTrue(byUser.get(PLAIN).isCanEditRole());
     }
 

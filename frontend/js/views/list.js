@@ -982,7 +982,7 @@ function syncListSelectionUI(){
     if(n > 0){
       /* 人工发布标记要逐条校验项目权限：混合权限的选区不提供入口，避免整批被后端拒绝 */
       var pubOK = canBulkPublish(checkedIds);
-      /* 版本属于项目：选区内有未归属项目或跨项目时不提供批量改版本 */
+      /* 版本属于项目：选中项缺少归属项目时不提供批量改版本；跨项目只给共同覆盖的版本 */
       var verOK = !!bulkVersionContext(checkedIds);
       listBulkBar.innerHTML = '<div class="bulk-bar">' +
         '<span class="bk-n">已选 ' + n + ' 项</span>' +
@@ -1276,13 +1276,38 @@ function openTaskVersionMenu(anchor, opts){
     }).join("");
     el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
       + '<p class="menu-note">' + esc(opts.note) + '</p>'
-      + '<div class="ver-edit-list">' + (body || '<p class="foot-note" style="padding:8px 10px;margin:0">该项目还没有可调整的版本</p>') + '</div>'
+      + '<div class="ver-edit-list">' + (body || '<p class="foot-note" style="padding:8px 10px;margin:0">' + esc(opts.emptyText || "该项目还没有可调整的版本") + '</p>'
+        + (opts.gotoSets ? '<div style="padding:0 10px 10px"><button class="btn sm" type="button" data-ver-goto-sets>去项目集版本</button></div>' : '')) + '</div>'
       + '<div class="menu-foot"><button class="btn sm" type="button" data-ver-cancel>取消</button>'
       + '<button class="btn sm primary" type="button" data-ver-save>保存</button></div>';
   }
   function load(){
     el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
       + '<div class="menu-field"><p class="foot-note" style="margin:0">版本候选加载中…</p></div>';
+    var reqIds = opts.reqIds && opts.reqIds.length ? opts.reqIds : [opts.reqId];
+    if(reqIds.length > 1){
+      /* 跨项目：只保留同时出现在每个项目版本清单里的版本，避免给工作项挂上不覆盖其项目的版本 */
+      Promise.all(reqIds.map(function(rid){ return API.get("/api/versions", { reqId: rid }).catch(function(){ return []; }); }))
+        .then(function(lists){
+          if(!document.body.contains(el)) return;
+          var maps = lists.map(function(list){ var m = {}; (list || []).forEach(function(v){ m[v.id] = v; }); return m; });
+          versions = (lists[0] || []).filter(function(v){
+            return maps.every(function(m){ return !!m[v.id]; });
+          }).map(function(v){
+            return Object.assign({}, v, { reqId: v.reqId || opts.reqId });
+          }).filter(function(v){
+            return !versionReadOnlyForRow(v) || origin.indexOf(v.id) !== -1;
+          });
+          render();
+        }).catch(function(ex){
+          if(!document.body.contains(el)) return;
+          el.innerHTML = '<div class="menu-title">' + esc(opts.title) + '</div>'
+            + '<p class="foot-note" style="padding:8px 10px;margin:0;color:var(--danger-fg)">' + esc(ex.message || "版本加载失败") + '</p>'
+            + '<div class="menu-foot"><button class="btn sm" type="button" data-ver-retry>重试</button>'
+            + '<button class="btn sm" type="button" data-ver-cancel>取消</button></div>';
+        });
+      return;
+    }
     API.get("/api/versions", { reqId: opts.reqId }).then(function(list){
       if(!document.body.contains(el)) return;
       /* 锁定版本只保留「当前已关联」的项：既能看到勾选来源，也不能新增或移除 */
@@ -1310,6 +1335,11 @@ function openTaskVersionMenu(anchor, opts){
   el.addEventListener("click", function(e){
     if(e.target.closest("[data-ver-cancel]")){ UI.closeAllPops(); return; }
     if(e.target.closest("[data-ver-retry]")){ load(); return; }
+    if(e.target.closest("[data-ver-goto-sets]")){
+      UI.closeAllPops();
+      window.location.hash = "#/set-versions";
+      return;
+    }
     var detail = e.target.closest("[data-ver-detail]");
     if(detail){ UI.closeAllPops(); openVersionTab(detail.getAttribute("data-ver-detail"), opts.reqId); return; }
     var save = e.target.closest("[data-ver-save]");
@@ -1364,24 +1394,23 @@ function openRowVersionMenu(btn){
     }
   });
 }
-/* 批量改版本只对同一项目成立：版本属于项目，跨项目没有统一候选 */
+/* 批量改版本：单项目用本项目的版本；跨项目时只提供同时覆盖所有所选项目的版本（通常是集级版本） */
 function bulkVersionContext(ids){
-  var reqId = null, common = null, rows = [];
+  var reqIds = [], common = null, rows = [];
   for(var i = 0; i < ids.length; i++){
     var t = rt.listCache[ids[i]];
     if(!t || !t.reqId) return null;
-    if(reqId === null) reqId = t.reqId;
-    else if(reqId !== t.reqId) return null;
+    if(reqIds.indexOf(t.reqId) === -1) reqIds.push(t.reqId);
     var vids = Array.isArray(t.versionIds) ? t.versionIds : [];
     common = common === null ? vids.slice() : common.filter(function(id){ return vids.indexOf(id) !== -1; });
     rows.push(t);
   }
-  return reqId ? { reqId:reqId, common:common || [], rows:rows } : null;
+  return reqIds.length ? { reqId:reqIds[0], reqIds:reqIds, common:common || [], rows:rows } : null;
 }
 function openBulkVersionMenu(anchor){
   var ids = bulkIds().slice().sort();
   var ctx = bulkVersionContext(ids);
-  if(!ctx){ toast("只能批量调整同一项目下的工作项计划版本", "warn"); return; }
+  if(!ctx){ toast("所选工作项缺少归属项目，无法调整计划版本", "warn"); return; }
   var retainedMap = {};
   ctx.rows.forEach(function(t){
     (t.versionIds || []).forEach(function(id, i){ retainedMap[id] = (t.versionNames || [])[i] || "已删除版本"; });
@@ -1389,12 +1418,20 @@ function openBulkVersionMenu(anchor){
   var retained = Object.keys(retainedMap).map(function(id){ return { id:id, name:retainedMap[id] }; });
   var currentIds = Object.keys(retainedMap);
   var uniform = ctx.rows.every(function(t){ return sameIds(t.versionIds || [], ctx.common); });
+  var cross = ctx.reqIds.length > 1;
   openTaskVersionMenu(anchor, {
     reqId: ctx.reqId,
+    reqIds: ctx.reqIds,
     title: "批量调整计划版本 · " + ids.length + " 项",
-    note: uniform
-      ? "保存后统一替换这些工作项的计划版本；全不勾选即「待规划」。只有移除已有版本或偏离需求目标时才需填写理由。"
-      : "所选工作项当前版本不一致：保存后将统一替换为勾选结果，未勾选的版本会从这些工作项移除。只有移除已有版本或偏离需求目标时才需填写理由。",
+    note: cross
+      ? "所选工作项跨 " + ctx.reqIds.length + " 个项目：只列出同时覆盖这些项目的版本（通常是集级版本）。保存后统一替换计划版本，未勾选的版本会从这些工作项移除。"
+      : uniform
+        ? "保存后统一替换这些工作项的计划版本；全不勾选即「待规划」。只有移除已有版本或偏离需求目标时才需填写理由。"
+        : "所选工作项当前版本不一致：保存后将统一替换为勾选结果，未勾选的版本会从这些工作项移除。只有移除已有版本或偏离需求目标时才需填写理由。",
+    emptyText: cross
+      ? "没有同时覆盖所选 " + ctx.reqIds.length + " 个项目的版本。可先去「项目集版本」创建一个覆盖这些项目的集级版本。"
+      : "",
+    gotoSets: cross,
     confirmDesc: "将统一调整这些工作项的计划版本。",
     initialIds: ctx.common,
     currentIds: currentIds,

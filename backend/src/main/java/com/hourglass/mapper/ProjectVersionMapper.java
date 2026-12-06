@@ -12,6 +12,9 @@ public interface ProjectVersionMapper {
 
     List<ProjectVersion> selectByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 
+    /** 本项目自己的版本 + 覆盖本项目的集级版本（测试计划版本候选） */
+    List<ProjectVersion> selectByReqCovering(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     /** 备份导出：整空间版本（含已发布） */
     List<ProjectVersion> selectByWorkspace(@Param("workspaceId") String workspaceId);
 

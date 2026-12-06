@@ -32,4 +32,8 @@ public class RequirementDocComment {
     private String taskId;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    /** 最近一次编辑时间（空 = 未编辑过） */
+    private LocalDateTime editedAt;
+    /** 表情回应 JSON：emoji -> 账号 ID 数组 */
+    private String reactions;
 }

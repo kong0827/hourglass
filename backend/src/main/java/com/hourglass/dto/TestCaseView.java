@@ -37,6 +37,12 @@ public class TestCaseView {
     private LocalDateTime latestAt;
     private String latestBugTaskId;
     private String latestBugTaskTitle;
+    /** 关联缺陷的负责人 / 严重度 / 当前列 / 更新时间：报告行直接给出处理状态，不再只显示标题 */
+    private String latestBugOwner;
+    private String latestBugSeverity;
+    private String latestBugColumn;
+    private LocalDateTime latestBugUpdatedAt;
+    private Integer latestBugItemNo;
     /** 最近一轮执行自身关联的缺陷；用于区分旧缺陷与新失败轮次 */
     private String latestRunBugTaskId;
     /** 关联缺陷已修复关闭（未删除且 board_column=done）：最新执行仍失败时前端提示「待复测」 */

@@ -52,7 +52,9 @@ public class AiAgentTriggerService {
             throw AppException.badRequest("请填写五段 Cron 表达式");
         }
         if ("event".equals(input.getTriggerType()) && !"demand.changed".equals(input.getEventType())
-                && !"task.changed".equals(input.getEventType())) {
+                && !"task.changed".equals(input.getEventType())
+                && !"version.published".equals(input.getEventType())
+                && !"test.failed".equals(input.getEventType())) {
             throw AppException.badRequest("事件类型不合法");
         }
         if (input.getProjectId() != null && !input.getProjectId().trim().isEmpty()

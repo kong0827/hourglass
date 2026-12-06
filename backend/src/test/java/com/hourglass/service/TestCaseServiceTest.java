@@ -65,6 +65,7 @@ class TestCaseServiceTest {
     private final com.hourglass.mapper.DemandMapper demands = mock(com.hourglass.mapper.DemandMapper.class);
     private final com.hourglass.mapper.WorkspaceMemberMapper members = mock(com.hourglass.mapper.WorkspaceMemberMapper.class);
     private final com.hourglass.mapper.TestModuleMapper modules = mock(com.hourglass.mapper.TestModuleMapper.class);
+    private final List<AiAgentBusinessEvent> events = new ArrayList<AiAgentBusinessEvent>();
     private final TestCaseService service =
             new TestCaseService(cases, runs, taskCommand, access, reqs,
                     demands, modules,
@@ -85,6 +86,8 @@ class TestCaseServiceTest {
 
     @BeforeEach
     void setUp() {
+        events.clear();
+        service.setEventPublisher(e -> events.add((AiAgentBusinessEvent) e));
         when(reqs.selectById(REQ)).thenReturn(requirement(WS));
         LoginUser user = new LoginUser(USER, "u1", "x", "我", "user");
         SecurityContextHolder.getContext().setAuthentication(
@@ -276,6 +279,40 @@ class TestCaseServiceTest {
     }
 
     @Test
+    void versionsDerivesFromTasksAfterVisibilityCheck() {
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId(REQ);
+        when(cases.selectById("C1")).thenReturn(c);
+        com.hourglass.dto.CaseVersionRow row = new com.hourglass.dto.CaseVersionRow();
+        row.setVersionId("V1");
+        row.setVersionName("1.2.0");
+        when(cases.selectVersionsByCase(WS, "C1")).thenReturn(Collections.singletonList(row));
+
+        List<com.hourglass.dto.CaseVersionRow> result = service.versions(WS, USER, "C1");
+
+        assertEquals(1, result.size());
+        assertEquals("V1", result.get(0).getVersionId());
+        verify(access).assertView(WS, USER, REQ);
+        verify(cases).selectVersionsByCase(WS, "C1");
+    }
+
+    @Test
+    void versionsRejectsInvisibleCase() {
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setReqId(REQ);
+        when(cases.selectById("C1")).thenReturn(c);
+        org.mockito.Mockito.doThrow(new AppException(403, "无权访问"))
+                .when(access).assertView(WS, USER, REQ);
+
+        assertThrows(AppException.class, () -> service.versions(WS, USER, "C1"));
+        verify(cases, never()).selectVersionsByCase(anyString(), anyString());
+    }
+
+    @Test
     void statsCountsStatusesAndDerivesUntested() {
         when(cases.countByReq(WS, REQ)).thenReturn(6);
         List<Map<String, Object>> groups = new ArrayList<Map<String, Object>>();
@@ -292,6 +329,28 @@ class TestCaseServiceTest {
         assertEquals(1, stats.getFailed());
         assertEquals(1, stats.getBlocked());
         assertEquals(1, stats.getUntested());
+    }
+
+    @Test
+    void statsIncludesExecutionSpanAndStale30() {
+        when(cases.countByReq(WS, REQ)).thenReturn(4);
+        when(cases.countGroupByStatus(WS, REQ)).thenAnswer(inv -> {
+            List<Map<String, Object>> groups = new ArrayList<Map<String, Object>>();
+            groups.add(statusRow("passed", 2));
+            groups.add(statusRow("failed", 2));
+            return groups;
+        });
+        Map<String, Object> span = new HashMap<String, Object>();
+        span.put("min_at", java.sql.Timestamp.valueOf("2026-08-12 09:00:00"));
+        span.put("max_at", java.sql.Timestamp.valueOf("2026-12-06 20:14:00"));
+        span.put("stale30", 1);
+        when(cases.selectLatestSpan(WS, REQ)).thenReturn(span);
+
+        CaseStatsView stats = service.stats(WS, USER, REQ);
+
+        assertEquals(java.time.LocalDateTime.of(2026, 8, 12, 9, 0), stats.getLatestAtMin());
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 6, 20, 14), stats.getLatestAtMax());
+        assertEquals(1, stats.getStale30());
     }
 
     private static Map<String, Object> statusRow(String status, int count) {
@@ -379,6 +438,21 @@ class TestCaseServiceTest {
 
         verify(planCases).updateResult("P1", "C1", "passed", null, "我", USER);
         verify(plans).updateStatus("P1", "running");
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
+    void runFailedPublishesTestFailedEventForCaseProject() {
+        when(cases.selectById("C1")).thenReturn(existing("C1", null), existing("C1", "failed"));
+        CaseRunRequest req = new CaseRunRequest();
+        req.setStatus("failed");
+
+        service.run(USER, WS, "C1", req);
+
+        assertEquals(1, events.size());
+        assertEquals("test.failed", events.get(0).getType());
+        assertEquals(REQ, events.get(0).getProjectId());
+        assertEquals(WS, events.get(0).getWorkspaceId());
     }
 
     @Test

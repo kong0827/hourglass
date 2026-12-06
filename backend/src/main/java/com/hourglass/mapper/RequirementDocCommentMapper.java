@@ -37,6 +37,13 @@ public interface RequirementDocCommentMapper {
     int updateResolve(@Param("workspaceId") String workspaceId, @Param("id") String id,
                       @Param("resolvedAt") LocalDateTime resolvedAt, @Param("resolvedBy") String resolvedBy);
 
+    int updateContent(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                      @Param("content") String content, @Param("mentions") String mentions,
+                      @Param("editedAt") LocalDateTime editedAt);
+
+    int updateReactions(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                        @Param("reactions") String reactions);
+
     int updateTaskId(@Param("workspaceId") String workspaceId, @Param("id") String id,
                      @Param("taskId") String taskId);
 

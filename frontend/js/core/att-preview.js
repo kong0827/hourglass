@@ -105,8 +105,22 @@ function ensureDom(){
   if(rootEl) return;
   var style = document.createElement("style");
   style.textContent = [
-    ".att-modal{position:fixed;inset:0;z-index:250;display:flex;flex-direction:column;background:var(--bg);}",
+    ".att-modal{position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;padding:32px 24px;background:var(--scrim);}",
     ".att-modal[hidden]{display:none;}",
+    /* 预览卡片：居中、有上限尺寸，四周留出遮罩；小屏再退回整屏 */
+    ".att-modal-card{display:flex;flex-direction:column;width:min(1120px,100%);height:min(820px,100%);min-height:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xl);overflow:hidden;animation:ds-sheet-in var(--dur-slow) var(--ease-out) both;}",
+    /* 图片预览：卡片宽度跟随图片。头部绝对定位不参与撑宽，放不下一行时换行 */
+    ".att-modal.is-image .att-modal-card{position:relative;width:auto;height:auto;min-width:min(240px,100%);padding-top:48px;}",
+    ".att-modal.is-image .att-modal-head{position:absolute;inset:0 0 auto 0;height:auto;min-height:48px;flex-wrap:wrap;row-gap:6px;box-sizing:border-box;}",
+    ".att-modal.is-image .att-modal-head .ap-meta,.att-modal.is-image .att-modal-head .ap-sp{display:none;}",
+    ".att-modal.is-image .att-modal-head .ap-name{flex:1 1 auto;min-width:0;}",
+    ".att-modal.is-image .att-modal-head .ap-dl{margin-left:auto;}",
+    ".att-modal.is-image .att-modal-body{flex:0 0 auto;min-height:0;}",
+    ".att-modal.is-image .att-img-stage{position:relative;inset:auto;padding:12px;}",
+    ".att-modal.is-image .att-img-stage img{width:auto;height:auto;max-width:min(1094px,calc(100vw - 74px));max-height:min(746px,calc(100vh - 140px));}",
+    /* 加载中/加载失败时先给个占位高度，卡片不会只剩一条头部 */
+    ".att-modal.is-image.is-loading .att-modal-body,.att-modal.is-image.is-img-error .att-modal-body{height:160px;}",
+    "@media (max-width:700px){.att-modal{padding:12px;}.att-modal-card{max-width:100%;max-height:100%;}.att-modal.is-image .att-modal-card{width:auto;height:auto;min-width:min(240px,100%);}.att-modal.is-image .att-img-stage img{max-width:calc(100vw - 50px);max-height:calc(100vh - 100px);}.att-modal-head .ap-meta{display:none;}}",
     ".att-modal-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--surface);}",
     ".att-modal-head .ap-name{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
     ".att-modal-head .ap-meta{font-size:12px;color:var(--text-2);white-space:nowrap;}",
@@ -119,7 +133,7 @@ function ensureDom(){
     ".ap-tool:disabled{opacity:.4;cursor:default;background:none;color:var(--text-3);}",
     ".ap-zoom{min-width:46px;text-align:center;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;cursor:pointer;user-select:none;}",
     ".ap-zoom:hover{color:var(--text);}",
-    ".att-modal-body{flex:1;position:relative;min-height:0;}",
+    ".att-modal-body{flex:1;position:relative;min-height:0;background:var(--bg);}",
     ".att-modal-body iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;}",
     /* 图片舞台：overflow 裁掉放大后的溢出部分，平移靠 transform 位移 */
     ".att-img-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;overflow:hidden;cursor:grab;touch-action:none;}",
@@ -151,8 +165,10 @@ function ensureDom(){
   rootEl.className = "att-modal";
   rootEl.hidden = true;
   rootEl.setAttribute("role", "dialog");
+  rootEl.setAttribute("aria-modal", "true");
   rootEl.setAttribute("aria-label", "附件预览");
   rootEl.innerHTML =
+    '<div class="att-modal-card">' +
     '<div class="att-modal-head">' +
       '<span class="ap-name"></span>' +
       '<span class="ap-meta"></span>' +
@@ -175,6 +191,7 @@ function ensureDom(){
       '<div class="att-md-body" hidden></div>' +
       '<div class="att-plain-body" hidden></div>' +
       '<div class="att-modal-status" hidden></div>' +
+    '</div>' +
     '</div>';
   document.body.appendChild(rootEl);
 
@@ -196,6 +213,13 @@ function ensureDom(){
     if(current) window.open(downloadUrl(current.attachment.id), "_blank", "noopener");
   });
   rootEl.querySelector(".ap-close").addEventListener("click", closeAttPreview);
+  /* 点遮罩关闭：只认「从遮罩上按下再抬起」，避免拖拽图片滑出卡片时误关 */
+  var downOnScrim = false;
+  rootEl.addEventListener("pointerdown", function(e){ downOnScrim = e.target === rootEl; });
+  rootEl.addEventListener("click", function(e){
+    if(downOnScrim && e.target === rootEl) closeAttPreview();
+    downOnScrim = false;
+  });
 
   rootEl.querySelector(".ap-zoom-out").addEventListener("click", function(){ zoomBy(1 / BTN_STEP, true); });
   rootEl.querySelector(".ap-zoom-in").addEventListener("click", function(){ zoomBy(BTN_STEP, true); });
@@ -228,6 +252,14 @@ function ensureDom(){
     else if(e.key === "0"){ e.preventDefault(); resetView(); }
     else if(e.key === "r" || e.key === "R"){ e.preventDefault(); rotateBy(e.shiftKey ? -90 : 90); }
   }, true);
+
+  /* 窗口尺寸变化后图片可用区域也变了：重算卡片贴合尺寸 */
+  var fitRaf = null;
+  window.addEventListener("resize", function(){
+    if(rootEl.hidden || !current || current.kind !== "image") return;
+    if(fitRaf) cancelAnimationFrame(fitRaf);
+    fitRaf = requestAnimationFrame(fitImageCard);
+  });
 }
 
 function isImageMode(){
@@ -302,6 +334,31 @@ function resetSilently(){
   rootEl.querySelector(".ap-zoom-in").disabled = false;
 }
 
+function resetImageFit(){
+  if(!rootEl) return;
+  rootEl.querySelector(".att-modal-card").style.paddingTop = "";
+  imgEl.style.maxHeight = "";
+}
+
+/** 图片模式：卡片宽度由图片显示宽度决定；头部换行后同步顶部留白与图片可用高度 */
+function fitImageCard(){
+  if(!current || current.kind !== "image" || !rootEl || rootEl.hidden) return;
+  resetImageFit();
+  if(!imgEl.naturalWidth) return;
+  var card = rootEl.querySelector(".att-modal-card");
+  var head = rootEl.querySelector(".att-modal-head");
+  /* 卡片大图封顶 820；小屏只留 12px 遮罩边，直接按视口算 */
+  var mobile = window.innerWidth <= 700;
+  var maxCardH = Math.min(820, window.innerHeight - (mobile ? 24 : 64));
+  for(var i = 0; i < 4; i++){
+    var headH = head.offsetHeight || 48;
+    card.style.paddingTop = headH + "px";
+    imgEl.style.maxHeight = Math.max(100, maxCardH - headH - 26) + "px";
+    head.offsetHeight; /* 触发重排，下一轮按新宽度重新量头部 */
+  }
+  card.style.paddingTop = (head.offsetHeight || 48) + "px";
+}
+
 /** 双击：适配窗口与实际像素切换（实际倍率按图片未缩放时的显示宽度换算） */
 function toggleActual(){
   if(view.scale > 1.001 || view.rot !== 0){ resetView(); return; }
@@ -317,11 +374,15 @@ function showImage(att, src){
   stageEl.hidden = false;
   headMeta.textContent = "图片";
   imgEl.onload = function(){
+    rootEl.classList.remove("is-loading");
     setStatus(null);
     headMeta.textContent = "图片 · " + imgEl.naturalWidth + "×" + imgEl.naturalHeight;
     applyView(false);
+    fitImageCard();
   };
   imgEl.onerror = function(){
+    rootEl.classList.remove("is-loading");
+    rootEl.classList.add("is-img-error");
     stageEl.hidden = true;
     toolsEl.hidden = true;
     setStatus("图片预览加载失败，可下载后本地打开");
@@ -454,8 +515,12 @@ function openAttPreview(opts){
   if(!att || (!att.id && !file)) return;
   ensureDom();
   releaseLocalUrl();
+  resetImageFit();
   var kind = kindOf(att.filename);
   current = { attachment: att, kind: kind };
+  rootEl.classList.toggle("is-image", kind === "image");
+  rootEl.classList.toggle("is-loading", kind === "image");
+  rootEl.classList.remove("is-img-error");
   headName.textContent = att.filename || "附件预览";
   headMeta.textContent = "加载中…";
   headMeta.removeAttribute("title");
@@ -517,6 +582,8 @@ function closeAttPreview(){
   if(!rootEl || rootEl.hidden) return;
   rootEl.hidden = true;
   current = null;
+  rootEl.classList.remove("is-image", "is-loading", "is-img-error");
+  resetImageFit();
   toolsEl.hidden = true;
   frameEl.removeAttribute("srcdoc");
   pdfEl.removeAttribute("src");

@@ -719,16 +719,59 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .rk-status-label.done i{background:var(--success);}
 .rk-tasks{margin-left:auto;font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 
-/* ---- 阅读：左侧文档树 + 右侧正文 ----
+/* ---- 阅读：顶部阅读条 + 左侧文档树/大纲 + 右侧正文 ----
    目录宽度可拖动（--doc-tree-w，200–420，本机记忆），正文不再被大纲/评论默认挤占 */
-.reqdoc-split{display:grid;grid-template-columns:var(--doc-tree-w,260px) 6px minmax(0,1fr);gap:10px;align-items:start;}
-/* 宽屏阅读：收起左树，正文独占整栏（无正文可读时不生效，见 applyDocWideState） */
-.reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
+.reqdoc-split{--rrd-bar-h:44px;display:grid;grid-template-columns:var(--doc-tree-w,260px) 6px minmax(0,1fr);gap:10px;align-items:start;}
+/* 阅读工具条：横跨整行、脱离正文，固定在滚动容器顶部（页面滚动时始终可用） */
+.rrd-bar{grid-column:1/-1;position:sticky;top:-12px;z-index:30;display:flex;align-items:center;gap:10px;
+  height:var(--rrd-bar-h);padding:0 6px;margin:0 0 2px;background:var(--surface);border-bottom:1px solid var(--border);min-width:0;}
+.rrd-bar[hidden]{display:none;}
+.rrd-bar .rrd-crumb{flex:1 1 auto;min-width:0;max-height:none;display:flex;align-items:center;gap:4px;
+  overflow:hidden;white-space:nowrap;}
+.rrd-bar .rrd-crumb > *{flex:none;}
+.rrd-bar .rrd-crumb .rrd-crumb-cur{flex:0 1 auto;}
+.rrd-bar .rrd-acts{margin-left:auto;flex:0 0 auto;margin-top:0;}
+/* 收起目录：左栏换成一条窄轨，点轨内「目录」随时展开（无正文可读时不生效，见 applyDocWideState） */
+.reqdoc-split.wide{grid-template-columns:26px minmax(0,1fr);}
 .reqdoc-split.wide .reqdoc-split-tree,.reqdoc-split.wide .rs-tree-resizer{display:none;}
-.reqdoc-split-tree{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:6px;max-height:calc(100vh - 170px);overflow:auto;
-  position:sticky;top:12px;overscroll-behavior:contain;}
+.rsp-rail{display:none;}
+.reqdoc-split.wide .rsp-rail{display:flex;}
+.rsp-rail{flex-direction:column;align-items:center;gap:8px;padding:10px 0;border:1px solid var(--border);
+  border-radius:var(--r-md);background:var(--surface);color:var(--text-3);cursor:pointer;font-family:inherit;
+  height:calc(100vh - 170px - var(--rrd-bar-h,44px));position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);}
+.rsp-rail:hover{color:var(--primary-fg);border-color:var(--primary-border);background:var(--primary-soft);}
+.rsp-rail:focus-visible{outline:2px solid var(--primary-border);outline-offset:2px;}
+.rsp-rail-txt{writing-mode:vertical-rl;font-size:11px;font-weight:600;letter-spacing:.12em;}
+.reqdoc-split-tree{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:0;
+  height:calc(100vh - 170px - var(--rrd-bar-h,44px));display:flex;flex-direction:column;overflow:hidden;
+  position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);overscroll-behavior:contain;}
+/* 「目录 / 大纲」切换：分段控件，和收起按钮同处一行页头；比整行页签更省纵向空间 */
+.rsp-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:7px 8px 7px 9px;border-bottom:1px solid var(--border);}
+.rsp-tabs{display:inline-flex;flex:0 0 auto;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken);}
+.rsp-tab{border:none;background:none;height:24px;padding:0 10px;border-radius:6px;font:inherit;font-size:12px;
+  font-weight:600;color:var(--text-3);cursor:pointer;white-space:nowrap;}
+.rsp-tab:hover{color:var(--text);}
+.rsp-tab[aria-selected="true"]{background:var(--surface);color:var(--text);
+  box-shadow:0 1px 2px rgba(16,24,40,.08),inset 0 0 0 1px var(--border);}
+.rsp-tab:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
+.rsp-collapse{margin-left:auto;width:26px;height:26px;flex:0 0 auto;display:grid;place-items:center;padding:0;
+  border:none;background:none;border-radius:6px;color:var(--text-3);cursor:pointer;}
+.rsp-collapse:hover{background:var(--surface-hover);color:var(--text);}
+.rsp-collapse:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
+.rsp-tree,.rsp-outline{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
+.rsp-tree{display:flex;flex-direction:column;padding:6px;}
+.rsp-tree > *{flex:none;}
+.rsp-tree > .rs-tree-foot{margin-top:auto;}
+.rsp-tree[hidden],.rsp-outline[hidden]{display:none;}
+.rsp-outline{padding:4px 6px 6px;display:flex;flex-direction:column;overflow:hidden;}
+/* 大纲搬进左栏后占满面板，头部/筛选固定、列表区滚动 */
+.rsp-outline .reqdoc-toc{flex:1 1 auto;height:auto;max-height:none;overflow:hidden;padding:0 2px;}
+.rsp-outline .reqdoc-toc-body{overflow:auto;}
+/* 页签已经标了「大纲」，面板内不再重复标题，只留层级与回目录两个按钮 */
+.rsp-outline .reqdoc-toc-head{justify-content:flex-end;gap:6px;padding:2px 4px 8px;}
+.rsp-outline .reqdoc-toc-head .rt-title{display:none;}
 /* 目录与正文之间的拖拽条：6px 命中区，视觉是一条细线 */
-.rs-tree-resizer{display:flex;flex:0 0 6px;align-self:stretch;position:sticky;top:12px;height:calc(100vh - 170px);
+.rs-tree-resizer{display:flex;flex:0 0 6px;align-self:stretch;position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);height:calc(100vh - 170px - var(--rrd-bar-h,44px));
   margin:0 -8px;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;z-index:6;}
 .rs-tree-resizer::before{content:"";width:2px;height:100%;border-radius:2px;background:var(--border);opacity:.55;
   transition:background .12s,opacity .12s;}
@@ -875,38 +918,26 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .rrd-empty{padding:70px 24px;text-align:center;}
 .rrd-empty-title{font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px;}
 .rrd-empty-text{font-size:13px;color:var(--text-3);line-height:1.6;}
-/* 标题区 + 工具条整体吸顶：页面滚动时永远在手边；滚过 48px 后进入紧凑态（只留标题与操作） */
-.rrd-stick-sentinel{display:block;height:1px;margin-bottom:-1px;pointer-events:none;}
-.rrd-head{position:sticky;top:0;z-index:9;background:var(--surface);border-bottom:1px solid var(--border);
-  padding:14px 24px 10px;margin:0 0 16px;border-radius:var(--r-md) var(--r-md) 0 0;
-  transition:box-shadow .15s var(--ease-out),padding .15s var(--ease-out);}
+/* 标题区不再吸顶：主工具条已升到页面级顶栏，正文从标题自然开始滚动；
+   只有就地编辑时标题行才吸在工具条下方，保证「完成 / 放弃」随时可点。 */
+.rrd-head{background:var(--surface);border-bottom:1px solid var(--border);
+  padding:18px 24px 10px;margin:0 0 16px;border-radius:var(--r-md) var(--r-md) 0 0;}
 .rrd-head > *{max-width:860px;margin-left:auto;margin-right:auto;}
-#reqDocReader.is-stuck .rrd-head{box-shadow:0 10px 20px -16px rgba(15,23,42,.5);padding-top:8px;padding-bottom:8px;}
 .rrd-title-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;}
 /* 阅读页标题与编辑页页面内标题同一档（编辑页 .reqdoc-title 30px / 700）；
    就编辑模式下标题就地变成输入框，操作条固定在标题行右侧 */
 .rrd-title-row h3{margin:0;flex:1 1 auto;min-width:0;overflow-wrap:anywhere;font-size:30px;font-weight:700;letter-spacing:-.01em;color:var(--text);line-height:1.35;
   display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .rrd-title-text{outline:none;}
-.rrd-body.is-inline-ready .rrd-title-text{cursor:text;}
 @media (max-width:640px){.rrd-title-row h3{font-size:24px;}}
 .rrd-edit-cta{flex:0 0 auto;}
-/* 可直接编辑时的发现性提示：不占按钮位，跟随标题收进紧凑态 */
-.rrd-edit-hint{flex:0 0 auto;font-size:12px;color:var(--text-3);white-space:nowrap;}
-.rrd-edit-hint::before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:var(--success);vertical-align:1px;}
 .rrd-perm-btn{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border:1px solid transparent;border-radius:var(--r-pill);
   background:var(--surface-sunken);color:var(--text-3);font:inherit;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;}
 .rrd-perm-btn:hover{background:var(--surface-hover);color:var(--text);border-color:var(--border);}
 .rrd-perm-btn .doc-vis-chip{margin:0;}
-.rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;margin-top:10px;}
-.rrd-meta{margin-top:6px;font-size:12px;color:var(--text-3);
-  max-height:24px;overflow:hidden;transition:max-height .16s var(--ease-out),opacity .12s,margin .16s;}
-.rrd-crumb{max-height:20px;overflow:hidden;transition:max-height .16s var(--ease-out),opacity .12s,margin .16s;}
-#reqDocReader.is-stuck .rrd-crumb,
-#reqDocReader.is-stuck .rrd-meta{max-height:0;margin-top:0;margin-bottom:0;opacity:0;pointer-events:none;}
-#reqDocReader.is-stuck .rrd-title-row h3{font-size:18px;line-height:1.5;}
-#reqDocReader.is-stuck .rrd-edit-hint{display:none;}
-#reqDocReader.is-stuck .rrd-acts{margin-top:6px;}
+.rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:nowrap;}
+.rrd-meta{margin-top:6px;font-size:12px;color:var(--text-3);max-height:24px;overflow:hidden;}
+.rrd-crumb{max-height:20px;overflow:hidden;}
 /* 批3 · 陈旧提示条：关联需求/工作项在文档更新后有变更（js/core/doc-staleness.js） */
 .rrd-stale{
   display:flex;align-items:flex-start;gap:10px;margin:10px 0 2px;padding:8px 10px;
@@ -960,20 +991,10 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .req-ref-pick-list .req-expand-doc{width:100%;text-align:left;}
 .rrd-body{font-size:14px;line-height:1.85;min-height:200px;max-width:860px;margin:0 auto;padding:0 24px;}
 /* 阅读页：正文 + 右侧大纲（大纲沿用编辑页那套 .reqdoc-toc，只是外层改为网格） */
-.rrd-docwrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px;align-items:start;}
-#reqDocReader.no-toc .rrd-toc{display:none;}
-#reqDocReader.no-toc .rrd-docwrap{grid-template-columns:minmax(0,1fr);}
-.rrd-toc{width:210px;top:12px;max-height:calc(100vh - 170px);}
-/* 窄屏 / 评论栏张开时让正文优先，大纲收起；点顶部「大纲」仍可强制显示 */
-@media (max-width:1180px){
-  .rrd-toc{display:none !important;}
-  #reqDocReader [data-rrd-toc]{display:none;}
-  #reqDocReader .rrd-docwrap{grid-template-columns:minmax(0,1fr);}
-}
-@media (max-width:1440px){
-  #reqDocReader.with-comments .rrd-toc{display:none;}
-  #reqDocReader.with-comments .rrd-docwrap{grid-template-columns:minmax(0,1fr);}
-}
+/* 阅读页正文独占一栏：大纲已搬到左栏页签，正文只留评论侧栏这一层挤压 */
+.rrd-docwrap{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:start;}
+/* 大纲节点在左栏内占满面板高度，头部/筛选固定，列表区自己滚动 */
+.rrd-toc{width:100%;}
 /* 正文缩放：阅读与编辑共用 --doc-zoom，只缩正文不缩工具栏。
    宽度取 min(100%, 100%/缩放)：放大时反向补偿填满栏宽，
    缩小时保持栏宽（否则 125% 的布局盒会撑出横向滚动）。 */
@@ -982,7 +1003,9 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
    只作用于阅读正文，历史版本弹窗与分享页的 .markdown-body 不受影响。 */
 #reqDocReaderBody{zoom:var(--doc-zoom);width:min(100%, calc(100% / var(--doc-zoom)));
   max-width:calc(860px / var(--doc-zoom));margin:0 auto;
-  font-size:15px;line-height:1.7;}
+  font-size:15px;line-height:1.7;
+  /* 顶部预留一条与编辑态 Univer 工具栏等高的空白：切换模式时正文起点不动 */
+  padding-top:var(--rrd-fmt-h,41px);min-height:calc(100vh - 280px);}
 /* Univer 快照转 HTML 时标题只带对齐/行距，字号来自命名样式；
    阅读页按 data-heading-level 还原与编辑页一致的层级（H1 24 / H2 20 / H3 18）。 */
 #reqDocReaderBody .UniverHeading{font-weight:700;line-height:1.4;color:var(--text);}
@@ -1128,6 +1151,7 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .perm-people .pers{display:inline-flex;align-items:center;gap:var(--space-1);}
 .perm-people .pers svg{color:var(--text-3);}
 .perm-share{margin-top:6px;}
+.perm-share .btn{margin-top:8px;}
 .perm-note{font-size:12px;color:var(--text-3);margin-top:7px;line-height:1.55;}
 .perm-cat{margin:2px 0;border:1px dashed var(--border-strong);border-radius:var(--r-sm);
   padding:10px 12px;background:var(--surface-sunken);}
@@ -1136,10 +1160,11 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 .reqdoc-comment-item.flash{border-color:var(--primary);background:var(--primary-soft);}
 /* 编辑页：点击引用块后，正文里对应段落短暂高亮 */
 .editdoc-quote-hit{background:var(--primary-soft)!important;border-radius:2px;box-shadow:0 0 0 2px var(--primary-soft);transition:background .3s var(--ease-out);}
-mark.rrd-hl{background:var(--primary-soft);color:inherit;padding:0;border-radius:2px;
-  border-bottom:2px solid var(--primary);cursor:pointer;}
+mark.rrd-hl{background:var(--doc-mark-bg);color:inherit;padding:0;border-radius:2px;
+  box-shadow:inset 0 -1px 0 var(--doc-mark-line);cursor:pointer;}
+mark.rrd-hl:hover{background:var(--doc-mark-flash);}
 mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
-@keyframes rrdHlFlash{0%,100%{background:var(--primary-soft);}30%{background:var(--warning-soft);}}
+@keyframes rrdHlFlash{0%,100%{background:var(--doc-mark-bg);}30%{background:var(--doc-mark-flash);}}
 .rrd-sel-bubble{display:none;position:fixed;z-index:1200;padding:5px 12px;border:none;border-radius:var(--r-xs);
   background:var(--text);color:var(--surface);font-size:12px;font-weight:550;cursor:pointer;
   box-shadow:0 4px 14px rgba(0,0,0,.18);}
@@ -1605,6 +1630,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 
 /* 阅读页文末关联区（在上一篇/下一篇之后）：需求 / 工作项 / 附件只读清单，点行开详情、附件可预览下载；上传与删除留编辑页 */
 .rrd-rel{display:flex;flex-direction:column;gap:14px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
+/* 分页与关联区跟正文同一列：限宽 860 + 左右 24，避免贴住阅读卡片边缘 */
+.rrd-pager,.rrd-rel{max-width:860px;margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px;}
 .rrd-rel-sec{min-width:0;}
 .rrd-rel-title{display:flex;align-items:center;gap:4px;margin:0 0 4px;font-size:13px;font-weight:650;color:var(--text-2);}
 .rrd-rel-cnt{font-size:12px;font-weight:500;color:var(--text-3);}
@@ -1816,9 +1843,9 @@ body.doc-cmt-open .ai-fab{display:none;}
   position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
   font-size:13px;color:var(--text-3);
 }
-#reqDocReader.is-editing .rrd-toc,
-#reqDocReader.is-editing .doc-zoom{display:none;}
-#reqDocReader.is-editing .rrd-docwrap{grid-template-columns:minmax(0,1fr);}
+/* 编辑态只换正文渲染器（HTML → Univer），大纲、评论栏、标题操作行都留在原位；
+   缩放控件在编辑态不生效，保留占位以免操作行高度变化。 */
+#reqDocSplit.is-editing .doc-zoom{visibility:hidden;pointer-events:none;}
 .rrd-inline-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;}
 .rrd-inline-state{font-size:12px;color:var(--text-3);white-space:nowrap;}
 .rrd-inline-state.is-dirty{color:var(--warning-fg);}
@@ -1826,13 +1853,38 @@ body.doc-cmt-open .ai-fab{display:none;}
 .rrd-inline-state.is-saved{color:var(--success-fg);}
 .rrd-inline-state.is-bad{color:var(--danger-fg);}
 .rrd-inline-title{
-  flex:1 1 240px;min-width:0;padding:0 0 1px;border:none;border-bottom:1px solid transparent;
+  flex:1 1 0;min-width:60px;padding:0;border:none;box-shadow:inset 0 -1px 0 transparent;
   background:transparent;font:inherit;font-size:inherit;font-weight:inherit;letter-spacing:inherit;
   line-height:inherit;color:inherit;outline:none;
 }
-.rrd-inline-title:focus{border-bottom-color:var(--primary);}
+.rrd-inline-title:focus{box-shadow:inset 0 -1px 0 var(--primary);}
+/* 编辑态正文上方的评论条：画布里看不到 DOM 高亮，用一条可点的引用清单补位 */
+.rrd-inline-cmtbar{position:absolute;left:0;right:0;top:0;height:36px;z-index:8;display:flex;align-items:center;gap:8px;
+  padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-sunken);
+  font-size:12px;color:var(--text-3);}
+#reqDocReaderBody.rrd-editcanvas.has-cmtbar .univer-doc-host{top:36px;}
+.rrd-inline-cmtbar-t{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;color:var(--text-2);white-space:nowrap;}
+.rrd-inline-cmtbar-t b{color:var(--text);}
+.rrd-inline-cmtbar-list{display:flex;align-items:center;gap:4px;flex:1 1 auto;min-width:0;overflow-x:auto;scrollbar-width:none;}
+.rrd-inline-cmtbar-list::-webkit-scrollbar{display:none;}
+.rrd-inline-cmt{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;max-width:220px;padding:2px 8px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-2);
+  font:inherit;font-size:12px;line-height:20px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rrd-inline-cmt:hover{background:var(--surface-hover);color:var(--text);}
+.rrd-inline-cmt.is-active{background:var(--doc-mark-bg);border-color:var(--doc-mark-line);color:var(--text);}
+.rrd-inline-cmt .q{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rrd-inline-cmt .u{flex:0 0 auto;color:var(--text-3);font-size:11px;}
+.rrd-inline-cmtbar-more-n{flex:0 0 auto;color:var(--text-3);font-size:11.5px;white-space:nowrap;}
+.rrd-inline-cmtbar-act{flex:0 0 auto;padding:2px 9px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-2);font:inherit;font-size:12px;line-height:20px;cursor:pointer;}
+.rrd-inline-cmtbar-act:hover{background:var(--surface-hover);color:var(--text);}
+/* 标题与「完成 / 放弃」同一行：否则标题的 max-content 会把操作挤到第二行，页头突然长高 */
+@media (min-width:761px){
+  #reqDocReader .rrd-title-row{flex-wrap:nowrap;}
+}
 @media (max-width:760px){
   #reqDocReaderBody.rrd-editcanvas{height:calc(100vh - 210px);min-height:420px;}
+  #reqDocReaderBody:not(.rrd-editcanvas):not(.rrd-sheet){min-height:calc(100vh - 210px);}
   .rrd-inline-state{display:none;}
 }
 /* 阅读页权限说明：点标题旁可见范围 chip 弹出只读浮层（不再和评论并列成一个 tab） */
@@ -1848,3 +1900,133 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 评论侧栏改为单标题：不再有「评论 / 权限说明」切换 */
 .rrdc-title{flex:1;min-width:0;font-size:13px;font-weight:650;color:var(--text);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* ===== 2026-12-06 阅读页视觉对齐主流文档产品 =====
+   1) 工具条升为页面级顶栏，评论侧栏顶在工具条下方；
+   2) 评论侧栏去掉「卡片里再套卡片」：一条分隔线 + 平铺评论；
+   3) 工具条、评论筛选与评论操作收敛到轻量按钮，减少描边与色块。 */
+
+/* 标题过长时徽标会折到第二行，编辑按钮与标题首行顶对齐，不再浮在行间 */
+#reqDocReader .rrd-title-row{align-items:flex-start;}
+#reqDocReader .rrd-title-row .rrd-edit-cta{margin-top:2px;}
+/* 就地编辑：标题行吸在顶栏下方，保证「完成 / 放弃」随时可点；
+   编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行，像同一块页头 */
+#reqDocReader.is-editing .rrd-head{position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);z-index:7;
+  border-bottom:0;margin-bottom:0;padding-bottom:8px;
+  box-shadow:0 10px 20px -16px rgba(15,23,42,.35);}
+
+/* 工具条：图标按钮 30×30 点击区，分组线更轻，缩放不再是一块灰色胶囊 */
+#rrdBar .rrd-acts{gap:4px;align-items:center;}
+#rrdBar .rrd-acts .ibtn{width:30px;height:30px;border-radius:8px;color:var(--text-2);}
+#rrdBar .rrd-acts .ibtn:hover{background:var(--surface-hover);color:var(--text);}
+#rrdBar .rrd-acts .vdiv{height:18px;margin:0 3px;opacity:.9;}
+#rrdBar .rrd-acts .doc-zoom{height:30px;padding:0;background:transparent;}
+#rrdBar .rrd-acts .doc-zoom button{height:28px;border-radius:7px;color:var(--text-2);}
+#rrdBar .rrd-acts .doc-zoom button:hover{background:var(--surface-hover);color:var(--text);}
+#rrdBar .rrd-acts .doc-zoom button[data-doc-zoom="reset"]{min-width:48px;}
+#rrdBar .rrd-acts .doc-zoom svg{width:15px;height:15px;}
+
+/* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条 */
+#reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
+  background:transparent;padding:12px 0 10px 14px;top:calc(var(--rrd-bar-h,44px) - 12px);
+  max-height:calc(100vh - 190px - var(--rrd-bar-h,44px));}
+#reqDocReader .rrd-resizer{top:calc(var(--rrd-bar-h,44px) - 12px);
+  height:calc(100vh - 190px - var(--rrd-bar-h,44px));}
+#reqDocReader .rrdc-head{padding:0 2px;margin-bottom:10px;}
+#reqDocReader .rrdc-title{font-size:14px;letter-spacing:.01em;}
+
+/* 评论筛选：全宽分段胶囊 → 下划线页签；AI 总结退成文字按钮 */
+#reqDocReader .rrdc-filter{border-bottom:1px solid var(--border);padding-bottom:0;margin-bottom:2px;}
+#reqDocReader .rrdc-filter .seg{flex:0 1 auto;height:34px;padding:0;gap:18px;background:transparent;border-radius:0;}
+#reqDocReader .rrdc-filter .seg button{flex:0 0 auto;height:34px;padding:0 1px;border-radius:0;
+  background:transparent;box-shadow:none;color:var(--text-3);font-size:12.5px;position:relative;}
+#reqDocReader .rrdc-filter .seg button:hover{background:transparent;color:var(--text);}
+#reqDocReader .rrdc-filter .seg button[aria-pressed="true"]{background:transparent;box-shadow:none;
+  color:var(--text);font-weight:650;}
+#reqDocReader .rrdc-filter .seg button[aria-pressed="true"]::after{content:"";position:absolute;left:0;right:0;
+  bottom:-1px;height:2px;border-radius:2px;background:var(--primary);}
+#reqDocReader .rrdc-filter .seg button:focus-visible{box-shadow:none;outline:2px solid var(--primary-border);outline-offset:-2px;}
+#reqDocReader .cmtai-summary-btn{margin-left:auto;height:28px;padding:0 8px;border-color:transparent;
+  background:transparent;color:var(--primary-fg);font-weight:600;border-radius:7px;}
+#reqDocReader .cmtai-summary-btn:hover{background:var(--primary-soft);border-color:transparent;}
+
+/* 评论列表：卡片边框改为分隔线，回复保持轻缩进 */
+#reqDocReader .rrdc-list{gap:0;}
+#reqDocReader .reqdoc-comment-item{border:0;border-radius:0;background:transparent;
+  padding:10px 2px 12px;gap:5px;border-bottom:1px solid var(--border);}
+#reqDocReader .reqdoc-comment-item:last-child{border-bottom:0;}
+#reqDocReader .reqdoc-comment-item.is-reply{padding:6px 0 6px 10px;border-bottom:0;}
+#reqDocReader .reqdoc-comment-item.is-resolved{opacity:.6;}
+#reqDocReader .reqdoc-comment-head{gap:8px;}
+#reqDocReader .reqdoc-comment-time{font-size:11.5px;}
+#reqDocReader .reqdoc-comment-quote{border-left-width:2px;background:var(--surface-sunken);padding:5px 8px;border-radius:2px;}
+#reqDocReader .reqdoc-comment-body{font-size:13px;line-height:1.7;}
+#reqDocReader .reqdoc-comment-replies{margin-top:8px;}
+
+/* 评论表情回应与就地编辑（阅读侧栏） */
+.rrdc-reacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px;}
+.rrdc-react{display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  color:var(--text-2);font:inherit;font-size:13px;line-height:1;cursor:pointer;}
+.rrdc-react:hover{background:var(--surface-hover);}
+.rrdc-react .n{font-size:11px;color:var(--text-3);}
+.rrdc-react.is-mine{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.rrdc-react.is-mine .n{color:var(--primary-fg);}
+.rrdc-react-more{position:relative;display:inline-flex;}
+.rrdc-react-more>summary{list-style:none;display:inline-grid;place-items:center;width:24px;height:24px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  color:var(--text-3);font-size:14px;line-height:1;cursor:pointer;}
+.rrdc-react-more>summary::-webkit-details-marker{display:none;}
+.rrdc-react-more>summary:hover{background:var(--surface-hover);color:var(--text);}
+.rrdc-react-pick{position:absolute;left:0;top:28px;z-index:20;display:none;gap:2px;padding:4px;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-md);}
+.rrdc-react-more[open] .rrdc-react-pick{display:flex;}
+.rrdc-react-pick button{width:28px;height:28px;padding:0;border:0;border-radius:var(--r-xs);
+  background:none;font-size:16px;line-height:1;cursor:pointer;}
+.rrdc-react-pick button:hover{background:var(--surface-hover);}
+.rrdc-edit{margin-top:4px;}
+.rrdc-edit-input{display:block;width:100%;min-height:72px;padding:8px 10px;border:1px solid var(--border-strong);
+  border-radius:var(--r-sm);background:var(--surface);color:var(--text);font:inherit;font-size:13px;
+  line-height:1.65;resize:vertical;box-sizing:border-box;}
+.rrdc-edit-input:focus{outline:none;border-color:var(--primary);box-shadow:var(--focus-ring-sm);}
+.rrdc-edit-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px;}
+.rrdc-edit-tip{margin-right:auto;font-size:11px;color:var(--text-3);}
+
+/* 评论操作：描边按钮 → 静默文字按钮，hover 才出底 */
+#reqDocReader .reqdoc-comment-actions-r{gap:2px;margin-top:2px;}
+#reqDocReader .reqdoc-comment-actions-r .btn{height:26px;padding:0 8px;border-color:transparent;
+  background:transparent;color:var(--text-3);font-size:12px;font-weight:500;}
+#reqDocReader .reqdoc-comment-actions-r .btn:hover{background:var(--surface-hover);color:var(--text);}
+#reqDocReader .reqdoc-comment-actions-r .btn.danger{color:var(--danger-fg);}
+#reqDocReader .reqdoc-comment-actions-r .btn.danger:hover{background:var(--danger-soft);border-color:transparent;}
+
+/* 发表评论：浅底圆角输入框，附件退成文字按钮 */
+#reqDocReader .reqdoc-comment-form{border-top:1px solid var(--border);padding-top:12px;gap:8px;}
+#reqDocReader .reqdoc-comment-form textarea{min-height:66px;padding:8px 10px;border-color:transparent;
+  border-radius:8px;background:var(--surface-sunken);line-height:1.6;}
+#reqDocReader .reqdoc-comment-form textarea:focus{border-color:var(--primary);background:var(--surface);box-shadow:var(--ring-focus);}
+#reqDocReader .reqdoc-comment-form .btn.soft{border-color:transparent;background:transparent;
+  color:var(--text-3);height:28px;padding:0 8px;}
+#reqDocReader .reqdoc-comment-form .btn.soft:hover{background:var(--surface-hover);color:var(--text);}
+
+/* 文末关联区：标题弱化、留白加大 */
+#reqDocReader .rrd-rel{margin-top:30px;padding-top:18px;gap:18px;}
+#reqDocReader .rrd-rel-title{font-size:12px;letter-spacing:.02em;color:var(--text-3);margin-bottom:6px;}
+#reqDocReader .rrd-rel-none{font-size:12.5px;}
+
+@media (max-width:760px){
+  #reqDocReader .rrd-comments{border-left:0;border-top:1px solid var(--border);padding:12px 0 0;margin-top:14px;}
+  /* 工具条在窄屏隐藏面包屑，动作区横向滚动，不再挤成两行 */
+  .rrd-bar{gap:6px;padding:0 2px;}
+  .rrd-bar .rrd-crumb{display:none;}
+  /* 窄屏不需要正文缩放与宽屏（左目录在正文上方），其余动作一屏放得下 */
+  .rrd-bar .doc-zoom{display:none;}
+  .rrd-bar [data-rrd-wide]{display:none;}
+  /* 窄屏面板在正文上方，收起后没有独立入口，不提供收起/窄轨 */
+  .rsp-collapse,.rsp-rail{display:none !important;}
+  .rrd-bar .rrd-acts{margin-left:0;flex:1 1 auto;min-width:0;justify-content:flex-start;
+    overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;}
+  .rrd-bar .rrd-acts::-webkit-scrollbar{display:none;}
+  /* 标题区在窄屏让出左右留白给正文 */
+  .rrd-head{padding:14px 16px 10px;}
+}

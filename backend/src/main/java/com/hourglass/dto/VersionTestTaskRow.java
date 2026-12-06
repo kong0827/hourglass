@@ -11,6 +11,9 @@ public class VersionTestTaskRow {
     private String id;
     private String title;
     private String itemType;
+    /** 所属项目：集级版本下可能来自覆盖项目 */
+    private String reqId;
+    private String projectName;
     private String owner;
     private String ownerUserId;
     private String boardColumn;

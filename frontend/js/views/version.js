@@ -1260,8 +1260,9 @@ function startCardHTML(){
     + '<div class="vd-start-list">'
     + step(1, "添加需求", "写清「这次要做什么业务、做到什么程度算完成」。可以从 Word 导入已有 PRD。",
         "current", "添加需求", writable() && !readOnly() ? " data-vd-add-demand" : " data-vd-goto-demands", "", "当前 " + demands + " 个，建议 3–10 个")
-    + step(2, "拆解工作项", "把需求拆成「具体做什么、谁来做」的任务，建议先完成第 1 步。",
-        demands ? "todo" : "locked", "添加工作项", demands ? ' data-vd-add-items' : "", demands ? "" : "需要先有需求")
+    + step(2, "拆解工作项", "把需求拆成「具体做什么、谁来做」的任务；已有工作项也可以直接带入本版本。",
+        "todo", "添加工作项", writable() && !readOnly() ? " data-vd-add-items" : "", "",
+        demands ? "当前 " + demands + " 个，建议 3–10 个" : "还没有需求，可直接新建或从其他版本带入")
     + step(3, "制作发布计划", "确定发布窗口与环境，就绪检查通过后到点执行并记录。",
         tasks ? "todo" : "locked", "新建发布计划", tasks ? ' data-vd-new-plan' : "", tasks ? "" : "先拆解工作项")
     + '</div></section>';
@@ -1300,17 +1301,21 @@ function cell(value, label, tone, drill, help){
    把「下一步该做什么」直接递到手里。按钮复用 data-vd-tool 委托，与页头操作同源。 */
 function emptyVersionGuideHTML(){
   var canEdit = writable() && !readOnly();
-  var acts = canEdit
-    ? '<div class="gc-acts">'
-      + '<button class="btn sm primary" type="button" data-vd-tool="tasks">管理范围</button>'
-      + '<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑版本</button>'
-      + '</div>'
-    : "";
+  var slot = extra.members, total = slot && slot.rows ? num(slot.rows.totalCount) : null;
+  var memberLabel = total ? "相关人员 " + total + " 人" : "相关人员";
+  /* 空版本也要能看名单并提醒：成员入口不依赖工作项，此时它往往是唯一的「相关人」入口 */
+  var acts = '<div class="gc-acts">'
+    + (canEdit
+      ? '<button class="btn sm primary" type="button" data-vd-tool="tasks">添加工作项</button>'
+        + '<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑版本</button>'
+      : "")
+    + '<button class="btn sm' + (canEdit ? "" : " primary") + '" type="button" data-vd-members>' + esc(memberLabel) + '</button>'
+    + '</div>';
   return '<div class="guide-card vd-empty-guide">'
     + '<span class="gc-ic">' + icon("layers", 18) + '</span>'
     + '<div class="gc-tx"><b>这个版本还没有工作项</b>'
     + (canEdit
-      ? '先在「管理范围」里把要交付的工作项圈进来；需要的话再设置目标日期与需求。'
+      ? '先把要交付的工作项加进来：可从需求拆解、直接新建，或从其他版本带入。'
       : '该版本尚未排入工作项，暂无可展示的进度与工时。')
     + '</div>'
     + acts
@@ -1376,7 +1381,7 @@ function progressPanel(){
       + '<div class="vd-legend">' + legend
       + (over ? '<button class="vd-lg vd-lg-btn vd-lg-danger" type="button" data-vd-drill="over" title="在工作项页查看「已逾期」明细"><i style="background:var(--danger)"></i>已逾期 <b>' + over + '</b></button>' : "")
       + '</div>'
-    : '<p class="hint">该版本还没有工作项，先在「管理范围」里绑定，或在工作项抽屉里选择计划版本。</p>');
+    : '<p class="hint">该版本还没有工作项，点「添加工作项」添加，或在工作项抽屉里选择计划版本。</p>');
   return panel("范围进度", '<span class="meta-right">' + (total ? done + " / " + total + " 项已完成" : "") + '</span>', inner);
 }
 function commitmentPanel(){
@@ -2512,6 +2517,10 @@ function testConclusionHTML(d, latest, canSubmit){
 }
 function testScopePanel(d, latest){
   var tasks = d.tasks || [];
+  /* 集级版本的范围跨项目：多项目时补一列归属，单项目版本不占位 */
+  var projectMap = {};
+  (d.projects || []).forEach(function(p){ projectMap[p.projectId] = p.projectName; });
+  var multiProject = (d.projects || []).length > 1;
   var counts = {
     all: tasks.length,
     queue: tasks.filter(function(t){ return testFilterMatch(t, "queue"); }).length,
@@ -2528,6 +2537,7 @@ function testScopePanel(d, latest){
   var body = rows.map(function(t){
     var outside = latest && isQueueCol(t.boardColumn) && snap.indexOf(t.id) === -1;
     return '<tr data-open-task="' + esc(t.id) + '" tabindex="0" title="打开工作项详情">'
+      + (multiProject ? '<td class="vd-muted">' + esc(projectMap[t.reqId] || t.projectName || "—") + '</td>' : "")
       + '<td class="vd-tt vd-tt-stack"><span class="vd-tt-line"><span class="vd-tname">' + esc(t.title) + '</span>'
       + testColTag(t.boardColumn)
       + (outside ? '<span class="tag tag-warning">未纳入本轮</span>' : "")
@@ -2537,17 +2547,20 @@ function testScopePanel(d, latest){
       + '<td>' + esc(t.owner || "—") + '</td>'
       + '<td class="num">' + (t.testRoundRequestedAt ? esc(dateTimeText(t.testRoundRequestedAt).slice(5, 10)) : '<span class="vd-muted">—</span>') + '</td>'
       + '<td>' + testResultChip(t) + '</td></tr>';
-  }).join("") || emptyRow(5, "当前筛选没有工作项，换一个筛选条件，或回「工作项」页签调整范围。");
+  }).join("") || emptyRow(multiProject ? 6 : 5, "当前筛选没有工作项，换一个筛选条件，或回「工作项」页签调整范围。");
   return '<section class="panel vd-panel vd-test-scope"><div class="panel-head vd-rel-head">'
     + '<h3>本轮测试范围</h3><span class="vd-rel-hint">来自版本已绑定的工作项，进度实时读看板列</span>'
     + '<span class="sp"></span>' + seg + '</div>'
-    + tableWrap('<th>工作项</th><th>类型</th><th>负责人</th><th class="num">提测</th><th>用例结果</th>', body, "vd-test-tbl")
+    + tableWrap((multiProject ? '<th>项目</th>' : "") + '<th>工作项</th><th>类型</th><th>负责人</th><th class="num">提测</th><th>用例结果</th>', body, "vd-test-tbl")
     + '<p class="foot-note">「提测」= 开发把该条拖入待测试 / 测试中的时间，版本提测不会代填；「未纳入本轮」= 该条已在测试队列，但不在当前提测单的范围快照内。清单单次最多 100 条。</p>'
     + '</section>';
 }
 function testPlansCard(d){
   var plans = d.plans || [];
-  var canImport = canManageTestPlan(st.reqId);
+  /* 集级版本下计划分属不同覆盖项目：显示项目名，带入权限按计划所属项目判断 */
+  var projectMap = {};
+  (d.projects || []).forEach(function(p){ projectMap[p.projectId] = p.projectName; });
+  var multiProject = (d.projects || []).length > 1;
   var head = '<div class="panel-head"><h3>本版本的测试计划</h3><span class="sp"></span>'
     + '<button class="btn sm ghost" type="button" data-vd-test-plans>全部计划</button></div>';
   var body;
@@ -2556,8 +2569,11 @@ function testPlansCard(d){
       + '<span>到「测试 → 测试计划」新建并关联本版本后，可按版本把用例带入计划。</span>'
       + '<button class="btn sm" type="button" data-vd-test-plans>去测试计划</button></div>';
   }else{
-    body = '<div class="vd-test-plans">' + plans.map(function(p){
+    var shownPlans = plans.slice(0, 5), restPlans = plans.length - shownPlans.length;
+    body = '<div class="vd-test-plans">' + shownPlans.map(function(p){
+      var canImport = canManageTestPlan(p.reqId);
       var meta = [
+        multiProject ? "项目 " + (projectMap[p.reqId] || p.reqId || "—") : "",
         p.executorName ? "执行人 " + p.executorName : "未指派执行人",
         (p.plannedStart || p.plannedEnd) ? (p.plannedStart || "—") + " → " + (p.plannedEnd || "—") : "",
         "用例 " + num(p.caseCount),
@@ -2572,7 +2588,9 @@ function testPlansCard(d){
           ? '<button class="btn sm soft" type="button" data-vd-test-import="' + esc(p.id) + '">按版本带入用例</button>' : "")
         + '<button class="btn sm ghost" type="button" data-vd-test-plan="' + esc(p.id) + '">打开计划</button>'
         + '</div></div>';
-    }).join("") + '</div>';
+    }).join("")
+      + (restPlans ? '<button class="vd-test-more" type="button" data-vd-test-plans>还有 ' + num(restPlans) + ' 个计划，查看全部</button>' : "")
+      + '</div>';
   }
   return '<section class="panel vd-panel vd-test-side">' + head + body + '</section>';
 }
@@ -2587,6 +2605,14 @@ function testSubmissionCard(d){
   }
   var latest = list[0], older = list.slice(1);
   var all = num(latest.receivedCount) >= num(latest.recipientCount) && num(latest.recipientCount) > 0;
+  /* 提测只管范围与通知，执行仍在计划里：摘要带上当前版本计划的执行进度，闭合链路 */
+  var plans = d.plans || [];
+  var planCases = 0, planExecuted = 0;
+  plans.forEach(function(p){ planCases += num(p.caseCount); planExecuted += num(p.executedCount); });
+  var planPct = planCases ? Math.round(planExecuted * 100 / planCases) : 0;
+  var planLine = plans.length
+    ? '当前版本计划 ' + plans.length + ' 个 · 用例 ' + planCases + ' 条 · 已执行 ' + planExecuted + ' 条（' + planPct + '%）'
+    : '当前版本还没有关联测试计划，执行进度暂无数据';
   var rows = (latest.recipients || []).map(function(r){
     var mine = d.currentUserId && r.userId === d.currentUserId;
     var done = r.status === "received";
@@ -2604,6 +2630,7 @@ function testSubmissionCard(d){
     + esc(num(latest.receivedCount) + " / " + num(latest.recipientCount)) + '</span></div>'
     + '<div class="vd-plan-meta">' + esc((latest.createdByName || "系统") + " 发起 · " + dateTimeText(latest.createdAt)
       + " · 范围快照 " + num(latest.scopeCount) + " 条 · " + (channelsText(latest.channels) || "未发送通知")) + '</div>'
+    + '<div class="vd-test-slip-plan' + (plans.length ? "" : " is-empty") + '">' + esc(planLine) + '</div>'
     + (latest.note ? '<div class="vd-test-slip-note">补充说明：' + esc(latest.note) + '</div>' : "")
     + '<div class="vd-test-rcps">' + rows + '</div>'
     + '<p class="foot-note">接收只代表测试认领本轮提测，不等于已开始执行用例；范围后续新增的工作项在上方清单标「未纳入本轮」，需发起新一轮。</p>'
@@ -2633,6 +2660,115 @@ function testGateCard(d, latest){
     + '<div class="vd-test-gate">' + rows + '</div>'
     + '<p class="foot-note">发布仍按必测用例是否执行通过判定；提测与接收状态只用于追溯和催办，不进卡点。</p></section>';
 }
+/* 集级版本的测试编排：一个覆盖项目一个计划，缺计划的可以一键补建（逐项目校验权限） */
+function testOrchestrationHTML(d){
+  var projects = d.projects || [];
+  if(projects.length < 2) return "";
+  /* 可补齐 = 缺计划，或已有计划但还没带入用例且版本内确实有关联用例；已有用例或无候选的计划不碰 */
+  var fillTargets = projects.filter(function(p){
+    return p.canCreate && (!p.planCount
+      || (p.firstPlanId && !num(p.caseCount) && num(p.candidateCount) > 0));
+  });
+  var head = '<h3>测试编排 · 覆盖项目 ' + projects.length + '</h3>'
+    + '<span class="vd-rel-hint">每个项目一个计划，全部关联本版本</span><span class="sp"></span>'
+    + (fillTargets.length ? '<button class="btn sm primary" type="button" data-vd-test-orch-create'
+      + ' title="为缺计划项目建空计划，并把版本工作项已关联的用例带入空计划">'
+      + '一键补齐计划与用例（' + fillTargets.length + ' 个项目）</button>' : "");
+  var rows = projects.map(function(p){
+    var meta = '工作项 ' + num(p.taskCount) + ' · 在测 ' + num(p.inQueue) + ' · 已测 ' + num(p.tested)
+      + ' · 开发中 ' + num(p.dev);
+    var plan = p.planCount
+      ? '<span class="vd-orch-plan">计划 ' + num(p.planCount) + ' 个 · 用例 ' + num(p.caseCount)
+        + (num(p.requiredCount) ? ' · 必测 ' + num(p.requiredCount) : '')
+        + (!num(p.caseCount) && !num(p.candidateCount) ? ' · 版本内暂无关联用例' : '') + '</span>'
+      : '<span class="vd-orch-plan is-missing">还没有关联本版本的测试计划</span>';
+    var act;
+    if(p.firstPlanId){
+      act = (p.canCreate && !num(p.caseCount) && num(p.candidateCount) > 0
+        ? '<button class="btn sm soft" type="button" data-vd-test-orch-fill="' + esc(p.firstPlanId) + '">带入用例</button>' : "")
+        + '<button class="btn sm ghost" type="button" data-vd-test-orch-open="' + esc(p.firstPlanId) + '">打开计划</button>';
+    }else if(p.canCreate){
+      act = '<button class="btn sm soft" type="button" data-vd-test-orch-one="' + esc(p.projectId) + '">建空计划</button>';
+    }else{
+      act = '<span class="vd-orch-noperm">无建计划权限</span>';
+    }
+    return '<div class="vd-orch-row">'
+      + '<div class="vd-orch-main"><b>' + esc(p.projectName) + '</b>'
+      + '<span class="vd-plan-meta">' + esc(meta) + '</span></div>'
+      + '<div class="vd-orch-planwrap">' + plan + '</div>'
+      + '<div class="vd-orch-act">' + act + '</div></div>';
+  }).join("");
+  return '<section class="panel vd-panel vd-orch"><div class="panel-head vd-rel-head">' + head + '</div>'
+    + '<div class="vd-orch-rows">' + rows + '</div>'
+    + '<p class="foot-note">覆盖项目来自版本范围；只列你可见的项目。一键补齐会为缺计划项目建空计划，并把版本工作项已关联的用例带入空计划（P0/P1 自动必测）；已带入用例的计划不会被改动，执行结果按版本汇总。</p></section>';
+}
+var testOrchBusy = false;
+function importPlanVersionCases(planId){
+  /* 不传 caseIds = 带入该计划所属项目在版本范围内的全部候选用例，后端会跳过已在计划内的 */
+  return API.post("/api/test-plans/" + encodeURIComponent(planId) + "/version-cases", {});
+}
+function createVersionPlans(oneProjectId, fillCases){
+  var d = extra.test.rows;
+  if(!d || testOrchBusy) return;
+  var projects = (d.projects || []).filter(function(p){
+    if(oneProjectId) return p.projectId === oneProjectId;
+    return fillCases
+      ? p.canCreate && (!p.planCount || (p.firstPlanId && !num(p.caseCount) && num(p.candidateCount) > 0))
+      : !p.planCount && p.canCreate;
+  });
+  if(!projects.length){ toast("没有需要补齐的覆盖项目", "warn"); return; }
+  var versionName = d.versionName || "版本";
+  testOrchBusy = true;
+  var built = 0, added = 0, fail = 0, firstErr = "";
+  var chain = Promise.resolve();
+  projects.forEach(function(p){
+    chain = chain.then(function(){
+      var planId = p.firstPlanId || "";
+      var pending = planId ? Promise.resolve(planId) : (function(){
+        var name = (p.projectName ? p.projectName + " · " : "") + versionName + " 测试";
+        if(name.length > 60) name = name.slice(0, 60);
+        return API.post("/api/test-plans", { reqId: p.projectId, versionId: st.id, name: name })
+          .then(function(created){
+            built++;
+            return created && created.id ? created.id : "";
+          });
+      })();
+      if(!fillCases) return pending.then(function(){ });
+      return pending.then(function(id){
+        if(!id) throw new Error("计划创建失败");
+        return importPlanVersionCases(id).then(function(out){
+          added += num(out && out.added);
+        });
+      });
+    }).catch(function(ex){
+      fail++;
+      if(!firstErr) firstErr = (p.projectName || p.projectId) + "：" + (ex.message || "处理失败");
+    });
+  });
+  chain.then(function(){
+    testOrchBusy = false;
+    var parts = [];
+    if(built) parts.push("新建 " + built + " 个计划");
+    if(fillCases) parts.push("带入 " + added + " 条用例");
+    if(fail) parts.push("失败 " + fail + " 个" + (firstErr ? "（" + firstErr + "）" : ""));
+    if(!parts.length) parts.push("没有需要变更的内容");
+    toast(parts.join("，"), fail ? (built || added ? "warn" : "bad") : "ok");
+    reload();
+  });
+}
+function fillPlanVersionCases(planId){
+  if(!planId || testOrchBusy) return;
+  testOrchBusy = true;
+  importPlanVersionCases(planId).then(function(out){
+    testOrchBusy = false;
+    toast("已带入 " + num(out && out.added) + " 条用例"
+      + (num(out && out.skipped) ? "，跳过已在计划内 " + num(out.skipped) + " 条" : ""), "ok");
+    reload();
+  }).catch(function(ex){
+    testOrchBusy = false;
+    toast(ex.message || "带入用例失败", "bad");
+  });
+}
 function testHTML(){
   var slot = extra.test;
   if(slot.error) return panel("版本测试", "", '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
@@ -2660,7 +2796,7 @@ function testHTML(){
     + (gap ? '<div class="vd-status-note is-mute">' + icon("infoCircle", 13)
       + '<span>版本绑定范围已变化：当前测试队列 ' + queue.length + ' 条，本单快照 '
       + num(latest.scopeCount) + ' 条，有 ' + gap + ' 条未纳入本轮（清单里已标）。要一并测请发起新一轮。</span></div>' : "")
-    + '<div class="vd-home-cols"><div class="vd-home-main">' + testScopePanel(d, latest) + '</div>'
+    + '<div class="vd-home-cols"><div class="vd-home-main">' + testOrchestrationHTML(d) + testScopePanel(d, latest) + '</div>'
     + '<div class="vd-home-side">' + testPlansCard(d) + testSubmissionCard(d) + testGateCard(d, latest) + '</div></div>'
     + '<p class="foot-note vd-test-foot">口径说明：「版本级提测」= 生成一张提测单（主表存范围快照，收件人表存通知对象与接收状态）并投递通知，不改变任何工作项的看板列与等待计时；单点提测（开发把某条拖进待测试）照旧可用，两条车道并存。接收状态不参与发布卡点。</p>'
     + '</div>';
@@ -2978,6 +3114,8 @@ function runTool(tool){
   if(!reqId || !id) return;
   /* 记录发布已收成独立页（#/record）：计划比对、偏差理由与保存都在那一页，不再借工作台弹窗 */
   if(tool === "actual"){ openRecordPage(""); return; }
+  /* 空版本「管理范围」没有可管理的项，统一落到同一个添加工作项抽屉，避免两个入口两种表单 */
+  if(tool === "tasks" && !st.tasks.length){ openAddItems(); return; }
   loadView("phase").then(function(m){
     if(activeView !== "version" || st.id !== id) return;
     /* 管理工作项的保存发生在 phase 模块：回调用本页 reload，避免只刷新隐藏的阶段页 */
@@ -3065,7 +3203,8 @@ function openAddItems(){
   var seq = ++addDrawerSeq, versionId = st.id, reqId = st.reqId, vName = versionName();
   var demands = (extra.demands.rows || []).filter(function(d){ return d.status !== "done"; });
   var prefer = demands.filter(function(d){ return !demandLinkedCount(d.id); })[0] || demands[0];
-  var state = { way:"1", demandId: prefer ? prefer.id : "", sourceId:"", picked:{}, options:null, optionsError:"" };
+  /* 没有已排需求时默认落在「直接新建」，不让用户先看到一个空的需求下拉 */
+  var state = { way: demands.length ? "1" : "2", demandId: prefer ? prefer.id : "", sourceId:"", picked:{}, options:null, optionsError:"" };
   var layer = document.createElement("div");
   layer.className = "modal-layer side";
   layer.setAttribute("role", "dialog");
@@ -3078,8 +3217,8 @@ function openAddItems(){
     + '<div class="sheet-body">'
     + '<p class="vd-add-intro">工作项回答「具体做什么、谁来做」。按你的实际情况选一种方式：</p>'
     + '<div class="vd-ways" role="radiogroup" aria-label="添加工作项方式">'
-    + wayHTML(1, "① 从需求拆解", "选一个需求，生成开发/测试工作项草稿。适合需求已录入、还没拆任务。", true)
-    + wayHTML(2, "② 直接新建工作项", "只建一两个零散任务、不挂需求时使用。")
+    + wayHTML(1, "① 从需求拆解", "选一个需求，生成开发/测试工作项草稿。适合需求已录入、还没拆任务。", demands.length > 0)
+    + wayHTML(2, "② 直接新建工作项", "只建一两个零散任务、不挂需求时使用。", !demands.length)
     + wayHTML(3, "③ 从其他版本带入", "把未完成工作项关联到本版本，原版本关联保留。")
     + '</div>'
     + '<div class="vd-add-pane" data-add-pane="1"></div>'
@@ -3890,7 +4029,17 @@ function wire(){
     if(relChip){ st.relChip = relChip.getAttribute("data-vd-rel-chip"); renderAll(); return; }
     var recPlan = e.target.closest("[data-vd-record-plan]");
     if(recPlan){ openRecordPage(recPlan.getAttribute("data-vd-record-plan")); return; }
-    if(e.target.closest("[data-vd-all-plans]")){ showView("release"); return; }
+    if(e.target.closest("[data-vd-all-plans]")){
+      /* 带上版本，目标页只列覆盖该版本的计划；不带参数会丢掉用户刚从哪来的上下文 */
+      var plansHash = "#/release?versionId=" + encodeURIComponent(st.id)
+        + (st.reqId ? "&reqId=" + encodeURIComponent(st.reqId) : "")
+        + "&versionName=" + encodeURIComponent(versionName())
+        + "&time=all";
+      try{ history.pushState(null, "", plansHash); }
+      catch(err){ window.location.hash = plansHash; }
+      showView("release");
+      return;
+    }
     if(e.target.closest("[data-vd-new-plan]")){ openPlanWizard(); return; }
     if(e.target.closest("[data-vd-goto-demands]")){ openDemandPool(); return; }
     if(e.target.closest("[data-vd-add-items]")){ openAddItems(); return; }
@@ -3932,6 +4081,13 @@ function wire(){
     if(e.target.closest("[data-vd-test-newversion]")){ openNewVersionForTest(); return; }
     if(e.target.closest("[data-vd-test-inbox]")){ openMyTestMessages(); return; }
     if(e.target.closest("[data-vd-test-plans]")){ openTestPlans(); return; }
+    if(e.target.closest("[data-vd-test-orch-create]")){ createVersionPlans(null, true); return; }
+    var orchFill = e.target.closest("[data-vd-test-orch-fill]");
+    if(orchFill){ fillPlanVersionCases(orchFill.getAttribute("data-vd-test-orch-fill")); return; }
+    var orchOne = e.target.closest("[data-vd-test-orch-one]");
+    if(orchOne){ createVersionPlans(orchOne.getAttribute("data-vd-test-orch-one")); return; }
+    var orchOpen = e.target.closest("[data-vd-test-orch-open]");
+    if(orchOpen){ openTestPlan(orchOpen.getAttribute("data-vd-test-orch-open")); return; }
     var testPlan = e.target.closest("[data-vd-test-plan]");
     if(testPlan){ openTestPlan(testPlan.getAttribute("data-vd-test-plan")); return; }
     var testImport = e.target.closest("[data-vd-test-import]");

@@ -105,17 +105,17 @@ class ProjectAccessServiceTest {
     }
 
     @Test
-    void saveGrantNormalizesLegacyRolesAndDefaultToRemoval() {
+    void saveGrantNormalizesLegacyRolesAndDefaultToInheritance() {
         service.saveGrant(WS, "U2", "R1", ProjectAccessService.ACCESS_DEV);
         service.saveGrant(WS, "U2", "R1", "pm");
         service.saveGrant(WS, "U2", "R1", " default ");
 
-        verify(grants, times(3)).deleteOne(WS, "R1", "U2");
+        verify(grants, times(3)).deleteOverride(WS, "R1", "U2");
         verify(grants, never()).upsert(org.mockito.ArgumentMatchers.any(ProjectMember.class));
     }
 
     @Test
-    void saveGrantPersistsSupportedAccess() {
+    void saveGrantPersistsSupportedAccessAsProjectOverride() {
         service.saveGrant(WS, "U2", "R1", ProjectAccessService.ACCESS_NONE);
 
         org.mockito.ArgumentCaptor<ProjectMember> saved =
@@ -125,6 +125,7 @@ class ProjectAccessServiceTest {
         assertEquals("R1", saved.getValue().getProjectId());
         assertEquals("U2", saved.getValue().getUserId());
         assertEquals(ProjectAccessService.ACCESS_NONE, saved.getValue().getAccess());
+        assertEquals(ProjectAccessService.ORIGIN_PROJECT, saved.getValue().getOrigin());
     }
 
     @Test
@@ -339,16 +340,17 @@ class ProjectAccessServiceTest {
     }
 
     @Test
-    void saveGrantOnAssignedMemberFallsBackToNoneInsteadOfRemoving() {
+    void saveGrantOnAssignedMemberFallsBackToNoneSeedInsteadOfRemoving() {
         memberWithMode("U4", ProjectAccessService.ROLE_MEMBER, ProjectAccessService.MODE_ASSIGNED);
 
         assertEquals(ProjectAccessService.ACCESS_NONE, service.saveGrant(WS, "U4", "R1", "default"));
 
         org.mockito.ArgumentCaptor<ProjectMember> saved =
                 org.mockito.ArgumentCaptor.forClass(ProjectMember.class);
+        verify(grants).deleteOverride(WS, "R1", "U4");
         verify(grants).upsert(saved.capture());
         assertEquals(ProjectAccessService.ACCESS_NONE, saved.getValue().getAccess());
-        verify(grants, never()).deleteOne(anyString(), anyString(), anyString());
+        assertEquals(ProjectAccessService.ORIGIN_SEED, saved.getValue().getOrigin());
     }
 
     @Test
@@ -360,14 +362,19 @@ class ProjectAccessServiceTest {
                 org.mockito.ArgumentCaptor.forClass(ProjectMember.class);
         verify(grants).upsert(saved.capture());
         assertEquals(ProjectAccessService.ACCESS_WRITE, saved.getValue().getAccess());
+        assertEquals(ProjectAccessService.ORIGIN_PROJECT, saved.getValue().getOrigin());
     }
 
     @Test
-    void saveGrantDropsRedundantWriteRowForLegacyMember() {
+    void saveGrantKeepsExplicitWriteAsProjectOverrideForLegacyMember() {
         memberWithMode("U3", ProjectAccessService.ROLE_MEMBER, ProjectAccessService.MODE_ALL);
-        assertEquals("", service.saveGrant(WS, "U3", "R1", "write"));
-        verify(grants).deleteOne(WS, "R1", "U3");
-        verify(grants, never()).upsert(any(ProjectMember.class));
+        assertEquals(ProjectAccessService.ACCESS_WRITE, service.saveGrant(WS, "U3", "R1", "write"));
+
+        org.mockito.ArgumentCaptor<ProjectMember> saved =
+                org.mockito.ArgumentCaptor.forClass(ProjectMember.class);
+        verify(grants).upsert(saved.capture());
+        assertEquals(ProjectAccessService.ACCESS_WRITE, saved.getValue().getAccess());
+        assertEquals(ProjectAccessService.ORIGIN_PROJECT, saved.getValue().getOrigin());
     }
 
     @Test
@@ -658,5 +665,181 @@ class ProjectAccessServiceTest {
         r.setSetId(setId);
         r.setContainerKind(containerKind);
         return r;
+    }
+
+    /* ==================== 项目集级授权 ==================== */
+
+    private com.hourglass.mapper.ProjectSetMemberMapper setGrants;
+    private com.hourglass.mapper.RequirementMapper projects;
+
+    private void injectSetMappers() {
+        setGrants = mock(com.hourglass.mapper.ProjectSetMemberMapper.class);
+        projects = mock(com.hourglass.mapper.RequirementMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "projectSetMemberMapper", setGrants);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "requirementMapper", projects);
+    }
+
+    private com.hourglass.entity.ProjectSetMember setGrant(String setId, String userId, String access) {
+        com.hourglass.entity.ProjectSetMember row = new com.hourglass.entity.ProjectSetMember();
+        row.setWorkspaceId(WS);
+        row.setSetId(setId);
+        row.setUserId(userId);
+        row.setAccess(access);
+        return row;
+    }
+
+    @Test
+    void saveSetGrantMaterializesAndClearsOldInheritanceFirst() {
+        injectSetMappers();
+        member("U4", ProjectAccessService.ROLE_MEMBER);
+
+        assertEquals(ProjectAccessService.ACCESS_READ, service.saveSetGrant(WS, "U4", "S1", " read "));
+
+        org.mockito.ArgumentCaptor<com.hourglass.entity.ProjectSetMember> saved =
+                org.mockito.ArgumentCaptor.forClass(com.hourglass.entity.ProjectSetMember.class);
+        verify(setGrants).upsert(saved.capture());
+        assertEquals(WS, saved.getValue().getWorkspaceId());
+        assertEquals("S1", saved.getValue().getSetId());
+        assertEquals("U4", saved.getValue().getUserId());
+        assertEquals(ProjectAccessService.ACCESS_READ, saved.getValue().getAccess());
+        verify(grants).deleteSetRowsByUserSet(WS, "U4", "S1");
+        verify(grants).materializeSetGrant(WS, "U4", "S1", ProjectAccessService.ACCESS_READ);
+        verify(grants, never()).seedAssignedNone(anyString());
+    }
+
+    @Test
+    void saveSetGrantEmptyClearsAndReseedsAssignedNone() {
+        injectSetMappers();
+        member("U4", ProjectAccessService.ROLE_MEMBER);
+
+        assertEquals("", service.saveSetGrant(WS, "U4", "S1", "default"));
+
+        verify(setGrants).deleteOne(WS, "S1", "U4");
+        verify(grants).deleteSetRowsByUserSet(WS, "U4", "S1");
+        verify(grants).seedAssignedNone(WS);
+        verify(grants, never()).materializeSetGrant(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void rematerializeSetGrantsReplaysEachConfiguredSet() {
+        injectSetMappers();
+        when(setGrants.selectByUser(WS, "U4")).thenReturn(Arrays.asList(
+                setGrant("S1", "U4", " read "),
+                setGrant("S2", "U4", "TEST"),
+                setGrant("S3", "U4", "")));
+
+        service.rematerializeSetGrants(WS, "U4");
+
+        verify(grants).materializeSetGrant(WS, "U4", "S1", ProjectAccessService.ACCESS_READ);
+        verify(grants).materializeSetGrant(WS, "U4", "S2", ProjectAccessService.ACCESS_TEST);
+        verify(grants, never()).materializeSetGrant(WS, "U4", "S3", "");
+    }
+
+    @Test
+    void saveSetGrantRejectsNonMemberRolesAndUnknownValue() {
+        injectSetMappers();
+        member("U3", ProjectAccessService.ROLE_OWNER);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.saveSetGrant(WS, "U3", "S1", "read")).getCode());
+
+        member("U5", ProjectAccessService.ROLE_VIEWER);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.saveSetGrant(WS, "U5", "S1", "read")).getCode());
+
+        member("U4", ProjectAccessService.ROLE_MEMBER);
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.saveSetGrant(WS, "U4", "S1", "superuser")).getCode());
+        verifyNoInteractions(setGrants);
+    }
+
+    @Test
+    void saveSetGrantRejectsMissingMemberAndBlankSet() {
+        injectSetMappers();
+        assertEquals(400, assertThrows(AppException.class,
+                () -> service.saveSetGrant(WS, "U4", " ", "read")).getCode());
+
+        /* 成员不存在（memberMapper 默认返回 null）：404 */
+        assertEquals(404, assertThrows(AppException.class,
+                () -> service.saveSetGrant(WS, "U4", "S1", "read")).getCode());
+        verifyNoInteractions(setGrants);
+    }
+
+    @Test
+    void saveGrantEmptyInheritsSetDefaultWhenProjectGrouped() {
+        injectSetMappers();
+        member("U4", ProjectAccessService.ROLE_MEMBER);
+        when(projects.selectById("R1")).thenReturn(project("R1", "S1", null));
+        when(setGrants.selectOne(WS, "S1", "U4")).thenReturn(setGrant("S1", "U4", ProjectAccessService.ACCESS_READ));
+
+        assertEquals(ProjectAccessService.ACCESS_READ, service.saveGrant(WS, "U4", "R1", ""));
+
+        verify(grants).deleteOverride(WS, "R1", "U4");
+        org.mockito.ArgumentCaptor<ProjectMember> saved =
+                org.mockito.ArgumentCaptor.forClass(ProjectMember.class);
+        verify(grants).upsert(saved.capture());
+        assertEquals(ProjectAccessService.ACCESS_READ, saved.getValue().getAccess());
+        assertEquals(ProjectAccessService.ORIGIN_SET, saved.getValue().getOrigin());
+    }
+
+    @Test
+    void saveGrantEmptyFallsToNoneSeedForAssignedWhenSetUnset() {
+        injectSetMappers();
+        memberWithMode("U4", ProjectAccessService.ROLE_MEMBER, ProjectAccessService.MODE_ASSIGNED);
+        when(projects.selectById("R1")).thenReturn(project("R1", "S1", null));
+        when(setGrants.selectOne(WS, "S1", "U4")).thenReturn(null);
+
+        assertEquals(ProjectAccessService.ACCESS_NONE, service.saveGrant(WS, "U4", "R1", ""));
+
+        org.mockito.ArgumentCaptor<ProjectMember> saved =
+                org.mockito.ArgumentCaptor.forClass(ProjectMember.class);
+        verify(grants).upsert(saved.capture());
+        assertEquals(ProjectAccessService.ORIGIN_SEED, saved.getValue().getOrigin());
+    }
+
+    @Test
+    void configuredSetAccessAndListDelegateToMapper() {
+        injectSetMappers();
+        when(setGrants.selectOne(WS, "S1", "U4")).thenReturn(setGrant("S1", "U4", " READ "));
+        assertEquals(ProjectAccessService.ACCESS_READ, service.configuredSetAccess(WS, "S1", "U4"));
+        assertEquals("", service.configuredSetAccess(WS, null, "U4"));
+
+        java.util.List<com.hourglass.entity.ProjectSetMember> rows =
+                Collections.singletonList(setGrant("S1", "U4", "read"));
+        when(setGrants.selectByWorkspace(WS)).thenReturn(rows);
+        assertEquals(rows, service.setGrants(WS));
+    }
+
+    @Test
+    void applyProjectSetClearsThenMaterializesAndReseeds() {
+        injectSetMappers();
+
+        service.applyProjectSet(WS, "R1", "S1");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(grants);
+        order.verify(grants).deleteSetRowsByProject(WS, "R1");
+        order.verify(grants).materializeProjectSet(WS, "R1", "S1");
+        order.verify(grants).seedAssignedNone(WS);
+    }
+
+    @Test
+    void applyProjectSetWithNoSetSkipsMaterialization() {
+        injectSetMappers();
+
+        service.applyProjectSet(WS, "R1", null);
+
+        verify(grants).deleteSetRowsByProject(WS, "R1");
+        verify(grants, never()).materializeProjectSet(anyString(), anyString(), anyString());
+        verify(grants).seedAssignedNone(WS);
+    }
+
+    @Test
+    void clearProjectSetDeletesGrantsRowsAndReseeds() {
+        injectSetMappers();
+
+        service.clearProjectSet(WS, "S1");
+
+        verify(setGrants).deleteBySet(WS, "S1");
+        verify(grants).deleteSetRowsBySet(WS, "S1");
+        verify(grants).seedAssignedNone(WS);
     }
 }

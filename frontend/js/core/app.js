@@ -268,6 +268,7 @@ if($("helpMenu")) $("helpMenu").addEventListener("click", function(e){
   if(!b) return;
   UI.closeAllPops();
   if(b.dataset.help === "shortcuts"){ openHelpDialog(); return; }
+  if(b.dataset.help === "version-guide"){ showView("version-guide"); return; }
   if(b.dataset.help === "manual"){ window.open("help.html", "_blank", "noopener"); return; }
   if(b.dataset.help === "github"){ window.open("https://github.com/kong0827/hourglass", "_blank", "noopener"); }
 });

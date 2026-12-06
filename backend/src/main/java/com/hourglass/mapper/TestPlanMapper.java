@@ -30,8 +30,9 @@ public interface TestPlanMapper {
                                                                     @Param("reqId") String reqId,
                                                                     @Param("versionId") String versionId);
 
-    /** 版本范围内还没有任何用例的工作项 */
+    /** 版本范围内还没有任何用例的工作项（按计划所属项目收窄，集级版本不串项目） */
     List<com.hourglass.dto.VersionTestCaseRow> selectTasksWithoutCases(@Param("workspaceId") String workspaceId,
+                                                                       @Param("reqId") String reqId,
                                                                        @Param("versionId") String versionId);
 
     /** 某版本下的全部计划：交付说明按版本下推，避免先截断项目近期计划再筛版本 */
@@ -52,6 +53,9 @@ public interface TestPlanMapper {
 
     /** 计划状态流转（draft/running/done）：独立语句，避免与编辑信息互相覆盖 */
     int updateStatus(@Param("id") String id, @Param("status") String status);
+
+    /** 只改关联版本，供批量关联版本使用 */
+    int updateVersionId(@Param("id") String id, @Param("versionId") String versionId);
 
     int deleteById(@Param("workspaceId") String workspaceId, @Param("id") String id);
 

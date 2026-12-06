@@ -2402,4 +2402,21 @@ document.addEventListener("visibilitychange", function () {
 initEvents();
 render();
 
-export { askSwitchWorkspace, clearWorkspaceHandoff, enterMineView, loadMine, restoreWorkspaceHandoff, saveWorkspaceHandoff, wsNameById };
+/* AI 助手上下文：把当前页签与筛选讲清楚，避免它再问「你想看哪一批」 */
+function aiContext() {
+  var tab = currentTab();
+  var parts = [];
+  var tabMeta = activeTabs().filter(function (t) { return t.key === tab; })[0];
+  if (tabMeta) parts.push("页签：" + tabMeta.label);
+  if (mw.q) parts.push("关键词：" + mw.q);
+  if (tab !== "team" && mw.pri !== "all") parts.push("优先级：" + mw.pri);
+  if (tab !== "team" && mw.blocked) parts.push("只看阻塞");
+  var chip = (mw.chip && mw.chip[tab]) || "all";
+  if (chip !== "all") {
+    var chipMeta = chipsFor(tab).filter(function (c) { return c.key === chip; })[0];
+    parts.push("范围：" + (chipMeta ? chipMeta.label : chip));
+  }
+  return { filters: parts.join("；") };
+}
+
+export { askSwitchWorkspace, clearWorkspaceHandoff, enterMineView, loadMine, restoreWorkspaceHandoff, saveWorkspaceHandoff, wsNameById, aiContext };

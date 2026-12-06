@@ -474,6 +474,13 @@ body[data-view="mine"] #viewGroup{display:none;}
 .view:not(.view-flush)::after{content:"";display:block;height:var(--fab-safe);}
 .view.view-flush{padding:0;overflow:hidden;}
 
+/* 视图加载失败：不静默白屏，给出原因口径与重试入口 */
+.hg-view-error{display:flex;justify-content:center;padding:48px 16px;}
+.hg-view-error-card{max-width:520px;width:100%;text-align:center;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:var(--space-4) 24px;}
+.hg-view-error-card b{display:block;font-size:16px;font-weight:650;letter-spacing:-.01em;}
+.hg-view-error-card p{margin:8px 0 16px;font-size:13px;line-height:1.6;color:var(--text-3);}
+.hg-view-error-acts{display:flex;justify-content:center;gap:8px;}
+
 /* ===================== 视图全屏 =====================
    收起侧栏 / 顶栏 / 子导航 / 筛选栏 / 页脚，只留当前视图占满窗口。
    甘特图、日历、看板、列表、报表等数据密集型页面共用。 */

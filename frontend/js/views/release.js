@@ -25,6 +25,8 @@ function parseRoute(){
   return {
     id: p.get("id") || "",
     reqId: p.get("reqId") || "",
+    versionId: p.get("versionId") || "",
+    versionName: p.get("versionName") || "",
     plan: p.get("plan") || "",
     prep: p.get("prep") || "",
     tab: TAB_KEYS.indexOf(tab) >= 0 ? tab : "plan",
@@ -88,7 +90,7 @@ function emptyState(msg){
    计划存意图——什么时候发哪些版本；实际结果以发布记录为准。 */
 var planListCache = null, planListSeq = 0;
 /* 默认看未来 90 天：与原型一致；已完成/已取消与未定时间保留，避免历史与风险被时间窗藏掉 */
-var planListState = { scope:"all", status:"all", env:"", time:"next90", q:"" };
+var planListState = { scope:"all", status:"all", env:"", time:"next90", q:"", versionId:"", versionName:"", versionReqId:"" };
 var PLAN_TIME_DEFAULT = "next90";
 
 function enterNoParamView(){
@@ -198,6 +200,8 @@ function planFiltered(scoped){
   return scoped.filter(function(r){
     if(planListState.status !== "all" && r.status !== planListState.status) return false;
     if(planListState.env && r.environment !== planListState.env) return false;
+    /* 从某个版本点「全部发布计划」进来时只看覆盖该版本的计划 */
+    if(planListState.versionId && splitList(r.versionIds).indexOf(planListState.versionId) === -1) return false;
     if(planListState.time !== "all"){
       /* 已收口计划按历史保留；未定时间的计划不因时间窗消失（否则新建草稿会看不见） */
       var closed = r.status === "completed" || r.status === "canceled";
@@ -319,7 +323,8 @@ function planRowHTML(r, now){
     + '<td data-l="环境">' + envDot(r.environment) + '</td>'
     + '<td data-l="计划窗口"><span class="pl-win">' + esc(fmtPlanWindow(r.plannedAt)) + '</span>' + actual + '</td>'
     + '<td data-l="就绪检查">' + checkPill(r) + '</td>'
-    + '<td data-l="执行人">' + esc(r.ownerName || "未指定") + '</td>'
+    + '<td data-l="执行人">' + esc(r.ownerName || "未指定")
+      + (Number(r.watcherCount) ? '<div class="allv-vsub">关注 ' + esc(r.watcherCount) + ' 人</div>' : '') + '</td>'
     + '<td data-l="状态">' + planStatusPillHTML(r.status) + '</td>'
     + '<td data-l="操作"><div class="rel-empty-acts">' + acts + '</div></td>'
     + '</tr>';
@@ -413,6 +418,8 @@ function renderPlanList(){
     + '<div class="panel">'
     + '<div class="phase-tbl-tools">'
     + '<label class="phase-filter">范围<select class="mini-select" data-rel-list-scope aria-label="范围">' + planScopeOptions(rows) + '</select></label>'
+    + (planListState.versionId ? '<span class="phase-filter">版本 <b>' + esc(planListState.versionName || "当前版本")
+      + '</b><button class="lnk" type="button" data-rel-list-ver-clear aria-label="清除版本筛选">×</button></span>' : "")
     + '<span class="phase-filter">状态<div class="seg mini" role="group" aria-label="计划状态">'
     + statusBtn("all", "全部") + statusBtn("draft", "草稿") + statusBtn("ready", "就绪")
     + statusBtn("completed", "已完成") + statusBtn("canceled", "已取消") + '</div></span>'
@@ -427,8 +434,12 @@ function renderPlanList(){
       ? '<div class="tbl-wrap phase-tbl-wrap pl-table-wrap"><table class="phase-tbl pl-table"><thead><tr>'
         + '<th>计划</th><th>覆盖版本</th><th>环境</th><th>计划窗口</th><th>就绪检查</th><th>执行人</th><th>状态</th><th>操作</th>'
         + '</tr></thead><tbody>' + filtered.map(function(r){ return planRowHTML(r, now); }).join("") + '</tbody></table></div>'
-      : '<div class="allv-empty">没有匹配的发布计划，试试清空筛选。</div>'
-        + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm" type="button" data-rel-list-reset>清空筛选</button></div>')
+      : (planListState.versionId
+        ? '<div class="allv-empty">这个版本还没有发布计划。</div>'
+          + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm primary" type="button" data-rel-list-ver-new>去版本页新建计划</button>'
+          + '<button class="btn sm" type="button" data-rel-list-ver-clear>查看全部计划</button></div>'
+        : '<div class="allv-empty">没有匹配的发布计划，试试清空筛选。</div>'
+          + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm" type="button" data-rel-list-reset>清空筛选</button></div>'))
     + '<div class="rel-plan-foot"><p class="hint">就绪后内容与环境锁定，变更需新建计划或紧急记录；生产成功且覆盖版本全部完成后，计划自动收口为「已完成」。'
     + '计划包含的版本都完成本计划的生产部署 / 重部署后，计划自动完成。</p></div>'
     + '</div></div>';
@@ -457,8 +468,26 @@ function wirePlanList(){
   });
   var reset = host.querySelector("[data-rel-list-reset]");
   if(reset) reset.addEventListener("click", function(){
-    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"" };
+    var hadVersion = !!planListState.versionId;
+    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", versionId:"", versionName:"", versionReqId:"" };
+    if(hadVersion){ try{ history.replaceState(null, "", "#/release"); }catch(e){ /* file:// 等受限环境 */ } }
     renderPlanList();
+  });
+  /* 从版本页进来时只看该版本的计划：清除后回到跨项目列表 */
+  host.querySelectorAll("[data-rel-list-ver-clear]").forEach(function(b){
+    b.addEventListener("click", function(){
+      planListState.versionId = ""; planListState.versionName = ""; planListState.versionReqId = "";
+      try{ history.replaceState(null, "", "#/release"); }catch(e){ /* noop */ }
+      renderPlanList();
+    });
+  });
+  var verNew = host.querySelector("[data-rel-list-ver-new]");
+  if(verNew) verNew.addEventListener("click", function(){
+    var h = "#/version?id=" + encodeURIComponent(planListState.versionId);
+    if(planListState.versionReqId) h += "&reqId=" + encodeURIComponent(planListState.versionReqId);
+    h += "&tab=releases";
+    try{ history.pushState(null, "", h); }catch(e){ window.location.hash = h; }
+    showView("version");
   });
   var fresh = document.querySelector("#pageActions [data-rel-list-new]");
   if(fresh) fresh.addEventListener("click", function(){ goPlanWizard({ from:"plans" }); });
@@ -517,8 +546,19 @@ export function enterReleaseView(){
   var route = parseRoute();
   var intent = takeReleaseIntent();
   if(!route || !route.id){
+    /* 版本页「全部发布计划」带 ?versionId= 进来：先只看该版本的计划，其他筛选清空避免结果被藏掉 */
+    if(route && route.versionId){
+      planListState.versionId = route.versionId;
+      planListState.versionName = route.versionName || "";
+      planListState.versionReqId = route.reqId || "";
+      planListState.scope = "all"; planListState.status = "all"; planListState.env = "";
+      planListState.q = "";
+      planListState.time = "all";
+    }else{
+      planListState.versionId = ""; planListState.versionName = ""; planListState.versionReqId = "";
+    }
     /* 版本页「查看全部发布计划」带 ?time= 进来：只切时间窗，状态与范围留给列表自己的筛选 */
-    if(route && ["all", "next30", "last30", "quarter"].indexOf(route.time) >= 0) planListState.time = route.time;
+    if(route && !route.versionId && ["all", "next30", "last30", "quarter"].indexOf(route.time) >= 0) planListState.time = route.time;
     enterNoParamView();
     return;
   }

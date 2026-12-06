@@ -1,6 +1,7 @@
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 import { API, csrfCookie } from "../core/api.js";
+import { openAssistantWith } from "../core/assistant.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
@@ -170,6 +171,7 @@ var caseSaving = false;
 var caseDetailId = null;
 var caseDetailTab = "overview";
 var caseDetailRuns = null;
+var caseDetailVersions = null;   /* 覆盖版本：由关联工作项反查，只读 */
 var caseDetailComments = null;
 var caseDetailCommentsTotal = 0;
 var caseCommentMention = null;
@@ -216,6 +218,19 @@ var defCat = "all";
 var defTag = "all";
 var defCreator = "all";
 var defSearch = "";
+/* 关系快筛与排序：关系是「我和这条缺陷的关系」，不占用更多筛选里的字段条件 */
+var defRel = "all";
+var DEFECT_REL_DIMS = [["all", "全部"], ["mine", "我提的"], ["assigned", "我负责的"], ["verifyMine", "待我回归"]];
+var DEFECT_REL_TIPS = { all: "当前筛选范围内的全部缺陷", mine: "建单账号是我", assigned: "负责人是我", verifyMine: "待回归且负责人是我" };
+var defSort = "severity";
+var defSortDir = "asc";
+var DEFECT_SORTS = {
+  severity: { label: "严重度", dir: "asc" },
+  priority: { label: "优先级", dir: "asc" },
+  status: { label: "状态", dir: "asc" },
+  version: { label: "发现版本", dir: "asc" },
+  updated: { label: "更新时间", dir: "desc" }
+};
 /* 有发布事实即算已发布：正式记录的当前生效/部分/回滚/覆盖未知，或人工补录 */
 function taskPublished(t){
   return !!(t.publishedAt || t.everPublished === true || t.manualPublished === true
@@ -250,6 +265,7 @@ var DEFECT_GROUP_DIMS = [
   ["cat", "按分类"]
 ];
 var defGroupBy = "";
+var defGroupBy2 = "";           /* 二级分组：只在主分组内生效，段键带层级前缀避免撞键 */
 var defGroupOpen = {};          /* 段键 -> false 表示折叠，缺省即展开 */
 /* 缺陷专项度量：面板展开态 + 重开次数（按任务 ID 聚合，来自 task_log，按范围懒加载） */
 var defMetricsOpen = false;
@@ -1124,6 +1140,24 @@ function defectCreatorName(t){
   if(name) return name;
   return rt.wsMembersCache && rt.wsMembersCache.length ? "已离开成员" : "成员信息未加载";
 }
+/* 关系快筛：提出人按账号 ID 精确匹配；负责人优先 ownerUserId，历史数据没有 ID 时回落姓名 */
+function defectSelfId(){ return (rt.currentUser && rt.currentUser.id) || ""; }
+function defectSelfName(){
+  var u = rt.currentUser;
+  return (u && (u.displayName || u.username)) || "";
+}
+function defectOwnerIsMe(t){
+  var uid = defectSelfId();
+  if(!uid) return false;
+  if(t.ownerUserId) return t.ownerUserId === uid;
+  return !!defectSelfName() && t.owner === defectSelfName();
+}
+function defectRelMatch(t, rel){
+  if(rel === "mine") return !!defectSelfId() && t.createdByUserId === defectSelfId();
+  if(rel === "assigned") return defectOwnerIsMe(t);
+  if(rel === "verifyMine") return defectStatus(t) === "verify" && defectOwnerIsMe(t);
+  return true;
+}
 function defectGroupMeta(t, dim){
   if(dim === "project"){
     return { key: t.reqId || "__none", label: t.reqId ? defectProjectName(t.reqId) : "未归属项目" };
@@ -1156,15 +1190,15 @@ function defectGroupOrder(dim){
   if(dim === "priority") return PRIORITIES.concat(["__none"]);
   return null;
 }
-function defectGrouped(list){
+function defectSegments(list, dim){
   var map = {}, segs = [];
   list.forEach(function(t){
-    var meta = defectGroupMeta(t, defGroupBy);
+    var meta = defectGroupMeta(t, dim);
     var seg = map[meta.key];
     if(!seg){ seg = map[meta.key] = { key: meta.key, label: meta.label, rows: [] }; segs.push(seg); }
     seg.rows.push(t);
   });
-  var order = defectGroupOrder(defGroupBy);
+  var order = defectGroupOrder(dim);
   segs.sort(function(a, b){
     if(order){
       var ia = order.indexOf(a.key), ib = order.indexOf(b.key);
@@ -1174,6 +1208,14 @@ function defectGrouped(list){
     }
     return String(a.label).localeCompare(String(b.label), "zh-Hans-CN");
   });
+  return segs;
+}
+function defectGrouped(list){
+  var segs = defectSegments(list, defGroupBy);
+  /* 二级分组在同一批已排序行内再切段，保证一级段内顺序与未分组时一致 */
+  if(defGroupBy2){
+    segs.forEach(function(seg){ seg.subs = defectSegments(seg.rows, defGroupBy2); });
+  }
   return segs;
 }
 function defectMatches(t, skip){
@@ -1212,6 +1254,7 @@ function defectMatches(t, skip){
     if(defCreator === "__none"){ if(t.createdByUserId) return false; }
     else if(defCreator !== "all" && t.createdByUserId !== defCreator) return false;
   }
+  if(skip !== "rel" && defRel !== "all" && !defectRelMatch(t, defRel)) return false;
   var q = defSearch.trim().toLowerCase();
   if(skip !== "q" && q){
     var hay = [t.id, t.title, t.owner, t.environment, defectCatName(t.categoryId), defectCreatorName(t)]
@@ -1398,13 +1441,16 @@ function syncDefectFilters(){
   }
   /* 分组是呈现方式而非筛选条件：单项目下不再单列「按项目」 */
   var groupSel = $("tcDefGroupBy");
+  var group2Sel = $("tcDefGroupBy2");
   var groupDims = DEFECT_GROUP_DIMS.filter(function(d){ return d[0] !== "project" || !defReqId; });
   if(defGroupBy === "project" && defReqId) defGroupBy = "";
+  if(!defGroupBy) defGroupBy2 = "";
+  if(defGroupBy2 && (defGroupBy2 === defGroupBy || !groupDims.some(function(d){ return d[0] === defGroupBy2; }))) defGroupBy2 = "";
   if(groupSel){
     var sig = groupDims.map(function(d){ return d[0]; }).join("|");
     if(groupSel.dataset.dims !== sig){
       groupSel.innerHTML = groupDims.map(function(d){
-        return '<option value="' + d[0] + '">' + esc(d[1]) + '</option>';
+        return '<option value="' + d[0] + '">' + esc(d[0] ? d[1].replace(/^按/, "") : d[1]) + '</option>';
       }).join("");
       groupSel.dataset.dims = sig;
     }
@@ -1414,6 +1460,30 @@ function syncDefectFilters(){
       ? "当前按「" + defectGroupLabel(defGroupBy) + "」分段：点段头折叠 / 展开"
       : "按维度分段显示缺陷；分组只改呈现，不改筛选与数据";
   }
+  if(group2Sel){
+    group2Sel.hidden = !defGroupBy;
+    if(!defGroupBy){
+      group2Sel.innerHTML = "";
+      group2Sel.dataset.dims2 = "";
+      group2Sel.value = "";
+    }else{
+      var subDims = groupDims.filter(function(d){ return d[0] && d[0] !== defGroupBy; });
+      var sig2 = defGroupBy + "|" + subDims.map(function(d){ return d[0]; }).join("|");
+      if(group2Sel.dataset.dims2 !== sig2){
+        group2Sel.innerHTML = '<option value="">不再分组</option>' + subDims.map(function(d){
+          return '<option value="' + d[0] + '">再按' + esc(d[1].replace(/^按/, "")) + '</option>';
+        }).join("");
+        group2Sel.dataset.dims2 = sig2;
+      }
+      group2Sel.value = defGroupBy2;
+      UI.markFiltered(group2Sel, !!defGroupBy2);
+      group2Sel.title = defGroupBy2
+        ? "主分组「" + defectGroupLabel(defGroupBy) + "」内再按「" + defectGroupLabel(defGroupBy2) + "」分段：最多两级"
+        : "在主分组内再切一层；二级段头同样可折叠";
+    }
+  }
+  var groupsWrap = $("tcDefGroups");
+  if(groupsWrap) groupsWrap.classList.toggle("is-active", !!defGroupBy);
   /* 搜索范围跟随项目口径：缺陷默认汇总全部项目 */
   var defSearchEl = $("tcDefSearch");
   if(defSearchEl){
@@ -1453,16 +1523,36 @@ function syncDefectFilters(){
   }
   UI.markFiltered($("tcDefMoreBtn"), hiddenN > 0);
 }
+var DEFECT_STATUS_RANK = { todo: 0, fixing: 1, verify: 2, closed: 3 };
+function defectSevRank(t){
+  var r = SEVERITY_RANK[t.severity];
+  return r === undefined ? 9 : r;
+}
+function defectSortCompare(a, b){
+  var d = 0;
+  if(defSort === "priority"){
+    var ia = PRIORITIES.indexOf(a.priority), ib = PRIORITIES.indexOf(b.priority);
+    d = (ia < 0 ? 9 : ia) - (ib < 0 ? 9 : ib);
+  }else if(defSort === "status"){
+    d = (DEFECT_STATUS_RANK[defectStatus(a)] || 0) - (DEFECT_STATUS_RANK[defectStatus(b)] || 0);
+  }else if(defSort === "version"){
+    var va = a.foundVersionId ? (defectVersionName(a.foundVersionId) || "已删除版本") : "\uffff未填写";
+    var vb = b.foundVersionId ? (defectVersionName(b.foundVersionId) || "已删除版本") : "\uffff未填写";
+    d = String(va).localeCompare(String(vb), "zh-Hans-CN");
+  }else if(defSort === "updated"){
+    d = String(a.updatedAt || "").localeCompare(String(b.updatedAt || ""));
+  }else{
+    d = defectSevRank(a) - defectSevRank(b);
+  }
+  if(d) return defSortDir === "desc" ? -d : d;
+  /* 同值时保持原默认口径：严重度在前，再按更新时间倒序 */
+  var rs = defectSevRank(a) - defectSevRank(b);
+  if(rs) return rs;
+  return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+}
 function filteredDefects(){
   var list = defects.filter(function(t){ return defectMatches(t, null); });
-  return list.sort(function(a, b){
-    var ra = SEVERITY_RANK[a.severity];
-    var rb = SEVERITY_RANK[b.severity];
-    ra = ra === undefined ? 9 : ra;
-    rb = rb === undefined ? 9 : rb;
-    if(ra !== rb) return ra - rb;
-    return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
-  });
+  return list.sort(defectSortCompare);
 }
 function defectStatsHTML(){
   var open = defects.filter(defectIsOpen);
@@ -1778,9 +1868,77 @@ function paintDefectBadge(){
   b.textContent = defectOpenCount;
   b.hidden = !show;
 }
+/* 关系快筛的计数按「当前其他筛选」算：切到某一关系时，其余 chip 的数字仍可对比 */
+function renderDefectQuick(){
+  var box = $("tcDefQuick");
+  if(!box) return;
+  if(!defects.length || !defectScopeProjects().length){
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  var base = defectFacet("rel");
+  var counts = { all: base.length };
+  DEFECT_REL_DIMS.forEach(function(d){
+    if(d[0] !== "all") counts[d[0]] = base.filter(function(t){ return defectRelMatch(t, d[0]); }).length;
+  });
+  box.innerHTML = '<span class="tc-def-quick-label">只看</span>' + DEFECT_REL_DIMS.map(function(d){
+    return '<button class="chip" type="button" data-def-rel="' + d[0] + '" aria-pressed="' + (defRel === d[0] ? "true" : "false") + '" title="'
+      + esc(DEFECT_REL_TIPS[d[0]] || "") + '">' + esc(d[1]) + '<span class="n">' + (counts[d[0]] || 0) + '</span></button>';
+  }).join("");
+  box.hidden = false;
+}
+function syncDefectSortUI(){
+  document.querySelectorAll("#tcDefHead [data-def-sort]").forEach(function(btn){
+    var key = btn.getAttribute("data-def-sort");
+    var meta = DEFECT_SORTS[key];
+    if(!meta) return;
+    var on = key === defSort;
+    btn.classList.toggle("on", on);
+    var arrow = btn.querySelector(".tc-def-sort-arrow");
+    if(arrow) arrow.textContent = on ? (defSortDir === "asc" ? "↑" : "↓") : "";
+    var label = "按" + meta.label + "排序" + (on
+      ? (defSortDir === "asc" ? "：当前升序，点击切换降序" : "：当前降序，点击切换升序")
+      : "");
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+  });
+}
+/* 缺陷导出：与列表同一份筛选与排序口径，导出全部命中行（不受「加载更多」截断影响） */
+function exportDefectCsv(){
+  var list = filteredDefects();
+  if(!list.length){ toast("当前筛选没有可导出的缺陷", "warn"); return; }
+  var rows = [["编号", "标题", "严重度", "优先级", "状态", "负责人", "提出人", "项目", "发现版本", "分类", "标签", "关联用例", "创建时间", "更新时间"]];
+  list.forEach(function(t){
+    var st = DEFECT_STATUSES[defectStatus(t)] || DEFECT_STATUSES.todo;
+    rows.push([
+      t.id || "",
+      t.title || "",
+      t.severity ? (SEVERITY_LABELS[t.severity] || t.severity) : "未定",
+      t.priority ? (t.priority + " · " + priName(t.priority)) : "未设置",
+      st.label,
+      t.owner || "未指派",
+      defectCreatorName(t) || "未记录",
+      defectProjectName(t.reqId),
+      t.foundVersionId ? (defectVersionName(t.foundVersionId) || "已删除版本") : "未填写",
+      t.categoryId ? defectCatName(t.categoryId) : "未分类",
+      (t.tags || []).join(" / "),
+      defectLinkedCases(t).map(function(l){
+        return (caseNoText(l) ? caseNoText(l) + " " : "") + (l.caseTitle || "");
+      }).join("；"),
+      t.createdAt ? fmtTs(t.createdAt) : "",
+      t.updatedAt ? fmtTs(t.updatedAt) : ""
+    ]);
+  });
+  downloadCsv("缺陷-" + (defectScopeName() || "全部项目") + ".csv", rows);
+  toast("已导出 " + list.length + " 条缺陷 CSV", "fs");
+}
 function renderDefects(){
   syncDefectFilters();
+  saveDefectFilters();
   syncDefectNewBtn();
+  syncDefectSortUI();
+  renderDefectQuick();
   defectOpenCount = defects.filter(defectIsOpen).length;
   defectBadgeReqId = defectScopeKey();
   paintDefectBadge();
@@ -1794,6 +1952,7 @@ function renderDefects(){
     var hasProjects = !!rt.reqList.length;
     statsEl.innerHTML = "";
     renderDefectMetrics();
+    if($("tcDefQuick")) $("tcDefQuick").hidden = true;
     rowsEl.innerHTML = UI.emptyState({
       icon: "folder",
       title: hasProjects ? (defReqId ? "当前项目不可用" : "没有可用项目") : "还没有项目",
@@ -1811,7 +1970,7 @@ function renderDefects(){
   if(!list.length){
     var anyFilter = defStatus !== "open" || defSeverity !== "all" || defPriority !== "all"
       || defOwner !== "all" || defVersion !== "all" || defPub !== "all" || defCat !== "all" || defTag !== "all"
-      || defCreator !== "all" || !!defSearch;
+      || defCreator !== "all" || defRel !== "all" || !!defSearch;
     rowsEl.innerHTML = UI.emptyState({
       icon: anyFilter ? "filterOff" : "check",
       title: defSearch ? "没有匹配的缺陷" : (anyFilter ? "没有符合条件的缺陷"
@@ -1829,15 +1988,32 @@ function renderDefects(){
     segs = defectGrouped(list);
     var no = 0;
     html = segs.map(function(seg){
-      var open = defGroupOpen[seg.key] !== false;
-      var head = '<button class="tc-dgrp-head" type="button" data-tc-dgrp="' + esc(seg.key) + '" aria-expanded="' + (open ? "true" : "false") + '">'
+      var open = defGroupOpen["g1:" + seg.key] !== false;
+      var body;
+      if(seg.subs){
+        body = seg.subs.map(function(sub){
+          var subKey = "g2:" + seg.key + ">" + sub.key;
+          var subOpen = defGroupOpen[subKey] !== false;
+          return '<div class="tc-dgrp tc-dgrp-sub' + (subOpen ? "" : " is-collapsed") + '">'
+            + '<button class="tc-dgrp-head tc-dgrp-sub-head" type="button" data-tc-dgrp="' + esc(subKey) + '" aria-expanded="' + (subOpen ? "true" : "false") + '">'
+            + '<span class="tc-dgrp-caret">' + icon("chevronRight", 11) + '</span>'
+            + '<span class="tc-dgrp-name">' + esc(sub.label) + '</span>'
+            + '<span class="tc-dgrp-count">' + sub.rows.length + ' 条</span>'
+            + '<span class="tc-dgrp-open">' + (subOpen ? "收起" : "展开") + '</span>'
+            + '</button>'
+            + '<div class="tc-dgrp-body">' + sub.rows.map(function(t){ no++; return defectRowHTML(t, no); }).join("") + '</div>'
+            + '</div>';
+        }).join("");
+      }else{
+        body = seg.rows.map(function(t){ no++; return defectRowHTML(t, no); }).join("");
+      }
+      var head = '<button class="tc-dgrp-head" type="button" data-tc-dgrp="' + esc("g1:" + seg.key) + '" aria-expanded="' + (open ? "true" : "false") + '">'
         + '<span class="tc-dgrp-caret">' + icon("chevronRight", 12) + '</span>'
         + '<span class="tc-dgrp-name">' + esc(seg.label) + '</span>'
-        + '<span class="tc-dgrp-count">' + seg.rows.length + ' 条</span>'
+        + '<span class="tc-dgrp-count">' + seg.rows.length + ' 条' + (seg.subs && seg.subs.length > 1 ? " · " + seg.subs.length + " 段" : "") + '</span>'
         + '<span class="tc-dgrp-open">' + (open ? "收起" : "展开") + '</span>'
         + '</button>';
-      var body = seg.rows.map(function(t){ no++; return defectRowHTML(t, no); }).join("");
-      return '<div class="tc-dgrp' + (open ? "" : " is-collapsed") + '">' + head + body + '</div>';
+      return '<div class="tc-dgrp' + (open ? "" : " is-collapsed") + '">' + head + '<div class="tc-dgrp-body">' + body + '</div></div>';
     }).join("");
   }else{
     html = shown.map(function(t, i){ return defectRowHTML(t, i + 1); }).join("");
@@ -1854,7 +2030,20 @@ function renderDefects(){
   if(defPriority !== "all") meta += " · 优先级 " + (defPriority === "__none" ? "未设置" : priName(defPriority));
   if(defCat !== "all") meta += " · 分类 " + (defCat === "__none" ? "未分类" : defectCatName(defCat));
   if(defTag !== "all") meta += " · 标签 " + (defTag === "__none" ? "无标签" : defTag);
-  if(defGroupBy) meta += " · 按" + defectGroupLabel(defGroupBy) + "分组（" + segs.length + " 组）";
+  if(defRel !== "all"){
+    var relLabel = "";
+    DEFECT_REL_DIMS.forEach(function(d){ if(d[0] === defRel) relLabel = d[1]; });
+    if(relLabel) meta += " · " + relLabel;
+  }
+  if(defGroupBy){
+    if(defGroupBy2){
+      var subSegN = segs.reduce(function(n, s){ return n + (s.subs ? s.subs.length : 0); }, 0);
+      meta += " · 按" + defectGroupLabel(defGroupBy) + " / " + defectGroupLabel(defGroupBy2)
+        + "两级分组（" + segs.length + " 组 · " + subSegN + " 段）";
+    }else{
+      meta += " · 按" + defectGroupLabel(defGroupBy) + "分组（" + segs.length + " 组）";
+    }
+  }
   footEl.textContent = meta;
   if(defMetricsOpen && defReopen.key !== defectScopeKey()) loadDefectReopenCounts();
 }
@@ -1902,6 +2091,8 @@ function rememberDefects(rows){
  */
 function loadDefects(opts){
   var badgeOnly = !!(opts && opts.badgeOnly);
+  /* 首次进入缺陷页恢复上次条件；徽标加载属于别的页签，不动筛选 */
+  if(!badgeOnly) restoreDefectFilters();
   var seq = ++defectSeq;
   defectShown = DEFECT_PAGE;
   syncDefectProjectSel();
@@ -1973,6 +2164,64 @@ function loadDefects(opts){
     return false;
   });
 }
+/* ---------- 缺陷筛选记忆：按账号 + 工作区记住最近一次条件，搜索词属临时上下文不恢复 ---------- */
+var DEFECT_FILTERS_KEY = "hg.defFilters.v1";
+var defFiltersRestored = "";
+function defectFiltersKey(){
+  var uid = rt.currentUser && rt.currentUser.id;
+  var ws = rt.currentWs && rt.currentWs.id;
+  return uid && ws ? DEFECT_FILTERS_KEY + ":" + uid + ":" + ws : "";
+}
+function saveDefectFilters(){
+  var key = defectFiltersKey();
+  if(!key) return;
+  try{
+    localStorage.setItem(key, JSON.stringify({
+      reqId: defReqId || "", scopeValue: defScopeValue,
+      status: defStatus, severity: defSeverity, priority: defPriority,
+      owner: defOwner, version: defVersion, pub: defPub,
+      cat: defCat, tag: defTag, creator: defCreator, rel: defRel,
+      groupBy: defGroupBy, groupBy2: defGroupBy2, sort: defSort, sortDir: defSortDir
+    }));
+  }catch(e){ /* 隐私模式/受限环境忽略 */ }
+}
+function restoreDefectFilters(){
+  var key = defectFiltersKey();
+  if(!key || defFiltersRestored === key) return false;
+  defFiltersRestored = key;
+  var snap;
+  try{ snap = JSON.parse(localStorage.getItem(key) || "null"); }catch(e){ return false; }
+  if(!snap || typeof snap !== "object") return false;
+  var reqId = snap.reqId && rt.reqList.some(function(r){ return r.id === snap.reqId; }) ? snap.reqId : "";
+  defReqId = reqId;
+  defScopeValue = reqId ? { all:false, sets:[], projects:[reqId] }
+    : canonicalMulti(snap.scopeValue || { all:true }, rt.reqList || [], {});
+  var st = ["open", "all", "todo", "fixing", "verify", "closed"];
+  var sev = ["all", "blocker", "critical", "major", "minor", "__none"];
+  var pri = ["all", "__none"].concat(PRIORITIES);
+  defStatus = st.indexOf(snap.status) !== -1 ? snap.status : "open";
+  defSeverity = sev.indexOf(snap.severity) !== -1 ? snap.severity : "all";
+  defPriority = pri.indexOf(snap.priority) !== -1 ? snap.priority : "all";
+  defOwner = typeof snap.owner === "string" && snap.owner ? snap.owner : "all";
+  defVersion = typeof snap.version === "string" && snap.version ? snap.version : "all";
+  defPub = snap.pub === "published" || snap.pub === "unpublished" ? snap.pub : "all";
+  defCat = typeof snap.cat === "string" && snap.cat ? snap.cat : "all";
+  defTag = typeof snap.tag === "string" && snap.tag ? snap.tag : "all";
+  defCreator = typeof snap.creator === "string" && snap.creator ? snap.creator : "all";
+  defRel = DEFECT_REL_DIMS.some(function(d){ return d[0] === snap.rel; }) ? snap.rel : "all";
+  defGroupBy = DEFECT_GROUP_DIMS.some(function(d){ return d[0] && d[0] === snap.groupBy; }) ? snap.groupBy : "";
+  defGroupBy2 = defGroupBy && DEFECT_GROUP_DIMS.some(function(d){ return d[0] && d[0] === snap.groupBy2 && d[0] !== defGroupBy; })
+    ? snap.groupBy2 : "";
+  defSort = DEFECT_SORTS[snap.sort] ? snap.sort : "severity";
+  defSortDir = snap.sortDir === "desc" ? "desc" : "asc";
+  defGroupOpen = {};
+  defSearch = "";
+  var q = $("tcDefSearch");
+  if(q) q.value = "";
+  syncDefectProjectSel();
+  syncTcDomain();
+  return true;
+}
 function resetDefectFilters(){
   var scopeChanged = !!defReqId || !defScopeValue.all;
   defReqId = "";
@@ -1986,7 +2235,11 @@ function resetDefectFilters(){
   defCat = "all";
   defTag = "all";
   defCreator = "all";
+  defRel = "all";
+  defSort = "severity";
+  defSortDir = "asc";
   defGroupBy = "";
+  defGroupBy2 = "";
   defGroupOpen = {};
   defSearch = "";
   defectShown = DEFECT_PAGE;
@@ -2003,13 +2256,14 @@ function defectViewParams(){
   return {
     scope: "defect", reqId: defReqId || "", scopeValue: defScopeValue, severity: defSeverity, priority: defPriority,
     status: defStatus, owner: defOwner, version: defVersion, pub: defPub,
-    cat: defCat, tag: defTag, creator: defCreator, groupBy: defGroupBy, q: defSearch || ""
+    cat: defCat, tag: defTag, creator: defCreator, groupBy: defGroupBy, groupBy2: defGroupBy2, q: defSearch || "",
+    rel: defRel, sort: defSort, sortDir: defSortDir
   };
 }
 function defectViewMeaningful(p){
   return !!(p.reqId || (p.scopeValue && !p.scopeValue.all) || p.severity !== "all" || p.priority !== "all" || p.status !== "open"
     || p.owner !== "all" || p.version !== "all" || p.pub !== "all" || p.cat !== "all" || p.tag !== "all"
-    || p.creator !== "all" || p.groupBy || p.q);
+    || p.creator !== "all" || (p.rel && p.rel !== "all") || p.groupBy || p.groupBy2 || p.q);
 }
 function applyDefectView(v){
   var p;
@@ -2031,7 +2285,12 @@ function applyDefectView(v){
   defCat = typeof p.cat === "string" && p.cat ? p.cat : "all";
   defTag = typeof p.tag === "string" && p.tag ? p.tag : "all";
   defCreator = typeof p.creator === "string" && p.creator ? p.creator : "all";
+  defRel = DEFECT_REL_DIMS.some(function(d){ return d[0] === p.rel; }) ? p.rel : "all";
   defGroupBy = DEFECT_GROUP_DIMS.some(function(d){ return d[0] && d[0] === p.groupBy; }) ? p.groupBy : "";
+  defGroupBy2 = defGroupBy && DEFECT_GROUP_DIMS.some(function(d){ return d[0] && d[0] === p.groupBy2 && d[0] !== defGroupBy; })
+    ? p.groupBy2 : "";
+  defSort = DEFECT_SORTS[p.sort] ? p.sort : "severity";
+  defSortDir = p.sortDir === "desc" ? "desc" : "asc";
   defGroupOpen = {};
   defSearch = typeof p.q === "string" ? p.q.toLowerCase() : "";
   var q = $("tcDefSearch");
@@ -2293,7 +2552,7 @@ function benchHelpHTML(){
   return '<div class="menu-title">测试工作台怎么用</div><div class="type-help-list">'
     + row("四步", "备好用例 → 圈选计划 → 记录执行 → 出报告；进度按真实数据自动汇总，点任一卡片直达。")
     + row("范围", "计划创建后仍可随时追加用例，不必一次圈完；失败用例可一键转缺陷。")
-    + row("报告", "报告页是项目当前状态（每个用例取最近一轮），属非发布证据；发布放行以版本「发布检查」为准。")
+    + row("报告", "报告页是项目当前状态（每个用例取最近一次执行），属非发布证据；发布放行以版本「发布检查」为准。")
     + row("键盘", "用例列表：J / K 移动，Enter 打开，N / P 打开下一条 / 上一条；执行弹框内 1–4 切换结果。")
     + '</div><p class="foot-note">示例用例包只进当前项目、可整包删除，不影响真实数据。</p>';
 }
@@ -2684,13 +2943,111 @@ function loadTestReport(){
   });
 }
 function coverageSummary(rows){
-  var total = 0, covered = 0;
+  var total = 0, covered = 0, executed = 0, verified = 0;
   (rows || []).forEach(function(r){
     if(!r.demandId) return;
     total++;
-    if((r.caseTotal || 0) > 0) covered++;
+    var caseTotal = Number(r.caseTotal) || 0;
+    var passed = Number(r.passed) || 0;
+    var failed = Number(r.failed) || 0;
+    var blocked = Number(r.blocked) || 0;
+    var skipped = Number(r.skipped) || 0;
+    var untested = Math.max(0, caseTotal - passed - failed - blocked - skipped);
+    if(caseTotal > 0) covered++;
+    if(passed + failed + blocked + skipped > 0) executed++;
+    if(caseTotal > 0 && passed > 0 && failed === 0 && blocked === 0 && untested === 0) verified++;
   });
-  return { total: total, covered: covered, pct: total ? Math.round(covered * 100 / total) : 0 };
+  return {
+    total: total, covered: covered, executed: executed, verified: verified,
+    pct: total ? Math.round(covered * 100 / total) : 0
+  };
+}
+/* 单需求覆盖分层：未覆盖(无用例) / 有用例未执行 / 已执行未全过 / 全通过 */
+function covLevel(r){
+  var caseTotal = Number(r && r.caseTotal) || 0;
+  var passed = Number(r && r.passed) || 0;
+  var failed = Number(r && r.failed) || 0;
+  var blocked = Number(r && r.blocked) || 0;
+  var skipped = Number(r && r.skipped) || 0;
+  var untested = Math.max(0, caseTotal - passed - failed - blocked - skipped);
+  if(!caseTotal) return { key:"none", text:"未覆盖" };
+  if(passed > 0 && failed === 0 && blocked === 0 && untested === 0) return { key:"ok", text:"全通过" };
+  if(passed + failed + blocked + skipped > 0) return { key:"run", text:"已执行" };
+  return { key:"case", text:"有用例" };
+}
+function fmtShortDay(v){
+  if(!v) return "";
+  var d = new Date(v);
+  if(isNaN(d.getTime())) return "";
+  var m = d.getMonth() + 1, day = d.getDate();
+  return (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
+}
+function reportSpanText(){
+  var s = (reportData && reportData.stats) || {};
+  if(!s.latestAtMin || !s.latestAtMax) return "还没有执行时间";
+  var stale = Number(s.stale30) || 0;
+  return "最近执行 " + fmtShortDay(s.latestAtMin) + " ~ " + fmtShortDay(s.latestAtMax)
+    + " · " + (stale ? (stale + " 条超 30 天未跑") : "都在 30 天内跑过");
+}
+function daysSince(v){
+  if(!v) return null;
+  var t = new Date(String(v).replace(" ", "T")).getTime();
+  if(isNaN(t)) return null;
+  return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+}
+function reportBugStats(rows){
+  var stat = { withBug: 0, open: 0, retest: 0, canceled: 0, noBug: 0, severity: {} };
+  (rows || []).forEach(function(c){
+    if(!c.latestBugTaskId){ stat.noBug++; return; }
+    stat.withBug++;
+    if(c.latestBugColumn === "done") stat.retest++;
+    else if(c.latestBugColumn === "canceled") stat.canceled++;
+    else stat.open++;
+    if(c.latestBugSeverity) stat.severity[c.latestBugSeverity] = (stat.severity[c.latestBugSeverity] || 0) + 1;
+  });
+  return stat;
+}
+function bugStateText(c){
+  if(!c || !c.latestBugTaskId) return "";
+  if(c.latestBugColumn === "done") return "已修复·待复测";
+  if(c.latestBugColumn === "canceled") return "已取消";
+  return "处理中";
+}
+function topNote(rows){
+  var counts = {}, best = "";
+  (rows || []).forEach(function(c){
+    var n = (c.latestNote || "").trim();
+    if(!n) return;
+    var k = n.length > 18 ? n.slice(0, 18) + "…" : n;
+    counts[k] = (counts[k] || 0) + 1;
+    if(!best || counts[k] > counts[best]) best = k;
+  });
+  return best;
+}
+function defectBriefHTML(rows){
+  var b = reportBugStats(rows);
+  if(!b.withBug && !b.noBug) return "";
+  var tags = [];
+  if(b.open) tags.push('<span class="mini-tag over">未关闭 ' + b.open + '</span>');
+  if(b.retest) tags.push('<span class="mini-tag warn">待复测 ' + b.retest + '</span>');
+  if(b.canceled) tags.push('<span class="mini-tag mute">已取消 ' + b.canceled + '</span>');
+  if(b.noBug) tags.push('<span class="mini-tag mute">未转缺陷 ' + b.noBug + '</span>');
+  ["blocker", "critical", "major", "minor"].forEach(function(sev){
+    if(b.severity[sev]) tags.push('<span class="rep-bugsev">' + severityBadgeHTML(sev) + ' ×' + b.severity[sev] + '</span>');
+  });
+  return '<div class="rep-bugbrief"><span class="rep-bugbrief-k">缺陷</span>' + tags.join("") + '</div>';
+}
+function defectBriefText(rows){
+  var b = reportBugStats(rows);
+  if(!b.withBug && !b.noBug) return "";
+  var parts = [];
+  if(b.open) parts.push("未关闭 " + b.open);
+  if(b.retest) parts.push("待复测 " + b.retest);
+  if(b.canceled) parts.push("已取消 " + b.canceled);
+  if(b.noBug) parts.push("未转缺陷 " + b.noBug);
+  var sevs = ["blocker", "critical", "major", "minor"].filter(function(k){ return b.severity[k]; })
+    .map(function(k){ return (SEVERITY_LABELS[k] || k) + " " + b.severity[k]; });
+  return "缺陷：" + parts.join(" · ") + (sevs.length ? "；严重度 " + sevs.join(" / ") : "");
 }
 function caseMetaLine(c){
   var parts = [];
@@ -2706,7 +3063,10 @@ function latestRunNeedsDefect(c){
 }
 function reportCaseRow(c, kind){
   var bug = c.latestBugTaskId
-    ? '<button class="btn sm ghost" type="button" data-report-bug="' + esc(c.id) + '" title="打开关联缺陷">缺陷 · ' + esc(cut(c.latestBugTaskTitle || c.latestBugTaskId, 16)) + '</button>'
+    ? severityBadgeHTML(c.latestBugSeverity)
+      + '<button class="btn sm ghost" type="button" data-report-bug="' + esc(c.id) + '" title="打开关联缺陷：' + esc(c.latestBugTaskTitle || c.latestBugTaskId) + '">'
+      + '缺陷' + (c.latestBugItemNo ? ' ' + itemNoText(c.latestBugItemNo) : '') + ' · ' + esc(bugStateText(c))
+      + (c.latestBugOwner ? ' · ' + esc(cut(c.latestBugOwner, 8)) : '') + '</button>'
     : "";
   var defect = latestRunNeedsDefect(c) && canFileDefect(c.reqId || caseReqId)
     ? '<button class="btn sm ghost danger" type="button" data-report-defect="' + esc(c.id) + '">转缺陷</button>'
@@ -2784,7 +3144,7 @@ function runStatsCol(title, buckets, dim){
       : '<p class="rep-empty">暂无执行记录</p>')
     + '</div>';
 }
-/* 执行流水聚合：按执行人 / 环境 / 轮次的通过率，补充「最近一轮」概览之外的过程视角；点桶下钻看流水明细 */
+/* 执行流水聚合：按执行人 / 环境 / 执行次数的通过率，补充「每用例最近一次」概览之外的过程视角；点桶下钻看流水明细 */
 function runStatsSection(rs){
   if(!rs || !rs.totalRuns) return "";
   return '<section class="rep-section rep-runstats" id="repRunStats">'
@@ -2792,10 +3152,10 @@ function runStatsSection(rs){
     + '<div class="rs-grid">'
     + runStatsCol("按执行人", rs.byExecutor, "executor")
     + runStatsCol("按环境", rs.byEnvironment, "environment")
-    + runStatsCol("按轮次", rs.byRound, "round")
+    + runStatsCol("按执行次数", rs.byRound, "round")
     + '</div>'
     + '<div class="rs-drill" id="rsDrill" hidden></div>'
-    + '<p class="foot-note">通过率 = 通过 / (通过+失败+阻塞)，跳过不计入分母；分布依次为 <i class="rs-dot ok"></i>通过 <i class="rs-dot over"></i>失败 <i class="rs-dot warn"></i>阻塞 <i class="rs-dot mute"></i>跳过。轮次按用例内执行序号分桶；点击任一统计桶可下钻查看执行流水明细。</p>'
+    + '<p class="foot-note">通过率 = 通过 / (通过+失败+阻塞)，跳过不计入分母；分布依次为 <i class="rs-dot ok"></i>通过 <i class="rs-dot over"></i>失败 <i class="rs-dot warn"></i>阻塞 <i class="rs-dot mute"></i>跳过。执行次数按用例内第 N 次执行分桶，不是团队测试轮次；点击任一统计桶可下钻查看执行流水明细。</p>'
     + '</section>';
 }
 /* ---------- 执行统计下钻：桶内执行流水明细（口径同聚合，全部流水非最近一轮） ---------- */
@@ -2804,7 +3164,7 @@ var runDrillRows = [];
 var runDrillMeta = null;
 function drillRoundText(n){
   var k = Number(n) || 0;
-  return k <= 1 ? "首次" : "第 " + k + " 轮";
+  return k <= 1 ? "首次" : "第 " + k + " 次";
 }
 function closeRunDrill(){
   runDrillSeq++;
@@ -2822,7 +3182,7 @@ function openRunDrill(dim, key, label, total, rowEl){
   var prev = document.querySelector(".rs-row.is-active");
   if(prev) prev.classList.remove("is-active");
   if(rowEl) rowEl.classList.add("is-active");
-  var dimName = { executor:"按执行人", environment:"按环境", round:"按轮次" }[dim] || dim;
+  var dimName = { executor:"按执行人", environment:"按环境", round:"按执行次数" }[dim] || dim;
   runDrillMeta = { dim: dim, key: key, label: label, total: total || 0 };
   runDrillRows = [];
   panel.hidden = false;
@@ -2888,7 +3248,7 @@ function renderRunDrill(rows, total){
 function exportRunDrillCsv(){
   if(!runDrillMeta || !runDrillRows.length){ toast("暂无可导出的执行明细", "warn"); return; }
   var m = runDrillMeta;
-  var dimName = { executor:"按执行人", environment:"按环境", round:"按轮次" }[m.dim] || m.dim;
+  var dimName = { executor:"按执行人", environment:"按环境", round:"按执行次数" }[m.dim] || m.dim;
   var rows = [
     ["执行明细", dimName + " · " + (m.label || "—")],
     ["项目", reqNameOf(caseReqId)],
@@ -3042,23 +3402,27 @@ function repDrillCaseById(id){
 function planEvidenceHTML(ev){
   if(!ev || !ev.plan){
     return '<section class="rep-section rep-evidence" id="repEvidence">'
-      + '<div class="rep-section-head"><b>发布证据</b><span>还没有已完成的计划</span></div>'
+      + '<div class="rep-section-head"><b>最近完成计划</b><span>参考 · 非放行依据</span></div>'
       + '<p class="rep-empty">完成并标记一个测试计划后，这里显示该计划的发布必测结果；发布放行以版本「发布检查」按版本全部计划核对为准。</p></section>';
   }
   var p = ev.plan;
   var pct = ev.total ? Math.round(ev.passed * 100 / ev.total) : 0;
+  var age = daysSince(p.updatedAt);
+  var stale = age !== null && age > 14;
   return '<section class="rep-section rep-evidence" id="repEvidence">'
-    + '<div class="rep-section-head"><b>发布证据</b><span>最近完成计划</span></div>'
+    + '<div class="rep-section-head"><b>最近完成计划</b><span>参考 · 非放行依据</span></div>'
     + '<div class="rep-evidence-body">'
     + '<div class="rep-evidence-main"><b>' + esc(p.name) + '</b><small>' + planBadgeHTML(p.status)
-    + ' · 更新于 ' + esc(p.updatedAt ? fmtTs(p.updatedAt) : "—") + '</small></div>'
+    + ' · 更新于 ' + esc(p.updatedAt ? fmtTs(p.updatedAt) : "—")
+    + (age !== null ? ' · 距今 ' + age + ' 天' : '') + '</small>'
+    + (stale ? '<span class="rep-stale">已超过 14 天，建议核对当前版本「发布检查」</span>' : '') + '</div>'
     + '<div class="rep-evidence-kpi"><div class="v">' + (ev.total ? pct + '<small>%</small>' : "—")
     + '</div><small>发布必测通过 ' + ev.passed + ' / ' + ev.total + '</small></div>'
     + '<div class="rep-evidence-meta">失败/阻塞 <b>' + ev.failed + '</b> · 未执行/跳过 <b>' + ev.untested + '</b></div>'
     + '<button class="btn sm ghost" type="button" data-rep-evidence-plan="' + esc(p.id) + '">查看计划</button>'
     + '</div>'
     + (ev.total ? '' : '<p class="foot-note">该计划还没有标注「发布必测」的用例。</p>')
-    + '<p class="foot-note">口径：取本项目最近更新的已完成计划；发布必测跳过按未执行计。发布放行以版本「发布检查」为准。</p>'
+    + '<p class="foot-note">口径：取本项目最近更新的已完成计划，只作参考；发布必测跳过按未执行计。发布放行以版本「发布检查」为准。</p>'
     + '</section>';
 }
 function openPlanFromReport(id){
@@ -3135,12 +3499,16 @@ function renderTestReport(){
   var cov = coverageSummary(reportData.coverage);
   var failed = reportData.failed || [];
   var blocked = reportData.blocked || [];
-  var name = reqNameOf(caseReqId);
-  var stamp = reportData.generatedAt.toLocaleString("zh-CN", { hour12: false });
   var stampShort = reportData.generatedAt.toLocaleString("zh-CN", {
     month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false
   }).replace(/\//g, "-");
-  var failedWithBug = failed.filter(function(c){ return !!c.latestBugTaskId; }).length;
+  var bugStat = reportBugStats(failed);
+  /* 失败卡脚注优先说清缺陷去向：已转 / 未转 / 待复测（待复测是已转的子集） */
+  var failedFoot = !failed.length
+    ? "没有失败用例"
+    : ("已转缺陷 " + bugStat.withBug + " · 未转 " + bugStat.noBug + (bugStat.retest ? " · 待复测 " + bugStat.retest : ""));
+  var blockReason = topNote(blocked);
+  var blockedFoot = blockReason ? ("主因：" + blockReason) : "需人工确认阻塞原因";
   /* 零数据引导：还没有任何执行记录（未执行=总数）时，按「备好用例 → 圈计划 → 记录执行」三步给出可点入口，不摆一排 0 KPI */
   var executedCnt = Math.max(0, total - (Number(s.untested) || 0));
   if(!executedCnt){
@@ -3161,7 +3529,7 @@ function renderTestReport(){
     box.innerHTML = '<div class="rep-guide">'
       + '<div class="rep-guide-head"><span class="rep-guide-ic">' + icon("stats", 22) + '</span>'
       + '<div class="rep-guide-copy"><h3>这个项目还没有可报告的执行数据</h3>'
-      + '<p>报告 = 最近一轮执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。</p></div></div>'
+      + '<p>报告 = 每个用例最近一次执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。</p></div></div>'
       + '<div class="rep-guide-steps">'
       + guideSteps.map(function(st){
           return '<button class="rep-guide-step' + (st.done ? " is-done" : "") + '" type="button" ' + st.attrs + '>'
@@ -3174,19 +3542,21 @@ function renderTestReport(){
     return;
   }
   reportZero = false;
-  /* 原型：标题只留在页头，报告卡里先给导出范围（含截止时间），格式按钮常驻 */
+  /* 原型：标题只留在页头，报告卡里先给导出范围（含生成时间），格式按钮常驻 */
   var banner = '<div class="rep-banner">'
     + '<span class="rep-banner-ic">' + icon("eye", 14) + '</span>'
-    + '<span>导出范围：项目当前状态 · 最近一轮执行 <b>' + total + ' 条</b> · 跳过 ' + (s.skipped || 0) + ' 条（' + skipRate + '%）不计入通过率 · 截止 ' + esc(stampShort) + '</span>'
+    + '<span>项目当前状态 · 每用例取最近一次执行 · 共 <b>' + total + ' 条</b> · 跳过 ' + (s.skipped || 0) + ' 条（' + skipRate + '%）不计入通过率 · 生成 ' + esc(stampShort) + '</span>'
     + '<span class="spacer"></span>'
-    + '<button class="btn sm" type="button" data-tc-report-plan title="选择已完成的测试计划，按轮次导出报告">按计划出报告</button>'
+    + '<button class="btn sm" type="button" data-tc-report-brief title="生成可粘贴到群聊或邮件的纯文本简报">' + icon("copy", 12) + '复制简报</button>'
+    + '<button class="btn sm" type="button" data-tc-report-plan title="选择已完成的测试计划，导出该轮次报告">按计划出报告</button>'
     + '<button class="btn sm" type="button" data-tc-report-print title="打开打印对话框，在目标里选择「另存为 PDF」">PDF</button>'
     + '<button class="btn sm" type="button" data-tc-report-doc>Word</button>'
     + '<button class="btn sm" type="button" data-tc-report-csv>CSV</button>'
     + '</div>'
     + '<p class="rep-scope-note">' + icon("infoCircle", 12)
-    + ' 本页是项目当前状态（每个用例取最近一轮），属非发布证据；发布放行以版本「发布检查」为准。</p>';
-  /* 四张 KPI 卡都可下钻：点开弹层看构成明细（用例按结果切换 / 需求按覆盖切换） */
+    + ' 本页是项目当前状态（每个用例取最近一次执行），属非发布证据；发布放行以版本「发布检查」为准。</p>'
+    + '<p class="rep-span-note">' + esc(reportSpanText()) + '</p>';
+  /* 五张 KPI 卡都可下钻：点开弹层看构成明细（用例按结果切换 / 需求按覆盖切换） */
   function kpiHTML(cls, key, sub, val, foot, drill, drillTitle){
     var attrs = drill
       ? ' role="button" tabindex="0" data-rep-kpi-drill="' + drill + '" aria-haspopup="dialog" title="' + esc(drillTitle || "查看明细") + '"'
@@ -3197,18 +3567,19 @@ function renderTestReport(){
       + '<div class="v">' + val + '</div><div class="f">' + foot + '</div></div>';
   }
   var kpis = '<div class="rep-kpis">'
-    + kpiHTML("good", "通过率", "最近一轮", passRate + '<small>%</small>', (s.passed || 0) + ' / ' + rateBase + ' · 排除跳过', "pass", "查看本轮执行明细")
-    + kpiHTML((s.failed || 0) ? "bad" : "", "失败用例", "", (s.failed || 0), failedWithBug ? ("其中 " + failedWithBug + " 条已转缺陷") : "没有转缺陷", (s.failed || 0) ? "failed" : "", "查看失败用例明细")
-    + kpiHTML((s.blocked || 0) ? "warn" : "", "阻塞用例", "", (s.blocked || 0), "等待环境与权限", (s.blocked || 0) ? "blocked" : "", "查看阻塞用例明细")
-    + kpiHTML((s.skipped || 0) ? "warn" : "", "跳过用例", "", (s.skipped || 0), "占 " + skipRate + "% · 不计入通过率", (s.skipped || 0) ? "skipped" : "", "查看跳过用例明细")
-    + kpiHTML("", "需求覆盖", "", cov.covered + '<small>/' + cov.total + '</small>', cov.total ? (cov.pct + '% · ' + (cov.total > cov.covered ? ("还有 " + (cov.total - cov.covered) + " 个需求没用例") : "全部需求已覆盖")) : "还没有关联需求", cov.total ? "coverage" : "", "查看需求覆盖明细")
+    + kpiHTML("good", "通过率", "每用例最近一次", passRate + '<small>%</small>', (s.passed || 0) + ' / ' + rateBase + ' · 排除跳过', "pass", "查看通过用例明细")
+    + kpiHTML((s.failed || 0) ? "bad" : "", "失败用例", "", (s.failed || 0), failedFoot, (s.failed || 0) ? "failed" : "", "查看失败用例明细")
+    + kpiHTML((s.blocked || 0) ? "warn" : "", "阻塞用例", "", (s.blocked || 0), blockedFoot, (s.blocked || 0) ? "blocked" : "", "查看阻塞用例明细")
+    + kpiHTML("", "跳过用例", "", (s.skipped || 0), "占 " + skipRate + "% · 不计入通过率", (s.skipped || 0) ? "skipped" : "", "查看跳过用例明细")
+    + kpiHTML("", "需求覆盖", "有用例", cov.covered + '<small>/' + cov.total + '</small>', cov.total ? ("已执行 " + cov.executed + " · 全通过 " + cov.verified) : "还没有关联需求", cov.total ? "coverage" : "", "查看需求覆盖明细")
     + '</div>';
   var effBlock = effectivenessBlock(reportData.effectiveness);
   var failBlock = '<section class="rep-section" id="repFailed"><div class="rep-section-head"><b>失败用例</b><span>'
     + (reportData.failedTotal || 0) + ' 条</span></div>'
+    + defectBriefHTML(failed)
     + (failed.length
       ? failed.map(function(c){ return reportCaseRow(c, "fail"); }).join("")
-      : '<p class="rep-empty">没有失败用例，最近一轮全部通过或未执行。</p>')
+      : '<p class="rep-empty">没有失败用例，每用例最近一次执行都通过、阻塞或跳过。</p>')
     + ((reportData.failedTotal || 0) > failed.length
       ? '<p class="foot-note">部分失败用例加载失败，当前展示 ' + failed.length + ' 条。</p>' : '')
     + '</section>';
@@ -3221,20 +3592,21 @@ function renderTestReport(){
   var covBlock = '';
   if(cov.total){
     covBlock = '<section class="rep-section" id="repCoverage"><div class="rep-section-head"><b>需求覆盖</b><span>'
-      + cov.covered + ' / ' + cov.total + '（' + cov.pct + '%）</span></div>'
+      + cov.covered + ' / ' + cov.total + ' 有用例 · ' + cov.executed + ' 已执行 · ' + cov.verified + ' 全通过</span></div>'
       + '<div class="rep-cov">' + reportData.coverage.filter(function(r){ return r.demandId; }).map(function(r){
-        var ok = (r.caseTotal || 0) > 0;
+        var lv = covLevel(r);
+        var tagCls = { none:"over", case:"mute", run:"warn", ok:"ok" }[lv.key];
         return '<div class="rep-cov-row rep-cov-link" role="button" tabindex="0" data-cov-demand="' + esc(r.demandId) + '" title="查看需求详情"><span>' + esc(r.demandTitle || "未命名需求") + '</span>'
           + '<span>' + (r.caseTotal || 0) + ' 用例 · ' + (r.passed || 0) + ' 通过 · ' + (r.failed || 0) + ' 失败'
           + (r.skipped ? ' · ' + r.skipped + ' 跳过' : '') + '</span>'
-          + '<span class="mini-tag ' + (ok ? "ok" : "over") + '">' + (ok ? "已覆盖" : "未覆盖") + '</span></div>';
+          + '<span class="mini-tag ' + tagCls + '">' + lv.text + '</span></div>';
       }).join("") + '</div>'
-      + '<p class="foot-note">0 表示未发生，不代表通过或失败。</p></section>';
+      + '<p class="foot-note">需求覆盖分三层：有用例 → 已执行 → 全通过；0 表示未发生，不代表通过或失败。</p></section>';
   }
   var runHTML = runStatsSection(reportData.runStats);
   var evidenceHTML = planEvidenceHTML(reportData.evidence);
   var navItems = [];
-  navItems.push({ id:"repEvidence", label:"发布证据",
+  navItems.push({ id:"repEvidence", label:"最近完成计划",
     n: reportData.evidence && reportData.evidence.plan ? (reportData.evidence.passed + "/" + reportData.evidence.total) : "—" });
   if(runHTML) navItems.push({ id:"repRunStats", label:"执行统计", n:(reportData.runStats.totalRuns || 0) + " 次" });
   if(effBlock) navItems.push({ id:"repEffectiveness", label:"用例有效性", n:(Number(reportData.effectiveness.caseWithBug) || 0) + " 条有效" });
@@ -3247,7 +3619,7 @@ function renderTestReport(){
       }).join("")
     + '</aside>';
   box.innerHTML = banner + '<div class="repwrap"><div class="repcol">' + kpis + effBlock + evidenceHTML + runHTML + failBlock + blockBlock + covBlock
-    + '<p class="foot-note">证据附件在执行历史中随执行记录保存；CSV / Word 直接下载，PDF 走浏览器打印（目标选「另存为 PDF」），均基于当前项目与最近一轮结果。</p></div>'
+    + '<p class="foot-note">证据附件在执行历史中随执行记录保存；CSV / Word 直接下载，PDF 走浏览器打印（目标选「另存为 PDF」）。数值为项目当前状态（每个用例取最近一次执行），不替代发布检查。</p></div>'
     + nav + '</div>';
   syncTcPageHead();
 }
@@ -3255,7 +3627,7 @@ function renderTestReport(){
 function reportStatsDims(){
   var rs = reportData && reportData.runStats;
   if(!rs || !rs.totalRuns) return null;
-  var dims = [["按执行人", rs.byExecutor || []], ["按环境", rs.byEnvironment || []], ["按轮次", rs.byRound || []]]
+  var dims = [["按执行人", rs.byExecutor || []], ["按环境", rs.byEnvironment || []], ["按执行次数", rs.byRound || []]]
     .filter(function(p){ return p[1].length; });
   return dims.length ? { totalRuns: rs.totalRuns, dims: dims } : null;
 }
@@ -3268,6 +3640,8 @@ function reportPlainRows(){
   var rows = [
     ["测试报告", reqNameOf(caseReqId)],
     ["生成时间", reportData.generatedAt.toLocaleString("zh-CN", { hour12: false })],
+    ["口径", "项目当前状态，每个用例取最近一次执行"],
+    ["执行区间", reportSpanText()],
     ["用例总数", total],
     ["通过", s.passed || 0],
     ["失败", s.failed || 0],
@@ -3275,7 +3649,7 @@ function reportPlainRows(){
     ["跳过", s.skipped || 0],
     ["未执行", s.untested || 0],
     ["通过率", (rateBase ? Math.round((s.passed || 0) * 100 / rateBase) : 0) + "%"],
-    ["需求覆盖", cov.covered + "/" + cov.total + "（" + cov.pct + "%）"]
+    ["需求覆盖", "有用例 " + cov.covered + "/" + cov.total + " · 已执行 " + cov.executed + " · 全通过 " + cov.verified]
   ];
   var eff = reportData.effectiveness;
   if(eff && Number(eff.total) > 0){
@@ -3286,10 +3660,11 @@ function reportPlainRows(){
   }
   var ev = reportData.evidence;
   if(ev && ev.plan){
-    rows.push([], ["发布证据", "最近完成计划：" + ev.plan.name],
+    rows.push([], ["最近完成计划（参考，非放行依据）", ev.plan.name],
       ["发布必测通过", ev.passed + " / " + ev.total + "（跳过按未执行）"],
       ["发布必测失败/阻塞", ev.failed],
-      ["发布必测未执行/跳过", ev.untested]);
+      ["发布必测未执行/跳过", ev.untested],
+      ["发布放行", "以版本「发布检查」为准"]);
   }
   var sd = reportStatsDims();
   if(sd){
@@ -3301,10 +3676,11 @@ function reportPlainRows(){
       });
     });
   }
-  rows.push([], ["失败用例", "编号", "分类", "优先级", "最近执行", "备注", "证据数", "缺陷"]);
+  rows.push([], ["失败用例", "编号", "分类", "优先级", "最近执行", "备注", "证据数", "缺陷", "缺陷状态", "缺陷负责人", "严重度"]);
   (reportData.failed || []).forEach(function(c){
     rows.push([c.title, caseNoText(c), c.module || "", c.priority || "", (c.latestBy || "") + (c.latestAt ? " " + fmtTs(c.latestAt) : ""),
-      c.latestNote || "", c.latestEvidenceCount || 0, c.latestBugTaskTitle || c.latestBugTaskId || ""]);
+      c.latestNote || "", c.latestEvidenceCount || 0, c.latestBugTaskTitle || c.latestBugTaskId || "",
+      c.latestBugTaskId ? bugStateText(c) : "未转缺陷", c.latestBugOwner || "", c.latestBugSeverity || ""]);
   });
   return rows;
 }
@@ -3337,15 +3713,15 @@ function exportTestReportDoc(){
     + '.meta{color:#667085;font-size:9pt;}'
     + '</style></head><body>'
     + '<h3>测试报告 · ' + esc(name) + '</h3>'
-    + '<p class="meta">生成时间 ' + esc(stamp) + ' · 口径：每个用例取最近一轮执行结果</p>'
+    + '<p class="meta">生成时间 ' + esc(stamp) + ' · 口径：项目当前状态，每个用例取最近一次执行 · ' + esc(reportSpanText()) + '</p>'
     + '<table>'
     + '<tr>' + th("用例总数") + td(total) + th("通过") + td(s.passed || 0) + th("失败") + td(s.failed || 0) + '</tr>'
     + '<tr>' + th("阻塞") + td(s.blocked || 0) + th("跳过") + td(s.skipped || 0) + th("未执行") + td(s.untested || 0) + '</tr>'
-    + '<tr>' + th("通过率") + td(passRate + "%") + th("需求覆盖") + td(cov.covered + "/" + cov.total + "（" + cov.pct + "%）") + th("报告范围") + td("当前项目") + '</tr>'
+    + '<tr>' + th("通过率") + td(passRate + "%") + th("需求覆盖") + td("有用例 " + cov.covered + "/" + cov.total + " · 已执行 " + cov.executed + " · 全通过 " + cov.verified) + th("报告范围") + td("当前项目") + '</tr>'
     + '</table>';
   var ev = reportData.evidence;
   if(ev && ev.plan){
-    html += '<p><b>发布证据 · 最近完成计划</b></p>'
+    html += '<p><b>最近完成计划（参考，非放行依据）</b></p>'
       + '<table><tr>' + th("计划") + td(ev.plan.name) + th("发布必测通过") + td(ev.passed + " / " + ev.total) + '</tr>'
       + '<tr>' + th("失败/阻塞") + td(ev.failed) + th("未执行/跳过") + td(ev.untested) + '</tr></table>'
       + '<p class="meta">跳过按未执行计；发布放行以版本「发布检查」为准。</p>';
@@ -3353,7 +3729,7 @@ function exportTestReportDoc(){
   var sd = reportStatsDims();
   if(sd){
     html += '<p><b>执行统计 · 共 ' + sd.totalRuns + ' 次执行</b></p>'
-      + '<p class="meta">按全部执行流水聚合；通过率 = 通过 /（通过+失败+阻塞），跳过不计入分母；轮次按用例内执行序号分桶。</p>';
+      + '<p class="meta">按全部执行流水聚合；通过率 = 通过 /（通过+失败+阻塞），跳过不计入分母；执行次数按用例内第 N 次执行分桶，不是团队测试轮次。</p>';
     sd.dims.forEach(function(pair){
       html += '<p><b>' + esc(pair[0]) + '</b></p><table>'
         + '<tr>' + th("分组") + th("次数") + th("通过") + th("失败") + th("阻塞") + th("跳过") + th("通过率") + '</tr>'
@@ -3364,7 +3740,7 @@ function exportTestReportDoc(){
         + '</table>';
     });
   }
-  var caseHead = '<tr>' + th("结果") + th("编号") + th("用例") + th("分类") + th("优先级") + th("最近执行") + th("备注") + th("证据") + th("缺陷") + '</tr>';
+  var caseHead = '<tr>' + th("结果") + th("编号") + th("用例") + th("分类") + th("优先级") + th("最近执行") + th("备注") + th("证据") + th("缺陷") + th("缺陷状态") + th("负责人") + th("严重度") + '</tr>';
   function caseRows(list){
     return list.map(function(c){
       return '<tr>'
@@ -3377,18 +3753,23 @@ function exportTestReportDoc(){
         + td(c.latestNote || "")
         + td(c.latestEvidenceCount || 0)
         + td(c.latestBugTaskTitle || c.latestBugTaskId || "")
+        + td(c.latestBugTaskId ? bugStateText(c) : "未转缺陷")
+        + td(c.latestBugOwner || "")
+        + td(c.latestBugSeverity ? (SEVERITY_LABELS[c.latestBugSeverity] || c.latestBugSeverity) : "")
         + '</tr>';
     }).join("");
   }
   var failed = reportData.failed || [];
   var blocked = reportData.blocked || [];
   if(failed.length){
-    html += '<p><b>失败用例 · ' + (reportData.failedTotal || 0) + ' 条</b></p><table>' + caseHead + caseRows(failed) + '</table>';
+    html += '<p><b>失败用例 · ' + (reportData.failedTotal || 0) + ' 条</b></p>'
+      + (defectBriefText(failed) ? '<p class="meta">' + esc(defectBriefText(failed)) + '</p>' : '')
+      + '<table>' + caseHead + caseRows(failed) + '</table>';
     if((reportData.failedTotal || 0) > failed.length){
       html += '<p class="meta">部分失败用例加载失败，当前导出 ' + failed.length + ' 条。</p>';
     }
   }else{
-    html += '<p><b>失败用例</b></p><p>没有失败用例，最近一轮全部通过或未执行。</p>';
+    html += '<p><b>失败用例</b></p><p>没有失败用例，每用例最近一次执行都通过、阻塞或跳过。</p>';
   }
   if(blocked.length){
     html += '<p><b>阻塞用例 · ' + (reportData.blockedTotal || 0) + ' 条</b></p><table>' + caseHead + caseRows(blocked) + '</table>';
@@ -3398,15 +3779,15 @@ function exportTestReportDoc(){
   }
   var covRows = (reportData.coverage || []).filter(function(r){ return r.demandId; });
   if(covRows.length){
-    html += '<p><b>需求覆盖 · ' + cov.covered + ' / ' + cov.total + '（' + cov.pct + '%）</b></p><table>'
-      + '<tr>' + th("需求") + th("用例数") + th("通过") + th("失败") + th("跳过") + th("覆盖") + '</tr>'
+    html += '<p><b>需求覆盖 · ' + cov.covered + ' / ' + cov.total + ' 有用例 · ' + cov.executed + ' 已执行 · ' + cov.verified + ' 全通过</b></p><table>'
+      + '<tr>' + th("需求") + th("用例数") + th("通过") + th("失败") + th("跳过") + th("覆盖层级") + '</tr>'
       + covRows.map(function(r){
         return '<tr>' + td(r.demandTitle || "未命名需求") + td(r.caseTotal || 0) + td(r.passed || 0) + td(r.failed || 0) + td(r.skipped || 0)
-          + td((r.caseTotal || 0) > 0 ? "已覆盖" : "未覆盖") + '</tr>';
+          + td(covLevel(r).text) + '</tr>';
       }).join("")
-      + '</table>';
+      + '</table><p class="meta">覆盖层级：有用例 → 已执行 → 全通过。</p>';
   }
-  html += '<p class="meta">报告基于当前项目与最近一轮执行结果；证据附件保存在各用例的执行历史中。</p></body></html>';
+  html += '<p class="meta">报告基于项目当前状态（每个用例取最近一次执行）；证据附件保存在各用例的执行历史中。发布放行以版本「发布检查」为准。</p></body></html>';
   triggerDownload("测试报告-" + name + ".doc", "\ufeff" + html, "application/msword;charset=utf-8");
   toast("已导出测试报告 Word", "fs");
 }
@@ -3415,26 +3796,39 @@ function printTestReport(){
   var html = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>测试报告 · '
     + esc(reqNameOf(caseReqId)) + '</title><style>'
     + 'body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#101828;padding:28px;}'
-    + 'h3{margin:0 0 4px;font-size:20px;}.rep-actions,.foot-note,.rep-acts,.rs-drill{display:none!important;}'
-    + '.rep-tiles{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;}.tc-stat{border:1px solid #E4E7EC;border-radius:6px;padding:6px 10px;font-size:12px;color:#475467;}'
-    + '.tc-stat b{font-size:16px;margin-right:6px;color:#101828;}.tc-stat.ok b{color:#12B76A;}.tc-stat.over b{color:#D92D20;}.tc-stat.warn b{color:#F79009;}'
-    + '.rep-section{margin-top:18px;border:1px solid #E4E7EC;border-radius:8px;padding:12px 14px;break-inside:avoid;}'
-    + '.rep-section-head{display:flex;justify-content:space-between;border-bottom:1px solid #E4E7EC;padding-bottom:8px;margin-bottom:8px;}'
-    + '.rep-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #F2F4F7;}.rep-row:last-child{border-bottom:0;}'
+    + 'h3{margin:0 0 4px;font-size:20px;}.foot-note,.rep-acts,.rs-drill,.rep-kpi-go{display:none!important;}'
+    + '.rep-kpis{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;}'
+    + '.rep-kpi{flex:1 1 150px;border:1px solid #E4E7EC;border-radius:6px;padding:8px 10px;}'
+    + '.rep-kpi .k{font-size:11px;color:#667085;}.rep-kpi .k-sub{margin-left:4px;}'
+    + '.rep-kpi .v{font-size:20px;font-weight:700;line-height:1.2;color:#101828;}.rep-kpi .v small{font-size:11px;color:#667085;}'
+    + '.rep-kpi .f{font-size:11px;color:#667085;}.rep-kpi.good .v{color:#027A48;}.rep-kpi.bad .v{color:#B42318;}.rep-kpi.warn .v{color:#B54708;}'
+    + '.rep-section{margin-top:14px;border:1px solid #E4E7EC;border-radius:8px;padding:0;break-inside:avoid;}'
+    + '.rep-section-head{display:flex;justify-content:space-between;border-bottom:1px solid #E4E7EC;padding:8px 14px;margin:0;}'
+    + '.rep-row{display:flex;gap:10px;align-items:flex-start;padding:8px 14px;border-bottom:1px solid #F2F4F7;}.rep-row:last-child{border-bottom:0;}'
+    + '.rep-title{border:0;background:none;padding:0;font:inherit;color:#101828;text-align:left;}'
     + '.rep-main{flex:1;min-width:0;}.rep-main b{display:block;font-size:13px;}.rep-main small{display:block;color:#667085;font-size:11.5px;}'
-    + '.rep-note{display:block;margin-top:3px;color:#475467;font-size:12px;}.rep-acts{font-size:11px;color:#667085;white-space:nowrap;}'
-    + '.mini-tag{border:1px solid #E4E7EC;border-radius:999px;padding:1px 7px;font-size:11px;}.mini-tag.ok{color:#027A48;border-color:#A6F4C5;}.mini-tag.over{color:#B42318;border-color:#FECDCA;}.mini-tag.warn{color:#B54708;border-color:#FEDF89;}'
-    + '.rep-empty{color:#667085;font-size:12.5px;}.rep-cov-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:5px 0;border-bottom:1px solid #F2F4F7;font-size:12.5px;}'
+    + '.rep-note{display:block;margin-top:3px;color:#475467;font-size:12px;}'
+    + '.mini-tag{border:1px solid #E4E7EC;border-radius:999px;padding:1px 7px;font-size:11px;}.mini-tag.ok{color:#027A48;border-color:#A6F4C5;}.mini-tag.over{color:#B42318;border-color:#FECDCA;}.mini-tag.warn{color:#B54708;border-color:#FEDF89;}.mini-tag.mute{color:#667085;}'
+    + '.rep-empty{color:#667085;font-size:12.5px;padding:10px 14px;margin:0;}.rep-cov-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:5px 14px;border-bottom:1px solid #F2F4F7;font-size:12.5px;}'
     + '.rep-cov-row span:first-child{flex:1;min-width:0;}.rep-cov-row span:nth-child(2){color:#667085;white-space:nowrap;}'
-    + '.rep-runstats .rs-grid{display:block;margin-top:8px;}.rs-col{margin-bottom:10px;break-inside:avoid;}.rs-col h4{margin:0 0 5px;font-size:13px;color:#101828;}'
+    + '.rep-eff{display:flex;gap:8px;flex-wrap:wrap;padding:10px 14px 4px;}.rep-eff-card{flex:1 1 140px;border:1px solid #E4E7EC;border-radius:6px;padding:6px 9px;}'
+    + '.rep-eff-card .k{font-size:11px;color:#667085;}.rep-eff-card b{font-size:16px;color:#101828;}.rep-eff-card .f{font-size:10.5px;color:#667085;}'
+    + '.rep-evidence-body{display:flex;gap:14px;align-items:center;padding:10px 14px 4px;flex-wrap:wrap;}'
+    + '.rep-evidence-main{flex:1 1 220px;}.rep-evidence-main b{font-size:13px;}.rep-evidence-main small{display:block;color:#667085;font-size:11px;}'
+    + '.rep-evidence-kpi .v{font-size:20px;font-weight:700;}.rep-evidence-kpi>small{font-size:11px;color:#667085;}'
+    + '.rep-evidence-meta{font-size:11.5px;color:#475467;}.rep-stale{display:block;color:#B54708;font-size:11px;margin-top:2px;}'
+    + '.rep-bugbrief{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 14px;border-bottom:1px solid #F2F4F7;}'
+    + '.rep-bugbrief-k{font-size:11px;color:#667085;}.rep-bugsev{font-size:11px;color:#475467;}'
+    + '.rep-runstats .rs-grid{display:block;margin-top:8px;padding:10px 14px 0;}.rs-col{margin-bottom:10px;break-inside:avoid;}.rs-col h4{margin:0 0 5px;font-size:13px;color:#101828;}'
     + '.rs-rows{display:block;}.rs-row{display:block;padding:5px 0;border-bottom:1px solid #F2F4F7;font-size:12px;}'
     + '.rs-label{font-weight:600;color:#101828;margin-right:8px;}.rs-total{color:#667085;margin-right:8px;}'
     + '.rs-bar{display:inline-block;width:90px;height:6px;border-radius:3px;background:#EAECF0;overflow:hidden;vertical-align:middle;margin-right:6px;}.rs-bar i{display:block;height:100%;background:#12B76A;}'
     + '.rs-rate{color:#027A48;font-weight:600;margin-right:8px;}.rs-d{display:inline-flex;gap:8px;color:#475467;font-size:11px;}.rs-d span{display:inline-flex;align-items:center;}'
     + '.rs-dot{width:7px;height:7px;border-radius:50%;display:inline-block;margin-right:3px;}.rs-dot.ok{background:#12B76A;}.rs-dot.over{background:#D92D20;}.rs-dot.warn{background:#F79009;}.rs-dot.mute{background:#98A2B3;}'
     + '</style></head><body><h3>测试报告 · ' + esc(reqNameOf(caseReqId)) + '</h3>'
-    + '<p style="color:#667085;font-size:12px;margin:0 0 4px">生成时间 ' + esc(reportData.generatedAt.toLocaleString("zh-CN", { hour12: false })) + ' · 口径：最近一轮执行结果</p>'
-    + ($("tcReport").querySelector(".rep-tiles") ? $("tcReport").querySelector(".rep-tiles").outerHTML : "")
+    + '<p style="color:#667085;font-size:12px;margin:0 0 2px">生成时间 ' + esc(reportData.generatedAt.toLocaleString("zh-CN", { hour12: false })) + ' · 口径：项目当前状态，每个用例取最近一次执行 · ' + esc(reportSpanText()) + '</p>'
+    + '<p style="color:#667085;font-size:11px;margin:0">非发布证据；发布放行以版本「发布检查」为准。</p>'
+    + ($("tcReport").querySelector(".rep-kpis") ? $("tcReport").querySelector(".rep-kpis").outerHTML : "")
     + Array.prototype.map.call($("tcReport").querySelectorAll(".rep-section"), function(el){ return el.outerHTML; }).join("")
     + '</body></html>';
   var frame = document.createElement("iframe");
@@ -3446,6 +3840,73 @@ function printTestReport(){
     try{ frame.contentWindow.focus(); frame.contentWindow.print(); }catch(e){ /* 打印被拦截时保持静默 */ }
     setTimeout(function(){ frame.remove(); }, 1500);
   }, 120);
+}
+/* 报告简报：一段可粘贴到群聊/邮件的纯文本，不是持久化结论 */
+function reportBriefText(){
+  if(!reportData) return "";
+  var s = reportData.stats || {};
+  var total = s.total || 0;
+  var rateBase = Math.max(0, total - (s.skipped || 0));
+  var passRate = rateBase ? Math.round((s.passed || 0) * 100 / rateBase) : 0;
+  var cov = coverageSummary(reportData.coverage);
+  var failed = reportData.failed || [];
+  var blocked = reportData.blocked || [];
+  var stamp = reportData.generatedAt.toLocaleString("zh-CN", { hour12: false });
+  var lines = [];
+  lines.push("【测试报告】" + reqNameOf(caseReqId));
+  lines.push("项目当前状态 · 每用例最近一次执行 · 生成 " + stamp);
+  lines.push("用例 " + total + " · 通过率 " + passRate + "%（" + (s.passed || 0) + "/" + rateBase + "，排除跳过）");
+  lines.push("失败 " + (s.failed || 0) + " · 阻塞 " + (s.blocked || 0) + " · 跳过 " + (s.skipped || 0) + " · 未执行 " + (s.untested || 0));
+  if(cov.total) lines.push("需求覆盖 有用例 " + cov.covered + "/" + cov.total + " · 已执行 " + cov.executed + " · 全通过 " + cov.verified);
+  var brief = defectBriefText(failed);
+  if(brief) lines.push(brief);
+  if(failed.length){
+    lines.push("失败用例：");
+    failed.slice(0, 5).forEach(function(c){
+      var bug = c.latestBugTaskId
+        ? ("缺陷 " + bugStateText(c) + (c.latestBugOwner ? " / " + c.latestBugOwner : ""))
+        : "未转缺陷";
+      lines.push("- " + (caseNoText(c) ? caseNoText(c) + " " : "") + c.title + "（" + bug + "）");
+      if(c.latestNote) lines.push("  备注：" + c.latestNote);
+    });
+    if(failed.length > 5 || (reportData.failedTotal || 0) > failed.length){
+      lines.push("…… 共 " + (reportData.failedTotal || failed.length) + " 条失败，详见报告");
+    }
+  }
+  var blockNote = topNote(blocked);
+  if(blockNote) lines.push("阻塞主因：" + blockNote);
+  if(blocked.length) lines.push("阻塞用例 " + (reportData.blockedTotal || blocked.length) + " 条");
+  lines.push("—— 数据为项目当前状态，不替代正式报告与发布检查");
+  return lines.join("\n");
+}
+function openReportBrief(){
+  if(!reportData){ toast("报告还没有加载完成", "warn"); return; }
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "复制报告简报");
+  layer.innerHTML = '<div class="sheet"><div class="sheet-body">'
+    + '<div class="panel-head"><h3>复制报告简报</h3><span class="sp"></span>'
+    + '<button class="icon-btn sm" type="button" data-brief-close aria-label="关闭">×</button></div>'
+    + '<p class="foot-note">生成一段可粘贴到群聊或邮件的纯文本；发出前可自行修改。</p>'
+    + '<textarea class="rep-brief-text" data-brief-text spellcheck="false"></textarea>'
+    + '<p class="foot-note">简报基于项目当前状态（每个用例取最近一次执行），不替代正式报告与发布检查。</p>'
+    + '<div class="modal-actions"><button class="btn sm ghost" type="button" data-brief-close>关闭</button>'
+    + '<button class="btn sm primary" type="button" data-brief-copy>' + icon("copy", 13) + '复制</button></div>'
+    + '</div></div>';
+  document.body.appendChild(layer);
+  var ta = layer.querySelector("[data-brief-text]");
+  ta.value = reportBriefText();
+  /* X / 关闭 / Esc / 遮罩统一走 closeModal，由回调把动态节点摘掉，避免重复打开堆积 */
+  layer.__uiOnClose = function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); };
+  layer.querySelectorAll("[data-brief-close]").forEach(function(b){
+    b.addEventListener("click", function(){ UI.closeModal(layer); });
+  });
+  layer.querySelector("[data-brief-copy]").addEventListener("click", function(){
+    UI.copyText(ta.value, "简报已复制", "复制失败，请手动选择文本");
+  });
+  UI.openModal(layer, "[data-brief-text]");
 }
 
 /* ---------- 执行历史与证据 ---------- */
@@ -3717,6 +4178,10 @@ function renderRuns(){
       ? '<button class="btn sm ghost" type="button" data-run-bug="' + esc(r.bugTaskId) + '">缺陷工作项</button>'
       : (r.status === "failed" && canFileDefect(rc ? rc.reqId || caseReqId : caseReqId)
         ? '<button class="btn sm ghost danger" type="button" data-run-defect="' + esc(r.id) + '">转缺陷</button>' : '');
+    /* 失败轮次给一个显式诊断入口：只读归因，不改执行记录 */
+    var diagnose = r.status === "failed"
+      ? '<button class="btn sm ghost" type="button" data-run-diagnose="' + esc(r.id) + '" title="让 AI 结合最近执行记录、逐步结果与失败证据做归因；只读，不改数据">诊断</button>'
+      : '';
     var env = r.environment
       ? '<span class="run-env" title="执行环境：' + esc(r.environment) + '">' + esc(cut(r.environment, 26)) + '</span>'
       : "";
@@ -3725,7 +4190,7 @@ function renderRuns(){
       +   '<span class="run-by">' + esc(r.executedBy || "—") + '</span>'
       +   '<span class="run-at">' + esc(fmtTs(r.createdAt) || "—") + '</span>'
       +   env
-      +   '<span class="run-acts">' + bug + upload + '</span>'
+      +   '<span class="run-acts">' + diagnose + bug + upload + '</span>'
       + '</div>'
       + (r.note ? '<p class="run-note">' + esc(r.note) + '</p>' : '')
       + runStepResultsHTML(r, rc && rc.steps)
@@ -4669,7 +5134,7 @@ function syncTcPageHead(){
     sub = "全部项目 · " + (zero ? "从零开始，四步跑通第一次测试" : "测试的日常从这里开始");
   }else{
     /* 报告只做单项目：项目名已在标题 pill 上，副标题不再写「全部项目」 */
-    sub = (caseReqId ? "" : scope + " · ") + "项目当前状态（最近一轮），非发布证据";
+    sub = (caseReqId ? "" : scope + " · ") + "项目当前状态（每用例最近一次），非发布证据";
   }
   if(phSub) phSub.textContent = sub;
   if(pill){
@@ -5947,6 +6412,7 @@ function openCaseDetail(id){
   caseDetailId = id;
   caseDetailTab = "overview";
   caseDetailRuns = null;
+  caseDetailVersions = null;
   caseDetailComments = null;
   caseDetailCommentsTotal = 0;
   caseCommentMention = null;
@@ -5964,10 +6430,45 @@ function openCaseDetail(id){
   UI.openModal($("dlgCase"));
   loadCaseDetailRuns(id);
   loadCaseDetailComments(id);
+  loadCaseVersions(id);
   loadCaseDetailModules(c.reqId);
   loadCaseReviewState(c.reqId);
   /* 每次打开都取最新归属：分组可能在左侧面板或其他会话里改过 */
   loadCaseDetailSets(c, true);
+}
+/* 覆盖版本由「用例 → 工作项 → 版本任务」派生，接口只读；加载后只刷新槽位，避免整块重绘丢滚动 */
+var CASE_VERSION_STATUS = { planned: "计划中", active: "进行中", released: "已发布" };
+function loadCaseVersions(id){
+  caseDetailVersions = { id: id, loading: true, list: null, error: "" };
+  API.get("/api/test-cases/" + encodeURIComponent(id) + "/versions").then(function(rows){
+    if(!caseDetailVersions || caseDetailVersions.id !== id) return;
+    caseDetailVersions.loading = false;
+    caseDetailVersions.list = rows || [];
+    syncCaseVersionsSlot(id);
+  }).catch(function(ex){
+    if(!caseDetailVersions || caseDetailVersions.id !== id) return;
+    caseDetailVersions.loading = false;
+    caseDetailVersions.error = ex.message || "读取失败";
+    syncCaseVersionsSlot(id);
+  });
+}
+function syncCaseVersionsSlot(id){
+  if(caseDetailId !== id) return;
+  var slot = document.getElementById("caseVersionChips");
+  if(slot) slot.innerHTML = caseVersionsValueHTML();
+}
+function caseVersionsValueHTML(){
+  var d = caseDetailVersions;
+  if(!d || d.id !== caseDetailId || d.loading) return '<span class="muted">读取中…</span>';
+  if(d.error) return '<span class="muted" title="' + esc(d.error) + '">版本信息读取失败</span>';
+  var list = d.list || [];
+  if(!list.length) return '<span class="case-empty-v">尚未随工作项进入任何版本</span>';
+  return '<span class="case-version-chips">' + list.map(function(v){
+    var status = CASE_VERSION_STATUS[v.versionStatus] || v.versionStatus || "";
+    var title = [v.projectName, status].filter(Boolean).join(" · ");
+    return '<span class="mini-tag"' + (title ? ' title="' + esc(title) + '"' : "") + '>'
+      + esc(v.versionName || v.versionId) + '</span>';
+  }).join("") + '</span>';
 }
 function openEditDialog(id){
   var c = caseById(id);
@@ -6214,8 +6715,9 @@ function caseDetailOverview(c, writable, testable){
     + caseSecHTML("追溯", "这条用例在验证什么", "建议关联",
       caseAffilRowHTML("关联需求", caseDemandCell(c, writable),
         { act: writable ? "demand" : "", title: "修改关联需求" })
-      + caseAffilRowHTML("验证工作项", caseWorkValueHTML(tasks, writable, false)),
-      writable ? '未挂工作项时按<b>需求级</b>统计覆盖；挂上后可按工作项追溯。' : '')
+      + caseAffilRowHTML("验证工作项", caseWorkValueHTML(tasks, writable, false))
+      + caseAffilRowHTML("覆盖版本", '<span id="caseVersionChips">' + caseVersionsValueHTML() + '</span>', { ro: true }),
+      writable ? '未挂工作项时按<b>需求级</b>统计覆盖；挂上后可按工作项追溯，版本随工作项归属自动派生。' : '')
     + caseSecHTML("归类", "放在哪、归谁管", "可选",
       caseAffilRowHTML("分类", caseModuleText(c),
         { act: writable ? "module" : "", title: "修改分类" })
@@ -8350,10 +8852,15 @@ var planDetail = null;        /* { plan, cases, passRate }，非空 = 正在看�
 var planDetailSeq = 0;
 var planPendingOpen = null;   /* 跨视图跳转（交付报告）待打开的计划：列表加载完后落到详情，避免被 loadPlans 清掉 */
 var planSel = {};             /* 详情页批量执行勾选：caseId -> true */
+var planListSel = {};         /* 计划列表批量勾选：planId -> true */
+var planScopeOpen = {};       /* 需求范围折叠状态：planId -> true，默认只展开摘要与前几条 */
+var PLAN_SCOPE_COLLAPSED = 6;
 var planBatchStatus = "passed";
 var planBatchDraft = null;
 var planBatchRetry = null;
 var planBatchResultContext = null;
+var planResultFilter = "all";  /* 详情页统计 chips：all/none/passed/failed/blocked/skipped，只筛选列表展示 */
+var PLAN_RESULT_FILTER_LABEL = { all: "全部", none: "未执行", passed: "通过", failed: "失败", blocked: "阻塞", skipped: "跳过" };
 var planFailureFilter = "all";
 var planFailureRequiredOnly = false;
 var runSummaryPlanId = null;
@@ -8447,7 +8954,7 @@ function fillPlanVersionFilter(){
   var cached = planVersionCache[caseReqId];
   if(cached){ apply(cached); return; }
   var req = caseReqId;
-  API.get("/api/versions", { reqId: req }).then(function(vs){
+  API.get("/api/versions", { reqId: req, includeCovering: 1 }).then(function(vs){
     planVersionCache[req] = vs || [];
     if(req === caseReqId && !caseScopeAll) apply(vs);
   }).catch(function(){
@@ -8586,7 +9093,11 @@ function planRowHTML(p){
           : "")
       + '</span>';
   }
-  return '<div class="tc-row plan-row" data-plan-open="' + esc(p.id) + '">'
+  var chk = '<input type="checkbox" class="cbx" data-plan-check="' + esc(p.id) + '"'
+    + (planListSel[p.id] ? " checked" : "") + (w || canDel ? "" : " disabled")
+    + ' aria-label="选择计划「' + esc(p.name) + '」" />';
+  return '<div class="tc-row plan-row' + (planListSel[p.id] ? " is-selected" : "") + '" data-plan-open="' + esc(p.id) + '">'
+    + chk
     + planBadgeHTML(p.status)
     + '<div class="tc-main">'
     +   '<div class="tc-title">' + esc(p.name) + '</div>'
@@ -8600,6 +9111,136 @@ function planRowHTML(p){
     +   (p.defectCount ? '<span class="mini-tag over">缺陷 ' + p.defectCount + '</span>' : "")
     + '</div>'
     + '<div class="tc-acts">' + acts + '</div>'
+    + '</div>';
+}
+function planListPickable(p){ return canManageTestPlan(p.reqId); }
+function planListSelectedIds(){
+  return Object.keys(planListSel).filter(function(id){ return planListSel[id]; });
+}
+/* 批量结果提示：成功数与失败明细，失败不阻断成功项 */
+function planBatchToast(prefix, res){
+  var okN = res && res.succeeded != null ? res.succeeded : 0;
+  var badN = res && res.failed != null ? res.failed : 0;
+  if(!badN){ toast(prefix + " " + okN + " 项已更新", "ok"); return; }
+  var first = (res.items || []).filter(function(x){ return !x.ok; })[0];
+  toast(prefix + "完成 " + okN + " 项，失败 " + badN + " 项"
+    + (first ? "：" + (first.message || first.id) : ""), badN === (res.items || []).length ? "bad" : "warn");
+}
+function openPlanBulkVersionDialog(){
+  var ids = planListSelectedIds();
+  if(!ids.length) return;
+  var reqIds = {};
+  plans.forEach(function(p){ if(planListSel[p.id]) reqIds[p.reqId] = true; });
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "批量关联版本");
+  layer.innerHTML = '<div class="sheet"><div class="sheet-body">'
+    + '<div class="panel-head"><h3>批量关联版本</h3><span class="sp"></span>'
+    + '<button class="icon-btn sm" type="button" data-bulkv-close aria-label="关闭">×</button></div>'
+    + '<p class="foot-note">已选 ' + ids.length + ' 个计划。只列出各计划所属项目自己的版本与覆盖该项目的集级版本；已完成计划会保留并提示失败。</p>'
+    + '<label class="bulkv-field"><span>关联版本</span><select data-bulkv-select><option value="">正在加载版本…</option></select></label>'
+    + '<div class="modal-actions"><button class="btn sm ghost" type="button" data-bulkv-close>取消</button>'
+    + '<button class="btn sm primary" type="button" data-bulkv-ok disabled>确认关联</button></div>'
+    + '</div></div>';
+  document.body.appendChild(layer);
+  function close(){ UI.closeModal(layer); setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 180); }
+  layer.querySelectorAll("[data-bulkv-close]").forEach(function(b){ b.addEventListener("click", close); });
+  UI.openModal(layer, "[data-bulkv-select]");
+  var sel = layer.querySelector("[data-bulkv-select]");
+  var ok = layer.querySelector("[data-bulkv-ok]");
+  Promise.all(Object.keys(reqIds).map(function(rid){
+    return API.get("/api/versions", { reqId: rid, includeCovering: 1 }).then(function(vs){ return vs || []; })
+      .catch(function(){ return []; });
+  })).then(function(groups){
+    var merged = {}, list = [];
+    groups.forEach(function(vs){
+      (vs || []).forEach(function(v){
+        if(!merged[v.id]){ merged[v.id] = true; list.push(v); }
+      });
+    });
+    list.sort(function(a, b){ return String(a.name || "").localeCompare(String(b.name || ""), "zh-CN"); });
+    sel.innerHTML = '<option value="">不关联版本（解除）</option>' + list.map(function(v){
+      return '<option value="' + esc(v.id) + '">' + esc(v.name || v.id) + '</option>';
+    }).join("");
+    ok.disabled = false;
+  });
+  ok.addEventListener("click", function(){
+    ok.disabled = true;
+    API.post("/api/test-plans/batch-version", { ids: ids, versionId: sel.value || "" }).then(function(res){
+      close();
+      planListSel = {};
+      planBatchToast("批量关联版本", res);
+      refreshPlansQuiet();
+    }).catch(function(ex){ ok.disabled = false; toast(ex.message || "批量关联版本失败", "bad"); });
+  });
+}
+function runPlanBulkStatus(status){
+  var ids = planListSelectedIds();
+  if(!ids.length) return;
+  var needReason = status !== "done" && plans.some(function(p){ return planListSel[p.id] && p.status === "done"; });
+  var reason = "";
+  if(needReason){
+    reason = window.prompt("所选计划里有已完成的计划，重新打开需要填写原因：", "");
+    if(reason == null) return;
+    if(!reason.trim()){ toast("重新打开已完成计划必须填写原因", "warn"); return; }
+  }
+  API.post("/api/test-plans/batch-status", { ids: ids, status: status, reason: reason }).then(function(res){
+    planBatchToast("批量更新状态", res);
+    planListSel = {};
+    refreshPlansQuiet();
+  }).catch(function(ex){ toast(ex.message || "批量更新状态失败", "bad"); });
+}
+function deletePlanBulk(){
+  var ids = planListSelectedIds();
+  if(!ids.length) return;
+  if(!window.confirm("删除选中的 " + ids.length + " 个测试计划？计划内执行记录会一并删除，不能恢复。")) return;
+  API.post("/api/test-plans/batch-delete", { ids: ids }).then(function(res){
+    planBatchToast("批量删除", res);
+    planListSel = {};
+    refreshPlansQuiet();
+  }).catch(function(ex){ toast(ex.message || "批量删除失败", "bad"); });
+}
+function syncPlanListSelUI(){
+  var box = $("tcPlans");
+  if(!box) return;
+  var list = filteredPlans();
+  var pickable = list.filter(planListPickable), n = 0;
+  pickable.forEach(function(p){ if(planListSel[p.id]) n++; });
+  box.querySelectorAll("[data-plan-check]").forEach(function(c){
+    var on = !!planListSel[c.dataset.planCheck];
+    c.checked = on;
+    var row = c.closest(".plan-row");
+    if(row) row.classList.toggle("is-selected", on);
+  });
+  var all = box.querySelector("[data-plan-list-all]");
+  if(all){ all.checked = pickable.length > 0 && n === pickable.length; all.indeterminate = n > 0 && n < pickable.length; }
+  var cnt = box.querySelector("[data-plan-list-count]");
+  if(cnt) cnt.textContent = "已选 " + n + " / " + pickable.length;
+  box.querySelectorAll("[data-plan-bulk-version],[data-plan-bulk-status],[data-plan-bulk-del]").forEach(function(b){
+    b.disabled = n === 0;
+  });
+}
+function planListSelCount(){
+  return Object.keys(planListSel).filter(function(id){ return planListSel[id]; }).length;
+}
+function planBulkBarHTML(list){
+  var pickable = list.filter(planListPickable);
+  var n = 0;
+  pickable.forEach(function(p){ if(planListSel[p.id]) n++; });
+  var disabled = n ? "" : " disabled";
+  return '<div class="plan-bulkbar" data-plan-bulkbar>'
+    + '<label class="plan-bulk-all"><input type="checkbox" class="cbx" data-plan-list-all aria-label="全选当前列表计划"'
+    + (n && n === pickable.length ? " checked" : "") + (pickable.length ? "" : " disabled") + ' />全选</label>'
+    + '<span class="plan-bulk-count" data-plan-list-count>已选 ' + n + ' / ' + pickable.length + '</span>'
+    + '<span class="sp"></span>'
+    + '<button class="btn sm ghost" type="button" data-plan-bulk-version' + disabled + '>关联版本</button>'
+    + '<button class="btn sm ghost" type="button" data-plan-bulk-status="running"' + disabled + '>开始执行</button>'
+    + '<button class="btn sm ghost" type="button" data-plan-bulk-status="done"' + disabled + '>标记完成</button>'
+    + '<button class="btn sm ghost" type="button" data-plan-bulk-status="draft"' + disabled + '>重新打开</button>'
+    + '<button class="btn sm ghost plan-bulk-del" type="button" data-plan-bulk-del' + disabled + '>删除</button>'
+    + '<span class="plan-bulk-hint">逐项校验权限与状态，失败项保留并提示</span>'
     + '</div>';
 }
 function renderPlans(){
@@ -8623,7 +9264,7 @@ function renderPlans(){
       syncTcPageHead();
       return;
     }
-    box.innerHTML = projects.filter(function(p){
+    box.innerHTML = planBulkBarHTML(list) + projects.filter(function(p){
       return planGroupErrors[p.id] || list.some(function(x){ return x.reqId === p.id; });
     }).map(function(p){
       var rows = list.filter(function(x){ return x.reqId === p.id; });
@@ -8651,7 +9292,7 @@ function renderPlans(){
     syncTcPageHead();
     return;
   }
-  box.innerHTML = list.map(planRowHTML).join("");
+  box.innerHTML = planBulkBarHTML(list) + list.map(planRowHTML).join("");
   syncTcPageHead();
 }
 
@@ -8736,6 +9377,9 @@ function paintPlanTimeline(loadingText){
 function openPlanDetail(id){
   var seq = ++planDetailSeq;
   planSel = {};
+  /* 同一计划的刷新（如记录结果后）保留筛选；切换计划才回到全部 */
+  var prevPlanId = planDetail && planDetail.plan ? planDetail.plan.id : null;
+  if(prevPlanId !== id) planResultFilter = "all";
   var bar = $("tcPlanBar");
   if(bar) bar.hidden = true;
   $("tcPlans").innerHTML = UI.skeletonRows(4);
@@ -8781,6 +9425,7 @@ function renderPlanDetail(){
     + '<span class="toolbar-meta">' + meta.join(" · ") + '</span>'
     + (w ? '<button class="btn sm" type="button" data-plan-status="' + esc(planNextStatus(p.status)) + '">'
         + planNextLabel(p.status) + '</button>' : "")
+    + '<button class="btn sm ghost plan-ai" type="button" data-plan-ai title="让 AI 汇总执行、必测与需求覆盖，只读不改">✦ AI</button>'
     + '</div>';
   if(p.note) head += '<p class="foot-note">' + esc(p.note) + '</p>';
   if(done) head += '<p class="foot-note">已完成计划是结果快照：圈选与批量执行已锁定，可重新打开后继续编辑。</p>';
@@ -8800,44 +9445,84 @@ function renderPlanDetail(){
         + '<button class="btn sm" type="button" data-plan-status="done">标记完成</button></div>';
     }
   }
-  /* 需求范围：由计划内用例的主需求派生，不单独存计划字段 */
+  /* 完成后 plan-next 消失，但「去报告」仍是下一步：留一条常驻出口，回看已完成计划也能直达 */
+  if(done){
+    head += '<div class="plan-next">' + icon("checkCircle", 14)
+      + '<span>报告页可按本项目汇总，也可选择本计划导出轮次结论</span>'
+      + '<button class="btn sm" type="button" data-plan-report>去报告</button></div>';
+  }
+  /* 需求范围：由计划内用例的主需求派生，不单独存计划字段。
+     需求多时默认只露前几条，按必测/异常/用例数排序，点击可展开全部。 */
   var scope = [], scopeMap = {};
   cs.forEach(function(c){
     var key = c.demandId || "__none__";
     if(!scopeMap[key]){
-      scopeMap[key] = { id: c.demandId || "", title: c.demandTitle || "未关联需求", cases: 0, workItems: {}, required: 0 };
+      scopeMap[key] = { id: c.demandId || "", title: c.demandTitle || "未关联需求", cases: 0, workItems: {}, required: 0, anomalies: 0 };
       scope.push(scopeMap[key]);
     }
     var s = scopeMap[key];
     s.cases++;
     if(c.required) s.required++;
+    if(c.result === "failed" || c.result === "blocked") s.anomalies++;
     (c.tasks || []).forEach(function(t){ s.workItems[t.taskId] = true; });
   });
   if(scope.length){
-    head += '<div class="plan-scope" role="list" aria-label="计划需求范围">'
-      + '<span class="plan-scope-label">需求范围</span>'
-      + scope.map(function(s){
+    scope.sort(function(a, b){
+      if(!!b.required !== !!a.required) return b.required ? 1 : -1;
+      if(!!b.anomalies !== !!a.anomalies) return b.anomalies ? 1 : -1;
+      return b.cases - a.cases;
+    });
+    var requiredCases = 0;
+    scope.forEach(function(s){ requiredCases += s.required; });
+    var scopeOpen = !!planScopeOpen[p.id];
+    var scopeCap = window.innerWidth < 640 ? 4 : PLAN_SCOPE_COLLAPSED;
+    var shown = scopeOpen ? scope : scope.slice(0, scopeCap);
+    var hiddenN = scope.length - shown.length;
+    head += '<div class="plan-scope' + (scopeOpen ? " is-open" : "") + '" aria-label="计划需求范围">'
+      + '<span class="plan-scope-label">需求范围'
+      + '<span class="plan-scope-sum">' + scope.length + ' 个需求 · ' + cs.length + ' 条用例'
+      + (requiredCases ? ' · 必测 ' + requiredCases + ' 条' : "") + '</span></span>'
+      + '<span class="plan-scope-chips" role="list">'
+      + shown.map(function(s){
           var wi = Object.keys(s.workItems).length;
           return '<span class="plan-scope-chip" role="listitem" title="' + esc(s.title) + '">'
             + '<b>' + assocLinkHTML("demand", s.id, s.title) + '</b>'
             + '<span class="plan-scope-count">' + s.cases + ' 条用例'
             + (wi ? ' · ' + wi + ' 项工作项' : ' · 需求级') + '</span>'
             + (s.required ? '<span class="plan-req-tag" title="发布必测">必测 ' + s.required + '</span>' : "")
+            + (s.anomalies ? '<span class="plan-scope-bad" title="失败/阻塞用例">异常 ' + s.anomalies + '</span>' : "")
             + '</span>';
         }).join("")
+      + '</span>'
+      + (scope.length > scopeCap
+        ? '<button class="btn sm ghost plan-scope-toggle" type="button" data-plan-scope-toggle aria-expanded="'
+          + (scopeOpen ? "true" : "false") + '">'
+          + (scopeOpen ? '收起需求' : '展开全部 ' + scope.length + ' 个需求' + (hiddenN ? '（还有 ' + hiddenN + ' 个）' : ''))
+          + icon(scopeOpen ? "chevronUp" : "down", 12) + '</button>'
+        : "")
       + '</div>';
   }
   var pct = p.caseCount ? Math.round((p.executedCount || 0) * 100 / p.caseCount) : 0;
+  function statChip(key, cls, n, label, title){
+    /* 0 值不可点：不给点了没有反应的按钮；与用例列表统计 chips 同一规则 */
+    var on = planResultFilter === key;
+    return '<button type="button" class="tc-stat' + (n ? (cls ? " " + cls : "") : " mute")
+      + (on ? " on" : "") + '" data-plan-stat="' + key + '" aria-pressed="' + (on ? "true" : "false") + '"'
+      + (n || on ? "" : " disabled")
+      + ' title="' + esc(title) + '"><b>' + n + '</b>' + label + '</button>';
+  }
   head += '<div class="tc-stats plan-stats">'
-    + '<span class="tc-stat"><b>' + (p.caseCount || 0) + '</b>圈选</span>'
-    + '<span class="tc-stat mute"><b>' + Math.max(0, untested) + '</b>未执行</span>'
-    + '<span class="tc-stat ok"><b>' + (p.passedCount || 0) + '</b>通过</span>'
-    + '<span class="tc-stat over"><b>' + (p.failedCount || 0) + '</b>失败</span>'
-    + '<span class="tc-stat warn"><b>' + (p.blockedCount || 0) + '</b>阻塞</span>'
-    + '<span class="tc-stat' + ((p.skippedCount || 0) > 0 ? "" : " mute") + '" title="本次不执行 / 不适用，不计入通过率"><b>' + (p.skippedCount || 0) + '</b>跳过</span>'
-    + '<span class="tc-stat"><b>' + pct + '%</b>进度</span>'
-    + '<span class="tc-stat"><b>' + (d.passRate == null ? "—" : d.passRate + "%") + '</b>通过率</span>'
-    + '<span class="tc-stat over"><b>' + (p.defectCount || 0) + '</b>转缺陷</span>'
+    + statChip("all", "", p.caseCount || 0, "圈选", "共 " + (p.caseCount || 0) + " 条，点击查看全部用例")
+    + statChip("none", "", Math.max(0, untested), "未执行", "点击只看未执行用例")
+    + statChip("passed", "ok", p.passedCount || 0, "通过", "点击只看通过用例")
+    + statChip("failed", "over", p.failedCount || 0, "失败", "点击只看失败用例")
+    + statChip("blocked", "warn", p.blockedCount || 0, "阻塞", "点击只看阻塞用例")
+    + statChip("skipped", "", p.skippedCount || 0, "跳过", "本次不执行 / 不适用，不计入通过率；点击只看跳过用例")
+    + '<span class="tc-stat" title="已执行 / 圈选"><b>' + pct + '%</b>进度</span>'
+    + '<span class="tc-stat" title="通过 /（通过+失败+阻塞），跳过不计入分母"><b>' + (d.passRate == null ? "—" : d.passRate + "%") + '</b>通过率</span>'
+    + '<button type="button" class="tc-stat' + ((p.defectCount || 0) ? " over" : " mute") + '" data-plan-stat="defect"'
+    + ((p.defectCount || 0) ? "" : " disabled")
+    + ' title="打开失败处理，筛出已关联缺陷的异常用例"><b>' + (p.defectCount || 0) + '</b>转缺陷</button>'
     + '</div>';
   var anomalyN = (p.failedCount || 0) + (p.blockedCount || 0);
   if(anomalyN){
@@ -8889,17 +9574,32 @@ function renderPlanDetail(){
       + (skippedN ? '<button class="btn sm ghost" type="button" data-plan-pick-status="skipped" title="替换当前选择">选跳过 (' + skippedN + ')</button>' : "")
       + '<button class="btn sm ghost" type="button" data-plan-clear' + (selCount ? "" : " disabled") + '>清除选择</button>'
       + '<button class="btn sm ghost" type="button" data-plan-assign-sel' + (selCount ? "" : " disabled") + '>分派选中</button>'
+      + '<button class="btn sm ghost" type="button" data-plan-required-sel="1"' + (selCount ? "" : " disabled") + '>标记必测</button>'
+      + '<button class="btn sm ghost" type="button" data-plan-required-sel="0"' + (selCount ? "" : " disabled") + '>取消必测</button>'
+      + '<button class="btn sm ghost" type="button" data-plan-remove-sel' + (selCount ? "" : " disabled") + '>移出选中</button>'
       + '<span class="plan-sel-count" data-plan-sel-count>已选 ' + selCount + ' / ' + cs.length + '</span>'
       + '</div>';
   }
+  var viewCs = planResultFilter === "all" ? cs : cs.filter(function(c){
+    return planResultFilter === "none" ? !c.result : c.result === planResultFilter;
+  });
+  var filterNote = planResultFilter === "all" ? ""
+    : '<div class="plan-filter-note">已筛选「' + esc(PLAN_RESULT_FILTER_LABEL[planResultFilter] || planResultFilter) + '」'
+      + viewCs.length + ' / ' + cs.length + ' 条'
+      + '<button class="btn sm ghost" type="button" data-plan-stat="all">清除筛选</button></div>';
   var rows = "";
   if(!cs.length){
     rows = UI.emptyState({
       icon: "checklist", title: "计划里还没有用例",
       text: editable ? "点「圈选用例」从项目用例库挑一批。" : "该计划暂未圈选用例。"
     });
+  }else if(!viewCs.length){
+    rows = UI.emptyState({
+      icon: "checkCircle", title: "当前筛选下没有用例",
+      text: "点上方「圈选」数字，或点「清除筛选」恢复全部。"
+    });
   }else{
-    rows = cs.map(function(c){
+    rows = viewCs.map(function(c){
       /* 只读计划也占住勾选列，五格栅格才不会整体左移 */
       var chk = editable
         ? '<input type="checkbox" data-pcase="' + esc(c.caseId) + '"' + (planSel[c.caseId] ? " checked" : "")
@@ -8968,7 +9668,7 @@ function renderPlanDetail(){
         + '</div>';
     }).join("");
   }
-  box.innerHTML = head + acts + selBar + '<div class="tc-list">' + rows + '</div>' + planTimelineHTML();
+  box.innerHTML = head + acts + selBar + filterNote + '<div class="tc-list">' + rows + '</div>' + planTimelineHTML();
   syncPlanSelUI();
   planTimelineMount(p.id);
 }
@@ -8989,13 +9689,20 @@ function syncPlanSelUI(){
     all.disabled = !rows.length;
   }
   var cnt = box.querySelector("[data-plan-sel-count]");
-  if(cnt) cnt.textContent = "已选 " + n + " / " + rows.length;
+  /* 计数与批量按钮按全局勾选算：按结果筛选只影响列表展示，隐藏行上的勾选仍然生效 */
+  var total = planDetail && planDetail.cases ? planDetail.cases.length : rows.length;
+  var selTotal = n;
+  if(planDetail && planDetail.cases){
+    selTotal = 0;
+    planDetail.cases.forEach(function(c){ if(planSel[c.caseId]) selTotal++; });
+  }
+  if(cnt) cnt.textContent = "已选 " + selTotal + " / " + total;
   var clr = box.querySelector("[data-plan-clear]");
-  if(clr) clr.disabled = n === 0;
+  if(clr) clr.disabled = selTotal === 0;
   var assign = box.querySelector("[data-plan-assign-sel]");
-  if(assign) assign.disabled = n === 0;
+  if(assign) assign.disabled = selTotal === 0;
   var btn = box.querySelector("[data-plan-runs]");
-  if(btn) btn.textContent = "记录选中 " + n + " 条";
+  if(btn) btn.textContent = "记录选中 " + selTotal + " 条";
 }
 function planCaseIds(){
   return (planDetail && planDetail.cases || []).map(function(c){ return c.caseId; });
@@ -9054,6 +9761,35 @@ function newPlanBatchKey(){
     if(window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
   }catch(e){ /* 非安全上下文使用时间与随机串 */ }
   return "pb" + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+/* 计划内用例批量动作：复用单条接口的校验与审计，逐项返回结果 */
+function planSelectedCaseIds(){
+  var ids = [];
+  for(var k in planSel) if(planSel[k]) ids.push(k);
+  return ids;
+}
+function batchPlanRequired(required){
+  var plan = planDetail && planDetail.plan;
+  var ids = planSelectedCaseIds();
+  if(!plan) return;
+  if(!ids.length){ toast("先勾选要处理的用例", "warn"); return; }
+  API.post("/api/test-plans/" + encodeURIComponent(plan.id) + "/cases/batch-required",
+    { caseIds: ids, required: required }).then(function(res){
+    planBatchToast(required ? "标记必测" : "取消必测", res);
+    openPlanDetail(plan.id);
+  }).catch(function(ex){ toast(ex.message || "批量标记失败", "bad"); });
+}
+function batchPlanRemove(){
+  var plan = planDetail && planDetail.plan;
+  var ids = planSelectedCaseIds();
+  if(!plan) return;
+  if(!ids.length){ toast("先勾选要移出的用例", "warn"); return; }
+  if(!window.confirm("把选中的 " + ids.length + " 条用例移出计划？用例本身保留。")) return;
+  API.post("/api/test-plans/" + encodeURIComponent(plan.id) + "/cases/batch-remove", { caseIds: ids })
+    .then(function(res){
+      planBatchToast("移出计划", res);
+      openPlanDetail(plan.id);
+    }).catch(function(ex){ toast(ex.message || "批量移出失败", "bad"); });
 }
 function doPlanBatchRun(){
   /* 执行记录是追加写：连点会重复记一批结果，提交中直接忽略 */
@@ -9386,7 +10122,7 @@ function openPlanDialog(id, targetReqId){
   $("btnSavePlan").textContent = "保存";
   UI.openModal($("dlgPlan"), "input");
   var dialogSeq = ++planDialogSeq;
-  API.get("/api/versions", { reqId: planFormReqId }).then(function(vs){
+  API.get("/api/versions", { reqId: planFormReqId, includeCovering: 1 }).then(function(vs){
     if(dialogSeq !== planDialogSeq) return;
     var cur = $("pVersion").value;
     var html = '<option value="">不关联版本</option>', found = false;
@@ -9484,7 +10220,7 @@ function startPlanWizard(reqId){
   syncPwPane();
   UI.openModal($("dlgPlanWizard"), "input");
   var seq = ++pwSeq;
-  API.get("/api/versions", { reqId: reqId }).then(function(vs){
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(seq !== pwSeq) return;
     var html = '<option value="">不关联版本</option>';
     (vs || []).forEach(function(v){ html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>'; });
@@ -12679,10 +13415,36 @@ $("tcDefSearch").addEventListener("input", function(){
 });
 $("tcDefGroupBy").addEventListener("change", function(){
   defGroupBy = $("tcDefGroupBy").value;
+  if(!defGroupBy || defGroupBy2 === defGroupBy) defGroupBy2 = "";
   defGroupOpen = {};
   defectShown = DEFECT_PAGE;
   renderDefects();
 });
+$("tcDefGroupBy2").addEventListener("change", function(){
+  defGroupBy2 = $("tcDefGroupBy2").value;
+  defGroupOpen = {};
+  defectShown = DEFECT_PAGE;
+  renderDefects();
+});
+if($("tcDefQuick")) $("tcDefQuick").addEventListener("click", function(e){
+  var b = e.target.closest("[data-def-rel]");
+  if(!b) return;
+  defRel = b.getAttribute("data-def-rel");
+  defectShown = DEFECT_PAGE;
+  renderDefects();
+});
+if($("tcDefHead")) $("tcDefHead").addEventListener("click", function(e){
+  var b = e.target.closest("[data-def-sort]");
+  if(!b) return;
+  var key = b.getAttribute("data-def-sort");
+  var meta = DEFECT_SORTS[key];
+  if(!meta) return;
+  if(defSort === key) defSortDir = defSortDir === "asc" ? "desc" : "asc";
+  else { defSort = key; defSortDir = meta.dir; }
+  defectShown = DEFECT_PAGE;
+  renderDefects();
+});
+if($("tcDefExport")) $("tcDefExport").addEventListener("click", exportDefectCsv);
 $("tcDefReset").addEventListener("click", resetDefectFilters);
 function toggleDefectFilters(){
   var open = $("tcDefectBar").classList.toggle("is-expanded");
@@ -12747,11 +13509,12 @@ if($("pageActions")) $("pageActions").addEventListener("click", function(e){
   }else if(kind === "cov-export"){
     exportCoverageCsv();
   }else if(kind === "report-note"){
-    toast("口径：本页是项目当前状态，每个用例取最近一轮执行结果；通过率剔除跳过。发布放行看版本「发布检查」，按轮次导出用「按计划出报告」。", "info");
+    toast("口径：本页是项目当前状态，每个用例取最近一次执行；通过率剔除跳过。发布放行看版本「发布检查」，按轮次导出用「按计划出报告」。", "info");
   }else if(kind === "report-export"){
     var el = document.createElement("div");
     el.className = "menu";
     el.innerHTML = '<div class="menu-title">导出报告</div>'
+      + '<button class="menu-item" type="button" data-rep-export="brief">复制简报</button>'
       + '<button class="menu-item" type="button" data-rep-export="csv">导出 CSV</button>'
       + '<button class="menu-item" type="button" data-rep-export="doc">导出 Word</button>'
       + '<button class="menu-item" type="button" data-rep-export="pdf">导出 PDF</button>';
@@ -12760,7 +13523,8 @@ if($("pageActions")) $("pageActions").addEventListener("click", function(e){
       if(!item) return;
       var fmt = item.getAttribute("data-rep-export");
       UI.closeAllPops();
-      if(fmt === "csv") exportTestReport();
+      if(fmt === "brief") openReportBrief();
+      else if(fmt === "csv") exportTestReport();
       else if(fmt === "doc") exportTestReportDoc();
       else printTestReport();
     });
@@ -13016,11 +13780,43 @@ $("tcPlans").addEventListener("click", function(e){
   if((b = e.target.closest("[data-plan-back]"))){
     planDetailSeq++; planDetail = null; renderPlans(); refreshPlansQuiet(); return;
   }
+  if(e.target.closest("[data-plan-ai]")){
+    var aiPlan = planDetail && planDetail.plan;
+    if(aiPlan){
+      openAssistantWith("帮我看下测试计划「" + cut(aiPlan.name, 40) + "」的执行情况：进度、通过率、必测用例还有哪些没通过，需求覆盖率怎么样？");
+    }
+    return;
+  }
+  if(e.target.closest("[data-plan-scope-toggle]")){
+    var scopePlan = planDetail && planDetail.plan;
+    if(scopePlan){ planScopeOpen[scopePlan.id] = !planScopeOpen[scopePlan.id]; renderPlanDetail(); }
+    return;
+  }
+  /* 列表勾选与批量动作：勾选框点击不触发整行打开 */
+  if(e.target.closest("[data-plan-check],[data-plan-list-all]")) return;
+  if(e.target.closest("[data-plan-bulk-version]")){ openPlanBulkVersionDialog(); return; }
+  if((b = e.target.closest("[data-plan-bulk-status]"))){ runPlanBulkStatus(b.dataset.planBulkStatus); return; }
+  if(e.target.closest("[data-plan-bulk-del]")){ deletePlanBulk(); return; }
   if((b = e.target.closest("[data-plan-failures]"))){ openPlanFailureDrawer(); return; }
+  if((b = e.target.closest("[data-plan-stat]"))){
+    var pf = b.dataset.planStat;
+    /* 转缺陷数字是动作不是筛选：直接进失败处理并切到「已关联」 */
+    if(pf === "defect"){ openPlanFailureDrawer("linked"); return; }
+    planResultFilter = pf;
+    renderPlanDetail();
+    return;
+  }
   if((b = e.target.closest("[data-plan-failure-continue]"))){ continuePlanUnexecuted(); return; }
   if((b = e.target.closest("[data-plan-edit]"))){ openPlanDialog(b.dataset.planEdit); return; }
   if((b = e.target.closest("[data-plan-del]"))){ deletePlan(b.dataset.planDel); return; }
   if((b = e.target.closest("[data-plan-status]"))){ planStatusTo(b.dataset.planStatus); return; }
+  if(e.target.closest("[data-plan-report]")){
+    /* 报告只落到单项目：先把范围收到计划所属项目，再切报告页签 */
+    var repPlan = planDetail && planDetail.plan;
+    if(repPlan && repPlan.reqId) setTcProject(repPlan.reqId);
+    setTcMode("report");
+    return;
+  }
   if((b = e.target.closest("[data-plan-import-version]"))){
     var impPlan = planDetail && planDetail.plan;
     if(impPlan) openVersionCaseImport(impPlan.id, impPlan.versionId, { onDone: function(){ openPlanDetail(impPlan.id); } });
@@ -13054,6 +13850,8 @@ $("tcPlans").addEventListener("click", function(e){
     openPlanAssignPicker(b, [b.dataset.planAssign], assignCase ? assignCase.assigneeUserId : "");
     return;
   }
+  if((b = e.target.closest("[data-plan-required-sel]"))){ batchPlanRequired(b.dataset.planRequiredSel === "1"); return; }
+  if(e.target.closest("[data-plan-remove-sel]")){ batchPlanRemove(); return; }
   if((b = e.target.closest("[data-plan-runs]"))){ doPlanBatchRun(); return; }
   if((b = e.target.closest("[data-plan-csv]"))){ exportPlanCsv(); return; }
   if((b = e.target.closest("[data-pbatch]"))){
@@ -13083,6 +13881,21 @@ $("tcPlans").addEventListener("click", function(e){
   }
 });
 $("tcPlans").addEventListener("change", function(e){
+  if(e.target.closest("[data-plan-list-all]")){
+    var on = e.target.checked;
+    filteredPlans().filter(planListPickable).forEach(function(p){
+      if(on) planListSel[p.id] = true; else delete planListSel[p.id];
+    });
+    syncPlanListSelUI();
+    return;
+  }
+  var lc = e.target.closest("[data-plan-check]");
+  if(lc){
+    if(lc.checked) planListSel[lc.dataset.planCheck] = true;
+    else delete planListSel[lc.dataset.planCheck];
+    syncPlanListSelUI();
+    return;
+  }
   if(e.target.closest("[data-plan-select-all]")){
     var allOn = e.target.checked;
     planSel = {};
@@ -14266,6 +15079,13 @@ $("runsList").addEventListener("click", function(e){
     });
     return;
   }
+  var diagnose = e.target.closest("[data-run-diagnose]");
+  if(diagnose){
+    var dcase = caseById(runsCaseId);
+    var dtitle = (dcase && dcase.title) || runsCaseTitle || "这条用例";
+    openAssistantWith("用例「" + cut(dtitle, 40) + "」最近的执行失败了，请结合执行记录、逐步结果和失败证据帮我诊断原因。");
+    return;
+  }
   var bug = e.target.closest("[data-run-bug]");
   if(bug){ openTaskById(bug.dataset.runBug); return; }
   var defect = e.target.closest("[data-run-defect]");
@@ -14374,6 +15194,7 @@ if($("tcReport")){
     if(e.target.closest("[data-tc-report-csv]")){ exportTestReport(); return; }
     if(e.target.closest("[data-tc-report-doc]")){ exportTestReportDoc(); return; }
     if(e.target.closest("[data-tc-report-print]")){ printTestReport(); return; }
+    if(e.target.closest("[data-tc-report-brief]")){ openReportBrief(); return; }
     var reportPlanBtn = e.target.closest("[data-tc-report-plan]");
     if(reportPlanBtn){ openReportPlanPicker(reportPlanBtn); return; }
     var evPlan = e.target.closest("[data-rep-evidence-plan]");
@@ -14577,10 +15398,19 @@ function aiContext(){
     out.caseId = dc.id;
     if(dc.reqId) out.projectId = dc.reqId;
   }
+  /* 执行历史 / 执行记录弹窗：把当前用例带给诊断，避免只靠标题关键词检索 */
+  if(runsCaseId){
+    out.caseId = runsCaseId;
+    var rc = caseById(runsCaseId);
+    if(rc && rc.reqId) out.projectId = rc.reqId;
+    if(runsDetailPlanId && !out.testPlanId) out.testPlanId = runsDetailPlanId;
+  }
   if(planDetail && planDetail.plan && planDetail.plan.id){
     out.testPlanId = planDetail.plan.id;
     if(!out.projectId && planDetail.plan.reqId) out.projectId = planDetail.plan.reqId;
   }
+  if(!out.projectId && caseReqId) out.projectId = caseReqId;
+  out.subView = tcMode;
   return out;
 }
 

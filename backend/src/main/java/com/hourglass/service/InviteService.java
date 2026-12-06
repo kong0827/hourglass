@@ -351,6 +351,8 @@ public class InviteService {
             pm.setProjectId(grant.getProjectId());
             pm.setUserId(userId);
             pm.setAccess(access);
+            /* 邀请上预分配的是项目级明确授权，之后项目集变更不应改写 */
+            pm.setOrigin(ProjectAccessService.ORIGIN_PROJECT);
             projectMemberMapper.upsert(pm);
             applied++;
         }

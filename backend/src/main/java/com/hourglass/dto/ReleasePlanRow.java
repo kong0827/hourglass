@@ -45,4 +45,6 @@ public class ReleasePlanRow {
     private String notes;
     private String risks;
     private Integer plannedTaskCount;
+    /** 关注该计划的人数（version_release_plan_watch）。 */
+    private Integer watcherCount;
 }

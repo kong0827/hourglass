@@ -29,7 +29,8 @@ class AiToolRegistryTest {
 
     private static final List<String> READS = Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace", "release_readiness",
-            "team_load", "demand_gaps", "change_log");
+            "team_load", "demand_gaps", "change_log",
+            "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week");
 
     @Test
     void writeToolsAreRegistered() {

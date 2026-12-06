@@ -928,6 +928,66 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .access-save-state[data-kind="saving"]::before{background:var(--primary);}
 .access-save-state[data-kind="error"]{color:var(--danger-fg);}
 .access-save-state[data-kind="error"]::before{background:var(--danger);}
+/* 项目集分组：右侧「分配项目」抽屉（原型 project-set-access-2026-12-06） */
+.access-drawer-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 20px;border-bottom:1px solid var(--border);background:var(--surface);}
+.access-drawer-summary .sum-label{font-size:11.5px;color:var(--text-3);margin-right:2px;}
+.sum-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:11px;color:var(--text-2);white-space:nowrap;}
+.sum-chip i{width:6px;height:6px;border-radius:50%;background:var(--text-4);display:block;}
+.sum-chip.w i{background:var(--primary);}
+.sum-chip.t i{background:var(--info);}
+.sum-chip.r i{background:var(--warning);}
+.sum-chip.n i{background:var(--text-4);}
+.sum-chip.o{margin-left:auto;border-color:var(--warning-border);background:var(--warning-soft);color:var(--warning-fg);}
+.sum-chip.o i{background:var(--warning);}
+.access-assign-tools .access-rule-hint{margin:0;font-size:11.5px;line-height:17px;color:var(--text-3);}
+.access-assign-tools .access-rule-hint b{color:var(--text-2);font-weight:600;}
+.access-assign-body{padding:12px 14px 20px;background:var(--bg-app);}
+.access-assign-list{gap:10px;}
+.set-group{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);overflow:hidden;box-shadow:0 1px 2px rgba(16,24,40,.05);}
+.set-head{display:flex;align-items:center;gap:9px;padding:9px 12px 9px 9px;background:var(--group-band);border-bottom:1px solid var(--border);border-left:3px solid var(--set-color,var(--primary));}
+.set-group.neutral .set-head{background:var(--surface-sunken);border-left-color:var(--border-strong);}
+.set-toggle{flex:0 0 24px;width:24px;height:24px;border-radius:var(--r-xs);display:grid;place-items:center;color:var(--text-3);background:none;border:0;cursor:pointer;}
+.set-toggle:hover{background:rgba(16,24,40,.06);color:var(--text);}
+.set-toggle svg{width:15px;height:15px;transition:transform .16s ease;}
+.set-toggle[aria-expanded="false"] svg{transform:rotate(-90deg);}
+.set-dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--set-color,var(--primary));}
+.set-group.neutral .set-dot{background:var(--border-strong);}
+.set-title{flex:1 1 auto;min-width:0;line-height:1;}
+.set-title b{display:block;font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.set-title span{display:block;margin-top:3px;font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.set-access{flex:0 0 auto;display:flex;align-items:center;gap:6px;}
+.set-access>span{font-size:10.5px;color:var(--text-3);white-space:nowrap;}
+.access-assign-sheet .access-select{appearance:none;-webkit-appearance:none;height:32px;min-width:0;cursor:pointer;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface) var(--select-chevron) no-repeat right 9px center/14px;
+  padding:0 27px 0 9px;font-size:12px;color:var(--text);outline:none;}
+.access-assign-sheet .access-select:focus{border-color:var(--primary);box-shadow:var(--ring-focus);}
+.access-assign-sheet .access-select:hover{border-color:var(--border-strong);}
+.access-assign-sheet .access-select.is-test{border-color:var(--info-border);background-color:var(--info-soft);color:var(--info-fg);}
+.access-assign-sheet .access-select.is-read{border-color:var(--warning-border);background-color:var(--warning-soft);color:var(--warning-fg);}
+.access-assign-sheet .access-select.is-none{background-color:var(--surface-sunken);color:var(--text-3);}
+.access-assign-sheet .access-select.is-inherit{border-style:dashed;border-color:var(--border-strong);color:var(--text-2);background-color:var(--surface);}
+.access-assign-sheet .access-select.is-unset{border-style:dashed;border-color:var(--border-strong);color:var(--text-3);background-color:var(--surface);}
+.set-access .access-select{width:132px;height:30px;font-size:11.5px;}
+.set-note{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 36px;border-bottom:1px solid var(--border);background:var(--surface-sunken);font-size:11px;line-height:16px;color:var(--text-3);}
+.set-note button{margin-left:auto;color:var(--primary);font-size:11px;white-space:nowrap;background:none;border:0;cursor:pointer;}
+.set-note button:hover{text-decoration:underline;}
+.project-row{display:flex;align-items:center;gap:12px;padding:8px 14px 8px 36px;border-bottom:1px solid var(--border);background:var(--surface);}
+.project-row:last-child{border-bottom:0;}
+.project-row.overridden{background:var(--warning-soft);}
+.project-name{flex:1 1 auto;min-width:0;}
+.project-name .nm{display:flex;align-items:center;gap:6px;min-width:0;}
+.project-name b{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.project-name .code{flex:0 0 auto;font-family:var(--font-mono,monospace);font-size:10px;color:var(--text-4);white-space:nowrap;}
+.project-name small{display:block;margin-top:2px;font-size:10.5px;line-height:15px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.override-tag{flex:0 0 auto;height:17px;padding:0 5px;border-radius:var(--r-micro,4px);display:inline-flex;align-items:center;font-size:10px;font-weight:600;color:var(--warning-fg);background:var(--warning-soft);border:1px solid var(--warning-border);}
+.project-row .access-select{flex:0 0 158px;width:158px;}
+@media (max-width:639px){
+  .set-head{flex-wrap:wrap;}
+  .set-access{margin-left:27px;}
+  .project-row{padding-left:14px;}
+  .set-note{padding-left:14px;}
+  .project-row .access-select{flex:0 0 128px;width:128px;}
+}
 .member-project-config{min-width:0;}
 .member-project-nav{display:flex;align-items:center;gap:8px;}
 .member-project-nav>.icon-btn{flex:0 0 32px;width:32px;min-width:32px;padding:0;}
