@@ -893,11 +893,23 @@ function save(){
       idempotencyKey: idemKey()
     });
     return API.post(base + "/release", confirm).then(function(record){
-      toast("发布已记录：" + releaseEnvironmentName(record.environment) + " · "
+      var msg = "发布已记录：" + releaseEnvironmentName(record.environment) + " · "
         + (record.result === "success" ? "成功" : "失败")
         + (record.operation === "rollback" ? " · 回滚" : record.operation === "redeploy" ? " · 重部署" : "")
-        + "（事实已保存，不可修改）", "fs");
+        + "（事实已保存，不可修改）";
+      /* 成功且非回滚的生产发布才会生成交付说明；其余结果没有可确认的对外版本 */
+      var deliverable = record.result === "success" && record.environment === "production"
+        && record.operation !== "rollback";
       window.dispatchEvent(new CustomEvent("ds:delivery-changed", { detail:{ reqId:reqId } }));
+      if(deliverable){
+        UI.toastAction(msg, "去确认交付说明", function(){
+          import("./delivery.js").then(function(m){
+            m.openDeliveryNote(record.versionId || versionId, record.id || "");
+          }).catch(function(){ toast("打不开交付说明", "bad"); });
+        }, "fs", 12000);
+      }else{
+        toast(msg, "fs");
+      }
       leave();
     });
   }).catch(function(ex){
@@ -917,14 +929,55 @@ export function enterRecordView(){
   if(!host) return;
   var route = parseRoute();
   if(!route || !route.versionId){
-    host.innerHTML = '<div class="record-page"><div class="panel"><div class="panel-head"><h3>记录发布</h3></div>'
-      + '<div class="stack"><p class="hint">缺少版本参数，请从版本详情的「发布」页签进入。</p>'
-      + '<div class="rel-empty-acts"><button class="btn sm" type="button" data-rec-back>去版本列表</button></div></div></div></div>';
-    var back = host.querySelector("[data-rec-back]");
-    if(back) back.addEventListener("click", function(){ showView("phase"); });
+    renderVersionPicker();
     return;
   }
   load(route);
+}
+/* 从侧栏直接进来（无版本参数）：就地选一个未收尾的版本，不必先绕到版本详情 */
+function renderVersionPicker(){
+  host.innerHTML = '<div class="record-page"><div class="panel"><div class="panel-head"><h3>记录发布</h3></div>'
+    + '<div class="stack"><p class="hint">选择要记录发布事实的版本。记录的是已经发生的发布；打算何时发布、交付什么，请到「发布计划」维护。</p>'
+    + '<div class="field" style="max-width:460px"><label for="recPickVer">版本</label>'
+    + '<select class="input" id="recPickVer" data-rec-pick disabled><option>版本加载中…</option></select></div>'
+    + '<div class="rel-empty-acts"><button class="btn sm primary" type="button" data-rec-pick-go disabled>开始记录</button>'
+    + '<button class="btn sm" type="button" data-rec-pick-set hidden>去项目集版本补记</button>'
+    + '<button class="btn sm" type="button" data-rec-back>去版本列表</button></div></div></div></div>';
+  var back = host.querySelector("[data-rec-back]");
+  if(back) back.addEventListener("click", function(){ showView("phase"); });
+  var goSet = host.querySelector("[data-rec-pick-set]");
+  if(goSet) goSet.addEventListener("click", function(){ showView("set-versions"); });
+  var sel = host.querySelector("[data-rec-pick]");
+  var go = host.querySelector("[data-rec-pick-go]");
+  API.get("/api/versions/cross-project").then(function(rows){
+    var list = (rows || []).filter(function(r){
+      return r && r.versionId && !r.releasedAt && !/released|closed|canceled/i.test(String(r.versionStatus || ""));
+    }).sort(function(a, b){
+      return String(a.targetDate || "9999-12-31").localeCompare(String(b.targetDate || "9999-12-31"));
+    });
+    if(!list.length){
+      sel.innerHTML = '<option value="">没有可记录发布的版本</option>';
+      var hint = host.querySelector(".hint");
+      if(hint) hint.textContent = "当前没有待记录的版本。已发布版本如需补记某个项目，去「项目集版本」在版本行点「补记发布」。";
+      if(goSet) goSet.hidden = false;
+      return;
+    }
+    sel.innerHTML = list.map(function(r){
+      var when = r.targetDate ? "目标 " + String(r.targetDate).slice(5, 10) : "未定日期";
+      return '<option value="' + esc(r.versionId) + '" data-pick-req="' + esc(r.reqId || "") + '">'
+        + esc(r.versionName || "未命名版本") + ' · ' + esc(r.projectName || "") + ' · ' + esc(when) + '</option>';
+    }).join("");
+    sel.disabled = false;
+    go.disabled = false;
+    go.addEventListener("click", function(){
+      var opt = sel.options[sel.selectedIndex];
+      if(!opt || !opt.value) return;
+      openRecordPage({ versionId: opt.value, reqId: opt.getAttribute("data-pick-req") || "" });
+    });
+  }).catch(function(ex){
+    sel.innerHTML = '<option value="">版本加载失败</option>';
+    host.querySelector(".hint").textContent = ex && ex.message || "版本加载失败，请稍后重试";
+  });
 }
 export function refreshFromHash(){
   var route = parseRoute();

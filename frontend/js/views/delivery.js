@@ -23,7 +23,7 @@ var planId = null;
 var loadSeq = 0;
 var editMode = false, editingField = null;
 var risksExpanded = false;
-var dirty = false, saving = false, saveQueued = false, saveTimer = null;
+var dirty = false, saving = false, saveQueued = false, saveTimer = null, savePromise = null;
 var saveState = "idle";
 var pickerDim = "version", pickerRows = null, pickerQuery = "";
 var planRows = null, planQuery = "", planStatusFilter = "all";
@@ -43,7 +43,7 @@ function base() {
 }
 function resetDocState() {
   editMode = false; editingField = null; dirty = false; saveState = "idle"; risksExpanded = false;
-  saveQueued = false;
+  saveQueued = false; savePromise = null;
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
 }
 
@@ -765,7 +765,9 @@ function currentScopeId() {
 function saveNow(silent) {
   if (!data || D().locked(data) || !data.canEdit) return Promise.resolve(null);
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  if (saving) { saveQueued = true; return Promise.resolve(null); }
+  /* 已有保存在途：排队并把它返回。等它的调用方（如冻结导出）必须等到落库完成，
+     否则快照先锁定、在途响应后到会把锁定态覆盖回可编辑 */
+  if (saving) { saveQueued = true; return savePromise || Promise.resolve(null); }
   saving = true;
   saveState = "saving";
   paintSaveState();
@@ -773,7 +775,7 @@ function saveNow(silent) {
   var body = saveBody();
   /* 提交的这一版已经发出去；之后再改会重新把 dirty 置真，响应回来时据此决定是否覆盖 */
   dirty = false;
-  return API.put(base(), body).then(function (resp) {
+  savePromise = API.put(base(), body).then(function (resp) {
     /* 保存期间又切了对象：这份响应属于旧对象，丢弃 */
     if (resp && respScopeId(resp) === reqScope) {
       if (dirty) {
@@ -805,6 +807,7 @@ function saveNow(silent) {
     if (saveQueued) { saveQueued = false; return saveNow(true); }
     return r;
   });
+  return savePromise;
 }
 /* 改写中的段落先落到 data，再重绘，避免控制区一动就丢掉正在输入的文字 */
 function harvestEditing() {
@@ -982,7 +985,7 @@ function onClick(e) {
     D().pendingFields(data).forEach(confirmField);
     markDirty();
     renderDoc();
-    toast("已确认全部对外表述，导出前请再通读一遍", "fs");
+    UI.toastAction("已确认全部对外表述，导出前请再通读一遍", "去导出", function(){ openExport(); }, "fs", 10000);
     return;
   }
   if (act === "restore") {
@@ -1242,6 +1245,12 @@ function freezeForExport() {
 }
 function doExport(layer) {
   if (busyAction) return;
+  /* 导出前取能否分享：快照返回的 canShare 只表示是否已有分享链接，不能当权限用 */
+  var shareable = !!(data && data.canShare);
+  function nextShare(msg, plainMsg) {
+    if (shareable) UI.toastAction(msg, "去分享", function () { openShare(); }, "fs", 12000);
+    else if (plainMsg) toast(plainMsg, "fs");
+  }
   busyAction = true;
   var go = layer.querySelector("#dlExportGo");
   if (go) { go.disabled = true; go.textContent = "处理中…"; }
@@ -1251,19 +1260,21 @@ function doExport(layer) {
     if (fmt === "md") {
       var md = D().markdown(snapshot);
       triggerDownload(name + ".md", md, "text/markdown;charset=utf-8");
-      copyToClipboard(md, "已下载并复制 Markdown", "已下载 .md（复制失败可手动选择）");
+      copyToClipboard(md, "已下载并复制 Markdown", "已下载 .md（复制失败可手动选择）",
+        shareable ? { label: "去分享", run: function () { openShare(); } } : null);
       removeModal(layer);
       return;
     }
     if (fmt === "html") {
       return inlineCSS().then(function (css) {
         triggerDownload(name + ".html", D().htmlDocument(snapshot, css), "text/html;charset=utf-8");
-        toast("已下载独立 HTML", "fs");
+        nextShare("已下载独立 HTML，可同时生成只读分享链接", "已下载独立 HTML");
         removeModal(layer);
       });
     }
     removeModal(layer);
     printDeliveryPaper(D().sheetMarkup(snapshot, { readonly: true, clean: true, a4: true, plainLinks: isPlanData(snapshot) }));
+    nextShare("打印版已打开；同一份快照可生成只读分享链接", "");
     return null;
   }).catch(function (ex) {
     toast(ex && ex.message || "导出失败", "bad");

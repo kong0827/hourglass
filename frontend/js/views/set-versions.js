@@ -1136,6 +1136,7 @@ function refreshReleaseSummary(){
 function saveRelease(){
   syncReleaseInputs();
   if(busy || !rel) return;
+  var relVersionId = rel.versionId, relEnv = rel.env;
   var selected = releaseSelectedIds();
   if(!selected.length){ toast("请至少选择 1 个项目", "warn"); return; }
   var tasks = releaseTasks();
@@ -1149,12 +1150,14 @@ function saveRelease(){
   if(!dev){ toast("未关联计划或含未就绪项目时必须填写偏差说明", "warn"); focusField("#svRelDev"); return; }
   var cov = releaseCoverage();
   var names = selected.map(projectName);
+  var fullCoverage = selected.length >= cov.filter(function(c){ return !c.released; }).length;
+  var remaining = cov.filter(function(c){ return !c.released && selected.indexOf(c.projectId) < 0; });
   var body = {
     planId: null,
     occurredAt: at.toISOString(),
     environment: rel.env,
     targetKeys: names,
-    coverage: selected.length >= cov.filter(function(c){ return !c.released; }).length ? "full" : "partial",
+    coverage: fullCoverage ? "full" : "partial",
     operation: "deploy",
     executorUserId: rel.executor,
     actualTaskIds: tasks.map(function(t){ return t.id; }),
@@ -1182,8 +1185,22 @@ function saveRelease(){
   }).then(function(record){
     busy = false;
     closeSheet();
-    toast("发布已记录：" + releaseEnvironmentName(record && record.environment) + " · 成功"
-      + "（事实已保存，不可修改）", "fs");
+    var env = (record && record.environment) || relEnv;
+    /* 只有生产且本次覆盖全部待发布项目，才收口成一个可对外确认的版本；
+       部分发布仍留在本页补记，staging/test 不产生交付说明 */
+    var deliverable = "production" === env && fullCoverage;
+    var msg = "发布已记录：" + releaseEnvironmentName(env) + " · 成功（"
+      + (remaining.length ? "还剩 " + remaining.length + " 个项目未发布；" : "")
+      + "事实已保存，不可修改）";
+    if(deliverable){
+      UI.toastAction(msg, "去确认交付说明", function(){
+        import("./delivery.js").then(function(m){
+          m.openDeliveryNote((record && record.versionId) || relVersionId, (record && record.id) || "");
+        }).catch(function(){ toast("打不开交付说明", "bad"); });
+      }, "fs", 12000);
+    }else{
+      toast(msg, "fs");
+    }
     state.tab = "versions";
     loadSet(true);
     window.dispatchEvent(new CustomEvent("ds:delivery-changed", { detail:{ reqId: record && record.reqId } }));
@@ -1384,22 +1401,6 @@ function onLayerChange(e){
     if(nextBody) nextBody.scrollTop = scrollTop;
     return;
   }
-  if(!nv) return;
-  if(e.target.matches("[data-sv-nv-owner]")){
-    syncNvInputs();
-    var owner = projectById(nv.ownerId);
-    if(owner && !isContainer(owner)) nv.cov[owner.id] = true;
-    renderNewSheet();
-    return;
-  }
-  if(e.target.matches("[data-sv-nv-cov]")){
-    nv.cov[e.target.dataset.svNvCov] = e.target.checked;
-    var count = layer.querySelector("[data-sv-nv-count]");
-    if(count) count.textContent = nvCoverage().length;
-    var save = layer.querySelector("[data-sv-nv-save]");
-    if(save) save.disabled = !nvCoverage().length;
-    return;
-  }
   if(rel && e.target.matches("[data-sv-rel-cov]")){
     rel.selected[e.target.dataset.svRelCov] = e.target.checked;
     refreshReleaseSummary();
@@ -1407,6 +1408,21 @@ function onLayerChange(e){
   }
   if(rel && (e.target.id === "svRelEnv")){
     syncReleaseInputs();
+    return;
+  }
+  if(nv && e.target.matches("[data-sv-nv-owner]")){
+    syncNvInputs();
+    var owner = projectById(nv.ownerId);
+    if(owner && !isContainer(owner)) nv.cov[owner.id] = true;
+    renderNewSheet();
+    return;
+  }
+  if(nv && e.target.matches("[data-sv-nv-cov]")){
+    nv.cov[e.target.dataset.svNvCov] = e.target.checked;
+    var count = layer.querySelector("[data-sv-nv-count]");
+    if(count) count.textContent = nvCoverage().length;
+    var save = layer.querySelector("[data-sv-nv-save]");
+    if(save) save.disabled = !nvCoverage().length;
     return;
   }
 }

@@ -261,9 +261,10 @@ async function main(){
     assert(rec.hash.indexOf("/record?") >= 0 && rec.hash.indexOf("planId=") >= 0, "落地记录页且带计划：" + rec.hash);
     assert(rec.secs.length === 3, "三段引导：" + rec.secs.join(" / "));
     assert(rec.envCards.length === 3 && rec.envCards.every(Boolean), "环境三选一：" + rec.envCards.join("/"));
-    assert(rec.resCards.length === 3, "结果三选一：" + rec.resCards.join("/"));
+    assert(rec.resCards.length === 4, "结果四选一：" + rec.resCards.join("/"));
     assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(rec.time), "默认时间已填：" + rec.time);
-    assert(rec.artifact === "manual", "默认制品 manual");
+    /* 有历史生产成功记录时制品会沿用上一条，没有时留空；两态都合法 */
+    assert(typeof rec.artifact === "string", "制品输入框可读（当前：" + (rec.artifact || "留空") + "）");
     assert(rec.compare.length === 4, "计划比对四行：" + rec.compare.length);
     assert(rec.side.join(",") === "填写说明,本次发布将计入", "右栏说明：" + rec.side.join(","));
     assert(rec.affects.length > 0, "右栏计入预览：" + rec.affects);
@@ -375,6 +376,29 @@ async function main(){
     if(saveOutcome !== "left") throw new Error("保存未通过：" + saveOutcome);
     await waitFor(`document.body.dataset.view === "version"`, "回到版本页", 20000);
     await sleep(1000);
+    /* 8b. 成功后必须递出下一步：toast 提供「去确认交付说明」，点开落到本版本交付说明 */
+    const nextToast = await evaluate(`(() => {
+      const b = [...document.querySelectorAll(".toast button")].find(x => /去确认交付说明/.test(x.textContent));
+      return b ? b.textContent.trim() : "";
+    })()`);
+    assert(nextToast === "去确认交付说明", "保存后 toast 提供「去确认交付说明」");
+    if(nextToast){
+      await evaluate(`(() => {
+        const b = [...document.querySelectorAll(".toast button")].find(x => /去确认交付说明/.test(x.textContent));
+        if(b) b.click();
+        return true;
+      })()`);
+      await waitFor(`document.body.dataset.view === "delivery" && !!document.querySelector(".dl-banner")`, "交付说明", 20000);
+      const dlText = await evaluate(`document.querySelector(".dl-banner").innerText.replace(/\\s+/g, " ")`);
+      assert(dlText.length > 0, "toast 动作打开本版本交付说明：" + dlText.slice(0, 40));
+      await shot("b3-record-to-delivery-1440");
+      /* 回到版本页继续原有校验 */
+      const pickedReqId = (rec.hash.match(/[?&]reqId=([^&]+)/) || [])[1] || "";
+      await call("Page.navigate", { url: BASE + "/#/version?id=" + encodeURIComponent(picked.id)
+        + "&reqId=" + encodeURIComponent(pickedReqId) + "&tab=releases" });
+      await waitFor(`document.body.dataset.view === "version" && !!document.querySelector("#view-version .vd-tl-item")`, "回到版本页", 20000);
+      await sleep(800);
+    }
     const afterState = await evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");
       const rows = await API.get("/api/versions/" + encodeURIComponent(${JSON.stringify(picked.id)}) + "/release-records");

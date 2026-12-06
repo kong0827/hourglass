@@ -652,7 +652,14 @@ import { icon } from "./icons.js";
   }
 
   /* ==================== 剪贴板 ==================== */
-  function copyText(text, okMsg, failMsg) {
+  function copyText(text, okMsg, failMsg, action) {
+    function announce(ok) {
+      if (ok && action && action.label && typeof action.run === "function") {
+        toastAction(okMsg || "已复制到剪贴板", action.label, action.run, "fs", 12000);
+      } else {
+        toast(ok ? (okMsg || "已复制到剪贴板") : (failMsg || "复制失败，请手动复制"), ok ? "fs" : "bad");
+      }
+    }
     function fallback() {
       var ta = document.createElement("textarea");
       ta.value = text;
@@ -660,15 +667,12 @@ import { icon } from "./icons.js";
       ta.style.opacity = "0";
       document.body.appendChild(ta);
       ta.select();
-      try { document.execCommand("copy"); toast(okMsg || "已复制到剪贴板", "fs"); }
-      catch (e) { toast(failMsg || "复制失败，请手动复制", "bad"); }
+      try { document.execCommand("copy"); announce(true); }
+      catch (e) { announce(false); }
       document.body.removeChild(ta);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(
-        function () { toast(okMsg || "已复制到剪贴板", "fs"); },
-        fallback
-      );
+      navigator.clipboard.writeText(text).then(function () { announce(true); }, fallback);
     } else { fallback(); }
   }
 
