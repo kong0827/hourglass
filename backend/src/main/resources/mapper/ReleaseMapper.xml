@@ -264,7 +264,7 @@
         WHERE x.workspace_id = rp.workspace_id AND x.plan_id = rp.id
           AND pr.archived_at IS NULL
           <if test="_parameter.containsKey('reqId') and reqId != null">AND v.req_id = #{reqId}</if>
-          <if test="setId != null">AND pr.set_id = #{setId}</if>
+          <if test="_parameter.containsKey('setId') and setId != null">AND pr.set_id = #{setId}</if>
           <if test="viewerId != null">
             AND NOT EXISTS (SELECT 1 FROM project_member pm
               WHERE pm.workspace_id = x.workspace_id AND pm.project_id = v.req_id
