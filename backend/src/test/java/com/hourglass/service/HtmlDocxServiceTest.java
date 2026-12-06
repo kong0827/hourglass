@@ -133,8 +133,7 @@ public class HtmlDocxServiceTest {
             XWPFRun headingRun = doc.getParagraphs().get(0).getRuns().get(0);
             XWPFRun bodyRun = doc.getParagraphs().get(1).getRuns().get(0);
             assertTrue(headingRun.isBold(), "标题应加粗");
-            assertTrue(headingRun.getFontSizeAsDouble() != null && headingRun.getFontSizeAsDouble() >= 28,
-                    "二级标题应为 14 磅（28 半磅）");
+            assertEquals(14.0, headingRun.getFontSizeAsDouble(), 0.01, "二级标题应为 14 磅");
             assertTrue(!bodyRun.isBold(), "正文不应被连带加粗");
         }
     }
@@ -166,6 +165,52 @@ public class HtmlDocxServiceTest {
             assertTrue(doc.getParagraphs().get(0).getText().startsWith("•"));
             assertTrue(doc.getParagraphs().get(0).getText().contains("项目一"));
             assertTrue(doc.getParagraphs().get(1).getText().contains("项目二"));
+        }
+    }
+
+    /** 行内字号 / 字体要写进 run，不能只剩统一的正文样式。 */
+    @Test
+    public void exportKeepsInlineFontSizeAndFamily() throws Exception {
+        String html = "<p><span style=\"font-size:20px;font-family:楷体\">大号楷体</span></p>";
+
+        byte[] docx = new HtmlDocxService().toDocx(html);
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            XWPFRun run = doc.getParagraphs().get(0).getRuns().get(0);
+            assertEquals(15.0, run.getFontSizeAsDouble(), 0.01, "20px 应为 15 磅");
+            String xml = doc.getDocument().getBody().xmlText();
+            assertTrue(xml.contains("w:sz w:val=\"30\""), xml);
+            assertTrue(xml.contains("w:eastAsia=\"楷体\""), xml);
+        }
+    }
+
+    /** 西文字体只作用于西文，中文字体不能被顶掉，否则中文回落到 Word 任意默认字体。 */
+    @Test
+    public void exportKeepsChineseFontForWesternFamily() throws Exception {
+        byte[] docx = new HtmlDocxService().toDocx("<p><span style=\"font-family:Arial\">中文Arial</span></p>");
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            String xml = doc.getDocument().getBody().xmlText();
+            assertTrue(xml.contains("w:ascii=\"Arial\""), xml);
+            assertTrue(xml.contains("w:eastAsia=\"微软雅黑\""), xml);
+        }
+    }
+
+    /** 代码块字号按 9.5 磅写，和行内代码一致，不能整块放大。 */
+    @Test
+    public void exportPreBlockUsesCodeSize() throws Exception {
+        byte[] docx = new HtmlDocxService().toDocx("<pre>var a = 1;</pre>");
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            assertEquals(9.5, doc.getParagraphs().get(0).getRuns().get(0).getFontSizeAsDouble(), 0.01);
+        }
+    }
+
+    /** 只有 Heading1-6 的 styles.xml 会让 xdocreport 反向转 HTML 失败，必须补 docDefaults 和 Normal。 */
+    @Test
+    public void exportProvidesDefaultStylesForReimport() throws Exception {
+        byte[] docx = new HtmlDocxService().toDocx("<p>正文</p>");
+
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            assertTrue(doc.getStyles().getCtStyles().isSetDocDefaults(), "应有 docDefaults");
+            assertNotNull(doc.getStyles().getStyle("Normal"), "应有 Normal 样式");
         }
     }
 }

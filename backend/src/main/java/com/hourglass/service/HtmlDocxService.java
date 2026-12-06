@@ -16,11 +16,17 @@ import org.jsoup.nodes.Element;
 import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTDocDefaults;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTFonts;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTHpsMeasure;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPBdr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPrGeneral;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPrDefault;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTShd;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTStyle;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTStyles;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblBorders;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblGrid;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblPr;
@@ -62,7 +68,9 @@ public class HtmlDocxService {
         org.jsoup.nodes.Document doc = Jsoup.parseBodyFragment(html == null ? "" : html);
         doc.outputSettings().prettyPrint(false);
         try (XWPFDocument out = new XWPFDocument(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
-            headingStyles(out.createStyles());
+            XWPFStyles styles = out.createStyles();
+            defaultStyles(styles);
+            headingStyles(styles);
             Ctx ctx = new Ctx();
             Sink sink = new Sink(out, null);
             for (Node n : doc.body().childNodes()) {
@@ -114,6 +122,10 @@ public class HtmlDocxService {
     private static final class Ctx {
         boolean bold, italic, underline, strike, code, link;
         String color;
+        /** 行内字号（半磅）；0 表示沿用标题/正文默认 */
+        int halfPoints;
+        /** 行内字体；null 表示用正文默认字体 */
+        String family;
         /** 全篇共用的图片计数，拷贝上下文时共享同一个数组 */
         int[] images = new int[]{0};
 
@@ -126,6 +138,8 @@ public class HtmlDocxService {
             c.code = code;
             c.link = link;
             c.color = color;
+            c.halfPoints = halfPoints;
+            c.family = family;
             c.images = images;
             return c;
         }
@@ -263,6 +277,32 @@ public class HtmlDocxService {
         }
     }
 
+    /**
+     * 只有 Heading1-6 的 styles.xml 缺 docDefaults / Normal 时，xdocreport 反向转 HTML 会 NPE，
+     * 自家导出的 docx 再导入就退化成纯文本；补上默认字体与正文样式保证往返可读。
+     */
+    private void defaultStyles(XWPFStyles styles) {
+        CTStyles ct = styles.getCtStyles();
+        CTDocDefaults defaults = ct.isSetDocDefaults() ? ct.getDocDefaults() : ct.addNewDocDefaults();
+        CTRPrDefault rprDefault = defaults.isSetRPrDefault() ? defaults.getRPrDefault()
+                : defaults.addNewRPrDefault();
+        CTRPr rpr = rprDefault.isSetRPr() ? rprDefault.getRPr() : rprDefault.addNewRPr();
+        CTFonts fonts = rpr.sizeOfRFontsArray() > 0 ? rpr.getRFontsArray(0) : rpr.addNewRFonts();
+        fonts.setAscii("Calibri");
+        fonts.setHAnsi("Calibri");
+        fonts.setCs("Calibri");
+        fonts.setEastAsia("宋体");
+        CTHpsMeasure size = rpr.sizeOfSzArray() > 0 ? rpr.getSzArray(0) : rpr.addNewSz();
+        size.setVal(BigInteger.valueOf(21));
+
+        CTStyle normal = CTStyle.Factory.newInstance();
+        normal.setStyleId("Normal");
+        normal.setType(STStyleType.PARAGRAPH);
+        normal.addNewName().setVal("Normal");
+        normal.addNewQFormat();
+        styles.addStyle(new XWPFStyle(normal));
+    }
+
     /** Univer 导出的标题是 p.UniverHeading + aria-level，没有 hN 标签 */
     private int univerHeadingLevel(String ariaLevel) {
         String v = ariaLevel == null ? "" : ariaLevel.trim();
@@ -355,7 +395,8 @@ public class HtmlDocxService {
             shd.setFill("F6F8FA");
             XWPFRun run = p.createRun();
             run.setFontFamily(CODE_FONT);
-            run.setFontSize(19);
+            /* 与行内代码同一字号：19 半磅 = 9.5 磅 */
+            run.setFontSize(9.5);
             run.setColor("24292F");
             run.setText(line.isEmpty() ? " " : line);
         }
@@ -578,6 +619,8 @@ public class HtmlDocxService {
     }
 
     private void inline(Element el, XWPFParagraph p, Ctx ctx, int baseHalfPoints) {
+        /* 块级 / 行内元素自身的 font-size、font-family、color 先读进来，再向子节点传 */
+        ctx = inlineCtx(el, ctx);
         for (Node child : el.childNodes()) {
             if (child instanceof TextNode) {
                 String text = ((TextNode) child).getWholeText();
@@ -622,12 +665,79 @@ public class HtmlDocxService {
             } else if ("a".equals(tag)) {
                 c.link = true;
             }
-            String color = styleValue(e, "color");
-            if (color != null) {
-                c.color = color;
-            }
             inline(e, p, c, baseHalfPoints);
         }
+    }
+
+    /** 读取元素自身的行内样式（字号 / 字体 / 颜色），其余格式在子节点遍历里处理 */
+    private Ctx inlineCtx(Element el, Ctx ctx) {
+        String style = el.attr("style");
+        if (style == null || style.isEmpty()) {
+            return ctx;
+        }
+        String size = styleValue(el, "font-size");
+        String family = styleValue(el, "font-family");
+        String color = styleValue(el, "color");
+        if (size == null && family == null && color == null) {
+            return ctx;
+        }
+        Ctx c = ctx.copy();
+        int halfPoints = halfPoints(size);
+        if (halfPoints > 0) {
+            c.halfPoints = halfPoints;
+        }
+        String font = firstFontFamily(family);
+        if (font != null) {
+            c.family = font;
+        }
+        if (color != null) {
+            c.color = color;
+        }
+        return c;
+    }
+
+    /** 15pt → 30 半磅；20px → 15pt → 30 半磅；其它单位跳过 */
+    private int halfPoints(String size) {
+        if (size == null) {
+            return 0;
+        }
+        String s = size.trim().toLowerCase(Locale.ROOT);
+        try {
+            float pt;
+            if (s.endsWith("pt")) {
+                pt = Float.parseFloat(s.substring(0, s.length() - 2).trim());
+            } else if (s.endsWith("px")) {
+                pt = Float.parseFloat(s.substring(0, s.length() - 2).trim()) * 0.75f;
+            } else {
+                return 0;
+            }
+            int hp = Math.round(pt * 2);
+            return hp >= 4 && hp <= 400 ? hp : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /** font-family 可能是 "Arial, 微软雅黑, sans-serif" 的候选列表，Word 只认一个 */
+    private String firstFontFamily(String family) {
+        if (family == null) {
+            return null;
+        }
+        String first = family.split(",")[0].trim().replace("\"", "").replace("'", "").trim();
+        if (first.isEmpty() || first.length() > 64) {
+            return null;
+        }
+        return first.replaceAll("[^\\p{L}\\p{N} _-]", "");
+    }
+
+    private static boolean hasCjk(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c >= 0x2E80 && c <= 0x9FFF) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void run(XWPFParagraph p, String text, Ctx ctx, int baseHalfPoints) {
@@ -645,23 +755,34 @@ public class HtmlDocxService {
         if (ctx.strike) {
             run.setStrikeThrough(true);
         }
+        int size = ctx.halfPoints > 0 ? ctx.halfPoints : baseHalfPoints;
         if (ctx.code) {
             run.setFontFamily(CODE_FONT);
-            run.setFontSize(baseHalfPoints > 0 ? baseHalfPoints - 2 : 19);
+            run.setFontSize(size > 0 ? Math.max(4, size - 2) / 2.0 : 9.5);
             if (ctx.color == null) {
                 run.setColor("C7254E");
             }
-        } else if (baseHalfPoints > 0) {
-            run.setFontSize(baseHalfPoints);
+        } else if (size > 0) {
+            /* 内部按半磅存（w:sz 单位），setFontSize 收的是磅 */
+            run.setFontSize(size / 2.0);
         }
         if (ctx.color != null) {
-            run.setColor(hex(ctx.color));
+            String color = hex(ctx.color);
+            if (color != null) {
+                run.setColor(color);
+            }
         } else if (ctx.link) {
             run.setColor("3370FF");
         }
         if (!ctx.code) {
             try {
-                run.setFontFamily(BODY_FONT, XWPFRun.FontCharRange.eastAsia);
+                if (ctx.family != null) {
+                    run.setFontFamily(ctx.family);
+                    /* 西文字体（如 Arial）不能顶掉中文字体，否则中文回落到 Word 默认 */
+                    run.setFontFamily(hasCjk(ctx.family) ? ctx.family : BODY_FONT, XWPFRun.FontCharRange.eastAsia);
+                } else {
+                    run.setFontFamily(BODY_FONT, XWPFRun.FontCharRange.eastAsia);
+                }
             } catch (Exception ignored) {
                 /* 老版本 POI 没有 eastAsia 重载；西文仍用默认字体，不影响文字内容 */
             }

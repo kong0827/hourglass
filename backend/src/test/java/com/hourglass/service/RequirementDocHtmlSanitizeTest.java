@@ -78,6 +78,20 @@ class RequirementDocHtmlSanitizeTest {
     }
 
     @Test
+    void keepsUniverHeadingLevelMarkers() {
+        /* Univer 标题靠 class + aria-level 表达层级：清洗剥掉后就退化成正文，Word 导出也跟着丢标题 */
+        String html = "<p class=\"UniverHeading\" role=\"heading\" aria-level=\"2\" data-heading-level=\"2\">"
+                + "<span>二级标题</span></p>";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("UniverHeading"), clean);
+        assertTrue(clean.contains("aria-level=\"2\""), clean);
+        assertTrue(clean.contains("role=\"heading\""), clean);
+    }
+
+    @Test
     void rejectsOversizedHtmlInsteadOfTruncating() {
         String html = "<p>" + repeat('x', 12_000_001) + "</p>";
 

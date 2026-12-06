@@ -66,9 +66,13 @@ import java.util.regex.Pattern;
 @RestController
 public class RequirementDocController {
 
-    /** 导出前把正文里的站内附件图 src（相对路径）转成 data URI；HtmlDocxService 只认 data: 图片 */
+    /**
+     * 导出前把正文里的站内附件图 src 转成 data URI；HtmlDocxService 只认 data: 图片。
+     * 快照导出的 HTML 可能带绝对地址（http://host/hourglass/api/attachments/...），
+     * 这里允许任意前缀，只按附件 id 识别。
+     */
     private static final Pattern ATT_IMG_SRC =
-            Pattern.compile("src=\"(/api/attachments/([A-Za-z0-9_-]+)/download)\"");
+            Pattern.compile("src=\"(?:[^\"]*?/)?api/attachments/([A-Za-z0-9_-]+)/(?:download|thumb|preview)\"");
     /** 单图内联上限：超过则保持原 src，导出时按 [alt] 占位 */
     private static final long EXPORT_IMG_MAX_BYTES = 20L * 1024 * 1024;
 
@@ -296,8 +300,14 @@ public class RequirementDocController {
         }
         String clean = RequirementDocService.sanitize(html);
         clean = inlineDocImages(clean, ws.getId(), CurrentUser.id());
-        byte[] bytes = htmlDocxService.toDocx(clean == null ? "" : clean);
         String title = body == null ? null : body.get("title");
+        /* 文档标题不在正文里，导出 Word 时补成首行标题；转义后插入，避免把用户输入当标签。
+           Word 导入的正文常自带同名首级标题，重复补会出现两行标题。 */
+        String safeTitle = title == null ? "" : title.trim();
+        if (!safeTitle.isEmpty() && !startsWithHeading(clean, safeTitle)) {
+            clean = "<h1>" + org.jsoup.nodes.Entities.escape(safeTitle) + "</h1>" + (clean == null ? "" : clean);
+        }
+        byte[] bytes = htmlDocxService.toDocx(clean == null ? "" : clean);
         String name = docxFileName(title);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType(
@@ -306,6 +316,20 @@ public class RequirementDocController {
                 .filename(name, StandardCharsets.UTF_8).build());
         headers.setContentLength(bytes.length);
         return new ResponseEntity<byte[]>(bytes, headers, HttpStatus.OK);
+    }
+
+    private static boolean startsWithHeading(String html, String title) {
+        if (html == null || html.isEmpty()) {
+            return false;
+        }
+        try {
+            org.jsoup.nodes.Element first = org.jsoup.Jsoup.parseBodyFragment(html).body()
+                    .selectFirst("h1,h2,h3,h4,h5,h6");
+            return first != null
+                    && title.equals(first.text().replace('\u00a0', ' ').trim());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String docxFileName(String title) {
@@ -330,7 +354,7 @@ public class RequirementDocController {
         while (m.find()) {
             String replacement = m.group(0);
             try {
-                Attachment a = attachmentService.getVisible(workspaceId, userId, m.group(2));
+                Attachment a = attachmentService.getVisible(workspaceId, userId, m.group(1));
                 File f = attachmentService.fileOf(a);
                 if (f != null && f.isFile() && f.length() > 0 && f.length() <= EXPORT_IMG_MAX_BYTES) {
                     byte[] bytes = Files.readAllBytes(f.toPath());

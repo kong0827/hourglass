@@ -126,8 +126,9 @@ public class RequirementDocService {
                data-size 是 SunEditor 拖拽缩放写入的尺寸记录，需放行才能在 filterImages 里转成 style */
             .addAttributes("img", "src", "alt", "data-size")
             .addProtocols("img", "src", "http", "https", "data")
-            /* class 表达对齐/缩进，style 表达颜色，两者都无害、由下面逐个属性过滤 */
-            .addAttributes(":all", "class", "style")
+            /* class 表达对齐/缩进，style 表达颜色，两者都无害、由下面逐个属性过滤；
+               aria-level / role / data-heading-level 是 Univer 标题（p.UniverHeading）的层级标记，导出 Word 需要 */
+            .addAttributes(":all", "class", "style", "aria-level", "role", "data-heading-level")
             /* Quill 时代的列表用 <li data-list="bullet|ordered">，SunEditor 用标准 ul/ol；
                保留此放行以兼容旧数据 */
             .addAttributes("li", "data-list")
@@ -1692,8 +1693,30 @@ public class RequirementDocService {
             for (Node child : children) {
                 host.appendChild(child);
             }
-            span.unwrap();
+            /* 只拆掉转成语义标签的那几项样式，颜色 / 字号等仍留在 span 上，否则会和 span 一起丢掉 */
+            String residual = residualInlineStyle(style);
+            if (residual.isEmpty()) {
+                span.unwrap();
+            } else {
+                span.attr("style", residual);
+            }
         }
+    }
+
+    private static String residualInlineStyle(Map<String, String> style) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : style.entrySet()) {
+            String key = entry.getKey();
+            if ("font-weight".equals(key) || "font-style".equals(key)
+                    || "text-decoration".equals(key) || "text-decoration-line".equals(key)) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append("; ");
+            }
+            sb.append(key).append(": ").append(entry.getValue());
+        }
+        return sb.toString();
     }
 
     private static Element wrap(Element host, boolean on, String tag) {

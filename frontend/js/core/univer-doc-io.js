@@ -4,9 +4,124 @@ function docsUi(){
   return window.UniverDocsUi;
 }
 
+/**
+ * Univer 剪贴板解析的两处已知缺陷：
+ * 1) `<em>` 被映射成粗体（vendor 把 em 和 strong/b 归在同一分支），改成等价的 `<i>`；
+ * 2) 导出生成的 `p.UniverHeading[aria-level]` 不被识别为标题，还原成 `<hN>`。
+ */
+function normalizeHtmlForUniver(html){
+  try{
+    var doc = new DOMParser().parseFromString("<div id=\"hg-import-root\">" + html + "</div>", "text/html");
+    var root = doc.getElementById("hg-import-root");
+    if(!root) return html;
+    root.querySelectorAll("em").forEach(function(em){
+      var i = doc.createElement("i");
+      if(em.getAttribute("style")) i.setAttribute("style", em.getAttribute("style"));
+      while(em.firstChild) i.appendChild(em.firstChild);
+      em.parentNode.replaceChild(i, em);
+    });
+    root.querySelectorAll("p.UniverHeading").forEach(function(p){
+      var level = parseInt(p.getAttribute("aria-level") || p.getAttribute("data-heading-level") || "", 10);
+      if(!(level >= 1 && level <= 6)) return;
+      var h = doc.createElement("h" + level);
+      if(p.getAttribute("style")) h.setAttribute("style", p.getAttribute("style"));
+      while(p.firstChild) h.appendChild(p.firstChild);
+      p.parentNode.replaceChild(h, p);
+    });
+    return root.innerHTML;
+  }catch(e){
+    return html;
+  }
+}
+
+var HG_BLOCK_SELECTOR = "p,h1,h2,h3,h4,h5,h6,li";
+var HG_ALIGN_VALUES = { left: 1, start: 1, center: 2, right: 3, end: 3, justify: 4, both: 5, distributed: 6 };
+
+function hgNormText(text){
+  return String(text || "")
+    .replace(/\u00a0/g, " ")
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 段落对齐在 Univer 通用解析里不读 style，转换后按原文顺序补回；顺带补 H6 标题（vendor 只认 H1-H5） */
+function applyBlockAlignment(snapshot, html){
+  var body = snapshot && snapshot.body;
+  if(!body || typeof body.dataStream !== "string" || !body.paragraphs || !body.paragraphs.length) return;
+  var source;
+  try{
+    source = new DOMParser().parseFromString("<div id=\"hg-align-root\">" + html + "</div>", "text/html")
+      .getElementById("hg-align-root");
+  }catch(e){
+    return;
+  }
+  if(!source) return;
+  var norm = hgNormText;
+  var alignOf = function(el){
+    var v = "";
+    try{ v = el.style && el.style.textAlign ? el.style.textAlign : ""; }catch(e){ /* 老浏览器 */ }
+    if(!v) v = el.getAttribute("align") || "";
+    return HG_ALIGN_VALUES[String(v).trim().toLowerCase()] || 0;
+  };
+  var effectiveAlign = function(el){
+    for(var n = el; n && n !== source; n = n.parentElement){
+      var a = alignOf(n);
+      if(a) return a;
+    }
+    return 0;
+  };
+  var tables = body.tables || [];
+  var inTable = function(idx){
+    for(var i = 0; i < tables.length; i++){
+      if(typeof tables[i].startIndex === "number" && idx >= tables[i].startIndex
+          && idx <= tables[i].endIndex) return true;
+    }
+    return false;
+  };
+  var paragraphs = body.paragraphs.slice().sort(function(a, b){ return a.startIndex - b.startIndex; });
+  var slots = [];
+  var prev = -1;
+  paragraphs.forEach(function(p){
+    slots.push({
+      p: p,
+      text: norm(body.dataStream.slice(prev + 1, p.startIndex).replace(/[\u0000-\u001f]/g, " ")),
+      inTable: inTable(p.startIndex),
+      used: false
+    });
+    prev = p.startIndex;
+  });
+  var cursor = 0;
+  var blocks = source.querySelectorAll(HG_BLOCK_SELECTOR);
+  for(var i = 0; i < blocks.length; i++){
+    var el = blocks[i];
+    /* 只处理叶子块：<li><p>…</p></li> 这类包裹层交给内层段落，避免重复匹配 */
+    if(el.querySelectorAll(HG_BLOCK_SELECTOR).length) continue;
+    var tag = el.tagName.toLowerCase();
+    var headingLevel = /^h[1-6]$/.test(tag) ? Number(tag.charAt(1)) : 0;
+    var align = effectiveAlign(el);
+    if(!align && headingLevel !== 6) continue;
+    var text = norm(el.textContent);
+    if(!text) continue;
+    for(var j = cursor; j < slots.length; j++){
+      var slot = slots[j];
+      if(slot.used || slot.inTable || slot.text !== text) continue;
+      slot.used = true;
+      cursor = j + 1;
+      var style = slot.p.paragraphStyle || (slot.p.paragraphStyle = {});
+      if(align) style.horizontalAlign = align;
+      if(headingLevel === 6 && style.namedStyleType == null) style.namedStyleType = 9;
+      break;
+    }
+  }
+}
+
 /** HTML → Univer 文档数据（导入路径；unitId 必须与随后创建文档的 id 一致，图片 drawings 依赖它） */
 export function htmlToSnapshot(html, unitId){
-  return docsUi().convertClipboardHtmlToDocumentData(html || "", unitId);
+  var normalized = normalizeHtmlForUniver(html || "");
+  var snapshot = docsUi().convertClipboardHtmlToDocumentData(normalized, unitId);
+  applyBlockAlignment(snapshot, normalized);
+  return snapshot;
 }
 
 /** 在 index 处插入一个空段落，并把其后所有索引右移一位 */
@@ -62,10 +177,52 @@ export function prepareForExport(snapshot){
   return doc;
 }
 
+/** vendor 的标题导出只认 H1-H5，H6 会掉成普通段落；这里按快照里的 namedStyleType=9 补回去 */
+function promoteHeading6(html, snapshot){
+  try{
+    var body = snapshot && snapshot.body;
+    if(!body || typeof body.dataStream !== "string" || !body.paragraphs) return html;
+    var slots = [];
+    var prev = -1;
+    body.paragraphs.slice().sort(function(a, b){ return a.startIndex - b.startIndex; }).forEach(function(p){
+      var text = hgNormText(body.dataStream.slice(prev + 1, p.startIndex).replace(/[\u0000-\u001f]/g, " "));
+      prev = p.startIndex;
+      if(text) slots.push({ text: text, named: (p.paragraphStyle || {}).namedStyleType });
+    });
+    var hasH6 = slots.some(function(s){ return s.named === 9; });
+    if(!hasH6) return html;
+    var doc = new DOMParser().parseFromString("<div id=\"hg-h6-root\">" + html + "</div>", "text/html");
+    var root = doc.getElementById("hg-h6-root");
+    if(!root) return html;
+    var cursor = 0;
+    var ps = root.querySelectorAll("p");
+    for(var i = 0; i < ps.length; i++){
+      var text = hgNormText(ps[i].textContent);
+      if(!text) continue;
+      for(var j = cursor; j < slots.length; j++){
+        if(slots[j].text !== text) continue;
+        if(slots[j].named === 9){
+          ps[i].className = "UniverHeading";
+          ps[i].setAttribute("role", "heading");
+          ps[i].setAttribute("aria-level", "6");
+          ps[i].setAttribute("data-heading-level", "6");
+        }
+        cursor = j + 1;
+        break;
+      }
+    }
+    return root.innerHTML;
+  }catch(e){
+    return html;
+  }
+}
+
 /** 快照 → HTML（已做导出预处理，可直接回导） */
 export function snapshotToHtml(snapshot){
   if(!snapshot) return "";
-  return docsUi().convertBodyToHtml(prepareForExport(snapshot));
+  /* 附件图保持快照里的绝对 URL：阅读页/分享页直接渲染这段 HTML，
+     相对路径在生产（应用挂在 /hourglass 下）会 404；Word 导出由后端按附件 id 识别绝对地址 */
+  return promoteHeading6(docsUi().convertBodyToHtml(prepareForExport(snapshot)), snapshot);
 }
 
 /** 快照 → 纯文本（dataStream 中去掉段落/块标记） */

@@ -13,6 +13,8 @@ import com.hourglass.service.WorkspaceService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -20,14 +22,18 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.Collections;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,19 +42,21 @@ class RequirementDocControllerRoutingTest {
 
     private RequirementDocService docService;
     private WorkspaceService workspaceService;
+    private HtmlDocxService htmlDocxService;
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         docService = mock(RequirementDocService.class);
         workspaceService = mock(WorkspaceService.class);
+        htmlDocxService = mock(HtmlDocxService.class);
         Workspace ws = new Workspace();
         ws.setId("W1");
         when(workspaceService.resolve(eq("U1"), any())).thenReturn(ws);
 
         mvc = MockMvcBuilders.standaloneSetup(new RequirementDocController(docService,
                         mock(com.hourglass.service.RequirementDocTrashService.class), workspaceService,
-                        mock(HtmlDocxService.class), mock(AttachmentService.class),
+                        htmlDocxService, mock(AttachmentService.class),
                         mock(com.hourglass.service.DocStalenessService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -89,6 +97,42 @@ class RequirementDocControllerRoutingTest {
                 .andExpect(jsonPath("$.code").value(0));
 
         verify(docService, never()).getVisible(any(), any(), any());
+    }
+
+    @Test
+    void exportDocxDoesNotDuplicateBodyTitle() throws Exception {
+        when(htmlDocxService.toDocx(anyString())).thenReturn(new byte[]{1});
+
+        mvc.perform(post("/api/req-docs/export-docx").param("workspace", "W1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"登录需求\",\"html\":\"<h1>登录需求</h1><p>正文</p>\"}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(htmlDocxService).toDocx(html.capture());
+        assertEquals(1, countOf(html.getValue(), "登录需求"), html.getValue());
+    }
+
+    @Test
+    void exportDocxPrependsTitleWhenBodyLacksHeading() throws Exception {
+        when(htmlDocxService.toDocx(anyString())).thenReturn(new byte[]{1});
+
+        mvc.perform(post("/api/req-docs/export-docx").param("workspace", "W1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"登录需求\",\"html\":\"<p>正文</p>\"}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(htmlDocxService).toDocx(html.capture());
+        assertTrue(html.getValue().startsWith("<h1>登录需求</h1>"), html.getValue());
+    }
+
+    private static int countOf(String text, String needle) {
+        int n = 0;
+        for (int i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + needle.length())) {
+            n++;
+        }
+        return n;
     }
 
     @Test
