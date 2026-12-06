@@ -466,7 +466,7 @@ export async function openDocView(opts){
         var id = command && command.id ? String(command.id) : "";
         /* 选区/光标/滚动/页眉页脚页码刷新等非正文修改命令不算脏；
            refresh-header-footer-fields 会在打开文档后自动触发，不能当成用户编辑 */
-        if(/selection|Selection|select-all|select-word|move-selection|cursor|Cursor|focus|Focus|scroll|Scroll|refresh|Refresh|header-footer|HeaderFooter/.test(id)) return;
+        if(/selection|Selection|select-all|select-word|move-selection|cursor|Cursor|focus|Focus|scroll|Scroll|refresh|Refresh|header-footer|HeaderFooter|set-zoom-ratio/.test(id)) return;
         opts.onDirty();
       });
     }
@@ -614,6 +614,11 @@ export async function openDocView(opts){
       }catch(ex){
         return null;
       }
+    },
+    /* 容器宽度变化后重算 fit-to-width：Univer 自身只在窗口 resize 时刷新，
+       收起目录/评论等纯布局变化不会触发，画布会停在旧宽度 */
+    refit: function(){
+      return runUniverCommand(univer, "doc.operation.set-zoom-ratio", { zoomRatio: 1, unitId: unitId });
     },
     /* 执行 Univer 内置命令（复制/粘贴/全选/删除段落等），失败返回 false */
     execute: function(id, params){

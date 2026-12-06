@@ -2,7 +2,7 @@
  * A 默认布局（评论收起 / 目录可调宽 / 正文加宽）
  * B 滚动吸顶紧凑态
  * C 权限说明浮层
- * D 阅读态就地编辑：点正文进入 → 标题就地输入 → 自动保存 → 完成退出
+ * D 阅读态就地编辑：点「编辑」按钮进入 → 标题就地输入 → 自动保存 → 完成退出
  * E 放弃修改（Esc + 确认）
  * F 保存冲突：他人更新后自动保存暂停，完成时加载最新
  * G 390 窄屏
@@ -86,6 +86,7 @@ const shot = async name => {
 };
 
 function wipeFixtures(){
+  sql(`DELETE FROM req_doc_comment WHERE doc_id='${DOC}'`);
   sql(`DELETE FROM requirement_doc WHERE id='${DOC}'`);
   sql(`DELETE FROM project_member WHERE project_id='${PJ}'`);
   sql(`DELETE FROM work_activity WHERE workspace_id='${WS}' AND entity_id IN ('${DOC}','${PJ}')`);
@@ -105,6 +106,9 @@ function seedFixtures(){
          content_brief, status, published_at, visibility, owner, owner_user_id)
        VALUES ('${DOC}', '${WS}', '${PJ}', NULL, NULL, '${T1}', 'technical',
          '${md}', 'markdown', '${T1}', 'active', NOW(), 'team', 'e2eowner', 'E2Eu01')`);
+  sql(`INSERT INTO req_doc_comment (id, workspace_id, doc_id, user_id, content, created_at)
+       VALUES ('E2EcmtReader1', '${WS}', '${DOC}', 'E2Eu01',
+         'E2E 评论：完整内容应直接显示，操作按钮无需再点一次。', NOW())`);
 }
 
 try{
@@ -172,8 +176,8 @@ try{
         return b ? Array.prototype.map.call(b.children, c => c.tagName + "." + c.className).slice(0, 8) : null; })()`)));
       throw e;
     }
-    const ok = await evaluate(`(() => { const p = document.querySelector("#reqDocReaderBody p"); if(!p) return false; p.click(); return true; })()`);
-    if(!ok) throw new Error("找不到正文段落");
+    const ok = await evaluate(`(() => { const b = document.querySelector("[data-rrd-edit-inline]"); if(!b) return false; b.click(); return true; })()`);
+    if(!ok) throw new Error("找不到「编辑」按钮");
     await waitFor(`!!document.getElementById("reqDocReaderBody").classList.contains("rrd-editcanvas")`, "进入就地编辑", 15000);
     await waitFor(`!!document.querySelector("#reqDocReaderBody .univer-doc-host")`, "编辑画布挂载", 25000);
     await waitFor(`(() => { const c = document.querySelector("#reqDocReaderBody .univer-doc-host canvas"); return !!c && c.getBoundingClientRect().height > 40; })()`, "编辑画布绘制", 25000);
@@ -210,7 +214,8 @@ try{
   await call("Page.navigate", { url: BASE + "/login.html" });
   await login();
 
-  console.log("\n[A] 默认布局：评论收起、正文加宽、目录可调宽");
+  console.log("\n[A] 默认布局：评论展开、正文加宽、目录可调宽");
+  await evaluate(`localStorage.removeItem("ds.rrdCommentsOpen"); true`);
   await openDoc(DOC);
   const layout = await evaluate(`(() => {
     const rd = document.getElementById("reqDocReader");
@@ -220,25 +225,73 @@ try{
     const cs = getComputedStyle(body);
     return { withComments: rd.classList.contains("with-comments"),
       permBtn: !!rd.querySelector(".rrd-perm-btn"),
-      editCta: !!rd.querySelector(".rrd-edit-cta"),
-      hint: (rd.querySelector(".rrd-edit-hint") || {}).textContent || "",
+      editCta: (() => { const b = document.querySelector(".rrd-edit-cta"); return b ? b.textContent.trim() : ""; })(),
       resizer: !!rz && rz.getClientRects().length > 0,
       treeW: split ? split.style.getPropertyValue("--doc-tree-w").trim() : "",
       treeWvar: getComputedStyle(split).getPropertyValue("--doc-tree-w").trim(),
       bodyMax: cs.maxWidth, bodyW: Math.round(body.getBoundingClientRect().width),
       commentBtn: !!document.getElementById("rrdCommentsBtn"),
-      tocOn: !rd.classList.contains("no-toc") };
+      tocInPanel: !!document.querySelector("#reqDocSplitOutline #rrdToc"),
+      tocTab: (() => { const t = document.querySelector('[data-rsp-tab="toc"]'); return !!t && !t.hidden; })() };
   })()`);
-  assert(!layout.withComments, "评论侧栏默认收起（不再挤占正文）");
+  assert(layout.withComments, "评论侧栏默认展开（1440，阅读上下文常驻）");
   assert(layout.bodyMax === "860px" || layout.bodyMax === "calc(860px)", "正文栏最大宽 860（实际 " + layout.bodyMax + "）");
-  assert(layout.bodyW >= 600, "1440 下正文实际宽度不小于 600（实际 " + layout.bodyW + "）");
+  assert(layout.bodyW >= 480, "1440 下评论展开时正文仍不小于 480（实际 " + layout.bodyW + "）");
   assert(layout.resizer && layout.treeWvar === "260px", "左树分隔条存在且默认 260px");
   assert(layout.commentBtn, "评论入口仍在工具栏");
-  assert(layout.permBtn && !layout.editCta, "标题旁有可见范围 chip，正文类文档不再有「编辑」主按钮");
-  assert(layout.hint.indexOf("点正文即可编辑") >= 0, "说明「点正文即可编辑」");
-  assert(layout.tocOn, "大纲默认显示");
+  assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0, "可见范围 chip 在标题旁、顶部工具条有「编辑」按钮（实际「" + layout.editCta + "」）");
+  assert(layout.tocInPanel && layout.tocTab, "大纲在左栏「目录 / 大纲」页签里，正文不再被挤占");
+  await waitFor(`!!document.querySelector("#rrdComments .reqdoc-comment-body")`, "评论正文直接展示", 15000);
+  const cmt = await evaluate(`(() => {
+    const body = document.querySelector("#rrdComments .reqdoc-comment-body");
+    const acts = document.querySelector("#rrdComments .reqdoc-comment-actions-r");
+    return { text: body ? body.textContent : "",
+      actions: !!acts && acts.getClientRects().length > 0,
+      reply: !!document.querySelector("#rrdComments [data-rrd-reply-comment]"),
+      compact: !!document.querySelector("#rrdComments .rrdc-compact-row"),
+      densityBtn: !!document.getElementById("rrdDensityBtn") };
+  })()`);
+  assert(cmt.text.indexOf("完整内容") >= 0, "评论内容完整展示，无需再点一次");
+  assert(cmt.actions && cmt.reply, "回复/解决等操作按钮默认可见");
+  assert(!cmt.compact && !cmt.densityBtn, "已移除需要点开的紧凑评论模式");
+  const relAlign = await evaluate(`(() => {
+    const p = document.querySelector("#reqDocReaderBody p");
+    const rt = document.querySelector("#rrdRel .rrd-rel-title");
+    const rel = document.getElementById("rrdRel");
+    if(!p || !rt) return null;
+    return { pLeft: Math.round(p.getBoundingClientRect().left),
+      relLeft: Math.round(rt.getBoundingClientRect().left),
+      relW: Math.round(rel.getBoundingClientRect().width),
+      bodyW: Math.round(document.getElementById("reqDocReaderBody").getBoundingClientRect().width) };
+  })()`);
+  assert(relAlign && Math.abs(relAlign.pLeft - relAlign.relLeft) <= 2,
+    "文末关联需求/工作项/附件与正文左对齐（" + (relAlign ? relAlign.pLeft + " vs " + relAlign.relLeft : "—") + "）");
+  /* 阅读态只读：点正文与标题都不进入编辑，必须走「编辑」按钮 */
+  await evaluate(`(() => { const p = document.querySelector("#reqDocReaderBody p"); if(p) p.click();
+    const t = document.querySelector(".rrd-title-text"); if(t) t.click(); return true; })()`);
+  await sleep(250);
+  assert(!(await evaluate(`document.getElementById("reqDocReader").classList.contains("is-editing")`)), "阅读态点正文/标题不进入编辑");
   await sleep(900);
   await shot("layout-default");
+
+  console.log("\n[A2] 目录面板收起 / 展开");
+  await click("[data-rsp-collapse]");
+  await sleep(350);
+  const collapsed = await evaluate(`(() => {
+    const sp = document.getElementById("reqDocSplit"), panel = document.getElementById("reqDocTreePanel"), rail = document.getElementById("reqDocTreeRail");
+    const rb = rail.getBoundingClientRect();
+    return { wide: sp.classList.contains("wide"), panelShown: !!panel.getClientRects().length,
+      railShown: !!rail.getClientRects().length, railW: Math.round(rb.width),
+      tip: (document.querySelector("[data-rrd-wide]") || {}).getAttribute ? document.querySelector("[data-rrd-wide]").getAttribute("data-tip") : "" };
+  })()`);
+  assert(collapsed.wide && !collapsed.panelShown, "点面板顶部收起按钮后整个目录区隐藏");
+  assert(collapsed.railShown && collapsed.railW >= 24 && collapsed.railW <= 32, "左侧留一条窄轨可随时展开（宽 " + collapsed.railW + "）");
+  assert(collapsed.tip === "展开目录", "工具条宽屏按钮文案同步为「展开目录」");
+  await shot("panel-collapsed");
+  await click("[data-rsp-rail]");
+  await sleep(350);
+  assert(await evaluate(`(() => { const sp = document.getElementById("reqDocSplit"), p = document.getElementById("reqDocTreePanel");
+    return !sp.classList.contains("wide") && !!p.getClientRects().length; })()`), "点窄轨恢复目录面板");
 
   console.log("\n[B] 左树宽度：键盘、记忆与复位");
   await evaluate(`(() => { const rz = document.getElementById("reqDocTreeResizer"); rz.focus();
@@ -258,36 +311,42 @@ try{
   assert((await evaluate(`document.getElementById("reqDocSplit").style.getPropertyValue("--doc-tree-w").trim()`)) === "260px", "Home 复位到 260");
   await shot("tree-resized");
 
-  console.log("\n[C] 滚动吸顶紧凑态");
+  console.log("\n[C] 滚动时只有工具条吸顶，标题随正文滚出");
   const sr = await scrollRootInfo();
   assert(!!sr && sr.max > 300, "阅读页可滚动（可滚距离 " + (sr ? sr.max : "—") + "）");
   await setScroll(0);
   await sleep(250);
-  assert(!(await evaluate(`document.getElementById("reqDocReader").classList.contains("is-stuck")`)), "未滚动时不是紧凑态");
+  const barBase = await evaluate(`(() => {
+    const bar = document.getElementById("rrdBar"), rd = document.getElementById("reqDocReader");
+    return { shown: !!bar && !bar.hidden, h: bar ? Math.round(bar.getBoundingClientRect().height) : 0,
+      headTop: Math.round(rd.querySelector(".rrd-head").getBoundingClientRect().top) };
+  })()`);
+  assert(barBase.shown && barBase.h >= 40, "阅读工具条独立在正文之上（高 " + barBase.h + "）");
   await setScroll(600);
-  await waitFor(`document.getElementById("reqDocReader").classList.contains("is-stuck")`, "滚动后进入紧凑态", 5000);
+  await sleep(300);
   const stuck = await evaluate(`(() => {
-    const rd = document.getElementById("reqDocReader");
-    const head = rd.querySelector(".rrd-head");
+    const bar = document.getElementById("rrdBar"), rd = document.getElementById("reqDocReader");
     let sc = rd;
     while(sc && sc !== document.body && sc !== document.documentElement){
       const cs = getComputedStyle(sc);
       if(/(auto|scroll)/.test(cs.overflowY)) break;
       sc = sc.parentElement;
     }
-    const h3 = rd.querySelector(".rrd-title-row h3");
-    const meta = document.getElementById("rrdMeta");
-    const csSc = getComputedStyle(sc);
-    return { headTop: Math.round(head.getBoundingClientRect().top),
-      scTop: Math.round(sc.getBoundingClientRect().top + (parseFloat(csSc.paddingTop) || 0)),
-      fs: getComputedStyle(h3).fontSize, metaH: Math.round(meta.getBoundingClientRect().height) };
+    const bb = bar.getBoundingClientRect(), pb = document.getElementById("reqDocTreePanel").getBoundingClientRect();
+    const head = rd.querySelector(".rrd-head").getBoundingClientRect();
+    return { barTop: Math.round(bb.top), scTop: Math.round(sc.getBoundingClientRect().top),
+      barBottom: Math.round(bb.bottom), panelTop: Math.round(pb.top),
+      headTop: Math.round(head.top), headBottom: Math.round(head.bottom),
+      headH: Math.round(head.height),
+      pTop: Math.round(document.querySelector("#reqDocReaderBody p").getBoundingClientRect().top) };
   })()`);
-  assert(Math.abs(stuck.headTop - stuck.scTop) <= 2, "标题区吸在滚动容器顶部（" + stuck.headTop + " vs " + stuck.scTop + "）");
-  assert(stuck.fs === "18px", "紧凑态标题缩到 18px（实际 " + stuck.fs + "）");
-  assert(stuck.metaH <= 2, "紧凑态收起元信息（高度 " + stuck.metaH + "）");
-  await shot("sticky-compact");
+  assert(Math.abs(stuck.barTop - stuck.scTop) <= 2, "工具条吸在滚动容器上沿（" + stuck.barTop + " vs " + stuck.scTop + "）");
+  assert(stuck.headTop < stuck.barTop - 4, "标题不吸顶，滚动后随正文滚出（标题顶 " + stuck.headTop + " < 工具条顶 " + stuck.barTop + "）");
+  assert(stuck.pTop <= stuck.barBottom, "正文滚到工具条下方，不再出现在工具条上方（" + stuck.pTop + " ≤ " + stuck.barBottom + "）");
+  assert(stuck.panelTop >= stuck.barBottom, "左侧页签贴在工具条下方（" + stuck.panelTop + " vs " + stuck.barBottom + "）");
+  await shot("sticky-bar");
   await setScroll(0);
-  await waitFor(`!document.getElementById("reqDocReader").classList.contains("is-stuck")`, "回到顶部恢复常规态", 5000);
+  await sleep(200);
 
   console.log("\n[D] 权限说明浮层");
   await click(".rrd-perm-btn");
@@ -295,31 +354,81 @@ try{
   const perm = await evaluate(`(document.getElementById("rrdPermPop") || {}).textContent || ""`);
   assert(perm.indexOf("可见范围与权限") >= 0, "浮层标题正确");
   assert(perm.indexOf("可见范围") >= 0, "浮层包含可见范围说明");
-  assert(!(await evaluate(`document.getElementById("reqDocReader").classList.contains("with-comments")`)), "打开权限说明不展开评论侧栏");
+  assert(await evaluate(`document.getElementById("reqDocReader").classList.contains("with-comments")`), "打开权限说明不收起评论侧栏");
   await shot("perm-popover");
   await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
   await waitFor(`!document.getElementById("rrdPermPop")`, "Esc 关闭浮层", 5000);
 
-  console.log("\n[E] 点正文进入就地编辑");
+  console.log("\n[E] 点「编辑」按钮进入就地编辑");
+  /* 与编辑态同一滚动/加载状态下取阅读态基线：文档打开时外层视图会为选中项滚动，
+     若在 A 段提前取值会和 C 段复位后的编辑态错位，比较的是滚动位置而非版式。 */
+  const geoRead = await evaluate(`(() => {
+    const rd = document.getElementById("reqDocReader");
+    const head = rd.querySelector(".rrd-head");
+    const dw = rd.querySelector(".rrd-docwrap");
+    const body = document.getElementById("reqDocReaderBody");
+    const bodyTop = body.getBoundingClientRect().top + (parseFloat(getComputedStyle(body).paddingTop) || 0);
+    return { headH: Math.round(head.getBoundingClientRect().height),
+      dwTop: Math.round(dw.getBoundingClientRect().top),
+      cols: getComputedStyle(dw).gridTemplateColumns,
+      bodyW: Math.round(body.getBoundingClientRect().width),
+      contentTop: Math.round(bodyTop),
+      comments: !document.getElementById("rrdComments").hidden };
+  })()`);
   await enterInline();
   const enter = await evaluate(`(() => {
     const rd = document.getElementById("reqDocReader");
     const input = document.querySelector(".rrd-inline-title");
-    const acts = rd.querySelector(".rrd-acts");
-    const toc = rd.querySelector(".rrd-toc");
+    const acts = document.querySelector("#rrdBar .rrd-acts");
+    const toc = document.querySelector("#reqDocSplitOutline #rrdToc");
     return { editing: rd.classList.contains("is-editing"),
-      title: input ? input.value : "", actsShown: acts ? getComputedStyle(acts).display !== "none" : true,
-      tocHidden: !toc || getComputedStyle(toc).display === "none",
+      title: input ? input.value : "", actsShown: acts ? getComputedStyle(acts).display !== "none" : false,
+      tocMoved: !!toc,
       state: (document.getElementById("rrdInlineState") || {}).textContent || "",
-      done: !!rd.querySelector('[data-rrd-inline="done"]'),
-      discard: !!rd.querySelector('[data-rrd-inline="discard"]'),
-      hintShown: (() => { const h = rd.querySelector(".rrd-edit-hint"); return !!h && getComputedStyle(h).display !== "none"; })() };
+      done: !!document.querySelector('[data-rrd-inline="done"]'),
+      discard: !!document.querySelector('[data-rrd-inline="discard"]'),
+      ctaShown: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!b && getComputedStyle(b).display !== "none"; })() };
   })()`);
   assert(enter.editing && enter.title === T1, "编辑态标题变输入框且带原值");
-  assert(!enter.actsShown && enter.done && enter.discard, "工具栏让位给「放弃 / 完成」");
-  assert(enter.tocHidden, "编辑态收起大纲");
+  assert(enter.actsShown && enter.done && enter.discard, "工具条保留，「编辑」原位换成「放弃 / 完成」");
+  assert(enter.tocMoved && !enter.ctaShown, "大纲仍在左栏、编辑态隐藏「编辑」按钮");
   assert(enter.state === "编辑中", "初始状态显示「编辑中」");
-  assert(!enter.hintShown, "编辑态隐藏「点正文即可编辑」提示");
+  assert(await evaluate(`!document.getElementById("rrdComments").hidden`), "编辑态评论侧栏保持展开");
+  const geoEdit = await evaluate(`(() => {
+    const rd = document.getElementById("reqDocReader");
+    const head = rd.querySelector(".rrd-head");
+    const dw = rd.querySelector(".rrd-docwrap");
+    const body = document.getElementById("reqDocReaderBody");
+    const meta = document.getElementById("rrdMeta");
+    const tb = document.querySelector('#reqDocReaderBody [data-u-comp="ribbon-toolbar"]');
+    const host = document.querySelector("#reqDocReaderBody .univer-doc-host");
+    const canvas = document.querySelector("#reqDocReaderBody .univer-doc-host canvas");
+    const bodyTop = body.getBoundingClientRect().top + (parseFloat(getComputedStyle(body).paddingTop) || 0);
+    const hb = getComputedStyle(head);
+    return { headH: Math.round(head.getBoundingClientRect().height),
+      headBorder: hb.borderBottomWidth, headMargin: hb.marginBottom,
+      dwTop: Math.round(dw.getBoundingClientRect().top),
+      cols: getComputedStyle(dw).gridTemplateColumns,
+      bodyW: Math.round(body.getBoundingClientRect().width),
+      metaBottom: meta ? Math.round(meta.getBoundingClientRect().bottom) : null,
+      toolbarTop: tb ? Math.round(tb.getBoundingClientRect().top) : null,
+      toolbarH: tb ? Math.round(tb.getBoundingClientRect().height) : null,
+      toolbarBottom: tb ? Math.round(tb.getBoundingClientRect().bottom) : null,
+      contentTop: Math.round(canvas ? canvas.getBoundingClientRect().top : bodyTop),
+      hostW: host ? Math.round(host.getBoundingClientRect().width) : 0,
+      canvasW: canvas ? Math.round(canvas.getBoundingClientRect().width) : 0,
+      comments: !document.getElementById("rrdComments").hidden };
+  })()`);
+  assert(geoEdit.headBorder === "0px" && geoEdit.headMargin === "0px", "编辑态页头去掉分割线与下间距，与工具条连成一块");
+  assert(geoEdit.toolbarTop != null && geoEdit.metaBottom != null && geoEdit.toolbarTop - geoEdit.metaBottom <= 12,
+    "格式工具条紧贴 meta 行（meta 底 " + geoEdit.metaBottom + " → 工具条顶 " + geoEdit.toolbarTop + "）");
+  assert(geoEdit.toolbarH != null && geoEdit.toolbarH <= 40, "格式工具条收紧到 40px 以内（实际 " + geoEdit.toolbarH + "）");
+  assert(geoEdit.cols === geoRead.cols, "正文分栏不变（" + geoEdit.cols + "）");
+  assert(Math.abs(geoEdit.bodyW - geoRead.bodyW) <= 2, "正文宽度不变（" + geoRead.bodyW + " → " + geoEdit.bodyW + "）");
+  assert(geoEdit.canvasW >= geoEdit.bodyW * 0.9,
+    "编辑画布横向铺满正文列，不再挤成细条（画布 " + geoEdit.canvasW + " / 正文 " + geoEdit.bodyW + "）");
+  assert(geoEdit.contentTop >= geoEdit.toolbarBottom - 2, "画布内容在工具条下方（工具条底 " + geoEdit.toolbarBottom + " / 内容顶 " + geoEdit.contentTop + "）");
+  assert(geoRead.comments && geoEdit.comments, "评论侧栏阅读/编辑都常驻");
   await shot("inline-enter");
 
   console.log("\n[F] 标题修改 → 自动保存 → 完成");
@@ -363,6 +472,51 @@ try{
   await click("#dlgConfirmOk");
   await waitFor(`!document.getElementById("reqDocReader").classList.contains("is-editing")`, "加载最新后退出编辑", 15000);
   assert((await apiDoc()).title === T2, "冲突稿没有覆盖服务器内容");
+
+  console.log("\n[H2] 700 宽 + 宽屏目录模式：正文不落进 26px 窄轨，编辑画布铺满");
+  await call("Emulation.setDeviceMetricsOverride", { width: 700, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate(`localStorage.setItem("ds.reqDocWide", "1"); true`);
+  await call("Page.navigate", { url: BASE + "/" });
+  await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "700 初始化", 25000);
+  await openDoc(DOC);
+  const narrow = await evaluate(`(() => {
+    const rd = document.getElementById("reqDocReader");
+    const body = document.getElementById("reqDocReaderBody");
+    const split = document.getElementById("reqDocSplit");
+    const panel = document.getElementById("reqDocTreePanel");
+    const rail = document.getElementById("reqDocTreeRail");
+    return { wide: split.classList.contains("wide"),
+      panelShown: !!panel.getClientRects().length, railShown: !!rail.getClientRects().length,
+      grid: getComputedStyle(split).gridTemplateColumns,
+      readerW: Math.round(rd.getBoundingClientRect().width),
+      bodyW: Math.round(body.getBoundingClientRect().width),
+      overflow: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 };
+  })()`);
+  assert(narrow.wide && !narrow.panelShown && !narrow.railShown, "700 宽屏模式下目录面板与窄轨都收起");
+  assert(narrow.readerW >= 500 && Math.abs(narrow.readerW - narrow.bodyW) <= 2,
+    "正文列铺满，不再被排进 26px 窄轨（阅读器 " + narrow.readerW + " / 正文 " + narrow.bodyW + "，栅格 " + narrow.grid + "）");
+  assert(narrow.overflow, "700 无横向溢出");
+  await shot("narrow-wide-reader");
+  await enterInline();
+  const narrowEdit = await evaluate(`(() => {
+    const body = document.getElementById("reqDocReaderBody");
+    const host = document.querySelector("#reqDocReaderBody .univer-doc-host");
+    const canvas = document.querySelector("#reqDocReaderBody .univer-doc-host canvas");
+    return { bodyW: Math.round(body.getBoundingClientRect().width),
+      hostW: host ? Math.round(host.getBoundingClientRect().width) : 0,
+      canvasW: canvas ? Math.round(canvas.getBoundingClientRect().width) : 0 };
+  })()`);
+  assert(narrowEdit.hostW >= narrowEdit.bodyW * 0.9, "编辑画布容器随正文列铺开（" + narrowEdit.hostW + " / " + narrowEdit.bodyW + "）");
+  assert(narrowEdit.canvasW >= narrowEdit.bodyW * 0.9,
+    "700 编辑画布铺满正文列，不再是一条细缝（画布 " + narrowEdit.canvasW + " / 正文 " + narrowEdit.bodyW + "）");
+  await shot("narrow-wide-inline");
+  /* 收尾：退出编辑、恢复非宽屏与桌面视口，避免影响后续 390 段 */
+  await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+  await sleep(250);
+  if(await evaluate(`document.getElementById("dlgConfirm").classList.contains("open")`)){ await click("#dlgConfirmOk"); }
+  await waitFor(`!document.getElementById("reqDocReader").classList.contains("is-editing")`, "700 退出编辑", 10000);
+  await evaluate(`localStorage.setItem("ds.reqDocWide", "0"); true`);
+  await call("Emulation.clearDeviceMetricsOverride");
 
   console.log("\n[I] 390 窄屏");
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

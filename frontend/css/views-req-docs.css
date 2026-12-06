@@ -918,8 +918,8 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .rrd-empty{padding:70px 24px;text-align:center;}
 .rrd-empty-title{font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px;}
 .rrd-empty-text{font-size:13px;color:var(--text-3);line-height:1.6;}
-/* 标题区不再吸顶：主工具条已升到页面级顶栏，正文从标题自然开始滚动；
-   只有就地编辑时标题行才吸在工具条下方，保证「完成 / 放弃」随时可点。 */
+/* 标题不吸顶：只有页面级工具条常驻，标题与正文一起自然滚动；
+   就地编辑时「编辑中 / 放弃 / 完成」在工具条最右，始终可点 */
 .rrd-head{background:var(--surface);border-bottom:1px solid var(--border);
   padding:18px 24px 10px;margin:0 0 16px;border-radius:var(--r-md) var(--r-md) 0 0;}
 .rrd-head > *{max-width:860px;margin-left:auto;margin-right:auto;}
@@ -1066,24 +1066,7 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
   #reqDocReader.with-comments .rrd-resizer{display:none;}
   #reqDocReader.with-comments .rrd-comments{width:auto;margin-top:14px;position:static;max-height:none;}
 }
-/* 评论侧栏容量 B：紧凑行约 44px，姓名 + 引用 + 首句 + 回复数 / 时间；点击展开全文 */
-.rrdc-compact-row{display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px 9px;text-align:left;
-  border:1px solid var(--border);border-radius:var(--r-xs);background:var(--surface);cursor:pointer;}
-.rrdc-compact-row:hover{background:var(--surface-hover);border-color:var(--border-strong);}
-.rrdc-compact-row.flash{border-color:var(--primary);background:var(--primary-soft);}
-.rrdc-compact-row .st{flex:none;width:6px;height:6px;margin-top:6px;border-radius:50%;background:var(--primary);}
-.rrdc-compact-row.is-resolved .st{background:var(--text-3);}
-.rrdc-compact-row .u{flex:none;max-width:52px;font-size:12.5px;font-weight:650;color:var(--text);
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:18px;}
-.rrdc-compact-row .txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;}
-.rrdc-compact-row .q{font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:17px;}
-.rrdc-compact-row .c{font-size:12.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:18px;}
-.rrdc-compact-row .meta{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;
-  font-size:11px;color:var(--text-3);line-height:16px;font-variant-numeric:tabular-nums;}
-.rrdc-compact-row .rep{font-size:11px;color:var(--text-3);}
-.rrdc-compact-row.is-resolved{opacity:.72;}
-.rrdc-compact-row.is-resolved .c{color:var(--text-2);}
-.rrdc-collapse{margin-left:auto;}
+/* 评论侧栏：评论始终按完整卡片展示，正文与操作按钮无需再点开 */
 .rrdc-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
   font-size:13px;font-weight:600;color:var(--text);margin-bottom:8px;}
 .rrdc-list{flex:1;min-height:60px;max-height:none;overflow:auto;margin-bottom:10px;}
@@ -1906,14 +1889,17 @@ body.doc-cmt-open .ai-fab{display:none;}
    2) 评论侧栏去掉「卡片里再套卡片」：一条分隔线 + 平铺评论；
    3) 工具条、评论筛选与评论操作收敛到轻量按钮，减少描边与色块。 */
 
-/* 标题过长时徽标会折到第二行，编辑按钮与标题首行顶对齐，不再浮在行间 */
+/* 标题过长时徽标会折到第二行；编辑入口已移到顶部工具条最右，标题行只留标题、徽标与可见范围 */
 #reqDocReader .rrd-title-row{align-items:flex-start;}
-#reqDocReader .rrd-title-row .rrd-edit-cta{margin-top:2px;}
-/* 就地编辑：标题行吸在顶栏下方，保证「完成 / 放弃」随时可点；
+/* 就地编辑：标题不吸顶，随正文一起滚动；「完成 / 放弃」在顶栏里始终可点，
    编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行，像同一块页头 */
-#reqDocReader.is-editing .rrd-head{position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);z-index:7;
-  border-bottom:0;margin-bottom:0;padding-bottom:8px;
-  box-shadow:0 10px 20px -16px rgba(15,23,42,.35);}
+#reqDocReader.is-editing .rrd-head{border-bottom:0;margin-bottom:0;padding-bottom:8px;}
+
+/* 编辑入口：主操作固定在工具条最右；就地编辑时同一位置换成「编辑中 / 放弃 / 完成」 */
+.rrd-bar .rrd-cta-slot{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:2px;}
+.rrd-bar .rrd-cta-slot .rrd-edit-cta{height:30px;padding:0 12px;}
+.rrd-bar .rrd-cta-slot .rrd-inline-actions{gap:6px;flex-wrap:nowrap;}
+.rrd-bar .rrd-cta-slot .rrd-inline-actions .btn{height:30px;}
 
 /* 工具条：图标按钮 30×30 点击区，分组线更轻，缩放不再是一块灰色胶囊 */
 #rrdBar .rrd-acts{gap:4px;align-items:center;}
@@ -2024,9 +2010,16 @@ body.doc-cmt-open .ai-fab{display:none;}
   .rrd-bar [data-rrd-wide]{display:none;}
   /* 窄屏面板在正文上方，收起后没有独立入口，不提供收起/窄轨 */
   .rsp-collapse,.rsp-rail{display:none !important;}
+  /* 单列：宽屏模式下目录与窄轨都隐藏，若仍保留 26px 栅格列，正文会被排进该列挤成一条 */
+  .reqdoc-split,
+  .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
+  .reqdoc-split-tree{height:auto;max-height:44vh;position:static;}
+  .rs-tree-resizer{display:none;}
   .rrd-bar .rrd-acts{margin-left:0;flex:1 1 auto;min-width:0;justify-content:flex-start;
     overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;}
   .rrd-bar .rrd-acts::-webkit-scrollbar{display:none;}
+  /* 编辑入口钉在工具条最右，不随动作区横向滚动滚出屏幕 */
+  .rrd-bar .rrd-cta-slot{margin-left:0;flex:0 0 auto;}
   /* 标题区在窄屏让出左右留白给正文 */
   .rrd-head{padding:14px 16px 10px;}
 }
