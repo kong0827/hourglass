@@ -5265,7 +5265,7 @@ function syncModeUI(){
   }
   var csvOut = $("btnCaseCsvOut"), csvIn = $("btnCaseCsvIn"), planNew = $("btnPlanNew");
   var importWrap = $("tcImportWrap");
-  var aiBtn = $("btnCaseAi"), defNew = $("btnDefectNew");
+  var aiBtn = $("btnCaseAi"), auditBtn = $("btnCaseAudit"), defNew = $("btnDefectNew");
   /* 导出、导入、AI 生成都只针对一个具体项目，全部项目概览下收起，避免把范围写成模糊的全量。
      收窄到项目后 caseReqId 已指向该项目：导入导出按单项目口径可用，与批量修改一致；
      AI 生成仍只在真正进入项目后开放 */
@@ -5275,6 +5275,8 @@ function syncModeUI(){
   if(csvIn) csvIn.style.display = tcMode === "cases" && ioScope && isWritable() ? "" : "none";
   if(importWrap) importWrap.style.display = tcMode === "cases" && ioScope && isWritable() ? "" : "none";
   if(aiBtn) aiBtn.style.display = tcMode === "cases" && singleScope && isWritable() ? "" : "none";
+  /* 完整性检查是只读能力：收窄到项目（含全部项目概览下选定一个项目）即可用，不要求写权限 */
+  if(auditBtn) auditBtn.style.display = tcMode === "cases" && ioScope && caseReqId ? "" : "none";
   /* 该按钮初始带 hidden 属性，而全局 [hidden]{display:none!important} 优先级高于行内 display，
      必须切 hidden 本身，改 style.display 永远显示不出来。
      计划 tab 下始终可见：没选项目时点按给提示，而不是让入口整个消失。 */
@@ -6487,6 +6489,171 @@ function aiStartCaseSteps(id){
   openEditDialog(id);
   setTimeout(function(){ runPageCapability("case.steps"); }, 220);
 }
+
+/* ---------- AI 用例完整性检查：范围 = 当前筛选，只读 ---------- */
+var caseAuditBound = false;
+function ensureCaseAuditDialog(){
+  var dlg = $("dlgAiCaseAudit");
+  if(!dlg || caseAuditBound) return dlg;
+  caseAuditBound = true;
+  var close = function(){ UI.closeModal(dlg); };
+  $("dlgAiCaseAuditX").addEventListener("click", close);
+  $("dlgAiCaseAuditClose").addEventListener("click", close);
+  return dlg;
+}
+function aiStartCaseAudit(){
+  var reqId = caseAllEffectiveReq();
+  if(!reqId){ toast("先选择项目，再检查用例完整性", "warn"); return; }
+  if(!ensureCaseAuditDialog()) return;
+  var scope = reqNameOf(reqId);
+  var q = caseFilterQuery(reqId);
+  q.offset = 0;
+  q.limit = 100;
+  AIProgress.run({
+    title: "AI 检查用例完整性",
+    desc: "正在对照「" + scope + "」的需求与工作项，检查当前筛选的 "
+      + (caseTotal || "") + " 条用例还缺哪些验证点…",
+    hint: "最多分析 100 条用例；范围过大时先收窄筛选",
+    errorText: aiErrorText,
+    request: function(signal){
+      return API.postWithSignal("/api/ai/test-cases/audit", q, signal);
+    },
+    onSuccess: function(d){
+      renderAiCaseAudit(d, scope);
+      UI.openModal($("dlgAiCaseAudit"));
+    }
+  });
+}
+function renderAiCaseAudit(d, scope){
+  var V = { complete: "覆盖完整", gaps: "有覆盖缺口", thin: "覆盖较薄" };
+  var cls = d.verdict === "complete" ? "good" : (d.verdict === "thin" ? "bad" : "warn");
+  var color = cls === "good" ? "var(--success)" : (cls === "warn" ? "var(--warning)" : "var(--danger)");
+  $("dlgAiCaseAuditTitle").textContent = "用例完整性 · " + (scope || "");
+  $("dlgAiCaseAuditSummary").textContent = d.summary || "—";
+  $("aiCaseAuditScore").className = "ai-score " + cls;
+  $("aiCaseAuditScore").innerHTML =
+    '<div class="big">' + (d.coverage || 0) + '<small>%</small></div>' +
+    '<div class="sc-main">' +
+      '<div class="bar"><i style="width:' + Math.max(2, d.coverage || 0) + '%;--c:' + color + '"></i></div>' +
+      '<div class="sc-lbl">' + esc(V[d.verdict] || d.verdict || "") + ' · 共拆出 '
+        + (d.totalPoints || 0) + ' 个验证点，按覆盖状态加权计算</div>' +
+      '<div class="sc-cnt">已覆盖 ' + (d.coveredPoints || 0) + ' · 部分覆盖 ' + (d.partialPoints || 0)
+        + ' · <b>未覆盖 ' + (d.missingPoints || 0) + '</b>　·　分析用例 '
+        + (d.analyzedCases || 0) + ' / ' + (d.totalCases || 0) + (d.truncated ? "（已截断）" : "") + '</div>' +
+    '</div>';
+
+  var S = { covered: "done", partial: "doing", missing: "missing" };
+  var L = { covered: "已覆盖", partial: "部分覆盖", missing: "未覆盖" };
+  /* 未覆盖的排最前面：那里才是用户要补用例的地方 */
+  var order = { missing: 0, partial: 1, covered: 2 };
+  var pts = (d.points || []).slice().sort(function(a, b){
+    return (order[a.status] == null ? 9 : order[a.status]) - (order[b.status] == null ? 9 : order[b.status]);
+  });
+  var html = pts.map(function(p){
+    var st = S[p.status] ? p.status : "missing";
+    var titles = (p.caseTitles || []).filter(Boolean);
+    return '<div class="ai-item' + (st === "missing" ? " miss" : "") + '">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta">' +
+          '<span class="ai-tag ' + S[st] + '">' + (L[st] || st) + '</span>' +
+          (titles.length ? '<span>覆盖用例：' + esc(titles.join("、")) + '</span>' : '') +
+        '</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(p.point || "") + '</div>' +
+        (p.note ? '<div class="ai-reason">' + esc(p.note) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }).join("");
+  (d.suggestions || []).forEach(function(s){
+    var pri = String(s.priority || "").toLowerCase();
+    var tagCls = /^p[0-3]$/.test(pri) ? pri : "p2";
+    html += '<div class="ai-item">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta"><span class="ai-tag ' + tagCls + '">建议补充 · ' + esc(s.priority || "P2") + '</span></div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(s.title || "") + '</div>' +
+        (s.reason ? '<div class="ai-reason">' + esc(s.reason) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  });
+  $("aiCaseAuditList").innerHTML = html || '<div class="muted" style="padding:8px 0">这次没有拆出可判断的验证点。</div>';
+  var extra = d.nextStep ? "建议下一步：" + d.nextStep + "　·　" : "";
+  $("aiCaseAuditUsage").textContent = extra + aiUsageText(d.usage);
+}
+/* ---------- AI 测试计划检查：按计划全量统计硬门槛，只读 ---------- */
+var planAuditBound = false;
+function ensurePlanAuditDialog(){
+  var dlg = $("dlgAiPlanAudit");
+  if(!dlg || planAuditBound) return dlg;
+  planAuditBound = true;
+  var close = function(){ UI.closeModal(dlg); };
+  $("dlgAiPlanAuditX").addEventListener("click", close);
+  $("dlgAiPlanAuditClose").addEventListener("click", close);
+  return dlg;
+}
+function aiStartPlanAudit(planId){
+  var id = planId || (planDetail && planDetail.plan ? planDetail.plan.id : "");
+  if(!id){ toast("先打开一个测试计划，再检查发布条件", "warn"); return; }
+  if(!ensurePlanAuditDialog()) return;
+  var name = planDetail && planDetail.plan && planDetail.plan.id === id ? planDetail.plan.name : "";
+  AIProgress.run({
+    title: "AI 检查测试计划",
+    desc: "正在核对" + (name ? "「" + cut(name, 30) + "」" : "这份计划") + "的必测、失败与执行进度…",
+    hint: "只读检查，不会修改计划或执行结果",
+    errorText: aiErrorText,
+    request: function(signal){
+      return API.postWithSignal("/api/ai/test-plans/audit?planId=" + encodeURIComponent(id), null, signal);
+    },
+    onSuccess: function(d){
+      renderAiPlanAudit(d, name);
+      UI.openModal($("dlgAiPlanAudit"));
+    }
+  });
+}
+function renderAiPlanAudit(d, planName){
+  var V = { ready: "可以发布", at_risk: "有发布风险", blocked: "暂不具备发布条件" };
+  var cls = d.verdict === "ready" ? "good" : (d.verdict === "blocked" ? "bad" : "warn");
+  var color = cls === "good" ? "var(--success)" : (cls === "warn" ? "var(--warning)" : "var(--danger)");
+  $("dlgAiPlanAuditTitle").textContent = "计划检查 · " + (planName || d.planName || "");
+  $("dlgAiPlanAuditSummary").textContent = d.summary || "—";
+  var rate = d.passRate == null ? "—" : d.passRate;
+  $("aiPlanAuditScore").className = "ai-score " + cls;
+  $("aiPlanAuditScore").innerHTML =
+    '<div class="big">' + rate + '<small>' + (d.passRate == null ? '' : '%') + '</small></div>' +
+    '<div class="sc-main">' +
+      '<div class="bar"><i style="width:' + Math.max(2, d.passRate || 0) + '%;--c:' + color + '"></i></div>' +
+      '<div class="sc-lbl">' + esc(V[d.verdict] || d.verdict || "") + ' · 通过率按已执行且未跳过计算</div>' +
+      '<div class="sc-cnt">必测 ' + (d.requiredCount || 0) + ' 条 · 未通过 <b>' + (d.requiredNotPassedCount || 0)
+        + '</b>　·　失败 ' + (d.failedCount || 0) + ' · 阻塞 ' + (d.blockedCount || 0)
+        + ' · 未执行 ' + (d.unexecutedCount || 0) + ' · 跳过 ' + (d.skippedCount || 0)
+        + '　·　执行 ' + (d.executedCount || 0) + ' / ' + (d.caseCount || 0)
+        + (d.truncated ? "（模型只分析 " + (d.analyzedCases || 0) + " 条）" : "") + '</div>' +
+    '</div>';
+
+  var order = { blocker: 0, warn: 1, info: 2 };
+  var S = { blocker: "bad", warn: "doing", info: "done" };
+  var L = { blocker: "阻断", warn: "需处理", info: "提示" };
+  var list = (d.findings || []).slice().sort(function(a, b){
+    return (order[a.level] == null ? 9 : order[a.level]) - (order[b.level] == null ? 9 : order[b.level]);
+  });
+  var html = list.map(function(f){
+    var lv = S[f.level] ? f.level : "info";
+    var titles = (f.caseTitles || []).filter(Boolean);
+    return '<div class="ai-item' + (lv === "blocker" ? " miss" : "") + '">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta">' +
+          '<span class="ai-tag ' + S[lv] + '">' + L[lv] + '</span>' +
+          (titles.length ? '<span>涉及用例：' + esc(titles.join("、")) + '</span>' : '') +
+        '</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(f.title || "") + '</div>' +
+        (f.detail ? '<div class="ai-reason">' + esc(f.detail) + '</div>' : '') +
+        (f.suggestion ? '<div class="ai-reason">建议：' + esc(f.suggestion) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }).join("");
+  $("aiPlanAuditList").innerHTML = html || '<div class="muted" style="padding:8px 0">这次没有需要提示的问题。</div>';
+  var extra = d.nextStep ? "建议下一步：" + d.nextStep + "　·　" : "";
+  $("aiPlanAuditUsage").textContent = extra + aiUsageText(d.usage);
+}
+
 function caseDefectsOf(runs){
   var seen = {}, out = [];
   (runs || []).forEach(function(r){
@@ -9425,7 +9592,7 @@ function renderPlanDetail(){
     + '<span class="toolbar-meta">' + meta.join(" · ") + '</span>'
     + (w ? '<button class="btn sm" type="button" data-plan-status="' + esc(planNextStatus(p.status)) + '">'
         + planNextLabel(p.status) + '</button>' : "")
-    + '<button class="btn sm ghost plan-ai" type="button" data-plan-ai title="让 AI 汇总执行、必测与需求覆盖，只读不改">✦ AI</button>'
+    + '<button class="btn sm ghost plan-ai" type="button" data-plan-ai title="检查这份计划的必测、失败与执行进度是否具备发布条件；只读不改">✦ 检查</button>'
     + '</div>';
   if(p.note) head += '<p class="foot-note">' + esc(p.note) + '</p>';
   if(done) head += '<p class="foot-note">已完成计划是结果快照：圈选与批量执行已锁定，可重新打开后继续编辑。</p>';
@@ -13654,6 +13821,7 @@ $("btnCaseNew").addEventListener("click", openCaseCreate);
 
 /* AI 生成用例：来源选择 → 进度层 → 草稿勾选 */
 if($("btnCaseAi")) $("btnCaseAi").addEventListener("click", function(){ openAiCaseSource(false); });
+if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAudit);
 $("aiCaseSourceSeg").addEventListener("click", function(e){
   var b = e.target.closest("[data-ai-src]");
   if(!b) return;
@@ -13782,9 +13950,7 @@ $("tcPlans").addEventListener("click", function(e){
   }
   if(e.target.closest("[data-plan-ai]")){
     var aiPlan = planDetail && planDetail.plan;
-    if(aiPlan){
-      openAssistantWith("帮我看下测试计划「" + cut(aiPlan.name, 40) + "」的执行情况：进度、通过率、必测用例还有哪些没通过，需求覆盖率怎么样？");
-    }
+    if(aiPlan) aiStartPlanAudit(aiPlan.id);
     return;
   }
   if(e.target.closest("[data-plan-scope-toggle]")){
@@ -15409,9 +15575,22 @@ function aiContext(){
     out.testPlanId = planDetail.plan.id;
     if(!out.projectId && planDetail.plan.reqId) out.projectId = planDetail.plan.reqId;
   }
-  if(!out.projectId && caseReqId) out.projectId = caseReqId;
+  /* 全部项目概览下 caseReqId 可能是上一次进入项目留下的：统一取当前生效范围，
+     没收窄到项目就不带 projectId，由助手引导先选项目 */
+  if(!out.projectId){
+    var eff = caseAllEffectiveReq();
+    if(eff) out.projectId = eff;
+  }
   out.subView = tcMode;
+  /* 用例清单 / 覆盖率：把当前筛选摘要带给助手，问「这批用例缺什么」能落到当前范围 */
+  if((tcMode === "cases" || tcMode === "coverage") && !out.caseId && !out.testPlanId){
+    var scope = caseScopeAll
+      ? (caseAllProj ? "全部项目 · 收窄到 " + reqNameOf(caseAllProj) : "全部项目")
+      : (caseReqId ? "项目 " + reqNameOf(caseReqId) : "全部项目");
+    out.filters = scope + " · " + filterSummaryText(caseFilterQuery())
+      + (caseTotal ? " · 共 " + caseTotal + " 条" : "");
+  }
   return out;
 }
 
-export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps };
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };

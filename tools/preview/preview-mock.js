@@ -505,6 +505,8 @@
     pv("V4", "1.0 权限上线", "released", shift(-46), shift(-38), 8, 8, 4, 1920, 2000, 1500, 500, shift(-38)),
     pv("V5", "0.9 灰度验证", "released", shift(-62), shift(-54), 4, 4, 1, 960, 900, 700, 200, shift(-54)),
     pv("V6", "0.8 权限初版", "released", shift(-80), shift(-70), 7, 7, 3, 1680, 1620, 1240, 380, shift(-70)),
+    /* 已过目标日、只有验证环境成功、没有进行中计划：演示「该记录了」分组 */
+    pv("V8", "1.4 报表服务", "active", shift(-12), shift(-2), 5, 3, 2, 1200, 800, 600, 200),
     { id: "V7", reqId: "R2", name: "2.0 结算升级", status: "planned", startDate: "", targetDate: shift(20),
       taskCount: 0, doneCount: 0, demandCount: 1, estimateMinutes: 0, workMinutes: 0,
       devMinutes: 0, testMinutes: 0, releasedAt: null, preLaunchCount: 0,
@@ -548,8 +550,49 @@
       occurredAt: ts(-9, 15, 20), publishedOn: shift(-9), recordedAt: ts(-9, 15, 26),
       targetKeys: ["staging"], coverage: "partial", artifactRef: "hourglass-web@1.2.0-rc3",
       failureReason: "网关配置未同步，验证环境登录 502", recordedByName: "陈工", executorName: "陈工",
-      items: [] }
+      items: [] },
+    { id: "RR3", releaseNo: 9, reqId: "R1", versionId: "V8", versionName: "1.4 报表服务", planId: null,
+      environment: "staging", operation: "deploy", result: "success",
+      occurredAt: ts(-4, 15, 40), publishedOn: shift(-4), recordedAt: ts(-4, 15, 48),
+      targetKeys: ["staging"], coverage: "full", artifactRef: "hourglass-web@1.4.0-rc1",
+      recordedByName: "我", executorName: "我", items: [] }
   ];
+
+  /* 待记录发布清单：复用版本页的版本、计划与发布记录口径；另加一个已过目标日的版本看紧急态 */
+  function nextPlanOf(vid) {
+    return releasePlans.filter(function (p) {
+      return p.status !== "canceled" && p.status !== "completed" && (p.versionIds || []).indexOf(vid) >= 0;
+    }).sort(function (a, b) {
+      return String(a.plannedAt || "9999").localeCompare(String(b.plannedAt || "9999"));
+    })[0] || null;
+  }
+  function releaseStatsOf(vid) {
+    var prod = 0, stg = 0, latest = null;
+    releaseRecords.forEach(function (r) {
+      if (r.versionId !== vid || r.result !== "success") return;
+      if (r.environment === "production" && (r.operation === "deploy" || r.operation === "redeploy")) {
+        prod++;
+        if (!latest || String(r.publishedOn) > latest) latest = r.publishedOn;
+      }
+      if (r.environment === "staging") stg++;
+    });
+    return { prod: prod, stg: stg, latest: latest };
+  }
+  var crossProjectRows = previewVersions.map(function (v) {
+    var plan = nextPlanOf(v.id), st = releaseStatsOf(v.id);
+    return {
+      reqId: v.reqId, projectName: v.reqId === "R1" ? "流程引擎" : "结算改造",
+      versionId: v.id, versionName: v.name, versionStatus: v.status,
+      startDate: v.startDate || null, targetDate: v.targetDate || null, releasedAt: v.releasedAt || null,
+      ownerName: v.reqId === "R1" ? "我" : "陈工",
+      taskCount: v.taskCount, doneTaskCount: v.doneCount, unestimatedTaskCount: 0,
+      demandCount: v.demandCount, coveredDemandCount: 0,
+      nextPlanAt: plan ? plan.plannedAt : null, nextPlanEnvironment: plan ? plan.environment : null,
+      nextPlanStatus: plan ? plan.status : null,
+      productionSuccessCount: st.prod, stagingSuccessCount: st.stg, latestReleaseDate: st.latest,
+      deliveryConfirmed: false, canManage: v.canManageReleasePlan === true, todoCount: 0, coverageProjects: []
+    };
+  });
 
   var routes = {
     /* 演示用：当前登录者是「普通用户」，同时是共享空间「团队空间」的空间主
@@ -1364,6 +1407,9 @@
       var vqM = /[?&]reqId=([^&]*)/.exec(u);
       var vqReq = vqM ? decodeURIComponent(vqM[1]) : "";
       data = previewVersions.filter(function (v) { return !vqReq || v.reqId === vqReq; });
+    } else if (clean === "/api/versions/cross-project" && method === "GET") {
+      /* 记录发布的「待记录」清单：跨项目版本 + 下一计划 + 发布事实 */
+      data = crossProjectRows;
     } else if (/^\/api\/versions\/[A-Za-z0-9_-]+\/release-plans$/.test(clean)) {
       var rpVid = clean.split("/")[3];
       data = releasePlans.filter(function (p) { return (p.versionIds || []).indexOf(rpVid) >= 0; });

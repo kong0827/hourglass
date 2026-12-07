@@ -137,10 +137,15 @@ public class ProjectVersionService {
             }
         }
         Set<String> locked = new java.util.HashSet<String>(taskMapper.selectFormalSuccessVersionIdsByReq(workspaceId, reqId));
-        Boolean canRelease = userId == null ? null : permissions.canManageRelease(userId, workspaceId, reqId);
         for (ProjectVersion version : versions) {
-            version.setContentLocked("released".equals(version.getStatus()) || locked.contains(version.getId()));
-            List<Task> tasks = tasksByVersion.get(version.getId());
+            /* 覆盖本项目的集级版本：宿主任务列表里拿不到它的工作项，按实际绑定取并做逐项目可见性过滤 */
+            boolean covering = includeCovering && !reqId.equals(version.getReqId());
+            version.setContentLocked("released".equals(version.getStatus())
+                    || (covering ? taskMapper.hasVersionFormalRelease(workspaceId, version.getId())
+                                 : locked.contains(version.getId())));
+            List<Task> tasks = covering
+                    ? visibleCoverageTasks(workspaceId, version, userId)
+                    : tasksByVersion.get(version.getId());
             if (tasks == null) {
                 tasks = Collections.emptyList();
             }
@@ -158,8 +163,10 @@ public class ProjectVersionService {
             }
             version.setDoneCount(done);
             version.setProgressPct(tasks.isEmpty() ? 0 : (int) Math.round((double) progressSum / tasks.size()));
-            if (canRelease != null) {
-                boolean manage = canRelease && !isEnded(version.getStatus());
+            /* 发布维护权限按版本宿主判定：集级版本被覆盖项目的人看到时，不能用被覆盖项目权限冒充宿主权限 */
+            if (userId != null) {
+                boolean manage = permissions.canManageRelease(userId, workspaceId, version.getReqId())
+                        && !isEnded(version.getStatus());
                 version.setCanManageReleasePlan(manage);
                 version.setCanPublish(manage);
             }
@@ -223,6 +230,47 @@ public class ProjectVersionService {
         }
         versionTaskMapper.enrichTasks(workspaceId, tasks);
         publications.enrichTasks(workspaceId, tasks);
+        return tasks;
+    }
+
+    /** 版本详情：按版本实际覆盖范围取已绑定工作项，覆盖项目逐个做可见性过滤（同测试编排口径）。 */
+    public List<Task> taskOptionsForVersion(String workspaceId, String versionId, String userId) {
+        ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            throw AppException.notFound("版本不存在：" + versionId);
+        }
+        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = new ArrayList<Task>();
+        Set<String> seen = new LinkedHashSet<String>();
+        for (Task task : versionTaskMapper.selectOptionsByVersion(workspaceId, versionId, userId, viewerId, seeAllDrafts)) {
+            String projectId = Texts.trimToNull(task.getReqId());
+            if (projectId != null && !projectId.equals(version.getReqId())
+                    && !projectAccess.canView(workspaceId, userId, projectId)) {
+                continue;
+            }
+            if (seen.add(task.getId())) {
+                tasks.add(task);
+            }
+        }
+        versionTaskMapper.enrichTasks(workspaceId, tasks);
+        publications.enrichTasks(workspaceId, tasks);
+        return tasks;
+    }
+
+    /** 集级版本在「覆盖本项目的版本候选」里展示时，计数口径与版本详情一致。 */
+    private List<Task> visibleCoverageTasks(String workspaceId, ProjectVersion version, String userId) {
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        List<Task> tasks = new ArrayList<Task>();
+        for (Task task : versionTaskMapper.selectOptionsByVersion(workspaceId, version.getId(), userId, viewerId, seeAllDrafts)) {
+            String projectId = Texts.trimToNull(task.getReqId());
+            if (projectId != null && !projectAccess.canView(workspaceId, userId, projectId)) {
+                continue;
+            }
+            tasks.add(task);
+        }
         return tasks;
     }
 

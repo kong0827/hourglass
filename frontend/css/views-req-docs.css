@@ -1011,6 +1011,10 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
   font-size:15px;line-height:1.7;
   /* 顶部预留一条与编辑态 Univer 工具栏等高的空白：切换模式时正文起点不动 */
   padding-top:var(--rrd-fmt-h,41px);min-height:calc(100vh - 280px);}
+/* 2026-12-07 宽屏阅读（收起左侧文档树）：正文列跟随可用宽度铺开，不再固定 908 居中留大片空白；
+   1220 是文字列上限（超过后行长影响阅读），页头标题/meta 与正文文字列同宽 */
+.reqdoc-split.wide #reqDocReaderBody{max-width:calc(min(1220px, 100%) / var(--doc-zoom));}
+.reqdoc-split.wide .rrd-head > *{max-width:min(calc(1220px - 48px), 100%);}
 /* Univer 快照转 HTML 时标题只带对齐/行距，字号来自命名样式；
    阅读页按 data-heading-level 还原与编辑页一致的层级（H1 24 / H2 20 / H3 18）。 */
 #reqDocReaderBody .UniverHeading{font-weight:700;line-height:1.4;color:var(--text);}
@@ -1902,11 +1906,16 @@ body.doc-cmt-open .ai-fab{display:none;}
    缩放控件在编辑态不生效，保留占位以免操作行高度变化。 */
 #reqDocSplit.is-editing .doc-zoom{visibility:hidden;pointer-events:none;}
 .rrd-inline-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;}
-.rrd-inline-state{font-size:12px;color:var(--text-3);white-space:nowrap;}
+/* 状态点：编辑中=灰点、未保存=琥珀点、保存中呼吸、已保存=绿点、冲突=红点；
+   文字保持 12px，不在按钮旁再堆一块描边胶囊 */
+.rrd-inline-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);white-space:nowrap;}
+.rrd-inline-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55;flex:0 0 auto;}
 .rrd-inline-state.is-dirty{color:var(--warning-fg);}
 .rrd-inline-state.is-saving{color:var(--text-3);}
+.rrd-inline-state.is-saving::before{animation:rrdInlinePulse 1.1s ease-in-out infinite;}
 .rrd-inline-state.is-saved{color:var(--success-fg);}
 .rrd-inline-state.is-bad{color:var(--danger-fg);}
+@keyframes rrdInlinePulse{50%{opacity:.2;}}
 .rrd-inline-title{
   flex:1 1 0;min-width:60px;padding:0;border:none;box-shadow:inset 0 -1px 0 transparent;
   background:transparent;font:inherit;font-size:inherit;font-weight:inherit;letter-spacing:inherit;
@@ -1944,14 +1953,21 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 标题过长时徽标会折到第二行；编辑入口放在标题行右侧「已发布 / 可见范围」旁 */
 #reqDocReader .rrd-title-row{align-items:flex-start;}
 #reqDocReader .rrd-title-row .rrd-cta-slot{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:auto;margin-top:2px;}
-#reqDocReader .rrd-title-row .rrd-edit-cta{height:30px;padding:0 12px;}
+/* 「编辑」不做实心大色块：浅主色底 + 主色描边 + 图标，和标题行的轻量工具条一致 */
+#reqDocReader .rrd-title-row .rrd-edit-cta{height:30px;padding:0 12px;border-radius:8px;
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);box-shadow:none;}
+#reqDocReader .rrd-title-row .rrd-edit-cta:hover{background:var(--primary-soft);border-color:var(--primary);color:var(--primary-fg);}
+#reqDocReader .rrd-title-row .rrd-edit-cta:active{background:var(--primary-soft);border-color:var(--primary);}
+#reqDocReader .rrd-title-row .rrd-edit-cta svg{color:var(--primary-fg);}
 /* 就地编辑：标题不吸顶，随正文一起滚动；「编辑中 / 放弃 / 完成」继承「编辑」入口的位置，
    进出编辑时按钮不跳位；编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行 */
 #reqDocReader.is-editing .rrd-head{border-bottom:0;margin-bottom:0;padding-bottom:8px;}
 #reqDocReader .rrd-title-row .rrd-inline-actions{gap:6px;flex-wrap:nowrap;}
 #reqDocReader .rrd-title-row .rrd-inline-state{margin-right:2px;}
-#reqDocReader .rrd-title-row .rrd-inline-actions .btn{height:30px;padding:0 12px;}
-#reqDocReader .rrd-title-row .rrd-inline-actions .btn.primary{padding:0 14px;}
+#reqDocReader .rrd-title-row .rrd-inline-actions .btn{height:30px;padding:0 12px;border-radius:8px;}
+#reqDocReader .rrd-title-row .rrd-inline-actions .btn.ghost{color:var(--text-2);}
+#reqDocReader .rrd-title-row .rrd-inline-actions .btn.ghost:hover{background:var(--surface-hover);color:var(--text);}
+#reqDocReader .rrd-title-row .rrd-inline-actions .btn.primary{gap:5px;padding:0 13px;box-shadow:0 1px 2px rgba(37,99,235,.18);}
 
 /* 工具条：图标按钮 30×30 点击区，分组线更轻，缩放不再是一块灰色胶囊 */
 #rrdBar .rrd-acts{gap:4px;align-items:center;}

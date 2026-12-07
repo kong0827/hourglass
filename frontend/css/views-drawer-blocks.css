@@ -551,3 +551,7 @@
   /* 窄屏把「前后值」整体换到第二行，避免箭头落在行尾、值孤零零折行 */
   .nl-crow .nl-vals{flex:1 1 100%;order:5;padding-left:22px;}
 }
+
+/* 评论 AI：工作项评论标题右侧入口；按钮点击不能带动整段折叠 */
+#taskDrawer .drawer-sect-head .cmtai-summary-btn{margin-left:auto;height:24px;padding:0 7px;}
+#taskDrawer .drawer-sect-head .cmtai-summary-btn + .caret{margin-left:6px;}

@@ -40,7 +40,7 @@ public final class AiDomains {
         Map<String, String> desc = new LinkedHashMap<String, String>();
         desc.put(DRAFT, "字段草稿、一句话填单、选区改写、描述续写等只回填表单、不自动保存的能力");
         desc.put(COMPOSE, "生成需求文档、摘要、用例、拆分工作项、周回顾与投入/组合总结等成篇或成批产出");
-        desc.put(ATTRIBUTION, "检查文档完成度、提问文档等读数据给判断的能力");
+        desc.put(ATTRIBUTION, "检查文档完成度、用例完整性、测试计划发布条件、提问文档、总结评论等读数据给判断的能力");
         desc.put(GOVERNANCE, "关联治理归因建议等可批量写入的治理动作");
         DESCRIPTIONS = Collections.unmodifiableMap(desc);
 
@@ -52,7 +52,8 @@ public final class AiDomains {
                 "reqdoc.selection_tasks", "demand.split", "reqdoc.toc", "reqdoc.compose",
                 "reqdoc.refresh", "release.summary", "report.weekly", "report.team_draft",
                 "report.investment", "report.portfolio");
-        put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary");
+        put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary", "case.audit",
+                "plan.audit", "demand.comment_summary", "task.comment_summary");
         put(map, GOVERNANCE, "governance.attribute");
         CAPABILITY_DOMAIN = Collections.unmodifiableMap(map);
     }

@@ -145,7 +145,7 @@ var LOG_NAME = {
 
 var host = null, wired = false;
 var st = {
-  id:"", reqId:"", tab:DEFAULT_TAB,
+  id:"", reqId:"", tab:DEFAULT_TAB, from:"", setId:"",
   seq:0, loading:false, error:"",
   versions:[], version:null, stat:null, phase:null,
   tasks:[], milestones:[], cats:[], allDemands:[],
@@ -226,6 +226,9 @@ function filterQuery(){
 function routeHash(){
   var h = "#/version?id=" + encodeURIComponent(st.id);
   if(st.reqId) h += "&reqId=" + encodeURIComponent(st.reqId);
+  /* 记住从哪进来，页内「版本」返回按钮据此回到项目集版本或版本列表 */
+  if(st.from) h += "&from=" + encodeURIComponent(st.from);
+  if(st.setId) h += "&set=" + encodeURIComponent(st.setId);
   if(st.tab !== DEFAULT_TAB) h += "&tab=" + encodeURIComponent(st.tab);
   /* 筛选只在工作项页有意义：换页签不把它带进 URL，避免分享出去的链接自相矛盾 */
   if(st.tab === "scope"){
@@ -244,6 +247,8 @@ function parseRoute(){
   return {
     id: p.get("id") || "",
     reqId: p.get("reqId") || "",
+    from: p.get("from") || "",
+    setId: p.get("set") || "",
     tab: TAB_KEYS.indexOf(tab) >= 0 ? tab : DEFAULT_TAB,
     filters:{
       q: p.get("q") || "",
@@ -272,6 +277,8 @@ function openVersionDetail(reqId, versionId, tab){
   if(!versionId){ toast("这一行没有归属版本", "warn"); return; }
   st.id = versionId;
   st.reqId = reqId || "";
+  st.from = "";
+  st.setId = "";
   st.tab = TAB_KEYS.indexOf(tab) >= 0 ? tab : DEFAULT_TAB;
   st.filters = blankFilters();
   syncRoute(true);
@@ -315,6 +322,8 @@ function adopt(route){
   var changed = route.id !== st.id || route.reqId !== st.reqId;
   st.id = route.id;
   st.reqId = route.reqId;
+  st.from = route.from;
+  st.setId = route.setId;
   st.tab = route.tab;
   st.filters = route.filters;
   if(changed){
@@ -331,6 +340,8 @@ function refreshFromHash(){
   var route = parseRoute();
   if(!route) return;
   if(!route.id){ enterVersionView(); return; }
+  st.from = route.from;
+  st.setId = route.setId;
   var sameTarget = route.id === st.id && route.reqId === st.reqId;
   var sameFilters = JSON.stringify(route.filters) === JSON.stringify(st.filters);
   if(sameTarget && route.tab === st.tab && sameFilters){ return; }
@@ -371,7 +382,9 @@ function load(){
       API.get("/api/versions/task-options", { reqId: reqId }),
       API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
       API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
-      API.get("/api/categories", { project: reqId }).catch(function(){ return []; })
+      API.get("/api/categories", { project: reqId }).catch(function(){ return []; }),
+      /* 集级版本宿主往往是公共容器，工作项全在覆盖项目里：按版本范围另取一份并合并 */
+      API.get("/api/versions/" + encodeURIComponent(st.id) + "/task-options").catch(function(){ return []; })
     ]).then(function(rs){
       if(!alive(current) || st.reqId !== reqId) return;
       st.versions = rs[0] || [];
@@ -381,7 +394,7 @@ function load(){
       st.phase = rs[3] || null;
       st.milestones = rs[4] || [];
       st.cats = rs[5] || [];
-      st.tasks = scopeTasks(rs[2] || [], stats.versions || []);
+      st.tasks = scopeTasks(mergeOptions(rs[2] || [], rs[6] || []), stats.versions || []);
       st.loading = false;
       if(!st.version && !st.stat){
         st.error = "这个项目下已没有该版本，它可能已被删除。";
@@ -406,6 +419,15 @@ function resolveProject(versionId){
     pickerRows = rows || [];
     return hit ? hit.reqId : "";
   }).catch(function(){ return ""; });
+}
+/* 宿主项目候选 + 版本范围候选去重：单项目版本两份几乎重合，集级版本由版本范围补齐 */
+function mergeOptions(host, scoped){
+  var out = host.slice(), seen = {};
+  host.forEach(function(t){ seen[t.id] = true; });
+  scoped.forEach(function(t){
+    if(!seen[t.id]){ seen[t.id] = true; out.push(t); }
+  });
+  return out;
 }
 /* 首版上线前未绑版本的工作项折算进最早已发布版本：与版本卡同一口径 */
 function scopeTasks(all, stats){
@@ -442,12 +464,20 @@ function ensureSide(key){
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
   fetchSide("demands", current, function(){
-    return API.getAllPages("/api/demands", { reqId: reqId }).then(function(rows){
+    return Promise.all([
+      API.getAllPages("/api/demands", { reqId: reqId }),
+      /* 集级版本的需求可能挂在覆盖项目上：与后端 demandCount 同口径另取一份 */
+      API.getAllPages("/api/demands", { versionId: st.id })
+    ]).then(function(rs){
       /* 整份留着做名字解析：工作项挂的需求未必把目标版本指向本版本，不能只留过滤后的那几条 */
-      st.allDemands = rows || [];
+      var seen = {};
+      st.allDemands = [];
+      (rs[0] || []).concat(rs[1] || []).forEach(function(d){
+        if(!seen[d.id]){ seen[d.id] = true; st.allDemands.push(d); }
+      });
       /* 已排需求与后端 demandCount 同口径：不含已关闭（含历史 rej/canceled），已完成照常计入 */
-      return st.allDemands.filter(function(d){
-        return d.versionId === st.id && d.status !== "closed" && d.status !== "rej"
+      return (rs[1] || []).filter(function(d){
+        return d.status !== "closed" && d.status !== "rej"
           && d.status !== "canceled" && d.status !== "cancelled";
       });
     });
@@ -560,7 +590,8 @@ function renderAll(){
   }
   if(st.error && !st.version && !st.stat){
     host.innerHTML = headSkeleton() + '<div class="vd-body">'
-      + UI.emptyState({ icon:"alert", title:"版本不可用", text:st.error, actionLabel:"返回版本列表" })
+      + UI.emptyState({ icon:"alert", title:"版本不可用", text:st.error,
+          actionLabel: st.from === "set-versions" ? "返回项目集版本" : "返回版本列表" })
       + '</div>';
     var btn = host.querySelector("[data-empty-action]");
     if(btn) btn.addEventListener("click", backToVersions);
@@ -3106,6 +3137,14 @@ function paintPicker(){
 /* ==================== 交互 ==================== */
 
 function backToVersions(){
+  /* 从项目集版本进来就回项目集，保留当时选中的集；其余入口回版本列表 */
+  if(st.from === "set-versions"){
+    var h = "#/set-versions" + (st.setId ? "?set=" + encodeURIComponent(st.setId) : "");
+    try{ history.pushState(null, "", h); }
+    catch(e){ try{ window.location.hash = h; }catch(e2){ /* noop */ } }
+    showView("set-versions");
+    return;
+  }
   showView("phase");
 }
 /* 写操作借版本页弹窗：同一份权限校验、CAS 与留痕，避免两处实现漂移 */
@@ -3340,7 +3379,12 @@ function openAddItems(){
   }
   function loadOptions(){
     state.options = null; state.optionsError = "";
-    API.get("/api/versions/task-options", { reqId:reqId }).then(function(rows){
+    /* 候选要覆盖到集级版本的全部覆盖项目，否则保存关联会把它们当成移出 */
+    var covIds = ((st.version && st.version.coverageProjects) || [])
+      .map(function(c){ return c.projectId; }).filter(Boolean);
+    var q = { reqId:reqId };
+    if(covIds.length) q.projectIds = covIds;
+    API.get("/api/versions/task-options", q).then(function(rows){
       if(seq !== addDrawerSeq || !layer.isConnected) return;
       state.options = rows || [];
       var sources = openSources();
@@ -4034,7 +4078,9 @@ function wire(){
       var plansHash = "#/release?versionId=" + encodeURIComponent(st.id)
         + (st.reqId ? "&reqId=" + encodeURIComponent(st.reqId) : "")
         + "&versionName=" + encodeURIComponent(versionName())
-        + "&time=all";
+        + "&time=all"
+        + (st.from ? "&from=" + encodeURIComponent(st.from) : "")
+        + (st.setId ? "&set=" + encodeURIComponent(st.setId) : "");
       try{ history.pushState(null, "", plansHash); }
       catch(err){ window.location.hash = plansHash; }
       showView("release");

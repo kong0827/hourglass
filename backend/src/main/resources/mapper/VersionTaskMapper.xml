@@ -68,6 +68,85 @@
     ORDER BY (t.board_column = 'done'), t.completed_at, t.id
   </select>
 
+  <!-- 版本详情的工作项清单：按 version_task 绑定取，覆盖项目内的工作项也算；
+       覆盖校验与发布范围/测试编排同一口径（宿主项目 或 version_project 已声明该项目） -->
+  <select id="selectOptionsByVersion" resultType="Task">
+    SELECT t.id, t.workspace_id, t.req_id, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
+           t.completed_at, t.category_id,
+           t.due_date, t.start_date, t.updated_at,
+           t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
+           t.branch_id AS branchId, t.req_doc_id, rd.title AS reqDocTitle,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
+               AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
+               AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
+    <!-- 文档可跨项目引用（同集/公共区），可见口径与 selectOptionsByReq 一致 -->
+    LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id
+      AND rd.id = t.req_doc_id AND rd.deleted_at IS NULL
+      AND (rd.visibility IS NULL OR rd.visibility = 'team' OR rd.owner_user_id = #{userId}
+           OR (rd.visibility = 'members' AND EXISTS (SELECT 1 FROM doc_visibility_member dvm
+               WHERE dvm.doc_id = rd.id AND dvm.user_id = #{userId})))
+      <if test="viewerId != null">
+        AND (
+          NOT EXISTS (SELECT 1 FROM project_member pm
+                      WHERE pm.workspace_id = rd.workspace_id AND pm.project_id = rd.req_id
+                        AND pm.user_id = #{viewerId} AND pm.access = 'none')
+          OR EXISTS (SELECT 1 FROM requirement rd2
+                     JOIN requirement peer ON peer.workspace_id = rd2.workspace_id
+                                          AND peer.set_id = rd2.set_id AND peer.set_id IS NOT NULL
+                                          AND peer.id &lt;&gt; rd2.id
+                     LEFT JOIN project_member pm2 ON pm2.workspace_id = peer.workspace_id
+                            AND pm2.project_id = peer.id AND pm2.user_id = #{viewerId}
+                     LEFT JOIN workspace_member wm ON wm.workspace_id = peer.workspace_id
+                            AND wm.user_id = #{viewerId}
+                     WHERE rd2.id = rd.req_id AND rd2.container_kind = 'split_container'
+                       AND rd2.set_id IS NOT NULL AND wm.user_id IS NOT NULL
+                       AND COALESCE(pm2.access, CASE WHEN wm.project_access_mode = 'assigned' THEN 'none' ELSE 'write' END) &lt;&gt; 'none')
+        )
+      </if>
+      <if test="!seeAllDrafts">
+        AND (rd.published_at IS NOT NULL OR rd.owner_user_id = #{userId})
+      </if>
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id))
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+    ORDER BY (t.board_column = 'done'), t.board_column, t.sort_order, t.id
+  </select>
+
+  <!-- 版本统计：只取这些版本已绑定的工作项，覆盖项目内的工作项同样计入 -->
+  <select id="selectStatsByVersionIds" resultType="Task">
+    SELECT t.id, t.workspace_id, t.req_id, t.demand_id, t.title, t.board_column, t.progress,
+           t.completed_at, t.category_id,
+           t.due_date, t.start_date, t.updated_at,
+           t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
+           t.branch_id AS branchId,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
+               AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
+               AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id IN
+    <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+      AND (t.req_id = pv.req_id OR EXISTS (SELECT 1 FROM version_project vp
+            WHERE vp.workspace_id = vt.workspace_id AND vp.version_id = vt.version_id
+              AND vp.project_id = t.req_id))
+      AND t.deleted_at IS NULL
+      AND t.board_column &lt;&gt; 'canceled'
+    ORDER BY (t.board_column = 'done'), t.completed_at, t.id
+  </select>
+
   <!-- 承诺基线来源：版本当前绑定的全部工作项及此刻预估，删除中的任务不计入 -->
   <select id="selectCommitmentTasks" resultType="Task">
     SELECT t.id, t.title, t.estimate_minutes

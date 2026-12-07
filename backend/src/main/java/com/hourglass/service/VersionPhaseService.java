@@ -99,8 +99,24 @@ public class VersionPhaseService {
     public VersionStatsResponse versionStats(String workspaceId, String reqId, String userId) {
         Requirement req = requireProject(workspaceId, reqId);
         projectAccess.assertView(workspaceId, userId, reqId);
-        return versionStats(workspaceId, req, versionMapper.selectByReq(workspaceId, reqId),
-                versionTaskMapper.selectStatsByReq(workspaceId, reqId), branchBriefs(workspaceId), userId);
+        List<ProjectVersion> versions = versionMapper.selectByReq(workspaceId, reqId);
+        List<Task> tasks = new ArrayList<Task>(versionTaskMapper.selectStatsByReq(workspaceId, reqId));
+        /* 集级版本的工作项可能全部属于覆盖项目：按版本绑定补齐，覆盖项目逐个做可见性过滤 */
+        if (!versions.isEmpty()) {
+            List<String> versionIds = new ArrayList<String>();
+            for (ProjectVersion version : versions) {
+                versionIds.add(version.getId());
+            }
+            for (Task task : versionTaskMapper.selectStatsByVersionIds(workspaceId, versionIds)) {
+                String projectId = Texts.trimToNull(task.getReqId());
+                if (projectId != null && !projectId.equals(reqId)
+                        && !projectAccess.canView(workspaceId, userId, projectId)) {
+                    continue;
+                }
+                tasks.add(task);
+            }
+        }
+        return versionStats(workspaceId, req, versions, tasks, branchBriefs(workspaceId), userId);
     }
 
     /** 总览复用：项目、版本、任务数据由调用方一次取好，避免逐视图重复查询；分支简表也由总览一次取好共用 */
@@ -120,20 +136,32 @@ public class VersionPhaseService {
         }
 
         Map<String, int[]> demandCounts = new HashMap<String, int[]>();
-        for (Demand d : demandMapper.selectByReq(workspaceId, reqId)) {
-            if (d.getVersionId() == null || "closed".equals(d.getStatus())
-                    || "rej".equals(d.getStatus()) || "canceled".equals(d.getStatus())) {
-                continue;
-            }
-            int[] c = demandCounts.get(d.getVersionId());
-            if (c == null) {
-                c = new int[2];
-                demandCounts.put(d.getVersionId(), c);
-            }
-            c[0]++;
-            /* 已完成仍算排期落入该版本，避免版本进度因需求完成而倒退 */
-            if ("plan".equals(d.getStatus()) || "done".equals(d.getStatus())) {
-                c[1]++;
+        List<String> demandVersionIds = new ArrayList<String>();
+        for (ProjectVersion version : versions) {
+            demandVersionIds.add(version.getId());
+        }
+        if (!demandVersionIds.isEmpty()) {
+            /* 已排需求按目标版本取，集级版本覆盖项目里的需求同样计入 */
+            for (Demand d : demandMapper.selectByVersions(workspaceId, demandVersionIds)) {
+                String projectId = Texts.trimToNull(d.getReqId());
+                if (projectId != null && !projectId.equals(reqId)
+                        && !projectAccess.canView(workspaceId, userId, projectId)) {
+                    continue;
+                }
+                if (d.getVersionId() == null || "closed".equals(d.getStatus())
+                        || "rej".equals(d.getStatus()) || "canceled".equals(d.getStatus())) {
+                    continue;
+                }
+                int[] c = demandCounts.get(d.getVersionId());
+                if (c == null) {
+                    c = new int[2];
+                    demandCounts.put(d.getVersionId(), c);
+                }
+                c[0]++;
+                /* 已完成仍算排期落入该版本，避免版本进度因需求完成而倒退 */
+                if ("plan".equals(d.getStatus()) || "done".equals(d.getStatus())) {
+                    c[1]++;
+                }
             }
         }
 
@@ -491,7 +519,16 @@ public class VersionPhaseService {
         resp.setGeneratedAt(version.getReleasedAt() != null
                 ? version.getReleasedAt().toLocalDate() : LocalDate.now());
 
-        List<Task> all = versionTaskMapper.selectStatsByReq(workspaceId, version.getReqId());
+        List<Task> all = new ArrayList<Task>();
+        for (Task task : versionTaskMapper.selectStatsByVersionIds(workspaceId,
+                Collections.singletonList(versionId))) {
+            String projectId = Texts.trimToNull(task.getReqId());
+            if (projectId != null && !projectId.equals(version.getReqId())
+                    && !projectAccess.canView(workspaceId, userId, projectId)) {
+                continue;
+            }
+            all.add(task);
+        }
         versionTaskMapper.enrichTasks(workspaceId, all);
         publications.enrichTasks(workspaceId, all);
         int done = 0;
@@ -509,7 +546,14 @@ public class VersionPhaseService {
                 done++;
             }
         }
-        List<Demand> versionDemands = new ArrayList<Demand>(demandMapper.selectByVersion(workspaceId, versionId));
+        List<Demand> versionDemands = new ArrayList<Demand>();
+        for (Demand demand : demandMapper.selectByVersion(workspaceId, versionId)) {
+            if (demand.getReqId() != null && !demand.getReqId().equals(version.getReqId())
+                    && !projectAccess.canView(workspaceId, userId, demand.getReqId())) {
+                continue;
+            }
+            versionDemands.add(demand);
+        }
         /* 存量跨项目关联（sql/106 口径 7）：需求随任务进了本版本，但 version_id 已清、且可能属于其他项目，
            规划说明的目标需求要按任务引用补齐，否则只剩缺失占位；只读展示，不改关联本身 */
         Map<String, Demand> knownDemands = new HashMap<String, Demand>();
@@ -526,10 +570,15 @@ public class VersionPhaseService {
         if (!legacyDemandIds.isEmpty()) {
             int filled = 0;
             for (Demand demand : demandMapper.selectByIds(workspaceId, legacyDemandIds)) {
-                if (demand != null && demand.getId() != null) {
-                    versionDemands.add(demand);
-                    filled++;
+                if (demand == null || demand.getId() == null) {
+                    continue;
                 }
+                if (demand.getReqId() != null && !demand.getReqId().equals(version.getReqId())
+                        && !projectAccess.canView(workspaceId, userId, demand.getReqId())) {
+                    continue;
+                }
+                versionDemands.add(demand);
+                filled++;
             }
             log.debug("规划说明回填跨项目关联需求：version={} 请求={} 回填={}", versionId, legacyDemandIds.size(), filled);
         }

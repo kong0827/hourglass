@@ -101,6 +101,13 @@ function visit(name) {
 visit("main.js");
 for (const m of modules) visit(m);
 
+/* 依赖成环时（如 main→assistant→…→list→task-batch-ai→assistant），DFS 会让环内的
+   被依赖方排到引用方之后：真实 ESM 里 import 绑定是活的，task-batch-ai 顶层不读取
+   也没事；但预览包把它改成了 `var { x } = __NS[target]` 的即席解构，target 尚未注册
+   就解构会直接抛 TypeError。对「目标排在自己后面」的 __NS 取用改为延迟赋值，并在目标
+   模块注册后立刻回填。 */
+const posOf = new Map(order.map(function (m, i) { return [m, i]; }));
+
 /* 真实 ESM 每个文件一个作用域；平铺拼接会把各模块顶层的 const cache / render /
    statusName 等同名声明挤进同一作用域（const 重名直接 SyntaxError，函数重名则互相覆盖）。
    因此：被 import 引用的共享模块与低频视图各自包一层 IIFE，导出放进 __NS[路径]，
@@ -124,7 +131,10 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
   "record",
   /* 引导页顶层有 var host 与 function render，与其它平铺视图同名；
      由 router 的 loadView("version-guide") 加载，必须注册到 __HG_MODULES__ */
-  "version-guide"];
+  "version-guide",
+  /* set-versions 顶层 var state = {setId,…}：平铺会在 core/state 之后重新赋值，
+     全局筛选状态整个被换掉（列表页读 state.owners 直接抛错） */
+  "set-versions"];
 const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js"; })
   .concat(["core/list-preferences.js", "core/activity-ui.js", "views/manager-shared.js",
     /* view-loader 的 const cache 与 transitions.js 的 var cache 同名：
@@ -150,6 +160,9 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
     /* 这两个模块顶层各有一个自己的 var state，平铺后会覆盖 core/state 的全局筛选状态，
        所有筛选计数都开始读不存在的字段。真实 ESM 各文件独立作用域，没有这个问题 */
     "core/release-ai.js", "core/similar-hints.js",
+    /* 同类问题：ai-doc-compose / ai-prd 顶层 var state = null，平铺后会覆盖 core/state
+       的 state（同作用域后赋值），列表视图读 state.runningTimer 直接抛 null 错误 */
+    "core/ai-doc-compose.js", "core/ai-prd.js",
     /* 导航埋点顶层 function load / save 与其它平铺模块同名：closeSegment 会调到别人的 load，
        切页面直接抛「route.versionId of undefined」。真实 ESM 各自独立作用域 */
     "core/nav-telemetry.js",
@@ -181,7 +194,17 @@ function exportsOf(name) {
 }
 
 /** 剥掉 import/export 并记录导出名；依赖被包装模块时改为从 __NS 取 */
-function transformModule(name, code) {
+function transformModule(name, code, idx) {
+  const current = idx === undefined ? -1 : idx;
+  const isLate = function (target) {
+    const p = posOf.get(target);
+    return p === undefined ? true : p > current;
+  };
+  const lateTake = function (target, binding, access) {
+    return "__LATE_DEP[" + JSON.stringify(target) + "] = __LATE_DEP[" + JSON.stringify(target) + "] || [];\n" +
+      "__LATE_DEP[" + JSON.stringify(target) + "].push(function(){ " +
+      binding + " = __NS[" + JSON.stringify(target) + "]" + access + "; });\n";
+  };
   const exported = collectExports(code);
   code = code.replace(/^\s*export\s*\{([\s\S]*?)\};\s*$/gm, "");
   code = code.replace(/^export\s+(async\s+)?(function|const|var|let|class)\s+([A-Za-z_$][\w$]*)/gm,
@@ -208,15 +231,27 @@ function transformModule(name, code) {
         }).filter(Boolean).join(" ");
     }
     const ns = clause.match(/^\*\s+as\s+([A-Za-z_$][\w$]*)$/);
-    if (ns) return "var " + ns[1] + " = __NS[" + JSON.stringify(target) + "];";
-    const names = clause.replace(/^\{|\}$/g, "").split(",").map(function (x) { return x.trim(); })
+    if (ns) {
+      return isLate(target)
+        ? "var " + ns[1] + ";\n" + lateTake(target, ns[1], "")
+        : "var " + ns[1] + " = __NS[" + JSON.stringify(target) + "];";
+    }
+    const parts = clause.replace(/^\{|\}$/g, "").split(",").map(function (x) { return x.trim(); })
       .filter(Boolean).map(function (part) {
         const alias = part.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
-        return alias ? (alias[2] + ": " + alias[1]) : part;
+        return { external: alias ? alias[1] : part, binding: alias ? alias[2] : part };
       });
     /* 用 var 而不是 const：多个平铺模块可能 import 同一个被包装模块的同一批名字，
        平铺到同一作用域后 const 会重复声明报错；var 重复声明只是再次赋值。 */
-    return "var { " + names.join(", ") + " } = __NS[" + JSON.stringify(target) + "];";
+    if (isLate(target)) {
+      return "var " + parts.map(function (p) { return p.binding; }).join(", ") + ";\n" +
+        parts.map(function (p) {
+          return lateTake(target, p.binding, "[" + JSON.stringify(p.external) + "]");
+        }).join("");
+    }
+    return "var { " + parts.map(function (p) {
+      return p.binding === p.external ? p.external : p.external + ": " + p.binding;
+    }).join(", ") + " } = __NS[" + JSON.stringify(target) + "];";
   });
   /* 动态 import 在单文件预览里没有可加载路径，改成直接取已注册的命名空间 */
   code = code.replace(/import\(\s*"([^"]+)"\s*\)/g, function (m, spec) {
@@ -226,8 +261,8 @@ function transformModule(name, code) {
   return { code: code, exported: exported };
 }
 
-const chunks = order.map(function (m) {
-  const t = transformModule(m, codeOf.get(m) || "");
+const chunks = order.map(function (m, i) {
+  const t = transformModule(m, codeOf.get(m) || "", i);
   /* gantt-shared 内部也有 startOfDay / addDays / iso 等同名函数：单独包一层作用域，
      否则拼接后与 lib/format 的同名函数互相覆盖（真实 ESM 各自有独立作用域，没有这个问题）。 */
   if (m === "lib/gantt-shared.js") {
@@ -235,8 +270,11 @@ const chunks = order.map(function (m) {
   }
   if (WRAPPED.has(m)) {
     const props = Object.keys(t.exported).map(function (k) { return k + ": " + t.exported[k]; });
+    /* 本模块注册后，回填先前因成环排到它前面的引用方绑定 */
     return "/* ---- " + m + " ---- */\n__NS[" + JSON.stringify(m) + "] = (function(){\n" + t.code +
-      "\nreturn {" + props.join(", ") + "};\n})();";
+      "\nreturn {" + props.join(", ") + "};\n})();\n" +
+      "if (__LATE_DEP[" + JSON.stringify(m) + "]) { __LATE_DEP[" + JSON.stringify(m) +
+      "].splice(0).forEach(function(f){ f(); }); }";
   }
   return "/* ---- " + m + " ---- */\n" + t.code;
 }).join("\n");
@@ -249,7 +287,7 @@ const registry = LAZY_VIEWS.map(function (name) {
     JSON.stringify("views/" + name + ".js") + "];";
 }).join("\n");
 
-const bundle = "window.__HG_MODULES__ = window.__HG_MODULES__ || {};\nvar __NS = {};\n" +
+const bundle = "window.__HG_MODULES__ = window.__HG_MODULES__ || {};\nvar __NS = {};\nvar __LATE_DEP = {};\n" +
   chunks + "\n" + registry;
 
 const MOCK = fs.readFileSync(path.join(__dirname, "preview-mock.js"), "utf8");

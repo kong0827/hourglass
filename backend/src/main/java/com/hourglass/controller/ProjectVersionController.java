@@ -126,6 +126,12 @@ public class ProjectVersionController {
         return ApiResult.ok(versionService.taskOptionsForProjects(ctx.getWsId(), reqId, projectIds, ctx.getUserId()));
     }
 
+    /** 版本详情的工作项清单：按版本覆盖范围取，避免集级版本只能看到宿主容器的工作项 */
+    @GetMapping("/api/versions/{id}/task-options")
+    public ApiResult<List<Task>> taskOptionsByVersion(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.taskOptionsForVersion(ctx.getWsId(), id, ctx.getUserId()));
+    }
+
     @PostMapping("/api/versions")
     public ApiResult<ProjectVersion> create(@Valid @RequestBody ProjectVersionSaveRequest req,
                                             @CurrentWorkspace WorkspaceCtx ctx) {

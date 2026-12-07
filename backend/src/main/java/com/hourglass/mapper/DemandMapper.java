@@ -98,6 +98,10 @@ public interface DemandMapper {
 
     List<Demand> selectByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
+    /** 版本统计用：一次取多个版本的目标需求（排除已关闭/驳回/取消） */
+    List<Demand> selectByVersions(@Param("workspaceId") String workspaceId,
+            @Param("versionIds") List<String> versionIds);
+
     /** 版本关闭 / 取消 / 删除时清空指向它的需求候选 */
     int clearCandidateVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 

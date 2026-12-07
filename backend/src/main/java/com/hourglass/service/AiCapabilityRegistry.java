@@ -41,6 +41,9 @@ public class AiCapabilityRegistry {
     public static final String CTX_TASK_LIST = "tasks.list";
     public static final String CTX_VERSION_DRAWER = "version.drawer";
     public static final String CTX_CASE_DRAWER = "case.drawer";
+    /** 用例清单（筛选后的列表页）：分析范围取当前筛选，不依赖打开的某条用例 */
+    public static final String CTX_CASE_LIST = "case.list";
+    public static final String CTX_PLAN_DETAIL = "plan.detail";
     public static final String CTX_RELEASE_DETAIL = "release.detail";
     public static final String CTX_REPORT_WEEKLY = "report.weekly";
     public static final String CTX_REPORT_INVESTMENT = "report.investment";
@@ -269,6 +272,12 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"),
                         AiCapabilityParam.of("maxTasks", false, "最多生成条数，服务端另有上限"))));
 
+        list.add(spec("demand.comment_summary", "总结评论", "总结需求评论的结论、未决问题、待办与风险，并给逐条处理建议；只读不发表",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL), "markdown",
+                "/api/ai/demands/{id}/comments/summary", null,
+                AiIntents.DEMAND_COMMENT_SUMMARY, false, false, true, 40,
+                params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"))));
+
         list.add(spec("field.acceptance", "验收标准草稿", "根据标题与描述生成可核对的验收标准，回填表单不自动保存",
                 "field", Arrays.asList(CTX_DEMAND_FORM), "field_items",
                 "/api/ai/drafts/acceptance", null,
@@ -309,6 +318,12 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("projectId", true, "所属项目 ID"),
                         AiCapabilityParam.of("text", true, "一句话工作项，最多 500 字"))));
 
+        list.add(spec("task.comment_summary", "总结评论", "总结工作项评论里的结论、待办与风险，并给逐条处理建议；只读不发表",
+                "task", Arrays.asList(CTX_TASK_DRAWER), "markdown",
+                "/api/ai/tasks/{id}/comments/summary", null,
+                AiIntents.TASK_COMMENT_SUMMARY, false, false, true, 40,
+                params(AiCapabilityParam.of("taskId", true, "工作项 ID"))));
+
         list.add(spec("doc.intent", "一句话新建文档", "把一句话解析成文档名称、分类、类型与可见范围草稿，先对比再写入表单",
                 "doc", Arrays.asList(CTX_REQDOC_NEW), "form_draft",
                 "/api/ai/drafts/doc-intent", null,
@@ -348,6 +363,21 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("precondition", false, "前置条件"),
                         AiCapabilityParam.of("existing", false, "已有步骤，避免重复"),
                         AiCapabilityParam.of("count", false, "期望条数，服务端另有上限"))));
+
+        /* 完整性检查：读当前筛选的用例集与关联需求/工作项，只给覆盖结论与补充建议，不改任何数据 */
+        list.add(spec("case.audit", "检查用例完整性", "对照需求与工作项，检查当前筛选的用例还缺哪些验证点，只读不修改",
+                "case", Arrays.asList(CTX_CASE_LIST), "case_audit",
+                "/api/ai/test-cases/audit", null,
+                AiIntents.CASE_AUDIT, false, true, true, 40,
+                params(AiCapabilityParam.of("reqId", true, "用例所属项目 ID"),
+                        AiCapabilityParam.of("limit", false, "分析条数上限，服务端固定最多 100 条"))));
+
+        /* 测试计划检查：按计划逐条统计硬门槛，模型只补需求覆盖与修复建议，不改任何数据 */
+        list.add(spec("plan.audit", "检查测试计划", "按必测、失败、阻塞与执行进度检查计划是否具备发布条件，只读不修改",
+                "case", Arrays.asList(CTX_PLAN_DETAIL), "plan_audit",
+                "/api/ai/test-plans/audit", null,
+                AiIntents.PLAN_AUDIT, false, true, true, 40,
+                params(AiCapabilityParam.of("planId", true, "测试计划 ID"))));
 
         list.add(spec("release.summary", "生成发布说明", "以交付说明的系统事实为依据，生成可编辑的变更摘要",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "markdown",

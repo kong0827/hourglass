@@ -1901,8 +1901,47 @@
           </div>
         </div>
 
+        <!-- 用例完整性检查：对照需求与工作项，只读给出的覆盖缺口与补充建议 -->
+        <div class="modal-layer side" id="dlgAiCaseAudit" role="dialog" aria-modal="true" aria-labelledby="dlgAiCaseAuditTitle">
+          <div class="sheet ai-dlg">
+            <div class="panel-head">
+              <h3 id="dlgAiCaseAuditTitle">用例完整性检查</h3>
+              <button class="icon-btn sm" type="button" id="dlgAiCaseAuditX" aria-label="关闭">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+              </button>
+            </div>
+            <p class="reqdoc-dlg-msg" id="dlgAiCaseAuditSummary">—</p>
+            <div class="ai-score" id="aiCaseAuditScore"></div>
+            <div class="ai-list" id="aiCaseAuditList"></div>
+            <div class="ai-usage" id="aiCaseAuditUsage"></div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn" type="button" id="dlgAiCaseAuditClose">关闭</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 测试计划检查：按必测、失败、阻塞与执行进度给发布前结论 -->
+        <div class="modal-layer side" id="dlgAiPlanAudit" role="dialog" aria-modal="true" aria-labelledby="dlgAiPlanAuditTitle">
+          <div class="sheet ai-dlg">
+            <div class="panel-head">
+              <h3 id="dlgAiPlanAuditTitle">测试计划检查</h3>
+              <button class="icon-btn sm" type="button" id="dlgAiPlanAuditX" aria-label="关闭">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+              </button>
+            </div>
+            <p class="reqdoc-dlg-msg" id="dlgAiPlanAuditSummary">—</p>
+            <div class="ai-score" id="aiPlanAuditScore"></div>
+            <div class="ai-list" id="aiPlanAuditList"></div>
+            <div class="ai-usage" id="aiPlanAuditUsage"></div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn" type="button" id="dlgAiPlanAuditClose">关闭</button>
+            </div>
+          </div>
+        </div>
+
         <!-- 目录重排预览：只读草稿，确认后写回正文并保存 -->
         <div class="modal-layer side" id="dlgReqDocToc" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocTocTitle">
+
           <div class="sheet ai-dlg reqdoc-toc-dlg">
             <div class="panel-head">
               <h3 id="dlgReqDocTocTitle">目录重排预览</h3>
@@ -2121,6 +2160,7 @@
               <span class="tc-actionbar">
                 <button class="btn sm ghost tc-filter-toggle" type="button" id="tcFilterBtn" aria-expanded="false" aria-controls="tcFilterBar">筛选<span class="n" id="tcFilterCount" hidden>0</span></button>
                 <button class="btn sm ghost ai-action" type="button" id="btnCaseAi" title="用 AI 从需求文档或需求池条目生成测试用例草稿，勾选确认后才会创建"><span data-icon="ai"></span>&nbsp;AI 生成用例</button>
+                <button class="btn sm ghost ai-action" type="button" id="btnCaseAudit" title="对照需求与工作项，检查当前筛选的用例还缺哪些验证点；只读不修改"><span data-icon="ai"></span>&nbsp;检查完整性</button>
                 <span class="views-menu-wrap">
                   <button class="btn sm ghost" type="button" id="btnCaseCsvOut" aria-haspopup="true" aria-expanded="false" title="导出 Excel / CSV：当前筛选结果 / 勾选的行 / 项目全部"><span data-icon="download"></span>&nbsp;导出</button>
                   <div class="menu popover" id="tcExportMenu" hidden></div>

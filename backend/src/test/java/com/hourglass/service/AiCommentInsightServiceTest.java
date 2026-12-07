@@ -4,9 +4,13 @@ import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
 import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfig;
+import com.hourglass.dto.DemandCommentView;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ReqDocCommentView;
+import com.hourglass.entity.Demand;
 import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.Task;
+import com.hourglass.entity.TaskComment;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -35,11 +39,16 @@ class AiCommentInsightServiceTest {
 
     private final RequirementDocService docService = mock(RequirementDocService.class);
     private final RequirementDocCommentService commentService = mock(RequirementDocCommentService.class);
+    private final DemandService demandService = mock(DemandService.class);
+    private final DemandCommentService demandCommentService = mock(DemandCommentService.class);
+    private final TaskQueryService taskQueryService = mock(TaskQueryService.class);
+    private final TaskCommentService taskCommentService = mock(TaskCommentService.class);
     private final AiConfigService configService = mock(AiConfigService.class);
     private final AiClient client = mock(AiClient.class);
 
-    private final AiCommentInsightService service =
-            new AiCommentInsightService(docService, commentService, configService, client);
+    private final AiCommentInsightService service = new AiCommentInsightService(
+            docService, commentService, demandService, demandCommentService,
+            taskQueryService, taskCommentService, configService, client);
 
     @Test
     void emptyDocumentSkipsModel() {
@@ -144,6 +153,88 @@ class AiCommentInsightServiceTest {
     void cleanAndCutAreSafeForListsAndEmoji() {
         assertEquals("确认口径", AiCommentInsightService.clean(" - “确认口径” "));
         assertEquals("两个", AiCommentInsightService.cut("两个😀字符", 2));
+    }
+
+    @Test
+    void demandSummaryUsesResolvedStateAndRealIds() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        Demand d = new Demand();
+        d.setId("DM1");
+        d.setTitle("对账中心");
+        when(demandService.getVisible("W1", "U1", "DM1")).thenReturn(d);
+        DemandCommentView c1 = demandComment("DC1", "李明", "按月还是按季", false);
+        c1.setReplies(Collections.singletonList(demandComment("DC2", "王琳", "按月", true)));
+        when(demandCommentService.list("W1", "U1", "DM1", false, 0, 100))
+                .thenReturn(PageResult.of(Collections.singletonList(c1), 2, 0, 100));
+        when(client.chat(any(), anyString(), anyString(), anyBoolean())).thenReturn(reply(
+                "{\"decisions\":[\"按月对账\"],\"todos\":[{\"text\":\"补口径\",\"commentId\":\"DC1\"}],"
+                        + "\"suggestions\":[{\"commentId\":\"DC1\",\"text\":\"先对齐口径\"},"
+                        + "{\"commentId\":\"DC2\",\"text\":\"已解决\"}]}"));
+
+        AiCommentSummaryResponse res = service.demandSummary("U1", "W1", "DM1");
+
+        assertEquals("demand", res.getTargetKind());
+        assertEquals("DM1", res.getTargetId());
+        assertNull(res.getDocId());
+        assertTrue(res.isSupportsResolve());
+        assertEquals(1, res.getUnresolvedCount());
+        assertEquals("DC1", res.getTodos().get(0).getCommentId());
+        assertEquals(1, res.getSuggestions().size());
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), anyString(), user.capture(), eq(true));
+        assertTrue(user.getValue().startsWith("需求标题：对账中心"));
+    }
+
+    @Test
+    void taskSummaryTreatsAllCommentsAsOpenAndKeepsAttachmentNoise() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        Task t = new Task();
+        t.setId("T1");
+        t.setTitle("导出对账单");
+        when(taskQueryService.forDeepLink("U1", "T1")).thenReturn(t);
+        TaskComment c = new TaskComment();
+        c.setId(101L);
+        c.setAuthorName("李明");
+        c.setCurrentAuthorName("李明（产品）");
+        c.setContent("页脚要带公司名");
+        when(taskCommentService.list("W1", "U1", "T1", 0, 100))
+                .thenReturn(PageResult.of(Collections.singletonList(c), 1, 0, 100));
+        when(client.chat(any(), anyString(), anyString(), anyBoolean())).thenReturn(reply(
+                "{\"decisions\":[\"页脚带公司名\"],\"todos\":[{\"text\":\"改模板\",\"commentId\":\"101\"}]}"));
+
+        AiCommentSummaryResponse res = service.taskSummary("U1", "W1", "T1");
+
+        assertEquals("task", res.getTargetKind());
+        assertEquals("导出对账单", res.getTargetTitle());
+        assertFalse(res.isSupportsResolve());
+        assertEquals(0, res.getUnresolvedCount());
+        assertEquals(1, res.getCommentCount());
+        assertTrue(res.getSuggestions().isEmpty());
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), anyString(), user.capture(), eq(true));
+        assertTrue(user.getValue().contains("李明（产品）"));
+        assertTrue(user.getValue().startsWith("工作项标题：导出对账单"));
+        assertFalse(user.getValue().contains("未解决"));
+    }
+
+    @Test
+    void taskSummaryRejectsInvisibleTask() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        when(taskQueryService.forDeepLink("U1", "T9")).thenReturn(null);
+
+        AppException e = assertThrows(AppException.class, () -> service.taskSummary("U1", "W1", "T9"));
+
+        assertEquals(404, e.getCode());
+        verify(client, never()).chat(any(), anyString(), anyString(), anyBoolean());
+    }
+
+    private static DemandCommentView demandComment(String id, String user, String content, boolean resolved) {
+        DemandCommentView v = new DemandCommentView();
+        v.setId(id);
+        v.setUserName(user);
+        v.setContent(content);
+        v.setResolved(resolved);
+        return v;
     }
 
     private static RequirementDoc doc(String title) {

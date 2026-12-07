@@ -676,6 +676,16 @@ $("sideNav").addEventListener("click", function(e){
     showView("release");
     return;
   }
+  /* 记录发布是清单入口：点菜单回到待记录清单，不保留上一次打开的版本表单 */
+  if(key === "record"){
+    var recHash = "#/record";
+    if(String(window.location.hash || "") !== recHash){
+      try{ history.pushState(null, "", recHash); }
+      catch(e){ try{ window.location.hash = recHash; }catch(e2){ /* 受限环境忽略 */ } }
+    }
+    showView("record");
+    return;
+  }
   /* 一级入口就是视图本身 */
   if(VIEWS[key]){ showView(key); return; }
   /* 已在本业务域内：单独点击不打断当前视图（子导航负责切换） */

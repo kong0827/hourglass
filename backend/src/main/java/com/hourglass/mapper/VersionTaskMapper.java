@@ -14,9 +14,16 @@ public interface VersionTaskMapper {
     List<Task> selectOptionsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                   @Param("userId") String userId, @Param("viewerId") String viewerId,
                                   @Param("seeAllDrafts") boolean seeAllDrafts);
+    /** 版本范围候选：按 version_task 绑定 + 覆盖项目校验取数，不再局限宿主项目 */
+    List<Task> selectOptionsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                      @Param("userId") String userId, @Param("viewerId") String viewerId,
+                                      @Param("seeAllDrafts") boolean seeAllDrafts);
     List<com.hourglass.entity.VersionRelease> selectReleaseRecordsByReq(@Param("workspaceId") String workspaceId,
                                                                         @Param("reqId") String reqId);
     List<Task> selectStatsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+    /** 版本统计：这些版本实际绑定的工作项（覆盖项目内也算），用于集级版本的完成/工时口径 */
+    List<Task> selectStatsByVersionIds(@Param("workspaceId") String workspaceId,
+                                       @Param("versionIds") List<String> versionIds);
 
     /** 承诺基线快照来源：版本当前绑定的工作项与预估 */
     List<Task> selectCommitmentTasks(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);

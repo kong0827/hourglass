@@ -70,6 +70,31 @@ class AiCapabilityRegistryTest {
         assertTrue(AiCapabilityRegistry.find("reqdoc.selection").getSummary().contains("总结"));
     }
 
+    /** 用例清单的完整性检查：只读、按项目、与文档完成度同属归因域 */
+    @Test
+    void caseAuditIsReadOnlyProjectScoped() {
+        AiCapability audit = AiCapabilityRegistry.find("case.audit");
+        assertTrue(audit.getContexts().contains(AiCapabilityRegistry.CTX_CASE_LIST));
+        assertEquals("/api/ai/test-cases/audit", audit.getGenerateEndpoint());
+        assertNull(audit.getApplyEndpoint());
+        assertFalse(audit.isRequiresWrite(), "只给结论与建议，不改数据");
+        assertTrue(audit.isRequiresProject());
+        assertEquals(AiDomains.ATTRIBUTION, audit.getDomain());
+        assertEquals("feature:case_audit", audit.getUsageIntent());
+    }
+
+    @Test
+    void planAuditIsReadOnlyPlanScoped() {
+        AiCapability audit = AiCapabilityRegistry.find("plan.audit");
+        assertTrue(audit.getContexts().contains(AiCapabilityRegistry.CTX_PLAN_DETAIL));
+        assertEquals("/api/ai/test-plans/audit", audit.getGenerateEndpoint());
+        assertNull(audit.getApplyEndpoint());
+        assertFalse(audit.isRequiresWrite(), "只给发布前结论与建议，不改计划");
+        assertTrue(audit.isRequiresProject());
+        assertEquals(AiDomains.ATTRIBUTION, audit.getDomain());
+        assertEquals("feature:plan_audit", audit.getUsageIntent());
+    }
+
     @Test
     void domainMappingMatchesRegisteredCapabilities() {
         Set<String> registered = new HashSet<String>();

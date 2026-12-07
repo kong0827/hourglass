@@ -738,6 +738,14 @@ public class AiAssistantService {
             res.setDegraded(true);
             return res;
         }
+        /* 用例完整性检查以「当前筛选的项目」为范围：全部项目概览下没有具体范围，先引导收窄 */
+        if ("case.audit".equals(cap.getId()) && projectIdOf(ctx) == null) {
+            res.setIntent("answer");
+            res.setAnswer("检查用例完整性要限定在一个项目：先把页面上方的范围收窄到某个项目（或该项目的分组），"
+                    + "再让我检查这批用例缺哪些场景。");
+            res.setDegraded(true);
+            return res;
+        }
         /* 能力可用不代表当前页目标还在：文档被删、转走或改成不可见时不下发死卡片 */
         if (!pageTargetAvailable(cap.getId(), ctx, userId, workspaceId)) {
             res.setIntent("answer");
@@ -748,8 +756,27 @@ public class AiAssistantService {
         res.setIntent("capability");
         res.setDegraded(true);
         res.setUiAction(capabilityAction(cap, ctx, question));
-        res.setAnswer("可以在当前页直接执行「" + cap.getName() + "」：点下面的按钮开始。生成的是草稿，确认前不会写入。");
+        res.setAnswer("可以在当前页直接执行「" + cap.getName() + "」：点下面的按钮开始。" + readOnlyHint(cap));
         return res;
+    }
+
+    private static String readOnlyHint(AiCapability cap) {
+        if (cap.isRequiresWrite()) {
+            return "生成的是草稿，确认前不会写入。";
+        }
+        if ("plan.audit".equals(cap.getId())) {
+            return "只读取当前计划的执行结果，不会修改任何数据。";
+        }
+        if ("reqdoc.comment_summary".equals(cap.getId())) {
+            return "只读取本篇文档的评论，不会修改评论或解决状态。";
+        }
+        if ("demand.comment_summary".equals(cap.getId())) {
+            return "只读取这条需求的评论，不会修改评论或解决状态。";
+        }
+        if ("task.comment_summary".equals(cap.getId())) {
+            return "只读取这个工作项的评论，不会修改任何数据。";
+        }
+        return "只读取当前筛选范围，不会修改任何数据。";
     }
 
     /** 模型提议执行能力：id 必须命中注册表、当前可用、且当前页有目标，否则退化为说明 */
@@ -775,7 +802,7 @@ public class AiAssistantService {
         res.setIntent("capability");
         res.setUiAction(capabilityAction(cap, ctx, question));
         if (res.getAnswer().isEmpty()) {
-            res.setAnswer("可以在当前页直接执行「" + cap.getName() + "」：点下面的按钮开始。生成的是草稿，确认前不会写入。");
+            res.setAnswer("可以在当前页直接执行「" + cap.getName() + "」：点下面的按钮开始。" + readOnlyHint(cap));
         }
         return res;
     }
@@ -789,6 +816,10 @@ public class AiAssistantService {
             action.getParams().put("docId", docId(ctx));
         } else if ("demand.split".equals(cap.getId()) && demandId(ctx) != null) {
             action.getParams().put("demandId", demandId(ctx));
+        } else if ("demand.comment_summary".equals(cap.getId()) && demandId(ctx) != null) {
+            action.getParams().put("demandId", demandId(ctx));
+        } else if ("task.comment_summary".equals(cap.getId()) && taskId(ctx) != null) {
+            action.getParams().put("taskId", taskId(ctx));
         } else if ("field.task_done".equals(cap.getId()) && taskId(ctx) != null) {
             action.getParams().put("taskId", taskId(ctx));
         } else if ("field.acceptance".equals(cap.getId()) && demandId(ctx) != null) {
@@ -804,6 +835,10 @@ public class AiAssistantService {
             }
         } else if ("case.steps".equals(cap.getId()) && caseId(ctx) != null) {
             action.getParams().put("caseId", caseId(ctx));
+        } else if ("case.audit".equals(cap.getId()) && projectIdOf(ctx) != null) {
+            action.getParams().put("reqId", projectIdOf(ctx));
+        } else if ("plan.audit".equals(cap.getId()) && testPlanId(ctx) != null) {
+            action.getParams().put("planId", testPlanId(ctx));
         }
         /* 提问文档要把原问题带过去，前端才能在文档问答里直接检索并回答 */
         String q = Texts.trimToNull(question);
@@ -837,6 +872,23 @@ public class AiAssistantService {
         return ctx == null ? null : Texts.trimToNull(ctx.getCaseId());
     }
 
+    private static String testPlanId(AiAssistantContext ctx) {
+        return ctx == null ? null : Texts.trimToNull(ctx.getTestPlanId());
+    }
+
+    private static String projectIdOf(AiAssistantContext ctx) {
+        return ctx == null ? null : Texts.trimToNull(ctx.getProjectId());
+    }
+
+    /** 用例清单 / 覆盖矩阵才算「用例清单页」：计划、报告、缺陷详情各有自己的目标 */
+    private static boolean isCaseListMode(AiAssistantContext ctx) {
+        if (!"testcases".equals(viewOf(ctx)) || caseId(ctx) != null || testPlanId(ctx) != null) {
+            return false;
+        }
+        String sub = subViewOf(ctx);
+        return sub == null || "cases".equals(sub) || "coverage".equals(sub);
+    }
+
     private static String versionId(AiAssistantContext ctx) {
         return ctx == null ? null : Texts.trimToNull(ctx.getVersionId());
     }
@@ -867,7 +919,13 @@ public class AiAssistantService {
         if ("field.task_done".equals(id)) {
             return taskId(ctx) != null;
         }
+        if ("task.comment_summary".equals(id)) {
+            return taskId(ctx) != null;
+        }
         if ("field.acceptance".equals(id)) {
+            return demandId(ctx) != null;
+        }
+        if ("demand.comment_summary".equals(id)) {
             return demandId(ctx) != null;
         }
         if ("demand.prd".equals(id)) {
@@ -878,6 +936,14 @@ public class AiAssistantService {
         }
         if ("case.steps".equals(id)) {
             return caseId(ctx) != null;
+        }
+        /* 用例完整性检查以清单筛选为范围：不能停在某条用例或某个计划详情里 */
+        if ("case.audit".equals(id)) {
+            return isCaseListMode(ctx) && projectIdOf(ctx) != null;
+        }
+        /* 测试计划检查只针对当前打开的计划详情 */
+        if ("plan.audit".equals(id)) {
+            return "testcases".equals(viewOf(ctx)) && testPlanId(ctx) != null;
         }
         return "demand.split".equals(id) && demandId(ctx) != null;
     }
@@ -900,7 +966,8 @@ public class AiAssistantService {
         if ("report.portfolio".equals(id)) {
             return "portfolio".equals(viewOf(ctx));
         }
-        if ("demand.split".equals(id) || "field.acceptance".equals(id) || "demand.prd".equals(id)) {
+        if ("demand.split".equals(id) || "field.acceptance".equals(id) || "demand.prd".equals(id)
+                || "demand.comment_summary".equals(id)) {
             if (demandId(ctx) == null) {
                 return false;
             }
@@ -923,7 +990,7 @@ public class AiAssistantService {
             /* 计划口径的聚合在生成时再做可见范围校验；上下文里有计划就允许先给卡片 */
             return planId(ctx) != null;
         }
-        if ("field.task_done".equals(id)) {
+        if ("field.task_done".equals(id) || "task.comment_summary".equals(id)) {
             if (taskId(ctx) == null) {
                 return false;
             }
@@ -940,6 +1007,31 @@ public class AiAssistantService {
             try {
                 com.hourglass.entity.TestCase testCase = testCaseService.get(workspaceId, caseId(ctx));
                 projectAccess.assertView(workspaceId, userId, testCase.getReqId());
+                return true;
+            } catch (AppException e) {
+                return false;
+            }
+        }
+        /* 用例清单以项目为范围：项目不可见时不下发卡片，避免点开才报错 */
+        if ("case.audit".equals(id)) {
+            String projectId = projectIdOf(ctx);
+            if (projectId == null || !isCaseListMode(ctx)) {
+                return false;
+            }
+            try {
+                projectAccess.assertView(workspaceId, userId, projectId);
+                return true;
+            } catch (AppException e) {
+                return false;
+            }
+        }
+        /* 计划详情：计划被删或转走后不复用旧卡片 */
+        if ("plan.audit".equals(id)) {
+            if (testPlanId(ctx) == null || !"testcases".equals(viewOf(ctx))) {
+                return false;
+            }
+            try {
+                testPlanService.detail(workspaceId, userId, testPlanId(ctx));
                 return true;
             } catch (AppException e) {
                 return false;
@@ -980,10 +1072,18 @@ public class AiAssistantService {
                 return "reqdoc.ask";
             }
         }
+        /* 用例清单页：问「这批用例够不够 / 缺哪些场景」直接落到完整性检查，范围取当前筛选。
+           放在疑问词过滤之前：「是否完整」「有没有遗漏」本身就是执行诉求，不是功能咨询。 */
+        if (caseKey == null && isCaseListMode(ctx) && isCaseAuditRequest(s)) {
+            return "case.audit";
+        }
+        /* 测试计划详情：问「这份计划能不能发布 / 必测是否都过了」直接落到计划检查 */
+        if (testPlanId(ctx) != null && isPlanAuditRequest(s)) {
+            return "plan.audit";
+        }
         if (s.matches(".*(怎么|如何|怎样|在哪|为什么|能不能|是否|可以吗|吗|哪些|哪个|什么|多少|\\?|？).*")) {
             return null;
-        }
-        boolean split = s.matches(".*(拆|分).{0,4}(成|为|出|开)?.{0,4}(工作项|任务).*")
+        }        boolean split = s.matches(".*(拆|分).{0,4}(成|为|出|开)?.{0,4}(工作项|任务).*")
                 || s.matches(".*(拆分|拆解|拆一下|拆成|拆出).*");
         if (docKey != null) {
             if (s.matches(".*(生成|写|补|出|来).{0,8}测试用例.*") || s.matches(".*测试用例.{0,8}(生成|写|补|出).*")) {
@@ -1008,6 +1108,13 @@ public class AiAssistantService {
         }
         if (demandKey != null && split) {
             return "demand.split";
+        }
+        /* 需求 / 工作项评论区：同样只整理评论，问法不进执行 */
+        if (demandKey != null && isDocCommentSummaryRequest(s)) {
+            return "demand.comment_summary";
+        }
+        if (taskKey != null && isDocCommentSummaryRequest(s)) {
+            return "task.comment_summary";
         }
         /* 字段草稿按当前打开的对象分流：工作项抽屉、需求编辑、用例编辑各自回填本对象表单 */
         if (taskKey != null && isTaskDoneRequest(s)) {
@@ -1076,6 +1183,37 @@ public class AiAssistantService {
             return false;
         }
         return s.matches(".*(生成|写|补|出|加|列|来|拟|起草|整理|完善|细化|拆|分|几步|几段).*");
+    }
+
+    /**
+     * 用例清单的完整性检查诉求：问「这批用例够不够 / 缺哪些场景 / 有没有遗漏」，范围是当前筛选。
+     * 与「哪些需求还没有用例覆盖」「覆盖率多少」这类覆盖率查询分开，后者仍走数据查询；
+     * 编写、生成、配置类问法不转执行。
+     */
+    private static boolean isCaseAuditRequest(String s) {
+        if (s.matches(".*(怎么|如何|怎样|编写|生成|新建|创建|导入|配置|设置|手册|步骤|模板|规范|入口|流程|是什么).*")) {
+            return false;
+        }
+        if (s.matches(".*(哪些需求|需求.{0,6}覆盖|覆盖率|覆盖了多少|覆盖比例|覆盖情况).*")) {
+            return false;
+        }
+        boolean aboutCases = s.matches(".*(用例|测试).*");
+        boolean askGap = s.matches(".*(完整|齐全|遗漏|缺口|够不够|是否够|足够|充分|不全|缺哪些|缺什么|漏了|没覆盖|未覆盖|覆盖不全).*");
+        return aboutCases && askGap;
+    }
+
+    /**
+     * 测试计划的发布条件检查：问「能不能发布 / 必测过没过 / 还缺什么」。
+     * 生成、编辑、设置类问法与覆盖率查询不转，避免把操作咨询当成执行。
+     */
+    private static boolean isPlanAuditRequest(String s) {
+        if (s.matches(".*(怎么|如何|怎样|编写|生成|新建|创建|导入|配置|设置|手册|模板|规范|入口|流程|是什么|有哪些).*")) {
+            return false;
+        }
+        boolean aboutPlan = s.matches(".*(计划|必测|测试结果|执行情况).*");
+        boolean askReady = s.matches(".*(检查|完整|齐全|遗漏|缺口|发布条件|能发布|能上线|可以发布|可以上线|"
+                + "够不够|是否够|就绪|风险|没通过|未通过|都过了).*");
+        return aboutPlan && askReady;
     }
 
     /**
@@ -10066,8 +10204,8 @@ public class AiAssistantService {
                 + "3. 需要入口时只能从「允许的链接」里原样选择 href，不要自己拼链接。\n"
                 + "4. 你能发起以下操作，但都只整理草稿、绝不声称已执行：\n"
                 + indent(AiToolRegistry.promptWriteSection())
-                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、生成需求文档草稿、生成发布说明、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
-                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.refresh|demand.split|field.task_done|field.acceptance|case.steps|demand.prd|release.summary|report.weekly|report.team_draft|report.investment|report.portfolio；"
+                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、检查用例完整性、生成需求文档草稿、生成发布说明、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
+                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.refresh|demand.split|demand.comment_summary|task.comment_summary|field.task_done|field.acceptance|case.steps|case.audit|plan.audit|demand.prd|release.summary|report.weekly|report.team_draft|report.investment|report.portfolio；"
                 + "摘要与提问必须基于当前文档正文，看不到正文时不要自己编内容，也不要把文档链接当成答案；"
                 + "实际执行与权限由系统按当前页面再校验，你不要自己执行、也不要改写文档。\n"
                 + "   - plan 多步计划：一句话里有 2 个以上写操作（常见「然后 / 再 / 并 / 同时 / 顺便」）时，intent 填 plan，"

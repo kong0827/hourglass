@@ -2770,6 +2770,19 @@ function markRrdTocActive(anchor){
 function scrollToRrdToc(anchor){
   var root = $("reqDocReaderBody");
   if(!root) return;
+  /* 编辑态正文是 Univer 画布，没有 [data-rtoc] 锚点：按大纲项的标题文字定位并选中，
+     doc.setSelection 会把目标行滚进视口，效果与阅读态的锚点滚动一致 */
+  if(rrdInline && rrdInline.view){
+    var hit = null;
+    for(var i = 0; i < rrdTocItems.length; i++){
+      if(rrdTocItems[i].anchor === anchor){ hit = rrdTocItems[i]; break; }
+    }
+    if(hit && hit.text){
+      try{ rrdInline.view.locateText(hit.text); }catch(e){ /* 版本差异忽略 */ }
+      markRrdTocActive(anchor);
+    }
+    return;
+  }
   var el = root.querySelector('[data-rtoc="' + anchor + '"]');
   if(!el) return;
   var sc = rrdScrollRoot();
@@ -4428,8 +4441,8 @@ function rrdInlineEnter(){
     var bar = document.createElement("span");
     bar.className = "rrd-inline-actions";
     bar.innerHTML = '<span class="rrd-inline-state" id="rrdInlineState" role="status" aria-live="polite">编辑中</span>' +
-      '<button class="btn" type="button" data-rrd-inline="discard">放弃</button>' +
-      '<button class="btn primary" type="button" data-rrd-inline="done">完成</button>';
+      '<button class="btn sm ghost" type="button" data-rrd-inline="discard">放弃</button>' +
+      '<button class="btn sm primary" type="button" data-rrd-inline="done">' + icon("check", 13) + ' 完成</button>';
     slot.appendChild(bar);
   }
   /* 正文内查找在编辑态没有意义；大纲与评论栏保留 */

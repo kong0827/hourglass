@@ -58,7 +58,9 @@ function scan(){
   btn.title = "按当前交付说明的系统记录生成发布摘要草稿，不会保存";
   btn.innerHTML = icon("ai", 13) + "AI 摘要";
   var exportBtn = acts.querySelector('[data-dl-act="export"]');
-  acts.insertBefore(btn, exportBtn || null);
+  /* 选择器没有具体对象可摘要：只挂到已打开文档的操作区 */
+  if(!exportBtn) return;
+  acts.insertBefore(btn, exportBtn);
 }
 
 /* ==================== 面板 ==================== */

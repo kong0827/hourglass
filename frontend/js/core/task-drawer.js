@@ -6,6 +6,7 @@ import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
+import { mountCommentAi } from "./comment-ai.js";
 import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
 import { fitInsertedImage, notifyResizeHint } from "./img-fit.js";
@@ -2358,7 +2359,7 @@ function syncVersionTrigger(){
   if(!reqId){
     txt.textContent = "先选择所属项目";
     txt.classList.add("is-empty");
-    btn.title = "计划版本按所属项目过滤";
+    btn.title = "计划版本按所属项目及覆盖它的集级版本过滤";
     return;
   }
   if(failed && !ready){
@@ -3128,6 +3129,7 @@ var origSubtaskTotal = 0;
 var origSubtaskDone = 0;
 var startedDone = false;
 var commentsCache = [];
+var taskCommentAi = null;
 function renderActualEstimate(actualMinutes, estimateMinutes){
   if(!iActual) return;
   var act = Number(actualMinutes) || 0;
@@ -3405,6 +3407,7 @@ function openTaskDrawer(colId, task, defaults){
     loadAttachments(task.id);
     loadSubtasks(task.id);
     restoreCommentDraft(task.id);
+    if(taskCommentAi) taskCommentAi.setTarget(task.id);
     loadComments(task.id);
     loadWatchStatus(task.id);
     loadTimeline(task.id);
@@ -5153,6 +5156,29 @@ taskDrawer.querySelectorAll(".drawer-sect-head").forEach(function(h){
   h.addEventListener("keydown", function(e){
     if(e.key === "Enter" || e.key === " "){ e.preventDefault(); toggle(); }
   });
+});
+/* 评论 AI 总结：只读整理当前工作项的讨论评论；抽屉切换对象时由 setTarget 清掉上一条 */
+taskCommentAi = mountCommentAi(taskDrawer, {
+  btn: "#taskCommentAiBtn",
+  card: "#taskCommentAiCard",
+  capId: "task.comment_summary",
+  target: function(){ return rt.editingId || ""; },
+  url: function(taskId){ return "/api/ai/tasks/" + encodeURIComponent(taskId) + "/comments/summary"; },
+  title: function(){
+    var task = rt.editingId ? taskById(rt.editingId) : null;
+    return (task && task.title) || (taskDrawerTitle && taskDrawerTitle.textContent) || "";
+  },
+  canWrite: function(){ return !!rt.drawerCanComment; },
+  commentName: function(commentId){
+    var hit = (commentsCache || []).filter(function(c){ return String(c.id) === String(commentId); })[0];
+    return hit ? (hit.currentAuthorName || hit.authorName || "") : "";
+  },
+  fillReply: function(commentId, text){
+    if(!iComment) return;
+    iComment.value = text || "";
+    try{ iComment.focus(); }catch(e){ /* 不可聚焦时忽略 */ }
+  },
+  onRerender: function(){ if(rt.editingId) loadComments(rt.editingId); }
 });
 $("btnTaskMore").addEventListener("click", function(){
   if(UI.popOpen($("taskMoreMenu"))){ UI.closeAllPops(); return; }
@@ -7884,20 +7910,20 @@ function openVersionPicker(anchor, opts){
     if(!ready() && failed()){
       results.innerHTML = '<div class="search-picker-empty">计划版本候选加载失败，原关联已保留' +
         '<br><button class="btn sm" type="button" data-ver-retry>重试</button></div>';
-      count.innerHTML = '候选来自当前项目 · 加载失败';
+      count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 加载失败';
       saveBtn.disabled = true;
       return;
     }
     if(!ready()){
       results.innerHTML = '<div class="search-picker-empty">正在加载计划版本候选…</div>';
-      count.innerHTML = '候选来自当前项目 · 加载中…';
+      count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 加载中…';
       saveBtn.disabled = true;
       return;
     }
     saveBtn.disabled = false;
     var q = query.trim().toLowerCase();
     var list = options().filter(function(o){ return !q || o.label.toLowerCase().indexOf(q) !== -1; });
-    count.innerHTML = '候选来自当前项目 · 已选 ' + chosen.length + ' 项';
+    count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 已选 ' + chosen.length + ' 项';
     results.innerHTML = list.length ? list.map(rowHTML).join("")
       : '<div class="search-picker-empty">没有匹配「' + esc(query.trim()) + '」的版本' +
           '<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>';

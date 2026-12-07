@@ -876,9 +876,11 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
           <div class="drawer-sect" id="fComments" hidden>
             <div class="drawer-sect-head" role="button" tabindex="0" aria-expanded="true">
               <h3>评论</h3><span class="cnt" id="commentCount"></span>
+              <button class="cmtai-summary-btn" type="button" id="taskCommentAiBtn" data-ca-act="summary" data-tip="AI 总结评论" aria-label="AI 总结评论" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg></button>
               <span class="caret"><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8l4 4 4-4"/></svg></span>
             </div>
             <div class="drawer-sect-body">
+              <div class="cmtai-slot" id="taskCommentAiCard" hidden></div>
               <div class="comment-list" id="commentList"></div>
               <div class="comment-form">
                 <div class="comment-compose">

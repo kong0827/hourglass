@@ -1552,6 +1552,9 @@ function openProjectCockpit(projectId){
 function openVersionPage(versionId){
   var v = versionById(versionId);
   var h = "#/version?id=" + encodeURIComponent(versionId) + (v && v.reqId ? "&reqId=" + encodeURIComponent(v.reqId) : "");
+  /* 带上来源与项目集，详情页「版本」返回能回到这里而不是版本列表 */
+  h += "&from=set-versions";
+  if(state.setId) h += "&set=" + encodeURIComponent(state.setId);
   try{ history.pushState(null, "", h); }
   catch(e){ window.location.hash = h; }
   showView("version");
@@ -1563,7 +1566,8 @@ function openPlan(planId){
   var reqId = (v && v.reqId) || p.reqId || "";
   closeSheet();
   import("./release.js").then(function(m){
-    m.openReleasePage({ id:p.versionId, reqId:reqId, planId:p.id, tab:"plan" });
+    m.openReleasePage({ id:p.versionId, reqId:reqId, planId:p.id, tab:"plan",
+      from:"set-versions", set:state.setId });
   }).catch(function(ex){ toast(ex && ex.message || "打不开发布计划", "bad"); });
 }
 
@@ -1696,6 +1700,8 @@ function onHostClick(e){
   }
   var detailBtn = e.target.closest("[data-sv-detail]");
   if(detailBtn){ openDetail(detailBtn.dataset.svDetail); return; }
+  var openBtn = e.target.closest("[data-sv-open-version]");
+  if(openBtn){ openVersionPage(openBtn.dataset.svOpenVersion); return; }
   var releaseBtn = e.target.closest("[data-sv-release]");
   if(releaseBtn){ openRelease(releaseBtn.dataset.svRelease); return; }
   var planBtn = e.target.closest("[data-sv-plan]");

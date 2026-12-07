@@ -4,6 +4,7 @@ import { API } from "../core/api.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { openPrdPreview } from "../core/ai-prd.js";
+import { mountCommentAi } from "../core/comment-ai.js";
 import { attachContinuation } from "../core/ai-continue.js";
 import { loadCategories } from "../core/app.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
@@ -5666,8 +5667,8 @@ function registerDemandCommentAtts(layer, rows){
   });
 }
 
-function demandCommentThreadHTML(c, compact){
-  var html = demandCommentItemHTML(c, false, compact);
+function demandCommentThreadHTML(c, compact, ai){
+  var html = demandCommentItemHTML(c, false, compact, ai);
   if(c.replies && c.replies.length){
     html += '<div class="reqdoc-comment-replies">';
     c.replies.forEach(function(r){ html += demandCommentItemHTML(r, true, compact); });
@@ -5676,7 +5677,7 @@ function demandCommentThreadHTML(c, compact){
   return html;
 }
 
-function demandCommentItemHTML(c, isReply, compact){
+function demandCommentItemHTML(c, isReply, compact, ai){
   var resolvedBadge = c.resolved ? '<span class="reqdoc-resolved-badge">已解决</span>' : '';
   var taskLink = c.taskId
     ? '<a class="reqdoc-comment-tasklink" href="#" data-open-task="' + esc(c.taskId) + '">已转工作项</a>'
@@ -5699,6 +5700,7 @@ function demandCommentItemHTML(c, isReply, compact){
     + '</div>'
     + '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>'
     + demandCommentAttFilesHTML(c.attachments)
+    + (ai && !compact ? ai.suggestionHtml(c) : "")
     + actions
     + '</div>';
 }
@@ -5714,6 +5716,7 @@ function loadDemandComments(layer, id){
   ]).then(function(res){
     if(!layer.isConnected) return;
     var rows = res[0] || [];
+    layer.__demComments = rows;
     var counts = res[1] || {};
     var tab = layer.querySelector("#tabCommentCount");
     if(tab) tab.textContent = counts.total ? String(counts.total) : "";
@@ -5722,7 +5725,7 @@ function loadDemandComments(layer, id){
       return;
     }
     registerDemandCommentAtts(layer, rows);
-    list.innerHTML = rows.map(function(c){ return demandCommentThreadHTML(c); }).join("");
+    list.innerHTML = rows.map(function(c){ return demandCommentThreadHTML(c, false, layer.__demCommentAi); }).join("");
   }).catch(function(ex){
     if(layer.isConnected) list.innerHTML = '<div class="reqdoc-comment-empty">' + esc(ex.message || "评论加载失败") + '</div>';
   });
@@ -7549,7 +7552,11 @@ function renderDemandDetail(d, opts){
     +   '<div class="drawer-pane" data-dem-pane="comments" hidden>'
     +     '<section class="read-card">'
     +       '<div class="read-card-head"><h3>评论</h3>'
-    +         '<label class="reqdoc-unresolved-toggle"><input type="checkbox" id="demCommentUnresolved"> 只看未解决</label></div>'
+    +         '<span class="dem-comment-head-acts">'
+    +           '<label class="reqdoc-unresolved-toggle"><input type="checkbox" id="demCommentUnresolved"> 只看未解决</label>'
+    +           '<button class="cmtai-summary-btn" type="button" id="demCommentAiBtn" data-ca-act="summary" data-tip="AI 总结评论" aria-label="AI 总结评论" hidden>' + icon("ai", 14) + '</button>'
+    +         '</span></div>'
+    +       '<div class="cmtai-slot" id="demCommentAiCard" hidden></div>'
     +       '<div class="reqdoc-comment-list" id="demCommentList"><div class="reqdoc-comment-empty">加载中…</div></div>'
     +     '</section>'
     +     (canInteract
@@ -7586,6 +7593,37 @@ function renderDemandDetail(d, opts){
             + '<span class="demand-foot-acts">' + demandFootActs(d) + '</span></div>' : '')
     + '</div>';
   document.body.appendChild(layer);
+  /* 评论 AI 总结：只读总结当前需求的评论；建议可填入回复框，待办带评论 id 时可直接转工作项 */
+  layer.__demCommentAi = mountCommentAi(layer, {
+    btn: "#demCommentAiBtn",
+    card: "#demCommentAiCard",
+    capId: "demand.comment_summary",
+    target: function(){ return id; },
+    url: function(demandId){ return "/api/ai/demands/" + encodeURIComponent(demandId) + "/comments/summary"; },
+    title: function(){ return d.title || ""; },
+    canWrite: function(){ return canInteract; },
+    commentName: function(commentId){
+      var name = "";
+      function walk(rows){
+        (rows || []).forEach(function(c){
+          if(name) return;
+          if(String(c.id) === String(commentId)){ name = c.userName || ""; return; }
+          walk(c.replies);
+        });
+      }
+      walk((layer.__demComments || []));
+      return name;
+    },
+    fillReply: function(commentId, text, userName){
+      var ta = layer.querySelector("#demCommentInput");
+      if(!ta) return;
+      setDemandCommentReply(layer, commentId, userName);
+      ta.value = text || "";
+      try{ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ /* 不可聚焦时忽略 */ }
+    },
+    onTask: function(commentId, text){ demandCommentToTask(layer, id, commentId); },
+    onRerender: function(){ loadDemandComments(layer, id); }
+  });
   function syncReadViews(){
     var titleEl = layer.querySelector("#demandDetailTitle");
     if(titleEl && !titleEl.isContentEditable) titleEl.textContent = d.title || "";
@@ -8580,6 +8618,28 @@ function aiPrdById(id){
   });
 }
 
+/* 助手页能力桥：打开需求评论页签并触发评论总结 */
+function openDemandCommentSummary(id){
+  if(!id) return;
+  var open = demandDetailLayer;
+  if(open && open.getAttribute("data-ai-demand") === String(id)){
+    var tab = open.querySelector('[data-dem-tab="comments"]');
+    if(tab) tab.click();
+    var btn = open.querySelector("#demCommentAiBtn");
+    if(btn && !btn.hidden && !btn.disabled) btn.click();
+    return;
+  }
+  closeDemandDetailIfOpen();
+  showDemandDetail(id, { tab: "comments" }).then(function(ok){
+    if(!ok) return;
+    setTimeout(function(){
+      var layer = demandDetailLayer;
+      var btn = layer && layer.querySelector("#demCommentAiBtn");
+      if(btn && !btn.hidden && !btn.disabled) btn.click();
+    }, 220);
+  });
+}
+
 /* 只读详情入口：供用例覆盖矩阵等外部视图跳转，查看者 / 无写权限也能打开 */
 function openDemandDetailById(id){
   return showDemandDetail(id);
@@ -8716,4 +8776,4 @@ function openDemandSplitById(id){
   return showDemandDetail(id, { autoSplit:true });
 }
 
-export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById };
+export { enterDemandsView, ensureDemandOptions, loadDemands, openDemandById, openDemandDetailById, openDemandSplitById, openDemandVersionBackfill, openDemandsForReq, refreshDemandDocs, refreshDemandsInline, render, aiAcceptanceById, aiPrdById, openDemandCommentSummary };

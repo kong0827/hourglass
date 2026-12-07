@@ -9,7 +9,7 @@ import { rt } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import {
   fmtReleaseTime, planStatusName, releaseEnvironmentName,
-  releasePlanNoText, releaseNoText, taskVersionIds
+  releasePlanNoText, releaseNoText, taskVersionIds, versionStatusTagHTML
 } from "../lib/format.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { openAssistantWith } from "../core/assistant.js";
@@ -66,6 +66,12 @@ function versionHash(){
   return "#/version?id=" + encodeURIComponent(versionId) + (reqId ? "&reqId=" + encodeURIComponent(reqId) : "") + "&tab=releases";
 }
 function leave(){
+  if(from === "worklist"){
+    try{ history.pushState(null, "", "#/record"); }
+    catch(e){ window.location.hash = "#/record"; }
+    showView("record");
+    return;
+  }
   if(from === "plans"){
     try{ history.pushState(null, "", "#/release"); }
     catch(e){ window.location.hash = "#/release"; }
@@ -417,7 +423,8 @@ function render(){
   var lock = canPublish() ? ""
     : '<div class="record-lock">' + iconText("alert") + '当前身份只能查看发布事实；记录发布需空间主 / 管理员或项目负责人。</div>';
   host.innerHTML = '<div class="record-page">'
-    + '<div class="record-crumbs"><button class="record-back" type="button" data-rec-back>← ' + esc(ver.name) + ' / 发布</button><span>/</span><span>记录发布</span></div>'
+    + '<div class="record-crumbs"><button class="record-back" type="button" data-rec-back>← '
+    + (from === "worklist" ? "待记录发布" : esc(ver.name) + ' / 发布') + '</button><span>/</span><span>记录发布</span></div>'
     + '<div class="record-grid">'
     + '<section class="panel record-card">'
     + '<div class="panel-head"><h3>记录发布</h3><span class="meta-right">' + esc(ver.name) + ' · ' + esc(releaseEnvironmentName(form.environment)) + '</span></div>'
@@ -953,54 +960,143 @@ export function enterRecordView(){
   if(!host) return;
   var route = parseRoute();
   if(!route || !route.versionId){
-    renderVersionPicker();
+    renderWorklist();
     return;
   }
   load(route);
 }
-/* 从侧栏直接进来（无版本参数）：就地选一个未收尾的版本，不必先绕到版本详情 */
-function renderVersionPicker(){
-  host.innerHTML = '<div class="record-page"><div class="panel"><div class="panel-head"><h3>记录发布</h3></div>'
-    + '<div class="stack"><p class="hint">选择要记录发布事实的版本。记录的是已经发生的发布；打算何时发布、交付什么，请到「发布计划」维护。</p>'
-    + '<div class="field" style="max-width:460px"><label for="recPickVer">版本</label>'
-    + '<select class="input" id="recPickVer" data-rec-pick disabled><option>版本加载中…</option></select></div>'
-    + '<div class="rel-empty-acts"><button class="btn sm primary" type="button" data-rec-pick-go disabled>开始记录</button>'
-    + '<button class="btn sm" type="button" data-rec-pick-set hidden>去项目集版本补记</button>'
-    + '<button class="btn sm" type="button" data-rec-back>去版本列表</button></div></div></div></div>';
-  var back = host.querySelector("[data-rec-back]");
-  if(back) back.addEventListener("click", function(){ showView("phase"); });
-  var goSet = host.querySelector("[data-rec-pick-set]");
-  if(goSet) goSet.addEventListener("click", function(){ showView("set-versions"); });
-  var sel = host.querySelector("[data-rec-pick]");
-  var go = host.querySelector("[data-rec-pick-go]");
+
+/* ==================== 待记录发布清单（菜单直接进入，未带版本） ==================== */
+
+/* 只列未收尾版本，按「该记了」排序：已过目标日 / 计划已就绪在前，其余按目标日。
+   数据复用跨项目版本清单；单次最多渲染 100 行，超出引导去版本列表。 */
+var wlWired = false;
+function renderWorklist(){
+  host.innerHTML = '<div class="record-page">'
+    + '<section class="panel recw-panel">'
+    + '<div class="recw-top">'
+    + '<div class="panel-head"><h3>待记录发布</h3>'
+    + '<span class="meta-right"><button class="btn sm ghost" type="button" data-rec-wl-back>去版本列表 →</button></span></div>'
+    + '<p class="recw-intro">登记的是<b>已经发生</b>的发布。这里只列还没收尾的版本，越该记的排越前；打算何时发、交付什么，请到「发布计划」维护。</p>'
+    + '</div>'
+    + '<div id="recwList">' + UI.skeletonRows(3) + '</div>'
+    + '</section></div>';
+  wireWorklist();
+  var box = host.querySelector("#recwList");
   API.get("/api/versions/cross-project").then(function(rows){
+    if(!box || !host.contains(box)) return;
     var list = (rows || []).filter(function(r){
       return r && r.versionId && !r.releasedAt && !/released|closed|canceled/i.test(String(r.versionStatus || ""));
-    }).sort(function(a, b){
-      return String(a.targetDate || "9999-12-31").localeCompare(String(b.targetDate || "9999-12-31"));
     });
-    if(!list.length){
-      sel.innerHTML = '<option value="">没有可记录发布的版本</option>';
-      var hint = host.querySelector(".hint");
-      if(hint) hint.textContent = "当前没有待记录的版本。已发布版本如需补记某个项目，去「项目集版本」在版本行点「补记发布」。";
-      if(goSet) goSet.hidden = false;
-      return;
-    }
-    sel.innerHTML = list.map(function(r){
-      var when = r.targetDate ? "目标 " + String(r.targetDate).slice(5, 10) : "未定日期";
-      return '<option value="' + esc(r.versionId) + '" data-pick-req="' + esc(r.reqId || "") + '">'
-        + esc(r.versionName || "未命名版本") + ' · ' + esc(r.projectName || "") + ' · ' + esc(when) + '</option>';
-    }).join("");
-    sel.disabled = false;
-    go.disabled = false;
-    go.addEventListener("click", function(){
-      var opt = sel.options[sel.selectedIndex];
-      if(!opt || !opt.value) return;
-      openRecordPage({ versionId: opt.value, reqId: opt.getAttribute("data-pick-req") || "" });
-    });
+    if(!list.length){ box.innerHTML = worklistEmptyHTML(); return; }
+    var buckets = bucketWorkRows(list);
+    var all = buckets.prior.concat(buckets.rest);
+    var shown = all.length > 100 ? all.slice(0, 100) : all;
+    var priorIds = {};
+    buckets.prior.forEach(function(r){ priorIds[r.versionId] = true; });
+    box.innerHTML = worklistGroupHTML("该记录了", "已过目标日或计划已就绪，先处理这些", shown.filter(function(r){ return priorIds[r.versionId]; }), true)
+      + worklistGroupHTML("其他进行中", "按目标日排序", shown.filter(function(r){ return !priorIds[r.versionId]; }), false)
+      + (all.length > shown.length
+        ? '<div class="recw-more">当前共 ' + all.length + ' 个未收尾版本，先显示最该记的 100 个；完整清单请到版本列表查看。</div>'
+        : "");
   }).catch(function(ex){
-    sel.innerHTML = '<option value="">版本加载失败</option>';
-    host.querySelector(".hint").textContent = ex && ex.message || "版本加载失败，请稍后重试";
+    if(!box || !host.contains(box)) return;
+    box.innerHTML = '<div class="recw-empty"><b>待记录发布加载失败</b>'
+      + '<p>' + esc(ex && ex.message || "请稍后重试") + '</p>'
+      + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-retry>重试</button>'
+      + '<button class="btn sm" type="button" data-rec-wl-back>去版本列表</button></div></div>';
+  });
+}
+function worklistEmptyHTML(){
+  return '<div class="recw-empty"><b>当前没有待记录的版本</b>'
+    + '<p>所有版本都已收尾，或还没有开工的版本。已发布版本如需补记某个项目，去「项目集版本」在版本行点「补记发布」。</p>'
+    + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-set>去项目集版本补记</button>'
+    + '<button class="btn sm" type="button" data-rec-wl-back>去版本列表</button></div></div>';
+}
+function worklistGroupHTML(title, note, rows, urgent){
+  if(!rows.length) return "";
+  return '<div class="recw-group"><div class="recw-group-h">'
+    + '<i class="recw-dot' + (urgent ? " is-danger" : "") + '" aria-hidden="true"></i>'
+    + '<b>' + esc(title) + '</b><span>' + esc(note) + '</span><em>' + rows.length + '</em></div>'
+    + rows.map(worklistRowHTML).join("") + '</div>';
+}
+function worklistRowHTML(r){
+  var past = daysPast(r.targetDate);
+  var overdue = isOverdueRow(r);
+  var planReady = r.nextPlanStatus === "ready";
+  var due = r.targetDate ? "目标 " + String(r.targetDate).slice(5, 10) : "未定目标日";
+  var chips = [];
+  if(overdue) chips.push('<span class="recw-chip is-danger">已过目标日 ' + past + ' 天</span>');
+  if(r.nextPlanStatus){
+    var when = r.nextPlanAt ? fmtReleaseTime(r.nextPlanAt).slice(5, 16) : "未定窗口";
+    chips.push('<span class="recw-chip' + (planReady ? " is-info" : "") + '">计划' + esc(planStatusName(r.nextPlanStatus)) + ' · ' + esc(when) + '</span>');
+  }else{
+    chips.push('<span class="recw-chip">无进行中的计划</span>');
+  }
+  var acts = r.canManage === true
+    ? '<button class="btn sm primary" type="button" data-rec-wl-go>记录发布</button>'
+    : '<button class="btn sm ghost" type="button" data-rec-wl-open>查看发布记录</button>';
+  if(r.nextPlanStatus) acts += '<button class="btn sm ghost" type="button" data-rec-wl-plan>发布计划</button>';
+  var facts = worklistFactsText(r);
+  return '<div class="recw-row" data-rec-wl-ver="' + esc(r.versionId) + '" data-rec-wl-req="' + esc(r.reqId || "") + '">'
+    + '<div class="recw-main"><div class="recw-line">'
+    + '<button class="recw-name" type="button" data-rec-wl-open title="查看版本详情与发布记录">' + esc(r.versionName || "未命名版本") + '</button>'
+    + versionStatusTagHTML(r.versionStatus)
+    + '<span class="recw-meta">' + esc(r.projectName || "") + (r.projectName ? ' · ' : '')
+    + '<span' + (overdue ? ' class="is-danger"' : '') + '>' + esc(due) + '</span></span>'
+    + '</div><div class="recw-chips">' + chips.join("") + '</div></div>'
+    + '<div class="recw-facts" title="' + esc(facts) + '">' + esc(facts) + '</div>'
+    + '<div class="recw-acts">' + acts + '</div></div>';
+}
+function worklistFactsText(r){
+  var prod = intOf(r.productionSuccessCount), stg = intOf(r.stagingSuccessCount);
+  if(prod) return "生产成功 " + prod + " 次" + (r.latestReleaseDate ? " · 最近 " + String(r.latestReleaseDate).slice(5, 10) : "");
+  if(stg) return "测试成功 " + stg + " 次 · 尚未生产发布";
+  return "尚无发布记录";
+}
+function intOf(v){ return Number(v) || 0; }
+/* 已过目标日且还没有生产成功记录：这条版本最可能漏记，排最前 */
+function isOverdueRow(r){ return daysPast(r.targetDate) > 0 && intOf(r.productionSuccessCount) === 0; }
+function daysPast(dateStr){
+  if(!dateStr) return -1;
+  var d = new Date(String(dateStr).slice(0, 10) + "T00:00:00");
+  if(isNaN(d.getTime())) return -1;
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((today.getTime() - d.getTime()) / 86400000);
+}
+function cmpTarget(a, b){
+  return String(a.targetDate || "9999-12-31").localeCompare(String(b.targetDate || "9999-12-31"));
+}
+function bucketWorkRows(rows){
+  var prior = [], rest = [];
+  rows.forEach(function(r){ (isOverdueRow(r) || r.nextPlanStatus === "ready" ? prior : rest).push(r); });
+  prior.sort(function(a, b){
+    return (isOverdueRow(a) ? 0 : 1) - (isOverdueRow(b) ? 0 : 1) || cmpTarget(a, b);
+  });
+  rest.sort(cmpTarget);
+  return { prior: prior, rest: rest };
+}
+function openVersionReleases(req, id){
+  import("./version.js").then(function(m){ m.openVersionDetail(req, id, "releases"); })
+    .catch(function(){ toast("打不开版本详情", "bad"); });
+}
+function openPlanPage(id, req){
+  import("./release.js").then(function(m){ m.openReleasePage({ id: id, reqId: req, tab: "plan" }); })
+    .catch(function(ex){ toast(ex && ex.message || "打不开发布计划", "bad"); });
+}
+function wireWorklist(){
+  if(wlWired) return;
+  wlWired = true;
+  host.addEventListener("click", function(e){
+    var row = e.target.closest("[data-rec-wl-ver]");
+    var id = row ? row.getAttribute("data-rec-wl-ver") : "";
+    var req = row ? row.getAttribute("data-rec-wl-req") || "" : "";
+    if(row && e.target.closest("[data-rec-wl-go]")){ openRecordPage({ versionId: id, reqId: req, from: "worklist" }); return; }
+    if(row && e.target.closest("[data-rec-wl-open]")){ openVersionReleases(req, id); return; }
+    if(row && e.target.closest("[data-rec-wl-plan]")){ openPlanPage(id, req); return; }
+    if(e.target.closest("[data-rec-wl-back]")){ showView("phase"); return; }
+    if(e.target.closest("[data-rec-wl-set]")){ showView("set-versions"); return; }
+    if(e.target.closest("[data-rec-wl-retry]")){ renderWorklist(); return; }
   });
 }
 export function refreshFromHash(){

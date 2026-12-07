@@ -1,6 +1,7 @@
 /* core/doc-editor · Univer 文档编辑器/阅读器（vendor 懒加载，文档排版走 ESM Worker） */
 
 import { API } from "./api.js";
+import { icon } from "./icons.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 var WORKER_URL = API.url("/vendor/univer/docs-layout-worker.js");
@@ -25,6 +26,8 @@ var styleReady = false;
    字号单位是 pt（1pt = 4/3px），间距单位是 px。 */
 var DOC_FONT_STACK = '-apple-system, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif';
 var DOC_BODY_PT = 11.25;
+/* Univer MODERN 连续纸面的中号宽度，与阅读态正文列（908 + 居中留白）对齐 */
+var DOC_PAGE_WIDTH = 960;
 var DOC_NAMED_STYLE = {
   4: { fs: 18, bl: 1 },                    /* 标题1 24px */
   5: { fs: 15, bl: 1 },                    /* 标题2 20px */
@@ -163,7 +166,19 @@ function ensureStyle(){
     "[data-doc-float-toolbar]{display:none !important;}",
     ".univer-doc-host .univer-render-canvas-container{background:transparent;}",
     /* 画布底由 Univer 按页色填充，编辑态统一压白才能得到无页缝的连续纸面 */
-    ".univer-doc-host canvas{outline:none;background:#fff !important;}"
+    ".univer-doc-host canvas{outline:none;background:#fff !important;}",
+    /* 表格工具条：光标进入表格时浮在当前行上方，补 simple ribbon 缺失的行列操作。
+       挂在 body 上（position:fixed）：Univer 的 React 根会重渲染 host 子节点，挂在 host 里会被清掉 */
+    ".udoc-table-bar{position:fixed;left:-9999px;top:-9999px;z-index:50;display:flex;align-items:center;height:32px;padding:0 4px;background:#fff;border:1px solid #E4E6EB;border-radius:8px;box-shadow:0 6px 16px rgba(31,35,41,.10),0 1px 3px rgba(31,35,41,.08);}",
+    ".udoc-table-bar[hidden]{display:none;}",
+    ".udoc-tb-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 7px;border:0;border-radius:6px;background:transparent;color:#475467;font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;}",
+    ".udoc-tb-btn:hover{background:#F2F3F5;}",
+    ".udoc-tb-btn.is-danger{color:#CF1322;}",
+    ".udoc-tb-btn.is-danger:hover{background:#FFF1F0;}",
+    ".udoc-tb-ic{display:inline-flex;color:#8F959E;}",
+    ".udoc-tb-btn:hover .udoc-tb-ic{color:inherit;}",
+    ".udoc-tb-ic svg{width:14px;height:14px;display:block;}",
+    ".udoc-tb-sep{width:1px;height:16px;background:#EEF0F3;margin:0 3px;}"
   ].join("\n");
   document.head.appendChild(style);
 }
@@ -425,6 +440,11 @@ export async function openDocView(opts){
       var ds = snapshot.documentStyle || (snapshot.documentStyle = {});
       ds.marginTop = 12;
       ds.documentFlavor = 1;
+      /* 旧快照 / 导入文档常带 794 窄纸：fit-width 受 maxScale=1 限制不会放大，
+         纸面会在 960 画布里左对齐并空出右侧一列，这里把纸面拉到与阅读态正文列同宽 */
+      if(ds.pageSize && ds.pageSize.width && ds.pageSize.width < DOC_PAGE_WIDTH){
+        ds.pageSize.width = DOC_PAGE_WIDTH;
+      }
       ds.defaultParagraphStyle = Object.assign({}, ds.defaultParagraphStyle, { lineSpacing: 1.7 });
     }catch(e){ /* 结构差异忽略 */ }
     /* 新建/导入/草稿恢复的快照 id 与当前文档不同：drawings 里的 unitId 同步改掉，否则图片可能不渲染 */
@@ -516,6 +536,114 @@ export async function openDocView(opts){
         opts.onDirty();
       });
     }
+  }
+
+  /* 表格工具条：simple ribbon 只保留基础格式命令，表格没有行列入口。
+     光标进入表格时在行上方浮一条，覆盖插入/删除行列与删除整表；
+     「是否在表格内」用文档模型的 body.tables 区间判断，命令仍走 ICommandService。 */
+  var tableBar = null, tableRaf = 0;
+  var selContainerId = "univer-doc-selection-container-" + unitId;
+  function tableAtCaret(){
+    try{
+      var svc = getSelectionService(univer);
+      var active = svc && typeof svc.getActiveTextRange === "function" ? svc.getActiveTextRange() : null;
+      if(!active || typeof active.startOffset !== "number") return null;
+      var body = typeof doc.getBody === "function" ? doc.getBody() : null;
+      var tables = body && body.tables ? body.tables : null;
+      if(!tables || !tables.length) return null;
+      var off = active.startOffset;
+      for(var i = 0; i < tables.length; i++){
+        var t = tables[i];
+        if(t && typeof t.startIndex === "number" && off > t.startIndex && off < t.endIndex) return t;
+      }
+    }catch(ex){ /* 版本差异按不在表格内处理 */ }
+    return null;
+  }
+  function placeTableBar(){
+    if(!tableBar || tableBar.hidden) return;
+    try{
+      var cont = document.getElementById(selContainerId);
+      var caret = cont && cont.firstElementChild;
+      var cr = caret ? caret.getBoundingClientRect() : null;
+      if(cr && (cr.bottom < 0 || cr.top > window.innerHeight)){
+        tableBar.hidden = true;
+        return;
+      }
+      var bw = tableBar.offsetWidth || 320;
+      /* 块手柄（paragraph-menu）贴在表格左缘：优先让它做水平锚点，工具条从表格左缘开始；
+         手柄只在悬停时出现，取不到时退回「以光标行为中心」 */
+      var pm = document.querySelector('[data-u-comp="paragraph-menu"]');
+      var pmRect = pm && pm.offsetParent ? pm.getBoundingClientRect() : null;
+      var left = cr ? cr.left - bw / 2 : window.innerWidth - bw - 16;
+      if(pmRect && pmRect.width > 0 && Math.abs(pmRect.top - (cr ? cr.top : pmRect.top)) < 40){
+        left = pmRect.right + 10;
+      }
+      var top = cr ? cr.top - 44 : 10;
+      left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
+      tableBar.style.left = Math.round(left) + "px";
+      tableBar.style.top = Math.round(Math.max(6, top)) + "px";
+    }catch(ex){ /* 布置失败保持原位 */ }
+  }
+  function refreshTableBar(){
+    if(disposed || !tableBar) return;
+    if(!tableAtCaret()){ tableBar.hidden = true; return; }
+    tableBar.hidden = false;
+    placeTableBar();
+  }
+  function scheduleTableBar(){
+    if(tableRaf) return;
+    tableRaf = window.requestAnimationFrame(function(){ tableRaf = 0; refreshTableBar(); });
+  }
+  function onTableBarUp(ev){
+    if(!tableBar) return;
+    var t = ev.target;
+    if(tableBar.contains(t)) return;
+    if(host.contains(t) || (t && typeof t.closest === "function" && t.closest("#" + selContainerId))){
+      scheduleTableBar();
+      return;
+    }
+    if(!tableBar.hidden) tableBar.hidden = true;
+  }
+  if(!opts.readOnly){
+    tableBar = document.createElement("div");
+    tableBar.className = "udoc-table-bar";
+    tableBar.hidden = true;
+    var tbBtn = function(act, ic, label, danger){
+      return '<button type="button" class="udoc-tb-btn' + (danger ? " is-danger" : "") + '" data-tbl="' + act + '">' +
+        (ic ? '<span class="udoc-tb-ic">' + icon(ic, 14) + "</span>" : "") + label + "</button>";
+    };
+    tableBar.innerHTML =
+      tbBtn("row-before", "up", "上方插行") +
+      tbBtn("row-after", "down", "下方插行") +
+      tbBtn("col-before", "left", "左侧插列") +
+      tbBtn("col-after", "right", "右侧插列") +
+      '<span class="udoc-tb-sep"></span>' +
+      tbBtn("row-del", "minus", "删除行") +
+      tbBtn("col-del", "minus", "删除列") +
+      '<span class="udoc-tb-sep"></span>' +
+      tbBtn("table-del", "trash", "删除表格", true);
+    /* 按住工具条不抢画布焦点，选区保持在原单元格 */
+    tableBar.addEventListener("mousedown", function(ev){ ev.preventDefault(); });
+    tableBar.addEventListener("click", function(ev){
+      var b = ev.target && ev.target.closest ? ev.target.closest("[data-tbl]") : null;
+      if(!b) return;
+      var act = b.getAttribute("data-tbl");
+      var id = "", params;
+      if(act === "row-before"){ id = "doc.command.table-insert-row"; params = { position: 0 }; }
+      else if(act === "row-after"){ id = "doc.command.table-insert-row"; params = { position: 1 }; }
+      else if(act === "col-before"){ id = "doc.command.table-insert-column"; params = { position: 0 }; }
+      else if(act === "col-after"){ id = "doc.command.table-insert-column"; params = { position: 1 }; }
+      else if(act === "row-del"){ id = "doc.table.delete-rows"; }
+      else if(act === "col-del"){ id = "doc.table.delete-columns"; }
+      else if(act === "table-del"){ id = "doc.table.delete-table"; }
+      if(!id) return;
+      runUniverCommand(univer, id, params);
+      window.setTimeout(refreshTableBar, 120);
+    });
+    document.body.appendChild(tableBar);
+    document.addEventListener("mouseup", onTableBarUp, true);
+    document.addEventListener("keyup", scheduleTableBar, true);
+    document.addEventListener("scroll", scheduleTableBar, true);
   }
 
   var disposed = false;
@@ -718,6 +846,14 @@ export async function openDocView(opts){
     dispose: function(){
       if(disposed) return;
       disposed = true;
+      if(tableBar){
+        document.removeEventListener("mouseup", onTableBarUp, true);
+        document.removeEventListener("keyup", scheduleTableBar, true);
+        document.removeEventListener("scroll", scheduleTableBar, true);
+        if(tableRaf){ window.cancelAnimationFrame(tableRaf); tableRaf = 0; }
+        if(tableBar.parentNode) tableBar.parentNode.removeChild(tableBar);
+        tableBar = null;
+      }
       if(clipHook){
         if(typeof clipHook === "function"){ try{ clipHook(); }catch(e){ /* 忽略 */ } }
         else if(typeof clipHook.dispose === "function"){ try{ clipHook.dispose(); }catch(e){ /* 忽略 */ } }

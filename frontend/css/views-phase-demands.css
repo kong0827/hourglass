@@ -1807,3 +1807,6 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
   .modal-layer.ai-fix-layer{padding:0;}
   .ai-fix-row{padding:9px 10px;}
 }
+
+/* 需求评论页签：只看未解决与 AI 总结同排右侧 */
+.dem-comment-head-acts{display:flex;align-items:center;gap:10px;margin-left:auto;}

@@ -13,10 +13,18 @@ public final class AiIntents {
     public static final String REQDOC_SELECTION = "feature:selection";
     public static final String REQDOC_SELECTION_TASKS = "feature:selection_tasks";
     public static final String REQDOC_TESTCASES = "feature:testcase_gen";
+    /** 用例完整性检查：对照需求与工作项，找当前筛选用例集的覆盖缺口 */
+    public static final String CASE_AUDIT = "feature:case_audit";
+    /** 测试计划检查：发布前看必测、失败、阻塞与执行进度是否够格 */
+    public static final String PLAN_AUDIT = "feature:plan_audit";
     public static final String REQDOC_SUMMARY = "feature:reqdoc_summary";
     public static final String REQDOC_ASK = "feature:reqdoc_ask";
     /** 文档评论 AI 总结：结论、未决、待办与风险、逐条建议 */
     public static final String REQDOC_COMMENT_SUMMARY = "feature:reqdoc_comment_summary";
+    /** 需求池评论 AI 总结 */
+    public static final String DEMAND_COMMENT_SUMMARY = "feature:demand_comment_summary";
+    /** 工作项评论 AI 总结 */
+    public static final String TASK_COMMENT_SUMMARY = "feature:task_comment_summary";
     public static final String DEMAND_SPLIT = "feature:demand_split";
     public static final String WEEKLY = "feature:weekly";
     /** 团队周回顾「AI 起草」：按团队流转/测试/文档事实出总结与下周关注点 */

@@ -221,6 +221,7 @@ window.addEventListener("ds:milestones-changed", function(e){
 });
 function invalidateVersionCache(reqId){
   delete versionOptionsCache[reqId];
+  delete versionOptionsCache[reqId + "|covering"];
   delete taskOptionsCache[reqId];
 }
 /* 版本 / 发布记录变化后通知项目驾驶舱等缓存方失效，避免「新建了版本但项目里还是旧数量」 */
@@ -3200,11 +3201,12 @@ function chooseReleaseVersion(versions, entry){
 /* 发布工作台是页面级子页：入口先记下参数并落 #/release，再由 views/release.js 把同一份工作区挂到页面容器。
    只有页面一个容器：计划、实际、历史、内容都在这一页，不再有弹框内页签与版本页页签并存的第二套。 */
 var releaseIntent = null;
-function releasePageSurface(host, v, returnHash){
+function releasePageSurface(host, v, back){
   var root = document.createElement("div");
   root.className = "release-page";
+  var backLabel = (back && back.label) || "返回版本";
   root.innerHTML = '<div class="page-toolbar release-page-bar">'
-    + '<button class="btn sm ghost" type="button" data-release-back><span aria-hidden="true">←</span> 返回版本</button>'
+    + '<button class="btn sm ghost" type="button" data-release-back><span aria-hidden="true">←</span> ' + esc(backLabel) + '</button>'
     + '<span class="toolbar-meta"><b>' + esc(v.name) + '</b> · 发布工作台</span>'
     + '<span class="toolbar-right"><span class="release-watch-slot" data-release-watch-slot></span><button class="btn sm ghost" type="button" data-release-plan-report title="按当前发布计划生成逐版本分章的交付报告">交付报告</button><button class="btn sm ghost" type="button" data-release-plan-share title="生成只读链接：对方无需登录即可查看计划范围与时间">分享计划</button></span>'
     + '</div><div class="release-body release-page-body" aria-live="polite"></div>';
@@ -3216,11 +3218,11 @@ function releasePageSurface(host, v, returnHash){
     watchSlot: root.querySelector("[data-release-watch-slot]"),
     isPage: true,
     current: function(){ return document.body.dataset.view === "release"; },
-    /* 从版本详情下钻进来就回那一页；从版本列表 / 日程进来统一落到版本详情：按钮叫「返回版本」，落点应为版本本身 */
+    /* 从版本详情下钻进来就回那一页；从项目集计划列表进来回项目集；其余落到版本本身 */
     close: function(){
-      if(returnHash){
-        try{ history.pushState(null, "", returnHash); }catch(e){ /* file:// 等受限环境：直接切视图 */ }
-        showView("version");
+      if(back && back.hash){
+        try{ history.pushState(null, "", back.hash); }catch(e){ /* file:// 等受限环境：直接切视图 */ }
+        showView(back.view || "version");
         return;
       }
       openVersionPage(v.reqId || rt.phaseReqId, v.id, "scope");
@@ -3301,7 +3303,7 @@ function publishVersion(id){
 export function mountReleaseWorkspace(pageHost, opts){
   var id = opts.id, v = opts.version, entry = opts.entry || "plan";
   if(!id || !v) return null;
-  var dlg = releasePageSurface(pageHost, v, opts.returnHash || ""), layer = dlg.layer;
+  var dlg = releasePageSurface(pageHost, v, opts.back || null), layer = dlg.layer;
   var base = "/api/versions/" + encodeURIComponent(id), reqId = v.reqId, wsId = (rt.currentWs || {}).id, userId = (rt.currentUser || {}).id;
   var syncBannerTimer = null, syncRowTimer = null, syncDebounceTimer = null;
   var justSynced = {};      /* 最近一次同步变化的分支 id，8 秒内重画也保留高亮 */
@@ -6655,6 +6657,12 @@ function bindingDialogGuard(layer){
     });
   }};
 }
+/* 覆盖项目里的工作项也要进入范围管理：只取宿主项目会让保存时把它们当成移出 */
+function versionTaskQuery(v){
+  var ids = [];
+  ((v && v.coverageProjects) || []).forEach(function(c){ if(c && c.projectId) ids.push(c.projectId); });
+  return ids.length ? { reqId: v.reqId, projectIds: ids } : { reqId: v.reqId };
+}
 function openVersionTasks(id, fresh, preset, opts){
   var v = findVersion(id);
   if(!v) return;
@@ -6662,7 +6670,7 @@ function openVersionTasks(id, fresh, preset, opts){
   if(versionEnded(v)){ toast("已关闭或已取消的版本不能调整工作项", "warn"); return; }
   if(!fresh){
     var seq = ++versionBindingSeq, reqId = rt.phaseReqId, wsId = (rt.currentWs || {}).id, userId = (rt.currentUser || {}).id, route = document.body.dataset.view;
-    Promise.all([API.get("/api/versions", {reqId:reqId}), API.get("/api/versions/task-options", {reqId:reqId})]).then(function(rs){
+    Promise.all([API.get("/api/versions", {reqId:reqId}), API.get("/api/versions/task-options", versionTaskQuery(v))]).then(function(rs){
       if(seq !== versionBindingSeq || reqId !== rt.phaseReqId || wsId !== (rt.currentWs || {}).id || userId !== (rt.currentUser || {}).id || route !== document.body.dataset.view || !cache) return;
       cache.versions = rs[0]; cache.tasks = rs[1];
       var current = findVersion(id);
@@ -7054,7 +7062,7 @@ function openUnboundTasks(){
     guard.setBusy(true);
     var targetId = target.id;
     /* 提交前重新读取目标和成员范围；已有正式交付（后端 contentLocked）的内容不可编辑。 */
-    Promise.all([API.get("/api/versions", {reqId:target.reqId}), API.get("/api/versions/task-options", {reqId:target.reqId})]).then(function(rs){
+    Promise.all([API.get("/api/versions", {reqId:target.reqId}), API.get("/api/versions/task-options", versionTaskQuery(findVersion(targetId) || target))]).then(function(rs){
       if(!guard.current()) return false;
       if(!canWritePhase()) throw new Error("当前项目已变为只读");
       target = (rs[0] || []).find(function(v){ return v.id === targetId; });
@@ -7201,10 +7209,12 @@ function markFirstRelease(){
 
 /* ---------- 任务抽屉「计划版本」选项 ---------- */
 
-function fetchVersions(reqId){
-  if(versionOptionsCache[reqId]) return Promise.resolve(versionOptionsCache[reqId]);
-  return API.get("/api/versions", { reqId: reqId }).then(function(vs){
-    versionOptionsCache[reqId] = vs;
+function fetchVersions(reqId, includeCovering){
+  var key = includeCovering ? reqId + "|covering" : reqId;
+  if(versionOptionsCache[key]) return Promise.resolve(versionOptionsCache[key]);
+  var params = includeCovering ? { reqId: reqId, includeCovering: 1 } : { reqId: reqId };
+  return API.get("/api/versions", params).then(function(vs){
+    versionOptionsCache[key] = vs;
     return vs;
   });
 }
@@ -7226,7 +7236,7 @@ function ensureVersionOptions(keep, taskId){
   sel.removeAttribute("data-ready"); sel.removeAttribute("data-failed"); delete sel.dataset.retainedIds; sel.disabled = true;
   if(!reqId){ sel.innerHTML = ''; sel.disabled = !!rt.drawerReadOnly; sel.setAttribute("data-ready", "1"); return; }
   sel.innerHTML = '<option disabled>计划版本加载中…</option>';
-  Promise.all([fetchVersions(reqId), Array.isArray(keep) ? Promise.resolve(keep) : taskId ? fetchTaskOptions(reqId).then(function(rows){
+  Promise.all([fetchVersions(reqId, true), Array.isArray(keep) ? Promise.resolve(keep) : taskId ? fetchTaskOptions(reqId).then(function(rows){
     var task = rows.find(function(t){ return t.id === taskId; });
     if(!task || !Array.isArray(task.versionIds)) throw new Error("关联未加载");
     return task.versionIds;
@@ -7258,8 +7268,8 @@ function ensureVersionOptions(keep, taskId){
     sel.innerHTML = '<option disabled>关联加载失败，保留原关联；请重开重试</option>'; sel.disabled = true; sel.removeAttribute("data-ready"); sel.setAttribute("data-failed", "1");
   });
 }
-/* 「发现版本」与「计划版本」共用同一份项目版本列表，但语义独立：
-   未就绪时保留原值，就绪后空串表示明确「暂未定位」。 */
+/* 「发现版本」与「计划版本」语义独立：发现版本只取项目自有版本（后端校验也要求同项目），
+   计划版本额外纳入覆盖本项目的集级版本，否则集级版本只能看到原始 ID、无法挂接。 */
 function ensureFoundVersionOptions(keep){
   var sel = $("iFoundVersion");
   if(!sel) return;

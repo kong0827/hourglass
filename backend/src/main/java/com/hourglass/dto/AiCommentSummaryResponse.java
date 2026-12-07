@@ -6,12 +6,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 文档评论 AI 总结：结论、未决、待办与风险、逐条建议。
- * 只读输出，不写评论、不改解决状态；suggestions 只引用本次输入里的评论 id。
+ * 评论 AI 总结：结论、未决、待办与风险、逐条建议。
+ * 文档、需求池条目、工作项共用；只读输出，不写评论、不改解决状态；
+ * suggestions 只引用本次输入里的评论 id。
  */
 @Data
 public class AiCommentSummaryResponse {
 
+    /** 来源对象类型：doc / demand / task */
+    private String targetKind;
+    private String targetId;
+    private String targetTitle;
+    /** 该对象的评论是否支持「已解决」标记；工作项评论不支持，此时 suggestions 为空 */
+    private boolean supportsResolve;
+    /** 兼容文档评论卡片：仅 targetKind=doc 时填充 */
     private String docId;
     private String docTitle;
     private int commentCount;

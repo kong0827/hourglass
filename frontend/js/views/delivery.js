@@ -26,7 +26,8 @@ var risksExpanded = false;
 var dirty = false, saving = false, saveQueued = false, saveTimer = null, savePromise = null;
 var saveState = "idle";
 var pickerDim = "version", pickerRows = null, pickerQuery = "";
-var planRows = null, planQuery = "", planStatusFilter = "all";
+var pickerStatus = "all", pickerProd = false;
+var planRows = null, planQuery = "", planStatusFilter = "all", planEnvFilter = "all";
 var exportFmt = "pdf";
 var busyAction = false;
 
@@ -118,6 +119,35 @@ function dimTab(kind, label) {
     + ' class="' + (pickerDim === kind ? "on" : "") + '" aria-pressed="' + (pickerDim === kind ? "true" : "false") + '">'
     + esc(label) + "</button>";
 }
+function pickerFiltered() {
+  return pickerDim === "plan"
+    ? !!(planQuery.trim() || planStatusFilter !== "all" || planEnvFilter !== "all")
+    : !!(pickerQuery.trim() || pickerStatus !== "all" || pickerProd);
+}
+function chipToggle(act, label, on, title) {
+  return '<button type="button" class="dl-fchip" data-dl-act="' + act + '" aria-pressed="' + (on ? "true" : "false") + '"'
+    + (title ? ' title="' + esc(title) + '"' : "") + ">" + icon("check", 12) + esc(label) + "</button>";
+}
+/* 工具栏独立于结果列表渲染：输入时只重绘列表，搜索框不丢焦点与光标 */
+function pickerBarHTML(isPlanPick) {
+  var dims = '<div class="dl-fmt-tabs" role="group" aria-label="交付报告维度">'
+    + dimTab("version", "按版本") + dimTab("plan", "按发布计划") + "</div>";
+  var search = '<label class="dl-pick-search">' + icon("search", 13)
+    + '<input class="input" type="search" id="dlPickerQuery" placeholder="'
+    + (isPlanPick ? "搜索计划、项目或版本" : "搜索项目集、项目或版本") + '" value="'
+    + esc(isPlanPick ? planQuery : pickerQuery) + '" aria-label="搜索交付对象"></label>';
+  var filters = isPlanPick
+    ? seg("plan-status", [["all", "全部"], ["open", "未完成"], ["done", "已完成"]], planStatusFilter, "计划状态")
+      + seg("plan-env", [["all", "全部环境"], ["production", "生产"], ["staging", "预发"], ["other", "测试"]], planEnvFilter, "发布环境")
+    : seg("pick-status", [["all", "全部"], ["unreleased", "未发布"], ["released", "已发布"]], pickerStatus, "版本状态")
+      + chipToggle("pick-prod", "仅有生产发布", pickerProd, "只列已有一条成功生产发布记录的版本");
+  return '<div class="dl-pick-toolbar" role="toolbar" aria-label="交付对象筛选">'
+    + dims + '<span class="dl-tb-sep" aria-hidden="true"></span>'
+    + search + filters
+    + '<span class="dl-pick-count" id="dlPickCount"></span>'
+    + '<button class="link-btn dl-pick-reset" type="button" data-dl-act="pick-reset"' + (pickerFiltered() ? "" : " hidden") + ">清空筛选</button>"
+    + "</div>";
+}
 function renderPicker() {
   var isPlanPick = pickerDim === "plan";
   host.innerHTML = '<div class="dl-head"><div>'
@@ -125,11 +155,14 @@ function renderPicker() {
     + '<div class="dl-facts"><span>' + icon("note", 12) + (isPlanPick
       ? "发布计划可跨项目、跨版本，生成一份逐版本分章的汇总报告"
       : "版本交付针对单个版本；需要跨版本时切到「发布计划」") + "</span></div>"
-    + "</div>"
-    + '<div class="dl-acts"><div class="dl-fmt-tabs" role="group" aria-label="交付报告维度">'
-    + dimTab("version", "按版本") + dimTab("plan", "按发布计划") + "</div></div></div>"
+    + "</div></div>"
+    + pickerBarHTML(isPlanPick)
     + '<div id="dlPickerList">' + UI.skeletonRows(4) + "</div>";
-  if (isPlanPick) { loadPlanPicker(); return; }
+  wirePickerBar(isPlanPick);
+  if (isPlanPick) {
+    if (planRows) paintPlanPicker(); else loadPlanPicker();
+    return;
+  }
   if (pickerRows) { paintPicker(); return; }
   API.get("/api/versions/cross-project").then(function (rows) {
     pickerRows = rows || [];
@@ -138,6 +171,28 @@ function renderPicker() {
     var box = document.getElementById("dlPickerList");
     if (box) box.innerHTML = UI.errorState(ex.message || "版本清单加载失败");
   });
+}
+function wirePickerBar(isPlanPick) {
+  var input = document.getElementById("dlPickerQuery");
+  if (!input) return;
+  input.addEventListener("input", function () {
+    if (isPlanPick) planQuery = input.value; else pickerQuery = input.value;
+    if (isPlanPick) paintPlanPicker(); else paintPicker();
+  });
+}
+function resetPickerFilters() {
+  if (pickerDim === "plan") { planQuery = ""; planStatusFilter = "all"; planEnvFilter = "all"; }
+  else { pickerQuery = ""; pickerStatus = "all"; pickerProd = false; }
+  renderPicker();
+}
+function paintPickerCount(html) {
+  var el = document.getElementById("dlPickCount");
+  if (el) el.innerHTML = html;
+  var reset = document.querySelector(".dl-pick-reset");
+  if (reset) reset.hidden = !pickerFiltered();
+}
+function bindPickerEmpty(box) {
+  UI.bindEmptyCmd(box, { "pick-reset": resetPickerFilters });
 }
 /* 计划选择器：跨项目计划按未完成优先、时间倒序；已完成/已取消默认收在筛选里 */
 function loadPlanPicker() {
@@ -159,18 +214,38 @@ function planTimeText(iso) {
   if (!iso) return "未定时间";
   return DD.timeText(iso);
 }
+function planEnvName(env) {
+  return env === "production" ? "生产" : env === "staging" ? "预发" : "测试";
+}
 function planMatches(q, r) {
   if (!q) return true;
-  return [r.projectNames, r.versionNames, r.projectName, r.versionName, planStatusName(r.status), r.ownerName]
+  return [r.projectNames, r.versionNames, r.projectName, r.versionName, planStatusName(r.status),
+    planEnvName(r.environment), r.ownerName]
     .join(" ").toLowerCase().indexOf(q) !== -1;
+}
+function planRowHTML(r) {
+  var sub = [r.projectNames, r.versionCount ? r.versionCount + " 个版本" : "",
+    planTimeText(r.plannedAt), planEnvName(r.environment),
+    r.ownerName ? "负责人 " + r.ownerName : "", r.plannedTaskCount != null ? "范围 " + r.plannedTaskCount + " 项" : ""]
+    .filter(Boolean).join(" · ");
+  return '<div class="dl-prow">'
+    + '<span class="dl-pbadge">' + planStatusBadge(r.status) + "</span>"
+    + '<span class="tt"><b>' + esc(r.versionNames || r.versionName || "未命名计划") + "</b>"
+    + '<span class="dl-pmeta">' + esc(sub) + "</span></span>"
+    + '<span class="dl-pact"><button class="btn sm soft" type="button" data-dl-open-plan="' + esc(r.id) + '">'
+    + icon("note", 13) + "生成报告</button></span></div>";
 }
 function paintPlanPicker() {
   var box = document.getElementById("dlPickerList");
   if (!box) return;
   var q = planQuery.trim().toLowerCase();
-  var rows = (planRows || []).filter(function (r) {
+  var all = planRows || [];
+  var rows = all.filter(function (r) {
     if (planStatusFilter === "open" && (r.status === "completed" || r.status === "canceled")) return false;
     if (planStatusFilter === "done" && r.status !== "completed") return false;
+    if (planEnvFilter === "production" && r.environment !== "production") return false;
+    if (planEnvFilter === "staging" && r.environment !== "staging") return false;
+    if (planEnvFilter === "other" && (r.environment === "production" || r.environment === "staging")) return false;
     return planMatches(q, r);
   }).sort(function (a, b) {
     var ao = a.status === "completed" || a.status === "canceled" ? 1 : 0;
@@ -178,49 +253,22 @@ function paintPlanPicker() {
     if (ao !== bo) return ao - bo;
     return String(b.plannedAt || "").localeCompare(String(a.plannedAt || ""));
   });
-  var filters = '<div class="dl-fmt-tabs" role="group" aria-label="计划状态筛选">'
-    + [["all", "全部"], ["open", "未完成"], ["done", "已完成"]].map(function (f) {
-      return '<button type="button" data-dl-act="plan-status" data-dl-val="' + f[0] + '"'
-        + (planStatusFilter === f[0] ? ' class="on"' : "") + ' aria-pressed="' + (planStatusFilter === f[0] ? "true" : "false") + '">'
-        + f[1] + "</button>";
-    }).join("") + "</div>";
+  var verTotal = rows.reduce(function (s, r) { return s + (r.versionCount || 0); }, 0);
+  paintPickerCount("<b>" + rows.length + "</b>" + (pickerFiltered() ? " / " + all.length : "")
+    + " 个计划 · <b>" + verTotal + "</b> 个版本");
   if (!rows.length) {
-    box.innerHTML = '<div class="dl-rfield" style="max-width:340px;margin:12px 0">'
-      + '<input class="input" type="search" id="dlPlanQuery" placeholder="搜索计划、项目或版本" value="' + esc(planQuery) + '" aria-label="搜索发布计划">'
-      + "</div>" + filters
-      + UI.emptyState({
-        icon: "layers", title: planQuery || planStatusFilter !== "all" ? "没有匹配的发布计划" : "还没有发布计划",
-        text: planQuery || planStatusFilter !== "all" ? "换个关键词或切回「全部」。" : "先在「发布计划」里创建计划并选择版本，这里就能生成汇总报告。"
-      });
-    wirePlanQuery();
+    box.innerHTML = UI.emptyState({
+      icon: "layers",
+      title: all.length ? "没有匹配的发布计划" : "还没有发布计划",
+      text: all.length ? "换个关键词或放宽筛选条件。" : "先在「发布计划」里创建计划并选择版本，这里就能生成汇总报告。",
+      actionLabel: all.length && pickerFiltered() ? "清空筛选" : "",
+      actionCmd: "pick-reset"
+    });
+    bindPickerEmpty(box);
     return;
   }
-  box.innerHTML = '<div class="dl-rfield" style="max-width:340px;margin:12px 0">'
-    + '<input class="input" type="search" id="dlPlanQuery" placeholder="搜索计划、项目或版本" value="' + esc(planQuery) + '" aria-label="搜索发布计划">'
-    + "</div>" + filters
-    + '<div class="dl-rows" style="margin-top:12px">' + rows.map(function (r) {
-      var sub = [r.projectNames, r.versionCount ? r.versionCount + " 个版本" : "",
-        planTimeText(r.plannedAt), r.environment === "production" ? "生产" : r.environment === "staging" ? "预发" : "测试",
-        r.ownerName ? "负责人 " + r.ownerName : "", r.plannedTaskCount != null ? "范围 " + r.plannedTaskCount + " 项" : ""]
-        .filter(Boolean).join(" · ");
-      return '<div class="dl-row body" style="grid-template-columns:96px minmax(0,1fr) 120px">'
-        + "<span>" + planStatusBadge(r.status) + "</span>"
-        + '<span class="tt"><b>' + esc(r.versionNames || r.versionName || "未命名计划") + "</b><span>" + esc(sub) + "</span></span>"
-        + '<span><button class="btn sm soft" type="button" data-dl-open-plan="' + esc(r.id) + '">'
-        + icon("note", 13) + "生成报告</button></span></div>";
-    }).join("") + "</div>";
-  wirePlanQuery();
-}
-function wirePlanQuery() {
-  var input = document.getElementById("dlPlanQuery");
-  if (!input) return;
-  input.addEventListener("input", function () {
-    planQuery = input.value;
-    var pos = input.selectionStart;
-    paintPlanPicker();
-    var next = document.getElementById("dlPlanQuery");
-    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (e) { /* search 类型部分浏览器不支持 */ } }
-  });
+  box.innerHTML = '<div class="dl-pick-card"><div class="dl-prows">'
+    + rows.map(planRowHTML).join("") + "</div></div>";
 }
 function pickerSetOf(reqId){
   var sid = reqSetId(reqId);
@@ -230,72 +278,85 @@ function pickerSetOf(reqId){
   }
   return { id:sid || "", name:sid ? setNameById(sid) : "", sort:sid ? setSortOf(sid) : 9999, color:color };
 }
+function pickerRowHTML(it) {
+  var r = it.row, pid = r.reqId;
+  /* 徽标只说版本生命周期，生产发布事实放 meta，避免「有发布记录」与「无生产发布记录」同排矛盾 */
+  var versionReleased = r.versionStatus === "released";
+  var facts = [r.targetDate ? "目标 " + DD.dateText(r.targetDate) : "未设目标日",
+    r.latestReleaseDate ? "生产发布 " + DD.dateText(r.latestReleaseDate) : "生产发布 无"];
+  return '<div class="dl-prow">'
+    + '<span class="dl-pbadge">' + (versionReleased
+      ? '<span class="dl-badge ok">版本已发布</span>' : '<span class="dl-badge warn">版本未发布</span>') + "</span>"
+    + '<span class="tt"><b>' + assocLinkHTML("version", r.versionId, r.versionName, { req:pid }) + "</b>"
+    + '<span class="dl-pmeta"><span class="rid">' + esc(r.versionId) + "</span>"
+    + facts.map(function (x) { return '<i class="sep" aria-hidden="true">·</i>' + esc(x); }).join("")
+    + "</span></span>"
+    + '<span class="dl-pact"><button class="btn sm soft" type="button" data-dl-open="' + esc(r.versionId) + '">'
+    + icon("note", 13) + "生成报告</button></span></div>";
+}
 function paintPicker() {
   var box = document.getElementById("dlPickerList");
   if (!box) return;
   var q = pickerQuery.trim().toLowerCase();
-  var rows = (pickerRows || []).map(function (r) {
+  var all = (pickerRows || []).map(function (r) {
     return { row:r, set:pickerSetOf(r.reqId) };
-  }).filter(function (it) {
-    return !q || (it.row.projectName + " " + it.row.versionName + " " + it.set.name).toLowerCase().indexOf(q) !== -1;
   });
+  var rows = all.filter(function (it) {
+    var r = it.row;
+    if (pickerStatus === "released" && r.versionStatus !== "released") return false;
+    if (pickerStatus === "unreleased" && r.versionStatus === "released") return false;
+    if (pickerProd && !r.latestReleaseDate) return false;
+    return !q || (r.projectName + " " + r.versionName + " " + it.set.name).toLowerCase().indexOf(q) !== -1;
+  });
+  var projects = {};
+  rows.forEach(function (it) { projects[it.row.reqId] = 1; });
+  paintPickerCount("<b>" + rows.length + "</b>" + (pickerFiltered() ? " / " + all.length : "")
+    + " 个版本 · <b>" + Object.keys(projects).length + "</b> 个项目");
   if (!rows.length) {
     box.innerHTML = UI.emptyState({
-      icon: "note", title: pickerQuery ? "没有匹配的版本" : "还没有版本",
-      text: pickerQuery ? "换个关键词，或清空搜索。" : "先在「版本」里为项目建版本并绑定工作项，这里就能生成交付报告。"
+      icon: "note",
+      title: all.length ? "没有匹配的版本" : "还没有版本",
+      text: all.length ? "换个关键词或放宽筛选条件。" : "先在「版本」里为项目建版本并绑定工作项，这里就能生成交付报告。",
+      actionLabel: all.length && pickerFiltered() ? "清空筛选" : "",
+      actionCmd: "pick-reset"
     });
+    bindPickerEmpty(box);
     return;
   }
-  /* 三层：项目集 → 项目 → 版本；项目集按 sortOrder，未分组垫底 */
+  /* 三层：项目集 → 项目 → 版本；每个项目集是一张白色模块卡，卡内按项目分节 */
   var setMap = {}, setIds = [];
   rows.forEach(function (it) {
     var sid = it.set.id || "";
     if (!setMap[sid]) {
-      setMap[sid] = { info:it.set, projects:{}, projectIds:[] };
+      setMap[sid] = { info:it.set, projects:{}, projectIds:[], count:0 };
       setIds.push(sid);
     }
     var sm = setMap[sid], pid = it.row.reqId;
+    sm.count++;
     if (!sm.projects[pid]) {
       sm.projects[pid] = { name: it.row.projectName, list: [] };
       sm.projectIds.push(pid);
     }
-    sm.projects[pid].list.push(it.row);
+    sm.projects[pid].list.push(it);
   });
   setIds.sort(function (a, b) { return setMap[a].info.sort - setMap[b].info.sort; });
   var body = setIds.map(function (sid) {
     var sm = setMap[sid];
     var projectHTML = sm.projectIds.map(function (pid) {
       var g = sm.projects[pid];
-      return '<div class="dl-modgroup"><div class="dl-modgroup-head"><span class="dl-mod">' + esc(g.name)
-        + '</span><span class="cnt">' + g.list.length + " 个版本</span></div>"
-        + '<div class="dl-rows">' + g.list.map(function (r) {
-          /* 徽标只说版本生命周期，生产发布事实放 sub，避免「有发布记录」与「无生产发布记录」同排矛盾 */
-          var versionReleased = r.versionStatus === "released";
-          var sub = [r.versionId, r.targetDate ? "目标 " + DD.dateText(r.targetDate) : "未设目标日",
-            r.latestReleaseDate ? "生产发布 " + DD.dateText(r.latestReleaseDate) : "生产发布 无"].join(" · ");
-          return '<div class="dl-row body" style="grid-template-columns:96px minmax(0,1fr) 120px">'
-            + "<span>" + (versionReleased ? '<span class="dl-badge ok">版本已发布</span>' : '<span class="dl-badge warn">版本未发布</span>') + "</span>"
-            + '<span class="tt"><b>' + assocLinkHTML("version", r.versionId, r.versionName, { req:pid }) + "</b><span>" + esc(sub) + "</span></span>"
-            + '<span><button class="btn sm soft" type="button" data-dl-open="' + esc(r.versionId) + '">'
-            + icon("note", 13) + "生成报告</button></span></div>";
-        }).join("") + "</div></div>";
+      return '<div class="dl-modgroup"><div class="dl-modgroup-head">'
+        + '<i class="cdot" aria-hidden="true"></i>'
+        + '<span class="dl-mod-name">' + esc(g.name) + "</span>"
+        + '<span class="cnt">' + g.list.length + " 个版本</span></div>"
+        + '<div class="dl-prows">' + g.list.map(pickerRowHTML).join("") + "</div></div>";
     }).join("");
-    return '<div class="dl-setgroup"><div class="dl-setgroup-head">'
-      + (sm.info.color ? '<i class="cdot" style="background:' + esc(sm.info.color) + '"></i>' : "")
-      + '<span class="dl-setname">' + esc(sm.info.name || "未分组") + '</span>'
-      + '<span class="cnt">' + sm.projectIds.length + " 个项目</span></div>" + projectHTML + "</div>";
+    return '<section class="dl-setcard"' + (sm.info.color ? ' style="--dl-set-color:' + esc(sm.info.color) + '"' : "") + ">"
+      + '<div class="dl-setcard-head"><i class="cdot" aria-hidden="true"></i>'
+      + '<span class="dl-setname">' + esc(sm.info.name || "未分组") + "</span>"
+      + '<span class="cnt">' + sm.projectIds.length + " 个项目 · " + sm.count + " 个版本</span></div>"
+      + '<div class="dl-setcard-body">' + projectHTML + "</div></section>";
   }).join("");
-  box.innerHTML = '<div class="dl-rfield" style="max-width:340px;margin:12px 0">'
-    + '<input class="input" type="search" id="dlPickerQuery" placeholder="搜索项目集、项目或版本" value="' + esc(pickerQuery) + '" aria-label="搜索版本">'
-    + "</div>" + body;
-  var input = document.getElementById("dlPickerQuery");
-  if (input) input.addEventListener("input", function () {
-    pickerQuery = input.value;
-    var pos = input.selectionStart;
-    paintPicker();
-    var next = document.getElementById("dlPickerQuery");
-    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (e) { /* search 类型部分浏览器不支持 */ } }
-  });
+  box.innerHTML = body;
 }
 
 function load(id, releaseId) {
@@ -948,15 +1009,20 @@ function onClick(e) {
   if (act === "pick-dim") {
     if (btn.dataset.dlVal === pickerDim) return;
     pickerDim = btn.dataset.dlVal === "plan" ? "plan" : "version";
-    pickerQuery = "";
     renderPicker();
     return;
   }
-  if (act === "plan-status") { planStatusFilter = btn.dataset.dlVal || "all"; paintPlanPicker(); return; }
+  if (act === "plan-status") { planStatusFilter = btn.dataset.dlVal || "all"; renderPicker(); return; }
+  if (act === "plan-env") { planEnvFilter = btn.dataset.dlVal || "all"; renderPicker(); return; }
+  if (act === "pick-status") { pickerStatus = btn.dataset.dlVal || "all"; renderPicker(); return; }
+  if (act === "pick-prod") { pickerProd = !pickerProd; renderPicker(); return; }
+  if (act === "pick-reset") { resetPickerFilters(); return; }
   if (act === "pick") {
     var wasPlan = isPlan();
     data = null; versionId = null; planId = null; rt.deliveryVersionId = "";
     pickerDim = wasPlan ? "plan" : "version";
+    pickerQuery = ""; pickerStatus = "all"; pickerProd = false;
+    planQuery = ""; planStatusFilter = "all"; planEnvFilter = "all";
     setDeliveryHash("", "", "", true);
     renderPicker();
     return;

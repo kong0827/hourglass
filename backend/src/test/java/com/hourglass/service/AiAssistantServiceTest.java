@@ -2125,6 +2125,38 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void caseListAuditRoutesOnlyOnCaseListPage() {
+        AiAssistantContext cases = new AiAssistantContext();
+        cases.setView("testcases");
+        cases.setSubView("cases");
+        cases.setProjectId("P1");
+        assertEquals("case.audit", AiAssistantService.capabilityIdOf("分析这批用例是否完整", cases));
+        assertEquals("case.audit", AiAssistantService.capabilityIdOf("这批用例还缺哪些场景", cases));
+        assertEquals("case.audit", AiAssistantService.capabilityIdOf("用例覆盖够不够", cases));
+        assertEquals("case.audit", AiAssistantService.capabilityIdOf("用例是否完整覆盖需求", cases));
+        assertNull(AiAssistantService.capabilityIdOf("怎么生成完整的用例", cases), "编写咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("当前用例覆盖率多少", cases), "覆盖率查询不抢");
+        assertNull(AiAssistantService.capabilityIdOf("哪些需求还没有用例覆盖", cases), "需求覆盖查询不抢");
+
+        AiAssistantContext detail = new AiAssistantContext();
+        detail.setView("testcases");
+        detail.setCaseId("C1");
+        detail.setSubView("cases");
+        assertNull(AiAssistantService.capabilityIdOf("这条用例还缺哪些场景", detail), "用例详情不按清单范围");
+
+        AiAssistantContext plans = new AiAssistantContext();
+        plans.setView("testcases");
+        plans.setSubView("plans");
+        plans.setProjectId("P1");
+        assertNull(AiAssistantService.capabilityIdOf("这批用例是否完整", plans), "计划子页不按用例清单稽查");
+
+        AiAssistantContext other = new AiAssistantContext();
+        other.setView("requirements");
+        other.setProjectId("P1");
+        assertNull(AiAssistantService.capabilityIdOf("这批用例是否完整", other), "非用例页不路由");
+    }
+
+    @Test
     void demandPrdAndReleaseSummaryRouteByObject() {
         AiAssistantContext demand = new AiAssistantContext();
         demand.setDemandId("D1");
@@ -2172,6 +2204,91 @@ class AiAssistantServiceTest {
         AiAssistantResponse releaseRes = service.chat(USER, WS, WS_NAME, releaseReq);
         assertEquals("capability", releaseRes.getIntent());
         assertEquals("V1", releaseRes.getUiAction().getParams().get("versionId"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void caseAuditRoutesActionCardWithProjectScope() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(capabilityRegistry.resolve(USER, WS, "case.audit"))
+                .thenReturn(capability("case.audit", "检查用例完整性", "", true, null));
+        AiAssistantRequest req = request("分析这批用例是否完整");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("testcases");
+        ctx.setSubView("cases");
+        ctx.setProjectId("P1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("capability", res.getIntent());
+        assertNotNull(res.getUiAction());
+        assertEquals("case.audit", res.getUiAction().getCapabilityId());
+        assertEquals("P1", res.getUiAction().getParams().get("reqId"));
+        assertTrue(res.getAnswer().contains("只读取"), "只读能力不能说生成草稿");
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void caseAuditWithoutProjectAsksToNarrowScope() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        when(capabilityRegistry.resolve(USER, WS, "case.audit"))
+                .thenReturn(capability("case.audit", "检查用例完整性", "", true, null));
+        AiAssistantRequest req = request("分析这批用例是否完整");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("testcases");
+        ctx.setSubView("cases");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertNull(res.getUiAction());
+        assertTrue(res.getAnswer().contains("收窄"), "全部项目概览要引导先选项目");
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void planAuditRoutesOnlyOnPlanDetail() {
+        AiAssistantContext plan = new AiAssistantContext();
+        plan.setView("testcases");
+        plan.setSubView("plans");
+        plan.setTestPlanId("TP1");
+        assertEquals("plan.audit", AiAssistantService.capabilityIdOf("检查一下这份计划能不能发布", plan));
+        assertEquals("plan.audit", AiAssistantService.capabilityIdOf("这份计划的必测都过了吗", plan));
+        assertEquals("plan.audit", AiAssistantService.capabilityIdOf("这个计划的风险在哪", plan));
+        assertNull(AiAssistantService.capabilityIdOf("这个计划的覆盖率怎么样", plan), "覆盖率查询不抢");
+        assertNull(AiAssistantService.capabilityIdOf("怎么新建测试计划", plan), "操作咨询不执行");
+
+        AiAssistantContext cases = new AiAssistantContext();
+        cases.setView("testcases");
+        cases.setSubView("cases");
+        cases.setProjectId("P1");
+        assertNull(AiAssistantService.capabilityIdOf("这份计划能不能发布", cases), "没有计划目标不路由");
+    }
+
+    @Test
+    void planAuditRoutesActionCardWithPlanScope() {
+        member(USER);
+        when(capabilityRegistry.resolve(USER, WS, "plan.audit"))
+                .thenReturn(capability("plan.audit", "检查测试计划", "", true, null));
+        AiAssistantRequest req = request("检查一下这份计划能不能发布");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("testcases");
+        ctx.setSubView("plans");
+        ctx.setTestPlanId("TP1");
+        ctx.setProjectId("P1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("capability", res.getIntent());
+        assertNotNull(res.getUiAction());
+        assertEquals("plan.audit", res.getUiAction().getCapabilityId());
+        assertEquals("TP1", res.getUiAction().getParams().get("planId"));
+        assertTrue(res.getAnswer().contains("只读取当前计划"), "只读能力不能说读取筛选范围");
         verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
@@ -2312,6 +2429,56 @@ class AiAssistantServiceTest {
         assertEquals("reqdoc.refresh", AiAssistantService.capabilityIdOf("文档内容过时了，帮我更新", doc));
         assertNull(AiAssistantService.capabilityIdOf("更新一下文档", doc), "普通更新交给写操作");
         assertNull(AiAssistantService.capabilityIdOf("整理一下目录", new AiAssistantContext()), "没有文档上下文不路由");
+    }
+
+    @Test
+    void demandAndTaskCommentSummaryRouteByContext() {
+        AiAssistantContext demand = new AiAssistantContext();
+        demand.setDemandId("D1");
+        assertEquals("demand.comment_summary", AiAssistantService.capabilityIdOf("总结一下评论", demand));
+        assertEquals("demand.comment_summary", AiAssistantService.capabilityIdOf("把评论区讨论汇总一下", demand));
+        assertNull(AiAssistantService.capabilityIdOf("评论怎么总结", demand), "操作咨询不执行");
+        assertEquals("demand.split", AiAssistantService.capabilityIdOf("把评论里的建议拆成工作项", demand), "拆分优先");
+
+        AiAssistantContext task = new AiAssistantContext();
+        task.setTaskId("T1");
+        assertEquals("task.comment_summary", AiAssistantService.capabilityIdOf("总结一下评论", task));
+        assertEquals("task.comment_summary", AiAssistantService.capabilityIdOf("汇总讨论要点", task));
+        assertNull(AiAssistantService.capabilityIdOf("评论在哪看", task), "操作咨询不执行");
+        assertNull(AiAssistantService.capabilityIdOf("总结一下评论", new AiAssistantContext()), "没有对象不路由");
+    }
+
+    @Test
+    void demandAndTaskCommentSummaryReturnCardsWithTargetId() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        when(capabilityRegistry.resolve(USER, WS, "demand.comment_summary"))
+                .thenReturn(capability("demand.comment_summary", "总结评论", "", true, null));
+        when(capabilityRegistry.resolve(USER, WS, "task.comment_summary"))
+                .thenReturn(capability("task.comment_summary", "总结评论", "", true, null));
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand("D1", "P1", "pass", 7L));
+        when(taskQuery.forDeepLink(USER, "T1")).thenReturn(task("T1", WS, "doing"));
+
+        AiAssistantRequest demReq = request("总结一下评论");
+        AiAssistantContext demCtx = new AiAssistantContext();
+        demCtx.setDemandId("D1");
+        demReq.setContext(demCtx);
+        AiAssistantResponse demRes = service.chat(USER, WS, WS_NAME, demReq);
+        assertEquals("capability", demRes.getIntent());
+        assertEquals("demand.comment_summary", demRes.getUiAction().getCapabilityId());
+        assertEquals("D1", demRes.getUiAction().getParams().get("demandId"));
+        assertTrue(demRes.getAnswer().contains("不会修改评论或解决状态"));
+
+        AiAssistantRequest taskReq = request("总结一下评论");
+        AiAssistantContext taskCtx = new AiAssistantContext();
+        taskCtx.setTaskId("T1");
+        taskReq.setContext(taskCtx);
+        AiAssistantResponse taskRes = service.chat(USER, WS, WS_NAME, taskReq);
+        assertEquals("capability", taskRes.getIntent());
+        assertEquals("task.comment_summary", taskRes.getUiAction().getCapabilityId());
+        assertEquals("T1", taskRes.getUiAction().getParams().get("taskId"));
+        verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
     }
 
     @Test

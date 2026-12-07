@@ -30,7 +30,9 @@ function parseRoute(){
     plan: p.get("plan") || "",
     prep: p.get("prep") || "",
     tab: TAB_KEYS.indexOf(tab) >= 0 ? tab : "plan",
-    time: p.get("time") || ""
+    time: p.get("time") || "",
+    from: p.get("from") || "",
+    set: p.get("set") || ""
   };
 }
 function routeHash(r){
@@ -38,6 +40,8 @@ function routeHash(r){
   if(r.reqId) h += "&reqId=" + encodeURIComponent(r.reqId);
   if(r.plan) h += "&plan=" + encodeURIComponent(r.plan);
   if(r.prep) h += "&prep=" + encodeURIComponent(r.prep);
+  if(r.from) h += "&from=" + encodeURIComponent(r.from);
+  if(r.set) h += "&set=" + encodeURIComponent(r.set);
   if(r.tab && r.tab !== "plan") h += "&tab=" + r.tab;
   return h;
 }
@@ -45,14 +49,15 @@ function routeHash(r){
 function syncTabHash(tab){
   var r = parseRoute();
   if(!r || !r.id) return;
-  var h = routeHash({ id:r.id, reqId:r.reqId, plan:r.plan, tab:tab });
+  var h = routeHash({ id:r.id, reqId:r.reqId, plan:r.plan, tab:tab, from:r.from, set:r.set });
   if(window.location.hash === h) return;
   try{ history.pushState(null, "", h); }
   catch(e){ window.location.hash = h; }
 }
 
 export function openReleasePage(opts){
-  var r = { id: opts.id, reqId: opts.reqId || "", plan: opts.planId || "", prep: opts.prep || "", tab: opts.tab || "plan" };
+  var r = { id: opts.id, reqId: opts.reqId || "", plan: opts.planId || "", prep: opts.prep || "", tab: opts.tab || "plan",
+    from: opts.from || "", set: opts.set || "" };
   try{ history.pushState(null, "", routeHash(r)); }
   catch(e){ window.location.hash = routeHash(r); }
   showView("release");
@@ -73,6 +78,18 @@ function goPlanWizard(opts){
   import("./plan-wizard.js").then(function(m){ m.openPlanWizard(opts || {}); })
     .catch(function(ex){ toast(ex && ex.message || "打不开新建计划向导", "bad"); });
 }
+/* 带版本上下文进来时回版本详情的发布页签；来源上下文（项目集入口）继续原样带回去 */
+function backToVersionPage(){
+  if(!planListState.versionId) return;
+  var h = "#/version?id=" + encodeURIComponent(planListState.versionId);
+  if(planListState.versionReqId) h += "&reqId=" + encodeURIComponent(planListState.versionReqId);
+  if(planListState.versionFrom) h += "&from=" + encodeURIComponent(planListState.versionFrom);
+  if(planListState.versionSet) h += "&set=" + encodeURIComponent(planListState.versionSet);
+  h += "&tab=releases";
+  try{ history.pushState(null, "", h); }
+  catch(e){ window.location.hash = h; }
+  showView("version");
+}
 function emptyState(msg){
   destroy();
   host.innerHTML = '<div class="release-page"><div class="panel"><div class="panel-head"><h3>没有可打开的发布计划</h3></div>'
@@ -90,7 +107,7 @@ function emptyState(msg){
    计划存意图——什么时候发哪些版本；实际结果以发布记录为准。 */
 var planListCache = null, planListSeq = 0;
 /* 默认看未来 90 天：与原型一致；已完成/已取消与未定时间保留，避免历史与风险被时间窗藏掉 */
-var planListState = { scope:"all", status:"all", env:"", time:"next90", q:"", versionId:"", versionName:"", versionReqId:"" };
+var planListState = { scope:"all", status:"all", env:"", time:"next90", q:"", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
 var PLAN_TIME_DEFAULT = "next90";
 
 function enterNoParamView(){
@@ -380,10 +397,15 @@ function syncPlanListPageHead(scoped){
   if(sub) sub.textContent = "计划存「打算何时、发哪些版本」；实际结果以发布记录为准。一个计划可跨项目覆盖多个版本。";
   if(pill){ pill.textContent = meta; pill.hidden = false; }
   if(acts){
-    acts.innerHTML = '<button class="btn" type="button" data-rel-list-export>导出排期</button>'
+    /* 从某个版本的「全部发布计划」进来：页头留返回入口，回到该版本的发布页签 */
+    acts.innerHTML = (planListState.versionId
+        ? '<button class="btn" type="button" data-rel-list-back>← 返回版本</button>' : '')
+      + '<button class="btn" type="button" data-rel-list-export>导出排期</button>'
       + '<button class="btn primary" type="button" data-rel-list-new>'
       + '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4.4v11.2M4.4 10h11.2"/></svg>新建发布计划</button>';
     acts.hidden = false;
+    var backBtn = acts.querySelector("[data-rel-list-back]");
+    if(backBtn) backBtn.addEventListener("click", backToVersionPage);
   }
   if(nw) nw.hidden = true;
   document.title = "发布计划 · 沙漏";
@@ -469,7 +491,7 @@ function wirePlanList(){
   var reset = host.querySelector("[data-rel-list-reset]");
   if(reset) reset.addEventListener("click", function(){
     var hadVersion = !!planListState.versionId;
-    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", versionId:"", versionName:"", versionReqId:"" };
+    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
     if(hadVersion){ try{ history.replaceState(null, "", "#/release"); }catch(e){ /* file:// 等受限环境 */ } }
     renderPlanList();
   });
@@ -477,6 +499,7 @@ function wirePlanList(){
   host.querySelectorAll("[data-rel-list-ver-clear]").forEach(function(b){
     b.addEventListener("click", function(){
       planListState.versionId = ""; planListState.versionName = ""; planListState.versionReqId = "";
+      planListState.versionFrom = ""; planListState.versionSet = "";
       try{ history.replaceState(null, "", "#/release"); }catch(e){ /* noop */ }
       renderPlanList();
     });
@@ -485,6 +508,8 @@ function wirePlanList(){
   if(verNew) verNew.addEventListener("click", function(){
     var h = "#/version?id=" + encodeURIComponent(planListState.versionId);
     if(planListState.versionReqId) h += "&reqId=" + encodeURIComponent(planListState.versionReqId);
+    if(planListState.versionFrom) h += "&from=" + encodeURIComponent(planListState.versionFrom);
+    if(planListState.versionSet) h += "&set=" + encodeURIComponent(planListState.versionSet);
     h += "&tab=releases";
     try{ history.pushState(null, "", h); }catch(e){ window.location.hash = h; }
     showView("version");
@@ -525,6 +550,15 @@ function mount(route, version, intent){
   destroy();
   /* 工作区按 rt.phaseReqId 校验迟到的响应；直接打开链接时先把它对齐到当前版本 */
   if(version.reqId) rt.phaseReqId = version.reqId;
+  var back = null;
+  if(intent && intent.returnHash) back = { hash:intent.returnHash, view:"version" };
+  else if(route.from === "set-versions"){
+    back = {
+      hash:"#/set-versions" + (route.set ? "?set=" + encodeURIComponent(route.set) : ""),
+      view:"set-versions",
+      label:"返回项目集版本"
+    };
+  }
   handle = mountReleaseWorkspace(host, {
     id: route.id,
     tab: route.tab,
@@ -535,7 +569,7 @@ function mount(route, version, intent){
     onClose: intent ? intent.onClose : null,
     presetVersionIds: intent ? intent.presetVersionIds : null,
     forceNewPlan: !!(intent && intent.forceNewPlan),
-    returnHash: intent ? intent.returnHash : "",
+    back: back,
     onTab: syncTabHash
   });
 }
@@ -551,11 +585,14 @@ export function enterReleaseView(){
       planListState.versionId = route.versionId;
       planListState.versionName = route.versionName || "";
       planListState.versionReqId = route.reqId || "";
+      planListState.versionFrom = route.from || "";
+      planListState.versionSet = route.set || "";
       planListState.scope = "all"; planListState.status = "all"; planListState.env = "";
       planListState.q = "";
       planListState.time = "all";
     }else{
       planListState.versionId = ""; planListState.versionName = ""; planListState.versionReqId = "";
+      planListState.versionFrom = ""; planListState.versionSet = "";
     }
     /* 版本页「查看全部发布计划」带 ?time= 进来：只切时间窗，状态与范围留给列表自己的筛选 */
     if(route && !route.versionId && ["all", "next30", "last30", "quarter"].indexOf(route.time) >= 0) planListState.time = route.time;

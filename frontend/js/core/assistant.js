@@ -810,7 +810,7 @@ function contextSuggestions(){
     var mode = tm && tm.currentTcMode ? tm.currentTcMode() : "";
     if(mode === "coverage") return ["当前覆盖率怎么样？", "哪些需求还没有用例覆盖？", "哪些必测需求缺少用例？"];
     if(mode === "plans") return ["测试计划进度怎么样？", "哪个计划风险最高？", "为这个项目新建一个测试计划"];
-    if(mode === "cases") return ["为这个项目新建一条用例", "哪些需求还没有用例覆盖？", "这个项目的用例评审进度怎么样？"];
+    if(mode === "cases") return ["为这个项目新建一条用例", "这批用例还缺哪些场景？", "哪些需求还没有用例覆盖？", "这个项目的用例评审进度怎么样？"];
     return ["测试计划进度怎么样？", "为这个项目新建一条用例", "最近一周的测试结论怎么样？"];
   }
   if(v === "branches") return ["这个项目的分支进展怎么样？", "哪些分支还有未完成的工作项？"];
@@ -1194,6 +1194,41 @@ function runCapability(capId, params){
     loadView("testcases").then(function(m){
       if(m && m.aiStartCaseSteps) m.aiStartCaseSteps(params.caseId);
     }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "case.audit"){
+    closePanel();
+    loadView("testcases").then(function(m){
+      if(m && m.aiStartCaseAudit) m.aiStartCaseAudit();
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "plan.audit"){
+    if(!params.planId){ appendError("当前页没有打开的测试计划，请先打开计划详情。"); return; }
+    closePanel();
+    loadView("testcases").then(function(m){
+      if(m && m.aiStartPlanAudit) m.aiStartPlanAudit(params.planId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "demand.comment_summary"){
+    if(!params.demandId){ appendError("当前页没有打开的需求，请先打开需求详情。"); return; }
+    closePanel();
+    loadView("demands").then(function(m){
+      if(m && m.openDemandCommentSummary) m.openDemandCommentSummary(params.demandId);
+    }).catch(function(){ /* loadView 已给出提示 */ });
+    return;
+  }
+  if(capId === "task.comment_summary"){
+    if(!params.taskId){ appendError("当前页没有打开的工作项，请先打开工作项详情。"); return; }
+    closePanel();
+    openTaskById(params.taskId).then(function(ok){
+      if(!ok) return;
+      setTimeout(function(){
+        var btn = document.getElementById("taskCommentAiBtn");
+        if(btn && !btn.hidden && !btn.disabled) btn.click();
+      }, 260);
+    });
     return;
   }
   if(capId === "demand.prd"){
@@ -5946,6 +5981,7 @@ function currentContext(){
       if(tctx.testPlanId) ctx.testPlanId = tctx.testPlanId;
       if(tctx.projectId) ctx.projectId = tctx.projectId;
       if(tctx.subView) ctx.subView = tctx.subView;
+      if(tctx.filters) ctx.filters = tctx.filters;
     }
   }
   if(activeView === "report"){

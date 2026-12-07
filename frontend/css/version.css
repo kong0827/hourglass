@@ -532,6 +532,53 @@ body[data-view="record"] #pageHead{display:none;}
   .record-error,.record-prior,.record-lock{margin-left:12px;margin-right:12px;}
 }
 
+/* ---------- 待记录发布清单（菜单直接进入，未带版本） ---------- */
+.recw-panel{padding:0;overflow:hidden;}
+.recw-top{padding:14px 18px 12px;border-bottom:1px solid var(--border);}
+.recw-top .panel-head{margin-bottom:4px;flex-wrap:wrap;row-gap:6px;}
+.recw-top .panel-head .btn{height:26px;}
+.recw-intro{margin:0;font-size:11.5px;color:var(--text-3);line-height:1.65;}
+.recw-intro b{color:var(--text-2);font-weight:600;}
+.recw-group + .recw-group{border-top:1px solid var(--border);}
+.recw-group-h{display:flex;align-items:center;gap:7px;padding:10px 18px 2px;font-size:11.5px;color:var(--text-3);}
+.recw-group-h b{font-size:12px;font-weight:650;color:var(--text-2);}
+.recw-group-h em{font-style:normal;font-variant-numeric:tabular-nums;}
+.recw-dot{width:6px;height:6px;border-radius:50%;background:var(--text-4,var(--text-3));flex:0 0 auto;}
+.recw-dot.is-danger{background:var(--danger-fg);}
+.recw-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px) auto;gap:16px;align-items:center;padding:9px 18px;}
+.recw-row + .recw-row{border-top:1px solid var(--border);}
+.recw-row:hover{background:var(--surface-hover);}
+.recw-main{min-width:0;display:flex;flex-direction:column;gap:3px;}
+.recw-line{display:flex;align-items:center;gap:8px;min-width:0;}
+.recw-name{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:650;color:var(--text);cursor:pointer;min-width:0;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.recw-name:hover{color:var(--primary-fg);text-decoration:underline;text-underline-offset:2px;}
+.recw-name:focus-visible{outline:none;box-shadow:var(--ring-focus);border-radius:var(--r-xs);}
+.recw-line .tag{flex:0 0 auto;}
+.recw-meta{font-size:11.5px;color:var(--text-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.recw-meta .is-danger{color:var(--danger-fg);font-weight:600;}
+.recw-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;}
+.recw-chip{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:11px;white-space:nowrap;}
+.recw-chip.is-danger{background:var(--danger-soft);color:var(--danger-fg);font-weight:600;}
+.recw-chip.is-info{background:var(--info-soft);color:var(--info-fg);}
+.recw-facts{font-size:11.5px;color:var(--text-3);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.recw-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;}
+.recw-empty{padding:30px 18px 34px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;}
+.recw-empty b{font-size:13px;font-weight:650;}
+.recw-empty p{margin:0;font-size:12px;color:var(--text-3);line-height:1.7;max-width:640px;}
+.recw-empty-acts{display:flex;gap:8px;flex-wrap:wrap;}
+.recw-more{padding:10px 18px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-3);}
+@media (max-width:1000px){
+  .recw-row{grid-template-columns:minmax(0,1fr) auto;}
+  .recw-facts{display:none;}
+}
+@media (max-width:700px){
+  .recw-top{padding:12px;}
+  .recw-group-h,.recw-row{padding-left:12px;padding-right:12px;}
+  .recw-row{grid-template-columns:minmax(0,1fr);row-gap:6px;}
+  .recw-acts{justify-content:flex-start;}
+}
+
+
 /* ---------- 操作记录 ---------- */
 .vd-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;}
 .vd-log-item{

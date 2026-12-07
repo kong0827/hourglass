@@ -6,6 +6,9 @@ import com.hourglass.dto.AiApplyRequest;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiCaseApplyRequest;
+import com.hourglass.dto.AiCaseAuditResponse;
+import com.hourglass.dto.AiPlanAuditResponse;
+import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
@@ -28,6 +31,8 @@ import com.hourglass.dto.AiUsage;
 import com.hourglass.entity.Workspace;
 import com.hourglass.service.AiCapabilityGuard;
 import com.hourglass.service.AiCapabilityRegistry;
+import com.hourglass.service.AiCaseAuditService;
+import com.hourglass.service.AiPlanAuditService;
 import com.hourglass.service.AiCommentInsightService;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
@@ -70,6 +75,8 @@ public class AiController {
     private final AiDemandSplitService demandSplitService;
     private final AiReviewService reviewService;
     private final AiTestCaseService testCaseService;
+    private final AiCaseAuditService caseAuditService;
+    private final AiPlanAuditService planAuditService;
     private final AiInvestmentService investmentService;
     private final AiPortfolioService portfolioService;
     private final AiSelectionService selectionService;
@@ -82,6 +89,7 @@ public class AiController {
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService,
                         AiReviewService reviewService, AiTestCaseService testCaseService,
+                        AiCaseAuditService caseAuditService, AiPlanAuditService planAuditService,
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
                         AiSelectionService selectionService, AiDocInsightService insightService,
                         AiCommentInsightService commentInsightService,
@@ -92,6 +100,8 @@ public class AiController {
         this.demandSplitService = demandSplitService;
         this.reviewService = reviewService;
         this.testCaseService = testCaseService;
+        this.caseAuditService = caseAuditService;
+        this.planAuditService = planAuditService;
         this.investmentService = investmentService;
         this.portfolioService = portfolioService;
         this.selectionService = selectionService;
@@ -217,6 +227,28 @@ public class AiController {
                 AiCommentSummaryResponse::getUsage));
     }
 
+    /** 需求池评论总结：与文档评论同一套整理与校验，只读不写 */
+    @PostMapping("/api/ai/demands/{id}/comments/summary")
+    public ApiResult<AiCommentSummaryResponse> demandCommentSummary(@PathVariable String id,
+                                                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "demand.comment_summary",
+                () -> commentInsightService.demandSummary(userId, ws.getId(), id),
+                AiCommentSummaryResponse::getUsage));
+    }
+
+    /** 工作项评论总结：只整理讨论评论，任务日志与附件不进入提示词 */
+    @PostMapping("/api/ai/tasks/{id}/comments/summary")
+    public ApiResult<AiCommentSummaryResponse> taskCommentSummary(@PathVariable String id,
+                                                                  @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "task.comment_summary",
+                () -> commentInsightService.taskSummary(userId, ws.getId(), id),
+                AiCommentSummaryResponse::getUsage));
+    }
+
     /** 单文档问答：只在本篇章节里检索，回答引用可点回具体章节 */
     @PostMapping("/api/ai/reqdoc/{id}/ask")
     public ApiResult<AiDocAskResponse> ask(@PathVariable String id,
@@ -258,6 +290,30 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         capabilityGuard.checkApply(ws.getId(), "reqdoc.testcases");
         return ApiResult.ok(testCaseService.applyCases(userId, ws.getId(), req));
+    }
+
+    /**
+     * 用例完整性检查：按当前筛选（项目 / 需求 / 关键字，最多 100 条）读用例与关联需求、工作项，
+     * 只给覆盖结论与补充建议，不改任何数据。
+     */
+    @PostMapping("/api/ai/test-cases/audit")
+    public ApiResult<AiCaseAuditResponse> auditCases(@RequestBody(required = false) CaseQuery query,
+                                                     @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        CaseQuery q = query == null ? new CaseQuery() : query;
+        return ApiResult.ok(run(ws.getId(), "case.audit",
+                () -> caseAuditService.audit(userId, ws.getId(), q), AiCaseAuditResponse::getUsage));
+    }
+
+    /** 测试计划检查：发布前看必测、失败、阻塞与执行进度是否够格；只读不落库 */
+    @PostMapping("/api/ai/test-plans/audit")
+    public ApiResult<AiPlanAuditResponse> auditPlan(@RequestParam(required = false) String planId,
+                                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "plan.audit",
+                () -> planAuditService.audit(userId, ws.getId(), planId), AiPlanAuditResponse::getUsage));
     }
 
     /**
