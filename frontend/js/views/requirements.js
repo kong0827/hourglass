@@ -1737,6 +1737,10 @@ var rrdFlashCommentId = null;
 /* 通知深链：打开阅读模式后自动展开评论侧栏（并可高亮指定评论） */
 var rrdPendingOpenComments = false;
 var rrdSelBubble = null;
+/* 就地编辑选区：AI 菜单与建议卡都用冻结的选区快照，气泡位置留给建议卡定位 */
+var rrdSelSnap = null;
+var rrdSelPoint = null;
+var rrdSelAiPoint = null;
 /* 表格阅读：选中单元格后弹出的「批注」气泡，引用串形如 Sheet1!B3:C5 */
 var rrdCellBubble = null;
 var rrdCellRef = "";
@@ -2595,7 +2599,7 @@ function setRspTab(tab, persist){
   }
 }
 /* 阅读工具条（面包屑 + 操作）与大纲在正文卡之外：每次重绘把节点搬到页面级容器里；
-   编辑入口留在标题行「已发布 / 可见范围」旁，编辑中的「放弃 / 完成」才挂到工具条最右 */
+   编辑入口与编辑中的「放弃 / 完成」都在标题行，随标题走，不挂工具条 */
 function mountRrdChrome(box){
   var bar = $("rrdBar"), out = $("reqDocSplitOutline");
   var crumb = box && box.querySelector("#rrdCrumb");
@@ -4149,6 +4153,10 @@ function rrdInlineMarkDirty(){
   clearTimeout(st.draftTimer);
   st.draftTimer = setTimeout(rrdInlineWriteDraft, 3000);
 }
+/* AI 改写/插入：下一次保存要留一版历史，即使用户此前已自动保存过 */
+function rrdInlineWantHistory(){
+  if(rrdInline) rrdInline.wantHistory = true;
+}
 function rrdInlineFocusBody(){
   var st = rrdInline;
   if(!st) return;
@@ -4286,6 +4294,7 @@ function rrdInlineSave(isAuto){
   if(!content){ if(!isAuto) toast("正文还没准备好，请稍候再试", "warn"); return Promise.resolve(null); }
   if(content === st.savedContent && title === (st.savedTitle || doc.title || "")){
     st.dirty = false;
+    st.wantHistory = false;
     if(st.saveTimer) clearTimeout(st.saveTimer);
     if(st.draftTimer) clearTimeout(st.draftTimer);
     rrdInlineRenderState();
@@ -4301,8 +4310,9 @@ function rrdInlineSave(isAuto){
     parentId: doc.parentId || null,
     categoryId: doc.categoryId || "",
     updatedAt: st.updatedAt || doc.updatedAt || null,
-    /* 首次保存留历史与动态；之后的自动保存不再逐条刷历史 */
-    autosave: !!isAuto && !!st.savedOnce
+    /* 首次保存留历史与动态；之后的自动保存不再逐条刷历史；
+       AI 改写/插入标记的那次保存强制留一版，保证「历史版本可恢复原文」成立 */
+    autosave: !!isAuto && !!st.savedOnce && !st.wantHistory
   };
   st.saving = true;
   rrdInlineRenderState();
@@ -4310,6 +4320,7 @@ function rrdInlineSave(isAuto){
     if(!rrdInline || rrdInline !== st) return saved;
     st.saving = false;
     st.savedOnce = true;
+    st.wantHistory = false;
     st.dirty = false;
     st.savedContent = content;
     st.savedTitle = (saved && saved.title) || title;
@@ -4364,12 +4375,30 @@ function rrdInlineEnter(){
     id: doc.id, doc: doc, view: null,
     titleValue: doc.title || "", savedTitle: doc.title || "",
     savedContent: "", updatedAt: doc.updatedAt || "",
-    dirty: false, saving: false, savedOnce: false, conflict: false,
+    dirty: false, saving: false, savedOnce: false, conflict: false, wantHistory: false,
     saveTimer: null, draftTimer: null, savePromise: null,
     titleInput: null
   };
   box.classList.add("is-editing");
   var splitBox = $("reqDocSplit"); if(splitBox) splitBox.classList.add("is-editing");
+  /* 编辑态锁一屏：先清掉阅读时残留的页面滚动位置，再按工具条以下的剩余空间定画布高度 */
+  var viewBox = $("view-requirements");
+  if(viewBox) viewBox.scrollTop = 0;
+  rrdInlineSyncHeight();
+  rrdInline.onResize = function(){
+    if(!rrdInline) return;
+    rrdInlineSyncHeight();
+    rrdInlineSyncFmtHeight();
+    try{ if(rrdInline.view) rrdInline.view.refit(); }catch(e){ /* 版本差异忽略 */ }
+  };
+  window.addEventListener("resize", rrdInline.onResize);
+  /* 顶部提示条关闭等纯布局变化不会触发 window.resize，直接观察阅读区尺寸 */
+  if(window.ResizeObserver && viewBox){
+    try{
+      rrdInline.sizeRO = new ResizeObserver(function(){ if(rrdInline && rrdInline.onResize) rrdInline.onResize(); });
+      rrdInline.sizeRO.observe(viewBox);
+    }catch(e){ rrdInline.sizeRO = null; }
+  }
   /* 标题就地输入 */
   var titleText = box.querySelector(".rrd-title-text");
   if(titleText){
@@ -4390,22 +4419,17 @@ function rrdInlineEnter(){
     titleText.replaceWith(input);
     rrdInline.titleInput = input;
   }
-  /* 「编辑」入口在标题行，进入编辑后收起来；「编辑中 / 放弃 / 完成」挂到页面级工具条最右，滚动时始终可点 */
-  var cta = document.querySelector("#reqDocReader .rrd-edit-cta");
+  /* 「编辑」入口在标题行，进入编辑后原位让位给「编辑中 / 放弃 / 完成」；
+     按钮不跳到页面级工具条，避免进出编辑时操作区位置突变 */
+  var slot = box.querySelector(".rrd-title-row .rrd-cta-slot");
+  var cta = slot && slot.querySelector(".rrd-edit-cta");
   if(cta) cta.style.display = "none";
-  var barHost = $("rrdBar");
-  var slot = barHost && barHost.querySelector(".rrd-cta-slot");
-  if(barHost && !slot){
-    slot = document.createElement("span");
-    slot.className = "rrd-cta-slot";
-    barHost.appendChild(slot);
-  }
   if(slot && !slot.querySelector(".rrd-inline-actions")){
     var bar = document.createElement("span");
     bar.className = "rrd-inline-actions";
-    bar.innerHTML = '<span class="rrd-inline-state" id="rrdInlineState">编辑中</span>' +
-      '<button class="btn sm ghost" type="button" data-rrd-inline="discard">放弃</button>' +
-      '<button class="btn sm primary" type="button" data-rrd-inline="done">完成</button>';
+    bar.innerHTML = '<span class="rrd-inline-state" id="rrdInlineState" role="status" aria-live="polite">编辑中</span>' +
+      '<button class="btn" type="button" data-rrd-inline="discard">放弃</button>' +
+      '<button class="btn primary" type="button" data-rrd-inline="done">完成</button>';
     slot.appendChild(bar);
   }
   /* 正文内查找在编辑态没有意义；大纲与评论栏保留 */
@@ -4414,6 +4438,7 @@ function rrdInlineEnter(){
   rrdInlineRenderState();
   rrdInlineMountView(doc).then(function(){
     if(!rrdInline) return;
+    rrdInlineSyncHeight();
     rrdInlineSyncFmtHeight();
     rrdInlineFocusBody();
     rrdInlineCheckDraft(doc);
@@ -4435,6 +4460,20 @@ function rrdInlineSyncFmtHeight(){
   var h = Math.round(canvas.getBoundingClientRect().top - host.getBoundingClientRect().top);
   if(h > 0) box.style.setProperty("--rrd-fmt-h", h + "px");
 }
+/* 编辑态画布高度：取工具条到阅读区底部之间的实际剩余空间，写进 --rrd-edit-h。
+   桌面下页面被锁成一屏，只保留画布内部一条滚动条；窄屏仍走原有 calc 高度 */
+function rrdInlineSyncHeight(){
+  var box = $("reqDocReader"), view = $("view-requirements");
+  if(!box || !view || !box.classList.contains("is-editing")) return;
+  if(window.innerWidth <= 760) return;
+  var vb = view.getBoundingClientRect();
+  var pad = parseFloat(getComputedStyle(view).paddingBottom) || 0;
+  var h = Math.round(vb.bottom - pad - box.getBoundingClientRect().top);
+  if(!(h > 0)) return;
+  /* 变量挂在分隔容器上：正文卡与左侧目录/拖拽条消费同一个高度 */
+  var target = $("reqDocSplit") || box;
+  target.style.setProperty("--rrd-edit-h", Math.max(420, h) + "px");
+}
 function rrdInlineExit(reload){
   var st = rrdInline;
   if(!st) return;
@@ -4443,17 +4482,21 @@ function rrdInlineExit(reload){
   if(st.saveTimer) clearTimeout(st.saveTimer);
   if(st.draftTimer) clearTimeout(st.draftTimer);
   if(st.fitRO){ try{ st.fitRO.disconnect(); }catch(e){ /* 已断开 */ } st.fitRO = null; }
+  if(st.sizeRO){ try{ st.sizeRO.disconnect(); }catch(e){ /* 已断开 */ } st.sizeRO = null; }
+  if(st.onResize){ window.removeEventListener("resize", st.onResize); st.onResize = null; }
   if(st.view){ try{ st.view.dispose(); }catch(e){ /* 已销毁 */ } }
   if(st.bodyMouseUp && st.body){ st.body.removeEventListener("mouseup", st.bodyMouseUp); }
+  /* 建议卡的写回目标是刚销毁的编辑器：退出时一并收掉 */
+  if(rdaCard && !rdaCard.hidden){ if(rdaBusy) rdaCancel(); else rdaHideCard(); }
   var box = $("reqDocReader");
   if(box){
     box.classList.remove("is-editing");
-    var splitBox = $("reqDocSplit"); if(splitBox) splitBox.classList.remove("is-editing");
-    var ibar = document.querySelector("#rrdBar .rrd-inline-actions, #reqDocReader .rrd-inline-actions");
+    box.style.removeProperty("--rrd-edit-h");
+    var splitBox = $("reqDocSplit");
+    if(splitBox){ splitBox.classList.remove("is-editing"); splitBox.style.removeProperty("--rrd-edit-h"); }
+    var ibar = box.querySelector(".rrd-inline-actions");
     if(ibar) ibar.parentNode.removeChild(ibar);
-    var barSlot = document.querySelector("#rrdBar .rrd-cta-slot");
-    if(barSlot && !barSlot.children.length) barSlot.parentNode.removeChild(barSlot);
-    var cta = document.querySelector("#reqDocReader .rrd-edit-cta");
+    var cta = box.querySelector(".rrd-edit-cta");
     if(cta) cta.style.display = "";
   }
   if(reload !== false && splitDocId) loadReqDocSplitDoc(st.id);
@@ -4505,7 +4548,7 @@ function rrdInlineBeforeSwitch(nextId){
     if(saved || !st.dirty){ rrdInlineExit(false); loadReqDocSplitDoc(nextId); }
   });
 }
-/* 画布里划选文字 → 复用「划线评论」气泡；锚点只存引用文字（Univer 偏移与阅读渲染偏移不同源） */
+/* 画布里划选文字 → AI 菜单 + 「划线评论」气泡；锚点只存引用文字（Univer 偏移与阅读渲染偏移不同源） */
 function rrdInlineBindInlineBubble(){
   var st = rrdInline;
   var body = $("reqDocReaderBody");
@@ -4519,11 +4562,14 @@ function rrdInlineBindInlineBubble(){
       if(!rrdInline || !rrdInline.view) return;
       var snap = rrdInline.view.getSelection();
       if(!snap || !snap.text){ hideRrdSelBubble(); return; }
-      if(!rrdCanComment){ hideRrdSelBubble(); return; }
+      rrdSelSnap = snap;
+      rrdSelPoint = { x: x, y: y };
       rrdSelText = snap.text.slice(0, 500);
       rrdSelAnchor = null;
       var b = ensureRrdSelBubble();
-      b.style.display = "block";
+      /* 就地编辑本身已具备正文编辑权，AI 总显示；评论再按评论权限收口 */
+      b.innerHTML = rrdSelBubbleHTML(true, !!rrdCanComment);
+      b.style.display = "flex";
       var left = Math.max(8, x - b.offsetWidth / 2);
       var top = y + 16;
       if(top + b.offsetHeight > (window.innerHeight || 800) - 8) top = Math.max(8, y - b.offsetHeight - 10);
@@ -5732,28 +5778,36 @@ function cmtAiTodoToTask(scope, kind, idx){
   var reqId = doc && doc.reqId ? doc.reqId : "";
   if(reqId && !canEditReq(reqId)){ toast("你对该项目只有查看权限，无法创建工作项", "warn"); return; }
   if(doc && !reqId && roleReadOnly()){ toast("你对该空间只有查看权限，无法创建工作项", "warn"); return; }
-  UI.showConfirm({ title: "转为工作项", msg: "把这条" + (kind === "risk" ? "风险" : "待办") + "转为待办工作项？", okText: "转为工作项" }).then(function(ok){
-    if(!ok) return;
-    var req = commentId
-      ? API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments/" + encodeURIComponent(commentId) + "/to-task")
-      : API.post("/api/tasks", {
-          title: text.slice(0, 120),
-          description: text,
-          boardColumn: "backlog",
-          reqId: reqId || null,
-          reqDocId: docId
-        });
-    req.then(function(task){
-      toast("已创建工作项「" + ((task && task.title) || text) + "」", "fs");
-      if(scope === "reader"){
-        loadRrdComments();
-        loadRrdCommentCount(docId);
-        if(rrdRelBoxLoaded(docId)) loadReqDocTasks(docId, { list: $("rrdRelTasks"), count: $("rrdRelTaskCount"), reader: true });
-      }else{
-        loadReqDocComments(docId);
-      }
-    }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
-  });
+  function convert(projectId){
+    var targetReqId = reqId || projectId || "";
+    var ask = projectId ? Promise.resolve(true)
+      : UI.showConfirm({ title: "转为工作项", msg: "把这条" + (kind === "risk" ? "风险" : "待办") + "转为待办工作项？", okText: "转为工作项" });
+    ask.then(function(ok){
+      if(!ok) return;
+      var req = commentId
+        ? API.post("/api/req-docs/" + encodeURIComponent(docId) + "/comments/" + encodeURIComponent(commentId) + "/to-task"
+            + (projectId ? "?reqId=" + encodeURIComponent(projectId) : ""))
+        : API.post("/api/tasks", {
+            title: text.slice(0, 120),
+            description: text,
+            boardColumn: "backlog",
+            reqId: targetReqId || null,
+            reqDocId: docId
+          });
+      req.then(function(task){
+        toast("已创建工作项「" + ((task && task.title) || text) + "」", "fs");
+        if(scope === "reader"){
+          loadRrdComments();
+          loadRrdCommentCount(docId);
+          if(rrdRelBoxLoaded(docId)) loadReqDocTasks(docId, { list: $("rrdRelTasks"), count: $("rrdRelTaskCount"), reader: true });
+        }else{
+          loadReqDocComments(docId);
+        }
+      }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
+    });
+  }
+  if(reqId) convert("");
+  else openReqDocTaskProjectDialog(convert);
 }
 /* 评论条数角标：单独走 counts 接口，一次轻量请求，不拉评论正文 */
 function loadRrdCommentCount(docId){
@@ -5844,7 +5898,7 @@ function renderRrdCommentItem(c, isReply, hideQuote, depth){
     + bodyHtml
     + (isEditing ? '' : rrdCommentAttachmentsHTML(c.attachments))
     + (isEditing ? '' : cmtAiSugHTML("reader", c))
-    + (isEditing ? '' : '<div class="rrdc-foot">' + rrdReactionsHTML(c) + actions + '</div>')
+    + (isEditing ? '' : '<div class="rrdc-foot">' + rrdReactionsHTML(c) + actions + '</div>' + rrdReactShelfHTML(c))
     + '</div>';
 }
 /* 表情回应：已有回应用小胶囊显示计数，末尾「＋」展开固定表情集 */
@@ -5857,13 +5911,17 @@ function rrdReactionsHTML(c){
       + ' title="' + esc(who || "回应") + (r.mine ? "（含你）" : "") + '">'
       + esc(r.emoji) + '<span class="n">' + r.count + '</span></button>';
   }).join("");
-  var pick = '<details class="rrdc-react-more"><summary aria-label="添加表情回应" title="添加表情回应">＋</summary>'
-    + '<span class="rrdc-react-pick">'
+  var add = '<button type="button" class="rrdc-react-add" data-rrd-react-add="' + esc(c.id) + '"'
+    + ' aria-expanded="false" aria-label="添加表情回应" title="添加表情回应">＋</button>';
+  return '<div class="rrdc-reacts">' + chips + add + '</div>';
+}
+/* 表情面板：整行在卡片底部展开（就地占位），不用浮层，避免遮盖下一条评论 */
+function rrdReactShelfHTML(c){
+  return '<div class="rrdc-react-shelf" id="rrdcShelf-' + esc(c.id) + '" hidden>'
     + RRD_REACTIONS.map(function(e){
         return '<button type="button" data-rrd-react-comment="' + esc(c.id) + '" data-rrd-react-emoji="' + esc(e) + '" title="回应 ' + e + '">' + e + '</button>';
       }).join("")
-    + '</span></details>';
-  return '<div class="rrdc-reacts">' + chips + pick + '</div>';
+    + '</div>';
 }
 /* 评论是否与我相关：主评论或任一回复 @ 了我（id 可能是数字或字符串，统一按字符串比） */
 function rrdHasMention(c, uid){
@@ -6294,24 +6352,71 @@ function toggleRrdReaction(commentId, emoji){
     loadRrdComments();
   }).catch(function(ex){ toast(ex.message || "表情回应失败", "bad"); });
 }
+/* 空间级文档没有所属项目：转工作项前先让用户选一个自己有写权限的项目 */
+function openReqDocTaskProjectDialog(onPick){
+  var list = (rt.reqList || []).filter(function(r){ return !r.archivedAt && canEditReq(r.id); });
+  var loading = list.length ? Promise.resolve(list) : API.getAllPages("/api/reqs").then(function(rows){
+    return (rows || []).filter(function(r){ return !r.archivedAt && canEditReq(r.id); });
+  });
+  loading.then(function(projects){
+    if(!projects.length){ toast("你没有可写的项目，无法转工作项", "warn"); return; }
+    var layer = document.createElement("div");
+    layer.className = "modal-layer";
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.innerHTML = '<form class="sheet xs">'
+      + '<div class="sheet-head"><div><h2>转为工作项</h2>'
+        + '<div class="desc">这篇文档没有所属项目，请选择工作项要放进哪个项目。</div></div>'
+        + '<button class="icon-btn sm" type="button" data-totask-x aria-label="关闭">' + icon("close", 14) + '</button></div>'
+      + '<div class="sheet-body"><div class="field"><label for="rrdTaskProject">所属项目</label>'
+        + '<select id="rrdTaskProject" class="mini-select" style="width:100%"><option value="">选择项目</option>'
+        + projectOptionsHTML(projects, "") + '</select></div></div>'
+      + '<div class="sheet-foot"><button class="btn" type="button" data-totask-x>取消</button>'
+        + '<button class="btn primary" type="submit">转为工作项</button></div>'
+      + '</form>';
+    document.body.appendChild(layer);
+    layer.__uiOnClose = function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); };
+    function close(){ UI.closeModal(layer); }
+    layer.addEventListener("click", function(e){
+      if(e.target.closest("[data-totask-x]")) close();
+    });
+    layer.querySelector("form").addEventListener("submit", function(e){
+      e.preventDefault();
+      var projectId = layer.querySelector("#rrdTaskProject").value;
+      if(!projectId){ toast("请先选择所属项目", "warn"); return; }
+      close();
+      onPick(projectId);
+    });
+    UI.openModal(layer, "#rrdTaskProject");
+  }).catch(function(ex){ toast(ex.message || "项目加载失败", "bad"); });
+}
 function rrdCommentToTask(commentId){
   if(!rrdCommentsDocId || !commentId) return;
-  UI.showConfirm({ title: "转为工作项", msg: "将这条评论转为待办工作项？", okText: "转为工作项" }).then(function(ok){
-    if(!ok) return;
-    API.post("/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments/" + encodeURIComponent(commentId) + "/to-task")
-      .then(function(task){
-        loadRrdComments();
-        /* 阅读页就能建工作项：底部关联清单、页头计数、左树角标跟着刷新（正文不动，保留阅读位置） */
-        if(rrdRelBoxLoaded(rrdCommentsDocId)) loadReqDocTasks(rrdCommentsDocId, { list: $("rrdRelTasks"), count: $("rrdRelTaskCount"), reader: true });
-        if(rrdDocDetail && rrdDocDetail.id === rrdCommentsDocId){
-          rrdDocDetail.taskCount = (rrdDocDetail.taskCount || 0) + 1;
-          var rmeta = $("rrdMeta");
-          if(rmeta) rmeta.innerHTML = rrdMetaParts(rrdDocDetail).join(" · ");
-        }
-        loadReqDocs(true).then(function(){ if(!isReqDocEditorOpen()) renderReqDocSplit(); });
-        toast("已创建工作项「" + (task.title || "") + "」", "fs");
-      }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
-  });
+  var docReqId = rrdDocDetail && rrdDocDetail.id === rrdCommentsDocId ? (rrdDocDetail.reqId || "") : "";
+  function convert(projectId){
+    var ask = projectId ? Promise.resolve(true)
+      : UI.showConfirm({ title: "转为工作项", msg: "将这条评论转为待办工作项？", okText: "转为工作项" });
+    ask.then(function(ok){
+      if(!ok) return;
+      var url = "/api/req-docs/" + encodeURIComponent(rrdCommentsDocId) + "/comments/" + encodeURIComponent(commentId) + "/to-task";
+      if(projectId) url += "?reqId=" + encodeURIComponent(projectId);
+      API.post(url)
+        .then(function(task){
+          loadRrdComments();
+          /* 阅读页就能建工作项：底部关联清单、页头计数、左树角标跟着刷新（正文不动，保留阅读位置） */
+          if(rrdRelBoxLoaded(rrdCommentsDocId)) loadReqDocTasks(rrdCommentsDocId, { list: $("rrdRelTasks"), count: $("rrdRelTaskCount"), reader: true });
+          if(rrdDocDetail && rrdDocDetail.id === rrdCommentsDocId){
+            rrdDocDetail.taskCount = (rrdDocDetail.taskCount || 0) + 1;
+            var rmeta = $("rrdMeta");
+            if(rmeta) rmeta.innerHTML = rrdMetaParts(rrdDocDetail).join(" · ");
+          }
+          loadReqDocs(true).then(function(){ if(!isReqDocEditorOpen()) renderReqDocSplit(); });
+          toast("已创建工作项「" + (task.title || "") + "」", "fs");
+        }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
+    });
+  }
+  if(docReqId) convert("");
+  else openReqDocTaskProjectDialog(convert);
 }
 /* 把有引用的评论在正文里高亮：
    1) 带字符区间锚点的先按区间还原，取出的文本与引用不一致（正文被改过）才回退；
@@ -6604,14 +6709,31 @@ function bindRrdCommentAttach(){
   });
   renderDocCommentFiles("reader");
 }
-function ensureRrdSelBubble(){  if(rrdSelBubble) return rrdSelBubble;
-  var b = document.createElement("button");
-  b.type = "button";
+/* 选区气泡的内容按场景重建：只读阅读只有「划线评论」，就地编辑再加「AI」 */
+function rrdSelBubbleHTML(withAi, withComment){
+  var html = "";
+  if(withAi) html += '<button type="button" data-rrd-sel-act="ai">' + icon("ai", 13) + ' AI</button>';
+  if(withAi && withComment) html += '<span class="rrd-sel-sep" aria-hidden="true"></span>';
+  if(withComment) html += '<button type="button" data-rrd-sel-act="comment">划线评论</button>';
+  return html || '<button type="button" data-rrd-sel-act="comment">划线评论</button>';
+}
+function ensureRrdSelBubble(){
+  if(rrdSelBubble) return rrdSelBubble;
+  var b = document.createElement("div");
   b.id = "rrdSelBubble";
   b.className = "rrd-sel-bubble";
-  b.textContent = "划线评论";
   b.addEventListener("mousedown", function(e){ e.preventDefault(); });
-  b.addEventListener("click", function(){
+  b.addEventListener("click", function(e){
+    var btn = e.target && e.target.closest ? e.target.closest("[data-rrd-sel-act]") : null;
+    if(!btn) return;
+    if(btn.getAttribute("data-rrd-sel-act") === "ai"){
+      var snap = rrdSelSnap, pt = rrdSelPoint;
+      if(!snap || !snap.text || !rrdInline || !rrdInline.view) return;
+      rrdSelAiPoint = pt;
+      hideRrdSelBubble();
+      reqDocSelAiOpen(snap, (pt && pt.x) || window.innerWidth / 2, (pt && pt.y) || 160, rrdSelAiRun);
+      return;
+    }
     if(!rrdCommentsDocId || !rrdCanComment) return;
     toggleRrdComments(true);
     setRrdQuote(rrdSelText, rrdSelAnchor);
@@ -6678,6 +6800,8 @@ function rrdAnchorOfSelection(range){
 }
 function hideRrdSelBubble(){
   if(rrdSelBubble) rrdSelBubble.style.display = "none";
+  rrdSelSnap = null;
+  rrdSelPoint = null;
 }
 function maybeShowRrdSelBubble(){
   hideRrdSelBubble();
@@ -6694,7 +6818,8 @@ function maybeShowRrdSelBubble(){
   var rect = range.getBoundingClientRect();
   if(!rect || (!rect.width && !rect.height)) return;
   var b = ensureRrdSelBubble();
-  b.style.display = "block";
+  b.innerHTML = rrdSelBubbleHTML(false, true);
+  b.style.display = "flex";
   var left = Math.max(8, rect.left + rect.width / 2 - b.offsetWidth / 2);
   var top = rect.top - b.offsetHeight - 8;
   if(top < 8) top = rect.bottom + 8;
@@ -6729,7 +6854,7 @@ function ensureRrdCellBubble(){
   var b = document.createElement("button");
   b.type = "button";
   b.id = "rrdCellBubble";
-  b.className = "rrd-sel-bubble";
+  b.className = "rrd-cell-bubble";
   b.addEventListener("mousedown", function(e){ e.preventDefault(); });
   b.addEventListener("click", function(){
     if(!rrdCellRef || !rrdCanComment) return;
@@ -8909,6 +9034,13 @@ function rdaEnsureNodes(){
   });
   /* 要求输入框里按 Enter 直接生成 / 重新生成，不必去点按钮 */
   rdaCard.addEventListener("keydown", function(e){
+    /* 就地编辑里 Esc 还会触发「放弃修改」确认：卡片开着时只关卡片 */
+    if(e.key === "Escape"){
+      e.preventDefault();
+      e.stopPropagation();
+      if(rdaBusy) rdaCancel(); else rdaHideCard();
+      return;
+    }
     if(e.key !== "Enter" || !e.target || !e.target.classList || !e.target.classList.contains("rda-inst")) return;
     e.preventDefault();
     if(rdaBusy) return;
@@ -9219,7 +9351,7 @@ function rdaOpenCard(action, d, err){
 
 /* 「提要求」：先写一句要求再生成；原文与选区此时冻结，后续替换仍落到这段 */
 function rdaOpenCustom(){
-  if(rdaBusy || !rdaSel || !editingDocId) return;
+  if(rdaBusy || !rdaSel || !rdaDocId()) return;
   rdaEnsureNodes();
   rdaTarget = rdaSel;
   rdaResult = null;
@@ -9252,9 +9384,43 @@ function rdaGenerateCustom(){
   rdaRun("rewrite", true);
 }
 
+/* 建议卡跨表面复用：文档 id / 写回视图 / 保存与脏标记按当前表面取（独立编辑页或阅读就地编辑） */
+function rdaDocId(){
+  return editingDocId || (rrdInline ? rrdInline.id : "");
+}
+function rdaActiveView(target){
+  return (target && target.view) || reqUniverView;
+}
+function rdaEnsureSaved(fn){
+  if(editingDocId || !rrdInline){ ensureReqDocSaved(fn); return; }
+  var st = rrdInline;
+  var go = function(){
+    if(rrdInline !== st) return;
+    if(st.conflict){ toast("请先处理文档保存冲突后再试", "warn"); return; }
+    /* 自动保存正在飞：等它落地再判断，否则这一次点击会静默丢掉 */
+    if(st.saving && st.savePromise){ st.savePromise.then(go); return; }
+    if(!st.dirty){ fn(); return; }
+    rrdInlineSave(false).then(function(ok){ if(ok) fn(); });
+  };
+  go();
+}
+function rdaSelectionSplitSrc(){
+  if(!editingDocId && rrdInline){
+    var d = rrdInline.doc || rrdDocDetail || {};
+    return {
+      mode: "read", docId: rrdInline.id,
+      title: (d && d.title) || rrdInline.titleValue || "",
+      reqId: d && d.reqId, docType: d && d.docType,
+      btn: null, readOnly: false
+    };
+  }
+  return reqDocEditAiSrc();
+}
+
 function rdaRun(action, keepTarget){
   var s = keepTarget ? rdaTarget : rdaSel;
-  if(rdaBusy || !s || !editingDocId) return;
+  var docId = rdaDocId();
+  if(rdaBusy || !s || !docId) return;
   if(action === "to_task"){ rdaToTask(); return; }
   if(action === "custom"){ rdaOpenCustom(); return; }
   if(!keepTarget) rdaTarget = s;
@@ -9279,7 +9445,7 @@ function rdaRun(action, keepTarget){
     format: s.kind === "md" ? "markdown" : (s.kind === "univer" ? "univer" : "html")
   };
   if(rdaInstruction) payload.instruction = rdaInstruction;
-  API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(editingDocId) + "/selection",
+  API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(docId) + "/selection",
     payload, rdaCtl ? rdaCtl.signal : null).then(function(d){
     if(my !== rdaSeq) return;
     rdaBusy = false;
@@ -9369,8 +9535,9 @@ function rdaApplyMd(text, target){
 }
 
 function rdaApplyUniver(text, target){
-  if(!reqUniverView || typeof reqUniverView.replaceRange !== "function"){ return false; }
-  return reqUniverView.replaceRange(target.start, target.end, target.text, text);
+  var view = rdaActiveView(target);
+  if(!view || typeof view.replaceRange !== "function"){ return false; }
+  return view.replaceRange(target.start, target.end, target.text, text);
 }
 
 function rdaReplace(){
@@ -9385,8 +9552,8 @@ function rdaReplace(){
     if(target.kind === "univer") toast("原文已被改动，请重新选中后再点替换", "warn");
     return;
   }
-  markReqDocDirty();
-  scheduleTocRebuild();
+  if(target.inline){ rrdInlineWantHistory(); rrdInlineMarkDirty(); }
+  else{ markReqDocDirty(); scheduleTocRebuild(); }
   rdaHideCard();
   rdaHideBubble();
   rdaSel = null;
@@ -9448,9 +9615,10 @@ function rdaInsertMd(text, target, block){
 
 /* 在线文档（Univer）：插到冻结偏移之后；斜杠续写/补验收把偏移提前记在 insertAt（空段落起点） */
 function rdaInsertUniver(text, target, block){
-  if(!reqUniverView || typeof reqUniverView.insertTextAfter !== "function") return false;
+  var view = rdaActiveView(target);
+  if(!view || typeof view.insertTextAfter !== "function") return false;
   var at = target.insertAt != null ? target.insertAt : target.end;
-  return reqUniverView.insertTextAfter(at, text, !!block);
+  return view.insertTextAfter(at, text, !!block);
 }
 
 function rdaInsert(){
@@ -9466,8 +9634,8 @@ function rdaInsert(){
     if(target.kind === "univer") toast("插入失败，请重新选中后再试", "bad");
     return;
   }
-  markReqDocDirty();
-  scheduleTocRebuild();
+  if(target.inline){ rrdInlineWantHistory(); rrdInlineMarkDirty(); }
+  else{ markReqDocDirty(); scheduleTocRebuild(); }
   rdaHideCard();
   rdaHideBubble();
   rdaSel = null;
@@ -9475,24 +9643,31 @@ function rdaInsert(){
 }
 
 function rdaToTask(){
-  if(rdaBusy || !rdaSel || !editingDocId) return;
+  if(rdaBusy || !rdaSel || !rdaDocId()) return;
+  /* 空间级文档不属于任何项目，拆出来的工作项无处安放：先让人把归属项目补上 */
+  var meta = (rrdInline && rrdInline.doc) || reqDocById(rdaDocId());
+  if(meta && !meta.reqId){
+    toast("这篇文档还没挂项目：先在文档信息里选归属项目，再提为工作项", "warn");
+    return;
+  }
   var s = rdaSel;
   rdaHideBubble();
-  ensureReqDocSaved(function(){
-    if(!editingDocId) return;
+  rdaEnsureSaved(function(){
+    var docId = rdaDocId();
+    if(!docId) return;
     AIProgress.run({
       title: "从选中文字提工作项",
       desc: "正在把选中的这段文字拆成可执行的工作项…",
       hint: "通常需要 20–60 秒，可以随时取消",
       errorText: aiErrMsg,
       request: function(signal){
-        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(editingDocId) + "/selection/tasks", {
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(docId) + "/selection/tasks", {
           action: "to_task", selection: s.text, before: s.before, after: s.after,
-          section: s.section, format: isMarkdownDoc() ? "markdown" : (isUniverDoc() ? "univer" : "html")
+          section: s.section, format: s.kind === "md" ? "markdown" : (s.kind === "univer" ? "univer" : "html")
         }, signal);
       },
       onSuccess: function(d){
-        aiSplitCtx = reqDocEditAiSrc();
+        aiSplitCtx = rdaSelectionSplitSrc();
         aiSplitDrafts = d.tasks || [];
         renderAiSplit(d);
         UI.openModal($("dlgAiSplit"));
@@ -10431,6 +10606,8 @@ function reqDocSelbarHTML(){
 /* 划词 AI 二级菜单：浮条位置会被隐藏，打开前先把锚点记下来 */
 var reqDocSelAiEl = null;
 var reqDocSelAiSnap = null;
+/* 菜单来源：独立编辑页与阅读就地编辑共用同一套菜单，动作落到当前表面 */
+var reqDocSelAiRunFn = null;
 var reqDocSelbarAnchor = { x: 0, y: 0 };
 function reqDocSelAiMenuHTML(){
   var items = RDA_AI_ACTIONS.map(function(a){
@@ -10458,12 +10635,15 @@ function reqDocSelAiElEnsure(){
     if(!btn) return;
     var act = btn.getAttribute("data-rda-ai");
     var snap = reqDocSelAiSnap;
+    var run = reqDocSelAiRunFn || reqDocSelAiRun;
     reqDocSelAiClose();
-    reqDocSelAiRun(act, snap);
+    run(act, snap);
   });
   el.addEventListener("keydown", function(e){
     if(e.key !== "Escape") return;
     e.preventDefault();
+    /* 就地编辑里 Esc 还会触发「放弃修改」确认：菜单开着时只关菜单 */
+    e.stopPropagation();
     reqDocSelAiClose();
   });
   document.body.appendChild(el);
@@ -10473,12 +10653,14 @@ function reqDocSelAiElEnsure(){
 function reqDocSelAiClose(){
   if(reqDocSelAiEl) reqDocSelAiEl.hidden = true;
   reqDocSelAiSnap = null;
+  reqDocSelAiRunFn = null;
 }
-function reqDocSelAiOpen(snap, x, y){
+function reqDocSelAiOpen(snap, x, y, runner){
   if(!snap || !snap.text) return;
   var el = reqDocSelAiElEnsure();
   el.innerHTML = reqDocSelAiMenuHTML();
   reqDocSelAiSnap = snap;
+  reqDocSelAiRunFn = typeof runner === "function" ? runner : null;
   el.hidden = false;
   el.style.visibility = "hidden";
   var w = el.offsetWidth || 300, h = el.offsetHeight || 260;
@@ -10505,6 +10687,27 @@ function reqDocSelAiRun(act, snap){
   };
   rdaInstruction = "";
   rdaAnchor = { x: reqDocSelbarAnchor.x || window.innerWidth / 2, y: reqDocSelbarAnchor.y || 160 };
+  rdaRun(act);
+}
+/* 就地编辑：同一套动作，写回目标是阅读页的编辑器实例，替换/插入后走就地编辑的脏标记与自动保存 */
+function rrdSelAiRun(act, snap){
+  var st = rrdInline;
+  if(!snap || !snap.text || !st || !st.view) return;
+  var cap = aiCapability("reqdoc.selection");
+  if(cap && cap.available === false){ toast(cap.unavailableReason || "AI 选区处理当前不可用", "warn"); return; }
+  var view = st.view;
+  var ctx = typeof view.getSelectionContext === "function" ? view.getSelectionContext(snap) : null;
+  if(!ctx){ toast("选中的文字已失效，请重新选中", "warn"); return; }
+  rdaSel = {
+    kind: "univer", text: ctx.text, start: ctx.start, end: ctx.end,
+    before: ctx.before, after: ctx.after, section: ctx.section,
+    view: view, inline: true
+  };
+  rdaInstruction = "";
+  rdaAnchor = {
+    x: (rrdSelAiPoint && rrdSelAiPoint.x) || window.innerWidth / 2,
+    y: (rrdSelAiPoint && rrdSelAiPoint.y) || 160
+  };
   rdaRun(act);
 }
 function reqDocSelHide(){
@@ -11034,14 +11237,24 @@ function resolveReqDocComment(commentId, resolved){
 }
 function commentToTask(commentId){
   if(!editingDocId) return;
-  UI.showConfirm({ title: "转为工作项", msg: "将这条评论转为待办工作项？", okText: "转为工作项" }).then(function(ok){
-    if(!ok) return;
-    API.post("/api/req-docs/" + encodeURIComponent(editingDocId) + "/comments/" + encodeURIComponent(commentId) + "/to-task")
-      .then(function(task){
-        loadReqDocComments(editingDocId);
-        toast("已创建工作项「" + (task.title || "") + "」", "fs");
-      }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
-  });
+  var docId = editingDocId;
+  var docReqId = (editingMeta && editingMeta.reqId) || "";
+  function convert(projectId){
+    var ask = projectId ? Promise.resolve(true)
+      : UI.showConfirm({ title: "转为工作项", msg: "将这条评论转为待办工作项？", okText: "转为工作项" });
+    ask.then(function(ok){
+      if(!ok) return;
+      var url = "/api/req-docs/" + encodeURIComponent(docId) + "/comments/" + encodeURIComponent(commentId) + "/to-task";
+      if(projectId) url += "?reqId=" + encodeURIComponent(projectId);
+      API.post(url)
+        .then(function(task){
+          loadReqDocComments(docId);
+          toast("已创建工作项「" + (task.title || "") + "」", "fs");
+        }).catch(function(ex){ toast(ex.message || "转工作项失败", "bad"); });
+    });
+  }
+  if(docReqId) convert("");
+  else openReqDocTaskProjectDialog(convert);
 }
 function deleteReqDocComment(commentId){
   if(!editingDocId || !commentId) return;
@@ -13823,6 +14036,15 @@ function populateReqDocSelect(keep){
       if(del){ closeRrdCommentMenus(); deleteRrdComment(del.dataset.rrdDelComment); return; }
       var rex = e.target.closest("[data-rrd-react-emoji]");
       if(rex){ toggleRrdReaction(rex.dataset.rrdReactComment, rex.dataset.rrdReactEmoji); return; }
+      var radd = e.target.closest("[data-rrd-react-add]");
+      if(radd){
+        var shelf = $("rrdcShelf-" + radd.getAttribute("data-rrd-react-add"));
+        if(shelf){
+          shelf.hidden = !shelf.hidden;
+          radd.setAttribute("aria-expanded", shelf.hidden ? "false" : "true");
+        }
+        return;
+      }
       var editCmt = e.target.closest("[data-rrd-edit-comment]");
       if(editCmt){ closeRrdCommentMenus(); startRrdCommentEdit(editCmt.dataset.rrdEditComment); return; }
       var saveCmt = e.target.closest("[data-rrd-edit-save]");
@@ -13919,6 +14141,8 @@ function populateReqDocSelect(keep){
       if(e.key !== "Escape") return;
       hideRrdCellBubble();
       closeRrdCommentMenus();
+      /* 焦点在卡片外时 Esc 也要先关建议卡，不能直接弹「放弃这次修改」 */
+      if(rdaCard && !rdaCard.hidden){ if(rdaBusy) rdaCancel(); else rdaHideCard(); return; }
       if(rrdInline) rrdInlineDiscard();
     });
   }

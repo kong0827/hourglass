@@ -319,9 +319,18 @@ public class RequirementDocCommentService {
     }
 
     @Transactional
-    public Map<String, Object> toTask(String userId, String workspaceId, String docId, String commentId) {
+    public Map<String, Object> toTask(String userId, String workspaceId, String docId, String commentId,
+                                      String reqId) {
         RequirementDoc doc = requireVisibleDoc(workspaceId, userId, docId);
-        projectAccess.assertWrite(workspaceId, userId, doc.getReqId());
+        /* 文档有归属项目时沿用该项目的写校验；空间级文档没有项目，由调用方指定一个可写的项目 */
+        String targetReqId = Texts.trimToNull(doc.getReqId());
+        if (targetReqId == null) {
+            targetReqId = Texts.trimToNull(reqId);
+            if (targetReqId == null) {
+                throw AppException.badRequest("这篇文档没有所属项目，请先选择工作项所属项目");
+            }
+        }
+        projectAccess.assertWrite(workspaceId, userId, targetReqId);
         RequirementDocComment c = requireComment(workspaceId, docId, commentId);
         if (Texts.trimToNull(c.getTaskId()) != null) {
             throw AppException.badRequest("该评论已转为工作项");
@@ -336,7 +345,7 @@ public class RequirementDocCommentService {
         TaskSaveRequest req = new TaskSaveRequest();
         req.setTitle(Texts.cut(title, 60));
         req.setDescription(desc.toString());
-        req.setReqId(doc.getReqId());
+        req.setReqId(targetReqId);
         req.setReqDocId(docId);
         req.setBoardColumn("backlog");
         req.setItemType("task");

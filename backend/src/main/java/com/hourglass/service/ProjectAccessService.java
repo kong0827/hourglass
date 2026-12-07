@@ -218,13 +218,18 @@ public class ProjectAccessService {
     }
 
     /**
-     * 工作项能否引用某文档：文档必须可读，且工作项项目与文档项目相同或同属一个项目集。
+     * 工作项能否引用某文档：文档必须可读，且工作项项目与文档项目相同或同属一个项目集；
+     * 空间级文档（docProject 为空）不属于任何项目集，同空间即可引用。
      * 引用只写 task.req_doc_id，不改变工作项归属。
      */
     public boolean canReferenceDoc(String workspaceId, String userId,
                                    Requirement taskProject, Requirement docProject) {
-        if (taskProject == null || docProject == null) {
+        if (taskProject == null) {
             return false;
+        }
+        /* 空间级文档没有所属项目，不属于任何项目集：同空间校验已由调用方完成，任意项目的任务都可引用 */
+        if (docProject == null) {
+            return true;
         }
         boolean sameProject = taskProject.getId().equals(docProject.getId());
         String taskSetId = taskProject.getSetId();

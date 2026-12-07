@@ -102,10 +102,11 @@ public class RequirementDocCommentController {
     @PostMapping("/api/req-docs/{docId}/comments/{commentId}/to-task")
     public ApiResult<Map<String, Object>> toTask(@PathVariable String docId,
                                                  @PathVariable String commentId,
+                                                 @RequestParam(required = false) String reqId,
                                                  @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(commentService.toTask(userId, ws.getId(), docId, commentId));
+        return ApiResult.ok(commentService.toTask(userId, ws.getId(), docId, commentId, reqId));
     }
 
     @GetMapping("/api/req-docs/{docId}/mention-candidates")

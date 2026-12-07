@@ -653,6 +653,7 @@ class ProjectAccessServiceTest {
 
         assertTrue(service.canReferenceDoc(WS, "U2", taskProject, taskProject), "本项目文档可引用");
         assertTrue(service.canReferenceDoc(WS, "U2", taskProject, sameSet), "集内其他项目文档可引用");
+        assertTrue(service.canReferenceDoc(WS, "U2", taskProject, null), "空间级文档不属于任何项目集，任意项目可引用");
         assertFalse(service.canReferenceDoc(WS, "U2", taskProject, otherSet), "集外文档不允许直接引用");
         assertFalse(service.canReferenceDoc(WS, "U2", project("R1", null, null), sameSet),
                 "未归集项目没有集内概念，不能跨项目引用");

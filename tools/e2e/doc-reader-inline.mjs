@@ -235,7 +235,8 @@ try{
       tocTab: (() => { const t = document.querySelector('[data-rsp-tab="toc"]'); return !!t && !t.hidden; })() };
   })()`);
   assert(!layout.withComments, "1440 评论默认收起，正文拿满阅读宽");
-  assert(layout.bodyMax === "860px" || layout.bodyMax === "calc(860px)", "正文栏最大宽 860（实际 " + layout.bodyMax + "）");
+  assert(parseFloat(layout.bodyMax) >= 900 && parseFloat(layout.bodyMax) <= 910,
+    "正文栏最大宽 908（960 纸面减两侧页边距，实际 " + layout.bodyMax + "）");
   assert(layout.bodyW >= 720, "1440 评论收起时正文不小于 720（实际 " + layout.bodyW + "）");
   assert(layout.resizer && layout.treeWvar === "260px", "左树分隔条存在且默认 260px");
   assert(layout.commentBtn, "评论入口仍在工具栏");
@@ -400,10 +401,15 @@ try{
       state: (document.getElementById("rrdInlineState") || {}).textContent || "",
       done: !!document.querySelector('[data-rrd-inline="done"]'),
       discard: !!document.querySelector('[data-rrd-inline="discard"]'),
+      actionsInTitleRow: (() => {
+        const a = document.querySelector('[data-rrd-inline="done"]');
+        return !!(a && a.closest(".rrd-cta-slot") && a.closest(".rrd-title-row"));
+      })(),
       ctaShown: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!b && getComputedStyle(b).display !== "none"; })() };
   })()`);
   assert(enter.editing && enter.title === T1, "编辑态标题变输入框且带原值");
-  assert(enter.actsShown && enter.done && enter.discard, "工具条保留，「编辑」原位换成「放弃 / 完成」");
+  assert(enter.actsShown && enter.done && enter.discard, "工具条保留，编辑态仍显示「放弃 / 完成」");
+  assert(enter.actionsInTitleRow, "「放弃 / 完成」跟在标题行右侧，与「编辑」入口同一位置");
   assert(enter.tocMoved && !enter.ctaShown, "大纲仍在左栏、编辑态隐藏「编辑」按钮");
   assert(enter.state === "编辑中", "初始状态显示「编辑中」");
   assert(await evaluate(`!document.getElementById("rrdComments").hidden`), "编辑态评论侧栏保持展开");
@@ -437,7 +443,9 @@ try{
     "格式工具条紧贴 meta 行（meta 底 " + geoEdit.metaBottom + " → 工具条顶 " + geoEdit.toolbarTop + "）");
   assert(geoEdit.toolbarH != null && geoEdit.toolbarH <= 40, "格式工具条收紧到 40px 以内（实际 " + geoEdit.toolbarH + "）");
   assert(geoEdit.cols === geoRead.cols, "正文分栏不变（" + geoEdit.cols + "）");
-  assert(Math.abs(geoEdit.bodyW - geoRead.bodyW) <= 2, "正文宽度不变（" + geoRead.bodyW + " → " + geoEdit.bodyW + "）");
+  /* 画布是 960 纸面，阅读正文是 908 文字列：切换时只多出两侧各 50 页边距，视觉上正文列不跳 */
+  assert(geoEdit.canvasW >= geoRead.bodyW - 2 && geoEdit.canvasW - geoRead.bodyW <= 60,
+    "编辑画布与阅读正文列对齐（阅读 " + geoRead.bodyW + " → 画布 " + geoEdit.canvasW + "）");
   assert(geoEdit.canvasW >= geoEdit.bodyW * 0.9,
     "编辑画布横向铺满正文列，不再挤成细条（画布 " + geoEdit.canvasW + " / 正文 " + geoEdit.bodyW + "）");
   assert(geoEdit.contentTop >= geoEdit.toolbarBottom - 2, "画布内容在工具条下方（工具条底 " + geoEdit.toolbarBottom + " / 内容顶 " + geoEdit.contentTop + "）");
