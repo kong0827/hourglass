@@ -53,6 +53,9 @@ public class ProjectVersionService {
     /** 版本候选：关闭 / 取消 / 删除版本时清空指向它的意向版本 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.DemandMapper demandMapper;
+    /** 版本关联文档：需求关联与工作项引用两条来源聚合，只读 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.RequirementDocMapper docMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
     /** 范围变更通知：提交后由 VersionMemberService 按相关人名单投递 */
@@ -257,6 +260,33 @@ public class ProjectVersionService {
         versionTaskMapper.enrichTasks(workspaceId, tasks);
         publications.enrichTasks(workspaceId, tasks);
         return tasks;
+    }
+
+    /**
+     * 版本关联文档：需求排到该版本（集级版本按覆盖项目计）或该版本工作项引用的文档。
+     * 文档不新增「版本归属」字段，反向可见性由这两条既有关系推导。
+     */
+    public java.util.List<com.hourglass.dto.ReqDocView> docsForVersion(String workspaceId, String versionId,
+                                                                        String userId) {
+        ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            throw AppException.notFound("版本不存在：" + versionId);
+        }
+        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        String viewerId = projectAccess.viewerScope(workspaceId, userId);
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        java.util.List<com.hourglass.dto.ReqDocView> docs =
+                new java.util.ArrayList<com.hourglass.dto.ReqDocView>();
+        for (com.hourglass.dto.ReqDocView doc : docMapper.selectByVersion(workspaceId, versionId,
+                version.getReqId(), viewerId, userId, seeAllDrafts)) {
+            String projectId = Texts.trimToNull(doc.getReqId());
+            if (projectId != null && !projectId.equals(version.getReqId())
+                    && !projectAccess.canView(workspaceId, userId, projectId)) {
+                continue;
+            }
+            docs.add(doc);
+        }
+        return docs;
     }
 
     /** 集级版本在「覆盖本项目的版本候选」里展示时，计数口径与版本详情一致。 */

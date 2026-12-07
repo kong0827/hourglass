@@ -132,6 +132,13 @@ public class ProjectVersionController {
         return ApiResult.ok(versionService.taskOptionsForVersion(ctx.getWsId(), id, ctx.getUserId()));
     }
 
+    /** 版本详情「关联文档」：需求排入该版本或工作项引用过的文档，按覆盖范围与可见性过滤 */
+    @GetMapping("/api/versions/{id}/docs")
+    public ApiResult<List<com.hourglass.dto.ReqDocView>> docsByVersion(@PathVariable String id,
+                                                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(versionService.docsForVersion(ctx.getWsId(), id, ctx.getUserId()));
+    }
+
     @PostMapping("/api/versions")
     public ApiResult<ProjectVersion> create(@Valid @RequestBody ProjectVersionSaveRequest req,
                                             @CurrentWorkspace WorkspaceCtx ctx) {

@@ -155,7 +155,7 @@ var st = {
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+var extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -331,7 +331,7 @@ function adopt(route){
     st.version = null; st.stat = null; st.phase = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
-    extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+    extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -460,6 +460,10 @@ function ensureSide(key){
   if(!st.id || slot.rows || slot.loading || slot.error) return;
   if(key === "test") fetchSide("test", st.seq, sideTestReq);
   else if(key === "members") fetchSide("members", st.seq, sideMembersReq);
+  /* 关联文档由「需求关联 + 工作项引用」推导，只在进需求页签时取，不占首屏 */
+  else if(key === "docs") fetchSide("docs", st.seq, function(){
+    return API.get("/api/versions/" + sideId() + "/docs");
+  });
 }
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
@@ -494,6 +498,7 @@ function loadSide(current, reqId){
     ensureSide("test");
     ensureSide("members");
   });
+  if(st.tab === "demands") ensureSide("docs");
 }
 function loadNote(current){
   var id = encodeURIComponent(st.id);
@@ -536,7 +541,7 @@ function fetchSide(key, current, get){
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
-var SIDE_TAB = { demands:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
+var SIDE_TAB = { demands:"demands", docs:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
 function sideArrived(key){
   syncTabCounts();
   /* 需求清单还负责给工作项行的关联 chip 供名字，所以它到位时工作项页也要重画；
@@ -557,7 +562,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+  extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
   load();
 }
 
@@ -2212,7 +2217,30 @@ function demandStatusName(s){
     : s === "rej" ? "已拒绝" : (s === "canceled" || s === "cancelled") ? "已取消" : "待评审";
 }
 function demandsHTML(){
-  return demandsPanelHTML() + candidatePanelHTML();
+  return demandsPanelHTML() + candidatePanelHTML() + docsPanelHTML();
+}
+/* 版本页的反向可见性：需求关联与工作项引用两条来源合到一处；文档本身不挂版本，归属仍按需求 / 工作项 */
+function docsPanelHTML(){
+  var slot = extra.docs;
+  var meta = '<span class="meta-right">' + (slot.rows ? slot.rows.length + ' 篇' : '')
+    + ' · 需求关联与工作项引用</span>';
+  if(slot.error) return panel("关联文档", meta,
+    '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
+  if(!slot.rows) return panel("关联文档", meta, UI.skeletonRows(2));
+  if(!slot.rows.length) return panel("关联文档", meta,
+    '<p class="hint vd-tl-empty">没有关联文档：在需求详情里关联设计 / 规格，或在工作项上引用文档后，会在这里汇总。</p>');
+  var body = slot.rows.map(function(d){
+    var title = d.title || "未命名文档";
+    return '<tr data-vd-doc-row="' + esc(d.id) + '">'
+      + '<td class="vd-tt"><button class="vd-rel" type="button" data-vd-doc="' + esc(d.id) + '"'
+      + ' title="在新标签页打开关联文档：' + esc(title) + '">'
+      + icon("note", 11) + '<span>' + esc(title) + '</span></button></td>'
+      + '<td>' + esc(d.reqName || "—") + '</td>'
+      + '<td>' + esc(d.owner || "—") + '</td>'
+      + '<td class="num">' + esc(d.updatedAt ? fmtReleaseTime(d.updatedAt).slice(0, 16) : "—") + '</td></tr>';
+  }).join("");
+  return panel("关联文档", meta,
+    tableWrap('<th>文档</th><th>所属项目</th><th>负责人</th><th class="num">更新时间</th>', body));
 }
 /* 版本候选：待评审需求被列入本版本的意向，不计入版本范围与发布检查，评审通过并排期后才落地 */
 function candidatePanelHTML(){
@@ -3976,8 +4004,10 @@ function setTab(key){
   if(TAB_KEYS.indexOf(key) === -1 || key === st.tab) return;
   st.tab = key;
   syncRoute(true);
-  /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调 */
+  /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
+     关联文档同样只在进需求页签时取 */
   if(key === "test") ensureSide("test");
+  if(key === "demands") ensureSide("docs");
   renderAll();
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");

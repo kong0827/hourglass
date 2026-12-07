@@ -162,6 +162,12 @@ public interface RequirementDocMapper {
                       @Param("viewerId") String viewerId, @Param("userId") String userId,
                       @Param("seeAllDrafts") boolean seeAllDrafts);
 
+    /** 版本关联文档：需求排到该版本（含集级版本的覆盖项目）或该版本工作项引用过的文档 */
+    List<ReqDocView> selectByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                                     @Param("hostReqId") String hostReqId,
+                                     @Param("viewerId") String viewerId, @Param("userId") String userId,
+                                     @Param("seeAllDrafts") boolean seeAllDrafts);
+
     /** 更换需求所属项目前检查：该需求是否已关联文档（不区分草稿可见性） */
     int countLinksByDemand(@Param("workspaceId") String workspaceId, @Param("demandId") String demandId);
 
