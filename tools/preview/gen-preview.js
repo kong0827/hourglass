@@ -121,7 +121,10 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
   /* record 顶层有 function wire / load，与 core/ui 的弹窗接线、core/nav-telemetry 的
      埋点读写同名：平铺后函数声明互相覆盖，开确认框和切页面都会抛错。
      同时它由 router 的 loadView("record") 加载，必须留在本清单里注册到 __HG_MODULES__ */
-  "record"];
+  "record",
+  /* 引导页顶层有 var host 与 function render，与其它平铺视图同名；
+     由 router 的 loadView("version-guide") 加载，必须注册到 __HG_MODULES__ */
+  "version-guide"];
 const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js"; })
   .concat(["core/list-preferences.js", "core/activity-ui.js", "views/manager-shared.js",
     /* view-loader 的 const cache 与 transitions.js 的 var cache 同名：

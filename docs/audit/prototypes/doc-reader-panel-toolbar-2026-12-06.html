@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 目录面板 / 大纲切换 / 格式条进页头 · 原型 · 2026-12-06</title>
+<style>
+/* 令牌与 frontend/css/tokens.css 对齐 */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 6px 14px -4px rgba(16,24,40,.10),0 2px 4px -2px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EDEFF3;font-family:var(--font-sans);font-size:13px;color:var(--text);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block}
+.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+.ic-sm{width:14px;height:14px}
+
+/* ===== 画布 ===== */
+.frame{width:1440px;height:900px;margin:0 auto;background:var(--bg-app);display:flex;overflow:hidden}
+.side{width:220px;flex:0 0 auto;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;padding:12px 10px}
+.brand{display:flex;align-items:center;gap:8px;padding:4px 6px 14px;font-weight:650;font-size:14px}
+.brand i{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#3B82F6,#7C3AED);display:grid;place-items:center;color:#fff;font-style:normal;font-size:11px;font-weight:800}
+.ws{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;margin-bottom:12px;font-size:12px;color:var(--text-2)}
+.avatar{width:24px;height:24px;border-radius:50%;background:#4762AE;color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;flex:0 0 auto}
+.nav{display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-2)}
+.nav .grp{font-size:11px;color:var(--text-4);padding:10px 8px 4px;letter-spacing:.04em}
+.nav a{display:flex;align-items:center;gap:9px;height:32px;padding:0 8px;border-radius:7px;color:var(--text-2);text-decoration:none}
+.nav a.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav a:hover{background:var(--surface-sunken)}
+.nav .badge{margin-left:auto;font-size:10.5px;color:var(--text-4)}
+.side .foot{margin-top:auto;display:flex;align-items:center;gap:8px;padding:8px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-3)}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.mhead{height:72px;flex:0 0 auto;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 24px}
+.mhead h1{font-size:18px;margin:0 0 2px;font-weight:700}
+.mhead .sub{font-size:11.5px;color:var(--text-4)}
+.mhead .sp{flex:1}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--border-strong);background:var(--surface);font-size:12px;font-weight:600;color:var(--text-2);display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--surface-sunken)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.btn.primary:hover{background:var(--primary-hover)}
+
+.bar{height:44px;flex:0 0 auto;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:0 24px;font-size:12px;color:var(--text-3)}
+.bar .crumb{color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .crumb b{color:var(--text);font-weight:600}
+.bar .sp{flex:1}
+.bar .acts{display:flex;align-items:center;gap:2px;color:var(--text-3)}
+.bar .ib{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--text-2)}
+.bar .ib:hover{background:var(--surface-sunken)}
+.bar .zoom{display:flex;align-items:center;gap:4px;padding:0 6px;font-size:11.5px;color:var(--text-2)}
+.bar .div{width:1px;height:16px;background:var(--border);margin:0 4px}
+.bar .ib.on{background:var(--primary-soft);color:var(--primary-fg)}
+
+.split{flex:1;min-height:0;display:grid;grid-template-columns:260px 6px minmax(0,1fr);gap:0;padding:12px 24px 0;align-items:start}
+.tree{height:calc(100vh - 44px - 72px - 12px - 12px);max-height:744px;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden}
+.rsp-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding:7px 8px 7px 9px;border-bottom:1px solid var(--border)}
+.rsp-tabs{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken)}
+.rsp-tab{height:24px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:600;color:var(--text-3);white-space:nowrap}
+.rsp-tab[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.08),inset 0 0 0 1px var(--border)}
+.rsp-collapse{margin-left:auto;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+.rsp-collapse:hover{background:var(--surface-hover);color:var(--text)}
+.tree-body{flex:1;min-height:0;padding:8px 6px;font-size:12.5px;color:var(--text-2);overflow:hidden}
+.tree-row{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-radius:7px}
+.tree-row.sub{padding-left:22px}
+.tree-row.active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.tree-row .n{margin-left:auto;font-size:10.5px;color:var(--text-4);background:var(--surface-sunken);border-radius:var(--r-pill);padding:1px 6px}
+.tree-row .tag{margin-left:auto;font-size:10px;font-weight:600;color:var(--success-fg);background:var(--success-soft);border:1px solid var(--success-border);border-radius:var(--r-pill);padding:1px 6px}
+.tree-foot{border-top:1px solid var(--border);padding:8px 10px;display:flex;justify-content:flex-end;gap:14px;font-size:11.5px;color:var(--text-3)}
+.rail{display:none;width:26px;height:calc(100vh - 190px);max-height:744px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);flex-direction:column;align-items:center;gap:8px;padding:10px 0;color:var(--text-3)}
+.rail .vt{writing-mode:vertical-rl;font-size:11px;font-weight:600;letter-spacing:.12em}
+.resizer{width:6px;height:744px;cursor:col-resize;position:relative}
+.resizer::after{content:"";position:absolute;left:2px;top:50%;width:2px;height:44px;transform:translateY(-50%);border-radius:2px;background:var(--border)}
+
+.reader-wrap{display:flex;gap:24px;min-width:0;height:744px}
+.reader{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);display:flex;flex-direction:column;overflow:hidden;height:744px}
+.rhead{padding:26px 24px 8px;border-bottom:1px solid var(--border)}
+.rhead .top{display:flex;align-items:flex-start;gap:12px}
+.rhead h2{font-size:30px;line-height:1.25;margin:0;font-weight:700;letter-spacing:-.01em;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{height:22px;display:inline-flex;align-items:center;padding:0 8px;border-radius:var(--r-pill);font-size:11px;font-weight:600;background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg);white-space:nowrap}
+.rhead .sp{flex:1}
+.edit-btn{height:32px;padding:0 14px;border-radius:8px;background:var(--primary);color:#fff;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px}
+.edit-actions{display:none;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap}
+.edit-actions .now{height:24px;display:inline-flex;align-items:center;padding:0 8px;border-radius:var(--r-pill);background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-size:11px;font-weight:600;white-space:nowrap}
+.edit-actions .saved{font-size:11px;color:var(--text-3)}
+.edit-actions .btn{height:30px}
+body[data-state="edit"] .edit-btn{display:none}
+body[data-state="edit"] .edit-actions{display:flex}
+.meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-3);margin-top:8px;flex-wrap:wrap}
+.meta .share{height:22px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-2);font-size:11px}
+.meta .dot{color:var(--text-4)}
+.meta .state{color:var(--tag-warning,#B54708);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:var(--r-pill);padding:1px 7px;font-weight:600}
+
+.toolbar{display:none;height:38px;min-height:38px;align-items:center;gap:0;padding:0 2px;background:var(--surface);border-bottom:1px solid #F0F2F5}
+.tg{display:flex;align-items:center;gap:2px;padding:0 4px;border-right:1px solid #EEF0F3;flex:0 0 auto}
+.tg:first-child{border-left:0}
+.tg:last-child{border-right:0}
+.tb{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:#475467;font-size:12px;flex:0 0 auto;white-space:nowrap}
+.tb:hover{background:#F2F3F5}
+.tb[disabled]{color:#C0C4CC}
+.tb.on{background:var(--surface-sunken);color:var(--text)}
+.tb.wide{width:auto;padding:0 7px;display:flex;gap:4px;font-size:12px;color:#475467}
+.toolbar{overflow:hidden}
+
+.doc{flex:1;min-height:0;padding:36px 60px 40px;overflow:hidden}
+.doc h3{font-size:22px;margin:0 0 22px;font-weight:700}
+.doc h4{font-size:16px;margin:26px 0 12px;font-weight:700}
+.doc p{font-size:13.5px;line-height:2;color:#344054;margin:0 0 14px}
+.doc .canvas-line{height:12px;border-radius:4px;background:#F5F6F8;margin:12px 0}
+
+.cmt{width:332px;flex:0 0 332px;border:1px solid var(--border);border-radius:var(--r-lg);display:flex;flex-direction:column;background:var(--surface);overflow:hidden}
+.cmt.hidden{display:none}
+.cmt-head{display:flex;align-items:center;gap:8px;padding:14px 16px 10px;font-size:14px;font-weight:700}
+.cmt-head .sp{flex:1}
+.cmt-head .ib{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+.cmt-tabs{display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-3)}
+.cmt-tabs .t{padding:8px 0;border-bottom:2px solid transparent}
+.cmt-tabs .t.on{color:var(--text);border-color:var(--primary);font-weight:600}
+.cmt-tabs .ai{margin-left:auto;color:var(--primary-fg);font-size:11.5px;font-weight:600;padding-bottom:8px}
+.cmt-empty{margin:16px;border:1px dashed var(--border-strong);border-radius:var(--r-md);padding:26px 16px;text-align:center;color:var(--text-3)}
+.cmt-empty .ok{width:22px;height:22px;margin:0 auto 10px;border-radius:50%;background:var(--success-soft);color:var(--success-fg);display:grid;place-items:center;font-size:13px}
+.cmt-empty b{display:block;font-size:12.5px;color:var(--text-2);margin-bottom:4px}
+.cmt-compose{margin:16px;border:1px solid var(--border);border-radius:var(--r-md);padding:12px;font-size:12px;color:var(--text-4);flex:1}
+.cmt-compose .send{margin-top:8px;display:flex;justify-content:flex-end}
+.cmt-compose .send .btn{background:var(--primary);border-color:var(--primary);color:#fff}
+
+/* ===== 状态 ===== */
+body[data-state="collapsed"] .split{grid-template-columns:26px minmax(0,1fr);column-gap:12px}
+body[data-state="collapsed"] .tree,body[data-state="collapsed"] .resizer{display:none}
+body[data-state="collapsed"] .rail{display:flex}
+body[data-state="collapsed"] .bar .ib.wide-btn{background:var(--primary-soft);color:var(--primary-fg)}
+body[data-state="read"] .toolbar{display:none}
+body[data-state="edit"] .toolbar{display:flex}
+body[data-state="edit"] .rhead{border-bottom:0;padding-bottom:8px;box-shadow:0 10px 20px -16px rgba(15,23,42,.35);position:relative;z-index:2}
+body[data-state="read"] .p4,body[data-state="read"] .p5,body[data-state="read"] .p6{display:none}
+body[data-state="collapsed"] .p1,body[data-state="collapsed"] .p5,body[data-state="collapsed"] .p6{display:none}
+body[data-state="edit"] .p1,body[data-state="edit"] .p2,body[data-state="edit"] .p3,body[data-state="edit"] .p4{display:none}
+
+/* ===== 批注 ===== */
+.pin{position:absolute;width:20px;height:20px;border-radius:50%;background:#101828;color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;z-index:9;box-shadow:0 2px 6px rgba(16,24,40,.25);border:2px solid #fff}
+body:not([data-annot="1"]) .pin{display:none}
+.frame{position:relative}
+.p1{left:228px;top:136px}
+.p2{left:478px;top:117px}
+.p3{left:501px;top:300px}
+.p4{left:226px;top:136px}
+.p5{left:1062px;top:198px}
+.p6{left:1062px;top:238px}
+body[data-state="collapsed"] .p2{left:1182px;top:86px}
+body[data-state="collapsed"] .p3{left:1046px;top:300px}
+
+/* ===== 规格区 ===== */
+.spec{width:1440px;margin:0 auto;background:#fff;padding:30px 40px 40px;border-top:8px solid #EDEFF3}
+.spec .cap{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+.spec .cap b{font-size:17px}
+.spec .cap span{font-size:12px;color:var(--text-3)}
+.spec .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+.card{border:1px solid var(--border);border-radius:var(--r-md);padding:14px 16px;background:#FCFCFD}
+.card h5{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:8px}
+.card h5 i{width:20px;height:20px;border-radius:50%;background:#101828;color:#fff;display:grid;place-items:center;font-size:11px;font-style:normal;flex:0 0 auto}
+.card p{margin:0;font-size:12px;line-height:1.75;color:var(--text-2)}
+.card .kv{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.card .kv span{font-family:var(--font-mono);font-size:10.5px;color:var(--text-3);background:var(--surface-sunken);border-radius:5px;padding:2px 6px}
+.card.alt{border-style:dashed;background:#fff}
+.card.alt h5 i{background:#667085}
+.note-row{display:flex;gap:10px;margin-top:18px;font-size:11.5px;color:var(--text-3)}
+.note-row b{color:var(--text-2)}
+</style>
+</head>
+<body data-state="read" data-annot="1">
+<div class="frame" id="frame">
+  <aside class="side">
+    <div class="brand"><i>沙</i>沙漏</div>
+    <div class="ws"><span class="avatar">E2</span><span>E2E探针空间</span></div>
+    <nav class="nav">
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>我的工作</a>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>周回顾</a>
+      <div class="grp">规划</div>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>需求池</a>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16v12H4z"/><path d="M4 11h16"/></svg>项目</a>
+      <div class="grp">交付</div>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M5 6h14v4H5zM5 14h14v4H5z"/></svg>工作项</a>
+      <a class="on" href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></svg>文档</a>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M4 12l4 4 8-8"/></svg>测试</a>
+      <div class="grp">分析</div>
+      <a href="#"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19V9m5 10V5m5 14v-7m5 7V8"/></svg>洞察</a>
+    </nav>
+    <div class="foot"><span class="avatar" style="background:#101828">E2</span>E2E探针空间</div>
+  </aside>
+
+  <div class="main">
+    <header class="mhead">
+      <div><h1>文档</h1><div class="sub">E2E探针空间 · 文档 · 7 篇</div></div>
+      <div class="sp"></div>
+      <button class="btn">从模板新建 <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button class="btn primary">＋ 新建文档</button>
+      <button class="btn">✦ 问 AI</button>
+    </header>
+
+    <div class="bar">
+      <div class="crumb">E2E探针项目 / <b>支付网关 v2.2 需求说明</b></div>
+      <div class="sp"></div>
+      <div class="zoom"><svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></svg>100%<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></div>
+      <div class="div"></div>
+      <div class="acts">
+        <button class="ib" title="大纲"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg></button>
+        <button class="ib wide-btn" title="收起目录"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 9l-3 3 3 3"/></svg></button>
+        <button class="ib" title="评论"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16v10H9l-5 4z"/></svg></button>
+        <button class="ib" title="历史"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg></button>
+        <button class="ib" title="收藏"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5L12 16.6 7.1 19.2l.9-5.5-4-3.9 5.5-.8z"/></svg></button>
+        <button class="ib" title="导出"><svg class="ic" viewBox="0 0 24 24"><path d="M12 4v10m0 0l-4-4m4 4l4-4M5 18h14"/></svg></button>
+        <button class="ib" title="AI 辅助"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/></svg></button>
+      </div>
+      <button class="edit-btn"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>编辑</button>
+      <div class="edit-actions"><span class="now">编辑中</span><button class="btn">放弃</button><button class="btn primary">完成</button></div>
+    </div>
+
+    <div class="split">
+      <div class="tree">
+        <div class="rsp-head">
+          <div class="rsp-tabs" role="tablist" aria-label="目录与大纲">
+            <button class="rsp-tab" aria-selected="true">目录</button>
+            <button class="rsp-tab" aria-selected="false">大纲</button>
+          </div>
+          <button class="rsp-collapse" title="收起目录，正文占满宽度"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 9l-3 3 3 3"/></svg></button>
+        </div>
+        <div class="tree-body">
+          <div class="tree-row"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>E2E附件搜索项目<span class="n">1</span></div>
+          <div class="tree-row"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>E2E探针项目<span class="n">1</span></div>
+          <div class="tree-row sub active">支付网关 v2.2 需求说明<span class="tag">已发布</span></div>
+          <div class="tree-row"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/></svg>空间文档<span class="n">5</span></div>
+          <div class="tree-row sub">不挂项目</div>
+        </div>
+        <div class="tree-foot"><span>全部展开</span><span>全部收起</span></div>
+      </div>
+      <div class="resizer"></div>
+      <button class="rail" title="展开目录"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 15l3-3-3-3"/></svg><span class="vt">目录</span></button>
+
+      <div class="reader-wrap">
+      <div class="reader">
+        <div class="rhead">
+          <div class="top">
+            <h2>支付网关 v2.2 需求说明</h2>
+            <span class="chip">已发布</span>
+          </div>
+          <div class="meta">
+            <span class="share">◎ 团队共享</span>
+            <span>技术要求</span><span class="dot">·</span>
+            <span>负责人 张伟</span><span class="dot">·</span>
+            <span class="state">进行中</span><span class="dot">·</span>
+            <span>更新于 11-28 17:22</span>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="tg">
+            <button class="tb" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h9a7 7 0 010 14H8"/></svg></button>
+            <button class="tb" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9h-9a7 7 0 000 14h5"/></svg></button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h10M9 6v12"/><path d="M14 12h6M17 12v6"/></svg></button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            <button class="tb wide">粘贴 <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+          </div>
+          <div class="tg">
+            <button class="tb" style="font-weight:700">B</button>
+            <button class="tb" style="font-style:italic">I</button>
+            <button class="tb" style="text-decoration:underline">U</button>
+            <button class="tb" style="text-decoration:line-through">S</button>
+          </div>
+          <div class="tg">
+            <button class="tb wide">正文</button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+          </div>
+          <div class="tg">
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><path d="M10 14a4 4 0 005.7 0l2.3-2.3a4 4 0 00-5.7-5.7L11 7"/><path d="M14 10a4 4 0 00-5.7 0L6 12.3a4 4 0 005.7 5.7L13 17"/></svg></button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="M4 17l5-4 4 3 3-2 4 3"/></svg></button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/></svg></button>
+            <button class="tb"><svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></svg></button>
+          </div>
+        </div>
+        <div class="doc">
+          <h3>支付网关 v2.2 需求说明</h3>
+          <h4>背景</h4>
+          <p>现有支付网关在下单峰值时偶发超时，退款链路缺少幂等保护。本版本聚焦成功率与退款一致性两项指标。</p>
+          <div class="canvas-line" style="width:92%"></div>
+          <div class="canvas-line" style="width:88%"></div>
+          <div class="canvas-line" style="width:90%"></div>
+          <h4>目标</h4>
+          <p>把支付成功率稳定在 99.95% 以上，退款在 24 小时内可追踪、可对账。</p>
+          <div class="canvas-line" style="width:86%"></div>
+          <div class="canvas-line" style="width:91%"></div>
+          <h4>范围</h4>
+          <div class="canvas-line" style="width:89%"></div>
+          <div class="canvas-line" style="width:84%"></div>
+        </div>
+      </div>
+
+      <aside class="cmt">
+        <div class="cmt-head">评论
+          <div class="sp"></div>
+          <button class="ib"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+          <button class="ib"><svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M15 5l4 4-4 4M19 9H5"/></svg></button>
+        </div>
+        <div class="cmt-tabs"><span class="t on">未解决</span><span class="t">全部</span><span class="t">提到我</span><span class="ai">✦ AI 总结</span></div>
+        <div class="cmt-empty">
+          <div class="ok">✓</div>
+          <b>没有未解决的评论</b>
+          已解决的评论在「全部」里查看
+        </div>
+        <div class="cmt-compose">写下你的评论，输入 @ 可提及成员；截图可直接粘贴<div class="send"><button class="btn">发表评论</button></div></div>
+      </aside>
+      </div>
+    </div>
+  </div>
+
+  <span class="pin p1">1</span>
+  <span class="pin p2">2</span>
+  <span class="pin p3">3</span>
+  <span class="pin p4">4</span>
+  <span class="pin p5">5</span>
+  <span class="pin p6">6</span>
+</div>
+
+<section class="spec" id="spec"></section>
+
+<script>
+const q = new URLSearchParams(location.search);
+const state = q.get("state") || "read";
+document.body.dataset.state = state;
+document.body.dataset.annot = q.get("annot") === "0" ? "0" : "1";
+if (q.get("cmt") === "0") document.querySelector(".cmt").classList.add("hidden");
+
+const caps = {
+  read: ["图 1 · 阅读态：目录 / 大纲分段切换 + 整栏收起入口", "1440×900 · 评论栏打开 · 目录 260px"],
+  collapsed: ["图 2 · 收起态：整栏隐藏，只留 26px 竖排「目录」轨", "1440×900 · 与工具条「宽屏」共用同一状态"],
+  edit: ["图 3 · 编辑态：格式条收进页头，紧贴 meta 行", "1440×900 · 页头无分割线 · 工具条 38px"]
+};
+const cards = {
+  read: [
+    ["1","分段控件代替下划线页签","24px 高的 2 段切换，选中项淡底深字；目录=跨文档导航，大纲=当前文档内定位，切换成本最低，又不同时占左栏高度。",["高 28px","段高 24px","gap 2px"]],
+    ["2","顶部「收起整栏」","面板头部右侧 26×26 图标按钮；收起后正文占满，展开入口变成竖轨，不再靠页面工具条兜底。",["26×26","hover 浅灰","aria-label"]],
+    ["3","左栏宽度可拖 220–420","默认 260px，6px 热区；双击复位，键盘 ←/→ 微调，宽度与收起状态都记在本机。",["默认 260px","范围 220–420","双击复位"]],
+    ["—","为何不改成同屏双栏","目录与大纲导航范围不同；同屏会同时吃掉左栏高度，还会让两种定位心智混在一起。只有出现高频对照场景才考虑宽屏拆双栏。",["替代方案","同屏 / 浮层","暂不采用"]]
+  ],
+  collapsed: [
+    ["4","26px 竖排「目录」轨","收起后左侧只留一个窄轨，竖排文字 + 面板图标；点轨任意位置恢复，状态与工具条「宽屏」同步。",["宽 26px","竖排 11px","sticky"]],
+    ["2","收起不是新状态","复用既有 wide 偏好（ds.reqDocWide），刷新、深链、工具条按钮与面板按钮读同一个值，避免两套折叠状态打架。",["ds.reqDocWide","单一来源","移动端禁用"]],
+    ["3","收回后正文宽度","评论栏打开时，1440 下正文列 550 → 774px，1024 下 278 → 528px；收起后不能再拖宽或切大纲，要先恢复。",["1440 +224px","1024 +250px","无横向溢出"]],
+    ["—","窄屏不提供收起","≤760 目录面板在正文上方，没有独立恢复入口；因此窄屏隐藏收起按钮与竖轨，避免「藏了没处点」。",["≤760","隐藏入口","不可 wide"]]
+  ],
+  edit: [
+    ["5","meta 行是工具条的锚点","标题 → meta →（编辑态）格式条 → 正文；页头去掉下分割线与下间距，三行读成一块，不再出现页头与画布之间的空档。",["meta 底→条顶 9px","页头 border 0","margin 0"]],
+    ["6","格式条收进页头","Univer ribbon 由 42 → 38px，分组间距 8→2px，按钮 6px 圆角、浅灰 hover，禁用项降灰；画布紧接工具条下方。",["条高 38px","分组 gap 2px","圆角 6px"]],
+    ["—","为何不留在画布上","挂在画布上的工具条会跟正文一起滚，并与页头之间留出固定空档；收进页头后滚动时整块页头吸顶，保存状态与格式操作始终同屏。",["替代方案","画布内 sticky","不采用"]],
+    ["—","正文不受影响","阅读态与编辑态共用同一正文列：1440 下正文宽 542（评论打开），1024 下 278；工具条只占页头纵向空间。",["正文宽不变","分栏不变","画布下移 38px"]]
+  ]
+};
+const [title, sub] = caps[state];
+const items = cards[state].map(c => `
+  <div class="card${c[0] === "—" ? " alt" : ""}">
+    <h5><i>${c[0]}</i>${c[1]}</h5>
+    <p>${c[2]}</p>
+    <div class="kv">${c[3].map(k => `<span>${k}</span>`).join("")}</div>
+  </div>`).join("");
+const stateNote = {
+  read: "阅读态：分段控件在左栏顶部，收起按钮同排右侧；评论栏打开时正文仍保持 ≥700px（1440）。",
+  collapsed: "收起态：目录整栏让位，竖轨成为唯一恢复入口；正文工具条「宽屏」同步为选中态。",
+  edit: "编辑态：格式条进入页头后，标题、meta、工具条、画布连续排列；滚动时整块页头吸在 44px 页面横条下方。"
+}[state];
+document.getElementById("spec").innerHTML = `
+  <div class="cap"><b>${title}</b><span>${sub}</span></div>
+  <div class="grid">${items}</div>
+  <div class="note-row"><span><b>说明</b> ${stateNote}</span><span><b>切换</b> ?state=read|collapsed|edit　?annot=0 隐藏编号　?cmt=0 关闭评论栏</span></div>`;
+</script>
+</body>
+</html>

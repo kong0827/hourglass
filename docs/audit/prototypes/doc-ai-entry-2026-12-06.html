@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 文档编辑 AI 入口 · 交互原型 · 2026-12-06</title>
+<style>
+/* 令牌与 frontend/css/tokens.css 对齐（只取原型用到的部分） */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-fg:#067647;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#EDEFF3;font-family:var(--font-sans);font-size:13px;color:var(--text);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg{display:block}
+[hidden]{display:none !important}
+
+.page{max-width:1440px;margin:0 auto;padding:20px 24px 40px}
+.page-head{display:flex;align-items:baseline;gap:12px;margin:0 0 14px 2px}
+.page-head h1{font-size:16px;margin:0}
+.page-head span{font-size:12px;color:var(--text-3)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.frame{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow-md);position:relative}
+.frame-tag{position:absolute;top:8px;left:10px;z-index:5;font-size:11px;font-weight:700;letter-spacing:.04em;color:var(--text-3);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-pill);padding:2px 8px}
+.frame-body{height:560px;position:relative;overflow:hidden;background:var(--bg-app)}
+.full{grid-column:1 / -1}
+.full .frame-body{height:600px}
+
+/* 顶部编辑工具条 */
+.editbar{position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--surface);border-bottom:1px solid var(--border);z-index:3}
+.crumb{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;min-width:0;flex:1}
+.crumb .proj{color:var(--text-3);font-weight:500}
+.crumb .sep{color:var(--text-4)}
+.crumb .cat{color:var(--text-2);font-weight:600}
+.saved{font-size:12px;color:var(--text-3);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.saved::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--success)}
+.acts{display:flex;align-items:center;gap:6px}
+.icon-btn{width:32px;height:30px;display:inline-grid;place-items:center;border-radius:var(--r-sm);color:var(--text-2)}
+.ai-entry{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--plum-border);background:var(--plum-soft);color:var(--plum-fg);font-size:13px;font-weight:600}
+.btn{height:30px;padding:0 12px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-weight:600}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+
+/* 格式条 */
+.ribbon{position:absolute;top:52px;left:0;right:0;height:44px;display:flex;align-items:center;gap:2px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--border);z-index:2}
+.ribbon .fbtn{height:28px;min-width:28px;display:inline-grid;place-items:center;border-radius:6px;color:var(--text-2);font-size:13px;padding:0 6px}
+.ribbon .vsep{width:1px;height:16px;background:var(--border);margin:0 6px}
+.ribbon .select{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border:1px solid var(--border);border-radius:6px;color:var(--text-2);font-size:12px}
+
+/* 纸面 */
+.paper{position:absolute;top:96px;left:0;right:0;bottom:0;overflow:auto;background:var(--bg-app)}
+.paper-inner{width:min(760px,92%);margin:0 auto;background:var(--surface);border-radius:2px;box-shadow:0 1px 2px rgba(16,24,40,.06);padding:34px 46px 80px;min-height:100%}
+.doc-title{font-size:24px;line-height:1.35;font-weight:700;margin:0 0 22px}
+h3{font-size:16px;margin:22px 0 10px}
+p{font-size:13.5px;line-height:1.8;color:var(--text);margin:0 0 10px}
+ol{margin:0 0 12px;padding-left:22px}
+ol li{font-size:13.5px;line-height:1.9;margin:2px 0}
+.sel{background:#FFE7A3;box-shadow:0 0 0 1px #F5C84C;border-radius:2px}
+.ctx-hint{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:4px 8px;border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:11px}
+.ctx-hint b{color:var(--text-2)}
+
+/* 选区浮条 */
+.selbar{position:absolute;display:flex;align-items:center;gap:2px;padding:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);z-index:6}
+.selbar button{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border-radius:6px;font-size:13px;color:var(--text);white-space:nowrap}
+.selbar button:hover{background:var(--surface-hover)}
+.selbar .ai{background:var(--plum-soft);color:var(--plum-fg);font-weight:700}
+.selbar .ai:hover{background:var(--plum-border)}
+.selbar .cm{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.selbar .ic{display:grid;place-items:center;color:currentColor}
+
+/* AI 动作菜单 */
+.aimenu{position:absolute;width:286px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);z-index:7;overflow:hidden}
+.aimenu-head{padding:10px 12px 8px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:2px}
+.aimenu-head b{font-size:12px;letter-spacing:.02em;color:var(--plum-fg);display:flex;align-items:center;gap:6px}
+.aimenu-head small{font-size:11px;color:var(--text-3)}
+.aimenu-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px;padding:6px}
+.aimenu-grid button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border-radius:6px;text-align:left}
+.aimenu-grid button:hover{background:var(--surface-sunken)}
+.aimenu-grid b{font-size:12.5px;font-weight:600;color:var(--text)}
+.aimenu-grid small{font-size:10.5px;color:var(--text-3);line-height:1.35}
+.aimenu-foot{border-top:1px solid var(--border);padding:6px 8px}
+.aimenu-foot button{display:flex;align-items:center;gap:7px;width:100%;padding:6px 6px;border-radius:6px;font-size:12.5px;color:var(--text-2)}
+.aimenu-foot button:hover{background:var(--surface-sunken)}
+.aimenu-foot em{font-style:normal;font-size:10.5px;color:var(--text-4)}
+
+/* 建议卡 */
+.card{position:absolute;width:390px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);z-index:8;overflow:hidden}
+.card-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border)}
+.card-head b{font-size:13px}
+.card-head .usage{margin-left:auto;font-size:11px;color:var(--text-3)}
+.card-x{width:24px;height:24px;border-radius:6px;color:var(--text-3);display:grid;place-items:center;font-size:15px}
+.card-body{padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.lbl{font-size:11px;font-weight:700;letter-spacing:.05em;color:var(--text-3);margin-bottom:4px}
+.orig{background:var(--surface-sunken);border-radius:6px;padding:7px 9px;font-size:12px;line-height:1.65;color:var(--text-2);max-height:74px;overflow:hidden}
+.sug{border:1px solid var(--plum-border);background:var(--plum-soft);border-radius:6px;padding:8px 10px;font-size:12.5px;line-height:1.7;color:var(--text)}
+.notes{margin:0;padding-left:16px;font-size:11.5px;line-height:1.7;color:var(--text-2)}
+.card-foot{display:flex;align-items:center;gap:6px;padding:9px 12px;border-top:1px solid var(--border)}
+.delta{font-size:11px;color:var(--text-3)}
+.spacer{flex:1}
+
+/* 斜杠菜单 */
+.slash{position:absolute;width:286px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);z-index:8;overflow:hidden}
+.slash-head{padding:8px 10px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--text-3)}
+.slash-list{display:flex;flex-direction:column;gap:1px;padding:0 6px 6px}
+.slash-list button{display:flex;align-items:center;gap:9px;width:100%;padding:6px 7px;border-radius:6px;text-align:left}
+.slash-list button:hover,.slash-list button.on{background:var(--surface-sunken)}
+.slash-ico{flex:none;width:26px;height:26px;border-radius:6px;display:grid;place-items:center;background:var(--surface-sunken);color:var(--text-2);font-size:10px;font-weight:700}
+.slash-ico.ai{background:var(--plum-soft);color:var(--plum-fg)}
+.slash-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.slash-txt b{font-size:12.5px;font-weight:600}
+.slash-txt small{font-size:10.5px;color:var(--text-3)}
+.slash-sep{height:1px;background:var(--border);margin:2px 7px}
+.slash-foot{padding:6px 10px 8px;border-top:1px solid var(--border);font-size:10.5px;color:var(--text-4)}
+
+/* 手机 */
+@media (max-width:900px){
+  .page{padding:12px}
+  .grid{grid-template-columns:1fr}
+  .frame-body{height:620px}
+  .paper-inner{width:100%;padding:22px 18px 60px}
+  .crumb .cat{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .acts .icon-btn.hide-m{display:none}
+  .selbar{max-width:calc(100% - 16px);overflow:auto}
+  .aimenu{width:min(286px,calc(100% - 16px))}
+  .card{width:calc(100% - 16px)}
+  .slash{width:min(286px,calc(100% - 16px))}
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <h1>文档编辑 AI 入口 · 交互原型</h1>
+    <span>2026-12-06 · 仅示意入口与结果卡，不改变现有保存链路</span>
+  </div>
+
+  <div class="grid">
+    <!-- A：划词浮条 + AI 动作菜单 -->
+    <section class="frame">
+      <span class="frame-tag">A · 划词 AI</span>
+      <div class="frame-body">
+        <div class="editbar">
+          <div class="crumb"><span class="proj">支付平台</span><span class="sep">/</span><span class="cat">统一支付网关 v2.2 交付说明</span></div>
+          <span class="saved">已保存</span>
+          <div class="acts">
+            <button class="ai-entry">✦ AI</button>
+            <button class="icon-btn" title="代码块">‹›</button>
+            <button class="icon-btn" title="大纲">☰</button>
+            <button class="icon-btn hide-m" title="分享">↗</button>
+            <button class="btn">发布</button>
+            <button class="btn primary">保存</button>
+          </div>
+        </div>
+        <div class="ribbon">
+          <button class="fbtn">↶</button><button class="fbtn">↷</button><span class="vsep"></span>
+          <button class="fbtn">🖌</button><button class="fbtn">📋 粘贴</button><span class="vsep"></span>
+          <button class="fbtn"><b>B</b></button><button class="fbtn"><i>I</i></button><button class="fbtn"><u>U</u></button>
+          <button class="fbtn">S</button><button class="fbtn">X²</button><button class="fbtn">X₂</button>
+          <span class="vsep"></span><span class="select">正文 ⌄</span><span class="select">11 ⌄</span>
+        </div>
+        <div class="paper">
+          <div class="paper-inner">
+            <h3 style="margin-top:0">发布步骤</h3>
+            <ol>
+              <li>发布前检查：回滚包、监控、值班人；</li>
+              <li class="sel">测试环境验证通过后进入生产灰度；</li>
+              <li>批次 1 观察 30 分钟，无异常后全量；</li>
+              <li>发布后核对核心指标与错误日志。</li>
+            </ol>
+            <div class="ctx-hint">✦ AI 只处理 <b>选中的这一段</b>，建议需点「替换」才写回，保存后可在历史版本恢复</div>
+            <h3>回滚方案</h3>
+            <p>保留上一稳定版本制品，出现 P0/P1 故障时 5 分钟内回滚，并同步业务方。</p>
+          </div>
+        </div>
+
+        <div class="selbar" style="left:150px;top:344px">
+          <button class="ai"><span class="ic">✦</span>AI</button>
+          <button class="cm"><span class="ic">💬</span>评论</button>
+          <button><span class="ic">🔗</span>复制链接</button>
+          <button><span class="ic">❞</span>引用转发</button>
+        </div>
+        <div class="aimenu" style="left:150px;top:382px">
+          <div class="aimenu-head">
+            <b>✦ AI 处理选中文字</b>
+            <small>只出建议；替换或插入后才进正文</small>
+          </div>
+          <div class="aimenu-grid">
+            <button><b>改写</b><small>更清楚</small></button>
+            <button><b>缩写</b><small>压到一半</small></button>
+            <button><b>扩写</b><small>补全细节</small></button>
+            <button><b>润色</b><small>只改表达</small></button>
+            <button><b>续写</b><small>接着往下写</small></button>
+            <button><b>补验收</b><small>可核对条件</small></button>
+            <button><b>解释</b><small>这段在说什么</small></button>
+            <button><b>翻译</b><small>中英互译</small></button>
+            <button><b>校对</b><small>错别字与术语</small></button>
+          </div>
+          <div class="aimenu-foot">
+            <button><span>✎</span>提要求…<em>先写一句要求再生成</em></button>
+            <button><span>☑</span>提为工作项<em>勾选确认后创建</em></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B：建议卡（翻译） -->
+    <section class="frame">
+      <span class="frame-tag">B · 建议卡</span>
+      <div class="frame-body">
+        <div class="editbar">
+          <div class="crumb"><span class="proj">支付平台</span><span class="sep">/</span><span class="cat">统一支付网关 v2.2 交付说明</span></div>
+          <span class="saved">有未保存修改</span>
+          <div class="acts">
+            <button class="ai-entry">✦ AI</button>
+            <button class="icon-btn hide-m" title="大纲">☰</button>
+            <button class="btn primary">保存</button>
+          </div>
+        </div>
+        <div class="ribbon">
+          <button class="fbtn">↶</button><button class="fbtn">↷</button><span class="vsep"></span>
+          <button class="fbtn"><b>B</b></button><button class="fbtn"><i>I</i></button><button class="fbtn"><u>U</u></button>
+          <span class="vsep"></span><span class="select">正文 ⌄</span><span class="select">11 ⌄</span>
+        </div>
+        <div class="paper">
+          <div class="paper-inner">
+            <h3 style="margin-top:0">发布步骤</h3>
+            <ol>
+              <li>发布前检查：回滚包、监控、值班人；</li>
+              <li class="sel">测试环境验证通过后进入生产灰度；</li>
+              <li>批次 1 观察 30 分钟，无异常后全量；</li>
+            </ol>
+            <h3>回滚方案</h3>
+            <p>保留上一稳定版本制品，出现 P0/P1 故障时 5 分钟内回滚，并同步业务方。</p>
+          </div>
+        </div>
+        <div class="card" style="left:132px;top:210px">
+          <div class="card-head">
+            <b>翻译建议</b><span class="usage">团队 AI · 1.1k tokens</span>
+            <button class="card-x">×</button>
+          </div>
+          <div class="card-body">
+            <div>
+              <div class="lbl">原句</div>
+              <div class="orig">测试环境验证通过后进入生产灰度；</div>
+            </div>
+            <div>
+              <div class="lbl">建议</div>
+              <div class="sug">Enter production canary after test environment verification passes;</div>
+            </div>
+            <div>
+              <div class="lbl">补充要求（选填）</div>
+              <div class="orig" style="background:var(--surface);border:1px solid var(--border);color:var(--text-4)">例如：面向非技术读者、更简洁、保留英文术语</div>
+            </div>
+          </div>
+          <div class="card-foot">
+            <span class="delta">17 字 → 12 词</span><span class="spacer"></span>
+            <button class="btn">重新生成</button><button class="btn">复制</button><button class="btn primary">替换</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- C：斜杠菜单 AI 组 -->
+    <section class="frame">
+      <span class="frame-tag">C · 斜杠 AI</span>
+      <div class="frame-body">
+        <div class="editbar">
+          <div class="crumb"><span class="proj">支付平台</span><span class="sep">/</span><span class="cat">统一支付网关 v2.2 交付说明</span></div>
+          <span class="saved">已保存</span>
+          <div class="acts">
+            <button class="ai-entry">✦ AI</button>
+            <button class="icon-btn hide-m" title="大纲">☰</button>
+            <button class="btn primary">保存</button>
+          </div>
+        </div>
+        <div class="ribbon">
+          <button class="fbtn">↶</button><button class="fbtn">↷</button><span class="vsep"></span>
+          <button class="fbtn"><b>B</b></button><button class="fbtn"><i>I</i></button><button class="fbtn"><u>U</u></button>
+          <span class="vsep"></span><span class="select">正文 ⌄</span><span class="select">11 ⌄</span>
+        </div>
+        <div class="paper">
+          <div class="paper-inner">
+            <h3 style="margin-top:0">回滚方案</h3>
+            <p>保留上一稳定版本制品，出现 P0/P1 故障时 5 分钟内回滚，并同步业务方。</p>
+            <p style="color:var(--text-4)">按输入 / 输出 / 异常三段补充回滚演练记录｜</p>
+            <p style="color:var(--text-4)">开始写…</p>
+          </div>
+        </div>
+        <div class="slash" style="left:132px;top:250px">
+          <div class="slash-head">AI 写作</div>
+          <div class="slash-list">
+            <button class="on"><span class="slash-ico ai">AI</span><span class="slash-txt"><b>AI 续写</b><small>顺着上一段继续写，插入当前位置</small></span></button>
+            <button><span class="slash-ico ai">AI</span><span class="slash-txt"><b>AI 扩写上一段</b><small>把上一段展开得更完整</small></span></button>
+            <button><span class="slash-ico ai">AI</span><span class="slash-txt"><b>AI 润色上一段</b><small>只改表达，不改事实</small></span></button>
+            <button><span class="slash-ico ai">AI</span><span class="slash-txt"><b>AI 补验收标准</b><small>按上一段生成可核对清单</small></span></button>
+            <button><span class="slash-ico ai">AI</span><span class="slash-txt"><b>AI 翻译上一段</b><small>中英互译，保留术语</small></span></button>
+          </div>
+          <div class="slash-sep"></div>
+          <div class="slash-head" style="padding-top:4px">格式</div>
+          <div class="slash-list">
+            <button><span class="slash-ico">H1</span><span class="slash-txt"><b>标题 1</b><small>大标题</small></span></button>
+            <button><span class="slash-ico">H2</span><span class="slash-txt"><b>标题 2</b><small>二级标题</small></span></button>
+            <button><span class="slash-ico">•</span><span class="slash-txt"><b>无序列表</b><small>项目符号列表</small></span></button>
+          </div>
+          <div class="slash-foot">↑↓ 选择 · Enter 插入 · Esc 关闭</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- D：手机 390 形态 -->
+    <section class="frame">
+      <span class="frame-tag">D · 390 常驻入口</span>
+      <div class="frame-body" style="background:#EDEFF3;padding:10px">
+        <div style="width:370px;height:580px;margin:0 auto;background:var(--bg-app);border-radius:16px;overflow:hidden;position:relative;box-shadow:var(--shadow-lg)">
+          <div class="editbar" style="padding:0 10px;gap:6px">
+            <div class="crumb" style="font-size:12px"><span class="proj">支付平台</span><span class="sep">/</span><span class="cat">统一支付网关…</span></div>
+            <div class="acts">
+              <button class="ai-entry" style="padding:0 8px">✦</button>
+              <button class="btn primary" style="padding:0 8px">保存</button>
+            </div>
+          </div>
+          <div class="ribbon" style="padding:0 8px;overflow:hidden">
+            <button class="fbtn">↶</button><button class="fbtn">↷</button><span class="vsep"></span>
+            <button class="fbtn"><b>B</b></button><button class="fbtn"><i>I</i></button><button class="fbtn"><u>U</u></button>
+            <span class="vsep"></span><span class="select">正文 ⌄</span>
+          </div>
+          <div class="paper" style="top:96px">
+            <div class="paper-inner">
+              <h3 style="margin-top:0;font-size:15px">发布步骤</h3>
+              <ol>
+                <li>发布前检查：回滚包、监控、值班人；</li>
+                <li class="sel">测试环境验证通过后进入生产灰度；</li>
+                <li>批次 1 观察 30 分钟，无异常后全量；</li>
+              </ol>
+              <h3 style="font-size:15px">回滚方案</h3>
+              <p>保留上一稳定版本制品，出现 P0/P1 故障时 5 分钟内回滚。</p>
+            </div>
+          </div>
+          <div class="selbar" style="left:8px;top:330px;max-width:354px;overflow:auto">
+            <button class="ai"><span class="ic">✦</span>AI</button>
+            <button class="cm"><span class="ic">💬</span>评论</button>
+            <button><span class="ic">🔗</span>链接</button>
+            <button><span class="ic">❞</span>引用</button>
+          </div>
+          <div class="aimenu" style="left:8px;top:368px;width:286px">
+            <div class="aimenu-head"><b>✦ AI 处理选中文字</b><small>只出建议；替换或插入后才进正文</small></div>
+            <div class="aimenu-grid">
+              <button><b>改写</b><small>更清楚</small></button>
+              <button><b>缩写</b><small>压到一半</small></button>
+              <button><b>扩写</b><small>补全细节</small></button>
+              <button><b>润色</b><small>只改表达</small></button>
+              <button><b>续写</b><small>接着写</small></button>
+              <button><b>补验收</b><small>可核对</small></button>
+              <button><b>解释</b><small>讲清楚</small></button>
+              <button><b>翻译</b><small>中英互译</small></button>
+              <button><b>校对</b><small>错别字</small></button>
+            </div>
+            <div class="aimenu-foot">
+              <button><span>✎</span>提要求…</button>
+              <button><span>☑</span>提为工作项</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>

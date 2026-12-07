@@ -214,8 +214,8 @@ try{
   await call("Page.navigate", { url: BASE + "/login.html" });
   await login();
 
-  console.log("\n[A] 默认布局：评论展开、正文加宽、目录可调宽");
-  await evaluate(`localStorage.removeItem("ds.rrdCommentsOpen"); true`);
+  console.log("\n[A] 默认布局：1440 评论收起、正文加宽、目录可调宽");
+  await evaluate(`localStorage.removeItem("ds.rrdCommentsOpen"); localStorage.removeItem("ds.reqDocTreeFold"); true`);
   await openDoc(DOC);
   const layout = await evaluate(`(() => {
     const rd = document.getElementById("reqDocReader");
@@ -234,13 +234,26 @@ try{
       tocInPanel: !!document.querySelector("#reqDocSplitOutline #rrdToc"),
       tocTab: (() => { const t = document.querySelector('[data-rsp-tab="toc"]'); return !!t && !t.hidden; })() };
   })()`);
-  assert(layout.withComments, "评论侧栏默认展开（1440，阅读上下文常驻）");
+  assert(!layout.withComments, "1440 评论默认收起，正文拿满阅读宽");
   assert(layout.bodyMax === "860px" || layout.bodyMax === "calc(860px)", "正文栏最大宽 860（实际 " + layout.bodyMax + "）");
-  assert(layout.bodyW >= 480, "1440 下评论展开时正文仍不小于 480（实际 " + layout.bodyW + "）");
+  assert(layout.bodyW >= 720, "1440 评论收起时正文不小于 720（实际 " + layout.bodyW + "）");
   assert(layout.resizer && layout.treeWvar === "260px", "左树分隔条存在且默认 260px");
   assert(layout.commentBtn, "评论入口仍在工具栏");
   assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0, "可见范围 chip 在标题旁、顶部工具条有「编辑」按钮（实际「" + layout.editCta + "」）");
   assert(layout.tocInPanel && layout.tocTab, "大纲在左栏「目录 / 大纲」页签里，正文不再被挤占");
+  /* 评论改为按需展开：点工具栏入口后再检查并排宽度与评论内容 */
+  await click("#rrdCommentsBtn");
+  await waitFor(`document.getElementById("reqDocReader").classList.contains("with-comments")`, "评论侧栏展开", 8000);
+  const opened = await evaluate(`(() => {
+    const rd = document.getElementById("reqDocReader");
+    const panel = document.getElementById("rrdComments");
+    const body = document.getElementById("reqDocReaderBody");
+    return { withComments: rd.classList.contains("with-comments"),
+      panelShown: !!panel && !panel.hidden && panel.getClientRects().length > 0,
+      bodyW: Math.round(body.getBoundingClientRect().width) };
+  })()`);
+  assert(opened.withComments && opened.panelShown, "点工具栏评论入口后侧栏展开");
+  assert(opened.bodyW >= 480, "1440 下评论展开时正文仍不小于 480（实际 " + opened.bodyW + "）");
   await waitFor(`!!document.querySelector("#rrdComments .reqdoc-comment-body")`, "评论正文直接展示", 15000);
   const cmt = await evaluate(`(() => {
     const body = document.querySelector("#rrdComments .reqdoc-comment-body");

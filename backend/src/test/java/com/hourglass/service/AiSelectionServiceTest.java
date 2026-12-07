@@ -84,8 +84,109 @@ class AiSelectionServiceTest {
         assertEquals("continue", AiSelectionService.normalizeAction("CONTINUE"));
         assertEquals("polish", AiSelectionService.normalizeAction(" polish "));
         assertEquals("acceptance", AiSelectionService.normalizeAction("Acceptance"));
+        assertEquals("summarize", AiSelectionService.normalizeAction("Summarize"));
         assertEquals(400, assertThrows(AppException.class,
-                () -> AiSelectionService.normalizeAction("translate")).getCode());
+                () -> AiSelectionService.normalizeAction("squash")).getCode());
+    }
+
+    @Test
+    void normalizeActionAcceptsTranslateAndProofread() {
+        assertEquals("translate", AiSelectionService.normalizeAction(" Translate "));
+        assertEquals("proofread", AiSelectionService.normalizeAction("PROOFREAD"));
+    }
+
+    /** 翻译：纯文本结果，提示词按语向给出；在线文档的 univer 格式也走这条链路 */
+    @Test
+    void translateReturnsPlainTextAndPromptsDirection() {
+        RequirementDocService docService = mock(RequirementDocService.class);
+        AiConfigService configService = mock(AiConfigService.class);
+        AiClient client = mock(AiClient.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId("doc1");
+        doc.setTitle("发布说明");
+        doc.setFormat("univer");
+        when(docService.getVisible("w1", "u1", "doc1")).thenReturn(doc);
+        when(configService.resolve("u1", "w1")).thenReturn(new com.hourglass.dto.AiConfig());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "\"Enter production canary after test environment verification passes.\"";
+        when(client.chat(any(), any(), any(), anyBoolean())).thenReturn(reply);
+
+        AiSelectionService svc = new AiSelectionService(docService, configService, client, taskMapper);
+        AiSelectionRequest req = new AiSelectionRequest();
+        req.setAction("translate");
+        req.setSelection("测试环境验证通过后进入生产灰度。");
+        req.setFormat("univer");
+
+        com.hourglass.dto.AiSelectionResponse res = svc.transform("u1", "w1", "doc1", req);
+        assertEquals("translate", res.getAction());
+        assertEquals("Enter production canary after test environment verification passes.", res.getText());
+        assertEquals(0, res.getNotes().size());
+
+        org.mockito.ArgumentCaptor<String> userPrompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), any(), userPrompt.capture(), anyBoolean());
+        assertTrue(userPrompt.getValue().contains("请翻译这段文字"));
+    }
+
+    /** 总结：只产出要点列表，纯文本结果、不带假设，也不参与替换写回 */
+    @Test
+    void summarizeReturnsPlainBullets() {
+        RequirementDocService docService = mock(RequirementDocService.class);
+        AiConfigService configService = mock(AiConfigService.class);
+        AiClient client = mock(AiClient.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId("doc1");
+        doc.setTitle("结算说明");
+        doc.setFormat("univer");
+        when(docService.getVisible("w1", "u1", "doc1")).thenReturn(doc);
+        when(configService.resolve("u1", "w1")).thenReturn(new com.hourglass.dto.AiConfig());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "```text\n- 出金前先校验账户状态\n- 同一流水号只能出金一次\n```";
+        when(client.chat(any(), any(), any(), anyBoolean())).thenReturn(reply);
+
+        AiSelectionService svc = new AiSelectionService(docService, configService, client, taskMapper);
+        AiSelectionRequest req = new AiSelectionRequest();
+        req.setAction("summarize");
+        req.setSelection("出金流程分为三步：先校验账户状态，再校验流水号，最后出金。");
+
+        com.hourglass.dto.AiSelectionResponse res = svc.transform("u1", "w1", "doc1", req);
+        assertEquals("summarize", res.getAction());
+        assertEquals("- 出金前先校验账户状态\n- 同一流水号只能出金一次", res.getText());
+        assertEquals(0, res.getNotes().size());
+
+        org.mockito.ArgumentCaptor<String> userPrompt = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), any(), userPrompt.capture(), anyBoolean());
+        assertTrue(userPrompt.getValue().contains("请总结这段文字"));
+    }
+
+    /** 校对：正文与「校对发现」分开；发现项只展示，不随替换写回 */
+    @Test
+    void proofreadKeepsNotesOutOfText() {
+        RequirementDocService docService = mock(RequirementDocService.class);
+        AiConfigService configService = mock(AiConfigService.class);
+        AiClient client = mock(AiClient.class);
+        TaskMapper taskMapper = mock(TaskMapper.class);
+        RequirementDoc doc = new RequirementDoc();
+        doc.setId("doc1");
+        doc.setTitle("发布说明");
+        doc.setFormat("univer");
+        when(docService.getVisible("w1", "u1", "doc1")).thenReturn(doc);
+        when(configService.resolve("u1", "w1")).thenReturn(new com.hourglass.dto.AiConfig());
+        AiClient.Reply reply = new AiClient.Reply();
+        reply.content = "{\"text\":\"测试环境验证通过后，再进入生产灰度。\",\"notes\":[\"「后进入」→「再进入」\"]}";
+        when(client.chat(any(), any(), any(), anyBoolean())).thenReturn(reply);
+
+        AiSelectionService svc = new AiSelectionService(docService, configService, client, taskMapper);
+        AiSelectionRequest req = new AiSelectionRequest();
+        req.setAction("proofread");
+        req.setSelection("测试环境验证通过后进入生产灰度。");
+
+        com.hourglass.dto.AiSelectionResponse res = svc.transform("u1", "w1", "doc1", req);
+        assertEquals("proofread", res.getAction());
+        assertEquals("测试环境验证通过后，再进入生产灰度。", res.getText());
+        assertEquals(1, res.getNotes().size());
+        assertEquals("「后进入」→「再进入」", res.getNotes().get(0));
     }
 
     /** 续写：正文与假设分开；补验收标准：正文是列表、假设单独展示 */

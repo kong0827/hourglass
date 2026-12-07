@@ -2,7 +2,8 @@
    用法：node tools/e2e/plan-layout.mjs
    环境变量：E2E_BASE（默认本地 8081）、E2E_USER / E2E_PASS（默认 admin / admin123）
    背景：用例表的九列栅格曾覆盖计划行（主体被压到 50px）和计划内用例行（主体 96px），
-   标题逐字换行把整行撑成竖条。这里断言两类行各自只有四格 / 五格且主体有正常宽度。 */
+   标题逐字换行把整行撑成竖条。这里断言计划行五格（批量勾选 / 状态 / 主体 / 计数 / 操作）、
+   计划内用例行五格，且主体有正常宽度。 */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -172,7 +173,7 @@ try{
       mainW: Math.round(main.getBoundingClientRect().width) };
   })()`);
   console.log("  计划行：" + JSON.stringify(planRow));
-  assert(planRow && planRow.cols === 4, "计划行是四格栅格（状态 / 主体 / 计数 / 操作）");
+  assert(planRow && planRow.cols === 5, "计划行是五格栅格（勾选 / 状态 / 主体 / 计数 / 操作）");
   assert(planRow && planRow.mainW >= 240, "计划行主体宽度正常（" + (planRow && planRow.mainW) + "px >= 240px）");
   assert(planRow && planRow.h <= 90, "计划行没有被逐字换行撑高（" + (planRow && planRow.h) + "px <= 90px）");
 

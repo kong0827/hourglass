@@ -1,6 +1,6 @@
 /* 文档摘要 / 引用问答 / 写作动作 E2E（P1-2）
    覆盖：
-     A 阅读页 AI 菜单出现「生成摘要 / 提问文档」，点击后带文档 ID 调对应接口；
+     A 阅读页 AI 菜单出现「生成摘要 / 提问文档 / 整理目录 / 总结评论」，点击后带文档 ID 调对应接口；
      B 摘要结果板渲染摘要、章节回跳与用量，点章节关闭结果板并留在阅读页；
      C 提问带问题发出，回答与引用（含引文）渲染，点引用关闭结果板；
      D 编辑页 AI 菜单同样有摘要 / 提问入口；
@@ -95,7 +95,13 @@ const AI_MOCK = `(() => {
             longRunning: true, resultKind: "audit", available: true },
           { id: "reqdoc.testcases", name: "生成测试用例", summary: "从文档生成测试用例草稿",
             contexts: ["reqdoc.reader", "reqdoc.editor"], requiresWrite: true, requiresProject: true,
-            longRunning: true, resultKind: "testcase_draft", available: true }
+            longRunning: true, resultKind: "testcase_draft", available: true },
+          { id: "reqdoc.toc", name: "整理目录", summary: "读标题树提出移动建议",
+            contexts: ["reqdoc.reader", "reqdoc.editor"], requiresWrite: true, requiresProject: false,
+            longRunning: true, resultKind: "toc_plan", available: true },
+          { id: "reqdoc.comment_summary", name: "总结评论", summary: "总结评论的结论与待办",
+            contexts: ["reqdoc.reader", "reqdoc.editor"], requiresWrite: false, requiresProject: false,
+            longRunning: true, resultKind: "markdown", available: true }
         ]
       }));
     }
@@ -219,6 +225,36 @@ try{
     throw new Error("等待超时：" + label + "（最后：" + JSON.stringify(last) + "）");
   };
   const click = sel => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if(!el) return false; el.click(); return true; })()`);
+  const apiGet = path => evaluate(`(async () => {
+    const { API } = await import("./js/core/api.js");
+    return await API.get(${JSON.stringify(path)});
+  })()`);
+  const clickCanvas = async () => {
+    const r = await evaluate(`(() => { const c = document.querySelector("#reqDocUniverBody canvas");
+      const b = c.getBoundingClientRect(); return { x: b.left + 120, y: b.top + 120 }; })()`);
+    for(const type of ["mousePressed", "mouseReleased"]){
+      await call("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "left", clickCount: 1 });
+    }
+    await sleep(350);
+  };
+  const key = async (ch, code, vk, modifiers = 0) => {
+    await call("Input.dispatchKeyEvent", { type: "keyDown", modifiers, key: ch, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+    await call("Input.dispatchKeyEvent", { type: "keyUp", modifiers, key: ch, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  };
+  /* Markdown 文档打开即升级为 Univer：选区走画布，键盘全选后补一次合成 mouseup 触发浮条 */
+  const selectAllAndBubble = async () => {
+    await clickCanvas();
+    for(let n = 0; n < 2; n++){ await key("a", "KeyA", 65, process.platform === "darwin" ? 4 : 2); await sleep(200); }
+    await evaluate(`(() => {
+      const c = document.querySelector("#reqDocUniverBody canvas");
+      const b = c.getBoundingClientRect();
+      c.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: b.left + b.width / 2,
+        clientY: b.top + b.height / 2, button: 0 }));
+      return true;
+    })()`);
+    await waitFor(`(() => { const el = document.getElementById("rdeSelbar"); return !!el && !el.hidden; })()`,
+      "选区浮条出现", 8000);
+  };
 
   console.log("文档摘要 / 引用问答 / 写作动作端到端验证（真实后端，AI 接口 mock）\n  地址：" + BASE);
   await call("Page.addScriptToEvaluateOnNewDocument", { source: AI_MOCK });
@@ -243,12 +279,14 @@ try{
   console.log("\n[A] 阅读页摘要入口与结果");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC)}, -1)); true`);
   await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "打开文档", 20000);
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
   await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开", 8000);
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="summary"]')`), "菜单出现「生成摘要」");
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="ask"]')`), "菜单出现「提问文档」");
   assert(await evaluate(`document.querySelector('#rrdAiMenu [data-rrd-ai-act="summary"]').getAttribute("data-ai-cap")`) === "reqdoc.summary",
     "摘要挂能力 ID");
+  assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="toc"]')`), "菜单出现「整理目录」");
+  assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="comment_summary"]')`), "菜单出现「总结评论」");
   await shot("reader-menu");
 
   await click('#rrdAiMenu [data-rrd-ai-act="summary"]');
@@ -270,7 +308,7 @@ try{
   assert(true, "章节回跳后仍在阅读页");
 
   console.log("\n[B] 阅读页提问与引用");
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
   await click('#rrdAiMenu [data-rrd-ai-act="ask"]');
   await waitFor(`document.getElementById("dlgAiInsight").classList.contains("open")
     && !document.getElementById("aiInsightAskPane").hidden`, "提问结果板打开", 8000);
@@ -324,42 +362,33 @@ try{
 
   console.log("\n[D] 写作动作：续写只给建议，确认后才插入");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(DOC)})); true`);
-  await waitFor(`!!document.getElementById("reqDocMdCanvas") && !document.getElementById("reqDocEditPage").hidden`,
-    "重新打开编辑页", 25000);
-  await waitFor(`!!document.getElementById("reqDocMdCanvas")`, "Markdown 正文就绪", 10000);
-  const picked = await evaluate(`(() => {
-    const ta = document.getElementById("reqDocMdCanvas");
-    const key = "接口：POST /api/login，参数 username、password";
-    const start = ta.value.indexOf(key);
-    if(start < 0) return false;
-    ta.focus(); ta.setSelectionRange(start, start + key.length);
-    ta.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 420, clientY: 320 }));
-    return true;
-  })()`);
-  assert(picked, "选中一段正文");
-  await waitFor(`document.querySelector(".rda-bubble") && !document.querySelector(".rda-bubble").hidden`, "选区工具条出现", 6000);
-  assert(await evaluate(`!!document.querySelector('.rda-bubble [data-rda-act="continue"]')`), "工具条含「续写」");
-  assert(await evaluate(`!!document.querySelector('.rda-bubble [data-rda-act="polish"]')`), "工具条含「润色」");
-  assert(await evaluate(`!!document.querySelector('.rda-bubble [data-rda-act="acceptance"]')`), "工具条含「验收」");
+  await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.querySelector("#reqDocUniverBody canvas")`,
+    "重新打开编辑页（Markdown 已升级 Univer）", 25000);
+  await selectAllAndBubble();
+  await click("#rdeSelbar [data-rde-act='ai']");
+  await waitFor(`(() => { const el = document.querySelector(".rda-ai-menu"); return !!el && !el.hidden; })()`, "划词 AI 菜单打开", 6000);
+  assert(await evaluate(`!!document.querySelector(".rda-ai-menu [data-rda-ai='continue']")`), "AI 菜单含「续写」");
+  assert(await evaluate(`!!document.querySelector(".rda-ai-menu [data-rda-ai='polish']")`), "AI 菜单含「润色」");
+  assert(await evaluate(`!!document.querySelector(".rda-ai-menu [data-rda-ai='acceptance']")`), "AI 菜单含「补验收」");
   await shot("selection");
 
-  await click('.rda-bubble [data-rda-act="continue"]');
+  await click(".rda-ai-menu [data-rda-ai='continue']");
   await waitFor(`!!document.querySelector('.rda-card [data-rda="insert"]')`, "续写建议卡片带「插入到下方」", 8000);
   const selReq = await evaluate("window.__aiSelReq");
   assert(selReq && selReq.action === "continue", "续写动作随请求发出");
   assert(selReq && selReq.selection.indexOf("POST /api/login") >= 0, "请求带选中原文");
-  const beforeVal = await evaluate(`document.getElementById("reqDocMdCanvas").value`);
-  assert(beforeVal.indexOf("补充：锁定期间返回 423。") < 0, "建议未自动写回正文");
+  const beforeDoc = await apiGet("/api/req-docs/" + DOC);
+  assert(String(beforeDoc && beforeDoc.content).indexOf("补充：锁定期间返回 423。") < 0, "建议未自动写回正文");
   const notes = await evaluate(`document.querySelector(".rda-card .rda-notes") ? document.querySelector(".rda-card .rda-notes").textContent : ""`);
   assert(notes.indexOf("锁定阈值") >= 0, "待确认假设只在卡片展示");
   await shot("continue-card");
 
   await click('.rda-card [data-rda="insert"]');
-  await waitFor(`document.getElementById("reqDocMdCanvas").value.indexOf("补充：锁定期间返回 423。") >= 0`, "插入落到正文", 8000);
-  const dirty = await evaluate(`import("./js/views/requirements.js").then(m => m.reqDocDirty)`);
-  assert(dirty === true, "插入后标记未保存");
-  const toastText = await evaluate(`(document.getElementById("toastWrap")||{}).textContent || ""`);
-  assert(toastText.indexOf("已插入") >= 0, "插入成功提示");
+  await waitFor(`import("./js/views/requirements.js").then(m => m.reqDocDirty)`, "插入后标记未保存", 8000);
+  await click("#reqDocSave");
+  await waitFor(`!document.getElementById("reqDocSaved").classList.contains("is-dirty")`, "保存完成", 12000);
+  const afterDoc = await apiGet("/api/req-docs/" + DOC);
+  assert(String(afterDoc && afterDoc.content).indexOf("补充：锁定期间返回 423。") >= 0, "插入并保存后落到正文");
 
   await sleep(300);
   const errors = cdp.errors.filter(e => !/favicon/.test(e));

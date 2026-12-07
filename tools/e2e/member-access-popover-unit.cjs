@@ -34,9 +34,9 @@ function projectData(wsId){
     wsId,
     projects:[{id:'P1',name:'项目一'},{id:'P2',name:'项目二'},{id:'P3',name:'项目三'}],
     grants:[
-      {userId:'U2',projectId:'P2',access:'write'},
-      {userId:'U2',projectId:'P3',access:'test'},
-      {userId:'U3',projectId:'P1',access:'read'}
+      {userId:'U2',projectId:'P2',access:'write',origin:'project'},
+      {userId:'U2',projectId:'P3',access:'test',origin:'project'},
+      {userId:'U3',projectId:'P1',access:'read',origin:'project'}
     ]
   };
 }
@@ -47,6 +47,7 @@ function setup(){
   const documentListeners = {}, windowListeners = {};
   const document = {
     body:{appendChild(){}},
+    documentElement:{clientWidth:1440,clientHeight:900,scrollWidth:1440},
     createElement:()=>element(),
     querySelectorAll:()=>[],
     addEventListener(t,fn){documentListeners[t]=fn;}
@@ -76,6 +77,7 @@ function setup(){
   };
   const context = vm.createContext({
     document,window,API,UI,rt,$:id=>elements[id],settingsTab:'members',
+    wsMemberList:{ querySelector(){ return null; }, innerHTML:'' },
     esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),
     icon:()=>'',toast:(msg,kind)=>notices.push({msg,kind}),
     renderMemberRows(){},renderProjectAccess(){},encodeURIComponent,Promise,Date
@@ -84,8 +86,9 @@ function setup(){
   const members = source.slice(source.indexOf('function memberById('), source.indexOf('function canBulkMembers('));
   const exception = source.slice(source.indexOf('function memberExceptionInfo('), source.indexOf('var MEMBER_CHEV'));
   const access = source.slice(source.indexOf('var ACCESS_OPTIONS'), source.indexOf('function loadProjectAccess('));
+  const helpers = source.slice(source.indexOf('function accessRaw('), source.indexOf('var MEMBER_CHEV'));
   const popover = source.slice(source.indexOf('/* ---------- 项目权限浮层：草稿一次保存 ---------- */'), source.indexOf('/* ---------- 批量设置'));
-  vm.runInContext([state,members,exception,access,popover].join('\n'), context);
+  vm.runInContext([state,members,exception,access,helpers,popover].join('\n'), context);
   return {context,elements,pop,anchor,requests,gets,notices,confirms,documentListeners,windowListeners,API,UI,rt};
 }
 function change(h, projectId, value){

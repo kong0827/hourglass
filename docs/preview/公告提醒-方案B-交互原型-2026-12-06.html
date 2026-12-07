@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 公告提醒（方案 B 简化版）交互原型 2026-12-06</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --tbl-head:#F9FAFB; --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ease-out:cubic-bezier(.2,.8,.2,1); --dur-fast:120ms; --dur-base:180ms;
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --topbar-h:46px; --sidebar-w:216px;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{margin:0;font-family:var(--font);color:var(--text);background:#0F172A;font-size:13px;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;overflow:hidden;}
+button{font-family:inherit;}
+a{color:inherit;text-decoration:none;}
+
+/* ---------- proto chrome ---------- */
+.proto-bar{height:48px;display:flex;align-items:center;gap:6px;padding:0 16px;background:#111827;color:#E5E7EB;}
+.proto-title{font-size:12px;font-weight:600;letter-spacing:.2px;margin-right:10px;white-space:nowrap;}
+.proto-title span{color:#9CA3AF;font-weight:400;margin-left:6px;}
+.pb-btn{flex:none;white-space:nowrap;border:1px solid #374151;background:#1F2937;color:#D1D5DB;font-size:12px;
+  height:28px;padding:0 12px;border-radius:6px;cursor:pointer;transition:background var(--dur-fast),color var(--dur-fast),border-color var(--dur-fast);}
+.pb-btn:hover{background:#374151;color:#F9FAFB;}
+.pb-btn.on{background:var(--primary);border-color:var(--primary);color:#fff;}
+.proto-note{margin-left:auto;font-size:11.5px;color:#6B7280;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+.stage{padding:16px;display:flex;justify-content:center;align-items:flex-start;}
+.app{width:1440px;height:860px;background:var(--bg-app);border-radius:12px;overflow:hidden;
+  display:flex;flex-direction:column;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.35);flex:none;}
+
+/* ---------- app shell ---------- */
+.topbar{height:var(--topbar-h);flex:none;background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 16px;gap:12px;position:relative;z-index:2;}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:14px;letter-spacing:.2px;width:200px;}
+.brand-mark{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#2563EB,#7A5AF8);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;}
+.tb-spacer{flex:1;}
+.tb-icon{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--text-3);position:relative;cursor:default;}
+.tb-icon:hover{background:var(--surface-hover);}
+.tb-dot{position:absolute;top:7px;right:7px;min-width:14px;height:14px;border-radius:var(--r-pill);background:var(--danger);
+  color:#fff;font-size:9px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 3px;border:1.5px solid var(--surface);}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;}
+
+.shell-body{flex:1;display:flex;min-height:0;}
+.sidebar{width:var(--sidebar-w);flex:none;background:var(--surface);border-right:1px solid var(--border);padding:10px 10px 16px;}
+.side-label{font-size:11px;color:var(--text-4);padding:10px 10px 6px;letter-spacing:.3px;}
+.side-item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);
+  color:var(--text-2);font-size:13px;margin-bottom:2px;}
+.side-item .si-ic{width:16px;display:flex;justify-content:center;color:var(--text-3);}
+.si-dot{width:7px;height:7px;border-radius:2px;background:var(--border-strong);display:block;}
+.side-item.on .si-dot{background:var(--primary);}
+.side-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.side-item.on .si-ic{color:var(--primary-fg);}
+.content{flex:1;min-width:0;padding:20px 24px;overflow:auto;}
+
+/* ---------- page bits ---------- */
+.page-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px;}
+.page-title{font-size:18px;font-weight:600;letter-spacing:.1px;margin:0;}
+.page-sub{margin:5px 0 0;font-size:12.5px;color:var(--text-3);line-height:1.6;}
+.page-head .ph-actions{margin-left:auto;display:flex;gap:8px;}
+
+.btn{height:32px;border-radius:var(--r-sm);font-size:13px;font-weight:500;padding:0 14px;border:1px solid var(--border);
+  background:var(--surface);color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;gap:6px;
+  transition:background var(--dur-fast),border-color var(--dur-fast);}
+.btn:hover{background:var(--surface-hover);}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#fff;}
+.btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);}
+.btn-sm{height:28px;font-size:12.5px;padding:0 12px;}
+
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);}
+.editor{margin-bottom:16px;padding:16px 18px 14px;}
+.editor-head{display:flex;align-items:center;gap:8px;margin-bottom:14px;}
+.editor-title{font-size:13.5px;font-weight:600;}
+.editor-tag{font-size:11px;color:var(--text-3);background:var(--surface-sunken);border:1px solid var(--border);
+  border-radius:var(--r-pill);padding:1px 8px;}
+.editor-tag.editing{color:var(--primary-fg);background:var(--primary-soft);border-color:var(--primary-border);}
+.form-row{margin-bottom:12px;}
+.form-label{display:block;font-size:12px;color:var(--text-2);font-weight:500;margin-bottom:6px;}
+.form-label em{font-style:normal;color:var(--danger);margin-left:2px;}
+.input,.textarea{width:100%;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);
+  padding:7px 10px;font-size:13px;color:var(--text);font-family:inherit;outline:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast);}
+.input{height:34px;}
+.textarea{min-height:82px;resize:vertical;line-height:1.7;}
+.input:focus,.textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+.form-hint{font-size:11.5px;color:var(--text-4);margin-top:5px;line-height:1.6;}
+.seg{display:flex;gap:8px;}
+.seg-opt{flex:1;display:flex;gap:9px;padding:9px 11px;border:1px solid var(--border);border-radius:var(--r-md);
+  background:var(--surface);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast);}
+.seg-opt:hover{border-color:var(--border-strong);}
+.seg-opt.on{border-color:var(--primary);background:var(--primary-soft);}
+.seg-dot{width:15px;height:15px;border-radius:50%;border:1.5px solid var(--border-strong);flex:none;margin-top:1px;position:relative;}
+.seg-opt.on .seg-dot{border-color:var(--primary);}
+.seg-opt.on .seg-dot::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--primary);}
+.seg-t{font-size:12.5px;font-weight:600;}
+.seg-d{font-size:11.5px;color:var(--text-3);margin-top:2px;line-height:1.5;}
+.editor-foot{display:flex;align-items:center;gap:8px;padding-top:3px;}
+.editor-foot .ef-note{font-size:11.5px;color:var(--text-4);margin-right:auto;}
+
+/* table */
+.tbl-wrap{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow-xs);}
+table.tbl{width:100%;border-collapse:collapse;table-layout:fixed;}
+.tbl th{background:var(--tbl-head);border-bottom:1px solid var(--head-border);color:var(--text-3);
+  font-size:12px;font-weight:500;text-align:left;padding:9px 14px;height:38px;}
+.tbl td{border-bottom:1px solid var(--border);padding:11px 14px;vertical-align:top;font-size:13px;color:var(--text-2);}
+.tbl tr:last-child td{border-bottom:none;}
+.tbl tr:hover td{background:#FCFCFD;}
+.t-ann-title{color:var(--text);font-weight:500;line-height:1.5;}
+.t-ann-sum{color:var(--text-3);font-size:12px;margin-top:3px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.badge{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:var(--r-pill);font-size:11.5px;font-weight:500;border:1px solid transparent;}
+.badge-strong{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg);}
+.badge-normal{background:var(--surface-sunken);border-color:var(--border);color:var(--text-2);}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;}
+.st-dot{width:6px;height:6px;border-radius:50%;flex:none;}
+.st-active .st-dot{background:var(--success);}
+.st-active{color:var(--success-fg);}
+.st-draft .st-dot{background:var(--text-4);}
+.st-draft{color:var(--text-3);}
+.st-ended .st-dot{background:var(--border-strong);}
+.st-ended{color:var(--text-3);}
+.t-time{font-size:12.5px;color:var(--text-3);white-space:nowrap;}
+.t-act{display:flex;gap:12px;white-space:nowrap;}
+.t-link{color:var(--primary-fg);font-size:12.5px;cursor:pointer;background:none;border:none;padding:0;}
+.t-link:hover{text-decoration:underline;}
+.t-link.muted{color:var(--text-3);}
+.t-link.danger{color:var(--danger-fg);}
+
+/* ---------- modal ---------- */
+.overlay{position:absolute;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;z-index:10;
+  animation:fade .18s var(--ease-out);}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.dlg{width:460px;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-xl);padding:24px 24px 20px;position:relative;
+  animation:pop .22s var(--ease-out);}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dlg-x{position:absolute;top:14px;right:14px;width:28px;height:28px;border:none;background:transparent;border-radius:var(--r-sm);
+  color:var(--text-3);font-size:18px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.dlg-x:hover{background:var(--surface-hover);color:var(--text-2);}
+.dlg-ic{width:38px;height:38px;border-radius:10px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;margin-bottom:14px;}
+.dlg h2{margin:0 0 6px;font-size:17px;line-height:1.45;font-weight:600;letter-spacing:.1px;padding-right:24px;}
+.dlg-meta{font-size:12px;color:var(--text-4);margin-bottom:12px;}
+.dlg ul{margin:0 0 20px;padding:0 0 0 2px;list-style:none;}
+.dlg li{position:relative;padding-left:16px;font-size:13px;color:var(--text-2);line-height:1.9;}
+.dlg li::before{content:"";position:absolute;left:2px;top:.82em;width:5px;height:5px;border-radius:50%;background:var(--border-strong);}
+.dlg .btn-primary{width:100%;height:36px;justify-content:center;font-size:13.5px;}
+.dlg-note{margin:12px 0 0;text-align:center;font-size:11.5px;color:var(--text-4);line-height:1.6;}
+
+/* ---------- messages ---------- */
+.msg-page{max-width:860px;}
+.msg-tip{display:flex;gap:8px;align-items:flex-start;background:var(--primary-soft);border:1px solid var(--primary-border);
+  color:var(--primary-fg);border-radius:var(--r-md);padding:9px 12px;font-size:12px;line-height:1.6;margin-bottom:14px;}
+.msg-tip svg{flex:none;margin-top:2px;}
+.msg-group{margin-bottom:16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow-xs);}
+.msg-group-h{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--tbl-head);border-bottom:1px solid var(--border);}
+.msg-group-t{font-size:12.5px;font-weight:600;color:var(--text-2);}
+.msg-group-c{font-size:11.5px;color:var(--text-4);}
+.apn{display:flex;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);cursor:pointer;align-items:flex-start;}
+.apn:last-child{border-bottom:none;}
+.apn:hover{background:#FCFCFD;}
+.apn-ic{width:28px;height:28px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;
+  background:var(--surface-sunken);color:var(--text-3);}
+.apn-ic.primary{background:var(--primary-soft);color:var(--primary);}
+.apn-ic.warn{background:var(--warning-soft);color:var(--warning-fg);}
+.apn-main{flex:1;min-width:0;}
+.apn-t{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--text);line-height:1.5;}
+.apn-t .unread-dot{width:6px;height:6px;border-radius:50%;background:var(--primary);flex:none;}
+.apn-t .u-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.apn-t.unread .u-txt{font-weight:600;}
+.apn-meta{font-size:11.5px;color:var(--text-4);margin-top:3px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.apn-meta .mini-badge{height:18px;padding:0 6px;font-size:10.5px;}
+.apn-body{margin-top:9px;padding:10px 12px;background:var(--surface-sunken);border-radius:var(--r-sm);display:none;}
+.apn.open .apn-body{display:block;}
+.apn-body ul{margin:0;padding-left:15px;}
+.apn-body li{font-size:12.5px;color:var(--text-2);line-height:1.85;}
+.apn-chev{color:var(--text-4);flex:none;margin-top:5px;transition:transform var(--dur-fast);}
+.apn.open .apn-chev{transform:rotate(90deg);}
+.msg-foot{font-size:11.5px;color:var(--text-4);line-height:1.6;padding:0 2px 8px;}
+
+/* ---------- phone ---------- */
+.phone{width:390px;height:800px;background:#0B1220;border-radius:38px;padding:10px;flex:none;box-shadow:0 24px 60px rgba(0,0,0,.45);}
+.phone-screen{width:100%;height:100%;background:var(--bg-app);border-radius:29px;overflow:hidden;position:relative;display:flex;flex-direction:column;}
+.p-top{height:44px;flex:none;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 14px;gap:10px;font-weight:600;font-size:14px;}
+.p-top .p-ava{width:26px;height:26px;border-radius:50%;background:var(--primary-soft);color:var(--primary-fg);display:flex;align-items:center;justify-content:center;font-size:10px;margin-left:auto;}
+.p-body{flex:1;padding:14px;overflow:hidden;display:flex;flex-direction:column;gap:10px;}
+.p-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);height:64px;box-shadow:var(--shadow-xs);}
+.p-overlay{position:absolute;inset:0;background:rgba(16,24,40,.45);display:flex;align-items:center;justify-content:center;padding:20px;z-index:5;}
+.p-dlg{width:100%;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-xl);padding:20px 18px 16px;position:relative;}
+.p-dlg .dlg-ic{width:34px;height:34px;margin-bottom:12px;}
+.p-dlg h2{font-size:16px;margin:0 0 5px;padding-right:20px;}
+.p-dlg .dlg-meta{margin-bottom:10px;}
+.p-dlg li{font-size:12.5px;line-height:1.85;}
+.p-dlg ul{margin-bottom:16px;}
+.p-dlg .btn-primary{width:100%;height:40px;justify-content:center;font-size:14px;}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,14px);background:#101828;color:#F9FAFB;
+  font-size:12.5px;padding:9px 14px;border-radius:8px;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;
+  transition:opacity .18s,transform .18s;z-index:99;max-width:520px;}
+.toast.on{opacity:1;transform:translate(-50%,0);}
+.hint-card{width:420px;padding:22px 24px;background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-xl);text-align:center;}
+.hint-card .hc-t{font-size:15px;font-weight:600;margin-bottom:6px;}
+.hint-card .hc-d{font-size:12.5px;color:var(--text-3);line-height:1.7;margin-bottom:16px;}
+
+@media (max-width:1500px){
+  .stage{padding:12px;}
+}
+</style>
+</head>
+<body>
+<div class="proto-bar">
+  <div class="proto-title">公告提醒 · 方案 B 简化版<span>2026-12-06</span></div>
+  <button class="pb-btn" data-scene="admin">管理端</button>
+  <button class="pb-btn" data-scene="modal">登录弹框</button>
+  <button class="pb-btn" data-scene="messages">消息中心</button>
+  <button class="pb-btn" data-scene="phone">手机 390</button>
+  <button class="pb-btn" data-act="reset">重置演示</button>
+  <div class="proto-note">登录只弹一次 · 弹框只有「知道了」· 普通提醒只进消息中心</div>
+</div>
+<div class="stage" id="stage"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var ANNS = [
+    { id:"a1", title:"12 月更新：发布流程重做 + 文档就地编辑", level:"strong", status:"active",
+      start:"2026-12-06 09:30", author:"产品组", read:false,
+      points:["版本发布改为工作台三步，发布记录单独成页","文档阅读页可直接编辑正文，改动自动存草稿","消息中心支持按类型筛选历史通知"] },
+    { id:"a2", title:"新增「公告提醒」：以后更新都在这里看", level:"normal", status:"active",
+      start:"2026-12-03 14:10", author:"产品组", read:true,
+      points:["强提醒会在登录后弹出一次","普通提醒只出现在消息中心「公告」分组","历史公告可在消息中心随时回看"] },
+    { id:"a3", title:"移动端布局与表格样式优化", level:"normal", status:"ended",
+      start:"2026-11-28 10:00", author:"产品组", read:true,
+      points:["看板与成员卡适配窄屏","长表格在手机上折叠为卡片"] },
+    { id:"a4", title:"测试计划支持按人分派（草稿）", level:"normal", status:"draft",
+      start:"—", author:"产品组", read:false,
+      points:["计划内用例可分派给执行人","我的待执行集中展示"] }
+  ];
+
+  var BIZ = [
+    { id:"b1", group:"工作项", title:"「版本发布工作台改版」已指派给你", meta:"30 分钟前 · 需求" },
+    { id:"b2", group:"文档", title:"周会纪要 有 2 条新评论", meta:"1 小时前 · 文档" },
+    { id:"b3", group:"发布", title:"v1.4 发布计划将在今天 18:00 提醒", meta:"今天 09:00 · 发布计划" }
+  ];
+
+  var MENU = [
+    { key:"mine", label:"我的工作" }, { key:"projects", label:"项目" },
+    { key:"demands", label:"需求" }, { key:"defects", label:"缺陷" },
+    { key:"tests", label:"测试" }, { key:"docs", label:"文档" },
+    { key:"versions", label:"版本" }, { key:"reports", label:"报表" }
+  ];
+  var MENU_BOTTOM = [
+    { key:"messages", label:"消息中心" }, { key:"members", label:"成员" }, { key:"settings", label:"设置" }
+  ];
+
+  var state = {
+    scene:"admin",
+    read:{},
+    open:{},
+    level:"strong",
+    editing:null,
+    closed:false,
+    draft:{ title:"", points:"", level:"strong" }
+  };
+
+  try{
+    var sc = new URLSearchParams(location.search).get("scene");
+    if(["admin","modal","messages","phone"].indexOf(sc) >= 0) state.scene = sc;
+  }catch(e){}
+
+  var stage = document.getElementById("stage");
+  var toastEl = document.getElementById("toast");
+  var toastTimer = null;
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove("on"); }, 2800);
+  }
+
+  function isRead(a){ return !!(state.read[a.id] || a.read); }
+  function activeStrong(){
+    for(var i=0;i<ANNS.length;i++){
+      var a = ANNS[i];
+      if(a.status==="active" && a.level==="strong" && !isRead(a)) return a;
+    }
+    return null;
+  }
+  function liveAnns(){
+    return ANNS.filter(function(a){ return a.status==="active" || a.status==="ended"; });
+  }
+
+  function esc(s){
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
+  function svg(path, size){
+    size = size || 16;
+    return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>';
+  }
+  var IC = {
+    bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+    megaphone:'<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+    chev:'<path d="m9 6 6 6-6 6"/>',
+    clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+    check:'<path d="m5 13 4 4L19 7"/>'
+  };
+
+  function shell(activeKey, contentHTML){
+    var items = MENU.concat(MENU_BOTTOM).map(function(m){
+      return '<div class="side-item'+(m.key===activeKey?" on":"")+'"><span class="si-ic"><span class="si-dot"></span></span>'+m.label+'</div>';
+    }).join("");
+    var bizUnread = 2;
+    return ''+
+    '<div class="app">'+
+      '<div class="topbar">'+
+        '<div class="brand"><span class="brand-mark">沙</span>沙漏</div>'+
+        '<div class="tb-spacer"></div>'+
+        '<div class="tb-icon">'+svg(IC.bell,17)+'<span class="tb-dot">'+bizUnread+'</span></div>'+
+        '<div class="avatar">孔</div>'+
+      '</div>'+
+      '<div class="shell-body">'+
+        '<div class="sidebar"><div class="side-label">工作台</div>'+items+'</div>'+
+        '<div class="content" id="content">'+contentHTML+'</div>'+
+      '</div>'+
+    '</div>';
+  }
+
+  /* ---------------- admin ---------------- */
+  function levelBadge(level){
+    return level==="strong"
+      ? '<span class="badge badge-strong">'+svg(IC.bell,11)+'强提醒</span>'
+      : '<span class="badge badge-normal">普通</span>';
+  }
+  function statusCell(s){
+    if(s==="active") return '<span class="st st-active"><span class="st-dot"></span>已发布</span>';
+    if(s==="draft")  return '<span class="st st-draft"><span class="st-dot"></span>草稿</span>';
+    return '<span class="st st-ended"><span class="st-dot"></span>已结束</span>';
+  }
+
+  function adminHTML(){
+    var editing = state.editing ? ANNS.filter(function(a){return a.id===state.editing;})[0] : null;
+    var d = state.draft;
+    var rows = ANNS.map(function(a){
+      var first = a.points && a.points.length ? a.points[0] : "";
+      var acts = '<button class="t-link" data-act="edit-ann" data-id="'+a.id+'">编辑</button>';
+      if(a.status==="draft") acts += '<button class="t-link" data-act="pub-draft" data-id="'+a.id+'">发布</button>';
+      if(a.status==="active") acts += '<button class="t-link muted" data-act="end-ann" data-id="'+a.id+'">结束</button>';
+      acts += '<button class="t-link danger" data-act="del-ann" data-id="'+a.id+'">删除</button>';
+      return '<tr>'+
+        '<td><div class="t-ann-title">'+esc(a.title)+'</div><div class="t-ann-sum">'+esc(first)+'</div></td>'+
+        '<td>'+levelBadge(a.level)+'</td>'+
+        '<td>'+statusCell(a.status)+'</td>'+
+        '<td class="t-time">'+a.start+'</td>'+
+        '<td><div class="t-act">'+acts+'</div></td>'+
+      '</tr>';
+    }).join("");
+
+    return ''+
+    '<div class="page-head">'+
+      '<div>'+
+        '<h1 class="page-title">公告提醒</h1>'+
+        '<p class="page-sub">发布产品更新：强提醒在用户登录后弹一次，普通提醒只进消息中心「公告」分组。</p>'+
+      '</div>'+
+    '</div>'+
+    '<div class="card editor">'+
+      '<div class="editor-head">'+
+        '<span class="editor-title">'+(editing?"编辑公告":"新建公告")+'</span>'+
+        (editing?'<span class="editor-tag editing">正在编辑</span>':'<span class="editor-tag">未发布</span>')+
+      '</div>'+
+      '<div class="form-row">'+
+        '<label class="form-label">标题<em>*</em></label>'+
+        '<input class="input" id="f-title" maxlength="60" placeholder="例：12 月更新：发布流程重做 + 文档就地编辑" value="'+esc(d.title)+'">'+
+      '</div>'+
+      '<div class="form-row">'+
+        '<label class="form-label">内容<em>*</em></label>'+
+        '<textarea class="textarea" id="f-points" placeholder="一行一条，弹框和消息中心都按行展示">'+esc(d.points)+'</textarea>'+
+        '<div class="form-hint">每行一条，最多 5 条；弹框里按点展示，消息中心展开同样内容。</div>'+
+      '</div>'+
+      '<div class="form-row">'+
+        '<label class="form-label">提醒方式</label>'+
+        '<div class="seg">'+
+          '<div class="seg-opt'+(state.level==="strong"?" on":"")+'" data-act="level" data-level="strong">'+
+            '<span class="seg-dot"></span><span><span class="seg-t">强提醒</span><span class="seg-d" style="display:block">登录后弹一次，同时进消息中心</span></span>'+
+          '</div>'+
+          '<div class="seg-opt'+(state.level==="normal"?" on":"")+'" data-act="level" data-level="normal">'+
+            '<span class="seg-dot"></span><span><span class="seg-t">普通</span><span class="seg-d" style="display:block">不弹框，只进消息中心</span></span>'+
+          '</div>'+
+        '</div>'+
+      '</div>'+
+      '<div class="editor-foot">'+
+        '<span class="ef-note">强提醒每人只弹一次，点「知道了」或关闭即已读，换设备也不再弹。</span>'+
+        '<button class="btn btn-sm" data-act="save-draft">保存草稿</button>'+
+        '<button class="btn btn-primary btn-sm" data-act="publish">发布</button>'+
+      '</div>'+
+    '</div>'+
+    '<div class="tbl-wrap"><table class="tbl">'+
+      '<colgroup><col style="width:42%"><col style="width:12%"><col style="width:11%"><col style="width:14%"><col style="width:21%"></colgroup>'+
+      '<thead><tr><th>公告</th><th>提醒方式</th><th>状态</th><th>发布时间</th><th>操作</th></tr></thead>'+
+      '<tbody>'+rows+'</tbody>'+
+    '</table></div>';
+  }
+
+  /* ---------------- modal ---------------- */
+  function modalSceneHTML(){
+    var ann = activeStrong();
+    var overlay;
+    if(!ann || state.closed){
+      overlay = '<div class="overlay" style="background:rgba(16,24,40,.28)">'+
+        '<div class="hint-card">'+
+          '<div class="hc-t">已点「知道了」</div>'+
+          '<div class="hc-d">这条公告已标记为已读，本次和下次登录都不会再弹。<br>原型演示可点顶部「重置演示」或刷新页面重新查看。</div>'+
+          '<button class="btn btn-sm" data-act="reset">重新演示</button>'+
+        '</div>'+
+      '</div>';
+    } else {
+      overlay = '<div class="overlay">'+
+        '<div class="dlg" role="dialog" aria-modal="true">'+
+          '<button class="dlg-x" data-act="ack" aria-label="关闭">×</button>'+
+          '<div class="dlg-ic">'+svg(IC.megaphone,19)+'</div>'+
+          '<h2>'+esc(ann.title)+'</h2>'+
+          '<div class="dlg-meta">'+esc(ann.author)+' · '+ann.start+'</div>'+
+          '<ul>'+ann.points.map(function(p){return '<li>'+esc(p)+'</li>';}).join("")+'</ul>'+
+          '<button class="btn btn-primary" data-act="ack">知道了</button>'+
+          '<p class="dlg-note">关闭后不再弹窗，内容可在「消息中心 › 公告」查看</p>'+
+        '</div>'+
+      '</div>';
+    }
+    return shell("settings", simpleBackdrop()).replace('<div class="content" id="content">','<div class="content" id="content">') + overlay;
+  }
+
+  function simpleBackdrop(){
+    return '<div class="card" style="height:120px;margin-bottom:14px"></div>'+
+           '<div class="card" style="height:320px"></div>';
+  }
+
+  /* ---------------- messages ---------------- */
+  function annRow(a){
+    var open = !!state.open[a.id];
+    var unread = !isRead(a);
+    var cls = unread ? "apn-t unread" : "apn-t";
+    var badge = a.level==="strong" ? '<span class="badge badge-strong mini-badge">强提醒</span>' : '';
+    var ended = a.status==="ended" ? '<span class="badge badge-normal mini-badge">已结束</span>' : '';
+    return '<div class="apn'+(open?" open":"")+'" data-act="toggle-ann" data-id="'+a.id+'">'+
+      '<div class="apn-ic '+(a.level==="strong"?"warn":"primary")+'">'+svg(IC.megaphone,15)+'</div>'+
+      '<div class="apn-main">'+
+        '<div class="'+cls+'">'+(unread?'<span class="unread-dot"></span>':'')+'<span class="u-txt">'+esc(a.title)+'</span></div>'+
+        '<div class="apn-meta"><span>'+esc(a.author)+'</span><span>'+a.start+'</span>'+badge+ended+'</div>'+
+        '<div class="apn-body"><ul>'+a.points.map(function(p){return '<li>'+esc(p)+'</li>';}).join("")+'</ul></div>'+
+      '</div>'+
+      '<span class="apn-chev">'+svg(IC.chev,14)+'</span>'+
+    '</div>';
+  }
+
+  function messagesHTML(){
+    var anns = liveAnns();
+    var annHTML = anns.map(annRow).join("");
+    var groups = {};
+    BIZ.forEach(function(b){ (groups[b.group] = groups[b.group] || []).push(b); });
+    var bizHTML = Object.keys(groups).map(function(g){
+      var rows = groups[g].map(function(b, i){
+        return '<div class="apn">'+
+          '<div class="apn-ic">'+svg(IC.bell,14)+'</div>'+
+          '<div class="apn-main">'+
+            '<div class="apn-t"><span class="u-txt">'+esc(b.title)+'</span></div>'+
+            '<div class="apn-meta"><span>'+esc(b.meta)+'</span></div>'+
+          '</div>'+
+        '</div>';
+      }).join("");
+      return '<div class="msg-group">'+
+        '<div class="msg-group-h"><span class="msg-group-t">'+g+'</span><span class="msg-group-c">'+groups[g].length+' 条</span></div>'+
+        rows+'</div>';
+    }).join("");
+
+    var content = '<div class="msg-page">'+
+      '<div class="page-head" style="margin-bottom:12px"><div><h1 class="page-title">消息中心</h1>'+
+        '<p class="page-sub">业务通知和产品公告都在这里；公告不占顶栏铃铛的未读角标。</p></div></div>'+
+      '<div class="msg-tip">'+svg(IC.info,14)+'<span>「公告」分组展示所有已发布的更新；点开任意一条可查看完整内容。强提醒未读不会让铃铛变红。</span></div>'+
+      '<div class="msg-group">'+
+        '<div class="msg-group-h"><span class="msg-group-t">公告</span><span class="msg-group-c">'+anns.length+' 条</span></div>'+
+        annHTML+
+      '</div>'+
+      bizHTML+
+      '<div class="msg-foot">演示数据：铃铛角标只统计业务通知（2 条），公告未读单独用行内圆点标识。</div>'+
+    '</div>';
+    return shell("messages", content);
+  }
+
+  /* ---------------- phone ---------------- */
+  function phoneHTML(){
+    var ann = activeStrong();
+    var overlay = '';
+    if(ann && !state.closed){
+      overlay = '<div class="p-overlay">'+
+        '<div class="p-dlg">'+
+          '<button class="dlg-x" data-act="ack" aria-label="关闭">×</button>'+
+          '<div class="dlg-ic">'+svg(IC.megaphone,17)+'</div>'+
+          '<h2>'+esc(ann.title)+'</h2>'+
+          '<div class="dlg-meta">'+esc(ann.author)+' · '+ann.start+'</div>'+
+          '<ul>'+ann.points.map(function(p){return '<li>'+esc(p)+'</li>';}).join("")+'</ul>'+
+          '<button class="btn btn-primary" data-act="ack">知道了</button>'+
+          '<p class="dlg-note">关闭后不再弹窗，可在消息中心查看</p>'+
+        '</div>'+
+      '</div>';
+    }
+    return '<div class="phone"><div class="phone-screen">'+
+      '<div class="p-top"><span class="brand-mark" style="width:20px;height:20px;font-size:10px">沙</span>沙漏<span class="p-ava">孔</span></div>'+
+      '<div class="p-body">'+
+        '<div class="p-card"></div><div class="p-card"></div><div class="p-card"></div><div class="p-card"></div>'+
+      '</div>'+
+      (state.closed?'<div class="p-overlay" style="background:rgba(16,24,40,.28)"><div class="p-dlg" style="text-align:center;padding:24px 18px"><div class="hc-t" style="font-size:14px;font-weight:600;margin-bottom:6px">已点「知道了」</div><div class="hc-d" style="font-size:12px;color:var(--text-3);line-height:1.7;margin-bottom:12px">本次和下次登录都不会再弹</div><button class="btn btn-sm" data-act="reset">重新演示</button></div></div>':'')+
+      overlay+
+    '</div></div>';
+  }
+
+  /* ---------------- render ---------------- */
+  function render(){
+    var html = "";
+    if(state.scene==="admin") html = shell("settings", adminHTML());
+    else if(state.scene==="modal") html = modalSceneHTML();
+    else if(state.scene==="messages") html = messagesHTML();
+    else html = phoneHTML();
+    stage.innerHTML = html;
+
+    Array.prototype.forEach.call(document.querySelectorAll(".pb-btn[data-scene]"), function(b){
+      b.classList.toggle("on", b.getAttribute("data-scene")===state.scene);
+    });
+  }
+
+  function syncForm(){
+    var t = document.getElementById("f-title");
+    var p = document.getElementById("f-points");
+    if(t && p){ state.draft = { title:t.value, points:p.value, level:state.level }; }
+  }
+
+  function nowStr(){
+    var d = new Date();
+    function z(n){ return n<10?"0"+n:""+n; }
+    return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate())+" "+z(d.getHours())+":"+z(d.getMinutes());
+  }
+
+  function saveAnn(status){
+    syncForm();
+    var title = state.draft.title.trim();
+    var pts = state.draft.points.split("\n").map(function(s){return s.trim();}).filter(Boolean).slice(0,5);
+    if(!title){ toast("请先填写标题"); return; }
+    if(!pts.length){ toast("请先填写内容，每行一条"); return; }
+    if(state.editing){
+      var a = ANNS.filter(function(x){return x.id===state.editing;})[0];
+      a.title = title; a.points = pts; a.level = state.level;
+      a.status = status;
+      if(status==="active") a.start = nowStr();
+      state.editing = null;
+    } else {
+      ANNS.unshift({
+        id:"a"+Date.now(), title:title, points:pts, level:state.level, status:status,
+        start: status==="active" ? nowStr() : "—", author:"产品组", read:false
+      });
+    }
+    state.draft = { title:"", points:"", level:state.level };
+    render();
+    toast(status==="active"
+      ? (state.level==="strong" ? "已发布：下次登录会给用户弹一次" : "已发布：只进消息中心，不弹框")
+      : "已保存为草稿，不计入消息中心");
+  }
+
+  stage.addEventListener("click", function(e){
+    var t = e.target.closest("[data-act],[data-scene]");
+    if(!t) return;
+    var sc = t.getAttribute("data-scene");
+    if(sc){ state.scene = sc; if(sc!=="modal"&&sc!=="phone") state.closed = false; render(); return; }
+    var act = t.getAttribute("data-act");
+    var id = t.getAttribute("data-id");
+
+    if(act==="reset"){
+      state.read = {}; state.open = {}; state.level = "strong"; state.editing = null;
+      state.closed = false; state.draft = { title:"", points:"", level:"strong" };
+      render(); toast("已重置演示数据"); return;
+    }
+    if(act==="ack"){
+      var ann = activeStrong();
+      if(ann){ state.read[ann.id] = 1; }
+      state.closed = true;
+      render();
+      toast("已读：这条公告不再弹框，仍可在消息中心查看");
+      return;
+    }
+    if(act==="level"){
+      syncForm();
+      state.level = t.getAttribute("data-level");
+      state.draft.level = state.level;
+      render(); return;
+    }
+    if(act==="edit-ann"){
+      var a = ANNS.filter(function(x){return x.id===id;})[0];
+      if(!a) return;
+      state.editing = id; state.level = a.level;
+      state.draft = { title:a.title, points:a.points.join("\n"), level:a.level };
+      render();
+      var cont = document.getElementById("content");
+      if(cont) cont.scrollTop = 0;
+      return;
+    }
+    if(act==="pub-draft"){
+      var d = ANNS.filter(function(x){return x.id===id;})[0];
+      if(!d) return;
+      d.status = "active"; d.start = nowStr();
+      render();
+      toast(d.level==="strong" ? "已发布：下次登录会给用户弹一次" : "已发布：只进消息中心，不弹框");
+      return;
+    }
+    if(act==="end-ann"){
+      var e2 = ANNS.filter(function(x){return x.id===id;})[0];
+      if(!e2) return;
+      e2.status = "ended";
+      render(); toast("已结束：从登录弹框移除，消息中心保留记录");
+      return;
+    }
+    if(act==="del-ann"){
+      ANNS = ANNS.filter(function(x){return x.id!==id;});
+      if(state.editing===id) state.editing = null;
+      render(); toast("已删除公告");
+      return;
+    }
+    if(act==="save-draft"){ saveAnn("draft"); return; }
+    if(act==="publish"){ saveAnn("active"); return; }
+    if(act==="toggle-ann"){
+      state.open[id] = !state.open[id];
+      render(); return;
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

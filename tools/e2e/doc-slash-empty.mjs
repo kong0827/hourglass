@@ -1,7 +1,7 @@
 /* 文档编辑器骨架 / 快捷插入 E2E
    覆盖：
      A 空文档占位 + 页面内标题 + 单行工具栏（无 开始/插入/视图 页签，无页脚）；
-     B 空段落按 / 打开快捷插入，Enter 插入标题 1，输入文字后占位消失且置脏；
+     B 空段落按 / 打开快捷插入（AI 写作 / 格式两组），下移到标题 1 回车，输入文字后占位消失且置脏；
      C 非空段落按 / 不弹菜单；
      D 保存后快照写入标题 1 命名样式。
    数据：E2Ews01 + e2eowner，文档标题前缀 E2E选区工具，按前缀清理。
@@ -260,21 +260,33 @@ try{
     console.log("SHOT /tmp/e2e-editor-empty.png");
   });
 
-  await section("[B] 空段落 / 快捷插入，Enter 插入标题 1 并输入文字", async () => {
+  await section("[B] 空段落 / 快捷插入，AI 分组在前，下移到标题 1 并输入文字", async () => {
     await clickCanvas();
     await key("/", "Slash", 191);
     const menu = await waitFor(`(() => {
       const el = document.querySelector(".rde-slash");
       if(!el || el.hidden) return null;
-      return { items: Array.from(el.querySelectorAll("[data-rds-i]")).map(b => b.textContent.replace(/\s+/g, " ").trim()),
-        head: (el.querySelector(".rds-head") || {}).textContent || "" };
+      return { items: Array.from(el.querySelectorAll("[data-rds-i]")).map(b => b.textContent.replace(/\\s+/g, " ").trim()),
+        heads: Array.from(el.querySelectorAll(".rds-head")).map(h => h.textContent.trim()) };
     })()`, "快捷插入菜单打开", 5000);
-    assert(menu.items.length === 8, "快捷插入 8 项：" + menu.items.length);
-    assert(/标题 1/.test(menu.items[0]) && /表格/.test(menu.items[7]), "菜单内容：" + menu.items.join(" | "));
-    assert(/快捷插入/.test(menu.head), "菜单标题：" + menu.head);
+    assert(menu.items.length === 13, "快捷插入 13 项（5 AI + 8 格式）：" + menu.items.length);
+    assert(/AI 续写/.test(menu.items[0]) && /表格/.test(menu.items[12]), "菜单内容：" + menu.items.join(" | "));
+    assert(menu.heads[0] === "AI 写作" && menu.heads[1] === "格式", "菜单分组：AI 写作 / 格式 → " + JSON.stringify(menu.heads));
+    const off = await evaluate(`(() => {
+      const el = document.querySelector(".rde-slash");
+      const ai = Array.from(el.querySelectorAll("[data-rds-i]")).slice(0, 5);
+      return { off: ai.map(b => b.classList.contains("is-off")),
+        aria: ai.map(b => b.getAttribute("aria-disabled")),
+        foot: (el.querySelector(".rds-foot") || {}).textContent || "" };
+    })()`);
+    assert(off.off.every(Boolean) && off.aria.every(v => v === "true"), "空文档里 AI 写作 5 项置灰：" + JSON.stringify(off));
+    assert(/先写一段内容/.test(off.foot), "空文档给出素材提示：" + off.foot);
     const shot = await call("Page.captureScreenshot", { format: "png" });
     fs.writeFileSync("/tmp/e2e-editor-slash.png", Buffer.from(shot.data, "base64"));
     console.log("SHOT /tmp/e2e-editor-slash.png");
+    /* 前 5 项是 AI，下移 5 次到「标题 1」再回车 */
+    for(let i = 0; i < 5; i++) await key("ArrowDown", "ArrowDown", 40);
+    await sleep(150);
     await key("Enter", "Enter", 13);
     await sleep(300);
     assert(await slashHidden(), "Enter 后菜单关闭");

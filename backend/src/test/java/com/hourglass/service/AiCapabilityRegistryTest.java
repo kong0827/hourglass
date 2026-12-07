@@ -58,6 +58,18 @@ class AiCapabilityRegistryTest {
         assertThrows(IllegalArgumentException.class, () -> AiCapabilityRegistry.find("reqdoc.missing"));
     }
 
+    /** 阅读页 AI 菜单：目录整理与评论总结在阅读态也要出，选区动作覆盖总结 */
+    @Test
+    void docReaderMenuOffersTocAndCommentSummary() {
+        AiCapability toc = AiCapabilityRegistry.find("reqdoc.toc");
+        assertTrue(toc.getContexts().contains("reqdoc.reader"), "阅读页应能发起整理目录");
+        assertTrue(toc.getContexts().contains("reqdoc.editor"));
+        AiCapability comments = AiCapabilityRegistry.find("reqdoc.comment_summary");
+        assertTrue(comments.getContexts().contains("reqdoc.reader"));
+        assertTrue(comments.getContexts().contains("reqdoc.editor"));
+        assertTrue(AiCapabilityRegistry.find("reqdoc.selection").getSummary().contains("总结"));
+    }
+
     @Test
     void domainMappingMatchesRegisteredCapabilities() {
         Set<String> registered = new HashSet<String>();

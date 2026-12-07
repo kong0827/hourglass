@@ -145,6 +145,7 @@ async function main(){
     const page = await evaluate(`(() => {
       const b = document.getElementById("setVersionsBody");
       return {
+        setId: (b.querySelector("[data-sv-set]") || {}).value || "",
         setText: (b.querySelector("[data-sv-set]") || {}).value || "",
         setOptions: b.querySelectorAll("[data-sv-set] option").length,
         kpis: [...b.querySelectorAll(".sv-kpi")].map(k => k.innerText.replace(/\\s+/g," ").trim()),
@@ -162,6 +163,35 @@ async function main(){
     ok(page.tabs.length === 3 && /版本/.test(page.tabs[0]) && /发布计划/.test(page.tabs[1]) && /发布记录/.test(page.tabs[2]), "三页签：" + page.tabs.join(" | "));
     ok(page.hasCallout && page.whyBtn, "集级版本说明条与「差别」入口");
     ok(page.rows > 0, "版本行渲染（" + page.rows + " 行）");
+    const tools = await evaluate(`(() => {
+      const b = document.getElementById("setVersionsBody");
+      const sort = b.querySelector('[data-sv-filter="sort"]');
+      return { sorts: sort ? [...sort.options].map(o => o.value) : [],
+        risk: !!b.querySelector("[data-sv-risk]"),
+        guide: !!b.querySelector("[data-sv-guide]") };
+    })()`);
+    ok(tools.sorts.length === 4 && tools.sorts.indexOf("smart") >= 0, "版本页签有 4 种排序（" + tools.sorts.join(" / ") + "）");
+    ok(tools.risk && tools.guide, "版本页签有「只看待处理」与引导入口");
+
+    /* 2b. 排序与只看待处理 */
+    await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="sort"]');
+      s.value = "target"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await waitFor(`document.querySelector('#setVersionsBody [data-sv-filter="sort"]').value === "target"`, "排序切到计划发布日");
+    ok(true, "排序切到计划发布日");
+    await evaluate(`(() => { const cb = document.querySelector("#setVersionsBody [data-sv-risk]");
+      cb.checked = true; cb.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await sleep(300);
+    const riskRows = await evaluate(`document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length`);
+    const riskOn = await evaluate(`(document.querySelector("#setVersionsBody [data-sv-risk]") || {}).checked === true`);
+    ok(riskOn, "只看待处理已勾选");
+    ok(riskRows <= page.rows, "只看待处理不增加行（" + riskRows + " ≤ " + page.rows + "）");
+    await evaluate(`(() => { const cb = document.querySelector("#setVersionsBody [data-sv-risk]");
+      cb.checked = false; cb.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="sort"]');
+      s.value = "smart"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await sleep(300);
+    ok((await evaluate(`document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length`)) === page.rows,
+      "取消只看待处理与排序后恢复全部行");
     await shot("set-versions-1440.png");
 
     /* 3. 为什么弹层 */
@@ -193,20 +223,27 @@ async function main(){
     ok(nv.allBtn, "覆盖项目组带全选入口");
     ok(nv.noneBtn, "覆盖项目组带全不选入口");
     await shot("set-versions-new-1440.png");
-    /* 全不选 → 主项目仍锁定；再全选恢复 */
+    /* 全不选 → 主项目仍锁定；再全选恢复。演示集只有主项目时「全不选」无可减项，按数据自适应 */
     if(nv.noneBtn){
+      const reducible = await evaluate(`(() => { const l = document.getElementById("setVerLayer");
+        return [...l.querySelectorAll("[data-sv-nv-cov]")].some(x => !x.disabled && x.checked); })()`);
       await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-nv-none]").click(); return true; })()`);
       await sleep(250);
       const none = await evaluate(`(() => { const l=document.getElementById("setVerLayer");
         return { checked:l.querySelectorAll("[data-sv-nv-cov]:checked").length,
           count:(l.querySelector("[data-sv-nv-count]")||{}).textContent||"",
           saveDisabled:(l.querySelector("[data-sv-nv-save]")||{}).disabled }; })()`);
-      ok(none.checked < nv.checked, "全不选减少勾选（" + none.checked + "）");
-      ok(Number(none.count) === none.checked, "全不选后计数同步");
-      await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-nv-all]").click(); return true; })()`);
-      await sleep(250);
-      const restored = await evaluate(`document.querySelectorAll("#setVerLayer [data-sv-nv-cov]:checked").length`);
-      ok(restored === nv.picks, "全选恢复全部项目（" + restored + "/" + nv.picks + "）");
+      if(reducible){
+        ok(none.checked < nv.checked, "全不选减少勾选（" + none.checked + "）");
+        ok(Number(none.count) === none.checked, "全不选后计数同步");
+        await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-nv-all]").click(); return true; })()`);
+        await sleep(250);
+        const restored = await evaluate(`document.querySelectorAll("#setVerLayer [data-sv-nv-cov]:checked").length`);
+        ok(restored === nv.picks, "全选恢复全部项目（" + restored + "/" + nv.picks + "）");
+      }else{
+        ok(none.checked === nv.checked && none.checked > 0, "只有锁定主项目时全不选仍保留主项目（" + none.checked + "）");
+        ok(Number(none.count) === none.checked, "全不选后计数同步");
+      }
     }
     await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-close]").click(); return true; })()`);
     await waitFor(`!document.getElementById("setVerLayer").classList.contains("open")`, "关闭新建抽屉");
@@ -259,15 +296,47 @@ async function main(){
     await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-close]").click(); return true; })()`);
     await waitFor(`!document.getElementById("setVerLayer").classList.contains("open")`, "关闭详情抽屉");
 
-    /* 5c. 整行点击打开详情 */
-    const rowClick = await evaluate(`(() => { const td=document.querySelector("#setVersionsBody .sv-tbl tbody tr[data-sv-row] td:nth-child(2)");
-      if(!td) return false; td.click(); return true; })()`);
-    if(rowClick){
-      await waitFor(`document.getElementById("setVerLayer").classList.contains("open") && !!document.querySelector("#setVerLayer .sv-meta-grid")`, "整行打开详情");
-      ok(true, "版本行整行可点开详情");
-      await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-close]").click(); return true; })()`);
-      await waitFor(`!document.getElementById("setVerLayer").classList.contains("open")`, "关闭整行详情");
+    /* 5b2. 详情里的覆盖项目行也能下钻到项目驾驶舱 */
+    const covDrill = await evaluate(`(() => {
+      const d=document.querySelector("[data-sv-detail]"); if(!d) return false; d.click();
+      return true; })()`);
+    if(covDrill){
+      await waitFor(`!!document.querySelector("#setVerLayer .sv-cov-row.is-link")`, "详情覆盖项目行可点");
+      await evaluate(`(() => { document.querySelector("#setVerLayer .sv-cov-row.is-link").click(); return true; })()`);
+      await waitFor(`document.body.dataset.view === "project"`, "覆盖项目行进入驾驶舱");
+      ok(true, "详情覆盖项目行进入项目驾驶舱");
+      await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(page.setId) });
+      await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length > 0`, "返回集级版本页");
     }
+
+    /* 5c. 整行点击直接进版本详情页（一站直达，不再先开抽屉） */
+    const rowClick = await evaluate(`(() => { const row=document.querySelector("#setVersionsBody .sv-tbl tbody tr[data-sv-row]");
+      if(!row) return ""; const td=row.querySelector("td:nth-child(2)"); if(!td) return "";
+      td.click(); return row.dataset.svRow; })()`);
+    if(rowClick){
+      await waitFor(`document.body.dataset.view === "version"`, "整行进入版本详情页");
+      ok((await evaluate(`location.hash`)).indexOf("/version?id=" + rowClick) >= 0, "版本行单击直达 #/version?id=");
+      await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(page.setId) });
+      await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data").length > 0`, "返回集级版本页");
+    }
+
+    /* 5d. KPI 卡片下钻：集内项目 → 项目驾驶舱；待完成工作项 → 就绪排序 */
+    await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-kpi="projects"]').click(); return true; })()`);
+    await waitFor(`!!document.querySelector("#setVerLayer .sv-proj-row")`, "集内项目下钻列表");
+    ok((await evaluate(`document.querySelectorAll("#setVerLayer .sv-proj-row").length`)) > 0, "集内项目卡片可下钻列出项目");
+    await evaluate(`(() => { document.querySelector("#setVerLayer .sv-proj-row").click(); return true; })()`);
+    await waitFor(`document.body.dataset.view === "project"`, "项目行进入驾驶舱");
+    ok(true, "集内项目行进入项目驾驶舱");
+    await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(page.setId) });
+    await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "回到集级版本页");
+    await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-kpi="pending"]').click(); return true; })()`);
+    await waitFor(`document.querySelector('#setVersionsBody [data-sv-filter="sort"]').value === "readiness"`, "待完成工作项按就绪排序");
+    ok(true, "待完成工作项卡片下钻为就绪排序");
+    await evaluate(`(() => { document.querySelector('#setVersionsBody [data-sv-kpi="records"]').click(); return true; })()`);
+    await waitFor(`document.body.dataset.view === "set-versions" && location.hash.indexOf("tab=records") >= 0`, "发布记录卡片切到记录页签");
+    ok(true, "发布记录卡片下钻到发布记录页签");
+    await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(page.setId) });
+    await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "回到版本页签");
 
     /* 6. 记录发布抽屉（只打开，不确认） */
     const releaseBtn = await evaluate(`(() => {
@@ -309,6 +378,20 @@ async function main(){
         head: [...b.querySelectorAll(".sv-tbl thead th")].map(t => t.textContent).join(",") }; })()`);
     ok(plans.rows > 0 || plans.empty, "计划页签有行或空态（" + plans.rows + " 行）");
     if(plans.rows) ok(/发布窗口/.test(plans.head) && /检查/.test(plans.head), "计划表含发布窗口与检查列");
+    const planFilter = await evaluate(`(() => { const b = document.getElementById("setVersionsBody");
+      const s = b.querySelector('[data-sv-filter="status"]');
+      return { opts: s ? [...s.options].map(o => o.value) : [], texts:[...s.options].map(o => o.textContent), val: s ? s.value : "" }; })()`);
+    ok(planFilter.opts.length === 5 && planFilter.opts.indexOf("draft") >= 0 && planFilter.opts.indexOf("planned") < 0,
+      "发布计划状态筛选用计划状态（" + planFilter.texts.join(" / ") + "）");
+    ok(planFilter.val === "all", "切到发布计划页签时状态回到全部");
+    await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="status"]');
+      s.value = "draft"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await sleep(300);
+    const draftCells = await evaluate(`[...document.querySelectorAll("#setVersionsBody .sv-tbl tbody tr.data td:nth-child(6)")].map(td => td.textContent.trim())`);
+    ok(draftCells.every(t => t === "草稿"), "按草稿筛选只留草稿计划（" + draftCells.length + " 行）");
+    await evaluate(`(() => { const s = document.querySelector('#setVersionsBody [data-sv-filter="status"]');
+      s.value = "all"; s.dispatchEvent(new Event("change", { bubbles:true })); return true; })()`);
+    await sleep(250);
     await shot("set-versions-plans-1440.png");
 
     await evaluate(`(() => { document.querySelector('[data-sv-tab="records"]').click(); return true; })()`);
@@ -330,14 +413,102 @@ async function main(){
     }
     await shot("set-versions-records-1440.png");
 
-    /* 8. 侧栏入口 & 直接刷新带 set 参数 */
-    await evaluate(`(() => { const b = document.querySelector('.nav-sub-item[data-view="set-versions"]');
-      if(b) b.click(); return !!b; })()`);
-    await sleep(800);
-    const setId = await evaluate(`(() => { const el = document.querySelector("[data-sv-set]"); return el ? el.value : ""; })()`);
-    ok(!!setId, "侧栏「项目集版本」入口可进入");
+    /* 8. 菜单顺序：「项目集版本」在版本区首位，版本列表保留引导页别名 */
+    const nav = await evaluate(`(() => {
+      const want = ["set-versions", "phase", "release", "record", "delivery"];
+      const subs = [...document.querySelectorAll(".nav-sub-item")]
+        .filter(b => want.indexOf(b.dataset.view) >= 0);
+      return { order: subs.map(b => b.dataset.view),
+        labels: subs.map(b => b.textContent.trim()),
+        aliases: subs.map(b => b.dataset.subAlias || "") };
+    })()`);
+    ok(nav.order[0] === "set-versions" && /项目集版本/.test(nav.labels[0]), "「项目集版本」是版本区第一个菜单");
+    ok(nav.order[1] === "phase" && /版本列表/.test(nav.labels[1])
+      && /version-guide/.test(nav.aliases[1]) && !/set-versions/.test(nav.aliases[1]),
+      "版本列表排第二，只兼容引导页高亮");
+    ok(nav.order.slice(2).join(",") === "release,record,delivery", "发布计划 / 记录发布 / 交付报告顺序不变");
+    const setId = page.setId;
+    ok(!!setId, "取到当前项目集 id");
     await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(setId) });
     await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "带 set 直接刷新");
+    const navState = await evaluate(`(() => {
+      const on = document.querySelector('.nav-sub-item[data-view="set-versions"].on');
+      const list = document.querySelector('.nav-sub-item[data-view="phase"].on');
+      return { setOn: !!on, listOn: !!list };
+    })()`);
+    ok(navState.setOn && !navState.listOn, "集级版本页高亮「项目集版本」菜单");
+
+    /* 8b. 版本引导页仍可直达（菜单入口已收敛）：结论、目录、六段说明、FAQ、跳转入口 */
+    await call("Page.navigate", { url:BASE + "/#/version-guide" });
+    await waitFor(`document.body.dataset.view === "version-guide" && !!document.querySelector("#versionGuideBody .vg-hero")`, "版本引导页");
+    const guide = await evaluate(`(() => { const g = document.getElementById("versionGuideBody");
+      return { title:(g.querySelector(".vg-hero h2") || {}).textContent || "",
+        toc:g.querySelectorAll(".vg-toc a").length,
+        cards:g.querySelectorAll(".vg-card").length,
+        faq:g.querySelectorAll(".vg-faq details").length,
+        goSet:!!g.querySelector('[data-vg-go="set-versions"]'),
+        goPhase:!!g.querySelector('[data-vg-go="phase"]'),
+        bulletText:/适合一次上线一起交付的多个项目/.test(g.innerText),
+        hasNaN:/\bNaN\b/.test(g.innerText) }; })()`);
+    ok(/20 个项目/.test(guide.title), "引导页给出「20 个项目一条版本」的结论");
+    ok(guide.toc >= 6 && guide.cards >= 6 && guide.faq >= 4, "引导页含目录、六段说明与 FAQ（" + guide.toc + "/" + guide.cards + "/" + guide.faq + "）");
+    ok(guide.goSet && guide.goPhase, "引导页带项目集版本与版本列表入口");
+    ok(guide.bulletText && !guide.hasNaN, "引导页列表文案正常渲染（无 NaN）");
+    const guideNav = await evaluate(`(() => ({
+      listOn: !!document.querySelector('.nav-sub-item[data-view="phase"].on'),
+      setOn: !!document.querySelector('.nav-sub-item[data-view="set-versions"].on') }))()`);
+    ok(guideNav.listOn && !guideNav.setOn, "引导页高亮「版本列表」菜单（别名）");
+    await shot("version-guide-1440.png");
+    await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:2, mobile:true });
+    await sleep(600);
+    const gMobile = await evaluate(`({ bodyW:document.documentElement.scrollWidth, winW:window.innerWidth })`);
+    ok(gMobile.bodyW <= gMobile.winW + 1, "引导页 390 无横向溢出（" + gMobile.bodyW + " ≤ " + gMobile.winW + "）");
+    await shot("version-guide-390.png");
+    await call("Emulation.setDeviceMetricsOverride", { width:1440, height:900, deviceScaleFactor:1, mobile:false });
+    await sleep(300);
+    await evaluate(`(() => { document.querySelector('#versionGuideBody [data-vg-go="set-versions"]').click(); return true; })()`);
+    await waitFor(`document.body.dataset.view === "set-versions"`, "引导页跳回项目集版本");
+    ok(true, "引导页「打开项目集版本」可用");
+
+    /* 8c. 版本列表的项目集范围：提示按项目汇总，并提供集级版本/引导入口 */
+    await call("Page.navigate", { url:BASE + "/#/phase" });
+    await waitFor(`document.body.dataset.view === "phase" && !!document.getElementById("phaseScopeBtn")`, "版本页");
+    await evaluate(`(() => { document.getElementById("phaseScopeBtn").click(); return true; })()`);
+    await waitFor(`!!document.querySelector("#phaseScopeSets [data-scope-set]")`, "范围菜单有项目集");
+    await evaluate(`(() => { document.querySelector("#phaseScopeSets [data-scope-set]").click(); return true; })()`);
+    await waitFor(`!!document.querySelector(".vlist-set-banner")`, "项目集范围提示条");
+    const banner = await evaluate(`(() => { const b = document.querySelector(".vlist-set-banner");
+      return { text:b.innerText, setBtn:!!b.querySelector("[data-vlist-set-versions]"), guide:!!b.querySelector("[data-vlist-guide]") }; })()`);
+    ok(/按项目汇总/.test(banner.text) && banner.setBtn && banner.guide, "项目集范围提示按项目汇总并提供集级版本/引导入口");
+    await evaluate(`(() => { document.querySelector(".vlist-set-banner [data-vlist-guide]").click(); return true; })()`);
+    await waitFor(`document.body.dataset.view === "version-guide"`, "版本列表引导入口跳转");
+    ok(true, "版本列表「怎么安排先后与发布」跳转引导页");
+    await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(setId) });
+    await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "回到集级版本页");
+
+    /* 8d. 版本列表：默认落可写项目、排序/状态与集页一致、覆盖项目标记 */
+    await call("Page.navigate", { url:BASE + "/?e2e=" + Date.now() + "#/phase" });
+    await waitFor(`document.body.dataset.view === "phase" && !!document.querySelector(".vlist-bar")`, "版本列表默认进入");
+    const vl = await evaluate(`(() => {
+      const sel = document.querySelector("[data-vlist-scope]");
+      const sorts = [...document.querySelectorAll("[data-vlist-sort] option")].map(o => o.value + ":" + o.textContent);
+      const sts = [...document.querySelectorAll("[data-vlist-status]")].map(b => b.dataset.vlistStatus);
+      const newBtn = document.querySelector("#pageActions [data-vlist-new]");
+      return { scope: sel ? sel.value : "",
+        scopeText: sel && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "",
+        sorts, sts, newDisabled: newBtn ? newBtn.disabled : null,
+        ai: !!document.querySelector("[data-vlist-ai]"),
+        covChip: !!document.querySelector(".vlist-cov-count") };
+    })()`);
+    ok(vl.scope && vl.scope !== "__all", "默认范围落到具体项目（" + vl.scopeText + "）");
+    ok(vl.newDisabled === false, "默认落地后「新建版本」可用");
+    ok(vl.sorts[0].indexOf("smart:待处理优先") === 0
+      && vl.sorts.some(s => s.indexOf("target:计划发布日") === 0), "排序为待处理优先 / 计划发布日");
+    ok(["partial", "closed", "canceled"].every(k => vl.sts.indexOf(k) >= 0), "状态筛选含部分发布 / 已关闭 / 已取消");
+    if(vl.covChip) ok(true, "多项目覆盖版本带「覆盖 N 个项目」");
+    /* 回到集级版本页，后续 390 / 记忆断言仍按集页检查 */
+    await call("Page.navigate", { url:BASE + "/#/set-versions?set=" + encodeURIComponent(setId) });
+    await waitFor(`document.body.dataset.view === "set-versions" && document.querySelectorAll("#setVersionsBody .sv-kpi").length === 4`, "回到集级版本页");
 
     /* 9. 390 布局：页面不横向溢出，表格在容器内滚动 */
     await call("Emulation.setDeviceMetricsOverride", { width:390, height:844, deviceScaleFactor:2, mobile:true });

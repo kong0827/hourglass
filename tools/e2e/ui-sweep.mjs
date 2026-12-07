@@ -89,6 +89,8 @@ const ROUTES = [
   { k:"projects", hash:"#/projects", view:"projects" },
   { k:"project", via:"#/projects", click:'[data-open-project]', view:"project", settle:1200 },
   { k:"phase", hash:"#/phase", view:"phase", settle:1200 },
+  { k:"set-versions", hash:"#/set-versions", view:"set-versions", settle:1200 },
+  { k:"version-guide", hash:"#/version-guide", view:"version-guide" },
   { k:"version", via:"#/phase", click:'[data-ver-open]', view:"version", settle:1400 },
   { k:"release", hash:"#/release", view:"release", settle:1000 },
   { k:"delivery", hash:"#/delivery", view:"delivery" },
@@ -260,11 +262,20 @@ async function main(){
           Object.assign(rec, info);
           const probs = cdp.take();
           if(probs.length) rec.problems = probs.slice(0, 5);
+          /* 视图内的加载失败提示与未捕获异常都算失败：静默白屏最容易漏 */
+          const errBox = await ev(`!!document.querySelector("#view-" + document.body.dataset.view + " .hg-view-error")`);
+          const hard = probs.filter(p => p.kind === "exception");
+          if(errBox) rec.error = "视图出现加载失败提示";
+          if(!rec.error && hard.length) rec.error = "未捕获异常：" + hard[0].msg.slice(0, 140);
+          if(rec.error){
+            failures.push(rec);
+            console.log("  FAIL " + r.k + " @" + size.tag + " " + rec.error);
+          }
           const file = String(i).padStart(2, "0") + "-" + r.k + "-" + size.tag + ".png";
           await shoot(file);
           rec.shot = file;
           if(rec.overflow > 2) console.log("  WARN " + r.k + " @" + size.tag + " 横向溢出 " + rec.overflow + "px " + JSON.stringify(rec.wide));
-          else console.log("  ok   " + r.k + " @" + size.tag + " 控件 " + rec.ctrlCount);
+          else if(!rec.error) console.log("  ok   " + r.k + " @" + size.tag + " 控件 " + rec.ctrlCount);
         }catch(e){
           rec.error = e.message.slice(0, 200);
           failures.push(rec);

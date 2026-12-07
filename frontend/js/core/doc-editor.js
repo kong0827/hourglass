@@ -219,6 +219,52 @@ function rangeText(snapshot, start, end){
     .trim();
 }
 
+/* 段落 startIndex 指向段落结束符（\r）本身，正文区间是「上一段结束符 + 1 ~ 本段结束符」 */
+function paragraphsSorted(snapshot){
+  var body = snapshot && snapshot.body;
+  return (body && body.paragraphs ? body.paragraphs.slice() : [])
+    .sort(function(a, b){ return a.startIndex - b.startIndex; });
+}
+
+function plainText(s){
+  return String(s || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/\r\n?/g, "\n");
+}
+
+/* 选区所在小节：取选区之前最近的标题段落 */
+function sectionAtOffset(snapshot, offset){
+  var body = snapshot && snapshot.body;
+  var stream = body && typeof body.dataStream === "string" ? body.dataStream : "";
+  var prevEnd = -1, label = "";
+  paragraphsSorted(snapshot).forEach(function(p){
+    var start = prevEnd + 1, end = p.startIndex;
+    if(start >= offset) return;
+    var named = p.paragraphStyle && p.paragraphStyle.namedStyleType;
+    if(typeof named === "number" && named >= 4 && named <= 9){
+      var text = plainText(stream.slice(start, end)).replace(/\s+/g, " ").trim();
+      if(text) label = text;
+    }
+    prevEnd = end;
+  });
+  return label.slice(0, 120);
+}
+
+/* 光标之前最近的非空段落：斜杠 AI 写作以它为素材（空段落本身没有可续写的内容） */
+function paragraphBeforeOffset(snapshot, offset){
+  var body = snapshot && snapshot.body;
+  var stream = body && typeof body.dataStream === "string" ? body.dataStream : "";
+  var prevEnd = -1, found = null;
+  paragraphsSorted(snapshot).forEach(function(p){
+    var start = prevEnd + 1, end = p.startIndex;
+    if(start >= offset) return;
+    var raw = stream.slice(start, end).replace(/[\u0000-\u001f]/g, "");
+    var lead = raw.length - raw.replace(/^\s+/, "").length;
+    var text = raw.replace(/\s+$/, "").slice(lead);
+    if(text) found = { start: start + lead, end: start + lead + text.length, text: text };
+    prevEnd = end;
+  });
+  return found;
+}
+
 /* 光标所在段落：空段落判断与「/」快捷插入都依赖它 */
 function paragraphAtOffset(snapshot, offset){
   var body = snapshot && snapshot.body;
@@ -615,14 +661,59 @@ export async function openDocView(opts){
         return null;
       }
     },
-    /* 容器宽度变化后重算 fit-to-width：Univer 自身只在窗口 resize 时刷新，
-       收起目录/评论等纯布局变化不会触发，画布会停在旧宽度 */
-    refit: function(){
-      return runUniverCommand(univer, "doc.operation.set-zoom-ratio", { zoomRatio: 1, unitId: unitId });
+    /* 选区上下文：给 AI 建议卡补前文 / 后文 / 所在小节，只读快照，不改正文 */
+    getSelectionContext: function(sel){
+      if(!sel || typeof sel.start !== "number" || typeof sel.end !== "number") return null;
+      var snap;
+      try{ snap = doc.save(); }catch(ex){ return null; }
+      var stream = snap && snap.body && typeof snap.body.dataStream === "string" ? snap.body.dataStream : "";
+      return {
+        text: sel.text,
+        start: sel.start,
+        end: sel.end,
+        before: plainText(stream.slice(Math.max(0, sel.start - 400), sel.start)),
+        after: plainText(stream.slice(sel.end, sel.end + 400)),
+        section: sectionAtOffset(snap, sel.start)
+      };
+    },
+    /* 光标所在段落之前的非空段落：斜杠 AI 写作的素材来源 */
+    getParagraphBefore: function(offset){
+      try{ return paragraphBeforeOffset(doc.save(), offset); }catch(ex){ return null; }
+    },
+    /* 用建议替换 [start,end)：先核对这段仍是发起请求时的原文，避免卡片开着时内容被改 */
+    replaceRange: function(start, end, expected, text){
+      try{
+        if(expected != null && rangeText(doc.save(), start, end) !== String(expected).trim()) return false;
+        if(end > start){
+          var removed = doc.deleteRange({ startOffset: start, endOffset: end, segmentId: "" });
+          if(removed === false) return false;
+        }
+        var out = String(text == null ? "" : text).replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
+        if(out) doc.insertText(start, out, "");
+        return true;
+      }catch(ex){
+        return false;
+      }
+    },
+    /* 在光标/偏移处插入建议文本；block=true 时另起一段（验收清单用） */
+    insertTextAfter: function(offset, text, block){
+      try{
+        var out = String(text == null ? "" : text).replace(/\r\n?/g, "\n").replace(/\n/g, "\r");
+        if(!out) return false;
+        doc.insertText(offset, (block ? "\r" : "") + out, "");
+        return true;
+      }catch(ex){
+        return false;
+      }
     },
     /* 执行 Univer 内置命令（复制/粘贴/全选/删除段落等），失败返回 false */
     execute: function(id, params){
       return runUniverCommand(univer, id, params);
+    },
+    /* 容器宽度变化后重算 fit-to-width：Univer 自身只在窗口 resize 时刷新，
+       收起目录/评论等纯布局变化不会触发，画布会停在旧宽度 */
+    refit: function(){
+      return runUniverCommand(univer, "doc.operation.set-zoom-ratio", { zoomRatio: 1, unitId: unitId });
     },
     dispose: function(){
       if(disposed) return;

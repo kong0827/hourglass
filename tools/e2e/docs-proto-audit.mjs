@@ -222,12 +222,12 @@ try{
   const measureReader = () => evaluate(`(() => {
     ${HELPERS}
     const reader = first("#reqDocReader");
-    const crumb = first("#reqDocReader .rrd-crumb");
+    const crumb = first("#rrdBar .rrd-crumb");
     const h3 = first("#reqDocReader .rrd-title-row h3");
     const meta = first("#reqDocReader .rrd-meta");
     const body = first("#reqDocReader .rrd-body");
-    const edit = first("#reqDocReader [data-rrd-edit]");
-    const ibtns = [...document.querySelectorAll("#reqDocReader .rrd-acts .ibtn")].filter(vis).map(b => style(b));
+    const edit = first("#rrdBar .rrd-edit-cta") || first("#reqDocReader [data-rrd-edit]");
+    const ibtns = [...document.querySelectorAll("#rrdBar .rrd-acts .ibtn")].filter(vis).map(b => style(b));
     const h2 = first("#reqDocReader .rrd-body h2");
     const h3b = first("#reqDocReader .rrd-body h3");
     const p = first("#reqDocReader .rrd-body p");
@@ -400,8 +400,8 @@ try{
   await waitFor("!!document.querySelector('#reqDocSplitTree .rs-node')", "回到阅读树", 15000);
   await sleep(500);
   await evaluate(`(() => { const n = document.querySelector('#reqDocSplitTree .rs-node'); if(n) n.click(); return true; })()`);
-  await waitFor("!!document.querySelector('#reqDocReader [data-rrd-edit]')", "阅读编辑入口", 15000).catch(() => null);
-  const canEdit = await evaluate(`(() => { const b = document.querySelector('#reqDocReader [data-rrd-edit]'); if(!b || b.disabled) return false; b.click(); return true; })()`);
+  await waitFor("!!document.querySelector('.rrd-edit-cta, #reqDocReader [data-rrd-edit]')", "阅读编辑入口", 15000).catch(() => null);
+  const canEdit = await evaluate(`(() => { const b = document.querySelector('.rrd-edit-cta, #reqDocReader [data-rrd-edit]'); if(!b || b.disabled) return false; b.click(); return true; })()`);
   if(canEdit){
     await waitFor("!document.getElementById('reqDocEditPage').hidden && !!document.querySelector('.reqdoc-editbar')", "文档编辑页", 20000);
     await waitFor("!!document.querySelector('#reqDocRichBody .sun-editor, #reqDocRichBody .se-container, #reqDocMdBody:not([hidden])')", "编辑正文", 20000).catch(() => null);
@@ -477,8 +477,8 @@ try{
   await waitFor("!!document.querySelector('#reqDocSplitTree .rs-node')", "移动阅读树", 15000);
   await sleep(400);
   await evaluate(`(() => { const n = document.querySelector('#reqDocSplitTree .rs-node'); if(n) n.click(); return true; })()`);
-  await waitFor("!!document.querySelector('#reqDocReader [data-rrd-edit]')", "移动编辑入口", 15000).catch(() => null);
-  const mobEdit = await evaluate(`(() => { const b = document.querySelector('#reqDocReader [data-rrd-edit]'); if(!b || b.disabled) return false; b.click(); return true; })()`);
+  await waitFor("!!document.querySelector('.rrd-edit-cta, #reqDocReader [data-rrd-edit]')", "移动编辑入口", 15000).catch(() => null);
+  const mobEdit = await evaluate(`(() => { const b = document.querySelector('.rrd-edit-cta, #reqDocReader [data-rrd-edit]'); if(!b || b.disabled) return false; b.click(); return true; })()`);
   if(mobEdit){
     await waitFor("!document.getElementById('reqDocEditPage').hidden", "移动编辑页", 20000);
     await sleep(1400);

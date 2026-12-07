@@ -15,9 +15,9 @@ import javax.validation.constraints.Size;
 @Data
 public class AiSelectionRequest {
 
-    /** rewrite 改写 / shorten 缩写 / expand 扩写 / continue 续写 / polish 润色 / acceptance 补验收标准 / explain 解释 / to_task 提为工作项 */
+    /** rewrite 改写 / shorten 缩写 / expand 扩写 / continue 续写 / polish 润色 / acceptance 补验收标准 / explain 解释 / summarize 总结 / translate 翻译 / proofread 校对 / to_task 提为工作项 */
     @NotBlank(message = "缺少操作类型")
-    @Pattern(regexp = "^(rewrite|shorten|expand|continue|polish|acceptance|explain|to_task)$", message = "不支持的操作")
+    @Pattern(regexp = "^(rewrite|shorten|expand|continue|polish|acceptance|explain|summarize|translate|proofread|to_task)$", message = "不支持的操作")
     private String action;
 
     @NotBlank(message = "请先选中要处理的文字")
@@ -40,7 +40,7 @@ public class AiSelectionRequest {
     @Size(max = 120, message = "小节标题过长")
     private String section;
 
-    /** 原文格式：html 富文本 / markdown；决定改写结果按段落还是保留 Markdown 语法 */
-    @Pattern(regexp = "^(html|markdown)?$", message = "正文格式不合法")
+    /** 原文格式：html 富文本 / markdown / univer 在线文档；决定改写结果按段落还是保留 Markdown 语法 */
+    @Pattern(regexp = "^(html|markdown|univer)?$", message = "正文格式不合法")
     private String format;
 }

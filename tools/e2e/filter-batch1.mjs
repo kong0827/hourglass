@@ -139,6 +139,9 @@ try{
 
   /* ---------------- 用例：优先级显示名 + 搜索范围 ---------------- */
   await openView("testcases");
+  /* 测试页默认停在「工作台」页签，显式切到用例页签再断言 */
+  await evaluate(`document.querySelector('[data-tc-mode="cases"]').click()`);
+  await waitFor(`!document.getElementById("tcCasesWrap").hidden`, "用例页签");
   await waitFor(`document.querySelectorAll("#tcList .tc-row").length > 0 || !!document.querySelector("#tcList .empty-state")`, "用例列表");
   const caseInit = await evaluate(`(() => {
     const opts = [...document.querySelectorAll("#tcPri option")].map(o => o.textContent.trim());
@@ -354,6 +357,9 @@ try{
   /* ---------------- 移动端 390 ---------------- */
   await setViewport(390, 844, true);
   await openView("testcases");
+  /* 测试页默认停在「工作台」页签，显式切到用例页签再断言 */
+  await evaluate(`document.querySelector('[data-tc-mode="cases"]').click()`);
+  await waitFor(`!document.getElementById("tcCasesWrap").hidden`, "用例页签");
   await sleep(1200);
   await shot("audit-batch1-cases-390.png");
   await evaluate(`document.querySelector('[data-tc-mode="defects"]').click()`);

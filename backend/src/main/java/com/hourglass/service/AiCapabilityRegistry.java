@@ -239,13 +239,13 @@ public class AiCapabilityRegistry {
                 AiIntents.REQDOC_COMMENT_SUMMARY, false, false, true, 40,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));
 
-        list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准或解释选中的文字，只给建议不自动改文档",
+        list.add(spec("reqdoc.selection", "选区改写", "改写、缩写、扩写、续写、润色、补验收标准、解释、总结、翻译或校对选中的文字，只给建议不自动改文档",
                 "doc", Arrays.asList(CTX_REQDOC_EDITOR), "text",
                 "/api/ai/reqdoc/{id}/selection", null,
                 AiIntents.REQDOC_SELECTION, true, false, false, 15,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"),
                         AiCapabilityParam.of("action",
-                                true, "rewrite / shorten / expand / continue / polish / acceptance / explain"),
+                                true, "rewrite / shorten / expand / continue / polish / acceptance / explain / summarize / translate / proofread"),
                         AiCapabilityParam.of("selection", true, "选中的原文"))));
 
         list.add(spec("reqdoc.selection_tasks", "选区提工作项", "把选中的一段文字拆成工作项草稿，确认后再创建",
@@ -406,7 +406,7 @@ public class AiCapabilityRegistry {
 
         /* 目录重排：只给移动 / 层级 / 合并建议，前端预览确认后才走原有保存 */
         list.add(spec("reqdoc.toc", "整理目录", "读标题树，提出整块移动 / 升降级 / 合并建议，预览确认后才写入正文",
-                "doc", Arrays.asList(CTX_REQDOC_EDITOR), "toc_plan",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "toc_plan",
                 "/api/ai/reqdoc/{id}/toc", null,
                 AiIntents.REQDOC_TOC, true, false, true, 30,
                 params(AiCapabilityParam.of("docId", true, "需求文档 ID"))));

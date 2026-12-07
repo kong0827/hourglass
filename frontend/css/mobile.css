@@ -128,6 +128,8 @@
 }
 [data-layout="mobile"] #btnNew svg:first-child{width:20px;height:20px;}
 [data-layout="mobile"] #btnNew svg:last-child{display:none;}
+/* 文档阅读态：悬浮球会压住正文结尾，阅读时不显示（页面内已有目录与工具条入口） */
+[data-layout="mobile"] body.doc-reader-open #btnNew{display:none !important;}
 /* 测试域：桌面页头的专属动作在手机上收成右下 FAB，只留当前页的主操作（问 AI 入口另行缩小上移，不能抢占主操作位） */
 [data-layout="mobile"] body[data-view="testcases"] #pageActions .btn:not(.primary):not(.tc-head-primary):not(.ai-page-entry){
   display:none !important;

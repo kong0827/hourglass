@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 项目集级授权 · 交互原型 · 2026-12-06</title>
+<style>
+/* ==========================================================================
+   令牌：与 frontend/css/tokens.css 对齐（只取原型用到的部分）
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --surface-active:#E9ECF1; --tbl-head:#F9FAFB;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --group-band:#F4F8FE; --group-band-neutral:#F6F7F9;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-micro:4px; --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --ring-focus:0 0 0 3px rgba(37,99,235,.16);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --scrim:rgba(16,24,40,.32);
+  --select-chevron:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{background:#EDEFF3;font-family:var(--font-sans);font-size:13px;color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+input,select{font:inherit;color:inherit}
+svg{display:block}
+[hidden]{display:none !important}
+
+/* ==========================================================================
+   背景：设置页「成员与权限」，只做上下文，不参与交互
+   ========================================================================== */
+.app-bg{position:fixed;inset:0;background:var(--bg-app);overflow:hidden}
+.topbar{height:46px;display:flex;align-items:center;gap:16px;padding:0 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px}
+.brand-mark{width:22px;height:22px;border-radius:6px;background:var(--primary);display:grid;place-items:center;color:#fff;font-size:11px}
+.topnav{display:flex;gap:18px;font-size:12px;color:var(--text-2)}
+.topnav b{color:var(--primary-fg)}
+.topright{margin-left:auto;display:flex;align-items:center;gap:10px;color:var(--text-3);font-size:12px}
+.avatar{width:26px;height:26px;border-radius:50%;background:#4762AE;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:600}
+.page{padding:22px 28px;max-width:1180px}
+.crumb{font-size:12px;color:var(--text-3)}
+.page-head{display:flex;align-items:flex-end;gap:12px;margin:8px 0 18px}
+.page-head h1{margin:0;font-size:19px;line-height:26px;letter-spacing:-.01em}
+.page-head p{margin:0 0 2px;font-size:12px;color:var(--text-3)}
+.tabs{display:flex;gap:22px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.tabs span{padding:0 1px 10px;font-size:13px;color:var(--text-3)}
+.tabs span.on{color:var(--primary-fg);font-weight:600;box-shadow:inset 0 -2px 0 var(--primary)}
+.panel{border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
+.panel-bar{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.panel-bar b{font-size:13px}
+.panel-bar .chip{margin-left:auto;font-size:11px;color:var(--text-3);border:1px solid var(--border);border-radius:999px;padding:2px 8px}
+.mock-tbl{width:100%;border-collapse:collapse}
+.mock-tbl th{height:34px;padding:0 16px;text-align:left;font-size:11.5px;font-weight:600;color:var(--text-3);background:var(--tbl-head);border-bottom:1px solid var(--border)}
+.mock-tbl td{padding:12px 16px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--text-2);vertical-align:middle}
+.mock-tbl tr:last-child td{border-bottom:0}
+.mock-name{display:flex;align-items:center;gap:9px}
+.mock-name i{width:24px;height:24px;border-radius:50%;background:#E9ECF1;display:grid;place-items:center;font-style:normal;font-size:10px;color:var(--text-3)}
+.mock-name b{display:block;color:var(--text);font-size:12.5px}
+.mock-name small{display:block;color:var(--text-3);font-size:11px;margin-top:1px}
+.mini-chips{display:flex;gap:4px;flex-wrap:wrap}
+.mini-chip{font-size:10.5px;line-height:18px;padding:0 7px;border-radius:999px;border:1px solid var(--border);color:var(--text-3);background:var(--surface)}
+.mini-chip.w{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg)}
+.mini-chip.t{border-color:var(--info-border);background:var(--info-soft);color:var(--info-fg)}
+.mini-chip.r{border-color:var(--warning-border);background:var(--warning-soft);color:var(--warning-fg)}
+.mock-btn{height:28px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:12px;color:var(--text-2)}
+
+/* ==========================================================================
+   遮罩与右侧抽屉
+   ========================================================================== */
+.scrim{position:fixed;inset:0;background:var(--scrim);opacity:1;transition:opacity .2s var(--ease);z-index:200}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:560px;max-width:100vw;z-index:201;
+  display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow-xl);
+  transform:translateX(0);transition:transform .24s var(--ease)}
+.drawer-closed .drawer{transform:translateX(100%)}
+.drawer-closed .scrim{opacity:0;pointer-events:none}
+.reopen{position:fixed;right:22px;bottom:22px;z-index:202;height:38px;padding:0 16px;border-radius:999px;
+  background:var(--primary);color:#fff;font-size:13px;font-weight:600;box-shadow:var(--shadow-lg);display:none}
+.drawer-closed .reopen{display:inline-flex;align-items:center;gap:7px}
+
+.drawer-head{flex:0 0 auto;display:flex;align-items:flex-start;gap:12px;padding:16px 20px 14px;border-bottom:1px solid var(--border)}
+.drawer-head>div{flex:1 1 auto;min-width:0}
+.drawer-head h2{margin:0;font-size:16px;line-height:23px;letter-spacing:-.01em}
+.drawer-head p{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon-btn{flex:0 0 32px;width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:var(--text-3);font-size:20px;line-height:1}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text)}
+
+.drawer-tools{flex:0 0 auto;display:flex;flex-direction:column;gap:9px;padding:11px 20px 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.tf-search{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text-3)}
+.tf-search:focus-within{border-color:var(--primary);box-shadow:var(--ring-focus)}
+.tf-search svg{width:15px;height:15px;flex:0 0 auto}
+.tf-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font-size:13px}
+.filter-row{display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--surface-sunken);border:1px solid var(--border)}
+.seg button{height:26px;padding:0 10px;border-radius:6px;font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;gap:5px}
+.seg button span{font-size:10.5px;color:var(--text-3)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs)}
+.seg button[aria-pressed="true"] span{color:var(--text-2)}
+.filter-row .link{margin-left:auto;font-size:12px;color:var(--primary-fg);padding:2px 0;border-radius:4px}
+.filter-row .link:hover{text-decoration:underline}
+.rule-hint{margin:0;font-size:11.5px;line-height:17px;color:var(--text-3)}
+.rule-hint b{color:var(--text-2);font-weight:600}
+
+.drawer-summary{flex:0 0 auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.sum-label{font-size:11.5px;color:var(--text-3);margin-right:2px}
+.sum-chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--border);background:var(--surface);font-size:11px;color:var(--text-2);white-space:nowrap}
+.sum-chip i{width:6px;height:6px;border-radius:50%;background:var(--text-4);display:block}
+.sum-chip.w i{background:var(--primary)}
+.sum-chip.t i{background:var(--info)}
+.sum-chip.r i{background:var(--warning)}
+.sum-chip.n i{background:var(--text-4)}
+.sum-chip.o{border-color:var(--warning-border);background:var(--warning-soft);color:var(--warning-fg)}
+.sum-chip.o i{background:var(--warning)}
+
+.drawer-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 14px 20px;background:var(--bg-app)}
+.set-group{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;margin-bottom:10px;box-shadow:var(--shadow-xs)}
+.set-group:last-child{margin-bottom:0}
+.set-head{display:flex;align-items:center;gap:9px;padding:9px 12px 9px 9px;background:var(--group-band);border-bottom:1px solid var(--border);border-left:3px solid var(--set-color,var(--primary))}
+.set-group.neutral .set-head{background:var(--group-band-neutral);border-left-color:var(--border-strong)}
+.set-toggle{flex:0 0 24px;width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:var(--text-3)}
+.set-toggle:hover{background:rgba(16,24,40,.06);color:var(--text)}
+.set-toggle svg{width:15px;height:15px;transition:transform .16s var(--ease)}
+.set-toggle[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.set-dot{flex:0 0 8px;width:8px;height:8px;border-radius:50%;background:var(--set-color,var(--primary))}
+.set-title{flex:1 1 auto;min-width:0;line-height:1}
+.set-title b{display:block;font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-title span{display:block;margin-top:3px;font-size:10.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-access{flex:0 0 auto;display:flex;align-items:center;gap:6px}
+.set-access>span{font-size:10.5px;color:var(--text-3);white-space:nowrap}
+
+.access-select{appearance:none;-webkit-appearance:none;height:32px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface) var(--select-chevron) no-repeat right 9px center/14px;
+  padding:0 27px 0 9px;font-size:12px;color:var(--text);outline:none;min-width:0;cursor:pointer}
+.access-select:focus{border-color:var(--primary);box-shadow:var(--ring-focus)}
+.access-select:hover{border-color:var(--border-strong)}
+.access-select.is-write{color:var(--text)}
+.access-select.is-test{border-color:var(--info-border);background-color:var(--info-soft);color:var(--info-fg)}
+.access-select.is-read{border-color:var(--warning-border);background-color:var(--warning-soft);color:var(--warning-fg)}
+.access-select.is-none{background-color:var(--surface-sunken);color:var(--text-3)}
+.access-select.is-inherit{border-style:dashed;border-color:var(--border-strong);color:var(--text-2);background-color:var(--surface)}
+.access-select.is-unset{border-style:dashed;border-color:var(--border-strong);color:var(--text-3);background-color:var(--surface)}
+.set-access .access-select{width:132px;height:30px;font-size:11.5px}
+
+.set-note{display:flex;align-items:center;gap:8px;padding:6px 14px 6px 36px;border-bottom:1px solid var(--border);background:#FCFCFD;font-size:11px;line-height:16px;color:var(--text-3)}
+.set-note button{margin-left:auto;color:var(--primary-fg);font-size:11px;white-space:nowrap}
+.set-note button:hover{text-decoration:underline}
+
+.project-row{display:flex;align-items:center;gap:12px;padding:8px 14px 8px 36px;border-bottom:1px solid var(--border);background:var(--surface)}
+.project-row:last-child{border-bottom:0}
+.project-row.overridden{background:#FFFDF8}
+.project-name{flex:1 1 auto;min-width:0}
+.project-name .nm{display:flex;align-items:center;gap:6px;min-width:0}
+.project-name b{font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.project-name .code{flex:0 0 auto;font-family:var(--font-mono);font-size:10px;color:var(--text-4);white-space:nowrap}
+.project-name small{display:block;margin-top:2px;font-size:10.5px;line-height:15px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.override-tag{flex:0 0 auto;height:17px;padding:0 5px;border-radius:4px;display:inline-flex;align-items:center;
+  font-size:10px;font-weight:600;color:var(--warning-fg);background:var(--warning-soft);border:1px solid var(--warning-border)}
+.project-row .access-select{flex:0 0 158px;width:158px}
+.project-row.overridden .access-select{box-shadow:inset 0 0 0 1px rgba(247,144,9,.08)}
+
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:52px 20px;text-align:center;color:var(--text-3)}
+.empty .eicon{width:38px;height:38px;border-radius:50%;background:var(--surface-sunken);display:grid;place-items:center;color:var(--text-3)}
+.empty b{font-size:13px;color:var(--text)}
+.empty p{margin:0;font-size:11.5px;line-height:17px;max-width:300px}
+.empty .btn{margin-top:8px}
+
+.drawer-foot{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid var(--border);background:var(--surface)}
+.save-state{font-size:11.5px;color:var(--text-3);display:inline-flex;align-items:center;gap:6px}
+.save-state::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--success)}
+.save-state[data-kind="saving"]::before{background:var(--primary)}
+.save-state[data-kind="error"]::before{background:var(--danger)}
+.spacer{flex:1 1 auto}
+.btn{height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:12.5px;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn:hover{border-color:var(--border-strong);color:var(--text)}
+.btn.primary{border-color:var(--primary);background:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
+.btn.sm{height:30px;padding:0 10px;font-size:12px}
+
+/* ==========================================================================
+   提示与确认
+   ========================================================================== */
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);z-index:300;
+  max-width:min(560px,calc(100vw - 40px));padding:10px 14px;border-radius:9px;background:#101828;color:#fff;
+  font-size:12px;line-height:18px;box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;
+  transition:opacity .18s var(--ease),transform .18s var(--ease)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.confirm-layer{position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(16,24,40,.38)}
+.confirm-card{width:min(380px,calc(100vw - 40px));border-radius:12px;background:var(--surface);box-shadow:var(--shadow-xl);overflow:hidden}
+.confirm-card h3{margin:0;padding:16px 18px 6px;font-size:14.5px;line-height:21px}
+.confirm-card p{margin:0;padding:0 18px 16px;font-size:12.5px;line-height:19px;color:var(--text-2)}
+.confirm-card p b{color:var(--text)}
+.confirm-foot{display:flex;justify-content:flex-end;gap:8px;padding:11px 14px;background:var(--surface-sunken);border-top:1px solid var(--border)}
+.confirm-foot .danger{border-color:var(--danger);background:var(--danger);color:#fff;font-weight:600}
+.confirm-foot .danger:hover{background:var(--danger-fg);border-color:var(--danger-fg)}
+@media (max-width:639px){
+  .drawer{width:100vw}
+  .set-head{flex-wrap:wrap}
+  .set-access{margin-left:27px}
+  .project-row{padding-left:14px}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition-duration:.001ms !important;animation-duration:.001ms !important}
+}
+</style>
+</head>
+<body>
+
+<!-- 背景：设置页上下文 -->
+<div class="app-bg" aria-hidden="true">
+  <div class="topbar">
+    <div class="brand"><span class="brand-mark">沙</span>沙漏</div>
+    <div class="topnav"><span>工作台</span><span>项目</span><span>工作项</span><span>测试</span><b>设置</b></div>
+    <div class="topright"><span>空间：产品研发</span><span class="avatar">孔</span></div>
+  </div>
+  <div class="page">
+    <div class="crumb">设置 / 成员与权限</div>
+    <div class="page-head">
+      <h1>成员与权限</h1>
+      <p>成员、空间角色与项目可见范围</p>
+    </div>
+    <div class="tabs"><span>成员</span><span class="on">项目权限</span><span>项目角色</span><span>档位能力</span><span>操作日志</span></div>
+    <div class="panel">
+      <div class="panel-bar"><b>项目可见范围</b><span class="chip">11 位成员 · 11 个项目</span></div>
+      <table class="mock-tbl">
+        <thead><tr><th style="width:28%">成员</th><th style="width:14%">空间角色</th><th style="width:44%">项目权限摘要</th><th style="width:14%">操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><div class="mock-name"><i>张</i><span><b>张三</b><small>@zhangsan</small></span></div></td>
+            <td>成员</td>
+            <td><div class="mini-chips"><span class="mini-chip w">可参与 3</span><span class="mini-chip t">可测试 4</span><span class="mini-chip r">只读 3</span></div></td>
+            <td><button class="mock-btn">分配项目</button></td>
+          </tr>
+          <tr>
+            <td><div class="mock-name"><i>李</i><span><b>李楠</b><small>@linan</small></span></div></td>
+            <td>成员</td>
+            <td><div class="mini-chips"><span class="mini-chip">全部符合默认口径</span></div></td>
+            <td><button class="mock-btn">分配项目</button></td>
+          </tr>
+          <tr>
+            <td><div class="mock-name"><i>王</i><span><b>王敏</b><small>@wangmin</small></span></div></td>
+            <td>管理员</td>
+            <td><div class="mini-chips"><span class="mini-chip">全部项目</span></div></td>
+            <td><button class="mock-btn" disabled>自动全部可访问</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- 抽屉 -->
+<aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" id="drawer">
+  <header class="drawer-head">
+    <div>
+      <h2 id="drawerTitle">分配项目</h2>
+      <p>张三 · zhangsan　<span style="color:var(--text-4)">|</span>　成员默认口径：可参与</p>
+    </div>
+    <button class="icon-btn" type="button" id="btnClose" aria-label="关闭">×</button>
+  </header>
+
+  <div class="drawer-tools">
+    <label class="tf-search">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg>
+      <input type="search" id="searchInput" placeholder="搜索项目名称或编号" aria-label="搜索项目" autocomplete="off">
+    </label>
+    <div class="filter-row">
+      <div class="seg" role="group" aria-label="项目范围">
+        <button type="button" data-filter="all" aria-pressed="true">全部 <span id="allCount">0</span></button>
+        <button type="button" data-filter="except" aria-pressed="false">只看例外 <span id="exceptCount">0</span></button>
+      </div>
+      <button class="link" type="button" id="btnReset">恢复默认</button>
+    </div>
+    <p class="rule-hint"><b>项目集设置只影响「跟随项目集」的项目</b>；单独改过的项目保持项目级覆盖，不会被项目集变更覆盖。</p>
+  </div>
+
+  <div class="drawer-summary" id="summary" aria-live="polite"></div>
+  <div class="drawer-body" id="list"></div>
+
+  <footer class="drawer-foot">
+    <span class="save-state" id="saveState" data-kind="saved" role="status">所有改动已保存</span>
+    <span class="spacer"></span>
+    <button class="btn primary" type="button" id="btnDone">完成</button>
+  </footer>
+</aside>
+
+<button class="reopen" type="button" id="btnReopen">打开「分配项目」原型</button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="confirm-layer" id="confirm" hidden>
+  <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">确认</h3>
+    <p id="confirmBody"></p>
+    <div class="confirm-foot">
+      <button class="btn" type="button" data-confirm-cancel>取消</button>
+      <button class="btn danger" type="button" data-confirm-ok id="confirmOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   状态：成员 + 项目集 + 项目级覆盖
+   口径：项目覆盖 > 项目集设置 > 成员默认（存量成员=可参与；按项目分配=不可见）
+   ========================================================================== */
+var ACCESS_LABELS = { write:'可参与', test:'可测试', read:'只读', none:'不可见' };
+var ACCESS_ORDER = ['write','test','read','none'];
+
+var state = {
+  member: { mode:'all', defaultAccess:'write' },
+  sets: [
+    { id:'s1', name:'交付平台', color:'#2563EB', access:'test', open:true, projects:[
+      { id:'p1', name:'需求管理', code:'R-101', override:null },
+      { id:'p2', name:'测试管理', code:'R-102', override:'read' },
+      { id:'p3', name:'报表中心', code:'R-103', override:null },
+      { id:'p4', name:'数据导入', code:'R-104', override:null }
+    ]},
+    { id:'s2', name:'数据中台', color:'#12B76A', access:null, open:true, projects:[
+      { id:'p5', name:'指标平台', code:'R-201', override:null },
+      { id:'p6', name:'离线计算', code:'R-202', override:null },
+      { id:'p7', name:'实时链路', code:'R-203', override:'none' }
+    ]},
+    { id:'s3', name:'业务增长', color:'#7A5AF8', access:'read', open:true, projects:[
+      { id:'p8', name:'活动引擎', code:'R-301', override:null },
+      { id:'p9', name:'会员中心', code:'R-302', override:null }
+    ]}
+  ],
+  ungrouped: { id:'none', name:'未分组项目', open:true, projects:[
+    { id:'p10', name:'内部工具', code:'R-401', override:'test' },
+    { id:'p11', name:'运维脚本', code:'R-402', override:null }
+  ]},
+  query:'',
+  filter:'all'
+};
+
+var el = {
+  list: document.getElementById('list'),
+  summary: document.getElementById('summary'),
+  allCount: document.getElementById('allCount'),
+  exceptCount: document.getElementById('exceptCount'),
+  saveState: document.getElementById('saveState'),
+  toast: document.getElementById('toast'),
+  confirm: document.getElementById('confirm'),
+  confirmTitle: document.getElementById('confirmTitle'),
+  confirmBody: document.getElementById('confirmBody'),
+  confirmOk: document.getElementById('confirmOk'),
+  search: document.getElementById('searchInput')
+};
+
+function memberDefault(){
+  return state.member.mode === 'assigned' ? 'none' : state.member.defaultAccess;
+}
+function inheritedValue(set){
+  return (set && set.access) ? set.access : memberDefault();
+}
+function effectiveOf(project, set){
+  return project.override || inheritedValue(set);
+}
+function allProjects(){
+  var rows = [];
+  state.sets.forEach(function(s){ s.projects.forEach(function(p){ rows.push({ project:p, set:s }); }); });
+  state.ungrouped.projects.forEach(function(p){ rows.push({ project:p, set:null }); });
+  return rows;
+}
+function accessLabel(v){ return ACCESS_LABELS[v] || '可参与'; }
+function escapeHtml(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c];
+  });
+}
+function chevronSvg(){
+  return '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 8 4 4 4-4"/></svg>';
+}
+function projectMatches(project){
+  var q = state.query.trim().toLowerCase();
+  if(!q) return true;
+  return [project.name, project.code, project.id].some(function(v){
+    return String(v || '').toLowerCase().indexOf(q) !== -1;
+  });
+}
+function setOptionsHtml(selected){
+  var out = '<option value="__unset"' + (!selected ? ' selected' : '') + '>未设置</option>';
+  ACCESS_ORDER.forEach(function(v){
+    out += '<option value="' + v + '"' + (selected === v ? ' selected' : '') + '>' + ACCESS_LABELS[v] + '</option>';
+  });
+  return out;
+}
+function projectOptionsHtml(project, set){
+  var inherited = inheritedValue(set);
+  var inheritText = (set && set.access)
+    ? '跟随项目集：' + accessLabel(inherited)
+    : '跟随默认：' + accessLabel(inherited);
+  var out = '<option value="__inherit"' + (!project.override ? ' selected' : '') + '>' + inheritText + '</option>';
+  ACCESS_ORDER.forEach(function(v){
+    out += '<option value="' + v + '"' + (project.override === v ? ' selected' : '') + '>' + ACCESS_LABELS[v] + '</option>';
+  });
+  return out;
+}
+function selectClass(value, inherit){
+  return inherit ? 'is-inherit' : ('is-' + (value || 'write'));
+}
+
+function renderSummary(){
+  var counts = { write:0, test:0, read:0, none:0 };
+  var overrides = 0;
+  allProjects().forEach(function(row){
+    counts[effectiveOf(row.project, row.set)]++;
+    if(row.project.override) overrides++;
+  });
+  var total = allProjects().length;
+  var html = '<span class="sum-label">有效权限</span>' +
+    '<span class="sum-chip w"><i></i>可参与 ' + counts.write + '</span>' +
+    '<span class="sum-chip t"><i></i>可测试 ' + counts.test + '</span>' +
+    '<span class="sum-chip r"><i></i>只读 ' + counts.read + '</span>' +
+    '<span class="sum-chip n"><i></i>不可见 ' + counts.none + '</span>' +
+    '<span class="sum-chip o" style="margin-left:auto"><i></i>项目级覆盖 ' + overrides + '</span>';
+  el.summary.innerHTML = html;
+  el.allCount.textContent = total;
+  el.exceptCount.textContent = overrides;
+  return overrides;
+}
+
+function projectRowHtml(project, set){
+  var overridden = !!project.override;
+  var effective = effectiveOf(project, set);
+  var sub;
+  if(overridden){
+    sub = '项目级覆盖 · 优先于' + (set && set.access ? '项目集「' + escapeHtml(set.name) + '」' : '成员默认口径');
+  } else if(set && set.access){
+    sub = '继承自项目集「' + escapeHtml(set.name) + '」';
+  } else if(set){
+    sub = '项目集未设置 · 跟随成员默认口径';
+  } else {
+    sub = '未归入项目集 · 跟随成员默认口径';
+  }
+  return '<div class="project-row' + (overridden ? ' overridden' : '') + '">' +
+      '<div class="project-name"><div class="nm"><b title="' + escapeHtml(project.name) + '">' + escapeHtml(project.name) + '</b>' +
+        '<span class="code">' + escapeHtml(project.code) + '</span>' +
+        (overridden ? '<span class="override-tag">覆盖</span>' : '') +
+      '</div><small>' + sub + '</small></div>' +
+      '<select class="access-select ' + selectClass(effective, !overridden) + '" ' +
+        'data-set-id="' + escapeHtml(set ? set.id : '__ungrouped') + '" data-project-id="' + escapeHtml(project.id) + '" ' +
+        'aria-label="' + escapeHtml(project.name + ' 的权限') + '">' + projectOptionsHtml(project, set) + '</select>' +
+    '</div>';
+}
+
+function setGroupHtml(set, rows, hideWhenEmpty){
+  if(hideWhenEmpty && !rows.length) return '';
+  var total = set.projects.length;
+  var overrideCount = set.projects.filter(function(p){ return !!p.override; }).length;
+  var inheritCount = total - overrideCount;
+  var setSelectClass = set.access ? ('is-' + set.access) : 'is-unset';
+  var projectHtml = rows.map(function(p){ return projectRowHtml(p, set); }).join('');
+  var note = overrideCount
+    ? '<div class="set-note"><span>' + overrideCount + ' 个项目级覆盖' +
+        (set.access ? '不受项目集变更影响' : '优先于成员默认口径') + '</span>' +
+        '<button type="button" data-clear-overrides="' + escapeHtml(set.id) + '">' +
+        (set.access ? '全部改为跟随' : '全部恢复默认') + '</button></div>'
+    : '';
+  return '<section class="set-group" style="--set-color:' + escapeHtml(set.color) + '">' +
+      '<div class="set-head">' +
+        '<button class="set-toggle" type="button" data-toggle-set="' + escapeHtml(set.id) + '" aria-expanded="' + (set.open ? 'true' : 'false') + '" aria-label="展开或收起项目集">' + chevronSvg() + '</button>' +
+        '<span class="set-dot"></span>' +
+        '<div class="set-title"><b>' + escapeHtml(set.name) + '</b><span>' + total + ' 个项目 · ' + inheritCount + ' 跟随 · ' + overrideCount + ' 覆盖</span></div>' +
+        '<label class="set-access"><span>项目集默认</span><select class="access-select ' + setSelectClass + '" data-set-access="' + escapeHtml(set.id) + '" aria-label="' + escapeHtml(set.name + ' 的项目集默认权限') + '">' + setOptionsHtml(set.access) + '</select></label>' +
+      '</div>' +
+      note +
+      '<div class="set-body"' + (set.open ? '' : ' hidden') + '>' + projectHtml + '</div>' +
+    '</section>';
+}
+
+function ungroupedHtml(rows, hideWhenEmpty){
+  if(hideWhenEmpty && !rows.length) return '';
+  var total = state.ungrouped.projects.length;
+  var overrideCount = state.ungrouped.projects.filter(function(p){ return !!p.override; }).length;
+  var body = rows.map(function(p){ return projectRowHtml(p, null); }).join('');
+  var note = overrideCount
+    ? '<div class="set-note"><span>' + overrideCount + ' 个项目级覆盖</span><button type="button" data-clear-overrides="__ungrouped">全部恢复默认</button></div>'
+    : '';
+  return '<section class="set-group neutral">' +
+      '<div class="set-head">' +
+        '<button class="set-toggle" type="button" data-toggle-set="__ungrouped" aria-expanded="' + (state.ungrouped.open ? 'true' : 'false') + '" aria-label="展开或收起未分组项目">' + chevronSvg() + '</button>' +
+        '<span class="set-dot" style="background:var(--border-strong)"></span>' +
+        '<div class="set-title"><b>未分组项目</b><span>' + total + ' 个项目 · 只能逐个项目设置</span></div>' +
+      '</div>' +
+      note +
+      '<div class="set-body"' + (state.ungrouped.open ? '' : ' hidden') + '>' + body + '</div>' +
+    '</section>';
+}
+
+function renderList(){
+  var overrides = renderSummary();
+  var onlyExcept = state.filter === 'except';
+  var html = '';
+  var visibleTotal = 0;
+
+  state.sets.forEach(function(set){
+    var rows = set.projects.filter(function(p){
+      if(onlyExcept && !p.override) return false;
+      return projectMatches(p);
+    });
+    visibleTotal += rows.length;
+    html += setGroupHtml(set, rows, onlyExcept || !!state.query.trim());
+  });
+
+  var ungroupedRows = state.ungrouped.projects.filter(function(p){
+    if(onlyExcept && !p.override) return false;
+    return projectMatches(p);
+  });
+  visibleTotal += ungroupedRows.length;
+  html += ungroupedHtml(ungroupedRows, onlyExcept || !!state.query.trim());
+
+  if(!visibleTotal){
+    var title = onlyExcept ? '没有项目级例外' : '没有匹配的项目';
+    var text = onlyExcept
+      ? '所有项目都跟随项目集或成员默认口径。'
+      : '换个项目名称或编号，或切回全部项目。';
+    html = '<div class="empty">' +
+      '<span class="eicon"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.6" cy="8.6" r="5.2"/><path d="m12.6 12.6 3.4 3.4"/></svg></span>' +
+      '<b>' + title + '</b><p>' + text + '</p>' +
+      (onlyExcept ? '<button class="btn sm" type="button" data-show-all>查看全部项目</button>' : '') +
+    '</div>';
+  }
+  el.list.innerHTML = html;
+  syncFilterButtons();
+  return overrides;
+}
+
+function syncFilterButtons(){
+  document.querySelectorAll('[data-filter]').forEach(function(b){
+    b.setAttribute('aria-pressed', b.dataset.filter === state.filter ? 'true' : 'false');
+  });
+}
+
+/* ---------- 自动保存反馈 ---------- */
+var saveTimer = null;
+function touchSave(){
+  el.saveState.textContent = '正在保存…';
+  el.saveState.dataset.kind = 'saving';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(function(){
+    el.saveState.textContent = '所有改动已保存';
+    el.saveState.dataset.kind = 'saved';
+  }, 420);
+}
+
+var toastTimer = null;
+function toast(msg){
+  el.toast.textContent = msg;
+  el.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.toast.classList.remove('show'); }, 2800);
+}
+
+/* ---------- 交互 ---------- */
+function findSet(setId){
+  if(setId === '__ungrouped') return null;
+  return state.sets.find(function(s){ return s.id === setId; }) || null;
+}
+function findProject(setId, projectId){
+  var set = findSet(setId);
+  if(setId === '__ungrouped') return state.ungrouped.projects.find(function(p){ return p.id === projectId; });
+  return set ? set.projects.find(function(p){ return p.id === projectId; }) : null;
+}
+function setOverrideCount(set){
+  return set.projects.filter(function(p){ return !!p.override; }).length;
+}
+
+function changeSetAccess(setId, rawValue){
+  var set = findSet(setId);
+  if(!set) return;
+  var value = rawValue === '__unset' ? null : rawValue;
+  if(set.access === value) return;
+  set.access = value;
+  var overrides = setOverrideCount(set);
+  var inherited = set.projects.length - overrides;
+  renderList();
+  touchSave();
+  if(value){
+    toast('项目集「' + set.name + '」已设为「' + accessLabel(value) + '」：' + inherited + ' 个项目跟随' +
+      (overrides ? '，' + overrides + ' 个项目级覆盖保持不变' : ''));
+  } else {
+    toast('项目集「' + set.name + '」已取消统一设置：' + inherited + ' 个项目回落到成员默认口径' +
+      (overrides ? '，' + overrides + ' 个覆盖保持不变' : ''));
+  }
+}
+
+function changeProjectAccess(setId, projectId, rawValue){
+  var set = findSet(setId);
+  var project = findProject(setId, projectId);
+  if(!project) return;
+  var inherited = inheritedValue(set);
+  var setLabel = set ? ('项目集「' + set.name + '」') : '成员默认口径';
+  if(rawValue === '__inherit'){
+    project.override = null;
+    toast('「' + project.name + '」已恢复跟随' + setLabel + '：' + accessLabel(inherited));
+  } else if(rawValue === inherited){
+    project.override = null;
+    toast('「' + project.name + '」与' + setLabel + '一致，保持跟随');
+  } else {
+    project.override = rawValue;
+    toast('「' + project.name + '」已设为「' + accessLabel(rawValue) + '」（项目级覆盖）');
+  }
+  renderList();
+  touchSave();
+}
+
+function toggleSet(setId){
+  if(setId === '__ungrouped'){ state.ungrouped.open = !state.ungrouped.open; }
+  else { var set = findSet(setId); if(set) set.open = !set.open; }
+  renderList();
+}
+
+function clearOverrides(setId){
+  if(setId === '__ungrouped'){
+    state.ungrouped.projects.forEach(function(p){ p.override = null; });
+    toast('未分组项目已恢复成员默认口径');
+  } else {
+    var set = findSet(setId);
+    if(!set) return;
+    set.projects.forEach(function(p){ p.override = null; });
+    toast(set.access
+      ? '「' + set.name + '」的项目级覆盖已全部改为跟随项目集'
+      : '「' + set.name + '」的项目级覆盖已全部恢复成员默认口径');
+  }
+  renderList();
+  touchSave();
+}
+
+function resetAll(){
+  state.sets.forEach(function(s){
+    s.access = null;
+    s.projects.forEach(function(p){ p.override = null; });
+  });
+  state.ungrouped.projects.forEach(function(p){ p.override = null; });
+  renderList();
+  touchSave();
+  toast('已恢复默认：项目集设置与项目级覆盖已清除，项目回到成员默认口径');
+}
+
+/* ---------- 确认框 ---------- */
+var pendingConfirm = null;
+function askConfirm(opts){
+  pendingConfirm = opts.onOk;
+  el.confirmTitle.textContent = opts.title;
+  el.confirmBody.innerHTML = opts.body;
+  el.confirm.querySelector('[data-confirm-ok]').textContent = opts.okText || '确认';
+  el.confirm.hidden = false;
+  el.confirm.querySelector('[data-confirm-ok]').focus();
+}
+function closeConfirm(){
+  el.confirm.hidden = true;
+  pendingConfirm = null;
+}
+el.confirm.addEventListener('click', function(e){
+  if(e.target === el.confirm || e.target.closest('[data-confirm-cancel]')){ closeConfirm(); return; }
+  if(e.target.closest('[data-confirm-ok]')){
+    var fn = pendingConfirm;
+    closeConfirm();
+    if(fn) fn();
+  }
+});
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape'){
+    if(!el.confirm.hidden){ closeConfirm(); }
+    else { closeDrawer(); }
+  }
+});
+
+/* ---------- 抽屉打开/关闭 ---------- */
+function closeDrawer(){ document.body.classList.add('drawer-closed'); }
+function openDrawer(){
+  document.body.classList.remove('drawer-closed');
+  el.search.focus();
+}
+
+/* ---------- 事件绑定 ---------- */
+el.list.addEventListener('change', function(e){
+  var setSel = e.target.closest('[data-set-access]');
+  if(setSel){ changeSetAccess(setSel.dataset.setAccess, setSel.value); return; }
+  var projSel = e.target.closest('[data-project-id]');
+  if(projSel){ changeProjectAccess(projSel.dataset.setId, projSel.dataset.projectId, projSel.value); }
+});
+el.list.addEventListener('click', function(e){
+  var toggle = e.target.closest('[data-toggle-set]');
+  if(toggle){ toggleSet(toggle.dataset.toggleSet); return; }
+  var clear = e.target.closest('[data-clear-overrides]');
+  if(clear){
+    var setId = clear.dataset.clearOverrides;
+    var set = findSet(setId);
+    var title = set && set.access ? '改为跟随项目集？' : '恢复成员默认口径？';
+    var body = set
+      ? '「' + escapeHtml(set.name) + '」的 <b>' + setOverrideCount(set) + '</b> 个项目级覆盖将' +
+          (set.access
+            ? '改为跟随项目集「' + accessLabel(set.access) + '」。'
+            : '恢复成员默认口径（' + accessLabel(memberDefault()) + '）。')
+      : '未分组项目的 <b>' + state.ungrouped.projects.filter(function(p){ return !!p.override; }).length + '</b> 个项目级覆盖将恢复成员默认口径。';
+    askConfirm({
+      title: title,
+      body: body,
+      okText: '确认',
+      onOk: function(){ clearOverrides(setId); }
+    });
+    return;
+  }
+  if(e.target.closest('[data-show-all]')){
+    state.filter = 'all';
+    renderList();
+  }
+});
+document.querySelectorAll('[data-filter]').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    state.filter = btn.dataset.filter;
+    renderList();
+  });
+});
+el.search.addEventListener('input', function(){
+  state.query = el.search.value || '';
+  renderList();
+});
+document.getElementById('btnReset').addEventListener('click', function(){
+  var overrides = 0;
+  allProjects().forEach(function(r){ if(r.project.override) overrides++; });
+  askConfirm({
+    title: '恢复全部默认？',
+    body: '将清除所有项目集设置和项目级覆盖，<b>11 个项目</b>回到成员默认口径（可参与）。此操作只影响张三的项目权限。',
+    okText: '恢复默认',
+    onOk: resetAll
+  });
+});
+document.getElementById('btnClose').addEventListener('click', closeDrawer);
+document.getElementById('btnDone').addEventListener('click', function(){
+  closeDrawer();
+  toast('原型：已模拟保存并关闭抽屉');
+});
+document.getElementById('btnReopen').addEventListener('click', openDrawer);
+document.getElementById('scrim').addEventListener('click', closeDrawer);
+
+/* 初始渲染 */
+renderList();
+el.search.focus();
+</script>
+</body>
+</html>

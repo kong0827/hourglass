@@ -200,7 +200,11 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 @media (max-width:640px){
   .reqdoc-actions{flex:0 0 auto;margin-left:auto;flex-wrap:nowrap;}
   .reqdoc-actions .btn.ghost{display:none;}
+  /* AI 是文档里的主要增强入口，窄屏也保留图标按钮（其余 ghost 动作收进菜单） */
+  .reqdoc-actions .reqdoc-ai .btn.ghost{display:inline-flex;}
   .reqdoc-actions #reqDocPublish{padding:0 8px;}
+  /* 保存时间文案会挤掉发布/保存：窄屏只留状态圆点（文本对读屏仍可见），保证主操作可达 */
+  .reqdoc-saved{font-size:0;gap:0;}
 }
 .reqdoc-more{position:relative;display:inline-flex;}
 .reqdoc-more .menu{width:188px;}
@@ -1064,7 +1068,14 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 @media (max-width:760px){
   #reqDocReader.with-comments{display:block;}
   #reqDocReader.with-comments .rrd-resizer{display:none;}
-  #reqDocReader.with-comments .rrd-comments{width:auto;margin-top:14px;position:static;max-height:none;}
+  #reqDocReader.with-comments .rrd-comments{width:auto;margin-top:14px;position:static;max-height:none;
+    scroll-margin-top:calc(var(--rrd-bar-h,44px) + 10px);}
+  /* 点「评论」把侧栏带进视口后闪一下描边，明确反馈已经打开 */
+  #reqDocReader .rrd-comments.rrdc-reveal{animation:rrdcReveal 1.6s var(--ease-out);}
+  @keyframes rrdcReveal{
+    0%{box-shadow:0 0 0 3px var(--primary-border);}
+    100%{box-shadow:0 0 0 0 transparent;}
+  }
 }
 /* 评论侧栏：评论始终按完整卡片展示，正文与操作按钮无需再点开 */
 .rrdc-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);
@@ -1162,8 +1173,8 @@ mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 .rde-selbar button{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:13px;line-height:1;
   color:var(--text-2);background:none;border:0;border-radius:6px;padding:7px 9px;cursor:pointer;white-space:nowrap;}
 .rde-selbar button:hover{background:var(--surface-hover);color:var(--text);}
-.rde-selbar button[data-rde-act="comment"]{color:var(--primary-fg);background:var(--primary-soft);font-weight:600;}
-.rde-selbar button[data-rde-act="comment"]:hover{background:var(--primary-border);}
+.rde-selbar button[data-rde-act="ai"]{color:var(--primary-fg);background:var(--primary-soft);font-weight:600;}
+.rde-selbar button[data-rde-act="ai"]:hover{background:var(--primary-border);}
 .rde-selbar .ic{display:grid;place-items:center;color:currentColor;}
 .rde-selbar button:hover .ic{color:currentColor;}
 /* 「/」快捷插入菜单 */
@@ -1177,10 +1188,14 @@ mark.rrd-hl.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
   background:none;text-align:left;font:inherit;cursor:pointer;color:var(--text);}
 .rds-list button:hover,.rds-list button[aria-selected="true"]{background:var(--surface-sunken);}
 .rds-list button[aria-selected="true"] .rds-text b{color:var(--primary-fg);}
+/* 空文档里 AI 写作没有素材：置灰但仍可点，点了给原因 */
+.rds-list button.is-off{opacity:.45;cursor:default;}
+.rds-list button.is-off:hover{background:none;}
 .rds-ico{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:6px;
   background:var(--surface-sunken);color:var(--text-2);}
 .rds-ico svg{width:16px;height:16px;}
 .rds-ico-badge{font-size:11px;font-weight:700;color:var(--text-2);}
+.rds-ico-ai{background:var(--primary-soft);color:var(--primary-fg);}
 .rds-text{display:flex;flex-direction:column;gap:1px;min-width:0;}
 .rds-text b{font-size:13px;font-weight:600;line-height:1.4;}
 .rds-text small{font-size:11px;line-height:1.4;color:var(--text-3);}
@@ -1203,6 +1218,24 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   background:none;border:0;border-radius:var(--r-xs);padding:6px 8px;cursor:pointer;white-space:nowrap;}
 .rda-bubble button:hover{background:var(--surface-hover);}
 .rda-bubble .rda-sep{width:1px;height:14px;background:var(--border);margin:0 3px;}
+/* 划词 AI 二级菜单：3 列动作网格，底部低频入口；只做入口，结果仍进建议卡 */
+.rda-ai-menu{position:fixed;z-index:1212;width:320px;padding:10px;background:var(--surface);
+  border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);}
+.rda-ai-menu[hidden]{display:none;}
+.rda-ai-head{display:flex;flex-direction:column;gap:2px;padding:2px 4px 8px;margin-bottom:8px;border-bottom:1px solid var(--border);}
+.rda-ai-title{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650;color:var(--text);}
+.rda-ai-title svg{width:14px;height:14px;color:var(--primary-fg);}
+.rda-ai-sub{font-size:11.5px;color:var(--text-3);}
+.rda-ai-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;}
+.rda-ai-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border:0;
+  border-radius:var(--r-xs);background:none;font:inherit;text-align:left;cursor:pointer;}
+.rda-ai-item:hover,.rda-ai-item:focus-visible{background:var(--surface-sunken);outline:none;}
+.rda-ai-item b{font-size:13px;font-weight:600;color:var(--text);}
+.rda-ai-item small{font-size:11px;line-height:1.35;color:var(--text-3);}
+.rda-ai-foot{display:flex;align-items:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);}
+.rda-ai-foot button{padding:3px 7px;border:0;border-radius:var(--r-xs);background:none;font:inherit;
+  font-size:12px;color:var(--primary-fg);cursor:pointer;}
+.rda-ai-foot button:hover{background:var(--primary-soft);}
 
 .rda-card{position:fixed;z-index:1210;width:min(420px,calc(100vw - 20px));display:flex;flex-direction:column;
   max-height:min(480px,calc(100vh - 20px));background:var(--surface);border:1px solid var(--border);
@@ -1249,6 +1282,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 @media (max-width:640px){
   .rda-card{width:calc(100vw - 16px);left:8px !important;}
   .rda-bubble{max-width:calc(100vw - 16px);overflow:auto;}
+  .rde-selbar{max-width:calc(100vw - 16px);overflow:auto;}
+  .rda-ai-menu{width:calc(100vw - 16px);left:8px !important;max-height:calc(100vh - 24px);overflow:auto;}
 }
 
 /* ---- 分类树 / 用例分组右键菜单：固定定位浅色卡片，与项目令牌一致；点菜单外/Esc/滚动关闭 ---- */
@@ -1652,6 +1687,8 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 }
 .rrd-top:hover{color:var(--text);background:var(--surface-hover);}
 .rrd-top[hidden]{display:none;}
+/* 评论侧栏展开时按实际栏宽左移「回到顶部」，避免悬浮按钮压住「发表评论」 */
+body.doc-cmt-open .rrd-top{right:calc(24px + var(--rrd-cmt-w,340px) + 18px);}
 .rrd-progress{position:fixed;top:0;right:0;bottom:var(--app-foot-h);width:3px;z-index:98;pointer-events:none;}
 .rrd-progress[hidden]{display:none;}
 .rrd-progress i{display:block;width:100%;height:100%;background:var(--primary);opacity:.55;transform:scaleY(0);transform-origin:top;}
@@ -2008,8 +2045,14 @@ body.doc-cmt-open .ai-fab{display:none;}
   /* 窄屏不需要正文缩放与宽屏（左目录在正文上方），其余动作一屏放得下 */
   .rrd-bar .doc-zoom{display:none;}
   .rrd-bar [data-rrd-wide]{display:none;}
-  /* 窄屏面板在正文上方，收起后没有独立入口，不提供收起/窄轨 */
-  .rsp-collapse,.rsp-rail{display:none !important;}
+  /* 窄屏面板在正文上方：页头按钮改为「折叠目录内容」，默认只留一行页头，先看正文 */
+  .rsp-rail{display:none !important;}
+  .rsp-collapse{display:grid;}
+  #reqDocSplit .rsp-collapse svg{transition:transform .15s var(--ease-out);}
+  #reqDocSplit.tree-fold .rsp-collapse svg{transform:rotate(180deg);}
+  #reqDocSplit.tree-fold .reqdoc-split-tree{max-height:none;}
+  #reqDocSplit.tree-fold .rsp-tree,
+  #reqDocSplit.tree-fold .rsp-outline{display:none !important;}
   /* 单列：宽屏模式下目录与窄轨都隐藏，若仍保留 26px 栅格列，正文会被排进该列挤成一条 */
   .reqdoc-split,
   .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
