@@ -217,12 +217,47 @@ function promoteHeading6(html, snapshot){
   }
 }
 
+/**
+ * 阅读/分享/导出的 HTML 补上图片显示尺寸：vendor 只导出 data-width / data-doc-transform-*，
+ * 阅读页 CSS 不读这些属性，图片按原图像素渲染，而编辑态按快照 transform 渲染，
+ * 同一张图两边大小不一致。这里转成 width/height 属性（阅读 CSS 的 height:auto 会按原比例自适应）。
+ * 缺尺寸或仍是导入默认 100×100 的跳过，避免把存量文档的图缩小。
+ */
+function applyDrawingSizes(html, snapshot){
+  try{
+    var body = snapshot && snapshot.body;
+    var drawings = snapshot && (snapshot.drawings || (body && body.drawings));
+    if(!drawings || !html || html.indexOf("<img") < 0) return html;
+    var doc = new DOMParser().parseFromString('<div id="hg-imgsize-out">' + html + "</div>", "text/html");
+    var root = doc.getElementById("hg-imgsize-out");
+    if(!root) return html;
+    var imgs = root.querySelectorAll("img");
+    var changed = false;
+    for(var i = 0; i < imgs.length; i += 1){
+      var img = imgs[i];
+      var w = parseFloat(img.getAttribute("data-width") || "");
+      var h = parseFloat(img.getAttribute("data-height") || "");
+      if(!(w > 0)) w = parseFloat(img.getAttribute("data-doc-transform-width") || "") || 0;
+      if(!(h > 0)) h = parseFloat(img.getAttribute("data-doc-transform-height") || "") || 0;
+      if(!(w > 0) || !(h > 0)) continue;
+      if(Math.round(w) === 100 && Math.round(h) === 100) continue;
+      img.setAttribute("width", String(Math.round(w)));
+      img.setAttribute("height", String(Math.round(h)));
+      changed = true;
+    }
+    return changed ? root.innerHTML : html;
+  }catch(e){
+    return html;
+  }
+}
+
 /** 快照 → HTML（已做导出预处理，可直接回导） */
 export function snapshotToHtml(snapshot){
   if(!snapshot) return "";
   /* 附件图保持快照里的绝对 URL：阅读页/分享页直接渲染这段 HTML，
      相对路径在生产（应用挂在 /hourglass 下）会 404；Word 导出由后端按附件 id 识别绝对地址 */
-  return promoteHeading6(docsUi().convertBodyToHtml(prepareForExport(snapshot)), snapshot);
+  var html = docsUi().convertBodyToHtml(prepareForExport(snapshot));
+  return promoteHeading6(applyDrawingSizes(html, snapshot), snapshot);
 }
 
 /** 快照 → 纯文本（dataStream 中去掉段落/块标记） */

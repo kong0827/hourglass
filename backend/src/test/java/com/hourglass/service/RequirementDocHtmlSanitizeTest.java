@@ -92,6 +92,33 @@ class RequirementDocHtmlSanitizeTest {
     }
 
     @Test
+    void keepsWordImageSizeAsInlineStyle() {
+        /* Word 导入用 style 的 pt 宽高表达图片版面尺寸：清洗丢了这个，
+           正文就只剩裸 <img>，编辑器导入会把图缩成 100×100 默认小图 */
+        String html = "<p>截图</p><img src=\"data:image/png;base64,iVBORw0KGgo=\""
+                + " style=\"width:240pt;height:180pt;\">";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("width:320px"), clean);
+        assertTrue(clean.contains("height:240px"), clean);
+    }
+
+    @Test
+    void keepsDataSizeOverStyleFallback() {
+        /* SunEditor 拖拽尺寸以 data-size 为准，仍转成行内 style */
+        String html = "<img src=\"data:image/png;base64,iVBORw0KGgo=\""
+                + " style=\"width:320px;height:240px;\" data-size=\"180px,90px\">";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("style=\"width:180px;height:90px;\""), clean);
+        assertFalse(clean.contains("data-size"), clean);
+    }
+
+    @Test
     void rejectsOversizedHtmlInsteadOfTruncating() {
         String html = "<p>" + repeat('x', 12_000_001) + "</p>";
 

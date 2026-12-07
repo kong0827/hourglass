@@ -33,6 +33,15 @@ class HtmlSanitizerTest {
     }
 
     @Test
+    void keepsInlineStyleImageSize() {
+        /* 粘贴/HTML 来源的图片尺寸写在行内 style 里：清属性时不能一起丢 */
+        String out = HtmlSanitizer.taskDescription(
+                "<img src=\"/api/attachments/A1/download\" style=\"width:240pt;height:180pt;\">");
+        assertTrue(out.contains("width:320px"), out);
+        assertTrue(out.contains("height:240px"), out);
+    }
+
+    @Test
     void ignoresMalformedDataSize() {
         String out = HtmlSanitizer.taskDescription(
                 "<img src=\"/api/attachments/A1/download\" data-size=\"expression(alert(1)),auto\">");

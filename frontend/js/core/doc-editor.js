@@ -370,6 +370,105 @@ function markdownToHtml(text){
   }
 }
 
+var imgSizeCache = {};
+function loadImageSize(src){
+  if(!src) return Promise.resolve(null);
+  if(Object.prototype.hasOwnProperty.call(imgSizeCache, src)) return imgSizeCache[src];
+  var task = new Promise(function(resolve){
+    var timer = setTimeout(function(){ resolve(null); }, 3000);
+    var probe = new Image();
+    probe.onload = function(){
+      clearTimeout(timer);
+      var ok = probe.naturalWidth > 0 && probe.naturalHeight > 0;
+      resolve(ok ? { w: probe.naturalWidth, h: probe.naturalHeight } : null);
+    };
+    probe.onerror = function(){ clearTimeout(timer); resolve(null); };
+    try{ probe.src = src; }catch(e){ clearTimeout(timer); resolve(null); }
+  });
+  imgSizeCache[src] = task;
+  return task;
+}
+
+function imgCssPx(value, unit){
+  var n = parseFloat(value);
+  if(!isFinite(n) || n <= 0) return 0;
+  /* pt 与 CSS 像素按 96dpi 换算，与浏览器渲染 Word 图的视觉效果一致 */
+  return /^pt$/i.test(unit || "") ? n * 4 / 3 : n;
+}
+
+/** 读取 img 上已有的尺寸声明，优先级：data-size → 行内 style → width/height 属性 → 快照导出数据 */
+function imgDeclaredSize(img){
+  var w = 0, h = 0;
+  var m = /^\s*([\d.]+)px?\s*,\s*([\d.]+)px?\s*$/i.exec(img.getAttribute("data-size") || "");
+  if(m){ w = parseFloat(m[1]); h = parseFloat(m[2]); }
+  var style = img.getAttribute("style") || "";
+  if(!(w > 0)){
+    var sw = /(?:^|;)\s*width\s*:\s*([\d.]+)\s*(px|pt)?\s*(?=;|$)/i.exec(style);
+    if(sw) w = imgCssPx(sw[1], sw[2]);
+  }
+  if(!(h > 0)){
+    var sh = /(?:^|;)\s*height\s*:\s*([\d.]+)\s*(px|pt)?\s*(?=;|$)/i.exec(style);
+    if(sh) h = imgCssPx(sh[1], sh[2]);
+  }
+  if(!(w > 0)) w = parseInt(img.getAttribute("width") || "", 10) || 0;
+  if(!(h > 0)) h = parseInt(img.getAttribute("height") || "", 10) || 0;
+  if(!(w > 0)) w = parseFloat(img.getAttribute("data-doc-transform-width") || "") || 0;
+  if(!(h > 0)) h = parseFloat(img.getAttribute("data-doc-transform-height") || "") || 0;
+  if(!(w > 0)) w = parseFloat(img.getAttribute("data-width") || "") || 0;
+  if(!(h > 0)) h = parseFloat(img.getAttribute("data-height") || "") || 0;
+  return { w: w, h: h };
+}
+
+function fitImageElement(img){
+  var size = imgDeclaredSize(img);
+  var w = size.w, h = size.h;
+  var apply = function(dw, dh){
+    if(dw > 0) img.setAttribute("width", String(Math.max(1, Math.round(dw))));
+    if(dh > 0) img.setAttribute("height", String(Math.max(1, Math.round(dh))));
+  };
+  if(w > 0 && h > 0){
+    apply(w, h);
+    return Promise.resolve();
+  }
+  /* 缺少一维或完全没有尺寸时才探测原图：Univer 导入对无尺寸图按 100×100 建图，
+     宽高只给一个时另一维也固定 100，必须补成成对数值 */
+  return loadImageSize(img.getAttribute("src") || "").then(function(nat){
+    var ratio = nat ? nat.h / nat.w : 0.75;
+    if(w > 0){
+      apply(w, w * ratio);
+    }else if(h > 0){
+      apply(h / ratio, h);
+    }else{
+      var base = nat ? nat.w : 0;
+      /* 与 Univer 粘贴同口径：宽取原图像素、上限 500；读不到尺寸用 480×360 兜底 */
+      var width = base > 0 ? Math.min(500, base) : 480;
+      apply(width, width * ratio);
+    }
+  });
+}
+
+/**
+ * HTML 导入 Univer 前补齐图片宽高。Word/旧富文本里的 <img> 常常只有 src，
+ * Univer 会按 100×100 建图：阅读页按原图像素正常显示，编辑态却缩成小图。
+ * 返回补好 width/height 属性的 HTML；读不到原图时给保守尺寸，保证不退回 100×100。
+ */
+export function fitHtmlImageSizes(html){
+  if(!html || html.indexOf("<img") < 0) return Promise.resolve(html);
+  var doc;
+  try{
+    doc = new DOMParser().parseFromString('<div id="hg-imgsize-root">' + html + "</div>", "text/html");
+  }catch(e){
+    return Promise.resolve(html);
+  }
+  var root = doc.getElementById("hg-imgsize-root");
+  if(!root) return Promise.resolve(html);
+  var imgs = Array.prototype.slice.call(root.querySelectorAll("img"));
+  if(!imgs.length) return Promise.resolve(html);
+  return Promise.all(imgs.map(fitImageElement)).then(function(){
+    return root.innerHTML;
+  });
+}
+
 /**
  * 在 container 内挂载一个 Univer 文档视图。
  * opts: { container, snapshot, html, readOnly, title, onDirty }
@@ -417,7 +516,8 @@ export async function openDocView(opts){
     var unitId = "hg-doc-" + Date.now().toString(36) + "-" + (++hostSeq);
     var snapshot = opts.snapshot
       ? Object.assign({}, opts.snapshot)
-      : window.UniverDocsUi.convertClipboardHtmlToDocumentData(opts.html || "<p></p>", unitId);
+      : window.UniverDocsUi.convertClipboardHtmlToDocumentData(
+          await fitHtmlImageSizes(opts.html || "<p></p>"), unitId);
     snapshot.id = unitId;
     snapshot.title = opts.title || "文档";
     /* 版式统一：连续纸面（MODERN）；正文 1.7 倍行距，顶边距收窄，页首留白交给页面内标题块 */

@@ -256,9 +256,13 @@ function normalizeInFrame(doc, body){
     var cs = win.getComputedStyle(el);
     var style = pickElementStyle(doc, cs, refFor(tag), tag);
     var target = TAG_MAP[tag] || (ALLOWED_TAGS[tag] ? tag : (isInlineDisplay(cs) ? "span" : "div"));
+    /* 图片的行内宽高（Word/富文本导出常见 pt 写法）在统一清属性前转存成 data-size，
+       否则编辑器导入只能拿到裸 <img>，会把图缩成默认小图 */
+    var imgSize = tag === "img" ? imgDeclaredDataSize(el) : "";
     el.removeAttribute("class");
     el.removeAttribute("id");
     el.removeAttribute("style");
+    if(imgSize) el.setAttribute("data-size", imgSize);
     if(target !== tag && !isVoid(tag)){
       el = renameTag(doc, el, target);
     }
@@ -291,6 +295,23 @@ function renameTag(doc, el, tag){
   return next;
 }
 
+/* 行内 style 里的宽高转成 data-size（"Wpx,Hpx"）：只认 px/pt 的显式声明，
+   百分比与 auto 交给编辑器自适应，避免把弹性图片钉死成固定像素 */
+function imgDeclaredDataSize(img){
+  var ds = (img.getAttribute("data-size") || "").trim();
+  if(ds) return ds;
+  var read = function(v){
+    var m = /^([\d.]+)(px|pt)?$/i.exec(String(v || "").trim());
+    if(!m) return "";
+    var n = parseFloat(m[1]);
+    if(!isFinite(n) || n <= 0) return "";
+    return Math.round(/pt/i.test(m[2] || "") ? n * 4 / 3 : n) + "px";
+  };
+  var w = read(img.style && img.style.width);
+  var h = read(img.style && img.style.height);
+  return w && h ? w + "," + h : "";
+}
+
 function cleanLinksAndImages(body){
   var links = body.querySelectorAll("a");
   for(var i = 0; i < links.length; i += 1){
@@ -320,7 +341,7 @@ function cleanLinksAndImages(body){
     var alt = img.getAttribute("alt") || "";
     var w = img.getAttribute("width") || "";
     var h = img.getAttribute("height") || "";
-    var dataSize = img.getAttribute("data-size") || "";
+    var dataSize = imgDeclaredDataSize(img);
     while(img.attributes.length) img.removeAttribute(img.attributes[0].name);
     img.setAttribute("src", src);
     if(alt) img.setAttribute("alt", alt);

@@ -1867,13 +1867,73 @@ public class RequirementDocService {
             }
             String alt = img.attr("alt");
             String dataSize = img.attr("data-size");
+            /* Word 导入把图片尺寸写成行内 width/height（pt），filterStyles 已放行；
+               filterImages 清属性会把它们一起清掉，导致正文只剩裸 <img>，编辑态缩成默认小图 */
+            String styleSize = imgSizeStyle(img.attr("style"));
             img.clearAttributes();
             img.attr("src", src);
             if (!alt.isEmpty()) {
                 img.attr("alt", alt);
             }
             applyImgSize(img, dataSize);
+            if (!img.hasAttr("style") && !styleSize.isEmpty()) {
+                img.attr("style", styleSize);
+            }
         }
+    }
+
+    /** 从行内 style 抽出图片宽高并归一成 px（pt 按 96dpi ×4/3），其它声明丢弃 */
+    private static String imgSizeStyle(String style) {
+        if (style == null || style.isEmpty()) {
+            return "";
+        }
+        String w = null;
+        String h = null;
+        for (String part : style.split(";")) {
+            int i = part.indexOf(':');
+            if (i <= 0) {
+                continue;
+            }
+            String k = part.substring(0, i).trim().toLowerCase(java.util.Locale.ROOT);
+            String v = part.substring(i + 1).trim();
+            if ("width".equals(k)) {
+                w = imgCssLength(v, false);
+            } else if ("height".equals(k)) {
+                h = imgCssLength(v, true);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        if (w != null) {
+            sb.append("width:").append(w).append(";");
+        }
+        if (h != null) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    private static final java.util.regex.Pattern IMG_LENGTH =
+            java.util.regex.Pattern.compile("^(\\d{1,5}(?:\\.\\d+)?)(px|pt|%)?$");
+
+    private static String imgCssLength(String v, boolean allowAuto) {
+        String s = v == null ? "" : v.trim().toLowerCase(java.util.Locale.ROOT);
+        if (allowAuto && "auto".equals(s)) {
+            return "auto";
+        }
+        java.util.regex.Matcher m = IMG_LENGTH.matcher(s);
+        if (!m.matches()) {
+            return null;
+        }
+        double n = Double.parseDouble(m.group(1));
+        String unit = m.group(2) == null ? "px" : m.group(2);
+        if ("pt".equals(unit)) {
+            n = n * 4 / 3;
+            unit = "px";
+        }
+        if (n <= 0 || n > 5000) {
+            return null;
+        }
+        return Math.round(n) + unit;
     }
 
     /**
