@@ -1906,13 +1906,15 @@ body.doc-cmt-open .ai-fab{display:none;}
    2) 评论侧栏去掉「卡片里再套卡片」：一条分隔线 + 平铺评论；
    3) 工具条、评论筛选与评论操作收敛到轻量按钮，减少描边与色块。 */
 
-/* 标题过长时徽标会折到第二行；编辑入口已移到顶部工具条最右，标题行只留标题、徽标与可见范围 */
+/* 标题过长时徽标会折到第二行；编辑入口放在标题行右侧「已发布 / 可见范围」旁 */
 #reqDocReader .rrd-title-row{align-items:flex-start;}
+#reqDocReader .rrd-title-row .rrd-cta-slot{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:auto;}
+#reqDocReader .rrd-title-row .rrd-edit-cta{margin-top:2px;}
 /* 就地编辑：标题不吸顶，随正文一起滚动；「完成 / 放弃」在顶栏里始终可点，
    编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行，像同一块页头 */
 #reqDocReader.is-editing .rrd-head{border-bottom:0;margin-bottom:0;padding-bottom:8px;}
 
-/* 编辑入口：主操作固定在工具条最右；就地编辑时同一位置换成「编辑中 / 放弃 / 完成」 */
+/* 编辑态操作组：进入就地编辑后挂在工具条最右，滚动时始终可点 */
 .rrd-bar .rrd-cta-slot{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:2px;}
 .rrd-bar .rrd-cta-slot .rrd-edit-cta{height:30px;padding:0 12px;}
 .rrd-bar .rrd-cta-slot .rrd-inline-actions{gap:6px;flex-wrap:nowrap;}
@@ -2023,7 +2025,10 @@ body.doc-cmt-open .ai-fab{display:none;}
 #reqDocReader .rrdc-resolved-body{gap:12px;}
 
 /* 评论表情回应与就地编辑（阅读侧栏） */
-.rrdc-reacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px;}
+/* 回应（含「＋」）与操作按钮同一行：表情在左、回复 / 解决 / 转工作项在右 */
+.rrdc-foot{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-top:4px;}
+.rrdc-foot .reqdoc-comment-actions-r{margin-left:auto;margin-top:0;}
+.rrdc-reacts{display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:1 1 auto;min-width:0;}
 .rrdc-react{display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px;
   border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
   color:var(--text-2);font:inherit;font-size:13px;line-height:1;cursor:pointer;}
@@ -2051,8 +2056,8 @@ body.doc-cmt-open .ai-fab{display:none;}
 .rrdc-edit-acts{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:6px;}
 .rrdc-edit-tip{margin-right:auto;font-size:11px;color:var(--text-3);}
 
-/* 评论操作：卡片上只留「回复 / 解决」，回复用主色、解决用成功色，低频操作进「⋯」 */
-#reqDocReader .reqdoc-comment-actions-r{gap:2px;margin-top:5px;}
+/* 评论操作：与表情回应同处卡片底部一行，回复用主色、解决用成功色，低频操作进「⋯」 */
+#reqDocReader .reqdoc-comment-actions-r{gap:2px;margin-top:0;}
 #reqDocReader .reqdoc-comment-actions-r .btn{height:24px;padding:0 6px;border-color:transparent;
   background:transparent;color:var(--text-3);font-size:11.5px;font-weight:500;}
 #reqDocReader .reqdoc-comment-actions-r .btn:hover{background:var(--surface-hover);color:var(--text);}

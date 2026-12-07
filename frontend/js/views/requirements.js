@@ -2594,19 +2594,18 @@ function setRspTab(tab, persist){
     try{ localStorage.setItem("ds.rspTab", rspTab); }catch(e){ /* 隐私模式忽略 */ }
   }
 }
-/* 阅读工具条（面包屑 + 操作 + 编辑入口）与大纲在正文卡之外：每次重绘把节点搬到页面级容器里 */
+/* 阅读工具条（面包屑 + 操作）与大纲在正文卡之外：每次重绘把节点搬到页面级容器里；
+   编辑入口留在标题行「已发布 / 可见范围」旁，编辑中的「放弃 / 完成」才挂到工具条最右 */
 function mountRrdChrome(box){
   var bar = $("rrdBar"), out = $("reqDocSplitOutline");
   var crumb = box && box.querySelector("#rrdCrumb");
   var acts = box && box.querySelector(".rrd-head .rrd-acts");
-  var cta = box && box.querySelector(".rrd-head .rrd-cta-slot");
   var toc = box && box.querySelector("#rrdToc");
   if(bar){
     bar.innerHTML = "";
     if(crumb && acts){
       bar.appendChild(crumb);
       bar.appendChild(acts);
-      if(cta) bar.appendChild(cta);
       bar.hidden = false;
     }else{
       bar.hidden = true;
@@ -3864,6 +3863,11 @@ function renderReqDocReader(doc){
         '<h3><span class="rrd-title-text">' + esc(doc.title) + '</span>' + pubBadge +
           '<button class="rrd-perm-btn" type="button" data-rrd-perm="' + esc(doc.id) + '" aria-haspopup="dialog" data-tip="文档可见范围与编辑权限">' + icon("shield", 12) + ' ' + esc(docVisName(docVisOf(doc))) + '</button>' +
         '</h3>' +
+        '<span class="rrd-cta-slot">' +
+          (doc.format === "sheet"
+            ? '<button class="btn sm primary rrd-edit-cta" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这张表格" aria-label="编辑表格"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑表格</button>'
+            : '<button class="btn sm primary rrd-edit-cta" type="button" data-rrd-edit-inline' + (rrdInlineCanEdit(doc) ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑</button>') +
+        '</span>' +
       '</div>' +
       '<div class="rrd-meta" id="rrdMeta">' + meta.join(" · ") + '</div>' +
       '<span class="rrd-acts">' +
@@ -3897,11 +3901,6 @@ function renderReqDocReader(doc){
               '<button class="menu-item" type="button" data-rrd-act="print">' + icon("print", 14) + '打印 / 导出 PDF</button>' +
             '</div>' +
           '</span>' +
-        '</span>' +
-        '<span class="rrd-cta-slot">' +
-          (doc.format === "sheet"
-            ? '<button class="btn sm primary rrd-edit-cta" type="button" data-rrd-edit="' + esc(doc.id) + '"' + (canBody ? ' data-tip="编辑这张表格" aria-label="编辑表格"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑表格</button>'
-            : '<button class="btn sm primary rrd-edit-cta" type="button" data-rrd-edit-inline' + (rrdInlineCanEdit(doc) ? ' data-tip="编辑这篇文档" aria-label="编辑文档"' : ' disabled title="你对该项目只有查看权限"') + '>' + icon("edit", 13) + ' 编辑</button>') +
         '</span>' +
       '<div class="rrd-stale" id="rrdStale" hidden role="status">' +
         '<span class="rrd-stale-ico" aria-hidden="true">!</span>' +
@@ -4391,10 +4390,16 @@ function rrdInlineEnter(){
     titleText.replaceWith(input);
     rrdInline.titleInput = input;
   }
-  /* 「编辑」按钮原位换成「编辑中 / 放弃 / 完成」；按钮随工具条挂在页面级容器里 */
-  var cta = document.querySelector("#rrdBar .rrd-edit-cta, #reqDocReader .rrd-edit-cta");
+  /* 「编辑」入口在标题行，进入编辑后收起来；「编辑中 / 放弃 / 完成」挂到页面级工具条最右，滚动时始终可点 */
+  var cta = document.querySelector("#reqDocReader .rrd-edit-cta");
   if(cta) cta.style.display = "none";
-  var slot = document.querySelector("#rrdBar .rrd-cta-slot, #reqDocReader .rrd-cta-slot");
+  var barHost = $("rrdBar");
+  var slot = barHost && barHost.querySelector(".rrd-cta-slot");
+  if(barHost && !slot){
+    slot = document.createElement("span");
+    slot.className = "rrd-cta-slot";
+    barHost.appendChild(slot);
+  }
   if(slot && !slot.querySelector(".rrd-inline-actions")){
     var bar = document.createElement("span");
     bar.className = "rrd-inline-actions";
@@ -4446,7 +4451,9 @@ function rrdInlineExit(reload){
     var splitBox = $("reqDocSplit"); if(splitBox) splitBox.classList.remove("is-editing");
     var ibar = document.querySelector("#rrdBar .rrd-inline-actions, #reqDocReader .rrd-inline-actions");
     if(ibar) ibar.parentNode.removeChild(ibar);
-    var cta = document.querySelector("#rrdBar .rrd-edit-cta, #reqDocReader .rrd-edit-cta");
+    var barSlot = document.querySelector("#rrdBar .rrd-cta-slot");
+    if(barSlot && !barSlot.children.length) barSlot.parentNode.removeChild(barSlot);
+    var cta = document.querySelector("#reqDocReader .rrd-edit-cta");
     if(cta) cta.style.display = "";
   }
   if(reload !== false && splitDocId) loadReqDocSplitDoc(st.id);
@@ -5795,18 +5802,18 @@ function renderRrdCommentItem(c, isReply, hideQuote, depth){
   var canReply = rrdCanComment,
       canResolve = rrdCanWrite && !isReply,
       canToTask = rrdCanWrite && !c.taskId;
-  /* 低频操作收进「更多」菜单：转工作项 / 编辑 / 删除，卡片上只留回复与解决 */
+  /* 低频操作收进「更多」菜单：编辑 / 删除；回复、解决与转工作项留在卡片操作区 */
   var more = '';
   if(!isEditing){
-    if(canToTask) more += '<button class="menu-item" type="button" data-rrd-totask-comment="' + esc(c.id) + '">' + icon("checklist", 14) + '转工作项</button>';
     if(c.editable) more += '<button class="menu-item" type="button" data-rrd-edit-comment="' + esc(c.id) + '">' + icon("edit", 14) + '编辑</button>';
     if(c.deletable) more += '<button class="menu-item danger" type="button" data-rrd-del-comment="' + esc(c.id) + '">' + icon("trash", 14) + '删除</button>';
   }
   var actions = '';
-  if(!isEditing && (canReply || canResolve)){
+  if(!isEditing && (canReply || canResolve || canToTask)){
     actions = '<div class="reqdoc-comment-actions-r">';
     if(canReply) actions += '<button class="btn sm soft" type="button" data-rrd-reply-comment="' + esc(c.id) + '" data-rrd-reply-user="' + esc(c.userName || "") + '">回复</button>';
     if(canResolve) actions += '<button class="btn sm soft' + (c.resolved ? '' : ' is-ok') + '" type="button" data-rrd-resolve-comment="' + esc(c.id) + '" data-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? '重新打开' : '解决') + '</button>';
+    if(canToTask) actions += '<button class="btn sm soft" type="button" data-rrd-totask-comment="' + esc(c.id) + '">转工作项</button>';
     actions += '</div>';
   }
   var bodyHtml = isEditing
@@ -5837,8 +5844,7 @@ function renderRrdCommentItem(c, isReply, hideQuote, depth){
     + bodyHtml
     + (isEditing ? '' : rrdCommentAttachmentsHTML(c.attachments))
     + (isEditing ? '' : cmtAiSugHTML("reader", c))
-    + (isEditing ? '' : rrdReactionsHTML(c))
-    + actions
+    + (isEditing ? '' : '<div class="rrdc-foot">' + rrdReactionsHTML(c) + actions + '</div>')
     + '</div>';
 }
 /* 表情回应：已有回应用小胶囊显示计数，末尾「＋」展开固定表情集 */
