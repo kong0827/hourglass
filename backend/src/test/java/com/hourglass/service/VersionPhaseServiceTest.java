@@ -149,7 +149,7 @@ class VersionPhaseServiceTest {
         Demand rejected = new Demand();
         rejected.setVersionId("V1");
         rejected.setStatus("rej");
-        when(demands.selectByReq(WS, REQ)).thenReturn(Arrays.asList(scheduled, rejected));
+        when(demands.selectByVersions(WS, Arrays.asList("V1", "V2"))).thenReturn(Arrays.asList(scheduled, rejected));
 
         VersionStatsResponse response = service.versionStats(WS, REQ, "U9");
 
@@ -500,7 +500,8 @@ class VersionPhaseServiceTest {
         when(versions.selectById("V2")).thenReturn(version("V2", "V2", "active", null));
         Task task = open("T1", FIRST_RELEASE.plusDays(1), 60, 120);
         bind(task, "V2");
-        when(versionTasks.selectStatsByReq(WS, REQ)).thenReturn(Collections.singletonList(task));
+        when(versionTasks.selectStatsByVersionIds(WS, Collections.singletonList("V2")))
+                .thenReturn(Collections.singletonList(task));
 
         ReleaseNoteResponse response = service.releaseNote(WS, "V2", "U9");
 
@@ -521,7 +522,8 @@ class VersionPhaseServiceTest {
         Task task = open("T1", FIRST_RELEASE.plusDays(1), 60, 120);
         task.setDemandId("D9");
         bind(task, "V2");
-        when(versionTasks.selectStatsByReq(WS, REQ)).thenReturn(Collections.singletonList(task));
+        when(versionTasks.selectStatsByVersionIds(WS, Collections.singletonList("V2")))
+                .thenReturn(Collections.singletonList(task));
         Demand legacy = new Demand();
         legacy.setId("D9");
         legacy.setWorkspaceId(WS);
@@ -529,6 +531,7 @@ class VersionPhaseServiceTest {
         legacy.setTitle("跨项目需求");
         when(demands.selectByIds(WS, Collections.singletonList("D9")))
                 .thenReturn(Collections.singletonList(legacy));
+        when(access.canView(WS, "U9", "OTHER")).thenReturn(true);
 
         ReleaseNoteResponse response = service.releaseNote(WS, "V2", "U9");
 
