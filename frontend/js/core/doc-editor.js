@@ -5,15 +5,17 @@ import { icon } from "./icons.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 var WORKER_URL = API.url("/vendor/univer/docs-layout-worker.js");
-var CSS_FILES = ["css/design.css", "css/ui.css", "css/docs-ui.css"];
+var CSS_FILES = ["css/design.css", "css/ui.css", "css/docs-ui.css", "css/drawing-ui.css", "css/docs-drawing-ui.css"];
 /* 依赖顺序与官方 UMD 示例一致；sheets 相关包不加载（表格预览有自己的 loader） */
 var SCRIPT_FILES = [
   "rxjs.umd.min.js", "redi.js", "redi-react.js",
   "themes.js", "protocol.js", "core.js", "network.js", "rpc.js", "design.js",
   "engine-render.js", "drawing.js", "telemetry.js",
   "ui.js", "docs.js", "docs-ui.js",
+  "drawing-ui.js", "docs-drawing.js", "docs-drawing-ui.js",
   "facade/core.js", "facade/docs.js", "facade/docs-ui.js",
-  "locale/design.js", "locale/ui.js", "locale/docs-ui.js"
+  "locale/design.js", "locale/ui.js", "locale/docs-ui.js",
+  "locale/drawing-ui.js", "locale/docs-drawing-ui.js"
 ];
 
 var vendorPromise = null;
@@ -187,7 +189,8 @@ function localePack(){
   var U = window.UniverCore;
   var zh = {};
   zh[U.LocaleType.ZH_CN] = U.mergeLocales(
-    window.UniverDesignZhCN, window.UniverUiZhCN, window.UniverDocsUiZhCN
+    window.UniverDesignZhCN, window.UniverUiZhCN, window.UniverDocsUiZhCN,
+    window.UniverDrawingUiZhCN, window.UniverDocsDrawingUiZhCN
   );
   return zh;
 }
@@ -425,6 +428,12 @@ export async function openDocView(opts){
     univer.registerPlugin(window.UniverDocsUi.UniverDocsUIPlugin, {
       fitToWidth: { mode: "fit-width", target: "container", container: hostId, paddingX: 0, align: "start", minScale: 0.35, maxScale: 1 }
     });
+    /* 文档图片（浮动/内联 drawing）渲染由 docs-drawing-ui 提供；
+       没有这三个插件时正文只排版、不绘制图片 */
+    univer.registerPlugin(window.UniverDrawing.UniverDrawingPlugin);
+    univer.registerPlugin(window.UniverDrawingUi.UniverDrawingUIPlugin);
+    univer.registerPlugin(window.UniverDocsDrawing.UniverDocsDrawingPlugin);
+    univer.registerPlugin(window.UniverDocsDrawingUi.UniverDocsDrawingUIPlugin);
     univer.registerPlugin(window.UniverDocs.UniverDocsLayoutWorkerPlugin, {
       workerFactory: function(){ return new Worker(workerUrl, { type: "module" }); }
     });
@@ -450,7 +459,33 @@ export async function openDocView(opts){
     /* 新建/导入/草稿恢复的快照 id 与当前文档不同：drawings 里的 unitId 同步改掉，否则图片可能不渲染 */
     try{
       var drawings = snapshot.drawings || (snapshot.body && snapshot.body.drawings);
-      if(drawings) Object.keys(drawings).forEach(function(k){ if(drawings[k]) drawings[k].unitId = unitId; });
+      if(drawings) Object.keys(drawings).forEach(function(k){
+        if(drawings[k]){
+          drawings[k].unitId = unitId;
+          drawings[k].subUnitId = unitId;
+        }
+      });
+      /* HTML 转换器只产出 drawings、不产出 drawingsOrder；渲染器以 drawingsOrder.length>0 作为
+         「本页有图片要画」的开关，不补齐则图片位置被布局占住却始终画不出来（Word 导入图片全空白） */
+      if(drawings && Object.keys(drawings).length){
+        var order = Array.isArray(snapshot.drawingsOrder) ? snapshot.drawingsOrder.slice() : [];
+        Object.keys(drawings).forEach(function(k){ if(order.indexOf(k) < 0) order.push(k); });
+        snapshot.drawingsOrder = order;
+        /* docs-drawing 插件通过 DOC_DRAWING_PLUGIN 资源项把图片注册进图片管理器；
+           旧快照只有顶层 drawings（顶部字段仅供布局），缺资源项时图片永远不绘制。
+           这里按插件的 toJson 格式补齐，打开后保存即可持久化。 */
+        var resources = Array.isArray(snapshot.resources) ? snapshot.resources.slice() : [];
+        var payload = JSON.stringify({ data: drawings, order: order });
+        var replaced = false;
+        for(var r = 0; r < resources.length; r++){
+          if(resources[r] && resources[r].name === "DOC_DRAWING_PLUGIN"){
+            resources[r] = { name: "DOC_DRAWING_PLUGIN", data: payload };
+            replaced = true;
+          }
+        }
+        if(!replaced) resources.push({ name: "DOC_DRAWING_PLUGIN", data: payload });
+        snapshot.resources = resources;
+      }
     }catch(e){ /* 结构差异忽略 */ }
     api.createDocument(snapshot);
     var doc = api.getDocument(unitId);
