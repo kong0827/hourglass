@@ -883,6 +883,10 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
               <div class="comment-form">
                 <div class="comment-compose">
                   <textarea id="iComment" maxlength="2000" placeholder="写下讨论、结论或卡点…（输入 @ 可提及成员，Ctrl/⌘ + Enter 发送）"></textarea>
+                  <div class="comment-note-hint" id="commentNoteHint" hidden>
+                    <span class="cnh-text" id="commentNoteHintText"></span>
+                    <button type="button" class="cnh-x" id="commentNoteHintCancel">取消</button>
+                  </div>
                   <div class="comment-attach-chips" id="commentAttachChips" hidden></div>
                   <div class="comment-compose-actions">
                     <button class="btn sm soft" type="button" id="btnCommentAttach" data-file-max-title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤{size}）" title="添加附件（图片、PDF、Office、txt、md、压缩包，单个 ≤10MB）">

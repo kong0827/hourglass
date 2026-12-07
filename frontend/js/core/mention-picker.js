@@ -348,6 +348,25 @@ export function createMentionPicker(input, opts){
         return hasMentionToken(text, p.displayName);
       }).map(function(p){ return p.userId; });
     },
+    /* 外部入口直接预填一个 @成员（如转派后的「附一句说明」）：
+       与点选候选同口径记入 picked，发送时才真正通知；返回插入的文本便于撤销 */
+    mention: function(m){
+      if(!m || !m.userId || !m.displayName) return "";
+      remember(m);
+      /* 正文里已经有 @对方 就不再重复插入，避免「@肖威 @肖威」 */
+      if(hasMentionToken(input.value, m.displayName)) return "";
+      var insert = "@" + m.displayName + " ";
+      var caret = input.selectionStart;
+      if(caret == null) caret = input.value.length;
+      input.value = input.value.slice(0, caret) + insert + input.value.slice(caret);
+      var pos = caret + insert.length;
+      try{
+        input.focus();
+        input.setSelectionRange(pos, pos);
+      }catch(e){ /* noop */ }
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return insert;
+    },
     isOpen: function(){ return opened; },
     refreshMembers: function(){ loadMembers(true); },
     destroy: function(){

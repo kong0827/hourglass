@@ -1256,6 +1256,8 @@ if(typeof window !== "undefined" && window.MutationObserver){
 })();
 /* 就地单字段保存的状态：飞行中标记、排队标记、保存前的页签与滚动位置、成功后的专用提示 */
 var factSaving = false, factSaveQueued = false, factSaveView = null, factSaveMsg = "";
+/* 转派给他人（负责人 / 测试负责人）：保存成功后弹「已转派 + 附一句说明」，点附言去评论框 @新负责人 */
+var transferNotePending = null;
 function setSaveLoading(loading){
   if(loading){
     if(!btnSaveTask.dataset.saveText) btnSaveTask.dataset.saveText = btnSaveTask.textContent.trim();
@@ -3298,6 +3300,9 @@ function openTaskDrawer(colId, task, defaults){
   stashCommentDraft(lastCommentDraftId || rt.editingId);
   closeTimeAddInline();
   rt.taskFormSeq++;
+  /* 换任务 / 重开时丢弃上一次转派的附言待办，避免提示挂到别的任务上 */
+  transferNotePending = null;
+  hideTransferNoteHint();
   setSaveLoading(false); // 新抽屉独立管理 loading，后续再应用当前表单的只读权限
   demandTargetCache = {}; demandTargetPending = {};
   newVersionExplicit = !!(defaults && normalizedIds(defaults.versionIds).length);
@@ -4894,6 +4899,7 @@ function sendComment(){
     /* 发送期间切到了别的任务：不要把新任务抽屉里的草稿清掉 */
     if(rt.editingId !== id) return;
     iComment.value = "";
+    hideTransferNoteHint();
     if(commentMentionPicker){
       commentMentionPicker.close();
       commentMentionPicker.clearPicked();
@@ -4966,6 +4972,84 @@ if(iComment){
     }
   });
 }
+
+/* ==================== 转派附言（仅抽屉读态） ====================
+   转派本身已记「谁转给谁、什么时候」；这里补一句「为什么」：
+   保存成功后在提示里给入口，复用评论与 @通知，不新增字段、不拦截流程。 */
+/* 保存成功后消费转派待办：落库结果里的新负责人要和本次选择一致才弹。
+   排队保存时先落地的是上一次快照，对不上就留给下一单，避免提示打在没转过去的保存上。 */
+function consumeTransferNoteToast(taskId, saved){
+  var p = transferNotePending;
+  if(!p || !taskId || p.taskId !== taskId) return false;
+  var savedOwner = saved
+    ? String((p.kind === "test" ? saved.testOwnerUserId : saved.ownerUserId) || "")
+    : "";
+  if(!savedOwner || savedOwner !== p.ownerId) return false;
+  transferNotePending = null;
+  var msg = p.kind === "test"
+    ? ("测试负责人已改为「" + p.ownerName + "」")
+    : ("已转派给「" + p.ownerName + "」");
+  toastAction(msg, "附一句说明", function(){ startTransferNote(p); }, "fs", 8000);
+  return true;
+}
+/* 本次预填的 @token：点「取消」只撤销它，用户自己打的内容不动 */
+var transferNoteToken = "";
+function showTransferNoteHint(text, token){
+  var el = $("commentNoteHint"), txt = $("commentNoteHintText");
+  if(!el || !txt) return;
+  txt.textContent = text;
+  transferNoteToken = token || "";
+  el.hidden = false;
+}
+function hideTransferNoteHint(){
+  var el = $("commentNoteHint");
+  if(el) el.hidden = true;
+  transferNoteToken = "";
+}
+/* 「附一句说明」：切到动态页签，评论框预填 @新负责人，发送时按普通评论与 @提及通知 */
+function startTransferNote(p){
+  if(!p || !iComment) return;
+  if(!rt.editingId || rt.editingId !== p.taskId){ toast("详情已关闭或已切换到其他工作项，请重新打开后补充说明", "warn"); return; }
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
+  if(drawerTab !== "activity") setDrawerTab("activity");
+  var token = "";
+  var currentId = p.kind === "test"
+    ? selectedOwnerInfo(iTestOwner).id
+    : (iOwner.value || "");
+  if(currentId !== p.ownerId){
+    /* 提示弹出后负责人又被改走：这条说明不再默认 @任何人 */
+    showTransferNoteHint((p.kind === "test" ? "测试负责人" : "负责人") + "已再次变化，请直接在评论里说明。", "");
+  }else if(commentMentionPicker){
+    token = commentMentionPicker.mention({ userId:p.ownerId, displayName:p.ownerName });
+    showTransferNoteHint("这条说明会作为评论发表，并 @" + p.ownerName + " 通知到对方。", token);
+  }
+  if(fComments){
+    fComments.classList.remove("is-note-focus");
+    void fComments.offsetWidth;
+    fComments.classList.add("is-note-focus");
+    setTimeout(function(){ fComments.classList.remove("is-note-focus"); }, 2200);
+  }
+  try{ iComment.scrollIntoView({ block:"center", behavior:"smooth" }); }catch(e){ /* noop */ }
+  try{ iComment.focus({ preventScroll:true }); }catch(e){ iComment.focus(); }
+  var end = iComment.value.length;
+  try{ iComment.setSelectionRange(end, end); }catch(e){ /* noop */ }
+}
+var commentNoteHintCancel = $("commentNoteHintCancel");
+if(commentNoteHintCancel){
+  commentNoteHintCancel.addEventListener("click", function(){
+    if(transferNoteToken && iComment){
+      var at = iComment.value.indexOf(transferNoteToken);
+      if(at >= 0){
+        iComment.value = iComment.value.slice(0, at) + iComment.value.slice(at + transferNoteToken.length);
+        rt.formDirty = true;
+        try{ iComment.setSelectionRange(at, at); }catch(e){ /* noop */ }
+      }
+    }
+    hideTransferNoteHint();
+    if(iComment) iComment.focus();
+  });
+}
+
 if(commentList){
   commentList.addEventListener("click", function(e){
     if(e.target.closest("[data-retry-comments]") && rt.editingId){ loadComments(rt.editingId); return; }
@@ -5255,6 +5339,7 @@ taskForm.addEventListener("submit", function(e){
     factSaveView = null;
     factSaveMsg = "";
     factSaveQueued = false;   // 失败后不再补发排队的那次就地保存
+    transferNotePending = null;
     setSaveLoading(false);
     if(msg) toast(msg, kind || "bad");
     if(inlineFact) revertFailedFactSave(view);
@@ -5485,8 +5570,9 @@ taskForm.addEventListener("submit", function(e){
         }
         var stayHint = $("taskFormHint");
         if(stayHint && !rt.drawerReadOnly && !changedDuringSave) stayHint.textContent = "已保存 · 可继续编辑";
-        if(changedDuringSave) toast("已保存提交时的内容 · 保存期间的新改动还未保存", "warn");
+        if(changedDuringSave){ transferNotePending = null; toast("已保存提交时的内容 · 保存期间的新改动还未保存", "warn"); }
         else if(okMsg) toast(okMsg, "fs");
+        else if(consumeTransferNoteToast(editId, nt)){ /* 转派成功：提示里带「附一句说明」 */ }
         else toast("已保存「" + title + "」" + (autoTimerHint ? " · 已开始计时" : ""));
       }else{
         var createdId = !wasEdit && nt ? nt.id : null;
@@ -7100,6 +7186,10 @@ function buildOwnerPickerCfg(anchor){
       var nextId = o ? o.id : "";
       if((iOwner.value || "") === nextId) return;
       iOwner.value = nextId;
+      /* 转派给他人且自己可评论：保存成功后给「附一句说明」；未分配 / 转给自己 / 无评论权限不弹 */
+      var selfId = (rt.currentUser && rt.currentUser.id) || "";
+      var canNote = !!(nextId && o && o.name && nextId !== String(selfId) && rt.drawerCanComment);
+      transferNotePending = canNote ? { taskId: rt.editingId, kind:"owner", ownerId: String(nextId), ownerName: o.name } : null;
       factSave();
     }
   };
@@ -7131,6 +7221,11 @@ function buildTestPickerCfg(anchor){
       var sel = $("iTestOwner");
       if(sel && (sel.value || "") === nextId) return;
       populateTestOwnerSelect(o ? o.name : "", o ? o.id : "");
+      /* 与后端 notifyTestOwner 同口径：清空、指给自己、或与开发负责人是同一人不发通知，也就不给附言入口 */
+      var selfId = String((rt.currentUser && rt.currentUser.id) || "");
+      var devOwnerId = selectedOwnerInfo(iOwner).id;
+      var canNote = !!(nextId && o && o.name && String(nextId) !== selfId && String(nextId) !== devOwnerId && rt.drawerCanComment);
+      transferNotePending = canNote ? { taskId: rt.editingId, kind:"test", ownerId: String(nextId), ownerName: o.name } : null;
       factSave();
     }
   };

@@ -466,7 +466,15 @@ function setTaskOwner(taskId, name, userId){
   repaintTaskPatch();
   API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, patch)).then(function(){
     if(ownerSeqByTask[taskId] !== seq) return;
-    toast(name ? ("负责人已改为「" + name + "」") : "已清除负责人", "fs");
+    var selfId = String((rt.currentUser && rt.currentUser.id) || "");
+    if(userId && String(userId) !== selfId){
+      /* 转给别人：提示保留「去详情说明」入口，说明仍写在详情动态的评论里并 @新负责人 */
+      toastAction("负责人已改为「" + name + "」", "去详情说明", function(){
+        openTaskById(taskId, { restoreView: { tab: "activity" } });
+      }, "fs", 8000);
+    }else{
+      toast(name ? ("负责人已改为「" + name + "」") : "已清除负责人", "fs");
+    }
     refreshAfterTaskPatch(taskId);
   }).catch(function(ex){
     if(ownerSeqByTask[taskId] !== seq) return;
