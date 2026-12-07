@@ -154,7 +154,7 @@ function loadVersions(reqId, keep){
   if(versionEl) versionEl.disabled = true;
   fillSelect(versionEl, [], "全部版本");
   if(!reqId) return Promise.resolve();
-  return API.get("/api/versions", { reqId: reqId }).then(function(list){
+  return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(my !== versionSeq) return;
     versions = (list || []).filter(function(v){ return v && v.id; }).map(function(v){
       return { value: v.id, label: v.name || v.id };

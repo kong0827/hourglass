@@ -504,7 +504,7 @@ function loadDemands(opts){
       cats: demSmart.cats.join(","),
       deliveryStage: demBoardStage === "all" ? null : demBoardStage
     }),
-    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId }) : Promise.resolve([])
+    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
   ]).then(function(rs){
     if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
@@ -2304,7 +2304,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   }
   function loadMenu(){
     menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
-    API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+    API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(menu)) return;
       usable = (list || []).filter(function(v){
         return (v.status !== "released" && v.status !== "closed" && v.status !== "canceled") || v.id === d.versionId;
@@ -2327,7 +2327,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
     if(e.target.closest("[data-dem-ver-cancel]")){ UI.closeAllPops(); return; }
     if(e.target.closest("[data-dem-ver-retry]")){ loadMenu(); return; }
     var detail = e.target.closest("[data-dem-ver-detail]");
-    if(detail){ openPlanVersionDetail(detail.getAttribute("data-dem-ver-detail"), d.reqId); return; }
+    if(detail){ openPlanVersionDetail(detail.getAttribute("data-dem-ver-detail")); return; }
     if(e.target.closest("[data-dem-ver-new]")){
       menu.innerHTML = demVersionMenuFormHTML(d);
       var nameInput = menu.querySelector("#demNewVerName");
@@ -4755,7 +4755,7 @@ function openPlanDialog(id, replan){
 /* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions） */
 function loadPlanVersions(d, id){
   id = id || planDemandId;
-  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(planDemandId !== id) return;
     (list || []).forEach(function(v){ versionNames[v.id] = v.name; });
     if(listPrefs.viewMode("demand-pool") === "board") versions = list || [];
@@ -4887,7 +4887,7 @@ function openPlanVersionPicker(){
       return;
     }
     var detail = e.target.closest("[data-plan-ver-detail]");
-    if(detail){ openPlanVersionDetail(detail.getAttribute("data-plan-ver-detail"), d.reqId); return; }
+    if(detail){ openPlanVersionDetail(detail.getAttribute("data-plan-ver-detail")); return; }
     var pick = e.target.closest("[data-plan-ver-pick]");
     if(!pick) return;
     var vid = pick.getAttribute("data-plan-ver-pick") || "";
@@ -4937,11 +4937,11 @@ function createPlanVersion(menu, d){
   });
 }
 /* 版本详情是独立页面：新标签页打开，排期弹窗里已填的内容不被丢弃 */
-function openPlanVersionDetail(versionId, reqId){
+function openPlanVersionDetail(versionId){
   if(!versionId) return;
+  /* 不传项目：覆盖本项目的集级版本宿主在别处，交给版本页反查 */
   var base = String(window.location.href).split("#")[0];
-  window.open(base + "#/version?id=" + encodeURIComponent(versionId)
-    + (reqId ? "&reqId=" + encodeURIComponent(reqId) : ""), "_blank", "noopener");
+  window.open(base + "#/version?id=" + encodeURIComponent(versionId), "_blank", "noopener");
 }
 /* ---------- 排期内联带入工作项 ---------- */
 

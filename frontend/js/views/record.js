@@ -222,7 +222,8 @@ function load(route){
       API.get("/api/versions", { reqId: rid }),
       API.get(base + "/release-plans").catch(function(){ return []; }),
       API.get(base + "/release-records").catch(function(){ return []; }),
-      API.get("/api/versions/task-options", { reqId: rid }).catch(function(){ return []; }),
+      /* 集级版本的工作项散在覆盖项目里，按版本范围取，不能只看宿主项目 */
+      API.get(base + "/task-options").catch(function(){ return []; }),
       loadMembers()
     ]);
   }).then(function(rs){

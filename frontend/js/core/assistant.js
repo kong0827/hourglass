@@ -3886,7 +3886,7 @@ function pickDemand(id){
 
 /* 候选路径补取版本，口径与需求池排期弹窗一致：只列未发布版本；确认时服务端仍会复核 */
 function loadDemandVersions(d){
-  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(!draft || draft.demandId !== d.id) return;
     readDraftInputs();
     draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -3899,7 +3899,7 @@ function loadDemandVersions(d){
 
 /* 测试计划：改选项目后重取可排期版本；确认时服务端仍按项目范围复核 */
 function loadPlanVersions(reqId){
-  API.get("/api/versions", { reqId: reqId }).then(function(list){
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(!draft || draft.action !== "create_test_plan" || draft.reqId !== reqId) return;
     readDraftInputs();
     draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })
@@ -4127,11 +4127,10 @@ function pickVersionAction(id){
   missing = (missing || []).filter(function(m){ return m.field !== "versionId"; });
   renderDraft();
   if(!draft.reqId) return;
-  var reqId = draft.reqId;
-  API.get("/api/versions", { reqId: reqId }).then(function(list){
+  /* 按版本 ID 直接查状态：集级版本由别处宿主，按项目列表反查会查不到 */
+  API.get("/api/versions/" + encodeURIComponent(id)).then(function(v){
     if(!draft || draft.action !== "version_action" || draft.versionId !== id) return;
-    var v = (list || []).filter(function(x){ return x.id === id; })[0];
-    if(v) draft.versionCurrentStatus = v.status || "";
+    draft.versionCurrentStatus = (v && v.status) || "";
     renderDraft();
   }).catch(function(){ /* 取不到状态时仍可确认，服务端会复核 */ });
 }
@@ -5537,7 +5536,7 @@ function planLoadDemand(step, id){
 }
 
 function planLoadVersions(step, d){
-  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     var cur = planState && planStepByIndex(step.index);
     if(!cur || cur.draft.demandId !== d.id) return;
     cur.draft.versions = (list || []).filter(function(v){ return v.status !== "released" && !v.releasedAt; })

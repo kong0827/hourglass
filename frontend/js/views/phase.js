@@ -5942,7 +5942,19 @@ export function mountReleaseWorkspace(pageHost, opts){
       mayManage = v.canManageReleasePlan === true; mayPublish = v.canPublish === true;
       if(cache && rt.phaseReqId === reqId) cache.versions = vs;
       versionOptionsCache[reqId] = vs;
-      return Promise.all([API.get(base + "/release-plans"), API.get(base + "/release-records", {limit:200}), API.get("/api/versions/task-options", {reqId:reqId}), mayManage || mayPublish ? API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members") : Promise.resolve([]), mayManage ? API.get("/api/release-plan-options").catch(function(){ return null; }) : Promise.resolve(null)]);
+      return Promise.all([API.get(base + "/release-plans"), API.get(base + "/release-records", {limit:200}),
+        /* 集级版本的工作项在覆盖项目里：按版本范围取一份，再并上宿主项目列表保留「未绑定版本」提示 */
+        Promise.all([
+          API.get("/api/versions/task-options", {reqId:reqId}),
+          API.get(base + "/task-options").catch(function(){ return []; })
+        ]).then(function(ts){
+          var seen = {}, out = [];
+          (ts[0] || []).concat(ts[1] || []).forEach(function(t){
+            if(t && !seen[t.id]){ seen[t.id] = 1; out.push(t); }
+          });
+          return out;
+        }),
+        mayManage || mayPublish ? API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members") : Promise.resolve([]), mayManage ? API.get("/api/release-plan-options").catch(function(){ return null; }) : Promise.resolve(null)]);
     }).then(function(rs){
       if(!current() || seq !== loadSeq) return;
       plans = rs[0] || []; records = (rs[1] || []).slice(0, 200); tasks = rs[2] || []; members = rs[3] || [];

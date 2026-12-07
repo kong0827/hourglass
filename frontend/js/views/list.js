@@ -1211,11 +1211,11 @@ function versionMenuMeta(v){
   if(total) bits.push("工作项 " + (Number(v.doneCount) || 0) + "/" + total);
   return bits.join(" · ");
 }
-function openVersionTab(id, reqId){
+function openVersionTab(id){
   if(!id) return;
+  /* 不传项目：覆盖本项目的集级版本宿主在别处，交给版本页反查 */
   var base = String(window.location.href).split("#")[0];
-  window.open(base + "#/version?id=" + encodeURIComponent(id)
-    + (reqId ? "&reqId=" + encodeURIComponent(reqId) : ""), "_blank", "noopener");
+  window.open(base + "#/version?id=" + encodeURIComponent(id), "_blank", "noopener");
 }
 /* 列表行没有需求目标版本字段：保存版本时才按需拉取，用于判断是否偏离需求目标。 */
 function demandTargetsOf(ids){
@@ -1342,7 +1342,7 @@ function openTaskVersionMenu(anchor, opts){
       return;
     }
     var detail = e.target.closest("[data-ver-detail]");
-    if(detail){ UI.closeAllPops(); openVersionTab(detail.getAttribute("data-ver-detail"), opts.reqId); return; }
+    if(detail){ UI.closeAllPops(); openVersionTab(detail.getAttribute("data-ver-detail")); return; }
     var save = e.target.closest("[data-ver-save]");
     if(!save || save.disabled) return;
     if(sameIds(chosen, origin)){ UI.closeAllPops(); return; }

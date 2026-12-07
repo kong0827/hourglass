@@ -7816,9 +7816,9 @@ function versionPickerMeta(o){
 }
 function openVersionDetailTab(versionId){
   if(!versionId) return;
+  /* 不传项目：集级版本宿主可能不在当前项目，交由版本页用跨项目清单反查 */
   var base = String(window.location.href).split("#")[0];
-  window.open(base + "#/version?id=" + encodeURIComponent(versionId)
-    + (iReq && iReq.value ? "&reqId=" + encodeURIComponent(iReq.value) : ""), "_blank", "noopener");
+  window.open(base + "#/version?id=" + encodeURIComponent(versionId), "_blank", "noopener");
 }
 function applyVersionSelection(sel, chosen){
   Array.prototype.forEach.call(sel.options, function(o){

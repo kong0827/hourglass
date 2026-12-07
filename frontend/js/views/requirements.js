@@ -8772,7 +8772,7 @@ function loadSplitAssocOptions(reqId){
   if(!reqId) return Promise.resolve({ demands: [], versions: [] });
   return Promise.all([
     API.getAllPages("/api/demands", { reqId: reqId }).catch(function(){ return []; }),
-    API.get("/api/versions", { reqId: reqId }).catch(function(){ return []; })
+    API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).catch(function(){ return []; })
   ]).then(function(res){
     var demands = (res[0] || []).filter(function(d){
       /* 已关闭/已完成的需求不能再新建关联工作项（与服务端校验一致） */
