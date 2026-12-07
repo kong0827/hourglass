@@ -1224,7 +1224,7 @@ public class DemandService {
         logChange(d, userId, "create", null, null, null);
         demandWatch.addWatchers(d, userId, req.getWatcherIds());
         if (d.getReviewerUserId() != null && !d.getReviewerUserId().equals(userId)) {
-            notificationEvents.notifyLinked(d.getReviewerUserId(), workspaceId,
+            notificationEvents.notifyLinkedActor(userId, d.getReviewerUserId(), workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS,
                     "需求「" + d.getTitle() + "」指派你评审",
                     "请到「我的工作 → 待我评审」处理", "demand", d.getId(), d.getReqId());
@@ -1342,7 +1342,7 @@ public class DemandService {
         /* 评审人是新增能力：只在创建 / 待评审整单编辑时变更，换人时定向通知 */
         if (fullEdit && !java.util.Objects.equals(oldReviewer, d.getReviewerUserId())
                 && d.getReviewerUserId() != null && !d.getReviewerUserId().equals(userId)) {
-            notificationEvents.notifyLinked(d.getReviewerUserId(), workspaceId,
+            notificationEvents.notifyLinkedActor(userId, d.getReviewerUserId(), workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS,
                     "需求「" + d.getTitle() + "」指派你评审",
                     "请到「我的工作 → 待我评审」处理", "demand", d.getId(), d.getReqId());
@@ -1887,7 +1887,7 @@ public class DemandService {
         logChange(d, userId, "reviewer", "评审人：" + oldName + " → " + nextName, null, before);
         if (next != null && !next.equals(userId)) {
             boolean inReview = "review".equals(d.getStatus());
-            notificationEvents.notifyLinked(next, workspaceId,
+            notificationEvents.notifyLinkedActor(userId, next, workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS,
                     inReview ? "需求「" + d.getTitle() + "」指派你评审"
                             : "需求「" + d.getTitle() + "」的评审人已改为你",
@@ -2331,7 +2331,7 @@ public class DemandService {
         String body = "需求已从需求池删除，关联任务已解绑";
         java.util.Set<String> notified = new java.util.HashSet<String>();
         if (d.getCreatedBy() != null && !d.getCreatedBy().equals(userId)) {
-            notificationEvents.notifyLinked(d.getCreatedBy(), workspaceId,
+            notificationEvents.notifyLinkedActor(userId, d.getCreatedBy(), workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS, title, body,
                     null, null, d.getReqId());
             notified.add(d.getCreatedBy());
@@ -2599,7 +2599,7 @@ public class DemandService {
         String body = detail == null ? "需求状态已变更为：" + action : Texts.cut(detail, 400);
         java.util.Set<String> notified = new java.util.HashSet<String>();
         if (d.getCreatedBy() != null && !d.getCreatedBy().equals(actorId)) {
-            notificationEvents.notifyLinked(d.getCreatedBy(), d.getWorkspaceId(),
+            notificationEvents.notifyLinkedActor(actorId, d.getCreatedBy(), d.getWorkspaceId(),
                     UserNotificationPreferenceService.DEMAND_STATUS, title, body,
                     "demand", d.getId(), d.getReqId());
             notified.add(d.getCreatedBy());
@@ -2612,7 +2612,7 @@ public class DemandService {
     private void notifyCreator(Demand d, String actorId, String title, String body) {
         java.util.Set<String> notified = new java.util.HashSet<String>();
         if (d.getCreatedBy() != null && !d.getCreatedBy().equals(actorId)) {
-            notificationEvents.notifyLinked(d.getCreatedBy(), d.getWorkspaceId(),
+            notificationEvents.notifyLinkedActor(actorId, d.getCreatedBy(), d.getWorkspaceId(),
                     UserNotificationPreferenceService.DEMAND_STATUS, title, body,
                     "demand", d.getId(), d.getReqId());
             notified.add(d.getCreatedBy());

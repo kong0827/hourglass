@@ -136,7 +136,7 @@ class CaseReviewServiceTest {
 
         verify(releasePermission).assertManageProject(USER, WS, REQ);
         verify(cases).decideReview(eq(WS), eq("C1"), eq("approved"), eq(null), eq("我"), eq(USER));
-        verify(events).notifyLinkedAs(eq("U-creator"), eq(WS),
+        verify(events).notifyLinkedAsActor(eq(USER), eq("U-creator"), eq(WS),
                 eq(UserNotificationPreferenceService.CASE_REVIEW),
                 eq(UserNotificationPreferenceService.CASE_REVIEW),
                 eq("用例「登录校验」已通过评审"), anyString(), eq("case"), eq("C1"), eq(REQ));
@@ -168,7 +168,7 @@ class CaseReviewServiceTest {
         assertEquals("C2", skipped.get(0).get("id"));
         assertEquals("不在评审中", skipped.get(0).get("reason"));
         verify(cases).decideReview(WS, "C1", "approved", null, "我", USER);
-        verify(events).notifyLinkedAs(eq("U-creator"), eq(WS),
+        verify(events).notifyLinkedAsActor(eq(USER), eq("U-creator"), eq(WS),
                 eq(UserNotificationPreferenceService.CASE_REVIEW),
                 eq(UserNotificationPreferenceService.CASE_REVIEW),
                 eq("用例「登录校验」已通过评审"), anyString(), eq("case"), eq("C1"), eq(REQ));

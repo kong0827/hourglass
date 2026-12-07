@@ -193,11 +193,11 @@ class DemandWatchServiceTest {
         service.notifyWatchers(demand, ME, UserNotificationPreferenceService.DEMAND_WATCH,
                 "需求更新", "detail", Collections.singletonList(CREATOR));
 
-        verify(events, never()).notifyLinked(eq(ME), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString());
-        verify(events, never()).notifyLinked(eq(CREATOR), anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString());
-        verify(events).notifyLinked(eq("U-watch"), eq(WS), eq(UserNotificationPreferenceService.DEMAND_WATCH),
+        verify(events, never()).notifyLinkedActor(eq(ME), eq(ME), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString());
+        verify(events, never()).notifyLinkedActor(eq(ME), eq(CREATOR), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString());
+        verify(events).notifyLinkedActor(eq(ME), eq("U-watch"), eq(WS), eq(UserNotificationPreferenceService.DEMAND_WATCH),
                 eq("需求更新"), eq("detail"), eq("demand"), eq(DEMAND), eq(PROJECT));
     }
 
@@ -206,7 +206,7 @@ class DemandWatchServiceTest {
         service.notifyWatchers(Collections.singletonList("U2"), demand, ME,
                 UserNotificationPreferenceService.DEMAND_WATCH, "需求已删除", "detail", null, false);
 
-        verify(events).notifyLinked(eq("U2"), eq(WS), eq(UserNotificationPreferenceService.DEMAND_WATCH),
+        verify(events).notifyLinkedActor(eq(ME), eq("U2"), eq(WS), eq(UserNotificationPreferenceService.DEMAND_WATCH),
                 eq("需求已删除"), eq("detail"), isNull(), isNull(), eq(PROJECT));
     }
 
@@ -217,7 +217,7 @@ class DemandWatchServiceTest {
         assertTrue(service.watcherIds(WS, DEMAND).isEmpty());
         service.notifyWatchers(demand, ME, UserNotificationPreferenceService.DEMAND_WATCH,
                 "需求更新", "detail", null);
-        verify(events, never()).notifyLinked(anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString(), anyString());
+        verify(events, never()).notifyLinkedActor(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), anyString());
     }
 }

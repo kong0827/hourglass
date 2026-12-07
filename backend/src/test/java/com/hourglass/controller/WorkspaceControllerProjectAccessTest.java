@@ -149,7 +149,7 @@ class WorkspaceControllerProjectAccessTest {
                         .content("{\"userId\":\"U2\",\"projectId\":\"P1\",\"access\":\"none\"}"))
                 .andExpect(status().isOk());
 
-        verify(notificationEvents).notifySystem("U2", WS, NotificationEventService.PROJECT_ACCESS,
+        verify(notificationEvents).notifySystemActor("U1", "U2", WS, NotificationEventService.PROJECT_ACCESS,
                 "项目可见范围已调整：「项目A」",
                 "你在空间「W1」中对该项目的可见范围已调整为「不可见」", null, "project", "P1");
     }
@@ -184,7 +184,7 @@ class WorkspaceControllerProjectAccessTest {
         mvc.perform(delete("/api/workspaces/" + WS + "/members/U2"))
                 .andExpect(status().isOk());
 
-        verify(notificationEvents).notifySystem("U2", WS, NotificationEventService.MEMBER_REMOVED,
+        verify(notificationEvents).notifySystemActor("U1", "U2", WS, NotificationEventService.MEMBER_REMOVED,
                 "你已被移出空间「W1」",
                 "你在该空间的成员身份与项目可见范围已被移除；如有疑问请联系空间主", null);
     }
@@ -221,8 +221,8 @@ class WorkspaceControllerProjectAccessTest {
 
         verify(activityService, org.mockito.Mockito.times(1))
                 .logConfig(WS, "U1", "调整成员「U2」的项目权限：项目B→可参与");
-        verify(notificationEvents, org.mockito.Mockito.times(1)).notifySystem(
-                "U2", WS, NotificationEventService.PROJECT_ACCESS,
+        verify(notificationEvents, org.mockito.Mockito.times(1)).notifySystemActor(
+                "U1", "U2", WS, NotificationEventService.PROJECT_ACCESS,
                 "项目可见范围已调整（1 个项目）",
                 "你在空间「W1」中的项目权限已调整：项目B→可参与",
                 null, "member", "U2");

@@ -82,7 +82,7 @@ class DemandReviewerAssignmentTest {
         Demand saved = service.create("U-owner", "W1", request("U-rev"));
 
         assertEquals("U-rev", saved.getReviewerUserId());
-        verify(events).notifyLinked(eq("U-rev"), eq("W1"),
+        verify(events).notifyLinkedActor(eq("U-owner"), eq("U-rev"), eq("W1"),
                 eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」指派你评审"), anyString(), eq("demand"), eq(saved.getId()), eq("R1"));
     }
@@ -123,7 +123,7 @@ class DemandReviewerAssignmentTest {
         Demand saved = service.update("U-owner", "W1", "D1", request("U-rev"));
 
         assertEquals("U-rev", saved.getReviewerUserId());
-        verify(events).notifyLinked(eq("U-rev"), eq("W1"),
+        verify(events).notifyLinkedActor(eq("U-owner"), eq("U-rev"), eq("W1"),
                 eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」指派你评审"), anyString(), eq("demand"), eq("D1"), eq("R1"));
     }
@@ -138,7 +138,7 @@ class DemandReviewerAssignmentTest {
         Demand saved = service.update("U-owner", "W1", "D1", request("U-rev"));
 
         assertNull(saved.getReviewerUserId());
-        verify(events, never()).notifyLinked(eq("U-rev"), anyString(), anyString(),
+        verify(events, never()).notifyLinkedActor(eq("U-owner"), eq("U-rev"), anyString(), anyString(),
                 anyString(), anyString(), anyString(), anyString(), anyString());
     }
 
@@ -172,7 +172,7 @@ class DemandReviewerAssignmentTest {
         assertEquals("U-me", claimed.getReviewerUserId());
         verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq("claim"), eq("认领评审"),
                 eq("U-me"), anyString());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"),
+        verify(events).notifyLinkedActor(eq("U-me"), eq("U-submit"), eq("W1"),
                 eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」已有评审人"), anyString(), eq("demand"), eq("D1"), eq("R1"));
     }

@@ -241,7 +241,7 @@ class DemandServiceScheduleTest {
         assertTrue(log.path("reason").isNull());
         verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq("plan"),
                 eq("已排期，目标未指定"), eq("U1"), anyString());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("U1"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「需求」已排期"), eq("目标未指定"), eq("demand"), eq("D1"), eq("R1"));
         verify(demands, never()).selectScheduleVersion(any(), any(), any());
         verifyNoInteractions(versions, tasks);
@@ -283,7 +283,7 @@ class DemandServiceScheduleTest {
         assertEquals("目标待定", log.path("reason").asText());
         verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq("replan"),
                 eq("调整排期，目标未指定：目标待定"), eq("U1"), anyString());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("U1"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「需求」已调期"), eq("目标未指定；目标待定"), eq("demand"), eq("D1"), eq("R1"));
         verify(demands, never()).selectScheduleVersion(any(), any(), any());
         verifyNoInteractions(versions, tasks);
@@ -603,7 +603,7 @@ class DemandServiceScheduleTest {
         JsonNode log = changeLog("move");
         assertEquals("R1", log.path("before").path("reqId").asText());
         assertEquals("R2", log.path("after").path("reqId").asText());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("U1"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「需求」所属项目已变更"), eq("从「R1」移至「目标项目」"),
                 eq("demand"), eq("D1"), eq("R2"));
     }
@@ -1047,7 +1047,7 @@ class DemandServiceScheduleTest {
         assertTrue(log.path("before").path("versionId").isNull());
         assertEquals("1.0", log.path("after").path("versionName").asText());
         assertEquals("交付节奏调整", log.path("reason").asText());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("U1"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「需求」目标版本已调整"), eq("目标版本：1.0；交付节奏调整"), eq("demand"), eq("D1"), eq("R1"));
 
         demand.setStatus("pass");
@@ -1117,7 +1117,7 @@ class DemandServiceScheduleTest {
         assertTrue(log.path("after").path("categoryId").isNull());
         verify(demands).insertChangeLog(eq("W1"), eq("D1"), eq("move"),
                 eq("所属项目：R1 → 目标项目；原分类不属于目标项目，已清空"), eq("U1"), anyString());
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("U1"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「需求」所属项目已变更"), eq("从「R1」移至「目标项目」"),
                 eq("demand"), eq("D1"), eq("R2"));
     }

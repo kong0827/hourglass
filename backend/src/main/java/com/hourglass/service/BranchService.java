@@ -859,7 +859,7 @@ public class BranchService {
         if (owner == null || owner.equals(actorId)) {
             return;
         }
-        notificationEvents.notifyLinked(owner, b.getWorkspaceId(),
+        notificationEvents.notifyLinkedActor(actorId, owner, b.getWorkspaceId(),
                 UserNotificationPreferenceService.DEMAND_STATUS, title, body,
                 "branch", b.getId(), b.getReqId());
     }

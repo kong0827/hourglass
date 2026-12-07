@@ -244,6 +244,9 @@ public class ReleasePrepService {
         /* 事实句固定第一行；第二行按收件人给准备进度，补充说明顺延到可展开的第三行 */
         String facts = fmtTime(ctx.plan.getPlannedAt()) + " " + environmentName(ctx.plan.getEnvironment()) + "发布";
         Map<String, OwnerPrepCounts> counts = ownerPrepCounts(states);
+        /* 手动推送：邮件/企微首行标注谁发起的，收件人不必点开就能确认来源 */
+        String senderName = displayName(userId);
+        String actorLine = senderName == null ? "" : "操作人：" + senderName + "\n\n";
 
         /* 重复点击：同一发送人、同一范围/渠道，30 秒内直接复用上一批，不再重复打扰。
            先锁计划行，避免并发点击同时读到「无上一批」而各写一批。 */
@@ -293,7 +296,7 @@ public class ReleasePrepService {
                 /* 只有真的写入 outbox 才标记「已发邮件」：SMTP 未启用或写库失败时不能虚增人数 */
                 if (user != null && Texts.trimToNull(user.getEmail()) != null
                         && mail.enqueue(user.getEmail(), title,
-                        personalBody(facts, counts.get(target), note, true)
+                        actorLine + personalBody(facts, counts.get(target), note, true)
                                 + deepLinkSuffix(workspaceId, planId, true),
                         UserNotificationPreferenceService.RELEASE_PREP, planId)) {
                     prepMapper.markRecipientEmail(push.getId(), target);
@@ -305,7 +308,7 @@ public class ReleasePrepService {
                 /* 按绑定企业逐条入队；没绑到本空间启用企业的成员不算「已发企微」 */
                 int queued = wecomNotify.enqueueForUser(workspaceId, target,
                         UserNotificationPreferenceService.RELEASE_PREP, title,
-                        personalBody(facts, counts.get(target), note, false),
+                        actorLine + personalBody(facts, counts.get(target), note, false),
                         "/#/release?plan=" + planId + "&tab=plan");
                 if (queued > 0) {
                     prepMapper.markRecipientWecom(push.getId(), target);
@@ -317,7 +320,9 @@ public class ReleasePrepService {
         String groupSkipped = null;
         if (channels.contains("group")) {
             try {
-                String groupText = title + "\n" + facts + "；请确认你负责的工作项。点开逐项确认。"
+                String groupText = title + "\n"
+                        + (senderName == null ? "" : "操作人：" + senderName + "\n")
+                        + facts + "；请确认你负责的工作项。点开逐项确认。"
                         + (note == null ? "" : "\n补充说明：" + note)
                         + deepLinkSuffix(workspaceId, planId, false);
                 if (!groupPush.externalEnabled(workspaceId)) {
@@ -696,7 +701,7 @@ public class ReleasePrepService {
             try {
                 /* 计划可跨项目：落一个该接收人确实能看到的项目 req_id，项目被隐藏后通知才会一起隐藏 */
                 String reqId = visibleReqId(workspaceId, watcherId, versions);
-                notifications.notifyLinked(watcherId, workspaceId,
+                notifications.notifyLinkedActor(actorId, watcherId, workspaceId,
                         UserNotificationPreferenceService.RELEASE_WATCH, title, body,
                         "release_plan", after.getId(), reqId,
                         deepLinkSuffix(workspaceId, after.getId(), false));
@@ -724,7 +729,7 @@ public class ReleasePrepService {
             if (!visibleToPlan(workspaceId, target, versions)) continue;
             try {
                 String reqId = visibleReqId(workspaceId, target, versions);
-                notifications.notifyLinked(target, workspaceId,
+                notifications.notifyLinkedActor(actorId, target, workspaceId,
                         UserNotificationPreferenceService.RELEASE_WATCH, title, body,
                         "release_plan", plan.getId(), reqId,
                         deepLinkSuffix(workspaceId, plan.getId(), false));

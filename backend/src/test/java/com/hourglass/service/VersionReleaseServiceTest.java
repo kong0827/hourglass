@@ -240,7 +240,7 @@ class VersionReleaseServiceTest {
         assertEquals(TIME.toLocalDateTime(), saved.getOccurredAt()); assertTrue(saved.getRecordedAt().isAfter(saved.getOccurredAt()));
         verifyNoInteractions(notifications); assertEquals(1, TransactionSynchronizationManager.getSynchronizations().size());
         TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
-        verify(notifications).notifyLinkedAs(anyString(), eq("W"), anyString(), eq("version_released"),
+        verify(notifications).notifyLinkedAsActor(anyString(), anyString(), eq("W"), anyString(), eq("version_released"),
                 anyString(), anyString(), anyString(), eq("V"), eq("P"));
         verify(versions, never()).update(any());
         verify(versions, never()).touchRevision(anyString(), anyString());

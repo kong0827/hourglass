@@ -180,7 +180,7 @@ public class TaskCommentService {
         watchService.notifyWatchers(workspaceId, taskId, userId,
                 UserNotificationPreferenceService.TASK_WATCH,
                 "「" + t.getTitle() + "」有新评论",
-                author + "：" + Texts.cut(text, PREVIEW_LEN), t.getReqId(), skip);
+                author + "：" + Texts.cut(text, PREVIEW_LEN), t.getReqId(), skip, true);
         return c;
     }
 

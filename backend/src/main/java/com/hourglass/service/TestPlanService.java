@@ -482,7 +482,7 @@ public class TestPlanService {
                         ? "取消 " + done + " 条用例的分派"
                         : "将 " + done + " 条用例分派给「" + assignee + "」"), null);
         if (assigneeId != null && !assigneeId.equals(userId)) {
-            notificationEvents.notifyLinked(assigneeId, workspaceId,
+            notificationEvents.notifyLinkedActor(userId, assigneeId, workspaceId,
                     UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
                     "测试用例分派：「" + p.getName() + "」",
                     "测试计划「" + p.getName() + "」分派了 " + done + " 条用例给你，可在「测试 → 工作台 → 待我执行」查看。",
@@ -685,7 +685,7 @@ public class TestPlanService {
         if (executor == null || executor.equals(oldExecutorId) || executor.equals(operatorId)) {
             return;
         }
-        notificationEvents.notifyLinked(executor, plan.getWorkspaceId(),
+        notificationEvents.notifyLinkedActor(operatorId, executor, plan.getWorkspaceId(),
                 UserNotificationPreferenceService.TEST_PLAN_ASSIGNED,
                 "测试计划指派：「" + plan.getName() + "」",
                 "你被指派为测试计划「" + plan.getName() + "」的执行人，可在「我的工作 → 待我执行」开始执行。",

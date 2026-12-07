@@ -1132,7 +1132,7 @@ public class RequirementDocService {
                 skipped++;
                 continue;
             }
-            boolean ok = notificationEvents.notifyLinkedAs(uid, workspaceId,
+            boolean ok = notificationEvents.notifyLinkedAsActor(userId, uid, workspaceId,
                     UserNotificationPreferenceService.DEMAND_STATUS,
                     "doc_changed", title, body, "doc", id, d.getReqId());
             if (ok) {
@@ -1903,8 +1903,8 @@ public class RequirementDocService {
             return;
         }
         /* 文档 ID 不是任务 ID：写 refKind/refId，通知中心按文档打开 */
-        notificationEvents.notifyLinked(owner, d.getWorkspaceId(), UserNotificationPreferenceService.DEMAND_STATUS,
-                title, body, "doc", d.getId(), d.getReqId());
+        notificationEvents.notifyLinkedActor(actorId, owner, d.getWorkspaceId(),
+                UserNotificationPreferenceService.DEMAND_STATUS, title, body, "doc", d.getId(), d.getReqId());
     }
 
     /**
@@ -1954,7 +1954,7 @@ public class RequirementDocService {
                         && notificationMapper.countSheetMentionByRef(uid, "doc", doc.getId()) > 0) {
                     continue;
                 }
-                notificationEvents.notifyLinkedAs(uid, doc.getWorkspaceId(),
+                notificationEvents.notifyLinkedAsActor(actorId, uid, doc.getWorkspaceId(),
                         UserNotificationPreferenceService.DOC_MENTION,
                         UserNotificationPreferenceService.TASK_COMMENT,
                         "文档「" + doc.getTitle() + "」提到了你",

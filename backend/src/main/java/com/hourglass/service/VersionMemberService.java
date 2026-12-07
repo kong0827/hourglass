@@ -159,7 +159,8 @@ public class VersionMemberService {
                 continue;
             }
             recipients++;
-            if (notifications.notifyLinkedAs(userId, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+            if (notifications.notifyLinkedAsActor(actorId, userId, workspaceId,
+                    UserNotificationPreferenceService.VERSION_WATCH,
                     "version_remind", title, body, "version", versionId, version.getReqId())) {
                 delivered++;
             }

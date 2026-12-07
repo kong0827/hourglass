@@ -162,7 +162,13 @@ public class DemandWatchService {
     /** 给关注者投递带详情深链的通知；已单独通知过的人由调用方放进 skip，避免重复。 */
     public void notifyWatchers(Demand d, String actorId, String eventType,
                                String title, String body, Collection<String> skip) {
-        notifyWatchers(watcherIds(d.getWorkspaceId(), d.getId()), d, actorId, eventType, title, body, skip, true);
+        notifyWatchers(watcherIds(d.getWorkspaceId(), d.getId()), d, actorId, eventType, title, body, skip, true, false);
+    }
+
+    /** @param authorInBody 正文已以「作者：内容」开头（评论/回复）时传 true，邮件/企微不再重复标注操作人 */
+    public void notifyWatchers(Demand d, String actorId, String eventType,
+                               String title, String body, Collection<String> skip, boolean authorInBody) {
+        notifyWatchers(watcherIds(d.getWorkspaceId(), d.getId()), d, actorId, eventType, title, body, skip, true, authorInBody);
     }
 
     /**
@@ -171,16 +177,23 @@ public class DemandWatchService {
      */
     public void notifyWatchers(List<String> ids, Demand d, String actorId, String eventType,
                                String title, String body, Collection<String> skip, boolean linked) {
+        notifyWatchers(ids, d, actorId, eventType, title, body, skip, linked, false);
+    }
+
+    public void notifyWatchers(List<String> ids, Demand d, String actorId, String eventType,
+                               String title, String body, Collection<String> skip, boolean linked,
+                               boolean authorInBody) {
+        String mailActor = authorInBody ? null : actorId;
         for (String watcherId : ids) {
             if (watcherId == null || watcherId.equals(actorId)
                     || (skip != null && skip.contains(watcherId))) {
                 continue;
             }
             if (linked) {
-                notificationEvents.notifyLinked(watcherId, d.getWorkspaceId(), eventType, title, body,
+                notificationEvents.notifyLinkedActor(mailActor, watcherId, d.getWorkspaceId(), eventType, title, body,
                         "demand", d.getId(), d.getReqId());
             } else {
-                notificationEvents.notifyLinked(watcherId, d.getWorkspaceId(), eventType, title, body,
+                notificationEvents.notifyLinkedActor(mailActor, watcherId, d.getWorkspaceId(), eventType, title, body,
                         null, null, d.getReqId());
             }
         }

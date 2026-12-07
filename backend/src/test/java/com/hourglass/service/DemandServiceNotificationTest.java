@@ -57,7 +57,7 @@ class DemandServiceNotificationTest {
 
         service.pass("admin", "W1", "D1", null);
 
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」评审通过"), anyString(), eq("demand"), eq("D1"), eq("R1"));
     }
 
@@ -71,7 +71,7 @@ class DemandServiceNotificationTest {
 
         service.reject("admin", "W1", "D1", body);
 
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」评审拒绝"), eq("not ready"), eq("demand"), eq("D1"), eq("R1"));
     }
 
@@ -93,7 +93,7 @@ class DemandServiceNotificationTest {
 
         service.plan("admin", "W1", "D1", body);
 
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」已排期"), eq("目标版本：1.0"), eq("demand"), eq("D1"), eq("R1"));
     }
 
@@ -107,7 +107,7 @@ class DemandServiceNotificationTest {
 
         service.reopen("admin", "W1", "D1", null);
 
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」重新打开"), anyString(), eq("demand"), eq("D1"), eq("R1"));
     }
 
@@ -127,7 +127,7 @@ class DemandServiceNotificationTest {
 
         service.update("admin", "W1", "D1", req);
 
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand2」已被编辑"), eq("需求内容有更新（仍处于待评审）"), eq("demand"), eq("D1"), eq("R1"));
     }
 
@@ -140,7 +140,7 @@ class DemandServiceNotificationTest {
         service.delete("admin", "W1", "D1");
 
         /* 需求已硬删除：提交通知不能带详情深链，否则通知中心点开是空白 */
-        verify(events).notifyLinked(eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
+        verify(events).notifyLinkedActor(eq("admin"), eq("U-submit"), eq("W1"), eq(UserNotificationPreferenceService.DEMAND_STATUS),
                 eq("需求「Demand」已被删除"), anyString(), isNull(), isNull(), eq("R1"));
     }
 

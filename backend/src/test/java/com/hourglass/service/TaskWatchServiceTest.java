@@ -90,11 +90,11 @@ class TaskWatchServiceTest {
         service.notifyWatchers(WS, TASK, ME, UserNotificationPreferenceService.TASK_UPDATED,
                 "任务更新", "detail", "R1", Collections.singletonList("U-owner"));
 
-        verify(events, never()).notify(eq(ME), anyString(), anyString(), anyString(),
+        verify(events, never()).notifyActor(eq(ME), eq(ME), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString());
-        verify(events, never()).notify(eq("U-owner"), anyString(), anyString(), anyString(),
+        verify(events, never()).notifyActor(eq(ME), eq("U-owner"), anyString(), anyString(), anyString(),
                 anyString(), anyString(), anyString());
-        verify(events).notify(eq("U-watch"), eq(WS), eq(UserNotificationPreferenceService.TASK_UPDATED),
+        verify(events).notifyActor(eq(ME), eq("U-watch"), eq(WS), eq(UserNotificationPreferenceService.TASK_UPDATED),
                 eq("任务更新"), eq("detail"), eq(TASK), eq("R1"));
     }
 
@@ -142,7 +142,7 @@ class TaskWatchServiceTest {
         assertTrue(service.watcherIds(WS, TASK).isEmpty());
         service.notifyWatchers(WS, TASK, ME, UserNotificationPreferenceService.TASK_UPDATED,
                 "任务更新", "detail", null, null);
-        verify(events, never()).notify(anyString(), anyString(), anyString(), anyString(),
-                anyString(), anyString(), anyString());
+        verify(events, never()).notifyActor(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString());
     }
 }

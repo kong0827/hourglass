@@ -221,12 +221,13 @@ public class CaseReviewService {
 
     private void notifyCreator(String workspaceId, TestCase c, boolean approved, String note) {
         String creator = Texts.trimToNull(c.getCreatedByUserId());
-        if (creator == null || creator.equals(CurrentUser.id())) {
+        String actorId = CurrentUser.id();
+        if (creator == null || creator.equals(actorId)) {
             return;
         }
         String body = approved ? "评审通过，可以进入执行"
                 : "评审被驳回" + (note == null ? "" : "：" + note);
-        notificationEvents.notifyLinkedAs(creator, workspaceId,
+        notificationEvents.notifyLinkedAsActor(actorId, creator, workspaceId,
                 UserNotificationPreferenceService.CASE_REVIEW, UserNotificationPreferenceService.CASE_REVIEW,
                 "用例「" + c.getTitle() + "」" + (approved ? "已通过评审" : "被驳回"),
                 body, "case", c.getId(), c.getReqId());

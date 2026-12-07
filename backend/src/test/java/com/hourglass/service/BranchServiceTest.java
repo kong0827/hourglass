@@ -167,7 +167,7 @@ class BranchServiceTest {
 
         service.changeStatus("U1", WS, "B1", req);
 
-        verify(events).notifyLinked("U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
+        verify(events).notifyLinkedActor("U1", "U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
                 "分支「B1」状态变更", "开发中 → 待测试", "branch", "B1", "R1");
     }
 
@@ -195,7 +195,7 @@ class BranchServiceTest {
         when(taskMapper.selectIdsByBranchForCascade(WS, "B1")).thenReturn(Arrays.asList("K1", "K2"));
 
         service.delete("U1", WS, "B1", false, false);
-        verify(events).notifyLinked("U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
+        verify(events).notifyLinkedActor("U1", "U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
                 "分支「B1」已被删除", "分支及其时间线已被删除，关联任务已解绑", "branch", "B1", "R1");
         verify(deletionTrace).logTaskCascade(WS, "U1", Arrays.asList("K1", "K2"),
                 "关联分支「B1」已删除，自动解除关联");

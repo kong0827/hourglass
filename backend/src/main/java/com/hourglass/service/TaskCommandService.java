@@ -445,7 +445,7 @@ public class TaskCommandService {
                         + support.columnName(workspaceId, t.getBoardColumn()) + "」";
                 detail = changes.isEmpty() ? move : move + "；" + detail;
             }
-            notificationEvents.notify(t.getOwnerUserId(), workspaceId,
+            notificationEvents.notifyActor(userId, t.getOwnerUserId(), workspaceId,
                     UserNotificationPreferenceService.TASK_UPDATED,
                     "任务更新：" + t.getTitle(), detail, id, t.getReqId());
         }
@@ -860,7 +860,7 @@ public class TaskCommandService {
         if (tester == null || tester.equals(userId) || tester.equals(Texts.trimToNull(t.getOwnerUserId()))) {
             return;
         }
-        notificationEvents.notify(tester, workspaceId, UserNotificationPreferenceService.TASK_ASSIGNED,
+        notificationEvents.notifyActor(userId, tester, workspaceId, UserNotificationPreferenceService.TASK_ASSIGNED,
                 prefix + t.getTitle(), "工作项「" + t.getTitle() + "」由你负责测试", t.getId(), t.getReqId());
     }
 

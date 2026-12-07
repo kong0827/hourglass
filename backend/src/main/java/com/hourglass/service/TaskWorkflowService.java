@@ -220,7 +220,7 @@ public class TaskWorkflowService {
         String body = Consts.COL_TESTING.equals(to)
                 ? "工作项「" + task.getTitle() + "」已进入测试中，由你负责测试"
                 : "工作项「" + task.getTitle() + "」已提测，等待你开始测试";
-        notificationEvents.notify(tester, workspaceId, UserNotificationPreferenceService.TASK_ASSIGNED,
+        notificationEvents.notifyActor(actorId, tester, workspaceId, UserNotificationPreferenceService.TASK_ASSIGNED,
                 "测试任务：" + task.getTitle(), body, task.getId(), task.getReqId());
     }
 
@@ -792,7 +792,7 @@ public class TaskWorkflowService {
         String owner = Texts.trimToNull(task.getOwnerUserId());
         boolean skipOwner = owner != null && !owner.equals(actorId);
         if (notifyOwner && skipOwner) {
-            notificationEvents.notify(owner, workspaceId,
+            notificationEvents.notifyActor(actorId, owner, workspaceId,
                     UserNotificationPreferenceService.TASK_UPDATED,
                     "任务更新：" + task.getTitle(), detail, task.getId(), task.getReqId());
         }

@@ -185,7 +185,7 @@ public class WorkspaceController {
         /* 被移除的人已不是成员，普通通知的成员校验会拦掉，必须走系统通道；
            不带深链：该空间已无权进入，点击只展示正文 */
         if (!self) {
-            notificationEvents.notifySystem(userId, id, NotificationEventService.MEMBER_REMOVED,
+            notificationEvents.notifySystemActor(me, userId, id, NotificationEventService.MEMBER_REMOVED,
                     "你已被移出空间「" + before.getName() + "」",
                     "你在该空间的成员身份与项目可见范围已被移除；如有疑问请联系空间主",
                     null);
@@ -207,7 +207,7 @@ public class WorkspaceController {
                 "成员 " + name + " 的空间角色调整为「" + roleLabel(role) + "」（空间「" + ws.getName() + "」）",
                 request);
         if (!me.equals(userId)) {
-            notificationEvents.notifySystem(userId, id, NotificationEventService.MEMBER_ROLE,
+            notificationEvents.notifySystemActor(me, userId, id, NotificationEventService.MEMBER_ROLE,
                     "空间角色已调整：「" + ws.getName() + "」",
                     "你在空间「" + ws.getName() + "」中的空间角色已调整为「" + roleLabel(role) + "」",
                     null, "workspace", id);
@@ -282,7 +282,7 @@ public class WorkspaceController {
                             + String.join("、", names) + "（空间「" + ws.getName() + "」）", request);
             for (String uid : changed) {
                 if (me.equals(uid)) continue;
-                notificationEvents.notifySystem(uid, id, NotificationEventService.MEMBER_ROLE,
+                notificationEvents.notifySystemActor(me, uid, id, NotificationEventService.MEMBER_ROLE,
                         "空间角色已调整：「" + ws.getName() + "」",
                         "你在空间「" + ws.getName() + "」中的空间角色已调整为「" + roleLabel(role) + "」",
                         null, "workspace", id);
@@ -496,7 +496,7 @@ public class WorkspaceController {
                 "成员 " + name + " 对项目「" + project.getName() + "」的可见范围改为「"
                         + accessLabel(effective) + "」", request);
         if (!me.equals(req.getUserId()) && !previous.equals(effective)) {
-            notificationEvents.notifySystem(req.getUserId(), id, NotificationEventService.PROJECT_ACCESS,
+            notificationEvents.notifySystemActor(me, req.getUserId(), id, NotificationEventService.PROJECT_ACCESS,
                     "项目可见范围已调整：「" + project.getName() + "」",
                     "你在空间「" + ws.getName() + "」中对该项目的可见范围已调整为「" + accessLabel(effective) + "」",
                     null, "project", project.getId());
@@ -574,7 +574,7 @@ public class WorkspaceController {
         audit.recordCurrent(id, "role_change", "member", userId, name, true,
                 "成员 " + name + " 的项目权限调整为：" + summary, request);
         if (!me.equals(userId)) {
-            notificationEvents.notifySystem(userId, id, NotificationEventService.PROJECT_ACCESS,
+            notificationEvents.notifySystemActor(me, userId, id, NotificationEventService.PROJECT_ACCESS,
                     "项目可见范围已调整（" + changes.size() + " 个项目）",
                     "你在空间「" + ws.getName() + "」中的项目权限已调整：" + summary,
                     null, "member", userId);
@@ -624,7 +624,7 @@ public class WorkspaceController {
         audit.recordCurrent(id, "role_change", "project_set", setId, set.getName(), true,
                 "成员 " + name + " 在项目集「" + set.getName() + "」的默认权限改为「" + label + "」", request);
         if (!me.equals(userId)) {
-            notificationEvents.notifySystem(userId, id, NotificationEventService.PROJECT_ACCESS,
+            notificationEvents.notifySystemActor(me, userId, id, NotificationEventService.PROJECT_ACCESS,
                     "项目集权限已调整：「" + set.getName() + "」",
                     "你在空间「" + ws.getName() + "」中项目集「" + set.getName()
                             + "」的默认权限已调整为「" + label + "」",
@@ -705,7 +705,7 @@ public class WorkspaceController {
             String summary = String.join("、", changes);
             activityService.logConfig(id, me, "调整成员「" + name + "」的项目权限：" + summary);
             if (!me.equals(entry.getKey())) {
-                notificationEvents.notifySystem(entry.getKey(), id, NotificationEventService.PROJECT_ACCESS,
+                notificationEvents.notifySystemActor(me, entry.getKey(), id, NotificationEventService.PROJECT_ACCESS,
                         "项目可见范围已调整（" + changes.size() + " 个项目）",
                         "你在空间「" + ws.getName() + "」中的项目权限已调整：" + summary,
                         null, "member", entry.getKey());

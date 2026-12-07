@@ -1676,7 +1676,8 @@ public class VersionReleaseService {
         Map<String, Integer> recipients = new LinkedHashMap<String, Integer>(counts);
         Runnable send = () -> notificationTx.execute(status -> {
             for (Map.Entry<String, Integer> count : recipients.entrySet()) {
-                notifications.notifyLinkedAs(count.getKey(), workspaceId, UserNotificationPreferenceService.DEMAND_STATUS,
+                notifications.notifyLinkedAsActor(userId, count.getKey(), workspaceId,
+                        UserNotificationPreferenceService.DEMAND_STATUS,
                         "version_released",
                         "版本「" + versionName + "」已发布", "你负责的 " + count.getValue() + " 项任务已确认随该版本发布",
                         "version", versionId, projectId);
@@ -1688,7 +1689,8 @@ public class VersionReleaseService {
                 others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
                 for (String related : others) {
                     if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
-                    notifications.notifyLinkedAs(related, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+                    notifications.notifyLinkedAsActor(userId, related, workspaceId,
+                            UserNotificationPreferenceService.VERSION_WATCH,
                             "version_released",
                             "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
                             "version", versionId, projectId);

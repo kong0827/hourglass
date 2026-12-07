@@ -57,7 +57,7 @@ class RequirementDocServiceNotificationTest {
         service.update("U1", WS, "D1", request("<p>new</p>"));
 
         assertEquals("U2", d.getOwnerUserId(), "未带负责人时编辑不能把负责人换成操作者");
-        verify(events).notifyLinked("U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
+        verify(events).notifyLinkedActor("U1", "U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
                 "文档「文档」已更新", "文档内容或属性有更新", "doc", "D1", "R1");
     }
 
@@ -95,7 +95,7 @@ class RequirementDocServiceNotificationTest {
 
         service.delete("U1", WS, "D1");
 
-        verify(events).notifyLinked("U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
+        verify(events).notifyLinkedActor("U1", "U2", WS, UserNotificationPreferenceService.DEMAND_STATUS,
                 "文档「文档」已移入回收站", "30 天内可在文档列表的回收站中恢复，过期后自动清理",
                 "doc", "D1", "R1");
     }

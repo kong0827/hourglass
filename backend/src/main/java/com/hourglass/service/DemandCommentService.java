@@ -272,10 +272,10 @@ public class DemandCommentService {
                 skip.add(parentAuthor);
             }
         }
-        /* @ 提及、提交人与被回复人已单独收到评论通知，关注者只补发一次 */
+        /* @ 提及、提交人与被回复人已单独收到评论通知，关注者只补发一次；正文已含作者，邮件不再重复标注操作人 */
         demandWatch.notifyWatchers(demand, actorId, UserNotificationPreferenceService.DEMAND_WATCH,
                 "需求「" + demand.getTitle() + "」" + (parent == null ? "有新评论" : "的评论有回复"),
-                preview, skip);
+                preview, skip, true);
     }
 
     private List<String> mentionTargets(String text, List<String> structuredIds,

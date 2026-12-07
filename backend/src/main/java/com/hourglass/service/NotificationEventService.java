@@ -118,7 +118,7 @@ public class NotificationEventService {
                                    String title, String body, String refKind, String refId,
                                    String refSubId, String targetReqId) {
         return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
-                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId).ok;
+                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId, null).ok;
     }
 
     /**
@@ -138,6 +138,45 @@ public class NotificationEventService {
                                   String refKind, String refId, String targetReqId, String mailSuffix) {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
                 null, refKind, refId, targetReqId, true, mailSuffix, null, null).ok;
+    }
+
+    /**
+     * 人工事件：邮件与企微正文首行标注操作人，站内正文保持原样（通知列表正文只有两行）。
+     * actorUserId 为空表示系统触发，不标注；账号缺显示名时写「同事」。
+     */
+    public void notifyActor(String actorUserId, String recipientUserId, String workspaceId,
+                            String eventType, String title, String body,
+                            String referenceId, String targetReqId) {
+        deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
+                referenceId, null, null, targetReqId, true, null, null, null,
+                true, true, null, actorLabel(actorUserId));
+    }
+
+    /** 同 {@link #notifyActor}，refKind/refId 指向非任务详情（需求、文档、分支等）。 */
+    public boolean notifyLinkedActor(String actorUserId, String recipientUserId, String workspaceId,
+                                     String eventType, String title, String body,
+                                     String refKind, String refId, String targetReqId) {
+        return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, null, actorLabel(actorUserId)).ok;
+    }
+
+    /** 同 {@link #notifyLinkedActor}，额外只给邮件追加深链文本。 */
+    public boolean notifyLinkedActor(String actorUserId, String recipientUserId, String workspaceId,
+                                     String eventType, String title, String body,
+                                     String refKind, String refId, String targetReqId, String mailSuffix) {
+        return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
+                null, refKind, refId, targetReqId, true, mailSuffix, null, null,
+                true, true, null, actorLabel(actorUserId)).ok;
+    }
+
+    /** 人工事件且事件偏好与通知分类不同（如版本动态 → 发布分类）。 */
+    public boolean notifyLinkedAsActor(String actorUserId, String recipientUserId, String workspaceId,
+                                       String eventType, String notificationType, String title, String body,
+                                       String refKind, String refId, String targetReqId) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, null, actorLabel(actorUserId)).ok;
     }
 
     /**
@@ -201,7 +240,8 @@ public class NotificationEventService {
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody) {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
-                refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody, true, true, null);
+                refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody,
+                true, true, null, null);
     }
 
     /**
@@ -215,18 +255,19 @@ public class NotificationEventService {
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 title, body, null, "version_test_submission", submissionId, targetReqId,
-                allowInApp, null, null, null, allowMail, allowWecom, null).delivered;
+                allowInApp, null, null, null, allowMail, allowWecom, null, null).delivered;
     }
 
     /**
      * @param allowMail   本次事件是否允许邮件渠道（版本提测按发起时勾选）
      * @param allowWecom  本次事件是否允许企微渠道（仍需事件在推送白名单内）
+     * @param mailActor   邮件/企微正文首行的操作人显示名；null 表示系统事件，不标注
      */
     private DeliveryOutcome deliver(String recipientUserId, String workspaceId, String eventType, String notificationType,
                                     String title, String body, String refTaskId, String refKind, String refId,
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody, boolean allowMail, boolean allowWecom,
-                                    String refSubId) {
+                                    String refSubId, String mailActor) {
         if (recipientUserId == null) {
             return DeliveryOutcome.NOTHING;
         }
@@ -268,7 +309,7 @@ public class NotificationEventService {
         if (allowMail && Boolean.TRUE.equals(preference.getEmail())) {
             if (enqueueMail(recipientUserId, workspaceId, eventType, notificationType,
                     mailTitle != null ? mailTitle : title,
-                    mailBody != null ? mailBody : body, refTaskId, refKind, refId, mailSuffix, refSubId)) {
+                    mailBody != null ? mailBody : body, refTaskId, refKind, refId, mailSuffix, refSubId, mailActor)) {
                 delivered = true;
             } else {
                 ok = false;
@@ -277,7 +318,8 @@ public class NotificationEventService {
         /* 企微是与站内/邮件并列的独立渠道：只受自身开关约束，入队不阻塞当前请求 */
         if (allowWecom && WeComNotifyService.pushable(eventType) && Boolean.TRUE.equals(preference.getWecom())) {
             int queued = wecomNotify.enqueueForUser(workspaceId, recipientUserId, eventType, title,
-                    mailBody != null ? mailBody : body, wecomPath(refTaskId, refKind, refId));
+                    withActorPrefix(mailBody != null ? mailBody : body, mailActor),
+                    wecomPath(refTaskId, refKind, refId));
             if (queued > 0) {
                 delivered = true;
             }
@@ -314,6 +356,21 @@ public class NotificationEventService {
     public void notifySystem(String recipientUserId, String workspaceId, String eventType,
                              String title, String body, String referenceId,
                              String refKind, String refId) {
+        notifySystemActor(null, recipientUserId, workspaceId, eventType, title, body,
+                referenceId, refKind, refId);
+    }
+
+    /** 同 {@link #notifySystem}，邮件正文首行标注操作人；站内正文保持原样。 */
+    public void notifySystemActor(String actorUserId, String recipientUserId, String workspaceId,
+                                  String eventType, String title, String body, String referenceId) {
+        notifySystemActor(actorUserId, recipientUserId, workspaceId, eventType, title, body,
+                referenceId, null, null);
+    }
+
+    /** 管理员操作引发的权限/成员变更：收件人往往已无法进入空间，邮件是唯一可追溯的凭证。 */
+    public void notifySystemActor(String actorUserId, String recipientUserId, String workspaceId,
+                                  String eventType, String title, String body, String referenceId,
+                                  String refKind, String refId) {
         if (recipientUserId == null || workspaceId == null) {
             return;
         }
@@ -324,7 +381,7 @@ public class NotificationEventService {
             log.warn("系统站内通知写入失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
         }
         enqueueMail(recipientUserId, workspaceId, eventType, eventType, title, body,
-                null, refKind, refId, null, null);
+                null, refKind, refId, null, null, actorLabel(actorUserId));
     }
 
     /**
@@ -346,7 +403,7 @@ public class NotificationEventService {
 
     private boolean enqueueMail(String recipientUserId, String workspaceId, String eventType, String notificationType,
                                 String title, String body, String refTaskId, String refKind, String refId,
-                                String mailSuffix, String refSubId) {
+                                String mailSuffix, String refSubId, String mailActor) {
         try {
             AppUser user = userMapper.selectById(recipientUserId);
             if (user != null) {
@@ -354,7 +411,7 @@ public class NotificationEventService {
                 String id = Texts.trimToNull(refTaskId) != null ? refTaskId : refId;
                 String suffix = mailSuffix != null ? mailSuffix
                         : linkSuffix(workspaceId, kind, id, notificationType, refSubId);
-                String text = (body == null ? "" : body) + suffix;
+                String text = withActorPrefix(body, mailActor) + suffix;
                 return mailDeliveryService.enqueue(user.getEmail(), title,
                         text, eventType, Texts.trimToNull(refTaskId) != null ? refTaskId : refId);
             }
@@ -362,6 +419,32 @@ public class NotificationEventService {
             log.warn("事件邮件入队失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
         }
         return false;
+    }
+
+    /** 邮件/企微正文首行标注操作人；站内正文不带，避免挤占通知列表的两行。 */
+    private static String withActorPrefix(String content, String mailActor) {
+        if (mailActor == null) {
+            return content == null ? "" : content;
+        }
+        String line = "操作人：" + mailActor;
+        return content == null || content.length() == 0 ? line : line + "\n\n" + content;
+    }
+
+    /** 操作人显示名：账号缺显示名时给中性称呼，避免邮件里出现空白。 */
+    private String actorLabel(String actorUserId) {
+        String id = Texts.trimToNull(actorUserId);
+        if (id == null) {
+            return null;
+        }
+        try {
+            AppUser user = userMapper.selectById(id);
+            String name = user == null ? null : Texts.trimToNull(user.getDisplayName());
+            return name == null ? "同事" : name;
+        } catch (Exception e) {
+            /* 通知是增强能力：查人失败就不标注，不能影响主业务 */
+            log.warn("读取通知操作人失败，本轮不标注：user={}", id, e);
+            return null;
+        }
     }
 
     /** 邮件与站内通知共用稳定导航入口，由前端按对象类型解析并处理跨空间。 */

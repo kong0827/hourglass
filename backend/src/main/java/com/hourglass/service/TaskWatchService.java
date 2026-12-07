@@ -146,11 +146,19 @@ public class TaskWatchService {
      */
     public void notifyWatchers(String workspaceId, String taskId, String actorId, String eventType,
                                String title, String body, String reqId, Collection<String> skip) {
+        notifyWatchers(workspaceId, taskId, actorId, eventType, title, body, reqId, skip, false);
+    }
+
+    /** @param authorInBody 正文已以「作者：内容」开头（评论）时传 true，邮件/企微不再重复标注操作人 */
+    public void notifyWatchers(String workspaceId, String taskId, String actorId, String eventType,
+                               String title, String body, String reqId, Collection<String> skip,
+                               boolean authorInBody) {
+        String mailActor = authorInBody ? null : actorId;
         for (String watcherId : watcherIds(workspaceId, taskId)) {
             if (watcherId.equals(actorId) || (skip != null && skip.contains(watcherId))) {
                 continue;
             }
-            notificationEvents.notify(watcherId, workspaceId, eventType, title, body, taskId, reqId);
+            notificationEvents.notifyActor(mailActor, watcherId, workspaceId, eventType, title, body, taskId, reqId);
         }
     }
 

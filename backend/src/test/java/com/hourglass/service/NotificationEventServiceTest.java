@@ -119,6 +119,26 @@ class NotificationEventServiceTest {
     }
 
     @Test
+    void systemActorPrefixesMailButKeepsInAppBody() {
+        AppUser recipient = new AppUser();
+        recipient.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(recipient);
+        AppUser actor = new AppUser();
+        actor.setDisplayName("王五");
+        when(users.selectById("U2")).thenReturn(actor);
+
+        service.notifySystemActor("U2", "U1", "W1", NotificationEventService.MEMBER_REMOVED,
+                "removed", "body", null);
+
+        /* 被移出空间的人已无权进入空间，邮件是唯一可追溯凭证；站内正文仍保持一句话 */
+        verify(inApp).pushImmediate("U1", "W1", NotificationEventService.MEMBER_REMOVED,
+                "removed", "body", null, null, null);
+        verify(deliveries).enqueue("u1@example.com", "removed", "操作人：王五\n\nbody",
+                NotificationEventService.MEMBER_REMOVED, null);
+        verifyNoInteractions(preferences, projectAccess, members);
+    }
+
+    @Test
     void emailCarriesTaskDeepLinkWhenBaseUrlConfigured() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
         when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
@@ -329,6 +349,85 @@ class NotificationEventServiceTest {
                 "updated", "body", "K1");
 
         verifyNoInteractions(wecom);
+    }
+
+    @Test
+    void actorNotificationPrefixesMailBodyButKeepsInAppBody() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_UPDATED))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_UPDATED, true, true));
+        AppUser recipient = new AppUser();
+        recipient.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(recipient);
+        AppUser actor = new AppUser();
+        actor.setDisplayName("王五");
+        when(users.selectById("U2")).thenReturn(actor);
+
+        service.notifyActor("U2", "U1", "W1", UserNotificationPreferenceService.TASK_UPDATED,
+                "updated", "body", "K1", null);
+
+        /* 站内正文只有两行，保持原样；邮件首行补操作人，深链仍在末尾 */
+        verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_UPDATED,
+                "updated", "body", "K1", null, null, null, null);
+        verify(deliveries).enqueue("u1@example.com", "updated",
+                "操作人：王五\n\nbody\n\n打开工作项：https://host/hourglass/#/go?kind=task&id=K1&ws=W1&type=task_updated",
+                UserNotificationPreferenceService.TASK_UPDATED, "K1");
+    }
+
+    @Test
+    void linkedActorPrefixAppliesToNonTaskMail() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.DEMAND_STATUS))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.DEMAND_STATUS, false, true));
+        AppUser recipient = new AppUser();
+        recipient.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(recipient);
+        AppUser actor = new AppUser();
+        actor.setDisplayName("王五");
+        when(users.selectById("U2")).thenReturn(actor);
+
+        service.notifyLinkedActor("U2", "U1", "W1", UserNotificationPreferenceService.DEMAND_STATUS,
+                "需求已更新", "正文", "demand", "R1", null);
+
+        verify(deliveries).enqueue("u1@example.com", "需求已更新",
+                "操作人：王五\n\n正文\n\n打开需求：https://host/hourglass/#/go?kind=demand&id=R1&ws=W1&type=demand_status",
+                UserNotificationPreferenceService.DEMAND_STATUS, "R1");
+    }
+
+    @Test
+    void nullActorLeavesMailBodyUnchanged() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_UPDATED))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_UPDATED, false, true));
+        AppUser recipient = new AppUser();
+        recipient.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(recipient);
+
+        service.notifyActor(null, "U1", "W1", UserNotificationPreferenceService.TASK_UPDATED,
+                "updated", "body", "K1", null);
+
+        verify(deliveries).enqueue("u1@example.com", "updated", "body",
+                UserNotificationPreferenceService.TASK_UPDATED, "K1");
+    }
+
+    @Test
+    void actorWithoutDisplayNameFallsBackAndWecomGetsSamePrefix() {
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_ASSIGNED))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_ASSIGNED,
+                        false, false, true));
+
+        service.notifyActor("U2", "U1", "W1", UserNotificationPreferenceService.TASK_ASSIGNED,
+                "assigned", "body", "K1", null);
+
+        verify(wecom).enqueueForUser("W1", "U1", UserNotificationPreferenceService.TASK_ASSIGNED,
+                "assigned", "操作人：同事\n\nbody", "/#/board?task=K1");
     }
 
     @Test

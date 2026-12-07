@@ -259,7 +259,7 @@ class TestPlanServiceTest {
         verify(planCases).updateAssignee(PLAN, "C2", "U2", "李四");
         verify(auditService).recordCurrent(eq(WS), eq("test_plan_assign"), eq("test_plan"), eq(PLAN),
                 any(), eq(true), contains("分派给「李四」"), isNull());
-        verify(notifications).notifyLinked(eq("U2"), eq(WS),
+        verify(notifications).notifyLinkedActor(eq(USER), eq("U2"), eq(WS),
                 eq(UserNotificationPreferenceService.TEST_PLAN_ASSIGNED), any(), contains("2 条用例"),
                 eq("test_plan"), eq(PLAN), eq(REQ));
     }
@@ -302,9 +302,9 @@ class TestPlanServiceTest {
         verify(planCases).updateAssignee(PLAN, "C1", null, null);
         verify(auditService).recordCurrent(eq(WS), eq("test_plan_assign"), eq("test_plan"), eq(PLAN),
                 any(), eq(true), contains("取消 1 条用例的分派"), isNull());
-        verify(notifications, never()).notifyLinked(any(String.class), any(String.class),
+        verify(notifications, never()).notifyLinkedActor(any(String.class), any(String.class),
                 any(String.class), any(String.class), any(String.class), any(String.class),
-                any(String.class), any(String.class));
+                any(String.class), any(String.class), any(String.class));
 
         when(plans.selectById(PLAN)).thenReturn(plan("done"));
         AppException error = assertThrows(AppException.class,

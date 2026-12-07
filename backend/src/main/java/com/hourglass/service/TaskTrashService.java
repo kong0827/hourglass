@@ -179,7 +179,7 @@ public class TaskTrashService {
         String owner = Texts.trimToNull(task.getOwnerUserId());
         List<String> skip = Collections.emptyList();
         if (owner != null && !owner.equals(actorId)) {
-            notificationEvents.notify(owner, workspaceId, UserNotificationPreferenceService.TASK_UPDATED,
+            notificationEvents.notifyActor(actorId, owner, workspaceId, UserNotificationPreferenceService.TASK_UPDATED,
                     title, body, referenceId, task.getReqId());
             skip = Collections.singletonList(owner);
         }
