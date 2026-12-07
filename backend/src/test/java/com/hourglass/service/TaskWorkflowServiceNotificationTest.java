@@ -40,7 +40,7 @@ class TaskWorkflowServiceNotificationTest {
     void moveToAnotherColumnNotifiesOwner() {
         move("U2", "doing", "backlog");
 
-        verify(events).notify(eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
+        verify(events).notifyActor(eq("U2"), eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
                 eq("任务更新：Task"), eq("从「进行中」移动到「待处理」"), eq("K1"), isNull());
     }
 

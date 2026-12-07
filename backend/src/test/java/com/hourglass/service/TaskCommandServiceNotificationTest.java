@@ -193,7 +193,7 @@ class TaskCommandServiceNotificationTest {
 
         service.update("U2", "W1", "K1", req);
 
-        verify(events).notify(eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
+        verify(events).notifyActor(eq("U2"), eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
                 eq("任务更新：new title"), eq("标题；截止日期"), eq("K1"), isNull());
     }
 
@@ -220,7 +220,7 @@ class TaskCommandServiceNotificationTest {
 
         service.update("U2", "W1", "K1", req);
 
-        verify(events).notify(eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
+        verify(events).notifyActor(eq("U2"), eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
                 eq("任务更新：new title"), eq("从「待处理」移动到「进行中」；标题；截止日期"), eq("K1"), isNull());
         verifyNoMoreInteractions(events);
     }
@@ -239,7 +239,7 @@ class TaskCommandServiceNotificationTest {
 
         service.update("U2", "W1", "K1", req);
 
-        verify(events).notify(eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
+        verify(events).notifyActor(eq("U2"), eq("U1"), eq("W1"), eq(UserNotificationPreferenceService.TASK_UPDATED),
                 eq("任务更新：new title"), eq("从「待处理」移动到「进行中」"), eq("K1"), isNull());
         verifyNoMoreInteractions(events);
     }
