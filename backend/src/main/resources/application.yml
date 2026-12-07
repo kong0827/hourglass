@@ -27,6 +27,14 @@ spring:
       # 若超过 12MB 还需同时调大 UPLOAD_MAX_REQUEST_BYTES（multipart 总请求上限）
       max-file-size: ${UPLOAD_MAX_BYTES:10485760}
       max-request-size: ${UPLOAD_MAX_REQUEST_BYTES:12582912}
+  # 登录会话存 MySQL（SPRING_SESSION / SPRING_SESSION_ATTRIBUTES，见 sql/183）：
+  # 后端重启、升级、被强杀后登录态都保留；超时沿用上面的 server.servlet.session.timeout，
+  # Cookie 名与 SameSite 等仍由 server.servlet.session.cookie 控制。
+  # 表由增量脚本与完整基线创建（应用账号无 DDL 权限），启动时不自动建表。
+  session:
+    store-type: jdbc
+    jdbc:
+      initialize-schema: never
   task:
     scheduling:
       pool:
