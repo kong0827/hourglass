@@ -150,6 +150,16 @@ button.sv-chip.is-link.is-released:hover{background:var(--success-border);color:
 
 .sv-note{font-size:11.5px;line-height:18px;color:var(--text-3);}
 
+/* 版本归属：只读展示宿主项目，多条版本线时折叠为可改 */
+.sv-nv-own{display:flex;flex-direction:column;gap:10px;min-width:0;}
+.sv-owner-bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;padding:9px 12px;
+  border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.sv-owner-bar .sv-owner-k{font-size:11.5px;color:var(--text-3);}
+.sv-owner-bar b{font-size:12.5px;font-weight:600;color:var(--text);}
+.sv-owner-bar .sv-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.sv-owner-bar .link-btn{font-size:11.5px;color:var(--primary-fg);}
+.sv-owner-bar .link-btn:hover{text-decoration:underline;}
+
 /* 列表：覆盖项目 / 发布记录 / 工作项 */
 .sv-cov-row,.sv-pick-row,.sv-rec-row,.sv-item-row{display:flex;align-items:center;gap:10px;min-width:0;}
 .sv-cov-row{padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);}

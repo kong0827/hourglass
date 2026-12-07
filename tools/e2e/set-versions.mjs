@@ -207,10 +207,13 @@ async function main(){
     await waitFor(`!!document.querySelector("#setVerLayer #svNvName")`, "新建版本抽屉");
     const nv = await evaluate(`(() => {
       const l = document.getElementById("setVerLayer");
+      const bar = l.querySelector(".sv-owner-bar");
       return { picks: l.querySelectorAll("[data-sv-nv-cov]").length,
         checked: l.querySelectorAll("[data-sv-nv-cov]:checked").length,
-        owner: (l.querySelector("#svNvOwner") || {}).value || "",
-        ownerText: (l.querySelector("#svNvOwner") || {}).selectedOptions ? l.querySelector("#svNvOwner").selectedOptions[0].textContent : "",
+        owner: bar ? (bar.querySelector("b") || {}).textContent || "" : "",
+        ownerText: bar ? bar.textContent || "" : "",
+        canSwitch: !!l.querySelector("[data-sv-nv-own-toggle]"),
+        ownerSelect: !!l.querySelector("#svNvOwner"),
         count: (l.querySelector("[data-sv-nv-count]") || {}).textContent || "",
         locked: !!l.querySelector(".sv-pick-row.is-locked"),
         allBtn: !!l.querySelector("[data-sv-nv-all]"),
@@ -218,7 +221,14 @@ async function main(){
         mainBtn: !!l.querySelector("[data-sv-nv-main]") };
     })()`);
     ok(nv.picks > 0 && nv.checked > 0, "覆盖项目可勾选且默认全选（" + nv.checked + "/" + nv.picks + "）");
-    ok(!!nv.owner && (nv.locked || /公共容器/.test(nv.ownerText)), "默认归属为主项目或公共容器");
+    ok(!!nv.owner && /公共容器|主项目/.test(nv.ownerText), "版本归属默认收敛到公共容器或主项目（" + nv.owner + "）");
+    ok(!nv.ownerSelect || nv.canSwitch, "归属下拉只在集内有多条版本线时出现");
+    if(nv.canSwitch){
+      await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-nv-own-toggle]").click(); return true; })()`);
+      await waitFor(`!!document.querySelector("#setVerLayer #svNvOwner")`, "多条版本线时可展开归属选择");
+      await evaluate(`(() => { document.querySelector("#setVerLayer [data-sv-nv-own-toggle]").click(); return true; })()`);
+      await waitFor(`!document.querySelector("#setVerLayer #svNvOwner")`, "归属选择可收起");
+    }
     ok(Number(nv.count) === nv.checked, "底部计数与勾选一致");
     ok(nv.allBtn, "覆盖项目组带全选入口");
     ok(nv.noneBtn, "覆盖项目组带全不选入口");
@@ -262,7 +272,7 @@ async function main(){
     })()`);
     ok(detail.cov > 0, "详情列出覆盖项目（" + detail.cov + " 个）");
     ok(detail.meta.join(",").indexOf("覆盖项目") >= 0 && detail.meta.indexOf("就绪") >= 0, "详情口径含覆盖项目与就绪");
-    ok(detail.meta.indexOf("归属") >= 0 && detail.meta.indexOf("发布记录") >= 0, "详情含归属与发布记录");
+    ok(detail.meta.indexOf("版本形态") >= 0 && detail.meta.indexOf("发布记录") >= 0, "详情含版本形态与发布记录");
     ok(/已发布|版本只算一次|只读|补记/.test(detail.note), "详情底部说明符合发布规则");
     await shot("set-versions-detail-1440.png");
 

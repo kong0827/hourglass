@@ -91,7 +91,7 @@ function render(){
     +   '<div class="vg-steps">'
     +     '<div class="vg-step"><div class="vg-step-no">1</div><div class="vg-step-body">'
     +       '<b>建一条集级版本</b>'
-    +       '<p>打开集级版本页点「+ 新建版本」，勾选本次要一起发布的覆盖项目。默认全选，可取消不参与本次发布的项目；主项目自动包含。</p>'
+    +       '<p>打开集级版本页点「+ 新建版本」，勾选本次要一起发布的覆盖项目。默认全选，可取消不参与本次发布的项目；主项目自动包含，版本归属也自动落在公共容器或主项目上，无需另选。</p>'
     +       '<div class="vg-step-foot"><span class="sv-sub">产物：1 条版本，状态「计划中」</span>'
     +       '<button class="link-btn" type="button" data-vg-go="set-versions">去新建 →</button></div>'
     +     '</div></div>'

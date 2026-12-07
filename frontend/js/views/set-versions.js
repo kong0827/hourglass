@@ -11,11 +11,13 @@ import {
   VERSION_STATUS_META, fmtReleaseTime, planStatusName, planStatusTone,
   planStatusTagHTML, releaseEnvironmentName, releaseNoText
 } from "../lib/format.js";
+import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
 
 var host = null, layer = null, seq = 0, busy = false;
 var data = null, versions = [], records = [], recordsByVersion = {};
 var members = null;
 var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
+var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null, rel = null;
 var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: false };
 var lastSetId = "";
@@ -87,6 +89,54 @@ function writableProjects(setId){ return setProjects(setId).filter(function(p){ 
 function deliverableWritable(setId){
   return writableProjects(setId).filter(function(p){ return !isContainer(p); });
 }
+/* 版本记录必须挂在一个项目下（编号唯一键、REL 编号、权限断言都按它算），
+   但这属于存储宿主，不是业务范围：默认收敛到发布单元——公共容器优先，
+   其次同仓库版本线的主项目，最后首个可交付项目；集内有多条版本线时才允许改。
+   仓库绑定可在分支页随时改，而分支页只刷新自己的缓存，这里强制回源。 */
+function refreshUnitIndex(){
+  unitIdxWait = loadRepos(true).then(function(list){
+    unitIdx = buildUnitIndex(rt.reqList || [], list || []);
+  }).catch(function(){ unitIdx = null; });
+  return unitIdxWait;
+}
+/* 新建抽屉要按最新仓库绑定推导归属：等进入视图时发起的回源落地再开 */
+function ensureUnitIndex(){
+  return unitIdxWait || refreshUnitIndex();
+}
+function setProjectOrder(id){
+  var list = setProjects(state.setId);
+  for(var i = 0; i < list.length; i++) if(list[i].id === id) return i;
+  return 999;
+}
+function hostCandidates(){
+  var writable = writableProjects(state.setId), byId = {}, out = [];
+  writable.forEach(function(p){ byId[p.id] = p; });
+  function order(id){ return setProjectOrder(id); }
+  function add(id){
+    var p = byId[id];
+    if(!p) return;
+    for(var i = 0; i < out.length; i++) if(out[i].id === p.id) return;
+    out.push(p);
+  }
+  writable.filter(isContainer).sort(function(a, b){ return order(a.id) - order(b.id); })
+    .forEach(function(p){ add(p.id); });
+  var inSet = {};
+  setProjects(state.setId).forEach(function(p){ inSet[p.id] = 1; });
+  var ids = [];
+  ((unitIdx && unitIdx.units) || []).forEach(function(u){
+    if((u.memberReqIds || []).some(function(id){ return inSet[id]; })) ids.push(u.mainReqId);
+  });
+  Object.keys((unitIdx && unitIdx.reposByReq) || {}).forEach(function(id){ ids.push(id); });
+  ids.sort(function(a, b){ return order(a) - order(b); });
+  ids.forEach(add);
+  return out;
+}
+function defaultHost(){
+  var cands = hostCandidates();
+  if(cands.length) return cands[0];
+  var deliverables = deliverableWritable(state.setId);
+  return deliverables[0] || writableProjects(state.setId)[0] || null;
+}
 function sets(){
   return (rt.projectSets || []).filter(function(s){ return !s.archivedAt; });
 }
@@ -107,6 +157,7 @@ export function enterSetVersionsView(isCurrent){
   host.innerHTML = '<div class="sv-page">' + UI.skeletonRows(6) + '</div>';
   return loadReqs().then(function(){
     if(isCurrent && !isCurrent()) return null;
+    refreshUnitIndex();
     var setId = chooseSetId(route && route.set);
     if(!setId){ renderNoSets(); return null; }
     state.setId = setId;
@@ -786,23 +837,46 @@ function openNewPlan(){
 }
 
 function openNewVersion(){
-  var writable = writableProjects(state.setId);
-  if(!writable.length){ toast("你对集内项目没有写权限，无法新建版本", "warn"); return; }
-  var deliverables = writable.filter(function(p){ return !isContainer(p); });
-  var owner = writable.filter(isContainer)[0] || deliverables[0] || writable[0];
-  nv = { ownerId:owner.id, cov:{}, name:"", start:"", target:"", desc:"", error:"" };
-  deliverables.forEach(function(p){ nv.cov[p.id] = true; });
-  if(!isContainer(owner)) nv.cov[owner.id] = true;
-  renderNewSheet();
+  if(openingNew) return;
+  if(!writableProjects(state.setId).length){ toast("你对集内项目没有写权限，无法新建版本", "warn"); return; }
+  openingNew = true;
+  ensureUnitIndex().then(function(){
+    openingNew = false;
+    if(document.body.dataset.view !== "set-versions") return;
+    var writable = writableProjects(state.setId);
+    if(!writable.length){ toast("你对集内项目没有写权限，无法新建版本", "warn"); return; }
+    var owner = defaultHost();
+    if(!owner){ toast("集内没有可写项目，无法新建版本", "warn"); return; }
+    var deliverables = writable.filter(function(p){ return !isContainer(p); });
+    nv = { ownerId:owner.id, ownerOpen:false, cov:{}, name:"", start:"", target:"", desc:"", error:"" };
+    deliverables.forEach(function(p){ nv.cov[p.id] = true; });
+    if(!isContainer(owner)) nv.cov[owner.id] = true;
+    renderNewSheet();
+  });
 }
 function renderNewSheet(){
   var writable = writableProjects(state.setId);
   var deliverables = writable.filter(function(p){ return !isContainer(p); });
   var readonly = setProjects(state.setId).filter(function(p){ return !isContainer(p) && !canEditReq(p.id); });
   var owner = projectById(nv.ownerId);
-  var ownerOpts = writable.map(function(p){
+  var cands = hostCandidates();
+  var canSwitch = cands.length > 1;
+  var ownerOpts = cands.filter(function(p){ return !owner || p.id !== owner.id; });
+  if(owner) ownerOpts.unshift(owner);
+  var ownerOptsHTML = ownerOpts.map(function(p){
     return '<option value="' + esc(p.id) + '"' + (p.id === nv.ownerId ? " selected" : "") + '>' + esc(p.name) + (isContainer(p) ? "（公共容器）" : "") + '</option>';
   }).join("");
+  var ownerBar = '<div class="sv-owner-bar">'
+    + '<span class="sv-owner-k">版本归属</span>'
+    + '<b>' + esc(owner ? owner.name : "—") + '</b>'
+    + (isContainer(owner) ? '<span class="tag tag-ghost">公共容器</span>' : '<span class="tag tag-ghost">主项目</span>')
+    + '<span class="sv-sub">版本编号与发布记录记在它名下，建好后不可更改</span>'
+    + (canSwitch ? '<span class="spacer"></span><button class="link-btn" type="button" data-sv-nv-own-toggle>' + (nv.ownerOpen ? "收起" : "更改") + '</button>' : '')
+    + '</div>';
+  var ownerEdit = canSwitch && nv.ownerOpen
+    ? '<div class="field"><label for="svNvOwner">版本归属项目 <span class="sv-sub">集内有多条版本线，选择这条版本的编号与发布记录记在哪个项目下</span></label>'
+      + '<select id="svNvOwner" data-sv-nv-owner>' + ownerOptsHTML + '</select></div>'
+    : '';
   var rows = deliverables.map(function(p){
     var checked = !!nv.cov[p.id] || (!isContainer(owner) && p.id === nv.ownerId);
     var locked = !isContainer(owner) && p.id === nv.ownerId;
@@ -819,10 +893,10 @@ function renderNewSheet(){
   }).join("");
   var count = nvCoverage().length;
   var body = '<div class="alert info sv-alert"><span><b>只创建 1 条版本记录。</b>勾选本次发布覆盖哪些项目；工作项与需求之后从各自项目挂入这个版本。</span></div>'
+    + '<div class="sv-nv-own">' + ownerBar + ownerEdit + '</div>'
     + '<div class="form-grid">'
     + '<div class="field full"><label for="svNvName">版本名称 <span class="req">*</span></label>'
     + '<input id="svNvName" type="text" maxlength="40" value="' + esc(nv.name) + '" placeholder="例如：2026.12 联合版"></div>'
-    + '<div class="field"><label for="svNvOwner">所属项目（版本归属）</label><select id="svNvOwner" data-sv-nv-owner>' + ownerOpts + '</select></div>'
     + '<div class="field"><label for="svNvStart">计划开始日期</label><input id="svNvStart" type="date" value="' + esc(nv.start) + '"></div>'
     + '<div class="field"><label for="svNvTarget">计划发布日</label><input id="svNvTarget" type="date" value="' + esc(nv.target) + '"></div>'
     + '<div class="field full"><label>覆盖项目 <span class="sv-sub">' + (isContainer(owner) ? "公共容器只承接版本，不作为交付项目" : "主项目会自动包含") + '</span></label>'
@@ -839,7 +913,7 @@ function renderNewSheet(){
     + '<div class="field full"><label for="svNvDesc">版本说明（选填） ' + aiDraftBtn('data-sv-ai="nv-desc"', 'AI 起草') + '</label>'
     + '<textarea id="svNvDesc" maxlength="500" placeholder="一句话说明本次发布的主题，例如：商户门户迁移至新收银台">' + esc(nv.desc) + '</textarea></div>'
     + '</div>'
-    + '<div class="sv-note">创建后版本状态为「计划中」；在版本详情里可继续调整覆盖项目。发布记录、回滚与统计以整条版本为单位。</div>';
+    + '<div class="sv-note">创建后版本状态为「计划中」；在版本详情里可继续调整覆盖项目。版本归属建好后不可更改，发布记录、回滚与统计以整条版本为单位。</div>';
   var foot = '<div class="sheet-foot"><div class="hint">覆盖 <b data-sv-nv-count>' + count + '</b> 个项目 · 将创建 1 条版本</div>'
     + '<div class="spacer"></div><button class="btn" type="button" data-sv-close>取消</button>'
     + '<button class="btn primary" type="button" data-sv-nv-save' + (count ? '' : ' disabled') + '>创建版本</button></div>';
@@ -872,7 +946,7 @@ function saveNewVersion(){
   syncNvInputs();
   var name = String(nv.name || "").trim();
   if(!name){ toast("请填写版本名称", "warn"); focusField("#svNvName"); return; }
-  if(!nv.ownerId){ toast("请选择版本所属项目", "warn"); return; }
+  if(!nv.ownerId){ toast("版本归属项目缺失，请关闭后重新打开", "warn"); return; }
   var coverage = nvCoverage();
   if(!coverage.length){ toast("请至少保留 1 个覆盖项目", "warn"); return; }
   if(busy) return;
@@ -1068,7 +1142,7 @@ function renderDetailSheet(){
   var body = '<div class="sv-meta-grid">'
     + '<div><div class="sv-meta-k">状态</div><div class="sv-meta-v"><span class="tag ' + st.tone + '">' + esc(st.label) + '</span></div></div>'
     + '<div><div class="sv-meta-k">计划发布</div><div class="sv-meta-v">' + esc(v.targetDate || "未定") + '</div></div>'
-    + '<div><div class="sv-meta-k">归属</div><div class="sv-meta-v">' + (cov.length > 1 ? "发布单元版本" : "项目版本") + '</div></div>'
+    + '<div><div class="sv-meta-k">版本形态</div><div class="sv-meta-v">' + (cov.length > 1 ? "发布单元版本" : "项目版本") + '</div></div>'
     + '<div><div class="sv-meta-k">主项目</div><div class="sv-meta-v">' + esc(projectName(v.reqId)) + '</div></div>'
     + '<div><div class="sv-meta-k">覆盖项目</div><div class="sv-meta-v">' + cov.length + ' 个</div></div>'
     + '<div><div class="sv-meta-k">版本范围</div><div class="sv-meta-v">' + tasks + ' 工作项 · ' + demands + ' 需求</div></div>'
@@ -1517,6 +1591,12 @@ function onLayerClick(e){
     Object.keys(nv.cov).forEach(function(id){ nv.cov[id] = false; });
     var own = projectById(nv.ownerId);
     if(own && !isContainer(own)) nv.cov[own.id] = true;
+    renderNewSheet();
+    return;
+  }
+  if(nv && e.target.closest("[data-sv-nv-own-toggle]")){
+    syncNvInputs();
+    nv.ownerOpen = !nv.ownerOpen;
     renderNewSheet();
     return;
   }
