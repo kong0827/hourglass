@@ -319,6 +319,14 @@ export function createMentionPicker(input, opts){
     detect();
   }
 
+  /* 中文输入法提交汉字的最后一个 input 事件带 isComposing=true、且早于 compositionend，
+     逐字输入时候选会停在敲 @ 那一刻的全量列表；提交落定后按同样口径再重算一次 */
+  function onCompositionEnd(){
+    if(!canOpen()){ close(); return; }
+    normalizeFullWidth();
+    detect();
+  }
+
   function onFocus(){
     if(!canOpen()) return;
     loadMembers();
@@ -374,6 +382,7 @@ export function createMentionPicker(input, opts){
       clearTimeout(blurTimer);
       input.removeEventListener("focus", onFocus);
       input.removeEventListener("input", onInput);
+      input.removeEventListener("compositionend", onCompositionEnd);
       input.removeEventListener("click", detect);
       input.removeEventListener("blur", onBlur);
       input.removeEventListener("keydown", onKeydown);
@@ -384,6 +393,7 @@ export function createMentionPicker(input, opts){
 
   input.addEventListener("focus", onFocus);
   input.addEventListener("input", onInput);
+  input.addEventListener("compositionend", onCompositionEnd);
   input.addEventListener("click", detect);
   input.addEventListener("blur", onBlur);
   /* keydown 在这里注册，业务侧后注册的发送快捷键排在它后面，
