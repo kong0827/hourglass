@@ -1,0 +1,1425 @@
+{
+  "base": "http://127.0.0.1:8094/hourglass",
+  "time": "2026-12-06T01:18:56.945Z",
+  "pages": [
+    {
+      "key": "mine",
+      "size": "1440",
+      "optional": false,
+      "view": "mine",
+      "title": "我的工作",
+      "hash": "#/mine",
+      "ctrlCount": 43,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有待你测试的工作项"
+      ],
+      "bodyText": "待我处理 107 我发起的 101 我关注的 1 团队 周五补记 草稿进行中 已确认 0 条，还有 12 条待确认。 继续补记 107 项待处理 · 1 项已逾期；建议先处理「主机托管-借用场景字段调整」。 按角色排序 · 12-06 09",
+      "shot": "01-mine-1440.png"
+    },
+    {
+      "key": "catchup",
+      "size": "1440",
+      "optional": false,
+      "view": "catchup",
+      "title": "周五补记",
+      "hash": "#/catchup",
+      "ctrlCount": 11,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有也要确认一次",
+        "没有漏掉的大事",
+        "没有就点「无其他风险」"
+      ],
+      "bodyText": "我的工作 周五补记 周五补记 1 / 5 11-30 周一 → 12-06 周日 · 本周 67 个工作项有动静 · 0h 工时 · 0 条风险 · 系统已整理成草稿。 已用 0:00 · 目标 10:00 暂存退出 1 本周概览 30 秒",
+      "shot": "02-catchup-1440.png"
+    },
+    {
+      "key": "review",
+      "size": "1440",
+      "optional": false,
+      "view": "review",
+      "title": "周回顾",
+      "hash": "#/review",
+      "ctrlCount": 46,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有草稿，可点 AI 起草或直接填写",
+        "没有测试计划。",
+        "没有执行用例，团队用例数不变。"
+      ],
+      "bodyText": "上周回顾 团队 我 项目 全部项目 角色 全部角色 开发 测试 产品 设计 负责人 事件与快照分开统计 · 周界按空间时区 11月23日 — 11月29日 复制 上周团队新增 21 个工作项（故事 0 / 任务 7 / 缺陷 14），流转 ",
+      "shot": "03-review-1440.png"
+    },
+    {
+      "key": "demands",
+      "size": "1440",
+      "optional": false,
+      "view": "demands",
+      "title": "需求池",
+      "hash": "#/demands",
+      "ctrlCount": 411,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "视图 看板 列表 甘特 ? 待确认 19 全部需求 待评审 已通过 已排期 已完成 已关闭 ＋ 保存视图 筛选 更多筛选 显示 分组 不分组 按状态 按优先级 按项目集 按项目 按类型 二级 不分组 按状态 按优先级 按项目集 按项目 按类",
+      "shot": "04-demands-1440.png"
+    },
+    {
+      "key": "portfolio",
+      "size": "1440",
+      "optional": false,
+      "view": "portfolio",
+      "title": "组合概览",
+      "hash": "#/portfolio",
+      "ctrlCount": 177,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有要交付的节点。",
+        "没有要交付的节点"
+      ],
+      "bodyText": "近 7 天完成 1 项、计时 0h；仍有 12 项逾期（占未完成 8%，最久 20 天），1 个交付节点已过目标日未交付，未来 7 天没有要交付的节点。 AI 分析 逾期工作项 12 占未完成 8% · 最久 20 天 交付节点已过期 1 ",
+      "shot": "05-portfolio-1440.png"
+    },
+    {
+      "key": "projects",
+      "size": "1440",
+      "optional": false,
+      "view": "projects",
+      "title": "项目",
+      "hash": "#/projects",
+      "ctrlCount": 97,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "20 个项目未标记首版，导致首版投入与准时率无法统计。 批量标记首版 → 标记后自动重算，不需要重新导入 项目 24 3 个分组 首版投入 — 20 个未标记首版 · 去标记 迭代投入 120h47m 窗口内 · 近 4 周 准时完成率 —",
+      "shot": "06-projects-1440.png"
+    },
+    {
+      "key": "project",
+      "size": "1440",
+      "optional": false,
+      "view": "project",
+      "title": "外接",
+      "hash": "#/project",
+      "ctrlCount": 106,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无需求类工作项，产品 / 设计计 0，不做摊派。",
+        "暂无需求类工作项，不做摊派",
+        "没有未关闭风险"
+      ],
+      "bodyText": "切换项目 项目集 · 流程引擎 单项目 全部项目透视 排期 整体完成 75% 口径说明 项目目标 由「流程引擎」项目的「外接」分类拆分 负责人 未指定 计划周期 6-09 → 4-08 计划剩余 123 天 首版上线 未标记 风险信号 未指",
+      "shot": "07-project-1440.png"
+    },
+    {
+      "key": "phase",
+      "size": "1440",
+      "optional": false,
+      "view": "phase",
+      "title": "版本",
+      "hash": "#/phase",
+      "ctrlCount": 100,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无生产记录",
+        "暂无生产记录",
+        "暂无生产记录"
+      ],
+      "bodyText": "范围 全部项目 分析 全部 进行中 计划中 已发布 排序 按更新时间 按目标日期 按名称 选择 版本 工作项进度 需求覆盖 发布 下一步 状态 E2E 链路空版本 资金通未定日期 · 负责人 未指派 0/0 0/0 尚未创建发布计划 无待办",
+      "shot": "08-phase-1440.png"
+    },
+    {
+      "key": "set-versions",
+      "size": "1440",
+      "optional": false,
+      "view": "set-versions",
+      "title": "项目集版本",
+      "hash": "#/set-versions",
+      "ctrlCount": 50,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "项目集 流程引擎（8 个项目） 其他项目（9 个项目） 7 个项目 · 18 个版本 · 18 条发布记录 ✦ AI 总结 刷新 + 新建版本 集内项目 7个 进行中版本 0个 待完成工作项 0项 发布记录 18条 建议形态 版本跟着项目集",
+      "shot": "09-set-versions-1440.png"
+    },
+    {
+      "key": "version-guide",
+      "size": "1440",
+      "optional": false,
+      "view": "version-guide",
+      "title": "版本与发布引导",
+      "hash": "#/version-guide",
+      "ctrlCount": 15,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "版本与发布引导 20 个项目同时交付，不用建 20 条版本 把一次上线看成一个发布单元：建 1 条集级版本覆盖参与本次发布的项目，排 1 个发布窗口，上线后记 1 条发布记录。项目版本仍然保留，用来处理单个项目的热修或独立发版。 打开项目集",
+      "shot": "10-version-guide-1440.png"
+    },
+    {
+      "key": "version",
+      "size": "1440",
+      "optional": false,
+      "view": "version",
+      "title": "版本详情",
+      "hash": "#/version?id=Vmxb3nlud68m0mayp&reqId=Xkp01",
+      "ctrlCount": 18,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有需求，可直接新建或从其他版本带入"
+      ],
+      "bodyText": "版本 E2E 链路空版本 计划中 版本 V1.2（进行中） E2E 链路空版本（计划中） 2026-10-22 批次（已发布） 资金通 · 未设周期 · 修订 6 编辑 管理范围 问 AI 更多 记录实际发布 概览 工作项 0 需求 0 测",
+      "shot": "11-version-1440.png"
+    },
+    {
+      "key": "release",
+      "size": "1440",
+      "optional": false,
+      "view": "release",
+      "title": "发布计划",
+      "hash": "#/release",
+      "ctrlCount": 28,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "就绪待执行 4 到计划窗口后执行并记录 30 天内窗口 3 按计划时间排序 草稿待完善 0 通过就绪检查后才能执行 近 30 天已完成 1 由发布记录自动收口 范围 全部项目 状态 全部 草稿 就绪 已完成 已取消 环境 全部环境 生产 预",
+      "shot": "12-release-1440.png"
+    },
+    {
+      "key": "delivery",
+      "size": "1440",
+      "optional": false,
+      "view": "delivery",
+      "title": "交付报告",
+      "hash": "#/delivery",
+      "ctrlCount": 50,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "选择要生成交付报告的对象 版本交付针对单个版本；需要跨版本时切到「发布计划」 按版本 按发布计划 AI 摘要 流程引擎 2 个项目 外接 1 个版本 版本未发布 E2E 构建 2026-11-30T15-13-02 Vmx3eqmu35g4",
+      "shot": "13-delivery-1440.png"
+    },
+    {
+      "key": "board",
+      "size": "1440",
+      "optional": false,
+      "view": "board",
+      "title": "工作项",
+      "hash": "#/board",
+      "ctrlCount": 109,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有",
+        "没有展示“退回”标签 预期：首次退回，数据流转至发起",
+        "没有展示“退回”标签"
+      ],
+      "bodyText": "显示 · 不分组 待处理 103 中 流程引擎数据分析 分析出流程流转过程中总耗时，分阶段耗时等 流程引擎基础功能 2027-03-05 —/7h 孔 中 客户综合看板 客户综合看板 被阻塞 流程引擎基础功能 2027-02-12 —/7h",
+      "shot": "14-board-1440.png"
+    },
+    {
+      "key": "list",
+      "size": "1440",
+      "optional": false,
+      "view": "list",
+      "title": "工作项",
+      "hash": "#/list",
+      "ctrlCount": 682,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "全部工作项 分派给我 进行中 已逾期 共 511 项 · 已载入 100 显示 分组 不分组 负责人 优先级 项目 项目集 状态 版本 二级 不分组 负责人 优先级 项目 项目集 状态 版本 隐藏已完成 排序 默认排序 按截止日期 按优先级",
+      "shot": "15-list-1440.png"
+    },
+    {
+      "key": "calendar",
+      "size": "1440",
+      "optional": false,
+      "view": "calendar",
+      "title": "工作项",
+      "hash": "#/calendar",
+      "ctrlCount": 266,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "2026 年 12 月 今天 一 二 三 四 五 六 日 1 外接客户季度报告 亮 客户未注销提醒 彬 主机托管台账新增一级部门筛选 彬 +7 更多 2 外接客户季度报告 亮 客户未注销提醒 彬 主机托管台账新增一级部门筛选 彬 +7 更多",
+      "shot": "16-calendar-1440.png"
+    },
+    {
+      "key": "gantt",
+      "size": "1440",
+      "optional": false,
+      "view": "gantt",
+      "title": "工作项",
+      "hash": "#/gantt",
+      "ctrlCount": 219,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有",
+        "没有开始/截止日期 · 拖到时间轴即可排期"
+      ],
+      "bodyText": "甘特图 57 项（已隐藏 368 项已完成） · 10-09 → 2027-04-05 · 未排期 86 项 刷新 筛选 分组 不分组 负责人 优先级 项目 项目集 状态 撤销 视图列表 ‹ 自动范围 › 今天 更多 工作项 57 2026",
+      "shot": "17-gantt-1440.png"
+    },
+    {
+      "key": "tree",
+      "size": "1440",
+      "optional": false,
+      "view": "tree",
+      "title": "工作项",
+      "hash": "#/tree",
+      "ctrlCount": 565,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "一级 不分组 项目 项目集 版本 二级 不分组 项目 项目集 版本 三级 不分组 项目 项目集 版本 隐藏已完成 已加载 100 / 共 511 项 · 21 个分组 全部折叠 工作项 编号 状态 发布态 优先级 负责人 截止 项目 计划版",
+      "shot": "18-tree-1440.png"
+    },
+    {
+      "key": "chain",
+      "size": "1440",
+      "optional": false,
+      "view": "chain",
+      "title": "工作项",
+      "hash": "#/chain",
+      "ctrlCount": 6,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有前置依赖",
+        "没有后继依赖"
+      ],
+      "bodyText": "◈ E2E 批次4 2026-11-27T15-51-08 ▾ 上游 双向 下游 已加载 511 项 · 依赖 0 条 ▲ 上游 · 它卡在谁后面 没有前置依赖 中心工作项 缺陷 一般 E2E 批次4 2026-11-27T15-51-08",
+      "shot": "19-chain-1440.png"
+    },
+    {
+      "key": "workcolumn",
+      "size": "1440",
+      "optional": false,
+      "view": "workcolumn",
+      "title": "工作项",
+      "hash": "#/workcolumn?col=doing",
+      "ctrlCount": 111,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "看板 进行中 状态工作页 22 项 待处理 103 进行中 22 待测试 12 测试中 6 已完成 1 项目 负责人 优先级 到期 全部 已逾期 今天到期 3 天内 未设截止 发布 全部发布状态 已发布 未发布 更多筛选 排序 截止日期 优",
+      "shot": "20-workcolumn-1440.png"
+    },
+    {
+      "key": "canceled",
+      "size": "1440",
+      "optional": false,
+      "view": "canceled",
+      "title": "工作项",
+      "hash": "#/canceled",
+      "ctrlCount": 3,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有已取消的工作项"
+      ],
+      "bodyText": "← 看板 已取消 0 终态 ! 0 条 全部 0 没有已取消的工作项 工作项取消后会归档到这里，不计逾期，也不进完成率分母。",
+      "shot": "21-canceled-1440.png"
+    },
+    {
+      "key": "requirements",
+      "size": "1440",
+      "optional": false,
+      "view": "requirements",
+      "title": "文档",
+      "hash": "#/requirements",
+      "ctrlCount": 26,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无文档"
+      ],
+      "bodyText": "范围 全部 我参与的 筛选 草稿 显示 阅读 列表 看板 动态 我的 操作 模板 视图列表 回收站 流程引擎-公共 3 测试 1 test 草稿 提高出金比例 已发布 李冠儒-提高出金比例申请流程 已发布 空间文档 不挂项目 0 暂无文档 ",
+      "shot": "22-requirements-1440.png"
+    },
+    {
+      "key": "testcases-bench",
+      "size": "1440",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 15,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有待办"
+      ],
+      "bodyText": "测试四步 进度由真实数据自动汇总，点步骤直达 已完成 · 4 / 4 步 帮助 备好用例 176 条 · 已就绪 圈选计划 12 个计划 · 10 个进行中 记录执行 已记录 133 条执行 出报告 已完成 2 个计划，报告可导出 提示：用",
+      "shot": "23-testcases-bench-1440.png"
+    },
+    {
+      "key": "testcases-cases",
+      "size": "1440",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 787,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "全部项目 · 24 个项目 · 共 176 条 全部项目 标题 含步骤与前置 执行人：全部 周劲松（77） admin（56） 未指定执行人（43） 创建人：全部 周劲松（71） admin（97） 未记录（8） 优先级：全部 P1 · 高",
+      "shot": "24-testcases-cases-1440.png"
+    },
+    {
+      "key": "testcases-plans",
+      "size": "1440",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 41,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "计划 覆盖 全部项目 · 按项目分组 全部项目 状态：全部 草稿 执行中 已完成 外接 12 个计划 执行中 E2E 失败处理 69877200 用例 5 · 已执行 0 · admin · 12-02 08:04 通过 0 失败 0 打开",
+      "shot": "25-testcases-plans-1440.png"
+    },
+    {
+      "key": "testcases-report",
+      "size": "1440",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 6,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有可报告的执行数据",
+        "没有执行数据，按下面三步走，这里就会出现通过率、失败"
+      ],
+      "bodyText": "报告范围 资金通 这个项目还没有可报告的执行数据 报告 = 最近一轮执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。 备好要测的用例 1/1 · 已有 5 条用例 去看 → 2 圈一个测试计划 0/1 ",
+      "shot": "26-testcases-report-1440.png"
+    },
+    {
+      "key": "testcases-defects",
+      "size": "1440",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 291,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "全部项目 · 未关闭缺陷 资金通 全部项目 状态：未关闭（60） 全部状态（111） 待修复（59） 待回归（1） 已关闭（51） 负责人：全部（60） 程洪昌（1） 孔祥劲（4） 施亚彬（6） admin（49） 优先级：全部（60） P",
+      "shot": "27-testcases-defects-1440.png"
+    },
+    {
+      "key": "branches",
+      "size": "1440",
+      "optional": false,
+      "view": "branches",
+      "title": "分支",
+      "hash": "#/branches",
+      "ctrlCount": 129,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无"
+      ],
+      "bodyText": "按状态分组 平均发布周期 26 天 看板 列表 视图列表 范围 全部项目 全部仓库 未归属仓库（36） 进行中（36） 已完成（0） 已取消（0） 已忽略（0） 待确认（0） 全部（36） 筛选 全部状态 开发中 待测试 待合并 已发布 全",
+      "shot": "28-branches-1440.png"
+    },
+    {
+      "key": "analysis",
+      "size": "1440",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 28,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "统计概览 完成记录 流程体检 周期 本周 本月 近 8 周 近 90 天 趋势 8 周 · 体检 90 天 每周新增 / 完成 近 8 周 0 20 40 60 80 34 5 10-12 7 26 10-19 4 11 10-26 5 0",
+      "shot": "29-analysis-1440.png"
+    },
+    {
+      "key": "analysis-completions",
+      "size": "1440",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 12,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "统计概览 完成记录 流程体检 工作项清单 全部发布状态 已发布 未发布 2026 年 12 月 导出 CSV 完成工作项 2 项 总耗时 — 平均每项 — 参与成员 1 人 最多：admin 2 项 完成记录 共 2 条 工作项移入「已完成",
+      "shot": "30-analysis-completions-1440.png"
+    },
+    {
+      "key": "analysis-flow",
+      "size": "1440",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 10,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有。挂得最久的是「提高出金比例」，已经 18 天没",
+        "没有起作用",
+        "没有工作项"
+      ],
+      "bodyText": "统计概览 完成记录 流程体检 周期 本周 本月 近 8 周 近 90 天 趋势 8 周 · 体检 90 天 体检结论 近 近 7 天 30 天 90 天 180 天 365 天 最堵的是「待处理」 它吃掉了全流程 64% 的停留时间，平均 ",
+      "shot": "31-analysis-flow-1440.png"
+    },
+    {
+      "key": "report",
+      "size": "1440",
+      "optional": false,
+      "view": "report",
+      "title": "交付图表",
+      "hash": "#/report",
+      "ctrlCount": 6,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "范围 项目 全部项目 版本 全部版本 Vmx03322g3a5w9cxo V1.2 2026-10-22 批次 2026-10-22 批次 2026-10-22 批次 公司 全部公司 未设公司 东证期货 部门 全部部门 未设部门 角色 全部",
+      "shot": "32-report-1440.png"
+    },
+    {
+      "key": "investment",
+      "size": "1440",
+      "optional": false,
+      "view": "investment",
+      "title": "投入结构",
+      "hash": "#/investment",
+      "ctrlCount": 35,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有计时和预估记录"
+      ],
+      "bodyText": "季度 年度 自定义 年份 2026 2025 2024 2023 2022 2021 季度 Q1（1–3 月） Q2（4–6 月） Q3（7–9 月） Q4（10–12 月） 成员 ▾ 项目 全部项目 公司 全部公司 未设公司 东证期货 部",
+      "shot": "33-investment-1440.png"
+    },
+    {
+      "key": "workload",
+      "size": "1440",
+      "optional": false,
+      "view": "workload",
+      "title": "成员负载",
+      "hash": "#/workload",
+      "ctrlCount": 29,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无参与项目",
+        "暂无参与项目",
+        "暂无参与项目"
+      ],
+      "bodyText": "按人 按周 项目 全部项目 公司 全部公司 未设公司 东证期货 部门 全部部门 未设部门 角色 全部角色 未设角色 开发工程师 测试 分组 不分组 按公司 按角色 按项目 按状态 排序 负载从高到低 待完成工时从多到少 逾期工作项从多到少 ",
+      "shot": "34-workload-1440.png"
+    },
+    {
+      "key": "risks",
+      "size": "1440",
+      "optional": false,
+      "view": "risks",
+      "title": "逾期与阻塞",
+      "hash": "#/risks",
+      "ctrlCount": 184,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "当前快照 · 更新于 12-06 风险登记 导出清单 催办逾期 12 催办会向负责人发送站内通知与已配置的外部推送，不生成新任务，也不改变状态。 全部项目 12 我负责 1 全部负责人 程洪昌 孔祥劲 施亚彬 肖威 张亮 admin 按紧迫",
+      "shot": "35-risks-1440.png"
+    },
+    {
+      "key": "riskregister",
+      "size": "1440",
+      "optional": false,
+      "view": "riskregister",
+      "title": "风险登记",
+      "hash": "#/riskregister",
+      "ctrlCount": 10,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有更新"
+      ],
+      "bodyText": "未关闭 1 待处理 1 · 跟进中 0 高风险 1 概率与影响都为高 复盘逾期 0 复盘日已过且未关闭 长期未更新 0 超过 14 天没有更新 未关闭 已关闭 全部 全部项目 报表服务 程序化报备 风控与合规 合规管理 机构服务平台 技术平",
+      "shot": "36-riskregister-1440.png"
+    },
+    {
+      "key": "messages",
+      "size": "1440",
+      "optional": false,
+      "view": "messages",
+      "title": "消息中心",
+      "hash": "#/messages",
+      "ctrlCount": 79,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有负责本计划的工作项，可点开查看计划范围。"
+      ],
+      "bodyText": "消息 全部 56 未读 40 提及我 提醒 截止提醒 5 提及是未读的子集，读过之后两边同时减少。 全部消息 全部类型 工作项 14 发布 5 需求 33 报告 4 按时间倒序 · 同任务连续消息已合并 今天 · 12-06 期 今日任务汇",
+      "shot": "37-messages-1440.png"
+    },
+    {
+      "key": "settings-space",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 11,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 空间概况 确认你正在修改的空间 成员 10 人 1 空间主 · 4 管理员 · 4 成员 · 1 查看者 项目 29 个 项目 创建于 2026-05-20 空",
+      "shot": "38-settings-space-1440.png"
+    },
+    {
+      "key": "settings-members",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 86,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有账号？ 去新建账号"
+      ],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 全部部门 全部空间角色 空间主 管理员 成员 查看者 全部可见范围 有可见范围例外 按项目分配 管理公司、部门与角色候选 空间角色权限说明 空间主 全部权限 ·",
+      "shot": "39-settings-members-1440.png"
+    },
+    {
+      "key": "settings-visibility",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 31,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 全部成员 10 只看例外 1 成员 空间角色 项目权限摘要 操作 孔祥劲 @kongxiangjin 空间主 全部项目 自动全部可访问 admin @admin",
+      "shot": "40-settings-visibility-1440.png"
+    },
+    {
+      "key": "settings-workflow",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 42,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 看板列 5 状态流转 优先级 4 分类 2 发布权限 缺陷关闭 改动立即生效，已存在的记录不重算 列名 处理规则 类型 顺序 / 删除 不计时（算逾期） 系统 ",
+      "shot": "41-settings-workflow-1440.png"
+    },
+    {
+      "key": "settings-integration",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 57,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有登记任何企业。请平台管理员先在下方「企业登记（平",
+        "没有发送记录。绑定成员收到指派、测试计划指派或发布准",
+        "没有登记企业。填写下方表单新增一家。"
+      ],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 推送开关 站内通知 顶栏铃铛与消息中心，关闭后仍会记录，只是不提醒 外部推送 只停外部渠道，站内消息与邮件事件不受影响 推送配置与生效状态仅空间主可查看 外部渠",
+      "shot": "42-settings-integration-1440.png"
+    },
+    {
+      "key": "settings-data",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 125,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 完整备份导出、导入覆盖与清空任务数据仅空间主可操作；你可以导出工作项 CSV 与本机导航记录。 交付备份 推荐 给接手同学或迁移用：工作项、项目、工时、文档与分",
+      "shot": "43-settings-data-1440.png"
+    },
+    {
+      "key": "settings-platform",
+      "size": "1440",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 76,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 账号管理 运行与限制 系统信息 审计日志 操作流水 平台设置只对平台管理员开放 账号由平台管理员创建下发（不开放注册）；共享空间的成员只能通过邀请链接加入——链",
+      "shot": "44-settings-platform-1440.png"
+    },
+    {
+      "key": "profile",
+      "size": "1440",
+      "optional": false,
+      "view": "profile",
+      "title": "个人设置",
+      "hash": "#/profile",
+      "ctrlCount": 117,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有启用企业微信企业。需要免登时，请空间管理员先在「",
+        "没有当年数据时只说「距周末」；周末与调休按本地日历计",
+        "没有个人触发器。"
+      ],
+      "bodyText": "基本信息 计时设置 消息通知 企业微信 访问令牌 外观 AI 设置 修改密码 基本信息 平台管理员 a admin @admin 显示名 改名同步你名下工作项；历史记录保留旧文本。 邮箱 关闭邮件通知后不发送；清空后只留站内。 公司 用于成",
+      "shot": "45-profile-1440.png"
+    },
+    {
+      "key": "mine",
+      "size": "390",
+      "optional": false,
+      "view": "mine",
+      "title": "我的工作",
+      "hash": "#/mine",
+      "ctrlCount": 43,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有待你测试的工作项"
+      ],
+      "bodyText": "待我处理 107 我发起的 101 我关注的 1 团队 周五补记 草稿进行中 已确认 0 条，还有 12 条待确认。 继续补记 107 项待处理 · 1 项已逾期；建议先处理「主机托管-借用场景字段调整」。 按角色排序 · 12-06 09",
+      "shot": "01-mine-390.png"
+    },
+    {
+      "key": "catchup",
+      "size": "390",
+      "optional": false,
+      "view": "catchup",
+      "title": "周五补记",
+      "hash": "#/catchup",
+      "ctrlCount": 11,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有也要确认一次"
+      ],
+      "bodyText": "我的工作 周五补记 周五补记 1 / 5 11-30 周一 → 12-06 周日 · 本周 67 个工作项有动静 · 0h 工时 · 0 条风险 · 系统已整理成草稿。 已用 1:03 · 目标 10:00 暂存退出 1 本周概览 2 工作",
+      "shot": "02-catchup-390.png"
+    },
+    {
+      "key": "review",
+      "size": "390",
+      "optional": false,
+      "view": "review",
+      "title": "周回顾",
+      "hash": "#/review",
+      "ctrlCount": 46,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有草稿，可点 AI 起草或直接填写",
+        "没有测试计划。",
+        "没有执行用例，团队用例数不变。"
+      ],
+      "bodyText": "上周回顾 团队 我 项目 全部项目 角色 全部角色 开发 测试 产品 设计 负责人 事件与快照分开统计 · 周界按空间时区 11月23日 — 11月29日 复制 上周团队新增 21 个工作项（故事 0 / 任务 7 / 缺陷 14），流转 ",
+      "shot": "03-review-390.png"
+    },
+    {
+      "key": "demands",
+      "size": "390",
+      "optional": false,
+      "view": "demands",
+      "title": "需求池",
+      "hash": "#/demands",
+      "ctrlCount": 411,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "视图 看板 列表 甘特 ? 待确认 19 全部需求 待评审 已通过 已排期 已完成 已关闭 ＋ 保存视图 筛选 更多筛选 显示 不分组 按状态 按优先级 按项目集 按项目 按类型 不分组 按状态 按优先级 按项目集 按项目 按类型 默认排序",
+      "shot": "04-demands-390.png"
+    },
+    {
+      "key": "portfolio",
+      "size": "390",
+      "optional": false,
+      "view": "portfolio",
+      "title": "组合概览",
+      "hash": "#/portfolio",
+      "ctrlCount": 177,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有要交付的节点。",
+        "没有要交付的节点"
+      ],
+      "bodyText": "近 7 天完成 1 项、计时 0h；仍有 12 项逾期（占未完成 8%，最久 20 天），1 个交付节点已过目标日未交付，未来 7 天没有要交付的节点。 AI 分析 逾期工作项 12 占未完成 8% · 最久 20 天 交付节点已过期 1 ",
+      "shot": "05-portfolio-390.png"
+    },
+    {
+      "key": "projects",
+      "size": "390",
+      "optional": false,
+      "view": "projects",
+      "title": "项目",
+      "hash": "#/projects",
+      "ctrlCount": 96,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "20 个项目未标记首版，导致首版投入与准时率无法统计。 批量标记首版 → 项目 24 3 个分组 首版投入 — 20 个未标记首版 · 去标记 迭代投入 120h47m 窗口内 · 近 4 周 准时完成率 — 需至少 3 个已交付版本 风险",
+      "shot": "06-projects-390.png"
+    },
+    {
+      "key": "project",
+      "size": "390",
+      "optional": false,
+      "view": "project",
+      "title": "外接",
+      "hash": "#/project",
+      "ctrlCount": 106,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无需求类工作项，产品 / 设计计 0，不做摊派。",
+        "暂无需求类工作项，不做摊派",
+        "没有未关闭风险"
+      ],
+      "bodyText": "切换项目 项目集 · 流程引擎 单项目 全部项目透视 排期 整体完成 75% 口径说明 项目目标 由「流程引擎」项目的「外接」分类拆分 负责人 未指定 计划周期 6-09 → 4-08 计划剩余 123 天 首版上线 未标记 风险信号 未指",
+      "shot": "07-project-390.png"
+    },
+    {
+      "key": "phase",
+      "size": "390",
+      "optional": false,
+      "view": "phase",
+      "title": "版本",
+      "hash": "#/phase",
+      "ctrlCount": 100,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无生产记录",
+        "暂无生产记录",
+        "暂无生产记录"
+      ],
+      "bodyText": "范围 全部项目 分析 全部 进行中 计划中 已发布 排序 按更新时间 按目标日期 按名称 E2E 链路空版本 资金通未定日期 · 负责人 未指派 0/0 0/0 尚未创建发布计划 无待办 计划中 继续推进 E2E 构建 2026-11-30",
+      "shot": "08-phase-390.png"
+    },
+    {
+      "key": "set-versions",
+      "size": "390",
+      "optional": false,
+      "view": "set-versions",
+      "title": "项目集版本",
+      "hash": "#/set-versions",
+      "ctrlCount": 50,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "项目集 流程引擎（8 个项目） 其他项目（9 个项目） 7 个项目 · 18 个版本 · 18 条发布记录 ✦ AI 总结 刷新 + 新建版本 集内项目 7个 进行中版本 0个 待完成工作项 0项 发布记录 18条 建议形态 版本跟着项目集",
+      "shot": "09-set-versions-390.png"
+    },
+    {
+      "key": "version-guide",
+      "size": "390",
+      "optional": false,
+      "view": "version-guide",
+      "title": "版本与发布引导",
+      "hash": "#/version-guide",
+      "ctrlCount": 15,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "版本与发布引导 20 个项目同时交付，不用建 20 条版本 把一次上线看成一个发布单元：建 1 条集级版本覆盖参与本次发布的项目，排 1 个发布窗口，上线后记 1 条发布记录。项目版本仍然保留，用来处理单个项目的热修或独立发版。 打开项目集",
+      "shot": "10-version-guide-390.png"
+    },
+    {
+      "key": "version",
+      "size": "390",
+      "optional": false,
+      "view": "version",
+      "title": "版本详情",
+      "hash": "#/version?id=Vmxb3nlud68m0mayp&reqId=Xkp01",
+      "ctrlCount": 18,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有需求，可直接新建或从其他版本带入"
+      ],
+      "bodyText": "版本 E2E 链路空版本 计划中 版本 V1.2（进行中） E2E 链路空版本（计划中） 2026-10-22 批次（已发布） 资金通 · 未设周期 · 修订 6 编辑 管理范围 问 AI 更多 记录实际发布 概览 工作项 0 需求 0 测",
+      "shot": "11-version-390.png"
+    },
+    {
+      "key": "release",
+      "size": "390",
+      "optional": false,
+      "view": "release",
+      "title": "发布计划",
+      "hash": "#/release",
+      "ctrlCount": 28,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "就绪待执行 4 到计划窗口后执行并记录 30 天内窗口 3 按计划时间排序 草稿待完善 0 通过就绪检查后才能执行 近 30 天已完成 1 由发布记录自动收口 范围 全部项目 状态 全部 草稿 就绪 已完成 已取消 环境 全部环境 生产 预",
+      "shot": "12-release-390.png"
+    },
+    {
+      "key": "delivery",
+      "size": "390",
+      "optional": false,
+      "view": "delivery",
+      "title": "交付报告",
+      "hash": "#/delivery",
+      "ctrlCount": 50,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "选择要生成交付报告的对象 版本交付针对单个版本；需要跨版本时切到「发布计划」 按版本 按发布计划 AI 摘要 流程引擎 2 个项目 外接 1 个版本 版本未发布 E2E 构建 2026-11-30T15-13-02 Vmx3eqmu35g4",
+      "shot": "13-delivery-390.png"
+    },
+    {
+      "key": "board",
+      "size": "390",
+      "optional": false,
+      "view": "board",
+      "title": "工作项",
+      "hash": "#/board",
+      "ctrlCount": 28,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有",
+        "没有展示“退回”标签 预期：首次退回，数据流转至发起",
+        "没有展示“退回”标签"
+      ],
+      "bodyText": "待处理 103 进行中 22 待测试 12 测试中 6 已完成 1 待处理 103 项 → 中 流程引擎数据分析 分析出流程流转过程中总耗时，分阶段耗时等 流程引擎基础功能 2027-03-05 —/7h 孔 中 客户综合看板 客户综合看板",
+      "shot": "14-board-390.png"
+    },
+    {
+      "key": "list",
+      "size": "390",
+      "optional": false,
+      "view": "list",
+      "title": "工作项",
+      "hash": "#/list",
+      "ctrlCount": 285,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "全部工作项 分派给我 进行中 已逾期 视图 中 待处理 流程引擎数据分析 流程引擎基础功能 2027-03-05 0% 孔 中 待处理 客户综合看板 流程引擎基础功能 2027-02-12 0% 施 中 待处理 季度报告流程查询及导出 合规",
+      "shot": "15-list-390.png"
+    },
+    {
+      "key": "calendar",
+      "size": "390",
+      "optional": false,
+      "view": "calendar",
+      "title": "工作项",
+      "hash": "#/calendar",
+      "ctrlCount": 175,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "11月30日 – 12月6日 今天 30 周一 10 项 外接客户季度报告 10月12日 – 2月18日 客户未注销提醒 11月25日 – 12月31日 主机托管台账新增一级部门筛选 11月19日 – 12月25日 程序化报备基础信息开发 ",
+      "shot": "16-calendar-390.png"
+    },
+    {
+      "key": "gantt",
+      "size": "390",
+      "optional": false,
+      "view": "gantt",
+      "title": "工作项",
+      "hash": "#/gantt",
+      "ctrlCount": 219,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有",
+        "没有开始/截止日期 · 拖到时间轴即可排期"
+      ],
+      "bodyText": "甘特图 57 项（已隐藏 368 项已完成） · 10-09 → 2027-04-05 · 未排期 86 项 刷新 筛选 分组 不分组 负责人 优先级 项目 项目集 状态 视图列表 ‹ 自动范围 › 今天 更多 手机屏幕较窄，任务名与日期可",
+      "shot": "17-gantt-390.png"
+    },
+    {
+      "key": "tree",
+      "size": "390",
+      "optional": false,
+      "view": "tree",
+      "title": "工作项",
+      "hash": "#/tree",
+      "ctrlCount": 307,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "一级 不分组 项目 项目集 版本 二级 不分组 项目 项目集 版本 三级 不分组 项目 项目集 版本 隐藏已完成 全部折叠 ▸ 程序化报备 2 项 · 项目 11-20 0% ▸ 待规划 2 项 · 版本 11-20 0% 主机托管-借用场",
+      "shot": "18-tree-390.png"
+    },
+    {
+      "key": "chain",
+      "size": "390",
+      "optional": false,
+      "view": "chain",
+      "title": "工作项",
+      "hash": "#/chain",
+      "ctrlCount": 6,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有前置依赖",
+        "没有后继依赖"
+      ],
+      "bodyText": "◈ E2E 批次4 2026-11-27T15-51-08 ▾ 上游 双向 下游 已加载 511 项 · 依赖 0 条 ▲ 上游 · 它卡在谁后面 没有前置依赖 中心工作项 缺陷 一般 E2E 批次4 2026-11-27T15-51-08",
+      "shot": "19-chain-390.png"
+    },
+    {
+      "key": "workcolumn",
+      "size": "390",
+      "optional": false,
+      "view": "workcolumn",
+      "title": "工作项",
+      "hash": "#/workcolumn?col=doing",
+      "ctrlCount": 39,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "看板 进行中 待处理 103 进行中 22 待测试 12 测试中 6 已完成 1 项目 负责人 优先级 到期 全部 已逾期 今天到期 3 天内 未设截止 发布 全部发布状态 已发布 未发布 更多筛选 排序 截止日期 优先级 更新时间 分组 ",
+      "shot": "20-workcolumn-390.png"
+    },
+    {
+      "key": "canceled",
+      "size": "390",
+      "optional": false,
+      "view": "canceled",
+      "title": "工作项",
+      "hash": "#/canceled",
+      "ctrlCount": 3,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有已取消的工作项"
+      ],
+      "bodyText": "← 看板 已取消 0 ! 全部 0 没有已取消的工作项 工作项取消后会归档到这里，不计逾期，也不进完成率分母。",
+      "shot": "21-canceled-390.png"
+    },
+    {
+      "key": "requirements",
+      "size": "390",
+      "optional": false,
+      "view": "requirements",
+      "title": "文档",
+      "hash": "#/requirements",
+      "ctrlCount": 26,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无文档"
+      ],
+      "bodyText": "全部 我参与的 草稿 阅读 列表 看板 动态 我的 模板 视图列表 回收站 流程引擎-公共 3 测试 1 test 草稿 提高出金比例 已发布 李冠儒-提高出金比例申请流程 已发布 空间文档 不挂项目 0 暂无文档 全部展开 全部收起 从上",
+      "shot": "22-requirements-390.png"
+    },
+    {
+      "key": "testcases-bench",
+      "size": "390",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 192,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "项目 / 全部项目 概览 工作项 测试用例 缺陷 全部项目 · 未关闭缺陷 资金通 筛选 全部项目 视图列表 未关闭缺陷 共 60 条 · 默认不含已关闭 · 待回归 1 · 本周新增 39 · 平均修复 10.8 天 缺陷度量 严重度=影",
+      "shot": "23-testcases-bench-390.png"
+    },
+    {
+      "key": "testcases-cases",
+      "size": "390",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 32,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有分组。"
+      ],
+      "bodyText": "项目 / 其他项目 / 资金通 概览 工作项 测试用例 缺陷 共 5 条用例 资金通 启用评审 筛选 AI 生成用例 全部 5 通过 0 失败 0 阻塞 0 跳过 0 未执行 5 分组 5 新建分组 全部用例 5 未加入任何分组 5 团队共",
+      "shot": "24-testcases-cases-390.png"
+    },
+    {
+      "key": "testcases-plans",
+      "size": "390",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 12,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有测试计划"
+      ],
+      "bodyText": "项目 / 其他项目 / 资金通 概览 工作项 测试用例 缺陷 计划 覆盖 圈选 → 批量执行 → 完成留痕 资金通 状态：全部 草稿 执行中 已完成 版本：全部 V1.2 E2E 链路空版本 2026-10-22 批次 还没有测试计划 点「",
+      "shot": "25-testcases-plans-390.png"
+    },
+    {
+      "key": "testcases-report",
+      "size": "390",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 10,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有可报告的执行数据",
+        "没有执行数据，按下面三步走，这里就会出现通过率、失败"
+      ],
+      "bodyText": "项目 / 其他项目 / 资金通 概览 工作项 测试用例 缺陷 报告范围 资金通 这个项目还没有可报告的执行数据 报告 = 最近一轮执行的汇总。现在还没有执行数据，按下面三步走，这里就会出现通过率、失败清单与需求覆盖。 备好要测的用例 1/1",
+      "shot": "26-testcases-report-390.png"
+    },
+    {
+      "key": "testcases-defects",
+      "size": "390",
+      "optional": false,
+      "view": "testcases",
+      "title": "测试",
+      "hash": "#/testcases",
+      "ctrlCount": 192,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "项目 / 全部项目 概览 工作项 测试用例 缺陷 全部项目 · 未关闭缺陷 资金通 筛选 全部项目 视图列表 未关闭缺陷 共 60 条 · 默认不含已关闭 · 待回归 1 · 本周新增 39 · 平均修复 10.8 天 缺陷度量 严重度=影",
+      "shot": "27-testcases-defects-390.png"
+    },
+    {
+      "key": "branches",
+      "size": "390",
+      "optional": false,
+      "view": "branches",
+      "title": "分支",
+      "hash": "#/branches",
+      "ctrlCount": 123,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无"
+      ],
+      "bodyText": "按状态分组 平均发布周期 26 天 看板 列表 筛选 视图列表 开发中 0 代码还在写 暂无 待测试 9 开发完成，等测试验证 待测试 程 feature-20261026-台账映入版本改造 流程引擎-公共 → master 台账新增版本概",
+      "shot": "28-branches-390.png"
+    },
+    {
+      "key": "analysis",
+      "size": "390",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 13,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有。挂得最久的是「提高出金比例」，已经 18 天没",
+        "没有起作用",
+        "没有工作项"
+      ],
+      "bodyText": "运营概览 交付图表 投入结构 统计概览 完成记录 流程体检 周期 本周 本月 近 8 周 近 90 天 趋势 8 周 · 体检 90 天 体检结论 近 近 7 天 30 天 90 天 180 天 365 天 最堵的是「待处理」 它吃掉了全流",
+      "shot": "29-analysis-390.png"
+    },
+    {
+      "key": "analysis-completions",
+      "size": "390",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 15,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "运营概览 交付图表 投入结构 统计概览 完成记录 流程体检 工作项清单 全部发布状态 已发布 未发布 2026 年 12 月 导出 CSV 完成工作项 2 项 总耗时 — 平均每项 — 参与成员 1 人 最多：admin 2 项 完成记录 ",
+      "shot": "30-analysis-completions-390.png"
+    },
+    {
+      "key": "analysis-flow",
+      "size": "390",
+      "optional": false,
+      "view": "analysis",
+      "title": "运营概览",
+      "hash": "#/analysis",
+      "ctrlCount": 13,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有。挂得最久的是「提高出金比例」，已经 18 天没",
+        "没有起作用",
+        "没有工作项"
+      ],
+      "bodyText": "运营概览 交付图表 投入结构 统计概览 完成记录 流程体检 周期 本周 本月 近 8 周 近 90 天 趋势 8 周 · 体检 90 天 体检结论 近 近 7 天 30 天 90 天 180 天 365 天 最堵的是「待处理」 它吃掉了全流",
+      "shot": "31-analysis-flow-390.png"
+    },
+    {
+      "key": "report",
+      "size": "390",
+      "optional": false,
+      "view": "report",
+      "title": "交付图表",
+      "hash": "#/report",
+      "ctrlCount": 12,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "运营概览 交付图表 投入结构 范围 项目 全部项目 版本 全部版本 Vmx03322g3a5w9cxo V1.2 2026-10-22 批次 2026-10-22 批次 2026-10-22 批次 公司 全部公司 未设公司 东证期货 部门 ",
+      "shot": "32-report-390.png"
+    },
+    {
+      "key": "investment",
+      "size": "390",
+      "optional": false,
+      "view": "investment",
+      "title": "投入结构",
+      "hash": "#/investment",
+      "ctrlCount": 42,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有计时和预估记录"
+      ],
+      "bodyText": "运营概览 交付图表 投入结构 ✦ AI 总结 导出报告 ▾ 导出 CSV 季度 年度 自定义 年份 2026 2025 2024 2023 2022 2021 季度 Q1（1–3 月） Q2（4–6 月） Q3（7–9 月） Q4（10–1",
+      "shot": "33-investment-390.png"
+    },
+    {
+      "key": "workload",
+      "size": "390",
+      "optional": false,
+      "view": "workload",
+      "title": "成员负载",
+      "hash": "#/workload",
+      "ctrlCount": 28,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "暂无参与项目",
+        "暂无参与项目",
+        "暂无参与项目"
+      ],
+      "bodyText": "成员负载 逾期与阻塞 风险登记 按人 按周 导出当前范围 CSV 筛选 工时区间 本周 上周 近30天 本月 2026-11-30 ~ 2026-12-06 口径说明 成员 9 人 空闲 3 人 超载 0 人 接近满载 1 人 合计待完成 ",
+      "shot": "34-workload-390.png"
+    },
+    {
+      "key": "risks",
+      "size": "390",
+      "optional": false,
+      "view": "risks",
+      "title": "逾期与阻塞",
+      "hash": "#/risks",
+      "ctrlCount": 187,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有"
+      ],
+      "bodyText": "成员负载 逾期与阻塞 风险登记 当前快照 · 更新于 12-06 风险登记 导出清单 催办逾期 12 催办会向负责人发送站内通知与已配置的外部推送，不生成新任务，也不改变状态。 全部项目 12 我负责 1 全部负责人 程洪昌 孔祥劲 施亚彬",
+      "shot": "35-risks-390.png"
+    },
+    {
+      "key": "riskregister",
+      "size": "390",
+      "optional": false,
+      "view": "riskregister",
+      "title": "风险登记",
+      "hash": "#/riskregister",
+      "ctrlCount": 13,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有更新"
+      ],
+      "bodyText": "成员负载 逾期与阻塞 风险登记 未关闭 1 待处理 1 · 跟进中 0 高风险 1 概率与影响都为高 复盘逾期 0 复盘日已过且未关闭 长期未更新 0 超过 14 天没有更新 未关闭 已关闭 全部 全部项目 报表服务 程序化报备 风控与合规",
+      "shot": "36-riskregister-390.png"
+    },
+    {
+      "key": "messages",
+      "size": "390",
+      "optional": false,
+      "view": "messages",
+      "title": "消息中心",
+      "hash": "#/messages",
+      "ctrlCount": 81,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有负责本计划的工作项，可点开查看计划范围。"
+      ],
+      "bodyText": "未读 40 提及 0 条 · 顶栏铃铛只显示最近 5 条，完整记录在这里 通知偏好 全部标为已读 消息 全部 56 未读 40 提及我 提醒 截止提醒 5 全部消息 全部类型 工作项 14 发布 5 需求 33 报告 4 今天 · 12-0",
+      "shot": "37-messages-390.png"
+    },
+    {
+      "key": "settings-space",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 76,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 账号管理 运行与限制 系统信息 审计日志 操作流水 平台设置只对平台管理员开放 账号由平台管理员创建下发（不开放注册）；共享空间的成员只能通过邀请链接加入——链",
+      "shot": "38-settings-space-390.png"
+    },
+    {
+      "key": "settings-members",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 85,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有账号？ 去新建账号"
+      ],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 全部部门 全部空间角色 空间主 管理员 成员 查看者 全部可见范围 有可见范围例外 按项目分配 管理公司、部门与角色候选 空间角色权限说明 空间主 全部权限 ·",
+      "shot": "39-settings-members-390.png"
+    },
+    {
+      "key": "settings-visibility",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 31,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 全部成员 10 只看例外 1 成员 空间角色 项目权限摘要 操作 孔祥劲 @kongxiangjin 空间主 全部项目 自动全部可访问 admin @admin",
+      "shot": "40-settings-visibility-390.png"
+    },
+    {
+      "key": "settings-workflow",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 42,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 看板列 5 状态流转 优先级 4 分类 2 发布权限 缺陷关闭 改动立即生效，已存在的记录不重算 不计时（算逾期） 正常计时（算逾期） 正常计时（算逾期） 暂停",
+      "shot": "41-settings-workflow-390.png"
+    },
+    {
+      "key": "settings-integration",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 57,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有登记任何企业。请平台管理员先在下方「企业登记（平",
+        "没有发送记录。绑定成员收到指派、测试计划指派或发布准",
+        "没有登记企业。填写下方表单新增一家。"
+      ],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 推送开关 站内通知 顶栏铃铛与消息中心，关闭后仍会记录，只是不提醒 外部推送 只停外部渠道，站内消息与邮件事件不受影响 推送配置与生效状态仅空间主可查看 外部渠",
+      "shot": "42-settings-integration-390.png"
+    },
+    {
+      "key": "settings-data",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 125,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 完整备份导出、导入覆盖与清空任务数据仅空间主可操作；你可以导出工作项 CSV 与本机导航记录。 交付备份 推荐 给接手同学或迁移用：工作项、项目、工时、文档与分",
+      "shot": "43-settings-data-390.png"
+    },
+    {
+      "key": "settings-platform",
+      "size": "390",
+      "optional": false,
+      "view": "settings",
+      "title": "设置",
+      "hash": "#/settings",
+      "ctrlCount": 76,
+      "overflow": 0,
+      "wide": [],
+      "empty": [],
+      "bodyText": "空间 成员与角色 项目可见范围 工作流 通知与集成 数据与审计 关联治理 平台 账号管理 运行与限制 系统信息 审计日志 操作流水 平台设置只对平台管理员开放 账号由平台管理员创建下发（不开放注册）；共享空间的成员只能通过邀请链接加入——链",
+      "shot": "44-settings-platform-390.png"
+    },
+    {
+      "key": "profile",
+      "size": "390",
+      "optional": false,
+      "view": "profile",
+      "title": "个人设置",
+      "hash": "#/profile",
+      "ctrlCount": 115,
+      "overflow": 0,
+      "wide": [],
+      "empty": [
+        "没有启用企业微信企业。需要免登时，请空间管理员先在「",
+        "没有当年数据时只说「距周末」；周末与调休按本地日历计",
+        "没有个人触发器。"
+      ],
+      "bodyText": "快捷入口 运营研发中心 切换空间 空间设置 深色 / 浅色 快捷键帮助 帮助中心 退出登录 基本信息 平台管理员 a admin @admin 显示名 改名同步你名下工作项；历史记录保留旧文本。 邮箱 关闭邮件通知后不发送；清空后只留站内。",
+      "shot": "45-profile-390.png"
+    }
+  ],
+  "failures": []
+}
