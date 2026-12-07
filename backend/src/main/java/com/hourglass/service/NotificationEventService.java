@@ -112,8 +112,7 @@ public class NotificationEventService {
     }
 
     /**
-     * 同 {@link #notifyLinked}，额外记录子对象 ID（如文档评论 ID），供通知中心精确定位到具体评论。
-     * 邮件深链仍只到文档；精确落点仅站内通知消费。
+     * 同 {@link #notifyLinked}，额外记录子对象 ID（如文档评论 ID），站内通知与邮件深链都带到具体评论。
      */
     public boolean notifyLinkedRef(String recipientUserId, String workspaceId, String eventType,
                                    String title, String body, String refKind, String refId,
@@ -269,7 +268,7 @@ public class NotificationEventService {
         if (allowMail && Boolean.TRUE.equals(preference.getEmail())) {
             if (enqueueMail(recipientUserId, workspaceId, eventType, notificationType,
                     mailTitle != null ? mailTitle : title,
-                    mailBody != null ? mailBody : body, refTaskId, refKind, refId, mailSuffix)) {
+                    mailBody != null ? mailBody : body, refTaskId, refKind, refId, mailSuffix, refSubId)) {
                 delivered = true;
             } else {
                 ok = false;
@@ -325,7 +324,7 @@ public class NotificationEventService {
             log.warn("系统站内通知写入失败（不影响主业务）：user={} event={}", recipientUserId, eventType, e);
         }
         enqueueMail(recipientUserId, workspaceId, eventType, eventType, title, body,
-                null, refKind, refId, null);
+                null, refKind, refId, null, null);
     }
 
     /**
@@ -347,13 +346,14 @@ public class NotificationEventService {
 
     private boolean enqueueMail(String recipientUserId, String workspaceId, String eventType, String notificationType,
                                 String title, String body, String refTaskId, String refKind, String refId,
-                                String mailSuffix) {
+                                String mailSuffix, String refSubId) {
         try {
             AppUser user = userMapper.selectById(recipientUserId);
             if (user != null) {
                 String kind = Texts.trimToNull(refTaskId) != null ? "task" : Texts.trimToNull(refKind);
                 String id = Texts.trimToNull(refTaskId) != null ? refTaskId : refId;
-                String suffix = mailSuffix != null ? mailSuffix : linkSuffix(workspaceId, kind, id, notificationType);
+                String suffix = mailSuffix != null ? mailSuffix
+                        : linkSuffix(workspaceId, kind, id, notificationType, refSubId);
                 String text = (body == null ? "" : body) + suffix;
                 return mailDeliveryService.enqueue(user.getEmail(), title,
                         text, eventType, Texts.trimToNull(refTaskId) != null ? refTaskId : refId);
@@ -366,6 +366,11 @@ public class NotificationEventService {
 
     /** 邮件与站内通知共用稳定导航入口，由前端按对象类型解析并处理跨空间。 */
     public String linkSuffix(String workspaceId, String kind, String id, String type) {
+        return linkSuffix(workspaceId, kind, id, type, null);
+    }
+
+    /** @param sub 子对象 ID（如文档评论 ID），带在链接上供前端精确定位；无则不追加。 */
+    public String linkSuffix(String workspaceId, String kind, String id, String type, String sub) {
         String base = Texts.trimToNull(mailBaseUrl);
         String safeKind = Texts.trimToNull(kind);
         String safeId = Texts.trimToNull(id);
@@ -387,6 +392,10 @@ public class NotificationEventService {
         String safeType = Texts.trimToNull(type);
         if (safeType != null) {
             url.append("&type=").append(UriUtils.encodeQueryParam(safeType, StandardCharsets.UTF_8));
+        }
+        String safeSub = Texts.trimToNull(sub);
+        if (safeSub != null) {
+            url.append("&sub=").append(UriUtils.encodeQueryParam(safeSub, StandardCharsets.UTF_8));
         }
         return "\n\n" + linkLabel(safeKind) + "：" + url;
     }

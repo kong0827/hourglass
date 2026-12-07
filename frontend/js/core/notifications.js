@@ -901,7 +901,7 @@ function routeNotificationLink(kind, refId, type, sub){
   }
   if(kind === "doc"){
     /* 文档评论（@我/有新评论/回复我）都落在阅读模式评论侧栏，并高亮被通知的那条；
-       文档更新/发布等仍打开编辑页。旧通知没有 refSubId 时只打开评论区、不精确高亮。 */
+       文档更新/发布等仍打开编辑页。旧的站内通知/邮件没有评论 ID 时只打开评论区、不精确高亮。 */
     var isDocComment = !!sub || type === "task_comment" || type === "task_mention";
     if(isDocComment){
       go("requirements", function(m){
@@ -1018,6 +1018,7 @@ function handleGoLink(){
   var id = params ? params.get("id") || "" : "";
   var wsId = params ? params.get("ws") || "" : "";
   var type = params ? params.get("type") || "" : "";
+  var sub = params ? params.get("sub") || "" : "";
   var known = ["task", "demand", "doc", "branch", "case", "test_plan", "version",
     "version_report", "version_test_submission", "release_plan", "project", "milestone", "workspace", "member", "mywork"];
   function fallback(message){
@@ -1043,7 +1044,7 @@ function handleGoLink(){
     }).then(function(ok){ return ok ? true : fallback("已取消打开"); });
   }
   try{ history.replaceState(null, "", "#/mine"); }catch(e){ /* 受限环境忽略 */ }
-  if(!routeNotificationLink(kind, id, type)) return fallback("暂时无法识别这条链接");
+  if(!routeNotificationLink(kind, id, type, sub)) return fallback("暂时无法识别这条链接");
   return Promise.resolve(true);
 }
 function openFromNotification(ds){

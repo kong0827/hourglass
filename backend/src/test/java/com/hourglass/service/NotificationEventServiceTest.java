@@ -161,6 +161,27 @@ class NotificationEventServiceTest {
     }
 
     @Test
+    void docCommentLinkCarriesCommentIdToMailAndInApp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
+        when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
+        when(projectAccess.canView(anyString(), anyString(), any())).thenReturn(true);
+        when(preferences.get("U1", UserNotificationPreferenceService.TASK_COMMENT))
+                .thenReturn(new NotificationPreferenceItem(UserNotificationPreferenceService.TASK_COMMENT, true, true));
+        AppUser user = new AppUser();
+        user.setEmail("u1@example.com");
+        when(users.selectById("U1")).thenReturn(user);
+
+        service.notifyLinkedRef("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档有新评论", "正文", "doc", "D1", "C1", "R1");
+
+        verify(inApp).pushImmediate("U1", "W1", UserNotificationPreferenceService.TASK_COMMENT,
+                "文档有新评论", "正文", null, "doc", "D1", "R1", "C1");
+        verify(deliveries).enqueue("u1@example.com", "文档有新评论",
+                "正文\n\n打开文档：https://host/hourglass/#/go?kind=doc&id=D1&ws=W1&type=task_comment&sub=C1",
+                UserNotificationPreferenceService.TASK_COMMENT, "D1");
+    }
+
+    @Test
     void summaryEmailCanOpenPageWithoutObjectId() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "mailBaseUrl", "https://host/hourglass");
         when(members.selectMember("W1", "U1")).thenReturn(mock(WorkspaceMember.class));
