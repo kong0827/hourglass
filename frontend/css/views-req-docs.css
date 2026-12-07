@@ -386,6 +386,14 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .markdown-body table{border-collapse:collapse;width:auto;max-width:100%;margin:14px 0;font-size:14px;}
 .markdown-body th,.markdown-body td{border:1px solid var(--border);padding:var(--space-2) 10px;vertical-align:middle;}
 .markdown-body th{background:var(--surface-sunken);font-weight:650;text-align:left;}
+/* 单元格里的段落不继承正文 10px 段距：Word 导入的每一格都包一层 <p>，
+   上下 margin 会把行高撑大，表头行因此和表体之间隔出一段空白 */
+.markdown-body th p,.markdown-body td p{margin:0;}
+.markdown-body th p+p,.markdown-body td p+p{margin-top:6px;}
+/* 表头行不逐字折行：窄列会把「编写者 / 审核者」这类三字表头挤成竖排，
+   行高被拉到三四行，表头文字下方就空出一大片；放不下时交给 .table-wrap 横向滚动 */
+.markdown-body thead th{white-space:nowrap;}
+.markdown-body table:not(:has(thead))>tbody>tr:first-child>td{white-space:nowrap;}
 .markdown-body img{max-width:100%;height:auto;border-radius:var(--r-xs);}
 #reqDocReaderBody img{cursor:zoom-in;}
 /* Markdown 编辑预览：图片可点选调尺寸 */
@@ -510,6 +518,13 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .reqdoc-editbody .sun-editor-editable table th{
   background:var(--surface-sunken);font-weight:650;text-align:left;
 }
+/* 与阅读页同一处方：单元格段落零段距、表头行不逐字折行（见 .markdown-body 表头块） */
+.reqdoc-editbody .sun-editor-editable table th p,
+.reqdoc-editbody .sun-editor-editable table td p{margin:0;}
+.reqdoc-editbody .sun-editor-editable table th p+p,
+.reqdoc-editbody .sun-editor-editable table td p+p{margin-top:6px;}
+.reqdoc-editbody .sun-editor-editable table thead th{white-space:nowrap;}
+.reqdoc-editbody .sun-editor-editable table:not(:has(thead))>tbody>tr:first-child>td{white-space:nowrap;}
 /* 引用与分隔线：与阅读页 markdown-body 同一套排版 */
 .reqdoc-editbody .sun-editor-editable blockquote{
   margin:14px 0;padding:8px 14px;border-left:3px solid var(--border-strong);
