@@ -1962,6 +1962,8 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 就地编辑：标题不吸顶，随正文一起滚动；「编辑中 / 放弃 / 完成」继承「编辑」入口的位置，
    进出编辑时按钮不跳位；编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行 */
 #reqDocReader.is-editing .rrd-head{border-bottom:0;margin-bottom:0;padding-bottom:8px;}
+/* 编辑态隐藏过时提示条：其「应用并保存」会直接写库、绕过「完成」，退出编辑后随重绘恢复 */
+#reqDocReader.is-editing .rrd-stale{display:none;}
 #reqDocReader .rrd-title-row .rrd-inline-actions{gap:6px;flex-wrap:nowrap;}
 #reqDocReader .rrd-title-row .rrd-inline-state{margin-right:2px;}
 #reqDocReader .rrd-title-row .rrd-inline-actions .btn{height:30px;padding:0 12px;border-radius:8px;}

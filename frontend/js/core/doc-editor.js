@@ -550,7 +550,14 @@ export async function openDocView(opts){
         pasteCleanup = function(){ document.removeEventListener("paste", onPasteMarkdown, true); };
       }
     }
-    if(opts.readOnly) await doc.setReadOnly();
+    /* 1.3.0 的 FDocument 没有 setReadOnly，只读走文档权限（getPermission）；
+       取不到也只降级为「可见但未禁写」，不能回滚挂载——否则正文空白，只读用户连划词都无从谈起 */
+    if(opts.readOnly){
+      try{
+        var docPerm = typeof doc.getPermission === "function" ? doc.getPermission() : null;
+        if(docPerm && typeof docPerm.setReadOnly === "function") await docPerm.setReadOnly();
+      }catch(ex){ /* 只读增强失败：保留正文可看 */ }
+    }
   }catch(ex){
     try{ univer.dispose(); }catch(e){ /* 忽略 */ }
     throw ex;
@@ -692,7 +699,9 @@ export async function openDocView(opts){
     save: function(){ return doc.save(); },
     setReadOnly: function(on){
       host.classList.toggle("univer-doc-readonly", !!on);
-      return on ? doc.setReadOnly() : doc.setEditable();
+      var perm = typeof doc.getPermission === "function" ? doc.getPermission() : null;
+      if(perm && typeof perm.setReadOnly === "function") return on ? perm.setReadOnly() : perm.setEditable();
+      return Promise.resolve();
     },
     scrollToIndex: function(index){
       /* setSelection(start, end)：只传一个参数时 endOffset 为 undefined，折叠选区不成立 */
