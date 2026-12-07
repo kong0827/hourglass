@@ -504,4 +504,80 @@ class AttachmentServiceTest {
                 () -> svc.upload("U1", "W1", "C1", AttachmentService.KIND_DOC_COMMENT, img)).getCode());
         verify(mapper, org.mockito.Mockito.never()).insert(any(Attachment.class));
     }
+
+    /* ---------------- 内联图片转存 / 分享取图 / 复制文档图片 ---------------- */
+
+    private AttachmentMapper mapperReturningInserted(java.util.concurrent.atomic.AtomicReference<Attachment> saved) {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        org.mockito.Mockito.doAnswer(inv -> {
+            saved.set(inv.getArgument(0));
+            return null;
+        }).when(mapper).insert(any(Attachment.class));
+        when(mapper.selectById(anyString())).thenAnswer(inv -> saved.get());
+        return mapper;
+    }
+
+    @Test
+    void storeInlineImageWritesFileAfterCommit() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<Attachment> saved =
+                new java.util.concurrent.atomic.AtomicReference<Attachment>();
+        AttachmentService svc = service(mapperReturningInserted(saved));
+        TransactionSynchronizationManager.initSynchronization();
+
+        Attachment out = svc.storeInlineImage("U1", "W1", "D1", AttachmentService.KIND_DOC,
+                "inline.png", "image/png", new byte[]{(byte) 0x89, 'P', 'N', 'G'});
+
+        assertTrue(out.getStoredName().endsWith(".png"));
+        assertTrue(out.getSize() > 0);
+        assertFalse(Files.exists(dir.resolve(out.getStoredName())), "提交前文件只在临时位置");
+
+        runAfterCommit();
+        assertTrue(Files.exists(dir.resolve(out.getStoredName())), "提交后正文图片落盘");
+    }
+
+    @Test
+    void getDocImageOnlyAcceptsDocAttachmentsOfThatDoc() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        Attachment docImg = attachment("A1", "A1.png");
+        docImg.setTargetKind(AttachmentService.KIND_DOC);
+        docImg.setTargetId("D1");
+        when(mapper.selectById("A1")).thenReturn(docImg);
+        when(mapper.selectById("A2")).thenReturn(attachment("A2", "A2.png")); // task 附件
+
+        AttachmentService svc = service(mapper);
+
+        assertEquals("A1", svc.getDocImage("W1", "D1", "A1").getId());
+        assertEquals(null, svc.getDocImage("W2", "D1", "A1"), "跨空间不可取");
+        assertEquals(null, svc.getDocImage("W1", "D2", "A1"), "不属于该文档不可取");
+        assertEquals(null, svc.getDocImage("W1", "D1", "A2"), "非文档图片不可取");
+    }
+
+    @Test
+    void copyDocAttachmentCreatesIndependentCopy() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<Attachment> saved =
+                new java.util.concurrent.atomic.AtomicReference<Attachment>();
+        AttachmentMapper mapper = mapperReturningInserted(saved);
+        Attachment src = attachment("A1", "A1.png");
+        src.setTargetKind(AttachmentService.KIND_DOC);
+        src.setTargetId("D1");
+        src.setContentType("image/png");
+        src.setSize(1L);
+        when(mapper.selectById("A1")).thenReturn(src);
+        Files.write(dir.resolve("A1.png"), new byte[]{7});
+
+        AttachmentService svc = service(mapper);
+        TransactionSynchronizationManager.initSynchronization();
+
+        Attachment copied = svc.copyDocAttachment("U1", "W1", "D1", "A1", "D2");
+
+        assertTrue(copied.getId().startsWith("A"));
+        assertEquals("D2", copied.getTargetId());
+        assertEquals(AttachmentService.KIND_DOC, copied.getTargetKind());
+        assertFalse("A1.png".equals(copied.getStoredName()), "副本用独立文件名，删源不影响副本");
+        runAfterCommit();
+        assertTrue(Files.exists(dir.resolve(copied.getStoredName())));
+        assertTrue(Files.exists(dir.resolve("A1.png")), "源文件保留");
+        assertEquals(null, svc.copyDocAttachment("U1", "W1", "D9", "A1", "D2"),
+                "附件不属于该文档时不复制");
+    }
 }

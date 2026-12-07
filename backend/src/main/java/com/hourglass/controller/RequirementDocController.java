@@ -36,6 +36,8 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -580,6 +582,41 @@ public class RequirementDocController {
                                                       HttpServletRequest request) {
         return ApiResult.ok(docService.publicShare(token, clientIp(request),
                 request.getHeader("User-Agent"), sourceOf(request, from)));
+    }
+
+    /**
+     * 分享页取图：地址由正文响应按 token + 附件 id + 有效期签名下发，不需要登录。
+     * 只读、按文档归属校验，不增加访问次数；密码分享的签名只在解锁后随正文下发。
+     */
+    @GetMapping("/api/share/docs/image")
+    public ResponseEntity<Resource> shareDocImage(@RequestParam(required = false) String token,
+                                                  @RequestParam(required = false) String id,
+                                                  @RequestParam(required = false) String exp,
+                                                  @RequestParam(required = false) String sig) {
+        Attachment a = docService.publicShareImage(token, id, exp, sig);
+        File file = attachmentService.fileOf(a);
+        if (file == null || !file.isFile()) {
+            throw AppException.notFound("图片不存在");
+        }
+        MediaType type = MediaType.APPLICATION_OCTET_STREAM;
+        String mime = a.getContentType();
+        if (mime == null || mime.isEmpty()) {
+            mime = mimeOfFilename(a.getFilename());
+        }
+        if (mime != null) {
+            try {
+                type = MediaType.parseMediaType(mime);
+            } catch (Exception ignored) {
+                /* 历史脏数据里的非法 Content-Type 不影响下载 */
+            }
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .header(HttpHeaders.CACHE_CONTROL, "private, max-age=3600")
+                .header("X-Content-Type-Options", "nosniff")
+                .contentType(type)
+                .contentLength(file.length())
+                .body(new FileSystemResource(file));
     }
 
     /** 有访问密码时，查看者先校验密码再取正文（不需要登录） */

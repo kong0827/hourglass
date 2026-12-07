@@ -548,6 +548,13 @@ import { openSheetView } from "./core/sheet-editor.js";
     var html = watermarkHTML(text);
     if (html) view.insertAdjacentHTML("beforeend", html);
   }
+  /* 正文里的站内图片地址是绝对路径（/api/... 或签名后的 /api/share/docs/image），
+     分享页在子路径部署下用 API.base 补前缀；先改字符串再解析，表格/Univer 快照里的地址也能覆盖 */
+  function shareAbs(s){
+    if(!s || !API.base) return s;
+    return s.split("/api/share/docs/image").join(API.base + "/api/share/docs/image")
+      .split("/api/attachments/").join(API.base + "/api/attachments/");
+  }
   function renderDoc(d){
     $("view-gantt").classList.remove("on");
     $("view-doc").classList.add("on");
@@ -586,7 +593,7 @@ import { openSheetView } from "./core/sheet-editor.js";
     if (d.format === "sheet") {
       /* 表格分享：只读挂载 Univer 工作簿（不再是纯 HTML 表格，保留合并与样式） */
       var wb = null;
-      try { wb = JSON.parse(d.content || ""); } catch (e) { wb = null; }
+      try { wb = JSON.parse(shareAbs(d.content || "")); } catch (e) { wb = null; }
       if (!wb || !wb.sheets) {
         body.innerHTML = '<div class="share-error">表格正文为空或无法解析</div>';
         return;
@@ -603,15 +610,13 @@ import { openSheetView } from "./core/sheet-editor.js";
     prep.then(function () {
       var html;
       if (d.format === "univer") {
-        var snap = parseSnapshot(d.content);
+        var snap = parseSnapshot(shareAbs(d.content || ""));
         html = snap ? snapshotToHtml(snap) : "";
       } else if (d.format === "markdown") {
-        try { html = window.marked.parse(d.content || "", { gfm: true, breaks: false }); } catch (e) { html = ""; }
+        try { html = window.marked.parse(shareAbs(d.content || ""), { gfm: true, breaks: false }); } catch (e) { html = ""; }
       } else {
-        html = d.content || "";
+        html = shareAbs(d.content || "");
       }
-      /* 正文里的站内附件图存的是相对路径，分享页在子路径部署下要补前缀 */
-      if (API.base && html) html = html.split('src="/api/attachments/').join('src="' + API.base + '/api/attachments/');
       body.innerHTML = window.DOMPurify.sanitize(html);
       var links = body.querySelectorAll("a[href]");
       for (var i = 0; i < links.length; i++) {

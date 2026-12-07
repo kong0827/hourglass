@@ -4273,7 +4273,7 @@ function rrdInlineCheckDraft(doc){
     });
   });
 }
-function rrdInlineSave(isAuto){
+function rrdInlineSave(isAuto, isFinal){
   var st = rrdInline;
   if(!st || !st.view || st.saving || st.conflict) return Promise.resolve(null);
   var doc = st.doc;
@@ -4281,7 +4281,16 @@ function rrdInlineSave(isAuto){
   if(!title){ if(!isAuto) toast("文档标题不能为空，请填写后再完成", "warn"); return Promise.resolve(null); }
   var content = rrdInlineContent();
   if(!content){ if(!isAuto) toast("正文还没准备好，请稍候再试", "warn"); return Promise.resolve(null); }
-  if(content === st.savedContent && title === (st.savedTitle || doc.title || "")){
+  /* 自动保存无变化直接跳过；「完成」即使内容已自动保存过也要再发一次，
+     让服务端按 final=true 把老文档残留的内联图片抽成附件存储 */
+  if(isAuto && content === st.savedContent && title === (st.savedTitle || doc.title || "")){
+    st.dirty = false;
+    if(st.saveTimer) clearTimeout(st.saveTimer);
+    if(st.draftTimer) clearTimeout(st.draftTimer);
+    rrdInlineRenderState();
+    return Promise.resolve(doc);
+  }
+  if(!isAuto && !isFinal && content === st.savedContent && title === (st.savedTitle || doc.title || "")){
     st.dirty = false;
     if(st.saveTimer) clearTimeout(st.saveTimer);
     if(st.draftTimer) clearTimeout(st.draftTimer);
@@ -4299,7 +4308,9 @@ function rrdInlineSave(isAuto){
     categoryId: doc.categoryId || "",
     updatedAt: st.updatedAt || doc.updatedAt || null,
     /* 首次保存留历史与动态；之后的自动保存不再逐条刷历史 */
-    autosave: !!isAuto && !!st.savedOnce
+    autosave: !!isAuto && !!st.savedOnce,
+    /* 只有「完成」才算确认保存：服务端仅在 final=true 时把内联 base64 图片转成附件存储 */
+    final: !!isFinal
   };
   st.saving = true;
   rrdInlineRenderState();
@@ -4464,8 +4475,9 @@ function rrdInlineFinish(){
     }).then(function(ok){ if(ok && rrdInline === st) rrdInlineExit(); });
     return;
   }
-  if(!st.dirty && !st.saving){ rrdInlineExit(); return; }
-  rrdInlineSave(false).then(function(saved){
+  /* 自动保存过的文档即使当前无脏标记，也要走一次「完成保存」触发行内图片转存 */
+  if(!st.dirty && !st.saving && !st.savedOnce){ rrdInlineExit(); return; }
+  rrdInlineSave(false, true).then(function(saved){
     if(rrdInline !== st) return;
     if(saved){ rrdInlineExit(); toast("文档已保存", "fs"); }
     else if(st.conflict) rrdInlineFinish();
@@ -12686,7 +12698,10 @@ function saveReqDoc(opts){
     docType: $("reqDocType").value,
     parentId: parentId || null,
     categoryId: categoryId || "",
-    updatedAt: editingMeta.updatedAt || null
+    updatedAt: editingMeta.updatedAt || null,
+    /* 全量编辑器只有用户触发的保存（按钮 / Ctrl+S / 关闭前保存），一律视为确认：
+       服务端可把内联图片转成附件；静默只表示不弹提示，不是自动保存 */
+    final: true
   };
   var id = editingDocId;
   setReqDocSaving(true);

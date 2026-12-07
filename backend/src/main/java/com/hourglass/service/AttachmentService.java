@@ -357,6 +357,127 @@ public class AttachmentService {
     }
 
     /**
+     * 把正文抽取出的图片字节写成正式附件：与上传共用目录、索引与"事务提交后落盘"策略。
+     * 名称按 inline.{ext} 生成，扩展名仍走上传白名单；失败由调用方回退为保留 base64。
+     */
+    @Transactional
+    public Attachment storeInlineImage(String userId, String workspaceId, String targetId, String kind,
+                                       String filename, String contentType, byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            throw AppException.badRequest("图片内容为空");
+        }
+        if (bytes.length > maxUploadBytes) {
+            throw AppException.badRequest("图片不能超过 " + AppLimits.sizeLabel(maxUploadBytes));
+        }
+        String original = Texts.trimToNull(filename);
+        if (original == null) {
+            original = "inline.png";
+        }
+        original = Texts.cut(original.replaceAll("[\\\\/]+", "_"), 120);
+        String ext = extOf(original);
+        if (ext == null || !AppLimits.parseExt(allowedExtCsv).contains(ext)) {
+            throw AppException.badRequest("不支持的文件类型：" + (ext == null ? "未知" : ext));
+        }
+        String id = Ids.gen("A");
+        String storedName = id + "." + ext;
+        File finalFile = new File(dir(), storedName).getAbsoluteFile();
+        File temp = new File(dir(), storedName + ".tmp-" + System.nanoTime());
+        try {
+            Files.write(temp.toPath(), bytes);
+        } catch (IOException e) {
+            temp.delete();
+            log.warn("内联图片保存失败", e);
+            throw new AppException(500, "图片保存失败");
+        }
+        Attachment a = new Attachment();
+        a.setId(id);
+        a.setTargetId(targetId);
+        a.setTargetKind(kind);
+        a.setWorkspaceId(workspaceId);
+        a.setFilename(original);
+        a.setContentType(Texts.cut(contentType, 64));
+        a.setSize((long) bytes.length);
+        a.setStoredName(storedName);
+        try {
+            attachmentMapper.insert(a);
+            replaceFileAfterCommit(temp, finalFile);
+            indexService.indexAfterCommit(a, finalFile);
+        } catch (RuntimeException e) {
+            temp.delete();
+            throw e;
+        }
+        return attachmentMapper.selectById(id);
+    }
+
+    /** 分享取图 / Word 导出：只认挂在本文档下、属于本空间的文档图片；文档可见性由调用方先校验 */
+    public Attachment getDocImage(String workspaceId, String docId, String attachmentId) {
+        if (Texts.trimToNull(attachmentId) == null) {
+            return null;
+        }
+        Attachment a = attachmentMapper.selectById(attachmentId);
+        if (a == null || !workspaceId.equals(a.getWorkspaceId())
+                || !KIND_DOC.equals(a.getTargetKind()) || !docId.equals(a.getTargetId())) {
+            return null;
+        }
+        return a;
+    }
+
+    /**
+     * 复制文档时把正文引用的附件物理复制给新文档：副本与源解耦，删除源文档不会让副本裂图。
+     * 源文件缺失或附件不属于该文档时返回 null，由调用方保留原地址。
+     */
+    @Transactional
+    public Attachment copyDocAttachment(String userId, String workspaceId, String srcDocId,
+                                        String attachmentId, String newDocId) {
+        Attachment src = attachmentMapper.selectById(attachmentId);
+        if (src == null || !workspaceId.equals(src.getWorkspaceId())
+                || !KIND_DOC.equals(src.getTargetKind()) || !srcDocId.equals(src.getTargetId())) {
+            return null;
+        }
+        File from = fileOf(src);
+        if (!from.exists()) {
+            log.warn("文档图片缺失，复制时跳过：{}", src.getStoredName());
+            return null;
+        }
+        String ext = extOf(src.getStoredName());
+        if (ext == null) {
+            ext = extOf(src.getFilename());
+        }
+        if (ext == null) {
+            return null;
+        }
+        String id = Ids.gen("A");
+        String storedName = id + "." + ext;
+        File finalFile = new File(dir(), storedName).getAbsoluteFile();
+        File temp = new File(dir(), storedName + ".tmp-" + System.nanoTime());
+        try {
+            Files.copy(from.toPath(), temp.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            temp.delete();
+            log.warn("文档图片复制失败：{}", src.getStoredName(), e);
+            return null;
+        }
+        Attachment a = new Attachment();
+        a.setId(id);
+        a.setTargetId(newDocId);
+        a.setTargetKind(KIND_DOC);
+        a.setWorkspaceId(workspaceId);
+        a.setFilename(src.getFilename());
+        a.setContentType(src.getContentType());
+        a.setSize(src.getSize());
+        a.setStoredName(storedName);
+        try {
+            attachmentMapper.insert(a);
+            replaceFileAfterCommit(temp, finalFile);
+            indexService.indexAfterCommit(a, finalFile);
+        } catch (RuntimeException e) {
+            temp.delete();
+            throw e;
+        }
+        return attachmentMapper.selectById(id);
+    }
+
+    /**
      * 用例转缺陷时把失败证据复制给缺陷任务：物理复制磁盘文件而不是共享 storedName，
      * 删除任一侧附件都不会影响另一侧。源文件缺失时跳过、不伪造；返回实际复制份数。
      */

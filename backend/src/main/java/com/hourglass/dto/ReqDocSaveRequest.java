@@ -65,4 +65,12 @@ public class ReqDocSaveRequest {
      * 「更新了正文」动态与负责人通知；一次编辑会话的首次保存仍按常规保存记录。
      */
     private Boolean autosave;
+
+    /**
+     * 用户确认保存（阅读态点「完成」、全量编辑器的保存按钮）：为 true 时把正文里的内联
+     * base64 图片抽成附件存储；自动保存与切走文档时的提交都不带此标志，老文档保持原样。
+     * 不能复用 autosave 判断——首次自动保存的 autosave 也是 false。
+     */
+    @com.fasterxml.jackson.annotation.JsonProperty("final")
+    private Boolean finalSave;
 }
