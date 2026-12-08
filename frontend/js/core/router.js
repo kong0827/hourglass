@@ -102,7 +102,7 @@ var NAV_OF = {
   mine:"mine", catchup:"mine", review:"review", messages:"messages",
   demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
-  requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"projects",
+  requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
   analysis:"insight", report:"insight", investment:"insight",
   workload:"insight", risks:"insight", riskregister:"insight", settings:"settings"
 };
@@ -151,7 +151,7 @@ var SUBNAV_PARENT = { project:"projects", workcolumn:"board", canceled:"board" }
 var NAV_GROUPS = [
   { title:"我的", items:[["review","周回顾"]] },
   { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本"],["delivery","交付报告"]] },
-  { title:"交付", items:[["requirements","文档"],["testcases","测试"]] },
+  { title:"交付", items:[["requirements","文档"],["testcases","测试"],["branches","分支"]] },
   { title:"分析", items:[["insight","洞察"],["investment","投入"],["workload","风险与负载"]] },
   { title:"", items:[["settings","设置"]] }
 ];
