@@ -516,6 +516,61 @@ function paragraphAtOffset(snapshot, offset){
   return { startIndex: hit.startIndex, endIndex: next, text: raw, trimmed: raw.trim() };
 }
 
+/* 表格随版心自适应：对标飞书/语雀，正文表格默认铺满文字列。
+   MODERN 版式左右留白取 vendor 默认 200/3，文字列宽 = 纸宽 − 2×留白；
+   列宽按原比例分配（合并单元格的 cell.size 同步为跨度合计），
+   行高保持 hRule=AUTO，内容多了自动撑开。 */
+var DOC_TEXT_MARGIN = 200 / 3;
+function fitSnapshotTables(snapshot){
+  var tables = snapshot && snapshot.tableSource;
+  if(!tables) return;
+  var pageWidth = (snapshot.documentStyle && snapshot.documentStyle.pageSize && snapshot.documentStyle.pageSize.width) || DOC_PAGE_WIDTH;
+  var target = Math.round(pageWidth - DOC_TEXT_MARGIN * 2);
+  if(!(target > 120)) return;
+  Object.keys(tables).forEach(function(tableId){
+    var table = tables[tableId];
+    if(!table || !Array.isArray(table.tableColumns) || !table.tableColumns.length) return;
+    var cols = table.tableColumns;
+    var widths = cols.map(function(col){
+      var w = col && col.size && col.size.width && isFinite(col.size.width.v) ? col.size.width.v : 0;
+      return w > 0 ? w : 0;
+    });
+    var total = widths.reduce(function(sum, w){ return sum + w; }, 0);
+    var next = widths.slice();
+    if(total > 0){
+      var scale = target / total, used = 0;
+      for(var i = 0; i < next.length; i++){
+        next[i] = Math.max(24, Math.round(widths[i] * scale));
+        used += next[i];
+      }
+      next[next.length - 1] += target - used;
+    }else{
+      var even = Math.floor(target / next.length);
+      for(var j = 0; j < next.length; j++) next[j] = even;
+      next[next.length - 1] += target - even * next.length;
+    }
+    for(var k = 0; k < cols.length; k++){
+      cols[k].size = { type: 1, width: { v: next[k] } };
+    }
+    table.size = Object.assign({}, table.size, {
+      type: 1,
+      width: { v: next.reduce(function(sum, w){ return sum + w; }, 0) }
+    });
+    (table.tableRows || []).forEach(function(row){
+      var cells = row && row.tableCells;
+      if(!Array.isArray(cells)) return;
+      var base = row.gridBefore || 0;
+      for(var ci = 0; ci < cells.length; ci++){
+        var cell = cells[ci];
+        if(!cell || cell.rowSpan === 0 || cell.columnSpan === 0) continue;
+        var span = Math.max(1, cell.columnSpan || 1), sum = 0;
+        for(var c = base + ci; c < Math.min(next.length, base + ci + span); c++) sum += next[c];
+        if(sum > 0) cell.size = { type: 1, width: { v: sum } };
+      }
+    });
+  });
+}
+
 /* 飞书式连续纸面：Univer 默认会画页边框和正文区四角标记，
    编辑态样式下这些属于多余装饰，统一置透明，纸面交给外层白底。 */
 function flattenDocCanvas(univer, unitId){
@@ -783,6 +838,7 @@ export async function openDocView(opts){
         ds.pageSize.width = DOC_PAGE_WIDTH;
       }
       ds.defaultParagraphStyle = Object.assign({}, ds.defaultParagraphStyle, { lineSpacing: 1.7 });
+      fitSnapshotTables(snapshot);
     }catch(e){ /* 结构差异忽略 */ }
     /* 新建/导入/草稿恢复的快照 id 与当前文档不同：drawings 里的 unitId 同步改掉，否则图片可能不渲染 */
     try{
