@@ -1155,12 +1155,15 @@ export async function openDocView(opts){
     return found;
   }
 
-  /* scene 坐标 → client 坐标：与 Univer 自己的 getRangeBounds 同一套换算 */
+  /* scene 坐标 → client 坐标。
+     注意与文本区光标的换算不同：表格几何（tableBounds / findTableCellBound）返回的是
+     含页边距的绝对 scene 坐标，docsLeft/docsTop 已计入，不能再叠加，
+     否则命中线与参考线会整体偏离真实边框（实测纵向偏 20×缩放 ≈ 15px）。 */
   function tableClientMapper(ru){
     try{
       var ctx = ru && (ru._renderContext || ru._context);
-      var scene = ctx && ctx.scene, engine = ctx && ctx.engine, main = ctx && ctx.mainComponent;
-      if(!scene || !engine || !main) return null;
+      var scene = ctx && ctx.scene, engine = ctx && ctx.engine;
+      if(!scene || !engine) return null;
       var canvas = typeof engine.getCanvasElement === "function" ? engine.getCanvasElement() : null;
       if(!canvas) return null;
       var canvasRect = canvas.getBoundingClientRect();
@@ -1171,12 +1174,6 @@ export async function openDocView(opts){
         var scale = scene.getAncestorScale();
         if(scale){ scaleX = scale.scaleX || 1; scaleY = scale.scaleY || 1; }
       }catch(ex){ /* 默认 1 倍 */ }
-      var docsLeft = 0, docsTop = 0;
-      try{
-        var offset = main.getOffsetConfig();
-        docsLeft = offset.docsLeft || 0;
-        docsTop = offset.docsTop || 0;
-      }catch(ex){ /* 默认无偏移 */ }
       var scrollX = 0, scrollY = 0;
       try{
         var viewport = scene.getViewport("viewMain");
@@ -1187,8 +1184,8 @@ export async function openDocView(opts){
       }catch(ex){ /* 默认无滚动 */ }
       return function(x, y){
         return {
-          x: ((x - scrollX) * scaleX + docsLeft * scaleX) * ratio + canvasRect.left,
-          y: ((y - scrollY) * scaleY + docsTop * scaleY) * ratio + canvasRect.top
+          x: (x - scrollX) * scaleX * ratio + canvasRect.left,
+          y: (y - scrollY) * scaleY * ratio + canvasRect.top
         };
       };
     }catch(ex){
