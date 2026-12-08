@@ -2,6 +2,7 @@
 
 import { API } from "./api.js";
 import { icon } from "./icons.js";
+import { htmlToSnapshot, normalizeSnapshotCodeFont, normalizeSnapshotNewlines } from "./univer-doc-io.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 var WORKER_URL = API.url("/vendor/univer/docs-layout-worker.js");
@@ -758,9 +759,8 @@ export async function openDocView(opts){
     api = window.UniverCoreFacade.FUniver.newAPI(univer);
     var unitId = "hg-doc-" + Date.now().toString(36) + "-" + (++hostSeq);
     var snapshot = opts.snapshot
-      ? Object.assign({}, opts.snapshot)
-      : window.UniverDocsUi.convertClipboardHtmlToDocumentData(
-          await fitHtmlImageSizes(opts.html || "<p></p>"), unitId);
+      ? normalizeSnapshotCodeFont(normalizeSnapshotNewlines(Object.assign({}, opts.snapshot)))
+      : htmlToSnapshot(await fitHtmlImageSizes(opts.html || "<p></p>"), unitId);
     snapshot.id = unitId;
     snapshot.title = opts.title || "文档";
     /* 版式统一：连续纸面（MODERN）；正文 1.7 倍行距，顶边距收窄，页首留白交给页面内标题块 */
