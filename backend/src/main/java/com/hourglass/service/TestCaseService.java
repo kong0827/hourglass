@@ -1867,6 +1867,8 @@ public class TestCaseService {
         tReq.setDemandId(c.getDemandId());
         tReq.setDescription(Texts.cut(buildDefectDescription(c, run,
                 Texts.trimToNull(req.getNote())), 2000));
+        /* 复现步骤是缺陷的结构化字段：与描述同口径截断到 2000（与任务抽屉输入上限一致） */
+        tReq.setReproduceSteps(Texts.cut(buildDefectSteps(c), 2000));
         Task task = taskCommandService.create(userId, workspaceId, tReq);
         caseMapper.updateLatestBug(workspaceId, id, task.getId());
         runMapper.updateBugTask(run.getId(), task.getId());
@@ -2631,6 +2633,27 @@ public class TestCaseService {
             log.warn("逐步执行结果 JSON 解析失败，已忽略");
             return null;
         }
+    }
+
+    /** 用例步骤 → 缺陷复现步骤：编号 + 操作，预期另起一行，便于照着一条条复现 */
+    private String buildDefectSteps(TestCase c) {
+        List<Map<String, String>> steps = parseSteps(c.getSteps());
+        if (steps == null || steps.isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < steps.size(); i++) {
+            Map<String, String> s = steps.get(i);
+            if (i > 0) {
+                sb.append("\n");
+            }
+            sb.append(i + 1).append(". ").append(s.get("action"));
+            String expected = s.get("expected");
+            if (expected != null && !expected.trim().isEmpty()) {
+                sb.append("\n   预期：").append(expected);
+            }
+        }
+        return sb.length() == 0 ? null : sb.toString();
     }
 
     private String buildDefectDescription(TestCase c, TestCaseRun latest, String extraNote) {
