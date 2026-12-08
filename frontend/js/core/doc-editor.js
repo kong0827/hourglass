@@ -1193,19 +1193,24 @@ export async function openDocView(opts){
     }
   }
 
-  function tableVerticalBorderAt(model, i){
+  /* 合并单元格处没有实体线：用锚点回溯比较，指定行/列时只看指针所在的那一行/列 */
+  function tableVerticalBorderAt(model, i, row){
+    if(row != null){
+      var a = tableAnchorAt(model, row, i - 1), b = tableAnchorAt(model, row, i);
+      return !!(a && b && a !== b);
+    }
     for(var r = 0; r < model.rows; r++){
-      var left = model.grid[r] && model.grid[r][i - 1];
-      var right = model.grid[r] && model.grid[r][i];
-      if(left && right && left !== right) return true;
+      if(tableVerticalBorderAt(model, i, r)) return true;
     }
     return false;
   }
-  function tableHorizontalBorderAt(model, b){
+  function tableHorizontalBorderAt(model, b, col){
+    if(col != null){
+      var top = tableAnchorAt(model, b - 1, col), bottom = tableAnchorAt(model, b, col);
+      return !!(top && bottom && top !== bottom);
+    }
     for(var c = 0; c < model.cols; c++){
-      var up = model.grid[b - 1] && model.grid[b - 1][c];
-      var down = model.grid[b] && model.grid[b][c];
-      if(up && down && up !== down) return true;
+      if(tableHorizontalBorderAt(model, b, c)) return true;
     }
     return false;
   }
@@ -1278,11 +1283,30 @@ export async function openDocView(opts){
           : ys[rb - 1] + 24);
       }
       ys.push(info.rect.bottom);
+      var xsClient = [], ysClient = [];
+      for(var xi = 0; xi < xs.length; xi++) xsClient.push(toClient(xs[xi], info.rect.top).x);
+      for(var yi = 0; yi < ys.length; yi++) ysClient.push(toClient(info.rect.left, ys[yi]).y);
+      /* 指针可能落在行/列边界上，两侧都算作候选 */
+      function bandsAt(vals, coord){
+        var out = [];
+        for(var bi = 0; bi < vals.length - 1; bi++){
+          if(coord >= vals[bi] - TABLE_LINE_TOL && coord <= vals[bi + 1] + TABLE_LINE_TOL) out.push(bi);
+        }
+        return out;
+      }
+      function borderExistsAt(list, test){
+        for(var li = 0; li < list.length; li++){
+          if(test(list[li])) return true;
+        }
+        return false;
+      }
       /* 角上同时靠近横竖两条线时优先列线 */
       for(var vi = 1; vi <= model.cols; vi++){
-        var lineX = toClient(xs[vi], info.rect.top).x;
+        var lineX = xsClient[vi];
         if(Math.abs(clientX - lineX) > TABLE_LINE_TOL) continue;
-        if(vi < model.cols && !tableVerticalBorderAt(model, vi)) continue;
+        if(vi < model.cols && !borderExistsAt(bandsAt(ysClient, clientY), function(row){
+          return tableVerticalBorderAt(model, vi, row);
+        })) continue;
         hit = {
           kind: "col", tableId: tableId, index: vi,
           lineClient: lineX, cps: cpsX,
@@ -1294,9 +1318,11 @@ export async function openDocView(opts){
         return;
       }
       for(var hi = 1; hi < model.rows; hi++){
-        var lineY = toClient(info.rect.left, ys[hi]).y;
+        var lineY = ysClient[hi];
         if(Math.abs(clientY - lineY) > TABLE_LINE_TOL) continue;
-        if(!tableHorizontalBorderAt(model, hi)) continue;
+        if(!borderExistsAt(bandsAt(xsClient, clientX), function(col){
+          return tableHorizontalBorderAt(model, hi, col);
+        })) continue;
         hit = {
           kind: "row", tableId: tableId, index: hi,
           lineClient: lineY, cps: cpsY,
