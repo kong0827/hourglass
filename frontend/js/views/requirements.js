@@ -17108,8 +17108,9 @@ function populateReqDocSelect(keep){
     if(activeView !== "requirements" || isReqDocEditorOpen()) return;
     var t = e.target;
     if(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-    var bar = $("rrdFindBar");
-    if(!bar || !bar.offsetParent) return;
+    /* 查找条默认 hidden，不能用它自身的可见性判断阅读态；以阅读正文是否在显示为准 */
+    var bar = $("rrdFindBar"), body = $("reqDocReaderBody");
+    if(!bar || !body || !body.offsetParent) return;
     e.preventDefault();
     openRrdFind();
   });
