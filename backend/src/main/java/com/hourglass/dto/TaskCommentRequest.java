@@ -10,7 +10,7 @@ import java.util.List;
 public class TaskCommentRequest {
 
     @NotBlank(message = "评论内容不能为空")
-    @Size(max = 500, message = "评论最多 500 字")
+    @Size(max = 2000, message = "评论最多 2000 字")
     private String content;
 
     /** 前端从候选列表选中的成员；与正文里的 @名字 合并去重，重名时也能精确通知 */

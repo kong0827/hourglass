@@ -309,15 +309,27 @@ function load(id, releaseId) {
   var want = releaseId || rt.deliveryReleaseId || "";
   rt.deliveryReleaseId = "";
   setDeliveryHash("version", id, want, true);
-  return API.get(base(), want ? { releaseId: want } : null).then(function (resp) {
-    if (current !== loadSeq || activeView !== "delivery") return;
-    data = resp;
-    renderAll();
+  return API.get("/api/versions/" + encodeURIComponent(id)).then(function (v) {
+    if (current !== loadSeq || activeView !== "delivery") return null;
+    if (v && v.releaseScopeVisible === false) { renderScopeBlocked(); return null; }
+    return API.get(base(), want ? { releaseId: want } : null).then(function (resp) {
+      if (current !== loadSeq || activeView !== "delivery") return;
+      data = resp;
+      renderAll();
+    });
   }).catch(function (ex) {
     if (current !== loadSeq) return;
     host.innerHTML = UI.errorState(ex.message || "交付报告加载失败");
     var btn = host.querySelector("[data-empty-action]");
     if (btn) btn.addEventListener("click", function () { load(id, want); });
+  });
+}
+
+function renderScopeBlocked() {
+  data = null;
+  host.innerHTML = UI.noPermState({
+    title: "交付报告不可见",
+    desc: "该版本覆盖的项目中，有项目对你不可见。交付报告会合并全部覆盖项目的工作项与需求，仅对可见这些项目的成员开放。"
   });
 }
 

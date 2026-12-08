@@ -1203,6 +1203,8 @@ mark.rrd-quote-flash{background:var(--warning-soft);color:inherit;padding:0;bord
 .perm-cat .cr{font-size:12px;color:var(--text-2);padding:2px 0;}
 .perm-cat .cr b{color:var(--text);}
 .reqdoc-comment-item.flash{border-color:var(--primary);background:var(--primary-soft);}
+/* 画布里点中评论高亮后，右侧对应评论短暂描边，帮助视线落位 */
+.reqdoc-comment-item.is-located{border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
 /* 编辑页：点击引用块后，正文里对应段落短暂高亮 */
 .editdoc-quote-hit{background:var(--primary-soft)!important;border-radius:2px;box-shadow:0 0 0 2px var(--primary-soft);transition:background .3s var(--ease-out);}
 mark.rrd-hl{background:var(--doc-mark-bg);color:inherit;padding:0;border-radius:2px;
@@ -1232,6 +1234,10 @@ mark.rrd-hl.rrd-hl--text:hover{background:var(--doc-mark-flash);}
 .rde-selbar button[data-rde-act="ai"]:hover{background:var(--primary-border);}
 .rde-selbar .ic{display:grid;place-items:center;color:currentColor;}
 .rde-selbar button:hover .ic{color:currentColor;}
+/* 格式按钮：图标紧排，组间细分隔，避免浮条被文字按钮撑宽 */
+.rde-selbar .rde-grp{display:inline-flex;align-items:center;gap:1px;}
+.rde-selbar .rde-sep{flex:none;width:1px;height:18px;margin:0 3px;background:var(--border);}
+.rde-selbar button.rde-ib{width:28px;height:28px;padding:0;justify-content:center;gap:0;}
 /* 「/」快捷插入菜单 */
 .rde-slash{position:fixed;z-index:1220;width:270px;max-height:400px;overflow:auto;padding:6px;
   border:1px solid var(--border);border-radius:10px;background:var(--surface);

@@ -249,6 +249,18 @@ public class RequirementDocController {
         return ApiResult.ok(docService.duplicate(userId, ws.getId(), id));
     }
 
+    /**
+     * 显式优化图片存储：把正文里残留的内联 base64 图片转成附件，不改变文档内容语义。
+     * 用于长期只读、不会点「编辑 → 完成」的热门文档；无可转内容时幂等返回 0。
+     */
+    @PostMapping("/api/req-docs/{id}/optimize-images")
+    public ApiResult<Map<String, Object>> optimizeImages(@PathVariable String id,
+                                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(docService.optimizeInlineImages(userId, ws.getId(), id));
+    }
+
     /** 导入 Word 文件（docx 保留排版，doc 提取纯文本），返回清洗后的 HTML 正文 */
     @PostMapping("/api/req-docs/import-word")
     public ApiResult<Map<String, String>> importWord(@RequestParam("file") MultipartFile file,

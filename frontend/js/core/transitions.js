@@ -12,7 +12,11 @@ function wsIdOf(wsId) {
 }
 
 function defaultRule(from, to) {
-  return from === "done" && to !== "done" ? "reason" : "allow";
+  /* 与 ColumnTransitionService.defaultRule 保持一致：已完成重开、测试中退回都要填原因，
+     否则规则未加载/加载失败时菜单会显示「允许」，点下去才被后端 412 拦下 */
+  if (from === "done" && to !== "done") return "reason";
+  if (from === "testing" && (to === "backlog" || to === "doing")) return "reason";
+  return "allow";
 }
 
 /** 读取并缓存当前空间的矩阵；失败时抛错，由调用方决定是否放行给后端兜底 */

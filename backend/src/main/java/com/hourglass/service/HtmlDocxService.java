@@ -30,8 +30,10 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTStyles;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblBorders;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblGrid;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblWidth;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STShd;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STStyleType;
@@ -63,6 +65,19 @@ public class HtmlDocxService {
     private static final int MAX_IMG_HEIGHT_PX = 800;
     private static final String BODY_FONT = "微软雅黑";
     private static final String CODE_FONT = "Consolas";
+    /** Word 表格固定表宽（twips）：列宽按 HTML 比例分配在这条总宽里 */
+    private static final int TABLE_WIDTH_TWIPS = 9000;
+    private static final java.util.regex.Pattern WIDTH_STYLE = java.util.regex.Pattern.compile(
+            "(?:^|;)\\s*width\\s*:\\s*([0-9]*\\.?[0-9]+)\\s*(px|pt)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 图片宽高的行内样式（Univer 拖拽 / Markdown 宽度工具条 / SunEditor 缩放都会落成 style） */
+    private static final java.util.regex.Pattern IMG_SIZE_STYLE = java.util.regex.Pattern.compile(
+            "(?:^|;)\\s*(width|height)\\s*:\\s*([0-9]*\\.?[0-9]+)\\s*(px|pt)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 图片 width/height 属性：纯数字按 px，也接受 px/pt 后缀 */
+    private static final java.util.regex.Pattern IMG_LENGTH = java.util.regex.Pattern.compile(
+            "^\\s*([0-9]{1,5}(?:\\.[0-9]+)?)\\s*(px|pt)?\\s*$",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
 
     public byte[] toDocx(String html) {
         org.jsoup.nodes.Document doc = Jsoup.parseBodyFragment(html == null ? "" : html);
@@ -470,16 +485,21 @@ public class HtmlDocxService {
         if (cols <= 0) {
             return;
         }
+        /* 列宽照正文里的 width 样式按比例还原；没有宽度信息时退回等宽 */
+        int[] colWidths = columnWidthsTwips(grid, cols);
         XWPFTable table = body.table(rowCount, cols);
-        table.setWidth(9000);
+        table.setWidth(TABLE_WIDTH_TWIPS);
         borders(table);
         /* POI 建表不写 tblGrid；xdocreport 反向转 HTML 缺它会 NPE，退化成纯文本 */
         CTTblGrid tblGrid = table.getCTTbl().getTblGrid();
         if (tblGrid == null) {
             tblGrid = table.getCTTbl().addNewTblGrid();
-            for (int i = 0; i < cols; i++) {
-                tblGrid.addNewGridCol().setW(BigInteger.valueOf(9000 / cols));
-            }
+        }
+        while (tblGrid.sizeOfGridColArray() > 0) {
+            tblGrid.removeGridCol(0);
+        }
+        for (int i = 0; i < cols; i++) {
+            tblGrid.addNewGridCol().setW(BigInteger.valueOf(colWidths[i]));
         }
         for (int r = 0; r < rowCount; r++) {
             XWPFTableRow row = table.getRow(r);
@@ -497,7 +517,9 @@ public class HtmlDocxService {
                 if (gc.row < r) {
                     /* 纵向合并：只在锚点列写一个 vMerge continue，横向被 colspan 覆盖的列跳过 */
                     if (gc.col == c) {
-                        cellPr(row.createCell(), gc.colspan, true, false);
+                        XWPFTableCell cell = row.createCell();
+                        cellPr(cell, gc.colspan, true, false);
+                        cellWidth(cell, colWidths, gc.col, gc.colspan);
                     }
                     continue;
                 }
@@ -507,6 +529,7 @@ public class HtmlDocxService {
                 }
                 XWPFTableCell cell = row.createCell();
                 cellPr(cell, gc.colspan, gc.rowspan > 1, true);
+                cellWidth(cell, colWidths, gc.col, gc.colspan);
                 fillCell(cell, gc.el, depth, ctx, gc.header);
             }
         }
@@ -543,6 +566,120 @@ public class HtmlDocxService {
             }
         }
         return true;
+    }
+
+    /**
+     * 列宽换算：先取单列单元格的 width 样式，跨列单元格用总宽反推未知列，
+     * 剩下的未知列取已知列均值；最后按比例归一到固定表宽。全无宽度信息时退化为等宽。
+     */
+    private int[] columnWidthsTwips(Map<Long, GridCell> grid, int cols) {
+        int[] widths = new int[cols];
+        java.util.LinkedHashSet<GridCell> cells = new java.util.LinkedHashSet<GridCell>(grid.values());
+        for (GridCell gc : cells) {
+            if (gc.colspan == 1 && gc.col < cols && widths[gc.col] == 0) {
+                widths[gc.col] = elementWidthTwips(gc.el);
+            }
+        }
+        for (GridCell gc : cells) {
+            if (gc.colspan <= 1 || gc.col >= cols) {
+                continue;
+            }
+            int total = elementWidthTwips(gc.el);
+            if (total <= 0) {
+                continue;
+            }
+            int known = 0;
+            int unknown = 0;
+            int end = Math.min(cols, gc.col + gc.colspan);
+            for (int i = gc.col; i < end; i++) {
+                if (widths[i] > 0) {
+                    known += widths[i];
+                } else {
+                    unknown++;
+                }
+            }
+            if (unknown == 0) {
+                continue;
+            }
+            int share = Math.max(0, total - known) / unknown;
+            for (int i = gc.col; i < end; i++) {
+                if (widths[i] == 0) {
+                    widths[i] = share;
+                }
+            }
+        }
+        int knownSum = 0;
+        int knownCount = 0;
+        for (int w : widths) {
+            if (w > 0) {
+                knownSum += w;
+                knownCount++;
+            }
+        }
+        int fallback = knownCount > 0 ? Math.max(1, knownSum / knownCount) : 1;
+        int sum = 0;
+        for (int i = 0; i < cols; i++) {
+            if (widths[i] <= 0) {
+                widths[i] = fallback;
+            }
+            sum += widths[i];
+        }
+        int total = 0;
+        int widest = 0;
+        for (int i = 0; i < cols; i++) {
+            widths[i] = Math.max(1, (int) Math.round((double) widths[i] * TABLE_WIDTH_TWIPS / sum));
+            total += widths[i];
+            if (widths[i] > widths[widest]) {
+                widest = i;
+            }
+        }
+        /* 四舍五入的零头补到最宽列，保证 tblGrid 合计正好等于表宽 */
+        widths[widest] += TABLE_WIDTH_TWIPS - total;
+        return widths;
+    }
+
+    /** td/th 的 width 样式换算 twips：pt×20、px×15；百分比与非法值视为未指定 */
+    private int elementWidthTwips(Element cellEl) {
+        String style = cellEl.attr("style");
+        if (style != null && !style.isEmpty()) {
+            java.util.regex.Matcher m = WIDTH_STYLE.matcher(style);
+            if (m.find()) {
+                return toTwips(m.group(1), m.group(2));
+            }
+        }
+        String attr = cellEl.attr("width");
+        if (attr != null && !attr.trim().isEmpty()) {
+            return toTwips(attr, "px");
+        }
+        return 0;
+    }
+
+    private int toTwips(String value, String unit) {
+        try {
+            double v = Double.parseDouble(value.trim());
+            if (v <= 0) {
+                return 0;
+            }
+            return (int) Math.round(v * ("px".equalsIgnoreCase(unit) ? 15d : 20d));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** 单元格首选宽度（tcW, dxa）：跨列取各列合计；回导 Word 时按此还原列宽 */
+    private void cellWidth(XWPFTableCell cell, int[] colWidths, int col, int colspan) {
+        int end = Math.min(colWidths.length, col + colspan);
+        int sum = 0;
+        for (int i = col; i < end; i++) {
+            sum += colWidths[i];
+        }
+        if (sum <= 0) {
+            return;
+        }
+        CTTcPr pr = cell.getCTTc().isSetTcPr() ? cell.getCTTc().getTcPr() : cell.getCTTc().addNewTcPr();
+        CTTblWidth tcw = pr.isSetTcW() ? pr.getTcW() : pr.addNewTcW();
+        tcw.setW(BigInteger.valueOf(sum));
+        tcw.setType(STTblWidth.DXA);
     }
 
     /** colspan 写 gridSpan；纵向合并起点写 vMerge restart，续格写 continue */
@@ -885,7 +1022,7 @@ public class HtmlDocxService {
             return;
         }
         int type = pictureType(src);
-        int[] size = imageSize(bytes);
+        int[] size = imageSize(img, bytes);
         try {
             run.addPicture(new ByteArrayInputStream(bytes), type, "image" + (++ctx.images[0]) + extOf(src),
                     Units.toEMU(size[0] * 0.75), Units.toEMU(size[1] * 0.75));
@@ -925,19 +1062,70 @@ public class HtmlDocxService {
         return ".png";
     }
 
-    /** 按原图比例缩到页宽内；读不出尺寸时给一个保守的默认值 */
-    private int[] imageSize(byte[] bytes) {
+    /**
+     * 图片在 Word 里的显示尺寸：优先用正文里缩放后的 width/height（属性或行内样式），
+     * 只给了一边就按原图比例补另一边；两者都没有才退回原图尺寸。
+     * 最后收敛到页宽/页高内，避免超出纸张。
+     */
+    private int[] imageSize(Element img, byte[] bytes) {
+        double nw = 0;
+        double nh = 0;
         try {
-            BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
-            if (img != null && img.getWidth() > 0 && img.getHeight() > 0) {
-                double w = img.getWidth();
-                double h = img.getHeight();
-                double scale = Math.min(1.0, Math.min(MAX_IMG_WIDTH_PX / w, MAX_IMG_HEIGHT_PX / h));
-                return new int[]{Math.max(16, (int) Math.round(w * scale)), Math.max(16, (int) Math.round(h * scale))};
+            BufferedImage natural = ImageIO.read(new ByteArrayInputStream(bytes));
+            if (natural != null && natural.getWidth() > 0 && natural.getHeight() > 0) {
+                nw = natural.getWidth();
+                nh = natural.getHeight();
             }
         } catch (Exception ignored) {
-            /* ImageIO 不支持 webp 等情况走默认尺寸 */
+            /* webp 等 ImageIO 不支持的格式走显式尺寸或默认值 */
         }
-        return new int[]{320, 240};
+        double w = imgLength(img.attr("width"));
+        double h = imgLength(img.attr("height"));
+        java.util.regex.Matcher sm = IMG_SIZE_STYLE.matcher(img.attr("style"));
+        while (sm.find()) {
+            double v = imgLength(sm.group(2) + sm.group(3));
+            if (v <= 0) {
+                continue;
+            }
+            if ("width".equalsIgnoreCase(sm.group(1)) && w <= 0) {
+                w = v;
+            } else if ("height".equalsIgnoreCase(sm.group(1)) && h <= 0) {
+                h = v;
+            }
+        }
+        if (nw <= 0 || nh <= 0) {
+            nw = 320;
+            nh = 240;
+        }
+        if (w <= 0 && h <= 0) {
+            w = nw;
+            h = nh;
+        } else if (w <= 0) {
+            w = h * nw / nh;
+        } else if (h <= 0) {
+            h = w * nh / nw;
+        }
+        double scale = Math.min(1.0, Math.min(MAX_IMG_WIDTH_PX / w, MAX_IMG_HEIGHT_PX / h));
+        return new int[]{Math.max(16, (int) Math.round(w * scale)), Math.max(16, (int) Math.round(h * scale))};
+    }
+
+    /** 解析 width/height：纯数字按 px，pt 按 96dpi 换算；百分比/auto/非法值返回 0（表示未指定） */
+    private static double imgLength(String value) {
+        if (value == null) {
+            return 0;
+        }
+        java.util.regex.Matcher m = IMG_LENGTH.matcher(value.trim());
+        if (!m.matches()) {
+            return 0;
+        }
+        try {
+            double n = Double.parseDouble(m.group(1));
+            if ("pt".equalsIgnoreCase(m.group(2))) {
+                n = n * 4 / 3;
+            }
+            return n > 0 && n <= 5000 ? n : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }

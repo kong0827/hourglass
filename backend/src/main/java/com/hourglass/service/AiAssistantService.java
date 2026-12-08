@@ -2006,7 +2006,7 @@ public class AiAssistantService {
         d.setStartDate(date(firstText(node, "startDate", root)));
         d.setTargetDate(date(firstText(node, "targetDate", root)));
         if (reqId != null) {
-            List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+            List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId, true);
             ProjectVersion target = resolveVersionTarget(workspaceId, reqId, userId, d.getVersionId(), d.getVersionQuery());
             if (target != null) {
                 d.setVersionId(target.getId());
@@ -2065,7 +2065,7 @@ public class AiAssistantService {
         if (reqId == null) {
             return d;
         }
-        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId, true);
         ProjectVersion version = resolveVersionTarget(workspaceId, reqId, userId, d.getVersionId(), d.getVersionQuery());
         if (version == null) {
             for (ProjectVersion v : versions) {
@@ -2154,7 +2154,7 @@ public class AiAssistantService {
         if (reqId == null) {
             return d;
         }
-        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId, true);
         ProjectVersion version = resolveVersionTarget(workspaceId, reqId, userId, d.getVersionId(), d.getVersionQuery());
         if (version == null) {
             for (ProjectVersion v : versions) {
@@ -2590,7 +2590,7 @@ public class AiAssistantService {
             d.setVersionId(null);
         }
         if (d.getVersionQuery() != null) {
-            for (ProjectVersion v : versionService.list(workspaceId, reqId, userId)) {
+            for (ProjectVersion v : versionService.list(workspaceId, reqId, userId, true)) {
                 if (queryMatches(v.getName(), d.getVersionQuery())) {
                     d.getVersionCandidates().add(new AiAssistantOption(v.getId(), Texts.cut(nz(v.getName()), 60)));
                 }
@@ -9694,7 +9694,7 @@ public class AiAssistantService {
 
     private ProjectVersion resolveVersionTarget(String workspaceId, String reqId, String userId,
                                                 String id, String query) {
-        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId);
+        List<ProjectVersion> versions = versionService.list(workspaceId, reqId, userId, true);
         if (Texts.trimToNull(id) != null) {
             for (ProjectVersion v : versions) {
                 if (id.equals(v.getId())) {

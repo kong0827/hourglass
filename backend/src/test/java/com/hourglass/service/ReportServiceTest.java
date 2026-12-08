@@ -12,6 +12,7 @@ import com.hourglass.mapper.ReportSubscriptionMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
@@ -199,6 +200,26 @@ class ReportServiceTest {
         version.setId("V"); version.setWorkspaceId("W"); version.setReqId("P"); version.setName("1.2.0");
         when(versions.selectById("V")).thenReturn(version);
         when(access.canView("W", "U", "P")).thenReturn(false);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.sendNow("U", "W", ReportSubscription.VERSION, "V"));
+
+        assertEquals(404, ex.getCode());
+        verifyNoInteractions(versionTasks);
+        verifyNoInteractions(inApp);
+    }
+
+    @Test void versionReportRequiresEveryCoveredProjectVisible() {
+        /* 版本报告会带出覆盖项目的汇总与工作项标题：只可见其中一部分时不能发送 */
+        when(workspaces.selectById("W")).thenReturn(ws);
+        ProjectVersion version = new ProjectVersion();
+        version.setId("V"); version.setWorkspaceId("W"); version.setReqId("P"); version.setName("1.2.0");
+        when(versions.selectById("V")).thenReturn(version);
+        VersionProjectMapper versionProjects = mock(VersionProjectMapper.class);
+        when(versionProjects.selectProjectIds("W", "V")).thenReturn(Arrays.asList("P", "P2"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
+        when(access.canView("W", "U", "P")).thenReturn(true);
+        when(access.canView("W", "U", "P2")).thenReturn(false);
 
         AppException ex = assertThrows(AppException.class,
                 () -> service.sendNow("U", "W", ReportSubscription.VERSION, "V"));

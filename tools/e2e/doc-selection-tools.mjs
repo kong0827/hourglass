@@ -233,8 +233,26 @@ try{
     assert(bar.acts.indexOf("comment") !== -1, "浮条包含「评论」：" + JSON.stringify(bar.acts));
     assert(bar.acts.indexOf("link") !== -1, "浮条包含「复制链接」");
     assert(bar.acts.indexOf("quote") !== -1, "浮条包含「引用转发」");
+    const fmtActs = ["bold", "italic", "underline", "strike", "code", "align-left", "align-center", "align-right", "addlink"];
+    assert(fmtActs.every(a => bar.acts.indexOf(a) !== -1), "浮条包含格式/对齐/链接：" + JSON.stringify(bar.acts));
     assert(/评论/.test(bar.text) && /复制链接/.test(bar.text) && /引用转发/.test(bar.text), "浮条文案正确：" + bar.text);
     globalThis.__docId = doc.id;
+  });
+
+  await section("[A2] 浮条格式：加粗与行内代码写入正文", async () => {
+    const docId = globalThis.__docId;
+    await evaluate(`document.querySelector('#rdeSelbar [data-rde-act="bold"]').click(); true`);
+    await sleep(300);
+    await selectAllAndBubble();
+    await evaluate(`document.querySelector('#rdeSelbar [data-rde-act="code"]').click(); true`);
+    await sleep(500);
+    await evaluate(`document.getElementById("reqDocSave").click(); true`);
+    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+      "格式保存完成", 15000);
+    const saved = await apiGet("/api/req-docs/" + encodeURIComponent(docId));
+    const content = String((saved && saved.content) || "");
+    assert(/"bl":1/.test(content), "加粗已写入快照");
+    assert(/F2F3F5/i.test(content) && /monospace/i.test(content), "行内代码（等宽+浅底）已写入快照");
   });
 
   await section("[B] 浮条评论：引用选区发表评论，阅读页重新定位高亮", async () => {
@@ -261,6 +279,16 @@ try{
     const comments = await apiGet("/api/req-docs/" + encodeURIComponent(docId) + "/comments");
     const created = ((comments && comments.items) || []).filter(c => c.content === "浮条选区评论")[0];
     assert(!!created && /目标/.test(created.quoteText || ""), "评论保存了选区引用：" + (created && created.quoteText || "").slice(0, 40));
+    /* 编辑态锚点：高亮是视图装饰，不应把正文置脏 */
+    await sleep(300);
+    const dirtyText = await evaluate(`(document.getElementById("reqDocSaved") || {}).textContent || ""`);
+    assert(!/未保存/.test(dirtyText), "评论锚点不把正文置脏：" + dirtyText.trim());
+    const quoteSel = `#reqDocCommentList .reqdoc-comment-quote[data-rrd-quote-comment]`;
+    assert(await evaluate(`!!document.querySelector(${JSON.stringify(quoteSel)})`), "评论引用块可点击定位");
+    await evaluate(`document.querySelector(${JSON.stringify(quoteSel)}).click(); true`);
+    await waitFor(`(() => { const el = document.getElementById("rdeSelbar"); return !!el && !el.hidden; })()`,
+      "点击引用块后正文选中对应文字", 5000);
+    assert(true, "点击引用块定位到正文");
     await closeEditor();
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocComments(${JSON.stringify(docId)}))`);
     await waitFor(`!!document.getElementById("reqDocReaderBody")

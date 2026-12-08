@@ -199,7 +199,7 @@ public class VersionReleaseService {
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
             throw AppException.notFound("版本不存在");
         }
-        access.assertView(workspaceId, userId, version.getReqId());
+        requireCoverageView(userId, workspaceId, version);
         return version;
     }
 
@@ -208,8 +208,27 @@ public class VersionReleaseService {
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
             throw AppException.notFound("版本不存在");
         }
-        access.assertView(workspaceId, userId, version.getReqId());
+        requireCoverageView(userId, workspaceId, version);
         return version;
+    }
+
+    /** 发布计划与记录含覆盖项目的任务/需求快照：覆盖项目全部可见才可读写 */
+    private void requireCoverageView(String userId, String workspaceId, ProjectVersion version) {
+        for (String projectId : coverageProjectIds(workspaceId, version)) {
+            try {
+                access.assertView(workspaceId, userId, projectId);
+            } catch (AppException ex) {
+                throw releaseScopeDenied(ex);
+            }
+        }
+    }
+
+    /** 不向只有部分可见性的成员回显隐藏项目 ID，只说明需要全部覆盖项目可见 */
+    static AppException releaseScopeDenied(AppException ex) {
+        if (ex.getCode() == 404) {
+            return AppException.notFound("该版本覆盖的项目中有你无权查看的项目；发布与交付信息仅对可见全部覆盖项目的成员开放");
+        }
+        return ex;
     }
 
     public List<VersionReleasePlan> plans(String userId, String workspaceId, String versionId) {
@@ -1393,7 +1412,14 @@ public class VersionReleaseService {
             c.plannedVersion = version;
             c.plan.setPlannedTaskIds(mapper.selectPlannedTaskIdsForUpdate(workspaceId, c.plan.getId()));
             TreeSet<String> planProjects = new TreeSet<String>();
-            for (PlanVersionRow row : c.plan.getVersions()) planProjects.add(row.getReqId());
+            for (PlanVersionRow row : c.plan.getVersions()) {
+                planProjects.add(row.getReqId());
+                /* 集级版本：计划任务可能来自任一覆盖项目，不能只认版本所属项目 */
+                if (versionProjects != null && row.getVersionId() != null) {
+                    List<String> covering = versionProjects.selectProjectIds(workspaceId, row.getVersionId());
+                    if (covering != null) planProjects.addAll(covering);
+                }
+            }
             Map<String, Task> plannedScope = taskMap(mapper.selectScopeForVersions(workspaceId, planVersionIds));
             plannedScope.putAll(scope);
             c.plannedScope = new ArrayList<Task>(plannedScope.values());
@@ -1453,8 +1479,9 @@ public class VersionReleaseService {
                 c.warnings.add("任务 " + id + " 未完成或完成日晚于实际时间");
             Demand demand = (task.getDemandId() == null ? null : c.demands.get(task.getDemandId()));
             /* 存量跨项目关联（sql/106 口径 7）只读保留：目标版本属于需求原项目，
-               不拿本版本对比，否则每次发布都会被强制填写偏离原因 */
-            if (demand != null && version.getReqId().equals(demand.getReqId())
+               不拿本版本对比；集级版本覆盖该项目时按本版本核对 */
+            if (demand != null && (version.getReqId().equals(demand.getReqId())
+                    || c.coverageProjectIds.contains(demand.getReqId()))
                     && (("closed".equals(demand.getStatus()) || "canceled".equals(demand.getStatus()))
                     || !Objects.equals(version.getId(), demand.getVersionId()))) c.warnings.add("任务 " + id + " 的需求已关闭或目标版本不同");
         }
@@ -1515,11 +1542,25 @@ public class VersionReleaseService {
         return ids;
     }
 
-    /** 本次实际发布项目必须是覆盖范围的子集；不填表示覆盖范围全部项目。 */
+    /** 本次实际发布项目必须是覆盖范围的子集；不填时按实际任务所属项目派生。 */
     private List<String> selectReleaseProjects(Context c, ReleasePreviewRequest r) {
         List<String> requested = r.getReleaseProjectIds();
         if (requested == null || requested.isEmpty()) {
-            return new ArrayList<String>(c.coverageProjectIds);
+            /* 集级版本部分发布：只有实际带走了任务的覆盖项目才算本次发布，
+               不能默认把所有覆盖项目标成已发布 */
+            Set<String> derived = new HashSet<String>();
+            for (Task task : c.actual.values()) {
+                if (task.getReqId() != null && c.coverageProjectIds.contains(task.getReqId())) {
+                    derived.add(task.getReqId());
+                }
+            }
+            List<String> ordered = new ArrayList<String>();
+            for (String projectId : c.coverageProjectIds) {
+                if (derived.contains(projectId)) {
+                    ordered.add(projectId);
+                }
+            }
+            return ordered;
         }
         for (String projectId : requested) {
             if (!c.coverageProjectIds.contains(projectId)) {
@@ -1672,14 +1713,15 @@ public class VersionReleaseService {
     }
 
     private void scheduleNotifications(String workspaceId, String userId, ProjectVersion version, Map<String, Integer> counts) {
-        String versionId = version.getId(), versionName = version.getName(), projectId = version.getReqId();
+        String versionId = version.getId(), versionName = version.getName();
+        final List<String> coverage = coverageProjectIds(workspaceId, version);
         Map<String, Integer> recipients = new LinkedHashMap<String, Integer>(counts);
         Runnable send = () -> notificationTx.execute(status -> {
             for (Map.Entry<String, Integer> count : recipients.entrySet()) {
-                notifications.notifyLinkedAs(count.getKey(), workspaceId, UserNotificationPreferenceService.DEMAND_STATUS,
+                notifications.notifyLinkedAsAny(count.getKey(), workspaceId, UserNotificationPreferenceService.DEMAND_STATUS,
                         "version_released",
                         "版本「" + versionName + "」已发布", "你负责的 " + count.getValue() + " 项任务已确认随该版本发布",
-                        "version", versionId, projectId);
+                        "version", versionId, version.getReqId(), coverage);
             }
             /* 手动名单与提测收件人也算相关人员；负责人已按任务条数单独收到，不重复推 */
             if (versionMembers != null) {
@@ -1688,10 +1730,10 @@ public class VersionReleaseService {
                 others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
                 for (String related : others) {
                     if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
-                    notifications.notifyLinkedAs(related, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+                    notifications.notifyLinkedAsAny(related, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
                             "version_released",
                             "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
-                            "version", versionId, projectId);
+                            "version", versionId, version.getReqId(), coverage);
                 }
             }
             return null;

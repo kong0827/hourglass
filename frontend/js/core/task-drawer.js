@@ -2946,11 +2946,13 @@ function syncOwnerField(){
   var btn = $("iOwnerBtn");
   if(!btn || !iOwner) return;
   var opt = ownerFieldOption(iOwner), emptySub = ownerFieldEmptySub();
-  btn.innerHTML = peopleFieldHTML(opt, "未分配", emptySub);
+  /* 新建时留空代表「由创建人负责」；编辑时留空才是真正的未分配 */
+  var emptyLabel = rt.editingId ? "未分配" : "由我负责";
+  btn.innerHTML = peopleFieldHTML(opt, emptyLabel, emptySub);
   btn.classList.toggle("is-empty", !opt);
   btn.disabled = !!iOwner.disabled;
   btn.title = opt ? "" : emptySub;
-  btn.setAttribute("aria-label", opt ? ("负责人：" + opt.name + "，点击修改") : ("负责人：未分配，" + emptySub));
+  btn.setAttribute("aria-label", opt ? ("负责人：" + opt.name + "，点击修改") : ("负责人：" + emptyLabel + "，" + emptySub));
 }
 function syncTestOwnerField(){
   var btn = $("iTestOwnerBtn"), sel = $("iTestOwner");
@@ -3126,6 +3128,10 @@ var origSubtaskTotal = 0;
 var origSubtaskDone = 0;
 var startedDone = false;
 var commentsCache = [];
+/* 正在就地编辑的评论 id：切任务/重新加载时清空，避免把编辑框带到别的评论区 */
+var commentEditingId = null;
+/* 编辑中的正文：列表因发表新评论等原因重绘时不丢未保存的修改 */
+var commentEditDraft = "";
 function renderActualEstimate(actualMinutes, estimateMinutes){
   if(!iActual) return;
   var act = Number(actualMinutes) || 0;
@@ -3400,6 +3406,8 @@ function openTaskDrawer(colId, task, defaults){
     loadAttachments(task.id);
     loadSubtasks(task.id);
     restoreCommentDraft(task.id);
+    commentEditingId = null;
+    commentEditDraft = "";
     loadComments(task.id);
     loadWatchStatus(task.id);
     loadTimeline(task.id);
@@ -3477,6 +3485,8 @@ function openTaskDrawer(colId, task, defaults){
     var drawerMoreNew = $("drawerMore");
     if(drawerMoreNew) drawerMoreNew.open = false;
     commentsCache = [];
+    commentEditingId = null;
+    commentEditDraft = "";
     restoreCommentDraft(null);
     loadWatchStatus(null);
     if(commentList) commentList.innerHTML = "";
@@ -4697,6 +4707,25 @@ function renderComments(list){
   commentList.innerHTML = commentsCache.map(function(c){
     var mine = c.authorId && c.authorId === myId;
     var files = c.attachments || [];
+    var editing = commentEditingId != null && String(commentEditingId) === String(c.id);
+    var timeText = esc(fmtTs(c.createdAt)) + (c.editedAt ? " · 已编辑" : "");
+    var acts = "";
+    if(commentEditingId == null && mine && rt.drawerCanComment){
+      acts = '<span class="ci-acts">' +
+        '<button class="ci-act" type="button" data-comment-edit="' + esc(c.id) + '">编辑</button>' +
+        '<button class="ci-act danger" type="button" data-comment-del="' + esc(c.id) + '">删除</button>' +
+      '</span>';
+    }
+    var body = editing
+      ? '<span class="ci-edit">' +
+          '<textarea class="ci-edit-input" maxlength="2000" aria-label="编辑评论">' + esc(commentEditDraft) + '</textarea>' +
+          '<span class="ci-edit-acts">' +
+            '<span class="ci-edit-tip">Ctrl/⌘ + Enter 保存</span>' +
+            '<button class="btn sm ghost" type="button" data-comment-edit-cancel="' + esc(c.id) + '">取消</button>' +
+            '<button class="btn sm primary" type="button" data-comment-edit-save="' + esc(c.id) + '">保存</button>' +
+          '</span>' +
+        '</span>'
+      : (c.content ? '<span class="ci-body">' + esc(c.content) + '</span>' : '');
     return '<div class="comment-item' + (mine ? " mine" : "") + '" data-cid="' + esc(c.id) + '">' +
       avatarHTML(c.authorName || "?", "sm") +
       '<span class="ci-main">' +
@@ -4706,11 +4735,11 @@ function renderComments(list){
             var company = companyOfUser(c.authorId);
             return company ? companyChipHTML(company) : "";
           })() +
-          '<span class="ci-time">' + esc(fmtTs(c.createdAt)) + '</span>' +
-          (mine && rt.drawerCanComment ? '<button class="ci-del" type="button" data-comment-del="' + esc(c.id) + '">删除</button>' : '') +
+          '<span class="ci-time">' + timeText + '</span>' +
+          acts +
         '</span>' +
-        (c.content ? '<span class="ci-body">' + esc(c.content) + '</span>' : '') +
-        commentAttsHTML(files) +
+        body +
+        (editing ? "" : commentAttsHTML(files)) +
       '</span>' +
     '</div>';
   }).join("");
@@ -4911,6 +4940,63 @@ function sendComment(){
     toast(ex.message || "发送失败", "bad");
   });
 }
+/* 评论编辑：作者本人就地改正文，保存后显示「已编辑」；不重新触发 @ 通知 */
+function findCommentById(commentId){
+  for(var i = 0; i < commentsCache.length; i++){
+    if(String(commentsCache[i].id) === String(commentId)) return commentsCache[i];
+  }
+  return null;
+}
+function startCommentEdit(commentId){
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
+  var c = findCommentById(commentId);
+  var myId = rt.currentUser ? rt.currentUser.id : "";
+  if(!c || !c.authorId || c.authorId !== myId){ toast("只能编辑自己发表的评论", "warn"); return; }
+  if(commentEditingId != null && String(commentEditingId) !== String(commentId)){
+    toast("请先保存或取消当前评论的修改", "warn");
+    return;
+  }
+  commentEditingId = String(commentId);
+  commentEditDraft = c.content || "";
+  renderComments(commentsCache);
+  var ta = commentList && commentList.querySelector(".ci-edit-input");
+  if(ta){
+    ta.focus();
+    try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ /* 老浏览器忽略 */ }
+  }
+}
+function cancelCommentEdit(){
+  if(commentEditingId == null) return;
+  commentEditingId = null;
+  commentEditDraft = "";
+  renderComments(commentsCache);
+}
+function saveCommentEdit(commentId){
+  if(commentEditingId == null || !rt.editingId) return;
+  var ta = commentList && commentList.querySelector(".ci-edit-input");
+  var text = (ta && ta.value || "").trim();
+  if(!text){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  if(text.length > 2000){ toast("评论最多 2000 字", "warn"); if(ta) ta.focus(); return; }
+  var taskId = rt.editingId;
+  commentEditDraft = text;
+  var btns = commentList.querySelectorAll("[data-comment-edit-save]");
+  for(var i = 0; i < btns.length; i++) btns[i].disabled = true;
+  API.put("/api/comments/" + encodeURIComponent(commentId), { content:text }).then(function(){
+    /* 只在仍停留在同一任务、且编辑的仍是这条评论时清状态：
+       保存期间切走任务或开始编辑别的评论，不能把新的编辑状态一起关掉 */
+    if(rt.editingId === taskId && String(commentEditingId) === String(commentId)){
+      commentEditingId = null;
+      commentEditDraft = "";
+    }
+    toast("评论已更新", "fs");
+    if(rt.editingId === taskId) loadComments(taskId);
+  }).catch(function(ex){
+    if(rt.editingId === taskId && String(commentEditingId) === String(commentId)){
+      for(var i = 0; i < btns.length; i++) btns[i].disabled = false;
+    }
+    toast(ex.message || "评论保存失败", "bad");
+  });
+}
 if(btnCommentSend) btnCommentSend.addEventListener("click", sendComment);
 if(btnCommentAttach) btnCommentAttach.addEventListener("click", pickCommentFiles);
 if(iCommentFiles) iCommentFiles.addEventListener("change", function(){
@@ -4987,6 +5073,12 @@ if(commentList){
       }).catch(function(ex){ toast(ex && ex.message ? ex.message : "打开表格失败", "bad"); });
       return;
     }
+    var edit = e.target.closest("[data-comment-edit]");
+    if(edit){ startCommentEdit(edit.dataset.commentEdit); return; }
+    var editCancel = e.target.closest("[data-comment-edit-cancel]");
+    if(editCancel){ cancelCommentEdit(); return; }
+    var editSave = e.target.closest("[data-comment-edit-save]");
+    if(editSave){ saveCommentEdit(editSave.dataset.commentEditSave); return; }
     var del = e.target.closest("[data-comment-del]");
     if(!del || !rt.editingId) return;
     if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
@@ -4995,6 +5087,27 @@ if(commentList){
       toast("评论已删除", "fs");
       loadComments(id);
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
+  });
+  commentList.addEventListener("input", function(e){
+    if(commentEditingId == null) return;
+    var ta = e.target.closest(".ci-edit-input");
+    if(ta) commentEditDraft = ta.value;
+  });
+  commentList.addEventListener("keydown", function(e){
+    if(commentEditingId == null) return;
+    var ta = e.target.closest(".ci-edit-input");
+    if(!ta) return;
+    if(e.isComposing || e.keyCode === 229) return;
+    if(e.key === "Escape"){
+      /* 先收起编辑框，不要把整个抽屉一起关掉 */
+      e.preventDefault(); e.stopPropagation();
+      cancelCommentEdit();
+      return;
+    }
+    if((e.ctrlKey || e.metaKey) && e.key === "Enter"){
+      e.preventDefault(); e.stopPropagation();
+      saveCommentEdit(commentEditingId);
+    }
   });
 }
 function showDrawerNotice(text){
@@ -5223,6 +5336,12 @@ $("taskMoreMenu").addEventListener("click", function(e){
   if(kind === "copy-link"){
     if(!t) return;
     copyToClipboard(window.location.origin + window.location.pathname + "#/board?task=" + encodeURIComponent(t.id), "工作项链接已复制到剪贴板");
+    return;
+  }
+  if(kind === "clone"){
+    if(!t) return;
+    // 动态加载避免与 task-actions 的静态导入形成环
+    import("./task-actions.js").then(function(m){ m.copyTask(t.id); });
     return;
   }
   if(kind === "copy-title"){
@@ -7168,7 +7287,7 @@ function buildFormOwnerPickerCfg(anchor){
     anchor:anchor, title:"负责人",
     options:st.pending || st.error ? [] : ownerPickerOptions(true),
     currentId:cur.id, currentName:cur.name, unavailable:cur.unavailable,
-    allowClear:true, clearLabel:"未分配",
+    allowClear:true, clearLabel:rt.editingId ? "未分配" : "由我负责（默认）",
     foot:"负责人只有一个：按谁推进到完成来选，不按岗位选；产品、运维同样可以做负责人。负载按本项目待完成预估 ÷ 可用工作日估算。",
     loading:st.pending, error:st.error ? (st.error.message || "网络异常") : "",
     onRetry:function(){ ensureProjectRoles(currentProjectId(), true); },

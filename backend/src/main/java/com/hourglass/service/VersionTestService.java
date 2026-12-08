@@ -65,6 +65,7 @@ public class VersionTestService {
     private final AppNotificationMapper appNotifications;
     private final AuditService auditService;
     private final VersionReleaseService releaseService;
+    private final ProjectVersionService versionService;
 
     public VersionTestService(VersionTestSubmissionMapper submissions, ProjectVersionMapper versionMapper,
                               ProjectAccessService projectAccess, WorkspaceMemberMapper memberMapper,
@@ -72,7 +73,8 @@ public class VersionTestService {
                               com.hourglass.mapper.VersionTaskMapper versionTasks,
                               NumberSeqService numberSeq,
                               NotificationEventService notifications, AppNotificationMapper appNotifications,
-                              AuditService auditService, VersionReleaseService releaseService) {
+                              AuditService auditService, VersionReleaseService releaseService,
+                              ProjectVersionService versionService) {
         this.submissions = submissions;
         this.versionMapper = versionMapper;
         this.projectAccess = projectAccess;
@@ -86,13 +88,14 @@ public class VersionTestService {
         this.appNotifications = appNotifications;
         this.auditService = auditService;
         this.releaseService = releaseService;
+        this.versionService = versionService;
     }
 
     /* ---------- 版本测试页签聚合 ---------- */
 
     public VersionTestOverviewResponse overview(String userId, String workspaceId, String versionId) {
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, version);
 
         /* 集级版本范围可能跨覆盖项目：只把当前用户可见项目的工作项放进清单，避免越权暴露 */
         List<VersionTestTaskRow> tasks = new ArrayList<VersionTestTaskRow>();
@@ -141,15 +144,17 @@ public class VersionTestService {
         }
         out.setSubmissions(views);
 
-        List<WorkspaceMember> visible = projectAccess.filterVisibleMembers(workspaceId,
-                memberMapper.selectByWorkspace(workspaceId), version.getReqId());
+        List<String> coverageProjects = versionService.coverageProjectIds(workspaceId, version);
         List<VersionTestMemberOption> members = new ArrayList<VersionTestMemberOption>();
-        for (WorkspaceMember m : visible) {
+        for (WorkspaceMember m : memberMapper.selectByWorkspace(workspaceId)) {
+            if (!versionService.canViewVersion(workspaceId, m.getUserId(), version)) {
+                continue;
+            }
             VersionTestMemberOption option = new VersionTestMemberOption();
             option.setUserId(m.getUserId());
             option.setUserName(displayName(m));
             option.setRole(m.getRole());
-            option.setCanTest(projectAccess.canTest(workspaceId, m.getUserId(), version.getReqId()));
+            option.setCanTest(canTestAny(workspaceId, m.getUserId(), coverageProjects));
             option.setIsSelf(m.getUserId().equals(userId));
             members.add(option);
         }
@@ -217,6 +222,15 @@ public class VersionTestService {
         return rows;
     }
 
+    private boolean canTestAny(String workspaceId, String userId, List<String> projectIds) {
+        for (String projectId : projectIds) {
+            if (projectAccess.canTest(workspaceId, userId, projectId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Map<String, Integer> caseCandidateCounts(String workspaceId, String versionId) {
         Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
         for (Map<String, Object> item : versionTasks.selectCaseCandidateCountsByVersion(workspaceId, versionId)) {
@@ -243,7 +257,7 @@ public class VersionTestService {
     public VersionTestSubmissionView create(String userId, String workspaceId, String versionId,
                                             VersionTestSubmissionRequest req) {
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, version);
         projectAccess.assertWrite(workspaceId, userId, version.getReqId());
         if (!"planned".equals(version.getStatus()) && !"active".equals(version.getStatus())) {
             throw AppException.badRequest("已结束或已发布的版本不能再发起提测");
@@ -271,14 +285,15 @@ public class VersionTestService {
         if (userIds.size() > MAX_ITEMS) {
             throw AppException.badRequest("单次通知最多 " + MAX_ITEMS + " 人");
         }
+        List<String> coverageProjects = versionService.coverageProjectIds(workspaceId, version);
         Map<String, WorkspaceMember> memberById = new LinkedHashMap<String, WorkspaceMember>();
         for (String uid : userIds) {
             WorkspaceMember member = memberMapper.selectMember(workspaceId, uid);
             if (member == null) {
                 throw AppException.badRequest("通知对象不是当前空间成员：" + uid);
             }
-            if (!projectAccess.canView(workspaceId, uid, version.getReqId())) {
-                throw AppException.badRequest("通知对象对该项目不可见：" + uid);
+            if (!versionService.canViewVersion(workspaceId, uid, version)) {
+                throw AppException.badRequest("通知对象对该版本覆盖的项目均不可见：" + uid);
             }
             memberById.put(uid, member);
         }
@@ -330,8 +345,8 @@ public class VersionTestService {
             recipient.setStatus("pending");
             recipient.setDelivered(Boolean.FALSE);
             submissions.insertRecipient(recipient);
-            boolean delivered = notifications.notifySubmission(entry.getKey(), workspaceId, title, body,
-                    submission.getId(), version.getReqId(),
+            boolean delivered = notifications.notifySubmissionAny(entry.getKey(), workspaceId, title, body,
+                    submission.getId(), version.getReqId(), coverageProjects,
                     channels.contains("inapp"), channels.contains("mail"), channels.contains("wecom"));
             if (delivered) {
                 submissions.markDelivered(workspaceId, submission.getId(), entry.getKey(), true);
@@ -360,7 +375,7 @@ public class VersionTestService {
 
     public VersionTestSubmissionView detail(String userId, String workspaceId, String submissionId) {
         VersionTestSubmission submission = requireSubmission(workspaceId, submissionId);
-        projectAccess.assertView(workspaceId, userId, submission.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, requireVersion(workspaceId, submission.getVersionId()));
         return toView(submission, submissions.selectRecipients(submissionId), userId);
     }
 
@@ -368,7 +383,7 @@ public class VersionTestService {
     @Transactional
     public VersionTestSubmissionView receive(String userId, String workspaceId, String submissionId) {
         VersionTestSubmission submission = requireSubmission(workspaceId, submissionId);
-        projectAccess.assertView(workspaceId, userId, submission.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, requireVersion(workspaceId, submission.getVersionId()));
         VersionTestSubmissionRecipient recipient = submissions.selectRecipient(submissionId, userId);
         if (recipient == null) {
             throw new AppException(403, "你不在该轮提测的通知名单里");

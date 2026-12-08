@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -45,6 +46,12 @@ class TaskCommandServiceOwnerValidationTest {
         when(support.require("W1", "K1")).thenReturn(old);
         when(locks.lockTask("W1", "K1")).thenReturn(old);
         when(tasks.selectById("K1")).thenReturn(old);
+        when(tasks.selectById(argThat((String id) -> id != null && !"K1".equals(id))))
+                .thenAnswer(inv -> {
+                    Task created = new Task();
+                    created.setId(inv.getArgument(0));
+                    return created;
+                });
         when(tasks.update(any())).thenReturn(1);
         when(audit.diffParts(anyString(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
         when(members.selectDeliveryAccessForUpdate(eq("W1"), eq("U1"), anyString()))
@@ -164,6 +171,109 @@ class TaskCommandServiceOwnerValidationTest {
         verify(tasks).insert(task.capture());
         assertNull(task.getValue().getOwnerUserId());
         assertEquals("外部历史负责人", task.getValue().getOwner());
+    }
+
+    @Test
+    void clearingOwnerOnEditKeepsTaskUnassigned() {
+        TaskSaveRequest req = request("P1");
+        req.setOwner(null);
+        req.setOwnerUserId(null);
+        service.update("U1", "W1", "K1", req);
+        ArgumentCaptor<Task> task = ArgumentCaptor.forClass(Task.class);
+        verify(tasks).update(task.capture());
+        assertNull(task.getValue().getOwnerUserId());
+        assertEquals("", task.getValue().getOwner());
+    }
+
+    @Test
+    void createWithoutOwnerStillDefaultsToCreator() {
+        AppUser creator = new AppUser(); creator.setId("U1"); creator.setDisplayName("创建者");
+        when(users.selectById("U1")).thenReturn(creator);
+        TaskSaveRequest req = request("P1");
+        req.setOwner(null);
+        req.setOwnerUserId(null);
+        service.create("U1", "W1", req);
+        ArgumentCaptor<Task> task = ArgumentCaptor.forClass(Task.class);
+        verify(tasks).insert(task.capture());
+        assertEquals("U1", task.getValue().getOwnerUserId());
+        assertEquals("创建者", task.getValue().getOwner());
+    }
+
+    @Test
+    void copyReusesFieldsButResetsWorkflow() {
+        old.setTitle("重复缺陷回归验证任务");
+        old.setDescription("<p>步骤说明</p>");
+        old.setPriority("P1");
+        old.setStartDate(java.time.LocalDate.of(2026, 12, 1));
+        old.setDueDate(java.time.LocalDate.of(2026, 12, 8));
+        old.setEstimateMinutes(120);
+        old.setTestEstimateMinutes(60);
+        old.setProgress(80);
+        old.setRecurType("weekly");
+        old.setBlocked(Boolean.TRUE);
+        old.setBoardColumn("testing");
+        when(support.tagNames("W1", "K1")).thenReturn(java.util.Arrays.asList("回归", "支付"));
+        Task copied = service.copy("U1", "W1", "K1");
+        ArgumentCaptor<Task> task = ArgumentCaptor.forClass(Task.class);
+        verify(tasks).insert(task.capture());
+        Task t = task.getValue();
+        assertNotEquals("K1", t.getId());
+        assertEquals("重复缺陷回归验证任务（副本）", t.getTitle());
+        assertEquals("backlog", t.getBoardColumn());
+        assertEquals(0, t.getProgress());
+        assertNull(t.getRecurType());
+        assertEquals(Boolean.FALSE, t.getBlocked());
+        assertEquals("U2", t.getOwnerUserId());
+        assertEquals("开发者", t.getOwner());
+        assertEquals("P1", t.getPriority());
+        assertEquals(java.time.LocalDate.of(2026, 12, 8), t.getDueDate());
+        assertEquals(Integer.valueOf(120), t.getEstimateMinutes());
+        assertEquals(java.time.LocalDate.of(2026, 12, 1), t.getStartDate());
+        verify(support).saveTags("W1", t.getId(), java.util.Arrays.asList("回归", "支付"));
+        verify(audit).log(eq("U1"), eq("W1"), eq(t.getId()), eq("copy"), contains("复制自「重复缺陷回归验证任务」（K1）"));
+        assertNotNull(copied);
+    }
+
+    @Test
+    void copyBugResetsRegressionAndKeepsDefectFields() {
+        old.setItemType("bug");
+        old.setTitle("登录按钮错位");
+        old.setSeverity("major");
+        old.setEnvironment("iOS 18");
+        old.setReproduceSteps("1. 打开登录页 2. 点输入框");
+        old.setRegressionStatus("passed");
+        service.copy("U1", "W1", "K1");
+        ArgumentCaptor<Task> task = ArgumentCaptor.forClass(Task.class);
+        verify(tasks).insert(task.capture());
+        Task t = task.getValue();
+        assertEquals("bug", t.getItemType());
+        assertEquals("major", t.getSeverity());
+        assertEquals("iOS 18", t.getEnvironment());
+        assertEquals("1. 打开登录页 2. 点输入框", t.getReproduceSteps());
+        assertEquals("pending", t.getRegressionStatus());
+        assertEquals("backlog", t.getBoardColumn());
+    }
+
+    @Test
+    void copyTitleStaysWithinSixtyChars() {
+        old.setTitle("这是一个超过上限用于验证复制标题不会被截断破坏的工作项标题示例文本内容");
+        old.setTitle(old.getTitle() + old.getTitle());
+        service.copy("U1", "W1", "K1");
+        ArgumentCaptor<Task> task = ArgumentCaptor.forClass(Task.class);
+        verify(tasks).insert(task.capture());
+        String title = task.getValue().getTitle();
+        assertTrue(title.endsWith("（副本）"));
+        assertTrue(title.length() <= 60);
+    }
+
+    @Test
+    void staleUpdatedAtReturnsConflict() {
+        old.setUpdatedAt(LocalDateTime.of(2026, 1, 1, 10, 0));
+        when(tasks.update(any())).thenReturn(0);
+        TaskSaveRequest req = request("P1");
+        req.setOldUpdatedAt(LocalDateTime.of(2026, 1, 1, 11, 0));
+        AppException ex = assertThrows(AppException.class, () -> service.update("U1", "W1", "K1", req));
+        assertEquals(409, ex.getCode());
     }
 
     private void grant(String projectId, String value) {

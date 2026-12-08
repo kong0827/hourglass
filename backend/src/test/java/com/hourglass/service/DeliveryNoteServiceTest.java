@@ -34,11 +34,13 @@ import com.hourglass.mapper.TestPlanMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.VersionCommitmentMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -338,6 +340,50 @@ class DeliveryNoteServiceTest {
         AppException ex = assertThrows(AppException.class, () -> service.aggregate("W2", USER, VER, null));
         assertEquals(404, ex.getCode());
         verify(access, never()).assertView(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void setVersionAggregatesTasksFromCoveredProjects() {
+        VersionProjectMapper versionProjects = mock(VersionProjectMapper.class);
+        when(versionProjects.selectProjectIds(WS, VER)).thenReturn(Arrays.asList(REQ, "P2"));
+        ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
+
+        Requirement covered = new Requirement();
+        covered.setId("P2");
+        covered.setWorkspaceId(WS);
+        covered.setName("风控中心");
+        when(reqs.selectById("P2")).thenReturn(covered);
+
+        Task coveredTask = task("T2", "风控规则", Consts.COL_DOING);
+        coveredTask.setReqId("P2");
+        projectTasks(task("T1", "结算主流程", Consts.COL_DONE));
+        when(tasks.selectByReq(WS, "P2")).thenReturn(new ArrayList<Task>(Arrays.asList(coveredTask)));
+        records();
+
+        DeliveryNoteResponse r = service.aggregate(WS, USER, VER, null);
+
+        assertEquals(2, r.getScope().size(), "覆盖项目的工作项并入同一份交付说明");
+        assertEquals(2, r.getCounts().getPlanned());
+        DeliveryNoteResponse.ScopeRow coveredRow = r.getScope().stream()
+                .filter(row -> "T2".equals(row.getId())).findFirst().orElse(null);
+        assertNotNull(coveredRow);
+        assertEquals("风控中心", coveredRow.getProjectName(), "覆盖项目名称按工作项所属项目解析");
+        verify(access).assertView(WS, USER, REQ);
+        verify(access).assertView(WS, USER, "P2");
+    }
+
+    @Test
+    void setVersionDeliveryNoteRequiresEveryCoveredProjectVisible() {
+        /* 整版本交付说明会合并覆盖项目的任务与缺陷，只可见部分项目时不能读，避免越权带出内容 */
+        VersionProjectMapper versionProjects = mock(VersionProjectMapper.class);
+        when(versionProjects.selectProjectIds(WS, VER)).thenReturn(Arrays.asList(REQ, "P2"));
+        ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
+        doThrow(new AppException(404, "项目不存在或你没有访问权限：P2"))
+                .when(access).assertView(WS, USER, "P2");
+
+        AppException ex = assertThrows(AppException.class, () -> service.aggregate(WS, USER, VER, null));
+        assertEquals(404, ex.getCode());
+        verify(tasks, never()).selectByReq(anyString(), anyString());
     }
 
     /* ==================== 数字口径 ==================== */

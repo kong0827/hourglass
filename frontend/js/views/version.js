@@ -163,6 +163,14 @@ function writable(){ return !!st.reqId && canEditReq(st.reqId); }
 function contentLocked(){ var v = st.version; return !!v && (v.contentLocked === true || v.status === "released"); }
 function ended(){ var v = st.version; return !!v && (v.status === "closed" || v.status === "canceled"); }
 function readOnly(){ return contentLocked() || ended(); }
+function releaseScopeBlocked(){ return !!(st.version && st.version.releaseScopeVisible === false); }
+var RELEASE_SCOPE_DESC = "该版本覆盖的项目中，有项目对你不可见。发布计划、发布记录、交付说明与发布链路会合并全部覆盖项目的内容，仅对可见这些项目的成员开放；工作项与测试数据仍按你的可见范围展示。";
+function releaseScopeStateHTML(){
+  return UI.noPermState({ title:"发布与交付信息不可见", desc:RELEASE_SCOPE_DESC });
+}
+function releaseScopeNoteHTML(){
+  return '<div class="vd-status-note is-mute">' + icon("shield", 14) + '<span>' + esc(RELEASE_SCOPE_DESC) + '</span></div>';
+}
 function versionName(){ return (st.version && st.version.name) || (st.stat && st.stat.name) || "版本"; }
 function statusName(s){
   /* 收敛到 lib/format 的 VERSION_STATUS_META（P2-11）：版本状态名称与色调全站单一来源 */
@@ -365,23 +373,27 @@ function load(){
     /* 弹窗守卫与「返回版本页」都读这个项目上下文，必须先对齐再取数 */
     rt.phaseReqId = reqId;
     syncRoute(false);
-    return Promise.all([
-      API.get("/api/versions", { reqId: reqId }),
-      API.get("/api/versions/stats", { reqId: reqId }),
-      API.get("/api/versions/task-options", { reqId: reqId }),
-      API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
-      API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
-      API.get("/api/categories", { project: reqId }).catch(function(){ return []; })
-    ]).then(function(rs){
-      if(!alive(current) || st.reqId !== reqId) return;
-      st.versions = rs[0] || [];
+    /* 先取版本列表拿到覆盖项目，再由覆盖项目取候选工作项；覆盖项目成员也能打开集级版本 */
+    return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(versions){
+      if(!alive(current) || st.reqId !== reqId) return null;
+      st.versions = versions || [];
       st.version = st.versions.filter(function(v){ return v.id === st.id; })[0] || null;
-      var stats = rs[1] || {};
+      var coverage = coverageIds(reqId);
+      return Promise.all([
+        API.get("/api/versions/stats", { reqId: reqId, includeCovering: 1 }),
+        API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }),
+        API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
+        API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
+        API.get("/api/categories", { project: reqId }).catch(function(){ return []; })
+      ]);
+    }).then(function(rs){
+      if(!rs || !alive(current) || st.reqId !== reqId) return;
+      var stats = rs[0] || {};
       st.stat = (stats.versions || []).filter(function(v){ return v.id === st.id; })[0] || null;
-      st.phase = rs[3] || null;
-      st.milestones = rs[4] || [];
-      st.cats = rs[5] || [];
-      st.tasks = scopeTasks(rs[2] || [], stats.versions || []);
+      st.phase = rs[2] || null;
+      st.milestones = rs[3] || [];
+      st.cats = rs[4] || [];
+      st.tasks = scopeTasks(rs[1] || [], stats.versions || []);
       st.loading = false;
       if(!st.version && !st.stat){
         st.error = "这个项目下已没有该版本，它可能已被删除。";
@@ -407,6 +419,13 @@ function resolveProject(versionId){
     return hit ? hit.reqId : "";
   }).catch(function(){ return ""; });
 }
+/* 版本覆盖项目；没有显式覆盖行时只含所属项目，与后端口径一致 */
+function coverageIds(reqId){
+  var rows = (st.version && st.version.coverageProjects) || [];
+  var ids = rows.map(function(p){ return p.projectId; }).filter(Boolean);
+  if(!ids.length && reqId) ids = [reqId];
+  return ids;
+}
 /* 首版上线前未绑版本的工作项折算进最早已发布版本：与版本卡同一口径 */
 function scopeTasks(all, stats){
   var firstRel = st.phase && st.phase.firstReleasedAt;
@@ -419,7 +438,8 @@ function scopeTasks(all, stats){
       if(bound.indexOf(st.id) !== -1) rows.push(Object.assign({}, t, { _pre:false }));
       return;
     }
-    if(!preId || st.id !== preId || !firstRel) return;
+    /* 首版上线日按当前项目口径折算，其他覆盖项目的未绑工作项不并入 */
+    if(!preId || st.id !== preId || !firstRel || (t.reqId && t.reqId !== st.reqId)) return;
     var d = t.completedAt || t.startDate || t.dueDate || "";
     if(d && dayKey(d) <= dayKey(firstRel)) rows.push(Object.assign({}, t, { _pre:true }));
   });
@@ -442,9 +462,16 @@ function ensureSide(key){
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
   fetchSide("demands", current, function(){
-    return API.getAllPages("/api/demands", { reqId: reqId }).then(function(rows){
-      /* 整份留着做名字解析：工作项挂的需求未必把目标版本指向本版本，不能只留过滤后的那几条 */
-      st.allDemands = rows || [];
+    /* 项目内整份留着做名字解析；按版本再取一次，补上覆盖项目排到本版本的需求 */
+    return Promise.all([
+      API.getAllPages("/api/demands", { reqId: reqId }).catch(function(){ return []; }),
+      API.getAllPages("/api/demands", { versionId: st.id }).catch(function(){ return []; })
+    ]).then(function(parts){
+      var byId = {};
+      (parts[0] || []).concat(parts[1] || []).forEach(function(d){
+        if(d && d.id && !byId[d.id]) byId[d.id] = d;
+      });
+      st.allDemands = Object.keys(byId).map(function(id){ return byId[id]; });
       /* 已排需求与后端 demandCount 同口径：不含已关闭（含历史 rej/canceled），已完成照常计入 */
       return st.allDemands.filter(function(d){
         return d.versionId === st.id && d.status !== "closed" && d.status !== "rej"
@@ -452,12 +479,21 @@ function loadSide(current, reqId){
       });
     });
   });
-  fetchSide("plans", current, function(){ return API.get("/api/versions/" + id + "/release-plans"); });
-  fetchSide("records", current, function(){ return API.get("/api/versions/" + id + "/release-records"); });
-  fetchSide("log", current, function(){ return API.get("/api/versions/" + id + "/release-history"); });
-  /* 概览的两块只读聚合：发布检查口径（需求覆盖）与交付说明待确认数；失败只影响概览对应卡片 */
-  fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
-  loadNote(current);
+  /* 只可见部分覆盖项目：发布/交付接口按「全部可见」返回 404，这里直接置空并给出说明，避免重复失败请求 */
+  if(releaseScopeBlocked()){
+    ["plans","records","log"].forEach(function(key){
+      extra[key].rows = []; extra[key].loading = false; extra[key].error = ""; extra[key].blocked = true;
+    });
+    extra.check.rows = null; extra.check.loading = false; extra.check.error = ""; extra.check.blocked = true;
+    extra.note.rows = null; extra.note.loading = false; extra.note.pending = 0; extra.note.blocked = true;
+  }else{
+    fetchSide("plans", current, function(){ return API.get("/api/versions/" + id + "/release-plans"); });
+    fetchSide("records", current, function(){ return API.get("/api/versions/" + id + "/release-records"); });
+    fetchSide("log", current, function(){ return API.get("/api/versions/" + id + "/release-history"); });
+    /* 概览的两块只读聚合：发布检查口径（需求覆盖）与交付说明待确认数；失败只影响概览对应卡片 */
+    fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
+    loadNote(current);
+  }
   /* 测试聚合与相关人员不进首屏关键路径：空闲时补取；直接进「测试」页签或打开名单抽屉会即时触发 */
   deferSide(function(){
     if(!alive(current)) return;
@@ -590,8 +626,9 @@ function tabCount(key){
     var mine = d.submissions.filter(function(s){ return myPendingReceipt(s, d.currentUserId); }).length;
     return mine || null;
   }
-  if(key === "releases") return extra.records.rows ? extra.records.rows.length : null;
-  if(key === "log") return extra.log.rows ? extra.log.rows.length : null;
+  /* 发布范围不可见时页签不显示 0，避免与「发布与交付信息不可见」的说明矛盾 */
+  if(key === "releases") return releaseScopeBlocked() ? null : (extra.records.rows ? extra.records.rows.length : null);
+  if(key === "log") return releaseScopeBlocked() ? null : (extra.log.rows ? extra.log.rows.length : null);
   return null;
 }
 /* 版本说明只在页头展示两行，溢出时才给展开入口；与版本卡此前的「展开说明」保持同一交互 */
@@ -871,7 +908,7 @@ function homeNextSteps(){
       act:{ label:"去处理", tool:"plan" } });
   }
   var prod = homeProdRecords();
-  if(!prod.length && st.version && st.version.status !== "closed" && st.version.status !== "canceled"){
+  if(!releaseScopeBlocked() && !prod.length && st.version && st.version.status !== "closed" && st.version.status !== "canceled"){
     var readyPlan = plans.filter(function(p){ return p.status === "ready"; })[0];
     list.push({ icon:"upload", tone:"info", title:"生产发布还没有记录",
       sub: readyPlan && readyPlan.plannedAt
@@ -923,6 +960,7 @@ function chainStepHTML(n, title, sub, state){
     + '<div class="vd-chain-tx"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></div></div>';
 }
 function chainPanelHTML(){
+  if(releaseScopeBlocked()) return panel("发布链路", "", releaseScopeNoteHTML());
   var plans = extra.plans.rows || [];
   var recs = extra.records.rows || [];
   var prod = homeProdRecords();
@@ -1275,6 +1313,7 @@ function homeHTML(){
   if(!hasContent && (!extra.demands.rows || !extra.plans.rows)) return UI.skeletonRows(3);
   if(!hasContent) return startCardHTML();
   return '<div class="vd-home">'
+    + (releaseScopeBlocked() ? releaseScopeNoteHTML() : "")
     + '<div class="pgrid vd-home-kpis">' + homeKpisHTML() + '</div>'
     + '<div class="vd-home-cols">'
     + '<div class="vd-home-main">' + nextPanelHTML() + chainPanelHTML() + '</div>'
@@ -2031,6 +2070,7 @@ function branchPanel(){
     '<div class="vd-branches">' + chips + '</div>');
 }
 function deliveryPanel(){
+  if(releaseScopeBlocked()) return panel("实际交付事实", "", releaseScopeNoteHTML());
   var s = st.stat || {};
   var inner;
   if(ended()){
@@ -2247,6 +2287,8 @@ function planStatusName(s){
   return (PLAN_STATUS_META[s] || {}).name || s || "未创建";
 }
 function releasesHTML(){
+  if(releaseScopeBlocked()) return '<div class="vd-rel-split">' + '<section class="panel vd-panel">'
+    + releaseScopeStateHTML() + '</section></div>';
   return '<div class="vd-rel-split">' + plansPanel() + recordsPanel() + '</div>';
 }
 function planDisplayName(p){
@@ -2415,7 +2457,7 @@ function recordsPanel(){
 /* ==================== 测试（版本提测） ==================== */
 /* 版本级提测不改工作项看板列与等待计时：范围与进度读工作项，提测单只留痕与催办。
    一轮范围发起前可增减、发出即冻结；接收只代表测试认领，不代表已开始执行。 */
-var TEST_FILTERS = [["all", "全部"], ["queue", "在测"], ["tested", "已测完"], ["dev", "开发中"]];
+var TEST_FILTERS = [["all", "全部"], ["queue", "在测"], ["tested", "已完成"], ["dev", "开发中"]];
 var TEST_ROLE_NAME = { owner:"空间主", admin:"管理员", member:"成员", viewer:"查看者" };
 var TEST_PLAN_STATUS = {
   draft:{ name:"草稿", tone:"ghost" },
@@ -2490,7 +2532,7 @@ function testConclusionHTML(d, latest, canSubmit){
     var block = canSubmit ? null : testBlockedNote(d);
     return '<div class="vd-test-callout is-info"><div class="tx">'
       + '<b>这个版本还没做过版本级提测</b>'
-      + '<span>' + esc(num(d.inQueue) + " 条已零散进入测试队列、" + num(d.tested) + " 条已测完、" + num(d.dev)
+      + '<span>' + esc(num(d.inQueue) + " 条已零散进入测试队列、" + num(d.tested) + " 条已完成、" + num(d.dev)
         + " 条仍在开发；测试侧并不知道整个版本可以开测，只能自己刷看板。") + '</span>'
       + (block ? '<span class="vd-test-why">' + esc(block.t) + '</span>' : '')
       + '</div>'
@@ -2675,7 +2717,7 @@ function testOrchestrationHTML(d){
       + ' title="为缺计划项目建空计划，并把版本工作项已关联的用例带入空计划">'
       + '一键补齐计划与用例（' + fillTargets.length + ' 个项目）</button>' : "");
   var rows = projects.map(function(p){
-    var meta = '工作项 ' + num(p.taskCount) + ' · 在测 ' + num(p.inQueue) + ' · 已测 ' + num(p.tested)
+    var meta = '工作项 ' + num(p.taskCount) + ' · 在测 ' + num(p.inQueue) + ' · 已完成 ' + num(p.tested)
       + ' · 开发中 ' + num(p.dev);
     var plan = p.planCount
       ? '<span class="vd-orch-plan">计划 ' + num(p.planCount) + ' 个 · 用例 ' + num(p.caseCount)
@@ -2787,7 +2829,7 @@ function testHTML(){
   var kpis = '<div class="pgrid vd-home-kpis vd-test-kpis">'
     + testKpiHTML("版本工作项", esc(num(d.total)), "", "")
     + testKpiHTML("在测试队列", esc(num(d.inQueue)), "", "pri")
-    + testKpiHTML("已测完", esc(num(d.tested)), "", "ok")
+    + testKpiHTML("已完成", esc(num(d.tested)), "工作项完成测试", "ok")
     + testKpiHTML("开发中 / 未开工", esc(num(d.dev)), "", num(d.dev) ? "warn" : "")
     + testKpiHTML("关联用例 · 计划内", esc(num(d.caseTotal)), "必测 " + num(d.requiredCount) + " 条", "")
     + '</div>';
@@ -2990,6 +3032,7 @@ function openTestSubmit(){
 
 function logHTML(){
   var slot = extra.log;
+  if(releaseScopeBlocked()) return panel("版本操作记录", "", releaseScopeStateHTML());
   if(slot.error) return panel("版本操作记录", "", '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
   if(!slot.rows) return panel("版本操作记录", "", UI.skeletonRows(3));
   if(!slot.rows.length){
@@ -3340,7 +3383,8 @@ function openAddItems(){
   }
   function loadOptions(){
     state.options = null; state.optionsError = "";
-    API.get("/api/versions/task-options", { reqId:reqId }).then(function(rows){
+    /* 集级版本覆盖多个项目：候选工作项按覆盖项目取，才能把其他项目的工作项带入本版本 */
+    API.get("/api/versions/task-options", { reqId:reqId, projectIds: coverageIds(reqId) }).then(function(rows){
       if(seq !== addDrawerSeq || !layer.isConnected) return;
       state.options = rows || [];
       var sources = openSources();
@@ -3736,10 +3780,18 @@ function openAddDemand(){
     state.error = "";
     renderPickResults();
     sync();
-    API.getAllPages("/api/demands", { reqId: reqId }).then(function(rows){
+    /* 集级版本的需求池跨覆盖项目收集；无权查看的项目单独失败不影响其余 */
+    var ids = coverageIds(reqId);
+    Promise.all(ids.map(function(pid){
+      return API.getAllPages("/api/demands", { reqId: pid }).catch(function(){ return []; });
+    })).then(function(parts){
       if(seq !== addDemandSeq || !layer.isConnected) return;
+      var byId = {};
+      (parts || []).forEach(function(rows){
+        (rows || []).forEach(function(d){ if(d && d.id && !byId[d.id]) byId[d.id] = d; });
+      });
       state.loading = false;
-      state.rows = rows || [];
+      state.rows = Object.keys(byId).map(function(id){ return byId[id]; });
       renderPickResults();
       sync();
     }).catch(function(ex){

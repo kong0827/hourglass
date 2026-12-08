@@ -269,9 +269,11 @@ try{
       return { items: Array.from(el.querySelectorAll("[data-rds-i]")).map(b => b.textContent.replace(/\\s+/g, " ").trim()),
         heads: Array.from(el.querySelectorAll(".rds-head")).map(h => h.textContent.trim()) };
     })()`, "快捷插入菜单打开", 5000);
-    assert(menu.items.length === 13, "快捷插入 13 项（5 AI + 8 格式）：" + menu.items.length);
+    assert(menu.items.length === 19, "快捷插入 19 项（5 AI + 8 格式 + 6 插入）：" + menu.items.length);
     assert(/AI 续写/.test(menu.items[0]) && /表格/.test(menu.items[12]), "菜单内容：" + menu.items.join(" | "));
-    assert(menu.heads[0] === "AI 写作" && menu.heads[1] === "格式", "菜单分组：AI 写作 / 格式 → " + JSON.stringify(menu.heads));
+    assert(/引用块/.test(menu.items[13]) && /引用文档/.test(menu.items[18]), "插入分组 6 项：" + menu.items.slice(13).join(" | "));
+    assert(menu.heads[0] === "AI 写作" && menu.heads[1] === "格式" && menu.heads[2] === "插入",
+      "菜单分组：AI 写作 / 格式 / 插入 → " + JSON.stringify(menu.heads));
     const off = await evaluate(`(() => {
       const el = document.querySelector(".rde-slash");
       const ai = Array.from(el.querySelectorAll("[data-rds-i]")).slice(0, 5);
@@ -311,6 +313,114 @@ try{
     const content = String((saved && saved.content) || "");
     assert(content.indexOf('"namedStyleType":4') !== -1, "快照保存了标题 1 样式");
     assert(content.indexOf("标题文字") !== -1, "快照保存了标题文字");
+    await closeEditor();
+  });
+
+  const openSlash = async () => {
+    await clickCanvas();
+    await key("/", "Slash", 191);
+    return waitFor(`(() => { const el = document.querySelector(".rde-slash"); return !!el && !el.hidden; })()`,
+      "快捷插入菜单打开", 5000);
+  };
+  const clickSlashItem = async label => evaluate(`(() => {
+    const el = document.querySelector(".rde-slash");
+    if(!el || el.hidden) return false;
+    const b = Array.from(el.querySelectorAll("[data-rds-i]"))
+      .find(x => ((x.querySelector("b") || {}).textContent || "").trim() === ${JSON.stringify(label)});
+    if(!b) return false;
+    b.click(); return true;
+  })()`);
+
+  await section("[E] 插入分组：引用块写入 Univer 块类型", async () => {
+    const doc = await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      return await API.post("/api/req-docs", { title: "${T_PREFIX}-块", content: "", format: "univer",
+        docType: "other", status: "draft", visibility: "team" });
+    })()`);
+    docIdRef.block = doc.id;
+    await openEditor(doc.id);
+    await sleep(900);
+    await openSlash();
+    assert(await clickSlashItem("引用块"), "点击「引用块」插入");
+    await sleep(800);
+    await evaluate(`document.getElementById("reqDocSave").click()`);
+    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+      "块保存完成", 15000);
+    const saved = await apiGet("/api/req-docs/" + encodeURIComponent(docIdRef.block));
+    const content = String((saved && saved.content) || "");
+    assert(/"blockType":"quote"/.test(content), "引用块写入快照");
+    await closeEditor();
+  });
+
+  await section("[F] 斜杠插入站内引用：出链与反链", async () => {
+    const targetTitle = `${T_PREFIX}-引用目标`;
+    const ids = await evaluate(`(async () => {
+      const { API } = await import("./js/core/api.js");
+      const target = await API.post("/api/req-docs", { title: ${JSON.stringify(targetTitle)}, content: "", format: "univer",
+        docType: "other", status: "draft", visibility: "team" });
+      const source = await API.post("/api/req-docs", { title: "${T_PREFIX}-引用来源", content: "", format: "univer",
+        docType: "other", status: "draft", visibility: "team" });
+      return { target: target.id, source: source.id };
+    })()`);
+    docIdRef.refTarget = ids.target;
+    docIdRef.refSource = ids.source;
+    await openEditor(ids.source);
+    await sleep(900);
+    await openSlash();
+    assert(await clickSlashItem("引用文档"), "点击「引用文档」打开选择器");
+    await waitFor(`(() => { const d = document.getElementById("dlgReqRefPick"); return !!d && d.classList.contains("open"); })()`,
+      "引用文档选择器打开", 5000);
+    /* 列表是异步拉取的：按标题过滤后再等目标行出现，避免「加载中…」阶段空点 */
+    await evaluate(`(() => {
+      const input = document.getElementById("reqRefPickQuery");
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value").set.call(input, ${JSON.stringify(targetTitle)});
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`);
+    const picked = await waitFor(`(() => {
+      const row = Array.from(document.querySelectorAll("#reqRefPickList [data-ref-pick]"))
+        .find(b => b.dataset.refTitle === ${JSON.stringify(targetTitle)});
+      if(!row) return false;
+      row.click(); return true;
+    })()`, "列表出现目标文档", 8000);
+    assert(picked, "选择目标文档");
+    await waitFor(`!document.querySelector("#dlgReqRefPick.open")`, "选择器关闭", 5000);
+    await sleep(800);
+    await evaluate(`document.getElementById("reqDocSave").click()`);
+    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+      "站内引用保存完成", 15000);
+    const saved = await apiGet("/api/req-docs/" + encodeURIComponent(ids.source));
+    const content = String((saved && saved.content) || "");
+    assert(content.indexOf("#/requirements?doc=" + ids.target) !== -1, "正文写入站内深链");
+    const links = await apiGet("/api/req-docs/" + encodeURIComponent(ids.source) + "/links");
+    assert(((links && links.visible) || []).some(d => d.docId === ids.target), "出链包含目标文档");
+    const back = await apiGet("/api/req-docs/" + encodeURIComponent(ids.target) + "/backlinks");
+    assert(((back && back.visible) || []).some(d => d.docId === ids.source), "目标文档反链包含来源");
+    /* 编辑态点击引用：保存后没有未保存修改，应收起编辑器并打开目标阅读页 */
+    const cv = await evaluate(`(() => { const c = document.querySelector("#reqDocUniverBody canvas");
+      const b = c.getBoundingClientRect(); return { x: b.left, y: b.top }; })()`);
+    let spot = null;
+    outer:
+    for(let dy = 48; dy <= 120; dy += 8){
+      for(let dx = 60; dx <= 440; dx += 16){
+        await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: cv.x + dx, y: cv.y + dy });
+        await sleep(30);
+        const cur = await evaluate(`getComputedStyle(document.querySelector("#reqDocUniverBody canvas")).cursor`);
+        if(cur === "pointer"){ spot = { dx, dy }; break outer; }
+      }
+    }
+    assert(spot, "悬停站内引用显示手型");
+    if(spot){
+      for(const type of ["mousePressed", "mouseReleased"]){
+        await call("Input.dispatchMouseEvent", { type, x: cv.x + spot.dx, y: cv.y + spot.dy, button: "left", clickCount: 1 });
+      }
+      const opened = await waitFor(`(() => { const t = document.querySelector("#reqDocReader .rrd-title-text");
+        return document.getElementById("reqDocEditPage").hidden && !!t && t.textContent.trim() === ${JSON.stringify(targetTitle)}; })()`,
+      "点击引用打开目标文档", 15000).then(() => true).catch(() => false);
+      assert(opened, "编辑态点击站内引用打开目标阅读页");
+    }
+    await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocAndJump(${JSON.stringify(ids.source)}))`);
+    await sleep(300);
     await closeEditor();
   });
 

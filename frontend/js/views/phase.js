@@ -479,6 +479,11 @@ function vlistScopedRows(rows){
   });
 }
 function vlistCov(r){ return (r && r.coverageProjects) || []; }
+/* 版本工作项候选的项目范围：集级版本按覆盖项目，项目版本回落到自身 */
+function versionCoverageIds(v, reqId){
+  var ids = vlistCov(v).map(function(p){ return p.projectId; }).filter(Boolean);
+  return ids.length ? ids : [reqId];
+}
 function vlistCovDone(r){
   return vlistCov(r).filter(function(c){ return !!c.released; }).length;
 }
@@ -5933,14 +5938,17 @@ export function mountReleaseWorkspace(pageHost, opts){
     var seq = ++loadSeq; invalidatePreview(); setBusy(true); dlg.body.innerHTML = UI.skeletonRows(3);
     reconcile().then(function(){
       if(!current() || seq !== loadSeq) throw new Error("stale");
-      return API.get("/api/versions", {reqId:reqId});
+      /* 带覆盖项目：集级版本的发布工作台对覆盖项目成员也可读 */
+      return API.get("/api/versions", {reqId:reqId, includeCovering: 1});
     }).then(function(vs){
       if(!current() || seq !== loadSeq) throw new Error("stale");
       v = vs.find(function(item){ return item.id === id; }); if(!v) throw new Error("版本已变化或不可见");
       mayManage = v.canManageReleasePlan === true; mayPublish = v.canPublish === true;
       if(cache && rt.phaseReqId === reqId) cache.versions = vs;
       versionOptionsCache[reqId] = vs;
-      return Promise.all([API.get(base + "/release-plans"), API.get(base + "/release-records", {limit:200}), API.get("/api/versions/task-options", {reqId:reqId}), mayManage || mayPublish ? API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members") : Promise.resolve([]), mayManage ? API.get("/api/release-plan-options").catch(function(){ return null; }) : Promise.resolve(null)]);
+      var coverage = ((v.coverageProjects || []).map(function(p){ return p.projectId; }).filter(Boolean));
+      if(!coverage.length) coverage = [reqId];
+      return Promise.all([API.get(base + "/release-plans"), API.get(base + "/release-records", {limit:200}), API.get("/api/versions/task-options", {reqId:reqId, projectIds:coverage}), mayManage || mayPublish ? API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members") : Promise.resolve([]), mayManage ? API.get("/api/release-plan-options").catch(function(){ return null; }) : Promise.resolve(null)]);
     }).then(function(rs){
       if(!current() || seq !== loadSeq) return;
       plans = rs[0] || []; records = (rs[1] || []).slice(0, 200); tasks = rs[2] || []; members = rs[3] || [];
@@ -6662,12 +6670,19 @@ function openVersionTasks(id, fresh, preset, opts){
   if(versionEnded(v)){ toast("已关闭或已取消的版本不能调整工作项", "warn"); return; }
   if(!fresh){
     var seq = ++versionBindingSeq, reqId = rt.phaseReqId, wsId = (rt.currentWs || {}).id, userId = (rt.currentUser || {}).id, route = document.body.dataset.view;
-    Promise.all([API.get("/api/versions", {reqId:reqId}), API.get("/api/versions/task-options", {reqId:reqId})]).then(function(rs){
-      if(seq !== versionBindingSeq || reqId !== rt.phaseReqId || wsId !== (rt.currentWs || {}).id || userId !== (rt.currentUser || {}).id || route !== document.body.dataset.view || !cache) return;
-      cache.versions = rs[0]; cache.tasks = rs[1];
+    function stale(){ return seq !== versionBindingSeq || reqId !== rt.phaseReqId || wsId !== (rt.currentWs || {}).id || userId !== (rt.currentUser || {}).id || route !== document.body.dataset.view || !cache; }
+    /* 集级版本的工作项分布在覆盖项目：候选与勾选必须按覆盖范围取，否则覆盖项目的工作项会显示未勾选甚至不在列表 */
+    API.get("/api/versions", {reqId:reqId, includeCovering: 1}).then(function(vs){
+      if(stale()) return null;
+      cache.versions = vs;
+      var cur = (vs || []).filter(function(item){ return item.id === id; })[0];
+      return API.get("/api/versions/task-options", {reqId:reqId, projectIds: versionCoverageIds(cur, reqId)});
+    }).then(function(options){
+      if(options === null || stale()) return;
+      cache.tasks = options;
       var current = findVersion(id);
       openVersionTasks(id, true, preset, opts);
-    }).catch(function(ex){ if(seq === versionBindingSeq && reqId === rt.phaseReqId && wsId === (rt.currentWs || {}).id && userId === (rt.currentUser || {}).id && route === document.body.dataset.view) toast(ex.message || "加载版本内容范围失败", "bad"); });
+    }).catch(function(ex){ if(!stale()) toast(ex.message || "加载版本内容范围失败", "bad"); });
     return;
   }
   if(versionContentLocked(v)){ toast("已有成功正式发布，版本内容范围只读", "warn"); return; }
@@ -7203,7 +7218,8 @@ function markFirstRelease(){
 
 function fetchVersions(reqId){
   if(versionOptionsCache[reqId]) return Promise.resolve(versionOptionsCache[reqId]);
-  return API.get("/api/versions", { reqId: reqId }).then(function(vs){
+  /* 带上覆盖项目：工作项挂在被集级版本覆盖的项目时，也能选到该版本 */
+  return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     versionOptionsCache[reqId] = vs;
     return vs;
   });

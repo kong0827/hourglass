@@ -223,6 +223,18 @@ function coverageOf(v){
 function covTaskCount(v){
   return coverageOf(v).reduce(function(n, c){ return n + (Number(c.taskCount) || 0); }, 0);
 }
+/* 待完成：普通版本按未完成工作项；部分发布按待补发项目里仍需交付的工作项（每项目至少 1 项），
+   与行内「待补发 N 个」保持同一方向，不再因为 versionStatus 已是 released 就整体归零。 */
+function pendingTaskCount(v){
+  if(v.versionStatus === "closed" || v.versionStatus === "canceled") return 0;
+  var cov = coverageOf(v);
+  if(v.versionStatus === "released"){
+    var remaining = cov.filter(function(c){ return !c.released; });
+    if(!remaining.length) return 0;
+    return remaining.reduce(function(n, c){ return n + Math.max(Number(c.taskCount) || 0, 1); }, 0);
+  }
+  return Math.max(0, covTaskCount(v) - covDoneCount(v));
+}
 function covDoneCount(v){
   return coverageOf(v).reduce(function(n, c){ return n + (Number(c.doneCount) || 0); }, 0);
 }
@@ -368,13 +380,12 @@ function kpisHTML(summary){
     return key === "active" || key === "partial";
   }).length;
   var pending = versions.reduce(function(n, v){
-    if(["released", "closed", "canceled"].indexOf(v.versionStatus) >= 0) return n;
-    return n + Math.max(0, covTaskCount(v) - covDoneCount(v));
+    return n + pendingTaskCount(v);
   }, 0);
   var items = [
     { key:"projects", k:"集内项目", v:Number(summary.projectCount) || setProjects(state.setId).length, s:"个", hint:"查看集内项目并进入项目驾驶舱" },
     { key:"active", k:"进行中版本", v:active, s:"个", hint:"只看进行中的版本" },
-    { key:"pending", k:"待完成工作项", v:pending, s:"项", hint:"按未就绪项目排序，先看清卡住的项目" },
+    { key:"pending", k:"待完成工作项", v:pending, s:"项", hint:"含部分发布后仍需补发的项目，先看清卡住的项目" },
     { key:"records", k:"发布记录", v:records.length, s:"条", hint:"查看集内发布记录" }
   ];
   return '<div class="sv-kpis">' + items.map(function(m){
@@ -1622,6 +1633,8 @@ function onHostClick(e){
   if(planBtn){ openPlan(planBtn.dataset.svPlan); return; }
   var recBtn = e.target.closest("[data-sv-record]");
   if(recBtn){ openRecord(recBtn.dataset.svRecordVersion, recBtn.dataset.svRecord); return; }
+  var openVer = e.target.closest("[data-sv-open-version]");
+  if(openVer){ openVersionPage(openVer.dataset.svOpenVersion); return; }
   /* 整行单击直接进版本详情页；覆盖范围速览保留在行内「覆盖」按钮 */
   var row = e.target.closest("tr[data-sv-row]");
   if(row && !e.target.closest("button,a,input,select,label")){ openVersionPage(row.dataset.svRow); return; }

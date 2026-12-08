@@ -52,12 +52,14 @@ public class VersionMemberService {
     private final ReleaseMapper releases;
     private final AppNotificationMapper notificationRows;
     private final ObjectMapper json;
+    private final ProjectVersionService versionService;
 
     public VersionMemberService(VersionMemberMapper members, ProjectVersionMapper versions,
                                 WorkspaceMemberMapper workspaceMembers, UserMapper users,
                                 ProjectAccessService projectAccess, ReleasePermissionService permissions,
                                 NotificationEventService notifications, ReleaseMapper releases,
-                                AppNotificationMapper notificationRows, ObjectMapper json) {
+                                AppNotificationMapper notificationRows, ObjectMapper json,
+                                ProjectVersionService versionService) {
         this.members = members;
         this.versions = versions;
         this.workspaceMembers = workspaceMembers;
@@ -68,11 +70,12 @@ public class VersionMemberService {
         this.releases = releases;
         this.notificationRows = notificationRows;
         this.json = json;
+        this.versionService = versionService;
     }
 
     public VersionMembersResponse list(String workspaceId, String versionId, String userId) {
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, version);
         List<VersionMemberView> manual = members.selectManual(workspaceId, versionId);
         List<VersionMemberView> owners = members.selectOwners(workspaceId, versionId);
         List<VersionMemberView> testers = members.selectTesters(workspaceId, versionId);
@@ -116,8 +119,8 @@ public class VersionMemberService {
             if (member == null) {
                 throw AppException.badRequest("只能加入本空间成员");
             }
-            if (!projectAccess.canView(workspaceId, target, version.getReqId())) {
-                throw AppException.badRequest("「" + displayName(target) + "」对项目不可见，无法接收版本提醒");
+            if (!versionService.canViewVersion(workspaceId, target, version)) {
+                throw AppException.badRequest("「" + displayName(target) + "」对版本覆盖的项目均不可见，无法接收版本提醒");
             }
             VersionMember row = new VersionMember();
             row.setVersionId(versionId);
@@ -152,6 +155,7 @@ public class VersionMemberService {
         List<String> related = members.selectRelatedUserIds(workspaceId, versionId);
         String title = "版本「" + version.getName() + "」进展提醒";
         String body = progressText(workspaceId, version);
+        List<String> coverage = versionService.coverageProjectIds(workspaceId, version);
         int recipients = 0;
         int delivered = 0;
         for (String userId : related) {
@@ -159,8 +163,8 @@ public class VersionMemberService {
                 continue;
             }
             recipients++;
-            if (notifications.notifyLinkedAs(userId, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
-                    "version_remind", title, body, "version", versionId, version.getReqId())) {
+            if (notifications.notifyLinkedAsAny(userId, workspaceId, UserNotificationPreferenceService.VERSION_WATCH,
+                    "version_remind", title, body, "version", versionId, version.getReqId(), coverage)) {
                 delivered++;
             }
         }
@@ -196,13 +200,14 @@ public class VersionMemberService {
             body.append("；当前共 ").append(members.countTasks(event.getWorkspaceId(), event.getVersionId()))
                     .append(" 项工作项。");
             String title = "版本「" + version.getName() + "」范围已更新";
+            List<String> coverage = versionService.coverageProjectIds(event.getWorkspaceId(), version);
             for (String userId : members.selectRelatedUserIds(event.getWorkspaceId(), event.getVersionId())) {
                 if (userId == null || userId.equals(event.getActorId())) {
                     continue;
                 }
-                notifications.notifyLinkedAs(userId, event.getWorkspaceId(),
+                notifications.notifyLinkedAsAny(userId, event.getWorkspaceId(),
                         UserNotificationPreferenceService.VERSION_WATCH, "version_scope",
-                        title, body.toString(), "version", event.getVersionId(), version.getReqId());
+                        title, body.toString(), "version", event.getVersionId(), version.getReqId(), coverage);
             }
         } catch (Exception e) {
             /* 提醒是增强能力：名单读取或投递失败不影响已经提交的范围变更 */
@@ -230,6 +235,7 @@ public class VersionMemberService {
             String body = open > 0
                     ? "计划 " + version.getTargetDate() + " 发布；仍有 " + open + " 个工作项未完成，请同步进展或调整排期。"
                     : "计划 " + version.getTargetDate() + " 发布；工作项已全部完成，但版本尚未发布，请确认发布记录或关闭版本。";
+            List<String> coverage = versionService.coverageProjectIds(version.getWorkspaceId(), version);
             for (String userId : related) {
                 if (userId == null) {
                     continue;
@@ -239,9 +245,9 @@ public class VersionMemberService {
                             "version_overdue", since) > 0) {
                         continue;
                     }
-                    if (notifications.notifyLinkedAs(userId, version.getWorkspaceId(),
+                    if (notifications.notifyLinkedAsAny(userId, version.getWorkspaceId(),
                             UserNotificationPreferenceService.VERSION_WATCH, "version_overdue",
-                            title, body, "version", version.getId(), version.getReqId())) {
+                            title, body, "version", version.getId(), version.getReqId(), coverage)) {
                         delivered++;
                     }
                 } catch (Exception e) {
@@ -266,7 +272,7 @@ public class VersionMemberService {
 
     private ProjectVersion requireManageable(String userId, String workspaceId, String versionId) {
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        versionService.assertViewVersion(workspaceId, userId, version);
         if (!"planned".equals(version.getStatus()) && !"active".equals(version.getStatus())) {
             throw AppException.badRequest("已发布、关闭或取消的版本不能调整相关人名单");
         }

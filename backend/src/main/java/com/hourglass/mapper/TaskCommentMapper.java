@@ -4,6 +4,7 @@ import com.hourglass.entity.TaskComment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Mapper
@@ -25,6 +26,10 @@ public interface TaskCommentMapper {
     int insertBatch(@Param("list") List<TaskComment> list);
 
     int deleteById(@Param("id") Long id);
+
+    /** 编辑评论：正文与编辑时间一起落库，作者/空间校验在服务层 */
+    int updateContent(@Param("id") Long id, @Param("content") String content,
+                      @Param("editedAt") LocalDateTime editedAt);
 
     int deleteByTaskIds(@Param("workspaceId") String workspaceId, @Param("taskIds") List<String> taskIds);
 

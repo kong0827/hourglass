@@ -971,7 +971,7 @@ function openMilestoneCreate(){
     }
     filterTasks();
   }
-  API.get("/api/versions", { reqId:reqId }).then(function(rows){
+  API.get("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
     /* 已关闭 / 已取消的版本不会再有 production 成功证据，不能作为发布型里程碑条件 */
     versions = (rows || []).filter(function(v){ return v.status !== "closed" && v.status !== "canceled"; });
     versionEl.innerHTML = versions.length
@@ -1809,7 +1809,7 @@ function loadProjectVersionOptions(reqId){
   if(!reqId || d.versionsReqId === reqId) return;
   d.versionsReqId = reqId;
   var gen = projectContentGen;
-  API.get("/api/versions", { reqId:reqId }).then(function(rows){
+  API.get("/api/versions", { reqId:reqId, includeCovering: 1 }).then(function(rows){
     if(gen !== projectContentGen || d.reqId !== reqId) return;
     d.versions = rows || [];
     paintProjectContent();

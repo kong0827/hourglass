@@ -29,13 +29,21 @@ import { icon } from "../core/icons.js";
   function demandNo(x) { return noText("DM", x.demandNo, x.id); }
   function planNo(x) { return noText("PL", x.planNo, x.id); }
 
-  /* ---- 日期：后端 LocalDate 给 "YYYY-MM-DD"，LocalDateTime 给 "YYYY-MM-DDTHH:mm:ss" ---- */
+  /* ---- 日期：后端 LocalDate 给 "YYYY-MM-DD"，LocalDateTime 给 "YYYY-MM-DDTHH:mm:ss"，
+     VersionRelease 的 occurredAt/recordedAt 是带字面 Z 的 UTC 串，必须按本地时区换算 ---- */
   function p2(n) { return n < 10 ? "0" + n : String(n); }
   function dateText(s) { return s ? String(s).slice(0, 10) : "—"; }
   function timeText(s) {
     if (!s) return "—";
-    var m = String(s).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-    return m ? (m[1] + " " + m[2]) : dateText(s);
+    var raw = String(s);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    var d = new Date(raw.replace(/(\.\d{3})\d+/, "$1"));
+    if (isNaN(d.getTime())) {
+      var m = raw.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+      return m ? (m[1] + " " + m[2]) : dateText(raw);
+    }
+    return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate())
+      + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
   }
   function mdText(s) { return s ? String(s).slice(5, 10) : "—"; }
   function periodText(d) {

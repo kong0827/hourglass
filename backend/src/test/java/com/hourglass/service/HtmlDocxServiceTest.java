@@ -5,8 +5,14 @@ import org.apache.poi.xwpf.usermodel.XWPFRun;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.Base64;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -16,6 +22,29 @@ public class HtmlDocxServiceTest {
 
     /* 1x1 透明 PNG，正文图片白名单认的格式 */
     private static final String PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    /** 生成指定像素尺寸的 PNG：用来核对缩放后的宽高比 */
+    private static String png(int w, int h) throws IOException {
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", out);
+        return Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    /** 取第一个图片的显示尺寸（EMU） */
+    private static long[] imageExtent(byte[] docx) throws Exception {
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            Matcher m = Pattern.compile("<(?:\\w+:)?extent\\s+cx=\"(\\d+)\" cy=\"(\\d+)\"")
+                    .matcher(doc.getDocument().getBody().xmlText());
+            assertTrue(m.find(), "document.xml 应有图片 extent");
+            return new long[]{Long.parseLong(m.group(1)), Long.parseLong(m.group(2))};
+        }
+    }
+
+    private static long emu(float px) {
+        /* 正文按 px→pt(×0.75)→EMU(×12700) 写入 */
+        return Math.round(px * 0.75d * 12700d);
+    }
 
     @Test
     public void exportKeepsTextTableAndEmbeddedImage() throws Exception {
@@ -98,6 +127,21 @@ public class HtmlDocxServiceTest {
         }
     }
 
+    /** 百分比宽度不是可比长度：视为未指定，不能按 pt 混算。 */
+    @Test
+    public void exportIgnoresPercentageCellWidth() throws Exception {
+        String html = "<table><tr><td style=\"width: 50%\">a</td><td style=\"width: 200px\">b</td></tr></table>";
+
+        byte[] docx = new HtmlDocxService().toDocx(html);
+        try (XWPFDocument doc = new XWPFDocument(new ByteArrayInputStream(docx))) {
+            org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblGrid grid =
+                    doc.getTables().get(0).getCTTbl().getTblGrid();
+            int first = ((java.math.BigInteger) grid.getGridColArray(0).getW()).intValue();
+            int second = ((java.math.BigInteger) grid.getGridColArray(1).getW()).intValue();
+            assertEquals(first, second, "百分比宽度视为未指定，列宽应回退等分");
+        }
+    }
+
     /** 不规则表格：colspan 整段要避开上方纵向合并区，不能压在合并格上。 */
     @Test
     public void exportShiftsSpanningCellPastVerticalMerge() throws Exception {
@@ -111,6 +155,42 @@ public class HtmlDocxServiceTest {
             assertEquals("D", table.getRow(1).getTableCells().get(3).getText());
             assertEquals(1, count(doc.getDocument().getBody().xmlText(), "gridSpan"));
         }
+    }
+
+    /** 正文里缩放过的图：width 属性优先，缺的 height 按原图比例补 */
+    @Test
+    public void exportHonorsResizedImageWidthAttribute() throws Exception {
+        String src = "data:image/png;base64," + png(100, 50);
+        byte[] docx = new HtmlDocxService().toDocx(
+                "<p><img src=\"" + src + "\" width=\"40\"></p>");
+
+        long[] ext = imageExtent(docx);
+        assertEquals(emu(40), ext[0], 1);
+        assertEquals(emu(20), ext[1], 1);
+    }
+
+    /** 行内 style 的宽高（SunEditor / Word 导入）同样要生效 */
+    @Test
+    public void exportHonorsInlineImageSizeStyle() throws Exception {
+        String src = "data:image/png;base64," + png(100, 50);
+        byte[] docx = new HtmlDocxService().toDocx(
+                "<p><img src=\"" + src + "\" style=\"width:200px;height:100px;\"></p>");
+
+        long[] ext = imageExtent(docx);
+        assertEquals(emu(200), ext[0], 1);
+        assertEquals(emu(100), ext[1], 1);
+    }
+
+    /** 放大到超过页宽仍收敛到上限，且保持比例 */
+    @Test
+    public void exportClampsOversizedImageWhileKeepingRatio() throws Exception {
+        String src = "data:image/png;base64," + png(100, 100);
+        byte[] docx = new HtmlDocxService().toDocx(
+                "<p><img src=\"" + src + "\" width=\"900\" height=\"300\"></p>");
+
+        long[] ext = imageExtent(docx);
+        assertEquals(emu(600), ext[0], 1);
+        assertEquals(emu(200), ext[1], 1);
     }
 
     private static int count(String text, String needle) {

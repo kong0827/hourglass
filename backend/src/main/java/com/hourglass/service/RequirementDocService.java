@@ -410,6 +410,56 @@ public class RequirementDocService {
         }
     }
 
+    /**
+     * 只读热文档的显式优化：不改标题 / 可见范围，只把正文内联图片转成附件并保存。
+     * 与「编辑后完成」同一转换口径和乐观锁；没有内联图或转换失败时不动库。
+     */
+    @Transactional
+    public java.util.Map<String, Object> optimizeInlineImages(String userId, String workspaceId, String id) {
+        RequirementDoc d = getVisible(workspaceId, userId, id);
+        assertDocEdit(workspaceId, userId, d);
+        String format = d.getFormat() == null ? "markdown" : d.getFormat();
+        boolean sheet = "sheet".equals(format);
+        String before = sheet ? d.getSheetContent() : d.getContent();
+        int images = countInlineImages(before);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        out.put("format", format);
+        out.put("images", images);
+        out.put("converted", 0);
+        out.put("beforeBytes", before == null ? 0 : before.length());
+        out.put("afterBytes", before == null ? 0 : before.length());
+        out.put("savedBytes", 0);
+        if (images == 0 || inlineImages == null) {
+            return out;
+        }
+        extractInlineImages(userId, workspaceId, d);
+        String after = sheet ? d.getSheetContent() : d.getContent();
+        if (after == null || after.equals(before)) {
+            return out;
+        }
+        if (docMapper.update(d, d.getUpdatedAt()) == 0) {
+            throw AppException.conflict("文档已被他人修改，请刷新后重试");
+        }
+        int converted = Math.max(0, images - countInlineImages(after));
+        out.put("converted", converted);
+        out.put("afterBytes", after.length());
+        out.put("savedBytes", Math.max(0, before.length() - after.length()));
+        workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
+                "把 " + converted + " 张内联图片转为附件存储");
+        return out;
+    }
+
+    private static int countInlineImages(String text) {
+        if (text == null) {
+            return 0;
+        }
+        int n = 0;
+        for (int i = text.indexOf("data:image/"); i >= 0; i = text.indexOf("data:image/", i + 11)) {
+            n++;
+        }
+        return n;
+    }
+
     /** 复制文档：把正文与表格快照里引用的图片各复制一份，并改写副本中的地址 */
     private String[] cloneDocImages(String userId, String workspaceId, String srcDocId, String newDocId,
                                     String content, String sheetContent) {
@@ -2059,14 +2109,20 @@ public class RequirementDocService {
             /* Word 导入把图片尺寸写成行内 width/height（pt），filterStyles 已放行；
                filterImages 清属性会把它们一起清掉，导致正文只剩裸 <img>，编辑态缩成默认小图 */
             String styleSize = imgSizeStyle(img.attr("style"));
+            /* 阅读/编辑/导出生成的正文明细图用 width/height 属性表达缩放后的显示尺寸
+               （Univer 拖拽、Markdown 宽度工具条），同样不能在清洗时丢掉 */
+            String attrSize = imgSizeAttrs(img);
             img.clearAttributes();
             img.attr("src", src);
             if (!alt.isEmpty()) {
                 img.attr("alt", alt);
             }
             applyImgSize(img, dataSize);
-            if (!img.hasAttr("style") && !styleSize.isEmpty()) {
-                img.attr("style", styleSize);
+            if (!img.hasAttr("style")) {
+                String merged = mergeImgSize(styleSize, attrSize);
+                if (!merged.isEmpty()) {
+                    img.attr("style", merged);
+                }
             }
         }
     }
@@ -2099,6 +2155,57 @@ public class RequirementDocService {
             sb.append("height:").append(h).append(";");
         }
         return sb.toString();
+    }
+
+    /** img 的 width/height 属性折算成行内样式（px），百分比与非法值忽略 */
+    private static String imgSizeAttrs(org.jsoup.nodes.Element img) {
+        StringBuilder sb = new StringBuilder();
+        String w = imgCssLength(img.attr("width"), false);
+        if (w != null && w.indexOf('%') < 0) {
+            sb.append("width:").append(w).append(";");
+        }
+        String h = imgCssLength(img.attr("height"), true);
+        if (h != null && h.indexOf('%') < 0) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    /** 合并两段只含宽高的行内样式：first 优先，second 只补缺的那一项 */
+    private static String mergeImgSize(String first, String second) {
+        String w = styleProp(first, "width");
+        String h = styleProp(first, "height");
+        if (w == null) {
+            w = styleProp(second, "width");
+        }
+        if (h == null) {
+            h = styleProp(second, "height");
+        }
+        StringBuilder sb = new StringBuilder();
+        if (w != null) {
+            sb.append("width:").append(w).append(";");
+        }
+        if (h != null) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    private static String styleProp(String style, String name) {
+        if (style == null || style.isEmpty()) {
+            return null;
+        }
+        for (String part : style.split(";")) {
+            int i = part.indexOf(':');
+            if (i <= 0) {
+                continue;
+            }
+            if (name.equalsIgnoreCase(part.substring(0, i).trim())) {
+                String v = part.substring(i + 1).trim();
+                return v.isEmpty() ? null : v;
+            }
+        }
+        return null;
     }
 
     private static final java.util.regex.Pattern IMG_LENGTH =

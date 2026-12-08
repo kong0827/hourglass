@@ -97,15 +97,64 @@ public class VersionPhaseService {
     }
 
     public VersionStatsResponse versionStats(String workspaceId, String reqId, String userId) {
+        return versionStats(workspaceId, reqId, userId, false);
+    }
+
+    /**
+     * includeCovering=true：版本列表与工作项/需求统计补上覆盖本项目的集级版本。
+     * 覆盖项目成员即使看不到版本所属容器，也能读到其可见项目的那部分数据。
+     */
+    public VersionStatsResponse versionStats(String workspaceId, String reqId, String userId, boolean includeCovering) {
         Requirement req = requireProject(workspaceId, reqId);
-        projectAccess.assertView(workspaceId, userId, reqId);
-        return versionStats(workspaceId, req, versionMapper.selectByReq(workspaceId, reqId),
-                versionTaskMapper.selectStatsByReq(workspaceId, reqId), branchBriefs(workspaceId), userId);
+        if (!includeCovering) {
+            projectAccess.assertView(workspaceId, userId, reqId);
+            return versionStats(workspaceId, req, versionMapper.selectByReq(workspaceId, reqId),
+                    versionTaskMapper.selectStatsByReq(workspaceId, reqId),
+                    demandMapper.selectByReq(workspaceId, reqId), branchBriefs(workspaceId), userId);
+        }
+        List<ProjectVersion> versions = versionMapper.selectByReqCovering(workspaceId, reqId);
+        List<String> coverage = new ArrayList<String>();
+        coverage.add(reqId);
+        List<String> versionIds = new ArrayList<String>();
+        for (ProjectVersion version : versions) {
+            versionIds.add(version.getId());
+            if (versionProjects != null) {
+                List<String> ids = versionProjects.selectProjectIds(workspaceId, version.getId());
+                if (ids != null) {
+                    for (String projectId : ids) {
+                        if (!coverage.contains(projectId)) {
+                            coverage.add(projectId);
+                        }
+                    }
+                }
+            }
+        }
+        projectAccess.assertViewAny(workspaceId, userId, coverage, "项目不存在或你没有访问权限");
+        List<Task> tasks = new ArrayList<Task>(versionTaskMapper.selectStatsByReq(workspaceId, reqId));
+        if (!versionIds.isEmpty()) {
+            for (Task task : versionTaskMapper.selectStatsByVersions(workspaceId, versionIds)) {
+                if (task.getReqId() == null || task.getReqId().equals(reqId)
+                        || projectAccess.canView(workspaceId, userId, task.getReqId())) {
+                    tasks.add(task);
+                }
+            }
+        }
+        List<Demand> demands = new ArrayList<Demand>();
+        if (!versionIds.isEmpty()) {
+            for (Demand demand : demandMapper.selectByVersions(workspaceId, versionIds)) {
+                if (demand.getReqId() == null || demand.getReqId().equals(reqId)
+                        || projectAccess.canView(workspaceId, userId, demand.getReqId())) {
+                    demands.add(demand);
+                }
+            }
+        }
+        return versionStats(workspaceId, req, versions, tasks, demands, branchBriefs(workspaceId), userId);
     }
 
     /** 总览复用：项目、版本、任务数据由调用方一次取好，避免逐视图重复查询；分支简表也由总览一次取好共用 */
     private VersionStatsResponse versionStats(String workspaceId, Requirement req,
                                               List<ProjectVersion> versions, List<Task> tasks,
+                                              List<Demand> demands,
                                               Map<String, DevBranch> branchBriefs, String userId) {
         String reqId = req.getId();
         versionTaskMapper.enrichTasks(workspaceId, tasks);
@@ -120,7 +169,7 @@ public class VersionPhaseService {
         }
 
         Map<String, int[]> demandCounts = new HashMap<String, int[]>();
-        for (Demand d : demandMapper.selectByReq(workspaceId, reqId)) {
+        for (Demand d : demands) {
             if (d.getVersionId() == null || "closed".equals(d.getStatus())
                     || "rej".equals(d.getStatus()) || "canceled".equals(d.getStatus())) {
                 continue;
@@ -141,16 +190,33 @@ public class VersionPhaseService {
         fillBucket(resp.getUnbound(), unbound);
         resp.getUnbound().setBranches(branchStatsOf(unbound.tasks, branchBriefs));
         boolean identified = userId != null && !userId.trim().isEmpty();
-        boolean canManage = identified && permissions.canManageRelease(userId, workspaceId, reqId);
-        List<VersionRelease> projectRecords = versionTaskMapper.selectReleaseRecordsByReq(workspaceId, reqId);
+        /* 版本归属项目可能不是当前查看项目（集级版本挂在容器项目下），按归属逐项取发布记录与承诺基线 */
+        List<String> ownerReqIds = new ArrayList<String>();
+        for (ProjectVersion version : versions) {
+            String owner = version.getReqId() == null ? reqId : version.getReqId();
+            if (!ownerReqIds.contains(owner)) ownerReqIds.add(owner);
+        }
+        if (ownerReqIds.isEmpty()) ownerReqIds.add(reqId);
+        List<VersionRelease> projectRecords = new ArrayList<VersionRelease>();
         Map<String, List<VersionRelease>> recordsByVersion = new HashMap<String, List<VersionRelease>>();
-        for (VersionRelease record : projectRecords)
-            recordsByVersion.computeIfAbsent(record.getVersionId(), key -> new ArrayList<VersionRelease>()).add(record);
         Map<String, List<com.hourglass.entity.VersionCommitmentTask>> commitmentByVersion =
                 new HashMap<String, List<com.hourglass.entity.VersionCommitmentTask>>();
-        for (com.hourglass.entity.VersionCommitmentTask row : commitmentMapper.selectByReq(workspaceId, reqId)) {
-            commitmentByVersion.computeIfAbsent(row.getVersionId(), key -> new ArrayList<>()).add(row);
+        for (String ownerReqId : ownerReqIds) {
+            List<VersionRelease> ownerRecords = versionTaskMapper.selectReleaseRecordsByReq(workspaceId, ownerReqId);
+            if (ownerRecords != null) {
+                projectRecords.addAll(ownerRecords);
+                for (VersionRelease record : ownerRecords)
+                    recordsByVersion.computeIfAbsent(record.getVersionId(), key -> new ArrayList<VersionRelease>()).add(record);
+            }
+            List<com.hourglass.entity.VersionCommitmentTask> ownerCommitments =
+                    commitmentMapper.selectByReq(workspaceId, ownerReqId);
+            if (ownerCommitments != null) {
+                for (com.hourglass.entity.VersionCommitmentTask row : ownerCommitments) {
+                    commitmentByVersion.computeIfAbsent(row.getVersionId(), key -> new ArrayList<>()).add(row);
+                }
+            }
         }
+        Map<String, Boolean> manageableByOwner = new HashMap<String, Boolean>();
         for (ProjectVersion version : versions) {
             VersionStatsResponse.VersionStat stat = new VersionStatsResponse.VersionStat();
             stat.setId(version.getId());
@@ -194,8 +260,14 @@ public class VersionPhaseService {
             }
             stat.setEffectiveProductionTaskCount(effective);
             boolean ended = "closed".equals(version.getStatus()) || "canceled".equals(version.getStatus());
-            stat.setCanManageReleasePlan(canManage && !ended);
-            stat.setCanPublish(canManage && !ended);
+            String ownerReqId = version.getReqId() == null ? reqId : version.getReqId();
+            Boolean ownerManageable = manageableByOwner.get(ownerReqId);
+            if (ownerManageable == null) {
+                ownerManageable = identified && permissions.canManageRelease(userId, workspaceId, ownerReqId);
+                manageableByOwner.put(ownerReqId, ownerManageable);
+            }
+            stat.setCanManageReleasePlan(ownerManageable && !ended);
+            stat.setCanPublish(ownerManageable && !ended);
             stat.setPreLaunchCount(0);
             Agg agg = aggOf(byVersion, version.getId());
             stat.setTaskCount(agg.tasks.size());
@@ -299,7 +371,15 @@ public class VersionPhaseService {
             }
             for (CrossProjectVersionRow row : rows) {
                 List<com.hourglass.dto.VersionCoverageView> coverage = grouped.get(row.getVersionId());
-                row.setCoverageProjects(coverage == null ? Collections.emptyList() : coverage);
+                List<com.hourglass.dto.VersionCoverageView> visible = new ArrayList<com.hourglass.dto.VersionCoverageView>();
+                if (coverage != null) {
+                    for (com.hourglass.dto.VersionCoverageView view : coverage) {
+                        if (projectAccess.canView(workspaceId, userId, view.getProjectId())) {
+                            visible.add(view);
+                        }
+                    }
+                }
+                row.setCoverageProjects(visible);
             }
         }
         return rows;
@@ -364,8 +444,10 @@ public class VersionPhaseService {
             }
             List<Task> projectTasks = versionTaskMapper.selectStatsByReq(workspaceId, p.getId());
             PhaseStatsResponse ps = phaseStats(workspaceId, p, projectTasks, userId, userNameCache);
+            /* 管理总览按项目贡献口径：只算本项目任务与需求，不并入覆盖项目 */
             VersionStatsResponse vs = versionStats(workspaceId, p,
-                    versionMapper.selectByReq(workspaceId, p.getId()), projectTasks, branchBriefs, userId);
+                    versionMapper.selectByReq(workspaceId, p.getId()), projectTasks,
+                    demandMapper.selectByReq(workspaceId, p.getId()), branchBriefs, userId);
 
             VersionOverviewResponse.ProjectOverview po = new VersionOverviewResponse.ProjectOverview();
             po.setReqId(p.getId());
@@ -481,7 +563,33 @@ public class VersionPhaseService {
         if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
             throw AppException.notFound("版本不存在：" + versionId);
         }
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        List<String> coverage = new ArrayList<String>();
+        if (version.getReqId() != null) {
+            coverage.add(version.getReqId());
+        }
+        if (versionProjects != null) {
+            List<String> ids = versionProjects.selectProjectIds(workspaceId, version.getId());
+            if (ids != null) {
+                for (String projectId : ids) {
+                    if (!coverage.contains(projectId)) {
+                        coverage.add(projectId);
+                    }
+                }
+            }
+        }
+        /* 发布说明会列出覆盖项目的全部工作项与需求：覆盖项目全部可见才可读，
+           只可见部分项目时仍可在版本统计里看到自己那部分 */
+        for (String projectId : coverage) {
+            try {
+                projectAccess.assertView(workspaceId, userId, projectId);
+            } catch (com.hourglass.common.AppException ex) {
+                if (ex.getCode() == 404) {
+                    throw com.hourglass.common.AppException.notFound(
+                            "该版本覆盖的项目中有你无权查看的项目；发布说明仅对可见全部覆盖项目的成员开放");
+                }
+                throw ex;
+            }
+        }
         VersionRelease record = latestSuccess(releaseMapper.selectRecords(workspaceId, versionId));
         if (record != null) return snapshotReleaseNote(workspaceId, record);
         ReleaseNoteResponse resp = new ReleaseNoteResponse();
@@ -491,7 +599,9 @@ public class VersionPhaseService {
         resp.setGeneratedAt(version.getReleasedAt() != null
                 ? version.getReleasedAt().toLocalDate() : LocalDate.now());
 
-        List<Task> all = versionTaskMapper.selectStatsByReq(workspaceId, version.getReqId());
+        /* 集级版本按 version_task 取绑定任务，跨覆盖项目；不再按 owner 项目过滤 */
+        List<Task> all = versionTaskMapper.selectStatsByVersions(workspaceId,
+                Collections.singletonList(versionId));
         versionTaskMapper.enrichTasks(workspaceId, all);
         publications.enrichTasks(workspaceId, all);
         int done = 0;

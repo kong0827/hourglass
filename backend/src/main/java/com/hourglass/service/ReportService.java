@@ -67,6 +67,9 @@ public class ReportService {
     private final ProjectAccessService projectAccess;
     private final NotificationEventService notificationEvents;
     private final TransactionTemplate tx;
+    /** 集级版本覆盖项目；缺省时按版本自身 req_id 判定。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionProjectMapper versionProjects;
 
     public ReportService(ReportSubscriptionMapper mapper, TaskMapper taskMapper,
                          VersionTaskMapper versionTaskMapper, WorkspaceMapper workspaceMapper,
@@ -212,9 +215,11 @@ public class ReportService {
             return sendWeekly(sub, false);
         }
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        /* 报告内容含版本范围工作项，必须与版本页同口径校验项目可见性；不可见按不存在处理 */
-        if (!projectAccess.canView(workspaceId, userId, version.getReqId())) {
-            throw AppException.notFound("版本不存在或你没有访问权限");
+        /* 报告内容含版本范围工作项与标题，属整版本口径：覆盖项目全部可见才发，避免带出未授权项目的内容 */
+        for (String projectId : coverageProjectIds(workspaceId, version)) {
+            if (!projectAccess.canView(workspaceId, userId, projectId)) {
+                throw AppException.notFound("版本不存在或你没有访问权限");
+            }
         }
         String projectName = null;
         Requirement req = reqMapper.selectById(version.getReqId());
@@ -234,6 +239,15 @@ public class ReportService {
             throw AppException.badRequest("版本不存在");
         }
         return version;
+    }
+
+    private List<String> coverageProjectIds(String workspaceId, ProjectVersion version) {
+        List<String> ids = versionProjects == null
+                ? null : versionProjects.selectProjectIds(workspaceId, version.getId());
+        if (ids == null || ids.isEmpty()) {
+            return java.util.Collections.singletonList(version.getReqId());
+        }
+        return ids;
     }
 
     /* ---------------------------------------------------------------- 周报 */

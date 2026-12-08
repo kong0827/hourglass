@@ -204,6 +204,12 @@ public class TaskController {
         return ApiResult.ok(commandService.update(ctx.getUserId(), ctx.getWsId(), id, req));
     }
 
+    /** 复制工作项：复用字段与关联，流转状态/进度/子记录不复制，新项从待处理开始 */
+    @PostMapping("/api/tasks/{id}/copy")
+    public ApiResult<Task> copy(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(commandService.copy(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
     @PostMapping("/api/tasks/{id}/move")
     public ApiResult<Map<String, Object>> move(@PathVariable String id, @Valid @RequestBody TaskMoveRequest req,
                                                @CurrentWorkspace WorkspaceCtx ctx) {

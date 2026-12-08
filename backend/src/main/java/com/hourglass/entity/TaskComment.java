@@ -17,6 +17,8 @@ public class TaskComment {
     private String authorName;
     private String content;
     private LocalDateTime createdAt;
+    /** 最近一次编辑时间：空=未编辑，列表据此显示「已编辑」 */
+    private LocalDateTime editedAt;
 
     /** 非表字段：作者当前显示名（联表取，优先于快照） */
     private String currentAuthorName;

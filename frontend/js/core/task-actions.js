@@ -50,6 +50,24 @@ function openTaskById(id, opts){
     return false;
   });
 }
+/* 复制工作项：服务端复用字段与关联，新项从待处理开始；抽屉里复制不抢占当前表单 */
+function copyTask(taskId){
+  var t = taskById(taskId);
+  if(!t) return;
+  API.post("/api/tasks/" + encodeURIComponent(taskId) + "/copy").then(function(nt){
+    if(!nt || !nt.id){ toast("复制失败，请稍后重试", "warn"); return; }
+    loadBoard({silent:true});
+    loadReqs();
+    refreshListIfOpen();
+    refreshCalendarIfOpen();
+    refreshGanttIfOpen();
+    try{ window.dispatchEvent(new CustomEvent("ds:task-saved", { detail:{ id:nt.id, created:true } })); }catch(e){ /* noop */ }
+    if(!rt.editingId){ openTaskDrawer(null, nt); return; }
+    toastAction("已复制为「" + nt.title + "」", "打开", function(){ openTaskDrawer(null, nt); }, "", 8000);
+  }).catch(function(ex){
+    toast(ex && ex.message ? ex.message : "复制失败，请稍后重试", "warn");
+  });
+}
 function hashParam(name){
   var h = String(window.location.hash || "");
   var q = h.indexOf("?");
@@ -132,8 +150,9 @@ function setTaskDue(taskId, dueDate){
   var before = t.dueDate || null;
   patchTaskMirrors(t, {dueDate: dueDate});            // 乐观更新
   repaintTaskPatch();
-  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, {dueDate: dueDate})).then(function(){
+  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, {dueDate: dueDate})).then(function(nt){
     if(dueSeqByTask[taskId] !== seq) return;
+    if(nt && nt.updatedAt) patchTaskMirrors(t, {updatedAt: nt.updatedAt});
     toast(dueDate ? ("已改期至 " + fmtFull(parseDate(dueDate))) : "已清除截止日期", dueDate ? "fs" : "warn");
     refreshAfterTaskPatch(taskId);
     refreshCalendarIfOpen();
@@ -143,6 +162,7 @@ function setTaskDue(taskId, dueDate){
     patchTaskMirrors(t, {dueDate: before});            // 失败回滚
     repaintTaskPatch();
     toast(ex.message || "改期失败", "bad");
+    if(ex.code === 409) refreshAfterTaskPatch(taskId);
   });
 }
 var runningTimerSeq = 0;
@@ -406,8 +426,9 @@ function setTaskPriority(taskId, priority){
   var before = t.priority || null;
   patchTaskMirrors(t, {priority: priority});
   repaintTaskPatch();
-  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, {priority: priority})).then(function(){
+  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, {priority: priority})).then(function(nt){
     if(priSeqByTask[taskId] !== seq) return;
+    if(nt && nt.updatedAt) patchTaskMirrors(t, {updatedAt: nt.updatedAt});
     toast("优先级已改为 " + priName(priority), "fs");
     refreshAfterTaskPatch(taskId);
   }).catch(function(ex){
@@ -415,6 +436,7 @@ function setTaskPriority(taskId, priority){
     patchTaskMirrors(t, {priority: before});
     repaintTaskPatch();
     toast(ex.message || "改优先级失败", "bad");
+    if(ex.code === 409) refreshAfterTaskPatch(taskId);
   });
 }
 function openPriorityMenu(anchor, taskId){
@@ -464,8 +486,9 @@ function setTaskOwner(taskId, name, userId){
   var patch = {owner: name || null, ownerUserId: userId || null};
   patchTaskMirrors(t, patch);
   repaintTaskPatch();
-  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, patch)).then(function(){
+  API.put("/api/tasks/" + encodeURIComponent(taskId), taskPayloadWith(t, patch)).then(function(nt){
     if(ownerSeqByTask[taskId] !== seq) return;
+    if(nt && nt.updatedAt) patchTaskMirrors(t, {updatedAt: nt.updatedAt});
     toast(name ? ("负责人已改为「" + name + "」") : "已清除负责人", "fs");
     refreshAfterTaskPatch(taskId);
   }).catch(function(ex){
@@ -473,6 +496,7 @@ function setTaskOwner(taskId, name, userId){
     patchTaskMirrors(t, before);
     repaintTaskPatch();
     toast(ex.message || "改负责人失败", "bad");
+    if(ex.code === 409) refreshAfterTaskPatch(taskId);
   });
 }
 function openOwnerMenu(anchor, taskId){
@@ -492,9 +516,15 @@ function openOwnerMenu(anchor, taskId){
       return '<button class="menu-item" type="button" data-owner-set="' + esc(o.id) + '" data-name="' + esc(o.name) + '" title="' + esc(label) + '">' +
         avatarHTML(o.name, "sm") + '<span style="white-space:normal">' + esc(label) + '</span>' +
         (on ? '<span class="k">当前</span>' : '') + '</button>';
-    }).join("") : '<div class="menu-note">当前项目没有可指派成员</div>');
+    }).join("") : '<div class="menu-note">当前项目没有可指派成员</div>') +
+      ((curId || t.owner) ? '<div class="menu-sep"></div><button class="menu-item" type="button" data-owner-clear>清除负责人<span class="k">未分配</span></button>' : '');
   }
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-owner-clear]")){
+      UI.closeAllPops();
+      setTaskOwner(taskId, null, null);
+      return;
+    }
     var b = e.target.closest("[data-owner-set]");
     if(!b) return;
     UI.closeAllPops();
@@ -569,6 +599,9 @@ function openCardMenu(anchor, taskId){
   var closeBlocked = !isDone && isDefectClose(t, "done") && !canCloseBug(t);
   var running = !!(state.runningTimer && state.runningTimer.taskId === t.id);
   var html = '<button class="menu-item" type="button" data-cm="open">' + icon("edit", 14) + '打开详情</button>';
+  if(canCreateNow()){
+    html += '<button class="menu-item" type="button" data-cm="clone">' + icon("copy", 14) + '复制工作项</button>';
+  }
   if(editable && isCanceled){
     html += '<button class="menu-item" type="button" data-cm="restore">' + icon("undo", 14) +
       '恢复到「' + esc(t.cancelFrom ? colName(t.cancelFrom) : "第一个开列") + '」</button>';
@@ -589,15 +622,27 @@ function openCardMenu(anchor, taskId){
     '<button class="menu-item" type="button" data-cm="copy">' + icon("copy", 14) + '复制标题</button>' +
     '<button class="menu-item" type="button" data-cm="link">' + icon("extlink", 14) + '复制工作项链接</button>';
   var others = editable && !isCanceled ? COLUMNS.filter(function(c){ return c.id !== t.boardColumn; }) : [];
-  if(others.length){
-    html += '<div class="menu-sep"></div><div class="menu-title">移动到</div>';
-    others.forEach(function(c){
+  var wsId = t.workspaceId || (rt.currentWs && rt.currentWs.id);
+  /* 与状态 chip 菜单同口径：把「需原因 / 受限」直接标在目标列上，
+     用户不用先点一次撞到规则弹窗才知道 */
+  function moveButtonsHTML(){
+    return others.map(function(c){
       var blocked = c.id === "done" && isDefectClose(t, c.id) && !canCloseBug(t);
-      html += '<button class="menu-item" type="button" data-cm-move="' + esc(c.id) + '"' +
-        (blocked ? ' disabled title="缺陷只能由测试人员或管理员关闭"' : '') + '>' +
+      var rule = blocked ? "deny" : ruleFor(wsId, t.boardColumn, c.id);
+      var tip = blocked ? "缺陷只能由测试人员或管理员关闭"
+        : rule === "deny" ? "该流转被限制，需空间主 / 管理员强制"
+        : rule === "reason" ? "该流转需要填写原因"
+        : "移动到「" + c.name + "」";
+      return '<button class="menu-item" type="button" data-cm-move="' + esc(c.id) + '"' +
+        (blocked ? ' disabled' : '') + ' title="' + esc(tip) + '">' +
         '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></span>' +
-        esc(c.name) + (blocked ? '<span class="k">仅测试/管理员</span>' : '') + '</button>';
-    });
+        esc(c.name) +
+        (blocked ? '<span class="k">仅测试/管理员</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : '') +
+        '</button>';
+    }).join("");
+  }
+  if(others.length){
+    html += '<div class="menu-sep"></div><div class="menu-title">移动到</div><div data-card-moves>' + moveButtonsHTML() + '</div>';
   }
   if(editable){
     html += '<div class="menu-sep"></div>';
@@ -623,6 +668,7 @@ function openCardMenu(anchor, taskId){
       }
       UI.closeAllPops();
       if(k === "open") openTaskDrawer(null, t);
+      else if(k === "clone") copyTask(t.id);
       else if(k === "done") toggleTaskDone(t.id);
       else if(k === "timer") toggleTaskTimer(t.id);
       else if(k === "copy") copyToClipboard(t.title, "标题已复制到剪贴板");
@@ -638,6 +684,14 @@ function openCardMenu(anchor, taskId){
     }
   });
   UI.openPop(el, anchor, {align:"left", onClose: function(){ el.remove(); }});
+  if(others.length){
+    /* 规则首次读取是异步的：先按默认规则开菜单，拿到矩阵后原地补上标记 */
+    loadRules(wsId).then(function(){
+      if(!el.isConnected) return;
+      var box = el.querySelector("[data-card-moves]");
+      if(box) box.innerHTML = moveButtonsHTML();
+    }).catch(function(){});
+  }
 }
 
 /* ===== 终态「已取消」：卡片菜单 / 抽屉 footer 共用同一套取消与恢复 ===== */
@@ -822,4 +876,4 @@ document.addEventListener("click", function(e){
   e.stopPropagation();
 }, true);
 
-export { handleDeepLink, hashParam, loadRunningTimer, moveTaskToColumn, openCancelDialog, openCardMenu, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, restoreCanceled, setTaskOwner, setTaskPriority, taskLink, toggleTaskDone, toggleTaskTimer };
+export { copyTask, handleDeepLink, hashParam, loadRunningTimer, moveTaskToColumn, openCancelDialog, openCardMenu, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, restoreCanceled, setTaskOwner, setTaskPriority, taskLink, toggleTaskDone, toggleTaskTimer };

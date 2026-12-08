@@ -204,6 +204,8 @@ public class BackupData {
         private String commitmentAt;
         /** 开发启动时冻结的工作项与预估，导入时按任务 ID 映射回指 */
         private List<BackupCommitment> commitment;
+        /** 集级版本覆盖项目（含归属项目）；旧备份没有该字段时只覆盖 reqId */
+        private List<String> projectIds;
         private String createdAt;
         private String updatedAt;
     }
@@ -385,6 +387,8 @@ public class BackupData {
         private String authorName;
         private String content;
         private String createdAt;
+        /** 最近一次编辑时间；旧备份缺省为空，导入后仍按未编辑展示 */
+        private String editedAt;
     }
 
     @Data

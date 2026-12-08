@@ -57,12 +57,16 @@
       (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
         INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
        WHERE vt.workspace_id = project_version.workspace_id AND vt.version_id = project_version.id
-         AND t.req_id = project_version.req_id AND t.deleted_at IS NULL
+         AND (t.req_id = project_version.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = project_version.workspace_id AND vp.version_id = project_version.id
+                 AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
          AND t.board_column &lt;&gt; 'canceled') AS taskCount,
       (SELECT COUNT(DISTINCT vt.task_id) FROM version_task vt
         INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
        WHERE vt.workspace_id = project_version.workspace_id AND vt.version_id = project_version.id
-         AND t.req_id = project_version.req_id AND t.deleted_at IS NULL
+         AND (t.req_id = project_version.req_id OR EXISTS (SELECT 1 FROM version_project vp
+               WHERE vp.workspace_id = project_version.workspace_id AND vp.version_id = project_version.id
+                 AND vp.project_id = t.req_id)) AND t.deleted_at IS NULL
          AND t.board_column = 'done') AS doneCount
     FROM project_version
     WHERE workspace_id = #{workspaceId}

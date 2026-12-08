@@ -84,9 +84,11 @@ public class BackupExportService {
     private final com.hourglass.mapper.DemandCommentMapper demandCommentMapper;
     private final com.hourglass.mapper.DocTemplateMapper docTemplateMapper;
     private final com.hourglass.mapper.CaseCommentMapper caseCommentMapper;
+    private final com.hourglass.mapper.VersionProjectMapper versionProjectMapper;
 
     public BackupExportService(TaskMapper taskMapper, RequirementMapper reqMapper, SubtaskMapper subtaskMapper, TagMapper tagMapper, TimeLogMapper timeLogMapper, BoardColumnMapper boardColumnMapper, CategoryMapper categoryMapper, TaskCommentMapper commentMapper, TestCaseMapper testCaseMapper, TestCaseRunMapper testCaseRunMapper, com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper, RequirementDocCommentMapper docCommentMapper, RequirementDocMapper requirementDocMapper, DevBranchMapper devBranchMapper, TaskDependencyMapper dependencyMapper, TaskBaselineMapper baselineMapper, ProjectVersionMapper versionMapper, VersionTaskMapper versionTaskMapper, DemandMapper demandMapper, com.hourglass.mapper.VersionCommitmentMapper commitmentMapper, com.hourglass.mapper.DocTemplateMapper docTemplateMapper, com.hourglass.mapper.DemandCommentMapper demandCommentMapper,
-                                              com.hourglass.mapper.CaseCommentMapper caseCommentMapper) {
+                                              com.hourglass.mapper.CaseCommentMapper caseCommentMapper,
+                                              com.hourglass.mapper.VersionProjectMapper versionProjectMapper) {
         this.taskMapper = taskMapper;
         this.reqMapper = reqMapper;
         this.subtaskMapper = subtaskMapper;
@@ -110,6 +112,7 @@ public class BackupExportService {
         this.demandCommentMapper = demandCommentMapper;
         this.commitmentMapper = commitmentMapper;
         this.docTemplateMapper = docTemplateMapper;
+        this.versionProjectMapper = versionProjectMapper;
     }
 
     public BackupData export(String workspaceId) {
@@ -269,6 +272,7 @@ public class BackupExportService {
             bc.setAuthorName(c.getAuthorName());
             bc.setContent(c.getContent());
             bc.setCreatedAt(c.getCreatedAt() == null ? null : c.getCreatedAt().format(ISO_TS));
+            bc.setEditedAt(c.getEditedAt() == null ? null : c.getEditedAt().format(ISO_TS));
             comments.add(bc);
         }
         data.setComments(comments);
@@ -398,6 +402,9 @@ public class BackupExportService {
             bv.setEndReason(v.getEndReason());
             bv.setCommitmentAt(v.getCommitmentAt() == null ? null : v.getCommitmentAt().format(ISO_TS));
             bv.setCommitment(commitmentByVersion.get(v.getId()));
+            /* 集级版本：导出覆盖项目，导入时按项目映射回指；空表示只覆盖版本自身 req_id */
+            List<String> coverageIds = versionProjectMapper.selectProjectIds(workspaceId, v.getId());
+            bv.setProjectIds(coverageIds == null || coverageIds.isEmpty() ? null : coverageIds);
             bv.setCreatedAt(v.getCreatedAt() == null ? null : v.getCreatedAt().format(ISO_TS));
             bv.setUpdatedAt(v.getUpdatedAt() == null ? null : v.getUpdatedAt().format(ISO_TS));
             versions.add(bv);

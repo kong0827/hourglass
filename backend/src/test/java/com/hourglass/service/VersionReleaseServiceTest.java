@@ -240,8 +240,8 @@ class VersionReleaseServiceTest {
         assertEquals(TIME.toLocalDateTime(), saved.getOccurredAt()); assertTrue(saved.getRecordedAt().isAfter(saved.getOccurredAt()));
         verifyNoInteractions(notifications); assertEquals(1, TransactionSynchronizationManager.getSynchronizations().size());
         TransactionSynchronizationManager.getSynchronizations().forEach(s -> s.afterCommit());
-        verify(notifications).notifyLinkedAs(anyString(), eq("W"), anyString(), eq("version_released"),
-                anyString(), anyString(), anyString(), eq("V"), eq("P"));
+        verify(notifications).notifyLinkedAsAny(anyString(), eq("W"), anyString(), eq("version_released"),
+                anyString(), anyString(), eq("version"), eq("V"), eq("P"), eq(Collections.singletonList("P")));
         verify(versions, never()).update(any());
         verify(versions, never()).touchRevision(anyString(), anyString());
     }
@@ -585,6 +585,20 @@ class VersionReleaseServiceTest {
         assertFalse(scopeSql.contains("blocked, vt.version_id")); assertFalse(scopeSql.contains("AS version_name"));
         String recordsSql = configuration.getMappedStatement(namespace + "selectRecords").getBoundSql(params).getSql().replaceAll("\\s+", " ").trim();
         assertTrue(recordsSql.endsWith("ORDER BY occurred_at DESC, recorded_at DESC, id DESC"));
+    }
+
+    @Test void releaseRecordsRequireEveryCoveredProjectVisible() {
+        /* 发布记录含覆盖项目的工作项/需求快照：只可见部分项目时不能读 */
+        VersionProjectMapper coverage = mock(VersionProjectMapper.class);
+        when(coverage.selectProjectIds("W", "V")).thenReturn(Arrays.asList("P", "P2"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", coverage);
+        doThrow(new AppException(404, "项目不存在或你没有访问权限：P2"))
+                .when(access).assertView("W", "U", "P2");
+
+        AppException ex = assertThrows(AppException.class, () -> service.records("U", "W", "V"));
+
+        assertEquals(404, ex.getCode());
+        verifyNoInteractions(mapper);
     }
 
     @Test void scheduleDefaultsToOpenPlansAndKeepsProjectVisibilityScope() {

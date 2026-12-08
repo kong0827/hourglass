@@ -503,7 +503,7 @@ function loadDemands(opts){
       cats: demSmart.cats.join(","),
       deliveryStage: demBoardStage === "all" ? null : demBoardStage
     }),
-    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId }) : Promise.resolve([])
+    boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
   ]).then(function(rs){
     if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return;
     if(wsId && (!rt.currentWs || rt.currentWs.id !== wsId)) return;
@@ -2303,7 +2303,8 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   }
   function loadMenu(){
     menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
-    API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+    /* 包含覆盖该项目的集级版本：需求可排到跨项目的集级版本 */
+    API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(menu)) return;
       usable = (list || []).filter(function(v){
         return (v.status !== "released" && v.status !== "closed" && v.status !== "canceled") || v.id === d.versionId;
@@ -4751,10 +4752,11 @@ function openPlanDialog(id, replan){
   syncPlanVersionTrigger();
   loadPlanVersions(d, id);
 }
-/* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions） */
+/* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions），
+   并纳入覆盖该项目的集级版本 */
 function loadPlanVersions(d, id){
   id = id || planDemandId;
-  API.get("/api/versions", { reqId: d.reqId }).then(function(list){
+  API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
     if(planDemandId !== id) return;
     (list || []).forEach(function(v){ versionNames[v.id] = v.name; });
     if(listPrefs.viewMode("demand-pool") === "board") versions = list || [];

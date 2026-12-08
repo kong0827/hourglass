@@ -94,6 +94,7 @@ public class DeliveryNoteResponse {
         private String result;
         private String operation;
         private LocalDate publishedOn;
+        @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
         private LocalDateTime occurredAt;
         private Integer itemCount;
         private boolean production;
@@ -113,7 +114,9 @@ public class DeliveryNoteResponse {
         private String operationName;
         private String coverage;
         private LocalDate publishedOn;
+        @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
         private LocalDateTime occurredAt;
+        @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
         private LocalDateTime recordedAt;
         private List<String> targets = new ArrayList<String>();
         private String artifactRef;

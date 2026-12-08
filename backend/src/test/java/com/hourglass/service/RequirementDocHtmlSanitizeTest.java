@@ -119,6 +119,32 @@ class RequirementDocHtmlSanitizeTest {
     }
 
     @Test
+    void keepsImageWidthHeightAttributesAsInlineStyle() {
+        /* Univer 拖拽 / Markdown 宽度工具条把缩放结果写成 width/height 属性：
+           清洗后要转成行内 style，否则阅读页、分享页和 Word 导出都会退回原图尺寸 */
+        String html = "<img src=\"data:image/png;base64,iVBORw0KGgo=\" width=\"300\" height=\"200\">";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("width:300px;height:200px;"), clean);
+        assertFalse(clean.contains("width=\"300\""), clean);
+    }
+
+    @Test
+    void mergesImageAttributesWithPartialStyle() {
+        /* 已有 style 只给了宽度时，属性里的高度仍要补进来 */
+        String html = "<img src=\"data:image/png;base64,iVBORw0KGgo=\""
+                + " style=\"width:320px;\" width=\"300\" height=\"200\">";
+
+        String clean = RequirementDocService.sanitize(html);
+
+        assertNotNull(clean);
+        assertTrue(clean.contains("width:320px"), clean);
+        assertTrue(clean.contains("height:200px"), clean);
+    }
+
+    @Test
     void rejectsOversizedHtmlInsteadOfTruncating() {
         String html = "<p>" + repeat('x', 12_000_001) + "</p>";
 

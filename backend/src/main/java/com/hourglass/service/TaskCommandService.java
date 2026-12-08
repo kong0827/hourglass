@@ -245,6 +245,55 @@ public class TaskCommandService {
         return savedTaskResponse(userId, workspaceId, id);
     }
 
+    /**
+     * 复制工作项：字段与关联原样复用，流转状态、进度、循环、阻塞与评论/附件/工时等子记录不复制。
+     * 新工作项固定从「待处理」开始，避免把已完成/测试中的状态静默复制出来。
+     */
+    @Transactional
+    public Task copy(String userId, String workspaceId, String sourceId) {
+        Task src = support.require(workspaceId, sourceId);
+        TaskSaveRequest req = new TaskSaveRequest();
+        req.setTitle(copyTitle(src.getTitle()));
+        req.setDescription(src.getDescription());
+        req.setPriority(src.getPriority());
+        req.setOwner(src.getOwner());
+        req.setOwnerUserId(src.getOwnerUserId());
+        req.setTestOwner(src.getTestOwner());
+        req.setTestOwnerUserId(src.getTestOwnerUserId());
+        req.setCategoryId(src.getCategoryId());
+        req.setBoardColumn(Consts.COL_BACKLOG);
+        req.setStartDate(src.getStartDate());
+        req.setDueDate(src.getDueDate());
+        req.setReqId(src.getReqId());
+        req.setReqDocId(src.getReqDocId());
+        req.setBranchId(src.getBranchId());
+        req.setItemType(src.getItemType());
+        req.setEpicId(src.getEpicId());
+        req.setDemandId(src.getDemandId());
+        req.setIsMilestone(src.getIsMilestone());
+        req.setEstimateMinutes(src.getEstimateMinutes());
+        req.setTestEstimateMinutes(src.getTestEstimateMinutes());
+        req.setTags(support.tagNames(workspaceId, sourceId));
+        if ("bug".equals(src.getItemType())) {
+            req.setSeverity(src.getSeverity());
+            req.setEnvironment(src.getEnvironment());
+            req.setReproduceSteps(src.getReproduceSteps());
+            req.setFoundVersionId(src.getFoundVersionId());
+            // 回归状态属于流转事实，新缺陷从待回归开始
+            req.setRegressionStatus("pending");
+        }
+        Task copy = create(userId, workspaceId, req);
+        audit.log(userId, workspaceId, copy.getId(), "copy",
+                Texts.cut("复制自「" + src.getTitle() + "」（" + src.getId() + "）", 250));
+        return copy;
+    }
+
+    /** 标题上限 60，「（副本）」占 4 字 */
+    private String copyTitle(String title) {
+        String base = Texts.trimToNull(title);
+        return base == null ? "未命名工作项（副本）" : Texts.cut(base, 56) + "（副本）";
+    }
+
     private void publishProgress(String userId, String workspaceId, Task task) {
         if (eventPublisher == null) {
             return;
@@ -595,7 +644,19 @@ public class TaskCommandService {
         } else {
             t.setOwnerUserId(null);
         }
-        t.setOwner(owner == null || owner.isEmpty() ? defaultOwner(userId) : Texts.cut(owner, 32));
+        /* 新建时未指定负责人默认由创建人负责；
+           编辑时明确清空（owner/ownerUserId 都为空）则保持「未分配」，不能再回落创建人，
+           否则用户点「未分配」会被悄悄改成操作者本人。oldColumn 为 null 仅新建路径会出现。 */
+        boolean creating = oldColumn == null;
+        if (owner == null || owner.isEmpty()) {
+            t.setOwner(creating ? defaultOwner(userId) : "");
+            if (creating) {
+                // 「由我负责」要和新项目一样真正绑定到创建人账号，而不只是一段显示名文本
+                t.setOwnerUserId(userId);
+            }
+        } else {
+            t.setOwner(Texts.cut(owner, 32));
+        }
         t.setBoardColumn(req.getBoardColumn() == null ? Consts.COL_BACKLOG : req.getBoardColumn());
         /* 终态「已取消」不能由表单写入：唯一合法情形是原列也是 canceled（编辑已取消卡的字段），
            其余一律拒绝，避免绕过取消动作直接造出没有原因 / 说明的终态 */
@@ -814,7 +875,7 @@ public class TaskCommandService {
         if (foundVersion != null) {
             ProjectVersion found = versionMapper.selectById(foundVersion);
             if (found == null || !workspaceId.equals(found.getWorkspaceId())
-                    || !Objects.equals(t.getReqId(), found.getReqId())) {
+                    || !versionCoversProject(workspaceId, found, t.getReqId())) {
                 throw AppException.badRequest("发现版本不属于任务所属项目");
             }
         }

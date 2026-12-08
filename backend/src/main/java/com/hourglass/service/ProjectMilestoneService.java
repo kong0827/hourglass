@@ -21,6 +21,8 @@ import com.hourglass.mapper.ReleaseMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.mapper.VersionProjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,9 @@ public class ProjectMilestoneService {
     private final ReleaseMapper releaseMapper;
     private final UserMapper userMapper;
     private final ProjectAccessService projectAccess;
+    /** 集级版本经 version_project 覆盖多项目：版本型里程碑可挂覆盖该项目的版本 */
+    @Autowired(required = false)
+    private VersionProjectMapper versionProjects;
 
     public ProjectMilestoneService(ProjectMilestoneMapper milestoneMapper, ProjectVersionMapper versionMapper,
                                    TaskMapper taskMapper, RequirementMapper reqMapper, ReleaseMapper releaseMapper,
@@ -113,7 +118,8 @@ public class ProjectMilestoneService {
             linksByMilestone.computeIfAbsent(link.getMilestoneId(), key -> new ArrayList<MilestoneTaskLink>()).add(link);
         }
         Map<String, ProjectVersion> versionById = new HashMap<String, ProjectVersion>();
-        for (ProjectVersion v : versionMapper.selectByReq(workspaceId, req.getId())) {
+        /* 含覆盖本项目的集级版本：版本型里程碑可挂集级版本 */
+        for (ProjectVersion v : versionMapper.selectByReqCovering(workspaceId, req.getId())) {
             versionById.put(v.getId(), v);
         }
         Map<String, AppUser> users = usersOf(milestones, req);
@@ -379,10 +385,22 @@ public class ProjectMilestoneService {
             throw AppException.badRequest("请选择版本");
         }
         ProjectVersion version = versionMapper.selectById(id);
-        if (version == null || !workspaceId.equals(version.getWorkspaceId()) || !reqId.equals(version.getReqId())) {
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())
+                || !versionCoversProject(workspaceId, version, reqId)) {
             throw AppException.badRequest("版本不存在或不属于该项目");
         }
         return version;
+    }
+
+    private boolean versionCoversProject(String workspaceId, ProjectVersion version, String projectId) {
+        if (projectId.equals(version.getReqId())) {
+            return true;
+        }
+        if (versionProjects == null) {
+            return false;
+        }
+        List<String> covered = versionProjects.selectProjectIds(workspaceId, version.getId());
+        return covered != null && covered.contains(projectId);
     }
 
     private List<Task> requireTasks(String workspaceId, String reqId, List<String> rawIds) {

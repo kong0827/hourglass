@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -225,6 +226,51 @@ public class TaskCommentService {
         projectAccess.assertViewTask(workspaceId, userId, t);
         return projectAccess.filterVisibleMembers(workspaceId,
                 memberMapper.selectByWorkspace(workspaceId), t.getReqId());
+    }
+
+    /**
+     * 编辑评论：只有作者本人能改；与文档评论同标准，只改正文并记 edited_at，
+     * 不重新通知被提及人，避免编辑动作反复打扰。
+     */
+    @Transactional
+    public TaskComment update(String userId, String workspaceId, Long id, String content) {
+        TaskComment c = commentMapper.selectById(id);
+        if (c == null || !workspaceId.equals(c.getWorkspaceId())) {
+            throw AppException.notFound("评论不存在：" + id);
+        }
+        if (!userId.equals(c.getAuthorId())) {
+            throw new AppException(403, "只能编辑自己的评论");
+        }
+        Task t = taskMapper.selectById(c.getTaskId());
+        if (t == null || !workspaceId.equals(t.getWorkspaceId())) {
+            throw AppException.notFound("任务不存在：" + c.getTaskId());
+        }
+        projectAccess.assertInteract(workspaceId, userId, t.getReqId());
+        if (t.getDeletedAt() != null) {
+            throw AppException.badRequest("任务在回收站中，不能编辑评论（可先恢复）");
+        }
+        String text = Texts.trimToNull(content);
+        if (text == null) {
+            throw AppException.badRequest("评论内容不能为空");
+        }
+        String saved = Texts.cut(text, MAX_LEN);
+        LocalDateTime now = LocalDateTime.now();
+        commentMapper.updateContent(id, saved, now);
+        c.setContent(saved);
+        c.setEditedAt(now);
+        c.setCurrentAuthorName(c.getAuthorName());
+        c.setAttachments(Collections.<Attachment>emptyList());
+
+        TaskLog taskLog = new TaskLog();
+        taskLog.setTaskId(c.getTaskId());
+        taskLog.setWorkspaceId(workspaceId);
+        taskLog.setActorId(userId);
+        taskLog.setAction("update");
+        taskLog.setDetail("编辑了一条评论");
+        logMapper.insert(taskLog);
+        auditService.recordCurrent(workspaceId, "comment_edit", "comment", String.valueOf(id),
+                t.getTitle(), true, "编辑任务「" + t.getTitle() + "」下的一条评论", null);
+        return c;
     }
 
     @Transactional

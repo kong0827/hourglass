@@ -256,6 +256,65 @@ class RequirementDocInlineImageTest {
         assertEquals(404, ex.getCode());
     }
 
+    @Test
+    void optimizeConvertsInlineImagesAndReportsCounts() {
+        RequirementDoc existing = doc();
+        existing.setContent(base64Img());
+        when(docs.selectById(DOC)).thenReturn(existing);
+
+        java.util.Map<String, Object> out = service.optimizeInlineImages(USER, WS, DOC);
+
+        assertEquals(1, out.get("images"));
+        assertEquals(1, out.get("converted"));
+        assertTrue(((Integer) out.get("savedBytes")) > 0, "转换后正文应缩小");
+        assertEquals("<img src=\"/api/attachments/A1/download\">", capturedUpdate().getContent());
+        verify(activities).record(eq(WS), eq(WorkActivityService.REQUIREMENT_DOC), eq(DOC), eq(USER),
+                eq("update"), eq("把 1 张内联图片转为附件存储"));
+    }
+
+    @Test
+    void optimizeIsNoopWhenNoInlineImages() {
+        RequirementDoc existing = doc();
+        existing.setContent("<p>纯文本</p>");
+        when(docs.selectById(DOC)).thenReturn(existing);
+
+        java.util.Map<String, Object> out = service.optimizeInlineImages(USER, WS, DOC);
+
+        assertEquals(0, out.get("images"));
+        assertEquals(0, out.get("converted"));
+        verify(docs, never()).update(any(RequirementDoc.class), any());
+        verify(attachments, never()).storeInlineImage(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(byte[].class));
+    }
+
+    @Test
+    void optimizeRejectsReadOnlyUser() {
+        when(docs.selectById(DOC)).thenReturn(doc());
+        org.mockito.Mockito.doThrow(new AppException(403, "你对该项目只有查看权限"))
+                .when(access).assertWrite(WS, USER, REQ);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.optimizeInlineImages(USER, WS, DOC));
+
+        assertEquals(403, ex.getCode());
+        verify(docs, never()).update(any(RequirementDoc.class), any());
+    }
+
+    @Test
+    void optimizeReportsConflictWhenDocChangedConcurrently() {
+        RequirementDoc existing = doc();
+        existing.setContent(base64Img());
+        when(docs.selectById(DOC)).thenReturn(existing);
+        when(docs.update(any(RequirementDoc.class), any())).thenReturn(0);
+
+        AppException ex = assertThrows(AppException.class,
+                () -> service.optimizeInlineImages(USER, WS, DOC));
+
+        assertEquals(409, ex.getCode());
+        verify(activities, never()).record(anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString());
+    }
+
     private ReqDocShare share() {
         ReqDocShare share = new ReqDocShare();
         share.setWorkspaceId(WS);

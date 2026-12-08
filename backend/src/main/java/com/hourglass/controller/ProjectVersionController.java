@@ -78,8 +78,11 @@ public class ProjectVersionController {
 
     /** T1.3：版本聚合统计（版本卡三态口径 + 待规划任务桶） */
     @GetMapping("/api/versions/stats")
-    public ApiResult<VersionStatsResponse> versionStats(@RequestParam String reqId, @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(phaseService.versionStats(ctx.getWsId(), reqId, ctx.getUserId()));
+    public ApiResult<VersionStatsResponse> versionStats(@RequestParam String reqId,
+                                                        @RequestParam(required = false) Boolean includeCovering,
+                                                        @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(phaseService.versionStats(ctx.getWsId(), reqId, ctx.getUserId(),
+                Boolean.TRUE.equals(includeCovering)));
     }
 
     /** T1.4：首版/迭代阶段双统计（成员阶段工时 + 新增需求/缺陷维护拆分） */
@@ -129,7 +132,8 @@ public class ProjectVersionController {
     @PostMapping("/api/versions")
     public ApiResult<ProjectVersion> create(@Valid @RequestBody ProjectVersionSaveRequest req,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.create(ctx.getUserId(), ctx.getWsId(), req));
+        ProjectVersion created = versionService.create(ctx.getUserId(), ctx.getWsId(), req);
+        return ApiResult.ok(versionService.detail(ctx.getWsId(), created.getId(), ctx.getUserId()));
     }
 
     /** 单版本详情：活动流/通知按版本 ID 直达（列表页之外的读入口）。 */
@@ -142,7 +146,8 @@ public class ProjectVersionController {
     public ApiResult<ProjectVersion> update(@PathVariable String id,
                                             @Valid @RequestBody ProjectVersionSaveRequest req,
                                             @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(versionService.update(ctx.getUserId(), ctx.getWsId(), id, req));
+        ProjectVersion updated = versionService.update(ctx.getUserId(), ctx.getWsId(), id, req);
+        return ApiResult.ok(versionService.detail(ctx.getWsId(), updated.getId(), ctx.getUserId()));
     }
 
     /** 版本相关人员：手动名单 + 工作项负责人 + 测试收件人（后两者只读）。 */
