@@ -4863,4 +4863,4 @@ window.addEventListener("ds:reqs-loaded", function(){
   renderAll();
 });
 
-export { enterVersionView, openVersionDetail, refreshFromHash };
+export { enterVersionView, openVersionDetail, refreshFromHash, reload };

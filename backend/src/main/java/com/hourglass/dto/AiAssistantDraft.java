@@ -240,6 +240,22 @@ public class AiAssistantDraft {
     private List<String> backfillTaskIds = new ArrayList<String>();
     private List<String> backfillTaskTitles = new ArrayList<String>();
 
+    /* ---- 版本聚合带入：attach_version_demands / attach_demand_tasks / attach_version_cases ---- */
+    /** 版本工作项对应的需求：逐条带状态与将执行的动作（attach / candidate / plan / skip） */
+    private List<String> attachDemandIds = new ArrayList<String>();
+    private List<String> attachDemandTitles = new ArrayList<String>();
+    private List<String> attachDemandStatuses = new ArrayList<String>();
+    private List<String> attachDemandActions = new ArrayList<String>();
+    private List<String> attachDemandSkipped = new ArrayList<String>();
+    /** 版本需求下的工作项：补进版本范围 */
+    private List<String> attachTaskIds = new ArrayList<String>();
+    private List<String> attachTaskTitles = new ArrayList<String>();
+    /** 版本工作项关联的用例：带入版本下已存在测试计划 */
+    private List<String> attachPlanIds = new ArrayList<String>();
+    private List<String> attachPlanTitles = new ArrayList<String>();
+    private List<Integer> attachPlanCaseCounts = new ArrayList<Integer>();
+    private List<String> attachPlanSkipped = new ArrayList<String>();
+
     /* ---- 测试执行与评审：run_test_case / batch_run_test_plan / file_case_defect / review_test_cases ---- */
     private String runStatus;
     private String runEnvironment;

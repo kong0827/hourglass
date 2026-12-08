@@ -177,6 +177,14 @@ public class AiAssistantConfirmRequest {
     private List<String> versionTaskIds;
     private List<String> backfillTaskIds;
 
+    /* ---- 版本聚合带入：attach_version_demands / attach_demand_tasks / attach_version_cases ---- */
+    @Size(max = 200, message = "需求数量过多")
+    private List<String> attachDemandIds;
+    @Size(max = 200, message = "工作项数量过多")
+    private List<String> attachTaskIds;
+    @Size(max = 50, message = "测试计划数量过多")
+    private List<String> attachPlanIds;
+
     /* ---- run_test_case / batch_run_test_plan / review_test_cases ---- */
     @Size(max = 16, message = "执行结果不合法")
     private String runStatus;

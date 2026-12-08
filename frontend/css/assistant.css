@@ -265,6 +265,7 @@
 .ai-checks{display:flex;flex-direction:column;gap:2px;max-height:168px;overflow:auto;}
 .ai-check{display:flex;align-items:flex-start;gap:7px;padding:4px 2px;font-size:13px;line-height:18px;color:var(--text);cursor:pointer;}
 .ai-check input{margin:2px 0 0;flex:0 0 auto;}
+.ai-check-meta{margin-left:auto;padding-left:8px;color:var(--text-3);font-size:12px;white-space:nowrap;}
 .ai-chip{
   padding:3px 8px;border-radius:var(--r-pill);
   background:var(--surface-sunken);color:var(--text-2);
