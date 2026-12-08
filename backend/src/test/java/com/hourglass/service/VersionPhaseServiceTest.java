@@ -831,4 +831,30 @@ class VersionPhaseServiceTest {
         u.setDisplayName(displayName);
         return u;
     }
+
+    private com.hourglass.dto.VersionTestPlanSummary plan(String status, int cases, int executed, int failed, int blocked) {
+        com.hourglass.dto.VersionTestPlanSummary p = new com.hourglass.dto.VersionTestPlanSummary();
+        p.setStatus(status);
+        p.setCaseCount(cases);
+        p.setExecutedCount(executed);
+        p.setFailedCount(failed);
+        p.setBlockedCount(blocked);
+        return p;
+    }
+
+    @Test
+    void deriveTestStageFollowsFiveStates() {
+        assertEquals("UNSUBMITTED", VersionPhaseService.deriveTestStage(null, false));
+        assertEquals("SUBMITTED", VersionPhaseService.deriveTestStage(null, true));
+        assertEquals("TESTING", VersionPhaseService.deriveTestStage(plan("running", 10, 0, 0, 0), true));
+        assertEquals("TESTING", VersionPhaseService.deriveTestStage(plan("running", 10, 3, 0, 0), true));
+        assertEquals("REGRESSION_PENDING", VersionPhaseService.deriveTestStage(plan("running", 10, 8, 2, 0), true));
+        assertEquals("REGRESSION_PENDING", VersionPhaseService.deriveTestStage(plan("running", 10, 8, 0, 1), true));
+        assertEquals("TEST_DONE", VersionPhaseService.deriveTestStage(plan("running", 10, 10, 0, 0), true));
+        assertEquals("TEST_DONE", VersionPhaseService.deriveTestStage(plan("done", 10, 6, 0, 0), true));
+        assertEquals("TEST_DONE", VersionPhaseService.deriveTestStage(plan("done", 10, 6, 1, 0), true),
+                "计划已显式结束，不再因残留失败回退到待回归");
+        assertEquals("TESTING", VersionPhaseService.deriveTestStage(plan("running", 0, 0, 0, 0), true),
+                "已开始但尚未录入用例的计划显示测试中");
+    }
 }

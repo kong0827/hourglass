@@ -12,6 +12,8 @@ import com.hourglass.dto.ReleaseNoteResponse;
 import com.hourglass.dto.UserDayRow;
 import com.hourglass.dto.VersionOverviewResponse;
 import com.hourglass.dto.VersionStatsResponse;
+import com.hourglass.dto.VersionTestPlanSummary;
+import com.hourglass.dto.VersionTestSubmissionSummary;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
@@ -69,6 +71,12 @@ public class VersionPhaseService {
     /** 项目集级版本：跨项目清单补覆盖项目；缺省时按旧口径只覆盖 reqId。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionProjectMapper versionProjects;
+    /** 版本列表的提测摘要：可缺省（手工构造服务实例的单测），为空时不补提测字段。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionTestSubmissionMapper testSubmissions;
+    /** 版本列表的测试计划摘要：可缺省（手工构造服务实例的单测），为空时按提测与否回退阶段。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.TestPlanMapper testPlans;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskPublicationService publications;
 
@@ -382,7 +390,59 @@ public class VersionPhaseService {
                 row.setCoverageProjects(visible);
             }
         }
+        /* 提测只读最近一轮：列表列做追溯与催办，接收状态不参与发布卡点 */
+        if (!rows.isEmpty()) {
+            List<String> ids = new ArrayList<String>();
+            for (CrossProjectVersionRow row : rows) ids.add(row.getVersionId());
+            if (testSubmissions != null) {
+                Map<String, VersionTestSubmissionSummary> latest = new HashMap<String, VersionTestSubmissionSummary>();
+                for (VersionTestSubmissionSummary summary : testSubmissions.selectLatestSummaries(workspaceId, ids)) {
+                    latest.put(summary.getVersionId(), summary);
+                }
+                for (CrossProjectVersionRow row : rows) {
+                    VersionTestSubmissionSummary summary = latest.get(row.getVersionId());
+                    row.setTestRoundNo(summary == null ? 0 : summary.getRoundNo());
+                    row.setTestSubmissionNo(summary == null ? null : summary.getSubmissionNo());
+                    row.setTestRecipientCount(summary == null ? 0 : summary.getRecipientCount());
+                    row.setTestReceivedCount(summary == null ? 0 : summary.getReceivedCount());
+                }
+            }
+            /* 测试计划只读最新一条：执行进度与失败/阻塞用于区分「测试中/待回归/测试完成」 */
+            Map<String, VersionTestPlanSummary> plans = new HashMap<String, VersionTestPlanSummary>();
+            if (testPlans != null) {
+                for (VersionTestPlanSummary summary : testPlans.selectLatestSummaries(workspaceId, ids)) {
+                    plans.put(summary.getVersionId(), summary);
+                }
+            }
+            for (CrossProjectVersionRow row : rows) {
+                VersionTestPlanSummary plan = plans.get(row.getVersionId());
+                boolean submitted = row.getTestRoundNo() != null && row.getTestRoundNo() > 0;
+                row.setTestStage(deriveTestStage(plan, submitted));
+                row.setTestCaseCount(plan == null || plan.getCaseCount() == null ? 0 : plan.getCaseCount());
+                row.setTestExecutedCount(plan == null || plan.getExecutedCount() == null ? 0 : plan.getExecutedCount());
+                row.setTestFailedCount(plan == null || plan.getFailedCount() == null ? 0 : plan.getFailedCount());
+                row.setTestBlockedCount(plan == null || plan.getBlockedCount() == null ? 0 : plan.getBlockedCount());
+            }
+        }
         return rows;
+    }
+
+    /**
+     * 版本提测阶段：计划已 done 为测试完成；有失败/阻塞为待回归；否则按执行进度分测试中/完成；
+     * 没有计划时按是否发起过提测回退到已提测/未提测。提测接收不影响该阶段。
+     */
+    static String deriveTestStage(VersionTestPlanSummary plan, boolean submitted) {
+        if (plan != null) {
+            int cases = plan.getCaseCount() == null ? 0 : plan.getCaseCount();
+            int executed = plan.getExecutedCount() == null ? 0 : plan.getExecutedCount();
+            int failed = plan.getFailedCount() == null ? 0 : plan.getFailedCount();
+            int blocked = plan.getBlockedCount() == null ? 0 : plan.getBlockedCount();
+            if ("done".equals(plan.getStatus())) return "TEST_DONE";
+            if (failed > 0 || blocked > 0) return "REGRESSION_PENDING";
+            if (cases > 0 && executed >= cases) return "TEST_DONE";
+            if ("running".equals(plan.getStatus()) || executed > 0) return "TESTING";
+        }
+        return submitted ? "SUBMITTED" : "UNSUBMITTED";
     }
 
     /** 版本列表的「下一步」只给数量：规则与版本详情一致，终态版本不再提示。 */

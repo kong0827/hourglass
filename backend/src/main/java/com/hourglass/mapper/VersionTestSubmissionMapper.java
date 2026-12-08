@@ -1,5 +1,6 @@
 package com.hourglass.mapper;
 
+import com.hourglass.dto.VersionTestSubmissionSummary;
 import com.hourglass.dto.VersionTestTaskRow;
 import com.hourglass.entity.VersionTestSubmission;
 import com.hourglass.entity.VersionTestSubmissionRecipient;
@@ -21,6 +22,10 @@ public interface VersionTestSubmissionMapper {
                                                 @Param("limit") int limit);
 
     Integer selectMaxRound(@Param("versionId") String versionId);
+
+    /** 列表批量：每个版本只取最近一轮提测单与接收进度，未提测的版本不返回行 */
+    List<VersionTestSubmissionSummary> selectLatestSummaries(@Param("workspaceId") String workspaceId,
+                                                             @Param("versionIds") List<String> versionIds);
 
     /** 版本测试范围：进度读工作项看板列，排除已取消与回收站 */
     List<VersionTestTaskRow> selectVersionTasks(@Param("workspaceId") String workspaceId,

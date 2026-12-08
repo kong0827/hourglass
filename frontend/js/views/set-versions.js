@@ -633,6 +633,44 @@ function chipsHTML(v){
     + '</span>';
 }
 
+/* 提测五态：未提测 → 已提测(待接收) → 测试中 → 待回归(有失败/阻塞) → 测试完成
+   接收进度只在已提测时作副行提示；提测与测试都不参与发布卡点 */
+var TEST_STAGE = {
+  UNSUBMITTED:{ name:"未提测", muted:true },
+  SUBMITTED:{ name:"已提测" },
+  TESTING:{ name:"测试中" },
+  REGRESSION_PENDING:{ name:"待回归", tone:"warn" },
+  TEST_DONE:{ name:"测试完成", tone:"ok" }
+};
+function testStageOf(v){
+  var stage = v && v.testStage;
+  if(TEST_STAGE[stage]) return stage;
+  return Number(v && v.testRoundNo) ? "SUBMITTED" : "UNSUBMITTED";
+}
+function testCellHTML(v){
+  var stage = testStageOf(v);
+  var meta = TEST_STAGE[stage];
+  var round = Number(v && v.testRoundNo) || 0;
+  var tip = round ? ("第 " + round + " 轮提测" + (v.testSubmissionNo ? " · " + v.testSubmissionNo : "")) : "尚未发起版本级提测";
+  var sub = "", tone = "";
+  if(stage === "SUBMITTED"){
+    var total = Number(v.testRecipientCount) || 0, got = Number(v.testReceivedCount) || 0;
+    if(!total){ sub = "仅留痕，未通知"; }
+    else if(got >= total){ sub = "已接收 " + got + "/" + total; tone = "ok"; }
+    else { sub = "待接收 " + got + "/" + total; tone = "warn"; }
+  } else if(stage === "REGRESSION_PENDING"){
+    var f = Number(v.testFailedCount) || 0, b = Number(v.testBlockedCount) || 0, bits = [];
+    if(f) bits.push("失败 " + f);
+    if(b) bits.push("阻塞 " + b);
+    sub = bits.join(" · "); tone = "warn";
+  } else if(stage === "TESTING" || stage === "TEST_DONE"){
+    var cov = Number(v.testCaseCount) || 0, ex = Number(v.testExecutedCount) || 0;
+    if(cov || ex){ sub = "执行 " + ex + "/" + cov; tone = stage === "TEST_DONE" ? "ok" : ""; }
+  }
+  return '<span class="sv-test' + (meta.muted ? ' muted' : '') + (meta.tone ? ' ' + meta.tone : '') + '" title="' + esc(tip) + '">' + esc(meta.name) + '</span>'
+    + (sub ? '<div class="sv-sub' + (tone ? " " + tone : "") + '">' + esc(sub) + '</div>' : "");
+}
+
 function versionsTableHTML(rows){
   if(!rows.length){
     if(!versions.length) return emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new");
@@ -640,8 +678,8 @@ function versionsTableHTML(rows){
     return emptyHTML("没有匹配的版本", "调整覆盖项目、状态或搜索词后重试", "reset");
   }
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
-    + '<col style="width:20%"><col style="width:17%"><col style="width:8%"><col style="width:10%"><col style="width:16%"><col style="width:10%"><col style="width:8%"><col style="width:11%">'
-    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
+    + '<col style="width:16%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:12%"><col style="width:8%"><col style="width:11%">'
+    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
   rows.forEach(function(v){
     var cov = coverageOf(v);
     var tasks = covTaskCount(v), done = covDoneCount(v);
@@ -678,6 +716,7 @@ function versionsTableHTML(rows){
       + '<td>' + statusPill(v) + '</td>'
       + '<td class="nowrap">' + tasks + ' 工作项<div class="sv-sub">' + covDemandCount(v) + ' 需求</div></td>'
       + '<td>' + readyCell + '</td>'
+      + '<td class="nowrap">' + testCellHTML(v) + '</td>'
       + '<td class="nowrap">' + (v.nextPlanAt ? esc(fmtReleaseTime(v.nextPlanAt).slice(0, 10))
           : v.targetDate ? esc(v.targetDate) : '<span class="muted">—</span>')
       + '<div class="sv-sub">' + planSub + '</div></td>'

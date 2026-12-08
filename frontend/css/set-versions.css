@@ -9,6 +9,10 @@
 .sv-sub{font-size:11.5px;line-height:17px;color:var(--text-3);}
 .sv-sub.ok{color:var(--success-fg);}
 .sv-sub.warn{color:var(--warning-fg);}
+.sv-test{font-weight:550;color:var(--text);}
+.sv-test.ok{color:var(--success-fg);}
+.sv-test.warn{color:var(--warning-fg);}
+.sv-test.muted{color:var(--text-3);font-weight:400;}
 .sv-page .mono,.sv-sheet .mono{font-family:var(--font-mono);font-size:12px;}
 .sv-page .nowrap,.sv-sheet .nowrap{white-space:nowrap;}
 .sv-page .spacer,.sv-sheet .spacer{flex:1 1 auto;}

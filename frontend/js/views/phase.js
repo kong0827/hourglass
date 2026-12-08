@@ -418,7 +418,7 @@ function renderOverviewMode(){
     + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
 }
 
-/* ---------- 版本列表（原型 versions-default：范围 / 状态 / 排序 / 搜索 + 七列） ---------- */
+/* ---------- 版本列表（原型 versions-default：范围 / 状态 / 排序 / 搜索 + 八列） ---------- */
 
 function allVersionRowMap(){
   var map = {};
@@ -692,6 +692,48 @@ function vlistReleaseHTML(r){
   if(versionEnded({ status:r.versionStatus })) return '<div class="vlist-rel is-empty">未发布</div>';
   return '<div class="vlist-rel is-empty">尚未创建发布计划</div>';
 }
+/* 提测五态：未提测 → 已提测(待接收) → 测试中 → 待回归(有失败/阻塞) → 测试完成
+   接收进度只在已提测时作副行提示；提测与测试都不参与发布卡点 */
+var VLIST_TEST_STAGE = {
+  UNSUBMITTED:{ name:"未提测", empty:true },
+  SUBMITTED:{ name:"已提测" },
+  TESTING:{ name:"测试中" },
+  REGRESSION_PENDING:{ name:"待回归", tone:"is-warn" },
+  TEST_DONE:{ name:"测试完成", tone:"is-ok" }
+};
+function vlistTestStage(r){
+  var stage = r && r.testStage;
+  if(VLIST_TEST_STAGE[stage]) return stage;
+  return Number(r && r.testRoundNo) ? "SUBMITTED" : "UNSUBMITTED";
+}
+function vlistTestSub(r, stage){
+  var total, got, cov, ex, f, b;
+  if(stage === "SUBMITTED"){
+    total = Number(r.testRecipientCount) || 0; got = Number(r.testReceivedCount) || 0;
+    if(!total) return { text:"仅留痕，未通知", tone:"" };
+    return got >= total ? { text:"已接收 " + got + "/" + total, tone:"is-ok" }
+                        : { text:"待接收 " + got + "/" + total, tone:"is-warn" };
+  }
+  cov = Number(r.testCaseCount) || 0; ex = Number(r.testExecutedCount) || 0;
+  if(stage === "REGRESSION_PENDING"){
+    f = Number(r.testFailedCount) || 0; b = Number(r.testBlockedCount) || 0;
+    var bits = [];
+    if(f) bits.push("失败 " + f);
+    if(b) bits.push("阻塞 " + b);
+    return { text: bits.join(" · "), tone:"is-warn" };
+  }
+  if(!cov && !ex) return null;
+  return { text:"执行 " + ex + "/" + cov, tone: stage === "TEST_DONE" ? "is-ok" : "" };
+}
+function vlistTestHTML(r){
+  var stage = vlistTestStage(r);
+  var meta = VLIST_TEST_STAGE[stage];
+  var round = Number(r && r.testRoundNo) || 0;
+  var tip = round ? ("第 " + round + " 轮提测" + (r.testSubmissionNo ? " · " + r.testSubmissionNo : "")) : "尚未发起版本级提测";
+  var sub = vlistTestSub(r, stage);
+  return '<div class="vlist-rel' + (meta.empty ? " is-empty" : "") + (meta.tone ? " " + meta.tone : "") + '" title="' + esc(tip) + '">' + esc(meta.name) + '</div>'
+    + (sub && sub.text ? '<div class="vlist-sub' + (sub.tone ? " " + sub.tone : "") + '">' + esc(sub.text) + '</div>' : "");
+}
 var VLIST_STATUS_TONE = { planned:"is-purple", active:"is-blue", partial:"is-orange", released:"is-green", closed:"is-gray", canceled:"is-gray" };
 /* 发布单元分组带：只在跨项目范围、且该仓库被两个以上项目共用时出现 */
 function vlistUnitRowHTML(unit, n, cols){
@@ -776,6 +818,7 @@ function vlistRowHTML(r){
     + '<div class="vlist-sub">' + (multi ? '<span class="vlist-proj">' + esc(r.projectName) + '</span>' : '') + covChip + esc(range) + ' · 负责人 ' + esc(r.ownerName || "未指派") + '</div></td>'
     + '<td class="vlist-progress" data-l="工作项进度"><div class="vlist-pbar"><i class="' + barTone + '" style="width:' + pct + '%"></i></div><span class="vlist-pct">' + done + '/' + total + '</span></td>'
     + '<td class="vlist-demand" data-l="需求覆盖" title="已覆盖 ' + (r.coveredDemandCount || 0) + ' / 共 ' + (r.demandCount || 0) + ' 个需求">' + (r.coveredDemandCount || 0) + '/' + (r.demandCount || 0) + '</td>'
+    + '<td class="vlist-test" data-l="提测">' + vlistTestHTML(r) + '</td>'
     + '<td class="vlist-release" data-l="发布">' + vlistReleaseHTML(r) + '</td>'
     + '<td data-l="下一步">' + todoHTML + '</td>'
     + '<td data-l="状态"><span class="vlist-pill ' + (VLIST_STATUS_TONE[statusKey] || "is-gray") + '"><i></i>' + esc(statusName) + '</span></td>'
@@ -791,7 +834,7 @@ function renderVersionList(){
   updateBrand();
   var multi = listUi.scopeType !== "proj";
   var filtered = vlistFiltered(rows);
-  var cols = multi ? 8 : 7;
+  var cols = multi ? 9 : 8;
   var card;
   if(!rows.length){
     card = '<div class="panel vlist-card">' + UI.emptyState({
@@ -813,7 +856,7 @@ function renderVersionList(){
     card = '<div class="panel vlist-card">' + vlistSelectionBarHTML(multi)
       + '<div class="tbl-wrap phase-tbl-wrap vlist-wrap"><table class="phase-tbl vlist-tbl allv-tbl"><thead><tr>'
       + (multi ? '<th class="vlist-check"><span class="sr-only">选择</span></th>' : '')
-      + '<th>版本</th><th>工作项进度</th><th>需求覆盖</th><th>发布</th><th>下一步</th><th>状态</th><th class="vlist-act"></th>'
+      + '<th>版本</th><th>工作项进度</th><th>需求覆盖</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>发布</th><th>下一步</th><th>状态</th><th class="vlist-act"></th>'
       + '</tr></thead><tbody>' + body + '</tbody></table></div></div>';
   }
   var unitNote = multi && releaseUnitIndex.units.length ? "共用同一代码仓库的项目已合并为发布单元展示；" : "";
@@ -851,12 +894,15 @@ function exportVersionListCSV(){
   /* 导出顺序与页面一致：按发布单元成组 */
   var rows = [];
   vlistDisplayGroups(filtered, listUi.scopeType !== "proj").forEach(function(g){ rows = rows.concat(g.rows); });
-  var lines = [["项目", "版本", "状态", "覆盖项目数", "覆盖项目", "开始日期", "目标日期", "负责人", "已完成工作项", "工作项总数", "已覆盖需求", "需求总数", "下一计划时间", "下一计划环境", "下一计划状态", "生产成功次数", "预发成功次数", "最近生产发布", "待办数"]];
+  var lines = [["项目", "版本", "状态", "覆盖项目数", "覆盖项目", "开始日期", "目标日期", "负责人", "已完成工作项", "工作项总数", "已覆盖需求", "需求总数", "提测状态", "最近提测轮次", "提测单号", "提测通知数", "提测接收数", "测试用例数", "测试已执行数", "测试失败数", "测试阻塞数", "下一计划时间", "下一计划环境", "下一计划状态", "生产成功次数", "预发成功次数", "最近生产发布", "待办数"]];
   rows.forEach(function(r){
+    var testStage = vlistTestStage(r);
     lines.push([r.projectName, r.versionName, vlistStatusName(vlistStatusKey(r)),
       vlistCov(r).length || 1, vlistCov(r).map(function(c){ return c.projectName || ""; }).filter(Boolean).join("、"),
       r.startDate || "", r.targetDate || "", r.ownerName || "",
       r.doneTaskCount || 0, r.taskCount || 0, r.coveredDemandCount || 0, r.demandCount || 0,
+      VLIST_TEST_STAGE[testStage].name, r.testRoundNo || 0, r.testSubmissionNo || "", r.testRecipientCount || 0, r.testReceivedCount || 0,
+      r.testCaseCount || 0, r.testExecutedCount || 0, r.testFailedCount || 0, r.testBlockedCount || 0,
       r.nextPlanAt || "", vlistEnvName(r.nextPlanEnvironment), r.nextPlanStatus || "",
       r.productionSuccessCount || 0, r.stagingSuccessCount || 0, r.latestReleaseDate || "", r.todoCount || 0]);
   });
@@ -7483,6 +7529,40 @@ document.addEventListener("click", function(e){
   menu.hidden = true;
   if($("btnReleasePlan")) $("btnReleasePlan").setAttribute("aria-expanded", "false");
 });
+/* 范围 / 发布入口 / 列表分析是常驻在页头的静态下拉，没走 UI.openPop：这里补齐 Esc 与滚动收起。
+   三个菜单的元素会在重绘时被替换，所以每次现取，不缓存引用。 */
+function closePhaseHeaderMenu(menu, btn){
+  if(!menu || menu.hidden) return false;
+  var hadFocus = menu.contains(document.activeElement);
+  menu.hidden = true;
+  if(btn) btn.setAttribute("aria-expanded", "false");
+  if(hadFocus && btn && document.contains(btn)){
+    try{ btn.focus({ preventScroll: true }); }catch(e){ /* noop */ }
+  }
+  return true;
+}
+function phaseHeaderMenus(){
+  return [
+    [$("phaseScopeMenu"), $("phaseScopeBtn")],
+    [$("releaseEntryMenu"), $("btnReleasePlan")],
+    [$("vlistAnalysisMenu"), $("vlistAnalysisBtn")]
+  ];
+}
+document.addEventListener("keydown", function(e){
+  if(e.key !== "Escape") return;
+  var hit = false;
+  phaseHeaderMenus().forEach(function(p){ if(closePhaseHeaderMenu(p[0], p[1])) hit = true; });
+  /* 菜单开着时 Esc 只收菜单：别再触发撤销编辑等页面级 Esc 动作 */
+  if(hit){ e.stopPropagation(); e.preventDefault(); }
+}, true);
+window.addEventListener("scroll", function(e){
+  var t = e.target;
+  phaseHeaderMenus().forEach(function(p){
+    /* .menu 自身可滚动（overflow-y:auto），滚菜单内容不算离开 */
+    if(p[0] && t && t.nodeType === 1 && p[0].contains(t)) return;
+    closePhaseHeaderMenu(p[0], p[1]);
+  });
+}, true);
 if($("dlgVersionX")) $("dlgVersionX").addEventListener("click", function(){ UI.closeModal($("dlgVersion")); });
 if(btnSaveVer) btnSaveVer.addEventListener("click", saveVersion);
 if(vName) vName.addEventListener("input", function(){ fVerName.classList.remove("invalid"); });

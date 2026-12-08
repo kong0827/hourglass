@@ -45,6 +45,26 @@
     SELECT COALESCE(MAX(round_no), 0) FROM version_test_submission WHERE version_id = #{versionId}
   </select>
 
+  <!-- 列表批量：每个版本只取最近一轮提测单与接收进度；未提测的版本不返回行 -->
+  <select id="selectLatestSummaries" resultType="com.hourglass.dto.VersionTestSubmissionSummary">
+    SELECT s.version_id, s.submission_no, s.round_no,
+           (SELECT COUNT(*) FROM version_test_submission_recipient rc
+             WHERE rc.workspace_id = s.workspace_id AND rc.submission_id = s.id) AS recipient_count,
+           (SELECT COUNT(*) FROM version_test_submission_recipient rc
+             WHERE rc.workspace_id = s.workspace_id AND rc.submission_id = s.id
+               AND rc.status = 'received') AS received_count
+    FROM version_test_submission s
+    INNER JOIN (
+      SELECT version_id, MAX(round_no) AS max_round
+      FROM version_test_submission
+      WHERE workspace_id = #{workspaceId}
+        AND version_id IN
+        <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+      GROUP BY version_id
+    ) m ON m.version_id = s.version_id AND m.max_round = s.round_no
+    WHERE s.workspace_id = #{workspaceId}
+  </select>
+
   <!--
     范围清单：进度实时读看板列；「提测」读单点提测时间（test_round_requested_at），
     版本提测不会代填。用例数与最近结果由用例关联反查。

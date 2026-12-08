@@ -117,6 +117,26 @@
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND status &lt;&gt; 'draft'
   </select>
 
+  <!-- 版本列表批量：每个版本按列表口径取最新一条非草稿计划（非 done 优先），带用例与执行结果计数 -->
+  <select id="selectLatestSummaries" resultType="com.hourglass.dto.VersionTestPlanSummary">
+    SELECT p.version_id, p.id AS plan_id, p.status,
+           (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id) AS case_count,
+           (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result IS NOT NULL) AS executed_count,
+           (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result = 'failed') AS failed_count,
+           (SELECT COUNT(*) FROM test_plan_case pc WHERE pc.plan_id = p.id AND pc.result = 'blocked') AS blocked_count
+    FROM test_plan p
+    WHERE p.workspace_id = #{workspaceId}
+      AND p.status &lt;&gt; 'draft'
+      AND p.version_id IN
+      <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+      AND p.id = (
+        SELECT q.id FROM test_plan q
+        WHERE q.workspace_id = p.workspace_id AND q.version_id = p.version_id AND q.status &lt;&gt; 'draft'
+        ORDER BY (q.status = 'done'), q.created_at DESC, q.id DESC
+        LIMIT 1
+      )
+  </select>
+
   <select id="selectViewById" resultType="com.hourglass.dto.TestPlanView">
     SELECT p.*, v.name AS version_name, u.display_name AS executor_name, <include refid="agg"/>
     FROM test_plan p

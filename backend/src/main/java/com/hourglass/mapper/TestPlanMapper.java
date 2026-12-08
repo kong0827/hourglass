@@ -49,6 +49,10 @@ public interface TestPlanMapper {
     /** 已进入执行的计划数（running/done）：草稿计划不参与发布证据核对 */
     int countActiveByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
+    /** 列表批量：每个版本只取最新一条非草稿计划与执行结果，未关联计划的版本不返回行 */
+    List<com.hourglass.dto.VersionTestPlanSummary> selectLatestSummaries(@Param("workspaceId") String workspaceId,
+                                                                         @Param("versionIds") List<String> versionIds);
+
     TestPlanView selectViewById(@Param("id") String id);
 
     /** 计划状态流转（draft/running/done）：独立语句，避免与编辑信息互相覆盖 */

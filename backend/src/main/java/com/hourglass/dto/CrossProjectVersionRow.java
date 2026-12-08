@@ -40,6 +40,18 @@ public class CrossProjectVersionRow {
     private Boolean canManage;
     /** 系统自动汇总的待办条数：前端只展示数量，明细仍进版本详情。 */
     private Integer todoCount;
+    /** 最近一轮版本级提测：未发起过轮次为 0，接收进度只做追溯与催办，不参与发布卡点。 */
+    private Integer testRoundNo;
+    private String testSubmissionNo;
+    private Integer testRecipientCount;
+    private Integer testReceivedCount;
+    /** 提测阶段：UNSUBMITTED/SUBMITTED/TESTING/REGRESSION_PENDING/TEST_DONE，由最近一轮提测与最新测试计划派生。 */
+    private String testStage;
+    /** 最新测试计划的用例与执行进度：只用于列表副行展示，不参与发布卡点。 */
+    private Integer testCaseCount;
+    private Integer testExecutedCount;
+    private Integer testFailedCount;
+    private Integer testBlockedCount;
     /** 覆盖项目与逐项目就绪事实；存量单项目版本回落到自身 reqId。 */
     private List<VersionCoverageView> coverageProjects;
 }
