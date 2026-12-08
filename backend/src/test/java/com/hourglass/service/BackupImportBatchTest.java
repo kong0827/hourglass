@@ -150,6 +150,7 @@ class BackupImportBatchTest {
                         mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                         mock(TaskCompletionService.class),
                         branchMapper, mock(VersionTaskMapper.class), mock(ProjectVersionMapper.class),
+                        mock(com.hourglass.mapper.VersionCommentMapper.class),
                         mock(DemandMapper.class), mock(com.hourglass.mapper.DemandCommentMapper.class),
                         mock(com.hourglass.mapper.DemandWatchMapper.class),
                         mock(com.hourglass.mapper.MailDeliveryMapper.class),
