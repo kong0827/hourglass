@@ -191,7 +191,9 @@ AI 助手六表：`ai_agent_run` 保存持久计划、排队、取消与执行�
 
 `182_doc_comment_edit_reaction.sql` 给文档评论补编辑留痕与表情回应：`req_doc_comment` 增 `edited_at`（最近一次编辑时间，空=未编辑）与 `reactions`（JSON：emoji → 账号 ID 数组）。表情回应只记录谁点的，不新建表、不改回复层级；编辑仅作者本人可做，仍要求当前项目可交互。存量评论两列均为空，不推断历史编辑；执行后表数量不变。
 
-`183_spring_session.sql` 新增 `SPRING_SESSION` 与 `SPRING_SESSION_ATTRIBUTES` 两表（Spring Session JDBC 官方 MySQL 结构，只补字符集与注释），把登录会话从 Tomcat 进程内存改为落 MySQL：后端重启、升级或被强杀后登录态仍保留，不再把所有人踢回登录页；会话超时继续由 `server.servlet.session.timeout`（默认 30 天）控制，过期行由应用每分钟清理。会话属短生命周期数据，无需单独纳入业务备份口径、不参与空间 / 项目级联清理；升级后现有用户重登一次即可，不回填旧会话。脚本幂等，执行后为 136 张表。已有库先执行本脚本，再启动新 jar。
+`183_task_comment_edit.sql` 给工作项评论补编辑留痕：`task_comment` 增 `edited_at`（最近一次编辑时间，空=未编辑）。编辑仅作者本人可做，仍要求当前项目可交互；编辑不重新通知被提及人。存量评论该列为空，列表继续按未编辑展示；执行后表数量不变。
+
+`184_spring_session.sql` 新增 `SPRING_SESSION` 与 `SPRING_SESSION_ATTRIBUTES` 两表（Spring Session JDBC 官方 MySQL 结构，只补字符集与注释），把登录会话从 Tomcat 进程内存改为落 MySQL：后端重启、升级或被强杀后登录态仍保留，不再把所有人踢回登录页；会话超时继续由 `server.servlet.session.timeout`（默认 30 天）控制，过期行由应用每分钟清理。会话属短生命周期数据，无需单独纳入业务备份口径、不参与空间 / 项目级联清理；升级后现有用户重登一次即可，不回填旧会话。脚本幂等，执行后为 136 张表。已有库先执行本脚本，再启动新 jar。
 
 不要执行 `sql/legacy/` 与 `sql/seeds/` 下的文件；前者只保留旧版本结构用于追溯，后者是旧结构的演示种子。
 

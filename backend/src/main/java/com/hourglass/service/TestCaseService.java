@@ -1817,6 +1817,7 @@ public class TestCaseService {
         TestCaseView v = rows.get(0);
         v.setSteps(parseSteps(v.getStepsJson()));
         v.setTags(parseTags(v.getTagsJson()));
+        attachTaskLinks(workspaceId, java.util.Collections.singletonList(v));
         return v;
     }
 

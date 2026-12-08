@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /** 同一业务事件按个人偏好同时投递站内通知与邮件 outbox。 */
 @Service
@@ -118,7 +119,7 @@ public class NotificationEventService {
                                    String title, String body, String refKind, String refId,
                                    String refSubId, String targetReqId) {
         return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
-                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId, null).ok;
+                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId, null, null).ok;
     }
 
     /**
@@ -149,7 +150,7 @@ public class NotificationEventService {
                             String referenceId, String targetReqId) {
         deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
                 referenceId, null, null, targetReqId, true, null, null, null,
-                true, true, null, actorLabel(actorUserId));
+                true, true, null, actorLabel(actorUserId), null);
     }
 
     /** 同 {@link #notifyActor}，refKind/refId 指向非任务详情（需求、文档、分支等）。 */
@@ -158,7 +159,7 @@ public class NotificationEventService {
                                      String refKind, String refId, String targetReqId) {
         return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
                 null, refKind, refId, targetReqId, true, null, null, null,
-                true, true, null, actorLabel(actorUserId)).ok;
+                true, true, null, actorLabel(actorUserId), null).ok;
     }
 
     /** 同 {@link #notifyLinkedActor}，额外只给邮件追加深链文本。 */
@@ -167,7 +168,7 @@ public class NotificationEventService {
                                      String refKind, String refId, String targetReqId, String mailSuffix) {
         return deliver(recipientUserId, workspaceId, eventType, eventType, title, body,
                 null, refKind, refId, targetReqId, true, mailSuffix, null, null,
-                true, true, null, actorLabel(actorUserId)).ok;
+                true, true, null, actorLabel(actorUserId), null).ok;
     }
 
     /** 人工事件且事件偏好与通知分类不同（如版本动态 → 发布分类）。 */
@@ -176,7 +177,30 @@ public class NotificationEventService {
                                        String refKind, String refId, String targetReqId) {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
                 null, refKind, refId, targetReqId, true, null, null, null,
-                true, true, null, actorLabel(actorUserId)).ok;
+                true, true, null, actorLabel(actorUserId), null).ok;
+    }
+
+    /**
+     * 集级版本通知：版本所属容器可能对接收人不可见，但接收人可见任一覆盖项目时仍应送达。
+     * targetReqId 用于深链归属展示，visibleReqIds 用于可见性门控与历史通知过滤落点。
+     */
+    public boolean notifyLinkedAsAny(String recipientUserId, String workspaceId, String eventType,
+                                     String notificationType, String title, String body,
+                                     String refKind, String refId, String targetReqId,
+                                     List<String> visibleReqIds) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, null, null, visibleReqIds).ok;
+    }
+
+    /** 同 {@link #notifyLinkedAsAny}，人工事件并标注操作人。 */
+    public boolean notifyLinkedAsAnyActor(String actorUserId, String recipientUserId, String workspaceId,
+                                          String eventType, String notificationType, String title, String body,
+                                          String refKind, String refId, String targetReqId,
+                                          List<String> visibleReqIds) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null,
+                true, true, null, actorLabel(actorUserId), visibleReqIds).ok;
     }
 
     /**
@@ -241,7 +265,7 @@ public class NotificationEventService {
                                     String mailTitle, String mailBody) {
         return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
                 refTaskId, refKind, refId, targetReqId, allowInApp, mailSuffix, mailTitle, mailBody,
-                true, true, null, null);
+                true, true, null, null, null);
     }
 
     /**
@@ -251,11 +275,19 @@ public class NotificationEventService {
     public boolean notifySubmission(String recipientUserId, String workspaceId, String title, String body,
                                     String submissionId, String targetReqId,
                                     boolean allowInApp, boolean allowMail, boolean allowWecom) {
+        return notifySubmissionAny(recipientUserId, workspaceId, title, body, submissionId, targetReqId, null,
+                allowInApp, allowMail, allowWecom);
+    }
+
+    /** 集级版本：任一覆盖项目可见即可接收，站内通知的 req_id 记到接收人实际可见的项目。 */
+    public boolean notifySubmissionAny(String recipientUserId, String workspaceId, String title, String body,
+                                       String submissionId, String targetReqId, List<String> visibleReqIds,
+                                       boolean allowInApp, boolean allowMail, boolean allowWecom) {
         return deliver(recipientUserId, workspaceId,
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 UserNotificationPreferenceService.VERSION_TEST_SUBMISSION,
                 title, body, null, "version_test_submission", submissionId, targetReqId,
-                allowInApp, null, null, null, allowMail, allowWecom, null, null).delivered;
+                allowInApp, null, null, null, allowMail, allowWecom, null, null, visibleReqIds).delivered;
     }
 
     /**
@@ -267,7 +299,7 @@ public class NotificationEventService {
                                     String title, String body, String refTaskId, String refKind, String refId,
                                     String targetReqId, boolean allowInApp, String mailSuffix,
                                     String mailTitle, String mailBody, boolean allowMail, boolean allowWecom,
-                                    String refSubId, String mailActor) {
+                                    String refSubId, String mailActor, List<String> visibleReqIds) {
         if (recipientUserId == null) {
             return DeliveryOutcome.NOTHING;
         }
@@ -279,9 +311,22 @@ public class NotificationEventService {
             log.warn("校验通知接收人空间成员失败（不影响主业务）：user={} workspace={}", recipientUserId, workspaceId, e);
             return DeliveryOutcome.FAILED;
         }
+        /* 站内通知按 req_id 做历史可见性过滤：优先落所属项目，否则落到接收人实际可见的覆盖项目 */
+        String storageReqId = targetReqId;
         try {
             if (!projectAccess.canView(workspaceId, recipientUserId, targetReqId)) {
-                return DeliveryOutcome.NOTHING;
+                storageReqId = null;
+                if (visibleReqIds != null) {
+                    for (String reqId : visibleReqIds) {
+                        if (projectAccess.canView(workspaceId, recipientUserId, reqId)) {
+                            storageReqId = reqId;
+                            break;
+                        }
+                    }
+                }
+                if (storageReqId == null) {
+                    return DeliveryOutcome.NOTHING;
+                }
             }
         } catch (Exception e) {
             log.warn("校验通知接收人项目可见范围失败（不影响主业务）：user={} workspace={} req={}",
@@ -299,7 +344,7 @@ public class NotificationEventService {
         boolean delivered = false;
         if (allowInApp && Boolean.TRUE.equals(preference.getInApp()) && inAppEnabled(workspaceId)) {
             AppNotificationService.PushResult result = inAppService.pushImmediate(recipientUserId,
-                    workspaceId, notificationType, title, body, refTaskId, refKind, refId, targetReqId, refSubId);
+                    workspaceId, notificationType, title, body, refTaskId, refKind, refId, storageReqId, refSubId);
             if (result == AppNotificationService.PushResult.INSERTED) {
                 delivered = true;
             } else {

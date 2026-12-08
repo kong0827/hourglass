@@ -305,7 +305,8 @@ class TaskCommandDeliveryScopeTest {
 
     @Test
     void createOverrideRequiresManagementPermissionAndReason() {
-        TaskSaveRequest req = request();
+        /* 负责人另指派给 U2：创建者本人不再自动算任务负责人，权限必须单独判定 */
+        TaskSaveRequest req = assignedRequest("U2");
         req.setVersionIds(Collections.singletonList("V2"));
         AppException denied = assertThrows(AppException.class, () -> service.create("U1", "W1", req));
         assertEquals(403, denied.getCode());

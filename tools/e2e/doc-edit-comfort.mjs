@@ -312,10 +312,12 @@ try{
       window.__restoreOpen = () => { window.open = origOpen; };
       return true;
     })()`);
-    /* 走阅读器「更多 → 打印」真实入口 */
-    await evaluate(`(() => { const b = document.querySelector("#reqDocReader [data-rrd-more]"); if(b) b.click(); return true; })()`);
+    /* 走阅读器「更多 → 打印」真实入口（工具条已搬到页面级横条 #rrdBar） */
+    const more = await evaluate(`(() => { const b = document.querySelector("#rrdBar [data-rrd-more]"); if(b) b.click(); return { found: !!b }; })()`);
+    assert(more && more.found, "阅读器「更多」入口在顶部横条上");
     await sleep(200);
-    await evaluate(`(() => { const b = document.querySelector('#reqDocReader [data-rrd-act="print"]'); if(b) b.click(); return true; })()`);
+    const pr = await evaluate(`(() => { const b = document.querySelector('#rrdBar [data-rrd-act="print"]'); if(b) b.click(); return { found: !!b }; })()`);
+    assert(pr && pr.found, "「打印 / 导出 PDF」菜单项存在");
     await waitFor(`!!window.__printHtml`, "打印 HTML 已生成", 10000);
     const html = await evaluate(`(() => { const h = window.__printHtml; window.__restoreOpen(); return h; })()`);
     assert(html.indexOf("rrd-hl") === -1, "划线评论高亮不进入打印件");

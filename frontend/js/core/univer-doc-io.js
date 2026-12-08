@@ -148,6 +148,40 @@ function insertSpacerParagraph(body, atIndex){
 }
 
 /**
+ * 导出前把列宽回填到单元格 size：vendor 导出 <td> 宽度只认 cell.size，
+ * 而列宽调整/插列只改 tableColumns，不补这一步 Word 导出会退回等宽。
+ * 只改导出用的克隆快照，不动正文档。
+ */
+function syncTableCellWidths(doc){
+  var tables = doc && doc.tableSource;
+  if(!tables) return;
+  Object.keys(tables).forEach(function(tableId){
+    var table = tables[tableId];
+    if(!table || !Array.isArray(table.tableColumns) || !Array.isArray(table.tableRows)) return;
+    var widths = table.tableColumns.map(function(col){
+      var w = col && col.size && col.size.width && isFinite(col.size.width.v) ? col.size.width.v : 0;
+      return w > 0 ? w : 0;
+    });
+    var total = widths.reduce(function(sum, w){ return sum + w; }, 0);
+    if(total <= 0) return;
+    table.tableRows.forEach(function(row){
+      var cells = row && row.tableCells;
+      if(!Array.isArray(cells)) return;
+      var base = row.gridBefore || 0;
+      for(var i = 0; i < cells.length; i++){
+        var cell = cells[i];
+        if(!cell || cell.rowSpan === 0 || cell.columnSpan === 0) continue;
+        var col = base + i;
+        var span = Math.max(1, cell.columnSpan || 1);
+        var sum = 0;
+        for(var c = col; c < Math.min(widths.length, col + span); c++) sum += widths[c];
+        if(sum > 0) cell.size = { type: 1, width: { v: sum } };
+      }
+    });
+  });
+}
+
+/**
  * 官方 convertBodyToHtml 的两处丢字需要导出前修补（spike 实测结论）：
  * 1) 表格后紧跟的段落被并入表格节点，段落文字被丢弃 → 补一个空段落占位；
  * 2) 没有任何 textRun 相交的段落整段丢字 → 用空样式 run 补齐覆盖区间。
@@ -156,6 +190,7 @@ export function prepareForExport(snapshot){
   var doc = structuredClone(snapshot);
   var body = doc.body;
   if(!body || typeof body.dataStream !== "string") return doc;
+  syncTableCellWidths(doc);
   (body.tables || []).slice().sort(function(a, b){ return b.endIndex - a.endIndex; }).forEach(function(table){
     /* tables[].endIndex 是表格结束符之后的位置（不含） */
     var atIndex = table.endIndex;
@@ -217,12 +252,54 @@ function promoteHeading6(html, snapshot){
   }
 }
 
+/**
+ * 阅读/分享/导出的 HTML 补上图片显示尺寸：vendor 只导出 data-width / data-doc-transform-*，
+ * 阅读页 CSS 不读这些属性，图片按原图像素渲染，同一张图两边大小不一致。
+ * data-width 是声明尺寸（transform），编辑器里拖拽缩放后实际显示走 docTransform.size，
+ * 所以优先取 data-doc-transform-*，缺失或仍是导入默认 100×100 时再回退 data-width。
+ * 转成 width/height 属性（阅读 CSS 的 height:auto 会按原比例自适应）；两者都无效则跳过，
+ * 避免把存量文档的图缩小。
+ */
+function applyDrawingSizes(html, snapshot){
+  try{
+    var body = snapshot && snapshot.body;
+    var drawings = snapshot && (snapshot.drawings || (body && body.drawings));
+    if(!drawings || !html || html.indexOf("<img") < 0) return html;
+    var doc = new DOMParser().parseFromString('<div id="hg-imgsize-out">' + html + "</div>", "text/html");
+    var root = doc.getElementById("hg-imgsize-out");
+    if(!root) return html;
+    var imgs = root.querySelectorAll("img");
+    var changed = false;
+    var isDefault = function(w, h){ return Math.round(w) === 100 && Math.round(h) === 100; };
+    for(var i = 0; i < imgs.length; i += 1){
+      var img = imgs[i];
+      var dw = parseFloat(img.getAttribute("data-doc-transform-width") || "") || 0;
+      var dh = parseFloat(img.getAttribute("data-doc-transform-height") || "") || 0;
+      var w = dw, h = dh;
+      if(!(w > 0) || !(h > 0) || isDefault(w, h)){
+        var aw = parseFloat(img.getAttribute("data-width") || "") || 0;
+        var ah = parseFloat(img.getAttribute("data-height") || "") || 0;
+        if(aw > 0 && ah > 0 && !isDefault(aw, ah)){ w = aw; h = ah; }
+      }
+      if(!(w > 0) || !(h > 0)) continue;
+      if(isDefault(w, h)) continue;
+      img.setAttribute("width", String(Math.round(w)));
+      img.setAttribute("height", String(Math.round(h)));
+      changed = true;
+    }
+    return changed ? root.innerHTML : html;
+  }catch(e){
+    return html;
+  }
+}
+
 /** 快照 → HTML（已做导出预处理，可直接回导） */
 export function snapshotToHtml(snapshot){
   if(!snapshot) return "";
   /* 附件图保持快照里的绝对 URL：阅读页/分享页直接渲染这段 HTML，
      相对路径在生产（应用挂在 /hourglass 下）会 404；Word 导出由后端按附件 id 识别绝对地址 */
-  return promoteHeading6(docsUi().convertBodyToHtml(prepareForExport(snapshot)), snapshot);
+  var html = docsUi().convertBodyToHtml(prepareForExport(snapshot));
+  return promoteHeading6(applyDrawingSizes(html, snapshot), snapshot);
 }
 
 /** 快照 → 纯文本（dataStream 中去掉段落/块标记） */

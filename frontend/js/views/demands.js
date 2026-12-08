@@ -2304,6 +2304,7 @@ function openDemandVersionMenu(anchor, d, onSaved, queue){
   }
   function loadMenu(){
     menu.innerHTML = '<div class="menu-title">目标版本</div><div class="menu-field"><p class="foot-note" style="margin:0">加载中…</p></div>';
+    /* 包含覆盖该项目的集级版本：需求可排到跨项目的集级版本 */
     API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){
       if(!document.body.contains(menu)) return;
       usable = (list || []).filter(function(v){
@@ -4752,7 +4753,8 @@ function openPlanDialog(id, replan){
   syncPlanVersionTrigger();
   loadPlanVersions(d, id);
 }
-/* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions） */
+/* 版本按需求所属项目取（列表模式跨项目，不能复用当前项目的 versions），
+   并纳入覆盖该项目的集级版本 */
 function loadPlanVersions(d, id){
   id = id || planDemandId;
   API.get("/api/versions", { reqId: d.reqId, includeCovering: 1 }).then(function(list){

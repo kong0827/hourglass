@@ -180,8 +180,33 @@ public class ProjectAccessService {
     }
 
     /**
+     * 集级版本等跨项目对象：任一覆盖项目可见即可读，避免只有版本所属项目的成员能打开。
+     * 列表为空时沿用单项目口径（projectId 为 null 表示不限项目）。
+     */
+    public boolean canViewAny(String workspaceId, String userId, List<String> projectIds) {
+        if (projectIds == null || projectIds.isEmpty()) {
+            return canView(workspaceId, userId, (String) null);
+        }
+        if (userId == null) {
+            return true;
+        }
+        for (String projectId : projectIds) {
+            if (canView(workspaceId, userId, projectId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public void assertViewAny(String workspaceId, String userId, List<String> projectIds, String message) {
+        if (!canViewAny(workspaceId, userId, projectIds)) {
+            throw AppException.notFound(message);
+        }
+    }
+
+    /**
      * 文档所属项目对查看者是否可见。
-     * 普通项目沿用项目可见范围；公共区容器文档允许「同集任一项目可见」的成员阅读，
+     * 普通项目沿用项目可见范围；公共区容器允许「同集任一项目可见」的成员阅读，
      * 这样不需要把每个人都加进容器项目，也不会把公共文档变成全空间公开。
      */
     public boolean canViewDocProject(String workspaceId, String userId, Requirement project) {

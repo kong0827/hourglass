@@ -276,6 +276,21 @@ async function main(){
     ok(/已发布|版本只算一次|只读|补记/.test(detail.note), "详情底部说明符合发布规则");
     await shot("set-versions-detail-1440.png");
 
+    /* 5a. 覆盖口径 API：详情返回 coverageProjects，覆盖项目 includeCovering=1 能选到集级版本 */
+    const covApi = await api(`
+      const row = document.querySelector('#setVersionsBody .sv-tbl tbody tr[data-sv-row]');
+      const versionId = row ? row.dataset.svRow : "";
+      const v = versionId ? await API.get("/api/versions/" + encodeURIComponent(versionId)) : null;
+      const cov = (v && v.coverageProjects) || [];
+      const coveredId = cov.length ? cov[0].projectId : "";
+      const listed = coveredId
+        ? await API.get("/api/versions", { reqId: coveredId, includeCovering: 1 }) : [];
+      return { versionId, cov: cov.map(c => c.projectId),
+        hit: (listed || []).some(x => x.id === versionId) };
+    `);
+    ok(covApi.cov.length > 0, "版本详情 API 返回 coverageProjects（" + covApi.cov.length + " 个）");
+    ok(covApi.hit, "覆盖项目按 includeCovering=1 能读到集级版本");
+
     /* 5b. 调整范围：列出集内全部可交付项目，勾选未覆盖项目改变计数 */
     const canEdit = await evaluate(`(() => { const b=document.querySelector("#setVerLayer [data-sv-cov-edit]");
       if(!b) return false; b.click(); return true; })()`);

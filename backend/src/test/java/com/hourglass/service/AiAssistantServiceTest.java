@@ -414,7 +414,7 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         ProjectVersion original = version("V1", "P1", "V1.0", "planned", 4L);
-        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(original));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(original));
         when(versionService.detail(WS, "V1", USER)).thenReturn(original);
         modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V1\",\"reqId\":\"P1\","
                 + "\"title\":\"V1.1\",\"targetDate\":\"2026-12-20\"}}");
@@ -1065,7 +1065,7 @@ class AiAssistantServiceTest {
         original.setStartDate(LocalDate.of(2026, 11, 1));
         original.setTargetDate(LocalDate.of(2026, 12, 1));
         final ProjectVersion[] current = { original };
-        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(original));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(original));
         when(versionService.detail(WS, "V1", USER)).thenAnswer(invocation -> current[0]);
         when(versionService.update(eq(USER), eq(WS), eq("V1"), any(ProjectVersionSaveRequest.class)))
                 .thenAnswer(invocation -> {
@@ -1104,7 +1104,7 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         ProjectVersion released = version("V1", "P1", "V1.0", "released", 3L);
-        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(released));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(released));
         when(versionService.detail(WS, "V1", USER)).thenReturn(released);
         modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V1\",\"reqId\":\"P1\",\"title\":\"V1.1\"}}");
         AiAssistantResponse chat = service.chat(USER, WS, WS_NAME, request("帮我改一下已发布版本的名称"));
@@ -1115,7 +1115,7 @@ class AiAssistantServiceTest {
 
         ProjectVersion locked = version("V2", "P1", "V2.0", "active", 6L);
         locked.setContentLocked(true);
-        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(locked));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(locked));
         when(versionService.detail(WS, "V2", USER)).thenReturn(locked);
         modelSays("{\"intent\":\"update_version\",\"draft\":{\"versionId\":\"V2\",\"reqId\":\"P1\",\"title\":\"V2.1\"}}");
         AiAssistantResponse second = service.chat(USER, WS, WS_NAME, request("帮我改一下已交付版本的名称"));
@@ -1132,7 +1132,7 @@ class AiAssistantServiceTest {
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
         ProjectVersion planned = version("V1", "P1", "V1.0", "planned", 4L);
-        when(versionService.list(WS, "P1", USER)).thenReturn(Arrays.asList(planned));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(planned));
         ProjectVersion active = version("V1", "P1", "V1.0", "active", 5L);
         when(versionService.start(USER, WS, "V1")).thenReturn(active);
         modelSays("{\"intent\":\"version_action\",\"draft\":{\"reqId\":\"P1\",\"lifecycleAction\":\"start\","
@@ -1156,7 +1156,7 @@ class AiAssistantServiceTest {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
         allow("P1", true, true);
-        when(versionService.list(WS, "P1", USER))
+        when(versionService.list(WS, "P1", USER, true))
                 .thenReturn(Arrays.asList(version("V1", "P1", "V1.0", "active", 4L)));
         modelSays("{\"intent\":\"version_action\",\"draft\":{\"reqId\":\"P1\",\"lifecycleAction\":\"close\","
                 + "\"versionQuery\":\"V1.0\"}}");

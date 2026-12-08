@@ -96,17 +96,17 @@ public class ProjectVersionService {
         return list(workspaceId, reqId, null);
     }
 
-    /** 单个版本详情：活动流/通知按版本 ID 直达时使用，项目可见性同列表页。 */
+    /** 单个版本详情：活动流/通知按版本 ID 直达时使用；覆盖项目成员同样可读。 */
     public ProjectVersion detail(String workspaceId, String id, String userId) {
         ProjectVersion version = get(workspaceId, id);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        assertViewVersion(workspaceId, userId, version);
         if (userId != null) {
             boolean manage = permissions.canManageRelease(userId, workspaceId, version.getReqId())
                     && !isEnded(version.getStatus());
             version.setCanManageReleasePlan(manage);
             version.setCanPublish(manage);
         }
-        enrichCoverage(workspaceId, Collections.singletonList(version));
+        enrichCoverage(workspaceId, Collections.singletonList(version), userId);
         return version;
     }
 
@@ -117,10 +117,25 @@ public class ProjectVersionService {
     /** includeCovering=true 时把覆盖本项目的集级版本也纳入候选（测试计划关联用）。 */
     public List<ProjectVersion> list(String workspaceId, String reqId, String userId, boolean includeCovering) {
         requireProject(workspaceId, reqId);
-        projectAccess.assertView(workspaceId, userId, reqId);
         List<ProjectVersion> versions = includeCovering
                 ? versionMapper.selectByReqCovering(workspaceId, reqId)
                 : versionMapper.selectByReq(workspaceId, reqId);
+        List<String> visibleProjects = new ArrayList<String>();
+        visibleProjects.add(reqId);
+        if (includeCovering) {
+            for (ProjectVersion version : versions) {
+                for (String projectId : coverageOf(version)) {
+                    if (!visibleProjects.contains(projectId)) {
+                        visibleProjects.add(projectId);
+                    }
+                }
+            }
+        }
+        if (includeCovering) {
+            projectAccess.assertViewAny(workspaceId, userId, visibleProjects, "项目不存在或你没有访问权限");
+        } else {
+            projectAccess.assertView(workspaceId, userId, reqId);
+        }
         versions.sort((a, b) -> {
             int byStatus = Integer.compare(versionStatusRank(a.getStatus()), versionStatusRank(b.getStatus()));
             if (byStatus != 0) {
@@ -133,13 +148,18 @@ public class ProjectVersionService {
             return versions;
         }
         Map<String, List<Task>> tasksByVersion = new HashMap<String, List<Task>>();
-        List<Task> options = taskOptions(workspaceId, reqId, userId);
+        List<Task> options = includeCovering
+                ? taskOptionsForProjects(workspaceId, reqId, visibleProjects, userId)
+                : taskOptions(workspaceId, reqId, userId);
         for (Task task : options) {
             for (String versionId : task.getVersionIds()) {
                 tasksByVersion.computeIfAbsent(versionId, key -> new ArrayList<Task>()).add(task);
             }
         }
-        Set<String> locked = new java.util.HashSet<String>(taskMapper.selectFormalSuccessVersionIdsByReq(workspaceId, reqId));
+        Set<String> locked = new java.util.HashSet<String>();
+        for (String projectId : visibleProjects) {
+            locked.addAll(taskMapper.selectFormalSuccessVersionIdsByReq(workspaceId, projectId));
+        }
         for (ProjectVersion version : versions) {
             /* 覆盖本项目的集级版本：宿主任务列表里拿不到它的工作项，按实际绑定取并做逐项目可见性过滤 */
             boolean covering = includeCovering && !reqId.equals(version.getReqId());
@@ -174,12 +194,12 @@ public class ProjectVersionService {
                 version.setCanPublish(manage);
             }
         }
-        enrichCoverage(workspaceId, versions);
+        enrichCoverage(workspaceId, versions, userId);
         return versions;
     }
 
-    /** 一次批量补齐覆盖项目与逐项目就绪事实，避免 N+1。 */
-    private void enrichCoverage(String workspaceId, List<ProjectVersion> versions) {
+    /** 一次批量补齐覆盖项目与逐项目就绪事实，避免 N+1；覆盖行与发布范围可见性都按查看者过滤。 */
+    private void enrichCoverage(String workspaceId, List<ProjectVersion> versions, String userId) {
         if (versions == null || versions.isEmpty()) {
             return;
         }
@@ -192,9 +212,31 @@ public class ProjectVersionService {
         for (com.hourglass.dto.VersionCoverageView row : versionProjectMapper.selectCoverageViews(workspaceId, ids)) {
             grouped.computeIfAbsent(row.getVersionId(), key -> new ArrayList<com.hourglass.dto.VersionCoverageView>()).add(row);
         }
+        Map<String, Boolean> visible = new HashMap<String, Boolean>();
         for (ProjectVersion version : versions) {
             List<com.hourglass.dto.VersionCoverageView> rows = grouped.get(version.getId());
-            version.setCoverageProjects(rows == null ? Collections.emptyList() : rows);
+            List<com.hourglass.dto.VersionCoverageView> visibleRows = new ArrayList<com.hourglass.dto.VersionCoverageView>();
+            boolean allVisible = true;
+            if (rows != null) {
+                for (com.hourglass.dto.VersionCoverageView row : rows) {
+                    String projectId = row.getProjectId();
+                    Boolean canView = visible.get(projectId);
+                    if (canView == null) {
+                        canView = userId == null || projectAccess.canView(workspaceId, userId, projectId);
+                        visible.put(projectId, canView);
+                    }
+                    if (canView) {
+                        visibleRows.add(row);
+                    } else {
+                        allVisible = false;
+                    }
+                }
+            } else if (userId != null) {
+                /* 旧版单项目版本没有覆盖行：等价于只覆盖 reqId */
+                allVisible = projectAccess.canView(workspaceId, userId, version.getReqId());
+            }
+            version.setCoverageProjects(visibleRows);
+            version.setReleaseScopeVisible(allVisible);
         }
     }
 
@@ -216,7 +258,7 @@ public class ProjectVersionService {
     /** 集级版本：一次返回覆盖范围内全部项目的候选工作项，供新建/调整范围时勾选。 */
     public List<Task> taskOptionsForProjects(String workspaceId, String reqId, List<String> projectIds, String userId) {
         requireProject(workspaceId, reqId);
-        projectAccess.assertView(workspaceId, userId, reqId);
+        /* 覆盖项目成员可能看不到版本所属项目（如公共容器），可见性按逐项目校验 */
         List<String> scope = projectIds == null || projectIds.isEmpty()
                 ? Collections.singletonList(reqId) : projectIds;
         String viewerId = projectAccess.viewerScope(workspaceId, userId);
@@ -224,7 +266,9 @@ public class ProjectVersionService {
         List<Task> tasks = new ArrayList<Task>();
         Set<String> seen = new LinkedHashSet<String>();
         for (String projectId : scope) {
-            projectAccess.assertView(workspaceId, userId, projectId);
+            if (!projectAccess.canView(workspaceId, userId, projectId)) {
+                continue;
+            }
             for (Task task : versionTaskMapper.selectOptionsByReq(workspaceId, projectId, userId, viewerId, seeAllDrafts)) {
                 if (seen.add(task.getId())) {
                     tasks.add(task);
@@ -317,6 +361,7 @@ public class ProjectVersionService {
             }
         }
         validateDates(req);
+        requireEditableStatus(req.getStatus());
         String name = normalizeName(req.getName());
         requireUniqueName(workspaceId, req.getReqId(), name, null);
         ProjectVersion version = new ProjectVersion();
@@ -385,6 +430,7 @@ public class ProjectVersionService {
         if (!taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, id).isEmpty()) {
             throw AppException.badRequest("版本已有成功正式发布记录，版本内容只读");
         }
+        requireEditableStatus(req.getStatus());
         old.setName(name);
         old.setDescription(Texts.trimToNull(req.getDescription()));
         old.setStartDate(req.getStartDate());
@@ -657,6 +703,13 @@ public class ProjectVersionService {
         return "active".equals(raw) ? "active" : "planned";
     }
 
+    /** 编辑入口只接受 planned/active；released/closed/canceled 由只读检查给出明确原因。 */
+    private static void requireEditableStatus(String raw) {
+        if (raw != null && !"planned".equals(raw) && !"active".equals(raw)) {
+            throw AppException.badRequest("版本状态不合法");
+        }
+    }
+
     private static boolean isEnded(String status) {
         return "closed".equals(status) || "canceled".equals(status);
     }
@@ -780,6 +833,21 @@ public class ProjectVersionService {
             throw new AppException(409, "承诺基线写入冲突，请刷新后重试");
         }
         version.setCommitmentAt(java.time.LocalDateTime.now());
+    }
+
+    /** 版本覆盖项目；没有显式覆盖行时只含所属项目，供其他域做可见性与通知判定。 */
+    public List<String> coverageProjectIds(String workspaceId, ProjectVersion version) {
+        return coverageOf(version);
+    }
+
+    public boolean canViewVersion(String workspaceId, String userId, ProjectVersion version) {
+        return version != null && projectAccess.canViewAny(workspaceId, userId, coverageOf(version));
+    }
+
+    public void assertViewVersion(String workspaceId, String userId, ProjectVersion version) {
+        if (!canViewVersion(workspaceId, userId, version)) {
+            throw AppException.notFound("版本不存在或你没有访问权限");
+        }
     }
 
     /** 显式覆盖项目；空行回落到 req_id，与存量版本口径一致。 */

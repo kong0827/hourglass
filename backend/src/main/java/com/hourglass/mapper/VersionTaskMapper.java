@@ -25,6 +25,10 @@ public interface VersionTaskMapper {
     List<Task> selectStatsByVersionIds(@Param("workspaceId") String workspaceId,
                                        @Param("versionIds") List<String> versionIds);
 
+    /** 集级版本统计：多个版本绑定的工作项（可能来自覆盖项目）一次取回 */
+    List<Task> selectStatsByVersions(@Param("workspaceId") String workspaceId,
+                                     @Param("versionIds") List<String> versionIds);
+
     /** 承诺基线快照来源：版本当前绑定的工作项与预估 */
     List<Task> selectCommitmentTasks(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
     List<String> selectVersionIdsByTask(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);

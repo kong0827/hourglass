@@ -2049,7 +2049,8 @@ function renderDefects(){
 }
 function defectVersionsFor(scopeIds){
   if(defReqId){
-    return API.get("/api/versions", { reqId: defReqId }).then(function(rows){
+    /* 缺陷的发现版本可以是覆盖该项目的集级版本 */
+    return API.get("/api/versions", { reqId: defReqId, includeCovering: 1 }).then(function(rows){
       return (rows || []).map(function(v){
         return { id: v.id, name: v.name || v.id, reqId: defReqId, projectName: defectProjectName(defReqId) };
       });
@@ -8686,7 +8687,7 @@ function loadDefectVersions(reqId, select){
   if(!select) return;
   select.dataset.reqId = reqId || "";
   select.innerHTML = '<option value="">不指定</option>';
-  API.get("/api/versions", { reqId: reqId }).then(function(vs){
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(select.dataset.reqId !== (reqId || "")) return;
     select.innerHTML = '<option value="">不指定</option>' + (vs || []).map(function(v){
       return '<option value="' + esc(v.id) + '">' + esc(v.name || v.id) + '</option>';

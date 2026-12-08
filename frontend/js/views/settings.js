@@ -4373,7 +4373,7 @@ var AUDIT_LABEL = {
   test_plan_cases_add:"计划加入用例", test_plan_cases_remove:"计划移出用例",
   test_plan_required:"计划必测标记", test_plan_run:"计划批量执行",
   test_plan_delete:"删除测试计划", test_plan_status:"测试计划状态变更",
-  comment_delete:"删除评论", task_purge:"彻底删除任务",
+  comment_edit:"编辑评论", comment_delete:"删除评论", task_purge:"彻底删除任务",
   demand_delete:"删除需求", requirement_doc_delete:"删除需求文档",
   branch_delete:"删除分支", version_delete:"删除版本"
 };

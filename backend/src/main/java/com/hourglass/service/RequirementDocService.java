@@ -16,6 +16,7 @@ import com.hourglass.dto.ReqDocShareResponse;
 import com.hourglass.dto.ReqDocActivityView;
 import com.hourglass.dto.ReqDocView;
 import com.hourglass.entity.AppUser;
+import com.hourglass.entity.Attachment;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DocumentType;
 import com.hourglass.entity.ReqDocShare;
@@ -50,6 +51,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -90,6 +94,12 @@ public class RequirementDocService {
 
     /** 每篇文档保留的历史快照版数上限 */
     private static final int HISTORY_KEEP = 20;
+
+    /** 正文里对文档图片的引用：/api/attachments/{id}/(download|thumb|preview|view) */
+    private static final Pattern DOC_IMAGE_REF = Pattern.compile(
+            "/api/attachments/([A-Za-z0-9_-]{1,32})/(download|thumb|preview|view)");
+    /** 分享页取图签名有效期：页面停留超过后刷新正文会重新签发，不落库 */
+    private static final long SHARE_IMAGE_TTL_SECONDS = 12L * 3600L;
 
     /** 回收站保留天数；与工作项回收站共用 app.trash.retain-days */
     @Value("${app.trash.retain-days:" + AppLimits.TRASH_RETAIN_DAYS + "}")
@@ -186,6 +196,9 @@ public class RequirementDocService {
     private TaskQueryService taskQueries;
     @org.springframework.beans.factory.annotation.Autowired
     private AttachmentService attachmentService;
+    /** 内联图抽取：单测手动构造时为 null，保存路径跳过转换（读取仍双读，不影响显示） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private InlineImageService inlineImages;
     /** 分类校验：仅在文档显式带 categoryId 时 consulted，单测手动构造时为 null 不影响无分类路径 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DocCategoryService docCategories;
@@ -335,6 +348,11 @@ public class RequirementDocService {
         d.setSheetContent(src.getSheetContent());
         d.setFormat(src.getFormat());
         d.setContentBrief(src.getContentBrief());
+        /* 副本与源解耦：正文引用的图片物理复制一份，删除源文档不会让副本裂图 */
+        String[] cloned = cloneDocImages(userId, workspaceId, src.getId(), d.getId(),
+                d.getContent(), d.getSheetContent());
+        d.setContent(cloned[0]);
+        d.setSheetContent(cloned[1]);
         d.setSortOrder(0);
         d.setStatus("draft");
         d.setVisibility(src.getVisibility());
@@ -357,6 +375,218 @@ public class RequirementDocService {
     private static String duplicateTitle(String title) {
         String base = Texts.trimToNull(title);
         return Texts.cut((base == null ? "未命名文档" : base) + " 副本", 100);
+    }
+
+    /**
+     * 保存 / 复制时把正文里的内联 base64 图片抽成附件。
+     * 单测未注入抽取器时跳过；抽取失败由抽取器回退原文，保存照常完成。
+     */
+    private void extractInlineImages(String userId, String workspaceId, RequirementDoc d) {
+        if (inlineImages == null || d == null) {
+            return;
+        }
+        String format = d.getFormat() == null ? "markdown" : d.getFormat();
+        boolean sheet = "sheet".equals(format);
+        String content = sheet ? d.getSheetContent() : d.getContent();
+        if (content == null || content.indexOf("data:image/") < 0) {
+            return;
+        }
+        java.util.Map<String, String> seen = new java.util.HashMap<String, String>();
+        String converted;
+        try {
+            converted = inlineImages.extract(format, content, userId, workspaceId, d.getId(),
+                    AttachmentService.KIND_DOC, seen);
+        } catch (RuntimeException e) {
+            log.warn("内联图片转换失败，按原样保存：doc={}", d.getId(), e);
+            return;
+        }
+        if (converted == null || converted.equals(content)) {
+            return;
+        }
+        if (sheet) {
+            d.setSheetContent(converted);
+        } else {
+            d.setContent(converted);
+        }
+    }
+
+    /**
+     * 只读热文档的显式优化：不改标题 / 可见范围，只把正文内联图片转成附件并保存。
+     * 与「编辑后完成」同一转换口径和乐观锁；没有内联图或转换失败时不动库。
+     */
+    @Transactional
+    public java.util.Map<String, Object> optimizeInlineImages(String userId, String workspaceId, String id) {
+        RequirementDoc d = getVisible(workspaceId, userId, id);
+        assertDocEdit(workspaceId, userId, d);
+        String format = d.getFormat() == null ? "markdown" : d.getFormat();
+        boolean sheet = "sheet".equals(format);
+        String before = sheet ? d.getSheetContent() : d.getContent();
+        int images = countInlineImages(before);
+        java.util.Map<String, Object> out = new java.util.LinkedHashMap<String, Object>();
+        out.put("format", format);
+        out.put("images", images);
+        out.put("converted", 0);
+        out.put("beforeBytes", before == null ? 0 : before.length());
+        out.put("afterBytes", before == null ? 0 : before.length());
+        out.put("savedBytes", 0);
+        if (images == 0 || inlineImages == null) {
+            return out;
+        }
+        extractInlineImages(userId, workspaceId, d);
+        String after = sheet ? d.getSheetContent() : d.getContent();
+        if (after == null || after.equals(before)) {
+            return out;
+        }
+        if (docMapper.update(d, d.getUpdatedAt()) == 0) {
+            throw AppException.conflict("文档已被他人修改，请刷新后重试");
+        }
+        int converted = Math.max(0, images - countInlineImages(after));
+        out.put("converted", converted);
+        out.put("afterBytes", after.length());
+        out.put("savedBytes", Math.max(0, before.length() - after.length()));
+        workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
+                "把 " + converted + " 张内联图片转为附件存储");
+        return out;
+    }
+
+    private static int countInlineImages(String text) {
+        if (text == null) {
+            return 0;
+        }
+        int n = 0;
+        for (int i = text.indexOf("data:image/"); i >= 0; i = text.indexOf("data:image/", i + 11)) {
+            n++;
+        }
+        return n;
+    }
+
+    /** 复制文档：把正文与表格快照里引用的图片各复制一份，并改写副本中的地址 */
+    private String[] cloneDocImages(String userId, String workspaceId, String srcDocId, String newDocId,
+                                    String content, String sheetContent) {
+        boolean noContent = content == null || content.indexOf("/api/attachments/") < 0;
+        boolean noSheet = sheetContent == null || sheetContent.indexOf("/api/attachments/") < 0;
+        if (attachmentService == null || (noContent && noSheet)) {
+            return new String[]{content, sheetContent};
+        }
+        java.util.Map<String, String> copied = new LinkedHashMap<String, String>();
+        collectDocImageCopies(userId, workspaceId, srcDocId, newDocId, content, copied);
+        collectDocImageCopies(userId, workspaceId, srcDocId, newDocId, sheetContent, copied);
+        return new String[]{
+                replaceDocImageIds(content, copied),
+                replaceDocImageIds(sheetContent, copied)};
+    }
+
+    private void collectDocImageCopies(String userId, String workspaceId, String srcDocId, String newDocId,
+                                       String text, java.util.Map<String, String> copied) {
+        if (text == null || text.indexOf("/api/attachments/") < 0) {
+            return;
+        }
+        Matcher m = DOC_IMAGE_REF.matcher(text);
+        while (m.find()) {
+            String oldId = m.group(1);
+            if (copied.containsKey(oldId)) {
+                continue;
+            }
+            try {
+                Attachment a = attachmentService.copyDocAttachment(userId, workspaceId, srcDocId, oldId, newDocId);
+                if (a != null && a.getId() != null) {
+                    copied.put(oldId, a.getId());
+                }
+            } catch (RuntimeException e) {
+                log.warn("复制文档图片失败，保留原地址：{}", oldId, e);
+            }
+        }
+    }
+
+    private static String replaceDocImageIds(String text, java.util.Map<String, String> copied) {
+        if (text == null || copied.isEmpty() || text.indexOf("/api/attachments/") < 0) {
+            return text;
+        }
+        Matcher m = DOC_IMAGE_REF.matcher(text);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            String nextId = copied.get(m.group(1));
+            String replacement = nextId == null
+                    ? m.group()
+                    : "/api/attachments/" + nextId + "/" + m.group(2);
+            m.appendReplacement(out, Matcher.quoteReplacement(replacement));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * 分享页正文改写出带签名与有效期的取图地址：图片仍按文档归属校验，
+     * 匿名访问不再依赖登录，密码保护的分享也不会因为图片地址泄露而绕过。
+     */
+    private String rewriteShareImages(ReqDocShare share, String content) {
+        if (content == null || content.indexOf("/api/attachments/") < 0) {
+            return content;
+        }
+        long exp = System.currentTimeMillis() / 1000L + SHARE_IMAGE_TTL_SECONDS;
+        Matcher m = DOC_IMAGE_REF.matcher(content);
+        StringBuffer out = new StringBuffer();
+        while (m.find()) {
+            String id = m.group(1);
+            String url = "/api/share/docs/image?token=" + share.getToken()
+                    + "&id=" + id + "&exp=" + exp + "&sig=" + shareImageSig(share, id, exp);
+            m.appendReplacement(out, Matcher.quoteReplacement(url));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
+    /** 有访问密码时用密码哈希做密钥（客户端拿不到）；无密码时即分享令牌本身 */
+    private static String shareImageSig(ReqDocShare share, String attachmentId, long exp) {
+        String key = share.getPasswordHash() != null ? share.getPasswordHash() : share.getToken();
+        String payload = share.getToken() + "|" + share.getDocId() + "|" + attachmentId + "|" + exp;
+        return hmacHex(key, payload);
+    }
+
+    private static String hmacHex(String key, String payload) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] bytes = mac.doFinal(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("分享取图签名不可用", e);
+        }
+    }
+
+    /**
+     * 分享页取图：校验令牌、签名有效期与附件归属，不要求登录。
+     * 签名只在通过访问密码后随正文下发，因此密码保护仍然成立。
+     */
+    public Attachment publicShareImage(String token, String attachmentId, String exp, String sig) {
+        ReqDocShare share = requirePublicShare(token);
+        long expire;
+        try {
+            expire = Long.parseLong(exp == null ? "" : exp.trim());
+        } catch (NumberFormatException e) {
+            throw AppException.notFound("图片链接无效或已过期");
+        }
+        long now = System.currentTimeMillis() / 1000L;
+        if (expire < now || expire > now + SHARE_IMAGE_TTL_SECONDS + 60) {
+            throw AppException.notFound("图片链接无效或已过期");
+        }
+        String expected = shareImageSig(share, attachmentId, expire);
+        if (sig == null || !MessageDigest.isEqual(
+                expected.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                sig.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+            throw AppException.notFound("图片链接无效或已过期");
+        }
+        Attachment a = attachmentService == null ? null
+                : attachmentService.getDocImage(share.getWorkspaceId(), share.getDocId(), attachmentId);
+        if (a == null) {
+            throw AppException.notFound("图片不存在");
+        }
+        return a;
     }
 
     /**
@@ -498,6 +728,8 @@ public class RequirementDocService {
         d.setId(Ids.gen("D"));
         d.setWorkspaceId(workspaceId);
         List<String> memberIds = apply(d, reqId, req, userId);
+        /* 新文档默认走附件存储：导入 / 粘贴带进来的内联图在落库前抽出来 */
+        extractInlineImages(userId, workspaceId, d);
         docMapper.insert(d);
         saveVisibilityMembers(workspaceId, d.getId(), memberIds);
         refreshDocLinks(userId, workspaceId, d.getId(), d.getContent());
@@ -593,6 +825,13 @@ public class RequirementDocService {
         String reqId = ensureProject(workspaceId, req.getReqId());
         projectAccess.assertWrite(workspaceId, userId, reqId);
         List<String> memberIds = apply(d, reqId, req, userId, oldVisibility, oldMemberIds);
+        /* 用户这次实际提交的正文（抽图前）：只有它变化才算“改了正文”，避免仅因抽图就刷历史与动态 */
+        boolean bodyChanged = !java.util.Objects.equals(oldContent, d.getContent())
+                || !java.util.Objects.equals(oldSheetContent, d.getSheetContent());
+        /* 老文档保持原样，点「完成」确认保存时才把内联 base64 抽成附件 */
+        if (Boolean.TRUE.equals(req.getFinalSave())) {
+            extractInlineImages(userId, workspaceId, d);
+        }
         if (docMapper.update(d, oldUpdatedAt) == 0) {
             throw AppException.conflict("文档已被他人修改，请刷新查看最新内容后再保存");
         }
@@ -611,8 +850,6 @@ public class RequirementDocService {
         recordChange(userId, workspaceId, id, "标题", oldTitle, d.getTitle());
         recordChange(userId, workspaceId, id, "分类", oldDocType.getLabel(),
                 DocumentType.parseOrOther(d.getDocType()).getLabel());
-        boolean bodyChanged = !java.util.Objects.equals(oldContent, d.getContent())
-                || !java.util.Objects.equals(oldSheetContent, d.getSheetContent());
         /* 就地编辑的自动保存已在服务端落库，但不再逐条刷历史版本与动态 */
         boolean quietAutosave = Boolean.TRUE.equals(req.getAutosave());
         if (bodyChanged) {
@@ -1340,7 +1577,9 @@ public class RequirementDocService {
         resp.setDocType(d.getDocType());
         resp.setFormat(d.getFormat());
         if (includeContent) {
-            resp.setContent("sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent());
+            String body = "sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent();
+            /* 匿名访问取图不依赖登录：正文里的附件地址改写为带签名与有效期的分享取图地址 */
+            resp.setContent(rewriteShareImages(share, body));
             resp.setStatus(d.getStatus());
             resp.setOwner(d.getOwner());
             resp.setUpdatedAt(d.getUpdatedAt());
@@ -1867,13 +2106,130 @@ public class RequirementDocService {
             }
             String alt = img.attr("alt");
             String dataSize = img.attr("data-size");
+            /* Word 导入把图片尺寸写成行内 width/height（pt），filterStyles 已放行；
+               filterImages 清属性会把它们一起清掉，导致正文只剩裸 <img>，编辑态缩成默认小图 */
+            String styleSize = imgSizeStyle(img.attr("style"));
+            /* 阅读/编辑/导出生成的正文明细图用 width/height 属性表达缩放后的显示尺寸
+               （Univer 拖拽、Markdown 宽度工具条），同样不能在清洗时丢掉 */
+            String attrSize = imgSizeAttrs(img);
             img.clearAttributes();
             img.attr("src", src);
             if (!alt.isEmpty()) {
                 img.attr("alt", alt);
             }
             applyImgSize(img, dataSize);
+            if (!img.hasAttr("style")) {
+                String merged = mergeImgSize(styleSize, attrSize);
+                if (!merged.isEmpty()) {
+                    img.attr("style", merged);
+                }
+            }
         }
+    }
+
+    /** 从行内 style 抽出图片宽高并归一成 px（pt 按 96dpi ×4/3），其它声明丢弃 */
+    private static String imgSizeStyle(String style) {
+        if (style == null || style.isEmpty()) {
+            return "";
+        }
+        String w = null;
+        String h = null;
+        for (String part : style.split(";")) {
+            int i = part.indexOf(':');
+            if (i <= 0) {
+                continue;
+            }
+            String k = part.substring(0, i).trim().toLowerCase(java.util.Locale.ROOT);
+            String v = part.substring(i + 1).trim();
+            if ("width".equals(k)) {
+                w = imgCssLength(v, false);
+            } else if ("height".equals(k)) {
+                h = imgCssLength(v, true);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        if (w != null) {
+            sb.append("width:").append(w).append(";");
+        }
+        if (h != null) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    /** img 的 width/height 属性折算成行内样式（px），百分比与非法值忽略 */
+    private static String imgSizeAttrs(org.jsoup.nodes.Element img) {
+        StringBuilder sb = new StringBuilder();
+        String w = imgCssLength(img.attr("width"), false);
+        if (w != null && w.indexOf('%') < 0) {
+            sb.append("width:").append(w).append(";");
+        }
+        String h = imgCssLength(img.attr("height"), true);
+        if (h != null && h.indexOf('%') < 0) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    /** 合并两段只含宽高的行内样式：first 优先，second 只补缺的那一项 */
+    private static String mergeImgSize(String first, String second) {
+        String w = styleProp(first, "width");
+        String h = styleProp(first, "height");
+        if (w == null) {
+            w = styleProp(second, "width");
+        }
+        if (h == null) {
+            h = styleProp(second, "height");
+        }
+        StringBuilder sb = new StringBuilder();
+        if (w != null) {
+            sb.append("width:").append(w).append(";");
+        }
+        if (h != null) {
+            sb.append("height:").append(h).append(";");
+        }
+        return sb.toString();
+    }
+
+    private static String styleProp(String style, String name) {
+        if (style == null || style.isEmpty()) {
+            return null;
+        }
+        for (String part : style.split(";")) {
+            int i = part.indexOf(':');
+            if (i <= 0) {
+                continue;
+            }
+            if (name.equalsIgnoreCase(part.substring(0, i).trim())) {
+                String v = part.substring(i + 1).trim();
+                return v.isEmpty() ? null : v;
+            }
+        }
+        return null;
+    }
+
+    private static final java.util.regex.Pattern IMG_LENGTH =
+            java.util.regex.Pattern.compile("^(\\d{1,5}(?:\\.\\d+)?)(px|pt|%)?$");
+
+    private static String imgCssLength(String v, boolean allowAuto) {
+        String s = v == null ? "" : v.trim().toLowerCase(java.util.Locale.ROOT);
+        if (allowAuto && "auto".equals(s)) {
+            return "auto";
+        }
+        java.util.regex.Matcher m = IMG_LENGTH.matcher(s);
+        if (!m.matches()) {
+            return null;
+        }
+        double n = Double.parseDouble(m.group(1));
+        String unit = m.group(2) == null ? "px" : m.group(2);
+        if ("pt".equals(unit)) {
+            n = n * 4 / 3;
+            unit = "px";
+        }
+        if (n <= 0 || n > 5000) {
+            return null;
+        }
+        return Math.round(n) + unit;
     }
 
     /**

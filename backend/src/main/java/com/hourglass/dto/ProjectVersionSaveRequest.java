@@ -22,7 +22,7 @@ public class ProjectVersionSaveRequest {
     @Size(max = 500, message = "版本说明不能超过 500 字")
     private String description;
 
-    @Pattern(regexp = "planned|active", message = "版本状态不合法")
+    @Pattern(regexp = "planned|active|released|closed|canceled", message = "版本状态不合法")
     private String status = "planned";
 
     private LocalDate startDate;

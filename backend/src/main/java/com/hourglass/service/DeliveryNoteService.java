@@ -43,6 +43,7 @@ import com.hourglass.mapper.TestPlanMapper;
 import com.hourglass.mapper.TimeLogMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.VersionCommitmentMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import com.hourglass.mapper.VersionTaskMapper;
 import com.hourglass.mapper.WorkspaceMapper;
 import org.springframework.beans.factory.annotation.Value;
@@ -119,6 +120,9 @@ public class DeliveryNoteService {
     private final CaseSetService caseSetService;
     /** 分享访问密码：只存 BCrypt 哈希 */
     private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    /** 集级版本覆盖项目：脱离 Spring 的单测未注入时按所属项目处理 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VersionProjectMapper versionProjects;
 
     public DeliveryNoteService(ProjectVersionMapper versionMapper, RequirementMapper reqMapper,
                                TaskMapper taskMapper, VersionTaskMapper versionTaskMapper,
@@ -152,7 +156,8 @@ public class DeliveryNoteService {
 
     public DeliveryNoteResponse aggregate(String workspaceId, String userId, String versionId, String releaseId) {
         ProjectVersion version = requireVersion(workspaceId, versionId);
-        projectAccess.assertView(workspaceId, userId, version.getReqId());
+        /* 集级交付说明合并覆盖项目的任务与缺陷，必须覆盖项目全部可见才可读，避免带出未授权项目的数据 */
+        assertVersionView(workspaceId, userId, version);
         DeliveryNote note = noteMapper.selectByVersion(workspaceId, versionId);
         List<VersionRelease> records = releaseMapper.selectRecords(workspaceId, versionId);
         VersionRelease selected = pickRelease(records, wantedRelease(releaseId, note));
@@ -749,9 +754,35 @@ public class DeliveryNoteService {
         return rows;
     }
 
+    /** 集级版本内容横跨覆盖项目：覆盖范围内每个项目都可见，才能读完整交付说明 */
+    private void assertVersionView(String workspaceId, String userId, ProjectVersion version) {
+        for (String projectId : versionProjectIds(workspaceId, version)) {
+            try {
+                projectAccess.assertView(workspaceId, userId, projectId);
+            } catch (AppException ex) {
+                if (ex.getCode() == 404) {
+                    throw AppException.notFound("该版本覆盖的项目中有你无权查看的项目；交付说明仅对可见全部覆盖项目的成员开放");
+                }
+                throw ex;
+            }
+        }
+    }
+
     private void assertPlanView(String workspaceId, String userId, List<PlanVersionRow> rows) {
         for (PlanVersionRow row : rows) {
-            projectAccess.assertView(workspaceId, userId, row.getReqId());
+            ProjectVersion version = row.getVersionId() == null ? null : versionMapper.selectById(row.getVersionId());
+            if (version != null) {
+                assertVersionView(workspaceId, userId, version);
+            } else {
+                try {
+                    projectAccess.assertView(workspaceId, userId, row.getReqId());
+                } catch (AppException ex) {
+                    if (ex.getCode() == 404) {
+                        throw AppException.notFound("发布计划覆盖的项目中有你无权查看的项目；交付说明仅对可见全部覆盖项目的成员开放");
+                    }
+                    throw ex;
+                }
+            }
         }
     }
 
@@ -813,8 +844,9 @@ public class DeliveryNoteService {
         r.setReleaseOptions(releaseOptions(records));
         r.setRelease(releaseInfo(selected, records, version.getTargetDate()));
 
-        /* 当前状态：范围、缺陷、需求兑现都从这里派生 */
-        List<Task> projectTasks = taskMapper.selectByReq(workspaceId, reqId);
+        /* 当前状态：范围、缺陷、需求兑现都从这里派生；集级版本按覆盖项目合并 */
+        List<String> coverageIds = versionProjectIds(workspaceId, version);
+        List<Task> projectTasks = versionTasks(workspaceId, version);
         versionTaskMapper.enrichTasks(workspaceId, projectTasks);
         Map<String, Integer> minutes = taskMinutes(workspaceId, projectTasks);
         Map<String, String> modules = moduleNames(workspaceId);
@@ -857,7 +889,7 @@ public class DeliveryNoteService {
                 demandMap, projectNames);
         fillDemands(r, workspaceId, versionId, bound, publishedIds, publishedItems, modules, evidence, demandMap);
         fillChanges(r, workspaceId, versionId, version, selected, records);
-        fillQuality(r, workspaceId, reqId, versionId);
+        fillQuality(r, workspaceId, coverageIds, versionId);
         fillDefects(r, versionId, projectTasks, minutes, modules);
         fillEffort(r, bound, publishedItems, minutes, modules, evidence);
         fillPlan(r, workspaceId, versionId, selected);
@@ -1368,7 +1400,7 @@ public class DeliveryNoteService {
         r.setChanges(rows);
     }
 
-    private void fillQuality(DeliveryNoteResponse r, String workspaceId, String reqId, String versionId) {
+    private void fillQuality(DeliveryNoteResponse r, String workspaceId, List<String> reqIds, String versionId) {
         /* 按版本下推：先取项目最近 500 个计划再筛版本，会把较早版本的计划截掉 */
         List<TestPlanView> plans = testPlanMapper.selectViewByVersion(workspaceId, versionId);
         DeliveryNoteResponse.Quality q = new DeliveryNoteResponse.Quality();
@@ -1402,7 +1434,21 @@ public class DeliveryNoteService {
         q.setPassRatePct(rateBase <= 0 ? null : Math.round(passed * 1000f / rateBase) / 10d);
         q.setCoveragePct(cases == 0 ? null : Math.round(executed * 1000f / cases) / 10d);
         q.setMissing(plans.isEmpty() || cases == 0);
-        q.setCaseSets(caseSetService.teamSetEvidence(workspaceId, reqId));
+        /* 团队共享用例分组按覆盖项目合并：集级版本的质量证据不能只看所属项目 */
+        List<Map<String, Object>> caseSets = new ArrayList<Map<String, Object>>();
+        Set<String> seenSets = new LinkedHashSet<String>();
+        for (String reqId : reqIds) {
+            List<Map<String, Object>> evidence = caseSetService.teamSetEvidence(workspaceId, reqId);
+            if (evidence == null) {
+                continue;
+            }
+            for (Map<String, Object> set : evidence) {
+                if (seenSets.add(String.valueOf(set.get("id")))) {
+                    caseSets.add(set);
+                }
+            }
+        }
+        q.setCaseSets(caseSets);
         if (!plans.isEmpty()) {
             TestPlanView first = plans.get(0);
             q.setPlanId(first.getId());
@@ -2266,10 +2312,18 @@ public class DeliveryNoteService {
         return frozen(snapshot);
     }
 
-    /** 快照权限按范围判定：版本快照看单项目，计划快照要求覆盖的全部项目都可读/可写 */
+    /** 快照权限按范围判定：版本快照按覆盖项目可读，计划快照要求覆盖的全部项目都可读/可写 */
     private void assertSnapshotView(String workspaceId, String userId, DeliveryNoteSnapshot snapshot) {
         if ("plan".equals(snapshot.getScopeType())) {
             assertPlanView(workspaceId, userId, planVersionRows(workspaceId, snapshot.getScopeId()));
+            return;
+        }
+        /* 集级版本快照：快照内容同样横跨覆盖项目，覆盖项目全部可见才可读；
+           版本已删除时回落到快照记录的项目 */
+        ProjectVersion version = snapshot.getVersionId() == null
+                ? null : versionMapper.selectById(snapshot.getVersionId());
+        if (version != null) {
+            assertVersionView(workspaceId, userId, version);
             return;
         }
         projectAccess.assertView(workspaceId, userId, snapshot.getReqId());
@@ -2809,6 +2863,28 @@ public class DeliveryNoteService {
             throw AppException.notFound("版本不存在：" + versionId);
         }
         return version;
+    }
+
+    /** 版本覆盖项目；没有显式覆盖行时回落为所属项目 */
+    private List<String> versionProjectIds(String workspaceId, ProjectVersion version) {
+        List<String> ids = versionProjects == null
+                ? null : versionProjects.selectProjectIds(workspaceId, version.getId());
+        if (ids == null || ids.isEmpty()) {
+            return version.getReqId() == null
+                    ? Collections.<String>emptyList() : Collections.singletonList(version.getReqId());
+        }
+        return ids;
+    }
+
+    /** 集级版本的工作项按覆盖项目合并；普通版本只有所属项目一行 */
+    private List<Task> versionTasks(String workspaceId, ProjectVersion version) {
+        Map<String, Task> byId = new LinkedHashMap<String, Task>();
+        for (String projectId : versionProjectIds(workspaceId, version)) {
+            for (Task t : taskMapper.selectByReq(workspaceId, projectId)) {
+                byId.put(t.getId(), t);
+            }
+        }
+        return new ArrayList<Task>(byId.values());
     }
 
     private DeliveryNoteSnapshot requireSnapshot(String workspaceId, String snapshotId) {

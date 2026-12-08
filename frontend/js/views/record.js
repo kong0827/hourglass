@@ -135,6 +135,14 @@ function actualIds(){
   var ids = (plan.plannedTaskIds || []).filter(function(id){ return scope.indexOf(id) !== -1; });
   return ids.length ? ids : scope;
 }
+/* 集级版本：本次实际发布项目按实际任务所属项目派生，避免把未带走任务的项目标成已发布 */
+function actualProjectIds(){
+  var ids = actualIds(), out = [];
+  tasks.forEach(function(t){
+    if(ids.indexOf(t.id) !== -1 && t.reqId && out.indexOf(t.reqId) === -1) out.push(t.reqId);
+  });
+  return out;
+}
 function rollbackCandidates(){
   var ids = actualIds();
   return records.filter(function(r){
@@ -213,27 +221,26 @@ function load(route){
   from = route.from;
   var current = ++seq;
   host.innerHTML = '<div class="record-page">' + UI.skeletonRows(4) + '</div>';
-  resolveReq().then(function(rid){
+  /* 按版本 ID 直达（覆盖项目成员也能读），再由覆盖项目取候选工作项与执行人名册 */
+  var base = "/api/versions/" + encodeURIComponent(versionId);
+  API.get(base).then(function(v){
     if(current !== seq) return null;
-    if(!rid){ renderFatal("找不到这个版本，它可能已被删除，或你已没有该项目的访问权限。"); return null; }
-    reqId = rid;
-    var base = "/api/versions/" + encodeURIComponent(versionId);
+    if(!v){ renderFatal("找不到这个版本，它可能已被删除，或你已没有该项目的访问权限。"); return null; }
+    ver = v;
+    if(!reqId) reqId = v.reqId || "";
+    var coverage = coverageProjectIds(ver);
     return Promise.all([
-      API.get("/api/versions", { reqId: rid }),
       API.get(base + "/release-plans").catch(function(){ return []; }),
       API.get(base + "/release-records").catch(function(){ return []; }),
-      /* 集级版本的工作项散在覆盖项目里，按版本范围取，不能只看宿主项目 */
-      API.get(base + "/task-options").catch(function(){ return []; }),
-      loadMembers()
+      API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }).catch(function(){ return []; }),
+      loadMembers(coverage)
     ]);
   }).then(function(rs){
     if(!rs || current !== seq) return;
-    ver = (rs[0] || []).filter(function(v){ return v.id === versionId; })[0] || null;
-    if(!ver){ renderFatal("这个项目下已没有该版本，它可能已被删除。"); return; }
-    plans = rs[1] || [];
-    records = rs[2] || [];
-    tasks = rs[3] || [];
-    members = rs[4] || [];
+    plans = rs[0] || [];
+    records = rs[1] || [];
+    tasks = rs[2] || [];
+    members = rs[3] || [];
     form = blankForm();
     form.planId = preferredPlanId(route.planId);
     var plan = selectedPlan();
@@ -249,20 +256,29 @@ function load(route){
     renderFatal(ex.message || "加载失败，请稍后重试");
   });
 }
-function resolveReq(){
-  if(reqId) return Promise.resolve(reqId);
-  return API.get("/api/versions/cross-project").then(function(rows){
-    var hit = (rows || []).filter(function(r){ return r.versionId === versionId; })[0];
-    return hit ? hit.reqId : "";
-  }).catch(function(){ return ""; });
+/* 覆盖项目；缺省只含所属项目，与后端口径一致 */
+function coverageProjectIds(v){
+  var ids = ((v && v.coverageProjects) || []).map(function(p){ return p.projectId; }).filter(Boolean);
+  if(!ids.length && v && v.reqId) ids = [v.reqId];
+  return ids;
 }
-/* 执行人候选只取本项目花名册：发布记录属于项目，工作区其它项目的人不应出现在这里 */
-function loadMembers(){
+/* 执行人候选按覆盖项目合并名册：集级版本的执行人可能来自任一覆盖项目 */
+function loadMembers(projectIds){
   var wsId = rt.currentWs && rt.currentWs.id;
-  if(!wsId || !reqId) return Promise.resolve([]);
-  return loadProjectMembers(wsId, reqId).then(function(data){
-    return ((data && data.members) || []).map(memberEntry);
-  }).catch(function(){ return []; });
+  var ids = (projectIds || []).slice();
+  if(!wsId || !ids.length) return Promise.resolve([]);
+  return Promise.all(ids.map(function(pid){
+    return loadProjectMembers(wsId, pid).catch(function(){ return null; });
+  })).then(function(parts){
+    var byId = {};
+    (parts || []).forEach(function(data){
+      ((data && data.members) || []).forEach(function(m){
+        var entry = memberEntry(m);
+        if(entry.id && !byId[entry.id]) byId[entry.id] = entry;
+      });
+    });
+    return Object.keys(byId).map(function(id){ return byId[id]; });
+  });
 }
 function memberEntry(m){
   return { id:m.userId || m.id, name:m.displayName || m.username || m.userId || m.id };
@@ -390,6 +406,13 @@ function affectsRows(){
   list.push(["计划", plan ? planDisplayName(plan) : "计划外发布"]);
   list.push(["覆盖版本", plan && count > 1 ? count + " 个版本（" + (versions.slice(0, 2).join(" / ") || "跨项目") + (versions.length > 2 ? " 等" : "") + "）" : "单版本 · " + (ver ? ver.name : "")]);
   list.push(["登记范围", actualIds().length + " 项工作项"]);
+  var coverage = (ver && ver.coverageProjects) || [];
+  if(coverage.length > 1){
+    var projectIds = actualProjectIds();
+    var names = coverage.filter(function(p){ return projectIds.indexOf(p.projectId) !== -1; })
+      .map(function(p){ return p.projectName || p.projectId; });
+    list.push(["实际发布项目", names.length ? names.join(" / ") + "（" + names.length + "/" + coverage.length + "）" : "按实际任务派生"]);
+  }
   list.push(["结果口径", !isProd
     ? "只留" + releaseEnvironmentName(form.environment) + "环境事实，不计入生产发布"
     : form.result === "failed" ? "只留失败事实，不计入已上线"
@@ -872,6 +895,7 @@ function releaseBody(){
     relatedReleaseId: form.result === "rollback" || form.result === "redeploy" ? form.relatedReleaseId : null,
     executorUserId: form.executorUserId,
     actualTaskIds: actualIds(),
+    releaseProjectIds: actualProjectIds(),
     deviationReason: form.deviationReason.trim() || null
   };
 }

@@ -219,20 +219,22 @@ public class TestCaseController {
     }
 
     @PostMapping("/api/test-cases")
-    public ApiResult<TestCase> create(@Valid @RequestBody TestCaseSaveRequest req,
-                                      @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.TestCaseView> create(@Valid @RequestBody TestCaseSaveRequest req,
+                                                            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.create(userId, ws.getId(), req));
+        TestCase created = caseService.create(userId, ws.getId(), req);
+        return ApiResult.ok(caseService.view(ws.getId(), userId, created.getId()));
     }
 
     @PutMapping("/api/test-cases/{id}")
-    public ApiResult<TestCase> update(@PathVariable String id,
-                                      @Valid @RequestBody TestCaseSaveRequest req,
-                                      @RequestParam(required = false) String workspace) {
+    public ApiResult<com.hourglass.dto.TestCaseView> update(@PathVariable String id,
+                                                            @Valid @RequestBody TestCaseSaveRequest req,
+                                                            @RequestParam(required = false) String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        return ApiResult.ok(caseService.update(userId, ws.getId(), id, req));
+        TestCase updated = caseService.update(userId, ws.getId(), id, req);
+        return ApiResult.ok(caseService.view(ws.getId(), userId, updated.getId()));
     }
 
     @DeleteMapping("/api/test-cases/{id}")

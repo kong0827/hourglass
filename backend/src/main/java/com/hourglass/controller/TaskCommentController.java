@@ -2,6 +2,7 @@ package com.hourglass.controller;
 
 import com.hourglass.common.ApiResult;
 import com.hourglass.common.CurrentUser;
+import com.hourglass.dto.TaskCommentEditRequest;
 import com.hourglass.dto.TaskCommentRequest;
 import com.hourglass.entity.Attachment;
 import com.hourglass.entity.TaskComment;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -56,6 +58,16 @@ public class TaskCommentController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(commentService.create(userId, ws.getId(), id, req.getContent(),
                 req.getMentionUserIds()));
+    }
+
+    /** 编辑评论：仅作者本人，只改正文并记「已编辑」 */
+    @PutMapping("/api/comments/{id}")
+    public ApiResult<TaskComment> update(@PathVariable Long id,
+                                         @Valid @RequestBody TaskCommentEditRequest req,
+                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(commentService.update(userId, ws.getId(), id, req.getContent()));
     }
 
     /** @提及候选：只返回对该任务所在项目可见的空间成员 */

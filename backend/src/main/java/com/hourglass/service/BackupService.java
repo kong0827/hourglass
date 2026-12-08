@@ -121,6 +121,7 @@ public class BackupService {
     private final DeliveryScopeLock scopeLock;
     private final NumberSeqService numberSeq;
     private final com.hourglass.mapper.DocTemplateMapper docTemplateMapper;
+    private final com.hourglass.mapper.VersionProjectMapper versionProjectMapper;
     /** 备份可能带回旧的 done/plan 组合，导入后按证据重算一次 */
     private final DemandCompletionService demandCompletion;
     /** 项目集不随备份迁移，只校验同 ID 的集是否属于目标空间 */
@@ -155,10 +156,12 @@ public class BackupService {
                          PlatformTransactionManager transactionManager, DeliveryScopeLock scopeLock,
                          NumberSeqService numberSeq,
                          com.hourglass.mapper.DocTemplateMapper docTemplateMapper,
-                         DemandCompletionService demandCompletion) {
+                         DemandCompletionService demandCompletion,
+                         com.hourglass.mapper.VersionProjectMapper versionProjectMapper) {
         this.scopeLock = scopeLock;
         this.numberSeq = numberSeq;
         this.docTemplateMapper = docTemplateMapper;
+        this.versionProjectMapper = versionProjectMapper;
         this.demandCompletion = demandCompletion;
         this.taskMapper = taskMapper;
         this.reqMapper = reqMapper;
@@ -194,7 +197,7 @@ public class BackupService {
                 timeLogMapper, boardColumnMapper, categoryMapper, commentMapper, testCaseMapper,
                 testCaseRunMapper, caseTaskMapper, docCommentMapper, requirementDocMapper, devBranchMapper,
                 dependencyMapper, baselineMapper, versionMapper, versionTaskMapper, demandMapper, commitmentMapper,
-                docTemplateMapper, demandCommentMapper, caseCommentMapper);
+                docTemplateMapper, demandCommentMapper, caseCommentMapper, versionProjectMapper);
         this.txTemplate = new TransactionTemplate(transactionManager);
         /* 覆盖导入必须整体成功或整体回滚：外层事务包住所有阶段，批次只做语句切分 */
         this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
@@ -408,6 +411,25 @@ public class BackupService {
                 version.setCreatedAt(parseTs(bv.getCreatedAt()));
                 version.setUpdatedAt(parseTs(bv.getUpdatedAt()));
                 versionMapper.insert(version);
+                List<String> coverageIds = new ArrayList<String>();
+                if (bv.getProjectIds() != null) {
+                    for (String projectId : bv.getProjectIds()) {
+                        String mapped = reqIdMap.get(projectId);
+                        if (mapped == null) {
+                            mapped = projectId;
+                        }
+                        if (mapped != null && reqIds.contains(mapped) && !coverageIds.contains(mapped)) {
+                            coverageIds.add(mapped);
+                        }
+                    }
+                }
+                if (!coverageIds.isEmpty()) {
+                    if (!coverageIds.contains(reqId)) {
+                        coverageIds.add(reqId);
+                    }
+                    versionProjectMapper.insertBatch(workspaceId, id, coverageIds);
+                    st.versionCoverage.put(id, new HashSet<String>(coverageIds));
+                }
                 st.versionReqId.put(id, reqId);
                 st.versionIds.add(id);
                 if (original != null && !versionIdMap.containsKey(original)) {
@@ -492,7 +514,7 @@ public class BackupService {
                 if (versionId != null && versionIdMap.containsKey(versionId)) {
                     versionId = versionIdMap.get(versionId);
                 }
-                if (versionId != null && !reqId.equals(st.versionReqId.get(versionId))) {
+                if (versionId != null && !versionCovers(st, versionId, reqId)) {
                     throw AppException.badRequest("需求目标版本映射失效，已回滚导入：" + bd.getId());
                 }
                 demand.setVersionId(versionId);
@@ -909,7 +931,7 @@ public class BackupService {
             t.setDemandId(demandId);
             for (String originalVersion : new java.util.TreeSet<String>(b.getVersionIds())) {
                 String versionId = st.versionIdMap.getOrDefault(originalVersion, originalVersion);
-                if (!st.versionIds.contains(versionId) || !java.util.Objects.equals(t.getReqId(), st.versionReqId.get(versionId))) {
+                if (!st.versionIds.contains(versionId) || !versionCovers(st, versionId, t.getReqId())) {
                     throw AppException.badRequest("任务规划版本映射失效，导入已回滚：" + originalVersion);
                 }
                 st.versionLinks.add(new String[]{id, versionId});
@@ -924,8 +946,8 @@ public class BackupService {
                 if (foundVersionId != null && st.versionIdMap.containsKey(foundVersionId)) {
                     foundVersionId = st.versionIdMap.get(foundVersionId);
                 }
-                if (foundVersionId != null && (!st.versionIds.contains(foundVersionId) || t.getReqId() == null
-                        || !t.getReqId().equals(st.versionReqId.get(foundVersionId)))) {
+                if (foundVersionId != null && (!st.versionIds.contains(foundVersionId)
+                        || !versionCovers(st, foundVersionId, t.getReqId()))) {
                     foundVersionId = null;
                 }
                 t.setFoundVersionId(foundVersionId);
@@ -1691,6 +1713,7 @@ public class BackupService {
             tc.setAuthorName(Texts.cut(Texts.trimToNull(c.getAuthorName()), 32));
             tc.setContent(content);
             tc.setCreatedAt(parseTs(c.getCreatedAt()));
+            tc.setEditedAt(parseTs(c.getEditedAt()));
             rows.add(tc);
             st.commentCount++;
         }
@@ -1750,6 +1773,8 @@ public class BackupService {
         /** v8：备份版本 id → 落库版本 id，以及版本所属项目 */
         final Map<String, String> versionIdMap = new HashMap<String, String>();
         final Map<String, String> versionReqId = new HashMap<String, String>();
+        /** 集级版本覆盖项目；旧备份没有覆盖清单时不登记，按归属项目判定 */
+        final Map<String, Set<String>> versionCoverage = new HashMap<String, Set<String>>();
         final Set<String> versionIds = new HashSet<String>();
         /** v8：备份需求池 id → 落库需求 id，以及需求所属项目 */
         final Map<String, String> demandIdMap = new HashMap<String, String>();
@@ -2012,6 +2037,13 @@ public class BackupService {
             if (("closed".equals(status) || "canceled".equals(status))
                     && Texts.trimToNull(version.getEndReason()) == null)
                 throw AppException.badRequest("关闭或取消的版本必须提供原因：" + version.getId());
+            if (version.getProjectIds() != null) {
+                Set<String> coverage = new HashSet<String>();
+                for (String projectId : version.getProjectIds()) {
+                    if (Texts.trimToNull(projectId) == null || !projects.contains(projectId) || !coverage.add(projectId))
+                        throw AppException.badRequest("版本覆盖项目引用不合法：" + version.getId());
+                }
+            }
             String endedAt = Texts.trimToNull(version.getEndedAt());
             if (endedAt != null) {
                 try {
@@ -2027,7 +2059,7 @@ public class BackupService {
                     || demands.put(demand.getId(), demand) != null)
                 throw AppException.badRequest("需求字典ID或项目引用不合法");
             String target = Texts.trimToNull(demand.getVersionId());
-            if (target != null && (versions.get(target) == null || !demand.getReqId().equals(versions.get(target).getReqId())))
+            if (target != null && (versions.get(target) == null || !versionCovers(versions.get(target), demand.getReqId())))
                 throw AppException.badRequest("需求目标版本不存在或跨项目：" + demand.getId());
         }
         Map<String, BackupData.BackupTask> tasks = new HashMap<String, BackupData.BackupTask>();
@@ -2039,11 +2071,11 @@ public class BackupService {
             Set<String> unique = new HashSet<String>();
             for (String id : task.getVersionIds()) {
                 BackupData.BackupVersion version = versions.get(id);
-                if (version == null || !unique.add(id) || !java.util.Objects.equals(task.getReqId(), version.getReqId()))
+                if (version == null || !unique.add(id) || !versionCovers(version, task.getReqId()))
                     throw AppException.badRequest("任务规划版本不存在、重复或跨项目：" + task.getId());
             }
             if (task.getFoundVersionId() != null && (versions.get(task.getFoundVersionId()) == null
-                    || !java.util.Objects.equals(task.getReqId(), versions.get(task.getFoundVersionId()).getReqId())))
+                    || !versionCovers(versions.get(task.getFoundVersionId()), task.getReqId())))
                 throw AppException.badRequest("缺陷发现版本引用不合法：" + task.getId());
             /* 只校验需求随文件一起迁移；存量跨项目关联（sql/106 口径 7）允许保留，
                否则包含这类历史数据的备份会被整份拒绝 */
@@ -2142,5 +2174,27 @@ public class BackupService {
 
     private Integer clampWsjfEffort(Integer value) {
         return value == null ? null : Math.max(1, Math.min(10, value));
+    }
+
+    /** 集级版本的覆盖项目可引用版本；旧备份没有覆盖清单时按归属项目判定。 */
+    private static boolean versionCovers(BackupData.BackupVersion version, String projectId) {
+        if (version == null || projectId == null) {
+            return false;
+        }
+        if (projectId.equals(version.getReqId())) {
+            return true;
+        }
+        return version.getProjectIds() != null && version.getProjectIds().contains(projectId);
+    }
+
+    private static boolean versionCovers(ImportState st, String versionId, String projectId) {
+        if (versionId == null || projectId == null) {
+            return false;
+        }
+        if (projectId.equals(st.versionReqId.get(versionId))) {
+            return true;
+        }
+        Set<String> coverage = st.versionCoverage.get(versionId);
+        return coverage != null && coverage.contains(projectId);
     }
 }

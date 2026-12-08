@@ -38,6 +38,8 @@ public class ProjectVersion {
     private Integer doneCount;
     private Integer progressPct;
     private List<Task> tasks;
-    /** 覆盖项目与逐项目就绪事实；未显式声明时回落到只覆盖 reqId。 */
+    /** 覆盖项目与逐项目就绪事实；未显式声明时回落到只覆盖 reqId。按查看者过滤。 */
     private List<VersionCoverageView> coverageProjects;
+    /** 查看者是否可见全部覆盖项目：发布计划 / 记录 / 交付说明按「全部可见」放开，非持久化字段。 */
+    private Boolean releaseScopeVisible;
 }

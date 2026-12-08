@@ -370,9 +370,12 @@ try{
     })()`);
     await openEditor(doc.id);
     await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "粘贴样本画布就绪", 30000);
-    const clickCanvas = async () => {
+    /* 点击画布取焦点。图片会画到画布上，点在图上是「选中图片」而不是正文光标，
+       全选/复制会走绘图选择；这里按调用方给的落点避开图片区域。 */
+    const clickCanvas = async (where) => {
       const r = await evaluate(`(() => { const c = document.querySelector("#reqDocUniverBody canvas");
-        const b = c.getBoundingClientRect(); return { x: b.left + 120, y: b.top + 120 }; })()`);
+        const b = c.getBoundingClientRect();
+        return { x: b.left + 120, y: b.top + ${where === "bottom" ? "b.height - 40" : "120"} }; })()`);
       for(const type of ["mousePressed", "mouseReleased"]){
         await call("Input.dispatchMouseEvent", { type, x: r.x, y: r.y, button: "left", clickCount: 1 });
       }
@@ -433,7 +436,7 @@ try{
       "图片以站内附件 URL 保存（非 base64）：" + JSON.stringify(pasted.imgs));
 
     /* 复制：⌘/Ctrl+A 全选、⌘/Ctrl+C 复制，读剪贴板 HTML（应含图片与站内 URL） */
-    await clickCanvas();
+    await clickCanvas("bottom");
     const mods = process.platform === "darwin" ? 4 : 2;
     for(const [ch, code, vk] of [["a", "KeyA", 65], ["c", "KeyC", 67]]){
       await call("Input.dispatchKeyEvent", { type: "keyDown", modifiers: mods, key: ch, code: code,

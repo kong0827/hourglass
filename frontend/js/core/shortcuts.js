@@ -312,6 +312,8 @@ document.addEventListener("keydown", function(e){
 });
 function taskPayloadWith(t, patch){
   var p = {
+    /* 快捷编辑/批量调整也走整单 PUT：带上打开时的 updatedAt，避免用旧快照覆盖他人刚保存的字段 */
+    oldUpdatedAt: t.updatedAt || null,
     title: t.title,
     description: t.description || "",
     priority: t.priority,

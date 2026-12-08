@@ -10,9 +10,9 @@ import { isMobile } from "../core/layout.js";
 import { activeView } from "../core/router.js";
 import { GROUP_IDS, groupOptionsHTML } from "../core/group-dims.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
-import { guard, serverDecision } from "../core/transitions.js";
+import { guard, loadRules, ruleFor, serverDecision } from "../core/transitions.js";
 import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
-import { moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
+import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openBatchAiDialog } from "../core/task-batch-ai.js";
 import { openDocComposeDialog } from "../core/ai-doc-compose.js";
@@ -1028,6 +1028,9 @@ function canBulkPublish(ids){
 }
 function refreshAfterBulkWrite(){
   rt.listSelected = {};
+  /* 同步清掉 DOM 勾选：重载返回前若还显示「已选」而选区已空，用户下一次点行会变成取消而不是选择 */
+  if(listBody) Array.prototype.forEach.call(listBody.querySelectorAll("[data-row-check]"), function(cb){ cb.checked = false; });
+  syncListSelectionUI();
   /* 批量操作常发生在列表中段：原位刷新，别把用户打回顶部 */
   refreshListIfOpen() || loadList();
   loadBoard({silent:true});
@@ -1102,7 +1105,7 @@ function revokeBulkPublication(){
 function bulkApply(patchFor, label){
   var ids = bulkIds();
   if(!ids.length) return;
-  var okN = 0, failN = 0;
+  var okN = 0, failures = [];
   UI.syncBusy(true);
   Promise.all(ids.map(function(id){
     var t = rt.listCache[id];
@@ -1111,11 +1114,28 @@ function bulkApply(patchFor, label){
     if(!patch || !Object.keys(patch).length) return Promise.resolve();
     return API.put("/api/tasks/" + encodeURIComponent(id), taskPayloadWith(t, patch))
       .then(function(){ okN++; })
-      .catch(function(){ failN++; });
+      .catch(function(ex){
+        failures.push({ title: t.title || id, message: (ex && ex.message) || "保存失败" });
+      });
   })).then(function(){
     UI.syncBusy(false);
-    toast("批量" + label + "完成：" + okN + " 项成功" + (failN ? ("，" + failN + " 项失败") : ""),
-      failN ? "warn" : "fs");
+    if(failures.length){
+      /* 逐项给出失败原因：全量 PUT 带 oldUpdatedAt 后，冲突是正常结果，不能只报一个数字 */
+      toast("批量" + label + "：" + okN + " 项成功，" + failures.length + " 项未更新", "warn");
+      UI.showConfirm({
+        title: "批量" + label + "未全部完成",
+        msg: "已成功 " + okN + " 项。以下条目未更新：<br>" +
+          failures.slice(0, 8).map(function(f){
+            return "「" + esc(f.title) + "」" + esc(f.message);
+          }).join("<br>") +
+          (failures.length > 8 ? "<br>…另有 " + (failures.length - 8) + " 项" : ""),
+        okText: "知道了",
+        cancelText: "关闭",
+        danger: false
+      });
+    }else{
+      toast("批量" + label + "完成：" + okN + " 项成功", "fs");
+    }
     refreshListIfOpen() || loadList();
     loadBoard({silent:true});
     loadReqs();
@@ -1671,6 +1691,9 @@ function openRowMenu(anchor, id){
   var isDone = t.boardColumn === "done";
   var running = !!(state.runningTimer && state.runningTimer.taskId === t.id);
   var html = '<button class="menu-item" type="button" data-row-act="edit">' + icon("edit", 14) + '编辑</button>';
+  if(canCreateNow()){
+    html += '<button class="menu-item" type="button" data-row-act="clone">' + icon("copy", 14) + '复制工作项</button>';
+  }
   if(editable){
     html +=
       '<button class="menu-item" type="button" data-row-act="done">' + icon(isDone ? "undo" : "check", 14) +
@@ -1686,13 +1709,25 @@ function openRowMenu(anchor, id){
     '<button class="menu-item" type="button" data-row-act="copy">' + icon("copy", 14) + '复制标题</button>' +
     '<button class="menu-item" type="button" data-row-act="link">' + icon("extlink", 14) + '复制工作项链接</button>';
   var others = editable ? COLUMNS.filter(function(c){ return c.id !== t.boardColumn; }) : [];
-  if(others.length){
-    html += '<div class="menu-sep"></div><div class="menu-title">移动到</div>';
-    others.forEach(function(c){
-      html += '<button class="menu-item" type="button" data-row-move="' + esc(c.id) + '">' +
+  var wsId = t.workspaceId || (rt.currentWs && rt.currentWs.id);
+  function moveButtonsHTML(){
+    return others.map(function(c){
+      var blocked = c.id === "done" && isDefectClose(t, c.id) && !canCloseBug(t);
+      var rule = blocked ? "deny" : ruleFor(wsId, t.boardColumn, c.id);
+      var tip = blocked ? "缺陷只能由测试人员或管理员关闭"
+        : rule === "deny" ? "该流转被限制，需空间主 / 管理员强制"
+        : rule === "reason" ? "该流转需要填写原因"
+        : "移动到「" + c.name + "」";
+      return '<button class="menu-item" type="button" data-row-move="' + esc(c.id) + '"' +
+        (blocked ? ' disabled' : '') + ' title="' + esc(tip) + '">' +
         '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(c.color || CAT_DEFAULT_COLOR) + '"></span>' +
-        esc(c.name) + '</button>';
-    });
+        esc(c.name) +
+        (blocked ? '<span class="k">仅测试/管理员</span>' : rule === "reason" ? '<span class="k">需原因</span>' : rule === "deny" ? '<span class="k">受限</span>' : '') +
+        '</button>';
+    }).join("");
+  }
+  if(others.length){
+    html += '<div class="menu-sep"></div><div class="menu-title">移动到</div><div data-row-moves>' + moveButtonsHTML() + '</div>';
   }
   if(editable){
     html += '<div class="menu-sep"></div>' +
@@ -1710,6 +1745,7 @@ function openRowMenu(anchor, id){
       if(k === "due"){
         setTimeout(function(){ openDuePopover(anchor, t.id); }, 0);
       }else if(k === "edit") openTaskDrawer(null, t);
+      else if(k === "clone") copyTask(t.id);
       else if(k === "done"){
         toggleTaskDone(t.id);
       }
@@ -1724,6 +1760,14 @@ function openRowMenu(anchor, id){
     }
   });
   UI.openPop(el, anchor, {align:"left", onClose: function(){ el.remove(); }});
+  if(others.length){
+    /* 规则首次读取是异步的：先按默认规则开菜单，拿到矩阵后原地补上标记 */
+    loadRules(wsId).then(function(){
+      if(!el.isConnected) return;
+      var box = el.querySelector("[data-row-moves]");
+      if(box) box.innerHTML = moveButtonsHTML();
+    }).catch(function(){});
+  }
 }
 if(listHead){
   listHead.addEventListener("click", function(e){

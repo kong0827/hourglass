@@ -102,6 +102,12 @@ body.share-error-mode .app{display:none;}
 .share-doc table{border-collapse:collapse;width:auto;max-width:100%;margin:14px 0;font-size:14px;}
 .share-doc th,.share-doc td{border:1px solid var(--border);padding:var(--space-2) 10px;vertical-align:middle;}
 .share-doc th{background:var(--surface-sunken);font-weight:650;text-align:left;}
+/* 与阅读页同一处表头修复：Word 表格首行当表头且每格包 <p>，段距会撑高表头行；
+   窄列把短表头挤成逐字竖排时，表头文字上下空出一大段，看起来和表体分离 */
+.share-doc th p,.share-doc td p{margin:0;}
+.share-doc th p+p,.share-doc td p+p{margin-top:6px;}
+.share-doc thead th{white-space:nowrap;}
+.share-doc table:not(:has(thead))>tbody>tr:first-child>td{white-space:nowrap;}
 .share-doc img{max-width:100%;height:auto;border-radius:var(--r-xs);}
 .share-doc a{color:var(--primary-fg);text-decoration:underline;}
 .share-doc hr{border:none;border-top:1px solid var(--border);margin:20px 0;}

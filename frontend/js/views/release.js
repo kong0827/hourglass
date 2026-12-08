@@ -603,7 +603,8 @@ export function enterReleaseView(){
   if(intent && intent.version){ mount(route, intent.version, intent); return; }
   var reqId = (intent && intent.reqId) || route.reqId;
   host.innerHTML = '<div class="release-page">' + UI.skeletonRows(4) + '</div>';
-  API.get("/api/versions", { reqId: reqId }).then(function(vs){
+  /* 带覆盖项目：集级版本的发布计划页对覆盖项目成员同样可读 */
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(vs){
     if(document.body.dataset.view !== "release") return;
     var v = (vs || []).filter(function(item){ return item.id === route.id; })[0];
     if(!v){ emptyState("版本已变化或不可见"); return; }

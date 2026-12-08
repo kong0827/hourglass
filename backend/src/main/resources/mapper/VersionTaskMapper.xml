@@ -147,6 +147,27 @@
     ORDER BY (t.board_column = 'done'), t.completed_at, t.id
   </select>
 
+  <!-- 集级版本统计：绑定到给定版本的工作项，跨覆盖项目 -->
+  <select id="selectStatsByVersions" resultType="Task">
+    SELECT DISTINCT t.id, t.workspace_id, t.req_id, t.demand_id, t.title, t.board_column, t.progress,
+           t.completed_at, t.category_id,
+           t.due_date, t.start_date, t.updated_at,
+           t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
+           t.branch_id AS branchId,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL) AS total_minutes,
+           (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl
+             WHERE tl.workspace_id = t.workspace_id AND tl.task_id = t.id AND tl.ended_at IS NOT NULL
+               AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
+               AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
+    FROM task t
+    INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+    WHERE vt.workspace_id = #{workspaceId} AND vt.version_id IN
+    <foreach collection="versionIds" item="versionId" open="(" separator="," close=")">#{versionId}</foreach>
+      AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled'
+    ORDER BY (t.board_column = 'done'), t.completed_at, t.id
+  </select>
+
   <!-- 承诺基线来源：版本当前绑定的全部工作项及此刻预估，删除中的任务不计入 -->
   <select id="selectCommitmentTasks" resultType="Task">
     SELECT t.id, t.title, t.estimate_minutes

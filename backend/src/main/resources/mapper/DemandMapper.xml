@@ -549,6 +549,7 @@
     ORDER BY FIELD(status, 'done', 'plan', 'pass', 'review'), created_at, id
   </select>
 
+  <!-- 集级版本：多个版本（含覆盖项目的需求）一次取回 -->
   <select id="selectByVersions" resultType="Demand">
     SELECT <include refid="cols"/> FROM demand
     WHERE workspace_id = #{workspaceId} AND version_id IN

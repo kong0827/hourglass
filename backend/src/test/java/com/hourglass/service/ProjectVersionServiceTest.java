@@ -115,11 +115,12 @@ class ProjectVersionServiceTest {
     void detailReturnsVersionAfterProjectVisibilityCheck() {
         ProjectVersion version = version("V1", "R1");
         when(versions.selectById("V1")).thenReturn(version);
+        when(access.canViewAny(WS, USER, Collections.singletonList("R1"))).thenReturn(true);
 
         ProjectVersion found = service.detail(WS, "V1", USER);
 
         assertSame(version, found);
-        verify(access).assertView(WS, USER, "R1");
+        verify(access).canViewAny(WS, USER, Collections.singletonList("R1"));
     }
 
     @Test

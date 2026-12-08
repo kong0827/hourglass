@@ -86,6 +86,7 @@ class BackupImportBatchTest {
     private BackupService service;
     private DeliveryScopeLock scopeLock;
     private com.hourglass.mapper.WorkActivityMapper workActivityMapper;
+    private com.hourglass.mapper.VersionProjectMapper versionProjectMapper;
 
     @BeforeEach
     void setUp() {
@@ -95,6 +96,7 @@ class BackupImportBatchTest {
         subtaskMapper = mock(SubtaskMapper.class);
         timeLogMapper = mock(TimeLogMapper.class);
         tagMapper = mock(TagMapper.class);
+        versionProjectMapper = mock(com.hourglass.mapper.VersionProjectMapper.class);
         transactionManager = mock(PlatformTransactionManager.class);
         when(transactionManager.getTransaction(any(TransactionDefinition.class)))
                 .thenReturn(new SimpleTransactionStatus());
@@ -166,7 +168,8 @@ class BackupImportBatchTest {
                         mock(com.hourglass.mapper.ProjectRiskMapper.class)),
                 mock(ActivityService.class),
                 workActivityMapper, transactionManager, scopeLock, numberSeq,
-                mock(com.hourglass.mapper.DocTemplateMapper.class), mock(DemandCompletionService.class));
+                mock(com.hourglass.mapper.DocTemplateMapper.class), mock(DemandCompletionService.class),
+                versionProjectMapper);
     }
 
     @ParameterizedTest
@@ -377,6 +380,52 @@ class BackupImportBatchTest {
         verify(taskMapper).insertBatch(imported.capture());
         assertNull(imported.getValue().get(0).getPublishedAt());
         assertNull(imported.getValue().get(0).getPublishedReleaseId());
+    }
+
+    @Test
+    void setVersionCoverageRoundTripsAndAcceptsCoveredProjectReferences() {
+        BackupData data = backup(1);
+        BackupData.BackupReq owner = new BackupData.BackupReq();
+        owner.setId("R1"); owner.setName("主项目");
+        BackupData.BackupReq participant = new BackupData.BackupReq();
+        participant.setId("R2"); participant.setName("参与项目");
+        data.setReqs(Arrays.asList(owner, participant));
+        BackupData.BackupVersion version = new BackupData.BackupVersion();
+        version.setId("V1"); version.setReqId("R1"); version.setName("集版本"); version.setStatus("planned");
+        version.setProjectIds(Arrays.asList("R1", "R2"));
+        data.setVersions(Collections.singletonList(version));
+        BackupData.BackupDemand demand = new BackupData.BackupDemand();
+        demand.setId("D1"); demand.setReqId("R2"); demand.setTitle("覆盖项目需求");
+        demand.setStatus("plan"); demand.setVersionId("V1");
+        data.setDemands(Collections.singletonList(demand));
+        data.getTasks().get(0).setReqId("R2");
+        data.getTasks().get(0).setVersionIds(Collections.singletonList("V1"));
+        data.getTasks().get(0).setFoundVersionId("V1");
+
+        BackupData.ImportResult result = service.importData("U1", "W1", data);
+
+        assertEquals(1, result.getTasks());
+        verify(versionProjectMapper).insertBatch("W1", "V1", Arrays.asList("R1", "R2"));
+    }
+
+    @Test
+    void legacyVersionWithoutCoverageListStillRejectsCrossProjectBindings() {
+        BackupData data = backup(1);
+        BackupData.BackupReq owner = new BackupData.BackupReq();
+        owner.setId("R1"); owner.setName("主项目");
+        BackupData.BackupReq other = new BackupData.BackupReq();
+        other.setId("R2"); other.setName("其他项目");
+        data.setReqs(Arrays.asList(owner, other));
+        BackupData.BackupVersion version = new BackupData.BackupVersion();
+        version.setId("V1"); version.setReqId("R1"); version.setName("单项目版本"); version.setStatus("planned");
+        data.setVersions(Collections.singletonList(version));
+        data.getTasks().get(0).setReqId("R2");
+        data.getTasks().get(0).setVersionIds(Collections.singletonList("V1"));
+
+        com.hourglass.common.AppException error = assertThrows(com.hourglass.common.AppException.class,
+                () -> service.importData("U1", "W1", data));
+        assertTrue(error.getMessage().contains("跨项目"));
+        verify(versionProjectMapper, never()).insertBatch(anyString(), anyString(), anyList());
     }
 
     @ParameterizedTest
@@ -644,6 +693,22 @@ class BackupImportBatchTest {
         assertEquals(null, approved.getReviewedByUserId());
         /* 旧备份缺评审字段：按 none 恢复，不误挂状态 */
         assertEquals("none", saved.getAllValues().get(1).getReviewStatus());
+    }
+
+    @Test
+    void exportCarriesSetVersionCoverageProjects() {
+        ProjectVersion version = new ProjectVersion();
+        version.setId("V1");
+        version.setWorkspaceId("W1");
+        version.setReqId("R1");
+        version.setName("V1.0");
+        version.setStatus("planned");
+        when(versionMapper.selectByWorkspace("W1")).thenReturn(Collections.singletonList(version));
+        when(versionProjectMapper.selectProjectIds("W1", "V1")).thenReturn(Arrays.asList("R1", "R2"));
+
+        BackupData exported = service.export("W1");
+
+        assertEquals(Arrays.asList("R1", "R2"), exported.getVersions().get(0).getProjectIds());
     }
 
     @Test

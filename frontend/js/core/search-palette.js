@@ -154,6 +154,7 @@ function loadVersions(reqId, keep){
   if(versionEl) versionEl.disabled = true;
   fillSelect(versionEl, [], "全部版本");
   if(!reqId) return Promise.resolve();
+  /* 覆盖该项目的集级版本也可以作为搜索过滤条件 */
   return API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
     if(my !== versionSeq) return;
     versions = (list || []).filter(function(v){ return v && v.id; }).map(function(v){

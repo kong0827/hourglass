@@ -3,7 +3,7 @@
 <mapper namespace="com.hourglass.mapper.TaskCommentMapper">
 
   <select id="selectByTaskId" resultType="TaskComment">
-    SELECT c.id, c.task_id, c.workspace_id, c.author_id, c.author_name, c.content, c.created_at,
+    SELECT c.id, c.task_id, c.workspace_id, c.author_id, c.author_name, c.content, c.created_at, c.edited_at,
            u.display_name AS current_author_name
     FROM task_comment c
     LEFT JOIN app_user u ON u.id = c.author_id
@@ -18,14 +18,14 @@
   </select>
 
   <select id="selectAllByWorkspace" resultType="TaskComment">
-    SELECT id, task_id, workspace_id, author_id, author_name, content, created_at
+    SELECT id, task_id, workspace_id, author_id, author_name, content, created_at, edited_at
     FROM task_comment
     WHERE workspace_id = #{workspaceId}
     ORDER BY task_id, id
   </select>
 
   <select id="selectById" resultType="TaskComment">
-    SELECT id, task_id, workspace_id, author_id, author_name, content, created_at
+    SELECT id, task_id, workspace_id, author_id, author_name, content, created_at, edited_at
     FROM task_comment WHERE id = #{id}
   </select>
 
@@ -35,17 +35,21 @@
   </insert>
 
   <insert id="insertBatch">
-    INSERT INTO task_comment (task_id, workspace_id, author_id, author_name, content, created_at)
+    INSERT INTO task_comment (task_id, workspace_id, author_id, author_name, content, created_at, edited_at)
     VALUES
     <foreach collection="list" item="c" separator=",">
       (#{c.taskId}, #{c.workspaceId}, #{c.authorId}, #{c.authorName}, #{c.content},
-       COALESCE(#{c.createdAt,jdbcType=TIMESTAMP}, NOW()))
+       COALESCE(#{c.createdAt,jdbcType=TIMESTAMP}, NOW()), #{c.editedAt,jdbcType=TIMESTAMP})
     </foreach>
   </insert>
 
   <delete id="deleteById">
     DELETE FROM task_comment WHERE id = #{id}
   </delete>
+
+  <update id="updateContent">
+    UPDATE task_comment SET content = #{content}, edited_at = #{editedAt} WHERE id = #{id}
+  </update>
 
   <delete id="deleteByTaskIds">
     DELETE FROM task_comment WHERE workspace_id = #{workspaceId} AND task_id IN

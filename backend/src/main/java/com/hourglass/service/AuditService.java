@@ -299,6 +299,7 @@ public class AuditService {
             case "test_plan_run": return "计划批量执行";
             case "test_plan_delete": return "删除测试计划";
             case "test_plan_status": return "测试计划状态变更";
+            case "comment_edit": return "编辑评论";
             case "comment_delete": return "删除评论";
             case "workspace_delete": return "删除空间";
             case "project_delete": return "删除项目";

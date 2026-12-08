@@ -15,6 +15,8 @@ import com.hourglass.mapper.ProjectRiskMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.TaskMapper;
+import com.hourglass.mapper.VersionProjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +58,9 @@ public class ProjectRiskService {
     private final DemandMapper demandMapper;
     private final TaskMapper taskMapper;
     private final ProjectAccessService projectAccess;
+    /** 集级版本经 version_project 覆盖多项目：风险可关联覆盖该项目的版本 */
+    @Autowired(required = false)
+    private VersionProjectMapper versionProjects;
 
     public ProjectRiskService(ProjectRiskMapper riskMapper, RequirementMapper reqMapper,
                               ProjectVersionMapper versionMapper, DemandMapper demandMapper,
@@ -127,7 +132,7 @@ public class ProjectRiskService {
         Requirement project = requireProject(workspaceId, Texts.trimToNull(reqId));
         projectAccess.assertView(workspaceId, userId, project.getId());
         List<Map<String, Object>> versionOptions = new java.util.ArrayList<Map<String, Object>>();
-        for (ProjectVersion v : versionMapper.selectByReq(workspaceId, project.getId())) {
+        for (ProjectVersion v : versionMapper.selectByReqCovering(workspaceId, project.getId())) {
             Map<String, Object> item = new LinkedHashMap<String, Object>();
             item.put("id", v.getId());
             item.put("name", v.getName());
@@ -346,7 +351,7 @@ public class ProjectRiskService {
         if (versionId != null) {
             ProjectVersion version = versionMapper.selectById(versionId);
             if (version == null || !workspaceId.equals(version.getWorkspaceId())
-                    || !project.getId().equals(version.getReqId())) {
+                    || !versionCoversProject(workspaceId, version, project.getId())) {
                 throw AppException.badRequest("关联版本不属于该项目");
             }
         }
@@ -366,6 +371,17 @@ public class ProjectRiskService {
                 throw AppException.badRequest("关联工作项不属于该项目");
             }
         }
+    }
+
+    private boolean versionCoversProject(String workspaceId, ProjectVersion version, String projectId) {
+        if (projectId.equals(version.getReqId())) {
+            return true;
+        }
+        if (versionProjects == null) {
+            return false;
+        }
+        List<String> covered = versionProjects.selectProjectIds(workspaceId, version.getId());
+        return covered != null && covered.contains(projectId);
     }
 
     private Requirement requireProject(String workspaceId, String reqId) {

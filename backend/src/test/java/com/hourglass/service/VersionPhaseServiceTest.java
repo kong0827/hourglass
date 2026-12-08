@@ -63,6 +63,8 @@ class VersionPhaseServiceTest {
     private final ReleaseMapper releases = mock(ReleaseMapper.class);
     private final com.hourglass.mapper.VersionCommitmentMapper commitments =
             mock(com.hourglass.mapper.VersionCommitmentMapper.class);
+    private final com.hourglass.mapper.VersionProjectMapper versionProjects =
+            mock(com.hourglass.mapper.VersionProjectMapper.class);
     private final TaskPublicationService publications = new TaskPublicationService(mock(com.hourglass.mapper.TaskMapper.class),
             releases, mock(com.hourglass.mapper.TaskLogMapper.class), mock(DeliveryScopeLock.class), permissions,
             new com.fasterxml.jackson.databind.ObjectMapper(),
@@ -75,6 +77,7 @@ class VersionPhaseServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void setupProjection() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "publications", publications);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
         org.mockito.Mockito.doCallRealMethod().when(versionTasks).enrichTasks(any(), anyList());
         when(versionTasks.selectVersionRowsByTaskIds(eq(WS), anyList())).thenAnswer(call -> {
             java.util.List<com.hourglass.dto.TaskVersionBinding> rows = new java.util.ArrayList<com.hourglass.dto.TaskVersionBinding>();
@@ -149,7 +152,7 @@ class VersionPhaseServiceTest {
         Demand rejected = new Demand();
         rejected.setVersionId("V1");
         rejected.setStatus("rej");
-        when(demands.selectByVersions(WS, Arrays.asList("V1", "V2"))).thenReturn(Arrays.asList(scheduled, rejected));
+        when(demands.selectByReq(WS, REQ)).thenReturn(Arrays.asList(scheduled, rejected));
 
         VersionStatsResponse response = service.versionStats(WS, REQ, "U9");
 
@@ -271,6 +274,44 @@ class VersionPhaseServiceTest {
         assertEquals(90, c.getAddedEstimateMinutes());
         assertEquals(1, c.getRemovedCount());
         assertEquals(60, c.getRemovedEstimateMinutes());
+    }
+
+    @Test
+    void setVersionStatsReadsReleaseEvidenceAndBaselineFromOwningContainer() {
+        when(reqs.selectById(REQ)).thenReturn(requirement(REQ, null));
+        ProjectVersion setVersion = version("VS", "集版本", "active", null);
+        setVersion.setReqId("CONTAINER");
+        setVersion.setCommitmentAt(LocalDateTime.of(2026, 5, 1, 9, 0));
+        when(versions.selectByReqCovering(WS, REQ)).thenReturn(Collections.singletonList(setVersion));
+        when(versionProjects.selectProjectIds(WS, "VS")).thenReturn(Arrays.asList("CONTAINER", REQ));
+        when(access.canView(WS, "U9", "CONTAINER")).thenReturn(true);
+        Task ownerTask = completed("T1", FIRST_RELEASE.minusDays(1), null, 100, 120, "task");
+        ownerTask.setReqId("CONTAINER");
+        bind(ownerTask, "VS");
+        Task coveredTask = open("T2", FIRST_RELEASE.plusDays(1), 0, 60);
+        bind(coveredTask, "VS");
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("VS")))
+                .thenReturn(Arrays.asList(ownerTask, coveredTask));
+        VersionRelease record = releaseRecord("VS");
+        when(versionTasks.selectReleaseRecordsByReq(WS, "CONTAINER")).thenAnswer(call -> {
+            record.setItems(releases.selectItems(WS, record.getId()));
+            return Collections.singletonList(record);
+        });
+        when(releases.selectItems(WS, record.getId())).thenReturn(Collections.singletonList(
+                releaseItem("T1", null, "published", 100, 120)));
+        when(commitments.selectByReq(WS, "CONTAINER")).thenReturn(Collections.singletonList(
+                commitment("VS", "T1", 120)));
+        when(permissions.canManageRelease("U9", WS, "CONTAINER")).thenReturn(true);
+
+        VersionStatsResponse.VersionStat stat = service.versionStats(WS, REQ, "U9", true)
+                .getVersions().get(0);
+
+        assertEquals(2, stat.getTaskCount(), "集级版本统计跨覆盖项目工作项");
+        assertEquals("release_snapshot", stat.getReleaseEvidenceKind(), "发布证据按版本归属项目读取");
+        assertEquals(record.getId(), stat.getReleaseRecordId());
+        assertEquals(1, stat.getPublishedTaskCount());
+        assertEquals(1, stat.getCommitment().getTaskCount(), "承诺基线按版本归属项目读取");
+        assertTrue(stat.getCanPublish(), "可发布判定跟随版本归属项目，而非查看项目");
     }
 
     @Test
@@ -461,7 +502,7 @@ class VersionPhaseServiceTest {
         });
         when(releases.selectItems(WS, record.getId())).thenReturn(Collections.singletonList(
                 releaseItem("T1", "D1", "incomplete", 100, 100)));
-        when(versionTasks.selectStatsByReq(WS, REQ)).thenReturn(Collections.singletonList(
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("V1"))).thenReturn(Collections.singletonList(
                 completed("PRE", FIRST_RELEASE.minusDays(1), null, 300, 200, "task")));
 
         ReleaseNoteResponse response = service.releaseNote(WS, "V1", "U9");
@@ -481,7 +522,7 @@ class VersionPhaseServiceTest {
         when(versions.selectById("V1")).thenReturn(version);
         when(versions.selectByReq(WS, REQ)).thenReturn(Collections.singletonList(version));
         when(reqs.selectById(REQ)).thenReturn(requirement(REQ, FIRST_RELEASE));
-        when(versionTasks.selectStatsByReq(WS, REQ)).thenReturn(Collections.singletonList(
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("V1"))).thenReturn(Collections.singletonList(
                 completed("PRE", FIRST_RELEASE.minusDays(1), null, 300, 200, "task")));
 
         ReleaseNoteResponse response = service.releaseNote(WS, "V1", "U9");
@@ -500,7 +541,7 @@ class VersionPhaseServiceTest {
         when(versions.selectById("V2")).thenReturn(version("V2", "V2", "active", null));
         Task task = open("T1", FIRST_RELEASE.plusDays(1), 60, 120);
         bind(task, "V2");
-        when(versionTasks.selectStatsByVersionIds(WS, Collections.singletonList("V2")))
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("V2")))
                 .thenReturn(Collections.singletonList(task));
 
         ReleaseNoteResponse response = service.releaseNote(WS, "V2", "U9");
@@ -522,7 +563,7 @@ class VersionPhaseServiceTest {
         Task task = open("T1", FIRST_RELEASE.plusDays(1), 60, 120);
         task.setDemandId("D9");
         bind(task, "V2");
-        when(versionTasks.selectStatsByVersionIds(WS, Collections.singletonList("V2")))
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("V2")))
                 .thenReturn(Collections.singletonList(task));
         Demand legacy = new Demand();
         legacy.setId("D9");
@@ -538,6 +579,27 @@ class VersionPhaseServiceTest {
         assertEquals(1, response.getDemands().size());
         assertEquals("D9", response.getDemands().get(0).getId());
         assertEquals("跨项目需求", response.getDemands().get(0).getTitle());
+    }
+
+    @Test
+    void setVersionReleaseNoteReadsTasksAcrossCoveredProjects() {
+        when(versions.selectById("V2")).thenReturn(version("V2", "V2", "active", null));
+        com.hourglass.mapper.VersionProjectMapper versionProjects = mock(com.hourglass.mapper.VersionProjectMapper.class);
+        when(versionProjects.selectProjectIds(WS, "V2")).thenReturn(Arrays.asList(REQ, "P2"));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", versionProjects);
+        Task owner = open("T1", FIRST_RELEASE.plusDays(1), 60, 120);
+        bind(owner, "V2");
+        Task covered = open("T2", FIRST_RELEASE.plusDays(2), 30, 60);
+        covered.setReqId("P2");
+        bind(covered, "V2");
+        when(versionTasks.selectStatsByVersions(WS, Collections.singletonList("V2")))
+                .thenReturn(Arrays.asList(owner, covered));
+
+        ReleaseNoteResponse response = service.releaseNote(WS, "V2", "U9");
+
+        assertEquals(2, response.getTotalCount(), "集级版本发布说明包含覆盖项目的工作项");
+        assertEquals(90, response.getWorkMinutes());
+        assertEquals(180, response.getEstimateMinutes());
     }
 
     @Test
@@ -679,6 +741,20 @@ class VersionPhaseServiceTest {
         r.setName(id);
         r.setFirstReleasedAt(firstReleasedAt);
         return r;
+    }
+
+    @Test void releaseNoteRequiresEveryCoveredProjectVisible() {
+        /* 发布说明列出覆盖项目全部工作项与需求：只可见部分项目时不能读 */
+        ProjectVersion v = version("VC", "1.0", "active", null);
+        when(versions.selectById("VC")).thenReturn(v);
+        when(versionProjects.selectProjectIds(WS, "VC")).thenReturn(Arrays.asList(REQ, "P2"));
+        org.mockito.Mockito.doThrow(new com.hourglass.common.AppException(404, "项目不存在或你没有访问权限：P2"))
+                .when(access).assertView(WS, "U9", "P2");
+
+        org.junit.jupiter.api.Assertions.assertThrows(com.hourglass.common.AppException.class,
+                () -> service.releaseNote(WS, "VC", "U9"));
+
+        verifyNoInteractions(releases);
     }
 
     private ProjectVersion version(String id, String name, String status, LocalDateTime releasedAt) {
