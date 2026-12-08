@@ -595,7 +595,7 @@ EXPECTED_TABLES="$(MYSQL_PWD="$DB_PW" mysql -u "$DB_USER" -N -e "SELECT COUNT(*)
 # pipefail preserves mysqldump failure even when gzip itself succeeds.
 MYSQL_PWD="$DB_PW" mysqldump -u "$DB_USER" --single-transaction --no-tablespaces --routines --triggers "$DB_NAME" | gzip > "$BK.tmp"
 gzip -t "$BK.tmp"
-TABLES="$(gzip -dc "$BK.tmp" | python3 -c 'import sys; print(sum(line.startswith("CREATE TABLE ") for line in sys.stdin))')"
+TABLES="$(gzip -dc "$BK.tmp" | LC_ALL=C grep -a -c '^CREATE TABLE ' || true)"
 [ "$TABLES" = "$EXPECTED_TABLES" ] || { echo "备份表数不匹配，拒绝 SQL 修改" >&2; exit 1; }
 mv -T -- "$BK.tmp" "$BK"
 atomic_env_copy "$ENV_FILE" "$BACKUP_DIR/hourglass-env-${RUN_ID}.bak"
