@@ -770,11 +770,13 @@ export async function openDocView(opts){
       : htmlToSnapshot(await fitHtmlImageSizes(opts.html || "<p></p>"), unitId);
     snapshot.id = unitId;
     snapshot.title = opts.title || "文档";
-    /* 版式统一：连续纸面（MODERN）；正文 1.7 倍行距，顶边距收窄，页首留白交给页面内标题块 */
+    /* 连续纸面：Univer 的 documentFlavor 1=TRADITIONAL（Word 式 A4 分页）、2=MODERN（Notion 式连续）。
+       分页版式会在页尾留白并把跨页表格断开，页缝又被下方 CSS 压成白色，看起来就是表格中间平白断掉；
+       这里统一用 MODERN，正文 1.7 倍行距，顶边距收窄，页首留白交给页面内标题块 */
     try{
       var ds = snapshot.documentStyle || (snapshot.documentStyle = {});
       ds.marginTop = 12;
-      ds.documentFlavor = 1;
+      ds.documentFlavor = 2;
       /* 旧快照 / 导入文档常带 794 窄纸：fit-width 受 maxScale=1 限制不会放大，
          纸面会在 960 画布里左对齐并空出右侧一列，这里把纸面拉到与阅读态正文列同宽 */
       if(ds.pageSize && ds.pageSize.width && ds.pageSize.width < DOC_PAGE_WIDTH){
