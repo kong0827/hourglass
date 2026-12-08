@@ -2817,6 +2817,15 @@ function mountRrdChrome(box){
   if(bar){
     bar.innerHTML = "";
     if(crumb && acts){
+      /* 页头在阅读态让位（见 views-req-docs.css 顶部收敛），返回文档列表的入口挪到工具条最左 */
+      var back = document.createElement("button");
+      back.className = "rrd-bar-back";
+      back.type = "button";
+      back.title = "返回文档列表";
+      back.setAttribute("aria-label", "返回文档列表");
+      back.innerHTML = icon("left", 15);
+      back.addEventListener("click", function(){ setReqDocMode("tree"); });
+      bar.appendChild(back);
       bar.appendChild(crumb);
       bar.appendChild(acts);
       bar.hidden = false;
@@ -9008,6 +9017,7 @@ function openReqDocEditor(id){
     if($("reqDocListPage")) $("reqDocListPage").hidden = true;
     if($("reqDocEditPage")) $("reqDocEditPage").hidden = false;
     document.body.classList.remove("doc-cmt-open");
+    document.body.classList.remove("doc-reader-open");
     reqDocReadOnly = !canEditReq(doc.reqId);
     reqDocCanComment = !roleReadOnly() && (canEditReq(doc.reqId) || canTestProject(doc.reqId));
     reqDocOwnerLocked = !reqDocReadOnly && !canEditDoc(doc);
