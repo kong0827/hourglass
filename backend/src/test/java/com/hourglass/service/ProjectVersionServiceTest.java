@@ -85,6 +85,8 @@ class ProjectVersionServiceTest {
             mock(com.hourglass.mapper.ProjectMilestoneMapper.class);
     private final com.hourglass.mapper.VersionProjectMapper versionProjects =
             mock(com.hourglass.mapper.VersionProjectMapper.class);
+    private final com.hourglass.mapper.VersionCommentMapper versionComments =
+            mock(com.hourglass.mapper.VersionCommentMapper.class);
     private final ProjectVersionService service = new ProjectVersionService(versions, versionTasks, tasks, reqs,
             access, lock, permissions, releases, releaseService, deletionTrace, commitments, versionProjects,
             deliveryNotes, milestones);
@@ -93,6 +95,7 @@ class ProjectVersionServiceTest {
     void setUp() {
         // update/start 使用 CAS 行数，Mockito 默认的 0 会误判为并发冲突。
         ReflectionTestUtils.setField(service, "taskAudit", taskAudit);
+        ReflectionTestUtils.setField(service, "versionCommentMapper", versionComments);
         when(versions.deleteById(anyString(), anyString())).thenReturn(1);
         when(versionTasks.insertBatch(anyString(), anyString(), anyList())).thenReturn(1);
         when(versionTasks.deleteBinding(anyString(), anyString(), anyString())).thenReturn(1);
