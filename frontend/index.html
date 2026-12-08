@@ -1485,6 +1485,10 @@
               <button class="btn sm ghost" type="button" id="reqDocTocToggle" title="显示/隐藏大纲">
                 <span data-icon="listUl"></span>&nbsp;大纲
               </button>
+              <button class="btn sm ghost reqdoc-cmtbtn" type="button" id="reqDocCommentsBtn" aria-pressed="false" aria-controls="reqDocCommentsPanel" title="评论" aria-label="评论">
+                <span data-icon="comment"></span>
+                <span class="reqdoc-cmt-badge" id="reqDocCommentsBadge" hidden></span>
+              </button>
               <button class="btn sm ghost" type="button" id="reqDocShare" title="生成只读分享链接（需先发布）">
                 <span data-icon="link"></span>&nbsp;分享
               </button>
@@ -1641,6 +1645,9 @@
               <h3 id="reqDocCommentsTitle"><button class="reqdoc-sec-fold" type="button" aria-expanded="true" aria-controls="reqDocCommentList"><span class="sec-caret" data-icon="caretDown"></span>文档评论 <span id="reqDocCommentsCount"></span></button></h3>
               <button class="cmtai-summary-btn" type="button" id="reqDocAiSummaryBtn" hidden>✦ AI 总结</button>
               <label class="reqdoc-unresolved-toggle"><input type="checkbox" id="reqDocUnresolvedOnly"> 只看未解决</label>
+              <button class="icon-btn sm reqdoc-cmt-close" type="button" id="reqDocCommentsClose" aria-label="关闭评论侧栏" title="关闭（Esc）">
+                <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5 5 15"/></svg>
+              </button>
             </div>
             <div class="cmtai-slot" id="reqDocAiCommentCard" hidden></div>
             <div class="reqdoc-comment-list" id="reqDocCommentList"></div>

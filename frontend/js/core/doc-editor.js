@@ -516,10 +516,15 @@ function paragraphAtOffset(snapshot, offset){
   return { startIndex: hit.startIndex, endIndex: next, text: raw, trimmed: raw.trim() };
 }
 
-/* 表格随版心自适应：对标飞书/语雀，正文表格默认铺满文字列。
-   MODERN 版式左右留白取 vendor 默认 200/3，文字列宽 = 纸宽 − 2×留白；
-   列宽按原比例分配（合并单元格的 cell.size 同步为跨度合计），
-   行高保持 hRule=AUTO，内容多了自动撑开。 */
+/* 表格随版心自适应：对标飞书/语雀，新建表格默认铺满文字列。
+   MODERN 版式左右留白取 vendor 默认 200/3，文字列宽 = 纸宽 − 2×留白。
+   规则（既铺满默认表，也保住导入/手工排版的宽度）：
+   1) 没有列宽信息 → 等分铺满；列宽近似相等（默认表）→ 按比例铺满；
+   2) 已经超出文字列 → 按比例收窄，避免溢出；
+   3) 已经等于文字列 → 原样保留宽度（只同步单元格尺寸），避免每次打开都重写快照；
+   4) 比文字列窄且列宽有差异（Word 导入、用户拖拽/设宽过的表）→ 保留原宽度。
+   列宽不小于 minWidth；收窄时从最宽的列逐列扣减，保证合计正好等于文字列。
+   合并单元格的 cell.size 同步为跨度合计；行高保持 hRule=AUTO，内容多了自动撑开。 */
 var DOC_TEXT_MARGIN = 200 / 3;
 function fitSnapshotTables(snapshot){
   var tables = snapshot && snapshot.tableSource;
@@ -531,19 +536,45 @@ function fitSnapshotTables(snapshot){
     var table = tables[tableId];
     if(!table || !Array.isArray(table.tableColumns) || !table.tableColumns.length) return;
     var cols = table.tableColumns;
+    var count = cols.length;
+    /* 列数多到每列不足 1px：保持原样，交给横向滚动，避免算出负宽度 */
+    if(count > target) return;
     var widths = cols.map(function(col){
       var w = col && col.size && col.size.width && isFinite(col.size.width.v) ? col.size.width.v : 0;
       return w > 0 ? w : 0;
     });
     var total = widths.reduce(function(sum, w){ return sum + w; }, 0);
+    var complete = widths.every(function(w){ return w > 0; });
+    var same = complete && widths.every(function(w){ return Math.abs(w - widths[0]) <= 1; });
+    /* 已经是版心宽，或比版心窄且列宽有差异（导入/自定义）：保留原宽度，只同步单元格尺寸 */
+    var keepWidths = complete && total > 0 && (Math.abs(total - target) <= 1 || (total < target && !same));
+    var minWidth = Math.max(1, Math.min(24, Math.floor(target / count)));
     var next = widths.slice();
-    if(total > 0){
+    if(keepWidths){
+      /* 原样保留 */
+    }else if(total > 0){
       var scale = target / total, used = 0;
       for(var i = 0; i < next.length; i++){
-        next[i] = Math.max(24, Math.round(widths[i] * scale));
+        next[i] = Math.max(minWidth, Math.round(widths[i] * scale));
         used += next[i];
       }
-      next[next.length - 1] += target - used;
+      var diff = target - used;
+      if(diff > 0){
+        next[next.length - 1] += diff;
+      }else if(diff < 0){
+        /* 抬到最小宽后超出合计：从最宽的列依次扣减，仍不低于 minWidth */
+        var need = -diff;
+        while(need > 0){
+          var widest = -1;
+          for(var m = 0; m < next.length; m++){
+            if(next[m] > minWidth && (widest < 0 || next[m] > next[widest])) widest = m;
+          }
+          if(widest < 0) break;
+          var take = Math.min(need, next[widest] - minWidth);
+          next[widest] -= take;
+          need -= take;
+        }
+      }
     }else{
       var even = Math.floor(target / next.length);
       for(var j = 0; j < next.length; j++) next[j] = even;
@@ -1300,7 +1331,12 @@ export async function openDocView(opts){
       if(clientY < topLeft.y - TABLE_LINE_TOL || clientY > bottomRight.y + TABLE_LINE_TOL) return;
       var tableId = "";
       ((snap.body && snap.body.tables) || []).forEach(function(t){
-        if(t && t.tableId && String(key).indexOf(t.tableId) === 0) tableId = t.tableId;
+        var tid = t && t.tableId;
+        if(!tid) return;
+        var keyStr = String(key);
+        /* 渲染单元的 key 可能带表格 id 前缀：精确匹配优先，否则取最长的前缀，避免短 id 抢匹配 */
+        if(keyStr === tid){ tableId = tid; return; }
+        if(tableId.length < tid.length && keyStr.indexOf(tid) === 0) tableId = tid;
       });
       if(!tableId) return;
       var table = tableSourceOf(snap, tableId);

@@ -314,6 +314,7 @@
     FROM requirement_doc d
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NOT NULL
     <include refid="docProjectVisibleWhere"/>
+    <include refid="visibilityWhere"/>
     <if test="!seeAll">
       AND (d.deleted_by = #{userId} OR d.owner_user_id = #{userId})
     </if>
@@ -325,6 +326,7 @@
     SELECT COUNT(*) FROM requirement_doc d
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NOT NULL
     <include refid="docProjectVisibleWhere"/>
+    <include refid="visibilityWhere"/>
     <if test="!seeAll">
       AND (d.deleted_by = #{userId} OR d.owner_user_id = #{userId})
     </if>

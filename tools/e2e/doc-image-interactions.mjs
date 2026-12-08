@@ -216,9 +216,9 @@ try{
     await sleep(1200);
   };
   const finishInline = async () => {
-    /* 等自动保存落地（状态条变「已保存」），再点完成走 final 保存 */
+    /* 就地编辑改为「暂存本机、点完成才落库」：等本机暂存或已保存，再点完成走 final 保存 */
     await waitFor(`(() => { const el = document.getElementById("rrdInlineState");
-      return !!el && /已保存|编辑中/.test(el.textContent || ""); })()`, "行内自动保存完成", 30000);
+      return !!el && /已保存|编辑中|本机暂存/.test(el.textContent || ""); })()`, "行内自动保存完成", 30000);
     await evaluate(`(() => { const b = document.querySelector('[data-rrd-inline="done"]'); if(b) b.click(); return true; })()`);
     await waitFor(`(() => { const box = document.getElementById("reqDocReader");
       return !!box && !box.classList.contains("is-editing"); })()`, "退出行内编辑", 20000);
