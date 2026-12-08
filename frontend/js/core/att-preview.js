@@ -506,13 +506,16 @@ function showDocPreview(att){
   });
 }
 
-/** attachment: {id, filename, size}；file 用于预览尚未上传的本地文件，不请求服务端 */
+/** attachment: {id, filename, size}；file 用于预览尚未上传的本地文件，不请求服务端；
+    src 用于正文里没有附件 id 的内联图（data:/blob:/外链），直接按地址显示 */
 function openAttPreview(opts){
   var file = opts && opts.file;
+  var directSrc = opts && opts.src;
   var att = file
     ? { filename: file.name || "附件", size: file.size }
     : (opts && opts.attachment);
-  if(!att || (!att.id && !file)) return;
+  if(!att && directSrc) att = { filename: (opts && opts.filename) || "图片.png" };
+  if(!att || (!att.id && !file && !directSrc)) return;
   ensureDom();
   releaseLocalUrl();
   resetImageFit();
@@ -534,7 +537,7 @@ function openAttPreview(opts){
 
   var ext = (String(att.filename || "").split(".").pop() || "").toLowerCase();
   if(kind === "image"){
-    showImage(att, localUrl);
+    showImage(att, localUrl || directSrc);
   }else if(kind === "pdf"){
     pdfEl.hidden = false;
     headMeta.textContent = "PDF";
@@ -599,4 +602,25 @@ function closeAttPreview(){
   document.body.style.overflow = "";
 }
 
-export { openAttPreview, closeAttPreview, previewable, kindOf, localPreviewable };
+/**
+ * 正文图片点击/双击的统一入口：站内附件走 id，历史内联图（data:/blob:）与外链图直接用地址。
+ * 返回 true 表示已打开预览，调用方据此决定是否继续处理（如进入编辑态）。
+ */
+function openImageElementPreview(img){
+  if(!img) return false;
+  var src = String(img.getAttribute("src") || "");
+  if(!src) return false;
+  var name = img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png";
+  var m = src.match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
+  if(m){
+    openAttPreview({ attachment: { id: m[1], filename: name } });
+    return true;
+  }
+  if(/^(?:data:image\/|blob:|https?:\/\/)/i.test(src)){
+    openAttPreview({ src: src, filename: /\.(?:jpe?g|png|gif|webp|bmp|svg)$/i.test(name) ? name : "图片.png" });
+    return true;
+  }
+  return false;
+}
+
+export { openAttPreview, closeAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview };

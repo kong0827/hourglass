@@ -5,7 +5,7 @@ import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { attachmentChipHTML, openAttachment, downloadUrl, bindFileDrop, uploadAttachment, validateFiles, reportRejected, thumbUrl, fmtSize } from "../core/attach-kit.js";
 import { APP_LIMITS, sizeLabel, selectShareDays, attachmentAccept, maxSizeLabel } from "../core/app-limits.js";
-import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview } from "../core/att-preview.js";
 import { shrinkImageFile, fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
 import { attachEmojiButton } from "../core/emoji-kit.js";
 import { loadSunEditor, createSunEditor, bindEditorEvents, imageUploadResult } from "../core/sun-editor.js";
@@ -14782,24 +14782,20 @@ function populateReqDocSelect(keep){
   if($("reqDocEditPage")) $("reqDocEditPage").addEventListener("wheel", docWheelHandler, { passive: false });
   applyDocZoom();
 
-  /* 阅读正文与历史版本图片点击放大：站内附件图直接开灯箱；套了链接的图不拦，交给链接本身 */
+  /* 阅读正文与历史版本图片点击放大：站内附件图与内联/外链图都能开灯箱；套了链接的图不拦，交给链接本身 */
   document.addEventListener("click", function(e){
     var img = e.target.closest("#reqDocReaderBody img, #reqDocHistoryReadBody img");
     if(!img || img.closest("a")) return;
-    var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
-    if(!m) return;
+    if(!openImageElementPreview(img)) return;
     e.preventDefault();
-    openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
   });
 
   /* 编辑正文双击图片放大预览：单击仍用于选中图片与拖拽缩放 */
   document.addEventListener("dblclick", function(e){
     var img = e.target.closest("#reqDocEditPage .sun-editor-editable img");
     if(!img || img.closest("a")) return;
-    var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
-    if(!m) return;
+    if(!openImageElementPreview(img)) return;
     e.preventDefault();
-    openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
   });
 
   /* 代码块复制：阅读页 / Markdown 预览 / 历史版本预览共用 */

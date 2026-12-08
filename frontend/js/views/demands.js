@@ -7,7 +7,7 @@ import { openPrdPreview } from "../core/ai-prd.js";
 import { mountCommentAi } from "../core/comment-ai.js";
 import { attachContinuation } from "../core/ai-continue.js";
 import { loadCategories } from "../core/app.js";
-import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview } from "../core/att-preview.js";
 import { bindFileDrop, createAttachKit, uploadAttachment, validateFiles, reportRejected, openAttachment } from "../core/attach-kit.js";
 import { createDescImageUploader } from "../core/desc-image.js";
 import { fitInsertedImage, notifyResizeHint } from "../core/img-fit.js";
@@ -7728,11 +7728,9 @@ function renderDemandDetail(d, opts){
   }
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-x]")){ if(demandInlineDesc) demandEndInlineDesc(false); UI.closeModal(layer); return; }
-    var inlineImg = e.target.closest("#demandDescView img[src*='/api/attachments/']");
-    if(inlineImg && !demandInlineDesc){
+    var inlineImg = e.target.closest("#demandDescView img");
+    if(inlineImg && !demandInlineDesc && openImageElementPreview(inlineImg)){
       e.preventDefault();
-      var aid = inlineImg.getAttribute("src").split("/api/attachments/")[1].split("/")[0];
-      openAttPreview({ attachment: { id:aid, filename:inlineImg.getAttribute("alt") || "图片" } });
       return;
     }
     var copyNo = e.target.closest("[data-dem-copy-no]");

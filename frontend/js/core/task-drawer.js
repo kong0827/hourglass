@@ -3,7 +3,7 @@
 import { API } from "./api.js";
 import { get as aiCap, ready as aiReady } from "./ai-actions.js";
 import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
-import { openAttPreview, previewable, kindOf, localPreviewable } from "./att-preview.js";
+import { openAttPreview, previewable, kindOf, localPreviewable, openImageElementPreview } from "./att-preview.js";
 import { bindFileDrop, extOf, validateFiles, reportRejected, uploadAttachment } from "./attach-kit.js";
 import { attachCombo } from "./combo.js";
 import { mountCommentAi } from "./comment-ai.js";
@@ -6245,13 +6245,9 @@ if(readDescBox){
   readDescBox.addEventListener("click", function(e){
     if(readDescBox.isContentEditable) return;
     var img = e.target.closest("img");
-    if(img){
-      var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
-      if(m){
-        e.preventDefault();
-        openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
-        return;
-      }
+    if(img && openImageElementPreview(img)){
+      e.preventDefault();
+      return;
     }
     if(e.target.closest("a")) return;
     startTaskTextEdit(readDescBox, "desc");
@@ -6267,10 +6263,8 @@ if(readDescBox){
 taskDrawer.addEventListener("dblclick", function(e){
   var img = e.target.closest(".sun-editor-editable img");
   if(!img || img.closest("a")) return;
-  var m = String(img.getAttribute("src") || "").match(/\/api\/attachments\/([A-Za-z0-9_-]+)\/(?:download|thumb|preview)/);
-  if(!m) return;
+  if(!openImageElementPreview(img)) return;
   e.preventDefault();
-  openAttPreview({ attachment: { id: m[1], filename: img.getAttribute("data-file-name") || img.getAttribute("alt") || "图片.png" } });
 });
 taskDrawer.addEventListener("focusout", function(e){
   if(!inlineText || e.target !== inlineText.el) return;
