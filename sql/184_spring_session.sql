@@ -1,5 +1,5 @@
 -- ============================================================================
--- 183_spring_session.sql · 登录会话持久化到 MySQL（2026-12-07）
+-- 184_spring_session.sql · 登录会话持久化到 MySQL（2026-12-07）
 --
 -- 背景：登录态原先只存在 Tomcat 进程内 HttpSession，后端每次重启 / 升级 / 被强杀后
 --       所有人被踢回登录页，与配置的 30 天会话有效期不符。
@@ -12,7 +12,7 @@
 --      也不参与空间 / 项目级联清理；登出只删本会话行。
 --   4. 超时仍由 server.servlet.session.timeout（默认 30 天）控制；改短只影响新登录。
 -- 范围：新增 2 张表；不回填、不迁移旧会话（升级后现有用户重登一次即可）。
--- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/183_spring_session.sql
+-- 执行：mysql -uroot -p --default-character-set=utf8mb4 < sql/184_spring_session.sql
 -- 可重复执行：CREATE TABLE IF NOT EXISTS；已有表跳过。
 -- ============================================================================
 
