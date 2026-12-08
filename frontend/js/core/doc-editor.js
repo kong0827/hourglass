@@ -201,7 +201,14 @@ function ensureStyle(){
     ".hg-tp-row button.is-on{background:#EEF4FF;border-color:#B7CDF7;color:#1D4ED8;}",
     ".hg-tp-status{min-height:14px;margin-top:6px;color:#039855;font-size:11px;}",
     ".hg-tp-status:empty{display:none;}",
-    ".hg-tp-foot{margin-top:6px;padding-top:7px;border-top:1px solid #F0F2F5;color:#B0B7C3;font-size:11px;line-height:1.45;}"
+    ".hg-tp-foot{margin-top:6px;padding-top:7px;border-top:1px solid #F0F2F5;color:#B0B7C3;font-size:11px;line-height:1.45;}",
+    /* 拖拽表线时的参考线：只画线不实时改快照，松手才落一次命令 */
+    ".hg-drag-guide{position:absolute;z-index:9;background:#3370ff;border-radius:1px;pointer-events:none;}",
+    ".hg-drag-guide[data-kind=\"col\"]{width:2px;}",
+    ".hg-drag-guide[data-kind=\"row\"]{height:2px;}",
+    ".univer-doc-readonly .hg-drag-guide{display:none !important;}",
+    ".univer-doc-host.hg-resize-col canvas{cursor:col-resize !important;}",
+    ".univer-doc-host.hg-resize-row canvas{cursor:row-resize !important;}"
   ].join("\n");
   document.head.appendChild(style);
 }
@@ -1118,6 +1125,368 @@ export async function openDocView(opts){
     return map[kind] ? execAsync(map[kind], {}) : Promise.resolve(false);
   }
 
+  /* ---- 表线拖拽：列宽 / 行高 ----
+     Univer 编辑画布没有 Word 式的边框拖拽。几何数据取自渲染单元的表格事件服务
+     （tableBounds / findTableCellBound，scene 坐标），按画布祖先缩放与 docs 偏移
+     换算成 client 坐标；拖动过程只画一条参考线，松手才发一次
+     doc.command-replace-snapshot，保证一次拖拽 = 一次可撤销操作。 */
+  var TABLE_LINE_TOL = 4;
+  var TABLE_COL_MIN = 24;
+  var TABLE_ROW_MIN = 16;
+  var TABLE_SIZE_MAX = 2000;
+  var tableDrag = null;
+  var tableHoverKind = "";
+  var tableHoverRaf = 0;
+  var tableHoverPt = null;
+  var tableGuide = null;
+
+  /* 表格几何服务是渲染单元级依赖（名字被压缩过，按能力探测），取不到就不启用拖拽 */
+  function tableGeomService(ru){
+    var found = null;
+    try{
+      var dep = ru && ru._dependencyService;
+      if(!dep || !dep._resolved || typeof dep._resolved.forEach !== "function") return null;
+      dep._resolved.forEach(function(v){
+        if(!found && v && typeof v.findTableCellBound === "function") found = v;
+      });
+    }catch(ex){ return null; }
+    return found;
+  }
+
+  /* scene 坐标 → client 坐标：与 Univer 自己的 getRangeBounds 同一套换算 */
+  function tableClientMapper(ru){
+    try{
+      var ctx = ru && (ru._renderContext || ru._context);
+      var scene = ctx && ctx.scene, engine = ctx && ctx.engine, main = ctx && ctx.mainComponent;
+      if(!scene || !engine || !main) return null;
+      var canvas = typeof engine.getCanvasElement === "function" ? engine.getCanvasElement() : null;
+      if(!canvas) return null;
+      var canvasRect = canvas.getBoundingClientRect();
+      var styleWidth = parseFloat(canvas.style.width) || canvasRect.width || 1;
+      var ratio = canvasRect.width ? canvasRect.width / styleWidth : 1;
+      var scaleX = 1, scaleY = 1;
+      try{
+        var scale = scene.getAncestorScale();
+        if(scale){ scaleX = scale.scaleX || 1; scaleY = scale.scaleY || 1; }
+      }catch(ex){ /* 默认 1 倍 */ }
+      var docsLeft = 0, docsTop = 0;
+      try{
+        var offset = main.getOffsetConfig();
+        docsLeft = offset.docsLeft || 0;
+        docsTop = offset.docsTop || 0;
+      }catch(ex){ /* 默认无偏移 */ }
+      var scrollX = 0, scrollY = 0;
+      try{
+        var viewport = scene.getViewport("viewMain");
+        if(viewport){
+          scrollX = viewport.viewportScrollX || 0;
+          scrollY = viewport.viewportScrollY || 0;
+        }
+      }catch(ex){ /* 默认无滚动 */ }
+      return function(x, y){
+        return {
+          x: ((x - scrollX) * scaleX + docsLeft * scaleX) * ratio + canvasRect.left,
+          y: ((y - scrollY) * scaleY + docsTop * scaleY) * ratio + canvasRect.top
+        };
+      };
+    }catch(ex){
+      return null;
+    }
+  }
+
+  function tableVerticalBorderAt(model, i){
+    for(var r = 0; r < model.rows; r++){
+      var left = model.grid[r] && model.grid[r][i - 1];
+      var right = model.grid[r] && model.grid[r][i];
+      if(left && right && left !== right) return true;
+    }
+    return false;
+  }
+  function tableHorizontalBorderAt(model, b){
+    for(var c = 0; c < model.cols; c++){
+      var up = model.grid[b - 1] && model.grid[b - 1][c];
+      var down = model.grid[b] && model.grid[b][c];
+      if(up && down && up !== down) return true;
+    }
+    return false;
+  }
+
+  /* 命中检测：返回 {kind:"col"|"row", ...}，含参考线端点与列宽/行高起点 */
+  function tableLineHit(clientX, clientY){
+    var inj = injector();
+    var UI = window.UniverDocsUi;
+    var rds = inj && UI && UI.DocsRenderService ? inj.get(UI.DocsRenderService) : null;
+    var rm = rds && rds._renderManagerService;
+    var ru = rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+    if(!ru) return null;
+    var svc = tableGeomService(ru);
+    if(!svc) return null;
+    var bounds = null;
+    try{ bounds = svc.tableBounds; }catch(ex){ return null; }
+    if(!bounds || typeof bounds.forEach !== "function" || !bounds.size) return null;
+    var toClient = tableClientMapper(ru);
+    if(!toClient) return null;
+    var cpsX = (toClient(100, 0).x - toClient(0, 0).x) / 100;
+    var cpsY = (toClient(0, 100).y - toClient(0, 0).y) / 100;
+    if(!(cpsX > 0) || !(cpsY > 0)) return null;
+    var snap = null;
+    try{ snap = doc.save(); }catch(ex){ return null; }
+    var hit = null;
+    bounds.forEach(function(info, key){
+      if(hit || !info || !info.rect) return;
+      var topLeft = toClient(info.rect.left, info.rect.top);
+      var bottomRight = toClient(info.rect.right, info.rect.bottom);
+      if(clientX < topLeft.x - TABLE_LINE_TOL || clientX > bottomRight.x + TABLE_LINE_TOL) return;
+      if(clientY < topLeft.y - TABLE_LINE_TOL || clientY > bottomRight.y + TABLE_LINE_TOL) return;
+      var tableId = "";
+      ((snap.body && snap.body.tables) || []).forEach(function(t){
+        if(t && t.tableId && String(key).indexOf(t.tableId) === 0) tableId = t.tableId;
+      });
+      if(!tableId) return;
+      var table = tableSourceOf(snap, tableId);
+      var model = table && buildTableGrid(table);
+      if(!model || !model.rows || !model.cols) return;
+      var widths = (table.tableColumns || []).map(function(def){
+        return def && def.size && def.size.width && isFinite(def.size.width.v) ? def.size.width.v : 0;
+      });
+      var total = 0;
+      widths.forEach(function(w){ total += w; });
+      if(total <= 0) return;
+      var xs = [info.rect.left];
+      var acc = 0;
+      for(var ci = 0; ci < model.cols; ci++){
+        acc += widths[ci] || 0;
+        xs.push(info.rect.left + (info.rect.right - info.rect.left) * (acc / total));
+      }
+      /* 行边界取相邻两行内容框夹缝的中点，跟行高设置（trHeight 不含边框差）一致 */
+      var rowTops = [], rowBottoms = [];
+      for(var r = 0; r < model.rows; r++){
+        for(var c = 0; c < model.cols; c++){
+          var anchor = model.grid[r] && model.grid[r][c];
+          if(!anchor) continue;
+          var cellRect = null;
+          try{ cellRect = svc.findTableCellBound(key, r, c); }catch(ex){ cellRect = null; }
+          if(!cellRect || !cellRect.rect) continue;
+          if(rowTops[r] === undefined || cellRect.rect.top < rowTops[r]) rowTops[r] = cellRect.rect.top;
+          var lastRow = r + anchor.rowSpan - 1;
+          if(rowBottoms[lastRow] === undefined || cellRect.rect.bottom > rowBottoms[lastRow]) rowBottoms[lastRow] = cellRect.rect.bottom;
+        }
+      }
+      var ys = [info.rect.top];
+      for(var rb = 1; rb < model.rows; rb++){
+        ys.push(rowTops[rb] !== undefined && rowBottoms[rb - 1] !== undefined
+          ? (rowTops[rb] + rowBottoms[rb - 1]) / 2
+          : ys[rb - 1] + 24);
+      }
+      ys.push(info.rect.bottom);
+      /* 角上同时靠近横竖两条线时优先列线 */
+      for(var vi = 1; vi <= model.cols; vi++){
+        var lineX = toClient(xs[vi], info.rect.top).x;
+        if(Math.abs(clientX - lineX) > TABLE_LINE_TOL) continue;
+        if(vi < model.cols && !tableVerticalBorderAt(model, vi)) continue;
+        hit = {
+          kind: "col", tableId: tableId, index: vi,
+          lineClient: lineX, cps: cpsX,
+          guideTop: topLeft.y, guideBottom: bottomRight.y,
+          widths: widths,
+          startLeft: widths[vi - 1] || 0,
+          startRight: vi < model.cols ? (widths[vi] || 0) : 0
+        };
+        return;
+      }
+      for(var hi = 1; hi < model.rows; hi++){
+        var lineY = toClient(info.rect.left, ys[hi]).y;
+        if(Math.abs(clientY - lineY) > TABLE_LINE_TOL) continue;
+        if(!tableHorizontalBorderAt(model, hi)) continue;
+        hit = {
+          kind: "row", tableId: tableId, index: hi,
+          lineClient: lineY, cps: cpsY,
+          guideLeft: topLeft.x, guideRight: bottomRight.x,
+          startHeight: ys[hi] - ys[hi - 1]
+        };
+        return;
+      }
+    });
+    return hit;
+  }
+
+  function tableGuideEl(){
+    if(tableGuide && tableGuide.parentNode === host) return tableGuide;
+    tableGuide = document.createElement("div");
+    tableGuide.className = "hg-drag-guide";
+    tableGuide.hidden = true;
+    host.appendChild(tableGuide);
+    return tableGuide;
+  }
+  function tableHideGuide(){
+    if(tableGuide) tableGuide.hidden = true;
+  }
+  function tablePlaceGuide(drag){
+    var el = tableGuideEl();
+    var hostRect = host.getBoundingClientRect();
+    el.hidden = false;
+    el.setAttribute("data-kind", drag.kind);
+    if(drag.kind === "col"){
+      el.style.left = Math.round(drag.guideClient - hostRect.left) + "px";
+      el.style.top = Math.round(drag.guideTop - hostRect.top) + "px";
+      el.style.height = Math.max(1, Math.round(drag.guideBottom - drag.guideTop)) + "px";
+    }else{
+      el.style.top = Math.round(drag.guideClient - hostRect.top) + "px";
+      el.style.left = Math.round(drag.guideLeft - hostRect.left) + "px";
+      el.style.width = Math.max(1, Math.round(drag.guideRight - drag.guideLeft)) + "px";
+    }
+  }
+  function tableSetResizeCursor(kind){
+    if(tableHoverKind === kind) return;
+    tableHoverKind = kind;
+    host.classList.toggle("hg-resize-col", kind === "col");
+    host.classList.toggle("hg-resize-row", kind === "row");
+  }
+  function tableClearResizeCursor(){
+    if(!tableHoverKind) return;
+    tableHoverKind = "";
+    host.classList.remove("hg-resize-col");
+    host.classList.remove("hg-resize-row");
+  }
+
+  function tableDragMove(e){
+    if(!tableDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if(tableDrag.kind === "col"){
+      var delta = (e.clientX - tableDrag.startX) / tableDrag.cps;
+      var max = tableDrag.startRight > 0
+        ? tableDrag.startLeft + tableDrag.startRight - TABLE_COL_MIN
+        : TABLE_SIZE_MAX;
+      tableDrag.newLeft = Math.round(Math.min(max, Math.max(TABLE_COL_MIN, tableDrag.startLeft + delta)));
+      tableDrag.guideClient = tableDrag.lineClient + (tableDrag.newLeft - tableDrag.startLeft) * tableDrag.cps;
+    }else{
+      var dy = (e.clientY - tableDrag.startY) / tableDrag.cps;
+      tableDrag.newHeight = Math.round(Math.min(TABLE_SIZE_MAX, Math.max(TABLE_ROW_MIN, tableDrag.startHeight + dy)));
+      tableDrag.guideClient = tableDrag.lineClient + (tableDrag.newHeight - tableDrag.startHeight) * tableDrag.cps;
+    }
+    tablePlaceGuide(tableDrag);
+  }
+  function tableDragDetach(){
+    document.removeEventListener("pointermove", tableDragMove, true);
+    document.removeEventListener("pointerup", tableDragEnd, true);
+    document.removeEventListener("pointercancel", tableDragCancel, true);
+    document.removeEventListener("keydown", tableDragKey, true);
+  }
+  function tableDragEnd(e){
+    if(!tableDrag) return;
+    var drag = tableDrag;
+    tableDrag = null;
+    tableDragDetach();
+    tableHideGuide();
+    tableClearResizeCursor();
+    if(e){ e.preventDefault(); e.stopPropagation(); }
+    var changed = drag.kind === "col"
+      ? drag.newLeft != null && drag.newLeft !== drag.startLeft
+      : drag.newHeight != null && Math.abs(drag.newHeight - drag.startHeight) >= 1;
+    if(changed) tableApplyLineSize(drag);
+  }
+  function tableDragCancel(){
+    if(!tableDrag) return;
+    tableDrag = null;
+    tableDragDetach();
+    tableHideGuide();
+    tableClearResizeCursor();
+  }
+  function tableDragKey(e){
+    if(e.key === "Escape"){
+      e.preventDefault();
+      tableDragCancel();
+    }
+  }
+  function tableApplyLineSize(drag){
+    if(opts.readOnly || tableUiReadOnly) return false;
+    var snap;
+    try{ snap = doc.save(); }catch(ex){ return false; }
+    var table = tableSourceOf(snap, drag.tableId);
+    if(!table) return false;
+    if(drag.kind === "col"){
+      var cols = table.tableColumns || [];
+      var leftCol = cols[drag.index - 1];
+      if(!leftCol) return false;
+      leftCol.size = { type: 1, width: { v: drag.newLeft } };
+      if(drag.startRight > 0 && cols[drag.index]){
+        /* 相邻两列互让：拖动只改这两列，表格总宽保持不变 */
+        cols[drag.index].size = {
+          type: 1,
+          width: { v: Math.max(TABLE_COL_MIN, drag.startLeft + drag.startRight - drag.newLeft) }
+        };
+      }
+      var sum = 0;
+      cols.forEach(function(def){
+        sum += def && def.size && def.size.width && isFinite(def.size.width.v) ? def.size.width.v : 0;
+      });
+      table.size = Object.assign({}, table.size, { type: 1, width: { v: sum } });
+    }else{
+      var row = (table.tableRows || [])[drag.index - 1];
+      if(!row) return false;
+      row.trHeight = { val: { v: drag.newHeight }, hRule: (U.TableRowHeightRule && U.TableRowHeightRule.AT_LEAST) || 1 };
+    }
+    var ok = execSync("doc.command-replace-snapshot", { unitId: unitId, snapshot: snap });
+    if(ok) scheduleTableSync();
+    return ok;
+  }
+
+  function tableHoverMove(e){
+    if(tableDrag || tableUiReadOnly || opts.readOnly) return;
+    if(e.pointerType === "touch") return;
+    if(e.target && typeof e.target.closest === "function"
+      && e.target.closest(".hg-tablebar,.hg-tablepanel")){
+      tableClearResizeCursor();
+      return;
+    }
+    tableHoverPt = { x: e.clientX, y: e.clientY };
+    if(tableHoverRaf) return;
+    tableHoverRaf = window.requestAnimationFrame(function(){
+      tableHoverRaf = 0;
+      var pt = tableHoverPt;
+      if(!pt || tableDrag || tableUiReadOnly) return;
+      var hit = null;
+      try{ hit = tableLineHit(pt.x, pt.y); }catch(ex){ hit = null; }
+      if(hit) tableSetResizeCursor(hit.kind);
+      else tableClearResizeCursor();
+    });
+  }
+  function tableDragStart(e){
+    if(tableDrag || e.button !== 0 || tableUiReadOnly || opts.readOnly) return;
+    if(e.target && typeof e.target.closest === "function"
+      && e.target.closest(".hg-tablebar,.hg-tablepanel")) return;
+    var hit = null;
+    try{ hit = tableLineHit(e.clientX, e.clientY); }catch(ex){ hit = null; }
+    if(!hit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    tableDrag = {
+      kind: hit.kind, tableId: hit.tableId, index: hit.index,
+      cps: hit.cps, lineClient: hit.lineClient,
+      guideTop: hit.guideTop, guideBottom: hit.guideBottom,
+      guideLeft: hit.guideLeft, guideRight: hit.guideRight,
+      startX: e.clientX, startY: e.clientY,
+      startLeft: hit.startLeft, startRight: hit.startRight, startHeight: hit.startHeight,
+      newLeft: null, newHeight: null, guideClient: hit.lineClient
+    };
+    tableSetResizeCursor(hit.kind);
+    tablePlaceGuide(tableDrag);
+    document.addEventListener("pointermove", tableDragMove, true);
+    document.addEventListener("pointerup", tableDragEnd, true);
+    document.addEventListener("pointercancel", tableDragCancel, true);
+    document.addEventListener("keydown", tableDragKey, true);
+  }
+  host.addEventListener("pointermove", tableHoverMove, true);
+  host.addEventListener("pointerdown", tableDragStart, true);
+  host.addEventListener("pointerleave", tableClearResizeCursor);
+  host.addEventListener("scroll", function(){ tableCancelHover(); tableClearResizeCursor(); }, true);
+
+  function tableCancelHover(){
+    tableHoverPt = null;
+    if(tableHoverRaf){ window.cancelAnimationFrame(tableHoverRaf); tableHoverRaf = 0; }
+  }
+
   /* ---- 表格工具浮层：光标进入表格时右上角出现「表格」入口 ---- */
   var tableUi = null;
   var tableSyncTimer = 0;
@@ -1489,6 +1858,10 @@ export async function openDocView(opts){
       if(on){
         tableUiClose();
         if(tableUi) tableUi.bar.hidden = true;
+        tableDragCancel();
+        tableCancelHover();
+        tableHideGuide();
+        tableClearResizeCursor();
       }else{
         scheduleTableSync();
       }
@@ -1803,6 +2176,8 @@ export async function openDocView(opts){
       if(disposed) return;
       disposed = true;
       tableUiDisposed = true;
+      tableDragCancel();
+      tableCancelHover();
       clearTimeout(tableSyncTimer);
       document.removeEventListener("keydown", tableUiEsc);
       if(clipHook){
