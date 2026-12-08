@@ -136,6 +136,51 @@ class AiCommentInsightServiceTest {
     }
 
     @Test
+    void instructionIsPassedCleanedAndTruncated() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("对账中心"));
+        when(commentService.list("W1", "U1", "D1", false, 0, 100))
+                .thenReturn(PageResult.of(Collections.singletonList(comment("C1", "李明", "先确认口径", false)), 1, 0, 100));
+        when(client.chat(any(), anyString(), anyString(), anyBoolean()))
+                .thenReturn(reply("{\"decisions\":[\"继续讨论\"],\"openIssues\":[],\"todos\":[],\"risks\":[]}"));
+
+        StringBuilder longReq = new StringBuilder("结论更短\n\t待办按负责人分组 ");
+        while (longReq.length() < AiCommentInsightService.MAX_INSTRUCTION + 30) {
+            longReq.append('补');
+        }
+        service.commentSummary("U1", "W1", "D1", longReq.toString());
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), anyString(), user.capture(), eq(true));
+        assertTrue(user.getValue().contains("本次补充要求"));
+        assertTrue(user.getValue().contains("结论更短 待办按负责人分组"), "换行与制表符压成单个空格");
+        assertFalse(user.getValue().contains("\t"));
+        int at = user.getValue().indexOf("本次补充要求");
+        String tail = user.getValue().substring(at);
+        assertEquals(AiCommentInsightService.MAX_INSTRUCTION, countCodePoints(tail.split("\n\n请输出总结 JSON")[0].split("\n", 2)[1]));
+    }
+
+    @Test
+    void blankInstructionKeepsPromptUnchanged() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("对账中心"));
+        when(commentService.list("W1", "U1", "D1", false, 0, 100))
+                .thenReturn(PageResult.of(Collections.singletonList(comment("C1", "李明", "先确认口径", false)), 1, 0, 100));
+        when(client.chat(any(), anyString(), anyString(), anyBoolean()))
+                .thenReturn(reply("{\"decisions\":[\"继续讨论\"],\"openIssues\":[],\"todos\":[],\"risks\":[]}"));
+
+        service.commentSummary("U1", "W1", "D1", "   \n ");
+
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(), anyString(), user.capture(), eq(true));
+        assertFalse(user.getValue().contains("本次补充要求"));
+    }
+
+    private static int countCodePoints(String s) {
+        return s.codePointCount(0, s.length());
+    }
+
+    @Test
     void emptySummaryIsReported() {
         when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
         when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("对账中心"));
@@ -147,6 +192,31 @@ class AiCommentInsightServiceTest {
         AppException e = assertThrows(AppException.class, () -> service.commentSummary("U1", "W1", "D1"));
 
         assertEquals(502, e.getCode());
+    }
+
+    @Test
+    void todoMetadataInsideTextIsRecoveredAndStripped() {
+        when(configService.resolve("U1", "W1")).thenReturn(new AiConfig());
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("对账中心"));
+        ReqDocCommentView c1 = comment("DCMcmp1", "李明", "触发条件再确认一下", false);
+        when(commentService.list("W1", "U1", "D1", false, 0, 100))
+                .thenReturn(PageResult.of(Collections.singletonList(c1), 1, 0, 100));
+        when(client.chat(any(), anyString(), anyString(), anyBoolean())).thenReturn(reply(
+                "{\"decisions\":[],\"openIssues\":[],"
+                        + "\"todos\":[{\"text\":\"更新企微消息触发条件（owner: 狄兴汪, owner: 蔡秀芬, commentId: #DCMcmp1）\"},"
+                        + "{\"text\":\"补充导出模板（commentId: #DCMnosuchid）\",\"owner\":\"owner: 刘恬恬、王磊\"}],"
+                        + "\"risks\":[\"依赖方接口未定\"]}"));
+
+        AiCommentSummaryResponse res = service.commentSummary("U1", "W1", "D1");
+
+        AiCommentSummaryResponse.Todo first = res.getTodos().get(0);
+        assertEquals("更新企微消息触发条件", first.getText(), "正文里不该留 owner/commentId 原文");
+        assertEquals("狄兴汪、蔡秀芬", first.getOwner());
+        assertEquals("DCMcmp1", first.getCommentId());
+        AiCommentSummaryResponse.Todo second = res.getTodos().get(1);
+        assertEquals("补充导出模板", second.getText());
+        assertEquals("刘恬恬、王磊", second.getOwner());
+        assertNull(second.getCommentId(), "不存在的评论编号不能回填");
     }
 
     @Test

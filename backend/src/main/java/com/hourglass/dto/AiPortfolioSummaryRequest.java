@@ -11,4 +11,7 @@ import lombok.Data;
 public class AiPortfolioSummaryRequest {
     /** 交付节点展望周数，缺省 8，范围 4–12 */
     private Integer weeks;
+
+    /** 本次分析的补充要求：只调整结构与侧重，不落库；留空即原样重跑 */
+    private String instruction;
 }

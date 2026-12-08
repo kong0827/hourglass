@@ -7,6 +7,7 @@
  *   4. 按钮在运行时注入，不改表单模板，避免和正在改抽屉的批次互相踩。
  */
 import { API } from "./api.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "./ai-req.js";
 import { icon } from "./icons.js";
 import { rt } from "./state.js";
 import { esc, toast } from "./ui.js";
@@ -510,6 +511,8 @@ function onGenerate(btn){
     toast(DRAFT[kind].missing, "warn");
     return;
   }
+  /* 从按钮重新发起视为新一轮：不沿用上一次的补充要求 */
+  field.__aiInstruction = "";
   runRequest(field, kind, payload);
 }
 
@@ -533,6 +536,8 @@ function collect(kind){
 /* ==================== 请求与渲染 ==================== */
 
 function runRequest(field, kind, payload){
+  var requirement = field.__aiInstruction || "";
+  if(requirement) payload = Object.assign({}, payload, { instruction: requirement });
   var seq = (field.__aiSeq || 0) + 1;
   field.__aiSeq = seq;
   field.__aiTarget = targetKey(kind);
@@ -573,8 +578,25 @@ function renderResult(field, kind, res, payload){
       }).join("") + '</ul>'
     + '<button type="button" class="ai-field-add" data-ai-field-add>＋ 加一条</button>'
     + (res && res.note ? '<p class="ai-field-note">' + esc(res.note) + '</p>' : "")
+    + '<div class="ai-field-req" data-ai-field-req></div>'
     + '<div class="ai-field-acts">' + actions(kind) + '</div>'
     + '<p class="ai-field-tip">条目可以直接改、删或再加一条，采用时以面板里的内容为准；仍需你点保存。</p>';
+  renderFieldReq(field, kind, panel);
+}
+
+/* 补充要求：只调整条目的角度、数量与措辞；留空即原样重跑 */
+function renderFieldReq(field, kind, panel){
+  var root = panel.querySelector("[data-ai-field-req]");
+  if(!root) return;
+  root.innerHTML = aiReqBoxHTML(field.__aiInstruction || "", {
+    chips: ["更具体、可核对", "控制在 5 条以内", "补齐异常与边界", "去掉主观描述"],
+    hint: "留空即原样重跑 · Enter 提交",
+    placeholder: "例如：每条都要能判断通过/不通过"
+  });
+  bindAiReq(root, function(v){
+    field.__aiInstruction = v;
+    runRequest(field, kind, collect(kind));
+  });
 }
 
 function itemInputHtml(s, i){
@@ -640,6 +662,8 @@ function applyAction(act){
   var how = act.getAttribute("data-ai-field-act");
 
   if(how === "again"){
+    var reqRoot = panel.querySelector("[data-ai-field-req]");
+    if(reqRoot) field.__aiInstruction = aiReqValue(reqRoot);
     runRequest(field, kind, collect(kind));
     return;
   }
@@ -790,6 +814,8 @@ function onFormGenerate(){
     focusFormGap(ctx, gap);
     return;
   }
+  /* 从按钮重新发起视为新一轮：不沿用上一次的补充要求 */
+  ctx.host.__aiFormInstruction = "";
   runFormRequest(ctx);
 }
 
@@ -837,7 +863,8 @@ function runFormRequest(ctx){
       description: ctx.description,
       existingDescription: ctx.existingDescription,
       existingAcceptance: ctx.existingAcceptance,
-      existingReproSteps: ctx.existingReproSteps
+      existingReproSteps: ctx.existingReproSteps,
+      instruction: ctx.host.__aiFormInstruction || null
     }).then(function(res){
       if(!formRequestCurrent(host, seq, panel.__target)) return;
       renderFormResult(panel, ctx, res);
@@ -884,10 +911,27 @@ function renderFormResult(panel, ctx, res){
       + '<span>' + esc(usageText(res && res.usage)) + '</span></div>'
     + (res && res.note ? '<p class="ai-field-note">' + esc(res.note) + '</p>' : "")
     + sections
+    + '<div class="ai-field-req" data-ai-form-req></div>'
     + '<div class="ai-field-acts"><button class="btn sm primary" type="button" data-ai-form-act="all">采用空字段</button>'
       + '<button class="btn sm ghost" type="button" data-ai-form-act="again">重新生成</button>'
       + '<button class="btn sm ghost" type="button" data-ai-form-act="close">关闭</button></div>'
     + '<p class="ai-field-tip">草稿可以直接修改；采用只写入当前表单，仍需你点保存。</p>';
+  renderFormReq(panel, ctx);
+}
+
+/* 补充要求：只调整字段写法与重点；留空即原样重跑 */
+function renderFormReq(panel, ctx){
+  var root = panel.querySelector("[data-ai-form-req]");
+  if(!root) return;
+  root.innerHTML = aiReqBoxHTML(ctx.host.__aiFormInstruction || "", {
+    chips: ["描述更具体", "补齐异常与边界", "验收标准可核对", "去掉主观描述"],
+    hint: "留空即原样重跑 · Enter 提交",
+    placeholder: "例如：验收标准每条都要能判断通过/不通过"
+  });
+  bindAiReq(root, function(v){
+    ctx.host.__aiFormInstruction = v;
+    runFormRequest(ctx);
+  });
 }
 
 function formFieldActions(key, existing){
@@ -932,7 +976,11 @@ function onFormAction(act){
   if(how === "close"){ panel.remove(); return; }
   if(how === "again" || how === "retry"){
     var ctx = formContext();
-    if(ctx) runFormRequest(ctx);
+    if(ctx){
+      var reqRoot = panel.querySelector("[data-ai-form-req]");
+      if(reqRoot) ctx.host.__aiFormInstruction = aiReqValue(reqRoot);
+      runFormRequest(ctx);
+    }
     return;
   }
   if(how === "all"){

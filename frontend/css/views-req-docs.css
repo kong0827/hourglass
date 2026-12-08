@@ -1298,10 +1298,13 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .rda-ai-menu{position:fixed;z-index:1212;width:320px;padding:10px;background:var(--surface);
   border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);}
 .rda-ai-menu[hidden]{display:none;}
-.rda-ai-head{display:flex;flex-direction:column;gap:2px;padding:2px 4px 8px;margin-bottom:8px;border-bottom:1px solid var(--border);}
+.rda-ai-head{position:relative;display:flex;flex-direction:column;gap:2px;padding:2px 26px 8px 4px;margin-bottom:8px;border-bottom:1px solid var(--border);}
 .rda-ai-title{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650;color:var(--text);}
 .rda-ai-title svg{width:14px;height:14px;color:var(--primary-fg);}
 .rda-ai-sub{font-size:11.5px;color:var(--text-3);}
+.rda-ai-x{position:absolute;top:-2px;right:-2px;display:inline-flex;align-items:center;justify-content:center;
+  width:22px;height:22px;padding:0;border:0;border-radius:var(--r-xs);background:none;color:var(--text-3);cursor:pointer;}
+.rda-ai-x:hover{background:var(--surface-hover);color:var(--text);}
 .rda-ai-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;}
 .rda-ai-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:7px 8px;border:0;
   border-radius:var(--r-xs);background:none;font:inherit;text-align:left;cursor:pointer;}
@@ -1874,10 +1877,27 @@ body.doc-cmt-open .ai-fab{display:none;}
   border:1px solid var(--primary-border);border-radius:var(--r-md);
   background:linear-gradient(180deg,color-mix(in srgb,var(--primary-soft) 45%,var(--surface)) 0%,var(--surface) 55%);
   padding:11px 12px 10px;box-shadow:var(--shadow-sm);
+  display:flex;flex-direction:column;max-height:min(62vh,540px);
 }
-.cmtai-card.loading{background:var(--surface);border-style:dashed;border-color:var(--border-strong);}
-.cmtai-card.error{background:var(--danger-soft);border-color:var(--danger-border);}
-.cmtai-head{display:flex;align-items:center;gap:7px;margin-bottom:8px;}
+.cmtai-card.loading{max-height:none;background:var(--surface);border-style:dashed;border-color:var(--border-strong);}
+.cmtai-card.error{max-height:none;background:var(--danger-soft);border-color:var(--danger-border);}
+/* 展开补充要求时把卡片放宽，保证正文仍有可读高度；矮屏由侧栏整体滚动兜底 */
+.cmtai-card.req-open{max-height:min(76vh,640px);}
+/* 结果多时正文区自己滚动，标题与底部操作（重新总结等）始终可见 */
+.cmtai-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  margin-right:-4px;padding-right:4px;}
+.cmtai-body::-webkit-scrollbar{width:6px;}
+.cmtai-body::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px;}
+.cmtai-body::-webkit-scrollbar-track{background:transparent;}
+/* 阅读页评论侧栏与列表共用高度：总结卡按剩余空间收紧，评论列表和输入框不被挤出可视区 */
+#reqDocReader.with-comments .rrd-comments .cmtai-card{max-height:clamp(200px,calc(100vh - 540px),420px);}
+#reqDocReader.with-comments .rrd-comments .cmtai-card.req-open{max-height:clamp(360px,calc(100vh - 460px),520px);}
+/* 矮屏下整列可滚：总结卡、评论列表各自内部滚动之外，至少还能滚到输入框 */
+#reqDocReader.with-comments .rrd-comments .rrdc-pane{overflow-y:auto;overscroll-behavior:contain;}
+@media (max-width:760px){
+  #reqDocReader.with-comments .rrd-comments .cmtai-card{max-height:min(62vh,540px);}
+}
+.cmtai-head{display:flex;align-items:center;gap:7px;margin-bottom:8px;flex:none;}
 .cmtai-ico{
   width:22px;height:22px;border-radius:6px;background:var(--primary);color:#fff;flex:none;
   display:inline-flex;align-items:center;justify-content:center;font-size:12px;line-height:1;
@@ -1899,12 +1919,15 @@ body.doc-cmt-open .ai-fab{display:none;}
 .cmtai-sec.open h5 i{background:var(--warning);}
 .cmtai-sec.todo h5 i{background:var(--success);}
 .cmtai-sec ul{margin:0;padding:0 0 0 2px;list-style:none;display:flex;flex-direction:column;gap:4px;}
-.cmtai-sec li{position:relative;padding-left:10px;font-size:12.5px;line-height:1.6;color:var(--text-2);}
+.cmtai-sec li{position:relative;padding-left:10px;font-size:12.5px;line-height:1.6;color:var(--text-2);overflow-wrap:anywhere;}
 .cmtai-sec li::before{content:"";position:absolute;left:0;top:7px;width:4px;height:4px;border-radius:50%;background:var(--border-strong);}
 .cmtai-sec li .who{font-size:11px;color:var(--text-4);margin-left:4px;}
-.cmtai-todo{display:flex;align-items:flex-start;gap:6px;padding:3px 0;font-size:12.5px;line-height:1.6;color:var(--text-2);}
-.cmtai-todo .tx{flex:1;min-width:0;}
-.cmtai-todo .tx em{font-style:normal;color:var(--text-3);font-size:11px;margin-left:4px;}
+/* 待办逐条隔开：长文本在窄侧栏里不会糊成一片；负责人做成小胶囊跟在句末 */
+.cmtai-todo{display:flex;align-items:flex-start;gap:6px;padding:6px 0;font-size:12.5px;line-height:1.65;color:var(--text-2);}
+.cmtai-todo + .cmtai-todo{border-top:1px dashed var(--border);}
+.cmtai-todo .tx{flex:1;min-width:0;overflow-wrap:anywhere;}
+.cmtai-todo .tx em{display:inline-block;margin-left:6px;padding:0 6px;border-radius:var(--r-pill);
+  background:var(--surface-hover);color:var(--text-3);font-size:11px;line-height:17px;font-style:normal;vertical-align:1px;}
 .cmtai-todo .risk{
   flex:none;padding:0 5px;border:1px solid var(--warning-border);border-radius:4px;
   background:var(--warning-soft);color:var(--warning-fg);font-size:10.5px;line-height:16px;
@@ -1933,6 +1956,58 @@ body.doc-cmt-open .ai-fab{display:none;}
 @keyframes cmtai-spin{to{transform:rotate(360deg);}}
 .cmtai-step{margin-left:auto;font-size:11px;color:var(--text-4);font-variant-numeric:tabular-nums;}
 .cmtai-hint{margin-top:6px;font-size:10.5px;color:var(--text-4);line-height:1.5;}
+/* 补充要求：只调整这次的整理方式与详略；要求随请求发送，不落库 */
+.ai-reqbox{margin-top:0;}
+.cmtai-reqtag{
+  display:flex;align-items:center;gap:6px;margin:-2px 0 8px;padding:5px 8px;flex:none;
+  border:1px dashed var(--primary-border);border-radius:var(--r-xs);background:var(--primary-soft);
+  font-size:11.5px;color:var(--primary-fg);
+}
+.cmtai-reqtag .lb{flex:none;font-weight:650;}
+.cmtai-reqtag .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2);}
+.cmtai-reqtag .lnk{
+  flex:none;padding:0;border:none;background:transparent;color:var(--primary-fg);
+  font:inherit;font-size:11.5px;cursor:pointer;
+}
+.cmtai-reqtag .lnk:hover{text-decoration:underline;}
+.cmtai-reqbox{
+  flex:none;margin-top:8px;padding:8px 9px 9px;
+  border:1px solid var(--primary-border);border-radius:var(--r-sm);background:var(--surface);
+}
+.cmtai-reqbox .ttl{font-size:11.5px;font-weight:650;color:var(--text-2);margin-bottom:5px;}
+.cmtai-req-input{
+  width:100%;box-sizing:border-box;min-height:44px;max-height:88px;resize:vertical;
+  padding:6px 8px;border:1px solid var(--border-strong);border-radius:var(--r-xs);
+  background:var(--surface);color:var(--text);font:inherit;font-size:12px;line-height:1.5;
+}
+.cmtai-req-input:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 2px var(--primary-soft);}
+.cmtai-req-chips{display:flex;gap:6px;margin-top:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;}
+.cmtai-req-chips::-webkit-scrollbar{display:none;}
+.cmtai-req-chips .chip{
+  flex:none;padding:0 8px;height:22px;border:1px solid var(--border-strong);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-3);font:inherit;font-size:11px;line-height:20px;
+  cursor:pointer;white-space:nowrap;
+}
+.cmtai-req-chips .chip:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+.cmtai-req-chips .chip.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.cmtai-req-acts{display:flex;align-items:center;gap:8px;margin-top:7px;}
+.cmtai-req-acts .hint{flex:1;min-width:0;font-size:10.5px;color:var(--text-4);}
+.cmtai-req-acts .ghost{
+  padding:0 8px;height:24px;border:none;border-radius:var(--r-xs);background:transparent;
+  color:var(--text-3);font:inherit;font-size:11.5px;cursor:pointer;
+}
+.cmtai-req-acts .ghost:hover{background:var(--surface-hover);color:var(--text-2);}
+.cmtai-req-acts .go{
+  flex:none;padding:0 12px;height:26px;border:1px solid var(--primary);border-radius:var(--r-xs);
+  background:var(--primary);color:#fff;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+}
+.cmtai-req-acts .go:hover{filter:brightness(.96);}
+.cmtai-req-echo{
+  display:flex;align-items:baseline;gap:6px;margin-bottom:7px;padding:5px 8px;
+  border-radius:var(--r-xs);background:var(--surface-hover);font-size:11.5px;color:var(--text-2);
+}
+.cmtai-req-echo .lb{flex:none;font-weight:650;color:var(--text-3);}
+.cmtai-req-echo .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .cmtai-error{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.6;color:var(--danger-fg);}
 .cmtai-error .acts{margin-left:auto;display:flex;gap:8px;flex:none;}
 .cmtai-error .acts button{
@@ -1972,23 +2047,34 @@ body.doc-cmt-open .ai-fab{display:none;}
   position:relative;height:calc(100vh - 280px);min-height:460px;max-width:960px;margin:0 auto;
   padding:0;overflow:hidden;zoom:1 !important;width:100%;
 }
-/* 桌面编辑态：整页锁一屏，工具条以下的剩余空间全部给画布，页面本身不再出滚动条，
-   只保留画布内部那一条；高度由 rrdInlineSyncHeight 写入 --rrd-edit-h，窗口缩放时重算 */
+/* 桌面编辑态（2026-12-08 整页滚动，按原型落地）：页面保留滚动条，
+   标题与 meta 属于内容随页面滚出；页签条、目录与「格式工具条 + 画布」吸在滚动容器顶部，
+   画布高度 = 阅读区视口 − 页签条 − 底部留白，由 rrdInlineSyncHeight 写入 --rrd-edit-h，
+   窗口缩放时重算。正文仍是 Univer 画布内滚动，页面只负责收起页头。 */
 @media (min-width:761px){
-  #view-requirements:has(#reqDocReader.is-editing){overflow:hidden;}
-  #reqDocReader.is-editing{display:flex;align-items:stretch;height:var(--rrd-edit-h,calc(100vh - 280px));
-    padding-bottom:0;overflow:hidden;}
+  /* 通用视图给右下悬浮助手留了 80px 尾随留白（layout.css .view::after）。
+     编辑态正文就是最后一块内容：这 80px 会把整行多推 80px，滚到底时格式条被页签条压住、
+     目录页头被裁掉。这里在编辑态取消它，正文底边正好落在视口底部留白上。 */
+  #view-requirements:has(#reqDocReader.is-editing)::after{height:0;}
+  #reqDocReader.is-editing{display:flex;align-items:stretch;padding-bottom:0;}
   #reqDocReader.is-editing .rrd-main{display:flex;flex-direction:column;min-height:0;}
-  #reqDocReader.is-editing .rrd-docwrap{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}
-  #reqDocReaderBody.rrd-editcanvas{flex:1 1 auto;height:auto;min-height:0;}
-  /* 左栏与画布同高：页面锁滚动后目录不能再按旧视口公式留出富余高度 */
+  #reqDocReader.is-editing .rrd-docwrap{display:flex;flex-direction:column;min-height:0;}
+  /* 编辑体整块吸顶：Univer 工具栏与画布一起钉在页签条下方 */
+  #reqDocReaderBody.rrd-editcanvas{
+    position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);z-index:6;
+    flex:0 0 auto;height:var(--rrd-edit-h,calc(100vh - 280px));min-height:320px;
+  }
+  #reqDocReaderBody.rrd-editcanvas.is-stuck{box-shadow:0 -14px 20px -16px rgba(16,24,40,.28);}
+  /* 左栏与编辑体同高：目录也吸在页签条下方，随页面一起收起页头 */
   #reqDocSplit.is-editing .reqdoc-split-tree,
   #reqDocSplit.is-editing .rs-tree-resizer,
   #reqDocSplit.is-editing .rsp-rail{height:var(--rrd-edit-h,calc(100vh - 280px));}
   /* 分页 / 关联区在编辑态没有意义，且会撑出页面高度 */
   #reqDocReader.is-editing .rrd-pager,
   #reqDocReader.is-editing .rrd-rel{display:none;}
-  /* 评论栏按卡片实高收缩：页面锁成一屏后，sticky 的 100vh 公式会让底部输入框溢出卡片 */
+  /* 编辑动作常驻页签条右侧：标题滚走后「编辑中 / 放弃 / 完成」仍然可用 */
+  #rrdBar .rrd-inline-actions{margin-left:2px;padding-left:10px;border-left:1px solid var(--border);}
+  /* 评论栏按卡片实高收缩：sticky 的 100vh 公式会让底部输入框溢出卡片 */
   #reqDocReader.is-editing .rrd-comments{
     max-height:calc(100% - var(--rrd-bar-h,44px) + 12px);}
   #reqDocReader.is-editing .rrd-resizer{

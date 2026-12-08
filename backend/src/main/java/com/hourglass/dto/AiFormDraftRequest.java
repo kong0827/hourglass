@@ -31,4 +31,8 @@ public class AiFormDraftRequest {
 
     @Size(max = 2000, message = "已有复现步骤不能超过 2000 字")
     private String existingReproSteps;
+
+    /** 本次补全的补充要求：只调整写法与重点，不落库；留空即原样重跑 */
+    @Size(max = 200, message = "补充要求不能超过 200 字")
+    private String instruction;
 }

@@ -25,4 +25,8 @@ public class AiReleaseSummaryRequest {
     /** plain / formal，默认 plain */
     @Size(max = 12, message = "语气参数过长")
     private String tone;
+
+    /** 本次摘要的补充要求：只调整结构与详略，不落库；留空即原样重跑 */
+    @Size(max = 200, message = "补充要求不能超过 200 字")
+    private String instruction;
 }

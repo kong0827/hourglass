@@ -10,4 +10,7 @@ import java.util.Map;
 public class AiPrdRequest {
 
     private Map<String, String> locked = new LinkedHashMap<String, String>();
+
+    /** 本次重生成的补充要求：只影响未锁定章节的写法与重点，不落库；留空即原样重跑 */
+    private String instruction;
 }

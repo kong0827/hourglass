@@ -66,7 +66,7 @@ class AiPrdServiceTest {
         reply("{\"background\":\"月结窗口人工筛选耗时。\",\"solution\":\"异步任务 + 文件流下载。\","
                 + "\"risks\":\"大项目导出耗时未评估。\",\"gaps\":[\"超时阈值未定\"]}");
 
-        AiPrdResponse res = service.propose("U1", "W1", "D1", null);
+        AiPrdResponse res = service.propose("U1", "W1", "D1", null, null);
 
         assertEquals("对账单导出 · 需求文档", res.getTitle());
         assertEquals("markdown", res.getFormat());
@@ -109,7 +109,7 @@ class AiPrdServiceTest {
         when(docMapper.countLinksByDemand("W1", "D2")).thenReturn(0);
         reply("{\"background\":\"\",\"solution\":\"\",\"risks\":\"\",\"gaps\":[]}");
 
-        AiPrdResponse res = service.propose("U1", "W1", "D2", null);
+        AiPrdResponse res = service.propose("U1", "W1", "D2", null, null);
 
         assertTrue(res.getSections().get(0).isMissing());
         assertEquals("待补充。", res.getSections().get(0).getContent());
@@ -136,7 +136,7 @@ class AiPrdServiceTest {
         Map<String, String> locked = new LinkedHashMap<String, String>();
         locked.put("background", "人工改过的背景，不能被覆盖。");
 
-        AiPrdResponse res = service.propose("U1", "W1", "D1", locked);
+        AiPrdResponse res = service.propose("U1", "W1", "D1", locked, null);
 
         AiPrdResponse.Section bg = res.getSections().get(0);
         assertTrue(bg.isLocked());
@@ -156,7 +156,7 @@ class AiPrdServiceTest {
         Map<String, String> locked = new LinkedHashMap<String, String>();
         for (String k : AiPrdService.KEYS) locked.put(k, "锁定-" + k);
 
-        AiPrdResponse res = service.propose("U1", "W1", "D1", locked);
+        AiPrdResponse res = service.propose("U1", "W1", "D1", locked, null);
 
         verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
         assertNull(res.getUsage());
@@ -175,7 +175,7 @@ class AiPrdServiceTest {
         when(docMapper.countLinksByDemand("W1", "D1")).thenReturn(0);
         reply("这不是 JSON");
 
-        AppException e = assertThrows(AppException.class, () -> service.propose("U1", "W1", "D1", null));
+        AppException e = assertThrows(AppException.class, () -> service.propose("U1", "W1", "D1", null, null));
         assertEquals(502, e.getCode());
     }
 

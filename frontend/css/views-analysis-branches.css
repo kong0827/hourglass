@@ -168,6 +168,7 @@
 .ai-insight-pane{display:flex;flex-direction:column;gap:10px;}
 .ai-insight-pane[hidden]{display:none;}
 .ai-insight-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.ai-insight-req .cmtai-reqbox{margin-top:0;}
 .ai-insight-tip{font-size:12px;color:var(--text-3);}
 .ai-insight-text{
   white-space:pre-wrap;word-break:break-word;font-size:13.5px;line-height:1.75;color:var(--text);

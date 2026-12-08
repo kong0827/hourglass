@@ -9,11 +9,13 @@ import com.hourglass.dto.AiCaseApplyRequest;
 import com.hourglass.dto.AiCaseAuditResponse;
 import com.hourglass.dto.AiPlanAuditResponse;
 import com.hourglass.dto.CaseQuery;
+import com.hourglass.dto.AiCommentSummaryRequest;
 import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiDocAskRequest;
 import com.hourglass.dto.AiDocAskResponse;
+import com.hourglass.dto.AiDocSummaryRequest;
 import com.hourglass.dto.AiDocSummaryResponse;
 import com.hourglass.dto.AiInvestmentSummaryRequest;
 import com.hourglass.dto.AiInvestmentSummaryResponse;
@@ -206,47 +208,56 @@ public class AiController {
                 () -> selectionService.transform(userId, ws.getId(), id, req), AiSelectionResponse::getUsage));
     }
 
-    /** 生成文档摘要：按章节分块后拼接，只读草稿，不写正文 */
+    /** 生成文档摘要：按章节分块后拼接，只读草稿，不写正文；可选补充要求只影响本次整理方式 */
     @PostMapping("/api/ai/reqdoc/{id}/summary")
     public ApiResult<AiDocSummaryResponse> summary(@PathVariable String id,
-                                                   @RequestParam(required = false) String workspace) {
+                                                   @RequestParam(required = false) String workspace,
+                                                   @RequestBody(required = false) AiDocSummaryRequest req) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "reqdoc.summary",
-                () -> insightService.summary(userId, ws.getId(), id), AiDocSummaryResponse::getUsage));
+                () -> insightService.summary(userId, ws.getId(), id,
+                        req == null ? null : req.getInstruction()), AiDocSummaryResponse::getUsage));
     }
 
     /** 文档评论总结：结论、未决、待办与风险、逐条建议；只读，不写评论 */
     @PostMapping("/api/ai/reqdoc/{id}/comments/summary")
     public ApiResult<AiCommentSummaryResponse> commentSummary(@PathVariable String id,
-                                                              @RequestParam(required = false) String workspace) {
+                                                              @RequestParam(required = false) String workspace,
+                                                              @RequestBody(required = false) AiCommentSummaryRequest req) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "reqdoc.comment_summary",
-                () -> commentInsightService.commentSummary(userId, ws.getId(), id),
+                () -> commentInsightService.commentSummary(userId, ws.getId(), id, instructionOf(req)),
                 AiCommentSummaryResponse::getUsage));
     }
 
     /** 需求池评论总结：与文档评论同一套整理与校验，只读不写 */
     @PostMapping("/api/ai/demands/{id}/comments/summary")
     public ApiResult<AiCommentSummaryResponse> demandCommentSummary(@PathVariable String id,
-                                                                    @RequestParam(required = false) String workspace) {
+                                                                    @RequestParam(required = false) String workspace,
+                                                                    @RequestBody(required = false) AiCommentSummaryRequest req) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "demand.comment_summary",
-                () -> commentInsightService.demandSummary(userId, ws.getId(), id),
+                () -> commentInsightService.demandSummary(userId, ws.getId(), id, instructionOf(req)),
                 AiCommentSummaryResponse::getUsage));
     }
 
     /** 工作项评论总结：只整理讨论评论，任务日志与附件不进入提示词 */
     @PostMapping("/api/ai/tasks/{id}/comments/summary")
     public ApiResult<AiCommentSummaryResponse> taskCommentSummary(@PathVariable String id,
-                                                                  @RequestParam(required = false) String workspace) {
+                                                                  @RequestParam(required = false) String workspace,
+                                                                  @RequestBody(required = false) AiCommentSummaryRequest req) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "task.comment_summary",
-                () -> commentInsightService.taskSummary(userId, ws.getId(), id),
+                () -> commentInsightService.taskSummary(userId, ws.getId(), id, instructionOf(req)),
                 AiCommentSummaryResponse::getUsage));
+    }
+
+    private static String instructionOf(AiCommentSummaryRequest req) {
+        return req == null ? null : req.getInstruction();
     }
 
     /** 单文档问答：只在本篇章节里检索，回答引用可点回具体章节 */

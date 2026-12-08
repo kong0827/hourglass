@@ -8,6 +8,7 @@ import com.hourglass.dto.AiDocSummaryResponse;
 import com.hourglass.entity.DocSection;
 import com.hourglass.entity.RequirementDoc;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,7 +52,7 @@ class AiDocInsightServiceTest {
         when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
                 .thenReturn(reply("- 要点一", 10, 5), reply("- 要点二", 20, 6), reply("- 要点三", 30, 7));
 
-        AiDocSummaryResponse res = service.summary("U1", "W1", "D1");
+        AiDocSummaryResponse res = service.summary("U1", "W1", "D1", null);
 
         /* 单节就超过 3 块，第二节被截断；摘要只覆盖前 3 块 */
         assertTrue(res.isTruncated());
@@ -65,12 +66,28 @@ class AiDocInsightServiceTest {
     }
 
     @Test
-    void summaryRejectsEmptyDoc() {
-        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("markdown", "   "));
+    void summaryCarriesInstructionIntoPrompt() {
+        RequirementDoc doc = doc("markdown", "正文");
+        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc);
+        when(configService.resolve("U1", "W1")).thenReturn(mock(AiConfig.class));
+        when(sectionService.list("W1", "D1")).thenReturn(Arrays.asList(section("s1", "背景", 1, "正文")));
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
+                .thenReturn(reply("- 要点", 5, 3));
+
+        service.summary("U1", "W1", "D1", "  结论更短\n只留关键决定  ");
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), anyString(), prompt.capture(), anyBoolean());
+        assertTrue(prompt.getValue().contains("本次补充要求"));
+        assertTrue(prompt.getValue().contains("结论更短 只留关键决定"));
+    }
+
+    @Test
+    void summaryRejectsEmptyDoc() {        when(docService.getVisible("W1", "U1", "D1")).thenReturn(doc("markdown", "   "));
         when(configService.resolve("U1", "W1")).thenReturn(mock(AiConfig.class));
         when(sectionService.list("W1", "D1")).thenReturn(Collections.<DocSection>emptyList());
 
-        assertThrows(AppException.class, () -> service.summary("U1", "W1", "D1"));
+        assertThrows(AppException.class, () -> service.summary("U1", "W1", "D1", null));
         verify(client, never()).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean());
     }
 
@@ -207,7 +224,7 @@ class AiDocInsightServiceTest {
         when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean()))
                 .thenReturn(reply("- 要点", 5, 3));
 
-        AiDocSummaryResponse res = service.summary("U1", "W1", "D1");
+        AiDocSummaryResponse res = service.summary("U1", "W1", "D1", null);
 
         verify(sectionService).rebuild(doc);
         assertFalse(res.isTruncated());

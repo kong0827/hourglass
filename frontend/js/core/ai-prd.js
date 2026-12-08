@@ -6,6 +6,7 @@
  */
 
 import { API } from "./api.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "./ai-req.js";
 import { AIProgress, aiErrorText, aiUsageText } from "./ai-progress.js";
 import { icon } from "./icons.js";
 import { esc, toast, toastAction, UI } from "./ui.js";
@@ -76,6 +77,10 @@ function ensureDialog(demand) {
           '<button class="btn sm primary" type="button" data-prd-save>确认保存</button>' +
         '</div>' +
       '</div>' +
+      '<details class="ai-prd-req" data-prd-req-details>' +
+        '<summary>补充要求（选填）· 只影响未锁定章节的写法与重点</summary>' +
+        '<div data-prd-req></div>' +
+      '</details>' +
       '<div class="ai-prd-scroll">' +
         '<div class="ai-prd-main">' +
           '<article class="ai-prd-doc" id="aiPrdDoc">' +
@@ -94,9 +99,27 @@ function ensureDialog(demand) {
   return dlg;
 }
 
+/* 补充要求：只影响未锁定章节的写法与重点；留空即原样重生成 */
+function renderReq(dlg) {
+  var root = dlg.querySelector("[data-prd-req]");
+  if (!root || !state) return;
+  root.innerHTML = aiReqBoxHTML(state.instruction || "", {
+    chips: ["背景写得更具体", "风险多列依赖", "方案控制在 3 条", "语气更简洁"],
+    hint: "留空即原样重生成 · Enter 提交",
+    placeholder: "例如：方案部分只写实现思路；风险多列依赖",
+    goLabel: "按要求重生成"
+  });
+  bindAiReq(root, function (v) {
+    if (!state) return;
+    state.instruction = v;
+    regenerate(dlg);
+  });
+  var details = dlg.querySelector("[data-prd-req-details]");
+  if (details && state.instruction) details.open = true;
+}
+
 function render(dlg) {
-  var res = state.res || {};
-  var sections = state.sections || [];
+  var res = state.res || {};  var sections = state.sections || [];
   dlg.querySelector("#aiPrdFacts").textContent = factsLine(state.demand, res);
   var meta = demandTag(state.demand) || "";
   var ver = state.demand && state.demand.versionName;
@@ -169,20 +192,25 @@ function saveEdit(dlg, key) {
 
 function regenerate(dlg) {
   if (!state || state.busy) return;
+  var reqRoot = dlg.querySelector("[data-prd-req]");
+  if (reqRoot) state.instruction = aiReqValue(reqRoot);
   var btn = dlg.querySelector("[data-prd-regen]");
   state.busy = true;
   if (btn) btn.disabled = true;
   var locked = {};
   Object.keys(state.locked || {}).forEach(function (k) { locked[k] = state.locked[k]; });
+  var body = { locked: locked };
+  if (state.instruction) body.instruction = state.instruction;
   var mySeq = ++seq;
   AIProgress.run({
     title: "重生成未锁段",
-    desc: "正在按最新数据重写未锁定章节，人工编辑段保持原样…",
+    desc: state.instruction
+      ? "正在按要求（" + state.instruction + "）重写未锁定章节，人工编辑段保持原样…"
+      : "正在按最新数据重写未锁定章节，人工编辑段保持原样…",
     hint: "通常需要 20–60 秒，可以随时取消",
     errorText: aiErrorText,
     request: function (signal) {
-      return API.postWithSignal("/api/ai/demands/" + encodeURIComponent(state.demand.id) + "/prd",
-        { locked: locked }, signal);
+      return API.postWithSignal("/api/ai/demands/" + encodeURIComponent(state.demand.id) + "/prd", body, signal);
     },
     onSuccess: function (res) {
       if (!state || mySeq !== seq) return;
@@ -299,6 +327,7 @@ export function openPrdPreview(demand) {
       bind(dlg);
       document.body.appendChild(dlg);
       render(dlg);
+      renderReq(dlg);
       UI.openModal(dlg, "[data-prd-cancel]");
     }
   });

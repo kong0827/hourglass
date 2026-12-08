@@ -50,7 +50,8 @@ public class AiPrdController {
         long started = System.currentTimeMillis();
         try {
             AiPrdResponse res = prdService.propose(userId, wsId, id,
-                    req == null ? null : req.getLocked());
+                    req == null ? null : req.getLocked(),
+                    req == null ? null : req.getInstruction());
             /* 六段全部锁定时不调模型，也就不记一次调用 */
             if (res.getUsage() != null) {
                 usageService.record(wsId, CAPABILITY, res.getUsage(), true, System.currentTimeMillis() - started);

@@ -7,6 +7,7 @@ import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { projectGroups, projectOptionsHTML, reqSetId, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiErrorText, aiUsageText } from "../core/ai-progress.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 import { labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
 import { triggerDownload } from "../lib/download.js";
 import { avatarHTML, colName, mdLite } from "../lib/format.js";
@@ -25,6 +26,8 @@ var investmentReqSetIds = [];
 var cache = null, options = {}, pivotRows = [], seq = 0, loading = false, filterWorkspace = "";
 /* AI 总结按「空间#周期#筛选」缓存：翻周期/改筛选不覆盖已生成的结果，导出时取当前范围那一份 */
 var aiCache = {}, aiBusy = false, memberPop = null, exportPop = null;
+/* 本次 AI 总结的补充要求：跨重新生成沿用，不落库 */
+var aiLastInstruction = "";
 
 function investmentWorkspace(){ return rt.currentWs && rt.currentWs.id || ""; }
 function investmentSetId(){ return filters.reqId.indexOf("set:") === 0 ? filters.reqId.slice(4) : ""; }
@@ -990,7 +993,7 @@ function aiRequestBody(){
     note:""
   };
 }
-function runAiSummary(){
+function runAiSummary(instruction){
   if(!cache || loading || aiBusy) return;
   if(investmentSetId()){
     toast("AI 总结暂只支持单个项目，请选择具体项目后重试", "warn");
@@ -998,12 +1001,16 @@ function runAiSummary(){
   }
   var key = aiScopeKey();
   var body = aiRequestBody();
+  var requirement = String(instruction == null ? "" : instruction).trim();
+  aiLastInstruction = requirement;
+  if(requirement) body.instruction = requirement;
   var t = cache.totals || {};
   aiBusy = true;
   AIProgress.run({
     title:"AI 工作总结",
     desc:"汇总 " + (t.users || 0) + " 名成员 · " + (t.tasks || 0) + " 个工作项 · "
-      + fmtHours(t.actualMinutes || 0) + " 计时；按人整理素材后交模型撰写…",
+      + fmtHours(t.actualMinutes || 0) + " 计时；按人整理素材后交模型撰写…"
+      + (requirement ? "（要求：" + requirement + "）" : ""),
     hint:"长区间多人素材较多，通常需要 20–60 秒；数字由系统统计，AI 只负责撰写",
     errorText:aiErrorText,
     request:function(signal){
@@ -1088,6 +1095,7 @@ function openAiDrawer(r){
     + '<button class="icon-btn sm" type="button" data-ai-close aria-label="关闭">×</button></div>'
     + '<div class="sheet-body inv-ai-body">'
     + '<div class="inv-ai-note">数字由系统统计、AI 只负责撰写；内容仅供参考，发出前请过目。' + esc(aiSourceText(r)) + '。</div>'
+    + '<div class="inv-ai-req" data-ai-inv-req></div>'
     + '<div class="inv-ai-src" data-ai-src></div>'
     + '<div class="inv-ai-md" data-ai-md></div>'
     + '</div>'
@@ -1097,6 +1105,14 @@ function openAiDrawer(r){
     + '<span class="inv-ai-usage">' + esc(aiUsageText(r.usage)) + '</span>'
     + '</div></div>';
   document.body.appendChild(layer);
+  var reqRoot = layer.querySelector("[data-ai-inv-req]");
+  reqRoot.innerHTML = aiReqBoxHTML(aiLastInstruction, {
+    chips:["概览再短一点", "风险与提示写在最前", "按项目补充成员投入", "突出投入失衡"],
+    hint:"只调整结构与侧重 · 留空直接重跑",
+    placeholder:"例如：按项目分组；风险写在最前面",
+    goLabel:"按要求重新生成"
+  });
+  bindAiReq(reqRoot, function(v){ UI.closeModal(layer); runAiSummary(v); });
   var totals = cache.totals || {};
   var src = layer.querySelector("[data-ai-src]");
   src.innerHTML = '<span class="mini-tag ok">实际 ' + fmtHours(totals.actualMinutes) + '</span>'
@@ -1108,7 +1124,7 @@ function openAiDrawer(r){
   aiMarkdownHTML(r.report).then(function(html){ if(layer.isConnected) mdBox.innerHTML = html; });
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-ai-close]")){ UI.closeModal(layer); return; }
-    if(e.target.closest("[data-ai-regen]")){ UI.closeModal(layer); runAiSummary(); return; }
+    if(e.target.closest("[data-ai-regen]")){ UI.closeModal(layer); runAiSummary(aiReqValue(reqRoot)); return; }
     if(e.target.closest("[data-ai-export]")){ openExportMenu(e.target.closest("[data-ai-export]")); }
   });
   UI.openModal(layer);

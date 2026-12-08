@@ -15,6 +15,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { downloadCsv, fmtHours, openTaskTable } from "./manager-shared.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 var cache = null, seq = 0;
 var roadmapCache = null, roadmapSeq = 0;
 var riskCache = null, riskSeq = 0;
@@ -28,6 +29,8 @@ var pfSpan = 8, pfRmMode = "timeline", pfKeyOnly = false;
 /* 关注清单筛选：all / overdue / node / workload / blocked / risk */
 var pfFilter = "all";
 var aiBusy = false, aiTimer = null;
+/* 本次组合分析的补充要求：参与缓存键，重新生成沿用，不落库 */
+var pfAiInstruction = "";
 var aiCache = {};
 function enterPortfolioView(){ pfSetId = ""; pfProjectId = ""; syncPortfolioPageHead(); listPrefs.load("portfolio").then(function(){ loadPortfolio(); }); }
 function loadPortfolio(opts){
@@ -911,7 +914,7 @@ function openDrill(kind){
 }
 /* ---------- AI 分析 ---------- */
 function aiKey(){
-  return [window.CURRENT_WORKSPACE || "", pfSetId || "", pfMineOnly ? 1 : 0, pfSpan].join("#");
+  return [window.CURRENT_WORKSPACE || "", pfSetId || "", pfMineOnly ? 1 : 0, pfSpan, pfAiInstruction].join("#");
 }
 function aiReportHTML(text){
   return String(text || "").split("\n").map(function(line){
@@ -926,7 +929,8 @@ function aiUsageText(u){
   return who + (u.model || "模型") + " · " + (u.totalTokens || 0) + " tokens";
 }
 function openAiSheet(){
-  var body = '<div class="pf-ai-meta" id="pfAiMeta"></div><div class="pf-ai-body" id="pfAiBody"></div>'
+  var body = '<div class="pf-ai-req" id="pfAiReq"></div>'
+    + '<div class="pf-ai-meta" id="pfAiMeta"></div><div class="pf-ai-body" id="pfAiBody"></div>'
     + '<div class="pf-ai-foot"><span class="pf-spacer"></span>'
     + '<button class="btn sm" type="button" data-pf-ai-copy hidden>' + icon("copy", 13) + ' 复制</button>'
     + '<button class="btn sm primary" type="button" data-pf-ai-run>' + icon("ai", 13) + ' 生成分析</button></div>';
@@ -937,6 +941,14 @@ function openAiSheet(){
       if(hit && hit.report) copyToClipboard(hit.report, "已复制 AI 分析");
     }
   });
+  var reqRoot = layer.querySelector("#pfAiReq");
+  reqRoot.innerHTML = aiReqBoxHTML(pfAiInstruction, {
+    chips:["结论更短，只留关键决定", "风险写得具体一点", "建议动作落到人", "突出交付节点风险"],
+    hint:"只调整结构与侧重 · 留空直接生成",
+    placeholder:"例如：结论更短；风险按项目写清楚",
+    goLabel:"按要求生成"
+  });
+  bindAiReq(reqRoot, function(){ aiRun(layer); });
   var cached = aiCache[aiKey()];
   if(cached) renderAi(layer, cached); else aiRun(layer);
 }
@@ -953,13 +965,19 @@ function renderAi(layer, r){
     + (s.truncated ? " · 明细有截断" : "") + " · " + aiUsageText(r.usage);
   if(copy) copy.hidden = false;
   if(run) run.innerHTML = icon("refresh", 13) + " 重新生成";
+  var go = layer.querySelector("#pfAiReq [data-ai-req-go]");
+  if(go) go.textContent = "重新生成";
   run.disabled = false;
 }
 function aiRun(layer){
   if(aiBusy) return;
   var body = layer.querySelector("#pfAiBody"), meta = layer.querySelector("#pfAiMeta");
   var run = layer.querySelector("[data-pf-ai-run]"), copy = layer.querySelector("[data-pf-ai-copy]");
+  var requirement = aiReqValue(layer.querySelector("#pfAiReq"));
+  pfAiInstruction = requirement;
   var key = aiKey();
+  var payload = { weeks: pfSpan };
+  if(requirement) payload.instruction = requirement;
   aiBusy = true;
   run.disabled = true;
   run.innerHTML = icon("refresh", 13) + " 生成中…";
@@ -973,7 +991,7 @@ function aiRun(layer){
   tick();
   if(aiTimer) clearInterval(aiTimer);
   aiTimer = setInterval(tick, 1000);
-  API.post("/api/ai/portfolio/summary", { weeks: pfSpan }).then(function(r){
+  API.post("/api/ai/portfolio/summary", payload).then(function(r){
     aiCache[key] = r;
     if(layer.isConnected) renderAi(layer, r);
   }).catch(function(ex){

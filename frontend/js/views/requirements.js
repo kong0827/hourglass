@@ -19,6 +19,7 @@ import { mountSingleScope } from "../core/project-scope-selector.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 import { generateFromDoc } from "../core/ai-case.js";
 import { mountDocStaleness } from "../core/doc-staleness.js";
 import { apply as aiApplyCapabilities, get as aiCapability, isOff as aiCapOff, menuHtml as aiMenuHtml, ready as aiCapsReady, snapshot as aiCapsSnapshot } from "../core/ai-actions.js";
@@ -5853,6 +5854,7 @@ function openDocCatVisDialog(catId){
    入口按能力注册表显示：没有配置模型或额度用完时按钮置灰并说明原因。 */
 function cmtAiBlank(){
   return { summary:null, loading:false, error:"", hidden:false, ignored:{}, draftTag:false,
+    instruction:"", reqOpen:false,
     timer:null, startedAt:0, ctrl:null };
 }
 function cmtAiGet(scope){
@@ -5917,6 +5919,96 @@ function cmtAiStartTimer(scope){
     if(step) step.textContent = cmtAiElapsed(st) + "s";
   }, 1000);
 }
+/* 补充要求：与后端一致，压成单行并截断 200 字；留空即原样重跑 */
+var CMT_AI_REQ_MAX = 200;
+var CMT_AI_REQ_CHIPS = ["结论更短，只留关键决定", "待办按负责人分组", "补上遗漏的结论", "围绕未决分歧整理"];
+function cmtAiCleanReq(raw){
+  var s = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim();
+  return s.length > CMT_AI_REQ_MAX ? Array.from(s).slice(0, CMT_AI_REQ_MAX).join("").trim() : s;
+}
+function cmtAiReqTagHTML(scope){
+  var st = cmtAiGet(scope);
+  if(!st.instruction || st.reqOpen) return "";
+  return '<div class="cmtai-reqtag"><span class="lb">本次要求</span>'
+    + '<span class="tx" title="' + esc(st.instruction) + '">' + esc(st.instruction) + '</span>'
+    + '<button type="button" class="lnk" data-cmtai-req-edit="1" data-cmtai-scope="' + scope + '">修改</button></div>';
+}
+function cmtAiReqBoxHTML(scope){
+  var st = cmtAiGet(scope);
+  var chips = CMT_AI_REQ_CHIPS.map(function(t, i){
+    var on = st.instruction.indexOf(t) >= 0;
+    return '<button type="button" class="chip' + (on ? " on" : "") + '" data-cmtai-req-chip="' + i + '" data-cmtai-scope="' + scope + '">' + esc(t) + '</button>';
+  }).join("");
+  return '<div class="cmtai-reqbox">'
+    + '<div class="ttl">告诉 AI 这次怎么整理</div>'
+    + '<textarea class="cmtai-req-input" maxlength="' + CMT_AI_REQ_MAX + '" rows="2" placeholder="例如：结论更短，只保留关键决定；待办按负责人分组">' + esc(st.instruction) + '</textarea>'
+    + '<div class="cmtai-req-chips">' + chips + '</div>'
+    + '<div class="cmtai-req-acts"><span class="hint">留空直接重跑 · Enter 提交</span>'
+    + '<button type="button" class="ghost" data-cmtai-req-cancel="1" data-cmtai-scope="' + scope + '">取消</button>'
+    + '<button type="button" class="go" data-cmtai-req-go="1" data-cmtai-scope="' + scope + '">重新总结</button>'
+    + '</div></div>';
+}
+function cmtAiReqEchoHTML(scope, label){
+  var st = cmtAiGet(scope);
+  if(!st.instruction) return "";
+  return '<div class="cmtai-req-echo"><span class="lb">' + esc(label) + '</span><span class="tx">' + esc(st.instruction) + '</span></div>';
+}
+function cmtAiReqBox(scope){
+  var card = $(cmtAiIds(scope).card);
+  return card ? card.querySelector(".cmtai-reqbox") : null;
+}
+function cmtAiSyncReqChips(box){
+  if(!box) return;
+  var input = box.querySelector(".cmtai-req-input");
+  var val = input ? input.value : "";
+  Array.prototype.forEach.call(box.querySelectorAll("[data-cmtai-req-chip]"), function(btn){
+    var t = CMT_AI_REQ_CHIPS[parseInt(btn.getAttribute("data-cmtai-req-chip"), 10)] || "";
+    btn.classList.toggle("on", !!t && val.indexOf(t) >= 0);
+  });
+}
+function cmtAiToggleReqChip(scope, btn){
+  var box = btn.closest(".cmtai-reqbox");
+  var input = box && box.querySelector(".cmtai-req-input");
+  if(!input) return;
+  var text = CMT_AI_REQ_CHIPS[parseInt(btn.getAttribute("data-cmtai-req-chip"), 10)] || "";
+  if(!text) return;
+  var cur = cmtAiCleanReq(input.value);
+  if(cur.indexOf(text) >= 0){
+    cur = cur.replace(text, "").replace(/；+/g, "；").replace(/^[；\s]+|[；\s]+$/g, "");
+  }else{
+    cur = cmtAiCleanReq(cur ? cur + "；" + text : text);
+  }
+  input.value = cur;
+  cmtAiSyncReqChips(box);
+  try{ input.focus(); }catch(e){ /* 不可聚焦时忽略 */ }
+}
+function cmtAiSubmitReq(scope){
+  var box = cmtAiReqBox(scope);
+  var input = box && box.querySelector(".cmtai-req-input");
+  runCmtAiSummary(scope, { instruction: input ? input.value : "" });
+}
+function cmtAiFocusReq(scope){
+  var box = cmtAiReqBox(scope);
+  var input = box && box.querySelector(".cmtai-req-input");
+  if(!input) return;
+  try{
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }catch(e){ /* 不可聚焦时忽略 */ }
+}
+function cmtAiWireReq(scope){
+  var box = cmtAiReqBox(scope);
+  if(!box) return;
+  var input = box.querySelector(".cmtai-req-input");
+  if(!input) return;
+  input.addEventListener("input", function(){ cmtAiSyncReqChips(box); });
+  input.addEventListener("keydown", function(e){
+    if(e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cmtAiSubmitReq(scope);
+  });
+}
 function cmtAiCardHTML(scope){
   var st = cmtAiGet(scope);
   if(st.hidden) return { html:"", hidden:true };
@@ -5927,14 +6019,17 @@ function cmtAiCardHTML(scope){
       '<section class="cmtai-card loading" aria-live="polite">'
       + '<div class="cmtai-head"><span class="cmtai-ico">✦</span><div class="cmtai-title">正在总结评论</div><span class="sp"></span>'
       + '<button class="cmtai-x" type="button" data-cmtai-close="1" data-cmtai-scope="' + scope + '" title="关闭总结" aria-label="关闭总结">×</button></div>'
-      + '<div class="cmtai-loading"><span class="spin"></span><span>正在阅读' + (n ? " " + n + " 条" : "") + '评论，整理结论与待办…</span>'
-      + '<span class="cmtai-step">' + cmtAiElapsed(st) + 's</span></div>'
+      + cmtAiReqEchoHTML(scope, "本次要求")
+      + '<div class="cmtai-loading"><span class="spin"></span><span>'
+      + (st.instruction ? "正在按你的要求重新总结评论…" : "正在阅读" + (n ? " " + n + " 条" : "") + "评论，整理结论与待办…")
+      + '</span><span class="cmtai-step">' + cmtAiElapsed(st) + 's</span></div>'
       + '<div class="cmtai-hint">通常需要 10–30 秒；可以先继续阅读，结果回来会显示在这里。</div>'
       + '</section>' };
   }
   if(st.error){
     return { hidden:false, html:
       '<section class="cmtai-card error" role="alert">'
+      + cmtAiReqEchoHTML(scope, "将沿用要求")
       + '<div class="cmtai-error"><span>' + esc(st.error) + '</span>'
       + '<span class="acts"><button type="button" data-cmtai-retry="1" data-cmtai-scope="' + scope + '">重试</button>'
       + '<button type="button" data-cmtai-close="1" data-cmtai-scope="' + scope + '">收起</button></span></div>'
@@ -5946,42 +6041,46 @@ function cmtAiCardHTML(scope){
     + (s.truncated ? " · 评论过多，只总结最近一部分" : "");
   var canWrite = scope === "editor" ? !roleReadOnly() : rrdCanWrite;
   var html =
-    '<section class="cmtai-card" aria-label="AI 总结">'
+    '<section class="cmtai-card' + (st.reqOpen ? " req-open" : "") + '" aria-label="AI 总结">'
     + '<div class="cmtai-head"><span class="cmtai-ico">✦</span>'
     + '<div><div class="cmtai-title">AI 总结</div><div class="cmtai-sub">' + esc(sub) + '</div></div>'
     + '<span class="sp"></span>'
-    + '<button class="cmtai-x" type="button" data-cmtai-close="1" data-cmtai-scope="' + scope + '" title="关闭总结" aria-label="关闭总结">×</button></div>';
+    + '<button class="cmtai-x" type="button" data-cmtai-close="1" data-cmtai-scope="' + scope + '" title="关闭总结" aria-label="关闭总结">×</button></div>'
+    + cmtAiReqTagHTML(scope);
+  var body = "";
   if(s.decisions && s.decisions.length){
-    html += '<div class="cmtai-sec"><h5><i></i>结论</h5><ul>' + s.decisions.map(function(d){
+    body += '<div class="cmtai-sec"><h5><i></i>结论</h5><ul>' + s.decisions.map(function(d){
       return '<li>' + esc(d) + '</li>';
     }).join("") + '</ul></div>';
   }
   if(s.openIssues && s.openIssues.length){
-    html += '<div class="cmtai-sec open"><h5><i></i>未决与分歧</h5><ul>' + s.openIssues.map(function(o){
+    body += '<div class="cmtai-sec open"><h5><i></i>未决与分歧</h5><ul>' + s.openIssues.map(function(o){
       var who = (o.people || []).length ? '<span class="who">' + esc(o.people.join("、")) + '</span>' : "";
       return '<li>' + esc(o.text) + who + '</li>';
     }).join("") + '</ul></div>';
   }
   if((s.todos && s.todos.length) || (s.risks && s.risks.length)){
-    html += '<div class="cmtai-sec todo"><h5><i></i>待办与风险</h5>';
+    body += '<div class="cmtai-sec todo"><h5><i></i>待办与风险</h5>';
     (s.todos || []).forEach(function(t, i){
-      html += '<div class="cmtai-todo"><span class="tx">' + esc(t.text)
+      body += '<div class="cmtai-todo"><span class="tx">' + esc(t.text)
         + (t.owner ? '<em>' + esc(t.owner) + '</em>' : "") + '</span>'
         + (canWrite ? '<button class="cmtai-link" type="button" data-cmtai-task="todo" data-cmtai-idx="' + i + '" data-cmtai-scope="' + scope + '">转工作项</button>' : "")
         + '</div>';
     });
     (s.risks || []).forEach(function(r, i){
-      html += '<div class="cmtai-todo"><span class="risk">风险</span><span class="tx">' + esc(r) + '</span>'
+      body += '<div class="cmtai-todo"><span class="risk">风险</span><span class="tx">' + esc(r) + '</span>'
         + (canWrite ? '<button class="cmtai-link" type="button" data-cmtai-task="risk" data-cmtai-idx="' + i + '" data-cmtai-scope="' + scope + '">转工作项</button>' : "")
         + '</div>';
     });
-    html += '</div>';
+    body += '</div>';
   }
+  html += '<div class="cmtai-body">' + body + '</div>';
+  if(st.reqOpen) html += cmtAiReqBoxHTML(scope);
   html += '<div class="cmtai-foot"><span class="src">生成于 ' + esc(String(s.asOf || "").slice(5)) + ' · 只读，不改文档与评论</span>'
     + '<span class="acts">'
     + '<button type="button" data-cmtai-copy="1" data-cmtai-scope="' + scope + '">复制</button>'
     + (canWrite ? '<button type="button" data-cmtai-draft="1" data-cmtai-scope="' + scope + '">转为评论草稿</button>' : "")
-    + '<button type="button" data-cmtai-retry="1" data-cmtai-scope="' + scope + '">重新总结</button>'
+    + '<button type="button" data-cmtai-req-toggle="1" data-cmtai-scope="' + scope + '" aria-expanded="' + (st.reqOpen ? "true" : "false") + '">重新总结</button>'
     + '</span></div></section>';
   return { hidden:false, html:html };
 }
@@ -5993,6 +6092,7 @@ function renderCmtAi(scope){
   var built = cmtAiCardHTML(scope);
   box.hidden = !!built.hidden;
   box.innerHTML = built.hidden ? "" : built.html;
+  if(!built.hidden) cmtAiWireReq(scope);
 }
 /* 总结成功后刷新评论列表，让逐条建议出现在对应评论下 */
 function cmtAiRerenderComments(scope){
@@ -6064,12 +6164,15 @@ function copyText(text, okMsg){
     toast("当前浏览器不支持一键复制，请手动选择复制", "warn");
   }
 }
-function runCmtAiSummary(scope){
+function runCmtAiSummary(scope, opts){
   var st = cmtAiGet(scope);
   var docId = cmtAiScopeDoc(scope);
   if(!docId || st.loading) return;
   var cap = cmtAiSummaryCap();
   if(cap && !cmtAiAvailable(cap)){ toast(cap.unavailableReason || "AI 总结当前不可用", "warn"); return; }
+  var instruction = cmtAiCleanReq(opts && opts.instruction);
+  st.instruction = instruction;
+  st.reqOpen = false;
   st.loading = true;
   st.error = "";
   st.hidden = false;
@@ -6079,7 +6182,8 @@ function runCmtAiSummary(scope){
   renderCmtAi(scope);
   rrdAiCardScrollIntoView(scope);
   cmtAiStartTimer(scope);
-  API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(docId) + "/comments/summary", {}, st.ctrl ? st.ctrl.signal : null).then(function(d){
+  API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(docId) + "/comments/summary",
+    instruction ? { instruction: instruction } : {}, st.ctrl ? st.ctrl.signal : null).then(function(d){
     if(!d) throw new Error("AI 没有返回总结，请重试一次");
     if(cmtAiScopeDoc(scope) !== docId) return;
     if(st.timer){ clearInterval(st.timer); st.timer = null; }
@@ -6118,7 +6222,27 @@ function cmtAiCloseCard(scope){
 function cmtAiHandleAction(el){
   var sc = el.getAttribute("data-cmtai-scope") === "editor" ? "editor" : "reader";
   if(el.hasAttribute("data-cmtai-close")){ cmtAiCloseCard(sc); return true; }
-  if(el.hasAttribute("data-cmtai-retry")){ runCmtAiSummary(sc); return true; }
+  if(el.hasAttribute("data-cmtai-retry")){ runCmtAiSummary(sc, { instruction: cmtAiGet(sc).instruction }); return true; }
+  if(el.hasAttribute("data-cmtai-req-toggle")){
+    var stt = cmtAiGet(sc);
+    stt.reqOpen = !stt.reqOpen;
+    renderCmtAi(sc);
+    if(stt.reqOpen) cmtAiFocusReq(sc);
+    return true;
+  }
+  if(el.hasAttribute("data-cmtai-req-edit")){
+    cmtAiGet(sc).reqOpen = true;
+    renderCmtAi(sc);
+    cmtAiFocusReq(sc);
+    return true;
+  }
+  if(el.hasAttribute("data-cmtai-req-cancel")){
+    cmtAiGet(sc).reqOpen = false;
+    renderCmtAi(sc);
+    return true;
+  }
+  if(el.hasAttribute("data-cmtai-req-go")){ cmtAiSubmitReq(sc); return true; }
+  if(el.hasAttribute("data-cmtai-req-chip")){ cmtAiToggleReqChip(sc, el); return true; }
   if(el.hasAttribute("data-cmtai-copy")){
     copyText(cmtAiSummaryText(cmtAiGet(sc).summary), "已复制总结");
     return true;
@@ -10337,12 +10461,31 @@ function rdaToTask(){
 var aiInsightCtx = null;
 var aiInsightMode = "summary";
 var aiInsightLast = null;
+/* 本次摘要的补充要求：随请求发送，不落库；重新生成时沿用输入框当前内容 */
+var aiInsightReqText = "";
+var AI_INSIGHT_CHIPS = ["按章节组织要点", "结论更短，只留关键决定", "更侧重风险与约束", "补上遗漏的章节"];
+
+function aiInsightRenderReq(goLabel){
+  var root = $("aiInsightSummaryReq");
+  if(!root) return;
+  root.innerHTML = aiReqBoxHTML(aiInsightReqText, {
+    chips: AI_INSIGHT_CHIPS,
+    hint: "只调整摘要的组织方式与详略 · 留空直接生成",
+    placeholder: "例如：结论更短，只保留关键决定；按章节组织要点",
+    goLabel: goLabel || "生成摘要"
+  });
+  bindAiReq(root, function(v){
+    aiInsightReqText = v;
+    aiInsightRunSummary(v);
+  });
+}
 
 function openAiDocInsight(src, mode, autoRun, question){
   if(!src || !src.docId) return;
   aiInsightCtx = src;
   aiInsightMode = mode === "ask" ? "ask" : "summary";
   aiInsightLast = null;
+  aiInsightReqText = "";
   $("dlgAiInsightTitle").textContent = "AI 文档 · " + (src.title || "当前文档");
   $("aiInsightSummary").textContent = "—";
   $("aiInsightSummarySections").innerHTML = "";
@@ -10351,6 +10494,7 @@ function openAiDocInsight(src, mode, autoRun, question){
   $("aiInsightUsage").textContent = "";
   $("aiInsightQuestion").value = question ? String(question) : "";
   $("aiInsightSummaryBtn").textContent = "生成摘要";
+  aiInsightRenderReq("生成摘要");
   renderAiInsightMode();
   UI.openModal($("dlgAiInsight"));
   if(aiInsightMode === "ask"){
@@ -10385,9 +10529,11 @@ function aiInsightReady(fn){
   else fn();
 }
 
-function aiInsightRunSummary(){
+function aiInsightRunSummary(instruction){
   var ctx = aiInsightCtx;
   if(!ctx || !ctx.docId) return;
+  var requirement = typeof instruction === "string" ? instruction : aiReqValue($("aiInsightSummaryReq"));
+  aiInsightReqText = requirement;
   aiInsightReady(function(){
     $("aiInsightSummary").innerHTML = '<div class="rda-loading"><span class="rda-dots" aria-hidden="true">'
       + '<i></i><i></i><i></i></span>正在按章节生成摘要…</div>';
@@ -10395,15 +10541,20 @@ function aiInsightRunSummary(){
     $("aiInsightUsage").textContent = "";
     AIProgress.run({
       title: "生成文档摘要",
-      desc: "正在按章节分段总结「" + (ctx.title || "当前文档") + "」…",
+      desc: requirement
+        ? "正在按要求（" + requirement + "）按章节分段总结「" + (ctx.title || "当前文档") + "」…"
+        : "正在按章节分段总结「" + (ctx.title || "当前文档") + "」…",
       hint: "通常需要 20–90 秒，可以随时取消",
       errorText: aiErrMsg,
       request: function(signal){
-        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(ctx.docId) + "/summary", {}, signal);
+        return API.postWithSignal("/api/ai/reqdoc/" + encodeURIComponent(ctx.docId) + "/summary",
+          requirement ? { instruction: requirement } : {}, signal);
       },
       onSuccess: function(d){
         aiInsightLast = d;
         $("aiInsightSummaryBtn").textContent = "重新生成";
+        var go = document.querySelector("#aiInsightSummaryReq [data-ai-req-go]");
+        if(go) go.textContent = "重新生成";
         $("aiInsightSummary").textContent = d.summary || "—";
         $("aiInsightSummarySections").innerHTML = (d.sections || []).map(function(s){
           return '<button type="button" class="ai-insight-cite" data-ai-insight-jump="' + (s.head == null ? -1 : s.head) + '"'
@@ -11289,7 +11440,9 @@ function reqDocSelAiMenuHTML(){
       + '<b>' + esc(a.label) + '</b><small>' + esc(a.desc) + '</small></button>';
   }).join("");
   return '<div class="rda-ai-head"><span class="rda-ai-title">' + icon("ai", 14) + ' AI 处理选中文字</span>'
-    + '<span class="rda-ai-sub">只出建议；替换或插入后才进正文</span></div>'
+    + '<span class="rda-ai-sub">只出建议；替换或插入后才进正文</span>'
+    + '<button type="button" class="rda-ai-x" data-rda-ai-close="1" aria-label="关闭" title="关闭">' + icon("close", 12) + '</button>'
+    + '</div>'
     + '<div class="rda-ai-grid">' + items + '</div>'
     + '<div class="rda-ai-foot">'
     + '<button type="button" class="link-btn" data-rda-ai="custom">提要求</button>'
@@ -11305,6 +11458,7 @@ function reqDocSelAiElEnsure(){
   el.setAttribute("aria-label", "AI 处理选中文字");
   el.addEventListener("mousedown", function(e){ e.preventDefault(); });
   el.addEventListener("click", function(e){
+    if(e.target.closest("[data-rda-ai-close]")){ reqDocSelAiClose(); return; }
     var btn = e.target.closest("[data-rda-ai]");
     if(!btn) return;
     var act = btn.getAttribute("data-rda-ai");
@@ -11322,6 +11476,19 @@ function reqDocSelAiElEnsure(){
   });
   document.body.appendChild(el);
   reqDocSelAiEl = el;
+  /* 菜单只在编辑器页有 host 级收起；就地编辑等其他面靠这里的全局退出来兜住 */
+  document.addEventListener("mousedown", function(e){
+    if(!reqDocSelAiEl || reqDocSelAiEl.hidden || reqDocSelAiEl.contains(e.target)) return;
+    reqDocSelAiClose();
+  }, true);
+  /* 菜单自身在窄屏可滚动，滚自己的内容不算离开选区 */
+  document.addEventListener("scroll", function(e){
+    if(!reqDocSelAiEl || reqDocSelAiEl.hidden || reqDocSelAiEl.contains(e.target)) return;
+    reqDocSelAiClose();
+  }, true);
+  window.addEventListener("resize", function(){
+    if(reqDocSelAiEl && !reqDocSelAiEl.hidden) reqDocSelAiClose();
+  });
   return el;
 }
 function reqDocSelAiClose(){
@@ -11634,7 +11801,7 @@ function bindReqDocCanvasTools(){
   });
   document.addEventListener("keyup", function(e){
     if(!isUniverDoc() || !reqDocCanvasHost()) return;
-    if(e.key === "Escape"){ reqDocSelHide(); closeReqDocCanvasMenu(); return; }
+    if(e.key === "Escape"){ reqDocSelHide(); reqDocSelAiClose(); closeReqDocCanvasMenu(); return; }
     if(!reqDocCanvasAreaOf(e.target) && e.target !== document.body) return;
     if(e.shiftKey || /^Arrow/.test(e.key)){
       setTimeout(function(){ reqDocCanvasAfterSelection(true); }, 30);
@@ -15272,6 +15439,8 @@ function populateReqDocSelect(keep){
       if(e.key !== "Escape") return;
       hideRrdCellBubble();
       closeRrdCommentMenus();
+      /* 就地编辑里 AI 菜单开着时，Esc 只收菜单，不弹「放弃这次修改」 */
+      if(reqDocSelAiEl && !reqDocSelAiEl.hidden){ reqDocSelAiClose(); return; }
       /* 焦点在卡片外时 Esc 也要先关建议卡，不能直接弹「放弃这次修改」 */
       if(rdaCard && !rdaCard.hidden){ if(rdaBusy) rdaCancel(); else rdaHideCard(); return; }
       if(rrdInline) rrdInlineDiscard();

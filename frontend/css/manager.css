@@ -1018,6 +1018,7 @@ button.manager-overload-note:hover{border-color:var(--warning);}
 .pf-wk-item.is-milestone .pf-wk-kind{color:var(--warning-fg);}
 .pf-wk-item b{font-size:12px;font-weight:600;line-height:16px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .pf-wk-item small{font-size:10.5px;line-height:14px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pf-ai-req{margin-bottom:12px;}
 .pf-ai-meta{font-size:11px;line-height:16px;color:var(--text-3);}
 .pf-ai-body{margin-top:12px;font-size:13px;line-height:22px;color:var(--text-2);}
 .pf-ai-body .rp-h{display:block;margin:14px 0 4px;font-size:13px;font-weight:650;line-height:20px;color:var(--text);}

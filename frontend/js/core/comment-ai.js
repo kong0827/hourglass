@@ -11,7 +11,16 @@ import { esc, toast } from "./ui.js";
 
 function blank(){
   return { summary:null, loading:false, error:"", hidden:false,
-    ignored:{}, timer:null, startedAt:0, ctrl:null, target:"" };
+    ignored:{}, instruction:"", reqOpen:false,
+    timer:null, startedAt:0, ctrl:null, target:"" };
+}
+
+/* 补充要求：与后端一致，压成单行并截断 200 字；留空即原样重跑 */
+var REQ_MAX = 200;
+var REQ_CHIPS = ["结论更短，只留关键决定", "待办按负责人分组", "补上遗漏的结论", "围绕未决分歧整理"];
+function cleanReq(raw){
+  var s = String(raw == null ? "" : raw).replace(/\s+/g, " ").trim();
+  return s.length > REQ_MAX ? Array.from(s).slice(0, REQ_MAX).join("").trim() : s;
 }
 
 /* opts:
@@ -81,6 +90,94 @@ export function mountCommentAi(root, opts){
     st.target = nextTarget || "";
   }
 
+  function reqBox(){
+    var slot = root.querySelector(opts.card);
+    return slot ? slot.querySelector(".cmtai-reqbox") : null;
+  }
+
+  function syncReqChips(box){
+    if(!box) return;
+    var input = box.querySelector(".cmtai-req-input");
+    var val = input ? input.value : "";
+    Array.prototype.forEach.call(box.querySelectorAll("[data-ca-req-chip]"), function(btn){
+      var t = REQ_CHIPS[parseInt(btn.getAttribute("data-ca-req-chip"), 10)] || "";
+      btn.classList.toggle("on", !!t && val.indexOf(t) >= 0);
+    });
+  }
+
+  function toggleReqChip(btn){
+    var box = btn.closest(".cmtai-reqbox");
+    var input = box && box.querySelector(".cmtai-req-input");
+    if(!input) return;
+    var text = REQ_CHIPS[parseInt(btn.getAttribute("data-ca-req-chip"), 10)] || "";
+    if(!text) return;
+    var cur = cleanReq(input.value);
+    if(cur.indexOf(text) >= 0){
+      cur = cur.replace(text, "").replace(/；+/g, "；").replace(/^[；\s]+|[；\s]+$/g, "");
+    }else{
+      cur = cleanReq(cur ? cur + "；" + text : text);
+    }
+    input.value = cur;
+    syncReqChips(box);
+    try{ input.focus(); }catch(e){ /* 不可聚焦时忽略 */ }
+  }
+
+  function submitReq(){
+    var box = reqBox();
+    var input = box && box.querySelector(".cmtai-req-input");
+    run({ instruction: input ? input.value : "" });
+  }
+
+  function focusReq(){
+    var box = reqBox();
+    var input = box && box.querySelector(".cmtai-req-input");
+    if(!input) return;
+    try{
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }catch(e){ /* 不可聚焦时忽略 */ }
+  }
+
+  function wireReq(){
+    var box = reqBox();
+    var input = box && box.querySelector(".cmtai-req-input");
+    if(!input) return;
+    input.addEventListener("input", function(){ syncReqChips(box); });
+    input.addEventListener("keydown", function(e){
+      if(e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      e.stopPropagation();
+      submitReq();
+    });
+  }
+
+  function reqTagHTML(){
+    if(!st.instruction || st.reqOpen) return "";
+    return '<div class="cmtai-reqtag"><span class="lb">本次要求</span>'
+      + '<span class="tx" title="' + esc(st.instruction) + '">' + esc(st.instruction) + '</span>'
+      + '<button type="button" class="lnk" data-ca-act="req-edit">修改</button></div>';
+  }
+
+  function reqBoxHTML(){
+    var chips = REQ_CHIPS.map(function(t, i){
+      var on = st.instruction.indexOf(t) >= 0;
+      return '<button type="button" class="chip' + (on ? " on" : "") + '" data-ca-act="req-chip" data-ca-req-chip="' + i + '">' + esc(t) + '</button>';
+    }).join("");
+    return '<div class="cmtai-reqbox">'
+      + '<div class="ttl">告诉 AI 这次怎么整理</div>'
+      + '<textarea class="cmtai-req-input" maxlength="' + REQ_MAX + '" rows="2" placeholder="例如：结论更短，只保留关键决定；待办按负责人分组">' + esc(st.instruction) + '</textarea>'
+      + '<div class="cmtai-req-chips">' + chips + '</div>'
+      + '<div class="cmtai-req-acts"><span class="hint">留空直接重跑 · Enter 提交</span>'
+      + '<button type="button" class="ghost" data-ca-act="req-cancel">取消</button>'
+      + '<button type="button" class="go" data-ca-act="req-go">重新总结</button>'
+      + '</div></div>';
+  }
+
+  function reqEchoHTML(label){
+    if(!st.instruction) return "";
+    return '<div class="cmtai-req-echo"><span class="lb">' + esc(label) + '</span><span class="tx">' + esc(st.instruction) + '</span></div>';
+  }
+
   function cardHTML(){
     if(st.hidden) return "";
     if(st.loading){
@@ -88,13 +185,16 @@ export function mountCommentAi(root, opts){
       return '<section class="cmtai-card loading" aria-live="polite">'
         + '<div class="cmtai-head"><span class="cmtai-ico">✦</span><div class="cmtai-title">正在总结评论</div><span class="sp"></span>'
         + '<button class="cmtai-x" type="button" data-ca-act="close" title="关闭总结" aria-label="关闭总结">×</button></div>'
-        + '<div class="cmtai-loading"><span class="spin"></span><span>正在阅读' + (n ? " " + n + " 条" : "") + '评论，整理结论与待办…</span>'
-        + '<span class="cmtai-step">' + elapsed() + 's</span></div>'
+        + reqEchoHTML("本次要求")
+        + '<div class="cmtai-loading"><span class="spin"></span><span>'
+        + (st.instruction ? "正在按你的要求重新总结评论…" : "正在阅读" + (n ? " " + n + " 条" : "") + "评论，整理结论与待办…")
+        + '</span><span class="cmtai-step">' + elapsed() + 's</span></div>'
         + '<div class="cmtai-hint">通常需要 10–30 秒；可以先继续看评论，结果回来会显示在这里。</div>'
         + '</section>';
     }
     if(st.error){
       return '<section class="cmtai-card error" role="alert">'
+        + reqEchoHTML("将沿用要求")
         + '<div class="cmtai-error"><span>' + esc(st.error) + '</span>'
         + '<span class="acts"><button type="button" data-ca-act="retry">重试</button>'
         + '<button type="button" data-ca-act="close">收起</button></span></div>'
@@ -106,40 +206,44 @@ export function mountCommentAi(root, opts){
       + (s.supportsResolve ? " · " + s.unresolvedCount + " 条未解决" : "")
       + (s.truncated ? " · 评论过多，只总结最近一部分" : "");
     var canWrite = !opts.canWrite || !!opts.canWrite();
-    var html = '<section class="cmtai-card" aria-label="AI 总结">'
+    var html = '<section class="cmtai-card' + (st.reqOpen ? " req-open" : "") + '" aria-label="AI 总结">'
       + '<div class="cmtai-head"><span class="cmtai-ico">✦</span>'
       + '<div><div class="cmtai-title">AI 总结</div><div class="cmtai-sub">' + esc(sub) + '</div></div>'
       + '<span class="sp"></span>'
-      + '<button class="cmtai-x" type="button" data-ca-act="close" title="关闭总结" aria-label="关闭总结">×</button></div>';
+      + '<button class="cmtai-x" type="button" data-ca-act="close" title="关闭总结" aria-label="关闭总结">×</button></div>'
+      + reqTagHTML();
+    var body = "";
     if(s.decisions && s.decisions.length){
-      html += '<div class="cmtai-sec"><h5><i></i>结论</h5><ul>' + s.decisions.map(function(d){
+      body += '<div class="cmtai-sec"><h5><i></i>结论</h5><ul>' + s.decisions.map(function(d){
         return '<li>' + esc(d) + '</li>';
       }).join("") + '</ul></div>';
     }
     if(s.openIssues && s.openIssues.length){
-      html += '<div class="cmtai-sec open"><h5><i></i>未决与分歧</h5><ul>' + s.openIssues.map(function(o){
+      body += '<div class="cmtai-sec open"><h5><i></i>未决与分歧</h5><ul>' + s.openIssues.map(function(o){
         var who = (o.people || []).length ? '<span class="who">' + esc(o.people.join("、")) + '</span>' : "";
         return '<li>' + esc(o.text) + who + '</li>';
       }).join("") + '</ul></div>';
     }
     if((s.todos && s.todos.length) || (s.risks && s.risks.length)){
-      html += '<div class="cmtai-sec todo"><h5><i></i>待办与风险</h5>';
+      body += '<div class="cmtai-sec todo"><h5><i></i>待办与风险</h5>';
       (s.todos || []).forEach(function(t, i){
         var canTask = canWrite && opts.onTask && t.commentId;
-        html += '<div class="cmtai-todo"><span class="tx">' + esc(t.text)
+        body += '<div class="cmtai-todo"><span class="tx">' + esc(t.text)
           + (t.owner ? '<em>' + esc(t.owner) + '</em>' : "") + '</span>'
           + (canTask ? '<button class="cmtai-link" type="button" data-ca-act="task" data-ca-kind="todo" data-ca-idx="' + i + '">转工作项</button>' : "")
           + '</div>';
       });
       (s.risks || []).forEach(function(r){
-        html += '<div class="cmtai-todo"><span class="risk">风险</span><span class="tx">' + esc(r) + '</span></div>';
+        body += '<div class="cmtai-todo"><span class="risk">风险</span><span class="tx">' + esc(r) + '</span></div>';
       });
-      html += '</div>';
+      body += '</div>';
     }
+    html += '<div class="cmtai-body">' + body + '</div>';
+    if(st.reqOpen) html += reqBoxHTML();
     html += '<div class="cmtai-foot"><span class="src">生成于 ' + esc(String(s.asOf || "").slice(5)) + ' · 只读，不改评论'
       + '</span><span class="acts">'
       + '<button type="button" data-ca-act="copy">复制</button>'
-      + '<button type="button" data-ca-act="retry">重新总结</button>'
+      + '<button type="button" data-ca-act="req-toggle" aria-expanded="' + (st.reqOpen ? "true" : "false") + '">重新总结</button>'
       + '</span></div></section>';
     return html;
   }
@@ -150,6 +254,7 @@ export function mountCommentAi(root, opts){
     if(!slot) return;
     slot.hidden = !!st.hidden;
     slot.innerHTML = st.hidden ? "" : cardHTML();
+    if(!st.hidden) wireReq();
   }
 
   function scrollIntoView(){
@@ -188,11 +293,14 @@ export function mountCommentAi(root, opts){
     return lines.join("\n");
   }
 
-  function run(){
+  function run(opts2){
     var id = target();
     if(!id || st.loading) return;
     var cap = aiCapability(opts.capId);
     if(cap && cap.available === false){ toast(cap.unavailableReason || "AI 总结当前不可用", "warn"); return; }
+    var instruction = cleanReq(opts2 && opts2.instruction);
+    st.instruction = instruction;
+    st.reqOpen = false;
     st.loading = true;
     st.error = "";
     st.hidden = false;
@@ -203,7 +311,7 @@ export function mountCommentAi(root, opts){
     render();
     scrollIntoView();
     startTimer();
-    API.postWithSignal(opts.url(id), {}, st.ctrl ? st.ctrl.signal : null).then(function(d){
+    API.postWithSignal(opts.url(id), instruction ? { instruction: instruction } : {}, st.ctrl ? st.ctrl.signal : null).then(function(d){
       if(st.target !== id) return;
       if(!d) throw new Error("AI 没有返回总结，请重试一次");
       stopTimer();
@@ -279,7 +387,22 @@ export function mountCommentAi(root, opts){
     e.stopPropagation();
     if(act === "summary"){ run(); return; }
     if(act === "close"){ closeCard(); return; }
-    if(act === "retry"){ run(); return; }
+    if(act === "retry"){ run({ instruction: st.instruction }); return; }
+    if(act === "req-toggle"){
+      st.reqOpen = !st.reqOpen;
+      render();
+      if(st.reqOpen) focusReq();
+      return;
+    }
+    if(act === "req-edit"){
+      st.reqOpen = true;
+      render();
+      focusReq();
+      return;
+    }
+    if(act === "req-cancel"){ st.reqOpen = false; render(); return; }
+    if(act === "req-go"){ submitReq(); return; }
+    if(act === "req-chip"){ toggleReqChip(hit); return; }
     if(act === "copy"){ copyText(summaryText(st.summary), "已复制总结"); return; }
     if(act === "task"){ todoToTask(hit.getAttribute("data-ca-idx")); return; }
     if(act === "fill"){ fillSuggestion(hit.getAttribute("data-ca-cid")); return; }

@@ -7,6 +7,7 @@
  *   4. 重新生成会覆盖已改文字，改过时先确认。
  */
 import { API } from "./api.js";
+import { aiReqBoxHTML, aiReqValue, bindAiReq } from "./ai-req.js";
 import { icon } from "./icons.js";
 import { activeView } from "./router.js";
 import { copyToClipboard, esc, toast } from "./ui.js";
@@ -20,7 +21,9 @@ var state = {
   busy: false,
   generatedText: "",
   scope: null,
-  basis: []
+  basis: [],
+  /* 本次摘要的补充要求：只调整结构与详略，不落库 */
+  instruction: ""
 };
 
 function initReleaseAi(){
@@ -81,6 +84,7 @@ function buildPanel(){
         '<summary id="aiReleaseBasisSummary">依据</summary>' +
         '<ul id="aiReleaseBasisList"></ul>' +
       '</details>' +
+      '<div class="ai-release-req" data-ai-release-req></div>' +
       '<textarea id="aiReleaseText" spellcheck="false" aria-label="发布摘要草稿"></textarea>' +
       '<p class="ai-release-tip">草稿不会保存，也不会进入快照；可以直接修改后再复制。' +
         '数字与日期来自交付说明的系统记录，发布前请再核对一遍。</p>' +
@@ -103,6 +107,19 @@ function buildPanel(){
     copy: panel.querySelector("[data-ai-release-copy]"),
     again: panel.querySelector("[data-ai-release-again]")
   };
+}
+
+/* 补充要求：只调整摘要的结构与详略；留空即原样重跑 */
+function renderReq(goLabel){
+  var root = panel && panel.querySelector("[data-ai-release-req]");
+  if(!root) return;
+  root.innerHTML = aiReqBoxHTML(state.instruction, {
+    chips: ["概览再短一点", "只写交付内容与风险", "补上后续动作", "质量与验证写具体"],
+    hint: "只调整结构与详略 · 留空直接生成",
+    placeholder: "例如：概览只写一句话；风险单独列清楚",
+    goLabel: goLabel || "重新生成"
+  });
+  bindAiReq(root, function(v){ state.instruction = v; regenerate(); });
 }
 
 function onClick(e){
@@ -138,7 +155,9 @@ function open(scopeOverride){
   }
   state.open = true;
   state.scope = scope;
+  state.instruction = "";
   panel.hidden = false;
+  renderReq("生成摘要");
   document.body.classList.add("ai-release-open");
   generate();
 }
@@ -157,6 +176,7 @@ function close(){
 
 function regenerate(){
   if(state.busy) return;
+  state.instruction = aiReqValue(panel && panel.querySelector("[data-ai-release-req]"));
   var current = els.text.value.trim();
   if(current && current !== state.generatedText
     && !window.confirm("重新生成会覆盖你改过的内容，继续？")){
@@ -213,6 +233,7 @@ function generate(){
     scopeId: state.scope.scopeId
   };
   if(state.scope.releaseId) payload.releaseId = state.scope.releaseId;
+  if(state.instruction) payload.instruction = state.instruction;
 
   API.post("/api/ai/release-summary", payload).then(function(res){
     if(!state.open) return;
@@ -221,6 +242,8 @@ function generate(){
     els.text.value = state.generatedText;
     els.usage.textContent = usageText(res && res.usage);
     renderBasis(res && res.basis, res && res.missing);
+    var go = panel.querySelector("[data-ai-release-req] [data-ai-req-go]");
+    if(go) go.textContent = "重新生成";
     if(!state.generatedText){
       els.text.placeholder = "AI 没有返回内容，点「重新生成」再试";
     }
@@ -267,6 +290,8 @@ function renderError(ex){
   els.again.disabled = false;
   els.usage.textContent = "";
   els.basis.hidden = true;
+  var go = panel.querySelector("[data-ai-release-req] [data-ai-req-go]");
+  if(go) go.textContent = "重新生成";
   if(/配置|AI|Key|密钥|模型|额度|管理员/.test(msg)){
     els.scope.innerHTML = esc(msg) + ' <a href="#/profile" target="_blank" rel="noopener">去 AI 设置</a>';
   }

@@ -24,4 +24,8 @@ public class AiDraftRequest {
     /** 表单里已有的验收标准：让模型只补缺，不要重复写过的条目 */
     @Size(max = 2000, message = "已有内容不能超过 2000 字")
     private String existing;
+
+    /** 本次生成的补充要求：只调整条目角度与措辞，不落库；留空即原样重跑 */
+    @Size(max = 200, message = "补充要求不能超过 200 字")
+    private String instruction;
 }
