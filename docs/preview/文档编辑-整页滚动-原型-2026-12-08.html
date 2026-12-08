@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档编辑 · 整页滚动（PC 交互原型）</title>
+<style>
+/* =========================================================================
+   文档编辑「整页滚动」PC 交互原型（2026-12-08）
+   对照两档：
+     · 方案（整页滚动）：页签条 + 格式条固定；标题与 meta 属于内容，随页面滚出；
+       画布吸在工具栏下方，滚过页头后正文可视最大。
+     · 现状（锁一屏）：页面不滚，只有画布内部一条滚动条。
+   配色取自 frontend/css/tokens.css；正文 15px/1.7。
+   ========================================================================= */
+:root{
+  --bg-page:#EEF1F5; --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7;
+  --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF;
+  --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-fg:#067647; --success-soft:#ECFDF3; --success-border:#A6F4C5;
+  --warning:#F79009; --warning-fg:#B54708; --warning-soft:#FFFAEB; --warning-border:#FEDF89;
+  --info-soft:#EFF8FF; --info-fg:#175CD3; --info-border:#B2DDFF;
+  --plum-soft:#F4F3FF; --plum-fg:#5B3FD1; --plum-border:#D9D6FE;
+  --paper-bg:#FFFFFF; --paper-text:#101828; --paper-muted:#667085; --paper-border:#E4E7EC;
+  --code-bg:#F8FAFC; --code-border:#E4E7EC;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --topbar-h:46px; --bar-h:44px; --fmt-h:38px;
+  --body-h:640px; --lock-h:640px; --panel-h:600px;
+}
+html[data-theme="dark"]{
+  --bg-page:#090B0F; --bg-app:#0F1115; --surface:#171A21; --surface-sunken:#1D222B;
+  --surface-hover:#222834; --surface-active:#2A3140;
+  --border:#262B36; --border-strong:#323A48;
+  --text:#E6E8EC; --text-2:#B4BAC6; --text-3:#8B93A1; --text-4:#6B7380;
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16233D;
+  --primary-border:#264A80; --primary-fg:#8FB8FF;
+  --success:#3DD68C; --success-fg:#75E0AC; --success-soft:#12291F; --success-border:#1D4A36;
+  --warning:#F7A93B; --warning-fg:#F5C57B; --warning-soft:#2B2112; --warning-border:#4D3A18;
+  --info-soft:#11243A; --info-fg:#8AB8F8; --info-border:#1F3A5C;
+  --plum-soft:#1E1A33; --plum-fg:#B3A2FF; --plum-border:#38305C;
+  --paper-bg:#1B1F27; --paper-text:#E6E8EC; --paper-muted:#8B93A1; --paper-border:#2A303B;
+  --code-bg:#141820; --code-border:#2A303B;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+  --shadow-sm:0 2px 6px -2px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.35);
+  --shadow-lg:0 16px 32px -8px rgba(0,0,0,.55),0 6px 12px -6px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  height:100vh;overflow:auto;display:flex;flex-direction:column;gap:10px;
+  padding:14px 20px 12px;background:var(--bg-page);color:var(--text);
+  font:13px/1.5 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ---------------- 原型头部（不属于被演示的应用） ---------------- */
+.proto-head{flex:none;display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;}
+.ph-main{min-width:0;flex:1 1 420px;}
+.ph-main h1{margin:0;font-size:17px;line-height:24px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;}
+.ph-main h1 .tag{
+  flex:none;height:19px;padding:0 7px;border-radius:var(--r-pill);
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);
+  font-size:10.5px;font-weight:650;line-height:17px;letter-spacing:0;
+}
+.ph-main p{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--text-3);}
+.ph-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken);}
+.seg button{
+  height:26px;padding:0 12px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;font-weight:600;color:var(--text-3);cursor:pointer;white-space:nowrap;
+}
+.seg button:hover{color:var(--text);background:var(--surface-active);}
+.seg button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);}
+.pbtn{
+  height:30px;padding:0 12px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface);color:var(--text-2);font:inherit;font-size:12px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+}
+.pbtn:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.pbtn:disabled{opacity:.45;cursor:not-allowed;background:var(--surface);border-color:var(--border);color:var(--text-4);}
+.pbtn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--primary-soft);}
+
+/* ---------------- 读数条 ---------------- */
+.statbar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:26px;}
+.stat{
+  display:inline-flex;align-items:baseline;gap:5px;height:24px;padding:0 9px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  font-size:11.5px;color:var(--text-3);white-space:nowrap;
+}
+.stat b{font-size:12px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
+.stat.dim{background:transparent;border-style:dashed;}
+.statbar .hint{font-size:11.5px;color:var(--text-4);margin-left:2px;}
+
+/* ---------------- 应用窗口（被演示对象） ---------------- */
+.mock{
+  position:relative;flex:1 1 auto;min-height:520px;display:flex;flex-direction:column;
+  background:var(--bg-app);border:1px solid var(--border);border-radius:12px;
+  box-shadow:var(--shadow-lg);overflow:hidden;
+}
+.app-topbar{
+  flex:none;height:var(--topbar-h);display:flex;align-items:center;gap:10px;padding:0 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);
+}
+.logo{
+  flex:none;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;
+  background:var(--primary-soft);border:1px solid var(--primary-border);
+  color:var(--primary-fg);font-size:11px;font-weight:800;
+}
+.app-topbar .ws{font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;}
+.app-topbar .tb-sep{color:var(--text-4);}
+.app-topbar .tb-crumb{font-size:12px;color:var(--text-3);white-space:nowrap;}
+.tb-sp{flex:1 1 auto;}
+.tb-actions{display:flex;align-items:center;gap:6px;flex:none;}
+.tb-ibtn{
+  width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--text-3);cursor:pointer;
+}
+.tb-ibtn:hover{background:var(--surface-hover);color:var(--text);}
+.tb-avatar{
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);
+  font-size:10.5px;font-weight:700;
+}
+
+/* 滚动容器：整页滚动的载体（相当于 .view） */
+.app-view{
+  flex:1 1 auto;min-height:0;position:relative;overflow:auto;padding:0 20px 20px;
+}
+.doc-split{
+  display:grid;grid-template-columns:260px minmax(0,1fr);gap:10px;align-items:start;
+  padding-top:12px;
+}
+
+/* 页面级页签条：始终吸顶 */
+.doc-bar{
+  grid-column:1/-1;position:sticky;top:0;z-index:30;
+  height:var(--bar-h);display:flex;align-items:center;gap:8px;padding:0 8px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  min-width:0;
+}
+.doc-bar .ibtn{
+  flex:none;width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--text-3);cursor:pointer;
+}
+.doc-bar .ibtn:hover{background:var(--surface-hover);color:var(--text);}
+.doc-bar .ibtn[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
+.crumb{
+  display:flex;align-items:center;gap:5px;min-width:0;flex:0 1 auto;overflow:hidden;white-space:nowrap;
+  font-size:12px;color:var(--text-3);
+}
+.crumb .c-sep{color:var(--text-4);}
+.crumb .c-cur{color:var(--text);font-weight:650;overflow:hidden;text-overflow:ellipsis;}
+.bar-sp{flex:1 1 auto;min-width:8px;}
+.bar-acts{display:flex;align-items:center;gap:3px;flex:none;}
+.vdiv{width:1px;height:16px;background:var(--border);margin:0 3px;flex:none;}
+.zoom{display:flex;align-items:center;gap:0;flex:none;}
+.zoom button{width:24px;height:26px;padding:0;border:0;background:transparent;color:var(--text-3);border-radius:6px;cursor:pointer;}
+.zoom button:hover{background:var(--surface-hover);color:var(--text);}
+.zoom .val{min-width:42px;height:26px;padding:0 4px;border:0;background:transparent;color:var(--text-2);font:inherit;font-size:11.5px;font-variant-numeric:tabular-nums;cursor:default;}
+
+/* 编辑态动作：方案中常驻页签条；现状中回标题行（与当前实现一致） */
+.inline-actions{display:flex;align-items:center;gap:6px;flex:none;}
+.inline-state{
+  display:inline-flex;align-items:center;gap:6px;margin-right:2px;
+  font-size:12px;color:var(--text-3);white-space:nowrap;
+}
+.inline-state::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.55;}
+.inline-state.is-saved{color:var(--success-fg);}
+.act-btn{
+  height:28px;padding:0 11px;border-radius:7px;border:1px solid transparent;background:transparent;
+  font:inherit;font-size:12px;font-weight:600;color:var(--text-2);cursor:pointer;white-space:nowrap;
+}
+.act-btn:hover{background:var(--surface-hover);color:var(--text);}
+.act-btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 1px 2px rgba(37,99,235,.22);}
+.act-btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff;}
+body[data-mode="locked"] .bar-actions{display:none;}
+body[data-mode="new"] .head-actions{display:none;}
+
+/* 左侧目录：与页签条同起点吸顶 */
+.doc-tree{
+  position:sticky;top:var(--bar-h);z-index:20;height:var(--panel-h);
+  display:flex;flex-direction:column;overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+}
+.tree-head{
+  flex:none;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 9px;
+  border-bottom:1px solid var(--border);
+}
+.tree-tabs{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken);}
+.tree-tabs button{
+  height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;font-weight:600;color:var(--text-3);cursor:pointer;
+}
+.tree-tabs button:hover{color:var(--text);}
+.tree-tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}
+.tree-collapse{margin-left:auto;width:26px;height:26px;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer;}
+.tree-collapse:hover{background:var(--surface-hover);color:var(--text);}
+.tree-body{flex:1 1 auto;min-height:0;overflow:auto;padding:6px;}
+.tree-group{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--text-2);}
+.tree-group .cnt{margin-left:auto;font-size:10.5px;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.tree-doc{
+  display:flex;align-items:center;gap:7px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;
+  background:transparent;font:inherit;font-size:12px;color:var(--text-2);text-align:left;cursor:pointer;
+  white-space:nowrap;overflow:hidden;
+}
+.tree-doc:hover{background:var(--surface-hover);color:var(--text);}
+.tree-doc.is-active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.tree-doc .dt{overflow:hidden;text-overflow:ellipsis;}
+.tree-doc .dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--border-strong);}
+.tree-doc.is-active .dot{background:var(--primary);}
+.tree-doc.indent{padding-left:24px;}
+.tree-outline{display:none;flex-direction:column;gap:1px;padding:2px;}
+.tree-outline button{
+  display:block;width:100%;padding:6px 8px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;color:var(--text-2);text-align:left;cursor:pointer;line-height:1.5;
+}
+.tree-outline button:hover{background:var(--surface-hover);color:var(--text);}
+.tree-outline button.lv3{padding-left:22px;color:var(--text-3);}
+.doc-tree.is-outline .tree-list{display:none;}
+.doc-tree.is-outline .tree-outline{display:flex;}
+.tree-foot{flex:none;display:flex;justify-content:flex-end;gap:6px;padding:6px 8px;border-top:1px solid var(--border);}
+.tree-foot .mini{height:22px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font:inherit;font-size:11px;color:var(--text-3);cursor:pointer;}
+.tree-foot .mini:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+
+/* 阅读卡：页头（随页滚出）+ 编辑体（固定工具栏 + 画布） */
+.reader{min-width:0;}
+.rrd-head{
+  position:relative;z-index:1;padding:18px 24px 10px;
+  background:var(--surface);border:1px solid var(--border);border-top-left-radius:var(--r-md);border-top-right-radius:var(--r-md);
+}
+.head-row{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;min-width:0;}
+.doc-title-input{
+  flex:1 1 320px;min-width:220px;width:100%;padding:0;border:0;background:transparent;outline:none;
+  font:inherit;font-size:30px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--text);
+  box-shadow:inset 0 -1px 0 transparent;
+}
+.doc-title-input:focus{box-shadow:inset 0 -1px 0 var(--primary);}
+.badge{
+  flex:none;height:20px;padding:0 7px;border-radius:var(--r-pill);display:inline-flex;align-items:center;
+  font-size:10.5px;font-weight:650;white-space:nowrap;
+}
+.badge.draft{background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning-fg);}
+.badge.vis{background:var(--surface-sunken);border:1px solid var(--border);color:var(--text-3);font-weight:600;}
+.head-actions{display:flex;align-items:center;gap:6px;flex:none;margin-top:6px;margin-left:auto;}
+.head-meta{margin-top:6px;flex:1 1 100%;font-size:12px;line-height:18px;color:var(--text-3);display:flex;gap:6px;flex-wrap:wrap;}
+.head-meta .mdot{color:var(--text-4);}
+
+/* 标题形式一（方案默认）：编辑态单行 46px，标题 20px，meta 收到同一行右侧；
+   比原来的「30px 大标题 + meta 两行」少约 46px，又不脱离文档本体 */
+body[data-mode="new"] .rrd-head{padding:0 20px 0 24px;height:46px;display:flex;align-items:center;}
+body[data-mode="new"] .head-row{flex-wrap:nowrap;align-items:center;width:100%;min-width:0;}
+body[data-mode="new"] .doc-title-input{
+  flex:0 1 420px;min-width:140px;width:auto;padding:2px 0;
+  font-size:20px;line-height:1.3;font-weight:650;letter-spacing:-.01em;
+}
+body[data-mode="new"] .badge{height:18px;font-size:10px;}
+body[data-mode="new"] .head-meta{
+  margin:0 0 0 auto;flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;
+  justify-content:flex-end;font-size:11.5px;
+}
+body[data-mode="new"] .head-meta .m-cut{display:none;}
+@media (max-width:1240px){
+  body[data-mode="new"] .head-meta{display:none;}
+}
+
+/* 标题形式二：标题进页签条（可编辑），页头整块不出，编辑体直接从格式条开始；
+   meta 收在格式条右端。比形式一再省 46px，标题始终在吸顶条里可见 */
+.bar-title-wrap{display:none;align-items:center;gap:6px;min-width:0;flex:0 1 auto;}
+body[data-mode="new"][data-title="bar"] .bar-title-wrap{display:flex;}
+body[data-mode="new"][data-title="bar"] .crumb .c-cur{display:none;}
+body[data-mode="new"][data-title="bar"] .rrd-head{display:none;}
+body[data-mode="new"][data-title="bar"] .edit-body{
+  border-top:1px solid var(--border);
+  border-top-left-radius:var(--r-md);border-top-right-radius:var(--r-md);
+}
+.bar-title{
+  min-width:160px;max-width:320px;width:auto;field-sizing:content;height:28px;padding:0 6px;border:1px solid transparent;border-radius:6px;
+  background:transparent;font:inherit;font-size:14px;font-weight:650;color:var(--text);outline:none;
+  text-overflow:ellipsis;
+}
+.bar-title:hover{border-color:var(--border);}
+.bar-title:focus{border-color:var(--primary-border);background:var(--surface);box-shadow:0 0 0 2px var(--primary-soft);}
+.bar-title-wrap .badge{height:18px;padding:0 6px;font-size:10px;}
+.fmt-sp{flex:1 1 auto;min-width:4px;}
+.fmt-meta{display:none;flex:none;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  margin-left:8px;padding-left:10px;border-left:1px solid var(--border);font-size:11.5px;color:var(--text-3);}
+body[data-mode="new"][data-title="bar"] .fmt-meta{display:inline-block;}
+
+/* 编辑体：方案里吸在页签条下方；现状里被压进锁一屏的卡片 */
+.edit-body{
+  position:sticky;top:var(--bar-h);z-index:6;height:var(--body-h);
+  display:flex;flex-direction:column;overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-top:0;
+  border-bottom-left-radius:var(--r-md);border-bottom-right-radius:var(--r-md);
+  transition:box-shadow .16s var(--ease, ease);
+}
+.edit-body.is-stuck{box-shadow:0 -10px 18px -14px rgba(16,24,40,.22);}
+
+/* 格式工具条：固定，不随正文滚动 */
+.fmtbar{
+  flex:none;height:var(--fmt-h);display:flex;align-items:center;gap:2px;padding:0 8px;
+  border-bottom:1px solid var(--border);background:var(--surface);overflow:hidden;
+}
+.fb{
+  flex:none;height:26px;min-width:26px;padding:0 6px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;color:var(--text-2);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:3px;white-space:nowrap;
+}
+.fb:hover{background:var(--surface-hover);color:var(--text);}
+.fb[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
+.fb.b{font-weight:800;}
+.fb.i{font-style:italic;font-family:Georgia,"Times New Roman",serif;}
+.fb.u{text-decoration:underline;}
+.fb.s{text-decoration:line-through;}
+.fb.wide{padding:0 8px;color:var(--text-2);}
+.fb .caret{font-size:9px;color:var(--text-4);transform:translateY(-1px);}
+.fb[disabled]{opacity:.4;cursor:not-allowed;}
+.fb-sp{flex:1 1 auto;min-width:4px;}
+
+/* 画布：正文在画布内滚动；纸面 960 */
+.canvas{
+  position:relative;flex:1 1 auto;min-height:0;overflow:auto;background:var(--paper-bg);
+  overscroll-behavior:auto;
+}
+.paper{
+  max-width:960px;margin:0 auto;padding:28px 50px 110px;
+  color:var(--paper-text);font-size:15px;line-height:1.75;
+}
+.paper p{margin:0 0 12px;}
+.paper .lead{color:var(--text-2);}
+.paper h2{
+  margin:30px 0 10px;font-size:20px;line-height:1.4;font-weight:700;letter-spacing:-.01em;color:var(--paper-text);
+  scroll-margin-top:14px;
+}
+.paper h3{margin:22px 0 8px;font-size:16px;line-height:1.45;font-weight:700;color:var(--paper-text);scroll-margin-top:14px;}
+.paper ul,.paper ol{margin:0 0 14px;padding-left:22px;}
+.paper li{margin:3px 0;}
+.paper code{
+  padding:1px 5px;border-radius:4px;background:var(--code-bg);border:1px solid var(--code-border);
+  font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:12.5px;color:var(--text);
+}
+.paper table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:13px;line-height:1.6;}
+.paper th,.paper td{padding:7px 10px;border:1px solid var(--paper-border);text-align:left;vertical-align:top;}
+.paper th{background:var(--surface-sunken);font-weight:650;color:var(--text-2);}
+.paper .callout{
+  display:flex;gap:9px;margin:14px 0 16px;padding:10px 12px;border-radius:8px;
+  background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning-fg);
+  font-size:13px;line-height:1.65;
+}
+.paper .callout .ic{flex:none;font-weight:800;line-height:1.65;}
+.paper pre{
+  margin:10px 0 16px;padding:12px 14px;border-radius:8px;overflow:auto;
+  background:var(--code-bg);border:1px solid var(--code-border);
+  font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:12.5px;line-height:1.65;color:var(--text-2);
+}
+.paper pre code{padding:0;border:0;background:none;font-size:inherit;}
+
+/* 现状：整页锁一屏，只留画布内部滚动 */
+body[data-mode="locked"] .app-view{overflow:hidden;}
+body[data-mode="locked"] .reader{height:var(--lock-h);display:flex;flex-direction:column;}
+body[data-mode="locked"] .edit-body{position:static;flex:1 1 auto;height:auto;min-height:0;z-index:1;}
+body[data-mode="locked"] .edit-body.is-stuck{box-shadow:none;}
+body[data-mode="locked"] .doc-tree{height:var(--lock-h);}
+
+/* 提示浮层 */
+.scroll-cue{
+  position:absolute;right:22px;bottom:22px;z-index:60;display:none;align-items:center;gap:7px;
+  height:32px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--primary-border);
+  background:var(--surface);color:var(--primary-fg);font-size:12px;font-weight:600;cursor:pointer;
+  box-shadow:var(--shadow-sm);animation:cueIn .3s ease-out;
+}
+.scroll-cue:hover{background:var(--primary-soft);}
+body[data-mode="new"] .scroll-cue.show{display:inline-flex;}
+@keyframes cueIn{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+
+.toast{
+  position:absolute;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);z-index:80;
+  max-width:70%;padding:8px 14px;border-radius:8px;background:var(--text);color:var(--surface);
+  font-size:12px;line-height:1.5;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;
+}
+.toast.show{opacity:1;transform:translateX(-50%);}
+
+/* 说明 */
+.notes{flex:none;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:11.5px;line-height:1.6;color:var(--text-4);}
+.notes b{color:var(--text-3);font-weight:650;}
+.notes span{white-space:nowrap;}
+
+@media (max-width:1240px){
+  .crumb{max-width:280px;}
+  .notes span{white-space:normal;}
+}
+</style>
+<script>
+/* 主题 / 模式用地址参数固定，便于截图：?theme=dark&mode=locked&scroll=max */
+(function(){
+  var p = new URLSearchParams(location.search);
+  var t = p.get("theme");
+  if(t === "dark") document.documentElement.setAttribute("data-theme","dark");
+  var m = p.get("mode");
+  if(m === "locked" || m === "new") document.documentElement.setAttribute("data-mode-hint", m);
+})();
+</script>
+</head>
+<body data-mode="new">
+
+<header class="proto-head">
+  <div class="ph-main">
+    <h1>文档编辑 · 整页滚动 <span class="tag">PC 交互原型</span></h1>
+    <p>页签条与格式条固定；标题改用紧凑形式（单行 46px 或收进页签条），把高度让给正文。</p>
+  </div>
+  <div class="ph-controls">
+    <div class="seg" role="tablist" aria-label="布局方案">
+      <button type="button" role="tab" data-mode-btn="new" aria-selected="true">方案 · 整页滚动</button>
+      <button type="button" role="tab" data-mode-btn="locked" aria-selected="false">现状 · 锁一屏</button>
+    </div>
+    <div class="seg" role="tablist" aria-label="标题形式">
+      <button type="button" role="tab" data-title-btn="inline" aria-selected="true">单行标题</button>
+      <button type="button" role="tab" data-title-btn="bar" aria-selected="false">标题进页签条</button>
+    </div>
+    <button type="button" class="pbtn" id="autoBtn">滚到正文</button>
+    <button type="button" class="pbtn" id="themeBtn">深色</button>
+  </div>
+</header>
+
+<div class="statbar">
+  <span class="stat">当前正文可视 <b id="statNow">—</b></span>
+  <span class="stat">首屏 <b id="statFirst">—</b></span>
+  <span class="stat">滚到底可达 <b id="statMax">—</b></span>
+  <span class="stat dim">编辑窗口 <b id="statView">—</b></span>
+  <span class="hint" id="modeHint">向下滚：标题与 meta 收进工具栏下方，正文区随之变高</span>
+</div>
+
+<main class="mock" id="mock">
+  <div class="app-topbar">
+    <span class="logo">沙</span>
+    <span class="ws">研发空间</span>
+    <span class="tb-sep">/</span>
+    <span class="tb-crumb">文档中心</span>
+    <span class="tb-sp"></span>
+    <div class="tb-actions">
+      <button class="tb-ibtn" type="button" title="搜索">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="4.6"/><path d="m12.2 12.2 4 4"/></svg>
+      </button>
+      <button class="tb-ibtn" type="button" title="通知">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4a4.6 4.6 0 0 0-4.6 4.6v2.6L4 13.2h12l-1.4-2.6V8A4.6 4.6 0 0 0 10 3.4Z"/><path d="M8.4 15.4a1.7 1.7 0 0 0 3.2 0"/></svg>
+      </button>
+      <span class="tb-avatar">林</span>
+    </div>
+  </div>
+
+  <div class="app-view" id="appView">
+    <div class="doc-split">
+      <!-- 页面级页签条：固定 -->
+      <div class="doc-bar" id="docBar">
+        <button class="ibtn" type="button" title="返回文档列表">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6 6.6 10 12 15.4"/></svg>
+        </button>
+        <span class="crumb">
+          <span>产品文档</span><span class="c-sep">/</span><span class="c-cur">订单中心接口调整说明</span>
+        </span>
+        <!-- 标题形式二：标题直接放在吸顶页签条里就地编辑 -->
+        <span class="bar-title-wrap">
+          <input class="bar-title" id="barTitle" value="订单中心接口调整说明" aria-label="文档标题" maxlength="100">
+          <span class="badge draft">草稿</span>
+        </span>
+        <span class="bar-sp"></span>
+        <div class="inline-actions bar-actions">
+          <span class="inline-state" id="barState">编辑中</span>
+          <button class="act-btn" type="button" data-act="discard">放弃</button>
+          <button class="act-btn primary" type="button" data-act="done">完成</button>
+          <span class="vdiv"></span>
+        </div>
+        <div class="bar-acts">
+          <div class="zoom" title="缩放（编辑态不生效，占位保持高度）">
+            <button type="button" disabled>−</button>
+            <button type="button" class="val" disabled>100%</button>
+            <button type="button" disabled>+</button>
+          </div>
+          <span class="vdiv"></span>
+          <button class="ibtn" type="button" title="宽屏阅读" aria-pressed="false">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="大纲">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 5.4h12M4 10h9M4 14.6h7"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="评论 2" aria-pressed="false">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4.6h12v8.2H9.2L5.4 15.6v-2.8H4z"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="历史版本">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="6.2"/><path d="M10 6.6V10l2.4 1.4"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="收藏">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m10 3.7 1.9 3.9 4.3.6-3.1 3 0.7 4.3-3.8-2-3.8 2 0.7-4.3-3.1-3 4.3-.6Z"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="导出">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.6v8"/><path d="m6.8 8.6 3.2 3.2 3.2-3.2"/><path d="M4.4 13.6v1.8h11.2v-1.8"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="AI 辅助">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10 3.2 11.6 7l3.8 1.6-3.8 1.6L10 14l-1.6-3.8L4.6 8.6 8.4 7Z"/><path d="M15.4 12.6l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7Z"/></svg>
+          </button>
+          <button class="ibtn" type="button" title="更多">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="currentColor"><circle cx="4.6" cy="10" r="1.15"/><circle cx="10" cy="10" r="1.15"/><circle cx="15.4" cy="10" r="1.15"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 左侧目录 / 大纲 -->
+      <aside class="doc-tree" id="docTree">
+        <div class="tree-head">
+          <div class="tree-tabs" role="tablist" aria-label="目录与大纲">
+            <button type="button" role="tab" data-tree-tab="tree" aria-selected="true">目录</button>
+            <button type="button" role="tab" data-tree-tab="outline" aria-selected="false">大纲</button>
+          </div>
+          <button class="tree-collapse" type="button" title="收起目录">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/><path d="m12.4 7.8-2.2 2.2 2.2 2.2"/></svg>
+          </button>
+        </div>
+        <div class="tree-body">
+          <div class="tree-list">
+            <div class="tree-group">
+              <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7.6 5 5 5-5"/></svg>
+              产品文档 <span class="cnt">6</span>
+            </div>
+            <button class="tree-doc" type="button"><span class="dot"></span><span class="dt">文档写作规范</span></button>
+            <button class="tree-doc" type="button"><span class="dot"></span><span class="dt">需求评审流程</span></button>
+            <button class="tree-doc is-active" type="button"><span class="dot"></span><span class="dt">订单中心接口调整说明</span></button>
+            <button class="tree-doc indent" type="button"><span class="dot"></span><span class="dt">2.3 版本变更清单</span></button>
+            <button class="tree-doc indent" type="button"><span class="dot"></span><span class="dt">联调问题记录</span></button>
+            <div class="tree-group" style="margin-top:4px">
+              <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.6 5 5 5-5 5"/></svg>
+              技术方案 <span class="cnt">12</span>
+            </div>
+            <button class="tree-doc indent" type="button"><span class="dot"></span><span class="dt">支付网关切量方案</span></button>
+          </div>
+          <div class="tree-outline">
+            <button type="button" data-jump="sec-1">一、调整范围</button>
+            <button type="button" data-jump="sec-2">二、兼容策略</button>
+            <button type="button" data-jump="sec-3">三、联调安排</button>
+            <button type="button" data-jump="sec-4">四、接口示例</button>
+            <button type="button" data-jump="sec-5">五、常见问题</button>
+            <button type="button" class="lv3" data-jump="sec-5-1">旧版本是否继续可用</button>
+            <button type="button" class="lv3" data-jump="sec-5-2">灰度期间如何回滚</button>
+          </div>
+        </div>
+        <div class="tree-foot">
+          <button class="mini" type="button" id="expandAll">全部展开</button>
+          <button class="mini" type="button" id="collapseAll">全部收起</button>
+        </div>
+      </aside>
+
+      <!-- 阅读卡 -->
+      <section class="reader" id="reader">
+        <header class="rrd-head" id="rrdHead">
+          <div class="head-row">
+            <input class="doc-title-input" id="docTitle" value="订单中心接口调整说明" aria-label="文档标题" maxlength="100">
+            <span class="badge draft">草稿</span>
+            <span class="badge vis">仅项目成员</span>
+            <span class="head-meta">
+              <span>林可</span><span class="mdot">·</span>
+              <span>今天 10:24 更新</span><span class="mdot">·</span>
+              <span>1,840 字</span><span class="mdot m-cut">·</span>
+              <span class="m-cut">自动保存已开启</span>
+            </span>
+            <div class="inline-actions head-actions">
+              <span class="inline-state is-saved" id="headState">已保存 10:24</span>
+              <button class="act-btn" type="button" data-act="discard">放弃</button>
+              <button class="act-btn primary" type="button" data-act="done">完成</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="edit-body" id="editBody">
+          <!-- 格式工具条：固定 -->
+          <div class="fmtbar" role="toolbar" aria-label="格式工具条">
+            <button class="fb" type="button" title="撤销">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 5.2 4 8.8l3.6 3.6"/><path d="M4.2 8.8h7a4 4 0 0 1 0 8H8.6"/></svg>
+            </button>
+            <button class="fb" type="button" title="重做">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12.4 5.2 3.6 3.6-3.6 3.6"/><path d="M15.8 8.8h-7a4 4 0 0 0 0 8h2.6"/></svg>
+            </button>
+            <span class="vdiv"></span>
+            <button class="fb wide" type="button">正文 <span class="caret">▾</span></button>
+            <button class="fb wide" type="button">15 <span class="caret">▾</span></button>
+            <span class="vdiv"></span>
+            <button class="fb b" type="button" title="加粗 (Ctrl+B)">B</button>
+            <button class="fb i" type="button" title="斜体 (Ctrl+I)">I</button>
+            <button class="fb u" type="button" title="下划线 (Ctrl+U)">U</button>
+            <button class="fb s" type="button" title="删除线">S</button>
+            <button class="fb" type="button" title="文字颜色" style="color:var(--text-2)">A<span style="width:10px;height:3px;background:#F04438;border-radius:2px;display:inline-block"></span></button>
+            <button class="fb" type="button" title="对齐">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 5.6h12M5.4 9.2h9.2M4 12.8h12M5.4 16.4h9.2"/></svg>
+            </button>
+            <button class="fb" type="button" title="项目符号">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="14" r="1" fill="currentColor" stroke="none"/><path d="M8 6h8M8 10h8M8 14h8"/></svg>
+            </button>
+            <button class="fb" type="button" title="编号列表">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8.6 6h7.4M8.6 10h7.4M8.6 14h7.4"/><path d="M4.2 5.2h1.2v3M4.2 13.4h1.2v3"/></svg>
+            </button>
+            <button class="fb" type="button" title="减少缩进">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5h8M8 10h8M8 15h8"/><path d="m5.4 8.4-2 1.6 2 1.6"/></svg>
+            </button>
+            <button class="fb" type="button" title="插入">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M10 4.4v11M4.5 9.9h11"/></svg>
+            </button>
+            <button class="fb" type="button" title="插入图片">
+              <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3.6" y="4.4" width="12.8" height="11.2" rx="2"/><circle cx="7.6" cy="8" r="1.2"/><path d="m4.6 14 3.6-3.4 3 2.6 2.2-2 2 1.8"/></svg>
+            </button>
+            <span class="fb-sp"></span>
+            <button class="fb wide" type="button" style="color:var(--text-3)">输入 / 插入内容</button>
+            <!-- 标题进页签条时，作者 / 字数 / 自动保存收在格式条右端 -->
+            <span class="fmt-meta">林可 · 1,840 字 · 自动保存已开启</span>
+          </div>
+
+          <!-- 画布：正文滚动区 -->
+          <div class="canvas" id="canvas">
+            <article class="paper" id="paper">
+              <p class="lead">本文说明订单中心对外开放接口在 2.3 版本中的调整范围、兼容策略与联调安排，供调用方研发与测试同学对照。</p>
+
+              <h2 id="sec-1">一、调整范围</h2>
+              <p>本次共涉及 4 个接口与 2 个调用方团队，均需在灰度环境完成回归。调整只在 2.3 版本生效，旧版本行为保持不变。</p>
+              <ul>
+                <li>订单查询接口新增 <code>channel</code> 参数，默认查询全部渠道；</li>
+                <li>取消订单接口统一返回结构，错误码与查询接口对齐；</li>
+                <li>老版本接口保留 90 天，期间新老接口并行。</li>
+              </ul>
+
+              <h2 id="sec-2">二、兼容策略</h2>
+              <p>调用方未传新参数时按“全部渠道”处理，行为与旧版本一致；需要按渠道拆分统计的调用方，升级后显式传值即可。</p>
+              <table>
+                <thead><tr><th>接口</th><th>变更</th><th>调用方</th><th>生效版本</th></tr></thead>
+                <tbody>
+                  <tr><td><code>/order/query</code></td><td>新增 channel 参数</td><td>订单中心、客服工作台</td><td>2.3</td></tr>
+                  <tr><td><code>/order/cancel</code></td><td>返回结构统一</td><td>客服工作台</td><td>2.3</td></tr>
+                  <tr><td><code>/order/detail</code></td><td>字段只增不删</td><td>数据看板</td><td>2.3</td></tr>
+                  <tr><td><code>/order/batch</code></td><td>批量上限 200 条</td><td>数据看板、对账任务</td><td>2.3</td></tr>
+                </tbody>
+              </table>
+
+              <h2 id="sec-3">三、联调安排</h2>
+              <p>本周五前完成联调，问题统一登记到“订单中心 2.3”项目；灰度期间每天 18:00 同步一次问题清单。相关讨论见文档右侧评论。</p>
+              <div class="callout">
+                <span class="ic">!</span>
+                <span>注意：老版本接口保留 90 天，过期后返回 <code>410</code>；仍有存量调用的团队请提前在评论里登记。</span>
+              </div>
+
+              <h2 id="sec-4">四、接口示例</h2>
+              <p>查询接口新增参数 <code>channel</code>，取值 <code>app</code>、<code>web</code>、<code>all</code>，缺省为 <code>all</code>。</p>
+              <pre><code>GET /order/query?channel=app&amp;page=1&amp;size=20
+
+{
+  "code": 0,
+  "data": {
+    "total": 128,
+    "items": [
+      { "orderNo": "SO20261208001", "channel": "app", "status": "PAID" }
+    ]
+  }
+}</code></pre>
+
+              <h2 id="sec-5">五、常见问题</h2>
+              <h3 id="sec-5-1">旧版本是否继续可用</h3>
+              <p>可用。2.3 发布后旧版本进入维护期，保留 90 天；期间只修复故障，不再增加能力。调用方应在上线前完成回归。</p>
+              <h3 id="sec-5-2">灰度期间如何回滚</h3>
+              <p>网关按渠道维度切流，回滚只需要把对应渠道的权重调回 0；数据侧没有结构变更，不需要回补。</p>
+              <ul>
+                <li>回滚窗口：发布后 2 小时内；</li>
+                <li>观察指标：下单成功率、查询 P99、取消失败率；</li>
+                <li>超过窗口再回滚，需要走变更审批。</li>
+              </ul>
+              <p>如对以上内容有异议，请在右侧评论里 @ 我，或直接发起需求变更。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <button class="scroll-cue" id="scrollCue" type="button">向下滚，页头收进工具栏</button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</main>
+
+<footer class="notes">
+  <span><b>固定：</b>页签条 44px + 格式条 38px，不随页面滚走</span>
+  <span><b>标题：</b>形式一单行 46px（标题 20px + meta 同行右侧）；形式二收进页签条，页头整块消失</span>
+  <span><b>滚动：</b>单行标题随页滚出，页面滚到底时页签条/格式条仍常驻</span>
+  <span><b>操作：</b>「编辑中 / 放弃 / 完成」常驻页签条右侧（方案）</span>
+  <span><b>边界：</b>正文仍是 Univer 画布内滚动，页面只负责收起页头</span>
+</footer>
+
+<script>
+(function(){
+  var root = document.documentElement;
+  var body = document.body;
+  var view = document.getElementById("appView");
+  var docBar = document.getElementById("docBar");
+  var tree = document.getElementById("docTree");
+  var reader = document.getElementById("reader");
+  var head = document.getElementById("rrdHead");
+  var editBody = document.getElementById("editBody");
+  var canvas = document.getElementById("canvas");
+  var cue = document.getElementById("scrollCue");
+  var autoBtn = document.getElementById("autoBtn");
+  var themeBtn = document.getElementById("themeBtn");
+  var toast = document.getElementById("toast");
+  var statNow = document.getElementById("statNow");
+  var statFirst = document.getElementById("statFirst");
+  var statMax = document.getElementById("statMax");
+  var statView = document.getElementById("statView");
+  var modeHint = document.getElementById("modeHint");
+  var docTitle = document.getElementById("docTitle");
+  var barTitle = document.getElementById("barTitle");
+  var params = new URLSearchParams(location.search);
+  var titleForm = "inline";
+
+  var toastTimer = 0;
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 1800);
+  }
+
+  function mode(){ return body.getAttribute("data-mode") === "locked" ? "locked" : "new"; }
+
+  /* 尺寸：全部按当前应用视口算，不写魔法值 */
+  function layout(){
+    var vh = view.clientHeight;
+    var barH = docBar.offsetHeight || 44;
+    var padBottom = 20;                 /* 与 .app-view 的 padding-bottom 对齐 */
+    var splitPadTop = 12;               /* 与 .doc-split 的 padding-top 对齐 */
+    var gap = 10;                       /* 与 .doc-split 的 row-gap 对齐 */
+
+    var bodyH = Math.max(320, vh - barH - padBottom);
+    var lockH = Math.max(320, vh - splitPadTop - barH - padBottom);
+    var panelH = Math.max(280, vh - splitPadTop - barH - padBottom);
+
+    root.style.setProperty("--body-h", bodyH + "px");
+    root.style.setProperty("--lock-h", lockH + "px");
+    root.style.setProperty("--panel-h", panelH + "px");
+
+    updateStats(vh, barH, padBottom, splitPadTop, gap);
+  }
+
+  /* 只量画布本身（不含固定格式条），才是“正文可视高度” */
+  function canvasVisible(){
+    var vr = view.getBoundingClientRect();
+    var cr = canvas.getBoundingClientRect();
+    var top = Math.max(cr.top, vr.top);
+    var bottom = Math.min(cr.bottom, vr.bottom - 20);
+    return Math.max(0, Math.floor(bottom - top));
+  }
+  /* 页面在顶部时画布能露出多少：用画布在内容流里的位置反推 */
+  function canvasFirst(){
+    var vr = view.getBoundingClientRect();
+    var cr = canvas.getBoundingClientRect();
+    var flowTop = cr.top - vr.top + view.scrollTop;
+    return Math.floor(Math.max(0, Math.min(canvas.offsetHeight, view.clientHeight - 20 - flowTop)));
+  }
+
+  function updateStats(vh, barH, padBottom, splitPadTop, gap){
+    vh = vh || view.clientHeight;
+    var mockH = vh + 46;                                  /* 46 = 顶栏 */
+    var canvasH = canvas.offsetHeight;
+    var now = canvasVisible();
+    var first = canvasFirst();
+    /* 方案里滚到底整块画布都在视口内；现状页面不滚，可达高度就是当前可见高度 */
+    var max = mode() === "new" ? canvasH : Math.min(now, canvasH);
+
+    function fmt(px){
+      var pct = mockH ? Math.round(px / mockH * 100) : 0;
+      return px + "px <span style=\"font-weight:600;color:var(--text-4)\">／" + pct + "%</span>";
+    }
+    statNow.innerHTML = fmt(now);
+    statFirst.innerHTML = fmt(Math.min(first, max));
+    statMax.innerHTML = fmt(max);
+    statView.textContent = mockH + "px";
+  }
+
+  function onScroll(){
+    if(document.body.getAttribute("data-mode") === "new"){
+      var stuck = view.scrollTop > 2;
+      editBody.classList.toggle("is-stuck", stuck);
+      cue.classList.toggle("show", view.scrollTop < 8);
+      autoBtn.textContent = view.scrollTop > 8 ? "回到顶部" : "滚到正文";
+    }else{
+      cue.classList.remove("show");
+      editBody.classList.remove("is-stuck");
+      autoBtn.textContent = "滚到正文";
+    }
+    updateStats();
+  }
+
+  function titleHint(){
+    if(mode() === "locked") return "现状：页面锁一屏，只有画布内部一条滚动条，正文可视固定在页头以下";
+    if(titleForm === "bar"){
+      return "标题进页签条：页头整块消失，编辑区比原来高约 92px；标题始终在吸顶条里可改，meta 收在格式条右端";
+    }
+    return "单行标题：标题与 meta 压成一行 46px，比原来的大标题+meta 省约 46px，标题仍属于文档内容";
+  }
+
+  function setTitleForm(f, resetScroll){
+    titleForm = f === "bar" ? "bar" : "inline";
+    body.setAttribute("data-title", titleForm);
+    document.querySelectorAll("[data-title-btn]").forEach(function(b){
+      b.setAttribute("aria-selected", b.getAttribute("data-title-btn") === titleForm ? "true" : "false");
+    });
+    /* 两个输入框同源：切换时把当前值带过去 */
+    if(titleForm === "bar"){
+      barTitle.value = docTitle.value;
+    }else{
+      docTitle.value = barTitle.value;
+    }
+    modeHint.textContent = titleHint();
+    if(resetScroll !== false){ try{ view.scrollTop = 0; }catch(e){ /* 忽略 */ } }
+    requestAnimationFrame(function(){
+      layout();
+      requestAnimationFrame(function(){ layout(); });
+    });
+  }
+
+  function setMode(m, resetScroll){
+    body.setAttribute("data-mode", m);
+    document.querySelectorAll("[data-mode-btn]").forEach(function(b){
+      b.setAttribute("aria-selected", b.getAttribute("data-mode-btn") === m ? "true" : "false");
+    });
+    /* 完成后松开布局限制再量一次（sticky 与 flex 高度不同） */
+    if(m === "locked"){
+      autoBtn.disabled = true;
+      autoBtn.title = "现状模式页面不滚动";
+      modeHint.textContent = titleHint();
+    }else{
+      autoBtn.disabled = false;
+      autoBtn.title = "";
+      modeHint.textContent = titleHint();
+    }
+    if(resetScroll !== false){ try{ view.scrollTop = 0; }catch(e){ /* 忽略 */ } }
+    requestAnimationFrame(function(){
+      layout();
+      requestAnimationFrame(function(){ layout(); });
+    });
+  }
+
+  function scrollToBody(){
+    var target = view.scrollTop > 8 ? 0 : (view.scrollHeight - view.clientHeight);
+    try{ view.scrollTo({ top: target, behavior: "smooth" }); }
+    catch(e){ view.scrollTop = target; }
+  }
+
+  document.querySelectorAll("[data-mode-btn]").forEach(function(b){
+    b.addEventListener("click", function(){
+      setMode(b.getAttribute("data-mode-btn"));
+    });
+  });
+
+  document.querySelectorAll("[data-title-btn]").forEach(function(b){
+    b.addEventListener("click", function(){
+      setTitleForm(b.getAttribute("data-title-btn"));
+    });
+  });
+  docTitle.addEventListener("input", function(){ barTitle.value = docTitle.value; });
+  barTitle.addEventListener("input", function(){ docTitle.value = barTitle.value; });
+
+  autoBtn.addEventListener("click", scrollToBody);
+  cue.addEventListener("click", scrollToBody);
+
+  themeBtn.addEventListener("click", function(){
+    var dark = root.getAttribute("data-theme") === "dark";
+    root.setAttribute("data-theme", dark ? "light" : "dark");
+    themeBtn.textContent = dark ? "深色" : "浅色";
+    requestAnimationFrame(layout);
+  });
+
+  view.addEventListener("scroll", function(){
+    window.requestAnimationFrame(onScroll);
+  }, { passive: true });
+
+  if(window.ResizeObserver){
+    try{
+      new ResizeObserver(function(){ layout(); }).observe(view);
+      new ResizeObserver(function(){ layout(); }).observe(head);
+    }catch(e){ /* 忽略 */ }
+  }
+  window.addEventListener("resize", layout);
+
+  /* 目录 / 大纲切换 */
+  document.querySelectorAll("[data-tree-tab]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var tab = b.getAttribute("data-tree-tab");
+      document.querySelectorAll("[data-tree-tab]").forEach(function(x){
+        x.setAttribute("aria-selected", x === b ? "true" : "false");
+      });
+      tree.classList.toggle("is-outline", tab === "outline");
+    });
+  });
+  document.querySelectorAll("[data-jump]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var el = document.getElementById(b.getAttribute("data-jump"));
+      if(!el) return;
+      canvas.scrollTo({ top: Math.max(0, el.offsetTop - 14), behavior: "smooth" });
+    });
+  });
+
+  /* 目录里的文档行：仅切换选中态（原型不换文） */
+  document.querySelectorAll(".doc-tree .tree-doc").forEach(function(b){
+    b.addEventListener("click", function(){
+      document.querySelectorAll(".doc-tree .tree-doc").forEach(function(x){ x.classList.remove("is-active"); });
+      b.classList.add("is-active");
+      showToast("原型只演示当前文档的滚动行为");
+    });
+  });
+  document.getElementById("expandAll").addEventListener("click", function(){ showToast("原型：全部展开"); });
+  document.getElementById("collapseAll").addEventListener("click", function(){ showToast("原型：全部收起"); });
+
+  /* 工具条按钮：只做按下态反馈 */
+  document.querySelectorAll(".doc-bar .ibtn[aria-pressed]").forEach(function(b){
+    b.addEventListener("click", function(){
+      b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    });
+  });
+  document.querySelectorAll(".fmtbar .fb").forEach(function(b){
+    b.addEventListener("click", function(){
+      if(b.hasAttribute("disabled")) return;
+      var was = b.getAttribute("aria-pressed") === "true";
+      b.setAttribute("aria-pressed", was ? "false" : "true");
+    });
+  });
+
+  /* 编辑动作 */
+  document.querySelectorAll("[data-act]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var act = b.getAttribute("data-act");
+      if(act === "done") showToast("原型：保存并退出编辑（失败会停留并提示原因）");
+      if(act === "discard") showToast("原型：放弃本次修改会二次确认");
+    });
+  });
+
+  document.querySelectorAll(".tree-collapse").forEach(function(b){
+    b.addEventListener("click", function(){ showToast("原型：收起目录，正文占满宽度"); });
+  });
+
+  /* 初始化：地址参数（截图用）→ 模式 → 滚动位置
+     ?scroll=max 到底；?scroll=40% 按比例；?scroll=220 指定像素 */
+  var initMode = params.get("mode") === "locked" ? "locked" : "new";
+  setMode(initMode, false);
+  setTitleForm(params.get("title") === "bar" ? "bar" : "inline", false);
+  var scParam = params.get("scroll");
+  if(scParam){
+    requestAnimationFrame(function(){
+      var span = Math.max(0, view.scrollHeight - view.clientHeight);
+      var top = span;
+      if(scParam !== "max"){
+        var n = parseFloat(scParam);
+        if(isFinite(n)){
+          top = scParam.indexOf("%") >= 0 ? span * n / 100 : n;
+        }
+      }
+      try{ view.scrollTop = Math.max(0, Math.min(span, top)); }catch(e){ /* 忽略 */ }
+      onScroll();
+    });
+  }
+  /* ?body=max：画布内部再滚到底，演示“页头已滚出 + 正文仍在画布内滚动” */
+  if(params.get("body") === "max"){
+    requestAnimationFrame(function(){
+      try{ canvas.scrollTop = canvas.scrollHeight; }catch(e){ /* 忽略 */ }
+    });
+  }
+  /* 首帧量两次：字体加载会改变页头高度 */
+  requestAnimationFrame(layout);
+  setTimeout(layout, 120);
+  setTimeout(layout, 400);
+  themeBtn.textContent = root.getAttribute("data-theme") === "dark" ? "浅色" : "深色";
+})();
+</script>
+</body>
+</html>

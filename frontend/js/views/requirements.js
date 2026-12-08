@@ -3026,6 +3026,8 @@ function rrdPosMap(){
 }
 function saveRrdPosNow(){
   if(!splitDocId) return;
+  /* 就地编辑态没有阅读锚点，滚动只用于收起页头：不写阅读位置 */
+  if(rrdInline) return;
   var rd = $("reqDocReader"), sc = rrdScrollRoot();
   if(!rd || !sc || !rd.offsetParent) return;
   var map = rrdPosMap();
@@ -3051,6 +3053,8 @@ function saveRrdPosNow(){
   try{ localStorage.setItem("hg.docPos", JSON.stringify(map)); }catch(e){ /* 存储不可用 */ }
 }
 function scheduleRrdPosSave(){
+  /* 就地编辑时页面滚动只用于收起页头，不代表阅读位置：不记忆、不覆盖原有落点 */
+  if(rrdInline) return;
   if(rrdPosTimer) clearTimeout(rrdPosTimer);
   rrdPosTimer = setTimeout(function(){ rrdPosTimer = null; saveRrdPosNow(); }, 600);
 }
@@ -4717,17 +4721,24 @@ function rrdInlineEnter(){
   };
   box.classList.add("is-editing");
   var splitBox = $("reqDocSplit"); if(splitBox) splitBox.classList.add("is-editing");
-  /* 编辑态锁一屏：先清掉阅读时残留的页面滚动位置，再按工具条以下的剩余空间定画布高度 */
+  /* 整页滚动：不再锁一屏。按「阅读区视口 − 页签条 − 底部留白」定编辑体高度，
+     页面滚动只负责把标题 / meta 收起，画布与格式条吸在页签条下方 */
   var viewBox = $("view-requirements");
-  if(viewBox) viewBox.scrollTop = 0;
   rrdInlineSyncHeight();
+  if(viewBox){
+    rrdInline.onScroll = function(){ rrdInlineSyncStuck(); };
+    viewBox.addEventListener("scroll", rrdInline.onScroll, { passive: true });
+  }
   rrdInline.onResize = function(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
     rrdInlineSyncFmtHeight();
+    rrdInlineSyncStuck();
     try{ if(rrdInline.view) rrdInline.view.refit(); }catch(e){ /* 版本差异忽略 */ }
   };
   window.addEventListener("resize", rrdInline.onResize);
+  /* 进入即滚到正文：标题与 meta 收起，编辑区吃满剩余高度；要改标题向上滚即可 */
+  rrdInlineScrollBody();
   /* 顶部提示条关闭等纯布局变化不会触发 window.resize，直接观察阅读区尺寸 */
   if(window.ResizeObserver && viewBox){
     try{
@@ -4755,10 +4766,13 @@ function rrdInlineEnter(){
     titleText.replaceWith(input);
     rrdInline.titleInput = input;
   }
-  /* 「编辑」入口在标题行，进入编辑后原位让位给「编辑中 / 放弃 / 完成」；
-     按钮不跳到页面级工具条，避免进出编辑时操作区位置突变 */
-  var slot = box.querySelector(".rrd-title-row .rrd-cta-slot");
-  var cta = slot && slot.querySelector(".rrd-edit-cta");
+  /* 「编辑中 / 放弃 / 完成」常驻页签条右侧：整页滚动后标题会随页面滚出，
+     操作不能跟着滚走；窄屏仍回标题行（页签条空间不足） */
+  var rrdBarEl = $("rrdBar");
+  var slot = (rrdBarEl && !rrdBarEl.hidden && window.innerWidth > 760)
+    ? rrdBarEl
+    : box.querySelector(".rrd-title-row .rrd-cta-slot");
+  var cta = box.querySelector(".rrd-edit-cta");
   if(cta) cta.style.display = "none";
   if(slot && !slot.querySelector(".rrd-inline-actions")){
     var bar = document.createElement("span");
@@ -4776,6 +4790,7 @@ function rrdInlineEnter(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
     rrdInlineSyncFmtHeight();
+    rrdInlineScrollBody();
     rrdInlineFocusBody();
     rrdInlineCheckDraft(doc);
     /* 评论栏可能还收着：编辑态也要先拿到评论，评论条才知道本文有几条 */
@@ -4796,19 +4811,37 @@ function rrdInlineSyncFmtHeight(){
   var h = Math.round(canvas.getBoundingClientRect().top - host.getBoundingClientRect().top);
   if(h > 0) box.style.setProperty("--rrd-fmt-h", h + "px");
 }
-/* 编辑态画布高度：取工具条到阅读区底部之间的实际剩余空间，写进 --rrd-edit-h。
-   桌面下页面被锁成一屏，只保留画布内部一条滚动条；窄屏仍走原有 calc 高度 */
+/* 编辑体高度（整页滚动）：取阅读区视口 − 页签条 − 底部留白，写进 --rrd-edit-h。
+   页面本身保留滚动条，标题 / meta 正常滚出，画布与格式条吸在页签条下方；
+   窄屏仍走原有 calc 高度 */
 function rrdInlineSyncHeight(){
   var box = $("reqDocReader"), view = $("view-requirements");
   if(!box || !view || !box.classList.contains("is-editing")) return;
   if(window.innerWidth <= 760) return;
-  var vb = view.getBoundingClientRect();
+  var vh = view.clientHeight;
   var pad = parseFloat(getComputedStyle(view).paddingBottom) || 0;
-  var h = Math.round(vb.bottom - pad - box.getBoundingClientRect().top);
+  var barH = rrdStickyTopOffset();
+  var h = Math.round(vh - barH - pad);
   if(!(h > 0)) return;
   /* 变量挂在分隔容器上：正文卡与左侧目录/拖拽条消费同一个高度 */
   var target = $("reqDocSplit") || box;
-  target.style.setProperty("--rrd-edit-h", Math.max(420, h) + "px");
+  target.style.setProperty("--rrd-edit-h", Math.max(320, h) + "px");
+}
+/* 进入编辑先滚到底：正文顶到页签条下方，把页头收进滚动区（要改标题向上滚即可） */
+function rrdInlineScrollBody(){
+  var view = $("view-requirements");
+  if(!view) return;
+  requestAnimationFrame(function(){
+    if(!rrdInline) return;
+    try{ view.scrollTop = view.scrollHeight; }catch(e){ /* 忽略 */ }
+    rrdInlineSyncStuck();
+  });
+}
+/* 画布吸住后给一条上缘阴影，提示下面这块才是正文编辑区 */
+function rrdInlineSyncStuck(){
+  var body = $("reqDocReaderBody"), view = $("view-requirements");
+  if(!body || !view) return;
+  body.classList.toggle("is-stuck", !!rrdInline && view.scrollTop > 2);
 }
 function rrdInlineExit(reload){
   var st = rrdInline;
@@ -4819,17 +4852,25 @@ function rrdInlineExit(reload){
   if(st.fitRO){ try{ st.fitRO.disconnect(); }catch(e){ /* 已断开 */ } st.fitRO = null; }
   if(st.sizeRO){ try{ st.sizeRO.disconnect(); }catch(e){ /* 已断开 */ } st.sizeRO = null; }
   if(st.onResize){ window.removeEventListener("resize", st.onResize); st.onResize = null; }
+  if(st.onScroll){
+    var viewBox = $("view-requirements");
+    if(viewBox) viewBox.removeEventListener("scroll", st.onScroll);
+    st.onScroll = null;
+  }
   if(st.view){ try{ st.view.dispose(); }catch(e){ /* 已销毁 */ } }
   if(st.bodyMouseUp && st.body){ st.body.removeEventListener("mouseup", st.bodyMouseUp); }
   /* 建议卡的写回目标是刚销毁的编辑器：退出时一并收掉 */
   if(rdaCard && !rdaCard.hidden){ if(rdaBusy) rdaCancel(); else rdaHideCard(); }
   var box = $("reqDocReader");
+  var bodyEl = $("reqDocReaderBody");
+  if(bodyEl) bodyEl.classList.remove("is-stuck");
   if(box){
     box.classList.remove("is-editing");
     box.style.removeProperty("--rrd-edit-h");
     var splitBox = $("reqDocSplit");
     if(splitBox){ splitBox.classList.remove("is-editing"); splitBox.style.removeProperty("--rrd-edit-h"); }
-    var ibar = box.querySelector(".rrd-inline-actions");
+    /* 操作可能挂在页签条上（整页滚动），退出时两处都清 */
+    var ibar = document.querySelector("#rrdBar .rrd-inline-actions") || box.querySelector(".rrd-inline-actions");
     if(ibar) ibar.parentNode.removeChild(ibar);
     var cta = box.querySelector(".rrd-edit-cta");
     if(cta) cta.style.display = "";
@@ -6496,7 +6537,9 @@ function loadRrdComments(){
     /* 先算锚点状态，评论卡与失效分组才能一次渲染到位 */
     rrdApplyHighlights();
     renderRrdComments();
-    if(rrdInline) rrdInlineRenderCommentStrip();
+    /* 编辑态正文条由评论侧栏改版（213be951）整体移除，这里曾有旧的
+       rrdInlineRenderCommentStrip() 调用残留；函数已不存在，就地编辑打开评论必报
+       “rrdInlineRenderCommentStrip is not defined”，把列表换成报错文案。此处不再调用。 */
     if(rrdFlashCommentId){
       var item = list.querySelector('[data-rrd-comment-id="' + rrdFlashCommentId + '"]');
       if(item){
