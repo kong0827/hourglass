@@ -1,0 +1,1085 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>文档阅读 · 版心宽度（PC 交互原型）</title>
+<style>
+/* =========================================================================
+   文档阅读「版心宽度」PC 交互原型（2026-12-08）
+   现状：阅读正文固定 908px 居中（宽屏按钮一刀切到 1220 并收起目录）。
+   新版：版心（正文文字列）可选 窄 / 标准 / 宽 / 自适应 / 铺满 / 自定义，
+        标题、正文、分页、关联区共用同一宽度；侧栏开合、窗口变化实时重算。
+   顶部可切换 现状 / 新版、模拟 1280 / 1440 / 1920 / 2560 视口、深色主题。
+   ========================================================================= */
+:root{
+  --bg-page:#EEF1F5; --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7;
+  --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF;
+  --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-fg:#067647; --success-soft:#ECFDF3; --success-border:#A6F4C5;
+  --warning:#F79009; --warning-fg:#B54708; --warning-soft:#FFFAEB; --warning-border:#FEDF89;
+  --plum-soft:#F4F3FF; --plum-fg:#5B3FD1; --plum-border:#D9D6FE;
+  --code-bg:#F8FAFC; --code-border:#E4E7EC;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --topbar-h:46px; --bar-h:44px;
+}
+html[data-theme="dark"]{
+  --bg-page:#090B0F; --bg-app:#0F1115; --surface:#171A21; --surface-sunken:#1D222B;
+  --surface-hover:#222834; --surface-active:#2A3140;
+  --border:#262B36; --border-strong:#323A48;
+  --text:#E6E8EC; --text-2:#B4BAC6; --text-3:#8B93A1; --text-4:#6B7380;
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16233D;
+  --primary-border:#264A80; --primary-fg:#8FB8FF;
+  --success:#3DD68C; --success-fg:#75E0AC; --success-soft:#12291F; --success-border:#1D4A36;
+  --warning:#F7A93B; --warning-fg:#F5C57B; --warning-soft:#2B2112; --warning-border:#4D3A18;
+  --plum-soft:#1E1A33; --plum-fg:#B3A2FF; --plum-border:#38305C;
+  --code-bg:#141820; --code-border:#2A303B;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+  --shadow-sm:0 2px 6px -2px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.35);
+  --shadow-lg:0 16px 32px -8px rgba(0,0,0,.55),0 6px 12px -6px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  min-height:100vh;overflow:auto;
+  padding:14px 20px 18px;background:var(--bg-page);color:var(--text);
+  font:13px/1.5 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ---------------- 原型头部 ---------------- */
+.proto-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:8px;}
+.ph-main{min-width:0;flex:1 1 420px;}
+.ph-main h1{margin:0;font-size:17px;line-height:24px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ph-main h1 .tag{
+  flex:none;height:19px;padding:0 7px;border-radius:var(--r-pill);
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);
+  font-size:10.5px;font-weight:650;line-height:17px;letter-spacing:0;
+}
+.ph-main p{margin:3px 0 0;font-size:12px;line-height:18px;color:var(--text-3);}
+.ph-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken);}
+.seg button{
+  height:26px;padding:0 12px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;font-weight:600;color:var(--text-3);cursor:pointer;white-space:nowrap;
+}
+.seg button:hover{color:var(--text);background:var(--surface-active);}
+.seg button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm);}
+.pbtn{
+  height:30px;padding:0 12px;border:1px solid var(--border);border-radius:8px;
+  background:var(--surface);color:var(--text-2);font:inherit;font-size:12px;font-weight:600;
+  cursor:pointer;white-space:nowrap;
+}
+.pbtn:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.pbtn:focus-visible{outline:none;box-shadow:0 0 0 3px var(--primary-soft);}
+.label-mini{font-size:11px;color:var(--text-4);white-space:nowrap;padding-left:2px;}
+
+/* ---------------- 读数条 ---------------- */
+.statbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:28px;margin-bottom:8px;}
+.stat{
+  display:inline-flex;align-items:baseline;gap:5px;height:24px;padding:0 9px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);
+  font-size:11.5px;color:var(--text-3);white-space:nowrap;
+}
+.stat b{font-size:12px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;}
+.stat.dim{background:transparent;border-style:dashed;}
+.stat.is-key{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.stat.is-key b{color:var(--primary-fg);}
+.statbtn{
+  height:24px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);font:inherit;font-size:11.5px;font-weight:600;color:var(--text-3);cursor:pointer;white-space:nowrap;
+}
+.statbtn:hover{color:var(--text);border-color:var(--border-strong);}
+.statbtn[aria-pressed="true"]{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.statbar .hint{font-size:11px;color:var(--text-4);margin-left:2px;}
+
+/* ---------------- 视口模拟 ---------------- */
+.vp-wrap{display:flex;justify-content:center;width:100%;overflow:hidden;}
+.mock{
+  --head-h:64px;
+  position:relative;width:1440px;height:790px;flex:none;display:flex;flex-direction:column;
+  background:var(--bg-app);border:1px solid var(--border);border-radius:12px;
+  box-shadow:var(--shadow-lg);overflow:hidden;
+  transform-origin:top center;
+}
+.app-topbar{
+  flex:none;height:var(--topbar-h);display:flex;align-items:center;gap:10px;padding:0 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);
+}
+.logo{
+  flex:none;width:24px;height:24px;border-radius:7px;display:grid;place-items:center;
+  background:var(--primary-soft);border:1px solid var(--primary-border);
+  color:var(--primary-fg);font-size:11px;font-weight:800;
+}
+.app-topbar .ws{font-size:12.5px;font-weight:650;color:var(--text);white-space:nowrap;}
+.app-topbar .tb-sep{color:var(--text-4);}
+.app-topbar .tb-crumb{font-size:12px;color:var(--text-3);white-space:nowrap;}
+.tb-sp{flex:1 1 auto;}
+.tb-search{
+  display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;
+  border:1px solid var(--border);border-radius:7px;background:var(--surface-sunken);
+  color:var(--text-4);font-size:11.5px;white-space:nowrap;
+}
+.tb-search .kbd{margin-left:10px;padding:0 4px;border:1px solid var(--border);border-radius:4px;background:var(--surface);font-size:10px;line-height:14px;color:var(--text-3);}
+.tb-ibtn{width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
+.tb-ibtn:hover{background:var(--surface-hover);color:var(--text);}
+.tb-avatar{
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex:none;
+  background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);
+  font-size:10.5px;font-weight:700;
+}
+
+.doc-view{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px 20px 18px;}
+
+/* 页面级页签条 */
+.doc-bar{
+  flex:none;height:var(--bar-h);display:flex;align-items:center;gap:5px;padding:0 8px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  min-width:0;position:relative;z-index:40;
+}
+.bar-back{
+  flex:none;width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--text-3);cursor:pointer;
+}
+.bar-back:hover{background:var(--surface-hover);color:var(--text);}
+.crumb{
+  display:flex;align-items:center;gap:5px;min-width:0;flex:1 1 auto;overflow:hidden;white-space:nowrap;
+  font-size:12px;color:var(--text-3);padding-left:2px;
+}
+.crumb .c-sep{color:var(--text-4);}
+.crumb .c-cur{color:var(--text);font-weight:650;overflow:hidden;text-overflow:ellipsis;}
+.bar-sp{flex:1 1 auto;min-width:8px;}
+.bar-ibtn{
+  flex:none;width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:7px;
+  background:transparent;color:var(--text-3);cursor:pointer;position:relative;
+}
+.bar-ibtn:hover{background:var(--surface-hover);color:var(--text);}
+.bar-ibtn[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
+.bar-ibtn .cnt{
+  position:absolute;top:-2px;right:-3px;min-width:15px;height:15px;padding:0 4px;border-radius:var(--r-pill);
+  background:var(--primary);color:#fff;font-size:9.5px;font-weight:700;line-height:15px;text-align:center;
+  box-shadow:0 0 0 2px var(--surface);
+}
+.zoom{display:inline-flex;align-items:center;flex:none;border-radius:7px;}
+.zoom button{width:24px;height:26px;padding:0;border:0;background:transparent;color:var(--text-3);border-radius:6px;cursor:pointer;}
+.zoom button:hover{background:var(--surface-hover);color:var(--text);}
+.zoom .val{min-width:42px;height:26px;padding:0 4px;border:0;background:transparent;color:var(--text-2);font:inherit;font-size:11.5px;font-variant-numeric:tabular-nums;cursor:default;}
+.vdiv{width:1px;height:16px;background:var(--border);margin:0 3px;flex:none;}
+
+/* 版心控件 */
+.width-wrap{position:relative;flex:none;}
+.width-btn{
+  display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px;
+  border:1px solid var(--border);border-radius:7px;background:var(--surface);
+  font:inherit;font-size:11.5px;font-weight:600;color:var(--text-2);cursor:pointer;white-space:nowrap;
+}
+.width-btn:hover{border-color:var(--primary-border);color:var(--primary-fg);background:var(--primary-soft);}
+.width-btn[aria-expanded="true"]{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.width-btn:disabled{opacity:.55;cursor:not-allowed;background:var(--surface-sunken);border-color:var(--border);color:var(--text-3);}
+.width-btn svg{width:14px;height:14px;}
+.width-btn .wb-label{font-variant-numeric:tabular-nums;}
+
+.wp{
+  position:absolute;top:calc(100% + 8px);right:0;width:318px;z-index:80;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  box-shadow:var(--shadow-lg);padding:12px;
+}
+.wp[hidden]{display:none;}
+.wp-head{display:flex;align-items:baseline;gap:8px;margin-bottom:10px;}
+.wp-head b{font-size:13px;color:var(--text);}
+.wp-head span{font-size:11px;color:var(--text-4);}
+.wp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.opt{
+  display:flex;flex-direction:column;gap:5px;padding:8px 9px 7px;border:1px solid var(--border);
+  border-radius:8px;background:var(--surface);text-align:left;cursor:pointer;font:inherit;
+}
+.opt:hover{border-color:var(--primary-border);background:var(--primary-soft);}
+.opt[aria-pressed="true"]{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 1px var(--primary) inset;}
+.opt-t{display:flex;align-items:baseline;gap:5px;font-size:12px;font-weight:650;color:var(--text);}
+.opt-t em{font-style:normal;font-size:10.5px;font-weight:600;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.opt[aria-pressed="true"] .opt-t{color:var(--primary-fg);}
+.opt .viz{height:4px;border-radius:2px;background:var(--border-strong);opacity:.55;display:block;}
+.opt[aria-pressed="true"] .viz{background:var(--primary);opacity:.9;}
+.opt-d{font-size:10.5px;color:var(--text-4);line-height:1.35;}
+.opt.full{grid-column:1/-1;flex-direction:row;align-items:center;gap:10px;}
+.opt.full .opt-t{margin-right:auto;}
+.opt.full .viz{width:64px !important;flex:none;}
+
+.wp-custom{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);}
+.wpc-head{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--text-3);margin-bottom:4px;}
+.wpc-head b{font-size:11.5px;font-weight:600;color:var(--text-2);}
+.wpc-head span{font-variant-numeric:tabular-nums;color:var(--text-2);font-weight:600;}
+.wp input[type="range"]{width:100%;accent-color:var(--primary);height:18px;margin:0;}
+.wp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);}
+.wp-foot span{font-size:10.5px;color:var(--text-4);line-height:1.4;}
+.wp-foot button{border:0;background:none;padding:0;font:inherit;font-size:11.5px;font-weight:600;color:var(--primary-fg);cursor:pointer;white-space:nowrap;}
+.wp-foot button:hover{text-decoration:underline;}
+
+/* 主区：目录 / 正文 / 评论 */
+.doc-main{flex:1 1 auto;min-height:0;display:flex;gap:10px;align-items:stretch;}
+
+/* 左侧目录 */
+.tree-panel{
+  flex:none;width:260px;display:flex;flex-direction:column;overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+}
+.tree-head{flex:none;display:flex;align-items:center;gap:6px;padding:7px 8px;border-bottom:1px solid var(--border);}
+.tree-tabs{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--surface-sunken);}
+.tree-tabs button{
+  height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;font-weight:600;color:var(--text-3);cursor:pointer;
+}
+.tree-tabs button[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-xs);}
+.tree-collapse{margin-left:auto;width:26px;height:26px;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer;}
+.tree-collapse:hover{background:var(--surface-hover);color:var(--text);}
+.tree-body{flex:1 1 auto;min-height:0;overflow:auto;padding:6px;}
+.tree-group{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border-radius:6px;font-size:12px;color:var(--text-2);}
+.tree-group .cnt{margin-left:auto;font-size:10.5px;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.tree-doc{
+  display:flex;align-items:center;gap:7px;width:100%;height:30px;padding:0 8px;border:0;border-radius:6px;
+  background:transparent;font:inherit;font-size:12px;color:var(--text-2);text-align:left;cursor:pointer;
+  white-space:nowrap;overflow:hidden;
+}
+.tree-doc:hover{background:var(--surface-hover);color:var(--text);}
+.tree-doc.is-active{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.tree-doc .dt{overflow:hidden;text-overflow:ellipsis;}
+.tree-doc .dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--border-strong);}
+.tree-doc.is-active .dot{background:var(--primary);}
+.tree-doc.indent{padding-left:24px;}
+.tree-outline{display:none;flex:1 1 auto;min-height:0;overflow:auto;padding:6px;}
+.tree-outline button{
+  display:block;width:100%;padding:6px 8px;border:0;border-radius:6px;background:transparent;
+  font:inherit;font-size:12px;color:var(--text-2);text-align:left;cursor:pointer;line-height:1.5;
+}
+.tree-outline button:hover{background:var(--surface-hover);color:var(--text);}
+.tree-outline button.lv3{padding-left:22px;color:var(--text-3);}
+.tree-panel[data-panel="outline"] .tree-body{display:none;}
+.tree-panel[data-panel="outline"] .tree-outline{display:block;}
+.tree-foot{flex:none;display:flex;justify-content:flex-end;padding:6px 8px;border-top:1px solid var(--border);}
+.tree-foot .mini{height:22px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font:inherit;font-size:11px;color:var(--text-3);cursor:pointer;}
+.tree-foot .mini:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+.tree-rail{display:none;flex:none;width:26px;flex-direction:column;align-items:center;gap:4px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:6px 0;}
+.tree-rail button{width:22px;height:22px;display:grid;place-items:center;border:0;background:none;border-radius:5px;color:var(--text-3);cursor:pointer;font:inherit;font-size:9.5px;font-weight:700;position:relative;}
+.tree-rail button:hover{background:var(--surface-hover);color:var(--text);}
+.tree-rail .r-badge{position:absolute;top:-2px;right:-2px;min-width:10px;height:10px;line-height:10px;border-radius:5px;background:var(--surface-sunken);border:1px solid var(--border);font-size:8px;color:var(--text-3);}
+.mock[data-tree="closed"] .tree-panel{display:none;}
+.mock[data-tree="closed"] .tree-rail{display:flex;}
+
+/* 正文卡 */
+.reader-card{
+  flex:1 1 auto;min-width:0;display:flex;flex-direction:column;position:relative;overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+}
+.rrd-head{flex:none;padding:10px 24px 9px;border-bottom:1px solid var(--border);}
+.rrd-head-inner{max-width:860px;margin:0 auto;}
+.title-row{display:flex;align-items:center;gap:10px;}
+.title-row h3{
+  margin:0;min-width:0;display:flex;align-items:center;gap:7px;flex-wrap:nowrap;overflow:hidden;
+  font-size:22px;line-height:1.3;font-weight:700;letter-spacing:-.01em;color:var(--text);
+}
+.title-row h3 .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pub{
+  flex:none;display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:var(--r-xs);
+  background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg);
+  font-size:10px;font-weight:650;white-space:nowrap;
+}
+.perm{
+  flex:none;display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 6px;border-radius:var(--r-pill);
+  background:var(--surface-sunken);border:1px solid transparent;color:var(--text-3);
+  font:inherit;font-size:10px;font-weight:600;white-space:nowrap;cursor:pointer;
+}
+.perm:hover{border-color:var(--border);color:var(--text-2);}
+.perm svg{width:10px;height:10px;}
+.edit-cta{
+  margin-left:auto;flex:none;height:28px;padding:0 11px;border:0;border-radius:7px;
+  background:var(--primary);color:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer;
+  display:inline-flex;align-items:center;gap:5px;box-shadow:0 1px 2px rgba(37,99,235,.22);
+}
+.edit-cta:hover{background:var(--primary-hover);}
+.rrd-meta{
+  display:flex;align-items:center;gap:5px;margin-top:3px;font-size:11.5px;color:var(--text-3);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.rrd-meta .dotsep{color:var(--text-4);}
+
+.reader-scroll{flex:1 1 auto;min-height:0;overflow:auto;position:relative;}
+.body-wrap{position:relative;min-height:100%;}
+.rrd-body{
+  width:908px;max-width:100%;margin:0 auto;padding:26px 24px 64px;
+  font-size:15px;line-height:1.72;color:var(--text);
+}
+.rrd-body h2{font-size:20px;line-height:1.4;font-weight:700;margin:28px 0 10px;letter-spacing:-.005em;}
+.rrd-body h2:first-child{margin-top:4px;}
+.rrd-body h3{font-size:16px;line-height:1.5;font-weight:650;margin:20px 0 8px;}
+.rrd-body p{margin:0 0 10px;}
+.rrd-body ul{margin:4px 0 12px;padding-left:22px;}
+.rrd-body li{margin:5px 0;}
+.rrd-body li > ul{margin:4px 0;padding-left:20px;}
+.rrd-body li::marker{color:var(--text-3);}
+.rrd-body table{border-collapse:collapse;width:100%;margin:10px 0 16px;font-size:14px;line-height:1.6;}
+.rrd-body th,.rrd-body td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;}
+.rrd-body th{background:var(--surface-sunken);font-weight:650;color:var(--text-2);}
+.rrd-body code{padding:1px 5px;border-radius:4px;background:var(--code-bg);border:1px solid var(--code-border);font-size:13px;}
+.rrd-body .note{
+  margin:10px 0 14px;padding:8px 10px;border-left:3px solid var(--primary-border);
+  background:var(--primary-soft);border-radius:0 6px 6px 0;font-size:13px;color:var(--text-2);
+}
+.pager-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;margin:24px auto 0;
+  padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-3);
+  width:100%;max-width:100%;
+}
+.pager-bar a{color:var(--text-2);text-decoration:none;font-weight:600;cursor:pointer;}
+.pager-bar a:hover{color:var(--primary-fg);}
+.rel-sec{margin-top:18px;padding-top:14px;border-top:1px solid var(--border);}
+.rel-title{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650;color:var(--text-2);margin-bottom:8px;}
+.rel-title .n{font-size:10.5px;font-weight:700;color:var(--text-4);}
+.rel-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.rel-chip{
+  display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:6px;
+  border:1px solid var(--border);background:var(--surface);font-size:11.5px;color:var(--text-2);
+  cursor:pointer;white-space:nowrap;
+}
+.rel-chip:hover{border-color:var(--primary-border);color:var(--primary-fg);}
+.rel-chip .s{width:6px;height:6px;border-radius:50%;background:var(--warning);}
+
+/* 留白标注 */
+.gutters{position:absolute;left:0;right:0;top:var(--head-h);bottom:0;pointer-events:none;opacity:0;transition:opacity .16s;z-index:3;}
+.gutters .g{
+  position:absolute;top:0;bottom:0;width:0;
+  background:repeating-linear-gradient(135deg,rgba(239,68,68,.075) 0 7px,rgba(239,68,68,0) 7px 14px);
+  border-right:1px dashed rgba(239,68,68,.4);
+}
+.gutters .g.right{left:auto;right:0;border-right:0;border-left:1px dashed rgba(239,68,68,.4);}
+.gutters .tag{
+  position:absolute;top:8px;font-size:9.5px;line-height:14px;color:#B42318;background:#FEF3F2;
+  border:1px solid #FECDCA;border-radius:4px;padding:0 5px;white-space:nowrap;
+}
+html[data-theme="dark"] .gutters .tag{color:#FDA29B;background:#2A1518;border-color:#5C2A2E;}
+body.show-gutter .gutters{opacity:1;}
+
+/* 评论侧栏 */
+.cmt-panel{
+  flex:none;width:340px;display:none;flex-direction:column;overflow:hidden;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+}
+.mock[data-comments="open"] .cmt-panel{display:flex;}
+.cmt-head{flex:none;display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--border);}
+.cmt-head .t{font-size:12.5px;font-weight:650;color:var(--text);}
+.cmt-head .ur{font-size:10.5px;color:var(--warning-fg);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:var(--r-pill);padding:0 6px;line-height:16px;}
+.cmt-head .sp{flex:1 1 auto;}
+.cmt-head .ib{width:24px;height:24px;display:grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer;}
+.cmt-head .ib:hover{background:var(--surface-hover);color:var(--text);}
+.cmt-filter{flex:none;padding:8px 10px 0;}
+.cmt-filter .seg{width:100%;}
+.cmt-filter .seg button{flex:1 1 auto;justify-content:center;display:inline-flex;align-items:center;gap:4px;padding:0 6px;}
+.cmt-filter .seg .n{font-size:10px;color:var(--text-4);font-variant-numeric:tabular-nums;}
+.cmt-list{flex:1 1 auto;min-height:0;overflow:auto;padding:8px 10px;display:flex;flex-direction:column;gap:10px;}
+.cmt{display:flex;flex-direction:column;gap:4px;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);}
+.cmt .cm-head{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-4);}
+.cmt .av{width:20px;height:20px;border-radius:50%;background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);display:grid;place-items:center;font-size:9px;font-weight:700;}
+.cmt .who{font-size:11.5px;font-weight:650;color:var(--text-2);}
+.cmt .bd{font-size:12px;line-height:1.55;color:var(--text-2);}
+.cmt .bq{margin-top:2px;padding:4px 7px;border-left:2px solid var(--border-strong);background:var(--surface-sunken);border-radius:0 4px 4px 0;font-size:11px;color:var(--text-3);}
+.cmt-form{flex:none;border-top:1px solid var(--border);padding:8px 10px;display:flex;flex-direction:column;gap:6px;}
+.cmt-form textarea{
+  width:100%;height:54px;resize:none;border:1px solid var(--border);border-radius:7px;padding:7px 8px;
+  font:inherit;font-size:12px;color:var(--text);background:var(--surface);outline:none;
+}
+.cmt-form textarea::placeholder{color:var(--text-4);}
+.cmt-form .row{display:flex;align-items:center;gap:6px;}
+.cmt-form .row .btn{
+  margin-left:auto;height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--primary);color:#fff;
+  font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;
+}
+.cmt-form .row .ghost{height:24px;padding:0 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text-3);font:inherit;font-size:11px;cursor:pointer;}
+
+/* ---------------- 页脚说明 ---------------- */
+.footnote{margin:10px 0 0;font-size:11px;line-height:1.6;color:var(--text-4);text-align:center;}
+@media (max-width:760px){
+  body{padding:10px;}
+  .mock{height:auto;min-height:720px;}
+}
+</style>
+</head>
+<body>
+
+<header class="proto-head">
+  <div class="ph-main">
+    <h1>文档阅读 · 版心宽度 <span class="tag">2026-12-08</span></h1>
+    <p>新版把「固定 908」改为可选版心：自适应默认不再留大片空白，标题 / 正文 / 分页 / 关联区同宽；切到「现状」可对照。</p>
+  </div>
+  <div class="ph-controls">
+    <div class="seg" id="modeSeg" role="group" aria-label="方案切换">
+      <button type="button" data-mode="old">现状</button>
+      <button type="button" data-mode="new" aria-selected="true">新版</button>
+    </div>
+    <div class="seg" id="vpSeg" role="group" aria-label="模拟视口">
+      <button type="button" data-vp="1280" aria-selected="false">1280</button>
+      <button type="button" data-vp="1440" aria-selected="true">1440</button>
+      <button type="button" data-vp="1920" aria-selected="false">1920</button>
+      <button type="button" data-vp="2560" aria-selected="false">2560</button>
+    </div>
+    <button class="pbtn" type="button" id="themeBtn">深色</button>
+  </div>
+</header>
+
+<div class="statbar" aria-live="polite">
+  <span class="stat">可用宽度 <b id="sAvail">–</b></span>
+  <span class="stat is-key">文字列 <b id="sCol">–</b></span>
+  <span class="stat">行长 <b id="sChars">–</b></span>
+  <span class="stat dim">左右留白 <b id="sGutter">–</b></span>
+  <span class="stat dim" id="sMode">现状 · 固定 908</span>
+  <button class="statbtn" type="button" id="gutterBtn" aria-pressed="false">标出留白</button>
+  <button class="statbtn" type="button" id="resetBtn">重置</button>
+  <span class="hint">可用宽度 = 正文卡宽度 − 左右各 24px；行长按 15px / 汉字估算</span>
+</div>
+
+<div class="vp-wrap" id="vpWrap">
+  <div class="mock" id="mock" data-tree="open" data-comments="closed" data-mode="new">
+    <!-- 应用顶栏 -->
+    <div class="app-topbar">
+      <span class="logo">沙</span>
+      <span class="ws">技术平台</span>
+      <span class="tb-sep">/</span>
+      <span class="tb-crumb">需求文档</span>
+      <span class="tb-sp"></span>
+      <span class="tb-search">搜索文档、需求、工作项<span class="kbd">Ctrl K</span></span>
+      <button class="tb-ibtn" type="button" aria-label="帮助">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.2a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4"/><circle cx="12" cy="17" r=".6" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <span class="tb-avatar">孔</span>
+    </div>
+
+    <div class="doc-view">
+      <!-- 页签条 -->
+      <div class="doc-bar" id="docBar">
+        <button class="bar-back" type="button" aria-label="返回文档列表">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <div class="crumb">
+          <span>技术平台</span><span class="c-sep">/</span><span>结算项目</span><span class="c-sep">/</span>
+          <span class="c-cur">功能点文档</span>
+        </div>
+        <span class="bar-sp"></span>
+
+        <div class="zoom" role="group" aria-label="正文缩放">
+          <button type="button" id="zoomOut" aria-label="缩小">−</button>
+          <button class="val" type="button" id="zoomVal">100%</button>
+          <button type="button" id="zoomIn" aria-label="放大">+</button>
+        </div>
+
+        <div class="vdiv"></div>
+
+        <!-- 版心宽度 -->
+        <div class="width-wrap">
+          <button class="width-btn" type="button" id="widthBtn" aria-haspopup="dialog" aria-expanded="false" title="版心宽度">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 12h16"/><path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/></svg>
+            <span class="wb-label" id="widthLabel">自适应</span>
+          </button>
+          <div class="wp" id="wp" hidden role="dialog" aria-label="版心宽度设置">
+            <div class="wp-head"><b>版心宽度</b><span>只作用于正文文字列</span></div>
+            <div class="wp-grid">
+              <button class="opt" type="button" data-preset="narrow" aria-pressed="false">
+                <span class="opt-t">窄 <em>720</em></span>
+                <span class="viz" style="width:44%"></span>
+                <span class="opt-d">长文阅读 · 约 48 字/行</span>
+              </button>
+              <button class="opt" type="button" data-preset="std" aria-pressed="false">
+                <span class="opt-t">标准 <em>860</em></span>
+                <span class="viz" style="width:53%"></span>
+                <span class="opt-d">与现状文字列一致</span>
+              </button>
+              <button class="opt" type="button" data-preset="wide" aria-pressed="false">
+                <span class="opt-t">宽 <em>1100</em></span>
+                <span class="viz" style="width:68%"></span>
+                <span class="opt-d">规格 / 表格 / 代码</span>
+              </button>
+              <button class="opt" type="button" data-preset="auto" aria-pressed="true">
+                <span class="opt-t">自适应 <em>≤1320</em></span>
+                <span class="viz" style="width:80%"></span>
+                <span class="opt-d">随窗口加宽，默认</span>
+              </button>
+              <button class="opt full" type="button" data-preset="full" aria-pressed="false">
+                <span class="opt-t">铺满 <em>可用宽度</em></span>
+                <span class="viz"></span>
+                <span class="opt-d">不留边距 · 超宽屏慎用</span>
+              </button>
+            </div>
+            <div class="wp-custom">
+              <div class="wpc-head"><b>自定义</b><span id="customVal">1040 px</span></div>
+              <input type="range" id="wRange" min="560" max="1600" step="20" value="1040" aria-label="自定义版心宽度">
+            </div>
+            <div class="wp-foot">
+              <span id="wpAvail">当前可用 –</span>
+              <button type="button" id="wReset">恢复默认</button>
+            </div>
+          </div>
+        </div>
+
+        <button class="bar-ibtn" type="button" id="btnOutline" aria-pressed="false" title="查看文档大纲">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/></svg>
+        </button>
+        <button class="bar-ibtn" type="button" id="btnImmersive" aria-pressed="false" title="收起目录（沉浸阅读）">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+
+        <div class="vdiv"></div>
+
+        <button class="bar-ibtn" type="button" id="btnComments" aria-pressed="false" title="评论">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-6a8 8 0 1 1 18-5z"/></svg>
+          <span class="cnt">3</span>
+        </button>
+        <button class="bar-ibtn" type="button" title="历史版本">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        </button>
+        <button class="bar-ibtn" type="button" title="收藏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.5 6 .9-4.3 4.2 1 6-5.3-2.8L6.7 19.6l1-6L3.4 9.4l6-.9z"/></svg>
+        </button>
+        <div class="vdiv"></div>
+        <button class="bar-ibtn" type="button" title="导出 Markdown / HTML">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4v10M8 10l4 4 4-4"/><path d="M5 18v2h14v-2"/></svg>
+        </button>
+        <button class="bar-ibtn" type="button" title="导出 Word">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>
+        </button>
+        <button class="bar-ibtn" type="button" title="更多操作">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+        </button>
+      </div>
+
+      <div class="doc-main">
+        <!-- 目录 -->
+        <aside class="tree-panel" id="treePanel" data-panel="tree">
+          <div class="tree-head">
+            <div class="tree-tabs" role="group" aria-label="目录与大纲">
+              <button type="button" data-panel-btn="tree" aria-selected="true">目录</button>
+              <button type="button" data-panel-btn="outline" aria-selected="false">大纲</button>
+            </div>
+            <button class="tree-collapse" type="button" id="treeCollapse" title="收起目录">«</button>
+          </div>
+          <div class="tree-body">
+            <div class="tree-group">功能点文档<span class="cnt">12</span></div>
+            <button class="tree-doc is-active" type="button"><span class="dot"></span><span class="dt">功能点文档</span></button>
+            <div class="tree-group">需求说明<span class="cnt">8</span></div>
+            <button class="tree-doc indent" type="button"><span class="dt">结算主流程</span></button>
+            <button class="tree-doc indent" type="button"><span class="dt">对账与差错处理</span></button>
+            <div class="tree-group">接口约定<span class="cnt">5</span></div>
+            <button class="tree-doc indent" type="button"><span class="dt">签约与解约接口</span></button>
+            <button class="tree-doc indent" type="button"><span class="dt">支付结果通知</span></button>
+            <div class="tree-group">测试与验收<span class="cnt">3</span></div>
+          </div>
+          <div class="tree-outline">
+            <button type="button">1 概述</button>
+            <button type="button">2 功能点</button>
+            <button type="button" class="lv3">2.1 运营位配置</button>
+            <button type="button" class="lv3">2.2 运营位公告</button>
+            <button type="button" class="lv3">2.3 客户端 · 登录 / 首次改密</button>
+            <button type="button">3 异常与边界</button>
+          </div>
+          <div class="tree-foot"><button class="mini" type="button">新建文档</button></div>
+        </aside>
+        <aside class="tree-rail" aria-label="已收起的目录">
+          <button type="button" title="展开目录" id="railExpand">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <button type="button" title="目录 12 篇">12</button>
+          <button type="button" title="大纲">3</button>
+          <button type="button" title="大纲 1">1</button>
+        </aside>
+
+        <!-- 正文 -->
+        <section class="reader-card" id="readerCard" aria-label="文档正文">
+          <div class="rrd-head" id="rrdHead">
+            <div class="rrd-head-inner" id="rrdHeadInner">
+              <div class="title-row">
+                <h3>
+                  <span class="tt">功能点文档</span>
+                  <span class="pub">已发布</span>
+                  <button class="perm" type="button">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
+                    项目可见
+                  </button>
+                </h3>
+                <button class="edit-cta" type="button">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M13 5l4 4"/></svg>
+                  编辑
+                </button>
+              </div>
+              <div class="rrd-meta">
+                <span>需求文档</span><span class="dotsep">·</span><span>孔祥劲</span><span class="dotsep">·</span>
+                <span>已发布</span><span class="dotsep">·</span><span>12-08 10:24 更新</span><span class="dotsep">·</span>
+                <span>关联 3 个工作项</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="reader-scroll" id="readerScroll">
+            <div class="body-wrap" id="bodyWrap">
+              <article class="rrd-body" id="rrdBody">
+                <h2>2.2 运营位公告</h2>
+                <p>运营位公告用于客户端首页弹窗与固定位投放，发布后按目标账号与 appKey 即时可见。</p>
+                <ul>
+                  <li><strong>指定客户操作员账号</strong>：多选，只列启用中的账号</li>
+                  <li><strong>指定 appKey</strong>：多选，只列已被启用账号绑定的 appKey；实时显示「当前命中 N 个启用账号」，并提示「发布后新绑定这些 appKey 的账号同样可见」
+                    <ul>
+                      <li>切换档位会清空已选账号 / appKey</li>
+                      <li><strong>强提醒</strong>：勾选后客户端弹窗，须点「我已知悉」才关闭</li>
+                      <li>正文必填 ≤2000 字，客户端按纯文本渲染，不执行脚本、不跳外链</li>
+                    </ul>
+                  </li>
+                  <li><strong>保存草稿</strong>不校验生效时间；发布必须填写生效与失效时间，且失效时间 ≥ 生效时间</li>
+                  <li><strong>预览、详情抽屉</strong>（含目标范围全量、发布人、停用人、已读账号数）</li>
+                  <li><strong>修改失效时间</strong>：仅「已发布」公告可改；新时间不能早于当前时间，也不能早于生效时间</li>
+                  <li><strong>停用</strong>：仅「已发布且未失效」可停用；停用后立即从客户端下线且永久失效不可恢复</li>
+                </ul>
+
+                <h3>字段规则（示例）</h3>
+                <table>
+                  <thead><tr><th style="width:120px">字段</th><th>规则</th><th style="width:150px">说明</th></tr></thead>
+                  <tbody>
+                    <tr><td>公告标题</td><td>必填，≤40 字</td><td>列表与详情共用</td></tr>
+                    <tr><td>目标账号</td><td>多选，仅启用中的操作员账号</td><td>与 appKey 取并集</td></tr>
+                    <tr><td>appKey</td><td>多选，已被启用账号绑定</td><td>发布后新绑定同样可见</td></tr>
+                    <tr><td>生效 / 失效时间</td><td>发布必填，失效晚于生效</td><td>停用后不可恢复</td></tr>
+                    <tr><td>正文</td><td>必填，≤2000 字，纯文本渲染</td><td>不执行脚本、不跳外链</td></tr>
+                  </tbody>
+                </table>
+
+                <h2>2.3 客户端 · 登录 / 首次改密</h2>
+                <ul>
+                  <li>「账号密码」「手机验证码」两个页签，切换页签自动换图形验证码</li>
+                  <li><strong>账号密码登录</strong>：4 位图形验证码点击刷新、一次一用；密码连续错误 5 次锁定账号，需管理端重置密码解锁</li>
+                  <li><strong>手机验证码登录</strong>：先过图形验证码再发 6 位短信码；重发间隔 60 秒；同一手机号、同一 IP 每日各限 20 条（超限按整日冷却）；短信码 5 分钟有效，连错 5 次作废；未绑手机号的账号不发码</li>
+                  <li><strong>登录成功</strong>直接进入系统</li>
+                  <li><strong>会话</strong>：1 小时滑动续期，存浏览器 sessionStorage（刷新不掉线，关闭浏览器后需重新登录）</li>
+                  <li><strong>IP 白名单</strong>：登录请求本身不校验；登录后进入系统时拉取用户信息，若当前 IP 不在该 appKey 白名单，整页阻断，不能进入业务页面；白名单为空视为全部拒绝</li>
+                </ul>
+                <div class="note">以上为原型演示内容，用于比较不同版心下的行宽与表格表现。</div>
+
+                <nav class="pager-bar">
+                  <a>← 2.1 运营位配置</a>
+                  <a>3 异常与边界 →</a>
+                </nav>
+                <section class="rel-sec">
+                  <div class="rel-title">关联工作项 <span class="n">3</span></div>
+                  <div class="rel-chips">
+                    <span class="rel-chip"><span class="s"></span>结算 · 公告停用不可恢复</span>
+                    <span class="rel-chip"><span class="s"></span>客户端 · 短信频控</span>
+                    <span class="rel-chip"><span class="s"></span>登录 · IP 白名单阻断</span>
+                  </div>
+                </section>
+              </article>
+            </div>
+          </div>
+
+          <div class="gutters" id="gutters" aria-hidden="true">
+            <span class="g left" id="gutterL"><span class="tag" id="gutterTagL">留白</span></span>
+            <span class="g right" id="gutterR"><span class="tag" id="gutterTagR" style="right:8px">留白</span></span>
+          </div>
+        </section>
+
+        <!-- 评论 -->
+        <aside class="cmt-panel" aria-label="文档评论">
+          <div class="cmt-head">
+            <span class="t">评论</span>
+            <span class="ur">2 未解决</span>
+            <span class="sp"></span>
+            <button class="ib" type="button" title="收起">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <button class="ib" type="button" title="关闭" id="cmtClose">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+          </div>
+          <div class="cmt-filter">
+            <div class="seg" role="group" aria-label="评论筛选">
+              <button type="button" aria-selected="true">未解决 <span class="n">2</span></button>
+              <button type="button">全部 <span class="n">3</span></button>
+              <button type="button">提到我 <span class="n">0</span></button>
+            </div>
+          </div>
+          <div class="cmt-list">
+            <div class="cmt">
+              <div class="cm-head"><span class="av">孔</span><span class="who">孔祥劲</span><span>10:32</span></div>
+              <div class="bd">「失效时间 ≥ 生效时间」建议改成「必须晚于」，否则同一秒会立刻失效。</div>
+              <div class="bq">发布必须填写生效与失效时间，且失效时间 ≥ 生效时间</div>
+            </div>
+            <div class="cmt">
+              <div class="cm-head"><span class="av">林</span><span class="who">林之澜</span><span>09:58</span></div>
+              <div class="bd">IP 白名单为空视为全部拒绝，这一条要在客户端提示里写清原因，别只给空白页。</div>
+            </div>
+          </div>
+          <div class="cmt-form">
+            <textarea placeholder="写下你的评论，输入 @ 可提及成员"></textarea>
+            <div class="row"><button class="ghost" type="button">附件</button><button class="btn" type="button">发表评论</button></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<p class="footnote">操作：顶栏切换「现状 / 新版」与模拟视口；工具栏「横向箭头」打开版心设置；「收起目录」或打开评论可观察版心自动重算；「标出留白」高亮左右空档。</p>
+
+<script>
+(function(){
+  "use strict";
+
+  var mock = document.getElementById("mock");
+  var wrap = document.getElementById("vpWrap");
+  var card = document.getElementById("readerCard");
+  var body = document.getElementById("rrdBody");
+  var headInner = document.getElementById("rrdHeadInner");
+  var head = document.getElementById("rrdHead");
+  var scrollEl = document.getElementById("readerScroll");
+  var gutters = document.getElementById("gutters");
+  var gutterL = document.getElementById("gutterL");
+  var gutterR = document.getElementById("gutterR");
+  var tagL = document.getElementById("gutterTagL");
+  var tagR = document.getElementById("gutterTagR");
+
+  var state = {
+    mode: "new",
+    vp: 1440,
+    theme: "light",
+    preset: "auto",
+    custom: 1040,
+    zoom: 1,
+    tree: "open",
+    comments: false,
+    gutter: false
+  };
+
+  var PRESET_PX = { narrow: 720, std: 860, wide: 1100 };
+  var AUTO_CAP = 1320;
+  var MIN_TEXT = 480;
+
+  function $(id){ return document.getElementById(id); }
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  function sizeViewport(){
+    mock.style.width = state.vp + "px";
+    var avail = wrap.clientWidth || document.documentElement.clientWidth;
+    var scale = Math.min(1, avail / state.vp);
+    mock.style.transform = "scale(" + scale + ")";
+    wrap.style.height = (mock.offsetHeight * scale) + "px";
+  }
+
+  function currentTextWidth(cardW){
+    var avail = Math.max(MIN_TEXT, cardW - 48);
+    if(state.mode === "old"){
+      return Math.min(state.tree === "open" ? 860 : 1172, avail);
+    }
+    var p = state.preset;
+    var w;
+    if(p === "auto") w = clamp(avail, 860, AUTO_CAP);
+    else if(p === "full") w = avail;
+    else if(p === "custom") w = state.custom;
+    else w = PRESET_PX[p] || 860;
+    return Math.min(w, avail);
+  }
+
+  function applyLayout(){
+    var cardW = card.clientWidth;
+    var scrollW = scrollEl.clientWidth || cardW;
+    if(!cardW) return;
+    var textW = currentTextWidth(scrollW);
+    var bodyW = Math.min(textW + 48, scrollW);
+
+    var shownText = Math.max(0, Math.min(textW, bodyW - 48));
+    body.style.width = (bodyW / state.zoom) + "px";
+    body.style.zoom = state.zoom;
+    headInner.style.maxWidth = shownText + "px";
+    head.style.paddingLeft = "24px";
+    head.style.paddingRight = "24px";
+
+    var headH = head.offsetHeight;
+    mock.style.setProperty("--head-h", headH + "px");
+
+    var gutterLw = Math.max(0, Math.round((scrollW - bodyW) / 2));
+    var gutterRw = Math.max(0, Math.round(cardW - bodyW - gutterLw));
+    gutterL.style.width = gutterLw + "px";
+    gutterR.style.width = gutterRw + "px";
+    tagL.textContent = gutterLw + "px";
+    tagR.textContent = gutterRw + "px";
+    tagL.style.left = "8px";
+    tagR.style.right = "8px";
+    gutterL.style.display = gutterLw > 6 ? "" : "none";
+    gutterR.style.display = gutterRw > 6 ? "" : "none";
+
+    var availText = Math.max(0, scrollW - 48);
+    $("sAvail").textContent = availText + "px";
+    $("sCol").textContent = Math.round(shownText) + "px";
+    $("sChars").textContent = "≈" + Math.round(shownText / 15) + " 字/行";
+    $("sGutter").textContent = (gutterLw + gutterRw) + "px";
+    $("sMode").textContent = state.mode === "old"
+      ? "现状 · 固定 908" + (state.tree === "closed" ? "（宽屏 1220）" : "")
+      : "新版 · " + labelOfPreset();
+
+    $("wpAvail").textContent = "当前可用 " + availText + "px · 实际 " + Math.round(shownText) + "px";
+    $("widthLabel").textContent = state.mode === "old"
+      ? (state.tree === "open" ? "现状 908" : "现状 1220")
+      : labelOfPreset();
+
+    var disabled = state.mode === "old";
+    $("widthBtn").disabled = disabled;
+    $("widthBtn").title = disabled ? "现状固定 908px，切到「新版」可调" : "版心宽度";
+    if(disabled) closePopover();
+  }
+
+  function labelOfPreset(){
+    if(state.preset === "narrow") return "窄 720";
+    if(state.preset === "std") return "标准 860";
+    if(state.preset === "wide") return "宽 1100";
+    if(state.preset === "full") return "铺满";
+    if(state.preset === "custom") return state.custom + "px";
+    return "自适应";
+  }
+
+  function syncPresetUI(){
+    document.querySelectorAll(".opt[data-preset]").forEach(function(btn){
+      var on = state.mode === "new" && btn.getAttribute("data-preset") === state.preset;
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    $("wRange").value = String(state.custom);
+    $("customVal").textContent = state.custom + " px";
+  }
+
+  function closePopover(){
+    $("wp").hidden = true;
+    $("widthBtn").setAttribute("aria-expanded", "false");
+  }
+  function openPopover(){
+    if(state.mode === "old") return;
+    $("wp").hidden = false;
+    $("widthBtn").setAttribute("aria-expanded", "true");
+  }
+
+  /* ---------------- 顶部控制 ---------------- */
+  document.querySelectorAll("#modeSeg button").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.mode = btn.getAttribute("data-mode");
+      document.querySelectorAll("#modeSeg button").forEach(function(b){
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      mock.dataset.mode = state.mode;
+      syncPresetUI();
+      applyLayout();
+    });
+  });
+
+  document.querySelectorAll("#vpSeg button").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.vp = parseInt(btn.getAttribute("data-vp"), 10) || 1440;
+      document.querySelectorAll("#vpSeg button").forEach(function(b){
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      sizeViewport();
+      requestAnimationFrame(applyLayout);
+    });
+  });
+
+  $("themeBtn").addEventListener("click", function(){
+    state.theme = state.theme === "light" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("themeBtn").textContent = state.theme === "light" ? "深色" : "浅色";
+  });
+
+  $("gutterBtn").addEventListener("click", function(){
+    state.gutter = !state.gutter;
+    document.body.classList.toggle("show-gutter", state.gutter);
+    $("gutterBtn").setAttribute("aria-pressed", state.gutter ? "true" : "false");
+  });
+
+  $("resetBtn").addEventListener("click", function(){
+    state.preset = "auto";
+    state.custom = 1040;
+    state.zoom = 1;
+    $("zoomVal").textContent = "100%";
+    syncPresetUI();
+    applyLayout();
+  });
+
+  /* ---------------- 版心 ---------------- */
+  $("widthBtn").addEventListener("click", function(e){
+    e.stopPropagation();
+    if(state.mode === "old") return;
+    if($("wp").hidden) openPopover(); else closePopover();
+  });
+  document.addEventListener("click", function(e){
+    if(!e.target.closest(".width-wrap")) closePopover();
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape") closePopover();
+  });
+
+  document.querySelectorAll(".opt[data-preset]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      state.preset = btn.getAttribute("data-preset");
+      syncPresetUI();
+      applyLayout();
+    });
+  });
+
+  $("wRange").addEventListener("input", function(){
+    state.custom = parseInt(this.value, 10) || 1040;
+    state.preset = "custom";
+    syncPresetUI();
+    applyLayout();
+  });
+
+  $("wReset").addEventListener("click", function(){
+    state.preset = "auto";
+    state.custom = 1040;
+    syncPresetUI();
+    applyLayout();
+  });
+
+  /* ---------------- 目录 / 评论 / 缩放 ---------------- */
+  $("treeCollapse").addEventListener("click", function(){
+    state.tree = "closed";
+    mock.dataset.tree = "closed";
+    requestAnimationFrame(applyLayout);
+  });
+  $("railExpand").addEventListener("click", function(){
+    state.tree = "open";
+    mock.dataset.tree = "open";
+    requestAnimationFrame(applyLayout);
+  });
+  $("btnImmersive").addEventListener("click", function(){
+    state.tree = state.tree === "open" ? "closed" : "open";
+    mock.dataset.tree = state.tree;
+    this.setAttribute("aria-pressed", state.tree === "closed" ? "true" : "false");
+    this.title = state.tree === "closed" ? "展开目录" : "收起目录（沉浸阅读）";
+    requestAnimationFrame(applyLayout);
+  });
+
+  $("btnOutline").addEventListener("click", function(){
+    var panel = $("treePanel");
+    var toOutline = panel.getAttribute("data-panel") !== "outline";
+    if(state.tree === "closed"){
+      state.tree = "open";
+      mock.dataset.tree = "open";
+      $("btnImmersive").setAttribute("aria-pressed", "false");
+    }
+    panel.setAttribute("data-panel", toOutline ? "outline" : "tree");
+    this.setAttribute("aria-pressed", toOutline ? "true" : "false");
+    document.querySelectorAll("[data-panel-btn]").forEach(function(b){
+      b.setAttribute("aria-selected", b.getAttribute("data-panel-btn") === (toOutline ? "outline" : "tree") ? "true" : "false");
+    });
+    requestAnimationFrame(applyLayout);
+  });
+
+  document.querySelectorAll("[data-panel-btn]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var panel = $("treePanel");
+      panel.setAttribute("data-panel", btn.getAttribute("data-panel-btn"));
+      document.querySelectorAll("[data-panel-btn]").forEach(function(b){
+        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      $("btnOutline").setAttribute("aria-pressed", btn.getAttribute("data-panel-btn") === "outline" ? "true" : "false");
+    });
+  });
+
+  function toggleComments(open){
+    state.comments = open;
+    mock.dataset.comments = open ? "open" : "closed";
+    $("btnComments").setAttribute("aria-pressed", open ? "true" : "false");
+    requestAnimationFrame(applyLayout);
+  }
+  $("btnComments").addEventListener("click", function(){
+    toggleComments(mock.dataset.comments !== "open");
+  });
+  $("cmtClose").addEventListener("click", function(){ toggleComments(false); });
+
+  function setZoom(z){
+    state.zoom = Math.round(clamp(z, 0.8, 2) * 10) / 10;
+    $("zoomVal").textContent = Math.round(state.zoom * 100) + "%";
+    applyLayout();
+  }
+  $("zoomOut").addEventListener("click", function(){ setZoom(state.zoom - 0.1); });
+  $("zoomIn").addEventListener("click", function(){ setZoom(state.zoom + 0.1); });
+  $("zoomVal").addEventListener("click", function(){ setZoom(1); });
+
+  /* ---------------- 初始化与尺寸变化 ---------------- */
+  function syncTopUI(){
+    document.querySelectorAll("#modeSeg button").forEach(function(b){
+      b.setAttribute("aria-selected", b.getAttribute("data-mode") === state.mode ? "true" : "false");
+    });
+    document.querySelectorAll("#vpSeg button").forEach(function(b){
+      b.setAttribute("aria-selected", parseInt(b.getAttribute("data-vp"), 10) === state.vp ? "true" : "false");
+    });
+    $("btnImmersive").setAttribute("aria-pressed", state.tree === "closed" ? "true" : "false");
+    $("btnComments").setAttribute("aria-pressed", state.comments ? "true" : "false");
+  }
+
+  function applyQuery(){
+    var q;
+    try{ q = new URLSearchParams(location.search); }catch(e){ return; }
+    if(!q || !q.toString()) return;
+    if(q.get("mode") === "old"){ state.mode = "old"; mock.dataset.mode = "old"; }
+    var vp = parseInt(q.get("vp"), 10);
+    if(vp) state.vp = vp;
+    var preset = q.get("preset");
+    if(preset) state.preset = preset;
+    var cs = parseInt(q.get("custom"), 10);
+    if(cs) state.custom = cs;
+    if(q.get("tree") === "closed"){ state.tree = "closed"; mock.dataset.tree = "closed"; }
+    if(q.get("comments") === "1"){ state.comments = true; mock.dataset.comments = "open"; }
+    if(q.get("gutter") === "1"){
+      state.gutter = true;
+      document.body.classList.add("show-gutter");
+      $("gutterBtn").setAttribute("aria-pressed", "true");
+    }
+    if(q.get("theme") === "dark"){
+      state.theme = "dark";
+      document.documentElement.setAttribute("data-theme", "dark");
+      $("themeBtn").textContent = "浅色";
+    }
+    syncTopUI();
+    if(q.get("wp") === "1") openPopover();
+  }
+
+  function boot(){
+    applyQuery();
+    syncTopUI();
+    syncPresetUI();
+    sizeViewport();
+    requestAnimationFrame(function(){
+      applyLayout();
+      sizeViewport();
+    });
+  }
+
+  if(document.fonts && document.fonts.ready){
+    document.fonts.ready.then(boot);
+  } else {
+    boot();
+  }
+
+  var t = null;
+  window.addEventListener("resize", function(){
+    clearTimeout(t);
+    t = setTimeout(function(){
+      sizeViewport();
+      applyLayout();
+    }, 80);
+  });
+
+  if(window.ResizeObserver){
+    new ResizeObserver(function(){
+      requestAnimationFrame(applyLayout);
+    }).observe(card);
+  }
+})();
+</script>
+</body>
+</html>

@@ -2408,7 +2408,7 @@ function syncDocZoomUI(){
   });
   var wide = docWidePref();
   root.querySelectorAll("[data-rrd-wide]").forEach(function(b){
-    var tip = wide ? "展开目录" : "收起目录（正文占满宽度）";
+    var tip = wide ? "展开目录" : "收起目录（沉浸阅读）";
     b.setAttribute("aria-pressed", wide ? "true" : "false");
     b.setAttribute("data-tip", tip);
     b.setAttribute("aria-label", tip);
@@ -2452,6 +2452,7 @@ function applyDocWideState(){
   split.classList.toggle("wide", docWidePref() && !!splitDocId && !isMobile());
   applyRrdTreeFold();
   syncDocZoomUI();
+  refreshDocWidthAvail();
 }
 function toggleDocWide(){
   if(!splitDocId) return;
@@ -2467,6 +2468,142 @@ function docZoomControlHTML(){
 }
 function docZoomLabel(){
   return Math.round(docZoomPref() * 100) + "%";
+}
+
+/* ---------- 阅读版心宽度（只作用于阅读正文；编辑画布固定 960，表格文档不显示入口） ---------- */
+
+var DOC_WIDTH_KEY = "ds.reqDocWidth";
+var DOC_WIDTH_CUSTOM_KEY = "ds.reqDocWidthCustom";
+var DOC_WIDTH_MIN = 560, DOC_WIDTH_MAX = 1600, DOC_WIDTH_CUSTOM_DEFAULT = 1040;
+/* 版心容器 = 文字列 + 左右各 24px 正文留白 */
+var DOC_WIDTH_PAD = 48, DOC_WIDTH_AUTO_CAP = 1320;
+var DOC_WIDTH_PRESETS = { narrow: 720, std: 860, wide: 1100 };
+var docWidthCustomCache = null;
+
+function docWidthPref(){
+  var v = "auto";
+  try{
+    var saved = localStorage.getItem(DOC_WIDTH_KEY);
+    if(saved === "narrow" || saved === "std" || saved === "wide" || saved === "auto" || saved === "full" || saved === "custom") v = saved;
+  }catch(e){ /* 隐私模式忽略 */ }
+  return v;
+}
+function docWidthCustomPref(){
+  if(docWidthCustomCache != null) return docWidthCustomCache;
+  var v = DOC_WIDTH_CUSTOM_DEFAULT;
+  try{
+    var saved = parseInt(localStorage.getItem(DOC_WIDTH_CUSTOM_KEY), 10);
+    if(isFinite(saved)) v = saved;
+  }catch(e){ /* 隐私模式忽略 */ }
+  docWidthCustomCache = Math.max(DOC_WIDTH_MIN, Math.min(DOC_WIDTH_MAX, v));
+  return docWidthCustomCache;
+}
+/** 预设值都是文字列宽；自适应交给 CSS 上限（1320），铺满取 100% 跟随可用宽度 */
+function docWidthCSS(){
+  var p = docWidthPref();
+  if(p === "full") return "100%";
+  if(p === "auto") return (DOC_WIDTH_AUTO_CAP + DOC_WIDTH_PAD) + "px";
+  var text = p === "custom" ? docWidthCustomPref() : DOC_WIDTH_PRESETS[p];
+  return (text + DOC_WIDTH_PAD) + "px";
+}
+function docWidthLabel(){
+  var p = docWidthPref();
+  if(p === "narrow") return "窄 720";
+  if(p === "std") return "标准 860";
+  if(p === "wide") return "宽 1100";
+  if(p === "full") return "铺满";
+  if(p === "custom") return docWidthCustomPref() + "px";
+  return "自适应";
+}
+/** 变量挂在视图根节点上：阅读容器每次重绘都会重建，挂根节点才能一直生效 */
+function applyDocWidth(){
+  var root = $("view-requirements");
+  if(root) root.style.setProperty("--doc-w", docWidthCSS());
+  syncDocWidthUI();
+}
+function setDocWidthPref(next){
+  if(next !== "narrow" && next !== "std" && next !== "wide" && next !== "auto" && next !== "full" && next !== "custom") return;
+  try{ localStorage.setItem(DOC_WIDTH_KEY, next); }catch(e){ /* 隐私模式忽略 */ }
+  applyDocWidth();
+}
+function setDocWidthCustom(px){
+  var v = Math.round(Math.max(DOC_WIDTH_MIN, Math.min(DOC_WIDTH_MAX, px)) / 20) * 20;
+  docWidthCustomCache = v;
+  try{
+    localStorage.setItem(DOC_WIDTH_CUSTOM_KEY, String(v));
+    localStorage.setItem(DOC_WIDTH_KEY, "custom");
+  }catch(e){ /* 隐私模式忽略 */ }
+  applyDocWidth();
+}
+function docWidthOptHTML(key, name, note, viz, desc, full){
+  var on = docWidthPref() === key;
+  return '<button class="dw-opt' + (full ? " full" : "") + '" type="button" data-doc-width-set="' + key + '" aria-pressed="' + (on ? "true" : "false") + '">' +
+    '<span class="dw-opt-t">' + name + ' <em>' + note + '</em></span>' +
+    '<span class="dw-opt-viz"' + (viz ? ' style="width:' + viz + '"' : '') + '></span>' +
+    '<span class="dw-opt-d">' + desc + '</span>' +
+  '</button>';
+}
+function docWidthControlHTML(){
+  return '<span class="dw-wrap">' +
+    '<button class="dw-btn" type="button" data-doc-width-btn aria-haspopup="dialog" aria-expanded="false" title="版心宽度 · 只作用于正文文字列">' +
+      icon("width", 14) + '<span class="dw-btn-label" data-doc-width-label>' + esc(docWidthLabel()) + '</span>' +
+    '</button>' +
+    '<div class="dw-pop" id="rrdWidthPop" role="dialog" aria-label="版心宽度设置" hidden>' +
+      '<div class="dw-pop-head"><b>版心宽度</b><span>只作用于正文文字列</span></div>' +
+      '<div class="dw-grid">' +
+        docWidthOptHTML("narrow", "窄", "720", "44%", "长文阅读 · 约 48 字/行") +
+        docWidthOptHTML("std", "标准", "860", "53%", "与改版前文字列一致") +
+        docWidthOptHTML("wide", "宽", "1100", "68%", "规格 / 表格 / 代码") +
+        docWidthOptHTML("auto", "自适应", "≤1320", "80%", "随窗口加宽，默认") +
+        docWidthOptHTML("full", "铺满", "可用宽度", "", "不留边距 · 超宽屏慎用", true) +
+      '</div>' +
+      '<div class="dw-custom">' +
+        '<div class="dw-custom-head"><b>自定义</b><span data-doc-width-custom-val>' + docWidthCustomPref() + ' px</span></div>' +
+        '<input type="range" min="' + DOC_WIDTH_MIN + '" max="' + DOC_WIDTH_MAX + '" step="20" value="' + docWidthCustomPref() + '" data-doc-width-range aria-label="自定义版心宽度">' +
+      '</div>' +
+      '<div class="dw-foot"><span data-doc-width-avail>当前可用 –</span>' +
+        '<button type="button" data-doc-width-reset>恢复默认</button></div>' +
+    '</div>' +
+  '</span>';
+}
+function syncDocWidthUI(){
+  var root = $("view-requirements");
+  if(!root) return;
+  var label = docWidthLabel(), p = docWidthPref();
+  root.querySelectorAll("[data-doc-width-label]").forEach(function(el){ el.textContent = label; });
+  root.querySelectorAll("[data-doc-width-set]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.getAttribute("data-doc-width-set") === p ? "true" : "false");
+  });
+  var range = root.querySelector("[data-doc-width-range]");
+  if(range) range.value = String(docWidthCustomPref());
+  var cv = root.querySelector("[data-doc-width-custom-val]");
+  if(cv) cv.textContent = docWidthCustomPref() + " px";
+  refreshDocWidthAvail();
+}
+function refreshDocWidthAvail(){
+  var el = document.querySelector("[data-doc-width-avail]");
+  if(!el) return;
+  var body = $("reqDocReaderBody"), host = body && body.parentElement;
+  var avail = host ? Math.max(0, host.clientWidth - DOC_WIDTH_PAD) : 0;
+  if(!avail){ el.textContent = "当前可用 –"; return; }
+  var p = docWidthPref();
+  var cap = p === "full" ? avail : (p === "auto" ? DOC_WIDTH_AUTO_CAP : (p === "custom" ? docWidthCustomPref() : DOC_WIDTH_PRESETS[p]));
+  el.textContent = "当前可用 " + avail + "px · 文字列 " + Math.min(avail, cap) + "px";
+}
+function openDocWidthMenu(){
+  var pop = $("rrdWidthPop");
+  if(!pop) return;
+  pop.hidden = false;
+  var btn = pop.parentElement && pop.parentElement.querySelector("[data-doc-width-btn]");
+  if(btn) btn.setAttribute("aria-expanded", "true");
+  syncDocWidthUI();
+}
+function closeDocWidthMenu(){
+  var pop = $("rrdWidthPop");
+  if(!pop || pop.hidden) return;
+  pop.hidden = true;
+  var btn = pop.parentElement && pop.parentElement.querySelector("[data-doc-width-btn]");
+  if(btn) btn.setAttribute("aria-expanded", "false");
 }
 
 /* ---------- 阅读：左侧文档树 + 右侧正文 ---------- */
@@ -4173,9 +4310,10 @@ function renderReqDocReader(doc){
       '<span class="rrd-acts">' +
           docZoomControlHTML() +
           '<span class="vdiv" aria-hidden="true"></span>' +
+          (doc.format === "sheet" ? '' : docWidthControlHTML() + '<span class="vdiv" aria-hidden="true"></span>') +
           (doc.format === "sheet" ? '' :
             '<button class="btn sm ghost ibtn" type="button" data-rrd-toc aria-pressed="false" data-tip="查看文档大纲" aria-label="查看文档大纲">' + icon("listUl", 15) + '</button>') +
-          '<button class="btn sm ghost ibtn" type="button" data-rrd-wide aria-pressed="false" data-tip="宽屏阅读（收起左侧文档树）" aria-label="宽屏阅读">' + icon("expand", 15) + '</button>' +
+          '<button class="btn sm ghost ibtn" type="button" data-rrd-wide aria-pressed="false" data-tip="沉浸阅读（收起左侧文档树）" aria-label="沉浸阅读（收起左侧文档树）">' + icon("expand", 15) + '</button>' +
           '<span class="vdiv" aria-hidden="true"></span>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-comments="' + esc(doc.id) + '" id="rrdCommentsBtn" aria-pressed="' + (rrdCommentsOpen ? "true" : "false") + '" data-tip="评论 · ' + rrdActTip + '" aria-label="评论">' + icon("comment", 15) + '<span class="rrd-cnt" id="rrdCommentsBadge" hidden></span></button>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-history="' + esc(doc.id) + '" data-can-restore="' + (canBody ? "1" : "0") + '" data-tip="历史版本" aria-label="历史版本">' + icon("clock", 15) + '</button>' +
@@ -4299,6 +4437,7 @@ function renderReqDocReader(doc){
     '</aside>';
   mountRrdChrome(box);
   syncDocZoomUI();
+  syncDocWidthUI();
   syncRrdTocToggle(box);
   UI.wireTooltips(box);
   UI.wireTooltips($("rrdBar"));
@@ -14761,6 +14900,24 @@ function populateReqDocSelect(keep){
     else if(act === "in") zoomDocBy(DOC_ZOOM_STEP);
     else resetDocZoom();
   });
+  /* 版心宽度：按钮开合、预设、自定义滑杆、恢复默认；阅读工具条每次重绘都会重建，同样用委托 */
+  document.addEventListener("click", function(e){
+    if(e.target.closest("#view-requirements [data-doc-width-btn]")){
+      var pop = $("rrdWidthPop");
+      if(pop && !pop.hidden) closeDocWidthMenu(); else openDocWidthMenu();
+      return;
+    }
+    var set = e.target.closest("#view-requirements [data-doc-width-set]");
+    if(set){ setDocWidthPref(set.getAttribute("data-doc-width-set")); return; }
+    if(e.target.closest("#view-requirements [data-doc-width-reset]")){ setDocWidthPref("auto"); return; }
+    var wp = $("rrdWidthPop");
+    if(wp && !wp.hidden && !e.target.closest(".dw-wrap")) closeDocWidthMenu();
+  });
+  document.addEventListener("input", function(e){
+    var wr = e.target.closest("#view-requirements [data-doc-width-range]");
+    if(!wr) return;
+    setDocWidthCustom(parseInt(wr.value, 10));
+  });
   /* 粘贴纯文本开关（本机偏好，富文本编辑器粘贴时生效） */
   refreshReqDocPastePlainUI();
   document.addEventListener("click", function(e){
@@ -14781,6 +14938,7 @@ function populateReqDocSelect(keep){
   if($("reqDocReader")) $("reqDocReader").addEventListener("wheel", docWheelHandler, { passive: false });
   if($("reqDocEditPage")) $("reqDocEditPage").addEventListener("wheel", docWheelHandler, { passive: false });
   applyDocZoom();
+  applyDocWidth();
 
   /* 阅读正文与历史版本图片点击放大：站内附件图与内联/外链图都能开灯箱；套了链接的图不拦，交给链接本身 */
   document.addEventListener("click", function(e){
@@ -14842,12 +15000,12 @@ function populateReqDocSelect(keep){
       && !e.target.closest("[data-rrd-ai]") && !aiMenu.contains(e.target)) closeRrdAiMenu();
   });
   document.addEventListener("keydown", function(e){
-    if(e.key === "Escape"){ closeRrdMore(); closeRrdAiMenu(); }
+    if(e.key === "Escape"){ closeRrdMore(); closeRrdAiMenu(); closeDocWidthMenu(); }
   });
 
   /* 阅读大纲跟随滚动：滚动发生在 .view 容器里，用捕获阶段接住任意容器滚动 */
   document.addEventListener("scroll", scheduleRrdTocActive, true);
-  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); });
+  window.addEventListener("resize", function(){ scheduleRrdTocActive(); applyDocWideState(); refreshDocWidthAvail(); });
   /* 关标签页/刷新时把最后的阅读位置存下来（滚动里的 600ms 防抖可能来不及触发） */
   window.addEventListener("pagehide", function(){ saveRrdPosNow(); });
 

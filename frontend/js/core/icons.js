@@ -74,6 +74,8 @@
     rotateRight: function (s) { return svg(s, '<path d="M16.4 10a6.4 6.4 0 1 1-1.9-4.6"/><path d="M16.6 3.6v4.2h-4.2"/>'); },
     filter: function (s) { return svg(s, '<path d="M3.6 6.2h12.8M5.8 10h8.4M8 13.8h4"/>'); },
     sort: function (s) { return svg(s, '<path d="M6 4.4v11.2M6 15.6 3.6 13.2M6 15.6l2.4-2.4M14 15.6V4.4M14 4.4l-2.4 2.4M14 4.4l2.4 2.4"/>'); },
+    /* 版心宽度：一条中线 + 左右向外箭头 */
+    width: function (s) { return svg(s, '<path d="M3.4 10h13.2"/><path d="M6.6 6.8 3.4 10l3.2 3.2"/><path d="M13.4 6.8l3.2 3.2-3.2 3.2"/>'); },
     close: function (s) { return svg(s, '<path d="M3 3l14 14M17 3 3 17"/>', 1.8); },
     edit: function (s) { return svg(s, '<path d="M13.6 3.2l3.2 3.2L7 16.2l-4.2.8.8-4.2Z"/><path d="M12.2 4.6l3.2 3.2"/>'); },
     copy: function (s) { return svg(s, '<rect x="7.2" y="7.2" width="9.4" height="9.4" rx="2.2"/><path d="M12.8 4.2H5.4a2 2 0 0 0-2 2v7.4"/>'); },
