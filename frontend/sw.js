@@ -60,6 +60,7 @@ var SHELL = [
   "js/core/attach-kit.js",
   "js/core/assistant.js",
   "js/core/ai-field.js",
+  "js/core/ai-req.js",
   "js/core/ai-continue.js",
   "js/core/ai-prd.js",
   "js/core/ai-doc-compose.js",
