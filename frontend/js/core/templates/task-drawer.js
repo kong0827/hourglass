@@ -203,6 +203,21 @@ export var TASK_DRAWER_HTML = `<!-- ==================== 任务详情抽屉（§
             </div>
           </div>
 
+          <!-- 缺陷信息（阅读态）：与编辑态 #fDefect 同源字段；新建时填过，打开后必须能看到 -->
+          <section class="read-card read-defect" id="readDefectCard" hidden>
+            <div class="read-card-head"><h3>缺陷信息</h3></div>
+            <dl class="read-evidence read-defect-meta">
+              <dt>严重度</dt><dd id="readDefectSeverity">—</dd>
+              <dt>发现版本</dt><dd id="readDefectVersion">—</dd>
+              <dt>发现环境</dt><dd id="readDefectEnvironment">—</dd>
+              <dt>回归状态</dt><dd id="readDefectRegression">—</dd>
+            </dl>
+            <div class="read-defect-repro">
+              <span class="read-defect-k">复现步骤</span>
+              <div class="read-defect-text" id="readDefectRepro"></div>
+            </div>
+          </section>
+
           <!-- 被阻塞时才出现：卡点原因与解除入口，常规工作项不占位 -->
           <section class="read-card read-blocked" id="readBlockedCard" hidden>
             <div class="read-card-head">

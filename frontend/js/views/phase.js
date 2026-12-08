@@ -7286,7 +7286,7 @@ function ensureVersionOptions(keep, taskId){
    计划版本额外纳入覆盖本项目的集级版本，否则集级版本只能看到原始 ID、无法挂接。 */
 function ensureFoundVersionOptions(keep){
   var sel = $("iFoundVersion");
-  if(!sel) return;
+  if(!sel) return Promise.resolve();
   var reqId = $("iReq") ? $("iReq").value : "";
   var seq = rt.taskFormSeq;
   var editingId = rt.editingId;
@@ -7299,10 +7299,10 @@ function ensureFoundVersionOptions(keep){
   if(!reqId){
     sel.innerHTML = '<option value="">暂未定位</option>';
     sel.setAttribute("data-ready", "1");
-    return;
+    return Promise.resolve();
   }
   sel.innerHTML = '<option value="">版本加载中…</option>';
-  fetchVersions(reqId).then(function(vs){
+  return fetchVersions(reqId).then(function(vs){
     if(!stillCurrent()) return;
     var html = '<option value="">暂未定位</option>';
     vs.forEach(function(v){ html += '<option value="' + esc(v.id) + '">' + esc(v.name) + '</option>'; });
@@ -7313,7 +7313,10 @@ function ensureFoundVersionOptions(keep){
     sel.setAttribute("data-ready", "1");
   }).catch(function(){
     if(!stillCurrent()) return;
-    sel.innerHTML = '<option value="">暂未定位</option>';
+    /* 失败也给出终态：顺手保留已选值，避免编辑保存把发现版本清空；阅读态不再卡在「加载中…」 */
+    sel.innerHTML = '<option value="' + esc(keep || "") + '">' + (keep ? "版本信息加载失败" : "暂未定位") + '</option>';
+    sel.value = keep || "";
+    sel.setAttribute("data-ready", "1");
   });
 }
 function ensureEpicOptions(keep, taskId){

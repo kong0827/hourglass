@@ -25,7 +25,7 @@ import { buildNlChanges, demandLabel, fmtDue, loadNlContext, parseTaskCommand } 
 import { taskPayloadWith } from "./shortcuts.js";
 import { guard, serverDecision } from "./transitions.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "./ui.js";
-import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
+import { isHtml, normalizedIds, taskVersionIds, taskVersionsText, taskVersionLinksHTML, assocLinkHTML, sameIds, selectedVersionIds, taskPublicationHTML, releaseSnapshotHTML, fmtReleaseTime, itemNoText, COLUMNS, CAT_DEFAULT_COLOR, ITEM_TYPE_DESCS, PRIORITIES, avatarHTML, colMeta, dayDiff, docTypeName, duePresetDate, elapsedText, spanText, fmtMinutes, fmtMinutesShort, fmtSize, fmtShortMD, fmtTs, itemTypeInfoHTML, pad2, parseDate, priColor, priName, severityBadgeHTML, startPresetDate, versionPhaseInfoHTML, weekdayCN } from "../lib/format.js";
 import { GS } from "../lib/gantt-shared.js";
 import { loadBoard, loadReqs } from "../views/board.js";
 import { loadView, viewModule } from "./view-loader.js";
@@ -943,12 +943,40 @@ function renderReadView(){
   if(drawerMode !== "read" || !rt.editingId) return;
   syncDrawerFacts();
   renderReadTestCard();
+  renderReadDefect();
   renderReadDesc();
   renderReadChecklist();
   renderReadEvidence();
   renderReadAssoc();
   renderReadActivity();
   syncDrawerCounts();
+}
+/* 阅读态缺陷卡：字段与编辑态 #fDefect 同源，避免「新建填了、打开看不到」 */
+var REGRESSION_LABELS = { pending:"待回归", passed:"回归通过", failed:"回归失败" };
+function renderReadDefect(){
+  var card = $("readDefectCard");
+  if(!card) return;
+  var t = readTask();
+  var isBug = ((iItemType && iItemType.value) || t.itemType || "task") === "bug";
+  card.hidden = !isBug;
+  if(!isBug) return;
+  var sev = (iSeverity && iSeverity.value) || t.severity || "";
+  if($("readDefectSeverity")) $("readDefectSeverity").innerHTML = severityBadgeHTML(sev) || "—";
+  var foundSel = $("iFoundVersion"), versionText = "";
+  if(foundSel) versionText = foundSel.getAttribute("data-ready")
+    ? (selText("iFoundVersion") || "未填写")
+    : (t.foundVersionId ? "加载中…" : "未填写");
+  if($("readDefectVersion")) $("readDefectVersion").textContent = versionText || "未填写";
+  var env = ((iEnvironment && iEnvironment.value) || t.environment || "").trim();
+  if($("readDefectEnvironment")) $("readDefectEnvironment").textContent = env || "未填写";
+  var reg = (iRegression && iRegression.value) || t.regressionStatus || "";
+  if($("readDefectRegression")) $("readDefectRegression").textContent = REGRESSION_LABELS[reg] || "未开始";
+  var repro = ((iReproSteps && iReproSteps.value) || t.reproduceSteps || "").trim();
+  var reproEl = $("readDefectRepro");
+  if(reproEl){
+    reproEl.textContent = repro || "未填写";
+    reproEl.classList.toggle("is-empty", !repro);
+  }
 }
 /* 任务描述富文本编辑器（SunEditor） */
 var taskDescEditor = null, taskDescEditorPromise = null, pendingTaskDesc = null, pendingDescReadOnly = null,
@@ -1672,8 +1700,12 @@ function ensureFoundVersion(keep){
   if(sel) sel.removeAttribute("data-ready");
   var seq = rt.taskFormSeq, editingId = rt.editingId, reqId = currentReqId();
   loadView("phase").then(function(m){
-    if(assocStillCurrent(seq, editingId, reqId)) m.ensureFoundVersionOptions(keep || "");
-  });
+    if(!assocStillCurrent(seq, editingId, reqId)) return null;
+    return m.ensureFoundVersionOptions(keep || "").then(function(){
+      /* 发现版本名称异步就绪后补渲染阅读态缺陷卡 */
+      if(assocStillCurrent(seq, editingId, reqId) && drawerMode === "read") renderReadView();
+    });
+  }).catch(function(){ /* noop */ });
 }
 var fDefect = $("fDefect"), iItemType = $("iItemType"), iSeverity = $("iSeverity");
 var iEnvironment = $("iEnvironment"), iReproSteps = $("iReproSteps"), iRegression = $("iRegression");

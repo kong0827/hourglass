@@ -2615,6 +2615,14 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .read-evidence{display:grid;grid-template-columns:auto minmax(0,1fr);gap:7px 12px;margin:0;font-size:13px;}
 .read-evidence dt{color:var(--text-3);white-space:nowrap;}
 .read-evidence dd{margin:0;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+/* 阅读态缺陷信息：与编辑态 #fDefect 同源字段；复现步骤保留换行 */
+.read-defect-meta{margin-bottom:10px;}
+.read-defect-meta dd{white-space:normal;overflow:visible;text-overflow:clip;}
+.read-defect-repro{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;
+  padding-top:10px;border-top:1px solid var(--border);font-size:13px;}
+.read-defect-k{color:var(--text-3);white-space:nowrap;}
+.read-defect-text{color:var(--text-2);line-height:1.65;white-space:pre-wrap;word-break:break-word;}
+.read-defect-text.is-empty{color:var(--text-3);}
 /* 交付证据 / 关联摘要穿透：可点 dd 用主色 + 下划线暗示，焦点环与读数带一致 */
 .read-evidence dd.ev-link{cursor:pointer;color:var(--primary-fg);border-radius:var(--r-xs);
   transition:color var(--dur-fast) var(--ease-out);}
