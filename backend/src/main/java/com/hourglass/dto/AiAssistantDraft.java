@@ -241,7 +241,7 @@ public class AiAssistantDraft {
     private List<String> backfillTaskTitles = new ArrayList<String>();
 
     /* ---- 版本聚合带入：attach_version_demands / attach_demand_tasks / attach_version_cases ---- */
-    /** 版本工作项对应的需求：逐条带状态与将执行的动作（attach / candidate / plan / skip） */
+    /** 版本工作项对应的需求：逐条带状态与将执行的动作（candidate / plan） */
     private List<String> attachDemandIds = new ArrayList<String>();
     private List<String> attachDemandTitles = new ArrayList<String>();
     private List<String> attachDemandStatuses = new ArrayList<String>();
@@ -250,6 +250,7 @@ public class AiAssistantDraft {
     /** 版本需求下的工作项：补进版本范围 */
     private List<String> attachTaskIds = new ArrayList<String>();
     private List<String> attachTaskTitles = new ArrayList<String>();
+    private List<String> attachTaskSkipped = new ArrayList<String>();
     /** 版本工作项关联的用例：带入版本下已存在测试计划 */
     private List<String> attachPlanIds = new ArrayList<String>();
     private List<String> attachPlanTitles = new ArrayList<String>();

@@ -1873,6 +1873,7 @@ function normalizeDraft(d){
     attachDemandSkipped: list(d.attachDemandSkipped),
     attachTaskIds: list(d.attachTaskIds),
     attachTaskTitles: list(d.attachTaskTitles),
+    attachTaskSkipped: list(d.attachTaskSkipped),
     attachPlanIds: list(d.attachPlanIds),
     attachPlanTitles: list(d.attachPlanTitles),
     attachPlanCaseCounts: list(d.attachPlanCaseCounts),
@@ -2334,16 +2335,18 @@ function attachDemandBody(){
 function attachTaskBody(){
   var html = scopeVersionField();
   var ids = draft.attachTaskIds || [];
+  var skipped = draft.attachTaskSkipped || [];
   if(!ids.length){
-    return html + '<div class="ai-target"><div class="ai-target-meta">版本需求下的工作项都已在版本范围内。</div></div>';
+    return html + (skipped.length ? skippedNote(skipped) :
+      '<div class="ai-target"><div class="ai-target-meta">版本需求下的工作项都已在版本范围内。</div></div>');
   }
   var rows = ids.map(function(id, i){
     return '<label class="ai-check"><input type="checkbox" data-ai-attach-task value="' + esc(id) + '" checked /> ' +
       esc((draft.attachTaskTitles || [])[i] || id) + '</label>';
   }).join("");
   return html + '<div class="ai-draft-desc">把已排到本版本的需求下的工作项补进版本范围（' + ids.length +
-    ' 个），已在范围内的自动跳过。</div><div class="ai-field"><span>待补进工作项</span><div class="ai-checks">' +
-    rows + '</div></div>';
+    ' 个），已取消和已在范围内的自动跳过。</div><div class="ai-field"><span>待补进工作项</span><div class="ai-checks">' +
+    rows + '</div></div>' + (skipped.length ? skippedNote(skipped) : "");
 }
 
 function attachCaseBody(){

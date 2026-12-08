@@ -2329,13 +2329,41 @@ public class AiAssistantService {
         d.setVersionId(version.getId());
         d.setVersionTitle(version.getName());
         if ("attach_version_demands".equals(intent)) {
-            fillAttachDemands(d, workspaceId, userId, version);
+            String blocked = versionAttachBlockedReason(version);
+            if (blocked != null) {
+                addAttachSkip(d, nz(version.getName()), blocked);
+            } else {
+                fillAttachDemands(d, workspaceId, userId, version);
+            }
         } else if ("attach_demand_tasks".equals(intent)) {
-            fillAttachTasks(d, workspaceId, userId, version);
+            String blocked = versionAttachBlockedReason(version);
+            if (blocked == null && !projectAccess.canWrite(workspaceId, userId, version.getReqId())) {
+                blocked = "没有版本所属项目的写权限";
+            }
+            if (blocked != null) {
+                addAttachSkip(d, nz(version.getName()), blocked);
+            } else {
+                fillAttachTasks(d, workspaceId, userId, version);
+            }
         } else {
             fillAttachCases(d, workspaceId, userId, version);
         }
         return d;
+    }
+
+    /** 已发布/关闭/取消或已有成功正式发布的版本不再接受需求与范围调整，预览先拦，确认执行时再拦一次 */
+    private static String versionAttachBlockedReason(ProjectVersion version) {
+        if (version == null) {
+            return null;
+        }
+        if ("released".equals(version.getStatus()) || version.getReleasedAt() != null
+                || "closed".equals(version.getStatus()) || "canceled".equals(version.getStatus())) {
+            return "版本已发布、关闭或取消，不能再关联需求或调整范围";
+        }
+        if (Boolean.TRUE.equals(version.getContentLocked())) {
+            return "版本已有成功正式发布，内容已冻结，不能再关联需求或调整范围";
+        }
+        return null;
     }
 
     private void fillAttachDemands(AiAssistantDraft d, String workspaceId, String userId, ProjectVersion version) {
@@ -2360,24 +2388,33 @@ public class AiAssistantService {
             String action = null;
             String skip = null;
             if ("review".equals(status)) {
-                if (version.getId().equals(demand.getCandidateVersionId())) {
+                String candidate = Texts.trimToNull(demand.getCandidateVersionId());
+                if (version.getId().equals(candidate)) {
                     skip = "已在版本候选";
+                } else if (candidate != null) {
+                    /* 候选版本也是另一版本的意向，静默改绑会让那边的候选清单凭空变化 */
+                    skip = "已在其他版本的候选，需人工确认";
                 } else if (!Boolean.TRUE.equals(demand.getCanSchedule())) {
                     skip = "无排期权限";
                 } else {
                     action = "candidate";
                 }
             } else if ("pass".equals(status)) {
-                if (version.getId().equals(demand.getVersionId())) {
+                String planned = Texts.trimToNull(demand.getVersionId());
+                if (version.getId().equals(planned)) {
                     skip = "已排入本版本";
+                } else if (planned != null) {
+                    skip = "已排到其他版本，需人工调期";
                 } else if (!Boolean.TRUE.equals(demand.getCanSchedule())) {
                     skip = "无排期权限";
                 } else {
                     action = "plan";
                 }
             } else if ("plan".equals(status)) {
-                skip = version.getId().equals(demand.getVersionId())
-                        ? "已排入本版本" : "已排到其他版本，需人工调期";
+                skip = version.getId().equals(demand.getVersionId()) ? "已排入本版本"
+                        : (Texts.trimToNull(demand.getVersionId()) == null
+                                ? "已排期但没有绑定版本，需人工重新排期"
+                                : "已排到其他版本，需人工调期");
             } else if ("done".equals(status)) {
                 skip = "已完成";
             } else {
@@ -2430,7 +2467,9 @@ public class AiAssistantService {
                     if (d.getAttachTaskIds().size() >= 100) {
                         break;
                     }
-                    if (!pid.equals(Texts.trimToNull(t.getReqId()))
+                    /* 已取消工作项不占版本内容；非本需求项目或已在范围内的跳过 */
+                    if ("canceled".equals(t.getBoardColumn())
+                            || !pid.equals(Texts.trimToNull(t.getReqId()))
                             || current.contains(t.getId()) || !seen.add(t.getId())) {
                         continue;
                     }
@@ -2438,6 +2477,9 @@ public class AiAssistantService {
                     d.getAttachTaskTitles().add(nz(t.getTitle()));
                 }
             }
+        }
+        if (d.getAttachTaskIds().isEmpty() && d.getAttachTaskSkipped().isEmpty()) {
+            d.getAttachTaskSkipped().add("没有需要补进版本范围的工作项");
         }
     }
 
@@ -2498,13 +2540,14 @@ public class AiAssistantService {
     }
 
     private static void addAttachSkip(AiAssistantDraft d, String name, String reason) {
-        if (d.getAttachPlanSkipped().size() >= 20 && d.getAttachDemandSkipped().size() >= 20) {
-            return;
-        }
         String text = "「" + Texts.cut(nz(name), 30) + "」" + reason;
         if ("attach_version_cases".equals(d.getAction())) {
             if (d.getAttachPlanSkipped().size() < 20) {
                 d.getAttachPlanSkipped().add(text);
+            }
+        } else if ("attach_demand_tasks".equals(d.getAction())) {
+            if (d.getAttachTaskSkipped().size() < 20) {
+                d.getAttachTaskSkipped().add(text);
             }
         } else if (d.getAttachDemandSkipped().size() < 20) {
             d.getAttachDemandSkipped().add(text);
@@ -5324,33 +5367,33 @@ public class AiAssistantService {
     }
 
     private void previewAttachVersionDemands(AiAssistantPreview out, AiAssistantDraft draft) {
-        out.getChanges().add(change("version", "版本", null, draft.getVersionTitle()));
+        out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
         for (int i = 0; i < draft.getAttachDemandIds().size(); i++) {
             String action = draft.getAttachDemandActions().size() > i ? draft.getAttachDemandActions().get(i) : null;
             String status = draft.getAttachDemandStatuses().size() > i ? draft.getAttachDemandStatuses().get(i) : null;
-            String label = "plan".equals(action) ? "排期到本版本" : "列入版本候选";
-            out.getChanges().add(change("demand", label, status,
-                    draft.getAttachDemandTitles().get(i)));
+            out.getChanges().add(change("demand", draft.getAttachDemandTitles().get(i), status,
+                    "plan".equals(action) ? "排期到本版本" : "列入版本候选"));
         }
         out.getWarnings().addAll(draft.getAttachDemandSkipped());
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
     }
 
     private void previewAttachDemandTasks(AiAssistantPreview out, AiAssistantDraft draft) {
-        out.getChanges().add(change("version", "版本", null, draft.getVersionTitle()));
+        out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
         for (String title : draft.getAttachTaskTitles()) {
-            out.getChanges().add(change("task", "补进版本范围的工作项", null, title));
+            out.getChanges().add(change("task", title, null, "补进版本范围"));
         }
+        out.getWarnings().addAll(draft.getAttachTaskSkipped());
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
     }
 
     private void previewAttachVersionCases(AiAssistantPreview out, AiAssistantDraft draft) {
-        out.getChanges().add(change("version", "版本", null, draft.getVersionTitle()));
+        out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
         for (int i = 0; i < draft.getAttachPlanIds().size(); i++) {
             Integer count = draft.getAttachPlanCaseCounts().size() > i
                     ? draft.getAttachPlanCaseCounts().get(i) : null;
-            out.getChanges().add(change("plan", "带入用例的测试计划",
-                    count == null ? null : count + " 条候选", draft.getAttachPlanTitles().get(i)));
+            out.getChanges().add(change("plan", draft.getAttachPlanTitles().get(i), null,
+                    count == null ? "带入候选用例" : "新增 " + count + " 条用例"));
         }
         out.getWarnings().addAll(draft.getAttachPlanSkipped());
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
@@ -7952,6 +7995,10 @@ public class AiAssistantService {
                                                                    AiAssistantConfirmRequest req, AiAssistantDraft draft) {
         String versionId = pick(req.getVersionId(), draft.getVersionId());
         if (versionId == null) throw AppException.badRequest("请先选择目标版本");
+        ProjectVersion version = versionService.detail(workspaceId, versionId, userId);
+        if (version == null) throw AppException.notFound("版本不存在或你没有访问权限");
+        String blocked = versionAttachBlockedReason(version);
+        if (blocked != null) throw AppException.badRequest(blocked);
         List<String> ids = req.getAttachDemandIds() != null ? req.getAttachDemandIds() : draft.getAttachDemandIds();
         if (ids.isEmpty()) throw AppException.badRequest("该版本没有可关联的需求");
         String reqId = pick(req.getReqId(), draft.getReqId());
@@ -7969,7 +8016,8 @@ public class AiAssistantService {
             }
             try {
                 if ("review".equals(demand.getStatus())) {
-                    if (versionId.equals(demand.getCandidateVersionId())) {
+                    /* 候选版本非空就不再改绑：可能是本版本，也可能是其他版本的意向 */
+                    if (Texts.trimToNull(demand.getCandidateVersionId()) != null) {
                         skipped++;
                         continue;
                     }
@@ -7979,7 +8027,7 @@ public class AiAssistantService {
                     demandService.candidate(userId, workspaceId, id, body);
                     candidate++;
                 } else if ("pass".equals(demand.getStatus())) {
-                    if (versionId.equals(demand.getVersionId())) {
+                    if (Texts.trimToNull(demand.getVersionId()) != null) {
                         skipped++;
                         continue;
                     }
@@ -8023,6 +8071,8 @@ public class AiAssistantService {
         if (opsService == null) throw AppException.badRequest("版本范围调整暂不可用，请稍后再试");
         ProjectVersion version = versionService.detail(workspaceId, versionId, userId);
         if (version == null) throw AppException.notFound("版本不存在或你没有访问权限");
+        String blocked = versionAttachBlockedReason(version);
+        if (blocked != null) throw AppException.badRequest(blocked);
         List<String> ids = req.getAttachTaskIds() != null ? req.getAttachTaskIds() : draft.getAttachTaskIds();
         if (ids.isEmpty()) throw AppException.badRequest("该版本没有可补进范围的工作项");
         Set<String> finalIds = new HashSet<String>(opsService.versionTaskIds(workspaceId, versionId));
@@ -8030,7 +8080,7 @@ public class AiAssistantService {
         int added = 0;
         for (String taskId : ids) {
             Task task = loadVisibleTask(workspaceId, userId, taskId);
-            if (task == null) {
+            if (task == null || "canceled".equals(task.getBoardColumn())) {
                 continue;
             }
             String taskReq = Texts.trimToNull(task.getReqId());
@@ -9541,10 +9591,24 @@ public class AiAssistantService {
             }
             if (Texts.trimToNull(d.getVersionId()) == null) {
                 AiAssistantMissing m = missing("versionId", "目标版本");
-                m.getOptions().addAll(d.getVersionCandidates());
-                m.setHint(d.getVersionCandidates().isEmpty()
-                        ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
-                        : "匹配到多个版本，请选择一个");
+                if ("update_version_scope".equals(intent) || "backfill_version_demands".equals(intent)) {
+                    m.getOptions().addAll(d.getVersionCandidates());
+                    m.setHint(d.getVersionCandidates().isEmpty()
+                            ? "没有找到匹配的版本，换一个名称关键词或先确定所属项目"
+                            : "匹配到多个版本，请选择一个");
+                } else {
+                    /* 带入清单只能由服务端按确定版本生成，卡片里手选版本补不出清单，改为要求补充名称 */
+                    List<String> names = new ArrayList<String>();
+                    for (AiAssistantOption opt : d.getVersionCandidates()) {
+                        if (names.size() >= 5) {
+                            break;
+                        }
+                        names.add(opt.getLabel());
+                    }
+                    m.setHint(d.getVersionCandidates().isEmpty()
+                            ? "没有找到匹配的版本，请回复更准确的版本名称"
+                            : "匹配到多个版本（" + String.join("、", names) + "），请回复更准确的版本名称");
+                }
                 list.add(m);
                 return list;
             }
