@@ -9,6 +9,8 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hourglass.dto.ReqDocMovePreview;
+import com.hourglass.dto.ReqDocMoveRequest;
 import com.hourglass.dto.ReqDocReorderRequest;
 import com.hourglass.dto.ReqDocNotifyRequest;
 import com.hourglass.dto.ReqDocSaveRequest;
@@ -30,6 +32,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.AppNotificationMapper;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.DocCategoryMapper;
 import com.hourglass.mapper.ReqDocShareMapper;
 import com.hourglass.mapper.RequirementDocCommentMapper;
 import com.hourglass.mapper.RequirementDocHistoryMapper;
@@ -202,6 +205,9 @@ public class RequirementDocService {
     /** 分类校验：仅在文档显式带 categoryId 时 consulted，单测手动构造时为 null 不影响无分类路径 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DocCategoryService docCategories;
+    /** 迁移预览列出目标项目分类；单测手动构造时为 null，此时预览省略分类清单 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DocCategoryMapper categoryMapper;
     /** 章节索引：单测手动构造时为 null，跳过重建，不影响保存主流程 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DocSectionService docSections;
@@ -1082,6 +1088,126 @@ public class RequirementDocService {
             cursor = d == null ? null : d.getParentId();
         }
         return false;
+    }
+
+    /**
+     * 更换所属项目前的只读预览：目标项目须存在、未归档且当前用户可写。
+     * 统计留在原项目的子文档与引用影响，供前端二次确认；不加锁，真正迁移时按当前数据重新校验。
+     */
+    public ReqDocMovePreview previewMoveToProject(String userId, String workspaceId, String id,
+                                                  String targetReqIdRaw) {
+        RequirementDoc d = getVisible(workspaceId, userId, id);
+        assertDocMutate(workspaceId, userId, d);
+        Requirement target = requireMoveTarget(workspaceId, userId, targetReqIdRaw);
+        String oldReqId = Texts.trimToNull(d.getReqId());
+        if (target.getId().equals(oldReqId)) {
+            throw AppException.badRequest("文档已在目标项目中");
+        }
+        ReqDocMovePreview p = new ReqDocMovePreview();
+        p.setId(d.getId());
+        p.setTitle(d.getTitle());
+        p.setFromReqId(oldReqId);
+        p.setFromName(oldReqId == null ? "空间文档" : projectDisplay(oldReqId));
+        p.setTargetReqId(target.getId());
+        p.setTargetName(projectDisplay(target.getId()));
+        p.setChildCount(docMapper.countChildren(workspaceId, d.getId()));
+        RequirementDoc parent = Texts.trimToNull(d.getParentId()) == null ? null
+                : docMapper.selectById(d.getParentId());
+        p.setParentTitle(parent == null ? null : parent.getTitle());
+        String catId = Texts.trimToNull(d.getCategoryId());
+        com.hourglass.entity.DocCategory cat =
+                catId == null || docCategories == null ? null : docCategories.findForDoc(workspaceId, catId);
+        p.setCategoryName(cat == null ? null : cat.getName());
+        /* 工作项引用：同项目集内保留，跨集或空间级→项目时解绑；预览与实际迁移同一口径 */
+        String oldSetId = projectSetId(workspaceId, oldReqId);
+        String newSetId = projectSetId(workspaceId, target.getId());
+        boolean keepTaskRefs = oldSetId != null && oldSetId.equals(newSetId);
+        int refs = taskMapper.selectIdsByReqDocForCascade(workspaceId, d.getId()).size();
+        int unbound = keepTaskRefs ? 0
+                : taskMapper.selectIdsByReqDocExceptReqForCascade(workspaceId, d.getId(), target.getId()).size();
+        p.setTaskRefs(refs);
+        p.setTaskRefsUnbound(unbound);
+        p.setTaskRefsKept(refs - unbound);
+        p.setDemandLinks(docMapper.countDemandsByDoc(workspaceId, d.getId()));
+        if (categoryMapper != null) {
+            for (com.hourglass.entity.DocCategory c
+                    : categoryMapper.selectByScope(workspaceId, target.getId())) {
+                p.getCategories().add(new ReqDocMovePreview.Category(c.getId(), c.getName(), c.getParentId()));
+            }
+        }
+        return p;
+    }
+
+    /**
+     * 更换所属项目（负责人 / 空间管理员）：文档回到目标项目根级，旧分类失效；
+     * 子文档留在原项目、提升到原来的父级；工作项引用按项目集口径保留或解绑并留痕；
+     * 需求关联要求同项目，迁移时一并解除。正文、可见范围与历史不变。
+     */
+    @Transactional
+    public RequirementDoc moveToProject(String userId, String workspaceId, String id, ReqDocMoveRequest req) {
+        RequirementDoc d = getVisible(workspaceId, userId, id);
+        assertDocMutate(workspaceId, userId, d);
+        Requirement target = requireMoveTarget(workspaceId, userId, req == null ? null : req.getReqId());
+        String oldReqId = Texts.trimToNull(d.getReqId());
+        if (target.getId().equals(oldReqId)) {
+            throw AppException.badRequest("文档已在目标项目中");
+        }
+        String categoryId = Texts.trimToNull(req.getCategoryId());
+        String categoryName = null;
+        if (categoryId != null) {
+            if (docCategories == null) {
+                throw AppException.badRequest("分类服务不可用");
+            }
+            com.hourglass.entity.DocCategory cat = docCategories.findForDoc(workspaceId, categoryId);
+            if (!target.getId().equals(Texts.trimToNull(cat.getReqId()))) {
+                throw AppException.badRequest("所选分类不属于目标项目");
+            }
+            categoryName = cat.getName();
+        }
+        String oldParentId = d.getParentId();
+        docMapper.updateMove(workspaceId, id, target.getId(), categoryId);
+        /* 子文档留在原范围，提升到本文档原来的父级，避免跨范围形成断掉的子树 */
+        docMapper.reparentChildren(workspaceId, id, oldParentId);
+        /* 同一项目集内换项目保留工作项引用——集内引用本来就合法；跨集/空间级转项目时解绑并留痕 */
+        String oldSetId = projectSetId(workspaceId, oldReqId);
+        String newSetId = projectSetId(workspaceId, target.getId());
+        boolean keepTaskRefs = oldSetId != null && oldSetId.equals(newSetId);
+        if (!keepTaskRefs) {
+            java.util.List<String> affectedTaskIds =
+                    taskMapper.selectIdsByReqDocExceptReqForCascade(workspaceId, id, target.getId());
+            docMapper.clearTaskRefExceptReq(workspaceId, id, target.getId());
+            deletionTrace.logTaskCascade(workspaceId, userId, affectedTaskIds,
+                    "需求文档「" + d.getTitle() + "」已更换归属项目，自动解除关联");
+        }
+        /* 需求关联要求同项目，换项目后失效，避免需求详情里看到别处的文档 */
+        docMapper.deleteDemandLinksByDoc(workspaceId, id);
+        StringBuilder note = new StringBuilder("所属项目：")
+                .append(oldReqId == null ? "空间文档" : projectDisplay(oldReqId))
+                .append(" → ").append(projectDisplay(target.getId()));
+        if (categoryName != null) {
+            note.append("；归类到「").append(categoryName).append("」");
+        }
+        workActivityService.record(workspaceId, WorkActivityService.REQUIREMENT_DOC, id, userId, "update",
+                note.toString());
+        return withMembers(docMapper.selectById(id));
+    }
+
+    /** 目标项目必须存在、未归档且当前用户可写；预览与迁移前后都要做，避免越权把文档搬进只读/归档项目 */
+    private Requirement requireMoveTarget(String workspaceId, String userId, String targetReqIdRaw) {
+        String targetReqId = Texts.trimToNull(targetReqIdRaw);
+        if (targetReqId == null) {
+            throw AppException.badRequest("请选择目标项目");
+        }
+        Requirement target = reqMapper.selectById(targetReqId);
+        if (target == null || !workspaceId.equals(target.getWorkspaceId())) {
+            throw AppException.badRequest("目标项目不存在：" + targetReqId);
+        }
+        if (target.getArchivedAt() != null) {
+            throw AppException.badRequest("不能移入已归档项目");
+        }
+        projectAccess.assertView(workspaceId, userId, targetReqId);
+        projectAccess.assertWrite(workspaceId, userId, targetReqId);
+        return target;
     }
 
     /**

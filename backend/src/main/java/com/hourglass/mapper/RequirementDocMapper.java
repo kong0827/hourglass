@@ -100,6 +100,15 @@ public interface RequirementDocMapper {
                         @Param("categoryId") String categoryId,
                         @Param("categorySet") boolean categorySet);
 
+    /** 跨项目迁移：只换归属项目与分类，父级置空回到目标项目根级；不触碰正文、可见范围与乐观锁 */
+    int updateMove(@Param("workspaceId") String workspaceId,
+                   @Param("id") String id,
+                   @Param("reqId") String reqId,
+                   @Param("categoryId") String categoryId);
+
+    /** 迁移预览：直接子文档数（子文档留在原项目） */
+    int countChildren(@Param("workspaceId") String workspaceId, @Param("parentId") String parentId);
+
     int delete(@Param("id") String id);
 
     /** 移入回收站：软删除，保留正文、评论、历史与附件 */

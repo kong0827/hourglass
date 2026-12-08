@@ -1492,6 +1492,15 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   .nd-sec-h em{display:none;}
 }
 .reqdoc-dlg-foot{display:flex;justify-content:flex-end;gap:var(--space-2);margin-top:20px;}
+/* 文档换所属项目：迁移影响清单（子文档留存 / 工作项引用 / 需求关联） */
+.doc-move-preview{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-md);
+  background:var(--surface-sunken);font-size:12.5px;line-height:1.7;color:var(--text-2);}
+.doc-move-preview b{font-weight:600;color:var(--text);}
+.doc-move-preview .dmp-h{font-weight:600;color:var(--text);}
+.doc-move-preview ul{margin:4px 0 0;padding-left:16px;}
+.doc-move-preview li + li{margin-top:2px;}
+.doc-move-preview .dmp-note{margin-top:8px;color:var(--text-3);}
+.doc-move-preview .dmp-err{color:var(--danger-fg);}
 /* 文档回收站：行样式复用工作项回收站的 .trash-item */
 .reqdoc-trash-sheet{width:min(620px,calc(100vw - 32px));padding:22px 22px 18px;}
 .reqdoc-trash-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);}

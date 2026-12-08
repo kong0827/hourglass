@@ -7,6 +7,8 @@ import com.hourglass.common.CurrentUser;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.AiDocStalenessResponse;
 import com.hourglass.dto.ReqDocActivityView;
+import com.hourglass.dto.ReqDocMovePreview;
+import com.hourglass.dto.ReqDocMoveRequest;
 import com.hourglass.dto.ReqDocNotifyRequest;
 import com.hourglass.dto.ReqDocPublishRequest;
 import com.hourglass.dto.ReqDocRenameRequest;
@@ -513,6 +515,26 @@ public class RequirementDocController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         docService.reorder(userId, ws.getId(), req);
         return ApiResult.ok(null);
+    }
+
+    /** 更换所属项目前的迁移预览：子文档与工作项引用的留存/解绑影响（前端二次确认用） */
+    @GetMapping("/api/req-docs/{id}/move-preview")
+    public ApiResult<ReqDocMovePreview> movePreview(@PathVariable String id,
+                                                    @RequestParam(required = false) String reqId,
+                                                    @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(docService.previewMoveToProject(userId, ws.getId(), id, reqId));
+    }
+
+    /** 更换所属项目（负责人或空间管理员）：子文档留在原项目，工作项引用按项目集口径保留或解绑 */
+    @PostMapping("/api/req-docs/{id}/move")
+    public ApiResult<RequirementDoc> move(@PathVariable String id,
+                                          @Valid @RequestBody ReqDocMoveRequest req,
+                                          @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(docService.moveToProject(userId, ws.getId(), id, req));
     }
 
     @DeleteMapping("/api/req-docs/{id}")

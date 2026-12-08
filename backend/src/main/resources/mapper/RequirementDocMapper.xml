@@ -273,6 +273,23 @@
     WHERE id = #{id} AND workspace_id = #{workspaceId}
   </update>
 
+  <!-- 跨项目迁移：只换归属与分类，父级置空回到目标项目根级；不触碰正文、可见范围与乐观锁 -->
+  <update id="updateMove">
+    UPDATE requirement_doc
+    SET req_id = #{reqId},
+        category_id = #{categoryId},
+        parent_id = NULL,
+        sort_order = 0,
+        updated_at = NOW()
+    WHERE id = #{id} AND workspace_id = #{workspaceId} AND deleted_at IS NULL
+  </update>
+
+  <!-- 迁移预览：直接子文档数（子文档留在原项目） -->
+  <select id="countChildren" resultType="int">
+    SELECT COUNT(*) FROM requirement_doc
+    WHERE workspace_id = #{workspaceId} AND parent_id = #{parentId} AND deleted_at IS NULL
+  </select>
+
   <update id="softDelete">
     UPDATE requirement_doc
     SET deleted_at = NOW(), deleted_by = #{userId}, updated_at = updated_at

@@ -11,7 +11,7 @@ import { attachEmojiButton } from "../core/emoji-kit.js";
 import { loadSunEditor, createSunEditor, bindEditorEvents, imageUploadResult } from "../core/sun-editor.js";
 import { activeView, showView, VIEWS } from "../core/router.js";
 import { isMobile } from "../core/layout.js";
-import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
+import { canEditDoc, canEditDocBody, canEditReq, canTestProject, currentRole, projectAccess, projectOptionsHTML, reqNameById, roleReadOnly, rt, state } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns } from "../core/task-drawer.js";
 import { recordRecentVisit } from "../core/recent-visits.js";
@@ -941,10 +941,10 @@ function reqDocDescendants(id){
   }
   return out;
 }
-/* 某父级下的同项目子文档（parentId 传 null 取根级），按 sortOrder 排好 */
+/* 某父级下的同项目子文档（parentId 传 null 取根级；空间级文档 reqId 为空，同样只取空间范围），按 sortOrder 排好 */
 function reqDocKidsOf(parentId, reqId){
   var out = reqDocList.filter(function(d){
-    if(reqId && d.reqId !== reqId) return false;
+    if((d.reqId || "") !== (reqId || "")) return false;
     return (d.parentId || "") === (parentId || "");
   });
   return out.sort(reqDocSort);
@@ -959,6 +959,7 @@ function reqDocCatTopDocs(catId, reqId){
 }
 /* 拖拽移动计划：返回要提交给 /api/req-docs/reorder 的 items（含新父级/分类与整组重排的 sortOrder）
    zone：before/after/into/root 只在文档与项目头之间生效；into-cat 表示拖进分类目录，清空上级文档。
+   落在其它分类的文档行上同样算跨目录：源文档跟随目标文档所在分类，否则接口虽成功、树里仍留在原目录。
    分类桶内跟着源文档一起显示的子树（同分类）一并改分类，避免移动后子文档被留在旧目录成为孤儿。 */
 function reqDocPlanMove(srcId, targetId, zone, catId){
   var src = reqDocById(srcId);
@@ -973,14 +974,17 @@ function reqDocPlanMove(srcId, targetId, zone, catId){
     var t = reqDocById(targetId);
     if(!t) return null;
     newParentId = t.id;
+    newCatId = t.categoryId || "";
     kids = reqDocKidsOf(t.id, src.reqId);
   }else if(zone === "root"){
+    /* 项目头回根级只改层级，保持原分类 */
     newParentId = null;
     kids = reqDocKidsOf(null, src.reqId);
   }else{
     var t2 = reqDocById(targetId);
     if(!t2) return null;
     newParentId = t2.parentId || null;
+    newCatId = t2.categoryId || "";
     kids = reqDocKidsOf(t2.parentId, src.reqId);
   }
   kids = kids.filter(function(k){ return k.id !== srcId; });
@@ -994,15 +998,16 @@ function reqDocPlanMove(srcId, targetId, zone, catId){
     if(zone === "after") idx += 1;
   }
   kids.splice(idx, 0, src);
+  var srcCat = src.categoryId || "";
+  var catChanged = newCatId !== undefined && newCatId !== srcCat;
   var items = [];
   for(var j = 0; j < kids.length; j++){
     var it = { id: kids[j].id, sortOrder: j * 10, parentId: newParentId };
-    if(zone === "into-cat" && kids[j].id === srcId) it.categoryId = newCatId;
+    if((zone === "into-cat" || catChanged) && kids[j].id === srcId) it.categoryId = newCatId;
     items.push(it);
   }
-  if(zone === "into-cat"){
+  if(zone === "into-cat" || catChanged){
     var desc = reqDocDescendants(srcId);
-    var srcCat = src.categoryId || "";
     reqDocList.forEach(function(d){
       if(!desc[d.id] || (d.categoryId || "") !== srcCat) return;
       items.push({ id: d.id, sortOrder: d.sortOrder || 0, parentId: d.parentId || null, categoryId: newCatId });
@@ -1370,7 +1375,9 @@ function openReqDocCtx(x, y, target){
     items += '<button type="button" data-ctx-act="rename"><span class="ic">' + icon("edit", 14) + '</span>重命名</button>';
     items += '<button type="button" data-ctx-act="duplicate"><span class="ic">' + icon("copy", 14) + '</span>复制文档</button>';
     if(canEditDoc(node.doc)){
-      items += '<div class="sep"></div><button type="button" data-ctx-act="del" class="danger"><span class="ic">' + icon("trash", 14) + '</span>删除</button>';
+      items += '<div class="sep"></div>'
+        + '<button type="button" data-ctx-act="move"><span class="ic">' + icon("move", 14) + '</span>移动到项目…</button>'
+        + '<button type="button" data-ctx-act="del" class="danger"><span class="ic">' + icon("trash", 14) + '</span>删除</button>';
     }
   }
   if(!any) items += '<div class="ctx-note">' + (roleReadOnly() ? "你对该范围只有查看权限。" : (g.kind === "space" ? "空间级分类仅空间主/管理员可维护；你仍可新建空间级文档。" : "你对该项目只读，仅可查看与阅读。")) + '</div>';
@@ -1408,6 +1415,7 @@ function runReqDocCtxAct(act, t){
     if(act === "subdoc") openNewReqDocDialog(d.reqId || undefined, { categoryId: d.categoryId || "", parentId: d.id });
     else if(act === "rename") renameDocFromCtx(d.id);
     else if(act === "duplicate") reqDocDuplicate(d.id, true);
+    else if(act === "move") openReqDocMoveDialog(d);
     else if(act === "del") deleteDocFromCtx(d.id);
   }
 }
@@ -1574,6 +1582,151 @@ function deleteDocFromCtx(id){
       loadReqDocs(true);
     }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
   });
+}
+/* 文档换所属项目：入口按负责人/空间管理员收紧，先选目标项目，再按服务端预览列出留存与解绑影响。
+   不做拖拽——跨项目误拖代价大（工作项引用会解绑），用菜单 + 二次确认。 */
+function openReqDocMoveDialog(d){
+  if(!d) return;
+  if(!canEditDoc(d)){ toast("仅文档负责人或空间管理员可调整所属项目", "warn"); return; }
+  var fromId = d.reqId || "";
+  var options = (rt.reqList || []).filter(function(r){
+    return r.id !== fromId && !r.archivedAt && projectAccess(r.id) === "write";
+  });
+  if(!options.length){
+    toast("没有可迁入的项目：你需要在目标项目的成员与权限里获得写权限", "warn");
+    return;
+  }
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.innerHTML = '<div class="sheet sm">'
+    + '<div class="sheet-head"><div><h2>移动到项目</h2>'
+      + '<div class="desc">「' + esc(d.title) + '」当前在' + esc(fromId ? reqNameById(fromId) : "空间文档（不属于项目）") + '</div></div>'
+      + '<button class="icon-btn sm" type="button" data-dmv-x aria-label="关闭">' + icon("close", 14) + '</button></div>'
+    + '<div class="sheet-body" style="padding:16px 20px">'
+      + '<label class="reqdoc-dlg-field"><span>目标项目</span>'
+        + '<select id="docMoveTarget">' + projectOptionsHTML(options, "") + '</select></label>'
+      + '<label class="reqdoc-dlg-field" id="docMoveCatField" hidden><span>目标分类<em>可选，不选则不归类</em></span>'
+        + '<select id="docMoveCategory"><option value="">不归类</option></select></label>'
+      + '<div class="doc-move-preview" id="docMovePreview">选择目标项目后显示迁移影响</div>'
+    + '</div>'
+    + '<div class="sheet-foot"><button class="btn" type="button" data-dmv-x>取消</button>'
+      + '<button class="btn primary" type="button" data-dmv-ok disabled>移动到该项目</button></div>'
+  + '</div>';
+  document.body.appendChild(layer);
+  var targetSel = layer.querySelector("#docMoveTarget");
+  var catField = layer.querySelector("#docMoveCatField");
+  var catSel = layer.querySelector("#docMoveCategory");
+  var preview = layer.querySelector("#docMovePreview");
+  var okBtn = layer.querySelector("[data-dmv-ok]");
+  var seq = 0;
+  layer.__uiOnClose = function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); };
+  function close(){ UI.closeModal(layer); }
+  function loadPreview(){
+    var target = targetSel.value;
+    if(!target) return;
+    var my = ++seq;
+    okBtn.disabled = true;
+    catField.hidden = true;
+    preview.textContent = "正在检查迁移影响…";
+    API.get("/api/req-docs/" + encodeURIComponent(d.id) + "/move-preview", { reqId: target }).then(function(pv){
+      if(my !== seq) return;
+      pv = pv || {};
+      catSel.innerHTML = docMoveCatOptions(pv.categories);
+      catField.hidden = !(pv.categories && pv.categories.length);
+      preview.innerHTML = docMoveImpactHTML(pv);
+      okBtn.disabled = false;
+    }).catch(function(ex){
+      if(my !== seq) return;
+      preview.innerHTML = '<span class="dmp-err">' + esc(ex.message || "检查迁移影响失败") + '</span>';
+    });
+  }
+  targetSel.addEventListener("change", loadPreview);
+  layer.addEventListener("click", function(e){
+    if(e.target.closest("[data-dmv-x]")){ close(); return; }
+    if(!e.target.closest("[data-dmv-ok]") || okBtn.disabled) return;
+    var target = targetSel.value;
+    if(!target) return;
+    okBtn.disabled = true;
+    okBtn.textContent = "移动中…";
+    API.post("/api/req-docs/" + encodeURIComponent(d.id) + "/move",
+      { reqId: target, categoryId: catSel.value || "" }).then(function(saved){
+      close();
+      reqDocAfterMove(saved || d, target);
+    }).catch(function(ex){
+      okBtn.disabled = false;
+      okBtn.textContent = "移动到该项目";
+      toast(ex.message || "移动失败", "bad");
+    });
+  });
+  UI.openModal(layer);
+  loadPreview();
+}
+function docMoveCatOptions(cats){
+  var byId = {};
+  (cats || []).forEach(function(c){ byId[c.id] = c; });
+  function depthOf(c){
+    var n = 0, cur = c;
+    while(cur && cur.parentId && byId[cur.parentId] && n < 10){ n++; cur = byId[cur.parentId]; }
+    return n;
+  }
+  return '<option value="">不归类</option>' + (cats || []).map(function(c){
+    var ind = new Array(depthOf(c) + 1).join("　");
+    return '<option value="' + esc(c.id) + '">' + ind + esc(c.name) + '</option>';
+  }).join("");
+}
+function docMoveImpactHTML(pv){
+  var rows = [];
+  var kids = Number(pv.childCount) || 0;
+  if(kids){
+    rows.push('子文档 <b>' + kids + '</b> 篇留在原项目'
+      + (pv.parentTitle ? '，提升到「' + esc(pv.parentTitle) + '」下' : '，提升为原项目根级'));
+  }
+  if(pv.categoryName){
+    rows.push('原分类「' + esc(pv.categoryName) + '」属于原项目，迁移后不再归类'
+      + (pv.categories && pv.categories.length ? '（可在上方重新选择）' : ''));
+  }
+  var refs = Number(pv.taskRefs) || 0;
+  if(refs){
+    var kept = Number(pv.taskRefsKept) || 0, drop = Number(pv.taskRefsUnbound) || 0;
+    var txt = '引用该文档的工作项 <b>' + refs + '</b> 项';
+    if(drop) txt += '：其中 <b>' + drop + '</b> 项跨项目，将自动解除关联';
+    if(kept) txt += (drop ? '，' : '：') + kept + ' 项保留引用';
+    rows.push(txt);
+  }
+  if(Number(pv.demandLinks) > 0){
+    rows.push('需求池关联 <b>' + pv.demandLinks + '</b> 处将解除（关联要求同项目）');
+  }
+  return '<div class="dmp-h">将移动到「' + esc(pv.targetName || reqNameById(pv.targetReqId)) + '」</div>'
+    + (rows.length ? '<ul>' + rows.map(function(r){ return '<li>' + r + '</li>'; }).join('') + '</ul>'
+      : '<div>没有随迁关联变更</div>')
+    + '<div class="dmp-note">正文、评论、历史版本与附件随文档一起迁移；发布状态与可见范围不变。</div>';
+}
+/* 迁移成功后的本地收尾：列表重取；若这篇正在阅读/就地编辑，把归属与版本令牌同步到服务端返回值，
+   否则下一次自动保存会带着旧 reqId 与过期 updatedAt 被拒或把文档搬回去 */
+function reqDocAfterMove(saved, targetReqId){
+  var id = saved && saved.id ? saved.id : null;
+  if(id && saved){
+    if(rrdInline && rrdInline.id === id){
+      rrdInline.doc.reqId = saved.reqId || null;
+      rrdInline.doc.categoryId = saved.categoryId || "";
+      rrdInline.doc.parentId = saved.parentId || null;
+      rrdInline.doc.updatedAt = saved.updatedAt;
+      rrdInline.updatedAt = saved.updatedAt;
+    }
+    if(editingDocId === id){
+      editingMeta.reqId = saved.reqId || "";
+      editingMeta.categoryId = saved.categoryId || "";
+      editingMeta.parentId = saved.parentId || "";
+      editingMeta.updatedAt = saved.updatedAt || editingMeta.updatedAt;
+    }
+    /* 阅读页正开着这篇：重取正文以刷新归属/分类面包屑（就地编辑中会自行跳过加载，不覆盖未保存内容） */
+    if(splitDocId === id) loadReqDocSplitDoc(id);
+  }
+  toast("已移动到「" + reqNameById(targetReqId) + "」", "fs");
+  loadReqDocs(true);
+  if(state.board) render({animate:false});
 }
 function reqDocTreeContextMenu(e){
   var head = e.target.closest("[data-toggle-proj],[data-rs-proj]");
@@ -7514,6 +7667,12 @@ function rsCommitReorder(){
       return;
     }
     var after = reqDocById(srcId);
+    var catNow = after ? (after.categoryId || "") : oldCategoryId;
+    if(catNow !== oldCategoryId){
+      var nc = docCatById(catNow);
+      toast(nc ? "已移入「" + nc.name + "」" : "已移出分类", "fs");
+      return;
+    }
     toast(after && (after.parentId || null) !== oldParentId ? "文档已移动" : "顺序已保存", "fs");
   }).catch(function(ex){
     toast(ex.message || "移动保存失败", "bad");
@@ -7717,6 +7876,12 @@ function rrCommitReorder(){
       return;
     }
     var after = reqDocById(srcId);
+    var catNow = after ? (after.categoryId || "") : oldCategoryId;
+    if(catNow !== oldCategoryId){
+      var nc = docCatById(catNow);
+      toast(nc ? "已移入「" + nc.name + "」" : "已移出分类", "fs");
+      return;
+    }
     toast(after && (after.parentId || null) !== oldParentId ? "文档已移动" : "顺序已保存", "fs");
   }).catch(function(ex){
     toast(ex.message || "移动保存失败", "bad");
