@@ -709,6 +709,15 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-scope-tbl th:nth-child(3){width:11%;}
 .vd-scope-tbl th:nth-child(4){width:12%;}
 .vd-scope-tbl th:nth-child(5){width:22%;}
+/* 集级版本多一列项目：重新分配权重，名称列仍占最大头 */
+.vd-scope-tbl.is-multi{min-width:860px;}
+.vd-scope-tbl.is-multi th:nth-child(1){width:13%;}
+.vd-scope-tbl.is-multi th:nth-child(2){width:35%;}
+.vd-scope-tbl.is-multi th:nth-child(3){width:9%;}
+.vd-scope-tbl.is-multi th:nth-child(4){width:10%;}
+.vd-scope-tbl.is-multi th:nth-child(5){width:11%;}
+.vd-scope-tbl.is-multi th:nth-child(6){width:22%;}
+.vd-scope-tbl .vd-muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .vd-scope-tbl .vd-tt{max-width:100%;}
 .vd-scope-tbl .vd-tname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;max-width:100%;}
 .vd-scope-tbl td{vertical-align:middle;}

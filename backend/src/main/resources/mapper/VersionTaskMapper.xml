@@ -4,7 +4,7 @@
 
   <!-- 任务明细表 + 任务抽屉版本回填共用：带日期/类型/预估/实际工时 -->
   <select id="selectOptionsByReq" resultType="Task">
-    SELECT t.id, t.workspace_id, t.req_id, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
+    SELECT t.id, t.workspace_id, t.req_id, r.name AS reqName, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
            t.completed_at, t.category_id,
            t.due_date, t.start_date, t.updated_at,
            t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
@@ -16,6 +16,7 @@
                AND t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
                AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)) AS test_minutes
     FROM task t
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
     LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
     <!-- 文档可跨项目引用（同集/公共区），不要求 rd.req_id = t.req_id；
          标题是否返回按文档级可见 + 文档所属项目可见（与 ProjectAccessService.canViewDocProject 同口径） -->
@@ -71,7 +72,7 @@
   <!-- 版本详情的工作项清单：按 version_task 绑定取，覆盖项目内的工作项也算；
        覆盖校验与发布范围/测试编排同一口径（宿主项目 或 version_project 已声明该项目） -->
   <select id="selectOptionsByVersion" resultType="Task">
-    SELECT t.id, t.workspace_id, t.req_id, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
+    SELECT t.id, t.workspace_id, t.req_id, r.name AS reqName, t.demand_id, d.title AS demandTitle, t.title, t.board_column, t.progress,
            t.completed_at, t.category_id,
            t.due_date, t.start_date, t.updated_at,
            t.estimate_minutes, t.item_type AS itemType, t.owner, t.owner_user_id,
@@ -85,6 +86,7 @@
     FROM task t
     INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
     INNER JOIN project_version pv ON pv.workspace_id = vt.workspace_id AND pv.id = vt.version_id
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
     LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
     <!-- 文档可跨项目引用（同集/公共区），可见口径与 selectOptionsByReq 一致 -->
     LEFT JOIN requirement_doc rd ON rd.workspace_id = t.workspace_id

@@ -128,7 +128,7 @@ var PUB_FILTERS = [["","全部发布状态"],["published","已发布"],["unpubli
 var NONE = "__none__";
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
-function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"" }; }
+function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
 /* 有发布事实即算已发布：正式记录的当前生效/部分/回滚/覆盖未知，或人工补录 */
 function isPublishedTask(t){
   return !!(t.publishedAt || t.everPublished === true || t.manualPublished === true
@@ -228,6 +228,7 @@ function filterQuery(){
   if(f.branch) parts.push("br=" + encodeURIComponent(f.branch));
   if(f.demand) parts.push("dm=" + encodeURIComponent(f.demand));
   if(f.stage) parts.push("sg=" + encodeURIComponent(f.stage));
+  if(f.project) parts.push("pj=" + encodeURIComponent(f.project));
   if(f.sort !== "default") parts.push("sort=" + encodeURIComponent(f.sort));
   return parts.join("&");
 }
@@ -268,6 +269,7 @@ function parseRoute(){
       branch: p.get("br") || "",
       demand: p.get("dm") || "",
       stage: p.get("sg") || "",
+      project: p.get("pj") || "",
       sort: SORT_KEYS.indexOf(sort) >= 0 ? sort : "default"
     }
   };
@@ -2128,6 +2130,26 @@ function lifecyclePanel(){
 
 /* ==================== 工作项 ==================== */
 
+/* 集级版本的工作项来自多个覆盖项目：名称优先取接口返回的项目名，缺失时回退项目清单，再回退原值 */
+function taskProjectName(t){
+  if(!t) return "";
+  if(t.reqName) return t.reqName;
+  var name = reqNameById(t.reqId);
+  return name && name !== "无" ? name : (t.reqId || "");
+}
+function scopeMultiProject(){
+  return ((st.version && st.version.coverageProjects) || []).length > 1;
+}
+function taskProjectOptions(){
+  var seen = {}, list = [];
+  st.tasks.forEach(function(t){
+    if(!t.reqId || seen[t.reqId]) return;
+    seen[t.reqId] = 1;
+    list.push({ id:t.reqId, name:taskProjectName(t) });
+  });
+  return list.sort(function(a, b){ return a.name.localeCompare(b.name, "zh-CN"); });
+}
+
 function owners(){
   var seen = {}, list = [];
   st.tasks.forEach(function(t){
@@ -2151,10 +2173,12 @@ function filteredTasks(){
     if(f.cat && (f.cat === NONE ? !!t.categoryId : t.categoryId !== f.cat)) return false;
     if(f.branch && t.branchId !== f.branch) return false;
     if(f.demand && t.demandId !== f.demand) return false;
+    if(f.project && t.reqId !== f.project) return false;
     if(f.stage === "dev" && devOf(t) <= 0) return false;
     if(f.stage === "test" && testOf(t) <= 0) return false;
     if(q && String(t.title || "").toLowerCase().indexOf(q) === -1
-      && String(t.owner || "").toLowerCase().indexOf(q) === -1) return false;
+      && String(t.owner || "").toLowerCase().indexOf(q) === -1
+      && String(taskProjectName(t)).toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
   var sort = f.sort;
@@ -2177,11 +2201,19 @@ function selectHTML(attr, pairs, chosen, label){
 }
 function scopeFiltersHTML(){
   var f = st.filters;
+  var multi = scopeMultiProject();
   var ownerPairs = [["","全部负责人"],["__none__","未指派"]].concat(owners().map(function(o){ return [o, o]; }));
   var catPairs = [["","全部分类"],["__none__","未分类"]].concat(st.cats.map(function(c){ return [c.id, c.name]; }));
+  var projectPairs = [["","全部项目"]].concat(taskProjectOptions().map(function(p){ return [p.id, p.name]; }));
+  /* 深链或切版本后旧的项目筛选已不在当前范围：回到全部并同步 URL，避免无从清除的空表 */
+  if(f.project && !projectPairs.some(function(p){ return p[0] === f.project; })){
+    f.project = "";
+    syncRoute(false);
+  }
   return '<div class="vd-filters">'
     + '<label class="vd-search">' + icon("search", 13)
-    + '<input type="search" data-vd-filter="q" value="' + esc(f.q) + '" placeholder="搜索标题或负责人" aria-label="搜索版本工作项"></label>'
+    + '<input type="search" data-vd-filter="q" value="' + esc(f.q) + '" placeholder="' + (multi ? "搜索标题、负责人或项目" : "搜索标题或负责人") + '" aria-label="搜索版本工作项"></label>'
+    + (multi ? selectHTML("project", projectPairs, f.project, "按项目筛选") : '')
     + selectHTML("status", STATUS_FILTERS, f.status, "按状态筛选")
     + selectHTML("cat", catPairs, f.cat, "按分类筛选")
     + selectHTML("owner", ownerPairs, f.owner, "按负责人筛选")
@@ -2198,9 +2230,11 @@ function scopeFiltersHTML(){
 }
 function scopeHTML(){
   var rows = filteredTasks();
+  var multi = scopeMultiProject();
   var body = rows.map(function(t){
     var over = isOver(t);
     return '<tr data-open-task="' + esc(t.id) + '" tabindex="0" title="打开工作项详情">'
+      + (multi ? '<td class="vd-muted">' + esc(taskProjectName(t)) + '</td>' : '')
       + '<td class="vd-tt vd-tt-stack"><span class="vd-tt-line"><span class="vd-tname">' + esc(t.title) + '</span>'
       + (t._pre ? '<span class="tag ghost vd-pre" title="首版上线前未绑版本，统计上折算进本版本">上线前归入</span>' : "")
       + taskPublicationHTML(t)
@@ -2216,10 +2250,10 @@ function scopeHTML(){
         : '<span class="tag ' + (over ? "tag-danger" : "tag-info") + '">' + esc(colName(t.boardColumn)) + '</span>') + '</td>'
       + '<td>' + esc(t.owner || "—") + '</td>'
       + '<td class="num">' + windowCell(t, over) + '</td></tr>';
-  }).join("") || emptyRow(5, st.tasks.length ? "没有匹配的工作项，试试清空筛选。" : "该版本还没有工作项。");
+  }).join("") || emptyRow(multi ? 6 : 5, st.tasks.length ? "没有匹配的工作项，试试清空筛选。" : "该版本还没有工作项。");
   var meta = '<span class="meta-right">' + rows.length + " / " + st.tasks.length + " 项</span>";
   return scopeFiltersHTML() + panel("版本范围", meta,
-    tableWrap('<th>工作项</th><th>类型</th><th>状态</th><th>负责人</th><th class="num">计划窗口</th>', body, "vd-scope-tbl")
+    tableWrap((multi ? '<th>项目</th>' : '') + '<th>工作项</th><th>类型</th><th>状态</th><th>负责人</th><th class="num">计划窗口</th>', body, "vd-scope-tbl" + (multi ? " is-multi" : ""))
     + '<p class="foot-note">计划窗口 = 工作项开始 → 截止；预估 / 实际工时在「更多 → 工时与构成」查看。'
     + (st.tasks.some(function(t){ return t._pre; }) ? ' 范围含首版上线前未绑版本的折算项，行内标注。' : '') + '</p>');
 }
@@ -3377,6 +3411,10 @@ function openAddItems(){
         + ' <button class="btn sm" type="button" data-add-reload>重试</button></div>';
     }
     if(!state.options) return '<div class="vd-add-empty">工作项加载中…</div>';
+    /* 集级版本的候选工作项跨覆盖项目：行内标项目，避免同名版本/工作项混淆 */
+    var projectSeen = {};
+    state.options.forEach(function(t){ if(t.reqId) projectSeen[t.reqId] = 1; });
+    var multiProject = Object.keys(projectSeen).length > 1;
     var sources = openSources();
     if(!sources.length){
       return '<div class="vd-add-empty">同项目其他版本没有可带入的未完成工作项。</div>';
@@ -3398,7 +3436,7 @@ function openAddItems(){
               .filter(Boolean);
             return '<label class="vd-pick-row"><input type="checkbox" data-add-task="' + esc(t.id) + '"'
               + (state.picked[t.id] ? " checked" : "") + '>'
-              + '<span class="tx"><b>' + esc(t.title) + '</b><i>' + esc((t.owner || "未指派") + " · " + (colName(t.boardColumn) || "未开始")
+              + '<span class="tx"><b>' + esc(t.title) + '</b><i>' + esc((multiProject ? taskProjectName(t) + " · " : "") + (t.owner || "未指派") + " · " + (colName(t.boardColumn) || "未开始")
                 + (others.length ? " · 也关联 " + others.join("、") : "")) + '</i></span>'
               + (typeBadgeHTML(t.itemType) || "") + '</label>';
           }).join("") + '</div>'
