@@ -3902,8 +3902,8 @@ export function mountReleaseWorkspace(pageHost, opts){
   /* 工作项清单：分组 / 范围筛选 / 折叠 / 放大。勾选状态始终留在 layer DOM 里，
      checks() 与事件委托不用改；「放大」只是同一个节点的定位变化，不会被挪出表单。 */
   var pickerState = {
-    plan:{ q:"", state:"", owner:"", pub:"", scope:"", project:"", group:"version", expanded:false, collapsed:{} },
-    actual:{ q:"", state:"", owner:"", pub:"", scope:"", project:"", group:"version", expanded:false, collapsed:{} }
+    plan:{ q:"", state:"", owner:"", pub:"", scope:"", project:"", group:"version", subgroup:"none", expanded:false, collapsed:{} },
+    actual:{ q:"", state:"", owner:"", pub:"", scope:"", project:"", group:"version", subgroup:"none", expanded:false, collapsed:{} }
   };
   function pickerSt(prefix){ return pickerState[prefix] || pickerState.plan; }
   function pickerVersionIds(prefix){ return prefix === "plan" ? planVersionSelection() : [id]; }
@@ -3928,7 +3928,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       return hit ? "v:" + hit : "v:";
     }
     if(mode === "project") return "j:" + (t.reqId || "");
-    if(mode === "status") return t.boardColumn === "done" ? "s:done" : "s:open";
+    if(mode === "status") return "c:" + (t.boardColumn || "backlog");
     if(mode === "owner") return "o:" + (t.owner || "");
     return "";
   }
@@ -3936,15 +3936,23 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(!key) return "";
     if(mode === "version") return key === "v:" ? "待规划（未绑定版本）" : pickerVersionName(key.slice(2));
     if(mode === "project") return (projectNames && projectNames[key.slice(2)]) || "未归属项目";
-    if(mode === "status") return key === "s:done" ? "已完成" : "未完成";
+    if(mode === "status") return colName(key.slice(2));
     return key === "o:" ? "未指派" : key.slice(2);
+  }
+  /* 两级分组：次级与主级同名或主级未分组时退化为单级 */
+  function pickerSubMode(prefix){
+    var main = pickerGroupMode(prefix), sub = pickerSt(prefix).subgroup || "none";
+    if(main === "none" || sub === "none" || sub === main) return "none";
+    if(sub === "version" && pickerVersionIds(prefix).length < 2) return "none";
+    return sub;
   }
   function rowVisible(row){
     if(row.hidden) return false;
-    var group = row.closest("[data-task-group]");
-    if(group && group.hidden) return false;
-    var body = group && group.querySelector(".release-task-group-body");
-    return !body || !body.hidden;
+    var box = row.closest("[data-plan-picker], [data-actual-picker]") || layer;
+    for(var el = row.parentElement; el && el !== box; el = el.parentElement){
+      if(el.hidden) return false;
+    }
+    return true;
   }
   function taskRows(prefix, ids, disabled){
     var st = pickerSt(prefix);
@@ -3977,44 +3985,73 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(st.owner && st.owner !== "__none__" && ownerOptions.indexOf(st.owner) === -1) st.owner = "";
     /* 换版本后旧的项目筛选可能已不在候选里：静默回到全部，避免列表空白且没有可见入口清除 */
     if(st.project && projectOrder.indexOf(st.project) === -1) st.project = "";
-    var mode = pickerGroupMode(prefix);
+    /* 状态筛选按真实看板列，按配置顺序列出候选里出现的列 */
+    var colIds = [];
+    pool.forEach(function(t){
+      var cid = t.boardColumn || "backlog";
+      if(colIds.indexOf(cid) === -1) colIds.push(cid);
+    });
+    colIds.sort(function(a, b){ return colRank(a) - colRank(b); });
+    var mode = pickerGroupMode(prefix), subMode = pickerSubMode(prefix);
     var groups = [], seen = {};
     pool.forEach(function(t){
-      var key = pickerGroupKey(prefix, t, mode);
-      if(!seen[key]){ seen[key] = { key:key, label:pickerGroupLabel(key, mode, projectNames), rows:[] }; groups.push(seen[key]); }
-      seen[key].rows.push(t);
+      var pkey = pickerGroupKey(prefix, t, mode), g = seen[pkey];
+      if(!g){ g = { key:pkey, label:pickerGroupLabel(pkey, mode, projectNames), rows:[], subs:[], subSeen:{} }; seen[pkey] = g; groups.push(g); }
+      g.rows.push(t);
+      if(subMode === "none") return;
+      var skey = pickerGroupKey(prefix, t, subMode), s = g.subSeen[skey];
+      if(!s){ s = { key:skey, label:pickerGroupLabel(skey, subMode, projectNames), rows:[] }; g.subSeen[skey] = s; g.subs.push(s); }
+      s.rows.push(t);
     });
+    function selectedIn(rows){ return rows.filter(function(t){ return ids.indexOf(t.id) !== -1; }).length; }
+    function taskRowHTML(t){
+      var allowed = prefix !== "actual" || actualDraft.operation !== "rollback" || (ref && recordTaskIds(ref).indexOf(t.id) !== -1);
+      var projectName = multiProject ? taskProjectName(t) : "";
+      return '<label class="version-task-row release-task-row" data-task-row data-task-id="' + esc(t.id) + '" data-task-title="' + esc(String(t.title || "").toLowerCase()) + '" data-task-state="' + (t.boardColumn === "done" ? "done" : "open") + '" data-task-col="' + esc(t.boardColumn || "backlog") + '" data-task-published="' + (taskIsPublished(t) ? "1" : "0") + '" data-task-project="' + esc(t.reqId || "") + '" data-task-owner="' + esc(t.owner || "") + '"><input type="checkbox" data-' + prefix + '-task="' + esc(t.id) + '"' + (ids.indexOf(t.id) !== -1 ? ' checked' : '') + (disabled || !allowed ? ' disabled' : '') + '><span><span class="version-task-title"><a class="task-picker-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开"><b>' + esc(t.title) + '</b></a>' + taskPublicationHTML(t) + '</span><small>' + esc((projectName ? projectName + " · " : "") + (t.owner || "未指派") + " · " + colName(t.boardColumn) + ' · 完成 ' + fmtReleaseTime(t.completedAt) + ' · 版本 ' + (taskVersionsText(t) || "待规划")) + '</small></span></label>';
+    }
+    function pickerHeadHTML(kind, key, label, collapsedFlag, sel, total){
+      var toggleAttr = "data-" + prefix + (kind === "sub" ? "-subgroup-toggle" : "-group-toggle");
+      var allAttr = "data-" + prefix + (kind === "sub" ? "-subgroup-all" : "-group-all");
+      return '<div class="release-task-group-head">'
+        + '<button type="button" class="release-group-toggle" ' + toggleAttr + '="' + esc(key) + '" aria-expanded="' + (collapsedFlag ? "false" : "true") + '" title="' + (collapsedFlag ? "展开本组" : "收起本组") + '">' + icon("down", 12) + '<span class="release-group-name">' + esc(label) + '</span></button>'
+        + '<label class="release-group-all"><input type="checkbox" ' + allAttr + '="' + esc(key) + '"' + (sel && sel === total ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>全选本组</span></label>'
+        + '<span class="release-group-count" data-group-count>已选 ' + sel + ' / ' + total + '</span></div>';
+    }
+    var groupsHTML = groups.map(function(g){
+      var body;
+      if(subMode === "none"){
+        body = g.rows.map(taskRowHTML).join("");
+      }else{
+        body = g.subs.map(function(s){
+          var ck = "s:" + g.key + "/" + s.key, collapsedFlag = !!st.collapsed[ck];
+          return '<section class="release-task-group is-sub' + (collapsedFlag ? " is-collapsed" : "") + '" data-task-subgroup="' + esc(s.key) + '">'
+            + pickerHeadHTML("sub", s.key, s.label, collapsedFlag, selectedIn(s.rows), s.rows.length)
+            + '<div class="release-task-group-body"' + (collapsedFlag ? " hidden" : "") + '>' + s.rows.map(taskRowHTML).join("") + '</div></section>';
+        }).join("");
+      }
+      var ck = "g:" + g.key, collapsedFlag = !!st.collapsed[ck];
+      if(!g.key) return '<section class="release-task-group is-flat" data-task-group=""><div class="release-task-group-body">' + body + '</div></section>';
+      return '<section class="release-task-group' + (collapsedFlag ? " is-collapsed" : "") + '" data-task-group="' + esc(g.key) + '">'
+        + pickerHeadHTML("group", g.key, g.label, collapsedFlag, selectedIn(g.rows), g.rows.length)
+        + '<div class="release-task-group-body"' + (collapsedFlag ? " hidden" : "") + '>' + body + '</div></section>';
+    }).join("");
     var groupOpts = (planVids.length > 1 ? [["version", "按版本"]] : [])
       .concat(multiProject ? [["project", "按项目"]] : [])
       .concat([["status", "按状态"], ["owner", "按负责人"], ["none", "不分组"]]);
     var groupChosen = groupOpts.some(function(o){ return o[0] === st.group; }) ? st.group : "none";
-    var groupsHTML = groups.map(function(g){
-      var collapsed = !!st.collapsed[g.key];
-      var sel = g.rows.filter(function(t){ return ids.indexOf(t.id) !== -1; }).length;
-      var rows = g.rows.map(function(t){
-        var allowed = prefix !== "actual" || actualDraft.operation !== "rollback" || (ref && recordTaskIds(ref).indexOf(t.id) !== -1);
-        var projectName = multiProject ? taskProjectName(t) : "";
-        return '<label class="version-task-row release-task-row" data-task-row data-task-id="' + esc(t.id) + '" data-task-title="' + esc(String(t.title || "").toLowerCase()) + '" data-task-state="' + (t.boardColumn === "done" ? "done" : "open") + '" data-task-published="' + (taskIsPublished(t) ? "1" : "0") + '" data-task-project="' + esc(t.reqId || "") + '" data-task-owner="' + esc(t.owner || "") + '"><input type="checkbox" data-' + prefix + '-task="' + esc(t.id) + '"' + (ids.indexOf(t.id) !== -1 ? ' checked' : '') + (disabled || !allowed ? ' disabled' : '') + '><span><span class="version-task-title"><a class="task-picker-link" href="' + esc(taskHref(t.id)) + '" data-task-link="' + esc(t.id) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开"><b>' + esc(t.title) + '</b></a>' + taskPublicationHTML(t) + '</span><small>' + esc((projectName ? projectName + " · " : "") + (t.owner || "未指派") + " · " + colName(t.boardColumn) + ' · 完成 ' + fmtReleaseTime(t.completedAt) + ' · 版本 ' + (taskVersionsText(t) || "待规划")) + '</small></span></label>';
-      }).join("");
-      return '<section class="release-task-group' + (g.key ? "" : " is-flat") + (collapsed ? " is-collapsed" : "") + '" data-task-group="' + esc(g.key) + '">'
-        + (g.key ? '<div class="release-task-group-head">'
-          + '<button type="button" class="release-group-toggle" data-' + prefix + '-group-toggle="' + esc(g.key) + '" aria-expanded="' + (collapsed ? "false" : "true") + '" title="' + (collapsed ? "展开本组" : "收起本组") + '">' + icon("down", 12) + '<span class="release-group-name">' + esc(g.label) + '</span></button>'
-          + '<label class="release-group-all"><input type="checkbox" data-' + prefix + '-group-all="' + esc(g.key) + '"' + (sel && sel === g.rows.length ? ' checked' : '') + (disabled ? ' disabled' : '') + '><span>全选本组</span></label>'
-          + '<span class="release-group-count" data-group-count>已选 ' + sel + ' / ' + g.rows.length + '</span>'
-          + '</div>' : "")
-        + '<div class="release-task-group-body"' + (collapsed ? " hidden" : "") + '>' + rows + '</div>'
-        + '</section>';
-    }).join("");
+    var subOpts = [["none", "不分组"]].concat(groupOpts.filter(function(o){ return o[0] !== "none" && o[0] !== groupChosen; }));
+    var subChosen = st.subgroup && subOpts.some(function(o){ return o[0] === st.subgroup; }) ? st.subgroup : "none";
     return '<div class="release-picker' + (st.expanded ? " is-expanded" : "") + '" data-' + prefix + '-picker>'
       + '<div class="release-picker-tools">'
       + '<input type="search" data-' + prefix + '-search value="' + esc(st.q) + '" placeholder="搜索标题或 ID" aria-label="搜索工作项">'
-      + '<select data-' + prefix + '-filter aria-label="按状态筛选">' + options([["", "全部状态"], ["done", "仅已完成"], ["open", "仅未完成"]], st.state) + '</select>'
+      + '<select data-' + prefix + '-filter aria-label="按状态筛选">' + options([["", "全部状态"], ["open", "未完成"]].concat(colIds.map(function(cid){ return [cid, colName(cid)]; })), st.state) + '</select>'
       + '<select data-' + prefix + '-owner aria-label="按负责人筛选">' + options([["", "全部负责人"], ["__none__", "未指派"]].concat(ownerOptions.map(function(o){ return [o, o]; })), st.owner) + '</select>'
       + '<select data-' + prefix + '-pub aria-label="按发布状态筛选">' + options([["", "全部发布状态"], ["published", "已发布"], ["unpublished", "未发布"]], st.pub) + '</select>'
       + '<select data-' + prefix + '-scope aria-label="按选择状态筛选">' + options([["", "全部"], ["selected", "已选"], ["unselected", "未选"]], st.scope) + '</select>'
       + (multiProject ? '<select data-' + prefix + '-project aria-label="按项目筛选">'
         + options([["", "全部项目"]].concat(projectOrder.map(function(pid){ return [pid, projectNames[pid]]; })), st.project) + '</select>' : '')
       + '<select data-' + prefix + '-group aria-label="工作项分组方式">' + options(groupOpts, groupChosen) + '</select>'
+      + '<select data-' + prefix + '-subgroup aria-label="次级分组方式"' + (groupChosen === "none" ? ' disabled' : '') + '>' + options(subOpts, subChosen) + '</select>'
       + '<button class="btn sm" type="button" data-' + prefix + '-all' + (disabled ? ' disabled' : '') + '>全选可见</button>'
       + '<button class="btn sm" type="button" data-' + prefix + '-done' + (disabled ? ' disabled' : '') + '>仅选已完成</button>'
       + '<button class="btn sm" type="button" data-' + prefix + '-clear' + (disabled ? ' disabled' : '') + '>清空</button>'
@@ -4251,7 +4288,7 @@ export function mountReleaseWorkspace(pageHost, opts){
   /* 分组头按当前筛选可见项统计；折叠与隐藏由 filterPicker 统一处理 */
   function syncPickerGroups(prefix){
     var box = pickerBox(prefix); if(!box) return;
-    box.querySelectorAll("[data-task-group]").forEach(function(group){
+    box.querySelectorAll("[data-task-group], [data-task-subgroup]").forEach(function(group){
       var total = 0, sel = 0, enabled = 0, enabledSel = 0;
       group.querySelectorAll("[data-task-row]").forEach(function(row){
         if(row.hidden) return;
@@ -4262,7 +4299,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       });
       var count = group.querySelector("[data-group-count]");
       if(count) count.textContent = "已选 " + sel + " / " + total;
-      var all = group.querySelector('[data-' + prefix + '-group-all]');
+      var all = group.querySelector('[data-' + prefix + '-group-all], [data-' + prefix + '-subgroup-all]');
       if(all){ all.checked = enabled > 0 && enabledSel === enabled; all.indeterminate = enabledSel > 0 && enabledSel < enabled; }
     });
   }
@@ -4275,22 +4312,31 @@ export function mountReleaseWorkspace(pageHost, opts){
       var cb = row.querySelector('input[data-' + prefix + '-task]');
       var chosen = !!(cb && cb.checked);
       var match = (!q || (row.getAttribute("data-task-title") || "").toLowerCase().indexOf(q) !== -1 || (row.getAttribute("data-task-id") || "").toLowerCase().indexOf(q) !== -1)
-        && (!f || (f === "done" ? state === "done" : state !== "done"))
+        && (!f || (f === "open" ? state !== "done" : row.getAttribute("data-task-col") === f))
         && (!ow || (ow === "__none__" ? !row.getAttribute("data-task-owner") : row.getAttribute("data-task-owner") === ow))
         && (!pf || (pf === "published" ? published : !published))
         && (!pj || row.getAttribute("data-task-project") === pj)
         && (!scope || (scope === "selected" ? chosen : !chosen));
       row.hidden = !match; if(match) shown++;
     });
-    box.querySelectorAll("[data-task-group]").forEach(function(group){
+    box.querySelectorAll("[data-task-group], [data-task-subgroup]").forEach(function(group){
       var any = false;
       group.querySelectorAll("[data-task-row]").forEach(function(row){ if(!row.hidden) any = true; });
       group.hidden = !any;
-      var collapsed = !!st.collapsed[group.getAttribute("data-task-group")];
+      var isSub = group.hasAttribute("data-task-subgroup");
+      var key = isSub ? group.getAttribute("data-task-subgroup") : group.getAttribute("data-task-group");
+      var ck;
+      if(isSub){
+        var parent = group.parentElement && group.parentElement.closest("[data-task-group]");
+        ck = "s:" + (parent ? parent.getAttribute("data-task-group") : "") + "/" + key;
+      }else{
+        ck = "g:" + key;
+      }
+      var collapsed = !!key && !!st.collapsed[ck];
       var body = group.querySelector(".release-task-group-body");
       if(body) body.hidden = collapsed;
       group.classList.toggle("is-collapsed", collapsed);
-      var toggle = group.querySelector('[data-' + prefix + '-group-toggle]');
+      var toggle = group.querySelector('[data-' + prefix + '-group-toggle], [data-' + prefix + '-subgroup-toggle]');
       if(toggle) toggle.setAttribute("aria-expanded", collapsed ? "false" : "true");
     });
     var empty = box.querySelector('[data-' + prefix + '-empty]'); if(empty) empty.hidden = shown !== 0;
@@ -6271,6 +6317,21 @@ export function mountReleaseWorkspace(pageHost, opts){
       groupPick(allPrefix, e.target.getAttribute("data-" + allPrefix + "-group-all"), e.target.checked);
       return;
     }
+    if(e.target.matches('[data-plan-subgroup-all], [data-actual-subgroup-all]')){
+      if(e.type !== "change") return;
+      var subAllPrefix = e.target.hasAttribute("data-actual-subgroup-all") ? "actual" : "plan";
+      var subAllSection = e.target.closest("[data-task-subgroup]");
+      if(subAllSection){
+        subAllSection.querySelectorAll("[data-task-row]").forEach(function(row){
+          var cb = row.querySelector('input[data-' + subAllPrefix + '-task]');
+          if(!cb || cb.disabled) return;
+          if(e.target.checked && !rowVisible(row)) return;
+          cb.checked = e.target.checked;
+        });
+      }
+      afterPick(subAllPrefix);
+      return;
+    }
     if(e.target.matches('[data-plan-search], [data-plan-filter], [data-plan-owner], [data-plan-pub], [data-plan-scope], [data-plan-project], [data-actual-search], [data-actual-filter], [data-actual-owner], [data-actual-pub], [data-actual-scope], [data-actual-project]')){
       var pickPrefix = e.target.matches('[data-plan-search], [data-plan-filter], [data-plan-owner], [data-plan-pub], [data-plan-scope], [data-plan-project]') ? "plan" : "actual";
       var pst = pickerSt(pickPrefix);
@@ -6287,10 +6348,21 @@ export function mountReleaseWorkspace(pageHost, opts){
       /* select 的 input 与 change 都会进来，只按 change 重建一次 */
       if(e.type !== "change") return;
       var groupPrefix = e.target.matches('[data-plan-group]') ? "plan" : "actual";
-      pickerSt(groupPrefix).group = e.target.value;
+      var groupSt = pickerSt(groupPrefix);
+      groupSt.group = e.target.value;
+      if(groupSt.subgroup === groupSt.group || groupSt.group === "none") groupSt.subgroup = "none";
       rerenderPicker(groupPrefix);
       var nextGroup = pickerBox(groupPrefix) && pickerBox(groupPrefix).querySelector('[data-' + groupPrefix + '-group]');
       if(nextGroup){ try{ nextGroup.focus({preventScroll:true}); }catch(ex){ /* noop */ } }
+      return;
+    }
+    if(e.target.matches('[data-plan-subgroup], [data-actual-subgroup]')){
+      if(e.type !== "change") return;
+      var subGroupPrefix = e.target.matches('[data-plan-subgroup]') ? "plan" : "actual";
+      pickerSt(subGroupPrefix).subgroup = e.target.value;
+      rerenderPicker(subGroupPrefix);
+      var nextSub = pickerBox(subGroupPrefix) && pickerBox(subGroupPrefix).querySelector('[data-' + subGroupPrefix + '-subgroup]');
+      if(nextSub){ try{ nextSub.focus({preventScroll:true}); }catch(ex){ /* noop */ } }
       return;
     }
     if(e.target.matches('[data-plan-version-search]')){
@@ -6533,7 +6605,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var groupToggle = e.target.closest('[data-plan-group-toggle], [data-actual-group-toggle]');
     if(groupToggle){
       var togglePrefix = groupToggle.hasAttribute("data-actual-group-toggle") ? "actual" : "plan";
-      var toggleKey = groupToggle.getAttribute("data-" + togglePrefix + "-group-toggle");
+      var toggleKey = "g:" + groupToggle.getAttribute("data-" + togglePrefix + "-group-toggle");
       var toggleSt = pickerSt(togglePrefix);
       toggleSt.collapsed[toggleKey] = !toggleSt.collapsed[toggleKey];
       var section = groupToggle.closest("[data-task-group]");
@@ -6543,6 +6615,22 @@ export function mountReleaseWorkspace(pageHost, opts){
         section.classList.toggle("is-collapsed", !!toggleSt.collapsed[toggleKey]);
       }
       groupToggle.setAttribute("aria-expanded", toggleSt.collapsed[toggleKey] ? "false" : "true");
+      return;
+    }
+    var subToggle = e.target.closest('[data-plan-subgroup-toggle], [data-actual-subgroup-toggle]');
+    if(subToggle){
+      var subPrefix = subToggle.hasAttribute("data-actual-subgroup-toggle") ? "actual" : "plan";
+      var subSection = subToggle.closest("[data-task-subgroup]");
+      var subParent = subSection && subSection.parentElement && subSection.parentElement.closest("[data-task-group]");
+      var subKey = "s:" + (subParent ? subParent.getAttribute("data-task-group") : "") + "/" + subToggle.getAttribute("data-" + subPrefix + "-subgroup-toggle");
+      var subSt = pickerSt(subPrefix);
+      subSt.collapsed[subKey] = !subSt.collapsed[subKey];
+      if(subSection){
+        var subBody = subSection.querySelector(".release-task-group-body");
+        if(subBody) subBody.hidden = !!subSt.collapsed[subKey];
+        subSection.classList.toggle("is-collapsed", !!subSt.collapsed[subKey]);
+      }
+      subToggle.setAttribute("aria-expanded", subSt.collapsed[subKey] ? "false" : "true");
       return;
     }
     if(e.target.closest('[data-release-refresh], [data-release-reconcile]')){ planJustSaved = false; confirmDiscardPlan(load); return; }
@@ -6755,6 +6843,11 @@ function taskProjectName(t){
   var name = reqNameById(t.reqId);
   return name && name !== "无" ? name : (t.reqId || "");
 }
+/* 看板列的配置顺序：状态筛选与状态分组都按它排序，避免字典序把「待处理」排到「已完成」后面 */
+function colRank(id){
+  for(var i = 0; i < COLUMNS.length; i++) if(COLUMNS[i].id === id) return i;
+  return COLUMNS.length;
+}
 function openVersionTasks(id, fresh, preset, opts){
   var v = findVersion(id);
   if(!v) return;
@@ -6778,7 +6871,7 @@ function openVersionTasks(id, fresh, preset, opts){
     return;
   }
   if(versionContentLocked(v)){ toast("已有成功正式发布，版本内容范围只读", "warn"); return; }
-  var selected = {}, query = "", stateFilter = "", ownerFilter = "", typeFilter = "", publishFilter = "", scopeFilter = "", projectFilter = "", groupMode = "none", collapsed = {};
+  var selected = {}, query = "", stateFilter = "", ownerFilter = "", typeFilter = "", publishFilter = "", scopeFilter = "", projectFilter = "", groupMode = "none", subGroup = "none", collapsed = {};
   cache.tasks.forEach(function(t){ if(taskVersionIds(t).indexOf(id) !== -1) selected[t.id] = true; });
   /* 新建工作项会先收起本弹框：回来时还原用户勾选（新建项按数据里的真实关联决定，不被旧快照覆盖） */
   if(preset){
@@ -6818,6 +6911,29 @@ function openVersionTasks(id, fresh, preset, opts){
     typeOrder.push(key);
   });
   typeOrder.sort(function(a, b){ return typeNames[a].localeCompare(typeNames[b], "zh-CN"); });
+  /* 状态筛选按真实看板列：只列候选里出现的列，按配置顺序；「未完成」作为跨列的快速口径保留 */
+  var colIds = [];
+  rows.forEach(function(t){
+    var cid = t.boardColumn || "backlog";
+    if(colIds.indexOf(cid) === -1) colIds.push(cid);
+  });
+  colIds.sort(function(a, b){ return colRank(a) - colRank(b); });
+  var stateOpts = '<option value="">全部状态</option><option value="open">未完成</option>'
+    + colIds.map(function(cid){ return '<option value="' + esc(cid) + '">' + esc(colName(cid)) + '</option>'; }).join("");
+  /* 分组维度：项目维度只在真跨项目时提供；两级分组用同一套维度，次级不允许与主级相同 */
+  function groupDims(){
+    var out = [{ key:"status", label:"按状态" }];
+    if(multiProject) out.push({ key:"project", label:"按项目" });
+    out.push({ key:"demand", label:"按需求" }, { key:"publish", label:"按发布状态" }, { key:"owner", label:"按负责人" });
+    return out;
+  }
+  function groupSelectHTML(attr, chosen, exclude, disabled){
+    return '<select ' + attr + ' aria-label="工作项分组方式"' + (disabled ? ' disabled' : '') + '>'
+      + '<option value="none"' + (chosen === "none" ? ' selected' : '') + '>不分组</option>'
+      + groupDims().filter(function(d){ return d.key !== exclude; }).map(function(d){
+          return '<option value="' + d.key + '"' + (chosen === d.key ? ' selected' : '') + '>' + d.label + '</option>';
+        }).join("") + '</select>';
+  }
   /* 打开时的已关联集合：保存时只按「是否移出」决定理由必填，纯新增自动记录 */
   var initiallyBound = rows.filter(function(t){ return taskVersionIds(t).indexOf(id) !== -1; }).map(function(t){ return t.id; });
   var layer = document.createElement("div");
@@ -6833,7 +6949,7 @@ function openVersionTasks(id, fresh, preset, opts){
     + '<button class="icon-btn sm" type="button" data-version-task-x aria-label="关闭">' + icon("close", 15) + '</button></div>'
     + '<div class="sheet-body"><div class="version-task-tools release-picker-tools">'
     + '<input type="search" placeholder="' + (multiProject ? "搜索工作项标题、负责人或项目…" : "搜索工作项标题或负责人…") + '" aria-label="搜索版本工作项" data-version-task-search autocomplete="off" />'
-    + '<select data-version-task-state aria-label="按状态筛选"><option value="">全部状态</option><option value="done">仅已完成</option><option value="open">仅未完成</option></select>'
+    + '<select data-version-task-state aria-label="按状态筛选">' + stateOpts + '</select>'
     + '<select data-version-task-owner aria-label="按负责人筛选"><option value="">全部负责人</option><option value="__none__">未指派</option>'
       + ownerNames.map(function(o){ return '<option value="' + esc(o) + '">' + esc(o) + '</option>'; }).join("") + '</select>'
     + '<select data-version-task-type aria-label="按类型筛选"><option value="">全部类型</option>'
@@ -6842,9 +6958,8 @@ function openVersionTasks(id, fresh, preset, opts){
     + '<select data-version-task-scope aria-label="按勾选状态筛选"><option value="">全部</option><option value="selected">已选</option><option value="unselected">未选</option></select>'
     + (multiProject ? '<select data-version-task-project aria-label="按项目筛选"><option value="">全部项目</option>'
       + projectOrder.map(function(pid){ return '<option value="' + esc(pid) + '">' + esc(projectNames[pid]) + '</option>'; }).join("") + '</select>' : '')
-    + '<select data-version-task-group aria-label="工作项分组方式"><option value="none">不分组</option><option value="status">按状态</option>'
-    + (multiProject ? '<option value="project">按项目</option>' : '')
-    + '<option value="demand">按需求</option><option value="publish">按发布状态</option><option value="owner">按负责人</option></select>'
+    + groupSelectHTML("data-version-task-group", groupMode, "", false)
+    + groupSelectHTML("data-version-task-subgroup", subGroup, groupMode, groupMode === "none")
     + '<button class="btn sm" type="button" data-version-task-all title="勾选当前筛选结果中的所有工作项">全选可见</button>'
     + '<button class="btn sm" type="button" data-version-task-done title="只保留已完成工作项的勾选">仅选已完成</button>'
     + '<button class="btn sm" type="button" data-version-task-clear title="取消所有勾选">清空</button>'
@@ -6858,23 +6973,33 @@ function openVersionTasks(id, fresh, preset, opts){
     + '<button class="btn primary" type="button" data-version-task-save>保存关联</button></div></div>';
   function selectedIds(){ return Object.keys(selected).filter(function(taskId){ return selected[taskId]; }); }
   function rowState(t){ return t.boardColumn === "done" ? "done" : "open"; }
-  function groupKeyOf(t){
-    if(groupMode === "status") return t.boardColumn === "done" ? "s:done" : "s:open";
-    if(groupMode === "project") return "j:" + (t.reqId || "");
-    if(groupMode === "demand") return "q:" + (t.demandId || "");
-    if(groupMode === "publish") return taskIsPublished(t) ? "p:1" : "p:0";
-    if(groupMode === "owner") return "o:" + (t.owner || "");
+  function groupKeyOf(t, mode){
+    if(mode === "status") return "c:" + (t.boardColumn || "backlog");
+    if(mode === "project") return "j:" + (t.reqId || "");
+    if(mode === "demand") return "q:" + (t.demandId || "");
+    if(mode === "publish") return taskIsPublished(t) ? "p:1" : "p:0";
+    if(mode === "owner") return "o:" + (t.owner || "");
     return "";
   }
-  function groupLabelOf(key){
-    if(groupMode === "status") return key === "s:done" ? "已完成" : "未完成";
-    if(groupMode === "project") return projectNames[key.slice(2)] || "未归属项目";
-    if(groupMode === "demand"){
+  function groupLabelOf(key, mode){
+    if(!key) return "";
+    if(mode === "status") return colName(key.slice(2));
+    if(mode === "project") return projectNames[key.slice(2)] || "未归属项目";
+    if(mode === "demand"){
       if(key === "q:") return "未关联需求";
       return demandTitles[key.slice(2)] || key.slice(2);
     }
-    if(groupMode === "publish") return key === "p:1" ? "已发布" : "未发布";
+    if(mode === "publish") return key === "p:1" ? "已发布" : "未发布";
     return key === "o:" ? "未指派" : key.slice(2);
+  }
+  /* 次级分组与主级相同（或主级为不分组）时退化为单级，不留两层同名组头 */
+  function effectiveSub(){ return groupMode !== "none" && subGroup !== "none" && subGroup !== groupMode ? subGroup : "none"; }
+  function groupHeadHTML(kind, key, label, collapseKey, open){
+    var toggleAttr = kind === "sub" ? "data-version-task-sub-toggle" : "data-version-task-group-toggle";
+    var allAttr = kind === "sub" ? "data-version-task-sub-all" : "data-version-task-group-all";
+    return '<div class="release-task-group-head"><button type="button" class="release-group-toggle" ' + toggleAttr + '="' + esc(key) + '" aria-expanded="' + (open ? "true" : "false") + '" title="' + (open ? "收起本组" : "展开本组") + '">' + icon("down", 12) + '<span class="release-group-name">' + esc(label) + '</span></button>'
+      + '<label class="release-group-all"><input type="checkbox" ' + allAttr + '="' + esc(key) + '"><span>全选本组</span></label>'
+      + '<span class="release-group-count" data-version-task-group-count>已选 0 / 0</span></div>';
   }
   function rowHTML(t){
     var bound = taskVersionIds(t).filter(function(vid){ return vid !== id; });
@@ -6885,6 +7010,7 @@ function openVersionTasks(id, fresh, preset, opts){
       + (t.boardColumn === "done" ? "已完成" : colName(t.boardColumn))
       + (brName ? " · 分支 " + brName : "");
     return '<label class="version-task-row" data-version-task-row data-task-state="' + rowState(t) + '"'
+      + ' data-task-col="' + esc(t.boardColumn || "backlog") + '"'
       + ' data-task-published="' + (taskIsPublished(t) ? "1" : "0") + '"'
       + ' data-task-project="' + esc(t.reqId || "") + '"'
       + ' data-task-owner="' + esc(t.owner || "") + '"'
@@ -6897,30 +7023,41 @@ function openVersionTasks(id, fresh, preset, opts){
       + (bound.length ? ' · 其他关联：' + esc(bound.map(function(vid){ return versionNames[vid] || vid; }).join('、')) : "") + '</small></span></label>';
   }
   function renderRows(){
-    var list = layer.querySelector(".version-task-list"), groups = [], seen = {};
+    var list = layer.querySelector(".version-task-list"), sm = effectiveSub(), groups = [], seen = {};
     rows.forEach(function(t){
-      var key = groupKeyOf(t);
-      if(!seen[key]){ seen[key] = { key:key, label:groupLabelOf(key), items:[] }; groups.push(seen[key]); }
-      seen[key].items.push(t);
+      var pkey = groupKeyOf(t, groupMode), g = seen[pkey];
+      if(!g){ g = { key:pkey, label:groupLabelOf(pkey, groupMode), items:[], subs:[], subSeen:{} }; seen[pkey] = g; groups.push(g); }
+      g.items.push(t);
+      if(sm === "none") return;
+      var skey = groupKeyOf(t, sm), s = g.subSeen[skey];
+      if(!s){ s = { key:skey, label:groupLabelOf(skey, sm), items:[] }; g.subSeen[skey] = s; g.subs.push(s); }
+      s.items.push(t);
     });
     list.innerHTML = groups.map(function(g){
-      var body = g.items.map(rowHTML).join("");
+      var body;
+      if(sm === "none"){
+        body = g.items.map(rowHTML).join("");
+      }else{
+        body = g.subs.map(function(s){
+          var ck = "s:" + g.key + "/" + s.key, open = !collapsed[ck];
+          return '<section class="release-task-group is-sub' + (open ? "" : " is-collapsed") + '" data-version-task-subsection="' + esc(s.key) + '">'
+            + groupHeadHTML("sub", s.key, s.label, ck, open)
+            + '<div class="release-task-group-body"' + (open ? "" : " hidden") + '>' + s.items.map(rowHTML).join("") + '</div></section>';
+        }).join("");
+      }
       if(!g.key) return '<section class="release-task-group is-flat" data-version-task-section=""><div class="release-task-group-body">' + body + '</div></section>';
-      var open = !collapsed[g.key];
+      var ck = "g:" + g.key, open = !collapsed[ck];
       return '<section class="release-task-group' + (open ? "" : " is-collapsed") + '" data-version-task-section="' + esc(g.key) + '">'
-        + '<div class="release-task-group-head"><button type="button" class="release-group-toggle" data-version-task-group-toggle="' + esc(g.key) + '" aria-expanded="' + (open ? "true" : "false") + '" title="' + (open ? "收起本组" : "展开本组") + '">' + icon("down", 12) + '<span class="release-group-name">' + esc(g.label) + '</span></button>'
-        + '<label class="release-group-all"><input type="checkbox" data-version-task-group-all="' + esc(g.key) + '"><span>全选本组</span></label>'
-        + '<span class="release-group-count" data-version-task-group-count>已选 0 / ' + g.items.length + '</span></div>'
+        + groupHeadHTML("group", g.key, g.label, ck, open)
         + '<div class="release-task-group-body"' + (open ? "" : " hidden") + '>' + body + '</div></section>';
     }).join("");
     filterRows();
   }
-  /* 分组头与总数只统计当前筛选可见行，和发布计划清单同一口径 */
+  /* 分组头与总数只统计当前筛选可见行，两级分组各自统计，和发布计划清单同一口径 */
   function syncCounts(){
     var list = layer.querySelector(".version-task-list");
     layer.querySelector(".version-task-count").textContent = "已选 " + selectedIds().length + " / 共 " + rows.length + " 项";
-    list.querySelectorAll("[data-version-task-section]").forEach(function(group){
-      if(!group.getAttribute("data-version-task-section")) return;
+    list.querySelectorAll("[data-version-task-section], [data-version-task-subsection]").forEach(function(group){
       var total = 0, sel = 0;
       group.querySelectorAll("[data-version-task-row]").forEach(function(row){
         if(row.hidden) return;
@@ -6930,7 +7067,7 @@ function openVersionTasks(id, fresh, preset, opts){
       });
       var count = group.querySelector("[data-version-task-group-count]");
       if(count) count.textContent = "已选 " + sel + " / " + total;
-      var all = group.querySelector("[data-version-task-group-all]");
+      var all = group.querySelector("[data-version-task-group-all], [data-version-task-sub-all]");
       if(all){ all.checked = total > 0 && sel === total; all.indeterminate = sel > 0 && sel < total; }
     });
   }
@@ -6941,7 +7078,7 @@ function openVersionTasks(id, fresh, preset, opts){
       var cb = row.querySelector("[data-version-task-check]");
       var chosen = !!(cb && cb.checked);
       var match = (!q || (row.getAttribute("data-task-title") || "").indexOf(q) !== -1 || (row.getAttribute("data-task-meta") || "").indexOf(q) !== -1)
-        && (!stateFilter || (stateFilter === "done" ? row.getAttribute("data-task-state") === "done" : row.getAttribute("data-task-state") !== "done"))
+        && (!stateFilter || (stateFilter === "open" ? row.getAttribute("data-task-state") !== "done" : row.getAttribute("data-task-col") === stateFilter))
         && (!ownerFilter || (ownerFilter === "__none__" ? !row.getAttribute("data-task-owner") : row.getAttribute("data-task-owner") === ownerFilter))
         && (!typeFilter || row.getAttribute("data-task-type") === typeFilter)
         && (!publishFilter || (publishFilter === "published" ? row.getAttribute("data-task-published") === "1" : row.getAttribute("data-task-published") !== "1"))
@@ -6949,16 +7086,25 @@ function openVersionTasks(id, fresh, preset, opts){
         && (!scopeFilter || (scopeFilter === "selected" ? chosen : !chosen));
       row.hidden = !match; if(match) shown++;
     });
-    list.querySelectorAll("[data-version-task-section]").forEach(function(group){
+    list.querySelectorAll("[data-version-task-section], [data-version-task-subsection]").forEach(function(group){
       var any = false;
       group.querySelectorAll("[data-version-task-row]").forEach(function(row){ if(!row.hidden) any = true; });
       group.hidden = !any;
-      var key = group.getAttribute("data-version-task-section");
-      var open = !key || !collapsed[key];
+      var isSub = group.hasAttribute("data-version-task-subsection");
+      var key = isSub ? group.getAttribute("data-version-task-subsection") : group.getAttribute("data-version-task-section");
+      var ck;
+      if(isSub){
+        var parent = group.parentElement && group.parentElement.closest("[data-version-task-section]");
+        ck = "s:" + (parent ? parent.getAttribute("data-version-task-section") : "") + "/" + key;
+      }else{
+        ck = "g:" + key;
+      }
+      var open = isSub || !!key ? !collapsed[ck] : true;
+      if(isSub && !key) open = true;
       var body = group.querySelector(".release-task-group-body");
-      group.classList.toggle("is-collapsed", !!key && !open);
+      group.classList.toggle("is-collapsed", !open && !!key);
       if(body) body.hidden = !open;
-      var toggle = group.querySelector("[data-version-task-group-toggle]");
+      var toggle = group.querySelector("[data-version-task-group-toggle], [data-version-task-sub-toggle]");
       if(toggle) toggle.setAttribute("aria-expanded", open ? "true" : "false");
     });
     layer.querySelector("[data-version-task-empty]").hidden = shown !== 0;
@@ -6967,10 +7113,10 @@ function openVersionTasks(id, fresh, preset, opts){
   /* 全选只作用于当前筛选可见项；仅选已完成与清空作用于全部行，和发布计划清单同一口径 */
   function rowVisibleInList(row){
     if(row.hidden) return false;
-    var section = row.closest("[data-version-task-section]");
-    if(section && section.hidden) return false;
-    var body = section && section.querySelector(".release-task-group-body");
-    return !body || !body.hidden;
+    for(var el = row.parentElement; el && el !== layer; el = el.parentElement){
+      if(el.hidden) return false;
+    }
+    return true;
   }
   function bulkPick(mode){
     layer.querySelectorAll("[data-version-task-check]").forEach(function(cb){
@@ -7008,13 +7154,43 @@ function openVersionTasks(id, fresh, preset, opts){
       filterRows();
       return;
     }
+    var subAll = e.target.closest("[data-version-task-sub-all]");
+    if(subAll){
+      var subSection = subAll.closest("[data-version-task-subsection]");
+      subSection.querySelectorAll("[data-version-task-row]").forEach(function(row){
+        var cb = row.querySelector("[data-version-task-check]");
+        if(!cb) return;
+        if(subAll.checked && row.hidden) return;
+        cb.checked = subAll.checked;
+        selected[cb.getAttribute("data-version-task-check")] = cb.checked;
+      });
+      filterRows();
+      return;
+    }
     if(e.target.closest("[data-version-task-state]")){ stateFilter = e.target.value; filterRows(); return; }
     if(e.target.closest("[data-version-task-owner]")){ ownerFilter = e.target.value; filterRows(); return; }
     if(e.target.closest("[data-version-task-type]")){ typeFilter = e.target.value; filterRows(); return; }
     if(e.target.closest("[data-version-task-publish]")){ publishFilter = e.target.value; filterRows(); return; }
     if(e.target.closest("[data-version-task-scope]")){ scopeFilter = e.target.value; filterRows(); return; }
     if(e.target.closest("[data-version-task-project]")){ projectFilter = e.target.value; filterRows(); return; }
-    if(e.target.closest("[data-version-task-group]")){ groupMode = e.target.value; renderRows(); return; }
+    if(e.target.closest("[data-version-task-group]")){
+      groupMode = e.target.value;
+      if(subGroup === groupMode) subGroup = "none";
+      var subSel = layer.querySelector("[data-version-task-subgroup]");
+      if(subSel){
+        subSel.innerHTML = '<option value="none">不分组</option>'
+          + groupDims().filter(function(d){ return d.key !== groupMode; }).map(function(d){
+              return '<option value="' + d.key + '">' + d.label + '</option>';
+            }).join("");
+        subSel.value = subGroup;
+        subSel.disabled = groupMode === "none";
+        if(subGroup !== "none" && !groupDims().some(function(d){ return d.key === subGroup; })) subGroup = "none";
+        subSel.value = subGroup;
+      }
+      renderRows();
+      return;
+    }
+    if(e.target.closest("[data-version-task-subgroup]")){ subGroup = e.target.value; renderRows(); return; }
     var check = e.target.closest("[data-version-task-check]");
     if(!check) return;
     selected[check.getAttribute("data-version-task-check")] = check.checked;
@@ -7025,8 +7201,17 @@ function openVersionTasks(id, fresh, preset, opts){
     if(!guard.current() || guard.busy()) return;
     var groupToggle = e.target.closest("[data-version-task-group-toggle]");
     if(groupToggle){
-      var gkey = groupToggle.getAttribute("data-version-task-group-toggle");
+      var gkey = "g:" + groupToggle.getAttribute("data-version-task-group-toggle");
       collapsed[gkey] = !collapsed[gkey];
+      filterRows();
+      return;
+    }
+    var subToggle = e.target.closest("[data-version-task-sub-toggle]");
+    if(subToggle){
+      var subEl = subToggle.closest("[data-version-task-subsection]");
+      var parent = subEl && subEl.parentElement && subEl.parentElement.closest("[data-version-task-section]");
+      var skey = "s:" + (parent ? parent.getAttribute("data-version-task-section") : "") + "/" + subToggle.getAttribute("data-version-task-sub-toggle");
+      collapsed[skey] = !collapsed[skey];
       filterRows();
       return;
     }

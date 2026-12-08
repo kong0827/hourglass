@@ -10,7 +10,8 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { canEditReq, canManageProject, canManageTestPlan, dueState, reqNameById, rt, state } from "../core/state.js";
+import { canEditReq, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
+import { createMentionPicker } from "../core/mention-picker.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -21,7 +22,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
 import {
-  avatarHTML, colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, itemNoText, priName,
+  avatarHTML, colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, fmtTs, itemNoText, priName,
   releaseEnvironmentName, releasePlanNoText, releaseNoText, releaseSnapshotBodyHTML, taskPublicationHTML, taskVersionIds, typeBadgeHTML,
   VERSION_STATUS_META, PLAN_STATUS_META, planStatusTone
 } from "../lib/format.js";
@@ -116,7 +117,8 @@ var TABS = [
   { key:"scope", label:"工作项" },
   { key:"demands", label:"需求" },
   { key:"test", label:"测试" },
-  { key:"releases", label:"发布" }
+  { key:"releases", label:"发布" },
+  { key:"comments", label:"评论" }
 ];
 var TAB_KEYS = ["overview", "log"].concat(TABS.map(function(t){ return t.key; }));
 var DEFAULT_TAB = "home";
@@ -151,11 +153,13 @@ var st = {
   tasks:[], milestones:[], cats:[], allDemands:[],
   filters:blankFilters(),
   testFilter:"all",
-  relChip:"all", planChip:"all"
+  relChip:"all", planChip:"all",
+  /* 版本评论页签：筛选、草稿与回复目标跨整页重画保留，避免侧栏数据迟到打断输入 */
+  cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:""
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+var extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -291,6 +295,7 @@ function openVersionDetail(reqId, versionId, tab){
   st.setId = "";
   st.tab = TAB_KEYS.indexOf(tab) >= 0 ? tab : DEFAULT_TAB;
   st.filters = blankFilters();
+  resetDemTable();
   syncRoute(true);
   showView("version");
 }
@@ -341,7 +346,9 @@ function adopt(route){
     st.version = null; st.stat = null; st.phase = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
-    extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+    st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
+    resetDemTable();
+    extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -471,6 +478,7 @@ function ensureSide(key){
   if(!st.id || slot.rows || slot.loading || slot.error) return;
   if(key === "test") fetchSide("test", st.seq, sideTestReq);
   else if(key === "members") fetchSide("members", st.seq, sideMembersReq);
+  else if(key === "comments") loadComments(false);
   /* 关联文档由「需求关联 + 工作项引用」推导，只在进需求页签时取，不占首屏 */
   else if(key === "docs") fetchSide("docs", st.seq, function(){
     return API.get("/api/versions/" + sideId() + "/docs");
@@ -516,8 +524,11 @@ function loadSide(current, reqId){
     if(!alive(current)) return;
     ensureSide("test");
     ensureSide("members");
+    /* 评论计数单独轻量取一次，页签角标不依赖整份评论正文 */
+    ensureCmtCount();
   });
   if(st.tab === "demands") ensureSide("docs");
+  if(st.tab === "comments") ensureSide("comments");
 }
 function loadNote(current){
   var id = encodeURIComponent(st.id);
@@ -581,7 +592,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side() };
+  extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   load();
 }
 
@@ -627,6 +638,7 @@ function renderAll(){
   syncTabCounts();
   syncDescToggle();
   restoreFocus(mark);
+  if(st.tab === "comments") bindCmtMention();
 }
 function headSkeleton(){
   return '<header class="vd-head"><div class="vd-head-top">'
@@ -648,6 +660,13 @@ function tabCount(key){
   /* 发布范围不可见时页签不显示 0，避免与「发布与交付信息不可见」的说明矛盾 */
   if(key === "releases") return releaseScopeBlocked() ? null : (extra.records.rows ? extra.records.rows.length : null);
   if(key === "log") return releaseScopeBlocked() ? null : (extra.log.rows ? extra.log.rows.length : null);
+  /* 评论角标只提示「未解决」的顶层讨论，已解决的不催办 */
+  if(key === "comments"){
+    var cslot = extra.comments;
+    if(cslot.counts) return num(cslot.counts.unresolved) || null;
+    if(cslot.rows) return cslot.rows.filter(function(c){ return !c.resolved; }).length || null;
+    return null;
+  }
   return null;
 }
 /* 版本说明只在页头展示两行，溢出时才给展开入口；与版本卡此前的「展开说明」保持同一交互 */
@@ -776,7 +795,8 @@ function headHTML(){
       + (submitRound > 1 ? "发起第 " + submitRound + " 轮提测" : "发起提测") + '</button>');
   }else if(canPublish){
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="actual">记录实际发布</button>');
-  }else if(canEdit){
+  }else if(canEdit && st.tab !== "comments"){
+    /* 评论页的主操作是底部「发表评论」，工具栏不再放一个次级「管理范围」抢焦点 */
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="tasks">管理范围</button>');
   }
   var lock = readOnly()
@@ -798,7 +818,7 @@ function headHTML(){
     + descHTML(v.description)
     + (actions.length ? '<div class="vd-acts">' + actions.join("") + '</div>' : "")
     + statusBannerHTML()
-    + ((st.tab === "overview" || st.tab === "home" || st.tab === "test") ? "" : kpiStripHTML())
+    + ((st.tab === "overview" || st.tab === "home" || st.tab === "test" || st.tab === "comments") ? "" : kpiStripHTML())
     + '<nav class="vd-tabs" aria-label="版本详情分区">' + navTabs().map(function(t){
       var virtual = t.key === "__delivery";
       var on = !virtual && t.key === st.tab;
@@ -837,6 +857,7 @@ function bodyHTML(){
   if(st.tab === "demands") return demandsHTML();
   if(st.tab === "test") return testHTML();
   if(st.tab === "releases") return releasesHTML();
+  if(st.tab === "comments") return commentsHTML();
   if(st.tab === "log") return logHTML();
   return overviewHTML();
 }
@@ -2267,6 +2288,140 @@ function windowCell(t, over){
 
 /* ==================== 需求 ==================== */
 
+/* 已排需求的筛选与分组只作用于展示层：数据口径仍是「目标版本指向本版本、不含已关闭」 */
+var demTable = { q:"", state:"", priority:"", project:"", group:"none", subgroup:"none", collapsed:{} };
+function resetDemTable(){ demTable = { q:"", state:"", priority:"", project:"", group:"none", subgroup:"none", collapsed:{} }; }
+function demProjectName(d){
+  var name = d && (d.reqName || reqNameById(d.reqId));
+  return name && name !== "无" ? name : ((d && d.reqId) || "未归属项目");
+}
+function demProjectOptions(rows){
+  var ids = [], names = {}, out = [];
+  rows.forEach(function(d){
+    var pid = d.reqId || "";
+    if(!pid || names[pid] !== undefined) return;
+    names[pid] = demProjectName(d);
+    ids.push(pid);
+  });
+  ids.sort(function(a, b){ return names[a].localeCompare(names[b], "zh-CN"); });
+  ids.forEach(function(pid){ out.push([pid, names[pid]]); });
+  return out;
+}
+function demGroupDims(rows){
+  var out = [{ key:"status", label:"按状态" }, { key:"priority", label:"按优先级" }, { key:"kind", label:"按类型" }];
+  if(demProjectOptions(rows).length > 1) out.push({ key:"project", label:"按项目" });
+  return out;
+}
+function demGroupKeyOf(d, mode){
+  if(mode === "status") return d.status || "review";
+  if(mode === "priority") return d.priority || "";
+  if(mode === "kind") return d.itemKind || "";
+  if(mode === "project") return d.reqId || "";
+  return "";
+}
+function demGroupLabelOf(key, mode){
+  if(mode === "status") return demandStatusName(key);
+  if(mode === "priority") return key ? key + " · " + priName(key) : "未设优先级";
+  if(mode === "kind") return key || "其他";
+  if(mode === "project") return key ? demProjectName({ reqId:key }) : "未归属项目";
+  return "";
+}
+function demEffectiveSub(){ return demTable.group !== "none" && demTable.subgroup !== "none" && demTable.subgroup !== demTable.group ? demTable.subgroup : "none"; }
+function demFilteredRows(rows){
+  var q = String(demTable.q || "").trim().toLowerCase();
+  return rows.filter(function(d){
+    if(demTable.state && d.status !== demTable.state) return false;
+    if(demTable.priority && (demTable.priority === "__none__" ? !!d.priority : d.priority !== demTable.priority)) return false;
+    if(demTable.project && (demTable.project === "__none__" ? !!d.reqId : d.reqId !== demTable.project)) return false;
+    if(q && (String(d.title || "") + " " + String(demandNoText(d.demandNo) || "")).toLowerCase().indexOf(q) === -1) return false;
+    return true;
+  });
+}
+function demToolbarHTML(rows){
+  var states = [], seenState = {}, order = ["review", "pass", "plan", "done"];
+  rows.forEach(function(d){ var s = d.status || "review"; if(seenState[s]) return; seenState[s] = 1; states.push(s); });
+  states.sort(function(a, b){ return order.indexOf(a) - order.indexOf(b); });
+  var pris = [], seenPri = {};
+  rows.forEach(function(d){ if(!d.priority || seenPri[d.priority]) return; seenPri[d.priority] = 1; pris.push(d.priority); });
+  pris.sort();
+  var projects = demProjectOptions(rows), multi = projects.length > 1;
+  var dims = demGroupDims(rows);
+  return '<div class="version-task-tools vd-dem-tools">'
+    + '<input type="search" data-vd-demfilter="q" value="' + esc(demTable.q) + '" placeholder="搜索需求标题或编号" aria-label="搜索已排需求" autocomplete="off" />'
+    + '<select data-vd-demfilter="state" aria-label="按需求状态筛选"><option value="">全部状态</option>'
+      + states.map(function(s){ return '<option value="' + esc(s) + '"' + (demTable.state === s ? ' selected' : '') + '>' + esc(demandStatusName(s)) + '</option>'; }).join("") + '</select>'
+    + '<select data-vd-demfilter="priority" aria-label="按优先级筛选"><option value="">全部优先级</option><option value="__none__"' + (demTable.priority === "__none__" ? ' selected' : '') + '>未设优先级</option>'
+      + pris.map(function(p){ return '<option value="' + esc(p) + '"' + (demTable.priority === p ? ' selected' : '') + '>' + esc(p + " · " + priName(p)) + '</option>'; }).join("") + '</select>'
+    + (multi ? '<select data-vd-demfilter="project" aria-label="按项目筛选"><option value="">全部项目</option>'
+      + projects.map(function(pj){ return '<option value="' + esc(pj[0]) + '"' + (demTable.project === pj[0] ? ' selected' : '') + '>' + esc(pj[1]) + '</option>'; }).join("") + '</select>' : '')
+    + '<select data-vd-demgroup aria-label="需求主分组方式"><option value="none">不分组</option>'
+      + dims.map(function(dim){ return '<option value="' + dim.key + '"' + (demTable.group === dim.key ? ' selected' : '') + '>' + dim.label + '</option>'; }).join("") + '</select>'
+    + '<select data-vd-dem-subgroup aria-label="需求次分组方式"' + (demTable.group === "none" ? ' disabled' : '') + '><option value="none">不分组</option>'
+      + dims.filter(function(dim){ return dim.key !== demTable.group; }).map(function(dim){ return '<option value="' + dim.key + '"' + (demTable.subgroup === dim.key ? ' selected' : '') + '>' + dim.label + '</option>'; }).join("") + '</select>'
+    + '</div>';
+}
+function demandRowHTML(d){
+  var linked = st.tasks.filter(function(t){ return t.demandId === d.id; }).length;
+  /* 补录与「管理工作项」同权限口径：需求仍需在排期中，且有项目发布管理权限 */
+  var canFill = writable() && !readOnly() && d.status === "plan" && d.canSchedule === true;
+  return '<tr data-vd-demand="' + esc(d.id) + '" tabindex="0" title="打开需求详情">'
+    + '<td class="vd-tt"><span class="vd-no">' + esc(demandNoText(d.demandNo) || "—") + '</span>'
+    + '<span class="vd-tname">' + esc(d.title) + '</span></td>'
+    + '<td>' + esc(d.itemKind || "其他") + '</td>'
+    + '<td><span class="tag ' + (d.status === "done" ? "tag-plum" : d.status === "plan" ? "tag-info" : "ghost") + '">' + esc(demandStatusName(d.status)) + '</span></td>'
+    + '<td>' + esc(d.priority || "—") + '</td>'
+    + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
+    + '<td class="num vd-rel-cell">' + (linked
+      ? '<span>' + linked + ' 项</span>' + linkBtn("demand", d.id, d.title)
+      : '<span class="vd-muted" title="本版本的工作项还没有挂到这条需求">未挂工作项</span>')
+      + (canFill
+        ? '<button class="btn sm vd-backfill" type="button" data-vd-backfill="' + esc(d.id) + '" title="把该需求名下未加入本版本的工作项补录进来">补录工作项</button>'
+        : '')
+      + '</td></tr>';
+}
+function demGroupHeadHTML(kind, key, label, count, open, parentKey){
+  var attr = kind === "sub" ? "data-vd-dem-stoggle" : "data-vd-dem-gtoggle";
+  return '<tr class="vd-dem-grow' + (kind === "sub" ? " is-sub" : "") + '"><td colspan="6">'
+    + '<button type="button" class="vd-dem-gtoggle" ' + attr + '="' + esc(key) + '"'
+      + (kind === "sub" ? ' data-vd-dem-parent="' + esc(parentKey) + '"' : "")
+      + ' aria-expanded="' + (open ? "true" : "false") + '">'
+    + icon(open ? "down" : "right", 12) + '<b>' + esc(label) + '</b><span>' + count + ' 条</span></button></td></tr>';
+}
+function demandGroupedBody(rows, rowFn){
+  if(!rows.length) return '<tr><td colspan="6" class="foot-note tbl-empty">没有匹配的需求，试试清空搜索或切换筛选。</td></tr>';
+  var main = demTable.group, sub = demEffectiveSub();
+  if(main === "none") return rows.map(rowFn).join("");
+  var groups = [], seen = {};
+  rows.forEach(function(d){
+    var pk = demGroupKeyOf(d, main), g = seen[pk];
+    if(!g){ g = { key:pk, label:demGroupLabelOf(pk, main), rows:[], subs:[], subSeen:{} }; seen[pk] = g; groups.push(g); }
+    g.rows.push(d);
+    if(sub === "none") return;
+    var sk = demGroupKeyOf(d, sub), s = g.subSeen[sk];
+    if(!s){ s = { key:sk, label:demGroupLabelOf(sk, sub), rows:[] }; g.subSeen[sk] = s; g.subs.push(s); }
+    s.rows.push(d);
+  });
+  return groups.map(function(g){
+    var gk = "g:" + g.key, gopen = !demTable.collapsed[gk], inner = "";
+    if(gopen){
+      if(sub === "none") inner = g.rows.map(rowFn).join("");
+      else inner = g.subs.map(function(s){
+        var sk = "s:" + g.key + "/" + s.key, sopen = !demTable.collapsed[sk];
+        return demGroupHeadHTML("sub", s.key, s.label, s.rows.length, sopen, g.key) + (sopen ? s.rows.map(rowFn).join("") : "");
+      }).join("");
+    }
+    return demGroupHeadHTML("group", g.key, g.label, g.rows.length, gopen) + inner;
+  }).join("");
+}
+function demandTableInner(rows){
+  return tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th>',
+    demandGroupedBody(demFilteredRows(rows), demandRowHTML));
+}
+function paintDemandTables(){
+  if(!host || !extra.demands.rows) return;
+  var box = host.querySelector('[data-vd-dem-box="demands"]');
+  if(box) box.innerHTML = demandTableInner(extra.demands.rows);
+}
 function demandStatusName(s){
   return s === "plan" ? "已排期" : s === "done" ? "已完成" : s === "pass" ? "已通过" : s === "closed" ? "已关闭"
     : s === "rej" ? "已拒绝" : (s === "canceled" || s === "cancelled") ? "已取消" : "待评审";
@@ -2331,27 +2486,8 @@ function demandsPanelHTML(){
       actionLabel: canAdd ? "添加需求" : "去需求池挑需求", actionCmd: canAdd ? "add-demand" : "goto-demands"
     }));
   }
-  var body = slot.rows.map(function(d){
-    var linked = st.tasks.filter(function(t){ return t.demandId === d.id; }).length;
-    /* 补录与「管理工作项」同权限口径：需求仍需在排期中，且有项目发布管理权限 */
-    var canFill = writable() && !readOnly() && d.status === "plan" && d.canSchedule === true;
-    return '<tr data-vd-demand="' + esc(d.id) + '" tabindex="0" title="打开需求详情">'
-      + '<td class="vd-tt"><span class="vd-no">' + esc(demandNoText(d.demandNo) || "—") + '</span>'
-      + '<span class="vd-tname">' + esc(d.title) + '</span></td>'
-      + '<td>' + esc(d.itemKind || "其他") + '</td>'
-      + '<td><span class="tag ' + (d.status === "done" ? "tag-plum" : d.status === "plan" ? "tag-info" : "ghost") + '">' + esc(demandStatusName(d.status)) + '</span></td>'
-      + '<td>' + esc(d.priority || "—") + '</td>'
-      + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
-      + '<td class="num vd-rel-cell">' + (linked
-        ? '<span>' + linked + ' 项</span>' + linkBtn("demand", d.id, d.title)
-        : '<span class="vd-muted" title="本版本的工作项还没有挂到这条需求">未挂工作项</span>')
-        + (canFill
-          ? '<button class="btn sm vd-backfill" type="button" data-vd-backfill="' + esc(d.id) + '" title="把该需求名下未加入本版本的工作项补录进来">补录工作项</button>'
-          : '')
-        + '</td></tr>';
-  }).join("");
   return panel("已排需求", '<span class="meta-right" title="需求按「目标版本」规划，工作项按「计划版本」归组。">' + slot.rows.length + ' 项 · 目标版本指向本版本，不含已关闭</span>',
-    tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th>', body));
+    demToolbarHTML(slot.rows) + '<div data-vd-dem-box="demands">' + demandTableInner(slot.rows) + '</div>');
 }
 
 /* ==================== 发布 ==================== */
@@ -3100,6 +3236,313 @@ function openTestSubmit(){
     });
   });
   sync();
+}
+
+/* ==================== 评论 ==================== */
+
+/* 版本评论：一层回复 + 解决 / 重开 + @提及；查看版本即可阅读，发表与互动需项目测试或写权限。
+   评论正文单独维护在 extra.comments，更新时只重画列表与筛选条，避免整页重画打断输入。 */
+var cmtPick = null;
+function cmtBase(){ return "/api/versions/" + sideId() + "/comments"; }
+function cmtCanInteract(){ return !!st.reqId && canTestProject(st.reqId); }
+function cmtMineId(){ return (rt.currentUser && rt.currentUser.id) || ""; }
+function cmtHasMention(c, uid){
+  return (c.mentionUserIds || []).some(function(x){ return String(x) === String(uid); });
+}
+function cmtMentionedToMe(c, uid){
+  if(!uid) return false;
+  if(cmtHasMention(c, uid)) return true;
+  return (c.replies || []).some(function(r){ return cmtHasMention(r, uid); });
+}
+function cmtFilteredRows(){
+  var rows = extra.comments.rows || [];
+  var uid = cmtMineId();
+  if(st.cmtFilter === "unresolved") return rows.filter(function(c){ return !c.resolved; });
+  if(st.cmtFilter === "mine") return rows.filter(function(c){ return cmtMentionedToMe(c, uid); });
+  return rows;
+}
+function cmtCounts(){
+  var slot = extra.comments, c = slot.counts || {}, rows = slot.rows || [], uid = cmtMineId();
+  return {
+    unresolved: c.unresolved != null ? num(c.unresolved) : rows.filter(function(x){ return !x.resolved; }).length,
+    all: c.total != null ? num(c.total) : rows.length,
+    mine: rows.filter(function(x){ return cmtMentionedToMe(x, uid); }).length
+  };
+}
+function cmtFind(id){
+  var rows = extra.comments.rows || [];
+  for(var i = 0; i < rows.length; i++){
+    if(String(rows[i].id) === String(id)) return { c:rows[i], top:rows[i], isReply:false };
+    var rs = rows[i].replies || [];
+    for(var j = 0; j < rs.length; j++){
+      if(String(rs[j].id) === String(id)) return { c:rs[j], top:rows[i], isReply:true };
+    }
+  }
+  return null;
+}
+function cmtFilterHTML(){
+  var n = cmtCounts();
+  function btn(key, label, count){
+    return '<button type="button" data-vd-cmt-filter="' + key + '" aria-pressed="'
+      + (st.cmtFilter === key ? "true" : "false") + '">' + label
+      + '<span class="n">' + (count ? count : "") + '</span></button>';
+  }
+  return '<div class="seg mini" role="group" aria-label="评论筛选">'
+    + btn("unresolved", "未解决", n.unresolved)
+    + btn("all", "全部", n.all)
+    + btn("mine", "提到我", n.mine)
+    + '</div>';
+}
+function cmtEmptyHTML(){
+  if(st.cmtFilter === "unresolved") return UI.colEmpty("没有未解决的评论", "check", "已解决的评论在「全部」里查看");
+  if(st.cmtFilter === "mine") return UI.colEmpty("没有提到你的评论", "user", "@你的评论会收在这里");
+  return UI.colEmpty("还没有评论", "inbox", cmtCanInteract() ? "在下方写下第一条，@ 相关成员可以带上他们。" : "有项目写权限的成员可以在这里讨论这个版本。");
+}
+function cmtItemHTML(c, isReply){
+  var id = c.id;
+  var isEditing = st.cmtEditing && String(st.cmtEditing) === String(id);
+  var moreItems = "";
+  if(!isEditing){
+    if(c.editable === true) moreItems += '<button class="menu-item" type="button" data-vd-cmt-edit="' + esc(id) + '">' + icon("edit", 14) + '编辑</button>';
+    if(c.deletable === true) moreItems += '<button class="menu-item danger" type="button" data-vd-cmt-del="' + esc(id) + '">' + icon("trash", 14) + '删除</button>';
+  }
+  var more = moreItems
+    ? '<span class="rrdc-more-wrap">'
+      + '<button class="rrdc-more" type="button" data-vd-cmt-menu="' + esc(id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作">' + icon("more", 14) + '</button>'
+      + '<div class="menu rrdc-cmenu" id="vdCmtMenu-' + esc(id) + '" hidden>' + moreItems + '</div>'
+      + '</span>'
+    : "";
+  var body = isEditing
+    ? '<div class="rrdc-edit">'
+      + '<textarea class="rrdc-edit-input" id="vdCmtEditInput" maxlength="1000" aria-label="编辑评论">' + esc(c.content) + '</textarea>'
+      + '<div class="rrdc-edit-acts">'
+      + '<span class="rrdc-edit-tip">Ctrl/⌘ + Enter 保存</span>'
+      + '<button class="btn sm ghost" type="button" data-vd-cmt-edit-cancel="' + esc(id) + '">取消</button>'
+      + '<button class="btn sm primary" type="button" data-vd-cmt-edit-save="' + esc(id) + '">保存</button>'
+      + '</div></div>'
+    : '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>';
+  var actions = "";
+  if(!isEditing){
+    var canReply = !isReply && cmtCanInteract();
+    /* 解决只作用于顶层讨论：回复跟着所属讨论一起标记，避免子树各自一套状态 */
+    var canResolve = !isReply && writable();
+    if(canReply || canResolve){
+      actions = '<div class="reqdoc-comment-actions-r">';
+      if(canReply) actions += '<button class="btn sm soft" type="button" data-vd-cmt-reply="' + esc(id)
+        + '" data-vd-cmt-reply-user="' + esc(c.userName || "") + '">回复</button>';
+      if(canResolve) actions += '<button class="btn sm soft' + (c.resolved ? '' : ' is-ok') + '" type="button" data-vd-cmt-resolve="' + esc(id)
+        + '" data-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? "重新打开" : "解决") + '</button>';
+      actions += '</div>';
+    }
+  }
+  var time = esc(fmtTs(c.createdAt) || "—") + (c.editedAt ? ' · 已编辑' : '');
+  return '<div class="reqdoc-comment-item' + (isReply ? ' is-reply' : '') + (c.resolved ? ' is-resolved' : '') + '" data-vd-cmt-id="' + esc(id) + '">'
+    + '<div class="reqdoc-comment-head">'
+    + avatarHTML(c.userName || "—", "rrdc-av")
+    + '<span class="reqdoc-comment-user">' + esc(c.userName || "—") + '</span>'
+    + '<span class="reqdoc-comment-time" title="' + esc(c.editedAt ? "编辑于 " + (fmtTs(c.editedAt) || "") : "创建于 " + (fmtTs(c.createdAt) || "")) + '">' + time + '</span>'
+    + (c.resolved ? '<span class="rrdc-badges"><span class="reqdoc-resolved-badge">已解决</span></span>' : '')
+    + more + '</div>'
+    + body
+    + (isEditing ? '' : '<div class="rrdc-foot">' + actions + '</div>')
+    + '</div>';
+}
+function cmtThreadHTML(c){
+  var replies = c.replies || [];
+  return '<div class="vd-cmt-thread" data-vd-cmt-thread="' + esc(c.id) + '">'
+    + cmtItemHTML(c, false)
+    + (replies.length ? '<div class="reqdoc-comment-replies">'
+      + replies.map(function(r){ return cmtItemHTML(r, true); }).join("") + '</div>' : "")
+    + '</div>';
+}
+function cmtListHTML(){
+  var slot = extra.comments;
+  if(slot.error) return '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error)
+    + ' <button class="lnk" type="button" data-vd-cmt-retry>重试</button></p>';
+  if(!slot.rows) return UI.skeletonRows(3);
+  var rows = cmtFilteredRows();
+  if(!rows.length) return cmtEmptyHTML();
+  var html = rows.map(cmtThreadHTML).join("");
+  if(slot.rows.length < num(slot.total)){
+    html += '<button class="btn sm ghost vd-cmt-more" type="button" data-vd-cmt-loadmore'
+      + (slot.loading ? ' disabled' : '') + '>' + (slot.loading ? "加载中…" : "加载更多评论") + '</button>';
+  }
+  return html;
+}
+function cmtComposerHTML(){
+  if(!cmtCanInteract()){
+    return '<div class="vd-cmt-locked">' + icon("lock", 12)
+      + '<span>你可以阅读这个版本的评论；发表、回复与解决需要该项目的写权限。</span></div>';
+  }
+  var reply = st.cmtReply;
+  return '<div class="reqdoc-comment-form vd-cmt-form" id="vdCmtForm">'
+    + '<div class="reqdoc-comment-quotechip" id="vdCmtReplyChip"' + (reply ? "" : " hidden") + '>'
+    + '<span class="qc-text" id="vdCmtReplyText">' + esc(reply ? "回复 " + reply.name : "") + '</span>'
+    + '<button class="qc-x" type="button" data-vd-cmt-reply-clear aria-label="取消回复">×</button>'
+    + '</div>'
+    + '<textarea id="vdCmtInput" rows="3" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员；Ctrl/⌘ + Enter 发送">' + esc(st.cmtDraft || "") + '</textarea>'
+    + '<div class="reqdoc-comment-actions">'
+    + '<span class="foot-note">评论会通知被 @ 提及的成员与被回复人</span>'
+    + '<button class="btn sm primary" type="button" data-vd-cmt-send>发表评论</button>'
+    + '</div></div>';
+}
+function commentsHTML(){
+  return '<section class="panel vd-panel vd-cmt">'
+    + '<div class="panel-head"><h3>评论</h3>'
+    + '<span class="meta-right foot-note">看得到这个版本的成员都能阅读；发表、回复与解决需要项目写权限</span></div>'
+    + '<div class="vd-cmt-body">'
+    + '<div class="vd-cmt-bar" id="vdCmtBar">' + cmtFilterHTML() + '</div>'
+    + '<div class="reqdoc-comment-list vd-cmt-list" id="vdCmtList">' + cmtListHTML() + '</div>'
+    + cmtComposerHTML()
+    + '</div></section>';
+}
+function paintCmtList(){
+  if(!host || st.tab !== "comments") return;
+  var bar = host.querySelector("#vdCmtBar");
+  if(bar) bar.innerHTML = cmtFilterHTML();
+  var list = host.querySelector("#vdCmtList");
+  if(list) list.innerHTML = cmtListHTML();
+  syncTabCounts();
+  syncCmtComposer();
+}
+function syncCmtComposer(){
+  if(!host) return;
+  var chip = host.querySelector("#vdCmtReplyChip");
+  if(!chip) return;
+  var reply = st.cmtReply;
+  chip.hidden = !reply;
+  var tx = host.querySelector("#vdCmtReplyText");
+  if(tx) tx.textContent = reply ? "回复 " + reply.name : "";
+}
+function ensureCmtCount(){
+  var slot = extra.comments;
+  if(!st.id || slot.counts || slot.loading || slot.countsLoading) return;
+  slot.countsLoading = true;
+  var current = st.seq;
+  API.get(cmtBase() + "/counts").then(function(c){
+    if(!alive(current)) return;
+    slot.countsLoading = false;
+    slot.counts = c || null;
+    syncTabCounts();
+  }).catch(function(){ if(alive(current)) slot.countsLoading = false; });
+}
+function loadComments(append){
+  var slot = extra.comments;
+  if(!st.id) return;
+  /* 写操作后可能紧接着重取：用令牌丢弃迟到的旧响应，避免新评论被旧列表覆盖 */
+  var token = (slot.reqToken || 0) + 1;
+  slot.reqToken = token;
+  slot.loading = true;
+  if(!append) slot.error = "";
+  var current = st.seq;
+  var offset = append && slot.rows ? slot.rows.length : 0;
+  var listReq = API.get(cmtBase(), { offset: offset, limit: 100 });
+  var countReq = append
+    ? Promise.resolve(slot.counts)
+    : API.get(cmtBase() + "/counts").catch(function(){ return slot.counts || null; });
+  Promise.all([listReq, countReq]).then(function(rs){
+    if(!alive(current) || slot.reqToken !== token) return;
+    var page = rs[0] || {};
+    var items = page.items || [];
+    slot.loading = false;
+    slot.error = "";
+    slot.rows = append && slot.rows ? slot.rows.concat(items) : items;
+    slot.total = num(page.total);
+    slot.hasMore = !!page.hasMore;
+    slot.counts = rs[1] || slot.counts || null;
+    syncTabCounts();
+    paintCmtList();
+  }).catch(function(ex){
+    if(!alive(current) || slot.reqToken !== token) return;
+    slot.loading = false;
+    slot.error = ex.message || "评论加载失败";
+    paintCmtList();
+  });
+}
+function refreshComments(){
+  if(!st.id) return;
+  /* 写操作后整体对齐一次：计数与列表同源刷新，局部重画不动输入区 */
+  loadComments(false);
+}
+function postComment(text, btn){
+  var content = String(text || "").trim();
+  if(!content){ toast("评论内容不能为空", "warn"); return; }
+  if(btn) btn.disabled = true;
+  API.post(cmtBase(), { content: content, parentId: st.cmtReply ? st.cmtReply.id : null }).then(function(){
+    st.cmtDraft = "";
+    st.cmtReply = null;
+    /* 新评论未必满足当前筛选：回到「全部」，让作者立刻看到刚发的那条 */
+    st.cmtFilter = "all";
+    var ta = host && host.querySelector("#vdCmtInput");
+    if(ta) ta.value = "";
+    toast("已发表评论", "ok");
+    refreshComments();
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    toast(ex.message || "发表评论失败", "bad");
+  });
+}
+function saveCommentEdit(id, btn){
+  var ta = host && host.querySelector("#vdCmtEditInput");
+  var content = ta ? String(ta.value || "").trim() : "";
+  if(!content){ toast("评论内容不能为空", "warn"); return; }
+  if(btn) btn.disabled = true;
+  API.put(cmtBase() + "/" + encodeURIComponent(id), { content: content }).then(function(){
+    st.cmtEditing = "";
+    toast("评论已更新", "ok");
+    refreshComments();
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    toast(ex.message || "保存评论失败", "bad");
+  });
+}
+function resolveComment(id, resolved, btn){
+  if(btn) btn.disabled = true;
+  API.put(cmtBase() + "/" + encodeURIComponent(id) + "/resolve", { resolved: !!resolved }).then(function(){
+    toast(resolved ? "已标记解决" : "已重新打开", "ok");
+    refreshComments();
+  }).catch(function(ex){
+    if(btn) btn.disabled = false;
+    toast(ex.message || (resolved ? "标记解决失败" : "重新打开失败"), "bad");
+  });
+}
+function deleteComment(id){
+  var hit = cmtFind(id);
+  var replies = hit && !hit.isReply ? (hit.c.replies || []).length : 0;
+  var msg = replies ? "删除这条评论？其下的 " + replies + " 条回复会一并删除。" : "删除这条评论？";
+  UI.showConfirm({ title:"删除评论", msg:msg, okText:"删除" }).then(function(ok){
+    if(!ok) return;
+    API.del(cmtBase() + "/" + encodeURIComponent(id)).then(function(){
+      if(String(st.cmtEditing) === String(id)) st.cmtEditing = "";
+      toast("评论已删除", "ok");
+      refreshComments();
+    }).catch(function(ex){ toast(ex.message || "删除评论失败", "bad"); });
+  });
+}
+function startCommentReply(id, name){
+  st.cmtReply = { id:id, name:name || "该成员" };
+  syncCmtComposer();
+  var ta = host && host.querySelector("#vdCmtInput");
+  if(ta) ta.focus();
+}
+function startCommentEdit(id){
+  st.cmtEditing = id;
+  paintCmtList();
+  var ta = host && host.querySelector("#vdCmtEditInput");
+  if(ta){
+    ta.focus();
+    if(ta.setSelectionRange){ try{ ta.setSelectionRange(ta.value.length, ta.value.length); }catch(e){ /* 忽略 */ } }
+  }
+}
+function bindCmtMention(){
+  if(cmtPick){ cmtPick.destroy(); cmtPick = null; }
+  var ta = host && host.querySelector("#vdCmtInput");
+  if(!ta) return;
+  cmtPick = createMentionPicker(ta, {
+    canOpen: function(){ return cmtCanInteract() && !!(host && host.querySelector("#vdCmtInput")); },
+    excludeUserId: function(){ return cmtMineId(); },
+    loadMembers: function(){ return API.get("/api/versions/" + sideId() + "/mention-candidates"); }
+  });
 }
 
 /* ==================== 操作记录 ==================== */
@@ -4071,9 +4514,10 @@ function setTab(key){
   st.tab = key;
   syncRoute(true);
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
-     关联文档同样只在进需求页签时取 */
+     关联文档同样只在进需求页签时取；评论正文同样等到进页签再取 */
   if(key === "test") ensureSide("test");
   if(key === "demands") ensureSide("docs");
+  if(key === "comments") ensureSide("comments");
   renderAll();
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");
@@ -4144,6 +4588,51 @@ function wire(){
     }
     var pick = e.target.closest("[data-vd-pick]");
     if(pick){ openVersionDetail(pick.getAttribute("data-vd-pick-req"), pick.getAttribute("data-vd-pick")); return; }
+    /* 评论页签的局部交互：筛选、发送、回复、解决、编辑、删除都只重画列表或就地更新，
+       不整页重画，避免输入中的草稿被冲掉 */
+    var cf = e.target.closest("[data-vd-cmt-filter]");
+    if(cf){
+      var fk = cf.getAttribute("data-vd-cmt-filter");
+      if(fk !== st.cmtFilter){ st.cmtFilter = fk; st.cmtEditing = ""; paintCmtList(); }
+      return;
+    }
+    var cmtSend = e.target.closest("[data-vd-cmt-send]");
+    if(cmtSend){
+      var cmtInput = host.querySelector("#vdCmtInput");
+      postComment(cmtInput ? cmtInput.value : "", cmtSend);
+      return;
+    }
+    if(e.target.closest("[data-vd-cmt-reply-clear]")){ st.cmtReply = null; syncCmtComposer(); return; }
+    var cmtMenuBtn = e.target.closest("[data-vd-cmt-menu]");
+    if(cmtMenuBtn){
+      var cmtWrap = cmtMenuBtn.closest(".rrdc-more-wrap");
+      var cmtMenu = cmtWrap && cmtWrap.querySelector(".rrdc-cmenu");
+      if(cmtMenu){
+        cmtMenu.hidden = !cmtMenu.hidden;
+        cmtMenuBtn.setAttribute("aria-expanded", cmtMenu.hidden ? "false" : "true");
+      }
+      return;
+    }
+    var cmtEdit = e.target.closest("[data-vd-cmt-edit]");
+    if(cmtEdit){ startCommentEdit(cmtEdit.getAttribute("data-vd-cmt-edit")); return; }
+    if(e.target.closest("[data-vd-cmt-edit-cancel]")){ st.cmtEditing = ""; paintCmtList(); return; }
+    var cmtSave = e.target.closest("[data-vd-cmt-edit-save]");
+    if(cmtSave){ saveCommentEdit(cmtSave.getAttribute("data-vd-cmt-edit-save"), cmtSave); return; }
+    var cmtReply = e.target.closest("[data-vd-cmt-reply]");
+    if(cmtReply){
+      startCommentReply(cmtReply.getAttribute("data-vd-cmt-reply"), cmtReply.getAttribute("data-vd-cmt-reply-user"));
+      return;
+    }
+    var cmtResolve = e.target.closest("[data-vd-cmt-resolve]");
+    if(cmtResolve){
+      resolveComment(cmtResolve.getAttribute("data-vd-cmt-resolve"),
+        cmtResolve.getAttribute("data-resolved") !== "1", cmtResolve);
+      return;
+    }
+    var cmtDel = e.target.closest("[data-vd-cmt-del]");
+    if(cmtDel){ deleteComment(cmtDel.getAttribute("data-vd-cmt-del")); return; }
+    if(e.target.closest("[data-vd-cmt-loadmore]")){ loadComments(true); return; }
+    if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
     var tab = e.target.closest("[data-vd-tab]");
     if(tab){ setTab(tab.dataset.vdTab); return; }
     var hoursBtn = e.target.closest("[data-vd-hours]");
@@ -4238,6 +4727,20 @@ function wire(){
     if(testFilter){ st.testFilter = testFilter.getAttribute("data-vd-test-filter"); renderAll(); return; }
     var testReceive = e.target.closest("[data-vd-test-receive]");
     if(testReceive){ receiveTestSubmission(testReceive.getAttribute("data-vd-test-receive"), testReceive); return; }
+    var demG = e.target.closest("[data-vd-dem-gtoggle]");
+    if(demG){
+      var demGKey = "g:" + demG.getAttribute("data-vd-dem-gtoggle");
+      demTable.collapsed[demGKey] = !demTable.collapsed[demGKey];
+      paintDemandTables();
+      return;
+    }
+    var demS = e.target.closest("[data-vd-dem-stoggle]");
+    if(demS){
+      var demSKey = "s:" + (demS.getAttribute("data-vd-dem-parent") || "") + "/" + demS.getAttribute("data-vd-dem-stoggle");
+      demTable.collapsed[demSKey] = !demTable.collapsed[demSKey];
+      paintDemandTables();
+      return;
+    }
     var dm = e.target.closest("[data-vd-demand]");
     if(dm){ openDemand(dm.getAttribute("data-vd-demand")); return; }
     var exp = e.target.closest("[data-release-export]");
@@ -4269,14 +4772,37 @@ function wire(){
     if(!host || activeView !== "version") return;
     if(e.target.closest && e.target.closest(".vd-more-wrap")) return;
     var m = host.querySelector(".vd-more-menu");
-    if(!m || m.hidden) return;
-    m.hidden = true;
-    var b = host.querySelector("[data-vd-more]");
-    if(b) b.setAttribute("aria-expanded", "false");
+    if(m && !m.hidden){
+      m.hidden = true;
+      var b = host.querySelector("[data-vd-more]");
+      if(b) b.setAttribute("aria-expanded", "false");
+    }
+    if(e.target.closest && e.target.closest(".rrdc-more-wrap")) return;
+    var cm = host.querySelector(".vd-cmt .rrdc-cmenu:not([hidden])");
+    if(cm){
+      cm.hidden = true;
+      var cb = cm.parentNode && cm.parentNode.querySelector("[data-vd-cmt-menu]");
+      if(cb) cb.setAttribute("aria-expanded", "false");
+    }
   });
   host.addEventListener("change", function(e){
     var sw = e.target.closest("[data-vd-switch]");
     if(sw){ openVersionDetail(st.reqId, sw.value); return; }
+    var demFilter = e.target.closest("[data-vd-demfilter]");
+    if(demFilter){
+      demTable[demFilter.getAttribute("data-vd-demfilter")] = demFilter.value;
+      paintDemandTables();
+      return;
+    }
+    var demGroup = e.target.closest("[data-vd-demgroup]");
+    if(demGroup){
+      demTable.group = demGroup.value;
+      if(demTable.group === "none" || demTable.subgroup === demTable.group) demTable.subgroup = "none";
+      renderAll();
+      return;
+    }
+    var demSub = e.target.closest("[data-vd-dem-subgroup]");
+    if(demSub){ demTable.subgroup = demSub.value; paintDemandTables(); return; }
     var f = e.target.closest("[data-vd-filter]");
     if(f){
       st.filters[f.getAttribute("data-vd-filter")] = f.value;
@@ -4291,11 +4817,28 @@ function wire(){
       restoreFocus(mark);
       return;
     }
+    if(e.target.id === "vdCmtInput"){ st.cmtDraft = e.target.value; return; }
+    var demQ = e.target.closest('[data-vd-demfilter="q"]');
+    if(demQ){ demTable.q = demQ.value; paintDemandTables(); return; }
     var q = e.target.closest('[data-vd-filter="q"]');
     if(q){ st.filters.q = q.value; applyFilters(); }
   });
   host.addEventListener("keydown", function(e){
     if(e.key !== "Enter" && e.key !== " ") return;
+    if(e.target && (e.target.id === "vdCmtInput" || e.target.id === "vdCmtEditInput")){
+      /* 评论框里的 Enter 只换行；Ctrl/⌘ + Enter 才发送或保存 */
+      if(e.key === "Enter" && (e.ctrlKey || e.metaKey)){
+        e.preventDefault();
+        if(e.target.id === "vdCmtInput"){
+          var send = host.querySelector("[data-vd-cmt-send]");
+          if(send && !send.disabled) postComment(e.target.value, send);
+        }else{
+          var save = host.querySelector("[data-vd-cmt-edit-save]");
+          if(save && !save.disabled) saveCommentEdit(save.getAttribute("data-vd-cmt-edit-save"), save);
+        }
+      }
+      return;
+    }
     var row = e.target.closest ? e.target.closest("tr[data-open-task], tr[data-vd-demand], tr[data-vd-milestone], tr[data-vd-tool], tr[data-stage-drill]") : null;
     if(row && row === e.target){ e.preventDefault(); row.click(); }
   });

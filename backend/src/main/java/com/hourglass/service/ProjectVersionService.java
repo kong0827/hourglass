@@ -61,6 +61,9 @@ public class ProjectVersionService {
     /** 范围变更通知：提交后由 VersionMemberService 按相关人名单投递 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
+    /** 版本评论随版本删除清理，避免悬挂行 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.hourglass.mapper.VersionCommentMapper versionCommentMapper;
     @org.springframework.beans.factory.annotation.Autowired
     private TaskAuditLogger taskAudit;
     /** 状态同步规则：工作项开始处理后自动开始版本；测试环境可缺省（按开启处理）。 */
@@ -613,6 +616,7 @@ public class ProjectVersionService {
         if (demandMapper != null) {
             demandMapper.clearCandidateVersion(workspaceId, id);
         }
+        versionCommentMapper.deleteByVersion(workspaceId, id);
         if (versionMapper.deleteById(workspaceId, id) != 1) {
             throw new AppException(409, "版本已变化，请刷新后重试");
         }
@@ -628,6 +632,7 @@ public class ProjectVersionService {
         }
         commitmentMapper.deleteByReq(workspaceId, reqId);
         versionTaskMapper.deleteByReq(workspaceId, reqId);
+        versionCommentMapper.deleteByReq(workspaceId, reqId);
         versionMapper.deleteByReq(workspaceId, reqId);
     }
 

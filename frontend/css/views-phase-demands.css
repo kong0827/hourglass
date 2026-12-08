@@ -1816,3 +1816,8 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 
 /* 需求评论页签：只看未解决与 AI 总结同排右侧 */
 .dem-comment-head-acts{display:flex;align-items:center;gap:10px;margin-left:auto;}
+
+/* 二级分组：内层组头缩进并取消吸顶，避免和主组头两层叠在一起；底色回白与主组区分 */
+.release-task-group.is-sub > .release-task-group-head{position:static;padding-left:24px;background:var(--surface);border-top:1px solid var(--border-soft, var(--border));}
+.release-task-group.is-sub .release-group-toggle{font-size:12px;}
+.release-task-group.is-sub .release-group-name{color:var(--text-2);}

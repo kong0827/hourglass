@@ -148,6 +148,7 @@ public class TaskCascade {
     private final DevBranchMapper devBranchMapper;
     private final VersionTaskMapper versionTaskMapper;
     private final ProjectVersionMapper versionMapper;
+    private final com.hourglass.mapper.VersionCommentMapper versionCommentMapper;
     private final DemandMapper demandMapper;
     /** 需求池评论：随需求清空；彻底删除任务时只解除转项引用 */
     private final DemandCommentMapper demandCommentMapper;
@@ -198,6 +199,7 @@ public class TaskCascade {
                        RequirementDocCommentMapper docCommentMapper,
                        TaskCompletionService completionService, DevBranchMapper devBranchMapper,
                        VersionTaskMapper versionTaskMapper, ProjectVersionMapper versionMapper,
+                       com.hourglass.mapper.VersionCommentMapper versionCommentMapper,
                        DemandMapper demandMapper, DemandCommentMapper demandCommentMapper,
                        DemandWatchMapper demandWatchMapper,
                        MailDeliveryMapper mailDeliveryMapper, ReqDocShareMapper reqDocShareMapper,
@@ -238,6 +240,7 @@ public class TaskCascade {
         this.devBranchMapper = devBranchMapper;
         this.versionTaskMapper = versionTaskMapper;
         this.versionMapper = versionMapper;
+        this.versionCommentMapper = versionCommentMapper;
         this.demandMapper = demandMapper;
         this.demandCommentMapper = demandCommentMapper;
         this.demandWatchMapper = demandWatchMapper;
@@ -492,6 +495,7 @@ public class TaskCascade {
         deleteRepoBindings(workspaceId);
         devBranchMapper.deleteLogsByWorkspace(workspaceId);
         devBranchMapper.deleteByWorkspace(workspaceId);
+        versionCommentMapper.deleteByWorkspace(workspaceId);
         versionMapper.deleteByWorkspace(workspaceId);
         deliveryNoteMapper.deleteShareVisitsByWorkspace(workspaceId);
         deliveryNoteMapper.deleteSharesByWorkspace(workspaceId);
@@ -551,6 +555,7 @@ public class TaskCascade {
         }
         /* 版本必须在需求池之后删：需求池通过 version_id 指向版本 */
         if (clearVersions) {
+            versionCommentMapper.deleteByWorkspace(workspaceId);
             versionMapper.deleteByWorkspace(workspaceId);
                 deliveryNoteMapper.deleteShareVisitsByWorkspace(workspaceId);
             deliveryNoteMapper.deleteSharesByWorkspace(workspaceId);

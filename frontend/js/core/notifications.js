@@ -925,6 +925,13 @@ function routeNotificationLink(kind, refId, type, sub){
     return true;
   }
   if(kind === "version"){
+    /* 版本评论（新评论/@我/回复我）落在版本详情「评论」页签 */
+    if(type === "task_comment" || type === "task_mention"){
+      import("../views/version.js").then(function(m){
+        if(!stale()) m.openVersionDetail("", refId, "comments");
+      }).catch(function(){ toast("无法打开版本评论，请稍后重试", "warn"); });
+      return true;
+    }
     /* 名单相关提醒落在版本详情「概览」，而不是旧发布说明弹窗 */
     if(type === "version_scope" || type === "version_remind" || type === "version_overdue"){
       import("../views/version.js").then(function(m){
