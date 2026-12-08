@@ -5,6 +5,7 @@ import { icon } from "./icons.js";
 import { toast } from "./ui.js";
 import { API, csrfCookie } from "./api.js";
 import { ensureExcelJs, excelToSnapshot, snapshotToExcel } from "./xlsx-fidelity.js";
+import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 var SHEETJS_URL = API.url("/vendor/sheetjs/xlsx.full.min.js");
@@ -60,7 +61,12 @@ function ensureVendor(){
       };
       window.React.jsxs = window.React.jsx;
     });
-  SCRIPT_FILES.forEach(function(f){ chain = chain.then(function(){ return loadTag("script", VENDOR_BASE + f); }); });
+  SCRIPT_FILES.forEach(function(f){
+    chain = chain.then(function(){
+      if(f === "ui.js") return uiScriptUrl(VENDOR_BASE).then(function(url){ return loadTag("script", url); });
+      return loadTag("script", VENDOR_BASE + f);
+    });
+  });
   vendorPromise = chain;
   return vendorPromise;
 }

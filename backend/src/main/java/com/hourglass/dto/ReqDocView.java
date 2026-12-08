@@ -40,6 +40,12 @@ public class ReqDocView {
     private String excerpt;
     private Integer taskCount;
     private Integer doneCount;
+    /** 评论总数（含已解决与回复） */
+    private Integer commentCount;
+    /** 未解决评论数（仅顶层评论 resolved_at 为空；回复随主评论解决，列表筛选与角标用） */
+    private Integer unresolvedCommentCount;
+    /** 当前查看人是否已关注（决定新评论是否通知） */
+    private Boolean following;
     private LocalDateTime updatedAt;
     /** 创建时间（列表里展示「谁在什么时候建的」） */
     private LocalDateTime createdAt;

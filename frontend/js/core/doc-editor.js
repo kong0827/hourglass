@@ -3,6 +3,7 @@
 import { API } from "./api.js";
 import { icon } from "./icons.js";
 import { htmlToSnapshot, normalizeSnapshotCodeFont, normalizeSnapshotNewlines } from "./univer-doc-io.js";
+import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 var WORKER_URL = API.url("/vendor/univer/docs-layout-worker.js");
@@ -143,7 +144,12 @@ export function ensureVendor(){
       };
       window.React.jsxs = window.React.jsx;
     });
-  SCRIPT_FILES.forEach(function(f){ chain = chain.then(function(){ return loadTag("script", VENDOR_BASE + f); }); });
+  SCRIPT_FILES.forEach(function(f){
+    chain = chain.then(function(){
+      if(f === "ui.js") return uiScriptUrl(VENDOR_BASE).then(function(url){ return loadTag("script", url); });
+      return loadTag("script", VENDOR_BASE + f);
+    });
+  });
   vendorPromise = chain.catch(function(ex){ vendorPromise = null; throw ex; });
   return vendorPromise;
 }
@@ -207,8 +213,31 @@ function ensureStyle(){
     ".hg-drag-guide[data-kind=\"col\"]{width:2px;}",
     ".hg-drag-guide[data-kind=\"row\"]{height:2px;}",
     ".univer-doc-readonly .hg-drag-guide{display:none !important;}",
+    /* 拖拽读数：参考线旁的小胶囊，拖动时实时显示列宽/行高 */
+    ".hg-drag-tip{position:absolute;z-index:10;padding:2px 7px;border-radius:6px;background:#101828;color:#fff;font-size:11px;line-height:16px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 6px rgba(16,24,40,.24);}",
+    ".univer-doc-readonly .hg-drag-tip{display:none !important;}",
     ".univer-doc-host.hg-resize-col canvas{cursor:col-resize !important;}",
-    ".univer-doc-host.hg-resize-row canvas{cursor:row-resize !important;}"
+    ".univer-doc-host.hg-resize-row canvas{cursor:row-resize !important;}",
+    /* 表格选区浮条：选中多格/合并格时贴着选区出现，只放合并与拆分 */
+    ".univer-doc-readonly .hg-tablequick{display:none !important;}",
+    ".hg-tablequick{position:absolute;z-index:10;display:inline-flex;align-items:center;gap:2px;padding:3px;background:#fff;border:1px solid #E4E7EC;border-radius:8px;box-shadow:0 6px 18px rgba(16,24,40,.16);}",
+    ".hg-tablequick[hidden]{display:none;}",
+    ".hg-tq-btn{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:#475467;font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;}",
+    ".hg-tq-btn:hover:not([disabled]){background:#F2F3F5;color:#344054;}",
+    ".hg-tq-btn[disabled]{opacity:.45;cursor:not-allowed;}",
+    ".hg-tq-ic{display:inline-flex;align-items:center;color:inherit;}",
+    ".hg-tq-sep{width:1px;height:14px;margin:0 2px;background:#E4E7EC;}",
+    ".hg-tq-btn.is-on{background:#EEF4FF;color:#1D4ED8;}",
+    ".hg-tq-btn[aria-expanded=\"true\"]{background:#EEF4FF;color:#1D4ED8;}",
+    /* 浮条里的二级面板：底色/垂直对齐，贴浮条展开 */
+    ".hg-tq-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:11;display:flex;align-items:center;gap:5px;padding:6px;background:#fff;border:1px solid #E4E7EC;border-radius:8px;box-shadow:0 8px 22px rgba(16,24,40,.16);}",
+    ".hg-tq-pop[hidden]{display:none;}",
+    ".hg-tq-pop button{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 7px;border:1px solid #DFE3EA;border-radius:6px;background:#fff;color:#475467;font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;}",
+    ".hg-tq-pop button:hover{background:#F2F3F5;color:#344054;}",
+    ".hg-tq-sw{width:20px;height:20px !important;padding:0 !important;border-radius:5px !important;}",
+    ".hg-tq-sw-none{color:#98A2B3 !important;font-size:11px !important;}",
+    ".hg-tq-color{display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;border:1px solid #DCE0E6;border-radius:5px;overflow:hidden;cursor:pointer;}",
+    ".hg-tq-color input{width:30px;height:26px;border:0;padding:0;background:transparent;cursor:pointer;}"
   ].join("\n");
   document.head.appendChild(style);
 }
@@ -457,6 +486,191 @@ function tableColumnWidthMutate(table, col, px){
   var sum = 0;
   cols.forEach(function(def){ sum += def.size.width.v; });
   table.size = Object.assign({}, table.size, { type: 1, width: { v: sum } });
+  return true;
+}
+
+/* 单元格文字区间：按 dataStream 里的行/单元格令牌扫出每个物理格的内容起止。
+   合并格被覆盖的位置仍有令牌，行列号与满网格一致。 */
+function tableCellRangeMap(snapshot, tableId){
+  var body = snapshot && snapshot.body;
+  var stream = body && typeof body.dataStream === "string" ? body.dataStream : "";
+  if(!stream) return null;
+  var meta = null;
+  ((body && body.tables) || []).forEach(function(t){
+    if(!meta && t && t.tableId === tableId) meta = t;
+  });
+  if(!meta) return null;
+  var map = {}, row = -1, col = -1, cellStart = -1;
+  var end = Math.min(meta.endIndex, stream.length);
+  for(var p = meta.startIndex; p < end; p++){
+    var ch = stream.charAt(p);
+    if(ch === DOC_TBL_TOKEN.ROW){ row++; col = -1; }
+    else if(ch === DOC_TBL_TOKEN.CELL){ col++; cellStart = p; }
+    else if(ch === DOC_TBL_TOKEN.CELL_END && row >= 0 && col >= 0 && cellStart >= 0){
+      map[row + "," + col] = { start: cellStart + 1, end: p };
+    }
+  }
+  return map;
+}
+
+/* 水平对齐写在段落样式上：表格单元格的文字仍由 body.paragraphs 承载，
+   只改命中矩形内各格段落的 horizontalAlign（1 左 / 2 中 / 3 右，0 清除）。 */
+function tableAlignMutate(snapshot, tableId, rect, align){
+  var map = tableCellRangeMap(snapshot, tableId);
+  if(!map) return false;
+  var paras = (snapshot.body && snapshot.body.paragraphs) || [];
+  var hit = false;
+  Object.keys(map).forEach(function(key){
+    var parts = key.split(",");
+    var r = Number(parts[0]), c = Number(parts[1]);
+    if(r < rect.r1 || r > rect.r2 || c < rect.c1 || c > rect.c2) return;
+    var range = map[key];
+    paras.forEach(function(p){
+      if(p.startIndex < range.start || p.startIndex > range.end) return;
+      hit = true;
+      var style = p.paragraphStyle || (p.paragraphStyle = {});
+      if(align) style.horizontalAlign = align;
+      else delete style.horizontalAlign;
+    });
+  });
+  return hit;
+}
+
+var TABLE_HEADER_BG = "#F2F3F5";
+
+/* 取消表头后空样式 run 会被归一化掉，textRuns 可能整个为空；
+   再开表头必须先把正文补满 run 覆盖，否则没有可加粗的区间。 */
+function tableFillRuns(body){
+  var stream = body && typeof body.dataStream === "string" ? body.dataStream : "";
+  if(!stream) return;
+  var runs = (body.textRuns || []).slice().sort(function(a, b){ return a.st - b.st; });
+  var filled = [], cursor = 0;
+  runs.forEach(function(run){
+    if(!run || typeof run.st !== "number" || typeof run.ed !== "number" || run.ed <= run.st) return;
+    if(run.st > cursor) filled.push({ st: cursor, ed: run.st, ts: {} });
+    filled.push(run);
+    cursor = Math.max(cursor, run.ed);
+  });
+  if(cursor < stream.length) filled.push({ st: cursor, ed: stream.length, ts: {} });
+  body.textRuns = filled;
+}
+
+/* 只改命中格子范围内那段 run 的样式：补覆盖后可能出现跨全文档的长 run，
+   直接按 run 加粗会把正文一起加粗，必须先在格子边界处切开。 */
+function tableStyleRuns(body, hits, on){
+  var len = body.dataStream.length;
+  var bounds = [0, len];
+  hits.forEach(function(r){ bounds.push(r.start, r.end); });
+  bounds = bounds.filter(function(v){ return v >= 0 && v <= len; })
+    .sort(function(a, b){ return a - b; })
+    .filter(function(v, i, arr){ return i === 0 || v !== arr[i - 1]; });
+  var hitAt = function(st, ed){
+    return hits.some(function(r){ return ed > r.start && st < r.end; });
+  };
+  var out = [];
+  (body.textRuns || []).forEach(function(run){
+    if(!run || typeof run.st !== "number" || typeof run.ed !== "number" || run.ed <= run.st) return;
+    var pts = [run.st].concat(bounds.filter(function(b){ return b > run.st && b < run.ed; }), [run.ed]);
+    for(var i = 0; i < pts.length - 1; i++){
+      if(pts[i + 1] <= pts[i]) continue;
+      var ts = Object.assign({}, run.ts || {});
+      if(hitAt(pts[i], pts[i + 1])){
+        if(on) ts.bl = 1;
+        else delete ts.bl;
+      }
+      out.push({ st: pts[i], ed: pts[i + 1], ts: ts });
+    }
+  });
+  body.textRuns = out;
+}
+
+/* 首行表头：加粗该行文字 + 给首行单元格上底色。做成普通格式而不是快照元数据，
+   阅读态（convertBodyToHtml）和 Word 导出都能直接继承，来回转换也不丢。 */
+function tableHeaderMutate(snapshot, tableId, on){
+  var body = snapshot && snapshot.body;
+  var table = tableSourceOf(snapshot, tableId);
+  var map = tableCellRangeMap(snapshot, tableId);
+  if(!body || !table || !map) return false;
+  var row = (table.tableRows || [])[0];
+  if(!row || !row.tableCells) return false;
+  var hits = [];
+  Object.keys(map).forEach(function(key){
+    var parts = key.split(",");
+    if(Number(parts[0]) !== 0) return;
+    hits.push(map[key]);
+  });
+  if(!hits.length) return false;
+  tableFillRuns(body);
+  (row.tableCells || []).forEach(function(cell){
+    if(!cell || cell.rowSpan === 0 || cell.columnSpan === 0) return;
+    if(on) cell.backgroundColor = { rgb: TABLE_HEADER_BG };
+    else if(cell.backgroundColor && String(cell.backgroundColor.rgb || "").toUpperCase() === TABLE_HEADER_BG) delete cell.backgroundColor;
+  });
+  tableStyleRuns(body, hits, on);
+  return true;
+}
+
+function tableHasColumnHeader(table){
+  var row = table && (table.tableRows || [])[0];
+  if(!row || !row.tableCells) return false;
+  return row.tableCells.some(function(cell){
+    return cell && cell.backgroundColor
+      && String(cell.backgroundColor.rgb || "").toUpperCase() === TABLE_HEADER_BG;
+  });
+}
+
+/* 列宽统一：keep-total 前提下等分或按内容比例分。按内容时 CJK 按 2 个西文宽估。 */
+function tableColumnWidthsMutate(table, snapshot, tableId, mode){
+  var cols = (table && table.tableColumns) || [];
+  if(!cols.length) return false;
+  var total = 0;
+  cols.forEach(function(def){
+    var w = def && def.size && def.size.width && isFinite(def.size.width.v) ? def.size.width.v : 0;
+    total += w > 0 ? w : 0;
+  });
+  if(total <= 0) total = 480;
+  var widths = [];
+  if(mode === "fit"){
+    var map = tableCellRangeMap(snapshot, tableId);
+    var stream = (snapshot.body && snapshot.body.dataStream) || "";
+    var need = cols.map(function(){ return 0; });
+    if(map){
+      Object.keys(map).forEach(function(key){
+        var parts = key.split(",");
+        var c = Number(parts[1]);
+        if(!(c >= 0 && c < need.length)) return;
+        var text = plainText(stream.slice(map[key].start, map[key].end)).replace(/[\n\r]+/g, " ").trim();
+        var units = 0;
+        for(var i = 0; i < text.length; i++) units += text.charCodeAt(i) > 0x2e7f ? 2 : 1;
+        var px = 20 + units * 6.5;
+        if(px > need[c]) need[c] = px;
+      });
+    }
+    var sum = need.reduce(function(a, b){ return a + b; }, 0);
+    if(sum <= 0) need = cols.map(function(){ return 1; });
+    sum = need.reduce(function(a, b){ return a + b; }, 0);
+    var min = Math.min(56, total / cols.length);
+    widths = need.map(function(px){ return Math.max(min, total * px / sum); });
+    /* 夹到下限后可能超过总宽：超出的部分按比例从最宽列扣回来 */
+    var over = widths.reduce(function(a, b){ return a + b; }, 0) - total;
+    for(var guard = 0; over > 0.5 && guard < 40; guard++){
+      var widest = 0;
+      for(var wi = 1; wi < widths.length; wi++){ if(widths[wi] > widths[widest]) widest = wi; }
+      if(widths[widest] <= min + 0.5) break;
+      var take = Math.min(over, (widths[widest] - min) / 2);
+      widths[widest] -= take;
+      over -= take;
+    }
+  }else{
+    widths = cols.map(function(){ return total / cols.length; });
+  }
+  var rounded = widths.map(function(w){ return Math.max(20, Math.round(w)); });
+  var diff = Math.round(total) - rounded.reduce(function(a, b){ return a + b; }, 0);
+  rounded[rounded.length - 1] = Math.max(20, rounded[rounded.length - 1] + diff);
+  cols.forEach(function(def, i){
+    def.size = { type: 1, width: { v: rounded[i] } };
+  });
+  table.size = Object.assign({}, table.size, { type: 1, width: { v: rounded.reduce(function(a, b){ return a + b; }, 0) } });
   return true;
 }
 
@@ -1099,6 +1313,16 @@ export async function openDocView(opts){
     var col = table.tableColumns && table.tableColumns[anchor.c];
     var row = table.tableRows[anchor.r];
     var cell = anchor.cell || {};
+    var textAlign = 0;
+    var rangeMap = tableCellRangeMap(snapshot, tableId);
+    var cellRange = rangeMap && rangeMap[anchor.r + "," + anchor.c];
+    if(cellRange){
+      ((snapshot.body && snapshot.body.paragraphs) || []).forEach(function(p){
+        if(p.startIndex < cellRange.start || p.startIndex > cellRange.end) return;
+        var ha = p.paragraphStyle && p.paragraphStyle.horizontalAlign;
+        if(ha) textAlign = ha;
+      });
+    }
     return {
       tableId: tableId,
       snapshot: snapshot,
@@ -1113,7 +1337,9 @@ export async function openDocView(opts){
       colWidth: col && col.size && col.size.width ? Math.round(col.size.width.v) : 0,
       rowHeight: row && row.trHeight && row.trHeight.val ? Math.round(row.trHeight.val.v) : 0,
       background: cell.backgroundColor && cell.backgroundColor.rgb ? cell.backgroundColor.rgb : "",
-      vAlign: typeof cell.vAlign === "number" ? cell.vAlign : 0
+      vAlign: typeof cell.vAlign === "number" ? cell.vAlign : 0,
+      textAlign: textAlign,
+      header: tableHasColumnHeader(table)
     };
   }
   function tableContextNow(){
@@ -1202,6 +1428,22 @@ export async function openDocView(opts){
         }
       });
       return true;
+    }, panelAction);
+  }
+  function tableAlign(align, panelAction){
+    align = align === 2 || align === 3 ? align : (align === 1 ? 1 : 0);
+    return applyTableEdit(function(table, rect, anchor, ctx){
+      return tableAlignMutate(ctx.snapshot, ctx.tableId, rect, align);
+    }, panelAction);
+  }
+  function tableHeader(on, panelAction){
+    return applyTableEdit(function(table, rect, anchor, ctx){
+      return tableHeaderMutate(ctx.snapshot, ctx.tableId, on !== false);
+    }, panelAction);
+  }
+  function tableColumnEven(mode, panelAction){
+    return applyTableEdit(function(table, rect, anchor, ctx){
+      return tableColumnWidthsMutate(table, ctx.snapshot, ctx.tableId, mode === "fit" ? "fit" : "even");
     }, panelAction);
   }
   function tableInsert(kind){
@@ -1427,6 +1669,42 @@ export async function openDocView(opts){
     return hit;
   }
 
+  /* 选区矩形的 client 坐标：浮条要贴着被选中的格子出现。
+     几何服务按渲染单元的 key 找表，key 可能是表格 id 或带前缀，取最长前缀匹配。 */
+  function tableRectClient(ctx){
+    try{
+      var inj = injector();
+      var UI = window.UniverDocsUi;
+      var rds = inj && UI && UI.DocsRenderService ? inj.get(UI.DocsRenderService) : null;
+      var rm = rds && rds._renderManagerService;
+      var ru = rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+      if(!ru || !ctx || !ctx.tableId) return null;
+      var svc = tableGeomService(ru);
+      var toClient = tableClientMapper(ru);
+      if(!svc || !toClient) return null;
+      var bounds = null;
+      try{ bounds = svc.tableBounds; }catch(ex){ return null; }
+      if(!bounds || typeof bounds.forEach !== "function") return null;
+      var key = null;
+      bounds.forEach(function(info, k){
+        if(key != null) return;
+        var ks = String(k);
+        if(ks === ctx.tableId || ks.indexOf(ctx.tableId) === 0) key = k;
+      });
+      if(key == null) return null;
+      var anchor = tableAnchorAt(ctx.model, ctx.rect.r1, ctx.rect.c1);
+      if(!anchor) return null;
+      var tl = svc.findTableCellBound(key, anchor.r, anchor.c);
+      var endAnchor = tableAnchorAt(ctx.model, ctx.rect.r2, ctx.rect.c2) || anchor;
+      var br = svc.findTableCellBound(key, endAnchor.r, endAnchor.c);
+      if(!tl || !tl.rect) return null;
+      var bottomRight = br && br.rect ? br.rect : tl.rect;
+      var a = toClient(tl.rect.left, tl.rect.top);
+      var b = toClient(bottomRight.right, bottomRight.bottom);
+      return { left: a.x, top: a.y, right: b.x, bottom: b.y };
+    }catch(ex){ return null; }
+  }
+
   function tableGuideEl(){
     if(tableGuide && tableGuide.parentNode === host) return tableGuide;
     tableGuide = document.createElement("div");
@@ -1437,21 +1715,64 @@ export async function openDocView(opts){
   }
   function tableHideGuide(){
     if(tableGuide) tableGuide.hidden = true;
+    tableHideTip();
+  }
+  var tableTip = null;
+  function tableTipEl(){
+    if(tableTip && tableTip.parentNode === host) return tableTip;
+    tableTip = document.createElement("div");
+    tableTip.className = "hg-drag-tip";
+    tableTip.hidden = true;
+    host.appendChild(tableTip);
+    return tableTip;
+  }
+  function tableHideTip(){
+    if(tableTip) tableTip.hidden = true;
+  }
+  function tablePlaceTip(drag, hostRect){
+    var size = drag.kind === "col"
+      ? (drag.newLeft != null ? drag.newLeft : drag.startLeft)
+      : (drag.newHeight != null ? drag.newHeight : drag.startHeight);
+    if(!(size > 0)){ tableHideTip(); return; }
+    var el = tableTipEl();
+    el.textContent = (drag.kind === "col" ? "列宽 " : "行高 ") + Math.round(size) + " px";
+    el.hidden = false;
+    var hostW = hostRect.width || host.clientWidth || 0;
+    var tipW = el.offsetWidth || 70;
+    var left, top;
+    if(drag.pointerX != null && drag.pointerY != null){
+      /* 读数跟着指针走：右上偏移，靠边时自动收回 */
+      left = Math.round(drag.pointerX - hostRect.left) + 14;
+      top = Math.round(drag.pointerY - hostRect.top) - 34;
+    }else if(drag.kind === "col"){
+      left = Math.round(drag.guideClient - hostRect.left) + 10;
+      top = Math.round(drag.guideTop - hostRect.top) + 6;
+    }else{
+      left = Math.round(drag.guideLeft - hostRect.left) + 8;
+      top = Math.round(drag.guideClient - hostRect.top) - 26;
+    }
+    if(hostW > tipW + 16) left = Math.max(4, Math.min(left, hostW - tipW - 8));
+    el.style.left = Math.max(4, left) + "px";
+    el.style.top = Math.max(4, top) + "px";
   }
   function tablePlaceGuide(drag){
     var el = tableGuideEl();
     var hostRect = host.getBoundingClientRect();
     el.hidden = false;
     el.setAttribute("data-kind", drag.kind);
+    /* 参考线元素复用：每次清掉另一条轴的行内尺寸，否则会沿用上次拖拽的宽/高变成一大块蓝色 */
     if(drag.kind === "col"){
+      el.style.width = "";
       el.style.left = Math.round(drag.guideClient - hostRect.left) + "px";
       el.style.top = Math.round(drag.guideTop - hostRect.top) + "px";
       el.style.height = Math.max(1, Math.round(drag.guideBottom - drag.guideTop)) + "px";
     }else{
+      el.style.height = "";
       el.style.top = Math.round(drag.guideClient - hostRect.top) + "px";
       el.style.left = Math.round(drag.guideLeft - hostRect.left) + "px";
       el.style.width = Math.max(1, Math.round(drag.guideRight - drag.guideLeft)) + "px";
     }
+    tablePlaceTip(drag, hostRect);
   }
   function tableSetResizeCursor(kind){
     if(tableHoverKind === kind) return;
@@ -1470,6 +1791,8 @@ export async function openDocView(opts){
     if(!tableDrag) return;
     e.preventDefault();
     e.stopPropagation();
+    tableDrag.pointerX = e.clientX;
+    tableDrag.pointerY = e.clientY;
     if(tableDrag.kind === "col"){
       var delta = (e.clientX - tableDrag.startX) / tableDrag.cps;
       var max = tableDrag.startRight > 0
@@ -1584,6 +1907,7 @@ export async function openDocView(opts){
       guideTop: hit.guideTop, guideBottom: hit.guideBottom,
       guideLeft: hit.guideLeft, guideRight: hit.guideRight,
       startX: e.clientX, startY: e.clientY,
+      pointerX: e.clientX, pointerY: e.clientY,
       startLeft: hit.startLeft, startRight: hit.startRight, startHeight: hit.startHeight,
       newLeft: null, newHeight: null, guideClient: hit.lineClient
     };
@@ -1614,8 +1938,10 @@ export async function openDocView(opts){
     var bar = document.createElement("div");
     bar.className = "hg-tablebar";
     bar.hidden = true;
-    bar.innerHTML = '<button type="button" class="hg-tablebar-btn" aria-expanded="false" aria-haspopup="true">'
-      + '<span class="hg-tb-ic">' + icon("table", 14) + '</span>表格</button>';
+    bar.innerHTML = '<button type="button" class="hg-tablebar-btn" aria-expanded="false" aria-haspopup="true"'
+      + ' title="表格设置：合并与拆分、行列插入删除、列宽行高、底色与对齐"'
+      + ' aria-label="打开表格设置面板">'
+      + '<span class="hg-tb-ic">' + icon("table", 14) + '</span>表格设置</button>';
     var panel = document.createElement("div");
     panel.className = "hg-tablepanel";
     panel.hidden = true;
@@ -1681,7 +2007,7 @@ export async function openDocView(opts){
       { v: "#E8F3FF", n: "蓝" }, { v: "#EAF7EE", n: "绿" }, { v: "#FFECEC", n: "红" }
     ];
     var vAligns = [{ v: 2, n: "顶端" }, { v: 3, n: "居中" }, { v: 4, n: "底端" }];
-    var html = '<div class="hg-tp-head"><b>表格工具</b>'
+    var html = '<div class="hg-tp-head"><b>表格设置</b>'
       + '<span>第 ' + (ctx.rect.r1 + 1) + ' 行 · 第 ' + (ctx.rect.c1 + 1) + ' 列'
       + (ctx.merged ? ' · 已合并' : '')
       + (ctx.cellCount > 1 ? ' · 已选 ' + ctx.cellCount + ' 格' : '') + '</span>'
@@ -1703,10 +2029,23 @@ export async function openDocView(opts){
         }).join('')
       + '<input type="color" class="hg-tp-color" value="' + (ctx.background || '#FFF7E6') + '" data-hg-tb-in="color" aria-label="自定义底纹颜色">'
       + '</div>'
-      + '<div class="hg-tp-row"><span class="hg-tp-label">对齐</span>'
+      + '<div class="hg-tp-row"><span class="hg-tp-label">水平</span>'
+      + [1, 2, 3].map(function(a){
+          var n = a === 1 ? '左' : (a === 2 ? '中' : '右');
+          return '<button type="button" data-hg-tb="align:' + a + '"' + (ctx.textAlign === a ? ' class="is-on"' : '') + '>' + n + '</button>';
+        }).join('')
+      + '</div>'
+      + '<div class="hg-tp-row"><span class="hg-tp-label">垂直</span>'
       + vAligns.map(function(v){
           return '<button type="button" data-hg-tb="valign:' + v.v + '"' + (ctx.vAlign === v.v ? ' class="is-on"' : '') + '>' + v.n + '</button>';
         }).join('')
+      + '</div>'
+      + '<div class="hg-tp-row"><span class="hg-tp-label">列宽</span>'
+      + '<button type="button" data-hg-tb="colEven" title="保持表格总宽，各列等宽">等分</button>'
+      + '<button type="button" data-hg-tb="colFit" title="按每列文字量分配宽度，总宽不变">按内容自适应</button>'
+      + '</div>'
+      + '<div class="hg-tp-row"><span class="hg-tp-label">表头</span>'
+      + '<button type="button" data-hg-tb="header"' + (ctx.header ? ' class="is-on"' : '') + ' title="首行加粗并加底色，阅读态同样生效">首行表头</button>'
       + '</div>'
       + '<div class="hg-tp-row"><span class="hg-tp-label">插入</span>'
       + '<button type="button" data-hg-tb="rowAbove">上方行</button><button type="button" data-hg-tb="rowBelow">下方行</button>'
@@ -1762,6 +2101,22 @@ export async function openDocView(opts){
       tableUiAfter(okVa, okVa ? '对齐已更新' : '对齐设置失败');
       return;
     }
+    if(act.indexOf("align:") === 0){
+      var okAlign = tableAlign(Number(act.slice(6)), true);
+      tableUiAfter(okAlign, okAlign ? '水平对齐已更新' : '对齐设置失败');
+      return;
+    }
+    if(act === "colEven" || act === "colFit"){
+      var okCols = tableColumnEven(act === "colFit" ? "fit" : "even", true);
+      tableUiAfter(okCols, okCols ? (act === "colFit" ? '已按内容分配列宽' : '列宽已等分') : '列宽调整失败');
+      return;
+    }
+    if(act === "header"){
+      var curCtx = tableUi.ctx || tableContextNow();
+      var okHead = curCtx ? tableHeader(!curCtx.header, true) : false;
+      tableUiAfter(okHead, okHead ? (curCtx && curCtx.header ? '已取消首行表头' : '已标记首行表头') : '表头设置失败');
+      return;
+    }
     if(act === "rowAbove" || act === "rowBelow" || act === "colLeft" || act === "colRight"){
       tableInsert(act).then(function(ok){
         tableUiAfter(ok, ok ? '已插入' + (act === "rowAbove" ? '上方行' : act === "rowBelow" ? '下方行' : act === "colLeft" ? '左侧列' : '右侧列') : '插入失败');
@@ -1781,7 +2136,7 @@ export async function openDocView(opts){
     if(!ctx) return "";
     return [ctx.tableId, ctx.rect.r1, ctx.rect.c1, ctx.rect.r2, ctx.rect.c2,
       ctx.cellCount, ctx.merged ? 1 : 0, ctx.colWidth, ctx.rowHeight,
-      ctx.background || "", ctx.vAlign || 0].join("|");
+      ctx.background || "", ctx.vAlign || 0, ctx.textAlign || 0, ctx.header ? 1 : 0].join("|");
   }
   function tableUiSync(){
     if(tableUiDisposed || tableUiReadOnly) return;
@@ -1791,31 +2146,224 @@ export async function openDocView(opts){
     ui.bar.hidden = !ctx;
     if(!ctx){
       tableUiClose();
+      tableQuickHide();
       return;
     }
     if(ui.open && tableUiSig(ctx) !== ui.sig) tableUiRender();
+    /* 面板开着时不再叠一条浮条；面板关闭时浮条跟随真实选区（不用 last 兜底） */
+    if(ui.open) tableQuickHide();
+    else tableQuickSync(tableContextNow());
+  }
+  /* ---- 表格选区浮条：多格/合并格选中后贴着选区出现 ---- */
+  var tableQuick = null;
+  var tableQuickSig = "";
+  /* 右键菜单打开期间抑制浮条：菜单外的命令面板更完整，浮条叠在菜单后只是噪点 */
+  var tableQuickHold = false;
+  var tableQuickPopKind = "";
+  function tableQuickEl(){
+    if(tableQuick && tableQuick.parentNode === host) return tableQuick;
+    var el = document.createElement("div");
+    el.className = "hg-tablequick";
+    el.hidden = true;
+    el.setAttribute("role", "toolbar");
+    el.setAttribute("aria-label", "表格选区操作");
+    /* 数字/取色控件要能拿到焦点，其余区域按下时不夺焦点（保住画布选区） */
+    el.addEventListener("mousedown", function(e){
+      if(e.target && e.target.closest && e.target.closest("input,label")) return;
+      e.preventDefault();
+    });
+    el.addEventListener("click", function(e){
+      var pick = e.target && e.target.closest ? e.target.closest("[data-hg-tq-pop]") : null;
+      if(pick){ tableQuickPick(pick.getAttribute("data-hg-tq-pop")); return; }
+      var btn = e.target && e.target.closest ? e.target.closest("[data-hg-tq]") : null;
+      if(!btn || btn.disabled) return;
+      var act = btn.getAttribute("data-hg-tq");
+      if(act === "bg" || act === "va"){ tableQuickPopToggle(act); return; }
+      tableQuickRun(act, btn.getAttribute("data-hg-tq-v"));
+    });
+    el.addEventListener("change", function(e){
+      var input = e.target && e.target.closest ? e.target.closest("[data-hg-tq-custom]") : null;
+      if(!input || !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(input.value)) return;
+      tableQuickPick("bg:" + input.value);
+    });
+    host.appendChild(el);
+    tableQuick = el;
+    return el;
+  }
+  function tableQuickHide(){
+    if(tableQuick){
+      tableQuick.hidden = true;
+      var pop = tableQuick.querySelector(".hg-tq-pop");
+      if(pop) pop.hidden = true;
+      tableQuick.querySelectorAll('[aria-expanded="true"]').forEach(function(b){
+        b.setAttribute("aria-expanded", "false");
+      });
+    }
+    tableQuickSig = "";
+    tableQuickPopKind = "";
+  }
+  function tableQuickHTML(ctx){
+    /* 点选合并格时选区通常就是整个合并范围，按“合并单格”给操作，而不是当成多格 */
+    var anchor = ctx.anchor || {};
+    var spanRows = anchor.rowSpan || 1, spanCols = anchor.colSpan || 1;
+    var wholeMerged = ctx.merged
+      && ctx.rect.r1 === ctx.anchor.r && ctx.rect.c1 === ctx.anchor.c
+      && ctx.rect.r2 === ctx.anchor.r + spanRows - 1
+      && ctx.rect.c2 === ctx.anchor.c + spanCols - 1;
+    var multi = ctx.cellCount > 1 && !wholeMerged;
+    var btn = function(act, ico, label, extra, val){
+      return '<button type="button" class="hg-tq-btn" data-hg-tq="' + act + '"'
+        + (val != null ? ' data-hg-tq-v="' + val + '"' : "")
+        + (extra || "") + ' title="' + label + '">'
+        + '<span class="hg-tq-ic">' + icon(ico, 13) + '</span>' + label + '</button>';
+    };
+    var html = "";
+    if(multi){
+      html += btn("merge", "mergeCell", "合并", ctx.cellCount < 2 ? " disabled" : "")
+        + (ctx.merged ? btn("split", "splitCell", "拆分") : "")
+        + '<span class="hg-tq-sep" aria-hidden="true"></span>'
+        + btn("align", "alignLeft", "左对齐", "", 1)
+        + btn("align", "alignCenter", "居中", "", 2)
+        + btn("align", "alignRight", "右对齐", "", 3)
+        + '<span class="hg-tq-sep" aria-hidden="true"></span>'
+        + btn("bg", "fill", "背景色");
+    }else{
+      /* 合并后的单格：拆分 / 背景 / 垂直对齐 */
+      html += btn("split", "splitCell", "拆分")
+        + '<span class="hg-tq-sep" aria-hidden="true"></span>'
+        + btn("bg", "fill", "背景")
+        + btn("va", "vAlignCenter", "垂直对齐");
+    }
+    return html + '<div class="hg-tq-pop" role="menu" hidden></div>';
+  }
+  function tableQuickPopHTML(kind){
+    if(kind === "bg"){
+      var shades = [
+        { v: "", n: "无底色" }, { v: "#F2F3F5", n: "灰色" }, { v: "#FFF7E6", n: "橙色" },
+        { v: "#E8F3FF", n: "蓝色" }, { v: "#EAF7EE", n: "绿色" }, { v: "#FFECEC", n: "红色" }
+      ];
+      return shades.map(function(sh){
+        return sh.v
+          ? '<button type="button" class="hg-tq-sw" data-hg-tq-pop="bg:' + sh.v + '" title="' + sh.n + '" aria-label="' + sh.n + '" style="background:' + sh.v + '"></button>'
+          : '<button type="button" class="hg-tq-sw hg-tq-sw-none" data-hg-tq-pop="bg:" title="无底色" aria-label="无底色">无</button>';
+      }).join("")
+        + '<label class="hg-tq-color" title="自定义颜色"><input type="color" value="#FFF7E6" data-hg-tq-custom aria-label="自定义底色"></label>';
+    }
+    return '<button type="button" data-hg-tq-pop="va:2">' + icon("vAlignTop", 13) + '顶端</button>'
+      + '<button type="button" data-hg-tq-pop="va:3">' + icon("vAlignCenter", 13) + '居中</button>'
+      + '<button type="button" data-hg-tq-pop="va:4">' + icon("vAlignBottom", 13) + '底端</button>'
+      + '<button type="button" data-hg-tq-pop="va:0">默认</button>';
+  }
+  function tableQuickPopToggle(kind){
+    if(!tableQuick) return;
+    var pop = tableQuick.querySelector(".hg-tq-pop");
+    if(!pop) return;
+    if(tableQuickPopKind === kind && !pop.hidden){
+      pop.hidden = true;
+      tableQuickPopKind = "";
+      var same = tableQuick.querySelector('[data-hg-tq="' + kind + '"]');
+      if(same) same.setAttribute("aria-expanded", "false");
+      return;
+    }
+    tableQuick.querySelectorAll('[aria-expanded="true"]').forEach(function(b){
+      b.setAttribute("aria-expanded", "false");
+    });
+    tableQuickPopKind = kind;
+    pop.innerHTML = tableQuickPopHTML(kind);
+    pop.hidden = false;
+    var barBtn = tableQuick.querySelector('[data-hg-tq="' + kind + '"]');
+    if(barBtn) barBtn.setAttribute("aria-expanded", "true");
+    /* 贴边翻转：下方放不下就翻到浮条上方，横向超出就右对齐 */
+    var w = pop.offsetWidth || 150, h = pop.offsetHeight || 34;
+    var barTop = parseFloat(tableQuick.style.top) || 0;
+    var barLeft = parseFloat(tableQuick.style.left) || 0;
+    var hostRect = host.getBoundingClientRect();
+    pop.style.top = (barTop + h + 12 < hostRect.height) ? "calc(100% + 6px)" : (-(h + 6)) + "px";
+    pop.style.left = "0";
+    if(barLeft + w > hostRect.width - 6){
+      pop.style.left = Math.min(0, hostRect.width - 6 - w - barLeft) + "px";
+    }
+  }
+  function tableQuickPick(spec){
+    var idx = String(spec || "").indexOf(":");
+    if(idx < 0) return;
+    var kind = spec.slice(0, idx), val = spec.slice(idx + 1);
+    var ok = false;
+    if(kind === "bg") ok = tableCellProps({ background: val });
+    else if(kind === "va") ok = tableCellProps({ vAlign: Number(val) });
+    if(!ok) return;
+    tableQuickHide();
+    clearTimeout(tableSyncTimer);
+    tableSyncTimer = setTimeout(tableUiSync, 60);
+    if(tableUi && tableUi.open) tableUiRender();
+  }
+  function tableQuickRun(act, val){
+    var ok = false;
+    if(act === "merge") ok = tableMerge(true);
+    else if(act === "split") ok = tableSplit(true);
+    else if(act === "align") ok = tableAlign(Number(val));
+    tableQuickHide();
+    clearTimeout(tableSyncTimer);
+    tableSyncTimer = setTimeout(tableUiSync, 60);
+    if(tableUi && tableUi.open){
+      var labels = { merge: "已合并所选单元格", split: "已拆分单元格", align: "对齐已更新" };
+      tableUiAfter(ok, ok ? labels[act] : (act === "merge" ? "请先选中两个以上单元格" : "操作未生效"));
+    }
+  }
+  function tableQuickSync(ctx){
+    if(tableUiDisposed || tableUiReadOnly || opts.readOnly || tableQuickHold){ tableQuickHide(); return; }
+    if(!ctx || !(ctx.cellCount > 1 || ctx.merged)){ tableQuickHide(); return; }
+    var rect = tableRectClient(ctx);
+    if(!rect){ tableQuickHide(); return; }
+    var el = tableQuickEl();
+    var sig = [ctx.tableId, ctx.rect.r1, ctx.rect.c1, ctx.rect.r2, ctx.rect.c2, ctx.cellCount, ctx.merged ? 1 : 0].join("|");
+    if(sig !== tableQuickSig){
+      tableQuickSig = sig;
+      tableQuickPopKind = "";
+      el.innerHTML = tableQuickHTML(ctx);
+    }
+    var hostRect = host.getBoundingClientRect();
+    el.hidden = false;
+    el.style.visibility = "hidden";
+    var w = el.offsetWidth || 150, h = el.offsetHeight || 30;
+    var left = rect.left - hostRect.left + ((rect.right - rect.left) - w) / 2;
+    var top = rect.top - hostRect.top - h - 8;
+    if(top < 4) top = rect.bottom - hostRect.top + 8;
+    left = Math.max(6, Math.min(left, hostRect.width - w - 6));
+    top = Math.max(4, Math.min(top, hostRect.height - h - 4));
+    el.style.left = Math.round(left) + "px";
+    el.style.top = Math.round(top) + "px";
+    el.style.visibility = "";
   }
   /* 浮层自身的事件（点按钮、在数字框里打字）不触发同步：
      重绘会替换输入框、丢掉焦点和已输入内容 */
   function scheduleTableSync(e){
     if(tableUiDisposed || tableUiReadOnly) return;
     if(e && e.target && typeof e.target.closest === "function"
-      && e.target.closest(".hg-tablebar,.hg-tablepanel")) return;
+      && e.target.closest(".hg-tablebar,.hg-tablepanel,.hg-tablequick")) return;
     clearTimeout(tableSyncTimer);
     tableSyncTimer = setTimeout(tableUiSync, 90);
   }
   function tableUiEsc(e){
-    if(e.key === "Escape" && tableUi && tableUi.open) tableUiClose();
+    if(e.key !== "Escape") return;
+    if(tableQuick) tableQuick.hidden = true;
+    if(tableUi && tableUi.open) tableUiClose();
   }
   if(opts.tableTools !== false){
     host.addEventListener("mouseup", scheduleTableSync);
     host.addEventListener("keyup", scheduleTableSync);
     host.addEventListener("mousedown", function(e){
       if(!e.target.closest) return;
+      tableQuickHold = false;
       if(e.target.closest(".hg-tablebar") || e.target.closest(".hg-tablepanel")) return;
+      if(!e.target.closest(".hg-tablequick")) tableQuickHide();
       tableUiClose();
     }, true);
-    host.addEventListener("scroll", function(){ tableUiClose(); }, true);
+    host.addEventListener("contextmenu", function(){
+      tableQuickHold = true;
+      tableQuickHide();
+    }, true);
+    host.addEventListener("scroll", function(){ tableQuickHide(); tableUiClose(); }, true);
     document.addEventListener("keydown", tableUiEsc);
     scheduleTableSync();
   }
@@ -1974,6 +2522,7 @@ export async function openDocView(opts){
       tableUiReadOnly = !!on;
       if(on){
         tableUiClose();
+        tableQuickHide();
         if(tableUi) tableUi.bar.hidden = true;
         tableDragCancel();
         tableCancelHover();
@@ -2269,11 +2818,30 @@ export async function openDocView(opts){
         tableId: ctx.tableId, row: ctx.row, col: ctx.col,
         rect: ctx.rect, cellCount: ctx.cellCount, merged: ctx.merged,
         colWidth: ctx.colWidth, rowHeight: ctx.rowHeight,
-        background: ctx.background, vAlign: ctx.vAlign
+        background: ctx.background, vAlign: ctx.vAlign,
+        textAlign: ctx.textAlign, header: ctx.header
       };
     },
     mergeTableCells: function(){ return tableMerge(); },
     splitTableCell: function(){ return tableSplit(); },
+    setTableTextAlign: function(align){ return tableAlign(align); },
+    toggleTableHeader: function(){
+      var ctx = tableContextNow();
+      if(!ctx) return false;
+      return tableHeader(!tableHasColumnHeader(ctx.table));
+    },
+    setTableColumns: function(mode){ return tableColumnEven(mode); },
+    /* 打开右上角表格面板：右键菜单「表格设置」用，选区仍能保持 */
+    openTableTools: function(){
+      if(opts.readOnly || tableUiReadOnly) return false;
+      var ui = tableUiEls();
+      tableUiSync();
+      if(!ui.ctx) return false;
+      if(!ui.open) tableUiToggle();
+      else tableUiRender();
+      tableQuickHide();
+      return true;
+    },
     setTableColumnWidth: function(px){ return tableColWidth(px); },
     setTableRowHeight: function(px){ return tableRowHeight(px); },
     setTableCellProps: function(props){ return tableCellProps(props); },
@@ -2293,6 +2861,7 @@ export async function openDocView(opts){
       if(disposed) return;
       disposed = true;
       tableUiDisposed = true;
+      tableQuickHide();
       tableDragCancel();
       tableCancelHover();
       clearTimeout(tableSyncTimer);

@@ -632,6 +632,7 @@
        窗口口径与 TimeLogMapper.sumStageByTaskByWorkspace 一致（自然日粒度）。 -->
   <select id="selectHoursByDemand" resultType="Task">
     SELECT t.id, t.item_type AS itemType, t.estimate_minutes, t.test_estimate_minutes,
+           t.board_column, t.test_started_at, t.test_finished_at,
            COALESCE(SUM(tl.minutes), 0) AS total_minutes,
            COALESCE(SUM(CASE WHEN t.test_started_at IS NOT NULL AND t.test_finished_at IS NOT NULL
                              AND DATE(tl.started_at) BETWEEN DATE(t.test_started_at) AND DATE(t.test_finished_at)

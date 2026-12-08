@@ -22,6 +22,15 @@
 .vd-dot{opacity:.5;user-select:none;}
 .vd-rev{font-variant-numeric:tabular-nums;}
 .vd-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;}
+/* AI 快捷入口：跟在页签下面，按页签给最相关的聚合动作；点击直接交给助手出草稿 */
+.vd-ai-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;}
+.vd-ai-quick-label{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--primary-fg);}
+.vd-ai-chip{
+  padding:3px 10px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-2);font-size:12px;line-height:18px;cursor:pointer;
+}
+.vd-ai-chip:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.vd-ai-chip:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 /* 版本说明：默认只占两行，溢出才出现展开入口；说明属于页头信息，不挤进内容区 */
 .vd-desc-wrap{margin-top:7px;min-width:0;}
 .vd-desc{

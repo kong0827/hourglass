@@ -13,11 +13,11 @@ import { icon } from "../core/icons.js";
 import { openOwnerMenu, openPriorityMenu, openStatusMenu, openTaskById, taskLink } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { canonicalMulti, expandedProjects, mountMultiScope, multiLabel, openProjectScope } from "../core/project-scope-selector.js";
-import { canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
+import { canEditTask, canCloseBug, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, catNameById, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, state, taskCacheExtra } from "../core/state.js";
 import { loadViews, reloadFilteredViews, savedViewsFor } from "../core/filters-ui.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { activeView, showView, syncNavState, updateSubnavState } from "../core/router.js";
-import { PRIORITIES, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
+import { PRIORITIES, COLUMNS, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
@@ -26,6 +26,7 @@ import { openDemandDetailById } from "./demands.js";
 import { downloadCsv } from "./manager-shared.js";
 import { openImportDialog } from "../core/import-wizard.js";
 import { triggerDownload } from "../lib/download.js";
+import { taskPayloadWith } from "../core/shortcuts.js";
 
 var cases = [];
 var stats = { total: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, untested: 0 };
@@ -174,6 +175,7 @@ var caseDetailRuns = null;
 var caseDetailVersions = null;   /* 覆盖版本：由关联工作项反查，只读 */
 var caseDetailComments = null;
 var caseDetailCommentsTotal = 0;
+var caseDetailCommentsForbidden = false;   /* 详情可读但讨论接口 403：只读态直接说明，不弹错误 */
 var caseCommentMention = null;
 var caseDetailSeq = 0;
 /* 抽屉两态：阅读态点字段就地改，编辑态按同一结构批量改；完整表单只留给新建 */
@@ -252,6 +254,9 @@ var DEFECT_STATUSES = {
 };
 var SEVERITY_RANK = { blocker: 0, critical: 1, major: 2, minor: 3 };
 var SEVERITY_LABELS = { blocker: "阻断", critical: "严重", major: "一般", minor: "轻微" };
+/* 缺陷批量：勾选后统一改负责人 / 优先级 / 状态，或导出所选；逐项校验权限 */
+var defBatchMode = false;
+var defBatch = {};
 /* 缺陷分组只改呈现方式，不改数据：与用例分组同一思路，段头带计数、可折叠 */
 var DEFECT_GROUP_DIMS = [
   ["", "不分组"],
@@ -1832,8 +1837,15 @@ function defectRowHTML(t, no){
     ? '<span class="tc-def-creator" title="' + esc("提出人：" + creatorName + (t.createdByUserId ? "（" + t.createdByUserId + "）" : "")) + '">'
       + avatarHTML(creatorName) + '<span>' + esc(creatorName) + '</span></span>'
     : '<span class="tc-def-none" title="历史数据没有创建日志，不按负责人推断">未记录</span>';
+  var noHTML = (no || "");
+  if(defBatchMode){
+    noHTML = canEditTask(t)
+      ? '<input type="checkbox" class="cbx" data-def-check="' + esc(t.id) + '"' + (defBatch[t.id] ? " checked" : "")
+        + ' aria-label="选择缺陷：' + esc(t.title || t.id) + '" />'
+      : '<span class="tc-def-no-x" title="没有该项目的编辑权限">—</span>';
+  }
   return '<div class="tc-def-row" role="button" tabindex="0" data-tc-defect="' + esc(t.id) + '" aria-label="打开缺陷：' + esc(t.title) + '">'
-    + '<div class="tc-def-no" aria-hidden="true" title="当前列表序号，随筛选和排序变化">' + (no || "") + '</div>'
+    + '<div class="tc-def-no"' + (defBatchMode ? "" : ' aria-hidden="true"') + ' title="当前列表序号，随筛选和排序变化">' + noHTML + '</div>'
     + '<div>' + sevHTML + '</div>'
     + '<div>' + priHTML + '</div>'
     + '<div class="tc-def-main">'
@@ -1905,8 +1917,8 @@ function syncDefectSortUI(){
   });
 }
 /* 缺陷导出：与列表同一份筛选与排序口径，导出全部命中行（不受「加载更多」截断影响） */
-function exportDefectCsv(){
-  var list = filteredDefects();
+function exportDefectCsv(list){
+  list = list || filteredDefects();
   if(!list.length){ toast("当前筛选没有可导出的缺陷", "warn"); return; }
   var rows = [["编号", "标题", "严重度", "优先级", "状态", "负责人", "提出人", "项目", "发现版本", "分类", "标签", "关联用例", "创建时间", "更新时间"]];
   list.forEach(function(t){
@@ -1933,11 +1945,200 @@ function exportDefectCsv(){
   downloadCsv("缺陷-" + (defectScopeName() || "全部项目") + ".csv", rows);
   toast("已导出 " + list.length + " 条缺陷 CSV", "fs");
 }
+/* ---------- 缺陷批量：勾选后统一改负责人 / 优先级 / 状态，或导出所选 ---------- */
+function defBatchIds(){
+  return Object.keys(defBatch).filter(function(id){ return defBatch[id]; });
+}
+function defBatchRows(){
+  var map = {};
+  defects.forEach(function(t){ map[t.id] = t; });
+  return defBatchIds().map(function(id){ return map[id]; }).filter(Boolean);
+}
+function defBatchEditableRows(){
+  return defBatchRows().filter(canEditTask);
+}
+function syncDefBatchBar(){
+  var pane = $("tcDefects"), bar = $("tcDefBatchBar"), head = $("tcDefHead"), btn = $("tcDefBatch");
+  if(pane) pane.classList.toggle("is-batch", defBatchMode);
+  if(btn){
+    btn.classList.toggle("on", defBatchMode);
+    btn.setAttribute("aria-pressed", defBatchMode ? "true" : "false");
+    btn.textContent = defBatchMode ? "退出批量" : "批量";
+  }
+  if(head){
+    var first = head.firstElementChild;
+    if(first){
+      if(defBatchMode){
+        var all = defEditablesForBatch();
+        var selN = defBatchEditableRows().length;
+        first.innerHTML = '<input type="checkbox" class="cbx" id="tcDefCheckAll" aria-label="全选当前筛选的可编辑缺陷"'
+          + (all.length && selN >= all.length ? " checked" : "") + (all.length ? "" : " disabled") + ' />';
+        first.title = "全选当前筛选的可编辑缺陷";
+      }else if(first.querySelector("#tcDefCheckAll")){
+        first.textContent = "序号";
+        first.className = "ta-r";
+        first.removeAttribute("title");
+      }
+    }
+  }
+  if(!bar) return;
+  bar.hidden = !defBatchMode;
+  if(!defBatchMode) return;
+  var n = defBatchIds().length;
+  bar.innerHTML = '<span class="plan-bulk-count">已选 <b>' + n + '</b> 条</span>'
+    + '<button class="btn sm soft" type="button" data-def-batch-edit' + (n ? "" : " disabled") + '>改负责人 / 优先级</button>'
+    + '<button class="btn sm ghost" type="button" data-def-batch-status' + (n ? "" : " disabled") + '>改状态</button>'
+    + '<button class="btn sm ghost" type="button" data-def-batch-export' + (n ? "" : " disabled") + '>导出所选</button>'
+    + '<span class="sp"></span>'
+    + '<button class="btn sm ghost" type="button" data-def-batch-clear' + (n ? "" : " disabled") + '>取消选择</button>'
+    + '<span class="plan-bulk-hint">逐项校验权限，无权限的行会跳过</span>';
+}
+function defEditablesForBatch(){
+  return filteredDefects().filter(canEditTask);
+}
+function toggleDefBatchMode(){
+  defBatchMode = !defBatchMode;
+  defBatch = {};
+  renderDefects();
+}
+function clearDefBatch(){
+  defBatch = {};
+  renderDefects();
+}
+function setDefBatchAll(on){
+  defBatch = {};
+  if(on) defEditablesForBatch().forEach(function(t){ defBatch[t.id] = true; });
+  renderDefects();
+}
+function openDefectBatchEditDialog(){
+  var rows = defBatchEditableRows();
+  if(!rows.length){ toast("所选缺陷里没有可编辑的行", "warn"); return; }
+  var members = (rt.wsMembersCache || []).slice();
+  var layer = document.createElement("div");
+  layer.className = "modal-layer";
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-label", "批量修改缺陷");
+  layer.innerHTML = '<div class="sheet"><div class="sheet-body">'
+    + '<div class="panel-head"><h3>批量修改缺陷</h3><span class="sp"></span>'
+    + '<button class="icon-btn sm" type="button" data-def-batch-close aria-label="关闭">×</button></div>'
+    + '<p class="foot-note">已选 ' + rows.length + ' 条可编辑缺陷；只修改选择了的字段，「保持原值」不变。</p>'
+    + '<label class="bulkv-field"><span>负责人</span><select data-def-batch-owner>'
+    + '<option value="">保持原值</option><option value="__clear">清除负责人</option>'
+    + members.map(function(m){
+        return '<option value="' + esc(m.userId) + '">' + esc(m.displayName || m.userId) + '</option>';
+      }).join("")
+    + '</select></label>'
+    + '<label class="bulkv-field"><span>优先级</span><select data-def-batch-pri>'
+    + '<option value="">保持原值</option><option value="__clear">不设置</option>'
+    + PRIORITIES.map(function(p){ return '<option value="' + p + '">' + p + ' · ' + esc(priName(p)) + '</option>'; }).join("")
+    + '</select></label>'
+    + '<div class="modal-actions"><button class="btn sm ghost" type="button" data-def-batch-close>取消</button>'
+    + '<button class="btn sm primary" type="button" data-def-batch-apply>应用</button></div>'
+    + '</div></div>';
+  document.body.appendChild(layer);
+  function close(){ UI.closeModal(layer); setTimeout(function(){ if(layer.parentNode) layer.parentNode.removeChild(layer); }, 180); }
+  layer.querySelectorAll("[data-def-batch-close]").forEach(function(b){ b.addEventListener("click", close); });
+  UI.openModal(layer, "[data-def-batch-owner]");
+  layer.querySelector("[data-def-batch-apply]").addEventListener("click", function(){
+    var ownerVal = layer.querySelector("[data-def-batch-owner]").value;
+    var priVal = layer.querySelector("[data-def-batch-pri]").value;
+    if(!ownerVal && !priVal){ toast("先选择负责人或优先级再应用", "warn"); return; }
+    var ownerUser = null;
+    if(ownerVal && ownerVal !== "__clear"){
+      ownerUser = members.filter(function(m){ return m.userId === ownerVal; })[0] || null;
+      if(!ownerUser){ toast("找不到该成员，请刷新后重试", "warn"); return; }
+    }
+    var patch = {};
+    if(ownerVal === "__clear"){ patch.owner = null; patch.ownerUserId = null; }
+    else if(ownerUser){ patch.owner = ownerUser.displayName || ownerUser.userId; patch.ownerUserId = ownerUser.userId; }
+    if(priVal === "__clear") patch.priority = "";
+    else if(priVal) patch.priority = priVal;
+    applyDefectBatchPatch(rows, patch, close);
+  });
+}
+/* 单条 PUT 是整单保存：先取完整任务，避免列表 DTO 的截断字段覆盖原值 */
+function applyDefectBatchPatch(rows, patch, done){
+  var okN = 0, fails = [];
+  var chain = Promise.resolve();
+  rows.forEach(function(t){
+    chain = chain.then(function(){
+      return API.get("/api/task/" + encodeURIComponent(t.id)).then(function(full){
+        return API.put("/api/tasks/" + encodeURIComponent(t.id), taskPayloadWith(full || t, patch));
+      }).then(function(){ okN++; }).catch(function(ex){
+        fails.push({ id: t.id, title: t.title || t.id, message: ex.message || "保存失败" });
+      });
+    });
+  });
+  chain.then(function(){
+    if(done) done();
+    defBatch = {};
+    if(fails.length){
+      toast("已更新 " + okN + " 条，失败 " + fails.length + " 条：" + (fails[0].title + " · " + fails[0].message), fails.length === rows.length ? "bad" : "warn");
+    }else{
+      toast("已更新 " + okN + " 条缺陷", "fs");
+    }
+    loadDefects({ quiet:true });
+  });
+}
+function defectBatchStatusOptions(){
+  var map = [["backlog", "待修复"], ["doing", "修复中"], ["testing", "待回归"], ["done", "已关闭"]];
+  return map.map(function(x){
+    var hit = COLUMNS.filter(function(c){ return c.id === x[0]; })[0];
+    return hit ? { id: x[0], label: x[1] } : null;
+  }).filter(Boolean);
+}
+function openDefectBatchStatusMenu(anchor){
+  var opts = defectBatchStatusOptions();
+  if(!opts.length){ toast("当前空间没有可用的看板列", "warn"); return; }
+  var el = document.createElement("div");
+  el.className = "menu";
+  el.setAttribute("role", "menu");
+  el.innerHTML = '<div class="menu-title">批量移动所选缺陷到</div>' + opts.map(function(o){
+    return '<button class="menu-item" type="button" role="menuitem" data-def-batch-col="' + esc(o.id) + '">' + esc(o.label) + '</button>';
+  }).join("");
+  el.addEventListener("click", function(e){
+    var b = e.target.closest("[data-def-batch-col]");
+    if(!b) return;
+    UI.closeAllPops();
+    applyDefectBatchMove(b.dataset.defBatchCol);
+  });
+  UI.openPop(el, anchor, { align:"left", onClose: function(){ el.remove(); } });
+}
+function applyDefectBatchMove(col){
+  var rows = defBatchEditableRows();
+  var skipped = defBatchIds().length - rows.length;
+  if(col === "done"){
+    var closable = rows.filter(canCloseBug);
+    skipped += rows.length - closable.length;
+    rows = closable;
+  }
+  if(!rows.length){ toast("所选缺陷没有执行该操作的权限", "warn"); return; }
+  API.post("/api/tasks/bulk-move", {
+    ids: rows.map(function(t){ return t.id; }),
+    column: col,
+    autoTimer: false,
+    autoResume: false
+  }).then(function(res){
+    var moved = (res && res.moved) || rows.length;
+    toast("已移动 " + moved + " 条缺陷" + (skipped ? "，跳过 " + skipped + " 条（无权限或不可关闭）" : ""), "fs");
+    defBatch = {};
+    loadDefects({ quiet:true });
+  }).catch(function(ex){
+    toast(ex.message || "批量移动失败", "bad");
+  });
+}
+function exportSelectedDefects(){
+  var rows = defBatchRows();
+  if(!rows.length){ toast("请先勾选缺陷", "warn"); return; }
+  exportDefectCsv(rows);
+}
 function renderDefects(){
   syncDefectFilters();
   saveDefectFilters();
   syncDefectNewBtn();
   syncDefectSortUI();
+  syncDefBatchBar();
   renderDefectQuick();
   defectOpenCount = defects.filter(defectIsOpen).length;
   defectBadgeReqId = defectScopeKey();
@@ -2997,11 +3198,16 @@ function daysSince(v){
   return Math.max(0, Math.floor((Date.now() - t) / 86400000));
 }
 function reportBugStats(rows){
-  var stat = { withBug: 0, open: 0, retest: 0, canceled: 0, noBug: 0, severity: {} };
+  var stat = { withBug: 0, open: 0, retest: 0, canceled: 0, fixed: 0, noBug: 0, severity: {} };
   (rows || []).forEach(function(c){
     if(!c.latestBugTaskId){ stat.noBug++; return; }
     stat.withBug++;
-    if(c.latestBugColumn === "done") stat.retest++;
+    /* 待复测与列表行同口径：缺陷已修复 + 最近执行仍是失败 + 这次失败挂的就是该缺陷；
+       修好后已经复跑通过的，只算「已修复」，不再提示复测 */
+    if(c.latestBugColumn === "done"){
+      if(c.latestStatus === "failed" && latestRunUsesBug(c)) stat.retest++;
+      else stat.fixed++;
+    }
     else if(c.latestBugColumn === "canceled") stat.canceled++;
     else stat.open++;
     if(c.latestBugSeverity) stat.severity[c.latestBugSeverity] = (stat.severity[c.latestBugSeverity] || 0) + 1;
@@ -3010,7 +3216,9 @@ function reportBugStats(rows){
 }
 function bugStateText(c){
   if(!c || !c.latestBugTaskId) return "";
-  if(c.latestBugColumn === "done") return "已修复·待复测";
+  if(c.latestBugColumn === "done"){
+    return c.latestStatus === "failed" && latestRunUsesBug(c) ? "已修复·待复测" : "已修复";
+  }
   if(c.latestBugColumn === "canceled") return "已取消";
   return "处理中";
 }
@@ -5178,7 +5386,7 @@ function syncTcPageHead(){
 }
 function setTcMode(mode){
   if(mode !== "bench" && mode !== "cases" && mode !== "defects" && mode !== "plans" && mode !== "coverage" && mode !== "report") return;
-  if(mode === tcMode){ syncModeUI(); return; }
+  if(mode === tcMode){ UI.closeAllPops(); syncModeUI(); return; }
   tcMode = mode;
   if(mode === "coverage" || mode === "report"){
     var ids = caseScopeIds();
@@ -5189,7 +5397,9 @@ function setTcMode(mode){
     caseScopeValue = { all:false, sets:[], projects:only ? [only] : [] };
     caseScopeAll = false;
   }
-  if(UI.popOpen($("tcDirMenu"))) UI.closeAllPops();
+  /* 切页签时任何浮层都不该跨页残留：计划的新建菜单、范围选择器共用同一层浮层栈 */
+  UI.closeAllPops();
+  if(mode !== "defects"){ defBatchMode = false; defBatch = {}; }
   syncReqSel();
   syncModeUI();
   paintCaseReviewCtl();
@@ -5255,9 +5465,10 @@ function syncModeUI(){
   if(defBar) defBar.hidden = !def;
   var covCtl = $("tcCovCtl");
   if(covCtl) covCtl.hidden = !cov;
-  /* 缺陷页用自己的项目范围；隐藏公共项目下拉，避免同页两个项目控件 */
+  /* 缺陷页用自己的项目范围；隐藏公共项目下拉。范围选择器会在 select 旁生成触发按钮，
+     只改 style.display 藏不住按钮，切 hidden 让挂载逻辑同步收起两个元素 */
   var reqSel = $("tcReq");
-  if(reqSel) reqSel.style.display = def ? "none" : "";
+  if(reqSel) reqSel.hidden = def;
   syncPlanBar();
   var caseBar = $("tcFilterBar"), caseBarBtn = $("tcFilterBtn");
   if(tcMode !== "cases" && caseBar && caseBar.classList.contains("is-open")){
@@ -6373,6 +6584,7 @@ function openNewDialog(targetReqId){
   caseDetailRuns = null;
   caseDetailComments = null;
   caseDetailCommentsTotal = 0;
+  caseDetailCommentsForbidden = false;
   caseCommentMention = null;
   caseDetailSeq++;
   $("caseDetailView").hidden = true;
@@ -6418,6 +6630,7 @@ function openCaseDetail(id){
   caseDetailVersions = null;
   caseDetailComments = null;
   caseDetailCommentsTotal = 0;
+  caseDetailCommentsForbidden = false;
   caseCommentMention = null;
   caseDetailEditing = false;
   caseDetailDraft = null;
@@ -6681,7 +6894,7 @@ function caseDetailCounts(c){
   return {
     runs: caseDetailRuns ? caseDetailRuns.length : "…",
     defects: caseDetailRuns ? caseDefectsOf(caseDetailRuns).length : "…",
-    comments: caseDetailComments ? caseDetailCommentsTotal : "…"
+    comments: caseDetailCommentsForbidden ? "—" : (caseDetailComments ? caseDetailCommentsTotal : "…")
   };
 }
 function syncCaseDetailCounts(){
@@ -6999,7 +7212,9 @@ function caseDetailCommentsHTML(c){
   var canComment = caseWritable(c) || canTestProject(c.reqId || caseReqId);
   var out = '<div class="case-comments">';
   out += '<div class="reqdoc-comment-list">';
-  if(caseDetailComments === null){
+  if(caseDetailCommentsForbidden){
+    out += '<div class="reqdoc-comment-empty">当前为只读：没有查看讨论的权限；评审意见与执行讨论不会展示。</div>';
+  }else if(caseDetailComments === null){
     out += '<div class="reqdoc-comment-empty">正在加载讨论…</div>';
   }else if(!caseDetailComments.length){
     out += '<div class="reqdoc-comment-empty">还没有讨论；评审意见、执行疑问都可以记在这里。</div>';
@@ -7041,9 +7256,11 @@ function loadCaseDetailComments(id){
     if(seq !== caseDetailSeq || caseDetailId !== id) return;
     caseDetailComments = [];
     caseDetailCommentsTotal = 0;
+    /* 详情本身可读（列表数据），讨论是更细的权限：403 时说明只读，不弹错误打扰 */
+    caseDetailCommentsForbidden = ex && ex.code === 403;
     syncCaseDetailCounts();
     if(caseDetailTab === "comments") renderCaseDetail();
-    toast(ex.message || "讨论加载失败，请稍后重试", "warn");
+    if(!caseDetailCommentsForbidden) toast(ex.message || "讨论加载失败，请稍后重试", "warn");
   });
 }
 function submitCaseComment(id){
@@ -8047,6 +8264,7 @@ function closeCaseDialog(){
   caseDetailRuns = null;
   caseDetailComments = null;
   caseDetailCommentsTotal = 0;
+  caseDetailCommentsForbidden = false;
   caseCommentMention = null;
   caseDetailSeq++;
   caseDetailEditing = false;
@@ -8570,11 +8788,18 @@ function renderRunQueueHint(){
   next.textContent = nidx < 0 ? "保存并结束" : "保存并下一条";
   next.title = nidx < 0 ? "记录后显示本轮连续执行摘要" : "记录后自动打开下一条未执行用例";
 }
-/* 列表连续执行队列：按当前渲染顺序，已执行过的标记 done，连续执行时默认跳过 */
-function buildListRunQueue(){
+/* 列表连续执行队列：按当前渲染顺序，已执行过的标记 done，连续执行时默认跳过。
+   全部项目概览下列表按项目分段，「下一条」只在同一项目内推进，避免队列跨项目没有边界 */
+function buildListRunQueue(caseId){
   var host = $("tcList");
   if(!host) return null;
+  var base = caseById(caseId || caseDetailId) || caseById(caseDetailId);
+  var baseReq = base && base.reqId;
   var rows = Array.prototype.slice.call(host.querySelectorAll("[data-tc-open]"));
+  if(baseReq) rows = rows.filter(function(r){
+    var cc = caseById(r.dataset.tcOpen);
+    return !cc || cc.reqId === baseReq;
+  });
   if(!rows.length) return null;
   return rows.map(function(r){
     var id = r.dataset.tcOpen;
@@ -13612,7 +13837,41 @@ if($("tcDefHead")) $("tcDefHead").addEventListener("click", function(e){
   defectShown = DEFECT_PAGE;
   renderDefects();
 });
-if($("tcDefExport")) $("tcDefExport").addEventListener("click", exportDefectCsv);
+if($("tcDefExport")) $("tcDefExport").addEventListener("click", function(){ exportDefectCsv(); });
+/* 缺陷批量入口与批量条由脚本挂载：index.html 只提供表格骨架，入口放在导出旁边 */
+(function initDefectBatchUI(){
+  var defBar = $("tcDefectBar"), pane = $("tcDefects");
+  if(defBar && !$("tcDefBatch")){
+    var btn = document.createElement("button");
+    btn.id = "tcDefBatch";
+    btn.type = "button";
+    btn.className = "btn sm ghost";
+    btn.textContent = "批量";
+    btn.setAttribute("aria-pressed", "false");
+    btn.title = "勾选缺陷后统一改负责人 / 优先级 / 状态，或导出所选";
+    var exportBtn = $("tcDefExport");
+    if(exportBtn && exportBtn.parentNode) exportBtn.parentNode.insertBefore(btn, exportBtn);
+    else defBar.appendChild(btn);
+  }
+  if(pane && !$("tcDefBatchBar")){
+    var bar = document.createElement("div");
+    bar.id = "tcDefBatchBar";
+    bar.className = "tc-def-batchbar plan-bulkbar";
+    bar.hidden = true;
+    pane.insertBefore(bar, pane.firstChild);
+  }
+})();
+if($("tcDefBatch")) $("tcDefBatch").addEventListener("click", toggleDefBatchMode);
+if($("tcDefBatchBar")) $("tcDefBatchBar").addEventListener("click", function(e){
+  if(e.target.closest("[data-def-batch-edit]")){ openDefectBatchEditDialog(); return; }
+  if(e.target.closest("[data-def-batch-status]")){ openDefectBatchStatusMenu(e.target.closest("[data-def-batch-status]")); return; }
+  if(e.target.closest("[data-def-batch-export]")){ exportSelectedDefects(); return; }
+  if(e.target.closest("[data-def-batch-clear]")){ clearDefBatch(); return; }
+});
+if($("tcDefHead")) $("tcDefHead").addEventListener("click", function(e){
+  var all = e.target.closest("#tcDefCheckAll");
+  if(all){ setDefBatchAll(all.checked); }
+});
 $("tcDefReset").addEventListener("click", resetDefectFilters);
 function toggleDefectFilters(){
   var open = $("tcDefectBar").classList.toggle("is-expanded");
@@ -13711,6 +13970,14 @@ if(tcDefMetricsEl) tcDefMetricsEl.addEventListener("click", function(e){
   if(b) openDefectDrawer(b.dataset.tcDefect);
 });
 $("tcDefRows").addEventListener("click", function(e){
+  var chk = e.target.closest("[data-def-check]");
+  if(chk){
+    e.stopPropagation();
+    if(chk.checked) defBatch[chk.dataset.defCheck] = true;
+    else delete defBatch[chk.dataset.defCheck];
+    syncDefBatchBar();
+    return;
+  }
   var grp = e.target.closest("[data-tc-dgrp]");
   if(grp){
     var wrap = grp.closest(".tc-dgrp");
@@ -14219,7 +14486,7 @@ $("tcList").addEventListener("click", function(e){
   var runs = e.target.closest("[data-tc-runs]");
   if(runs){ openRunsDialog(runs.dataset.tcRuns); return; }
   var run = e.target.closest("[data-tc-run]");
-  if(run){ openRunDialog(run.dataset.tcRun, { queue: buildListRunQueue() }); return; }
+  if(run){ openRunDialog(run.dataset.tcRun, { queue: buildListRunQueue(run.dataset.tcRun) }); return; }
   var def = e.target.closest("[data-tc-defect]");
   if(def){ openDefectDialog(def.dataset.tcDefect); return; }
   var bug = e.target.closest("[data-tc-bug]");
@@ -14862,7 +15129,7 @@ $("caseDetailView").addEventListener("click", function(e){
   if(e.target.closest("[data-case-edit]")){ startCaseDetailEdit(); return; }
   if(e.target.closest("[data-case-edit-cancel]")){ cancelCaseDetailEdit(); return; }
   if(e.target.closest("[data-case-edit-save]")){ saveCaseDetailDraft(); return; }
-  if(e.target.closest("[data-case-run]")){ openRunDialog(caseDetailId, { queue: buildListRunQueue() }); return; }
+  if(e.target.closest("[data-case-run]")){ openRunDialog(caseDetailId, { queue: buildListRunQueue(caseDetailId) }); return; }
   var revAct = e.target.closest("[data-case-review]");
   if(revAct){
     var act = revAct.getAttribute("data-case-review");

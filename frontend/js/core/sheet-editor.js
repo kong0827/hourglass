@@ -4,6 +4,7 @@ import { API } from "./api.js";
 import { esc } from "./ui.js";
 import { createSheetMention } from "./sheet-mention.js";
 import { runUniverCommand, focusUniverCanvas } from "./doc-editor.js";
+import { uiScriptUrl } from "./univer-ui-patch.js";
 
 var VENDOR_BASE = API.url("/vendor/univer/");
 
@@ -105,7 +106,10 @@ function ensureVendor(){
   SCRIPTS.forEach(function(item){
     chain = chain.then(function(){
       if(item[1]()) return null;
-      return loadTag("script", VENDOR_BASE + item[0]).then(function(){
+      var load = item[0] === "ui.js"
+        ? uiScriptUrl(VENDOR_BASE).then(function(url){ return loadTag("script", url); })
+        : loadTag("script", VENDOR_BASE + item[0]);
+      return load.then(function(){
         /* React 18 UMD 不暴露 jsx/jsxs，Univer UMD 需要，用 createElement 桥接 */
         if(window.React && !window.React.jsx){
           window.React.jsx = function(type, props, key){

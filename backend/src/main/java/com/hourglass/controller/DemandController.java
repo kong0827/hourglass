@@ -14,7 +14,9 @@ import com.hourglass.dto.DemandDocLinkRequest;
 import com.hourglass.dto.DemandGanttPage;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
+import com.hourglass.dto.DemandReorderRequest;
 import com.hourglass.dto.DemandSaveRequest;
+import com.hourglass.dto.DemandTimeline;
 import com.hourglass.dto.DemandVersionTaskRequest;
 import com.hourglass.dto.DemandWatcherRequest;
 import com.hourglass.dto.PageResult;
@@ -110,6 +112,14 @@ public class DemandController {
         query.setOwner(owner);
         return ApiResult.ok(demandService.page(ctx.getWsId(), ctx.getUserId(),
                 extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
+    }
+
+    /** 看板同列拖拽排序：ids 为该列调整后的完整顺序，仅改动同一主状态内的高亮顺序 */
+    @PostMapping("/api/demands/reorder")
+    public ApiResult<Void> reorder(@RequestBody DemandReorderRequest body,
+                                   @CurrentWorkspace WorkspaceCtx ctx) {
+        demandService.reorder(ctx.getUserId(), ctx.getWsId(), body);
+        return ApiResult.ok(null);
     }
 
     /** 需求池甘特：分页口径同列表，额外下发每条需求的阶段时间轴 */
@@ -338,6 +348,13 @@ public class DemandController {
     public ApiResult<com.hourglass.dto.DemandHoursView> hours(@PathVariable String id,
                                                               @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(demandService.hours(ctx.getWsId(), ctx.getUserId(), id));
+    }
+
+    /** 需求详情「生命周期」：与甘特同一套阶段口径，单个需求懒加载。 */
+    @GetMapping("/api/demands/{id}/timeline")
+    public ApiResult<DemandTimeline> timeline(@PathVariable String id,
+                                              @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(demandService.timeline(ctx.getWsId(), ctx.getUserId(), id));
     }
 
     /** 排期带入候选：需求名下尚未绑定目标版本的工作项，供二次确认弹窗展示。 */

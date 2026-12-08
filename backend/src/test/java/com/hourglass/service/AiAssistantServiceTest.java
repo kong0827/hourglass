@@ -264,6 +264,44 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void pageScopedQuestionSkipsFaqAndCallsModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "外接")));
+        allow("P1", true, false);
+        modelSays("{\"intent\":\"answer\",\"answer\":\"这个版本下有 3 张测试用例，2 张已执行。\"}");
+
+        AiAssistantRequest req = request("这个版本测试用例");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("version");
+        ctx.setProjectId("P1");
+        ctx.setVersionId("V1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.getAnswer().contains("测试用例"));
+        verify(client).chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any());
+    }
+
+    @Test
+    void dataQuestionPromptOmitsFaqDigest() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenReturn(reply("{\"intent\":\"answer\",\"answer\":\"版本列表在发布页\"}"));
+
+        service.chat(USER, WS, WS_NAME, request("版本列表"));
+
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(client).chat(any(AiConfig.class), system.capture(), prompt.capture(), anyBoolean(), any());
+        assertFalse(prompt.getValue().contains("帮助摘录（精选 FAQ"), "数据问题不要把 FAQ 概述喂给模型");
+        assertTrue(system.getValue().contains("一律先只读查询取数"), "系统提示词要求数据问题先取数");
+    }
+
+    @Test
     void versionPlanCoversEachProjectAndDateAndNeverInventsNames() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(

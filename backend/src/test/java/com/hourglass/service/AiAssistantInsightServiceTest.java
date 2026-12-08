@@ -4,14 +4,19 @@ import com.hourglass.dto.AiAssistantContext;
 import com.hourglass.dto.AiAssistantFact;
 import com.hourglass.dto.AiAssistantResponse;
 import com.hourglass.dto.CaseCoverageRow;
+import com.hourglass.dto.DemandPage;
+import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ProjectRiskView;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.ReviewResponse;
 import com.hourglass.dto.TaskListResponse;
+import com.hourglass.dto.TestPlanCaseView;
 import com.hourglass.dto.TestPlanView;
+import com.hourglass.dto.VersionStatsResponse;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.mapper.UserMapper;
@@ -34,6 +39,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** 只读查询层：路由要保守，统计只能覆盖可见范围。 */
@@ -85,6 +92,14 @@ class AiAssistantInsightServiceTest {
         AiAssistantContext version = new AiAssistantContext();
         version.setVersionId("V1");
         assertEquals("version_progress", service.detect("现在进度到哪了？", version));
+        assertEquals("version_progress", service.detect("这个版本进度和风险怎么样？", version));
+        assertEquals("demand_gaps", service.detect("这个版本的需求还缺什么？", version),
+                "需求缺口不能被发布体检的「还缺什么」接走");
+        assertEquals("test_coverage", service.detect("这个版本的测试覆盖怎么样？", version));
+        assertEquals("test_plan_progress", service.detect("这个版本测试用例怎么样？", version),
+                "测试问题不能被版本进度先接走");
+        assertEquals("test_plan_progress", service.detect("版本测试计划进度怎么样？", version));
+        assertEquals("release_readiness", service.detect("这个版本发布还缺什么？", version));
 
         assertNull(service.detect("怎么创建工作项？", null), "咨询类走 FAQ");
         assertNull(service.detect("帮我把这条任务移到进行中", null), "写动作不能走只读查询");
@@ -229,6 +244,139 @@ class AiAssistantInsightServiceTest {
         assertTrue(res.getAnswer().contains("需求覆盖率 50%"));
     }
 
+    @Test
+    void demandGapsByVersionOnlyCountsVersionDemands() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(versionPhaseService.versionStats(WS, "P1", USER))
+                .thenReturn(stats(version("V1", "v2.3"), version("V2", "v2.4")));
+
+        Demand d1 = demand("D1", "登录埋点", "P0", 0, 2, LocalDate.now().plusDays(5), "plan");
+        Demand d2 = demand("D2", "导出报表", "P2", 3, 0, null, "pass");
+        Demand closed = demand("D3", "已关闭需求", "P0", 0, 0, null, "closed");
+        DemandPage versionPage = new DemandPage();
+        versionPage.setItems(Arrays.asList(d1, d2, closed));
+        versionPage.setTotal(3);
+        DemandPage unplannedPage = new DemandPage();
+        unplannedPage.setItems(new ArrayList<Demand>());
+        unplannedPage.setTotal(4);
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class)))
+                .thenReturn(versionPage, unplannedPage);
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        args.put("version", "v2.3");
+        AiAssistantResponse res = service.run("demand_gaps", USER, WS, null, "这个版本的需求还缺什么？", args);
+
+        assertNotNull(res);
+        assertEquals("v2.3", res.getContextLabel());
+        assertFact(res, "本版本需求", "3 条");
+        assertFact(res, "无工作项", "1 条");
+        assertFact(res, "无测试用例", "1 条");
+        assertFact(res, "P0/P1 缺期望日期", "0 条");
+        assertFact(res, "项目内未排期候选", "4 条");
+        assertTrue(res.getAnswer().contains("版本「v2.3」"));
+    }
+
+    @Test
+    void testPlanProgressByVersionOnlyCountsVersionPlans() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(versionPhaseService.versionStats(WS, "P1", USER))
+                .thenReturn(stats(version("V1", "v2.3")));
+
+        TestPlanView own = plan("版本回归", "running", 3, 2, 1, 1, 0, 0, 0);
+        own.setId("TP1");
+        own.setReqId("P1");
+        own.setVersionId("V1");
+        TestPlanView other = plan("其他版本", "done", 5, 5, 5, 0, 0, 0, 0);
+        other.setId("TP2");
+        other.setReqId("P1");
+        other.setVersionId("V2");
+        when(testPlanService.page(WS, USER, "P1", null, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(own, other), 2, 0, 100));
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        args.put("version", "v2.3");
+        AiAssistantResponse res = service.run("test_plan_progress", USER, WS, null, "这个版本测试用例怎么样？", args);
+
+        assertNotNull(res);
+        assertEquals("版本「v2.3」", res.getContextLabel());
+        assertFact(res, "测试计划", "1 个 · 执行中 1 个");
+        assertFact(res, "用例", "3 条");
+        assertFact(res, "已执行", "2 / 3 条");
+        assertTrue(res.getAnswer().contains("版本「v2.3」"));
+    }
+
+    @Test
+    void coverageByVersionAggregatesOnlyVersionPlans() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(versionPhaseService.versionStats(WS, "P1", USER))
+                .thenReturn(stats(version("V1", "v2.3")));
+
+        TestPlanView own = plan("版本回归", "running", 3, 2, 1, 1, 0, 0, 0);
+        own.setId("TP1");
+        own.setReqId("P1");
+        own.setVersionId("V1");
+        TestPlanView other = plan("其他版本", "done", 5, 5, 5, 0, 0, 0, 0);
+        other.setId("TP2");
+        other.setReqId("P1");
+        other.setVersionId("V2");
+        when(testPlanService.page(WS, USER, "P1", null, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(own, other), 2, 0, 100));
+        when(testPlanService.cases(WS, USER, "TP1", 0, 100)).thenReturn(PageResult.of(Arrays.asList(
+                planCase("C1", "D1", "passed", true),
+                planCase("C2", "D1", null, false),
+                planCase("C3", "D2", "failed", false)), 3, 0, 100));
+
+        DemandPage demands = new DemandPage();
+        demands.setItems(Arrays.asList(
+                demand("D1", "登录埋点", "P0", 2, 2, null, "plan"),
+                demand("D2", "导出报表", "P2", 2, 0, null, "plan")));
+        demands.setTotal(2);
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(demands);
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        args.put("version", "v2.3");
+        AiAssistantResponse res = service.run("test_coverage", USER, WS, null, "这个版本的测试覆盖怎么样？", args);
+
+        assertNotNull(res);
+        assertFact(res, "测试计划", "1 个");
+        assertFact(res, "计划用例", "3 条");
+        assertFact(res, "已执行", "2 / 3 条");
+        assertFact(res, "必测通过", "1 / 1 条");
+        assertFact(res, "失败", "1 条");
+        assertFact(res, "计划未覆盖需求", "0 个");
+        assertTrue(res.getAnswer().contains("版本「v2.3」"));
+        verify(testPlanService, never()).cases(eq(WS), eq(USER), eq("TP2"), anyInt(), anyInt());
+    }
+
+    @Test
+    void coverageByVersionWithoutPlansGuidesToCreate() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        when(versionPhaseService.versionStats(WS, "P1", USER))
+                .thenReturn(stats(version("V1", "v2.3")));
+        TestPlanView other = plan("其他版本", "done", 5, 5, 5, 0, 0, 0, 0);
+        other.setId("TP2");
+        other.setReqId("P1");
+        other.setVersionId("V2");
+        when(testPlanService.page(WS, USER, "P1", null, 0, 100))
+                .thenReturn(PageResult.of(Arrays.asList(other), 1, 0, 100));
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        args.put("version", "v2.3");
+        AiAssistantResponse res = service.run("test_coverage", USER, WS, null, "这个版本的测试覆盖怎么样？", args);
+
+        assertNotNull(res);
+        assertTrue(res.getAnswer().contains("还没有测试计划"));
+        verify(demandService, never()).page(anyString(), anyString(), any(DemandQuery.class));
+    }
+
     private CaseCoverageRow coverageRow(String demandId, String title, int total, int passed, int failed,
                                         int blocked, int untested) {
         CaseCoverageRow row = new CaseCoverageRow();
@@ -331,6 +479,42 @@ class AiAssistantInsightServiceTest {
             }
         }
         throw new AssertionError("没有找到指标：" + label);
+    }
+
+    private static VersionStatsResponse stats(VersionStatsResponse.VersionStat... versions) {
+        VersionStatsResponse res = new VersionStatsResponse();
+        res.setVersions(Arrays.asList(versions));
+        return res;
+    }
+
+    private static VersionStatsResponse.VersionStat version(String id, String name) {
+        VersionStatsResponse.VersionStat v = new VersionStatsResponse.VersionStat();
+        v.setId(id);
+        v.setName(name);
+        return v;
+    }
+
+    private static Demand demand(String id, String title, String priority, int taskCount, int caseCount,
+                                 LocalDate expectDate, String status) {
+        Demand d = new Demand();
+        d.setId(id);
+        d.setTitle(title);
+        d.setPriority(priority);
+        d.setTaskCount(taskCount);
+        d.setCaseCount(caseCount);
+        d.setExpectDate(expectDate);
+        d.setStatus(status);
+        return d;
+    }
+
+    private static TestPlanCaseView planCase(String caseId, String demandId, String result, boolean required) {
+        TestPlanCaseView c = new TestPlanCaseView();
+        c.setId("PC-" + caseId);
+        c.setCaseId(caseId);
+        c.setDemandId(demandId);
+        c.setResult(result);
+        c.setRequired(required);
+        return c;
     }
 
     private static TestPlanView plan(String name, String status, int cases, int executed, int passed,

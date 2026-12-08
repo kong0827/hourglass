@@ -5,6 +5,7 @@
    写操作不在此重写：统一借版本页的弹窗（同一份校验、留痕与 CAS），见 phase.js 的 openVersionTool。 */
 
 import { API } from "../core/api.js";
+import { isAssistantEnabled, openAssistantWith } from "../core/assistant.js";
 import { searchInput, searchWrap } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
@@ -128,6 +129,39 @@ var STATUS_FILTERS = [["","全部状态"],["done","已完成"],["moving","进行
 var TYPE_FILTERS = [["","全部类型"],["story","需求"],["task","任务"],["bug","缺陷"],["epic","史诗"]];
 var PUB_FILTERS = [["","全部发布状态"],["published","已发布"],["unpublished","未发布"]];
 var NONE = "__none__";
+/* 版本详情的 AI 快捷入口：按页签给最相关的一两条，点击直接把意图交给助手；
+   写操作仍走助手草稿确认，不在页面上直接落库；查询类按当前版本口径取数 */
+var VERSION_AI_QUICK = {
+  attachDemands:{ label:"关联工作项的需求", prompt:"把本版本工作项对应的需求关联到这个版本", write:true },
+  attachTasks:{ label:"补进需求的工作项", prompt:"把本版本需求下的工作项补进版本范围", write:true },
+  attachCases:{ label:"带入关联用例", prompt:"把本版本工作项关联的用例带入测试计划", write:true },
+  progressRisk:{ label:"进度与风险", prompt:"这个版本进度和风险怎么样？" },
+  demandGaps:{ label:"需求还缺什么", prompt:"这个版本的需求还缺什么？" },
+  testCoverage:{ label:"测试覆盖怎么样", prompt:"这个版本的测试覆盖怎么样？" },
+  releaseCheck:{ label:"发布还缺什么", prompt:"这个版本发布还缺什么？" }
+};
+var VERSION_AI_QUICK_TABS = {
+  home:["attachDemands","attachTasks","progressRisk","releaseCheck"],
+  scope:["attachTasks","attachDemands"],
+  demands:["attachDemands","attachTasks","demandGaps"],
+  test:["attachCases","testCoverage","releaseCheck"],
+  releases:["releaseCheck"],
+  overview:["releaseCheck"],
+  log:["releaseCheck"]
+};
+function aiQuickHTML(){
+  if(!st.id || !isAssistantEnabled()) return "";
+  var canWrite = writable() && !readOnly();
+  var chips = (VERSION_AI_QUICK_TABS[st.tab] || []).map(function(k){
+    var q = VERSION_AI_QUICK[k];
+    if(!q || (q.write && !canWrite)) return "";
+    return '<button class="vd-ai-chip" type="button" data-vd-ai-quick="' + esc(q.prompt) + '" title="' + esc(q.prompt) + '">'
+      + esc(q.label) + '</button>';
+  }).join("");
+  if(!chips) return "";
+  return '<div class="vd-ai-quick" role="group" aria-label="AI 快捷操作">'
+    + '<span class="vd-ai-quick-label">' + icon("ai", 12) + ' AI</span>' + chips + '</div>';
+}
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
 function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
@@ -828,6 +862,7 @@ function headHTML(){
         + (on ? ' aria-current="page"' : "") + '>' + esc(t.label)
         + (n === null ? "" : '<b>' + n + '</b>') + '</button>';
     }).join("") + '</nav>'
+    + aiQuickHTML()
     + '</header>';
 }
 function syncTabCounts(){
@@ -4522,6 +4557,8 @@ function setTab(key){
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");
   if(view) view.scrollTop = 0;
+  /* 助手面板是常驻浮层，页签切换不触发 ds:view-change，这里单独通知它换建议问法 */
+  try{ window.dispatchEvent(new CustomEvent("ds:ai-context-change")); }catch(e){ /* 旧浏览器忽略 */ }
 }
 function drill(kind){
   var f = blankFilters();
@@ -4633,6 +4670,12 @@ function wire(){
     if(cmtDel){ deleteComment(cmtDel.getAttribute("data-vd-cmt-del")); return; }
     if(e.target.closest("[data-vd-cmt-loadmore]")){ loadComments(true); return; }
     if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
+    var aiQuick = e.target.closest("[data-vd-ai-quick]");
+    if(aiQuick){
+      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+      openAssistantWith(aiQuick.getAttribute("data-vd-ai-quick"), { send:true });
+      return;
+    }
     var tab = e.target.closest("[data-vd-tab]");
     if(tab){ setTab(tab.dataset.vdTab); return; }
     var hoursBtn = e.target.closest("[data-vd-hours]");

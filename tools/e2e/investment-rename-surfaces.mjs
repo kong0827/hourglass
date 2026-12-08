@@ -191,7 +191,7 @@ try{
   assert(rollup.ths.indexOf("阶段") === 0, "阶段分组表头首列为「阶段」：" + rollup.ths.join(" / "));
   assert(rollup.text.indexOf("产品 / 设计") !== -1 && rollup.text.indexOf("开发") !== -1 && rollup.text.indexOf("测试") !== -1,
     "阶段行命名为产品 / 设计、开发、测试");
-  assert(/测试窗口（提测 → 测试结束）/.test(rollup.text), "汇总口径说明测试取窗口内");
+  assert(/测试窗口（开始测试 → 测试结束）/.test(rollup.text), "汇总口径说明测试取窗口内");
   await click('[data-rollup-dim="module"]');
   const modHead = await waitFor(`(() => {
     const sec = document.querySelector("[data-rollup]");

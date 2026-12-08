@@ -1519,6 +1519,63 @@ async function main(){
     await waitFor(`document.body.dataset.view === "phase"`, "空态返回版本列表");
     pass("不存在的版本 → 可解释空态 + 返回版本列表");
 
+    /* 16. AI 快捷入口：只读版本只留查询；可编辑版本按页签给聚合动作。
+       助手在个人设置里关闭时不渲染入口，这里跟随开关跳过，避免把功能开关当成回归。 */
+    const aiRow = async label => {
+      const r = await evaluate(`(async () => {
+        const sleep = ms => new Promise(res => setTimeout(res, ms));
+        const { isAssistantEnabled } = await import("./js/core/assistant.js");
+        const read = () => {
+          const row = document.querySelector("#versionBody .vd-ai-quick");
+          return row ? [...row.querySelectorAll("[data-vd-ai-quick]")].map(b => b.textContent.trim()) : null;
+        };
+        const tab = async name => {
+          const btn = [...document.querySelectorAll("#versionBody .vd-tabs [data-vd-tab]")]
+            .find(b => b.textContent.indexOf(name) >= 0);
+          if(!btn) return null;
+          btn.click();
+          await sleep(280);
+          return read();
+        };
+        const enabled = isAssistantEnabled();
+        const home = read();
+        const demands = await tab("需求");
+        const test = await tab("测试");
+        const releases = await tab("发布");
+        const comments = await tab("评论");
+        await tab("概览");
+        return { enabled, home, demands, test, releases, comments };
+      })()`);
+      if(!r.enabled){ pass(label + "：AI 助手已关闭，跳过快捷入口断言"); return r; }
+      assert(r.releases && r.releases.length === 1 && r.releases[0] === "发布还缺什么",
+        label + " 发布页签 AI 入口应为「发布还缺什么」：" + JSON.stringify(r.releases));
+      if(r.home && r.home.indexOf("关联工作项的需求") >= 0){
+        assert(r.home.indexOf("进度与风险") >= 0 && r.home.indexOf("带入关联用例") < 0,
+          label + " 概览页签应给进度/风险查询、不再放带入用例：" + JSON.stringify(r.home));
+        assert(r.demands && r.demands.indexOf("关联工作项的需求") >= 0 && r.demands.indexOf("需求还缺什么") >= 0,
+          label + " 需求页签缺少 AI 关联需求/需求缺口入口：" + JSON.stringify(r.demands));
+        assert(r.test && r.test.indexOf("带入关联用例") >= 0 && r.test.indexOf("测试覆盖怎么样") >= 0,
+          label + " 测试页签缺少 AI 带入用例/覆盖入口：" + JSON.stringify(r.test));
+        assert(r.comments === null || r.comments.length === 0,
+          label + " 评论页签不应出现聚合入口：" + JSON.stringify(r.comments));
+        pass(label + "：概览 " + r.home.length + " 个，需求/测试按页签收窄，评论不显示");
+      }else{
+        assert(r.home && r.home.length === 2 && r.home[0] === "进度与风险" && r.home[1] === "发布还缺什么",
+          label + " 只读版本应只留查询入口：" + JSON.stringify(r.home));
+        pass(label + "：只读版本只留「进度与风险」「发布还缺什么」");
+      }
+      return r;
+    };
+    await navigate(BASE + "/index.html#/version?id=" + main.versionId + "&reqId=" + main.reqId);
+    await waitFor(`document.querySelector("#versionBody .vd-title").textContent.trim() === ${JSON.stringify(main.versionName)}`, "只读版本 AI 入口", 25000);
+    await aiRow("已发布版本");
+    if(switched){
+      await navigate(BASE + "/index.html#/version?id=" + switched.id + "&reqId=" + main.reqId);
+      await waitFor(`document.querySelector("#versionBody .vd-title").textContent.trim() === ${JSON.stringify(switched.name.split("（")[0])}`, "可编辑版本 AI 入口", 25000);
+      await aiRow("计划中版本");
+      await shot("11-AI快捷入口");
+    }
+
     noExceptions("收尾");
     console.log("\n结果：全部通过\n截图目录：" + SHOTS);
   }finally{

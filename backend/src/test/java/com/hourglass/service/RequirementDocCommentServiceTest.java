@@ -7,6 +7,7 @@ import com.hourglass.dto.ReqDocCommentView;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.RequirementDocComment;
+import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.RequirementDocCommentMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.UserMapper;
@@ -108,6 +109,98 @@ class RequirementDocCommentServiceTest {
         assertEquals("quote", saved.getQuoteText());
         assertEquals(USER, saved.getUserId());
         verifyNoInteractions(notificationEvents);
+    }
+
+    @Test
+    void createNotifiesMentionWithDocMentionPreferenceAndCommentDeepLink() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.singletonList(member(OTHER)));
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.emptyList());
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("@王五 看一下");
+        req.setMentionUserIds(Collections.singletonList(OTHER));
+        service.create(USER, WS, DOC, req);
+
+        ArgumentCaptor<RequirementDocComment> captor = ArgumentCaptor.forClass(RequirementDocComment.class);
+        verify(commentMapper).insert(captor.capture());
+        /* @提及走 doc_mention 偏好，但通知中心仍归入「评论」，并带评论子 ID 供深链定位 */
+        verify(notificationEvents).notifyLinkedAsRef(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_MENTION),
+                eq(UserNotificationPreferenceService.TASK_COMMENT),
+                anyString(), anyString(), eq("doc"), eq(DOC), eq(captor.getValue().getId()), eq(REQ));
+    }
+
+    @Test
+    void createNotifiesWatcherWithDocWatchPreference() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.singletonList(OTHER));
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("有新进展");
+        service.create(USER, WS, DOC, req);
+
+        ArgumentCaptor<RequirementDocComment> captor = ArgumentCaptor.forClass(RequirementDocComment.class);
+        verify(commentMapper).insert(captor.capture());
+        verify(notificationEvents).notifyLinkedAsRef(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH),
+                eq(UserNotificationPreferenceService.TASK_COMMENT),
+                anyString(), anyString(), eq("doc"), eq(DOC), eq(captor.getValue().getId()), eq(REQ));
+    }
+
+    @Test
+    void createSkipsWatcherAlreadyMentioned() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.singletonList(member(OTHER)));
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.singletonList(OTHER));
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("@王五 请看");
+        req.setMentionUserIds(Collections.singletonList(OTHER));
+        service.create(USER, WS, DOC, req);
+
+        /* 被 @ 的人已经收到提及通知，不再重复发一条关注通知 */
+        verify(notificationEvents, never()).notifyLinkedAsRef(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void createSkipsWatcherAlreadyReplied() {
+        RequirementDoc doc = doc(REQ);
+        when(docMapper.selectById(DOC)).thenReturn(doc);
+        when(access.roleOf(WS, USER)).thenReturn(ProjectAccessService.ROLE_MEMBER);
+        when(userMapper.selectById(USER)).thenReturn(user(USER, "李四"));
+        when(access.canWrite(WS, USER, REQ)).thenReturn(true);
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Collections.emptyList());
+        when(docMapper.selectWatcherIds(WS, DOC)).thenReturn(Collections.singletonList(OTHER));
+        when(commentMapper.selectById("C1")).thenReturn(comment(OTHER, "原评论"));
+
+        ReqDocCommentRequest req = new ReqDocCommentRequest();
+        req.setContent("回复你");
+        req.setParentId("C1");
+        service.create(USER, WS, DOC, req);
+
+        /* 被回复的人已经收到回复通知，不再重复发一条关注通知 */
+        verify(notificationEvents).notifyLinkedRef(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.TASK_COMMENT), contains("的评论有回复"),
+                anyString(), eq("doc"), eq(DOC), anyString(), eq(REQ));
+        verify(notificationEvents, never()).notifyLinkedAsRef(eq(OTHER), eq(WS),
+                eq(UserNotificationPreferenceService.DOC_WATCH), anyString(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -342,5 +435,12 @@ class RequirementDocCommentServiceTest {
         u.setId(id);
         u.setDisplayName(name);
         return u;
+    }
+
+    private WorkspaceMember member(String userId) {
+        WorkspaceMember m = new WorkspaceMember();
+        m.setUserId(userId);
+        m.setWorkspaceId(WS);
+        return m;
     }
 }

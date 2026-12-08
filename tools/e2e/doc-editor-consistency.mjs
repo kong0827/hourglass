@@ -247,17 +247,24 @@ try{
     await waitFor(`document.body.dataset.view === "requirements"`, "文档视图", 12000);
     await sleep(300);
     await openEditor(created.md);
+    /* 正文挂载完成前按 Ctrl+F 会扫空（Markdown 还可能读时升级）：等文字列就绪再查找 */
+    await waitFor(`(() => {
+      const ta = document.getElementById("reqDocMdCanvas");
+      if(ta && String(ta.value || "").length) return true;
+      return !!document.querySelector("#reqDocUniverBody canvas");
+    })()`, "Markdown 正文就绪", 15000);
     await ctrlF();
     await waitFor(`(() => { const b = document.getElementById("reqFindBar"); return !!b && !b.hidden; })()`, "查找条出现", 5000);
     await typeFind("目标词");
-    await sleep(150);
+    await waitFor(`(document.getElementById("reqFindCount") || {}).textContent.indexOf("1 / 2") === 0`, "Markdown 命中 2 处", 5000);
     assert((await findCount()).indexOf("1 / 2") === 0, "Markdown 命中 2 处：" + (await findCount()));
     await evaluate(`(() => { document.getElementById("reqFindRepl").value = "已替换词"; return true; })()`);
     await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="replall"]'); b.click(); return true; })()`);
     await sleep(200);
     assert((await findCount()).indexOf("已替换 2 处") !== -1, "全部替换计数：" + (await findCount()));
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 15000);
     assert(sql(`SELECT content FROM requirement_doc WHERE id='${created.md}'`).indexOf("已替换词") !== -1, "Markdown 替换已落库");
     await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="close"]'); if(b) b.click(); return true; })()`);
   });
@@ -306,7 +313,8 @@ try{
       await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="replall"]'); b.click(); return true; })()`);
       await sleep(400);
       await evaluate(`document.getElementById("reqDocSave").click(); true`);
-      await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 20000);
+      await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 20000);
       const n = sql(`SELECT ROUND((LENGTH(content)-LENGTH(REPLACE(content,'线上替换词','')))/LENGTH('线上替换词')) FROM requirement_doc WHERE id='${created.univer}'`);
       assert(n === "2", "在线文档替换已落库（" + n + " 处）");
       await evaluate(`(() => { const b = document.querySelector('#reqFindBar [data-req-find="close"]'); if(b) b.click(); return true; })()`);

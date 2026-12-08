@@ -273,6 +273,29 @@ public interface RequirementDocMapper {
     /** 空间删除时连带清理收藏 */
     int deleteFavoritesByWorkspace(@Param("workspaceId") String workspaceId);
 
+    /* ---------------- 文档关注 ---------------- */
+
+    int insertWatch(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                    @Param("docId") String docId);
+
+    int deleteWatch(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                    @Param("docId") String docId);
+
+    int countWatch(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
+                   @Param("docId") String docId);
+
+    /** 新评论通知 fan-out：取一篇文档的全部关注人 */
+    List<String> selectWatcherIds(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
+
+    /** 文档删除 / 移入回收站时解除全部关注 */
+    int deleteWatchesByDoc(@Param("workspaceId") String workspaceId, @Param("docId") String docId);
+
+    /** 项目删除时连带清理关注 */
+    int deleteWatchesByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
+    /** 空间删除时连带清理关注 */
+    int deleteWatchesByWorkspace(@Param("workspaceId") String workspaceId);
+
     /** 文档间引用：保存正文时按 hgdoc:// 解析重建 */
     int deleteDocLinksByFromDoc(@Param("workspaceId") String workspaceId, @Param("fromDocId") String fromDocId);
 

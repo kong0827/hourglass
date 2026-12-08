@@ -13,6 +13,7 @@ import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TestCaseMapper;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -69,6 +70,26 @@ class DemandServiceHoursTest {
         assertEquals(0, hours.getTaskCount());
         assertEquals(0, hours.getEstimateMinutes());
         assertEquals(0, hours.getActualMinutes());
+    }
+
+    @Test
+    void countsOpenTestRoundsOnlyAfterTestStarted() {
+        when(demands.selectById("D1")).thenReturn(demand());
+        Task open = task("task", null, null, 120, 0);
+        open.setTestStartedAt(LocalDateTime.of(2026, 3, 1, 9, 0));
+        Task closed = task("task", null, null, 60, 60);
+        closed.setTestStartedAt(LocalDateTime.of(2026, 3, 2, 9, 0));
+        closed.setTestFinishedAt(LocalDateTime.of(2026, 3, 4, 18, 0));
+        /* 只在待测试、还没开始：没有可得窗口，不算进行中轮次 */
+        Task waiting = task("task", null, null, 30, 0);
+        when(tasks.selectHoursByDemand("W1", "D1")).thenReturn(Arrays.asList(open, closed, waiting));
+
+        DemandHoursView hours = service.hours("W1", "U1", "D1");
+
+        assertEquals(1, hours.getOpenTestTasks());
+        /* 进行中的轮次不结算测试分钟，全部留在窗口外，结束后才回填 */
+        assertEquals(150, hours.getDevActualMinutes());
+        assertEquals(60, hours.getTestActualMinutes());
     }
 
     private static Demand demand() {

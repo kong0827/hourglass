@@ -13,6 +13,7 @@ import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.DemandBoardResponse;
 import com.hourglass.dto.DemandPage;
 import com.hourglass.dto.DemandQuery;
+import com.hourglass.dto.DemandReorderRequest;
 import com.hourglass.dto.DemandSaveRequest;
 import com.hourglass.entity.Category;
 import com.hourglass.entity.Demand;
@@ -32,9 +33,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * M2 需求池（T2.1 / T2.4 / T2.5）：CRUD + 状态机 + WSJF。
@@ -178,6 +181,8 @@ public class DemandService {
     public DemandBoardResponse board(String workspaceId, String userId, DemandQuery base) {
         prepare(workspaceId, userId, base);
         normalizeFilters(base);
+        /* 看板按列内手动顺序展示；未排过序（sort_rank=0）时仍回落到优先级/创建时间 */
+        base.setSort("rank");
         int safeLimit = Math.max(1, Math.min(MAX_PAGE_SIZE, base.getLimit() <= 0 ? 50 : base.getLimit()));
         base.setLimit(safeLimit);
         /* 列头计数不随阶段筛选变化：筛选只作用于该阶段所属的列，另一列仍展示全部 */
@@ -417,27 +422,82 @@ public class DemandService {
                     tasks.get(d.getId()), taskStarts.get(d.getId()), tests.get(d.getId()),
                     releaseDates.get(d.getId()), today));
             List<com.hourglass.entity.VersionRelease> actual = history.getOrDefault(d.getId(), java.util.Collections.emptyList());
-            item.getTimeline().setReleaseRecords(actual);
-            java.util.Set<String> taskIds = new java.util.HashSet<String>();
-            for (com.hourglass.entity.VersionRelease record : actual) {
-                for (com.hourglass.entity.VersionReleaseItem captured : record.getItems())
-                    if (d.getId().equals(captured.getDemandId()) && "success".equals(record.getResult())
-                            && "production".equals(record.getEnvironment())
-                            && ("published".equals(captured.getDisposition()) || "rolled_back".equals(captured.getDisposition()))
-                            && captured.getTaskId() != null) taskIds.add(captured.getTaskId());
-            }
-            for (String taskId : taskIds) {
-                TaskPublicationService.PublicationSummary summary = publications.project(taskId, publicationRecords);
-                if ("effective".equals(summary.getPublicationState()))
-                    item.getTimeline().setProductionEffectiveTaskCount(item.getTimeline().getProductionEffectiveTaskCount() + 1);
-                else if ("partial".equals(summary.getPublicationState()))
-                    item.getTimeline().setProductionPartialTaskCount(item.getTimeline().getProductionPartialTaskCount() + 1);
-                else if ("unknown".equals(summary.getPublicationState()))
-                    item.getTimeline().setPublicationUnknownTaskCount(item.getTimeline().getPublicationUnknownTaskCount() + 1);
-            }
+            applyReleaseEvidence(d.getId(), actual, publicationRecords, item.getTimeline());
             out.getItems().add(item);
         }
         return out;
+    }
+
+    /** 单条需求的生命周期：与甘特同一套阶段口径，详情抽屉按需加载。 */
+    public DemandTimeline timeline(String workspaceId, String userId, String id) {
+        Demand d = requireDemand(workspaceId, id);
+        projectAccess.assertView(workspaceId, userId, d.getReqId());
+        List<String> ids = java.util.Collections.singletonList(id);
+        Map<String, Map<String, Object>> logs = indexRows(demandMapper.selectLogTimeline(workspaceId, ids));
+        boolean seeAllDrafts = ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId));
+        Map<String, Map<String, Object>> docs = indexRows(demandMapper.selectDocTimeline(
+                workspaceId, ids, projectAccess.viewerScope(workspaceId, userId), userId, seeAllDrafts));
+        Map<String, Map<String, Object>> tasks = indexRows(demandMapper.selectTaskTimeline(workspaceId, ids));
+        Map<String, Map<String, Object>> taskStarts = indexRows(demandMapper.selectTaskStartTimeline(workspaceId, ids));
+        Map<String, Map<String, Object>> tests = indexRows(demandMapper.selectTestTimeline(workspaceId, ids));
+        Map<String, Map<String, Object>> releaseDates = indexRows(demandMapper.selectDemandReleaseTimeline(workspaceId, ids));
+
+        List<com.hourglass.entity.VersionRelease> actual = new ArrayList<com.hourglass.entity.VersionRelease>();
+        Set<String> capturedTaskIds = new HashSet<String>();
+        for (com.hourglass.entity.VersionRelease record : demandMapper.selectActualRecords(workspaceId, ids)) {
+            boolean belongs = false;
+            for (com.hourglass.entity.VersionReleaseItem item : record.getItems()) {
+                if (!id.equals(item.getDemandId())) {
+                    continue;
+                }
+                belongs = true;
+                if (item.getTaskId() != null) {
+                    capturedTaskIds.add(item.getTaskId());
+                }
+            }
+            if (belongs) {
+                actual.add(record);
+            }
+        }
+        List<com.hourglass.entity.VersionRelease> publicationRecords = new ArrayList<com.hourglass.entity.VersionRelease>();
+        List<String> capturedIds = new ArrayList<String>(capturedTaskIds);
+        for (int from = 0; from < capturedIds.size(); from += 500) {
+            publicationRecords.addAll(releases.selectPublicationRecords(workspaceId,
+                    capturedIds.subList(from, Math.min(from + 500, capturedIds.size()))));
+        }
+
+        DemandTimeline timeline = timelineOf(d, logs.get(id), docs.get(id), tasks.get(id),
+                taskStarts.get(id), tests.get(id), releaseDates.get(id), LocalDate.now());
+        applyReleaseEvidence(id, actual, publicationRecords, timeline);
+        return timeline;
+    }
+
+    /** 发布记录与生产生效判定：甘特和详情生命周期共用同一段证据口径。 */
+    private void applyReleaseEvidence(String demandId, List<com.hourglass.entity.VersionRelease> actual,
+                                      List<com.hourglass.entity.VersionRelease> publicationRecords,
+                                      DemandTimeline timeline) {
+        timeline.setReleaseRecords(actual);
+        Set<String> taskIds = new HashSet<String>();
+        for (com.hourglass.entity.VersionRelease record : actual) {
+            for (com.hourglass.entity.VersionReleaseItem captured : record.getItems()) {
+                if (demandId.equals(captured.getDemandId()) && "success".equals(record.getResult())
+                        && "production".equals(record.getEnvironment())
+                        && ("published".equals(captured.getDisposition()) || "rolled_back".equals(captured.getDisposition()))
+                        && captured.getTaskId() != null) {
+                    taskIds.add(captured.getTaskId());
+                }
+            }
+        }
+        for (String taskId : taskIds) {
+            TaskPublicationService.PublicationSummary summary = publications.project(taskId, publicationRecords);
+            if ("effective".equals(summary.getPublicationState())) {
+                timeline.setProductionEffectiveTaskCount(timeline.getProductionEffectiveTaskCount() + 1);
+            } else if ("partial".equals(summary.getPublicationState())) {
+                timeline.setProductionPartialTaskCount(timeline.getProductionPartialTaskCount() + 1);
+            } else if ("unknown".equals(summary.getPublicationState())) {
+                timeline.setPublicationUnknownTaskCount(timeline.getPublicationUnknownTaskCount() + 1);
+            }
+        }
     }
 
     private static Map<String, Map<String, Object>> indexRows(List<Map<String, Object>> rows) {
@@ -555,18 +615,11 @@ public class DemandService {
         timeline.setCaseUntested(caseUntested);
         timeline.setCaseFailed(caseFailed);
         timeline.setCasePending(casePending);
-        LocalDate testStart = toDate(value(test, "testStart"));
-        LocalDate testEnd = toDate(value(test, "testEnd"));
-        /* 工作项测试列的实际测试窗口与用例执行记录合并：任一来源都能撑起测试阶段 */
-        LocalDate taskTestStart = toDate(value(task, "testStart"));
-        LocalDate taskTestEnd = toDate(value(task, "testEnd"));
-        if (taskTestStart != null && (testStart == null || taskTestStart.isBefore(testStart))) {
-            testStart = taskTestStart;
-        }
-        if (taskTestEnd != null && (testEnd == null || taskTestEnd.isAfter(testEnd))) {
-            testEnd = taskTestEnd;
-        }
-        boolean testRunning = casePending > 0 || intValue(value(task, "testOpen")) > 0;
+        /* 测试阶段与阶段工时同口径：只取工作项的「开始测试 → 测试结束」窗口。
+           用例执行记录只参与完成判定，不再撑起测试段，避免甘特与工时给出不同区间。 */
+        LocalDate testStart = toDate(value(task, "testStart"));
+        LocalDate testEnd = toDate(value(task, "testEnd"));
+        boolean testRunning = intValue(value(task, "testOpen")) > 0;
         if (testStart != null) {
             addStage(stages, "test", testStart, stageEnd(testRunning, testEnd, horizon),
                     testRunning && !canceled, false);
@@ -1032,6 +1085,11 @@ public class DemandService {
             long total = Math.max(0, t.getTotalMinutes() == null ? 0 : t.getTotalMinutes());
             long test = Math.min(total, Math.max(0, t.getTestMinutes() == null ? 0 : t.getTestMinutes()));
             long rest = Math.max(0, total - test);
+
+            /* 窗口只在开始、结束两端齐备时结算；进行中的轮次先计 0，由前端标「测试中 · 暂不结算」 */
+            if (t.getTestStartedAt() != null && t.getTestFinishedAt() == null) {
+                view.setOpenTestTasks(view.getOpenTestTasks() + 1);
+            }
 
             view.setTaskCount(view.getTaskCount() + 1);
             if (estimate + testEstimate > 0) {
@@ -1734,6 +1792,40 @@ public class DemandService {
             note.append("（").append(moduleCleared).append(" 条用例目录不属于目标项目，已清空）");
         }
         return note.toString();
+    }
+
+    /**
+     * 看板列内手动排序：按界面顺序写入 sort_rank。
+     * 只接受同一主状态下的需求，逐条校验项目写权限；顺序是共享事实，不写 revision 与变更日志。
+     */
+    @Transactional
+    public void reorder(String userId, String workspaceId, DemandReorderRequest req) {
+        String status = validStatus(req == null ? null : req.getStatus());
+        if (status == null) {
+            throw AppException.badRequest("请选择有效的主状态");
+        }
+        List<String> ids = req.getIds();
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest("请提供排序后的需求");
+        }
+        Set<String> seen = new HashSet<String>();
+        List<String> ordered = new ArrayList<String>();
+        for (String raw : ids) {
+            String id = Texts.trimToNull(raw);
+            if (id == null || !seen.add(id)) {
+                continue;
+            }
+            Demand d = requireDemand(workspaceId, id);
+            projectAccess.assertView(workspaceId, userId, d.getReqId());
+            projectAccess.assertWrite(workspaceId, userId, d.getReqId());
+            if (!status.equals(d.getStatus())) {
+                throw AppException.badRequest("只能调整同一主状态下需求的顺序");
+            }
+            ordered.add(id);
+        }
+        for (int i = 0; i < ordered.size(); i++) {
+            demandMapper.updateSortRank(workspaceId, ordered.get(i), i + 1);
+        }
     }
 
     /** 列表行内编辑：优先级不推进状态，未关闭且仍有项目写权限即可改。 */

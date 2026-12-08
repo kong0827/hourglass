@@ -124,6 +124,9 @@ try{
   const openCases = async () => {
     await call("Page.navigate", { url: BASE + "/#/testcases" });
     await waitFor("document.body.dataset.view === 'testcases'", "用例视图");
+    /* 测试域默认落在「工作台」页签，执行对比用例列表在「用例」页签 */
+    await evaluate(`import("./js/views/testcases.js").then(m => { m.setTcMode("cases"); return true; })`);
+    await waitFor(`(document.querySelector('#tcModeSeg [data-tc-mode="cases"]') || {}).getAttribute("aria-pressed") === "true"`, "用例页签", 10000);
     await waitFor(`(async () => {
       const wait = ms => new Promise(r => setTimeout(r, ms));
       for (let i = 0; i < 30; i++){ if (document.querySelector('[data-tc-open]')) return true; await wait(200); }
@@ -188,7 +191,9 @@ try{
     /* 第 4 轮：无逐步结果（整例手选失败），不应出现在对比下拉里 */
     const r4 = await post({ status: "failed", note: "整例冒烟崩溃", environment: null,
       stepResults: null, executedByUserId: null });
-    sel.value = reqId; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    /* #tcReq 已由多项目范围组件接管，原生 change 不再触发重载：走视图导出的选项目入口 */
+    const m = await import("./js/views/testcases.js");
+    m.setTcProject(reqId);
     return { reqId, caseId, runIds: [r1.id, r2.id, r3.id, r4.id] };
   })()`);
   assert(!seed.error && !!seed.caseId, "种子用例与 4 轮执行创建成功" + (seed.error ? "：" + seed.error : ""));

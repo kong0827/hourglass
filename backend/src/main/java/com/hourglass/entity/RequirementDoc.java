@@ -47,4 +47,6 @@ public class RequirementDoc {
     private transient java.util.List<String> memberIds;
     /** 当前查看人是否已收藏（服务层按查看人装配，不落库） */
     private transient Boolean favored;
+    /** 当前查看人是否已关注（新评论会通知；服务层按查看人装配，不落库） */
+    private transient Boolean following;
 }

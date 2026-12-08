@@ -1013,6 +1013,32 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .dec-batch{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--primary-border);border-radius:var(--r-md);background:var(--primary-soft);font-size:13px;color:var(--primary-fg);}
 .dec-batch[hidden]{display:none;}
 .dec-batch [data-dec-batch-text]{margin-right:auto;font-weight:600;}
+/* 需求池列表批量操作：勾选列、卡片勾选与底部浮动条 */
+.dem-pick-col{width:36px;min-width:36px;padding-right:0 !important;text-align:center;}
+.manager-tbl .dem-pick-col input{width:16px;height:16px;accent-color:var(--primary);cursor:pointer;vertical-align:middle;}
+.dem-card-pick{display:inline-flex;align-items:center;margin:0 2px 0 0;min-height:20px;cursor:pointer;}
+.dem-card-pick input{width:16px;height:16px;accent-color:var(--primary);}
+.bkl-card.is-picked{border-color:var(--primary-border);box-shadow:0 0 0 1px var(--primary-border);}
+/* 看板同列拖拽排序：目标卡片上沿/下沿给出插入位置线 */
+.bkl-card.is-drop-before{box-shadow:0 -3px 0 -1px var(--primary),var(--shadow-xs);}
+.bkl-card.is-drop-after{box-shadow:0 3px 0 -1px var(--primary),var(--shadow-xs);}
+.dem-batch{
+  position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:190;
+  display:flex;align-items:center;gap:6px;padding:8px 10px 8px 14px;
+  background:var(--surface);border:1px solid var(--primary-border);
+  border-radius:var(--r-lg);box-shadow:var(--shadow-lg);
+}
+.dem-batch[hidden]{display:none;}
+.dem-batch-count{margin-right:6px;font-size:13px;color:var(--text-2);white-space:nowrap;}
+.dem-batch-count b{color:var(--text);font-variant-numeric:tabular-nums;}
+.dem-batch .btn{height:32px;}
+.dem-batch-x{width:32px;height:32px;}
+@media (max-width:640px){
+  .dem-batch{left:12px;right:12px;bottom:calc(var(--tabbar-space) + 68px);transform:none;flex-wrap:wrap;justify-content:flex-end;}
+  .dem-batch-count{margin-right:auto;}
+  .dem-batch .btn{height:44px;}
+  .dem-batch-x{width:44px;height:44px;}
+}
 .dec-mine{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);}
 .dec-tip{font-size:12px;color:var(--text-3);}
 /* 需求抽屉里的被动提示：只解释差哪一步，不弹窗、不改主状态 */

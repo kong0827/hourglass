@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>版本详情 · AI 快捷入口原型 · 2026-12-08</title>
+<style>
+  :root{
+    --surface:#FFFFFF; --bg:#F5F6F8; --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085;
+    --primary:#2563EB; --primary-soft:#EFF4FF; --primary-border:#BFD3FF;
+    --green:#067647; --green-soft:#ECFDF3;
+    --r-card:16px; --r-frame:10px; --r-pill:999px;
+    --shadow-card:0 1px 2px rgba(16,24,40,.04), 0 8px 24px rgba(16,24,40,.05);
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:14px; line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  .sheet{max-width:1480px;margin:0 auto;padding:48px 48px 40px;}
+  /* —— 抬头 —— */
+  .kick{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.04em;color:var(--text-3);text-transform:uppercase;}
+  .kick .dot{width:6px;height:6px;border-radius:50%;background:var(--primary);}
+  .kick .date{margin-left:auto;font-weight:500;letter-spacing:0;text-transform:none;}
+  h1{margin:14px 0 10px;font-size:30px;line-height:1.3;font-weight:700;letter-spacing:-.01em;}
+  .lede{max-width:900px;margin:0;font-size:15px;color:var(--text-2);}
+  .lede b{color:var(--text);font-weight:600;}
+  .rules{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0 30px;}
+  .rule{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;background:var(--surface);border:1px solid var(--border);border-radius:12px;}
+  .rule .n{flex:none;width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+  .rule b{display:block;font-size:13px;font-weight:600;}
+  .rule em{display:block;font-style:normal;font-size:12px;color:var(--text-3);margin-top:1px;}
+  /* —— 页签卡 —— */
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:20px;}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);box-shadow:var(--shadow-card);padding:16px;display:flex;flex-direction:column;}
+  .card-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .tab-badge{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary);font-size:12px;font-weight:600;}
+  .card-head .cnt{font-size:12px;color:var(--text-3);}
+  .card-head .cnt b{color:var(--text-2);font-weight:600;}
+  .frame{border:1px solid var(--border);border-radius:var(--r-frame);overflow:hidden;background:#fff;line-height:0;}
+  .frame img{display:block;width:100%;height:auto;}
+  .chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;}
+  .chips .lbl{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--primary);margin-right:2px;}
+  .chip{display:inline-flex;align-items:center;height:24px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-pill);font-size:12px;color:var(--text-2);background:var(--surface);}
+  .chip.write{border-color:var(--primary-border);color:var(--primary);background:var(--primary-soft);}
+  .chip.query{color:var(--text-2);}
+  .none{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);}
+  .none .dash{width:16px;height:1px;background:var(--border-strong);}
+  .note{margin:8px 0 0;font-size:12px;color:var(--text-3);}
+  .note b{color:var(--text-2);font-weight:600;}
+  /* —— 边界区 —— */
+  h2{margin:40px 0 4px;font-size:19px;font-weight:700;letter-spacing:-.005em;}
+  .subhint{margin:0 0 18px;font-size:13px;color:var(--text-3);}
+  .wide{display:grid;grid-template-columns:1.05fr 1fr;gap:20px;align-items:start;}
+  .wide .card{padding:18px;}
+  .callouts{display:flex;flex-direction:column;gap:14px;margin:4px 0 0;padding:0;list-style:none;counter-reset:c;}
+  .callouts li{display:flex;gap:12px;counter-increment:c;}
+  .callouts li::before{content:counter(c);flex:none;width:22px;height:22px;border-radius:50%;background:var(--primary);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+  .callouts b{display:block;font-size:13px;font-weight:600;}
+  .callouts span{display:block;font-size:12.5px;color:var(--text-3);margin-top:2px;}
+  .draft-wrap{position:relative;border:1px solid var(--border);border-radius:var(--r-frame);overflow:hidden;line-height:0;background:#fff;}
+  .draft-wrap img{display:block;width:100%;height:auto;}
+  .pin{position:absolute;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--primary);color:var(--primary);font-size:12px;font-weight:700;line-height:20px;text-align:center;box-shadow:0 2px 8px rgba(37,99,235,.25);}
+  .pin.p1{left:17.5%;top:41.5%;}
+  .pin.p2{left:66.5%;top:18%;}
+  .pin.p3{left:61.5%;top:52%;}
+  .ro-points{display:flex;flex-direction:column;gap:10px;margin:14px 0 0;padding:0;list-style:none;}
+  .ro-points li{position:relative;padding-left:22px;font-size:13px;color:var(--text-2);}
+  .ro-points li::before{content:"✓";position:absolute;left:0;top:0;width:16px;height:16px;border-radius:50%;background:var(--green-soft);color:var(--green);font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:3px;}
+  .ro-points li b{color:var(--text);font-weight:600;}
+  /* —— 脚注 —— */
+  footer{margin-top:36px;padding-top:16px;border-top:1px solid var(--border);font-size:12px;color:var(--text-3);display:flex;flex-wrap:wrap;gap:6px 18px;}
+  footer b{color:var(--text-2);font-weight:600;}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <header>
+    <div class="kick"><span class="dot"></span>版本详情 · AI 快捷入口<span class="date">原型 / 2026-12-08 · 已按此实现</span></div>
+    <h1>入口跟着页签走，写操作先出草稿</h1>
+    <p class="lede">每个页签只给当下最相关的一两条聚合动作：点一下就带着上下文交给 AI 助手，和右侧自然语言对话是同一个入口。
+      写操作不会在页面上直接落库，先生成<b>待确认草稿</b>；只读与已终态版本不出现写入口。</p>
+    <div class="rules">
+      <div class="rule"><span class="n">1</span><div><b>按页签收窄</b><em>概览给全套；评论页整行不渲染</em></div></div>
+      <div class="rule"><span class="n">2</span><div><b>点击 = 发一句话</b><em>与手工输入同一条路径</em></div></div>
+      <div class="rule"><span class="n">3</span><div><b>先草稿，后落库</b><em>确认才写，并记操作记录</em></div></div>
+    </div>
+  </header>
+
+  <section class="grid">
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">概览</span><span class="cnt"><b>4</b> 个入口 · 默认全套</span></div>
+      <div class="frame"><img src="./_shot-vdq-01-home.png" alt="概览页签的 AI 快捷入口" /></div>
+      <div class="chips"><span class="lbl">✦ AI</span>
+        <span class="chip write">关联工作项的需求</span><span class="chip write">补进需求的工作项</span>
+        <span class="chip query">进度与风险</span><span class="chip query">发布还缺什么</span>
+      </div>
+      <p class="note">进入详情先看到全套聚合动作；<b>写类</b>入口只在版本可编辑时出现，查询类常驻。</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">工作项</span><span class="cnt"><b>2</b> 个入口 · 与工作项最相关</span></div>
+      <div class="frame"><img src="./_shot-vdq-02-scope.png" alt="工作项页签的 AI 快捷入口" /></div>
+      <div class="chips"><span class="lbl">✦ AI</span>
+        <span class="chip write">补进需求的工作项</span><span class="chip write">关联工作项的需求</span>
+      </div>
+      <p class="note">正在圈定范围：先补齐需求下的工作项，再回填这些工作项对应的需求。</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">需求</span><span class="cnt"><b>3</b> 个入口 · 关联与缺口</span></div>
+      <div class="frame"><img src="./_shot-vdq-03-demands.png" alt="需求页签的 AI 快捷入口" /></div>
+      <div class="chips"><span class="lbl">✦ AI</span>
+        <span class="chip write">关联工作项的需求</span><span class="chip write">补进需求的工作项</span>
+        <span class="chip query">需求还缺什么</span>
+      </div>
+      <p class="note">先把工作项背后的需求关联过来；「需求还缺什么」只看本版本需求，并提示项目内未排期候选。</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">测试</span><span class="cnt"><b>3</b> 个入口 · 覆盖与发布</span></div>
+      <div class="frame"><img src="./_shot-vdq-04-test.png" alt="测试页签的 AI 快捷入口" /></div>
+      <div class="chips"><span class="lbl">✦ AI</span>
+        <span class="chip write">带入关联用例</span><span class="chip query">测试覆盖怎么样</span>
+        <span class="chip query">发布还缺什么</span>
+      </div>
+      <p class="note">带入用例后直接看覆盖：只聚合该版本下的测试计划，并核对本版本需求是否进计划、是否有用例。</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">发布</span><span class="cnt"><b>1</b> 个入口 · 只读检查</span></div>
+      <div class="frame"><img src="./_shot-vdq-05-releases.png" alt="发布页签的 AI 快捷入口" /></div>
+      <div class="chips"><span class="lbl">✦ AI</span><span class="chip query">发布还缺什么</span></div>
+      <p class="note">发布页只留检查类问题，避免把写动作混进发布记录。</p>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">评论</span><span class="cnt"><b>0</b> 个入口</span></div>
+      <div class="frame"><img src="./_shot-vdq-06-comments.png" alt="评论页签不显示 AI 快捷入口" /></div>
+      <div class="chips"><span class="none"><span class="dash"></span>整行不渲染，页签下直接进内容</span></div>
+      <p class="note">评论页的主操作是底部「发表评论」，不叠加聚合动作；右上角「问 AI」仍可用。</p>
+    </article>
+  </section>
+
+  <h2>边界与联动</h2>
+  <p class="subhint">只读版本自动收窄；点击后走确认草稿，与自然语言对话共用一套权限与审计。</p>
+
+  <section class="wide">
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">已发布 · 只读</span><span class="cnt">V1.2 · 只剩查询入口</span></div>
+      <div class="frame"><img src="./_shot-vdq-08-readonly.png" alt="只读版本只剩查询入口" /></div>
+      <ul class="ro-points">
+        <li>正式发布后版本<b>只读</b>，范围与计划以快照为准。</li>
+        <li>写类快捷入口全部隐藏，只留 <b>「进度与风险」「发布还缺什么」</b>。</li>
+        <li>已关闭 / 已取消等终态版本同一套规则。</li>
+      </ul>
+    </article>
+
+    <article class="card">
+      <div class="card-head"><span class="tab-badge">需求 · 点击后</span><span class="cnt">同一入口，出草稿</span></div>
+      <div class="draft-wrap">
+        <img src="./_shot-vdq-07-draft.png" alt="点击快捷入口后助手生成待确认草稿" />
+        <span class="pin p1">1</span><span class="pin p2">2</span><span class="pin p3">3</span>
+      </div>
+      <ol class="callouts">
+        <li><div><b>点「关联工作项的需求」</b><span>与手工输入「把本版本工作项对应的需求关联到这个版本」等价，直接发出。</span></div></li>
+        <li><div><b>助手带着版本上下文回答</b><span>说明取数范围与跳过规则，不直接改数据。</span></div></li>
+        <li><div><b>生成「待确认的需求关联」草稿</b><span>列出目标版本、已跳过项与待补需求；预览变更 / 放弃 / 确认后才落库。</span></div></li>
+      </ol>
+    </article>
+  </section>
+
+  <footer>
+    <span><b>取材：</b>本地演示库 · 外接 /「UI 回归演示 1208001418」（计划中，可编辑）· 资金通 /「V1.2」（已发布，只读）</span>
+    <span><b>开关：</b>AI 助手在个人设置中关闭时，整行快捷入口不渲染</span>
+    <span><b>查询类：</b>直接回答，不产生草稿；需求缺口与测试覆盖带 version，只统计本版本</span>
+    <span><b>文件：</b>docs/preview/版本详情AI快捷入口-原型-2026-12-08.html</span>
+  </footer>
+</div>
+</body>
+</html>

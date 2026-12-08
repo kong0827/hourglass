@@ -219,7 +219,8 @@ try{
   })()`);
   const saveAndRead = async id => {
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 20000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 20000);
     await sleep(500);
     return evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");

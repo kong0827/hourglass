@@ -6,7 +6,7 @@
     id, workspace_id, req_id, demand_no, title, description, source, proposed_date, item_kind, category_id, priority, status, close_reason, close_stage,
     expect_date, planned_start, planned_end, revision,
     accept_text, version_id, version_name, candidate_version_id, review_note, wsjf_business, wsjf_urgency, wsjf_risk, wsjf_effort,
-    created_by, reviewer_user_id, created_at, updated_at
+    created_by, reviewer_user_id, sort_rank, created_at, updated_at
   </sql>
 
   <sql id="pageCols">
@@ -14,7 +14,7 @@
     d.close_reason, d.close_stage, d.expect_date, d.planned_start, d.planned_end, d.revision,
     d.accept_text, d.version_id, COALESCE(v.name, d.version_name) AS versionName, v.status AS versionStatus,
     d.candidate_version_id, d.review_note,
-    d.wsjf_business, d.wsjf_urgency, d.wsjf_risk, d.wsjf_effort, d.created_by, d.reviewer_user_id, d.created_at, d.updated_at
+    d.wsjf_business, d.wsjf_urgency, d.wsjf_risk, d.wsjf_effort, d.created_by, d.reviewer_user_id, d.sort_rank, d.created_at, d.updated_at
   </sql>
 
   <!-- 真实发布证据优先；没有真实发布时才采用人工“已交付”的生效日期。 -->
@@ -404,6 +404,9 @@
       <when test="q.sort == 'updated'">
         ORDER BY d.updated_at DESC, d.id
       </when>
+      <when test="q.sort == 'rank'">
+        ORDER BY d.sort_rank = 0, d.sort_rank, FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id
+      </when>
       <otherwise>
         ORDER BY FIELD(d.status, 'review', 'pass', 'plan', 'done', 'closed', 'rej', 'canceled'),
                  FIELD(d.priority, 'P0', 'P1', 'P2', 'P3'), d.created_at DESC, d.id
@@ -651,6 +654,12 @@
       revision = revision + 1,
       updated_at = NOW()
     WHERE id = #{id} AND workspace_id = #{workspaceId} AND revision = #{revision}
+  </update>
+
+  <!-- 看板列内手动排序：只写 sort_rank，不递增 revision（纯展示顺序，不参与业务冲突） -->
+  <update id="updateSortRank">
+    UPDATE demand SET sort_rank = #{rank}
+    WHERE id = #{id} AND workspace_id = #{workspaceId}
   </update>
 
   <!-- 版本关闭 / 取消 / 删除：指向它的候选一并清空，避免候选挂在不成立的版本上 -->

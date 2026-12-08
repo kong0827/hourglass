@@ -242,6 +242,37 @@ public class RequirementDocController {
         return ApiResult.ok(data);
     }
 
+    /** 关注状态：关注后文档新评论 / 回复会通知本人 */
+    @GetMapping("/api/req-docs/{id}/watch")
+    public ApiResult<Map<String, Object>> watchStatus(@PathVariable String id,
+                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("following", Boolean.TRUE.equals(docService.getVisible(ws.getId(), userId, id).getFollowing()));
+        return ApiResult.ok(data);
+    }
+
+    @PutMapping("/api/req-docs/{id}/watch")
+    public ApiResult<Map<String, Object>> watch(@PathVariable String id,
+                                                @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("following", docService.setWatch(ws.getId(), userId, id, true));
+        return ApiResult.ok(data);
+    }
+
+    @DeleteMapping("/api/req-docs/{id}/watch")
+    public ApiResult<Map<String, Object>> unwatch(@PathVariable String id,
+                                                  @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        Map<String, Object> data = new LinkedHashMap<String, Object>();
+        data.put("following", docService.setWatch(ws.getId(), userId, id, false));
+        return ApiResult.ok(data);
+    }
+
     /** 复制文档：副本为草稿，负责人为操作者，不复制需求与工作项关联 */
     @PostMapping("/api/req-docs/{id}/duplicate")
     public ApiResult<RequirementDoc> duplicate(@PathVariable String id,

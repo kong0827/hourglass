@@ -293,7 +293,8 @@ try{
 
     /* 保存：转成快照落库，原文进入历史 */
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 20000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 20000);
     await sleep(600);
     const after = await apiGet("/api/req-docs/" + encodeURIComponent(setup.id));
     assert(after.format === "univer", "保存后格式为 univer：" + after.format);

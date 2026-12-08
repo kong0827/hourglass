@@ -313,11 +313,13 @@ try{
   })()`, "批量通过 toast", 10000).catch(() => "");
   assert(/已通过评审 2 条/.test(batchToast) && /跳过 1 条/.test(batchToast),
     "批量结果 toast 报通过与跳过（实际：" + batchToast + "）");
+  /* 批量通过后列表重拉是异步的：首拍可能还是旧标签，等到两次读数都到位再断言 */
   const chipsAfter = await waitFor(`(() => {
     const cx = document.querySelector('[data-tc-open="${caseX.id}"] .tc-rev-chip');
     const cz = document.querySelector('[data-tc-open="${caseZ.id}"] .tc-rev-chip');
     if(!cx || !cz) return null;
-    return { x: cx.textContent.trim(), z: cz.textContent.trim() };
+    const x = cx.textContent.trim(), z = cz.textContent.trim();
+    return x === "评审通过" && z === "待提交评审" ? { x, z } : null;
   })()`, "批量后行内标签刷新", 12000).catch(() => null);
   assert(!!(chipsAfter && chipsAfter.x === "评审通过" && chipsAfter.z === "待提交评审"),
     "批量通过后 X 标签「评审通过」、草稿 Z 保持「待提交评审」（实际：" + JSON.stringify(chipsAfter) + "）");

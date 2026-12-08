@@ -136,7 +136,11 @@ function initAssistant(){
       openPanel();
     }
   });
-  document.addEventListener("ds:view-change", function(){
+  /* 路由切页由 router 在 window 上派发；页内页签切换（版本详情等）由页面补发 ai-context-change */
+  window.addEventListener("ds:view-change", function(){
+    if(els) renderSuggestions();
+  });
+  window.addEventListener("ds:ai-context-change", function(){
     if(els) renderSuggestions();
   });
 }
@@ -626,6 +630,8 @@ function openPanel(){
   els.fab.setAttribute("aria-expanded", "true");
   document.body.classList.add("ai-open");
   restoreHistory();
+  /* 面板常驻，打开时重算一次建议，保证页签切换后问法是最新的 */
+  if(els) renderSuggestions();
   loadBootstrap();
   /* 渲染库按需加载：开面板就预取，首条回答不必等两个脚本串行下载 */
   ensureMarkdown();
@@ -784,12 +790,29 @@ function contextSuggestions(){
   var v = activeView;
   var q = hashParams();
   if(v === "version"){
-    /* 版本详情页把三条聚合动作做成快捷入口；未选中版本时只留查询问法 */
-    if(q.id){
-      return ["把本版本工作项对应的需求关联到这个版本", "把本版本需求下的工作项补进版本范围",
-        "把本版本工作项关联的用例带入测试计划", "这个版本发布还缺什么？"];
+    /* 版本详情：按当前页签收窄建议；页面上的快捷入口用同一组意图文案 */
+    if(!q.id) return ["这个版本进度到哪了？", "现在能发了吗？", "这个版本发布还缺什么？"];
+    var vt = q.tab || "home";
+    if(vt === "scope"){
+      return ["把本版本需求下的工作项补进版本范围", "把本版本工作项对应的需求关联到这个版本",
+        "这个版本发布还缺什么？"];
     }
-    return ["这个版本进度到哪了？", "现在能发了吗？", "这个版本发布还缺什么？"];
+    if(vt === "demands"){
+      return ["这个版本的需求还缺什么？", "把本版本工作项对应的需求关联到这个版本",
+        "把本版本需求下的工作项补进版本范围"];
+    }
+    if(vt === "test"){
+      return ["这个版本的测试覆盖怎么样？", "把本版本工作项关联的用例带入测试计划",
+        "这个版本发布还缺什么？"];
+    }
+    if(vt === "releases"){
+      return ["这个版本发布还缺什么？", "现在能发了吗？", "这次发布要记录哪些信息？"];
+    }
+    if(vt === "comments"){
+      return ["这个版本进度到哪了？", "这个版本发布还缺什么？"];
+    }
+    return ["这个版本进度和风险怎么样？", "把本版本工作项对应的需求关联到这个版本",
+      "把本版本需求下的工作项补进版本范围", "这个版本发布还缺什么？"];
   }
   if(v === "project") return ["这个项目健康度怎么样？", "哪些需求还没排期？", "为这个项目新建一个版本"];
   if(v === "release"){
@@ -6080,7 +6103,11 @@ function currentContext(){
       if(curDoc) ctx.docId = curDoc;
     }
   }
-  if(activeView === "version" && q.id) ctx.versionId = q.id;
+  /* 版本详情页：项目来自深链参数，查询才能落到当前项目/版本，而不是全空间 */
+  if(activeView === "version"){
+    if(q.reqId) ctx.projectId = q.reqId;
+    if(q.id) ctx.versionId = q.id;
+  }
   /* 周回顾页团队 / 我 两种范围：让服务端把周报与团队起草落到正确的一档 */
   if(activeView === "review"){
     var rm = viewModule("review");
@@ -6295,6 +6322,11 @@ function openAssistantWith(prefill, opts){
   if(prefill && els && ((opts && opts.replace) || !els.input.value)){
     els.input.value = prefill;
     els.input.dispatchEvent(new Event("input"));
+  }
+  /* 页面快捷入口：打开面板后直接把意图发出去；结果仍是待确认草稿，不会直接落库 */
+  if(prefill && opts && opts.send && !busy){
+    send(prefill);
+    return;
   }
   setTimeout(function(){
     try{ els.input.focus(); }catch(e){ /* noop */ }

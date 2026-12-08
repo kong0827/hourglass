@@ -15,6 +15,8 @@ public class DemandHoursView {
     private int estimatedCount;
     /** 没有任何预估的工作项数 */
     private int unestimatedCount;
+    /** 处于测试中、窗口尚未闭合的工作项数：测试工时暂不结算 */
+    private int openTestTasks;
 
     private long productEstimateMinutes;
     private long productActualMinutes;
@@ -53,6 +55,14 @@ public class DemandHoursView {
 
     public void setUnestimatedCount(int unestimatedCount) {
         this.unestimatedCount = unestimatedCount;
+    }
+
+    public int getOpenTestTasks() {
+        return openTestTasks;
+    }
+
+    public void setOpenTestTasks(int openTestTasks) {
+        this.openTestTasks = openTestTasks;
     }
 
     public long getProductEstimateMinutes() {

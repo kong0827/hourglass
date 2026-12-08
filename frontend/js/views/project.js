@@ -1143,7 +1143,7 @@ function modulePanel(p, m, c){
     + modules.length + ' 个分类 · ' + total + ' 个工作项</span></div>'
     + '<div class="project-modules-tools">'
     + '<details class="manager-caliber project-modules-caliber"><summary>口径</summary><div>'
-    + '分类指标与项目驾驶舱同一套公式：进度 = Σ工作项完成度 ÷ 工作项数；预估、实际、剩余按工作项汇总；窗口内 / 外按测试窗口（提测 → 测试结束）内的计时拆分，窗口外含评审、设计、开发、运维等全部其余计时，窗口内 + 外 = 实际工时；偏差只取已完成且填了预估的工作项。'
+    + '分类指标与项目驾驶舱同一套公式：进度 = Σ工作项完成度 ÷ 工作项数；预估、实际、剩余按工作项汇总；窗口内 / 外按测试窗口（开始测试 → 测试结束）内的计时拆分，窗口外含评审、设计、开发、运维等全部其余计时，窗口内 + 外 = 实际工时；偏差只取已完成且填了预估的工作项。'
     + 'Σ分类 + 未分类 = 项目合计；项目整体进度仍按全部工作项计算，不是分类百分比的平均。</div></details>'
     + (canWrite ? '<button class="btn sm" type="button" data-module-add>+ 添加分类</button>' : '')
     + '</div></div>'

@@ -195,7 +195,7 @@ function initSmartTable(){
       '<button class="btn sm ghost smart-sort-dir" type="button" data-list-sortdir hidden aria-label="切换排序方向">↑</button>' +
       '<span class="smart-view-spacer"></span>' +
       '<span class="sv-seg-label sv-seg-end">操作</span>' +
-      '<button class="btn sm" type="button" data-list-export>' + icon("download", 13) + ' 导出当前视图</button>' +
+      '<button class="btn sm" type="button" data-list-export title="按当前筛选条件导出全部工作项（含未载入的页）">' + icon("download", 13) + ' 导出筛选结果</button>' +
       '<button class="btn sm ghost" type="button" data-list-save>＋ 保存视图</button>' +
     '</div>';
   page.insertBefore(smartBar, toolbar);
@@ -323,6 +323,7 @@ function listRequestParams(offset, limit){
     var myName = rt.currentUser.displayName || rt.currentUser.username;
     if(myName) extra.owners = [myName];
   }
+  if(smart.preset === "doing" && !state.columns.length) extra.columns = ["doing"];
   if(smart.preset === "over" && !state.due) extra.due = "over";
   return boardParams(extra);
 }
@@ -562,14 +563,17 @@ function isDoneTask(t){
   var c = colMeta(t.boardColumn);
   return !!(c && c.done) || t.boardColumn === "done";
 }
-function presetFilteredItems(){
-  var items = smart.hideDone ? lastItems.filter(function(t){ return !isDoneTask(t); }) : lastItems;
-  return items.filter(function(t){
+function filterPresetRows(items){
+  var list = smart.hideDone ? items.filter(function(t){ return !isDoneTask(t); }) : items;
+  return list.filter(function(t){
     if(smart.preset === "mine") return mineMatches(t);
     if(smart.preset === "doing") return t.boardColumn === "doing";
     if(smart.preset === "over") return dueState(t).kind === "over";
     return true;
   });
+}
+function presetFilteredItems(){
+  return filterPresetRows(lastItems);
 }
 function sortValue(t, key){
   if(key === "title") return String(t.title || "");
@@ -788,18 +792,58 @@ function taskCsvValue(t, key){
   if(key === "updatedAt") return t.updatedAt ? fmtTs(t.updatedAt) : "";
   return "";
 }
+/* 导出与「全选筛选结果」共用：按当前筛选条件（含下推的排序/预置）分页取全量 */
+function fetchAllTaskRows(){
+  var acc = [];
+  function step(){
+    return API.get("/api/tasks/list", listRequestParams(acc.length, LIST_PAGE_SIZE)).then(function(page){
+      var items = page.items || [];
+      acc = acc.concat(items);
+      var total = Number(page.total || 0);
+      var hasMore = page.hasMore !== undefined ? !!page.hasMore : acc.length < total;
+      /* 空页兜底：服务端说还有但期间被删时不空转 */
+      if(items.length && hasMore && acc.length < total) return step();
+      return acc;
+    });
+  }
+  return step();
+}
+var listExportBusy = false, listSelectAllBusy = false;
+function setListExportBusy(busy){
+  Array.prototype.forEach.call(document.querySelectorAll("[data-list-export]"), function(b){
+    b.disabled = !!busy;
+    if(busy){
+      if(!b.dataset.idle) b.dataset.idle = b.innerHTML;
+      b.textContent = "导出中…";
+    }else if(b.dataset.idle){
+      b.innerHTML = b.dataset.idle;
+      delete b.dataset.idle;
+    }
+  });
+}
 function exportListCsv(){
-  var rows = currentViewRows();
-  if(!rows.length){ toast("当前视图没有可导出的工作项", "warn"); return; }
-  var columns = listPrefs.columns("task-list"), labels = listPrefs.labels("task-list");
-  var lines = [columns.map(function(key){ return labels[key]; })];
-  rows.forEach(function(t){ lines.push(columns.map(function(key){ return taskCsvValue(t, key); })); });
-  var csv = "\uFEFF" + lines.map(function(line){ return line.map(csvCell).join(","); }).join("\r\n");
-  var presetNames = {all:"全部工作项", mine:"分派给我", doing:"进行中", over:"已逾期"};
-  var name = currentListViewName() || presetNames[smart.preset] || "工作项列表";
-  name = name.replace(/[\\/:*?"<>|]/g, "-");
-  triggerDownload(name + "-" + rt.TODAY_ISO + ".csv", csv, "text/csv;charset=utf-8;");
-  toast("已导出当前视图 " + rows.length + " 项", "fs");
+  if(listExportBusy) return;
+  var needAll = rt.listTotal > lastItems.length;
+  listExportBusy = true;
+  if(needAll) setListExportBusy(true);
+  (needAll ? fetchAllTaskRows() : Promise.resolve(lastItems)).then(function(all){
+    var rows = sortedTasks(filterPresetRows(all));
+    if(!rows.length){ toast("当前视图没有可导出的工作项", "warn"); return; }
+    var columns = listPrefs.columns("task-list"), labels = listPrefs.labels("task-list");
+    var lines = [columns.map(function(key){ return labels[key]; })];
+    rows.forEach(function(t){ lines.push(columns.map(function(key){ return taskCsvValue(t, key); })); });
+    var csv = "\uFEFF" + lines.map(function(line){ return line.map(csvCell).join(","); }).join("\r\n");
+    var presetNames = {all:"全部工作项", mine:"分派给我", doing:"进行中", over:"已逾期"};
+    var name = currentListViewName() || presetNames[smart.preset] || "工作项列表";
+    name = name.replace(/[\\/:*?"<>|]/g, "-");
+    triggerDownload(name + "-" + rt.TODAY_ISO + ".csv", csv, "text/csv;charset=utf-8;");
+    toast("已导出 " + rows.length + " 项" + (needAll ? "（当前筛选全部）" : ""), "fs");
+  }).catch(function(ex){
+    toast("导出失败：" + (ex.message || "网络异常"), "bad");
+  }).then(function(){
+    listExportBusy = false;
+    setListExportBusy(false);
+  });
 }
 function mobileListCardHTML(t){
   var f = dueFlag(t);
@@ -839,6 +883,7 @@ function mobileListCardHTML(t){
   '</article>';
 }
 function renderMobileListItems(viewRows, groups){
+  var partialCount = listHasMore || rt.listTotal > lastItems.length;
   var cards = function(rows){ return rows.map(mobileListCardHTML).join(""); };
   if(smart.group === "none" || !groups || !groups.length){
     listBody.innerHTML = cards(viewRows);
@@ -853,7 +898,7 @@ function renderMobileListItems(viewRows, groups){
           var sc = !!smart.collapsed["$sub:" + g.key + "/" + s.key];
           return '<div class="mob-list-subgroup">' +
             '<button class="mob-subgroup-head" type="button" data-list-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!sc) + '">' +
-            '<h4>' + esc(s.label) + '</h4><span class="mob-group-n">' + s.rows.length + '</span>' +
+            '<h4>' + esc(s.label) + '</h4><span class="mob-group-n"' + (partialCount ? ' title="仅统计已载入的工作项，可下拉加载更多"' : '') + '>' + s.rows.length + '</span>' +
             '<span class="mob-group-caret' + (sc ? "" : " open") + '">' + icon("caretDown", 14) + '</span></button>' +
             (sc ? "" : '<div class="mob-card-list">' + cards(s.rows) + '</div>') + '</div>';
         }).join("");
@@ -862,7 +907,7 @@ function renderMobileListItems(viewRows, groups){
       }
     }
     return '<div class="mob-list-group"><button class="mob-group-head" type="button" data-list-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
-      '<h3>' + esc(g.label) + '</h3><span class="mob-group-n">' + g.rows.length + '</span>' +
+      '<h3>' + esc(g.label) + '</h3><span class="mob-group-n"' + (partialCount ? ' title="仅统计已载入的工作项，可下拉加载更多"' : '') + '>' + g.rows.length + '</span>' +
       '<span class="mob-group-caret' + (collapsed ? "" : " open") + '">' + icon("caretDown", 14) + '</span></button>' +
       inner + '</div>';
   }).join("");
@@ -870,6 +915,8 @@ function renderMobileListItems(viewRows, groups){
 function renderListItems(items){
   lastItems = items || [];
   rt.listCache = {};
+  /* 未载入全量时，分组计数只代表已加载部分，标题里要写明口径 */
+  var partialCount = listHasMore || rt.listTotal > lastItems.length;
   renderListHead();
   var groups = currentViewGroups();
   var viewRows = currentViewRows();
@@ -939,14 +986,14 @@ function renderListItems(items){
       var collapsed = !!smart.collapsed["$" + g.key];
       var head = '<div class="list-group-row"><button type="button" data-list-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
         '<span class="list-group-caret' + (collapsed ? '' : ' open') + '">▶</span><span class="list-group-name">' + esc(g.label) + '</span>' +
-        '<span class="list-group-count">' + g.rows.length + ' 项</span></button></div>';
+        '<span class="list-group-count">' + (partialCount ? "已载入 " : "") + g.rows.length + ' 项</span></button></div>';
       if(collapsed) return head;
       if(!g.subgroups.length) return head + g.rows.map(rowHTML).join("");
       return head + g.subgroups.map(function(s){
         var sc = !!smart.collapsed["$sub:" + g.key + "/" + s.key];
         var subHead = '<div class="list-subgroup-row"><button type="button" data-list-subgroup-toggle="' + esc(g.key + "/" + s.key) + '" aria-expanded="' + (!sc) + '">' +
           '<span class="list-subgroup-caret' + (sc ? '' : ' open') + '">▶</span><span class="list-subgroup-name">' + esc(s.label) + '</span>' +
-          '<span class="list-subgroup-count">' + s.rows.length + ' 项</span></button></div>';
+          '<span class="list-subgroup-count">' + (partialCount ? "已载入 " : "") + s.rows.length + ' 项</span></button></div>';
         return subHead + (sc ? "" : s.rows.map(rowHTML).join(""));
       }).join("");
     }).join("");
@@ -970,10 +1017,12 @@ if($("btnListColumns")) $("btnListColumns").addEventListener("click", function()
   listPrefs.openColumnSettings("task-list", function(){ renderListItems(lastItems); });
 });
 function syncListSelectionUI(){
-  var checked = listBody.querySelectorAll("[data-row-check]:checked");
-  var n = checked.length;
-  var checkedIds = [];
-  checked.forEach(function(cb){ checkedIds.push(cb.dataset.rowCheck); });
+  /* 以选区集合为准：未载入/折叠分组的已选项不在 DOM 里，按 DOM 统计会漏 */
+  var ids = bulkIds();
+  var n = ids.length;
+  var selectable = filterPresetRows(lastItems).filter(canEditTask);
+  /* 还有未载入页时要允许「全选筛选结果」，否则全量入口永远不出现 */
+  var canSelectMore = n < selectable.length || rt.listTotal > lastItems.length;
   /* 原「移入回收站」按钮在顶部工具栏、其它批量操作在列表上方，两条并存既重复、
      又让批量入口看起来"只有一个删除"。现在统一收进列表上方那一条（元素保留，仅常驻隐藏）。 */
   btnListBulk.hidden = true;
@@ -981,11 +1030,13 @@ function syncListSelectionUI(){
     listBulkBar.hidden = n === 0;
     if(n > 0){
       /* 人工发布标记要逐条校验项目权限：混合权限的选区不提供入口，避免整批被后端拒绝 */
-      var pubOK = canBulkPublish(checkedIds);
+      var pubOK = canBulkPublish(ids);
       /* 版本属于项目：选中项缺少归属项目时不提供批量改版本；跨项目只给共同覆盖的版本 */
-      var verOK = !!bulkVersionContext(checkedIds);
+      var verOK = !!bulkVersionContext(ids);
       listBulkBar.innerHTML = '<div class="bulk-bar">' +
-        '<span class="bk-n">已选 ' + n + ' 项</span>' +
+        '<span class="bk-n">已选 ' + n + ' 项' +
+          (canSelectMore ? ' <button class="bk-all" type="button" data-bulk="all" title="把当前筛选结果全部选中（含未载入与折叠分组）">全选筛选结果</button>' : '') +
+        '</span>' +
         '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>' +
         '<button class="btn sm soft" type="button" data-bulk="doc" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
         '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>' +
@@ -1007,11 +1058,52 @@ function syncListSelectionUI(){
     }
   }
   var all = listBody.querySelectorAll("[data-row-check]");
+  var checkedLoaded = 0, checkable = 0;
+  Array.prototype.forEach.call(all, function(cb){
+    if(cb.disabled) return;
+    checkable++;
+    if(cb.checked) checkedLoaded++;
+  });
   var selectAll = listHead.querySelector("[data-list-select-all]");
   if(selectAll){
-    selectAll.checked = all.length > 0 && checked.length === all.length;
-    selectAll.indeterminate = checked.length > 0 && checked.length < all.length;
+    /* 查看者/只读视图没有可批量行：全选框不可点，避免"点了没反应" */
+    selectAll.disabled = checkable === 0;
+    selectAll.title = selectAll.disabled ? "当前视图没有可批量操作的工作项" : "";
+    selectAll.checked = checkable > 0 && checkedLoaded === checkable;
+    selectAll.indeterminate = checkedLoaded > 0 && checkedLoaded < checkable;
   }
+}
+/* 全选当前筛选结果：按需拉全量并展开分组，保证未载入/折叠分组也纳入选区 */
+function selectAllFiltered(){
+  if(listSelectAllBusy) return;
+  listSelectAllBusy = true;
+  var needFetch = rt.listTotal > lastItems.length;
+  (needFetch ? fetchAllTaskRows() : Promise.resolve(lastItems)).then(function(rows){
+    if(needFetch){
+      lastItems = rows;
+      listHasMore = false;
+    }
+    smart.collapsed = {};
+    rt.listSelected = {};
+    var viewRows = filterPresetRows(lastItems);
+    var editable = 0;
+    viewRows.forEach(function(t){
+      rt.listCache[t.id] = t;
+      if(canEditTask(t)){
+        rt.listSelected[t.id] = true;
+        editable++;
+      }
+    });
+    renderListItems(lastItems);
+    updateListMeta();
+    if(!editable){ toast("当前筛选结果没有可批量操作的工作项", "warn"); return; }
+    var skipped = viewRows.length - editable;
+    toast("已选择 " + editable + " 项" + (skipped ? "（" + skipped + " 项只读已跳过）" : ""), "fs");
+  }).catch(function(ex){
+    toast("全选失败：" + (ex.message || "网络异常"), "bad");
+  }).then(function(){
+    listSelectAllBusy = false;
+  });
 }
 function bulkIds(){
   return Object.keys(rt.listSelected).filter(function(k){ return rt.listSelected[k]; });
@@ -1525,6 +1617,7 @@ if(listBulkBar){
       syncListSelectionUI();
       return;
     }
+    if(kind === "all"){ selectAllFiltered(); return; }
     if(kind === "del"){
       /* 复用原有的二次确认 + 撤销 Toast 流程（元素常驻隐藏，但 JS 仍可触发） */
       btnListBulk.click();

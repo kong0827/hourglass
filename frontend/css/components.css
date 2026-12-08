@@ -2506,6 +2506,44 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .dem-hours-tbl .ok{color:var(--success-fg);}
 .dem-hours .foot-note{margin:0;}
 
+/* 需求详情「生命周期」：与需求池甘特共用阶段口径，缺失不补，进行中画到今天 */
+.dem-life{display:flex;flex-direction:column;gap:12px;}
+.dem-life .read-empty{margin:0;font-size:12px;}
+.dem-life-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2);}
+.dem-life-chip{padding:7px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);}
+.dem-life-chip span{display:block;font-size:11px;line-height:16px;color:var(--text-3);}
+.dem-life-chip b{display:block;margin-top:1px;font-size:13px;line-height:18px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;}
+.dem-life-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--border);}
+.dem-life-row{
+  display:grid;grid-template-columns:8px 44px minmax(0,1fr) auto auto;
+  grid-template-areas:"dot name range days badge" ". . note note note";
+  align-items:center;gap:2px 8px;padding:8px 10px;border-bottom:1px solid var(--border);
+}
+.dem-life-row:last-child{border-bottom:0;}
+.dem-life-dot{grid-area:dot;display:flex;align-items:center;}
+.dem-life-dot i{display:block;width:8px;height:8px;border-radius:2px;}
+.dem-life-name{grid-area:name;font-size:12.5px;font-weight:600;color:var(--text);white-space:nowrap;}
+.dem-life-range{grid-area:range;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.dem-life-days{grid-area:days;font-size:11.5px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.dem-life-badge{
+  grid-area:badge;display:inline-flex;align-items:center;height:18px;padding:0 6px;
+  border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface-2);
+  font-size:10.5px;font-weight:600;color:var(--text-3);white-space:nowrap;
+}
+.dem-life-badge.is-open{color:var(--warning-fg);background:var(--warning-soft);border-color:var(--warning-border);}
+.dem-life-row small{grid-area:note;font-size:11px;line-height:15px;color:var(--text-3);}
+.dem-life-row.is-empty .dem-life-name{font-weight:500;color:var(--text-3);}
+.dem-life-row.is-empty .dem-life-range{color:var(--text-3);}
+.dem-life .foot-note{margin:0;}
+
+@media (max-width:700px){
+  .dem-life-chips{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .dem-life-row{
+    grid-template-columns:8px 38px minmax(0,1fr) auto;
+    grid-template-areas:"dot name range range" ". . days badge" ". . note note";
+  }
+}
+
 /* 需求提交前体检：建议项与相似需求都只提示，不拦截提交 */
 .dq-head{align-items:flex-start;}
 .dq-ico{width:32px;height:32px;border-radius:var(--r-md);background:var(--primary-soft);color:var(--primary-fg);

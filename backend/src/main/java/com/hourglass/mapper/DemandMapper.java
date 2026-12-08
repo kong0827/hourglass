@@ -132,6 +132,9 @@ public interface DemandMapper {
     /** 仅更换所属项目与模块，避免把整行字段一起写回；仍按 revision 做 CAS。 */
     int updateProject(Demand demand);
 
+    /** 看板列内手动排序：只写 sort_rank，不递增 revision。 */
+    int updateSortRank(@Param("workspaceId") String workspaceId, @Param("id") String id, @Param("rank") int rank);
+
     int deleteById(@Param("workspaceId") String workspaceId, @Param("id") String id);
 
     int deleteByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);

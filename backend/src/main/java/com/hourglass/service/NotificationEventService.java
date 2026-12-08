@@ -141,6 +141,14 @@ public class NotificationEventService {
                 null, refKind, refId, targetReqId, true, mailSuffix, null, null).ok;
     }
 
+    /** 同 {@link #notifyLinkedAs}，额外记录子对象 ID（如文档评论 ID），深链落到具体评论。 */
+    public boolean notifyLinkedAsRef(String recipientUserId, String workspaceId, String eventType,
+                                     String notificationType, String title, String body,
+                                     String refKind, String refId, String refSubId, String targetReqId) {
+        return deliver(recipientUserId, workspaceId, eventType, notificationType, title, body,
+                null, refKind, refId, targetReqId, true, null, null, null, true, true, refSubId, null, null).ok;
+    }
+
     /**
      * 人工事件：邮件与企微正文首行标注操作人，站内正文保持原样（通知列表正文只有两行）。
      * actorUserId 为空表示系统触发，不标注；账号缺显示名时写「同事」。

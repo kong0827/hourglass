@@ -408,8 +408,10 @@ public class RequirementDocCommentService {
                                String author, String content, List<String> mentioned, String actorId) {
         String preview = author + "：" + Texts.cut(content, PREVIEW_LEN);
         Set<String> skip = new HashSet<String>(mentioned);
+        /* @ 提及走独立偏好（doc_mention），通知中心仍归入「评论」，深链落到具体评论 */
         for (String uid : mentioned) {
-            notificationEvents.notifyLinkedRef(uid, doc.getWorkspaceId(),
+            notificationEvents.notifyLinkedAsRef(uid, doc.getWorkspaceId(),
+                    UserNotificationPreferenceService.DOC_MENTION,
                     UserNotificationPreferenceService.TASK_COMMENT,
                     "文档「" + doc.getTitle() + "」提到了你", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
         }
@@ -426,7 +428,25 @@ public class RequirementDocCommentService {
                 notificationEvents.notifyLinkedRef(parentAuthor, doc.getWorkspaceId(),
                         UserNotificationPreferenceService.TASK_COMMENT,
                         "文档「" + doc.getTitle() + "」的评论有回复", preview, "doc", doc.getId(), c.getId(), doc.getReqId());
+                skip.add(parentAuthor);
             }
+        }
+        /* 关注人：新评论 / 回复都通知；已被 @、负责人或回复对象覆盖的人不重复发。
+           表缺失或读取异常只跳过关注通知，不让评论本身失败。 */
+        List<String> watchers;
+        try {
+            watchers = docMapper.selectWatcherIds(doc.getWorkspaceId(), doc.getId());
+        } catch (Exception e) {
+            log.warn("读取文档关注人失败（不影响评论）：workspace={} doc={}", doc.getWorkspaceId(), doc.getId(), e);
+            watchers = java.util.Collections.emptyList();
+        }
+        for (String watcher : watchers) {
+            if (watcher == null || watcher.equals(actorId) || skip.contains(watcher)) continue;
+            notificationEvents.notifyLinkedAsRef(watcher, doc.getWorkspaceId(),
+                    UserNotificationPreferenceService.DOC_WATCH,
+                    UserNotificationPreferenceService.TASK_COMMENT,
+                    "文档「" + doc.getTitle() + "」" + (parent != null ? "的评论有回复" : "有新评论"),
+                    preview, "doc", doc.getId(), c.getId(), doc.getReqId());
         }
     }
 

@@ -742,9 +742,10 @@ function renderMobileBoard(opts){
   var activeCol = colMeta(active) || {};
   /* 移动端列入口文案：直接给数量与去向，不用「进入…状态工作页」的绕口说法 */
   var mobCount = (filterOn() || (active === "done" && boardDonePub)) ? (cd.matched || 0) : (cd.total || 0);
+  var mobScope = (active === "done" && !filterOn() && !boardDonePub && state.doneScope !== "all") ? "本周 " : "";
   var stageLink = '<button class="btn mob-stage-link" type="button" data-col-open="' + esc(active) + '"' +
     (active === "done" ? ' data-col-range="all"' : '') + '>' +
-    esc(activeCol.name || active) + ' ' + mobCount + ' 项 →' +
+    esc(activeCol.name || active) + ' ' + mobScope + mobCount + ' 项 →' +
     '</button>';
 
   board.innerHTML = '<div class="mob-board">' + seg + stageLink +
@@ -827,14 +828,16 @@ function render(opts){
     /* 计数同时也是「查看全部」入口：进度只表达已加载多少，完整数据进状态工作页 */
     var allCount = cd.allTotal || cd.total || 0;
     /* 列头只报整列条数，与列表「共 N 项」同口径；已加载多少在列尾「加载更多」里说，不在头部再报一个分数 */
+    var weekScope = c.done && !doneFiltered && state.doneScope !== "all";
     var countText = (filterOn() || doneFiltered)
       ? ((cd.matched || 0) + " / " + (cd.total || 0))
-      : String(cd.total || 0);
+      : (weekScope ? "本周 " + (cd.total || 0) : String(cd.total || 0));
     var countTip = doneFiltered
       ? "已完成 · " + donePubLabel(effDonePub) + " " + (cd.matched || 0) + " 项 / 当前时间窗 " + (cd.total || 0) + " 项，点击进入工作页"
       : (filterOn()
         ? "当前筛选命中 " + (cd.matched || 0) + " 项，该列共 " + (cd.total || 0) + " 项，点击进入工作页"
-        : "查看「" + c.name + "」全部 " + allCount + " 项" + (c.done ? "（含历史）" : ""));
+        : (weekScope ? "列头为本周完成数；查看「" + c.name + "」全部 " + allCount + " 项（含历史）"
+          : "查看「" + c.name + "」全部 " + allCount + " 项" + (c.done ? "（含历史）" : "")));
     var sortMode = c.done ? "manual" : colSortOf(c.id);
     /* 已完成列的发布态筛选不再常驻列头：常驻下拉会把列名挤成「已..」。
        筛选收进「列设置」菜单，生效时列设置按钮提色，计数用 matched/total 表达范围。 */
@@ -1689,6 +1692,18 @@ function saveColColor(colId, color){
     toast("已更新列颜色", "fs");
     loadBoard({silent:true});
   }).catch(function(ex){ toast(ex.message || "保存失败", "bad"); });
+}
+
+/* 「显示」是 details 弹层：点外部或按 Esc 收起。否则设完分组再点卡片，
+   弹层会一直浮在抽屉上方挡住右侧字段（details 本身不会响应外部点击）。 */
+var boardDisplayEl = document.getElementById("boardDisplay");
+if(boardDisplayEl){
+  document.addEventListener("pointerdown", function(e){
+    if(boardDisplayEl.open && !boardDisplayEl.contains(e.target)) boardDisplayEl.open = false;
+  }, true);
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && boardDisplayEl.open) boardDisplayEl.open = false;
+  });
 }
 
 window.addEventListener("ds:layout", function(){

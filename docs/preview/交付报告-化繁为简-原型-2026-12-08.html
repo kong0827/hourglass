@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>交付报告 · 化繁为简 · 原型 · 2026-12-08</title>
+<style>
+/* ==========================================================================
+   交付报告「化繁为简」原型 · 2026-12-08
+   目标：主文只回答 5 个问题（发了什么 / 和计划比差在哪 / 质量与遗留 / 怎么验收找谁 / 依据哪次发布）
+        完整台账、投入、证据降级为附录，默认折叠。
+   令牌与 frontend/css/tokens.css 对齐；纸张样式对齐 frontend/css/delivery.css。
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7; --surface-active:#E9ECF1;
+  --border:#E4E7EC; --border-strong:#D0D5DD; --head-border:#D7DCE4;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --p1-soft:#FFFAEB; --p1-fg:#B54708; --p2-soft:#EFF8FF; --p2-fg:#175CD3;
+  --dl-band:#F7F9FC;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --ring:0 0 0 3px rgba(37,99,235,.16);
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --dur:160ms; --ease:cubic-bezier(.2,.8,.2,1);
+}
+html[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-app:#0D1219; --surface:#151B24; --surface-sunken:#1A222D; --surface-hover:#1F2937; --surface-active:#26313F;
+  --border:#25303D; --border-strong:#334153; --head-border:#33414F;
+  --text:#E7ECF3; --text-2:#A9B4C2; --text-3:#7B8798; --text-4:#5F6B7A;
+  --primary:#4C8DFF; --primary-hover:#6BA1FF; --primary-soft:#16243C; --primary-border:#2B4772; --primary-fg:#8FB4FF;
+  --success:#32D583; --success-soft:#0E2A1D; --success-border:#1F5C3E; --success-fg:#75E0A7;
+  --warning:#FDB022; --warning-soft:#2A2110; --warning-border:#5C4A1E; --warning-fg:#FEC84B;
+  --danger:#F97066; --danger-soft:#2B1615; --danger-border:#5C2A26; --danger-fg:#FDA29B;
+  --info:#53B1FD; --info-soft:#10202F; --info-border:#1F4468; --info-fg:#84CAFF;
+  --plum:#9B8AFB; --plum-soft:#1D1933; --plum-border:#3B3266; --plum-fg:#B9ACFC;
+  --dl-band:#141C26;
+  --shadow-xs:0 1px 2px rgba(0,0,0,.4);
+  --shadow-sm:0 2px 4px -2px rgba(0,0,0,.45),0 1px 2px rgba(0,0,0,.35);
+  --shadow-md:0 4px 10px -2px rgba(0,0,0,.5),0 2px 4px -2px rgba(0,0,0,.35);
+  --ring:0 0 0 3px rgba(76,141,255,.28);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg-app);color:var(--text);font-family:var(--font);font-size:13px;line-height:1.55;-webkit-font-smoothing:antialiased;}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer}
+button:focus-visible{outline:none;box-shadow:var(--ring);border-radius:var(--r-xs)}
+svg{display:block}
+[hidden]{display:none!important}
+::selection{background:var(--primary-soft)}
+
+/* ---------- 原型工具条（不属于产品页面） ---------- */
+.proto-bar{position:sticky;top:0;z-index:30;height:52px;display:flex;align-items:center;gap:12px;padding:0 20px;
+  background:var(--surface);border-bottom:1px solid var(--border);}
+.proto-bar .tag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:var(--r-pill);
+  background:var(--plum-soft);border:1px solid var(--plum-border);color:var(--plum-fg);font-size:10.5px;font-weight:650;letter-spacing:.04em;}
+.proto-bar b{font-size:13.5px;font-weight:700;letter-spacing:-.01em;}
+.proto-bar .sub{font-size:11.5px;color:var(--text-3);}
+.sp{flex:1 1 auto}
+.seg{display:inline-flex;padding:2px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-sm);}
+.seg button{padding:5px 11px;border-radius:6px;font-size:12px;font-weight:550;color:var(--text-2);white-space:nowrap;}
+.seg button.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-xs);font-weight:650;}
+.switch{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);cursor:pointer;}
+.switch input{position:absolute;opacity:0;width:0;height:0;}
+.switch .tr{width:30px;height:17px;border-radius:var(--r-pill);background:var(--border-strong);position:relative;transition:background var(--dur) var(--ease);}
+.switch .tr::after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:var(--shadow-xs);transition:transform var(--dur) var(--ease);}
+.switch input:checked + .tr{background:var(--primary);}
+.switch input:checked + .tr::after{transform:translateX(13px);}
+
+/* ---------- 工作台 ---------- */
+.stage{max-width:1240px;margin:0 auto;padding:22px 24px 60px;}
+.paper{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-md);overflow:clip;}
+
+/* 文档头 */
+.doc-head{position:relative;padding:26px 28px 18px;background:var(--dl-band);border-bottom:1px solid var(--border);}
+.doc-head::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(180deg,var(--primary),var(--info));}
+.eyebrow{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:650;color:var(--text-3);letter-spacing:.08em;}
+.doc-head h1{margin:7px 0 0;font-size:24px;line-height:1.25;font-weight:750;letter-spacing:-.02em;}
+.doc-head h1 .ver{color:var(--primary-fg);}
+.doc-meta{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:11.5px;color:var(--text-3);}
+.doc-meta span{display:inline-flex;align-items:center;gap:5px;}
+.doc-meta i{font-style:normal;color:var(--border-strong);}
+.verdict{display:flex;align-items:flex-start;gap:9px;margin-top:14px;padding:11px 13px;border-radius:var(--r-md);
+  background:var(--surface);border:1px solid var(--success-border);}
+.verdict .mk{width:19px;height:19px;border-radius:50%;flex:none;display:grid;place-items:center;margin-top:1px;
+  background:var(--success-soft);color:var(--success-fg);font-size:11px;font-weight:750;}
+.verdict p{margin:0;font-size:12.5px;line-height:1.7;color:var(--text-2);}
+.verdict b{color:var(--text);font-weight:650;}
+
+/* KPI 带 */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);
+  border-bottom:1px solid var(--border);}
+.kpis .k{padding:13px 28px 14px;background:var(--surface);}
+.kpis b{display:block;font-size:22px;line-height:1.15;font-weight:750;font-family:var(--mono);letter-spacing:-.03em;}
+.kpis b small{font-size:12px;font-weight:600;color:var(--text-3);margin-left:2px;}
+.kpis span{display:block;font-size:11px;color:var(--text-3);margin-top:3px;}
+.kpis .k.ok b{color:var(--success-fg);}
+.kpis .k.warn b{color:var(--warning-fg);}
+
+/* 章节 */
+.sec{padding:20px 28px 22px;border-bottom:1px solid var(--border);}
+.sec:last-child{border-bottom:0;}
+.sec-h{display:flex;align-items:baseline;gap:9px;margin-bottom:12px;}
+.sec-h .no{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--primary-fg);
+  background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:5px;padding:1px 5px;}
+.sec-h h2{margin:0;font-size:14.5px;font-weight:700;letter-spacing:-.01em;}
+.sec-h .aside{margin-left:auto;font-size:11.5px;color:var(--text-3);}
+
+/* 需求卡 */
+.dem{display:flex;gap:12px;padding:12px 0 13px;border-top:1px solid var(--border);}
+.dem:first-of-type{border-top:0;padding-top:2px;}
+.dem-side{flex:none;width:112px;padding-top:1px;}
+.dem-key{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;color:var(--text-3);}
+.dem-side .st{display:inline-flex;align-items:center;gap:4px;margin-top:5px;font-size:10.5px;font-weight:650;
+  padding:1px 6px;border-radius:4px;background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border);}
+.dem-main{flex:1 1 auto;min-width:0;}
+.dem-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.dem-title b{font-size:13.5px;font-weight:650;}
+.badge{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:5px;font-size:10.5px;font-weight:600;white-space:nowrap;}
+.b-new{background:var(--success-soft);color:var(--success-fg);}
+.b-opt{background:var(--info-soft);color:var(--info-fg);}
+.b-fix{background:var(--plum-soft);color:var(--plum-fg);}
+.pri{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:5px;font-size:10.5px;font-weight:650;}
+.pri.p1{background:var(--p1-soft);color:var(--p1-fg);}
+.pri.p2{background:var(--p2-soft);color:var(--p2-fg);}
+.dem-desc{margin:4px 0 0;font-size:12px;color:var(--text-2);line-height:1.65;}
+.items{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.item{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:3px 8px 3px 6px;border-radius:var(--r-xs);
+  background:var(--surface-sunken);border:1px solid var(--border);font-size:11.5px;color:var(--text-2);}
+.item .ck{width:13px;height:13px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:var(--success-soft);color:var(--success-fg);font-size:8px;font-weight:800;}
+.item .id{font-family:var(--mono);font-size:10.5px;color:var(--text-3);}
+
+/* 未纳入折叠条 */
+.notin{display:flex;align-items:center;gap:9px;margin-top:14px;padding:9px 11px;border-radius:var(--r-sm);
+  background:var(--warning-soft);border:1px solid var(--warning-border);font-size:11.5px;color:var(--warning-fg);}
+.notin .ic{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:#fff;border:1px solid var(--warning-border);font-size:10px;font-weight:800;}
+.notin .t{flex:1 1 auto;min-width:0;line-height:1.55;}
+.notin .t b{font-weight:650;}
+.notin button{flex:none;font-size:11px;font-weight:650;color:var(--warning-fg);text-decoration:underline;text-underline-offset:2px;}
+.notin-list{margin-top:8px;padding:9px 11px;border-radius:var(--r-sm);background:var(--surface-sunken);border:1px solid var(--border);
+  display:grid;grid-template-columns:1fr 1fr;gap:3px 16px;}
+.notin-list span{display:flex;gap:7px;font-size:11px;color:var(--text-2);line-height:1.7;}
+.notin-list .id{font-family:var(--mono);font-size:10px;color:var(--text-3);flex:none;padding-top:2px;}
+
+/* 计划对比 */
+.deltas{display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:var(--r-md);overflow:clip;}
+.delta{display:flex;align-items:flex-start;gap:10px;padding:10px 13px;background:var(--surface);border-top:1px solid var(--border);font-size:12px;}
+.delta:first-child{border-top:0;}
+.delta .lab{flex:none;width:66px;font-size:11px;color:var(--text-3);padding-top:1px;}
+.delta .v{flex:1 1 auto;min-width:0;line-height:1.65;color:var(--text-2);}
+.delta .v b{color:var(--text);font-weight:650;}
+.delta .flag{flex:none;font-size:10.5px;font-weight:650;padding:1px 7px;border-radius:var(--r-pill);margin-top:1px;}
+.flag.ok{background:var(--success-soft);color:var(--success-fg);}
+.flag.warn{background:var(--warning-soft);color:var(--warning-fg);}
+.flag.neu{background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border);}
+.sec-note{margin:10px 2px 0;font-size:11px;color:var(--text-3);line-height:1.65;}
+.sec-note button{color:var(--primary-fg);font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+
+/* 质量两栏 */
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.panel{border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface);}
+.panel-h{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:650;color:var(--text-2);}
+.panel-h .dot{width:7px;height:7px;border-radius:50%;flex:none;}
+.panel-h .dot.g{background:var(--success);}
+.panel-h .dot.w{background:var(--warning);}
+.panel p{margin:7px 0 0;font-size:12px;line-height:1.7;color:var(--text-2);}
+.panel p b{color:var(--text);font-weight:650;}
+.panel .todo{margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);font-size:11.5px;color:var(--warning-fg);line-height:1.65;}
+.panel .todo b{color:var(--warning-fg);}
+
+/* 验收 */
+.accept{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;}
+.acc-state{display:flex;align-items:center;gap:9px;margin-bottom:9px;}
+.acc-state .pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border-radius:var(--r-pill);
+  background:var(--warning-soft);border:1px solid var(--warning-border);color:var(--warning-fg);font-size:11.5px;font-weight:650;}
+.acc-state small{font-size:11px;color:var(--text-3);}
+.checks{display:flex;flex-direction:column;gap:5px;margin:0;padding:0;list-style:none;}
+.checks li{display:flex;gap:7px;font-size:11.5px;color:var(--text-2);line-height:1.65;}
+.checks .box{width:14px;height:14px;border-radius:3px;border:1.5px solid var(--border-strong);flex:none;margin-top:2px;}
+.checks .box.done{background:var(--success-soft);border-color:var(--success-border);position:relative;}
+.checks .box.done::after{content:"✓";position:absolute;inset:0;display:grid;place-items:center;font-size:9px;font-weight:800;color:var(--success-fg);}
+.checks .box.todo{border-color:var(--warning);background:var(--warning-soft);}
+.contact-card{border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;background:var(--surface-sunken);}
+.contact-card .lab{font-size:10.5px;font-weight:650;color:var(--text-3);letter-spacing:.06em;}
+.contact-card .who{display:flex;align-items:center;gap:9px;margin-top:8px;}
+.avatar{width:28px;height:28px;border-radius:50%;background:#4762AE;color:#fff;display:grid;place-items:center;font-size:11px;font-weight:650;flex:none;}
+.contact-card .who b{font-size:12.5px;font-weight:650;display:block;}
+.contact-card .who span{font-size:11px;color:var(--text-3);}
+.contact-card .way{margin-top:8px;font-size:11px;color:var(--text-2);line-height:1.7;}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;}
+.trio .t{border:1px solid var(--border);border-radius:var(--r-md);padding:11px 13px;background:var(--surface);}
+.trio .t b{display:block;font-size:19px;font-weight:750;font-family:var(--mono);letter-spacing:-.02em;}
+.trio .t b small{font-size:11px;font-weight:600;color:var(--text-3);margin-left:2px;}
+.trio .t span{display:block;font-size:11px;color:var(--text-3);margin-top:3px;}
+.trio .t .sub2{font-size:11px;color:var(--text-2);margin-top:6px;line-height:1.6;}
+.trio .t.neg b{color:var(--success-fg);}
+.trio .t.warn b{color:var(--warning-fg);}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;}
+.sign div{border:1px dashed var(--border-strong);border-radius:var(--r-sm);padding:9px 11px;font-size:11px;color:var(--text-3);}
+.sign b{display:block;font-size:11px;font-weight:650;color:var(--text-2);margin-bottom:14px;}
+
+/* 附录 */
+.appendix{border-top:6px solid var(--surface-sunken);}
+.app-h{display:flex;align-items:center;gap:9px;padding:14px 28px;background:var(--surface-sunken);border-bottom:1px solid var(--border);}
+.app-h b{font-size:12.5px;font-weight:700;color:var(--text-2);}
+.app-h span{font-size:11px;color:var(--text-3);}
+.app-h .sp{flex:1 1 auto;}
+.app-body{padding:4px 28px 20px;}
+.app-sec{padding:14px 0 2px;border-top:1px solid var(--border);margin-top:14px;}
+.app-sec:first-child{margin-top:5px;border-top:0;}
+.app-sec h3{display:flex;align-items:center;gap:7px;margin:0 0 8px;font-size:12px;font-weight:700;color:var(--text-2);}
+.app-sec h3 .l{font-family:var(--mono);font-size:10.5px;color:var(--text-3);font-weight:650;}
+.kv{display:grid;grid-template-columns:112px minmax(0,1fr);gap:4px 12px;font-size:11.5px;}
+.kv dt{color:var(--text-3);}
+.kv dd{margin:0;color:var(--text-2);line-height:1.65;}
+.kv dd b{color:var(--text);font-weight:650;}
+.mini-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:11px;
+  border:1px solid var(--border);border-radius:var(--r-xs);overflow:hidden;}
+.mini-tbl th{text-align:left;font-weight:650;color:var(--text-3);background:var(--surface-sunken);padding:6px 9px;
+  border-bottom:1px solid var(--border);}
+.mini-tbl td{padding:6px 9px;border-bottom:1px solid var(--border);color:var(--text-2);}
+.mini-tbl tbody tr:last-child td{border-bottom:0;}
+.mini-tbl td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;}
+.tags{display:flex;flex-wrap:wrap;gap:5px;}
+.tag-s{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:var(--r-xs);
+  background:var(--surface);border:1px solid var(--border);font-size:10.5px;color:var(--text-2);}
+.tag-s.miss{border-style:dashed;color:var(--text-3);}
+.foot{padding:12px 28px 18px;font-size:10.5px;color:var(--text-4);text-align:center;line-height:1.8;border-top:1px solid var(--border);}
+
+/* 原型说明（页脚外） */
+.proto-note{margin:14px 0 0;display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:var(--r-md);
+  background:var(--plum-soft);border:1px solid var(--plum-border);font-size:11.5px;color:var(--plum-fg);line-height:1.7;}
+.proto-note b{font-weight:700;}
+@media (max-width:900px){
+  .kpis{grid-template-columns:1fr 1fr;}
+  .duo,.accept{grid-template-columns:1fr;}
+  .notin-list{grid-template-columns:1fr;}
+  .dem{flex-direction:column;gap:6px;}
+  .dem-side{width:auto;}
+}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="tag">原型</span>
+  <b>交付报告 · 化繁为简</b>
+  <span class="sub">资金通 V1.2 · 真实演示数据</span>
+  <span class="sp"></span>
+  <div class="seg" role="tablist" aria-label="语气版本">
+    <button class="on" data-tone="customer" role="tab">客户版</button>
+    <button data-tone="manager" role="tab">管理版</button>
+    <button data-tone="internal" role="tab">内部版</button>
+  </div>
+  <label class="switch"><input type="checkbox" id="appToggle"><span class="tr"></span>附录</label>
+</div>
+
+<div class="stage">
+<main class="paper" id="paper">
+
+  <!-- ========== 文档头 ========== -->
+  <header class="doc-head">
+    <div class="eyebrow">交付报告 · DELIVERY NOTE <span style="color:var(--border-strong)">/</span> <span id="toneLabel">客户版</span></div>
+    <h1>资金通 <span class="ver">V1.2</span> 交付报告</h1>
+    <div class="doc-meta">
+      <span>已上线 <b style="color:var(--text-2)">2026-12-06</b></span><i>·</i>
+      <span>生产环境</span><i>·</i>
+      <span>发布记录 REL-009</span><i>·</i>
+      <span>报告编号 DS-20261208-01</span><i>·</i>
+      <span>主文约 2 分钟读完</span>
+    </div>
+    <div class="verdict">
+      <span class="mk">✓</span>
+      <p><b>本次上线 3 项工作项、2 个新增需求，全部纳入发布快照。</b>承诺基线内的 16 项未纳入本次发布，需确认后续安排；质量侧尚未创建测试计划，建议发布后补做回归。</p>
+    </div>
+  </header>
+
+  <!-- ========== KPI ========== -->
+  <div class="kpis">
+    <div class="k ok"><b>3<small>项</small></b><span>本次上线工作项</span></div>
+    <div class="k"><b>2<small>个</small></b><span>新增需求 · 全部兑现</span></div>
+    <div class="k ok"><b>0<small>项</small></b><span>阻塞验收问题</span></div>
+    <div class="k warn"><b>16<small>项</small></b><span>承诺内未纳入本次发布</span></div>
+  </div>
+
+  <!-- ========== 1 本次交付 ========== -->
+  <section class="sec" id="s1">
+    <div class="sec-h"><span class="no">01</span><h2>本次交付了什么</h2><span class="aside">按需求分组 · 共 2 个需求 / 3 项工作项</span></div>
+
+    <div class="dem">
+      <div class="dem-side">
+        <div class="dem-key">DM-005</div>
+        <span class="st">✓ 已兑现</span>
+      </div>
+      <div class="dem-main">
+        <div class="dem-title"><b>资金通-跨行转账限额提示</b><span class="badge b-new">新增功能</span><span class="pri p1">P1</span></div>
+        <p class="dem-desc">转账时按客户配置的限额规则给出提示，可在管理端开关。共 2 项工作项，全部上线。</p>
+        <div class="items">
+          <span class="item"><span class="ck">✓</span>限额规则配置接口<span class="id">WI-099</span></span>
+          <span class="item"><span class="ck">✓</span>跨行限额提示文案与开关<span class="id">WI-098</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="dem">
+      <div class="dem-side">
+        <div class="dem-key">DM-006</div>
+        <span class="st">✓ 已兑现</span>
+      </div>
+      <div class="dem-main">
+        <div class="dem-title"><b>资金通-对账文件补偿下载</b><span class="badge b-new">新增功能</span><span class="pri p2">P2</span></div>
+        <p class="dem-desc">对账文件缺失时可从管理端重新下载，共 1 项工作项。</p>
+        <div class="items">
+          <span class="item"><span class="ck">✓</span>对账补偿下载入口<span class="id">WI-100</span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="notin">
+      <span class="ic">!</span>
+      <span class="t">承诺基线内还有 <b>16 项已完成、但未纳入本次发布</b>，涉及自动入金、客户组、权限切换等。</span>
+      <button id="notinBtn" aria-expanded="false">展开</button>
+    </div>
+    <div class="notin-list" id="notinList" hidden>
+      <span><span class="id">WI-053</span>API 开放平台-账号管理权限配置用户组维护</span>
+      <span><span class="id">WI-055</span>资金/转账操作类接口权限用户组校验切换</span>
+      <span><span class="id">WI-073</span>柜台配置表不禁用</span>
+      <span><span class="id">WI-058</span>次席转账后可用资金未实时刷新（缺陷）</span>
+      <span><span class="id">WI-037</span>页面新增次席转账功能</span>
+      <span><span class="id">WI-048</span>管理端-测试支持及缺陷修复、上线文档</span>
+      <span><span class="id">WI-070</span>客户组及自动入金切换 MySQL</span>
+      <span><span class="id">WI-035</span>自动入金同步配置</span>
+      <span><span class="id">WI-069</span>自动入金定时任务</span>
+      <span><span class="id">WI-072</span>appkey 授权管理</span>
+      <span><span class="id">WI-064</span>自动入金同步任务及人工处理</span>
+      <span><span class="id">WI-066</span>资金调拨</span>
+      <span><span class="id">WI-052</span>客户组管理</span>
+      <span><span class="id">WI-046</span>客户端与管理端联调及自测</span>
+      <span><span class="id">WI-078</span>操作员账号发送账号信息至短信和邮箱</span>
+      <span><span class="id">WI-079</span>柜台更新逻辑补充平台表名覆盖配置表</span>
+    </div>
+  </section>
+
+  <!-- ========== 2 计划对比 ========== -->
+  <section class="sec" id="s2">
+    <div class="sec-h"><span class="no">02</span><h2>和计划相比，有什么变化</h2><span class="aside">完整变更台账（31 条）见附录 A6</span></div>
+    <div class="deltas">
+      <div class="delta">
+        <span class="lab">交付范围</span>
+        <span class="v">11-17 冻结基线 <b>16 项</b>；本次发布 <b>3 项全新工作项</b>，基线内容暂未纳入，无移出。</span>
+        <span class="flag neu">未按基线交付</span>
+      </div>
+      <div class="delta">
+        <span class="lab">排期</span>
+        <span class="v">目标就绪日 <b>2026-11-27</b>，实际 <b>2026-12-06</b> 生产发布，<b>晚 9 天</b>。期间发布计划调整 14 次。</span>
+        <span class="flag warn">延迟</span>
+      </div>
+      <div class="delta">
+        <span class="lab">功能变化</span>
+        <span class="v">新增 <b>2 个需求 / 3 项功能点</b>；无功能优化、无缺陷修复类交付。</span>
+        <span class="flag ok">新增</span>
+      </div>
+    </div>
+    <p class="sec-note">说明：变更台账记录的是「计划怎么变」（范围、目标日、发布计划），不是「功能变了什么」。功能变化见第 01 节；计划调整明细在附录，只对需要追溯的人展开。</p>
+  </section>
+
+  <!-- ========== 3 质量与遗留 ========== -->
+  <section class="sec" id="s3">
+    <div class="sec-h"><span class="no">03</span><h2>质量与遗留</h2></div>
+    <div class="duo">
+      <div class="panel">
+        <div class="panel-h"><span class="dot w"></span>测试与回归</div>
+        <p><b>本版本未创建测试计划</b>，无用例执行与通过率数据。发布依据为生产发布记录与上线前自测，不等于回归验证。</p>
+        <div class="todo"><b>待补：</b>发布后补做回归，并把结果关联到本版本。</div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><span class="dot g"></span>缺陷</div>
+        <p>关联缺陷 <b>1 项</b>，已修复并回归通过；<b>遗留 0 项，阻塞 0 项</b>。</p>
+        <div class="todo" style="color:var(--text-3);border-top-color:var(--border)"><b style="color:var(--text-2)">已知问题：</b>无。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 4 验收 ========== -->
+  <section class="sec" id="s4">
+    <div class="sec-h"><span class="no">04</span><h2>如何验收 · 找谁</h2></div>
+    <div class="accept">
+      <div>
+        <div class="acc-state">
+          <span class="pill">◐ 部分达成</span>
+          <small>0 项阻塞 · 待双方签认</small>
+        </div>
+        <ul class="checks">
+          <li><span class="box done"></span>核对生产发布记录 REL-009 与本报告第 01 节内容清单一致</li>
+          <li><span class="box todo"></span>确认 16 项未纳入工作项的后续版本或补录发布安排</li>
+          <li><span class="box todo"></span>补做并关联回归验证结果</li>
+          <li><span class="box"></span>双方在文末签认</li>
+        </ul>
+        <p class="sec-note" style="margin-top:9px">验收依据：生产发布记录 REL-009（不可变快照）、承诺基线（11-17 冻结 16 项）、变更台账 31 条（均含操作人与来源）。</p>
+      </div>
+      <div class="contact-card">
+        <span class="lab">交付方联系人</span>
+        <div class="who">
+          <span class="avatar">管</span>
+          <div><b>管理员（admin）</b><span>资金通 · 项目负责人</span></div>
+        </div>
+        <div class="way">支持时段：工作日 9:00–18:00<br>问题反馈：项目内工作项 / 缺陷，注明版本 V1.2</div>
+        <div class="sign">
+          <div><b>交付方签认</b>签名 / 日期</div>
+          <div><b>接收方签认</b>签名 / 日期</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 05 管理/内部补充（按语气显示） ========== -->
+  <section class="sec" id="s5" hidden>
+    <div class="sec-h"><span class="no">05</span><h2>投入与风险</h2><span class="aside" id="s5aside">管理版可见</span></div>
+    <div class="trio">
+      <div class="t"><b>60.5<small>h</small></b><span>实际投入（1 人 · 张亮）</span><div class="sub2">估算 140.5 h，偏差 −56.9%</div></div>
+      <div class="t"><b>2 / 2</b><span>需求兑现</span><div class="sub2">2 个新增需求全部兑现，无部分/延期</div></div>
+      <div class="t warn"><b>2<small>项</small></b><span>风险待处理</span><div class="sub2">回归未验证、16 项未纳入待安排</div></div>
+    </div>
+    <table class="mini-tbl">
+      <thead><tr><th>风险</th><th>影响</th><th style="width:64px">负责人</th><th>下一步</th></tr></thead>
+      <tbody>
+        <tr><td>回归验证</td><td>本次未创建测试计划</td><td>待指派</td><td>发布后补做回归并关联本版本</td></tr>
+        <tr><td>16 项承诺未纳入本次发布</td><td>逐项清单见 A3</td><td>张亮</td><td>确认后续版本或补录发布</td></tr>
+      </tbody>
+    </table>
+    <div id="internalOnly" hidden>
+      <div class="app-sec">
+        <h3><span class="l">证据</span>发布记录与范围快照</h3>
+        <div class="tags">
+          <span class="tag-s">✓ 生产发布记录 REL-009</span>
+          <span class="tag-s">✓ 版本范围快照（19 项）</span>
+          <span class="tag-s">✓ 需求来源 DM-005 / DM-006</span>
+          <span class="tag-s">✓ 变更台账（31 条）</span>
+          <span class="tag-s">✓ 缺陷记录（1 项）</span>
+          <span class="tag-s miss">— 测试报告（缺失）</span>
+          <span class="tag-s miss">— 回归结果（缺失）</span>
+        </div>
+      </div>
+      <p class="sec-note">统计口径：上线数按发布快照 released 计；工时取工时记录合计，估算取工作项预估；兑现率按需求状态 fulfilled 计；差异率 =（实际 − 估算）/ 估算。快照后变更不计入本次数字。</p>
+    </div>
+  </section>
+
+  <!-- ========== 附录 ========== -->
+  <div class="appendix" id="appendix" hidden>
+    <div class="app-h">
+      <b>附录</b><span>管理信息与证据 · 默认折叠，客户可不看</span>
+      <span class="sp"></span>
+      <button class="sec-note" style="margin:0" onclick="document.getElementById('appToggle').click()">收起附录 ↑</button>
+    </div>
+    <div class="app-body">
+
+      <div class="app-sec">
+        <h3><span class="l">A1</span>发布与运行</h3>
+        <dl class="kv">
+          <dt>发布方式</dt><dd>生产部署（全量覆盖），2026-12-06 22:07，执行人 admin</dd>
+          <dt>发布记录</dt><dd>REL-009 · 成功 · 覆盖 3 项 · 回滚 0 次</dd>
+          <dt>部署目标</dt><dd>api-gateway、web-app</dd>
+          <dt>制品</dt><dd class="mono" style="font-family:var(--mono);font-size:11px">b3-1796566022116</dd>
+          <dt>相对计划</dt><dd>计划 2026-11-27，实际 2026-12-06，延迟 9 天</dd>
+        </dl>
+      </div>
+
+      <div class="app-sec">
+        <h3><span class="l">A2</span>需求兑现与投入</h3>
+        <table class="mini-tbl">
+          <thead><tr><th>维度</th><th>计划</th><th>实际</th><th>偏差</th></tr></thead>
+          <tbody>
+            <tr><td>需求兑现</td><td class="num">2 个</td><td class="num">2 / 2（100%）</td><td class="num">—</td></tr>
+            <tr><td>工时（估算 / 实际）</td><td class="num">140.5 h</td><td class="num">60.5 h</td><td class="num">−56.9%</td></tr>
+            <tr><td>参与人数</td><td class="num">—</td><td class="num">1 人（张亮）</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+        <p class="sec-note">工时按模块统计：资金监控 100%。估算来自工作项预估，实际来自工时记录。</p>
+      </div>
+
+      <div class="app-sec">
+        <h3><span class="l">A3</span>承诺基线内未纳入本次发布的 16 项</h3>
+        <table class="mini-tbl">
+          <thead><tr><th style="width:64px">编号</th><th>标题</th><th style="width:72px">负责人</th><th style="width:88px">状态</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">WI-053</td><td>API 开放平台-账号管理权限配置用户组维护</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-055</td><td>资金/转账操作类接口权限用户组校验切换</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-073</td><td>柜台配置表不禁用</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-058</td><td>次席转账后可用资金未实时刷新（缺陷）</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-037</td><td>页面新增次席转账功能</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-048</td><td>管理端-测试支持及缺陷修复、上线文档</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-070</td><td>客户组及自动入金切换 MySQL</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-035</td><td>自动入金同步配置</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-069</td><td>自动入金定时任务</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-072</td><td>appkey 授权管理</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-064</td><td>自动入金同步任务及人工处理</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-066</td><td>资金调拨</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-052</td><td>客户组管理</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-046</td><td>客户端与管理端联调及自测</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-078</td><td>操作员账号发送账号信息至短信和邮箱</td><td>张亮</td><td>已完成</td></tr>
+            <tr><td class="mono">WI-079</td><td>柜台更新逻辑补充平台表名覆盖配置表</td><td>张亮</td><td>已完成</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="app-sec">
+        <h3><span class="l">A4</span>风险与后续</h3>
+        <table class="mini-tbl">
+          <thead><tr><th>风险</th><th>影响</th><th style="width:64px">负责人</th><th>下一步</th></tr></thead>
+          <tbody>
+            <tr><td>回归验证</td><td>本次未创建测试计划</td><td>待指派</td><td>发布后补做回归并关联本版本</td></tr>
+            <tr><td>16 项承诺未纳入本次发布</td><td>逐项清单见 A3</td><td>张亮</td><td>确认后续版本或补录发布</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="app-sec">
+        <h3><span class="l">A5</span>证据与附件</h3>
+        <div class="tags">
+          <span class="tag-s">✓ 生产发布记录 REL-009</span>
+          <span class="tag-s">✓ 版本范围快照（19 项）</span>
+          <span class="tag-s">✓ 需求来源 DM-005 / DM-006</span>
+          <span class="tag-s">✓ 变更台账（31 条）</span>
+          <span class="tag-s">✓ 缺陷记录（1 项）</span>
+          <span class="tag-s miss">— 测试报告（缺失）</span>
+          <span class="tag-s miss">— 回归结果（缺失）</span>
+        </div>
+      </div>
+
+      <div class="app-sec">
+        <h3><span class="l">A6</span>变更台账 · 31 条</h3>
+        <table class="mini-tbl">
+          <thead><tr><th style="width:92px">类别</th><th style="width:52px">条数</th><th>内容摘要</th></tr></thead>
+          <tbody>
+            <tr><td>发布计划调整</td><td class="num">14</td><td>11-25 起逐日改期，最终定于 12-08 20:00 计划、12-06 实际发布</td></tr>
+            <tr><td>目标就绪日调整</td><td class="num">7</td><td>均调整为 2026-11-27</td></tr>
+            <tr><td>交付范围调整</td><td class="num">7</td><td>记录范围变更操作，无移出项</td></tr>
+            <tr><td>基线冻结 / 新增</td><td class="num">2</td><td>11-17 冻结 16 项；基线后新增 3 项</td></tr>
+            <tr><td>发布状态</td><td class="num">1</td><td>2026-12-06 版本标记为已发布</td></tr>
+          </tbody>
+        </table>
+        <p class="sec-note">逐条明细（时间 / 操作人 / 来源）在管理系统内可展开，报告中只保留归类摘要，避免把逐日改期噪声当作交付内容。</p>
+      </div>
+
+    </div>
+  </div>
+
+  <div class="foot">
+    本报告由沙漏根据生产发布记录 REL-009 自动生成 · 生成时间 2026-12-08 21:48 · 内容以发布快照为准<br>
+    报告编号 DS-20261208-01 · 第 1 版
+  </div>
+</main>
+
+<div class="proto-note">
+  <span>✦</span>
+  <div><b>原型说明：</b>客户版主文 4 节、约 1,200 字、纸面高约 1,400px（现状 10 节、约 6,974 字、高约 8,200px）。附录默认折叠；切到「管理版」主文多出「投入与风险」一节，「内部版」再加证据与统计口径。</div>
+</div>
+</div>
+
+<script>
+(function(){
+  var tone = 'customer';
+  var label = document.getElementById('toneLabel');
+  var paper = document.getElementById('paper');
+  var appToggle = document.getElementById('appToggle');
+  var appendix = document.getElementById('appendix');
+
+  function syncAppendix(){
+    appendix.hidden = !appToggle.checked;
+    var s5 = document.getElementById('s5');
+    s5.hidden = tone === 'customer';
+    document.getElementById('internalOnly').hidden = tone !== 'internal';
+    document.getElementById('s5aside').textContent = tone === 'internal' ? '内部版可见 · 含证据与统计口径' : '管理版可见';
+  }
+
+  document.querySelectorAll('.seg [data-tone]').forEach(function(b){
+    b.addEventListener('click', function(){
+      document.querySelectorAll('.seg [data-tone]').forEach(function(x){ x.classList.toggle('on', x === b); });
+      tone = b.dataset.tone;
+      label.textContent = b.textContent;
+      syncAppendix();
+    });
+  });
+
+  appToggle.addEventListener('change', syncAppendix);
+
+  var nb = document.getElementById('notinBtn');
+  var list = document.getElementById('notinList');
+  nb.addEventListener('click', function(){
+    var open = list.hidden;
+    list.hidden = !open;
+    nb.setAttribute('aria-expanded', String(open));
+    nb.textContent = open ? '收起' : '展开';
+  });
+
+  syncAppendix();
+})();
+</script>
+</body>
+</html>

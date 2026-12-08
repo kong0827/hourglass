@@ -66,15 +66,25 @@ function cardsHTML(stage, mode, scope, ver){
     var v = isEst ? stage.est[m.key] : stage.act[m.key];
     var other = isEst ? stage.act[m.key] : stage.est[m.key];
     var zero = !v;
+    var openTest = !isEst && m.key === "test" && (stage.openTest || 0) > 0;
+    var pending = openTest && zero;
     var meta = (zero && m.key === "product" && !isEst)
       ? "暂无需求类工作项，不做摊派"
-      : (isEst ? "实际 " : "预估 ") + stageHoursText(other) + " · 占 " + pctOf(v, denom) + "%";
+      : pending ? "本轮未结束 · 暂不结算，结束后回填"
+      : ((isEst ? "实际 " : "预估 ") + stageHoursText(other) + " · 占 " + pctOf(v, denom) + "%")
+        + (openTest ? " · 另有 " + stage.openTest + " 项测试中" : "");
+    var value = pending
+      ? '<span class="stage-v pending">测试中</span>'
+      : '<span class="stage-v' + (zero ? " zero" : "") + '">' + (zero ? "—" : esc(stageHoursText(v))) + '</span>';
+    var items = openTest
+      ? (stage.openTest + " 项测试中" + (stage.count.test ? " · " + stage.count.test + " 项已结算" : ""))
+      : ((stage.count[m.key] || 0) + " 项有计时");
     return '<button class="stage-card" type="button" data-stage-drill="' + m.key + '"' + scopeAttrs(scope, ver)
       + ' title="下钻：' + esc(m.name) + '阶段的工作项">'
       + '<span class="stage-name"><i style="background:' + m.color + '"></i>' + esc(m.name) + '</span>'
-      + '<span class="stage-v' + (zero ? " zero" : "") + '">' + (zero ? "—" : esc(stageHoursText(v))) + '</span>'
+      + value
       + '<span class="stage-meta">' + esc(meta) + '</span>'
-      + '<span class="stage-items">' + (stage.count[m.key] || 0) + ' 项有计时</span>'
+      + '<span class="stage-items">' + esc(items) + '</span>'
       + '<span class="stage-cta">查看明细 →</span>'
       + '</button>';
   }).join("") + '</div>';
@@ -84,13 +94,19 @@ function barHTML(stage, mode, scope, ver){
   var isEst = mode === "estimate";
   var denom = isEst ? stage.estTotal : stage.actTotal;
   if(!denom){
-    return '<p class="stage-empty"><b>还没有已结束的计时</b>，产品 / 开发 / 测试拆分要等第一条计时产生。</p>';
+    return stage.openTest
+      ? '<p class="stage-empty"><b>测试轮次进行中</b>，本轮结束后按计时日期回填测试工时。</p>'
+      : '<p class="stage-empty"><b>还没有已结束的计时</b>，产品 / 开发 / 测试拆分要等第一条计时产生。</p>';
   }
   var ps = stagePcts(stage, denom);
   var parts = STAGE_META.map(function(m, i){
-    return { key:m.key, name:m.name, color:m.color, v:isEst ? stage.est[m.key] : stage.act[m.key], p:ps[i].p };
+    var v = isEst ? stage.est[m.key] : stage.act[m.key];
+    return { key:m.key, name:m.name, color:m.color, v:v, p:ps[i].p,
+      pending:!isEst && m.key === "test" && !v && (stage.openTest || 0) > 0 };
   });
-  var aria = (isEst ? "预估" : "实际") + "工时中" + parts.map(function(p){ return p.name + " " + p.p + "%"; }).join("，");
+  var aria = (isEst ? "预估" : "实际") + "工时中" + parts.map(function(p){
+    return p.name + " " + (p.pending ? "进行中，暂不结算" : p.p + "%");
+  }).join("，");
   return '<div class="stage-bar" role="img" aria-label="' + esc(aria) + '">'
     + parts.map(function(p){
       return p.v > 0 ? '<i style="width:' + p.p + '%;background:' + p.color + '"></i>' : '';
@@ -98,8 +114,8 @@ function barHTML(stage, mode, scope, ver){
     + '</div><div class="stage-legend">'
     + parts.map(function(p){
       return '<button type="button" data-stage-drill="' + p.key + '"' + scopeAttrs(scope, ver) + ' title="下钻：' + esc(p.name) + '阶段的工作项">'
-        + '<i style="background:' + p.color + '"></i>' + esc(p.name) + ' <b>' + (p.v ? esc(stageHoursText(p.v)) : "—") + '</b>'
-        + '<span class="muted">' + (p.v ? p.p + "%" : "") + '</span></button>';
+        + '<i style="background:' + p.color + '"></i>' + esc(p.name) + ' <b>' + (p.pending ? "测试中" : (p.v ? esc(stageHoursText(p.v)) : "—")) + '</b>'
+        + '<span class="muted">' + (p.pending ? "暂不结算" : (p.v ? p.p + "%" : "")) + '</span></button>';
     }).join("") + '</div>';
 }
 /* ---------- 阶段表 ---------- */
@@ -108,14 +124,15 @@ function tableHTML(stage, scope, ver){
   var rows = STAGE_META.map(function(m, i){
     var s = { act:stage.act[m.key], est:stage.est[m.key], items:stage.count[m.key] || 0 };
     var zero = !s.act;
+    var pending = m.key === "test" && zero && (stage.openTest || 0) > 0;
     return '<tr tabindex="0" data-stage-drill="' + m.key + '"' + scopeAttrs(scope, ver)
       + ' title="下钻：' + esc(m.name) + '阶段的工作项">'
       + '<td><span class="st-name"><i style="background:' + m.color + '"></i>' + esc(m.name) + '</span>'
-      + '<small class="st-note">' + esc(m.note) + '</small></td>'
+      + '<small class="st-note">' + esc(m.note) + (pending ? ' · ' + stage.openTest + ' 项本轮未结束' : '') + '</small></td>'
       + '<td class="num">' + s.items + '</td>'
       + '<td class="num">' + (s.est ? esc(stageHoursText(s.est)) : "0h") + '</td>'
-      + '<td class="num">' + (zero ? '<span class="muted">—</span>' : esc(stageHoursText(s.act))) + '</td>'
-      + '<td class="num">' + (zero ? '<span class="muted">—</span>' : ps[i].p + "%") + '</td>'
+      + '<td class="num">' + (zero ? (pending ? '<span class="st-pending">测试中</span>' : '<span class="muted">—</span>') : esc(stageHoursText(s.act))) + '</td>'
+      + '<td class="num">' + (zero ? '<span class="muted">' + (pending ? "暂不结算" : "—") + '</span>' : ps[i].p + "%") + '</td>'
       + '<td class="num">' + (zero ? '<span class="muted">—</span>' : deltaText(s.act, s.est)) + '</td>'
       + '<td class="num"><span class="st-go">明细 →</span></td></tr>';
   }).join("");
@@ -131,9 +148,10 @@ function tableHTML(stage, scope, ver){
     + '<td class="num">' + deltaText(stage.actTotal, stage.estTotal) + '</td><td></td></tr>'
     + '</tbody></table></div>';
 }
-var CALIBER = "测试窗口（提测 → 测试结束）内的计时先归「测试」；剩余按工作项类型拆：需求类归「产品 / 设计」，任务 / 缺陷归「开发」。"
+var CALIBER = "测试窗口（开始测试 → 测试结束）内的计时先归「测试」；剩余按工作项类型拆：需求类归「产品 / 设计」，任务 / 缺陷归「开发」。"
   + "三段互不重叠，合计等于实际工时。产品 / 设计是近似口径：统计需求类工作项上的全部非测试计时，不做摊派。"
-  + "测试窗口按自然日判断；预估按字段拆：需求预计耗时、任务 / 缺陷预计耗时、测试预估；史诗不计工时。";
+  + "测试窗口按自然日判断，两端齐备才结算；进行中的测试轮次暂不结算，结束测试后按计时日期回填。"
+  + "预估按字段拆：需求预计耗时、任务 / 缺陷预计耗时、测试预估；史诗不计工时。";
 
 /* opts: stage / mode / title / sub / scope / versionId / badge / table / toggle / note / zeroNote / denomLabel */
 export function stagePanelHTML(opts){
@@ -159,7 +177,8 @@ export function stagePanelHTML(opts){
     + (opts.note ? '<p class="stage-note">' + esc(opts.note) + '</p>' : '')
     + (opts.table === false ? "" : tableHTML(stage, scope, ver))
     + '<div class="stage-foot"><span>实际占比以' + esc(opts.denomLabel || "全部实际工时") + '为分母；条目不可相加，同一工作项可同时出现在多个阶段。</span>'
-    + '<span>产品 / 设计为近似口径。</span></div>'
+    + '<span>产品 / 设计为近似口径。</span>'
+    + '<span>进行中的测试轮次暂不结算，结束测试后回填。</span></div>'
     + '</section>';
 }
 

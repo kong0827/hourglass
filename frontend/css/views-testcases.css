@@ -560,6 +560,11 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 #tcDefStats:not(:empty) + .tc-def-card{border-top:0;border-radius:0 0 10px 10px;}
 .tc-def-head,.tc-def-row{display:grid;grid-template-columns:30px 64px 58px minmax(240px,1fr) 84px 120px 96px 100px 150px 78px;gap:10px;align-items:center;padding:6px 14px;}
 .tc-def-no{text-align:right;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.tc-def-no .cbx{display:block;margin:0 auto;cursor:pointer;}
+.tc-def-no-x{display:block;text-align:center;color:var(--text-3);}
+/* 缺陷批量条：沿用计划批量条外观，入口与动作都在列表上方一行内 */
+.tc-def-batchbar{margin:0 0 8px;}
+.tc-def-batchbar .sp{flex:1;}
 .tc-def-pri{display:inline-flex;align-items:center;min-width:0;}
 .tc-def-pri .pdot{font-size:12px;white-space:nowrap;}
 .tc-def-head{height:34px;padding:0 14px;background:var(--tbl-head);border-bottom:1px solid var(--border);font-size:11px;letter-spacing:.01em;color:var(--text-3);font-weight:550;}
@@ -658,13 +663,20 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-def-sev{display:none;}
 }
 @media (max-width:620px){
-  /* 窄屏保留「状态」：缺陷 tab 最需要先看修到哪一步，版本/关联用例/更新时间让位 */
-  .tc-def-head,.tc-def-row{grid-template-columns:30px 52px 48px minmax(0,1fr) 70px;}
+  /* 窄屏保留「严重度 / 状态」：序号与优先级让位，标题拿到整行宽并允许两行，
+     避免一条缺陷只能看到几个字的截断标题 */
+  .tc-def-head,.tc-def-row{grid-template-columns:52px minmax(0,1fr) 70px;}
+  .tc-def-head > :nth-child(1),.tc-def-row > :nth-child(1),
+  .tc-def-head > :nth-child(3),.tc-def-row > :nth-child(3),
   .tc-def-head > :nth-child(6),.tc-def-row > :nth-child(6),
   .tc-def-head > :nth-child(7),.tc-def-row > :nth-child(7),
   .tc-def-head > :nth-child(8),.tc-def-row > :nth-child(8),
   .tc-def-head > :nth-child(9),.tc-def-row > :nth-child(9),
   .tc-def-head > :nth-child(10),.tc-def-row > :nth-child(10){display:none;}
+  .tc-def-row .tc-def-title{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:17px;}
+  /* 批量勾选在手机上不能丢：恢复勾选列，其余保持两列（严重度 / 缺陷）与状态 */
+  #tcDefects.is-batch .tc-def-head,#tcDefects.is-batch .tc-def-row{grid-template-columns:34px 52px minmax(0,1fr) 70px;}
+  #tcDefects.is-batch .tc-def-head > :nth-child(1),#tcDefects.is-batch .tc-def-row > :nth-child(1){display:block;}
   .tc-defbar .tc-search{flex:1 1 100%;}
   .tc-defbar .mini-select{flex:1 1 calc(50% - 4px);min-width:0;}
   .tc-def-endtools{flex:1 1 100%;justify-content:flex-end;margin-left:0;}
@@ -891,8 +903,10 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .tc-c-owner,.tc-thead > :nth-child(7){display:none;}
   .tc-acts,.tc-thead > :nth-child(9){display:none !important;}
   .tc-row.plan-case{grid-template-columns:18px 44px 100px minmax(0,1fr);}
-  /* 手机上结果计数与操作都让位：计划行只留状态与主体，点整行打开 */
-  .tc-row.plan-row{grid-template-columns:auto minmax(0,1fr);}
+  /* 手机上结果计数与操作都让位：计划行只留勾选 / 状态 / 主体，点整行打开。
+     状态单独占一列，避免长标题时徽标被自动列压窄后竖排换行 */
+  .tc-row.plan-row{grid-template-columns:18px auto minmax(0,1fr);align-items:center;}
+  .tc-row.plan-row > .mini-tag{white-space:nowrap;align-self:center;}
   .tc-row.plan-row .plan-counts{display:none;}
   .tc-thead{padding:4px 10px 6px;font-size:11px;}
   .tc-row{padding:6px 10px;}

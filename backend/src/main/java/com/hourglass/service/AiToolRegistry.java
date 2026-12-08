@@ -220,10 +220,10 @@ public class AiToolRegistry {
         m.put("demand_trace", "单条需求的全链路，args: demand(需求标题关键词)");
         m.put("release_readiness", "发布就绪体检，args: project, version");
         m.put("team_load", "成员负载，args: project(可选)");
-        m.put("demand_gaps", "需求缺口（未排期/无工作项/无用例）");
+        m.put("demand_gaps", "需求缺口（未排期/无工作项/无用例）；在版本页带 version（版本名或ID）时只看本版本需求的缺口，并给出项目内未排期候选，args: project(可选), version(可选)");
         m.put("change_log", "最近变更，args: project(可选)");
-        m.put("test_plan_progress", "测试计划进度与通过率，args: project(项目名或ID，可选)、plan(计划名关键词，可选)");
-        m.put("test_coverage", "需求与用例覆盖率：未覆盖需求、用例执行覆盖、失败/阻塞，args: project(项目名或ID，可选)、plan(计划名关键词，可选；有当前计划上下文时可省略)");
+        m.put("test_plan_progress", "测试计划进度与通过率；在版本页带 version（版本名或ID）时只看本版本下的测试计划，args: project(项目名或ID，可选)、version(版本名或ID，可选)、plan(计划名关键词，可选)");
+        m.put("test_coverage", "需求与用例覆盖率：未覆盖需求、用例执行覆盖、失败/阻塞；在版本页带 version（版本名或ID）时按该版本下的测试计划聚合，args: project(项目名或ID，可选)、version(版本名或ID，可选)、plan(计划名关键词，可选；有当前计划上下文时可省略)");
         m.put("branch_progress", "分支进展，args: project(项目名或ID，可选)");
         m.put("risk_register", "风险台账，args: project(项目名或ID，可选)");
         m.put("review_week", "周回顾数据，args: project(项目名或ID，可选)、week(相对本周偏移：0 本周、-1 上周，可选)");
@@ -639,16 +639,20 @@ public class AiToolRegistry {
                 p("version", true, "版本名或 ID")));
         list.add(read("team_load", "report", "成员负载", "成员当前负载分布",
                 p("project", false, "项目名或 ID")));
-        list.add(read("demand_gaps", "report", "需求缺口", "未排期/无工作项/无用例的需求清单"));
+        list.add(read("demand_gaps", "report", "需求缺口", "未排期/无工作项/无用例的需求清单；在版本页可只看本版本",
+                p("project", false, "项目名或 ID"),
+                p("version", false, "版本名或 ID（可选，带上看本版本口径）")));
         list.add(read("change_log", "report", "最近变更", "近期需求/工作项变更流水",
                 p("project", false, "项目名或 ID")));
 
         // ---------- 只读查询（测试 / 分支 / 风险 / 周回顾） ----------
         list.add(read("test_plan_progress", "test", "测试计划进度", "测试计划的执行进度、通过率与缺陷数",
                 p("project", false, "项目名或 ID"),
+                p("version", false, "版本名或 ID（可选，带上看本版本测试计划口径）"),
                 p("plan", false, "计划名称关键词")));
         list.add(read("test_coverage", "test", "测试覆盖率", "需求覆盖率、未覆盖需求与用例执行覆盖",
                 p("project", false, "项目名或 ID"),
+                p("version", false, "版本名或 ID（可选，带上看本版本测试计划口径）"),
                 p("plan", false, "计划名称关键词")));
         list.add(read("branch_progress", "release", "分支进展", "分支状态分布与关联工作项完成情况",
                 p("project", false, "项目名或 ID")));

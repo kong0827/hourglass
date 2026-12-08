@@ -334,6 +334,17 @@ public class RequirementDocService {
         return on;
     }
 
+    /** 关注 / 取消关注：关注后新评论（含回复）会通知本人；先按可见性校验，再幂等写入或删除 */
+    public boolean setWatch(String workspaceId, String userId, String docId, boolean on) {
+        getVisible(workspaceId, userId, docId);
+        if (on) {
+            docMapper.insertWatch(workspaceId, userId, docId);
+        } else {
+            docMapper.deleteWatch(workspaceId, userId, docId);
+        }
+        return on;
+    }
+
     /**
      * 复制文档：正文 / 格式 / 类型 / 分类 / 父级 / 可见范围一并复制，不复制需求与工作项关联。
      * 副本恒为草稿（走正常发布流程），负责人为操作者；members 档连同名单复制，避免副本谁都打不开。
@@ -656,6 +667,7 @@ public class RequirementDocService {
             throw AppException.notFound("文档不存在：" + id);
         }
         d.setFavored(docMapper.countFavorite(workspaceId, userId, d.getId()) > 0);
+        d.setFollowing(docMapper.countWatch(workspaceId, userId, d.getId()) > 0);
         return withMembers(d);
     }
 
@@ -1299,6 +1311,7 @@ public class RequirementDocService {
         }
         docMapper.deleteVisibilityMembersByReq(workspaceId, reqId);
         docMapper.deleteFavoritesByReq(workspaceId, reqId);
+        docMapper.deleteWatchesByReq(workspaceId, reqId);
         return docMapper.deleteByReq(workspaceId, reqId);
     }
 

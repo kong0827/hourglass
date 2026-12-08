@@ -136,15 +136,19 @@ try{
   const openCases = async () => {
     await call("Page.navigate", { url: BASE + "/#/testcases" });
     await waitFor("document.body.dataset.view === 'testcases'", "用例视图");
+    /* 测试域默认落在「工作台」页签 */
+    await evaluate(`import("./js/views/testcases.js").then(m => { m.setTcMode("cases"); return true; })`);
+    await waitFor(`(document.querySelector('#tcModeSeg [data-tc-mode="cases"]') || {}).getAttribute("aria-pressed") === "true"`, "用例页签", 10000);
     /* 默认项目可能没有用例：逐个切换项目范围直到出现用例 */
     await waitFor(`(async () => {
       const wait = ms => new Promise(r => setTimeout(r, ms));
       for (let i = 0; i < 30; i++){ if (document.querySelector('[data-tc-open]')) return true; await wait(200); }
       const sel = document.getElementById('tcReq');
       if (sel){
+        const m = await import("./js/views/testcases.js");
         for (const opt of [...sel.options]){
-          sel.value = opt.value;
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          if (!opt.value || /^__/.test(opt.value)) continue;
+          m.setTcProject(opt.value);
           for (let i = 0; i < 20; i++){ if (document.querySelector('[data-tc-open]')) return true; await wait(150); }
         }
       }
@@ -204,7 +208,9 @@ try{
     });
     await API.post("/api/test-cases/" + encodeURIComponent(created.id) + "/runs", { status: "passed", note: "E2E 种子执行", stepResults: null, environment: null, executedByUserId: null });
     window.__e2eSeedId = created.id;
-    sel.value = opt.value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    /* #tcReq 由多项目范围组件接管，原生 change 不再重载列表 */
+    const m = await import("./js/views/testcases.js");
+    m.setTcProject(opt.value);
     return { caseId: created.id };
   })()`);
   assert(!seed.error && !!seed.caseId, "新建抽屉 E2E 用例成功" + (seed.error ? "：" + seed.error : ""));
@@ -239,9 +245,11 @@ try{
   assert(a.open && a.editHidden, "点行打开阅读态抽屉，编辑表单不出现");
   assert(a.right === a.vw, "抽屉贴右缘（右边界 " + a.right + " = 视口 " + a.vw + "）");
   assert(a.title.trim().length > 0 && a.meta.indexOf(" · ") > 0, "标题与元信息就位");
-  assert(a.tabs.length === 3 && a.tabs[0].on, "三个页签（概览/执行历史/缺陷）、默认打开概览");
+  /* 评论页签随用例讨论能力加入，末尾可选项；前三个固定 */
+  assert(a.tabs.length >= 3 && a.tabs.length <= 4 && a.tabs[0].on, "三个固定页签（概览/执行历史/缺陷）可含评论，默认打开概览");
   const tabLabels = a.tabs.map(t => t.label.replace(/\s+/g, " "));
-  assert(tabLabels[0] === "概览" && /^执行历史 \d+$/.test(tabLabels[1]) && /^缺陷 \d+$/.test(tabLabels[2]),
+  assert(tabLabels[0] === "概览" && /^执行历史 \d+$/.test(tabLabels[1]) && /^缺陷 \d+$/.test(tabLabels[2])
+    && (tabLabels.length < 4 || /^评论 \d+$/.test(tabLabels[3])),
     "页签带计数（" + tabLabels.join(" / ") + "）");
   assert(a.keys === 3 && /优先级/.test(a.keysText), "概览三张关键卡（含优先级）");
   assert(a.hasEdit && a.hasRun && a.canTitle && a.backHidden, "有权限时给编辑 / 记录执行 / 标题就地修改；阅读态不显示「取消」");

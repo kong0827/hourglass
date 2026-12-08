@@ -153,6 +153,12 @@
   background:var(--primary-soft);border:1px solid var(--primary-border);
 }
 .bulk-bar .bk-n{font-size:13px;font-weight:650;color:var(--primary-fg);}
+.bulk-bar .bk-all{
+  margin-left:6px;padding:0 2px;font-size:12px;font-weight:600;
+  color:var(--primary-fg);background:none;border:0;cursor:pointer;
+  text-decoration:underline;text-underline-offset:2px;
+}
+.bulk-bar .bk-all:hover{color:var(--text);}
 .bulk-bar .spacer{flex:1 1 auto;}
 
 /* ===================== 抽屉：评论区（N-6） ===================== */

@@ -435,9 +435,10 @@ public class AiAssistantService {
             return res;
         }
 
-        /* 高频产品问题不烧额度：FAQ 命中就直接返回人工维护的答案 */
+        /* 高频产品问题不烧额度：FAQ 命中就直接返回人工维护的答案；
+           但「这个版本/该需求」这类页内指代依赖当前页面数据，交给模型结合上下文回答 */
         AssistantFaqService.Entry faq = (!images.isEmpty() || looksLikeAction(question))
-                ? null : faqService.match(question);
+                ? null : faqService.match(question, pageScopedQuestion(question, req.getContext()));
         if (faq != null) {
             AiAssistantResponse res = new AiAssistantResponse();
             res.setIntent("answer");
@@ -10747,7 +10748,10 @@ public class AiAssistantService {
                 + "只有 1 个写操作时不要用 plan，仍用对应单动作 intent；"
                 + "计划可以包含只读查询，但查询结果不会自动改写后续步骤，也不要声称任何步骤已执行。\n"
                 + "5. 数据类问题（进度、健康度、谁最忙、发布还缺什么、需求缺口、最近变更、我的工作、需求全链路）"
-                + "用只读查询：intent 填 query，queryTool 从下面选一个，queryArgs 只放字符串参数，不要自己算数字或列清单：\n"
+                + "用只读查询：intent 填 query，queryTool 从下面选一个，queryArgs 只放字符串参数，不要自己算数字或列清单。"
+                + "只要问题指向具体项目/版本/需求/工作项/缺陷/测试计划/文档/成员，或问当前的数量、状态、进度、风险、缺口、谁在做什么，"
+                + "一律先只读查询取数再回答；帮助摘录和手册节选只用于解释产品用法（怎么用、在哪、是什么、流程规则），"
+                + "不能拿来代替具体数据结论；没有合适的查询工具时说明需要什么范围，不要用通用说明充数：\n"
                 + indent(AiToolRegistry.promptReadSection())
                 + "6. 项目只能用「可见项目」里的 id，不能发明 id；需求/工作项的目标 id 一律由系统按可见范围解析，你只给标题关键词。\n"
                 + "7. 缺项目、标题、目标或必填原因时不要猜，交给系统追问。用户没说的日期、时间、时长、版本名、金额或人数一律留空，不要按「今天」「下个迭代」或历史习惯自行补默认值；实在需要时在回答里问一句。即使是「把那个工作项移到待测试」这种目标不明确的请求，也要返回对应的写操作 intent 和 draft（缺的字段留空），由系统生成追问；不要因此退化成纯 answer。推断出的名称或日期只能作为建议，不能写成「名称格式为…」「按惯例…」这类规则。不要声称已经创建、修改或删除了任何东西；只有用户确认后系统才会执行。\n"
@@ -10853,7 +10857,10 @@ public class AiAssistantService {
         for (Map.Entry<String, String> e : LINKS.entrySet()) {
             sb.append(e.getKey()).append(" | ").append(e.getValue()).append("\n");
         }
-        sb.append("\n帮助摘录（精选 FAQ，可能只是一句概述）：\n").append(faqService.promptDigest());
+        /* 数据/页内问题不喂 FAQ 概述，避免模型拿通用说明代替取数；用法问题仍带上帮助摘录 */
+        if (faqService.isUsageQuestion(question)) {
+            sb.append("\n帮助摘录（精选 FAQ，可能只是一句概述）：\n").append(faqService.promptDigest());
+        }
         String manual = manualService.contextFor(question, 4);
         if (!manual.isEmpty()) {
             sb.append("\n手册节选（按问题检索到的原文，与帮助摘录冲突时以此为准）：\n").append(manual);
@@ -11341,6 +11348,24 @@ public class AiAssistantService {
         }
         /* 「需求「X」调期，原因：…」这类陈述式指令：对象词 + 流转动词，不要求「把」字句 */
         return s.matches(".*(需求|任务|工作项|测试计划).{0,40}" + verbs + ".*");
+    }
+
+    /** 「这个版本/该需求/我们项目」等页内指代：答案依赖当前页面数据，FAQ 不抢答。 */
+    private static final Pattern PAGE_SCOPED_QUESTION = Pattern.compile(
+            ".*(这个|这条|这张|这篇|这份|该|当前|本|此|我们|咱们)(版本|项目|需求|工作项|任务|缺陷|测试计划|计划|用例|文档|分支|空间|成员|发布).*");
+
+    private static boolean pageScopedQuestion(String question, AiAssistantContext ctx) {
+        if (question == null || ctx == null) {
+            return false;
+        }
+        boolean hasEntity = Texts.trimToNull(ctx.getVersionId()) != null
+                || Texts.trimToNull(ctx.getProjectId()) != null
+                || Texts.trimToNull(ctx.getDemandId()) != null
+                || Texts.trimToNull(ctx.getTaskId()) != null
+                || Texts.trimToNull(ctx.getTestPlanId()) != null
+                || Texts.trimToNull(ctx.getCaseId()) != null
+                || Texts.trimToNull(ctx.getDocId()) != null;
+        return hasEntity && PAGE_SCOPED_QUESTION.matcher(question).matches();
     }
 
     /** 比 looksLikeAction 更窄：必须同时出现工作对象和写动词，「帮我看看已完成的任务」这类不算 */

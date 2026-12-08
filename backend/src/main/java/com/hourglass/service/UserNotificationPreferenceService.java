@@ -41,6 +41,8 @@ public class UserNotificationPreferenceService {
     public static final String RELEASE_WATCH = "release_watch";
     /** 文档 @ 提及：需求文档（含表格）正文里被 @；邮件默认开启，因为被点名通常需要尽快知道 */
     public static final String DOC_MENTION = "doc_mention";
+    /** 我关注的文档：新评论 / 回复（独立于 @ 提及开关） */
+    public static final String DOC_WATCH = "doc_watch";
     /** 版本提测：被通知的人收到「某版本第 N 轮提测」，站内可直达版本测试页签接收 */
     public static final String VERSION_TEST_SUBMISSION = "version_test_submission";
     /** 我参与的版本：范围变化、手动提醒与逾期提醒（负责人/测试收件人/手动加入的人都算） */
@@ -53,7 +55,7 @@ public class UserNotificationPreferenceService {
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
             TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
-            VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER));
+            DOC_WATCH, VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
     /**
      * 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准。

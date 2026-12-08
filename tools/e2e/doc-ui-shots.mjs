@@ -257,7 +257,8 @@ try{
   await openEditor(doc.id);
   /* 保存一次：升级为统一文档快照，隐藏升级提示，截图是最终形态 */
   await evaluate(`document.getElementById("reqDocSave").click(); true`);
-  await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 20000);
+  await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 20000);
   await sleep(1200);
 
   await shot("01-editor-overview.png");

@@ -917,6 +917,7 @@ function demBoardStageFilterHTML(){
 function render(){
   var mode = listPrefs.viewMode("demand-pool");
   syncModeUI(mode);
+  syncDemBatchBar();
   syncOpenDemFilterFoot();
   syncDemandsPageHead();
   if(demWork.active){ renderDemandWorkpage(); return; }
@@ -959,6 +960,8 @@ function render(){
    选「不分组」时直接平铺。 */
 function demBoardCardsHTML(items){
   if(!items.length) return "";
+  /* 默认/手动排序直接用服务端的 rank 顺序；其余排序在列内即时排，不改写手动顺序 */
+  if(demSmart.sort !== "default" && demSmart.sort !== "rank") items = demSorted(items);
   if(demSmart.group !== "none") return demDimLanesHTML(items);
   return items.map(cardHTML).join("");
 }
@@ -1122,8 +1125,12 @@ function cardHTML(d, opts){
     : "";
   var reason = d.closeReason || (d.status === "rej" ? "rej" : (isClosedDemand(d) ? "cancel" : ""));
   var descText = demandDescText(d.description);
-  return '<div class="bkl-card" data-dem-card="' + esc(d.id) + '"' + drag + '>'
+  var pick = (opts && opts.batch)
+    ? '<label class="dem-card-pick" title="选择该需求"><input type="checkbox" data-dem-check="' + esc(d.id) + '" aria-label="选择「' + esc(d.title) + '」"></label>'
+    : "";
+  return '<div class="bkl-card' + (demSelected[d.id] ? " is-picked" : "") + '" data-dem-card="' + esc(d.id) + '"' + drag + '>'
     + '<div class="bkl-tags">'
+    + pick
     + catTag(d.categoryId)
     + priTagHTML(d.priority || "P2")
     + (d.status === "plan" || d.status === "done" ? deliveryStageTag(d.deliveryStage, d.deliveryStageSource) : '')
@@ -2445,9 +2452,9 @@ function demandMoveDetailHTML(pv, d, targetName){
 
 var DEM_PRESETS = [["all","全部需求"],["review","待评审"],["pass","已通过"],["plan","已排期"],["done","已完成"],["closed","已关闭"]];
 var DEM_GROUPS = ["none","status","priority","set","project","kind"];
-var DEM_SORTS = ["default","priority","expect","wsjf","created"];
+var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
-var DEM_SORT_LABELS = { default:"默认排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
+var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
 var DEM_STATE_KEY = "ds.demandView.v1";
 var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], reqs:[], boardReq:"", q:"", collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
@@ -2505,11 +2512,22 @@ function demBaseRows(){
   });
 }
 function demCompare(a, b){
+  /* 手动顺序：已排过序（>0）在前，其余回落到默认顺序 */
+  if(demSmart.sort === "rank"){
+    var ra = Number(a.sortRank) || 0, rb = Number(b.sortRank) || 0;
+    if(ra && rb) return ra - rb;
+    if(ra) return -1;
+    if(rb) return 1;
+    return demCompareDefault(a, b);
+  }
   if(demSmart.sort === "priority") return priRank(a.priority) - priRank(b.priority)
     || String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
   if(demSmart.sort === "expect") return String(a.expectDate || "9999").localeCompare(String(b.expectDate || "9999"));
   if(demSmart.sort === "wsjf") return (Number(b.wsjfScore) || 0) - (Number(a.wsjfScore) || 0);
   if(demSmart.sort === "created") return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  return demCompareDefault(a, b);
+}
+function demCompareDefault(a, b){
   return (STATUS_ORDER[a.status] === undefined ? 9 : STATUS_ORDER[a.status]) - (STATUS_ORDER[b.status] === undefined ? 9 : STATUS_ORDER[b.status])
     || priRank(a.priority) - priRank(b.priority)
     || String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
@@ -2556,11 +2574,11 @@ function demGroupCompare(dim){
   }
   return function(a, b){ return a.label.localeCompare(b.label, "zh-CN"); };
 }
-function demGroups(){
+function demGroups(rowsSource){
   if(demSmart.group === "none") return [];
   var subDim = demSubDim();
   var groups = [];
-  demBaseRows().forEach(function(d){
+  (rowsSource || demBaseRows()).forEach(function(d){
     var info = demGroupInfoBy(d, demSmart.group), group = null;
     for(var i = 0; i < groups.length; i++) if(groups[i].key === info.key){ group = groups[i]; break; }
     if(!group){ group = {key:info.key, label:info.label, rows:[], subs:[]}; groups.push(group); }
@@ -2580,9 +2598,10 @@ function demGroups(){
   groups.sort(demGroupCompare(demSmart.group));
   return groups;
 }
-function demViewRows(){
-  if(demSmart.group === "none") return demSorted(demBaseRows());
-  return demGroups().reduce(function(all, g){ return all.concat(g.rows); }, []);
+function demViewRows(rowsSource){
+  var base = rowsSource || demBaseRows();
+  if(demSmart.group === "none") return demSorted(base);
+  return demGroups(base).reduce(function(all, g){ return all.concat(g.rows); }, []);
 }
 function demFilterCount(){
   return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
@@ -3225,17 +3244,51 @@ function demCsvValue(d, key){
   if(key === "createdAt") return d.createdAt ? fmtTs(d.createdAt) : "";
   return "";
 }
+/* 列表/甘特的筛选在服务端：导出要按同一条件翻页取全量，否则只能导出已加载的一页 */
+function fetchAllDemandRowsForExport(){
+  var acc = [];
+  function step(){
+    return API.get("/api/demands/page", demandPageParams(acc.length, DEMAND_TABLE_PAGE)).then(function(page){
+      acc = acc.concat(page.items || []);
+      var total = Number(page.total || 0);
+      var hasMore = page.hasMore !== undefined ? !!page.hasMore : acc.length < total;
+      if(hasMore && acc.length < total) return step();
+      return acc;
+    });
+  }
+  return step();
+}
+function setDemExportBusy(busy){
+  var btns = document.querySelectorAll("[data-dem-head-export],[data-dem-export]");
+  Array.prototype.forEach.call(btns, function(b){
+    b.disabled = !!busy;
+    b.setAttribute("aria-busy", busy ? "true" : "false");
+  });
+}
+var demExportBusy = false;
 function exportDemCsv(){
-  var rows = demViewRows();
-  if(!rows.length){ toast("当前视图没有可导出的需求", "warn"); return; }
-  var cols = listPrefs.columns("demand-pool"), labels = listPrefs.labels("demand-pool");
-  var lines = [cols.map(function(key){ return labels[key]; })];
-  rows.forEach(function(d){ lines.push(cols.map(function(key){ return demCsvValue(d, key); })); });
-  var csv = "\uFEFF" + lines.map(function(line){ return line.map(demCsvCell).join(","); }).join("\r\n");
-  var name = currentDemViewName() || demPresetName(demSmart.preset) || "需求池列表";
-  name = name.replace(/[\\/:*?"<>|]/g, "-");
-  triggerDownload(name + "-" + rt.TODAY_ISO + ".csv", csv, "text/csv;charset=utf-8;");
-  toast("已导出当前视图 " + rows.length + " 条", "fs");
+  if(demExportBusy) return;
+  /* 看板数据按列裁剪，不能复用列表分页接口；沿用「导出当前已加载视图」的口径 */
+  var full = demandServerFiltered && !demWork.active;
+  demExportBusy = true;
+  setDemExportBusy(true);
+  (full ? fetchAllDemandRowsForExport() : Promise.resolve(null)).then(function(all){
+    var rows = all ? demViewRows(all) : demViewRows();
+    if(!rows.length){ toast("当前视图没有可导出的需求", "warn"); return; }
+    var cols = listPrefs.columns("demand-pool"), labels = listPrefs.labels("demand-pool");
+    var lines = [cols.map(function(key){ return labels[key]; })];
+    rows.forEach(function(d){ lines.push(cols.map(function(key){ return demCsvValue(d, key); })); });
+    var csv = "\uFEFF" + lines.map(function(line){ return line.map(demCsvCell).join(","); }).join("\r\n");
+    var name = currentDemViewName() || demPresetName(demSmart.preset) || "需求池列表";
+    name = name.replace(/[\\/:*?"<>|]/g, "-");
+    triggerDownload(name + "-" + rt.TODAY_ISO + ".csv", csv, "text/csv;charset=utf-8;");
+    toast("已导出 " + rows.length + " 条", "fs");
+  }).catch(function(ex){
+    toast("导出失败：" + (ex.message || "网络异常"), "bad");
+  }).then(function(){
+    demExportBusy = false;
+    setDemExportBusy(false);
+  });
 }
 function initDemSmartBar(){
   if(demSmartBar) return;
@@ -3258,7 +3311,7 @@ function initDemSmartBar(){
         '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
         '<option value="set">按项目集</option><option value="project">按项目</option><option value="kind">按类型</option></select></label>' +
       '<label class="smart-view-control"><span>排序</span><select class="mini-select" data-dem-sort aria-label="排序方式">' +
-        '<option value="default">默认排序</option><option value="priority">按优先级</option>' +
+        '<option value="default">默认排序</option><option value="rank">手动排序</option><option value="priority">按优先级</option>' +
         '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select></label>' +
       '<span class="smart-view-spacer"></span>' +
     '</div>' +
@@ -3430,7 +3483,7 @@ function initDemSmartBar(){
 
 function demandMobileList(rows, groups){
   function cards(list){
-    return list.map(function(d){ return cardHTML(d, { noDrag: true }); }).join("");
+    return list.map(function(d){ return cardHTML(d, { noDrag: true, batch: true }); }).join("");
   }
   var body;
   if(demSmart.group === "none"){
@@ -3469,8 +3522,263 @@ function demandMobileList(rows, groups){
     : "";
   return '<div class="dem-mob-list">' + body + more + '</div>';
 }
+/* ---------- 列表批量操作：勾选后统一通过 / 驳回 / 调优先级 / 换评审人 / 换项目 ---------- */
+var demSelected = {};
+var demBatchEl = null;
+function demSelectedIds(){
+  return Object.keys(demSelected);
+}
+function demSelectedItems(){
+  return demSelectedIds().map(findDemand).filter(Boolean);
+}
+function clearDemSelected(){
+  demSelected = {};
+  syncDemCheckboxes();
+}
+function pruneDemSelection(){
+  var known = {};
+  demands.forEach(function(d){ known[d.id] = 1; });
+  Object.keys(demSelected).forEach(function(id){ if(!known[id]) delete demSelected[id]; });
+}
+function demBatchBarHTML(){
+  return '<span class="dem-batch-count" data-dem-batch-count></span>'
+    + '<button class="btn sm" type="button" data-dem-batch-rej>驳回</button>'
+    + '<button class="btn sm primary" type="button" data-dem-batch-pass>通过</button>'
+    + '<button class="btn sm" type="button" data-dem-batch-pri>优先级</button>'
+    + '<button class="btn sm" type="button" data-dem-batch-more aria-haspopup="true" aria-expanded="false">更多</button>'
+    + '<button class="icon-btn sm dem-batch-x" type="button" data-dem-batch-clear aria-label="取消选择" title="取消选择">' + icon("close", 14) + '</button>';
+}
+function ensureDemBatchBar(){
+  if(demBatchEl && demBatchEl.isConnected) return demBatchEl;
+  var page = $("demandsPage");
+  if(!page) return null;
+  demBatchEl = document.createElement("div");
+  demBatchEl.className = "dem-batch";
+  demBatchEl.hidden = true;
+  demBatchEl.innerHTML = demBatchBarHTML();
+  demBatchEl.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-batch-clear]")){ clearDemSelected(); return; }
+    if(e.target.closest("[data-dem-batch-pass]")){ demBatchPass(); return; }
+    if(e.target.closest("[data-dem-batch-rej]")){ demBatchReject(); return; }
+    if(e.target.closest("[data-dem-batch-pri]")){ demBatchPriority(e.target.closest("[data-dem-batch-pri]")); return; }
+    if(e.target.closest("[data-dem-batch-more]")){ demBatchMore(e.target.closest("[data-dem-batch-more]")); return; }
+  });
+  page.appendChild(demBatchEl);
+  return demBatchEl;
+}
+function syncDemBatchBar(){
+  var n = demSelectedIds().length;
+  var bar = n ? ensureDemBatchBar() : demBatchEl;
+  if(!bar) return;
+  var show = n > 0 && !demWork.active && listPrefs.viewMode("demand-pool") === "table";
+  bar.hidden = !show;
+  var count = bar.querySelector("[data-dem-batch-count]");
+  if(count) count.innerHTML = "已选 <b>" + n + "</b> 条";
+}
+function syncDemCheckboxes(){
+  if(demandBody){
+    var boxes = demandBody.querySelectorAll("[data-dem-check]");
+    var all = boxes.length > 0, any = false;
+    Array.prototype.forEach.call(boxes, function(b){
+      var on = !!demSelected[b.dataset.demCheck];
+      b.checked = on;
+      var card = b.closest(".bkl-card");
+      if(card) card.classList.toggle("is-picked", on);
+      if(on) any = true; else all = false;
+    });
+    var head = demandBody.querySelector("[data-dem-check-all]");
+    if(head){ head.checked = all; head.indeterminate = !all && any; }
+  }
+  syncDemBatchBar();
+}
+function demBatchResults(rs){
+  var done = 0, errs = [];
+  (rs || []).forEach(function(r){ if(r && r.ok) done++; else if(r) errs.push(r.error || "网络异常"); });
+  return { done:done, failed:errs.length, err:errs[0] || "" };
+}
+function demBatchFinish(rs){
+  var s = demBatchResults(rs);
+  if(!s.done && s.failed) toast("批量操作失败：" + s.err, "bad");
+  else if(s.failed) toast("已完成 " + s.done + " 条，" + s.failed + " 条失败：" + s.err, "warn");
+  else toast("已完成 " + s.done + " 条", "fs");
+  clearDemSelected();
+  refreshDemandsInline();
+  refreshDemandConfirmBadge();
+}
+function demBatchPost(items, path, body){
+  return Promise.all(items.map(function(d){
+    return API.post(path(d), body(d)).then(function(){ return { ok:true }; })
+      .catch(function(ex){ return { ok:false, error:(ex && ex.message) || "网络异常" }; });
+  }));
+}
+function demBatchSeqPost(items, path, body){
+  var out = [];
+  return items.reduce(function(p, d){
+    return p.then(function(){
+      return API.post(path(d), body(d)).then(function(){ out.push({ ok:true }); })
+        .catch(function(ex){ out.push({ ok:false, error:(ex && ex.message) || "网络异常" }); });
+    });
+  }, Promise.resolve()).then(function(){ return out; });
+}
+function demBatchPass(){
+  var all = demSelectedItems();
+  var list = all.filter(function(d){ return d.status === "review" && canReviewDemand(d); });
+  if(!list.length){ toast("所选需求里没有可评审通过的待评审需求", "warn"); return; }
+  var skip = all.length - list.length;
+  UI.showConfirm({
+    title:"批量通过评审？",
+    msg:"将把 " + list.length + " 条待评审需求标记为「已通过」，并通知提交人。"
+      + (skip ? "<br>其余 " + skip + " 条状态或权限不符，会跳过。" : ""),
+    okText:"通过 " + list.length + " 条"
+  }).then(function(ok){
+    if(!ok) return;
+    demBatchPost(list,
+      function(d){ return "/api/demands/" + encodeURIComponent(d.id) + "/pass"; },
+      function(d){ return { revision:d.revision }; })
+      .then(demBatchFinish);
+  });
+}
+function demBatchReject(){
+  var all = demSelectedItems();
+  var list = all.filter(function(d){ return d.status === "review" && canReviewDemand(d); });
+  if(!list.length){ toast("所选需求里没有可驳回的待评审需求", "warn"); return; }
+  var skip = all.length - list.length;
+  UI.showPrompt({
+    title:"批量驳回 " + list.length + " 条需求",
+    desc:"将写入同一条拒绝原因并关闭这些需求。" + (skip ? "其余 " + skip + " 条状态或权限不符，会跳过。" : ""),
+    label:"拒绝原因（必填）", required:true, multiline:true, maxLength:500,
+    okText:"驳回 " + list.length + " 条"
+  }).then(function(note){
+    if(note == null) return;
+    demBatchPost(list,
+      function(d){ return "/api/demands/" + encodeURIComponent(d.id) + "/rej"; },
+      function(d){ return { revision:d.revision, note:note }; })
+      .then(demBatchFinish);
+  });
+}
+function demBatchPriority(anchor){
+  var all = demSelectedItems();
+  var list = all.filter(demInlineWritable);
+  if(!list.length){ toast("所选需求里没有可调整优先级的需求", "warn"); return; }
+  var menu = document.createElement("div");
+  menu.className = "menu";
+  menu.style.minWidth = "168px";
+  menu.innerHTML = '<div class="menu-title">批量设置优先级</div>' + PRIORITIES.map(function(p){
+    return '<button class="menu-item" type="button" data-dem-batch-pri-opt="' + p + '">'
+      + '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(priColor(p)) + '"></span>'
+      + p + ' · ' + esc(priName(p)) + '</button>';
+  }).join("");
+  UI.openPop(menu, anchor, { align:"left", width:190, onClose:function(){ menu.remove(); } });
+  menu.addEventListener("click", function(e){
+    var b = e.target.closest("[data-dem-batch-pri-opt]");
+    if(!b) return;
+    UI.closeAllPops();
+    var pri = b.dataset.demBatchPriOpt;
+    demBatchPost(list,
+      function(d){ return "/api/demands/" + encodeURIComponent(d.id) + "/priority"; },
+      function(d){ return { revision:d.revision, priority:pri }; })
+      .then(demBatchFinish);
+  });
+  var first = menu.querySelector(".menu-item");
+  if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
+}
+function demBatchOneProject(list, action){
+  var reqId = list[0] && list[0].reqId;
+  if(reqId && list.every(function(d){ return d.reqId === reqId; })) return reqId;
+  toast("批量" + action + "时，请只选择同一项目的需求", "warn");
+  return null;
+}
+function demBatchMore(anchor){
+  var all = demSelectedItems();
+  var menu = document.createElement("div");
+  menu.className = "menu";
+  menu.style.minWidth = "180px";
+  menu.innerHTML = '<div class="menu-title">更多批量操作</div>'
+    + '<button class="menu-item" type="button" data-dem-batch-reviewer>更换评审人</button>'
+    + '<button class="menu-item" type="button" data-dem-batch-move>移动到项目</button>';
+  UI.openPop(menu, anchor, { align:"right", width:200, onClose:function(){ menu.remove(); } });
+  menu.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-batch-reviewer]")){
+      UI.closeAllPops();
+      var list = all.filter(demInlineWritable);
+      if(!list.length){ toast("所选需求里没有可更换评审人的需求", "warn"); return; }
+      var reqId = demBatchOneProject(list, "更换评审人");
+      if(!reqId) return;
+      demReviewerMenu(anchor, { reqId:reqId, reviewerUserId:"", reviewerName:"" }, function(next, name){
+        demBatchPost(list,
+          function(d){ return "/api/demands/" + encodeURIComponent(d.id) + "/reviewer"; },
+          function(d){ return { revision:d.revision, reviewerUserId:next || null }; })
+          .then(demBatchFinish);
+      });
+      return;
+    }
+    if(e.target.closest("[data-dem-batch-move]")){
+      UI.closeAllPops();
+      var list2 = all.filter(demandProjectMovable);
+      if(!list2.length){ toast("所选需求里没有可更换所属项目的需求", "warn"); return; }
+      var reqId2 = demBatchOneProject(list2, "移动项目");
+      if(!reqId2) return;
+      openProjectScope(anchor, {
+        mode:"owner", value:reqId2, title:"批量移动到项目",
+        projects:demandMoveTargets(reqId2),
+        isProjectDisabled:function(req){ return !canEditReq(req.id); },
+        onChange:function(targetReqId){
+          if(targetReqId === reqId2) return;
+          demBatchMove(list2, targetReqId);
+        }
+      });
+    }
+  });
+}
+function demBatchMove(list, targetReqId){
+  var targetName = reqNameById(targetReqId) || targetReqId;
+  Promise.all(list.map(function(d){
+    return API.get("/api/demands/" + encodeURIComponent(d.id) + "/move-preview", { reqId:targetReqId })
+      .then(function(pv){ return { d:d, pv:pv || {} }; })
+      .catch(function(ex){ return { d:d, error:(ex && ex.message) || "读取迁移范围失败" }; });
+  })).then(function(rs){
+    var bad = rs.filter(function(r){ return r.error || (r.pv.blockers || []).filter(Boolean).length; });
+    if(bad.length){
+      var lines = bad.map(function(r){
+        var why = r.error || (r.pv.blockers || []).filter(Boolean).join("；");
+        return "· " + esc(r.d.title) + "：" + esc(why);
+      });
+      UI.showConfirm({
+        title:"有需求不能迁移",
+        msg:"以下 " + bad.length + " 条需求存在阻断项，本次不会移动任何条目：<br>" + lines.join("<br>"),
+        okText:"知道了", cancelText:"关闭", danger:true
+      });
+      return;
+    }
+    var tasks = 0, cases = 0, versioned = 0;
+    rs.forEach(function(r){
+      tasks += Number(r.pv.tasks) || 0;
+      cases += Number(r.pv.cases) || 0;
+      if(r.pv.versionName) versioned += 1;
+    });
+    UI.showConfirm({
+      title:"移动 " + list.length + " 条需求？",
+      msg:"将把这些需求移到「" + esc(targetName) + "」："
+        + (tasks ? "工作项 " + tasks + " 项" : "没有工作项随迁")
+        + (cases ? "、用例 " + cases + " 条" : "")
+        + " 会一起换项目并重新取号"
+        + (versioned ? "；" + versioned + " 条已排期需求的原排期会撤销" : "")
+        + "。<br>迁移立即生效，不能一键撤回。",
+      okText:"确认迁移", danger:true
+    }).then(function(ok){
+      if(!ok) return;
+      demBatchSeqPost(list,
+        function(d){ return "/api/demands/" + encodeURIComponent(d.id) + "/move"; },
+        function(d){ return { reqId:targetReqId, revision:d.revision }; })
+        .then(demBatchFinish);
+    });
+  }).catch(function(ex){
+    toast("读取迁移范围失败：" + (ex.message || "网络异常"), "bad");
+  });
+}
 function renderDemandTable(){
   var rows = demViewRows(), groups = demGroups();
+  pruneDemSelection();
   var hasCond = demFilterCount() > 0 || demSmart.preset !== "all";
   if(demandsMeta){
     /* 条数统一由页头胶囊承担；工具条不再重复 */
@@ -3488,17 +3796,21 @@ function renderDemandTable(){
   /* 手机没有横向空间容纳 8 列表格：列表模式改用看板同款需求卡，字段按卡片的标签行折叠 */
   if(isMobile()){
     demandBody.innerHTML = demandMobileList(rows, groups);
+    syncDemCheckboxes();
     return;
   }
   var cols = listPrefs.columns("demand-pool"), labels = listPrefs.labels("demand-pool");
   var numCols = { expectDate:1, proposedDate:1, wsjf:1, createdAt:1 };
+  function pickCell(d){
+    return '<td class="dem-pick-col"><input type="checkbox" data-dem-check="' + esc(d.id) + '" aria-label="选择「' + esc(d.title) + '」"></td>';
+  }
   function rowHTML(d, grouped){
-    return '<tr' + (grouped ? ' class="dem-group-item-row"' : '') + '>' + cols.map(function(k){
+    return '<tr' + (grouped ? ' class="dem-group-item-row"' : '') + '>' + pickCell(d) + cols.map(function(k){
       return '<td' + (numCols[k] ? ' class="num"' : '') + '>' + demandCell(d, k) + '</td>';
     }).join("")
       + '<td><span class="demand-row-acts">' + demandActs(d, { subtle: true }) + '</span></td></tr>';
   }
-  var colspan = cols.length + 1;
+  var colspan = cols.length + 2;
   function groupHead(g){
     var collapsed = !!demSmart.collapsed["$" + g.key];
     return '<tr class="dem-group-row"><td colspan="' + colspan + '"><button type="button" class="dem-group-toggle" data-dem-group-toggle="' + esc(g.key) + '" aria-expanded="' + (!collapsed) + '">' +
@@ -3538,8 +3850,10 @@ function renderDemandTable(){
       demands.length + ' / 共 ' + demandTotal + ' 条）</button></td></tr>';
   }
   demandBody.innerHTML = '<section class="manager-panel"><div class="tbl-wrap"><table class="manager-tbl">'
-    + '<thead><tr>' + cols.map(function(k){ return '<th' + (numCols[k] ? ' class="num"' : '') + '>' + esc(labels[k] || k) + '</th>'; }).join("") + '<th>操作</th></tr></thead>'
+    + '<thead><tr><th class="dem-pick-col"><input type="checkbox" data-dem-check-all aria-label="全选当前视图"></th>'
+    + cols.map(function(k){ return '<th' + (numCols[k] ? ' class="num"' : '') + '>' + esc(labels[k] || k) + '</th>'; }).join("") + '<th>操作</th></tr></thead>'
     + '<tbody>' + body + '</tbody></table></div></section>';
+  syncDemCheckboxes();
 }
 
 /* ---------- 甘特渲染（阶段区间；并行阶段分 lane，缺口用虚线） ---------- */
@@ -3762,7 +4076,7 @@ function demgLegendHTML(){
   }).join("") +
   '<span class="gl-item"><i class="demg-legend-gap"></i>缺口</span>' +
   '<span class="gl-item"><i class="demg-legend-expect"></i>期望交付</span>' +
-  '<span class="gantt-legend-hint">阶段取自真实记录，缺失不补 0 天</span>' +
+  '<span class="gantt-legend-hint">阶段取自真实记录，缺失不补 0 天；测试段按开始/结束测试窗口</span>' +
   '<button class="label-help demg-help-btn" type="button" data-demg-help aria-label="查看各阶段统计方法" title="各阶段怎么算">' +
     icon("helpCircle", 13) +
   '</button>';
@@ -5459,7 +5773,10 @@ function loadDemandHours(layer, id){
     var count = Number(h.taskCount) || 0;
     var est = Number(h.estimateMinutes) || 0;
     var act = Number(h.actualMinutes) || 0;
-    if(meta) meta.textContent = count ? count + " 个工作项 · " + (h.estimatedCount || 0) + " 项已估" : "";
+    if(meta) meta.textContent = count
+      ? count + " 个工作项 · " + (h.estimatedCount || 0) + " 项已估"
+        + (Number(h.openTestTasks) ? " · " + h.openTestTasks + " 项测试中" : "")
+      : "";
     if(!count){
       box.innerHTML = '<p class="read-empty">还没有关联工作项；拆分后才能统计阶段工时。</p>';
       return;
@@ -5483,26 +5800,99 @@ function loadDemandHours(layer, id){
     var rows = STAGE_META.map(function(m){
       var se = Number(h[m.key + "EstimateMinutes"]) || 0;
       var sa = Number(h[m.key + "ActualMinutes"]) || 0;
+      var pending = m.key === "test" && !sa && Number(h.openTestTasks) > 0;
       return '<tr>'
         + '<td><span class="dem-hours-name"><i style="background:' + m.color + '"></i>' + esc(m.name)
         + '<small>' + esc(m.note) + '</small></span></td>'
         + '<td class="num">' + demHoursValue(se) + '</td>'
-        + '<td class="num"><b>' + demHoursValue(sa) + '</b></td>'
-        + '<td class="num">' + demHoursPct(sa, act) + '</td>'
-        + '<td class="num ' + demHoursDeltaTone(sa, se) + '">' + demHoursDelta(sa, se) + '</td></tr>';
+        + '<td class="num">' + (pending ? '<b class="warn-text">测试中</b>' : '<b>' + demHoursValue(sa) + '</b>') + '</td>'
+        + '<td class="num">' + (pending ? '<span class="muted">暂不结算</span>' : demHoursPct(sa, act)) + '</td>'
+        + '<td class="num ' + demHoursDeltaTone(sa, se) + '">' + (pending ? "—" : demHoursDelta(sa, se)) + '</td></tr>';
     }).join("");
     var table = '<div class="tbl-wrap"><table class="dem-hours-tbl"><thead><tr>'
       + '<th>阶段</th><th class="num">预计</th><th class="num">实际</th><th class="num">实际占比</th><th class="num">偏差</th>'
       + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
     var notes = [];
     if(!act) notes.push("还没有已结束的计时，拆分要等第一条计时产生。");
+    if(Number(h.openTestTasks))
+      notes.push(h.openTestTasks + " 个工作项的测试轮次还在进行，暂不结算；结束测试后按计时日期回填。");
     if(Number(h.unestimatedCount))
       notes.push(h.unestimatedCount + " 项没有预估，未按 0 计入偏差；补齐预计后偏差才完整。");
-    notes.push("产品 / 设计按需求类工作项的计时近似；测试按「提测 → 测试结束」的自然日窗口；史诗只做分组，不计入工时。");
+    notes.push("产品 / 设计按需求类工作项的计时近似；测试按「开始测试 → 测试结束」的自然日窗口；史诗只做分组，不计入工时。");
     box.innerHTML = kpis + bar + table + '<p class="foot-note">' + notes.map(esc).join(" ") + '</p>';
   }).catch(function(){
     if(!layer.isConnected || !box.isConnected) return;
     box.innerHTML = '<p class="read-empty">工时加载失败</p>';
+  });
+}
+/* 需求详情生命周期：阶段口径与需求池甘特一致，首次切到页签时懒加载 */
+var DEM_LIFE_STAGES = [
+  { key:"review",   name:"评审", note:"创建 → 最后一次评审通过" },
+  { key:"plan",     name:"排期", note:"评审通过 → 最后一次排期或调期" },
+  { key:"design",   name:"设计", note:"关联文档最早创建 → 最晚发布" },
+  { key:"dev",      name:"开发", note:"工作项首次开工 → 全部完成" },
+  { key:"test",     name:"测试", note:"开始测试 → 测试结束，与阶段工时同口径" },
+  { key:"complete", name:"完成", note:"工作项与用例都通过" },
+  { key:"release",  name:"发布", note:"成功生产发布中的需求快照" }
+];
+function demLifeDays(a, b){
+  var da = a ? new Date(a + "T00:00:00") : null;
+  var db = b ? new Date(b + "T00:00:00") : null;
+  if(!da || !db || isNaN(da) || isNaN(db)) return 0;
+  return Math.max(1, Math.round((db - da) / 86400000) + 1);
+}
+function demLifeStageRows(timeline){
+  var byStage = {};
+  (timeline.stages || []).forEach(function(s){ byStage[s.stage] = s; });
+  return DEM_LIFE_STAGES.map(function(meta){
+    var s = byStage[meta.key];
+    var dot = '<i style="background:' + demStageColor(meta.key) + '"></i>';
+    if(!s){
+      return '<li class="dem-life-row is-empty"><span class="dem-life-dot">' + dot + '</span>'
+        + '<span class="dem-life-name">' + esc(meta.name) + '</span>'
+        + '<span class="dem-life-range">无记录</span></li>';
+    }
+    var days = s.point ? "单点" : (demLifeDays(s.start, s.end) + " 天" + (s.open ? "+" : ""));
+    var badge = s.open ? '<span class="dem-life-badge is-open">进行中</span>'
+      : (s.point ? '<span class="dem-life-badge">单点</span>' : "");
+    return '<li class="dem-life-row' + (s.open ? ' is-open' : '') + '">'
+      + '<span class="dem-life-dot">' + dot + '</span>'
+      + '<span class="dem-life-name">' + esc(meta.name) + '</span>'
+      + '<span class="dem-life-range">' + esc(s.start) + ' → ' + esc(s.end) + '</span>'
+      + '<span class="dem-life-days">' + days + '</span>' + badge
+      + '<small>' + esc(meta.note) + '</small></li>';
+  }).join("");
+}
+function loadDemandLifecycle(layer, id){
+  var box = layer.querySelector("#demandLifeBody");
+  var span = layer.querySelector("#demLifeSpan");
+  if(!box || layer.__demLifeLoaded || layer.__demLifeLoading) return;
+  layer.__demLifeLoading = true;
+  API.get("/api/demands/" + encodeURIComponent(id) + "/timeline").then(function(t){
+    layer.__demLifeLoading = false;
+    if(!layer.isConnected || !box.isConnected) return;
+    layer.__demLifeLoaded = true;
+    t = t || {};
+    if(span && t.start && t.end) span.textContent = t.start + " → " + t.end + " · " + (Number(t.days) || demLifeDays(t.start, t.end)) + " 天";
+    var docCount = Number(t.docCount) || 0, docPublished = Number(t.docPublished) || 0;
+    var taskCount = Number(t.taskCount) || 0, taskDone = Number(t.taskDone) || 0;
+    var caseCount = Number(t.caseCount) || 0, casePending = Number(t.casePending) || 0;
+    var releases = (t.releaseRecords || []).length;
+    var chips = [
+      ["文档", docCount ? docPublished + " / " + docCount + " 已发布" : "未关联"],
+      ["工作项", taskCount ? taskDone + " / " + taskCount + " 完成" : "未拆分"],
+      ["用例", caseCount ? (caseCount - casePending) + " / " + caseCount + " 可用" : "未关联"],
+      ["发布", releases ? releases + " 条发布记录" : "暂无"]
+    ].map(function(c){
+      return '<div class="dem-life-chip"><span>' + c[0] + '</span><b>' + esc(c[1]) + '</b></div>';
+    }).join("");
+    box.innerHTML = '<div class="dem-life-chips">' + chips + '</div>'
+      + '<ul class="dem-life-list">' + demLifeStageRows(t) + '</ul>'
+      + '<p class="foot-note">阶段取自真实记录，没有记录就不画，也不补 0 天；进行中的阶段画到今天。测试段与阶段工时同口径，进行中的测试轮次在工时里暂不结算，结束测试后按计时日期回填。</p>';
+  }).catch(function(){
+    layer.__demLifeLoading = false;
+    if(!layer.isConnected || !box.isConnected) return;
+    box.innerHTML = '<p class="read-empty">生命周期加载失败</p>';
   });
 }
 /* 需求详情里工作项数量或计时变化后，交付表与工时卡一起刷新 */
@@ -5899,8 +6289,23 @@ function demandCommentToTask(layer, id, commentId){
   });
 }
 
+/* 需求评论可能藏在回复层里：按 id 找完整对象，删除前判断是否已转工作项 */
+function demandCommentById(layer, commentId){
+  var found = null;
+  function walk(c){
+    if(found) return;
+    if(String(c.id) === String(commentId)){ found = c; return; }
+    (c.replies || []).forEach(walk);
+  }
+  ((layer && layer.__demComments) || []).forEach(walk);
+  return found;
+}
 function deleteDemandComment(layer, id, commentId){
-  UI.showConfirm({ title: "删除评论", msg: "删除后不可恢复；顶层评论会连同回复一起删除。", okText: "删除评论", danger: true }).then(function(ok){
+  var c = demandCommentById(layer, commentId);
+  var msg = c && c.taskId
+    ? "这条评论已转为工作项，删除后不可恢复，与工作项的转项记录也将丢失。"
+    : "删除后不可恢复；顶层评论会连同回复一起删除。";
+  UI.showConfirm({ title: "删除评论", msg: msg, okText: "删除评论", danger: true }).then(function(ok){
     if(!ok) return;
     API.del("/api/demands/" + encodeURIComponent(id) + "/comments/" + encodeURIComponent(commentId)).then(function(){
       loadDemandComments(layer, id);
@@ -7446,6 +7851,7 @@ function renderDemandDetail(d, opts){
     + '</div>'
     + '<div class="drawer-tabs demand-tabs" role="tablist">'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="overview" aria-selected="true">概览</button>'
+    +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="life" aria-selected="false">生命周期</button>'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="delivery" aria-selected="false">交付 <span class="tab-cnt" id="tabDeliveryCount"></span></button>'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="rel" aria-selected="false">关联</button>'
     +   '<button class="drawer-tab" type="button" role="tab" data-dem-tab="comments" aria-selected="false">评论 <span class="tab-cnt" id="tabCommentCount"></span></button>'
@@ -7516,6 +7922,12 @@ function renderDemandDetail(d, opts){
           + '</div>'
           + '</div>'
         : '<p class="foot-note">当前为只读：只有项目可写或可测试成员可以参与讨论。</p>')
+    +     '</section>'
+    +   '</div>'
+    +   '<div class="drawer-pane" data-dem-pane="life" hidden>'
+    +     '<section class="read-card">'
+    +       '<div class="read-card-head"><h3>生命周期</h3><span class="read-cnt" id="demLifeSpan"></span></div>'
+    +       '<div class="dem-life" id="demandLifeBody"><p class="read-empty">加载中…</p></div>'
     +     '</section>'
     +   '</div>'
     +   '<div class="drawer-pane" data-dem-pane="delivery" hidden>'
@@ -7725,6 +8137,7 @@ function renderDemandDetail(d, opts){
     layer.querySelectorAll("[data-dem-pane]").forEach(function(p){ p.hidden = p.dataset.demPane !== name; });
     var body = layer.querySelector("#demandDetailBody");
     if(body) body.scrollTop = 0;
+    if(name === "life") loadDemandLifecycle(layer, id);
   }
   layer.addEventListener("click", function(e){
     if(e.target.closest("[data-dem-x]")){ if(demandInlineDesc) demandEndInlineDesc(false); UI.closeModal(layer); return; }
@@ -8412,6 +8825,24 @@ if(demandBody) demandBody.addEventListener("click", function(e){
     showDemandDetail(card.dataset.demCard);
   }
 });
+if(demandBody) demandBody.addEventListener("change", function(e){
+  var head = e.target.closest("[data-dem-check-all]");
+  if(head){
+    var on = !!head.checked;
+    var boxes = demandBody.querySelectorAll("[data-dem-check]");
+    Array.prototype.forEach.call(boxes, function(b){
+      if(on) demSelected[b.dataset.demCheck] = true;
+      else delete demSelected[b.dataset.demCheck];
+    });
+    syncDemCheckboxes();
+    return;
+  }
+  var cb = e.target.closest("[data-dem-check]");
+  if(!cb) return;
+  if(cb.checked) demSelected[cb.dataset.demCheck] = true;
+  else delete demSelected[cb.dataset.demCheck];
+  syncDemCheckboxes();
+});
 /* 列表形态的行可键盘打开，与鼠标点击同一入口 */
 if(demandBody){
   demandBody.addEventListener("keydown", function(e){
@@ -8489,10 +8920,78 @@ if(demandBody){
 /* ---------- 卡片拖动：跨列状态流转（项目写权限；状态机同按钮） ---------- */
 
 function allowedDrop(from, to, canSchedule){
+  /* 同列落点 = 手动排序，始终允许（写权限在 dragstart 已校验） */
+  if(from === to) return true;
   if(from === "review") return to === "pass" || to === "closed";
   if(from === "pass") return (to === "plan" && canSchedule) || to === "review";
   if(from === "plan") return to === "pass" && canSchedule;
   return false;
+}
+/* 同列拖拽：在悬停卡片所在分组（无分组则整列）内计算新位置，再把需求挪到全局顺序的对应位置 */
+function demReorderIds(status, dragId, hoverCard, after, laneEl){
+  var col = demandBody.querySelector('.bkl-col[data-col="' + status + '"]');
+  if(!col) return null;
+  var lane = laneEl || (hoverCard ? hoverCard.closest(".bkl-lane") : null);
+  var cards = Array.prototype.slice.call(col.querySelectorAll(".bkl-card"));
+  if(lane) cards = cards.filter(function(c){ return c.closest(".bkl-lane") === lane; });
+  var laneIds = cards.map(function(c){ return c.dataset.cardId; });
+  var from = laneIds.indexOf(dragId);
+  if(from !== -1) laneIds.splice(from, 1);
+  if(hoverCard && hoverCard.dataset.cardId === dragId) return null;
+  var beforeId = null;
+  if(hoverCard){
+    var hi = laneIds.indexOf(hoverCard.dataset.cardId);
+    if(hi !== -1) beforeId = after ? (laneIds[hi + 1] || null) : laneIds[hi];
+  }
+  var full = demLoadedIds(status).filter(function(id){ return id !== dragId; });
+  var at = beforeId ? full.indexOf(beforeId) : -1;
+  if(at === -1){
+    /* 落在分组空白处或分组末尾：插到该组最后一张卡之后 */
+    at = full.length;
+    for(var i = laneIds.length - 1; i >= 0; i--){
+      var pi = full.indexOf(laneIds[i]);
+      if(pi !== -1){ at = pi + 1; break; }
+    }
+  }
+  if(at < 0) at = full.length;
+  full.splice(at, 0, dragId);
+  return full;
+}
+function demLoadedIds(status){
+  var col = demandBoard && demandBoard[status];
+  if(!col) return [];
+  return (col.items || []).concat(demandColExtra[status] || []).map(function(d){ return d.id; });
+}
+function applyDemBoardOrder(status, ids){
+  var col = demandBoard && demandBoard[status];
+  if(!col) return;
+  var byId = {};
+  (col.items || []).concat(demandColExtra[status] || []).forEach(function(d){ byId[d.id] = d; });
+  var ordered = ids.map(function(id){ return byId[id]; }).filter(Boolean);
+  if(ordered.length !== ids.length) return;
+  col.items = ordered;
+  demandColExtra[status] = [];
+  demands = [];
+  COLS.forEach(function(c){
+    var x = demandBoard[c[0]];
+    if(x) demands = demands.concat(x.items || [], demandColExtra[c[0]] || []);
+  });
+  saveDemandCache("board");
+  render();
+}
+function demSubmitReorder(status, ids){
+  if(!ids || ids.length < 2) return;
+  applyDemBoardOrder(status, ids);
+  API.post("/api/demands/reorder", { status: status, ids: ids }).catch(function(ex){
+    toast("排序保存失败：" + (ex.message || "网络异常"), "bad");
+    reloadDemands();
+  });
+}
+function clearDemDropMarks(){
+  demandBody.querySelectorAll(".bkl-card.is-drop-before,.bkl-card.is-drop-after").forEach(function(c){
+    c.classList.remove("is-drop-before");
+    c.classList.remove("is-drop-after");
+  });
 }
 function clearColOver(){
   demandBody.querySelectorAll(".bkl-col").forEach(function(c){
@@ -8545,6 +9044,7 @@ if(demandBody){
       c.classList.remove("bkl-col-over");
       c.classList.remove("bkl-col-no");
     });
+    clearDemDropMarks();
     dragOverCol = col ? col.dataset.col : null;
     if(!col) return;
     /* 非法列也要 preventDefault：否则 drop 不触发，用户得不到“为什么不让我放”的提示 */
@@ -8556,20 +9056,51 @@ if(demandBody){
     }
     e.dataTransfer.dropEffect = "move";
     col.classList.add("bkl-col-over");
+    /* 同列拖动：在目标卡片上给出插入位置线 */
+    if(dragSrc.status === col.dataset.col){
+      var card = e.target.closest(".bkl-card");
+      if(card && card.dataset.cardId !== dragSrc.id){
+        var lane = card.closest(".bkl-lane");
+        var dragCard = Array.prototype.slice.call(col.querySelectorAll(".bkl-card")).filter(function(c){ return c.dataset.cardId === dragSrc.id; })[0];
+        var sameLane = (dragCard ? dragCard.closest(".bkl-lane") : null) === lane;
+        if(sameLane){
+          var r = card.getBoundingClientRect();
+          card.classList.add(e.clientY > r.top + r.height / 2 ? "is-drop-after" : "is-drop-before");
+        }
+      }
+    }
   });
   demandBody.addEventListener("drop", function(e){
     var col = e.target.closest(".bkl-col");
     clearColOver();
+    clearDemDropMarks();
     if(!dragSrc || !col) return;
     var src = dragSrc;
     dragSrc = null;
     dragOverCol = null;
     if(!allowedDrop(src.status, col.dataset.col, src.canSchedule)){ dropDenied(src.status, col.dataset.col, src.canSchedule); return; }
     e.preventDefault();
+    if(src.status === col.dataset.col){
+      if(demSmart.sort !== "default" && demSmart.sort !== "rank"){
+        toast("当前按「" + (DEM_SORT_LABELS[demSmart.sort] || demSmart.sort) + "」排序，拖拽只调整手动顺序；请先在「显示 → 排序」选择默认排序或手动排序", "warn");
+        return;
+      }
+      var card = e.target.closest(".bkl-card");
+      if(card && card.dataset.cardId === src.id) return;
+      var after = false;
+      if(card){
+        var r = card.getBoundingClientRect();
+        after = e.clientY > r.top + r.height / 2;
+      }
+      var ids = demReorderIds(src.status, src.id, card, after, e.target.closest(".bkl-lane"));
+      if(ids) demSubmitReorder(src.status, ids);
+      return;
+    }
     applyDrop(src, col.dataset.col);
   });
   demandBody.addEventListener("dragend", function(e){
     clearColOver();
+    clearDemDropMarks();
     var card = e.target.closest(".bkl-card");
     if(card) card.classList.remove("bkl-dragging");
     /* 某些浏览器在非法落点不派发 drop：dragend 兜底，保证用户始终拿到原因 */

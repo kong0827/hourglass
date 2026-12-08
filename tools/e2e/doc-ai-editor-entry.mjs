@@ -323,7 +323,8 @@ try{
     await evaluate(`document.querySelector(".rda-card [data-rda='replace']").click(); true`);
     await waitFor(`document.getElementById("reqDocSaved").textContent.indexOf("未保存") >= 0`, "替换后置脏", 6000);
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`!document.getElementById("reqDocSaved").classList.contains("is-dirty")`, "保存完成", 12000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && !el.classList.contains("is-dirty") && !el.classList.contains("is-saving"); })()`, "保存完成", 12000);
     const saved = await apiGet("/api/req-docs/" + doc.id);
     assert(String(saved && saved.content).indexOf("Enter production canary") >= 0, "正文已落库翻译结果");
 
@@ -368,7 +369,7 @@ try{
     })()`);
     assert(/AI 写作/.test(slash.text) && /格式/.test(slash.text), "斜杠菜单分 AI 写作 / 格式两组");
     assert(/AI 续写/.test(slash.text) && /AI 翻译上一段/.test(slash.text), "AI 组包含续写/翻译上一段");
-    assert(slash.count === 13, "菜单共 13 项（5 AI + 8 格式）：" + slash.count);
+    assert(slash.count === 19, "菜单共 19 项（5 AI + 8 格式 + 6 插入）：" + slash.count);
 
     await evaluate(`document.querySelector("#rdeSlashMenu [data-rds-i='0']").click(); true`);
     await waitFor(`(() => { const el = document.querySelector(".rda-card"); return !!el && !el.hidden
@@ -381,7 +382,8 @@ try{
     await evaluate(`document.querySelector(".rda-card [data-rda='insert']").click(); true`);
     await waitFor(`document.getElementById("reqDocSaved").textContent.indexOf("未保存") >= 0`, "插入后置脏", 6000);
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`!document.getElementById("reqDocSaved").classList.contains("is-dirty")`, "保存完成", 12000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && !el.classList.contains("is-dirty") && !el.classList.contains("is-saving"); })()`, "保存完成", 12000);
     const saved = await apiGet("/api/req-docs/" + docId);
     assert(String(saved && saved.content).indexOf("灰度期间每 5 分钟检查一次核心指标") >= 0, "续写内容已落库");
   });
@@ -407,8 +409,7 @@ try{
       return { vw, out };
     })()`);
     const saveBtn = bar.out.reqDocSave;
-    assert(!!saveBtn && saveBtn.shown && saveBtn.r <= bar.vw + 1 && saveBtn.l >= 0,
-      "窄屏「保存」按钮完整在视口内：" + JSON.stringify(bar));
+    assert(!!saveBtn && !saveBtn.shown, "平时不显示「保存」按钮，状态行负责提示：" + JSON.stringify(bar));
     await selectAllAndBubble();
     await evaluate(`document.querySelector("#rdeSelbar [data-rde-act='ai']").click(); true`);
     await waitFor(`(() => { const el = document.querySelector(".rda-ai-menu"); return !!el && !el.hidden; })()`, "窄屏 AI 菜单", 6000);

@@ -116,6 +116,20 @@
     eye: function (s) { return svg(s, '<path d="M2.6 10S5.4 4.8 10 4.8 17.4 10 17.4 10 14.6 15.2 10 15.2 2.6 10 2.6 10Z"/><circle cx="10" cy="10" r="2.4"/>'); },
     /* 电子表格：外框 + 表头分隔 + 行线 */
     table: function (s) { return svg(s, '<rect x="3.4" y="4" width="13.2" height="12" rx="1.6"/><path d="M3.4 7.6h13.2M8.2 7.6v8.4M13 7.6v8.4"/>'); },
+    /* 合并/拆分单元格：两格向中间合并、单格向两侧拆开 */
+    mergeCell: function (s) { return svg(s, '<rect x="3.2" y="5" width="5" height="10" rx="1"/><rect x="11.8" y="5" width="5" height="10" rx="1"/><path d="M6.4 10h7.2"/><path d="M8.4 8l2 2-2 2M11.6 8l-2 2 2 2"/>'); },
+    splitCell: function (s) { return svg(s, '<path d="M10 3.6v4.2M10 12.2v4.2"/><path d="M8 5.8l2-2.2 2 2.2M8 14.2l2 2.2 2-2.2"/><path d="M3.6 10h3M13.4 10h3"/>'); },
+    /* 单元格底色：油漆桶 + 滴落色块 */
+    fill: function (s) { return svg(s, '<path d="M7.4 4.6 13 10.2l-4.6 4.6a1.4 1.4 0 0 1-2 0L3.2 11.6a1.4 1.4 0 0 1 0-2Z"/><path d="M5.4 6.6 4 5.2"/><path d="M15.6 11.4c.8 1.2 1.2 2 1.2 2.6a1.5 1.5 0 0 1-3 0c0-.6.4-1.4 1.2-2.6Z"/>'); },
+    /* 垂直对齐：外框 + 三行线 + 内容块位置 */
+    vAlignTop: function (s) { return svg(s, '<rect x="3.6" y="4" width="12.8" height="12" rx="1.6"/><path d="M6.4 7h7.2"/><path d="M6.4 10h7.2"/><path d="M7.8 13h4.4" opacity=".35"/>'); },
+    vAlignCenter: function (s) { return svg(s, '<rect x="3.6" y="4" width="12.8" height="12" rx="1.6"/><path d="M6.4 6.4h7.2" opacity=".35"/><path d="M6.4 10h7.2"/><path d="M6.4 13.6h7.2" opacity=".35"/>'); },
+    vAlignBottom: function (s) { return svg(s, '<rect x="3.6" y="4" width="12.8" height="12" rx="1.6"/><path d="M7.8 7h4.4" opacity=".35"/><path d="M6.4 10h7.2"/><path d="M6.4 13h7.2"/>'); },
+    /* 首行表头：表头行加粗 + 底色 */
+    headerRow: function (s) { return svg(s, '<rect x="3.4" y="4" width="13.2" height="12" rx="1.6"/><path d="M3.4 8h13.2M8.2 8v8" opacity=".5"/><path d="M5.2 6h4.2" stroke-width="1.9"/>'); },
+    /* 列宽：等分 / 按内容自适应 */
+    colEven: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M7.9 4.4v11.2M12.1 4.4v11.2"/>'); },
+    colFit: function (s) { return svg(s, '<rect x="3.6" y="4.4" width="12.8" height="11.2" rx="1.4"/><path d="M6.4 7.6h2.8M6.4 10h2.8M6.4 12.4h2.8" opacity=".6"/><path d="M12.2 7.6h1.6M12.2 10h1.6M12.2 12.4h1.6" opacity=".6"/>'); },
 
     /* ---- 播放 / 暂停 ---- */
     play: function (s) { return fillSvg(s, '<path d="M6.4 4.2 15 10l-8.6 5.8Z"/>'); },

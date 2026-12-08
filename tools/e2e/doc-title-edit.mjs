@@ -277,7 +277,8 @@ try{
     await shot("title-dirty");
 
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 15000);
     assert(docTitleOf(created.html) === newTitle, "服务端标题已更新：" + docTitleOf(created.html));
     const act = sql(`SELECT COUNT(*) FROM work_activity WHERE workspace_id='${WS}' AND entity_type='requirement_doc'
       AND entity_id='${created.html}' AND detail LIKE '标题：%' AND detail LIKE '%改名%'`);
@@ -294,7 +295,8 @@ try{
     await sleep(250);
     assert((await savedText()).indexOf("未保存") !== -1, "再次改名后进入未保存状态");
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "第二次保存完成", 15000);
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "第二次保存完成", 15000);
     assert(docTitleOf(created.html) === renamedTitle, "第二次改名已落库");
     assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.html}'`) === "1", "统一快照只改标题不产生历史版本");
   });
@@ -349,8 +351,9 @@ try{
     await sleep(400);
     await evaluate(`document.querySelector('#reqFindBar [data-req-find="close"]').click(); true`);
     await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`(document.getElementById("reqDocSaved") || {}).textContent.indexOf("未保存") === -1`, "保存完成", 15000);
-    assert(docTitleOf(created.md) === newTitle, "标题与正文一起落库");
+    await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+      return !!el && el.textContent.indexOf("未保存") === -1 && !el.classList.contains("is-saving"); })()`, "保存完成", 15000);
+    assert(docTitleOf(created.md) === newTitle, "标题与正文一起落库（实际 " + docTitleOf(created.md) + "）");
     assert(sql(`SELECT content LIKE '%补一句%' FROM requirement_doc WHERE id='${created.md}'`) === "1", "正文同步落库");
     assert(sql(`SELECT COUNT(*) FROM requirement_doc_history WHERE doc_id='${created.md}'`) === "1", "正文变更留一版历史（归档原文）");
     await shot("md-title-saved");

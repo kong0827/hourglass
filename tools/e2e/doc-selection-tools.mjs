@@ -165,6 +165,8 @@ try{
     await waitFor(`!document.getElementById("reqDocEditPage").hidden && !!document.getElementById("reqDocTitle")
       && document.getElementById("reqDocTitle").value !== ""`, "编辑页与标题框就绪", 25000);
     await waitFor(`!!document.querySelector("#reqDocUniverBody canvas")`, "Univer 画布已挂载", 30000);
+    /* 画布挂载后正文模型与选区服务还要一拍就绪，早操作会让全选/格式落空 */
+    await sleep(900);
   };
   const closeEditor = async () => {
     await evaluate(`import("./js/views/requirements.js").then(m => m.tryCloseReqDocEditor()); true`);
@@ -246,8 +248,8 @@ try{
     await selectAllAndBubble();
     await evaluate(`document.querySelector('#rdeSelbar [data-rde-act="code"]').click(); true`);
     await sleep(500);
-    await evaluate(`document.getElementById("reqDocSave").click(); true`);
-    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+    /* 平时保存按钮不出现（隐藏态点击会走手动 final 链路），这里等自动保存落地 */
+    await waitFor(`/已自动保存|最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
       "格式保存完成", 15000);
     const saved = await apiGet("/api/req-docs/" + encodeURIComponent(docId));
     const content = String((saved && saved.content) || "");
@@ -264,7 +266,9 @@ try{
       return !chip.hidden && txt.textContent;
     })()`, "引用进入评论框", 5000);
     assert(/目标/.test(quoted), "引用文字包含选中内容：" + String(quoted).slice(0, 40));
-    const focused = await evaluate(`document.activeElement === document.getElementById("reqDocCommentInput")`);
+    /* 焦点由 setTimeout(60ms) 补上，紧跟引用出现时可能还没轮到 */
+    const focused = await waitFor(`document.activeElement === document.getElementById("reqDocCommentInput")`,
+      "焦点进入评论输入框", 3000);
     assert(focused === true, "焦点进入评论输入框");
     await evaluate(`(() => {
       const ta = document.getElementById("reqDocCommentInput");

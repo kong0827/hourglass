@@ -154,7 +154,10 @@
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            COALESCE(tc.task_count, 0) AS task_count,
-           COALESCE(tc.done_count, 0) AS done_count
+           COALESCE(tc.done_count, 0) AS done_count,
+           COALESCE(cc.comment_count, 0) AS comment_count,
+           COALESCE(cc.unresolved_count, 0) AS unresolved_comment_count,
+           CASE WHEN w.user_id IS NULL THEN 0 ELSE 1 END AS following
     FROM requirement_doc d
     LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
     LEFT JOIN (
@@ -166,6 +169,15 @@
         AND board_column &lt;&gt; 'canceled'
       GROUP BY req_doc_id
     ) tc ON tc.req_doc_id = d.id
+    LEFT JOIN (
+      SELECT doc_id,
+             COUNT(*) AS comment_count,
+             SUM(CASE WHEN parent_id IS NULL AND resolved_at IS NULL THEN 1 ELSE 0 END) AS unresolved_count
+      FROM req_doc_comment
+      WHERE workspace_id = #{workspaceId}
+      GROUP BY doc_id
+    ) cc ON cc.doc_id = d.id
+    LEFT JOIN req_doc_watch w ON w.doc_id = d.id AND w.workspace_id = d.workspace_id AND w.user_id = #{userId}
     WHERE <include refid="listWhere"/>
     <choose>
       <when test="keyword != null and keyword != '' and keyword.length() >= 2">
@@ -604,7 +616,10 @@
            d.content_brief AS content_brief,
            (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
            COALESCE(tc.task_count, 0) AS task_count,
-           COALESCE(tc.done_count, 0) AS done_count
+           COALESCE(tc.done_count, 0) AS done_count,
+           COALESCE(cc.comment_count, 0) AS comment_count,
+           COALESCE(cc.unresolved_count, 0) AS unresolved_comment_count,
+           CASE WHEN w.user_id IS NULL THEN 0 ELSE 1 END AS following
     FROM requirement_doc d
     JOIN doc_favorite f ON f.doc_id = d.id AND f.workspace_id = d.workspace_id AND f.user_id = #{userId}
     LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
@@ -617,6 +632,15 @@
         AND board_column &lt;&gt; 'canceled'
       GROUP BY req_doc_id
     ) tc ON tc.req_doc_id = d.id
+    LEFT JOIN (
+      SELECT doc_id,
+             COUNT(*) AS comment_count,
+             SUM(CASE WHEN parent_id IS NULL AND resolved_at IS NULL THEN 1 ELSE 0 END) AS unresolved_count
+      FROM req_doc_comment
+      WHERE workspace_id = #{workspaceId}
+      GROUP BY doc_id
+    ) cc ON cc.doc_id = d.id
+    LEFT JOIN req_doc_watch w ON w.doc_id = d.id AND w.workspace_id = d.workspace_id AND w.user_id = #{userId}
     WHERE <include refid="listWhere"/>
     ORDER BY f.created_at DESC, d.id
     LIMIT #{limit} OFFSET #{offset}
@@ -640,6 +664,40 @@
 
   <delete id="deleteFavoritesByWorkspace">
     DELETE FROM doc_favorite WHERE workspace_id = #{workspaceId}
+  </delete>
+
+  <!-- 文档关注：只允许本人关注 / 取消；重复关注幂等，通知收件人由此表 fan-out -->
+  <insert id="insertWatch">
+    INSERT IGNORE INTO req_doc_watch (doc_id, user_id, workspace_id)
+    VALUES (#{docId}, #{userId}, #{workspaceId})
+  </insert>
+
+  <delete id="deleteWatch">
+    DELETE FROM req_doc_watch WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND doc_id = #{docId}
+  </delete>
+
+  <select id="countWatch" resultType="int">
+    SELECT COUNT(*) FROM req_doc_watch
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND doc_id = #{docId}
+  </select>
+
+  <select id="selectWatcherIds" resultType="string">
+    SELECT user_id FROM req_doc_watch
+    WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+  </select>
+
+  <delete id="deleteWatchesByDoc">
+    DELETE FROM req_doc_watch WHERE workspace_id = #{workspaceId} AND doc_id = #{docId}
+  </delete>
+
+  <delete id="deleteWatchesByReq">
+    DELETE FROM req_doc_watch WHERE workspace_id = #{workspaceId}
+      AND doc_id IN (SELECT id FROM (SELECT id FROM requirement_doc
+                     WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}) t)
+  </delete>
+
+  <delete id="deleteWatchesByWorkspace">
+    DELETE FROM req_doc_watch WHERE workspace_id = #{workspaceId}
   </delete>
 
   <!-- 文档间引用：保存正文时按 hgdoc:// 解析重建；查询复用 visibilityWhere，不可见目标不进 visible 列表 -->

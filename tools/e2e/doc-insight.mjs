@@ -386,7 +386,8 @@ try{
   await click('.rda-card [data-rda="insert"]');
   await waitFor(`import("./js/views/requirements.js").then(m => m.reqDocDirty)`, "插入后标记未保存", 8000);
   await click("#reqDocSave");
-  await waitFor(`!document.getElementById("reqDocSaved").classList.contains("is-dirty")`, "保存完成", 12000);
+  await waitFor(`(() => { const el = document.getElementById("reqDocSaved");
+    return !!el && !el.classList.contains("is-dirty") && !el.classList.contains("is-saving"); })()`, "保存完成", 12000);
   const afterDoc = await apiGet("/api/req-docs/" + DOC);
   assert(String(afterDoc && afterDoc.content).indexOf("补充：锁定期间返回 423。") >= 0, "插入并保存后落到正文");
 

@@ -166,6 +166,18 @@
 [data-layout="mobile"] .page-toolbar .btn.sm,
 [data-layout="mobile"] .gantt-tools .btn.sm,
 [data-layout="mobile"] .tc-actionbar .btn.sm{height:36px;}
+/* 需求池：视图切换、看板/列表卡片动作与行内菜单在手机上都按 44px 触控目标处理 */
+[data-layout="mobile"] #demandModeSeg{height:46px;padding:1px;}
+[data-layout="mobile"] #demandModeSeg button{height:44px;min-width:44px;padding:0 12px;}
+[data-layout="mobile"] #view-demands .bkl-acts{gap:8px;}
+[data-layout="mobile"] #view-demands .bkl-acts .btn.sm{height:44px;padding:0 14px;}
+[data-layout="mobile"] .menu-item{min-height:44px;height:auto;padding-top:10px;padding-bottom:10px;}
+[data-layout="mobile"] .drawer-tab{height:44px;}
+/* 新站内信浮层：手机上贴底显示，避免盖住视图切换与项目范围；右侧让出 FAB */
+[data-layout="mobile"] .unread-bubble{
+  top:auto;bottom:calc(var(--tabbar-space) + 56px);
+  left:12px;right:88px;max-width:none;
+}
 /* FAB 悬在列表右下角：有 FAB 的页面底部预留一行，末条内容不被盖住 */
 [data-layout="mobile"] body:not([data-view="board"]):not([data-view="settings"]):not([data-view="profile"]):not([data-view="messages"]) .view{
   padding-bottom:calc(var(--tabbar-space) + 56px);
@@ -460,8 +472,13 @@ body.mob-sheet-open{overflow:hidden;}
 [data-layout="mobile"] button.mtc-chip.mtc-status:active{border-color:var(--c,var(--text-3));}
 [data-layout="mobile"] button.mtc-chip.mtc-status svg{opacity:.55;flex:0 0 auto;}
 [data-layout="mobile"] .mtc-ico{
+  position:relative;
   width:26px;height:26px;border-radius:50%;flex:0 0 auto;
   display:grid;place-items:center;background:var(--surface-sunken);color:var(--text-3);
+}
+/* 视觉 26px，热区 44px：行尾只有一个按钮，外扩不与相邻控件冲突 */
+[data-layout="mobile"] .mtc-ico::after{
+  content:"";position:absolute;left:-9px;right:-9px;top:-9px;bottom:-9px;
 }
 [data-layout="mobile"] .mtc-ico.on{background:var(--success-soft);color:var(--success-fg);}
 [data-layout="mobile"] .mtc-ico:disabled{opacity:.35;}
@@ -557,7 +574,7 @@ body.mob-sheet-open{overflow:hidden;}
 [data-layout="mobile"] .mob-col-seg::-webkit-scrollbar{display:none;}
 [data-layout="mobile"] .mob-col-btn{
   flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;
-  height:34px;padding:0 12px;border:0;border-radius:var(--r-md);
+  height:44px;padding:0 12px;border:0;border-radius:var(--r-md);
   background:transparent;color:var(--text-2);font-size:13px;font-weight:600;white-space:nowrap;
   scroll-snap-align:center;
 }
@@ -1150,9 +1167,13 @@ html[data-theme="dark"] [data-layout="mobile"] .tabbar-pill{box-shadow:var(--sha
 
 /* 看板卡片：右上只保留计时/更多，标题让出操作区 */
 [data-layout="mobile"] .mob-board-list .card-act[data-due-pop]{display:none;}
-[data-layout="mobile"] .mob-board-list .card-head{padding-right:66px;}
-[data-layout="mobile"] .mob-board-list .card-acts{top:8px;right:8px;gap:var(--space-1);}
-[data-layout="mobile"] .mob-board-list .card-act{width:26px;height:26px;}
+[data-layout="mobile"] .mob-board-list .card-head{padding-right:78px;}
+[data-layout="mobile"] .mob-board-list .card-acts{top:8px;right:8px;gap:8px;}
+/* 视觉 30px（含 1px 边框，内盒 28px），伪元素外扩 8px 把热区撑到 44px */
+[data-layout="mobile"] .mob-board-list .card-act{position:relative;width:30px;height:30px;}
+[data-layout="mobile"] .mob-board-list .card-act::after{
+  content:"";position:absolute;left:-8px;right:-8px;top:-8px;bottom:-8px;
+}
 
 /* 刘海屏安全区（viewport-fit=cover 后生效） */
 [data-layout="mobile"] .app{padding-top:env(safe-area-inset-top, 0px);}

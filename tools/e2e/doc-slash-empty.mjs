@@ -307,7 +307,7 @@ try{
 
   await section("[D] 保存后快照写入标题 1 命名样式", async () => {
     await evaluate(`document.getElementById("reqDocSave").click()`);
-    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+    await waitFor(`/已自动保存|最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
       "保存完成", 15000);
     const saved = await apiGet("/api/req-docs/" + encodeURIComponent(docIdRef.id));
     const content = String((saved && saved.content) || "");
@@ -344,7 +344,7 @@ try{
     assert(await clickSlashItem("引用块"), "点击「引用块」插入");
     await sleep(800);
     await evaluate(`document.getElementById("reqDocSave").click()`);
-    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+    await waitFor(`/已自动保存|最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
       "块保存完成", 15000);
     const saved = await apiGet("/api/req-docs/" + encodeURIComponent(docIdRef.block));
     const content = String((saved && saved.content) || "");
@@ -387,7 +387,7 @@ try{
     await waitFor(`!document.querySelector("#dlgReqRefPick.open")`, "选择器关闭", 5000);
     await sleep(800);
     await evaluate(`document.getElementById("reqDocSave").click()`);
-    await waitFor(`/最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
+    await waitFor(`/已自动保存|最后保存/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,
       "站内引用保存完成", 15000);
     const saved = await apiGet("/api/req-docs/" + encodeURIComponent(ids.source));
     const content = String((saved && saved.content) || "");

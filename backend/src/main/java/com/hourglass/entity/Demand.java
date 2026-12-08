@@ -66,6 +66,8 @@ public class Demand {
     private String createdByName;
     /** 评审人账号ID（空=未指派，进入公共可认领队列） */
     private String reviewerUserId;
+    /** 同一主状态内的手动顺序（看板拖拽排序；0=未排序，按原默认规则兜底） */
+    private Integer sortRank;
     /** 评审人显示名（非表字段，按 reviewerUserId 回填；查不到时保持 null，前端显示“未指派”） */
     private String reviewerName;
     private LocalDateTime createdAt;

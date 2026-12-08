@@ -192,22 +192,90 @@ class DemandServiceGanttTest {
     void reportsUntestedAndFailedCasesSeparatelyAndBlocksComplete() {
         Demand d = demand("plan");
         stubPage(d);
+        /* 测试段只认工作项窗口：用例执行记录里的日期不能把测试段画到别的区间 */
         when(demands.selectTaskTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "taskCount", 2, "taskDone", 2, "taskOpen", 0,
-                        "devEnd", date("2026-03-01"))));
+                        "devEnd", date("2026-03-01"),
+                        "testStart", date("2026-03-01"), "testEnd", null, "testOpen", 1)));
         when(demands.selectTaskStartTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "devStart", date("2026-02-01"))));
         when(demands.selectTestTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "caseCount", 3, "caseUntested", 1, "caseFailed", 1,
-                        "testStart", date("2026-03-02"), "testEnd", date("2026-03-04"))));
+                        "testStart", date("2026-01-01"), "testEnd", date("2026-01-02"))));
 
         DemandTimeline timeline = gantt(d);
 
         assertEquals(1, timeline.getCaseUntested());
         assertEquals(1, timeline.getCaseFailed());
         assertEquals(2, timeline.getCasePending());
-        assertTrue(stage(timeline, "test").isOpen());
-        assertEquals(LocalDate.now(), stage(timeline, "test").getEnd());
+        DemandStage test = stage(timeline, "test");
+        assertEquals(date("2026-03-01"), test.getStart());
+        assertEquals(LocalDate.now(), test.getEnd());
+        assertTrue(test.isOpen());
+        assertNull(stage(timeline, "complete"));
+    }
+
+    @Test
+    void testStageUsesTaskWindowOnlyAndIgnoresCaseRuns() {
+        Demand d = demand("plan");
+        stubPage(d);
+        when(demands.selectTaskTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "taskCount", 2, "taskDone", 2, "taskOpen", 0,
+                        "devEnd", date("2026-03-01"),
+                        "testStart", date("2026-03-02"), "testEnd", date("2026-03-06"), "testOpen", 0)));
+        when(demands.selectTaskStartTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "devStart", date("2026-02-01"))));
+        when(demands.selectTestTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "caseCount", 0, "caseUntested", 0, "caseFailed", 0,
+                        "testStart", date("2026-01-01"), "testEnd", date("2026-01-02"))));
+
+        DemandStage test = stage(gantt(d), "test");
+
+        assertEquals(date("2026-03-02"), test.getStart());
+        assertEquals(date("2026-03-06"), test.getEnd());
+        assertFalse(test.isOpen());
+    }
+
+    @Test
+    void caseRunsWithoutTaskWindowDoNotCreateTestStage() {
+        Demand d = demand("plan");
+        stubPage(d);
+        when(demands.selectTaskTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "taskCount", 1, "taskDone", 1, "taskOpen", 0,
+                        "devEnd", date("2026-03-01"))));
+        when(demands.selectTaskStartTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "devStart", date("2026-02-01"))));
+        when(demands.selectTestTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "caseCount", 2, "caseUntested", 0, "caseFailed", 0,
+                        "testStart", date("2026-03-02"), "testEnd", date("2026-03-04"))));
+
+        /* 与阶段工时一致：没有「开始测试 → 测试结束」窗口就不画测试段 */
+        assertNull(stage(gantt(d), "test"));
+    }
+
+    @Test
+    void singleTimelineReusesGanttStages() {
+        Demand d = demand("plan");
+        when(demands.selectById("D1")).thenReturn(d);
+        when(demands.selectTaskTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "taskCount", 2, "taskDone", 1, "taskOpen", 1,
+                        "devEnd", date("2026-03-01"),
+                        "testStart", date("2026-03-02"), "testEnd", null, "testOpen", 1)));
+        when(demands.selectTaskStartTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "devStart", date("2026-02-01"))));
+        when(demands.selectTestTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
+                row("demandId", "D1", "caseCount", 4, "caseUntested", 2, "caseFailed", 0)));
+
+        DemandTimeline timeline = service.timeline("W1", "U1", "D1");
+
+        assertNotNull(stage(timeline, "dev"));
+        DemandStage test = stage(timeline, "test");
+        assertEquals(date("2026-03-02"), test.getStart());
+        assertEquals(LocalDate.now(), test.getEnd());
+        assertTrue(test.isOpen());
+        assertEquals(2, timeline.getCasePending());
+        assertEquals(1, timeline.getTaskDone());
+        assertEquals(2, timeline.getTaskCount());
         assertNull(stage(timeline, "complete"));
     }
 
@@ -217,12 +285,13 @@ class DemandServiceGanttTest {
         stubPage(d);
         when(demands.selectTaskTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "taskCount", 2, "taskDone", 2, "taskOpen", 0,
-                        "devEnd", date("2026-03-01"))));
+                        "devEnd", date("2026-03-01"),
+                        "testStart", date("2026-03-02"), "testEnd", date("2026-03-04"), "testOpen", 0)));
         when(demands.selectTaskStartTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "devStart", date("2026-02-01"))));
         when(demands.selectTestTimeline(eq("W1"), anyList())).thenReturn(Collections.singletonList(
                 row("demandId", "D1", "caseCount", 3, "caseUntested", 0, "caseFailed", 0,
-                        "testStart", date("2026-03-02"), "testEnd", date("2026-03-04"))));
+                        "testStart", date("2026-01-01"), "testEnd", date("2026-01-02"))));
 
         DemandTimeline timeline = gantt(d);
 
@@ -328,6 +397,14 @@ class DemandServiceGanttTest {
         assertTrue(test.contains("AS caseUntested"), test);
         assertTrue(test.contains("AS caseFailed"), test);
         assertFalse(test.contains("AS testPending"), test);
+
+        /* 测试段几何取自工作项窗口；用例查询只负责完成判定 */
+        String taskTimeline = sql(configuration, "selectTaskTimeline", params);
+        assertTrue(taskTimeline.contains("AS testStart"), taskTimeline);
+        assertTrue(taskTimeline.contains("AS testEnd"), taskTimeline);
+        assertTrue(taskTimeline.contains("AS testOpen"), taskTimeline);
+        assertTrue(taskTimeline.contains("t.test_started_at"), taskTimeline);
+        assertTrue(taskTimeline.contains("t.test_finished_at"), taskTimeline);
 
         String release = sql(configuration, "selectDemandReleaseTimeline", params);
         assertTrue(release.contains("FROM version_release_item i"), release);

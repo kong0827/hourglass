@@ -226,6 +226,7 @@ try{
     return { withComments: rd.classList.contains("with-comments"),
       permBtn: !!rd.querySelector(".rrd-perm-btn"),
       editCta: (() => { const b = document.querySelector(".rrd-edit-cta"); return b ? b.textContent.trim() : ""; })(),
+      editCtaInBar: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!(b && b.closest("#rrdBar")); })(),
       resizer: !!rz && rz.getClientRects().length > 0,
       treeW: split ? split.style.getPropertyValue("--doc-tree-w").trim() : "",
       treeWvar: getComputedStyle(split).getPropertyValue("--doc-tree-w").trim(),
@@ -235,12 +236,14 @@ try{
       tocTab: (() => { const t = document.querySelector('[data-rsp-tab="toc"]'); return !!t && !t.hidden; })() };
   })()`);
   assert(!layout.withComments, "1440 评论默认收起，正文拿满阅读宽");
-  assert(parseFloat(layout.bodyMax) >= 900 && parseFloat(layout.bodyMax) <= 910,
-    "正文栏最大宽 908（960 纸面减两侧页边距，实际 " + layout.bodyMax + "）");
+  /* 版心默认「自适应」= 文字列上限 1320 + 左右各 24 留白；测试用全新配置，不读本机偏好 */
+  assert(Math.abs(parseFloat(layout.bodyMax) - 1368) <= 1,
+    "正文版心默认自适应（1320 + 48，实际 " + layout.bodyMax + "）");
   assert(layout.bodyW >= 720, "1440 评论收起时正文不小于 720（实际 " + layout.bodyW + "）");
   assert(layout.resizer && layout.treeWvar === "260px", "左树分隔条存在且默认 260px");
   assert(layout.commentBtn, "评论入口仍在工具栏");
-  assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0, "可见范围 chip 在标题旁、顶部工具条有「编辑」按钮（实际「" + layout.editCta + "」）");
+  assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0 && layout.editCtaInBar,
+    "可见范围 chip 在标题旁、吸顶工具条有「编辑」按钮（实际「" + layout.editCta + "」在工具条：" + layout.editCtaInBar + "）");
   assert(layout.tocInPanel && layout.tocTab, "大纲在左栏「目录 / 大纲」页签里，正文不再被挤占");
   /* 评论改为按需展开：点工具栏入口后再检查并排宽度与评论内容 */
   await click("#rrdCommentsBtn");
@@ -358,6 +361,15 @@ try{
   assert(stuck.headTop < stuck.barTop - 4, "标题不吸顶，滚动后随正文滚出（标题顶 " + stuck.headTop + " < 工具条顶 " + stuck.barTop + "）");
   assert(stuck.pTop <= stuck.barBottom, "正文滚到工具条下方，不再出现在工具条上方（" + stuck.pTop + " ≤ " + stuck.barBottom + "）");
   assert(stuck.panelTop >= stuck.barBottom, "左侧页签贴在工具条下方（" + stuck.panelTop + " vs " + stuck.barBottom + "）");
+  const stickyCta = await evaluate(`(() => {
+    const b = document.querySelector("#rrdBar .rrd-edit-cta");
+    if(!b) return null;
+    const r = b.getBoundingClientRect(), bar = document.getElementById("rrdBar").getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom),
+      barTop: Math.round(bar.top), barBottom: Math.round(bar.bottom) };
+  })()`);
+  assert(stickyCta && stickyCta.top >= stickyCta.barTop - 1 && stickyCta.bottom <= stickyCta.barBottom + 1,
+    "滚动后「编辑」仍吸在工具条内（按钮 " + JSON.stringify(stickyCta) + "）");
   await shot("sticky-bar");
   await setScroll(0);
   await sleep(200);
@@ -384,7 +396,7 @@ try{
     const bodyTop = body.getBoundingClientRect().top + (parseFloat(getComputedStyle(body).paddingTop) || 0);
     return { headH: Math.round(head.getBoundingClientRect().height),
       dwTop: Math.round(dw.getBoundingClientRect().top),
-      cols: getComputedStyle(dw).gridTemplateColumns,
+      display: getComputedStyle(dw).display,
       bodyW: Math.round(body.getBoundingClientRect().width),
       contentTop: Math.round(bodyTop),
       comments: !document.getElementById("rrdComments").hidden };
@@ -401,15 +413,15 @@ try{
       state: (document.getElementById("rrdInlineState") || {}).textContent || "",
       done: !!document.querySelector('[data-rrd-inline="done"]'),
       discard: !!document.querySelector('[data-rrd-inline="discard"]'),
-      actionsInTitleRow: (() => {
+      actionsInBar: (() => {
         const a = document.querySelector('[data-rrd-inline="done"]');
-        return !!(a && a.closest(".rrd-cta-slot") && a.closest(".rrd-title-row"));
+        return !!(a && a.closest("#rrdBar"));
       })(),
       ctaShown: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!b && getComputedStyle(b).display !== "none"; })() };
   })()`);
   assert(enter.editing && enter.title === T1, "编辑态标题变输入框且带原值");
   assert(enter.actsShown && enter.done && enter.discard, "工具条保留，编辑态仍显示「放弃 / 完成」");
-  assert(enter.actionsInTitleRow, "「放弃 / 完成」跟在标题行右侧，与「编辑」入口同一位置");
+  assert(enter.actionsInBar, "「放弃 / 完成」挂在吸顶工具条上，与「编辑」入口同一位置");
   assert(enter.tocMoved && !enter.ctaShown, "大纲仍在左栏、编辑态隐藏「编辑」按钮");
   assert(enter.state === "编辑中", "初始状态显示「编辑中」");
   assert(await evaluate(`!document.getElementById("rrdComments").hidden`), "编辑态评论侧栏保持展开");
@@ -427,7 +439,7 @@ try{
     return { headH: Math.round(head.getBoundingClientRect().height),
       headBorder: hb.borderBottomWidth, headMargin: hb.marginBottom,
       dwTop: Math.round(dw.getBoundingClientRect().top),
-      cols: getComputedStyle(dw).gridTemplateColumns,
+      display: getComputedStyle(dw).display,
       bodyW: Math.round(body.getBoundingClientRect().width),
       metaBottom: meta ? Math.round(meta.getBoundingClientRect().bottom) : null,
       toolbarTop: tb ? Math.round(tb.getBoundingClientRect().top) : null,
@@ -442,7 +454,11 @@ try{
   assert(geoEdit.toolbarTop != null && geoEdit.metaBottom != null && geoEdit.toolbarTop - geoEdit.metaBottom <= 12,
     "格式工具条紧贴 meta 行（meta 底 " + geoEdit.metaBottom + " → 工具条顶 " + geoEdit.toolbarTop + "）");
   assert(geoEdit.toolbarH != null && geoEdit.toolbarH <= 40, "格式工具条收紧到 40px 以内（实际 " + geoEdit.toolbarH + "）");
-  assert(geoEdit.cols === geoRead.cols, "正文分栏不变（" + geoEdit.cols + "）");
+  /* 2026-12-08 起编辑态正文单列吸顶（阅读态 grid、编辑态 flex），只比较列宽保持一致 */
+  assert(geoRead.display === "grid" && geoEdit.display === "flex",
+    "编辑态正文改为单列吸顶（阅读 " + geoRead.display + " → 编辑 " + geoEdit.display + "）");
+  assert(Math.abs(geoEdit.bodyW - geoRead.bodyW) <= 2,
+    "编辑正文列宽与阅读一致（" + geoRead.bodyW + " → " + geoEdit.bodyW + "）");
   /* 画布是 960 纸面，阅读正文是 908 文字列：切换时只多出两侧各 50 页边距，视觉上正文列不跳 */
   assert(geoEdit.canvasW >= geoRead.bodyW - 2 && geoEdit.canvasW - geoRead.bodyW <= 60,
     "编辑画布与阅读正文列对齐（阅读 " + geoRead.bodyW + " → 画布 " + geoEdit.canvasW + "）");
@@ -454,8 +470,8 @@ try{
 
   console.log("\n[F] 标题修改 → 自动保存 → 完成");
   await setTitle(T2);
-  assert((await inlineState()).indexOf("未保存") >= 0, "修改后提示「有未保存的修改」");
-  await waitFor(`(document.getElementById("rrdInlineState") || {}).textContent === "已保存"`, "自动保存完成", 15000);
+  assert((await inlineState()).indexOf("待保存") >= 0, "修改后提示「待保存…」");
+  await waitFor(`/^已自动保存 · \\d{2}:\\d{2}/.test((document.getElementById("rrdInlineState") || {}).textContent || "")`, "自动保存完成", 15000);
   const saved = await apiDoc();
   assert(saved && saved.title === T2, "后端已保存新标题（" + (saved && saved.title) + "）");
   assert(saved && saved.format === "univer", "首次保存把正文升级为 univer 快照");
@@ -547,6 +563,14 @@ try{
   await waitFor(`!!document.querySelector("#reqDocReaderBody p, #reqDocReaderBody h1")`, "390 正文", 20000);
   assert(await evaluate(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), "390 无横向溢出");
   assert(await evaluate(`(() => { const rz = document.getElementById("reqDocTreeResizer"); return !rz || rz.getClientRects().length === 0; })()`), "390 隐藏左树分隔条");
+  const mobCta = await evaluate(`(() => {
+    const b = document.querySelector("#rrdBar .rrd-edit-cta");
+    if(!b) return null;
+    const r = b.getBoundingClientRect();
+    return { left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth };
+  })()`);
+  assert(mobCta && mobCta.left >= 0 && mobCta.right <= mobCta.vw,
+    "390 「编辑」排在工具条最前且完整可见（" + JSON.stringify(mobCta) + "）");
   await shot("mobile-390-reader");
   await enterInline();
   const mob = await evaluate(`(() => {

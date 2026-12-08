@@ -111,6 +111,23 @@ class AiToolRegistryTest {
     }
 
     @Test
+    void versionScopedReadToolsExposeOptionalVersionArg() {
+        for (String id : Arrays.asList("demand_gaps", "test_plan_progress", "test_coverage")) {
+            AiToolSpec s = AiToolRegistry.find(id);
+            AiToolSpec.Param version = null;
+            for (AiToolSpec.Param p : s.getParams()) {
+                if ("version".equals(p.getName())) {
+                    version = p;
+                }
+            }
+            assertFalse(version == null, id + " 应暴露 version 参数");
+            assertFalse(version.isRequired(), id + " 的 version 必须可选，项目口径仍可单独使用");
+        }
+        assertTrue(AiToolRegistry.promptReadSection().contains("demand_gaps"));
+        assertTrue(AiToolRegistry.promptReadSection().contains("test_coverage"));
+    }
+
+    @Test
     void idsAreUniqueAndNonBlank() {
         Set<String> seen = new HashSet<String>();
         for (AiToolSpec s : AiToolRegistry.all()) {

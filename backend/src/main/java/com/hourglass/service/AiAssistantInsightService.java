@@ -173,6 +173,10 @@ public class AiAssistantInsightService {
         if (s.matches(".*(创建|新建|建一个|加一个|登记|上报|提交|改成|改为|修改|更新|移到|挪到|移动到|删除|删掉|指派|分配|补记|评论|拆成|拆解|生成).*")) {
             return null;
         }
+        /* 「需求还缺什么」问的是需求缺口，先于发布体检的「还缺什么」接走 */
+        if (s.matches(".*需求.{0,12}(还缺什么|缺什么|缺哪些|缺口).*")) {
+            return "demand_gaps";
+        }
         if (s.matches(".*(能发|可以发|发布就绪|还缺什么|缺什么证据|证据缺口|发布体检).*")) {
             return "release_readiness";
         }
@@ -180,7 +184,7 @@ public class AiAssistantInsightService {
             return "team_load";
         }
         /* 覆盖率是另一套口径（需求/用例是否有覆盖），先于需求缺口与计划执行进度接走 */
-        if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖).*")) {
+        if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖|测试覆盖|覆盖怎么样|覆盖得怎么样).*")) {
             return "test_coverage";
         }
         if (s.matches(".*(哪些|什么|多少|几条|几个|有没有).{0,10}需求.{0,10}(没排期|未排期|没工作项|没有工作项|没用例|没有用例|缺口|漏了).*")
@@ -198,6 +202,10 @@ public class AiAssistantInsightService {
         if (s.matches(".*(需求).{0,12}(到哪了|到哪|进度如何|什么进度|追踪|拆了哪些|关联了哪些).*")) {
             return "demand_trace";
         }
+        /* 测试计划 / 用例问题先于版本进度接走：「这个版本测试用例怎么样」问的是测试，不是版本概览 */
+        if (s.matches(".*(测试计划|测试用例|用例执行|用例情况|用例数量|用例进度|用例怎么样|执行结果|通过率|测试结论|测试情况|测试进度|回归结果|回归情况).*")) {
+            return "test_plan_progress";
+        }
         if (s.matches(".*(版本).{0,10}(进度|到哪|情况|怎么样|健康|什么时候发|目标日期).*")
                 || (ctx != null && Texts.trimToNull(ctx.getVersionId()) != null && s.matches(".*(进度|到哪|什么时候发|情况).*"))) {
             return "version_progress";
@@ -206,10 +214,6 @@ public class AiAssistantInsightService {
         if (s.matches(".*(分支).{0,10}(进展|进度|状态|情况|怎么样|多少|几个|哪些|未完成|没完成).*")
                 || s.matches(".*(哪些|多少|几个|几条).{0,6}分支.*")) {
             return "branch_progress";
-        }
-        /* 测试计划/执行数据：必须带测试语义词，避免误伤「生成测试用例」这类写操作（上方已先排除写动词） */
-        if (s.matches(".*(测试计划|用例执行|执行结果|通过率|测试结论|测试情况|测试进度|回归结果|回归情况).*")) {
-            return "test_plan_progress";
         }
         if (s.matches(".*(项目|这个项目|项目里).{0,10}(健康|健康度|情况|怎么样|风险|进展|进度|状态).*")
                 || s.matches(".*(哪个项目|哪些项目).{0,8}(风险|健康|问题|延期).*")) {
@@ -262,16 +266,17 @@ public class AiAssistantInsightService {
                 return teamLoad(userId, workspaceId, projects, projectId);
             }
             if ("demand_gaps".equals(tool)) {
-                return demandGaps(userId, workspaceId, projectId, projects);
+                return demandGaps(userId, workspaceId, projectId, projects, a.get("version"), ctx, question);
             }
             if ("change_log".equals(tool)) {
                 return changeLog(userId, workspaceId, projectId, projects);
             }
             if ("test_plan_progress".equals(tool)) {
-                return testPlanProgress(userId, workspaceId, projects, projectId, a.get("plan"));
+                return testPlanProgress(userId, workspaceId, projects, projectId, a.get("plan"),
+                        a.get("version"), ctx, question);
             }
             if ("test_coverage".equals(tool)) {
-                return testCoverage(userId, workspaceId, projects, projectId, a.get("plan"), ctx);
+                return testCoverage(userId, workspaceId, projects, projectId, a.get("plan"), a.get("version"), ctx, question);
             }
             if ("branch_progress".equals(tool)) {
                 return branchProgress(userId, workspaceId, projects, projectId);
@@ -1019,8 +1024,23 @@ public class AiAssistantInsightService {
 
     // ==================== 需求缺口 ====================
 
-    private AiAssistantResponse demandGaps(String userId, String workspaceId, String projectId, List<Project> projects) {
+    private AiAssistantResponse demandGaps(String userId, String workspaceId, String projectId,
+                                           List<Project> projects, String requestedVersion,
+                                           AiAssistantContext ctx, String question) {
         AiAssistantResponse res = base("demand_gaps");
+        /* 版本页问「需求还缺什么」：只看本版本需求，不把别的版本或未排期需求混进来 */
+        VersionStatsResponse.VersionStat version = null;
+        String versionValue = Texts.trimToNull(requestedVersion);
+        if (versionValue == null && ctx != null) {
+            versionValue = Texts.trimToNull(ctx.getVersionId());
+        }
+        if (projectId != null && versionValue != null) {
+            VersionStatsResponse stats = versionPhaseService.versionStats(workspaceId, projectId, userId);
+            version = pickVersion(stats.getVersions(), versionValue, ctx, question);
+        }
+        if (version != null) {
+            return demandGapsOfVersion(userId, workspaceId, projectId, projects, version);
+        }
         DemandQuery q = new DemandQuery();
         q.setWorkspaceId(workspaceId);
         q.setViewerId(userId);
@@ -1084,6 +1104,78 @@ public class AiAssistantInsightService {
         return res;
     }
 
+    /** 版本口径的需求缺口：只统计已排到该版本的需求；未排期需求单独作为候选提示。 */
+    private AiAssistantResponse demandGapsOfVersion(String userId, String workspaceId, String projectId,
+                                                    List<Project> projects,
+                                                    VersionStatsResponse.VersionStat version) {
+        AiAssistantResponse res = base("demand_gaps");
+        DemandQuery q = new DemandQuery();
+        q.setWorkspaceId(workspaceId);
+        q.setViewerId(userId);
+        q.setLimit(MAX_DEMANDS);
+        q.setSort("priority");
+        q.setReqId(projectId);
+        q.setVersionId(version.getId());
+        DemandPage page = demandService.page(workspaceId, userId, q);
+        List<Demand> items = page == null || page.getItems() == null ? new ArrayList<Demand>() : page.getItems();
+        List<Demand> gaps = new ArrayList<Demand>();
+        int noTask = 0, noCase = 0, noExpect = 0;
+        for (Demand d : items) {
+            if ("closed".equals(d.getStatus())) {
+                continue;
+            }
+            List<String> labels = new ArrayList<String>();
+            if (nz(d.getTaskCount()) == 0) {
+                noTask++;
+                labels.add("无工作项");
+            }
+            if (nz(d.getCaseCount()) == 0) {
+                noCase++;
+                labels.add("无用例");
+            }
+            if (("P0".equals(d.getPriority()) || "P1".equals(d.getPriority())) && d.getExpectDate() == null) {
+                noExpect++;
+                labels.add("缺少期望日期");
+            }
+            if (!labels.isEmpty()) {
+                d.setDeliveryStage(String.join("、", labels));
+                gaps.add(d);
+            }
+        }
+        DemandQuery unplannedQuery = new DemandQuery();
+        unplannedQuery.setWorkspaceId(workspaceId);
+        unplannedQuery.setViewerId(userId);
+        unplannedQuery.setLimit(1);
+        unplannedQuery.setSort("priority");
+        unplannedQuery.setReqId(projectId);
+        unplannedQuery.setVersionId(Consts.REQ_NONE);
+        DemandPage unplannedPage = demandService.page(workspaceId, userId, unplannedQuery);
+        int unplanned = unplannedPage == null ? 0 : unplannedPage.getTotal();
+        int total = page == null ? items.size() : page.getTotal();
+        String scope = "版本「" + version.getName() + "」";
+        res.setContextLabel(version.getName());
+        res.getFacts().add(fact("本版本需求", total + " 条", "normal", versionHref(version.getId(), projectId)));
+        res.getFacts().add(fact("无工作项", noTask + " 条", noTask > 0 ? "danger" : "good", null));
+        res.getFacts().add(fact("无测试用例", noCase + " 条", noCase > 0 ? "warn" : "good", null));
+        res.getFacts().add(fact("P0/P1 缺期望日期", noExpect + " 条", noExpect > 0 ? "warn" : "good", null));
+        res.getFacts().add(fact("项目内未排期候选", unplanned + " 条", unplanned > 0 ? "warn" : "good", "#/demands"));
+        for (Demand d : gaps.subList(0, Math.min(SHOW_FACTS, gaps.size()))) {
+            res.getFacts().add(fact(cut(d.getTitle(), 30), nz(d.getPriority()) + " · " + d.getDeliveryStage(),
+                    "normal", "#/demands?demand=" + d.getId()));
+        }
+        if (gaps.isEmpty()) {
+            res.setAnswer(scope + "的 " + total + " 条需求没有发现无工作项、无用例或 P0/P1 缺期望日期的问题。"
+                    + (unplanned > 0 ? "项目内还有 " + unplanned + " 条未排期需求可作为候选。" : ""));
+        } else {
+            res.setAnswer(scope + "有 " + gaps.size() + " 条需求存在缺口：无工作项 " + noTask + " 条、无测试用例 "
+                    + noCase + " 条、P0/P1 缺期望日期 " + noExpect + " 条。"
+                    + (unplanned > 0 ? "项目内还有 " + unplanned + " 条未排期需求可作为候选。" : ""));
+        }
+        res.getLinks().add(link(versionHref(version.getId(), projectId), "本版本需求"));
+        res.getLinks().add(link("#/demands", "需求池"));
+        return res;
+    }
+
     // ==================== 最近变更 ====================
 
     private AiAssistantResponse changeLog(String userId, String workspaceId, String projectId, List<Project> projects) {
@@ -1135,10 +1227,21 @@ public class AiAssistantInsightService {
     // ==================== 测试计划进度 ====================
 
     private AiAssistantResponse testPlanProgress(String userId, String workspaceId, List<Project> projects,
-                                                 String projectId, String planQuery) {
+                                                 String projectId, String planQuery, String requestedVersion,
+                                                 AiAssistantContext ctx, String question) {
         AiAssistantResponse res = base("test_plan_progress");
         String keyword = Texts.trimToNull(planQuery);
         String lower = keyword == null ? null : keyword.toLowerCase();
+        /* 版本页：只聚合该版本下的测试计划，避免把项目里其他版本的执行进度混进来 */
+        VersionStatsResponse.VersionStat version = null;
+        String versionValue = Texts.trimToNull(requestedVersion);
+        if (versionValue == null && ctx != null) {
+            versionValue = Texts.trimToNull(ctx.getVersionId());
+        }
+        if (projectId != null && versionValue != null) {
+            VersionStatsResponse stats = versionPhaseService.versionStats(workspaceId, projectId, userId);
+            version = pickVersion(stats.getVersions(), versionValue, ctx, question);
+        }
         List<Project> scope = new ArrayList<Project>();
         if (projectId == null) {
             scope.addAll(projects);
@@ -1152,18 +1255,25 @@ public class AiAssistantInsightService {
                 continue;
             }
             for (TestPlanView v : page.getItems()) {
+                if (version != null && !version.getId().equals(v.getVersionId())) {
+                    continue;
+                }
                 if (lower != null && (v.getName() == null || !v.getName().toLowerCase().contains(lower))) {
                     continue;
                 }
                 plans.add(v);
             }
         }
-        String scopeLabel = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        String scopeLabel = version != null ? "版本「" + version.getName() + "」"
+                : projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
         res.setContextLabel(scopeLabel);
         if (plans.isEmpty()) {
-            res.setAnswer(scopeLabel + (keyword == null ? "还没有测试计划。可以在「测试 → 测试计划」里从用例库圈选一批。"
+            res.setAnswer(scopeLabel + (keyword == null
+                    ? (version != null ? "还没有测试计划。可以先把版本工作项关联的用例带入计划，再看执行进度。"
+                            : "还没有测试计划。可以在「测试 → 测试计划」里从用例库圈选一批。")
                     : "没有名称包含「" + keyword + "」的测试计划。"));
-            res.getLinks().add(link("#/testcases", "测试"));
+            res.getLinks().add(link(version != null ? versionHref(version.getId(), projectId) : "#/testcases",
+                    version != null ? "版本测试" : "测试"));
             return res;
         }
         int cases = 0, executed = 0, passed = 0, failed = 0, blocked = 0, skipped = 0, defects = 0, running = 0;
@@ -1200,6 +1310,9 @@ public class AiAssistantInsightService {
         res.setAnswer(scopeLabel + "有 " + plans.size() + " 个测试计划、共 " + cases + " 条用例，已执行 " + executed
                 + " 条，通过率 " + rate + "，失败 " + failed + " 条、转出缺陷 " + defects
                 + " 个。下面列出最近的 " + Math.min(SHOW_FACTS, plans.size()) + " 个计划。");
+        if (version != null) {
+            res.getLinks().add(link(versionHref(version.getId(), projectId), "版本测试"));
+        }
         res.getLinks().add(link("#/testcases", "测试"));
         return res;
     }
@@ -1211,7 +1324,8 @@ public class AiAssistantInsightService {
      * 覆盖率只读，不改变任何用例或计划状态。
      */
     private AiAssistantResponse testCoverage(String userId, String workspaceId, List<Project> projects,
-                                             String projectId, String planQuery, AiAssistantContext ctx) {
+                                             String projectId, String planQuery, String requestedVersion,
+                                             AiAssistantContext ctx, String question) {
         AiAssistantResponse res = base("test_coverage");
         String pid = Texts.trimToNull(projectId);
         TestPlanView plan = null;
@@ -1242,6 +1356,20 @@ public class AiAssistantInsightService {
             return res;
         }
         String projectName = projectName(pid, projects);
+        /* 版本页：按该版本下的测试计划聚合，避免把项目里其他版本的用例混进来 */
+        if (plan == null) {
+            String versionValue = Texts.trimToNull(requestedVersion);
+            if (versionValue == null && ctx != null) {
+                versionValue = Texts.trimToNull(ctx.getVersionId());
+            }
+            if (versionValue != null) {
+                VersionStatsResponse stats = versionPhaseService.versionStats(workspaceId, pid, userId);
+                VersionStatsResponse.VersionStat version = pickVersion(stats.getVersions(), versionValue, ctx, question);
+                if (version != null) {
+                    return testCoverageOfVersion(userId, workspaceId, pid, version);
+                }
+            }
+        }
         List<CaseCoverageRow> rows = testCaseService.coverage(workspaceId, userId, pid);
         List<CaseCoverageRow> demands = new ArrayList<CaseCoverageRow>();
         CaseCoverageRow unlinked = null;
@@ -1357,6 +1485,114 @@ public class AiAssistantInsightService {
                 + executedCases + " 条有结果），失败 " + failedCases + " 条、阻塞 " + blockedCases
                 + " 条。下面列出 " + Math.min(SHOW_FACTS, uncovered.size()) + " 个还没有用例的需求。");
         res.getLinks().add(link("#/testcases", "测试覆盖率"));
+        return res;
+    }
+
+    /** 版本口径的测试覆盖：只聚合该版本下测试计划的用例，并核对本版本需求是否进计划、是否有用例。 */
+    private AiAssistantResponse testCoverageOfVersion(String userId, String workspaceId, String projectId,
+                                                      VersionStatsResponse.VersionStat version) {
+        AiAssistantResponse res = base("test_coverage");
+        String scope = "版本「" + version.getName() + "」";
+        res.setContextLabel(version.getName());
+        List<TestPlanView> plans = new ArrayList<TestPlanView>();
+        PageResult<TestPlanView> page = testPlanService.page(workspaceId, userId, projectId, null, 0, 100);
+        if (page != null && page.getItems() != null) {
+            for (TestPlanView p : page.getItems()) {
+                if (version.getId().equals(p.getVersionId())) {
+                    plans.add(p);
+                }
+            }
+        }
+        if (plans.isEmpty()) {
+            res.setAnswer(scope + "下还没有测试计划。可以先把版本工作项关联的用例带入计划，再看覆盖情况。");
+            res.getLinks().add(link(versionHref(version.getId(), projectId), "版本测试"));
+            res.getLinks().add(link("#/testcases", "测试计划"));
+            return res;
+        }
+        /* 同一用例可能出现在多个计划里：按 caseId 去重，结果取已执行的那条 */
+        Map<String, TestPlanCaseView> caseMap = new LinkedHashMap<String, TestPlanCaseView>();
+        for (TestPlanView p : plans) {
+            for (TestPlanCaseView c : allPlanCases(workspaceId, userId, p.getId())) {
+                String key = Texts.trimToNull(c.getCaseId());
+                if (key == null) {
+                    key = c.getId();
+                }
+                TestPlanCaseView prev = caseMap.get(key);
+                if (prev == null) {
+                    caseMap.put(key, c);
+                } else if (Texts.trimToNull(prev.getResult()) == null && Texts.trimToNull(c.getResult()) != null) {
+                    if (Boolean.TRUE.equals(prev.getRequired())) {
+                        c.setRequired(true);
+                    }
+                    caseMap.put(key, c);
+                } else if (Boolean.TRUE.equals(c.getRequired())) {
+                    prev.setRequired(true);
+                }
+            }
+        }
+        Set<String> planDemands = new LinkedHashSet<String>();
+        int total = 0, executed = 0, passed = 0, failed = 0, required = 0, requiredPassed = 0;
+        for (TestPlanCaseView c : caseMap.values()) {
+            total++;
+            if (Texts.trimToNull(c.getDemandId()) != null) {
+                planDemands.add(c.getDemandId());
+            }
+            String result = Texts.trimToNull(c.getResult());
+            if (result != null) {
+                executed++;
+            }
+            if ("passed".equals(result)) {
+                passed++;
+            }
+            if ("failed".equals(result)) {
+                failed++;
+            }
+            if (Boolean.TRUE.equals(c.getRequired())) {
+                required++;
+                if ("passed".equals(result)) {
+                    requiredPassed++;
+                }
+            }
+        }
+        DemandQuery dq = new DemandQuery();
+        dq.setWorkspaceId(workspaceId);
+        dq.setViewerId(userId);
+        dq.setLimit(MAX_DEMANDS);
+        dq.setSort("priority");
+        dq.setReqId(projectId);
+        dq.setVersionId(version.getId());
+        DemandPage dp = demandService.page(workspaceId, userId, dq);
+        List<Demand> demands = dp == null || dp.getItems() == null ? new ArrayList<Demand>() : dp.getItems();
+        List<Demand> outside = new ArrayList<Demand>();
+        List<Demand> noCase = new ArrayList<Demand>();
+        for (Demand d : demands) {
+            if ("closed".equals(d.getStatus())) {
+                continue;
+            }
+            if (!planDemands.contains(d.getId())) {
+                outside.add(d);
+            }
+            if (nz(d.getCaseCount()) == 0) {
+                noCase.add(d);
+            }
+        }
+        int demandTotal = dp == null ? demands.size() : dp.getTotal();
+        res.getFacts().add(fact("测试计划", plans.size() + " 个", "normal", "#/testcases"));
+        res.getFacts().add(fact("计划用例", total + " 条", "normal", null));
+        res.getFacts().add(fact("已执行", executed + " / " + total + " 条", executed < total ? "warn" : "good", null));
+        res.getFacts().add(fact("必测通过", requiredPassed + " / " + required + " 条",
+                required > 0 && requiredPassed < required ? "warn" : "good", null));
+        res.getFacts().add(fact("失败", failed + " 条", failed > 0 ? "danger" : "good", null));
+        res.getFacts().add(fact("计划未覆盖需求", outside.size() + " 个", outside.isEmpty() ? "good" : "warn", null));
+        for (Demand d : noCase.subList(0, Math.min(SHOW_FACTS, noCase.size()))) {
+            res.getFacts().add(fact(cut(nz(d.getTitle()), 30), "还没有用例", "warn", "#/demands?demand=" + d.getId()));
+        }
+        res.setAnswer(scope + "有 " + plans.size() + " 个测试计划，共 " + total + " 条用例，已执行 " + executed
+                + " 条、通过 " + passed + " 条，必测 " + required + " 条中通过 " + requiredPassed + " 条；"
+                + "本版本 " + demandTotal + " 条需求中，" + outside.size() + " 条还没有进入测试计划，"
+                + noCase.size() + " 条还没有任何用例。");
+        res.getLinks().add(link(versionHref(version.getId(), projectId), "版本测试"));
+        res.getLinks().add(link("#/testcases", "测试计划"));
         return res;
     }
 

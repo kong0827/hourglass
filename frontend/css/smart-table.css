@@ -120,6 +120,14 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
   background:var(--surface);border:1px solid var(--border);border-bottom-color:transparent;
   border-radius:11px 11px 0 0;
 }
+/* 长看板/长列表滚动时保留视图切换与新建入口；工具条与下方筛选行原本拼成一张卡。
+   滚动容器的上内边距会把 sticky 顶边压到内容区，滚动时露出 12px 内容缝，
+   因此把间距挪给页内容，sticky 才能贴住容器上沿 */
+@media (min-width:641px){
+  #view-demands.view{padding-top:0;}
+  #view-demands > .view-page{padding-top:12px;}
+  #view-demands .page-toolbar{position:sticky;top:0;z-index:31;}
+}
 #view-demands .page-toolbar .toolbar-meta{font-size:11.5px;color:var(--text-3);}
 /* 需求池看板：紧凑搜索/筛选条，范围固定为当前项目 */
 #view-demands .dem-board-bar{
