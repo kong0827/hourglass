@@ -1470,8 +1470,9 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .reqdoc-dlg-form{display:flex;flex-direction:column;gap:var(--space-3);margin-top:16px;}
 /* 新建文档字段多且选项文案长（分类与上级文档带层级缩进），560 宽会把提示和选项挤成两行；仅本弹窗放宽 */
 .modal-layer.side .sheet.reqdoc-new-sheet{width:min(720px,100vw);}
-/* 三步表单比旧版短：表单区独立滚动，底部主按钮常驻，不随内容多少上下漂 */
-.reqdoc-new-sheet .proj-dlg-body{overflow:hidden;display:flex;}
+/* 三步表单比旧版短：表单区独立滚动，底部主按钮常驻，不随内容多少上下漂。
+   带 .modal-layer.side 前缀是为了压过 .sheet-body 的 overflow:auto，避免内外两层同时滚 */
+.modal-layer.side .reqdoc-new-sheet .proj-dlg-body{overflow:hidden;display:flex;}
 .reqdoc-new-sheet .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;}
 .reqdoc-new-sheet .nd-form{flex:1 1 auto;min-height:0;overflow-y:auto;padding-right:2px;}
 .reqdoc-dlg-field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--text-3);}
