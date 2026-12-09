@@ -5980,17 +5980,23 @@ export function mountReleaseWorkspace(pageHost, opts){
     var planLockReasons = [];
     if(!mayManage){
       if(versionIsEnded) planLockReasons.push("版本「" + v.name + "」已" + (v.status === "closed" ? "关闭" : "取消") + "：发布计划与实际发布都只读，历史记录仍可在「历史与内容」查看；要继续交付请新建后续版本。");
-      else planLockReasons.push("当前身份不能维护发布计划，也不能记录实际发布：默认仅空间主、管理员与项目负责人（且对该项目可写）可操作；如你对该项目可写，可请管理员在「设置 → 工作流 → 发布权限」放开「项目可写成员」。");
+      else planLockReasons.push("当前身份不能维护发布计划，也不能记录实际发布：发布权限跟随版本宿主项目，默认仅空间主、管理员与该项目的负责人（且可写）可操作；如你对该项目可写，可请管理员在「设置 → 工作流 → 发布权限」放开「项目可写成员」。");
     }
     if(releasedAnchor) planLockReasons.push("版本「" + v.name + "」已发布：已发布的版本不能再加入新计划，因此不能再新建发布计划；历史交付请查看发布记录，已有计划仍可在上方选择后核对。");
     if(p.status === "completed") planLockReasons.push("计划已完成，只读；需要调整请新建独立计划。");
     if(pending) planLockReasons.push("本机有一条待确认的发布请求，处理前计划只读。");
     if(storageError) planLockReasons.push("本机草稿读取异常，暂以只读方式展示计划。");
     var planLockHTML = '<div class="plan-lock" data-plan-lock><p class="hint">' + esc(planLockReasons.length ? planLockReasons.join(" ") : "此计划只读。") + '</p></div>';
+    /* 已完成计划可重开继续补发；草稿 / 已取消计划可删除，删除后版本与工作项不受影响 */
+    var planLifecycle = mayManage && p.id
+      ? (p.status === "completed" ? '<button class="btn sm soft" type="button" data-plan-reopen title="回滚后仍需补发时，把已完成计划退回就绪；需要填写原因">重开计划</button>' : '')
+        + (p.status === "draft" || p.status === "canceled" ? '<button class="btn sm ghost" type="button" data-plan-delete' + (pending || storageError ? ' disabled' : '') + ' title="删除草稿或已取消的计划；版本与工作项不受影响">删除计划</button>' : '')
+      : '';
     var planSection = '<section class="release-section"><div class="rel-section-head"><h3>发布计划</h3><span class="row row-gap">'
       + '<span class="tag ghost">' + esc(releaseStatusName(p.status)) + '</span>'
+      + planLifecycle
       + (!locked ? '<button class="btn sm soft" type="button" data-release-save' + (p.id && p.status === "ready" ? ' title="保存计划；修改已就绪计划需要在页面底部的「计划变更理由」里填写原因"' : '') + '>' + (p.id ? '保存此计划' : '新建独立计划') + '</button>' : '')
-      + '</span></div><div class="row row-gap"><select data-plan-select aria-label="选择独立发布计划"' + (pending ? ' disabled' : '') + '>' + options([["", "＋ 新建独立计划"]].concat(planChoices), planId || "") + '</select>' + '</div><p class="hint">计划 ' + esc(p.id ? (releasePlanNoText(p.planNo) || ("#" + p.id)) : "未保存") + ' · 修订 ' + esc(p.revision || "—") + ' · ' + esc(releaseEnvironmentName(p.environment || "production")) + ' · ' + esc(coverageName(p.coverage || "full")) + ' · ' + esc(planWhen(p)) + (p.versionCount > 1 ? ' · ' + esc(p.versionCount) + ' 个版本（已完成 ' + esc(p.releasedVersionCount || 0) + '）' : '') + '。计划只描述打算怎么发，不改变实际交付事实；已完成计划不可修改。</p>'
+      + '</span></div><div class="row row-gap"><select data-plan-select aria-label="选择独立发布计划"' + (pending ? ' disabled' : '') + '>' + options([["", "＋ 新建独立计划"]].concat(planChoices), planId || "") + '</select>' + '</div><p class="hint">计划 ' + esc(p.id ? (releasePlanNoText(p.planNo) || ("#" + p.id)) : "未保存") + ' · 修订 ' + esc(p.revision || "—") + ' · ' + esc(releaseEnvironmentName(p.environment || "production")) + ' · ' + esc(coverageName(p.coverage || "full")) + ' · ' + esc(planWhen(p)) + (p.versionCount > 1 ? ' · ' + esc(p.versionCount) + ' 个版本（已完成 ' + esc(p.releasedVersionCount || 0) + '）' : '') + '。计划只描述打算怎么发，不改变实际交付事实；已完成计划只读，回滚后仍需补发时可重开。</p>'
       + '<div data-release-prep-host></div>'
       + heading("基本信息", "计划发布的时间与责任人；环境与覆盖范围用于和实际记录比对偏差。")
       + '<div class="form-grid">' + field("计划发布时间（本地）", '<input type="datetime-local" step="60" data-plan-planned value="' + esc(p.plannedAt ? localMinute(p.plannedAt) : "") + '"' + disabled + '>', "计划发布的时间，使用本地时间；只用于计划与偏差对比，不代表实际发生时间。")
@@ -6038,7 +6044,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     /* 第 2 步不可用时在顶部直接说明原因，而不是等用户点进来才发现被弹回计划页 */
     var publishNotice = mayPublish ? '' : '<div class="release-notice" role="note">' + esc(versionIsEnded
       ? "版本「" + v.name + "」已" + (v.status === "closed" ? "关闭" : "取消") + "，不能再记录实际发布；历史记录仍可在「历史与内容」查看。"
-      : "当前身份不能记录实际发布：需要空间主、管理员，或对该项目可写的项目负责人；权限由管理员在「设置 → 工作流 → 发布权限」配置。") + '</div>';
+      : "当前身份不能记录实际发布：发布权限跟随版本宿主项目，需要空间主、管理员，或该项目的负责人（且可写）；权限由管理员在「设置 → 工作流 → 发布权限」配置。") + '</div>';
     dlg.body.innerHTML = '<p class="release-error" data-release-error role="alert"></p>'
       + stepsHTML()
       + banner
@@ -6693,6 +6699,44 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(gotoPlan){
       switchTab("plan", true);
       if(gotoPlan.getAttribute("data-release-goto-plan") === "save") flashField(".release-save-bar");
+      return;
+    }
+    if(e.target.closest('[data-plan-reopen]')){
+      var reopenPlanRow = selectedPlan();
+      if(!mayManage || !reopenPlanRow || reopenPlanRow.id == null || reopenPlanRow.status !== "completed") return;
+      UI.showPrompt({
+        title: "重开发布计划",
+        desc: "重开后计划回到「就绪」，可继续补发剩余项目或调整范围；请写明重开原因。",
+        label: "重开原因（必填）", required: true, multiline: true, maxLength: 500, okText: "重开计划"
+      }).then(function(reason){
+        if(reason == null) return;
+        API.post(base + "/release-plans/" + encodeURIComponent(reopenPlanRow.id)
+          + "/reopen?reason=" + encodeURIComponent(reason), {}).then(function(){
+          if(current()){ planJustSaved = false; toast("计划已重开，回到就绪", "fs"); load(); }
+        }).catch(function(ex){ if(current()) error(ex.message || "重开计划失败", "plan"); });
+      });
+      return;
+    }
+    if(e.target.closest('[data-plan-delete]')){
+      var deletePlanRow = selectedPlan();
+      if(!mayManage || !deletePlanRow || deletePlanRow.id == null
+        || (deletePlanRow.status !== "draft" && deletePlanRow.status !== "canceled")) return;
+      UI.showConfirm({
+        title: "删除发布计划",
+        msg: "删除后计划及其排期范围不再保留；版本与工作项不受影响。该操作不可撤销。",
+        okText: "删除计划"
+      }).then(function(ok){
+        if(!ok) return;
+        API.del(base + "/release-plans/" + encodeURIComponent(deletePlanRow.id)).then(function(){
+          if(current()){
+            planId = ""; planJustSaved = false; planSavedRevision = null;
+            planScopeVersionIds = null; planVersionQuery = ""; planVersionShowReleased = false;
+            planTaskFetchKey = ""; planTaskErrorKey = "";
+            prepState.planId = ""; prepState.data = null; watchState.planId = ""; watchState.loaded = false;
+            toast("发布计划已删除", "fs"); load();
+          }
+        }).catch(function(ex){ if(current()) error(ex.message || "删除计划失败", "plan"); });
+      });
       return;
     }
     if(e.target.closest('[data-release-save]')){

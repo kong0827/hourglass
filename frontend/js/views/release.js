@@ -331,6 +331,10 @@ function planRowHTML(r, now){
         + '" data-rel-req="' + esc(r.reqId) + '" title="登记一次实际发布">记录发布</button>' : "")
       + '<button class="btn sm ghost" type="button" data-rel-delivery-plan="' + esc(r.id) + '" title="按该计划生成逐版本分章的交付报告">交付报告</button>'
       + '<button class="btn sm ghost" type="button" data-rel-share-plan="' + esc(r.id) + '" title="生成只读链接：对方无需登录即可查看计划范围与时间">分享</button>'
+      + (r.status === "completed" ? '<button class="btn sm ghost" type="button" data-rel-reopen-plan="' + esc(r.id)
+        + '" data-rel-ver="' + esc(r.versionId) + '" title="回滚后仍需补发时，把已完成计划退回就绪">重开</button>' : "")
+      + (r.status === "draft" || r.status === "canceled" ? '<button class="btn sm ghost" type="button" data-rel-delete-plan="' + esc(r.id)
+        + '" data-rel-ver="' + esc(r.versionId) + '" title="删除草稿或已取消的计划；版本与工作项不受影响">删除</button>' : "")
     : '<span class="mute" title="该计划缺少版本关联">缺少版本</span>';
   return '<tr data-plan-row="' + esc(r.id) + '">'
     + '<td data-l="计划"><b>' + esc(planTitle(r)) + '</b><div class="allv-vsub">' + esc(meta)
@@ -542,6 +546,39 @@ function wirePlanList(){
     b.addEventListener("click", function(){
       import("../lib/plan-share.js").then(function(m){ m.openPlanShare(b.dataset.relSharePlan); })
         .catch(function(ex){ toast(ex && ex.message || "打不开分享", "bad"); });
+    });
+  });
+  host.querySelectorAll("[data-rel-reopen-plan]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var planId = b.dataset.relReopenPlan, ver = b.dataset.relVer;
+      UI.showPrompt({
+        title:"重开发布计划",
+        desc:"重开后计划回到「就绪」，可继续补发剩余项目或调整范围；请写明重开原因。",
+        label:"重开原因（必填）", required:true, multiline:true, maxLength:500, okText:"重开计划"
+      }).then(function(reason){
+        if(reason == null) return;
+        API.post("/api/versions/" + encodeURIComponent(ver) + "/release-plans/" + encodeURIComponent(planId)
+          + "/reopen?reason=" + encodeURIComponent(reason), {}).then(function(){
+          toast("计划已重开，回到就绪", "fs");
+          enterNoParamView();
+        }).catch(function(ex){ toast(ex && ex.message || "重开计划失败", "bad"); });
+      });
+    });
+  });
+  host.querySelectorAll("[data-rel-delete-plan]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var planId = b.dataset.relDeletePlan, ver = b.dataset.relVer;
+      UI.showConfirm({
+        title:"删除发布计划",
+        msg:"删除后计划及其排期范围不再保留；版本与工作项不受影响。该操作不可撤销。",
+        okText:"删除计划"
+      }).then(function(ok){
+        if(!ok) return;
+        API.del("/api/versions/" + encodeURIComponent(ver) + "/release-plans/" + encodeURIComponent(planId)).then(function(){
+          toast("发布计划已删除", "fs");
+          enterNoParamView();
+        }).catch(function(ex){ toast(ex && ex.message || "删除计划失败", "bad"); });
+      });
     });
   });
 }
