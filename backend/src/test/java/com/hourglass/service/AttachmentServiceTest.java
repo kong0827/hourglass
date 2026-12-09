@@ -2,10 +2,12 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.entity.Attachment;
+import com.hourglass.entity.Reminder;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskLog;
 import com.hourglass.mapper.AttachmentMapper;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.ReminderMapper;
 import com.hourglass.mapper.TaskCommentMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
@@ -57,7 +59,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         return svc;
     }
@@ -143,7 +145,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
         MockMultipartFile file = new MockMultipartFile("file", "计划.xlsx",
@@ -167,7 +169,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
         MockMultipartFile file = new MockMultipartFile("file", "资料.7z",
@@ -191,7 +193,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         /* 配置改小后立即生效：上限 3B、只允许 txt */
         ReflectionTestUtils.setField(svc, "maxUploadBytes", 3L);
@@ -223,7 +225,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         /* 相对目录正是线上故障配置：transferTo 会把它解析到 Tomcat 上传临时目录 */
         ReflectionTestUtils.setField(svc, "attachDir", "./target/test-attach-relative");
 
@@ -256,7 +258,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
         Attachment a = attachment("A9", "A9.xlsx");
@@ -284,7 +286,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
-                mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
         Attachment a = attachment("A9", "A9.xlsx");
@@ -313,7 +315,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
-                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         when(mapper.selectById("A9")).thenReturn(attachment("A9", "A9.png"));
         return svc;
@@ -363,7 +365,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
-                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         when(mapper.selectById("A9")).thenReturn(attachment("A9", "A9.png"));
 
@@ -383,7 +385,7 @@ class AttachmentServiceTest {
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class),
                 mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
-                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(AttachmentIndexService.class));
+                mock(com.hourglass.mapper.RequirementDocMapper.class), access, mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
 
         MockMultipartFile file = new MockMultipartFile("file", "截图-1.png", "image/png", new byte[]{1, 2, 3});
@@ -427,6 +429,45 @@ class AttachmentServiceTest {
         svc.delete("U1", "W1", "A1");
         verify(mapper).deleteById("A1");
         assertFalse(Files.exists(dir.resolve("A1.png")));
+    }
+
+    @Test
+    void reminderAttachmentOnlyCreatorWritesAndRecipientReads() throws Exception {
+        AttachmentMapper mapper = mock(AttachmentMapper.class);
+        ReminderMapper reminderMapper = mock(ReminderMapper.class);
+        Reminder reminder = new Reminder();
+        reminder.setId("RM1");
+        reminder.setWorkspaceId("W1");
+        reminder.setCreatorId("U1");
+        when(reminderMapper.selectById("RM1")).thenReturn(reminder);
+        AttachmentService svc = new AttachmentService(mapper, mock(TaskMapper.class), mock(TaskLogMapper.class),
+                mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
+                mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
+                mock(com.hourglass.mapper.DemandCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocCommentMapper.class),
+                mock(com.hourglass.mapper.RequirementDocMapper.class), mock(ProjectAccessService.class),
+                reminderMapper, mock(AttachmentIndexService.class));
+        ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
+
+        MockMultipartFile file = new MockMultipartFile("file", "周报.png", "image/png", new byte[]{1, 2});
+        AppException denied = assertThrows(AppException.class,
+                () -> svc.uploadReminderAttachment("U2", "W1", "RM1", file));
+        assertEquals(404, denied.getCode(), "非设置人不能给提醒加附件");
+
+        svc.uploadReminderAttachment("U1", "W1", "RM1", file);
+        verify(mapper).insert(argThat(a -> AttachmentService.KIND_REMINDER.equals(a.getTargetKind())
+                && "RM1".equals(a.getTargetId()) && "周报.png".equals(a.getFilename())));
+
+        Attachment att = attachment("A1", "A1.png");
+        att.setTargetKind(AttachmentService.KIND_REMINDER);
+        att.setTargetId("RM1");
+        when(mapper.selectById("A1")).thenReturn(att);
+        when(reminderMapper.countRecipient("RM1", "U4")).thenReturn(1);
+        assertEquals("A1", svc.getVisible("W1", "U4", "A1").getId(), "收件人可以查看");
+
+        when(reminderMapper.countRecipient("RM1", "U5")).thenReturn(0);
+        assertEquals(404, assertThrows(AppException.class,
+                () -> svc.getVisible("W1", "U5", "A1")).getCode(), "其他人按不存在处理");
     }
 
     @Test
@@ -479,7 +520,7 @@ class AttachmentServiceTest {
                 mock(DemandMapper.class), mock(com.hourglass.mapper.TestCaseMapper.class),
                 mock(com.hourglass.mapper.TestCaseRunMapper.class), mock(TaskCommentMapper.class),
                 mock(com.hourglass.mapper.DemandCommentMapper.class), commentMapper, docMapper,
-                access, mock(AttachmentIndexService.class));
+                access, mock(com.hourglass.mapper.ReminderMapper.class), mock(AttachmentIndexService.class));
         ReflectionTestUtils.setField(svc, "attachDir", dir.toString());
         MockMultipartFile img = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
 

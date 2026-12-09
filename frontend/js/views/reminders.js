@@ -3,17 +3,24 @@
 import { API } from "../core/api.js";
 import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
-import { emitChanged, fmtDateTime, objectHref, openReminderModal, typeName } from "../core/reminders.js";
+import { attachmentChipHTML, openAttachment, downloadUrl } from "../core/attach-kit.js";
+import { emitChanged, fmtDateTime, objectHref, openReminderModal, typeName, PERSONAL } from "../core/reminders.js";
 import { UI, esc, toast } from "../core/ui.js";
 
 var STORE_SCOPE = "ds.reminderScope";
 var STORE_STATUS = "ds.reminderStatus";
+var STORE_TYPE = "ds.reminderType";
+var PAGE = 20;
 var statusCache = "scheduled";
 var scopeCache = "created";
+var typeCache = "";
 var rowsCache = [];
+var totalCache = 0;
+var loadingMore = false;
 try {
   scopeCache = localStorage.getItem(STORE_SCOPE) === "received" ? "received" : "created";
   statusCache = localStorage.getItem(STORE_STATUS) || "scheduled";
+  typeCache = localStorage.getItem(STORE_TYPE) || "";
 } catch (e) { /* 受限环境用默认 */ }
 
 var STATUS_LABEL = { scheduled: "待提醒", sent: "已提醒", canceled: "已取消" };
@@ -23,6 +30,53 @@ var STATUS_TABS = [
   ["canceled", "已取消"],
   ["all", "全部"]
 ];
+var TYPE_TABS = [
+  ["", "全部"],
+  ["personal", "个人"],
+  ["demand", "需求"],
+  ["task", "工作项"],
+  ["doc", "文档"],
+  ["version", "版本"],
+  ["test_plan", "测试计划"]
+];
+var typesLoaded = false;
+
+function renderTypeTabs(sec) {
+  if (!sec) return;
+  var box = sec.querySelector(".reminder-type");
+  if (!box) return;
+  box.innerHTML = TYPE_TABS.map(function (t) {
+    return '<button type="button" class="rm-type" data-rm-type="' + t[0] + '">' + t[1] + '</button>';
+  }).join("");
+  box.querySelectorAll("[data-rm-type]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      if ((typeCache || "") === (b.dataset.rmType || "")) return;
+      typeCache = b.dataset.rmType || "";
+      try { localStorage.setItem(STORE_TYPE, typeCache); } catch (e) { /* noop */ }
+      loadReminders();
+    });
+  });
+}
+
+/* 类型页签由服务端注册的类型生成；拉取失败就沿用内置列表，不影响使用 */
+function loadTypes() {
+  if (typesLoaded) return Promise.resolve();
+  return API.get("/api/reminders/types", { _: Date.now() }).then(function (list) {
+    if (!list || !list.length) return;
+    TYPE_TABS = [["", "全部"]].concat(list.map(function (t) { return [t.type, t.label]; }));
+    typesLoaded = true;
+    var known = TYPE_TABS.some(function (t) { return t[0] === (typeCache || ""); });
+    if (!known) {
+      typeCache = "";
+      try { localStorage.setItem(STORE_TYPE, ""); } catch (e) { /* noop */ }
+    }
+    var sec = $("view-reminders");
+    if (sec && sec.dataset.ready === "1") {
+      renderTypeTabs(sec);
+      syncTabs();
+    }
+  }).catch(function () { /* 服务端类型不可用时用内置页签 */ });
+}
 
 function ensureShell() {
   var sec = $("view-reminders");
@@ -40,10 +94,17 @@ function ensureShell() {
             return '<button type="button" class="rm-status" data-rm-status="' + s[0] + '">' + s[1] + '</button>';
           }).join("") +
         '</div>' +
+        '<div class="reminder-type" role="tablist" aria-label="对象类型"></div>' +
         '<button type="button" class="btn ghost rm-refresh" title="刷新">' + icon("refresh", 14) + '<span>刷新</span></button>' +
+        '<button type="button" class="btn sm primary rm-new">' + icon("plus", 13) + '<span>新建提醒</span></button>' +
       '</div>' +
       '<div class="reminder-body" data-rm-body><div class="foot-note">加载中…</div></div>' +
+      '<div class="reminder-foot" data-rm-foot hidden>' +
+        '<span class="rm-count" data-rm-count></span>' +
+        '<button type="button" class="btn ghost sm" data-rm-more>加载更多</button>' +
+      '</div>' +
     '</div>';
+  renderTypeTabs(sec);
   sec.querySelectorAll(".reminder-scope [data-rm-scope]").forEach(function (b) {
     b.addEventListener("click", function () {
       if (scopeCache === b.dataset.rmScope) return;
@@ -60,9 +121,40 @@ function ensureShell() {
       loadReminders();
     });
   });
+  var add = sec.querySelector(".rm-new");
+  if (add) add.addEventListener("click", function () {
+    openReminderModal({ personal: true, onSaved: function () { loadReminders(); } });
+  });
   var refresh = sec.querySelector(".rm-refresh");
-  if (refresh) refresh.addEventListener("click", function () { loadReminders(true); });
+  if (refresh) refresh.addEventListener("click", function () { loadReminders(); });
+  var more = sec.querySelector("[data-rm-more]");
+  if (more) more.addEventListener("click", loadMore);
+  var bodyEl = sec.querySelector("[data-rm-body]");
+  if (bodyEl) bodyEl.addEventListener("click", function (e) {
+    var open = e.target.closest("[data-att-open]");
+    if (open) {
+      e.preventDefault();
+      var att = findAttachment(open.dataset.attOpen);
+      if (att) openAttachment(att);
+      return;
+    }
+    var dl = e.target.closest("[data-att-download]");
+    if (dl) {
+      e.preventDefault();
+      window.open(downloadUrl(dl.dataset.attDownload), "_blank", "noopener");
+    }
+  });
   return sec;
+}
+
+function findAttachment(id) {
+  for (var i = 0; i < rowsCache.length; i++) {
+    var list = rowsCache[i].attachments || [];
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].id === id) return list[j];
+    }
+  }
+  return null;
 }
 
 function syncTabs() {
@@ -76,6 +168,11 @@ function syncTabs() {
   sec.querySelectorAll(".reminder-status [data-rm-status]").forEach(function (b) {
     b.classList.toggle("on", b.dataset.rmStatus === statusCache);
     b.setAttribute("aria-selected", b.dataset.rmStatus === statusCache ? "true" : "false");
+  });
+  sec.querySelectorAll(".reminder-type [data-rm-type]").forEach(function (b) {
+    var on = (b.dataset.rmType || "") === (typeCache || "");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
   });
 }
 
@@ -118,22 +215,33 @@ function rowHTML(r) {
   var isCreator = !!r.creator;
   var acts = "";
   if (r.status === "scheduled") {
-    if (r.canEdit) acts += '<button type="button" class="btn ghost sm" data-rm-act="edit">改时间</button>';
+    if (r.canEdit) acts += '<button type="button" class="btn ghost sm" data-rm-act="edit">编辑</button>';
     if (r.canCancel) acts += '<button type="button" class="btn ghost sm" data-rm-act="cancel">取消</button>';
     if (!isCreator && r.canRemoveSelf) acts += '<button type="button" class="btn ghost sm" data-rm-act="remove">不再提醒我</button>';
+  } else if (r.status === "sent") {
+    acts += '<button type="button" class="btn ghost sm" data-rm-act="again">再提醒</button>';
   }
   var sub = r.note ? '<div class="rm-note">' + esc(r.note) + '</div>' : "";
+  var atts = r.attachments || [];
+  if (atts.length) {
+    sub += '<div class="rm-atts">' + atts.map(function (a) {
+      return attachmentChipHTML(a, {});
+    }).join("") + '</div>';
+  }
   var people = isCreator
     ? "提醒：" + esc(recipientText(r))
     : "来自 " + esc(r.creatorName || r.creatorId || "同事");
   var when = r.status === "sent" && r.sentAt ? "已于 " + fmtDateTime(r.sentAt) + " 提醒"
     : (r.status === "canceled" ? "已取消" : fmtDateTime(r.fireAt));
+  var label = typeName(r.objectType, r);
+  var inner = '<span class="rm-kind">' + esc(label) + '</span>' + esc(r.objectTitle || r.objectId || "提醒");
+  /* 个人提醒没有可跳转的对象，用普通文本，不做成点了没反应的链接 */
+  var main = href
+    ? '<a class="rm-title" href="' + esc(href) + '" title="打开' + esc(label) + '">' + inner + '</a>'
+    : '<span class="rm-title is-plain">' + inner + '</span>';
   return '<article class="rm-row" data-rm-id="' + esc(r.id) + '" data-rm-status="' + esc(r.status) + '">' +
       '<div class="rm-when"><b>' + esc(when) + '</b><small>' + esc(people) + '</small></div>' +
-      '<div class="rm-main">' +
-        '<a class="rm-title" href="' + esc(href) + '" title="打开' + esc(typeName(r.objectType)) + '">' +
-          '<span class="rm-kind">' + esc(typeName(r.objectType)) + '</span>' + esc(r.objectTitle || r.objectId) +
-        '</a>' + sub +
+      '<div class="rm-main">' + main + sub +
         (deliverNote(r) ? '<div class="rm-warn">' + esc(deliverNote(r)) + '</div>' : "") +
       '</div>' +
       '<div class="rm-acts">' + acts + '</div>' +
@@ -147,7 +255,7 @@ function render(list) {
     body.innerHTML = '<div class="reminder-empty">' +
       '<div class="rm-empty-ic">' + icon("bell", 22) + '</div>' +
       '<h3>' + (statusCache === "scheduled" ? "没有待提醒" : "没有符合条件的提醒") + '</h3>' +
-      '<p>在需求、工作项或文档上点「提醒」，或直接对 AI 助手说「两小时后提醒我看看这条需求」。</p>' +
+      '<p>在需求、工作项、文档、版本或测试计划上点「提醒」，也可以点右上角「新建提醒」记一条个人提醒。</p>' +
       '</div>';
     return;
   }
@@ -178,6 +286,23 @@ function render(list) {
           reminder: item,
           onSaved: function () { loadReminders(); }
         });
+      } else if (act === "again") {
+        if (item.objectType === PERSONAL) {
+          openReminderModal({
+            personal: true,
+            title: item.objectTitle,
+            note: item.note,
+            onSaved: function () { loadReminders(); }
+          });
+        } else {
+          openReminderModal({
+            objectType: item.objectType,
+            objectId: item.objectId,
+            objectTitle: item.objectTitle,
+            reqId: item.reqId,
+            onSaved: function () { loadReminders(); }
+          });
+        }
       } else if (act === "cancel") {
         UI.showConfirm({
           title: "取消这条提醒？",
@@ -203,28 +328,85 @@ function render(list) {
   });
 }
 
-function loadReminders(force) {
+function syncFoot() {
+  var sec = $("view-reminders");
+  if (!sec) return;
+  var foot = sec.querySelector("[data-rm-foot]");
+  var count = sec.querySelector("[data-rm-count]");
+  var more = sec.querySelector("[data-rm-more]");
+  if (!foot) return;
+  if (!rowsCache.length) { foot.hidden = true; return; }
+  foot.hidden = false;
+  if (count) {
+    count.textContent = "共 " + totalCache + " 条" + (rowsCache.length < totalCache ? "，已显示 " + rowsCache.length : "");
+  }
+  if (more) {
+    more.hidden = rowsCache.length >= totalCache;
+    more.disabled = false;
+    more.textContent = "加载更多";
+  }
+}
+
+function fetchPage(offset, reset) {
+  var sec = ensureShell();
+  if (!sec) return;
+  var body = sec.querySelector("[data-rm-body]");
+  var moreBtn = sec.querySelector("[data-rm-more]");
+  if (reset) {
+    if (!rowsCache.length && body) body.innerHTML = '<div class="foot-note">加载中…</div>';
+  } else {
+    loadingMore = true;
+    if (moreBtn) { moreBtn.disabled = true; moreBtn.textContent = "加载中…"; }
+  }
+  return API.get("/api/reminders", {
+    scope: scopeCache,
+    status: statusCache,
+    objectType: typeCache,
+    offset: offset,
+    limit: PAGE,
+    _: Date.now()
+  }).then(function (page) {
+    var items = (page && page.items) || [];
+    totalCache = page && typeof page.total === "number" ? page.total : items.length;
+    rowsCache = reset ? items : rowsCache.concat(items);
+    loadingMore = false;
+    render(rowsCache);
+    syncFoot();
+  }).catch(function (ex) {
+    loadingMore = false;
+    if (reset || !rowsCache.length) {
+      rowsCache = [];
+      totalCache = 0;
+      if (body) {
+        body.innerHTML = '<div class="reminder-empty"><h3>提醒加载失败</h3><p>'
+          + esc(ex.message || "未知错误") + '</p></div>';
+      }
+      syncFoot();
+      return;
+    }
+    /* 加载更多失败：保留已渲染列表，只在页脚提示重试 */
+    toast("加载更多失败：" + (ex.message || "未知错误"), "warn");
+    syncFoot();
+    if (moreBtn) moreBtn.textContent = "加载失败，点击重试";
+  });
+}
+
+function loadMore() {
+  if (loadingMore || rowsCache.length >= totalCache) return;
+  fetchPage(rowsCache.length, false);
+}
+
+function loadReminders() {
   var sec = ensureShell();
   if (!sec) return;
   syncTabs();
-  var body = sec.querySelector("[data-rm-body]");
-  if (body && !rowsCache.length) body.innerHTML = '<div class="foot-note">加载中…</div>';
-  return API.get("/api/reminders", { scope: scopeCache, status: statusCache, _: force ? Date.now() : "" })
-    .then(function (list) {
-      rowsCache = list || [];
-      render(rowsCache);
-    })
-    .catch(function (ex) {
-      rowsCache = [];
-      if (body) body.innerHTML = '<div class="reminder-empty"><h3>提醒加载失败</h3><p>'
-        + esc(ex.message || "未知错误") + '</p></div>';
-    });
+  return fetchPage(0, true);
 }
 
 function enterRemindersView() {
   ensureShell();
   syncTabs();
-  return loadReminders();
+  return loadTypes().then(function () { return loadReminders(); });
 }
 
 /* 其他页面取消/新增提醒后，若「我的提醒」正开着就自助刷新 */

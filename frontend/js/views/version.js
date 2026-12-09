@@ -14,6 +14,7 @@ import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { canEditReq, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
 import { createMentionPicker } from "../core/mention-picker.js";
+import { openReminderModal } from "../core/reminders.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
 import { UI, esc, toast } from "../core/ui.js";
@@ -865,6 +866,8 @@ function headHTML(){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
     if(canPublish || addKind === "items") actions.push('<button class="btn sm" type="button" data-vd-tool="tasks">管理范围</button>');
   }
+  actions.push('<button class="btn sm ghost" type="button" data-vd-remind title="到点提醒自己或同事">'
+    + icon("bell", 13) + ' 提醒</button>');
   actions.push('<button class="btn sm" type="button" data-ai-open title="用 AI 分析这个版本，或创建、修改工作项">'
     + icon("ai", 13) + ' 问 AI</button>');
   actions.push(moreMenuHTML(canEdit, canPublish));
@@ -4768,6 +4771,12 @@ function wire(){
     if(unlink){
       var meta = LINK_META[unlink.getAttribute("data-vd-unlink")];
       if(meta){ st.filters[meta.field] = ""; applyFilters(); }
+      return;
+    }
+    /* 版本提醒走通用对象提醒：版本作为目标注册在服务端，收件人受项目可见性约束 */
+    if(e.target.closest("[data-vd-remind]")){
+      if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
+      openReminderModal({ objectType: "version", objectId: st.id, objectTitle: versionName() });
       return;
     }
     var tool = e.target.closest("[data-vd-tool]");

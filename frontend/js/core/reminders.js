@@ -4,8 +4,11 @@ import { API } from "./api.js";
 import { $ } from "./dom.js";
 import { icon } from "./icons.js";
 import { UI, esc, toast } from "./ui.js";
+import { createAttachKit, uploadAttachment, attachmentChipHTML, openAttachment, downloadUrl } from "./attach-kit.js";
+import { APP_LIMITS, maxSizeLabel } from "./app-limits.js";
 
-var TYPE_NAME = { demand: "需求", task: "工作项", doc: "文档" };
+var TYPE_NAME = { personal: "个人", demand: "需求", task: "工作项", doc: "文档", version: "版本", test_plan: "测试计划" };
+var PERSONAL = "personal";
 var QUICK_MINUTES = [30, 120, 24 * 60];
 var WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -59,7 +62,8 @@ function fmtDateTime(value) {
   return (date.getMonth() + 1) + "-" + pad(date.getDate()) + " " + WEEKDAYS[date.getDay()] + " " + clock;
 }
 
-function typeName(type) {
+function typeName(type, item) {
+  if (item && item.objectTypeLabel) return item.objectTypeLabel;
   return TYPE_NAME[type] || type || "";
 }
 
@@ -95,16 +99,18 @@ function candidateRow(c) {
 
 /**
  * 打开提醒弹窗。
- * opts: { objectType, objectId, objectTitle, reqId, reminder?, onSaved? }
- * reminder 存在时是编辑：只允许改时间和备注。
+ * opts: { objectType, objectId, objectTitle, reminder?, onSaved? } 对象提醒；
+ *       { personal: true, title?, onSaved? } 个人提醒（不关联对象，只提醒自己）。
+ * reminder 存在时是编辑：可改时间、备注与收件人（目标不可改）。
  */
 function openReminderModal(opts) {
   opts = opts || {};
   var edit = opts.reminder || null;
-  var objectType = edit ? edit.objectType : opts.objectType;
+  var personal = !!opts.personal || (edit != null && edit.objectType === PERSONAL);
+  var objectType = edit ? edit.objectType : (personal ? PERSONAL : opts.objectType);
   var objectId = edit ? edit.objectId : opts.objectId;
-  var objectTitle = edit ? edit.objectTitle : opts.objectTitle;
-  if (!objectType || !objectId) {
+  var objectTitle = edit ? edit.objectTitle : (opts.title || opts.objectTitle);
+  if (!personal && (!objectType || !objectId)) {
     toast("缺少提醒对象", "warn");
     return;
   }
@@ -119,11 +125,15 @@ function openReminderModal(opts) {
   layer.innerHTML =
     '<form class="sheet reminder-sheet" novalidate>' +
       '<div class="sheet-head"><div class="reminder-head-main">' +
-        '<h2 id="' + titleId + '">' + (edit ? "修改提醒" : "设置提醒") + '</h2>' +
-        '<div class="desc">' + esc(typeName(objectType)) + '：' + esc(objectTitle || objectId) + '</div>' +
+        '<h2 id="' + titleId + '">' + (edit ? "修改提醒" : (personal ? "新建个人提醒" : "设置提醒")) + '</h2>' +
+        '<div class="desc">' + (personal ? "只提醒你自己 · 不关联需求或工作项"
+          : esc(typeName(objectType)) + '：' + esc(objectTitle || objectId)) + '</div>' +
       '</div><button class="icon-btn sm" type="button" data-rm-x aria-label="关闭">' + icon("close", 15) + '</button></div>' +
       '<div class="sheet-body"><div class="reminder-form">' +
-        (edit ? '' : '<div class="reminder-existing" data-rm-existing hidden></div>') +
+        (edit || personal ? '' : '<div class="reminder-existing" data-rm-existing hidden></div>') +
+        (personal && !edit ? '<div class="field"><label>提醒什么</label>' +
+          '<input type="text" data-rm-title maxlength="120" value="' + esc(opts.title || "") + '" placeholder="例如：给客户回电话" required />' +
+        '</div>' : '') +
         '<div class="field"><label>什么时候提醒</label>' +
           '<div class="reminder-quick">' + quick.map(function (q, i) {
             return '<button type="button" class="rm-chip" data-rm-quick="' + i + '">' + q.label + '</button>';
@@ -131,13 +141,18 @@ function openReminderModal(opts) {
           '<input type="datetime-local" data-rm-time value="' + esc(defaultTime) + '" required />' +
           '<span class="foot-note">一次提醒；到点后站内必达，可另行关闭邮件。</span>' +
         '</div>' +
-        '<div class="field" data-rm-recipient-field>' +
+        (personal ? '' : '<div class="field" data-rm-recipient-field>' +
           '<label>提醒谁</label>' +
           '<div class="reminder-members" data-rm-members><div class="foot-note">加载成员…</div></div>' +
           '<span class="foot-note">不选只提醒自己；别人被点名时默认同时发邮件。看不到该对象的成员不可选。</span>' +
-        '</div>' +
+        '</div>') +
         '<div class="field"><label>备注（可选）</label>' +
-          '<input type="text" data-rm-note maxlength="200" value="' + esc(edit ? (edit.note || "") : "") + '" placeholder="例如：到点检查这里有没有更新" />' +
+          '<input type="text" data-rm-note maxlength="200" value="' + esc(edit ? (edit.note || "") : (opts.note || "")) + '" placeholder="例如：到点检查这里有没有更新" />' +
+        '</div>' +
+        '<div class="field"><label>附件（可选）</label>' +
+          '<div class="rm-atts" data-rm-atts hidden></div>' +
+          '<div data-rm-attach></div>' +
+          '<span class="foot-note">图片、文档、压缩包等；单个不超过 ' + esc(maxSizeLabel()) + '，一次最多 ' + APP_LIMITS.uploadMaxFiles + ' 个。收件人也能查看这些附件。</span>' +
         '</div>' +
       '</div></div>' +
       '<div class="sheet-foot"><span class="hint" data-rm-hint></span>' +
@@ -151,12 +166,64 @@ function openReminderModal(opts) {
   var form = layer.querySelector("form");
   var timeInput = layer.querySelector("[data-rm-time]");
   var noteInput = layer.querySelector("[data-rm-note]");
+  var titleInput = layer.querySelector("[data-rm-title]");
   var hint = layer.querySelector("[data-rm-hint]");
   var membersBox = layer.querySelector("[data-rm-members]");
   var submit = form.querySelector('[type="submit"]');
   var busy = false;
+  var closed = false;
+  var existingAtts = edit && edit.attachments ? edit.attachments.slice() : [];
+  var attsBox = layer.querySelector("[data-rm-atts]");
+  var kit = createAttachKit({
+    mount: layer.querySelector("[data-rm-attach]"),
+    label: "点击选择附件",
+    hint: "截图 / 文档 / 压缩包，单个 ≤" + maxSizeLabel() + "，最多 " + APP_LIMITS.uploadMaxFiles + " 个",
+    paste: true
+  });
 
-  function close() { closeLayer(layer); }
+  function renderExistingAtts() {
+    if (!existingAtts.length) {
+      attsBox.hidden = true;
+      attsBox.innerHTML = "";
+      return;
+    }
+    attsBox.hidden = false;
+    attsBox.innerHTML = existingAtts.map(function (a) {
+      return attachmentChipHTML(a, { removable: true });
+    }).join("");
+  }
+  renderExistingAtts();
+
+  attsBox.addEventListener("click", function (e) {
+    var open = e.target.closest("[data-att-open]");
+    if (open) {
+      e.preventDefault();
+      var att = existingAtts.filter(function (a) { return a.id === open.dataset.attOpen; })[0];
+      if (att) openAttachment(att);
+      return;
+    }
+    var dl = e.target.closest("[data-att-download]");
+    if (dl) {
+      e.preventDefault();
+      window.open(downloadUrl(dl.dataset.attDownload), "_blank", "noopener");
+      return;
+    }
+    var del = e.target.closest("[data-att-del]");
+    if (!del) return;
+    var id = del.dataset.attDel;
+    API.del("/api/attachments/" + encodeURIComponent(id)).then(function () {
+      existingAtts = existingAtts.filter(function (a) { return a.id !== id; });
+      renderExistingAtts();
+      toast("附件已删除", "fs");
+    }).catch(function (ex) { toast(ex.message || "删除失败", "warn"); });
+  });
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (kit) kit.destroy();
+    closeLayer(layer);
+  }
   layer.__uiOnClose = close;
   layer.querySelector("[data-rm-x]").addEventListener("click", close);
   layer.querySelector("[data-rm-cancel]").addEventListener("click", close);
@@ -172,22 +239,48 @@ function openReminderModal(opts) {
     layer.querySelectorAll(".rm-chip").forEach(function (b) { b.classList.remove("on"); });
   });
 
-  if (edit) {
-    var field = layer.querySelector("[data-rm-recipient-field]");
-    if (field) field.hidden = true;
-    var names = (edit.recipients || []).map(function (r) { return r.userName || r.userId; });
-    hint.textContent = names.length ? "已提醒：" + names.join("、") : "仅提醒自己";
-  } else {
+  function initRecipients() {
     API.get("/api/reminders/candidates", { objectType: objectType, objectId: objectId }).then(function (list) {
       var rows = (list || []).map(candidateRow).join("");
       membersBox.innerHTML = rows || '<div class="foot-note">没有可选成员</div>';
-      var me = membersBox.querySelector('[data-me="1"] input');
-      if (me && !me.disabled) me.checked = true;
+      var wantIds = edit ? (edit.recipients || []).map(function (r) { return r.userId; }) : null;
+      membersBox.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+        if (cb.disabled) return;
+        if (wantIds) {
+          if (wantIds.indexOf(cb.value) >= 0) cb.checked = true;
+        } else if (cb.closest('[data-me="1"]')) {
+          cb.checked = true;
+        }
+      });
+      if (edit) {
+        var total = (edit.recipients || []).length;
+        var sel = membersBox.querySelectorAll('input[type="checkbox"]:checked').length;
+        if (total && sel < total) {
+          hint.textContent = "有 " + (total - sel) + " 人已失去查看权限，保存后不再提醒";
+        }
+      }
     }).catch(function (ex) {
       membersBox.innerHTML = '<div class="foot-note">成员加载失败：' + esc(ex.message || "未知错误") + '</div>';
     });
-    showExisting();
   }
+
+  function collectRecipientIds() {
+    var ids = [];
+    if (!membersBox) return ids;
+    membersBox.querySelectorAll('input[type="checkbox"]:checked').forEach(function (cb) { ids.push(cb.value); });
+    return ids;
+  }
+
+  if (edit) {
+    if (personal) {
+      hint.textContent = "只提醒你自己";
+    } else {
+      var names = (edit.recipients || []).map(function (r) { return r.userName || r.userId; });
+      hint.textContent = names.length ? "当前提醒：" + names.join("、") : "仅提醒自己";
+    }
+  }
+  if (!personal) initRecipients();
+  if (!edit && !personal) showExisting();
 
   /* 同一对象可能已有别人（或自己之前）设过提醒：先列出来，避免重复设一条一模一样的 */
   function showExisting() {
@@ -206,6 +299,31 @@ function openReminderModal(opts) {
     }).catch(function () { box.hidden = true; });
   }
 
+  function uploadPending(reminderId) {
+    var files = kit ? kit.files() : [];
+    var failed = 0;
+    var chain = Promise.resolve();
+    files.forEach(function (f) {
+      chain = chain.then(function () {
+        return uploadAttachment("/api/reminders/" + encodeURIComponent(reminderId) + "/attachments", f)
+          .catch(function () { failed++; });
+      });
+    });
+    return chain.then(function () { return failed; });
+  }
+
+  function finish(view, failed) {
+    busy = false;
+    close();
+    emitChanged({ reminder: view, created: !edit });
+    if (failed) {
+      toast((edit ? "提醒已更新" : "提醒已设置") + "，" + failed + " 个附件上传失败，可稍后编辑补传", "warn");
+    } else {
+      toast(edit ? "提醒已更新" : "已设置提醒：" + fmtDateTime(view.fireAt), "ok");
+    }
+    if (typeof opts.onSaved === "function") opts.onSaved(view);
+  }
+
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (busy) return;
@@ -219,29 +337,46 @@ function openReminderModal(opts) {
     var fireAt = when.getFullYear() + "-" + pad(when.getMonth() + 1) + "-" + pad(when.getDate())
       + " " + pad(when.getHours()) + ":" + pad(when.getMinutes());
     var note = (noteInput.value || "").trim();
+    var title = titleInput ? (titleInput.value || "").trim() : "";
+    if (titleInput && !title) {
+      toast("请填写提醒内容", "warn");
+      try { titleInput.focus(); } catch (err) { /* noop */ }
+      return;
+    }
     busy = true;
     submit.disabled = true;
     submit.textContent = edit ? "保存中…" : "设置中…";
     var req;
     if (edit) {
-      req = API.patch("/api/reminders/" + encodeURIComponent(edit.id), { fireAt: fireAt, note: note });
+      req = API.patch("/api/reminders/" + encodeURIComponent(edit.id), {
+        fireAt: fireAt,
+        note: note,
+        recipientIds: collectRecipientIds()
+      });
+    } else if (personal) {
+      req = API.post("/api/reminders", {
+        objectType: PERSONAL,
+        title: title,
+        fireAt: fireAt,
+        note: note
+      });
     } else {
-      var ids = [];
-      membersBox.querySelectorAll('input[type="checkbox"]:checked').forEach(function (cb) { ids.push(cb.value); });
       req = API.post("/api/reminders", {
         objectType: objectType,
         objectId: objectId,
         fireAt: fireAt,
-        recipientIds: ids,
+        recipientIds: collectRecipientIds(),
         note: note
       });
     }
     req.then(function (view) {
-      busy = false;
-      close();
-      emitChanged({ reminder: view, created: !edit });
-      toast(edit ? "提醒已更新" : "已设置提醒：" + fmtDateTime(fireAt), "ok");
-      if (typeof opts.onSaved === "function") opts.onSaved(view);
+      var files = kit ? kit.files() : [];
+      if (!files.length) {
+        finish(view, 0);
+        return;
+      }
+      submit.textContent = "上传附件…";
+      uploadPending(view.id).then(function (failed) { finish(view, failed); });
     }).catch(function (ex) {
       busy = false;
       submit.disabled = false;
@@ -277,4 +412,4 @@ function aiMentionAsk(text) {
     .trim();
 }
 
-export { openReminderModal, bindReminderButton, fmtDateTime, typeName, objectHref, emitChanged, aiMentionAsk };
+export { openReminderModal, bindReminderButton, fmtDateTime, typeName, objectHref, emitChanged, aiMentionAsk, PERSONAL };

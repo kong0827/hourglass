@@ -20,6 +20,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { activeView, showView, syncNavState, updateSubnavState } from "../core/router.js";
 import { PRIORITIES, COLUMNS, assocLinkHTML, avatarHTML, fmtTs, priName, priTagHTML, severityBadgeHTML, colName, typeName, itemNoText, taskPublicationHTML } from "../lib/format.js";
 import { createMentionPicker } from "../core/mention-picker.js";
+import { openReminderModal } from "../core/reminders.js";
 import { loadProjectMembers } from "../lib/member-labels.js";
 import { memberToOption, optionSubText, openPeoplePicker, peopleFieldHTML } from "../lib/people-picker.js";
 import { loadReqs } from "./board.js";
@@ -9821,6 +9822,7 @@ function renderPlanDetail(){
     + (w ? '<button class="btn sm" type="button" data-plan-status="' + esc(planNextStatus(p.status)) + '">'
         + planNextLabel(p.status) + '</button>' : "")
     + '<button class="btn sm ghost plan-ai" type="button" data-plan-ai title="检查这份计划的必测、失败与执行进度是否具备发布条件；只读不改">✦ 检查</button>'
+    + '<button class="btn sm ghost" type="button" data-plan-remind title="到点提醒自己或同事">' + icon("bell", 13) + ' 提醒</button>'
     + '</div>';
   if(p.note) head += '<p class="foot-note">' + esc(p.note) + '</p>';
   if(done) head += '<p class="foot-note">已完成计划是结果快照：圈选与批量执行已锁定，可重新打开后继续编辑。</p>';
@@ -14220,6 +14222,12 @@ $("tcPlans").addEventListener("click", function(e){
   if(e.target.closest("[data-plan-ai]")){
     var aiPlan = planDetail && planDetail.plan;
     if(aiPlan) aiStartPlanAudit(aiPlan.id);
+    return;
+  }
+  if(e.target.closest("[data-plan-remind]")){
+    /* 测试计划作为目标类型注册在服务端，收件人受项目可见性约束 */
+    var rmPlan = planDetail && planDetail.plan;
+    if(rmPlan) openReminderModal({ objectType: "test_plan", objectId: rmPlan.id, objectTitle: rmPlan.name });
     return;
   }
   if(e.target.closest("[data-plan-scope-toggle]")){

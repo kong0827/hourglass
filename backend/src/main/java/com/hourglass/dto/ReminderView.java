@@ -4,12 +4,14 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
-/** 提醒卡片：对象、时间、收件人与当前用户可执行的动作。 */
+/** 提醒卡片：对象、时间、收件人、附件与当前用户可执行的动作。 */
 @Data
 public class ReminderView {
 
     private String id;
     private String objectType;
+    /** 类型展示名：个人 / 需求 / 工作项 / 文档 / 版本 / 测试计划 */
+    private String objectTypeLabel;
     private String objectId;
     private String objectTitle;
     private String reqId;
@@ -29,4 +31,7 @@ public class ReminderView {
     /** 我是收件人且不是设置人：可以把自己移出 */
     private boolean canRemoveSelf;
     private java.util.List<ReminderRecipientView> recipients = new java.util.ArrayList<ReminderRecipientView>();
+    /** 提醒附件：设置人与收件人可看，设置人可增删 */
+    private java.util.List<com.hourglass.entity.Attachment> attachments =
+            new java.util.ArrayList<com.hourglass.entity.Attachment>();
 }

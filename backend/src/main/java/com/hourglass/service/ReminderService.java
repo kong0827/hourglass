@@ -2,31 +2,21 @@ package com.hourglass.service;
 
 import com.hourglass.common.AppException;
 import com.hourglass.common.Texts;
-import com.hourglass.dto.BoardQuery;
-import com.hourglass.dto.DemandPage;
-import com.hourglass.dto.DemandQuery;
 import com.hourglass.dto.NotificationPreferenceItem;
 import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
+import com.hourglass.dto.ReminderPage;
 import com.hourglass.dto.ReminderRecipientView;
+import com.hourglass.dto.ReminderTypeView;
 import com.hourglass.dto.ReminderUpdateRequest;
 import com.hourglass.dto.ReminderView;
-import com.hourglass.dto.ReqDocView;
-import com.hourglass.dto.TaskListResponse;
 import com.hourglass.entity.AppUser;
-import com.hourglass.entity.Demand;
-import com.hourglass.entity.Requirement;
-import com.hourglass.entity.RequirementDoc;
+import com.hourglass.entity.Attachment;
 import com.hourglass.entity.Reminder;
 import com.hourglass.entity.ReminderRecipient;
-import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkspaceMember;
-import com.hourglass.mapper.DemandMapper;
 import com.hourglass.mapper.ReminderMapper;
-import com.hourglass.mapper.RequirementDocMapper;
-import com.hourglass.mapper.RequirementMapper;
-import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.slf4j.Logger;
@@ -37,11 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -51,17 +44,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 对象级定时提醒：需求 / 工作项 / 文档上按一下，到点提醒自己或指定同事。
+ * 定时提醒：个人提醒（无对象）或已注册类型的目标对象（需求 / 工作项 / 文档 / 版本 / 测试计划…）。
  *
- * <p>P1 只做单次提醒：一个对象 + 一个时间 + 一组收件人。收件人必须是空间成员，
+ * <p>目标类型通过 {@link ReminderTargetProvider} 注册，新增一种可提醒对象只需加一个 Provider Bean，
+ * 不需要改表、改创建流程或前端页签。没有注册的类型一律拒绝，避免用未知类型承载对象标题。
+ *
+ * <p>P1 只做单次提醒：一个目标 + 一个时间 + 一组收件人。对象类提醒的收件人必须是空间成员，
  * 且当前能查看该对象；对象删除或收件人失权时，扫描任务会跳过该收件人，
- * 不把对象标题发给看不到它的人（也不因此阻断其他人签收）。
+ * 不把对象标题发给看不到它的人（也不因此阻断其他人签收）。个人提醒只提醒设置人自己。
  */
 @Service
 public class ReminderService {
 
     private static final Logger log = LoggerFactory.getLogger(ReminderService.class);
 
+    public static final String TYPE_PERSONAL = "personal";
     public static final String TYPE_DEMAND = "demand";
     public static final String TYPE_TASK = "task";
     public static final String TYPE_DOC = "doc";
@@ -83,8 +80,14 @@ public class ReminderService {
     private static final int MAX_PER_USER = 100;
     private static final int MAX_PER_OBJECT = 20;
     private static final int MAX_LIST = 100;
-    private static final int MAX_OPTIONS = 20;
+    private static final int PAGE_SIZE = 20;
     private static final int LEASE_MINUTES = 3;
+
+    /** 提醒一律按东八区排期，避免部署机 JVM 时区非东八时「明天 9:00」等相对时间整体偏移。 */
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** 类型值同时作为 #/go 的 kind：小写字母开头、最长 16（与 reminder.object_type 列宽一致）。 */
+    private static final Pattern TYPE_KEY = Pattern.compile("^[a-z][a-z0-9_]{0,15}$");
 
     private static final Pattern ISO_DATE_TIME = Pattern.compile(
             "^\\d{4}-\\d{2}-\\d{2}[ T]\\d{1,2}:\\d{2}(:\\d{2})?$");
@@ -101,66 +104,74 @@ public class ReminderService {
     private final ReminderMapper mapper;
     private final WorkspaceMemberMapper memberMapper;
     private final UserMapper userMapper;
-    private final DemandMapper demandMapper;
-    private final TaskMapper taskMapper;
-    private final RequirementDocMapper docMapper;
-    private final RequirementMapper requirementMapper;
-    private final ProjectAccessService projectAccess;
     private final NotificationEventService notifications;
     private final UserNotificationPreferenceService preferences;
-    private final DemandService demandService;
-    private final TaskQueryService taskQueryService;
-    private final RequirementDocService docService;
+    private final AttachmentService attachmentService;
+    private final Map<String, ReminderTargetProvider> providers;
 
     public ReminderService(ReminderMapper mapper, WorkspaceMemberMapper memberMapper, UserMapper userMapper,
-                           DemandMapper demandMapper, TaskMapper taskMapper, RequirementDocMapper docMapper,
-                           RequirementMapper requirementMapper, ProjectAccessService projectAccess,
                            NotificationEventService notifications,
                            UserNotificationPreferenceService preferences,
-                           DemandService demandService, TaskQueryService taskQueryService,
-                           RequirementDocService docService) {
+                           AttachmentService attachmentService,
+                           List<ReminderTargetProvider> targetProviders) {
         this.mapper = mapper;
         this.memberMapper = memberMapper;
         this.userMapper = userMapper;
-        this.demandMapper = demandMapper;
-        this.taskMapper = taskMapper;
-        this.docMapper = docMapper;
-        this.requirementMapper = requirementMapper;
-        this.projectAccess = projectAccess;
         this.notifications = notifications;
         this.preferences = preferences;
-        this.demandService = demandService;
-        this.taskQueryService = taskQueryService;
-        this.docService = docService;
+        this.attachmentService = attachmentService;
+        this.providers = new LinkedHashMap<String, ReminderTargetProvider>();
+        if (targetProviders != null) {
+            for (ReminderTargetProvider provider : targetProviders) {
+                providers.put(provider.type(), provider);
+            }
+        }
     }
 
     // ==================== 对外接口 ====================
 
     @Transactional
     public ReminderView create(String userId, String workspaceId, ReminderCreateRequest req) {
-        String type = normalizeObjectType(req.getObjectType());
-        Target target = requireTarget(workspaceId, type, Texts.trimToNull(req.getObjectId()));
-        requireVisible(workspaceId, userId, type, target);
-        LocalDateTime now = LocalDateTime.now();
+        String type = normalizeType(req.getObjectType());
+        LocalDateTime now = now();
         LocalDateTime fireAt = parseFireAt(req.getFireAt(), now);
-        if (mapper.countPendingCreated(workspaceId, userId) >= MAX_PER_USER) {
-            throw AppException.badRequest("待提醒已有 " + MAX_PER_USER + " 条，请先取消一些再设置");
-        }
-        if (mapper.countPendingObject(workspaceId, type, target.id) >= MAX_PER_OBJECT) {
-            throw AppException.badRequest("这条对象上的待提醒已有 " + MAX_PER_OBJECT + " 条");
-        }
-        List<String> recipientIds = normalizeRecipients(workspaceId, userId, type, target, req.getRecipientIds());
 
         Reminder reminder = new Reminder();
         reminder.setId(uuid32());
         reminder.setWorkspaceId(workspaceId);
         reminder.setObjectType(type);
-        reminder.setObjectId(target.id);
-        reminder.setObjectTitle(Texts.cut(nz(target.title), 255));
-        reminder.setReqId(target.reqId);
         reminder.setCreatorId(userId);
         reminder.setNote(Texts.trimToNull(req.getNote()));
         reminder.setFireAt(fireAt);
+
+        List<String> recipientIds;
+        ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
+        if (TYPE_PERSONAL.equals(type)) {
+            String title = Texts.trimToNull(req.getTitle());
+            if (title == null) {
+                throw AppException.badRequest("请填写提醒标题");
+            }
+            reminder.setObjectTitle(Texts.cut(title, 120));
+            recipientIds = selfOnly(userId, req.getRecipientIds(), "个人提醒只提醒自己");
+        } else {
+            if (provider == null) {
+                throw AppException.badRequest("暂不支持该提醒类型：" + type);
+            }
+            Target target = requireTarget(provider, workspaceId, Texts.trimToNull(req.getObjectId()));
+            requireVisible(provider, workspaceId, userId, target);
+            reminder.setObjectId(target.id);
+            reminder.setObjectTitle(Texts.cut(nz(target.title), 255));
+            reminder.setReqId(target.reqId);
+            recipientIds = normalizeRecipients(provider, workspaceId, userId, target, req.getRecipientIds());
+        }
+
+        if (mapper.countPendingCreated(workspaceId, userId) >= MAX_PER_USER) {
+            throw AppException.badRequest("待提醒已有 " + MAX_PER_USER + " 条，请先取消一些再设置");
+        }
+        if (reminder.getObjectId() != null
+                && mapper.countPendingObject(workspaceId, type, reminder.getObjectId()) >= MAX_PER_OBJECT) {
+            throw AppException.badRequest("这条对象上的待提醒已有 " + MAX_PER_OBJECT + " 条");
+        }
         mapper.insert(reminder);
 
         List<ReminderRecipient> inserted = new ArrayList<ReminderRecipient>();
@@ -175,78 +186,67 @@ public class ReminderService {
         return toView(userId, reminder, inserted);
     }
 
-    public List<ReminderView> listMine(String userId, String workspaceId, String scope, String status) {
+    public ReminderPage listMine(String userId, String workspaceId, String scope, String status,
+                                 String objectType, int offset, int limit) {
         String normalizedScope = "received".equals(scope) ? "received" : "created";
         String normalizedStatus = normalizeStatus(status);
-        List<Reminder> rows = "received".equals(normalizedScope)
-                ? mapper.selectReceived(workspaceId, userId, normalizedStatus, MAX_LIST)
-                : mapper.selectCreated(workspaceId, userId, normalizedStatus, MAX_LIST);
-        return toViews(userId, rows);
+        String normalizedType = normalizeTypeFilter(objectType);
+        /* 待提醒按「最近的先到」升序；已提醒/全部按「最近处理的在前」降序，避免历史被扎堆截断 */
+        boolean descending = "sent".equals(normalizedStatus) || "all".equals(normalizedStatus);
+        int safeLimit = limit <= 0 ? PAGE_SIZE : Math.min(limit, MAX_LIST);
+        int safeOffset = Math.max(offset, 0);
+        List<Reminder> rows;
+        int total;
+        if ("received".equals(normalizedScope)) {
+            rows = mapper.selectReceived(workspaceId, userId, normalizedStatus, normalizedType,
+                    descending, safeLimit, safeOffset);
+            total = mapper.countReceived(workspaceId, userId, normalizedStatus, normalizedType);
+        } else {
+            rows = mapper.selectCreated(workspaceId, userId, normalizedStatus, normalizedType,
+                    descending, safeLimit, safeOffset);
+            total = mapper.countCreated(workspaceId, userId, normalizedStatus, normalizedType);
+        }
+        ReminderPage page = new ReminderPage();
+        page.setItems(toViews(userId, workspaceId, rows));
+        page.setTotal(total);
+        return page;
     }
 
     public List<ReminderView> listObject(String userId, String workspaceId,
                                          String objectType, String objectId, String status) {
-        String type = normalizeObjectType(objectType);
+        String type = normalizeType(objectType);
         String id = Texts.trimToNull(objectId);
         if (id == null) {
             throw AppException.badRequest("缺少对象ID");
         }
-        Target target = requireTarget(workspaceId, type, id);
-        requireVisible(workspaceId, userId, type, target);
+        ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
+        if (!TYPE_PERSONAL.equals(type) && provider == null) {
+            throw AppException.badRequest("暂不支持该提醒类型：" + type);
+        }
+        if (provider != null) {
+            requireVisible(provider, workspaceId, userId, requireTarget(provider, workspaceId, id));
+        }
         List<Reminder> rows = mapper.selectByObject(workspaceId, type, id, userId,
                 normalizeStatus(status), MAX_LIST);
-        return toViews(userId, rows);
+        return toViews(userId, workspaceId, rows);
     }
 
     /**
      * AI 卡片只选到对象类型时，按标题关键词找回候选对象。
-     * 走各业务的可见性查询（而不是直接扫表），只返回当前用户能打开的对象。
+     * 搜索由类型 Provider 实现；没实现搜索的类型返回空列表，不直接扫表。
      */
     public List<ReminderOptionView> searchObjects(String userId, String workspaceId,
                                                   String objectType, String keyword) {
-        String type = normalizeObjectType(objectType);
+        String type = normalizeType(objectType);
+        ReminderTargetProvider provider = providers.get(type);
+        if (provider == null) {
+            throw AppException.badRequest("暂不支持该提醒类型：" + type);
+        }
         String query = Texts.trimToNull(keyword);
-        List<ReminderOptionView> out = new ArrayList<ReminderOptionView>();
         if (query == null) {
-            return out;
+            return new ArrayList<ReminderOptionView>();
         }
-        if (TYPE_DEMAND.equals(type)) {
-            DemandQuery dq = new DemandQuery();
-            dq.setQ(query);
-            dq.setOffset(0);
-            dq.setLimit(MAX_OPTIONS);
-            DemandPage page = demandService.page(workspaceId, userId, dq);
-            if (page != null && page.getItems() != null) {
-                for (Demand d : page.getItems()) {
-                    out.add(new ReminderOptionView(d.getId(), d.getTitle()));
-                }
-            }
-        } else if (TYPE_TASK.equals(type)) {
-            BoardQuery bq = new BoardQuery();
-            bq.setQ(query);
-            TaskListResponse resp = taskQueryService.list(workspaceId, userId, bq, "updated",
-                    0, MAX_OPTIONS, true);
-            if (resp != null && resp.getItems() != null) {
-                for (Task t : resp.getItems()) {
-                    if (t.getDeletedAt() == null) {
-                        out.add(new ReminderOptionView(t.getId(), t.getTitle()));
-                    }
-                }
-            }
-        } else {
-            List<ReqDocView> docs;
-            try {
-                docs = docService.list(workspaceId, userId, query);
-            } catch (AppException e) {
-                return out;
-            }
-            if (docs != null) {
-                for (ReqDocView doc : docs.subList(0, Math.min(docs.size(), MAX_OPTIONS))) {
-                    out.add(new ReminderOptionView(doc.getId(), doc.getTitle()));
-                }
-            }
-        }
-        return out;
+        return provider.search(workspaceId, userId, query);
     }
 
     @Transactional
@@ -255,15 +255,36 @@ public class ReminderService {
         if (!STATUS_SCHEDULED.equals(reminder.getStatus())) {
             throw AppException.badRequest("提醒已发送或已取消，不能再修改");
         }
-        if (req == null || (req.getFireAt() == null && req.getNote() == null)) {
+        boolean recProvided = req != null && req.getRecipientIds() != null;
+        if (req == null || (req.getFireAt() == null && req.getNote() == null && !recProvided)) {
             throw AppException.badRequest("没有需要修改的内容");
         }
         LocalDateTime fireAt = req.getFireAt() == null
                 ? reminder.getFireAt()
-                : parseFireAt(req.getFireAt(), LocalDateTime.now());
+                : parseFireAt(req.getFireAt(), now());
         String note = req.getNote() == null ? reminder.getNote() : Texts.trimToNull(req.getNote());
         if (mapper.updateSchedule(id, userId, fireAt, note) != 1) {
             throw AppException.conflict("提醒状态已变化，请刷新后重试");
+        }
+        if (recProvided) {
+            /* 改收件人：按对象当前可见性重算，整体替换（沿用创建时的成员与权限校验） */
+            List<String> recipientIds;
+            ReminderTargetProvider provider = TYPE_PERSONAL.equals(reminder.getObjectType())
+                    ? null : providers.get(reminder.getObjectType());
+            if (provider == null) {
+                recipientIds = selfOnly(userId, req.getRecipientIds(), "该提醒只提醒自己");
+            } else {
+                Target target = requireTarget(provider, workspaceId, reminder.getObjectId());
+                recipientIds = normalizeRecipients(provider, workspaceId, userId, target, req.getRecipientIds());
+            }
+            mapper.deleteRecipients(id);
+            for (String recipientId : recipientIds) {
+                ReminderRecipient r = new ReminderRecipient();
+                r.setReminderId(id);
+                r.setUserId(recipientId);
+                r.setMailEnabled(Boolean.TRUE);
+                mapper.insertRecipient(r);
+            }
         }
         reminder.setFireAt(fireAt);
         reminder.setNote(note);
@@ -289,13 +310,17 @@ public class ReminderService {
         return toView(userId, latest == null ? reminder : latest, mapper.selectRecipients(id));
     }
 
-    /** 可选收件人：同空间成员一人一行，不可选的带上原因。 */
+    /** 可选收件人：同空间成员一人一行，不可选的带上原因；个人提醒或未注册类型只有自己。 */
     public List<ReminderCandidateView> candidates(String userId, String workspaceId,
                                                   String objectType, String objectId) {
-        String type = normalizeObjectType(objectType);
-        Target target = requireTarget(workspaceId, type, Texts.trimToNull(objectId));
-        requireVisible(workspaceId, userId, type, target);
-        RequirementDoc doc = TYPE_DOC.equals(type) ? docMapper.selectById(target.id) : null;
+        String type = normalizeType(objectType);
+        ReminderTargetProvider provider = TYPE_PERSONAL.equals(type) ? null : providers.get(type);
+        if (provider == null) {
+            WorkspaceMember me = memberMapper.selectMember(workspaceId, userId);
+            return Collections.singletonList(new ReminderCandidateView(userId, memberName(me), false, null, true));
+        }
+        Target target = requireTarget(provider, workspaceId, Texts.trimToNull(objectId));
+        requireVisible(provider, workspaceId, userId, target);
         List<WorkspaceMember> members = memberMapper.selectByWorkspace(workspaceId);
         List<ReminderCandidateView> out = new ArrayList<ReminderCandidateView>();
         Set<String> seen = new HashSet<String>();
@@ -304,17 +329,39 @@ public class ReminderService {
             if (id == null || !seen.add(id)) {
                 continue;
             }
-            boolean can = canViewTarget(workspaceId, id, type, target, doc);
+            boolean can = provider.canView(workspaceId, id, target);
             String name = memberName(member);
             out.add(new ReminderCandidateView(id, name, !can,
                     can ? null : "无该项目查看权限", id.equals(userId)));
         }
-        Collections.sort(out, (a, b) -> {
-            if (a.isMe() != b.isMe()) {
-                return a.isMe() ? -1 : 1;
+        Collections.sort(out, new Comparator<ReminderCandidateView>() {
+            @Override
+            public int compare(ReminderCandidateView a, ReminderCandidateView b) {
+                if (a.isMe() != b.isMe()) {
+                    return a.isMe() ? -1 : 1;
+                }
+                return nz(a.getName()).compareTo(nz(b.getName()));
             }
-            return nz(a.getName()).compareTo(nz(b.getName()));
         });
+        return out;
+    }
+
+    /** 类型列表：个人 + 已注册类型，顺序固定；前端据此渲染页签，新增类型不用改前端。 */
+    public List<ReminderTypeView> types() {
+        List<ReminderTypeView> out = new ArrayList<ReminderTypeView>();
+        out.add(new ReminderTypeView(TYPE_PERSONAL, "个人"));
+        List<ReminderTargetProvider> sorted = new ArrayList<ReminderTargetProvider>(providers.values());
+        Collections.sort(sorted, new Comparator<ReminderTargetProvider>() {
+            @Override
+            public int compare(ReminderTargetProvider a, ReminderTargetProvider b) {
+                int ra = typeRank(a.type());
+                int rb = typeRank(b.type());
+                return ra != rb ? ra - rb : a.type().compareTo(b.type());
+            }
+        });
+        for (ReminderTargetProvider provider : sorted) {
+            out.add(new ReminderTypeView(provider.type(), provider.label()));
+        }
         return out;
     }
 
@@ -350,10 +397,13 @@ public class ReminderService {
         return hit;
     }
 
-    /** 对象快照：供 AI 预检与调度二次校验共用。 */
+    /** 对象快照：供 AI 预检与调度二次校验共用。个人提醒或未注册类型返回 null。 */
     public Target targetOf(String workspaceId, String objectType, String objectId) {
         try {
-            return resolveTarget(workspaceId, normalizeObjectType(objectType), Texts.trimToNull(objectId));
+            String type = normalizeType(objectType);
+            ReminderTargetProvider provider = providers.get(type);
+            String id = Texts.trimToNull(objectId);
+            return provider == null || id == null ? null : provider.resolve(workspaceId, id);
         } catch (RuntimeException e) {
             return null;
         }
@@ -361,10 +411,14 @@ public class ReminderService {
 
     public boolean canView(String workspaceId, String userId, String objectType, String objectId) {
         try {
-            String type = normalizeObjectType(objectType);
-            Target target = resolveTarget(workspaceId, type, Texts.trimToNull(objectId));
-            return target != null && canViewTarget(workspaceId, userId, type, target,
-                    TYPE_DOC.equals(type) ? docMapper.selectById(target.id) : null);
+            String type = normalizeType(objectType);
+            ReminderTargetProvider provider = providers.get(type);
+            String id = Texts.trimToNull(objectId);
+            if (provider == null || id == null) {
+                return false;
+            }
+            Target target = provider.resolve(workspaceId, id);
+            return target != null && provider.canView(workspaceId, userId, target);
         } catch (RuntimeException e) {
             return false;
         }
@@ -377,7 +431,7 @@ public class ReminderService {
      * 单个收件人失败只标记该人，下一轮只重试 waiting/failed；全部完成才把提醒置为 sent。
      */
     public int scanDue() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = now();
         int delivered = 0;
         for (Reminder due : mapper.selectDue(now, SCAN_BATCH)) {
             String token = uuid32();
@@ -399,15 +453,19 @@ public class ReminderService {
         if (reminder == null || !STATUS_SENDING.equals(reminder.getStatus())) {
             return 0;
         }
-        LocalDateTime now = LocalDateTime.now();
-        Target target = targetOf(reminder.getWorkspaceId(), reminder.getObjectType(), reminder.getObjectId());
-        if (target == null) {
-            mapper.cancelSystem(id, now);
-            notifyRemoved(reminder);
-            return 0;
+        LocalDateTime now = now();
+        String type = reminder.getObjectType();
+        boolean personal = TYPE_PERSONAL.equals(type);
+        ReminderTargetProvider provider = personal ? null : providers.get(type);
+        Target target = null;
+        if (provider != null) {
+            target = provider.resolve(reminder.getWorkspaceId(), Texts.trimToNull(reminder.getObjectId()));
+            if (target == null) {
+                mapper.cancelSystem(id, now);
+                notifyRemoved(reminder);
+                return 0;
+            }
         }
-        RequirementDoc doc = TYPE_DOC.equals(reminder.getObjectType())
-                ? docMapper.selectById(reminder.getObjectId()) : null;
         List<ReminderRecipient> recipients = mapper.selectRecipients(id);
         int delivered = 0;
         for (ReminderRecipient recipient : recipients) {
@@ -417,7 +475,7 @@ public class ReminderService {
             }
             String userId = Texts.trimToNull(recipient.getUserId());
             if (userId == null || memberMapper.selectMember(reminder.getWorkspaceId(), userId) == null
-                    || !canViewTarget(reminder.getWorkspaceId(), userId, reminder.getObjectType(), target, doc)) {
+                    || (provider != null && !provider.canView(reminder.getWorkspaceId(), userId, target))) {
                 mapper.updateRecipient(id, userId, DELIVER_SKIPPED, "已不在空间或无查看权限", null);
                 continue;
             }
@@ -426,7 +484,7 @@ public class ReminderService {
             String title = "定时提醒：" + Texts.cut(nz(reminder.getObjectTitle()), 80);
             String body = reminderBody(reminder, self);
             boolean ok = notifications.notifyReminder(userId, reminder.getWorkspaceId(), title, body,
-                    reminder.getObjectType(), reminder.getObjectId(), reminder.getReqId(), mail);
+                    personal ? null : type, personal ? null : reminder.getObjectId(), reminder.getReqId(), mail);
             if (ok) {
                 mapper.updateRecipient(id, userId, DELIVER_SENT, null, now);
                 delivered++;
@@ -470,7 +528,12 @@ public class ReminderService {
     private String reminderBody(Reminder reminder, boolean self) {
         String note = Texts.trimToNull(reminder.getNote());
         if (self) {
-            return note == null ? "你设置的提醒到点了，记得查看这条" + objectTypeName(reminder.getObjectType()) : note;
+            if (note != null) {
+                return note;
+            }
+            return TYPE_PERSONAL.equals(reminder.getObjectType())
+                    ? "你设置的提醒到点了"
+                    : "你设置的提醒到点了，记得查看这条" + objectTypeName(reminder.getObjectType());
         }
         String creator = displayName(reminder.getCreatorId());
         return "由" + (creator == null ? "同事" : creator) + "设置"
@@ -492,7 +555,7 @@ public class ReminderService {
 
     // ==================== 视图组装 ====================
 
-    private List<ReminderView> toViews(String viewerId, List<Reminder> rows) {
+    private List<ReminderView> toViews(String viewerId, String workspaceId, List<Reminder> rows) {
         if (rows == null || rows.isEmpty()) {
             return new ArrayList<ReminderView>();
         }
@@ -509,16 +572,32 @@ public class ReminderService {
             }
             list.add(recipient);
         }
+        Map<String, List<Attachment>> attachments = new HashMap<String, List<Attachment>>();
+        for (Attachment attachment : attachmentService.reminderAttachments(workspaceId, ids)) {
+            List<Attachment> list = attachments.get(attachment.getTargetId());
+            if (list == null) {
+                list = new ArrayList<Attachment>();
+                attachments.put(attachment.getTargetId(), list);
+            }
+            list.add(attachment);
+        }
         List<ReminderView> out = new ArrayList<ReminderView>();
         for (Reminder row : rows) {
             List<ReminderRecipient> recipients = grouped.get(row.getId());
             out.add(toView(viewerId, row, recipients == null
-                    ? Collections.<ReminderRecipient>emptyList() : recipients));
+                    ? Collections.<ReminderRecipient>emptyList() : recipients, attachments.get(row.getId())));
         }
         return out;
     }
 
     private ReminderView toView(String viewerId, Reminder reminder, List<ReminderRecipient> recipients) {
+        return toView(viewerId, reminder, recipients,
+                attachmentService.attachmentsOf(reminder.getWorkspaceId(), reminder.getId(),
+                        AttachmentService.KIND_REMINDER));
+    }
+
+    private ReminderView toView(String viewerId, Reminder reminder, List<ReminderRecipient> recipients,
+                                List<Attachment> attachments) {
         boolean creator = viewerId.equals(reminder.getCreatorId());
         boolean isRecipient = false;
         for (ReminderRecipient recipient : recipients) {
@@ -530,6 +609,7 @@ public class ReminderService {
         ReminderView view = new ReminderView();
         view.setId(reminder.getId());
         view.setObjectType(reminder.getObjectType());
+        view.setObjectTypeLabel(objectTypeName(reminder.getObjectType()));
         view.setObjectId(reminder.getObjectId());
         view.setObjectTitle(reminder.getObjectTitle());
         view.setReqId(reminder.getReqId());
@@ -554,95 +634,64 @@ public class ReminderService {
                     recipient.getMailEnabled(), recipient.getDeliverStatus(),
                     recipient.getSkipReason(), recipient.getDeliveredAt()));
         }
+        view.setAttachments(attachments == null ? new ArrayList<Attachment>() : attachments);
         return view;
     }
 
-    private static String href(Reminder reminder) {
-        StringBuilder sb = new StringBuilder("#/go?kind=").append(reminder.getObjectType())
-                .append("&id=").append(reminder.getObjectId());
+    /** 个人提醒没有可跳转的目标，返回 null；对象提醒统一走 #/go 深链。 */
+    private String href(Reminder reminder) {
+        String type = reminder.getObjectType();
+        if (TYPE_PERSONAL.equals(type) || !providers.containsKey(type)) {
+            return null;
+        }
+        String id = Texts.trimToNull(reminder.getObjectId());
+        if (id == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder("#/go?kind=").append(type).append("&id=").append(id);
         if (Texts.trimToNull(reminder.getWorkspaceId()) != null) {
             sb.append("&ws=").append(reminder.getWorkspaceId());
+        }
+        /* 版本深链默认会落到发布说明弹窗；带上提醒来源，通知入口才落到版本详情概览 */
+        if ("version".equals(type)) {
+            sb.append("&type=version_remind");
         }
         return sb.toString();
     }
 
-    // ==================== 对象与权限 ====================
+    // ==================== 目标与权限 ====================
 
-    private Target requireTarget(String workspaceId, String type, String id) {
+    private Target requireTarget(ReminderTargetProvider provider, String workspaceId, String id) {
         if (id == null) {
             throw AppException.badRequest("缺少对象ID");
         }
-        Target target = resolveTarget(workspaceId, type, id);
+        Target target = provider.resolve(workspaceId, id);
         if (target == null) {
             throw AppException.notFound("对象不存在：" + id);
         }
         return target;
     }
 
-    private Target resolveTarget(String workspaceId, String type, String id) {
-        if (id == null) {
-            return null;
-        }
-        if (TYPE_DEMAND.equals(type)) {
-            Demand demand = demandMapper.selectById(id);
-            if (demand == null || !workspaceId.equals(demand.getWorkspaceId())) {
-                return null;
-            }
-            return new Target(id, demand.getTitle(), demand.getReqId(), null);
-        }
-        if (TYPE_TASK.equals(type)) {
-            Task task = taskMapper.selectById(id);
-            if (task == null || !workspaceId.equals(task.getWorkspaceId())) {
-                return null;
-            }
-            return new Target(id, task.getTitle(), task.getReqId(), null);
-        }
-        if (TYPE_DOC.equals(type)) {
-            RequirementDoc doc = docMapper.selectById(id);
-            if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
-                return null;
-            }
-            return new Target(id, doc.getTitle(), doc.getReqId(), doc);
-        }
-        throw AppException.badRequest("不支持的对象类型：" + type);
-    }
-
-    private void requireVisible(String workspaceId, String userId, String type, Target target) {
-        if (!canViewTarget(workspaceId, userId, type, target,
-                TYPE_DOC.equals(type) ? docMapper.selectById(target.id) : null)) {
+    private void requireVisible(ReminderTargetProvider provider, String workspaceId, String userId, Target target) {
+        if (!provider.canView(workspaceId, userId, target)) {
             throw AppException.notFound("对象不存在或你没有查看权限");
         }
     }
 
-    private boolean canViewTarget(String workspaceId, String userId, String type, Target target, RequirementDoc doc) {
-        if (target == null) {
-            return false;
+    private List<String> selfOnly(String creatorId, List<String> rawIds, String message) {
+        if (rawIds != null) {
+            for (String raw : rawIds) {
+                String id = Texts.trimToNull(raw);
+                if (id != null && !id.equals(creatorId)) {
+                    throw AppException.badRequest(message);
+                }
+            }
         }
-        if (TYPE_DOC.equals(type)) {
-            return doc != null && docVisible(workspaceId, userId, doc);
-        }
-        return projectAccess.canView(workspaceId, userId, target.reqId);
+        return Collections.singletonList(creatorId);
     }
 
-    /** 文档可见性 = 项目可见 + 文档级可见范围；空间级文档（reqId 为空）也要过文档级判定。 */
-    private boolean docVisible(String workspaceId, String userId, RequirementDoc doc) {
-        if (doc == null) {
-            return false;
-        }
-        Requirement project = doc.getReqId() == null ? null : requirementMapper.selectById(doc.getReqId());
-        if (!projectAccess.canViewDocProject(workspaceId, userId, project)) {
-            return false;
-        }
-        boolean member = RequirementDocService.VIS_MEMBERS.equals(doc.getVisibility())
-                && docMapper.countVisibilityMember(doc.getId(), userId) > 0;
-        return RequirementDocService.canSeeDoc(doc.getVisibility(), doc.getOwnerUserId(), doc.getPublishedAt(),
-                userId, projectAccess.roleOf(workspaceId, userId), member);
-    }
-
-    // ==================== 参数处理 ====================
-
-    private List<String> normalizeRecipients(String workspaceId, String creatorId, String type,
-                                             Target target, List<String> rawIds) {
+    private List<String> normalizeRecipients(ReminderTargetProvider provider, String workspaceId,
+                                             String creatorId, Target target, List<String> rawIds) {
         Set<String> seen = new LinkedHashSet<String>();
         if (rawIds == null || rawIds.isEmpty()) {
             seen.add(creatorId);
@@ -660,25 +709,62 @@ public class ReminderService {
         if (seen.size() > 20) {
             throw AppException.badRequest("提醒对象最多 20 人");
         }
-        RequirementDoc doc = TYPE_DOC.equals(type) ? docMapper.selectById(target.id) : null;
         for (String id : seen) {
             WorkspaceMember member = memberMapper.selectMember(workspaceId, id);
             if (member == null) {
                 throw AppException.badRequest("提醒对象不是当前空间成员");
             }
-            if (!canViewTarget(workspaceId, id, type, target, doc)) {
+            if (!provider.canView(workspaceId, id, target)) {
                 throw AppException.badRequest("「" + memberName(member) + "」没有该对象的查看权限，不能提醒");
             }
         }
         return new ArrayList<String>(seen);
     }
 
-    public static String normalizeObjectType(String raw) {
+    // ==================== 参数处理 ====================
+
+    public static String normalizeType(String raw) {
         String type = Texts.trimToNull(raw);
-        if (TYPE_DEMAND.equals(type) || TYPE_TASK.equals(type) || TYPE_DOC.equals(type)) {
-            return type;
+        if (type == null) {
+            throw AppException.badRequest("缺少提醒类型");
         }
-        throw AppException.badRequest("不支持的对象类型：" + raw);
+        if (!TYPE_KEY.matcher(type).matches()) {
+            throw AppException.badRequest("提醒类型不合法：" + raw);
+        }
+        return type;
+    }
+
+    /** 列表筛选用：空或非法值一律当作「全部类型」，不报错。 */
+    private static String normalizeTypeFilter(String raw) {
+        String type = Texts.trimToNull(raw);
+        if (type == null || !TYPE_KEY.matcher(type).matches()) {
+            return null;
+        }
+        return type;
+    }
+
+    private static int typeRank(String type) {
+        if (TYPE_DEMAND.equals(type)) {
+            return 1;
+        }
+        if (TYPE_TASK.equals(type)) {
+            return 2;
+        }
+        if (TYPE_DOC.equals(type)) {
+            return 3;
+        }
+        if ("version".equals(type)) {
+            return 4;
+        }
+        if ("test_plan".equals(type)) {
+            return 5;
+        }
+        return 50;
+    }
+
+    /** 提醒排期统一按东八区当前时间。 */
+    private static LocalDateTime now() {
+        return LocalDateTime.now(ZONE);
     }
 
     private static String normalizeStatus(String raw) {
@@ -878,14 +964,12 @@ public class ReminderService {
         return name == null ? member.getUserId() : name;
     }
 
-    private static String objectTypeName(String type) {
-        if (TYPE_DEMAND.equals(type)) {
-            return "需求";
+    private String objectTypeName(String type) {
+        if (TYPE_PERSONAL.equals(type)) {
+            return "个人";
         }
-        if (TYPE_TASK.equals(type)) {
-            return "工作项";
-        }
-        return "文档";
+        ReminderTargetProvider provider = providers.get(type);
+        return provider == null ? type : provider.label();
     }
 
     private static String nz(String s) {
@@ -901,13 +985,11 @@ public class ReminderService {
         private final String id;
         private final String title;
         private final String reqId;
-        private final RequirementDoc doc;
 
-        Target(String id, String title, String reqId, RequirementDoc doc) {
+        Target(String id, String title, String reqId) {
             this.id = id;
             this.title = title;
             this.reqId = reqId;
-            this.doc = doc;
         }
 
         public String getId() {
@@ -920,10 +1002,6 @@ public class ReminderService {
 
         public String getReqId() {
             return reqId;
-        }
-
-        public RequirementDoc getDoc() {
-            return doc;
         }
     }
 }

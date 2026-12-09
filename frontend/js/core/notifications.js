@@ -935,8 +935,10 @@ function routeNotificationLink(kind, refId, type, sub){
       }).catch(function(){ toast("无法打开版本评论，请稍后重试", "warn"); });
       return true;
     }
-    /* 名单相关提醒落在版本详情「概览」，而不是旧发布说明弹窗 */
-    if(type === "version_scope" || type === "version_remind" || type === "version_overdue"){
+    /* 名单相关提醒与定时提醒都落在版本详情「概览」，而不是旧发布说明弹窗；
+       定时提醒的站内/邮件 type 是 scheduled_reminder，列表 href 带 version_remind */
+    if(type === "version_scope" || type === "version_remind" || type === "version_overdue"
+      || type === "scheduled_reminder"){
       import("../views/version.js").then(function(m){
         if(!stale()) m.openVersionDetail("", refId, "home");
       }).catch(function(){ toast("无法打开版本详情，请稍后重试", "warn"); });

@@ -26,8 +26,12 @@
       <when test="status != null">AND status = #{status}</when>
       <otherwise>AND status &lt;&gt; 'canceled'</otherwise>
     </choose>
-    ORDER BY fire_at ASC, created_at DESC
-    LIMIT #{limit}
+    <if test="objectType != null">AND object_type = #{objectType}</if>
+    <choose>
+      <when test="descending">ORDER BY fire_at DESC, created_at DESC</when>
+      <otherwise>ORDER BY fire_at ASC, created_at DESC</otherwise>
+    </choose>
+    LIMIT #{limit} OFFSET #{offset}
   </select>
 
   <select id="selectReceived" resultType="com.hourglass.entity.Reminder">
@@ -39,8 +43,35 @@
       <when test="status != null">AND r.status = #{status}</when>
       <otherwise>AND r.status &lt;&gt; 'canceled'</otherwise>
     </choose>
-    ORDER BY r.fire_at ASC, r.created_at DESC
-    LIMIT #{limit}
+    <if test="objectType != null">AND r.object_type = #{objectType}</if>
+    <choose>
+      <when test="descending">ORDER BY r.fire_at DESC, r.created_at DESC</when>
+      <otherwise>ORDER BY r.fire_at ASC, r.created_at DESC</otherwise>
+    </choose>
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countCreated" resultType="int">
+    SELECT COUNT(*) FROM reminder
+    WHERE workspace_id = #{workspaceId} AND creator_id = #{userId}
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND status = #{status}</when>
+      <otherwise>AND status &lt;&gt; 'canceled'</otherwise>
+    </choose>
+    <if test="objectType != null">AND object_type = #{objectType}</if>
+  </select>
+
+  <select id="countReceived" resultType="int">
+    SELECT COUNT(*) FROM reminder r
+    JOIN reminder_recipient rp ON rp.reminder_id = r.id
+    WHERE r.workspace_id = #{workspaceId} AND rp.user_id = #{userId}
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND r.status = #{status}</when>
+      <otherwise>AND r.status &lt;&gt; 'canceled'</otherwise>
+    </choose>
+    <if test="objectType != null">AND r.object_type = #{objectType}</if>
   </select>
 
   <select id="selectByObject" resultType="com.hourglass.entity.Reminder">
@@ -101,6 +132,10 @@
 
   <delete id="removeRecipient">
     DELETE FROM reminder_recipient WHERE reminder_id = #{reminderId} AND user_id = #{userId}
+  </delete>
+
+  <delete id="deleteRecipients">
+    DELETE FROM reminder_recipient WHERE reminder_id = #{reminderId}
   </delete>
 
   <select id="countRecipient" resultType="int">

@@ -6,17 +6,23 @@ import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Size;
 import java.util.List;
 
-/** 新建定时提醒：对象 + 时间 + 收件人 + 备注。时间支持 yyyy-MM-dd HH:mm 与自然语言短句。 */
+/**
+ * 新建定时提醒。
+ * objectType 取 personal 时是个人提醒：只填 title，不关联业务对象、只提醒自己；
+ * 其余取值对应已注册的目标类型（demand | task | doc | version | test_plan），需要 objectId。
+ */
 @Data
 public class ReminderCreateRequest {
 
-    @NotBlank(message = "缺少对象类型")
-    @Size(max = 16, message = "对象类型不合法")
+    @Size(max = 32, message = "对象类型不合法")
     private String objectType;
 
-    @NotBlank(message = "缺少对象ID")
     @Size(max = 32, message = "对象ID不合法")
     private String objectId;
+
+    /** 个人提醒的标题；对象提醒沿用对象标题，不需要传 */
+    @Size(max = 120, message = "提醒标题不能超过 120 字")
+    private String title;
 
     @NotBlank(message = "请选择提醒时间")
     @Size(max = 32, message = "提醒时间不合法")

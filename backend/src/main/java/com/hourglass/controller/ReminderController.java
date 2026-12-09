@@ -6,6 +6,8 @@ import com.hourglass.config.WorkspaceCtx;
 import com.hourglass.dto.ReminderCandidateView;
 import com.hourglass.dto.ReminderCreateRequest;
 import com.hourglass.dto.ReminderOptionView;
+import com.hourglass.dto.ReminderPage;
+import com.hourglass.dto.ReminderTypeView;
 import com.hourglass.dto.ReminderUpdateRequest;
 import com.hourglass.dto.ReminderView;
 import com.hourglass.service.ReminderService;
@@ -36,12 +38,22 @@ public class ReminderController {
         return ApiResult.ok(reminderService.create(ctx.getUserId(), ctx.getWsId(), request));
     }
 
-    /** scope=created（我设置的）| received（提醒我的）；status 缺省为 scheduled，可传 all / sent / canceled */
+    /** 分页：scope=created（我设置的）| received（提醒我的）；status 缺省取 scheduled；objectType 可筛类型。 */
     @GetMapping("/api/reminders")
-    public ApiResult<List<ReminderView>> list(@RequestParam(required = false) String scope,
-                                             @RequestParam(required = false) String status,
-                                             @CurrentWorkspace WorkspaceCtx ctx) {
-        return ApiResult.ok(reminderService.listMine(ctx.getUserId(), ctx.getWsId(), scope, status));
+    public ApiResult<ReminderPage> list(@RequestParam(required = false) String scope,
+                                       @RequestParam(required = false) String status,
+                                       @RequestParam(required = false) String objectType,
+                                       @RequestParam(required = false) Integer offset,
+                                       @RequestParam(required = false) Integer limit,
+                                       @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(reminderService.listMine(ctx.getUserId(), ctx.getWsId(), scope, status,
+                objectType, offset == null ? 0 : offset, limit == null ? 20 : limit));
+    }
+
+    /** 可选类型：个人 + 各业务注册的目标类型；前端页签据此生成 */
+    @GetMapping("/api/reminders/types")
+    public ApiResult<List<ReminderTypeView>> types() {
+        return ApiResult.ok(reminderService.types());
     }
 
     @GetMapping("/api/reminders/object")

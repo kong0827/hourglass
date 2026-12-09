@@ -10,8 +10,9 @@ public class Reminder {
 
     private String id;
     private String workspaceId;
-    /** demand | task | doc */
+    /** personal 或已注册的目标类型（demand | task | doc | version | test_plan）；见 ReminderTargetProvider */
     private String objectType;
+    /** 个人提醒为空 */
     private String objectId;
     /** 对象标题快照：对象删除后仍能在「我的提醒」里说明是哪条 */
     private String objectTitle;

@@ -202,6 +202,30 @@ public class AttachmentController {
                 AttachmentService.KIND_DOC_COMMENT, file));
     }
 
+    /* ---------------- 定时提醒附件 ---------------- */
+
+    /** 提醒先创建、附件随后上传；设置人与收件人都能看，只有设置人能传 */
+    @GetMapping("/api/reminders/{reminderId}/attachments")
+    public ApiResult<com.hourglass.dto.PageResult<Attachment>> listReminder(
+            @PathVariable String reminderId,
+            @RequestParam(required = false) String workspace,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(attachmentService.list(ws.getId(), userId, reminderId, AttachmentService.KIND_REMINDER,
+                offset == null ? 0 : offset, limit == null ? 100 : limit));
+    }
+
+    @PostMapping("/api/reminders/{reminderId}/attachments")
+    public ApiResult<Attachment> uploadReminder(@PathVariable String reminderId,
+                                                @RequestParam("file") MultipartFile file,
+                                                @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(attachmentService.uploadReminderAttachment(userId, ws.getId(), reminderId, file));
+    }
+
     /* ---------------- 需求文档附件 ---------------- */
 
     @GetMapping("/api/req-docs/{docId}/attachments")

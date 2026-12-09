@@ -7,6 +7,7 @@ import com.hourglass.common.Texts;
 import com.hourglass.entity.Attachment;
 import com.hourglass.entity.AttachmentText;
 import com.hourglass.entity.Demand;
+import com.hourglass.entity.Reminder;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskLog;
@@ -14,6 +15,7 @@ import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestCaseRun;
 import com.hourglass.mapper.AttachmentMapper;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.ReminderMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
@@ -54,7 +56,7 @@ public class AttachmentService {
     @Value("${app.upload.allowed-ext:" + AppLimits.UPLOAD_ALLOWED_EXT + "}")
     private String allowedExtCsv = AppLimits.UPLOAD_ALLOWED_EXT;
 
-    /** 附件目标类型（sql/24 泛化）：任务 / 需求池需求 / 用例执行记录（失败证据）/ 任务评论 / 需求评论 / 需求文档 / 文档评论 */
+    /** 附件目标类型（sql/24 泛化）：任务 / 需求池需求 / 用例执行记录（失败证据）/ 任务评论 / 需求评论 / 需求文档 / 文档评论 / 定时提醒 */
     public static final String KIND_TASK = "task";
     public static final String KIND_DEMAND = "demand";
     public static final String KIND_CASE_RUN = "case_run";
@@ -62,6 +64,8 @@ public class AttachmentService {
     public static final String KIND_DEMAND_COMMENT = "demand_comment";
     public static final String KIND_DOC = "doc";
     public static final String KIND_DOC_COMMENT = "doc_comment";
+    /** 定时提醒附件：设置人上传，设置人与收件人可查看 */
+    public static final String KIND_REMINDER = "reminder";
     /** 草稿图：新建实体前先粘贴上传，target_id 存上传者 id，仅上传者可见；创建/保存时按正文认领 */
     public static final String KIND_DRAFT = "draft";
 
@@ -79,6 +83,7 @@ public class AttachmentService {
     private final com.hourglass.mapper.RequirementDocCommentMapper docCommentMapper;
     private final RequirementDocMapper docMapper;
     private final ProjectAccessService projectAccess;
+    private final ReminderMapper reminderMapper;
     private final AttachmentIndexService indexService;
 
     @Value("${app.attach.dir:./data/attachments}")
@@ -92,6 +97,7 @@ public class AttachmentService {
                              com.hourglass.mapper.RequirementDocCommentMapper docCommentMapper,
                              RequirementDocMapper docMapper,
                              ProjectAccessService projectAccess,
+                             ReminderMapper reminderMapper,
                              AttachmentIndexService indexService) {
         this.attachmentMapper = attachmentMapper;
         this.taskMapper = taskMapper;
@@ -104,6 +110,7 @@ public class AttachmentService {
         this.docCommentMapper = docCommentMapper;
         this.docMapper = docMapper;
         this.projectAccess = projectAccess;
+        this.reminderMapper = reminderMapper;
         this.indexService = indexService;
     }
 
@@ -131,9 +138,35 @@ public class AttachmentService {
         return attachmentMapper.selectByTargets(workspaceId, KIND_DOC_COMMENT, commentIds);
     }
 
+    /** 提醒附件：提醒列表一次批量取齐，避免逐条查询 */
+    public List<Attachment> reminderAttachments(String workspaceId, List<String> reminderIds) {
+        if (reminderIds == null || reminderIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return attachmentMapper.selectByTargets(workspaceId, KIND_REMINDER, reminderIds);
+    }
+
+    /** 已挂到某个对象下的附件（提醒弹窗/详情展示） */
+    public List<Attachment> attachmentsOf(String workspaceId, String targetId, String kind) {
+        return attachmentMapper.selectByTarget(workspaceId, targetId, kind);
+    }
+
+    /** 提醒附件上传：只有设置人能加；不加项目写权限门槛，自己的提醒自己补材料 */
+    @Transactional
+    public Attachment uploadReminderAttachment(String userId, String workspaceId,
+                                               String reminderId, MultipartFile file) {
+        requireReminderCreator(workspaceId, userId, reminderId);
+        return store(userId, workspaceId, reminderId, KIND_REMINDER, file);
+    }
+
     public com.hourglass.dto.PageResult<Attachment> list(
             String workspaceId, String userId, String targetId, String kind, int offset, int limit) {
-        projectAccess.assertView(workspaceId, userId, ensureTarget(workspaceId, userId, targetId, kind));
+        if (KIND_REMINDER.equals(kind)) {
+            Reminder reminder = requireReminderAccess(workspaceId, userId, targetId);
+            projectAccess.assertView(workspaceId, userId, reminder.getReqId());
+        } else {
+            projectAccess.assertView(workspaceId, userId, ensureTarget(workspaceId, userId, targetId, kind));
+        }
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(100, limit));
         int total = attachmentMapper.countByTarget(workspaceId, targetId, kind);
@@ -264,6 +297,9 @@ public class AttachmentService {
             }
             assertDocDraftVisible(workspaceId, userId, doc);
             ref = new TargetRef("doc", doc.getId(), doc.getTitle(), doc.getReqId(), false);
+        } else if (KIND_REMINDER.equals(a.getTargetKind())) {
+            Reminder reminder = requireReminderAccess(workspaceId, userId, a.getTargetId());
+            ref = new TargetRef("reminder", reminder.getId(), reminder.getObjectTitle(), reminder.getReqId(), false);
         } else {
             Task t = taskMapper.selectById(a.getTargetId());
             if (t == null || !workspaceId.equals(t.getWorkspaceId())) {
@@ -561,6 +597,13 @@ public class AttachmentService {
             deleteFilesAfterCommit(Collections.singletonList(a));
             return;
         }
+        if (KIND_REMINDER.equals(a.getTargetKind())) {
+            /* 提醒附件由设置人维护，收件人只能看 */
+            requireReminderCreator(workspaceId, userId, a.getTargetId());
+            attachmentMapper.deleteById(id);
+            deleteFilesAfterCommit(Collections.singletonList(a));
+            return;
+        }
         if (targetExists(workspaceId, a.getTargetId(), a.getTargetKind())) {
             projectAccess.assertWrite(workspaceId, userId, targetReqId(workspaceId, a.getTargetId(), a.getTargetKind()));
         } else if (userId != null && !ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId))) {
@@ -628,10 +671,15 @@ public class AttachmentService {
     @Transactional
     public Attachment overwriteContent(String userId, String workspaceId, String id, MultipartFile file) {
         Attachment a = get(workspaceId, id);
-        if (!targetExists(workspaceId, a.getTargetId(), a.getTargetKind())) {
-            throw AppException.notFound("附件所属对象不存在或已删除");
+        if (KIND_REMINDER.equals(a.getTargetKind())) {
+            requireReminderCreator(workspaceId, userId, a.getTargetId());
+        } else {
+            if (!targetExists(workspaceId, a.getTargetId(), a.getTargetKind())) {
+                throw AppException.notFound("附件所属对象不存在或已删除");
+            }
+            projectAccess.assertWrite(workspaceId, userId,
+                    targetReqId(workspaceId, a.getTargetId(), a.getTargetKind()));
         }
-        projectAccess.assertWrite(workspaceId, userId, targetReqId(workspaceId, a.getTargetId(), a.getTargetKind()));
         if (file == null || file.isEmpty()) {
             throw AppException.badRequest("文件内容为空");
         }
@@ -779,6 +827,9 @@ public class AttachmentService {
 
     /** 附件目标存在性校验，返回其所属项目 id 供可见性判断 */
     private String ensureTarget(String workspaceId, String userId, String targetId, String kind) {
+        if (KIND_REMINDER.equals(kind)) {
+            return reminderInWorkspace(workspaceId, targetId).getReqId();
+        }
         if (KIND_DEMAND.equals(kind)) {
             Demand d = demandMapper.selectById(targetId);
             if (d == null || !workspaceId.equals(d.getWorkspaceId())) {
@@ -891,6 +942,9 @@ public class AttachmentService {
 
     /** 附件目标是否仍存在（任务在回收站中仍算存在）；未归类任务 reqId 为空但目标存在，需与孤儿区分 */
     private boolean targetExists(String workspaceId, String targetId, String kind) {
+        if (KIND_REMINDER.equals(kind)) {
+            return reminderInWorkspaceOrNull(workspaceId, targetId) != null;
+        }
         if (KIND_DEMAND.equals(kind)) {
             Demand d = demandMapper.selectById(targetId);
             return d != null && workspaceId.equals(d.getWorkspaceId());
@@ -918,6 +972,10 @@ public class AttachmentService {
 
     /** 已存在的附件反查所属项目；任务在回收站中也允许追溯 */
     private String targetReqId(String workspaceId, String targetId, String kind) {
+        if (KIND_REMINDER.equals(kind)) {
+            Reminder reminder = reminderInWorkspaceOrNull(workspaceId, targetId);
+            return reminder == null ? null : reminder.getReqId();
+        }
         if (KIND_DEMAND.equals(kind)) {
             Demand d = demandMapper.selectById(targetId);
             return d == null || !workspaceId.equals(d.getWorkspaceId()) ? null : d.getReqId();
@@ -989,6 +1047,43 @@ public class AttachmentService {
         deleteFilesAfterCommit(list);
     }
 
+    private Reminder reminderInWorkspaceOrNull(String workspaceId, String reminderId) {
+        Reminder reminder = reminderMapper.selectById(reminderId);
+        if (reminder == null || !workspaceId.equals(reminder.getWorkspaceId())) {
+            return null;
+        }
+        return reminder;
+    }
+
+    private Reminder reminderInWorkspace(String workspaceId, String reminderId) {
+        Reminder reminder = reminderInWorkspaceOrNull(workspaceId, reminderId);
+        if (reminder == null) {
+            throw AppException.notFound("提醒不存在：" + reminderId);
+        }
+        return reminder;
+    }
+
+    /** 提醒附件可见：设置人或收件人；对象提醒仍由调用方叠加项目可见性 */
+    private Reminder requireReminderAccess(String workspaceId, String userId, String reminderId) {
+        Reminder reminder = reminderInWorkspaceOrNull(workspaceId, reminderId);
+        if (reminder == null || userId == null) {
+            throw AppException.notFound("附件不存在");
+        }
+        boolean creator = userId.equals(reminder.getCreatorId());
+        if (!creator && reminderMapper.countRecipient(reminderId, userId) == 0) {
+            throw AppException.notFound("附件不存在");
+        }
+        return reminder;
+    }
+
+    private Reminder requireReminderCreator(String workspaceId, String userId, String reminderId) {
+        Reminder reminder = reminderInWorkspaceOrNull(workspaceId, reminderId);
+        if (reminder == null || userId == null || !userId.equals(reminder.getCreatorId())) {
+            throw AppException.notFound("提醒不存在：" + reminderId);
+        }
+        return reminder;
+    }
+
     private String extOf(String filename) {
         int idx = filename.lastIndexOf('.');
         if (idx < 0 || idx == filename.length() - 1) {
@@ -1021,7 +1116,8 @@ public class AttachmentService {
             return;
         }
         if (KIND_CASE_RUN.equals(kind) || KIND_DOC.equals(kind)
-                || KIND_DOC_COMMENT.equals(kind) || KIND_DRAFT.equals(kind)) {
+                || KIND_DOC_COMMENT.equals(kind) || KIND_DRAFT.equals(kind)
+                || KIND_REMINDER.equals(kind)) {
             return;
         }
         String taskId = targetId;

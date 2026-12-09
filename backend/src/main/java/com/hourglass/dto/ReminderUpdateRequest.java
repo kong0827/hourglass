@@ -3,8 +3,9 @@ package com.hourglass.dto;
 import lombok.Data;
 
 import javax.validation.constraints.Size;
+import java.util.List;
 
-/** 修改提醒时间 / 备注；两项都不传视为没有修改。 */
+/** 修改提醒时间 / 收件人 / 备注；都不传视为没有修改。 */
 @Data
 public class ReminderUpdateRequest {
 
@@ -13,4 +14,8 @@ public class ReminderUpdateRequest {
 
     @Size(max = 200, message = "备注不能超过 200 字")
     private String note;
+
+    /** 传则整体替换收件人（空数组回退为只提醒自己）；不传表示不改收件人。 */
+    @Size(max = 20, message = "提醒对象最多 20 人")
+    private List<String> recipientIds;
 }
