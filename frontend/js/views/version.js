@@ -4734,13 +4734,28 @@ function openAddDemand(){
       itemKind: "新功能"
     }).then(function(created){
       if(seq !== addDemandSeq) return;
-      addDemandSeq++;
-      UI.closeModal(layer);
-      if(!created || !created.id){ toast("需求已创建", "fs"); reload(); return; }
-      toast("已提交评审「" + title + "」；通过并排期到「" + vName + "」后会出现在需求列表", "fs");
-      reload();
-      loadView("demands").then(function(m){ m.openDemandDetailById(created.id); })
-        .catch(function(){ /* 详情打不开不影响创建结果 */ });
+      if(!created || !created.id){
+        addDemandSeq++;
+        UI.closeModal(layer);
+        toast("需求已创建", "fs");
+        reload();
+        return;
+      }
+      /* 本页新建的需求默认记住版本意向：评审通过后直接进候选，不用再回需求池排一次 */
+      return API.post("/api/demands/" + encodeURIComponent(created.id) + "/candidate", {
+        versionId: versionId,
+        revision: created.revision
+      }).then(function(){ return true; }).catch(function(){ return false; }).then(function(onCandidate){
+        if(seq !== addDemandSeq) return;
+        addDemandSeq++;
+        UI.closeModal(layer);
+        toast(onCandidate
+          ? "已提交评审，并列入「" + vName + "」候选；评审通过并排期后进入需求列表"
+          : "已提交评审「" + title + "」；通过并排期到「" + vName + "」后会出现在需求列表", "fs");
+        reload();
+        loadView("demands").then(function(m){ m.openDemandDetailById(created.id); })
+          .catch(function(){ /* 详情打不开不影响创建结果 */ });
+      });
     }).catch(function(ex){
       if(seq !== addDemandSeq) return;
       state.saving = false;
