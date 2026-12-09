@@ -4934,6 +4934,8 @@ function rrdInlineOpenView(doc, snapshot, html, container){
     html: html || "",
     title: (rrdInline && rrdInline.titleValue) || doc.title || "文档",
     readOnly: false,
+    /* MODERN 版式默认左右各 66.67 页边，阅读正文是 24：不改纸面宽和缩放，只把留白调成阅读态 */
+    bodyInset: 24,
     /* 加载期间用户点了「先返回阅读」：别再把画布写回已恢复的阅读内容 */
     isCancelled: function(){ return !rrdInline || rrdInline.id !== doc.id; },
     onPasteImage: function(file){
@@ -4953,7 +4955,7 @@ function rrdInlineOpenView(doc, snapshot, html, container){
    画布先挂在覆盖层里构建，阅读内容保持原样；组件就绪后整块替换，
    避免「正文 → 加载层 → 正文」的闪烁。quiet=true 时加载超过 320ms 才盖进度层
    （双击进编辑要保留阅读画面，慢链路仍给反馈）。 */
-function rrdInlineMountView(doc, draft, quiet){
+function rrdInlineMountView(doc, draft, quiet, beforeShow){
   var body = $("reqDocReaderBody");
   if(!body) return Promise.resolve(null);
   var seq = ++rrdInlineSeq;
@@ -4970,6 +4972,24 @@ function rrdInlineMountView(doc, draft, quiet){
   var mount = document.createElement("div");
   mount.className = "rrd-inline-mount";
   mount.setAttribute("aria-hidden", "true");
+  /* 双击进入：画布先按「换装后」的屏幕位置固定在阅读正文上（不可见）。
+     编辑器装配时会聚焦画布，若画布还在页面外的原位，浏览器会把整页滚到画布处；
+     固定到换装后的位置后焦点不引起页面滚动，换装时也只是改回文档流，位置一像素不动 */
+  if(quiet && rrdInline){
+    try{
+      var root = $("view-requirements");
+      var br = body.getBoundingClientRect();
+      var rr = root && root.getBoundingClientRect();
+      if(rr && br.width > 0){
+        mount.style.position = "fixed";
+        mount.style.left = Math.round(br.left) + "px";
+        mount.style.top = Math.round(rr.top + (rrdStickyTopOffset() - 12)) + "px";
+        mount.style.width = Math.round(br.width) + "px";
+        mount.style.height = (rrdInlineEditHeight() || 638) + "px";
+        mount.style.zIndex = "3";
+      }
+    }catch(e){ /* 定位失败退回普通离屏 */ }
+  }
   body.appendChild(mount);
   var loadingBox = document.createElement("div");
   loadingBox.className = "rrd-inline-loading";
@@ -5077,20 +5097,47 @@ function rrdInlineMountView(doc, draft, quiet){
           requestAnimationFrame(commit);
           return;
         }
-        /* 整块替换：只留画布，阅读内容与进度层一起收掉；body 的内滚位置归零，
-           否则绝对定位的画布会跟着旧滚动偏移 */
-        for(var n = body.childNodes.length - 1; n >= 0; n--){
-          var ch = body.childNodes[n];
-          if(ch !== mount) body.removeChild(ch);
+        /* 换装（标题/操作/吸顶高度 → 画布预滚到落点）与整块替换在同一帧里做完，
+           阅读画面不会先塌一屏、再弹回正文顶部；落点要等画布排好再换装，所以 beforeShow 可返回 Promise */
+        var swap = function(){
+          /* 换装与整块替换在同一帧：阅读画面不会先塌一屏，画布首帧就是落点 */
+          rrdInlineApplyChrome($("reqDocReader"), body, doc);
+          rrdSyncInlineCommentDecorations(view);
+          /* 固定定位只服务于离屏排版；换装后回到 .rrd-editcanvas 的绝对定位，
+             两者几何一致，画布不移动 */
+          try{ mount.removeAttribute("style"); }catch(e){ /* 忽略 */ }
+          /* 整块替换：只留画布，阅读内容与进度层一起收掉；body 的内滚位置归零，
+             否则绝对定位的画布会跟着旧滚动偏移 */
+          for(var n = body.childNodes.length - 1; n >= 0; n--){
+            var ch = body.childNodes[n];
+            if(ch !== mount) body.removeChild(ch);
+          }
+          try{ body.scrollTop = 0; }catch(e){ /* 忽略 */ }
+          mount.classList.add("is-ready");
+          mount.removeAttribute("aria-hidden");
+          rrdInline.view = view;
+          rrdInlineBindInlineBubble();
+          rrdInlineWatchFit(view);
+          if(!draft) rrdInline.savedContent = rrdInlineContent();
+          resolve(view);
+        };
+        var pending = null;
+        if(typeof beforeShow === "function"){
+          try{ pending = beforeShow(view); }catch(e){ pending = null; }
         }
-        try{ body.scrollTop = 0; }catch(e){ /* 忽略 */ }
-        mount.classList.add("is-ready");
-        mount.removeAttribute("aria-hidden");
-        rrdInline.view = view;
-        rrdInlineBindInlineBubble();
-        rrdInlineWatchFit(view);
-        if(!draft) rrdInline.savedContent = rrdInlineContent();
-        resolve(view);
+        if(pending && typeof pending.then === "function"){
+          pending.then(swap, function(){
+            if(!rrdInline || rrdInline.id !== doc.id || seq !== rrdInlineSeq){
+              try{ view.dispose(); }catch(e){ /* 已销毁 */ }
+              clearMount();
+              resolve(null);
+              return;
+            }
+            swap();
+          });
+        }else{
+          swap();
+        }
       }
       commit();
     });
@@ -5155,6 +5202,7 @@ function rrdInlineCheckDraft(doc){
       }
       rrdInline.dirty = true;
       rrdInline.draftTs = draft.ts || Date.now();
+      rrdInlineScrollToStart();
       rrdInlineRenderState();
       rrdInlineScheduleAuto(1500);
       toast("已恢复本机草稿，稍后自动保存到服务器", "fs");
@@ -5277,67 +5325,20 @@ function rrdInlineSave(isAuto, isFinal){
   });
   return st.savePromise;
 }
-/* 进入编辑：只把正文换成可编辑画布；标题行、操作行、大纲、评论栏保持原位，
-   页面骨架不动，避免「点一下编辑就换了个页面」。
-   landing（可选）：双击正文进入时带上落点，画布挂载后定位回刚才读的那一段 */
-function rrdInlineEnter(landing){
-  if(rrdInline) return;
-  var doc = rrdDocDetail;
-  if(!doc || !splitDocId || splitDocId !== doc.id) return;
-  if(!rrdInlineCanEdit(doc)){
-    if(!canEditDocBody(doc)) toast("你对该文档没有编辑权限", "warn");
-    return;
-  }
-  var box = $("reqDocReader"), body = $("reqDocReaderBody");
-  if(!box || !body) return;
-  closeRrdPermPop();
-  closeRrdMore();
-  closeRrdAiMenu();
-  hideRrdSelBubble();
-  closeRrdCodeModal();
-  rrdInline = {
-    id: doc.id, doc: doc, view: null,
-    titleValue: doc.title || "", savedTitle: doc.title || "",
-    savedContent: "", updatedAt: doc.updatedAt || "",
-    /* 本次编辑会话内还没有保存过：先显示「编辑中」，保存成功后再显示「已自动保存 · 时间」 */
-    savedAt: 0,
-    dirty: false, saving: false, savedOnce: false, conflict: false, draftTs: 0,
-    draftTimer: null, savePromise: null,
-    autoTimer: null, autoRetryTimer: null, autoRetryDelay: 0,
-    autoError: false, autoErrorToast: false, offline: false, needTitle: false,
-    titleInput: null
-  };
-  bindReqDocNetWatch();
+/* 编辑态换装：标题行、操作行、大纲、评论栏保持原位，只把正文块换成画布。
+   双击进入时画布先在覆盖层里离屏构建，就绪后一帧内换装（见 rrdInlineEnter），
+   阅读画面在加载期间原样不动，不会先塌成一屏再弹回来 */
+function rrdInlineApplyChrome(box, body, doc){
+  if(!box || !body || !rrdInline) return;
+  var splitBox = $("reqDocSplit");
   box.classList.add("is-editing");
-  var splitBox = $("reqDocSplit"); if(splitBox) splitBox.classList.add("is-editing");
+  if(splitBox) splitBox.classList.add("is-editing");
   /* 整页滚动：不再锁一屏。按「阅读区视口 − 页签条 − 底部留白」定编辑体高度，
      页面滚动只负责把标题 / meta 收起，画布与格式条吸在页签条下方 */
-  var viewBox = $("view-requirements");
   rrdInlineSyncHeight();
-  if(viewBox){
-    rrdInline.onScroll = function(){ rrdInlineSyncStuck(); };
-    viewBox.addEventListener("scroll", rrdInline.onScroll, { passive: true });
-  }
-  rrdInline.onResize = function(){
-    if(!rrdInline) return;
-    rrdInlineSyncHeight();
-    rrdInlineSyncStuck();
-    try{ if(rrdInline.view) rrdInline.view.refit(); }catch(e){ /* 版本差异忽略 */ }
-  };
-  window.addEventListener("resize", rrdInline.onResize);
-  /* 双击进编辑保留阅读滚动位置，由落点把画布滚回原段落；
-     点「编辑」按钮进入仍先滚到正文，把页头收进滚动区（要改标题向上滚即可） */
-  if(!landing) rrdInlineScrollBody();
-  /* 顶部提示条关闭等纯布局变化不会触发 window.resize，直接观察阅读区尺寸 */
-  if(window.ResizeObserver && viewBox){
-    try{
-      rrdInline.sizeRO = new ResizeObserver(function(){ if(rrdInline && rrdInline.onResize) rrdInline.onResize(); });
-      rrdInline.sizeRO.observe(viewBox);
-    }catch(e){ rrdInline.sizeRO = null; }
-  }
   /* 标题就地输入 */
   var titleText = box.querySelector(".rrd-title-text");
-  if(titleText){
+  if(titleText && !rrdInline.titleInput){
     var input = document.createElement("input");
     input.className = "rrd-inline-title";
     input.type = "text";
@@ -5374,16 +5375,91 @@ function rrdInlineEnter(landing){
   /* 正文内查找在编辑态没有意义；大纲与评论栏保留 */
   var find = $("rrdFindBar"); if(find) find.hidden = true;
   body.classList.add("rrd-editcanvas");
-  /* 阅读区变成固定高度的吸顶块后，把阅读内容内滚回被双击的那一段：
-     加载期间画面不跳回文档开头，画布就绪后再整体替换 */
-  if(landing) rrdInlineKeepReadAnchor(body, landing);
+  body.classList.remove("rrd-inline-prep");
   rrdInlineRenderState();
-  rrdInlineMountView(doc, null, !!landing).then(function(){
+}
+/* 双击进编辑时画布在阅读画面上方构建：阅读正文保持可读，页面高度与滚动都不动 */
+function rrdInlineEnter(landing){
+  if(rrdInline) return;
+  var doc = rrdDocDetail;
+  if(!doc || !splitDocId || splitDocId !== doc.id) return;
+  if(!rrdInlineCanEdit(doc)){
+    if(!canEditDocBody(doc)) toast("你对该文档没有编辑权限", "warn");
+    return;
+  }
+  var box = $("reqDocReader"), body = $("reqDocReaderBody");
+  if(!box || !body) return;
+  closeRrdPermPop();
+  closeRrdMore();
+  closeRrdAiMenu();
+  hideRrdSelBubble();
+  closeRrdCodeModal();
+  rrdInline = {
+    id: doc.id, doc: doc, view: null,
+    titleValue: doc.title || "", savedTitle: doc.title || "",
+    savedContent: "", updatedAt: doc.updatedAt || "",
+    /* 本次编辑会话内还没有保存过：先显示「编辑中」，保存成功后再显示「已自动保存 · 时间」 */
+    savedAt: 0,
+    dirty: false, saving: false, savedOnce: false, conflict: false, draftTs: 0,
+    draftTimer: null, savePromise: null,
+    autoTimer: null, autoRetryTimer: null, autoRetryDelay: 0,
+    autoError: false, autoErrorToast: false, offline: false, needTitle: false,
+    titleInput: null
+  };
+  bindReqDocNetWatch();
+  if(landing){
+    /* 阅读画面原样保留，画布离屏构建；换装、滚动与整块替换在同一帧完成 */
+    body.classList.add("rrd-inline-prep");
+  }else{
+    rrdInlineApplyChrome(box, body, doc);
+  }
+  var viewBox = $("view-requirements");
+  if(viewBox){
+    rrdInline.onScroll = function(){ rrdInlineSyncStuck(); };
+    viewBox.addEventListener("scroll", rrdInline.onScroll, { passive: true });
+  }
+  rrdInline.onResize = function(){
+    if(!rrdInline) return;
+    rrdInlineSyncHeight();
+    rrdInlineSyncStuck();
+    try{ if(rrdInline.view) rrdInline.view.refit(); }catch(e){ /* 版本差异忽略 */ }
+  };
+  window.addEventListener("resize", rrdInline.onResize);
+  /* 双击进编辑保留阅读滚动位置，由落点把画布滚回原段落；
+     点「编辑」按钮进入仍先滚到正文，把页头收进滚动区（要改标题向上滚即可） */
+  if(!landing) rrdInlineScrollBody();
+  /* 顶部提示条关闭等纯布局变化不会触发 window.resize，直接观察阅读区尺寸 */
+  if(window.ResizeObserver && viewBox){
+    try{
+      rrdInline.sizeRO = new ResizeObserver(function(){ if(rrdInline && rrdInline.onResize) rrdInline.onResize(); });
+      rrdInline.sizeRO.observe(viewBox);
+    }catch(e){ rrdInline.sizeRO = null; }
+  }
+  var beforeShow = null;
+  if(landing){
+    /* 画布按换装后的高度离屏排版，换装时高度不再跳变，落点换算也能直接用换装后的画布顶 */
+    rrdInlineSetHeightVar();
+    beforeShow = function(view){
+      /* 加载期间用户可能滚动了页面：按换装这一刻的实际屏幕位置取落点 */
+      var screenY = rrdInlineAnchorScreenY(body, landing);
+      if(typeof screenY === "number") landing.viewTop = screenY;
+      if(!view) return null;
+      if(typeof screenY !== "number" || window.innerWidth <= 760) return null;
+      var rg = null;
+      try{ rg = view.locateText(landing.text); }catch(e){ rg = null; }
+      if(!rg || typeof rg.start !== "number") return null;
+      /* 画布已固定在换装后的屏幕位置：换装前把视口滚到落点，整块替换时首帧就是原位置 */
+      if(typeof view.landAt === "function") return view.landAt(rg.start, screenY);
+      try{ view.scrollToIndexAt(rg.start, screenY); }catch(e){ /* 落点失败由 rrdInlineLandAt 重试 */ }
+      return null;
+    };
+  }
+  rrdInlineMountView(doc, null, !!landing, beforeShow).then(function(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
     if(!landing) rrdInlineScrollBody();
     rrdInlineFocusBody();
-    if(landing) rrdInlineLandAt(landing);
+    if(landing) rrdInlineLandAt(landing); else rrdInlineScrollToStart();
     rrdInlineCheckDraft(doc);
     /* 评论栏可能还收着：编辑态也要先拿到评论，评论条才知道本文有几条 */
     loadRrdComments();
@@ -5398,62 +5474,96 @@ function rrdInlineEnter(landing){
 /* 编辑体高度（整页滚动）：取阅读区视口 − 页签条 − 底部留白，写进 --rrd-edit-h。
    页面本身保留滚动条，标题 / meta 正常滚出，画布与格式条吸在页签条下方；
    窄屏仍走原有 calc 高度 */
-function rrdInlineSyncHeight(){
-  var box = $("reqDocReader"), view = $("view-requirements");
-  if(!box || !view || !box.classList.contains("is-editing")) return;
-  if(window.innerWidth <= 760) return;
+function rrdInlineEditHeight(){
+  var view = $("view-requirements");
+  if(!view || window.innerWidth <= 760) return 0;
   var vh = view.clientHeight;
+  if(!(vh > 0)) return 0;
   var pad = parseFloat(getComputedStyle(view).paddingBottom) || 0;
-  var barH = rrdStickyTopOffset();
-  var h = Math.round(vh - barH - pad);
-  if(!(h > 0)) return;
-  /* 变量挂在分隔容器上：正文卡与左侧目录/拖拽条消费同一个高度 */
-  var target = $("reqDocSplit") || box;
-  target.style.setProperty("--rrd-edit-h", Math.max(320, h) + "px");
+  var h = Math.round(vh - rrdStickyTopOffset() - pad);
+  return h > 0 ? Math.max(320, h) : 0;
 }
-/* 进入编辑先滚到底：正文顶到页签条下方，把页头收进滚动区（要改标题向上滚即可） */
+/* 变量挂在分隔容器上：正文卡、左侧目录与离屏画布消费同一个高度 */
+function rrdInlineSetHeightVar(){
+  var h = rrdInlineEditHeight();
+  if(!h) return false;
+  var target = $("reqDocSplit") || $("reqDocReader");
+  if(!target) return false;
+  target.style.setProperty("--rrd-edit-h", h + "px");
+  return true;
+}
+function rrdInlineSyncHeight(){
+  var box = $("reqDocReader");
+  if(!box || !box.classList.contains("is-editing")) return;
+  rrdInlineSetHeightVar();
+}
+/* 进入编辑先滚到底：正文顶到页签条下方，把页头收进滚动区（要改标题向上滚即可）。
+   窄屏编辑体本身就是整页高度，滚到底会把画布滚出视口、只剩页脚空白：改为把正文顶对齐到页签条下方 */
 function rrdInlineScrollBody(){
   var view = $("view-requirements");
   if(!view) return;
   requestAnimationFrame(function(){
     if(!rrdInline) return;
+    if(window.innerWidth <= 760){
+      var body = $("reqDocReaderBody");
+      if(body){
+        var top = view.scrollTop + body.getBoundingClientRect().top
+          - view.getBoundingClientRect().top - (rrdStickyTopOffset() + 8);
+        try{ view.scrollTop = Math.max(0, top); }catch(e){ /* 忽略 */ }
+      }
+      rrdInlineSyncStuck();
+      return;
+    }
     try{ view.scrollTop = view.scrollHeight; }catch(e){ /* 忽略 */ }
     rrdInlineSyncStuck();
   });
 }
-/* 阅读内容在固定高度的吸顶块里按原视口位置内滚：加载期不闪回文档开头。
-   切到编辑态会重置缩放/宽度，按旧偏移算会差一截，这里重新找到被双击的块、
-   用它当下的屏幕位置反推内滚量，布局变化多少都能对上 */
-function rrdInlineKeepReadAnchor(body, landing){
-  if(!body || !landing || typeof landing.viewTop !== "number") return;
+/* 点「编辑」进入时，Univer 纸面顶部有一段空白页边（大纲入口就浮在这条带里，站内大纲在左栏）：
+   画布就绪后滚到正文首段，正文直接贴在页头下方。首帧几何未就绪时短暂重试，用户一动手就停 */
+function rrdInlineScrollToStart(){
   var st = rrdInline;
-  function apply(){
-    if(!rrdInline || rrdInline !== st || !body.isConnected) return true;
-    /* 画布已经替换上来：不能再动 body 的内滚，否则绝对定位的画布会跟着偏移 */
-    if(body.querySelector(".rrd-inline-mount.is-ready")) return true;
-    var target = null;
+  if(!st || !st.view || typeof st.view.scrollToStart !== "function") return;
+  var body = $("reqDocReaderBody");
+  var attempt = 0, cancelled = false;
+  var stop = function(){
+    cancelled = true;
+    if(body){
+      body.removeEventListener("keydown", stop, true);
+      body.removeEventListener("pointerdown", stop, true);
+      body.removeEventListener("wheel", stop, true);
+    }
+  };
+  if(body){
+    body.addEventListener("keydown", stop, true);
+    body.addEventListener("pointerdown", stop, true);
+    body.addEventListener("wheel", stop, true);
+  }
+  var run = function(){
+    if(cancelled || !rrdInline || rrdInline !== st || !st.view) return;
+    var ok = false;
+    try{ ok = st.view.scrollToStart() !== false; }catch(e){ ok = false; }
+    if(!ok && ++attempt < 12) setTimeout(run, 120);
+    else stop();
+  };
+  requestAnimationFrame(run);
+  setTimeout(run, 500);
+}
+/* 换装这一刻，被双击的那一块在屏幕上的位置：加载期间用户滚动过页面也能跟上。
+   找不到块就退回双击时记下的屏幕位置 */
+function rrdInlineAnchorScreenY(body, landing){
+  if(!body || !landing) return null;
+  try{
     if(landing.blockText){
       var list = body.querySelectorAll("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th");
       for(var i = 0; i < list.length; i++){
         var t = (list[i].textContent || "").replace(/\s+/g, " ").trim();
-        if(t === landing.blockText || (landing.blockText.length >= 2000 && t.slice(0, 2000) === landing.blockText)){ target = list[i]; break; }
+        if(t === landing.blockText || (landing.blockText.length >= 2000 && t.slice(0, 2000) === landing.blockText)){
+          return list[i].getBoundingClientRect().top;
+        }
       }
     }
-    if(target){
-      var delta = target.getBoundingClientRect().top - landing.viewTop;
-      if(Math.abs(delta) > 1) body.scrollTop = Math.max(0, body.scrollTop + delta);
-      return true;
-    }
-    if(typeof landing.offsetTop === "number"){
-      var boxTop = body.getBoundingClientRect().top;
-      body.scrollTop = Math.max(0, landing.offsetTop - (landing.viewTop - boxTop));
-      return true;
-    }
-    return false;
-  }
-  if(apply()) return;
-  requestAnimationFrame(apply);
-  setTimeout(apply, 140);
+  }catch(e){ /* 结构变动时退回旧值 */ }
+  return typeof landing.viewTop === "number" ? landing.viewTop : null;
 }
 /* 双击正文进入编辑的落点：优先定位被双击的段落文字，找不到再退到最近标题。
    只折叠成光标、不整段选中，避免一进入编辑就误替换整行文字。
@@ -5488,7 +5598,12 @@ function rrdInlineLandAt(landing){
     var land = function(){
       if(cancelled || !rrdInline || rrdInline !== st || !st.view) return;
       var ok = false;
-      try{ ok = st.view.scrollToIndex(start) !== false; }catch(e){ ok = false; }
+      try{
+        /* 保持原阅读位置：段落停在双击那一块换装时的屏幕高度，而不是画布顶部 */
+        ok = (typeof st.view.scrollToIndexAt === "function"
+          ? st.view.scrollToIndexAt(start, landing.viewTop)
+          : st.view.scrollToIndex(start)) !== false;
+      }catch(e){ ok = false; }
       /* 画布首帧还没建好视口时会静默失败：边等排版边重试，用户一动手就停 */
       if(!ok && ++attempt < 12) setTimeout(land, 120);
       else stop();
@@ -5561,7 +5676,8 @@ function rrdInlineExit(reload){
   if(rdaCard && !rdaCard.hidden){ if(rdaBusy) rdaCancel(); else rdaHideCard(); }
   var box = $("reqDocReader");
   var bodyEl = $("reqDocReaderBody");
-  if(bodyEl) bodyEl.classList.remove("is-stuck");
+  /* 加载中点「先返回阅读」也会走到这里：离屏构建标记要一并摘掉 */
+  if(bodyEl) bodyEl.classList.remove("is-stuck", "rrd-inline-prep");
   if(box){
     box.classList.remove("is-editing");
     box.style.removeProperty("--rrd-edit-h");
@@ -7506,6 +7622,25 @@ function rrdRevealComment(commentId){
   }
   renderRrdComments();
 }
+/* 就地编辑画布上的评论高亮：阅读态的 mark 随正文一起被画布替换，
+   按同一批未解决评论在 Univer 里补装饰，换装前后高亮位置不变 */
+function rrdSyncInlineCommentDecorations(view){
+  view = view || (rrdInline && rrdInline.view);
+  if(!view || typeof view.setCommentDecorations !== "function") return;
+  var items = [], used = Object.create(null);
+  rrdComments.forEach(function(c){
+    if(!c || c.resolved || c.parentId || !c.quoteText) return;
+    var hits = typeof view.findQuoteHits === "function" ? (view.findQuoteHits(c.quoteText) || []) : [];
+    for(var i = 0; i < hits.length; i++){
+      var key = hits[i].start + ":" + hits[i].end;
+      if(used[key]) continue;
+      used[key] = true;
+      items.push({ id: c.id, start: hits[i].start, end: hits[i].end });
+      break;
+    }
+  });
+  try{ view.setCommentDecorations(items); }catch(e){ /* 版本差异忽略 */ }
+}
 function loadRrdComments(){
   var list = $("rrdCommentList");
   if(!list || !rrdCommentsDocId) return;
@@ -7520,6 +7655,7 @@ function loadRrdComments(){
     /* 先算锚点状态，评论卡与失效分组才能一次渲染到位 */
     rrdApplyHighlights();
     renderRrdComments();
+    rrdSyncInlineCommentDecorations();
     /* 编辑态正文条由评论侧栏改版（213be951）整体移除，这里曾有旧的
        rrdInlineRenderCommentStrip() 调用残留；函数已不存在，就地编辑打开评论必报
        “rrdInlineRenderCommentStrip is not defined”，把列表换成报错文案。此处不再调用。 */

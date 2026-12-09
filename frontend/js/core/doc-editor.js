@@ -35,9 +35,11 @@ var CODE_COPY_MENU_ID = "hg.doc.copy-code-block";
 
 /* ---- 飞书 / 企微文档视感：正文字号与标题阶梯 ----
    默认 Arial 11pt + H1 20pt 更接近 Word 富文本，观感偏「办公文档」。
-   这里统一成 15px 正文、1.7 倍行距、24 / 20 / 17 / 15 / 13px 标题阶梯。
+   这里统一成 15px 正文、折合 25.5px 行高（见下方 lineSpacing 注释）、24 / 20 / 17 / 15 / 13px 标题阶梯。
    字号单位是 pt（1pt = 4/3px），间距单位是 px。 */
-var DOC_FONT_STACK = '-apple-system, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif';
+/* 与 --font-sans 同源：阅读态正文用它排版，编辑画布必须一致，
+   否则临界行（如带西文数字的长段）会因字形宽度差一个字符而换行不同 */
+var DOC_FONT_STACK = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif';
 var DOC_BODY_PT = 11.25;
 /* Univer MODERN 连续纸面的中号宽度，与阅读态正文列（908 + 居中留白）对齐 */
 var DOC_PAGE_WIDTH = 960;
@@ -97,7 +99,7 @@ function patchWorkerSource(src){
     + "    2: { fs: 22.5, bl: 1 },\n"
     + "    3: { fs: 11.25, cl: { rgb: \"#8F959E\" } },\n"
     + "    0: null\n"
-    + "  }, Ko = 1.7, Hu = {\n"
+    + "  }, Ko = 1.64, Hu = {\n"
     + "    4: { spaceAbove: { v: 24 }, spaceBelow: { v: 6 } },\n"
     + "    5: { spaceAbove: { v: 18 }, spaceBelow: { v: 4 } },\n"
     + "    6: { spaceAbove: { v: 14 }, spaceBelow: { v: 3 } },\n"
@@ -243,6 +245,8 @@ function ensureStyle(){
     ".univer-doc-host [data-u-comp=\"headerbar\"],.univer-doc-host [data-u-comp=\"ribbon-toolbar\"],.univer-doc-host .univer-toolbar-container,.univer-doc-host [data-u-comp=\"workbench-skeleton-toolbar\"]{display:none !important;}",
     /* 站内已有协作浮条（评论 / 复制链接 / 引用转发），隐藏 Univer 自带的选区格式浮条避免双浮条 */
     "[data-doc-float-toolbar]{display:none !important;}",
+    /* 左侧目录树 / 大纲已经提供导航：隐藏 Univer 页内的大纲入口，避免两条大纲重复 */
+    ".univer-doc-host button[title=\"文档大纲\"],.univer-doc-host button[aria-label=\"文档大纲\"]{display:none !important;}",
     ".univer-doc-host .univer-render-canvas-container{background:transparent;}",
     /* 画布底由 Univer 按页色填充，编辑态统一压白才能得到无页缝的连续纸面 */
     ".univer-doc-host canvas{outline:none;background:#fff !important;}",
@@ -914,6 +918,33 @@ function fitSnapshotTables(snapshot){
   });
 }
 
+/* 编辑纸面宽度对齐容器：Univer 的 fit-width 会把 960 宽纸面等比缩到容器宽
+   （1440 窗口下约 0.93，H2 20px 变 18.7px），字号和阅读态对不上。
+   MODERN 版式的左右留白是固定 66.67（不认 marginLeft/Right），所以直接把纸面宽度
+   设成容器宽，缩放比保持 1，字号与阅读态一致。纸面窄到「留白 + 最宽表格」放不下，
+   或窄屏（<700）按比例缩放更好看时，退回 960 纸面交给 fit-width 等比缩小。 */
+var DOC_MIN_FIT_HOST = 700;
+function snapshotMaxTableWidth(snapshot){
+  var tables = snapshot && snapshot.tableSource, max = 0;
+  if(!tables) return max;
+  Object.keys(tables).forEach(function(id){
+    var t = tables[id];
+    var w = t && t.size && t.size.width && isFinite(t.size.width.v) ? t.size.width.v : 0;
+    if(w > max) max = w;
+  });
+  return max;
+}
+function fitEditorPageToHost(container, tableW, gutter, minWidth){
+  var hostW = 0;
+  try{ hostW = Math.floor(container.getBoundingClientRect().width || 0); }catch(e){ hostW = 0; }
+  var floor = typeof minWidth === "number" ? minWidth : DOC_MIN_FIT_HOST;
+  var minHost = Math.max(floor, Math.ceil(DOC_TEXT_MARGIN + (tableW || 0)) + 1);
+  if(hostW < minHost) return null;
+  /* gutter 是防横向滚动条的安全余量；就地编辑要和阅读态同一文字列宽，纸面正好铺满容器 */
+  var pad = typeof gutter === "number" ? gutter : 12;
+  return { width: Math.min(hostW - pad, DOC_PAGE_WIDTH) };
+}
+
 /* 飞书式连续纸面：Univer 默认会画页边框和正文区四角标记，
    编辑态样式下这些属于多余装饰，统一置透明，纸面交给外层白底。 */
 function flattenDocCanvas(univer, unitId){
@@ -1153,6 +1184,8 @@ export async function openDocView(opts){
   /* 评论高亮是视图装饰：不落库、不置脏，保存时从快照里剔掉 */
   var decoratingComments = false;
   var decorationMuteUntil = 0;
+  /* 纸面按当前容器宽对齐（视图级），保存时还原快照里的规范纸面（见 cleanSnapshot） */
+  var pageGeometry = null;
   var MONO_FONT = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
   try{
     univer.registerPlugin(window.UniverEngineRender.UniverRenderEnginePlugin);
@@ -1204,8 +1237,26 @@ export async function openDocView(opts){
       if(ds.pageSize && ds.pageSize.width && ds.pageSize.width < DOC_PAGE_WIDTH){
         ds.pageSize.width = DOC_PAGE_WIDTH;
       }
-      ds.defaultParagraphStyle = Object.assign({}, ds.defaultParagraphStyle, { lineSpacing: 1.7 });
+      /* 段距与阅读态 .markdown-body p 的 margin:10px 对齐：默认段后 12 会让整篇比阅读态
+         每段多 2px，长文累计偏移一屏、双击落点虽已锚定，通读时仍能看出节奏不同。
+         行距 1.64 不是随意值：Univer 的倍数乘的是字体自然行高，1.7 实测 26.5px，
+         调到 1.64 才落到阅读态 CSS line-height:1.7 的 25.5px。 */
+      ds.defaultParagraphStyle = Object.assign({}, ds.defaultParagraphStyle,
+        { lineSpacing: 1.64, spaceAbove: { v: 0 }, spaceBelow: { v: 10 } });
+      /* 表格先按规范纸面（960）定宽，再按容器改纸面：版心宽度与字号保持一致 */
       fitSnapshotTables(snapshot);
+      /* 就地编辑把纸面压到容器宽（正文顶满、15px 字号不变）；窄屏也不退回 960 缩放 */
+      var fitted = fitEditorPageToHost(container, snapshotMaxTableWidth(snapshot),
+        typeof opts.bodyInset === "number" ? 0 : 12,
+        typeof opts.bodyInset === "number" ? 320 : undefined);
+      pageGeometry = {
+        canonical: { pageSize: ds.pageSize ? Object.assign({}, ds.pageSize) : null },
+        fitted: fitted
+      };
+      if(fitted){
+        /* HTML 转出来的快照没有 documentStyle.pageSize：按 MODERN 默认纸（960×A4 高）补上 */
+        ds.pageSize = Object.assign({ width: DOC_PAGE_WIDTH, height: 1124 }, ds.pageSize || {}, { width: fitted.width });
+      }
     }catch(e){ /* 结构差异忽略 */ }
     /* 新建/导入/草稿恢复的快照 id 与当前文档不同：drawings 里的 unitId 同步改掉，否则图片可能不渲染 */
     try{
@@ -2582,6 +2633,18 @@ export async function openDocView(opts){
         }
       }
     }catch(ex){ /* 结构差异忽略 */ }
+    try{
+      /* 纸面按容器宽做的视图级调整不落库：保存时还原打开时的规范纸面 */
+      var fittedPage = pageGeometry && pageGeometry.fitted;
+      if(fittedPage && out){
+        var canonPage = pageGeometry.canonical.pageSize;
+        if(out === snap) out = Object.assign({}, out);
+        var style = out.documentStyle ? Object.assign({}, out.documentStyle) : {};
+        if(canonPage) style.pageSize = Object.assign({}, canonPage);
+        else delete style.pageSize;
+        out.documentStyle = style;
+      }
+    }catch(ex){ /* 结构差异忽略 */ }
     return out;
   }
   /* 粘贴落点：offset 有值时先把光标移过去，再走 Univer 自己的 HTML/图片管线 */
@@ -3374,12 +3437,226 @@ export async function openDocView(opts){
     }
   }
 
+  /* 纸面顶部有一段不属于正文的页边留白（页与页之间的 gap、首段的段前距），
+     Univer 大纲入口就浮在那条带里。阅读→编辑切换时把视口滚到已排版的第一个段落，
+     正文直接贴到页头下方；用户往上滚仍能看到纸面顶部。首帧几何未就绪时返回 false，调用方重试 */
+  function revealFirstParagraph(){
+    try{
+      var inj = injector();
+      var UI = window.UniverDocsUi;
+      if(!inj || !UI || !UI.DocsRenderService) return false;
+      var rds = inj.get(UI.DocsRenderService);
+      var rm = rds && rds._renderManagerService;
+      var ru = rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+      if(!ru) return false;
+      var geom = tableGeomService(ru);
+      if(!geom) return false;
+      if(typeof geom._buildParagraphBounds === "function") geom._buildParagraphBounds();
+      var bounds = geom._paragraphBounds || geom.paragraphBounds;
+      if(!bounds || typeof bounds.forEach !== "function") return false;
+      var best = null, bestKey = null;
+      bounds.forEach(function(v, k){
+        if(typeof k !== "number") return;
+        if(bestKey === null || k < bestKey){ bestKey = k; best = v; }
+      });
+      if(!best) return false;
+      var rect = best.rect || (best.rects && best.rects[0]) || null;
+      if(!rect || typeof rect.top !== "number") return false;
+      var ctx = (geom && geom._context) || ru._renderContext || ru._context;
+      var scene = ctx && ctx.scene;
+      var vp = scene && typeof scene.getViewport === "function" ? scene.getViewport("viewMain") : null;
+      if(!vp || typeof vp.scrollToViewportPos !== "function") return false;
+      var want = Math.max(0, rect.top - 12);
+      vp.scrollToViewportPos({ viewportScrollY: want });
+      var now = typeof vp.viewportScrollY === "number" ? vp.viewportScrollY : -1;
+      return now >= 0 && Math.abs(now - want) < 2;
+    }catch(e){
+      return false;
+    }
+  }
+
+  function renderUnitNow(){
+    try{
+      var inj = injector();
+      var UI = window.UniverDocsUi;
+      if(!inj || !UI || !UI.DocsRenderService) return null;
+      var rds = inj.get(UI.DocsRenderService);
+      var rm = rds && rds._renderManagerService;
+      return rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+    }catch(e){
+      return null;
+    }
+  }
+  /* 渲染视图（带 _scheduleLayout 的那个）挂在渲染单元的依赖服务里，名字被压缩过，按能力探测 */
+  function renderViewNow(ru){
+    var found = null;
+    try{
+      var dep = ru && ru._dependencyService;
+      if(dep && dep._resolved && typeof dep._resolved.forEach === "function"){
+        dep._resolved.forEach(function(v){
+          if(!found && v && typeof v._scheduleLayout === "function") found = v;
+        });
+      }
+    }catch(e){ /* 版本差异 */ }
+    return found;
+  }
+  /* 段落几何用段落末偏移做键（1.3.0 的 skeleton 行 startIndex 指向段尾），
+     精确按偏移取不到，必须找「区间包含该偏移」的条目；退回 <= 最近键会拿到上一段，
+     双击进编辑时画布就会整体上移一段 */
+  function paragraphBoundAt(ru, index){
+    var geom = tableGeomService(ru);
+    if(!geom) return null;
+    var best = null;
+    try{
+      if(typeof geom.findParagraphBoundByIndex === "function"){
+        var exact = geom.findParagraphBoundByIndex(index) || null;
+        var eps = exact && typeof exact.paragraphStart === "number" ? exact.paragraphStart : -1;
+        var epe = exact && typeof exact.paragraphEnd === "number" ? exact.paragraphEnd : Infinity;
+        if(exact && eps <= index && index <= epe) best = exact;
+      }
+      if(!best){
+        if(typeof geom._buildParagraphBounds === "function") geom._buildParagraphBounds();
+        var bounds = geom._paragraphBounds || geom.paragraphBounds;
+        if(bounds && typeof bounds.forEach === "function"){
+          var prevKey = null, nextKey = null, prev = null, next = null;
+          bounds.forEach(function(v, k){
+            if(typeof k !== "number") return;
+            var ps = typeof v.paragraphStart === "number" ? v.paragraphStart : k;
+            var pe = typeof v.paragraphEnd === "number" ? v.paragraphEnd : k;
+            if(ps <= index && index <= pe){ best = v; return; }
+            if(k <= index && (prevKey === null || k > prevKey)){ prevKey = k; prev = v; }
+            if(k >= index && (nextKey === null || k < nextKey)){ nextKey = k; next = v; }
+          });
+          if(!best) best = next || prev;
+        }
+      }
+    }catch(e){ return null; }
+    if(!best) return null;
+    var rect = best.rect || (best.rects && best.rects[0]) || null;
+    return rect && typeof rect.top === "number" ? { rect: rect, geom: geom } : null;
+  }
+  /* 让偏移所在段落的段首停在屏幕 Y：scene→client 的换算与表格命中同一套（含缩放与像素比）。
+     阅读态双击进编辑时用它把刚才那一段留在原位置，而不是一律滚到画布顶部 */
+  function scrollParagraphToScreenY(ru, index, screenY, canvasTop){
+    var hit = paragraphBoundAt(ru, index);
+    if(!hit || typeof screenY !== "number") return false;
+    var scene = null, canvas = null;
+    try{
+      scene = (hit.geom && hit.geom._context && hit.geom._context.scene) || (ru && (ru._renderContext || ru._context) && (ru._renderContext || ru._context).scene);
+      canvas = host.querySelector("canvas");
+    }catch(e){ return false; }
+    var vp = scene && typeof scene.getViewport === "function" ? scene.getViewport("viewMain") : null;
+    if(!vp || typeof vp.scrollToViewportPos !== "function" || !canvas) return false;
+    var cr = canvas.getBoundingClientRect();
+    var styleW = parseFloat(canvas.style.width) || 0;
+    var ratio = styleW && cr.width ? cr.width / styleW : 1;
+    var scaleY = 1;
+    try{
+      var sc = scene.getAncestorScale && scene.getAncestorScale();
+      if(sc && sc.scaleY) scaleY = sc.scaleY;
+    }catch(e){ /* 默认 1 倍 */ }
+    var unit = (scaleY || 1) * (ratio || 1);
+    /* 换装前画布还挂在离屏位置：用调用方给的「换装后画布屏幕顶」换算，别拿当前 rect */
+    var top = typeof canvasTop === "number" ? canvasTop : cr.top;
+    var want = Math.max(0, hit.rect.top - (screenY - top) / unit);
+    vp.scrollToViewportPos({ viewportScrollY: want });
+    /* 首帧视口没建好时调用会被静默忽略：回读确认有实际滚动，没动就让调用方重试 */
+    var now = typeof vp.viewportScrollY === "number" ? vp.viewportScrollY : -1;
+    return now >= 0 && (Math.abs(now - want) < 2 || now > 0);
+  }
+  function nextFrame(){
+    return new Promise(function(resolve){
+      if(typeof requestAnimationFrame !== "function"){ setTimeout(resolve, 16); return; }
+      requestAnimationFrame(function(){ resolve(); });
+    });
+  }
+  function viewportMain(ru){
+    var geom = tableGeomService(ru || renderUnitNow());
+    var scene = geom && geom._context && geom._context.scene;
+    return scene && typeof scene.getViewport === "function" ? scene.getViewport("viewMain") : null;
+  }
+  /* MODERN 版式的左右留白只认布局参数（documentStyle 里的左右页边距无效）：桌面包默认 66.67，
+     阅读态正文左右各 24。就地编辑把留白注入每次排版，纸面宽度与缩放不变，文字列与阅读态同起点同宽 */
+  function applyBodyInset(inset){
+    var view = renderViewNow(renderUnitNow());
+    if(!view) return false;
+    if(view.__hgBodyInset !== inset){
+      view.__hgBodyInset = inset;
+      if(!view.__hgInsetLayout) view.__hgInsetLayout = view._scheduleLayout;
+      var orig = view.__hgInsetLayout;
+      view._scheduleLayout = function(unit, skeleton, options, foreground, deferred){
+        /* 移动端插件自己也会写这两个字段：已有值时跟随它的读数 */
+        var next = Object.assign({}, options || {});
+        if(next.modernHorizontalMargin == null) next.modernHorizontalMargin = view.__hgBodyInset;
+        return orig.call(this, unit, skeleton, next, foreground, deferred);
+      };
+    }
+    return true;
+  }
+  function bodyInsetApplied(inset){
+    var ru = renderUnitNow();
+    var geom = ru && tableGeomService(ru);
+    if(!geom) return false;
+    try{
+      if(typeof geom._buildParagraphBounds === "function") geom._buildParagraphBounds();
+      var bounds = geom._paragraphBounds || geom.paragraphBounds;
+      if(!bounds || typeof bounds.forEach !== "function") return false;
+      var ok = false;
+      bounds.forEach(function(v){
+        if(ok) return;
+        var r = v && (v.rect || (v.rects && v.rects[0]));
+        if(r && Math.abs(r.left - inset) < 1.5) ok = true;
+      });
+      return ok;
+    }catch(e){ return false; }
+  }
+  function relayoutBodyInset(){
+    var view = renderViewNow(renderUnitNow());
+    if(!view) return false;
+    try{
+      var skelSvc = view._docSkeletonManagerService;
+      var skel = skelSvc && typeof skelSvc.getSkeleton === "function" ? skelSvc.getSkeleton() : null;
+      if(skel){
+        view._scheduleLayout(unitId, skel, { reason: "initial" });
+        return true;
+      }
+    }catch(e){ /* 版本差异 */ }
+    try{
+      if(typeof view._latestLayoutRestart === "function"){ view._latestLayoutRestart(); return true; }
+    }catch(e){ /* 忽略 */ }
+    return false;
+  }
+  /* 排版是异步的：等段落几何真的带上新留白再交还视图，调用方换装时文字列已经稳定 */
+  function waitBodyInset(inset){
+    return new Promise(function(resolve){
+      var started = Date.now();
+      function tick(){
+        if(bodyInsetApplied(inset)){ resolve(true); return; }
+        if(Date.now() - started > 2000){ resolve(false); return; }
+        setTimeout(tick, 50);
+      }
+      (function boot(){
+        if(applyBodyInset(inset)){
+          relayoutBodyInset();
+          setTimeout(tick, 30);
+          return;
+        }
+        if(Date.now() - started > 2000){ resolve(false); return; }
+        setTimeout(boot, 30);
+      })();
+    });
+  }
+
   var disposed = false;
   registerCodeBlockMenu();
   bindCodeContextMenu();
   bindCodeBar();
   setTimeout(function(){ if(!disposed) registerCodeBlockMenu(); }, 300);
   finishLoad(true);
+  /* 就地编辑传了 bodyInset：等左右留白排进正文再交还视图，换装时文字列已经按阅读态排好 */
+  if(typeof opts.bodyInset === "number" && isFinite(opts.bodyInset) && opts.bodyInset >= 0){
+    await waitBodyInset(opts.bodyInset);
+  }
   return {
     getSnapshot: function(){ return cleanSnapshot(doc.save()); },
     getText: function(){
@@ -3415,6 +3692,44 @@ export async function openDocView(opts){
       try{ doc.setSelection(index, index); }catch(e){ /* 版本差异时忽略跳转 */ }
       /* 选区只移动光标，画布不会跟着滚动：双击/查找定位会停在原处（表现为回到正文最上面） */
       return revealParagraph(index);
+    },
+    /* 与 scrollToIndex 相同，但让段落停在屏幕 Y：阅读态双击进编辑时保持原阅读位置 */
+    scrollToIndexAt: function(index, screenY){
+      try{ doc.setSelection(index, index); }catch(e){ /* 版本差异时忽略跳转 */ }
+      if(typeof screenY !== "number") return revealParagraph(index);
+      return scrollParagraphToScreenY(renderUnitNow(), index, screenY);
+    },
+    /* 换装前落点：借编辑器自己的「滚到选区」把目标段落带进已排版区域（走骨架与分页，
+       不会像直接跳视口那样留下未排版的空档），再按段落实几何微调到原屏幕 Y。
+       这里不设置选区，避免编辑器为让光标可见反复抢视口 */
+    landAt: function(index, screenY, canvasTop){
+      var ctrl = null;
+      try{
+        var dep = renderUnitNow() && renderUnitNow()._dependencyService;
+        if(dep && dep._resolved && typeof dep._resolved.forEach === "function"){
+          dep._resolved.forEach(function(v){
+            if(!ctrl && v && typeof v.scrollToRange === "function" && typeof v._cancelPendingSelectionScroll === "function") ctrl = v;
+          });
+        }
+      }catch(e){ ctrl = null; }
+      if(ctrl){
+        try{
+          ctrl._cancelPendingSelectionScroll();
+          ctrl.scrollToRange({ startOffset: index, endOffset: index });
+        }catch(e){ /* 版本差异时退化为直接滚视口 */ }
+      }
+      var round = 0, ok = false;
+      var step = function(){
+        round++;
+        ok = scrollParagraphToScreenY(renderUnitNow(), index, screenY, canvasTop);
+        if(round >= 4) return Promise.resolve(ok);
+        return new Promise(function(resolve){ setTimeout(resolve, 100); }).then(step);
+      };
+      return nextFrame().then(function(){ return nextFrame().then(step); });
+    },
+    /* 滚到正文首段：跳过纸面顶部的空白页边，正文直接贴在页头下方（不改光标） */
+    scrollToStart: function(){
+      return revealFirstParagraph();
     },
     /* 查找替换：1.3.0 文档没有内置查找，按段落 findAllText 取绝对偏移，setSelection 滚动定位 */
     findHits: function(query){

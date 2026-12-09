@@ -348,12 +348,16 @@ try{
       inp.dispatchEvent(ev);
       return ev.defaultPrevented ? "pasted" : "unhandled";
     })()`);
-    if(typed !== "pasted"){
-      await call("Input.insertText", { text: "补充一句" });
-    }
-    await sleep(600);
-    const dirty = await evaluate(`(() => { const el = document.getElementById("rrdInlineState");
+    const isDirty = () => evaluate(`(() => { const el = document.getElementById("rrdInlineState");
       return !!el && (el.classList.contains("is-dirty") || el.classList.contains("is-saving")); })()`);
+    await sleep(600);
+    /* 合成的 ClipboardEvent 会被 Univer 拦截（defaultPrevented=true）但未必真正落字，
+       此时补一次可信输入，确保「完成」走的是有改动的最终保存 */
+    if(typed !== "pasted" || !(await isDirty())){
+      await call("Input.insertText", { text: "补充一句" });
+      await sleep(600);
+    }
+    const dirty = await isDirty();
     assert(dirty, "编辑后进入可保存状态（" + typed + "）");
     await evaluate(`(() => { const b = document.querySelector('[data-rrd-inline="done"]'); if(b) b.click(); return true; })()`);
     await waitFor(`Array.from(document.querySelectorAll(".toast .tmsg")).some(e => /内联图片/.test(e.textContent || ""))`,

@@ -2356,11 +2356,20 @@ body.doc-cmt-open .ai-fab{display:none;}
   #reqDocReader.is-editing .rrd-resizer{
     height:calc(100% - var(--rrd-bar-h,44px) + 12px);}
 }
-/* 画布先挂在覆盖层里离屏构建，阅读内容保持可见；组件就绪后整块替换，不闪空白 */
+/* 画布先挂在覆盖层里离屏构建，阅读内容保持可见；组件就绪后整块替换，不闪空白。
+   双击进入时 body 还处在阅读排版里（rrd-inline-prep），只把画布压到离屏、不改页面高度；
+   换装成 rrd-editcanvas 后沿用同一套覆盖层规则 */
+#reqDocReaderBody.rrd-inline-prep{position:relative;}
+#reqDocReaderBody.rrd-inline-prep .rrd-inline-mount,
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-mount{
   position:absolute;inset:0;z-index:3;overflow:hidden;
   opacity:0;pointer-events:none;
 }
+/* 离屏排版就按换装后的高度：换装时画布不重新取高，视口与落点都不跳 */
+#reqDocReaderBody.rrd-inline-prep .rrd-inline-mount{
+  inset:0 0 auto 0;height:var(--rrd-edit-h,calc(100vh - 280px));
+}
+#reqDocReaderBody.rrd-inline-prep .rrd-inline-mount.is-ready,
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-mount.is-ready{opacity:1;pointer-events:auto;}
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-loading{
   position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;gap:8px;
@@ -2368,6 +2377,16 @@ body.doc-cmt-open .ai-fab{display:none;}
   font-size:13px;color:var(--text-3);
   background:color-mix(in srgb, var(--surface) 88%, transparent);
 }
+/* 加载期间阅读画面不能被盖住：进度收成右下角一张小卡 */
+#reqDocReaderBody.rrd-inline-prep .rrd-inline-loading{
+  position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:80;
+  display:flex;flex-direction:column;gap:6px;align-items:center;
+  width:min(340px,calc(100vw - 48px));padding:14px 18px;text-align:center;
+  border:1px solid var(--border);border-radius:12px;background:var(--surface);
+  box-shadow:0 12px 32px -12px rgba(16,24,40,.28);
+  font-size:13px;color:var(--text-3);
+}
+#reqDocReaderBody.rrd-inline-prep .rrd-inline-loading[hidden],
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-loading[hidden]{display:none;}
 .rrd-load-title{font-size:13px;color:var(--text-2);}
 .rrd-load-sub{max-width:340px;font-size:12px;line-height:1.6;color:var(--text-3);}
@@ -2688,7 +2707,14 @@ body.doc-reader-open .pagehead{display:none;}
    正文从带描边的圆角卡片改为无缝白页；标题 30px、属性独占一行并带可见范围；
    工具条 52px，返回/面包屑/AI/大纲/评论/状态/更多与文档页同序，
    缩放与版心属阅读专有能力保留；历史/收藏/沉浸/导出 Markdown 收进「更多」 */
-body.doc-reader-open #view-requirements{background:var(--surface);}
+/* 滚动条占宽在阅读/编辑间会来回切换，正文列宽跟着跳 6px、换行点变化：
+   Univer 的 design.css 有条 *{scrollbar-width:initial}（后加载，压过 base.css 的 thin），
+   编辑态滚动条因此变成占宽 6px 的常规条；这里用更高优先级钉回 thin，两种形态正文列同宽。
+   scrollbar-gutter 兜住不支持 overlay 的环境，避免退回常规条时再次跳列。 */
+body.doc-reader-open #view-requirements{
+  background:var(--surface);scrollbar-gutter:stable;
+  scrollbar-width:thin;scrollbar-color:transparent transparent;
+}
 body.doc-reader-open .reqdoc-reader{border:0;box-shadow:none;}
 body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{align-items:center;}
 /* 页头让出的 57px 补给定高面板，否则目录/评论卡片底部比改动前多出一截空白；窄屏面板改自适应高度，不参与 */
