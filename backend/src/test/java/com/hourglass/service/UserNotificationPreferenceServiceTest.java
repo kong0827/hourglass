@@ -34,8 +34,10 @@ class UserNotificationPreferenceServiceTest {
             assertEquals(UserNotificationPreferenceService.EVENT_TYPES.get(i), result.get(i).getEventType());
             assertTrue(result.get(i).getInApp());
             String type = result.get(i).getEventType();
+            /* 定时提醒：他人点名默认发邮件，与 DOC_MENTION / 版本提测同属邮件缺省开启 */
             boolean emailDefaultOn = UserNotificationPreferenceService.DOC_MENTION.equals(type)
-                    || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type);
+                    || UserNotificationPreferenceService.VERSION_TEST_SUBMISSION.equals(type)
+                    || UserNotificationPreferenceService.SCHEDULED_REMINDER.equals(type);
             assertEquals(emailDefaultOn, result.get(i).getEmail());
             /* 企微缺省只在指派/测试指派/发布准备/版本提测四类开启，其余事件返回 null 表示不适用 */
             boolean wecomApplies = UserNotificationPreferenceService.TASK_ASSIGNED.equals(type)
