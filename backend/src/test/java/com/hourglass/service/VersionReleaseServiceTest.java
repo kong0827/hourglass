@@ -113,18 +113,16 @@ class VersionReleaseServiceTest {
                 new ArrayList<PlanVersionRow>(planVersionRows.getOrDefault(i.getArgument(1), Collections.<PlanVersionRow>emptyList())));
         when(mapper.countPlanVersions(eq("W"), anyString())).thenAnswer(i ->
                 planVersionRows.getOrDefault(i.getArgument(1), Collections.<PlanVersionRow>emptyList()).size());
-        when(mapper.countPlanVersionsReleased(eq("W"), anyString())).thenAnswer(i -> {
-            String planId = i.getArgument(1);
-            int released = 0;
-            for (PlanVersionRow row : planVersionRows.getOrDefault(planId, Collections.<PlanVersionRow>emptyList())) {
-                boolean done = records.values().stream().anyMatch(r -> planId.equals(r.getPlanId())
-                        && row.getVersionId().equals(r.getVersionId())
-                        && "success".equals(r.getResult()) && "production".equals(r.getEnvironment())
-                        && !"rollback".equals(r.getOperation()));
-                if (done) released++;
-            }
-            return released;
+        when(versions.isVersionEffectivelyReleased(eq("W"), anyString())).thenAnswer(i -> {
+            String vid = i.getArgument(1);
+            return records.values().stream().anyMatch(r -> vid.equals(r.getVersionId())
+                    && "success".equals(r.getResult()) && "production".equals(r.getEnvironment())
+                    && ("deploy".equals(r.getOperation()) || "redeploy".equals(r.getOperation()))
+                    && records.values().stream().noneMatch(rb -> "rollback".equals(rb.getOperation())
+                            && "success".equals(rb.getResult()) && r.getId().equals(rb.getRelatedReleaseId())));
         });
+        when(versions.markReleased(eq("W"), anyString(), any())).thenReturn(1);
+        when(versions.unmarkReleased(eq("W"), anyString())).thenReturn(1);
         when(mapper.completePlan(eq("W"), anyString(), anyLong())).thenAnswer(i -> { VersionReleasePlan p = plans.get(i.getArgument(1)); p.setStatus("completed"); p.setRevision(p.getRevision() + 1); return 1; });
         when(mapper.selectByKeyForUpdate(eq("W"), anyString(), anyString())).thenAnswer(i -> records.get(i.getArgument(2)));
         when(mapper.insertRecord(any())).thenAnswer(i -> { VersionRelease r = i.getArgument(0); records.put(r.getIdempotencyKey(), r); return 1; });

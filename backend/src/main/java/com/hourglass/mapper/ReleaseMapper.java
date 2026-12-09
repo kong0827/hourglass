@@ -33,7 +33,6 @@ public interface ReleaseMapper {
                           @Param("versionId") String versionId, @Param("reqId") String reqId);
     int deletePlanVersions(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     int countPlanVersions(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
-    int countPlanVersionsReleased(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     List<TaskVersionBinding> selectTaskVersionRowsForUpdate(@Param("workspaceId") String workspaceId,
                                                           @Param("taskIds") List<String> taskIds);
     /** Project-scoped current reads; the all-tasks guard deliberately includes trash and unbound tasks. */
@@ -117,5 +116,21 @@ public interface ReleaseMapper {
     int countSuccessByProject(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     int countSuccessByWorkspace(@Param("workspaceId") String workspaceId);
     int countSuccessByTask(@Param("workspaceId") String workspaceId, @Param("taskId") String taskId);
+    /** 版本仍生效的发布条目工作项 / 项目：回滚撤销后不再计入 */
+    List<String> selectEffectivePublishedTaskIds(@Param("workspaceId") String workspaceId,
+                                                 @Param("versionId") String versionId);
+    List<String> selectEffectivePublishedProjectIds(@Param("workspaceId") String workspaceId,
+                                                    @Param("versionId") String versionId);
+    int countRecordsByPlan(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
+    int reopenPlan(@Param("workspaceId") String workspaceId, @Param("id") String id,
+                   @Param("revision") Long revision);
+    int deletePlanRow(@Param("workspaceId") String workspaceId, @Param("id") String id);
+    int insertAutoDemand(@Param("workspaceId") String workspaceId, @Param("planId") String planId,
+                         @Param("demandId") String demandId, @Param("versionId") String versionId);
+    List<Map<String, Object>> selectAutoDemands(@Param("workspaceId") String workspaceId,
+                                                @Param("planId") String planId);
+    int deleteAutoDemands(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
+    int deleteLogsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+    int deleteLogsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
     int deletePlansByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 }

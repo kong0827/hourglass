@@ -1088,8 +1088,13 @@ public class TaskCommandService {
                     && ("closed".equals(changedVersion.getStatus()) || "canceled".equals(changedVersion.getStatus()))) {
                 throw AppException.badRequest("已关闭或已取消的版本不能调整工作项成员：" + changedVersion.getName());
             }
-            if (!taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, versionId).isEmpty()) {
-                throw AppException.badRequest("版本已有成功正式发布记录，内容成员关系已冻结：" + versionId);
+            if (versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
+                throw AppException.badRequest("版本已按覆盖项目全量发布，内容成员关系已冻结：" + versionId);
+            }
+            /* 部分发布仍可追加工作项，但已随该版本发布且未回滚的工作项不能移出 */
+            if (!target.contains(versionId)
+                    && versionMapper.isTaskEffectivelyPublishedInVersion(workspaceId, versionId, taskId)) {
+                throw AppException.badRequest("工作项已随版本正式发布，不能移出；如需纠正请先在发布记录中回滚：" + versionId);
             }
         }
         task.setVersionIds(new java.util.ArrayList<String>(target));

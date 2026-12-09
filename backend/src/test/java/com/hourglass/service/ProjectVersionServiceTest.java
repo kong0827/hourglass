@@ -157,7 +157,7 @@ class ProjectVersionServiceTest {
         verify(deletionTrace).recordDelete(eq(WS), eq(USER), eq("version_delete"), eq("project_version"),
                 eq("V1"), eq("V1"), eq("删除版本「V1」（项目 R1；测试计划中的版本引用一并解除）"));
         verify(tasks).selectVersionPlanIdsForScope(WS, "V1");
-        verify(tasks).selectVersionAuditIdsForScope(WS, "V1");
+        verify(releases).deleteLogsByVersion(WS, "V1");
         order.verify(versions).deleteById(WS, "V1");
         verify(access).assertWrite(WS, USER, "R1");
         verifyNoInteractions(versionTasks, releaseService);
@@ -696,16 +696,18 @@ class ProjectVersionServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"formal-success", "permission", "moved-project", "deleted"})
-    void batchChangesRejectFormalSuccessCurrentPermissionDenialAndConcurrentMoves(String state) {
+    @ValueSource(strings = {"published-removal", "permission", "moved-project", "deleted"})
+    void batchChangesRejectPublishedRemovalCurrentPermissionDenialAndConcurrentMoves(String state) {
         mockVersion(version("V1", "R1"));
         Task current = task("T1", null, USER);
         when(releases.selectActiveTasksByProjectForUpdate(WS, "R1")).thenReturn(Collections.singletonList(current));
         when(lock.lockTask(WS, "T1")).thenReturn(current);
         int code = 409;
-        if ("formal-success".equals(state)) {
-            when(tasks.selectVersionFormalSuccessIdsForScope(WS, "V1")).thenReturn(Collections.singletonList("VR1"));
-            code = 400;
+        boolean removing = "published-removal".equals(state);
+        if (removing) {
+            taskBindings.put("T1", Collections.singletonList("V1"));
+            when(releases.selectEffectivePublishedTaskIds(WS, "V1")).thenReturn(Collections.singletonList("T1"));
+            code = 422;
         }
         if ("permission".equals(state)) {
             doNothing().doThrow(new AppException(403, "只读项目")).when(access).assertWriteForUpdate(WS, USER, "R1");
@@ -714,7 +716,7 @@ class ProjectVersionServiceTest {
         if ("moved-project".equals(state)) current.setReqId("R2");
         if ("deleted".equals(state)) current.setDeletedAt(java.time.LocalDateTime.now());
         ProjectVersionSaveRequest request = updateRequest();
-        request.setTaskIds(Collections.singletonList("T1"));
+        request.setTaskIds(removing ? Collections.<String>emptyList() : Collections.singletonList("T1"));
         request.setTaskChangeReason("调整范围");
         assertEquals(code, assertThrows(AppException.class,
                 () -> service.update(USER, WS, "V1", request)).getCode());
@@ -776,20 +778,31 @@ class ProjectVersionServiceTest {
         verify(versions, never()).deleteByReq(anyString(), anyString());
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"plan", "audit"})
-    void versionAndProjectDeletionPreservePlanAndAuditHistory(String history) {
+    @Test
+    void versionAndProjectDeletionPreservePlanHistory() {
         mockVersion(version("V1", "R1"));
         when(versions.selectByReqForUpdate(WS, "R1")).thenReturn(Collections.singletonList(version("V1", "R1")));
-        if ("plan".equals(history)) when(tasks.selectVersionPlanIdsForScope(WS, "V1"))
-                .thenReturn(Collections.singletonList("PLAN-1"));
-        else when(tasks.selectVersionAuditIdsForScope(WS, "V1")).thenReturn(Collections.singletonList(1L));
+        when(tasks.selectVersionPlanIdsForScope(WS, "V1")).thenReturn(Collections.singletonList("PLAN-1"));
         assertEquals(422, assertThrows(AppException.class, () -> service.delete(USER, WS, "V1")).getCode());
         assertEquals(422, assertThrows(AppException.class, () -> service.deleteByReq(WS, "R1")).getCode());
         verify(versions, never()).deleteById(anyString(), anyString());
         verify(versions, never()).deleteByReq(anyString(), anyString());
         verify(versionTasks, never()).deleteByReq(anyString(), anyString());
         verify(releases, never()).deletePlansByVersion(anyString(), anyString());
+    }
+
+    @Test
+    void versionLogTimelineIsRemovedWithVersionInsteadOfBlockingDeletion() {
+        mockVersion(version("V1", "R1"));
+        when(versions.selectByReqForUpdate(WS, "R1")).thenReturn(Collections.singletonList(version("V1", "R1")));
+
+        service.delete(USER, WS, "V1");
+        verify(releases).deleteLogsByVersion(WS, "V1");
+        verify(versions).deleteById(WS, "V1");
+
+        service.deleteByReq(WS, "R1");
+        verify(releases).deleteLogsByReq(WS, "R1");
+        verify(versions).deleteByReq(WS, "R1");
     }
 
     @Test
@@ -801,7 +814,7 @@ class ProjectVersionServiceTest {
         order.verify(releases).selectRecordsByProjectForUpdate(WS, "R1");
         verify(releases, never()).deletePlansByVersion(anyString(), anyString());
         verify(tasks, times(2)).selectVersionPlanIdsForScope(WS, "V1");
-        verify(tasks, times(2)).selectVersionAuditIdsForScope(WS, "V1");
+        verify(releases).deleteLogsByReq(WS, "R1");
         order.verify(versionTasks).deleteByReq(WS, "R1");
         order.verify(versions).deleteByReq(WS, "R1");
     }

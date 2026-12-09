@@ -242,6 +242,105 @@ public class VersionReleaseService {
     }
 
     /**
+     * 删除发布计划：草稿与已取消可直接删；就绪需先取消；已完成或已有发布记录保留历史。
+     * 删除会释放版本删除条件（版本不再被「已有计划」阻塞）。
+     */
+    @Transactional
+    public void deletePlan(String userId, String workspaceId, String versionId, String planId, String reasonRaw) {
+        ProjectVersion version = requireVersion(userId, workspaceId, versionId);
+        permissions.assertManageRelease(userId, workspaceId, version.getReqId());
+        scopeLock.lockProjects(workspaceId, version.getReqId());
+        ProjectVersion current = requireVersionForUpdate(userId, workspaceId, versionId);
+        if (!Objects.equals(version.getReqId(), current.getReqId())) {
+            throw new AppException(409, "版本项目已变化，请刷新后重试");
+        }
+        permissions.assertManageReleaseForUpdate(userId, workspaceId, current.getReqId());
+        VersionReleasePlan plan = mapper.selectPlanForUpdate(workspaceId, planId);
+        if (plan == null) throw AppException.notFound("发布计划不存在");
+        List<PlanVersionRow> rows = planVersions(workspaceId, plan);
+        boolean belongs = false;
+        for (PlanVersionRow row : rows) {
+            if (versionId.equals(row.getVersionId())) {
+                belongs = true;
+                break;
+            }
+        }
+        if (!belongs) throw AppException.notFound("发布计划不存在或不属于该版本");
+        if ("ready".equals(plan.getStatus())) {
+            throw new AppException(422, "就绪计划请先取消后再删除");
+        }
+        if ("completed".equals(plan.getStatus())) {
+            throw new AppException(422, "已完成的计划保留发布历史，不能删除");
+        }
+        if (mapper.countRecordsByPlan(workspaceId, planId) > 0) {
+            throw new AppException(422, "计划已有发布记录，不能删除");
+        }
+        String reason = Texts.trimToNull(reasonRaw);
+        List<Map<String, Object>> tracked = mapper.selectAutoDemands(workspaceId, planId);
+        mapper.deletePlanTasks(workspaceId, planId);
+        mapper.deletePlanVersions(workspaceId, planId);
+        if (mapper.deletePlanRow(workspaceId, planId) != 1) {
+            throw new AppException(409, "发布计划已被其他人修改，请刷新后重试");
+        }
+        for (PlanVersionRow row : rows) {
+            log(userId, workspaceId, row.getVersionId(), "release_plan_delete",
+                    reason == null ? "删除发布计划" : reason, plan, null);
+        }
+        rollbackTrackedAfterCommit(userId, workspaceId, tracked, "发布计划已删除，自动排期回退");
+    }
+
+    /**
+     * 重开已完成计划：只用于回滚后仍有版本未全量交付的场景，需说明理由；
+     * 重开后回到就绪，可继续补发或调整范围。
+     */
+    @Transactional
+    public VersionReleasePlan reopenPlan(String userId, String workspaceId, String versionId, String planId, String reasonRaw) {
+        ProjectVersion version = requireVersion(userId, workspaceId, versionId);
+        permissions.assertManageRelease(userId, workspaceId, version.getReqId());
+        scopeLock.lockProjects(workspaceId, version.getReqId());
+        ProjectVersion current = requireVersionForUpdate(userId, workspaceId, versionId);
+        permissions.assertManageReleaseForUpdate(userId, workspaceId, current.getReqId());
+        VersionReleasePlan plan = mapper.selectPlanForUpdate(workspaceId, planId);
+        if (plan == null) throw AppException.notFound("发布计划不存在");
+        hydratePlan(workspaceId, plan);
+        if (!plan.getVersionIds().contains(versionId)) {
+            throw AppException.notFound("发布计划不存在或不属于该版本");
+        }
+        if (!"completed".equals(plan.getStatus())) {
+            throw AppException.badRequest("只有已完成的计划可以重开");
+        }
+        String reason = Texts.trimToNull(reasonRaw);
+        if (reason == null) throw AppException.badRequest("重开计划必须填写原因");
+        if (mapper.reopenPlan(workspaceId, planId, plan.getRevision()) != 1) {
+            throw new AppException(409, "计划状态写入冲突，请刷新后重试");
+        }
+        for (String planVersionId : plan.getVersionIds()) {
+            log(userId, workspaceId, planVersionId, "plan_reopen", reason, "completed", "ready");
+        }
+        return mapper.selectPlan(workspaceId, planId);
+    }
+
+    /** 回滚后若计划内还有版本未全量交付，把已完成计划退回就绪，避免「已完成」掩盖待补发。 */
+    private void reopenCompletedPlans(String userId, String workspaceId, String versionId, String reason) {
+        for (VersionReleasePlan plan : mapper.selectPlans(workspaceId, versionId)) {
+            if (!"completed".equals(plan.getStatus())) continue;
+            hydratePlan(workspaceId, plan);
+            boolean allReleased = !plan.getVersionIds().isEmpty();
+            for (String planVersionId : plan.getVersionIds()) {
+                if (!versionMapper.isVersionEffectivelyReleased(workspaceId, planVersionId)) {
+                    allReleased = false;
+                    break;
+                }
+            }
+            if (allReleased) continue;
+            if (mapper.reopenPlan(workspaceId, plan.getId(), plan.getRevision()) == 1) {
+                mapper.deleteAutoDemands(workspaceId, plan.getId());
+                log(userId, workspaceId, versionId, "plan_reopen", reason, "completed", "ready");
+            }
+        }
+    }
+
+    /**
      * 发布检查：只读汇总本版本测试计划的必测用例与需求/工作项覆盖。
      * 未关联发布计划时仍核对本版本全部测试计划，只是覆盖分母退化为版本范围。
      */
@@ -806,8 +905,9 @@ public class VersionReleaseService {
             throw AppException.badRequest("就绪计划必须填写时间、负责人及任务范围");
         }
         String reason = Texts.trimToNull(request.getReason());
-        if ((old != null && "ready".equals(old.getStatus()) || "canceled".equals(status)) && reason == null) {
-            throw AppException.badRequest("调整就绪计划或取消计划必须填写原因");
+        boolean reviving = old != null && "canceled".equals(old.getStatus()) && !"canceled".equals(status);
+        if ((old != null && "ready".equals(old.getStatus()) || "canceled".equals(status) || reviving) && reason == null) {
+            throw AppException.badRequest("调整就绪计划、取消已就绪计划或恢复已取消计划必须填写原因");
         }
         String primaryVersion = old != null && versionIds.contains(old.getVersionId()) ? old.getVersionId() : versionIds.get(0);
         VersionReleasePlan next = new VersionReleasePlan();
@@ -857,6 +957,10 @@ public class VersionReleaseService {
         if ("ready".equals(saved.getStatus()) && plannedHasDemand(scope, ids)) {
             scheduleDemandsAfterCommit(userId, workspaceId, saved);
         }
+        /* 取消计划释放它自动带入的排期：需求回到「已通过」，避免永久挂在失效计划上 */
+        if ("canceled".equals(saved.getStatus()) && old != null && !"canceled".equals(old.getStatus())) {
+            rollbackAutoScheduledAfterCommit(userId, workspaceId, saved.getId(), "发布计划已取消，自动排期回退");
+        }
         return saved;
     }
 
@@ -888,6 +992,81 @@ public class VersionReleaseService {
                 }
             }
         });
+    }
+
+    /**
+     * 登记提交后回退自动排期。与自动排期一样放到提交之后：单条失败不把计划取消 / 删除回滚。
+     */
+    private void rollbackAutoScheduledAfterCommit(final String userId, final String workspaceId,
+                                                  final String planId, final String reason) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            rollbackAutoScheduledDemands(userId, workspaceId, planId, reason);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    rollbackAutoScheduledDemands(userId, workspaceId, planId, reason);
+                } catch (Exception e) {
+                    log.warn("计划自动排期回退失败：workspace={} plan={}", workspaceId, planId, e);
+                }
+            }
+        });
+    }
+
+    /** 删除计划时追踪行会随外键级联消失，所以在事务内先取出快照，提交后再回退。 */
+    private void rollbackTrackedAfterCommit(final String userId, final String workspaceId,
+                                            final List<Map<String, Object>> tracked, final String reason) {
+        if (tracked == null || tracked.isEmpty()) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            rollbackTrackedDemands(userId, workspaceId, tracked, reason);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    rollbackTrackedDemands(userId, workspaceId, tracked, reason);
+                } catch (Exception e) {
+                    log.warn("计划自动排期回退失败：workspace={}", workspaceId, e);
+                }
+            }
+        });
+    }
+
+    void rollbackAutoScheduledDemands(String userId, String workspaceId, String planId, String reason) {
+        rollbackTrackedDemands(userId, workspaceId, mapper.selectAutoDemands(workspaceId, planId), reason);
+        mapper.deleteAutoDemands(workspaceId, planId);
+    }
+
+    /**
+     * 只回退仍指向原自动排期版本、且状态仍为「已排期」的需求。
+     * 已被人工调期到别处的需求不动，避免把人的决定改回去。
+     */
+    private void rollbackTrackedDemands(String userId, String workspaceId,
+                                        List<Map<String, Object>> tracked, String reason) {
+        for (Map<String, Object> row : tracked) {
+            final String demandId = Objects.toString(row.get("demandId"), null);
+            final String versionId = Objects.toString(row.get("versionId"), null);
+            if (demandId == null) continue;
+            Demand demand = demandMapper.selectByIds(workspaceId, Collections.singletonList(demandId)).stream()
+                    .findFirst().orElse(null);
+            if (demand == null || !"plan".equals(demand.getStatus())
+                    || !Objects.equals(versionId, demand.getVersionId())) {
+                continue;
+            }
+            final DemandActionRequest request = new DemandActionRequest();
+            request.setRevision(demand.getRevision());
+            request.setNote(reason);
+            try {
+                scheduleTx.execute(new org.springframework.transaction.support.TransactionCallbackWithoutResult() {
+                    @Override protected void doInTransactionWithoutResult(org.springframework.transaction.TransactionStatus status) {
+                        demandService.unplan(userId, workspaceId, demandId, request);
+                    }
+                });
+            } catch (Exception e) {
+                log.warn("计划自动排期回退跳过：workspace={} demand={} reason={}", workspaceId, demandId, e.getMessage());
+            }
+        }
     }
 
     /**
@@ -943,6 +1122,8 @@ public class VersionReleaseService {
                 scheduleTx.execute(new org.springframework.transaction.support.TransactionCallbackWithoutResult() {
                     @Override protected void doInTransactionWithoutResult(org.springframework.transaction.TransactionStatus status) {
                         demandService.plan(userId, workspaceId, demand.getId(), request);
+                        /* 记录由本计划带入的排期，取消 / 删除计划时按同一批精确回退 */
+                        mapper.insertAutoDemand(workspaceId, plan.getId(), demand.getId(), entry.getValue());
                     }
                 });
             } catch (Exception e) {
@@ -1138,14 +1319,24 @@ public class VersionReleaseService {
             item.setReason(request.getDeviationReason() != null ? request.getDeviationReason() : Objects.toString(failure, "本次实际范围未选择"));
             insertItem(record, item);
         }
-        /* 多版本计划只有全部包含版本都完成成功的生产部署/重部署才收口；测试、预发、回滚与部分成功不完成计划。
+        /* 多版本计划只有计划内每个版本都按覆盖项目全量交付才收口；测试、预发、回滚与部分发布都不完成计划。
            已取消的计划保持取消：发布事实照常记录，只补一条「已取消计划发生发布」提醒，不把状态改回完成。 */
         if (success && c.plan != null && "production".equals(record.getEnvironment())
                 && !"rollback".equals(request.getOperation())) {
-            int total = mapper.countPlanVersions(workspaceId, c.plan.getId());
-            /* 没有版本关联行的历史计划按单版本处理，本次成功记录即视为全部完成。 */
-            int released = total == 0 ? 1 : mapper.countPlanVersionsReleased(workspaceId, c.plan.getId());
-            if (released >= Math.max(total, 1)) {
+            List<String> planVersionIds = c.plan.getVersionIds();
+            if (planVersionIds == null || planVersionIds.isEmpty()) {
+                planVersionIds = Texts.trimToNull(c.plan.getVersionId()) == null
+                        ? Collections.<String>emptyList()
+                        : Collections.singletonList(c.plan.getVersionId());
+            }
+            boolean allReleased = !planVersionIds.isEmpty();
+            for (String planVersionId : planVersionIds) {
+                if (!versionMapper.isVersionEffectivelyReleased(workspaceId, planVersionId)) {
+                    allReleased = false;
+                    break;
+                }
+            }
+            if (allReleased) {
                 String planStatus = c.plan.getStatus();
                 if ("canceled".equals(planStatus)) {
                     releasePrep.notifyCanceledPlanReleased(userId, workspaceId, c.plan);
@@ -1153,6 +1344,7 @@ public class VersionReleaseService {
                         && mapper.completePlan(workspaceId, c.plan.getId(), c.plan.getRevision()) != 1) {
                     throw new AppException(409, "计划状态写入冲突");
                 }
+                mapper.deleteAutoDemands(workspaceId, c.plan.getId());
             }
         }
         log(userId, workspaceId, versionId, "rollback".equals(request.getOperation()) ? "release_rollback" : success ? "release_success" : "release_failed",
@@ -1172,20 +1364,27 @@ public class VersionReleaseService {
             }
             demandCompletion.refreshCompletion(workspaceId, affected);
         }
-        /* 版本收口与「计划自动完成」「内容只读」同一事实口径：生产 + 成功 + 部署/重部署。
-           回滚 / 失败 / 非生产不改版本状态，已关闭或已取消不被覆盖；重复重部署不再写日志。 */
+        /* 版本收口与「计划自动完成」「内容只读」同一事实口径：生产 + 成功 + 部署/重部署，
+           并且覆盖项目全部完成发布。部分发布不锁版本：保持进行中，剩余项目可继续补发或补入计划。 */
         if (success && "production".equals(record.getEnvironment()) && !"rollback".equals(record.getOperation())) {
-            java.time.LocalDateTime releasedAt = record.getPublishedOn() == null ? null
-                    : record.getPublishedOn().atStartOfDay();
-            if (versionMapper.markReleased(workspaceId, versionId, releasedAt) == 1) {
-                Map<String, Object> before = new LinkedHashMap<String, Object>();
-                before.put("status", version.getStatus());
-                Map<String, Object> after = new LinkedHashMap<String, Object>();
-                after.put("status", "released");
-                after.put("releasedAt", record.getPublishedOn() == null ? null : record.getPublishedOn().toString());
-                after.put("releaseId", record.getId());
-                after.put("releaseNo", record.getReleaseNo());
-                log(userId, workspaceId, versionId, "release", null, before, after);
+            if (versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
+                java.time.LocalDateTime releasedAt = record.getPublishedOn() == null ? null
+                        : record.getPublishedOn().atStartOfDay();
+                if (versionMapper.markReleased(workspaceId, versionId, releasedAt) == 1) {
+                    Map<String, Object> before = new LinkedHashMap<String, Object>();
+                    before.put("status", version.getStatus());
+                    Map<String, Object> after = new LinkedHashMap<String, Object>();
+                    after.put("status", "released");
+                    after.put("releasedAt", record.getPublishedOn() == null ? null : record.getPublishedOn().toString());
+                    after.put("releaseId", record.getId());
+                    after.put("releaseNo", record.getReleaseNo());
+                    log(userId, workspaceId, versionId, "release", null, before, after);
+                }
+            } else {
+                log(userId, workspaceId, versionId, "release_partial",
+                        "本次发布覆盖 " + c.releaseProjectIds.size() + "/" + c.coverageProjectIds.size()
+                                + " 个项目，版本保持进行中，剩余项目可后续补发",
+                        null, record);
             }
             /* 规则关闭只影响打扰，不影响发布事实与需求判定 */
             if (automation == null || automation.enabled(workspaceId, AutomationSettingsService.RELEASE_NOTIFY))
@@ -1193,6 +1392,22 @@ public class VersionReleaseService {
             if (reports != null)
                 reports.scheduleVersionReport(workspaceId, record.getVersionId(), record.getVersionName(),
                         record.getProjectName(), record.getReqId(), record.getPublishedCount());
+        }
+        /* 回滚即撤销发布事实：版本不再全量交付时退回进行中，已完成的计划同步重开，留出补发路径 */
+        if (success && "production".equals(record.getEnvironment()) && "rollback".equals(request.getOperation())) {
+            if (!versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
+                java.time.LocalDateTime beforeReleasedAt = version.getReleasedAt();
+                if (versionMapper.unmarkReleased(workspaceId, versionId) == 1) {
+                    Map<String, Object> before = new LinkedHashMap<String, Object>();
+                    before.put("status", version.getStatus());
+                    before.put("releasedAt", beforeReleasedAt == null ? null : beforeReleasedAt.toString());
+                    Map<String, Object> after = new LinkedHashMap<String, Object>();
+                    after.put("status", "active");
+                    after.put("releaseId", record.getId());
+                    log(userId, workspaceId, versionId, "release_reverted", record.getDeviationReason(), before, after);
+                }
+                reopenCompletedPlans(userId, workspaceId, versionId, "回滚后计划内版本不再全量交付，计划已重开");
+            }
         }
         VersionRelease saved = mapper.selectByKeyForUpdate(workspaceId, versionId, request.getIdempotencyKey());
         saved.setItems(mapper.selectItemsForUpdate(workspaceId, saved.getId()));
@@ -1494,14 +1709,18 @@ public class VersionReleaseService {
         }
         if ("production".equals(r.getEnvironment()) && !"rollback".equals(r.getOperation())) {
             Set<String> targets = new HashSet<String>(r.getTargetKeys());
+            /* 制品留空时无法证明「同一制品」：既不据此判定重复，也不提示换制品，避免把两条未知记录硬说成相同 */
+            boolean artifactKnown = r.getArtifactDigest() != null || r.getArtifactRef() != null;
             boolean artifactNoticed = false;
             for (VersionRelease prior : mapper.selectRecordsForUpdate(workspaceId, version.getId())) {
                 if (!"success".equals(prior.getResult()) || !"production".equals(prior.getEnvironment())
                         || "rollback".equals(prior.getOperation())) continue;
-                boolean sameArtifact = Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest())
+                boolean sameArtifact = artifactKnown
+                        && Objects.equals(prior.getArtifactDigest(), r.getArtifactDigest())
                         && Objects.equals(prior.getArtifactRef(), r.getArtifactRef());
+                boolean priorArtifactKnown = prior.getArtifactDigest() != null || prior.getArtifactRef() != null;
                 /* 同一版本换制品是异常信号，但不再硬拦：摆出已有事实让记录人确认，避免卡住补录 */
-                if (!sameArtifact && !artifactNoticed) {
+                if (artifactKnown && priorArtifactKnown && !sameArtifact && !artifactNoticed) {
                     String priorNo = Nos.release(mapper.selectReleaseNo(workspaceId, prior.getId()));
                     c.notices.add("已有成功生产事件" + (priorNo.isEmpty() ? "" : " " + priorNo)
                             + "使用的制品是「" + (prior.getArtifactRef() == null ? "未记录" : prior.getArtifactRef())
@@ -1509,9 +1728,13 @@ public class VersionReleaseService {
                     artifactNoticed = true;
                 }
                 /* 同一计划、同一产物、同一目标集合的「部署」不是新事实：重复提交会虚增发布次数。
+                   制品留空时，同版本同目标的无计划「部署」也视为重复，引导改用「重部署」。
                    重新部署用 redeploy，回滚后恢复也用 redeploy，均不受此限。 */
-                if (sameArtifact && "deploy".equals(r.getOperation()) && Objects.equals(prior.getPlanId(), r.getPlanId())
-                        && new HashSet<String>(prior.getTargetKeys()).equals(targets)) {
+                boolean sameTargets = new HashSet<String>(prior.getTargetKeys()).equals(targets);
+                boolean duplicate = sameArtifact
+                        ? ("deploy".equals(r.getOperation()) && Objects.equals(prior.getPlanId(), r.getPlanId()) && sameTargets)
+                        : (!artifactKnown && !priorArtifactKnown && r.getPlanId() == null && prior.getPlanId() == null && sameTargets);
+                if (duplicate) {
                     Integer releaseNo = mapper.selectReleaseNo(workspaceId, prior.getId());
                     throw new AppException(409, "已有相同的成功生产事件"
                             + (releaseNo == null ? "" : "（记录 REL-" + (releaseNo < 100 ? (releaseNo < 10 ? "00" : "0") : "") + releaseNo + "）")

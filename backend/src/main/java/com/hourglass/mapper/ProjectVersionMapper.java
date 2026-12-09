@@ -62,6 +62,18 @@ public interface ProjectVersionMapper {
     int markReleased(@Param("workspaceId") String workspaceId, @Param("id") String id,
                      @Param("releasedAt") java.time.LocalDateTime releasedAt);
 
+    /** 回滚撤销后版本不再全量交付：退回进行中并清空发布日 */
+    int unmarkReleased(@Param("workspaceId") String workspaceId, @Param("id") String id);
+
+    /** 版本是否已按全部覆盖项目完成正式生产发布（回滚会撤销对应条目） */
+    boolean isVersionEffectivelyReleased(@Param("workspaceId") String workspaceId,
+                                         @Param("versionId") String versionId);
+
+    /** 工作项是否已随该版本正式发布且未被回滚 */
+    boolean isTaskEffectivelyPublishedInVersion(@Param("workspaceId") String workspaceId,
+                                                @Param("versionId") String versionId,
+                                                @Param("taskId") String taskId);
+
     /** 成员关系在任务侧变化时推进 revision（版本侧表单据此识别过期快照） */
     int touchRevision(@Param("workspaceId") String workspaceId, @Param("id") String id);
 

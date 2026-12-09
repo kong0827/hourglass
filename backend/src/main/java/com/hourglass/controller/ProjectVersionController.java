@@ -221,6 +221,23 @@ public class ProjectVersionController {
         return ApiResult.ok(releaseService.savePlan(ctx.getUserId(), ctx.getWsId(), id, request));
     }
 
+    /** 删除发布计划：草稿 / 已取消可直接删，就绪需先取消，已完成保留历史。 */
+    @DeleteMapping("/api/versions/{id}/release-plans/{planId}")
+    public ApiResult<Void> deleteReleasePlan(@PathVariable String id, @PathVariable String planId,
+                                             @RequestParam(required = false) String reason,
+                                             @CurrentWorkspace WorkspaceCtx ctx) {
+        releaseService.deletePlan(ctx.getUserId(), ctx.getWsId(), id, planId, reason);
+        return ApiResult.ok();
+    }
+
+    /** 重开已完成计划：回滚后仍可补发时使用，必须说明原因。 */
+    @PostMapping("/api/versions/{id}/release-plans/{planId}/reopen")
+    public ApiResult<VersionReleasePlan> reopenReleasePlan(@PathVariable String id, @PathVariable String planId,
+                                                           @RequestParam(required = false) String reason,
+                                                           @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.reopenPlan(ctx.getUserId(), ctx.getWsId(), id, planId, reason));
+    }
+
     @GetMapping("/api/versions/{id}/release-check")
     public ApiResult<com.hourglass.dto.ReleaseCheckResponse> releaseCheck(@PathVariable String id,
                                                                          @RequestParam(required = false) String planId,

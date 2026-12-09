@@ -240,6 +240,81 @@
     WHERE workspace_id = #{workspaceId} AND id = #{id} AND status IN ('planned', 'active')
   </update>
 
+  <!-- 回滚撤销后未再全量交付：退回进行中，清空发布日以便后续补发重新取日期 -->
+  <update id="unmarkReleased">
+    UPDATE project_version SET
+      status = 'active',
+      released_at = NULL,
+      revision = revision + 1,
+      updated_at = NOW()
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND status = 'released'
+  </update>
+
+  <!--
+    版本是否已按覆盖项目全部完成正式发布：每个覆盖项目都至少有一条成功生产部署（deploy / redeploy），
+    且该次部署中属于该项目的工作项条目未被后续回滚撤销。
+    覆盖项目取 version_project，存量没有覆盖行的版本回落为 req_id；
+    历史发布记录即使没有 version_release_project 行也不影响判断：项目归属按条目快照的工作项所属项目计算。
+    发布条目按「同一次部署 + 同一工作项」与回滚配对，回滚后重新部署的新记录再次生效。
+  -->
+  <select id="isVersionEffectivelyReleased" resultType="boolean">
+    SELECT NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT vp.version_id, vp.project_id
+          FROM version_project vp
+         WHERE vp.workspace_id = #{workspaceId} AND vp.version_id = #{versionId}
+        UNION
+        SELECT pv.id, pv.req_id
+          FROM project_version pv
+         WHERE pv.workspace_id = #{workspaceId} AND pv.id = #{versionId}
+           AND NOT EXISTS (SELECT 1 FROM version_project x
+                            WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
+      ) cov
+      WHERE NOT EXISTS (
+        SELECT 1
+          FROM version_release vr
+          INNER JOIN version_release_item i
+            ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+          INNER JOIN task t
+            ON t.workspace_id = i.workspace_id AND t.id = i.task_id
+         WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = cov.version_id
+           AND vr.result = 'success' AND vr.environment = 'production'
+           AND vr.operation IN ('deploy', 'redeploy')
+           AND i.disposition = 'published' AND t.req_id = cov.project_id
+           AND NOT EXISTS (
+             SELECT 1 FROM version_release rb
+             INNER JOIN version_release_item ri
+               ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+             WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+               AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+               AND ri.task_id = i.task_id
+           )
+      )
+    )
+  </select>
+
+  <!-- 工作项是否已随某版本正式发布且未被回滚：用于禁止把已发布工作项移出版本 -->
+  <select id="isTaskEffectivelyPublishedInVersion" resultType="boolean">
+    SELECT EXISTS (
+      SELECT 1
+        FROM version_release vr
+        INNER JOIN version_release_item i
+          ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+       WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = #{versionId} AND i.task_id = #{taskId}
+         AND vr.result = 'success' AND vr.environment = 'production'
+         AND vr.operation IN ('deploy', 'redeploy')
+         AND i.disposition = 'published'
+         AND NOT EXISTS (
+           SELECT 1 FROM version_release rb
+           INNER JOIN version_release_item ri
+             ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+           WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+             AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+             AND ri.task_id = i.task_id
+         )
+    )
+  </select>
+
   <!-- 任务侧调整版本成员：推进版本 revision，让版本侧打开中的成员表单按并发冲突处理，不再整表覆盖 -->
   <update id="touchRevision">
     UPDATE project_version SET revision = revision + 1, updated_at = NOW()

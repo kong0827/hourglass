@@ -74,8 +74,6 @@ class DemandVersionBackfillTest {
         version.setStatus("planning");
         when(versions.selectByIdForUpdate("W1", "V1")).thenReturn(version);
         when(versions.selectById("V1")).thenReturn(version);
-        when(tasks.hasVersionFormalRelease("W1", "V1")).thenReturn(false);
-        when(tasks.selectVersionFormalSuccessIdsForScope("W1", "V1")).thenReturn(Collections.<String>emptyList());
         when(tasks.touchDeliveryRevision(anyString(), anyString())).thenReturn(1);
         when(bindings.insertBatch(anyString(), anyString(), anyList())).thenReturn(1);
         when(versions.touchRevision("W1", "V1")).thenReturn(1);
@@ -168,7 +166,7 @@ class DemandVersionBackfillTest {
 
     @Test
     void candidatesEmptyWhenReleaseFrozen() {
-        when(tasks.hasVersionFormalRelease("W1", "V1")).thenReturn(true);
+        when(versions.isVersionEffectivelyReleased("W1", "V1")).thenReturn(true);
 
         com.hourglass.dto.PageResult<Task> page = service.versionTaskCandidates("W1", "U1", "D1", "V1", 0, 100);
 
@@ -213,8 +211,7 @@ class DemandVersionBackfillTest {
 
     @Test
     void bindRejectsReleaseFrozenVersion() {
-        when(tasks.selectVersionFormalSuccessIdsForScope("W1", "V1"))
-                .thenReturn(Collections.singletonList("REL1"));
+        when(versions.isVersionEffectivelyReleased("W1", "V1")).thenReturn(true);
 
         AppException ex = assertThrows(AppException.class,
                 () -> service.bindVersionTasks("U1", "W1", "D1", body("V1", "T1")));

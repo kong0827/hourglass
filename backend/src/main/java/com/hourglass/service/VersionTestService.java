@@ -160,7 +160,7 @@ public class VersionTestService {
         }
         out.setMembers(members);
         out.setCanSubmit("planned".equals(version.getStatus()) || "active".equals(version.getStatus()));
-        if (out.getCanSubmit() && !taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, versionId).isEmpty()) {
+        if (out.getCanSubmit() && versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
             out.setCanSubmit(false);
         }
         return out;
@@ -262,8 +262,8 @@ public class VersionTestService {
         if (!"planned".equals(version.getStatus()) && !"active".equals(version.getStatus())) {
             throw AppException.badRequest("已结束或已发布的版本不能再发起提测");
         }
-        if (!taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, versionId).isEmpty()) {
-            throw new AppException(422, "版本已有成功正式发布记录，内容已冻结，不能再发起提测");
+        if (versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
+            throw new AppException(422, "版本已按覆盖项目全量发布，内容已冻结，不能再发起提测");
         }
 
         /* 范围必须落在版本当前绑定的工作项内：不接受已取消、已删除或别的工作项 */

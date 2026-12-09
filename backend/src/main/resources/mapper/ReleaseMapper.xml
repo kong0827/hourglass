@@ -82,11 +82,8 @@
   <select id="selectPlanVersions" resultType="com.hourglass.dto.PlanVersionRow">
     SELECT prv.version_id AS versionId, pv.name AS versionName, pv.req_id AS reqId,
       r.name AS projectName, pv.status AS versionStatus, pv.target_date AS targetDate,
-      CASE WHEN EXISTS (SELECT 1 FROM version_release vr
-                        WHERE vr.workspace_id = prv.workspace_id AND vr.version_id = prv.version_id
-                          AND vr.plan_id = prv.plan_id AND vr.result = 'success'
-                          AND vr.environment = 'production' AND vr.operation IN ('deploy','redeploy'))
-           THEN 1 ELSE 0 END AS released
+      /* 版本只有在全部覆盖项目都完成正式生产发布后才会收口为 released（回滚会退回） */
+      CASE WHEN pv.status = 'released' THEN 1 ELSE 0 END AS released
     FROM version_release_plan_version prv
     INNER JOIN project_version pv ON pv.workspace_id = prv.workspace_id AND pv.id = prv.version_id
     INNER JOIN requirement r ON r.workspace_id = pv.workspace_id AND r.id = pv.req_id
@@ -111,14 +108,6 @@
   </delete>
   <select id="countPlanVersions" resultType="int">
     SELECT COUNT(*) FROM version_release_plan_version WHERE workspace_id = #{workspaceId} AND plan_id = #{planId}
-  </select>
-  <select id="countPlanVersionsReleased" resultType="int">
-    SELECT COUNT(*) FROM version_release_plan_version prv
-    WHERE prv.workspace_id = #{workspaceId} AND prv.plan_id = #{planId}
-      AND EXISTS (SELECT 1 FROM version_release vr
-                  WHERE vr.workspace_id = prv.workspace_id AND vr.version_id = prv.version_id
-                    AND vr.plan_id = prv.plan_id AND vr.result = 'success'
-                    AND vr.environment = 'production' AND vr.operation IN ('deploy','redeploy'))
   </select>
   <select id="selectTaskVersionRowsForUpdate" resultType="com.hourglass.dto.TaskVersionBinding" useCache="false" flushCache="true">
     SELECT vt.task_id AS taskId, vt.version_id AS versionId, pv.name AS versionName
@@ -401,6 +390,70 @@
     SELECT COUNT(*) FROM version_release_item i INNER JOIN version_release vr ON vr.id = i.release_id AND vr.workspace_id = i.workspace_id
     WHERE i.workspace_id = #{workspaceId} AND i.task_id = #{taskId} AND vr.result = 'success' AND i.disposition = 'published'
   </select>
+  <!-- 本版本仍然生效的发布条目所属工作项：回滚撤销后不再计入；用于禁止把已发布工作项移出版本 -->
+  <select id="selectEffectivePublishedTaskIds" resultType="string">
+    SELECT DISTINCT i.task_id
+    FROM version_release vr
+    INNER JOIN version_release_item i ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+    WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = #{versionId}
+      AND vr.result = 'success' AND vr.environment = 'production' AND vr.operation IN ('deploy', 'redeploy')
+      AND i.disposition = 'published'
+      AND NOT EXISTS (
+        SELECT 1 FROM version_release rb
+        INNER JOIN version_release_item ri ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+        WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+          AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+          AND ri.task_id = i.task_id
+      )
+  </select>
+  <!-- 本版本仍生效的发布条目覆盖的项目：用于禁止把已发布项目移出覆盖范围 -->
+  <select id="selectEffectivePublishedProjectIds" resultType="string">
+    SELECT DISTINCT t.req_id
+    FROM version_release vr
+    INNER JOIN version_release_item i ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+    INNER JOIN task t ON t.workspace_id = i.workspace_id AND t.id = i.task_id
+    WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = #{versionId}
+      AND vr.result = 'success' AND vr.environment = 'production' AND vr.operation IN ('deploy', 'redeploy')
+      AND i.disposition = 'published'
+      AND NOT EXISTS (
+        SELECT 1 FROM version_release rb
+        INNER JOIN version_release_item ri ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+        WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+          AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+          AND ri.task_id = i.task_id
+      )
+  </select>
+  <select id="countRecordsByPlan" resultType="int">
+    SELECT COUNT(*) FROM version_release WHERE workspace_id = #{workspaceId} AND plan_id = #{planId}
+  </select>
+  <!-- 重开已完成计划：回滚让计划内版本不再全量交付时使用，需同时满足修订号并发保护 -->
+  <update id="reopenPlan">
+    UPDATE version_release_plan SET status = 'ready', revision = revision + 1, updated_at = NOW()
+    WHERE workspace_id = #{workspaceId} AND id = #{id} AND revision = #{revision} AND status = 'completed'
+  </update>
+  <delete id="deletePlanRow">
+    DELETE FROM version_release_plan WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </delete>
+  <!-- 计划就绪自动排期追踪：取消 / 删除计划时据此回退，避免需求永久挂在失效计划上 -->
+  <insert id="insertAutoDemand">
+    INSERT IGNORE INTO version_release_plan_auto_demand (workspace_id, plan_id, demand_id, version_id)
+    VALUES (#{workspaceId}, #{planId}, #{demandId}, #{versionId})
+  </insert>
+  <select id="selectAutoDemands" resultType="java.util.HashMap">
+    SELECT demand_id AS demandId, version_id AS versionId
+    FROM version_release_plan_auto_demand
+    WHERE workspace_id = #{workspaceId} AND plan_id = #{planId}
+  </select>
+  <delete id="deleteAutoDemands">
+    DELETE FROM version_release_plan_auto_demand WHERE workspace_id = #{workspaceId} AND plan_id = #{planId}
+  </delete>
+  <delete id="deleteLogsByVersion">
+    DELETE FROM version_log WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </delete>
+  <delete id="deleteLogsByReq">
+    DELETE FROM version_log WHERE workspace_id = #{workspaceId} AND version_id IN
+      (SELECT id FROM project_version WHERE workspace_id = #{workspaceId} AND req_id = #{reqId})
+  </delete>
   <delete id="deletePlansByVersion">
     DELETE p FROM version_release_plan p
     WHERE p.workspace_id = #{workspaceId} AND p.version_id = #{versionId}

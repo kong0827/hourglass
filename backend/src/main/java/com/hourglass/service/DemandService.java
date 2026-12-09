@@ -1136,8 +1136,8 @@ public class DemandService {
         }
         int safeOffset = Math.max(0, offset);
         int safeLimit = Math.max(1, Math.min(MAX_PAGE_SIZE, limit));
-        /* 内容冻结与写入拒绝同口径：有成功正式发布即无可带入项，避免弹窗勾选后才报错 */
-        if (taskMapper.hasVersionFormalRelease(workspaceId, versionId)) {
+        /* 内容冻结与写入拒绝同口径：版本按覆盖项目全量收口后才无可带入项，部分发布仍可继续补 */
+        if (versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
             return com.hourglass.dto.PageResult.of(new ArrayList<Task>(), 0, safeOffset, safeLimit);
         }
         int total = demandMapper.countVersionCandidates(workspaceId, id, versionId);
@@ -1180,8 +1180,8 @@ public class DemandService {
                 || "closed".equals(version.getStatus()) || "canceled".equals(version.getStatus())) {
             throw AppException.badRequest("不能把工作项加入已发布、已关闭或已取消的版本");
         }
-        if (!taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, versionId).isEmpty()) {
-            throw AppException.badRequest("版本已有成功正式发布记录，内容成员关系已冻结");
+        if (versionMapper.isVersionEffectivelyReleased(workspaceId, versionId)) {
+            throw AppException.badRequest("版本已按覆盖项目全量发布，内容成员关系已冻结");
         }
         java.util.LinkedHashSet<String> selected = new java.util.LinkedHashSet<String>();
         if (body != null && body.getTaskIds() != null) {

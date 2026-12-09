@@ -297,7 +297,7 @@ class TaskCommandDeliveryScopeTest {
     @Test
     void releasedTargetCannotReceiveNewBindingsIncludingInheritance() {
         version("V1", "active", "R1");
-        when(tasks.selectVersionFormalSuccessIdsForScope("W1", "V1")).thenReturn(Collections.singletonList("VR1"));
+        when(versions.isVersionEffectivelyReleased("W1", "V1")).thenReturn(true);
         assertThrows(AppException.class, () -> service.create("U1", "W1", request()));
         verify(bindings, never()).insertBatch(anyString(), anyString(), anyList());
         verify(versions, never()).touchRevision(anyString(), anyString());
@@ -770,7 +770,7 @@ class TaskCommandDeliveryScopeTest {
         old.setBoardColumn("done");
         old.setDemandId("D1");
         persistedBindings.put("K1", new ArrayList<String>(Collections.singletonList("V1")));
-        when(tasks.selectVersionFormalSuccessIdsForScope("W1", "V1")).thenReturn(Collections.singletonList("VR1"));
+        when(versions.isVersionEffectivelyReleased("W1", "V1")).thenReturn(true);
         TaskSaveRequest req = request();
         req.setBoardColumn("done");
         req.setVersionIds(Collections.emptyList());
@@ -819,7 +819,6 @@ class TaskCommandDeliveryScopeTest {
     @Test
     void incrementalBindingRetainsSuccessfulOtherVersionWithoutReinsertionOrStealing() {
         persistedBindings.put("K1", new ArrayList<String>(Collections.singletonList("V1")));
-        when(tasks.selectVersionFormalSuccessIdsForScope("W1", "V1")).thenReturn(Collections.singletonList("VR1"));
         TaskSaveRequest req = request();
         req.setVersionIds(Arrays.asList("V2", "V1", "V2"));
         req.setVersionChangeReason("增加迭代版本，保留首版历史");

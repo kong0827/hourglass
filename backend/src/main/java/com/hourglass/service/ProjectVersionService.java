@@ -162,16 +162,11 @@ public class ProjectVersionService {
                 tasksByVersion.computeIfAbsent(versionId, key -> new ArrayList<Task>()).add(task);
             }
         }
-        Set<String> locked = new java.util.HashSet<String>();
-        for (String projectId : visibleProjects) {
-            locked.addAll(taskMapper.selectFormalSuccessVersionIdsByReq(workspaceId, projectId));
-        }
         for (ProjectVersion version : versions) {
             /* 覆盖本项目的集级版本：宿主任务列表里拿不到它的工作项，按实际绑定取并做逐项目可见性过滤 */
             boolean covering = includeCovering && !reqId.equals(version.getReqId());
-            version.setContentLocked("released".equals(version.getStatus())
-                    || (covering ? taskMapper.hasVersionFormalRelease(workspaceId, version.getId())
-                                 : locked.contains(version.getId())));
+            /* 只有真正全量收口的版本才只读；部分发布仍是进行中，允许继续补工作项和覆盖项目 */
+            version.setContentLocked("released".equals(version.getStatus()));
             List<Task> tasks = covering
                     ? visibleCoverageTasks(workspaceId, version, userId)
                     : tasksByVersion.get(version.getId());
@@ -432,16 +427,16 @@ public class ProjectVersionService {
         if (isEnded(old.getStatus())) {
             throw AppException.badRequest("已关闭或已取消的版本不能编辑");
         }
-        /* 与前端 contentLocked 同口径：正式交付后版本内容只读；新范围请创建新版本或独立发布事件 */
-        if (!taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, id).isEmpty()) {
-            throw AppException.badRequest("版本已有成功正式发布记录，版本内容只读");
-        }
         requireEditableStatus(req.getStatus());
+        String nextStatus = normalizeStatus(req.getStatus());
+        /* 开始开发是单向承诺：进行中不能退回计划中，需要结束请关闭或取消 */
+        if ("active".equals(old.getStatus()) && "planned".equals(nextStatus)) {
+            throw AppException.badRequest("进行中的版本不能退回计划中；如需结束请关闭或取消");
+        }
         old.setName(name);
         old.setDescription(Texts.trimToNull(req.getDescription()));
         old.setStartDate(req.getStartDate());
         old.setTargetDate(req.getTargetDate());
-        String nextStatus = normalizeStatus(req.getStatus());
         boolean becameActive = "planned".equals(old.getStatus()) && "active".equals(nextStatus);
         old.setStatus(nextStatus);
         if (versionMapper.update(old) != 1) {
@@ -474,10 +469,6 @@ public class ProjectVersionService {
         }
         if (isEnded(version.getStatus())) {
             throw AppException.badRequest("已关闭或已取消的版本不能重新开始开发");
-        }
-        if (!"active".equals(version.getStatus())
-                && !taskMapper.selectVersionFormalSuccessIdsForScope(workspaceId, id).isEmpty()) {
-            throw AppException.badRequest("版本已有成功正式发布记录，版本内容只读");
         }
         if (!"active".equals(version.getStatus())) {
             if (version.getStartDate() == null) {
@@ -603,7 +594,7 @@ public class ProjectVersionService {
                 throw new AppException(422, "版本仍有需求目标引用，请先填写原因取消排期或调整目标版本");
             }
         }
-        assertNoPlanOrLog(workspaceId, id);
+        assertNoPlan(workspaceId, id);
         if (milestoneMapper.countByVersion(workspaceId, id) > 0) {
             throw new AppException(422, "版本仍有关联里程碑（含已取消）：里程碑保留历史，版本只能归档不能删除");
         }
@@ -624,6 +615,8 @@ public class ProjectVersionService {
         if (attachmentService != null) {
             attachmentService.deleteByVersionComments(workspaceId, commentIds);
         }
+        /* 审计时间线随版本一起清理；「谁在什么时候删了什么」已由 deletionTrace 写入活动流与审计日志 */
+        releases.deleteLogsByVersion(workspaceId, id);
         if (versionMapper.deleteById(workspaceId, id) != 1) {
             throw new AppException(409, "版本已变化，请刷新后重试");
         }
@@ -635,7 +628,7 @@ public class ProjectVersionService {
     public void deleteByReq(String workspaceId, String reqId) {
         assertProjectDeletable(workspaceId, reqId);
         for (ProjectVersion version : versionMapper.selectByReqForUpdate(workspaceId, reqId)) {
-            assertNoPlanOrLog(workspaceId, version.getId());
+            assertNoPlan(workspaceId, version.getId());
         }
         commitmentMapper.deleteByReq(workspaceId, reqId);
         versionTaskMapper.deleteByReq(workspaceId, reqId);
@@ -644,6 +637,7 @@ public class ProjectVersionService {
         if (attachmentService != null) {
             attachmentService.deleteByVersionComments(workspaceId, commentIds);
         }
+        releases.deleteLogsByReq(workspaceId, reqId);
         versionMapper.deleteByReq(workspaceId, reqId);
     }
 
@@ -654,14 +648,14 @@ public class ProjectVersionService {
             throw new AppException(422, "项目已有发布记录，请归档而不是删除");
         }
         for (ProjectVersion version : versionMapper.selectByReqForUpdate(workspaceId, reqId)) {
-            assertNoPlanOrLog(workspaceId, version.getId());
+            assertNoPlan(workspaceId, version.getId());
         }
     }
 
-    private void assertNoPlanOrLog(String workspaceId, String versionId) {
-        if (!taskMapper.selectVersionPlanIdsForScope(workspaceId, versionId).isEmpty()
-                || !taskMapper.selectVersionAuditIdsForScope(workspaceId, versionId).isEmpty()) {
-            throw new AppException(422, "版本已有发布计划或审计历史，请归档而不是删除");
+    /** 发布计划本身是显式业务对象，需先删除；version_log 只是审计时间线，删除时随版本清理，不再阻塞。 */
+    private void assertNoPlan(String workspaceId, String versionId) {
+        if (!taskMapper.selectVersionPlanIdsForScope(workspaceId, versionId).isEmpty()) {
+            throw new AppException(422, "版本已有发布计划，请先删除计划再删除版本");
         }
         if (!deliveryNotes.selectSnapshotIdsByVersion(workspaceId, versionId).isEmpty()) {
             throw new AppException(422, "版本已有交付报告快照（可能已对外分享），请归档而不是删除");
@@ -767,8 +761,18 @@ public class ProjectVersionService {
             if (ids.contains(version.getId()) != selected.contains(task.getId())) changed.add(task);
         }
         if (changed.isEmpty()) return;
-        if (!taskMapper.selectVersionFormalSuccessIdsForScope(version.getWorkspaceId(), version.getId()).isEmpty()) {
-            throw AppException.badRequest("版本已有成功正式发布记录，内容成员关系已冻结");
+        /* 部分发布的版本仍可追加工作项，但已经随本版本正式发布（未回滚）的工作项不能移出 */
+        List<String> removedIds = new ArrayList<String>();
+        for (Task task : changed) {
+            if (!selected.contains(task.getId())) removedIds.add(task.getId());
+        }
+        if (!removedIds.isEmpty()) {
+            List<String> published = releases.selectEffectivePublishedTaskIds(version.getWorkspaceId(), version.getId());
+            for (String taskId : removedIds) {
+                if (published.contains(taskId)) {
+                    throw new AppException(422, "工作项已随本版本正式发布，不能移出；如需纠正请先在发布记录中回滚该工作项");
+                }
+            }
         }
         String reason = Texts.trimToNull(reasonRaw);
         /* 只增不减属于低风险调整：不拦用户，自动记一条可追溯的原因；
@@ -924,6 +928,17 @@ public class ProjectVersionService {
         List<String> current = versionProjectMapper.selectProjectIds(workspaceId, version.getId());
         if (new java.util.HashSet<String>(current).equals(new java.util.HashSet<String>(projects))) {
             return;
+        }
+        /* 已随本版本正式发布（未回滚）的覆盖项目不能移出，否则会缩小已交付范围且失去补发依据 */
+        List<String> removed = new ArrayList<String>(current);
+        removed.removeAll(projects);
+        if (!removed.isEmpty()) {
+            List<String> publishedProjects = releases.selectEffectivePublishedProjectIds(workspaceId, version.getId());
+            for (String projectId : removed) {
+                if (publishedProjects.contains(projectId)) {
+                    throw new AppException(422, "覆盖项目已有正式发布的工作项，不能移出；如需纠正请先在发布记录中回滚对应工作项");
+                }
+            }
         }
         versionProjectMapper.deleteByVersion(workspaceId, version.getId());
         if (!projects.isEmpty()) {
