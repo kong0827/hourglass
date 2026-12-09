@@ -8388,6 +8388,10 @@ function setCaseBusy(btn, busy, label){
 }
 function saveCase(){ submitCase(false); }
 function saveCaseAgain(){ submitCase(true); }
+/* 用例增删后广播：版本页据此刷新需求覆盖列，不必整页重载 */
+function notifyCasesChanged(detail){
+  try{ window.dispatchEvent(new CustomEvent("ds:cases-changed", { detail: detail || {} })); }catch(e){ /* 旧浏览器忽略 */ }
+}
 function submitCase(again){
   if(caseSaving || !caseFormWritable()) return;
   var title = $("cTitle").value.trim();
@@ -8419,6 +8423,7 @@ function submitCase(again){
   API.post("/api/test-cases", body).then(function(created){
     caseSaving = false;
     setCaseBusy(btn, false);
+    notifyCasesChanged({ reqId: body.reqId, demandId: body.demandId });
     if(again){
       toast("已创建 " + (caseNoText(created) || "用例") + "，接着写下一条");
       resetCaseFormForNext();
@@ -8461,6 +8466,7 @@ function removeCase(id){
   if(!window.confirm("删除用例「" + c.title + "」？其执行记录将一并删除。")) return;
   API.del("/api/test-cases/" + encodeURIComponent(id)).then(function(){
     toast("用例已删除");
+    notifyCasesChanged({ reqId: c.reqId, demandId: c.demandId });
     loadCasesKeepingScroll();
   }).catch(function(ex){ toast(ex.message || "删除失败", "bad"); });
 }

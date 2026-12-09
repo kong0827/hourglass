@@ -1092,3 +1092,18 @@ button.vd-link-v:hover{color:var(--primary-fg);}
 .vd-dem-gtoggle b{font-weight:600;}
 .vd-dem-gtoggle span{color:var(--text-3);font-size:11px;}
 .vd-dem-gtoggle svg{color:var(--text-3);}
+
+/* 需求行的用例覆盖：数量 + 就地写用例；未覆盖筛选用面板角上的小胶囊 */
+.vd-case-cell{white-space:nowrap;}
+.vd-case-n{font-variant-numeric:tabular-nums;color:var(--text-2);}
+.vd-case-n.is-bad{color:var(--danger-fg);font-weight:600;}
+.vd-case-cell .vd-writecase{margin-left:8px;padding:1px 8px;font-size:11px;vertical-align:middle;}
+.vd-cov-chip{
+  display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:var(--r-pill);
+  border:1px solid var(--border-strong);background:var(--surface);color:var(--text-2);
+  font:inherit;font-size:11px;cursor:pointer;transition:background .14s ease,color .14s ease,border-color .14s ease;
+}
+.vd-cov-chip:hover{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);}
+.vd-cov-chip.on{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+.vd-docs-empty{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:2px 0 4px;}
+.vd-docs-empty .vd-tl-empty{margin:0;}

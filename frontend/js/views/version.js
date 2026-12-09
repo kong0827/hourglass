@@ -243,7 +243,7 @@ var st = {
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+var extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -370,8 +370,9 @@ function syncRoute(push){
     else history.replaceState(null, "", h);
   }catch(e){ window.location.hash = h; }
 }
-/* 跳转入口：先把完整 hash 压栈，再切视图；router 的 syncViewHash 会保留查询参数 */
-function openVersionDetail(reqId, versionId, tab){
+/* 跳转入口：先把完整 hash 压栈，再切视图；router 的 syncViewHash 会保留查询参数。
+   opts.uncovered=true 时直接落在「只看未覆盖需求」，供记录页发布检查缺口跳转 */
+function openVersionDetail(reqId, versionId, tab, opts){
   if(!versionId){ toast("这一行没有归属版本", "warn"); return; }
   st.id = versionId;
   st.reqId = reqId || "";
@@ -380,6 +381,7 @@ function openVersionDetail(reqId, versionId, tab){
   st.tab = TAB_KEYS.indexOf(tab) >= 0 ? tab : DEFAULT_TAB;
   st.filters = blankFilters();
   resetDemTable();
+  if(opts && opts.uncovered) demTable.uncovered = true;
   syncRoute(true);
   showView("version");
 }
@@ -433,7 +435,7 @@ function adopt(route){
     clearCmtFiles();
     st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
     resetDemTable();
-    extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+    extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -553,6 +555,29 @@ function scopeTasks(all, stats){
 function sideId(){ return encodeURIComponent(st.id); }
 function sideTestReq(){ return API.get("/api/versions/" + sideId() + "/test-overview"); }
 function sideMembersReq(){ return API.get("/api/versions/" + sideId() + "/members"); }
+/* 需求用例覆盖：按版本覆盖项目分别取，再按需求合并；单个项目失败只丢该项目的覆盖，不影响清单 */
+function coverageProjectIds(){
+  var ids = [], seen = {};
+  ((st.version || {}).coverageProjects || []).forEach(function(c){
+    var pid = c && c.projectId;
+    if(pid && !seen[pid]){ seen[pid] = 1; ids.push(pid); }
+  });
+  if(!ids.length && st.reqId && !seen[st.reqId]) ids.push(st.reqId);
+  return ids;
+}
+function sideCoverageReq(){
+  var ids = coverageProjectIds();
+  if(!ids.length) return Promise.resolve({});
+  return Promise.all(ids.map(function(pid){
+    return API.get("/api/test-cases/coverage", { reqId: pid }).catch(function(){ return []; });
+  })).then(function(lists){
+    var map = {};
+    lists.forEach(function(rows){
+      (rows || []).forEach(function(r){ if(r && r.demandId && !map[r.demandId]) map[r.demandId] = r; });
+    });
+    return map;
+  });
+}
 /* 非首屏侧栏数据：空闲 / 进页签时再取，降低首屏并发；已到位或正在加载则不重复请求 */
 function deferSide(fn){
   if(typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 1500 });
@@ -563,6 +588,7 @@ function ensureSide(key){
   if(!st.id || slot.rows || slot.loading || slot.error) return;
   if(key === "test") fetchSide("test", st.seq, sideTestReq);
   else if(key === "members") fetchSide("members", st.seq, sideMembersReq);
+  else if(key === "coverage") fetchSide("coverage", st.seq, sideCoverageReq);
   else if(key === "comments") loadComments(false);
   /* 关联文档由「需求关联 + 工作项引用」推导，只在进需求页签时取，不占首屏 */
   else if(key === "docs") fetchSide("docs", st.seq, function(){
@@ -612,7 +638,7 @@ function loadSide(current, reqId){
     /* 评论计数单独轻量取一次，页签角标不依赖整份评论正文 */
     ensureCmtCount();
   });
-  if(st.tab === "demands") ensureSide("docs");
+  if(st.tab === "demands"){ ensureSide("docs"); ensureSide("coverage"); }
   if(st.tab === "comments") ensureSide("comments");
 }
 function loadNote(current){
@@ -656,7 +682,7 @@ function fetchSide(key, current, get){
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
-var SIDE_TAB = { demands:"demands", docs:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
+var SIDE_TAB = { demands:"demands", docs:"demands", coverage:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
 function sideArrived(key){
   syncTabCounts();
   /* 需求清单还负责给工作项行的关联 chip 供名字，所以它到位时工作项页也要重画；
@@ -677,7 +703,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+  extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   load();
 }
 
@@ -1058,7 +1084,7 @@ function homeNextSteps(){
   var uncovered = num(ck.demandsTotal) ? Math.max(0, num(ck.demandsTotal) - num(ck.demandsCovered)) : 0;
   if(uncovered){
     list.push({ icon:"demand", tone:"info", title:uncovered + " 个需求尚未关联用例",
-      sub:"需求至少关联一条用例才算覆盖；发布检查会按覆盖缺口提醒。", act:{ label:"去处理", tab:"demands" } });
+      sub:"需求至少关联一条用例才算覆盖；发布检查会按覆盖缺口提醒。", act:{ label:"去补用例", uncovered:true } });
   }
   return list;
 }
@@ -1068,6 +1094,7 @@ function nextPanelHTML(){
     ? '<ul class="vd-next">' + items.map(function(it){
         var a = it.act || {}, attrs = "", cls = " ghost";
         if(a.delivery) attrs = " data-vd-delivery";
+        else if(a.uncovered) attrs = " data-vd-uncovered";
         else if(a.tool){ attrs = ' data-vd-tool="' + esc(a.tool) + '"'; if(a.tool === "actual") cls = " primary"; }
         else if(a.tab){ attrs = ' data-vd-tab="' + esc(a.tab) + '"'; }
         return '<li class="vd-next-row is-' + esc(it.tone || "info") + '">'
@@ -2379,7 +2406,7 @@ function windowCell(t, over){
 
 /* 已排需求的筛选与分组只作用于展示层：数据口径仍是「目标版本指向本版本、不含已关闭」 */
 var demTable = { q:"", state:"", priority:"", project:"", group:"none", subgroup:"none", collapsed:{} };
-function resetDemTable(){ demTable = { q:"", state:"", priority:"", project:"", group:"none", subgroup:"none", collapsed:{} }; }
+function resetDemTable(){ demTable = { q:"", state:"", priority:"", project:"", group:"none", subgroup:"none", uncovered:false, collapsed:{} }; }
 function demProjectName(d){
   var name = d && (d.reqName || reqNameById(d.reqId));
   return name && name !== "无" ? name : ((d && d.reqId) || "未归属项目");
@@ -2418,10 +2445,13 @@ function demGroupLabelOf(key, mode){
 function demEffectiveSub(){ return demTable.group !== "none" && demTable.subgroup !== "none" && demTable.subgroup !== demTable.group ? demTable.subgroup : "none"; }
 function demFilteredRows(rows){
   var q = String(demTable.q || "").trim().toLowerCase();
+  var cov = extra.coverage.rows;
   return rows.filter(function(d){
     if(demTable.state && d.status !== demTable.state) return false;
     if(demTable.priority && (demTable.priority === "__none__" ? !!d.priority : d.priority !== demTable.priority)) return false;
     if(demTable.project && (demTable.project === "__none__" ? !!d.reqId : d.reqId !== demTable.project)) return false;
+    /* 覆盖数据未到位时不做未覆盖过滤，避免把整表误判成“全部未覆盖” */
+    if(demTable.uncovered && cov && cov[d.id] && num(cov[d.id].caseTotal)) return false;
     if(q && (String(d.title || "") + " " + String(demandNoText(d.demandNo) || "")).toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
@@ -2449,6 +2479,25 @@ function demToolbarHTML(rows){
       + dims.filter(function(dim){ return dim.key !== demTable.group; }).map(function(dim){ return '<option value="' + dim.key + '"' + (demTable.subgroup === dim.key ? ' selected' : '') + '>' + dim.label + '</option>'; }).join("") + '</select>'
     + '</div>';
 }
+function demandCaseCell(d){
+  var cell = '<td class="num vd-case-cell">';
+  var cov = extra.coverage.rows, row = cov && cov[d.id], total = row ? num(row.caseTotal) : 0;
+  if(!cov){
+    cell += '<span class="vd-muted">' + (extra.coverage.loading ? "…" : "—") + '</span>';
+  }else if(!total){
+    cell += '<span class="vd-muted">未关联</span>';
+  }else{
+    var bad = num(row.failed) + num(row.blocked);
+    cell += '<span class="vd-case-n' + (bad ? " is-bad" : "") + '" title="用例 ' + total + ' 条'
+      + (bad ? " · 失败 / 阻塞 " + bad + " 条" : "") + '">' + total + ' 条</span>';
+  }
+  if(writable() && !readOnly()){
+    cell += '<button type="button" class="btn sm soft vd-writecase" data-vd-writecase="' + esc(d.id) + '"'
+      + (d.reqId ? ' data-req="' + esc(d.reqId) + '"' : "")
+      + ' title="为该需求新建用例，自动带上需求与工作项上下文">' + (total ? "加用例" : "写用例") + '</button>';
+  }
+  return cell + '</td>';
+}
 function demandRowHTML(d){
   var linked = st.tasks.filter(function(t){ return t.demandId === d.id; }).length;
   /* 补录与「管理工作项」同权限口径：需求仍需在排期中，且有项目发布管理权限 */
@@ -2466,18 +2515,19 @@ function demandRowHTML(d){
       + (canFill
         ? '<button class="btn sm vd-backfill" type="button" data-vd-backfill="' + esc(d.id) + '" title="把该需求名下未加入本版本的工作项补录进来">补录工作项</button>'
         : '')
-      + '</td></tr>';
+      + '</td>'
+    + demandCaseCell(d) + '</tr>';
 }
 function demGroupHeadHTML(kind, key, label, count, open, parentKey){
   var attr = kind === "sub" ? "data-vd-dem-stoggle" : "data-vd-dem-gtoggle";
-  return '<tr class="vd-dem-grow' + (kind === "sub" ? " is-sub" : "") + '"><td colspan="6">'
+  return '<tr class="vd-dem-grow' + (kind === "sub" ? " is-sub" : "") + '"><td colspan="7">'
     + '<button type="button" class="vd-dem-gtoggle" ' + attr + '="' + esc(key) + '"'
       + (kind === "sub" ? ' data-vd-dem-parent="' + esc(parentKey) + '"' : "")
       + ' aria-expanded="' + (open ? "true" : "false") + '">'
     + icon(open ? "down" : "right", 12) + '<b>' + esc(label) + '</b><span>' + count + ' 条</span></button></td></tr>';
 }
 function demandGroupedBody(rows, rowFn){
-  if(!rows.length) return '<tr><td colspan="6" class="foot-note tbl-empty">没有匹配的需求，试试清空搜索或切换筛选。</td></tr>';
+  if(!rows.length) return '<tr><td colspan="7" class="foot-note tbl-empty">没有匹配的需求，试试清空搜索或切换筛选。</td></tr>';
   var main = demTable.group, sub = demEffectiveSub();
   if(main === "none") return rows.map(rowFn).join("");
   var groups = [], seen = {};
@@ -2503,7 +2553,7 @@ function demandGroupedBody(rows, rowFn){
   }).join("");
 }
 function demandTableInner(rows){
-  return tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th>',
+  return tableWrap('<th>需求</th><th>类型</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">本版本工作项</th><th class="num">用例</th>',
     demandGroupedBody(demFilteredRows(rows), demandRowHTML));
 }
 function paintDemandTables(){
@@ -2527,7 +2577,9 @@ function docsPanelHTML(){
     '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
   if(!slot.rows) return panel("关联文档", meta, UI.skeletonRows(2));
   if(!slot.rows.length) return panel("关联文档", meta,
-    '<p class="hint vd-tl-empty">没有关联文档：在需求详情里关联设计 / 规格，或在工作项上引用文档后，会在这里汇总。</p>');
+    '<div class="vd-docs-empty"><p class="hint vd-tl-empty">没有关联文档：在需求详情里关联设计 / 规格，或在工作项上引用文档后，会在这里汇总。</p>'
+    + (writable() && !readOnly() ? '<button class="btn sm" type="button" data-vd-docs-goto>去文档模块关联</button>' : "")
+    + '</div>');
   var body = slot.rows.map(function(d){
     var title = d.title || "未命名文档";
     return '<tr data-vd-doc-row="' + esc(d.id) + '">'
@@ -2575,7 +2627,13 @@ function demandsPanelHTML(){
       actionLabel: canAdd ? "添加需求" : "去需求池挑需求", actionCmd: canAdd ? "add-demand" : "goto-demands"
     }));
   }
-  return panel("已排需求", '<span class="meta-right" title="需求按「目标版本」规划，工作项按「计划版本」归组。">' + slot.rows.length + ' 项 · 目标版本指向本版本，不含已关闭</span>',
+  /* 覆盖数据到位后给一个「未覆盖」一键筛选；没有缺口时不占位 */
+  var cov = extra.coverage.rows;
+  var uncovered = cov ? slot.rows.filter(function(d){ return !cov[d.id] || !num(cov[d.id].caseTotal); }).length : 0;
+  var covChip = cov && uncovered
+    ? '<button type="button" class="vd-cov-chip' + (demTable.uncovered ? " on" : "") + '" data-vd-covtoggle title="只显示还没有关联用例的需求">未覆盖 ' + uncovered + ' 项</button> · '
+    : "";
+  return panel("已排需求", '<span class="meta-right" title="需求按「目标版本」规划，工作项按「计划版本」归组。">' + covChip + '共 ' + slot.rows.length + ' 项 · 目标版本指向本版本，不含已关闭</span>',
     demToolbarHTML(slot.rows) + '<div data-vd-dem-box="demands">' + demandTableInner(slot.rows) + '</div>');
 }
 
@@ -4774,7 +4832,7 @@ function setTab(key){
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
      关联文档同样只在进需求页签时取；评论正文同样等到进页签再取 */
   if(key === "test") ensureSide("test");
-  if(key === "demands") ensureSide("docs");
+  if(key === "demands"){ ensureSide("docs"); ensureSide("coverage"); }
   if(key === "comments") ensureSide("comments");
   renderAll();
   if(host) host.scrollTop = 0;
@@ -4822,6 +4880,12 @@ function exportRecord(record){
 function wire(){
   if(wired || !host) return;
   wired = true;
+  /* 用例新建 / 删除后只刷新需求页签的覆盖列，不动其他页签与筛选 */
+  window.addEventListener("ds:cases-changed", function(){
+    if(activeView !== "version" || !st.id || st.tab !== "demands" || extra.coverage.loading) return;
+    extra.coverage.rows = null;
+    fetchSide("coverage", st.seq, sideCoverageReq);
+  });
   /* 跨过 1280 宽度时切换停靠/浮层，不必刷新页面 */
   window.addEventListener("resize", function(){
     if(activeView === "version") applyDock();
@@ -5067,6 +5131,37 @@ function wire(){
       var demSKey = "s:" + (demS.getAttribute("data-vd-dem-parent") || "") + "/" + demS.getAttribute("data-vd-dem-stoggle");
       demTable.collapsed[demSKey] = !demTable.collapsed[demSKey];
       paintDemandTables();
+      return;
+    }
+    var wc = e.target.closest("[data-vd-writecase]");
+    if(wc){
+      var wcId = wc.getAttribute("data-vd-writecase");
+      var wcDemand = (st.allDemands || []).filter(function(x){ return x.id === wcId; })[0]
+        || (extra.demands.rows || []).filter(function(x){ return x.id === wcId; })[0] || null;
+      var wcReq = (wcDemand && wcDemand.reqId) || wc.getAttribute("data-req") || "";
+      if(!wcReq){ toast("需求未归属项目，无法写用例", "warn"); return; }
+      import("./testcases.js").then(function(m){
+        m.openCaseCreateForDemand(wcReq, wcDemand || { id: wcId, reqId: wcReq });
+      }).catch(function(){ toast("打不开用例编辑，请到用例页新建", "warn"); });
+      return;
+    }
+    if(e.target.closest("[data-vd-covtoggle]")){
+      demTable.uncovered = !demTable.uncovered;
+      var covChipEl = host.querySelector("[data-vd-covtoggle]");
+      if(covChipEl) covChipEl.classList.toggle("on", demTable.uncovered);
+      paintDemandTables();
+      return;
+    }
+    if(e.target.closest("[data-vd-uncovered]")){
+      demTable.uncovered = true;
+      setTab("demands");
+      return;
+    }
+    if(e.target.closest("[data-vd-docs-goto]")){
+      loadView("requirements").then(function(m){
+        if(m.setReqDocProjectFilter) m.setReqDocProjectFilter(st.reqId || "");
+        showView("requirements");
+      }).catch(function(ex){ toast(ex.message || "打不开文档模块", "bad"); });
       return;
     }
     var dm = e.target.closest("[data-vd-demand]");

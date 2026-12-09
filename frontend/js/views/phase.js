@@ -3327,10 +3327,10 @@ function openDeliveryNote(versionId, releaseId){
   }).catch(function(ex){ toast(ex.message || "打开交付报告失败", "bad"); });
 }
 /* 版本详情是独立路由页：按需拉模块再落 hash，链接可分享、浏览器可后退 */
-function openVersionPage(reqId, versionId, tab){
+function openVersionPage(reqId, versionId, tab, opts){
   if(!versionId){ toast("这一行没有归属版本", "warn"); return; }
   import("../core/view-loader.js").then(function(m){
-    return m.loadView("version").then(function(mod){ mod.openVersionDetail(reqId, versionId, tab); });
+    return m.loadView("version").then(function(mod){ mod.openVersionDetail(reqId, versionId, tab, opts); });
   }).catch(function(ex){ toast(ex.message || "打开版本详情失败", "bad"); });
 }
 function exportReleaseRecordCSV(record){
@@ -5056,9 +5056,11 @@ export function mountReleaseWorkspace(pageHost, opts){
       ? '<div class="release-risk"><b>未按计划发布的原因</b><span>发布检查有阻断项：填写原因后重新预览。</span>'
         + '<button type="button" class="rel-need-go" data-ready-reason>去填写原因</button></div>'
       : "";
+    var covGap = Math.max(0, (Number(c.demandsTotal) || 0) - (Number(c.demandsCovered) || 0));
     var coverageLine = (!c.demandsTotal && !c.workItemsTotal)
       ? '本版本范围：还没有纳入版本的需求或工作项，<button type="button" class="release-readiness-fix" data-ready-scope>去版本页添加需求 / 工作项</button>'
       : '本版本范围：需求级覆盖 ' + esc(c.demandsCovered) + '/' + esc(c.demandsTotal) + '（需求下至少 1 条用例，已驳回 / 取消的需求不计）'
+        + (covGap ? ' <button type="button" class="release-readiness-fix" data-ready-coverage>去补用例（' + covGap + '）</button>' : '')
         + ' · 工作项级覆盖 ' + esc(c.workItemsCovered) + '/' + esc(c.workItemsTotal) + '（用例已关联到工作项）'
         + (c.planId ? '' : ' · 未关联计划，覆盖分母取版本范围');
     return '<section class="release-check is-' + esc(c.verdict || "pass") + '"><h4>发布检查 <span class="tag ' + meta[1] + '">' + meta[0] + '</span></h4>'
@@ -6602,6 +6604,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     if(e.target.closest('[data-release-quick-record]')){ publishVersion(id); return; }
     if(e.target.closest('[data-release-goto-actual]')){ switchTab("actual", true); return; }
     if(e.target.closest('[data-ready-scope]')){ openVersionPage(reqId, id, "demands"); return; }
+    if(e.target.closest('[data-ready-coverage]')){ openVersionPage(reqId, id, "demands", { uncovered:true }); return; }
     var expandBtn = e.target.closest('[data-plan-expand], [data-actual-expand]');
     if(expandBtn){
       var expandPrefix = expandBtn.hasAttribute("data-actual-expand") ? "actual" : "plan";
