@@ -5,8 +5,11 @@
    写操作不在此重写：统一借版本页的弹窗（同一份校验、留痕与 CAS），见 phase.js 的 openVersionTool。 */
 
 import { API } from "../core/api.js";
+import { attachmentAccept } from "../core/app-limits.js";
 import { dockAssistant, focusAssistantInput, isAssistantBusy, isAssistantDocked, isAssistantEnabled,
   openAssistantWith, undockAssistant } from "../core/assistant.js";
+import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
+import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize } from "../core/attach-kit.js";
 import { searchInput, searchWrap } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
@@ -236,7 +239,7 @@ var st = {
   testFilter:"all",
   relChip:"all", planChip:"all",
   /* 版本评论页签：筛选、草稿与回复目标跨整页重画保留，避免侧栏数据迟到打断输入 */
-  cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:""
+  cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:"", cmtFiles:[]
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
@@ -427,6 +430,7 @@ function adopt(route){
     st.version = null; st.stat = null; st.phase = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
+    clearCmtFiles();
     st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
     resetDemTable();
     extra = { demands:side(), docs:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
@@ -720,7 +724,7 @@ function renderAll(){
   syncTabCounts();
   syncDescToggle();
   restoreFocus(mark);
-  if(st.tab === "comments") bindCmtMention();
+  if(st.tab === "comments"){ bindCmtMention(); bindCmtAttach(); }
 }
 function headSkeleton(){
   return '<header class="vd-head"><div class="vd-head-top">'
@@ -3328,6 +3332,7 @@ function openTestSubmit(){
 /* 版本评论：一层回复 + 解决 / 重开 + @提及；查看版本即可阅读，发表与互动需项目测试或写权限。
    评论正文单独维护在 extra.comments，更新时只重画列表与筛选条，避免整页重画打断输入。 */
 var cmtPick = null;
+var cmtAttachUnbind = null;
 function cmtBase(){ return "/api/versions/" + sideId() + "/comments"; }
 function cmtCanInteract(){ return !!st.reqId && canTestProject(st.reqId); }
 function cmtMineId(){ return (rt.currentUser && rt.currentUser.id) || ""; }
@@ -3364,6 +3369,151 @@ function cmtFind(id){
     }
   }
   return null;
+}
+
+/* ---------- 评论附件：与需求 / 文档评论同口径 ----------
+   复用全局 attach-kit 的校验与上传，待传文件先留在本地；评论落库后再逐个挂到评论上。 */
+function cmtPendingIsImg(f){
+  return /^image\//.test((f && f.type) || "")
+    || /\.(jpe?g|png|gif|webp|bmp|svg)$/i.test((f && f.name) || "");
+}
+function cmtPendingThumb(f){
+  if(!cmtPendingIsImg(f)) return "";
+  if(!f.__thumbUrl){
+    try{ f.__thumbUrl = window.URL.createObjectURL(f); }catch(e){ return ""; }
+  }
+  return f.__thumbUrl;
+}
+function cmtRevokeThumb(f){
+  if(f && f.__thumbUrl){
+    try{ window.URL.revokeObjectURL(f.__thumbUrl); }catch(e){ /* 已释放或浏览器不支持 */ }
+    f.__thumbUrl = null;
+  }
+}
+function cmtPendingHTML(){
+  return (st.cmtFiles || []).map(function(f, i){
+    var thumb = cmtPendingThumb(f);
+    var canPrev = localPreviewable(f.name);
+    var prevKey = canPrev ? ' data-vd-cmt-prev="' + i + '"' : "";
+    return '<span class="comment-attach-chip' + (thumb ? " is-img" : "") + '">'
+      + (thumb ? '<img class="ca-thumb" src="' + esc(thumb) + '" alt=""' + prevKey + '>' : '')
+      + '<span class="ca-name' + (canPrev ? " is-prev" : "") + '" title="' + esc(f.name) + (canPrev ? " · 点击预览" : "") + '"' + prevKey + '>' + esc(f.name) + '</span>'
+      + '<span class="ca-size">' + esc(fmtSize(f.size)) + '</span>'
+      + '<button type="button" data-vd-cmt-rm="' + i + '" title="移除" aria-label="移除附件">×</button>'
+      + '</span>';
+  }).join("");
+}
+function syncCmtFiles(){
+  if(!host) return;
+  var box = host.querySelector("#vdCmtFiles");
+  if(box){
+    box.hidden = !(st.cmtFiles && st.cmtFiles.length);
+    box.innerHTML = box.hidden ? "" : cmtPendingHTML();
+  }
+  var tip = host.querySelector("#vdCmtAttachTip");
+  if(tip){
+    tip.textContent = (st.cmtFiles && st.cmtFiles.length)
+      ? ("待上传 " + st.cmtFiles.length + " 个")
+      : "评论会通知被 @ 提及的成员与被回复人";
+  }
+}
+function addCmtFiles(files){
+  if(!cmtCanInteract()){ toast("你对该项目只有查看权限", "warn"); return; }
+  var res = validateFiles(files, st.cmtFiles.length);
+  reportRejected(res.rejected);
+  res.ok.forEach(function(f){ st.cmtFiles.push(f); });
+  if(res.ok.length) syncCmtFiles();
+}
+function removeCmtFile(idx){
+  var f = st.cmtFiles[idx];
+  if(!f) return;
+  cmtRevokeThumb(f);
+  st.cmtFiles.splice(idx, 1);
+  syncCmtFiles();
+}
+function clearCmtFiles(){
+  (st.cmtFiles || []).forEach(cmtRevokeThumb);
+  st.cmtFiles = [];
+  if(host){
+    var input = host.querySelector("#vdCmtFile");
+    if(input) input.value = "";
+    syncCmtFiles();
+  }
+}
+function uploadCmtFiles(commentId, files){
+  var failed = 0;
+  var chain = Promise.resolve();
+  files.forEach(function(f){
+    chain = chain.then(function(){
+      return uploadAttachment("/api/version-comments/" + encodeURIComponent(commentId) + "/attachments", f)
+        .catch(function(){ failed++; });
+    });
+  });
+  return chain.then(function(){ return failed; });
+}
+function cmtAttExt(name){
+  var s = String(name || "");
+  var i = s.lastIndexOf(".");
+  return i >= 0 && i < s.length - 1 ? s.slice(i + 1).toUpperCase().slice(0, 4) : "FILE";
+}
+/* 已发评论的附件：图片平铺缩略图，其它类型给扩展名 + 文件名，与需求 / 文档评论一致 */
+function cmtAttachmentsHTML(files){
+  if(!files || !files.length) return "";
+  var imgs = files.filter(function(a){ return kindOf(a && a.filename) === "image"; });
+  var docs = files.filter(function(a){ return kindOf(a && a.filename) !== "image"; });
+  var out = "";
+  if(imgs.length){
+    out += '<div class="dem-comment-imgs">' + imgs.map(function(a){
+      var name = a.filename || "图片";
+      return '<a class="dem-comment-img" href="' + downloadUrl(a.id) + '" target="_blank" rel="noopener"'
+        + ' data-vd-att-prev="' + esc(a.id) + '" title="' + esc(name) + ' · 点击查看大图">'
+        + '<img src="' + thumbUrl(a.id) + '" alt="' + esc(name) + '" loading="lazy"></a>';
+    }).join("") + '</div>';
+  }
+  if(docs.length){
+    out += '<div class="dem-comment-atts">' + docs.map(function(a){
+      var canPrev = previewable(a.filename);
+      var isSheet = /\.(xlsx|xls)$/i.test(a.filename || "");
+      var key = canPrev ? ' data-vd-att-prev="' + esc(a.id) + '"' : (isSheet ? ' data-vd-att-sheet="' + esc(a.id) + '"' : "");
+      var tip = canPrev ? "在线查看" : (isSheet ? "打开表格" : "下载");
+      return '<a class="dem-comment-att" href="' + downloadUrl(a.id) + '" target="_blank" rel="noopener"'
+        + ' title="' + esc(a.filename || "附件") + ' · ' + tip + '"' + key + '>'
+        + '<span class="dem-att-ext">' + esc(cmtAttExt(a.filename)) + '</span>'
+        + '<span class="dem-att-meta"><span class="dem-att-name">' + esc(a.filename || "附件") + '</span>'
+        + '<span class="dem-att-size">' + esc(fmtSize(a.size)) + '</span></span></a>';
+    }).join("") + '</div>';
+  }
+  return out;
+}
+function cmtFindAtt(id){
+  var rows = extra.comments.rows || [];
+  var found = null;
+  function scan(list){
+    (list || []).some(function(c){
+      var hit = (c.attachments || []).filter(function(a){ return String(a.id) === String(id); })[0];
+      if(hit){ found = hit; return true; }
+      return (c.replies || []).some(function(r){
+        var rh = (r.attachments || []).filter(function(a){ return String(a.id) === String(id); })[0];
+        if(rh){ found = rh; return true; }
+        return false;
+      });
+    });
+  }
+  scan(rows);
+  return found;
+}
+function bindCmtAttach(){
+  if(cmtAttachUnbind){ cmtAttachUnbind(); cmtAttachUnbind = null; }
+  var form = host && host.querySelector("#vdCmtForm");
+  if(!form) return;
+  var input = form.querySelector("#vdCmtFile");
+  if(input){
+    input.addEventListener("change", function(){
+      if(input.files && input.files.length) addCmtFiles(Array.prototype.slice.call(input.files));
+      input.value = "";
+    });
+  }
+  cmtAttachUnbind = bindFileDrop(form, addCmtFiles, { paste:true, pasteTarget: form.querySelector("#vdCmtInput") });
 }
 function cmtFilterHTML(){
   var n = cmtCounts();
@@ -3429,6 +3579,7 @@ function cmtItemHTML(c, isReply){
     + (c.resolved ? '<span class="rrdc-badges"><span class="reqdoc-resolved-badge">已解决</span></span>' : '')
     + more + '</div>'
     + body
+    + (isEditing ? '' : cmtAttachmentsHTML(c.attachments))
     + (isEditing ? '' : '<div class="rrdc-foot">' + actions + '</div>')
     + '</div>';
 }
@@ -3460,14 +3611,20 @@ function cmtComposerHTML(){
       + '<span>你可以阅读这个版本的评论；发表、回复与解决需要该项目的写权限。</span></div>';
   }
   var reply = st.cmtReply;
+  var pending = st.cmtFiles && st.cmtFiles.length;
   return '<div class="reqdoc-comment-form vd-cmt-form" id="vdCmtForm">'
     + '<div class="reqdoc-comment-quotechip" id="vdCmtReplyChip"' + (reply ? "" : " hidden") + '>'
     + '<span class="qc-text" id="vdCmtReplyText">' + esc(reply ? "回复 " + reply.name : "") + '</span>'
     + '<button class="qc-x" type="button" data-vd-cmt-reply-clear aria-label="取消回复">×</button>'
     + '</div>'
-    + '<textarea id="vdCmtInput" rows="3" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员；Ctrl/⌘ + Enter 发送">' + esc(st.cmtDraft || "") + '</textarea>'
+    + '<textarea id="vdCmtInput" rows="3" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员；截图可直接粘贴，Ctrl/⌘ + Enter 发送">' + esc(st.cmtDraft || "") + '</textarea>'
+    + '<div class="comment-attach-chips" id="vdCmtFiles"' + (pending ? "" : " hidden") + '>' + (pending ? cmtPendingHTML() : "") + '</div>'
     + '<div class="reqdoc-comment-actions">'
-    + '<span class="foot-note">评论会通知被 @ 提及的成员与被回复人</span>'
+    + '<span class="dem-comment-actions-l">'
+    + '<input type="file" id="vdCmtFile" class="dem-comment-file" multiple accept="' + attachmentAccept() + '">'
+    + '<button class="btn sm soft" type="button" data-vd-cmt-attach title="添加附件；截图也可以直接粘贴">' + icon("clip", 13) + ' 附件 / 截图</button>'
+    + '<span class="foot-note" id="vdCmtAttachTip">' + (pending ? "待上传 " + pending + " 个" : "评论会通知被 @ 提及的成员与被回复人") + '</span>'
+    + '</span>'
     + '<button class="btn sm primary" type="button" data-vd-cmt-send>发表评论</button>'
     + '</div></div>';
 }
@@ -3551,20 +3708,34 @@ function refreshComments(){
 }
 function postComment(text, btn){
   var content = String(text || "").trim();
-  if(!content){ toast("评论内容不能为空", "warn"); return; }
+  var files = (st.cmtFiles || []).slice();
+  if(!content && !files.length){ toast("评论内容不能为空", "warn"); return; }
   if(btn) btn.disabled = true;
-  API.post(cmtBase(), { content: content, parentId: st.cmtReply ? st.cmtReply.id : null }).then(function(){
-    st.cmtDraft = "";
-    st.cmtReply = null;
-    /* 新评论未必满足当前筛选：回到「全部」，让作者立刻看到刚发的那条 */
-    st.cmtFilter = "all";
-    var ta = host && host.querySelector("#vdCmtInput");
-    if(ta) ta.value = "";
-    toast("已发表评论", "ok");
-    refreshComments();
+  var attachBtn = host && host.querySelector("[data-vd-cmt-attach]");
+  if(attachBtn) attachBtn.disabled = true;
+  /* 正文必填：只有附件时用占位文案，附件随后挂到这条评论上 */
+  API.post(cmtBase(), { content: content || "上传了附件", parentId: st.cmtReply ? st.cmtReply.id : null }).then(function(created){
+    var uploads = (created && created.id && files.length)
+      ? uploadCmtFiles(created.id, files)
+      : Promise.resolve(0);
+    return uploads.then(function(failed){
+      st.cmtDraft = "";
+      st.cmtReply = null;
+      /* 新评论未必满足当前筛选：回到「全部」，让作者立刻看到刚发的那条 */
+      st.cmtFilter = "all";
+      var ta = host && host.querySelector("#vdCmtInput");
+      if(ta) ta.value = "";
+      clearCmtFiles();
+      if(failed) toast("评论已发表，" + failed + " 个附件上传失败", "warn");
+      else if(files.length) toast("评论已发表，附件已上传", "ok");
+      else toast("已发表评论", "ok");
+      refreshComments();
+    });
   }).catch(function(ex){
-    if(btn) btn.disabled = false;
     toast(ex.message || "发表评论失败", "bad");
+  }).then(function(){
+    if(btn) btn.disabled = false;
+    if(attachBtn) attachBtn.disabled = false;
   });
 }
 function saveCommentEdit(id, btn){
@@ -4698,6 +4869,32 @@ function wire(){
     if(cf){
       var fk = cf.getAttribute("data-vd-cmt-filter");
       if(fk !== st.cmtFilter){ st.cmtFilter = fk; st.cmtEditing = ""; paintCmtList(); }
+      return;
+    }
+    var cmtAttach = e.target.closest("[data-vd-cmt-attach]");
+    if(cmtAttach){
+      var cmtFileInput = host.querySelector("#vdCmtFile");
+      if(cmtFileInput) cmtFileInput.click();
+      return;
+    }
+    var cmtRm = e.target.closest("[data-vd-cmt-rm]");
+    if(cmtRm){ removeCmtFile(num(cmtRm.getAttribute("data-vd-cmt-rm"))); return; }
+    var cmtPendingPv = e.target.closest("[data-vd-cmt-prev]");
+    if(cmtPendingPv){
+      var pendingFile = (st.cmtFiles || [])[num(cmtPendingPv.getAttribute("data-vd-cmt-prev"))];
+      if(pendingFile) openAttPreview({ file:pendingFile });
+      return;
+    }
+    var cmtAttPv = e.target.closest("[data-vd-att-prev]");
+    if(cmtAttPv){
+      var attPv = cmtFindAtt(cmtAttPv.getAttribute("data-vd-att-prev"));
+      if(attPv) openAttPreview({ attachment:attPv });
+      return;
+    }
+    var cmtAttSheet = e.target.closest("[data-vd-att-sheet]");
+    if(cmtAttSheet){
+      var attSheet = cmtFindAtt(cmtAttSheet.getAttribute("data-vd-att-sheet"));
+      if(attSheet) openAttachment(attSheet);
       return;
     }
     var cmtSend = e.target.closest("[data-vd-cmt-send]");

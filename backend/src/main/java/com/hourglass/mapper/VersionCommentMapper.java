@@ -44,6 +44,12 @@ public interface VersionCommentMapper {
 
     int deleteByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
 
+    /** 版本删除前收集评论 id，用于级联清理评论附件 */
+    List<String> selectIdsByVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId);
+
+    /** 项目删除前收集评论 id，用于级联清理评论附件 */
+    List<String> selectIdsByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     /** 项目删除时按项目清理：评论强归属版本与项目 */
     int deleteByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
 

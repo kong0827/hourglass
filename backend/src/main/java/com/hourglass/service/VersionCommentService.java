@@ -51,6 +51,7 @@ public class VersionCommentService {
     private final ProjectAccessService projectAccess;
     private final AuditService auditService;
     private final NotificationEventService notificationEvents;
+    private final AttachmentService attachmentService;
 
     public VersionCommentService(VersionCommentMapper commentMapper,
                                  ProjectVersionMapper versionMapper,
@@ -59,7 +60,8 @@ public class VersionCommentService {
                                  WorkspaceMemberMapper memberMapper,
                                  ProjectAccessService projectAccess,
                                  AuditService auditService,
-                                 NotificationEventService notificationEvents) {
+                                 NotificationEventService notificationEvents,
+                                 AttachmentService attachmentService) {
         this.commentMapper = commentMapper;
         this.versionMapper = versionMapper;
         this.versionService = versionService;
@@ -68,6 +70,7 @@ public class VersionCommentService {
         this.projectAccess = projectAccess;
         this.auditService = auditService;
         this.notificationEvents = notificationEvents;
+        this.attachmentService = attachmentService;
     }
 
     public com.hourglass.dto.PageResult<VersionCommentView> list(String workspaceId, String userId, String versionId,
@@ -107,6 +110,7 @@ public class VersionCommentService {
             v.setReplies(replyMap.get(t.getId()));
             views.add(v);
         }
+        fillAttachments(workspaceId, views);
         return com.hourglass.dto.PageResult.of(views, total, safeOffset, safeLimit);
     }
 
@@ -179,7 +183,7 @@ public class VersionCommentService {
         c.setEditedAt(now);
         auditService.recordCurrent(workspaceId, "comment_edit", "version_comment", commentId, version.getName(),
                 true, "编辑了版本「" + version.getName() + "」下的一条评论", null);
-        return toView(c, workspaceId, userId, version.getReqId());
+        return withAttachments(workspaceId, toView(c, workspaceId, userId, version.getReqId()));
     }
 
     @Transactional
@@ -196,7 +200,7 @@ public class VersionCommentService {
         auditService.recordCurrent(workspaceId, resolved ? "comment_resolve" : "comment_reopen",
                 "version_comment", commentId, version.getName(), true,
                 (resolved ? "解决" : "重新打开") + "版本「" + version.getName() + "」下的一条评论", null);
-        return toView(c, workspaceId, userId, version.getReqId());
+        return withAttachments(workspaceId, toView(c, workspaceId, userId, version.getReqId()));
     }
 
     @Transactional
@@ -209,9 +213,20 @@ public class VersionCommentService {
             projectAccess.assertWrite(workspaceId, userId, version.getReqId());
         }
         if (c.getParentId() == null) {
+            /* 顶层评论连同回复一起删：回复上的附件也要清理，先收集 id 再删行 */
+            List<String> deletedIds = new ArrayList<String>();
+            deletedIds.add(commentId);
+            for (VersionComment r : commentMapper.selectRepliesByParents(
+                    workspaceId, versionId, Collections.singletonList(commentId))) {
+                deletedIds.add(r.getId());
+            }
             commentMapper.deleteByParent(workspaceId, versionId, commentId);
+            commentMapper.delete(workspaceId, commentId);
+            attachmentService.deleteByVersionComments(workspaceId, deletedIds);
+        } else {
+            commentMapper.delete(workspaceId, commentId);
+            attachmentService.deleteByVersionComments(workspaceId, Collections.singletonList(commentId));
         }
-        commentMapper.delete(workspaceId, commentId);
         auditService.recordCurrent(workspaceId, "comment_delete", "version_comment", commentId, version.getName(),
                 true, "删除版本「" + version.getName() + "」下的一条评论", null);
     }
@@ -275,6 +290,46 @@ public class VersionCommentService {
         return c;
     }
 
+    /** 顶层与回复一次批量取附件，避免逐条评论查询 */
+    private void fillAttachments(String workspaceId, List<VersionCommentView> views) {
+        if (views == null || views.isEmpty()) {
+            return;
+        }
+        List<VersionCommentView> flat = new ArrayList<VersionCommentView>();
+        List<String> ids = new ArrayList<String>();
+        for (VersionCommentView v : views) {
+            flat.add(v);
+            ids.add(v.getId());
+            if (v.getReplies() != null) {
+                flat.addAll(v.getReplies());
+                for (VersionCommentView r : v.getReplies()) {
+                    ids.add(r.getId());
+                }
+            }
+        }
+        Map<String, List<com.hourglass.entity.Attachment>> byComment =
+                new HashMap<String, List<com.hourglass.entity.Attachment>>();
+        for (com.hourglass.entity.Attachment a : attachmentService.versionCommentsAttachments(workspaceId, ids)) {
+            List<com.hourglass.entity.Attachment> bucket = byComment.get(a.getTargetId());
+            if (bucket == null) {
+                bucket = new ArrayList<com.hourglass.entity.Attachment>();
+                byComment.put(a.getTargetId(), bucket);
+            }
+            bucket.add(a);
+        }
+        for (VersionCommentView v : flat) {
+            List<com.hourglass.entity.Attachment> list = byComment.get(v.getId());
+            v.setAttachments(list == null
+                    ? Collections.<com.hourglass.entity.Attachment>emptyList() : list);
+        }
+    }
+
+    private VersionCommentView withAttachments(String workspaceId, VersionCommentView view) {
+        view.setAttachments(attachmentService.versionCommentsAttachments(workspaceId,
+                Collections.singletonList(view.getId())));
+        return view;
+    }
+
     private Map<String, String> namesOf(List<VersionComment> rows) {
         Set<String> userIds = new LinkedHashSet<String>();
         for (VersionComment row : rows) {
@@ -320,6 +375,8 @@ public class VersionCommentService {
         v.setResolvedBy(c.getResolvedBy());
         v.setResolvedByName(c.getResolvedBy() == null ? null : displayName(c.getResolvedBy(), names));
         v.setMentionUserIds(fromJson(c.getMentions()));
+        /* 附件在提交后单独上传；列表查询时批量填充，单条返回先给空数组 */
+        v.setAttachments(Collections.<com.hourglass.entity.Attachment>emptyList());
         return v;
     }
 

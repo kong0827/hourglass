@@ -1,5 +1,6 @@
 package com.hourglass.dto;
 
+import com.hourglass.entity.Attachment;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -23,5 +24,6 @@ public class VersionCommentView {
     private String resolvedBy;
     private String resolvedByName;
     private List<String> mentionUserIds;
+    private List<Attachment> attachments;
     private List<VersionCommentView> replies;
 }

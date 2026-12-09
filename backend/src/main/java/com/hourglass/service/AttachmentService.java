@@ -7,20 +7,25 @@ import com.hourglass.common.Texts;
 import com.hourglass.entity.Attachment;
 import com.hourglass.entity.AttachmentText;
 import com.hourglass.entity.Demand;
+import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Reminder;
 import com.hourglass.entity.RequirementDoc;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TaskLog;
 import com.hourglass.entity.TestCase;
 import com.hourglass.entity.TestCaseRun;
+import com.hourglass.entity.VersionComment;
 import com.hourglass.mapper.AttachmentMapper;
 import com.hourglass.mapper.DemandMapper;
+import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.ReminderMapper;
 import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TestCaseMapper;
 import com.hourglass.mapper.TestCaseRunMapper;
+import com.hourglass.mapper.VersionCommentMapper;
+import com.hourglass.mapper.VersionProjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -64,6 +69,8 @@ public class AttachmentService {
     public static final String KIND_DEMAND_COMMENT = "demand_comment";
     public static final String KIND_DOC = "doc";
     public static final String KIND_DOC_COMMENT = "doc_comment";
+    /** 版本评论附件：随版本评论一起展示与清理 */
+    public static final String KIND_VERSION_COMMENT = "version_comment";
     /** 定时提醒附件：设置人上传，设置人与收件人可查看 */
     public static final String KIND_REMINDER = "reminder";
     /** 草稿图：新建实体前先粘贴上传，target_id 存上传者 id，仅上传者可见；创建/保存时按正文认领 */
@@ -85,6 +92,13 @@ public class AttachmentService {
     private final ProjectAccessService projectAccess;
     private final ReminderMapper reminderMapper;
     private final AttachmentIndexService indexService;
+    /** 版本评论附件：评论 → 版本；字段注入保持既有单测构造方式不变 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VersionCommentMapper versionCommentMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ProjectVersionMapper projectVersionMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private VersionProjectMapper versionProjectMapper;
 
     @Value("${app.attach.dir:./data/attachments}")
     private String attachDir;
@@ -136,6 +150,14 @@ public class AttachmentService {
             return Collections.emptyList();
         }
         return attachmentMapper.selectByTargets(workspaceId, KIND_DOC_COMMENT, commentIds);
+    }
+
+    /** 版本评论附件：评论列表（含回复）一次批量取齐 */
+    public List<Attachment> versionCommentsAttachments(String workspaceId, List<String> commentIds) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return attachmentMapper.selectByTargets(workspaceId, KIND_VERSION_COMMENT, commentIds);
     }
 
     /** 提醒附件：提醒列表一次批量取齐，避免逐条查询 */
@@ -283,6 +305,15 @@ public class AttachmentService {
                 throw AppException.notFound("附件所属评论或需求不存在");
             }
             ref = new TargetRef("demand", demand.getId(), demand.getTitle(), demand.getReqId(), false);
+        } else if (KIND_VERSION_COMMENT.equals(a.getTargetKind())) {
+            ProjectVersion version = versionOfComment(workspaceId, a.getTargetId());
+            if (version == null) {
+                throw AppException.notFound("附件所属评论或版本不存在");
+            }
+            /* 版本可见性按覆盖项目判定，与版本评论列表同口径；命中后直接返回，不再按宿主项目复核 */
+            projectAccess.assertViewAny(workspaceId, userId, versionCoverage(version),
+                    "版本不存在或你没有访问权限");
+            return new TargetRef("version", version.getId(), version.getName(), version.getReqId(), false);
         } else if (KIND_DOC.equals(a.getTargetKind())) {
             RequirementDoc doc = docMapper.selectById(a.getTargetId());
             if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
@@ -754,6 +785,17 @@ public class AttachmentService {
         deleteFilesAfterCommit(list);
     }
 
+    /** 版本评论（含其回复）删除时，评论上的附件一并清理 */
+    @Transactional
+    public void deleteByVersionComments(String workspaceId, List<String> commentIds) {
+        if (commentIds == null || commentIds.isEmpty()) {
+            return;
+        }
+        List<Attachment> list = attachmentMapper.selectByTargets(workspaceId, KIND_VERSION_COMMENT, commentIds);
+        attachmentMapper.deleteByTargets(workspaceId, KIND_VERSION_COMMENT, commentIds);
+        deleteFilesAfterCommit(list);
+    }
+
     /** 导入覆盖/清空空间数据时调用 */
     public void deleteAllWithFiles(String workspaceId) {
         List<Attachment> list = attachmentMapper.selectAllByWorkspace(workspaceId);
@@ -861,6 +903,13 @@ public class AttachmentService {
             }
             return demand.getReqId();
         }
+        if (KIND_VERSION_COMMENT.equals(kind)) {
+            ProjectVersion version = versionOfComment(workspaceId, targetId);
+            if (version == null) {
+                throw AppException.notFound("评论不存在：" + targetId);
+            }
+            return version.getReqId();
+        }
         if (KIND_DOC.equals(kind)) {
             RequirementDoc doc = docMapper.selectById(targetId);
             if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
@@ -940,6 +989,33 @@ public class AttachmentService {
         return doc;
     }
 
+    /** 版本评论 → 所属版本；评论或版本不存在/不同空间返回 null */
+    private ProjectVersion versionOfComment(String workspaceId, String commentId) {
+        if (versionCommentMapper == null || projectVersionMapper == null) {
+            return null;
+        }
+        VersionComment c = versionCommentMapper.selectById(commentId);
+        if (c == null || !workspaceId.equals(c.getWorkspaceId())) {
+            return null;
+        }
+        ProjectVersion version = projectVersionMapper.selectById(c.getVersionId());
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            return null;
+        }
+        return version;
+    }
+
+    /** 集级版本按覆盖项目可见；未声明覆盖时回落到宿主项目，与 ProjectVersionService 一致 */
+    private List<String> versionCoverage(ProjectVersion version) {
+        if (versionProjectMapper != null) {
+            List<String> ids = versionProjectMapper.selectProjectIds(version.getWorkspaceId(), version.getId());
+            if (ids != null && !ids.isEmpty()) {
+                return ids;
+            }
+        }
+        return Collections.singletonList(version.getReqId());
+    }
+
     /** 附件目标是否仍存在（任务在回收站中仍算存在）；未归类任务 reqId 为空但目标存在，需与孤儿区分 */
     private boolean targetExists(String workspaceId, String targetId, String kind) {
         if (KIND_REMINDER.equals(kind)) {
@@ -957,6 +1033,9 @@ public class AttachmentService {
         }
         if (KIND_DEMAND_COMMENT.equals(kind)) {
             return demandOfComment(workspaceId, targetId) != null;
+        }
+        if (KIND_VERSION_COMMENT.equals(kind)) {
+            return versionOfComment(workspaceId, targetId) != null;
         }
         if (KIND_DOC.equals(kind)) {
             RequirementDoc doc = docMapper.selectById(targetId);
@@ -991,6 +1070,10 @@ public class AttachmentService {
         if (KIND_DEMAND_COMMENT.equals(kind)) {
             Demand cd = demandOfComment(workspaceId, targetId);
             return cd == null ? null : cd.getReqId();
+        }
+        if (KIND_VERSION_COMMENT.equals(kind)) {
+            ProjectVersion cv = versionOfComment(workspaceId, targetId);
+            return cv == null ? null : cv.getReqId();
         }
         if (KIND_DOC.equals(kind)) {
             RequirementDoc doc = docMapper.selectById(targetId);

@@ -202,6 +202,17 @@ public class AttachmentController {
                 AttachmentService.KIND_DOC_COMMENT, file));
     }
 
+    /** 版本评论附件：评论先创建、附件随后上传（列表通过评论视图一并返回） */
+    @PostMapping("/api/version-comments/{commentId}/attachments")
+    public ApiResult<Attachment> uploadVersionComment(@PathVariable String commentId,
+                                                      @RequestParam("file") MultipartFile file,
+                                                      @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(attachmentService.upload(userId, ws.getId(), commentId,
+                AttachmentService.KIND_VERSION_COMMENT, file));
+    }
+
     /* ---------------- 定时提醒附件 ---------------- */
 
     /** 提醒先创建、附件随后上传；设置人与收件人都能看，只有设置人能传 */

@@ -80,6 +80,17 @@
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND parent_id = #{parentId}
   </delete>
 
+  <select id="selectIdsByVersion" resultType="string">
+    SELECT id FROM version_comment
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </select>
+
+  <select id="selectIdsByReq" resultType="string">
+    SELECT id FROM version_comment
+    WHERE workspace_id = #{workspaceId}
+      AND version_id IN (SELECT id FROM project_version WHERE workspace_id = #{workspaceId} AND req_id = #{reqId})
+  </select>
+
   <delete id="deleteByVersion">
     DELETE FROM version_comment
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
