@@ -1,7 +1,8 @@
 /* 静态资源清单检查（CODE-5 / F-LOAD-3 配套）
    1) sw.js 的 SHELL 里每个路径是否真实存在；
    2) 页面引用的 js/css 是否都在预缓存清单里（漏一个，离线就会白屏）；
-   3) ES Module 的静态 import 图是否完整（新拆的模块忘记进 SHELL 会离线报错）；
+   3) 页面入口的 ES Module 静态 import 闭包是否完整（首屏图漏模块会离线报错；
+      低频视图走运行时缓存，不要求进 SHELL）；
    4) CACHE_NAME 是否带版本号；
    5) 每个 ES Module 的语法是否可通过（CI 冒烟，不需要浏览器环境）；
    6) index.html 的 modulepreload 清单是否与 main.js 首屏 import 图一致；
@@ -47,7 +48,9 @@ for (const page of pages) {
   }
 }
 
-/* ES Module 静态 import 递归（相对路径按文件所在目录解析） */
+/* ES Module 静态 import 递归（相对路径按文件所在目录解析）。
+   只要求「页面入口脚本」的静态闭包必须预缓存；低频视图是动态 import，
+   首次打开时由 SW 的运行时缓存落盘，离线可用范围按「已访问过」算。 */
 const moduleFiles = [];
 const jsRoot = path.join(STATIC, "js");
 (function walk(dir) {
@@ -62,7 +65,10 @@ const jsRoot = path.join(STATIC, "js");
 })(jsRoot);
 
 const moduleUrl = rel => "/" + rel;
-const importQueue = [...moduleFiles];
+const entryModules = [...referenced]
+    .filter(ref => ref.endsWith(".js"))
+    .map(ref => ref.replace(/^\//, ""));
+const importQueue = [...entryModules];
 const seenModules = new Set();
 while (importQueue.length) {
   const rel = importQueue.pop();
@@ -89,6 +95,14 @@ for (const rel of moduleFiles) {
   if (res.status !== 0) {
     const detail = String(res.stderr || "").trim().split("\n").slice(0, 4).join("\n");
     syntaxErrors.push(rel + "\n" + detail);
+  }
+}
+/* sw.js 语法错误会让整个 SW 装不上（页面还照常在线，但离线与换版全失效） */
+{
+  const res = spawnSync(process.execPath, ["--check", path.join(STATIC, "sw.js")]);
+  if (res.status !== 0) {
+    const detail = String(res.stderr || "").trim().split("\n").slice(0, 4).join("\n");
+    syntaxErrors.push("sw.js\n" + detail);
   }
 }
 

@@ -114,6 +114,34 @@
     WHERE submission_id = #{submissionId} AND user_id = #{userId}
   </select>
 
+  <!-- 待我接收：收件人是我且 pending；项目不可见或已归档的不进「我的工作」 -->
+  <select id="selectMyPending" resultType="com.hourglass.dto.MyTestSubmissionRow">
+    SELECT s.id AS submission_id, s.submission_no, s.round_no, s.version_id,
+           pv.name AS version_name, pv.status AS version_status, s.req_id,
+           r.name AS project_name, s.created_by_name, s.created_at, s.scope_count
+    FROM version_test_submission_recipient rc
+    JOIN version_test_submission s
+      ON s.workspace_id = rc.workspace_id AND s.id = rc.submission_id
+    JOIN project_version pv
+      ON pv.workspace_id = s.workspace_id AND pv.id = s.version_id
+    JOIN requirement r
+      ON r.id = s.req_id AND r.workspace_id = s.workspace_id
+    JOIN workspace_member m
+      ON m.workspace_id = rc.workspace_id AND m.user_id = rc.user_id
+    WHERE rc.workspace_id = #{workspaceId}
+      AND rc.user_id = #{userId}
+      AND rc.status = 'pending'
+      AND r.archived_at IS NULL
+      AND (m.role IN ('owner', 'admin')
+           OR NOT EXISTS (SELECT 1 FROM project_member pm
+                          WHERE pm.workspace_id = s.workspace_id
+                            AND pm.project_id = s.req_id
+                            AND pm.user_id = #{userId}
+                            AND pm.access = 'none'))
+    ORDER BY s.created_at DESC, s.id DESC
+    LIMIT #{limit}
+  </select>
+
   <!-- 幂等：已接收的行不再改时间 -->
   <update id="markReceived">
     UPDATE version_test_submission_recipient

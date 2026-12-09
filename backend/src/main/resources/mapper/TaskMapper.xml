@@ -363,6 +363,13 @@
                             AND pm.user_id = #{userId}
                             AND pm.access = 'none'))
       <if test="openOnly"> AND t.board_column &lt;&gt; 'done' AND t.board_column &lt;&gt; 'canceled' </if>
+      <!-- 一键稍后：本人主动推迟的条目暂时离开待我处理队列，到期自动回来 -->
+      <if test="excludeSnoozed">
+        AND NOT EXISTS (SELECT 1 FROM work_snooze ws
+                        WHERE ws.workspace_id = t.workspace_id AND ws.user_id = #{userId}
+                          AND ws.object_type = 'task' AND ws.object_id = t.id
+                          AND ws.snooze_until &gt; NOW())
+      </if>
       <if test="columns != null and columns.size() > 0">
         AND t.board_column IN
         <foreach collection="columns" item="bc" open="(" separator="," close=")">#{bc}</foreach>
@@ -373,6 +380,11 @@
            我发起的要留痕：取消掉的工作项也计入，否则创建人看不到自己撤掉的那条。 -->
       <if test="completion == 'canceled'"> AND t.board_column = 'canceled' </if>
       <if test="completion != 'canceled' and !createdView"> AND t.board_column &lt;&gt; 'canceled' </if>
+      <!-- 我发起 / 我关注的时间窗：未结束全部保留，已结束只留最近 N 天；取消项无 completed_at，回落到 updated_at -->
+      <if test="recentDays > 0 and (watchView or createdView)">
+        AND (t.board_column NOT IN ('done', 'canceled')
+             OR COALESCE(t.completed_at, t.updated_at) &gt;= DATE_SUB(NOW(), INTERVAL #{recentDays} DAY))
+      </if>
       <if test="q != null">
         <!-- 口径与 ganttWhere 一致：标题/描述/备注/模块 + 项目名 + 标签名 + 附件名 + 工作项编号 -->
         AND (t.title LIKE CONCAT('%', #{q}, '%')

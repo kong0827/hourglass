@@ -1191,7 +1191,9 @@ function handleResponse(res){
     queryType: res.queryType,
     contextLabel: res.contextLabel,
     sourceLabel: res.sourceLabel,
-    asOf: res.asOf
+    asOf: res.asOf,
+    degraded: res.degraded,
+    degradedReason: res.degradedReason
   });
   /* 查询结果只渲染、不写进 history：标题和指标不能随下一轮对话发给模型 */
   if(res.intent === "query"){
@@ -1448,6 +1450,12 @@ function appendBot(text, links, meta){
   renderMarkdown(body, text || "");
   if(links && links.length) appendLinkChips(el, links);
   if(meta.intent) appendFeedback(el, meta);
+  if(meta.degradedReason){
+    var note = document.createElement("div");
+    note.className = "ai-degraded";
+    note.innerHTML = icon("infoCircle", 14) + '<span>' + esc(meta.degradedReason) + '</span>';
+    el.appendChild(note);
+  }
   if(meta.sourceLabel || meta.asOf){
     var prov = document.createElement("div");
     prov.className = "ai-provenance";

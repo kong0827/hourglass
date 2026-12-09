@@ -314,7 +314,7 @@ public class AiSelectionService {
     private String buildSelectionPrompt(RequirementDoc doc, AiSelectionRequest req, String selection, String action) {
         StringBuilder u = new StringBuilder();
         u.append("文档标题：").append(doc.getTitle()).append("\n");
-        u.append("文档类型：").append(DocumentType.parseOrOther(doc.getDocType()).getLabel()).append("\n");
+        u.append("文档类型：").append(DocumentType.label(doc.getDocType())).append("\n");
         if (notEmpty(req.getSection())) {
             u.append("所在小节：").append(req.getSection().trim()).append("\n");
         }

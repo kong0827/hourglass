@@ -846,10 +846,12 @@ public class ImportService {
             return null;
         }
         v = v.toUpperCase(Locale.ROOT);
-        if ("P0".equals(v) || "P1".equals(v) || "P2".equals(v) || "P3".equals(v)) {
-            return v;
-        }
-        c.errors.add("优先级只能是 P0 / P1 / P2 / P3");
+        /* 界面处处显示 高/中/低，导入沿用这些别名，避免「看得懂却导不进」 */
+        if ("P0".equals(v) || "0".equals(v) || "紧急".equals(v) || "最高".equals(v) || "HIGHEST".equals(v) || "URGENT".equals(v)) return "P0";
+        if ("P1".equals(v) || "1".equals(v) || "高".equals(v) || "HIGH".equals(v)) return "P1";
+        if ("P2".equals(v) || "2".equals(v) || "中".equals(v) || "MEDIUM".equals(v) || "NORMAL".equals(v)) return "P2";
+        if ("P3".equals(v) || "3".equals(v) || "低".equals(v) || "LOW".equals(v)) return "P3";
+        c.errors.add("优先级只能是 P0 / P1 / P2 / P3（也可写 紧急 / 高 / 中 / 低）");
         return null;
     }
 

@@ -389,9 +389,11 @@ function typeBadgeHTML(itemType){
 }
 var SEVERITY_LABELS = { blocker:"阻断", critical:"严重", major:"一般", minor:"轻微" };
 function severityBadgeHTML(severity){
-  var label = SEVERITY_LABELS[severity];
-  if(!label) return "";
-  return '<span class="mini-tag sev-' + severity + '">' + label + '</span>';
+  if(!severity) return "";
+  /* 空间自定义严重度按原值展示，样式回落到中性 sev-custom */
+  var known = !!SEVERITY_LABELS[severity];
+  return '<span class="mini-tag ' + (known ? "sev-" + severity : "sev-custom") + '">'
+    + esc(known ? SEVERITY_LABELS[severity] : severity) + '</span>';
 }
 /* 工作项类型的通用敏捷定义（「工作项类型」旁 ! 说明弹层的文案源） */
 var ITEM_TYPE_DESCS = [

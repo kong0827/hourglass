@@ -633,8 +633,8 @@ public class DeliveryNoteService {
         d.getOpen().addAll(open.values());
         d.getFixed().addAll(fixed.values());
         for (DeliveryNoteResponse.DefectRow row : d.getOpen()) {
-            String severity = DefectMeta.isSeverity(row.getSeverity()) ? row.getSeverity() : DefectMeta.SEVERITY_MAJOR;
-            int[] agg = bySeverity.get(severity);
+            String severity = severityOf(row.getSeverity());
+            int[] agg = severityBucket(bySeverity, severity);
             agg[0]++;
             agg[1]++;
             if (Boolean.TRUE.equals(row.getBlocksAcceptance())) {
@@ -642,8 +642,7 @@ public class DeliveryNoteService {
             }
         }
         for (DeliveryNoteResponse.DefectRow row : d.getFixed()) {
-            String severity = DefectMeta.isSeverity(row.getSeverity()) ? row.getSeverity() : DefectMeta.SEVERITY_MAJOR;
-            bySeverity.get(severity)[0]++;
+            severityBucket(bySeverity, severityOf(row.getSeverity()))[0]++;
         }
         for (Map.Entry<String, int[]> entry : bySeverity.entrySet()) {
             if (entry.getValue()[0] == 0) {
@@ -659,8 +658,8 @@ public class DeliveryNoteService {
         Collections.sort(d.getOpen(), new Comparator<DeliveryNoteResponse.DefectRow>() {
             @Override
             public int compare(DeliveryNoteResponse.DefectRow a, DeliveryNoteResponse.DefectRow b) {
-                return Integer.compare(DefectMeta.SEVERITIES.indexOf(a.getSeverity()),
-                        DefectMeta.SEVERITIES.indexOf(b.getSeverity()));
+                int rank = Integer.compare(severityRank(a.getSeverity()), severityRank(b.getSeverity()));
+                return rank != 0 ? rank : String.valueOf(a.getSeverity()).compareTo(String.valueOf(b.getSeverity()));
             }
         });
         d.setTotalCount(d.getOpen().size() + d.getFixed().size());
@@ -1478,9 +1477,9 @@ public class DeliveryNoteService {
                 continue;
             }
             total++;
-            String severity = DefectMeta.isSeverity(t.getSeverity()) ? t.getSeverity() : DefectMeta.SEVERITY_MAJOR;
+            String severity = severityOf(t.getSeverity());
             boolean closed = Consts.COL_DONE.equals(t.getBoardColumn());
-            int[] agg = bySeverity.get(severity);
+            int[] agg = severityBucket(bySeverity, severity);
             agg[0]++;
             DeliveryNoteResponse.DefectRow row = new DeliveryNoteResponse.DefectRow();
             row.setId(t.getId());
@@ -1525,8 +1524,8 @@ public class DeliveryNoteService {
         Collections.sort(d.getOpen(), new Comparator<DeliveryNoteResponse.DefectRow>() {
             @Override
             public int compare(DeliveryNoteResponse.DefectRow a, DeliveryNoteResponse.DefectRow b) {
-                return Integer.compare(DefectMeta.SEVERITIES.indexOf(a.getSeverity()),
-                        DefectMeta.SEVERITIES.indexOf(b.getSeverity()));
+                int rank = Integer.compare(severityRank(a.getSeverity()), severityRank(b.getSeverity()));
+                return rank != 0 ? rank : String.valueOf(a.getSeverity()).compareTo(String.valueOf(b.getSeverity()));
             }
         });
         d.setTotalCount(total);
@@ -3142,7 +3141,31 @@ public class DeliveryNoteService {
         if (DefectMeta.SEVERITY_MINOR.equals(severity)) {
             return "轻微";
         }
-        return "一般";
+        if (DefectMeta.SEVERITY_MAJOR.equals(severity) || severity == null || severity.trim().isEmpty()) {
+            return "一般";
+        }
+        /* 空间自定义严重度原样展示 */
+        return severity.trim();
+    }
+
+    private static String severityOf(String raw) {
+        String value = Texts.trimToNull(raw);
+        return value == null ? DefectMeta.SEVERITY_MAJOR : value;
+    }
+
+    /** 内置四档之外按实际值建桶，避免自定义严重度被静默并进「一般」 */
+    private static int[] severityBucket(Map<String, int[]> bySeverity, String severity) {
+        int[] agg = bySeverity.get(severity);
+        if (agg == null) {
+            agg = new int[2];
+            bySeverity.put(severity, agg);
+        }
+        return agg;
+    }
+
+    private static int severityRank(String severity) {
+        int index = DefectMeta.SEVERITIES.indexOf(severity);
+        return index < 0 ? DefectMeta.SEVERITIES.size() : index;
     }
 
     private static String regressionName(String status) {

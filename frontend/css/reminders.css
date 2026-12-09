@@ -7,6 +7,22 @@
 .reminder-scope button:hover,.reminder-status button:hover,.reminder-type button:hover{color:var(--text)}
 .reminder-scope button.on,.reminder-status button.on,.reminder-type button.on{background:var(--surface);color:var(--primary-fg);font-weight:600;box-shadow:var(--shadow-xs)}
 .reminder-status{margin-left:2px}
+/* 已提醒时间窗：近 N 天或全部，原生下拉便于按需选择 */
+.reminder-recent{position:relative;display:inline-flex;align-items:center;flex:0 0 auto}
+.reminder-recent[hidden]{display:none}
+.reminder-recent select{
+  appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  height:32px;padding:0 26px 0 12px;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-2);font:inherit;font-size:12.5px;cursor:pointer;
+}
+.reminder-recent select:hover{border-color:var(--border-strong);color:var(--text)}
+.reminder-recent select:focus{outline:0;border-color:var(--primary-border);box-shadow:0 0 0 2px var(--primary-soft)}
+.reminder-recent::after{
+  content:"";position:absolute;right:11px;top:50%;width:6px;height:6px;
+  border-right:1.5px solid var(--text-3);border-bottom:1.5px solid var(--text-3);
+  transform:translateY(-70%) rotate(45deg);pointer-events:none;
+}
+[data-layout="mobile"] .reminder-recent select{height:44px;font-size:13px}
 .rm-refresh{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:12.5px}
 .reminder-body{display:flex;flex-direction:column;gap:16px}
 .reminder-foot{display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 0 14px}

@@ -539,7 +539,9 @@ if [ "$NEED_FRONT" -eq 1 ]; then
   [ -f "frontend/index.html" ] || die "frontend/index.html 不存在，前端目录不完整"
   rm -rf "$FRONT_STAGE"
   mkdir -p "${FRONT_STAGE}/hourglass"
-  cp -R frontend/. "${FRONT_STAGE}/hourglass/"
+  # -p 保留源文件 mtime：nginx 的 ETag/Last-Modified 由 mtime 决定，
+  # 不带 -p 会让每次发布都刷新全部文件时间戳，老用户缓存全量失效（vendor 15MB 重下）
+  cp -pR frontend/. "${FRONT_STAGE}/hourglass/"
   # 发布副本按 SHELL 内容哈希生成 CACHE_NAME：前端一改 sw.js 字节就变，
   # 不会因为漏升版本号让用户卡在旧缓存（只改副本，不动工作区源码）
   command -v node >/dev/null 2>&1 || die "找不到 node：前端发布需要它生成 SW 缓存版本号"

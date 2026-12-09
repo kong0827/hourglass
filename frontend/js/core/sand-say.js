@@ -8,6 +8,7 @@
 import { $ } from "./dom.js";
 import { holidayOn, isMakeupWorkday, nextHoliday } from "./holidays.js";
 import { ornamentPrefOn } from "./side-ornament.js";
+import { todayFortune, fortuneLineHTML, fortuneBubbleModel, fortuneAction, initDailyFortune } from "./daily-fortune.js";
 
 var PREF_KEY = "ds.sandSay.v1";
 var DEFAULT_OFF = "18:00";
@@ -170,23 +171,53 @@ function chipsHTML(st){
   }).join("");
 }
 
-function renderLine(st){
+function renderLine(st, m){
   var line = $("mineSays");
   if(!line) return;
-  if(!pref.on || pref.mode === "hover"){ line.hidden = true; return; }
+  if(pref.mode === "hover" || (!m && !pref.on)){
+    line.hidden = true;
+    line.innerHTML = "";
+    line.classList.remove("ss-line-fortune");
+    return;
+  }
   line.hidden = false;
+  if(m){
+    line.innerHTML = fortuneLineHTML(m);
+    line.classList.add("ss-line-fortune");
+    return;
+  }
+  line.classList.remove("ss-line-fortune");
   line.innerHTML = '<span class="ss-ic">' + iconFor(st) + '</span>' +
     '<span class="ss-tm">' + st.label + '</span>' +
     '<span class="ss-sep" aria-hidden="true"></span>' +
     '<span class="ss-qt">' + st.quote + '</span>' + chipsHTML(st);
 }
 
-function renderBubble(st){
+function renderBubble(st, m){
   var b = $("sandBubble");
   if(!b) return;
-  b.hidden = !pref.on;
-  if(!pref.on){ bubblePinned = false; b.classList.remove("show"); return; }
+  var show = pref.on || !!m;
+  b.hidden = !show;
+  if(!show){ bubblePinned = false; b.classList.remove("show"); return; }
   var txt = $("sandBubbleText"), chip = $("sandBubbleChip");
+  var title = $("sandBubbleTitle"), foot = $("sandBubbleFoot");
+  var bm = m ? fortuneBubbleModel(new Date(), m) : null;
+  if(bm){
+    if(title) title.textContent = bm.title;
+    if(txt) txt.innerHTML = bm.html;
+    if(chip){
+      chip.textContent = bm.tag;
+      chip.hidden = !bm.tag;
+      chip.className = "ss-btag" + (bm.tone ? " " + bm.tone : "");
+    }
+    if(foot) foot.innerHTML = bm.foot;
+    b.classList.add("ss-bubble-fortune");
+    if(bm.tone) b.classList.add("ss-bubble-" + bm.tone);
+    else b.classList.remove("ss-bubble-fest");
+    return;
+  }
+  b.classList.remove("ss-bubble-fortune", "ss-bubble-fest");
+  if(title) title.textContent = "沙漏说";
   if(txt){
     var q = st.quote || "";
     if(q && !/[。！？…]$/.test(q)) q += "。";
@@ -198,6 +229,7 @@ function renderBubble(st){
     chip.hidden = !c;
     chip.className = "ss-btag" + (c ? " " + c.tone : "");
   }
+  if(foot) foot.innerHTML = '<span>个人设置 → 外观</span><span class="ss-dot" aria-hidden="true"></span><span>可关</span>';
 }
 
 function applyMood(st){
@@ -221,12 +253,32 @@ function applyMood(st){
 
 export function render(){
   var st = computeSay(new Date(), pref);
-  document.body.classList.toggle("ss-on", pref.on);
+  var m = todayFortune(new Date());
+  document.body.classList.toggle("ss-on", pref.on || !!m);
   document.body.classList.toggle("ss-night", pref.on && (st.phase === "late" || st.phase === "night"));
-  renderLine(st);
-  renderBubble(st);
+  renderLine(st, m);
+  renderBubble(st, m);
   applyMood(st);
   updatePreview(st);
+}
+
+/* ==================== 页头沙签交互 ==================== */
+function wireLine(){
+  var line = $("mineSays");
+  if(!line || line.__ssWired) return;
+  line.__ssWired = true;
+  line.addEventListener("click", function(e){
+    var b = e.target.closest("[data-fortune]");
+    if(b){
+      e.preventDefault();
+      fortuneAction(b.getAttribute("data-fortune"), b);
+      return;
+    }
+    /* 点整行算读过：收成一行「宜」，想再看点展开 */
+    if(line.classList.contains("ss-line-fortune") && !line.querySelector(".ss-chip.read")){
+      fortuneAction("seen");
+    }
+  });
 }
 
 /* ==================== 气泡 ==================== */
@@ -319,7 +371,24 @@ export function initSandSay(){
   if(!$("mineSays") && !$("sideOrnament")) return;
   mountSandSaySettings();
   wireBubble();
+  wireLine();
   render();
+  initDailyFortune();
+  window.addEventListener("fortune:change", render);
+  /* 待办清零：摆件躺平几秒，气泡替它说一句“先躺了” */
+  if(!window.__ssZeroWired){
+    window.__ssZeroWired = true;
+    window.addEventListener("fortune:zero", function(){
+      render();
+      var slot = $("sideOrnament"), b = $("sandBubble");
+      if(slot) slot.classList.add("ss-zero");
+      if(b) b.classList.add("show");
+      setTimeout(function(){
+        if(slot) slot.classList.remove("ss-zero");
+        if(b && !bubblePinned) b.classList.remove("show");
+      }, 6400);
+    });
+  }
   timer = timer || setInterval(function(){
     if(!document.hidden) render();
   }, 30000);

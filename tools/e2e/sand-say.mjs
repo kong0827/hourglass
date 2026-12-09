@@ -86,6 +86,8 @@ const harness = `<!doctype html>
   };
   window.__switch("mine");
 
+  /* 本套只验「沙漏说」原行为：关掉每日沙签，页头与气泡回到时段问候 */
+  try{ localStorage.setItem("ds.fortune.v1", JSON.stringify({ on:false })); }catch(e){}
   var ss = await import("./js/core/sand-say.js");
   var orn = await import("./js/core/side-ornament.js");
   orn.initSideOrnament();

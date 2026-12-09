@@ -833,7 +833,7 @@ public class RequirementDocService {
         String oldReqId = d.getReqId();
         String oldParentId = d.getParentId();
         String oldTitle = d.getTitle();
-        DocumentType oldDocType = DocumentType.parseOrOther(d.getDocType());
+        String oldDocType = d.getDocType();
         String oldContent = d.getContent();
         String oldSheetContent = d.getSheetContent();
         String oldFormat = d.getFormat();
@@ -866,8 +866,8 @@ public class RequirementDocService {
                     "可见范围：" + visLabel(oldVisNorm) + " → " + visLabel(newVisibility));
         }
         recordChange(userId, workspaceId, id, "标题", oldTitle, d.getTitle());
-        recordChange(userId, workspaceId, id, "分类", oldDocType.getLabel(),
-                DocumentType.parseOrOther(d.getDocType()).getLabel());
+        recordChange(userId, workspaceId, id, "分类", DocumentType.label(oldDocType),
+                DocumentType.label(d.getDocType()));
         /* 就地编辑的自动保存已在服务端落库，但不再逐条刷历史版本与动态 */
         boolean quietAutosave = Boolean.TRUE.equals(req.getAutosave());
         if (bodyChanged) {
@@ -919,7 +919,7 @@ public class RequirementDocService {
         boolean changed = !Objects.equals(oldTitle, d.getTitle())
                 || bodyChanged
                 || !Objects.equals(oldStatus, d.getStatus())
-                || oldDocType != DocumentType.parseOrOther(d.getDocType())
+                || !Objects.equals(oldDocType, d.getDocType())
                 || !Objects.equals(oldReqId, d.getReqId())
                 || !Objects.equals(oldVisNorm, newVisibility);
         if (changed && !quietAutosave) {
@@ -2550,12 +2550,8 @@ public class RequirementDocService {
     private List<String> apply(RequirementDoc d, String reqId, ReqDocSaveRequest req, String userId,
                                String oldVisibility, List<String> oldMemberIds) {
         String code = Texts.trimToNull(req.getDocType());
-        /* 省略分类时编辑沿用原值；新建及旧文档缺省归入其他。显式非法分类必须拒绝。 */
-        DocumentType docType = code == null ? DocumentType.parseOrOther(d.getDocType()) : DocumentType.parse(code);
-        if (docType == null) {
-            throw AppException.badRequest("文档分类不合法");
-        }
-        d.setDocType(docType.getCode());
+        /* 省略分类时编辑沿用原值；内置分类归一为 code，空间自定义分类原样保留。 */
+        d.setDocType(DocumentType.normalize(code == null ? d.getDocType() : code, DocumentType.OTHER.getCode()));
         d.setReqId(reqId);
         d.setCategoryId(resolveCategory(d, reqId, req.getCategoryId()));
         d.setParentId(validateParent(d, reqId, req.getParentId()));

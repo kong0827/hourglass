@@ -14,7 +14,8 @@ public class DocTemplateSaveRequest {
     @Size(max = 20, message = "模板名称不能超过 20 字")
     private String name;
 
-    @Pattern(regexp = "^(requirement|technical|acceptance|other)?$", message = "文档分类不合法")
+    /** 内置 code 或空间自定义名称，最长 16 字 */
+    @Size(max = 16, message = "文档分类不合法")
     private String docType;
 
     @Pattern(regexp = "^(html|markdown)?$", message = "正文格式不合法")

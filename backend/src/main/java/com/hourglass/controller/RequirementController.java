@@ -19,12 +19,16 @@ import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.service.AuditService;
 import com.hourglass.service.RequirementService;
 import com.hourglass.service.WorkspaceService;
+import com.hourglass.service.WorkspaceVersionService;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,23 +42,37 @@ public class RequirementController {
     private final WorkspaceService workspaceService;
     private final RequirementMapper requirementMapper;
     private final AuditService audit;
+    private final WorkspaceVersionService versionService;
 
     public RequirementController(RequirementService requirementService, WorkspaceService workspaceService,
-                                 RequirementMapper requirementMapper, AuditService audit) {
+                                 RequirementMapper requirementMapper, AuditService audit,
+                                 WorkspaceVersionService versionService) {
         this.requirementService = requirementService;
         this.workspaceService = workspaceService;
         this.requirementMapper = requirementMapper;
         this.audit = audit;
+        this.versionService = versionService;
     }
 
-    /** 项目列表（含任务数、完成数、平均进度） */
+    /** 项目列表（含任务数、完成数、平均进度）。ETag 与看板同一口径：写请求 bump 后自然失效 */
     @GetMapping({"/api/reqs", "/api/projects"})
-    public ApiResult<PageResult<ReqProgress>> list(@RequestParam(required = false) String workspace,
-                                                   @RequestParam(required = false) Integer offset,
-                                                   @RequestParam(required = false) Integer limit) {
+    public ResponseEntity<ApiResult<PageResult<ReqProgress>>> list(
+            @RequestParam(required = false) String workspace,
+            @RequestParam(required = false) Integer offset,
+            @RequestParam(required = false) Integer limit,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String inm,
+            HttpServletRequest request) {
         Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
-        return ApiResult.ok(requirementService.page(ws.getId(), CurrentUser.id(),
-                offset == null ? 0 : offset, limit == null ? 100 : limit));
+        String wsId = ws.getId();
+        String etag = versionService.etag(wsId, CurrentUser.id(), request.getQueryString(), versionService.version(wsId));
+        if (etag.equals(inm)) {
+            return ResponseEntity.status(304).header(HttpHeaders.ETAG, etag)
+                    .header(HttpHeaders.CACHE_CONTROL, "private, no-cache").build();
+        }
+        return ResponseEntity.ok().header(HttpHeaders.ETAG, etag)
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-cache")
+                .body(ApiResult.ok(requirementService.page(wsId, CurrentUser.id(),
+                        offset == null ? 0 : offset, limit == null ? 100 : limit)));
     }
 
     @PostMapping({"/api/reqs", "/api/projects"})

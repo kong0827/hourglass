@@ -33,7 +33,8 @@ public class DemandSaveRequest {
     /** 业务提出日期：只到日，可空；服务端校验不晚于今天 */
     private LocalDate proposedDate;
 
-    @Pattern(regexp = "新功能|体验优化|缺陷|其他", message = "需求类型不合法")
+    /* 内置四项之外允许空间自定义候选（存原文本，≤12 字） */
+    @Size(max = 16, message = "需求类型不合法")
     private String itemKind;
 
     /** 模块ID（category.id；不填=未指定） */

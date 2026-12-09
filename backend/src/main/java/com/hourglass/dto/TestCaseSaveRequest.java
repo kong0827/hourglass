@@ -40,12 +40,12 @@ public class TestCaseSaveRequest {
     @Pattern(regexp = "P0|P1|P2|P3", message = "优先级不合法")
     private String priority;
 
-    /** 用例类型；空 = 未设置（前端默认功能） */
-    @Pattern(regexp = "functional|api|perf|security|compat|usability", message = "用例类型不合法")
+    /** 用例类型；空 = 未设置（前端默认功能）；允许空间自定义候选取值 */
+    @Size(max = 16, message = "用例类型不合法")
     private String caseType;
 
-    /** 适用阶段；空 = 不限定（前端默认回归） */
-    @Pattern(regexp = "smoke|regress|accept|system", message = "适用阶段不合法")
+    /** 适用阶段；空 = 不限定（前端默认回归）；允许空间自定义候选取值 */
+    @Size(max = 16, message = "适用阶段不合法")
     private String stage;
 
     /** 用例标签：最多 8 个，每个 ≤16 字；服务层去重并序列化为 JSON */

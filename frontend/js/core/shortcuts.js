@@ -13,7 +13,7 @@ import { COLUMNS, COL_INDEX, colName, iso, parseDate } from "../lib/format.js";
 import { cancelDrag, drag, loadBoard, loadReqs, openInlineAdd } from "../views/board.js";
 import { loadView, viewModule } from "./view-loader.js";
 import { loadList, refreshListIfOpen } from "../views/list.js";
-import { init as initSearchPalette, openSearchPalette } from "./search-palette.js";
+import { init as initSearchPalette, openCapturePalette, openSearchPalette } from "./search-palette.js";
 
 initSearchPalette();
 
@@ -24,6 +24,10 @@ if(mobSearchBtn) mobSearchBtn.addEventListener("click", openSearchPalette);
 /* 桌面顶栏「搜索 ⌘K」按钮：与 ⌘K 同一入口，看板筛选框不再承担全局搜索 */
 var globalSearchBtn = $("btnGlobalSearch");
 if(globalSearchBtn) globalSearchBtn.addEventListener("click", openSearchPalette);
+
+/* 桌面顶栏「⌘K 记一条」：与快捷键同一入口，默认落在快速记录模式 */
+var quickCaptureBtn = $("btnQuickCapture");
+if(quickCaptureBtn) quickCaptureBtn.addEventListener("click", openCapturePalette);
 
 var gPending = 0;
 function inEditable(el){
@@ -128,10 +132,10 @@ document.addEventListener("keydown", function(e){
     }
   }
 
-  /* Ctrl/⌘ + K：全局搜索（项目/工作项/文档/需求/用例）；/ 仍聚焦顶部搜索框 */
+  /* Ctrl/⌘ + K：快速记录（默认「记一条」；切到搜索页签即可搜全局） */
   if(mod && (e.key === "k" || e.key === "K")){
     e.preventDefault();
-    openSearchPalette();
+    openCapturePalette();
     return;
   }
   if(e.key === "/" && !inEditable(e.target)){

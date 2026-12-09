@@ -7,6 +7,7 @@ import { showView } from "./router.js";
 import { reqSetId, rt, setNameById } from "./state.js";
 import { openTaskById } from "./task-actions.js";
 import { clearRecentVisits, recentVisits, recordRecentVisit } from "./recent-visits.js";
+import { emitChanged } from "./reminders.js";
 import { tryCloseTaskDrawer } from "./task-drawer.js";
 import { UI, esc, toast } from "./ui.js";
 
@@ -37,6 +38,10 @@ var STATUS_OPTIONS = {
 
 var inputEl, resultsEl, scopeEl, filtersEl;
 var typeEl, projectEl, versionEl, statusEl, ownerEl, fromEl, toEl, clearBtn, saveBtn;
+var modeEls, modeRowEl, captureWrap, parseBarEl, capPreviewEl, capExamplesEl, capSuccessEl, capClearEl;
+var footSearchEl, footCaptureEl, capSaveEl;
+var captureMode = false;
+var capBusy = false;
 var timer = null;
 var seq = 0;
 var hits = [];
@@ -496,6 +501,205 @@ function query(value){
   });
 }
 
+/* ---------- 快速记录：一句话 → 个人提醒 ----------
+   识别放在前端：时间/接收人写错了当场可见，不用先存一条再改；
+   真正落库仍走 /api/reminders 的 personal 类型，与「我的提醒」共用一套数据。 */
+var CN_NUM = { "一":1,"二":2,"三":3,"四":4,"五":5,"六":6,"七":7,"八":8,"九":9,"十":10,"十一":11,"十二":12 };
+function capPad(n){ return (n < 10 ? "0" : "") + n; }
+function capNum(s){ return /^\d+$/.test(s) ? parseInt(s, 10) : (CN_NUM[s] || 9); }
+function capStartOfDay(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function capDayLabel(d){
+  var a = capStartOfDay(new Date());
+  var b = capStartOfDay(d);
+  var diff = Math.round((b - a) / 86400000);
+  if(diff === 0) return "今天";
+  if(diff === 1) return "明天";
+  if(diff === 2) return "后天";
+  return (d.getMonth() + 1) + " 月 " + d.getDate() + " 日";
+}
+function capNextMonday(now){
+  var d = capStartOfDay(now);
+  var add = (8 - d.getDay()) % 7;
+  if(add === 0) add = 7;
+  d.setDate(d.getDate() + add);
+  return d;
+}
+function parseCapture(text){
+  var t = String(text || "").trim();
+  var now = new Date();
+  var when = null, timeLabel = "", matched = "";
+
+  var m = t.match(/(今天|今晚|今早|明天|明晚|明早|后天|下周一)(上午|下午|晚上)?\s*(\d{1,2}|十[一二]?|[一二三四五六七八九])\s*[点时](半)?/);
+  if(m){
+    matched = m[0];
+    var base = capStartOfDay(now);
+    var dayWord = m[1], period = m[2];
+    if(dayWord === "明天" || dayWord === "明晚" || dayWord === "明早") base.setDate(base.getDate() + 1);
+    else if(dayWord === "后天") base.setDate(base.getDate() + 2);
+    else if(dayWord === "下周一") base = capNextMonday(now);
+    if(!period){
+      if(dayWord === "今晚" || dayWord === "明晚") period = "晚上";
+      else if(dayWord === "今早" || dayWord === "明早") period = "上午";
+    }
+    var h = capNum(m[3]);
+    if((period === "下午" || period === "晚上") && h < 12) h += 12;
+    if(period === "上午" && h === 12) h = 0;
+    base.setHours(h, m[4] ? 30 : 0, 0, 0);
+    /* 说的是已经过去的时间点（今天上午九点，现在下午）就顺延到明天，别存一条点不响的提醒 */
+    if(base.getTime() <= now.getTime() + 60000) base.setDate(base.getDate() + 1);
+    when = base;
+    timeLabel = capDayLabel(base) + " " + capPad(h) + ":" + capPad(base.getMinutes());
+  } else if(/两小时后|2\s*小时后/.test(t)){
+    matched = (t.match(/两小时后|2\s*小时后/) || [""])[0];
+    when = new Date(now.getTime() + 2 * 3600 * 1000);
+    timeLabel = capDayLabel(when) + " " + capPad(when.getHours()) + ":" + capPad(when.getMinutes());
+  } else {
+    when = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 18, 0, 0, 0);
+    if(when.getTime() <= now.getTime() + 60000) when.setDate(when.getDate() + 1);
+    timeLabel = capDayLabel(when) + " 18:00（默认）";
+  }
+
+  var who = "我";
+  var whoMatch = t.match(/提醒(?:一下)?([\u4e00-\u9fa5]{2,3}?)(?=看|问|要|去|把|收|查|回|确认|处理|明天|今天|后天|下周一|今早|今晚|明早|明晚|$|[，,。])/);
+  if(/提醒我/.test(t)) who = "我";
+  else if(whoMatch) who = whoMatch[1];
+
+  var title = t;
+  if(matched) title = title.replace(matched, "");
+  title = title.replace(/^(记一条|记一下|待办[:：]?)\s*/, "");
+  title = title.replace(/提醒我(一下)?/, "");
+  if(whoMatch) title = title.replace(whoMatch[0], "");
+  title = title.replace(/^[，,。；;：:\s]+|[，,。；;：:\s]+$/g, "").replace(/\s+/g, " ");
+  if(!title) title = "（未命名提醒）";
+  return { timeLabel: timeLabel, who: who, title: title, when: when };
+}
+function capFireAt(d){
+  return d.getFullYear() + "-" + capPad(d.getMonth() + 1) + "-" + capPad(d.getDate())
+    + " " + capPad(d.getHours()) + ":" + capPad(d.getMinutes());
+}
+function renderCapture(){
+  if(!captureMode || !parseBarEl || !capPreviewEl) return;
+  var text = inputEl ? String(inputEl.value || "").trim() : "";
+  if(!text){
+    parseBarEl.innerHTML = '<span class="parse-label">识别结果</span><span class="parse-chip muted">输入一句话</span>';
+    capPreviewEl.innerHTML = '回车保存到「我的提醒」；不写时间默认今天 18:00。';
+    return;
+  }
+  var r = parseCapture(text);
+  parseBarEl.innerHTML = '<span class="parse-label">识别为</span>'
+    + '<span class="parse-chip">个人提醒</span>'
+    + '<span class="parse-chip">' + esc(r.timeLabel) + '</span>'
+    + '<span class="parse-chip">提醒 ' + esc(r.who) + '</span>'
+    + '<span class="parse-chip muted">站内</span>';
+  capPreviewEl.innerHTML = '将保存为：<b>' + esc(r.title) + '</b>';
+}
+function resetCaptureSuccess(){
+  if(capSuccessEl){ capSuccessEl.hidden = true; capSuccessEl.innerHTML = ""; }
+  if(parseBarEl) parseBarEl.hidden = false;
+  if(capPreviewEl) capPreviewEl.hidden = false;
+  if(capExamplesEl) capExamplesEl.hidden = false;
+  if(modeRowEl) modeRowEl.hidden = false;
+  var dlg = $("dlgSearch");
+  if(dlg) dlg.classList.remove("cap-done");
+  var row = inputEl && inputEl.closest ? inputEl.closest(".palette-input") : null;
+  if(row) row.style.display = "";
+  if(captureMode && footCaptureEl) footCaptureEl.hidden = false;
+  if(capClearEl) capClearEl.hidden = !captureMode;
+}
+function showCaptureSuccess(r){
+  if(!capSuccessEl) return;
+  capSuccessEl.innerHTML =
+    '<div class="success-ic" aria-hidden="true">'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>'
+    + '</div>'
+    + '<h2>记下了</h2>'
+    + '<p class="cap-success-title">' + esc(r.title) + '</p>'
+    + '<div class="cap-success-meta">'
+      + '<span class="parse-chip">' + esc(r.timeLabel) + '</span>'
+      + '<span class="parse-chip">提醒 ' + esc(r.who) + '</span>'
+      + '<span class="parse-chip muted">站内</span>'
+    + '</div>'
+    + '<div class="cap-success-acts">'
+      + '<button class="btn primary sm" type="button" data-cap-go>去我的提醒</button>'
+      + '<button class="btn sm" type="button" data-cap-again>再记一条</button>'
+    + '</div>';
+  capSuccessEl.hidden = false;
+  if(parseBarEl) parseBarEl.hidden = true;
+  if(capPreviewEl) capPreviewEl.hidden = true;
+  if(capExamplesEl) capExamplesEl.hidden = true;
+  if(footCaptureEl) footCaptureEl.hidden = true;
+  if(capClearEl) capClearEl.hidden = true;
+  /* 成功态是独立的结果卡：模式行也收起，否则卡片上方残留「记一条 / 搜索」显得没收干净 */
+  if(modeRowEl) modeRowEl.hidden = true;
+  var dlg = $("dlgSearch");
+  if(dlg) dlg.classList.add("cap-done");
+  var row = inputEl && inputEl.closest ? inputEl.closest(".palette-input") : null;
+  if(row) row.style.display = "none";
+  /* 输入行被收起后焦点会落回 body：移到「再记一条」，回车可以接着记 */
+  var againBtn = capSuccessEl.querySelector("[data-cap-again]");
+  if(againBtn){ try{ againBtn.focus(); }catch(e){ /* noop */ } }
+}
+function resetCapture(){
+  resetCaptureSuccess();
+  if(inputEl) inputEl.value = "";
+  renderCapture();
+  try{ inputEl.focus(); }catch(e){ /* noop */ }
+}
+function saveCapture(again){
+  if(capBusy) return;
+  var text = inputEl ? String(inputEl.value || "").trim() : "";
+  if(!text){ toast("先写点什么，再保存", "warn"); try{ inputEl.focus(); }catch(e){ /* noop */ } return; }
+  var r = parseCapture(text);
+  if(r.title === "（未命名提醒）"){
+    toast("再补一句要提醒什么", "warn");
+    try{ inputEl.focus(); }catch(e){ /* noop */ }
+    return;
+  }
+  capBusy = true;
+  if(capSaveEl) capSaveEl.disabled = true;
+  API.post("/api/reminders", {
+    objectType: "personal",
+    title: r.title,
+    fireAt: capFireAt(r.when),
+    note: ""
+  }).then(function(view){
+    capBusy = false;
+    if(capSaveEl) capSaveEl.disabled = false;
+    try{ emitChanged({ reminder: view, created: true }); }catch(e){ /* 页面没开也照常记 */ }
+    toast("已记下：" + r.title + " · " + r.timeLabel.replace("（默认）", ""), "ok");
+    if(again){ resetCapture(); return; }
+    showCaptureSuccess(r);
+  }).catch(function(ex){
+    capBusy = false;
+    if(capSaveEl) capSaveEl.disabled = false;
+    toast(ex.message || "保存失败，请稍后重试", "bad");
+  });
+}
+function setMode(mode){
+  var next = mode === "capture";
+  captureMode = next;
+  if(modeEls) modeEls.forEach(function(b){
+    var on = b.getAttribute("data-pmode") === (next ? "capture" : "search");
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if(filtersEl) filtersEl.hidden = next;
+  if(captureWrap) captureWrap.hidden = !next;
+  if(resultsEl) resultsEl.hidden = next;
+  if(footSearchEl) footSearchEl.hidden = next;
+  if(footCaptureEl) footCaptureEl.hidden = !next;
+  if(capClearEl) capClearEl.hidden = !next;
+  if(inputEl) inputEl.placeholder = next ? "记一条，或搜需求、工作项、文档…" : "搜索项目、工作项、文档、需求、用例";
+  resetCaptureSuccess();
+  if(next){
+    renderCapture();
+  } else if(inputEl && String(inputEl.value || "").trim()){
+    query(inputEl.value);
+  } else {
+    renderIdle();
+  }
+}
+
 function setScope(){
   if(!scopeEl) return;
   var name = wsName();
@@ -503,13 +707,14 @@ function setScope(){
   scopeEl.title = scopeMessage();
 }
 
-function open(){
+function open(mode){
   var m = $("dlgSearch");
   if(!m) return;
+  var target = mode === "capture" ? "capture" : "search";
   /* 抽屉和搜索都是整页浮层：先把抽屉收掉，避免搜索叠在抽屉上、关掉后不知回到哪。
      有未保存改动时不静默丢弃，让用户先处理再搜。 */
   if(taskDrawer && taskDrawer.classList.contains("on")){
-    if(rt.formDirty){ toast("工作项抽屉有未保存的改动，先保存或关闭再搜索", "warn"); return; }
+    if(rt.formDirty){ toast("工作项抽屉有未保存的改动，先保存或关闭再打开", "warn"); return; }
     tryCloseTaskDrawer();
   }
   // 丢弃上次未触发的防抖与在途查询，避免旧结果覆盖重新打开后的「最近搜索」
@@ -521,10 +726,15 @@ function open(){
   resetFilters();
   loadRecent();
   setScope();
-  renderIdle();
-  Promise.all([ensureOptions(), loadSaved()]).then(function(){
-    if(!hits.length) renderIdle();
-  });
+  setMode(target);
+  if(target === "search"){
+    renderIdle();
+    Promise.all([ensureOptions(), loadSaved()]).then(function(){
+      if(!captureMode && !hits.length) renderIdle();
+    });
+  }
+  /* 通知面板等浮层可能正开着：先收起，避免面板层级更高把搜索/记录整个盖住 */
+  UI.closeAllPops();
   UI.openModal(m, "#paletteInput");
   setTimeout(function(){ try{ inputEl.focus(); }catch(e){ /* noop */ } }, 30);
 }
@@ -639,10 +849,46 @@ function init(){
   toEl = $("pfTo");
   clearBtn = $("pfClear");
   saveBtn = $("pfSave");
+  modeRowEl = $("paletteModes");
+  modeEls = Array.prototype.slice.call(document.querySelectorAll("#paletteModes [data-pmode]"));
+  captureWrap = $("paletteCapture");
+  parseBarEl = $("parseBar");
+  capPreviewEl = $("capPreview");
+  capExamplesEl = $("capExamples");
+  capSuccessEl = $("capSuccess");
+  capClearEl = $("capClear");
+  footSearchEl = $("paletteFootSearch");
+  footCaptureEl = $("paletteFootCapture");
+  capSaveEl = $("capSave");
   if(!inputEl || !resultsEl) return;
 
+  modeEls.forEach(function(b){
+    b.addEventListener("click", function(){
+      var next = b.getAttribute("data-pmode");
+      if((next === "capture") === captureMode) return;
+      setMode(next);
+      try{ inputEl.focus(); }catch(e){ /* noop */ }
+    });
+  });
+  if(capSaveEl) capSaveEl.addEventListener("click", function(){ saveCapture(false); });
+  if(capClearEl) capClearEl.addEventListener("click", function(){ resetCapture(); });
+  if(capExamplesEl) capExamplesEl.addEventListener("click", function(e){
+    var ex = e.target.closest("[data-ex]");
+    if(!ex) return;
+    inputEl.value = ex.getAttribute("data-ex") || "";
+    renderCapture();
+    try{ inputEl.focus(); }catch(err){ /* noop */ }
+  });
+  if(capSuccessEl) capSuccessEl.addEventListener("click", function(e){
+    if(e.target.closest("[data-cap-again]")){ resetCapture(); return; }
+    if(e.target.closest("[data-cap-go]")){
+      close();
+      showView("reminders");
+    }
+  });
   inputEl.addEventListener("input", function(){
-    if(timer) clearTimeout(timer);
+    if(timer){ clearTimeout(timer); timer = null; }
+    if(captureMode){ renderCapture(); return; }
     var value = inputEl.value;
     timer = setTimeout(function(){ query(value); }, 220);
   });
@@ -671,6 +917,11 @@ function init(){
   if(saveBtn) saveBtn.addEventListener("click", saveSearch);
   inputEl.addEventListener("keydown", function(e){
     if(e.isComposing || e.keyCode === 229) return;
+    if(captureMode){
+      if(e.key === "Enter"){ e.preventDefault(); saveCapture(e.metaKey || e.ctrlKey); return; }
+      if(e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(); }
+      return;
+    }
     if(e.key === "ArrowDown"){ e.preventDefault(); move(1); return; }
     if(e.key === "ArrowUp"){ e.preventDefault(); move(-1); return; }
     if(e.key === "Enter"){
@@ -729,4 +980,6 @@ function init(){
   });
 }
 
-export { init, open as openSearchPalette };
+function openCapturePalette(){ open("capture"); }
+
+export { init, open as openSearchPalette, openCapturePalette };

@@ -15,7 +15,6 @@ import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD,
 import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
-import { openBatchAiDialog } from "../core/task-batch-ai.js";
 import { openDocComposeDialog } from "../core/ai-doc-compose.js";
 import { openTaskAttribution } from "../core/governance.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
@@ -1640,7 +1639,7 @@ if(listBulkBar){
     if(kind === "pub"){ openBulkPublicationDialog(); return; }
     if(kind === "pub-revoke"){ revokeBulkPublication(); return; }
     if(kind === "version"){ openBulkVersionMenu(b); return; }
-    if(kind === "ai"){ openBatchAiDialog(bulkIds(), refreshAfterBulkWrite); return; }
+    if(kind === "ai"){ import("../core/task-batch-ai.js").then(function(m){ m.openBatchAiDialog(bulkIds(), refreshAfterBulkWrite); }).catch(function(){}); return; }
     if(kind === "doc"){
       var docIds = bulkIds();
       var projectId = null, why = "";

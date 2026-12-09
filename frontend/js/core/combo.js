@@ -38,6 +38,8 @@ export function attachCombo(input, opts){
   document.body.appendChild(box);
 
   var items = [], active = -1, open = false, picking = false;
+  /* opts.onCreate(value) 存在时，输入了候选里没有的新值会多出一行「＋ 新增」 */
+  var onCreate = typeof opts.onCreate === "function" ? opts.onCreate : null;
 
   function setOpen(v){
     open = !!v;
@@ -82,9 +84,13 @@ export function attachCombo(input, opts){
 
   function render(){
     if(picking) return;
-    var q = input.value.trim().toLowerCase();
+    var typed = input.value.trim();
+    var q = typed.toLowerCase();
     var all = readOptions(datalist);
-    items = q ? all.filter(function(v){ return v.toLowerCase().indexOf(q) !== -1; }) : all;
+    items = (q ? all.filter(function(v){ return v.toLowerCase().indexOf(q) !== -1; }) : all)
+      .map(function(v){ return { value:v, create:false }; });
+    var canCreate = !!onCreate && !!typed && all.indexOf(typed) === -1;
+    if(canCreate) items.push({ value:typed, create:true });
     active = -1;
     input.removeAttribute("aria-activedescendant");
     box.textContent = "";
@@ -95,15 +101,15 @@ export function attachCombo(input, opts){
       tip.textContent = "没有匹配的候选，回车按当前输入保存";
       box.appendChild(tip);
     } else {
-      items.forEach(function(v, i){
+      items.forEach(function(entry, i){
         var b = document.createElement("button");
         b.type = "button";
-        b.className = "combo-opt";
+        b.className = "combo-opt" + (entry.create ? " combo-create" : "");
         b.id = box.id + "-o" + i;
         b.dataset.i = String(i);
         b.setAttribute("role", "option");
         b.setAttribute("aria-selected", "false");
-        b.textContent = v;
+        b.textContent = entry.create ? "＋ 新增「" + entry.value + "」到空间候选" : entry.value;
         box.appendChild(b);
       });
     }
@@ -115,12 +121,19 @@ export function attachCombo(input, opts){
 
   function pick(i){
     if(!(i >= 0 && i < items.length)) return;
-    input.value = items[i];
+    var entry = items[i];
+    input.value = entry.value;
     setOpen(false);
     picking = true;
     input.dispatchEvent(new Event("input", { bubbles:true }));
     input.dispatchEvent(new Event("change", { bubbles:true }));
     picking = false;
+    if(entry.create && onCreate){
+      try{
+        var result = onCreate(entry.value);
+        if(result && typeof result.catch === "function") result.catch(function(){ /* 失败提示由 onCreate 负责 */ });
+      }catch(e){ /* 不阻断输入框已经采纳的值 */ }
+    }
   }
 
   input.addEventListener("focus", render);

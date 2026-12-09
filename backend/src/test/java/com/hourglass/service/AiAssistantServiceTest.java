@@ -257,10 +257,76 @@ class AiAssistantServiceTest {
         assertEquals("answer", res.getIntent());
         assertTrue(res.getAnswer().contains("新建"));
         assertTrue(res.isDegraded());
+        assertEquals("内置说明（未调用模型）", res.getDegradedReason());
         assertNull(res.getUsage());
         assertTrue(res.getLinks().stream().anyMatch(l -> "#/board?new=1".equals(l.getHref())));
         verifyNoInteractions(client);
         verify(configService, never()).resolve(anyString(), anyString());
+    }
+
+    @Test
+    void configMissingFallsBackToFaq() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenThrow(AppException.badRequest(
+                "你还没配置 AI：请先在「个人设置 → AI 设置」里选模型、填 API Key 并打开开关"));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                pageScopedRequest("这个版本的提测流程是什么？", "P1", "V1"));
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertTrue(res.getAnswer().contains("提测"));
+        assertTrue(res.getDegradedReason().startsWith("AI 暂不可用，以下为内置说明："));
+        assertTrue(res.getDegradedReason().contains("你还没配置 AI"));
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void modelFailureFallsBackToFaq() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenThrow(new AppException(502, "AI 服务调用失败（401）：API Key 无效"));
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME,
+                pageScopedRequest("这个版本的提测流程是什么？", "P1", "V1"));
+
+        assertEquals("answer", res.getIntent());
+        assertTrue(res.isDegraded());
+        assertTrue(res.getAnswer().contains("提测"));
+        assertTrue(res.getDegradedReason().contains("AI 服务调用失败（401）"));
+    }
+
+    @Test
+    void modelFailureWithoutFaqMatchStillFails() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), anyBoolean(), any()))
+                .thenThrow(new AppException(502, "AI 服务调用失败"));
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.chat(USER, WS, WS_NAME, request("版本列表")));
+
+        assertEquals(502, e.getCode());
+    }
+
+    @Test
+    void streamFailureAfterDeltaDoesNotFallback() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        when(configService.resolve(USER, WS)).thenReturn(config());
+        when(client.chatStream(any(AiConfig.class), anyString(), anyString(), any(), any()))
+                .thenAnswer(invocation -> {
+                    Consumer<String> delta = invocation.getArgument(4);
+                    delta.accept("{\"intent\":\"answer\",\"answer\":\"部分");
+                    throw new AppException(502, "AI 服务返回错误：连接中断");
+                });
+
+        assertThrows(AppException.class, () -> service.chat(USER, WS, WS_NAME,
+                pageScopedRequest("这个版本的提测流程是什么？", "P1", "V1"), text -> { }));
     }
 
     @Test
@@ -425,6 +491,56 @@ class AiAssistantServiceTest {
         assertEquals("V1", res.getDraft().getVersionId());
         assertEquals(Arrays.asList("D1"), res.getDraft().getAttachDemandIds());
         verifyNoInteractions(client);
+    }
+
+    @Test
+    void versionAttachPreviewOnlyCountsSelectedRows() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = new ProjectVersion();
+        version.setId("V1");
+        version.setWorkspaceId(WS);
+        version.setReqId("P1");
+        version.setName("V1.3");
+        version.setStatus("planned");
+        Task linked1 = task("K1", WS, "doing");
+        linked1.setDemandId("D1");
+        Task linked2 = task("K2", WS, "doing");
+        linked2.setDemandId("D2");
+        version.setTasks(new ArrayList<Task>(Arrays.asList(linked1, linked2)));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        Demand d1 = new Demand();
+        d1.setId("D1");
+        d1.setTitle("登录页改版");
+        d1.setStatus("review");
+        d1.setCanSchedule(Boolean.TRUE);
+        Demand d2 = new Demand();
+        d2.setId("D2");
+        d2.setTitle("账单导出");
+        d2.setStatus("review");
+        d2.setCanSchedule(Boolean.TRUE);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d1);
+        when(demandService.getVisible(WS, USER, "D2")).thenReturn(d2);
+
+        AiAssistantRequest req = request("把本版本工作项对应的需求关联到这个版本");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("version");
+        ctx.setProjectId("P1");
+        ctx.setVersionId("V1");
+        req.setContext(ctx);
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+        assertEquals(Arrays.asList("D1", "D2"), res.getDraft().getAttachDemandIds());
+
+        AiAssistantConfirmRequest confirm = new AiAssistantConfirmRequest();
+        confirm.setRequestId(res.getRequestId());
+        confirm.setAttachDemandIds(Arrays.asList("D1"));
+        AiAssistantPreview preview = service.preview(USER, WS, confirm);
+
+        /* 版本名称 + 仅勾选的 D1；未勾选的 D2 不在预检里 */
+        assertEquals(2, preview.getChanges().size());
+        assertEquals("登录页改版", preview.getChanges().get(1).getLabel());
+        assertFalse(preview.getChanges().stream().anyMatch(c -> "账单导出".equals(c.getLabel())));
     }
 
     @Test
@@ -4467,6 +4583,16 @@ class AiAssistantServiceTest {
         list.add(m);
         AiAssistantRequest req = new AiAssistantRequest();
         req.setMessages(list);
+        return req;
+    }
+
+    private static AiAssistantRequest pageScopedRequest(String message, String projectId, String versionId) {
+        AiAssistantRequest req = request(message);
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("version");
+        ctx.setProjectId(projectId);
+        ctx.setVersionId(versionId);
+        req.setContext(ctx);
         return req;
     }
 

@@ -9,7 +9,7 @@ import { attachmentAccept } from "../core/app-limits.js";
 import { dockAssistant, focusAssistantInput, isAssistantBusy, isAssistantDocked, isAssistantEnabled,
   openAssistantWith, undockAssistant } from "../core/assistant.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
-import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize } from "../core/attach-kit.js";
+import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize, validateFiles, reportRejected } from "../core/attach-kit.js";
 import { searchInput, searchWrap } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
@@ -160,14 +160,472 @@ function aiQuickHTML(){
   var chips = (VERSION_AI_QUICK_TABS[st.tab] || []).map(function(k){
     var q = VERSION_AI_QUICK[k];
     if(!q || (q.write && !canWrite)) return "";
-    return '<button class="vd-ai-chip" type="button" data-vd-ai-quick="' + esc(q.prompt) + '" title="' + esc(q.prompt) + '">'
-      + esc(q.label) + '</button>';
+    /* 写操作在页签内容里原位展开；查询类仍交给助手右栏，避免把回答挤进表格 */
+    var attr = q.write
+      ? ' data-vd-ai-inline="' + k + '"'
+      : ' data-vd-ai-quick="' + esc(q.prompt) + '"';
+    var active = q.write && aiInline && aiInline.kind === k
+      && aiInline.tab === st.tab && !aiInline.done;
+    return '<button class="vd-ai-chip' + (active ? " on" : "") + '" type="button"' + attr
+      + ' aria-expanded="' + (active ? "true" : "false") + '"'
+      + ' title="' + esc(q.prompt) + '">' + esc(q.label) + '</button>';
   }).join("");
   var on = isAssistantDocked();
   return '<div class="vd-ai-quick" role="group" aria-label="AI 快捷操作">'
     + '<button class="vd-ai-quick-label vd-ai-dock-toggle" type="button" data-vd-ai-dock'
     + ' aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "收起 AI 栏" : "展开 AI 栏") + '">'
     + icon("ai", 12) + ' AI</button>' + chips + '</div>';
+}
+
+/* ==================== 页内 AI 写操作卡 ====================
+   关联需求 / 补进工作项 / 带入用例 三条聚合写操作不再打开右侧抽屉：
+   在当前页签顶部原位列出候选，逐条确认后应用。草稿仍由服务端按当前版本生成，
+   应用仍走助手确认接口（同一份权限校验与留痕），只是确认界面从抽屉搬到页内。 */
+var aiInline = null;
+var AI_INLINE_META = {
+  attachDemands:{ tab:"demands", title:"AI 关联需求", sug:"建议关联", noun:"需求", goto:"查看需求" },
+  attachTasks:{ tab:"scope", title:"AI 补进工作项", sug:"建议补进", noun:"工作项", goto:"查看工作项" },
+  attachCases:{ tab:"test", title:"AI 带入用例", sug:"建议带入", noun:"测试计划", goto:"查看测试" }
+};
+function inlineMeta(kind){ return AI_INLINE_META[kind] || null; }
+function inlineNeed(kind){
+  return kind === "attachDemands" ? "attachDemandIds"
+    : kind === "attachTasks" ? "attachTaskIds" : "attachPlanIds";
+}
+function inlineRows(kind, d){
+  if(kind === "attachDemands"){
+    var ids = d.attachDemandIds || [], titles = d.attachDemandTitles || [];
+    var statuses = d.attachDemandStatuses || [], actions = d.attachDemandActions || [];
+    return ids.map(function(id, i){
+      var meta = demandHit(id) || {};
+      return {
+        id:id, title:titles[i] || id, status:statuses[i] || "",
+        action:actions[i] === "plan" ? "plan" : "candidate",
+        no:demandNoText(meta.demandNo) || "",
+        reviewer:meta.reviewerName || "",
+        priority:meta.priority || ""
+      };
+    });
+  }
+  if(kind === "attachTasks"){
+    var tids = d.attachTaskIds || [], ttitles = d.attachTaskTitles || [];
+    return tids.map(function(id, i){
+      return { id:id, title:ttitles[i] || id, action:"add" };
+    });
+  }
+  var pids = d.attachPlanIds || [], ptitles = d.attachPlanTitles || [];
+  var counts = d.attachPlanCaseCounts || [];
+  return pids.map(function(id, i){
+    return { id:id, title:ptitles[i] || id, action:"add",
+      count:typeof counts[i] === "number" ? counts[i] : null };
+  });
+}
+function inlineSkipped(kind, d){
+  if(!d) return [];
+  if(kind === "attachDemands") return d.attachDemandSkipped || [];
+  if(kind === "attachTasks") return d.attachTaskSkipped || [];
+  return d.attachPlanSkipped || [];
+}
+function inlineSelectedRows(){
+  if(!aiInline) return [];
+  return aiInline.rows.filter(function(r){ return !!aiInline.selected[r.id]; });
+}
+function inlineCountText(){
+  if(!aiInline) return "";
+  var sel = inlineSelectedRows(), total = aiInline.rows.length;
+  if(aiInline.kind === "attachDemands"){
+    var plan = sel.filter(function(r){ return r.action === "plan"; }).length;
+    var cand = sel.length - plan;
+    var parts = [];
+    if(plan) parts.push("<b>" + plan + "</b> 条转排期");
+    if(cand) parts.push("<b>" + cand + "</b> 条转候选");
+    return "已选 <b>" + sel.length + "</b> / " + total + " 条" + (parts.length ? " · 将 " + parts.join("、") : "");
+  }
+  if(aiInline.kind === "attachTasks"){
+    return "已选 <b>" + sel.length + "</b> / " + total + " 个工作项";
+  }
+  var cases = sel.reduce(function(n, r){ return n + (r.count || 0); }, 0);
+  return "已选 <b>" + sel.length + "</b> / " + total + " 个计划" + (cases ? " · 将新增 <b>" + cases + "</b> 条用例" : "");
+}
+function inlineActionHTML(r){
+  if(aiInline.kind === "attachDemands"){
+    return (r.action === "plan"
+      ? '<span class="tag tag-success">已通过</span>'
+      : '<span class="tag tag-warning">待评审</span>')
+      + '<span class="vd-aicard-arrow">→</span><b>'
+      + (r.action === "plan" ? "排期到本版本" : "列入版本候选") + '</b>';
+  }
+  if(aiInline.kind === "attachTasks"){
+    return '<span class="tag tag-info">补进版本范围</span>';
+  }
+  return '<span class="tag tag-info">' + (r.count ? "新增 " + r.count + " 条" : "带入用例") + '</span>';
+}
+function inlineRowHTML(r){
+  var on = !!aiInline.selected[r.id];
+  var meta = [];
+  if(r.reviewer) meta.push("评审人 " + esc(r.reviewer));
+  if(r.priority) meta.push(esc(r.priority));
+  if(aiInline.kind === "attachTasks") meta.push("当前不在版本范围");
+  if(aiInline.kind === "attachCases") meta.push("计划内已有用例");
+  return '<label class="vd-aicard-row' + (on ? "" : " off") + '">'
+    + '<input type="checkbox" data-vd-ai-row="' + esc(r.id) + '"' + (on ? " checked" : "") + ' />'
+    + '<span class="vd-aicard-main"><span class="vd-aicard-name">'
+    + (r.no ? '<span class="vd-aicard-no">' + esc(r.no) + '</span>' : "") + esc(r.title) + '</span>'
+    + (meta.length ? '<span class="vd-aicard-meta">' + meta.join('<i></i>') + '</span>' : "")
+    + '</span>'
+    + '<span class="vd-aicard-to">' + inlineActionHTML(r) + '</span></label>';
+}
+function inlineSubtitle(kind, n){
+  if(kind === "attachDemands"){
+    return "本版本工作项已关联的需求中，有 " + n + " 条还没进入版本范围。应用只改需求与版本的关联，不改工作项本身。";
+  }
+  if(kind === "attachTasks"){
+    return "把已排到本版本的需求下的工作项补进版本范围；已在范围内或已取消的会自动跳过。";
+  }
+  return "把版本工作项关联的用例带入本版本已有的测试计划；已在计划内的自动跳过。";
+}
+function inlineChipsHTML(){
+  if(aiInline.kind === "attachDemands"){
+    return ['只保留已通过的','只保留待评审的','全部保留'].map(function(s){
+      return '<button class="vd-aicard-chip" type="button" data-vd-ai-say="' + esc(s) + '">' + esc(s) + '</button>';
+    }).join("");
+  }
+  return '<button class="vd-aicard-chip" type="button" data-vd-ai-say="全部保留">全部保留</button>';
+}
+function inlineSkippedHTML(){
+  var skipped = inlineSkipped(aiInline.kind, aiInline.draft);
+  if(!skipped.length) return "";
+  var shown = skipped.slice(0, 4).join("；");
+  var more = skipped.length > 4 ? "；等 " + skipped.length + " 条" : "";
+  return '<p class="vd-aicard-skip">以下未纳入：' + esc(shown + more) + '</p>';
+}
+function aiInlineHTML(){
+  if(!aiInline || aiInline.tab !== st.tab) return "";
+  var meta = inlineMeta(aiInline.kind);
+  if(!meta) return "";
+  if(aiInline.done) return aiDoneHTML(meta);
+  var head = '<div class="vd-aicard-head"><span class="vd-aicard-badge">' + icon("ai", 15) + '</span>'
+    + '<div class="vd-aicard-title"><h3>' + esc(meta.title)
+    + (aiInline.rows.length ? '<span class="tag tag-info">建议 ' + aiInline.rows.length + ' 条</span>' : "")
+    + '</h3><p class="vd-aicard-sub">' + esc(inlineSubtitle(aiInline.kind, aiInline.rows.length))
+    + '</p></div>'
+    + '<button class="vd-aicard-x" type="button" data-vd-ai-inline-close>收起</button></div>';
+  if(aiInline.loading){
+    return '<section class="vd-aicard" data-vd-aicard>' + head
+      + '<div class="vd-aicard-loading">正在按当前版本整理候选…</div></section>';
+  }
+  if(aiInline.error){
+    return '<section class="vd-aicard" data-vd-aicard>' + head
+      + '<div class="vd-aicard-msg is-warn">' + esc(aiInline.error) + '</div></section>';
+  }
+  if(!aiInline.rows.length){
+    return '<section class="vd-aicard" data-vd-aicard>' + head
+      + '<div class="vd-aicard-msg">没有可带入的' + esc(meta.noun) + '：' + esc(aiInline.emptyNote || "版本内没有符合条件的候选，或你没有相应权限。") + '</div></section>';
+  }
+  var nlPlaceholder = aiInline.kind === "attachDemands"
+    ? "例如：只保留已通过评审的需求" : "例如：只保留标题包含「支付」的条目";
+  var nlHint = aiInline.kind === "attachDemands" ? "不影响已排需求" : "只改本次范围";
+  var nl = '<div class="vd-aicard-nl">'
+    + '<div class="vd-aicard-nl-label">' + icon("ai", 12) + ' 用一句话调整'
+    + '<span class="tag ghost">' + nlHint + '</span></div>'
+    + '<div class="vd-aicard-nl-input"><textarea data-vd-ai-inline-nl maxlength="120"'
+    + ' placeholder="' + esc(nlPlaceholder) + '">' + esc(aiInline.nl || "") + '</textarea>'
+    + '<button class="vd-aicard-send" type="button" data-vd-ai-inline-send aria-label="按这句话调整">'
+    + icon("up", 14) + '</button></div>'
+    + '<div class="vd-aicard-chips">' + inlineChipsHTML() + '</div>'
+    + '<p class="vd-aicard-tip">'
+    + (aiInline.kind === "attachDemands"
+      ? "支持按评审状态、评审人或标题关键词调整；应用前仍可逐条取消。"
+      : "支持按标题关键词筛选；应用前仍可逐条取消。")
+    + '</p>'
+    + (aiInline.note ? '<p class="vd-aicard-result">' + esc(aiInline.note) + '</p>' : "")
+    + '</div>';
+  var sel = inlineSelectedRows();
+  var canApply = sel.length && !aiInline.applying;
+  return '<section class="vd-aicard" data-vd-aicard>' + head
+    + '<div class="vd-aicard-grid"><div class="vd-aicard-sug">'
+    + '<div class="vd-aicard-sug-head"><b>' + esc(meta.sug) + '</b><span>逐条确认，应用前可取消</span></div>'
+    + '<div class="vd-aicard-list">' + aiInline.rows.map(inlineRowHTML).join("") + '</div>'
+    + inlineSkippedHTML() + '</div>' + nl + '</div>'
+    + '<div class="vd-aicard-foot"><span class="sum" data-vd-ai-sum>' + inlineCountText() + '</span>'
+    + '<span class="sp"></span>'
+    + '<button class="btn sm ghost" type="button" data-vd-ai-inline-cancel>取消</button>'
+    + '<button class="btn sm" type="button" data-vd-ai-inline-preview>预览变更</button>'
+    + '<button class="btn sm primary" type="button" data-vd-ai-inline-apply' + (canApply ? "" : " disabled")
+    + '>' + (aiInline.applying ? "执行中…" : (sel.length ? "应用 " + sel.length + " 条" : "请选择")) + '</button>'
+    + '</div>'
+    + '<div class="vd-aicard-preview" data-vd-ai-preview hidden></div>'
+    + '</section>';
+}
+function aiDoneHTML(meta){
+  var d = aiInline.done;
+  var undoable = aiInline.kind === "attachDemands" && d.rows && d.rows.length;
+  return '<section class="vd-aidone" role="status">'
+    + '<span class="ok">' + icon("check", 14) + '</span>'
+    + '<div class="txt">' + esc(d.message || (meta.title + "已应用")) + '</div>'
+    + '<span class="sp"></span>'
+    + (undoable ? '<button class="btn sm ghost" type="button" data-vd-ai-undo' + (d.undoing ? " disabled" : "")
+      + '>' + (d.undoing ? "撤销中…" : "撤销") + '</button>' : "")
+    + '<button class="btn sm" type="button" data-vd-ai-goto="' + aiInline.kind + '">' + esc(meta.goto) + '</button>'
+    + '<button class="btn sm ghost" type="button" data-vd-ai-inline-close>收起</button>'
+    + '</section>';
+}
+function openAiInline(kind){
+  var meta = inlineMeta(kind);
+  if(!meta) return;
+  if(aiInline && aiInline.kind === kind && aiInline.tab === st.tab && !aiInline.done){
+    aiInline = null;
+    renderAll();
+    return;
+  }
+  /* 写操作只在页内展开，不主动打开右栏；用户已停靠的助手保持原样 */
+  aiInline = {
+    kind:kind, tab:meta.tab, seq:0, loading:true, requestId:"", draft:null,
+    rows:[], selected:{}, nl:"", note:"", error:"", emptyNote:"", applying:false, done:null
+  };
+  if(st.tab !== meta.tab) setTab(meta.tab); else renderAll();
+  var view = document.getElementById("view-version");
+  if(view) view.scrollTop = 0;
+  fetchInlineDraft();
+}
+function fetchInlineDraft(){
+  if(!aiInline) return;
+  var seq = ++aiInline.seq, kind = aiInline.kind;
+  var q = VERSION_AI_QUICK[kind];
+  API.post("/api/ai/assistant/chat", {
+    messages: [{ role:"user", content:q.prompt }],
+    context: { view:"version", versionId:st.id, projectId:st.reqId || "" }
+  }).then(function(res){
+    if(!aiInline || aiInline.seq !== seq || activeView !== "version") return;
+    res = res || {};
+    if(res.executed){
+      aiInline.loading = false;
+      aiInline.done = { message:res.executed.message || "已应用。", rows:[] };
+      renderAll();
+      return;
+    }
+    if(!res.requestId || !res.draft){
+      aiInline.loading = false;
+      aiInline.error = res.answer || (res.question ? "需要补充：" + res.question : "没有生成可确认的候选。");
+      renderAll();
+      return;
+    }
+    aiInline.requestId = res.requestId;
+    aiInline.draft = res.draft;
+    aiInline.rows = inlineRows(kind, res.draft);
+    aiInline.selected = {};
+    aiInline.rows.forEach(function(r){ aiInline.selected[r.id] = true; });
+    if(!aiInline.rows.length){
+      var skipped = inlineSkipped(kind, res.draft);
+      aiInline.emptyNote = skipped.length ? skipped.join("；") : (res.answer || "");
+    }
+    aiInline.loading = false;
+    renderAll();
+  }).catch(function(ex){
+    if(!aiInline || aiInline.seq !== seq || activeView !== "version") return;
+    aiInline.loading = false;
+    aiInline.error = (ex && ex.message) || "候选加载失败，请稍后重试。";
+    renderAll();
+  });
+}
+function closeAiInline(){
+  aiInline = null;
+  renderAll();
+}
+function paintAiInline(){
+  if(!aiInline || aiInline.done) return;
+  var card = host && host.querySelector("[data-vd-aicard]");
+  if(!card) return;
+  aiInline.rows.forEach(function(r){
+    var ck = card.querySelector('[data-vd-ai-row="' + (window.CSS && CSS.escape ? CSS.escape(r.id) : r.id) + '"]');
+    if(!ck) return;
+    ck.checked = !!aiInline.selected[r.id];
+    var row = ck.closest(".vd-aicard-row");
+    if(row) row.classList.toggle("off", !ck.checked);
+  });
+  var sum = card.querySelector("[data-vd-ai-sum]");
+  if(sum) sum.innerHTML = inlineCountText();
+  var apply = card.querySelector("[data-vd-ai-inline-apply]");
+  if(apply){
+    var n = inlineSelectedRows().length;
+    apply.disabled = !n || aiInline.applying;
+    apply.textContent = aiInline.applying ? "执行中…" : (n ? "应用 " + n + " 条" : "请选择");
+  }
+  var slot = card.querySelector("[data-vd-ai-preview]");
+  if(slot){ slot.hidden = true; slot.innerHTML = ""; }
+}
+function sayAiInline(text){
+  if(!aiInline || aiInline.done) return;
+  text = String(text || "").replace(/\s+/g, " ").trim();
+  if(!text) return;
+  aiInline.nl = text;
+  var res = interpretInline(text);
+  if(!res){
+    aiInline.note = "没识别出筛选条件。可以说「只保留已通过的」「只保留待评审的」「全部保留」，或带上评审人 / 标题关键词。";
+    renderAll();
+    return;
+  }
+  aiInline.selected = res.selected;
+  aiInline.note = res.note;
+  paintAiInline();
+  var input = host && host.querySelector("[data-vd-ai-inline-nl]");
+  if(input) input.value = text;
+  var note = host && host.querySelector(".vd-aicard-result");
+  if(note) note.textContent = aiInline.note;
+  else {
+    var box = host && host.querySelector(".vd-aicard-nl");
+    if(box) box.insertAdjacentHTML("beforeend", '<p class="vd-aicard-result">' + esc(aiInline.note) + '</p>');
+  }
+}
+/* 页内调整是「在候选里重新勾选」，不重新取数：支持状态、评审人、标题关键词与全部/去掉 */
+function interpretInline(text){
+  if(!aiInline || !aiInline.rows.length) return null;
+  var t = text.replace(/\s+/g, "");
+  var rows = aiInline.rows, all = {};
+  rows.forEach(function(r){ all[r.id] = true; });
+  var remove = /去掉|移除|取消|排除|不含/.test(t);
+  var wantsAll = /全部|全都|所有|全选/.test(t);
+  var wantsPlan = /已通过|通过|排期/.test(t);
+  var wantsCand = /待评审|评审中|候选/.test(t) || (aiInline.kind === "attachDemands" && /评审/.test(t) && !wantsPlan);
+  var picked = {};
+  var note = "";
+  if(wantsAll && !remove){
+    picked = all;
+    note = "已保留全部 " + rows.length + " 条候选。";
+  } else if(wantsPlan && !wantsCand){
+    rows.forEach(function(r){ if(r.action === "plan") picked[r.id] = true; });
+    note = "已保留 " + Object.keys(picked).length + " 条已通过评审、将排期到本版本的需求。";
+    if(remove){
+      picked = {};
+      rows.forEach(function(r){ if(r.action !== "plan") picked[r.id] = true; });
+      note = "已去掉已通过的，" + Object.keys(picked).length + " 条待评审保留为候选。";
+    }
+  } else if(wantsCand && !wantsPlan){
+    rows.forEach(function(r){ if(r.action === "candidate") picked[r.id] = true; });
+    note = "已保留 " + Object.keys(picked).length + " 条待评审、将列入版本候选的需求。";
+    if(remove){
+      picked = {};
+      rows.forEach(function(r){ if(r.action !== "candidate") picked[r.id] = true; });
+      note = "已去掉待评审的，" + Object.keys(picked).length + " 条已通过需求保留。";
+    }
+  } else {
+    /* 评审人 / 标题关键词：文本里出现哪个候选的人名或标题，就只留哪几条（支持“去掉”） */
+    var hit = [];
+    rows.forEach(function(r){
+      var names = [r.reviewer, r.title].filter(Boolean);
+      var found = names.some(function(v){
+        v = String(v);
+        if(v && t.indexOf(v) >= 0) return true;
+        /* 标题太长时允许命中一段：取前 8 个字 */
+        return v.length > 8 && t.indexOf(v.slice(0, 8)) >= 0;
+      });
+      if(found) hit.push(r);
+    });
+    if(!hit.length) return null;
+    if(remove){
+      rows.forEach(function(r){ if(hit.indexOf(r) < 0) picked[r.id] = true; });
+      note = "已去掉命中的 " + hit.length + " 条，保留其余 " + Object.keys(picked).length + " 条。";
+    } else {
+      hit.forEach(function(r){ picked[r.id] = true; });
+      note = "已只保留 " + hit.length + " 条命中的候选。";
+    }
+  }
+  if(!Object.keys(picked).length){
+    /* 过滤到 0 条时保留原选择，避免一次误输入把整张卡清空 */
+    return { selected: all, note: "没有符合条件的候选，已保留原来的勾选；可以换个说法，或直接手动取消。" };
+  }
+  return { selected: picked, note: note };
+}
+function inlinePayload(){
+  var ids = inlineSelectedRows().map(function(r){ return r.id; });
+  var p = { requestId: aiInline.requestId, versionId: st.id, reqId: st.reqId };
+  p[inlineNeed(aiInline.kind)] = ids;
+  return p;
+}
+function previewAiInline(){
+  if(!aiInline || aiInline.applying || !inlineSelectedRows().length) return;
+  var btn = host && host.querySelector("[data-vd-ai-inline-preview]");
+  if(btn){ btn.disabled = true; btn.textContent = "预检中…"; }
+  API.post("/api/ai/assistant/preview", inlinePayload()).then(function(res){
+    if(!aiInline) return;
+    if(btn){ btn.disabled = false; btn.textContent = "预览变更"; }
+    renderInlinePreview(res || {});
+  }).catch(function(ex){
+    if(!aiInline) return;
+    if(btn){ btn.disabled = false; btn.textContent = "预览变更"; }
+    renderInlinePreview({ canExecute:false, message:(ex && ex.message) || "无法预检，请稍后重试" });
+  });
+}
+function renderInlinePreview(res){
+  var slot = host && host.querySelector("[data-vd-ai-preview]");
+  if(!slot) return;
+  slot.hidden = false;
+  var html = '<div' + (res.canExecute === false ? ' class="warn"' : "") + '>'
+    + esc(res.message || (res.canExecute === false ? "这次无法执行" : "预检结果")) + '</div>';
+  var warns = res.warnings || [];
+  warns.forEach(function(w){ html += '<div class="warn">' + esc(w) + '</div>'; });
+  var changes = res.changes || [];
+  if(changes.length){
+    html += '<ul>';
+    changes.forEach(function(c){
+      var before = c.before ? String(c.before) : "", after = c.after ? String(c.after) : "";
+      html += '<li><span class="k">' + esc(c.label || c.field || "") + '</span>'
+        + (before ? esc(before) + " → " : "") + esc(after) + '</li>';
+    });
+    html += '</ul>';
+  }
+  slot.innerHTML = html;
+}
+function applyAiInline(){
+  if(!aiInline || aiInline.applying || !inlineSelectedRows().length) return;
+  aiInline.applying = true;
+  aiInline.note = "";
+  paintAiInline();
+  var applied = inlineSelectedRows().map(function(r){
+    return { id:r.id, title:r.title, action:r.action };
+  });
+  API.post("/api/ai/assistant/tasks/confirm", inlinePayload()).then(function(res){
+    if(!aiInline) return;
+    aiInline.applying = false;
+    aiInline.done = { message:(res && res.message) || "已应用。", rows:applied, undoing:false };
+    reload();
+  }).catch(function(ex){
+    if(!aiInline) return;
+    aiInline.applying = false;
+    aiInline.note = (ex && ex.message) || "应用失败，请稍后重试。";
+    renderAll();
+    toast(aiInline.note, "bad");
+  });
+}
+/* 撤销只针对需求聚合：候选→移出候选、排期→撤回排期，都是现成的单条反向流转；
+   工作项范围与测试计划用例没有安全的批量反做，不提供一键撤销，避免二次改错。 */
+function undoAiInline(){
+  if(!aiInline || !aiInline.done || aiInline.done.undoing) return;
+  var rows = (aiInline.done.rows || []).filter(function(r){ return r.action === "plan" || r.action === "candidate"; });
+  if(!rows.length){ toast("这类变更没有可用的撤销动作", "warn"); return; }
+  aiInline.done.undoing = true;
+  renderAll();
+  var jobs = rows.map(function(r){
+    return API.get("/api/demands/" + encodeURIComponent(r.id)).then(function(d){
+      var body = { revision:d && d.revision };
+      if(r.action === "plan"){
+        body.note = "撤销 AI 关联需求（恢复为已通过）";
+        return API.post("/api/demands/" + encodeURIComponent(r.id) + "/unplan", body);
+      }
+      return API.post("/api/demands/" + encodeURIComponent(r.id) + "/uncandidate", body);
+    }).then(function(){ return null; }).catch(function(ex){ return ex; });
+  });
+  Promise.all(jobs).then(function(errs){
+    if(!aiInline || !aiInline.done) return;
+    var failed = errs.filter(Boolean);
+    aiInline.done.undoing = false;
+    aiInline.done.rows = [];
+    aiInline.done.message = failed.length
+      ? "已撤销 " + (rows.length - failed.length) + " 条，" + failed.length + " 条状态已变化未能撤销。"
+      : "已撤销本次关联，需求恢复为关联前的状态。";
+    if(failed.length) toast(failed[0].message || "部分需求未能撤销", "warn");
+    reload();
+  });
 }
 
 /* ==================== AI 右栏 ====================
@@ -435,6 +893,7 @@ function adopt(route){
     clearCmtFiles();
     st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
     resetDemTable();
+    aiInline = null;
     extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   }
 }
@@ -861,7 +1320,7 @@ function moreMenuHTML(canEdit, canPublish){
   /* 分支不作为一级入口：接入 Git 后，在版本上下文里看该版本的分支 */
   if(gitOn) items.push('<button class="menu-item" type="button" role="menuitem" data-vd-branches>' + icon("branch", 14) + '本版本分支</button>');
   items.push('<button class="menu-item" type="button" role="menuitem" data-vd-tab="overview">' + icon("stats", 14) + '工时与构成</button>');
-  if(canPublish) items.push('<button class="menu-item" type="button" role="menuitem" data-vd-tool="actual">' + icon("upload", 14) + '记录实际发布</button>');
+  if(canPublish) items.push('<button class="menu-item" type="button" role="menuitem" data-vd-tool="actual">' + icon("upload", 14) + '记录发布</button>');
   if(canEdit && st.version && st.version.status === "planned"){
     items.push('<button class="menu-item" type="button" role="menuitem" data-vd-tool="start">' + icon("play", 14) + '开始开发</button>');
   }
@@ -884,14 +1343,14 @@ function headHTML(){
   var actions = [];
   var canEdit = writable() && !readOnly();
   var canPublish = st.version && st.version.canPublish === true;
-  /* 每屏一个主操作（原型 11-27）：工作项页=添加工作项，需求页=添加需求，测试页=发起提测，其余=记录实际发布 */
+  /* 每屏一个主操作（原型 11-27）：工作项页=添加工作项，需求页=添加需求，测试页=发起提测，其余=记录发布 */
   var addKind = canEdit ? (st.tab === "scope" ? "items" : st.tab === "demands" ? "demand" : "") : "";
   var testSlot = extra.test.rows;
   var canSubmitTest = st.tab === "test" && canEdit && !!testSlot && testSlot.canSubmit === true;
   var submitRound = (testSlot && testSlot.submissions && testSlot.submissions.length)
     ? Math.max.apply(null, testSlot.submissions.map(function(s){ return num(s.roundNo); })) + 1
     : 1;
-  /* 管理范围与记录实际发布不互斥：可编辑时范围入口常驻，有发布主操作时降为次级按钮 */
+  /* 管理范围与记录发布不互斥：可编辑时范围入口常驻，有发布主操作时降为次级按钮 */
   if(canEdit){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
     if(canPublish || addKind === "items") actions.push('<button class="btn sm" type="button" data-vd-tool="tasks">管理范围</button>');
@@ -908,7 +1367,7 @@ function headHTML(){
     actions.push('<button class="btn sm primary" type="button" data-vd-test-submit>'
       + (submitRound > 1 ? "发起第 " + submitRound + " 轮提测" : "发起提测") + '</button>');
   }else if(canPublish){
-    actions.push('<button class="btn sm primary" type="button" data-vd-tool="actual">记录实际发布</button>');
+    actions.push('<button class="btn sm primary" type="button" data-vd-tool="actual">记录发布</button>');
   }else if(canEdit && st.tab !== "comments"){
     /* 评论页的主操作是底部「发表评论」，工具栏不再放一个次级「管理范围」抢焦点 */
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="tasks">管理范围</button>');
@@ -967,14 +1426,15 @@ function switcherHTML(){
     }).join("") + '</select></label>';
 }
 function bodyHTML(){
-  if(st.tab === "home") return homeHTML();
-  if(st.tab === "scope") return scopeHTML();
-  if(st.tab === "demands") return demandsHTML();
-  if(st.tab === "test") return testHTML();
-  if(st.tab === "releases") return releasesHTML();
-  if(st.tab === "comments") return commentsHTML();
-  if(st.tab === "log") return logHTML();
-  return overviewHTML();
+  var inline = aiInlineHTML();
+  if(st.tab === "home") return inline + homeHTML();
+  if(st.tab === "scope") return inline + scopeHTML();
+  if(st.tab === "demands") return inline + demandsHTML();
+  if(st.tab === "test") return inline + testHTML();
+  if(st.tab === "releases") return inline + releasesHTML();
+  if(st.tab === "comments") return inline + commentsHTML();
+  if(st.tab === "log") return inline + logHTML();
+  return inline + overviewHTML();
 }
 function panel(title, meta, inner, cls){
   return '<section class="panel vd-panel' + (cls ? " " + cls : "") + '"><div class="panel-head"><h3>' + esc(title) + '</h3>'
@@ -5013,6 +5473,37 @@ function wire(){
     if(cmtDel){ deleteComment(cmtDel.getAttribute("data-vd-cmt-del")); return; }
     if(e.target.closest("[data-vd-cmt-loadmore]")){ loadComments(true); return; }
     if(e.target.closest("[data-vd-cmt-retry]")){ extra.comments.error = ""; loadComments(false); return; }
+    var aiInlineHit = e.target.closest("[data-vd-ai-inline]");
+    if(aiInlineHit){
+      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
+      openAiInline(aiInlineHit.getAttribute("data-vd-ai-inline"));
+      return;
+    }
+    if(e.target.closest("[data-vd-ai-inline-close]") || e.target.closest("[data-vd-ai-inline-cancel]")){
+      closeAiInline();
+      return;
+    }
+    var aiSay = e.target.closest("[data-vd-ai-say]");
+    if(aiSay){ sayAiInline(aiSay.getAttribute("data-vd-ai-say")); return; }
+    if(e.target.closest("[data-vd-ai-inline-send]")){
+      var nlEl = host.querySelector("[data-vd-ai-inline-nl]");
+      sayAiInline(nlEl ? nlEl.value : "");
+      return;
+    }
+    if(e.target.closest("[data-vd-ai-inline-preview]")){ previewAiInline(); return; }
+    if(e.target.closest("[data-vd-ai-inline-apply]")){ applyAiInline(); return; }
+    if(e.target.closest("[data-vd-ai-undo]")){ undoAiInline(); return; }
+    var aiGoto = e.target.closest("[data-vd-ai-goto]");
+    if(aiGoto){
+      var gotoKind = aiGoto.getAttribute("data-vd-ai-goto");
+      /* 成组跳转只带第一条：需求有成组详情，工作项与测试直接回各自页签看全量 */
+      var firstId = aiInline && aiInline.done && aiInline.done.rows && aiInline.done.rows[0]
+        ? aiInline.done.rows[0].id : "";
+      if(gotoKind === "attachTasks"){ setTab("scope"); }
+      else if(gotoKind === "attachCases"){ setTab("test"); }
+      else if(firstId){ openDemand(firstId); }
+      return;
+    }
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
       if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
@@ -5224,6 +5715,13 @@ function wire(){
     }
   });
   host.addEventListener("change", function(e){
+    var aiRow = e.target.closest("[data-vd-ai-row]");
+    if(aiRow){
+      if(!aiInline) return;
+      aiInline.selected[aiRow.getAttribute("data-vd-ai-row")] = !!aiRow.checked;
+      paintAiInline();
+      return;
+    }
     var sw = e.target.closest("[data-vd-switch]");
     if(sw){ openVersionDetail(st.reqId, sw.value); return; }
     var demFilter = e.target.closest("[data-vd-demfilter]");
@@ -5256,12 +5754,24 @@ function wire(){
       return;
     }
     if(e.target.id === "vdCmtInput"){ st.cmtDraft = e.target.value; return; }
+    if(e.target.closest("[data-vd-ai-inline-nl]")){
+      if(aiInline) aiInline.nl = e.target.value;
+      return;
+    }
     var demQ = e.target.closest('[data-vd-demfilter="q"]');
     if(demQ){ demTable.q = demQ.value; paintDemandTables(); return; }
     var q = e.target.closest('[data-vd-filter="q"]');
     if(q){ st.filters.q = q.value; applyFilters(); }
   });
   host.addEventListener("keydown", function(e){
+    /* 页内 AI 调整框：Enter 发送，Shift+Enter 换行；输入法组字中的 Enter 不算发送 */
+    if(aiInline && e.target && e.target.closest && e.target.closest("[data-vd-ai-inline-nl]")){
+      if(e.key === "Enter" && !e.shiftKey && !e.isComposing){
+        e.preventDefault();
+        sayAiInline(e.target.value);
+      }
+      return;
+    }
     if(e.key !== "Enter" && e.key !== " ") return;
     if(e.target && (e.target.id === "vdCmtInput" || e.target.id === "vdCmtEditInput")){
       /* 评论框里的 Enter 只换行；Ctrl/⌘ + Enter 才发送或保存 */

@@ -78,6 +78,6 @@ public final class DefectMeta {
         if (SEVERITY_MINOR.equals(value)) {
             return "轻微";
         }
-        return "未定级";
+        return value == null || value.trim().isEmpty() ? "未定级" : value.trim();
     }
 }

@@ -112,7 +112,7 @@ public class DocTemplateService {
         t.setId(Ids.gen("DT"));
         t.setWorkspaceId(workspaceId);
         t.setName(name);
-        t.setDocType(DocumentType.parseOrOther(req.getDocType()).getCode());
+        t.setDocType(DocumentType.normalize(req.getDocType(), DocumentType.OTHER.getCode()));
         t.setFormat(format);
         t.setContent(RequirementDocService.contentOf(format, req.getContent()));
         t.setCreatedBy(userId);
@@ -141,7 +141,9 @@ public class DocTemplateService {
         }
         String format = "html".equals(req.getFormat()) ? "html" : "markdown";
         t.setName(name);
-        t.setDocType(DocumentType.parseOrOther(req.getDocType()).getCode());
+        String keptDocType = t.getDocType() == null || t.getDocType().trim().isEmpty()
+                ? DocumentType.OTHER.getCode() : t.getDocType();
+        t.setDocType(DocumentType.normalize(req.getDocType(), keptDocType));
         t.setFormat(format);
         t.setContent(RequirementDocService.contentOf(format, req.getContent()));
         templateMapper.update(t);

@@ -15,6 +15,10 @@ public class CaseRunView {
     private String note;
     private String environment;
     private String bugTaskId;
+    /** 关联缺陷的快照信息：列表/详情只看 id 无法辨认是哪条缺陷 */
+    private String bugTaskTitle;
+    private Integer bugTaskNo;
+    private String bugTaskSeverity;
     private String executedBy;
     private LocalDateTime createdAt;
     /** 逐步执行结果（逐步勾选时返回，供历史回看每步通过/失败/阻塞） */

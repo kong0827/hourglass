@@ -177,9 +177,10 @@ async function main(){
 
     /* 2. 侧栏一级入口（与当前 IA 一致：测试与洞察用域内子导航，消息 / 分支 / 负载 / 交付报告等收进域内） */
     const navs = [
-      ["mine", "mine"], ["review", "review"], ["demands", "demands"],
+      ["mine", "mine"], ["reminders", "reminders"], ["review", "review"], ["demands", "demands"],
       ["projects", "projects"], ["phase", "phase"],
       ["workitems", "board"], ["requirements", "requirements"], ["testcases", "testcases"],
+      ["branches", "branches"],
       ["insight", "analysis"], ["settings", "settings"]
     ];
     const navCount = await evaluate(`document.querySelectorAll('#sideNav .nav-item[data-view]').length`);
@@ -197,8 +198,8 @@ async function main(){
 
     /* 交付报告收在「版本」组二级菜单，不再占一级入口 */
     const phaseSub = await evaluate(`[...document.querySelectorAll('#sideNav [data-nav-group="phase"] .nav-sub-item')].map(b => b.textContent.trim())`);
-    assert(JSON.stringify(phaseSub) === JSON.stringify(["版本列表", "发布计划", "交付报告"]),
-      "版本组子菜单应为 版本列表 / 发布计划 / 交付报告，实际 " + phaseSub.join(" / "));
+    assert(JSON.stringify(phaseSub) === JSON.stringify(["项目集版本", "版本列表", "发布计划", "记录发布", "交付报告"]),
+      "版本组子菜单应为 项目集版本 / 版本列表 / 发布计划 / 记录发布 / 交付报告，实际 " + phaseSub.join(" / "));
     await evaluate(`(() => { const b = document.querySelector('#sideNav [data-nav-group="phase"] [data-view="delivery"]'); b && b.click(); return !!b; })()`);
     await waitFor(`document.body.dataset.view === "delivery"`, "版本组 → 交付报告");
     const deliveryVisible = await evaluate(`(() => { const v = document.getElementById("view-delivery"); return !!(v && v.classList.contains("on") && v.offsetParent !== null); })()`);

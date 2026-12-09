@@ -407,6 +407,23 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       <span class="palette-scope" id="paletteScope">仅当前空间</span>
       <kbd>Esc</kbd>
     </div>
+    <div class="palette-modes" id="paletteModes" role="tablist" aria-label="面板模式">
+      <button class="palette-mode" type="button" role="tab" data-pmode="capture" aria-selected="false">记一条</button>
+      <button class="palette-mode" type="button" role="tab" data-pmode="search" aria-selected="true">搜索</button>
+      <span class="pf-foot-sp"></span>
+      <button class="palette-mode-clear" type="button" id="capClear" hidden>清空</button>
+    </div>
+    <div class="palette-capture" id="paletteCapture" hidden>
+      <div class="parse-bar" id="parseBar"></div>
+      <div class="cap-preview" id="capPreview"></div>
+      <div class="cap-examples" id="capExamples">
+        <span>试试：</span>
+        <button class="ex" type="button" data-ex="明天下午三点提醒我问张三要测试报告">提醒我</button>
+        <button class="ex" type="button" data-ex="下周一 9 点提醒张三看支付回调文档">提醒同事</button>
+        <button class="ex" type="button" data-ex="记一条 把发布检查清单补完">不写时间</button>
+      </div>
+      <div class="cap-success" id="capSuccess" hidden></div>
+    </div>
     <div class="palette-filters" id="paletteFilters" aria-label="搜索范围">
       <div class="pf-row pf-row-main">
         <select id="pfType" aria-label="内容类型">
@@ -439,10 +456,17 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
       </div>
     </div>
     <div class="palette-results" id="paletteResults" role="listbox" aria-label="搜索结果"></div>
-    <div class="palette-foot">
+    <div class="palette-foot" id="paletteFootSearch">
       <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
       <span><kbd>Enter</kbd> 打开</span>
       <span><kbd>Esc</kbd> 关闭</span>
+    </div>
+    <div class="palette-foot palette-foot-capture" id="paletteFootCapture" hidden>
+      <span><kbd>Esc</kbd> 取消</span>
+      <span><kbd>Enter</kbd> 保存</span>
+      <span><kbd>⌘</kbd><kbd>Enter</kbd> 保存并再记一条</span>
+      <span class="pf-foot-sp"></span>
+      <button class="btn primary sm" type="button" id="capSave">保存</button>
     </div>
   </div>
 </div>

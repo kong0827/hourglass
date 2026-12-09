@@ -8,6 +8,7 @@ import com.hourglass.entity.Demand;
 import com.hourglass.entity.ProjectMember;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.MyWorkMapper;
+import com.hourglass.mapper.RequirementDocMapper;
 import com.hourglass.mapper.RequirementMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
@@ -31,6 +32,10 @@ import java.util.Map;
 public class MyWorkService {
 
     private static final int MAX_PAGE_SIZE = 100;
+    /** 我发起 / 我关注列表默认时间窗（天）：已结束项只保留最近这么多天 */
+    public static final int DEFAULT_RECENT_DAYS = 30;
+    /** 时间窗上限：0=全部，其余按 1–365 天收敛 */
+    private static final int MAX_RECENT_DAYS = 365;
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final String[] DEMAND_STATUSES = {"review", "pass", "plan", "done", "closed"};
 
@@ -41,11 +46,14 @@ public class MyWorkService {
     private final UserMapper userMapper;
     private final ReleasePrepService releasePrep;
     private final RequirementMapper requirementMapper;
+    private final RequirementDocMapper docMapper;
+    private final VersionTestService versionTestService;
 
     public MyWorkService(TaskQueryService taskQuery, MyWorkMapper myWorkMapper,
                          ProjectAccessService projectAccess, WorkspaceMemberMapper memberMapper,
                          UserMapper userMapper, ReleasePrepService releasePrep,
-                         RequirementMapper requirementMapper) {
+                         RequirementMapper requirementMapper, RequirementDocMapper docMapper,
+                         VersionTestService versionTestService) {
         this.taskQuery = taskQuery;
         this.myWorkMapper = myWorkMapper;
         this.projectAccess = projectAccess;
@@ -53,6 +61,8 @@ public class MyWorkService {
         this.userMapper = userMapper;
         this.releasePrep = releasePrep;
         this.requirementMapper = requirementMapper;
+        this.docMapper = docMapper;
+        this.versionTestService = versionTestService;
     }
 
     /**
@@ -61,7 +71,10 @@ public class MyWorkService {
      * <p>pending 是工作项并集（同一工作项既负责又测试只算一次）加待评审需求；
      * claimable 是旧口径里「无人认领、我能领取」的部分，只给次级入口提示，不进页签数字。
      */
-    public Map<String, Object> counts(String workspaceId, String userId) {
+    public Map<String, Object> counts(String workspaceId, String userId,
+                                      int createdRecentDays, int watchedRecentDays) {
+        int createdDays = windowDays(createdRecentDays);
+        int watchedDays = windowDays(watchedRecentDays);
         String displayName = displayName(userId);
         /* 工作项跨空间：与 /api/my-tasks 同一口径 */
         int pendingTasks = taskQuery.countMyWork(userId, displayName, "pending", false, true);
@@ -69,21 +82,40 @@ public class MyWorkService {
         int testCount = taskQuery.countMyWork(userId, displayName, "test", true, true);
         int claimableBase = taskQuery.countMyWork(userId, displayName, "test", false, true);
         int claimable = Math.max(0, claimableBase - testCount);
-        int watchedTasks = taskQuery.countMyWork(userId, displayName, "watch", false, false);
+        /* 我关注 / 我发起：徽标只算未结束；再按近 30 天窗口反推窗口内已结束数（列表默认口径） */
+        int watchedTasks = taskQuery.countMyWork(userId, displayName, "watch", false, true);
+        int watchedTasksWindow = taskQuery.countMyWork(userId, displayName, "watch", false, false, watchedDays);
+        int watchedTasksRecentClosed = Math.max(0, watchedTasksWindow - watchedTasks);
         /* 我发起的工作项：跨空间，与 /api/my-tasks?view=created 同一口径 */
-        int createdTasks = taskQuery.countMyWork(userId, displayName, "created", false, false);
+        int createdTasks = taskQuery.countMyWork(userId, displayName, "created", false, true);
+        int createdTasksWindow = taskQuery.countMyWork(userId, displayName, "created", false, false, createdDays);
+        int createdTasksRecentClosed = Math.max(0, createdTasksWindow - createdTasks);
 
         /* 需求限定当前空间 */
         MyDemandQuery created = demandQuery(workspaceId, userId, displayName, "created");
+        created.setActiveOnly(true);
         int createdCount = myWorkMapper.countMyDemands(created);
+        MyDemandQuery createdWindow = demandQuery(workspaceId, userId, displayName, "created");
+        createdWindow.setRecentDays(createdDays);
+        int createdRecentClosed = Math.max(0, myWorkMapper.countMyDemands(createdWindow) - createdCount);
         int createdNameOnly = 0;
         if (displayName != null) {
             MyDemandQuery nameOnly = demandQuery(workspaceId, userId, displayName, "created");
             nameOnly.setNameOnlyCount(true);
+            nameOnly.setActiveOnly(true);
             createdNameOnly = myWorkMapper.countMyDemands(nameOnly);
         }
-        int watchedDemands = myWorkMapper.countMyDemands(demandQuery(workspaceId, userId, displayName, "watch"));
+        MyDemandQuery watched = demandQuery(workspaceId, userId, displayName, "watch");
+        watched.setActiveOnly(true);
+        int watchedDemands = myWorkMapper.countMyDemands(watched);
+        MyDemandQuery watchedWindow = demandQuery(workspaceId, userId, displayName, "watch");
+        watchedWindow.setRecentDays(watchedDays);
+        int watchedDemandsRecentClosed = Math.max(0, myWorkMapper.countMyDemands(watchedWindow) - watchedDemands);
         int watchedPlans = releasePrep.countMyWatchedPlans(workspaceId, userId);
+        /* 文档收藏与「我关注的」同属只读关注：可见性口径与文档列表一致 */
+        int watchedDocs = docMapper.countFavoriteVisible(workspaceId, null, null, false, null,
+                projectAccess.viewerScope(workspaceId, userId), userId,
+                ProjectAccessService.isPrivileged(projectAccess.roleOf(workspaceId, userId)));
         int reviewCount = myWorkMapper.countMyDemands(demandQuery(workspaceId, userId, displayName, "review"));
 
         /* 待我执行：测试计划执行人是我、未完成；只算当前空间 */
@@ -103,15 +135,21 @@ public class MyWorkService {
         pending.put("review", reviewCount);
         pending.put("plans", planCount);
         pending.put("milestones", milestoneCount);
+        /* 待我接收：收件人是我、尚未接收的版本提测单 */
+        pending.put("testSubmissions", versionTestService.countMyPending(userId, workspaceId));
 
         Map<String, Object> res = new LinkedHashMap<String, Object>();
         res.put("pending", pending);
         res.put("created", createdCount);
+        res.put("createdRecentClosed", createdRecentClosed);
         res.put("createdTasks", createdTasks);
-        res.put("watched", watchedTasks + watchedDemands + watchedPlans);
+        res.put("createdTasksRecentClosed", createdTasksRecentClosed);
+        res.put("watched", watchedTasks + watchedDemands + watchedPlans + watchedDocs);
+        res.put("watchedRecentClosed", watchedTasksRecentClosed + watchedDemandsRecentClosed);
         res.put("watchedTasks", watchedTasks);
         res.put("watchedDemands", watchedDemands);
         res.put("watchedPlans", watchedPlans);
+        res.put("watchedDocs", watchedDocs);
         res.put("claimable", claimable);
         res.put("projectCount", projectCount);
         res.put("reviewAvailable", reviewAvailable(workspaceId, userId));
@@ -294,6 +332,8 @@ public class MyWorkService {
         q.setViewerId(src.getViewerId());
         q.setTestWritable(src.isTestWritable());
         q.setNameOnlyCount(src.isNameOnlyCount());
+        q.setRecentDays(src.getRecentDays());
+        q.setActiveOnly(src.isActiveOnly());
         return q;
     }
 
@@ -316,6 +356,11 @@ public class MyWorkService {
     private String displayName(String userId) {
         AppUser me = userMapper.selectById(userId);
         return me == null ? null : Texts.trimToNull(me.getDisplayName());
+    }
+
+    /** 0=全部；非法或过大值收敛到 1–365 天 */
+    private static int windowDays(int days) {
+        return days <= 0 ? 0 : Math.min(days, MAX_RECENT_DAYS);
     }
 
     /** 批量回填提交人显示名：created_by 可能是账号 ID，也可能是历史显示名 */

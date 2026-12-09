@@ -132,16 +132,17 @@ public class TaskQueryService {
 
     public MyTasksPage myTasksPage(String userId, String displayName, boolean openOnly, boolean testScope,
                                    BoardQuery query, int offset, int limit) {
-        return myTasksPage(userId, displayName, openOnly, testScope, null, false, query, offset, limit);
+        return myTasksPage(userId, displayName, openOnly, testScope, null, false, 0, query, offset, limit);
     }
 
     /**
      * 个人工作台：view=dev / test / watch / pending / created。
      * strictTest=true 时测试队列只含测试负责人是我，不含可领取项；
-     * created 取创建人是我，跨空间且不过滤终态。
+     * created 取创建人是我，跨空间；recentDays>0 时已结束项只保留最近 N 天内的。
      */
     public MyTasksPage myTasksPage(String userId, String displayName, boolean openOnly, boolean testScope,
-                                   String view, boolean strictTest, BoardQuery query, int offset, int limit) {
+                                   String view, boolean strictTest, int recentDays,
+                                   BoardQuery query, int offset, int limit) {
         MyTasksQuery pageQuery = new MyTasksQuery();
         pageQuery.setUserId(userId);
         pageQuery.setDisplayName(displayName);
@@ -149,6 +150,9 @@ public class TaskQueryService {
         pageQuery.setTestScope(testScope);
         pageQuery.setView(view);
         pageQuery.setStrictTest(strictTest);
+        pageQuery.setRecentDays(recentDays);
+        /* 稍后只从待我处理 / 开发 / 测试队列隐藏；我发起的 / 我关注的要留痕 */
+        pageQuery.setExcludeSnoozed(queueView(view));
         pageQuery.setQ(Texts.trimToNull(query.getQ()));
         pageQuery.setTestOwners(query.getTestOwners());
         pageQuery.setPris(query.getPris());
@@ -203,6 +207,12 @@ public class TaskQueryService {
 
     /** 个人工作台计数：与列表共用 myTasksWhere，不加载明细。 */
     public int countMyWork(String userId, String displayName, String view, boolean strictTest, boolean openOnly) {
+        return countMyWork(userId, displayName, view, strictTest, openOnly, 0);
+    }
+
+    /** recentDays>0：已结束项只算最近 N 天内的；与 /api/my-tasks?recent= 同一口径。 */
+    public int countMyWork(String userId, String displayName, String view, boolean strictTest,
+                           boolean openOnly, int recentDays) {
         MyTasksQuery query = new MyTasksQuery();
         query.setUserId(userId);
         query.setDisplayName(displayName);
@@ -210,7 +220,14 @@ public class TaskQueryService {
         query.setView(view);
         query.setStrictTest(strictTest);
         query.setTestScope("test".equals(view));
+        query.setRecentDays(recentDays);
+        query.setExcludeSnoozed(queueView(view));
         return taskMapper.countMyTasks(query);
+    }
+
+    /** 个人页签里属于「待我处理」的队列：稍后中的条目先不出现 */
+    private static boolean queueView(String view) {
+        return view == null || "dev".equals(view) || "test".equals(view) || "pending".equals(view);
     }
 
     /* ==================== 查询 ==================== */

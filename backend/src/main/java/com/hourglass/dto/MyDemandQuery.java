@@ -35,6 +35,10 @@ public class MyDemandQuery {
     private boolean testWritable;
     /** 只统计“仅显示名匹配”的条数，用于 matchedByNameOnly 提示 */
     private boolean nameOnlyCount;
+    /** created/watch 的时间窗：>0 时已结束需求只保留最近 N 天有更新的；0=全部 */
+    private int recentDays;
+    /** 只算未结束（进行中）；用于页签徽标与窗口内已结束数反推 */
+    private boolean activeOnly;
 
     public boolean isCreatedView() {
         return "created".equals(view);

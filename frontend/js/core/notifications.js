@@ -7,6 +7,7 @@ import { dueText, rt, state, taskCacheExtra } from "./state.js";
 import { openTaskById } from "./task-actions.js";
 import { UI, esc, toast } from "./ui.js";
 import { askSwitchWorkspace, wsNameById } from "../views/mine.js";
+import { openReminderModal } from "./reminders.js";
 import { priTagHTML } from "../lib/format.js";
 
 var NOTIFY_ICON = {
@@ -57,7 +58,9 @@ function isMentionNotice(x){
 }
 /* typeCounts 是服务端按当前筛选返回的类型全量计数：列表只加载一页，不能拿 items 回算 */
 var notifyState = {unread:0, total:0, mentions:0, items:[], loading:false, hasMore:false, typeCounts:null,
-  expanded:{}, watch:{}, received:{}};
+  error:false, expanded:{}, watch:{}, received:{}};
+/* 行内「⋯」菜单按通知 id 回查行模型与聚合 id 组，菜单里不再重复拼数据属性 */
+var noticeModels = {};
 /* 正文最多两行：报告与发布准备需要看全时给「展开」，不改变其他类型的紧凑列表 */
 var EXPANDABLE_TYPES = { weekly_report:1, version_report:1, release_prep:1 };
 var noticeMutationSeq = 0, unreadReqSeq = 0, noticeListReqSeq = 0;
@@ -70,6 +73,8 @@ var bubbleTimer = null;
 var lastBubbleId = 0;
 try{ lastBubbleId = parseInt(sessionStorage.getItem("ds.lastUnreadId") || "0", 10) || 0; }catch(e){ /* 受限环境忽略 */ }
 var deadlineGroups = {over:[], today:[], soon:[]};
+/* 三组到期提醒分别可能失败：失败组给「无法获取 + 重试」，不能并入空态说「节奏健康」 */
+var deadlineFailed = {over:false, today:false, soon:false};
 try{ rt.alertTab = localStorage.getItem("ds.alertTab") === "due" ? "due" : "notice"; }
 catch(e){ rt.alertTab = "notice"; }
 /* 通知筛选：全部 / 未读 / 提及（提及=有人 @ 到我） */
@@ -161,7 +166,10 @@ function loadUnread(force){
     updateBellTitle();
     syncMessagesReadAllButton();
     if(changed){
-      if(!$("alertPanel").hidden && rt.alertTab === "notice") loadNoticeList();
+      /* 其他端已读/新消息只会改计数：列表正被看着时一并重排，别让计数变了列表还是旧的 */
+      var panel = $("alertPanel");
+      var watching = !!panel && !panel.hidden;
+      if(rt.alertTab === "notice" && (watching || document.body.dataset.view === "messages")) loadNoticeList();
       if(n > prev) maybeUnreadBubble();
     }
   }).catch(function(){ /* 通知是增强能力：失败静默，不打扰用户 */ });
@@ -185,7 +193,7 @@ function alertCenterHTML(isPage){
   if(!isPage && document.body.dataset.view !== "messages") foot += '<button class="btn sm" type="button" data-ap-all title="打开消息中心，与这个面板同一份数据">查看全部</button>';
   if(rt.alertTab === "notice"){
     /* 消息页把「一键已读」放到页头常驻；浮层面板仍放在底部，按未读数显隐 */
-    if(!isPage && unread > 0) foot += '<button class="btn sm soft" type="button" data-ap-readall>' + icon("check", 13) + '全部标为已读</button>';
+    if(!isPage && unread > 0 && !notifyState.error) foot += '<button class="btn sm soft" type="button" data-ap-readall>' + icon("check", 13) + '全部标为已读</button>';
   }else if(rt.currentWs && rt.currentWs.myRole === "owner"){
     foot += '<button class="btn sm" type="button" data-ap-test>在空间中测试推送</button>';
   }
@@ -277,6 +285,7 @@ function msgPageListHTML(){
   if(notifyState.loading && !notifyState.items.length) return UI.skeletonRows(5);
   var items = msgPageItems();
   if(!items.length){
+    if(notifyState.error) return noticeErrorHTML();
     var what = rt.noticeFilter === "mention" ? "没有 @ 到我的通知" : (rt.noticeFilter === "unread" ? "没有未读通知" : "还没有通知");
     var sub = rt.noticeFilter === "all" ? "工作项到点提醒、评论与指派都会出现在这里" : "切换「全部」查看历史通知";
     var c = state.board ? state.board.counts : null;
@@ -286,7 +295,29 @@ function msgPageListHTML(){
     return '<div class="ap-empty">' + icon("checkCircle", 22) + '<div style="margin-top:6px">' + what + '</div>'
       + '<div class="ap-empty-sub">' + sub + '</div></div>';
   }
-  return noticeGroupsHTML(items);
+  /* 全部 / 提及我 里未读与已读混排时，只用 5px 圆点区分太弱：点开一条后它留在原处，看起来仍像未读。
+     按铃铛面板同一口径分成「未读 / 已读」两段，点开即离开未读段；未读范围本身只有未读，不再重复分段。 */
+  return rt.noticeFilter === "unread" ? noticeGroupsHTML(items) : noticeSplitHTML(items);
+}
+/* 未读在前、已读在后；两段内部仍按时间与自然日分组，合并规则不变 */
+function noticeSplitHTML(items){
+  var unread = [], read = [];
+  items.forEach(function(x){ (x.readAt ? read : unread).push(x); });
+  var html = "";
+  if(unread.length){
+    html += '<div class="ap-glabel">未读 ' + unread.length + '</div>' + noticeGroupsHTML(unread);
+  }
+  if(read.length){
+    html += '<div class="ap-glabel"' + (unread.length ? ' style="margin-top:6px"' : '') + '>已读</div>' + noticeGroupsHTML(read);
+  }
+  return html;
+}
+/* 加载失败与「一条都没有」是两件事：前者给重试入口，别让人以为消息丢了 */
+function noticeErrorHTML(title, sub){
+  return '<div class="ap-empty" role="alert">' + icon("alertCircle", 22) +
+    '<div style="margin-top:6px">' + esc(title || "无法加载通知") + '</div>' +
+    '<div class="ap-empty-sub">' + esc(sub || "网络异常，请稍后重试") + '</div>' +
+    '<button class="btn sm" type="button" data-ap-retry style="margin-top:10px">重试</button></div>';
 }
 function setAlertTab(next){
   next = next === "due" ? "due" : "notice";
@@ -306,17 +337,19 @@ function syncMessagesPageHead(){
   var ws = (rt.currentWs && rt.currentWs.name) || "";
   if(titleEl) titleEl.textContent = "消息中心";
   if(sub){
-    sub.textContent = (ws ? ws + " / " : "") + (unread
-      ? ("未读 " + unread + " 中包含提及 " + mentions + " · 顶栏铃铛只显示最近 5 条，完整记录在这里")
-      : ("已全部读完，共 " + total + " 条 · 顶栏铃铛只显示最近 5 条，完整记录在这里"));
+    sub.textContent = (ws ? ws + " / " : "") + (notifyState.error
+      ? "通知暂时无法加载，请稍后重试"
+      : (unread
+        ? ("未读 " + unread + " 中包含提及 " + mentions + " · 顶栏铃铛只显示最近 5 条，完整记录在这里")
+        : ("已全部读完，共 " + total + " 条 · 顶栏铃铛只显示最近 5 条，完整记录在这里")));
   }
   if(pill){
-    pill.hidden = !unread;
+    pill.hidden = !unread || notifyState.error;
     pill.textContent = unread ? ("未读 " + (unread > 99 ? "99+" : unread)) : "";
   }
   if(acts){
     acts.innerHTML = '<button class="btn" type="button" data-msg-prefs>通知偏好</button>'
-      + (unread > 0 ? '<button class="btn" type="button" data-ap-readall>' + icon("check", 14) + ' 全部标为已读</button>' : "");
+      + (unread > 0 && !notifyState.error ? '<button class="btn" type="button" data-ap-readall>' + icon("check", 14) + ' 全部标为已读</button>' : "");
     acts.hidden = false;
   }
   if(nw) nw.hidden = true;
@@ -338,19 +371,25 @@ function renderMessagesPage(){
     ? dueGroupsHTML()
     : msgPageListHTML();
   /* 标题与面包屑已由顶栏承担，正文只留状态行：未读数、总数与铃铛口径说明 */
+  var headSub = notifyState.error
+    ? "通知暂时无法加载，请稍后重试"
+    : (unread ? '<span class="msg-unread"><i></i>未读 ' + unread + '</span>' : '')
+      + (unread ? "提及 " + mentions + " 条" : "已全部读完，共 " + total + " 条")
+      + ' · 顶栏铃铛只显示最近 5 条，完整记录在这里';
   var head = '<div class="msg-page-head">'
     + '<div class="msg-page-txt"><span class="msg-page-sub">'
-      + (unread ? '<span class="msg-unread"><i></i>未读 ' + unread + '</span>' : '')
-      + (unread ? "提及 " + mentions + " 条" : "已全部读完，共 " + total + " 条")
-      + ' · 顶栏铃铛只显示最近 5 条，完整记录在这里</span></div>'
+      + headSub + '</span></div>'
     + '<div class="manager-actions"><button class="btn sm" type="button" data-msg-prefs>通知偏好</button>'
       /* 没有未读时不摆一个永远点不动的按钮：页头已写明「已全部读完」 */
-      + (unread > 0 ? '<button class="btn sm" type="button" data-ap-readall>全部标为已读</button>' : '') + '</div></div>';
+      + (unread > 0 && !notifyState.error ? '<button class="btn sm" type="button" data-ap-readall>全部标为已读</button>' : '') + '</div></div>';
   var mainHead = '<div class="msg-main-head"><b>' + scopeLabel + '</b>'
     + (!isDue ? '<div class="msg-chips">' + msgTypeChips() + '</div>' : '<span class="msg-hint">逾期 / 今天到期 / 3 天内 · 点一条打开工作项</span>')
-    + (!isDue ? '<span class="msg-hint">按时间倒序 · 同任务连续消息已合并</span>' : '') + '</div>';
+    + (!isDue ? '<span class="msg-hint">' + (rt.noticeFilter === "unread"
+        ? "按时间倒序 · 同任务连续消息已合并"
+        : "未读在前、已读在后 · 同任务连续消息已合并") + '</span>' : '') + '</div>';
   var foot = isDue ? ""
-    : '<div class="msg-foot"><span>已显示 ' + shown + ' 条' + (notifyState.hasMore ? ' · 还有更多' : '') + ' · 标记已读后立即从「未读」移除</span>'
+    : '<div class="msg-foot"><span>已显示 ' + shown + ' 条' + (notifyState.hasMore ? ' · 还有更多' : '')
+      + ' · ' + (rt.noticeFilter === "unread" ? '标记已读后立即从「未读」移除' : '标记已读后立即移入「已读」') + '</span>'
       + (notifyState.hasMore ? '<button class="btn sm" type="button" data-ap-more>加载更多</button>' : '') + '</div>';
   box.innerHTML = head
     + '<div class="msg-layout"><aside class="msg-rail">'
@@ -433,6 +472,10 @@ function handleNoticeClick(e){
     loadNoticeList({more:true});
     return;
   }
+  if(e.target.closest("[data-ap-retry]")){
+    loadAlertPanel();
+    return;
+  }
   /* 条目动作：展开正文 / 关注计划，都不触发整行跳转 */
   var expandBtn = e.target.closest("[data-apn-expand]");
   if(expandBtn){
@@ -450,6 +493,11 @@ function handleNoticeClick(e){
   var watchBtn = e.target.closest("[data-apn-watch]");
   if(watchBtn){
     togglePlanWatch(watchBtn);
+    return;
+  }
+  var menuBtn = e.target.closest("[data-apn-menu]");
+  if(menuBtn){
+    openNoticeActionMenu(menuBtn);
     return;
   }
   var recvBtn = e.target.closest("[data-apn-recv]");
@@ -572,6 +620,7 @@ function dayLabel(key){
 function noticeListHTML(){
   if(notifyState.loading && !notifyState.items.length) return UI.skeletonRows(4);
   if(!notifyState.items.length){
+    if(notifyState.error) return noticeErrorHTML();
     var dueSub = "工作项到点提醒、评论与指派都会出现在这里";
     var c = state.board ? state.board.counts : null;
     if(c && (c.over || c.today)){
@@ -587,16 +636,8 @@ function noticeListHTML(){
       '<div style="margin-top:6px">' + (rt.noticeFilter === "mention" ? "没有 @ 到我的通知" : "没有未读通知") + '</div>' +
       '<div class="ap-empty-sub">切换「全部」查看历史通知</div></div>';
   }
-  var unread = [], read = [];
-  items.forEach(function(x){ (x.readAt ? read : unread).push(x); });
-  var html = "";
-  if(unread.length){
-    html += '<div class="ap-glabel">未读 ' + unread.length + '</div>' + noticeGroupsHTML(unread);
-  }
-  if(read.length){
-    /* 「已读」是历史，数字既不指向待办也清不掉，标题只作分区用 */
-    html += '<div class="ap-glabel" style="margin-top:6px">已读</div>' + noticeGroupsHTML(read);
-  }
+  /* 「已读」是历史，数字既不指向待办也清不掉，标题只作分区用；与消息页共用同一分段口径 */
+  var html = noticeSplitHTML(items);
   if(notifyState.hasMore){
     html += '<div class="ap-more"><button class="btn sm block" type="button" data-ap-more>加载更多</button></div>';
   }
@@ -650,6 +691,59 @@ var NOTIFY_CHAR = {
 function notifyChar(type){
   return NOTIFY_CHAR[type] || (String(type || "").indexOf("test") === 0 ? "测" : "通");
 }
+/* 通知能直接设为提醒的对象：任务走 refTaskId，其余按 refKind；跨空间的通知不铺入口 */
+var REMIND_KINDS = { task: "task", demand: "demand", doc: "doc", version: "version", test_plan: "test_plan" };
+function remindTargetOf(x){
+  var kind = x.refTaskId ? "task" : x.refKind;
+  var id = x.refTaskId || x.refId;
+  var type = REMIND_KINDS[kind];
+  if(!type || !id) return null;
+  if(x.workspaceId && !(rt.currentWs && x.workspaceId === rt.currentWs.id)) return null;
+  return { type: type, id: id };
+}
+/* 通知行「⋯」：标记已读 / 提醒我（复用对象提醒浮层）/ 打开对象，不改变整行点击的跳转行为 */
+function openNoticeActionMenu(btn){
+  var model = noticeModels[btn.getAttribute("data-apn-menu")];
+  if(!model) return;
+  var x = model.x;
+  var target = remindTargetOf(x);
+  var canOpen = !!(x.refTaskId || (x.type !== "member_removed" && x.refKind && x.refId));
+  var ids = String(model.ids || "").split(",").map(Number).filter(function(n){ return n > 0; });
+  var anyUnread = ids.some(function(nid){
+    return notifyState.items.some(function(n){ return n.id === nid && !n.readAt; });
+  });
+  if(!anyUnread && !target && !canOpen) return;
+  var html = '';
+  if(anyUnread) html += '<button class="menu-item" type="button" data-nact="read">' + icon("check", 14) + '标记已读</button>';
+  if(target) html += '<button class="menu-item" type="button" data-nact="remind">' + icon("clock", 14) + '提醒我</button>';
+  if(canOpen) html += '<button class="menu-item" type="button" data-nact="open">' + icon("extlink", 14) + '打开对象</button>';
+  var el = document.createElement("div");
+  el.className = "menu";
+  el.innerHTML = html;
+  el.addEventListener("click", function(e){
+    var b = e.target.closest("[data-nact]");
+    if(!b) return;
+    /* 标记已读不跳转：只收起菜单，通知面板留在原位，读完还能接着看下一条 */
+    if(b.dataset.nact === "read"){
+      closeMenu(true);
+      markNoticesRead(ids);
+      toast("已标记为已读", "fs");
+      return;
+    }
+    UI.closeAllPops();
+    if(b.dataset.nact === "remind"){
+      openReminderModal({ objectType: target.type, objectId: target.id, objectTitle: x.title });
+      return;
+    }
+    openFromNotification({
+      apn: String(x.id), apnIds: model.ids,
+      apnTask: x.refTaskId || "", apnKind: x.refKind || "", apnRef: x.refId || "",
+      apnSub: x.refSubId || "", apnWs: x.workspaceId || ""
+    });
+  });
+  /* keep：菜单挂在已打开的通知面板上，不要把父面板一起收掉 */
+  var closeMenu = UI.openPop(el, btn, { keep: true, onClose: function(){ el.remove(); } });
+}
 function noticeItemHTML(g){
   var x = g.lead;
   var count = g.items.length;
@@ -669,6 +763,9 @@ function noticeItemHTML(g){
   if(x.type === "version_test_submission" && x.refKind === "version_test_submission" && x.refId && !x.readAt){
     acts += '<button class="apn-act" type="button" data-apn-recv="' + esc(x.refId) + '">接收</button>';
   }
+  var remindTarget = remindTargetOf(x);
+  var canOpen = !!(x.refTaskId || (x.type !== "member_removed" && x.refKind && x.refId));
+  noticeModels[x.id] = { x: x, ids: ids };
   var watchable = x.type === "release_prep" && x.refKind === "release_plan" && x.refId
     && rt.currentWs && x.workspaceId === rt.currentWs.id;
   var watching = watchable ? notifyState.watch[x.refId] : undefined;
@@ -696,16 +793,30 @@ function noticeItemHTML(g){
       (meta.length ? '<span class="apn-meta">' + esc(meta.join(" · ")) + '</span>' : "") +
     '</span>' +
     (x.readAt ? "" : '<i class="apn-dot"></i>') +
-    '<span class="apn-time">' + esc(clockOf(x.createdAt)) + '</span>' +
     '</button>' +
+    '<span class="apn-side">' +
+      '<span class="apn-time">' + esc(clockOf(x.createdAt)) + '</span>' +
+      (remindTarget || canOpen
+        ? '<button class="apn-more" type="button" data-apn-menu="' + esc(x.id) + '" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false" title="更多操作">' + icon("more", 15) + '</button>'
+        : '') +
+    '</span>' +
     (acts ? '<div class="apn-acts">' + acts + '</div>' : "") +
   '</div>';
 }
 function dueGroupsHTML(){
   var g = deadlineGroups;
+  var allFailed = deadlineFailed.over && deadlineFailed.today && deadlineFailed.soon;
+  if(allFailed) return noticeErrorHTML("无法获取截止提醒");
   var total = g.over.length + g.today.length + g.soon.length;
+  var anyFailed = deadlineFailed.over || deadlineFailed.today || deadlineFailed.soon;
   var html = "";
-  function group(cls, label, list){
+  function group(cls, label, list, failed){
+    if(failed){
+      html += '<div class="ap-group ' + cls + '"><div class="ap-glabel"><i></i>' + label + '</div>' +
+        '<button class="ap-item ap-item-fail" type="button" data-ap-retry>' +
+        '<span class="apt">无法获取 ' + label + '，点击重试</span></button></div>';
+      return;
+    }
     if(!list.length) return;
     html += '<div class="ap-group ' + cls + '"><div class="ap-glabel"><i></i>' + label + ' ' + list.length + '</div>';
     list.forEach(function(t){
@@ -717,10 +828,13 @@ function dueGroupsHTML(){
     });
     html += '</div>';
   }
-  group("over","已逾期", g.over);
-  group("today","今天到期", g.today);
-  group("soon","3 天内", g.soon);
-  if(!total){
+  group("over","已逾期", g.over, deadlineFailed.over);
+  group("today","今天到期", g.today, deadlineFailed.today);
+  group("soon","3 天内", g.soon, deadlineFailed.soon);
+  if(!total && anyFailed){
+    html += '<div class="ap-item-fail-note">部分提醒加载失败，数字可能偏少</div>';
+  }
+  if(!total && !anyFailed){
     html += '<div class="ap-empty">' + icon("checkCircle", 22) + '<div style="margin-top:6px">节奏健康，没有逾期或临期工作项</div></div>';
   }
   return html;
@@ -735,6 +849,7 @@ function loadNoticeList(opts){
   if(append && notifyState.loading) return Promise.resolve();
   var req = ++noticeListReqSeq, mutation = noticeMutationSeq;
   notifyState.loading = true;
+  if(!append) notifyState.error = false;
   if(!append && !notifyState.items.length) renderAlertPanel();
   /* 服务端按 all/unread/mention 过滤，并返回全量计数，避免「加载 200 条再本地数」失真 */
   return API.getGlobal("/api/notifications", {
@@ -744,6 +859,7 @@ function loadNoticeList(opts){
   }).then(function(d){
     if(req !== noticeListReqSeq || mutation !== noticeMutationSeq) return;
     notifyState.loading = false;
+    notifyState.error = false;
     var rows = (d && d.items) || [];
     notifyState.items = append ? notifyState.items.concat(rows) : rows;
     notifyState.hasMore = !!(d && d.hasMore) && rows.length > 0;
@@ -758,8 +874,19 @@ function loadNoticeList(opts){
   }).catch(function(){
     if(req !== noticeListReqSeq || mutation !== noticeMutationSeq) return;
     notifyState.loading = false;
-    if(append){ renderAlertPanel(); return; }
-    notifyState.items = [];
+    if(append){
+      /* 追加失败保留已加载内容，只提示这一次没取到更多 */
+      renderAlertPanel();
+      toast("更多通知加载失败，请稍后重试", "warn");
+      return;
+    }
+    /* 失败不能伪装成空态：已有内容保留并提示；没有内容时进入错误态，给重试入口 */
+    if(notifyState.items.length){
+      renderAlertPanel();
+      toast("通知刷新失败，当前显示上次加载的内容", "warn");
+      return;
+    }
+    notifyState.error = true;
     notifyState.hasMore = false;
     notifyState.typeCounts = null;
     renderAlertPanel();
@@ -779,6 +906,7 @@ function setNoticeFilter(f){
   try{ localStorage.setItem("ds.noticeFilter", f); }catch(e){ /* 受限环境忽略 */ }
   notifyState.items = [];
   notifyState.typeCounts = null;
+  notifyState.error = false;
   notifyState.loading = true;
   renderAlertPanel();
   loadNoticeList();
@@ -817,11 +945,12 @@ function loadDeadlineGroups(){
     return API.get("/api/tasks/list", {due: due, sort:"due"}).then(function(d){
       var items = (d.items || []).slice(0, 5);
       items.forEach(function(t){ taskCacheExtra[t.id] = t; });
-      return items;
-    }).catch(function(){ return []; });
+      return {items:items, failed:false};
+    }).catch(function(){ return {items:[], failed:true}; });
   }
   return Promise.all([fetchGroup("over"), fetchGroup("today"), fetchGroup("soon")]).then(function(r){
-    deadlineGroups = {over:r[0], today:r[1], soon:r[2]};
+    deadlineGroups = {over:r[0].items, today:r[1].items, soon:r[2].items};
+    deadlineFailed = {over:r[0].failed, today:r[1].failed, soon:r[2].failed};
     renderAlertPanel();
   });
 }
@@ -1059,15 +1188,11 @@ function handleGoLink(){
   if(!routeNotificationLink(kind, id, type, sub)) return fallback("暂时无法识别这条链接");
   return Promise.resolve(true);
 }
-function openFromNotification(ds){
-  var taskId = ds.apnTask || "";
-  var refKind = ds.apnKind || "";
-  var refId = ds.apnRef || "";
-  var refSub = ds.apnSub || "";
-  var wsId = ds.apnWs || "";
-  var ids = String(ds.apnIds || ds.apn || "").split(",").map(Number).filter(function(n){ return n > 0; });
+/* 把一组通知标记为已读：列表与徽标先乐观更新，服务端失败再退回未读。
+   通知行点开与行内「⋯ → 标记已读」共用，避免两套计数口径。返回组内第一条用于跳转。 */
+function markNoticesRead(ids){
   var item = null;
-  var marked = 0, markedMentions = 0, markedTypes = [];
+  var marked = 0, markedMentions = 0, markedTypes = [], markedItems = [];
   /* 聚合条目一次标掉组内全部通知，避免点开任务后还剩一串未读 */
   ids.forEach(function(nid){
     for(var i = 0; i < notifyState.items.length; i++){
@@ -1075,11 +1200,12 @@ function openFromNotification(ds){
       if(n.id !== nid) continue;
       if(!item) item = n;
       if(!n.readAt){
+        var mention = isMentionNotice(n);
         n.readAt = new Date().toISOString();
         marked++;
-        if(isMentionNotice(n)) markedMentions++;
+        if(mention) markedMentions++;
         markedTypes.push(n.type);
-        API.postGlobal("/api/notifications/" + nid + "/read").catch(function(){ /* 已读失败不阻断打开 */ });
+        markedItems.push({n:n, mention:mention, type:n.type, id:nid});
       }
       break;
     }
@@ -1093,7 +1219,39 @@ function openFromNotification(ds){
     renderBellBadge();
     updateBellTitle();
     renderAlertPanel();
+    /* 已读是乐观更新：服务端失败要把这一批退回未读，否则刷新后又变回未读 */
+    Promise.all(markedItems.map(function(x){
+      return API.postGlobal("/api/notifications/" + x.id + "/read").then(function(){ return true; }, function(){ return false; });
+    })).then(function(ok){
+      var failed = markedItems.filter(function(x, i){ return !ok[i]; });
+      if(!failed.length) return;
+      failed.forEach(function(x){
+        x.n.readAt = null;
+        /* 类型计数只在「未读」筛选下被扣减过，按同口径加回 */
+        if(rt.noticeFilter === "unread" && notifyState.typeCounts){
+          notifyState.typeCounts[x.type] = (Number(notifyState.typeCounts[x.type]) || 0) + 1;
+        }
+      });
+      var failedMentions = failed.filter(function(x){ return x.mention; }).length;
+      notifyState.unread += failed.length;
+      if(failedMentions > 0) notifyState.mentions += failedMentions;
+      renderBellBadge();
+      updateBellTitle();
+      renderAlertPanel();
+      toast("标记已读失败，已恢复为未读", "warn");
+      loadUnread(true);
+    });
   }
+  return item;
+}
+function openFromNotification(ds){
+  var taskId = ds.apnTask || "";
+  var refKind = ds.apnKind || "";
+  var refId = ds.apnRef || "";
+  var refSub = ds.apnSub || "";
+  var wsId = ds.apnWs || "";
+  var ids = String(ds.apnIds || ds.apn || "").split(",").map(Number).filter(function(n){ return n > 0; });
+  var item = markNoticesRead(ids);
   var canDeepLink = !!taskId || !!(refKind && refId);
   if(!canDeepLink){
     toast(item && item.body ? item.body : (item ? item.title : "已读"));

@@ -58,6 +58,24 @@ import { icon } from "./icons.js";
     el.appendChild(bar);
 
     wrap.appendChild(el);
+    /* 同一文案不叠第二张；可撤销提示不按文案合并——每条撤销对应不同对象，合并会丢撤销入口 */
+    Array.prototype.slice.call(wrap.children).forEach(function(node){
+      if(node === el) return;
+      if(node.querySelector(".tact")) return;
+      var m = node.querySelector(".tmsg");
+      if(m && m.textContent === msg) wrap.removeChild(node);
+    });
+    /* 普通提示最多 2 张，撤销提示单独保留最多 2 张且不被普通提示挤掉；
+       两种并存时总量放宽到 3 张，超过先淘汰最早的普通提示 */
+    var plain = [], act = [];
+    Array.prototype.slice.call(wrap.children).forEach(function(node){
+      (node.querySelector(".tact") ? act : plain).push(node);
+    });
+    while(plain.length > 2) wrap.removeChild(plain.shift());
+    while(act.length > 2) wrap.removeChild(act.shift());
+    while(plain.length + act.length > 3){
+      wrap.removeChild((plain.length ? plain : act).shift());
+    }
 
     var ms = timeout || DURATION[kind] || 3000;
     bar.style.transition = "width " + ms + "ms linear";
@@ -368,13 +386,15 @@ import { icon } from "./icons.js";
    * 动态新建的元素 hidden 本来就是 false，用它判断会导致浮层永远打不开。
    * @param {HTMLElement} el     浮层元素（.menu / .ws-menu）
    * @param {HTMLElement} anchor 触发按钮
-   * @param {{onClose:Function, align:string, width:number}} [opts]
+   * @param {{onClose:Function, align:string, width:number, keep:boolean}} [opts]
+   *   keep=true 表示嵌套在已有浮层里（如通知行的⋯菜单）：不收起父面板，
+   *   否则锚点随面板一起消失，菜单会飘到视口中间，看不出是从哪一行点出来的。
    */
   function openPop(el, anchor, opts) {
     if (!el || !anchor) return;
     opts = opts || {};
     if (el.__popOpen) { return; } // 已展开
-    closeAllPops();
+    if (!opts.keep) closeAllPops();
     el.__popOpen = true;
     el.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
@@ -459,6 +479,8 @@ import { icon } from "./icons.js";
     place();
 
     function onDown(e) {
+      /* 只有最上层浮层响应外部点击：嵌套菜单打开时，点菜单不该把父面板一起带走 */
+      if (openPops.length && openPops[openPops.length - 1] !== rec) return;
       if (el.contains(e.target) || anchor.contains(e.target)) return;
       var onBackdrop = backdropOf(e.target);
       close();

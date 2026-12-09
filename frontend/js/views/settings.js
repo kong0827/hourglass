@@ -996,7 +996,11 @@ function renderMemberRows(){
   if(titleHint) titleHint.textContent = isManager ? "（仅展示）" : "（只读）";
   if(rt.currentWs.type === "shared"){
     var tools = $("memberTools");
-    if(tools) tools.innerHTML = isManager ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>' : "";
+    if(tools) tools.innerHTML = isManager
+      ? '<button class="btn sm" type="button" data-member-label-options>管理公司、部门与角色候选</button>'
+        + '<button class="btn sm" type="button" data-env-options>管理执行环境候选</button>'
+        + '<button class="btn sm" type="button" data-dict-options>管理字段候选项</button>'
+      : "";
   }
   if(!rows.length){
     wsMemberList.innerHTML = '<div class="foot-note" style="padding:14px 12px">没有符合条件的成员。</div>';
@@ -1872,7 +1876,9 @@ function bindMemberFilters(){
   /* 工具条在成员列表之外：#memberTools 里的按钮不会被 wsMemberList 的点击委托收到 */
   var tools = $("memberTools");
   if(tools) tools.addEventListener("click", function(e){
-    if(e.target.closest("[data-member-label-options]")) openMemberLabelOptions();
+    if(e.target.closest("[data-member-label-options]")){ openMemberLabelOptions(); return; }
+    if(e.target.closest("[data-env-options]")){ openEnvOptions(); return; }
+    if(e.target.closest("[data-dict-options]")) openDictOptions();
   });
 }
 bindMemberFilters();
@@ -2042,6 +2048,138 @@ function openMemberLabelOptions(){
   });
 }
 window.addEventListener("ds:open-member-label-options", openMemberLabelOptions);
+
+/* 执行环境候选（空间级字典）：清理成员在下拉里「＋ 新增」出来的值；内置预设不在此维护 */
+function openEnvOptions(){
+  if(!canManageMemberLabels()){ toast("仅空间主或管理员可维护执行环境候选", "warn"); return; }
+  var wsId = rt.currentWs.id;
+  var layer = memberLabelLayer("执行环境候选",
+    "成员在执行 / 发现环境下拉里点「＋ 新增」的值会进入这里，可在此清理；只影响候选建议，不改历史执行记录与权限。",
+    '<section class="cand-sect"><div class="cand-head"><label>空间共享候选</label>'
+      + '<span class="cand-count" data-env-count></span></div>'
+      + '<div class="tag-input-wrap cand-editor" data-env-list></div>'
+      + '<p class="cand-note">内置常用预设（Chrome / Safari / 微信等）不在此列表，也不能删除。</p></section>');
+  var listBox = layer.querySelector("[data-env-list]"), count = layer.querySelector("[data-env-count]");
+  var err = layer.querySelector("[data-label-error]"), submit = layer.querySelector('[type="submit"]');
+  if(submit) submit.textContent = "完成";
+  var current = [], busy = false;
+  function setErr(text, isError){ err.textContent = text || ""; err.classList.toggle("is-error", !!isError); }
+  function render(list){
+    listBox.querySelectorAll(".tag,.foot-note").forEach(function(el){ el.remove(); });
+    count.textContent = list.length ? list.length + " 项" : "暂无";
+    if(!list.length){
+      var empty = document.createElement("span");
+      empty.className = "foot-note";
+      empty.textContent = "还没有自定义候选；成员在下拉里新增后会出现在这里。";
+      listBox.appendChild(empty);
+      return;
+    }
+    list.forEach(function(name, i){
+      var chip = document.createElement("span");
+      chip.className = "tag cand-chip"; chip.title = name;
+      chip.innerHTML = '<span class="ct">' + esc(name) + '</span>'
+        + '<button class="x" type="button" data-env-del="' + i + '" aria-label="移除 ' + esc(name) + '">' + icon("close", 10) + '</button>';
+      listBox.appendChild(chip);
+    });
+  }
+  function load(){
+    setErr("加载中…");
+    API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/env-options").then(function(list){
+      current = Array.isArray(list) ? list : []; render(current); setErr("");
+    }).catch(function(ex){ setErr(ex.message || "加载失败，请关闭后重试", true); });
+  }
+  listBox.addEventListener("click", function(e){
+    var del = e.target.closest("[data-env-del]");
+    if(!del || busy) return;
+    var name = current[Number(del.dataset.envDel)];
+    if(!name) return;
+    busy = true; del.disabled = true; setErr("删除中…");
+    API.del("/api/workspaces/" + encodeURIComponent(wsId) + "/env-options?name=" + encodeURIComponent(name)).then(function(list){
+      busy = false;
+      current = Array.isArray(list) ? list : current.filter(function(x){ return x !== name; });
+      render(current); setErr("");
+      toast("已移除候选「" + name + "」", "fs");
+      /* 已打开的环境输入框要重新取一次服务端字典 */
+      window.dispatchEvent(new CustomEvent("ds:env-options-changed", { detail:{ workspaceId:wsId, force:true } }));
+    }).catch(function(ex){
+      busy = false; del.disabled = false;
+      setErr(ex.message || "删除失败，请重试", true);
+    });
+  });
+  layer.querySelector("form").addEventListener("submit", function(e){
+    e.preventDefault(); UI.closeModal(layer);
+  });
+  render([]); load();
+}
+/* 字段候选项（文档类型 / 用例类型 / 适用阶段 / 缺陷严重度 / 需求类型）：
+   成员在各自下拉里新增，空间主 / 管理员在此清理；内置预设不在列表里 */
+var DICT_KINDS = ["doc_type", "case_type", "case_stage", "severity", "demand_kind"];
+var DICT_LABELS = { doc_type:"文档类型", case_type:"用例类型", case_stage:"适用阶段", severity:"缺陷严重度", demand_kind:"需求类型" };
+function openDictOptions(){
+  if(!canManageMemberLabels()){ toast("仅空间主或管理员可维护字段候选项", "warn"); return; }
+  var wsId = rt.currentWs.id;
+  var layer = memberLabelLayer("字段候选项",
+    "成员在文档、用例、缺陷、需求的下拉里点「＋ 新增」的值会进入这里，可在此清理；只影响候选建议，不改历史数据与权限。",
+    DICT_KINDS.map(function(kind){
+      return '<section class="cand-sect"><div class="cand-head"><label>' + esc(DICT_LABELS[kind]) + '</label>'
+        + '<span class="cand-count" data-dict-count="' + kind + '"></span></div>'
+        + '<div class="tag-input-wrap cand-editor" data-dict-list="' + kind + '"></div></section>';
+    }).join("")
+    + '<p class="cand-note">内置预设（需求文档 / 功能 / 冒烟 / 阻断 / 新功能等）不在此列表，也不能删除。</p>');
+  var err = layer.querySelector("[data-label-error]"), submit = layer.querySelector('[type="submit"]');
+  if(submit) submit.textContent = "完成";
+  var data = {}, busy = false;
+  function setErr(text, isError){ err.textContent = text || ""; err.classList.toggle("is-error", !!isError); }
+  function renderKind(kind){
+    var listBox = layer.querySelector('[data-dict-list="' + kind + '"]');
+    var count = layer.querySelector('[data-dict-count="' + kind + '"]');
+    var list = data[kind] || [];
+    listBox.innerHTML = "";
+    count.textContent = list.length ? list.length + " 项" : "暂无";
+    if(!list.length){
+      var empty = document.createElement("span");
+      empty.className = "foot-note";
+      empty.textContent = "还没有自定义候选。";
+      listBox.appendChild(empty);
+      return;
+    }
+    list.forEach(function(name){
+      var chip = document.createElement("span");
+      chip.className = "tag cand-chip"; chip.title = name;
+      chip.innerHTML = '<span class="ct">' + esc(name) + '</span>'
+        + '<button class="x" type="button" data-dict-del="' + kind + '" data-dict-name="' + esc(name) + '" aria-label="移除 ' + esc(name) + '">' + icon("close", 10) + '</button>';
+      listBox.appendChild(chip);
+    });
+  }
+  function renderAll(){ DICT_KINDS.forEach(renderKind); }
+  function load(){
+    setErr("加载中…");
+    API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/options").then(function(map){
+      data = map || {};
+      renderAll(); setErr("");
+    }).catch(function(ex){ setErr(ex.message || "加载失败，请关闭后重试", true); });
+  }
+  layer.addEventListener("click", function(e){
+    var del = e.target.closest("[data-dict-del]");
+    if(!del || busy) return;
+    var kind = del.dataset.dictDel, name = del.dataset.dictName;
+    if(!kind || !name) return;
+    busy = true; del.disabled = true; setErr("删除中…");
+    API.del("/api/workspaces/" + encodeURIComponent(wsId) + "/options?kind=" + encodeURIComponent(kind)
+      + "&name=" + encodeURIComponent(name)).then(function(map){
+      busy = false;
+      data = map || data;
+      renderAll(); setErr("");
+      toast("已移除" + DICT_LABELS[kind] + "候选「" + name + "」", "fs");
+      window.dispatchEvent(new CustomEvent("ds:options-changed", { detail:{ workspaceId:wsId, force:true } }));
+    }).catch(function(ex){
+      busy = false; del.disabled = false;
+      setErr(ex.message || "删除失败，请重试", true);
+    });
+  });
+  layer.querySelector("form").addEventListener("submit", function(e){ e.preventDefault(); UI.closeModal(layer); });
+  renderAll(); load();
+}
 wsMemberList.addEventListener("change", function(e){
   var sel = e.target.closest("[data-member-role]");
   if(!sel) return;
@@ -5126,7 +5264,7 @@ var SHORTCUT_ROWS = [
   ["g t / g i / g w","跳转：测试 / 逾期与阻塞 / 成员负载"],
   ["g n / g r / g a / g s","跳转：消息 / 周回顾 / 报表 / 设置"],
   ["0 / 1 / 2 / 3","卡片/列表行聚焦时设置优先级 P0–P3"],
-  ["Ctrl/⌘ + K","打开全局搜索：项目、工作项、文档、需求、用例一次搜到"],
+  ["Ctrl/⌘ + K","快速记录一条提醒；在面板里切到「搜索」即可全局搜索项目、工作项、文档、需求、用例"],
   ["/","聚焦顶部工作项搜索框：在支持筛选的视图里直接过滤列表"],
   ["Space","卡片/列表行聚焦时打开详情抽屉"],
   ["D","卡片/列表行聚焦时改期（今天 / 明天 / 一周后＝5 个工作日 / 无期限，或选具体日期）"],

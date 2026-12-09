@@ -78,6 +78,21 @@
         </if>
       </otherwise>
     </choose>
+    <!-- 一键稍后：待我评审里本人推迟过的需求先不出现；我发起的 / 我关注的不排 -->
+    <if test="q.reviewView">
+      AND NOT EXISTS (SELECT 1 FROM work_snooze ws
+                      WHERE ws.workspace_id = d.workspace_id AND ws.user_id = #{q.userId}
+                        AND ws.object_type = 'demand' AND ws.object_id = d.id
+                        AND ws.snooze_until &gt; NOW())
+    </if>
+    <!-- 我发起 / 我关注：进行中全部保留，已结束只留最近 N 天有更新的（需求无 closed_at） -->
+    <if test="q.recentDays > 0 and (q.createdView or q.watchView)">
+      AND (d.status NOT IN ('done', 'closed', 'rej', 'canceled')
+           OR d.updated_at &gt;= DATE_SUB(NOW(), INTERVAL #{q.recentDays} DAY))
+    </if>
+    <if test="q.activeOnly and (q.createdView or q.watchView)">
+      AND d.status NOT IN ('done', 'closed', 'rej', 'canceled')
+    </if>
     <if test="q.status != null"> AND d.status = #{q.status} </if>
     <if test="q.q != null">
       AND (d.title LIKE CONCAT('%', #{q.q}, '%')
@@ -147,6 +162,10 @@
       AND p.executor_user_id = #{userId}
       AND p.status &lt;&gt; 'done'
       AND r.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM work_snooze ws
+                      WHERE ws.workspace_id = p.workspace_id AND ws.user_id = #{userId}
+                        AND ws.object_type = 'test_plan' AND ws.object_id = p.id
+                        AND ws.snooze_until &gt; NOW())
       <!-- 管理员/空间主不受项目不可见限制；普通成员显式 none 则隐藏 -->
       AND (m.role IN ('owner', 'admin')
            OR NOT EXISTS (SELECT 1 FROM project_member pm
@@ -190,6 +209,10 @@
       AND ms.canceled_at IS NULL
       AND ms.achieved_at IS NULL
       AND r.archived_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM work_snooze ws
+                      WHERE ws.workspace_id = ms.workspace_id AND ws.user_id = #{userId}
+                        AND ws.object_type = 'milestone' AND ws.object_id = ms.id
+                        AND ws.snooze_until &gt; NOW())
       AND (m.role IN ('owner', 'admin')
            OR NOT EXISTS (SELECT 1 FROM project_member pm
                           WHERE pm.workspace_id = ms.workspace_id

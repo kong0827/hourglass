@@ -62,6 +62,7 @@ public class MyTasksController {
                                                   @RequestParam(required = false) String dueTo,
                                                   @RequestParam(required = false) String startFrom,
                                                   @RequestParam(required = false) String startTo,
+                                                  @RequestParam(required = false) Integer recent,
                                                   @RequestParam(required = false) Integer offset,
                                                   @RequestParam(required = false) Integer limit) {
         String userId = CurrentUser.id();
@@ -89,8 +90,10 @@ public class MyTasksController {
         int off = offset == null ? 0 : Math.max(0, offset);
         int lim = limit == null ? DEFAULT_LIMIT
                 : Math.max(1, Math.min(TaskQueryService.MY_TASKS_MAX_LIMIT, limit));
+        /* recent：我发起 / 我关注的时间窗（天）；0/缺省=全部历史 */
+        int recentDays = recent == null ? 0 : Math.max(0, recent);
         MyTasksPage page = taskService.myTasksPage(userId, displayName, openOnly, testScope,
-                normalizedView, strictTest, query, off, lim);
+                normalizedView, strictTest, recentDays, query, off, lim);
         int loaded = off + page.getItems().size();
         /* 空页时不能继续 hasMore=true：COUNT 与列表之间被删会导致客户端 offset 不前进 */
         boolean hasMore = !page.getItems().isEmpty() && loaded < page.getTotal();

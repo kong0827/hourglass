@@ -31,6 +31,10 @@ globalThis.localStorage = {
 const holidaysSrc = fs.readFileSync(path.join(ROOT, "holidays.js"), "utf8");
 const saySrc = fs.readFileSync(path.join(ROOT, "sand-say.js"), "utf8")
   .replace(/import \{\s*\$[^}]*\} from "\.\/dom\.js";/, "var $ = function(){ return null; };")
+  /* 沙签有自己的存储与 DOM 落点，模型单测只验证「沙漏说」本身：固定返回没有签 */
+  .replace(/import \{[^}]*\} from "\.\/daily-fortune\.js";/,
+    'var todayFortune = function(){ return null; }; var fortuneLineHTML = function(){ return ""; }; ' +
+    'var fortuneBubbleModel = function(){ return null; }; var fortuneAction = function(){}; var initDailyFortune = function(){};')
   /* 外观设置里的落点提示要读摆件开关；模型单测不加载 side-ornament，固定返回关闭 */
   .replace(/import \{\s*ornamentPrefOn\s*\} from "\.\/side-ornament\.js";/, "var ornamentPrefOn = function(){ return false; };")
   .replace(/from "\.\/holidays\.js"/, 'from "./holidays.mjs"');

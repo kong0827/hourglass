@@ -366,7 +366,7 @@ try{
     ["cut", "copy", "paste", "selectall", "hr", "delpara", "link", "quote"].forEach(act => {
       assert(menu.acts.indexOf(act) !== -1, "右键菜单包含 " + act);
     });
-    assert(/剪切/.test(menu.text) && /粘贴/.test(menu.text) && /水平分割线/.test(menu.text)
+    assert(/剪切/.test(menu.text) && /粘贴/.test(menu.text) && /插入分割线/.test(menu.text)
       && /删除本段/.test(menu.text), "菜单文案正确：" + menu.text.slice(0, 80));
     await evaluate(`document.querySelector('#rdeCtxMenu [data-rde-cm="hr"]').click(); true`);
     await waitFor(`/未保存的修改/.test((document.getElementById("reqDocSaved") || {}).textContent || "")`,

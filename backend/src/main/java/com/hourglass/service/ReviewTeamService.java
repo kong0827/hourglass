@@ -1171,7 +1171,9 @@ public class ReviewTeamService {
         if ("requirement".equals(type)) return "产品需求";
         if ("technical".equals(type)) return "技术方案";
         if ("acceptance".equals(type)) return "测试验收";
-        return "其他";
+        if (type == null || type.trim().isEmpty()) return "其他";
+        /* 空间自定义文档类型原样展示 */
+        return type.trim();
     }
 
     private static String typeLabel(String kind, String type) {

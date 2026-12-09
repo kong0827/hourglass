@@ -385,7 +385,7 @@ function onKey(e){
   trap(e, $("tourCard"));
 }
 
-/* 引导讲的是「版本」发版闭环，只属于版本域：进入这些视图才允许自动弹出与重播 */
+/* 引导讲的是「版本」发版闭环，只属于版本域：这些视图保留重播入口 */
 var VERSION_VIEWS = { phase:1, release:1, version:1, delivery:1, record:1, "plan-wizard":1 };
 function inVersionScope(){ return !!VERSION_VIEWS[activeView]; }
 function syncReplay(){
@@ -393,13 +393,17 @@ function syncReplay(){
   if(btn) btn.style.display = inVersionScope() ? "" : "none";
 }
 function maybeAutoWelcome(){
-  if(!inVersionScope()) return;
+  /* 自动欢迎卡只在版本列表出现：向导、记录页等深链打开时不遮挡正在填写的表单 */
+  if(activeView !== "phase") return;
   if(aiOverlayOpen()) return;
   var seen = null;
   try{ seen = localStorage.getItem(SEEN_KEY); }catch(e){ seen = null; }
   if(seen) return;
-  markSeen();
-  setTimeout(function(){ if(inVersionScope() && !isMobile()) openWelcome(); }, 500);
+  setTimeout(function(){
+    if(activeView !== "phase" || isMobile()) return;
+    markSeen();
+    openWelcome();
+  }, 500);
 }
 
 export function initTour(){

@@ -35,6 +35,12 @@
 }
 .login-features strong{display:block;font-size:14px;line-height:22px;font-weight:600;}
 .login-features li > div > span{display:block;font-size:13px;line-height:20px;color:var(--text-3);}
+.login-promo-link{display:inline-flex;align-items:center;gap:6px;margin-top:28px;font-size:13px;line-height:20px;font-weight:600;color:var(--primary-fg);text-decoration:none;}
+.login-promo-link:hover{text-decoration:underline;text-underline-offset:3px;}
+.login-promo-link:focus-visible{outline:2px solid var(--primary-fg);outline-offset:3px;border-radius:4px;}
+.login-promo-link svg{flex:0 0 auto;transition:transform .15s ease;}
+.login-promo-link:hover svg{transform:translateX(2px);}
+.login-promo-mobile{display:none;justify-content:center;margin:18px 0 0;font-size:12px;font-weight:500;color:var(--text-3);}
 .login-panel{
   display:flex;align-items:center;justify-content:center;min-width:0;padding:40px;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-xl);box-shadow:var(--shadow-lg);
@@ -54,6 +60,7 @@
   .login-hero{display:none;}
   .login-panel{width:100%;max-width:440px;padding:var(--space-8) 24px;}
   .login-panel .auth-card{max-width:380px;}
+  .login-promo-mobile{display:flex;}
 }
 .auth-card{
   width:100%;max-width:380px;background:var(--surface);

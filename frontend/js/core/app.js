@@ -2,7 +2,6 @@
 
 import { API } from "./api.js";
 import { $ } from "./dom.js";
-import { toggleAssistant } from "./assistant.js";
 import { reloadFilteredViews, restoreViewState } from "./filters-ui.js";
 import { updateBrand } from "./filters.js";
 import { icon } from "./icons.js";
@@ -235,7 +234,7 @@ $("newMenu").addEventListener("click", function(e){
   if(roleReadOnly()){ toast("你是该空间的查看者，不能新建对象", "warn"); return; }
   var kind = b.dataset.new;
   if(kind === "task"){ openTaskDrawer("backlog"); return; }
-  if(kind === "ai"){ toggleAssistant(); return; }
+  if(kind === "ai"){ import("./assistant.js").then(function(m){ m.toggleAssistant(); }).catch(function(){}); return; }
   if(kind === "req"){ showView("projects"); setTimeout(function(){ loadView("projects").then(function(m){ m.openProjectDialog(null); }); }, 60); return; }
   var target = NEW_ROUTE[kind];
   if(!target) return;

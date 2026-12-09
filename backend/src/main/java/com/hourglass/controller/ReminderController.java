@@ -38,16 +38,18 @@ public class ReminderController {
         return ApiResult.ok(reminderService.create(ctx.getUserId(), ctx.getWsId(), request));
     }
 
-    /** 分页：scope=created（我设置的）| received（提醒我的）；status 缺省取 scheduled；objectType 可筛类型。 */
+    /** 分页：scope=created（我设置的）| received（提醒我的）；status 缺省取 scheduled；objectType 可筛类型。
+     *  status=sent 时 recent 可限最近 N 天（缺省/0=全部）。 */
     @GetMapping("/api/reminders")
     public ApiResult<ReminderPage> list(@RequestParam(required = false) String scope,
                                        @RequestParam(required = false) String status,
                                        @RequestParam(required = false) String objectType,
+                                       @RequestParam(required = false) Integer recent,
                                        @RequestParam(required = false) Integer offset,
                                        @RequestParam(required = false) Integer limit,
                                        @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(reminderService.listMine(ctx.getUserId(), ctx.getWsId(), scope, status,
-                objectType, offset == null ? 0 : offset, limit == null ? 20 : limit));
+                objectType, recent, offset == null ? 0 : offset, limit == null ? 20 : limit));
     }
 
     /** 可选类型：个人 + 各业务注册的目标类型；前端页签据此生成 */

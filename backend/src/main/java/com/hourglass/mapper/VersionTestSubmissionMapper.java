@@ -38,6 +38,11 @@ public interface VersionTestSubmissionMapper {
     VersionTestSubmissionRecipient selectRecipient(@Param("submissionId") String submissionId,
                                                    @Param("userId") String userId);
 
+    /** 收件人是我且未接收的提测单（跨版本），供「我的工作」聚合；可见性在服务层按覆盖项目复核 */
+    List<com.hourglass.dto.MyTestSubmissionRow> selectMyPending(@Param("workspaceId") String workspaceId,
+                                                                @Param("userId") String userId,
+                                                                @Param("limit") int limit);
+
     int markReceived(@Param("workspaceId") String workspaceId, @Param("submissionId") String submissionId,
                      @Param("userId") String userId);
 

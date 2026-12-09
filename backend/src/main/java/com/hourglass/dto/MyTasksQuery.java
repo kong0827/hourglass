@@ -51,6 +51,10 @@ public class MyTasksQuery {
     private boolean pendingView;
     /** view=created：创建人是我（task.created_by_user_id） */
     private boolean createdView;
+    /** created/watch 的时间窗：>0 时已结束项只保留最近 N 天完成的；0=全部 */
+    private int recentDays;
+    /** 待我处理 / 开发 / 测试队列：排除本人仍在稍后中的工作项；我发起的 / 我关注的不排 */
+    private boolean excludeSnoozed;
     private int offset;
     private int limit = 100;
 
@@ -291,6 +295,22 @@ public class MyTasksQuery {
 
     public boolean isCreatedView() {
         return createdView;
+    }
+
+    public int getRecentDays() {
+        return recentDays;
+    }
+
+    public void setRecentDays(int recentDays) {
+        this.recentDays = Math.max(0, recentDays);
+    }
+
+    public boolean isExcludeSnoozed() {
+        return excludeSnoozed;
+    }
+
+    public void setExcludeSnoozed(boolean excludeSnoozed) {
+        this.excludeSnoozed = excludeSnoozed;
     }
 
     public int getOffset() {

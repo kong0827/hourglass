@@ -412,26 +412,35 @@ class WorkActivityRecordingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"invalid", "TECHNICAL", "1", "requirements", "technical-solution"})
-    void invalidClassificationIsRejectedOnCreateAndUpdate(String code) {
+    @ValueSource(strings = {"invalid", "TECHNICAL", "1", "requirements"})
+    void customClassificationIsAcceptedVerbatim(String code) {
         stubDocumentTree();
-        RequirementDoc old = document("D1", DocumentType.REQUIREMENT);
-        when(docMapper.selectById("D1")).thenReturn(old);
         ReqDocSaveRequest request = documentRequest(code);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            assertTrue(factory.getValidator().validate(request).isEmpty());
+        }
 
-        AppException createError = assertThrows(AppException.class, () -> docService.create(USER, WS, request));
-        AppException updateError = assertThrows(AppException.class, () -> docService.update(USER, WS, "D1", request));
+        docService.create(USER, WS, request);
 
-        assertEquals(400, createError.getCode());
-        assertEquals("文档分类不合法", updateError.getMessage());
-        assertEquals(DocumentType.REQUIREMENT.getCode(), old.getDocType());
-        verify(docMapper, never()).insert(any(RequirementDoc.class));
-        verify(docMapper, never()).update(any(RequirementDoc.class), any());
-        verifyNoInteractions(workActivityService);
+        ArgumentCaptor<RequirementDoc> saved = ArgumentCaptor.forClass(RequirementDoc.class);
+        verify(docMapper).insert(saved.capture());
+        assertEquals(code, saved.getValue().getDocType());
+    }
+
+    @Test
+    void overlongClassificationIsCutToColumnWidth() {
+        stubDocumentTree();
+        ReqDocSaveRequest request = documentRequest("technical-solution");
         try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
             assertTrue(factory.getValidator().validate(request).stream()
                     .anyMatch(v -> "docType".equals(v.getPropertyPath().toString())));
         }
+
+        docService.create(USER, WS, request);
+
+        ArgumentCaptor<RequirementDoc> saved = ArgumentCaptor.forClass(RequirementDoc.class);
+        verify(docMapper).insert(saved.capture());
+        assertEquals("technical-soluti", saved.getValue().getDocType());
     }
 
     @ParameterizedTest

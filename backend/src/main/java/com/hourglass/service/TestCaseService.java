@@ -890,6 +890,7 @@ public class TestCaseService {
         for (TestCaseRun r : rows) {
             out.add(toRunView(r, byTarget.get(r.getId())));
         }
+        decorateBugInfo(workspaceId, out);
         return com.hourglass.dto.PageResult.of(out, total, safeOffset, safeLimit);
     }
 
@@ -901,8 +902,36 @@ public class TestCaseService {
         if (run == null || !workspaceId.equals(run.getWorkspaceId()) || !caseId.equals(run.getCaseId())) {
             throw AppException.notFound("执行记录不存在：" + runId);
         }
-        return toRunView(run, attachmentMapper.selectByTargets(workspaceId,
+        CaseRunView view = toRunView(run, attachmentMapper.selectByTargets(workspaceId,
                 AttachmentService.KIND_CASE_RUN, java.util.Collections.singletonList(runId)));
+        decorateBugInfo(workspaceId, java.util.Collections.singletonList(view));
+        return view;
+    }
+
+    /** 执行记录里的缺陷 id 补上标题/编号/严重度，页面不必再为每行单独取任务 */
+    private void decorateBugInfo(String workspaceId, List<CaseRunView> views) {
+        List<String> ids = new ArrayList<String>();
+        for (CaseRunView v : views) {
+            if (Texts.trimToNull(v.getBugTaskId()) != null && !ids.contains(v.getBugTaskId())) {
+                ids.add(v.getBugTaskId());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        java.util.Map<String, Task> byId = new java.util.HashMap<String, Task>();
+        for (Task t : taskMapper.selectByIdsInWorkspace(workspaceId, ids)) {
+            byId.put(t.getId(), t);
+        }
+        for (CaseRunView v : views) {
+            Task t = byId.get(v.getBugTaskId());
+            if (t == null) {
+                continue;
+            }
+            v.setBugTaskTitle(t.getTitle());
+            v.setBugTaskNo(t.getItemNo());
+            v.setBugTaskSeverity(t.getSeverity());
+        }
     }
 
     private CaseRunView toRunView(TestCaseRun r, List<Attachment> attachments) {
@@ -1855,8 +1884,10 @@ public class TestCaseService {
             return existing;
         }
         TaskSaveRequest tReq = new TaskSaveRequest();
-        /* 任务标题/描述上限（60/2000）比用例口径窄：自动转出时截断，完整信息留在用例本体 */
-        tReq.setTitle(Texts.cut(c.getTitle(), 60));
+        /* 任务标题/描述上限（60/2000）比用例口径窄：自动转出时截断，完整信息留在用例本体。
+           标题默认带失败步骤/环境后缀，避免同一用例两次失败得到两条同名缺陷 */
+        String defectTitle = Texts.trimToNull(req.getTitle());
+        tReq.setTitle(Texts.cut(defectTitle != null ? defectTitle : defaultDefectTitle(c, run), 60));
         tReq.setItemType("bug");
         tReq.setSeverity(req.getSeverity());
         tReq.setEnvironment(Texts.trimToNull(req.getEnvironment()));
@@ -2654,6 +2685,35 @@ public class TestCaseService {
             }
         }
         return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /* 转缺陷默认标题：用例标题 + 失败步骤动作（其次环境、执行时间），保证同名缺陷可区分 */
+    private String defaultDefectTitle(TestCase c, TestCaseRun run) {
+        String base = c.getTitle() == null ? "用例失败" : c.getTitle();
+        String suffix = null;
+        List<CaseRunStepResult> stepResults = run != null ? parseStepResults(run.getStepResults()) : null;
+        if (stepResults != null) {
+            List<Map<String, String>> steps = parseSteps(c.getSteps());
+            for (CaseRunStepResult sr : stepResults) {
+                if (!CaseMeta.STATUS_FAILED.equals(sr.getStatus()) && !CaseMeta.STATUS_BLOCKED.equals(sr.getStatus())) {
+                    continue;
+                }
+                int i = sr.getIdx() - 1;
+                String action = steps != null && i >= 0 && i < steps.size() ? steps.get(i).get("action") : null;
+                action = Texts.trimToNull(action);
+                suffix = "第 " + sr.getIdx() + " 步" + (action != null ? " " + Texts.cut(action, 16) : "");
+                break;
+            }
+        }
+        if (suffix == null && run != null) {
+            suffix = Texts.trimToNull(run.getEnvironment());
+        }
+        if (suffix == null && run != null && run.getCreatedAt() != null) {
+            suffix = "执行于 " + run.getCreatedAt()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm"));
+        }
+        return suffix == null ? Texts.cut(base, 60)
+                : Texts.cut(Texts.cut(base, 42) + " · " + suffix, 60);
     }
 
     private String buildDefectDescription(TestCase c, TestCaseRun latest, String extraNote) {

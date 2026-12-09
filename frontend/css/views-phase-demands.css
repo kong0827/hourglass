@@ -215,6 +215,7 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .mini-tag.sev-critical{background:var(--danger-soft);color:var(--danger-fg);border:1px solid var(--danger-border);}
 .mini-tag.sev-major{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border);}
 .mini-tag.sev-minor{background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border);}
+.mini-tag.sev-custom{background:var(--surface-sunken);color:var(--text-2);border:1px solid var(--border-strong);}
 .card-title .mini-tag,.lr-t .mini-tag{margin-right:4px;vertical-align:0;}
 /* 看板密度：标题 / 类型徽标 / 描述统一收紧，避免用户故事卡被类型徽标撑高 */
 .card{padding:10px 10px 10px 13px;}

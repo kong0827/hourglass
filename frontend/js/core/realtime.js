@@ -3,7 +3,7 @@
 import { $, taskDrawer } from "./dom.js";
 import { API } from "./api.js";
 import { loadUnread } from "./notifications.js";
-import { refreshActiveView } from "./router.js";
+import { activeView, refreshActiveView } from "./router.js";
 import { rt } from "./state.js";
 import { showDrawerNotice } from "./task-drawer.js";
 import { loadView, viewModule } from "./view-loader.js";
@@ -53,10 +53,28 @@ function sseScheduleReconnect(){
   sse.retry++;
   sse.timer = setTimeout(function(){ sse.timer = null; sseConnect(); }, delay);
 }
+/* 不在看板页时别为别人改一条任务就重拉整块看板（142KB）：
+   只记「数据过期」，回看板时由 router 静默重载一次 */
+function refreshBoardWhenVisible(){
+  if(activeView === "board") refreshBoardPreserving();
+  else rt.boardDataDirty = true;
+}
 function refreshByEntity(entity){
-  if(!entity || entity === "all" || entity === "task" || entity === "timer"
-      || entity === "column" || entity === "category" || entity === "workspace" || entity === "other"){
+  /* 重连补偿 / 切空间：低频且可能漏事件，保持全量刷新 */
+  if(!entity || entity === "all" || entity === "workspace"){
     refreshBoardPreserving();
+    loadReqs();
+    refreshActiveView();
+    return;
+  }
+  /* 任务与计时变更不影响项目列表，省掉 reqs 全量重拉 */
+  if(entity === "task" || entity === "timer"){
+    refreshBoardWhenVisible();
+    refreshActiveView();
+    return;
+  }
+  if(entity === "column" || entity === "category" || entity === "other"){
+    refreshBoardWhenVisible();
     loadReqs();
     refreshActiveView();
     return;
@@ -181,7 +199,7 @@ setInterval(function(){
   /* SSE 健康时不做数据轮询：事件驱动已经够用，只保留跨零点检查 */
   if(sseHealthy()){ refreshIfDayChanged(); return; }
   if(refreshIfDayChanged()) return;
-  refreshBoardPreserving();
+  refreshBoardWhenVisible();
   loadReqs();
   refreshActiveView();
 }, 30000);
@@ -200,7 +218,7 @@ document.addEventListener("visibilitychange", function(){
     refreshByEntity(ent);
     return;
   }
-  refreshBoardPreserving();
+  refreshBoardWhenVisible();
 });
 
 export { initSSE };

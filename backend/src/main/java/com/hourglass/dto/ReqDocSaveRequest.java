@@ -19,8 +19,8 @@ public class ReqDocSaveRequest {
     @Size(max = 100, message = "标题最多 100 字")
     private String title;
 
-    /** 分类；新建省略归入其他，编辑省略沿用原分类 */
-    @Pattern(regexp = DocumentType.SAVE_PATTERN, message = "文档分类不合法")
+    /** 分类；新建省略归入其他，编辑省略沿用原分类；内置 code 或空间自定义名称 */
+    @Size(max = DocumentType.MAX_CODE_LENGTH, message = "文档分类不合法")
     private String docType;
 
     /** 所属分类 ID（doc_category.id，可选）；给了分类则归属范围由分类带出，须与 reqId 一致 */

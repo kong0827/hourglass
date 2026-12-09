@@ -39,6 +39,8 @@ public class AiAssistantResponse {
     private AiUsage usage;
     /** 命中 FAQ 或降级时没有调用模型 */
     private boolean degraded;
+    /** 降级原因：内置说明的来源，或模型不可用的具体原因 */
+    private String degradedReason;
     /** 已按显式 auto 授权执行，前端无需再展示确认卡 */
     private AiAssistantConfirmResponse executed;
 }

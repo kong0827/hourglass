@@ -335,7 +335,7 @@ public class BackupExportService {
             bd.setReqId(d.getReqId());
             bd.setParentId(d.getParentId());
             bd.setTitle(d.getTitle());
-            bd.setDocType(DocumentType.parseOrOther(d.getDocType()).getCode());
+            bd.setDocType(DocumentType.normalize(d.getDocType(), DocumentType.OTHER.getCode()));
             bd.setContent("sheet".equals(d.getFormat()) ? d.getSheetContent() : d.getContent());
             bd.setFormat(d.getFormat() == null ? "html" : d.getFormat());
             bd.setStatus(d.getStatus());

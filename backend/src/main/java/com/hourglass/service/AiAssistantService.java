@@ -465,6 +465,7 @@ public class AiAssistantService {
             res.setAnswer(faq.answer);
             res.setLinks(resolveLinks(faq.links));
             res.setDegraded(true);
+            res.setDegradedReason("内置说明（未调用模型）");
             return res;
         }
 
@@ -485,7 +486,16 @@ public class AiAssistantService {
             }
         }
 
-        AiConfig cfg = configService.resolve(userId, workspaceId);
+        AiConfig cfg;
+        try {
+            cfg = configService.resolve(userId, workspaceId);
+        } catch (AppException e) {
+            AiAssistantResponse fallback = images.isEmpty() ? faqFallback(question, req, e.getMessage()) : null;
+            if (fallback != null) {
+                return fallback;
+            }
+            throw e;
+        }
         String sys = systemPrompt();
         if (governance != null) {
             Map<String, String> prefs = governance.preferences(userId, workspaceId);
@@ -497,8 +507,28 @@ public class AiAssistantService {
         if (!images.isEmpty()) {
             user = imagePromptNote(images.size()) + user;
         }
-        AiClient.Reply reply = modelChat(workspaceId, cfg, sys, user, onPartial, "assistant", images);
-        JsonNode root = parse(reply.content);
+        final boolean[] streamed = { false };
+        Consumer<String> partial = onPartial == null ? null : new Consumer<String>() {
+            @Override
+            public void accept(String text) {
+                streamed[0] = true;
+                onPartial.accept(text);
+            }
+        };
+        AiClient.Reply reply;
+        JsonNode root;
+        try {
+            reply = modelChat(workspaceId, cfg, sys, user, partial, "assistant", images);
+            root = parse(reply.content);
+        } catch (AppException e) {
+            /* 已经流式吐出部分文字时不能换成内置说明，否则界面会前后拼两块回答 */
+            AiAssistantResponse fallback = (images.isEmpty() && !streamed[0])
+                    ? faqFallback(question, req, e.getMessage()) : null;
+            if (fallback != null) {
+                return fallback;
+            }
+            throw e;
+        }
         AiUsage usage = AiUsage.of(reply);
 
         AiAssistantResponse res = new AiAssistantResponse();
@@ -647,6 +677,28 @@ public class AiAssistantService {
             }
         }
         return reply;
+    }
+
+    /**
+     * 模型不可用时用精选 FAQ 兜底：只接用法类问题，写操作和带图片的问题仍然如实报错。
+     * 兜底不再按页内指代过滤——此时给出通用说明并标注「AI 暂不可用」，好过直接报错。
+     */
+    private AiAssistantResponse faqFallback(String question, AiAssistantRequest req, String reason) {
+        if (looksLikeAction(question)) {
+            return null;
+        }
+        AssistantFaqService.Entry faq = faqService.match(question, false);
+        if (faq == null) {
+            return null;
+        }
+        AiAssistantResponse res = new AiAssistantResponse();
+        res.setIntent("answer");
+        res.setAnswer(faq.answer);
+        res.setLinks(resolveLinks(faq.links));
+        res.setDegraded(true);
+        res.setDegradedReason("AI 暂不可用，以下为内置说明："
+                + (Texts.trimToNull(reason) == null ? "模型未返回结果" : reason));
+        return res;
     }
 
     /** 单步草稿（含折叠后的单步计划）：盘点缺失、给出追问或确认凭据 */
@@ -5067,13 +5119,13 @@ public class AiAssistantService {
                     previewBackfillVersionDemands(out, draft);
                     break;
                 case "attach_version_demands":
-                    previewAttachVersionDemands(out, draft);
+                    previewAttachVersionDemands(out, req, draft);
                     break;
                 case "attach_demand_tasks":
-                    previewAttachDemandTasks(out, draft);
+                    previewAttachDemandTasks(out, req, draft);
                     break;
                 case "attach_version_cases":
-                    previewAttachVersionCases(out, draft);
+                    previewAttachVersionCases(out, req, draft);
                     break;
                 case "save_release_plan":
                     previewSaveReleasePlan(out, userId, workspaceId, draft);
@@ -5645,9 +5697,15 @@ public class AiAssistantService {
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
     }
 
-    private void previewAttachVersionDemands(AiAssistantPreview out, AiAssistantDraft draft) {
+    private void previewAttachVersionDemands(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                             AiAssistantDraft draft) {
         out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
+        Set<String> picked = req.getAttachDemandIds() == null
+                ? null : new LinkedHashSet<String>(req.getAttachDemandIds());
         for (int i = 0; i < draft.getAttachDemandIds().size(); i++) {
+            if (picked != null && !picked.contains(draft.getAttachDemandIds().get(i))) {
+                continue;
+            }
             String action = draft.getAttachDemandActions().size() > i ? draft.getAttachDemandActions().get(i) : null;
             String status = draft.getAttachDemandStatuses().size() > i ? draft.getAttachDemandStatuses().get(i) : null;
             out.getChanges().add(change("demand", draft.getAttachDemandTitles().get(i), status,
@@ -5657,18 +5715,30 @@ public class AiAssistantService {
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
     }
 
-    private void previewAttachDemandTasks(AiAssistantPreview out, AiAssistantDraft draft) {
+    private void previewAttachDemandTasks(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                          AiAssistantDraft draft) {
         out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
-        for (String title : draft.getAttachTaskTitles()) {
-            out.getChanges().add(change("task", title, null, "补进版本范围"));
+        Set<String> picked = req.getAttachTaskIds() == null
+                ? null : new LinkedHashSet<String>(req.getAttachTaskIds());
+        for (int i = 0; i < draft.getAttachTaskIds().size(); i++) {
+            if (picked != null && !picked.contains(draft.getAttachTaskIds().get(i))) {
+                continue;
+            }
+            out.getChanges().add(change("task", draft.getAttachTaskTitles().get(i), null, "补进版本范围"));
         }
         out.getWarnings().addAll(draft.getAttachTaskSkipped());
         out.setTargetHref("#/version?id=" + encode(draft.getVersionId()) + "&reqId=" + encode(draft.getReqId()));
     }
 
-    private void previewAttachVersionCases(AiAssistantPreview out, AiAssistantDraft draft) {
+    private void previewAttachVersionCases(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                           AiAssistantDraft draft) {
         out.getChanges().add(change("version", "版本名称", null, draft.getVersionTitle()));
+        Set<String> picked = req.getAttachPlanIds() == null
+                ? null : new LinkedHashSet<String>(req.getAttachPlanIds());
         for (int i = 0; i < draft.getAttachPlanIds().size(); i++) {
+            if (picked != null && !picked.contains(draft.getAttachPlanIds().get(i))) {
+                continue;
+            }
             Integer count = draft.getAttachPlanCaseCounts().size() > i
                     ? draft.getAttachPlanCaseCounts().get(i) : null;
             out.getChanges().add(change("plan", draft.getAttachPlanTitles().get(i), null,

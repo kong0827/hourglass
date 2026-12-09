@@ -3,14 +3,15 @@
    口径见 docs/audit/my-work-redesign-2026-11-20/设计说明.md */
 
 import { API } from "../core/api.js";
-import { btnMineRefresh, mineBody, mineBrief, mineCatchup, mineChips, mineDisplayMenu, mineDisplayPop, mineFilterCount, mineFilterMenu, mineFilterPop, mineNote, mineSearch, mineTabs, mineToolbar } from "../core/dom.js";
+import { btnMineRefresh, mineBody, mineBrief, mineCatchup, mineChips, mineDisplayMenu, mineDisplayPop, mineFilterCount, mineFilterMenu, mineFilterPop, mineNote, mineRange, mineSearch, mineTabs, mineToolbar } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { isMobile } from "../core/layout.js";
 import { loadPrioritySpaces } from "../core/priorities.js";
 import { canCreateNow, canEditReq, dueState, progressOf, rt, roleReadOnly, statusBucket } from "../core/state.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer } from "../core/task-drawer.js";
-import { UI, esc, toast, toastAction } from "../core/ui.js";
+import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
+import { fmtDateTime, openReminderModal } from "../core/reminders.js";
 import { showView } from "../core/router.js";
 import { loadView } from "../core/view-loader.js";
 import { PRIORITIES, addDays, colName, dayDiff, fmtShortMD, fmtTs, parseDate } from "../lib/format.js";
@@ -41,6 +42,9 @@ initCaliberHelp();
 
 var PAGE = 100;
 var STORE_TAB = "ds.mineTab";
+var STORE_RECENT = "ds.mineRecent.v1";
+var RECENT_DEFAULT = 30;
+var RECENT_OPTIONS = [7, 14, 30, 60, 90];
 var STORE_FOLD = "ds.mineSecFold.v1";
 var STORE_GROUP = "ds.mineGroup.v1";
 var STORE_GFOLD = "ds.mineGfold.v1";
@@ -65,6 +69,10 @@ var PLAN_META = {
   draft: { label: "草稿", tone: "gray" },
   running: { label: "执行中", tone: "orange" },
   done: { label: "已完成", tone: "green" }
+};
+var DOC_META = {
+  draft: { label: "草稿", tone: "gray" },
+  published: { label: "已发布", tone: "green" }
 };
 var RELEASE_META = {
   draft: { label: "草稿", tone: "gray" },
@@ -102,17 +110,23 @@ var PENDING_DEFS = {
     desc: "指派给你的优先；未指派的按项目写权限进入公共队列；不含你本人提交的需求",
     head: ["需求", "提交人", "优先级", "期望上线", "提交"], grid: "mw-g-review",
     empty: "目前没有待你评审的需求", go: "demands", unit: "项"
+  },
+  testSubmissions: {
+    title: "待我接收的提测", icon: "inbox", tint: "orange",
+    desc: "收件人是你、尚未接收的版本提测单；接收后进入测试流程，进度仍由版本测试页签跟踪",
+    head: ["提测单", "版本", "提交人", "范围", "提交时间"], grid: "mw-g-submit",
+    empty: "目前没有待你接收的提测", go: "testcases", unit: "个"
   }
 };
 var CREATED_DEF = {
   title: "我发起的事项", icon: "demand", tint: "green",
-  desc: "需求按最近更新排序，含评审、排期与完成；工作项按看板状态与截止日期跟踪",
+  desc: "含进行中与所选时间窗内已结束；需求按最近更新排序，工作项按看板状态与截止日期跟踪",
   head: ["事项", "状态", "优先级", "期望 / 截止", "最近更新"], grid: "mw-g-demand",
   go: "demands", unit: "个"
 };
 var WATCH_DEF = {
   title: "我关注的事项", icon: "star", tint: "gray",
-  desc: "工作项、缺陷、需求与发布计划只接收提醒，不代表你负责；可随时取消关注",
+  desc: "只接收提醒，不代表你负责；含进行中与所选时间窗内有变更的已结束条目，可随时取消关注",
   head: ["事项", "状态", "所属项目", "版本", "更新时间"], grid: "mw-g-watch",
   go: "board", unit: "条"
 };
@@ -170,13 +184,40 @@ function loadGfold() {
 function saveGfold() {
   safeSet(STORE_GFOLD, JSON.stringify(mw.gfold));
 }
+/* 我发起 / 我关注时间窗：进行中全留，已结束只留最近 N 天；all=全部历史。
+   只认预设天数与「全部」，按页签各自记忆在本机。 */
+function loadRecent() {
+  var out = { created: RECENT_DEFAULT, watched: RECENT_DEFAULT };
+  try {
+    var o = JSON.parse(safeGet(STORE_RECENT) || "{}");
+    if (o && typeof o === "object") {
+      ["created", "watched"].forEach(function (k) {
+        if (o[k] === "all") out[k] = "all";
+        else if (RECENT_OPTIONS.indexOf(Number(o[k])) >= 0) out[k] = Number(o[k]);
+      });
+    }
+  } catch (e) { /* 受限环境回落默认窗口 */ }
+  return out;
+}
+function saveRecent() {
+  safeSet(STORE_RECENT, JSON.stringify(mw.recent));
+}
+/* 0 表示全部（接口 recent=0 即不加时间窗） */
+function recentDays(tab) {
+  var v = mw.recent[tab];
+  return v === "all" ? 0 : (RECENT_OPTIONS.indexOf(Number(v)) >= 0 ? Number(v) : RECENT_DEFAULT);
+}
+function recentLabel(tab) {
+  var v = mw.recent[tab];
+  return v === "all" ? "全部历史" : "近 " + recentDays(tab) + " 天";
+}
 function enc(v) { return encodeURIComponent(v == null ? "" : v); }
 function page0() { return { items: [], offset: 0, hasMore: false, total: 0 }; }
 function freshSrc() {
   return {
-    pending: { tasks: page0(), review: page0(), plans: page0(), milestones: page0() },
+    pending: { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() },
     created: { demands: page0(), tasks: page0(), statusCounts: null },
-    watched: { tasks: page0(), demands: page0(), plans: page0() }
+    watched: { tasks: page0(), demands: page0(), plans: page0(), docs: page0() }
   };
 }
 function initialTab() {
@@ -200,6 +241,7 @@ var mw = {
   pri: "all",
   blocked: false,
   sort: { pending: "updated", created: "updated", watched: "updated" },
+  recent: loadRecent(),
   group: loadGroup(),
   gfold: loadGfold(),
   expand: {},
@@ -209,12 +251,16 @@ var mw = {
   err: { pending: null, created: null, watched: null },
   partialErr: { pending: null, created: null, watched: null },
   seq: { pending: 0, created: 0, watched: 0 },
+  wsWaiting: false,
   picked: false,
   everLoaded: false,
   reqNames: {},
   reqNamesTried: false,
   team: { range: "week", cache: {}, data: null, err: null, loading: false, seq: 0 }
 };
+
+/* 行菜单按「类型:ID」回查行模型：按钮只带键，避免把标题塞进属性 */
+var pendingRows = {};
 
 /* ---------------- 基础信息 ---------------- */
 
@@ -242,9 +288,9 @@ function identityText() {
 }
 function sectionOrder() {
   var title = roleTitle();
-  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "test", "dev", "milestones"];
-  if (/测试/.test(title)) return ["plan", "test", "dev", "review", "milestones"];
-  return ["plan", "dev", "test", "review", "milestones"];
+  if (myRole() === "owner" || myRole() === "admin" || /产品|需求|经理|负责人/.test(title)) return ["review", "plan", "testSubmissions", "test", "dev", "milestones"];
+  if (/测试/.test(title)) return ["plan", "testSubmissions", "test", "dev", "review", "milestones"];
+  return ["plan", "testSubmissions", "dev", "test", "review", "milestones"];
 }
 function reviewAllowed() { return !mw.counts || mw.counts.reviewAvailable !== false; }
 function num(v) { return Number(v) || 0; }
@@ -254,18 +300,17 @@ function tabCount(key) {
   var server, loaded;
   if (key === "pending") {
     var p = mw.counts.pending || {};
-    server = num(p.tasks) + num(p.review) + num(p.plans) + num(p.milestones);
+    server = num(p.tasks) + num(p.review) + num(p.plans) + num(p.milestones) + num(p.testSubmissions);
     var all = pendingData();
-    loaded = all.dev.length + all.test.length + all.review.length + all.plan.length + all.milestones.length;
-  } else if (key === "created") {
-    server = num(mw.counts.created) + num(mw.counts.createdTasks);
-    loaded = createdData().length;
-  } else {
-    server = num(mw.counts.watched);
-    loaded = watchedData().length;
+    loaded = all.dev.length + all.test.length + all.review.length + all.plan.length + all.milestones.length
+      + all.submissions.length;
+    /* 待我处理都是未完成队列，计数与行数应一致；行数更大时以行数为准 */
+    return Math.max(server, loaded);
   }
-  /* 计数来自服务端；本页已载入的行数更大时以行数为准，避免页签数字与可见列表矛盾 */
-  return Math.max(server, loaded);
+  /* 我发起 / 我关注：徽标只算进行中，列表还含所选时间窗内已结束的行，不能拿行数反推徽标 */
+  if (key === "created") server = num(mw.counts.created) + num(mw.counts.createdTasks);
+  else server = num(mw.counts.watched);
+  return server;
 }
 function activeTabs() {
   var list = TABS.slice();
@@ -428,13 +473,52 @@ function milestoneRowModel(m) {
   };
 }
 
+/* 版本提测单：字段与 /api/my-work/test-submissions 对齐，点开进入版本测试页签 */
+function submissionRowModel(s) {
+  var created = s.createdAt || "";
+  return {
+    kind: "submission", type: "submission", id: s.submissionId, reqId: s.reqId || "",
+    versionId: s.versionId || "", wsId: "", wsName: "",
+    title: (s.submissionNo || "提测单") + (s.roundNo ? " · 第 " + s.roundNo + " 轮" : ""),
+    project: s.projectName || reqNameOf(s.reqId), version: s.versionName || "",
+    pri: "", blocked: false, col: "",
+    dueKind: "none", dueN: 0, dueDate: "",
+    updatedTs: tsOf(created), updatedRaw: created, requested: "", requestedRaw: "",
+    progress: 0, testDone: 0, testTotal: 0,
+    status: "pending", statusLabel: "待接收", tone: "orange",
+    gapText: "", submitter: s.createdByName || "", expect: "",
+    createdTs: tsOf(created), createdRaw: created, scopeCount: num(s.scopeCount),
+    viewRole: "", raw: s
+  };
+}
+
+/* 收藏文档：字段与 /api/req-docs/favorites 对齐，点开进入文档阅读页 */
+function docRowModel(d) {
+  var meta = DOC_META[d.status] || { label: "文档", tone: "gray" };
+  return {
+    kind: "doc", type: "doc", id: d.id, reqId: d.reqId || "", versionId: "", wsId: "", wsName: "",
+    title: d.title || "未命名文档", project: d.reqName || reqNameOf(d.reqId), version: "",
+    pri: "", blocked: false, col: "",
+    dueKind: "none", dueN: 0, dueDate: "",
+    updatedTs: tsOf(d.updatedAt), updatedRaw: d.updatedAt || "", requested: "", requestedRaw: "",
+    progress: 0, testDone: 0, testTotal: 0,
+    status: d.status || "", statusLabel: meta.label, tone: meta.tone,
+    gapText: "", submitter: d.owner || "", expect: "",
+    createdTs: tsOf(d.createdAt), createdRaw: d.createdAt || "",
+    viewRole: "", raw: d
+  };
+}
+
 /* ---------------- 计数与列表请求 ---------------- */
 
 function loadCounts(force) {
   if (mw.countsLoading && !force) return Promise.resolve();
   mw.countsLoading = true;
   var seq = ++mw.cseq;
-  return API.get("/api/my-work/counts").then(function (d) {
+  return API.get("/api/my-work/counts", {
+    createdRecent: recentDays("created"),
+    watchedRecent: recentDays("watched")
+  }).then(function (d) {
     if (seq !== mw.cseq) return;
     mw.counts = d || null;
     if (d) {
@@ -470,21 +554,39 @@ function autoPick() {
     loadTab("watched", { silent: true });
   }
 }
-function fetchTasks(view, scope, offset) {
-  return API.getGlobal("/api/my-tasks", { view: view, scope: scope, offset: offset, limit: PAGE });
+function fetchTasks(view, scope, offset, recent) {
+  var params = { view: view, scope: scope, offset: offset, limit: PAGE };
+  if (recent > 0) params.recent = recent;
+  return API.getGlobal("/api/my-tasks", params);
 }
-function fetchDemands(view, offset) {
-  return API.get("/api/my-demands", { view: view, offset: offset, limit: PAGE });
+function fetchDemands(view, offset, recent) {
+  var params = { view: view, offset: offset, limit: PAGE };
+  if (recent > 0) params.recent = recent;
+  return API.get("/api/my-demands", params);
 }
-/* 我发起的工作项：跨空间，含已完成与已取消（scope=all） */
+/* 我发起的工作项：跨空间，未结束全留、已结束按当前时间窗收口（scope=all） */
 function fetchCreatedTasks(offset) {
-  return fetchTasks("created", "all", offset);
+  return fetchTasks("created", "all", offset, recentDays("created"));
 }
 function fetchTestPlans(offset) {
   return API.get("/api/my-work/test-plans", { offset: offset, limit: PAGE });
 }
 function fetchMilestones(offset) {
   return API.get("/api/my-work/milestones", { offset: offset, limit: PAGE });
+}
+function fetchTestSubmissions(offset) {
+  return API.get("/api/my-work/test-submissions", { offset: offset, limit: PAGE });
+}
+function fetchDocFavorites(offset) {
+  return API.get("/api/req-docs/favorites", { offset: offset, limit: PAGE });
+}
+/* 未来 7 天提醒：只取已排期、提醒我的，时间窗在客户端裁剪 */
+function fetchUpcomingReminders() {
+  return API.get("/api/reminders", { scope: "received", status: "scheduled", limit: PAGE });
+}
+/* 已稍后：当前有效条目；到期的由服务端在读取时清理并回队列 */
+function fetchSnoozes() {
+  return API.get("/api/work-snooze");
 }
 function fetchReleasePlans(offset) {
   return API.get("/api/my-work/release-plans", { view: "watch", offset: offset, limit: PAGE });
@@ -504,6 +606,9 @@ function applySource(tab, key, res, append) {
     if (key === "tasks") src.pending.tasks = mergePage(src.pending.tasks, res, append);
     else if (key === "plans") src.pending.plans = mergePage(src.pending.plans, res, append);
     else if (key === "milestones") src.pending.milestones = mergePage(src.pending.milestones, res, append);
+    else if (key === "submissions") src.pending.submissions = mergePage(src.pending.submissions, res, append);
+    else if (key === "reminders") src.pending.reminders = mergePage(src.pending.reminders, res, append);
+    else if (key === "snoozes") src.pending.snoozes = mergePage(src.pending.snoozes, res, append);
     else src.pending.review = mergePage(src.pending.review, res, append);
     return;
   }
@@ -518,13 +623,14 @@ function applySource(tab, key, res, append) {
   if (tab === "watched") {
     if (key === "tasks") src.watched.tasks = mergePage(src.watched.tasks, res, append);
     else if (key === "release") src.watched.plans = mergePage(src.watched.plans, res, append);
+    else if (key === "docs") src.watched.docs = mergePage(src.watched.docs, res, append);
     else src.watched.demands = mergePage(src.watched.demands, res, append);
   }
 }
 function resetTabSource(tab) {
-  if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0(), milestones: page0() };
+  if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() };
   else if (tab === "created") mw.src.created = { demands: page0(), tasks: page0(), statusCounts: mw.src.created.statusCounts };
-  else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0() };
+  else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0(), docs: page0() };
 }
 function allDemandItems() {
   return (mw.src.pending.review.items || [])
@@ -565,6 +671,7 @@ function loadTab(tab, opts) {
     var rOff = append ? mw.src.pending.review.offset : 0;
     var pOff = append ? mw.src.pending.plans.offset : 0;
     var msOff = append ? mw.src.pending.milestones.offset : 0;
+    var sbOff = append ? mw.src.pending.submissions.offset : 0;
     if (!append || mw.src.pending.tasks.hasMore) {
       jobs.push({ key: "tasks", run: function () { return fetchTasks("pending", "open", tOff); } });
     }
@@ -574,6 +681,16 @@ function loadTab(tab, opts) {
     if (!append || mw.src.pending.milestones.hasMore) {
       jobs.push({ key: "milestones", run: function () { return fetchMilestones(msOff); } });
     }
+    if (!append || mw.src.pending.submissions.hasMore) {
+      jobs.push({ key: "submissions", run: function () { return fetchTestSubmissions(sbOff); } });
+    }
+    if (!append || mw.src.pending.reminders.hasMore) {
+      jobs.push({ key: "reminders", run: fetchUpcomingReminders });
+    }
+    /* 已稍后面板不分页，只在首次 / 刷新时取 */
+    if (!append) {
+      jobs.push({ key: "snoozes", run: fetchSnoozes });
+    }
     if (reviewAllowed() && (!append || mw.src.pending.review.hasMore)) {
       jobs.push({ key: "review", run: function () { return fetchDemands("review", rOff); } });
     }
@@ -581,7 +698,7 @@ function loadTab(tab, opts) {
     var cdOff = append ? mw.src.created.demands.offset : 0;
     var ctOff = append ? mw.src.created.tasks.offset : 0;
     if (!append || mw.src.created.demands.hasMore) {
-      jobs.push({ key: "created", run: function () { return fetchDemands("created", cdOff); } });
+      jobs.push({ key: "created", run: function () { return fetchDemands("created", cdOff, recentDays("created")); } });
     }
     if (!append || mw.src.created.tasks.hasMore) {
       jobs.push({ key: "createdTasks", run: function () { return fetchCreatedTasks(ctOff); } });
@@ -590,14 +707,18 @@ function loadTab(tab, opts) {
     var wtOff = append ? mw.src.watched.tasks.offset : 0;
     var wdOff = append ? mw.src.watched.demands.offset : 0;
     var wpOff = append ? mw.src.watched.plans.offset : 0;
+    var wdocOff = append ? mw.src.watched.docs.offset : 0;
     if (!append || mw.src.watched.tasks.hasMore) {
-      jobs.push({ key: "tasks", run: function () { return fetchTasks("watch", "all", wtOff); } });
+      jobs.push({ key: "tasks", run: function () { return fetchTasks("watch", "all", wtOff, recentDays("watched")); } });
     }
     if (!append || mw.src.watched.demands.hasMore) {
-      jobs.push({ key: "demands", run: function () { return fetchDemands("watch", wdOff); } });
+      jobs.push({ key: "demands", run: function () { return fetchDemands("watch", wdOff, recentDays("watched")); } });
     }
     if (!append || mw.src.watched.plans.hasMore) {
       jobs.push({ key: "release", run: function () { return fetchReleasePlans(wpOff); } });
+    }
+    if (!append || mw.src.watched.docs.hasMore) {
+      jobs.push({ key: "docs", run: function () { return fetchDocFavorites(wdocOff); } });
     }
   }
   if (!jobs.length) {
@@ -674,6 +795,12 @@ function retryPartial(tab) {
 function loadMine(opts) {
   opts = opts || {};
   if (!mineBody) return Promise.resolve();
+  /* 空间还没解析出来：先不出数，等 app.js 空间就绪后重进本视图再拉 */
+  if (!rt.currentWs) {
+    mw.wsWaiting = true;
+    render();
+    return Promise.resolve();
+  }
   mw.tab = currentTab();
   if (mw.tab === "team") {
     loadCounts(false);
@@ -705,6 +832,7 @@ function rowPass(r) {
       if (chip === "bug" && (r.kind !== "task" || r.itemType !== "bug")) return false;
       if (chip === "demand" && r.kind !== "demand") return false;
       if (chip === "release" && r.kind !== "release") return false;
+      if (chip === "doc" && r.kind !== "doc") return false;
       if (chip === "today" && !isTodayTs(r.updatedRaw)) return false;
     } else if (tab === "created") {
       if (chip === "demand" && r.kind !== "demand") return false;
@@ -831,6 +959,9 @@ function typeTag(r) {
   if (r.kind === "demand") {
     return '<span class="vtag" style="background:var(--success-soft);color:var(--success-fg)">需求</span>';
   }
+  if (r.kind === "doc") {
+    return '<span class="vtag" style="background:var(--primary-soft);color:var(--primary-fg)">文档</span>';
+  }
   if (r.itemType === "bug") {
     return '<span class="vtag" style="background:var(--danger-soft);color:var(--danger-fg)">缺陷</span>';
   }
@@ -927,18 +1058,27 @@ function updatedCell(r) {
 
 function rowAttrs(r, view) {
   var what = r.kind === "task" ? (r.itemType === "bug" ? "缺陷" : "工作项")
-    : (r.kind === "plan" ? "测试计划" : (r.kind === "release" ? "发布计划" : (r.kind === "milestone" ? "里程碑" : "需求")));
+    : (r.kind === "plan" ? "测试计划" : (r.kind === "release" ? "发布计划"
+      : (r.kind === "milestone" ? "里程碑" : (r.kind === "submission" ? "提测单" : (r.kind === "doc" ? "文档" : "需求")))));
   return ' role="button" tabindex="0" data-open="' + r.kind + '" data-id="' + esc(r.id) + '" data-ws="' + esc(r.wsId) +
     '" data-req="' + esc(r.reqId || "") + '" data-version="' + esc(r.versionId || "") +
     '" data-title="' + esc(r.title) + '" aria-label="打开' + what + '：' + esc(r.title) + '"';
 }
+/* 待我处理的行末：原有内容 + ⋯ 菜单；按钮只带「类型:ID」，行模型从 pendingRows 回查 */
+function endCell(content, r) {
+  var key = r.kind + ":" + r.id;
+  pendingRows[key] = r;
+  return '<div class="mw-endcell">' + content +
+    '<button class="mw-more" type="button" data-more-row="' + esc(key) +
+    '" aria-label="更多操作：' + esc(r.title) + '" title="更多操作">' + icon("more", 15) + '</button></div>';
+}
 function devRow(r) {
   return '<div class="mw-row mw-g-dev"' + rowAttrs(r, "pending") + '>' + titleCell(r) + '<div>' + statusCell(r) +
-    '</div><div>' + priCell(r) + '</div><div>' + dueCell(r) + '</div><div>' + progCell(r) + '</div></div>';
+    '</div><div>' + priCell(r) + '</div><div>' + dueCell(r) + '</div>' + endCell(progCell(r), r) + '</div>';
 }
 function testRow(r) {
   return '<div class="mw-row mw-g-test"' + rowAttrs(r, "pending") + '>' + titleCell(r) + '<div>' + progCell(r) +
-    '</div><div>' + statusCell(r) + '</div><div>' + requestedCell(r) + '</div><div>' + dueCell(r) + '</div></div>';
+    '</div><div>' + statusCell(r) + '</div><div>' + requestedCell(r) + '</div>' + endCell(dueCell(r), r) + '</div>';
 }
 function planProgCell(r) {
   var p = Math.max(0, Math.min(100, num(r.progress)));
@@ -948,7 +1088,7 @@ function planProgCell(r) {
 function planRow(r) {
   return '<div class="mw-row mw-g-plan"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
     '<div>' + (r.project ? esc(r.project) : '<span class="mw-muted">—</span>') + '</div>' +
-    '<div>' + planProgCell(r) + '</div><div>' + dueCell(r) + '</div><div>' + statusCell(r) + '</div></div>';
+    '<div>' + planProgCell(r) + '</div><div>' + dueCell(r) + '</div>' + endCell(statusCell(r), r) + '</div>';
 }
 function msGapCell(r) {
   if (!r.gapText) return '<span class="mw-muted">—</span>';
@@ -957,7 +1097,14 @@ function msGapCell(r) {
 function milestoneRow(r) {
   return '<div class="mw-row mw-g-ms"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
     '<div>' + (r.project ? esc(r.project) : '<span class="mw-muted">—</span>') + '</div>' +
-    '<div>' + dueCell(r) + '</div><div>' + statusCell(r) + '</div><div>' + msGapCell(r) + '</div></div>';
+    '<div>' + dueCell(r) + '</div><div>' + statusCell(r) + '</div>' + endCell(msGapCell(r), r) + '</div>';
+}
+function submissionRow(r) {
+  return '<div class="mw-row mw-g-submit"' + rowAttrs(r, "pending") + '>' + titleCell(r) +
+    '<div>' + (r.version ? esc(r.version) : '<span class="mw-muted">—</span>') + '</div>' +
+    '<div>' + submitterCell(r) + '</div>' +
+    '<div>' + (r.scopeCount ? esc(r.scopeCount + " 项") : '<span class="mw-muted">—</span>') + '</div>' +
+    '<div>' + esc(fmtTs(r.createdRaw)) + '</div></div>';
 }
 function reviewRow(r) {
   /* 未指派的需求给一个就地认领入口：认领只写入评审人，不会顺带通过 */
@@ -967,16 +1114,17 @@ function reviewRow(r) {
       '<button class="mw-link" type="button" data-claim-review="' + esc(r.id) + '" title="认领后由你评审，不会自动通过">认领评审</button></div>';
   }
   return '<div class="mw-row mw-g-review"' + rowAttrs(r, "pending") + '>' + titleCell(r) + '<div>' + submitterCell(r) +
-    '</div><div>' + priCell(r) + '</div><div>' + expectCell(r) + '</div><div>' + submit + '</div></div>';
+    '</div><div>' + priCell(r) + '</div><div>' + expectCell(r) + '</div>' + endCell(submit, r) + '</div>';
 }
 function createdRow(r) {
   return '<div class="mw-row mw-g-demand"' + rowAttrs(r, "created") + '>' + titleCell(r, "created") + '<div>' + statusCell(r) +
     '</div><div>' + priCell(r) + '</div><div>' + nodeCell(r) + '</div><div>' + updatedCell(r) + '</div></div>';
 }
 function watchedRow(r) {
+  var isDoc = r.kind === "doc";
   var upd = '<div class="mw-cell-upd"><span>' + updatedCell(r) + '</span>' +
     '<button class="mw-unwatch" type="button" data-unwatch="' + r.kind + '" data-id="' + esc(r.id) + '" data-ws="' +
-    esc(r.wsId) + '" data-title="' + esc(r.title) + '">取消关注</button></div>';
+    esc(r.wsId) + '" data-title="' + esc(r.title) + '">' + (isDoc ? "取消收藏" : "取消关注") + '</button></div>';
   return '<div class="mw-row mw-g-watch"' + rowAttrs(r, "watched") + '>' + titleCell(r, "watched") + '<div>' + statusCell(r) +
     '</div><div class="mw-cell-proj">' + (r.project ? esc(r.project) : '<span class="mw-muted">—</span>') +
     '</div><div class="mw-cell-ver">' + (r.version ? esc(r.version) : '<span class="mw-muted">—</span>') +
@@ -989,6 +1137,23 @@ function claimHTML() {
   return '<div class="mw-claimline">' + icon("inbox", 13) +
     '<span>另有 <b>' + mw.claimable + '</b> 个未指派测试可领取 · 不计入你的待处理</span>' +
     '<button class="mw-link" type="button" data-claim title="打开当前空间的可领取测试列表">去领取 ' + icon("chevronRight", 12) + '</button></div>';
+}
+/* 未来 7 天提醒摘要：只做提示，点开去提醒页处理 */
+function upcomingReminders() {
+  var now = Date.now(), end = now + 7 * 86400000;
+  return (mw.src.pending.reminders.items || []).filter(function (r) {
+    var t = tsOf(r.fireAt);
+    return r.status === "scheduled" && t >= now && t <= end;
+  }).sort(function (a, b) { return tsOf(a.fireAt) - tsOf(b.fireAt); });
+}
+function reminderStripHTML() {
+  var list = upcomingReminders();
+  if (!list.length) return "";
+  var first = list[0];
+  return '<div class="mw-remindline">' + icon("bell", 13) +
+    '<span>未来 7 天有 <b>' + list.length + '</b> 条提醒 · 最近一条：' + esc(first.objectTitle || "提醒") +
+    ' <em>' + esc(fmtTs(first.fireAt)) + '</em></span>' +
+    '<button class="mw-link" type="button" data-go="reminders">查看提醒 ' + icon("chevronRight", 12) + '</button></div>';
 }
 /* 分区头：图标 + 标题是折叠开关；数量、口径与次要操作留在按钮外，收起时次要操作一并隐藏 */
 function secHeadHTML(key, def, countText, act) {
@@ -1052,7 +1217,42 @@ function pendingData() {
   var review = (mw.src.pending.review.items || []).map(function (d) { return demandRow(d); });
   var plan = (mw.src.pending.plans.items || []).map(function (p) { return planRowModel(p); });
   var milestones = (mw.src.pending.milestones.items || []).map(function (m) { return milestoneRowModel(m); });
-  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones };
+  var submissions = (mw.src.pending.submissions.items || []).map(function (s) { return submissionRowModel(s); });
+  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones, submissions: submissions };
+}
+/* 每日沙签读的个人信号：只统计当前页已加载的待办行，数量口径与页签计数一致 */
+function publishFortuneSignals() {
+  var pend = (mw.counts && mw.counts.pending) || {};
+  var overdue = 0, today = 0, blocked = 0;
+  var src = mw.src && mw.src.pending;
+  var rowsLoaded = !!(src && src.tasks && src.tasks.items);
+  var pendTotal = num(pend.tasks) + num(pend.review) + num(pend.plans) + num(pend.milestones);
+  /* 计数比待办行先回来时先别锁签，等行数据到了再按真实逾期/阻塞选一次 */
+  var ready = !!mw.counts && (rowsLoaded || pendTotal === 0);
+  if (rowsLoaded) {
+    var rows = [].concat(
+      src.tasks.items.map(function (t) { return { dueKind: mineDueKind(t), blocked: !!t.blocked }; }),
+      (src.plans.items || []).map(function (p) { return { dueKind: planDueInfo(p.plannedEnd).kind, blocked: false }; }),
+      (src.milestones.items || []).map(function (m) { return { dueKind: planDueInfo(m.targetDate).kind, blocked: false }; })
+    );
+    rows.forEach(function (r) {
+      if (r.dueKind === "overdue") overdue++;
+      if (r.dueKind === "today") today++;
+      if (r.blocked) blocked++;
+    });
+  }
+  rt.fortuneSignals = {
+    pending: pendTotal,
+    overdue: overdue,
+    today: today,
+    blocked: blocked,
+    review: num(pend.review),
+    plans: num(pend.plans),
+    milestones: num(pend.milestones),
+    projectCount: mw.projectCount,
+    ready: ready
+  };
+  window.dispatchEvent(new CustomEvent("fortune:signals"));
 }
 function createdData() {
   var demands = (mw.src.created.demands.items || []).map(function (d) { return demandRow(d); });
@@ -1063,9 +1263,13 @@ function watchedData() {
   var tasks = (mw.src.watched.tasks.items || []).map(function (t) { return taskRow(t, "watch"); });
   var demands = (mw.src.watched.demands.items || []).map(function (d) { return demandRow(d); });
   var plans = (mw.src.watched.plans.items || []).map(function (p) { return releasePlanRow(p); });
-  return tasks.concat(demands, plans);
+  var docs = (mw.src.watched.docs.items || []).map(function (d) { return docRowModel(d); });
+  return tasks.concat(demands, plans, docs);
 }
 function pendingHTML() {
+  /* 行末 ⋯ 靠 pendingRows 回查模型：只有这里会重建行 HTML，清空也必须在这里，
+     否则 syncPageHead 再取一次计数就会把模型清掉，菜单点了没反应。 */
+  pendingRows = {};
   var data = pendingData();
   var order = sectionOrder().filter(function (k) {
     if (k === "review") return reviewAllowed();
@@ -1073,16 +1277,18 @@ function pendingHTML() {
     if (k === "plan" && !data.plan.length && !num(mw.counts && mw.counts.pending && mw.counts.pending.plans)) return false;
     if (k === "milestones" && !data.milestones.length
       && !num(mw.counts && mw.counts.pending && mw.counts.pending.milestones)) return false;
+    if (k === "testSubmissions" && !data.submissions.length
+      && !num(mw.counts && mw.counts.pending && mw.counts.pending.testSubmissions)) return false;
     return true;
   });
   var html = "";
   order.forEach(function (key) {
     var def = PENDING_DEFS[key];
     var fn = key === "dev" ? devRow : key === "test" ? testRow : key === "plan" ? planRow
-      : key === "milestones" ? milestoneRow : reviewRow;
+      : key === "milestones" ? milestoneRow : key === "testSubmissions" ? submissionRow : reviewRow;
     html += sectionHTML(key, def, data[key], fn, "pending");
   });
-  return html;
+  return reminderStripHTML() + html;
 }
 function createdHTML() {
   var def = CREATED_DEF;
@@ -1122,16 +1328,17 @@ function moreLine(tab) {
   var loaded = 0, total = 0;
   if (tab === "pending") {
     loaded = mw.src.pending.tasks.items.length + mw.src.pending.review.items.length + mw.src.pending.plans.items.length
-      + mw.src.pending.milestones.items.length;
+      + mw.src.pending.milestones.items.length + mw.src.pending.submissions.items.length;
     total = mw.src.pending.tasks.total + mw.src.pending.review.total + mw.src.pending.plans.total
-      + mw.src.pending.milestones.total;
+      + mw.src.pending.milestones.total + mw.src.pending.submissions.total;
   } else if (tab === "created") {
     loaded = mw.src.created.demands.items.length + mw.src.created.tasks.items.length;
     total = mw.src.created.demands.total + mw.src.created.tasks.total;
   } else if (tab === "watched") {
     loaded = mw.src.watched.tasks.items.length + mw.src.watched.demands.items.length
-      + mw.src.watched.plans.items.length;
-    total = mw.src.watched.tasks.total + mw.src.watched.demands.total + mw.src.watched.plans.total;
+      + mw.src.watched.plans.items.length + mw.src.watched.docs.items.length;
+    total = mw.src.watched.tasks.total + mw.src.watched.demands.total + mw.src.watched.plans.total
+      + mw.src.watched.docs.total;
   }
   if (!total || loaded >= total) return "";
   return '<div class="mw-claimline"><span>已载入 <b>' + loaded + '</b> / 共 <b>' + total + '</b></span>' +
@@ -1152,7 +1359,7 @@ function briefHTML() {
   var tab = currentTab();
   if (tab === "pending") {
     var data = pendingData();
-    var items = data.dev.concat(data.test, data.plan, data.review, data.milestones);
+    var items = data.dev.concat(data.test, data.plan, data.review, data.milestones, data.submissions);
     var total = mw.counts ? tabCount("pending") : items.length;
     if (!total && !items.length) {
       if (noProjectYet()) {
@@ -1185,12 +1392,19 @@ function briefHTML() {
     var rows = createdData();
     var demandTotal = mw.counts ? num(mw.counts.created) : 0;
     var taskTotal = mw.counts ? num(mw.counts.createdTasks) : 0;
-    var createdTotal = Math.max(demandTotal + taskTotal, rows.length);
+    var createdTotal = mw.counts ? demandTotal + taskTotal : rows.length;
     if (!createdTotal && !rows.length) {
       if (noProjectYet()) {
         return '<span class="mw-txt"><strong>这个空间还没有项目</strong><span> · 需求、版本与工作项都挂在项目下，新建项目后可在这里跟踪进展。</span></span>' + metaHTML();
       }
       return '<span class="mw-txt"><strong>你还没有发起过事项</strong> · 提交需求或创建工作项后可在这里跟踪进展。</span>' + metaHTML();
+    }
+    if (!createdTotal) {
+      var closedHint = mw.recent.created === "all"
+        ? '历史已结束的 ' + rows.length + ' 个已列在下方。'
+        : '近 ' + recentDays("created") + ' 天有 ' + rows.length + ' 个已结束，可切到「全部」查看历史。';
+      return '<span class="mw-bic">' + icon("demand", 15) + '</span><span class="mw-txt"><strong>没有进行中的事项</strong> · ' +
+        closedHint + '</span>' + metaHTML();
     }
     var sc = mw.src.created.statusCounts || {};
     var parts = [];
@@ -1204,14 +1418,25 @@ function briefHTML() {
     }
     if (taskTotal) parts.push(taskTotal + " 个工作项");
     var waiting = rows.filter(function (r) { return r.kind === "demand" && r.status === "review"; })[0];
-    return '<span class="mw-bic">' + icon("demand", 15) + '</span><span class="mw-txt"><strong>' + createdTotal + ' 个事项</strong> · ' +
-      esc(parts.join("、") || "提交后会在这里跟踪") + (waiting ? '；「' + esc(waiting.title) + '」正在等待评审。' : '。') + '</span>' + metaHTML();
+    var createdAtTail = '';
+    if (!mw.counts) {
+      createdAtTail = '';
+    } else if (mw.recent.created === "all") {
+      createdAtTail = '；列表含全部历史';
+    } else {
+      var recentClosed = num(mw.counts.createdRecentClosed) + num(mw.counts.createdTasksRecentClosed);
+      createdAtTail = recentClosed ? '；另有 ' + recentClosed + ' 个' + recentLabel("created") + '已结束' : '；已结束只留' + recentLabel("created");
+    }
+    return '<span class="mw-bic">' + icon("demand", 15) + '</span><span class="mw-txt"><strong>' + createdTotal + ' 个进行中</strong> · ' +
+      esc(parts.join("、") || "提交后会在这里跟踪") + (waiting ? '；「' + esc(waiting.title) + '」正在等待评审' : '') +
+      esc(createdAtTail) + '。</span>' + metaHTML();
   }
   var wrows = watchedData();
-  var tasks = Math.max(mw.counts ? num(mw.counts.watchedTasks) : 0, (mw.src.watched.tasks.items || []).length);
-  var demands = Math.max(mw.counts ? num(mw.counts.watchedDemands) : 0, (mw.src.watched.demands.items || []).length);
-  var plans = Math.max(mw.counts ? num(mw.counts.watchedPlans) : 0, (mw.src.watched.plans.items || []).length);
-  var watchedTotal = Math.max(mw.counts ? num(mw.counts.watched) : 0, wrows.length, tasks + demands + plans);
+  var tasks = mw.counts ? num(mw.counts.watchedTasks) : (mw.src.watched.tasks.items || []).length;
+  var demands = mw.counts ? num(mw.counts.watchedDemands) : (mw.src.watched.demands.items || []).length;
+  var plans = mw.counts ? num(mw.counts.watchedPlans) : (mw.src.watched.plans.items || []).length;
+  var docs = mw.counts ? num(mw.counts.watchedDocs) : (mw.src.watched.docs.items || []).length;
+  var watchedTotal = mw.counts ? num(mw.counts.watched) : wrows.length;
   if (!watchedTotal && !wrows.length) {
     if (noProjectYet()) {
       return '<span class="mw-txt"><strong>这个空间还没有项目</strong><span> · 新建项目后，在工作项、需求或发布计划上点「关注」，变更会汇总到这里。</span></span>' + metaHTML();
@@ -1220,9 +1445,14 @@ function briefHTML() {
   }
   var today = 0;
   wrows.forEach(function (r) { if (isTodayTs(r.updatedRaw)) today++; });
-  return '<span class="mw-bic">' + icon("star", 15) + '</span><span class="mw-txt"><strong>' + watchedTotal + ' 条关注</strong> · ' +
-    tasks + ' 个工作项、' + demands + ' 个需求、' + plans + ' 个发布计划' +
-    (today ? '；' + today + ' 条今天有变更' : '；今天暂无变更') + '。</span>' + metaHTML();
+  var watchedTail = !mw.counts
+    ? ''
+    : (mw.recent.watched === "all"
+      ? '；列表含全部历史'
+      : (num(mw.counts.watchedRecentClosed) ? '；' + recentLabel("watched") + '另有 ' + num(mw.counts.watchedRecentClosed) + ' 条已结束' : '；已结束只留' + recentLabel("watched")));
+  return '<span class="mw-bic">' + icon("star", 15) + '</span><span class="mw-txt"><strong>' + watchedTotal + ' 条进行中的关注</strong> · ' +
+    tasks + ' 个工作项、' + demands + ' 个需求、' + plans + ' 个发布计划' + (docs ? '、' + docs + ' 篇文档' : '') +
+    (today ? '；' + today + ' 条今天有变更' : '；今天暂无变更') + esc(watchedTail) + '。</span>' + metaHTML();
 }
 function briefTone() {
   if (currentTab() !== "pending") return "";
@@ -1248,7 +1478,7 @@ function renderTabs() {
 function chipsFor(tab) {
   if (tab === "pending") {
     var all = pendingData();
-    var rows = all.dev.concat(all.test, all.plan, all.review).filter(rowPassBase);
+    var rows = all.dev.concat(all.test, all.plan, all.review, all.submissions).filter(rowPassBase);
     return [
       { key: "all", label: "全部", n: rows.length },
       { key: "overdue", label: "逾期", n: rows.filter(function (r) { return r.dueKind === "overdue"; }).length },
@@ -1257,18 +1487,13 @@ function chipsFor(tab) {
     ];
   }
   if (tab === "created") {
-    if (!mw.counts) {
-      var crows = createdData().filter(rowPassBase);
-      return [
-        { key: "all", label: "全部", n: crows.length },
-        { key: "demand", label: "需求", n: crows.filter(function (r) { return r.kind === "demand"; }).length },
-        { key: "task", label: "工作项", n: crows.filter(function (r) { return r.kind === "task"; }).length }
-      ];
-    }
+    /* 与列表同窗口：需求/工作项各取所选时间窗的 total，含窗口内已结束 */
+    var dN = mw.src.created.demands.total;
+    var tN = mw.src.created.tasks.total;
     return [
-      { key: "all", label: "全部", n: num(mw.counts.created) + num(mw.counts.createdTasks) },
-      { key: "demand", label: "需求", n: num(mw.counts.created) },
-      { key: "task", label: "工作项", n: num(mw.counts.createdTasks) }
+      { key: "all", label: "全部", n: dN + tN },
+      { key: "demand", label: "需求", n: dN },
+      { key: "task", label: "工作项", n: tN }
     ];
   }
   var w = watchedData().filter(rowPassBase);
@@ -1277,7 +1502,8 @@ function chipsFor(tab) {
     { key: "task", label: "工作项", n: w.filter(function (r) { return r.kind === "task" && r.itemType !== "bug"; }).length },
     { key: "bug", label: "缺陷", n: w.filter(function (r) { return r.kind === "task" && r.itemType === "bug"; }).length },
     { key: "demand", label: "需求", n: w.filter(function (r) { return r.kind === "demand"; }).length },
-    { key: "release", label: "发布计划", n: w.filter(function (r) { return r.kind === "release"; }).length }
+    { key: "release", label: "发布计划", n: w.filter(function (r) { return r.kind === "release"; }).length },
+    { key: "doc", label: "文档", n: w.filter(function (r) { return r.kind === "doc"; }).length }
   ];
 }
 /* chips 计数忽略 chip 自身，但响应搜索、优先级与阻塞 */
@@ -1316,12 +1542,22 @@ function sortOptions(tab) {
     { key: "priority", label: "优先级" }
   ];
 }
+function syncRange(tab) {
+  if (!mineRange) return;
+  var active = tab === "created" || tab === "watched";
+  mineRange.hidden = !active;
+  if (!active) return;
+  var cur = String(mw.recent[tab]);
+  var sel = mineRange.querySelector("select");
+  if (sel && sel.value !== cur) sel.value = cur;
+}
 function renderToolbar() {
   if (!mineToolbar) return;
   var tab = currentTab();
   var visible = tab !== "team" && pageState() === "data";
   mineToolbar.hidden = !visible;
   if (!visible) return;
+  syncRange(tab);
   if (mineSearch && document.activeElement !== mineSearch && mineSearch.value !== mw.q) mineSearch.value = mw.q;
   var chips = chipsFor(tab);
   var active = "all";
@@ -1592,9 +1828,9 @@ function emptyHTML() {
 function noteText() {
   var tab = currentTab();
   var bits = [];
-  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划。工作项与测试计划可跨空间，评审需求限定当前空间。");
-  else if (tab === "created") bits.push("页签计数来自服务端；需求按当前空间统计，工作项跨空间（含已完成与已取消）。类型 chips 与页签计数同源，搜索与优先级筛选只作用于已载入内容。");
-  else bits.push("关注只接收提醒，不代表负责；列表只读，取消关注不会删除对象。工作项可跨空间，需求与发布计划限定当前空间。");
+  if (tab === "pending") bits.push("页签计数来自服务端；逾期、今天到期与阻塞按已载入明细统计，继续加载会更新结论。「待我执行」只列执行人是你、尚未完成的测试计划；「待我接收的提测」只列收件人是你、尚未接收的版本提测单。工作项与测试计划可跨空间，评审需求与提测单限定当前空间。");
+  else if (tab === "created") bits.push("页签徽标只算进行中；已结束条目按工具条所选时间窗（近 7 / 14 / 30 / 60 / 90 天或全部）保留，按页签记在本机。需求按当前空间统计，工作项跨空间。类型 chips 与当前时间窗同源，搜索与优先级筛选只作用于已载入内容。");
+  else bits.push("关注只接收提醒，不代表负责；页签徽标只算进行中，已结束条目按工具条所选时间窗保留。列表只读，取消关注不会删除对象；文档按收藏计入关注。工作项可跨空间，需求、发布计划与文档收藏限定当前空间。");
   bits.push("每类先载入 " + PAGE + " 条，继续加载会追加；搜索、筛选与分组只作用于已载入内容。");
   bits.push("分组按页签记住、排序切换页签后保留；分组头可点击折叠，页签计数不随分组变化。");
   if (tab === "created" && mw.counts && num(mw.counts.matchedByNameOnly) > 0) {
@@ -1606,7 +1842,7 @@ function noteText() {
 function partialHTML(tab) {
   var info = mw.partialErr[tab];
   if (!info) return "";
-  var LABELS = { tasks: "工作项", review: "待我评审", plans: "测试计划", release: "关注的发布计划", created: "我发起的需求", createdTasks: "我发起的工作项", demands: "关注的需求" };
+  var LABELS = { tasks: "工作项", review: "待我评审", plans: "测试计划", milestones: "待我确认", submissions: "待我接收的提测", reminders: "近期提醒", release: "关注的发布计划", docs: "收藏的文档", created: "我发起的需求", createdTasks: "我发起的工作项", demands: "关注的需求" };
   var names = info.keys.map(function (k) { return LABELS[k] || k; }).join("、");
   return '<div class="mw-partial"><span class="mw-partial-ico">' + icon("alertCircle", 14) + '</span>' +
     '<span>' + esc(names) + '加载失败：' + esc(info.msg || "网络异常") + '；其余内容已正常显示。</span>' +
@@ -1623,11 +1859,13 @@ function renderBody() {
   var st = pageState();
   if (st === "loading") { mineBody.innerHTML = skeletonHTML(); return; }
   if (st === "error") { mineBody.innerHTML = errorHTML(mw.err[tab] || mw.countsErr); return; }
-  if (st === "empty") { mineBody.innerHTML = emptyHTML(); return; }
+  if (st === "empty") { mineBody.innerHTML = emptyHTML() + (tab === "pending" ? snoozePanelHTML() : ""); return; }
   var partial = partialHTML(tab);
+  var panel = tab === "pending" ? snoozePanelHTML() : "";
   var html = tab === "pending" ? pendingHTML() : tab === "created" ? createdHTML() : watchedHTML();
-  if (!html) { mineBody.innerHTML = partial ? partial + partialEmptyHTML() : filterEmptyHTML(); return; }
-  mineBody.innerHTML = partial + html + moreLine(tab);
+  if (!html) { mineBody.innerHTML = partial ? partial + partialEmptyHTML() + panel : filterEmptyHTML() + panel; return; }
+  /* 已稍后放在列表上方：待处理列表可能很长，放页尾等于看不见 */
+  mineBody.innerHTML = partial + panel + html + moreLine(tab);
 }
 function renderNote() {
   if (!mineNote) return;
@@ -1658,9 +1896,9 @@ function syncPageHead() {
     if (today) b.push(today + " 项今天到期");
     tail = b.join(" · ");
   } else if (currentTab() === "created") {
-    tail = num(tabCount("created")) + " 个我发起的事项";
+    tail = num(tabCount("created")) + " 个进行中的事项";
   } else {
-    tail = num(tabCount("watched")) + " 条关注";
+    tail = num(tabCount("watched")) + " 条进行中的关注";
   }
   var who = identityText();
   sub.textContent = who ? who + " · " + tail : tail;
@@ -1671,6 +1909,7 @@ function render() {
   mw.tab = currentTab();
   renderTabs();
   renderCatchup();
+  if (mw.wsWaiting) { mineBody.innerHTML = skeletonHTML(); return; }
   if (mw.tab === "team") {
     renderTeamView();
   } else {
@@ -1679,6 +1918,7 @@ function render() {
     renderBody();
     renderNote();
   }
+  publishFortuneSignals();
   /* 页头副标题全站共用：只有当前就在「我的工作」时才写，
      否则异步计数返回后会把别的页面（如逾期与阻塞）的副标题覆盖成个人待处理摘要 */
   if (document.body.dataset.view === "mine") syncPageHead();
@@ -1912,6 +2152,19 @@ function openRow(kind, id, ws, reqId, title, versionId) {
     });
     return;
   }
+  if (kind === "doc") {
+    import("./requirements.js").then(function (m) {
+      m.openReqDocSection(id, -1);
+    }).catch(function () { toast("文档打开失败", "bad"); });
+    return;
+  }
+  if (kind === "submission") {
+    if (!versionId) { toast("提测单缺少版本关联，请到版本页查看", "warn"); return; }
+    import("./version.js").then(function (m) {
+      m.openVersionDetail(reqId, versionId, "test");
+    }).catch(function () { toast("版本测试打开失败", "bad"); });
+    return;
+  }
   if (kind === "milestone") {
     /* 里程碑详情挂在项目驾驶舱：先打开弹层（会带出所属项目），再切到项目视图 */
     import("./project.js").then(function (m) {
@@ -1929,6 +2182,7 @@ function removeWatched(kind, id) {
   var src = mw.src.watched;
   if (kind === "task") src.tasks.items = src.tasks.items.filter(function (t) { return t.id !== id; });
   else if (kind === "release") src.plans.items = src.plans.items.filter(function (p) { return p.id !== id; });
+  else if (kind === "doc") src.docs.items = src.docs.items.filter(function (d) { return d.id !== id; });
   else src.demands.items = src.demands.items.filter(function (d) { return d.id !== id; });
   mw.expand.watched = false;
 }
@@ -1938,17 +2192,21 @@ function unwatch(kind, id, ws, title, btn) {
     ? API.delWs(ws, "/api/tasks/" + enc(id) + "/watch")
     : kind === "release"
       ? API.del("/api/release-plans/" + enc(id) + "/watch")
-      : API.del("/api/demands/" + enc(id) + "/watch");
+      : kind === "doc"
+        ? API.del("/api/req-docs/" + enc(id) + "/favorite")
+        : API.del("/api/demands/" + enc(id) + "/watch");
   req.then(function () {
     removeWatched(kind, id);
     loadCounts(true);
     render();
-    toastAction("已取消关注「" + title + "」", "撤销", function () {
+    toastAction(kind === "doc" ? "已取消收藏「" + title + "」" : "已取消关注「" + title + "」", "撤销", function () {
       var redo = kind === "task"
         ? API.postWs(ws, "/api/tasks/" + enc(id) + "/watch")
         : kind === "release"
           ? API.post("/api/release-plans/" + enc(id) + "/watch", {})
-          : API.post("/api/demands/" + enc(id) + "/watch", {});
+          : kind === "doc"
+            ? API.put("/api/req-docs/" + enc(id) + "/favorite", {})
+            : API.post("/api/demands/" + enc(id) + "/watch", {});
       redo.then(function () {
         loadTab("watched", { silent: true });
         loadCounts(true);
@@ -1988,6 +2246,161 @@ function openClaimable() {
   }).catch(function (ex) {
     toast(ex && ex.message ? ex.message : "可领取列表加载失败", "bad");
   });
+}
+
+/* ---------------- 一键稍后 ---------------- */
+
+var SNOOZE_TYPE = { task: "task", demand: "demand", plan: "test_plan", milestone: "milestone" };
+var REMIND_TYPE = { task: "task", demand: "demand", plan: "test_plan" };
+
+function snoozeTypeOf(r) { return SNOOZE_TYPE[r.kind] || ""; }
+function isoLocal(d) {
+  function p(n) { return (n < 10 ? "0" : "") + n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+    "T" + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+/* 与原型一致的四个档位；「今天下班前」已过点时不出现，避免给出一个必然被拒的时间 */
+function snoozePresets() {
+  var list = [{ label: "1 小时后", until: new Date(Date.now() + 3600000) }];
+  var t = rt.TODAY;
+  var today18 = new Date(t.getFullYear(), t.getMonth(), t.getDate(), 18, 0, 0, 0);
+  if (today18.getTime() > Date.now() + 60000) {
+    list.push({ label: "今天下班前", until: today18 });
+  }
+  list.push({ label: "明天早上", until: new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1, 9, 0, 0, 0) });
+  var nextMonday = new Date(t.getFullYear(), t.getMonth(), t.getDate(), 9, 0, 0, 0);
+  nextMonday.setDate(nextMonday.getDate() + (((8 - nextMonday.getDay()) % 7) || 7));
+  list.push({ label: "下周一", until: nextMonday });
+  return list;
+}
+function snoozeLink(r) {
+  return window.location.origin + window.location.pathname + "#/go?kind=" + enc(snoozeTypeOf(r)) +
+    "&id=" + enc(r.id) + (r.wsId ? "&ws=" + enc(r.wsId) : "");
+}
+function sameWorkspace(r) { return !r.wsId || !!(rt.currentWs && r.wsId === rt.currentWs.id); }
+
+function openSnoozeMenu(r, anchor) {
+  var type = snoozeTypeOf(r);
+  if (!type) return;
+  var remindType = REMIND_TYPE[r.kind];
+  var html = '<button class="menu-item" type="button" data-mwact="open">' + icon("extlink", 14) + '打开详情</button>';
+  if (remindType && sameWorkspace(r)) {
+    html += '<button class="menu-item" type="button" data-mwact="remind">' + icon("clock", 14) + '设为提醒</button>';
+  }
+  html += '<div class="menu-sep"></div><div class="menu-sec">稍后处理</div>' +
+    snoozePresets().map(function (p) {
+      return '<button class="menu-item" type="button" data-mwact="snooze" data-until="' + esc(isoLocal(p.until)) + '">' +
+        icon("clock", 14) + esc(p.label) +
+        '<span class="k">' + esc(fmtDateTime(p.until).replace(/\s*周[一二三四五六日]\s*/, " ")) + '</span></button>';
+    }).join("") +
+    '<div class="menu-sep"></div>' +
+    '<button class="menu-item" type="button" data-mwact="copy">' + icon("copy", 14) + '复制链接</button>';
+  var el = document.createElement("div");
+  el.className = "menu mw-row-menu";
+  el.innerHTML = html;
+  el.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-mwact]");
+    if (!b) return;
+    var act = b.dataset.mwact;
+    UI.closeAllPops();
+    if (act === "open") {
+      openRow(r.kind, r.id, r.wsId, r.reqId || "", r.title, r.versionId || "");
+    } else if (act === "remind") {
+      openReminderModal({ objectType: remindType, objectId: r.id, objectTitle: r.title });
+    } else if (act === "copy") {
+      copyToClipboard(snoozeLink(r), "链接已复制（可直接定位到该条目）");
+    } else if (act === "snooze") {
+      doSnooze(r, new Date(b.dataset.until));
+    }
+  });
+  UI.openPop(el, anchor, { onClose: function () { el.remove(); } });
+}
+
+/* 先把行从当前列表拿掉，接口失败再静默拉回，避免等网络时「点了没反应」 */
+function dropPendingRow(r) {
+  var p = mw.src.pending;
+  function cut(page) {
+    var before = (page.items || []).length;
+    page.items = (page.items || []).filter(function (x) { return x.id !== r.id; });
+    var removed = before - page.items.length;
+    if (removed && page.total > 0) page.total -= removed;
+  }
+  if (r.kind === "task") cut(p.tasks);
+  else if (r.kind === "demand") cut(p.review);
+  else if (r.kind === "plan") cut(p.plans);
+  else if (r.kind === "milestone") cut(p.milestones);
+}
+function dropSnoozeItem(id) {
+  var page = mw.src.pending.snoozes;
+  page.items = (page.items || []).filter(function (x) { return x.id !== id; });
+  page.total = page.items.length;
+  render();
+  loadCounts(true);
+  loadTab("pending", { silent: true });
+}
+
+function doSnooze(r, until) {
+  var type = snoozeTypeOf(r);
+  if (!type || !until) return;
+  var body = {
+    objectType: type, objectId: r.id, workspaceId: r.wsId || "",
+    objectTitle: r.title, projectName: r.project || "", until: isoLocal(until)
+  };
+  dropPendingRow(r);
+  render();
+  API.post("/api/work-snooze", body).then(function (res) {
+    var item = res && res.item;
+    if (item) mw.src.pending.snoozes.items.unshift(item);
+    render();
+    loadCounts(true);
+    /* 进页时可能在途一次 pending 加载，它的 snoozes 是写之前取的：开一轮新加载把旧响应作废，
+       否则面板会闪一下又被空列表覆盖，看起来像「点了没反应」 */
+    loadTab("pending", { silent: true });
+    toastAction("已稍后到 " + fmtDateTime(item ? item.snoozeUntil : body.until) + "，到点会回到「今天」", "撤销", function () {
+      if (!item) return;
+      API.del("/api/work-snooze/" + enc(item.id)).then(function () {
+        dropSnoozeItem(item.id);
+        toast("已撤销稍后");
+      }).catch(function (ex) {
+        toast(ex.message || "撤销失败", "bad");
+      });
+    }, "fs", 8000);
+  }).catch(function (ex) {
+    toast(ex.message || "稍后失败", "bad");
+    loadCounts(true);
+    loadTab("pending", { silent: true });
+  });
+}
+
+function restoreSnooze(item) {
+  API.del("/api/work-snooze/" + enc(item.id)).then(function () {
+    dropSnoozeItem(item.id);
+    toast("已提前恢复：" + item.objectTitle, "fs");
+  }).catch(function (ex) {
+    toast(ex.message || "恢复失败", "bad");
+  });
+}
+
+function snoozePanelHTML() {
+  var items = (mw.src.pending.snoozes.items || []);
+  if (!items.length) return "";
+  var rows = items.map(function (item) {
+    var canRemind = !!REMIND_TYPE[item.objectType] &&
+      (!item.workspaceId || (rt.currentWs && item.workspaceId === rt.currentWs.id));
+    return '<div class="mw-sn-row">' +
+      '<span class="mw-sn-t" title="' + esc(item.objectTitle) + '">' + esc(item.objectTitle) + '</span>' +
+      (item.projectName ? '<span class="mw-sn-proj">' + esc(item.projectName) + '</span>' : '') +
+      '<span class="mw-sn-when">' + esc(fmtDateTime(item.snoozeUntil)) + ' 回来</span>' +
+      '<span class="mw-sn-acts">' +
+        '<button class="mw-link" type="button" data-sn-restore="' + esc(item.id) + '">提前恢复</button>' +
+        (canRemind ? '<button class="mw-link" type="button" data-sn-remind="' + esc(item.objectType) +
+          '" data-sn-id="' + esc(item.objectId) + '" data-sn-title="' + esc(item.objectTitle) + '">改为提醒</button>' : '') +
+      '</span></div>';
+  }).join("");
+  return '<div class="mw-snooze-panel">' +
+    '<div class="mw-sn-head">' + icon("clock", 14) +
+    '<h3>已稍后</h3><span>' + items.length + ' 项 · 到点自动回到「今天」，默认不额外发通知</span></div>' +
+    rows + '</div>';
 }
 
 /* ---------------- 跳转 / 新建 ---------------- */
@@ -2102,6 +2515,32 @@ function setChip(key) {
   closeMinePops();
   render();
 }
+/* 每日沙签的数据标签点进来：切到待办、带上筛选或滚到对应分区，不经过整页重载 */
+function focusMine(opts) {
+  opts = opts || {};
+  var tab = opts.tab && activeTabKeys().indexOf(opts.tab) >= 0 ? opts.tab : "pending";
+  mw.tab = tab;
+  mw.tabTouched = true;
+  safeSet(STORE_TAB, tab);
+  mw.q = "";
+  mw.pri = "all";
+  mw.blocked = !!opts.blocked;
+  mw.expand = {};
+  mw.chip[tab] = opts.chip || "all";
+  if (opts.section) mw.fold[opts.section] = false;
+  if (mineSearch) mineSearch.value = "";
+  closeMinePops();
+  render();
+  var job = loadMine({ silent: true });
+  if (!opts.section) return job;
+  return job.then(function () {
+    var body = document.getElementById("mw-body-" + opts.section);
+    if (!body) return;
+    var sec = body.closest ? body.closest(".mw-sec") : null;
+    (sec || body).scrollIntoView({ block: "start", behavior: "smooth" });
+  });
+}
+window.addEventListener("ds:mine-focus", function (e) { focusMine(e.detail || {}); });
 function clearFilters() {
   mw.q = "";
   mw.pri = "all";
@@ -2154,6 +2593,21 @@ function initEvents() {
     mineChips.addEventListener("click", function (e) {
       var b = e.target.closest("[data-chip]");
       if (b) setChip(b.dataset.chip);
+    });
+  }
+  if (mineRange) {
+    mineRange.addEventListener("change", function (e) {
+      var sel = e.target.closest("select");
+      if (!sel) return;
+      var tab = currentTab();
+      if (tab !== "created" && tab !== "watched") return;
+      var val = sel.value === "all" ? "all" : Number(sel.value);
+      if (mw.recent[tab] === val) return;
+      mw.recent[tab] = val;
+      saveRecent();
+      mw.chip[tab] = "all";
+      loadCounts(true);
+      loadTab(tab);
     });
   }
   if (mineFilterMenu) {
@@ -2213,6 +2667,24 @@ function initEvents() {
   }
   if (!mineBody) return;
   mineBody.addEventListener("click", function (e) {
+    var moreBtn = e.target.closest("[data-more-row]");
+    if (moreBtn) {
+      e.stopPropagation();
+      var rowModel = pendingRows[moreBtn.dataset.moreRow];
+      if (rowModel) openSnoozeMenu(rowModel, moreBtn);
+      return;
+    }
+    var snRestore = e.target.closest("[data-sn-restore]");
+    if (snRestore) {
+      var snItem = (mw.src.pending.snoozes.items || []).filter(function (x) { return x.id === snRestore.dataset.snRestore; })[0];
+      if (snItem) restoreSnooze(snItem);
+      return;
+    }
+    var snRemind = e.target.closest("[data-sn-remind]");
+    if (snRemind) {
+      openReminderModal({ objectType: snRemind.dataset.snRemind, objectId: snRemind.dataset.snId, objectTitle: snRemind.dataset.snTitle || "" });
+      return;
+    }
     var claimReviewBtn = e.target.closest("[data-claim-review]");
     if (claimReviewBtn) {
       e.stopPropagation();
@@ -2323,6 +2795,7 @@ function initEvents() {
     if (e.key !== "Enter" && e.key !== " ") return;
     var claimKey = e.target.closest("[data-claim-review]");
     if (claimKey) { e.preventDefault(); claimKey.click(); return; }
+    if (e.target.closest("button")) return;
     var el = e.target.closest("[data-open],[data-team-task]");
     if (!el) return;
     e.preventDefault();
@@ -2370,6 +2843,14 @@ function enterMineView() {
     mw.tabTouched = true;
   }
   if (mw.tab === "team" && !canTeam()) mw.tab = "pending";
+  /* 首屏 showView 早于 /api/workspaces：这里先出骨架、不发请求；
+     空间就绪后 app.js 会再进一次本视图，由那次做唯一一次拉数，避免同一批接口发两遍 */
+  if (!rt.currentWs) {
+    mw.wsWaiting = true;
+    render();
+    return;
+  }
+  mw.wsWaiting = false;
   render();
   if (mw.tab === "team") loadTeam({ silent: true });
   loadCatchupEntry();

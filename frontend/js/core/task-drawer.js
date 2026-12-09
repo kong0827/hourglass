@@ -9,6 +9,7 @@ import { attachCombo } from "./combo.js";
 import { mountCommentAi } from "./comment-ai.js";
 import { createDescImageUploader } from "./desc-image.js";
 import { attachEnvDict, recordEnv } from "./env-dict.js";
+import { KIND_META as OPTION_KINDS, decorateSelect as decorateOptionSelect, options as dictOptions, promptAdd as promptAddOption } from "./option-dict.js";
 import { fitInsertedImage, notifyResizeHint } from "./img-fit.js";
 import { attachEmojiButton } from "./emoji-kit.js";
 import { loadSunEditor, createSunEditor, bindEditorEvents, loadPurify, sanitizeEditorHTML, editorFallbackText } from "./sun-editor.js";
@@ -1752,6 +1753,21 @@ function syncSeverityButtons(){
     b.setAttribute("aria-pressed", b.dataset.sev === iSeverity.value ? "true" : "false");
   });
 }
+/* 严重度按空间候选渲染：内置四项 + 自定义项 + 末尾「＋」；隐藏 select 同步候选保证取值可提交 */
+function renderSeverityGrid(){
+  var grid = $("sevGrid");
+  if(!grid) return;
+  var presets = OPTION_KINDS.severity.presets.map(function(p){ return p[0]; });
+  var cur = iSeverity ? iSeverity.value : "";
+  grid.innerHTML = dictOptions("severity").map(function(o){
+    var custom = presets.indexOf(o.value) < 0;
+    return '<button class="sev' + (custom ? " is-custom" : "") + '" type="button" data-sev="' + esc(o.value)
+      + '"><i></i>' + esc(o.label) + '</button>';
+  }).join("")
+    + '<button class="sev sev-add" type="button" data-sev-add="1" aria-label="新增严重度" title="新增严重度">＋</button>';
+  if(iSeverity) iSeverity.value = cur;
+  syncSeverityButtons();
+}
 function syncTitleCount(){
   var el = $("iTitleCount");
   if(!el || !iTitle) return;
@@ -2668,19 +2684,19 @@ function syncCatSeg(){
     return;
   }
   var cats = projCats(reqId);
+  var canWrite = canEditReq(reqId);
   if(!cats.length){
     /* 项目写成员即可建分类，删除才要求管理员或项目负责人 */
-    var cfg = canEditReq(reqId)
-      ? '<button class="chip" type="button" data-cat-cfg="1">去项目设置添加</button>'
-      : "";
-    segCat.innerHTML = '<span class="foot-note">暂无分类</span>' + cfg;
+    segCat.innerHTML = '<span class="foot-note">暂无分类</span>' +
+      (canWrite ? '<button class="chip" type="button" data-cat-new="1">＋ 新建分类</button>' : "");
     syncCatPath();
     return;
   }
   segCat.innerHTML = '<button type="button" data-fcat="" aria-pressed="' + (rt.formCat === "") + '">未分类</button>' +
     cats.map(function(c){
       return '<button type="button" data-fcat="' + esc(c.id) + '" aria-pressed="' + (c.id === rt.formCat) + '">' + esc(c.name) + '</button>';
-    }).join("");
+    }).join("") +
+    (canWrite ? '<button class="chip" type="button" data-cat-new="1" title="在当前项目新建分类">＋ 新建</button>' : "");
   syncCatPath();
 }
 /* 分类路径：选中后回显完整层级，避免同名节点选错 */
@@ -2704,6 +2720,32 @@ function syncCatPath(){
     line.hidden = false;
   }
   if(note) note.hidden = !(reqId && cats.length);
+}
+/* 分类缺失时就地新建：默认颜色，创建后直接选中，不必再跳项目设置 */
+function createCategoryInline(){
+  var reqId = currentReqId();
+  if(!reqId || !canEditReq(reqId)) return;
+  UI.showPrompt({
+    title:"新建分类",
+    desc:"分类按项目维护，创建后立即选中；需要颜色或层级可稍后在项目设置里调整。",
+    label:"分类名称",
+    placeholder:"例如：登录 / 支付",
+    maxLength:12, required:true, okText:"创建"
+  }).then(function(name){
+    name = String(name || "").trim();
+    if(!name) return;
+    API.post("/api/categories?project=" + encodeURIComponent(reqId), { name:name }).then(function(cat){
+      if(!cat || !cat.id) return;
+      rt.categoriesCache.push(cat);
+      rt.formCat = cat.id;
+      syncCatSeg();
+      syncFormSegs();
+      rt.formDirty = true;
+      toast("已创建分类「" + (cat.name || name) + "」", "fs");
+    }).catch(function(ex){
+      toast(ex && ex.message ? ex.message : "创建分类失败", "bad");
+    });
+  });
 }
 /* 切换项目后校准分类选中：原分类不属于新项目则回到「未分类」，空值本身合法不再回落第一项 */
 function ensureCatForProject(reqId){
@@ -4448,12 +4490,8 @@ segPri.addEventListener("click", function(e){
   rt.formPri = b.dataset.fpri; syncFormSegs(); rt.formDirty = true;
 });
 segCat.addEventListener("click", function(e){
-  var cfg = e.target.closest("[data-cat-cfg]");
-  if(cfg){
-    var reqId = currentReqId();
-    if(reqId) loadView("projects").then(function(m){ m.openProjectDialog(reqId); });
-    return;
-  }
+  var add = e.target.closest("[data-cat-new]");
+  if(add){ createCategoryInline(); return; }
   var b = e.target.closest("[data-fcat]"); if(!b) return;
   if(denyReadOnly()) return;
   rt.formCat = b.dataset.fcat; syncFormSegs(); rt.formDirty = true;
@@ -4707,11 +4745,37 @@ if(typeGroup) typeGroup.addEventListener("click", function(e){
 });
 var sevGrid = $("sevGrid");
 if(sevGrid) sevGrid.addEventListener("click", function(e){
+  if(e.target.closest("[data-sev-add]")){
+    if(denyReadOnly()) return;
+    promptAddOption("severity").then(function(name){
+      if(!name || !iSeverity) return;
+      renderSeverityGrid();
+      iSeverity.value = name;
+      iSeverity.dispatchEvent(new Event("change", { bubbles:true }));
+    }).catch(function(){ /* 失败提示已在候选模块内给出 */ });
+    return;
+  }
   var b = e.target.closest("[data-sev]");
   if(!b || !iSeverity) return;
   if(denyReadOnly()) return;
   iSeverity.value = b.dataset.sev;
   iSeverity.dispatchEvent(new Event("change", { bubbles:true }));
+});
+if(iSeverity){
+  /* 隐藏 select 只承载取值：候选由空间字典补齐，自定义值才能被任务表单提交 */
+  decorateOptionSelect(iSeverity, "severity", { emptyLabel:"请选择" });
+}
+var depNewSeveritySel = $("depNewSeverity");
+if(depNewSeveritySel){
+  /* 依赖弹窗里新建缺陷的严重度：与抽屉同一份空间候选 */
+  decorateOptionSelect(depNewSeveritySel, "severity", { value: depNewSeveritySel.value || "major" });
+}
+renderSeverityGrid();
+window.addEventListener("ds:options-changed", function(e){
+  var detail = (e && e.detail) || {};
+  if(detail.workspaceId && (!rt.currentWs || detail.workspaceId !== rt.currentWs.id)) return;
+  /* 候选变化时 select 可能被重置，重建按钮后按新值恢复选中态 */
+  renderSeverityGrid();
 });
 if(iBlocked){
   iBlocked.addEventListener("change", function(){
@@ -4752,11 +4816,14 @@ function renderComments(list){
     var editing = commentEditingId != null && String(commentEditingId) === String(c.id);
     var timeText = esc(fmtTs(c.createdAt)) + (c.editedAt ? " · 已编辑" : "");
     var acts = "";
-    if(commentEditingId == null && mine && rt.drawerCanComment){
+    if(commentEditingId == null){
       acts = '<span class="ci-acts">' +
-        '<button class="ci-act" type="button" data-comment-edit="' + esc(c.id) + '">编辑</button>' +
-        '<button class="ci-act danger" type="button" data-comment-del="' + esc(c.id) + '">删除</button>' +
-      '</span>';
+        '<button class="ci-act" type="button" data-comment-remind title="到点提醒你看这条讨论">提醒</button>';
+      if(mine && rt.drawerCanComment){
+        acts += '<button class="ci-act" type="button" data-comment-edit="' + esc(c.id) + '">编辑</button>' +
+          '<button class="ci-act danger" type="button" data-comment-del="' + esc(c.id) + '">删除</button>';
+      }
+      acts += '</span>';
     }
     var body = editing
       ? '<span class="ci-edit">' +
@@ -5221,6 +5288,16 @@ if(commentList){
     }
     var edit = e.target.closest("[data-comment-edit]");
     if(edit){ startCommentEdit(edit.dataset.commentEdit); return; }
+    if(e.target.closest("[data-comment-remind]")){
+      var remId = rt.editingId;
+      if(!remId) return;
+      var remExtra = taskCacheExtra[remId] || {};
+      var remTitle = (taskDrawerTitle && taskDrawerTitle.textContent) || remExtra.title || "这个工作项";
+      import("./reminders.js").then(function(m){
+        m.openReminderModal({ objectType: "task", objectId: remId, objectTitle: remTitle });
+      });
+      return;
+    }
     var editCancel = e.target.closest("[data-comment-edit-cancel]");
     if(editCancel){ cancelCommentEdit(); return; }
     var editSave = e.target.closest("[data-comment-edit-save]");

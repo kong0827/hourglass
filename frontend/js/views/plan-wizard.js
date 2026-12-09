@@ -19,8 +19,9 @@ function blankWizard(){
     step: 1, maxStep: 1,
     from: "plans", anchor: "", reqId: "", ids: [],
     showOff: false, name: "", env: "production", plannedAt: "",
-    owner: "", notes: "", risks: "", coverage: "full", targets: "",
+    owner: "", notes: "", risks: "", coverage: "unknown", targets: "",
     demandSel: {}, taskSel: {}, fallbackGroups: [], fallbackIndex: {},
+    autoSelDone: false,
     scheduling: "",
     exception: "",
     versions: null, versionsError: "",
@@ -293,6 +294,12 @@ function loadContent(){
       g.items.forEach(function(it){ W.fallbackIndex[it.task.id] = g.key; });
     });
     Object.keys(W.taskSel).forEach(function(id){ if(!W.fallbackIndex[id]) delete W.taskSel[id]; });
+    /* 版本入口默认全选：版本已带入时，「发布内容」不应再要求逐条勾一遍 */
+    if(!W.autoSelDone){
+      demands.forEach(function(d){ W.demandSel[d.id] = true; });
+      W.tasks.forEach(function(t){ if(W.fallbackIndex[t.id]) W.taskSel[t.id] = true; });
+      W.autoSelDone = true;
+    }
     if(failed) W.contentError = "部分项目的需求加载失败，未列出的需求可能属于加载失败的项目";
     render();
   }).catch(function(ex){
@@ -996,7 +1003,7 @@ function cancel(){
 function toggleId(id, on){
   if(on && W.ids.indexOf(id) === -1) W.ids.push(id);
   if(!on) W.ids = W.ids.filter(function(x){ return x !== id; });
-  W.demandSel = {}; W.taskSel = {}; W.fallbackGroups = []; W.fallbackIndex = {};
+  W.demandSel = {}; W.taskSel = {}; W.autoSelDone = false; W.fallbackGroups = []; W.fallbackIndex = {};
   W.checksKey = ""; W.checks = null;
   render();
   if(W.ids.length) loadContent();

@@ -187,24 +187,27 @@ public class ReminderService {
     }
 
     public ReminderPage listMine(String userId, String workspaceId, String scope, String status,
-                                 String objectType, int offset, int limit) {
+                                 String objectType, Integer recentDays, int offset, int limit) {
         String normalizedScope = "received".equals(scope) ? "received" : "created";
         String normalizedStatus = normalizeStatus(status);
         String normalizedType = normalizeTypeFilter(objectType);
         /* 待提醒按「最近的先到」升序；已提醒/全部按「最近处理的在前」降序，避免历史被扎堆截断 */
         boolean descending = "sent".equals(normalizedStatus) || "all".equals(normalizedStatus);
+        /* 已提醒默认只看最近 N 天，避免历史无限增长；传 null/0 表示全部 */
+        LocalDateTime since = "sent".equals(normalizedStatus) && recentDays != null && recentDays > 0
+                ? now().minusDays(recentDays) : null;
         int safeLimit = limit <= 0 ? PAGE_SIZE : Math.min(limit, MAX_LIST);
         int safeOffset = Math.max(offset, 0);
         List<Reminder> rows;
         int total;
         if ("received".equals(normalizedScope)) {
             rows = mapper.selectReceived(workspaceId, userId, normalizedStatus, normalizedType,
-                    descending, safeLimit, safeOffset);
-            total = mapper.countReceived(workspaceId, userId, normalizedStatus, normalizedType);
+                    descending, since, safeLimit, safeOffset);
+            total = mapper.countReceived(workspaceId, userId, normalizedStatus, normalizedType, since);
         } else {
             rows = mapper.selectCreated(workspaceId, userId, normalizedStatus, normalizedType,
-                    descending, safeLimit, safeOffset);
-            total = mapper.countCreated(workspaceId, userId, normalizedStatus, normalizedType);
+                    descending, since, safeLimit, safeOffset);
+            total = mapper.countCreated(workspaceId, userId, normalizedStatus, normalizedType, since);
         }
         ReminderPage page = new ReminderPage();
         page.setItems(toViews(userId, workspaceId, rows));

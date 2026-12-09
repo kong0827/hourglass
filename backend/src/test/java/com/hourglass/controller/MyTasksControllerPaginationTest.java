@@ -60,15 +60,11 @@ class MyTasksControllerPaginationTest {
         MyTaskWorkspace ws = new MyTaskWorkspace();
         ws.setId("W1");
         ws.setName("空间一");
-        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), any(), eq(0), eq(100)))
+        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), eq(0), any(), eq(0), eq(100)))
                 .thenReturn(new MyTasksPage(Arrays.asList(t1, t2), 10,
                         Collections.singletonList(ws), 1));
 
-        ApiResult<Map<String, Object>> res = controller.myTasks(null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null);
-
-        Map<String, Object> data = res.getData();
+        Map<String, Object> data = call(null, null, null, null, null).getData();
         assertEquals(10, data.get("total"));
         assertEquals(0, data.get("offset"));
         assertEquals(100, data.get("limit"));
@@ -82,42 +78,56 @@ class MyTasksControllerPaginationTest {
 
     @Test
     void clampsLimitAndNegativeOffset() {
-        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), any(), eq(0), eq(100)))
+        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), eq(0), any(), eq(0), eq(100)))
                 .thenReturn(new MyTasksPage(Collections.<Task>emptyList(), 0,
                         Collections.<MyTaskWorkspace>emptyList(), 0));
 
-        Map<String, Object> data = controller.myTasks(null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, -3, 9999).getData();
+        Map<String, Object> data = call(null, null, null, -3, 9999).getData();
 
         assertEquals(0, data.get("offset"));
         assertEquals(100, data.get("limit"));
         assertEquals(Boolean.FALSE, data.get("hasMore"));
-        verify(queryService).myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), any(), eq(0), eq(100));
+        verify(queryService).myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), eq(0), any(), eq(0), eq(100));
     }
 
     @Test
     void lastPageHasNoMore() {
-        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), any(), eq(4), eq(100)))
+        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(true), eq(false), isNull(), eq(false), eq(0), any(), eq(4), eq(100)))
                 .thenReturn(new MyTasksPage(Collections.singletonList(task("K5")), 5,
                         Collections.<MyTaskWorkspace>emptyList(), 0));
 
-        Map<String, Object> data = controller.myTasks(null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 4, 100).getData();
+        Map<String, Object> data = call(null, null, null, 4, 100).getData();
 
         assertEquals(Boolean.FALSE, data.get("hasMore"));
     }
 
     @Test
     void createdViewIgnoresOpenScope() {
-        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), any(), eq(0), eq(100)))
+        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), eq(0), any(), eq(0), eq(100)))
                 .thenReturn(new MyTasksPage(Collections.<Task>emptyList(), 0,
                         Collections.<MyTaskWorkspace>emptyList(), 0));
 
-        controller.myTasks("open", "created", null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        call("open", "created", null, null, null);
 
         /* 我发起的要含已完成与已取消，scope=open 不能把终态裁掉 */
-        verify(queryService).myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), any(), eq(0), eq(100));
+        verify(queryService).myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), eq(0), any(), eq(0), eq(100));
+    }
+
+    @Test
+    void createdViewPassesRecentWindow() {
+        when(queryService.myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), eq(30), any(), eq(0), eq(100)))
+                .thenReturn(new MyTasksPage(Collections.<Task>emptyList(), 0,
+                        Collections.<MyTaskWorkspace>emptyList(), 0));
+
+        call("all", "created", 30, null, null);
+
+        verify(queryService).myTasksPage(eq("U1"), eq("我"), eq(false), eq(false), eq("created"), eq(false), eq(30), any(), eq(0), eq(100));
+    }
+
+    private ApiResult<Map<String, Object>> call(String scope, String view, Integer recent,
+                                                Integer offset, Integer limit) {
+        return controller.myTasks(scope, view, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, recent, offset, limit);
     }
 
     private static Task task(String id) {

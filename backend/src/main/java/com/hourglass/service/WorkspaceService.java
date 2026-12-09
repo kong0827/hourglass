@@ -84,6 +84,12 @@ public class WorkspaceService {
     /** 项目集级授权只在本空间有效：成员退出/移除、空间清空时一并清理 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.ProjectSetMemberMapper projectSetMemberMapper;
+    /** 执行环境候选是空间配置：清空/删除空间时一并清理（单测未注入时跳过） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.WorkspaceEnvOptionMapper workspaceEnvOptions;
+    /** 字段候选（文档类型/用例类型/阶段/严重度/需求类型）同为空间配置 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.WorkspaceOptionMapper workspaceOptions;
     /** 任务/项目/文档/分支/依赖/附件等清空清单统一收口在 TaskCascade */
     private final TaskCascade cascade;
     /** 配置审计日志 */
@@ -439,6 +445,8 @@ public class WorkspaceService {
         userListPreferenceMapper.deleteAllByWorkspace(workspaceId);
         workActivityService.deleteAllByWorkspace(workspaceId);
         categoryMapper.deleteAllByWorkspace(workspaceId);
+        if (workspaceEnvOptions != null) workspaceEnvOptions.deleteAllByWorkspace(workspaceId);
+        if (workspaceOptions != null) workspaceOptions.deleteAllByWorkspace(workspaceId);
         workspacePriorityMapper.deleteAllByWorkspace(workspaceId);
         boardColumnMapper.deleteAllByWorkspace(workspaceId);
         transitionMapper.deleteAllByWorkspace(workspaceId);

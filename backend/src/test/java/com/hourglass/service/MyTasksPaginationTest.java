@@ -88,13 +88,14 @@ class MyTasksPaginationTest {
         when(taskMapper.selectMyTaskWorkspaces(any(MyTasksQuery.class)))
                 .thenReturn(Collections.<MyTaskWorkspace>emptyList());
 
-        service().myTasksPage("U1", "我", false, false, "created", false, new BoardQuery(), 0, 20);
+        service().myTasksPage("U1", "我", false, false, "created", false, 30, new BoardQuery(), 0, 20);
 
         ArgumentCaptor<MyTasksQuery> captor = ArgumentCaptor.forClass(MyTasksQuery.class);
         verify(taskMapper).selectMyTasks(captor.capture());
         assertEquals("created", captor.getValue().getView());
         assertTrue(captor.getValue().isCreatedView());
         assertFalse(captor.getValue().isOpenOnly());
+        assertEquals(30, captor.getValue().getRecentDays());
         /* 创建人口径不叠加「仅显示名」条件，省掉第二次 COUNT */
         verify(taskMapper, times(1)).countMyTasks(any(MyTasksQuery.class));
     }

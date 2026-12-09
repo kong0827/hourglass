@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>沙漏 Hourglass · 产品一页纸（竖版）</title>
+<style>
+  :root{
+    --bg:#F6F8FC; --surface:#FFFFFF;
+    --border:#E4E7EC; --border-2:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-deep:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE;
+    --success:#12B76A; --success-fg:#067647;
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+    --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:#E9EDF4;font-family:var(--font);color:var(--text);
+    -webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  }
+  #stage{
+    position:relative;flex:0 0 auto;width:1200px;height:1600px;overflow:hidden;
+    background:var(--bg);
+    display:grid;grid-template-rows:92px 448px 470px 442px 148px;
+    padding:0 64px;
+    box-shadow:0 40px 100px -30px rgba(16,24,40,.35);
+    transform-origin:center center;
+  }
+
+  /* ---------- 背景 ---------- */
+  .bg{position:absolute;inset:0;pointer-events:none;overflow:hidden;}
+  .bg::before{
+    content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(760px 560px at 6% -4%, rgba(37,99,235,.11), transparent 62%),
+      radial-gradient(700px 520px at 100% 88%, rgba(238,171,69,.15), transparent 62%),
+      linear-gradient(180deg,#FBFCFE 0%,#F5F8FD 55%,#F7F9FC 100%);
+  }
+  .bg .grid{
+    position:absolute;inset:0;
+    background-image:
+      linear-gradient(rgba(37,99,235,.055) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(37,99,235,.055) 1px, transparent 1px);
+    background-size:64px 64px;
+    -webkit-mask-image:radial-gradient(760px 620px at 26% 20%, #000 0%, transparent 80%);
+            mask-image:radial-gradient(760px 620px at 26% 20%, #000 0%, transparent 80%);
+  }
+  .dot{position:absolute;border-radius:50%;background:rgba(238,171,69,.55);animation:drift 9s ease-in-out infinite;}
+  .dot.b{background:rgba(37,99,235,.28);}
+  @keyframes drift{
+    0%,100%{transform:translate3d(0,0,0);opacity:.45;}
+    50%{transform:translate3d(6px,-14px,0);opacity:.9;}
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .top{position:relative;z-index:5;display:flex;align-items:center;justify-content:space-between;padding-top:14px;}
+  .brand{display:flex;align-items:center;gap:11px;}
+  .brand .mark{
+    width:38px;height:38px;border-radius:10px;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(145deg,#3B82F6 0%,#2563EB 55%,#1D4ED8 100%);
+    box-shadow:0 6px 16px -6px rgba(37,99,235,.6), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .brand .name{font-size:18px;font-weight:700;letter-spacing:.06em;line-height:1;}
+  .brand .en{font-size:10px;font-weight:600;letter-spacing:.24em;color:var(--text-3);}
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 13px;border-radius:999px;
+    font-size:11.5px;color:var(--primary-deep);background:var(--primary-soft);border:1px solid var(--primary-border);
+  }
+  .pill i{width:6px;height:6px;border-radius:50%;background:var(--success);box-shadow:0 0 0 3px rgba(18,183,106,.14);}
+
+  /* ---------- 标题区 ---------- */
+  .hero{position:relative;z-index:3;display:flex;flex-direction:column;justify-content:center;padding-top:4px;}
+  .ghost-hg{
+    position:absolute;right:8px;top:26px;width:340px;height:340px;color:rgba(37,99,235,.085);
+    pointer-events:none;
+  }
+  .ghost-hg svg{width:100%;height:100%;}
+  .eyebrow{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.14em;color:var(--primary-deep);}
+  .eyebrow::before{content:"";width:22px;height:2px;border-radius:2px;background:linear-gradient(90deg,var(--primary),rgba(37,99,235,.15));}
+  h1{margin-top:18px;font-size:96px;line-height:1.16;font-weight:750;letter-spacing:-.045em;}
+  h1 .hl{position:relative;color:var(--primary);white-space:nowrap;}
+  h1 .hl::after{
+    content:"";position:absolute;left:0;right:4px;bottom:8px;height:11px;border-radius:6px;
+    background:linear-gradient(90deg,rgba(238,171,69,.36),rgba(238,171,69,.08));z-index:-1;
+    transform:rotate(-1deg);
+  }
+  .lede{margin-top:26px;max-width:900px;font-size:16px;line-height:1.85;color:var(--text-2);}
+  .lede b{color:var(--text);font-weight:650;}
+  .points{display:flex;gap:8px;margin-top:24px;list-style:none;}
+  .points li{
+    display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;
+    font-size:12px;color:var(--text-2);background:rgba(255,255,255,.8);border:1px solid var(--border);
+  }
+  .points li::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--primary);opacity:.7;}
+
+  /* ---------- 视觉区 ---------- */
+  .visual{position:relative;min-width:0;}
+  .orbit{
+    position:absolute;left:0;top:6px;width:410px;height:410px;border-radius:50%;
+    border:1px dashed rgba(37,99,235,.2);
+  }
+  .orbit::after{content:"";position:absolute;inset:42px;border-radius:50%;border:1px solid rgba(37,99,235,.08);}
+
+  .shot-main{
+    position:absolute;right:0;top:0;width:880px;padding:8px;border-radius:18px;
+    background:#fff;border:1px solid rgba(16,24,40,.10);
+    box-shadow:0 34px 60px -24px rgba(16,24,40,.34),0 8px 18px -10px rgba(16,24,40,.16);
+    transform:rotate(-2.2deg);
+  }
+  .bar{display:flex;align-items:center;gap:6px;height:26px;padding:0 6px 6px;}
+  .bar i{width:8px;height:8px;border-radius:50%;background:#E4E7EC;}
+  .bar i:first-child{background:#FDA29B;}
+  .bar i:nth-child(2){background:#FEDF89;}
+  .bar i:nth-child(3){background:#A6F4C5;}
+  .bar span{margin-left:8px;font-family:var(--mono);font-size:9.5px;color:var(--text-4);letter-spacing:.03em;}
+  .shot-main img{display:block;width:100%;height:338px;object-fit:cover;object-position:top left;border-radius:11px;border:1px solid var(--border);}
+
+  .shot-sub{
+    position:absolute;left:168px;bottom:6px;width:306px;padding:7px;border-radius:14px;z-index:4;
+    background:#fff;border:1px solid rgba(16,24,40,.10);
+    box-shadow:0 24px 44px -18px rgba(16,24,40,.32);transform:rotate(3deg);
+  }
+  .shot-sub img{display:block;width:100%;height:194px;object-fit:cover;object-position:top left;border-radius:9px;border:1px solid var(--border);}
+  .shot-sub .tag{
+    position:absolute;left:14px;top:-13px;display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;
+    border-radius:999px;background:var(--success-fg);color:#fff;font-size:10.5px;font-weight:600;letter-spacing:.04em;
+    box-shadow:0 6px 14px -6px rgba(6,118,71,.7);white-space:nowrap;
+  }
+
+  .hg-wrap{
+    position:absolute;left:-2px;bottom:10px;width:226px;height:302px;z-index:6;
+    filter:drop-shadow(0 22px 24px rgba(80,60,20,.16));
+  }
+  .hg{width:100%;height:100%;display:block;}
+  .hg .stream{animation:flow 1.4s linear infinite;}
+  @keyframes flow{0%{opacity:.35;}50%{opacity:1;}100%{opacity:.35;}}
+  .hg .mote{animation:mote 5.5s ease-in-out infinite;}
+  .hg .mote.m2{animation-delay:1.4s;}
+  .hg .mote.m3{animation-delay:2.8s;}
+  @keyframes mote{0%,100%{transform:translateY(0);opacity:.2;}50%{transform:translateY(10px);opacity:.8;}}
+
+  .float-timer{
+    position:absolute;left:318px;top:-16px;z-index:7;display:flex;align-items:center;gap:10px;
+    padding:10px 14px 10px 10px;border-radius:12px;background:rgba(255,255,255,.96);
+    border:1px solid rgba(37,99,235,.2);box-shadow:0 16px 32px -14px rgba(16,24,40,.28);
+    backdrop-filter:blur(8px);animation:bob 6s ease-in-out infinite;
+  }
+  @keyframes bob{0%,100%{transform:translateY(0);}50%{transform:translateY(-7px);}}
+  .float-timer .rec{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--primary-soft);color:var(--primary-deep);}
+  .float-timer .t1{font-size:10px;color:var(--text-3);line-height:1.2;}
+  .float-timer .t2{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--text);letter-spacing:.02em;}
+
+  /* ---------- 纵向链路 ---------- */
+  .chain{position:relative;z-index:3;margin:0 -64px;padding:20px 64px 0;background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.9));border-top:1px solid var(--border);}
+  .chain-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:12px;}
+  .chain-head .k{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:700;letter-spacing:.18em;color:var(--primary-deep);}
+  .chain-head .k::before{content:"";width:6px;height:6px;border-radius:1.5px;background:var(--primary);transform:rotate(45deg);}
+  .chain-head h2{margin-top:6px;font-size:20px;line-height:1.35;font-weight:700;letter-spacing:-.01em;}
+  .chain-head h2 em{font-style:normal;color:var(--text-3);font-weight:500;}
+  .chain-head .note{font-family:var(--mono);font-size:10px;color:var(--text-4);letter-spacing:.06em;padding-bottom:4px;white-space:nowrap;}
+
+  .timeline{position:relative;list-style:none;display:flex;flex-direction:column;}
+  .timeline::before{
+    content:"";position:absolute;left:13px;top:14px;bottom:16px;width:1px;
+    background:linear-gradient(180deg,rgba(37,99,235,.06),rgba(37,99,235,.3) 18%,rgba(37,99,235,.3) 82%,rgba(37,99,235,.06));
+  }
+  .timeline li{
+    position:relative;display:grid;grid-template-columns:44px 128px minmax(0,1fr);
+    align-items:center;gap:12px;height:58px;
+  }
+  .timeline .no{
+    position:relative;z-index:1;display:grid;place-items:center;width:27px;height:27px;border-radius:8px;
+    font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--primary-deep);
+    background:var(--primary-soft);border:1px solid var(--primary-border);
+  }
+  .timeline .t{display:flex;align-items:baseline;gap:8px;min-width:0;}
+  .timeline .t b{font-size:13.5px;font-weight:650;white-space:nowrap;}
+  .timeline .t span{font-family:var(--mono);font-size:9px;color:var(--text-4);letter-spacing:.04em;}
+  .timeline p{font-size:11.5px;line-height:1.5;color:var(--text-3);}
+  .timeline li:nth-child(4) .no{color:#B54708;background:#FFFAEB;border-color:#FEDF89;}
+  .timeline li:nth-child(5) .no{color:var(--success-fg);background:#ECFDF3;border-color:#A6F4C5;}
+  .timeline li + li::after{content:"";position:absolute;left:56px;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(228,231,236,.9),rgba(228,231,236,0));}
+
+  /* ---------- 页脚 ---------- */
+  .foot{position:relative;z-index:3;margin:0 -64px;padding:22px 64px 0;background:#fff;border-top:1px solid var(--border);}
+  .foot-cta{display:flex;align-items:center;justify-content:space-between;gap:24px;}
+  .btn{
+    display:inline-flex;align-items:center;gap:10px;height:48px;padding:0 22px;border-radius:10px;
+    font-size:14px;font-weight:600;color:#fff;letter-spacing:.01em;text-decoration:none;
+    background:linear-gradient(180deg,#3B82F6,#2563EB);border:1px solid #1D4ED8;
+    box-shadow:0 10px 22px -10px rgba(37,99,235,.65),inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .btn:focus-visible{outline:2px solid #1D4ED8;outline-offset:3px;}
+  .btn svg{flex:none;}
+  .dep{text-align:right;font-size:11px;line-height:1.7;color:var(--text-3);}
+  .dep b{display:block;font-size:12px;font-weight:650;color:var(--text-2);letter-spacing:.02em;}
+  .foot-line{display:flex;align-items:center;justify-content:space-between;margin-top:22px;padding-top:12px;border-top:1px solid var(--border);font-size:10.5px;color:var(--text-4);letter-spacing:.05em;}
+  .foot-line .l{display:flex;align-items:center;gap:9px;letter-spacing:.02em;font-size:11px;color:var(--text-3);}
+  .foot-line .l b{font-weight:650;color:var(--text-2);}
+  .foot-line .r{display:flex;align-items:center;gap:12px;}
+  .foot-line .r i{width:3px;height:3px;border-radius:50%;background:var(--border-2);}
+
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none !important;}
+  }
+
+  @page{size:1200px 1600px;margin:0;}
+  @media print{
+    html,body{background:#fff;overflow:visible;display:block;}
+    #stage{transform:none !important;box-shadow:none;margin:0;}
+    .dot,.hg .stream,.hg .mote,.float-timer{animation:none !important;}
+    .hg-wrap{filter:none;}
+    .shot-main,.shot-sub,.float-timer,.btn,.tag,.brand .mark{box-shadow:none;}
+    .float-timer{backdrop-filter:none;}
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="bg" aria-hidden="true">
+    <div class="grid"></div>
+    <span class="dot" style="left:28%;top:9%;width:5px;height:5px;"></span>
+    <span class="dot b" style="left:43%;top:5%;width:4px;height:4px;animation-delay:1.2s;"></span>
+    <span class="dot" style="left:62%;top:42%;width:3px;height:3px;animation-delay:2.4s;"></span>
+    <span class="dot b" style="left:18%;top:56%;width:4px;height:4px;animation-delay:.6s;"></span>
+    <span class="dot" style="left:46%;top:30%;width:3px;height:3px;animation-delay:3.1s;"></span>
+  </div>
+
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 32 32" fill="none">
+          <path d="M8 5h16M8 27h16M10 5c0 5 2.2 8 6 11-3.8 3-6 6-6 11M22 5c0 5-2.2 8-6 11 3.8 3 6 6 6 11" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M12 23h8l-4 3Z" fill="currentColor" opacity=".5"/>
+        </svg>
+      </span>
+      <span class="name">沙漏</span><span class="en">HOURGLASS</span>
+    </div>
+    <span class="pill"><i></i>自托管 · 数据留在自己机房</span>
+  </header>
+
+  <section class="hero" aria-label="产品主张">
+    <span class="ghost-hg" aria-hidden="true">
+      <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width=".55" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 5h16M8 27h16M10 5c0 5 2.2 8 6 11-3.8 3-6 6-6 11M22 5c0 5-2.2 8-6 11 3.8 3 6 6 6 11"/>
+        <path d="M12 23h8l-4 3Z" fill="currentColor" stroke="none" opacity=".4"/>
+      </svg>
+    </span>
+    <p class="eyebrow">自托管 · 轻量项目管理</p>
+    <h1>让时间，<br /><span class="hl">看得见。</span></h1>
+    <p class="lede">需求、工作项、工时与发布，收进同一条链路；<b>干活即记录，进度自动可见</b>。</p>
+    <ul class="points" aria-label="核心价值">
+      <li>干活即记录</li>
+      <li>进度自动可见</li>
+      <li>发布有据可查</li>
+    </ul>
+  </section>
+
+  <section class="visual" aria-label="沙漏与产品界面">
+    <div class="orbit" aria-hidden="true"></div>
+
+    <figure class="shot-main">
+      <div class="bar"><i></i><i></i><i></i><span>工作项 · 看板 · 拖拽移列即推进</span></div>
+      <img src="promo/board.webp" alt="沙漏看板界面：待处理、进行中、待测试、测试中、已完成五列工作项" />
+    </figure>
+
+    <div class="float-timer" aria-hidden="true">
+      <span class="rec">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10.5" r="6.6"/><path d="M10 7.2v3.6l2.4 1.5M8 2.5h4"/></svg>
+      </span>
+      <span><span class="t1">进行中 · 自动计时</span><span class="t2">00:42:16</span></span>
+    </div>
+
+    <figure class="shot-sub">
+      <span class="tag">
+        <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10.5 3.4 3.4 7.6-8"/></svg>
+        实际发布 · 已留证
+      </span>
+      <img src="promo/release.webp" alt="沙漏发布工作台：发布计划、就绪检查、实际发布记录" />
+    </figure>
+
+    <div class="hg-wrap" aria-hidden="true">
+      <svg class="hg" viewBox="0 0 240 320" fill="none">
+        <defs>
+          <linearGradient id="glass" x1="60" y1="30" x2="190" y2="290" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#EAF2FF" stop-opacity=".95"/>
+            <stop offset=".5" stop-color="#DCE8FB" stop-opacity=".72"/>
+            <stop offset="1" stop-color="#C9DBF6" stop-opacity=".9"/>
+          </linearGradient>
+          <linearGradient id="sand" x1="120" y1="60" x2="120" y2="290" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#FBE0A9"/>
+            <stop offset=".45" stop-color="#F2BB5F"/>
+            <stop offset="1" stop-color="#DE9430"/>
+          </linearGradient>
+          <linearGradient id="sand2" x1="120" y1="200" x2="120" y2="290" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#F8CB7D"/>
+            <stop offset="1" stop-color="#D98A24"/>
+          </linearGradient>
+          <linearGradient id="stream" x1="120" y1="136" x2="120" y2="188" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#F5C671"/>
+            <stop offset="1" stop-color="#DE9430"/>
+          </linearGradient>
+          <clipPath id="topBulb"><path d="M58 34C58 92 92 122 120 138C148 122 182 92 182 34Z"/></clipPath>
+          <clipPath id="bottomBulb"><path d="M58 286C58 228 92 198 120 182C148 198 182 228 182 286Z"/></clipPath>
+        </defs>
+
+        <ellipse cx="120" cy="300" rx="76" ry="11" fill="#1D4ED8" opacity=".08"/>
+
+        <path d="M58 34C58 92 92 122 120 138C148 122 182 92 182 34Z" fill="url(#glass)" stroke="#8FB1E2" stroke-width="2"/>
+        <path d="M58 286C58 228 92 198 120 182C148 198 182 228 182 286Z" fill="url(#glass)" stroke="#8FB1E2" stroke-width="2"/>
+
+        <path d="M78 52c6 22 20 40 42 56" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity=".4"/>
+        <path d="M156 244c-6 10-13 18-21 25" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".26"/>
+
+        <g clip-path="url(#topBulb)">
+          <rect x="50" y="66" width="140" height="76" fill="url(#sand)"/>
+          <ellipse cx="120" cy="66" rx="66" ry="8" fill="#FCE6B8"/>
+          <path d="M70 66c0 16 22 30 50 42" stroke="#FFF3D6" stroke-width="2" opacity=".55"/>
+        </g>
+        <g clip-path="url(#bottomBulb)">
+          <path d="M58 288C58 258 88 236 120 228C152 236 182 258 182 288Z" fill="url(#sand2)"/>
+          <path d="M104 246c8 8 22 8 32 0" stroke="#F8CE8C" stroke-width="2" opacity=".55" stroke-linecap="round"/>
+        </g>
+
+        <rect class="stream" x="116.8" y="138" width="6.4" height="92" rx="3.2" fill="url(#stream)"/>
+        <circle cx="120" cy="138" r="4.6" fill="#F6CA78"/>
+        <path d="M120 238c-3.4 5.4-5.6 9-5.6 12.4a5.6 5.6 0 0 0 11.2 0c0-3.4-2.2-7-5.6-12.4Z" fill="#F2BB5F"/>
+
+        <path d="M50 32h140M50 288h140" stroke="#2563EB" stroke-width="3.4" stroke-linecap="round"/>
+        <circle cx="120" cy="32" r="3.2" fill="#2563EB"/>
+        <circle cx="120" cy="288" r="3.2" fill="#2563EB"/>
+
+        <g fill="#EEAB45">
+          <circle class="mote" cx="100" cy="160" r="1.8"/>
+          <circle class="mote m2" cx="128" cy="176" r="1.4"/>
+          <circle class="mote m3" cx="112" cy="196" r="1.6"/>
+        </g>
+        <circle class="mote m2" cx="196" cy="112" r="2.2" fill="#2563EB" opacity=".3"/>
+        <circle class="mote m3" cx="44" cy="206" r="2" fill="#2563EB" opacity=".24"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="chain" aria-label="从需求到回顾的协作链路">
+    <div class="chain-head">
+      <div>
+        <p class="k">一条链路 · 一份项目记忆</p>
+        <h2>从想法到发布，每一步都可核对 <em>／ 不是又一张任务表</em></h2>
+      </div>
+      <span class="note">6 STEPS · 1 CHAIN</span>
+    </div>
+    <ol class="timeline">
+      <li>
+        <span class="no">01</span>
+        <span class="t"><b>需求池</b><span>DEMAND</span></span>
+        <p>想法先收口：评审、排期、目标版本与流转日志都能回看。</p>
+      </li>
+      <li>
+        <span class="no">02</span>
+        <span class="t"><b>评审排期</b><span>REVIEW</span></span>
+        <p>承诺有依据：计划起止独立于期望日期，调期留原因。</p>
+      </li>
+      <li>
+        <span class="no">03</span>
+        <span class="t"><b>工作项</b><span>EXECUTE</span></span>
+        <p>拖入进行中自动开表，完成自动停表并接力下一项。</p>
+      </li>
+      <li>
+        <span class="no">04</span>
+        <span class="t"><b>版本 / 发布</b><span>RELEASE</span></span>
+        <p>计划只管打算怎么发，实际发布单独留证、身份可查。</p>
+      </li>
+      <li>
+        <span class="no">05</span>
+        <span class="t"><b>交付说明</b><span>DELIVERY</span></span>
+        <p>一页收齐承诺、实际发布与遗留，导出即冻结快照。</p>
+      </li>
+      <li>
+        <span class="no">06</span>
+        <span class="t"><b>周回顾</b><span>WEEKLY</span></span>
+        <p>完成、待确认与进行中自动汇总，少拼凑一次周报。</p>
+      </li>
+    </ol>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-cta">
+      <a class="btn" href="help.html#/quickstart" target="_blank" rel="noopener">
+        约 30 分钟，看一遍完整链路
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h12M11 5l5 5-5 5"/></svg>
+      </a>
+      <div class="dep"><b>一台服务器 · 一个 jar · 一套 MySQL</b>不依赖 Redis / MQ / 对象存储</div>
+    </div>
+    <div class="foot-line">
+      <div class="l"><b>沙漏 Hourglass</b><span>让计划落地，让时间更有价值。</span></div>
+      <div class="r"><span>界面为演示环境数据</span><i></i><span>HOURGLASS · 2026.12</span></div>
+    </div>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var stage = document.getElementById('stage');
+  function fit() {
+    var s = Math.min(window.innerWidth / 1200, window.innerHeight / 1600);
+    stage.style.transform = 'scale(' + s + ')';
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+</script>
+</body>
+</html>

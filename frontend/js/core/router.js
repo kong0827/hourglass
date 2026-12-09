@@ -369,8 +369,11 @@ function showView(name){
     else console.error("[view] " + name + " 加载失败", err);
     return null;
   });
-  /* 看板不在当前视图时只置脏，切回来再渲染一次 */
-  if(name === "board" && rt.boardDirty){ rt.boardDirty = false; render({animate:false}); }
+  /* 看板不在当前视图时只置脏：数据脏了就静默重载，纯渲染脏了就重画 */
+  if(name === "board"){
+    if(rt.boardDataDirty){ rt.boardDataDirty = false; loadBoard({silent:true}); }
+    else if(rt.boardDirty){ rt.boardDirty = false; render({animate:false}); }
+  }
   return entered;
 }
 function subnavCurrentTab(navKey){

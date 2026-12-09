@@ -19,19 +19,21 @@ public interface ReminderMapper {
 
     List<Reminder> selectCreated(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                                  @Param("status") String status, @Param("objectType") String objectType,
-                                 @Param("descending") boolean descending,
+                                 @Param("descending") boolean descending, @Param("since") LocalDateTime since,
                                  @Param("limit") int limit, @Param("offset") int offset);
 
     List<Reminder> selectReceived(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
                                   @Param("status") String status, @Param("objectType") String objectType,
-                                  @Param("descending") boolean descending,
+                                  @Param("descending") boolean descending, @Param("since") LocalDateTime since,
                                   @Param("limit") int limit, @Param("offset") int offset);
 
     int countCreated(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
-                     @Param("status") String status, @Param("objectType") String objectType);
+                     @Param("status") String status, @Param("objectType") String objectType,
+                     @Param("since") LocalDateTime since);
 
     int countReceived(@Param("workspaceId") String workspaceId, @Param("userId") String userId,
-                      @Param("status") String status, @Param("objectType") String objectType);
+                      @Param("status") String status, @Param("objectType") String objectType,
+                      @Param("since") LocalDateTime since);
 
     List<Reminder> selectByObject(@Param("workspaceId") String workspaceId,
                                   @Param("objectType") String objectType, @Param("objectId") String objectId,

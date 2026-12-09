@@ -10,10 +10,14 @@ import { UI, esc, toast } from "../core/ui.js";
 var STORE_SCOPE = "ds.reminderScope";
 var STORE_STATUS = "ds.reminderStatus";
 var STORE_TYPE = "ds.reminderType";
+var STORE_RECENT = "ds.reminderRecent";
+var RECENT_OPTIONS = [7, 14, 30, 60, 90];
 var PAGE = 20;
 var statusCache = "scheduled";
 var scopeCache = "created";
 var typeCache = "";
+/* 已提醒默认只看近 30 天；all=全部历史，其他为预设天数 */
+var recentCache = 30;
 var rowsCache = [];
 var totalCache = 0;
 var loadingMore = false;
@@ -21,6 +25,9 @@ try {
   scopeCache = localStorage.getItem(STORE_SCOPE) === "received" ? "received" : "created";
   statusCache = localStorage.getItem(STORE_STATUS) || "scheduled";
   typeCache = localStorage.getItem(STORE_TYPE) || "";
+  var savedRecent = localStorage.getItem(STORE_RECENT);
+  recentCache = savedRecent === "all" ? "all"
+    : (RECENT_OPTIONS.indexOf(Number(savedRecent)) >= 0 ? Number(savedRecent) : 30);
 } catch (e) { /* 受限环境用默认 */ }
 
 var STATUS_LABEL = { scheduled: "待提醒", sent: "已提醒", canceled: "已取消" };
@@ -94,6 +101,16 @@ function ensureShell() {
             return '<button type="button" class="rm-status" data-rm-status="' + s[0] + '">' + s[1] + '</button>';
           }).join("") +
         '</div>' +
+        '<span class="reminder-recent" hidden>' +
+          '<select data-rm-recent aria-label="已提醒时间范围">' +
+            '<option value="7">近 7 天</option>' +
+            '<option value="14">近 14 天</option>' +
+            '<option value="30">近 30 天</option>' +
+            '<option value="60">近 60 天</option>' +
+            '<option value="90">近 90 天</option>' +
+            '<option value="all">全部</option>' +
+          '</select>' +
+        '</span>' +
         '<div class="reminder-type" role="tablist" aria-label="对象类型"></div>' +
         '<button type="button" class="btn ghost rm-refresh" title="刷新">' + icon("refresh", 14) + '<span>刷新</span></button>' +
         '<button type="button" class="btn sm primary rm-new">' + icon("plus", 13) + '<span>新建提醒</span></button>' +
@@ -120,6 +137,14 @@ function ensureShell() {
       try { localStorage.setItem(STORE_STATUS, statusCache); } catch (e) { /* noop */ }
       loadReminders();
     });
+  });
+  var recentSel = sec.querySelector(".reminder-recent [data-rm-recent]");
+  if (recentSel) recentSel.addEventListener("change", function () {
+    var val = recentSel.value === "all" ? "all" : Number(recentSel.value);
+    if (recentCache === val) return;
+    recentCache = val;
+    try { localStorage.setItem(STORE_RECENT, String(val)); } catch (e) { /* noop */ }
+    loadReminders();
   });
   var add = sec.querySelector(".rm-new");
   if (add) add.addEventListener("click", function () {
@@ -174,6 +199,13 @@ function syncTabs() {
     b.classList.toggle("on", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
+  /* 只有「已提醒」需要时间窗；待提醒是未来队列，已取消是终态 */
+  var recentBox = sec.querySelector(".reminder-recent");
+  if (recentBox) {
+    recentBox.hidden = statusCache !== "sent";
+    var recentSel = recentBox.querySelector("[data-rm-recent]");
+    if (recentSel && recentSel.value !== String(recentCache)) recentSel.value = String(recentCache);
+  }
 }
 
 function dayKey(value) {
@@ -362,6 +394,7 @@ function fetchPage(offset, reset) {
     scope: scopeCache,
     status: statusCache,
     objectType: typeCache,
+    recent: statusCache === "sent" && recentCache !== "all" ? recentCache : undefined,
     offset: offset,
     limit: PAGE,
     _: Date.now()

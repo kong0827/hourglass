@@ -5,6 +5,7 @@ import com.hourglass.common.Consts;
 import com.hourglass.common.CurrentUser;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Texts;
+import com.hourglass.dto.MyTestSubmissionRow;
 import com.hourglass.dto.TestPlanView;
 import com.hourglass.dto.VersionCoverageView;
 import com.hourglass.dto.VersionTestMemberOption;
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -250,6 +252,52 @@ public class VersionTestService {
             return false;
         }
         return bt == null || at.isAfter(bt);
+    }
+
+    /* ---------- 我的工作：待我接收的提测 ---------- */
+
+    /** 收件人是我、尚未接收的提测单；先按项目可见性过滤，再做内存分页 */
+    public Map<String, Object> myPending(String userId, String workspaceId, int offset, int limit) {
+        int safeOffset = Math.max(0, offset);
+        int safeLimit = Math.max(1, Math.min(MAX_ITEMS, limit));
+        List<MyTestSubmissionRow> visible = visiblePending(userId, workspaceId);
+        int total = visible.size();
+        List<MyTestSubmissionRow> items = safeOffset >= total
+                ? new ArrayList<MyTestSubmissionRow>()
+                : new ArrayList<MyTestSubmissionRow>(visible.subList(safeOffset, Math.min(total, safeOffset + safeLimit)));
+        Map<String, Object> res = new LinkedHashMap<String, Object>();
+        res.put("items", items);
+        res.put("total", total);
+        res.put("offset", safeOffset);
+        res.put("limit", safeLimit);
+        res.put("hasMore", safeOffset + items.size() < total);
+        return res;
+    }
+
+    public int countMyPending(String userId, String workspaceId) {
+        return visiblePending(userId, workspaceId).size();
+    }
+
+    private List<MyTestSubmissionRow> visiblePending(String userId, String workspaceId) {
+        List<MyTestSubmissionRow> rows = submissions.selectMyPending(workspaceId, userId, MAX_ITEMS * 2);
+        Map<String, ProjectVersion> versions = new HashMap<String, ProjectVersion>();
+        List<MyTestSubmissionRow> out = new ArrayList<MyTestSubmissionRow>();
+        for (MyTestSubmissionRow row : rows) {
+            ProjectVersion version = versions.get(row.getVersionId());
+            if (version == null) {
+                version = versionMapper.selectById(row.getVersionId());
+                versions.put(row.getVersionId(), version);
+            }
+            if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+                continue;
+            }
+            /* 集级版本的覆盖项目可能是别的项目，需与版本页签同一可见性口径 */
+            if (!versionService.canViewVersion(workspaceId, userId, version)) {
+                continue;
+            }
+            out.add(row);
+        }
+        return out;
     }
 
     /* ---------- 发起提测 ---------- */

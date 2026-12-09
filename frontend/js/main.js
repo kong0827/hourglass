@@ -6,15 +6,10 @@ import "./core/templates/index.js";
 import "./core/no-autofill.js";
 import { initNavTelemetry } from "./core/nav-telemetry.js";
 import { initMobileGestures } from "./core/gestures.js";
-import { initAssistant } from "./core/assistant.js";
-import { initAiActions } from "./core/ai-actions.js";
-import { initReleaseAi } from "./core/release-ai.js";
-import { initSimilarHints } from "./core/similar-hints.js";
-import { initTour } from "./core/tour.js";
-import { initAiTour } from "./core/ai-tour.js";
 import { initLayout, isMobile } from "./core/layout.js";
 import { loadMe } from "./core/app.js";
 import { loadAppLimits } from "./core/app-limits.js";
+import { init as initOptionDict } from "./core/option-dict.js";
 import { API } from "./core/api.js";
 import { $, offlineBadge } from "./core/dom.js";
 import { loadViews } from "./core/filters-ui.js";
@@ -117,17 +112,24 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
   var bootView = startView === "go" ? "mine" : startView;
   /* 上传口径与回收站保留天数由部署配置决定：先拉一次，静态模板里的占位随后统一改写 */
   loadAppLimits();
+  /* 空间级字段候选（文档类型/用例类型/阶段/严重度/需求类型）：不阻塞首屏 */
+  initOptionDict();
   initNavTelemetry(bootView);
   showView(bootView);
   showBoardSkeleton();
-  initAssistant();
-  initAiActions();
-  initReleaseAi();
-  initSimilarHints();
-  /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
-  try{ initTour(); }catch(e){ /* noop */ }
-  /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
-  try{ initAiTour(); }catch(e){ /* noop */ }
+  /* AI 面板与引导约 540KB：首屏先画骨架，空闲再装，别和看板/列表抢带宽 */
+  function initDeferredModules(){
+    import("./core/assistant.js").then(function(m){ m.initAssistant(); }).catch(function(){});
+    import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
+    import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
+    import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
+    /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
+    import("./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
+    /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */
+    import("./core/ai-tour.js").then(function(m){ m.initAiTour(); }).catch(function(){});
+  }
+  if(window.requestIdleCallback) window.requestIdleCallback(initDeferredModules, {timeout:2500});
+  else setTimeout(initDeferredModules, 1500);
   /* 侧栏摆件是纯装饰：首屏之后再挂，不占关键路径 */
   import("./core/side-ornament.js").then(function(m){ m.initSideOrnament(); }).catch(function(){});
   /* 沙漏说同样在本机计算、纯展示：失败也不影响主流程 */
@@ -198,13 +200,16 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
       if(!swHadController) return;   /* 首次安装：页面没有旧版本资源可混用 */
       reloadForUpdate();
     });
-    window.addEventListener("load", function(){
+    function registerSw(){
       navigator.serviceWorker.register(API.appBase + "/sw.js").then(function(reg){
         /* 浏览器自身的 SW 更新检查最多约 24 小时一次，发布后可能整天都拿旧缓存；
            每次打开页面主动查一次（sw.js 只有几 KB），换版当天就能接管 */
         if(reg && reg.update) reg.update().catch(function(){});
       }).catch(function(){ /* http 直连不支持 SW，忽略 */ });
-    });
+    }
+    /* 鉴权返回可能晚于 load：直接挂 load 会永久错过，导致 SW 一直不注册 */
+    if(document.readyState === "complete") registerSw();
+    else window.addEventListener("load", registerSw);
   }
   updateOnlineBadge();
   window.addEventListener("online", updateOnlineBadge);

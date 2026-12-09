@@ -18,6 +18,10 @@ public class CaseDefectRequest {
     @Pattern(regexp = "^(blocker|critical|major|minor)$", message = "严重度不合法")
     private String severity;
 
+    /** 缺陷标题：留空时服务端用「用例标题 · 失败步骤/环境」生成，避免同一用例多次失败后标题相同 */
+    @Size(max = 60, message = "缺陷标题最多 60 字")
+    private String title;
+
     @Size(max = 120, message = "发现环境最多 120 字")
     private String environment;
 

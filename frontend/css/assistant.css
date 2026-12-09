@@ -179,6 +179,15 @@
 /* 流式输出期间是纯文本增量，保留换行；结束后整段重新按 Markdown 渲染 */
 .ai-streaming .ai-md{white-space:pre-wrap;}
 .ai-provenance{margin-top:8px;font-size:12px;line-height:17px;color:var(--text-3);}
+/* 内置说明 / 模型不可用：回答不是模型生成时如实标注，避免被当成正常直答 */
+.ai-degraded{
+  display:flex;align-items:flex-start;gap:6px;margin-top:8px;
+  padding:6px 9px;border:1px solid var(--warning-border);border-radius:var(--r-sm);
+  background:var(--warning-soft);color:var(--warning-fg);
+  font-size:12px;line-height:17px;
+}
+.ai-degraded svg{flex:none;margin-top:1px;}
+.ai-degraded span{word-break:break-word;}
 .ai-retry{
   margin-top:8px;padding:4px 10px;border:1px solid var(--border);border-radius:var(--r-sm);
   background:var(--surface);color:var(--text-2);font-size:12.5px;line-height:18px;

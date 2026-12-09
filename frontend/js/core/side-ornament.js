@@ -7,8 +7,10 @@
  */
 
 import { $ } from "./dom.js";
+import { festivalWindow, nextFestival } from "./fortune-model.js";
 
 var PREF_KEY = "ds.ornament.v1";
+var FEST_MODES = ["auto", "classic", "off"];
 var seq = 0;
 
 var ORN_OPTIONS = [
@@ -24,30 +26,116 @@ var ORN_OPTIONS = [
 var orn = readPref();
 
 function readPref(){
-  var next = { on:false, pick:"classic" };
+  var next = { on:false, pick:"classic", fest:"auto", fun:false, festBack:"", festMute:{} };
   try{
     var raw = JSON.parse(localStorage.getItem(PREF_KEY) || "null");
     if(raw && typeof raw === "object"){
       next.on = raw.on === true;
       if(raw.pick) next.pick = raw.pick;
+      if(FEST_MODES.indexOf(raw.fest) >= 0) next.fest = raw.fest;
+      next.fun = raw.fun === true;
+      if(typeof raw.festBack === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.festBack)) next.festBack = raw.festBack;
+      if(raw.festMute && typeof raw.festMute === "object" && !Array.isArray(raw.festMute)) next.festMute = raw.festMute;
     }
   }catch(e){ /* 受限环境 / 坏数据：回落默认 */ }
   if(!ORN_OPTIONS.some(function(o){ return o.key === next.pick; })) next.pick = "classic";
+  /* 只留最近 30 天的节日提示状态 */
+  var cutoff = isoDay(Date.now() - 30 * 86400000);
+  Object.keys(next.festMute).forEach(function(k){
+    if(k < cutoff) delete next.festMute[k];
+  });
+  if(next.festBack && next.festBack < cutoff) next.festBack = "";
   return next;
+}
+function isoDay(ms){
+  var d = new Date(ms);
+  function p(n){ return (n < 10 ? "0" : "") + n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 }
 function savePref(){
   try{ localStorage.setItem(PREF_KEY, JSON.stringify(orn)); }catch(e){ /* 忽略 */ }
 }
 
 function setOrnamentPref(patch){
-  var next = { on:patch && patch.on !== undefined ? !!patch.on : orn.on,
-               pick:patch && patch.pick || orn.pick };
+  patch = patch || {};
+  var next = {
+    on: patch.on !== undefined ? !!patch.on : orn.on,
+    pick: patch.pick || orn.pick,
+    fest: patch.fest !== undefined ? String(patch.fest) : orn.fest,
+    fun: patch.fun !== undefined ? !!patch.fun : orn.fun,
+    festBack: patch.festBack !== undefined ? String(patch.festBack) : orn.festBack,
+    festMute: patch.festMute !== undefined ? patch.festMute : orn.festMute
+  };
   if(!ORN_OPTIONS.some(function(o){ return o.key === next.pick; })) next.pick = "classic";
+  if(FEST_MODES.indexOf(next.fest) < 0) next.fest = "auto";
   orn = next;
   savePref();
   renderSlot(true);
   syncSettings();
-  window.dispatchEvent(new CustomEvent("ornament:change", { detail:{ on:orn.on, pick:orn.pick } }));
+  window.dispatchEvent(new CustomEvent("ornament:change", {
+    detail:{ on:orn.on, pick:orn.pick, fest:orn.fest, fun:orn.fun }
+  }));
+}
+
+/* ==================== 节日限定 ==================== */
+/* 今天该不该换、能不能换都在这里判断：手动选过形态的不强制覆盖，只提示。
+ * 窗口从节前 lead 天开始，到假期结束（跨年只到元旦当天）；换回经典按整个窗口记忆。 */
+export function festivalState(now){
+  var dateStr = isoDay((now || new Date()).getTime());
+  var w = festivalWindow(dateStr);
+  var raw = w ? w.skin : null;
+  var today = raw && (raw.kind !== "fun" || orn.fun) ? raw : null;
+  var manual = orn.pick !== "classic";
+  var anchor = w ? w.anchor : "";
+  var windowEnd = w ? w.end : "";
+  var backedOff = !!windowEnd && !!orn.festBack && dateStr <= orn.festBack;
+  var muted = !!orn.festMute[anchor || dateStr];
+  var activeKey = today && orn.fest === "auto" && !manual && !backedOff && !muted ? today.key : "";
+  var next = nextFestival(dateStr);
+  return {
+    date: dateStr,
+    today: today,
+    todayRaw: raw,
+    anchor: anchor,
+    daysTo: w ? w.daysTo : 0,
+    windowEnd: windowEnd,
+    next: next,
+    mode: orn.fest,
+    fun: orn.fun,
+    manual: manual,
+    backedOff: backedOff,
+    muted: muted,
+    activeKey: activeKey,
+    hint: today && orn.fest !== "off" && !muted ? { skin:today, manual:manual, active:!!activeKey } : null
+  };
+}
+export function festivalMode(){ return orn.fest; }
+export function setFestMode(mode){
+  setOrnamentPref({ fest: mode });
+}
+export function setFestFun(on){
+  setOrnamentPref({ fun: !!on });
+}
+export function festBackToday(){
+  var fs = festivalState(new Date());
+  setOrnamentPref({ festBack: fs.windowEnd || isoDay(Date.now()) });
+}
+export function muteFestivalToday(){
+  var fs = festivalState(new Date());
+  var next = {};
+  Object.keys(orn.festMute).forEach(function(k){ next[k] = orn.festMute[k]; });
+  next[fs.anchor || isoDay(Date.now())] = true;
+  setOrnamentPref({ festMute: next });
+}
+/* 手动选的形态优先；点「换上」才回到节日形态 */
+export function enableFestivalToday(){
+  var fs = festivalState(new Date());
+  var key = fs.anchor || isoDay(Date.now());
+  var next = {};
+  Object.keys(orn.festMute).forEach(function(k){
+    if(k !== key) next[k] = orn.festMute[k];
+  });
+  setOrnamentPref({ pick:"classic", fest:"auto", festBack:"", festMute:next });
 }
 
 /* ==================== SVG 构造 ==================== */
@@ -58,10 +146,89 @@ var BOT = "M2 64C3.53 57.4 9.64 47.2 18.04 37C19.9 34.9 20.7 34 21.1 34L24.9 34C
 var WL = "M2 4C3.53 10.6 9.64 20.8 18.04 31C19.9 33.1 20.7 34 21.1 34C20.7 34 19.9 34.9 18.04 37C9.64 47.2 3.53 57.4 2 64";
 var WR = "M44 4C42.47 10.6 36.36 20.8 27.96 31C25.9 33.1 25.3 34 24.9 34C25.3 34 25.9 34.9 27.96 37C36.36 47.2 42.47 57.4 44 64";
 
-function hourglassSVG(){
+/* 节日配件：坐标沿用 46×68 沙漏；back 在玻璃后，front 随身体一起轻微起伏。 */
+var FEST_ART = {
+  spring: {
+    back: '<g>' +
+      '<line x1="48" y1="-12" x2="48" y2="-4" stroke="#D0D5DD" stroke-width="1"/>' +
+      '<ellipse cx="48" cy="2" rx="5.2" ry="6.2" fill="#D92D20"/>' +
+      '<rect x="44.6" y="-4.4" width="6.8" height="2.2" rx="1.1" fill="#F79009"/>' +
+      '<rect x="44.6" y="7.2" width="6.8" height="2.2" rx="1.1" fill="#F79009"/>' +
+      '<path d="M48 9.2v4" stroke="#F79009" stroke-width="1"/>' +
+      '<path d="M48 13.2l-1.4 2.2M48 13.2l1.4 2.2" stroke="#F79009" stroke-width=".8"/>' +
+    '</g>',
+    front: '<path d="M5 33.5C13 37.6 33 37.6 41 33.5L41 39.2C33 43.3 13 43.3 5 39.2Z" fill="#D92D20"/>' +
+      '<path d="M37.5 40.2L41.5 49L35.8 46.4Z" fill="#B42318"/>' +
+      '<rect x="33.4" y="20.4" width="10.2" height="10.2" rx="2" fill="#B42318" stroke="#FECDCA" stroke-width=".7"/>' +
+      '<text x="38.5" y="28.1" text-anchor="middle" font-size="6.4" font-weight="700" fill="#FFF3B0" font-family="Songti SC,serif">福</text>'
+  },
+  dragon: {
+    front: '<path d="M3 55.4C11 48.8 35 48.8 43 55.4L43 65.4C35 58.6 11 58.6 3 65.4Z" fill="#2E7D5B"/>' +
+      '<path d="M7 56.6C15 52.2 31 52.2 39 56.6" fill="none" stroke="#A6D8BC" stroke-width=".8"/>' +
+      '<path d="M10 54.8C18 50.8 28 50.8 36 54.8" fill="none" stroke="#B54708" stroke-width="1"/>' +
+      '<ellipse cx="17" cy="57.4" rx="1.3" ry=".65" fill="#F7EBCF" transform="rotate(-18 17 57.4)"/>' +
+      '<ellipse cx="23" cy="58.6" rx="1.4" ry=".7" fill="#F7EBCF" transform="rotate(8 23 58.6)"/>' +
+      '<ellipse cx="29" cy="57.6" rx="1.2" ry=".6" fill="#F7EBCF" transform="rotate(-8 29 57.6)"/>'
+  },
+  moon: {
+    back: '<circle cx="46" cy="9" r="13" fill="#FFF1B8" opacity=".3"/>' +
+      '<circle cx="46" cy="9" r="9" fill="#FFF1B8"/>' +
+      '<circle cx="49.5" cy="6" r="1.2" fill="#F2DC8A" opacity=".7"/>' +
+      '<circle cx="43" cy="12" r=".9" fill="#F2DC8A" opacity=".6"/>' +
+      '<g fill="#C9A86A" opacity=".85">' +
+        '<path d="M2 6l.6 1.8L4.4 8.4 2.6 9l-.6 1.8L1.4 9-.4 8.4 1.4 7.8Z"/>' +
+        '<circle cx="10" cy="2" r=".8"/><circle cx="38" cy="26" r=".7"/>' +
+      '</g>',
+    front: '<path d="M2.6 63.2C2.2 59.6 3.4 56.4 5.6 55.2C7.6 54.2 9.6 55.6 10.6 58.2C11.6 60.8 11.2 63.8 10 65.2Z" fill="#D8C39A"/>' +
+      '<ellipse cx="6.2" cy="54.4" rx="1.2" ry="3.6" fill="#D8C39A" transform="rotate(-16 6.2 54.4)"/>' +
+      '<circle cx="4.6" cy="57.6" r=".7" fill="#FEF3F2"/>' +
+      '<g fill="#E8C547">' +
+        '<circle cx="13.2" cy="59.6" r="1"/><circle cx="16" cy="61.8" r=".8"/><circle cx="11.4" cy="62.4" r=".7"/>' +
+      '</g>'
+  },
+  halloween: {
+    back: '<path d="M2 10C4.6 6.8 7.6 7 9.8 10C12 7 15 6.8 17.6 10C15.4 14 12.2 14.8 9.8 12.8C7.4 14.8 4.2 14 2 10Z" fill="#344054" opacity=".85"/>' +
+      '<path d="M38 20C40 17.6 42.2 17.6 44 20C42.2 23 40 23 38 20Z" fill="#344054" opacity=".6"/>',
+    front: '<ellipse cx="38.4" cy="61.8" rx="7.2" ry="5.8" fill="#F79009"/>' +
+      '<path d="M34.4 58.4C33.4 60.4 33.4 63.2 34.4 65.2M38.4 57.2V66.4M42.4 58.4C43.4 60.4 43.4 63.2 42.4 65.2" fill="none" stroke="#DC6803" stroke-width=".8"/>' +
+      '<path d="M38.4 56.2C38.4 54.2 39.2 53 40.4 52.8" fill="none" stroke="#2E7D5B" stroke-width="1.4" stroke-linecap="round"/>' +
+      '<path d="M35.6 60.2L37.2 61.6L35.4 62.8ZM41.2 60.2L39.6 61.6L41.4 62.8Z" fill="#7A2E0E"/>'
+  },
+  xmas: {
+    back: '<g stroke="#98D8C0" stroke-width="1" stroke-linecap="round" opacity=".9">' +
+        '<path d="M4 6v6M1 9h6M2 7l4 4M6 7l-4 4"/>' +
+        '<path d="M48 24v5M45.5 26.5h5M46.5 25l3 3M49.5 25l-3 3"/>' +
+      '</g>' +
+      '<circle cx="12" cy="18" r=".9" fill="#fff"/><circle cx="42" cy="8" r=".8" fill="#fff"/>',
+    front: '<path d="M7 3C10-8 30-9 38 0L35 4.2C29-1.6 15-1.6 10 4.2Z" fill="#D92D20"/>' +
+      '<rect x="5.4" y="2" width="34" height="3.6" rx="1.8" fill="#fff"/>' +
+      '<circle cx="38.2" cy="-1.2" r="3.2" fill="#fff"/>' +
+      '<rect x="35.6" y="57.4" width="11.4" height="8.2" rx="1.6" fill="#12B76A"/>' +
+      '<path d="M41.3 57.4V65.6M35.6 61.5H47" stroke="#FECDCA" stroke-width="1"/>' +
+      '<path d="M39.4 57.4c0-1.6 3.8-1.6 3.8 0" fill="none" stroke="#FECDCA" stroke-width="1"/>'
+  },
+  newyear: {
+    back: '<g stroke="#E0473E" stroke-width="1" opacity=".9" stroke-linecap="round">' +
+        '<path d="M47 3l8-5M47 3l9 2M47 3l2 9M47 3l-8-4M47 3l-9 3M47 3l-2 8"/>' +
+        '<path d="M2 16l6-4M2 16l7 2M2 16l1 6M2 16l-6-3M2 16l-7 2"/>' +
+      '</g>' +
+      '<g stroke="#2563EB" stroke-width=".8" opacity=".7" stroke-linecap="round">' +
+        '<path d="M47 3l5-6M47 3l7 5M47 3l4 7"/>' +
+        '<path d="M2 16l4-5M2 16l5 6M2 16l3 6"/>' +
+      '</g>' +
+      '<g fill="#F04438"><circle cx="55" cy="10" r=".8"/><circle cx="-2" cy="24" r=".7"/></g>' +
+      '<g fill="#2563EB"><circle cx="54" cy="28" r=".7"/><circle cx="0" cy="6" r=".6"/></g>',
+    front: '<g fill="#F79009" opacity=".85">' +
+        '<circle cx="12" cy="56.6" r=".9"/><circle cx="34" cy="55.2" r=".7"/><circle cx="16" cy="62.2" r=".6"/>' +
+      '</g>'
+  }
+};
+
+function hourglassSVG(festKey){
   var id = uid();
   var t = id + "t", b = id + "b", sg = id + "s", gf = id + "f", gs = id + "g";
-  return "<svg class=\"hg\" viewBox=\"0 0 46 68\" aria-hidden=\"true\" focusable=\"false\" style=\"--hg-sg:url(#" + sg + ")\">" +
+  var art = festKey && FEST_ART[festKey];
+  return "<svg class=\"hg" + (art ? " fest-" + festKey : "") + "\" viewBox=\"0 0 46 68\" aria-hidden=\"true\" focusable=\"false\" style=\"--hg-sg:url(#" + sg + ")\">" +
     "<defs>" +
       "<clipPath id=\"" + t + "\"><path d=\"" + TOP + "\"/></clipPath>" +
       "<clipPath id=\"" + b + "\"><path d=\"" + BOT + "\"/></clipPath>" +
@@ -70,6 +237,7 @@ function hourglassSVG(){
       "<linearGradient id=\"" + gs + "\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop class=\"hg-aa\" offset=\"0\"/><stop class=\"hg-bb\" offset=\"1\"/></linearGradient>" +
     "</defs>" +
     "<ellipse class=\"hg-shadow\" cx=\"23\" cy=\"67\" rx=\"16.4\" ry=\".95\"/>" +
+    (art ? art.back : "") +
     "<g class=\"hg-body\">" +
       "<path class=\"hg-fill\" d=\"" + TOP + "\" fill=\"url(#" + gf + ")\"/>" +
       "<path class=\"hg-fill\" d=\"" + BOT + "\" fill=\"url(#" + gf + ")\"/>" +
@@ -98,6 +266,7 @@ function hourglassSVG(){
         "<circle class=\"hg-eye-hi\" cx=\"27.4\" cy=\"10.3\" r=\".45\"/>" +
         "<path class=\"hg-mouth\" d=\"M21 13.9Q23 15.6 25 13.9\"/>" +
       "</g>" +
+      (art ? art.front : "") +
     "</g>" +
   "</svg>";
 }
@@ -283,8 +452,8 @@ function buildSneeze(id){
 
 var BUILDERS = { hop:buildHop, jelly:buildJelly, snail:buildSnail, run:buildRun, tide:buildTide, sneeze:buildSneeze };
 
-function ornamentSVG(key){
-  if(key === "classic") return hourglassSVG();
+function ornamentSVG(key, festKey){
+  if(key === "classic") return hourglassSVG(festKey);
   var build = BUILDERS[key];
   return build ? build(uid()) : hourglassSVG();
 }
@@ -328,12 +497,15 @@ function renderSlot(force){
   slot = slot || $("sideOrnament");
   if(!slot) return;
   if(!orn.on){ slot.hidden = true; syncReason(); return; }
-  if(force || renderedKey !== orn.pick){
-    slot.innerHTML = ornamentSVG(orn.pick);
-    renderedKey = orn.pick;
+  var fs = festivalState(new Date());
+  var key = orn.pick + "|" + fs.activeKey;
+  if(force || renderedKey !== key){
+    slot.innerHTML = ornamentSVG(orn.pick, fs.activeKey);
+    renderedKey = key;
   }
   slot.hidden = navIsTight();
   syncReason();
+  syncFestival();
 }
 
 function scheduleSync(){
@@ -365,6 +537,18 @@ export function initSideOrnament(){
     document.body.classList.toggle("tab-hidden", document.hidden);
   });
   window.addEventListener("ornament:change", scheduleSync);
+  /* 跨天自动换回：节日形态只在当天生效，次日零点后重挑 */
+  var dayKey = isoDay(Date.now());
+  setInterval(function(){
+    var now = isoDay(Date.now());
+    if(now === dayKey) return;
+    dayKey = now;
+    renderSlot(true);
+    syncSettings();
+    window.dispatchEvent(new CustomEvent("ornament:change", {
+      detail:{ on:orn.on, pick:orn.pick, fest:orn.fest, fun:orn.fun, day:now }
+    }));
+  }, 60000);
   window.addEventListener("storage", function(e){
     if(e.key !== PREF_KEY) return;
     orn = readPref();
@@ -375,6 +559,61 @@ export function initSideOrnament(){
 
 /* ==================== 个人设置 · 外观 ==================== */
 var TICK = "<svg viewBox=\"0 0 10 10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 5.2 4.2 7.4 8 3\"/></svg>";
+
+function ornLabel(key){
+  var hit = ORN_OPTIONS.filter(function(o){ return o.key === key; })[0];
+  return hit ? hit.name : "自定义形态";
+}
+
+function syncFestival(){
+  var seg = $("meFestMode");
+  if(!seg) return;
+  var fs = festivalState(new Date());
+  seg.querySelectorAll("[data-fest]").forEach(function(b){
+    b.setAttribute("aria-pressed", b.getAttribute("data-fest") === fs.mode ? "true" : "false");
+    b.disabled = !orn.on;
+  });
+  seg.setAttribute("aria-disabled", orn.on ? "false" : "true");
+  var fun = $("meFestFun");
+  if(fun){ fun.checked = fs.fun; fun.disabled = !orn.on; }
+  var skin = fs.today || (fs.next && fs.next.skin);
+  var pv = $("meFestPv");
+  if(pv) pv.innerHTML = skin ? hourglassSVG(skin.key) : "";
+  var title = $("meFestTitle");
+  if(title) title.textContent = skin ? skin.title : "节假日表暂无当年数据";
+  var sub = $("meFestSub");
+  if(sub){
+    if(fs.today){
+      sub.textContent = fs.daysTo > 0 ? skin.note + "（" + fs.daysTo + " 天后过节）" : skin.note;
+    }else if(fs.next) sub.textContent = "下一个：" + fs.next.date + " · 还有 " + fs.next.days + " 天";
+    else sub.textContent = "没有当年的节假日表时，节日形态不会自动换上。";
+  }
+  var tryBtn = $("meFestTry");
+  if(tryBtn){
+    if(fs.today && orn.on){
+      tryBtn.hidden = false;
+      var active = !!fs.activeKey;
+      tryBtn.textContent = active ? "换回经典" : (fs.daysTo > 0 ? "提前换上" : "今天换上");
+      tryBtn.setAttribute("data-festact", active ? "back" : "try");
+    }else{
+      tryBtn.hidden = true;
+    }
+  }
+  var note = $("meFestNote");
+  if(note){
+    var msg = "";
+    if(!orn.on) msg = "摆件已关闭；打开上方开关后，节前会提前换上。";
+    else if(fs.backedOff) msg = "这个节日已换回经典；节日过后自动恢复。";
+    else if(fs.muted) msg = "这个节日不再自动换；节日过后自动恢复。";
+    else if(fs.mode === "off") msg = "节日限定已关闭，节日期间保持你选的形态。";
+    else if(fs.today && fs.manual) msg = "你手动选了「" + ornLabel(orn.pick) + "」；节日前只作提示，不强制覆盖。";
+    else if(fs.todayRaw && !fs.today) msg = "「" + fs.todayRaw.label + "」趣味日默认不换；勾选上方趣味日开关可以体验。";
+    note.hidden = !msg;
+    note.textContent = msg;
+  }
+  var funRow = $("meFestFunRow");
+  if(funRow) funRow.classList.toggle("is-today", !!(fs.todayRaw && fs.todayRaw.kind === "fun"));
+}
 
 function syncSettings(){
   var grid = $("meOrnGrid");
@@ -388,6 +627,7 @@ function syncSettings(){
     b.disabled = !orn.on;
   });
   grid.setAttribute("aria-disabled", orn.on ? "false" : "true");
+  syncFestival();
   syncReason();
 }
 
@@ -423,7 +663,23 @@ export function mountOrnamentSettings(){
     sw.addEventListener("change", function(){ setOrnamentPref({ on:sw.checked }); });
     var reset = $("meOrnReset");
     if(reset) reset.addEventListener("click", function(){ setOrnamentPref({ on:false, pick:"classic" }); });
+    var fseg = $("meFestMode");
+    if(fseg){
+      fseg.addEventListener("click", function(e){
+        var b = e.target.closest("[data-fest]");
+        if(!b || b.disabled) return;
+        setFestMode(b.getAttribute("data-fest"));
+      });
+    }
+    var fun = $("meFestFun");
+    if(fun) fun.addEventListener("change", function(){ setFestFun(fun.checked); });
+    var ftry = $("meFestTry");
+    if(ftry) ftry.addEventListener("click", function(){
+      if(ftry.getAttribute("data-festact") === "back") festBackToday();
+      else enableFestivalToday();
+    });
     window.addEventListener("ornament:change", syncSettings);
+    window.addEventListener("ornament:change", syncFestival);
   }
   syncSettings();
 }

@@ -861,7 +861,8 @@ public class TaskCommandService {
         if (severity == null) {
             throw AppException.badRequest("缺陷必须选择严重度");
         }
-        if (!DefectMeta.isSeverity(severity)) {
+        /* 严重度允许空间自定义：只校验列宽，内置四档仍由前端预设提供 */
+        if (severity.length() > 16) {
             throw AppException.badRequest("缺陷严重度不合法：" + severity);
         }
         t.setSeverity(severity);

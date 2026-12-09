@@ -463,7 +463,7 @@ class BackupImportBatchTest {
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "unknown", "TECHNICAL", "technical-solution"})
-    void legacyOrInvalidExternalDocumentClassificationImportsAsOther(String code) {
+    void blankDocumentClassificationFallsBackAndCustomValueIsKept(String code) {
         BackupData data = backup(0);
         BackupData.BackupReq project = new BackupData.BackupReq();
         project.setId("R1");
@@ -481,7 +481,15 @@ class BackupImportBatchTest {
         assertEquals(1, result.getReqDocs());
         ArgumentCaptor<RequirementDoc> imported = ArgumentCaptor.forClass(RequirementDoc.class);
         verify(docMapper).insert(imported.capture());
-        assertEquals(DocumentType.OTHER.getCode(), imported.getValue().getDocType());
+        /* 空值回落其他；非内置值视为空间自定义分类，保留但按列宽 16 截断（sql/193） */
+        String expected = DocumentType.OTHER.getCode();
+        if (code != null && !code.trim().isEmpty()) {
+            String trimmed = code.trim();
+            expected = trimmed.length() > DocumentType.MAX_CODE_LENGTH
+                ? trimmed.substring(0, DocumentType.MAX_CODE_LENGTH)
+                : trimmed;
+        }
+        assertEquals(expected, imported.getValue().getDocType());
         /* 新格式保留缺省日期，不凭空制造文档发布状态。 */
         assertNull(imported.getValue().getPublishedAt());
     }

@@ -138,13 +138,82 @@ function loadTag(tag, url){
   });
 }
 
-/** 文档编辑器 vendor 就绪（与 sheet-viewer 共用同一批 UMD 文件，已加载则直接返回） */
-export function ensureVendor(){
+/* 加载进度：vendor 只加载一轮，加载层靠它显示阶段与已完成文件数。
+   计数按「字节到位」（预取 resolve）算，执行顺序仍由 ensureVendor 串行保证。 */
+var loadState = { active: false, phase: "", done: 0, total: 0, startedAt: 0 };
+var loadListeners = [];
+var loadCounted = Object.create(null);
+function emitLoadProgress(patch){
+  if(patch) Object.keys(patch).forEach(function(k){ loadState[k] = patch[k]; });
+  var snap = Object.assign({}, loadState);
+  loadListeners.slice().forEach(function(fn){ try{ fn(snap); }catch(e){ /* 订阅方异常不影响加载 */ } });
+}
+function countLoaded(key){
+  if(loadCounted[key]) return;
+  loadCounted[key] = 1;
+  emitLoadProgress({ done: Math.min(loadState.total, loadState.done + 1) });
+}
+function finishLoad(done){
+  if(!loadState.active && !loadState.phase) return;
+  emitLoadProgress({ active: false, phase: "", done: done ? loadState.total : loadState.done });
+}
+/** 订阅编辑器加载进度：回调收到 { active, phase, done, total, startedAt }。
+ *  订阅时立刻回调一次当前状态；返回取消订阅函数。 */
+export function onEditorLoadProgress(fn){
+  if(typeof fn !== "function") return function(){};
+  loadListeners.push(fn);
+  try{ fn(Object.assign({}, loadState)); }catch(e){ /* 订阅方异常不影响加载 */ }
+  return function(){
+    var i = loadListeners.indexOf(fn);
+    if(i >= 0) loadListeners.splice(i, 1);
+  };
+}
+function cancelLoadError(){
+  var err = new Error("已取消加载");
+  err.cancelled = true;
+  return err;
+}
+
+/* vendor 预取：原来 31 个文件严格串行，同一时刻只用 1 条连接
+   （慢链路实测单连接 15–25KB/s，整条链要几分钟）。这里先把字节并行拉进
+   SW / HTTP 缓存，执行仍按依赖顺序：总字节不变，但能用满可用连接。 */
+var vendorPrefetch = Object.create(null);
+function prefetchVendor(file){
+  if(vendorPrefetch[file]) return vendorPrefetch[file];
+  vendorPrefetch[file] = fetch(VENDOR_BASE + file, { credentials: "same-origin" }).then(function(res){
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    return res.arrayBuffer();
+  }).then(function(){}, function(){ /* 预取失败不阻断，正式加载还会再试一次 */ }).then(function(){
+    countLoaded("f:" + file);
+  });
+  return vendorPrefetch[file];
+}
+
+/** 文档编辑器 vendor 就绪（与 sheet-viewer 共用同一批 UMD 文件，已加载则直接返回）
+ *  opts.worker：打开编辑器时并行预取排版 Worker 源码；新建/导入只做转换，不需要画布 */
+export function ensureVendor(opts){
   if(vendorPromise) return vendorPromise;
   if(window.UniverDocsFacade && window.UniverDocsUi && window.UniverCore){ vendorPromise = Promise.resolve(); return vendorPromise; }
-  var chain = Promise.resolve();
-  CSS_FILES.forEach(function(f){ chain = chain.then(function(){ return loadTag("link", VENDOR_BASE + f); }); });
-  chain = chain.then(function(){ return loadTag("script", VENDOR_BASE + "react.min.js"); })
+  var needWorker = !!(opts && opts.worker);
+  loadCounted = Object.create(null);
+  emitLoadProgress({
+    active: true,
+    phase: "正在下载编辑器",
+    done: 0,
+    total: SCRIPT_FILES.length + 2 + (needWorker ? 1 : 0),
+    startedAt: Date.now()
+  });
+  /* CSS 之间没有依赖，并行插入，浏览器会同时下载 */
+  var chain = Promise.all(CSS_FILES.map(function(f){ return loadTag("link", VENDOR_BASE + f); }));
+  /* ui.js 运行时打补丁，源码先并行取，轮到时再用 Blob 执行 */
+  var uiUrlReady = uiScriptUrl(VENDOR_BASE);
+  prefetchVendor("react.min.js");
+  prefetchVendor("react-dom.min.js");
+  SCRIPT_FILES.forEach(function(f){ if(f !== "ui.js") prefetchVendor(f); });
+  if(needWorker) docsWorkerUrl().then(function(){ countLoaded("worker"); });
+  chain = chain.then(function(){ return prefetchVendor("react.min.js"); })
+    .then(function(){ return loadTag("script", VENDOR_BASE + "react.min.js"); })
+    .then(function(){ return prefetchVendor("react-dom.min.js"); })
     .then(function(){ return loadTag("script", VENDOR_BASE + "react-dom.min.js"); })
     .then(function(){
       /* React 18 UMD 不暴露 jsx/jsxs，Univer UMD 需要，用 createElement 桥接 */
@@ -155,8 +224,8 @@ export function ensureVendor(){
     });
   SCRIPT_FILES.forEach(function(f){
     chain = chain.then(function(){
-      if(f === "ui.js") return uiScriptUrl(VENDOR_BASE).then(function(url){ return loadTag("script", url); });
-      return loadTag("script", VENDOR_BASE + f);
+      if(f === "ui.js") return uiUrlReady.then(function(url){ countLoaded("ui"); return loadTag("script", url); });
+      return prefetchVendor(f).then(function(){ return loadTag("script", VENDOR_BASE + f); });
     });
   });
   vendorPromise = chain.catch(function(ex){ vendorPromise = null; throw ex; });
@@ -1036,13 +1105,27 @@ export function fitHtmlImageSizes(html){
  * 返回 handle：save/getSnapshot/getText/setReadOnly/scrollToIndex/getSelection/execute/dispose
  */
 export async function openDocView(opts){
-  await ensureVendor();
+  function cancelled(){
+    return !!(opts && typeof opts.isCancelled === "function" && opts.isCancelled());
+  }
+  /* vendor 已被其它入口加载过时，也要为本次 Worker 取源开一轮进度 */
+  if(!loadState.active){
+    emitLoadProgress({ active: true, phase: "正在准备编辑器", done: 0, total: 1, startedAt: Date.now() });
+  }
+  await ensureVendor({ worker: true });
+  /* 等 vendor 期间用户可能已退出编辑：此时不能再往容器里写画布，
+     否则会把已经恢复的阅读内容覆盖成一张空白的旧编辑器 */
+  if(cancelled()) throw cancelLoadError();
   ensureStyle();
   applyDocTheme();
+  if(loadState.active) emitLoadProgress({ phase: "正在准备文档排版" });
   var workerUrl = await docsWorkerUrl();
+  countLoaded("worker");
+  if(cancelled()) throw cancelLoadError();
   var U = window.UniverCore;
   var container = opts.container;
   if(!container) throw new Error("缺少文档容器");
+  if(cancelled()) throw cancelLoadError();
   /* 必须用独立 id：若复用容器自身 id，Univer 的 getElementById 会命中外层容器，
      直接把外层 innerHTML 清空，内层 .univer-doc-host 包装（含只读类）会被销毁 */
   var hostId = "univerDocHost" + (++hostSeq);
@@ -1159,6 +1242,7 @@ export async function openDocView(opts){
         }
       }
     }catch(e){ /* 结构差异忽略 */ }
+    if(loadState.active) emitLoadProgress({ phase: "正在渲染正文" });
     api.createDocument(snapshot);
     var doc = api.getDocument(unitId);
     if(!doc) throw new Error("文档初始化失败");
@@ -1240,6 +1324,7 @@ export async function openDocView(opts){
     }
   }catch(ex){
     try{ univer.dispose(); }catch(e){ /* 忽略 */ }
+    finishLoad(false);
     throw ex;
   }
 
@@ -3244,11 +3329,57 @@ export async function openDocView(opts){
     }
   }
 
+  /* 把文档视口滚到指定偏移所在段落。paragraphBounds 是旧版骨架按段首索引缓存的
+     场景坐标，滚动位直接吃它的 rect.top（与 Univer 自身目录跳转同一套算法）。
+     段落几何要等首帧排版后才建好，取不到时返回 false，调用方可稍后重试。 */
+  function revealParagraph(index){
+    try{
+      var inj = injector();
+      var UI = window.UniverDocsUi;
+      if(!inj || !UI || !UI.DocsRenderService) return false;
+      var rds = inj.get(UI.DocsRenderService);
+      var rm = rds && rds._renderManagerService;
+      var ru = rm && typeof rm.getRenderUnitById === "function" ? rm.getRenderUnitById(unitId) : null;
+      if(!ru) return false;
+      /* 段落几何挂在选区渲染服务上（与表格命中同一份）：直接按索引取，表格内段落也能拿到 */
+      var geom = tableGeomService(ru);
+      var best = null;
+      if(geom && typeof geom.findParagraphBoundByIndex === "function"){
+        best = geom.findParagraphBoundByIndex(index) || null;
+      }
+      if(!best && geom && geom.paragraphBounds && typeof geom.paragraphBounds.get === "function"){
+        var bounds = geom.paragraphBounds;
+        best = bounds.get(index) || null;
+        var bestKey = index;
+        if(!best){
+          bounds.forEach(function(v, k){
+            if(typeof k === "number" && k <= index && (!best || k > bestKey)){ best = v; bestKey = k; }
+          });
+        }
+      }
+      if(!best) return false;
+      var rect = best.rect || (best.rects && best.rects[0]) || null;
+      if(!rect || typeof rect.top !== "number") return false;
+      var ctx = (geom && geom._context) || ru._renderContext || ru._context;
+      var scene = ctx && ctx.scene;
+      var vp = scene && typeof scene.getViewport === "function" ? scene.getViewport("viewMain") : null;
+      if(!vp || typeof vp.scrollToViewportPos !== "function") return false;
+      var want = Math.max(0, rect.top - 12);
+      vp.scrollToViewportPos({ viewportScrollY: want });
+      /* 首帧视口还没建好时调用会被静默忽略：回读确认真的滚到位，没动就让调用方稍后重试 */
+      var now = typeof vp.viewportScrollY === "number" ? vp.viewportScrollY : -1;
+      return now >= 0 && Math.abs(now - want) < 2;
+    }catch(e){
+      return false;
+    }
+  }
+
   var disposed = false;
   registerCodeBlockMenu();
   bindCodeContextMenu();
   bindCodeBar();
   setTimeout(function(){ if(!disposed) registerCodeBlockMenu(); }, 300);
+  finishLoad(true);
   return {
     getSnapshot: function(){ return cleanSnapshot(doc.save()); },
     getText: function(){
@@ -3282,6 +3413,8 @@ export async function openDocView(opts){
     scrollToIndex: function(index){
       /* setSelection(start, end)：只传一个参数时 endOffset 为 undefined，折叠选区不成立 */
       try{ doc.setSelection(index, index); }catch(e){ /* 版本差异时忽略跳转 */ }
+      /* 选区只移动光标，画布不会跟着滚动：双击/查找定位会停在原处（表现为回到正文最上面） */
+      return revealParagraph(index);
     },
     /* 查找替换：1.3.0 文档没有内置查找，按段落 findAllText 取绝对偏移，setSelection 滚动定位 */
     findHits: function(query){
@@ -3752,7 +3885,8 @@ export async function openDocView(opts){
         else if(typeof linkSub.dispose === "function"){ try{ linkSub.dispose(); }catch(e){ /* 忽略 */ } }
       }
       try{ univer.dispose(); }catch(e){ /* 忽略 */ }
-      container.innerHTML = "";
+      /* 迟到的旧视图可能落在已被别的文档/阅读态复用的容器上：只清自己那层 host */
+      if(host && host.parentNode === container) container.innerHTML = "";
     }
   };
 }

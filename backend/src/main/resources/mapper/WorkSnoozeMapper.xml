@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.WorkSnoozeMapper">
+
+  <!-- 同一对象同一人只保留一条：重复稍后只更新到期时间与标题快照 -->
+  <insert id="upsert">
+    INSERT INTO work_snooze (id, workspace_id, user_id, object_type, object_id,
+                             object_title, project_name, snooze_until, created_at, updated_at)
+    VALUES (#{id}, #{workspaceId}, #{userId}, #{objectType}, #{objectId},
+            #{objectTitle}, #{projectName}, #{snoozeUntil}, NOW(), NOW())
+    ON DUPLICATE KEY UPDATE object_title = VALUES(object_title),
+                            project_name = VALUES(project_name),
+                            snooze_until = VALUES(snooze_until),
+                            updated_at = NOW()
+  </insert>
+
+  <select id="selectOne" resultType="WorkSnooze">
+    SELECT * FROM work_snooze
+    WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+      AND object_type = #{objectType} AND object_id = #{objectId}
+  </select>
+
+  <!-- 工作项跨空间；需求 / 测试计划 / 里程碑只取当前空间，避免换空间后残留别处的行 -->
+  <select id="selectActive" resultType="com.hourglass.dto.WorkSnoozeRow">
+    SELECT ws.id, ws.workspace_id, w.name AS workspace_name,
+           ws.object_type, ws.object_id, ws.object_title, ws.project_name, ws.snooze_until
+    FROM work_snooze ws
+    LEFT JOIN workspace w ON w.id = ws.workspace_id
+    WHERE ws.user_id = #{userId}
+      AND ws.snooze_until &gt; #{now}
+      AND (ws.object_type = 'task' OR ws.workspace_id = #{workspaceId})
+    ORDER BY ws.snooze_until ASC, ws.created_at ASC
+  </select>
+
+  <delete id="deleteById">
+    DELETE FROM work_snooze WHERE id = #{id} AND user_id = #{userId}
+  </delete>
+
+  <!-- 到期行不再参与过滤：本人读取时顺手清掉，不需要扫描任务 -->
+  <delete id="deleteExpired">
+    DELETE FROM work_snooze WHERE user_id = #{userId} AND snooze_until &lt;= #{now}
+  </delete>
+
+</mapper>

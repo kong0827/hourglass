@@ -45,6 +45,8 @@ rt.reviewSeq = 0;
 rt.reviewTarget = null;
 rt.analysisTab = "stats";
 rt.boardDirty = false;
+/* 数据已过期（不只是渲染过期）：回到看板时要静默重载，而不是只重画旧数据 */
+rt.boardDataDirty = false;
 rt.notifyInfo = null;
 rt.pickedChannel = "";
 rt.commentSending = false;

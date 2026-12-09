@@ -437,3 +437,25 @@ html[data-theme="dark"] .a6{
   --gloss:rgba(255,246,240,.5);--gloss2:rgba(255,246,240,.22);--shadow:rgba(0,0,0,.24);
   --eye:#FFF0EA;--eyeHi:rgba(255,255,255,.95);--mouth:#FFF0EA;--blush:rgba(235,140,120,.26);
 }
+
+/* ---------- 节日限定形态：只换沙色与口沿，玻璃保持中性 ---------- */
+.hg.fest-spring{--hg-sand-a:#F7D9A0;--hg-sand-b:#D99A3D;--hg-sand-hi:rgba(255,246,222,.75);--hg-rim:#B54708;--hg-rim-op:.55;--hg-stream:#B54708;--hg-stream-soft:rgba(217,154,61,.42);--hg-grain:#B54708;}
+.hg.fest-dragon{--hg-sand-a:#F3EAC2;--hg-sand-b:#C9B24A;--hg-sand-hi:rgba(252,247,224,.78);--hg-rim:#2E7D5B;--hg-rim-op:.55;--hg-stream:#2E7D5B;--hg-stream-soft:rgba(201,178,74,.4);--hg-grain:#2E7D5B;}
+.hg.fest-moon{--hg-sand-a:#F6E7B8;--hg-sand-b:#D9B45C;--hg-sand-hi:rgba(255,250,229,.8);--hg-rim:#B08A3E;--hg-rim-op:.55;--hg-stream:#B08A3E;--hg-stream-soft:rgba(217,180,92,.4);--hg-grain:#B08A3E;}
+.hg.fest-halloween{--hg-sand-a:#FFD8A8;--hg-sand-b:#F79009;--hg-sand-hi:rgba(255,244,229,.78);--hg-rim:#B54708;--hg-rim-op:.55;--hg-stream:#B54708;--hg-stream-soft:rgba(247,144,9,.4);--hg-grain:#B54708;}
+.hg.fest-xmas{--hg-sand-a:#E7F6EE;--hg-sand-b:#2E9E6B;--hg-sand-hi:rgba(240,252,245,.8);--hg-rim:#D92D20;--hg-rim-op:.55;--hg-stream:#2E9E6B;--hg-stream-soft:rgba(46,158,107,.34);--hg-grain:#2E9E6B;}
+.hg.fest-newyear{--hg-sand-a:#F7E0B0;--hg-sand-b:#D99A3D;--hg-sand-hi:rgba(255,246,224,.78);--hg-rim:#B54708;--hg-rim-op:.55;--hg-stream:#B54708;--hg-stream-soft:rgba(217,154,61,.42);--hg-grain:#B54708;}
+
+/* ---------- 「个人设置 → 外观」节日限定 ---------- */
+.fest-fun-row{display:flex;align-items:center;gap:8px;margin:10px 0 2px;padding:9px 11px;border:1px dashed var(--border);border-radius:var(--r-md);background:var(--surface-sunken);}
+.fest-fun-row.is-today{border-style:solid;border-color:var(--warning-border);background:var(--warning-soft);}
+.fest-fun-row input{width:14px;height:14px;accent-color:var(--primary);flex:none;}
+.fest-fun-row label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);cursor:pointer;flex:1;min-width:0;}
+.fest-fun-row .fest-fun-tag{font-size:10.5px;font-weight:600;color:var(--warning-fg);background:var(--surface);border-radius:999px;padding:1px 7px;flex:none;}
+.fest-lite{display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.fest-lite-pv{width:52px;height:60px;flex:none;display:grid;place-items:center;border-radius:var(--r-sm);background:var(--surface-sunken);overflow:hidden;}
+.fest-lite-pv > svg{display:block;width:auto;height:52px;max-width:100%;}
+.fest-lite-txt{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;}
+.fest-lite-txt b{font-size:12.5px;font-weight:600;color:var(--text);}
+.fest-lite-txt small{font-size:11px;line-height:16px;color:var(--text-3);}
+.fest-lite .btn{flex:none;}

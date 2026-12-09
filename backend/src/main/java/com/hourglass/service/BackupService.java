@@ -483,8 +483,9 @@ public class BackupService {
                 demand.setDescription(Texts.cut(Texts.trimToNull(bd.getDesc()), 2000));
                 demand.setSource(Texts.cut(Texts.trimToNull(bd.getSource()), 40));
                 demand.setProposedDate(parseDate(bd.getProposedDate()));
-                demand.setItemKind(oneOf(bd.getItemKind(),
-                        new String[]{"新功能", "体验优化", "缺陷", "其他"}, "新功能"));
+                /* 内置四项之外可能有空间自定义类型：保留原文本，缺省回落新功能 */
+                String itemKind = Texts.cut(Texts.trimToNull(bd.getItemKind()), 16);
+                demand.setItemKind(itemKind == null ? "新功能" : itemKind);
                 /* v12 存模块ID；映射不到或不属于需求项目（旧备份名称文本 / 已删模块）回落「未指定」 */
                 String demandCatId = st.catIdMap.get(Texts.trimToNull(bd.getCategoryId()));
                 if (demandCatId != null) {
@@ -656,7 +657,7 @@ public class BackupService {
                 doc.setWorkspaceId(workspaceId);
                 doc.setReqId(reqId);
                 doc.setTitle(Texts.cut(title0, 100));
-                doc.setDocType(DocumentType.parseOrOther(bd.getDocType()).getCode());
+                doc.setDocType(DocumentType.normalize(bd.getDocType(), DocumentType.OTHER.getCode()));
                 doc.setFormat(format);
                 if ("sheet".equals(format)) {
                     /* 表格正文在备份里同样放在 content 字段，导入时校验后落 sheet_content */
@@ -938,8 +939,8 @@ public class BackupService {
             }
             /* v9：缺陷专属字段；非缺陷或引用失效时清空，避免脏数据 */
             if ("bug".equals(itemType)) {
-                t.setSeverity(oneOf(b.getSeverity(),
-                        new String[]{"blocker", "critical", "major", "minor"}, null));
+                /* 允许空间自定义严重度：保留原文本（≤16），不认识的旧值不再清空 */
+                t.setSeverity(Texts.cut(Texts.trimToNull(b.getSeverity()), 16));
                 t.setEnvironment(Texts.trimToNull(b.getEnvironment()));
                 t.setReproduceSteps(Texts.trimToNull(b.getReproduceSteps()));
                 String foundVersionId = Texts.trimToNull(b.getFoundVersionId());

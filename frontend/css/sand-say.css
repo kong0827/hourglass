@@ -32,6 +32,9 @@
 .ss-chip svg{width:11px;height:11px;}
 .ss-chip.hot{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);font-weight:600;}
 .ss-chip.fest{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg);font-weight:600;}
+button.ss-chip-go{font:inherit;font-size:11px;line-height:1;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out);}
+button.ss-chip-go:hover{background:var(--surface);border-color:var(--primary-border);}
+button.ss-chip-go:focus-visible{outline:none;box-shadow:var(--ring-focus);}
 
 /* 深夜时段整体降一点存在感（子元素各自带色，用透明度统一压） */
 body.ss-night .ss-line{opacity:.78;}
@@ -77,7 +80,7 @@ body.ss-on .side-ornament{pointer-events:auto;}
 
 /* ---------- 摆件情绪 ---------- */
 .side-ornament > svg{
-  transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity var(--dur-slow) var(--ease-out);
+  transition:transform .55s cubic-bezier(.2,.8,.2,1),opacity var(--dur-slow) var(--ease-out),filter .4s var(--ease-out);
 }
 .side-ornament.ss-flip > svg{transform:rotate(180deg);}
 .side-ornament.ss-sleep > svg{opacity:.72;transform:translateY(1.5px) rotate(-6deg);}
@@ -88,6 +91,10 @@ body.ss-on .side-ornament{pointer-events:auto;}
 .side-ornament.ss-sleep .sp,
 .side-ornament.ss-sleep .speed{display:none;}
 .side-ornament.ss-dim > svg{opacity:.8;}
+/* 清零彩蛋：沙子躺一会儿；专注完成：金色高光一闪 */
+.side-ornament.ss-zero > svg{opacity:.78;transform:translateY(3px) rotate(-14deg);}
+.side-ornament.ss-zero svg *{animation-play-state:paused;}
+.side-ornament.ss-gold > svg{filter:drop-shadow(0 0 7px rgba(210,160,40,.55));}
 /* 周末让整个沙漏停住，不只是粒子 */
 .side-ornament.ss-pause svg *{animation-play-state:paused;}
 .side-ornament.ss-slow .hg{--orn-cycle:26s;}
@@ -137,4 +144,91 @@ body.ss-on .side-ornament{pointer-events:auto;}
 @media (prefers-reduced-motion:reduce){
   .side-ornament > svg{transition:none;}
   .ss-bubble{transition:none;}
+}
+
+/* ---------- 每日沙签 · 页头一行 ---------- */
+.ss-line-fortune{color:var(--text-2);}
+.ss-seal{
+  width:17px;height:17px;flex:0 0 auto;display:grid;place-items:center;
+  border-radius:5px;background:var(--primary);color:#fff;
+  font-size:10px;font-weight:700;line-height:1;letter-spacing:0;
+}
+.ss-kick{font-size:11px;font-weight:600;color:var(--text-2);white-space:nowrap;}
+.ss-yi,.ss-ji{font-size:11.5px;color:var(--text-2);white-space:nowrap;}
+.ss-yi b,.ss-ji b{font-weight:700;margin-right:3px;}
+.ss-yi b{color:var(--success-fg);}
+.ss-ji b{color:var(--danger-fg);}
+.ss-chip.read{color:var(--text-3);}
+.ss-focus{
+  height:20px;padding:0 8px;border:1px solid var(--primary-border);border-radius:5px;
+  background:var(--primary-soft);color:var(--primary-fg);
+  font:inherit;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;white-space:nowrap;flex:0 0 auto;
+}
+.ss-focus:hover{background:var(--primary);color:#fff;border-color:var(--primary);}
+.ss-focus.on{background:var(--primary);color:#fff;border-color:var(--primary);}
+.ss-more,.ss-x{
+  border:0;background:transparent;color:var(--text-3);font:inherit;font-size:11px;
+  cursor:pointer;padding:0 2px;flex:0 0 auto;
+}
+.ss-more:hover{color:var(--primary-fg);text-decoration:underline;}
+.ss-x{font-size:14px;line-height:1;padding:0 3px;margin-left:auto;}
+.ss-x:hover{color:var(--danger-fg);}
+
+/* ---------- 每日沙签 · 悬停气泡 ---------- */
+.ss-bubble .ss-btxt{margin:0;font-size:12px;line-height:1.55;color:var(--text);}
+.ss-bubble .ss-btxt p{margin:0;}
+.df-b-yi,.df-b-ji{font-size:12px;line-height:1.7;color:var(--text-2);}
+.df-b-yi b,.df-b-ji b{font-weight:700;margin-right:4px;}
+.df-b-yi b{color:var(--success-fg);}
+.df-b-ji b{color:var(--danger-fg);}
+.df-b-stat{margin:3px 0 0;font-size:11.5px;line-height:1.6;color:var(--text-3);}
+.df-b-note{margin:0;font-size:11.5px;line-height:1.6;color:var(--text-2);}
+.ss-bubble-fest{border-color:var(--warning-border);}
+.ss-bubble-fest .ss-bh{color:var(--warning-fg);}
+.ss-bubble-fest::before{border-color:var(--warning-border);}
+
+/* ---------- 每日沙签 · 右下角轻卡 ---------- */
+.df-card{
+  position:fixed;right:24px;bottom:calc(24px + var(--app-foot-h) + 64px);z-index:95;
+  width:286px;max-width:calc(100vw - 32px);
+  padding:13px 14px 12px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
+  box-shadow:var(--shadow-xl);
+  opacity:0;transform:translateY(8px);
+  transition:opacity .18s var(--ease-out),transform .18s var(--ease-out);
+}
+.df-card[hidden]{display:none !important;}
+.df-card.show{opacity:1;transform:none;}
+.df-kick{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--text-3);}
+.df-seal{
+  width:16px;height:16px;display:grid;place-items:center;border-radius:4px;
+  background:var(--primary);color:#fff;font-size:9.5px;font-weight:700;line-height:1;
+}
+.df-yi,.df-ji{margin-top:6px;font-size:13px;line-height:1.5;color:var(--text);}
+.df-yi b,.df-ji b{font-weight:700;margin-right:5px;}
+.df-yi b{color:var(--success-fg);}
+.df-ji b{color:var(--danger-fg);}
+.df-stat{margin-top:5px;font-size:11.5px;line-height:1.6;color:var(--text-3);}
+.df-fool{
+  margin-top:6px;padding:4px 7px;border-radius:5px;
+  background:var(--warning-soft);border:1px solid var(--warning-border);
+  color:var(--warning-fg);font-size:11px;line-height:1.5;
+}
+.df-foot{display:flex;align-items:center;gap:8px;margin-top:10px;}
+.df-later{
+  border:0;background:transparent;color:var(--text-3);font:inherit;font-size:11.5px;
+  cursor:pointer;padding:0 2px;margin-left:auto;
+}
+.df-later:hover{color:var(--text);}
+.df-x{
+  position:absolute;top:6px;right:6px;width:22px;height:22px;
+  display:grid;place-items:center;border:0;border-radius:6px;
+  background:transparent;color:var(--text-3);font-size:15px;line-height:1;cursor:pointer;
+}
+.df-x:hover{background:var(--surface-hover);color:var(--text);}
+.df-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.df-preview .df-off{color:var(--text-3);}
+[data-layout="mobile"] .df-card{display:none !important;}
+@media (prefers-reduced-motion:reduce){
+  .df-card{transition:none;}
 }

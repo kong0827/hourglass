@@ -174,7 +174,7 @@ try{
   FIXTURE.TP = createdPlan.id;
   await pageApi("POST", `api/test-plans/${FIXTURE.TP}/cases?workspace=${WS}`, { caseIds: [FIXTURE.CASE], required: true });
   await pageApi("PUT", `api/test-plans/${FIXTURE.TP}/status?status=running&workspace=${WS}`);
-  await pageApi("POST", `api/test-plans/${FIXTURE.TP}/runs?workspace=${WS}`, { status: "failed", caseIds: [FIXTURE.CASE], note: "E2E 阻断夹具" });
+  await pageApi("POST", `api/test-plans/${FIXTURE.TP}/runs?workspace=${WS}`, { status: "failed", caseIds: [FIXTURE.CASE], note: "E2E 阻断夹具", requestKey: "e2eRelease" + stamp + Math.random().toString(36).slice(2, 8) });
   const fixtureCheck = await pageApi("GET", `api/versions/${VERSION}/release-check?planId=${PLAN}&workspace=${WS}`);
   if(!fixtureCheck || fixtureCheck.verdict !== "block") throw new Error("夹具未形成阻断：verdict=" + (fixtureCheck && fixtureCheck.verdict));
   pass("夹具：临时用例与测试计划在版本 " + VERSION + " 上形成阻断（" + PLAN + "）");
@@ -362,8 +362,8 @@ try{
   await waitFor(`!!document.querySelector("#view-release [data-release-step='history'].is-active")`, "后退回到历史页签", 10000);
   pass("浏览器后退按 URL 对齐页签，不重进整页");
   await evaluate(`document.querySelector("#view-release [data-release-back]").click(); true`);
-  await waitFor(`document.body.dataset.view === "phase" && location.hash.indexOf("#/phase") === 0`, "返回版本页", 12000);
-  pass("「返回版本」离开工作台回到版本页");
+  await waitFor(`document.body.dataset.view === "version" && location.hash.indexOf("#/version?id=" + ${JSON.stringify(VERSION)}) === 0`, "返回版本详情", 12000);
+  pass("「返回版本」离开工作台回到版本详情页");
 
   /* 8. 390 宽：工作台铺满、无横向溢出，返回与页签仍可用 */
   await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

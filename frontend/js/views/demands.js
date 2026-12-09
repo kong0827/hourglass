@@ -24,6 +24,7 @@ import { listDensitySegHTML } from "../core/list-density.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
+import { decorateSelect as decorateOptionSelect, options as dictOptions, promptAdd as promptAddOption } from "../core/option-dict.js";
 import * as listPrefs from "../core/list-preferences.js";
 import { aiMentionAsk, openReminderModal } from "../core/reminders.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
@@ -80,8 +81,8 @@ var DELIVERY_STAGES = [
   ["delivered", "已交付"]
 ];
 var CLOSE_REASONS = { rej:"评审不通过", cancel:"中途取消", dup:"重复需求" };
-/* 与新建表单、AI 拆单同一套类型枚举；类型只在待评审可改，之后由流转锁定 */
-var DEMAND_ITEM_KINDS = ["新功能", "体验优化", "缺陷", "其他"];
+/* 类型只在待评审可改，之后由流转锁定；新建 / 列表行内 / 详情事实三处共用空间候选，自定义值以原文本落库 */
+if(dKind) decorateOptionSelect(dKind, "demand_kind", { value: dKind.value || "新功能" });
 var CLOSE_STAGES = { review:"待评审", pass:"已通过", plan:"已排期", done:"已完成" };
 /* 页面级「!」：状态与流转、交付阶段派生边界，口径与 DemandService / DemandMapper 一致 */
 var DEMAND_FLOW_HELP = {
@@ -202,6 +203,7 @@ var editingDemandId = null;
 var planDemandId = null;
 var demandDetailLayer = null;  /* 当前打开的需求详情，供动作成功后一并关闭 */
 var demandCommentReplyTo = null;   /* 当前回复的顶层评论 ID（一层回复） */
+var demandCommentCtx = null;       /* 正在渲染的评论所属需求：给每条评论铺「提醒我」入口 */
 var demandCommentMention = null;   /* 详情内发表评论的 @ 提及选择器 */
 var demandOverviewMention = null;  /* 概览「讨论」里快速记录的 @ 提及选择器 */
 var editingDemandRevision = null, editingPlannedStart = null, editingPlannedEnd = null, editingDemandStatus = null;
@@ -2156,9 +2158,15 @@ function openDemInlineMenu(btn){
   if(kind === "kind"){
     if(d.status !== "review"){ toast("已进入流转，需求类型由流转动作决定，不能再直接改", "warn"); return; }
     var curKind = d.itemKind || "其他";
-    demInlineMenu(btn, "需求类型", DEMAND_ITEM_KINDS.map(function(k){
-      return { value:k, current:k === curKind, html:esc(k) };
-    }), function(next){
+    demInlineMenu(btn, "需求类型", dictOptions("demand_kind").map(function(o){
+      return { value:o.value, current:o.value === curKind, html:esc(o.label) };
+    }).concat([{ value:"__add__", html:"＋ 新增类型" }]), function(next){
+      if(next === "__add__"){
+        promptAddOption("demand_kind").then(function(name){
+          if(name) demPutRow(d, { itemKind:name }, "需求类型已改为「" + name + "」", btn);
+        }).catch(function(){ /* 失败提示已在候选模块内给出 */ });
+        return;
+      }
       if(next === curKind) return;
       demPutRow(d, { itemKind:next }, "需求类型已改为「" + next + "」", btn);
     });
@@ -6078,12 +6086,15 @@ function demandCommentItemHTML(c, isReply, compact, ai){
     : '';
   var actions = '';
   /* compact：概览里的讨论只读展示，操作统一去「评论」页签做，避免两个入口各有一半按钮 */
-  if(c.deletable && !compact){
+  if(!compact){
     actions = '<div class="reqdoc-comment-actions-r">';
-    if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-reply="' + esc(c.id) + '" data-dem-comment-user="' + esc(c.userName || "") + '">回复</button>';
-    if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-resolve="' + esc(c.id) + '" data-dem-comment-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? "重新打开" : "解决") + '</button>';
-    if(!c.taskId) actions += '<button class="btn sm soft" type="button" data-dem-comment-totask="' + esc(c.id) + '">转工作项</button>';
-    actions += '<button class="btn sm danger" type="button" data-dem-comment-del="' + esc(c.id) + '">删除</button>';
+    if(demandCommentCtx) actions += '<button class="btn sm soft" type="button" data-dem-comment-remind="' + esc(demandCommentCtx.id) + '" title="到点提醒你看这条讨论">提醒我</button>';
+    if(c.deletable){
+      if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-reply="' + esc(c.id) + '" data-dem-comment-user="' + esc(c.userName || "") + '">回复</button>';
+      if(!isReply) actions += '<button class="btn sm soft" type="button" data-dem-comment-resolve="' + esc(c.id) + '" data-dem-comment-resolved="' + (c.resolved ? "1" : "0") + '">' + (c.resolved ? "重新打开" : "解决") + '</button>';
+      if(!c.taskId) actions += '<button class="btn sm soft" type="button" data-dem-comment-totask="' + esc(c.id) + '">转工作项</button>';
+      actions += '<button class="btn sm danger" type="button" data-dem-comment-del="' + esc(c.id) + '">删除</button>';
+    }
     actions += '</div>';
   }
   return '<div class="reqdoc-comment-item' + (isReply ? ' is-reply' : '') + (c.resolved ? ' is-resolved' : '') + '" data-dem-comment-id="' + esc(c.id) + '">'
@@ -6119,7 +6130,10 @@ function loadDemandComments(layer, id){
       return;
     }
     registerDemandCommentAtts(layer, rows);
+    var titleEl = layer.querySelector("#demandDetailTitle");
+    demandCommentCtx = { id: id, title: (titleEl && titleEl.textContent) || "需求" };
     list.innerHTML = rows.map(function(c){ return demandCommentThreadHTML(c, false, layer.__demCommentAi); }).join("");
+    demandCommentCtx = null;
   }).catch(function(ex){
     if(layer.isConnected) list.innerHTML = '<div class="reqdoc-comment-empty">' + esc(ex.message || "评论加载失败") + '</div>';
   });
@@ -7265,12 +7279,20 @@ function openDemandTypeFact(anchor, ctx){
   var menu = document.createElement("div");
   menu.className = "menu";
   menu.style.minWidth = "168px";
-  menu.innerHTML = '<div class="menu-title">需求类型</div>' + DEMAND_ITEM_KINDS.map(function(k){
-    return '<button class="menu-item" type="button" data-dem-fact-kind="' + esc(k) + '">' + esc(k)
-      + (k === cur ? '<span class="k">当前</span>' : '') + '</button>';
-  }).join("");
+  menu.innerHTML = '<div class="menu-title">需求类型</div>' + dictOptions("demand_kind").map(function(o){
+    return '<button class="menu-item" type="button" data-dem-fact-kind="' + esc(o.value) + '">' + esc(o.label)
+      + (o.value === cur ? '<span class="k">当前</span>' : '') + '</button>';
+  }).join("")
+    + '<button class="menu-item" type="button" data-dem-fact-kind-add="1">＋ 新增类型</button>';
   UI.openPop(menu, anchor, { align:"left", width:190, onClose:function(){ menu.remove(); } });
   menu.addEventListener("click", function(e){
+    if(e.target.closest("[data-dem-fact-kind-add]")){
+      UI.closeAllPops();
+      promptAddOption("demand_kind").then(function(name){
+        if(name) demandPutField(ctx, { itemKind:name }, "需求类型已改为「" + name + "」");
+      }).catch(function(){ /* 失败提示已在候选模块内给出 */ });
+      return;
+    }
     var b = e.target.closest("[data-dem-fact-kind]");
     if(!b) return;
     UI.closeAllPops();
@@ -8255,6 +8277,11 @@ function renderDemandDetail(d, opts){
     }
     var cReply = e.target.closest("[data-dem-comment-reply]");
     if(cReply){ setDemandCommentReply(layer, cReply.dataset.demCommentReply, cReply.dataset.demCommentUser); return; }
+    var cRemind = e.target.closest("[data-dem-comment-remind]");
+    if(cRemind){
+      openReminderModal({ objectType: "demand", objectId: cRemind.dataset.demCommentRemind, objectTitle: d.title || "需求" });
+      return;
+    }
     var cResolve = e.target.closest("[data-dem-comment-resolve]");
     if(cResolve){ resolveDemandComment(layer, id, cResolve.dataset.demCommentResolve, cResolve.dataset.demCommentResolved === "1"); return; }
     var cToTask = e.target.closest("[data-dem-comment-totask]");
