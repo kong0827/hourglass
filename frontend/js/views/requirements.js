@@ -5102,8 +5102,9 @@ function rrdInlineSave(isAuto, isFinal){
   return st.savePromise;
 }
 /* 进入编辑：只把正文换成可编辑画布；标题行、操作行、大纲、评论栏保持原位，
-   页面骨架不动，避免「点一下编辑就换了个页面」 */
-function rrdInlineEnter(){
+   页面骨架不动，避免「点一下编辑就换了个页面」。
+   landing（可选）：双击正文进入时带上落点，画布挂载后定位回刚才读的那一段 */
+function rrdInlineEnter(landing){
   if(rrdInline) return;
   var doc = rrdDocDetail;
   if(!doc || !splitDocId || splitDocId !== doc.id) return;
@@ -5202,6 +5203,7 @@ function rrdInlineEnter(){
     rrdInlineSyncHeight();
     rrdInlineScrollBody();
     rrdInlineFocusBody();
+    if(landing) rrdInlineLandAt(landing);
     rrdInlineCheckDraft(doc);
     /* 评论栏可能还收着：编辑态也要先拿到评论，评论条才知道本文有几条 */
     loadRrdComments();
@@ -5236,6 +5238,47 @@ function rrdInlineScrollBody(){
     try{ view.scrollTop = view.scrollHeight; }catch(e){ /* 忽略 */ }
     rrdInlineSyncStuck();
   });
+}
+/* 双击正文进入编辑的落点：优先定位被双击的段落文字，找不到再退到最近标题。
+   只折叠成光标、不整段选中，避免一进入编辑就误替换整行文字 */
+function rrdInlineLandAt(landing){
+  var st = rrdInline;
+  if(!st || !st.view || !landing) return;
+  var tries = [];
+  if(landing.text) tries.push(landing.text);
+  if(landing.anchor){
+    for(var i = 0; i < rrdTocItems.length; i++){
+      if(rrdTocItems[i].anchor === landing.anchor && rrdTocItems[i].text) tries.push(rrdTocItems[i].text);
+    }
+  }
+  for(var k = 0; k < tries.length; k++){
+    var rg = null;
+    try{ rg = st.view.locateText(tries[k]); }catch(e){ rg = null; }
+    if(!rg || typeof rg.start !== "number") continue;
+    try{ st.view.scrollToIndex(rg.start); }catch(e){ /* 折叠失败也不影响落点 */ }
+    if(landing.anchor) markRrdTocActive(landing.anchor);
+    return;
+  }
+}
+/* 双击落点只取正文块级文字；图片、链接、评论高亮、代码块工具与空态提示保留原有行为 */
+function rrdDblEditBlocked(t){
+  if(!t || !t.closest) return true;
+  return !!t.closest("a,img,mark.rrd-hl,button,input,textarea,select,label,canvas,[contenteditable='true']"
+    + ",.rrd-anchor,.code-head,.code-tools,.code-btn,.code-lang,.rrd-empty");
+}
+function rrdDblEditLanding(body, node){
+  var block = node.closest ? node.closest("p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,th") : null;
+  var text = block ? (block.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  /* 顺序扫标题：node 落在某个标题里就取它，否则取文档顺序里最近的前一个标题 */
+  var anchor = "";
+  var heads = body.querySelectorAll("[data-rtoc]");
+  for(var i = 0; i < heads.length; i++){
+    var h = heads[i];
+    if(h === node || h.contains(node)){ anchor = h.getAttribute("data-rtoc") || anchor; break; }
+    if(h.compareDocumentPosition(node) & 4) anchor = h.getAttribute("data-rtoc") || anchor;
+    else break;
+  }
+  return { text: text, anchor: anchor };
 }
 /* 画布吸住后给一条上缘阴影，提示下面这块才是正文编辑区 */
 function rrdInlineSyncStuck(){
@@ -17404,6 +17447,20 @@ function populateReqDocSelect(keep){
     rd.addEventListener("dblclick", function(e){
       if(!e.target.closest("#rrdResizer")) return;
       rrdSetCommentWidth(RRD_W_MIN, true, true);
+    });
+    /* 双击正文纯文本 → 直接进入就地编辑，并落回刚才阅读的段落（方案 A）。
+       只在桌面、可编辑、非表格文档生效；编辑态内部双击不接，保留画布选词 */
+    rd.addEventListener("dblclick", function(e){
+      if(rrdInline) return;
+      if(window.innerWidth <= 760) return;
+      try{ if(window.matchMedia && !window.matchMedia("(pointer: fine)").matches) return; }catch(err){ /* 老浏览器忽略 */ }
+      var body = $("reqDocReaderBody");
+      if(!body || !body.contains(e.target)) return;
+      if(rrdDblEditBlocked(e.target)) return;
+      if(!rrdInlineCanEdit(rrdDocDetail)) return;
+      hideRrdSelBubble();
+      reqDocSelHide();
+      rrdInlineEnter(rrdDblEditLanding(body, e.target));
     });
     rd.addEventListener("keydown", function(e){
       if(!e.target.closest("#rrdResizer")) return;

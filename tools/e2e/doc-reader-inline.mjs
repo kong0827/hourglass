@@ -284,11 +284,11 @@ try{
   })()`);
   assert(relAlign && Math.abs(relAlign.pLeft - relAlign.relLeft) <= 2,
     "文末关联需求/工作项/附件与正文左对齐（" + (relAlign ? relAlign.pLeft + " vs " + relAlign.relLeft : "—") + "）");
-  /* 阅读态只读：点正文与标题都不进入编辑，必须走「编辑」按钮 */
+  /* 阅读态只读：单击正文与标题不进入编辑，必须走「编辑」按钮或双击正文 */
   await evaluate(`(() => { const p = document.querySelector("#reqDocReaderBody p"); if(p) p.click();
     const t = document.querySelector(".rrd-title-text"); if(t) t.click(); return true; })()`);
   await sleep(250);
-  assert(!(await evaluate(`document.getElementById("reqDocReader").classList.contains("is-editing")`)), "阅读态点正文/标题不进入编辑");
+  assert(!(await evaluate(`document.getElementById("reqDocReader").classList.contains("is-editing")`)), "阅读态单击正文/标题不进入编辑");
   await sleep(900);
   await shot("layout-default");
 
@@ -385,6 +385,60 @@ try{
   await shot("perm-popover");
   await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
   await waitFor(`!document.getElementById("rrdPermPop")`, "Esc 关闭浮层", 5000);
+
+  console.log("\n[E0] 双击正文进入就地编辑（方案 A：纯文本进入，其他控件保留原行为）");
+  const dblOn = sel => evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(sel)});
+    if(!el) return false;
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, view: window,
+      clientX: Math.round(r.left + Math.max(2, Math.min(r.width / 2, 60))),
+      clientY: Math.round(r.top + Math.max(2, Math.min(r.height / 2, 10))) }));
+    return true;
+  })()`);
+  const editingNow = () => evaluate(`document.getElementById("reqDocReader").classList.contains("is-editing")`);
+  /* 图片 / 链接 / 评论高亮 / 代码块工具：保留各自原有行为，不进入编辑 */
+  await evaluate(`(() => {
+    const body = document.getElementById("reqDocReaderBody");
+    const host = document.createElement("p");
+    host.id = "e2eDblHost";
+    host.innerHTML = '<img id="e2eDblImg" width="8" height="8" alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">'
+      + '<a id="e2eDblLink" href="#e2e">链接文字</a>'
+      + '<mark id="e2eDblMark" class="rrd-hl">高亮文字</mark>'
+      + '<span class="code-head"><button id="e2eDblCodeBtn" type="button">代码</button></span>';
+    body.appendChild(host);
+    return true;
+  })()`);
+  for(const [sel, label] of [["#e2eDblImg", "图片"], ["#e2eDblLink", "链接"], ["#e2eDblMark", "评论高亮"], ["#e2eDblCodeBtn", "代码块工具"]]){
+    assert(await dblOn(sel), "找到" + label + "用于双击");
+    await sleep(200);
+    assert(!(await editingNow()), "双击" + label + "不进入编辑");
+  }
+  await evaluate(`(() => { const n = document.getElementById("e2eDblHost"); if(n) n.remove(); return true; })()`);
+  /* 纯文本段落：双击进入编辑。只读用户与按钮共用 rrdInlineCanEdit 门禁（按钮 disabled 时这里同样不进） */
+  const canEditInline = await evaluate(`(() => { const b = document.querySelector("[data-rrd-edit-inline]"); return !!b && !b.disabled; })()`);
+  if(canEditInline){
+    const plainOk = await evaluate(`(() => {
+      const ps = document.querySelectorAll("#reqDocReaderBody p");
+      if(ps.length < 5) return false;
+      ps[Math.min(ps.length - 1, 18)].id = "e2eDblPlain";
+      return true;
+    })()`);
+    assert(plainOk, "正文段落可用于双击验证");
+    await dblOn("#e2eDblPlain");
+    await waitFor(`document.getElementById("reqDocReader").classList.contains("is-editing")`, "双击正文进入编辑", 15000);
+    assert(await editingNow(), "双击纯文本段落进入就地编辑");
+    await waitFor(`!!document.querySelector("#reqDocReaderBody .univer-doc-host canvas")`, "双击后编辑画布挂载", 25000);
+    /* 编辑态内部双击不接：不退出、不重复进入，双击仍归画布选词 */
+    await evaluate(`document.querySelector("#reqDocReaderBody").dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, view: window })); true`);
+    await sleep(250);
+    assert(await editingNow(), "编辑态双击不打断编辑（保留画布选词）");
+    await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+    await waitFor(`!document.getElementById("reqDocReader").classList.contains("is-editing")`, "双击进入未修改可 Esc 退出", 10000);
+    await waitFor(`!!document.querySelector("#reqDocReaderBody p")`, "回到阅读态正文", 15000);
+  }else{
+    assert(!(await editingNow()), "只读用户双击正文不进入编辑");
+  }
 
   console.log("\n[E] 点「编辑」按钮进入就地编辑");
   /* 与编辑态同一滚动/加载状态下取阅读态基线：文档打开时外层视图会为选中项滚动，
