@@ -70,6 +70,10 @@ var chatSeq = 0;
 var partialEl = null;
 var mdPromise = null;
 var open = false;
+/* 停靠模式：页面把助手固定在右侧栏里，而不是右下角浮层；同一时刻只有一个宿主页 */
+var docked = false;
+var dockOnClose = null;
+var dockView = "";
 /* 旧版只存 sessionStorage：保留读取，升级后第一次对话会转存到本机会话列表 */
 var HISTORY_KEY = "hg.ai.history.v1";
 var SESSION_KEY = "hg.ai.sessions.v1";
@@ -106,7 +110,10 @@ function applyEnabled(){
   if (mi) mi.hidden = !enabled;
   if(!els) return;
   els.fab.hidden = !enabled;
-  if(!enabled && open) closePanel();
+  if(!enabled){
+    if(docked) undockAssistant("disable");
+    else if(open) closePanel();
+  }
   var bar = document.getElementById("pageActions");
   if(bar) ensurePageEntry(bar);
   ensureHeaderEntry();
@@ -137,7 +144,9 @@ function initAssistant(){
     }
   });
   /* 路由切页由 router 在 window 上派发；页内页签切换（版本详情等）由页面补发 ai-context-change */
-  window.addEventListener("ds:view-change", function(){
+  window.addEventListener("ds:view-change", function(e){
+    /* 停靠是页面级形态：离开宿主页就撤回浮层，避免固定栏盖在其他页面上 */
+    if(docked && e.detail && e.detail.view !== dockView) undockAssistant("route");
     if(els) renderSuggestions();
   });
   window.addEventListener("ds:ai-context-change", function(){
@@ -631,7 +640,16 @@ function bind(){
 }
 
 function openPanel(){
-  if(!enabled || open) return;
+  if(!enabled) return;
+  /* 停靠时面板一直可见，打开动作只保证可见性，不切回浮层 */
+  if(docked){
+    open = true;
+    els.panel.hidden = false;
+    document.body.classList.add("ai-open");
+    renderSuggestions();
+    return;
+  }
+  if(open) return;
   open = true;
   els.panel.hidden = false;
   els.fab.setAttribute("aria-expanded", "true");
@@ -648,6 +666,7 @@ function openPanel(){
 }
 
 function closePanel(){
+  if(docked){ undockAssistant("user"); return; }
   if(!open) return;
   open = false;
   els.panel.hidden = true;
@@ -658,6 +677,55 @@ function closePanel(){
     try{ els.fab.focus({preventScroll:true}); }catch(e){ /* noop */ }
   }
 }
+
+/* ==================== 页内停靠 ====================
+   版本详情等入口把助手当成页面右栏用：位置与高度由 CSS 决定，宿主页负责给内容让宽。
+   关闭按钮、路由离开、个人设置关闭助手都会撤挂，回到右下角浮层。 */
+function dockAssistant(opts){
+  opts = opts || {};
+  if(!enabled || !els) return false;
+  docked = true;
+  dockOnClose = typeof opts.onClose === "function" ? opts.onClose : null;
+  dockView = opts.view || "";
+  open = true;
+  els.panel.hidden = false;
+  els.panel.classList.add("ai-docked");
+  els.panel.setAttribute("role", "region");
+  els.panel.setAttribute("aria-label", "AI 助手（页面右侧）");
+  var closeBtn = els.panel.querySelector("[data-ai-close]");
+  if(closeBtn){ closeBtn.title = "收起 AI 栏"; closeBtn.setAttribute("aria-label", "收起 AI 栏"); }
+  els.fab.hidden = true;
+  document.body.classList.add("ai-open");
+  restoreHistory();
+  renderSuggestions();
+  loadBootstrap();
+  ensureMarkdown();
+  return true;
+}
+
+/* reason: user=用户点关闭，route=离开宿主页，auto=宿主页收起，disable=设置里关闭助手 */
+function undockAssistant(reason){
+  if(!docked) return;
+  docked = false;
+  open = false;
+  els.panel.classList.remove("ai-docked");
+  els.panel.hidden = true;
+  els.panel.setAttribute("role", "dialog");
+  els.panel.setAttribute("aria-label", "AI 助手");
+  var closeBtn = els.panel.querySelector("[data-ai-close]");
+  if(closeBtn){ closeBtn.title = "关闭助手"; closeBtn.setAttribute("aria-label", "关闭助手"); }
+  els.fab.hidden = !enabled;
+  document.body.classList.remove("ai-open");
+  toggleHistory(false);
+  if(els.panel.contains(document.activeElement)){
+    try{ els.fab.focus({preventScroll:true}); }catch(e){ /* noop */ }
+  }
+  var cb = dockOnClose;
+  dockOnClose = null;
+  if(cb){ try{ cb(reason || "host"); }catch(e){ /* 宿主页回调失败不影响撤挂 */ } }
+}
+
+function isAssistantDocked(){ return docked; }
 
 function autoGrow(){
   var t = els.input;
@@ -6514,7 +6582,18 @@ function openAssistantWith(prefill, opts){
   }, 60);
 }
 
-/* 供 AI 引导等外部模块收起面板：面板已收起时是空操作 */
-function closeAssistant(){ closePanel(); }
+/* 供 AI 引导等外部模块收起面板：停靠时按自动收起处理，不覆盖用户的开合偏好 */
+function closeAssistant(){ if(docked) undockAssistant("auto"); else closePanel(); }
 
-export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant };
+/* 快捷入口发出提问后把光标放回输入框，便于紧接着追问改草稿 */
+function focusAssistantInput(){
+  if(!els || els.panel.hidden) return;
+  setTimeout(function(){
+    try{ els.input.focus({ preventScroll:true }); }catch(e){ /* noop */ }
+  }, 40);
+}
+
+function isAssistantBusy(){ return busy; }
+
+export { initAssistant, isAssistantEnabled, setAssistantEnabled, toggleAssistant, openAssistantWith, closeAssistant,
+  dockAssistant, undockAssistant, isAssistantDocked, focusAssistantInput, isAssistantBusy };

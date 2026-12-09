@@ -29,6 +29,13 @@
   overflow:hidden;
 }
 .ai-panel[hidden]{display:none;}
+/* 停靠在页面右栏：铺满内容区高度，宿主页用 margin-right 给同宽让位，不算浮层 */
+.ai-panel.ai-docked{
+  top:var(--topbar-h);right:0;bottom:var(--app-foot-h);left:auto;
+  width:var(--ai-dock-w);height:auto;max-height:none;
+  border:0;border-left:1px solid var(--border);border-radius:0;box-shadow:none;
+  z-index:110;
+}
 
 .ai-head{
   display:flex;align-items:center;gap:10px;flex:0 0 auto;
