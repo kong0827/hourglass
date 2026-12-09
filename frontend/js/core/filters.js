@@ -14,6 +14,7 @@ var FILTER_KEYS = [
   { k: "q", kind: "text" },
   { k: "owners", kind: "list", s: "owners" },
   { k: "testOwners", kind: "list", s: "testOwners" },
+  { k: "creators", kind: "list", s: "creators" },
   { k: "pris", kind: "list", s: "pris" },
   { k: "cats", kind: "list", s: "cats" },
   { k: "reqs", kind: "list", s: "reqs" },
@@ -82,7 +83,7 @@ function setFilterValue(key, value){
 function boardParams(extra){ return filterParams(extra); }
 
 /* 当前筛选的人类可读摘要：只作为 AI 助手理解「我现在看的是哪一批」的线索，不参与取数 */
-var FILTER_LABELS = { q:"关键词", owners:"负责人", testOwners:"测试负责人", pris:"优先级", cats:"分类",
+var FILTER_LABELS = { q:"关键词", owners:"负责人", testOwners:"测试负责人", creators:"提出人", pris:"优先级", cats:"分类",
   reqs:"项目", tags:"标签", types:"类型", versions:"版本", completion:"完成情况", pubState:"发布状态",
   due:"截止", noDue:"无截止日期", dueFrom:"截止不早于", dueTo:"截止不晚于", startFrom:"开始不早于",
   startTo:"开始不晚于", focus:"需关注", blocked:"阻塞", unlinked:"未关联版本" };
@@ -193,7 +194,7 @@ if(brandSub) brandSub.addEventListener("click", function(e){
 
 /* 列状态工作页从看板进入时沿用通用筛选语境：
    状态列与完成情况属于目标页自身维度，不随筛选带过去（否则会和被点的列冲突）。 */
-var WORKPAGE_SCOPE_KEYS = ["q", "owners", "testOwners", "pris", "cats", "reqs", "tags", "types", "versions",
+var WORKPAGE_SCOPE_KEYS = ["q", "owners", "testOwners", "creators", "pris", "cats", "reqs", "tags", "types", "versions",
   "due", "noDue", "blocked", "unlinked", "focus", "dueFrom", "dueTo", "startFrom", "startTo", "pubState"];
 function workpageScopeQuery(){
   var parts = [];

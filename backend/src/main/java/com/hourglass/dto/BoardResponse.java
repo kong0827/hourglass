@@ -69,6 +69,8 @@ public class BoardResponse {
         private List<NameCount> owners = new ArrayList<NameCount>();
         /** 测试负责人候选（按显示名快照计数） */
         private List<NameCount> testOwners = new ArrayList<NameCount>();
+        /** 提出人候选（按建单账号 ID 计数，name 存账号 ID，前端映射显示名） */
+        private List<NameCount> creators = new ArrayList<NameCount>();
         private List<NameCount> pris = new ArrayList<NameCount>();
         private List<CatCount> cats = new ArrayList<CatCount>();
         /** 工作项类型计数（story/task/bug/epic 固定顺序） */
@@ -88,6 +90,8 @@ public class BoardResponse {
         private int ownerUnassigned;
         /** 未指定测试负责人（待领取）任务数 */
         private int testOwnerUnassigned;
+        /** 未记录提出人（历史无创建日志）任务数 */
+        private int creatorUnassigned;
         /** 未指定模块任务数 */
         private int catUnassigned;
     }

@@ -88,12 +88,13 @@ public class SavedViewService {
         copyEnum(root, out, "group", "none", "status", "owner", "priority", "project", "category", "version", "kind");
         copyEnum(root, out, "subgroup", "none", "status", "owner", "priority", "project", "category", "version");
         copyEnum(root, out, "sort", "default", "due", "priority", "estimate", "actual", "updated", "expect", "wsjf", "created",
-                "title", "type", "column", "owner", "progress", "project", "version",
+                "title", "type", "column", "owner", "creator", "progress", "project", "version",
                 "category", "startDate", "tags", "subtasks", "comments",
                 /* 测试用例视图的排序值也要能存进视图 */
                 "no", "executed", "module", "status", "manual");
         copyEnum(root, out, "sortDir", "asc", "desc");
         copyStringArray(root, out, "owners");
+        copyStringArray(root, out, "creators");
         copyStringArray(root, out, "pris");
         copyStringArray(root, out, "statuses");
         copyStringArray(root, out, "kinds");

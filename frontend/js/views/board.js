@@ -11,6 +11,7 @@ import { renderAlertBar } from "../core/notifications.js";
 import { activeView, showView } from "../core/router.js";
 import { loadPriorities } from "../core/priorities.js";
 import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount } from "../core/state.js";
+import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { loadRunningTimer, openCardMenu, openDuePopover, openTaskById, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { guard, serverDecision } from "../core/transitions.js";
 import { buildFormControls, deleteTask, openTaskDrawer, populateReqSelect, syncFormSegs } from "../core/task-drawer.js";
@@ -654,7 +655,9 @@ function cardHTML(t, idx){
     (metaHTML ? '<div class="card-meta">' + metaHTML + '</div>' : '') +
     testStripHTML(t, editable) +
     '<div class="card-foot">' + progHTML +
-      '<span data-member-task="' + esc(t.id) + '" title="负责人：' + esc(owner) + (taskMemberLabel(t) ? ' · ' + esc(taskMemberLabel(t)) : '') + '">' + avatarHTML(owner) + '</span>' +
+      '<span data-member-task="' + esc(t.id) + '"' + (t.ownerUserId && canOpenMemberWorkbench(t.ownerUserId)
+        ? ' data-member-avatar="' + esc(t.ownerUserId) + '" role="button" tabindex="0" title="查看 ' + esc(owner) + ' 的工作台"'
+        : ' title="负责人：' + esc(owner) + (taskMemberLabel(t) ? ' · ' + esc(taskMemberLabel(t)) : '') + '"') + '>' + avatarHTML(owner) + '</span>' +
     '</div>' +
   '</article>';
 }

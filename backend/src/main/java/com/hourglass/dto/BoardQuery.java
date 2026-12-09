@@ -14,6 +14,8 @@ public class BoardQuery {
 
     private String q;
     private List<String> owners = new ArrayList<String>();
+    /** 提出人（建单账号）用户 ID，__none 表示历史无创建日志（未记录） */
+    private List<String> creators = new ArrayList<String>();
     /** 测试负责人显示名快照，__none 表示待领取 */
     private List<String> testOwners = new ArrayList<String>();
     private List<String> pris = new ArrayList<String>();

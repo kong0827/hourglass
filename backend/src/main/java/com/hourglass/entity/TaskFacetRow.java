@@ -13,6 +13,8 @@ public class TaskFacetRow {
     private String owner;
     /** 测试负责人显示名快照；front-end 用它做筛选候选 */
     private String testOwner;
+    /** 提出人（建单账号 ID），历史数据可能为空 */
+    private String createdByUserId;
     private String priority;
     private String categoryId;
     private String reqId;

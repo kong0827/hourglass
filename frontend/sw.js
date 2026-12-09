@@ -93,6 +93,7 @@ var SHELL = [
   "js/core/layout.js",
   "js/core/list-density.js",
   "js/core/list-preferences.js",
+  "js/core/member-nav.js",
   "js/core/mention-picker.js",
   "js/core/mobile-rules.js",
   "js/core/nav-telemetry.js",

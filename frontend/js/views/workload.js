@@ -5,7 +5,7 @@ import { $ } from "../core/dom.js";
 import { icon } from "../core/icons.js";
 import { fullscreenButtonHTML } from "../core/fullscreen.js";
 import { openTaskById } from "../core/task-actions.js";
-import { dueState, projectGroups, projectOptionsHTML, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
+import { dueState, projectGroups, projectOptionsHTML, reqNameById, reqSetId, rt, setNameById, statusBucket } from "../core/state.js";
 import { loadReqs } from "./board.js";
 import { companyChipHTML } from "../lib/company.js";
 import { memberRoleTitles, labelFilterText, labelSelectOptions } from "../lib/member-labels.js";
@@ -945,6 +945,52 @@ function tasksPanelHTML(mv){
     + '</tr></thead><tbody>' + (taskRowsHTML(shown) || '<tr><td colspan="7" class="manager-empty-cell">该口径下暂无工作项</td></tr>') + '</tbody></table></div>'
     + moreHTML("task", shown.length, filtered.length, "项");
 }
+/* 发起的任务：该成员作为提出人（建单账号）创建、尚未完成的工作项。
+   与「手里的工作项」互补——这里的负责人可能是别人；按更新时间倒序，懒加载。 */
+var memberCreatedSeq = 0;
+function createdRowHTML(t){
+  return '<tr data-open-task="' + esc(t.id) + '" tabindex="0" title="打开工作项详情">'
+    + '<td><div class="manager-task-title">' + typeBadgeHTML(t.itemType) + esc(t.title) + '</div></td>'
+    + '<td>' + assocLinkHTML("project", t.reqId, t.reqName || reqNameById(t.reqId), { plain:"未归类" }) + '</td>'
+    + '<td>' + esc(taskStatusName(t)) + '</td>'
+    + '<td>' + (t.owner ? esc(t.owner) : '<span class="roster-empty">未指派</span>') + '</td>'
+    + '<td class="num">' + dueCellHTML(t) + '</td></tr>';
+}
+function createdPanelHTML(items, total){
+  var body = items.length
+    ? items.map(createdRowHTML).join("")
+    : '<tr><td colspan="5" class="manager-empty-cell">该成员暂无未完成的发起任务</td></tr>';
+  return '<div class="manager-panel-head"><b>发起的任务</b><span>该成员创建、尚未完成 · 共 ' + total + ' 项'
+    + (total > items.length ? '（显示最近 ' + items.length + ' 项）' : '') + '</span></div>'
+    + '<div class="tbl-wrap"><table class="manager-tbl member-drill-tbl"><thead><tr>'
+    + '<th>工作项</th><th>项目</th><th>状态</th><th>负责人</th><th class="num">截止</th>'
+    + '</tr></thead><tbody>' + body + '</tbody></table></div>';
+}
+function loadMemberCreated(m){
+  var panel = document.querySelector("[data-member-created-panel]");
+  if(!panel) return;
+  if(!m || !m.userId){
+    panel.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b></div>'
+      + '<p class="manager-empty-cell">该成员未绑定账号，无法按提出人回溯</p>';
+    return;
+  }
+  var seq = ++memberCreatedSeq;
+  panel.setAttribute("aria-busy", "true");
+  panel.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b><span>加载中…</span></div>';
+  var q = "?creators=" + encodeURIComponent(m.userId) + "&completion=open&sort=updated&limit=50";
+  API.get("/api/tasks/list" + q).then(function(d){
+    if(seq !== memberCreatedSeq) return;
+    var el = document.querySelector("[data-member-created-panel]");
+    if(!el) return;
+    var items = (d && d.items) || [];
+    el.removeAttribute("aria-busy");
+    el.innerHTML = createdPanelHTML(items, Number(d && d.total) || items.length);
+  }).catch(function(){
+    if(seq !== memberCreatedSeq) return;
+    var el = document.querySelector("[data-member-created-panel]");
+    if(el){ el.removeAttribute("aria-busy"); el.innerHTML = '<div class="manager-panel-head"><b>发起的任务</b></div><p class="manager-empty-cell">加载失败，请稍后重试</p>'; }
+  });
+}
 function logsForScope(m){
   var last = memberUi.logScope === "last";
   return { logs:last ? (m.lastWeekLogs || []) : (m.weekLogs || []), start:last ? (cache && cache.lastWeekStart) : (cache && cache.weekStart), last:last };
@@ -1006,6 +1052,7 @@ function memberPageHTML(mv){
     + '<div class="manager-two-col"><section class="manager-panel">' + statePanelHTML(mv) + '</section>'
     + '<section class="manager-panel">' + projectsPanelHTML(mv) + '</section></div>'
     + '<section class="manager-panel" data-member-tasks-panel>' + tasksPanelHTML(mv) + '</section>'
+    + '<section class="manager-panel" data-member-created-panel></section>'
     + '<section class="manager-panel" data-member-logs-panel>' + logsPanelHTML(mv) + '</section>'
     + '</div>';
 }
@@ -1016,6 +1063,7 @@ function renderMemberPage(){
   var mv = memberView(m);
   body.setAttribute("aria-busy","false");
   body.innerHTML = memberPageHTML(mv);
+  loadMemberCreated(m);
   if(memberUi.focus){
     var focus = memberUi.focus;
     memberUi.focus = "";

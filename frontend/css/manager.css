@@ -123,6 +123,10 @@
 .manager-task-title{max-width:320px;display:flex;align-items:center;gap:5px;color:var(--text);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .manager-task-title>.tag{flex:0 0 auto;}
 .manager-person{display:inline-flex;align-items:center;gap:7px;min-width:0;white-space:nowrap;}
+/* 成员头像跳工作台：只头像可点，行内其余区域仍走原有点击 */
+.member-avatar-link{display:inline-flex;border-radius:50%;cursor:pointer;transition:box-shadow var(--dur-fast) var(--ease-out);}
+.member-avatar-link:hover{box-shadow:0 0 0 2px var(--primary-ring, rgba(51,112,255,.28));}
+.member-avatar-link:focus-visible{outline:none;box-shadow:0 0 0 2px var(--primary);}
 .manager-load{display:flex;align-items:center;gap:var(--space-2);min-width:130px;}
 .manager-load .progress{flex:1;min-width:70px;}
 .manager-load b{min-width:38px;font-size:12px;text-align:right;}

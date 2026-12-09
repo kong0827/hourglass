@@ -246,6 +246,13 @@ body[data-list-density="relaxed"]{--list-row-h:62px;}
 .list-row .lr-task{min-width:0;display:flex;flex-direction:column;gap:var(--space-1);}
 .list-row .lr-t{font-size:12.5px;font-weight:600;letter-spacing:-.01em;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .list-row .lr-tags{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap;}
+/* 提出人列：头像 + 显示名；可点看工作台时做成无边框按钮，仅悬停提色 */
+.list-row .lr-creator{display:flex;align-items:center;}
+.list-row .lr-creator-btn{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:0;border:0;background:none;
+  font:inherit;color:inherit;cursor:pointer;border-radius:var(--r-xs);}
+.list-row .lr-creator-btn:hover{color:var(--text);}
+.list-row .lr-creator-btn:hover .lr-creator-name{color:var(--primary-fg);}
+.list-row .lr-creator-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .list-row .cell{font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 /* 空值占位「—」比正文再淡一档：否则和真实值同色，扫读时分不清哪些列没填 */

@@ -1,14 +1,14 @@
 /* core/filters-ui · 筛选栏、搜索、保存视图 */
 
 import { API } from "./api.js";
-import { $, chipsCats, chipsDate, chipsOwner, chipsPri, chipsReqs, chipsTags, chipsType, chipsVersion, dimGroup, dimMenu, filterActions, moreFilterCount, moreFilterMenu, searchInput, searchWrap, selectedSummary, viewBox } from "./dom.js";
+import { $, chipsCats, chipsCreator, chipsDate, chipsOwner, chipsPri, chipsReqs, chipsTags, chipsType, chipsVersion, dimGroup, dimMenu, filterActions, moreFilterCount, moreFilterMenu, searchInput, searchWrap, selectedSummary, viewBox } from "./dom.js";
 import { currentFilterParams, toggleFilterValue, updateBrand } from "./filters.js";
 import { icon } from "./icons.js";
 import { isMobile } from "./layout.js";
 import { currentMode } from "./mobile-rules.js";
 import { canonicalMulti, expandedProjects, multiLabel, openProjectScope } from "./project-scope-selector.js";
 import { activeView, showView } from "./router.js";
-import { catNameById, filterOn, projectGroups, projectRefsEnriched, rt, selectedFilterCount, state } from "./state.js";
+import { catNameById, filterOn, memberNameById, projectGroups, projectRefsEnriched, rt, selectedFilterCount, state } from "./state.js";
 import { UI, esc, toast, toastAction } from "./ui.js";
 import { COLUMNS, PRIORITIES, colName, iso, priName, typeName } from "../lib/format.js";
 import { loadBoard } from "../views/board.js";
@@ -48,6 +48,19 @@ function testOwnerItems(meta){
   var noneOn = state.testOwners.indexOf("__none") !== -1;
   var noneCount = meta.testOwnerUnassigned || 0;
   if(noneCount > 0 || noneOn) items.push({id:"__none", name:"待领取", count:noneCount, on:noneOn});
+  return items;
+}
+/* 提出人：meta.creators 的 name 是账号 ID，展示时映射成显示名；筛选值仍用账号 ID */
+function creatorItems(meta){
+  var items = [];
+  (meta.creators || []).forEach(function(o){
+    var on = state.creators.indexOf(o.name) !== -1;
+    if(o.count === 0 && !on) return;
+    items.push({id:o.name, name:memberNameById(o.name), count:o.count, on:on});
+  });
+  var noneOn = state.creators.indexOf("__none") !== -1;
+  var noneCount = meta.creatorUnassigned || 0;
+  if(noneCount > 0 || noneOn) items.push({id:"__none", name:"未记录", count:noneCount, on:noneOn});
   return items;
 }
 function priItems(meta){
@@ -165,8 +178,8 @@ function tagItems(meta){
 }
 /* 已选维度在筛选栏里只留一枚可清除的 chip；可选值统一收进下拉 Popover */
 function dimTitle(kind){
-  return kind === "owner" ? "负责人" : (kind === "type" ? "类型" : (kind === "version" ? "版本"
-    : (kind === "pri" ? "优先级" : (kind === "req" ? "项目" : (kind === "cat" ? "分类" : "标签")))));
+  return kind === "owner" ? "负责人" : (kind === "creator" ? "提出人" : (kind === "type" ? "类型" : (kind === "version" ? "版本"
+    : (kind === "pri" ? "优先级" : (kind === "req" ? "项目" : (kind === "cat" ? "分类" : "标签"))))));
 }
 function dimValueLabel(kind, value, items){
   if(kind === "pri") return priName(value);
@@ -249,6 +262,10 @@ function renderCatsChip(meta){
 function renderTagsChip(meta){
   chipsTags.innerHTML = activeDimHTML("tag", state.tags, tagItems(meta));
   $("fgTags").hidden = state.tags.length === 0;
+}
+function renderCreatorChip(meta){
+  chipsCreator.innerHTML = activeDimHTML("creator", state.creators, creatorItems(meta));
+  $("fgCreator").hidden = state.creators.length === 0;
 }
 /* 日期区间统一按「截止 / 开始」两行展示；无截止日期是一档独立的空值筛选 */
 function shortDay(v){
@@ -788,6 +805,7 @@ function dateInput(key, label){
 var MF_DIMS = [
   { key:"cats", title:"分类", icon:"folder" },
   { key:"tags", title:"标签", icon:"tag" },
+  { key:"creators", title:"提出人", icon:"user" },
   { key:"types", title:"类型", icon:"checklist" },
   { key:"versions", title:"版本", icon:"branch" },
   { key:"due", title:"截止日期", icon:"calendar" },
@@ -815,6 +833,9 @@ function mfItems(key){
     return { val:itemVal(o), label:o.name, count:o.count, on:o.on };
   });
   if(key === "tags") return tagItems(mfMeta).map(function(o){
+    return { val:itemVal(o), label:o.name, count:o.count, on:o.on };
+  });
+  if(key === "creators") return creatorItems(mfMeta).map(function(o){
     return { val:itemVal(o), label:o.name, count:o.count, on:o.on };
   });
   if(key === "types") return typeItems(mfMeta).map(function(o){
@@ -1220,6 +1241,7 @@ function renderFilterChips(){
     renderReqsChip(meta);
     renderCatsChip(meta);
     renderTagsChip(meta);
+    renderCreatorChip(meta);
     renderMoreFilter(meta);
   }else{
     chipsOwner.innerHTML = "";
@@ -1229,6 +1251,7 @@ function renderFilterChips(){
     chipsReqs.innerHTML = "";
     chipsCats.innerHTML = "";
     chipsTags.innerHTML = "";
+    chipsCreator.innerHTML = "";
     moreFilterMenu.innerHTML = "";
     $("fgOwner").hidden = true;
     $("fgPri").hidden = true;
@@ -1237,6 +1260,7 @@ function renderFilterChips(){
     $("fgReqs").hidden = true;
     $("fgCats").hidden = true;
     $("fgTags").hidden = true;
+    $("fgCreator").hidden = true;
   }
   renderColumnsChips();
   renderCompletionChip();
@@ -1252,7 +1276,7 @@ function renderFilterChips(){
     activeBox.hidden = !activeBox.querySelector(".fgroup:not([hidden])");
   }
   updateFilterActions();
-  var sig = [state.owners, state.testOwners, state.pris, state.types, state.versions, state.columns, state.completion,
+  var sig = [state.owners, state.testOwners, state.creators, state.pris, state.types, state.versions, state.columns, state.completion,
     state.pubState, state.cats, state.tags, state.reqs, state.blocked, state.unlinked, state.q,
     state.noDue, state.dueFrom, state.dueTo, state.startFrom, state.startTo].join("|");
   if(sig !== lastActiveSig){
@@ -1309,7 +1333,7 @@ function saveViewState(){
       wsId: ws,
       filters: {
         /* 关键词不跨会话恢复：搜索是临时上下文，恢复旧词（常见是别人的账号名）会让人以为查询条件被自动写入 */
-        owners: state.owners.slice(), testOwners: state.testOwners.slice(), pris: state.pris.slice(),
+        owners: state.owners.slice(), testOwners: state.testOwners.slice(), creators: state.creators.slice(), pris: state.pris.slice(),
         cats: state.cats.slice(), reqs: state.reqs.slice(), reqSets: state.reqSets.slice(), reqAll: state.reqAll,
         tags: state.tags.slice(), types: state.types.slice(), versions: state.versions.slice(),
         columns: state.columns.slice(), completion: state.completion, pubState: state.pubState,
@@ -1333,7 +1357,7 @@ function restoreViewState(){
      再次调用 loadWorkspaces 时清掉。 */
   var f = snap.filters;
   if(f){
-    ["owners","testOwners","pris","cats","reqs","tags","types","versions","columns"].forEach(function(k){
+    ["owners","testOwners","creators","pris","cats","reqs","tags","types","versions","columns"].forEach(function(k){
       var arr = Array.isArray(f[k]) ? f[k].slice() : [];
       if(arr.length !== state[k].length || arr.some(function(v,i){ return v !== state[k][i]; })){ state[k] = arr; changed = true; }
     });
@@ -1515,7 +1539,7 @@ $("chipFocus").addEventListener("click", function(){
 /* 「清空筛选」= 全部条件一起清，项目也算一条。用例 / 分支那类把项目当页面范围的入口有自己的清空逻辑，
    不走这里；工作项这组（看板 / 列表 / 层级 / 甘特 / 日历）和我的工作如果保留项目，只选项目时按钮会看起来毫无反应。 */
 function clearFilters(){
-  state.q = ""; state.owners = []; state.testOwners = []; state.pris = []; state.cats = [];
+  state.q = ""; state.owners = []; state.testOwners = []; state.creators = []; state.pris = []; state.cats = [];
   state.reqs = []; state.reqSets = []; state.reqAll = false;
   state.tags = []; state.types = []; state.versions = []; state.columns = []; state.completion = "";
   state.pubState = null;
@@ -1615,6 +1639,8 @@ function handleFilterClick(e){
   if(p){ toggleFilterValue("pris", p.dataset.pri); return; }
   var to = e.target.closest("[data-testOwner]");
   if(to){ toggleFilterValue("testOwners", to.dataset.testowner); return; }
+  var cr = e.target.closest("[data-creator]");
+  if(cr){ toggleFilterValue("creators", cr.dataset.creator); return; }
   var ty = e.target.closest("[data-type]");
   if(ty){ toggleFilterValue("types", ty.dataset.type); return; }
   var v = e.target.closest("[data-version]");
@@ -1770,10 +1796,10 @@ function parseViewParams(p){
     for(var i = 0; i < v.length; i++) if(typeof v[i] !== "string") return null;
     return v.slice();
   }
-  var owners = strArr(p.owners), testOwners = strArr(p.testOwners), pris = strArr(p.pris), cats = strArr(p.cats),
+  var owners = strArr(p.owners), testOwners = strArr(p.testOwners), creators = strArr(p.creators), pris = strArr(p.pris), cats = strArr(p.cats),
       reqs = strArr(p.reqs), reqSets = strArr(p.reqSets), tags = strArr(p.tags), types = strArr(p.types), versions = strArr(p.versions),
       columns = strArr(p.columns);
-  if(!owners || !testOwners || !pris || !cats || !reqs || !reqSets || !tags || !types || !versions || !columns) return null;
+  if(!owners || !testOwners || !creators || !pris || !cats || !reqs || !reqSets || !tags || !types || !versions || !columns) return null;
   if(p.reqAll !== undefined && p.reqAll !== null && typeof p.reqAll !== "boolean") return null;
   if(p.q !== undefined && p.q !== null && typeof p.q !== "string") return null;
   if(p.focus !== undefined && p.focus !== null && typeof p.focus !== "boolean") return null;
@@ -1797,11 +1823,11 @@ function parseViewParams(p){
   if(["none", "status", "owner", "priority", "project", "set", "version"].indexOf(subgroup) === -1) return null;
   if(p.hideDone !== undefined && p.hideDone !== null && typeof p.hideDone !== "boolean") return null;
   if(["default", "due", "priority", "estimate", "actual", "updated",
-      "title", "type", "column", "owner", "progress", "project", "version",
+      "title", "type", "column", "owner", "creator", "progress", "project", "version",
       "category", "startDate", "tags", "subtasks", "comments"].indexOf(sort) === -1) return null;
   return {
     q: p.q || "",
-    owners: owners, testOwners: testOwners, pris: pris, cats: cats, reqs: reqs, reqSets: reqSets, reqAll: p.reqAll === true,
+    owners: owners, testOwners: testOwners, creators: creators, pris: pris, cats: cats, reqs: reqs, reqSets: reqSets, reqAll: p.reqAll === true,
     tags: tags, types: types, versions: versions,
     columns: columns,
     completion: p.completion === "open" || p.completion === "done" ? p.completion : "",
@@ -1846,7 +1872,7 @@ function applyView(v){
   catch(e){ toast("视图参数损坏，无法应用", "bad"); return; }
   var f = parseViewParams(p);
   if(!f){ toast("视图参数不合法，无法应用（可删除后重新保存）", "bad"); return; }
-  state.q = f.q; state.owners = f.owners; state.testOwners = f.testOwners; state.pris = f.pris; state.cats = pruneUnknownCats(f.cats);
+  state.q = f.q; state.owners = f.owners; state.testOwners = f.testOwners; state.creators = f.creators; state.pris = f.pris; state.cats = pruneUnknownCats(f.cats);
   state.reqs = f.reqs;
   state.reqSets = f.reqSets; state.reqAll = f.reqAll;
   if(!f.reqAll && f.reqSets.length){

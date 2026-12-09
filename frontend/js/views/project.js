@@ -8,6 +8,7 @@ import * as listPrefs from "../core/list-preferences.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { canEditReq, canManageProject, catNameById, dueState, projectOptionsHTML, rt, state, statusBucket } from "../core/state.js";
+import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { loadCategories } from "../core/app.js";
 import { PRIORITIES, assocLinkHTML, versionLinkHTML, avatarHTML, demandNoText, fmtMinutesShort, itemNoText, priName, priTagHTML,
@@ -292,7 +293,11 @@ function memberRows(members){
   if(!members.length) return '<tr><td colspan="6" class="manager-empty-cell">暂无未完成工作项</td></tr>';
   return members.map(function(m){
     var gap = memberCapacityGap(m);
-    return '<tr data-member-key="' + esc(m.key) + '" tabindex="0" title="查看该成员的项目工作项"><td><span class="manager-person">' + avatarHTML(m.name, "sm") + '<b>' + esc(m.name) + '</b></span><div class="manager-member-labels">' + companyChipHTML(m.companyName) + (m.jobTitle ? '<span class="roster-empty">空间岗位：' + esc(m.jobTitle) + '</span>' : '') + memberRoleTitles(m).map(function(r){ return '<span class="tag tag-ghost">' + esc(r) + '</span>'; }).join("") + '</div></td>'
+    var uid = m.userId || "";
+    var avatar = (uid && canOpenMemberWorkbench(uid))
+      ? '<span class="member-avatar-link" data-member-avatar="' + esc(uid) + '" role="button" tabindex="0" title="查看 ' + esc(m.name) + ' 的工作台">' + avatarHTML(m.name, "sm") + '</span>'
+      : avatarHTML(m.name, "sm");
+    return '<tr data-member-key="' + esc(m.key) + '" tabindex="0" title="查看该成员的项目工作项"><td><span class="manager-person">' + avatar + '<b>' + esc(m.name) + '</b></span><div class="manager-member-labels">' + companyChipHTML(m.companyName) + (m.jobTitle ? '<span class="roster-empty">空间岗位：' + esc(m.jobTitle) + '</span>' : '') + memberRoleTitles(m).map(function(r){ return '<span class="tag tag-ghost">' + esc(r) + '</span>'; }).join("") + '</div></td>'
       + '<td class="num">' + m.taskCount + '</td><td class="num"' + (m.testRemainingMinutes ? ' title="' + esc('含测试剩余 ' + fmtHours(m.testRemainingMinutes)) + '"' : '') + '><b>' + fmtHours(m.remainingMinutes) + '</b><span class="foot-note capacity-note-inline" title="' + esc(memberCapacityReason(m)) + '">调整后容量 ' + fmtHours(memberCapacity(m)) + ' · ' + esc(memberGapText(gap)) + '</span></td>'
       + '<td class="num">' + fmtHours(m.actualWeekMinutes) + '</td><td>' + loadBarHTML(m.loadPct) + '</td>'
       + '<td><span class="mini-tag ' + memberGapTone(gap) + '" title="' + esc(memberCapacityReason(m)) + '">' + esc(memberGapText(gap)) + '</span> ' + (m.overloaded ? '<span class="mini-tag over">超载</span>' : (m.loadPct >= 85 ? '<span class="mini-tag warn">接近满载</span>' : '<span class="mini-tag ok">正常</span>')) + '</td></tr>';

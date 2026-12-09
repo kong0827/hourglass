@@ -1044,6 +1044,17 @@
       </foreach>
       )
     </if>
+    <!-- 提出人：只按建单账号 ID 匹配；__none 表示历史无创建日志 -->
+    <if test="query.creators != null and query.creators.size() > 0">
+      AND (
+      <foreach collection="query.creators" item="cr" separator=" OR ">
+        <choose>
+          <when test="cr == '__none'">(t.created_by_user_id IS NULL OR t.created_by_user_id = '')</when>
+          <otherwise>t.created_by_user_id = #{cr}</otherwise>
+        </choose>
+      </foreach>
+      )
+    </if>
     <if test="query.pris != null and query.pris.size() > 0">
       AND t.priority IN
       <foreach collection="query.pris" item="p" open="(" separator="," close=")">#{p}</foreach>
@@ -1445,7 +1456,7 @@
 
   <!-- buildMeta / 到期计数：只取窄列，顺序与 selectAll 一致，保证 owners/cats 排列不变 -->
   <select id="selectBoardFacets" resultType="TaskFacetRow">
-    SELECT t.id, t.owner, t.test_owner, t.priority, t.category_id, t.req_id, t.board_column, bc.processing_rule, t.due_date, t.item_type
+    SELECT t.id, t.owner, t.test_owner, t.created_by_user_id, t.priority, t.category_id, t.req_id, t.board_column, bc.processing_rule, t.due_date, t.item_type
     FROM task t
     LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
     WHERE t.workspace_id = #{workspaceId} AND t.deleted_at IS NULL

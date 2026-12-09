@@ -19,6 +19,8 @@ public class GanttQuery {
 
     private String q;
     private List<String> owners = new ArrayList<String>();
+    /** 提出人（建单账号）用户 ID；__none 表示历史无创建日志（未记录） */
+    private List<String> creators = new ArrayList<String>();
     /** 测试负责人显示名快照，__none 表示待领取 */
     private List<String> testOwners = new ArrayList<String>();
     private List<String> pris = new ArrayList<String>();
@@ -70,6 +72,7 @@ public class GanttQuery {
         GanttQuery q = new GanttQuery();
         q.q = b.getQ();
         q.owners = new ArrayList<String>(b.getOwners());
+        q.creators = new ArrayList<String>(b.getCreators());
         q.testOwners = new ArrayList<String>(b.getTestOwners());
         q.pris = new ArrayList<String>(b.getPris());
         q.cats = new ArrayList<String>(b.getCats());

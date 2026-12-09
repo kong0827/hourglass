@@ -11,7 +11,8 @@ import { activeView } from "../core/router.js";
 import { GROUP_IDS, groupOptionsHTML } from "../core/group-dims.js";
 import { taskPayloadWith } from "../core/shortcuts.js";
 import { guard, loadRules, ruleFor, serverDecision } from "../core/transitions.js";
-import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
+import { canCloseBug, canCreateNow, canEditTask, catNameById, catTag, dueDateMD, dueDateTip, dueFlag, dueState, filterOn, isDefectClose, memberNameById, progressOf, reqNameById, reqSetId, rt, setSortOf, setNameById, state, tagChip } from "../core/state.js";
+import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openBatchAiDialog } from "../core/task-batch-ai.js";
@@ -77,7 +78,7 @@ var VERSION_GROUP_MAX = 500;
 /* 列头排序：dueDate/updatedAt/work 复用服务端已有的 due/updated/actual，其余按列 key 本地排序 */
 var SORT_DEFAULT_DIR = {
   due:"asc", priority:"asc", estimate:"desc", actual:"desc", updated:"desc",
-  title:"asc", no:"asc", type:"asc", column:"asc", publication:"asc", owner:"asc", progress:"desc",
+  title:"asc", no:"asc", type:"asc", column:"asc", publication:"asc", owner:"asc", creator:"asc", progress:"desc",
   project:"asc", demand:"asc", version:"asc", category:"asc", startDate:"asc", tags:"asc",
   subtasks:"desc", comments:"desc"
 };
@@ -85,7 +86,7 @@ var HEAD_SORT_MAP = { dueDate:"due", updatedAt:"updated", work:"actual" };
 var LIST_SORTS = ["default"].concat(Object.keys(SORT_DEFAULT_DIR));
 /* 截止要同时放 MM-DD 与「逾期 N 天」徽标（行内直改还带 caret）；更新列悬停换成图标操作，
    144px 够用。两者宽度对调，总宽不变 */
-var COL_WIDTHS = { title:"minmax(240px,1fr)", no:"76px", type:"80px", column:"96px", publication:"104px", priority:"72px", owner:"96px", dueDate:"128px", progress:"108px", project:"132px", demand:"180px", version:"112px", category:"100px", startDate:"110px", tags:"160px", subtasks:"90px", work:"100px", comments:"80px", updatedAt:"144px" };
+var COL_WIDTHS = { title:"minmax(240px,1fr)", no:"76px", type:"80px", column:"96px", publication:"104px", priority:"72px", owner:"96px", creator:"112px", dueDate:"128px", progress:"108px", project:"132px", demand:"180px", version:"112px", category:"100px", startDate:"110px", tags:"160px", subtasks:"90px", work:"100px", comments:"80px", updatedAt:"144px" };
 
 function renderSmartTabs(){
   updateMobFilterSummary();
@@ -491,6 +492,17 @@ function taskCell(t, key, hasTypeCol, rowEdit){
     }
     return '<span class="' + ownerCls + '" data-member-task="' + esc(t.id) + '" title="负责人：' + esc(t.owner || "") + (taskMemberLabel(t) ? ' · ' + esc(taskMemberLabel(t)) : '') + '">' + esc(t.owner || "—") + '</span>';
   }
+  if(key === "creator"){
+    var crId = t.createdByUserId;
+    if(!crId) return '<span class="cell muted" title="历史数据未记录提出人">—</span>';
+    var crName = memberNameById(crId) || "已离开成员";
+    var crInner = avatarHTML(crName, "sm") + '<span class="lr-creator-name">' + esc(crName) + '</span>';
+    if(canOpenMemberWorkbench(crId)){
+      return '<span class="cell lr-creator"><button class="lr-creator-btn" type="button" data-member-avatar="' + esc(crId) + '"' +
+        ' title="查看 ' + esc(crName) + ' 的工作台" aria-label="查看 ' + esc(crName) + ' 的工作台">' + crInner + '</button></span>';
+    }
+    return '<span class="cell lr-creator" title="提出人：' + esc(crName) + '">' + crInner + '</span>';
+  }
   if(key === "dueDate"){
     if(!t.dueDate){
       if(rowEdit && canEditTask(t)){
@@ -589,6 +601,7 @@ function sortValue(t, key){
     return pi < 0 ? 9 : pi;
   }
   if(key === "owner") return String(t.owner || "");
+  if(key === "creator") return t.createdByUserId ? String(memberNameById(t.createdByUserId) || "") : null;
   if(key === "due") return t.dueDate || null;
   if(key === "progress") return progressOf(t);
   if(key === "publication") return taskIsPublished(t) ? 0 : 1;
@@ -777,6 +790,7 @@ function taskCsvValue(t, key){
   if(key === "column") return colName(t.boardColumn);
   if(key === "priority") return t.priority || "";
   if(key === "owner") return t.owner || "";
+  if(key === "creator") return t.createdByUserId ? (memberNameById(t.createdByUserId) || "") : "";
   if(key === "dueDate") return t.dueDate || "";
   if(key === "progress") return progressOf(t) + "%";
   if(key === "publication") return taskPublicationText(t);

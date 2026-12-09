@@ -58,6 +58,7 @@ public class BoardQueryArgumentResolver implements HandlerMethodArgumentResolver
         query.setStartFrom(date(request.getParameter("startFrom")));
         query.setStartTo(date(request.getParameter("startTo")));
         query.setTestOwners(csv(request.getParameter("testOwners")));
+        query.setCreators(csv(request.getParameter("creators")));
         query.normalizeDateRanges();
         return query;
     }

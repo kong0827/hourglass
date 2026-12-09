@@ -51,7 +51,7 @@ rt.commentSending = false;
 rt.alertTab = "notice";
 
 var state = {
-  q:"", owners:[], testOwners:[], pris:[], cats:[], reqs:[], reqSets:[], reqAll:false, tags:[], types:[], versions:[], columns:[],
+  q:"", owners:[], testOwners:[], creators:[], pris:[], cats:[], reqs:[], reqSets:[], reqAll:false, tags:[], types:[], versions:[], columns:[],
   completion:"", pubState:null, due:null, focus:false, doneScope:"week", blocked:false, unlinked:false,
   noDue:false, dueFrom:null, dueTo:null, startFrom:null, startTo:null,
   board:null, loadSeq:0, boardGen:0,
@@ -77,6 +77,16 @@ function catNameById(id){
     if(rt.categoriesCache[i].id === id) return rt.categoriesCache[i].name;
   }
   return "";
+}
+/** 账号ID→显示名：提出人等历史字段只存账号 ID，展示前先查当前用户与空间成员缓存 */
+function memberNameById(id){
+  if(!id) return "";
+  if(rt.currentUser && rt.currentUser.id === id){
+    return rt.currentUser.displayName || rt.currentUser.username || "";
+  }
+  var hit = (rt.wsMembersCache || []).filter(function(m){ return m.userId === id; })[0];
+  if(hit) return hit.displayName || hit.username || "";
+  return rt.wsMembersCache && rt.wsMembersCache.length ? "已离开成员" : id;
 }
 /** 分类ID→彩色标签；未分类/已删分类返回空串。
     颜色通过 CSS 变量交给样式层派生，浅/深主题各自保证对比度，避免在 JS 里压暗成脏色 */
@@ -200,7 +210,7 @@ function dueMetaClass(kind){
   return "meta ok";
 }
 function filterOn(){
-  return !!(state.q || state.owners.length || state.testOwners.length || state.pris.length || state.cats.length
+  return !!(state.q || state.owners.length || state.testOwners.length || state.creators.length || state.pris.length || state.cats.length
     || state.reqs.length || state.tags.length || state.types.length || state.versions.length
     || state.columns.length || state.completion
     || state.pubState
@@ -210,7 +220,7 @@ function filterOn(){
 function selectedFilterCount(){
   var n = 0;
   if(state.q) n++;
-  n += state.owners.length + state.testOwners.length + state.pris.length + state.cats.length + state.reqs.length + state.tags.length + state.types.length + state.versions.length + state.columns.length;
+  n += state.owners.length + state.testOwners.length + state.creators.length + state.pris.length + state.cats.length + state.reqs.length + state.tags.length + state.types.length + state.versions.length + state.columns.length;
   if(state.completion) n++;
   if(state.pubState) n++;
   if(state.due) n++;
@@ -554,4 +564,4 @@ function canEditDocBody(d){
   return !roleReadOnly() && canEditReq(d.reqId);
 }
 
-export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };
+export { applyAccessPolicyToRuntime, calState, canAnyCap, canCap, canClaimTest, canCreateNow, canCloseBug, canEditDoc, canEditDocBody, canEditReq, canEditTask, canExecuteCase, canFileDefect, canManageCase, canManageProject, canManageTestPlan, canTestProject, capsForAccess, catColor, catNameById, catTag, catTagByName, colRuleOf, currentRole, denyDefectClose, dueDateMD, dueDateTip, dueFlag, dueMetaClass, dueState, dueText, effectiveTier, filterOn, isDefectClose, memberNameById, progressOf, projectAccess, projectGroupLabel, projectGroups, projectOptionsHTML, projectRefsEnriched, reqNameById, reqSetId, roleReadOnly, safeColor, selectedFilterCount, setNameById, setSortOf, state, statusBucket, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount };

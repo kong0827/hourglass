@@ -29,6 +29,7 @@ public class OpenApiConfig {
     private static final String[][] BOARD_FILTERS = {
             {"q", "关键字（标题 / 编号，WI-001、wi1、纯数字均可）"},
             {"owners", "负责人显示名，逗号分隔"},
+            {"creators", "提出人账号 ID，逗号分隔；__none 表示未记录"},
             {"testOwners", "测试负责人显示名，逗号分隔；__none 表示待领取"},
             {"pris", "优先级，逗号分隔"},
             {"cats", "分类 ID，逗号分隔"},

@@ -948,6 +948,19 @@ public class TaskQueryService {
                 return false;
             }
         }
+        if (!query.getCreators().isEmpty()) {
+            boolean hit = false;
+            String creator = Texts.trimToNull(t.getCreatedByUserId());
+            for (String value : query.getCreators()) {
+                if (Consts.REQ_NONE.equals(value) ? creator == null : value.equals(creator)) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) {
+                return false;
+            }
+        }
         if (!query.getPris().isEmpty() && !query.getPris().contains(t.getPriority())) {
             return false;
         }
@@ -1118,6 +1131,7 @@ public class TaskQueryService {
 
         Map<String, Integer> ownerCount = new LinkedHashMap<String, Integer>();
         Map<String, Integer> testOwnerCount = new LinkedHashMap<String, Integer>();
+        Map<String, Integer> creatorCount = new LinkedHashMap<String, Integer>();
         Map<String, Integer> priCount = new LinkedHashMap<String, Integer>();
         Map<String, Integer> catCount = new LinkedHashMap<String, Integer>();
         Map<String, Integer> typeCount = new LinkedHashMap<String, Integer>();
@@ -1141,6 +1155,7 @@ public class TaskQueryService {
         int unassigned = 0;
         int ownerUnassigned = 0;
         int testOwnerUnassigned = 0;
+        int creatorUnassigned = 0;
         int catUnassigned = 0;
         Map<String, Integer> versionCount = new LinkedHashMap<String, Integer>();
         for (TaskFacetRow t : facets) {
@@ -1155,6 +1170,12 @@ public class TaskQueryService {
                 testOwnerUnassigned++;
             } else {
                 testOwnerCount.merge(tester, 1, Integer::sum);
+            }
+            String creator = Texts.trimToNull(t.getCreatedByUserId());
+            if (creator == null) {
+                creatorUnassigned++;
+            } else {
+                creatorCount.merge(creator, 1, Integer::sum);
             }
             if (priCount.containsKey(t.getPriority())) {
                 priCount.merge(t.getPriority(), 1, Integer::sum);
@@ -1185,6 +1206,10 @@ public class TaskQueryService {
             meta.getTestOwners().add(new BoardResponse.NameCount(e.getKey(), e.getValue()));
         }
         meta.setTestOwnerUnassigned(testOwnerUnassigned);
+        for (Map.Entry<String, Integer> e : creatorCount.entrySet()) {
+            meta.getCreators().add(new BoardResponse.NameCount(e.getKey(), e.getValue()));
+        }
+        meta.setCreatorUnassigned(creatorUnassigned);
         for (Map.Entry<String, Integer> e : priCount.entrySet()) {
             meta.getPris().add(new BoardResponse.NameCount(e.getKey(), e.getValue()));
         }

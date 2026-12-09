@@ -8,6 +8,7 @@ import { updateBrand } from "./filters.js";
 import { icon } from "./icons.js";
 import { isMobile } from "./layout.js";
 import { handleNoticeClick, loadAlertPanel, loadUnread, renderAlertPanel } from "./notifications.js";
+import { bindMemberAvatarNav } from "./member-nav.js";
 import { activeView, showView } from "./router.js";
 import { rt, state, roleReadOnly } from "./state.js";
 import { openTaskDrawer, refreshOwnerSelect, syncCatSeg } from "./task-drawer.js";
@@ -18,6 +19,7 @@ import { askSwitchWorkspace, restoreWorkspaceHandoff, wsNameById } from "../view
 import { loadView } from "./view-loader.js";
 
 var wsMenuEl = $("wsMenu"), wsListEl = $("wsList"), wsSwitchBtn = $("wsSwitch");
+bindMemberAvatarNav();
 function loadWorkspaces(meUser){
   var hadWorkspace = !!rt.currentWs;
   return API.get("/api/workspaces").then(function(list){
