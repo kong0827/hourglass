@@ -5,6 +5,7 @@ import { openAssistantWith } from "../core/assistant.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "../core/ai-progress.js";
+import { mountDraftBoard } from "../core/ai-draft-board.js";
 import { previewable } from "../core/att-preview.js";
 import { createAttachKit, bindFileDrop, uploadAttachment, openAttachment, attachmentChipHTML, validateFiles, reportRejected } from "../core/attach-kit.js";
 import { $ } from "../core/dom.js";
@@ -94,7 +95,12 @@ var CASE_ALL_KEY = "__all__";
 var caseGroups = [];      /* 全部项目下按项目分组：{reqId,name,items,total,hasMore,error} */
 var caseFormReqId = null; /* 当前用例弹窗的所属项目：编辑取用例自身，新增取选定目标 */
 var statusFilter = "all";
-var tcMode = "bench";
+/* 上次停留的用例页签：默认进「用例」列表，避免首屏落在工作台后找不到新建入口 */
+var TC_MODE_KEY = "ds.tcMode.v1";
+var tcMode = (function(){
+  try{ var v = localStorage.getItem(TC_MODE_KEY); if(v === "bench" || v === "cases") return v; }catch(e){}
+  return "cases";
+})();
 var coverageRows = [];
 /* 覆盖矩阵快筛：固定在工具条，不随数据出现（原型 COV-1） */
 var covOnlyUncovered = false;
@@ -199,6 +205,8 @@ var aiCaseSourceReqId = null;
 var aiCaseDrafts = [];
 var aiCaseDemandId = "";
 var aiCaseApplyReqId = null;
+/* 确认台实例：重新生成时先销毁旧实例，避免迟到响应改到新草稿 */
+var aiCaseBoard = null;
 var aiCaseGenerating = false;
 var aiCaseApplying = false;
 var aiCaseDocs = { reqId: null, list: [], error: null };
@@ -5388,6 +5396,7 @@ function setTcMode(mode){
   if(mode !== "bench" && mode !== "cases" && mode !== "defects" && mode !== "plans" && mode !== "coverage" && mode !== "report") return;
   if(mode === tcMode){ UI.closeAllPops(); syncModeUI(); return; }
   tcMode = mode;
+  if(mode === "bench" || mode === "cases"){ try{ localStorage.setItem(TC_MODE_KEY, mode); }catch(e){} }
   if(mode === "coverage" || mode === "report"){
     var ids = caseScopeIds();
     var only = ids.length === 1 ? ids[0]
@@ -7158,7 +7167,7 @@ function caseDetailSteps(c, writable){
     + '<h4>怎么测：步骤与预期' + caseHintBtn("step")
     + '<span class="cnt">' + steps.length + " / 30 行</span></h4>"
     + '<div class="case-steps-grid' + (writable ? "" : " is-ro") + '">'
-    + '<div class="case-steps-head"><span>#</span><span>操作步骤<span class="case-req">*</span></span><span>预期结果</span><span></span></div>'
+    + '<div class="case-steps-head"><span>#</span><span>操作步骤</span><span>预期结果</span><span></span></div>'
     + rows + '</div>'
     + (writable ? '<div class="case-step-foot"><button class="btn sm ghost" type="button" data-case-act="step-add">'
       + icon("plus", 13) + ' 添加步骤</button>'
@@ -7516,7 +7525,7 @@ function caseDetailEditHTML(c, writable){
     + '<h4>怎么测：步骤与预期' + caseHintBtn("step")
     + '<span class="cnt">' + d.steps.length + ' / 30 行</span></h4>'
     + '<div class="case-steps-grid">'
-    + '<div class="case-steps-head"><span>#</span><span>操作步骤<span class="case-req">*</span></span><span>预期结果</span><span></span></div>'
+    + '<div class="case-steps-head"><span>#</span><span>操作步骤</span><span>预期结果</span><span></span></div>'
     + steps + '</div>'
     + '<div class="case-step-foot"><button class="btn sm ghost" type="button" data-case-act="d-step-add">'
     + icon("plus", 13) + ' 添加步骤</button>'
@@ -8156,7 +8165,7 @@ function renderStepRows(){
     ? rows.map(function(s, i){
       return '<div class="tc-step-row">'
         + '<span class="tc-step-no">' + (i + 1) + '</span>'
-        + '<textarea rows="1" maxlength="200" placeholder="操作步骤（必填）" aria-label="步骤 ' + (i + 1) + ' 操作">' + esc(s.action) + '</textarea>'
+        + '<textarea rows="1" maxlength="200" placeholder="操作步骤（选填，可先建后补）" aria-label="步骤 ' + (i + 1) + ' 操作">' + esc(s.action) + '</textarea>'
         + '<textarea rows="1" maxlength="500" placeholder="预期结果（选填）" aria-label="步骤 ' + (i + 1) + ' 预期">' + esc(s.expected) + '</textarea>'
         + '<span class="tc-step-acts">'
         + '<button class="icon-btn sm" type="button" data-step-add="' + i + '" title="在下方插入新步骤" aria-label="在步骤 ' + (i + 1) + ' 下方插入新步骤">' + icon("plus", 14) + '</button>'
@@ -8597,59 +8606,50 @@ function renderAiCaseResult(d){
   $("aiCaseResultTitle").textContent = "AI 生成用例 · " + (d.sourceTitle || "");
   var mods = aiCaseModuleNames();
   var msg = "从「" + (d.sourceTitle || "所选来源") + "」生成 " + aiCaseDrafts.length + " 条草稿"
-    + (aiCaseDemandId ? "，创建后关联该需求" : "") + "。标题可直接改，优先级和分类也能调；没勾的不会创建。";
+    + (aiCaseDemandId ? "，创建后关联该需求" : "")
+    + "。标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
   if(mods.length) msg += " 分类下拉是项目里已有的分类，写新名字会在创建时新建目录。";
   if(d.truncated) msg += " 来源共 " + (d.sourceChars || 0) + " 字，AI 只读取了前 12000 字。";
   $("aiCaseResultMsg").textContent = msg;
-  $("aiCaseModuleList").innerHTML = mods.map(function(n){
-    return '<option value="' + esc(n) + '"></option>';
-  }).join("");
-  $("aiCaseList").innerHTML = aiCaseDrafts.map(function(c, i){
-    var steps = c.steps || [];
-    return '<div class="ai-item on" data-i="' + i + '">' +
-      '<input type="checkbox" checked data-pick="' + i + '" aria-label="选择用例">' +
-      '<div class="ai-main">' +
-        '<input class="ai-title" type="text" maxlength="100" value="' + esc(c.title) + '" data-title="' + i + '" aria-label="用例标题">' +
-        '<div class="ai-meta">' +
-          '<select class="ai-case-pri" data-pri="' + i + '" aria-label="优先级">' + aiCasePriOptions(c.priority) + '</select>' +
-          '<input class="ai-case-module" type="text" maxlength="50" list="aiCaseModuleList" value="' + esc(c.module || "") + '" data-module="' + i + '" placeholder="分类名称" aria-label="分类名称">' +
-          (c.precondition ? '<span>前置：' + esc(cut(c.precondition, 36)) + '</span>' : "") +
-          (c.reason ? '<span class="ai-reason">' + esc(c.reason) + '</span>' : "") +
-        '</div>' +
-        (steps.length
-          ? '<details class="ai-case-steps"><summary>' + steps.length + ' 个步骤（点击核对）</summary><ol>'
-            + steps.map(function(s){
-              return '<li><div class="act">' + esc(s.action) + '</div>'
-                + (s.expected ? '<div class="exp">预期：' + esc(s.expected) + '</div>' : "") + '</li>';
-            }).join("") + '</ol></details>'
-          : '<div class="ai-reason">这条没有步骤，建议取消勾选后手动补充</div>') +
-      '</div>' +
-    '</div>';
-  }).join("");
   $("aiCaseUsage").textContent = aiUsageText(d.usage);
+  if(aiCaseBoard){ aiCaseBoard.destroy(); aiCaseBoard = null; }
+  aiCaseBoard = mountDraftBoard({
+    kind: "case",
+    root: $("aiCaseList"),
+    drafts: aiCaseDrafts,
+    context: { sourceTitle: d.sourceTitle || "", sourceLabel: "来源", showDemand: false },
+    options: { modules: mods },
+    onSelectionChange: syncAiCaseFoot
+  });
+  syncAiCaseFoot(aiCaseBoard ? aiCaseBoard.selectedCount() : 0);
+}
+/* 底部按钮跟随勾选数：0 条时禁用，避免提交空草稿 */
+function syncAiCaseFoot(n){
+  var btn = $("dlgAiCaseResultOk");
+  if(!btn) return;
+  var count = Number(n) || 0;
+  btn.disabled = count === 0;
+  btn.textContent = count ? "新建选中 " + count + " 条用例" : "新建选中用例";
 }
 function collectAiCaseDrafts(){
-  var nodes = document.querySelectorAll("#aiCaseList .ai-item");
+  if(!aiCaseBoard) return [];
   var picked = [];
-  for(var i = 0; i < nodes.length; i++){
-    var cb = nodes[i].querySelector("input[type=checkbox]");
-    if(!cb || !cb.checked) continue;
-    var idx = Number(nodes[i].dataset.i);
-    var src = aiCaseDrafts[idx] || {};
-    var titleEl = nodes[i].querySelector(".ai-title");
-    var title = (titleEl ? titleEl.value : src.title || "").trim();
-    if(!title) continue;
-    var priEl = nodes[i].querySelector("[data-pri]");
-    var modEl = nodes[i].querySelector("[data-module]");
+  aiCaseBoard.getSelected().forEach(function(it){
+    var title = String(it.title || "").trim();
+    if(!title) return;
     picked.push({
       title: title,
-      precondition: src.precondition || "",
-      module: modEl ? modEl.value.trim() : (src.module || ""),
-      priority: priEl ? priEl.value : (src.priority || "P2"),
-      steps: src.steps || [],
-      reason: src.reason || ""
+      precondition: it.precondition || "",
+      testData: it.testData || "",
+      module: String(it.module || "").trim(),
+      priority: it.priority || "P2",
+      caseType: it.caseType || "",
+      stage: it.stage || "",
+      steps: (it.steps || []).map(function(s){ return { action: s.action, expected: s.expected }; }),
+      reason: it.reason || "",
+      draftIndex: it.index
     });
-  }
+  });
   return picked;
 }
 function applyAiCases(){
@@ -8670,6 +8670,7 @@ function applyAiCases(){
     btn.disabled = false;
     btn.textContent = "新建选中用例";
     UI.closeModal($("dlgAiCaseResult"));
+    if(aiCaseBoard){ aiCaseBoard.destroy(); aiCaseBoard = null; }
     var msg = "已创建 " + r.created + " 条用例";
     if(r.skipped) msg += "，跳过 " + r.skipped + " 条同名";
     msg += aiApplyFailText(r.failed, "条");
@@ -8682,6 +8683,7 @@ function applyAiCases(){
     aiCaseApplying = false;
     btn.disabled = false;
     btn.textContent = "新建选中用例";
+    syncAiCaseFoot(aiCaseBoard ? aiCaseBoard.selectedCount() : 0);
     toast(ex.message || "新建失败", "bad");
   });
 }
@@ -14100,19 +14102,18 @@ $("aiCaseSourceSeg").addEventListener("click", function(e){
 });
 $("dlgAiCaseSourceX").addEventListener("click", function(){ UI.closeModal($("dlgAiCaseSource")); });
 $("btnAiCaseGenerate").addEventListener("click", generateAiCases);
-$("dlgAiCaseResultCancel").addEventListener("click", function(){ UI.closeModal($("dlgAiCaseResult")); });
-$("dlgAiCaseResultX").addEventListener("click", function(){ UI.closeModal($("dlgAiCaseResult")); });
+$("dlgAiCaseResultCancel").addEventListener("click", closeAiCaseResult);
+$("dlgAiCaseResultX").addEventListener("click", closeAiCaseResult);
 $("dlgAiCaseResultOk").addEventListener("click", applyAiCases);
-$("aiCaseList").addEventListener("change", function(e){
-  var cb = e.target;
-  if(!cb || cb.type !== "checkbox") return;
-  var item = cb.closest(".ai-item");
-  if(item) item.classList.toggle("on", cb.checked);
-});
 UI.setModalCloseGuard($("dlgAiCaseResult"), function(){
   if(aiCaseApplying) return;
-  UI.closeModal($("dlgAiCaseResult"));
+  closeAiCaseResult();
 });
+/* 关闭确认台：连同草稿监听一起销毁，下次打开重新挂载 */
+function closeAiCaseResult(){
+  UI.closeModal($("dlgAiCaseResult"));
+  if(aiCaseBoard){ aiCaseBoard.destroy(); aiCaseBoard = null; }
+}
 
 /* 用例导入导出：导出走服务端（Excel 含表头样式），导入读文件后 Excel 以 base64、CSV 以文本提交；
    导入模板放在「导入」菜单里，作为导入的前置动作 */

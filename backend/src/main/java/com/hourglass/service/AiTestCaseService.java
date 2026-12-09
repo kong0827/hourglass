@@ -21,6 +21,7 @@ import com.hourglass.mapper.TestModuleMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -105,8 +106,11 @@ public class AiTestCaseService {
                 + "5. priority：P0 阻塞主流程，P1 核心功能，P2 常规，P3 边缘场景。\n"
                 + moduleRule
                 + "7. precondition 写执行前必须满足的条件；不需要就留空字符串。\n"
-                + "8. reason 用一句话指出这条用例对应来源里的哪条要求，便于人工核对。\n"
-                + "9. 用例条数按需求覆盖点自行决定，不设固定条数：简单需求 1~2 条即可，复杂需求按验证点展开，最多不超过 "
+                + "8. testData 写执行要用到的账号/数据/配置，不需要就留空字符串；"
+                + "caseType 从 functional/api/perf/security/compat/usability 里选一个，"
+                + "stage 从 smoke/regress/accept/system 里选一个。\n"
+                + "9. reason 用一句话指出这条用例对应来源里的哪条要求，便于人工核对。\n"
+                + "10. 用例条数按需求覆盖点自行决定，不设固定条数：简单需求 1~2 条即可，复杂需求按验证点展开，最多不超过 "
                 + MAX_CASES + " 条；宁少勿滥，已有用例已经覆盖的行为不要重复生成。\n"
                 + "只输出 JSON，不要任何解释文字。";
 
@@ -141,8 +145,9 @@ public class AiTestCaseService {
                 }
             }
         }
-        u.append("\n请输出 JSON：{\"cases\":[{\"title\":\"\",\"precondition\":\"\",\"module\":\"\","
-                + "\"priority\":\"P2\",\"reason\":\"\",\"steps\":[{\"action\":\"\",\"expected\":\"\"}]}]}");
+        u.append("\n请输出 JSON：{\"cases\":[{\"title\":\"\",\"precondition\":\"\",\"testData\":\"\",\"module\":\"\","
+                + "\"priority\":\"P2\",\"caseType\":\"functional\",\"stage\":\"regress\",\"reason\":\"\","
+                + "\"steps\":[{\"action\":\"\",\"expected\":\"\"}]}]}");
 
         /* 校验与来源解析都可能失败；只有真正要调模型了才占限流额度 */
         rateLimit(userId);
@@ -175,6 +180,7 @@ public class AiTestCaseService {
             if (existingTitles.contains(key) || !generated.add(key)) {
                 continue;
             }
+            draft.setDraftIndex(res.getCases().size());
             res.getCases().add(draft);
         }
         if (res.getCases().isEmpty()) {
@@ -226,8 +232,11 @@ public class AiTestCaseService {
         save.setDemandId(Texts.trimToNull(demandId));
         save.setTitle(title);
         save.setPrecondition(trim(d.getPrecondition(), 1000));
+        save.setTestData(trim(d.getTestData(), 1000));
         save.setModule(trim(d.getModule(), 50));
         save.setPriority(AiReqDocService.normalizePriority(d.getPriority()));
+        save.setCaseType(normalizeCaseType(d.getCaseType()));
+        save.setStage(normalizeStage(d.getStage()));
         List<TestCaseSaveRequest.StepItem> steps = new ArrayList<TestCaseSaveRequest.StepItem>();
         if (d.getSteps() != null) {
             for (AiCaseStep s : d.getSteps()) {
@@ -248,6 +257,16 @@ public class AiTestCaseService {
         return save;
     }
 
+    static String normalizeCaseType(String value) {
+        String s = trim(value, 16).toLowerCase(Locale.ROOT);
+        return Arrays.asList("functional", "api", "perf", "security", "compat", "usability").contains(s) ? s : "";
+    }
+
+    static String normalizeStage(String value) {
+        String s = trim(value, 16).toLowerCase(Locale.ROOT);
+        return Arrays.asList("smoke", "regress", "accept", "system").contains(s) ? s : "";
+    }
+
     static AiCaseDraft parseDraft(JsonNode n) {
         String title = trim(n.path("title").asText(""), 100);
         if (title.isEmpty()) {
@@ -256,8 +275,11 @@ public class AiTestCaseService {
         AiCaseDraft d = new AiCaseDraft();
         d.setTitle(title);
         d.setPrecondition(trim(n.path("precondition").asText(""), 1000));
+        d.setTestData(trim(n.path("testData").asText(""), 1000));
         d.setModule(trim(n.path("module").asText(""), 50));
         d.setPriority(AiReqDocService.normalizePriority(n.path("priority").asText("")));
+        d.setCaseType(normalizeCaseType(n.path("caseType").asText("")));
+        d.setStage(normalizeStage(n.path("stage").asText("")));
         d.setReason(trim(n.path("reason").asText(""), 200));
         JsonNode steps = n.path("steps");
         if (steps.isArray()) {

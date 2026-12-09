@@ -11,10 +11,10 @@ import { renderAlertBar } from "../core/notifications.js";
 import { activeView, showView } from "../core/router.js";
 import { loadPriorities } from "../core/priorities.js";
 import { canCloseBug, canCreateNow, canEditReq, canEditTask, catNameById, catTag, dueFlag, dueMetaClass, dueState, filterOn, isDefectClose, progressOf, reqNameById, reqSetId, rt, safeColor, setNameById, state, tagChip, taskById, taskCacheExtra, timerAllowed, totalTaskCount } from "../core/state.js";
-import { loadRunningTimer, openCardMenu, openDuePopover, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
+import { loadRunningTimer, openCardMenu, openDuePopover, openTaskById, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { guard, serverDecision } from "../core/transitions.js";
 import { buildFormControls, deleteTask, openTaskDrawer, populateReqSelect, syncFormSegs } from "../core/task-drawer.js";
-import { UI, esc, toast } from "../core/ui.js";
+import { UI, esc, toast, toastAction } from "../core/ui.js";
 import { RECUR_LABEL, bindRetry, parseQuickAdd } from "../core/utils.js";
 import { taskPublicationHTML, assocLinkHTML, CAT_DEFAULT_COLOR, COLUMNS, PALETTE, PRIORITIES, avatarHTML, colMeta, colName, dayDiff, elapsedText, fmtElapsed, fmtFull, fmtMinutes, fmtMinutesShort, fmtShortMD, fmtTs, localDatetime, mdLite, parseDate, priColor, priName, priTagHTML, recurLabel, severityBadgeHTML, syncColumns, taskDescText, typeBadgeHTML, weekdayCN } from "../lib/format.js";
 import { loadView, viewModule } from "../core/view-loader.js";
@@ -1092,9 +1092,13 @@ function inlineAddCreate(colId, title, input){
     if(q.tags && q.tags.length) tip += " · 标签 " + q.tags.join("/");
     if(q.recurType) tip += " · " + (RECUR_LABEL[q.recurType] || "循环");
     taskCacheExtra[nt.id] = nt;
-    loadBoard({animate:true, movedId: nt.id});
+    loadBoard({animate:true, movedId: nt.id}).then(function(){
+      /* 列内分页：新卡片可能排在第一页之外，此时提示里给「查看」，避免只有 toast 却找不到卡片 */
+      var shown = board && board.querySelector('.card[data-id="' + nt.id + '"]');
+      if(shown){ toast(tip, "fs"); return; }
+      toastAction(tip + "｜当前列较长，未显示在最前", "查看", function(){ openTaskById(nt.id); }, "", 9000);
+    }).catch(function(){ toast(tip, "fs"); });
     loadReqs();
-    toast(tip, "fs");
   }).catch(function(ex){
     input.disabled = false;
     toast(ex.message || "新建失败", "bad");

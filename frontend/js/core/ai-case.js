@@ -8,6 +8,7 @@
  */
 import { API } from "./api.js";
 import { AIProgress, aiApplyFailText, aiErrorText, aiUsageText } from "./ai-progress.js";
+import { mountDraftBoard } from "./ai-draft-board.js";
 import { $ } from "./dom.js";
 import { UI, esc, toast } from "./ui.js";
 import { PRIORITIES, priName } from "../lib/format.js";
@@ -15,6 +16,8 @@ import { PRIORITIES, priName } from "../lib/format.js";
 var drafts = [];
 var ctx = null;
 var applying = false;
+/* 确认台实例：重新生成/关闭时销毁，避免迟到响应改到新草稿 */
+var board = null;
 
 /** 从一篇文档直接生成用例草稿；docType 只用于文案，服务端会重新识别。 */
 export function generateFromDoc(opts){
@@ -57,34 +60,28 @@ function renderResult(d){
   $("rdAiCaseTitle").textContent = "AI 生成用例 · " + (d.sourceTitle || ctx.docTitle || "");
   var msg = "从「" + ctx.docLabel + "」《" + (d.sourceTitle || ctx.docTitle || "当前文档") + "》生成 "
     + drafts.length + " 条草稿，创建后归属项目「" + (ctx.reqName || "本项目") + "」。"
-    + "标题可直接改，优先级和分类也能调；没勾的不会创建。";
+    + "标题、前置条件、优先级、分类、类型、阶段和步骤都能直接改，也能用一句话让 AI 调整；没勾的不会创建。";
   if(d.truncated) msg += " 来源共 " + (d.sourceChars || 0) + " 字，AI 只读取了前 12000 字。";
   $("rdAiCaseMsg").textContent = msg;
-  $("rdAiCaseList").innerHTML = drafts.map(function(c, i){
-    var steps = c.steps || [];
-    return '<div class="ai-item on" data-i="' + i + '">' +
-      '<input type="checkbox" checked data-pick="' + i + '" aria-label="选择用例">' +
-      '<div class="ai-main">' +
-        '<input class="ai-title" type="text" maxlength="100" value="' + esc(c.title) + '" data-title="' + i + '" aria-label="用例标题">' +
-        '<div class="ai-meta">' +
-          '<select class="ai-case-pri" data-pri="' + i + '" aria-label="优先级">' + priOptions(c.priority) + '</select>' +
-          '<input class="ai-case-module" type="text" maxlength="50" value="' + esc(c.module || "") + '" data-module="' + i + '" placeholder="分类名称" aria-label="分类名称">' +
-          (c.precondition ? '<span>前置：' + esc(cut(c.precondition, 36)) + '</span>' : "") +
-          (c.reason ? '<span class="ai-reason">' + esc(c.reason) + '</span>' : "") +
-        '</div>' +
-        (steps.length
-          ? '<details class="ai-case-steps"><summary>' + steps.length + ' 个步骤（点击核对）</summary><ol>'
-            + steps.map(function(s){
-              return '<li><div class="act">' + esc(s.action) + '</div>'
-                + (s.expected ? '<div class="exp">预期：' + esc(s.expected) + '</div>' : "") + '</li>';
-            }).join("") + '</ol></details>'
-          : '<div class="ai-reason">这条没有步骤，建议取消勾选后手动补充</div>') +
-      '</div>' +
-    '</div>';
-  }).join("");
   $("rdAiCaseUsage").textContent = aiUsageText(d.usage);
-  $("dlgRdAiCaseOk").disabled = false;
-  $("dlgRdAiCaseOk").textContent = "新建选中用例";
+  if(board){ board.destroy(); board = null; }
+  board = mountDraftBoard({
+    kind: "case",
+    root: $("rdAiCaseList"),
+    drafts: drafts,
+    context: { sourceTitle: d.sourceTitle || ctx.docTitle || "", sourceLabel: ctx.docLabel, showDemand: false },
+    options: {},
+    onSelectionChange: syncFoot
+  });
+  syncFoot(board ? board.selectedCount() : 0);
+}
+/* 底部按钮跟随勾选数：0 条时禁用，避免提交空草稿 */
+function syncFoot(n){
+  var btn = $("dlgRdAiCaseOk");
+  if(!btn) return;
+  var count = Number(n) || 0;
+  btn.disabled = count === 0;
+  btn.textContent = count ? "新建选中 " + count + " 条用例" : "新建选中用例";
 }
 
 function cut(s, max){
@@ -93,27 +90,24 @@ function cut(s, max){
 }
 
 function collectDrafts(){
-  var nodes = document.querySelectorAll("#rdAiCaseList .ai-item");
+  if(!board) return [];
   var picked = [];
-  for(var i = 0; i < nodes.length; i++){
-    var cb = nodes[i].querySelector("input[type=checkbox]");
-    if(!cb || !cb.checked) continue;
-    var idx = Number(nodes[i].dataset.i);
-    var src = drafts[idx] || {};
-    var titleEl = nodes[i].querySelector(".ai-title");
-    var title = (titleEl ? titleEl.value : src.title || "").trim();
-    if(!title) continue;
-    var priEl = nodes[i].querySelector("[data-pri]");
-    var modEl = nodes[i].querySelector("[data-module]");
+  board.getSelected().forEach(function(it){
+    var title = String(it.title || "").trim();
+    if(!title) return;
     picked.push({
       title: title,
-      precondition: src.precondition || "",
-      module: modEl ? modEl.value.trim() : (src.module || ""),
-      priority: priEl ? priEl.value : (src.priority || "P2"),
-      steps: src.steps || [],
-      reason: src.reason || ""
+      precondition: it.precondition || "",
+      testData: it.testData || "",
+      module: String(it.module || "").trim(),
+      priority: it.priority || "P2",
+      caseType: it.caseType || "",
+      stage: it.stage || "",
+      steps: (it.steps || []).map(function(s){ return { action: s.action, expected: s.expected }; }),
+      reason: it.reason || "",
+      draftIndex: it.index
     });
-  }
+  });
   return picked;
 }
 
@@ -132,29 +126,29 @@ function applyDrafts(){
   }).then(function(r){
     applying = false;
     UI.closeModal($("dlgRdAiCase"));
+    if(board){ board.destroy(); board = null; }
     var msg = "已创建 " + r.created + " 条用例";
     if(r.skipped) msg += "，跳过 " + r.skipped + " 条同名";
     msg += aiApplyFailText(r.failed, "条");
     toast(msg, r.failed && r.failed.length ? "warn" : "fs");
-    if(ctx.onApplied) ctx.onApplied(r);
+    if(ctx && ctx.onApplied) ctx.onApplied(r);
     ctx = null;
     drafts = [];
   }).catch(function(ex){
     applying = false;
-    btn.disabled = false;
-    btn.textContent = "新建选中用例";
+    syncFoot(board ? board.selectedCount() : 0);
     toast(ex && ex.message ? ex.message : "新建失败", "bad");
   });
 }
 
+/* 关闭确认台：连同草稿监听一起销毁，下次打开重新挂载 */
+function closeResult(){
+  UI.closeModal($("dlgRdAiCase"));
+  if(board){ board.destroy(); board = null; }
+}
+
 if($("dlgRdAiCase")){
   $("dlgRdAiCaseOk").addEventListener("click", applyDrafts);
-  $("dlgRdAiCaseCancel").addEventListener("click", function(){ UI.closeModal($("dlgRdAiCase")); });
-  $("dlgRdAiCaseX").addEventListener("click", function(){ UI.closeModal($("dlgRdAiCase")); });
-  $("rdAiCaseList").addEventListener("change", function(e){
-    var cb = e.target;
-    if(!cb || cb.type !== "checkbox") return;
-    var item = cb.closest(".ai-item");
-    if(item) item.classList.toggle("on", cb.checked);
-  });
+  $("dlgRdAiCaseCancel").addEventListener("click", closeResult);
+  $("dlgRdAiCaseX").addEventListener("click", closeResult);
 }

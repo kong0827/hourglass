@@ -1522,6 +1522,10 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 /* 宽表格类弹框（任务明细下钻等）：列多时 480px 会截断表格 */
 .sheet.md{max-width:none;width:min(720px,94vw);}
 .sheet.wide{max-width:none;width:min(1080px,94vw);}
+/* 共享草稿确认台（含关联归因列表）比普通中号弹窗再宽一点；窄屏仍整屏 */
+@media (min-width:701px){
+  .modal-layer .sheet.md.aib-wide{width:min(900px,94vw);}
+}
 /* 需求详情：头/脚固定，只有正文滚动；内容再长也不会把关闭按钮推出屏幕（审计 P0） */
 .modal-layer .sheet.md{
   display:flex;flex-direction:column;overflow:hidden;

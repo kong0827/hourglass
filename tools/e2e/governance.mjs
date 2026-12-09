@@ -325,7 +325,7 @@ try{
   }
   await shot("governance-unlinked-list.png");
 
-  /* 5. 行内 AI 归因弹窗（默认只勾非低置信候选） */
+  /* 5. 行内 AI 归因弹窗（共享草稿确认台：候选/负责人只推荐，不默认改动） */
   const attrBtn = await waitFor(`(() => {
     const b = document.querySelector("[data-row-attr]");
     return b ? b.dataset.rowAttr : null;
@@ -337,21 +337,201 @@ try{
     const l = document.querySelector(".gov-attr-sheet");
     const body = l.querySelector("[data-gov-attr-body]");
     return {
-      items: l.querySelectorAll("[data-gov-attr-item]").length,
-      cands: l.querySelectorAll("[data-gov-cand]").length,
-      checkedDemand: l.querySelectorAll("[data-gov-cand]:checked").length - l.querySelectorAll("[data-gov-cand]:checked:not([data-gov-demand])").length,
-      ownerChecked: l.querySelectorAll("[data-gov-owner]:checked").length,
+      items: l.querySelectorAll(".aib-item.is-attr").length,
+      cands: l.querySelectorAll("[data-attr-demand]").length,
+      checkedDemand: l.querySelectorAll("[data-attr-demand]:checked").length - l.querySelectorAll("[data-attr-demand]:checked[value='']").length,
+      ownerChecked: l.querySelectorAll("[data-attr-owner]:checked").length,
       empty: !!body.querySelector(".gov-attr-empty") || !!body.querySelector(".gov-cand-none"),
-      note: (body.querySelector(".gov-attr-note") || {}).textContent || ""
+      note: (body.querySelector(".gov-attr-note") || {}).textContent || "",
+      hasBoardNl: !!l.querySelector(".aib-nl-input"),
+      hasBatch: !!l.querySelector("[data-act='batch-open']")
     };
   })()`);
-  assert(attrState.items >= 1, "弹窗显示待归因工作项");
+  assert(attrState.items >= 1, "弹窗显示待归因工作项（" + attrState.items + "）");
   assert(attrState.cands >= 1 || attrState.empty, "候选区有选项或明确的空提示");
   assert(attrState.ownerChecked === 0, "负责人默认不勾选（只推荐）");
   assert(attrState.checkedDemand >= 0, "低置信候选默认不选中（已勾选数=" + attrState.checkedDemand + "）");
+  assert(attrState.hasBoardNl && attrState.hasBatch, "归因弹窗复用确认台：自然语言与批量入口齐全");
+
+  /* 5b. 自然语言调整：只回字段补丁、标出改动、可撤销（模型用 fetch mock 模拟） */
+  const nlTarget = await evaluate(`(() => {
+    const first = document.querySelector(".gov-attr-sheet .aib-item.is-attr[data-key]");
+    const vals = [...first.querySelectorAll("input[data-attr-demand]")].map(i => i.value).filter(Boolean);
+    return vals.length ? vals[vals.length - 1] : "";
+  })()`);
+  if(nlTarget){
+    await evaluate(`(() => {
+      window.__origFetch = window.fetch;
+      window.fetch = function(input, init){
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        if(url.indexOf("/api/ai/drafts/adjust") >= 0){
+          return Promise.resolve(new Response(JSON.stringify({
+            code: 0,
+            data: {
+              reply: "第 1 条改关联到候选末尾的需求",
+              changes: [{ index: 0, fields: { demandId: ${JSON.stringify(nlTarget)} } }],
+              usage: { model: "e2e", promptTokens: 8, completionTokens: 4 }
+            }
+          }), { status: 200, headers: { "Content-Type": "application/json" } }));
+        }
+        return window.__origFetch.apply(this, arguments);
+      };
+      return true;
+    })()`);
+    await evaluate(`(() => {
+      const ta = document.querySelector(".gov-attr-sheet .aib-nl-input");
+      ta.value = "把第 1 条关联到最后一个候选需求";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      document.querySelector(".gov-attr-sheet [data-act='adjust']").click();
+      return true;
+    })()`);
+    await waitFor(`!!document.querySelector(".gov-attr-sheet .aib-applied")`, "自然语言调整回包", 15000);
+    const nlState = await evaluate(`(() => {
+      const l = document.querySelector(".gov-attr-sheet");
+      const first = l.querySelector(".aib-item.is-attr[data-key]");
+      const hit = first.querySelector('input[data-attr-demand][value="' + ${JSON.stringify(nlTarget)} + '"]');
+      return {
+        applied: (l.querySelector(".aib-applied") || {}).textContent || "",
+        hasChg: first.classList.contains("has-chg"),
+        candChg: !!(hit && hit.closest(".gov-cand").classList.contains("is-chg")),
+        checked: hit ? hit.checked : null
+      };
+    })()`);
+    assert(nlState.hasChg, "自然语言调整后该条出现「已调整」标记");
+    assert(nlState.candChg && nlState.checked, "调整后的候选高亮并选中");
+    assert(/已按你的描述调整/.test(nlState.applied), "回包摘要写入确认台");
+    await evaluate(`document.querySelector(".gov-attr-sheet [data-act='undo']").click(); true`);
+    await waitFor(`!document.querySelector(".gov-attr-sheet .aib-applied") && !document.querySelector(".gov-attr-sheet .aib-item.is-attr.has-chg")`, "撤销自然语言调整", 10000);
+    assert(true, "撤销后改动标记与回包一起还原");
+    await evaluate(`window.fetch = window.__origFetch; true`);
+  }else{
+    skip("该工作项没有候选需求，跳过自然语言调整");
+  }
+
+  /* 5c. 批量设置入口：关联需求 / 负责人两行 */
+  await evaluate(`document.querySelector(".gov-attr-sheet [data-act='batch-open']").click(); true`);
+  await waitFor(`!!document.querySelector(".gov-attr-sheet .aib-batch-pop")`, "批量设置浮层");
+  const batchRows = await evaluate(`(() => {
+    const pop = document.querySelector(".gov-attr-sheet .aib-batch-pop");
+    const demands = pop.querySelector("[data-bp='demandId']");
+    const owners = pop.querySelector("[data-bp='ownerUserId']");
+    return {
+      labels: [...pop.querySelectorAll(".aib-bp-row > span")].map(s => s.textContent.trim()),
+      demandOpts: demands ? demands.options.length : 0,
+      ownerOpts: owners ? owners.options.length : 0
+    };
+  })()`);
+  assert(batchRows.labels.join("|") === "关联需求|负责人", "批量浮层提供关联需求与负责人（" + batchRows.labels.join("/") + "）");
+  assert(batchRows.demandOpts >= 1 && batchRows.ownerOpts >= 1, "批量候选来自当前清单的候选需求与推荐负责人");
+  if(batchRows.ownerOpts > 1){
+    await evaluate(`(() => {
+      const sel = document.querySelector(".gov-attr-sheet .aib-batch-pop [data-bp='ownerUserId']");
+      sel.value = sel.options[1].value;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      document.querySelector(".gov-attr-sheet .aib-batch-pop [data-act='batch-apply']").click();
+      return true;
+    })()`);
+    await waitFor(`!document.querySelector(".gov-attr-sheet .aib-batch-pop")`, "批量应用完成", 10000);
+    const ownerApplied = await evaluate(`(() => {
+      const l = document.querySelector(".gov-attr-sheet");
+      const items = l.querySelectorAll(".aib-item.is-attr").length;
+      const checked = l.querySelectorAll("[data-attr-owner]:checked").length;
+      const hint = (l.querySelector("[data-gov-attr-hint]") || {}).textContent || "";
+      return { items, checked, hint };
+    })()`);
+    assert(ownerApplied.checked === ownerApplied.items, "批量负责人应用到清单内全部工作项");
+    assert(/负责人/.test(ownerApplied.hint) || ownerApplied.checked > 0, "底栏提示负责人调整条数");
+  }else{
+    await evaluate(`document.querySelector(".gov-attr-sheet .aib-batch-pop [data-act='batch-close']").click(); true`);
+    skip("当前建议里没有可选的推荐负责人，跳过批量负责人");
+  }
+
   await shot("governance-attr-dialog.png");
-  await evaluate(`document.querySelector(".gov-attr-sheet [data-gov-attr-x]").click(); true`);
-  await waitFor(`!document.querySelector(".modal-layer.open .gov-attr-sheet")`, "关闭归因弹窗");
+
+  /* 5d. 390 宽：弹窗整屏、卡片单列不横向溢出 */
+  await call("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await sleep(400);
+  const mob = await evaluate(`(() => {
+    const sheet = document.querySelector(".gov-attr-sheet");
+    const item = sheet.querySelector(".aib-item.is-attr");
+    const rect = sheet.getBoundingClientRect();
+    return {
+      docOverflow: document.documentElement.scrollWidth - 390,
+      sheetW: Math.round(rect.width),
+      viewportH: Math.round(rect.height),
+      itemW: Math.round(item.getBoundingClientRect().width),
+      itemOverflow: [...sheet.querySelectorAll(".aib-item.is-attr")].filter(el => el.scrollWidth > el.clientWidth + 1).length
+    };
+  })()`);
+  assert(mob.docOverflow <= 0, "390 宽整页无横向溢出（" + mob.docOverflow + "px）");
+  assert(mob.sheetW >= 340 && mob.viewportH > 700, "390 宽弹窗占满可用宽度并纵向铺开（" + mob.sheetW + "×" + mob.viewportH + "）");
+  assert(mob.itemW <= mob.sheetW && mob.itemOverflow === 0, "归因卡片单列不横向溢出");
+  await shot("governance-attr-mobile.png");
+  await call("Emulation.clearDeviceMetricsOverride", {});
+  await sleep(250);
+
+  /* 5e. 确认关联的请求体：按界面勾选映射 taskId/demandId/负责人（写入用 mock，不落业务数据） */
+  const hasCandidate = await evaluate(`!!document.querySelector(".gov-attr-sheet .aib-item.is-attr input[data-attr-demand][value]:not([value=''])")`);
+  if(hasCandidate){
+    /* 模型置信度会波动：先确保有一条勾选中的工作项明确选了需求，再断言请求体映射 */
+    await evaluate(`(() => {
+      const l = document.querySelector(".gov-attr-sheet");
+      const items = [...l.querySelectorAll(".aib-item.is-attr")];
+      const target = items.find(it => it.querySelector("input[data-attr-demand][value]:not([value=''])")) || items[0];
+      if(!target) return false;
+      const pick = target.querySelector("input[data-pick]");
+      if(pick && !pick.checked){ pick.checked = true; pick.dispatchEvent(new Event("change", { bubbles: true })); }
+      const chosen = target.querySelector("input[data-attr-demand]:checked");
+      if(!chosen || !chosen.value){
+        const radio = target.querySelector("input[data-attr-demand][value]:not([value=''])");
+        radio.checked = true;
+        radio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return true;
+    })()`);
+    await waitFor(`!document.querySelector(".gov-attr-sheet [data-gov-attr-apply]").disabled`, "确认关联按钮可用");
+    const applyExpect = await evaluate(`(() => {
+      const l = document.querySelector(".gov-attr-sheet");
+      for(const it of l.querySelectorAll(".aib-item.is-attr")){
+        const pick = it.querySelector("input[data-pick]");
+        if(!pick || !pick.checked) continue;
+        const checked = it.querySelector("input[data-attr-demand]:checked");
+        if(!checked || !checked.value) continue;
+        const owner = it.querySelector("input[data-attr-owner]");
+        return { demandId: checked.value, ownerChecked: !!(owner && owner.checked) };
+      }
+      return null;
+    })()`);
+    await evaluate(`(() => {
+      window.__origFetchApply = window.fetch;
+      window.__appliedBody = null;
+      window.fetch = function(input, init){
+        const url = typeof input === "string" ? input : (input && input.url) || "";
+        if(url.indexOf("/api/governance/apply") >= 0){
+          window.__appliedBody = JSON.parse((init && init.body) || "{}");
+          return Promise.resolve(new Response(JSON.stringify({ code: 0, data: { updated: 1, failed: [], batchId: "e2e-batch", batchNo: "E2E" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }));
+        }
+        return window.__origFetchApply.apply(this, arguments);
+      };
+      document.querySelector(".gov-attr-sheet [data-gov-attr-apply]").click();
+      return true;
+    })()`);
+    await waitFor(`!!window.__appliedBody`, "确认关联请求体", 10000);
+    const appliedBody = await evaluate(`window.__appliedBody`);
+    const appliedItems = (appliedBody && appliedBody.items) || [];
+    assert(applyExpect && appliedItems.length >= 1, "确认关联按勾选提交（" + appliedItems.length + " 项）");
+    assert(appliedItems[0] && appliedItems[0].demandId === (applyExpect || {}).demandId, "提交的关联需求与界面勾选一致");
+    const firstPosted = appliedItems[0] || {};
+    assert(applyExpect && applyExpect.ownerChecked ? !!firstPosted.ownerUserId : !firstPosted.ownerUserId,
+      applyExpect && applyExpect.ownerChecked ? "勾选的负责人随写入提交" : "未勾选时不提交负责人");
+    await waitFor(`!document.querySelector(".modal-layer.open .gov-attr-sheet")`, "确认关联后关闭弹窗");
+    await evaluate(`window.fetch = window.__origFetchApply; true`);
+  }else{
+    await evaluate(`document.querySelector(".gov-attr-sheet [data-gov-attr-x]").click(); true`);
+    await waitFor(`!document.querySelector(".modal-layer.open .gov-attr-sheet")`, "关闭归因弹窗");
+    skip("当前建议没有可用候选，跳过确认关联请求体");
+  }
 
   /* 6. 清除未关联筛选 */
   await evaluate(`document.querySelector("[data-clear-unlinked]").click(); true`);

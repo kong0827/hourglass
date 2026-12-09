@@ -1169,6 +1169,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 
 /* 归因弹窗 */
 .gov-attr-sheet .sheet-body{gap:12px;}
+/* 确认台根节点在 AI 弹窗里由 .ai-dlg .aib 负责布局，归因弹窗没有这层容器，这里补齐 */
+.gov-attr-sheet .aib{display:flex;flex-direction:column;gap:10px;min-width:0;}
 .gov-attr-loading{display:flex;align-items:center;gap:8px;padding:18px 4px;color:var(--text-2);font-size:13px;}
 .gov-attr-loading svg{color:var(--primary-fg);animation:gov-pulse 1.1s ease-in-out infinite;}
 @keyframes gov-pulse{0%,100%{opacity:.5;}50%{opacity:1;}}

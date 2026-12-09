@@ -2,6 +2,7 @@ package com.hourglass.service;
 
 import com.hourglass.common.AiClient;
 import com.hourglass.common.AppException;
+import com.hourglass.common.DefectMeta;
 import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiConfig;
 import com.hourglass.dto.AiSplitResponse;
@@ -15,6 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -204,7 +206,7 @@ public class AiDemandSplitService {
             try {
                 TaskSaveRequest req = new TaskSaveRequest();
                 req.setTitle(title);
-                req.setDescription(trim(d.getDescription(), 200));
+                req.setDescription(trim(d.getDescription(), 1000));
                 req.setPriority(AiReqDocService.normalizePriority(d.getPriority()));
                 String owner = trim(d.getOwner(), 32);
                 req.setOwner(owner.isEmpty() ? null : owner);
@@ -215,9 +217,34 @@ public class AiDemandSplitService {
                 req.setDemandId(demandId);
                 req.setCategoryId(demand.getCategoryId() == null || demand.getCategoryId().trim().isEmpty()
                         ? null : demand.getCategoryId());
-                /* 与需求详情的手动「拆分为工作项」同一预填口径 */
-                req.setStartDate(demand.getPlannedStart());
-                req.setDueDate(demand.getPlannedEnd() != null ? demand.getPlannedEnd() : demand.getExpectDate());
+                /* 与需求详情的手动「拆分为工作项」同一预填口径，草稿里改过则优先用草稿 */
+                req.setStartDate(draftDateOr(d.getStartDate(), demand.getPlannedStart()));
+                req.setDueDate(draftDateOr(d.getDueDate(),
+                        demand.getPlannedEnd() != null ? demand.getPlannedEnd() : demand.getExpectDate()));
+                req.setEstimateMinutes(AiReqDocService.minutesOfDays(d.getEstimateDays()));
+                String categoryId = trim(d.getCategoryId(), 32);
+                if (!categoryId.isEmpty()) {
+                    req.setCategoryId(categoryId);
+                }
+                String testOwnerUserId = trim(d.getTestOwnerUserId(), 32);
+                if (!testOwnerUserId.isEmpty()) {
+                    req.setTestOwnerUserId(testOwnerUserId);
+                    req.setTestOwner(trim(d.getTestOwner(), 32));
+                }
+                String versionId = trim(d.getVersionId(), 32);
+                if (!versionId.isEmpty()) {
+                    req.setVersionIds(Collections.singletonList(versionId));
+                }
+                req.setItemType(AiReqDocService.normalizeItemType(d.getItemType()));
+                if ("bug".equals(req.getItemType())) {
+                    String severity = trim(d.getSeverity(), 16);
+                    if (severity.isEmpty()) {
+                        severity = DefectMeta.SEVERITY_MAJOR;
+                    } else if (!DefectMeta.isSeverity(severity)) {
+                        throw AppException.badRequest("缺陷严重度不合法");
+                    }
+                    req.setSeverity(severity);
+                }
                 req.setProgress(0);
                 Task t = taskService.create(userId, workspaceId, req);
                 out.setCreated(out.getCreated() + 1);
@@ -251,9 +278,14 @@ public class AiDemandSplitService {
 
     // ==================== 工具 ====================
 
+    /** 草稿日期优先；没填或写错时沿用需求的计划日期 */
+    private static java.time.LocalDate draftDateOr(String value, java.time.LocalDate fallback) {
+        java.time.LocalDate parsed = AiReqDocService.draftDate(value);
+        return parsed != null ? parsed : fallback;
+    }
+
     /** 需求描述放前面、验收标准放后面；两段都空才报错 */
-    static String sourceText(Demand demand) {
-        StringBuilder sb = new StringBuilder();
+    static String sourceText(Demand demand) {        StringBuilder sb = new StringBuilder();
         String desc = demand.getDescription();
         if (desc != null && !desc.trim().isEmpty()) {
             sb.append("【需求描述】\n").append(desc.trim()).append("\n\n");

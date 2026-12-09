@@ -3,6 +3,7 @@
 import { API } from "../core/api.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
+import { mountDraftBoard } from "../core/ai-draft-board.js";
 import { openPrdPreview } from "../core/ai-prd.js";
 import { mountCommentAi } from "../core/comment-ai.js";
 import { attachContinuation } from "../core/ai-continue.js";
@@ -7517,8 +7518,10 @@ function openDemandWatchPop(anchor, layer, id){
   }).catch(function(ex){ toast(ex.message || "提醒人加载失败", "bad"); });
 }
 var demandAiDrafts = [];
-/* 丢弃上一轮迟到的处理人候选，避免跨项目串人 */
-var demandAiOwnerSeq = 0;
+/* 确认台实例：重开/换需求时先销毁旧实例，避免迟到响应改到新草稿 */
+var demandAiBoard = null;
+/* 候选加载序号：丢弃上一轮迟到的分类/版本响应，避免跨项目串数据 */
+var demandAiOptSeq = 0;
 var demandAiCtx = null;
 var demandAiBusy = false;
 /* 需求详情里的 AI 一键拆分：只出草稿，勾选确认后才创建；创建口径与手动「新建工作项」一致 */
@@ -7558,67 +7561,107 @@ function renderDemandAiSplit(res){
   var msg = "「" + (res.demandTitle || d.title || "") + "」描述与验收共 " + (res.demandChars || 0)
     + " 字，AI 拆出 " + demandAiDrafts.length + " 条"
     + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
-    + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，标题、优先级和处理人可直接改（处理人默认是你）"
+    + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，"
+    + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
     + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
   if(res.summary) msg += " " + res.summary;
   $("dlgDemandAiSplitMsg").textContent = msg;
-  var seedOpts = defaultDraftOwnerOptions();
-  var meId = seedOpts.length ? seedOpts[0].id : "";
-  $("demandAiSplitList").innerHTML = demandAiDrafts.map(function(t, i){
-    var p = String(t.priority || "P2").toUpperCase();
-    var opts = PRIORITIES.map(function(x){
-      return '<option value="' + x + '"' + (x === p ? " selected" : "") + '>' + x + ' · ' + esc(priName(x)) + '</option>';
-    }).join("");
-    var on = t.selected !== false;
-    return '<div class="ai-item' + (on ? " on" : "") + '" data-i="' + i + '">'
-      + '<input type="checkbox"' + (on ? " checked" : "") + ' data-pick="' + i + '" aria-label="选择工作项">'
-      + '<div class="ai-main">'
-      +   '<input class="ai-title" type="text" maxlength="60" value="' + esc(t.title || "") + '" data-title="' + i + '" aria-label="工作项标题">'
-      +   (t.description ? '<div class="ai-desc">' + esc(taskDescText(t.description, 200)) + '</div>' : '')
-      +   '<div class="ai-meta">'
-      +     '<select class="ai-pri" data-pri="' + i + '" aria-label="优先级">' + opts + '</select>'
-      +     draftOwnerFieldHTML(seedOpts, t.ownerUserId || meId, i)
-      +     '<select class="ai-owner" data-owner="' + i + '" hidden aria-label="处理人">'
-      +       draftOwnerOptionsHTML(seedOpts, t.ownerUserId || meId) + '</select>'
-      +     (t.duplicate ? '<span class="ai-tag p1" title="' + esc(t.duplicateOf || "") + '">已有同名</span>' : '')
-      +     (t.dependsOnIndex >= 0 ? '<span>依赖第 ' + (t.dependsOnIndex + 1) + ' 条</span>' : '')
-      +     (t.reason ? '<span class="ai-reason">' + esc(t.reason) + '</span>' : '')
-      +   '</div>'
-      + '</div>'
-      + '</div>';
-  }).join("");
   $("demandAiSplitUsage").textContent = aiUsageText(res.usage);
-  var seq = ++demandAiOwnerSeq;
-  loadDraftOwnerOptions(d.reqId).then(function(opts){
-    if(seq !== demandAiOwnerSeq || !opts || !opts.length) return;
-    fillDraftOwnerSelects($("demandAiSplitList"), opts);
+
+  /* 处理人默认是自己，沿用旧口径；草稿里已指定则保留 */
+  var seedOpts = defaultDraftOwnerOptions();
+  var me = seedOpts.length ? seedOpts[0] : null;
+  var drafts = demandAiDrafts.map(function(t){
+    if(t.ownerUserId || t.owner || !me) return t;
+    var copy = {};
+    for(var k in t){ if(Object.prototype.hasOwnProperty.call(t, k)) copy[k] = t[k]; }
+    copy.ownerUserId = me.id;
+    copy.owner = me.name;
+    return copy;
   });
+
+  if(demandAiBoard){ demandAiBoard.destroy(); demandAiBoard = null; }
+  demandAiBoard = mountDraftBoard({
+    kind: "task",
+    root: $("demandAiSplitList"),
+    drafts: drafts,
+    context: {
+      sourceTitle: res.demandTitle || d.title || "",
+      sourceLabel: "需求描述",
+      showDemand: false
+    },
+    options: {
+      owners: seedOpts,
+      testOwners: seedOpts,
+      categories: demandCatOptions(d.reqId),
+      versions: []
+    },
+    onSelectionChange: syncDemandAiFoot
+  });
+  syncDemandAiFoot(demandAiBoard ? demandAiBoard.selectedCount() : 0);
+  loadDemandAiOptions(d.reqId);
+}
+/* 分类候选按需求所属项目过滤，缓存未加载时先给空表，等候选回来再补 */
+function demandCatOptions(reqId){
+  return (rt.categoriesCache || []).filter(function(c){ return c.projectId === reqId; })
+    .map(function(c){ return { id: c.id, name: c.name }; });
+}
+/* 处理人、分类、版本候选晚到也没关系：到了就补进确认台，已改的值保留 */
+function loadDemandAiOptions(reqId){
+  var seq = ++demandAiOptSeq;
+  loadDraftOwnerOptions(reqId).then(function(opts){
+    if(seq !== demandAiOptSeq || !opts || !opts.length || !demandAiBoard) return;
+    demandAiBoard.setOptions({ owners: opts, testOwners: opts });
+  }).catch(function(){ /* 候选失败不挡创建 */ });
+  if(!rt.categoriesCache || !rt.categoriesCache.length){
+    loadCategories().then(function(){
+      if(seq !== demandAiOptSeq || !demandAiBoard) return;
+      demandAiBoard.setOptions({ categories: demandCatOptions(reqId) });
+    }).catch(function(){ /* 同上 */ });
+  }
+  if(!reqId) return;
+  API.get("/api/versions", { reqId: reqId, includeCovering: 1 }).then(function(list){
+    if(seq !== demandAiOptSeq || !demandAiBoard) return;
+    var versions = (list || []).filter(function(v){
+      return !v.releasedAt && ["released", "closed", "canceled"].indexOf(v.status) < 0;
+    }).map(function(v){ return { id: v.id, name: v.name }; });
+    demandAiBoard.setOptions({ versions: versions });
+  }).catch(function(){ /* 版本候选失败不挡创建 */ });
+}
+/* 底部按钮跟随勾选数：0 条时禁用，避免提交空草稿 */
+function syncDemandAiFoot(n){
+  var btn = $("dlgDemandAiSplitOk");
+  if(!btn) return;
+  var count = Number(n) || 0;
+  btn.disabled = count === 0;
+  btn.textContent = count ? "新建选中 " + count + " 个工作项" : "新建选中工作项";
 }
 function applyDemandAiSplit(){
   var ctx = demandAiCtx;
-  if(!ctx || !ctx.demand) return;
+  if(!ctx || !ctx.demand || !demandAiBoard) return;
   var picked = [];
-  var nodes = document.querySelectorAll("#demandAiSplitList .ai-item");
-  for(var i = 0; i < nodes.length; i++){
-    var cb = nodes[i].querySelector("input[type=checkbox]");
-    if(!cb || !cb.checked) continue;
-    var idx = Number(nodes[i].dataset.i);
-    var src = demandAiDrafts[idx] || {};
-    var titleEl = nodes[i].querySelector(".ai-title");
-    var title = (titleEl ? titleEl.value : src.title || "").trim();
-    if(!title) continue;
-    var priEl = nodes[i].querySelector("[data-pri]");
-    var owner = readDraftOwner(nodes[i]);
+  demandAiBoard.getSelected().forEach(function(it){
+    var title = String(it.title || "").trim();
+    if(!title) return;
     picked.push({
       title: title,
-      description: src.description || "",
-      priority: priEl ? priEl.value : (src.priority || "P2"),
-      owner: owner.owner || null,
-      ownerUserId: owner.ownerUserId || null,
-      dependsOnIndex: src.dependsOnIndex == null ? -1 : src.dependsOnIndex,
-      draftIndex: src.draftIndex == null ? idx : src.draftIndex
+      description: it.description || "",
+      priority: it.priority || "P2",
+      itemType: it.itemType || "task",
+      severity: it.itemType === "bug" ? (it.severity || "major") : null,
+      owner: it.owner || null,
+      ownerUserId: it.ownerUserId || null,
+      estimateDays: it.estimateDays === "" || it.estimateDays == null ? null : Number(it.estimateDays),
+      startDate: it.startDate || null,
+      dueDate: it.dueDate || null,
+      categoryId: it.categoryId || null,
+      testOwner: it.testOwner || null,
+      testOwnerUserId: it.testOwnerUserId || null,
+      versionId: it.versionId || null,
+      dependsOnIndex: it.dependsOnIndex == null ? -1 : it.dependsOnIndex,
+      draftIndex: it.index
     });
-  }
+  });
   if(!picked.length){ toast("至少选一条要创建的工作项", "warn"); return; }
 
   var btn = $("dlgDemandAiSplitOk");
@@ -7626,6 +7669,7 @@ function applyDemandAiSplit(){
   API.post("/api/ai/demands/" + encodeURIComponent(ctx.demand.id) + "/tasks", { tasks: picked }).then(function(r){
     btn.disabled = false;
     UI.closeModal($("dlgDemandAiSplit"));
+    if(demandAiBoard){ demandAiBoard.destroy(); demandAiBoard = null; }
     var msg = "已创建 " + r.created + " 个工作项";
     if(r.linked) msg += "，连上 " + r.linked + " 条依赖";
     if(r.skipped) msg += "，跳过 " + r.skipped + " 个已有的同名项";
@@ -7634,6 +7678,7 @@ function applyDemandAiSplit(){
     refreshDemandWork(ctx.layer, ctx.demand.id, ctx.demand.versionId);
   }).catch(function(ex){
     btn.disabled = false;
+    syncDemandAiFoot(demandAiBoard ? demandAiBoard.selectedCount() : 0);
     toast(aiErrMsg(ex && ex.message), "bad");
   });
 }
@@ -9287,19 +9332,6 @@ function bindDemandAiDialog(){
   $("dlgDemandAiSplitX").addEventListener("click", function(){ UI.closeModal(dlg); });
   $("dlgDemandAiSplitCancel").addEventListener("click", function(){ UI.closeModal(dlg); });
   $("dlgDemandAiSplitOk").addEventListener("click", applyDemandAiSplit);
-  $("demandAiSplitList").addEventListener("change", function(e){
-    var cb = e.target.closest("input[type=checkbox]");
-    if(!cb) return;
-    var item = cb.closest(".ai-item");
-    if(item) item.classList.toggle("on", cb.checked);
-  });
-  $("demandAiSplitList").addEventListener("click", function(e){
-    var btn = e.target.closest("[data-owner-btn]");
-    if(!btn) return;
-    var item = btn.closest(".ai-item");
-    var sel = item && item.querySelector("select[data-owner]");
-    if(sel) openDraftOwnerPicker(sel);
-  });
 }
 bindDemandAiDialog();
 

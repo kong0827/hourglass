@@ -11,6 +11,8 @@ public interface DocTemplateMapper {
 
     int insert(DocTemplate template);
 
+    int update(DocTemplate template);
+
     DocTemplate selectById(@Param("id") String id);
 
     DocTemplate selectByName(@Param("workspaceId") String workspaceId, @Param("name") String name);

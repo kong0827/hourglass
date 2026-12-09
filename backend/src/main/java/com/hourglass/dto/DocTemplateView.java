@@ -13,4 +13,6 @@ public class DocTemplateView {
     private String content;
     private boolean builtin;
     private boolean deletable;
+    /** 内置模板只读；自定义模板仅空间所有者/管理员可编辑 */
+    private boolean editable;
 }

@@ -364,6 +364,16 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("existing", false, "已有步骤，避免重复"),
                         AiCapabilityParam.of("count", false, "期望条数，服务端另有上限"))));
 
+        /* 确认台自然语言调整：只回字段补丁，用户看过标记后仍手动点创建 */
+        list.add(spec("draft.adjust", "自然语言调整", "在确认台上按一句话修改工作项或用例草稿的字段，只回补丁不落库",
+                "field", Arrays.asList(CTX_DEMAND_DETAIL, CTX_REQDOC_READER, CTX_REQDOC_EDITOR,
+                        CTX_CASE_LIST, CTX_CASE_DRAWER), "field_changes",
+                "/api/ai/drafts/adjust", null,
+                AiIntents.DRAFT_ADJUST, true, true, false, 20,
+                params(AiCapabilityParam.of("kind", true, "task = 工作项草稿，case = 用例草稿"),
+                        AiCapabilityParam.of("text", true, "一句话调整要求，最多 500 字"),
+                        AiCapabilityParam.of("items", true, "当前确认台上的草稿"))));
+
         /* 完整性检查：读当前筛选的用例集与关联需求/工作项，只给覆盖结论与补充建议，不改任何数据 */
         list.add(spec("case.audit", "检查用例完整性", "对照需求与工作项，检查当前筛选的用例还缺哪些验证点，只读不修改",
                 "case", Arrays.asList(CTX_CASE_LIST), "case_audit",

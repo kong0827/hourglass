@@ -30,6 +30,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.service.AttachmentService;
 import com.hourglass.service.DocStalenessService;
 import com.hourglass.service.HtmlDocxService;
+import com.hourglass.service.HtmlPdfService;
 import com.hourglass.service.RequirementDocService;
 import com.hourglass.service.RequirementDocTrashService;
 import com.hourglass.service.WorkspaceService;
@@ -88,17 +89,20 @@ public class RequirementDocController {
     private final RequirementDocTrashService trashService;
     private final WorkspaceService workspaceService;
     private final HtmlDocxService htmlDocxService;
+    private final HtmlPdfService htmlPdfService;
     private final AttachmentService attachmentService;
     private final DocStalenessService stalenessService;
 
     public RequirementDocController(RequirementDocService docService, RequirementDocTrashService trashService,
                                     WorkspaceService workspaceService,
-                                    HtmlDocxService htmlDocxService, AttachmentService attachmentService,
+                                    HtmlDocxService htmlDocxService, HtmlPdfService htmlPdfService,
+                                    AttachmentService attachmentService,
                                     DocStalenessService stalenessService) {
         this.docService = docService;
         this.trashService = trashService;
         this.workspaceService = workspaceService;
         this.htmlDocxService = htmlDocxService;
+        this.htmlPdfService = htmlPdfService;
         this.attachmentService = attachmentService;
         this.stalenessService = stalenessService;
     }
@@ -365,6 +369,35 @@ public class RequirementDocController {
         return new ResponseEntity<byte[]>(bytes, headers, HttpStatus.OK);
     }
 
+    /**
+     * 导出 PDF（服务端排版）：与 Word 导出共用同一份清洗后的正文，
+     * Markdown / 在线文档由前端先转成 HTML，表格由前端转成 HTML 表格。
+     */
+    @PostMapping("/api/req-docs/export-pdf")
+    public ResponseEntity<byte[]> exportPdf(@RequestBody Map<String, String> body,
+                                            @RequestParam(required = false) String workspace) {
+        Workspace ws = workspaceService.resolve(CurrentUser.id(), workspace);
+        String html = body == null ? null : body.get("html");
+        if (html != null && html.length() > 12_000_000) {
+            throw AppException.badRequest("文档正文过大，暂不支持导出 PDF");
+        }
+        String clean = RequirementDocService.sanitize(html);
+        clean = inlineDocImages(clean, ws.getId(), CurrentUser.id());
+        String title = body == null ? null : body.get("title");
+        String safeTitle = title == null ? "" : title.trim();
+        if (!safeTitle.isEmpty() && !startsWithHeading(clean, safeTitle)) {
+            clean = "<h1>" + org.jsoup.nodes.Entities.escape(safeTitle) + "</h1>" + (clean == null ? "" : clean);
+        }
+        byte[] bytes = htmlPdfService.toPdf(clean == null ? "" : clean);
+        String name = pdfFileName(title);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(name, StandardCharsets.UTF_8).build());
+        headers.setContentLength(bytes.length);
+        return new ResponseEntity<byte[]>(bytes, headers, HttpStatus.OK);
+    }
+
     private static boolean startsWithHeading(String html, String title) {
         if (html == null || html.isEmpty()) {
             return false;
@@ -380,12 +413,20 @@ public class RequirementDocController {
     }
 
     private String docxFileName(String title) {
+        return exportFileName(title, "docx");
+    }
+
+    private String pdfFileName(String title) {
+        return exportFileName(title, "pdf");
+    }
+
+    private String exportFileName(String title, String ext) {
         String base = title == null ? "" : title.trim();
         base = base.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
         if (base.length() > 80) {
             base = base.substring(0, 80);
         }
-        return (base.isEmpty() ? "文档" : base) + ".docx";
+        return (base.isEmpty() ? "文档" : base) + "." + ext;
     }
 
     /**

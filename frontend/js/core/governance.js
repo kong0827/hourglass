@@ -458,6 +458,13 @@ function ignoreRows(ids, ignored){
 
 /* ==================== 归因建议弹窗 ==================== */
 
+/* 确认台体积不小，归因弹窗才用：动态加载，不把首屏依赖图再撑大 */
+var boardMod = null;
+function loadBoard(){
+  if(!boardMod) boardMod = import("./ai-draft-board.js");
+  return boardMod;
+}
+
 function openTaskAttribution(taskId, opts){
   var ids = Array.isArray(taskId) ? taskId.filter(Boolean) : [taskId].filter(Boolean);
   openAttributionDialog(ids, opts || {});
@@ -488,40 +495,38 @@ function openAttributionDialog(ids, opts){
   document.body.appendChild(layer);
   UI.openModal(layer, "[data-gov-attr-x]");
 
-  var attr = { items: [], ownerFor: {} };
+  var ref = { board: null };
+  function closeLayer(){
+    if(ref.board){ ref.board.destroy(); ref.board = null; }
+    UI.closeModal(layer);
+    if(layer.parentNode) layer.parentNode.removeChild(layer);
+  }
+  UI.setModalCloseGuard(layer, closeLayer);
+
   layer.addEventListener("click", function(e){
-    if(e.target.closest("[data-gov-attr-x]")){ UI.closeModal(layer); return; }
-    if(e.target.closest("[data-gov-attr-apply]")){ applyAttribution(layer, attr, opts); return; }
-  });
-  layer.addEventListener("change", function(e){
-    if(e.target.closest("[data-gov-cand], [data-gov-owner]")) syncAttrFoot(layer);
+    if(e.target.closest("[data-gov-attr-x]")){ closeLayer(); return; }
+    if(e.target.closest("[data-gov-attr-apply]")){ applyAttribution(layer, ref.board, opts, closeLayer); return; }
   });
 
   API.post("/api/governance/suggest", { taskIds: ids }).then(function(res){
-    if(!layer.isConnected) return;
-    attr.items = (res && res.items) || [];
-    attr.ownerFor = {};
-    attr.items.forEach(function(it){
-      if(it.owner && it.owner.userId) attr.ownerFor[it.taskId] = it.owner;
+    if(!layer.isConnected) return Promise.resolve();
+    return loadBoard().then(function(m){
+      if(!layer.isConnected) return;
+      ref.board = renderAttrBody(layer, res || {}, m.mountDraftBoard);
     });
-    renderAttrBody(layer, res, attr);
   }).catch(function(ex){
     if(!layer.isConnected) return;
     var body = layer.querySelector("[data-gov-attr-body]");
     if(body) body.innerHTML = '<div class="gov-attr-error">' + icon("alertCircle", 18) +
       '<div><b>建议生成失败</b><p>' + esc(ex.message || "请稍后重试") + '</p></div></div>';
+    syncAttrFoot(layer, null);
   });
 }
 
-function renderAttrBody(layer, res, attr){
+function renderAttrBody(layer, res, mount){
   var body = layer.querySelector("[data-gov-attr-body]");
-  if(!body) return;
-  var items = attr.items;
-  if(!items.length){
-    body.innerHTML = '<div class="gov-attr-empty">' + icon("checkCircle", 20) +
-      '<div><b>没有需要归因的工作项</b><p>所选工作项已关联需求，或没有所属项目。</p></div></div>';
-    return;
-  }
+  if(!body) return null;
+  var items = (res && res.items) || [];
   var note = "";
   if(res && res.degraded){
     note = '<div class="gov-attr-note">' + icon("infoCircle", 14) + '<span>' +
@@ -529,54 +534,34 @@ function renderAttrBody(layer, res, attr){
   }else if(res && res.modelUsed){
     note = '<div class="gov-attr-note ok">' + icon("ai", 14) + '<span>已用模型复核候选排序与置信度。</span></div>';
   }
-  var picked = {};
-  items.forEach(function(it){
-    var top = null;
-    (it.candidates || []).some(function(c){ if(!c.lowConfidence){ top = c; return true; } return false; });
-    picked[it.taskId] = top ? top.demandId : "";
+  if(!items.length){
+    body.innerHTML = note + '<div class="gov-attr-empty">' + icon("checkCircle", 20) +
+      '<div><b>没有需要归因的工作项</b><p>所选工作项已关联需求，或没有所属项目。</p></div></div>';
+    syncAttrFoot(layer, null);
+    return null;
+  }
+  body.innerHTML = note + '<div data-gov-attr-board></div>';
+  var holder = { board: null };
+  holder.board = mount({
+    kind: "attr",
+    root: body.querySelector("[data-gov-attr-board]"),
+    drafts: items,
+    options: {},
+    onChange: function(){ syncAttrFoot(layer, holder.board); }
   });
-  attr.defaultPick = picked;
-  body.innerHTML = note + items.map(function(it){ return attrItemHTML(it, picked[it.taskId]); }).join("");
-  syncAttrFoot(layer);
+  syncAttrFoot(layer, holder.board);
+  return holder.board;
 }
 
-function attrItemHTML(it, chosen){
-  var cands = it.candidates || [];
-  var rows = "";
-  if(cands.length){
-    rows += '<label class="gov-cand is-skip"><input type="radio" name="gc-' + esc(it.taskId) + '" data-gov-cand data-gov-task="' + esc(it.taskId) + '" value=""' +
-      (chosen ? "" : " checked") + '><span class="gov-cand-main"><span class="gov-cand-t">保持未关联 / 稍后处理</span></span></label>';
-    cands.forEach(function(c){
-      var on = chosen && chosen === c.demandId;
-      rows += '<label class="gov-cand' + (c.lowConfidence ? " low" : "") + '">' +
-        '<input type="radio" name="gc-' + esc(it.taskId) + '" data-gov-cand data-gov-task="' + esc(it.taskId) +
-          '" data-gov-demand="' + esc(c.demandId) + '" value="' + esc(c.demandId) + '"' + (on ? " checked" : "") + '>' +
-        '<span class="gov-cand-main"><span class="gov-cand-t">' +
-          (c.demandNo ? '<i class="gov-no">' + esc(c.demandNo) + '</i> ' : '') + esc(c.title) + '</span>' +
-          '<span class="gov-cand-r">' + esc(c.reason || "") + '</span></span>' +
-        '<span class="gov-conf' + (c.lowConfidence ? " low" : "") + '" title="' +
-          (c.lowConfidence ? "低置信度，默认不勾选" : "置信度") + '">' + pct(c.confidence) + '</span></label>';
+function syncAttrFoot(layer, board){
+  var n = 0, owners = 0;
+  if(board){
+    board.getSelected().forEach(function(it){
+      if(!it.demandId) return;
+      n++;
+      if(it.ownerChosen && it.ownerUserId) owners++;
     });
-  }else{
-    rows = '<p class="gov-cand-none">同项目没有在办需求可比对；可能要先建需求，或补全工作项标题。</p>';
   }
-  var owner = "";
-  if(it.owner && it.owner.userId){
-    owner = '<label class="gov-owner"><input type="checkbox" data-gov-owner="' + esc(it.taskId) + '">' +
-      '<span>同时把负责人改为 <b>' + esc(it.owner.name || "") + '</b></span>' +
-      '<span class="gov-conf' + (it.owner.confidence < LOW_CONFIDENCE ? " low" : "") + '">' + pct(it.owner.confidence) + '</span>' +
-      '<span class="gov-owner-r">' + esc(it.owner.reason || "") + '</span></label>';
-  }
-  return '<div class="gov-attr-item" data-gov-attr-item="' + esc(it.taskId) + '">' +
-    '<div class="gov-attr-head"><b>' + esc(it.title) + '</b>' +
-      '<span class="gov-attr-proj">' + esc(it.projectName || "—") + '</span></div>' +
-    '<div class="gov-cands">' + rows + '</div>' + owner + '</div>';
-}
-
-function syncAttrFoot(layer){
-  var n = 0;
-  layer.querySelectorAll("input[data-gov-cand]:checked").forEach(function(i){ if(i.dataset.govDemand) n++; });
-  var owners = layer.querySelectorAll("input[data-gov-owner]:checked").length;
   var hint = layer.querySelector("[data-gov-attr-hint]");
   if(hint){
     hint.innerHTML = n
@@ -587,25 +572,24 @@ function syncAttrFoot(layer){
   if(btn) btn.disabled = n === 0;
 }
 
-function applyAttribution(layer, attr, opts){
-  var items = {};
-  layer.querySelectorAll("input[data-gov-cand]:checked").forEach(function(inp){
-    var tid = inp.dataset.govTask, did = inp.dataset.govDemand;
-    if(!tid || !did) return;
-    var row = { taskId: tid, demandId: did };
-    var ow = layer.querySelector('input[data-gov-owner="' + tid + '"]');
-    if(ow && ow.checked && attr.ownerFor[tid]){
-      row.ownerUserId = attr.ownerFor[tid].userId;
-      row.ownerName = attr.ownerFor[tid].name;
-    }
-    items[tid] = row;
-  });
-  var list = Object.keys(items).map(function(k){ return items[k]; });
+function applyAttribution(layer, board, opts, closeLayer){
+  var list = [];
+  if(board){
+    board.getSelected().forEach(function(it){
+      if(!it.demandId) return;
+      var row = { taskId: it.taskId, demandId: it.demandId };
+      if(it.ownerChosen && it.ownerUserId){
+        row.ownerUserId = it.ownerUserId;
+        row.ownerName = it.ownerName || "";
+      }
+      list.push(row);
+    });
+  }
   if(!list.length){ toast("还没有选择要关联的需求", "warn"); return; }
   var btn = layer.querySelector("[data-gov-attr-apply]");
   if(btn){ btn.disabled = true; btn.textContent = "写入中…"; }
   API.post("/api/governance/apply", { items: list }).then(function(r){
-    UI.closeModal(layer);
+    closeLayer();
     notifyApplied(r, opts);
   }).catch(function(ex){
     if(btn){ btn.disabled = false; btn.textContent = "确认关联"; }

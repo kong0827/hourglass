@@ -43,6 +43,7 @@ class RequirementDocControllerRoutingTest {
     private RequirementDocService docService;
     private WorkspaceService workspaceService;
     private HtmlDocxService htmlDocxService;
+    private com.hourglass.service.HtmlPdfService htmlPdfService;
     private MockMvc mvc;
 
     @BeforeEach
@@ -50,13 +51,15 @@ class RequirementDocControllerRoutingTest {
         docService = mock(RequirementDocService.class);
         workspaceService = mock(WorkspaceService.class);
         htmlDocxService = mock(HtmlDocxService.class);
+        htmlPdfService = mock(com.hourglass.service.HtmlPdfService.class);
         Workspace ws = new Workspace();
         ws.setId("W1");
         when(workspaceService.resolve(eq("U1"), any())).thenReturn(ws);
 
         mvc = MockMvcBuilders.standaloneSetup(new RequirementDocController(docService,
                         mock(com.hourglass.service.RequirementDocTrashService.class), workspaceService,
-                        htmlDocxService, mock(AttachmentService.class),
+                        htmlDocxService, htmlPdfService,
+                        mock(AttachmentService.class),
                         mock(com.hourglass.service.DocStalenessService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -124,6 +127,20 @@ class RequirementDocControllerRoutingTest {
 
         ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
         verify(htmlDocxService).toDocx(html.capture());
+        assertTrue(html.getValue().startsWith("<h1>登录需求</h1>"), html.getValue());
+    }
+
+    @Test
+    void exportPdfUsesHtmlPdfServiceAndPrependsTitle() throws Exception {
+        when(htmlPdfService.toPdf(anyString())).thenReturn("%PDF-test".getBytes("ISO-8859-1"));
+
+        mvc.perform(post("/api/req-docs/export-pdf").param("workspace", "W1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"登录需求\",\"html\":\"<p>正文</p>\"}"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<String> html = ArgumentCaptor.forClass(String.class);
+        verify(htmlPdfService).toPdf(html.capture());
         assertTrue(html.getValue().startsWith("<h1>登录需求</h1>"), html.getValue());
     }
 

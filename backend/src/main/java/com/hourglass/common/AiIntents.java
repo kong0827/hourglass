@@ -44,6 +44,8 @@ public final class AiIntents {
     public static final String DRAFT_CASE_INTENT = "draft:case_intent";
     public static final String DRAFT_VERSION_DESC = "draft:version_desc";
     public static final String DRAFT_CASE_STEPS = "draft:case_steps";
+    /** 确认台自然语言调整：只回字段补丁，最终创建仍走原 apply 接口 */
+    public static final String DRAFT_ADJUST = "draft:adjust";
     public static final String GOVERNANCE_ATTRIBUTION = "feature:governance_attribution";
     public static final String REQDOC_TOC = "feature:reqdoc_toc";
     public static final String REQDOC_COMPOSE = "feature:reqdoc_compose";

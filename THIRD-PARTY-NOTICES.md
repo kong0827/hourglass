@@ -41,8 +41,15 @@ Univer 相关注意事项：
 | Apache HttpClient、commons-codec | Apache-2.0 | |
 | jsoup 1.23.2 | MIT | 富文本白名单清洗 |
 | fr.opensagres.poi.xwpf.converter.xhtml 2.0.4 | 待核验 | docx → XHTML 转换 |
+| openhtmltopdf-pdfbox 1.0.10 | LGPL-2.1（jar 内同时附 LGPL-3 文本） | 服务端 PDF 导出 |
+| Apache PDFBox 2.0.24 | Apache-2.0 | PDF 生成（openhtmltopdf 传递依赖） |
+| Noto Sans SC（Regular） | SIL Open Font License 1.1 | 随包字体 `backend/src/main/resources/fonts/NotoSansSC-Regular.ttf`，许可全文见同目录 `NotoSansSC-OFL.txt` |
 | Lombok | MIT | 编译期，不打入产物 |
 | **MySQL Connector/J** | **GPL-2.0 + Oracle FOSS/Universal FOSS Exception** | **需法务确认**：见下 |
+
+### openhtmltopdf 的 LGPL 说明
+
+服务端 PDF 使用 `openhtmltopdf-pdfbox`（LGPL-2.1）。fat jar 会打包该库，对外分发时需随包提供 LGPL 许可文本，并说明用户可替换该组件（例如替换 `hourglass-server.jar` 内对应类或改用独立 classpath 版本）。内部部署不涉及再分发时无额外动作。
 
 ### MySQL Connector/J 的授权问题（发布前必须解决）
 

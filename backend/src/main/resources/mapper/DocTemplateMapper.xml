@@ -12,6 +12,16 @@
             COALESCE(#{createdAt}, CURRENT_TIMESTAMP), COALESCE(#{updatedAt}, CURRENT_TIMESTAMP))
   </insert>
 
+  <update id="update">
+    UPDATE doc_template
+       SET name = #{name},
+           doc_type = #{docType},
+           format = #{format},
+           content = #{content},
+           updated_at = CURRENT_TIMESTAMP
+     WHERE workspace_id = #{workspaceId} AND id = #{id}
+  </update>
+
   <select id="selectById" resultType="com.hourglass.entity.DocTemplate">
     SELECT <include refid="cols"/> FROM doc_template WHERE id = #{id}
   </select>

@@ -78,6 +78,7 @@ public class DocTemplateService {
             v.setContent(e.getValue()[1]);
             v.setBuiltin(true);
             v.setDeletable(false);
+            v.setEditable(false);
             out.add(v);
         }
         for (DocTemplate t : templateMapper.selectByWorkspace(workspaceId)) {
@@ -89,6 +90,7 @@ public class DocTemplateService {
             v.setContent(t.getContent());
             v.setBuiltin(false);
             v.setDeletable(canManage);
+            v.setEditable(canManage);
             out.add(v);
         }
         return out;
@@ -115,6 +117,38 @@ public class DocTemplateService {
         t.setContent(RequirementDocService.contentOf(format, req.getContent()));
         t.setCreatedBy(userId);
         templateMapper.insert(t);
+        return toView(t, true);
+    }
+
+    @Transactional
+    public DocTemplateView update(String userId, String workspaceId, String id, DocTemplateSaveRequest req) {
+        assertManage(workspaceId, userId);
+        if (id != null && id.startsWith(BUILTIN_PREFIX)) {
+            throw AppException.badRequest("内置模板不能修改，请先另存为自定义模板");
+        }
+        DocTemplate t = templateMapper.selectById(id);
+        if (t == null || !workspaceId.equals(t.getWorkspaceId())) {
+            throw AppException.notFound("模板不存在：" + id);
+        }
+        String name = Texts.trimToNull(req.getName());
+        if (name == null) {
+            throw AppException.badRequest("请填写模板名称");
+        }
+        name = Texts.cut(name, 20);
+        DocTemplate dup = templateMapper.selectByName(workspaceId, name);
+        if (dup != null && !dup.getId().equals(id)) {
+            throw AppException.badRequest("已存在同名模板：" + name);
+        }
+        String format = "html".equals(req.getFormat()) ? "html" : "markdown";
+        t.setName(name);
+        t.setDocType(DocumentType.parseOrOther(req.getDocType()).getCode());
+        t.setFormat(format);
+        t.setContent(RequirementDocService.contentOf(format, req.getContent()));
+        templateMapper.update(t);
+        return toView(t, true);
+    }
+
+    private DocTemplateView toView(DocTemplate t, boolean canManage) {
         DocTemplateView v = new DocTemplateView();
         v.setId(t.getId());
         v.setName(t.getName());
@@ -122,7 +156,8 @@ public class DocTemplateService {
         v.setFormat(t.getFormat());
         v.setContent(t.getContent());
         v.setBuiltin(false);
-        v.setDeletable(true);
+        v.setDeletable(canManage);
+        v.setEditable(canManage);
         return v;
     }
 

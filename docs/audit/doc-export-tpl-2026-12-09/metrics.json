@@ -1,0 +1,260 @@
+{
+  "shotDir": "/Users/kongxiangjin/Documents/沙漏/hourglass/docs/audit/doc-export-tpl-2026-12-09/shots",
+  "downloadDir": "/Users/kongxiangjin/Documents/沙漏/hourglass/docs/audit/doc-export-tpl-2026-12-09/download",
+  "list1440": {
+    "page": "requirements",
+    "overflow": 0,
+    "toolbar": {
+      "w": 1184,
+      "h": 88,
+      "fs": 14,
+      "fw": "400",
+      "lh": "21.994px",
+      "pad": "7px 9px",
+      "gap": "10px 14px",
+      "wrap": "wrap",
+      "ov": "visible"
+    },
+    "tpl": {
+      "w": 44,
+      "h": 28,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "模板"
+    },
+    "batch": {
+      "w": 67,
+      "h": 28,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "批量导出"
+    },
+    "views": {
+      "w": 67,
+      "h": 28,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "视图列表"
+    }
+  },
+  "tpl1440": {
+    "title": "模板中心",
+    "sum": "共 5 套 · 内置 5 / 自定义 0",
+    "search": true,
+    "sheet": {
+      "w": 640,
+      "h": 900,
+      "fs": 14,
+      "fw": "400",
+      "lh": "21.994px",
+      "pad": "0px",
+      "gap": "normal",
+      "wrap": "nowrap",
+      "ov": "auto"
+    },
+    "listOverflow": 0,
+    "rows": 5,
+    "row": {
+      "w": 599,
+      "h": 40,
+      "fs": 14,
+      "fw": "400",
+      "lh": "21.994px",
+      "pad": "4px 8px",
+      "gap": "8px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "overflow": 0
+    },
+    "name": {
+      "w": 312,
+      "text": "需求文档内置"
+    },
+    "meta": {
+      "w": 118,
+      "text": "需求文档 · Markdown"
+    },
+    "acts": [
+      "使用",
+      "预览",
+      "复制"
+    ],
+    "addBoxHidden": false
+  },
+  "tplSearch": {
+    "rows": 1,
+    "sum": "共 5 套 · 内置 5 / 自定义 0"
+  },
+  "tplFirst": {
+    "id": "builtin:requirement",
+    "name": "需求文档内置"
+  },
+  "tplCopy": {
+    "formTitle": "新建自定义模板（复制自「需求文档」）",
+    "name": "需求文档 副本",
+    "btn": "新建模板",
+    "cancelEditVisible": true
+  },
+  "tplUse": {
+    "open": true,
+    "sourcePressed": "true",
+    "selected": "builtin:requirement"
+  },
+  "tplCreate": {
+    "rows": 6,
+    "acts": [
+      "使用",
+      "预览",
+      "编辑",
+      "复制",
+      "删除"
+    ]
+  },
+  "tplEdit": {
+    "formTitle": "编辑模板「验证用模板5668」",
+    "name": "验证用模板5668",
+    "btn": "保存修改",
+    "cancelEditVisible": true
+  },
+  "tplCleanup": 5,
+  "batch1440": {
+    "sheet": {
+      "w": 680,
+      "h": 438,
+      "fs": 14,
+      "fw": "400",
+      "lh": "21.994px",
+      "pad": "22px 22px 18px",
+      "gap": "normal",
+      "wrap": "nowrap",
+      "ov": "visible"
+    },
+    "sheetW": 680,
+    "rows": 4,
+    "listOverflow": 0,
+    "format": "docx",
+    "count": "已选 0 篇",
+    "firstText": "提高出金比例需求文档 · 流程引擎-公共 · 已发布"
+  },
+  "batchSelected": {
+    "count": "已选 1 篇",
+    "format": "pdf",
+    "okDisabled": false
+  },
+  "batchExport": {
+    "zip": "文档导出-20261209.zip",
+    "toast": "已导出 1 篇文档",
+    "modalOpen": false
+  },
+  "reader": {
+    "pdfBtn": true,
+    "visible": true,
+    "title": "UITEST-文档-1109-82086"
+  },
+  "readerExport": {
+    "pdf": "UITEST-文档-1109-82086.pdf",
+    "toast": "正在生成 PDF…已导出 UITEST-文档-1109-82086.pdf"
+  },
+  "list390": {
+    "page": "requirements",
+    "overflow": 0,
+    "toolbar": {
+      "w": 358,
+      "h": 212,
+      "fs": 14,
+      "fw": "400",
+      "lh": "21.994px",
+      "pad": "7px 9px",
+      "gap": "8px",
+      "wrap": "wrap",
+      "ov": "visible"
+    },
+    "tpl": {
+      "w": 44,
+      "h": 36,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "模板"
+    },
+    "batch": {
+      "w": 67,
+      "h": 36,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "批量导出"
+    },
+    "views": {
+      "w": 67,
+      "h": 36,
+      "fs": 11.5,
+      "fw": "600",
+      "lh": "18.0665px",
+      "pad": "0px 9px",
+      "gap": "6px",
+      "wrap": "nowrap",
+      "ov": "visible",
+      "t": "视图列表"
+    }
+  },
+  "tpl390": {
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "sheetW": 390,
+    "rows": 5,
+    "rowOverflow": 0,
+    "listOverflow": 0,
+    "nameW": 187,
+    "metaW": 0,
+    "actsW": 136,
+    "actsH": 28,
+    "btns": [
+      "使用",
+      "预览",
+      "复制"
+    ],
+    "docOverflow": 0
+  },
+  "batch390": {
+    "viewport": {
+      "w": 390,
+      "h": 844
+    },
+    "sheetW": 350,
+    "sheetH": 492,
+    "listOverflow": 0,
+    "items": 4,
+    "docOverflow": 0
+  },
+  "errors": [],
+  "downloads": [
+    "UITEST-文档-1109-82086.pdf",
+    "文档导出-20261209.zip"
+  ]
+}

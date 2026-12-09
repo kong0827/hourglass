@@ -118,6 +118,12 @@
       <artifactId>fr.opensagres.poi.xwpf.converter.xhtml</artifactId>
       <version>2.0.4</version>
     </dependency>
+    <!-- 服务端 PDF 导出：XHTML + CSS → PDF，图片沿用 Word 导出的 data URI 内联方式 -->
+    <dependency>
+      <groupId>com.openhtmltopdf</groupId>
+      <artifactId>openhtmltopdf-pdfbox</artifactId>
+      <version>1.0.10</version>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

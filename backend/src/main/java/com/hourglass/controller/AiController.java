@@ -14,6 +14,8 @@ import com.hourglass.dto.AiCommentSummaryResponse;
 import com.hourglass.dto.AiConfigRequest;
 import com.hourglass.dto.AiConfigView;
 import com.hourglass.dto.AiDocAskRequest;
+import com.hourglass.dto.AiDraftAdjustRequest;
+import com.hourglass.dto.AiDraftAdjustResponse;
 import com.hourglass.dto.AiDocAskResponse;
 import com.hourglass.dto.AiDocSummaryRequest;
 import com.hourglass.dto.AiDocSummaryResponse;
@@ -38,6 +40,7 @@ import com.hourglass.service.AiPlanAuditService;
 import com.hourglass.service.AiCommentInsightService;
 import com.hourglass.service.AiConfigService;
 import com.hourglass.service.AiDemandSplitService;
+import com.hourglass.service.AiDraftAdjustService;
 import com.hourglass.service.AiDocInsightService;
 import com.hourglass.service.AiInvestmentService;
 import com.hourglass.service.AiPortfolioService;
@@ -75,6 +78,7 @@ public class AiController {
     private final AiConfigService configService;
     private final AiReqDocService reqDocService;
     private final AiDemandSplitService demandSplitService;
+    private final AiDraftAdjustService draftAdjustService;
     private final AiReviewService reviewService;
     private final AiTestCaseService testCaseService;
     private final AiCaseAuditService caseAuditService;
@@ -89,7 +93,7 @@ public class AiController {
     private final AiCapabilityGuard capabilityGuard;
 
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
-                        AiDemandSplitService demandSplitService,
+                        AiDemandSplitService demandSplitService, AiDraftAdjustService draftAdjustService,
                         AiReviewService reviewService, AiTestCaseService testCaseService,
                         AiCaseAuditService caseAuditService, AiPlanAuditService planAuditService,
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
@@ -100,6 +104,7 @@ public class AiController {
         this.configService = configService;
         this.reqDocService = reqDocService;
         this.demandSplitService = demandSplitService;
+        this.draftAdjustService = draftAdjustService;
         this.reviewService = reviewService;
         this.testCaseService = testCaseService;
         this.caseAuditService = caseAuditService;
@@ -301,6 +306,19 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         capabilityGuard.checkApply(ws.getId(), "reqdoc.testcases");
         return ApiResult.ok(testCaseService.applyCases(userId, ws.getId(), req));
+    }
+
+    /**
+     * 确认台自然语言调整：把当前草稿与一句话要求交给模型，只回字段补丁。
+     * 不写任何数据；用户看过「AI 改」标记后仍走各自 apply 接口创建。
+     */
+    @PostMapping("/api/ai/drafts/adjust")
+    public ApiResult<AiDraftAdjustResponse> adjustDrafts(@Valid @RequestBody AiDraftAdjustRequest req,
+                                                         @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        return ApiResult.ok(run(ws.getId(), "draft.adjust",
+                () -> draftAdjustService.adjust(userId, ws.getId(), req), AiDraftAdjustResponse::getUsage));
     }
 
     /**

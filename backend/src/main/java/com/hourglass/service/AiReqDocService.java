@@ -21,6 +21,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -362,7 +363,7 @@ public class AiReqDocService {
             try {
                 TaskSaveRequest req = new TaskSaveRequest();
                 req.setTitle(title);
-                req.setDescription(trim(d.getDescription(), 200));
+                req.setDescription(trim(d.getDescription(), 1000));
                 req.setPriority(normalizePriority(d.getPriority()));
                 String owner = trim(d.getOwner(), 32);
                 req.setOwner(owner.isEmpty() ? null : owner);
@@ -372,6 +373,18 @@ public class AiReqDocService {
                 req.setReqId(doc.getReqId());
                 req.setReqDocId(docId);
                 req.setProgress(0);
+                req.setStartDate(draftDate(d.getStartDate()));
+                req.setDueDate(draftDate(d.getDueDate()));
+                req.setEstimateMinutes(minutesOfDays(d.getEstimateDays()));
+                String categoryId = trim(d.getCategoryId(), 32);
+                if (!categoryId.isEmpty()) {
+                    req.setCategoryId(categoryId);
+                }
+                String testOwnerUserId = trim(d.getTestOwnerUserId(), 32);
+                if (!testOwnerUserId.isEmpty()) {
+                    req.setTestOwnerUserId(testOwnerUserId);
+                    req.setTestOwner(trim(d.getTestOwner(), 32));
+                }
                 req.setItemType(normalizeItemType(d.getItemType()));
                 if ("bug".equals(req.getItemType())) {
                     /* 缺陷必须带严重度；拆分卡片默认「一般」，模型草稿缺省时也按一般兜底 */
@@ -504,8 +517,7 @@ public class AiReqDocService {
         return "task";
     }
 
-    static String normalizePriority(String p) {
-        String s = p == null ? "" : p.trim().toUpperCase(Locale.ROOT);
+    static String normalizePriority(String p) {        String s = p == null ? "" : p.trim().toUpperCase(Locale.ROOT);
         if (s.equals("P0") || s.equals("P1") || s.equals("P2") || s.equals("P3")) {
             return s;
         }
@@ -521,6 +533,28 @@ public class AiReqDocService {
             return "P3";
         }
         return "P2";
+    }
+
+    /** 确认弹窗按「天」改工时；0.5 天一步，落库换算成分钟，上限与手动新建一致（一周） */
+    static Integer minutesOfDays(Double days) {
+        if (days == null || days <= 0) {
+            return null;
+        }
+        int minutes = (int) Math.round(Math.min(days, 21.0) * 480);
+        return minutes <= 0 ? null : Math.min(minutes, 10080);
+    }
+
+    /** 草稿里的日期只接受 yyyy-MM-dd；写错就当作没填，创建时回落需求计划 */
+    static LocalDate draftDate(String value) {
+        String s = value == null ? "" : value.trim();
+        if (s.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(s);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     static String normalizeStatus(String status, boolean covered) {

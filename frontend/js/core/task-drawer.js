@@ -5714,6 +5714,20 @@ taskForm.addEventListener("submit", function(e){
     });
   }
   function onSavedCore(nt){
+    /* 保存响应就地同步本地对象：列内分页时卡片可能不在首屏，深链/行菜单再打开不能读到旧标题 */
+    var savedId = wasEdit ? editId : (nt && nt.id);
+    if(nt && savedId){
+      var merged = Object.assign({}, taskCacheExtra[savedId] || {}, nt);
+      if(payload.versionIds !== null && !Array.isArray(nt.versionIds)) merged.versionIds = payload.versionIds.slice();
+      taskCacheExtra[savedId] = merged;
+      if(rt.listCache && rt.listCache[savedId]) rt.listCache[savedId] = Object.assign({}, rt.listCache[savedId], nt);
+      if(state.board && state.board.columns){
+        Object.keys(state.board.columns).forEach(function(col){
+          var items = (state.board.columns[col] || {}).items || [];
+          items.forEach(function(it){ if(it && it.id === savedId) Object.assign(it, nt); });
+        });
+      }
+    }
     if(payload.itemType === "bug" && payload.environment) recordEnv(payload.environment);
     if(seq === rt.taskFormSeq){ // 只有当前抽屉可修改 loading 和表单；旧成功响应仍刷新视图缓存
       setSaveLoading(false);

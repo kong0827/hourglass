@@ -288,7 +288,8 @@ try{
   console.log("\n[A] 阅读页入口");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC_AI)}, -1)); true`);
   await waitFor(`!!document.querySelector("#reqDocReader") && (document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "打开技术方案文档", 20000);
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
+  await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开");
   await waitFor(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="cases"]')`, "AI 菜单出现生成用例");
   const menuText = await evaluate(`document.querySelector('#rrdAiMenu [data-rrd-ai-act="cases"]').textContent.trim()`);
   assert(menuText.indexOf("生成测试用例") >= 0, "菜单项文案正确：" + menuText);
@@ -315,7 +316,7 @@ try{
   await waitFor(`document.getElementById("dlgAiProgress").classList.contains("open")`, "进度层打开", 8000);
   await shot("ai-progress");
   await waitFor(`document.getElementById("dlgRdAiCase").classList.contains("open")`, "草稿弹窗打开", 12000);
-  const items = await evaluate(`document.querySelectorAll("#rdAiCaseList .ai-item").length`);
+  const items = await evaluate(`document.querySelectorAll("#rdAiCaseList .aib-item").length`);
   assert(items === 3, "渲染 3 条草稿（实际 " + items + "）");
   const genReq = await evaluate(`window.__aiGenReq`);
   assert(genReq && genReq.source === "doc", "生成来源为 doc");
@@ -324,22 +325,24 @@ try{
   const msg = await evaluate(`document.getElementById("rdAiCaseMsg").textContent`);
   assert(msg.indexOf("技术方案") >= 0 && msg.indexOf("3 条草稿") >= 0, "弹窗说明带文档类型与条数");
   assert(msg.indexOf("E2E文档生成用例项目") >= 0, "弹窗说明带归属项目");
+  await click("#rdAiCaseList .aib-item .aib-more");
+  await waitFor(`document.querySelectorAll("#rdAiCaseList .aib-step").length === 1`, "展开步骤编辑器", 5000);
   const draft = await evaluate(`(() => {
-    const el = document.querySelector('#rdAiCaseList .ai-item');
-    return { title: el.querySelector(".ai-title").value,
-      pri: el.querySelector("[data-pri]").value,
-      module: el.querySelector("[data-module]").value,
-      steps: el.querySelectorAll(".ai-case-steps li").length };
+    const el = document.querySelector('#rdAiCaseList .aib-item');
+    return { title: el.querySelector(".aib-title").value,
+      pri: el.querySelector('[data-k="priority"]').value,
+      module: el.querySelector('[data-k="module"]').value,
+      steps: el.querySelectorAll(".aib-step").length };
   })()`);
   assert(draft.title.indexOf("token") >= 0 && draft.pri === "P1" && draft.module === "登录" && draft.steps === 1, "草稿字段完整（标题/优先级/分类/步骤）");
   await shot("ai-result");
 
-  await click("#rdAiCaseList .ai-item:nth-child(1) input[type=checkbox]");
-  const off = await evaluate(`document.querySelector("#rdAiCaseList .ai-item:nth-child(1)").classList.contains("on")`);
+  await click("#rdAiCaseList .aib-item input[type=checkbox]");
+  const off = await evaluate(`document.querySelector("#rdAiCaseList .aib-item").classList.contains("on")`);
   assert(off === false, "取消勾选后卡片失活");
   await evaluate(`(() => {
-    const el = document.querySelector("#rdAiCaseList .ai-item:nth-child(2) .ai-title");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "E2E 改过的用例标题");
+    const el = document.querySelectorAll("#rdAiCaseList .aib-item")[1].querySelector(".aib-title");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(el, "E2E 改过的用例标题");
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   })()`);
@@ -376,62 +379,59 @@ try{
   console.log("\n[D] 空间级文档不显示入口");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC_SPACE)}, -1)); true`);
   await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-空间级文档"`, "打开空间级文档", 20000);
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
   await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开", 8000);
   await shot("space-menu");
   const hasCases = await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="cases"]')`);
   assert(hasCases === false, "空间级文档没有生成用例入口");
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="split"]')`), "空间级文档仍可拆工作项");
   assert(await evaluate(`!!document.querySelector('#rrdAiMenu [data-rrd-ai-act="audit"]')`), "空间级文档仍可查完成度");
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
 
   console.log("\n[E] 拆分确认可改类型 / 关联需求 / 版本");
   await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(DOC_AI)}, -1)); true`);
   await waitFor(`(document.querySelector(".rrd-title-text")||{}).textContent === "E2E-登录接口技术方案"`, "回到技术方案文档", 20000);
-  await click("#reqDocReader [data-rrd-ai]");
+  await click("#rrdBar [data-rrd-ai]");
   await waitFor(`document.getElementById("rrdAiMenu") && !document.getElementById("rrdAiMenu").hidden`, "AI 菜单打开（拆分）", 8000);
   await click('#rrdAiMenu [data-rrd-ai-act="split"]');
   await waitFor(`document.getElementById("dlgAiSplit").classList.contains("open")`, "拆分草稿弹窗打开", 12000);
-  const splitItems = await evaluate(`document.querySelectorAll("#aiSplitList .ai-item").length`);
+  const splitItems = await evaluate(`document.querySelectorAll("#aiSplitList .aib-item").length`);
   assert(splitItems === 2, "拆分草稿渲染 2 条（实际 " + splitItems + "）");
-  await waitFor(`document.querySelector("#aiSplitList [data-demand]") && document.querySelector("#aiSplitList [data-demand]").options.length > 1`, "需求候选回填", 8000);
+  await click("#aiSplitList .aib-item .aib-more");
+  await waitFor(`document.querySelector("#aiSplitList [data-k='demandId']") && document.querySelector("#aiSplitList [data-k='demandId']").options.length > 1`, "需求候选回填", 8000);
+  await waitFor(`document.querySelector("#aiSplitList [data-k='versionId']") && document.querySelector("#aiSplitList [data-k='versionId']").options.length >= 1`, "版本候选就位", 8000);
   const splitInit = await evaluate(`(() => {
-    const row = document.querySelector("#aiSplitList .ai-item");
-    const dem = row.querySelector("[data-demand]");
-    const ver = row.querySelector("[data-version]");
-    const sev = row.querySelector("[data-sev]");
-    return { type: row.querySelector("[data-type]").value, demand: dem.value,
-      sevHidden: getComputedStyle(sev).display === "none",
+    const row = document.querySelector("#aiSplitList .aib-item");
+    const dem = row.querySelector('[data-k="demandId"]');
+    const ver = row.querySelector('[data-k="versionId"]');
+    return { type: row.querySelector('[data-k="itemType"]').value, demand: dem.value,
+      noSev: !row.querySelector('[data-k="severity"]'),
       demOpts: Array.prototype.map.call(dem.options, o => o.textContent),
       verOpts: Array.prototype.map.call(ver.options, o => o.textContent) };
   })()`);
-  assert(splitInit.type === "task" && splitInit.demand === "" && splitInit.sevHidden,
+  assert(splitInit.type === "task" && splitInit.demand === "" && splitInit.noSev,
     "默认类型任务、不关联需求、不显示严重度");
   assert(splitInit.demOpts.length === 3 && splitInit.demOpts[1].indexOf("登录改造") >= 0
     && splitInit.demOpts[1].indexOf("DM-1042") >= 0
     && splitInit.demOpts.indexOf("已完成需求 · DM-1044") < 0, "需求候选带标题与编号，排除已完成：" + splitInit.demOpts.join(" / "));
   assert(splitInit.verOpts.length === 2 && splitInit.verOpts.indexOf("v2.2") < 0
-    && splitInit.verOpts.indexOf("v2.1") < 0, "版本候选排除已发布/已关闭版本");
-  const demandHint = await evaluate(`(() => {
-    const row = document.querySelector("#aiSplitList .ai-item");
-    const dem = row.querySelector("[data-demand]");
-    dem.value = "E2Edm2"; dem.dispatchEvent(new Event("change", { bubbles:true }));
-    return row.querySelector("[data-version]").options[0].textContent;
-  })()`);
-  assert(demandHint.indexOf("跟随需求版本") >= 0 && demandHint.indexOf("v2.3") >= 0,
-    "选中带目标版本的需求时提示跟随需求版本：" + demandHint);
-  const sevAfterBug = await evaluate(`(() => {
-    const row = document.querySelector("#aiSplitList .ai-item");
-    const type = row.querySelector("[data-type]");
-    type.value = "bug"; type.dispatchEvent(new Event("change", { bubbles:true }));
-    const sev = row.querySelector("[data-sev]");
-    return { shown: getComputedStyle(sev).display !== "none", value: sev.value };
-  })()`);
-  assert(sevAfterBug.shown && sevAfterBug.value === "major", "类型切到缺陷后出现严重度，默认一般");
+    && splitInit.verOpts.indexOf("v2.1") < 0, "版本候选排除已发布/已关闭版本：" + splitInit.verOpts.join(" / "));
   await evaluate(`(() => {
-    const row = document.querySelector("#aiSplitList .ai-item");
+    const row = document.querySelector("#aiSplitList .aib-item");
+    const type = row.querySelector('[data-k="itemType"]');
+    type.value = "bug"; type.dispatchEvent(new Event("change", { bubbles:true }));
+    return true;
+  })()`);
+  const sevAfterBug = await waitFor(`(() => {
+    const row = document.querySelector("#aiSplitList .aib-item");
+    const sev = row.querySelector('[data-k="severity"]');
+    return sev ? { value: sev.value } : null;
+  })()`, "切到缺陷后出现严重度", 4000);
+  assert(sevAfterBug.value === "major", "类型切到缺陷后出现严重度，默认一般");
+  await evaluate(`(() => {
+    const row = document.querySelector("#aiSplitList .aib-item");
     const pick = (sel, val) => { const el = row.querySelector(sel); el.value = val; el.dispatchEvent(new Event("change", { bubbles:true })); };
-    pick("[data-sev]", "critical"); pick("[data-demand]", "E2Edm1"); pick("[data-version]", "E2Ev1");
+    pick('[data-k="severity"]', "critical"); pick('[data-k="demandId"]', "E2Edm1"); pick('[data-k="versionId"]', "E2Ev1");
     return true;
   })()`);
   await click("#dlgAiSplitOk");

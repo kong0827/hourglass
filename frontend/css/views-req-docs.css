@@ -1639,6 +1639,36 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
   font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text);
 }
 .doc-tpl-form textarea:focus{outline:none;border-color:var(--border-strong);}
+/* 模板中心：搜索 + 统计；行内动作按权限出现 */
+.doc-tpl-tools{display:flex;align-items:center;gap:var(--space-2);margin:4px 0 8px;}
+.doc-tpl-search{flex:1 1 auto;min-width:0;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);font-size:13px;color:var(--text);}
+.doc-tpl-search:focus{outline:none;border-color:var(--border-strong);}
+.doc-tpl-sum{flex:0 0 auto;font-size:12px;color:var(--text-3);white-space:nowrap;}
+.doc-tpl-row .doc-tpl-acts{display:flex;align-items:center;gap:4px;flex:0 0 auto;}
+.doc-tpl-row .doc-tpl-acts .btn{padding:3px 8px;font-size:12px;}
+/* 手机窄屏：类型/格式让位给模板名，避免名称和「内置」标签被挤掉 */
+[data-layout="mobile"] .doc-tpl-row .doc-tpl-meta{display:none;}
+/* 批量导出 */
+/* .sheet 基类有 max-width:480，只改 width 会被压回 480；两处都放开到 680 */
+.modal-layer .sheet.reqdoc-batch-sheet{width:min(680px,calc(100vw - 32px));max-width:calc(100vw - 32px);padding:22px 22px 18px;}
+/* 窄屏整项换行，不让「全选可见文档 / 已选 N 篇 / 格式」逐字竖排 */
+.reqdoc-batch-bar{display:flex;align-items:center;flex-wrap:wrap;row-gap:8px;gap:var(--space-3);margin:12px 0 8px;font-size:13px;color:var(--text-2);}
+.reqdoc-batch-all{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none;white-space:nowrap;}
+.reqdoc-batch-count{color:var(--text-3);font-size:12px;white-space:nowrap;}
+.reqdoc-batch-sp{flex:1 1 auto;}
+.reqdoc-batch-fmt{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);white-space:nowrap;}
+.reqdoc-batch-fmt select{height:30px;padding:0 8px;border:1px solid var(--border);border-radius:var(--r-sm);
+  background:var(--surface);font-size:12.5px;color:var(--text);}
+.reqdoc-batch-list{max-height:min(52vh,430px);overflow:auto;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);}
+.reqdoc-batch-item{display:flex;align-items:center;gap:9px;padding:9px 12px;cursor:pointer;font-size:13px;color:var(--text);}
+.reqdoc-batch-item + .reqdoc-batch-item{border-top:1px solid var(--border);}
+.reqdoc-batch-item:hover{background:var(--surface-hover);}
+.reqdoc-batch-item input{flex:0 0 auto;}
+.reqdoc-batch-item .rbi-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.reqdoc-batch-item .rbi-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.reqdoc-batch-item .rbi-meta{font-size:11.5px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.reqdoc-batch-empty{padding:34px 12px;text-align:center;font-size:13px;color:var(--text-3);}
 .time-attr{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-height:34px;font-size:13px;color:var(--text);}
 .time-attr-note{font-size:12px;color:var(--text-3);}
 

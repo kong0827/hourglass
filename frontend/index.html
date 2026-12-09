@@ -1381,7 +1381,8 @@
                 <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.6 3.4h5v5"/><path d="M16.6 3.4 11 9"/><path d="M8.4 16.6h-5v-5"/><path d="M3.4 16.6 9 11"/></svg>
               </button>
               <span class="sv-seg-label sv-seg-end">操作</span>
-              <button class="btn sm ghost" type="button" id="reqDocTplBtn" aria-haspopup="dialog" title="文档模板管理：查看、新建与删除模板">模板</button>
+              <button class="btn sm ghost" type="button" id="reqDocTplBtn" aria-haspopup="dialog" title="模板中心：查看、套用、新建与编辑模板">模板</button>
+              <button class="btn sm ghost" type="button" id="reqDocBatchBtn" aria-haspopup="dialog" title="批量导出：选择多篇文档，按 Word 或 PDF 打包为 ZIP">批量导出</button>
               <span class="views-menu-wrap">
                 <button class="btn sm ghost" type="button" id="rdViewsBtn" aria-haspopup="true" aria-expanded="false" title="文档视图：保存当前搜索、项目范围与展示方式">视图列表</button>
                 <div class="menu popover" id="rdViewsMenu" hidden></div>
@@ -1514,9 +1515,12 @@
                   <button class="menu-item" type="button" id="reqDocExportWord" title="导出为 Word 文档（.docx），保留标题大纲、表格与内嵌图片">
                     <span data-icon="docW"></span>导出 Word（.docx）
                   </button>
+                  <button class="menu-item" type="button" id="reqDocExportPdf" title="服务端生成 PDF（A4、中文字体、内嵌图片），版式比浏览器打印稳定">
+                    <span data-icon="print"></span>导出 PDF（服务端）
+                  </button>
                   <button class="menu-item" type="button" id="reqDocCopy"><span data-icon="copy"></span>复制正文</button>
                   <button class="menu-item" type="button" id="reqDocDuplicate" title="复制出一篇草稿副本，不复制需求与工作项关联"><span data-icon="copy"></span>复制文档</button>
-                  <button class="menu-item" type="button" id="reqDocPrint"><span data-icon="print"></span>打印 / 导出 PDF</button>
+                  <button class="menu-item" type="button" id="reqDocPrint" title="用浏览器打印对话框输出，版式随屏幕宽度变化"><span data-icon="print"></span>浏览器打印…</button>
                   <div class="menu-sep"></div>
                   <button class="menu-item" type="button" id="reqDocUnpublish" title="收回后仅作者与空间管理员可见，已生成的分享链接同时失效；收回不影响继续编辑" hidden><span data-icon="ban"></span>收回发布</button>
                   <button class="menu-item danger" type="button" id="reqDocDelete">删除文档</button>
@@ -1798,10 +1802,14 @@
         <!-- 文档模板：内置模板只读，自定义模板仅空间主 / 管理员可维护 -->
         <div class="modal-layer side" id="dlgDocTpl" role="dialog" aria-modal="true" aria-labelledby="dlgDocTplTitle"><div class="sheet"><div class="sheet-body proj-dlg-body">
           <div class="panel">
-            <div class="panel-head"><h3 id="dlgDocTplTitle">文档模板</h3><button class="icon-btn sm" type="button" id="dlgDocTplX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="panel-head"><h3 id="dlgDocTplTitle">模板中心</h3><button class="icon-btn sm" type="button" id="dlgDocTplX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button></div>
+            <div class="doc-tpl-tools">
+              <input id="docTplSearch" type="search" class="doc-tpl-search" placeholder="搜索模板名称或类型" autocomplete="off" aria-label="搜索模板" />
+              <span class="doc-tpl-sum" id="docTplSum"></span>
+            </div>
             <div class="cfg-list" id="docTplList"></div>
             <div id="docTplAddBox" hidden>
-              <div class="cfg-add-head">新建自定义模板</div>
+              <div class="cfg-add-head" id="docTplFormTitle">新建自定义模板</div>
               <div class="reqdoc-dlg-form doc-tpl-form">
                 <label class="reqdoc-dlg-field">
                   <span>名称</span>
@@ -1827,6 +1835,7 @@
               </div>
               <div class="set-actions">
                 <button class="btn primary" type="button" id="docTplAddBtn">新建模板</button>
+                <button class="btn" type="button" id="docTplCancelEdit" hidden>取消编辑</button>
               </div>
             </div>
             <div class="reqdoc-dlg-foot">
@@ -1834,6 +1843,33 @@
             </div>
           </div>
         </div></div></div>
+
+        <!-- 批量导出：逐篇生成 Word / PDF，前端打成一个 ZIP；不新增服务端批量接口 -->
+        <div class="modal-layer" id="dlgReqDocBatch" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocBatchTitle">
+          <div class="sheet reqdoc-batch-sheet">
+            <div class="reqdoc-trash-head">
+              <h3 class="reqdoc-dlg-title" id="dlgReqDocBatchTitle">批量导出文档</h3>
+              <button class="icon-btn sm" type="button" id="reqDocBatchX" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg></button>
+            </div>
+            <p class="reqdoc-dlg-msg">勾选要导出的文档，逐篇生成后打包为 ZIP 下载；导出内容取自最近一次保存的版本。</p>
+            <div class="reqdoc-batch-bar">
+              <label class="reqdoc-batch-all"><input type="checkbox" id="reqDocBatchAll" /> 全选可见文档</label>
+              <span class="reqdoc-batch-count" id="reqDocBatchCount">已选 0 篇</span>
+              <span class="reqdoc-batch-sp"></span>
+              <label class="reqdoc-batch-fmt">格式
+                <select id="reqDocBatchFormat">
+                  <option value="docx">Word（.docx）</option>
+                  <option value="pdf">PDF（A4）</option>
+                </select>
+              </label>
+            </div>
+            <div class="reqdoc-batch-list" id="reqDocBatchList"></div>
+            <div class="reqdoc-dlg-foot">
+              <button class="btn" type="button" id="reqDocBatchCancel">取消</button>
+              <button class="btn primary" type="button" id="reqDocBatchOk">导出 ZIP</button>
+            </div>
+          </div>
+        </div>
 
         <!-- 文档回收站：删除的文档保留期由 app.trash.retain-days 决定，可恢复或彻底删除 -->
         <div class="modal-layer" id="dlgReqDocTrash" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocTrashTitle">
