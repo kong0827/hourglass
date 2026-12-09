@@ -226,7 +226,7 @@ try{
     const h3 = first("#reqDocReader .rrd-title-row h3");
     const meta = first("#reqDocReader .rrd-meta");
     const body = first("#reqDocReader .rrd-body");
-    const edit = first("#rrdBar .rrd-edit-cta") || first("#reqDocReader [data-rrd-edit]");
+    const edit = first("#reqDocReader .rrd-edit-cta") || first("#reqDocReader [data-rrd-edit]");
     const ibtns = [...document.querySelectorAll("#rrdBar .rrd-acts .ibtn")].filter(vis).map(b => style(b));
     const h2 = first("#reqDocReader .rrd-body h2");
     const h3b = first("#reqDocReader .rrd-body h3");

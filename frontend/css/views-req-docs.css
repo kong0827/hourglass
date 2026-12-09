@@ -842,10 +842,11 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 
 /* ---- 阅读：顶部阅读条 + 左侧文档树/大纲 + 右侧正文 ----
    目录宽度可拖动（--doc-tree-w，200–420，本机记忆），正文不再被大纲/评论默认挤占 */
-.reqdoc-split{--rrd-bar-h:44px;display:grid;grid-template-columns:var(--doc-tree-w,260px) 6px minmax(0,1fr);gap:10px;align-items:start;}
-/* 阅读工具条：横跨整行、脱离正文，固定在滚动容器顶部（页面滚动时始终可用） */
+.reqdoc-split{--rrd-bar-h:52px;display:grid;grid-template-columns:var(--doc-tree-w,260px) 6px minmax(0,1fr);gap:10px;align-items:start;}
+/* 阅读工具条：横跨整行、脱离正文，固定在滚动容器顶部（页面滚动时始终可用）；
+   高度与列表打开的文档页工具条一致（52px），动作按钮同为 30px 轻量图标 */
 .rrd-bar{grid-column:1/-1;position:sticky;top:-12px;z-index:30;display:flex;align-items:center;gap:10px;
-  height:var(--rrd-bar-h);padding:0 6px;margin:0 0 2px;background:var(--surface);border-bottom:1px solid var(--border);min-width:0;}
+  height:var(--rrd-bar-h);padding:0 8px;margin:0 0 2px;background:var(--surface);border-bottom:1px solid var(--border);min-width:0;}
 .rrd-bar[hidden]{display:none;}
 .rrd-bar .rrd-crumb{flex:1 1 auto;min-width:0;max-height:none;display:flex;align-items:center;gap:4px;
   overflow:hidden;white-space:nowrap;}
@@ -1044,14 +1045,16 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 }
 .rr-cmt-badge svg,.rs-cmt-badge svg{flex:none;}
 .rs-cmt-badge{margin-left:4px;padding:0 4px;line-height:14px;}
-.reqdoc-reader{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:0 0 30px;min-width:0;}
+/* 阅读正文与列表打开的文档页同一张无缝白纸：不再套带描边的圆角卡片 */
+.reqdoc-reader{border:0;border-radius:0;background:var(--surface);padding:0 0 30px;min-width:0;}
 .rrd-empty{padding:70px 24px;text-align:center;}
 .rrd-empty-title{font-size:16px;font-weight:600;color:var(--text);margin-bottom:6px;}
 .rrd-empty-text{font-size:13px;color:var(--text-3);line-height:1.6;}
 /* 标题不吸顶：只有页面级工具条常驻，标题与正文一起自然滚动；
-   就地编辑的「编辑中 / 放弃 / 完成」跟在标题行右侧，与阅读态「编辑」同一位置 */
-.rrd-head{background:var(--surface);border-bottom:1px solid var(--border);
-  padding:18px 24px 10px;margin:0 0 16px;border-radius:var(--r-md) var(--r-md) 0 0;}
+   就地编辑的「编辑中 / 放弃 / 完成」跟在标题行右侧，与阅读态「编辑」同一位置。
+   页头与列表打开的文档页一致：无分割线、30px 标题、标题下单独一行属性 */
+.rrd-head{background:var(--surface);border-bottom:0;
+  padding:28px 24px 4px;margin:0 0 8px;border-radius:0;}
 /* 页头内容与正文文字列同宽；--doc-w 是含左右各 24px 正文留白的版心容器宽 */
 .rrd-head > *{max-width:calc(var(--doc-w, 908px) - 48px);margin-left:auto;margin-right:auto;}
 .rrd-title-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;}
@@ -1067,7 +1070,10 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .rrd-perm-btn:hover{background:var(--surface-hover);color:var(--text);border-color:var(--border);}
 .rrd-perm-btn .doc-vis-chip{margin:0;}
 .rrd-acts{display:flex;align-items:center;gap:var(--space-2);flex-wrap:nowrap;}
+/* 标题下的属性行：正文元信息在左、可见范围 chip 在右，与文档页「字数 + 文档信息」同一行式 */
+.rrd-meta-row{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-top:8px;min-height:24px;}
 .rrd-meta{margin-top:6px;font-size:12px;color:var(--text-3);max-height:24px;overflow:hidden;}
+.rrd-meta-row .rrd-meta{margin-top:0;max-height:none;}
 /* 阅读页尾部：字数与阅读时长，放在正文之后、上一篇/下一篇之前 */
 .rrd-docstats{
   width:min(100%, var(--doc-w, 908px));margin:18px auto 0;padding:0 24px;
@@ -2387,16 +2393,17 @@ body.doc-cmt-open .ai-fab{display:none;}
    2) 评论侧栏去掉「卡片里再套卡片」：一条分隔线 + 平铺评论；
    3) 工具条、评论筛选与评论操作收敛到轻量按钮，减少描边与色块。 */
 
-/* 标题过长时徽标会折到第二行；「编辑」入口挂在吸顶工具条最右，滚动时始终可达 */
+/* 标题过长时徽标会折到第二行；「编辑」入口回到标题行右侧（原型 04 组合），
+   滚动时随标题滚出；进入就地编辑后「编辑中 / 放弃 / 完成」仍留在吸顶工具条保证可达 */
 #reqDocReader .rrd-title-row{align-items:flex-start;}
 #reqDocReader .rrd-title-row .rrd-cta-slot{flex:0 0 auto;display:flex;align-items:center;gap:6px;margin-left:auto;margin-top:2px;}
 /* 「编辑」不做实心大色块：浅主色底 + 主色描边 + 图标，和工具条的轻量按钮一致 */
-#rrdBar .rrd-acts .rrd-edit-cta{flex:0 0 auto;height:30px;padding:0 12px;border-radius:8px;
+#reqDocReader .rrd-title-row .rrd-edit-cta{flex:0 0 auto;height:30px;padding:0 12px;border-radius:8px;
   background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);box-shadow:none;}
-#rrdBar .rrd-acts .rrd-edit-cta:hover{background:var(--primary-soft);border-color:var(--primary);color:var(--primary-fg);}
-#rrdBar .rrd-acts .rrd-edit-cta:active{background:var(--primary-soft);border-color:var(--primary);}
-#rrdBar .rrd-acts .rrd-edit-cta svg{color:var(--primary-fg);}
-#rrdBar .rrd-acts .rrd-edit-cta:disabled{opacity:.55;}
+#reqDocReader .rrd-title-row .rrd-edit-cta:hover{background:var(--primary-soft);border-color:var(--primary);color:var(--primary-fg);}
+#reqDocReader .rrd-title-row .rrd-edit-cta:active{background:var(--primary-soft);border-color:var(--primary);}
+#reqDocReader .rrd-title-row .rrd-edit-cta svg{color:var(--primary-fg);}
+#reqDocReader .rrd-title-row .rrd-edit-cta:disabled{opacity:.55;}
 /* 就地编辑：标题不吸顶，随正文一起滚动；「编辑中 / 放弃 / 完成」继承「编辑」入口的位置，
    进出编辑时按钮不跳位；编辑态去掉页头分割线与下间距，让格式工具条紧贴 meta 行 */
 #reqDocReader.is-editing .rrd-head{border-bottom:0;margin-bottom:0;padding-bottom:8px;}
@@ -2412,6 +2419,9 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 工具条：图标按钮 30×30 点击区，分组线更轻，缩放不再是一块灰色胶囊 */
 #rrdBar .rrd-acts{gap:4px;align-items:center;}
 #rrdBar .rrd-acts .ibtn{width:30px;height:30px;border-radius:8px;color:var(--text-2);}
+/* 「评论 / 收藏」首访带文字：点过任一个后收为纯图标 */
+#rrdBar .rrd-acts .ibtn.has-tx{width:auto;min-width:30px;gap:5px;padding:0 8px;}
+#rrdBar .rrd-acts .ibtn .ibtn-tx{font-size:12px;line-height:1;white-space:nowrap;}
 #rrdBar .rrd-acts .ibtn:hover{background:var(--surface-hover);color:var(--text);}
 /* 评论按钮按下态：与侧栏开合同步，明确当前是否在看评论 */
 #rrdBar .rrd-acts .ibtn[aria-pressed="true"]{background:var(--primary-soft);color:var(--primary-fg);}
@@ -2422,6 +2432,15 @@ body.doc-cmt-open .ai-fab{display:none;}
 #rrdBar .rrd-acts .doc-zoom button:hover{background:var(--surface-hover);color:var(--text);}
 #rrdBar .rrd-acts .doc-zoom button[data-doc-zoom="reset"]{min-width:48px;}
 #rrdBar .rrd-acts .doc-zoom svg{width:15px;height:15px;}
+/* AI 入口与列表文档页一致：图标 + 小下拉箭头 */
+#rrdBar .rrd-acts .rrd-ai-btn{width:auto;padding:0 6px;gap:1px;}
+#rrdBar .rrd-acts .rrd-ai-btn .ai-caret{display:inline-grid;place-items:center;margin-left:0;color:var(--text-3);}
+#rrdBar .rrd-acts .rrd-ai-btn .ai-caret svg{width:11px;height:11px;}
+/* 发布状态 chip：沿用编辑页口径（已发布绿 / 草稿中性），从标题行挪进工具条 */
+#rrdBar .rrd-acts .reqdoc-pub-chip{height:26px;padding:0 9px;font-size:12px;}
+#rrdBar .rrd-acts .reqdoc-pub-chip.is-draft{background:var(--surface-sunken);border-color:var(--border);color:var(--text-2);}
+#rrdBar .rrd-more-menu .menu-item.is-fav{color:var(--primary-fg);}
+#rrdBar .rrd-more-menu .menu-item.is-fav svg{fill:currentColor;}
 
 /* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条 */
 #reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
@@ -2615,57 +2634,32 @@ body.doc-cmt-open .ai-fab{display:none;}
   .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
   .reqdoc-split-tree{height:auto;max-height:44vh;position:static;}
   .rs-tree-resizer{display:none;}
-  /* 窄屏动作区横向滚动：主动作「编辑」排到最前，保证首屏可见；标题行只留给就地编辑的回退操作 */
-  .rrd-bar .rrd-acts .rrd-edit-cta{order:-1;margin-right:2px;}
+  /* 窄屏动作区横向滚动；「编辑」在标题行右侧常驻，不在动作区抢位 */
   .rrd-bar .rrd-acts{margin-left:0;flex:1 1 auto;min-width:0;justify-content:flex-start;
     overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;}
   .rrd-bar .rrd-acts::-webkit-scrollbar{display:none;}
   /* 标题区在窄屏让出左右留白给正文 */
-  .rrd-head{padding:14px 16px 10px;}
+  .rrd-head{padding:18px 16px 4px;}
 }
 
-/* ===== 2026-12-08 阅读页顶部收敛（A 收起页头 + C 紧凑标题） =====
+/* ===== 2026-12-08 阅读页顶部收敛（A 收起页头） =====
    原型：docs/preview/文档阅读-顶部收敛-原型-2026-12-08.html（04 组合）
-   A：打开文档后页头让位，返回文档列表挪到阅读工具条最左；
-   C：阅读态标题 22px 与 meta 同行，标题块 104 → 46；就地编辑保持原样。 */
+   A：打开文档后页头让位，返回文档列表挪到阅读工具条最左。
+   2026-12-09 起阅读态改为与列表打开的文档页同一套：52px 工具条、30px 标题 + 属性行、
+   无描边白页；C 的 22px 紧凑标题与同行 meta 已回退（见下方「阅读页对齐文档页」）。 */
 body.doc-reader-open .pagehead{display:none;}
 .rrd-bar-back{flex:0 0 auto;width:28px;height:28px;display:grid;place-items:center;padding:0;
   border:0;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
 .rrd-bar-back:hover{background:var(--surface-hover);color:var(--text);}
 .rrd-bar-back:focus-visible{outline:2px solid var(--primary-border);outline-offset:1px;}
 
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head{
-  --rrd-head-w:calc(var(--doc-w, 908px) - 48px);
-  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;
-  padding:8px max(24px, calc((100% - var(--rrd-head-w)) / 2));
-  container-type:inline-size;
-}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head > *{max-width:none;margin-left:0;margin-right:0;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{grid-column:1;align-items:center;gap:8px;flex-wrap:nowrap;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row h3{
-  font-size:22px;line-height:1.3;gap:6px;flex-wrap:nowrap;overflow:hidden;
-}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-perm-btn{height:18px;padding:0 6px;font-size:10px;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-perm-btn svg{width:10px;height:10px;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-cta-slot{margin-top:0;}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-meta{
-  grid-column:2;margin:0;max-height:none;min-width:0;max-width:420px;
-  font-size:11.5px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-}
-body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-stale{grid-column:1/-1;}
-/* meta 是长句（类型 · 负责人 · 状态 · 更新时间 · 工作项），正文区被评论栏压窄时先隐藏它，
-   否则 auto 列会按 max-content 抢占宽度，把标题挤到看不见 */
-@container (max-width:620px){
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-meta{display:none;}
-}
-@media (max-width:1240px){
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head{grid-template-columns:minmax(0,1fr);}
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-meta{display:none;}
-}
-@media (max-width:760px){
-  body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head{padding:10px 16px;}
-}
+/* ===== 2026-12-09 阅读页对齐列表打开的文档页 =====
+   正文从带描边的圆角卡片改为无缝白页；标题 30px、属性独占一行并带可见范围；
+   工具条 52px，返回/面包屑/AI/大纲/评论/状态/更多与文档页同序，
+   缩放与版心属阅读专有能力保留；历史/收藏/沉浸/导出 Markdown 收进「更多」 */
+body.doc-reader-open #view-requirements{background:var(--surface);}
+body.doc-reader-open .reqdoc-reader{border:0;box-shadow:none;}
+body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-title-row{align-items:center;}
 /* 页头让出的 57px 补给定高面板，否则目录/评论卡片底部比改动前多出一截空白；窄屏面板改自适应高度，不参与 */
 @media (min-width:761px){
   body.doc-reader-open .reqdoc-split-tree,
@@ -2707,7 +2701,7 @@ body.doc-reader-open #reqDocReader:not(.is-editing) .rrd-head .rrd-stale{grid-co
 }
 .rds-row b{font-weight:600;color:var(--text);}
 .rds-row .link-btn{margin-left:auto;}
-.reqdoc-share-body .tip{margin:6px 0 0;font-size:12px;color:var(--text-3);line-height:1.55;}
+.reqdoc-share-body .rds-tip{margin:6px 0 0;font-size:12px;color:var(--text-3);line-height:1.55;}
 .rds-locked{
   padding:14px 16px;border:1px dashed var(--border);border-radius:var(--r-md);
   font-size:13px;line-height:1.6;color:var(--text-2);

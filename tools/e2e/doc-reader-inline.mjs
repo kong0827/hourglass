@@ -227,6 +227,7 @@ try{
       permBtn: !!rd.querySelector(".rrd-perm-btn"),
       editCta: (() => { const b = document.querySelector(".rrd-edit-cta"); return b ? b.textContent.trim() : ""; })(),
       editCtaInBar: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!(b && b.closest("#rrdBar")); })(),
+      editCtaInHead: (() => { const b = document.querySelector(".rrd-edit-cta"); return !!(b && b.closest(".rrd-title-row")); })(),
       resizer: !!rz && rz.getClientRects().length > 0,
       treeW: split ? split.style.getPropertyValue("--doc-tree-w").trim() : "",
       treeWvar: getComputedStyle(split).getPropertyValue("--doc-tree-w").trim(),
@@ -242,8 +243,8 @@ try{
   assert(layout.bodyW >= 720, "1440 评论收起时正文不小于 720（实际 " + layout.bodyW + "）");
   assert(layout.resizer && layout.treeWvar === "260px", "左树分隔条存在且默认 260px");
   assert(layout.commentBtn, "评论入口仍在工具栏");
-  assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0 && layout.editCtaInBar,
-    "可见范围 chip 在标题旁、吸顶工具条有「编辑」按钮（实际「" + layout.editCta + "」在工具条：" + layout.editCtaInBar + "）");
+  assert(layout.permBtn && layout.editCta.indexOf("编辑") >= 0 && layout.editCtaInHead && !layout.editCtaInBar,
+    "可见范围 chip 与「编辑」都在标题行右侧（实际「" + layout.editCta + "」在标题行：" + layout.editCtaInHead + "）");
   assert(layout.tocInPanel && layout.tocTab, "大纲在左栏「目录 / 大纲」页签里，正文不再被挤占");
   /* 评论改为按需展开：点工具栏入口后再检查并排宽度与评论内容 */
   await click("#rrdCommentsBtn");
@@ -361,15 +362,15 @@ try{
   assert(stuck.headTop < stuck.barTop - 4, "标题不吸顶，滚动后随正文滚出（标题顶 " + stuck.headTop + " < 工具条顶 " + stuck.barTop + "）");
   assert(stuck.pTop <= stuck.barBottom, "正文滚到工具条下方，不再出现在工具条上方（" + stuck.pTop + " ≤ " + stuck.barBottom + "）");
   assert(stuck.panelTop >= stuck.barBottom, "左侧页签贴在工具条下方（" + stuck.panelTop + " vs " + stuck.barBottom + "）");
-  const stickyCta = await evaluate(`(() => {
-    const b = document.querySelector("#rrdBar .rrd-edit-cta");
+  const ctaScrolled = await evaluate(`(() => {
+    const b = document.querySelector("#reqDocReader .rrd-edit-cta");
     if(!b) return null;
     const r = b.getBoundingClientRect(), bar = document.getElementById("rrdBar").getBoundingClientRect();
-    return { top: Math.round(r.top), bottom: Math.round(r.bottom),
+    return { inBar: !!b.closest("#rrdBar"), top: Math.round(r.top),
       barTop: Math.round(bar.top), barBottom: Math.round(bar.bottom) };
   })()`);
-  assert(stickyCta && stickyCta.top >= stickyCta.barTop - 1 && stickyCta.bottom <= stickyCta.barBottom + 1,
-    "滚动后「编辑」仍吸在工具条内（按钮 " + JSON.stringify(stickyCta) + "）");
+  assert(ctaScrolled && !ctaScrolled.inBar && ctaScrolled.top < ctaScrolled.barTop,
+    "「编辑」在标题行，随标题一起滚出工具条（按钮 " + JSON.stringify(ctaScrolled) + "）");
   await shot("sticky-bar");
   await setScroll(0);
   await sleep(200);
@@ -564,13 +565,14 @@ try{
   assert(await evaluate(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), "390 无横向溢出");
   assert(await evaluate(`(() => { const rz = document.getElementById("reqDocTreeResizer"); return !rz || rz.getClientRects().length === 0; })()`), "390 隐藏左树分隔条");
   const mobCta = await evaluate(`(() => {
-    const b = document.querySelector("#rrdBar .rrd-edit-cta");
+    const b = document.querySelector("#reqDocReader .rrd-edit-cta");
     if(!b) return null;
     const r = b.getBoundingClientRect();
-    return { left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth };
+    return { left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth,
+      inHead: !!b.closest(".rrd-title-row") };
   })()`);
-  assert(mobCta && mobCta.left >= 0 && mobCta.right <= mobCta.vw,
-    "390 「编辑」排在工具条最前且完整可见（" + JSON.stringify(mobCta) + "）");
+  assert(mobCta && mobCta.inHead && mobCta.left >= 0 && mobCta.right <= mobCta.vw,
+    "390 「编辑」在标题行右侧且完整可见（" + JSON.stringify(mobCta) + "）");
   await shot("mobile-390-reader");
   await enterInline();
   const mob = await evaluate(`(() => {

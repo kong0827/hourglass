@@ -307,7 +307,7 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
                 </div>
                 <div class="rds-row"><span>可见范围</span><b id="reqDocShareVis">—</b>
                   <button class="link-btn" type="button" id="reqDocShareVisBtn">调整</button></div>
-                <p class="tip" id="reqDocShareVisTip">草稿不按可见范围控制；发布后按「团队共享 / 指定成员 / 仅自己」生效。</p>
+                <p class="rds-tip" id="reqDocShareVisTip">草稿不按可见范围控制；发布后按「团队共享 / 指定成员 / 仅自己」生效。</p>
               </section>
               <section data-rds-pane="link" hidden>
                 <div class="rds-locked" id="reqDocShareLinkLocked" hidden></div>
