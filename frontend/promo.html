@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>沙漏 Hourglass · 产品一页纸</title>
 <script>
-  if (window.matchMedia('(max-width: 899px)').matches) {
+  // 竖屏视口用竖版海报：横版按宽缩放会把正文字压到不可读
+  if (window.innerHeight > window.innerWidth) {
     location.replace('promo-portrait.html');
   }
 </script>
