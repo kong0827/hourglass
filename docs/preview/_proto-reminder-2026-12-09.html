@@ -1,0 +1,1319 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>定时提醒与 AI 代设提醒 · 原型 2026-12-09</title>
+<style>
+  :root{
+    --bg:#F5F6F8; --surface:#FFFFFF; --sunken:#F2F4F7; --hover:#F5F7FA;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#1F2329; --text-2:#4E5969; --text-3:#6B7785; --text-4:#98A2B3;
+    --primary:#3370FF; --primary-hover:#245BDB; --primary-soft:#EEF3FF; --primary-border:#C9D8FF;
+    --green:#389E0D; --green-soft:#F0F9EB; --green-border:#C6E8B3;
+    --orange:#D48806; --orange-soft:#FFF7E6; --orange-border:#F5D9A6;
+    --red:#CF1322; --red-soft:#FFF1F0; --red-border:#FFCCC7;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:14px;
+    --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+    --shadow-sm:0 2px 6px rgba(16,24,40,.08);
+    --shadow-lg:0 18px 48px rgba(16,24,40,.18);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  }
+  body[data-theme="dark"]{
+    --bg:#101317; --surface:#191C21; --sunken:#14171B; --hover:#232830;
+    --border:#2B3037; --border-strong:#3A4048;
+    --text:#E6E8EB; --text-2:#A9B0BB; --text-3:#7D8694; --text-4:#6B7280;
+    --primary:#5B8DFF; --primary-hover:#7BA5FF; --primary-soft:rgba(91,141,255,.15); --primary-border:rgba(91,141,255,.42);
+    --green:#6ABF4B; --green-soft:rgba(106,191,75,.14); --green-border:rgba(106,191,75,.36);
+    --orange:#E0A33A; --orange-soft:rgba(224,163,58,.14); --orange-border:rgba(224,163,58,.36);
+    --red:#F06B6B; --red-soft:rgba(240,107,107,.14); --red-border:rgba(240,107,107,.36);
+    --shadow-xs:0 1px 2px rgba(0,0,0,.35);
+    --shadow-sm:0 2px 8px rgba(0,0,0,.4);
+    --shadow-lg:0 20px 60px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box;}
+  [hidden]{display:none !important;}
+  html,body{margin:0;height:100%;}
+  body{font-family:var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;overflow:hidden;}
+  button{font-family:inherit;cursor:pointer;}
+  input,select,textarea{font-family:inherit;}
+  svg{display:block;}
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{height:52px;flex:none;display:flex;align-items:center;gap:14px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);z-index:10;}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;letter-spacing:.2px;}
+  .logo{width:24px;height:24px;border-radius:7px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;}
+  .scenario-tabs{display:flex;gap:2px;background:var(--sunken);border-radius:9px;padding:3px;}
+  .scenario-tabs button{border:none;background:transparent;color:var(--text-3);font-size:12.5px;font-weight:500;padding:5px 11px;border-radius:7px;display:flex;align-items:center;gap:5px;}
+  .scenario-tabs button:hover{color:var(--text);}
+  .scenario-tabs button.active{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .tab-n{font-size:10.5px;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--primary);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:600;}
+  .topbar .sp{flex:1;}
+  .tb-ico{position:relative;width:30px;height:30px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--text-3);}
+  .tb-ico:hover{background:var(--hover);color:var(--text-2);}
+  .dot{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--red);color:#fff;font-size:9.5px;display:flex;align-items:center;justify-content:center;border:2px solid var(--surface);}
+  .avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,#3370FF,#7B9FFF);color:#fff;font-size:11px;font-weight:600;display:flex;align-items:center;justify-content:center;}
+
+  .hintbar{flex:none;height:32px;display:flex;align-items:center;gap:8px;padding:0 18px;background:var(--primary-soft);border-bottom:1px solid var(--primary-border);color:var(--text-2);font-size:11.5px;}
+  .hintbar b{color:var(--primary);font-weight:600;}
+  .hintbar .sp{flex:1;}
+  .hintbar kbd{font-family:inherit;background:var(--surface);border:1px solid var(--primary-border);border-radius:4px;padding:1px 5px;font-size:10.5px;color:var(--text-2);}
+
+  /* ---------- 场景容器 ---------- */
+  .stage{flex:1;min-height:0;overflow:auto;}
+  .scene{display:none;min-height:100%;}
+  .scene.active{display:block;}
+  .page{max-width:1180px;margin:0 auto;padding:20px 28px 90px;}
+  .crumb{font-size:11.5px;color:var(--text-4);margin-bottom:12px;display:flex;align-items:center;gap:6px;}
+  .crumb b{color:var(--text-2);font-weight:500;}
+
+  .obj-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:16px 18px 14px;box-shadow:var(--shadow-xs);}
+  .obj-head{display:flex;align-items:flex-start;gap:10px;}
+  .obj-title-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+  .obj-title-wrap h1{margin:0;font-size:19px;line-height:1.35;letter-spacing:.1px;font-weight:650;}
+  .obj-kind{flex:none;font-size:11px;font-weight:600;padding:2px 7px;border-radius:5px;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border);}
+  .obj-kind.k-task{background:var(--green-soft);color:var(--green);border-color:var(--green-border);}
+  .obj-kind.k-doc{background:var(--orange-soft);color:var(--orange);border-color:var(--orange-border);}
+  .obj-actions{display:flex;gap:6px;flex:none;align-items:center;}
+
+  .btn{height:29px;padding:0 11px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:12px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;}
+  .btn:hover{background:var(--hover);}
+  .btn.soft{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary);}
+  .btn.soft:hover{background:color-mix(in srgb,var(--primary-soft) 65%,var(--surface));}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  .btn.primary:hover{background:var(--primary-hover);}
+  .btn.ghost{border-color:transparent;background:transparent;}
+  .btn.ghost:hover{background:var(--sunken);}
+  .btn.sm{height:26px;font-size:11.5px;padding:0 9px;}
+  .btn[disabled]{opacity:.5;cursor:default;}
+  .mini-n{font-size:10.5px;color:var(--text-4);}
+  .badge{min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--primary);color:#fff;font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;}
+  .remind-entry.has-remind{border-color:var(--primary-border);}
+
+  .obj-meta{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-3);}
+  .obj-meta b{color:var(--text-2);font-weight:500;}
+  .pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunken);color:var(--text-2);}
+  .pill-blue{background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border);}
+  .pill-green{background:var(--green-soft);color:var(--green);border:1px solid var(--green-border);}
+
+  .obj-layout{display:grid;grid-template-columns:minmax(0,1fr) 304px;gap:16px;margin-top:16px;align-items:start;}
+  .block{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:18px 20px;box-shadow:var(--shadow-xs);}
+  .block h3{margin:0 0 8px;font-size:13px;font-weight:650;}
+  .block h3:not(:first-child){margin-top:20px;}
+  .block p{margin:0 0 10px;font-size:13px;line-height:1.8;color:var(--text-2);}
+  .block ul{margin:0 0 4px;padding-left:18px;font-size:13px;line-height:1.9;color:var(--text-2);}
+  .kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 18px;margin:2px 0 4px;}
+  .kv div{font-size:12px;color:var(--text-4);}
+  .kv b{display:block;margin-top:3px;font-size:13px;color:var(--text);font-weight:550;}
+  .activity{display:flex;flex-direction:column;gap:9px;margin-top:4px;}
+  .act-row{display:flex;gap:8px;font-size:12px;color:var(--text-3);line-height:1.6;}
+  .act-dot{width:6px;height:6px;border-radius:50%;background:var(--border-strong);margin-top:6px;flex:none;}
+  .act-row b{color:var(--text-2);font-weight:550;}
+  .comment-box{display:flex;align-items:center;gap:8px;margin-top:20px;padding-top:16px;border-top:1px solid var(--border);}
+  .avatar-sm{width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#3370FF,#7B9FFF);color:#fff;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center;flex:none;}
+  .comment-input{flex:1;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:12px;padding:0 10px;outline:none;}
+  .comment-input:focus{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-soft) 60%,transparent);}
+
+  .side-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;box-shadow:var(--shadow-xs);}
+  .side-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .side-head h4{margin:0;font-size:12.5px;font-weight:650;flex:1;}
+  .link-btn{border:none;background:transparent;color:var(--primary);font-size:11.5px;padding:0;font-weight:500;}
+  .link-btn:hover{text-decoration:underline;}
+  .link-btn.danger{color:var(--red);}
+  .mini-list{display:flex;flex-direction:column;gap:8px;}
+  .mini-row{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);}
+  .mini-row:hover{border-color:var(--primary-border);background:color-mix(in srgb,var(--primary-soft) 30%,var(--surface));}
+  .mini-time{flex:none;font-size:11px;font-weight:600;color:var(--primary);line-height:1.5;width:62px;}
+  .mini-main{flex:1;min-width:0;}
+  .mini-main b{display:block;font-size:12px;font-weight:550;color:var(--text);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .mini-main span{display:block;margin-top:2px;font-size:11px;color:var(--text-4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .mini-x{flex:none;width:20px;height:20px;border:none;background:transparent;color:var(--text-4);border-radius:4px;display:flex;align-items:center;justify-content:center;}
+  .mini-x:hover{background:var(--sunken);color:var(--red);}
+  .mini-empty{padding:14px 10px;border:1px dashed var(--border-strong);border-radius:var(--r-sm);font-size:12px;color:var(--text-4);text-align:center;line-height:1.7;}
+  .side-foot{margin:10px 2px 0;font-size:11px;line-height:1.6;color:var(--text-4);}
+  .ai-inline{display:inline-flex;align-items:center;gap:4px;color:var(--primary);font-size:11.5px;font-weight:500;background:none;border:none;padding:0;}
+
+  /* ---------- 文档 ---------- */
+  .doc-toolbar{height:46px;display:flex;align-items:center;gap:8px;padding:0 18px;background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:4;}
+  .doc-bc{font-size:11.5px;color:var(--text-4);}
+  .doc-bc b{color:var(--text-2);font-weight:500;}
+  .doc-toolbar .sp{flex:1;}
+  .icon-tb{width:28px;height:28px;border:none;background:transparent;border-radius:6px;color:var(--text-3);display:inline-flex;align-items:center;justify-content:center;}
+  .icon-tb:hover{background:var(--sunken);color:var(--text-2);}
+  .doc-layout{display:flex;gap:20px;justify-content:center;align-items:flex-start;padding:24px 28px 90px;max-width:1120px;margin:0 auto;}
+  .paper{flex:1;max-width:720px;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:0 4px 18px rgba(16,24,40,.06);padding:40px 48px 48px;}
+  .paper h1{margin:0 0 8px;font-size:24px;line-height:1.35;font-weight:650;}
+  .paper-meta{font-size:11.5px;color:var(--text-4);margin-bottom:26px;display:flex;gap:12px;flex-wrap:wrap;}
+  .paper h2{font-size:15px;margin:24px 0 9px;font-weight:650;}
+  .paper p{font-size:13.5px;line-height:1.85;color:var(--text-2);margin:0 0 12px;}
+  .paper table{width:100%;border-collapse:collapse;font-size:12px;margin:6px 0 14px;}
+  .paper th,.paper td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--border);color:var(--text-2);}
+  .paper th{background:var(--sunken);font-weight:600;color:var(--text-3);}
+  .paper ul{padding-left:18px;font-size:13.5px;line-height:1.9;color:var(--text-2);margin:0 0 12px;}
+  .paper .mark{background:var(--primary-soft);color:var(--primary);border-radius:3px;padding:0 3px;}
+  .doc-rail{width:292px;flex:none;position:sticky;top:70px;}
+
+  /* ---------- 我的提醒 ---------- */
+  .page-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:16px;}
+  .page-head h1{margin:0 0 4px;font-size:20px;font-weight:650;}
+  .page-head p{margin:0;font-size:12px;color:var(--text-3);line-height:1.6;}
+  .page-head .sp{flex:1;}
+  .filter-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;}
+  .seg{display:inline-flex;background:var(--sunken);border-radius:var(--r-sm);padding:3px;gap:2px;}
+  .seg button{border:none;background:transparent;font-size:12px;color:var(--text-3);padding:5px 10px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text);font-weight:600;box-shadow:var(--shadow-xs);}
+  .filter-row .sp{flex:1;}
+  .select{height:29px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text-2);font-size:12px;padding:0 8px;}
+
+  .rem-group{margin-bottom:18px;}
+  .rem-group h3{margin:0 0 8px;font-size:11.5px;font-weight:600;color:var(--text-4);letter-spacing:.3px;display:flex;align-items:center;gap:8px;}
+  .rem-group h3::after{content:"";flex:1;height:1px;background:var(--border);}
+  .rem-card{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;margin-bottom:8px;box-shadow:var(--shadow-xs);}
+  .rem-card.sent{background:color-mix(in srgb,var(--surface) 70%,var(--sunken));}
+  .rem-card.sent .rem-title b{color:var(--text-3);}
+  .rem-time{flex:none;width:66px;text-align:left;}
+  .rem-time b{display:block;font-size:17px;font-weight:650;letter-spacing:.3px;font-variant-numeric:tabular-nums;}
+  .rem-time span{display:block;font-size:10.5px;color:var(--text-4);margin-top:1px;}
+  .rem-main{flex:1;min-width:0;}
+  .rem-title-row{display:flex;align-items:center;gap:7px;min-width:0;}
+  .rem-title-row b{font-size:13px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .kind-chip{flex:none;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--primary-soft);color:var(--primary);}
+  .kind-chip.k-task{background:var(--green-soft);color:var(--green);}
+  .kind-chip.k-doc{background:var(--orange-soft);color:var(--orange);}
+  .ai-tag{flex:none;font-size:9.5px;font-weight:600;padding:1px 5px;border-radius:4px;background:var(--primary-soft);color:var(--primary);border:1px solid var(--primary-border);}
+  .rem-meta{margin-top:4px;font-size:11.5px;color:var(--text-4);line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .rem-meta b{color:var(--text-3);font-weight:500;}
+  .rem-act{flex:none;display:flex;align-items:center;gap:10px;}
+  .sent-tag{font-size:10.5px;color:var(--text-4);background:var(--sunken);border-radius:4px;padding:2px 6px;}
+  .empty-block{background:var(--surface);border:1px dashed var(--border-strong);border-radius:var(--r-lg);padding:46px 24px;text-align:center;}
+  .empty-block .empty-ico{width:42px;height:42px;border-radius:12px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;margin:0 auto 12px;}
+  .empty-block h4{margin:0 0 5px;font-size:13.5px;font-weight:600;}
+  .empty-block p{margin:0 0 14px;font-size:12px;color:var(--text-4);}
+
+  /* ---------- 底部演示条 ---------- */
+  .demo-bar{flex:none;height:38px;display:flex;align-items:center;gap:10px;padding:0 16px;background:var(--surface);border-top:1px solid var(--border);font-size:11.5px;color:var(--text-3);z-index:30;}
+  .demo-tag{font-size:10px;font-weight:700;letter-spacing:.5px;padding:2px 6px;border-radius:4px;background:var(--orange-soft);color:var(--orange);border:1px solid var(--orange-border);}
+  .demo-bar b{color:var(--text-2);font-weight:600;font-variant-numeric:tabular-nums;}
+  .demo-bar .sp{flex:1;}
+  .demo-tip{color:var(--text-4);}
+
+  /* ---------- 弹层 ---------- */
+  .mask{position:fixed;inset:0;background:rgba(16,24,40,.34);z-index:70;display:flex;align-items:center;justify-content:center;padding:20px;}
+  body[data-theme="dark"] .mask{background:rgba(0,0,0,.55);}
+  .modal{width:460px;max-width:100%;max-height:calc(100vh - 40px);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-lg);display:flex;flex-direction:column;overflow:hidden;}
+  .modal-head{display:flex;align-items:center;gap:9px;padding:14px 16px;border-bottom:1px solid var(--border);}
+  .modal-head h3{margin:0;font-size:14px;font-weight:650;}
+  .modal-head .sp{flex:1;}
+  .obj-chip{display:inline-flex;align-items:center;gap:5px;max-width:220px;font-size:11px;color:var(--text-2);background:var(--sunken);border-radius:5px;padding:2px 7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .modal-body{padding:16px;overflow:auto;}
+  .field{margin-bottom:16px;}
+  .field:last-child{margin-bottom:0;}
+  .field > label{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:var(--text-3);margin-bottom:7px;}
+  .field > label .opt{font-weight:400;color:var(--text-4);font-size:10.5px;}
+  .quick-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}
+  .chip{border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:11.5px;padding:4px 9px;border-radius:999px;}
+  .chip:hover{border-color:var(--primary-border);color:var(--primary);}
+  .chip.active{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary);font-weight:600;}
+  .time-row{display:flex;gap:8px;}
+  .input{height:32px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font-size:12.5px;padding:0 9px;outline:none;width:100%;}
+  .input:focus{border-color:var(--primary);box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-soft) 70%,transparent);}
+  .when-hint{margin:7px 0 0;font-size:11px;color:var(--text-4);line-height:1.6;}
+  .when-hint.warn{color:var(--orange);}
+  .when-hint.bad{color:var(--red);}
+  .people-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:30px;}
+  .person-chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 4px 0 3px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:11.5px;color:var(--text-2);}
+  .person-chip .pav{width:18px;height:18px;border-radius:50%;background:var(--primary-soft);color:var(--primary);font-size:9px;display:flex;align-items:center;justify-content:center;font-weight:600;}
+  .person-chip button{border:none;background:transparent;color:var(--text-4);width:16px;height:16px;border-radius:50%;display:flex;align-items:center;justify-content:center;padding:0;}
+  .person-chip button:hover{background:var(--sunken);color:var(--red);}
+  .person-add{height:26px;border:1px dashed var(--border-strong);background:transparent;color:var(--text-3);border-radius:999px;font-size:11px;padding:0 9px;display:inline-flex;align-items:center;gap:4px;}
+  .person-add:hover{border-color:var(--primary-border);color:var(--primary);}
+  .person-menu{position:absolute;margin-top:4px;width:250px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);box-shadow:var(--shadow-lg);padding:5px;z-index:5;}
+  .pm-title{font-size:10.5px;color:var(--text-4);padding:5px 8px 6px;font-weight:600;}
+  .pm-row{width:100%;border:none;background:transparent;display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;font-size:12px;color:var(--text-2);text-align:left;}
+  .pm-row:hover{background:var(--hover);}
+  .pm-row .pav{width:22px;height:22px;border-radius:50%;background:var(--primary-soft);color:var(--primary);font-size:10px;display:flex;align-items:center;justify-content:center;font-weight:600;flex:none;}
+  .pm-row .sp{flex:1;}
+  .pm-row .pm-sub{font-size:10.5px;color:var(--text-4);}
+  .pm-row.is-added .pm-sub{color:var(--primary);}
+  .pm-row[disabled]{opacity:.55;cursor:not-allowed;}
+  .pm-row[disabled] .pm-sub{color:var(--red);}
+  .modal-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--surface);}
+  .modal-foot .foot-hint{flex:1;font-size:10.5px;color:var(--text-4);line-height:1.5;}
+  .divider{height:1px;background:var(--border);margin:0 0 15px;}
+
+  /* ---------- AI 面板 ---------- */
+  .ai-fab{position:fixed;right:22px;bottom:56px;height:42px;padding:0 16px;border-radius:999px;border:none;background:var(--primary);color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;gap:7px;box-shadow:0 8px 24px rgba(51,112,255,.35);z-index:40;}
+  .ai-fab:hover{background:var(--primary-hover);}
+  .ai-panel{position:fixed;right:22px;bottom:56px;width:382px;height:min(620px,calc(100vh - 120px));background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-lg);display:flex;flex-direction:column;z-index:60;overflow:hidden;}
+  .ai-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);}
+  .ai-ico{width:26px;height:26px;border-radius:8px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;}
+  .ai-head b{font-size:13px;font-weight:650;}
+  .ai-head .sp{flex:1;}
+  .ai-sub{font-size:10.5px;color:var(--text-4);padding:0 14px 8px;}
+  .ai-log{flex:1;overflow:auto;padding:10px 14px 12px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,var(--surface) 0%,color-mix(in srgb,var(--sunken) 45%,var(--surface)) 100%);}
+  .ai-msg{max-width:88%;font-size:12px;line-height:1.65;padding:8px 10px;border-radius:10px;}
+  .ai-msg.me{align-self:flex-end;background:var(--primary);color:#fff;border-bottom-right-radius:3px;}
+  .ai-msg.bot{align-self:flex-start;background:var(--surface);border:1px solid var(--border);color:var(--text-2);border-bottom-left-radius:3px;}
+  .ai-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px;}
+  .ai-chip{border:1px solid var(--primary-border);background:var(--primary-soft);color:var(--primary);font-size:11px;padding:4px 8px;border-radius:999px;}
+  .ai-chip:hover{background:color-mix(in srgb,var(--primary-soft) 70%,var(--surface));}
+  .ai-plan{border:1px solid var(--primary-border);border-radius:11px;background:var(--surface);padding:10px;box-shadow:var(--shadow-sm);max-width:94%;align-self:flex-start;}
+  .ai-plan .plan-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--primary);margin-bottom:7px;}
+  .plan-row{display:flex;gap:8px;font-size:11.5px;line-height:1.7;}
+  .plan-row span{width:52px;flex:none;color:var(--text-4);}
+  .plan-row b{font-weight:550;color:var(--text-2);overflow-wrap:anywhere;}
+  .plan-actions{display:flex;gap:6px;margin-top:9px;}
+  .ai-plan.done{border-color:var(--green-border);background:var(--green-soft);}
+  .ai-plan.done .plan-head{color:var(--green);}
+  .ai-input-row{display:flex;gap:6px;padding:10px 12px;border-top:1px solid var(--border);}
+  .ai-input{flex:1;height:32px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-size:12px;padding:0 9px;outline:none;}
+  .ai-input:focus{border-color:var(--primary);}
+  .ai-send{height:32px;padding:0 12px;border:none;border-radius:8px;background:var(--primary);color:#fff;font-size:12px;font-weight:600;}
+  .ai-send:hover{background:var(--primary-hover);}
+
+  /* ---------- 通知抽屉 ---------- */
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:382px;max-width:92vw;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--shadow-lg);z-index:90;display:flex;flex-direction:column;}
+  .drawer-head{height:52px;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border);}
+  .drawer-head h3{margin:0;font-size:13.5px;font-weight:650;}
+  .drawer-head .sp{flex:1;}
+  .drawer-body{flex:1;overflow:auto;padding:8px 10px 20px;}
+  .notif-item{display:flex;gap:9px;padding:10px;border-radius:9px;border:1px solid transparent;}
+  .notif-item:hover{background:var(--hover);}
+  .notif-item.unread{background:color-mix(in srgb,var(--primary-soft) 40%,var(--surface));border-color:color-mix(in srgb,var(--primary-border) 55%,transparent);}
+  .n-ico{width:28px;height:28px;border-radius:8px;background:var(--sunken);color:var(--text-3);display:flex;align-items:center;justify-content:center;flex:none;}
+  .notif-item.unread .n-ico{background:var(--primary);color:#fff;}
+  .n-main{flex:1;min-width:0;}
+  .n-title{font-size:12px;font-weight:600;line-height:1.5;color:var(--text);}
+  .n-body{font-size:11.5px;line-height:1.6;color:var(--text-3);margin-top:2px;overflow-wrap:anywhere;}
+  .n-meta{font-size:10.5px;color:var(--text-4);margin-top:4px;display:flex;gap:8px;}
+  .n-meta .go{color:var(--primary);font-weight:500;}
+  .scrim{position:fixed;inset:0;background:rgba(16,24,40,.28);z-index:85;}
+
+  /* ---------- Toast ---------- */
+  .toast{position:fixed;left:50%;bottom:58px;transform:translateX(-50%) translateY(8px);background:#1F2329;color:#fff;font-size:12px;line-height:1.5;padding:9px 14px;border-radius:9px;box-shadow:var(--shadow-lg);z-index:120;opacity:0;pointer-events:none;transition:.18s;max-width:80vw;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  body[data-theme="dark"] .toast{background:#E6E8EB;color:#101317;}
+
+  @media (max-width: 900px){
+    .obj-layout,.doc-layout{grid-template-columns:1fr;display:flex;flex-direction:column;}
+    .doc-rail{width:100%;position:static;}
+    .page{padding:16px 14px 90px;}
+    .paper{padding:26px 22px;}
+    .scenario-tabs button{padding:5px 8px;font-size:11.5px;}
+    .hintbar{display:none;}
+    .demo-tip{display:none;}
+  }
+</style>
+</head>
+<body data-theme="light">
+
+<header class="topbar">
+  <div class="brand"><span class="logo">沙</span>沙漏</div>
+  <div class="scenario-tabs" id="scenarioTabs" role="tablist" aria-label="原型场景">
+    <button data-scene="demand" class="active" role="tab">需求详情</button>
+    <button data-scene="task" role="tab">工作项详情</button>
+    <button data-scene="doc" role="tab">文档阅读</button>
+    <button data-scene="reminders" role="tab">我的提醒 <span class="tab-n" id="tabRemindCount">0</span></button>
+  </div>
+  <div class="sp"></div>
+  <button class="tb-ico" id="themeBtn" title="切换深浅色" aria-label="切换深浅色">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.8 6.8 0 0 0 9.8 9.8Z"/></svg>
+  </button>
+  <button class="tb-ico" id="bellBtn" title="通知" aria-label="通知">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+    <span class="dot" id="bellDot">1</span>
+  </button>
+  <div class="avatar" title="孔祥劲">孔</div>
+</header>
+
+<div class="hintbar">
+  <span><b>原型</b> 在对象页点「提醒」，或在右下角 AI 助手说「两小时后提醒我」；底部可快进到提醒时间查看通知。</span>
+  <span class="sp"></span>
+  <span><kbd>需求 / 工作项 / 文档</kbd> 同一个提醒浮层，入口位置一致</span>
+</div>
+
+<main class="stage">
+  <!-- ============ 需求 ============ -->
+  <section class="scene active" data-scene="demand">
+    <div class="page">
+      <div class="crumb">需求池 <span>/</span> <b>结算页改版 · 支持多币种</b></div>
+      <div class="obj-card">
+        <div class="obj-head">
+          <div class="obj-title-wrap">
+            <span class="obj-kind">需求</span>
+            <h1>结算页改版 · 支持多币种</h1>
+          </div>
+          <div class="obj-actions">
+            <button class="btn">关注 <span class="mini-n">3</span></button>
+            <button class="btn soft remind-entry" data-obj="demand">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              提醒 <span class="badge" data-badge="demand" hidden>0</span>
+            </button>
+            <button class="btn" aria-label="更多">···</button>
+          </div>
+        </div>
+        <div class="obj-meta">
+          <span class="pill pill-blue">待排期</span>
+          <span>项目 <b>交易中台</b></span>
+          <span>负责人 <b>张三</b></span>
+          <span>提出人 <b>王五</b></span>
+          <span>期望交付 <b>12-20</b></span>
+          <span>优先级 <b>P1</b></span>
+        </div>
+      </div>
+
+      <div class="obj-layout">
+        <div class="block">
+          <h3>需求描述</h3>
+          <p>当前结算页只支持人民币。海外客户下单时需要人工改价，财务对账口径也不一致。本期把币种做成订单级属性，结算页展示原币金额与折算金额，支付渠道按币种路由。</p>
+          <p>范围只覆盖下单到支付成功；退款、对账报表沿用现有逻辑，不在本期改动。</p>
+          <h3>验收标准</h3>
+          <ul>
+            <li>支持 USD / EUR / JPY 三种币种下单，金额按当日汇率折算并留痕；</li>
+            <li>支付渠道不支持该币种时，结算页给出明确提示并阻断提交；</li>
+            <li>订单详情、支付回调和财务导出都能看到原币与折算金额。</li>
+          </ul>
+          <h3>最近动态</h3>
+          <div class="activity">
+            <div class="act-row"><span class="act-dot"></span><span><b>张三</b> 补充了验收标准 · 今天 11:20</span></div>
+            <div class="act-row"><span class="act-dot"></span><span><b>王五</b> 把优先级从 P2 调整为 P1 · 昨天 17:02</span></div>
+            <div class="act-row"><span class="act-dot"></span><span><b>李四</b> 关注了这条需求 · 12-07 09:40</span></div>
+          </div>
+          <div class="comment-box">
+            <span class="avatar-sm">孔</span>
+            <input class="comment-input" id="demandComment" placeholder="评论，输入 @AI助手 可直接代设提醒，例如「明天 9 点提醒张三」" />
+            <button class="btn" id="demandCommentSend">发送</button>
+          </div>
+        </div>
+
+        <aside class="side-card">
+          <div class="side-head">
+            <h4>这条需求的提醒</h4>
+            <button class="link-btn" data-obj="demand">设置</button>
+          </div>
+          <div class="mini-list" data-mini="demand"></div>
+          <p class="side-foot">到点后站内通知直达这条需求；也可在 AI 助手里一句话设置。</p>
+          <button class="ai-inline" data-ai-open>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>
+            让 AI 帮我设提醒
+          </button>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 工作项 ============ -->
+  <section class="scene" data-scene="task">
+    <div class="page">
+      <div class="crumb">工作项 <span>/</span> <b>支付回调超时重试</b></div>
+      <div class="obj-card">
+        <div class="obj-head">
+          <div class="obj-title-wrap">
+            <span class="obj-kind k-task">工作项</span>
+            <h1>支付回调超时重试</h1>
+          </div>
+          <div class="obj-actions">
+            <button class="btn">关注 <span class="mini-n">2</span></button>
+            <button class="btn soft remind-entry" data-obj="task">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              提醒 <span class="badge" data-badge="task" hidden>0</span>
+            </button>
+            <button class="btn" aria-label="更多">···</button>
+          </div>
+        </div>
+        <div class="obj-meta">
+          <span class="pill pill-green">进行中</span>
+          <span>项目 <b>交易中台</b></span>
+          <span>负责人 <b>李四</b></span>
+          <span>优先级 <b>P1</b></span>
+          <span>截止 <b>12-10</b></span>
+          <span>类型 <b>任务</b></span>
+        </div>
+      </div>
+
+      <div class="obj-layout">
+        <div class="block">
+          <h3>字段</h3>
+          <div class="kv">
+            <div>所属需求<b>结算页改版 · 支持多币种</b></div>
+            <div>分类<b>支付链路</b></div>
+            <div>影响版本<b>12.10 结算改造</b></div>
+            <div>开始日期<b>12-08</b></div>
+            <div>预计工时<b>6h</b></div>
+            <div>实际工时<b>3.5h</b></div>
+          </div>
+          <h3>描述</h3>
+          <p>网关回调在高峰期偶发超时，目前失败后不重试，订单会停在「支付中」。需要按指数退避重试 3 次，并把最终失败写入补偿队列，由定时任务每 10 分钟捞一次。</p>
+          <h3>子任务</h3>
+          <ul>
+            <li>补充回调幂等键，重复回调不重复入账（已完成）</li>
+            <li>重试策略与补偿队列（进行中）</li>
+            <li>联调与压测</li>
+          </ul>
+          <h3>最近动态</h3>
+          <div class="activity">
+            <div class="act-row"><span class="act-dot"></span><span><b>李四</b> 把状态从「待处理」改为「进行中」 · 今天 10:05</span></div>
+            <div class="act-row"><span class="act-dot"></span><span><b>张三</b> 关联了需求「结算页改版 · 支持多币种」 · 12-08 16:30</span></div>
+          </div>
+        </div>
+
+        <aside class="side-card">
+          <div class="side-head">
+            <h4>这个工作项的提醒</h4>
+            <button class="link-btn" data-obj="task">设置</button>
+          </div>
+          <div class="mini-list" data-mini="task"></div>
+          <p class="side-foot">工作项已有截止提醒；这里是额外的临时提醒，不会改变截止日。</p>
+          <button class="ai-inline" data-ai-open>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>
+            让 AI 帮我设提醒
+          </button>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 文档 ============ -->
+  <section class="scene" data-scene="doc">
+    <div class="doc-toolbar">
+      <div class="doc-bc">文档 <span>/</span> 交易中台 <span>/</span> <b>接口联调说明</b></div>
+      <div class="sp"></div>
+      <button class="icon-tb" title="搜索" aria-label="搜索"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      <button class="icon-tb" title="分享" aria-label="分享"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg></button>
+      <button class="btn soft remind-entry" data-obj="doc">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        提醒 <span class="badge" data-badge="doc" hidden>0</span>
+      </button>
+    </div>
+
+    <div class="doc-layout">
+      <article class="paper">
+        <h1>接口联调说明</h1>
+        <div class="paper-meta">
+          <span>空间文档 · 团队可见</span>
+          <span>更新于 12-08 17:02</span>
+          <span>作者 李四</span>
+        </div>
+        <h2>1. 联调范围</h2>
+        <p>本次联调覆盖结算页下单、支付回调、订单查询三个接口。币种作为订单属性透传，支付渠道按币种路由；不在本次范围内的是退款与对账导出。</p>
+        <h2>2. 环境与账号</h2>
+        <table>
+          <thead><tr><th>环境</th><th>地址</th><th>账号</th></tr></thead>
+          <tbody>
+            <tr><td>测试</td><td>https://pay-test.internal</td><td>trade_qa / 由李四提供</td></tr>
+            <tr><td>预发</td><td>https://pay-stg.internal</td><td>联调当日开通</td></tr>
+          </tbody>
+        </table>
+        <h2>3. 待确认</h2>
+        <ul>
+          <li><span class="mark">JPY 的最小金额单位</span>按 1 日元还是 0.01 日元处理，需要和财务确认；</li>
+          <li>渠道不支持币种时的错误码由谁定义；</li>
+          <li>回调重试期间订单状态是否对外展示「支付中」。</li>
+        </ul>
+        <p>以上三项确认后再进入联调，避免返工。</p>
+      </article>
+
+      <aside class="doc-rail side-card">
+        <div class="side-head">
+          <h4>这篇文档的提醒</h4>
+          <button class="link-btn" data-obj="doc">设置</button>
+        </div>
+        <div class="mini-list" data-mini="doc"></div>
+        <p class="side-foot">文档没有截止日；需要「明天联调前提醒我」时用这里。</p>
+        <button class="ai-inline" data-ai-open>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>
+          让 AI 帮我设提醒
+        </button>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ 我的提醒 ============ -->
+  <section class="scene" data-scene="reminders">
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>我的提醒</h1>
+          <p>到点后站内通知直达对象；提醒他人默认加发邮件，收件人可在个人偏好里关闭。</p>
+        </div>
+        <div class="sp"></div>
+        <button class="btn primary" id="newReminderBtn">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          新建提醒
+        </button>
+      </div>
+      <div class="filter-row">
+        <div class="seg" id="remindScope">
+          <button data-scope="mine" aria-pressed="true">我设置的</button>
+          <button data-scope="toMe" aria-pressed="false">提醒我的</button>
+        </div>
+        <div class="sp"></div>
+        <select class="select" id="statusFilter" aria-label="状态筛选">
+          <option value="all">全部状态</option>
+          <option value="pending">待提醒</option>
+          <option value="sent">已提醒</option>
+        </select>
+      </div>
+      <div id="mineList"></div>
+    </div>
+  </section>
+</main>
+
+<div class="demo-bar">
+  <span class="demo-tag">演示</span>
+  <span>当前时间 <b id="clockText">2026-12-09 14:20</b></span>
+  <button class="btn sm soft" id="fastForward">快进到下次提醒</button>
+  <button class="btn sm ghost" id="resetDemo">重置</button>
+  <span class="sp"></span>
+  <span class="demo-tip">对象页点「提醒」，或让右下角 AI 代设</span>
+</div>
+
+<!-- AI 入口 -->
+<button class="ai-fab" id="aiFab">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/></svg>
+  AI 助手
+</button>
+
+<aside class="ai-panel" id="aiPanel" hidden aria-label="AI 助手">
+  <div class="ai-head">
+    <span class="ai-ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/></svg></span>
+    <b>AI 助手</b>
+    <span class="sp"></span>
+    <button class="icon-tb" id="closeAi" aria-label="关闭 AI 助手"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="ai-sub">可以查对象、改字段，也能代设提醒。涉及他人的提醒会先出确认卡。</div>
+  <div class="ai-log" id="aiLog">
+    <div class="ai-msg bot">要我提醒你看哪条需求、工作项或文档？直接说时间和人就行，例如「两小时后提醒我」。</div>
+    <div class="ai-chips" id="aiChips">
+      <button class="ai-chip" data-ai-text="2 小时后提醒我看看当前这条">2 小时后提醒我</button>
+      <button class="ai-chip" data-ai-text="明天 9 点提醒张三看这份文档">明天 9 点提醒张三</button>
+      <button class="ai-chip" data-ai-text="这条需求还有哪些缺口">这条需求还有哪些缺口</button>
+    </div>
+  </div>
+  <div class="ai-input-row">
+    <input class="ai-input" id="aiInput" placeholder="告诉 AI：提醒谁、什么时候、看哪条" />
+    <button class="ai-send" id="aiSend">发送</button>
+  </div>
+</aside>
+
+<!-- 提醒设置浮层 -->
+<div class="mask" id="reminderMask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reminderTitle">
+    <div class="modal-head">
+      <h3 id="reminderTitle">设置提醒</h3>
+      <span class="obj-chip" id="objectChip"></span>
+      <span class="sp"></span>
+      <button class="icon-tb" id="closeRemindX" aria-label="关闭"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>什么时候 <span class="opt">到点后发通知</span></label>
+        <div class="quick-chips" id="quickChips">
+          <button class="chip" data-quick="2h">2 小时后</button>
+          <button class="chip" data-quick="today18">今天 18:00</button>
+          <button class="chip" data-quick="tomorrow9">明天 9:00</button>
+          <button class="chip" data-quick="nextMon9">下周一 9:00</button>
+        </div>
+        <div class="time-row">
+          <input class="input" type="datetime-local" id="whenInput" />
+        </div>
+        <p class="when-hint" id="whenHint"></p>
+      </div>
+      <div class="divider"></div>
+      <div class="field" style="position:relative">
+        <label>提醒谁 <span class="opt">默认我自己，可加项目成员</span></label>
+        <div class="people-box" id="peopleBox"></div>
+        <div class="person-menu" id="personMenu" hidden></div>
+        <p class="when-hint" id="peopleHint">对方必须能查看该对象；无权限成员不可选。</p>
+      </div>
+      <div class="divider"></div>
+      <div class="field">
+        <label>提醒内容</label>
+        <input class="input" id="titleInput" placeholder="默认对象标题" />
+        <textarea class="input" id="noteInput" rows="2" style="height:auto;padding:8px 9px;margin-top:8px;resize:vertical" placeholder="补充一句（可选，只出现在提醒文案里）"></textarea>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <span class="foot-hint" id="modalFootHint">提醒他人默认发站内和邮件，收件人可在个人偏好关闭邮件。</span>
+      <button class="btn ghost" id="remindCancel">取消</button>
+      <button class="btn primary" id="remindSave">设置提醒</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通知抽屉 -->
+<div class="scrim" id="notifScrim" hidden></div>
+<aside class="drawer" id="notifDrawer" hidden aria-label="通知中心">
+  <div class="drawer-head">
+    <h3>通知</h3>
+    <span class="tab-n" id="notifUnread">0</span>
+    <span class="sp"></span>
+    <button class="link-btn" id="markAllRead">全部已读</button>
+    <button class="icon-tb" id="closeNotifs" aria-label="关闭通知"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="drawer-body" id="notifList"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function pad(n){ return n < 10 ? "0" + n : "" + n; }
+
+  var OBJECTS = {
+    demand:{ kind:"需求", key:"demand", id:"D-1024", title:"结算页改版 · 支持多币种", project:"交易中台" },
+    task:{ kind:"工作项", key:"task", id:"T-2041", title:"支付回调超时重试", project:"交易中台" },
+    doc:{ kind:"文档", key:"doc", id:"DOC-88", title:"接口联调说明", project:"交易中台" }
+  };
+  var USERS = {
+    me:{ id:"me", name:"孔祥劲", short:"孔", self:true },
+    zhang:{ id:"zhang", name:"张三", short:"张" },
+    li:{ id:"li", name:"李四", short:"李" },
+    wang:{ id:"wang", name:"王五", short:"王", denied:true, reason:"无该项目查看权限" }
+  };
+
+  var clock = new Date(2026, 11, 9, 14, 20);
+  var seq = 20;
+  var reminders = [
+    { id:"r1", obj:"task", fireAt:new Date(2026,11,9,18,0), recipients:["me"],
+      title:"支付回调超时重试", note:"和网关确认重试上限", source:"manual", status:"pending", createdBy:"me" },
+    { id:"r2", obj:"demand", fireAt:new Date(2026,11,10,9,30), recipients:["me","zhang"],
+      title:"结算页改版 · 支持多币种", note:"评审前请张三确认多币种范围", source:"manual", status:"pending", createdBy:"me" },
+    { id:"r4", obj:"task", fireAt:new Date(2026,11,11,10,0), recipients:["me"],
+      title:"支付回调超时重试", note:"跟进补偿队列积压", source:"manual", status:"pending", createdBy:"zhang" },
+    { id:"r3", obj:"doc", fireAt:new Date(2026,11,8,17,0), recipients:["me"],
+      title:"接口联调说明", note:"联调前再看一遍待确认项", source:"assistant", status:"sent", createdBy:"me", firedAt:new Date(2026,11,8,17,0) }
+  ];
+  var notifs = [
+    { id:"n1", type:"版本发布", title:"版本 12.10 已进入发布准备", body:"发布检查还有 2 项提醒，负责人在发布台确认。", time:new Date(2026,11,9,10,12), read:false, obj:null }
+  ];
+
+  var currentScene = "demand";
+  var modalState = { objectKey:"demand", recipients:["me"], editingId:null, source:"manual" };
+  var scope = "mine";
+  var statusFilter = "all";
+
+  /* ---------- 时间格式 ---------- */
+  function fmtInput(d){
+    return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()) + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function fmtHM(d){ return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+  function fmtClock(d){ return d.getFullYear() + "-" + pad(d.getMonth()+1) + "-" + pad(d.getDate()) + " " + fmtHM(d); }
+  function dayLabel(d){
+    var base = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate());
+    var target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var diff = Math.round((target - base) / 86400000);
+    if(diff === 0) return "今天";
+    if(diff === 1) return "明天";
+    if(diff === -1) return "昨天";
+    if(diff > 1 && diff < 7) return "周" + "日一二三四五六".charAt(d.getDay());
+    return (d.getMonth()+1) + "月" + d.getDate() + "日";
+  }
+  function relLabel(d){
+    var mins = Math.round((d - clock) / 60000);
+    if(mins < 0) return "已过期";
+    if(mins < 60) return mins + " 分钟后";
+    if(mins < 1440){ return Math.max(1, Math.round(mins/60)) + " 小时后"; }
+    var days = Math.floor(mins / 1440);
+    if(days === 1) return "明天 " + fmtHM(d);
+    if(days < 7) return days + " 天后";
+    return (d.getMonth()+1) + "月" + d.getDate() + "日 " + fmtHM(d);
+  }
+  function receiverText(r){
+    return r.recipients.map(function(id){
+      return USERS[id] && USERS[id].self ? "我" : (USERS[id] ? USERS[id].name : id);
+    }).join("、");
+  }
+  function receiverShort(r){
+    return r.recipients.map(function(id){
+      return USERS[id] && USERS[id].self ? "你" : (USERS[id] ? USERS[id].name : id);
+    }).join("、");
+  }
+  function objChip(objKey){
+    var o = OBJECTS[objKey];
+    return '<span class="kind-chip k-' + o.key + '">' + o.kind + '</span>' + esc(o.title);
+  }
+
+  /* ---------- 通用 ---------- */
+  var toastTimer = null;
+  function toast(msg){
+    var el = $("#toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ el.classList.remove("show"); }, 2600);
+  }
+  function pendingFor(objKey){
+    return reminders.filter(function(r){ return r.obj === objKey && r.status === "pending"; })
+      .sort(function(a,b){ return a.fireAt - b.fireAt; });
+  }
+  function nextPending(){
+    return reminders.filter(function(r){ return r.status === "pending"; })
+      .sort(function(a,b){ return a.fireAt - b.fireAt; })[0] || null;
+  }
+
+  /* ---------- 渲染：角标 / 侧栏 ---------- */
+  function renderBadges(){
+    $$("[data-badge]").forEach(function(el){
+      var n = pendingFor(el.getAttribute("data-badge")).length;
+      el.textContent = n;
+      el.hidden = !n;
+      if(el.parentNode) el.parentNode.classList.toggle("has-remind", !!n);
+    });
+    var mine = reminders.filter(function(r){
+      return r.status === "pending" && r.recipients.indexOf("me") >= 0;
+    }).length;
+    $("#tabRemindCount").textContent = mine;
+  }
+  function renderMini(){
+    $$("[data-mini]").forEach(function(box){
+      var key = box.getAttribute("data-mini");
+      var list = pendingFor(key);
+      if(!list.length){
+        box.innerHTML = '<div class="mini-empty">暂无待提醒<br><button class="link-btn" data-mini-add="' + key + '">设一个</button></div>';
+        return;
+      }
+      box.innerHTML = list.map(function(r){
+        var main = r.note || ("提醒：" + OBJECTS[key].title);
+        return '<div class="mini-row">'
+          + '<div class="mini-time">' + dayLabel(r.fireAt) + '<br>' + fmtHM(r.fireAt) + '</div>'
+          + '<div class="mini-main"><b title="' + esc(main) + '">' + esc(main) + '</b>'
+          + '<span>' + esc(receiverText(r)) + '</span></div>'
+          + (r.createdBy === "me"
+              ? '<button class="mini-x" data-cancel="' + r.id + '" title="取消提醒" aria-label="取消提醒">'
+                + '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg>'
+                + '</button>'
+              : '')
+          + '</div>';
+      }).join("");
+    });
+  }
+
+  /* ---------- 渲染：我的提醒 ---------- */
+  function renderMine(){
+    var list = reminders.filter(function(r){
+      var okScope = scope === "mine" ? r.createdBy === "me" : r.recipients.indexOf("me") >= 0;
+      var okStatus = statusFilter === "all" || r.status === statusFilter;
+      return okScope && okStatus;
+    });
+    var pending = list.filter(function(r){ return r.status === "pending"; })
+      .sort(function(a,b){ return a.fireAt - b.fireAt; });
+    var sent = list.filter(function(r){ return r.status === "sent"; })
+      .sort(function(a,b){ return b.fireAt - a.fireAt; });
+
+    var html = "";
+    var groups = {};
+    pending.forEach(function(r){
+      var key = new Date(r.fireAt.getFullYear(), r.fireAt.getMonth(), r.fireAt.getDate()).getTime();
+      (groups[key] = groups[key] || []).push(r);
+    });
+    Object.keys(groups).sort(function(a,b){ return a - b; }).forEach(function(key){
+      var arr = groups[key];
+      html += '<div class="rem-group"><h3>' + dayLabel(arr[0].fireAt) + '</h3>';
+      html += arr.map(remCard).join("");
+      html += '</div>';
+    });
+    if(sent.length && (statusFilter === "all" || statusFilter === "sent")){
+      html += '<div class="rem-group"><h3>已提醒</h3>' + sent.map(remCard).join("") + '</div>';
+    }
+    if(!html){
+      html = '<div class="empty-block">'
+        + '<div class="empty-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>'
+        + '<h4>没有符合条件的提醒</h4>'
+        + '<p>到对象详情点「提醒」，或让 AI 助手一句话设置。</p>'
+        + '<button class="btn primary" data-go-object>去需求里设一个</button>'
+        + '</div>';
+    }
+    $("#mineList").innerHTML = html;
+  }
+  function remCard(r){
+    var o = OBJECTS[r.obj];
+    var mine = r.createdBy === "me";
+    var actions;
+    if(r.status === "pending"){
+      actions = (mine
+          ? '<button class="link-btn" data-edit="' + r.id + '">改时间</button>'
+            + '<button class="link-btn danger" data-cancel="' + r.id + '">取消</button>'
+          : '<span class="sent-tag" title="只有设置人可以修改">' + esc(USERS[r.createdBy] ? USERS[r.createdBy].name : "他人") + ' 设置</span>')
+        + '<button class="link-btn" data-open-obj="' + r.obj + '">查看对象</button>';
+    }else{
+      actions = '<span class="sent-tag">已提醒</span>'
+        + '<button class="link-btn" data-again="' + r.id + '">再提醒一次</button>'
+        + '<button class="link-btn" data-open-obj="' + r.obj + '">查看对象</button>';
+    }
+    return '<div class="rem-card ' + r.status + '">'
+      + '<div class="rem-time"><b>' + fmtHM(r.fireAt) + '</b><span>' + dayLabel(r.fireAt) + '</span></div>'
+      + '<div class="rem-main">'
+      + '<div class="rem-title-row"><span class="kind-chip k-' + o.key + '">' + o.kind + '</span>'
+      + '<b title="' + esc(r.title) + '">' + esc(r.title) + '</b>'
+      + (r.source === "assistant" ? '<span class="ai-tag">AI 设置</span>' : '')
+      + '</div>'
+      + '<div class="rem-meta">提醒 <b>' + esc(receiverText(r)) + '</b>'
+      + (r.note ? ' · ' + esc(r.note) : '') + '</div>'
+      + '</div>'
+      + '<div class="rem-act">' + actions + '</div>'
+      + '</div>';
+  }
+
+  /* ---------- 渲染：通知 ---------- */
+  function renderNotifs(){
+    var unread = notifs.filter(function(n){ return !n.read; }).length;
+    $("#bellDot").textContent = unread;
+    $("#bellDot").hidden = !unread;
+    $("#notifUnread").textContent = unread;
+    $("#notifList").innerHTML = notifs.map(function(n){
+      return '<div class="notif-item ' + (n.read ? "" : "unread") + '" data-notif="' + n.id + '">'
+        + '<div class="n-ico">' + (n.type === "定时提醒"
+            ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+            : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>') + '</div>'
+        + '<div class="n-main"><div class="n-title">' + esc(n.title) + '</div>'
+        + '<div class="n-body">' + esc(n.body) + '</div>'
+        + '<div class="n-meta"><span>' + (n.type === "定时提醒" ? "定时提醒" : n.type) + ' · ' + fmtHM(n.time) + '</span>'
+        + (n.obj ? '<span class="go">查看对象</span>' : '') + '</div></div>'
+        + '</div>';
+    }).join("");
+  }
+
+  function renderAll(){
+    renderBadges();
+    renderMini();
+    renderMine();
+    renderNotifs();
+    $("#clockText").textContent = fmtClock(clock);
+  }
+
+  /* ---------- 场景切换 ---------- */
+  function switchScene(key){
+    currentScene = key;
+    $$("#scenarioTabs button").forEach(function(b){
+      b.classList.toggle("active", b.getAttribute("data-scene") === key);
+    });
+    $$(".scene").forEach(function(s){
+      s.classList.toggle("active", s.getAttribute("data-scene") === key);
+    });
+    if(key === "reminders") renderMine();
+    var stage = $(".stage");
+    if(stage) stage.scrollTop = 0;
+  }
+
+  /* ---------- 提醒浮层 ---------- */
+  function openModal(objKey, prefill){
+    prefill = prefill || {};
+    modalState = {
+      objectKey: objKey,
+      recipients: (prefill.recipients ? prefill.recipients.slice() : ["me"]),
+      editingId: prefill.editingId || null,
+      source: prefill.source || "manual"
+    };
+    var o = OBJECTS[objKey];
+    $("#objectChip").innerHTML = '<span class="kind-chip k-' + o.key + '">' + o.kind + '</span>' + esc(o.title);
+    $("#titleInput").value = prefill.title || o.title;
+    $("#noteInput").value = prefill.note || "";
+    var when = prefill.fireAt ? new Date(prefill.fireAt) : new Date(clock.getTime() + 2 * 3600 * 1000);
+    $("#whenInput").value = fmtInput(when);
+    $("#remindSave").textContent = modalState.editingId ? "保存修改" : "设置提醒";
+    $("#reminderTitle").textContent = modalState.editingId ? "修改提醒" : "设置提醒";
+    $("#modalFootHint").textContent = modalState.editingId
+      ? "修改后按新时间提醒；已提醒记录不受影响。"
+      : "提醒他人默认发站内和邮件，收件人可在个人偏好关闭邮件。";
+    $$("#quickChips .chip").forEach(function(c){ c.classList.remove("active"); });
+    renderPeople();
+    hidePersonMenu();
+    updateWhenHint();
+    $("#reminderMask").hidden = false;
+    setTimeout(function(){ $("#whenInput").focus(); }, 30);
+  }
+  function closeModal(){ $("#reminderMask").hidden = true; hidePersonMenu(); }
+
+  function renderPeople(){
+    var box = $("#peopleBox");
+    var chips = modalState.recipients.map(function(id){
+      var u = USERS[id] || { name:id, short:"?" };
+      return '<span class="person-chip"><span class="pav">' + esc(u.short) + '</span>' + esc(u.self ? "我" : u.name)
+        + '<button data-rm-person="' + id + '" aria-label="移除 ' + esc(u.name) + '">'
+        + '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg>'
+        + '</button></span>';
+    }).join("");
+    box.innerHTML = chips + '<button class="person-add" id="personAdd">+ 添加成员</button>';
+  }
+
+  function showPersonMenu(){
+    var menu = $("#personMenu");
+    var html = '<div class="pm-title">项目成员</div>';
+    Object.keys(USERS).forEach(function(id){
+      var u = USERS[id];
+      var added = modalState.recipients.indexOf(id) >= 0;
+      html += '<button class="pm-row ' + (added ? "is-added" : "") + '" data-person="' + id + '" ' + (u.denied ? "disabled" : "") + '>'
+        + '<span class="pav">' + esc(u.short) + '</span>'
+        + '<span>' + esc(u.name) + (u.self ? "（我）" : "") + '</span>'
+        + '<span class="sp"></span>'
+        + '<span class="pm-sub">' + (u.denied ? u.reason : (added ? "已添加" : "可提醒")) + '</span>'
+        + '</button>';
+    });
+    menu.innerHTML = html;
+    menu.hidden = false;
+  }
+  function hidePersonMenu(){ $("#personMenu").hidden = true; }
+
+  function updateWhenHint(){
+    var d = new Date($("#whenInput").value);
+    var hint = $("#whenHint");
+    hint.className = "when-hint";
+    if(isNaN(d.getTime())){
+      hint.textContent = "请选择提醒时间。";
+      return;
+    }
+    if(d <= clock){
+      hint.textContent = "这个时间已经过了，请选择晚于 " + fmtClock(clock) + " 的时间。";
+      hint.className = "when-hint bad";
+      return;
+    }
+    hint.textContent = "将于 " + fmtClock(d) + "（" + relLabel(d) + "）提醒。";
+  }
+
+  function applyQuick(kind){
+    var d;
+    if(kind === "2h") d = new Date(clock.getTime() + 2 * 3600 * 1000);
+    if(kind === "today18") d = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate(), 18, 0);
+    if(kind === "tomorrow9") d = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + 1, 9, 0);
+    if(kind === "nextMon9"){
+      var add = (8 - clock.getDay()) % 7;
+      if(add === 0) add = 7;
+      d = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + add, 9, 0);
+    }
+    if(!d) return;
+    $("#whenInput").value = fmtInput(d);
+    $$("#quickChips .chip").forEach(function(c){ c.classList.toggle("active", c.getAttribute("data-quick") === kind); });
+    updateWhenHint();
+  }
+
+  function saveReminder(){
+    var d = new Date($("#whenInput").value);
+    if(isNaN(d.getTime()) || d <= clock){
+      toast("请选择晚于当前时间的提醒时间");
+      updateWhenHint();
+      return;
+    }
+    if(!modalState.recipients.length){
+      toast("至少提醒一个人");
+      return;
+    }
+    var title = $("#titleInput").value.trim() || OBJECTS[modalState.objectKey].title;
+    var note = $("#noteInput").value.trim();
+    if(modalState.editingId){
+      var old = reminders.filter(function(r){ return r.id === modalState.editingId; })[0];
+      if(old){
+        old.fireAt = d; old.recipients = modalState.recipients.slice();
+        old.title = title; old.note = note;
+        toast("已改为 " + dayLabel(d) + " " + fmtHM(d) + " 提醒");
+      }
+    }else{
+      reminders.push({
+        id:"r" + (++seq), obj:modalState.objectKey, fireAt:d,
+        recipients:modalState.recipients.slice(), title:title, note:note,
+        source:modalState.source, status:"pending", createdBy:"me"
+      });
+      toast("已设置：" + relLabel(d) + "提醒" + receiverShort({recipients:modalState.recipients}));
+    }
+    renderAll();
+    closeModal();
+  }
+
+  function cancelReminder(id){
+    var r = reminders.filter(function(x){ return x.id === id; })[0];
+    if(!r) return;
+    if(r.createdBy !== "me"){ toast("只有设置人可以取消这条提醒"); return; }
+    reminders = reminders.filter(function(x){ return x.id !== id; });
+    renderAll();
+    toast("已取消提醒");
+  }
+
+  function openNotifs(){
+    $("#notifDrawer").hidden = false;
+    $("#notifScrim").hidden = false;
+  }
+  function closeNotifs(){
+    $("#notifDrawer").hidden = true;
+    $("#notifScrim").hidden = true;
+  }
+
+  function fireDue(){
+    var next = nextPending();
+    if(!next){ toast("没有待提醒的提醒了"); return; }
+    if(next.fireAt > clock) clock = new Date(next.fireAt);
+    next.status = "sent";
+    next.firedAt = new Date(clock);
+    var o = OBJECTS[next.obj];
+    notifs.unshift({
+      id:"n" + (++seq), type:"定时提醒",
+      title:"提醒：" + o.title,
+      body:(next.note ? next.note + " · " : "") + "由" + (next.createdBy === "me" ? "我" : (USERS[next.createdBy] ? USERS[next.createdBy].name : "同事")) + "设置，" + fmtClock(clock) + " 到点。",
+      time:new Date(clock), read:false, obj:next.obj
+    });
+    renderAll();
+    openNotifs();
+    toast("提醒已送达（模拟到点）");
+  }
+
+  /* ---------- AI ---------- */
+  var aiPlan = null;
+  function openAi(){
+    $("#aiPanel").hidden = false;
+    $("#aiFab").hidden = true;
+    setTimeout(function(){ $("#aiInput").focus(); }, 30);
+  }
+  function closeAi(){
+    $("#aiPanel").hidden = true;
+    $("#aiFab").hidden = false;
+  }
+  function aiScroll(){
+    var log = $("#aiLog");
+    log.scrollTop = log.scrollHeight;
+  }
+  function aiUser(text){
+    $("#aiChips").hidden = true;
+    var div = document.createElement("div");
+    div.className = "ai-msg me";
+    div.textContent = text;
+    $("#aiLog").appendChild(div);
+    aiScroll();
+  }
+  function aiBot(text){
+    var div = document.createElement("div");
+    div.className = "ai-msg bot";
+    div.textContent = text;
+    $("#aiLog").appendChild(div);
+    aiScroll();
+  }
+  function aiPlanCard(plan){
+    aiPlan = plan;
+    var o = OBJECTS[plan.objKey];
+    var div = document.createElement("div");
+    div.className = "ai-plan";
+    div.id = "aiPlanCard";
+    div.innerHTML = '<div class="plan-head"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 4 4L19 6"/></svg>识别到 1 个操作 · 设置提醒</div>'
+      + '<div class="plan-row"><span>对象</span><b>' + esc(o.kind + " · " + o.title) + '</b></div>'
+      + '<div class="plan-row"><span>时间</span><b>' + fmtClock(plan.fireAt) + '（' + relLabel(plan.fireAt) + '）</b></div>'
+      + '<div class="plan-row"><span>提醒谁</span><b>' + esc(receiverText(plan)) + '</b></div>'
+      + '<div class="plan-row"><span>渠道</span><b>' + (plan.recipients.indexOf("me") >= 0 && plan.recipients.length === 1 ? "站内通知" : "站内 + 邮件") + '</b></div>'
+      + '<div class="plan-actions"><button class="btn primary sm" id="aiConfirm">确认设置</button>'
+      + '<button class="btn sm" id="aiAdjust">改一下</button></div>';
+    $("#aiLog").appendChild(div);
+    aiScroll();
+    $("#aiConfirm").addEventListener("click", function(){ confirmAiPlan(div); });
+    $("#aiAdjust").addEventListener("click", function(){
+      closeAi();
+      openModal(plan.objKey, {
+        fireAt:plan.fireAt, recipients:plan.recipients,
+        note:plan.note, source:"assistant"
+      });
+    });
+  }
+  function confirmAiPlan(card){
+    if(!aiPlan) return;
+    var plan = aiPlan;
+    if(plan.fireAt <= clock){ toast("这个时间已经过了，请改一下"); return; }
+    reminders.push({
+      id:"r" + (++seq), obj:plan.objKey, fireAt:new Date(plan.fireAt),
+      recipients:plan.recipients.slice(), title:OBJECTS[plan.objKey].title, note:plan.note || "",
+      source:"assistant", status:"pending", createdBy:"me"
+    });
+    card.classList.add("done");
+    card.innerHTML = '<div class="plan-head"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 4 4L19 6"/></svg>已设置</div>'
+      + '<div class="plan-row"><span>时间</span><b>' + fmtClock(plan.fireAt) + '</b></div>'
+      + '<div class="plan-row"><span>提醒</span><b>' + esc(receiverText(plan)) + '</b></div>';
+    renderAll();
+    aiBot("好，已设置。" + relLabel(plan.fireAt) + "提醒" + receiverShort(plan) + "。到点后会在通知里直达" + OBJECTS[plan.objKey].kind + "。");
+    toast("AI 已代设提醒");
+  }
+  function aiHandle(text){
+    aiUser(text);
+    setTimeout(function(){
+      var lower = text.replace(/\s+/g, "");
+      if(/缺口|覆盖|缺少/.test(text)){
+        aiBot("当前需求「结算页改版 · 支持多币种」还缺 1 个工作项：联调与压测；JPY 最小金额单位也未确认。要我明天 9 点提醒你跟进吗？");
+        return;
+      }
+      var objKey = currentScene === "reminders" ? "demand" : currentScene;
+      if(/文档/.test(text)) objKey = "doc";
+      if(/工作项|任务/.test(text)) objKey = "task";
+      if(/需求/.test(text)) objKey = "demand";
+
+      var fireAt = null;
+      if(/两小时后|2小时后|二小时后/.test(lower)){
+        fireAt = new Date(clock.getTime() + 2 * 3600 * 1000);
+      }else if(/明天.*9点|明天9点/.test(lower)){
+        fireAt = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + 1, 9, 0);
+      }else if(/明天.*9:00|明天9:00/.test(lower)){
+        fireAt = new Date(clock.getFullYear(), clock.getMonth(), clock.getDate() + 1, 9, 0);
+      }else if(/一小时后|1小时后/.test(lower)){
+        fireAt = new Date(clock.getTime() + 3600 * 1000);
+      }
+      if(!fireAt){
+        aiBot("要什么时候提醒？可以说「两小时后」「明天 9 点」，或者直接给我日期和时间。");
+        return;
+      }
+      var recipients = ["me"];
+      if(/张三/.test(text)) recipients = ["zhang"];
+      if(/李四/.test(text)) recipients = ["li"];
+      if(/我和张三|张三和我/.test(text)) recipients = ["me", "zhang"];
+      aiPlanCard({
+        objKey:objKey, fireAt:fireAt, recipients:recipients,
+        note:"来自 AI 助手：" + text.slice(0, 40)
+      });
+    }, 480);
+  }
+
+  /* ---------- 事件绑定 ---------- */
+  $("#scenarioTabs").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-scene]");
+    if(btn) switchScene(btn.getAttribute("data-scene"));
+  });
+
+  document.addEventListener("click", function(e){
+    var entry = e.target.closest("[data-obj]");
+    if(entry){
+      if(entry.classList.contains("remind-entry") || entry.classList.contains("link-btn")){
+        openModal(entry.getAttribute("data-obj"));
+      }
+    }
+    var miniAdd = e.target.closest("[data-mini-add]");
+    if(miniAdd) openModal(miniAdd.getAttribute("data-mini-add"));
+    var cancel = e.target.closest("[data-cancel]");
+    if(cancel) cancelReminder(cancel.getAttribute("data-cancel"));
+    var edit = e.target.closest("[data-edit]");
+    if(edit){
+      var r = reminders.filter(function(x){ return x.id === edit.getAttribute("data-edit"); })[0];
+      if(r) openModal(r.obj, { fireAt:r.fireAt, recipients:r.recipients, note:r.note, title:r.title, editingId:r.id });
+    }
+    var again = e.target.closest("[data-again]");
+    if(again){
+      var old = reminders.filter(function(x){ return x.id === again.getAttribute("data-again"); })[0];
+      if(old) openModal(old.obj, { fireAt:new Date(clock.getTime() + 2 * 3600 * 1000), recipients:old.recipients, note:old.note, title:old.title, source:"manual" });
+    }
+    var openObj = e.target.closest("[data-open-obj]");
+    if(openObj) switchScene(openObj.getAttribute("data-open-obj"));
+    var goObject = e.target.closest("[data-go-object]");
+    if(goObject) switchScene("demand");
+    var aiOpen = e.target.closest("[data-ai-open]");
+    if(aiOpen) openAi();
+    var rmPerson = e.target.closest("[data-rm-person]");
+    if(rmPerson){
+      var id = rmPerson.getAttribute("data-rm-person");
+      modalState.recipients = modalState.recipients.filter(function(x){ return x !== id; });
+      renderPeople();
+      if(!$("#personMenu").hidden) showPersonMenu();
+    }
+    var person = e.target.closest("[data-person]");
+    if(person && !person.disabled){
+      var pid = person.getAttribute("data-person");
+      if(USERS[pid] && USERS[pid].denied){ toast(USERS[pid].name + " 没有该对象的查看权限，不能接收提醒"); return; }
+      if(modalState.recipients.indexOf(pid) >= 0){
+        modalState.recipients = modalState.recipients.filter(function(x){ return x !== pid; });
+      }else{
+        modalState.recipients.push(pid);
+      }
+      renderPeople();
+      showPersonMenu();
+    }
+    if(e.target.closest("#personAdd")){ showPersonMenu(); }
+  });
+
+  $("#remindSave").addEventListener("click", saveReminder);
+  $("#remindCancel").addEventListener("click", closeModal);
+  $("#closeRemindX").addEventListener("click", closeModal);
+  $("#reminderMask").addEventListener("click", function(e){ if(e.target === this) closeModal(); });
+  $("#whenInput").addEventListener("input", function(){
+    $$("#quickChips .chip").forEach(function(c){ c.classList.remove("active"); });
+    updateWhenHint();
+  });
+  $("#quickChips").addEventListener("click", function(e){
+    var chip = e.target.closest("[data-quick]");
+    if(chip) applyQuick(chip.getAttribute("data-quick"));
+  });
+  $("#newReminderBtn").addEventListener("click", function(){ openModal("demand"); });
+
+  $("#remindScope").addEventListener("click", function(e){
+    var b = e.target.closest("button[data-scope]");
+    if(!b) return;
+    scope = b.getAttribute("data-scope");
+    $$("#remindScope button").forEach(function(x){ x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    renderMine();
+  });
+  $("#statusFilter").addEventListener("change", function(){
+    statusFilter = this.value;
+    renderMine();
+  });
+
+  $("#bellBtn").addEventListener("click", openNotifs);
+  $("#closeNotifs").addEventListener("click", closeNotifs);
+  $("#notifScrim").addEventListener("click", closeNotifs);
+  $("#markAllRead").addEventListener("click", function(){
+    notifs.forEach(function(n){ n.read = true; });
+    renderNotifs();
+    toast("通知已全部标记为已读");
+  });
+  $("#notifList").addEventListener("click", function(e){
+    var item = e.target.closest("[data-notif]");
+    if(!item) return;
+    var n = notifs.filter(function(x){ return x.id === item.getAttribute("data-notif"); })[0];
+    if(!n) return;
+    n.read = true;
+    renderNotifs();
+    if(n.obj){ closeNotifs(); switchScene(n.obj); }
+  });
+
+  $("#themeBtn").addEventListener("click", function(){
+    document.body.setAttribute("data-theme", document.body.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+
+  $("#fastForward").addEventListener("click", fireDue);
+  $("#resetDemo").addEventListener("click", function(){ location.reload(); });
+
+  $("#aiFab").addEventListener("click", openAi);
+  $("#aiFab").hidden = false;
+  $("#closeAi").addEventListener("click", closeAi);
+  $("#aiChips").addEventListener("click", function(e){
+    var chip = e.target.closest("[data-ai-text]");
+    if(chip) aiHandle(chip.getAttribute("data-ai-text"));
+  });
+  function sendAi(){
+    var v = $("#aiInput").value.trim();
+    if(!v) return;
+    $("#aiInput").value = "";
+    aiHandle(v);
+  }
+  $("#aiSend").addEventListener("click", sendAi);
+  $("#aiInput").addEventListener("keydown", function(e){ if(e.key === "Enter") sendAi(); });
+
+  function sendDemandComment(){
+    var input = $("#demandComment");
+    if(!input) return;
+    var v = input.value.trim();
+    if(!v){ input.focus(); return; }
+    input.value = "";
+    var clean = v.replace(/@AI助手/g, "").trim();
+    if(/提醒|小时后|明天|下周|点/.test(clean)){
+      openAi();
+      aiHandle(clean);
+    }else{
+      toast("评论已发送（原型不接评论接口）");
+    }
+  }
+  $("#demandCommentSend").addEventListener("click", sendDemandComment);
+  $("#demandComment").addEventListener("keydown", function(e){ if(e.key === "Enter") sendDemandComment(); });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
