@@ -1032,8 +1032,8 @@ function homeNextSteps(){
   var blockedPlan = plans.filter(function(p){ return p.checkVerdict === "block"; })[0];
   if(blockedPlan){
     list.push({ icon:"alert", tone:"warn", title:"发布计划「" + homePlanLabel(blockedPlan) + "」就绪检查未通过",
-      sub: num(blockedPlan.checkBlockers) ? num(blockedPlan.checkBlockers) + " 项未通过：补齐工作项或需求用例后重新检查，通过才能执行。"
-        : "覆盖版本的就绪检查有阻断项；通过后才能执行并记录发布。",
+      sub: num(blockedPlan.checkBlockers) ? num(blockedPlan.checkBlockers) + " 项未通过：补齐工作项或需求用例后重新检查；确属例外时也可在记录发布时填写偏差原因继续。"
+        : "覆盖版本的就绪检查有阻断项；可先处理，或在记录发布时填写偏差原因继续。",
       act:{ label:"去处理", tool:"plan" } });
   }
   var prod = homeProdRecords();
@@ -2653,7 +2653,7 @@ function plansPanel(){
     + '</div>';
   /* 入口常驻但写操作按权限隐藏：给一句话说明缺口与放开位置，避免只剩「怎么没有记录发布」的疑问 */
   var permNote = st.version && st.version.canPublish !== true
-    ? '<p class="hint vd-rel-perm">当前身份只能查看计划与发布事实；维护计划、记录发布需空间主 / 管理员或项目负责人，空间主 / 管理员也可在「设置 → 工作流 → 发布权限」放开项目可写成员。</p>'
+    ? '<p class="hint vd-rel-perm">当前身份只能查看计划与发布事实；发布权限跟随版本宿主项目：需空间主 / 管理员或该项目的负责人，空间主 / 管理员也可在「设置 → 工作流 → 发布权限」放开项目可写成员。</p>'
     : "";
   if(slot.error) return '<section class="panel vd-panel vd-rel-plans">' + head
     + '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>' + permNote + '</section>';

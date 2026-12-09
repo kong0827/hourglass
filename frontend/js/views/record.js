@@ -416,10 +416,11 @@ function affectsRows(){
   list.push(["结果口径", !isProd
     ? "只留" + releaseEnvironmentName(form.environment) + "环境事实，不计入生产发布"
     : form.result === "failed" ? "只留失败事实，不计入已上线"
-      : form.result === "rollback" ? "只留回滚事实，不计入已发布"
+      : form.result === "rollback" ? "撤销引用记录里对应工作项的已发布；版本不再全量交付时退回进行中，相关已完成计划同步重开"
         : form.result === "redeploy" ? "重部署：沿用已登记制品再次部署，不新增已发布工作项"
           : "计入「已发布」：本版本新增一次生产成功记录"]);
-  list.push(["计划收口", !plan ? "计划外记录不触发计划收口"
+  list.push(["计划收口", form.result === "rollback" ? "回滚成功后，版本不再全量交付时退回进行中，已完成计划同步重开"
+    : !plan ? "计划外记录不触发计划收口"
     : count > 1 ? "覆盖 " + count + " 个版本，全部生产成功后自动完成（已发 " + released + "/" + count + "）"
       : counts ? "本版本生产成功后，计划由发布记录自动收口为「已完成」"
         : "本版本生产成功后，计划由发布记录自动收口为「已完成」"]);
@@ -610,7 +611,7 @@ function explainError(msg, ex){
   if(ex && ex.code === 401) return { title:"登录已过期", detail:msg, hint:"刷新页面重新登录后再保存。", acts:[] };
   if(ex && ex.code === 403) return {
     title:"没有记录发布的权限", detail:msg,
-    hint:"记录发布需要空间主 / 管理员、项目负责人，或由管理员在「设置 → 工作流 → 发布权限」放开项目可写成员。", acts:[]
+    hint:"记录发布需要空间主 / 管理员、该版本宿主项目的负责人，或由管理员在「设置 → 工作流 → 发布权限」放开项目可写成员；发布权限跟随版本宿主项目。", acts:[]
   };
   if(ex && ex.code === 404) return {
     title:"找不到这个版本或计划", detail:msg,
@@ -1034,7 +1035,7 @@ function renderWorklist(){
 }
 function worklistEmptyHTML(){
   return '<div class="recw-empty"><b>当前没有待记录的版本</b>'
-    + '<p>所有版本都已收尾，或还没有开工的版本。已发布版本如需补记某个项目，去「项目集版本」在版本行点「补记发布」。</p>'
+    + '<p>所有版本都已收尾，或还没有开工的版本。部分发布的版本会继续留在清单里，直到覆盖项目全部补完；已全量发布的版本不再出现。</p>'
     + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-set>去项目集版本补记</button>'
     + '<button class="btn sm" type="button" data-rec-wl-back>去版本列表</button></div></div>';
 }

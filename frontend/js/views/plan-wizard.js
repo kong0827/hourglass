@@ -673,7 +673,7 @@ function step4HTML(){
   return '<div class="pw-pane"><div class="pw-hd"><h2>计划可以执行了吗？</h2>'
     + '<p>「未通过」需要处理或写明理由才能标为就绪；「警告」不阻塞，执行时会再次提示。</p></div>'
     + '<div class="pw-form">' + gapBarHTML() + banner + rows
-    + field("例外说明", '<textarea class="textarea" rows="2" id="pwfException" data-pw-field="exception" placeholder="例：运营配置随下个计划发布，本次仅验证开关读取……">' + esc(W.exception) + '</textarea>', false, "有未通过项但仍要标就绪时必填，会写入计划备注", "pwfException")
+    + field("例外说明（写入计划说明）", '<textarea class="textarea" rows="2" id="pwfException" data-pw-field="exception" placeholder="例：运营配置随下个计划发布，本次仅验证开关读取……">' + esc(W.exception) + '</textarea>', false, "有未通过项但仍要标就绪时必填，会以「例外说明」前缀追加到计划说明", "pwfException")
     + '</div></div>';
 }
 

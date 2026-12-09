@@ -15,27 +15,15 @@ import { buildUnitIndex, loadRepos } from "../lib/release-units.js";
 
 var host = null, layer = null, seq = 0, busy = false;
 var data = null, versions = [], records = [], recordsByVersion = {};
-var members = null;
 var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var unitIdx = null, unitIdxWait = null, openingNew = false;
-var nv = null, rel = null;
+var nv = null;
 var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: false };
 var lastSetId = "";
 var LOCAL_KEY = "hg.setVersions.set";
 var TAB_KEYS = ["versions", "plans", "records"];
 
 function pad(n){ return (n < 10 ? "0" : "") + n; }
-function localMinute(d){
-  d = d || new Date();
-  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
-    + "T" + pad(d.getHours()) + ":" + pad(d.getMinutes());
-}
-function idemKey(){
-  try{
-    if(window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
-  }catch(e){ /* 非安全上下文 */ }
-  return "sv-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
-}
 function readStoredSet(){
   try{ return localStorage.getItem(LOCAL_KEY) || ""; }catch(e){ return ""; }
 }
@@ -279,8 +267,8 @@ function covTaskCount(v){
 function pendingTaskCount(v){
   if(v.versionStatus === "closed" || v.versionStatus === "canceled") return 0;
   var cov = coverageOf(v);
-  if(v.versionStatus === "released"){
-    var remaining = cov.filter(function(c){ return !c.released; });
+  var remaining = cov.filter(function(c){ return !c.released; });
+  if(remaining.length < cov.length){
     if(!remaining.length) return 0;
     return remaining.reduce(function(n, c){ return n + Math.max(Number(c.taskCount) || 0, 1); }, 0);
   }
@@ -322,8 +310,11 @@ function needsAttention(v){
   if(due && due < todayStr()) return true;
   return notReadyCount(v) > 0;
 }
+/* 部分发布不是独立状态：只要有覆盖项目已发布、还有项目未发布，就按部分发布展示 */
 function statusKey(v){
-  if(v.versionStatus === "released" && releasedCount(v) < coverageOf(v).length) return "partial";
+  if(v.versionStatus === "closed" || v.versionStatus === "canceled") return v.versionStatus;
+  var released = releasedCount(v);
+  if(released > 0 && released < coverageOf(v).length) return "partial";
   return v.versionStatus;
 }
 function statusPill(v){
@@ -684,8 +675,9 @@ function versionsTableHTML(rows){
     var cov = coverageOf(v);
     var tasks = covTaskCount(v), done = covDoneCount(v);
     var rc = readyCount(v), released = releasedCount(v);
+    var hasRelease = v.versionStatus === "released" || released > 0;
     var hint, hintTone = "";
-    if(v.versionStatus === "released"){ hint = released + "/" + cov.length + " 项目已发布"; hintTone = released >= cov.length ? "ok" : "warn"; }
+    if(hasRelease){ hint = released + "/" + cov.length + " 项目已发布"; hintTone = released >= cov.length ? "ok" : "warn"; }
     else if(!tasks){ hint = "尚未挂入工作项"; }
     else { hint = rc + "/" + cov.length + " 项目就绪"; hintTone = rc >= cov.length ? "ok" : "warn"; }
     var pct = tasks ? Math.round(done * 100 / tasks) : 0;
@@ -693,10 +685,10 @@ function versionsTableHTML(rows){
     var recHTML = latest
       ? '<span class="mono">' + esc(recordNo(latest)) + '</span><div class="sv-sub">共 ' + (recordsByVersion[v.versionId] || []).length + ' 条</div>'
       : '<span class="muted">—</span>';
-    var fullyReleased = v.versionStatus === "released" && released >= cov.length;
+    var fullyReleased = hasRelease && released >= cov.length;
     /* 就绪列只留一个信号：已发布给结论，未挂工作项给提示，其余才画进度条 */
     var readyCell;
-    if(v.versionStatus === "released"){
+    if(hasRelease){
       readyCell = '<span class="sv-progress-num">' + released + '/' + cov.length + ' 项目已发布</span>'
         + (released < cov.length ? '<div class="sv-sub warn">待补发 ' + (cov.length - released) + ' 个</div>' : "");
     }else if(!tasks){
@@ -707,7 +699,8 @@ function versionsTableHTML(rows){
         + '<div class="sv-sub ' + hintTone + '">' + esc(hint) + '</div>';
     }
     var planSub = v.nextPlanEnvironment ? esc(releaseEnvironmentName(v.nextPlanEnvironment))
-      : v.versionStatus === "released" ? (fullyReleased ? "已发布" : "待补发剩余项目")
+      : fullyReleased ? "已发布"
+      : hasRelease ? "待补发剩余项目"
       : v.targetDate ? "未排发布计划" : "未排计划";
     html += '<tr class="data" data-sv-row="' + esc(v.versionId) + '">'
       + '<td><button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
@@ -722,7 +715,7 @@ function versionsTableHTML(rows){
       + '<div class="sv-sub">' + planSub + '</div></td>'
       + '<td class="nowrap">' + recHTML + '</td>'
       + '<td class="r"><span class="sv-row-acts">'
-      + (fullyReleased
+      + (fullyReleased || v.versionStatus === "closed" || v.versionStatus === "canceled"
           ? '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
           : '<button class="btn sm soft" type="button" data-sv-release="' + esc(v.versionId) + '"'
               + (tasks ? '' : ' title="先在版本里挂入工作项"') + '>' + (released ? "补记发布" : "记录发布") + '</button>')
@@ -1054,11 +1047,10 @@ function openDetail(versionId){
 }
 function detailStatus(){
   var v = detail || {};
-  var cov = detail.coverageProjects || [];
-  var released = cov.filter(function(c){ return c.released; }).length;
-  if(v.status === "released" && released < cov.length) return { key:"partial", label:"部分发布", tone:"tag-warning" };
-  var meta = VERSION_STATUS_META[v.status] || VERSION_STATUS_META.planned;
-  return { key:v.status, label:meta.name, tone:meta.tone };
+  var key = statusKey({ versionStatus:v.status, coverageProjects:v.coverageProjects || [] });
+  if(key === "partial") return { key:"partial", label:"部分发布", tone:"tag-warning" };
+  var meta = VERSION_STATUS_META[key] || VERSION_STATUS_META.planned;
+  return { key:key, label:meta.name, tone:meta.tone };
 }
 function detailMembersHTML(){
   var m = detailMembers;
@@ -1098,11 +1090,11 @@ function renderDetailSheet(){
   var list = recordsByVersion[v.id] || [];
   var canEdit = canEditReq(v.reqId) && !v.contentLocked && (v.status === "planned" || v.status === "active") && !detailEdit;
   var banner;
-  if(v.status === "released" && released >= cov.length){
+  if(cov.length && released >= cov.length){
     banner = '<div class="alert ok sv-alert"><span><b>已发布</b>：' + cov.length + ' 个覆盖项目均已随发布记录上线。</span></div>';
-  }else if(v.status === "released"){
+  }else if(released > 0){
     var left = cov.filter(function(c){ return !c.released; }).map(function(c){ return projectName(c.projectId); });
-    banner = '<div class="alert warn sv-alert"><span><b>部分发布</b>：未包含 ' + esc(left.join("、")) + '。再次发布只补剩余项目，不新建版本。</span></div>';
+    banner = '<div class="alert warn sv-alert"><span><b>部分发布</b>：未包含 ' + esc(left.join("、")) + '。再次发布只补剩余项目，不新建版本；已发布项目如需纠正，先在发布记录中回滚。</span></div>';
   }else{
     var bad = cov.filter(function(c){ return !covReady(c); });
     if(!tasks) banner = '<div class="alert warn sv-alert"><span><b>还没有挂入工作项</b>：先在各项目把工作项挂入这个版本，再记录发布。</span></div>';
@@ -1167,12 +1159,10 @@ function renderDetailSheet(){
   if(detailEdit){
     actions = ['<button class="btn" type="button" data-sv-cov-cancel>取消</button>',
       '<button class="btn primary" type="button" data-sv-cov-save>保存范围</button>'];
-  }else if(v.canPublish && v.status !== "released"){
+  }else if(v.canPublish && v.status !== "released" && v.status !== "closed" && v.status !== "canceled"){
     actions.push(tasks
-      ? '<button class="btn primary" type="button" data-sv-release="' + esc(v.id) + '">记录发布</button>'
+      ? '<button class="btn primary" type="button" data-sv-release="' + esc(v.id) + '">' + (released ? "补记发布" : "记录发布") + '</button>'
       : '<button class="btn" type="button" disabled title="先在版本里挂入工作项">记录发布</button>');
-  }else if(v.status === "released" && released < cov.length){
-    actions.push('<button class="btn soft" type="button" data-sv-release="' + esc(v.id) + '">补记发布</button>');
   }
   var recHTML = list.length
     ? '<div class="sv-section"><div class="sv-section-title">发布记录 · ' + list.length + ' 条</div>'
@@ -1206,8 +1196,8 @@ function renderDetailSheet(){
     + (v.description ? '<div class="sv-section"><div class="sv-section-title">版本说明</div><div class="sv-desc">' + esc(v.description) + '</div></div>' : "")
     + recHTML
     + '<div class="sv-note">' + (v.contentLocked
-        ? '已有成功正式发布，版本范围只读；后续只补记未发布项目。'
-        : '版本只算一次：项目页只显示本项目贡献，集页显示整版本进度；移出项目不删除其历史工作项。')
+        ? '版本已按覆盖项目全量发布，范围与成员关系冻结；如需改动，先在发布记录中回滚对应项目。'
+        : '版本只算一次：项目页只显示本项目贡献，集页显示整版本进度；部分发布后仍可继续补剩余项目；移出项目不删除其历史工作项。')
     + '</div>';
   var picked = Object.keys(detailCov).filter(function(id){
     var p = projectById(id);
@@ -1258,233 +1248,19 @@ function saveCoverage(){
   });
 }
 
-/* ---- 记录发布 ---- */
+/* ---- 记录发布：统一走记录发布页，避免集页与版本页各有一套确认提交 ---- */
 
-function openRelease(versionId){
+function openRecordRelease(versionId){
   var v = versionById(versionId);
   if(!v){ toast("版本已不可见，请刷新", "warn"); return; }
-  var cov = coverageOf(v);
-  var unreleased = cov.filter(function(c){ return !c.released; });
-  if(!unreleased.length){ toast("该版本覆盖项目均已发布，无需补记", "warn"); return; }
-  rel = {
-    versionId: versionId,
-    selected: {},
-    time: localMinute(),
-    env: "production",
-    executor: "",
-    deviation: "",
-    notes: "",
-    tasks: [],
-    members: [],
-    loading: true,
-    error: ""
-  };
-  unreleased.forEach(function(c){ rel.selected[c.projectId] = true; });
-  openSheet(sheetShell({ title:"记录发布 · " + v.versionName, sub:"正在加载版本范围与执行人…", body:UI.skeletonRows(4) }));
-  var wsId = rt.currentWs && rt.currentWs.id;
-  Promise.all([
-    API.get("/api/release-plan-tasks", { versionIds:versionId }).catch(function(){ return []; }),
-    members ? Promise.resolve(members) : (wsId ? API.get("/api/workspaces/" + encodeURIComponent(wsId) + "/members").catch(function(){ return []; }) : Promise.resolve([]))
-  ]).then(function(res){
-    rel.loading = false;
-    rel.tasks = res[0] || [];
-    rel.members = (res[1] || []).map(function(m){
-      return { id:m.userId, name:m.displayName || m.username || m.userId };
-    });
-    if(!members) members = rel.members;
-    var me = rt.currentUser && rt.currentUser.id;
-    rel.executor = rel.members.some(function(m){ return m.id === me; }) ? me : ((rel.members[0] || {}).id || "");
-    renderReleaseSheet();
-  }).catch(function(ex){
-    rel.loading = false;
-    rel.error = ex && ex.message || "加载失败";
-    renderReleaseSheet();
+  var open = plans().filter(function(p){
+    return p.versionId === versionId && p.status !== "completed" && p.status !== "canceled";
   });
-}
-function releaseCoverage(){
-  var v = versionById(rel.versionId);
-  return v ? coverageOf(v) : [];
-}
-function releaseSelectedIds(){
-  return Object.keys(rel.selected).filter(function(id){ return rel.selected[id]; });
-}
-function releaseTasks(){
-  var ids = releaseSelectedIds();
-  return rel.tasks.filter(function(t){ return ids.indexOf(t.reqId) >= 0; });
-}
-function memberOptionsHTML(){
-  var me = rt.currentUser || {};
-  var list = rel.members.slice();
-  if(me.id && !list.some(function(m){ return m.id === me.id; })) list.unshift({ id:me.id, name:me.displayName || me.username || me.id });
-  return list.map(function(m){
-    return '<option value="' + esc(m.id) + '"' + (rel.executor === m.id ? " selected" : "") + '>' + esc(m.name) + '</option>';
-  }).join("");
-}
-function envSelectHTML(){
-  return [["production", "生产"], ["staging", "预发布"], ["test", "测试"]].map(function(e){
-    return '<option value="' + e[0] + '"' + (rel.env === e[0] ? " selected" : "") + '>' + e[1] + '</option>';
-  }).join("");
-}
-function renderReleaseSheet(){
-  var v = versionById(rel.versionId);
-  if(!v) return;
-  var cov = releaseCoverage();
-  var unreleased = cov.filter(function(c){ return !c.released; });
-  var rows = cov.map(function(c){
-    var isReleased = !!c.released;
-    var checked = !!rel.selected[c.projectId];
-    var ready = covReady(c);
-    return '<label class="sv-pick-row' + (isReleased ? " is-locked" : "") + '">'
-      + '<input type="checkbox" data-sv-rel-cov="' + esc(c.projectId) + '"' + (checked ? " checked" : "") + (isReleased ? " disabled" : "") + '>'
-      + '<span class="sv-pick-name">' + esc(projectName(c.projectId)) + '</span>'
-      + '<span class="sv-sub">' + (Number(c.doneCount) || 0) + '/' + (Number(c.taskCount) || 0) + ' 工作项</span>'
-      + '<span class="spacer"></span>'
-      + (isReleased ? '<span class="tag tag-success">已发布</span>' : ready ? '<span class="tag tag-primary">就绪</span>' : '<span class="tag tag-warning">未完成</span>')
-      + '</label>';
-  }).join("");
-  var tasks = releaseTasks();
-  var prior = (recordsByVersion[v.versionId] || []).some(function(r){
-    return r.result === "success" && r.environment === "production" && r.operation !== "rollback";
-  });
-  var body = '<div class="alert info sv-alert"><span><b>一次生产发布只写 1 条发布记录。</b>未勾选的项目保留在版本上，记为「部分发布」，后续只补剩余项目。</span></div>'
-    + '<div class="sv-meta-grid">'
-    + '<div><div class="sv-meta-k">版本</div><div class="sv-meta-v">' + esc(v.versionName) + '</div></div>'
-    + '<div><div class="sv-meta-k">计划窗口</div><div class="sv-meta-v">' + esc(v.targetDate || "未定") + '</div></div>'
-    + '<div><div class="sv-meta-k">待发布项目</div><div class="sv-meta-v">' + unreleased.length + ' 个</div></div>'
-    + '<div><div class="sv-meta-k">将写入</div><div class="sv-meta-v mono">1 条生产记录</div></div>'
-    + '</div>'
-    + '<div class="sv-section"><div class="sv-section-title sv-row">本次发布包含的项目'
-    + '<span class="spacer"></span>'
-    + '<button class="link-btn" type="button" data-sv-rel-ready>只选就绪</button>'
-    + '<button class="link-btn" type="button" data-sv-rel-all>全选待发布</button></div>'
-    + '<div class="sv-pick-group">' + (rows || '<div class="sv-empty-inline">没有覆盖项目</div>') + '</div></div>'
-    + '<div class="sv-release-summary" data-sv-rel-summary>' + releaseSummaryHTML() + '</div>'
-    + '<div class="form-grid">'
-    + '<div class="field"><label for="svRelTime">发布时间</label><input id="svRelTime" type="datetime-local" value="' + esc(rel.time) + '"></div>'
-    + '<div class="field"><label for="svRelEnv">环境</label><select id="svRelEnv">' + envSelectHTML() + '</select></div>'
-    + '<div class="field"><label for="svRelOwner">实际执行人</label><select id="svRelOwner">' + memberOptionsHTML() + '</select></div>'
-    + '<div class="field"><label for="svRelNotes">发布说明（选填） ' + aiDraftBtn('data-sv-ai="rel-notes"', 'AI 起草') + '</label><input id="svRelNotes" type="text" maxlength="500" value="' + esc(rel.notes) + '" placeholder="例如：本次上线新收银台与对账规则"></div>'
-    + '<div class="field full"><label for="svRelDev">偏差说明 <span class="req">*</span> <span class="sv-sub">未关联计划或含未就绪项目时必须写明</span> ' + aiDraftBtn('data-sv-ai="rel-dev"', 'AI 起草') + '</label>'
-    + '<textarea id="svRelDev" maxlength="1000" placeholder="例如：商户门户未随发，待 12-15 单独补发">' + esc(rel.deviation) + '</textarea></div>'
-    + '</div>'
-    + '<div class="sv-note">确认后只新增 1 条发布记录，并把本次包含的项目标记为已发布；不会为每个项目各写一条。'
-    + (prior ? '该版本已有成功生产记录，本次仍记为「部署」；若需重部署/回滚请到版本工作台。' : '') + '</div>';
-  var foot = '<div class="sheet-foot"><div class="hint">已选 <b data-sv-rel-count>' + releaseSelectedIds().length + '</b> / ' + unreleased.length + ' 个项目 · 将登记 <b data-sv-rel-task-count>' + tasks.length + '</b> 个工作项</div>'
-    + '<div class="spacer"></div><button class="btn" type="button" data-sv-close>取消</button>'
-    + '<button class="btn primary" type="button" data-sv-rel-save' + (releaseSelectedIds().length && tasks.length ? '' : ' disabled') + '>确认记录</button></div>';
-  openSheet(sheetShell({ title:"记录发布 · " + v.versionName, sub:"一次生产发布 = 1 条发布记录", body:body, foot:foot }));
-}
-function releaseSummaryHTML(){
-  var cov = releaseCoverage();
-  var selected = releaseSelectedIds();
-  var unready = cov.filter(function(c){ return selected.indexOf(c.projectId) >= 0 && !c.released && !covReady(c); });
-  var tasks = releaseTasks();
-  var notDone = tasks.filter(function(t){ return t.boardColumn !== "done"; });
-  var parts = [];
-  if(selected.length < cov.filter(function(c){ return !c.released; }).length) parts.push("部分发布：未勾选的项目会保留在版本上");
-  if(unready.length) parts.push("含未就绪项目：" + unready.map(function(c){ return projectName(c.projectId); }).join("、"));
-  if(notDone.length) parts.push(notDone.length + " 个工作项未完成或完成日晚于发布时间");
-  if(!tasks.length) parts.push("所选项目还没有挂入版本的工作项");
-  if(!parts.length) return '<div class="alert ok sv-alert"><span><b>范围就绪</b>：所选项目均有工作项且无阻塞。</span></div>';
-  return '<div class="alert warn sv-alert"><span><b>记录事实前请确认</b>：' + esc(parts.join("；")) + '。仍可记录，但必须填写偏差说明。</span></div>';
-}
-function syncReleaseInputs(){
-  if(!rel) return;
-  var time = layer.querySelector("#svRelTime"), env = layer.querySelector("#svRelEnv");
-  var owner = layer.querySelector("#svRelOwner"), notes = layer.querySelector("#svRelNotes"), dev = layer.querySelector("#svRelDev");
-  if(time) rel.time = time.value;
-  if(env) rel.env = env.value;
-  if(owner) rel.executor = owner.value;
-  if(notes) rel.notes = notes.value;
-  if(dev) rel.deviation = dev.value;
-}
-function refreshReleaseSummary(){
-  var box = layer && layer.querySelector("[data-sv-rel-summary]");
-  if(box) box.innerHTML = releaseSummaryHTML();
-  var count = layer && layer.querySelector("[data-sv-rel-count]");
-  if(count) count.textContent = releaseSelectedIds().length;
-  var taskCount = layer && layer.querySelector("[data-sv-rel-task-count]");
-  if(taskCount) taskCount.textContent = releaseTasks().length;
-  var btn = layer && layer.querySelector("[data-sv-rel-save]");
-  if(btn) btn.disabled = !(releaseSelectedIds().length && releaseTasks().length);
-}
-function saveRelease(){
-  syncReleaseInputs();
-  if(busy || !rel) return;
-  var relVersionId = rel.versionId, relEnv = rel.env;
-  var selected = releaseSelectedIds();
-  if(!selected.length){ toast("请至少选择 1 个项目", "warn"); return; }
-  var tasks = releaseTasks();
-  if(!tasks.length){ toast("所选项目还没有挂入版本的工作项，先在工作项页补齐", "warn"); return; }
-  if(!rel.executor){ toast("请选择实际执行人", "warn"); return; }
-  if(!rel.time){ toast("请填写发布时间", "warn"); return; }
-  var at = new Date(rel.time);
-  if(isNaN(at.getTime())){ toast("发布时间格式不正确", "warn"); return; }
-  if(at.getTime() > Date.now() + 60000){ toast("发布时间不能晚于当前时间；记录的是已经发生的事", "warn"); return; }
-  var dev = String(rel.deviation || "").trim();
-  if(!dev){ toast("未关联计划或含未就绪项目时必须填写偏差说明", "warn"); focusField("#svRelDev"); return; }
-  var cov = releaseCoverage();
-  var names = selected.map(projectName);
-  var fullCoverage = selected.length >= cov.filter(function(c){ return !c.released; }).length;
-  var remaining = cov.filter(function(c){ return !c.released && selected.indexOf(c.projectId) < 0; });
-  var body = {
-    planId: null,
-    occurredAt: at.toISOString(),
-    environment: rel.env,
-    targetKeys: names,
-    coverage: fullCoverage ? "full" : "partial",
-    operation: "deploy",
-    executorUserId: rel.executor,
-    actualTaskIds: tasks.map(function(t){ return t.id; }),
-    releaseProjectIds: selected,
-    deviationReason: dev
-  };
-  busy = true;
-  var btn = layer.querySelector("[data-sv-rel-save]");
-  if(btn){ btn.disabled = true; btn.textContent = "预览中…"; }
-  var base = "/api/versions/" + encodeURIComponent(rel.versionId);
-  API.post(base + "/release-preview", body).then(function(preview){
-    if(!preview || !preview.scopeToken) throw new Error("预览未返回范围令牌，不能确认");
-    if(!preview.canPublish){
-      var why = (preview.warnings || []).concat(preview.notices || []).slice(0, 3).join("；");
-      throw { userMessage:why || "预览未通过：请检查发布范围与偏差说明" };
-    }
-    if(btn) btn.textContent = "记录中…";
-    return API.post(base + "/release", Object.assign({}, body, {
-      result: "success",
-      notes: String(rel.notes || "").trim() || null,
-      planRevision: preview.planRevision == null ? null : preview.planRevision,
-      scopeToken: preview.scopeToken,
-      idempotencyKey: idemKey()
-    }));
-  }).then(function(record){
-    busy = false;
-    closeSheet();
-    var env = (record && record.environment) || relEnv;
-    /* 只有生产且本次覆盖全部待发布项目，才收口成一个可对外确认的版本；
-       部分发布仍留在本页补记，staging/test 不产生交付说明 */
-    var deliverable = "production" === env && fullCoverage;
-    var msg = "发布已记录：" + releaseEnvironmentName(env) + " · 成功（"
-      + (remaining.length ? "还剩 " + remaining.length + " 个项目未发布；" : "")
-      + "事实已保存，不可修改）";
-    if(deliverable){
-      UI.toastAction(msg, "去确认交付说明", function(){
-        import("./delivery.js").then(function(m){
-          m.openDeliveryNote((record && record.versionId) || relVersionId, (record && record.id) || "");
-        }).catch(function(){ toast("打不开交付说明", "bad"); });
-      }, "fs", 12000);
-    }else{
-      toast(msg, "fs");
-    }
-    state.tab = "versions";
-    loadSet(true);
-    window.dispatchEvent(new CustomEvent("ds:delivery-changed", { detail:{ reqId: record && record.reqId } }));
-  }).catch(function(ex){
-    busy = false;
-    if(btn){ btn.disabled = false; btn.textContent = "确认记录"; }
-    var msg = (ex && (ex.userMessage || ex.message)) || "保存失败，请稍后重试";
-    toast(msg, "bad");
-  });
+  var ready = open.filter(function(p){ return p.status === "ready"; })[0];
+  var planId = (ready || open[0] || {}).id || "";
+  import("./record.js").then(function(m){
+    m.openRecordPage({ versionId:versionId, reqId:v.reqId || "", planId:planId });
+  }).catch(function(ex){ toast(ex && ex.message || "打不开记录发布", "bad"); });
 }
 
 /* ---- AI 草稿：只预填提示词，发送仍由用户确认 ---- */
@@ -1498,26 +1274,6 @@ function aiDraftNewDesc(){
   }).join("、");
   aiDraft("请为项目集「" + setName(state.setId) + "」的新版本起草一句版本说明（30 字以内，不要编造具体功能）：覆盖项目 " + (names || "无")
     + (nv.target ? "；计划发布日 " + nv.target : "") + "。只输出说明文本。");
-}
-function aiDraftRelease(kind){
-  syncReleaseInputs();
-  var v = versionById(rel.versionId) || {};
-  var ctx = versionAiContext(v);
-  var selectedIds = releaseSelectedIds();
-  var selected = selectedIds.map(projectName);
-  if(kind === "dev"){
-    var notIncluded = releaseCoverage().filter(function(c){
-      return !c.released && selectedIds.indexOf(c.projectId) < 0;
-    }).map(function(c){ return projectName(c.projectId); });
-    aiDraft("请为版本「" + (v.versionName || "") + "」的这次生产发布起草偏差说明（客观，80 字以内，不要编造）："
-      + "未就绪项目：" + (ctx.unready.join("、") || "无")
-      + "；本次未包含：" + (notIncluded.join("、") || "无")
-      + "；本次包含：" + (selected.join("、") || "无") + "。说明原因与后续补发计划。");
-    return;
-  }
-  aiDraft("请为版本「" + (v.versionName || "") + "」的这次" + releaseEnvironmentName(rel.env) + "发布起草发布说明（40 字以内，不要编造具体功能）："
-    + "覆盖项目 " + (selected.join("、") || "无")
-    + "；工作项 " + ctx.tasks + " 个、已完成 " + ctx.done + " 个。只输出说明文本。");
 }
 function aiSummaryPrompt(){
   var unready = [];
@@ -1627,13 +1383,7 @@ function onLayerClick(e){
   if(e.target.closest("[data-sv-close]") || e.target === layer){ closeSheet(); return; }
   var layerProj = e.target.closest("[data-sv-open-project]");
   if(layerProj){ openProjectCockpit(layerProj.dataset.svOpenProject); return; }
-  var ai = e.target.closest("[data-sv-ai]");
-  if(ai){
-    var kind = ai.getAttribute("data-sv-ai");
-    if(kind === "nv-desc") aiDraftNewDesc();
-    else if(kind === "rel-notes" || kind === "rel-dev") aiDraftRelease(kind === "rel-dev" ? "dev" : "notes");
-    return;
-  }
+  if(e.target.closest("[data-sv-ai='nv-desc']")){ aiDraftNewDesc(); return; }
   if(nv && e.target.closest("[data-sv-nv-all]")){
     syncNvInputs();
     writableProjects(state.setId).filter(function(p){ return !isContainer(p); }).forEach(function(p){ nv.cov[p.id] = true; });
@@ -1655,20 +1405,6 @@ function onLayerClick(e){
     return;
   }
   if(e.target.closest("[data-sv-nv-save]")){ saveNewVersion(); return; }
-  if(rel && e.target.closest("[data-sv-rel-all]")){
-    syncReleaseInputs();
-    releaseCoverage().forEach(function(c){ if(!c.released) rel.selected[c.projectId] = true; });
-    renderReleaseSheet();
-    return;
-  }
-  if(rel && e.target.closest("[data-sv-rel-ready]")){
-    syncReleaseInputs();
-    var ready = releaseCoverage().filter(function(c){ return !c.released && covReady(c); });
-    if(!ready.length){ toast("没有已就绪的项目；可全选待发布并填写偏差说明", "warn"); return; }
-    releaseCoverage().forEach(function(c){ rel.selected[c.projectId] = !c.released && covReady(c); });
-    renderReleaseSheet();
-    return;
-  }
   if(e.target.closest("[data-sv-cov-edit]")){
     detailEdit = true; detailCov = {};
     (detail.coverageProjects || []).forEach(function(c){ detailCov[c.projectId] = true; });
@@ -1677,11 +1413,10 @@ function onLayerClick(e){
   }
   if(e.target.closest("[data-sv-cov-cancel]")){ detailEdit = false; renderDetailSheet(); return; }
   if(e.target.closest("[data-sv-cov-save]")){ saveCoverage(); return; }
-  if(e.target.closest("[data-sv-rel-save]")){ saveRelease(); return; }
   var ov = e.target.closest("[data-sv-open-version]");
   if(ov){ closeSheet(); openVersionPage(ov.dataset.svOpenVersion); return; }
   var relBtn = e.target.closest("[data-sv-release]");
-  if(relBtn){ closeSheet(); openRelease(relBtn.dataset.svRelease); return; }
+  if(relBtn){ closeSheet(); openRecordRelease(relBtn.dataset.svRelease); return; }
   var rec = e.target.closest("[data-sv-record]");
   if(rec){ openRecord(rec.dataset.svRecordVersion, rec.dataset.svRecord); return; }
 }
@@ -1693,15 +1428,6 @@ function onLayerChange(e){
     renderDetailSheet();
     var nextBody = layer.querySelector(".sheet-body");
     if(nextBody) nextBody.scrollTop = scrollTop;
-    return;
-  }
-  if(rel && e.target.matches("[data-sv-rel-cov]")){
-    rel.selected[e.target.dataset.svRelCov] = e.target.checked;
-    refreshReleaseSummary();
-    return;
-  }
-  if(rel && (e.target.id === "svRelEnv")){
-    syncReleaseInputs();
     return;
   }
   if(nv && e.target.matches("[data-sv-nv-owner]")){
@@ -1723,10 +1449,6 @@ function onLayerChange(e){
 function onLayerInput(e){
   if(nv && (e.target.id === "svNvName" || e.target.id === "svNvStart" || e.target.id === "svNvTarget" || e.target.id === "svNvDesc")){
     syncNvInputs();
-    return;
-  }
-  if(rel && (e.target.id === "svRelDev" || e.target.id === "svRelNotes" || e.target.id === "svRelTime")){
-    syncReleaseInputs();
   }
 }
 
@@ -1753,7 +1475,7 @@ function onHostClick(e){
   var openBtn = e.target.closest("[data-sv-open-version]");
   if(openBtn){ openVersionPage(openBtn.dataset.svOpenVersion); return; }
   var releaseBtn = e.target.closest("[data-sv-release]");
-  if(releaseBtn){ openRelease(releaseBtn.dataset.svRelease); return; }
+  if(releaseBtn){ openRecordRelease(releaseBtn.dataset.svRelease); return; }
   var planBtn = e.target.closest("[data-sv-plan]");
   if(planBtn){ openPlan(planBtn.dataset.svPlan); return; }
   var recBtn = e.target.closest("[data-sv-record]");
