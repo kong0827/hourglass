@@ -1306,7 +1306,8 @@ export async function openDocView(opts){
         if(did.indexOf("hgcmt-") === 0) decoratedCommentIds.push(did.slice(6));
       });
     }catch(e){ /* 结构差异忽略 */ }
-    /* Univer 自带的选区格式浮条与站内协作浮条重叠：样式里隐藏自带浮条，格式仍可在顶部工具栏使用 */
+    /* Univer 自带的选区格式浮条与站内浮条（格式 / 评论 / 链接 / 引用）重叠：
+       样式里隐藏自带浮条，格式统一走站内选区浮条 */
     /* 粘贴图片：交给业务层上传到站内附件，快照里只存 URL（避免 base64 撑爆正文体积） */
     if(typeof opts.onPasteImage === "function"){
       try{

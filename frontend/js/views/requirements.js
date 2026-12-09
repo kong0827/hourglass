@@ -5334,7 +5334,7 @@ function rrdInlineApplyChrome(box, body, doc){
   box.classList.add("is-editing");
   if(splitBox) splitBox.classList.add("is-editing");
   /* 整页滚动：不再锁一屏。按「阅读区视口 − 页签条 − 底部留白」定编辑体高度，
-     页面滚动只负责把标题 / meta 收起，画布与格式条吸在页签条下方 */
+     页面滚动只负责把标题 / meta 收起，画布吸在页签条下方；格式走选区浮条，顶部不再常驻工具条 */
   rrdInlineSyncHeight();
   /* 标题就地输入 */
   var titleText = box.querySelector(".rrd-title-text");
@@ -5472,7 +5472,7 @@ function rrdInlineEnter(landing){
   });
 }
 /* 编辑体高度（整页滚动）：取阅读区视口 − 页签条 − 底部留白，写进 --rrd-edit-h。
-   页面本身保留滚动条，标题 / meta 正常滚出，画布与格式条吸在页签条下方；
+   页面本身保留滚动条，标题 / meta 正常滚出，画布吸在页签条下方；
    窄屏仍走原有 calc 高度 */
 function rrdInlineEditHeight(){
   var view = $("view-requirements");
