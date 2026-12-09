@@ -166,8 +166,9 @@ body[data-view="list"] .filterbar{border-radius:11px 11px 0 0;border-bottom-colo
 #view-demands .dem-group-caret.open{transform:rotate(90deg);}
 #view-demands .dem-group-name{font-weight:600;color:var(--text);}
 #view-demands .dem-group-count{font-size:12px;color:var(--text-3);}
-#view-demands .dem-group-item-row > td:first-child{position:relative;padding-left:34px;}
-#view-demands .dem-group-item-row > td:first-child::before{
+/* 分组内的需求行：缩进与树线落在标题列上，勾选列保持对齐、不被缩进带走 */
+#view-demands .dem-group-item-row > td:nth-child(2){position:relative;padding-left:34px;}
+#view-demands .dem-group-item-row > td:nth-child(2)::before{
   content:"";position:absolute;top:10px;bottom:10px;left:20px;border-left:1px solid var(--border);
 }
 /* 二级分组：缩进一级、弱化底色，样式与任务列表的子组行同构 */

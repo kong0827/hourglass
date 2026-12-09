@@ -352,9 +352,13 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .manager-tbl .link-title{display:inline;font-size:13px;line-height:18px;font-weight:550;color:var(--primary-fg);}
 .manager-tbl .link-title:hover{text-decoration:underline;}
 /* 需求列表的列由用户勾选，列多时桌面也要能横向滚动；标题列给保底宽度，
-   否则自动表格布局会把标题挤成逐字换行 */
+   否则自动表格布局会把标题挤成逐字换行。首列已改为勾选列，保底宽度要落在标题列上 */
 #demandBody .tbl-wrap{max-width:100%;overflow-x:auto;}
-#demandBody .manager-tbl th:first-child,#demandBody .manager-tbl td:first-child{min-width:200px;}
+#demandBody .manager-tbl th:nth-child(2),#demandBody .manager-tbl td:nth-child(2){min-width:200px;}
+/* 勾选列固定窄宽，表头与行内用同一套内边距和居中，避免表头靠左、行内居中造成错位 */
+#demandBody .manager-tbl th.dem-pick-col,#demandBody .manager-tbl td.dem-pick-col{
+  width:36px;min-width:36px;padding:0;text-align:center;
+}
 
 /* 需求状态 tag */
 .req-status{
