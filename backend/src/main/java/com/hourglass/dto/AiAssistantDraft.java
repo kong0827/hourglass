@@ -296,6 +296,21 @@ public class AiAssistantDraft {
     private String grantAccess;
     private List<AiAssistantOption> grantProjectOptions = new ArrayList<AiAssistantOption>();
 
+    /* ---- 定时提醒：set_reminder ---- */
+    /** demand|task|doc */
+    private String reminderObjectType;
+    private String reminderObjectId;
+    private String reminderObjectQuery;
+    private String reminderObjectTitle;
+    /** 用户原话里的时间，确认时由服务端重新解析 */
+    private String reminderFireAtRaw;
+    private LocalDateTime reminderFireAt;
+    private List<String> reminderRecipientIds = new ArrayList<String>();
+    /** 没有唯一匹配到收件人的名字：卡片提示换人或从列表选 */
+    private List<String> reminderRecipientNames = new ArrayList<String>();
+    private List<AiAssistantOption> reminderRecipientOptions = new ArrayList<AiAssistantOption>();
+    private String reminderNote;
+
     /* ---- 风险登记：save_risk ---- */
     private String riskId;
     private String riskQuery;

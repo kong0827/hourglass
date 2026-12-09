@@ -549,6 +549,7 @@ function bind(){
       if(image) openAttPreview({ file: image.file });
       return;
     }
+    if(e.target.closest("[data-ai-remind-search]")){ searchReminderObjects(); return; }
     if(e.target.closest("[data-ai-preview]")){ previewDraft(); return; }
     if(e.target.closest("[data-ai-rebind]")){ rebindTask(); return; }
     if(e.target.closest("[data-ai-confirm]")){ confirmDraft(); }
@@ -617,6 +618,12 @@ function bind(){
   });
   els.panel.addEventListener("keydown", function(e){
     if(e.key === "Escape" && open){ e.stopPropagation(); closePanel(); return; }
+    /* 提醒对象搜索框：回车直接搜，不交给外层的图片预览按钮逻辑 */
+    if(e.key === "Enter" && !e.isComposing && e.target.closest("[data-ai-remind-query]")){
+      e.preventDefault();
+      searchReminderObjects();
+      return;
+    }
     if(e.key !== "Enter" && e.key !== " ") return;
     var image = e.target.closest("[data-ai-att-preview], [data-ai-msg-preview]");
     if(image){ e.preventDefault(); image.click(); }
@@ -1124,7 +1131,11 @@ function handleResponse(res){
     if(res.tasks && res.tasks.length) appendTaskList(bot, res.tasks);
   }
   if(res.uiAction) appendCapability(bot, res.uiAction);
-  if(res.executed) afterConfirm(res.executed.kind === "demand" ? "demand_action" : "update_task", res.executed);
+  if(res.executed){
+    var executedKind = res.executed.kind;
+    afterConfirm(executedKind === "demand" ? "demand_action"
+      : executedKind === "reminder" ? "set_reminder" : "update_task", res.executed);
+  }
   if(question && answer.indexOf(question) === -1){
     var q = document.createElement("div");
     q.className = "ai-msg note";
@@ -1588,6 +1599,7 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   review_test_cases: "待确认的用例评审", save_milestone: "待确认的里程碑",
   save_category: "待确认的分类", grant_project_access: "待确认的项目授权",
   create_doc: "待确认的文档", save_risk: "待确认的风险登记",
+  set_reminder: "待确认的定时提醒",
   version_action: "待确认的版本状态流转", set_branch_status: "待确认的分支状态流转" };
 var DEP_TYPES = [{ value:"FS", label:"FS · 完成后开始" }, { value:"SS", label:"SS · 同时开始" },
   { value:"FF", label:"FF · 同时完成" }, { value:"SF", label:"SF · 完成后完成" }];
@@ -1971,7 +1983,18 @@ function normalizeDraft(d){
     riskCurrentStatus: d.riskCurrentStatus || "",
     riskCloseNote: d.riskCloseNote || "",
     riskRevision: typeof d.riskRevision === "number" ? d.riskRevision : null,
-    riskCandidates: list(d.riskCandidates)
+    riskCandidates: list(d.riskCandidates),
+    /* set_reminder：定时提醒 */
+    reminderObjectType: d.reminderObjectType || "",
+    reminderObjectId: d.reminderObjectId || "",
+    reminderObjectQuery: d.reminderObjectQuery || "",
+    reminderObjectTitle: d.reminderObjectTitle || "",
+    reminderFireAtRaw: d.reminderFireAtRaw || "",
+    reminderFireAt: d.reminderFireAt || "",
+    reminderRecipientIds: list(d.reminderRecipientIds),
+    reminderRecipientNames: list(d.reminderRecipientNames),
+    reminderRecipientOptions: list(d.reminderRecipientOptions),
+    reminderNote: d.reminderNote || ""
   };
 }
 
@@ -2106,7 +2129,15 @@ function copyDraft(){
     riskResponse: draft.action === "save_risk" ? (draft.riskResponse || "") : "",
     riskReviewDate: draft.action === "save_risk" ? (draft.riskReviewDate || null) : null,
     riskStatus: draft.action === "save_risk" ? (draft.riskStatus || "") : "",
-    riskCloseNote: draft.action === "save_risk" ? (draft.riskCloseNote || "") : ""
+    riskCloseNote: draft.action === "save_risk" ? (draft.riskCloseNote || "") : "",
+    /* set_reminder：提醒对象、时间、收件人与备注 */
+    reminderObjectType: draft.action === "set_reminder" ? (draft.reminderObjectType || "") : "",
+    reminderObjectId: draft.action === "set_reminder" ? (draft.reminderObjectId || "") : "",
+    reminderObjectQuery: draft.action === "set_reminder"
+      ? (draft.reminderObjectId ? "" : (draft.reminderObjectQuery || "")) : "",
+    reminderFireAt: draft.action === "set_reminder" ? String(draft.reminderFireAt || "").replace(" ", "T") : "",
+    reminderRecipientIds: draft.action === "set_reminder" ? (draft.reminderRecipientIds || []) : [],
+    reminderNote: draft.action === "set_reminder" ? (draft.reminderNote || "") : ""
   };
 }
 
@@ -2988,6 +3019,103 @@ function riskBody(){
   return html;
 }
 
+var REMINDER_TYPE_OPTIONS = [{ value:"demand", label:"需求" }, { value:"task", label:"工作项" }, { value:"doc", label:"文档" }];
+function reminderTypeLabel(v){
+  for(var i = 0; i < REMINDER_TYPE_OPTIONS.length; i++) if(REMINDER_TYPE_OPTIONS[i].value === v) return REMINDER_TYPE_OPTIONS[i].label;
+  return "";
+}
+/* set_reminder：对象 / 时间 / 提醒谁 / 备注；时间与收件人都可以在卡片里改 */
+/* 服务端已按 AI 给的标题匹配出的候选 + 卡片里自己搜到的，合成一份下拉 */
+function reminderObjectOptions(){
+  var merged = [];
+  var seen = {};
+  var add = function(list){
+    for(var i = 0; i < (list || []).length; i++){
+      var o = list[i];
+      if(!o || !o.value || seen[o.value]) continue;
+      seen[o.value] = 1;
+      merged.push(o);
+    }
+  };
+  add(tpMissingOptions("reminderObjectId"));
+  add(draft.reminderSearchOptions || []);
+  return merged;
+}
+
+function reminderBody(){
+  var html = "";
+  var typeLabel = reminderTypeLabel(draft.reminderObjectType);
+  if(draft.reminderObjectTitle){
+    html += '<div class="ai-target"><div class="ai-target-meta">提醒对象' + (typeLabel ? " · " + esc(typeLabel) : "") +
+      '</div><div class="ai-target-title">' + esc(draft.reminderObjectTitle) + '</div></div>';
+  }else{
+    /* 还没定对象时类型保持可改：选错类型不该把卡片带进死胡同 */
+    html += '<label class="ai-field"><span>对象类型</span><select data-ai-remind-type>' +
+      optionsHTML(REMINDER_TYPE_OPTIONS, draft.reminderObjectType || "", "请选择").html + '</select></label>';
+    if(draft.reminderObjectType){
+      var cand = reminderObjectOptions();
+      if(cand.length){
+        html += '<label class="ai-field"><span>选择' + esc(typeLabel) + '</span><select data-ai-remind-object>' +
+          optionsHTML(cand, draft.reminderObjectId || "", "请选择").html + '</select></label>';
+      }
+      html += '<div class="ai-remind-search-row">' +
+        '<label class="ai-field"><span>搜索' + esc(typeLabel) + '标题</span><input maxlength="60" data-ai-remind-query value="' +
+          esc(draft.reminderObjectQuery || "") + '" placeholder="输入标题关键词" /></label>' +
+        '<button type="button" class="btn sm ai-remind-search" data-ai-remind-search' +
+          (draft.reminderSearchBusy ? " disabled" : "") + '>' +
+          (draft.reminderSearchBusy ? "搜索中…" : "搜索") + '</button>' +
+        '</div>';
+      if(!cand.length && draft.reminderObjectQuery && !draft.reminderSearchBusy){
+        html += tpWarn("没有找到匹配的" + esc(typeLabel) + "「" + esc(draft.reminderObjectQuery) + "」，换个关键词试试。");
+      }
+    }
+  }
+  var fireVal = "";
+  if(draft.reminderFireAt) fireVal = String(draft.reminderFireAt).replace(" ", "T").slice(0, 16);
+  html += '<label class="ai-field"><span>提醒时间</span><input type="datetime-local" data-ai-remind-fire value="' +
+    esc(fireVal) + '" /></label>';
+  var opts = draft.reminderRecipientOptions || [];
+  if(opts.length){
+    var picked = draft.reminderRecipientIds || [];
+    html += '<label class="ai-field"><span>提醒谁 <em>不选只提醒自己</em></span><select multiple size="' +
+      Math.min(6, Math.max(3, opts.length)) + '" data-ai-remind-recipients>' +
+      opts.map(function(o){
+        return '<option value="' + esc(o.value) + '"' + (picked.indexOf(o.value) >= 0 ? " selected" : "") + '>' +
+          esc(o.label) + (o.hint ? "（" + esc(o.hint) + "）" : "") + '</option>';
+      }).join("") + '</select></label>';
+  }
+  if((draft.reminderRecipientNames || []).length){
+    html += '<div class="foot-note">没匹配到：' + esc(draft.reminderRecipientNames.join("、")) + '，可在下面选人或让对方本人设置。</div>';
+  }
+  html += '<label class="ai-field"><span>提醒备注 <em>选填</em></span><input maxlength="200" data-ai-remind-note value="' +
+    esc(draft.reminderNote || "") + '" placeholder="到点时想看到的一句话" /></label>';
+  return html;
+}
+
+/* 卡片里按关键词搜对象：只取当前用户可见的；确认时服务端还会再校验一次 */
+function searchReminderObjects(){
+  if(!draft || draft.action !== "set_reminder" || !draft.reminderObjectType) return;
+  readDraftInputs();
+  var q = String(draft.reminderObjectQuery || "").trim();
+  if(!q){ toast("先输入要搜索的标题关键词"); return; }
+  var type = draft.reminderObjectType;
+  draft.reminderObjectQuery = q;
+  draft.reminderSearchBusy = true;
+  clearPreview();
+  renderDraft();
+  API.get("/api/reminders/object-search", { objectType: type, q: q, _: Date.now() }).then(function(list){
+    if(!draft || draft.action !== "set_reminder" || draft.reminderObjectType !== type) return;
+    draft.reminderSearchBusy = false;
+    draft.reminderSearchOptions = (list || []).map(function(o){ return { value: o.id, label: o.title }; });
+    renderDraft();
+  }).catch(function(ex){
+    if(!draft || draft.action !== "set_reminder") return;
+    draft.reminderSearchBusy = false;
+    renderDraft();
+    toast(ex.message || "搜索失败", "warn");
+  });
+}
+
 /* version_action：版本状态流转；开始无需原因，关闭/取消必须填原因 */
 function versionTargetStatus(action){
   if(action === "start") return "active";
@@ -3383,6 +3511,7 @@ function confirmLabel(){
   if(draft.action === "grant_project_access") return "确认授权";
   if(draft.action === "create_doc") return "确认新建文档";
   if(draft.action === "save_risk") return draft.riskId ? "确认更新风险" : "确认登记风险";
+  if(draft.action === "set_reminder") return "确认设置提醒";
   if(draft.action === "version_action"){
     if(draft.lifecycleAction === "start") return "确认开始";
     if(draft.lifecycleAction === "close") return "确认关闭";
@@ -3426,6 +3555,7 @@ function renderDraft(){
     : draft.action === "grant_project_access" ? grantAccessBody()
     : draft.action === "create_doc" ? createDocBody()
     : draft.action === "save_risk" ? riskBody()
+    : draft.action === "set_reminder" ? reminderBody()
     : draft.action === "version_action" ? versionActionBody()
     : draft.action === "set_branch_status" ? branchStatusBody()
     : createTaskBody();
@@ -3724,6 +3854,14 @@ function readDraftInputs(){
   var riskReviewEl = field("[data-ai-risk-review]"); if(riskReviewEl) draft.riskReviewDate = riskReviewEl.value;
   var riskStatusEl = field("[data-ai-risk-status]"); if(riskStatusEl) draft.riskStatus = riskStatusEl.value;
   var riskCloseEl = field("[data-ai-risk-close-note]"); if(riskCloseEl) draft.riskCloseNote = riskCloseEl.value;
+  /* 定时提醒 */
+  var remTypeEl = field("[data-ai-remind-type]"); if(remTypeEl) draft.reminderObjectType = remTypeEl.value;
+  var remQueryEl = field("[data-ai-remind-query]"); if(remQueryEl) draft.reminderObjectQuery = remQueryEl.value;
+  var remFireEl = field("[data-ai-remind-fire]");
+  if(remFireEl) draft.reminderFireAt = remFireEl.value ? remFireEl.value.replace("T", " ") : "";
+  var remToEl = field("[data-ai-remind-recipients]");
+  if(remToEl) draft.reminderRecipientIds = Array.prototype.slice.call(remToEl.selectedOptions).map(function(o){ return o.value; });
+  var remNoteEl = field("[data-ai-remind-note]"); if(remNoteEl) draft.reminderNote = remNoteEl.value;
   /* 版本状态流转 */
   var vcandEl = field("[data-ai-version-candidate]");
   if(vcandEl){
@@ -3907,6 +4045,33 @@ function onDraftChange(e){
   }
   var riskCandidateSel = e.target.closest("[data-ai-risk-candidate]");
   if(riskCandidateSel){ pickRisk(riskCandidateSel.value); return; }
+  /* 定时提醒：切对象类型 / 选对象 / 改时间 */
+  var remTypeSel = e.target.closest("[data-ai-remind-type]");
+  if(remTypeSel){
+    readDraftInputs();
+    draft.reminderObjectId = ""; draft.reminderObjectTitle = ""; draft.reminderObjectQuery = "";
+    draft.reminderSearchOptions = []; draft.reminderSearchBusy = false;
+    /* 旧类型的候选是服务端按上一个类型匹配的，换类型后不能再选；空态提示也一并清掉 */
+    missing = (missing || []).filter(function(m){
+      return m.field !== "reminderObjectType" && m.field !== "reminderObjectId";
+    });
+    renderDraft(); return;
+  }
+  var remObjectSel = e.target.closest("[data-ai-remind-object]");
+  if(remObjectSel){
+    readDraftInputs();
+    var remId = remObjectSel.value;
+    draft.reminderObjectId = remId;
+    draft.reminderObjectTitle = remId ? ownerLabel(reminderObjectOptions(), remId) : "";
+    missing = (missing || []).filter(function(m){ return m.field !== "reminderObjectId"; });
+    renderDraft(); return;
+  }
+  var remFireSel = e.target.closest("[data-ai-remind-fire]");
+  if(remFireSel){
+    readDraftInputs();
+    missing = (missing || []).filter(function(m){ return m.field !== "reminderFireAt" && m.field !== "reminderFireAtRaw"; });
+    renderDraft(); return;
+  }
   var riskStatusSel = e.target.closest("[data-ai-risk-status]");
   if(riskStatusSel){
     readDraftInputs();
@@ -4456,6 +4621,10 @@ function draftNeeds(){
     if(!draft.lifecycleAction) need.push("流转操作");
     if((draft.lifecycleAction === "close" || draft.lifecycleAction === "cancel")
       && !(draft.versionLifecycleReason || "").trim()) need.push((draft.lifecycleAction === "close" ? "关闭" : "取消") + "原因");
+  } else if(draft.action === "set_reminder"){
+    if(!draft.reminderObjectType) need.push("提醒对象类型");
+    if(!draft.reminderObjectId) need.push("提醒对象");
+    if(!draft.reminderFireAt) need.push("提醒时间");
   } else if(draft.action === "set_branch_status"){
     if(!draft.branchId) need.push("目标分支");
     if(!draft.branchStatus) need.push("目标状态");
@@ -4496,6 +4665,7 @@ function readyHint(){
     ? "确认后更新该风险；标题、概率、影响与状态由服务端复核，关闭需写明说明。"
     : "确认后在所属项目登记一条风险；关联合规与复盘日期按所选保存。";
   if(draft.action === "version_action") return "确认后按版本当前状态开始 / 关闭 / 取消；关闭与取消需写明原因，已发布或已结束的版本不可操作。";
+  if(draft.action === "set_reminder") return "确认后按所选时间提醒：站内必收；提醒他人默认再加邮件，对方需能查看该对象。";
   if(draft.action === "set_branch_status") return "确认后按分支流转规则切换状态并写入操作记录；说明选填（≤80 字）。";
   if(draft.fromDemand) return "确认后在需求所在项目创建到「待处理」并关联该需求；已排期需求的版本会自动继承。";
   return "确认后创建到「待处理」列，并按所选负责人分配。";
@@ -4759,6 +4929,13 @@ function confirmPayload(){
     p.versionId = draft.versionId;
     p.lifecycleAction = draft.lifecycleAction;
     if((draft.versionLifecycleReason || "").trim()) p.versionLifecycleReason = draft.versionLifecycleReason.trim();
+  } else if(draft.action === "set_reminder"){
+    p.reminderObjectType = draft.reminderObjectType;
+    p.reminderObjectId = draft.reminderObjectId;
+    p.reminderObjectQuery = draft.reminderObjectId ? "" : (draft.reminderObjectQuery || "");
+    p.reminderFireAt = draft.reminderFireAt;
+    p.reminderRecipientIds = list(draft.reminderRecipientIds);
+    p.reminderNote = String(draft.reminderNote || "").trim();
   } else if(draft.action === "set_branch_status"){
     if(draft.reqId) p.reqId = draft.reqId;
     p.branchId = draft.branchId;
@@ -4865,6 +5042,9 @@ function afterConfirm(action, res){
   var links = [];
   if(res.href){
     var hrefLabel = res.href.indexOf("#/board") === 0 ? "打开工作项"
+      : res.href.indexOf("#/go?kind=demand") === 0 ? "查看需求"
+      : res.href.indexOf("#/go?kind=task") === 0 ? "打开工作项"
+      : res.href.indexOf("#/go?kind=doc") === 0 ? "打开文档"
       : res.href.indexOf("#/demands") === 0 ? "查看需求"
       : res.href.indexOf("#/version") === 0 ? "打开版本"
       : res.href.indexOf("#/requirements") === 0 ? "打开文档"
@@ -4888,7 +5068,8 @@ function afterConfirm(action, res){
     add_test_plan_cases: "用例已带入", assign_test_plan_cases: "用例已分派",
     update_version_scope: "版本范围已调整", backfill_version_demands: "需求已补齐",
     attach_version_demands: "需求已关联到版本", attach_demand_tasks: "工作项已补进版本",
-    attach_version_cases: "用例已带入测试计划"
+    attach_version_cases: "用例已带入测试计划",
+    set_reminder: "提醒已设置"
   };
   toast(successText[action] || "已完成", "fs");
   if(res.demandId) refreshDemands(res.demandId);

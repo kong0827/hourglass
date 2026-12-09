@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.ReminderMapper">
+
+  <insert id="insert">
+    INSERT INTO reminder (id, workspace_id, object_type, object_id, object_title, req_id,
+                          creator_id, note, fire_at, status, attempts)
+    VALUES (#{id}, #{workspaceId}, #{objectType}, #{objectId}, #{objectTitle}, #{reqId},
+            #{creatorId}, #{note}, #{fireAt}, 'scheduled', 0)
+  </insert>
+
+  <insert id="insertRecipient">
+    INSERT INTO reminder_recipient (reminder_id, user_id, mail_enabled, deliver_status)
+    VALUES (#{reminderId}, #{userId}, #{mailEnabled}, 'waiting')
+  </insert>
+
+  <select id="selectById" resultType="com.hourglass.entity.Reminder">
+    SELECT * FROM reminder WHERE id = #{id}
+  </select>
+
+  <select id="selectCreated" resultType="com.hourglass.entity.Reminder">
+    SELECT * FROM reminder
+    WHERE workspace_id = #{workspaceId} AND creator_id = #{userId}
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND status = #{status}</when>
+      <otherwise>AND status &lt;&gt; 'canceled'</otherwise>
+    </choose>
+    ORDER BY fire_at ASC, created_at DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectReceived" resultType="com.hourglass.entity.Reminder">
+    SELECT r.* FROM reminder r
+    JOIN reminder_recipient rp ON rp.reminder_id = r.id
+    WHERE r.workspace_id = #{workspaceId} AND rp.user_id = #{userId}
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND r.status = #{status}</when>
+      <otherwise>AND r.status &lt;&gt; 'canceled'</otherwise>
+    </choose>
+    ORDER BY r.fire_at ASC, r.created_at DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectByObject" resultType="com.hourglass.entity.Reminder">
+    SELECT r.* FROM reminder r
+    WHERE r.workspace_id = #{workspaceId}
+      AND r.object_type = #{objectType} AND r.object_id = #{objectId}
+      AND (r.creator_id = #{userId}
+           OR EXISTS (SELECT 1 FROM reminder_recipient rp
+                      WHERE rp.reminder_id = r.id AND rp.user_id = #{userId}))
+    <choose>
+      <when test="status == 'all'"></when>
+      <when test="status != null">AND r.status = #{status}</when>
+      <otherwise>AND r.status = 'scheduled'</otherwise>
+    </choose>
+    ORDER BY r.fire_at ASC, r.created_at DESC
+    LIMIT #{limit}
+  </select>
+
+  <select id="selectRecipients" resultType="com.hourglass.entity.ReminderRecipient">
+    SELECT rp.id, rp.reminder_id, rp.user_id, rp.mail_enabled, rp.deliver_status,
+           rp.skip_reason, rp.delivered_at, rp.created_at, u.display_name
+    FROM reminder_recipient rp
+    LEFT JOIN app_user u ON u.id = rp.user_id
+    WHERE rp.reminder_id = #{reminderId}
+    ORDER BY rp.id ASC
+  </select>
+
+  <select id="selectRecipientsByReminderIds" resultType="com.hourglass.entity.ReminderRecipient">
+    SELECT rp.id, rp.reminder_id, rp.user_id, rp.mail_enabled, rp.deliver_status,
+           rp.skip_reason, rp.delivered_at, rp.created_at, u.display_name
+    FROM reminder_recipient rp
+    LEFT JOIN app_user u ON u.id = rp.user_id
+    WHERE rp.reminder_id IN
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY rp.id ASC
+  </select>
+
+  <update id="updateSchedule">
+    UPDATE reminder
+    SET fire_at = #{fireAt}, note = #{note}, claim_token = NULL, claim_until = NULL,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id} AND creator_id = #{creatorId} AND status = 'scheduled'
+  </update>
+
+  <update id="cancel">
+    UPDATE reminder
+    SET status = 'canceled', claim_token = NULL, claim_until = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id} AND creator_id = #{creatorId} AND status = 'scheduled'
+  </update>
+
+  <!-- 对象已删除时由投递线程调用：此时记录已被 claim 成 sending，需同时覆盖两种状态 -->
+  <update id="cancelSystem">
+    UPDATE reminder
+    SET status = 'canceled', sent_at = #{now}, claim_token = NULL, claim_until = NULL,
+        updated_at = #{now}
+    WHERE id = #{id} AND status IN ('scheduled', 'sending')
+  </update>
+
+  <delete id="removeRecipient">
+    DELETE FROM reminder_recipient WHERE reminder_id = #{reminderId} AND user_id = #{userId}
+  </delete>
+
+  <select id="countRecipient" resultType="int">
+    SELECT COUNT(*) FROM reminder_recipient WHERE reminder_id = #{reminderId} AND user_id = #{userId}
+  </select>
+
+  <select id="countPendingCreated" resultType="int">
+    SELECT COUNT(*) FROM reminder
+    WHERE workspace_id = #{workspaceId} AND creator_id = #{userId} AND status = 'scheduled'
+  </select>
+
+  <select id="countPendingObject" resultType="int">
+    SELECT COUNT(*) FROM reminder
+    WHERE workspace_id = #{workspaceId} AND object_type = #{objectType}
+      AND object_id = #{objectId} AND status = 'scheduled'
+  </select>
+
+  <select id="selectDue" resultType="com.hourglass.entity.Reminder">
+    SELECT * FROM reminder
+    WHERE status = 'scheduled' AND fire_at &lt;= #{now}
+      AND (claim_until IS NULL OR claim_until &lt; #{now})
+    ORDER BY fire_at ASC
+    LIMIT #{limit}
+  </select>
+
+  <update id="claim">
+    UPDATE reminder
+    SET status = 'sending', claim_token = #{token}, claim_until = #{until},
+        attempts = attempts + 1, updated_at = #{now}
+    WHERE id = #{id} AND status = 'scheduled' AND fire_at &lt;= #{now}
+      AND (claim_until IS NULL OR claim_until &lt; #{now})
+  </update>
+
+  <update id="release">
+    UPDATE reminder
+    SET status = 'scheduled', claim_token = NULL, claim_until = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id} AND claim_token = #{token}
+  </update>
+
+  <update id="markSent">
+    UPDATE reminder
+    SET status = 'sent', sent_at = #{now}, claim_token = NULL, claim_until = NULL, updated_at = #{now}
+    WHERE id = #{id} AND claim_token = #{token}
+  </update>
+
+  <update id="updateRecipient">
+    UPDATE reminder_recipient
+    SET deliver_status = #{status}, skip_reason = #{reason}, delivered_at = #{deliveredAt}
+    WHERE reminder_id = #{reminderId} AND user_id = #{userId}
+  </update>
+
+  <select id="countUnfinishedRecipients" resultType="int">
+    SELECT COUNT(*) FROM reminder_recipient
+    WHERE reminder_id = #{reminderId} AND deliver_status IN ('waiting', 'failed')
+  </select>
+
+</mapper>

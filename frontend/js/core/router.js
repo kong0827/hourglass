@@ -61,6 +61,7 @@ function enterSettingsLazy(isCurrent){
 }
 var VIEWS = {
   mine:     { title:"我的工作", sub:"我负责的开发、我带的测试、我发起的与关注的事项", enter:enterMineView },
+  reminders:{ title:"我的提醒", sub:"我设置的和别人点名提醒我的对象提醒", enter:lazyEnter("reminders", "enterRemindersView") },
   catchup:  { title:"周五补记", sub:"把本周的痕迹逐条确认，10 分钟完成", enter:lazyEnter("catchup", "enterCatchupView") },
   board:    { title:"工作项", sub:"按状态分列，拖拽卡片流转", enter:null },
   workcolumn: { title:"工作项", sub:"单列聚焦，逐条推进状态", enter:lazyEnter("workcolumn", "enterWorkColumn") },
@@ -99,7 +100,7 @@ var VIEWS = {
 };
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
-  mine:"mine", catchup:"mine", review:"review", messages:"messages",
+  mine:"mine", reminders:"reminders", catchup:"mine", review:"review", messages:"messages",
   demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
@@ -108,7 +109,7 @@ var NAV_OF = {
 };
 /* 点击一级入口落到的默认视图；workitems / insight 记住上次用过的视图 */
 var NAV_HOME = {
-  mine:"mine", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"set-versions",
+  mine:"mine", reminders:"reminders", review:"review", messages:"messages", demands:"demands", projects:"portfolio", phase:"set-versions",
   workitems:"board", requirements:"requirements", testcases:"testcases", branches:"branches",
   insight:"analysis", workload:"workload", risks:"risks", settings:"settings"
 };
@@ -149,14 +150,14 @@ function subnavKey(navKey, name){
 var SUBNAV_PARENT = { project:"projects", workcolumn:"board", canceled:"board" };
 /* 移动端「更多视图」的分组顺序，与侧栏保持一致 */
 var NAV_GROUPS = [
-  { title:"我的", items:[["review","周回顾"]] },
+  { title:"我的", items:[["mine","我的工作"],["reminders","我的提醒"],["review","周回顾"]] },
   { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本"],["delivery","交付报告"]] },
   { title:"交付", items:[["requirements","文档"],["testcases","测试"],["branches","分支"]] },
   { title:"分析", items:[["insight","洞察"],["investment","投入"],["workload","风险与负载"]] },
   { title:"", items:[["settings","设置"]] }
 ];
 var TAB_OF = {
-  mine: "mine", catchup: "mine", review: "mine",
+  mine: "mine", reminders: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
   portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "version-guide": "projects", version: "projects", delivery: "projects",

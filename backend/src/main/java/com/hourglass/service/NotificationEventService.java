@@ -299,6 +299,53 @@ public class NotificationEventService {
     }
 
     /**
+     * 定时提醒投递：站内必投（个人偏好与空间开关都不能关），邮件由调用方按提醒口径决定。
+     * 对象可见性由 {@code ReminderService} 在投递前逐人复核，这里只校验空间成员：
+     * 公共区文档的 reqId 可能是接收人不可直看的容器项目，不能再用项目可见性拦一次。
+     */
+    public boolean notifyReminder(String recipientUserId, String workspaceId, String title, String body,
+                                  String refKind, String refId, String targetReqId, boolean allowMail) {
+        if (recipientUserId == null || workspaceId == null) {
+            return false;
+        }
+        try {
+            if (memberMapper.selectMember(workspaceId, recipientUserId) == null) {
+                return false;
+            }
+        } catch (Exception e) {
+            log.warn("校验定时提醒接收人失败：user={} workspace={}", recipientUserId, workspaceId, e);
+            return false;
+        }
+        boolean delivered = false;
+        /* 只固化接收人直接可见的项目：公共区文档可能通过同集项目阅读，
+           其 req_id（容器项目）对接收人不可见，固化后反而会把刚送达的通知隐藏掉。 */
+        String storageReqId = null;
+        try {
+            if (targetReqId != null && projectAccess.canView(workspaceId, recipientUserId, targetReqId)) {
+                storageReqId = targetReqId;
+            }
+        } catch (Exception e) {
+            log.warn("校验定时提醒通知归属项目失败，按无项目归属投递：user={} req={}",
+                    recipientUserId, targetReqId, e);
+        }
+        try {
+            AppNotificationService.PushResult result = inAppService.pushImmediate(recipientUserId,
+                    workspaceId, UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                    title, body, null, refKind, refId, storageReqId);
+            delivered = result == AppNotificationService.PushResult.INSERTED;
+        } catch (Exception e) {
+            log.warn("定时提醒站内通知写入失败：user={} ref={}/{}", recipientUserId, refKind, refId, e);
+        }
+        if (allowMail && enqueueMail(recipientUserId, workspaceId,
+                UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                UserNotificationPreferenceService.SCHEDULED_REMINDER,
+                title, body, null, refKind, refId, null, null, null)) {
+            delivered = true;
+        }
+        return delivered;
+    }
+
+    /**
      * @param allowMail   本次事件是否允许邮件渠道（版本提测按发起时勾选）
      * @param allowWecom  本次事件是否允许企微渠道（仍需事件在推送白名单内）
      * @param mailActor   邮件/企微正文首行的操作人显示名；null 表示系统事件，不标注

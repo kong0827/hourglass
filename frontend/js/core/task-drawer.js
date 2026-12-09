@@ -81,7 +81,7 @@ var drawerMode = "edit", drawerTab = "overview", timelineCache = [];
 var drawerBackStack = [];
 var drawerTabsEl = $("drawerTabs"), drawerBodyEl = $("drawerBody"),
     drawerStatusPill = $("drawerStatusPill"), btnDrawerEdit = $("btnDrawerEdit"),
-    btnDrawerAi = $("btnDrawerAi"),
+    btnDrawerAi = $("btnDrawerAi"), btnTaskRemind = $("btnTaskRemind"),
     btnFootStatus = $("btnFootStatus"), btnFootWatch = $("btnFootWatch"),
     btnCancelItem = $("btnCancelItem"), btnRestoreItem = $("btnRestoreItem");
 function drawerColMeta(id){
@@ -3199,6 +3199,7 @@ function watchSelfId(){ return (rt.currentUser && rt.currentUser.id) || ""; }
 function renderWatchButton(res){
   if(!btnTaskWatch && !btnFootWatch) return;
   var watching = !!(res && res.watching);
+  if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId;
   if(btnTaskWatch){
     btnTaskWatch.hidden = !watchTaskId;
     btnTaskWatch.setAttribute("aria-pressed", watching ? "true" : "false");
@@ -3259,6 +3260,7 @@ function loadWatchStatus(taskId){
     if(watchTaskId === taskId){
       if(btnTaskWatch) btnTaskWatch.hidden = true;
       if(btnFootWatch) btnFootWatch.hidden = true;
+      if(btnTaskRemind) btnTaskRemind.hidden = !watchTaskId;
       renderWatchCard(null);
     }
   });
@@ -4942,6 +4944,31 @@ function sendComment(){
   var files = pendingCommentFiles.slice();
   if(!text && !files.length) return;
   if(text.length > 2000){ toast("评论最多 2000 字", "warn"); return; }
+  /* 评论里写「@AI助手 …」不落评论：交给助手按同一套写动作识别并确认，避免误发 */
+  if(!files.length && text.indexOf("@") >= 0){
+    var taskId = rt.editingId;
+    import("./reminders.js").then(function(m){
+      var ask = m.aiMentionAsk(text);
+      if(ask === null){ postComment(text, files); return; }
+      if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); return; }
+      import("./assistant.js").then(function(a){
+        if(!a.isAssistantEnabled()){ postComment(text, files); return; }
+        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        if(rt.editingId !== taskId) return;
+        a.openAssistantWith(ask, { send: true });
+        iComment.value = "";
+        discardCommentDraft(taskId);
+        syncDrawerDirty();
+        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+      }).catch(function(){ postComment(text, files); });
+    }).catch(function(){ postComment(text, files); });
+    return;
+  }
+  postComment(text, files);
+}
+function postComment(text, files){
+  if(!rt.editingId || rt.commentSending) return;
+  if(!rt.drawerCanComment){ toast("你对该项目只有查看权限", "warn"); return; }
   var id = rt.editingId;
   rt.commentSending = true;
   btnCommentSend.disabled = true;
@@ -5437,6 +5464,14 @@ function toggleTaskWatch(btn){
 }
 if(btnTaskWatch) btnTaskWatch.addEventListener("click", function(){ toggleTaskWatch(btnTaskWatch); });
 if(btnFootWatch) btnFootWatch.addEventListener("click", function(){ toggleTaskWatch(btnFootWatch); });
+if(btnTaskRemind) btnTaskRemind.addEventListener("click", function(){
+  if(!watchTaskId) return;
+  var extra = taskCacheExtra[watchTaskId] || {};
+  var title = (taskDrawerTitle && taskDrawerTitle.textContent) || extra.title || "这个工作项";
+  import("./reminders.js").then(function(m){
+    m.openReminderModal({ objectType: "task", objectId: watchTaskId, objectTitle: title });
+  });
+});
 /* 终态动作：取消 / 恢复复用卡片菜单里的同一套弹层，成功后收起抽屉，避免停留在旧列事实 */
 if(btnCancelItem) btnCancelItem.addEventListener("click", function(){
   if(!rt.editingId) return;

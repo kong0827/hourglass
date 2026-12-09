@@ -51,19 +51,22 @@ public class UserNotificationPreferenceService {
     public static final String CASE_REVIEW = "case_review";
     /** 里程碑提醒：目标日前 T-7/T-3/T-1/当天，逾期后每周；首期只开站内 */
     public static final String MILESTONE_REMINDER = "milestone_reminder";
+    /** 对象级定时提醒：站内必收；他人提醒默认加发邮件，自己提醒只有显式开启才发 */
+    public static final String SCHEDULED_REMINDER = "scheduled_reminder";
 
     public static final List<String> EVENT_TYPES = Collections.unmodifiableList(Arrays.asList(
             TASK_ASSIGNED, TASK_COMMENT, TASK_WATCH, TASK_UPDATED, DEMAND_STATUS, DEMAND_WATCH,
             TEST_PLAN_ASSIGNED, RELEASE_PREP, RELEASE_WATCH, DAILY_DIGEST, DOC_MENTION,
-            DOC_WATCH, VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER));
+            DOC_WATCH, VERSION_TEST_SUBMISSION, VERSION_WATCH, CASE_REVIEW, MILESTONE_REMINDER,
+            SCHEDULED_REMINDER));
     private static final Set<String> EVENT_SET = Collections.unmodifiableSet(new HashSet<String>(EVENT_TYPES));
     /**
      * 邮件默认开启的事件（其余事件缺省只开站内）；用户显式保存过偏好后以其选择为准。
      * 版本提测的发起弹窗默认勾选邮件，偏好默认也开，两层口径才一致；
      * 发起人本轮仍可只投站内，收件人也可在偏好里整体关掉。
      */
-    private static final Set<String> EMAIL_DEFAULT_ON =
-            Collections.unmodifiableSet(new HashSet<String>(Arrays.asList(DOC_MENTION, VERSION_TEST_SUBMISSION)));
+    private static final Set<String> EMAIL_DEFAULT_ON = Collections.unmodifiableSet(
+            new HashSet<String>(Arrays.asList(DOC_MENTION, VERSION_TEST_SUBMISSION, SCHEDULED_REMINDER)));
     /** 企微应用消息只覆盖这几类事件，与 WeComNotifyService 的推送范围一致 */
     private static final Set<String> WECOM_EVENTS = Collections.unmodifiableSet(new HashSet<String>(
             Arrays.asList(TASK_ASSIGNED, TEST_PLAN_ASSIGNED, RELEASE_PREP, VERSION_TEST_SUBMISSION)));
@@ -134,6 +137,19 @@ public class UserNotificationPreferenceService {
             return Boolean.TRUE;
         }
         return p.getWecomEnabled();
+    }
+
+    /**
+     * 是否显式保存过该事件的偏好。
+     * 定时提醒用它区分「默认开启」与「主动选择」：别人提醒我默认发邮件，
+     * 自己给自己的提醒只有显式开启邮件偏好才发，避免默认给自己塞邮件。
+     */
+    public boolean hasSaved(String userId, String eventType) {
+        try {
+            return mapper.selectOne(userId, eventType) != null;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 读不到偏好时按开启处理：汇总属于低频增强，不应因一次读失败静默丢失 */

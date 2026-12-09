@@ -25,6 +25,7 @@ import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
 import * as listPrefs from "../core/list-preferences.js";
+import { aiMentionAsk, openReminderModal } from "../core/reminders.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
@@ -6215,6 +6216,27 @@ function submitDemandComment(layer, id, scope){
   var pending = demandPendingFiles(layer, scope).slice();
   /* 对齐工作项评论：粘贴截图后可以直接发，不必再补一句文字 */
   if(!content && !pending.length){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  /* 评论里写「@AI助手 …」不落评论：交给助手按同一套写动作识别并确认，避免误发 */
+  if(!pending.length && content.indexOf("@") >= 0){
+    var ask = aiMentionAsk(content);
+    if(ask !== null){
+      if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); if(ta) ta.focus(); return; }
+      import("../core/assistant.js").then(function(a){
+        if(!a.isAssistantEnabled()){ postDemandComment(layer, id, scope, content, pending); return; }
+        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        a.openAssistantWith(ask, { send: true });
+        if(ta) ta.value = "";
+        if(!ov) setDemandCommentReply(layer, null, "");
+        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+      }).catch(function(){ postDemandComment(layer, id, scope, content, pending); });
+      return;
+    }
+  }
+  postDemandComment(layer, id, scope, content, pending);
+}
+function postDemandComment(layer, id, scope, content, pending){
+  var ov = scope === "ov";
+  var ta = layer.querySelector(ov ? "#demOvCommentInput" : "#demCommentInput");
   var btn = layer.querySelector(ov ? "#demOvCommentSend" : "#demCommentSend");
   if(btn && btn.disabled) return;
   if(btn) btn.disabled = true;
@@ -7888,6 +7910,7 @@ function renderDemandDetail(d, opts){
     +     '<div class="head-sub">' + esc(meta) + '</div>'
     +   '</div>'
     +   '<div class="head-tools">'
+    +     '<button class="btn sm ghost" type="button" data-dem-remind title="在这个需求上设个定时提醒">' + icon("bell", 14) + ' 提醒</button>'
     +     '<button class="btn sm ghost dem-watch-btn" type="button" data-dem-watch-btn aria-haspopup="menu" aria-expanded="false" aria-pressed="false" title="提醒人：关注后需求变更会通知你">'
     +       icon("eye", 14) + ' <span data-dem-watch-label>关注</span><span class="dem-watch-count" data-dem-watch-count hidden></span></button>'
     +     (demandMenuItems(d).length ? '<button class="btn sm ghost" type="button" data-dem-detail-more-btn aria-haspopup="menu" aria-expanded="false" title="更多操作">' + icon("more", 14) + ' 更多</button>' : '')
@@ -8025,7 +8048,7 @@ function renderDemandDetail(d, opts){
         +     '<span>回复</span><span class="qc-text" id="demCommentReplyText"></span>'
         +     '<button class="qc-x" type="button" data-dem-comment-reply-clear title="取消回复" aria-label="取消回复">×</button>'
         +   '</div>'
-        +   '<textarea id="demCommentInput" rows="3" maxlength="1000" placeholder="写下评论，输入 @ 可提及成员；截图可直接粘贴"></textarea>'
+        +   '<textarea id="demCommentInput" rows="3" maxlength="1000" placeholder="写下评论，输入 @ 可提及成员或 @AI助手 设提醒；截图可直接粘贴"></textarea>'
         +   '<div class="comment-attach-chips" id="demCommentFiles" hidden></div>'
         +   '<div class="reqdoc-comment-actions">'
         +     '<span class="dem-comment-actions-l">'
@@ -8291,6 +8314,11 @@ function renderDemandDetail(d, opts){
     if(factEl){ openDemandFactEditor(factEl.dataset.demFact, factEl, detailCtx); return; }
     var watchBtn = e.target.closest("[data-dem-watch-btn]");
     if(watchBtn){ openDemandWatchPop(watchBtn, layer, id); return; }
+    var remindBtn = e.target.closest("[data-dem-remind]");
+    if(remindBtn){
+      openReminderModal({ objectType: "demand", objectId: d.id, objectTitle: d.title });
+      return;
+    }
     var moreBtn = e.target.closest("[data-dem-detail-more-btn]");
     if(moreBtn){ openDemandDetailMore(moreBtn, d); return; }
     /* 状态动作的子层叠在详情之上：取消回到详情，成功后由动作关闭详情 */

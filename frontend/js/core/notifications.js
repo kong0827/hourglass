@@ -40,7 +40,8 @@ var NOTIFY_ICON = {
   version_report: "stats",
   milestone_confirm: "calendar",
   milestone_due: "clock",
-  milestone_overdue: "alert"
+  milestone_overdue: "alert",
+  scheduled_reminder: "calSmall"
 };
 /* 只有任务类通知的 refTaskId 才是任务 ID；需求/文档/分支等走 refKind + refId */
 var TASK_REF_TYPES = {
@@ -206,6 +207,7 @@ var MSG_TYPE_META = [
   { key:"test", label:"测试", types:["test_plan_assigned","version_test_submission","case_review"] },
   { key:"report", label:"报告", types:["weekly_report","version_report"] },
   { key:"milestone", label:"里程碑", types:["milestone_confirm","milestone_due","milestone_overdue"] },
+  { key:"reminder", label:"定时提醒", types:["scheduled_reminder"] },
   { key:"comment", label:"评论", types:["task_comment","task_mention"] },
   { key:"member", label:"成员与角色", types:["project_access","member_role","member_removed"] }
 ];
@@ -641,6 +643,7 @@ var NOTIFY_CHAR = {
   weekly_report:"报", version_report:"报",
   version_test_submission:"测",
   milestone_confirm:"碑", milestone_due:"碑", milestone_overdue:"期",
+  scheduled_reminder:"醒",
   case_review:"评",
   project_access:"权", member_role:"人", member_removed:"人"
 };

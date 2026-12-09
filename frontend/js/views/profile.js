@@ -187,12 +187,14 @@ var NOTIFY_EVENTS = {
   release_prep: ["发布准备提醒", "向负责的发布计划工作项推送准备确认、临近发布里程碑提醒"],
   release_watch: ["我关注的发布计划", "关注的计划改期、范围或版本变化、进入就绪与发布日提醒"],
   milestone_reminder: ["里程碑到期提醒", "我负责的里程碑在到期前 7/3/1 天与当天提醒；关键里程碑同时通知项目负责人（仅站内）"],
+  scheduled_reminder: ["定时提醒", "别人在需求/工作项/文档上点名提醒我时通知；站内必收，可在这里关闭邮件"],
   daily_digest: ["每日工作项汇总", "每天 09:00 汇总我负责的逾期/今日到期工作项（仅站内）"]
 };
 /* 展示分组：同一类打扰放在一起，用户能就近判断要不要全关 */
 var NOTIFY_GROUPS = [
   { title: "工作项", types: ["task_assigned", "task_comment", "task_watch", "task_updated"] },
   { title: "需求与版本", types: ["demand_status", "demand_watch", "version_watch", "release_prep", "release_watch", "milestone_reminder", "doc_mention", "doc_watch"] },
+  { title: "定时提醒", types: ["scheduled_reminder"] },
   { title: "测试", types: ["test_plan_assigned", "version_test_submission", "case_review"] },
   { title: "每日汇总", types: ["daily_digest"] }
 ];
@@ -255,20 +257,25 @@ function notificationPrefRow(p){
   var wecomCell = NOTIFY_WECOM_EVENTS.indexOf(p.eventType) >= 0
     ? '<label><input type="checkbox" data-notify-wecom ' + (p.wecom !== false ? "checked" : "") + ' /><span>接收</span></label>'
     : '<span class="foot-note">—</span>';
+  /* 定时提醒的站内消息由调度直投，不受偏好影响；给「必收」而不是可取消的勾选框 */
+  var inAppCell = p.eventType === "scheduled_reminder"
+    ? '<span class="foot-note">必收</span>'
+    : '<label><input type="checkbox" data-notify-inapp ' + (p.inApp ? "checked" : "") + ' /><span>接收</span></label>';
   return '<div class="notification-pref-row" data-notify-event="' + esc(p.eventType) + '">' +
     '<span><b>' + esc(meta[0]) + '</b><small>' + esc(meta[1]) + '</small></span>' +
-    '<label><input type="checkbox" data-notify-inapp ' + (p.inApp ? "checked" : "") + ' /><span>接收</span></label>' +
-    emailCell + wecomCell + '</div>';
+    inAppCell + emailCell + wecomCell + '</div>';
 }
 if($("meNotificationSave")) $("meNotificationSave").addEventListener("click", function(){
   var btn = this;
   var preferences = [];
   $("meNotificationPrefs").querySelectorAll("[data-notify-event]").forEach(function(row){
+    var inAppEl = row.querySelector("[data-notify-inapp]");
     var emailEl = row.querySelector("[data-notify-email]");
     var wecomEl = row.querySelector("[data-notify-wecom]");
     preferences.push({
       eventType: row.dataset.notifyEvent,
-      inApp: row.querySelector("[data-notify-inapp]").checked,
+      /* 必收事件没有站内开关（如定时提醒），保存时按开启提交 */
+      inApp: inAppEl ? inAppEl.checked : true,
       email: emailEl ? emailEl.checked : false,
       wecom: wecomEl ? wecomEl.checked : null
     });

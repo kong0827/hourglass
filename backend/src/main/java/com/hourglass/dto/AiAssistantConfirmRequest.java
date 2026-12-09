@@ -177,6 +177,20 @@ public class AiAssistantConfirmRequest {
     private List<String> versionTaskIds;
     private List<String> backfillTaskIds;
 
+    /* ---- set_reminder ---- */
+    /** 卡片上改选的提醒对象（类型 + ID）；确认时仍按当前用户可见范围重新校验 */
+    @Size(max = 16, message = "提醒对象类型不合法")
+    private String reminderObjectType;
+    @Size(max = 32, message = "提醒对象ID不合法")
+    private String reminderObjectId;
+    /** 卡片上改填的提醒时间，支持与页面相同的自然语言短句 */
+    @Size(max = 32, message = "提醒时间不合法")
+    private String reminderFireAt;
+    @Size(max = 20, message = "提醒对象最多 20 人")
+    private List<String> reminderRecipientIds;
+    @Size(max = 200, message = "提醒备注不能超过 200 字")
+    private String reminderNote;
+
     /* ---- 版本聚合带入：attach_version_demands / attach_demand_tasks / attach_version_cases ---- */
     @Size(max = 200, message = "需求数量过多")
     private List<String> attachDemandIds;

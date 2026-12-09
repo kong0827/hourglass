@@ -214,6 +214,7 @@ public class AiToolRegistry {
         m.put("grant_project_access", "调整成员项目权限：reqId 写项目、memberUserId 写成员姓名/登录名/账号ID、access 取 write|read|test|none；人员与项目都由系统按空间可见范围解析。");
         m.put("create_doc", "新建文档：reqId 写项目、title 写标题，可带 categoryQuery 分类、docType、visibility(team|members|personal)；先建空白文档，正文再由人补充。");
         m.put("save_risk", "登记或更新风险：reqId 写项目；新建时给 title/description/probability(low|medium|high)/impact(low|medium|high)/response/reviewDate；修改或关闭已有风险时用 riskQuery 写标题关键词定位，status 取 open|monitoring|closed，关闭必须给 closeNote。只改用户明确提到的字段，日期只在明确给出时填写。");
+        m.put("set_reminder", "设定时提醒：objectType 取 demand|task|doc，objectQuery 写对象标题关键词由系统检索，不要编造 objectId；当前页面就是目标对象时可省略对象。fireAt 写用户给出的提醒时间，能确定时同时给 yyyy-MM-dd HH:mm。没点名提醒谁就留空（只提醒自己）；用户点名他人时把成员姓名、登录名或账号 ID 原样放进 recipientUserIds，人员由系统按对象可见范围解析，无权限的会被拒绝；reminderNote 只整理用户原话，不要替用户编。");
         m.put("my_work", "我的工作项概况");
         m.put("project_health", "项目健康度，args: project(项目名或ID)");
         m.put("version_progress", "版本进度，args: project, version(版本名或ID)");
@@ -624,6 +625,17 @@ public class AiToolRegistry {
                 p("reviewDate", false, "复盘日期 yyyy-MM-dd"),
                 p("status", false, "open|monitoring|closed"),
                 p("closeNote", false, "关闭说明")));
+
+        // ---------- 定时提醒 ----------
+        list.add(writeGuarded("set_reminder", "reminder", "设置定时提醒",
+                "在需求/工作项/文档上设置单次提醒；没写提醒谁就只提醒自己，提醒他人默认站内+邮件",
+                "reminder",
+                p("objectType", false, "demand|task|doc（当前页可直接省略）"),
+                p("objectId", false, "对象 ID"),
+                p("objectQuery", false, "对象标题关键词"),
+                p("fireAt", true, "提醒时间：yyyy-MM-dd HH:mm 或「两小时后」「明天 10:00」"),
+                p("recipientUserIds", false, "提醒对象（成员姓名/登录名/账号 ID 数组，留空=自己）"),
+                p("reminderNote", false, "提醒备注（≤200 字）")));
 
         // ---------- 只读查询（存量 8 个，委托 AiAssistantInsightService） ----------
         list.add(read("my_work", "report", "我的工作项概况", "当前用户的在工作项、待办与压力概览"));

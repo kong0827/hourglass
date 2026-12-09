@@ -17,6 +17,7 @@ import { openTaskDrawer, syncAssocRead, syncAssocViewBtns } from "../core/task-d
 import { recordRecentVisit } from "../core/recent-visits.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 import { createMentionPicker } from "../core/mention-picker.js";
+import { aiMentionAsk } from "../core/reminders.js";
 import { UI, esc, toast } from "../core/ui.js";
 import { buildZip } from "../core/zip-writer.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
@@ -4404,6 +4405,7 @@ function renderReqDocReader(doc){
           '<button class="btn sm ghost ibtn" type="button" data-rrd-history="' + esc(doc.id) + '" data-can-restore="' + (canBody ? "1" : "0") + '" data-tip="历史版本" aria-label="历史版本">' + icon("clock", 15) + '</button>' +
           '<button class="btn sm ghost ibtn' + (doc.favored ? " is-fav" : "") + '" type="button" data-rrd-fav="' + esc(doc.id) + '" aria-pressed="' + (doc.favored ? "true" : "false") + '" data-tip="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '" aria-label="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '">' + icon("star", 15) + '</button>' +
           '<button class="btn sm ghost ibtn' + (doc.following ? " is-follow" : "") + '" type="button" data-rrd-watch="' + esc(doc.id) + '" aria-pressed="' + (doc.following ? "true" : "false") + '" data-tip="' + (doc.following ? "取消关注" : "关注：新评论会在通知里提醒你") + '" aria-label="' + (doc.following ? "取消关注" : "关注这篇文档") + '">' + icon("bell", 15) + '</button>' +
+          '<button class="btn sm ghost ibtn" type="button" data-rrd-remind="' + esc(doc.id) + '" data-tip="在这篇文档上设个定时提醒" aria-label="设定时提醒">' + icon("calSmall", 15) + '</button>' +
           '<span class="vdiv" aria-hidden="true"></span>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-export="' + esc(doc.id) + '" data-tip="导出 Markdown / HTML" aria-label="导出 Markdown / HTML">' + icon("download", 15) + '</button>' +
           '<button class="btn sm ghost ibtn" type="button" data-rrd-export-word="' + esc(doc.id) + '" data-tip="导出 Word（.docx）" aria-label="导出 Word">' + icon("docW", 15) + '</button>' +
@@ -4513,7 +4515,7 @@ function renderReqDocReader(doc){
             '<button class="qc-x" type="button" id="rrdReplyClear" title="取消回复" aria-label="取消回复">×</button>' +
           '</div>' +
             '<div class="cmtai-draft-tag" id="rrdDraftTag" hidden>✦ AI 草稿 · 可修改后发表</div>' +
-          '<textarea id="rrdCommentInput" rows="2" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员；截图可直接粘贴"></textarea>' +
+          '<textarea id="rrdCommentInput" rows="2" maxlength="1000" placeholder="写下你的评论，输入 @ 可提及成员或 @AI助手 设提醒；截图可直接粘贴"></textarea>' +
           '<div class="comment-attach-chips" id="rrdCommentFiles" hidden></div>' +
           '<div class="reqdoc-comment-actions">' +
             '<span class="dem-comment-actions-l">' +
@@ -7268,6 +7270,28 @@ function submitRrdComment(){
   var pending = docCommentFilesOf("reader").slice();
   /* 对齐工作项评论：只发附件也可以，正文用占位文案满足后端必填 */
   if(!content && !pending.length){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  /* 评论里写「@AI助手 …」不落评论：交给助手按同一套写动作识别并确认，避免误发 */
+  if(!pending.length && content.indexOf("@") >= 0){
+    var ask = aiMentionAsk(content);
+    if(ask !== null){
+      if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); if(ta) ta.focus(); return; }
+      import("../core/assistant.js").then(function(a){
+        if(!a.isAssistantEnabled()){ postRrdComment(content, pending, ta); return; }
+        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        a.openAssistantWith(ask, { send: true });
+        if(ta) ta.value = "";
+        setRrdQuote(null);
+        setRrdReplyTo(null);
+        cmtAiClearDraftTag("reader");
+        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+      }).catch(function(){ postRrdComment(content, pending, ta); });
+      return;
+    }
+  }
+  postRrdComment(content, pending, ta);
+}
+function postRrdComment(content, pending, ta){
+  if(!rrdCommentsDocId) return;
   var btn = $("rrdCommentSend");
   if(btn && btn.disabled) return;
   if(btn) btn.disabled = true;
@@ -13112,6 +13136,28 @@ function submitReqDocComment(){
   var pending = docCommentFilesOf("editor").slice();
   /* 对齐阅读侧栏：只发附件也可以，正文用占位文案满足后端必填 */
   if(!content && !pending.length){ toast("评论内容不能为空", "warn"); if(ta) ta.focus(); return; }
+  /* 评论里写「@AI助手 …」不落评论：交给助手按同一套写动作识别并确认，避免误发 */
+  if(!pending.length && content.indexOf("@") >= 0){
+    var ask = aiMentionAsk(content);
+    if(ask !== null){
+      if(!ask){ toast("在 @AI助手 后面写下要它做的事，例如「两小时后提醒我」", "warn"); if(ta) ta.focus(); return; }
+      import("../core/assistant.js").then(function(a){
+        if(!a.isAssistantEnabled()){ postReqDocComment(content, pending, ta); return; }
+        if(a.isAssistantBusy()){ toast("AI 助手正在处理上一条，稍后再发；内容已保留", "warn"); return; }
+        a.openAssistantWith(ask, { send: true });
+        if(ta) ta.value = "";
+        setReqDocCommentQuote(null);
+        setReqDocReplyTo(null);
+        cmtAiClearDraftTag("editor");
+        toast("已交给 AI 助手，请在助手面板里确认", "fs");
+      }).catch(function(){ postReqDocComment(content, pending, ta); });
+      return;
+    }
+  }
+  postReqDocComment(content, pending, ta);
+}
+function postReqDocComment(content, pending, ta){
+  if(!editingDocId) return;
   var btn = $("reqDocCommentSend");
   if(btn && btn.disabled) return;
   if(btn) btn.disabled = true;
@@ -16306,6 +16352,15 @@ function populateReqDocSelect(keep){
             toast(val ? "已关注，新评论会在通知里提醒你" : "已取消关注", "fs");
           })
           .catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
+        return;
+      }
+      var rrem = e.target.closest("[data-rrd-remind]");
+      if(rrem){
+        var rid = rrem.dataset.rrdRemind;
+        var rdoc = reqDocById(rid) || {};
+        import("../core/reminders.js").then(function(m){
+          m.openReminderModal({ objectType: "doc", objectId: rid, objectTitle: rdoc.title || "这篇文档" });
+        });
         return;
       }
       var ab = e.target.closest("[data-rrd-ai]");

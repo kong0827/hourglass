@@ -50,6 +50,7 @@
 <link rel="stylesheet" href="css/delivery.css" />
 <link rel="stylesheet" href="css/views-review.css" />
 <link rel="stylesheet" href="css/catchup.css" />
+<link rel="stylesheet" href="css/reminders.css" />
 <link rel="manifest" href="manifest.webmanifest" />
 <meta name="theme-color" content="#2563EB" />
 <link rel="apple-touch-icon" href="icons/icon-1024.png" />
@@ -185,6 +186,10 @@
       <button class="nav-item on" type="button" data-view="mine" id="navMine" title="我的工作">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.8 12.4 8l5.6.5-4.2 3.7 1.2 5.5L10 14.9l-5 2.8 1.2-5.5L2 8.5 7.6 8Z"/></svg>
         <span class="nl">我的工作</span>
+      </button>
+      <button class="nav-item" type="button" data-view="reminders" title="我的提醒">
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.6a5.2 5.2 0 0 0-5.2 5.2c0 3.6-1.4 4.8-1.4 4.8h13.2s-1.4-1.2-1.4-4.8A5.2 5.2 0 0 0 10 2.6Z"/><path d="M8.2 15.4a1.9 1.9 0 0 0 3.6 0"/></svg>
+        <span class="nl">我的提醒</span>
       </button>
       <button class="nav-item" type="button" data-view="review" title="周回顾">
         <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.2"/><path d="M6.8 10.3 9 12.5l4.4-4.7"/></svg>
@@ -622,6 +627,9 @@
       <section class="view" id="view-canceled" aria-label="已取消的工作项">
         <div id="canceledBody"></div>
       </section>
+
+      <!-- ===== 我的提醒（个人视图，不占业务菜单） ===== -->
+      <section class="view" id="view-reminders" aria-label="我的提醒"></section>
 
       <!-- ===== 我的工作（跨空间聚合，N-3） ===== -->
       <section class="view" id="view-mine" aria-label="我的工作">
@@ -1678,7 +1686,7 @@
                 <button class="qc-x" type="button" id="reqDocCommentQuoteClear" title="移除引用" aria-label="移除引用">×</button>
               </div>
               <div class="cmtai-draft-tag" id="reqDocCommentDraftTag" hidden>✦ AI 草稿 · 可修改后发表</div>
-              <textarea id="reqDocCommentInput" rows="2" placeholder="写下你的评论；截图可直接粘贴"></textarea>
+              <textarea id="reqDocCommentInput" rows="2" placeholder="写下你的评论；输入 @AI助手 可让它设提醒；截图可直接粘贴"></textarea>
               <div class="comment-attach-chips" id="reqDocCommentFiles" hidden></div>
               <div class="reqdoc-comment-actions">
                 <span class="dem-comment-actions-l">
