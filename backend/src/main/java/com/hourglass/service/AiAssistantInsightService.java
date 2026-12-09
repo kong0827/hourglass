@@ -30,6 +30,7 @@ import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.TestCase;
 import com.hourglass.mapper.UserMapper;
 import org.springframework.stereotype.Service;
 
@@ -72,7 +73,8 @@ public class AiAssistantInsightService {
     private static final Set<String> TOOLS = new LinkedHashSet<String>(Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace",
             "release_readiness", "team_load", "demand_gaps", "change_log",
-            "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week"));
+            "test_plan_progress", "test_coverage", "case_demands",
+            "branch_progress", "risk_register", "review_week"));
 
     private static final Map<String, String> WORK_STATUS = new HashMap<String, String>();
     private static final Map<String, String> VERSION_STATUS = new HashMap<String, String>();
@@ -173,6 +175,11 @@ public class AiAssistantInsightService {
         if (s.matches(".*(创建|新建|建一个|加一个|登记|上报|提交|改成|改为|修改|更新|移到|挪到|移动到|删除|删掉|指派|分配|补记|评论|拆成|拆解|生成).*")) {
             return null;
         }
+        /* 版本聚合带入的「把…关联/补进/带入…」也是写操作：不能被「测试计划」等只读问法抢走 */
+        if (s.matches(".*(把|将).{0,40}(关联|补进|补到|补上|带入|带进|带到|加入|加进|放进|放到|纳入|归入|挂到|挂上)"
+                + ".{0,20}(版本|范围|测试计划|计划).*")) {
+            return null;
+        }
         /* 「需求还缺什么」问的是需求缺口，先于发布体检的「还缺什么」接走 */
         if (s.matches(".*需求.{0,12}(还缺什么|缺什么|缺哪些|缺口).*")) {
             return "demand_gaps";
@@ -183,8 +190,17 @@ public class AiAssistantInsightService {
         if (s.matches(".*(谁最忙|谁比较忙|负载|工作量|忙不忙|超载).*")) {
             return "team_load";
         }
+        /* 「这条用例覆盖了哪些需求」问的是当前用例的关联需求，不能落成项目/版本覆盖率统计；
+           带「把/将」的是写操作，不含问法的也不抢 */
+        if (ctx != null && Texts.trimToNull(ctx.getCaseId()) != null
+                && s.matches(".*用例.{0,12}(覆盖|关联|挂|对应|包含).{0,6}需求.*")
+                && s.matches(".*(哪些|哪个|什么|是否|有没有|吗|\\?|？).*")
+                && !s.matches(".*(把|将).*")
+                && !s.matches(".*(项目|版本|计划|覆盖率|整体|全部).*")) {
+            return "case_demands";
+        }
         /* 覆盖率是另一套口径（需求/用例是否有覆盖），先于需求缺口与计划执行进度接走 */
-        if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖|测试覆盖|覆盖怎么样|覆盖得怎么样).*")) {
+        if (s.matches(".*(覆盖率|覆盖情况|覆盖到|覆盖了哪些|覆盖哪些|没覆盖|未覆盖|覆盖缺口|需求覆盖|用例覆盖|测试覆盖|覆盖怎么样|覆盖得怎么样|缺少用例|缺用例|无用例).*")) {
             return "test_coverage";
         }
         if (s.matches(".*(哪些|什么|多少|几条|几个|有没有).{0,10}需求.{0,10}(没排期|未排期|没工作项|没有工作项|没用例|没有用例|缺口|漏了).*")
@@ -277,6 +293,9 @@ public class AiAssistantInsightService {
             }
             if ("test_coverage".equals(tool)) {
                 return testCoverage(userId, workspaceId, projects, projectId, a.get("plan"), a.get("version"), ctx, question);
+            }
+            if ("case_demands".equals(tool)) {
+                return caseDemands(userId, workspaceId, ctx);
             }
             if ("branch_progress".equals(tool)) {
                 return branchProgress(userId, workspaceId, projects, projectId);
@@ -1313,6 +1332,43 @@ public class AiAssistantInsightService {
         if (version != null) {
             res.getLinks().add(link(versionHref(version.getId(), projectId), "版本测试"));
         }
+        res.getLinks().add(link("#/testcases", "测试"));
+        return res;
+    }
+
+    // ==================== 用例关联需求 ====================
+
+    /** 当前用例关联的需求：用例只挂一条需求，按可见性复核后直接回答，不做覆盖率统计 */
+    private AiAssistantResponse caseDemands(String userId, String workspaceId, AiAssistantContext ctx) {
+        AiAssistantResponse res = base("case_demands");
+        String caseId = ctx == null ? null : Texts.trimToNull(ctx.getCaseId());
+        if (caseId == null) {
+            res.setAnswer("请先在测试页打开一条用例，再问它覆盖了哪些需求。");
+            res.getLinks().add(link("#/testcases", "测试"));
+            return res;
+        }
+        TestCase c;
+        try {
+            c = testCaseService.get(workspaceId, caseId);
+            projectAccess.assertView(workspaceId, userId, c.getReqId());
+        } catch (RuntimeException e) {
+            res.setAnswer("这条用例已经不可见或已被删除，先在测试页重新打开再看。");
+            res.getLinks().add(link("#/testcases", "测试"));
+            return res;
+        }
+        String title = cut(nz(c.getTitle()), 40);
+        res.setContextLabel(title);
+        String demandId = Texts.trimToNull(c.getDemandId());
+        Demand demand = demandId == null ? null : demandService.getVisible(workspaceId, userId, demandId);
+        if (demand == null) {
+            res.setAnswer("用例「" + title + "」还没有关联需求。可以在用例编辑里补选关联需求，覆盖率也会按这条关联计算。");
+            res.getLinks().add(link("#/testcases", "测试"));
+            return res;
+        }
+        res.getFacts().add(fact("关联需求", cut(nz(demand.getTitle()), 30), "normal",
+                "#/demands?demand=" + demand.getId()));
+        res.setAnswer("用例「" + title + "」覆盖需求「" + nz(demand.getTitle()) + "」。");
+        res.getLinks().add(link("#/demands?demand=" + demand.getId(), "需求详情"));
         res.getLinks().add(link("#/testcases", "测试"));
         return res;
     }

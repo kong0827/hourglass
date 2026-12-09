@@ -375,6 +375,59 @@ class AiAssistantServiceTest {
     }
 
     @Test
+    void versionAttachQuickPromptsMapToDeterministicIntents() {
+        assertEquals("attach_version_demands",
+                AiAssistantService.versionAttachIntentOf("把本版本工作项对应的需求关联到这个版本"));
+        assertEquals("attach_demand_tasks",
+                AiAssistantService.versionAttachIntentOf("把本版本需求下的工作项补进版本范围"));
+        assertEquals("attach_version_cases",
+                AiAssistantService.versionAttachIntentOf("把本版本工作项关联的用例带入测试计划"));
+        assertNull(AiAssistantService.versionAttachIntentOf("这个版本的需求还缺什么？"), "问句不能当写操作");
+        assertNull(AiAssistantService.versionAttachIntentOf("工作项怎么关联需求"), "咨询不能当写操作");
+        assertNull(AiAssistantService.versionAttachIntentOf("把支付网关 V2.1 工作项对应的需求关联到这个版本"),
+                "点名其他版本的句子交给模型解析");
+    }
+
+    @Test
+    void versionAttachQuickActionBuildsDraftWithoutModel() {
+        member(USER);
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "项目甲")));
+        allow("P1", true, true);
+        ProjectVersion version = new ProjectVersion();
+        version.setId("V1");
+        version.setWorkspaceId(WS);
+        version.setReqId("P1");
+        version.setName("V1.3");
+        version.setStatus("planned");
+        Task linked = task("K1", WS, "doing");
+        linked.setDemandId("D1");
+        version.setTasks(new ArrayList<Task>(Arrays.asList(linked)));
+        when(versionService.list(WS, "P1", USER, true)).thenReturn(Arrays.asList(version));
+        Demand demand = new Demand();
+        demand.setId("D1");
+        demand.setTitle("登录页改版");
+        demand.setStatus("review");
+        demand.setCanSchedule(Boolean.TRUE);
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(demand);
+
+        AiAssistantRequest req = request("把本版本工作项对应的需求关联到这个版本");
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setView("version");
+        ctx.setProjectId("P1");
+        ctx.setVersionId("V1");
+        req.setContext(ctx);
+
+        AiAssistantResponse res = service.chat(USER, WS, WS_NAME, req);
+
+        assertEquals("attach_version_demands", res.getIntent());
+        assertNotNull(res.getDraft(), "应直接出草稿卡片");
+        assertEquals("P1", res.getDraft().getReqId());
+        assertEquals("V1", res.getDraft().getVersionId());
+        assertEquals(Arrays.asList("D1"), res.getDraft().getAttachDemandIds());
+        verifyNoInteractions(client);
+    }
+
+    @Test
     void versionNameSuggestionsFollowExistingNamesAndAreMarkedAsSuggestions() {
         member(USER);
         when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(
@@ -1947,6 +2000,8 @@ class AiAssistantServiceTest {
         assertTrue(AiAssistantService.isClearWriteRequest("帮我在风控规则引擎建一个工作项：登录页修复"));
         assertTrue(AiAssistantService.isClearWriteRequest("把对账导出这个需求驳回"));
         assertTrue(AiAssistantService.isClearWriteRequest("把登录页任务移到进行中"));
+        assertTrue(AiAssistantService.isClearWriteRequest("为这个项目新建一条用例"), "页面建议新建用例是写动作");
+        assertTrue(AiAssistantService.isClearWriteRequest("登记一条这个项目的风险"), "页面建议登记风险是写动作");
         assertFalse(AiAssistantService.isClearWriteRequest("帮我看看已完成的任务"), "只读请求");
         assertFalse(AiAssistantService.isClearWriteRequest("帮我设置任务提醒"), "不是工作项写动作");
         assertFalse(AiAssistantService.isClearWriteRequest("怎么新建工作项？"), "咨询交给 FAQ");
@@ -2158,6 +2213,8 @@ class AiAssistantServiceTest {
         testCase.setCaseId("C1");
         assertEquals("case.steps", AiAssistantService.capabilityIdOf("生成执行步骤", testCase));
         assertEquals("case.steps", AiAssistantService.capabilityIdOf("帮我补几条测试步骤", testCase));
+        assertEquals("case.steps", AiAssistantService.capabilityIdOf("这条用例还缺什么步骤？", testCase),
+                "页面建议的「还缺什么步骤」要直接进步骤草稿");
         assertNull(AiAssistantService.capabilityIdOf("步骤怎么设置", testCase), "操作咨询不执行");
         assertNull(AiAssistantService.capabilityIdOf("生成的步骤有哪些", testCase), "疑问词不执行");
     }
@@ -2297,6 +2354,9 @@ class AiAssistantServiceTest {
         assertEquals("plan.audit", AiAssistantService.capabilityIdOf("检查一下这份计划能不能发布", plan));
         assertEquals("plan.audit", AiAssistantService.capabilityIdOf("这份计划的必测都过了吗", plan));
         assertEquals("plan.audit", AiAssistantService.capabilityIdOf("这个计划的风险在哪", plan));
+        assertEquals("plan.audit", AiAssistantService.capabilityIdOf("这个计划还有哪些必测没通过？", plan),
+                "页面建议的「还有哪些必测没通过」要直接进计划检查");
+        assertNull(AiAssistantService.capabilityIdOf("测试计划有哪些状态", plan), "使用说明不执行");
         assertNull(AiAssistantService.capabilityIdOf("这个计划的覆盖率怎么样", plan), "覆盖率查询不抢");
         assertNull(AiAssistantService.capabilityIdOf("怎么新建测试计划", plan), "操作咨询不执行");
 

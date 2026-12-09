@@ -6409,6 +6409,12 @@ function currentContext(){
       if(rctx.versionId) ctx.versionId = rctx.versionId;
     }
   }
+  /* 风险登记：项目筛选是页面内状态，不带给助手「这个项目」就落不到具体范围 */
+  if(activeView === "riskregister"){
+    var rk = viewModule("riskregister");
+    var rkctx = rk && rk.aiContext ? rk.aiContext() : null;
+    if(rkctx && rkctx.projectId) ctx.projectId = rkctx.projectId;
+  }
   /* 列表/看板：把当前筛选摘要带给助手，回答就能落到「你现在看的这一批」 */
   if(activeView === "list" || activeView === "board"){
     var fs = currentFilterSummary();

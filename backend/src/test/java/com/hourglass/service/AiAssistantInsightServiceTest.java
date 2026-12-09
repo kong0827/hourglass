@@ -19,6 +19,7 @@ import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.TestCase;
 import com.hourglass.mapper.UserMapper;
 import org.junit.jupiter.api.Test;
 
@@ -100,15 +101,52 @@ class AiAssistantInsightServiceTest {
                 "测试问题不能被版本进度先接走");
         assertEquals("test_plan_progress", service.detect("版本测试计划进度怎么样？", version));
         assertEquals("release_readiness", service.detect("这个版本发布还缺什么？", version));
+        assertEquals("test_coverage", service.detect("哪些必测需求缺少用例？", null),
+                "「缺少用例」也是覆盖率问题");
+
+        AiAssistantContext testCase = new AiAssistantContext();
+        testCase.setCaseId("C1");
+        assertEquals("case_demands", service.detect("这条用例覆盖了哪些需求？", testCase),
+                "用例详情问关联需求，不能落成项目覆盖率统计");
+        assertEquals("test_coverage", service.detect("这个项目的用例覆盖哪些需求？", testCase),
+                "问项目覆盖率不能被当前用例接走");
 
         assertNull(service.detect("怎么创建工作项？", null), "咨询类走 FAQ");
         assertNull(service.detect("帮我把这条任务移到进行中", null), "写动作不能走只读查询");
+        assertNull(service.detect("把本版本工作项关联的用例带入测试计划", version),
+                "版本带入是写操作，不能被测试计划只读查询抢走");
+        assertNull(service.detect("把本版本需求下的工作项补进版本范围", version), "补进版本范围是写操作");
         assertNull(service.detect("今天天气怎么样", null), "无关问题不硬套工具");
     }
 
     @Test
     void runReturnsNullForUnsupportedTool() {
         assertNull(service.run("unknown", USER, WS, null, "随便问问", null));
+    }
+
+    @Test
+    void caseDemandsAnswersLinkedDemandOfCurrentCase() {
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        TestCase c = new TestCase();
+        c.setId("C1");
+        c.setWorkspaceId(WS);
+        c.setTitle("登录校验");
+        c.setReqId("P1");
+        c.setDemandId("D1");
+        when(testCaseService.get(WS, "C1")).thenReturn(c);
+        Demand d = new Demand();
+        d.setId("D1");
+        d.setTitle("登录页改版");
+        when(demandService.getVisible(WS, USER, "D1")).thenReturn(d);
+        AiAssistantContext ctx = new AiAssistantContext();
+        ctx.setCaseId("C1");
+
+        AiAssistantResponse res = service.run("case_demands", USER, WS, ctx, "这条用例覆盖了哪些需求？", null);
+
+        assertNotNull(res);
+        assertEquals("case_demands", res.getQueryType());
+        assertTrue(res.getAnswer().contains("登录页改版"));
+        assertFact(res, "关联需求", "登录页改版");
     }
 
     @Test

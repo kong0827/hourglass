@@ -383,4 +383,8 @@ if(body){
   body.addEventListener("input", onChange);
 }
 
-export { enterRiskRegisterView, loadRiskRegister, openRiskRegister, openRiskForm };
+/* 助手上下文：项目筛选收窄时把范围带给助手，登记风险才能落到「这个项目」 */
+function aiContext(){
+  return filter.reqId ? { projectId: filter.reqId } : {};
+}
+export { enterRiskRegisterView, loadRiskRegister, openRiskRegister, openRiskForm, aiContext };
