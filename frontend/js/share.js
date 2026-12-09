@@ -7,7 +7,7 @@ import { printDeliveryPaper, registerDeliveryPrintSource } from "./lib/download.
 import { ensureVendor } from "./core/doc-editor.js";
 import { parseSnapshot, snapshotToHtml } from "./core/univer-doc-io.js";
 import { openSheetView } from "./core/sheet-editor.js";
-import { renderCodeLines } from "./core/code-view.js";
+import { renderCodeLines, codeLangName } from "./core/code-view.js";
 import { icon } from "./core/icons.js";
 
   var LABEL_W = 260, ROW_H = 50, GROUP_H = 0, HEAD_H = 54;
@@ -427,11 +427,6 @@ import { icon } from "./core/icons.js";
     updateShareFindCount();
   }
   /* 代码块装饰：语言标签常驻；复制按钮只在分享者允许复制时出现 */
-  var SHARE_CODE_LANG_LABEL = {
-    sql: "SQL", java: "Java", properties: "Properties", js: "JavaScript", ts: "TypeScript",
-    python: "Python", json: "JSON", xml: "XML", yaml: "YAML", shell: "Shell",
-    html: "HTML", css: "CSS", go: "Go", cpp: "C++"
-  };
   function decorateShareCodeBlocks(body){
     if(!body) return;
     var pres = body.querySelectorAll("pre");
@@ -457,22 +452,21 @@ import { icon } from "./core/icons.js";
       toggle.setAttribute("aria-label", "折叠代码块");
       toggle.innerHTML = icon("down", 12) + '<span>代码块</span>';
       head.appendChild(toggle);
-      if(lang){
-        wrap.setAttribute("data-lang", lang);
-        var tag = document.createElement("span");
-        tag.className = "share-code-lang";
-        tag.textContent = SHARE_CODE_LANG_LABEL[lang] || lang;
-        head.appendChild(tag);
-      }
+      if(lang) wrap.setAttribute("data-lang", lang);
+      var tag = document.createElement("span");
+      tag.className = "share-code-lang";
+      tag.textContent = codeLangName(lang);
+      head.appendChild(tag);
       if(docAllowCopy){
         var tools = document.createElement("div");
         tools.className = "share-code-tools";
         var btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "share-code-btn";
+        btn.className = "share-code-btn share-code-copy";
         btn.setAttribute("data-share-code-copy", "1");
         btn.setAttribute("aria-label", "复制代码");
-        btn.textContent = "复制";
+        btn.setAttribute("title", "复制");
+        btn.innerHTML = icon("copy", 12);
         tools.appendChild(btn);
         head.appendChild(tools);
       }
@@ -488,8 +482,8 @@ import { icon } from "./core/icons.js";
     var text = pre.textContent || "";
     var done = function(ok){
       btn.classList.toggle("is-copied", !!ok);
-      btn.textContent = ok ? "已复制" : "复制失败";
-      setTimeout(function(){ btn.classList.remove("is-copied"); btn.textContent = "复制"; }, 1600);
+      btn.title = ok ? "已复制" : "复制失败";
+      setTimeout(function(){ btn.classList.remove("is-copied"); btn.title = "复制"; }, 1600);
     };
     if(navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(function(){ done(true); }).catch(function(){ done(false); });

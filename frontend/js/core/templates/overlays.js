@@ -278,70 +278,102 @@ export var OVERLAYS_HTML = `<!-- ==================== 弹窗层 ================
             </div>
           </div>
         </div>
-<!-- 文档分享：只读链接（可选 7/30/90 天与复制权限，需先发布） -->
+<!-- 文档分享：发布 / 链接 / 通知合并在一个面板，需先发布才能生成公开链接 -->
         <div class="modal-layer" id="dlgReqDocShare" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocShareTitle">
-          <div class="sheet">
-            <h3 class="reqdoc-dlg-title" id="dlgReqDocShareTitle">分享文档</h3>
-            <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看文档正文（不含评论与历史），可随时停止分享。重新生成会替换旧链接，期限、密码、水印与复制权限均以本次选择为准；密码留空即取消密码。</p>
-            <div class="reqdoc-dlg-form">
-              <label class="reqdoc-dlg-field">
-                <span>有效期</span>
-                <select id="reqDocShareDays">
-                  <option value="7">7 天</option>
-                  <option value="30" selected>30 天</option>
-                  <option value="90">90 天</option>
-                </select>
-              </label>
-              <label class="reqdoc-dlg-check">
-                <input type="checkbox" id="reqDocShareAllowCopy" checked />
-                <span>允许查看者复制与打印</span>
-              </label>
-              <label class="reqdoc-dlg-field">
-                <span>访问密码（可选）</span>
-                <input id="reqDocSharePassword" type="text" maxlength="32" autocomplete="new-password" spellcheck="false" placeholder="留空则免密；6–32 位" />
-              </label>
-              <label class="reqdoc-dlg-field">
-                <span>水印文字（可选）</span>
-                <input id="reqDocShareWatermark" type="text" maxlength="60" placeholder="如：仅限内部评审" />
-              </label>
-              <label class="reqdoc-dlg-field">
-                <span>访问次数上限（可选）</span>
-                <input id="reqDocShareMaxVisits" type="number" min="1" step="1" placeholder="留空则不限" />
-              </label>
-              <p class="reqdoc-dlg-msg" id="reqDocShareStatus" hidden></p>
-              <label class="reqdoc-dlg-field">
-                <span>只读链接</span>
-                <input id="reqDocShareUrl" type="text" readonly placeholder="点击下方「生成链接」" />
-              </label>
-            </div>
-            <div class="reqdoc-dlg-foot">
-              <button class="btn danger" type="button" id="reqDocShareRevoke">停止分享</button>
-              <button class="btn" type="button" id="reqDocShareClose">关闭</button>
-              <button class="btn primary" type="button" id="reqDocShareCopy">复制链接</button>
-            </div>
-          </div>
-        </div>
-<!-- 文档通知成员：发布后或更新后按范围提醒，只发通知不改正文 -->
-        <div class="modal-layer" id="dlgReqDocNotify" role="dialog" aria-modal="true" aria-labelledby="dlgReqDocNotifyTitle">
-          <div class="sheet">
-            <h3 class="reqdoc-dlg-title" id="dlgReqDocNotifyTitle">通知成员</h3>
-            <p class="reqdoc-dlg-msg" id="reqDocNotifyMsg">选择要提醒的成员。通知只发站内消息；对方开启邮件后才会收到邮件。</p>
-            <div class="reqdoc-dlg-form">
-              <div id="reqDocNotifyScopes" class="cs-vis" role="radiogroup" aria-label="通知范围"></div>
-              <div class="reqdoc-dlg-field" id="reqDocNotifyWhoField" hidden>
-                <span>选择成员</span>
-                <div id="reqDocNotifyWho" class="cs-who"></div>
+          <div class="sheet reqdoc-share-sheet">
+            <div class="sheet-head">
+              <div style="flex:1 1 auto;min-width:0">
+                <h2 id="dlgReqDocShareTitle">分享与发布</h2>
+                <div class="desc" id="reqDocShareDocTitle"></div>
               </div>
-              <label class="reqdoc-dlg-field">
-                <span>附言（选填）</span>
-                <input id="reqDocNotifyNote" type="text" maxlength="100" placeholder="例如：接口字段有调整，请前端确认" />
-                <div class="reqdoc-dlg-count"><span class="counter" id="reqDocNotifyNoteCount">0/100</span></div>
-              </label>
-              <p class="reqdoc-dlg-hint" id="reqDocNotifyHint">同一成员 30 分钟内只会收到一次该文档的通知。</p>
+              <button class="icon-btn sm" type="button" id="reqDocShareClose" aria-label="关闭">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l10 10M13 3 3 13"/></svg>
+              </button>
             </div>
-            <div class="reqdoc-dlg-foot">
-              <button class="btn" type="button" id="reqDocNotifyCancel">取消</button>
-              <button class="btn primary" type="button" id="reqDocNotifySend">发送通知</button>
+            <div class="reqdoc-share-tabs" id="reqDocShareTabs" role="tablist" aria-label="分享方式">
+              <button type="button" role="tab" data-rds-tab="publish" aria-selected="true">发布</button>
+              <button type="button" role="tab" data-rds-tab="link" aria-selected="false">链接</button>
+              <button type="button" role="tab" data-rds-tab="notify" aria-selected="false">通知</button>
+            </div>
+            <div class="sheet-body reqdoc-share-body">
+              <section data-rds-pane="publish">
+                <div class="rds-pubcard">
+                  <span class="ic" id="reqDocSharePubIc"></span>
+                  <div><b id="reqDocSharePubTitle">草稿</b><small id="reqDocSharePubDesc">仅你与空间管理员可见</small></div>
+                </div>
+                <div class="rds-pubacts">
+                  <button class="btn primary" type="button" id="reqDocPublish" title="发布后按可见范围可查看；发布后仍可继续编辑">立即发布</button>
+                  <button class="btn" type="button" id="reqDocUnpublish" title="收回后转为草稿，已生成的分享链接同时失效；不影响继续编辑" hidden>收回发布</button>
+                </div>
+                <div class="rds-row"><span>可见范围</span><b id="reqDocShareVis">—</b>
+                  <button class="link-btn" type="button" id="reqDocShareVisBtn">调整</button></div>
+                <p class="tip" id="reqDocShareVisTip">草稿不按可见范围控制；发布后按「团队共享 / 指定成员 / 仅自己」生效。</p>
+              </section>
+              <section data-rds-pane="link" hidden>
+                <div class="rds-locked" id="reqDocShareLinkLocked" hidden></div>
+                <div id="reqDocShareLinkForm">
+                  <p class="reqdoc-dlg-msg">拿到链接的人无需登录即可查看文档正文（不含评论与历史），可随时停止分享。重新生成会替换旧链接，期限、密码、水印与复制权限均以本次选择为准；密码留空即取消密码。</p>
+                  <div class="reqdoc-dlg-form">
+                    <label class="reqdoc-dlg-field">
+                      <span>有效期</span>
+                      <select id="reqDocShareDays">
+                        <option value="7">7 天</option>
+                        <option value="30" selected>30 天</option>
+                        <option value="90">90 天</option>
+                      </select>
+                    </label>
+                    <label class="reqdoc-dlg-check">
+                      <input type="checkbox" id="reqDocShareAllowCopy" checked />
+                      <span>允许查看者复制与打印</span>
+                    </label>
+                    <label class="reqdoc-dlg-field">
+                      <span>访问密码（可选）</span>
+                      <input id="reqDocSharePassword" type="text" maxlength="32" autocomplete="new-password" spellcheck="false" placeholder="留空则免密；6–32 位" />
+                    </label>
+                    <label class="reqdoc-dlg-field">
+                      <span>水印文字（可选）</span>
+                      <input id="reqDocShareWatermark" type="text" maxlength="60" placeholder="如：仅限内部评审" />
+                    </label>
+                    <label class="reqdoc-dlg-field">
+                      <span>访问次数上限（可选）</span>
+                      <input id="reqDocShareMaxVisits" type="number" min="1" step="1" placeholder="留空则不限" />
+                    </label>
+                    <p class="reqdoc-dlg-msg" id="reqDocShareStatus" hidden></p>
+                    <label class="reqdoc-dlg-field">
+                      <span>只读链接</span>
+                      <input id="reqDocShareUrl" type="text" readonly placeholder="点击下方「生成链接」" />
+                    </label>
+                  </div>
+                  <div class="reqdoc-dlg-foot">
+                    <button class="btn danger" type="button" id="reqDocShareRevoke">停止分享</button>
+                    <button class="btn primary" type="button" id="reqDocShareCopy">复制链接</button>
+                  </div>
+                </div>
+              </section>
+              <section data-rds-pane="notify" hidden>
+                <p class="reqdoc-dlg-msg" id="reqDocNotifyMsg">选择要提醒的成员。通知只发站内消息；对方开启邮件后才会收到邮件。</p>
+                <div class="reqdoc-dlg-form">
+                  <div id="reqDocNotifyScopes" class="cs-vis" role="radiogroup" aria-label="通知范围"></div>
+                  <div class="reqdoc-dlg-field" id="reqDocNotifyWhoField" hidden>
+                    <span>选择成员</span>
+                    <div id="reqDocNotifyWho" class="cs-who"></div>
+                  </div>
+                  <label class="reqdoc-dlg-field">
+                    <span>附言（选填）</span>
+                    <input id="reqDocNotifyNote" type="text" maxlength="100" placeholder="例如：接口字段有调整，请前端确认" />
+                    <div class="reqdoc-dlg-count"><span class="counter" id="reqDocNotifyNoteCount">0/100</span></div>
+                  </label>
+                  <p class="reqdoc-dlg-hint" id="reqDocNotifyHint">同一成员 30 分钟内只会收到一次该文档的通知。</p>
+                </div>
+                <div class="reqdoc-dlg-foot">
+                  <button class="btn" type="button" data-rds-x>取消</button>
+                  <button class="btn primary" type="button" id="reqDocNotifySend">发送通知</button>
+                </div>
+              </section>
+            </div>
+            <div class="sheet-foot reqdoc-share-foot">
+              <span class="hint" id="reqDocShareHint">外部链接只读，不含评论与历史；停止分享后旧链接立即失效。</span>
+              <button class="btn" type="button" data-rds-x>关闭</button>
             </div>
           </div>
         </div>

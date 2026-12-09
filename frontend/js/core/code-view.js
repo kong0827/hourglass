@@ -1,6 +1,144 @@
 /* 代码块只读展示：把 pre 里的源码拆成逐行 DOM（行号交给 CSS counter），顺带做轻量语法高亮。
    只服务阅读页 / 分享页等 HTML 渲染面；Univer 编辑器画布不走这里，导出/打印也不依赖本文件。 */
 
+/* 代码块语言目录：插入菜单、编辑器元数据、阅读页/分享页标签共用这一份。
+   对齐飞书代码块语言表：纯文本置顶，其余按字母序；value 是写入快照/class 的稳定值，
+   js / ts / cpp / shell / properties 沿用既有写法，保证存量文档不回退。 */
+export var CODE_LANGS = [
+  { v: "", name: "纯文本" },
+  { v: "abap", name: "ABAP" },
+  { v: "actionscript", name: "ActionScript" },
+  { v: "ada", name: "Ada" },
+  { v: "apache", name: "Apache" },
+  { v: "apex", name: "Apex" },
+  { v: "applescript", name: "AppleScript" },
+  { v: "arduino", name: "Arduino" },
+  { v: "asciidoc", name: "AsciiDoc" },
+  { v: "autohotkey", name: "AutoHotkey" },
+  { v: "awk", name: "Awk" },
+  { v: "basic", name: "Basic" },
+  { v: "brainfuck", name: "Brainfuck" },
+  { v: "c", name: "C" },
+  { v: "csharp", name: "C#" },
+  { v: "cpp", name: "C++" },
+  { v: "clojure", name: "Clojure" },
+  { v: "cmake", name: "CMake" },
+  { v: "cobol", name: "COBOL" },
+  { v: "coffeescript", name: "CoffeeScript" },
+  { v: "crystal", name: "Crystal" },
+  { v: "css", name: "CSS" },
+  { v: "csv", name: "CSV" },
+  { v: "d", name: "D" },
+  { v: "dart", name: "Dart" },
+  { v: "delphi", name: "Delphi" },
+  { v: "django", name: "Django" },
+  { v: "dockerfile", name: "Dockerfile" },
+  { v: "elixir", name: "Elixir" },
+  { v: "elm", name: "Elm" },
+  { v: "erlang", name: "Erlang" },
+  { v: "fortran", name: "Fortran" },
+  { v: "fsharp", name: "F#" },
+  { v: "gdscript", name: "GDScript" },
+  { v: "glsl", name: "GLSL" },
+  { v: "go", name: "Go" },
+  { v: "gradle", name: "Gradle" },
+  { v: "graphql", name: "GraphQL" },
+  { v: "groovy", name: "Groovy" },
+  { v: "handlebars", name: "Handlebars" },
+  { v: "haskell", name: "Haskell" },
+  { v: "haxe", name: "Haxe" },
+  { v: "hcl", name: "HCL" },
+  { v: "hlsl", name: "HLSL" },
+  { v: "html", name: "HTML" },
+  { v: "http", name: "HTTP" },
+  { v: "ini", name: "Ini" },
+  { v: "java", name: "Java" },
+  { v: "js", name: "JavaScript" },
+  { v: "json", name: "JSON" },
+  { v: "julia", name: "Julia" },
+  { v: "kotlin", name: "Kotlin" },
+  { v: "latex", name: "LaTeX" },
+  { v: "less", name: "Less" },
+  { v: "lisp", name: "Lisp" },
+  { v: "livescript", name: "LiveScript" },
+  { v: "lua", name: "Lua" },
+  { v: "makefile", name: "Makefile" },
+  { v: "markdown", name: "Markdown" },
+  { v: "mathematica", name: "Mathematica" },
+  { v: "matlab", name: "MATLAB" },
+  { v: "mermaid", name: "Mermaid" },
+  { v: "nginx", name: "Nginx" },
+  { v: "nix", name: "Nix" },
+  { v: "nsis", name: "NSIS" },
+  { v: "objectivec", name: "Objective-C" },
+  { v: "ocaml", name: "OCaml" },
+  { v: "pascal", name: "Pascal" },
+  { v: "perl", name: "Perl" },
+  { v: "php", name: "PHP" },
+  { v: "plsql", name: "PL/SQL" },
+  { v: "pgsql", name: "PostgreSQL" },
+  { v: "powershell", name: "PowerShell" },
+  { v: "processing", name: "Processing" },
+  { v: "prolog", name: "Prolog" },
+  { v: "properties", name: "Properties" },
+  { v: "protobuf", name: "Protocol Buffers" },
+  { v: "puppet", name: "Puppet" },
+  { v: "purescript", name: "PureScript" },
+  { v: "python", name: "Python" },
+  { v: "qsharp", name: "Q#" },
+  { v: "r", name: "R" },
+  { v: "racket", name: "Racket" },
+  { v: "reasonml", name: "ReasonML" },
+  { v: "rst", name: "reStructuredText" },
+  { v: "ruby", name: "Ruby" },
+  { v: "rust", name: "Rust" },
+  { v: "sas", name: "SAS" },
+  { v: "sass", name: "Sass" },
+  { v: "scala", name: "Scala" },
+  { v: "scheme", name: "Scheme" },
+  { v: "scss", name: "SCSS" },
+  { v: "shell", name: "Shell" },
+  { v: "solidity", name: "Solidity" },
+  { v: "sql", name: "SQL" },
+  { v: "stata", name: "Stata" },
+  { v: "stylus", name: "Stylus" },
+  { v: "swift", name: "Swift" },
+  { v: "tcl", name: "Tcl" },
+  { v: "toml", name: "TOML" },
+  { v: "ts", name: "TypeScript" },
+  { v: "vala", name: "Vala" },
+  { v: "vb", name: "Visual Basic" },
+  { v: "vbscript", name: "VBScript" },
+  { v: "verilog", name: "Verilog" },
+  { v: "vhdl", name: "VHDL" },
+  { v: "vue", name: "Vue" },
+  { v: "wasm", name: "WebAssembly" },
+  { v: "xml", name: "XML" },
+  { v: "xquery", name: "XQuery" },
+  { v: "yaml", name: "YAML" },
+  { v: "zig", name: "Zig" }
+];
+/* 外部导入的 HTML 常用 language-javascript 这类写法，目录里用短值存，显示名单独兜底 */
+var NAME_ALIAS = {
+  javascript: "JavaScript", typescript: "TypeScript", bash: "Shell", sh: "Shell",
+  zsh: "Shell", "c++": "C++", cs: "C#", jsonc: "JSON",
+  plaintext: "纯文本", text: "纯文本", plain: "纯文本"
+};
+/* 只放行目录内的语言，写入快照/HTML 前统一过一遍，避免脏值拼进 class */
+export function normalizeCodeLang(v){
+  var key = String(v || "").toLowerCase();
+  if(!key) return "";
+  for(var i = 0; i < CODE_LANGS.length; i++) if(CODE_LANGS[i].v === key) return key;
+  return "";
+}
+export function codeLangName(v){
+  var raw = String(v || "").trim();
+  var key = normalizeCodeLang(raw);
+  for(var i = 0; i < CODE_LANGS.length; i++) if(CODE_LANGS[i].v === key) return CODE_LANGS[i].name;
+  if(NAME_ALIAS[raw.toLowerCase()]) return NAME_ALIAS[raw.toLowerCase()];
+  return raw || "纯文本";
+}
+
 var KW = {
   sql: "select from where and or not null is in like between exists insert into values update set delete create table drop alter add column primary key foreign references default constraint unique index view join left right inner outer full cross on group by order having limit offset union all distinct as case when then else end asc desc count sum avg min max if begin commit rollback database use show describe explain with recursive over partition window int integer bigint varchar char text date datetime timestamp decimal number boolean blob convert cast coalesce nvl truncate merge true false",
   yaml: "true false null yes no on off",

@@ -1,5 +1,7 @@
 /* core/univer-doc-io · Univer 文档快照与 HTML / 纯文本互转（调用前需 core/doc-editor.js 的 ensureVendor 已就绪） */
 
+import { normalizeCodeLang } from "./code-view.js";
+
 function docsUi(){
   return window.UniverDocsUi;
 }
@@ -559,6 +561,36 @@ function applyDrawingSizes(html, snapshot){
 }
 
 /**
+ * 代码块语言存在 blockRanges[].codeLang 上，vendor 导出的 HTML 默认不带语言，
+ * 阅读页/分享页就无从显示语言标签和做轻量高亮。这里按块把 class 补回 `<pre>`。
+ * 一个代码块按段落会导出多个紧邻的 `<pre>`（后面会合并），所以按「紧邻 run」对齐代码块，
+ * 不依赖段落数量，空代码块也不会让后续块整体错位。
+ * 必须放在 mergeAdjacentCodeBlocks 之前：合并逻辑按 `<pre data-doc-type="code-block"` 前缀匹配，
+ * class 只能加在开标签末尾，不能插到 data-doc-type 前面。
+ */
+function applyCodeBlockLangs(html, snapshot){
+  var body = snapshot && snapshot.body;
+  if(!body || !Array.isArray(body.blockRanges)) return html;
+  var ranges = body.blockRanges.filter(function(r){ return r && r.blockType === "code"; })
+    .sort(function(a, b){ return a.startIndex - b.startIndex; });
+  if(!ranges.length) return html;
+  var src = String(html || "");
+  var out = "", last = 0, idx = -1;
+  var re = /<pre data-doc-type="code-block"([^>]*)>/g;
+  var m;
+  while((m = re.exec(src))){
+    /* 上一个 pre 的闭合标签紧贴当前开标签 => 同一代码块的多段导出 */
+    if(!/<\/code><\/pre>$/.test(src.slice(last, m.index))) idx++;
+    var range = ranges[idx];
+    var lang = normalizeCodeLang(range && range.codeLang);
+    out += src.slice(last, m.index)
+      + '<pre data-doc-type="code-block"' + m[1] + (lang ? ' class="language-' + lang + '"' : "") + ">";
+    last = m.index + m[0].length;
+  }
+  return out + src.slice(last);
+}
+
+/**
  * 多行代码块在快照里是「同一 code 块范围下的多个段落」，逐段导出会变成多个相邻 `<pre>`，
  * 分享页/导出会出现一段段分隔的代码块。这里把它们并回一个 `<pre>`，行间用换行连接。
  */
@@ -580,7 +612,8 @@ export function snapshotToHtml(snapshot){
   if(!snapshot) return "";
   /* 附件图保持快照里的绝对 URL：阅读页/分享页直接渲染这段 HTML，
      相对路径在生产（应用挂在 /hourglass 下）会 404；Word 导出由后端按附件 id 识别绝对地址 */
-  var html = mergeAdjacentCodeBlocks(docsUi().convertBodyToHtml(prepareForExport(snapshot)));
+  var html = mergeAdjacentCodeBlocks(applyCodeBlockLangs(
+    docsUi().convertBodyToHtml(prepareForExport(snapshot)), snapshot));
   return promoteHeading6(applyDrawingSizes(html, snapshot), snapshot);
 }
 

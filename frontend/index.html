@@ -1492,9 +1492,6 @@
                   </button>
                 </div>
               </span>
-              <button class="btn sm ghost" type="button" id="reqDocCodeBtn" title="插入代码块（选中文字可直接包成代码）">
-                <span data-icon="codeBlock"></span>&nbsp;代码块
-              </button>
               <button class="btn sm ghost" type="button" id="reqDocTocToggle" title="显示/隐藏大纲">
                 <span data-icon="listUl"></span>&nbsp;大纲
               </button>
@@ -1502,17 +1499,29 @@
                 <span data-icon="comment"></span>
                 <span class="reqdoc-cmt-badge" id="reqDocCommentsBadge" hidden></span>
               </button>
-              <button class="btn sm ghost" type="button" id="reqDocShare" title="生成只读分享链接（需先发布）">
-                <span data-icon="link"></span>&nbsp;分享
+              <span class="reqdoc-pub-chip" id="reqDocPubChip" hidden title="已发布，按可见范围可查看"><span data-icon="check"></span>&nbsp;已发布</span>
+              <button class="btn sm primary" type="button" id="reqDocShare" title="分享：发布、可见范围与只读链接">
+                <span data-icon="share"></span>&nbsp;分享
               </button>
               <span class="reqdoc-more">
                 <button class="icon-btn sm" type="button" id="reqDocMore" aria-label="更多文档操作" aria-haspopup="true" aria-expanded="false" title="更多操作">
                   <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="4.6" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="15.4" cy="10" r="1.1" fill="currentColor" stroke="none"/></svg>
                 </button>
                 <div class="menu" id="reqDocMoreMenu" hidden>
-                  <button class="menu-item" type="button" id="reqDocNotify" title="给项目成员或指定成员发通知（需先发布）" hidden>
-                    <span data-icon="bell"></span>通知成员…
+                  <button class="menu-item" type="button" id="reqDocUndo" title="撤销上一步（Ctrl/⌘ + Z）" hidden>
+                    <span data-icon="undo"></span>撤销
                   </button>
+                  <button class="menu-item" type="button" id="reqDocRedo" title="重做刚才撤销的修改（Ctrl/⌘ + Shift + Z）" hidden>
+                    <span data-icon="redo"></span>重做
+                  </button>
+                  <div class="menu-sep" id="reqDocUndoSep" hidden></div>
+                  <button class="menu-item" type="button" id="reqDocCodeBtn" title="插入代码块（选中文字可直接包成代码）">
+                    <span data-icon="codeBlock"></span>插入代码块…
+                  </button>
+                  <button class="menu-item" type="button" id="reqDocRefBtn" title="在正文中引用另一篇文档，保存后双方出现「引用 / 被引用」">
+                    <span data-icon="link"></span>引用文档…
+                  </button>
+                  <div class="menu-sep" id="reqDocInsertSep"></div>
                   <button class="menu-item" type="button" id="reqDocHistory" title="查看历史版本并恢复">
                     <span data-icon="clock"></span>历史版本
                   </button>
@@ -1532,17 +1541,9 @@
                   <button class="menu-item" type="button" id="reqDocDuplicate" title="复制出一篇草稿副本，不复制需求与工作项关联"><span data-icon="copy"></span>复制文档</button>
                   <button class="menu-item" type="button" id="reqDocPrint" title="用浏览器打印对话框输出，版式随屏幕宽度变化"><span data-icon="print"></span>浏览器打印…</button>
                   <div class="menu-sep"></div>
-                  <button class="menu-item" type="button" id="reqDocUnpublish" title="收回后仅作者与空间管理员可见，已生成的分享链接同时失效；收回不影响继续编辑" hidden><span data-icon="ban"></span>收回发布</button>
                   <button class="menu-item danger" type="button" id="reqDocDelete">删除文档</button>
                 </div>
               </span>
-              <span class="reqdoc-pub-chip" id="reqDocPubChip" hidden title="已发布，项目成员可查看；收回发布在「更多」菜单">
-                <span data-icon="check"></span>&nbsp;已发布
-              </span>
-              <span class="reqdoc-pubnote" id="reqDocPubNote">发布后项目成员可见</span>
-              <button class="btn sm soft" type="button" id="reqDocPublish" title="发布后项目成员可见（当前草稿仅你与管理员可见；发布后仍可继续编辑）">
-                <span data-icon="eye"></span>&nbsp;发布
-              </button>
               <button class="btn sm primary" type="button" id="reqDocSave" hidden>保存</button>
             </span>
             <input type="file" id="reqDocImportFile" hidden accept=".docx,.doc,.md,.markdown,.txt,.html,.htm,.xlsx">
@@ -1564,25 +1565,44 @@
               <div class="reqdoc-pagetitle">
                 <input id="reqDocTitle" class="reqdoc-title" type="text" maxlength="100" autocomplete="off" spellcheck="false" placeholder="未命名文档" aria-label="文档标题">
                 <div class="reqdoc-docmeta">
-                  <label class="reqdoc-parent" title="文档分类（决定归属项目 / 空间级与树中位置）">
-                    <span>分类</span>
-                    <select id="reqDocCategory" aria-label="文档分类"></select>
-                  </label>
-                  <label class="reqdoc-parent" title="文档类型">
-                    <span>类型</span>
-                    <select id="reqDocType" aria-label="文档类型"></select>
-                  </label>
-                  <label class="reqdoc-parent" title="上级文档">
-                    <span>上级</span>
-                    <select id="reqDocParent" aria-label="上级文档"></select>
-                  </label>
                   <span class="reqdoc-count" id="reqDocCount"></span>
-                  <button class="chip" type="button" id="reqDocPastePlain" aria-pressed="false" title="开启后，从网页 / 微信等粘贴只保留纯文本；截图粘贴不受影响">粘贴纯文本</button>
-                  <span class="seg mini doc-zoom" role="group" aria-label="正文缩放">
-                    <button type="button" data-doc-zoom="out" title="缩小正文（Ctrl/⌘ + 滚轮）" aria-label="缩小正文"><span data-icon="zoomOut"></span></button>
-                    <button type="button" data-doc-zoom="reset" data-doc-zoom-val title="恢复 100%">100%</button>
-                    <button type="button" data-doc-zoom="in" title="放大正文（Ctrl/⌘ + 滚轮）" aria-label="放大正文"><span data-icon="zoomIn"></span></button>
-                  </span>
+                  <span class="reqdoc-docmeta-sep" aria-hidden="true">·</span>
+                  <button class="reqdoc-docinfo-btn" type="button" id="reqDocInfoBtn" aria-haspopup="true" aria-expanded="false" title="文档分类、类型、上级与可见范围">
+                    文档信息<span data-icon="caretDown"></span>
+                  </button>
+                  <div class="menu reqdoc-info-menu" id="reqDocInfoMenu" hidden>
+                    <div class="menu-title">位置</div>
+                    <label class="menu-field" title="文档分类（决定归属项目 / 空间级与树中位置）">
+                      <span class="menu-label">分类</span>
+                      <select class="select" id="reqDocCategory" aria-label="文档分类"></select>
+                    </label>
+                    <label class="menu-field" title="文档类型">
+                      <span class="menu-label">类型</span>
+                      <select class="select" id="reqDocType" aria-label="文档类型"></select>
+                    </label>
+                    <label class="menu-field" title="上级文档">
+                      <span class="menu-label">上级</span>
+                      <select class="select" id="reqDocParent" aria-label="上级文档"></select>
+                    </label>
+                    <div class="menu-sep"></div>
+                    <div class="menu-title">阅读</div>
+                    <div class="reqdoc-info-row"><span>可见范围</span><b id="reqDocInfoVis">—</b></div>
+                    <div class="reqdoc-info-row"><span>负责人</span><b id="reqDocInfoOwner">—</b></div>
+                    <div class="reqdoc-info-row"><span>最近更新</span><b id="reqDocInfoUpdated">—</b></div>
+                    <div class="menu-sep" id="reqDocInfoSettingSep"></div>
+                    <div class="reqdoc-info-setting" id="reqDocPastePlainRow">
+                      <span>粘贴纯文本</span>
+                      <button class="chip" type="button" id="reqDocPastePlain" aria-pressed="false" title="开启后，从网页 / 微信等粘贴只保留纯文本；截图粘贴不受影响">粘贴纯文本</button>
+                    </div>
+                    <div class="reqdoc-info-setting" id="reqDocZoomRow">
+                      <span>正文缩放</span>
+                      <span class="seg mini doc-zoom" role="group" aria-label="正文缩放">
+                        <button type="button" data-doc-zoom="out" title="缩小正文（Ctrl/⌘ + 滚轮）" aria-label="缩小正文"><span data-icon="zoomOut"></span></button>
+                        <button type="button" data-doc-zoom="reset" data-doc-zoom-val title="恢复 100%">100%</button>
+                        <button type="button" data-doc-zoom="in" title="放大正文（Ctrl/⌘ + 滚轮）" aria-label="放大正文"><span data-icon="zoomIn"></span></button>
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             <div class="reqdoc-editbody" id="reqDocRichBody">
