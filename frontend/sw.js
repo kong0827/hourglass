@@ -67,6 +67,7 @@ var SHELL = [
   "js/core/ai-prd.js",
   "js/core/ai-doc-compose.js",
   "js/core/doc-staleness.js",
+  "js/core/code-view.js",
   "js/core/combo.js",
   "js/core/comment-ai.js",
   "js/core/date-picker.js",

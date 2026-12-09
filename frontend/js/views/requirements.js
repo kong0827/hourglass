@@ -25,6 +25,7 @@ import { mountDraftBoard } from "../core/ai-draft-board.js";
 import { aiReqBoxHTML, aiReqValue, bindAiReq } from "../core/ai-req.js";
 import { generateFromDoc } from "../core/ai-case.js";
 import { mountDocStaleness } from "../core/doc-staleness.js";
+import { renderCodeLines } from "../core/code-view.js";
 import { apply as aiApplyCapabilities, get as aiCapability, isOff as aiCapOff, menuHtml as aiMenuHtml, ready as aiCapsReady, snapshot as aiCapsSnapshot } from "../core/ai-actions.js";
 import * as activityUI from "../core/activity-ui.js";
 import { loadViews, savedViewsFor } from "../core/filters-ui.js";
@@ -1788,6 +1789,8 @@ var rrdCommentsOpen = false;
 var rrdActiveTab = "comments";
 /* 评论侧栏筛选：未解决（默认，已解决收进底部折叠组）/ 全部 / 提到我 */
 var rrdCommentFilter = "unresolved";
+/* 评论排序：time 主评论时间倒序（默认）/ position 跟随正文引用位置；按引用分组不变 */
+var rrdCommentSort = rrdCommentSortPref();
 var rrdResolvedOpen = false;
 /* 引用锚点状态（渲染时计算，不落库）：anchor / text / multi / missing
    text = 锚点失效但正文里只有一处同文；multi = 正文里有多处同文，不自动落点；
@@ -1838,6 +1841,10 @@ function rrdCommentWidthPref(){
     var n = parseInt(localStorage.getItem("ds.rrdCommentWidth"), 10);
     return isNaN(n) ? RRD_W_DEF : Math.max(RRD_W_MIN, Math.min(RRD_W_MAX, n));
   }catch(e){ return RRD_W_DEF; }
+}
+function rrdCommentSortPref(){
+  try{ return localStorage.getItem("ds.rrdCommentSort") === "position" ? "position" : "time"; }
+  catch(e){ return "time"; }
 }
 function rrdTreeWidthPref(){
   try{
@@ -2894,12 +2901,23 @@ function decorateCodeBlocks(root){
     wrap.appendChild(pre);
     /* marked 会给围栏代码加 class="language-xxx"；编辑器插入的语言 class 可能落在 pre 上 */
     var lang = reqCodeLangOf(pre);
+    /* 折叠头：左侧标题 + 语言，右侧复制/折行/全屏；点击标题展开收起 */
+    var head = document.createElement("div");
+    head.className = "code-head";
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "code-toggle";
+    toggle.setAttribute("data-code-collapse", "1");
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.setAttribute("aria-label", "折叠代码块");
+    toggle.innerHTML = icon("down", 12) + '<span>代码块</span>';
+    head.appendChild(toggle);
     if(lang){
       wrap.setAttribute("data-lang", lang);
       var tag = document.createElement("span");
       tag.className = "code-lang";
       tag.textContent = reqCodeLangName(lang);
-      wrap.appendChild(tag);
+      head.appendChild(tag);
     }
     var tools = document.createElement("div");
     tools.className = "code-tools";
@@ -2925,7 +2943,10 @@ function decorateCodeBlocks(root){
     exp.setAttribute("data-tip", "全屏查看");
     exp.innerHTML = icon("expand", 12);
     tools.appendChild(exp);
-    wrap.appendChild(tools);
+    head.appendChild(tools);
+    wrap.insertBefore(head, pre);
+    /* 行号 + 轻量高亮：只重建 pre 内部的代码行，文字内容不变（复制仍按纯文本） */
+    renderCodeLines(pre, lang);
   }
   applyCodeWrapPref(root);
 }
@@ -3382,7 +3403,7 @@ function rrdPlainText(){
   if(!body) return "";
   /* 按钮文案（复制 / 语言标签）不属于正文；克隆到屏外取 innerText，保留换行与列表结构 */
   var clone = body.cloneNode(true);
-  clone.querySelectorAll(".code-tools,.code-lang,.rrd-anchor").forEach(function(n){ n.remove(); });
+  clone.querySelectorAll(".code-head,.code-tools,.code-lang,.rrd-anchor").forEach(function(n){ n.remove(); });
   var host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-9999px;top:0;width:760px;";
   host.appendChild(clone);
@@ -3425,7 +3446,7 @@ function printRrdDoc(){
   var title = (rrdDocDetail && rrdDocDetail.title) || "文档";
   var write = function(relHtml){
     var clone = body.cloneNode(true);
-    clone.querySelectorAll(".code-tools,.code-btn,.code-lang,.rrd-anchor").forEach(function(n){ n.remove(); });
+    clone.querySelectorAll(".code-head,.code-tools,.code-btn,.code-lang,.rrd-anchor").forEach(function(n){ n.remove(); });
     /* 划线评论的高亮只是屏幕上的定位线索，打印成黄色底纹反而干扰交付件 */
     clone.querySelectorAll("mark.rrd-hl").forEach(function(m){
       m.replaceWith(document.createTextNode(m.textContent));
@@ -4501,6 +4522,10 @@ function renderReqDocReader(doc){
             '<button type="button" data-rrd-cfilter="all" aria-pressed="' + (rrdCommentFilter === "all" ? "true" : "false") + '">全部<span class="n"></span></button>' +
             '<button type="button" data-rrd-cfilter="mine" aria-pressed="' + (rrdCommentFilter === "mine" ? "true" : "false") + '">提到我<span class="n"></span></button>' +
           '</div>' +
+          '<div class="seg mini rrdc-sort" role="group" aria-label="评论排序">' +
+            '<button type="button" data-rrd-csort="time" aria-pressed="' + (rrdCommentSort === "time" ? "true" : "false") + '" title="最新主评论在前">时间</button>' +
+            '<button type="button" data-rrd-csort="position" aria-pressed="' + (rrdCommentSort === "position" ? "true" : "false") + '" title="按正文引用位置排序">位置</button>' +
+          '</div>' +
         '</div>' +
         '<div class="cmtai-slot" id="rrdAiCard" hidden></div>' +
         '<div class="reqdoc-comment-list rrdc-list" id="rrdCommentList"></div>' +
@@ -5044,7 +5069,6 @@ function rrdInlineEnter(){
   rrdInline.onResize = function(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
-    rrdInlineSyncFmtHeight();
     rrdInlineSyncStuck();
     try{ if(rrdInline.view) rrdInline.view.refit(); }catch(e){ /* 版本差异忽略 */ }
   };
@@ -5101,7 +5125,6 @@ function rrdInlineEnter(){
   rrdInlineMountView(doc).then(function(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
-    rrdInlineSyncFmtHeight();
     rrdInlineScrollBody();
     rrdInlineFocusBody();
     rrdInlineCheckDraft(doc);
@@ -5112,16 +5135,6 @@ function rrdInlineEnter(){
     toast((ex && ex.message) || "正文编辑器加载失败", "bad");
     rrdInlineExit();
   });
-}
-/* 阅读态顶部预留的空白高度对齐编辑态工具栏实际高度：量出画布相对画布的位移 */
-function rrdInlineSyncFmtHeight(){
-  var box = $("reqDocReader"), body = $("reqDocReaderBody");
-  if(!box || !body) return;
-  var host = body.querySelector(".univer-doc-host");
-  var canvas = host && host.querySelector("canvas");
-  if(!host || !canvas) return;
-  var h = Math.round(canvas.getBoundingClientRect().top - host.getBoundingClientRect().top);
-  if(h > 0) box.style.setProperty("--rrd-fmt-h", h + "px");
 }
 /* 编辑体高度（整页滚动）：取阅读区视口 − 页签条 − 底部留白，写进 --rrd-edit-h。
    页面本身保留滚动条，标题 / meta 正常滚出，画布与格式条吸在页签条下方；
@@ -6923,9 +6936,14 @@ function rrdSyncFilterBar(unresolvedN, totalN, mineN){
       btns[i].title = staleN ? ("共 " + counts[k] + " 条未解决，其中 " + staleN + " 条引用已失效") : "";
     }
   }
+  var sbtns = bar.querySelectorAll("[data-rrd-csort]");
+  for(var j = 0; j < sbtns.length; j++){
+    sbtns[j].setAttribute("aria-pressed", sbtns[j].getAttribute("data-rrd-csort") === rrdCommentSort ? "true" : "false");
+  }
 }
-/* 按引用文本归组：同一段的讨论放在一起，无引用的文档级评论排最后；
-   组顺序跟正文位置走，侧栏和正文滚动顺序一致 */
+/* 按引用文本归组：同一段的讨论放在一起，无引用的文档级评论排最后。
+   组顺序随排序方式：position（默认跟随正文位置，与正文滚动一致）或
+   time（按组内最新主评论时间倒序，组内仍是讨论先后） */
 function rrdCommentGroups(list){
   var groups = [], map = {};
   list.forEach(function(c){
@@ -6945,9 +6963,22 @@ function rrdCommentGroups(list){
       return desc ? (tb - ta) : (ta - tb);
     });
   });
+  var latestOf = function(g){
+    var t = 0;
+    g.items.forEach(function(c){
+      var v = c.createdAt ? (Date.parse(c.createdAt) || 0) : 0;
+      if(v > t) t = v;
+    });
+    return t;
+  };
+  var posRank = function(g){ return g.key === "__doc__" ? 2 : (g.start == null ? 1 : 0); };
   groups.sort(function(a, b){
-    var ra = a.key === "__doc__" ? 2 : (a.start == null ? 1 : 0);
-    var rb = b.key === "__doc__" ? 2 : (b.start == null ? 1 : 0);
+    if(rrdCommentSort === "time"){
+      var diff = latestOf(b) - latestOf(a);
+      if(diff) return diff;
+    }
+    var ra = posRank(a);
+    var rb = posRank(b);
     if(ra !== rb) return ra - rb;
     if(ra === 0) return a.start - b.start;
     return 0;
@@ -7060,6 +7091,15 @@ function setRrdCommentFilter(f){
   var next = f === "all" || f === "mine" ? f : "unresolved";
   if(next === rrdCommentFilter) return;
   rrdCommentFilter = next;
+  var list = $("rrdCommentList");
+  if(list) list.scrollTop = 0;
+  renderRrdComments();
+}
+function setRrdCommentSort(v){
+  var next = v === "position" ? "position" : "time";
+  if(next === rrdCommentSort) return;
+  rrdCommentSort = next;
+  try{ localStorage.setItem("ds.rrdCommentSort", next); }catch(e){ /* 隐私模式忽略 */ }
   var list = $("rrdCommentList");
   if(list) list.scrollTop = 0;
   renderRrdComments();
@@ -12828,8 +12868,12 @@ function runReqDocSlashInsert(kind){
     html = '<blockquote data-doc-type="quote" style="border-left:4px solid var(--border);margin:8px 0;padding:4px 0 4px 12px;">引用内容</blockquote>';
     text = "引用内容";
   }else if(kind === "code"){
-    html = '<pre data-doc-type="code-block" style="font-family:Consolas,monospace;background:#f6f8fa;padding:12px;border-radius:6px;white-space:pre-wrap;"><code>代码</code></pre>';
-    text = "代码";
+    if(typeof reqUniverView.insertCodeBlock !== "function" || !reqUniverView.insertCodeBlock(at)){
+      toast("插入失败：请先把光标放回正文再试", "warn");
+      return;
+    }
+    markReqDocDirty();
+    return;
   }else if(kind === "callout"){
     html = '<aside data-doc-type="callout" role="note" style="background:#fff8c5;border-left:4px solid #d4a72c;padding:8px 12px;margin:8px 0;border-radius:4px;"><p>提示内容</p></aside>';
     text = "提示内容";
@@ -16010,6 +16054,16 @@ function populateReqDocSelect(keep){
     }, 1600);
   });
 
+  /* 代码块折叠：默认展开，点标题行收起；打印时另行展开（打印窗口不带折叠样式） */
+  document.addEventListener("click", function(e){
+    var btn = e.target.closest("[data-code-collapse]");
+    if(!btn) return;
+    var blk = btn.closest(".code-block");
+    if(!blk) return;
+    var collapsed = blk.classList.toggle("is-collapsed");
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  });
+
   /* 代码块折行开关：一次切换作用于页面内所有代码块，偏好记在本机 */
   document.addEventListener("click", function(e){
     var btn = e.target.closest("[data-code-wrap]");
@@ -16490,6 +16544,8 @@ function populateReqDocSelect(keep){
       if(aiEl && cmtAiHandleAction(aiEl)) return;
       var cf = e.target.closest("[data-rrd-cfilter]");
       if(cf){ setRrdCommentFilter(cf.getAttribute("data-rrd-cfilter")); return; }
+      var cs = e.target.closest("[data-rrd-csort]");
+      if(cs){ setRrdCommentSort(cs.getAttribute("data-rrd-csort")); return; }
       if(e.target.closest("[data-rrd-resolved-toggle]")){ rrdResolvedOpen = !rrdResolvedOpen; renderRrdComments(); return; }
       if(e.target.closest("[data-rrd-stale-toggle]")){ rrdStaleOpen = !rrdStaleOpen; renderRrdComments(); return; }
       var rvt = e.target.closest("[data-rrd-replies-toggle]");

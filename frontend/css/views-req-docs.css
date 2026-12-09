@@ -333,18 +333,44 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
   white-space:pre-wrap;word-break:break-word;
 }
 .markdown-body pre code{padding:0;background:none;font-size:13px;line-height:1.7;}
-/* 代码块：左上语言标签 + 右上复制/全屏。按钮在滚动容器外，pre 横向滚动时不会被带走 */
-.code-block{position:relative;margin:14px 0;}
-.code-block>pre{margin:0;}
+/* 代码块：折叠头 + 行号 + 轻量高亮。按钮在头部，不随 pre 横向滚动跑掉 */
+.code-block{
+  position:relative;margin:14px 0;overflow:hidden;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);
+}
+.code-block>pre{
+  margin:0;padding:8px 14px 10px;border-radius:0;background:transparent;
+  white-space:pre-wrap;word-break:break-word;overflow:auto;
+}
 .code-block.is-nowrap>pre{white-space:pre;word-break:normal;}
-.code-block[data-lang]>pre{padding-top:30px;}
+.code-block>pre>code{
+  display:flex;flex-direction:column;counter-reset:code-line;
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px;line-height:1.7;
+}
+.code-line{position:relative;min-height:1.7em;padding-left:44px;counter-increment:code-line;}
+.code-line::before{
+  content:counter(code-line);position:absolute;left:0;top:0;width:32px;text-align:right;
+  color:var(--text-3);opacity:.55;font:inherit;pointer-events:none;user-select:none;
+}
+.code-block.is-collapsed>pre{display:none;}
+.code-head{
+  display:flex;align-items:center;gap:8px;padding:2px 6px;
+  border-bottom:1px solid var(--border);
+}
+.code-toggle{
+  display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 6px;
+  border:0;border-radius:var(--r-xs);background:none;color:var(--text-3);
+  font:inherit;font-size:12px;cursor:pointer;
+}
+.code-toggle:hover{color:var(--text-2);background:var(--surface-hover);}
+.code-toggle svg{width:12px;height:12px;transition:transform var(--dur-fast) var(--ease-out);}
+.code-block.is-collapsed .code-toggle svg{transform:rotate(-90deg);}
 .code-lang{
-  position:absolute;top:7px;left:11px;z-index:1;pointer-events:none;
   font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;
   line-height:1;color:var(--text-3);letter-spacing:.02em;
 }
 .code-tools{
-  position:absolute;top:6px;right:6px;z-index:1;display:flex;align-items:center;gap:4px;
+  margin-left:auto;display:flex;align-items:center;gap:4px;
   opacity:0;transition:opacity var(--dur-fast) var(--ease-out);
 }
 .code-block:hover .code-tools,.code-tools:focus-within{opacity:1;}
@@ -360,6 +386,19 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
 .code-btn svg{width:12px;height:12px;}
 .code-expand{padding:0;width:22px;}
 @media (hover:none){.code-tools{opacity:.75;}}
+/* 轻量语法高亮：沿用 GitHub light 色板，浅灰底上对比足够 */
+.tok-kw{color:#cf222e;}
+.tok-str{color:#0a3069;}
+.tok-num{color:#0550ae;}
+.tok-key{color:#0550ae;}
+.tok-tag{color:#116329;}
+.tok-com{color:#6e7781;font-style:italic;}
+html[data-theme="dark"] .tok-kw{color:#ff7b72;}
+html[data-theme="dark"] .tok-str{color:#a5d6ff;}
+html[data-theme="dark"] .tok-num{color:#79c0ff;}
+html[data-theme="dark"] .tok-key{color:#79c0ff;}
+html[data-theme="dark"] .tok-tag{color:#7ee787;}
+html[data-theme="dark"] .tok-com{color:#8b949e;}
 /* 编辑器内：代码块语言菜单与语言徽标（fixed 定位，滚动/点击外部即收起） */
 .req-code-lang-menu{z-index:150;min-width:132px;max-height:300px;overflow:auto;padding:4px;}
 .req-code-lang-menu .menu-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;}
@@ -1086,8 +1125,7 @@ mark.req-hit.on{background:var(--warning);color:#fff;}
 #reqDocReaderBody{zoom:var(--doc-zoom);width:min(100%, calc(100% / var(--doc-zoom)));
   max-width:calc(var(--doc-w, 908px) / var(--doc-zoom));margin:0 auto;
   font-size:15px;line-height:1.7;
-  /* 顶部预留一条与编辑态 Univer 工具栏等高的空白：切换模式时正文起点不动 */
-  padding-top:var(--rrd-fmt-h,41px);min-height:calc(100vh - 280px);}
+  min-height:calc(100vh - 280px);}
 /* Univer 快照转 HTML 时标题只带对齐/行距，字号来自命名样式；
    阅读页按 data-heading-level 还原与编辑页一致的层级（H1 24 / H2 20 / H3 18）。 */
 #reqDocReaderBody .UniverHeading{font-weight:700;line-height:1.4;color:var(--text);}
@@ -2336,6 +2374,13 @@ body.doc-cmt-open .ai-fab{display:none;}
 #reqDocReader .rrdc-filter .seg button .n{font-size:10.5px;color:var(--text-4);}
 #reqDocReader .rrdc-filter .seg button[aria-pressed="true"] .n{color:var(--primary-fg);}
 #reqDocReader .rrdc-filter .seg button:focus-visible{outline:2px solid var(--primary-border);outline-offset:-2px;}
+/* 排序切换（时间 / 位置）：次级控件，不抢筛选段宽度；窄栏下按钮仍可点 */
+#reqDocReader .rrdc-filter .seg.rrdc-sort{flex:none;width:auto;height:26px;padding:1px;gap:0;background:transparent;border-radius:6px;}
+#reqDocReader .rrdc-filter .seg.rrdc-sort button{flex:none;height:24px;padding:0 6px;font-size:11px;font-weight:500;
+  color:var(--text-4);border-radius:5px;}
+#reqDocReader .rrdc-filter .seg.rrdc-sort button:hover{background:var(--surface-hover);color:var(--text);}
+#reqDocReader .rrdc-filter .seg.rrdc-sort button[aria-pressed="true"]{background:var(--surface-sunken);
+  box-shadow:none;color:var(--text);font-weight:600;}
 
 /* 评论列表：按引用分组的描边卡片，组与组之间 16px；回复平铺在组内 */
 #reqDocReader .rrdc-list{gap:16px;padding:12px 0 6px;}

@@ -7,6 +7,8 @@ import { printDeliveryPaper, registerDeliveryPrintSource } from "./lib/download.
 import { ensureVendor } from "./core/doc-editor.js";
 import { parseSnapshot, snapshotToHtml } from "./core/univer-doc-io.js";
 import { openSheetView } from "./core/sheet-editor.js";
+import { renderCodeLines } from "./core/code-view.js";
+import { icon } from "./core/icons.js";
 
   var LABEL_W = 260, ROW_H = 50, GROUP_H = 0, HEAD_H = 54;
   var state = {
@@ -443,25 +445,39 @@ import { openSheetView } from "./core/sheet-editor.js";
       var code = pre.querySelector("code");
       var m = String(pre.className || "").match(/(?:^|\s)language-([A-Za-z0-9_+#.-]+)/)
         || (code && String(code.className || "").match(/(?:^|\s)language-([A-Za-z0-9_+#.-]+)/));
-      if(m){
-        var lang = m[1].toLowerCase();
+      var lang = m ? m[1].toLowerCase() : "";
+      /* 折叠头：与阅读页一致；复制按钮只在分享者允许复制时出现 */
+      var head = document.createElement("div");
+      head.className = "share-code-head";
+      var toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "share-code-toggle";
+      toggle.setAttribute("data-share-code-collapse", "1");
+      toggle.setAttribute("aria-expanded", "true");
+      toggle.setAttribute("aria-label", "折叠代码块");
+      toggle.innerHTML = icon("down", 12) + '<span>代码块</span>';
+      head.appendChild(toggle);
+      if(lang){
         wrap.setAttribute("data-lang", lang);
         var tag = document.createElement("span");
         tag.className = "share-code-lang";
         tag.textContent = SHARE_CODE_LANG_LABEL[lang] || lang;
-        wrap.appendChild(tag);
+        head.appendChild(tag);
       }
-      if(!docAllowCopy) continue;
-      var tools = document.createElement("div");
-      tools.className = "share-code-tools";
-      var btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "share-code-btn";
-      btn.setAttribute("data-share-code-copy", "1");
-      btn.setAttribute("aria-label", "复制代码");
-      btn.textContent = "复制";
-      tools.appendChild(btn);
-      wrap.appendChild(tools);
+      if(docAllowCopy){
+        var tools = document.createElement("div");
+        tools.className = "share-code-tools";
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "share-code-btn";
+        btn.setAttribute("data-share-code-copy", "1");
+        btn.setAttribute("aria-label", "复制代码");
+        btn.textContent = "复制";
+        tools.appendChild(btn);
+        head.appendChild(tools);
+      }
+      wrap.insertBefore(head, pre);
+      renderCodeLines(pre, lang);
     }
   }
   function copyShareCode(btn){
@@ -946,6 +962,15 @@ import { openSheetView } from "./core/sheet-editor.js";
   }
   var docView = $("view-doc");
   if(docView) docView.addEventListener("click", function (e) {
+    var cg = e.target.closest("[data-share-code-collapse]");
+    if(cg){
+      var sc = cg.closest(".share-code");
+      if(sc){
+        var col = sc.classList.toggle("is-collapsed");
+        cg.setAttribute("aria-expanded", col ? "false" : "true");
+      }
+      return;
+    }
     var cc = e.target.closest("[data-share-code-copy]");
     if(cc){ copyShareCode(cc); return; }
     var t = e.target.closest("[data-share-toc]");

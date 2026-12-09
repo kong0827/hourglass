@@ -318,14 +318,28 @@ export function normalizeSnapshotNewlines(snapshot){
 /**
  * 代码块在只读导出/阅读页是等宽字体，画布默认按正文字体渲染，两边观感不一致；
  * 给代码块范围内的正文补等宽字体（段落结束符不动，沿用 vendor 导出也是这套字体）。
+ * 1.3.0 画布不给代码块画底框，这里同时给代码块段落补整宽浅灰底纹，观感接近飞书/企微代码块；
+ * 该底纹只属于编辑态快照，保存前会被 strip 掉，不影响阅读/导出。
  */
-var CODE_BLOCK_FONT = "Consolas, 'Courier New', monospace";
+export var CODE_BLOCK_FONT = "Consolas, 'Courier New', monospace";
+export var CODE_BLOCK_BG_HEX = "#F6F8FA";
 
 export function normalizeSnapshotCodeFont(snapshot){
   var body = snapshot && snapshot.body;
   if(!body || typeof body.dataStream !== "string") return snapshot;
   var ranges = (body.blockRanges || []).filter(function(r){ return r && r.blockType === "code"; });
   if(!ranges.length) return snapshot;
+  var inCodeBlock = function(index){
+    /* 块区间两端是 \u0010/\u0011 标记位，段落标记只落在两者之间 */
+    return ranges.some(function(r){ return index > r.startIndex && index < r.endIndex; });
+  };
+  /* 段落级底纹：画布按行整宽铺一条浅灰底，才像飞书/企微的代码块（行内底色只染到文字） */
+  (body.paragraphs || []).forEach(function(p){
+    if(!p || typeof p.startIndex !== "number" || !inCodeBlock(p.startIndex)) return;
+    p.paragraphStyle = Object.assign({}, p.paragraphStyle, {
+      shading: { backgroundColor: { rgb: CODE_BLOCK_BG_HEX } }
+    });
+  });
   var paras = (body.paragraphs || []).slice().sort(function(a, b){ return a.startIndex - b.startIndex; });
   var spans = [];
   ranges.forEach(function(range){
