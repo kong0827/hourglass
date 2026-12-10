@@ -68,7 +68,8 @@ class AiCapabilityRegistryTest {
                 AiCapabilityRegistry.CTX_DEFECT_LIST, AiCapabilityRegistry.CTX_TASK_DRAWER,
                 AiCapabilityRegistry.CTX_TASK_LIST, AiCapabilityRegistry.CTX_VERSION_DRAWER,
                 AiCapabilityRegistry.CTX_CASE_DRAWER, AiCapabilityRegistry.CTX_CASE_LIST,
-                AiCapabilityRegistry.CTX_PLAN_DETAIL, AiCapabilityRegistry.CTX_RELEASE_DETAIL,
+                AiCapabilityRegistry.CTX_PLAN_DETAIL, AiCapabilityRegistry.CTX_PLAN_LIST,
+                AiCapabilityRegistry.CTX_RELEASE_DETAIL,
                 AiCapabilityRegistry.CTX_REPORT_WEEKLY, AiCapabilityRegistry.CTX_REPORT_INVESTMENT,
                 AiCapabilityRegistry.CTX_REPORT_PORTFOLIO, AiCapabilityRegistry.CTX_GOVERNANCE,
                 AiCapabilityRegistry.CTX_GLOBAL));
@@ -116,6 +117,26 @@ class AiCapabilityRegistryTest {
                 .getContexts().contains(AiCapabilityRegistry.CTX_TASK_LIST));
     }
 
+    /** 用例清单工具条的两个 AI 按钮：生成用例与完整性检查都必须挂在 case.list 上 */
+    @Test
+    void caseListToolbarEntriesFollowRegistry() {
+        assertTrue(AiCapabilityRegistry.find("reqdoc.testcases")
+                .getContexts().contains(AiCapabilityRegistry.CTX_CASE_LIST),
+                "用例清单的「AI 生成用例」按钮应有上下文挂载");
+        assertTrue(AiCapabilityRegistry.find("case.audit")
+                .getContexts().contains(AiCapabilityRegistry.CTX_CASE_LIST));
+    }
+
+    /** 计划列表批量条也能发起发布条件检查：与计划详情共用 plan.audit，逐条调用 */
+    @Test
+    void planListGetsItsOwnBulkAuditEntry() {
+        AiCapability audit = AiCapabilityRegistry.find("plan.audit");
+        assertTrue(audit.getContexts().contains(AiCapabilityRegistry.CTX_PLAN_LIST),
+                "计划列表批量条应能发起 AI 检查");
+        assertTrue(audit.getContexts().contains(AiCapabilityRegistry.CTX_PLAN_DETAIL),
+                "单计划检查仍走计划详情");
+    }
+
     /** 阅读页 AI 菜单：目录整理与评论总结在阅读态也要出，选区动作覆盖总结 */
     @Test
     void docReaderMenuOffersTocAndCommentSummary() {
@@ -151,6 +172,19 @@ class AiCapabilityRegistryTest {
         assertTrue(audit.isRequiresProject());
         assertEquals(AiDomains.ATTRIBUTION, audit.getDomain());
         assertEquals("feature:plan_audit", audit.getUsageIntent());
+    }
+
+    /** 缺陷改派建议：只读建议挂在缺陷清单批量条上；写入走既有单条保存，不设 apply 端点 */
+    @Test
+    void defectAssignIsReadOnlySuggestOnDefectList() {
+        AiCapability cap = AiCapabilityRegistry.find("defect.assign");
+        assertTrue(cap.getContexts().contains(AiCapabilityRegistry.CTX_DEFECT_LIST),
+                "缺陷清单批量条应能发起 AI 改派建议");
+        assertEquals("/api/ai/defects/assign-suggest", cap.getGenerateEndpoint());
+        assertNull(cap.getApplyEndpoint(), "改派写入走既有工作项保存，不设 apply 端点");
+        assertFalse(cap.isRequiresWrite(), "只给候选与理由，不直接改负责人");
+        assertEquals(AiDomains.ATTRIBUTION, cap.getDomain());
+        assertEquals("feature:defect_assign", cap.getUsageIntent());
     }
 
     @Test

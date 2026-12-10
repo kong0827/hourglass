@@ -62,6 +62,8 @@ public final class AiIntents {
     public static final String REQDOC_REFRESH = "feature:reqdoc_refresh";
     public static final String DEMAND_PRD = "feature:demand_prd";
     public static final String DESCRIBE_CONTINUE = "feature:describe_continue";
+    /** 缺陷改派建议：规则出候选（需求评审人/创建人、同类历史指派），模型只复核，人工确认后才改负责人 */
+    public static final String DEFECT_ASSIGN = "feature:defect_assign";
 
     private AiIntents() {
     }

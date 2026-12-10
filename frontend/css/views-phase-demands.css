@@ -1049,6 +1049,7 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .dem-batch-count{margin-right:6px;font-size:13px;color:var(--text-2);white-space:nowrap;}
 .dem-batch-count b{color:var(--text);font-variant-numeric:tabular-nums;}
 .dem-batch .btn{height:32px;}
+.dem-batch .btn.is-off{opacity:.5;cursor:not-allowed;}
 .dem-batch-x{width:32px;height:32px;}
 @media (max-width:640px){
   .dem-batch{left:12px;right:12px;bottom:calc(var(--tabbar-space) + 68px);transform:none;flex-wrap:wrap;justify-content:flex-end;}

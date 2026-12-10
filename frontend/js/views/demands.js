@@ -1,7 +1,7 @@
 /* views/demands · 需求池：五态看板、主状态工作页与交付证据派生阶段 */
 
 import { API } from "../core/api.js";
-import { get as aiCapability } from "../core/ai-actions.js";
+import { apply as aiApplyCapabilities, get as aiCapability } from "../core/ai-actions.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { mountDraftBoard } from "../core/ai-draft-board.js";
@@ -3585,6 +3585,8 @@ function demBatchBarHTML(){
     + '<button class="btn sm" type="button" data-dem-batch-rej>驳回</button>'
     + '<button class="btn sm primary" type="button" data-dem-batch-pass>通过</button>'
     + '<button class="btn sm" type="button" data-dem-batch-pri>优先级</button>'
+    + '<button class="btn sm ghost" type="button" data-dem-batch-ai data-ai-cap="demand.split"'
+    + ' title="逐条调用 AI 拆解所选需求（每条计 1 次用量），汇总到一个确认台勾选创建；不可用时置灰">✦ AI 拆解</button>'
     + '<button class="btn sm" type="button" data-dem-batch-more aria-haspopup="true" aria-expanded="false">更多</button>'
     + '<button class="icon-btn sm dem-batch-x" type="button" data-dem-batch-clear aria-label="取消选择" title="取消选择">' + icon("close", 14) + '</button>';
 }
@@ -3601,8 +3603,11 @@ function ensureDemBatchBar(){
     if(e.target.closest("[data-dem-batch-pass]")){ demBatchPass(); return; }
     if(e.target.closest("[data-dem-batch-rej]")){ demBatchReject(); return; }
     if(e.target.closest("[data-dem-batch-pri]")){ demBatchPriority(e.target.closest("[data-dem-batch-pri]")); return; }
+    if(e.target.closest("[data-dem-batch-ai]")){ demBatchAiSplit(); return; }
     if(e.target.closest("[data-dem-batch-more]")){ demBatchMore(e.target.closest("[data-dem-batch-more]")); return; }
   });
+  /* AI 按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因；注册表缺失保持原样 */
+  aiApplyCapabilities(demBatchEl);
   page.appendChild(demBatchEl);
   return demBatchEl;
 }
@@ -3727,6 +3732,97 @@ function demBatchOneProject(list, action){
   if(reqId && list.every(function(d){ return d.reqId === reqId; })) return reqId;
   toast("批量" + action + "时，请只选择同一项目的需求", "warn");
   return null;
+}
+/* 批量 AI 拆解：行菜单同权限口径（可写、未关闭、未完成）+ 同项目约束（合并确认台的候选/版本按项目算）；
+   每条需求单独调用一次拆解（各计 1 次用量），草稿合并进同一个确认台按来源勾选创建 */
+function demBatchAiSplit(){
+  if(demandAiBusy) return;
+  var all = demSelectedItems();
+  var list = all.filter(function(d){
+    return canWriteDemand(d) && !isClosedDemand(d) && d.status !== "done";
+  });
+  if(!list.length){ toast("所选需求里没有可拆解的需求（需可写、未关闭且未完成）", "warn"); return; }
+  var reqId = demBatchOneProject(list, "拆解");
+  if(!reqId) return;
+  var todo = list.filter(function(d){ return d.description || d.acceptText; });
+  var emptyN = list.length - todo.length;
+  if(!todo.length){ toast("所选需求的描述和验收标准都是空的，先补充内容再拆", "warn"); return; }
+  UI.showConfirm({
+    title:"AI 批量拆解 " + todo.length + " 条需求？",
+    msg:"将逐条调用 AI 拆解（每条计 1 次用量），草稿汇总到一个确认台里勾选创建。"
+      + (emptyN ? "<br>另有 " + emptyN + " 条描述与验收都是空的，会跳过。" : ""),
+    okText:"开始拆解"
+  }).then(function(ok){
+    if(ok) runDemBatchAiSplit(todo);
+  });
+}
+function runDemBatchAiSplit(todo){
+  demandAiBusy = true;
+  var quotaHit = false;
+  AIProgress.run({
+    title: "AI 批量拆解工作项",
+    desc: "正在逐条拆解 " + todo.length + " 条需求（每条计 1 次用量）…",
+    hint: "每条 20–60 秒，可以随时取消；已拆完的草稿会保留",
+    errorText: aiErrMsg,
+    request: function(signal){
+      var items = [], errs = [];
+      return todo.reduce(function(p, d){
+        return p.then(function(){
+          if(quotaHit) return null;
+          if(signal && signal.aborted){
+            var ae = new Error("已取消"); ae.aborted = true; throw ae;
+          }
+          return API.postWithSignal("/api/ai/demands/" + encodeURIComponent(d.id) + "/split", {}, signal)
+            .then(function(res){
+              items.push({ demand: d, res: res });
+            })
+            .catch(function(ex){
+              if(ex && ex.aborted) throw ex;
+              var m = String((ex && ex.message) || "");
+              errs.push({ demand: d, error: m });
+              /* 额度类失败后面的大概率也会失败：停下保留已拆完的草稿 */
+              if(m.indexOf("次数已用完") >= 0 || m.indexOf("额度") >= 0) quotaHit = true;
+            });
+        });
+      }, Promise.resolve()).then(function(){
+        if(!items.length){
+          throw new Error(errs.length ? errs[0].error : "没有可拆解的需求");
+        }
+        return { items: items, errs: errs, quotaHit: quotaHit };
+      });
+    },
+    onSuccess: function(out){ openDemBatchAiSplit(out); }
+  }).then(function(){
+    demandAiBusy = false;
+  });
+}
+/* 批量草稿并入单条确认台：草稿补 demandId/demandTitle 作来源标记，确认台按来源排序、
+   创建时按需求分组提交（服务端依赖按 draftIndex 匹配，未选中的前置自动丢线，不用重排） */
+function openDemBatchAiSplit(out){
+  var drafts = [];
+  var usages = [];
+  out.items.forEach(function(it){
+    (it.res.tasks || []).forEach(function(t){
+      var copy = {};
+      for(var k in t){ if(Object.prototype.hasOwnProperty.call(t, k)) copy[k] = t[k]; }
+      copy.demandId = it.demand.id;
+      copy.demandTitle = it.demand.title || "";
+      drafts.push(copy);
+    });
+    if(it.res.usage) usages.push(it.res.usage);
+  });
+  demandAiDrafts = drafts;
+  demandAiCtx = {
+    batch: true,
+    demand: out.items[0].demand,
+    layer: null,
+    batchDemands: out.items.map(function(it){ return it.demand; }),
+    batchErrors: out.errs || [],
+    batchQuotaHit: !!out.quotaHit,
+    batchUsages: usages
+  };
+  renderDemandAiSplit({ usage: usages[0] || null });
+  UI.openModal($("dlgDemandAiSplit"));
 }
 function demBatchMore(anchor){
   var all = demSelectedItems();
@@ -7641,20 +7737,49 @@ function runDemandAiSplit(d, layer){
     if(btn) btn.disabled = false;
   });
 }
+/* 批量拆解的用量行：跨多次调用合并 tokens，模型/来源取首条 */
+function demBatchUsageText(us){
+  if(!us || !us.length) return "";
+  var t = 0, p = 0, c = 0;
+  us.forEach(function(u){
+    t += Number(u && u.totalTokens) || 0;
+    p += Number(u && u.promptTokens) || 0;
+    c += Number(u && u.completionTokens) || 0;
+  });
+  return "共 " + us.length + " 次调用 · 合计 " + t + " tokens（输入 " + p + " / 输出 " + c
+    + "）· 模型 " + ((us[0] && us[0].model) || "—")
+    + " · " + ((us[0] && us[0].sourceLabel) || "我的额度");
+}
 function renderDemandAiSplit(res){
   var d = (demandAiCtx && demandAiCtx.demand) || {};
   var proj = d.reqId ? reqNameById(d.reqId) : "";
   var hasDep = demandAiDrafts.some(function(t){ return t.dependsOnIndex >= 0; });
   var dup = demandAiDrafts.filter(function(t){ return t.duplicate; }).length;
-  var msg = "「" + (res.demandTitle || d.title || "") + "」描述与验收共 " + (res.demandChars || 0)
-    + " 字，AI 拆出 " + demandAiDrafts.length + " 条"
-    + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
-    + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，"
-    + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
-    + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
-  if(res.summary) msg += " " + res.summary;
+  var batch = !!(demandAiCtx && demandAiCtx.batch);
+  var msg;
+  if(batch){
+    var errs = demandAiCtx.batchErrors || [];
+    msg = "已逐条拆解 " + (demandAiCtx.batchDemands || []).length + " 条需求，共拆出 "
+      + demandAiDrafts.length + " 条草稿"
+      + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
+      + (errs.length ? "；" + errs.length + " 条拆解失败：" + (errs[0].error || "") : "")
+      + (demandAiCtx.batchQuotaHit ? "；额度已用完，剩余需求下次再拆" : "")
+      + "。草稿按来源需求排序，标题前标了来源；勾选的会创建到各自需求下，"
+      + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
+      + (hasDep ? "；同一条需求里有依赖的两条都勾选时会自动连上依赖" : "") + "。";
+  }else{
+    msg = "「" + (res.demandTitle || d.title || "") + "」描述与验收共 " + (res.demandChars || 0)
+      + " 字，AI 拆出 " + demandAiDrafts.length + " 条"
+      + (dup ? "，其中 " + dup + " 条已有同名工作项（默认不勾选）" : "")
+      + "。勾选的会创建到" + (proj ? "「" + proj + "」" : "本项目") + "的待处理列并关联本需求，"
+      + "标题、描述、类型、优先级、处理人、工时、日期、分类、版本和测试负责人都能直接改；没勾的不会创建"
+      + (hasDep ? "；有依赖的两条都勾选时会自动连上依赖" : "") + "。";
+    if(res.summary) msg += " " + res.summary;
+  }
   $("dlgDemandAiSplitMsg").textContent = msg;
-  $("demandAiSplitUsage").textContent = aiUsageText(res.usage);
+  $("demandAiSplitUsage").textContent = batch
+    ? demBatchUsageText(demandAiCtx.batchUsages)
+    : aiUsageText(res.usage);
 
   /* 处理人默认是自己，沿用旧口径；草稿里已指定则保留 */
   var seedOpts = defaultDraftOwnerOptions();
@@ -7727,6 +7852,7 @@ function syncDemandAiFoot(n){
 function applyDemandAiSplit(){
   var ctx = demandAiCtx;
   if(!ctx || !ctx.demand || !demandAiBoard) return;
+  if(ctx.batch){ applyDemBatchAiSplit(ctx); return; }
   var picked = [];
   demandAiBoard.getSelected().forEach(function(it){
     var title = String(it.title || "").trim();
@@ -7768,6 +7894,85 @@ function applyDemandAiSplit(){
     btn.disabled = false;
     syncDemandAiFoot(demandAiBoard ? demandAiBoard.selectedCount() : 0);
     toast(aiErrMsg(ex && ex.message), "bad");
+  });
+}
+
+/* 批量拆解确认：按来源需求分组逐条提交。
+   服务端按 draftIndex 匹配依赖（dependsOnIndex），未勾选的前置项会被自动丢弃，
+   所以每条请求直接带原始 draftIndex，不需要重排 */
+function applyDemBatchAiSplit(ctx){
+  var byDemand = [];
+  var indexOf = {};
+  demandAiBoard.getSelected().forEach(function(it){
+    var title = String(it.title || "").trim();
+    if(!title || !it.demandId) return;
+    var gi = indexOf[it.demandId];
+    if(gi == null){
+      gi = byDemand.length;
+      indexOf[it.demandId] = gi;
+      byDemand.push({ demandId: it.demandId, tasks: [] });
+    }
+    byDemand[gi].tasks.push({
+      title: title,
+      description: it.description || "",
+      priority: it.priority || "P2",
+      itemType: it.itemType || "task",
+      severity: it.itemType === "bug" ? (it.severity || "major") : null,
+      owner: it.owner || null,
+      ownerUserId: it.ownerUserId || null,
+      estimateDays: it.estimateDays === "" || it.estimateDays == null ? null : Number(it.estimateDays),
+      startDate: it.startDate || null,
+      dueDate: it.dueDate || null,
+      categoryId: it.categoryId || null,
+      testOwner: it.testOwner || null,
+      testOwnerUserId: it.testOwnerUserId || null,
+      versionId: it.versionId || null,
+      dependsOnIndex: it.dependsOnIndex == null ? -1 : it.dependsOnIndex,
+      draftIndex: it.index
+    });
+  });
+  if(!byDemand.length){ toast("至少选一条要创建的工作项", "warn"); return; }
+  /* 来源需求名从批次上下文里找回，用于失败提示 */
+  var nameOf = {};
+  (ctx.batchDemands || []).forEach(function(d){ nameOf[d.id] = d.title || d.id; });
+
+  var btn = $("dlgDemandAiSplitOk");
+  btn.disabled = true;
+  var created = 0, linked = 0, skipped = 0, failed = [];
+  var demandErrs = [];
+  var seq = byDemand.reduce(function(p, g){
+    return p.then(function(){
+      return API.post("/api/ai/demands/" + encodeURIComponent(g.demandId) + "/tasks", { tasks: g.tasks })
+        .then(function(r){
+          created += r.created || 0;
+          linked += r.linked || 0;
+          skipped += r.skipped || 0;
+          if(r.failed && r.failed.length) failed = failed.concat(r.failed);
+        })
+        .catch(function(ex){
+          demandErrs.push({ title: nameOf[g.demandId] || g.demandId, reason: (ex && ex.message) || "创建失败" });
+        });
+    });
+  }, Promise.resolve());
+  seq.then(function(){
+    btn.disabled = false;
+    UI.closeModal($("dlgDemandAiSplit"));
+    if(demandAiBoard){ demandAiBoard.destroy(); demandAiBoard = null; }
+    demandAiDrafts = null;
+    demandAiCtx = null;
+    clearDemSelected();
+    var msg = "已创建 " + created + " 个工作项";
+    if(linked) msg += "，连上 " + linked + " 条依赖";
+    if(skipped) msg += "，跳过 " + skipped + " 个已有的同名项";
+    msg += aiApplyFailText(failed, "个");
+    if(demandErrs.length) msg += "，" + demandErrs.length + " 条需求整体失败（「"
+      + demandErrs[0].title + "」：" + demandErrs[0].reason + (demandErrs.length > 1 ? " 等" : "") + "）";
+    toast(msg, (failed.length || demandErrs.length) ? "warn" : "fs");
+    refreshDemandsInline();
+  }).catch(function(){
+    /* 逐条捕获后不会走到这，兜底别把按钮锁死 */
+    btn.disabled = false;
+    syncDemandAiFoot(demandAiBoard ? demandAiBoard.selectedCount() : 0);
   });
 }
 

@@ -2017,10 +2017,13 @@ function syncDefBatchBar(){
   bar.innerHTML = '<span class="plan-bulk-count">已选 <b>' + n + '</b> 条</span>'
     + '<button class="btn sm soft" type="button" data-def-batch-edit' + (n ? "" : " disabled") + '>改负责人 / 优先级</button>'
     + '<button class="btn sm ghost" type="button" data-def-batch-status' + (n ? "" : " disabled") + '>改状态</button>'
+    + '<button class="btn sm ghost" type="button" data-def-batch-ai data-ai-cap="defect.assign"' + (n ? "" : " disabled")
+      + ' title="为所选缺陷推荐处理人候选（关联需求评审人/创建人、同模块历史指派），确认后逐条改负责人；不可用时置灰">✦ AI 改派</button>'
     + '<button class="btn sm ghost" type="button" data-def-batch-export' + (n ? "" : " disabled") + '>导出所选</button>'
     + '<span class="sp"></span>'
     + '<button class="btn sm ghost" type="button" data-def-batch-clear' + (n ? "" : " disabled") + '>取消选择</button>'
     + '<span class="plan-bulk-hint">逐项校验权限，无权限的行会跳过</span>';
+  if(bar.querySelector("[data-def-batch-ai]")) aiApplyCapabilities(bar);
 }
 function defEditablesForBatch(){
   return filteredDefects().filter(canEditTask);
@@ -6957,6 +6960,267 @@ function renderAiPlanAudit(d, planName){
   $("aiPlanAuditUsage").textContent = extra + aiUsageText(d.usage);
 }
 
+/* ---------- 计划列表批量 AI 检查：逐条调用单计划检查，结果汇总成一张对比清单 ---------- */
+var planBulkAuditBound = false;
+function ensurePlanBulkAuditDialog(){
+  var dlg = $("dlgAiPlanBulkAudit");
+  if(!dlg || planBulkAuditBound) return dlg;
+  planBulkAuditBound = true;
+  var close = function(){ UI.closeModal(dlg); };
+  $("dlgAiPlanBulkAuditX").addEventListener("click", close);
+  $("dlgAiPlanBulkAuditClose").addEventListener("click", close);
+  return dlg;
+}
+/* 批量检查入口：勾选的计划逐条调用 /api/ai/test-plans/audit（每个计划计 1 次用量）；
+   额度类失败停下保留已检查的结果，手动取消即时中止 */
+function runPlanBulkAudit(){
+  var list = planListSelectedIds().map(function(id){
+    return plans.filter(function(p){ return p.id === id; })[0];
+  }).filter(Boolean);
+  if(!list.length){ toast("先勾选要检查的测试计划", "warn"); return; }
+  UI.showConfirm({
+    title: "AI 检查 " + list.length + " 个测试计划？",
+    msg: "将逐条调用 AI 检查发布条件（每个计划计 1 次用量），结果汇总到一个弹窗里对比查看。",
+    okText: "开始检查"
+  }).then(function(ok){
+    if(!ok) return;
+    AIProgress.run({
+      title: "AI 批量检查测试计划",
+      desc: "正在逐条检查 " + list.length + " 个计划的必测、失败与执行进度…",
+      hint: "每个计划约 20–60 秒，可以随时取消；已检查完的结果会保留",
+      errorText: aiErrorText,
+      request: function(signal){
+        var items = [], errs = [], quotaHit = false;
+        return list.reduce(function(p, plan){
+          return p.then(function(){
+            if(quotaHit) return null;
+            if(signal && signal.aborted){
+              var ae = new Error("已取消"); ae.aborted = true; throw ae;
+            }
+            return API.postWithSignal("/api/ai/test-plans/audit?planId=" + encodeURIComponent(plan.id), null, signal)
+              .then(function(res){
+                items.push({ plan: plan, res: res });
+              })
+              .catch(function(ex){
+                if(ex && ex.aborted) throw ex;
+                var m = String((ex && ex.message) || "");
+                errs.push({ plan: plan, error: m });
+                if(m.indexOf("次数已用完") >= 0 || m.indexOf("额度") >= 0) quotaHit = true;
+              });
+          });
+        }, Promise.resolve()).then(function(){
+          if(!items.length){
+            throw new Error(errs.length ? errs[0].error : "没有可检查的计划");
+          }
+          return { items: items, errs: errs, quotaHit: quotaHit };
+        });
+      },
+      onSuccess: function(out){
+        renderPlanBulkAudit(out);
+        UI.openModal($("dlgAiPlanBulkAudit"));
+      }
+    });
+  });
+}
+/* 批量用量行：跨多次调用合并 tokens，模型/来源取首条 */
+function planBulkAuditUsageText(us){
+  if(!us || !us.length) return "";
+  var t = 0, p = 0, c = 0;
+  us.forEach(function(u){
+    t += Number(u && u.totalTokens) || 0;
+    p += Number(u && u.promptTokens) || 0;
+    c += Number(u && u.completionTokens) || 0;
+  });
+  return "共 " + us.length + " 次调用 · 合计 " + t + " tokens（输入 " + p + " / 输出 " + c
+    + "）· 模型 " + ((us[0] && us[0].model) || "—")
+    + " · " + ((us[0] && us[0].sourceLabel) || "我的额度");
+}
+function renderPlanBulkAudit(out){
+  if(!ensurePlanBulkAuditDialog()) return;
+  var V = { ready: ["可以发布", "good"], at_risk: ["有发布风险", "warn"], blocked: ["暂不具备发布条件", "bad"] };
+  var ready = 0, risk = 0, blocked = 0;
+  var html = "";
+  out.items.forEach(function(it){
+    var d = it.res || {}, v = V[d.verdict] || V.at_risk;
+    if(d.verdict === "ready") ready++;
+    else if(d.verdict === "blocked") blocked++;
+    else risk++;
+    var findings = (d.findings || []).filter(function(f){ return f.level === "blocker"; });
+    var fTxt = findings.slice(0, 2).map(function(f){ return f.title || f.detail || ""; })
+      .filter(Boolean).join("；");
+    if(findings.length > 2) fTxt += (fTxt ? "；" : "") + "等 " + findings.length + " 条阻断项";
+    html += '<div class="ai-item">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta">' +
+          '<span class="ai-tag ' + v[1] + '">' + v[0] + '</span>' +
+          '<span>通过率 ' + (d.passRate == null ? "—" : d.passRate + "%")
+            + ' · 执行 ' + (d.executedCount || 0) + ' / ' + (d.caseCount || 0)
+            + ' · 必测未通过 ' + (d.requiredNotPassedCount || 0) + '</span>' +
+        '</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(it.plan.name || "") + '</div>' +
+        (d.summary ? '<div class="ai-reason">' + esc(d.summary) + '</div>' : '') +
+        (fTxt ? '<div class="ai-reason">阻断：' + esc(fTxt) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  });
+  (out.errs || []).forEach(function(e){
+    html += '<div class="ai-item">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta"><span class="ai-tag bad">检查失败</span></div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(e.plan.name || "") + '</div>' +
+        '<div class="ai-reason">' + esc(e.error || "未知原因") + '</div>' +
+      '</div>' +
+    '</div>';
+  });
+  $("aiPlanBulkAuditList").innerHTML = html || '<div class="muted" style="padding:8px 0">这次没有可展示的结果。</div>';
+  var msg = "已检查 " + out.items.length + " 个计划：可以发布 " + ready + " · 有发布风险 " + risk
+    + " · 暂不具备发布条件 " + blocked;
+  if(out.errs && out.errs.length) msg += "；" + out.errs.length + " 个检查失败";
+  if(out.quotaHit) msg += "；额度已用完，剩余计划下次再查";
+  $("dlgAiPlanBulkAuditMsg").textContent = msg;
+  var us = [];
+  out.items.forEach(function(it){ if(it.res && it.res.usage) us.push(it.res.usage); });
+  $("aiPlanBulkAuditUsage").textContent = planBulkAuditUsageText(us);
+}
+
+/* ---------- 缺陷批量 AI 改派：规则+模型出候选，人工勾选后逐条走既有保存接口 ---------- */
+var defectAssignBound = false;
+var defectAssignPicks = null;
+function ensureDefectAssignDialog(){
+  var dlg = $("dlgAiDefectAssign");
+  if(!dlg || defectAssignBound) return dlg;
+  defectAssignBound = true;
+  var close = function(){ UI.closeModal(dlg); };
+  $("dlgAiDefectAssignX").addEventListener("click", close);
+  $("dlgAiDefectAssignCancel").addEventListener("click", close);
+  $("dlgAiDefectAssignApply").addEventListener("click", function(){ applyDefectAssignPicks(); });
+  return dlg;
+}
+function defectAssignSourceLabel(s){
+  return s === "demand_reviewer" ? "需求评审人"
+    : s === "demand_creator" ? "需求创建人"
+    : s === "category_history" ? "同模块历史指派" : (s || "规则推荐");
+}
+function defectAssignRowLabel(it){
+  var sev = it.severity ? (SEVERITY_LABELS[it.severity] || it.severity) : "未定严重度";
+  var bits = [sev];
+  if(it.status) bits.push(it.status);
+  if(it.projectName) bits.push(it.projectName);
+  return bits.join(" · ");
+}
+/* 批量改派入口：只对可编辑行出建议；一次调用带全部 ID（上限 20），弹窗确认后才写 */
+function runDefectBatchAssign(){
+  var rows = defBatchEditableRows();
+  if(!rows.length){ toast("所选缺陷里没有可改派（可编辑）的行", "warn"); return; }
+  if(rows.length > 20){ toast("一次最多为 20 个缺陷生成建议，请分批勾选", "warn"); return; }
+  UI.showConfirm({
+    title: "AI 改派 " + rows.length + " 条缺陷？",
+    msg: "将按关联需求评审人/创建人、同模块历史指派推荐处理人候选；结果弹窗里逐条确认后才改负责人。",
+    okText: "生成建议"
+  }).then(function(ok){
+    if(!ok) return;
+    AIProgress.run({
+      title: "AI 推荐改派",
+      desc: "正在为 " + rows.length + " 条缺陷推荐处理人候选…",
+      hint: "规则先出候选，模型只复核；模型不可用时会自动回落规则结果",
+      errorText: aiErrorText,
+      request: function(signal){
+        return API.postWithSignal("/api/ai/defects/assign-suggest",
+          { taskIds: rows.map(function(t){ return t.id; }) }, signal);
+      },
+      onSuccess: function(out){
+        renderDefectAssign(out);
+        UI.openModal($("dlgAiDefectAssign"));
+      }
+    });
+  });
+}
+function renderDefectAssign(out){
+  if(!ensureDefectAssignDialog()) return;
+  var items = out.items || [];
+  var suggested = 0, lowN = 0;
+  defectAssignPicks = {};
+  var html = "";
+  items.forEach(function(it){
+    var rec = it.recommendation;
+    var cur = it.currentOwner || (it.currentOwnerUserId ? it.currentOwnerUserId : "未指派");
+    if(!rec){
+      html += '<div class="ai-item">' +
+        '<div class="ai-main">' +
+          '<div class="ai-meta"><span class="ai-tag">无人选</span>' +
+            '<span>' + esc(defectAssignRowLabel(it)) + '</span></div>' +
+          '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(it.title || "") + '</div>' +
+          '<div class="ai-reason">当前负责人 ' + esc(cur) + '；没有可靠的推荐信号，建议保持现状</div>' +
+        '</div>' +
+      '</div>';
+      return;
+    }
+    suggested++;
+    if(rec.lowConfidence) lowN++;
+    defectAssignPicks[it.taskId] = rec;
+    html += '<div class="ai-item">' +
+      '<div class="ai-main">' +
+        '<div class="ai-meta">' +
+          '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">' +
+            '<input type="checkbox" class="cbx" data-assign-check="' + esc(it.taskId) + '"' + (rec.lowConfidence ? "" : " checked") + ' />' +
+            '<span>' + esc(defectAssignRowLabel(it)) + '</span>' +
+          '</label>' +
+        '</div>' +
+        '<div style="font-size:13px;font-weight:600;color:var(--text);line-height:19px">' + esc(it.title || "") + '</div>' +
+        '<div class="ai-reason">' + esc(cur) + ' → ' + esc(rec.name || rec.userId)
+          + '（' + esc(defectAssignSourceLabel(rec.source)) + ' · 置信度 ' + Math.round((rec.confidence || 0) * 100) + '%）'
+          + (rec.reason ? '：' + esc(rec.reason) : '') + '</div>' +
+      '</div>' +
+    '</div>';
+  });
+  $("aiDefectAssignList").innerHTML = html || '<div class="muted" style="padding:8px 0">这次没有可展示的结果。</div>';
+  var msg = "已分析 " + items.length + " 条缺陷：" + suggested + " 条有推荐候选";
+  if(lowN) msg += "，其中 " + lowN + " 条置信度偏低（默认未勾选）";
+  if(out.degraded) msg += "；模型不可用，已按规则推荐";
+  $("dlgAiDefectAssignMsg").textContent = msg;
+  $("aiDefectAssignUsage").textContent = aiUsageText(out.usage);
+  $("dlgAiDefectAssignApply").disabled = !suggested;
+}
+/* 单条 PUT 是整单保存：先取完整任务，避免列表 DTO 的截断字段覆盖原值；逐条校验权限，失败行跳过 */
+function applyDefectAssignPicks(){
+  if(!defectAssignPicks) return;
+  var ids = [];
+  document.querySelectorAll("#aiDefectAssignList [data-assign-check]").forEach(function(cb){
+    var id = cb.getAttribute("data-assign-check");
+    if(cb.checked && id && defectAssignPicks[id]) ids.push(id);
+  });
+  if(!ids.length){ toast("先勾选要改派的缺陷", "warn"); return; }
+  var rows = defBatchRows().filter(function(t){ return ids.indexOf(t.id) >= 0; });
+  var okN = 0, fails = [];
+  var chain = Promise.resolve();
+  rows.forEach(function(t){
+    var rec = defectAssignPicks[t.id];
+    if(!rec) return;
+    chain = chain.then(function(){
+      return API.get("/api/task/" + encodeURIComponent(t.id)).then(function(full){
+        return API.put("/api/tasks/" + encodeURIComponent(t.id), taskPayloadWith(full || t, {
+          owner: rec.name || rec.userId,
+          ownerUserId: rec.userId
+        }));
+      }).then(function(){ okN++; }).catch(function(ex){
+        fails.push({ id: t.id, title: t.title || t.id, message: ex.message || "保存失败" });
+      });
+    });
+  });
+  chain.then(function(){
+    defectAssignPicks = null;
+    UI.closeModal($("dlgAiDefectAssign"));
+    if(fails.length){
+      toast("已改派 " + okN + " 条，失败 " + fails.length + " 条：" + (fails[0].title + " · " + fails[0].message),
+        fails.length === rows.length ? "bad" : "warn");
+    }else{
+      toast("已改派 " + okN + " 条缺陷", "fs");
+    }
+    defBatch = {};
+    loadDefects({ quiet:true });
+  });
+}
+
 function caseDefectsOf(runs){
   var seen = {}, out = [];
   (runs || []).forEach(function(r){
@@ -9741,7 +10005,7 @@ function syncPlanListSelUI(){
   if(all){ all.checked = pickable.length > 0 && n === pickable.length; all.indeterminate = n > 0 && n < pickable.length; }
   var cnt = box.querySelector("[data-plan-list-count]");
   if(cnt) cnt.textContent = "已选 " + n + " / " + pickable.length;
-  box.querySelectorAll("[data-plan-bulk-version],[data-plan-bulk-status],[data-plan-bulk-del]").forEach(function(b){
+  box.querySelectorAll("[data-plan-bulk-version],[data-plan-bulk-status],[data-plan-bulk-ai],[data-plan-bulk-del]").forEach(function(b){
     b.disabled = n === 0;
   });
 }
@@ -9762,6 +10026,8 @@ function planBulkBarHTML(list){
     + '<button class="btn sm ghost" type="button" data-plan-bulk-status="running"' + disabled + '>开始执行</button>'
     + '<button class="btn sm ghost" type="button" data-plan-bulk-status="done"' + disabled + '>标记完成</button>'
     + '<button class="btn sm ghost" type="button" data-plan-bulk-status="draft"' + disabled + '>重新打开</button>'
+    + '<button class="btn sm ghost" type="button" data-plan-bulk-ai data-ai-cap="plan.audit"' + disabled
+    + ' title="逐条调用 AI 检查所选计划的发布条件（每个计划计 1 次用量），结果汇总对比；不可用时置灰">✦ AI 检查</button>'
     + '<button class="btn sm ghost plan-bulk-del" type="button" data-plan-bulk-del' + disabled + '>删除</button>'
     + '<span class="plan-bulk-hint">逐项校验权限与状态，失败项保留并提示</span>'
     + '</div>';
@@ -9801,6 +10067,7 @@ function renderPlans(){
         + '<span class="tc-group-bar" aria-hidden="true"></span></div>'
         + '<div class="tc-group-rows">' + body + '</div></section>';
     }).join("");
+    decoratePlanBulkAi(box);
     syncTcPageHead();
     return;
   }
@@ -9816,7 +10083,13 @@ function renderPlans(){
     return;
   }
   box.innerHTML = planBulkBarHTML(list) + list.map(planRowHTML).join("");
+  decoratePlanBulkAi(box);
   syncTcPageHead();
+}
+
+/* AI 检查按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因；注册表缺失保持原样 */
+function decoratePlanBulkAi(box){
+  if(box && box.querySelector("[data-plan-bulk-ai]")) aiApplyCapabilities(box);
 }
 
 /* ---------- 计划变更记录 ---------- */
@@ -14017,6 +14290,7 @@ if($("tcDefBatch")) $("tcDefBatch").addEventListener("click", toggleDefBatchMode
 if($("tcDefBatchBar")) $("tcDefBatchBar").addEventListener("click", function(e){
   if(e.target.closest("[data-def-batch-edit]")){ openDefectBatchEditDialog(); return; }
   if(e.target.closest("[data-def-batch-status]")){ openDefectBatchStatusMenu(e.target.closest("[data-def-batch-status]")); return; }
+  if(e.target.closest("[data-def-batch-ai]")){ runDefectBatchAssign(); return; }
   if(e.target.closest("[data-def-batch-export]")){ exportSelectedDefects(); return; }
   if(e.target.closest("[data-def-batch-clear]")){ clearDefBatch(); return; }
 });
@@ -14246,7 +14520,8 @@ if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAud
 if($("btnDefTriage")) $("btnDefTriage").addEventListener("click", function(){
   openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
 });
-/* 分诊按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因；注册表缺失保持原样 */
+/* 工具条 AI 按钮（生成用例 / 检查完整性 / 分诊）跟注册表对齐：不可用时置灰，
+   点击由全局拦截给原因；注册表缺失保持原样。显隐仍由 syncModeUI 按页签与权限控制 */
 (function(){ var b = $("btnDefTriage"); if(b) aiApplyCapabilities(b.parentElement); })();
 $("aiCaseSourceSeg").addEventListener("click", function(e){
   var b = e.target.closest("[data-ai-src]");
@@ -14392,6 +14667,7 @@ $("tcPlans").addEventListener("click", function(e){
   /* 列表勾选与批量动作：勾选框点击不触发整行打开 */
   if(e.target.closest("[data-plan-check],[data-plan-list-all]")) return;
   if(e.target.closest("[data-plan-bulk-version]")){ openPlanBulkVersionDialog(); return; }
+  if(e.target.closest("[data-plan-bulk-ai]")){ runPlanBulkAudit(); return; }
   if((b = e.target.closest("[data-plan-bulk-status]"))){ runPlanBulkStatus(b.dataset.planBulkStatus); return; }
   if(e.target.closest("[data-plan-bulk-del]")){ deletePlanBulk(); return; }
   if((b = e.target.closest("[data-plan-failures]"))){ openPlanFailureDrawer(); return; }
