@@ -160,6 +160,8 @@
 }
 .bulk-bar .bk-all:hover{color:var(--text);}
 .bulk-bar .spacer{flex:1 1 auto;}
+/* AI 按钮按能力注册表置灰（data-ai-off），点击由全局拦截提示原因 */
+.bulk-bar .btn.is-off{opacity:.5;cursor:not-allowed;}
 
 /* ===================== 抽屉：评论区（N-6） ===================== */
 .comment-list{display:flex;flex-direction:column;gap:10px;max-height:320px;overflow-y:auto;}

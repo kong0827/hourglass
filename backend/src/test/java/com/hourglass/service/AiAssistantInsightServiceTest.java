@@ -10,6 +10,7 @@ import com.hourglass.dto.PageResult;
 import com.hourglass.dto.ProjectRiskView;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.ReviewResponse;
+import com.hourglass.dto.SearchHit;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.TestPlanCaseView;
 import com.hourglass.dto.TestPlanView;
@@ -20,7 +21,9 @@ import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
+import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -66,11 +69,14 @@ class AiAssistantInsightServiceTest {
     private final BranchService branchService = mock(BranchService.class);
     private final ProjectRiskService projectRiskService = mock(ProjectRiskService.class);
     private final ReviewService reviewService = mock(ReviewService.class);
+    private final WorkspaceMemberMapper memberMapper = mock(WorkspaceMemberMapper.class);
+    private final SearchService searchService = mock(SearchService.class);
 
     private final AiAssistantInsightService service = new AiAssistantInsightService(
             requirementService, projectAccess, taskQuery, managerService, versionPhaseService,
             deliveryNoteService, versionReleaseService, demandService, activityService, metaCache, userMapper,
-            testPlanService, testCaseService, branchService, projectRiskService, reviewService);
+            testPlanService, testCaseService, branchService, projectRiskService, reviewService, memberMapper,
+            searchService);
 
     @Test
     void detectRoutesDataQuestionsButNotHowToOrWrites() {
@@ -85,6 +91,10 @@ class AiAssistantInsightServiceTest {
         assertEquals("branch_progress", service.detect("这个项目的分支进展怎么样？", null));
         assertEquals("risk_register", service.detect("还有哪些高风险没关闭？", null));
         assertEquals("review_week", service.detect("这周团队完成了什么？", null));
+        assertEquals("access_explain", service.detect("我为什么看不到这个项目？", null));
+        assertEquals("project_digest", service.detect("生成本周项目周报摘要", null));
+        assertEquals("bug_triage", service.detect("帮我做缺陷分诊，哪些应该优先处理？", null));
+        assertEquals("doc_search", service.detect("跨文档检索：退款流程", null));
 
         AiAssistantContext demand = new AiAssistantContext();
         demand.setDemandId("D1");
@@ -507,6 +517,156 @@ class AiAssistantInsightServiceTest {
         assertFact(res, "按期率", "100%");
         assertFact(res, "本周期工时", "2.5 h");
         assertTrue(res.getAnswer().contains("完成 3 项"));
+    }
+
+    @Test
+    void accessExplainShowsConfiguredAndEffectiveAccess() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        WorkspaceMember me = new WorkspaceMember();
+        me.setUserId(USER);
+        me.setUsername("kong");
+        me.setDisplayName("孔祥金");
+        me.setRole("member");
+        when(memberMapper.selectByWorkspace(WS)).thenReturn(Arrays.asList(me));
+        when(projectAccess.configuredAccess(WS, "P1", USER)).thenReturn("write");
+        when(projectAccess.effectiveAccess(WS, "P1", me)).thenReturn("write");
+        when(projectAccess.canWrite(WS, USER, "P1")).thenReturn(true);
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        AiAssistantResponse res = service.run("access_explain", USER, WS, null, "我在这个项目有什么权限", args);
+
+        assertNotNull(res);
+        assertEquals("支付网关", res.getContextLabel());
+        assertFact(res, "成员", "你");
+        assertFact(res, "空间角色", "成员");
+        assertFact(res, "项目配置权限", "可写");
+        assertFact(res, "实际权限", "可写");
+        assertFact(res, "可见 / 可写", "可见 / 可写");
+    }
+
+    @Test
+    void bugTriageCountsOpenBugsAndRanksHotList() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+        Map<String, Object> blocker = bug("支付回调丢失", "blocker", LocalDate.now().minusDays(2), false);
+        Map<String, Object> critical = bug("导出乱码", "critical", null, true);
+        Map<String, Object> major = bug("按钮错位", "major", null, false);
+        Map<String, Object> closed = bug("已修复", "blocker", null, false);
+        closed.put("boardColumn", "done");
+        Map<String, Object> task = new HashMap<String, Object>();
+        task.put("itemType", "task");
+        task.put("reqId", "P1");
+        task.put("boardColumn", "doing");
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("tasks", Arrays.asList(blocker, critical, major, closed, task));
+        when(managerService.portfolio(WS, USER)).thenReturn(data);
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        AiAssistantResponse res = service.run("bug_triage", USER, WS, null, "帮我做缺陷分诊", args);
+
+        assertNotNull(res);
+        assertEquals("项目「支付网关」", res.getContextLabel());
+        assertFact(res, "未关闭缺陷", "3 个");
+        assertFact(res, "阻断 / 严重", "1 / 1 个");
+        assertFact(res, "一般 / 轻微", "1 / 0 个");
+        assertFact(res, "逾期", "1 个");
+        assertFact(res, "被阻塞", "1 个");
+        assertFact(res, "支付回调丢失", "阻断 · 逾期");
+        assertTrue(res.getAnswer().contains("建议先处理"));
+    }
+
+    @Test
+    void projectDigestCombinesHealthDemandTestAndRiskFacts() {
+        when(requirementService.list(WS, USER)).thenReturn(Arrays.asList(project("P1", "支付网关")));
+        when(projectAccess.canView(WS, USER, "P1")).thenReturn(true);
+
+        Map<String, Object> card = new HashMap<String, Object>();
+        card.put("reqId", "P1");
+        card.put("name", "支付网关");
+        card.put("health", "orange");
+        card.put("total", 10);
+        card.put("done", 4);
+        card.put("progressPct", 40);
+        card.put("overdue", 2);
+        card.put("blocked", 1);
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("projects", Arrays.asList(card));
+        data.put("tasks", new ArrayList<Map<String, Object>>());
+        when(managerService.portfolio(WS, USER)).thenReturn(data);
+
+        DemandPage demands = new DemandPage();
+        demands.setItems(Arrays.asList(demand("D1", "登录埋点", "P1", 2, 0, null, "plan")));
+        demands.setTotal(1);
+        when(demandService.page(eq(WS), eq(USER), any(DemandQuery.class))).thenReturn(demands);
+        when(testCaseService.coverage(WS, USER, "P1")).thenReturn(Arrays.asList(
+                coverageRow("D1", "登录埋点", 2, 1, 0, 0, 1)));
+
+        Map<String, Object> counts = new HashMap<String, Object>();
+        counts.put("active", 1);
+        counts.put("high", 1);
+        counts.put("reviewOverdue", 0);
+        counts.put("dueSoon", 0);
+        counts.put("stale", 0);
+        Map<String, Object> risks = new HashMap<String, Object>();
+        risks.put("counts", counts);
+        risks.put("items", Arrays.asList(
+                risk("数据迁移失败", "P1", "支付网关", true, false, false, "open", "张三")));
+        when(projectRiskService.list(WS, USER, "P1", null, null)).thenReturn(risks);
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("project", "P1");
+        AiAssistantResponse res = service.run("project_digest", USER, WS, null, "生成本周项目周报摘要", args);
+
+        assertNotNull(res);
+        assertEquals("支付网关", res.getContextLabel());
+        assertFact(res, "健康度", "需关注");
+        assertFact(res, "无测试用例", "1 条");
+        assertFact(res, "需求覆盖", "1 / 1 个 · 100%");
+        assertFact(res, "高风险", "1 条");
+        assertTrue(res.getAnswer().contains("周报摘要"));
+    }
+
+    @Test
+    void docSearchReturnsDocHitsWithSectionLinks() {
+        when(requirementService.list(WS, USER)).thenReturn(new ArrayList<ReqProgress>());
+        SearchHit doc = new SearchHit();
+        doc.setType("doc");
+        doc.setId("D1");
+        doc.setTitle("支付网关设计");
+        doc.setSection("退款流程");
+        doc.setSnippet("退款失败后按订单号重试");
+        SearchHit task = new SearchHit();
+        task.setType("task");
+        task.setId("T1");
+        task.setTitle("退款重试");
+        when(searchService.search(WS, USER, "退款", 10)).thenReturn(Arrays.asList(doc, task));
+
+        Map<String, String> args = new HashMap<String, String>();
+        args.put("question", "退款");
+        AiAssistantResponse res = service.run("doc_search", USER, WS, null, "跨文档检索：退款", args);
+
+        assertNotNull(res);
+        assertEquals("doc_search", res.getQueryType());
+        assertEquals("跨文档检索", res.getContextLabel());
+        assertFact(res, "支付网关设计 · 退款流程", "退款失败后按订单号重试");
+        assertTrue(res.getAnswer().contains("在 1 篇文档里找到"));
+    }
+
+    private static Map<String, Object> bug(String title, String severity, LocalDate due, boolean blocked) {
+        Map<String, Object> t = new HashMap<String, Object>();
+        t.put("itemType", "bug");
+        t.put("reqId", "P1");
+        t.put("boardColumn", "doing");
+        t.put("severity", severity);
+        t.put("blocked", blocked);
+        t.put("title", title);
+        if (due != null) {
+            t.put("dueDate", due.toString());
+        }
+        return t;
     }
 
     private static void assertFact(AiAssistantResponse res, String label, String value) {

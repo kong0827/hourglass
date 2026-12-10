@@ -781,6 +781,7 @@ public class AiAssistantService {
                 || "create_test_case".equals(intent)
                 || "create_test_plan".equals(intent) || "set_test_plan_status".equals(intent)
                 || "add_test_plan_cases".equals(intent) || "assign_test_plan_cases".equals(intent)
+                || "remove_test_plan_cases".equals(intent) || "copy_test_plan".equals(intent)
                 || "update_version_scope".equals(intent) || "save_release_plan".equals(intent)
                 || "backfill_version_demands".equals(intent)
                 || "attach_version_demands".equals(intent) || "attach_demand_tasks".equals(intent)
@@ -911,6 +912,13 @@ public class AiAssistantService {
             if (planId(ctx) != null) {
                 action.getParams().put("planId", planId(ctx));
             }
+        } else if ("release.notice".equals(cap.getId())) {
+            if (versionId(ctx) != null) {
+                action.getParams().put("versionId", versionId(ctx));
+            }
+            if (planId(ctx) != null) {
+                action.getParams().put("planId", planId(ctx));
+            }
         } else if ("case.steps".equals(cap.getId()) && caseId(ctx) != null) {
             action.getParams().put("caseId", caseId(ctx));
         } else if ("case.audit".equals(cap.getId()) && projectIdOf(ctx) != null) {
@@ -1012,6 +1020,9 @@ public class AiAssistantService {
         if ("release.summary".equals(id)) {
             return versionId(ctx) != null || planId(ctx) != null;
         }
+        if ("release.notice".equals(id)) {
+            return versionId(ctx) != null || planId(ctx) != null;
+        }
         if ("case.steps".equals(id)) {
             return caseId(ctx) != null;
         }
@@ -1066,6 +1077,17 @@ public class AiAssistantService {
                 }
             }
             /* 计划口径的聚合在生成时再做可见范围校验；上下文里有计划就允许先给卡片 */
+            return planId(ctx) != null;
+        }
+        if ("release.notice".equals(id)) {
+            if (versionId(ctx) != null) {
+                try {
+                    versionService.detail(workspaceId, versionId(ctx), userId);
+                    return true;
+                } catch (AppException e) {
+                    return false;
+                }
+            }
             return planId(ctx) != null;
         }
         if ("field.task_done".equals(id) || "task.comment_summary".equals(id)) {
@@ -1213,6 +1235,10 @@ public class AiAssistantService {
         }
         if ((versionId(ctx) != null || planId(ctx) != null) && isReleaseSummaryRequest(s)) {
             return "release.summary";
+        }
+        /* 发布通知：版本 / 计划页上的「发个通知」；操作咨询（通知怎么发）留给手册或模型 */
+        if ((versionId(ctx) != null || planId(ctx) != null) && isReleaseNoticeRequest(s)) {
+            return "release.notice";
         }
         /* 报表三页：页面本身就是目标，按当前视图与子视图落到该页已有的 AI 生成能力 */
         String view = viewOf(ctx);
@@ -1387,6 +1413,16 @@ public class AiAssistantService {
         return !s.matches(".*(怎么|如何|怎样|在哪|流程|规则|权限|节奏|策略|制度|规范|配置|设置|入口|手册|是什么|有哪些).*");
     }
 
+    /** 发布通知：明确要「发个通知 / 写一段通知」；「通知怎么发」这类咨询不转。 */
+    private static boolean isReleaseNoticeRequest(String s) {
+        boolean named = s.matches(".*(发布通知|上线通知|发版通知|交付通知|通知文案|通知草稿).*");
+        boolean write = s.matches(".*(发|写|拟|生成|起草|整理).{0,6}(一段|一条|个|一份)?通知.*");
+        if (!named && !write) {
+            return false;
+        }
+        return !s.matches(".*(怎么|如何|怎样|在哪|流程|规则|权限|配置|设置|入口|手册|是什么|有哪些).*");
+    }
+
     /** 文档评论总结：点名评论 / 讨论并要求汇总；「评论怎么总结」这类咨询不转。 */
     private static boolean isDocCommentSummaryRequest(String s) {
         if (!s.matches(".*(评论|留言|讨论|回复).*")) {
@@ -1513,7 +1549,8 @@ public class AiAssistantService {
             return createTestPlanDraft(root.get("draft"), workspaceId, userId, projects, contextProject);
         }
         if ("set_test_plan_status".equals(intent) || "add_test_plan_cases".equals(intent)
-                || "assign_test_plan_cases".equals(intent)) {
+                || "assign_test_plan_cases".equals(intent) || "remove_test_plan_cases".equals(intent)
+                || "copy_test_plan".equals(intent)) {
             return testPlanActionDraft(intent, root.get("draft"), root, workspaceId, userId, projects, contextProject, ctx);
         }
         if ("update_version_scope".equals(intent) || "backfill_version_demands".equals(intent)) {
@@ -1621,6 +1658,12 @@ public class AiAssistantService {
         }
         if ("assign_test_plan_cases".equals(intent)) {
             return "请说明项目、测试计划和执行人，例如「把支付网关回归计划分派给张三」。";
+        }
+        if ("remove_test_plan_cases".equals(intent)) {
+            return "请说明项目、测试计划和要移出的用例，例如「把支付网关回归计划里的登录用例移出」。";
+        }
+        if ("copy_test_plan".equals(intent)) {
+            return "请说明项目、要复制的测试计划和新计划名称，例如「把支付网关回归计划复制一份，叫回归计划第二版」。";
         }
         if ("update_version_scope".equals(intent)) {
             return "请说明项目、版本和要加入或移出的工作项，例如「把登录页改版和接口联调加入支付网关 V2.1」。";
@@ -1855,6 +1898,15 @@ public class AiAssistantService {
         }
         if ("update_task".equals(action)) {
             AiAssistantDraft d = updateTaskDraft(node, root, workspaceId, userId, projects, ctx);
+            if (d != null) {
+                d.setDemandIdFromStep(demandDep);
+                d.setTaskIdFromStep(taskDep);
+                d.setReqIdFromStep(reqDep);
+            }
+            return d;
+        }
+        if ("batch_update_tasks".equals(action)) {
+            AiAssistantDraft d = batchUpdateDraft(node, root, workspaceId, userId);
             if (d != null) {
                 d.setDemandIdFromStep(demandDep);
                 d.setTaskIdFromStep(taskDep);
@@ -4256,6 +4308,42 @@ public class AiAssistantService {
         return d;
     }
 
+    /**
+     * 批量调整草稿：按标题关键词逐条唯一解析，未命中的关键词保留在 taskQueries 里提示重选。
+     * 只允许负责人 / 优先级 / 截止日三个公共字段，避免一句话误改多条工作项的内容。
+     */
+    private AiAssistantDraft batchUpdateDraft(JsonNode node, JsonNode root, String workspaceId, String userId) {
+        if (node == null || !node.isObject()) {
+            return null;
+        }
+        AiAssistantDraft d = new AiAssistantDraft();
+        d.setAction("batch_update_tasks");
+        List<String> queries = textList(node.get("taskQueries"));
+        String single = Texts.trimToNull(firstText(node, "taskQuery", root));
+        if (queries.isEmpty() && single != null) {
+            queries.add(single);
+        }
+        for (String q : queries) {
+            String value = Texts.trimToNull(q);
+            if (value != null && d.getTaskQueries().size() < MAX_BATCH_TASKS) {
+                d.getTaskQueries().add(value);
+            }
+        }
+        assignOwner(d, workspaceId, userId, firstText(node, "ownerUserId", root));
+        d.setPriority(optionalPriority(firstText(node, "priority", root)));
+        d.setDueDate(date(firstText(node, "dueDate", root)));
+        for (String q : d.getTaskQueries()) {
+            Task t = resolveTaskTarget(workspaceId, userId, null, null, q);
+            if (t != null && !d.getTaskIds().contains(t.getId())) {
+                d.getTaskIds().add(t.getId());
+                d.getTaskTitles().add(Texts.cut(nz(t.getTitle()), 60));
+            } else if (t == null) {
+                d.getTaskTitles().add(q + "（未匹配）");
+            }
+        }
+        return d;
+    }
+
     /** 工作项分类候选：限任务所属项目；分类名能唯一匹配时直接预填 */
     private void fillTaskCategoryOptions(AiAssistantDraft d, String workspaceId, String reqId) {
         if (reqId == null) {
@@ -4703,6 +4791,7 @@ public class AiAssistantService {
         toolRegistry.bind("demand_action", this::confirmDemandAction);
         toolRegistry.bind("move_task", this::confirmMoveTask);
         toolRegistry.bind("update_task", this::confirmUpdateTask);
+        toolRegistry.bind("batch_update_tasks", this::confirmBatchUpdateTasks);
         toolRegistry.bind("update_demand", this::confirmUpdateDemand);
         toolRegistry.bind("update_doc", this::confirmUpdateDoc);
         toolRegistry.bind("update_case", this::confirmUpdateCase);
@@ -4717,6 +4806,8 @@ public class AiAssistantService {
         toolRegistry.bind("set_test_plan_status", this::confirmSetTestPlanStatus);
         toolRegistry.bind("add_test_plan_cases", this::confirmAddTestPlanCases);
         toolRegistry.bind("assign_test_plan_cases", this::confirmAssignTestPlanCases);
+        toolRegistry.bind("remove_test_plan_cases", this::confirmRemoveTestPlanCases);
+        toolRegistry.bind("copy_test_plan", this::confirmCopyTestPlan);
         toolRegistry.bind("update_version_scope", this::confirmUpdateVersionScope);
         toolRegistry.bind("save_release_plan", this::confirmSaveReleasePlan);
         toolRegistry.bind("backfill_version_demands", this::confirmBackfillVersionDemands);
@@ -5111,6 +5202,12 @@ public class AiAssistantService {
                     break;
                 case "assign_test_plan_cases":
                     previewAssignTestPlanCases(out, req, draft);
+                    break;
+                case "remove_test_plan_cases":
+                    previewRemoveTestPlanCases(out, req, draft);
+                    break;
+                case "copy_test_plan":
+                    previewCopyTestPlan(out, req, draft);
                     break;
                 case "update_version_scope":
                     previewUpdateVersionScope(out, userId, workspaceId, req, draft);
@@ -5672,6 +5769,43 @@ public class AiAssistantService {
         out.setTargetHref("#/testcases");
     }
 
+    private void previewRemoveTestPlanCases(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                            AiAssistantDraft draft) {
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getPlanId()));
+        out.getChanges().add(change("plan", "测试计划", null, planTitleOf(draft, planId)));
+        List<String> ids = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+        int i = 0;
+        for (String caseId : ids) {
+            String title = i < draft.getPlanCaseTitles().size() ? draft.getPlanCaseTitles().get(i) : caseId;
+            out.getChanges().add(change("case", "移出用例", null, title));
+            i++;
+        }
+        if (!draft.getPlanCaseUnmatched().isEmpty()) {
+            out.getWarnings().add("计划内没有匹配到：" + String.join("、", draft.getPlanCaseUnmatched()));
+        }
+        if (ids.isEmpty()) {
+            out.getWarnings().add("没有匹配到计划内要移出的用例");
+        }
+        out.setTargetHref("#/testcases");
+    }
+
+    private void previewCopyTestPlan(AiAssistantPreview out, AiAssistantConfirmRequest req,
+                                     AiAssistantDraft draft) {
+        out.getChanges().add(change("source", "源计划", null, planTitleOf(draft, draft.getPlanId())));
+        out.getChanges().add(change("title", "新计划名称", null,
+                Texts.trimToNull(pick(req.getTitle(), draft.getTitle())) != null
+                        ? pick(req.getTitle(), draft.getTitle())
+                        : (Texts.trimToNull(draft.getPlanTitle()) == null ? null : draft.getPlanTitle() + "（副本）")));
+        addChange(out, "plannedStart", "计划开始", null,
+                dateText(req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart()));
+        addChange(out, "plannedEnd", "计划结束", null,
+                dateText(req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd()));
+        out.getChanges().add(change("cases", "带入用例", null,
+                draft.getPlanCaseCount() == null ? null : draft.getPlanCaseCount() + " 条（不含执行结果）"));
+        out.setTargetHref("#/testcases");
+    }
+
     private void previewUpdateVersionScope(AiAssistantPreview out, String userId, String workspaceId,
                                            AiAssistantConfirmRequest req, AiAssistantDraft draft) {
         ProjectVersion version = versionService.detail(workspaceId, draft.getVersionId(), userId);
@@ -6171,6 +6305,7 @@ public class AiAssistantService {
         }
         if ("create_test_plan".equals(action) || "set_test_plan_status".equals(action)
                 || "add_test_plan_cases".equals(action) || "assign_test_plan_cases".equals(action)
+                || "remove_test_plan_cases".equals(action) || "copy_test_plan".equals(action)
                 || "batch_run_test_plan".equals(action)) {
             return "test_plan";
         }
@@ -6472,7 +6607,9 @@ public class AiAssistantService {
         }
         if ("create_test_plan".equals(draft.getAction()) || "set_test_plan_status".equals(draft.getAction())
                 || "add_test_plan_cases".equals(draft.getAction())
-                || "assign_test_plan_cases".equals(draft.getAction())) {
+                || "assign_test_plan_cases".equals(draft.getAction())
+                || "remove_test_plan_cases".equals(draft.getAction())
+                || "copy_test_plan".equals(draft.getAction())) {
             return pick(exec.getReqId(), draft.getReqId());
         }
         return null;
@@ -7306,6 +7443,109 @@ public class AiAssistantService {
         out.setStatusName(columnName(workspaceId, updated.getBoardColumn()));
         out.setHref("#/board?task=" + updated.getId());
         out.setMessage("工作项「" + Texts.cut(nz(updated.getTitle()), 60) + "」已更新。");
+        return out;
+    }
+
+    /**
+     * 一句话批量调整：按标题关键词解析出工作项后，统一修改负责人/优先级/截止日。
+     * 逐条复核写权限，单条失败不影响其他；未匹配到的关键词在结果里如实列出。
+     */
+    private AiAssistantConfirmResponse confirmBatchUpdateTasks(String userId, String workspaceId,
+                                                               AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        List<String> ids = new ArrayList<String>();
+        Set<String> seen = new HashSet<String>();
+        List<String> queries = new ArrayList<String>();
+        if (req.getTaskIds() != null && !req.getTaskIds().isEmpty()) {
+            for (String id : req.getTaskIds()) {
+                String v = Texts.trimToNull(id);
+                if (v != null && seen.add(v)) ids.add(v);
+            }
+        } else if (draft.getTaskIds() != null && !draft.getTaskIds().isEmpty()) {
+            for (String id : draft.getTaskIds()) {
+                String v = Texts.trimToNull(id);
+                if (v != null && seen.add(v)) ids.add(v);
+            }
+        } else {
+            List<String> raw = req.getTaskQueries() != null && !req.getTaskQueries().isEmpty()
+                    ? req.getTaskQueries() : draft.getTaskQueries();
+            if (raw != null) {
+                for (String q : raw) {
+                    String v = Texts.trimToNull(q);
+                    if (v != null) queries.add(v);
+                }
+            }
+            for (String q : queries) {
+                Task hit = resolveTaskTarget(workspaceId, userId, null, null, q);
+                if (hit != null && seen.add(hit.getId())) {
+                    ids.add(hit.getId());
+                }
+            }
+        }
+        if (ids.size() > MAX_BATCH_TASKS) {
+            ids = new ArrayList<String>(ids.subList(0, MAX_BATCH_TASKS));
+        }
+        if (ids.isEmpty()) {
+            throw AppException.badRequest("没有唯一匹配到要调整的工作项，请在卡片上重新选择");
+        }
+
+        AppUser owner = requireOwner(workspaceId, req, draft);
+        String priority = null;
+        String rawPriority = Texts.trimToNull(req.getPriority());
+        if (rawPriority == null) rawPriority = Texts.trimToNull(draft.getPriority());
+        if (rawPriority != null) {
+            priority = normalizePriority(rawPriority);
+            if (priority == null || !BATCH_PRIORITIES.contains(priority)) {
+                throw AppException.badRequest("优先级不合法，只能是 P0 / P1 / P2 / P3");
+            }
+        }
+        LocalDate dueDate = updateValue(req.getDueDate(), draft.getDueDate(), req, "dueDate");
+        if (owner == null && priority == null && dueDate == null) {
+            throw AppException.badRequest("没有要更新的字段");
+        }
+
+        int updated = 0;
+        List<String> failed = new ArrayList<String>();
+        Task last = null;
+        for (String id : ids) {
+            Task old = loadBatchTask(userId, workspaceId, id);
+            if (old == null) {
+                failed.add("工作项 " + id + " 不存在或没有访问权限");
+                continue;
+            }
+            try {
+                projectAccess.assertWriteForUpdate(workspaceId, userId, old.getReqId());
+                TaskSaveRequest save = new TaskSaveRequest();
+                BeanUtils.copyProperties(old, save);
+                save.setOldUpdatedAt(old.getUpdatedAt());
+                if (owner != null) {
+                    save.setOwnerUserId(owner.getId());
+                    save.setOwner(owner.getDisplayName());
+                }
+                if (priority != null) save.setPriority(priority);
+                if (dueDate != null) save.setDueDate(dueDate);
+                last = taskService.update(userId, workspaceId, id, save);
+                updated++;
+            } catch (Exception e) {
+                failed.add("「" + Texts.cut(nz(old.getTitle()), 30) + "」" + nz(e.getMessage()));
+            }
+        }
+
+        StringBuilder msg = new StringBuilder("已调整 ").append(updated).append(" 个工作项");
+        if (!failed.isEmpty()) {
+            msg.append("；").append(failed.size()).append(" 条未调整：").append(joinNotes(failed));
+        }
+        if (updated == 0) {
+            throw AppException.badRequest(msg.toString());
+        }
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("task");
+        out.setMessage(msg.toString());
+        if (last != null) {
+            out.setTaskId(last.getId());
+            out.setTitle(last.getTitle());
+            out.setReqId(last.getReqId());
+            out.setHref("#/board?task=" + last.getId());
+        }
         return out;
     }
 
@@ -8321,6 +8561,50 @@ public class AiAssistantService {
         out.setHref("#/testcases");
         out.setMessage("已把测试计划「" + Texts.cut(nz(planTitle), 60) + "」的 " + count
                 + " 条用例分派给「" + nz(assigneeName) + "」。");
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmRemoveTestPlanCases(String userId, String workspaceId,
+                                                                  AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getPlanId()));
+        if (planId == null) throw AppException.badRequest("请先选择测试计划");
+        List<String> ids = req.getPlanCaseIds() != null && !req.getPlanCaseIds().isEmpty()
+                ? req.getPlanCaseIds() : draft.getPlanCaseIds();
+        if (ids == null || ids.isEmpty()) {
+            throw AppException.badRequest(draft.getPlanCaseUnmatched().isEmpty()
+                    ? "没有匹配到计划内要移出的用例"
+                    : "计划内没有匹配到这些用例：" + String.join("、", draft.getPlanCaseUnmatched()));
+        }
+        int removed = testPlanService.removeCases(userId, workspaceId, planId, ids);
+        String planTitle = planTitleOf(draft, planId);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("test_plan");
+        out.setTitle(planTitle);
+        out.setReqId(draft.getReqId());
+        out.setHref("#/testcases");
+        out.setMessage("已从测试计划「" + Texts.cut(nz(planTitle), 60) + "」移出 " + removed + " 条用例。"
+                + (draft.getPlanCaseUnmatched().isEmpty() ? ""
+                : "未匹配：" + String.join("、", draft.getPlanCaseUnmatched())));
+        return out;
+    }
+
+    private AiAssistantConfirmResponse confirmCopyTestPlan(String userId, String workspaceId,
+                                                           AiAssistantConfirmRequest req, AiAssistantDraft draft) {
+        String planId = Texts.trimToNull(pick(req.getPlanId(), draft.getPlanId()));
+        if (planId == null) throw AppException.badRequest("请先选择要复制的测试计划");
+        String name = Texts.trimToNull(pick(req.getTitle(), draft.getTitle()));
+        LocalDate start = req.getPlannedStart() != null ? req.getPlannedStart() : draft.getPlannedStart();
+        LocalDate end = req.getPlannedEnd() != null ? req.getPlannedEnd() : draft.getPlannedEnd();
+        String sourceTitle = planTitleOf(draft, planId);
+        TestPlanView created = testPlanService.copy(userId, workspaceId, planId, name, start, end);
+        AiAssistantConfirmResponse out = new AiAssistantConfirmResponse();
+        out.setKind("test_plan");
+        out.setTitle(created.getName());
+        out.setReqId(created.getReqId());
+        out.setStatusName(planStatusName(created.getStatus()));
+        out.setHref("#/testcases");
+        out.setMessage("已复制测试计划「" + Texts.cut(nz(sourceTitle), 60) + "」为「"
+                + Texts.cut(nz(created.getName()), 60) + "」，用例与分派已一并带入，新计划从草稿开始。");
         return out;
     }
 
@@ -9480,6 +9764,24 @@ public class AiAssistantService {
         if ("assign_test_plan_cases".equals(intent)) {
             assignOwner(d, workspaceId, userId, firstText(node, "executorUserId", fallback));
         }
+        if ("copy_test_plan".equals(intent)) {
+            d.setTitle(cleanText(firstText(node, "title", fallback), 100));
+        }
+        if ("remove_test_plan_cases".equals(intent)) {
+            List<String> queries = new ArrayList<String>(textList(node.get("caseQueries")));
+            if (queries.isEmpty()) {
+                String single = Texts.trimToNull(firstText(node, "caseQuery", fallback));
+                if (single != null) {
+                    queries.add(single);
+                }
+            }
+            for (String q : queries) {
+                if (d.getPlanCaseQueries().size() >= 20) {
+                    break;
+                }
+                d.getPlanCaseQueries().add(q);
+            }
+        }
         if ("batch_run_test_plan".equals(intent)) {
             d.setRunStatus(normalizeRunStatus(firstText(node, "runStatus", fallback)));
             d.setRunEnvironment(cleanText(firstText(node, "runEnvironment", fallback), 120));
@@ -9495,6 +9797,8 @@ public class AiAssistantService {
                 }
                 if (d.getReqId() != null && d.getReqId().equals(current.getReqId())) {
                     fillPlanFromView(d, current);
+                    fillPlanCaseMatches(d, workspaceId, userId);
+                    applyCopyOverrides(d, intent, node, fallback);
                     return d;
                 }
             }
@@ -9502,12 +9806,75 @@ public class AiAssistantService {
         TestPlanView target = resolveTestPlan(workspaceId, userId, d.getReqId(), planQuery);
         if (target != null) {
             fillPlanFromView(d, target);
+            fillPlanCaseMatches(d, workspaceId, userId);
         } else if (planQuery != null) {
             for (TestPlanView cand : searchTestPlans(workspaceId, userId, d.getReqId(), planQuery)) {
                 d.getPlanCandidates().add(new AiAssistantOption(cand.getId(), Texts.cut(nz(cand.getName()), 60)));
             }
         }
+        applyCopyOverrides(d, intent, node, fallback);
         return d;
+    }
+
+    /** 复制计划：模型明确给出新起止日时覆盖源计划日期；未给出沿用源计划 */
+    private void applyCopyOverrides(AiAssistantDraft d, String intent, JsonNode node, JsonNode fallback) {
+        if (!"copy_test_plan".equals(intent)) {
+            return;
+        }
+        LocalDate start = date(firstText(node, "plannedStart", fallback));
+        if (start != null) {
+            d.setPlannedStart(start);
+        }
+        LocalDate end = date(firstText(node, "plannedEnd", fallback));
+        if (end != null) {
+            d.setPlannedEnd(end);
+        }
+    }
+
+    /** 移出用例：在计划内按标题关键词匹配，命中与未命中都如实回填，确认时仍按计划当前内容复核 */
+    private void fillPlanCaseMatches(AiAssistantDraft d, String workspaceId, String userId) {
+        if (d.getPlanCaseQueries().isEmpty() || Texts.trimToNull(d.getPlanId()) == null) {
+            return;
+        }
+        List<com.hourglass.dto.TestPlanCaseView> rows = new ArrayList<com.hourglass.dto.TestPlanCaseView>();
+        try {
+            int offset = 0;
+            while (rows.size() < 500) {
+                com.hourglass.dto.PageResult<com.hourglass.dto.TestPlanCaseView> page =
+                        testPlanService.cases(workspaceId, userId, d.getPlanId(), offset, 100);
+                if (page == null || page.getItems() == null || page.getItems().isEmpty()) {
+                    break;
+                }
+                rows.addAll(page.getItems());
+                offset += page.getItems().size();
+                if (rows.size() >= page.getTotal()) {
+                    break;
+                }
+            }
+        } catch (RuntimeException e) {
+            log.debug("计划用例检索无结果：{}", e.getMessage());
+            return;
+        }
+        Map<String, String> picked = new LinkedHashMap<String, String>();
+        for (String query : d.getPlanCaseQueries()) {
+            String needle = query.toLowerCase(Locale.ROOT);
+            boolean hit = false;
+            for (com.hourglass.dto.TestPlanCaseView row : rows) {
+                String title = nz(row.getTitle());
+                if (row.getCaseId() != null && title.toLowerCase(Locale.ROOT).contains(needle)
+                        && !picked.containsKey(row.getCaseId())) {
+                    picked.put(row.getCaseId(), title);
+                    hit = true;
+                }
+            }
+            if (!hit) {
+                d.getPlanCaseUnmatched().add(query);
+            }
+        }
+        for (Map.Entry<String, String> e : picked.entrySet()) {
+            d.getPlanCaseIds().add(e.getKey());
+            d.getPlanCaseTitles().add(e.getValue());
+        }
     }
 
     /** 测试计划版本候选：限定项目内可排期的版本；模型给出的版本不在范围内则不关联，确认时再被服务端校验 */
@@ -10010,7 +10377,8 @@ public class AiAssistantService {
             return list;
         }
         if ("create_test_plan".equals(intent) || "set_test_plan_status".equals(intent)
-                || "add_test_plan_cases".equals(intent) || "assign_test_plan_cases".equals(intent)) {
+                || "add_test_plan_cases".equals(intent) || "assign_test_plan_cases".equals(intent)
+                || "remove_test_plan_cases".equals(intent) || "copy_test_plan".equals(intent)) {
             if (Texts.trimToNull(d.getReqId()) == null) {
                 AiAssistantMissing m = missing("reqId", "所属项目");
                 String guess = visibleGuess(projects, contextProject);
@@ -10067,6 +10435,14 @@ public class AiAssistantService {
                     AiAssistantMissing m = missing("ownerUserId", "执行人");
                     m.getOptions().addAll(d.getOwnerOptions());
                     m.setHint("没有唯一匹配到当前空间的启用成员，请从列表选择");
+                    list.add(m);
+                }
+            } else if ("remove_test_plan_cases".equals(intent)) {
+                if (d.getPlanCaseIds().isEmpty()) {
+                    AiAssistantMissing m = missing("caseQueries", "要移出的用例");
+                    m.setHint(d.getPlanCaseUnmatched().isEmpty()
+                            ? "请说明计划内要移出的用例标题"
+                            : "计划内没有匹配到这些用例：" + String.join("、", d.getPlanCaseUnmatched()));
                     list.add(m);
                 }
             }
@@ -11228,8 +11604,8 @@ public class AiAssistantService {
                 + "3. 需要入口时只能从「允许的链接」里原样选择 href，不要自己拼链接。\n"
                 + "4. 你能发起以下操作，但都只整理草稿、绝不声称已执行：\n"
                 + indent(AiToolRegistry.promptWriteSection())
-                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、检查用例完整性、生成需求文档草稿、生成发布说明、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
-                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.refresh|demand.split|demand.comment_summary|task.comment_summary|field.task_done|field.acceptance|case.steps|case.audit|plan.audit|demand.prd|release.summary|report.weekly|report.team_draft|report.investment|report.portfolio；"
+                + "   - capability 页面能力：用户明确要求在当前页执行已注册能力（生成文档摘要、就文档提问、拆分文档为工作项、检查文档完成度、生成测试用例、总结文档评论、整理目录、修订过时内容、拆分需求为工作项、补工作项完成标准、补需求验收标准、生成用例执行步骤、检查用例完整性、生成需求文档草稿、生成发布说明、生成发布通知、润色周报、起草团队周回顾、生成投入总结、生成组合分析）时，"
+                + "intent 填 capability，capabilityId 取 reqdoc.summary|reqdoc.ask|reqdoc.split|reqdoc.audit|reqdoc.testcases|reqdoc.comment_summary|reqdoc.toc|reqdoc.refresh|demand.split|demand.comment_summary|task.comment_summary|field.task_done|field.acceptance|case.steps|case.audit|plan.audit|demand.prd|release.summary|release.notice|report.weekly|report.team_draft|report.investment|report.portfolio；"
                 + "摘要与提问必须基于当前文档正文，看不到正文时不要自己编内容，也不要把文档链接当成答案；"
                 + "实际执行与权限由系统按当前页面再校验，你不要自己执行、也不要改写文档。\n"
                 + "   - plan 多步计划：一句话里有 2 个以上写操作（常见「然后 / 再 / 并 / 同时 / 顺便」）时，intent 填 plan，"

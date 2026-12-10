@@ -2321,13 +2321,14 @@ function projectAccessSummaryHTML(m){
   if(isPrivilegedRole(role)) return '<span class="tiny">全部项目</span>';
   if(role === "viewer") return '<span class="tiny">全部项目 · 只读</span>';
   var info = memberExceptionInfo(m);
-  var chips = [];
-  if(info.write) chips.push('<span class="member-chip c-write">可参与 ' + info.write + '</span>');
-  if(info.test) chips.push('<span class="member-chip c-test">可测试 ' + info.test + '</span>');
-  if(info.read) chips.push('<span class="member-chip c-read">只读 ' + info.read + '</span>');
-  if(info.none) chips.push('<span class="member-chip c-none">不可见 ' + info.none + '</span>');
-  return '<div class="access-summary-chips">' + (chips.length ? chips.join("") : '<span class="tiny">暂无项目</span>') + '</div>' +
-    '<span class="access-summary-note">' + (info.exceptions ? info.exceptions + ' 处项目级覆盖' : '无项目级覆盖') + '</span>';
+  /* IA-2：先给「可见 / 不可见」两个能直接复述的数，再补总数；细分档位进 title 与右侧抽屉 */
+  var visible = info.write + info.test + info.read;
+  var detail = "可参与 " + info.write + " · 可测试 " + info.test + " · 只读 " + info.read + " · 不可见 " + info.none;
+  var chips = ['<span class="member-chip c-visible" title="' + esc(detail) + '">可见 ' + visible + '</span>'];
+  if(info.none) chips.push('<span class="member-chip c-none" title="' + esc(detail) + '">不可见 ' + info.none + '</span>');
+  return '<div class="access-summary-chips">' + chips.join("") + '</div>' +
+    '<span class="access-summary-note">共 ' + info.total + ' 个项目' +
+      (info.exceptions ? ' · ' + info.exceptions + ' 处项目级覆盖' : '') + '</span>';
 }
 function syncAccessFilterButtons(){
   document.querySelectorAll("#set-access [data-access-filter]").forEach(function(b){

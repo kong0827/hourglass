@@ -2164,4 +2164,14 @@ reqListEl.addEventListener("keydown", function(e){
   });
 });
 
-export { enterProjectsView, openProjectDialog, refreshExpandedProjectTasks, renderReqList };
+/* 助手上下文：范围 / 搜索 / 分组只影响列表展示，作为「当前视图」提示带给助手，
+   具体项目仍由服务端按可见范围解析 */
+function aiContext(){
+  var parts = [projScope === "mine" ? "我负责的项目" : "全部项目"];
+  if(projKeyword.trim()) parts.push("搜索「" + projKeyword.trim().slice(0, 20) + "」");
+  parts.push(projGroupMode === "flat" ? "平铺" : "按项目集分组");
+  if(showArchived) parts.push("含已归档");
+  return { filters: parts.join(" · ") };
+}
+
+export { enterProjectsView, openProjectDialog, refreshExpandedProjectTasks, renderReqList, aiContext };

@@ -96,6 +96,12 @@
 /* 消息页：桌面状态行在页头，正文头只在手机保留；手机上页头整体折叠 */
 [data-layout="desktop"] #messagesBody .msg-page-head,
 [data-layout="tablet"] #messagesBody .msg-page-head{display:none;}
+/* 手机正文头：未读徽标 + 单行说明占一行，两个操作收成图标按钮。390 下不再竖排换行 */
+[data-layout="mobile"] #messagesBody .msg-page-head{flex-wrap:wrap;align-items:center;gap:6px 8px;row-gap:4px;}
+[data-layout="mobile"] #messagesBody .msg-page-txt{flex:1 1 auto;min-width:0;order:1;}
+[data-layout="mobile"] #messagesBody .msg-page-head .manager-actions{order:2;margin-left:auto;flex:0 0 auto;gap:6px;}
+[data-layout="mobile"] #messagesBody .msg-page-head .manager-actions .btn{width:32px;min-width:32px;height:32px;padding:0;justify-content:center;}
+[data-layout="mobile"] #messagesBody .msg-page-head .msg-act-label{display:none;}
 [data-layout="mobile"] .tb-right{flex:0 0 auto;justify-content:flex-end;gap:6px;min-width:0;}
 /* 顶栏不再放当前视图搜索框：改由按钮打开全局搜索，视图内关键词在筛选面板里 */
 [data-layout="mobile"] .topbar .global-search{display:none !important;}
@@ -180,6 +186,67 @@
 [data-layout="mobile"] #view-demands .bkl-acts .btn.sm{height:44px;padding:0 14px;}
 [data-layout="mobile"] .menu-item{min-height:44px;height:auto;padding-top:10px;padding-bottom:10px;}
 [data-layout="mobile"] .drawer-tab{height:44px;}
+/* MOB-2：顶栏、chips 与页签行里的小控件视觉尺寸不变，用伪元素把可点区域补到 44px。
+   横向相邻的一排只向上/下外扩，避免左右互相抢点击；纵向相邻的行只向左右外扩。 */
+[data-layout="mobile"] .timer-pill,
+[data-layout="mobile"] .bell,
+[data-layout="mobile"] .smart-view-tab,
+[data-layout="mobile"] .smart-mob-settings,
+[data-layout="mobile"] .msg-chip,
+[data-layout="mobile"] .msg-rail-item,
+[data-layout="mobile"] .ss-chip,
+[data-layout="mobile"] .ss-focus,
+[data-layout="mobile"] .ss-x,
+[data-layout="mobile"] .mw-tab,
+[data-layout="mobile"] .caliber-mark,
+[data-layout="mobile"] .label-help{position:relative;}
+[data-layout="mobile"] .timer-pill::after,
+[data-layout="mobile"] .bell::after{content:"";position:absolute;left:-5px;right:-5px;top:-8px;bottom:-8px;}
+[data-layout="mobile"] .smart-view-tab::after,
+[data-layout="mobile"] .smart-mob-settings::after,
+[data-layout="mobile"] .msg-chip::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px;}
+/* 类型快筛在手机上换行时留出 16px 行距：上下相邻两排的伪元素热区才不会互相盖住 */
+[data-layout="mobile"] .msg-chips{gap:16px 1px;}
+/* 消息轨是导航行：直接按 44px 行高排，避免上下相邻两条的热区互相覆盖 */
+[data-layout="mobile"] .msg-rail-item{height:44px;}
+[data-layout="mobile"] .ss-chip::after,
+[data-layout="mobile"] .ss-focus::after{content:"";position:absolute;left:0;right:0;top:-12px;bottom:-12px;}
+[data-layout="mobile"] .ss-x::after{content:"";position:absolute;left:-14px;right:-14px;top:-15px;bottom:-15px;}
+[data-layout="mobile"] .caliber-mark::after,
+[data-layout="mobile"] .label-help::after{content:"";position:absolute;left:-13px;right:-13px;top:-13px;bottom:-13px;}
+/* 纵向排列的小按钮只上下外扩，保留各自的横向宽度 */
+[data-layout="mobile"] .mob-filter-btn{min-height:44px;}
+[data-layout="mobile"] .mw-tab::after{content:"";position:absolute;left:-7px;right:-7px;top:0;bottom:0;}
+/* 页头图标按钮保持 32px 视觉尺寸，命中区由下面的伪元素补足；不再拉高按钮本体 */
+/* 手机消息页头两个图标按钮：拉开到 12px 间隔后再左右外扩，热区各到 44 宽且不互相抢 */
+[data-layout="mobile"] #messagesBody .msg-page-head .manager-actions{gap:12px;}
+[data-layout="mobile"] #messagesBody .msg-page-head .manager-actions .btn::after{left:-6px;right:-6px;top:-8px;bottom:-8px;}
+[data-layout="mobile"] .apn-more{position:relative;}
+[data-layout="mobile"] .apn-more::after{content:"";position:absolute;left:-6px;right:-6px;top:-6px;bottom:-6px;}
+/* 抽屉/浮层里的 26px 图标按钮：只上下外扩到 44 高，保留原宽度，避免同一行相邻图标互相抢点击 */
+[data-layout="mobile"] .icon-btn.sm{position:relative;}
+[data-layout="mobile"] .icon-btn.sm::after{content:"";position:absolute;left:0;right:0;top:-9px;bottom:-9px;}
+[data-layout="mobile"] .tc-filter-toggle::after,
+[data-layout="mobile"] .tc-selall::after,
+[data-layout="mobile"] .tc-lh-more::after,
+[data-layout="mobile"] .tc-group-enter::after{content:"";position:absolute;top:-8px;bottom:-8px;left:0;right:0;}
+[data-layout="mobile"] .tc-filter-toggle,
+[data-layout="mobile"] .tc-selall,
+[data-layout="mobile"] .tc-lh-more,
+[data-layout="mobile"] .tc-group-enter{position:relative;}
+/* 页面内的小按钮（不含弹窗/抽屉底部操作区）：只上下外扩，避免和并排按钮抢点击 */
+[data-layout="mobile"] .view .btn.sm,
+[data-layout="mobile"] .view .chip{position:relative;}
+[data-layout="mobile"] .view .btn.sm::after,
+[data-layout="mobile"] .view .chip::after{content:"";position:absolute;left:0;right:0;top:-8px;bottom:-8px;}
+/* 测试用例列表头「全选」与下一行工具只隔 6px：下行按钮不再向上外扩，
+   否则它的伪元素会盖住「全选」可见的底部 3px，点在全选上却打开分组面板。
+   间隙里仍可命中全选，下行按钮本体完整可点。 */
+[data-layout="mobile"] .tc-lh-tools .btn.sm::after{top:0;bottom:-8px;}
+/* 横向滚动的页签行会把上下外扩裁掉：把滚动视口本身抬到 44，视觉间距靠内边距吸收 */
+[data-layout="mobile"] #view-list .smart-view-tabs,
+[data-layout="mobile"] #view-demands .smart-view-tabs{min-height:44px;padding-top:8px;padding-bottom:8px;}
+[data-layout="mobile"] .tc-domain-tabs button{height:44px;}
 /* 新站内信浮层：手机上贴底显示，避免盖住视图切换与项目范围；右侧让出 FAB */
 [data-layout="mobile"] .unread-bubble{
   top:auto;bottom:calc(var(--tabbar-space) + 56px);
@@ -359,7 +426,16 @@ body.mob-sheet-open{overflow:hidden;}
 }
 [data-layout="mobile"] .mob-sheet .smart-view-tools .smart-view-spacer{display:none;}
 [data-layout="mobile"] .mob-sheet .smart-view-tools > .btn{flex:1 1 auto;}
-[data-layout="mobile"] .mob-sheet .smart-view-tools [data-list-export]{display:inline-flex;}
+[data-layout="mobile"] .mob-sheet .smart-view-tools [data-list-export]{display:inline-flex;justify-content:center;gap:6px;}
+/* 桌面工具条是图标按钮；触屏没有 tooltip，面板里补回文字 */
+.smart-export-label{display:none;}
+[data-layout="mobile"] .mob-sheet .smart-export-label{display:inline;}
+/* 「显示」弹层在筛选面板里直接展开：面板内再弹浮层会被裁切 */
+[data-layout="mobile"] .mob-sheet .smart-display{display:block;flex:1 1 100%;}
+[data-layout="mobile"] .mob-sheet .smart-display > summary{display:none;}
+[data-layout="mobile"] .mob-sheet .smart-display-menu{
+  position:static;display:block;width:100%;min-width:0;padding:0;border:0;background:none;box-shadow:none;
+}
 
 /* ===================== 层级 ===================== */
 [data-layout="mobile"] .toast-layer{
@@ -467,9 +543,12 @@ body.mob-sheet-open{overflow:hidden;}
 }
 [data-layout="mobile"] .mtc-chip i{width:6px;height:6px;border-radius:50%;background:var(--c,var(--text-3));flex:0 0 auto;}
 [data-layout="mobile"] .mtc-chip.ghost{background:transparent;border:1px solid var(--border);color:var(--text-3);}
-/* 状态 chip 在移动端也是按钮：加高到 26px，并用伪元素把可点区域撑到 44px */
+/* 状态 chip 在移动端也是按钮：加高到 26px，并用伪元素把可点区域撑到 44px。
+   基类 .mtc-chip 为了省略号设了 overflow:hidden，会把外扩的伪元素裁掉，这里要放开；
+   状态文案很短，不需要靠裁切收尾。 */
 [data-layout="mobile"] button.mtc-chip.mtc-status{
   position:relative;height:26px;padding:0 8px;gap:5px;appearance:none;font-family:inherit;
+  overflow:visible;
   border:1px solid color-mix(in srgb, var(--c,var(--text-3)) 34%, transparent);
   background:color-mix(in srgb, var(--c,var(--text-3)) 12%, var(--surface));
   color:color-mix(in srgb, var(--c,var(--text-3)) 58%, var(--text));
@@ -1164,7 +1243,7 @@ html[data-theme="dark"] [data-layout="mobile"] .tabbar-pill{box-shadow:var(--sha
 .mob-inline{display:none;}
 [data-layout="mobile"] .desk-only{display:none !important;}
 [data-layout="mobile"] .mob-inline{display:inline !important;}
-[data-layout="mobile"] #view-profile .set-layout{display:block;}
+[data-layout="mobile"] #view-profile .set-layout{display:block;padding-bottom:calc(var(--tabbar-space) + 24px);}
 [data-layout="mobile"] .mob-me-actions{
   display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2);
 }
@@ -1174,6 +1253,10 @@ html[data-theme="dark"] [data-layout="mobile"] .tabbar-pill{box-shadow:var(--sha
 }
 [data-layout="mobile"] .mob-me-actions button:active{background:var(--surface-hover);}
 [data-layout="mobile"] .mob-me-actions button.danger{color:var(--danger-fg);border-color:var(--danger-border);}
+/* MOB-3：退出登录独立危险区，和上方导航/快捷入口至少拉开 24px */
+[data-layout="mobile"] .me-danger{margin-top:24px;}
+[data-layout="mobile"] .me-danger-note{margin:0 0 12px;font-size:12px;line-height:1.6;color:var(--text-3);}
+[data-layout="mobile"] .me-danger .btn.danger{min-height:44px;width:100%;justify-content:center;}
 [data-layout="mobile"] .ws-menu-pop .ws-check{margin-right:6px;color:var(--primary-fg);font-weight:700;}
 
 [data-layout="mobile"] body.mine-team #view-mine .toolbar-right{display:none;}

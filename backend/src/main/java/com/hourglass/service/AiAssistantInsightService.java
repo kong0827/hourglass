@@ -19,6 +19,7 @@ import com.hourglass.dto.ProjectRiskView;
 import com.hourglass.dto.ReleaseCheckResponse;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.ReviewResponse;
+import com.hourglass.dto.SearchHit;
 import com.hourglass.dto.TaskListResponse;
 import com.hourglass.dto.CaseCoverageRow;
 import com.hourglass.dto.TestPlanCaseView;
@@ -31,7 +32,9 @@ import com.hourglass.entity.Demand;
 import com.hourglass.entity.DevBranch;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.TestCase;
+import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.UserMapper;
+import com.hourglass.mapper.WorkspaceMemberMapper;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -74,7 +77,8 @@ public class AiAssistantInsightService {
             "my_work", "project_health", "version_progress", "demand_trace",
             "release_readiness", "team_load", "demand_gaps", "change_log",
             "test_plan_progress", "test_coverage", "case_demands",
-            "branch_progress", "risk_register", "review_week"));
+            "branch_progress", "risk_register", "review_week",
+            "access_explain", "project_digest", "bug_triage", "doc_search"));
 
     private static final Map<String, String> WORK_STATUS = new HashMap<String, String>();
     private static final Map<String, String> VERSION_STATUS = new HashMap<String, String>();
@@ -114,6 +118,8 @@ public class AiAssistantInsightService {
     private final BranchService branchService;
     private final ProjectRiskService projectRiskService;
     private final ReviewService reviewService;
+    private final WorkspaceMemberMapper memberMapper;
+    private final SearchService searchService;
 
     public AiAssistantInsightService(RequirementService requirementService, ProjectAccessService projectAccess,
                                      TaskQueryService taskQuery, ManagerService managerService,
@@ -123,7 +129,8 @@ public class AiAssistantInsightService {
                                      WorkspaceMetaCache metaCache, UserMapper userMapper,
                                      TestPlanService testPlanService, TestCaseService testCaseService,
                                      BranchService branchService,
-                                     ProjectRiskService projectRiskService, ReviewService reviewService) {
+                                     ProjectRiskService projectRiskService, ReviewService reviewService,
+                                     WorkspaceMemberMapper memberMapper, SearchService searchService) {
         this.requirementService = requirementService;
         this.projectAccess = projectAccess;
         this.taskQuery = taskQuery;
@@ -140,6 +147,8 @@ public class AiAssistantInsightService {
         this.branchService = branchService;
         this.projectRiskService = projectRiskService;
         this.reviewService = reviewService;
+        this.memberMapper = memberMapper;
+        this.searchService = searchService;
     }
 
     public boolean supports(String tool) {
@@ -161,10 +170,19 @@ public class AiAssistantInsightService {
         if (s.isEmpty() || s.length() > 60) {
             return null;
         }
+        /* 「生成 / 整理本周项目周报摘要」是只读聚合，「生成」不能把它当写操作挡掉 */
+        if (!s.matches(".*(创建|新建|建一个|登记|提交).*")
+                && (s.matches(".*(项目).{0,8}(周报|简报|进展摘要).*")
+                || s.matches(".*(周报|简报|进展摘要).{0,6}(项目|本周|这周).*"))) {
+            return "project_digest";
+        }
         /* 「进度怎么样」「情况如何」是在问数据，不能因为带「怎么」就当成操作咨询；
-           只有「怎么创建 / 怎么设置」这类才是 how-to */
-        if (s.matches(".*(如何|怎样|在哪|为什么|设置|配置|入口|手册|教程).*")
-                || s.matches(".*怎么(?!样).*")) {
+           只有「怎么创建 / 怎么设置」这类才是 how-to。权限问法带「为什么」也要放行：
+           「我为什么看不到这个项目」问的是实际权限，不是教程 */
+        boolean permissionAsk = s.matches(".*(权限|角色|看不到|看不见|可见范围|访问范围|能看|能写|可写).*");
+        if (s.matches(".*(如何|怎样|在哪|设置|配置|入口|手册|教程).*")
+                || (!permissionAsk && s.contains("为什么"))
+                || (!permissionAsk && s.matches(".*怎么(?!样).*"))) {
             return null;
         }
         if (s.matches(".*(帮我|给我|替我|把|将).{0,8}(创建|新建|建|加|提|移|挪|改|排期|通过|拒绝|驳回|取消|恢复|拆).*")) {
@@ -230,6 +248,26 @@ public class AiAssistantInsightService {
         if (s.matches(".*(分支).{0,10}(进展|进度|状态|情况|怎么样|多少|几个|哪些|未完成|没完成).*")
                 || s.matches(".*(哪些|多少|几个|几条).{0,6}分支.*")) {
             return "branch_progress";
+        }
+        /* 权限说明：问「我/某人为什么看不到、能不能写」时解释角色与可见范围；设置类咨询不接 */
+        if (s.matches(".*(权限|角色|看不到|看不见|能看|能写|可写|访问范围|可见范围).*")
+                && s.matches(".*(我|我的|成员|谁能|谁可以|谁有|为什么|哪些项目|这个项目|该项目|这个人|账号).*")
+                && !s.matches(".*(怎么|如何|设置|配置|入口|手册|教程|申请).*")) {
+            return "access_explain";
+        }
+        /* 项目周报摘要：明确要「周报 / 简报 / 摘要」且对象是项目，先于项目健康接走 */
+        if (s.matches(".*(项目).{0,8}(周报|摘要|简报|周报摘要|进展摘要).*")
+                || s.matches(".*(周报|简报|摘要).{0,6}(项目|项目里).*")) {
+            return "project_digest";
+        }
+        /* 缺陷分诊：缺陷的数量、严重度、处理顺序与未关闭情况；创建/修复类写操作已被上面挡掉 */
+        if (s.matches(".*缺陷.{0,16}(分诊|处理建议|先处理|优先级|严重度|哪些|多少|几个|未关闭|没关闭|逾期|阻塞|情况|怎么样).*")
+                || s.matches(".*(分诊|处理建议).{0,6}缺陷.*")) {
+            return "bug_triage";
+        }
+        /* 跨文档检索：显式说跨文档 / 所有文档 / 在文档里找，或问哪些文档提到 */
+        if (s.matches(".*(跨文档|所有文档|全部文档|别的文档|其他文档|另一篇文档|文档里找|文档中找|搜文档|检索文档|哪个文档|哪些文档).*")) {
+            return "doc_search";
         }
         if (s.matches(".*(项目|这个项目|项目里).{0,10}(健康|健康度|情况|怎么样|风险|进展|进度|状态).*")
                 || s.matches(".*(哪个项目|哪些项目).{0,8}(风险|健康|问题|延期).*")) {
@@ -305,6 +343,18 @@ public class AiAssistantInsightService {
             }
             if ("review_week".equals(tool)) {
                 return reviewWeek(userId, workspaceId, projects, projectId, a.get("week"));
+            }
+            if ("access_explain".equals(tool)) {
+                return accessExplain(userId, workspaceId, projectId, projects, a.get("member"));
+            }
+            if ("project_digest".equals(tool)) {
+                return projectDigest(userId, workspaceId, projects, projectId, ctx, question);
+            }
+            if ("bug_triage".equals(tool)) {
+                return bugTriage(userId, workspaceId, projects, projectId);
+            }
+            if ("doc_search".equals(tool)) {
+                return docSearch(userId, workspaceId, a.get("question"), question);
             }
         } catch (RuntimeException e) {
             /* 越权/不存在不向外抛：助手只给可读提示，不暴露目标是否存在 */
@@ -1792,6 +1842,422 @@ public class AiAssistantInsightService {
         }
         res.getLinks().add(link("#/riskregister", "风险登记"));
         res.getLinks().add(link("#/risks", "逾期与阻塞"));
+        return res;
+    }
+
+    // ==================== 权限说明 ====================
+
+    private AiAssistantResponse accessExplain(String userId, String workspaceId, String projectId,
+                                              List<Project> projects, String memberArg) {
+        AiAssistantResponse res = base("access_explain");
+        List<WorkspaceMember> members = memberMapper.selectByWorkspace(workspaceId);
+        WorkspaceMember self = null;
+        if (members != null) {
+            for (WorkspaceMember m : members) {
+                if (userId.equals(m.getUserId())) {
+                    self = m;
+                    break;
+                }
+            }
+        }
+        WorkspaceMember target = self;
+        String targetLabel = "你";
+        String wanted = Texts.trimToNull(memberArg);
+        if (wanted != null) {
+            WorkspaceMember found = findMember(members, wanted);
+            if (found == null) {
+                res.setContextLabel("空间权限");
+                res.setAnswer("没有在当前空间找到成员「" + cut(wanted, 20)
+                        + "」。可以换成完整的姓名或登录名再问，或到「设置 → 成员」查看成员名单。");
+                res.getLinks().add(link("#/settings", "成员设置"));
+                return res;
+            }
+            target = found;
+            targetLabel = Texts.trimToNull(found.getDisplayName()) == null
+                    ? nz(found.getUsername()) : found.getDisplayName();
+        }
+        if (target == null) {
+            res.setContextLabel("空间权限");
+            res.setAnswer("你不在当前空间成员名单里，无法查看项目权限。");
+            return res;
+        }
+        String role = nz(target.getRole());
+        String roleName = roleName(role);
+        boolean assigned = ProjectAccessService.isAssigned(target);
+        String modeText = assigned ? "按分配（新项目默认不可见）" : "全部项目（未单独配置时默认可参与）";
+        if (projectId == null) {
+            res.setContextLabel("空间权限");
+            res.getFacts().add(fact("空间角色", roleName, "normal", "#/settings"));
+            res.getFacts().add(fact("项目范围", modeText, "normal", "#/settings"));
+            int visible = 0;
+            for (Project p : projects) {
+                if (projectAccess.canView(workspaceId, target.getUserId(), p.id)) {
+                    visible++;
+                }
+            }
+            res.getFacts().add(fact("可见项目", visible + " / " + projects.size() + " 个", "normal", "#/projects"));
+            res.setAnswer(targetLabel + "在当前空间是「" + roleName + "」，项目范围为" + modeText
+                    + "，能查看 " + visible + " / " + projects.size() + " 个项目。"
+                    + (ProjectAccessService.isPrivileged(role)
+                    ? "空间主与管理员默认对所有项目可写。" : "")
+                    + "想确认具体项目，可以说「我在某项目有什么权限」。");
+            res.getLinks().add(link("#/settings", "成员设置"));
+            res.getLinks().add(link("#/projects", "项目"));
+            return res;
+        }
+        String projectName = projectName(projectId, projects);
+        if (projectName == null) {
+            res.setContextLabel("空间权限");
+            res.setAnswer("没有找到这个项目，或目标成员对它没有查看权限。");
+            res.getLinks().add(link("#/projects", "项目"));
+            return res;
+        }
+        String configured = projectAccess.configuredAccess(workspaceId, projectId, target.getUserId());
+        String configuredText = Texts.trimToNull(configured) == null
+                ? "未单独配置（按成员默认口径）" : accessName(configured);
+        String effective;
+        if (ProjectAccessService.isPrivileged(role)) {
+            effective = "可写";
+        } else if (ProjectAccessService.isViewer(role)) {
+            effective = "只读";
+        } else {
+            effective = accessName(projectAccess.effectiveAccess(workspaceId, projectId, target));
+        }
+        boolean visible = projectAccess.canView(workspaceId, target.getUserId(), projectId);
+        boolean writable = projectAccess.canWrite(workspaceId, target.getUserId(), projectId);
+        res.setContextLabel(projectName);
+        res.getFacts().add(fact("成员", targetLabel, "normal", null));
+        res.getFacts().add(fact("空间角色", roleName, "normal", "#/settings"));
+        res.getFacts().add(fact("项目配置权限", configuredText, "normal", null));
+        res.getFacts().add(fact("实际权限", effective, "none".equals(effective) || "不可见".equals(effective)
+                ? "warn" : "good", null));
+        res.getFacts().add(fact("可见 / 可写", (visible ? "可见" : "不可见") + " / " + (writable ? "可写" : "不可写"),
+                visible ? "good" : "warn", null));
+        res.setAnswer(targetLabel + "在项目「" + projectName + "」的配置权限是" + configuredText
+                + "，实际权限为「" + effective + "」。"
+                + (ProjectAccessService.isPrivileged(role)
+                ? "空间主与管理员不受项目分配限制。" : (ProjectAccessService.isViewer(role)
+                ? "查看者在所有项目只读。" : (assigned && Texts.trimToNull(configured) == null
+                ? "该成员按分配管理项目，没有配置的项目默认不可见。" : "")))
+                + "权限由空间主或管理员在「设置 → 成员」调整。");
+        res.getLinks().add(link("#/settings", "成员设置"));
+        res.getLinks().add(link("#/projects", "项目"));
+        return res;
+    }
+
+    private static WorkspaceMember findMember(List<WorkspaceMember> members, String query) {
+        if (members == null || query == null) {
+            return null;
+        }
+        WorkspaceMember fuzzy = null;
+        for (WorkspaceMember m : members) {
+            if (query.equalsIgnoreCase(nz(m.getUserId())) || query.equalsIgnoreCase(nz(m.getUsername()))
+                    || query.equalsIgnoreCase(nz(m.getDisplayName()))) {
+                return m;
+            }
+            if (fuzzy == null && (nz(m.getDisplayName()).contains(query) || nz(m.getUsername()).contains(query))) {
+                fuzzy = m;
+            }
+        }
+        return fuzzy;
+    }
+
+    private static String roleName(String role) {
+        if (ProjectAccessService.ROLE_OWNER.equals(role)) {
+            return "空间主";
+        }
+        if (ProjectAccessService.ROLE_ADMIN.equals(role)) {
+            return "管理员";
+        }
+        if (ProjectAccessService.ROLE_VIEWER.equals(role)) {
+            return "查看者";
+        }
+        if (ProjectAccessService.ROLE_MEMBER.equals(role)) {
+            return "成员";
+        }
+        return Texts.trimToNull(role) == null ? "未加入" : role;
+    }
+
+    private static String accessName(String access) {
+        String value = ProjectAccessService.normalizeAccess(access);
+        if (ProjectAccessService.ACCESS_WRITE.equals(value)) {
+            return "可写";
+        }
+        if (ProjectAccessService.ACCESS_READ.equals(value)) {
+            return "只读";
+        }
+        if (ProjectAccessService.ACCESS_TEST.equals(value)) {
+            return "可测试";
+        }
+        if (ProjectAccessService.ACCESS_NONE.equals(value)) {
+            return "不可见";
+        }
+        return "默认参与";
+    }
+
+    // ==================== 项目周报摘要 ====================
+
+    private AiAssistantResponse projectDigest(String userId, String workspaceId, List<Project> projects,
+                                              String projectId, AiAssistantContext ctx, String question) {
+        if (projectId == null) {
+            AiAssistantResponse res = base("project_digest");
+            res.setContextLabel("项目周报");
+            res.setAnswer("要生成项目周报，需要先选定一个项目：可以打开项目页，或在问题里带上项目名。");
+            res.getLinks().add(link("#/projects", "项目"));
+            return res;
+        }
+        AiAssistantResponse health = projectHealth(userId, workspaceId, projects, projectId);
+        AiAssistantResponse gaps = demandGaps(userId, workspaceId, projectId, projects, null, ctx, question);
+        AiAssistantResponse coverage = testCoverage(userId, workspaceId, projects, projectId, null, null, ctx, question);
+        AiAssistantResponse risks = riskRegister(userId, workspaceId, projects, projectId);
+        AiAssistantResponse res = base("project_digest");
+        res.setContextLabel(projectName(projectId, projects));
+        copyFacts(res, health, "健康度", "工作项", "完成率", "已逾期", "被阻塞", "停滞", "超载成员");
+        copyFacts(res, gaps, "未关闭需求", "未排期", "无工作项", "无测试用例", "P0/P1 缺期望日期");
+        copyFacts(res, coverage, "需求覆盖", "未覆盖需求", "用例执行覆盖", "失败", "阻塞");
+        copyFacts(res, risks, "未关闭风险", "高风险", "复盘逾期", "7 天内复盘");
+        if (res.getFacts().isEmpty()) {
+            res.getFacts().add(fact("项目", projectName(projectId, projects), "normal", "#/projects"));
+        }
+        String healthValue = factValue(health, "健康度");
+        String overdue = factValue(health, "已逾期");
+        String blocked = factValue(health, "被阻塞");
+        String gapNoTask = factValue(gaps, "无工作项");
+        String gapNoCase = factValue(gaps, "无测试用例");
+        String riskHigh = factValue(risks, "高风险");
+        res.setAnswer("项目「" + projectName(projectId, projects) + "」周报摘要："
+                + (healthValue == null ? "" : "健康度 " + healthValue + "；")
+                + (overdue == null ? "" : "逾期 " + overdue + "；")
+                + (blocked == null ? "" : "阻塞 " + blocked + "；")
+                + (gapNoTask == null ? "" : "无工作项需求 " + gapNoTask + "；")
+                + (gapNoCase == null ? "" : "无用例需求 " + gapNoCase + "；")
+                + (riskHigh == null ? "" : "高风险 " + riskHigh + "。")
+                + "下方指标按健康、需求、测试、风险四组列出，详细清单可在对应页面查看。");
+        res.getLinks().add(link("#/projects", "项目"));
+        res.getLinks().add(link("#/demands", "需求"));
+        res.getLinks().add(link("#/testcases", "测试"));
+        res.getLinks().add(link("#/riskregister", "风险"));
+        return res;
+    }
+
+    private static void copyFacts(AiAssistantResponse target, AiAssistantResponse source, String... labels) {
+        if (target == null || source == null || source.getFacts() == null) {
+            return;
+        }
+        Set<String> wanted = new LinkedHashSet<String>(Arrays.asList(labels));
+        for (AiAssistantFact f : source.getFacts()) {
+            if (f == null || !wanted.contains(f.getLabel())) {
+                continue;
+            }
+            boolean exists = false;
+            for (AiAssistantFact existing : target.getFacts()) {
+                if (existing != null && existing.getLabel().equals(f.getLabel())) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                target.getFacts().add(f);
+            }
+        }
+    }
+
+    private static String factValue(AiAssistantResponse source, String label) {
+        if (source == null || source.getFacts() == null) {
+            return null;
+        }
+        for (AiAssistantFact f : source.getFacts()) {
+            if (f != null && label.equals(f.getLabel())) {
+                return f.getValue();
+            }
+        }
+        return null;
+    }
+
+    // ==================== 缺陷分诊 ====================
+
+    @SuppressWarnings("unchecked")
+    private AiAssistantResponse bugTriage(String userId, String workspaceId, List<Project> projects,
+                                          String projectId) {
+        AiAssistantResponse res = base("bug_triage");
+        Map<String, Object> data = managerService.portfolio(workspaceId, userId);
+        List<Map<String, Object>> tasks = data == null ? null : (List<Map<String, Object>>) data.get("tasks");
+        int open = 0, blocker = 0, critical = 0, major = 0, minor = 0, overdue = 0, blocked = 0;
+        Map<String, Integer> byProject = new LinkedHashMap<String, Integer>();
+        List<Map<String, Object>> hot = new ArrayList<Map<String, Object>>();
+        if (tasks != null) {
+            for (Map<String, Object> t : tasks) {
+                if (!"bug".equals(str(t.get("itemType")))) {
+                    continue;
+                }
+                String pid = str(t.get("reqId"));
+                if (projectId != null && !projectId.equals(pid)) {
+                    continue;
+                }
+                if (DONE.equals(str(t.get("boardColumn"))) || CANCELED.equals(str(t.get("boardColumn")))) {
+                    continue;
+                }
+                open++;
+                byProject.put(pid, (byProject.get(pid) == null ? 0 : byProject.get(pid)) + 1);
+                String severity = str(t.get("severity"));
+                if ("blocker".equals(severity)) {
+                    blocker++;
+                } else if ("critical".equals(severity)) {
+                    critical++;
+                } else if ("major".equals(severity)) {
+                    major++;
+                } else if ("minor".equals(severity)) {
+                    minor++;
+                }
+                boolean isOverdue = overdue(t.get("dueDate"));
+                boolean isBlocked = Boolean.TRUE.equals(t.get("blocked"));
+                if (isOverdue) {
+                    overdue++;
+                }
+                if (isBlocked) {
+                    blocked++;
+                }
+                if (isOverdue || isBlocked || "blocker".equals(severity) || "critical".equals(severity)) {
+                    hot.add(t);
+                }
+            }
+        }
+        String scope = projectId == null ? "当前可见范围" : ("项目「" + projectName(projectId, projects) + "」");
+        res.setContextLabel(scope);
+        res.getFacts().add(fact("未关闭缺陷", open + " 个", open > 0 ? "warn" : "good", "#/list"));
+        res.getFacts().add(fact("阻断 / 严重", blocker + " / " + critical + " 个",
+                blocker > 0 ? "danger" : (critical > 0 ? "warn" : "good"), "#/list"));
+        res.getFacts().add(fact("一般 / 轻微", major + " / " + minor + " 个", "normal", "#/list"));
+        res.getFacts().add(fact("逾期", overdue + " 个", overdue > 0 ? "danger" : "good", "#/list"));
+        res.getFacts().add(fact("被阻塞", blocked + " 个", blocked > 0 ? "warn" : "good", "#/list"));
+        /* 聚合视图：按项目分布排前三个，点击落到工作列表 */
+        List<Map.Entry<String, Integer>> entries = new ArrayList<Map.Entry<String, Integer>>(byProject.entrySet());
+        entries.sort(new Comparator<Map.Entry<String, Integer>>() {
+            @Override
+            public int compare(Map.Entry<String, Integer> a, Map.Entry<String, Integer> b) {
+                return b.getValue() - a.getValue();
+            }
+        });
+        for (int i = 0; i < entries.size() && i < 3; i++) {
+            Map.Entry<String, Integer> e = entries.get(i);
+            res.getFacts().add(fact(projectName(e.getKey(), projects), e.getValue() + " 个未关闭",
+                    "normal", "#/list"));
+        }
+        /* 高风险清单：按严重度、逾期与阻塞排前 6 条 */
+        hot.sort(new Comparator<Map<String, Object>>() {
+            @Override
+            public int compare(Map<String, Object> a, Map<String, Object> b) {
+                return scoreOf(b) - scoreOf(a);
+            }
+
+            private int scoreOf(Map<String, Object> t) {
+                String sev = str(t.get("severity"));
+                int score = "blocker".equals(sev) ? 8 : "critical".equals(sev) ? 4 : 0;
+                if (overdue(t.get("dueDate"))) {
+                    score += 2;
+                }
+                if (Boolean.TRUE.equals(t.get("blocked"))) {
+                    score += 1;
+                }
+                return score;
+            }
+        });
+        for (int i = 0; i < hot.size() && i < 6; i++) {
+            Map<String, Object> t = hot.get(i);
+            String value = severityName(str(t.get("severity")));
+            if (overdue(t.get("dueDate"))) {
+                value += " · 逾期";
+            }
+            if (Boolean.TRUE.equals(t.get("blocked"))) {
+                value += " · 阻塞";
+            }
+            String owner = str(t.get("owner"));
+            if (!owner.isEmpty()) {
+                value += " · " + owner;
+            }
+            res.getFacts().add(fact(cut(nz(str(t.get("title"))), 30), value,
+                    "blocker".equals(str(t.get("severity"))) ? "danger" : "warn", "#/list"));
+        }
+        if (open == 0) {
+            res.setAnswer(scope + "没有未关闭的缺陷。");
+        } else {
+            res.setAnswer(scope + "有 " + open + " 个未关闭缺陷：阻断 " + blocker + " 个、严重 " + critical
+                    + " 个、一般 " + major + " 个、轻微 " + minor + " 个；逾期 " + overdue + " 个、被阻塞 "
+                    + blocked + " 个。建议先处理阻断/严重且逾期或阻塞的缺陷，下面列出 "
+                    + Math.min(hot.size(), 6) + " 条。");
+        }
+        res.getLinks().add(link("#/list", "工作列表"));
+        res.getLinks().add(link("#/board", "工作看板"));
+        return res;
+    }
+
+    private static String severityName(String severity) {
+        if ("blocker".equals(severity)) {
+            return "阻断";
+        }
+        if ("critical".equals(severity)) {
+            return "严重";
+        }
+        if ("major".equals(severity)) {
+            return "一般";
+        }
+        if ("minor".equals(severity)) {
+            return "轻微";
+        }
+        return "未定级";
+    }
+
+    // ==================== 跨文档检索 ====================
+
+    /**
+     * 跨文档检索：复用全局搜索的可见范围与章节命中，回答里带文档与章节引用。
+     * 只读：不打开、不改文档；命中不足时给出可执行的收窄建议。
+     */
+    private AiAssistantResponse docSearch(String userId, String workspaceId, String argQuestion, String question) {
+        AiAssistantResponse res = base("doc_search");
+        String q = Texts.trimToNull(argQuestion);
+        if (q == null) {
+            q = Texts.trimToNull(question);
+        }
+        if (q == null) {
+            res.setAnswer("请给出要检索的关键词或问题，例如「验收标准 批量导入」。");
+            return res;
+        }
+        List<SearchHit> hits = searchService.search(workspaceId, userId, q, 10);
+        List<SearchHit> docs = new ArrayList<SearchHit>();
+        Set<String> docIds = new LinkedHashSet<String>();
+        for (SearchHit hit : hits) {
+            if ("doc".equals(hit.getType())) {
+                docs.add(hit);
+                docIds.add(hit.getId());
+            }
+        }
+        res.setContextLabel("跨文档检索");
+        int shown = 0;
+        for (SearchHit hit : docs) {
+            if (shown >= 6) {
+                break;
+            }
+            String label = nz(hit.getTitle());
+            if (Texts.trimToNull(hit.getSection()) != null) {
+                label += " · " + hit.getSection();
+            }
+            String value = Texts.trimToNull(hit.getSnippet());
+            if (value == null) {
+                value = Texts.trimToNull(hit.getReqName()) == null ? "命中文档" : hit.getReqName();
+            }
+            res.getFacts().add(fact(cut(label, 30), cut(value, 70), "normal",
+                    "#/requirements?doc=" + hit.getId() + "&view=read"));
+            shown++;
+        }
+        if (docs.isEmpty()) {
+            res.setAnswer("在可见文档里没有找到与「" + q + "」相关的内容。可以换个关键词，"
+                    + "或到文档页用 Ctrl/⌘+F 在当前文档里查找。");
+        } else {
+            res.setAnswer("在 " + docIds.size() + " 篇文档里找到与「" + q + "」相关的内容，"
+                    + "下面按相关度列出 " + shown + " 条，点击可直接打开对应文档。");
+        }
+        res.getLinks().add(link("#/requirements", "文档"));
         return res;
     }
 

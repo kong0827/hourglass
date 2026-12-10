@@ -37,6 +37,10 @@ public class AiCapabilityRegistry {
     public static final String CTX_REQDOC_NEW = "reqdoc.new";
     public static final String CTX_DEMAND_DETAIL = "demand.detail";
     public static final String CTX_DEMAND_FORM = "demand.form";
+    /** 需求池列表（清单/看板行）：行级 AI 动作从这里发起，复用详情页同一批能力 */
+    public static final String CTX_DEMAND_LIST = "demand.list";
+    /** 缺陷清单（测试 → 缺陷）：分诊类只读能力从这里发起；缺陷详情复用工作项抽屉，不另设上下文 */
+    public static final String CTX_DEFECT_LIST = "defect.list";
     public static final String CTX_TASK_DRAWER = "task.drawer";
     public static final String CTX_TASK_LIST = "tasks.list";
     public static final String CTX_VERSION_DRAWER = "version.drawer";
@@ -48,6 +52,8 @@ public class AiCapabilityRegistry {
     public static final String CTX_REPORT_WEEKLY = "report.weekly";
     public static final String CTX_REPORT_INVESTMENT = "report.investment";
     public static final String CTX_REPORT_PORTFOLIO = "report.portfolio";
+    /** 治理面板：归因等治理建议只在治理入口出现，不混进全局，避免「全局」一名两用 */
+    public static final String CTX_GOVERNANCE = "governance";
     public static final String CTX_GLOBAL = "global";
 
     private static final List<AiCapability> SPECS = buildSpecs();
@@ -266,7 +272,7 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("maxCases", false, "最多生成条数，服务端另有上限"))));
 
         list.add(spec("demand.split", "拆成工作项", "读需求描述与验收标准，拆成工作项草稿，确认后再创建",
-                "demand", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_FORM), "task_draft",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_FORM, CTX_DEMAND_LIST), "task_draft",
                 "/api/ai/demands/{id}/split", "/api/ai/demands/{id}/tasks",
                 AiIntents.DEMAND_SPLIT, true, false, true, 40,
                 params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"),
@@ -396,6 +402,43 @@ public class AiCapabilityRegistry {
                 params(AiCapabilityParam.of("versionId", true, "版本 ID"),
                         AiCapabilityParam.of("planId", false, "发布计划 ID"))));
 
+        /* 发布通知：同一份交付事实，换成可以直接发群里的短通知；同样只读不落库 */
+        list.add(spec("release.notice", "生成发布通知", "按当前交付说明生成一段可直接发到群里的发布通知，只读不保存",
+                "release", Arrays.asList(CTX_RELEASE_DETAIL), "markdown",
+                "/api/ai/release-notice", null,
+                AiIntents.RELEASE_NOTICE, false, false, false, 30,
+                params(AiCapabilityParam.of("versionId", true, "版本 ID"),
+                        AiCapabilityParam.of("planId", false, "发布计划 ID"))));
+
+        /* 项目周报摘要：把四个只读聚合合成一段话，不生成文档、不改数据 */
+        list.add(spec("project.digest", "项目周报摘要", "把项目健康、需求缺口、测试覆盖与风险合成一段周报摘要，只读不生成文档",
+                "report", Arrays.asList(CTX_REPORT_WEEKLY), "text",
+                "/api/ai/insights/project-digest", null,
+                AiIntents.PROJECT_DIGEST, false, false, false, 8,
+                params(AiCapabilityParam.of("projectId", false, "项目 ID（缺省按当前页 / 提问解析）"))));
+
+        /* 缺陷分诊：按严重度、逾期与阻塞排序，只给处理顺序；工作项列表与缺陷清单共用 */
+        list.add(spec("bug.triage", "缺陷分诊", "汇总缺陷的严重度、逾期、阻塞与未关闭数量，按项目与严重度给出处理建议",
+                "task", Arrays.asList(CTX_TASK_LIST, CTX_DEFECT_LIST), "text",
+                "/api/ai/insights/bug-triage", null,
+                AiIntents.BUG_TRIAGE, false, false, false, 8,
+                params(AiCapabilityParam.of("projectId", false, "项目 ID（缺省按当前筛选 / 提问解析）"))));
+
+        /* 权限说明：解释「为什么看不到 / 能不能写」，只读配置与实际解析结果 */
+        list.add(spec("access.explain", "权限说明", "解释自己或成员在空间与项目中的角色、可见范围、配置权限与实际权限来源",
+                "governance", Arrays.asList(CTX_GOVERNANCE), "text",
+                "/api/ai/insights/access-explain", null,
+                AiIntents.ACCESS_EXPLAIN, false, false, false, 8,
+                params(AiCapabilityParam.of("projectId", false, "项目 ID"),
+                        AiCapabilityParam.of("member", false, "成员姓名/登录名/账号 ID；留空表示自己"))));
+
+        /* 跨文档检索：复用全局搜索的可见范围与章节命中，回答带文档与章节引用 */
+        list.add(spec("doc.search", "跨文档检索", "在可见文档里按关键词检索，汇总命中章节并带引用回答，只读不改文档",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "text",
+                "/api/ai/insights/doc-search", null,
+                AiIntents.DOC_SEARCH, false, false, false, 8,
+                params(AiCapabilityParam.of("question", true, "要检索的问题或关键词"))));
+
         list.add(spec("release.fix", "AI 修正发布表单", "校验拦住时按报错与候选清单给出可确认的字段修正，只回填表单不自动保存",
                 "release", Arrays.asList(CTX_RELEASE_DETAIL), "field_changes",
                 "/api/ai/release-fix", null,
@@ -439,7 +482,7 @@ public class AiCapabilityRegistry {
          * 写入必须人工逐项确认，人员只推荐不自动指派。
          */
         list.add(spec("governance.attribute", "关联归因建议", "为未关联需求的工作项列出同项目候选需求与推荐负责人，人工确认后批量写入",
-                "governance", Arrays.asList(CTX_GLOBAL), "attribution",
+                "governance", Arrays.asList(CTX_GOVERNANCE), "attribution",
                 "/api/governance/suggest", "/api/governance/apply",
                 AiIntents.GOVERNANCE_ATTRIBUTION, true, false, false, 20,
                 params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"))));
@@ -468,7 +511,7 @@ public class AiCapabilityRegistry {
 
         /* 需求成文：按固定六段给草稿，确认后走新建文档接口落草稿态，不自动发布 */
         list.add(spec("demand.prd", "生成需求文档", "按六段模板把需求字段、关联工作项与用例整理成需求文档草稿，确认后才创建",
-                "demand", Arrays.asList(CTX_DEMAND_DETAIL), "prd_draft",
+                "demand", Arrays.asList(CTX_DEMAND_DETAIL, CTX_DEMAND_LIST), "prd_draft",
                 "/api/ai/demands/{id}/prd", null,
                 AiIntents.DEMAND_PRD, false, false, true, 40,
                 params(AiCapabilityParam.of("demandId", true, "需求池条目 ID"))));

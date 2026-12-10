@@ -44,14 +44,27 @@ public class AiReleaseSummaryController {
     @PostMapping("/api/ai/release-summary")
     public ApiResult<AiReleaseSummaryResponse> generate(@Valid @RequestBody AiReleaseSummaryRequest req,
                                                         @RequestParam(required = false) String workspace) {
+        return run("release.summary", req, workspace);
+    }
+
+    /** 发布通知：同一份交付事实写成可直接发群的短通知；只读、不落库 */
+    @PostMapping("/api/ai/release-notice")
+    public ApiResult<AiReleaseSummaryResponse> notice(@Valid @RequestBody AiReleaseSummaryRequest req,
+                                                      @RequestParam(required = false) String workspace) {
+        return run("release.notice", req, workspace);
+    }
+
+    private ApiResult<AiReleaseSummaryResponse> run(String capabilityId, AiReleaseSummaryRequest req,
+                                                    String workspace) {
         String userId = CurrentUser.id();
         Workspace ws = workspaceService.resolve(userId, workspace);
-        String capabilityId = "release.summary";
         capabilityGuard.check(ws.getId(), capabilityId);
         String intent = AiCapabilityRegistry.find(capabilityId).getUsageIntent();
         long started = System.currentTimeMillis();
         try {
-            AiReleaseSummaryResponse res = summaryService.generate(userId, ws.getId(), req);
+            AiReleaseSummaryResponse res = "release.notice".equals(capabilityId)
+                    ? summaryService.notice(userId, ws.getId(), req)
+                    : summaryService.generate(userId, ws.getId(), req);
             usageService.record(ws.getId(), intent, res.getUsage(), true,
                     System.currentTimeMillis() - started);
             return ApiResult.ok(res);

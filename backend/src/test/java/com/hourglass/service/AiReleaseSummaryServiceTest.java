@@ -148,6 +148,29 @@ class AiReleaseSummaryServiceTest {
     }
 
     @Test
+    void noticeTurnsSameFactsIntoShortAnnouncement() {
+        when(notes.aggregate(WS, USER, VERSION, "R1")).thenReturn(versionNote());
+        when(client.chat(any(AiConfig.class), anyString(), anyString(), eq(false)))
+                .thenReturn(reply("- v2.3 已于 12 月 5 日上线，42 项中 31 项已上线，质量 120 条用例通过率 92%。"));
+        ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+        AiReleaseSummaryRequest req = request("version", VERSION);
+        req.setReleaseId("R1");
+
+        AiReleaseSummaryResponse res = service.notice(USER, WS, req);
+
+        verify(client).chat(any(AiConfig.class), system.capture(), user.capture(), eq(false));
+        assertTrue(system.getValue().contains("发布通知"), "通知与摘要共用事实，但提示词分开");
+        assertTrue(system.getValue().contains("不得改写、推算或编造"));
+        assertTrue(system.getValue().contains("120–260 字"));
+        assertTrue(user.getValue().contains("发布环境：生产"));
+        assertTrue(user.getValue().contains("承诺工作项：42 项"));
+        assertEquals("版本「v2.3 支付网关」发布通知", res.getTitle());
+        assertEquals("version", res.getScopeType());
+        assertEquals(165, res.getUsage().getTotalTokens());
+    }
+
+    @Test
     void planSummaryChaptersAndNoCrossVersionSumming() {
         DeliveryNoteResponse d = new DeliveryNoteResponse();
         d.setScopeType("plan");

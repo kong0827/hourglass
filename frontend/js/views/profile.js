@@ -1152,9 +1152,10 @@ function openSpacePicker(anchor){
   });
   UI.openPop(el, anchor, {align:"left", onClose: function(){ el.remove(); }});
 }
-var meMobile = $("meMobile");
-if(meMobile){
-  meMobile.addEventListener("click", function(e){
+/* 快捷入口与页底危险区（MOB-3）共用一套动作：挂在整页上，退出登录挪位置也不用再绑 */
+var meView = $("view-profile");
+if(meView){
+  meView.addEventListener("click", function(e){
     var b = e.target.closest("[data-mob-me]");
     if(!b) return;
     var act = b.dataset.mobMe;

@@ -238,6 +238,56 @@ class TestPlanServiceTest {
     }
 
     @Test
+    void removeCasesDeletesOnlyInPlanIdsAndRejectsAllMissed() {
+        when(plans.selectById(PLAN)).thenReturn(plan("draft"));
+        when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));
+        when(cases.selectById("C1")).thenReturn(testCase("C1", REQ));
+
+        assertEquals(1, service.removeCases(USER, WS, PLAN, Arrays.asList("C1", "C9", "C1")),
+                "计划内重复只删一次，不在计划内的静默跳过");
+        verify(planCases).deleteByPlanAndCase(PLAN, "C1");
+        verify(planCases, never()).deleteByPlanAndCase(eq(PLAN), eq("C9"));
+        verify(auditService).recordCurrent(eq(WS), eq("test_plan_cases_remove"), eq("test_plan"), eq(PLAN),
+                eq("v1.2 回归"), eq(true), contains("移出 1 条用例"), isNull());
+
+        assertThrows(AppException.class, () -> service.removeCases(USER, WS, PLAN, Arrays.asList("C9")));
+    }
+
+    @Test
+    void copyWrapsSourceCasesAndAssignmentsIntoNewDraftPlan() {
+        TestPlan source = plan("running");
+        source.setPlannedStart(java.time.LocalDate.of(2026, 12, 1));
+        source.setPlannedEnd(java.time.LocalDate.of(2026, 12, 10));
+        when(plans.selectById(PLAN)).thenReturn(source);
+        TestPlanView created = new TestPlanView();
+        created.setId("TP2");
+        created.setName("v1.2 回归（副本）");
+        created.setStatus("draft");
+        when(plans.selectViewById(any(String.class))).thenReturn(created);
+
+        com.hourglass.entity.TestPlanCase r1 = new com.hourglass.entity.TestPlanCase();
+        r1.setCaseId("C1");
+        r1.setRequired(true);
+        r1.setAssigneeUserId("U2");
+        r1.setAssignee("李四");
+        com.hourglass.entity.TestPlanCase r2 = new com.hourglass.entity.TestPlanCase();
+        r2.setCaseId("C2");
+        when(planCases.selectAllByPlan(PLAN)).thenReturn(Arrays.asList(r1, r2));
+
+        TestPlanView out = service.copy(USER, WS, PLAN, null, null, null);
+
+        assertEquals(created, out);
+        org.mockito.ArgumentCaptor<TestPlan> captor = org.mockito.ArgumentCaptor.forClass(TestPlan.class);
+        verify(plans).insert(captor.capture());
+        assertEquals("v1.2 回归（副本）", captor.getValue().getName(), "缺省名称沿用原名加副本");
+        assertEquals("draft", captor.getValue().getStatus(), "复制出的计划从草稿开始");
+        verify(planCases, org.mockito.Mockito.times(2)).insert(any(com.hourglass.entity.TestPlanCase.class));
+        verify(planCases).updateAssignee("TP2", "C1", "U2", "李四");
+        verify(auditService).recordCurrent(eq(WS), eq("test_plan_copy"), eq("test_plan"), eq("TP2"),
+                eq("v1.2 回归（副本）"), eq(true), contains("带入 2 条用例"), isNull());
+    }
+
+    @Test
     void assignCasesChecksProjectScopeAndNotifiesAssignee() {
         when(plans.selectById(PLAN)).thenReturn(plan("running"));
         when(planCases.selectCaseIds(PLAN)).thenReturn(new ArrayList<String>(Arrays.asList("C1", "C2")));

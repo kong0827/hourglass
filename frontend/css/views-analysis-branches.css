@@ -891,6 +891,7 @@
 #view-settings .member-chip.c-read{background:var(--warning-soft);color:var(--warning-fg);}
 #view-settings .member-chip.c-none{background:var(--surface-sunken);color:var(--text-3);}
 #view-settings .member-chip.c-write{background:var(--primary-soft);color:var(--primary-fg);}
+#view-settings .member-chip.c-visible{background:var(--primary-soft);color:var(--primary-fg);}
 #view-settings .member-cellbtn .tiny{color:var(--text-3);}
 #view-settings .member-cellbtn .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 #view-settings .member-cellbtn .inherit{color:var(--text-3);}

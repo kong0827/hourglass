@@ -1,6 +1,7 @@
 /* views/testcases · 测试用例：用例库、执行结果标记、失败一键转缺陷 */
 
 import { API, csrfCookie } from "../core/api.js";
+import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
 import { openAssistantWith } from "../core/assistant.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { attachmentAccept } from "../core/app-limits.js";
@@ -5537,6 +5538,7 @@ function syncModeUI(){
   var csvOut = $("btnCaseCsvOut"), csvIn = $("btnCaseCsvIn"), planNew = $("btnPlanNew");
   var importWrap = $("tcImportWrap");
   var aiBtn = $("btnCaseAi"), auditBtn = $("btnCaseAudit"), defNew = $("btnDefectNew");
+  var defTriage = $("btnDefTriage");
   /* 导出、导入、AI 生成都只针对一个具体项目，全部项目概览下收起，避免把范围写成模糊的全量。
      收窄到项目后 caseReqId 已指向该项目：导入导出按单项目口径可用，与批量修改一致；
      AI 生成仍只在真正进入项目后开放 */
@@ -5548,6 +5550,8 @@ function syncModeUI(){
   if(aiBtn) aiBtn.style.display = tcMode === "cases" && singleScope && isWritable() ? "" : "none";
   /* 完整性检查是只读能力：收窄到项目（含全部项目概览下选定一个项目）即可用，不要求写权限 */
   if(auditBtn) auditBtn.style.display = tcMode === "cases" && ioScope && caseReqId ? "" : "none";
+  /* AI 分诊是只读能力：缺陷页始终可用（含全部项目概览），可用性由注册表置灰表达 */
+  if(defTriage) defTriage.style.display = def ? "" : "none";
   /* 该按钮初始带 hidden 属性，而全局 [hidden]{display:none!important} 优先级高于行内 display，
      必须切 hidden 本身，改 style.display 永远显示不出来。
      计划 tab 下始终可见：没选项目时点按给提示，而不是让入口整个消失。 */
@@ -9658,7 +9662,7 @@ function openPlanBulkVersionDialog(){
   layer.innerHTML = '<div class="sheet"><div class="sheet-body">'
     + '<div class="panel-head"><h3>批量关联版本</h3><span class="sp"></span>'
     + '<button class="icon-btn sm" type="button" data-bulkv-close aria-label="关闭">×</button></div>'
-    + '<p class="foot-note">已选 ' + ids.length + ' 个计划。只列出各计划所属项目自己的版本与覆盖该项目的集级版本；已完成计划会保留并提示失败。</p>'
+    + '<p class="foot-note">已选 ' + ids.length + ' 个计划。只列出各计划所属项目自己的版本与覆盖该项目的项目集版本；已完成计划会保留并提示失败。</p>'
     + '<label class="bulkv-field"><span>关联版本</span><select data-bulkv-select><option value="">正在加载版本…</option></select></label>'
     + '<div class="modal-actions"><button class="btn sm ghost" type="button" data-bulkv-close>取消</button>'
     + '<button class="btn sm primary" type="button" data-bulkv-ok disabled>确认关联</button></div>'
@@ -14238,6 +14242,12 @@ $("btnCaseNew").addEventListener("click", openCaseCreate);
 /* AI 生成用例：来源选择 → 进度层 → 草稿勾选 */
 if($("btnCaseAi")) $("btnCaseAi").addEventListener("click", function(){ openAiCaseSource(false); });
 if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAudit);
+/* AI 分诊：只读能力路由到助手，范围由服务端按可见项目解析，前端不拼筛选参数 */
+if($("btnDefTriage")) $("btnDefTriage").addEventListener("click", function(){
+  openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
+});
+/* 分诊按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因；注册表缺失保持原样 */
+(function(){ var b = $("btnDefTriage"); if(b) aiApplyCapabilities(b.parentElement); })();
 $("aiCaseSourceSeg").addEventListener("click", function(e){
   var b = e.target.closest("[data-ai-src]");
   if(!b) return;
@@ -16073,6 +16083,17 @@ function aiContext(){
       : (caseReqId ? "项目 " + reqNameOf(caseReqId) : "全部项目");
     out.filters = scope + " · " + filterSummaryText(caseFilterQuery())
       + (caseTotal ? " · 共 " + caseTotal + " 条" : "");
+  }
+  /* 缺陷页：分诊问的是「我现在看的这一批」，把范围与筛选口径一并带给助手 */
+  if(tcMode === "defects"){
+    var dparts = [defectScopeName()];
+    dparts.push(defStatus === "open" ? "状态 未关闭"
+      : (defStatus === "all" ? "状态 全部" : "状态 " + ((DEFECT_STATUSES[defStatus] || {}).label || defStatus)));
+    if(defSeverity !== "all") dparts.push("严重度 " + (SEVERITY_LABELS[defSeverity] || defSeverity));
+    if(defPriority !== "all" && defPriority !== "__none") dparts.push("优先级 " + defPriority);
+    if(defSearch) dparts.push("搜索「" + String(defSearch).slice(0, 20) + "」");
+    if(defects.length) dparts.push("范围共 " + defects.length + " 条缺陷");
+    out.filters = dparts.join(" · ");
   }
   return out;
 }

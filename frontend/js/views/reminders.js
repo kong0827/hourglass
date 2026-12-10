@@ -439,6 +439,9 @@ function loadReminders() {
 function enterRemindersView() {
   ensureShell();
   syncTabs();
+  /* 提醒页只保留工具条里一个主操作「新建提醒」；页头通用「新建」会把两个 primary 并排 */
+  var nw = document.getElementById("newWrap");
+  if (nw) nw.hidden = true;
   return loadTypes().then(function () { return loadReminders(); });
 }
 

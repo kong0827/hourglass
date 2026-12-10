@@ -9,6 +9,20 @@ import { UI, esc, toast } from "./ui.js";
 import { askSwitchWorkspace, wsNameById } from "../views/mine.js";
 import { openReminderModal } from "./reminders.js";
 import { priTagHTML } from "../lib/format.js";
+import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
+
+/* MSG-2：铃铛只显示最近 5 条、提及是未读子集这两条口径收进 ?，页头不再用长句解释 */
+initCaliberHelp();
+registerHelp({
+  "messages.bell": {
+    title: "顶栏铃铛与未读",
+    rows: [
+      ["未读", "顶栏铃铛只显示最近 5 条；完整记录在本页。", "type-story"],
+      ["提及", "提及是未读的子集，读过之后两边同时减少。", "type-epic"],
+      ["提醒", "截止提醒在「提醒」页签单独计数，不计入未读。", "mute"]
+    ]
+  }
+});
 
 var NOTIFY_ICON = {
   task_remind: "clock",
@@ -333,19 +347,18 @@ function syncMessagesPageHead(){
   if(document.body.dataset.view !== "messages") return;
   var titleEl = $("pageTitleText"), sub = $("pageSub"), pill = $("pagePill");
   var acts = $("pageActions"), nw = $("newWrap");
-  var unread = notifyState.unread || 0, mentions = notifyState.mentions || 0, total = notifyState.total || 0;
+  var unread = notifyState.unread || 0, mentions = notifyState.mentions || 0;
   var ws = (rt.currentWs && rt.currentWs.name) || "";
   if(titleEl) titleEl.textContent = "消息中心";
   if(sub){
-    sub.textContent = (ws ? ws + " / " : "") + (notifyState.error
-      ? "通知暂时无法加载，请稍后重试"
-      : (unread
-        ? ("未读 " + unread + " 中包含提及 " + mentions + " · 顶栏铃铛只显示最近 5 条，完整记录在这里")
-        : ("已全部读完，共 " + total + " 条 · 顶栏铃铛只显示最近 5 条，完整记录在这里")));
+    /* 副标题只放定位（空间名）；未读/提及等状态统一进 pagePill，避免同屏重复计数 */
+    sub.innerHTML = notifyState.error
+      ? esc("通知暂时无法加载，请稍后重试")
+      : (ws ? esc(ws) : "") + caliberMarkHTML("messages.bell", false, "查看顶栏铃铛与未读口径");
   }
   if(pill){
     pill.hidden = !unread || notifyState.error;
-    pill.textContent = unread ? ("未读 " + (unread > 99 ? "99+" : unread)) : "";
+    pill.textContent = unread ? ("未读 " + (unread > 99 ? "99+" : unread) + " · 提及 " + mentions) : "";
   }
   if(acts){
     acts.innerHTML = '<button class="btn" type="button" data-msg-prefs>通知偏好</button>'
@@ -370,18 +383,21 @@ function renderMessagesPage(){
   var body = isDue
     ? dueGroupsHTML()
     : msgPageListHTML();
-  /* 标题与面包屑已由顶栏承担，正文只留状态行：未读数、总数与铃铛口径说明 */
-  var headSub = notifyState.error
-    ? "通知暂时无法加载，请稍后重试"
-    : (unread ? '<span class="msg-unread"><i></i>未读 ' + unread + '</span>' : '')
-      + (unread ? "提及 " + mentions + " 条" : "已全部读完，共 " + total + " 条")
-      + ' · 顶栏铃铛只显示最近 5 条，完整记录在这里';
+  /* 桌面由页头承担状态；手机页头收起，这里只留一行「未读 · 提及」与两个动作。
+     铃铛口径收进 ?，不再用副标题长句重复计数 */
   var head = '<div class="msg-page-head">'
     + '<div class="msg-page-txt"><span class="msg-page-sub">'
-      + headSub + '</span></div>'
-    + '<div class="manager-actions"><button class="btn sm" type="button" data-msg-prefs>通知偏好</button>'
+      + (notifyState.error
+        ? '<span class="msg-sub-text">通知暂时无法加载，请稍后重试</span>'
+        : (unread
+          ? '<span class="msg-unread"><i></i>未读 ' + unread + ' · 提及 ' + mentions + '</span>'
+          : '<span class="msg-sub-text">已全部读完</span>') + caliberMarkHTML("messages.bell", false, "查看顶栏铃铛与未读口径"))
+      + '</span></div>'
+    + '<div class="manager-actions"><button class="btn sm" type="button" data-msg-prefs aria-label="通知偏好" title="通知偏好">'
+      + icon("bell", 14) + '<span class="msg-act-label">通知偏好</span></button>'
       /* 没有未读时不摆一个永远点不动的按钮：页头已写明「已全部读完」 */
-      + (unread > 0 && !notifyState.error ? '<button class="btn sm" type="button" data-ap-readall>全部标为已读</button>' : '') + '</div></div>';
+      + (unread > 0 && !notifyState.error ? '<button class="btn sm" type="button" data-ap-readall aria-label="全部标为已读" title="全部标为已读">'
+        + icon("check", 14) + '<span class="msg-act-label">全部标为已读</span></button>' : '') + '</div></div>';
   var mainHead = '<div class="msg-main-head"><b>' + scopeLabel + '</b>'
     + (!isDue ? '<div class="msg-chips">' + msgTypeChips() + '</div>' : '<span class="msg-hint">逾期 / 今天到期 / 3 天内 · 点一条打开工作项</span>')
     + (!isDue ? '<span class="msg-hint">' + (rt.noticeFilter === "unread"

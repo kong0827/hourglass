@@ -50,10 +50,11 @@ public final class AiDomains {
                 "version.desc", "case.steps", "describe.continue", "reqdoc.selection", "release.fix", "draft.adjust");
         put(map, COMPOSE, "demand.prd", "reqdoc.summary", "reqdoc.testcases", "reqdoc.split",
                 "reqdoc.selection_tasks", "demand.split", "reqdoc.toc", "reqdoc.compose",
-                "reqdoc.refresh", "release.summary", "report.weekly", "report.team_draft",
-                "report.investment", "report.portfolio");
+                "reqdoc.refresh", "release.summary", "release.notice", "report.weekly", "report.team_draft",
+                "report.investment", "report.portfolio", "project.digest");
         put(map, ATTRIBUTION, "reqdoc.audit", "reqdoc.ask", "reqdoc.comment_summary", "case.audit",
-                "plan.audit", "demand.comment_summary", "task.comment_summary");
+                "plan.audit", "demand.comment_summary", "task.comment_summary",
+                "access.explain", "bug.triage", "doc.search");
         put(map, GOVERNANCE, "governance.attribute");
         CAPABILITY_DOMAIN = Collections.unmodifiableMap(map);
     }

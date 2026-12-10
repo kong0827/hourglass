@@ -925,6 +925,12 @@ button.manager-overload-note:hover{border-color:var(--warning);}
 .pf-vstat.danger b{color:var(--danger-fg);}
 .pf-vstat.warn b{color:var(--warning-fg);}
 .pf-vstat:hover>b{color:var(--primary-fg);}
+/* 结论条底部口径说明：负载是「全周期」，成员负载页默认「本周」看计时，两处给互相入口 */
+.pf-v-note{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;
+  border-top:1px dashed var(--border);font-size:12px;line-height:18px;color:var(--text-3);}
+.pf-v-note>span{min-width:0;}
+.pf-v-note .btn{flex:0 0 auto;height:26px;font-size:12px;color:var(--text-2);}
+@media(max-width:639.5px){.pf-v-note{flex-wrap:wrap;}.pf-v-note .btn{width:100%;justify-content:center;}}
 .pf-at-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;}
 .pf-at-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border-radius:var(--r-pill);
   border:1px solid var(--border);background:var(--surface);font:inherit;font-size:11.5px;color:var(--text-2);cursor:pointer;}

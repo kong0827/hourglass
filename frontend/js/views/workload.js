@@ -15,6 +15,10 @@ import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-h
 import { caliberHTML, downloadCsv, fmtDate, fmtHours, loadBarHTML, taskStatusName } from "./manager-shared.js";
 import { mountSingleScope } from "../core/project-scope-selector.js";
 
+/* 负载阈值只在这里定义：工具条状态、成员徽标与口径说明共用，避免各处出现 100/85 魔法数。
+   必须放在 registerHelp 之前 —— 口径说明在模块加载时就会读取这两个值。 */
+var LOAD_OVER_PCT = 100, LOAD_HOT_PCT = 85;
+
 registerHelp({
   "workload.remaining": {
     title:"待完成预估",
@@ -33,7 +37,7 @@ registerHelp({
       ["缺口 / 余量", "缺口 = 待完成 − 调整后容量，表示到截止日前还差多少工时；余量 = 调整后容量 − 待完成，表示还有多少可排。负数是缺口，正数是余量。", "warn"],
       ["测试待完成", "测试负责人名下的待测试 / 测试中工作项，按 max(0, 测试预估 − 测试窗口内已计工时) 计算；没填测试预估按 0 计。测试窗口从开始测试到测试结束，进行中的一轮暂不结算。", "info"],
       ["容量窗口", "从今天到该成员未完成工作项（含待测试 / 测试中）的最晚截止日，按真实工作日数；没有截止日按 5 个真实工作日，至少 1 天、最多按一个月（默认 22 个工作日，可在配置文件调整）算。窗口只折算容量，不代表工作项必须在该截止日前做完。", "info"],
-      ["状态阈值", "大于 100% 为超载；85%–100% 为接近满载；低于 85% 为正常；没有在手工作项时为空闲。", "warn"],
+      ["状态阈值", "大于 " + LOAD_OVER_PCT + "% 为超载；" + LOAD_HOT_PCT + "%–" + LOAD_OVER_PCT + "% 为接近满载；低于 " + LOAD_HOT_PCT + "% 为正常；没有在手工作项时为空闲。", "warn"],
       ["已计工时", "按计时开始日期落在所选工时区间统计；本周口径换周即清零，和负载不是同一个窗口。", "mute"],
       ["工时区间", "顶部可选本周、上周、近30天、本月；区间只改变工时统计，负载与容量仍按待完成预估和截止日计算。", "info"]
     ]
@@ -198,15 +202,18 @@ function workloadFiltersHTML(){
 }
 function workloadPageActionsHTML(){
   var disabled = loading || !cache ? ' disabled' : '';
-  return '<button class="btn" type="button" data-load-export' + disabled + '>' + icon("download", 14) + '导出 CSV</button>'
+  return '<button class="btn" type="button" data-workload-portfolio title="回到组合概览看全周期超载">' + icon("stats", 14) + '看全周期</button>'
+    + '<button class="btn" type="button" data-load-export' + disabled + '>' + icon("download", 14) + '导出 CSV</button>'
     + fullscreenButtonHTML();
 }
-/* 页头按原型：H1=成员负载，导出与全屏在标题行右端；手机页头折叠时退回工具条按钮 */
+/* 页头按原型：H1=成员负载，导出与全屏在标题行右端；手机页头折叠时退回工具条按钮。
+   副标题写明当前工时窗口与负载口径 —— 同一页上两种时间口径最容易混。 */
 function syncWorkloadPageHead(){
   if(document.body.dataset.view !== "workload") return;
   var title = $("pageTitleText"), sub = $("pageSub"), acts = $("pageActions"), nw = $("newWrap");
+  var range = periodRange(period);
   if(title) title.textContent = "成员负载";
-  if(sub) sub.textContent = "负载按待完成预估 · 工时按时间范围";
+  if(sub) sub.textContent = "工时 " + range.label + " " + fmtDate(range.from) + "–" + fmtDate(range.to) + " · 负载按未完成工时 ÷ 至最晚截止日产能（全周期）";
   if(acts){ acts.innerHTML = workloadPageActionsHTML(); acts.hidden = false; }
   if(nw) nw.hidden = true;
   document.title = "成员负载 · 沙漏";
@@ -218,6 +225,7 @@ function workloadToolbar(){
     + '<button type="button" data-load-mode="person" aria-pressed="' + (viewMode === 'person') + '"' + disabled + '>按人</button>'
     + '<button type="button" data-load-mode="week" aria-pressed="' + (viewMode === 'week') + '"' + disabled + '>按周</button>'
     + '</div><div class="manager-actions manager-actions-mobile">'
+    + '<button class="btn sm" type="button" data-workload-portfolio>' + icon("stats", 13) + ' 看全周期</button>'
     + '<button class="btn sm" type="button" data-load-export' + disabled + '>' + icon("download", 13) + ' 导出当前范围 CSV</button>'
     + fullscreenButtonHTML() + '</div></div>' + workloadFiltersHTML() + '</div>';
 }
@@ -317,7 +325,7 @@ function mergeWorkloadData(parts){
     m.capacityMinutes = m.workdays * perDay;
     m.capacityGapMinutes = m.capacityMinutes - m.loadRemainingMinutes;
     m.loadPct = m.capacityMinutes > 0 ? Math.round(m.loadRemainingMinutes * 100 / m.capacityMinutes) : 0;
-    m.overloaded = m.loadPct > 100;
+    m.overloaded = m.loadPct > LOAD_OVER_PCT;
     var total = m.projects.reduce(function(s,p){ return s + (Number(p.remainingMinutes) || 0); },0);
     m.projects.forEach(function(p){
       p.sharePct = total ? Math.round((Number(p.remainingMinutes) || 0) / total * 100) : 0;
@@ -508,8 +516,8 @@ function testRefCounts(refs, reqId){
 function memberStatus(m, counts){
   if(!(m.tasks || []).length && !(m.testTaskRefs || []).length) return "idle";
   var pct = Number(m.loadPct) || 0;
-  if(pct > 100 || m.overloaded) return "over";
-  if(pct >= 85) return "hot";
+  if(pct > LOAD_OVER_PCT || m.overloaded) return "over";
+  if(pct >= LOAD_HOT_PCT) return "hot";
   return "ok";
 }
 function memberProjectList(m){
@@ -1272,6 +1280,7 @@ if($("workloadBody")) $("workloadBody").addEventListener("click", function(e){
     return;
   }
   if(e.target.closest("[data-workload-clear]")){ resetMemberFilters(); return; }
+  if(e.target.closest("[data-workload-portfolio]")){ window.dispatchEvent(new CustomEvent("ds:route-go", { detail:{ view:"portfolio" } })); return; }
   if(e.target.closest("[data-member-reset]")){ ui.q = ""; ui.status = ""; ui.shown = LIST_PAGE; renderRosterOnly(); return; }
   if(e.target.closest("[data-load-export]")){ exportWorkloadScope(); return; }
   if(e.target.closest("[data-empty-action]")){ loadWorkload(); return; }
@@ -1361,6 +1370,7 @@ if($("workloadBody")) $("workloadBody").addEventListener("keydown", function(e){
 /* 页头的导出按钮与工具条里的是同一动作；手机页头折叠时只剩工具条那份 */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
   if(document.body.dataset.view !== "workload") return;
+  if(e.target.closest("[data-workload-portfolio]")){ window.dispatchEvent(new CustomEvent("ds:route-go", { detail:{ view:"portfolio" } })); return; }
   if(e.target.closest("[data-load-export]")) exportWorkloadScope();
 });
 

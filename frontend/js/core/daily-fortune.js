@@ -6,7 +6,7 @@
  */
 
 import { $ } from "./dom.js";
-import { toast } from "./ui.js";
+import { toast, esc } from "./ui.js";
 import { rt } from "./state.js";
 import {
   isoDate, isFoolDay, pairOfDate, pickFortune, normalizeSignals, statFor, chipsFor, actionFor
@@ -355,7 +355,7 @@ export function fortuneAction(action, el){
   if(action === "fest-try"){ enableFestivalToday(); return; }
 }
 
-/* ==================== 右下角轻卡 ==================== */
+/* ==================== 页头下方可折叠沙签条 ==================== */
 function canShowCard(m){
   if(!pref.on || !pref.card || !m) return false;
   if(document.hidden) return false;
@@ -364,6 +364,12 @@ function canShowCard(m){
   if(Date.now() < pref.snoozeUntil) return false;
   if(m.focus.active) return false;
   return true;
+}
+/* VIS-2：沙签不再浮在正文上，而是塞进「我的工作」页头下方，默认收起成一行 */
+function ensureInlineSlot(card){
+  var page = document.querySelector("#view-mine .mw-page");
+  if(!page || card.parentNode === page) return;
+  page.insertBefore(card, document.getElementById("mineCatchup") || page.firstChild);
 }
 function hideCard(){
   var card = $("dfCard");
@@ -379,20 +385,30 @@ function renderCard(){
   var now = new Date();
   var m = todayFortune(now);
   if(!canShowCard(m)){ hideCard(); return; }
+  ensureInlineSlot(card);
+  /* 沙签是辅助卡：卡内按钮一律中性，不与页级「新建」争主操作（VIS-1） */
   var action = m.action.act === "focus"
-    ? '<button class="btn primary sm" type="button" data-df="focus">开始 25 分钟</button>'
-    : '<button class="btn primary sm" type="button" data-df="go">' + m.action.label + '</button>' +
+    ? '<button class="btn sm" type="button" data-df="focus">开始 25 分钟</button>'
+    : '<button class="btn sm" type="button" data-df="go">' + m.action.label + '</button>' +
       '<button class="btn ghost sm" type="button" data-df="focus">开始 25 分钟</button>';
   card.innerHTML =
-    '<button class="df-x" type="button" data-df="dismiss" aria-label="今天不再显示">×</button>' +
-    '<div class="df-kick"><span class="df-seal" aria-hidden="true">签</span>' +
-      '今日沙签 · ' + dateShort(m.date) + ' ' + weekOf(m.date) + '</div>' +
-    (m.fool ? '<div class="df-fool">愚人节特别版 · 宜忌互换，别当真</div>' : '') +
-    '<div class="df-yi"><b>宜</b>' + m.yi + '</div>' +
-    '<div class="df-ji"><b>忌</b>' + m.ji + '</div>' +
-    '<div class="df-stat">' + m.stat + '</div>' +
-    '<div class="df-foot">' + action +
-      '<button class="df-later" type="button" data-df="later">稍后</button></div>';
+    '<details class="df-det">' +
+      '<summary class="df-head">' +
+        '<span class="df-seal" aria-hidden="true">签</span>' +
+        '<span class="df-kick">今日沙签 · ' + dateShort(m.date) + ' ' + weekOf(m.date) + '</span>' +
+        '<span class="df-peek">宜 ' + esc(m.yi) + '</span>' +
+        '<span class="df-caret" aria-hidden="true">▾</span>' +
+      '</summary>' +
+      '<div class="df-body">' +
+        (m.fool ? '<div class="df-fool">愚人节特别版 · 宜忌互换，别当真</div>' : '') +
+        '<div class="df-yi"><b>宜</b>' + m.yi + '</div>' +
+        '<div class="df-ji"><b>忌</b>' + m.ji + '</div>' +
+        '<div class="df-stat">' + m.stat + '</div>' +
+        '<div class="df-foot">' + action +
+          '<button class="df-later" type="button" data-df="later">稍后</button>' +
+          '<button class="df-later" type="button" data-df="dismiss">今天不再显示</button></div>' +
+      '</div>' +
+    '</details>';
   if(card.hidden){
     card.hidden = false;
     if(window.requestAnimationFrame){

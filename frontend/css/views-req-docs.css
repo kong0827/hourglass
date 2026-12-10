@@ -2698,6 +2698,17 @@ body.doc-cmt-open .ai-fab{display:none;}
    2026-12-09 起阅读态改为与列表打开的文档页同一套：52px 工具条、30px 标题 + 属性行、
    无描边白页；C 的 22px 紧凑标题与同行 meta 已回退（见下方「阅读页对齐文档页」）。 */
 body.doc-reader-open .pagehead{display:none;}
+/* READ-1：阅读态把低频操作收进「更多」，列表工具条压回一行；段标签只在列表态保留 */
+body.doc-reader-open .reqdoc-listpage > .page-toolbar .sv-seg-label{display:none;}
+.rd-toolbar-more{position:relative;display:inline-flex;flex:0 0 auto;}
+.rd-toolbar-more>summary{list-style:none;cursor:pointer;user-select:none;white-space:nowrap;}
+.rd-toolbar-more>summary::-webkit-details-marker{display:none;}
+.rd-toolbar-more[open]>summary{background:var(--surface-hover);color:var(--text);}
+.rd-toolbar-more .rd-toolbar-more-menu{min-width:184px;left:auto;right:0;top:calc(100% + 6px);}
+.rd-toolbar-more .rd-toolbar-more-menu .btn,
+.rd-toolbar-more .rd-toolbar-more-menu .views-menu-wrap > .btn{width:100%;justify-content:flex-start;height:32px;padding:0 10px;font-size:12.5px;}
+.rd-toolbar-more .rd-toolbar-more-menu .views-menu-wrap{position:static;display:block;width:100%;}
+.rd-toolbar-more .rd-toolbar-more-menu [data-view-fullscreen]{width:100%;justify-content:flex-start;height:32px;}
 .rrd-bar-back{flex:0 0 auto;width:28px;height:28px;display:grid;place-items:center;padding:0;
   border:0;border-radius:7px;background:transparent;color:var(--text-3);cursor:pointer;}
 .rrd-bar-back:hover{background:var(--surface-hover);color:var(--text);}

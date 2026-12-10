@@ -32,6 +32,16 @@ public final class AiIntents {
     public static final String INVESTMENT = "feature:investment";
     public static final String PORTFOLIO = "feature:portfolio";
     public static final String RELEASE_SUMMARY = "feature:release_summary";
+    /** 发布通知：按交付说明事实生成一段可直接发群的通知 */
+    public static final String RELEASE_NOTICE = "feature:release_notice";
+    /** 权限说明：解释成员在空间 / 项目里的角色、可见与可写来源 */
+    public static final String ACCESS_EXPLAIN = "feature:access_explain";
+    /** 项目周报摘要：项目健康 + 需求缺口 + 测试覆盖 + 风险合成一段 */
+    public static final String PROJECT_DIGEST = "feature:project_digest";
+    /** 缺陷分诊：按严重度、逾期与阻塞给出处理顺序 */
+    public static final String BUG_TRIAGE = "feature:bug_triage";
+    /** 跨文档检索：在可见文档里按关键词检索并带章节引用 */
+    public static final String DOC_SEARCH = "feature:doc_search";
     /** 发布记录 / 工作台被校验拦住时，按报错与候选清单给出可确认的字段修正 */
     public static final String RELEASE_FIX = "feature:release_fix";
     public static final String DRAFT_ACCEPTANCE = "draft:acceptance";

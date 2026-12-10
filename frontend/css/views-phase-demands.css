@@ -874,6 +874,22 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 .bkl-more:hover{background:var(--surface);color:var(--primary-fg);border-color:var(--primary-border);}
 .dem-more-row td{padding:10px;text-align:center;}
 .dem-more-row .btn{min-width:220px;}
+/* 需求池列表：操作列固定在右侧，横向滚动时仍可达；组头行不参与固定 */
+.dem-pool-wrap{position:relative;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.dem-pool-table tbody tr:not(.dem-group-row) > td:last-child,
+.dem-pool-table thead th:last-child{
+  position:sticky;right:0;z-index:1;background:var(--surface);
+  box-shadow:-8px 0 10px -8px rgba(15,23,42,.22);
+}
+.dem-pool-table thead th:last-child{background:var(--tbl-head);z-index:3;}
+.dem-pool-table tbody tr:hover > td:last-child{background:var(--surface-hover);}
+.dem-pool-table tbody tr:not(.dem-group-row) > td:first-child,
+.dem-pool-table thead th:first-child{position:sticky;left:0;z-index:1;background:var(--surface);}
+.dem-pool-table thead th:first-child{background:var(--tbl-head);z-index:3;}
+.dem-pool-table tbody tr:hover > td:first-child{background:var(--surface-hover);}
+.dem-tbl-hint{padding:6px 2px 0;font-size:12px;color:var(--text-3);}
+/* 需求池的「二级/排序」在工具行左侧：沿用看板的右对齐会从左边溢出 390 视口，改为左对齐 */
+.dem-display .board-display-menu{left:0;right:auto;}
 /* 列头与原型 .kcol-head 一致：不套主色胶囊，让每个状态的圆点自己承担颜色；
    点击进入工作页仍保留 hover 主色与 ↗ 提示 */
 .bkl-title-link{min-height:30px;padding:2px 4px;border:0;border-radius:var(--r-sm);background:none;color:var(--text);cursor:pointer;}

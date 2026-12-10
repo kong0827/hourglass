@@ -1,6 +1,7 @@
 /* views/demands · 需求池：五态看板、主状态工作页与交付证据派生阶段 */
 
 import { API } from "../core/api.js";
+import { get as aiCapability } from "../core/ai-actions.js";
 import { runPageCapability } from "../core/ai-field.js";
 import { AIProgress, aiApplyFailText, aiErrorText as aiErrMsg, aiUsageText } from "../core/ai-progress.js";
 import { mountDraftBoard } from "../core/ai-draft-board.js";
@@ -1011,6 +1012,20 @@ function demandMenuItems(d, opts){
   if(canWriteDemand(d) && !isClosedDemand(d)){
     out.push({ act: "edit", label: "编辑" });
   }
+  /* 需求池清单/看板行（opts.list）的 AI 入口：详情页有专用按钮，这里只给行菜单；
+     按注册表置灰给原因，点击仍走详情页同一套流程（先开详情再自动发起） */
+  if(opts && opts.list && canWriteDemand(d)){
+    if(!isClosedDemand(d) && d.status !== "done"){
+      var splitCap = aiCapability("demand.split");
+      out.push({ act: "ai-split", label: "AI 拆工作项", cap: "demand.split",
+        off: !!splitCap && splitCap.available === false,
+        reason: (splitCap && splitCap.unavailableReason) || "" });
+    }
+    var prdCap = aiCapability("demand.prd");
+    out.push({ act: "ai-prd", label: "生成需求文档", cap: "demand.prd",
+      off: !!prdCap && prdCap.available === false,
+      reason: (prdCap && prdCap.unavailableReason) || "" });
+  }
   if(canReviewDemand(d)){
     if(d.status === "pass") out.push({ act: "unpass", label: "撤回评审" });
   }
@@ -1046,7 +1061,7 @@ function demandActs(d, opts){
     if(d.status === "pass") acts += '<button class="' + cls + '" type="button" data-dem-plan="' + esc(d.id) + '">排期进入版本</button>';
     if(isClosedDemand(d) && d.closeReason !== "rej" && d.status !== "rej") acts += '<button class="btn sm" type="button" data-dem-restore="' + esc(d.id) + '">恢复至' + esc(restoreTargetName(d)) + '</button>';
   }
-  if(demandMenuItems(d).length){
+  if(demandMenuItems(d, { list:true }).length){
     acts += '<button class="btn sm ghost" type="button" data-dem-menu-btn="' + esc(d.id) +
       '" aria-haspopup="true" aria-expanded="false" title="更多操作">更多</button>';
   }
@@ -1054,13 +1069,17 @@ function demandActs(d, opts){
 }
 function openDemandRowMenu(anchor, d){
   if(!anchor || !d) return;
-  var items = demandMenuItems(d);
+  var items = demandMenuItems(d, { list:true });
   if(!items.length) return;
   var menu = document.createElement("div");
   menu.className = "menu";
   menu.style.minWidth = "140px";
   menu.innerHTML = items.map(function(it){
-    return '<button class="menu-item' + (it.danger ? " danger" : "") + '" type="button" data-dem-menu="' + it.act + '">' + esc(it.label) + '</button>';
+    var off = !!it.off;
+    return '<button class="menu-item' + (it.danger ? " danger" : "") + (off ? " is-off" : "") + '" type="button" data-dem-menu="' + it.act + '"'
+      + (it.cap ? ' data-ai-cap="' + esc(it.cap) + '"' : "")
+      + (off ? ' data-ai-off="' + esc(it.reason || "当前不可用") + '" aria-disabled="true"' : "")
+      + '>' + esc(it.label) + '</button>';
   }).join("");
   UI.openPop(menu, anchor, { onClose: function(){ menu.remove(); } });
   menu.addEventListener("click", function(e){
@@ -1074,6 +1093,8 @@ function openDemandRowMenu(anchor, d){
     else if(b.dataset.demMenu === "cancel") cancelDemand(d.id);
     else if(b.dataset.demMenu === "edit") openDemandDialog(d);
     else if(b.dataset.demMenu === "del") deleteDemand(d.id);
+    else if(b.dataset.demMenu === "ai-split") openDemandSplitById(d.id);
+    else if(b.dataset.demMenu === "ai-prd") aiPrdById(d.id);
   });
   var first = menu.querySelector(".menu-item");
   if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
@@ -3317,12 +3338,21 @@ function initDemSmartBar(){
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-dem-group aria-label="分组方式">' +
         '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
         '<option value="set">按项目集</option><option value="project">按项目</option><option value="kind">按类型</option></select></label>' +
-      '<label class="smart-view-control"><span>二级</span><select class="mini-select" data-dem-subgroup aria-label="二级分组方式">' +
-        '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
-        '<option value="set">按项目集</option><option value="project">按项目</option><option value="kind">按类型</option></select></label>' +
-      '<label class="smart-view-control"><span>排序</span><select class="mini-select" data-dem-sort aria-label="排序方式">' +
-        '<option value="default">默认排序</option><option value="rank">手动排序</option><option value="priority">按优先级</option>' +
-        '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select></label>' +
+      '<details class="gantt-more dem-display" id="demListDisplay">' +
+        '<summary class="btn sm ghost mine-display-summary" title="二级分组与排序">' +
+          icon("settings", 13) + ' 二级/排序' + icon("caretDown", 12) +
+        '</summary>' +
+        '<div class="menu popover board-display-menu">' +
+          '<div class="mine-display-head">显示设置<span>需求池</span></div>' +
+          '<label class="gantt-more-row"><span class="gantt-more-label">二级</span><select class="mini-select" data-dem-subgroup aria-label="二级分组方式">' +
+            '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
+            '<option value="set">按项目集</option><option value="project">按项目</option><option value="kind">按类型</option></select></label>' +
+          '<label class="gantt-more-row"><span class="gantt-more-label">排序</span><select class="mini-select" data-dem-sort aria-label="排序方式">' +
+            '<option value="default">默认排序</option><option value="rank">手动排序</option><option value="priority">按优先级</option>' +
+            '<option value="expect">按期望交付</option><option value="wsjf">按 WSJF</option><option value="created">按提交时间</option></select></label>' +
+          '<div class="mine-display-note">二级分组只在分组之后生效；排序决定同一组内的先后。</div>' +
+        '</div>' +
+      '</details>' +
       '<span class="smart-view-spacer"></span>' +
     '</div>' +
     '<div class="dem-active-filters" data-dem-active-filters hidden>' +
@@ -3859,11 +3889,25 @@ function renderDemandTable(){
       '<button class="btn sm" type="button" data-dem-more="table">加载更多（已加载 ' +
       demands.length + ' / 共 ' + demandTotal + ' 条）</button></td></tr>';
   }
-  demandBody.innerHTML = '<section class="manager-panel"><div class="tbl-wrap"><table class="manager-tbl">'
+  demandBody.innerHTML = '<section class="manager-panel"><div class="tbl-wrap dem-pool-wrap"><table class="manager-tbl dem-pool-table">'
     + '<thead><tr><th class="dem-pick-col"><input type="checkbox" data-dem-check-all aria-label="全选当前视图"></th>'
     + cols.map(function(k){ return '<th' + (numCols[k] ? ' class="num"' : '') + '>' + esc(labels[k] || k) + '</th>'; }).join("") + '<th>操作</th></tr></thead>'
     + '<tbody>' + body + '</tbody></table></div></section>';
+  syncDemTableHint();
   syncDemCheckboxes();
+}
+/* 表格横向有隐藏列时给一句滚动提示：否则用户只看到被裁的半列，以为没有更多 */
+function syncDemTableHint(){
+  var wrap = demandBody && demandBody.querySelector(".dem-pool-wrap");
+  if(!wrap) return;
+  var old = wrap.parentNode && wrap.parentNode.querySelector(".dem-tbl-hint");
+  var need = wrap.scrollWidth > wrap.clientWidth + 2;
+  if(!need){ if(old) old.parentNode.removeChild(old); return; }
+  if(old) return;
+  var hint = document.createElement("div");
+  hint.className = "dem-tbl-hint";
+  hint.textContent = "表格可左右滑动，操作列固定在右侧";
+  wrap.parentNode.insertBefore(hint, wrap.nextSibling);
 }
 
 /* ---------- 甘特渲染（阶段区间；并行阶段分 lane，缺口用虚线） ---------- */

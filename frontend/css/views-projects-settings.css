@@ -432,6 +432,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 .chart .bars .bar{
   position:relative;display:flex;align-items:flex-end;justify-content:center;
   height:100%;width:20px;max-width:40%;min-width:0;
+  /* ANA-1：.bar 是通用进度条的类名，这里只当柱子的定位容器用，不能继承灰色轨道和圆角 */
+  background:none;border-radius:0;overflow:visible;
 }
 .chart .bars .bar i{display:block;width:100%;min-height:2px;border-radius:var(--r-xs) var(--r-xs) 0 0;}
 .chart .bars .bar b{

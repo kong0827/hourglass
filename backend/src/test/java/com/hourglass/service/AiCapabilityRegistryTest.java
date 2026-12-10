@@ -58,6 +58,64 @@ class AiCapabilityRegistryTest {
         assertThrows(IllegalArgumentException.class, () -> AiCapabilityRegistry.find("reqdoc.missing"));
     }
 
+    /** 上下文卫生：注册表声明的每个页面上下文都至少被一个能力挂载，能力也不得挂未声明的上下文 */
+    @Test
+    void everyDeclaredContextIsUsedBySomeCapability() {
+        Set<String> declared = new HashSet<String>(Arrays.asList(
+                AiCapabilityRegistry.CTX_REQDOC_READER, AiCapabilityRegistry.CTX_REQDOC_EDITOR,
+                AiCapabilityRegistry.CTX_REQDOC_NEW, AiCapabilityRegistry.CTX_DEMAND_DETAIL,
+                AiCapabilityRegistry.CTX_DEMAND_FORM, AiCapabilityRegistry.CTX_DEMAND_LIST,
+                AiCapabilityRegistry.CTX_DEFECT_LIST, AiCapabilityRegistry.CTX_TASK_DRAWER,
+                AiCapabilityRegistry.CTX_TASK_LIST, AiCapabilityRegistry.CTX_VERSION_DRAWER,
+                AiCapabilityRegistry.CTX_CASE_DRAWER, AiCapabilityRegistry.CTX_CASE_LIST,
+                AiCapabilityRegistry.CTX_PLAN_DETAIL, AiCapabilityRegistry.CTX_RELEASE_DETAIL,
+                AiCapabilityRegistry.CTX_REPORT_WEEKLY, AiCapabilityRegistry.CTX_REPORT_INVESTMENT,
+                AiCapabilityRegistry.CTX_REPORT_PORTFOLIO, AiCapabilityRegistry.CTX_GOVERNANCE,
+                AiCapabilityRegistry.CTX_GLOBAL));
+        Set<String> used = new HashSet<String>();
+        for (AiCapability c : AiCapabilityRegistry.all()) {
+            used.addAll(c.getContexts());
+        }
+        for (String ctx : declared) {
+            assertTrue(used.contains(ctx), "上下文没有能力挂载：" + ctx);
+        }
+        Set<String> undeclared = new HashSet<String>(used);
+        undeclared.removeAll(declared);
+        assertTrue(undeclared.isEmpty(), "能力挂载了未声明的上下文：" + undeclared);
+    }
+
+    /** 治理建议只在治理入口出现；global 只留给助手这类真正的全页能力 */
+    @Test
+    void governanceHasItsOwnContextAndGlobalStaysAssistantOnly() {
+        AiCapability gov = AiCapabilityRegistry.find("governance.attribute");
+        assertTrue(gov.getContexts().contains(AiCapabilityRegistry.CTX_GOVERNANCE));
+        assertFalse(gov.getContexts().contains(AiCapabilityRegistry.CTX_GLOBAL),
+                "治理建议不应再挂在 global 上");
+        assertTrue(AiCapabilityRegistry.find("assistant.chat")
+                .getContexts().contains(AiCapabilityRegistry.CTX_GLOBAL));
+    }
+
+    /** 需求池列表行也能发起拆解与需求文档：与详情页共用同一批能力 */
+    @Test
+    void demandListRowsShareDetailCapabilities() {
+        AiCapability split = AiCapabilityRegistry.find("demand.split");
+        assertTrue(split.getContexts().contains(AiCapabilityRegistry.CTX_DEMAND_LIST),
+                "需求池行菜单应能发起拆解");
+        assertTrue(split.getContexts().contains(AiCapabilityRegistry.CTX_DEMAND_DETAIL));
+        assertTrue(AiCapabilityRegistry.find("demand.prd")
+                .getContexts().contains(AiCapabilityRegistry.CTX_DEMAND_LIST));
+    }
+
+    /** 缺陷清单有自己的分诊入口：bug.triage 必须挂在 defect.list 上，缺陷详情不另设上下文 */
+    @Test
+    void defectListGetsItsOwnTriageEntry() {
+        assertTrue(AiCapabilityRegistry.find("bug.triage")
+                .getContexts().contains(AiCapabilityRegistry.CTX_DEFECT_LIST),
+                "缺陷清单应能发起分诊");
+        assertTrue(AiCapabilityRegistry.find("bug.triage")
+                .getContexts().contains(AiCapabilityRegistry.CTX_TASK_LIST));
+    }
+
     /** 阅读页 AI 菜单：目录整理与评论总结在阅读态也要出，选区动作覆盖总结 */
     @Test
     void docReaderMenuOffersTocAndCommentSummary() {

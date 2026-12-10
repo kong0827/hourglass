@@ -18,7 +18,7 @@ var data = null, versions = [], records = [], recordsByVersion = {};
 var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null;
-var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: false };
+var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: true };
 var lastSetId = "";
 var LOCAL_KEY = "hg.setVersions.set";
 var TAB_KEYS = ["versions", "plans", "records"];
@@ -299,9 +299,18 @@ function todayStr(){
   var d = new Date();
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
+/* 全空版本：没有工作项、需求、发布计划、发布记录，也没被卡点引用。
+   它只是占了一行，不该算「待处理」，状态也不该显示「进行中」（VER-1）。 */
+function isEmptyVersion(v){
+  var key = statusKey(v);
+  if(key === "released" || key === "closed" || key === "canceled" || key === "partial") return false;
+  return !covTaskCount(v) && !covDemandCount(v) && !covBlockedCount(v)
+    && !v.nextPlanAt && !(recordsByVersion[v.versionId] || []).length;
+}
 /* 待处理：还没收口（进行中/计划中/部分发布），且确实有卡点或已过期；
-   已发布/已关闭/已取消不再占「需要处理」的位置。 */
+   已发布/已关闭/已取消与全空版本不再占「需要处理」的位置。 */
 function needsAttention(v){
+  if(isEmptyVersion(v)) return false;
   var key = statusKey(v);
   if(key === "released" || key === "closed" || key === "canceled") return false;
   if(key === "partial") return true;
@@ -319,6 +328,8 @@ function statusKey(v){
 }
 function statusPill(v){
   if(statusKey(v) === "partial") return '<span class="tag tag-warning">部分发布</span>';
+  /* 没有任何内容的版本不装作「进行中」：给中性「尚未开始」，避免虚增在办数量 */
+  if(isEmptyVersion(v)) return '<span class="tag tag-ghost">尚未开始</span>';
   var meta = VERSION_STATUS_META[v.versionStatus] || VERSION_STATUS_META.planned;
   return '<span class="tag ' + meta.tone + '">' + esc(meta.name) + '</span>';
 }
@@ -418,6 +429,7 @@ function toolbarHTML(){
 
 function kpisHTML(summary){
   var active = versions.filter(function(v){
+    if(isEmptyVersion(v)) return false;
     var key = statusKey(v);
     return key === "active" || key === "partial";
   }).length;
@@ -668,10 +680,12 @@ function versionsTableHTML(rows){
     if(state.riskOnly) return emptyHTML("没有待处理的版本", "取消「只看待处理」或清除筛选后重试", "reset");
     return emptyHTML("没有匹配的版本", "调整覆盖项目、状态或搜索词后重试", "reset");
   }
+  var emptyRows = rows.filter(isEmptyVersion);
+  var mainRows = rows.filter(function(v){ return !isEmptyVersion(v); });
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:16%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:12%"><col style="width:8%"><col style="width:11%">'
     + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
-  rows.forEach(function(v){
+  mainRows.forEach(function(v){
     var cov = coverageOf(v);
     var tasks = covTaskCount(v), done = covDoneCount(v);
     var rc = readyCount(v), released = releasedCount(v);
@@ -704,7 +718,7 @@ function versionsTableHTML(rows){
       : v.targetDate ? "未排发布计划" : "未排计划";
     html += '<tr class="data" data-sv-row="' + esc(v.versionId) + '">'
       + '<td><button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
-      + '<div class="sv-sub">' + (cov.length > 1 ? '发布单元版本 · 主项目 ' + esc(projectName(v.reqId)) : '项目版本 · 单项目') + '</div></td>'
+      + '<div class="sv-sub">' + (cov.length > 1 ? '项目集版本 · 主项目 ' + esc(projectName(v.reqId)) : '项目版本 · 单项目') + '</div></td>'
       + '<td>' + chipsHTML(v) + '</td>'
       + '<td>' + statusPill(v) + '</td>'
       + '<td class="nowrap">' + tasks + ' 工作项<div class="sv-sub">' + covDemandCount(v) + ' 需求</div></td>'
@@ -722,6 +736,27 @@ function versionsTableHTML(rows){
       + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
       + '</span></td></tr>';
   });
+  /* 全空版本收进「空版本 (n)」折叠组：默认不出现，展开后每行把 5 个 0 值列合并成一句「尚未开始」 */
+  if(emptyRows.length){
+    html += '<tr class="sv-empty-toggle"><td colspan="9">'
+      + '<button class="link-btn sv-empty-toggle-btn" type="button" data-sv-empty-toggle aria-expanded="false">'
+      + '<span class="sv-empty-caret" aria-hidden="true">▸</span>空版本 ' + emptyRows.length + ' 个 · 未挂工作项、未排计划</button>'
+      + '</td></tr>';
+    emptyRows.forEach(function(v){
+      var cov = coverageOf(v);
+      var form = cov.length > 1 ? '项目集版本 · 主项目 ' + esc(projectName(v.reqId)) : '项目版本 · 单项目';
+      html += '<tr class="data sv-empty-row" data-sv-row="' + esc(v.versionId) + '">'
+        + '<td><button class="link-btn sv-vname" type="button" data-sv-open-version="' + esc(v.versionId) + '" title="打开版本详情页">' + esc(v.versionName) + '</button>'
+        + '<div class="sv-sub">' + form + '</div></td>'
+        + '<td>' + chipsHTML(v) + '</td>'
+        + '<td>' + statusPill(v) + '</td>'
+        + '<td colspan="5"><span class="sv-empty-hint">尚未开始 · 未挂工作项、未排发布计划</span></td>'
+        + '<td class="r"><span class="sv-row-acts">'
+        + '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
+        + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
+        + '</span></td></tr>';
+    });
+  }
   return html + '</tbody></table></div>';
 }
 
@@ -851,14 +886,14 @@ function openWhy(){
   ];
   openSheet(sheetShell({
     title:"为什么版本跟着项目集走",
-    sub:"从「每项目各建」到「一条版本覆盖一个发布单元」",
+    sub:"从「每项目各建」到「一条版本覆盖一个项目集」",
     body:'<div class="sv-why">'
       + '<div class="sv-why-nums">'
       + '<div class="box"><div class="k">现状 · 每项目各建版本</div><div class="v">20</div><div class="s">条版本 · 20 条发布记录</div></div>'
       + '<div class="arrow">→</div>'
-      + '<div class="box new"><div class="k">建议 · 发布单元级版本</div><div class="v">1</div><div class="s">条版本 · 1 条记录 · 覆盖 20 个项目</div></div>'
+      + '<div class="box new"><div class="k">建议 · 项目集版本</div><div class="v">1</div><div class="s">条版本 · 1 条记录 · 覆盖 20 个项目</div></div>'
       + '</div>'
-      + '<div class="sv-why-scroll"><table class="sv-cmp"><thead><tr><th>维度</th><th>现状：每项目各建版本</th><th>建议：发布单元级版本</th></tr></thead><tbody>'
+      + '<div class="sv-why-scroll"><table class="sv-cmp"><thead><tr><th>维度</th><th>现状：每项目各建版本</th><th>建议：项目集版本</th></tr></thead><tbody>'
       + rows.map(function(r){
           return '<tr><td>' + esc(r[0]) + '</td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td></tr>';
         }).join("")
@@ -944,7 +979,7 @@ function renderNewSheet(){
     + '<div class="field"><label for="svNvTarget">计划发布日</label><input id="svNvTarget" type="date" value="' + esc(nv.target) + '"></div>'
     + '<div class="field full"><label>覆盖项目 <span class="sv-sub">' + (isContainer(owner) ? "公共容器只承接版本，不作为交付项目" : "主项目会自动包含") + '</span></label>'
     + '<div class="sv-pick-group">'
-    + '<div class="sv-pick-head"><span>' + esc(setName(state.setId)) + ' · 发布单元</span>'
+    + '<div class="sv-pick-head"><span>' + esc(setName(state.setId)) + ' · 覆盖项目</span>'
     + '<span class="sv-sub">默认全选，可取消不参与本次发布的项目</span>'
     + '<span class="spacer"></span>'
     + '<span class="sv-pick-acts">'
@@ -960,7 +995,7 @@ function renderNewSheet(){
   var foot = '<div class="sheet-foot"><div class="hint">覆盖 <b data-sv-nv-count>' + count + '</b> 个项目 · 将创建 1 条版本</div>'
     + '<div class="spacer"></div><button class="btn" type="button" data-sv-close>取消</button>'
     + '<button class="btn primary" type="button" data-sv-nv-save' + (count ? '' : ' disabled') + '>创建版本</button></div>';
-  openSheet(sheetShell({ title:"新建发布单元版本", sub:setName(state.setId) + " · 1 条版本覆盖多个项目", body:body, foot:foot }), "#svNvName");
+  openSheet(sheetShell({ title:"新建项目集版本", sub:setName(state.setId) + " · 1 条版本覆盖多个项目", body:body, foot:foot }), "#svNvName");
 }
 function setName(id){
   var hit = sets().filter(function(s){ return s.id === id; })[0];
@@ -1182,7 +1217,7 @@ function renderDetailSheet(){
   var body = '<div class="sv-meta-grid">'
     + '<div><div class="sv-meta-k">状态</div><div class="sv-meta-v"><span class="tag ' + st.tone + '">' + esc(st.label) + '</span></div></div>'
     + '<div><div class="sv-meta-k">计划发布</div><div class="sv-meta-v">' + esc(v.targetDate || "未定") + '</div></div>'
-    + '<div><div class="sv-meta-k">版本形态</div><div class="sv-meta-v">' + (cov.length > 1 ? "发布单元版本" : "项目版本") + '</div></div>'
+    + '<div><div class="sv-meta-k">版本形态</div><div class="sv-meta-v">' + (cov.length > 1 ? "项目集版本" : "项目版本") + '</div></div>'
     + '<div><div class="sv-meta-k">主项目</div><div class="sv-meta-v">' + esc(projectName(v.reqId)) + '</div></div>'
     + '<div><div class="sv-meta-k">覆盖项目</div><div class="sv-meta-v">' + cov.length + ' 个</div></div>'
     + '<div><div class="sv-meta-k">版本范围</div><div class="sv-meta-v">' + tasks + ' 工作项 · ' + demands + ' 需求</div></div>'
@@ -1209,7 +1244,7 @@ function renderDetailSheet(){
     + '<div class="spacer"></div>' + actions.join("") + '</div>';
   openSheet(sheetShell({
     title:v.name,
-    sub:setName(state.setId) + " · " + (cov.length > 1 ? "发布单元版本" : "项目版本") + " · " + cov.length + " 个覆盖项目"
+    sub:setName(state.setId) + " · " + (cov.length > 1 ? "项目集版本" : "项目版本") + " · " + cov.length + " 个覆盖项目"
       + (v.targetDate ? " · " + v.targetDate : ""),
     body:body, foot:foot
   }));
@@ -1482,6 +1517,14 @@ function onHostClick(e){
   if(recBtn){ openRecord(recBtn.dataset.svRecordVersion, recBtn.dataset.svRecord); return; }
   var openVer = e.target.closest("[data-sv-open-version]");
   if(openVer){ openVersionPage(openVer.dataset.svOpenVersion); return; }
+  var emptyToggle = e.target.closest("[data-sv-empty-toggle]");
+  if(emptyToggle){
+    var tbl = emptyToggle.closest("table");
+    var open = !(tbl && tbl.classList.contains("show-empty"));
+    if(tbl) tbl.classList.toggle("show-empty", open);
+    emptyToggle.setAttribute("aria-expanded", String(open));
+    return;
+  }
   /* 整行单击直接进版本详情页；覆盖范围速览保留在行内「覆盖」按钮 */
   var row = e.target.closest("tr[data-sv-row]");
   if(row && !e.target.closest("button,a,input,select,label")){ openVersionPage(row.dataset.svRow); return; }
@@ -1529,7 +1572,7 @@ function renderNoSets(){
   host.innerHTML = '<div class="sv-page"><div class="sv-panel sv-no-sets">'
     + '<div class="sv-empty"><div class="sv-empty-ico">◆</div>'
     + '<div class="sv-strong">还没有项目集</div>'
-    + '<div class="sv-sub">先在「项目」里建立项目集，版本才能按发布单元统一管理。</div>'
+    + '<div class="sv-sub">先在「项目」里建立项目集，版本才能按项目集统一管理。</div>'
     + '<button class="btn sm primary" type="button" data-sv-go-projects>去项目列表</button>'
     + '</div></div></div>';
 }

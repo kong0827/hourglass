@@ -312,10 +312,14 @@ function verdictHTML(){
     + '<div class="pf-v-strip">'
     + stat("overdue", "逾期工作项", overdue.length, overdue.length ? "占未完成 " + overduePct + "% · 最久 " + worstDays + " 天" : "没有逾期", overdue.length ? "danger" : "", overdue.length ? "danger" : "")
     + stat("node-past", "交付节点已过期", past.length, due.length ? "7 天内还有 " + due.length + " 个" : "未来 7 天无交付", past.length ? "danger" : "", past.length ? "danger" : "")
-    + stat("workload", "超载成员", over.length, over.length ? "按人去重 · 最高 " + over[0].loadPct + "%" : "没有超载", over.length ? "warn" : "", over.length ? "warn" : "")
+    + stat("workload", "全周期超载", over.length, over.length ? "按人去重 · 最高 " + over[0].loadPct + "%" : "没有全周期超载", over.length ? "warn" : "", over.length ? "warn" : "")
     + stat("blocked", "被阻塞", blocked.length, blocked.length ? "列仍停在阻塞状态" : "没有阻塞", blocked.length ? "warn" : "", blocked.length ? "warn" : "")
     + stat("risk", "未关闭风险", risks.length, risks.length ? (high ? "高风险 " + high : "按复盘日期排") + (late ? " · 复盘逾期 " + late : "") : "没有未关闭风险", late ? "danger" : (risks.length ? "warn" : ""), late ? "danger" : "")
     + stat("week", "近 7 天完成", weekDone, "前 7 天 " + weekDonePrev + " 项 · 计时 " + fmtHours(minutes), "", "")
+    + '</div>'
+    + '<div class="pf-v-note">'
+    + '<span>负载口径：全周期 = 未完成工时 ÷ 到各自最晚截止日的可用产能；成员负载页默认按本周看计时。</span>'
+    + '<button class="btn sm ghost" type="button" data-pf-week>去成员负载按本周查看' + icon("chevronRight", 12) + '</button>'
     + '</div></section>';
 }
 /* ---------- 关注清单 ---------- */
@@ -335,7 +339,7 @@ function attRows(){
     { kind:"node-due", group:"node", tone: due.length ? "warn" : "", title:"7 天内要交付", count: due.length,
       sub: due.length ? due.slice(0, 2).map(function(n){ return n.title; }).join("、") : "未来 7 天没有要交付的节点",
       note: due.length ? "最早 " + fmtShortMD(parseDate(due[0].day)) : "—" },
-    { kind:"workload", group:"workload", tone: over.length ? "warn" : "", title:"超载成员", count: over.length,
+    { kind:"workload", group:"workload", tone: over.length ? "warn" : "", title:"全周期超载成员", count: over.length,
       sub: over.length ? over.slice(0, 3).map(function(m){ return m.name; }).join("、") + (over.length > 3 ? " 等" : "") : "成员负载正常",
       note: over.length ? "最高 " + over[0].loadPct + "% · 剩余 " + fmtHours(over[0].remainingMinutes) : "—" },
     { kind:"blocked", group:"blocked", tone: blocked.length ? "warn" : "", title:"被阻塞工作项", count: blocked.length,
@@ -864,8 +868,8 @@ function openOverloadSheet(){
     + (rows || '<tr><td colspan="5" class="manager-empty-cell">没有超载成员</td></tr>') + '</tbody></table></div>'
     + '<div class="pf-ai-foot"><span class="pf-spacer"></span>'
     + '<button class="btn sm" type="button" data-pf-goto-workload>进入成员负载调整' + icon("stats", 13) + '</button></div>'
-    + '<p class="pf-at-foot">负载 = 剩余工作量 / 按本人计时上限折算的可用容量；同一人在多个项目超载这里只算 1 人。</p>';
-  openSheet("超载成员 · " + list.length, "按人去重；点下方按钮进入成员负载做调整", body, function(e){
+    + '<p class="pf-at-foot">全周期负载 = 未完成工时 ÷ 到各自最晚截止日的可用产能；同一人在多个项目超载这里只算 1 人。</p>';
+  openSheet("全周期超载成员 · " + list.length, "按人去重；点下方按钮进入成员负载做调整", body, function(e){
     if(e.target.closest("[data-pf-goto-workload]")) showView("workload");
   });
 }
@@ -1046,6 +1050,7 @@ function onClick(e){
     paintTimeline();
     return;
   }
+  if(e.target.closest("[data-pf-week]")){ showView("workload"); return; }
   var drill = e.target.closest("[data-pf-drill]");
   if(drill){ openDrill(drill.dataset.pfDrill); return; }
   var rm = e.target.closest("[data-rm-type]");

@@ -184,7 +184,7 @@ public class AiToolRegistry {
         m.put("create_demand", "提需求：提取 title/description/reqId/itemKind(新功能|体验优化|缺陷|其他)/source/priority/expectDate/acceptText。expectDate 只在用户明确给出期望日期时填写。用户要求「给当前工作项建一个需求并绑定」时把 bindTask 置 true；能确定是哪个工作项时填 bindTaskId，说「这个/当前工作项」时留空，由系统用当前页面的工作项，项目随之确定。");
         m.put("demand_action", "需求状态流转：给出 demandAction(pass通过|rej拒绝|plan排期|replan调期|unpass撤回评审|unplan撤排|cancel取消|restore恢复|reopen重新打开)，用 demandQuery 写需求标题关键词由系统检索，不要编造 demandId；rej/replan/unplan/cancel/restore 需要 note 原因，note 只写用户给出的理由，不要替用户编；plan/replan 可带 versionId/plannedStart/plannedEnd，日期只在用户明确给出时填写。");
         m.put("move_task", "工作项列流转：用 taskQuery 写工作项标题关键词由系统检索，不要编造 taskId；targetColumn 用列名(如 待处理/进行中/待测试/测试中/已完成)，可带 reason。");
-        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 title/itemType(task|story|bug|epic)/severity(blocker|critical|major|minor)/categoryQuery(分类名)/priority(P0|P1|P2|P3)/startDate/dueDate/description；要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段，日期也只在用户明确给出时填写。");
+        m.put("update_task", "更新工作项字段：taskQuery 写标题关键词，不要编造 taskId；可带 title/itemType(task|story|bug|epic)/severity(blocker|critical|major|minor)/categoryQuery(分类名)/priority(P0|P1|P2|P3)/ownerUserId(负责人姓名、登录名或账号 ID，由系统按当前空间启用成员解析)/startDate/dueDate/description；要关联需求时用 linkDemandQuery 写需求标题或编号关键词（由系统按同项目可见需求解析，不要编造 ID），只改用户明确指定的字段，日期也只在用户明确给出时填写。");
         m.put("update_demand", "更新需求：用 demandQuery 写需求标题关键词；可带 title/description/acceptText/source/itemKind/categoryQuery(分类名)/priority/expectDate/proposedDate/plannedStart/plannedEnd/wsjfBusiness/wsjfUrgency/wsjfRisk/wsjfEffort(WSJF 四分量 0-10，工作量 1-10)/reviewerUserId(评审人姓名、登录名或账号ID)，只改用户明确指定的字段，日期也只在用户明确给出时填写；非待评审状态只允许内容字段与优先级、期望日期、评审人，其余由系统明确拒绝，不要承诺已修改。");
         m.put("update_doc", "更新文档：用 docQuery 写文档标题关键词；可带 title(改名)/categoryQuery(目标分类名)/parentDocQuery(目标父文档标题)；只移动/改分类/改名，不跨项目；空间级文档只能选空间级目录。");
         m.put("update_case", "更新测试用例：用 caseQuery 写用例标题关键词，reqId 写所属项目（当前页有项目时可留空由系统带入）；可带 title/precondition/testData/priority/caseType/stage/moduleQuery(目录名)/steps(数组，元素 {action,expected})，只改用户明确指定的字段。");
@@ -192,6 +192,7 @@ public class AiToolRegistry {
         m.put("update_version", "更新版本：用 versionQuery 写版本名称关键词，reqId 写所属项目；可带 title(新名称)/description/startDate/targetDate，只改用户明确指定的字段，日期也只在用户明确给出时填写；改名前必须先确认用户说过新名称，没说过就留空。已发布、已关闭或已有成功正式交付的版本不能编辑，不要承诺成功。");
         m.put("add_subtask", "新增子任务：taskQuery 写所属工作项标题关键词，title 写子任务标题。");
         m.put("add_dependency", "新增依赖：taskQuery 写后继工作项，dependsOnTaskQuery 写前驱工作项；dependencyType 取 FS|SS|FF|SF（默认 FS），lagDays 为整数天数（默认 0，只填用户明确给出的值）。");
+        m.put("batch_update_tasks", "批量调整工作项：taskQueries 写用户点名的工作项标题关键词数组（最多 20 条），可带 ownerUserId/priority/dueDate；只改用户明确说出的公共字段，逐条按权限复核，单条失败不影响其它。");
         m.put("add_comment", "评论并@：commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery 写目标关键词；content 为评论正文，只能整理用户原话，不要替用户代写没说过的话；mentionUserIds 为用户明确要 @ 的成员姓名、登录名或账号 ID 数组，没有要求就不要填。");
         m.put("log_time", "补记工时：taskQuery 写工作项，timeDate 必须为用户明确给出的 yyyy-MM-dd，minutes 为 1–1440 的分钟数；没有明确日期就留空让系统追问，不要自行推算；forUserId 可为成员姓名、登录名或账号 ID，timeNote 为说明。");
         m.put("create_version", "新建版本：reqId 或 projectName 写所属项目，title 写版本名称，targetDate 写目标发布日期(yyyy-MM-dd)。用户没有明确给出版本名称时：优先参考系统给出的「现有版本」命名习惯提出建议，并在 answer/plan.summary 里注明是建议，不要把建议写成「名称格式为…」的规则；没有可参考的习惯时把 title 留空，由系统追问，不要按日期、序号或「V1」自行命名。多个项目要各建版本时，每个版本单独一步（同一个项目每个发布日期也各算一步）。");
@@ -199,6 +200,8 @@ public class AiToolRegistry {
         m.put("set_test_plan_status", "测试计划状态流转：用 planQuery 写计划名称关键词、reqId 写所属项目，由系统在同项目内检索，不要编造 planId；planStatus 取 draft|running|done（草稿|进行中|已完成）；从已完成回退需要 note 原因。");
         m.put("add_test_plan_cases", "按版本带入用例：用 planQuery 写计划名称、reqId 写项目，把计划关联版本的候选用例带入（已在计划内自动跳过）；计划必须已关联版本。");
         m.put("assign_test_plan_cases", "分派计划内用例：用 planQuery 写计划名称、reqId 写项目，executorUserId 写执行人姓名、登录名或账号ID；把计划内全部用例分派给该成员，人员由系统解析，不要编造 ID。");
+        m.put("remove_test_plan_cases", "移出计划用例：用 planQuery 写计划名称、reqId 写项目，caseQueries 写用户点名的用例标题关键词数组；系统只在计划内匹配，不要自己扩充范围，也不要编造 caseId。");
+        m.put("copy_test_plan", "复制测试计划：用 planQuery 写要复制的计划名称、reqId 写项目，title 写新计划名称（没给就留空，系统用「原名（副本）」），plannedStart/plannedEnd 只在用户明确给出新日期时填写，否则沿用原计划。");
         m.put("update_version_scope", "批量调整版本范围：reqId 写项目、versionQuery 写版本名称，versionAction 取 add|remove，taskQueries 写工作项标题关键词数组；只处理你明确点名的工作项，不要自己扩充范围。");
         m.put("save_release_plan", "新建或修改发布计划：reqId 写项目、versionQuery 写版本名称；修改时用 planQuery 定位已有计划并填写 planName/planStatus 等新值，未提到的字段沿用原计划。planStatus 只能 draft|ready|canceled，completed 由成功正式发布自动写入，绝不能手工设置。ready 需要 plannedAt、负责人和任务范围。若当前计划的上一步刚新建版本（create_version），这一步不要写 versionQuery，改为在 draft 写 versionIdFromStep=该版本步骤的序号（从 0 起），系统会用那一步新建的版本。");
         m.put("backfill_version_demands", "版本需求批量补齐：reqId 写项目、versionQuery 写版本名称；只补齐版本内未关联需求的工作项，taskQueries 可用关键词收窄范围，缺省为全部缺失项，单次最多 20 项。");
@@ -228,6 +231,10 @@ public class AiToolRegistry {
         m.put("branch_progress", "分支进展，args: project(项目名或ID，可选)");
         m.put("risk_register", "风险台账，args: project(项目名或ID，可选)");
         m.put("review_week", "周回顾数据，args: project(项目名或ID，可选)、week(相对本周偏移：0 本周、-1 上周，可选)");
+        m.put("access_explain", "权限说明：解释自己或成员的角色、可见范围、配置与实际可写来源；args: project(项目名或ID，可选)、member(成员姓名/登录名/账号ID，可选，留空=自己)");
+        m.put("project_digest", "项目周报摘要：项目健康 + 需求缺口 + 测试覆盖 + 风险合成一段，只读；args: project(项目名或ID，可选)");
+        m.put("bug_triage", "缺陷分诊：未关闭缺陷按严重度/逾期/阻塞排序并给处理建议；args: project(项目名或ID，可选)");
+        m.put("doc_search", "跨文档检索：在可见文档里按关键词找章节并带引用回答，只读；args: question(要检索的问题或关键词)");
         return m;
     }
 
@@ -426,6 +433,15 @@ public class AiToolRegistry {
                 p("dependencyType", false, "FS|SS|FF|SF"),
                 p("lagDays", false, "滞后天数")));
 
+        /* 批量调整：一句话把多条工作项的负责人/优先级/截止日改成同一组值；逐条按权限与状态复核 */
+        list.add(writePlannable("batch_update_tasks", "task", "批量调整工作项",
+                "按标题关键词批量修改多条工作项的负责人、优先级与截止日；只改用户点名的字段，逐条按权限复核",
+                "task",
+                p("taskQueries", true, "工作项标题关键词数组（1–20 条）"),
+                p("ownerUserId", false, "负责人姓名/登录名/账号 ID"),
+                p("priority", false, "P0|P1|P2|P3"),
+                p("dueDate", false, "截止日期 yyyy-MM-dd")));
+
         list.add(write("add_comment", "task", "评论并@",
                 "commentTargetType 取 demand|task，对应 demandQuery 或 taskQuery；mentionUserIds 只填明确要@的成员",
                 "comment", AiToolSpec.Access.WRITE,
@@ -484,6 +500,22 @@ public class AiToolRegistry {
                 p("reqId", true, "所属项目"),
                 p("planQuery", true, "计划名称关键词"),
                 p("executorUserId", true, "执行人姓名/登录名/账号 ID")));
+
+        list.add(writeGuarded("remove_test_plan_cases", "test", "移出计划用例",
+                "按标题关键词把计划内的用例批量移出；只移用户点名的用例，已完成的计划不可改",
+                "test_plan",
+                p("reqId", true, "所属项目"),
+                p("planQuery", true, "计划名称关键词"),
+                p("caseQueries", true, "用例标题关键词数组（1–20 条）")));
+
+        list.add(writeGuarded("copy_test_plan", "test", "复制测试计划",
+                "复制计划本体、圈选用例、必测标记与分派；新计划从草稿开始，不带执行结果",
+                "test_plan",
+                p("reqId", true, "所属项目"),
+                p("planQuery", true, "要复制的计划名称关键词"),
+                p("title", false, "新计划名称（缺省为「原名（副本）」）"),
+                p("plannedStart", false, "新计划开始 yyyy-MM-dd"),
+                p("plannedEnd", false, "新计划结束 yyyy-MM-dd")));
 
         // ---------- 版本范围 / 发布计划 / 需求补齐 ----------
         list.add(writeGuarded("update_version_scope", "release", "批量调整版本范围",
@@ -673,6 +705,21 @@ public class AiToolRegistry {
         list.add(read("review_week", "report", "周回顾数据", "本周完成、按期率、进行中与工时",
                 p("project", false, "项目名或 ID"),
                 p("week", false, "相对本周偏移：0 本周、-1 上周")));
+
+        // ---------- 治理 / 摘要 / 缺陷：只读说明与聚合 ----------
+        list.add(read("access_explain", "governance", "权限说明",
+                "解释自己或成员在空间与项目中的角色、可见范围、配置权限与实际权限来源",
+                p("project", false, "项目名或 ID"),
+                p("member", false, "成员姓名/登录名/账号 ID；留空表示自己")));
+        list.add(read("project_digest", "report", "项目周报摘要",
+                "把项目健康、需求缺口、测试覆盖与风险合成一份周报摘要，只读不生成文档",
+                p("project", false, "项目名或 ID")));
+        list.add(read("bug_triage", "task", "缺陷分诊",
+                "汇总缺陷的严重度、逾期、阻塞与未关闭数量，按项目与严重度给出处理建议",
+                p("project", false, "项目名或 ID")));
+        list.add(read("doc_search", "doc", "跨文档检索",
+                "按关键词在可见文档里检索并带章节引用回答，只读不改文档",
+                p("question", true, "要检索的问题或关键词")));
 
         // ---------- 页面能力（桥接，不重复定义；assistant.chat 是助手自身，不作为工具） ----------
         for (AiCapability c : AiCapabilityRegistry.all()) {

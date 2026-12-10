@@ -2407,7 +2407,7 @@ function syncVersionTrigger(){
   if(!reqId){
     txt.textContent = "先选择所属项目";
     txt.classList.add("is-empty");
-    btn.title = "计划版本按所属项目及覆盖它的集级版本过滤";
+    btn.title = "计划版本按所属项目及覆盖它的项目集版本过滤";
     return;
   }
   if(failed && !ready){
@@ -8181,20 +8181,20 @@ function openVersionPicker(anchor, opts){
     if(!ready() && failed()){
       results.innerHTML = '<div class="search-picker-empty">计划版本候选加载失败，原关联已保留' +
         '<br><button class="btn sm" type="button" data-ver-retry>重试</button></div>';
-      count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 加载失败';
+      count.innerHTML = '候选来自当前项目及覆盖它的项目集版本 · 加载失败';
       saveBtn.disabled = true;
       return;
     }
     if(!ready()){
       results.innerHTML = '<div class="search-picker-empty">正在加载计划版本候选…</div>';
-      count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 加载中…';
+      count.innerHTML = '候选来自当前项目及覆盖它的项目集版本 · 加载中…';
       saveBtn.disabled = true;
       return;
     }
     saveBtn.disabled = false;
     var q = query.trim().toLowerCase();
     var list = options().filter(function(o){ return !q || o.label.toLowerCase().indexOf(q) !== -1; });
-    count.innerHTML = '候选来自当前项目及覆盖它的集级版本 · 已选 ' + chosen.length + ' 项';
+    count.innerHTML = '候选来自当前项目及覆盖它的项目集版本 · 已选 ' + chosen.length + ' 项';
     results.innerHTML = list.length ? list.map(rowHTML).join("")
       : '<div class="search-picker-empty">没有匹配「' + esc(query.trim()) + '」的版本' +
           '<br><button class="btn sm" type="button" data-clearq>清除搜索</button></div>';

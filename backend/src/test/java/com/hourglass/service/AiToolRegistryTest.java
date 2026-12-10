@@ -25,12 +25,14 @@ class AiToolRegistryTest {
     /* 测试计划（B1）为确认制写动作：不进多步计划白名单、不参与 auto 授权 */
     private static final List<String> GUARDED_WRITES = Arrays.asList(
             "create_test_plan", "set_test_plan_status", "add_test_plan_cases", "assign_test_plan_cases",
+            "remove_test_plan_cases", "copy_test_plan",
             "update_doc", "update_case", "update_version", "version_action", "set_branch_status");
 
     private static final List<String> READS = Arrays.asList(
             "my_work", "project_health", "version_progress", "demand_trace", "release_readiness",
             "team_load", "demand_gaps", "change_log",
-            "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week");
+            "test_plan_progress", "test_coverage", "branch_progress", "risk_register", "review_week",
+            "access_explain", "project_digest", "bug_triage", "doc_search");
 
     @Test
     void writeToolsAreRegistered() {
@@ -108,6 +110,18 @@ class AiToolRegistryTest {
         for (String id : GUARDED_WRITES) {
             assertTrue(("|" + pattern + "|").contains("|" + id + "|"), "intent 枚举缺：" + id);
         }
+    }
+
+    @Test
+    void batchUpdateIsPlannableButNeverAuto() {
+        AiToolSpec s = AiToolRegistry.find("batch_update_tasks");
+        assertEquals(AiToolSpec.Kind.WRITE, s.getKind());
+        assertEquals(AiToolSpec.ConfirmPolicy.CONFIRM_ONLY, s.getConfirm(), "批量调整必须逐次确认");
+        assertTrue(s.isSupportsPlan(), "批量调整要能出现在多步计划里");
+        assertTrue(AiToolRegistry.planActions().contains("batch_update_tasks"));
+        assertFalse(AiToolRegistry.autoActions().contains("batch_update_tasks"), "不允许转为后台自动执行");
+        assertTrue(AiToolRegistry.promptWriteSection().contains("batch_update_tasks"));
+        assertTrue(AiToolRegistry.writeIntentPattern().contains("batch_update_tasks"));
     }
 
     @Test

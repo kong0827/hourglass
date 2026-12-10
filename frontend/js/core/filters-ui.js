@@ -2072,6 +2072,10 @@ function openMobFilterSheet(opts){
       mobSheetToolsSlot.appendChild(tools);
     }
     mobSheetToolsBlock.hidden = false;
+    /* 面板里「显示」是内联展开的详情块：闭合的 <details> 内容浏览器不渲染，
+       必须先置 open（CSS 只负责把它排成区块，覆盖不了 closed 状态）。 */
+    var displayDetails = tools.querySelector(".smart-display");
+    if(displayDetails) displayDetails.open = true;
   }else if(mobSheetToolsBlock){
     mobSheetToolsBlock.hidden = true;
   }
@@ -2108,7 +2112,12 @@ function closeMobFilterSheet(immediate){
   restoreNode($("filterbar"), filterHome);
   restoreNode($("searchWrap"), searchHome);
   var tools = mobSheetToolsSlot && mobSheetToolsSlot.firstElementChild;
-  if(tools) restoreNode(tools, toolsHome);
+  if(tools){
+    /* 还原前收起详情：桌面端「显示」要保持点击才展开的浮层形态 */
+    var displayDetails = tools.querySelector(".smart-display");
+    if(displayDetails) displayDetails.open = false;
+    restoreNode(tools, toolsHome);
+  }
   if(mobSheetToolsBlock) mobSheetToolsBlock.hidden = true;
   /* 关闭是"立即完成"的交互：焦点当场还给触发按钮。
      如果拖到 200ms 动画结束再还，这段窗口里 Tab 会落进正在淡出的面板，

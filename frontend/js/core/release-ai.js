@@ -21,6 +21,8 @@ var state = {
   busy: false,
   generatedText: "",
   scope: null,
+  /* summary=发布摘要（给记录看）｜notice=发布通知（给群里发） */
+  mode: "summary",
   basis: [],
   /* 本次摘要的补充要求：只调整结构与详略，不落库 */
   instruction: ""
@@ -53,17 +55,28 @@ function initReleaseAi(){
 function scan(){
   if(activeView !== "delivery") return;
   var acts = document.querySelector(".dl-acts");
-  if(!acts || acts.querySelector("[data-ai-release-summary]")) return;
-  var btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "btn sm ghost";
-  btn.setAttribute("data-ai-release-summary", "1");
-  btn.title = "按当前交付说明的系统记录生成发布摘要草稿，不会保存";
-  btn.innerHTML = icon("ai", 13) + "AI 摘要";
+  if(!acts) return;
   var exportBtn = acts.querySelector('[data-dl-act="export"]');
   /* 选择器没有具体对象可摘要：只挂到已打开文档的操作区 */
   if(!exportBtn) return;
-  acts.insertBefore(btn, exportBtn);
+  if(!acts.querySelector("[data-ai-release-summary]")){
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn sm ghost";
+    btn.setAttribute("data-ai-release-summary", "1");
+    btn.title = "按当前交付说明的系统记录生成发布摘要草稿，不会保存";
+    btn.innerHTML = icon("ai", 13) + "AI 摘要";
+    acts.insertBefore(btn, exportBtn);
+  }
+  if(!acts.querySelector("[data-ai-release-notice]")){
+    var noticeBtn = document.createElement("button");
+    noticeBtn.type = "button";
+    noticeBtn.className = "btn sm ghost";
+    noticeBtn.setAttribute("data-ai-release-notice", "1");
+    noticeBtn.title = "按当前交付说明的系统记录生成一段可直接发群的上线通知";
+    noticeBtn.innerHTML = icon("ai", 13) + "AI 通知";
+    acts.insertBefore(noticeBtn, exportBtn);
+  }
 }
 
 /* ==================== 面板 ==================== */
@@ -75,9 +88,9 @@ function buildPanel(){
   panel.hidden = true;
   panel.innerHTML =
     '<div class="ai-release-mask" data-ai-release-close></div>' +
-    '<section class="ai-release-panel" role="dialog" aria-modal="true" aria-label="AI 发布摘要">' +
+    '<section class="ai-release-panel" role="dialog" aria-modal="true" aria-label="AI 发布草稿">' +
       '<header class="ai-release-head">' +
-        '<div><b>AI 发布摘要（草稿）</b><span id="aiReleaseScope">正在读取当前交付说明…</span></div>' +
+        '<div><b id="aiReleaseTitle">AI 发布摘要（草稿）</b><span id="aiReleaseScope">正在读取当前交付说明…</span></div>' +
         '<button class="ai-icon-btn" type="button" data-ai-release-close aria-label="关闭">' + icon("close", 16) + '</button>' +
       '</header>' +
       '<details class="ai-release-basis" id="aiReleaseBasis" hidden>' +
@@ -86,7 +99,7 @@ function buildPanel(){
       '</details>' +
       '<div class="ai-release-req" data-ai-release-req></div>' +
       '<textarea id="aiReleaseText" spellcheck="false" aria-label="发布摘要草稿"></textarea>' +
-      '<p class="ai-release-tip">草稿不会保存，也不会进入快照；可以直接修改后再复制。' +
+      '<p class="ai-release-tip" id="aiReleaseTip">草稿不会保存，也不会进入快照；可以直接修改后再复制。' +
         '数字与日期来自交付说明的系统记录，发布前请再核对一遍。</p>' +
       '<footer class="ai-release-foot">' +
         '<span id="aiReleaseUsage" class="ai-release-usage"></span>' +
@@ -98,35 +111,61 @@ function buildPanel(){
     '</section>';
   document.body.appendChild(panel);
   els = {
+    title: panel.querySelector("#aiReleaseTitle"),
     scope: panel.querySelector("#aiReleaseScope"),
     basis: panel.querySelector("#aiReleaseBasis"),
     basisSummary: panel.querySelector("#aiReleaseBasisSummary"),
     basisList: panel.querySelector("#aiReleaseBasisList"),
     text: panel.querySelector("#aiReleaseText"),
+    tip: panel.querySelector("#aiReleaseTip"),
     usage: panel.querySelector("#aiReleaseUsage"),
     copy: panel.querySelector("[data-ai-release-copy]"),
     again: panel.querySelector("[data-ai-release-again]")
   };
 }
 
-/* 补充要求：只调整摘要的结构与详略；留空即原样重跑 */
+/* 补充要求：只调整摘要/通知的结构与详略；留空即原样重跑 */
 function renderReq(goLabel){
   var root = panel && panel.querySelector("[data-ai-release-req]");
   if(!root) return;
+  var notice = state.mode === "notice";
   root.innerHTML = aiReqBoxHTML(state.instruction, {
-    chips: ["概览再短一点", "只写交付内容与风险", "补上后续动作", "质量与验证写具体"],
-    hint: "只调整结构与详略 · 留空直接生成",
-    placeholder: "例如：概览只写一句话；风险单独列清楚",
+    chips: notice
+      ? ["语气再口语一点", "补上发布时间", "风险单独说一段", "控制在 200 字内"]
+      : ["概览再短一点", "只写交付内容与风险", "补上后续动作", "质量与验证写具体"],
+    hint: notice ? "只调整语气与详略 · 留空直接生成" : "只调整结构与详略 · 留空直接生成",
+    placeholder: notice
+      ? "例如：语气轻松点；写明今晚 8 点开始，通知产品与测试"
+      : "例如：概览只写一句话；风险单独列清楚",
     goLabel: goLabel || "重新生成"
   });
   bindAiReq(root, function(v){ state.instruction = v; regenerate(); });
+}
+
+function applyMode(){
+  var notice = state.mode === "notice";
+  if(els.title) els.title.textContent = notice ? "AI 发布通知（草稿）" : "AI 发布摘要（草稿）";
+  var section = panel && panel.querySelector(".ai-release-panel");
+  if(section) section.setAttribute("aria-label", notice ? "AI 发布通知" : "AI 发布摘要");
+  if(els.text) els.text.setAttribute("aria-label", notice ? "发布通知草稿" : "发布摘要草稿");
+  if(els.tip){
+    els.tip.textContent = notice
+      ? "通知只包含系统记录里的事实，可直接改完发到群里；不会保存，也不会进入快照。"
+      : "草稿不会保存，也不会进入快照；可以直接修改后再复制。数字与日期来自交付说明的系统记录，发布前请再核对一遍。";
+  }
 }
 
 function onClick(e){
   var trigger = e.target.closest && e.target.closest("[data-ai-release-summary]");
   if(trigger){
     e.preventDefault();
-    open();
+    open(null, "summary");
+    return;
+  }
+  var noticeTrigger = e.target.closest && e.target.closest("[data-ai-release-notice]");
+  if(noticeTrigger){
+    e.preventDefault();
+    open(null, "notice");
     return;
   }
   if(!state.open) return;
@@ -146,7 +185,7 @@ function onClick(e){
   }
 }
 
-function open(scopeOverride){
+function open(scopeOverride, mode){
   buildPanel();
   var scope = scopeOverride || scopeFromHash();
   if(!scope){
@@ -155,16 +194,18 @@ function open(scopeOverride){
   }
   state.open = true;
   state.scope = scope;
+  state.mode = mode === "notice" ? "notice" : "summary";
   state.instruction = "";
+  applyMode();
   panel.hidden = false;
-  renderReq("生成摘要");
+  renderReq(state.mode === "notice" ? "生成通知" : "生成摘要");
   document.body.classList.add("ai-release-open");
   generate();
 }
 
 /* 助手页能力桥：交付说明可能由外层面板调用，范围由当前页上下文给出，不依赖按钮与路由 */
-function openReleaseSummary(scope){
-  open(scope);
+function openReleaseSummary(scope, mode){
+  open(scope, mode);
 }
 
 function close(){
@@ -187,11 +228,12 @@ function regenerate(){
 
 function copyDraft(){
   var text = els.text.value.trim();
+  var notice = state.mode === "notice";
   if(!text){
-    toast("还没有可复制的摘要", "warn");
+    toast(notice ? "还没有可复制的通知" : "还没有可复制的摘要", "warn");
     return;
   }
-  copyToClipboard(text, "已复制发布摘要，可粘贴到发布记录或公告");
+  copyToClipboard(text, notice ? "已复制发布通知，可直接发到群里" : "已复制发布摘要，可粘贴到发布记录或公告");
 }
 
 /* ==================== 生成 ==================== */
@@ -216,12 +258,15 @@ function scopeFromHash(){
 
 function generate(){
   if(state.busy || !state.scope) return;
+  var notice = state.mode === "notice";
   state.busy = true;
   state.generatedText = "";
   state.basis = [];
   els.text.value = "";
   els.text.disabled = true;
-  els.text.placeholder = "正在根据系统记录生成，通常 5–15 秒…";
+  els.text.placeholder = notice
+    ? "正在根据系统记录生成上线通知，通常 5–15 秒…"
+    : "正在根据系统记录生成，通常 5–15 秒…";
   els.usage.textContent = "";
   els.copy.disabled = true;
   els.again.disabled = true;
@@ -235,10 +280,11 @@ function generate(){
   if(state.scope.releaseId) payload.releaseId = state.scope.releaseId;
   if(state.instruction) payload.instruction = state.instruction;
 
-  API.post("/api/ai/release-summary", payload).then(function(res){
+  API.post(notice ? "/api/ai/release-notice" : "/api/ai/release-summary", payload).then(function(res){
     if(!state.open) return;
     state.generatedText = String((res && res.markdown) || "");
-    els.scope.textContent = (res && res.title ? res.title : "发布摘要") + " · 内容只来自系统记录";
+    els.scope.textContent = (res && res.title ? res.title : (notice ? "发布通知" : "发布摘要"))
+      + " · 内容只来自系统记录";
     els.text.value = state.generatedText;
     els.usage.textContent = usageText(res && res.usage);
     renderBasis(res && res.basis, res && res.missing);
@@ -254,7 +300,7 @@ function generate(){
     state.busy = false;
     if(!state.open) return;
     els.text.disabled = false;
-    els.text.placeholder = "在这里修改摘要，再复制出去";
+    els.text.placeholder = notice ? "在这里修改通知，再复制到群里" : "在这里修改摘要，再复制出去";
     els.copy.disabled = !els.text.value.trim();
     els.again.disabled = false;
     if(els.text.value.trim()){

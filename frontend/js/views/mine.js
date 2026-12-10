@@ -1678,7 +1678,7 @@ function renderCatchup() {
     '</div>' +
     '<div class="mw-catchup-acts">' +
       (t.canSkip ? '<button type="button" class="mw-catchup-skip" data-cu-entry="skip">今天不补</button>' : '') +
-      '<button type="button" class="btn sm primary" data-cu-entry="open">' + esc(t.primary) + '</button>' +
+      '<button type="button" class="btn sm" data-cu-entry="open">' + esc(t.primary) + '</button>' +
     '</div>' +
     '</div>';
 }

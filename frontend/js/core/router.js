@@ -557,6 +557,10 @@ window.addEventListener("popstate", function(){
     /* 文档历史：后退/前进换版本或视图，交给子页对齐 */
     var rhMod = viewModule("requirements");
     if(rhMod && rhMod.refreshDocHistoryFromHash) rhMod.refreshDocHistoryFromHash();
+  }else if(n === "requirements"){
+    /* 文档阅读：后退/前进换 ?doc= 时让阅读器对齐，不整页重进 */
+    var rqMod = viewModule("requirements");
+    if(rqMod && rqMod.refreshReqDocFromHash) rqMod.refreshReqDocFromHash();
   }else if(n === "workload"){
     /* 成员负载：后退/前进在名册与成员工作台之间切换，交给子页对齐 */
     var wlMod = viewModule("workload");
@@ -587,6 +591,12 @@ window.addEventListener("hashchange", function(){
   if(viewFromHash() === "dochistory" && activeView === "dochistory"){
     var rhMod = viewModule("requirements");
     if(rhMod && rhMod.refreshDocHistoryFromHash) rhMod.refreshDocHistoryFromHash();
+    return;
+  }
+  /* 文档深链：同页改 ?doc=（通知/聊天里点链接）也要打开对应正文 */
+  if(viewFromHash() === "requirements" && activeView === "requirements"){
+    var rqHashMod = viewModule("requirements");
+    if(rqHashMod && rqHashMod.refreshReqDocFromHash) rqHashMod.refreshReqDocFromHash();
     return;
   }
   if(activeView !== "demands" || viewFromHash() !== "demands") return;

@@ -426,12 +426,88 @@ public class TestPlanService {
 
     @Transactional
     public void removeCase(String userId, String workspaceId, String planId, String caseId) {
+        removeCases(userId, workspaceId, planId, java.util.Collections.singletonList(caseId));
+    }
+
+    /** 批量移出计划用例（助手按标题关键词匹配后使用）：不存在的跳过，全部未命中时报错。 */
+    @Transactional
+    public int removeCases(String userId, String workspaceId, String planId, List<String> caseIds) {
         TestPlan p = requirePlan(workspaceId, planId);
         projectAccess.assertCapability(workspaceId, userId, p.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
         assertEditable(p);
-        planCaseMapper.deleteByPlanAndCase(planId, caseId);
+        Set<String> inPlan = new HashSet<String>(planCaseMapper.selectCaseIds(planId));
+        Set<String> seen = new LinkedHashSet<String>();
+        List<String> removedTitles = new ArrayList<String>();
+        for (String raw : caseIds) {
+            String caseId = Texts.trimToNull(raw);
+            if (caseId == null || !inPlan.contains(caseId) || !seen.add(caseId)) {
+                continue;
+            }
+            planCaseMapper.deleteByPlanAndCase(planId, caseId);
+            if (removedTitles.size() < 3) {
+                removedTitles.add(caseTitle(caseId));
+            }
+        }
+        if (seen.isEmpty()) {
+            throw AppException.badRequest("勾选的用例都不在该计划中");
+        }
+        int removed = seen.size();
         auditService.recordCurrent(workspaceId, "test_plan_cases_remove", "test_plan", planId, p.getName(), true,
-                "从测试计划「" + p.getName() + "」移出用例「" + caseTitle(caseId) + "」", null);
+                "从测试计划「" + p.getName() + "」移出 " + removed + " 条用例："
+                        + String.join("、", removedTitles) + (removed > removedTitles.size() ? " 等" : ""), null);
+        return removed;
+    }
+
+    /**
+     * 复制测试计划：圈选用例、发布必测标记与分派一并复制，新计划从草稿开始、不带执行结果。
+     * 名称缺省为「原名（副本）」；起止缺省沿用原计划；关联版本已删除时自动置空。
+     */
+    @Transactional
+    public TestPlanView copy(String userId, String workspaceId, String planId, String name,
+                             java.time.LocalDate plannedStart, java.time.LocalDate plannedEnd) {
+        TestPlan source = requirePlan(workspaceId, planId);
+        projectAccess.assertCapability(workspaceId, userId, source.getReqId(), AccessPolicyService.CAP_MANAGE_TEST_PLAN);
+        String copyName = Texts.trimToNull(name);
+        if (copyName == null) {
+            copyName = source.getName() + "（副本）";
+        }
+        TestPlanSaveRequest req = new TestPlanSaveRequest();
+        req.setReqId(source.getReqId());
+        req.setName(copyName);
+        String versionId = Texts.trimToNull(source.getVersionId());
+        if (versionId != null && versionMapper.selectById(versionId) == null) {
+            versionId = null;
+        }
+        req.setVersionId(versionId);
+        req.setPlannedStart(plannedStart != null ? plannedStart : source.getPlannedStart());
+        req.setPlannedEnd(plannedEnd != null ? plannedEnd : source.getPlannedEnd());
+        req.setNote(source.getNote());
+        req.setExecutorUserId(source.getExecutorUserId());
+        TestPlanView created = create(userId, workspaceId, req);
+        List<TestPlanCase> rows = planCaseMapper.selectAllByPlan(planId);
+        int copied = 0;
+        int assigned = 0;
+        for (TestPlanCase row : rows) {
+            TestPlanCase link = new TestPlanCase();
+            link.setId(Ids.gen("PC"));
+            link.setPlanId(created.getId());
+            link.setCaseId(row.getCaseId());
+            link.setRequired(Boolean.TRUE.equals(row.getRequired()));
+            planCaseMapper.insert(link);
+            copied++;
+            if (Texts.trimToNull(row.getAssigneeUserId()) != null) {
+                planCaseMapper.updateAssignee(created.getId(), row.getCaseId(),
+                        row.getAssigneeUserId(), row.getAssignee());
+                assigned++;
+            }
+        }
+        if (copied > 0) {
+            auditService.recordCurrent(workspaceId, "test_plan_copy", "test_plan", created.getId(),
+                    created.getName(), true,
+                    "复制测试计划「" + source.getName() + "」为「" + created.getName() + "」，带入 " + copied
+                            + " 条用例" + (assigned > 0 ? "（保留分派 " + assigned + " 条）" : ""), null);
+        }
+        return planMapper.selectViewById(created.getId());
     }
 
     /** 发布必测标记：发布检查按此判断必测用例是否执行通过 */

@@ -3483,10 +3483,12 @@ a.att-chip-main:hover{color:var(--primary-fg);}
 .msg-page-txt{display:flex;flex-direction:column;gap:3px;min-width:0;}
 .msg-page-title{display:flex;align-items:center;gap:8px;}
 .msg-page-title b{font-size:18px;font-weight:700;letter-spacing:-.01em;}
-.msg-unread{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;
+.msg-unread{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;flex:0 0 auto;white-space:nowrap;
   border-radius:var(--r-pill);background:var(--primary-soft);color:var(--primary-fg);font-size:12px;font-weight:600;}
 .msg-unread i{width:6px;height:6px;border-radius:50%;background:var(--primary);}
-.msg-page-sub{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-3);}
+.msg-page-sub{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-3);min-width:0;white-space:nowrap;}
+/* 状态说明单行省略：完整口径放 title，窄屏不再折成三行 */
+.msg-sub-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* 左栏 190 + 10，与原型 .msgwrap 同宽；三张卡片保留站点移动端的横排分组 */
 .msg-layout{display:grid;grid-template-columns:190px minmax(0,1fr);gap:10px;align-items:start;}
 .msg-rail{display:flex;flex-direction:column;gap:10px;}

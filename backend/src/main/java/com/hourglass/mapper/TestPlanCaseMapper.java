@@ -15,6 +15,9 @@ public interface TestPlanCaseMapper {
     /** 已在计划内的用例 ID（圈选去重用） */
     List<String> selectCaseIds(@Param("planId") String planId);
 
+    /** 计划内全部用例行（复制计划用，排除已删除用例） */
+    List<TestPlanCase> selectAllByPlan(@Param("planId") String planId);
+
     /** 计划详情的用例行（本体信息 + 计划内结果） */
     List<TestPlanCaseView> selectViewByPlan(@Param("planId") String planId,
                                             @Param("offset") int offset, @Param("limit") int limit);

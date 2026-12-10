@@ -12,6 +12,8 @@
 /* 收尾控件成组换行并靠右：视图始终在筛选行最右，不单独落到下一行左侧 */
 .tc-filterbar .tc-fbar-end{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;margin-left:auto;}
 .tc-actionbar{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto;flex-wrap:nowrap;}
+/* AI 按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因（同批量条口径） */
+.tc-actionbar .btn.is-off{opacity:.5;cursor:not-allowed;}
 /* 导出菜单顶部：Excel / CSV 格式切换，两个按钮等宽 */
 .tc-export-fmt{padding:0 6px 5px;}
 .tc-export-fmt .seg{display:flex;width:100%;}

@@ -6775,6 +6775,8 @@ html[data-theme="dark"] .project-table-row > .project-row-acts{box-shadow:-8px 0
 }
 .bulk-bar .bk-all:hover{color:var(--text);}
 .bulk-bar .spacer{flex:1 1 auto;}
+/* AI 按钮按能力注册表置灰（data-ai-off），点击由全局拦截提示原因 */
+.bulk-bar .btn.is-off{opacity:.5;cursor:not-allowed;}
 
 /* ===================== 抽屉：评论区（N-6） ===================== */
 .comment-list{display:flex;flex-direction:column;gap:10px;max-height:320px;overflow-y:auto;}
@@ -13370,6 +13372,8 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 /* 收尾控件成组换行并靠右：视图始终在筛选行最右，不单独落到下一行左侧 */
 .tc-filterbar .tc-fbar-end{display:inline-flex;align-items:center;gap:var(--space-2);flex:0 0 auto;margin-left:auto;}
 .tc-actionbar{display:flex;align-items:center;gap:var(--space-2);flex:0 0 auto;flex-wrap:nowrap;}
+/* AI 按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因（同批量条口径） */
+.tc-actionbar .btn.is-off{opacity:.5;cursor:not-allowed;}
 /* 导出菜单顶部：Excel / CSV 格式切换，两个按钮等宽 */
 .tc-export-fmt{padding:0 6px 5px;}
 .tc-export-fmt .seg{display:flex;width:100%;}
@@ -27179,6 +27183,7 @@ details[open] .rv-rel-chev{transform:rotate(180deg)}
                 <button class="btn sm ghost tc-filter-toggle" type="button" id="tcFilterBtn" aria-expanded="false" aria-controls="tcFilterBar">筛选<span class="n" id="tcFilterCount" hidden>0</span></button>
                 <button class="btn sm ghost ai-action" type="button" id="btnCaseAi" title="用 AI 从需求文档或需求池条目生成测试用例草稿，勾选确认后才会创建"><span data-icon="ai"></span>&nbsp;AI 生成用例</button>
                 <button class="btn sm ghost ai-action" type="button" id="btnCaseAudit" title="对照需求与工作项，检查当前筛选的用例还缺哪些验证点；只读不修改"><span data-icon="ai"></span>&nbsp;检查完整性</button>
+                <button class="btn sm ghost ai-action" type="button" id="btnDefTriage" data-ai-cap="bug.triage" title="按当前筛选做缺陷分诊：严重度、逾期与阻塞排序，只给处理顺序；由助手按可见范围取数，不改数据"><span data-icon="ai"></span>&nbsp;AI 分诊</button>
                 <span class="views-menu-wrap">
                   <button class="btn sm ghost" type="button" id="btnCaseCsvOut" aria-haspopup="true" aria-expanded="false" title="导出 Excel / CSV：当前筛选结果 / 勾选的行 / 项目全部"><span data-icon="download"></span>&nbsp;导出</button>
                   <div class="menu popover" id="tcExportMenu" hidden></div>
@@ -44948,7 +44953,7 @@ function syncListSelectionUI(){
           (canSelectMore ? ' <button class="bk-all" type="button" data-bulk="all" title="把当前筛选结果全部选中（含未载入与折叠分组）">全选筛选结果</button>' : '') +
         '</span>' +
         '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>' +
-        '<button class="btn sm soft" type="button" data-bulk="doc" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
+        '<button class="btn sm soft" type="button" data-bulk="doc" data-ai-cap="reqdoc.compose" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
         '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>' +
         '<button class="btn sm" type="button" data-bulk="owner">改负责人</button>' +
         '<button class="btn sm" type="button" data-bulk="due">改截止</button>' +
@@ -96688,6 +96693,8 @@ var aiErrMsg = aiErrorText;
 
 var { openPrdPreview } = __NS["core/ai-prd.js"];
 
+var aiCapability = get;
+
 
 
 
@@ -97690,6 +97697,20 @@ function demandMenuItems(d, opts){
   if(canWriteDemand(d) && !isClosedDemand(d)){
     out.push({ act: "edit", label: "编辑" });
   }
+  /* 需求池清单/看板行（opts.list）的 AI 入口：详情页有专用按钮，这里只给行菜单；
+     按注册表置灰给原因，点击仍走详情页同一套流程（先开详情再自动发起） */
+  if(opts && opts.list && canWriteDemand(d)){
+    if(!isClosedDemand(d) && d.status !== "done"){
+      var splitCap = aiCapability("demand.split");
+      out.push({ act: "ai-split", label: "AI 拆工作项", cap: "demand.split",
+        off: !!splitCap && splitCap.available === false,
+        reason: (splitCap && splitCap.unavailableReason) || "" });
+    }
+    var prdCap = aiCapability("demand.prd");
+    out.push({ act: "ai-prd", label: "生成需求文档", cap: "demand.prd",
+      off: !!prdCap && prdCap.available === false,
+      reason: (prdCap && prdCap.unavailableReason) || "" });
+  }
   if(canReviewDemand(d)){
     if(d.status === "pass") out.push({ act: "unpass", label: "撤回评审" });
   }
@@ -97725,7 +97746,7 @@ function demandActs(d, opts){
     if(d.status === "pass") acts += '<button class="' + cls + '" type="button" data-dem-plan="' + esc(d.id) + '">排期进入版本</button>';
     if(isClosedDemand(d) && d.closeReason !== "rej" && d.status !== "rej") acts += '<button class="btn sm" type="button" data-dem-restore="' + esc(d.id) + '">恢复至' + esc(restoreTargetName(d)) + '</button>';
   }
-  if(demandMenuItems(d).length){
+  if(demandMenuItems(d, { list:true }).length){
     acts += '<button class="btn sm ghost" type="button" data-dem-menu-btn="' + esc(d.id) +
       '" aria-haspopup="true" aria-expanded="false" title="更多操作">更多</button>';
   }
@@ -97733,13 +97754,17 @@ function demandActs(d, opts){
 }
 function openDemandRowMenu(anchor, d){
   if(!anchor || !d) return;
-  var items = demandMenuItems(d);
+  var items = demandMenuItems(d, { list:true });
   if(!items.length) return;
   var menu = document.createElement("div");
   menu.className = "menu";
   menu.style.minWidth = "140px";
   menu.innerHTML = items.map(function(it){
-    return '<button class="menu-item' + (it.danger ? " danger" : "") + '" type="button" data-dem-menu="' + it.act + '">' + esc(it.label) + '</button>';
+    var off = !!it.off;
+    return '<button class="menu-item' + (it.danger ? " danger" : "") + (off ? " is-off" : "") + '" type="button" data-dem-menu="' + it.act + '"'
+      + (it.cap ? ' data-ai-cap="' + esc(it.cap) + '"' : "")
+      + (off ? ' data-ai-off="' + esc(it.reason || "当前不可用") + '" aria-disabled="true"' : "")
+      + '>' + esc(it.label) + '</button>';
   }).join("");
   UI.openPop(menu, anchor, { onClose: function(){ menu.remove(); } });
   menu.addEventListener("click", function(e){
@@ -97753,6 +97778,8 @@ function openDemandRowMenu(anchor, d){
     else if(b.dataset.demMenu === "cancel") cancelDemand(d.id);
     else if(b.dataset.demMenu === "edit") openDemandDialog(d);
     else if(b.dataset.demMenu === "del") deleteDemand(d.id);
+    else if(b.dataset.demMenu === "ai-split") openDemandSplitById(d.id);
+    else if(b.dataset.demMenu === "ai-prd") aiPrdById(d.id);
   });
   var first = menu.querySelector(".menu-item");
   if(first){ try{ first.focus(); }catch(e){ /* noop */ } }
@@ -167654,6 +167681,7 @@ function syncModeUI(){
   var csvOut = $("btnCaseCsvOut"), csvIn = $("btnCaseCsvIn"), planNew = $("btnPlanNew");
   var importWrap = $("tcImportWrap");
   var aiBtn = $("btnCaseAi"), auditBtn = $("btnCaseAudit"), defNew = $("btnDefectNew");
+  var defTriage = $("btnDefTriage");
   /* 导出、导入、AI 生成都只针对一个具体项目，全部项目概览下收起，避免把范围写成模糊的全量。
      收窄到项目后 caseReqId 已指向该项目：导入导出按单项目口径可用，与批量修改一致；
      AI 生成仍只在真正进入项目后开放 */
@@ -167665,6 +167693,8 @@ function syncModeUI(){
   if(aiBtn) aiBtn.style.display = tcMode === "cases" && singleScope && isWritable() ? "" : "none";
   /* 完整性检查是只读能力：收窄到项目（含全部项目概览下选定一个项目）即可用，不要求写权限 */
   if(auditBtn) auditBtn.style.display = tcMode === "cases" && ioScope && caseReqId ? "" : "none";
+  /* AI 分诊是只读能力：缺陷页始终可用（含全部项目概览），可用性由注册表置灰表达 */
+  if(defTriage) defTriage.style.display = def ? "" : "none";
   /* 该按钮初始带 hidden 属性，而全局 [hidden]{display:none!important} 优先级高于行内 display，
      必须切 hidden 本身，改 style.display 永远显示不出来。
      计划 tab 下始终可见：没选项目时点按给提示，而不是让入口整个消失。 */
@@ -176259,6 +176289,12 @@ $("btnCaseNew").addEventListener("click", openCaseCreate);
 /* AI 生成用例：来源选择 → 进度层 → 草稿勾选 */
 if($("btnCaseAi")) $("btnCaseAi").addEventListener("click", function(){ openAiCaseSource(false); });
 if($("btnCaseAudit")) $("btnCaseAudit").addEventListener("click", aiStartCaseAudit);
+/* AI 分诊：只读能力路由到助手，范围由服务端按可见项目解析，前端不拼筛选参数 */
+if($("btnDefTriage")) $("btnDefTriage").addEventListener("click", function(){
+  openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
+});
+/* 分诊按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因；注册表缺失保持原样 */
+(function(){ var b = $("btnDefTriage"); if(b) aiApplyCapabilities(b.parentElement); })();
 $("aiCaseSourceSeg").addEventListener("click", function(e){
   var b = e.target.closest("[data-ai-src]");
   if(!b) return;

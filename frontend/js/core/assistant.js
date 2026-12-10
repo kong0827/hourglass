@@ -890,6 +890,8 @@ function contextSuggestions(){
       "把本版本需求下的工作项补进版本范围", "这个版本发布还缺什么？"];
   }
   if(v === "project") return ["这个项目健康度怎么样？", "哪些需求还没排期？", "为这个项目新建一个版本"];
+  if(v === "projects") return ["哪个项目风险最高？", "生成本周项目周报摘要", "哪些需求还没排期？"];
+  if(v === "messages") return ["这周还有哪些高风险没关闭？", "我手头还有哪些没完成的工作项？"];
   if(v === "release"){
     if(q.plan) return ["这个发布计划还缺什么？", "这个版本现在能发了吗？"];
     return ["发布还缺什么？", "这个版本进度到哪了？"];
@@ -917,6 +919,7 @@ function contextSuggestions(){
     var mode = tm && tm.currentTcMode ? tm.currentTcMode() : "";
     if(mode === "coverage") return ["当前覆盖率怎么样？", "哪些需求还没有用例覆盖？", "哪些必测需求缺少用例？"];
     if(mode === "plans") return ["测试计划进度怎么样？", "哪个计划风险最高？", "为这个项目新建一个测试计划"];
+    if(mode === "defects") return ["帮我做缺陷分诊，哪些应该优先处理？", "这个范围的高风险缺陷有哪些？", "最近缺陷趋势怎么样？"];
     if(mode === "cases") return ["为这个项目新建一条用例", "这批用例还缺哪些场景？", "哪些需求还没有用例覆盖？", "这个项目的用例评审进度怎么样？"];
     return ["测试计划进度怎么样？", "为这个项目新建一条用例", "最近一周的测试结论怎么样？"];
   }
@@ -1361,6 +1364,34 @@ function runCapability(capId, params){
     openReleaseSummary(scope);
     return;
   }
+  if(capId === "release.notice"){
+    var noticeScope = null;
+    if(params.versionId) noticeScope = { scopeType: "version", scopeId: params.versionId };
+    else if(params.planId) noticeScope = { scopeType: "plan", scopeId: params.planId };
+    if(!noticeScope){ appendError("当前页没有打开的版本或发布计划，请先打开交付说明。"); return; }
+    closePanel();
+    openReleaseSummary(noticeScope, "notice");
+    return;
+  }
+  /* 只读能力：不在前端拼数字，直接把问题交给助手，由服务端按可见范围取数 */
+  if(capId === "project.digest"){
+    openAssistantWith("生成本周项目周报摘要", { send: true });
+    return;
+  }
+  if(capId === "bug.triage"){
+    openAssistantWith("帮我做缺陷分诊，看看哪些缺陷应该优先处理", { send: true });
+    return;
+  }
+  if(capId === "access.explain"){
+    openAssistantWith("我为什么看不到这个项目？我的权限是什么", { send: true });
+    return;
+  }
+  if(capId === "doc.search"){
+    /* 跨文档检索需要具体关键词：放进输入框，用户补完再发送 */
+    openAssistantWith("跨文档检索：", { replace: true });
+    focusAssistantInput();
+    return;
+  }
   /* 报表三页：直接走该页已有的 AI 生成入口，进度、用量与导出保持原样 */
   if(capId === "report.weekly"){
     closePanel();
@@ -1667,6 +1698,8 @@ var CARD_TITLE = { create_task: "待确认的工作项", create_demand: "待确�
   add_comment: "待确认的评论", log_time: "待确认的工时记录", create_version: "待确认的版本",
   create_test_plan: "待确认的测试计划", set_test_plan_status: "待确认的计划状态流转",
   add_test_plan_cases: "待确认的带入用例", assign_test_plan_cases: "待确认的用例分派",
+  remove_test_plan_cases: "待确认的用例移出", copy_test_plan: "待确认的计划复制",
+  batch_update_tasks: "待确认的批量调整",
   update_version_scope: "待确认的版本范围调整", backfill_version_demands: "待确认的需求补齐",
   attach_version_demands: "待确认的需求关联", attach_demand_tasks: "待确认的版本范围补充",
   attach_version_cases: "待确认的用例带入",
@@ -2081,8 +2114,10 @@ function copyDraft(){
     || draft.action === "update_demand" || draft.action === "update_doc" || draft.action === "update_case"
     || draft.action === "create_test_case"
     || draft.action === "update_version" || draft.action === "add_subtask"
-    || draft.action === "create_version" || draft.action === "create_test_plan";
-  var planDates = draft.action === "create_test_plan" || draft.action === "update_demand" || draft.action === "demand_action";
+    || draft.action === "create_version" || draft.action === "create_test_plan"
+    || draft.action === "copy_test_plan";
+  var planDates = draft.action === "create_test_plan" || draft.action === "copy_test_plan"
+    || draft.action === "update_demand" || draft.action === "demand_action";
   return {
     action: draft.action,
     title: ownTitle ? (draft.title || "") : "",
@@ -2129,10 +2164,15 @@ function copyDraft(){
       ? (draft.note || draft.reason || "") : "",
     ownerUserId: draft.action === "update_task" || draft.action === "create_task"
       || draft.action === "create_test_plan" || draft.action === "assign_test_plan_cases"
+      || draft.action === "batch_update_tasks"
       || draft.action === "save_release_plan" || draft.action === "save_milestone"
       || draft.action === "grant_project_access" ? (draft.ownerUserId || "") : "",
     linkDemandId: draft.action === "update_task" ? (draft.linkDemandId || "") : "",
     linkDemandQuery: draft.action === "update_task" ? (draft.linkDemandQuery || "") : "",
+    /* batch_update_tasks：一次调整多条工作项的公共字段 */
+    taskIds: draft.action === "batch_update_tasks" ? list(draft.taskIds) : [],
+    taskQueries: draft.action === "batch_update_tasks" ? list(draft.taskQueries) : [],
+    planCaseIds: draft.action === "remove_test_plan_cases" ? list(draft.planCaseIds) : [],
     planId: draft.planId || "",
     planTitle: draft.planTitle || "",
     planQuery: draft.planQuery || "",
@@ -2367,6 +2407,41 @@ function testPlanBody(){
         optionsHTML(PLAN_STATUS, draft.planStatus, "请选择状态").html + '</select></label>' +
       '<label class="ai-field"><span>回退原因 <em>从已完成回退时必填</em></span>' +
         '<input type="text" maxlength="500" data-ai-note value="' + esc(draft.note) + '" placeholder="说明为什么回退" /></label>';
+  }
+  if(draft.action === "remove_test_plan_cases"){
+    var removeWarn = "";
+    if(draft.planId && draft.planCurrentStatus === "done"){
+      removeWarn = "计划已完成（快照口径），需先改回执行中才能移出用例。";
+    }
+    var removeIds = list(draft.planCaseIds);
+    var removeTitles = list(draft.planCaseTitles);
+    var removeList = removeTitles.slice(0, 5).join("、") + (removeTitles.length > 5 ? " 等" : "");
+    var unmatchedWarn = list(draft.planCaseUnmatched).length
+      ? tpWarn("计划内没有匹配到：" + list(draft.planCaseUnmatched).join("、")) : "";
+    return head + tpWarn(removeWarn) +
+      (removeIds.length
+        ? '<div class="ai-target"><div class="ai-target-meta">将移出 ' + removeIds.length + ' 条用例</div>' +
+          '<div class="ai-target-title">' + esc(removeList) + '</div></div>'
+        : '<div class="ai-target"><div class="ai-target-meta">没有匹配到计划内要移出的用例，换个标题关键词再说一次。</div></div>') +
+      unmatchedWarn;
+  }
+  if(draft.action === "copy_test_plan"){
+    var copyWarn = "";
+    if(draft.planTitle && draft.planId == null){
+      copyWarn = "还没有锁定要复制的计划，换一个名称关键词或先确定所属项目。";
+    }
+    return head + tpWarn(copyWarn) +
+      '<label class="ai-field"><span>新计划名称 <em>留空默认「原名（副本）」</em></span>' +
+        '<input type="text" maxlength="100" data-ai-title value="' + esc(draft.title) +
+          '" placeholder="' + esc(draft.planTitle ? draft.planTitle + "（副本）" : "例如：V2.0 回归测试（第二版）") + '" /></label>' +
+      '<div class="ai-field-row">' +
+        '<label class="ai-field"><span>计划开始 <em>选填</em></span>' +
+          '<input type="date" data-ai-tp-start value="' + esc(draft.plannedStart || "") + '" /></label>' +
+        '<label class="ai-field"><span>计划结束 <em>选填</em></span>' +
+          '<input type="date" data-ai-tp-end value="' + esc(draft.plannedEnd || "") + '" /></label>' +
+      '</div>' +
+      '<div class="ai-chips">' + chip("复制为草稿") +
+        (draft.planCaseCount != null ? chip("带入 " + draft.planCaseCount + " 条用例") : "") + '</div>';
   }
   if(draft.action === "add_test_plan_cases"){
     var addWarn = "";
@@ -2683,6 +2758,39 @@ function batchRunBody(){
     '<label class="ai-field"><span>备注 <em>选填</em></span><textarea maxlength="500" data-ai-run-note placeholder="记录批量执行说明">' +
       esc(draft.runNote) + '</textarea></label>' +
     '<div class="ai-chips">' + chip("批量记录计划内全部用例（最多 100 条）") + '</div>';
+}
+
+/* batch_update_tasks：先把匹配到的工作项与将改字段摊开，逐条权限由服务端复核 */
+function batchUpdateBody(){
+  var ids = list(draft.taskIds);
+  var titles = list(draft.taskTitles);
+  var html = "";
+  if(ids.length){
+    var matched = [];
+    var missing = [];
+    titles.forEach(function(t){
+      if(/（未匹配）$/.test(t)) missing.push(t.replace(/（未匹配）$/, ""));
+      else matched.push(t);
+    });
+    html += '<div class="ai-target"><div class="ai-target-meta">将调整 ' + ids.length + ' 个工作项</div>' +
+      '<div class="ai-target-title">' + esc(matched.slice(0, 6).join("、") + (matched.length > 6 ? " 等" : "")) + '</div></div>';
+    if(missing.length){
+      html += '<div class="ai-preview-warn">没有唯一匹配到：' + esc(missing.join("、")) + '，这些工作项不会被修改。</div>';
+    }
+  }else{
+    html += '<div class="ai-target"><div class="ai-target-meta">没有匹配到要调整的工作项，换个标题关键词再说一次。</div></div>';
+  }
+  html += '<div class="ai-field-row">' +
+      '<label class="ai-field"><span>负责人 <em>留空不改</em></span><select data-ai-update-owner>' +
+        optionsHTML(draft.ownerOptions, draft.ownerUserId, "不修改").html + '</select></label>' +
+      '<label class="ai-field"><span>优先级 <em>留空不改</em></span><select data-ai-update-priority>' +
+        optionsHTML(["P0", "P1", "P2", "P3"].map(function(p){ return { value:p, label:(PRIO_LABEL[p] || p) }; }),
+          draft.priority, "不修改").html + '</select></label>' +
+    '</div>' +
+    '<label class="ai-field"><span>截止日期 <em>留空不改</em></span>' +
+      '<input type="date" data-ai-update-due value="' + esc(draft.dueDate) + '" /></label>' +
+    '<div class="ai-chips">' + chip("逐条按项目写权限复核，单条失败不影响其他") + '</div>';
+  return html;
 }
 
 function reviewCasesBody(){
@@ -3572,6 +3680,8 @@ function confirmLabel(){
   if(draft.action === "set_test_plan_status") return "确认流转";
   if(draft.action === "add_test_plan_cases") return "确认带入用例";
   if(draft.action === "assign_test_plan_cases") return "确认分派";
+  if(draft.action === "remove_test_plan_cases") return "确认移出";
+  if(draft.action === "copy_test_plan") return "确认复制";
   if(draft.action === "update_version_scope") return draft.versionAction === "remove" ? "确认移出版本" : "确认加入版本";
   if(draft.action === "backfill_version_demands") return "确认补齐需求";
   if(draft.action === "attach_version_demands") return "确认关联需求";
@@ -3615,7 +3725,8 @@ function renderDraft(){
     : draft.action === "log_time" ? logTimeBody()
     : draft.action === "create_version" ? versionBody()
     : (draft.action === "create_test_plan" || draft.action === "set_test_plan_status"
-      || draft.action === "add_test_plan_cases" || draft.action === "assign_test_plan_cases") ? testPlanBody()
+      || draft.action === "add_test_plan_cases" || draft.action === "assign_test_plan_cases"
+      || draft.action === "remove_test_plan_cases" || draft.action === "copy_test_plan") ? testPlanBody()
     : draft.action === "update_version_scope" ? versionScopeBody()
     : draft.action === "backfill_version_demands" ? backfillBody()
     : draft.action === "attach_version_demands" ? attachDemandBody()
@@ -3625,6 +3736,7 @@ function renderDraft(){
     : draft.action === "run_test_case" ? runCaseBody()
     : draft.action === "file_case_defect" ? fileDefectBody()
     : draft.action === "batch_run_test_plan" ? batchRunBody()
+    : draft.action === "batch_update_tasks" ? batchUpdateBody()
     : draft.action === "review_test_cases" ? reviewCasesBody()
     : draft.action === "save_milestone" ? milestoneBody()
     : draft.action === "save_category" ? categoryBody()
@@ -4627,6 +4739,15 @@ function draftNeeds(){
   } else if(draft.action === "assign_test_plan_cases"){
     if(!draft.planId) need.push("测试计划");
     if(!draft.ownerUserId) need.push("执行人");
+  } else if(draft.action === "remove_test_plan_cases"){
+    if(!draft.planId) need.push("测试计划");
+    if(!(draft.planCaseIds || []).length) need.push("计划内要移出的用例");
+    if((draft.planCaseUnmatched || []).length) need.push("可唯一匹配的用例");
+  } else if(draft.action === "copy_test_plan"){
+    if(!draft.planId) need.push("要复制的测试计划");
+  } else if(draft.action === "batch_update_tasks"){
+    if(!(draft.taskIds || []).length) need.push("要调整的工作项");
+    if(!draft.ownerUserId && !draft.priority && !draft.dueDate) need.push("至少一个要调整的字段");
   } else if(draft.action === "update_version_scope"){
     if(!draft.versionId) need.push("目标版本");
     if(!(draft.versionTaskIds || []).length) need.push(draft.versionAction === "remove" ? "要移出的工作项" : "要加入的工作项");
@@ -4726,6 +4847,9 @@ function readyHint(){
   if(draft.action === "set_test_plan_status") return "确认后按计划当前状态流转；从已完成回退必须写明原因并留痕。";
   if(draft.action === "add_test_plan_cases") return "确认后把计划关联版本下的用例全部带入，已在计划内的自动跳过。";
   if(draft.action === "assign_test_plan_cases") return "确认后把计划内全部用例分派给所选执行人，可在计划内逐条调整。";
+  if(draft.action === "remove_test_plan_cases") return "确认后从计划中移出所选用例；计划已完成时需先改回执行中。";
+  if(draft.action === "copy_test_plan") return "确认后复制计划本体、用例与分派，新计划从草稿开始，不带执行结果。";
+  if(draft.action === "batch_update_tasks") return "确认后逐条按项目写权限调整所选工作项；未匹配到的工作项不会被修改。";
   if(draft.action === "update_version_scope") return "确认后按最新版本范围增删工作项；只允许同一项目内可见的工作项。";
   if(draft.action === "backfill_version_demands") return "确认后为所选工作项各新建一条需求并绑定，已有关联的自动跳过。";
   if(draft.action === "save_release_plan") return "确认后保存发布计划；「已完成」只能由成功的生产发布自动产生。";
@@ -4899,13 +5023,28 @@ function confirmPayload(){
     if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
     if(draft.note) p.note = String(draft.note).trim();
   } else if(draft.action === "set_test_plan_status" || draft.action === "add_test_plan_cases"
-    || draft.action === "assign_test_plan_cases"){
+    || draft.action === "assign_test_plan_cases" || draft.action === "remove_test_plan_cases"
+    || draft.action === "copy_test_plan"){
     if(draft.planId) p.planId = draft.planId;
     if(draft.action === "set_test_plan_status"){
       if(draft.planStatus) p.planStatus = draft.planStatus;
       if(draft.note) p.note = String(draft.note).trim();
     }
     if(draft.action === "assign_test_plan_cases" && draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+    if(draft.action === "remove_test_plan_cases"){
+      p.planCaseIds = (draft.planCaseIds || []).slice();
+    }
+    if(draft.action === "copy_test_plan"){
+      if(String(draft.title || "").trim()) p.title = String(draft.title).trim();
+      if(draft.plannedStart) p.plannedStart = draft.plannedStart;
+      if(draft.plannedEnd) p.plannedEnd = draft.plannedEnd;
+    }
+  } else if(draft.action === "batch_update_tasks"){
+    p.taskIds = (draft.taskIds || []).slice();
+    if(!p.taskIds.length && (draft.taskQueries || []).length) p.taskQueries = draft.taskQueries.slice();
+    if(draft.ownerUserId) p.ownerUserId = draft.ownerUserId;
+    if(draft.priority) p.priority = draft.priority;
+    if(draft.dueDate) p.dueDate = draft.dueDate;
   } else if(draft.action === "update_version_scope" || draft.action === "backfill_version_demands"){
     p.versionId = draft.versionId;
     if(draft.reqId) p.reqId = draft.reqId;
@@ -5142,6 +5281,8 @@ function afterConfirm(action, res){
     create_version: "版本已创建",
     create_test_plan: "已新建测试计划", set_test_plan_status: "计划状态已更新",
     add_test_plan_cases: "用例已带入", assign_test_plan_cases: "用例已分派",
+    remove_test_plan_cases: "用例已移出", copy_test_plan: "计划已复制",
+    batch_update_tasks: "工作项已批量调整",
     update_version_scope: "版本范围已调整", backfill_version_demands: "需求已补齐",
     attach_version_demands: "需求已关联到版本", attach_demand_tasks: "工作项已补进版本",
     attach_version_cases: "用例已带入测试计划",
@@ -6397,6 +6538,12 @@ function currentContext(){
     if(firstVersion) ctx.versionId = firstVersion;
   }
   if(activeView === "project" && rt.managerProjectId) ctx.projectId = rt.managerProjectId;
+  /* 项目列表：搜索 / 范围 / 分组只影响展示，作为「当前视图」提示带给助手 */
+  if(activeView === "projects"){
+    var pm = viewModule("projects");
+    var pctx = pm && pm.aiContext ? pm.aiContext() : null;
+    if(pctx && pctx.filters) ctx.filters = pctx.filters;
+  }
   if(activeView === "demands" && rt.demandReqId) ctx.projectId = rt.demandReqId;
   if(activeView === "testcases"){
     var tm = viewModule("testcases");
@@ -6433,6 +6580,13 @@ function currentContext(){
     /* mine 是首屏静态加载模块，不在 viewModule 的懒加载登记表里，直接取上下文 */
     var mctx = mineAiContext();
     if(mctx && mctx.filters) ctx.filters = mctx.filters;
+  }
+  /* 消息中心：左侧「全部 / 未读 / 提及我 / 截止提醒」是页面内状态，
+     不带过去问「我漏了什么」就只能得到全空间口径 */
+  if(activeView === "messages"){
+    var msgTab = rt.alertTab === "due" ? "截止提醒"
+      : (rt.noticeFilter === "unread" ? "未读" : (rt.noticeFilter === "mention" ? "提及我" : "全部"));
+    ctx.filters = "消息中心 · " + msgTab;
   }
   if(!ctx.projectId && q.reqId){
     ctx.projectId = q.reqId;

@@ -36,7 +36,7 @@ function render(){
     +   '<div class="vg-hero-main">'
     +     '<span class="tag tag-primary">版本与发布引导</span>'
     +     '<h2>20 个项目同时交付，不用建 20 条版本</h2>'
-    +     '<p>把一次上线看成一个发布单元：建 <b>1 条集级版本</b>覆盖参与本次发布的项目，排 <b>1 个发布窗口</b>，上线后记 <b>1 条发布记录</b>。'
+    +     '<p>把一次上线看成一个发布单元：建 <b>1 条项目集版本</b>覆盖参与本次发布的项目，排 <b>1 个发布窗口</b>，上线后记 <b>1 条发布记录</b>。'
     +     '项目版本仍然保留，用来处理单个项目的热修或独立发版。</p>'
     +     '<div class="vg-hero-acts">'
     +       '<button class="btn primary" type="button" data-vg-go="set-versions"' + (hasSet ? '' : ' disabled title="先在「项目」里建立项目集"') + '>打开项目集版本</button>'
@@ -47,7 +47,7 @@ function render(){
     +   '<div class="vg-hero-compare" aria-hidden="true">'
     +     '<div class="vg-hero-box old"><div class="k">以前 · 每项目各建</div><div class="v">20</div><div class="s">条版本 · 20 条发布记录</div></div>'
     +     '<div class="vg-arrow">→</div>'
-    +     '<div class="vg-hero-box new"><div class="k">现在 · 一条发布单元版本</div><div class="v">1</div><div class="s">条版本 · 1 条记录 · 覆盖 20 个项目</div></div>'
+    +     '<div class="vg-hero-box new"><div class="k">现在 · 一条项目集版本</div><div class="v">1</div><div class="s">条版本 · 1 条记录 · 覆盖 20 个项目</div></div>'
     +   '</div>'
     + '</section>'
 
@@ -64,7 +64,7 @@ function render(){
     +   '<header class="vg-card-head"><h2>① 先分清两种版本</h2><p>同样是「版本」，适用场景不同；选错了就会在 20 个项目之间来回搬。</p></header>'
     +   '<div class="vg-type-grid">'
     +     '<div class="vg-type">'
-    +       '<div class="vg-type-head"><b>发布单元版本（推荐）</b><span class="tag tag-success">跨项目</span></div>'
+    +       '<div class="vg-type-head"><b>项目集版本（推荐）</b><span class="tag tag-success">跨项目</span></div>'
     +       '<p>一条版本覆盖集内多个项目，工作项与需求从各项目挂入同一版本。</p>'
     +       bullets([
               '适合一次上线一起交付的多个项目',
@@ -90,8 +90,8 @@ function render(){
     +   '<header class="vg-card-head"><h2>② 三步完成一次发布</h2><p>计划只描述「打算什么时候、交付哪些内容」；实际结果以发布记录为准。</p></header>'
     +   '<div class="vg-steps">'
     +     '<div class="vg-step"><div class="vg-step-no">1</div><div class="vg-step-body">'
-    +       '<b>建一条集级版本</b>'
-    +       '<p>打开集级版本页点「+ 新建版本」，勾选本次要一起发布的覆盖项目。默认全选，可取消不参与本次发布的项目；主项目自动包含，版本归属也自动落在公共容器或主项目上，无需另选。</p>'
+    +       '<b>建一条项目集版本</b>'
+    +       '<p>打开项目集版本页点「+ 新建版本」，勾选本次要一起发布的覆盖项目。默认全选，可取消不参与本次发布的项目；主项目自动包含，版本归属也自动落在公共容器或主项目上，无需另选。</p>'
     +       '<div class="vg-step-foot"><span class="sv-sub">产物：1 条版本，状态「计划中」</span>'
     +       '<button class="link-btn" type="button" data-vg-go="set-versions">去新建 →</button></div>'
     +     '</div></div>'
@@ -150,8 +150,8 @@ function render(){
     +     '<details><summary>有项目没赶上发布窗口怎么办？</summary><p>记录发布时只勾实际发布的项目并填偏差理由；其余项目留在版本内「补记发布」。首次成功生产发布后覆盖范围冻结，避免统计口径漂移。</p></details>'
     +     '<details><summary>单个项目要紧急热修？</summary><p>建项目版本作为例外，不占用联合发布窗口；热修记录仍按该项目的版本统计。</p></details>'
     +     '<details><summary>版本建好后还能改覆盖项目吗？</summary><p>首次成功生产发布前，可以在版本详情调整覆盖项目；发布后冻结，需要补发时在版本内补记，不再拆新版本。</p></details>'
-    +     '<details><summary>统计为什么只算一次？</summary><p>集级版本在项目集与版本页只统计一次；项目页看本项目对这次发布的贡献，不重复累计整条版本的工作项。</p></details>'
-    +     '<details><summary>项目版本和集级版本会重复吗？</summary><p>不会。同一项目可以有多个项目版本（热修、独立发版），集级版本是跨项目的发布单元；两者在版本列表都能看到，但发布记录各自独立。</p></details>'
+    +     '<details><summary>统计为什么只算一次？</summary><p>项目集版本在项目集与版本页只统计一次；项目页看本项目对这次发布的贡献，不重复累计整条版本的工作项。</p></details>'
+    +     '<details><summary>项目版本和项目集版本会重复吗？</summary><p>不会。同一项目可以有多个项目版本（热修、独立发版），项目集版本是跨项目的发布单元；两者在版本列表都能看到，但发布记录各自独立。</p></details>'
     +   '</div>'
     + '</section>'
 

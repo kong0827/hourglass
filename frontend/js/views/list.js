@@ -16,6 +16,7 @@ import { canOpenMemberWorkbench } from "../core/member-nav.js";
 import { copyTask, moveTaskToColumn, openDuePopover, openOwnerMenu, openPriorityMenu, openStatusMenu, taskLink, toggleTaskDone, toggleTaskTimer } from "../core/task-actions.js";
 import { deleteTask, openTaskDrawer, ownerOptions } from "../core/task-drawer.js";
 import { openDocComposeDialog } from "../core/ai-doc-compose.js";
+import { apply as aiApplyCapabilities } from "../core/ai-actions.js";
 import { openTaskAttribution } from "../core/governance.js";
 import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
@@ -183,20 +184,28 @@ function initSmartTable(){
   var toolbar = page.querySelector(".list-toolbar");
   smartBar = document.createElement("div");
   smartBar.className = "smart-list-bar";
+  /* 工具行按四段收敛：分组 / 排序 / 显示（二级·隐藏已完成·保存视图）/ 列 / 导出。
+     低频的二级分组、隐藏已完成与保存视图收进「显示」弹层，避免 11 个控件同排挤压。 */
   smartBar.innerHTML = '<div class="smart-view-tabs" role="tablist" aria-label="视图"></div>' +
     '<div class="smart-view-tools">' +
-      '<span class="sv-seg-label">显示</span>' +
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-list-group aria-label="分组方式">' +
         groupOptionsHTML(LIST_GROUPS, smart.group) + '</select></label>' +
-      '<label class="smart-view-control"><span>二级</span><select class="mini-select" data-list-subgroup aria-label="二级分组方式">' +
-        groupOptionsHTML(LIST_GROUPS, smart.subgroup) + '</select></label>' +
-      '<button class="btn sm ghost list-hide-done" type="button" data-list-hide-done aria-pressed="false">隐藏已完成</button>' +
       '<span class="smart-list-sort"></span>' +
       '<button class="btn sm ghost smart-sort-dir" type="button" data-list-sortdir hidden aria-label="切换排序方向">↑</button>' +
+      '<details class="gantt-more smart-display">' +
+        '<summary class="btn sm ghost" title="二级分组、隐藏已完成与保存视图">' + icon("settings", 13) + ' 显示' + icon("caretDown", 12) + '</summary>' +
+        '<div class="menu popover board-display-menu smart-display-menu">' +
+          '<div class="gantt-more-row"><span class="gantt-more-label">二级</span>' +
+            '<select class="mini-select" data-list-subgroup aria-label="二级分组方式">' + groupOptionsHTML(LIST_GROUPS, smart.subgroup) + '</select></div>' +
+          '<div class="gantt-more-row"><span class="gantt-more-label">已完成</span>' +
+            '<button class="btn sm ghost list-hide-done" type="button" data-list-hide-done aria-pressed="false">隐藏已完成</button></div>' +
+          '<div class="gantt-more-row"><span class="gantt-more-label">视图</span>' +
+            '<button class="btn sm ghost" type="button" data-list-save>＋ 保存当前视图</button></div>' +
+          '<p class="mine-display-note">保存视图会记住当前分组、排序、隐藏已完成与筛选条件。</p>' +
+        '</div>' +
+      '</details>' +
       '<span class="smart-view-spacer"></span>' +
-      '<span class="sv-seg-label sv-seg-end">操作</span>' +
-      '<button class="btn sm" type="button" data-list-export title="按当前筛选条件导出全部工作项（含未载入的页）">' + icon("download", 13) + ' 导出筛选结果</button>' +
-      '<button class="btn sm ghost" type="button" data-list-save>＋ 保存视图</button>' +
+      '<button class="btn sm" type="button" data-list-export title="按当前筛选条件导出全部工作项（含未载入的页）" aria-label="导出筛选结果">' + icon("download", 13) + '<span class="smart-export-label">导出</span></button>' +
     '</div>';
   page.insertBefore(smartBar, toolbar);
   /* 手机：分组/排序/导出/保存视图收进筛选面板，标签行右侧保留入口 */
@@ -268,7 +277,11 @@ function initSmartTable(){
   /* 监听挂在工具条自身：手机档位整条会搬进筛选面板，挂在 smartBar 上会收不到点击 */
   var smartTools = smartBar.querySelector(".smart-view-tools");
   smartTools.addEventListener("click", function(e){
-    if(e.target.closest("[data-list-save]")) promptSaveView();
+    if(e.target.closest("[data-list-save]")){
+      var display = smartTools.querySelector(".smart-display");
+      if(display) display.open = false;
+      promptSaveView();
+    }
     else if(e.target.closest("[data-list-export]")) exportListCsv();
     else if(e.target.closest("[data-list-sortdir]")) toggleListSortDir();
     else if(e.target.closest("[data-list-hide-done]")){
@@ -1051,7 +1064,7 @@ function syncListSelectionUI(){
           (canSelectMore ? ' <button class="bk-all" type="button" data-bulk="all" title="把当前筛选结果全部选中（含未载入与折叠分组）">全选筛选结果</button>' : '') +
         '</span>' +
         '<button class="btn sm soft" type="button" data-bulk="ai" title="用一句话统一调整负责人、优先级、截止日或关联需求（先预览，确认后写入）">✦ 用一句话调整</button>' +
-        '<button class="btn sm soft" type="button" data-bulk="doc" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
+        '<button class="btn sm soft" type="button" data-bulk="doc" data-ai-cap="reqdoc.compose" title="把勾选的工作项按模块整理成文档草稿（先预览，确认后保存）">✦ 整理成文档</button>' +
         '<button class="btn sm" type="button" data-bulk="pri">改优先级</button>' +
         '<button class="btn sm" type="button" data-bulk="owner">改负责人</button>' +
         '<button class="btn sm" type="button" data-bulk="due">改截止</button>' +
@@ -1066,6 +1079,8 @@ function syncListSelectionUI(){
         '<button class="btn sm danger" type="button" data-bulk="del">' + icon("trash", 13) + ' 移入回收站</button>' +
         '<button class="btn sm ghost" type="button" data-bulk="clear">取消选择</button>' +
       '</div>';
+      /* AI 按钮跟注册表对齐：不可用时置灰，点击由全局拦截给原因 */
+      aiApplyCapabilities(listBulkBar);
     }else{
       listBulkBar.innerHTML = "";
     }
@@ -1550,12 +1565,12 @@ function openBulkVersionMenu(anchor){
     reqIds: ctx.reqIds,
     title: "批量调整计划版本 · " + ids.length + " 项",
     note: cross
-      ? "所选工作项跨 " + ctx.reqIds.length + " 个项目：只列出同时覆盖这些项目的版本（通常是集级版本）。保存后统一替换计划版本，未勾选的版本会从这些工作项移除。"
+      ? "所选工作项跨 " + ctx.reqIds.length + " 个项目：只列出同时覆盖这些项目的版本（通常是项目集版本）。保存后统一替换计划版本，未勾选的版本会从这些工作项移除。"
       : uniform
         ? "保存后统一替换这些工作项的计划版本；全不勾选即「待规划」。只有移除已有版本或偏离需求目标时才需填写理由。"
         : "所选工作项当前版本不一致：保存后将统一替换为勾选结果，未勾选的版本会从这些工作项移除。只有移除已有版本或偏离需求目标时才需填写理由。",
     emptyText: cross
-      ? "没有同时覆盖所选 " + ctx.reqIds.length + " 个项目的版本。可先去「项目集版本」创建一个覆盖这些项目的集级版本。"
+      ? "没有同时覆盖所选 " + ctx.reqIds.length + " 个项目的版本。可先去「项目集版本」创建一个覆盖这些项目的版本。"
       : "",
     gotoSets: cross,
     confirmDesc: "将统一调整这些工作项的计划版本。",

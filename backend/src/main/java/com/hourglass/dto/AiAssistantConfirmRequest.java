@@ -154,6 +154,13 @@ public class AiAssistantConfirmRequest {
     @Size(max = 16, message = "目标列不合法")
     private String targetColumn;
 
+    /* ---- batch_update_tasks ---- */
+    private List<String> taskIds;
+    private List<String> taskQueries;
+
+    /* ---- remove_test_plan_cases：卡片上勾选最终要移出的用例 ---- */
+    private List<String> planCaseIds;
+
     /* ---- save_release_plan ---- */
     @Size(max = 32, message = "发布计划ID不合法")
     private String releasePlanId;

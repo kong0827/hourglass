@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>文档编辑态工具条对照原型 · 2026-12-10</title>
+<style>
+  :root{
+    --surface:#FFFFFF; --surface-2:#F9FAFB; --surface-sunken:#F2F4F7;
+    --border:#E4E7EC; --border-strong:#D0D5DD;
+    --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+    --primary:#2563EB; --primary-fg:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#B7CDF7;
+    --success:#067647; --success-soft:#ECFDF3; --success-border:#ABEFC6;
+    --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-pill:999px;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.06);
+    --shadow-lg:0 12px 32px -12px rgba(16,24,40,.28);
+    --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;}
+  body{margin:0;font-family:var(--font);color:var(--text);background:var(--surface);font-size:14px;-webkit-font-smoothing:antialiased;}
+  .app{display:grid;grid-template-columns:200px 1fr;grid-template-rows:56px 1fr;height:100vh;min-height:780px;}
+  /* 顶部应用条 */
+  .appbar{grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--surface);}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px;letter-spacing:.4px;width:168px;}
+  .brand i{width:24px;height:24px;border-radius:8px;background:linear-gradient(135deg,#2563EB,#7C3AED);display:block;position:relative;}
+  .brand i::after{content:"";position:absolute;left:8px;top:5px;width:8px;height:14px;border-left:2px solid #fff;border-right:2px solid #fff;transform:skewX(-12deg);}
+  .crumb{display:flex;align-items:center;gap:6px;color:var(--text-3);font-size:13px;white-space:nowrap;}
+  .crumb b{color:var(--text);font-weight:600;}
+  .appbar .sp{flex:1;}
+  .pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-pill);background:var(--surface);color:var(--text-2);font-size:13px;}
+  .pill.ghost{border-color:transparent;background:var(--surface-2);}
+  .kbd{font-size:11px;color:var(--text-3);border:1px solid var(--border);border-radius:4px;padding:0 4px;background:var(--surface-2);}
+  .appbar .dot{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--text-3);}
+  /* 侧栏 */
+  .side{grid-row:2;border-right:1px solid var(--border);padding:12px 10px;display:flex;flex-direction:column;gap:2px;background:var(--surface);overflow:hidden;}
+  .ws{display:flex;align-items:center;gap:10px;padding:6px 8px 12px;}
+  .ws .av{width:32px;height:32px;border-radius:9px;background:#E0E9FF;color:var(--primary-fg);display:grid;place-items:center;font-weight:700;font-size:13px;}
+  .ws .t{font-size:13.5px;font-weight:600;line-height:1.3;}
+  .ws .s{font-size:11px;color:var(--text-4);}
+  .nav{display:flex;flex-direction:column;gap:1px;}
+  .nav a{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:8px;color:var(--text-2);text-decoration:none;font-size:13.5px;}
+  .nav a i{width:16px;height:16px;border:1.5px solid var(--text-4);border-radius:4px;display:block;}
+  .nav a.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .nav a.on i{border-color:var(--primary);}
+  .nav .grp{margin:10px 10px 4px;font-size:11px;color:var(--text-4);letter-spacing:.4px;}
+  /* 主区 */
+  .main{grid-row:2;min-width:0;display:flex;flex-direction:column;overflow:hidden;}
+  .rrdbar{flex:none;height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--surface);position:relative;z-index:3;}
+  .rrdbar .back{width:28px;height:28px;border:1px solid var(--border);border-radius:8px;display:grid;place-items:center;color:var(--text-2);}
+  .rrdbar .bc{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text-3);white-space:nowrap;}
+  .rrdbar .bc b{color:var(--text);font-weight:600;}
+  .rrdbar .sp{flex:1;}
+  .ico{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--text-3);}
+  .ico:hover{background:var(--surface-2);}
+  .chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border:1px solid var(--success-border);border-radius:var(--r-xs);background:var(--success-soft);color:var(--success);font-size:12px;font-weight:600;}
+  .chip.cmt{border-color:var(--primary-border);background:var(--primary-soft);color:var(--primary-fg);font-weight:700;}
+  .editstate{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);margin-left:2px;}
+  .editstate::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--success);}
+  .btn{height:28px;padding:0 11px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font:inherit;font-size:12.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:5px;}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;}
+  /* 格式工具条（A 模式） */
+  .fmtbar{flex:none;height:44px;display:flex;align-items:center;gap:4px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--surface);position:relative;z-index:2;}
+  .fmtbar .sel{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--border);border-radius:7px;font-size:12.5px;color:var(--text-2);background:var(--surface);}
+  .fmtbar .tb{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;color:var(--text-2);font-size:13px;}
+  .fmtbar .tb:hover{background:var(--surface-sunken);}
+  .fmtbar .tb b,.fmtbar .tb i{font-size:13px;}
+  .fmtbar .sep{width:1px;height:18px;background:var(--border);margin:0 6px;}
+  .fmtbar .tagline{margin-left:auto;font-size:11.5px;color:var(--text-4);border:1px dashed var(--border-strong);border-radius:var(--r-pill);padding:2px 8px;}
+  /* 正文区 */
+  .docwrap{flex:1;min-height:0;display:grid;grid-template-columns:258px minmax(0,1fr);gap:18px;padding:14px 16px 0;overflow:hidden;position:relative;}
+  .tree{border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);padding:10px;height:100%;overflow:hidden;}
+  .tree .tabs{display:flex;gap:2px;margin-bottom:10px;}
+  .tree .tabs span{padding:4px 10px;border-radius:7px;font-size:12.5px;color:var(--text-3);}
+  .tree .tabs span.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600;}
+  .tree .node{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:7px;font-size:12.5px;color:var(--text-2);}
+  .tree .node .cnt{margin-left:auto;font-size:11px;color:var(--text-4);background:var(--surface-2);border-radius:var(--r-pill);padding:0 6px;line-height:18px;}
+  .tree .node.on{background:#EEF4FF;color:var(--primary-fg);font-weight:600;}
+  .tree .node.sub{padding-left:24px;}
+  .docpane{min-width:0;overflow:hidden;position:relative;}
+  .docpage{max-width:898px;margin:0 auto;font-size:15px;line-height:25.5px;color:var(--text);padding:0 0 40px;}
+  .docpage p{margin:0 0 10px;overflow-wrap:anywhere;}
+  .clip{height:14px;overflow:hidden;color:var(--text);}
+  .clip p{margin:0 0 10px;}
+  /* 选区与浮条（B 模式） */
+  .selmark{background:#BFDBFE;border-radius:2px;}
+  .floatbar{position:absolute;left:50%;transform:translateX(-50%);margin-left:-30px;display:flex;align-items:center;gap:2px;padding:4px 6px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);z-index:5;white-space:nowrap;}
+  .floatbar .tb{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--text-2);font-size:12.5px;}
+  .floatbar .tb:hover{background:var(--surface-sunken);}
+  .floatbar .tb.on{background:var(--primary-soft);color:var(--primary-fg);}
+  .floatbar .sep{width:1px;height:16px;background:var(--border);margin:0 4px;}
+  .floatbar .sel{display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 7px;border-radius:6px;font-size:12px;color:var(--text-2);}
+  /* 模式注解 */
+  .proto-badge{display:none;align-items:center;height:24px;padding:0 9px;border-radius:var(--r-pill);background:#101828;color:#fff;font-size:11.5px;font-weight:600;white-space:nowrap;}
+  body[data-mode="pinned"] .proto-badge.before,
+  body[data-mode="float"] .proto-badge.after{display:inline-flex;}
+  body[data-mode="pinned"] .floatbar{display:none;}
+  body[data-mode="float"] .fmtbar{display:none;}
+  /* 切换控件（截图时可用 #clean 隐藏） */
+  .switch{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;gap:6px;padding:6px;background:rgba(16,24,40,.92);border-radius:12px;box-shadow:var(--shadow-lg);}
+  .switch button{height:30px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:#C7D0DC;font:inherit;font-size:12.5px;cursor:pointer;}
+  .switch button.on{background:#fff;color:var(--text);font-weight:600;}
+  .switch .hint{color:#98A2B3;font-size:11.5px;padding:0 8px;}
+  body.clean .switch{display:none;}
+</style>
+</head>
+<body data-mode="pinned">
+<div class="app">
+  <header class="appbar">
+    <div class="brand"><i></i>沙漏</div>
+    <div class="crumb">E2E文档批次 <span>/</span> <b>文档</b></div>
+    <div class="sp"></div>
+    <span class="pill ghost">搜索</span>
+    <span class="pill"><span class="kbd">⌘</span><span class="kbd">K</span> 记一条</span>
+    <span class="dot">?</span>
+    <span class="dot">◔</span>
+    <span class="dot" style="background:var(--surface-2);font-size:11px;color:var(--text-2);">1</span>
+  </header>
+
+  <aside class="side">
+    <div class="ws">
+      <span class="av">E</span>
+      <div><div class="t">E2E文档批次</div><div class="s">共享 · 3 人 · 管理员</div></div>
+    </div>
+    <nav class="nav">
+      <a href="#"><i></i>我的工作</a>
+      <a href="#"><i></i>我的提醒</a>
+      <a href="#"><i></i>周回顾</a>
+      <div class="grp">规划</div>
+      <a href="#"><i></i>需求池</a>
+      <a href="#"><i></i>项目</a>
+      <a href="#"><i></i>版本</a>
+      <div class="grp">交付</div>
+      <a href="#"><i></i>工作项</a>
+      <a href="#" class="on"><i></i>文档</a>
+      <a href="#" style="padding-left:32px;font-size:12.5px;">文档列表</a>
+      <a href="#"><i></i>测试</a>
+      <a href="#"><i></i>分支</a>
+      <div class="grp">分析</div>
+      <a href="#"><i></i>洞察</a>
+      <a href="#"><i></i>设置</a>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <div class="rrdbar">
+      <span class="back">‹</span>
+      <div class="bc">E2E无感编辑项目 <span>/</span> <b>E2E无感编辑诊断</b></div>
+      <div class="sp"></div>
+      <span class="ico">✦</span>
+      <span class="ico">⌕</span>
+      <span class="chip cmt">💬 1</span>
+      <span class="chip">✓ 已发布</span>
+      <span class="ico">•••</span>
+      <span class="proto-badge before">A · 格式条常驻（对照）</span>
+      <span class="proto-badge after">B · 选区浮条（当前实现）</span>
+      <span class="editstate">编辑中</span>
+      <button class="btn">放弃</button>
+      <button class="btn primary">✓ 完成</button>
+    </div>
+
+    <div class="fmtbar">
+      <span class="sel">正文 ▾</span>
+      <span class="sel">默认 ▾</span>
+      <span class="sel">11.25 ▾</span>
+      <span class="sep"></span>
+      <span class="tb"><b>B</b></span>
+      <span class="tb"><i>I</i></span>
+      <span class="tb"><u>U</u></span>
+      <span class="tb"><s>S</s></span>
+      <span class="sep"></span>
+      <span class="tb"><b>A</b></span>
+      <span class="tb">▤</span>
+      <span class="sep"></span>
+      <span class="tb">☰</span>
+      <span class="tb">≡</span>
+      <span class="tb">≣</span>
+      <span class="sep"></span>
+      <span class="tb">↶</span>
+      <span class="tb">↷</span>
+      <span class="tagline">A · Word 式：格式条常驻吸顶</span>
+    </div>
+
+    <div class="docwrap">
+      <div class="tree">
+        <div class="tabs"><span class="on">目录</span><span>大纲</span></div>
+        <div class="node">› E2E附件搜索项目 <span class="cnt">1</span></div>
+        <div class="node">› E2E编辑页项目 <span class="cnt">1</span></div>
+        <div class="node">› E2E评论增强项目 <span class="cnt">1</span></div>
+        <div class="node">› E2E文档UI审计项目 <span class="cnt">2</span></div>
+        <div class="node">⌄ E2E无感编辑项目 <span class="cnt">1</span></div>
+        <div class="node sub on">E2E无感编辑诊断 <span class="cnt">1</span></div>
+        <div class="node sub">空间文档 <span class="cnt">19</span></div>
+      </div>
+
+      <div class="docpane" id="docpane">
+        <div class="docpage">
+          <div class="clip"><p>度差异。</p></div>
+          <p>第 2 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 3 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p id="selpara">第 4 段正文：<span class="selmark">阅读态双击进入编辑的过渡诊断内容，用于</span>检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 5 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 6 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 7 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 8 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 9 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 10 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+          <p>第 11 段正文：阅读态双击进入编辑的过渡诊断内容，用于检查闪烁、位置与格式变化。这一段要有足够长度才能看出换行与宽度差异。</p>
+        </div>
+        <div class="floatbar" id="floatbar">
+          <span class="sel">正文 ▾</span>
+          <span class="sel">默认 ▾</span>
+          <span class="sel">11.25 ▾</span>
+          <span class="sep"></span>
+          <span class="tb on"><b>B</b></span>
+          <span class="tb"><i>I</i></span>
+          <span class="tb"><u>U</u></span>
+          <span class="tb"><s>S</s></span>
+          <span class="sep"></span>
+          <span class="tb">A</span>
+          <span class="tb">▤</span>
+          <span class="sep"></span>
+          <span class="tb">💬</span>
+          <span class="tb">🔗</span>
+          <span class="tb">❝</span>
+          <span class="tb on">✦ AI</span>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="switch">
+  <span class="hint">原型对照</span>
+  <button data-set="pinned" class="on">A 常驻格式条</button>
+  <button data-set="float">B 选区浮条（现状）</button>
+</div>
+
+<script>
+  (function(){
+    var body = document.body;
+    function apply(hash){
+      var h = String(hash || "").replace(/^#/, "");
+      if(h.indexOf("clean") >= 0) body.classList.add("clean");
+      var mode = h.indexOf("float") >= 0 ? "float" : "pinned";
+      body.setAttribute("data-mode", mode);
+      document.querySelectorAll(".switch button").forEach(function(b){
+        b.classList.toggle("on", b.getAttribute("data-set") === mode);
+      });
+      var bar = document.getElementById("floatbar");
+      if(bar && mode === "float"){
+        var p = document.getElementById("selpara");
+        var pane = document.getElementById("docpane");
+        var pr = p.getBoundingClientRect(), dr = pane.getBoundingClientRect();
+        bar.style.left = Math.round(pr.left - dr.left + Math.min(320, pr.width / 2)) + "px";
+        bar.style.top = Math.round(pr.top - dr.top - 40) + "px";
+      }
+    }
+    document.querySelectorAll(".switch button").forEach(function(b){
+      b.addEventListener("click", function(){ location.hash = b.getAttribute("data-set"); });
+    });
+    window.addEventListener("hashchange", function(){ apply(location.hash); });
+    apply(location.hash);
+  })();
+</script>
+</body>
+</html>

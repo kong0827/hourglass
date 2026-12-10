@@ -187,24 +187,36 @@ body.ss-on .side-ornament{pointer-events:auto;}
 .ss-bubble-fest .ss-bh{color:var(--warning-fg);}
 .ss-bubble-fest::before{border-color:var(--warning-border);}
 
-/* ---------- 每日沙签 · 右下角轻卡 ---------- */
+/* ---------- 每日沙签 · 页头下方可折叠条（VIS-2：不再覆盖正文） ---------- */
 .df-card{
-  position:fixed;right:24px;bottom:calc(24px + var(--app-foot-h) + 64px);z-index:95;
-  width:286px;max-width:calc(100vw - 32px);
-  padding:13px 14px 12px;
+  position:static;margin:0 0 10px;width:auto;max-width:none;padding:0;
   background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);
-  box-shadow:var(--shadow-xl);
-  opacity:0;transform:translateY(8px);
+  box-shadow:none;opacity:0;transform:translateY(-4px);
   transition:opacity .18s var(--ease-out),transform .18s var(--ease-out);
+  overflow:hidden;
 }
 .df-card[hidden]{display:none !important;}
 .df-card.show{opacity:1;transform:none;}
-.df-kick{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:var(--text-3);}
+.df-head{
+  display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;user-select:none;
+  padding:9px 12px;min-height:40px;
+}
+.df-head::-webkit-details-marker{display:none;}
+.df-head:hover{background:var(--surface-hover);}
 .df-seal{
-  width:16px;height:16px;display:grid;place-items:center;border-radius:4px;
+  width:16px;height:16px;display:grid;place-items:center;border-radius:4px;flex:0 0 auto;
   background:var(--primary);color:#fff;font-size:9.5px;font-weight:700;line-height:1;
 }
+.df-kick{font-size:11.5px;font-weight:600;letter-spacing:.02em;color:var(--text-3);white-space:nowrap;}
+.df-peek{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;color:var(--text-2);
+}
+.df-caret{margin-left:auto;flex:0 0 auto;color:var(--text-3);font-size:11px;transition:transform var(--dur-base) var(--ease-out);}
+.df-det[open] .df-caret{transform:rotate(180deg);}
+.df-body{padding:0 12px 12px;border-top:1px solid var(--border);}
 .df-yi,.df-ji{margin-top:6px;font-size:13px;line-height:1.5;color:var(--text);}
+.df-body .df-yi:first-child{margin-top:10px;}
 .df-yi b,.df-ji b{font-weight:700;margin-right:5px;}
 .df-yi b{color:var(--success-fg);}
 .df-ji b{color:var(--danger-fg);}
@@ -214,21 +226,15 @@ body.ss-on .side-ornament{pointer-events:auto;}
   background:var(--warning-soft);border:1px solid var(--warning-border);
   color:var(--warning-fg);font-size:11px;line-height:1.5;
 }
-.df-foot{display:flex;align-items:center;gap:8px;margin-top:10px;}
+.df-foot{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;}
 .df-later{
   border:0;background:transparent;color:var(--text-3);font:inherit;font-size:11.5px;
-  cursor:pointer;padding:0 2px;margin-left:auto;
+  cursor:pointer;padding:0 2px;
 }
+.df-later:last-child{margin-left:auto;}
 .df-later:hover{color:var(--text);}
-.df-x{
-  position:absolute;top:6px;right:6px;width:22px;height:22px;
-  display:grid;place-items:center;border:0;border-radius:6px;
-  background:transparent;color:var(--text-3);font-size:15px;line-height:1;cursor:pointer;
-}
-.df-x:hover{background:var(--surface-hover);color:var(--text);}
 .df-preview{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .df-preview .df-off{color:var(--text-3);}
-[data-layout="mobile"] .df-card{display:none !important;}
 @media (prefers-reduced-motion:reduce){
   .df-card{transition:none;}
 }

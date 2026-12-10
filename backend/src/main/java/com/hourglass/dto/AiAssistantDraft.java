@@ -117,6 +117,14 @@ public class AiAssistantDraft {
     private String targetColumn;
     private String reason;
 
+    /* ---- batch_update_tasks：一次调整多条工作项的公共字段 ---- */
+    /** 确认结果：服务端按 taskQueries 唯一命中后回填的任务 ID（展示与确认都用它） */
+    private List<String> taskIds = new ArrayList<String>();
+    /** 模型写出的标题关键词，按顺序与 taskIds 对应；未唯一命中的保留在 taskQueries 里提示用户 */
+    private List<String> taskQueries = new ArrayList<String>();
+    /** 展示：已解析的任务标题，确认时不回传 */
+    private List<String> taskTitles = new ArrayList<String>();
+
     /* ---- query / update_task ---- */
     private String queryTool;
     private AiAssistantContext context;
@@ -183,6 +191,13 @@ public class AiAssistantDraft {
     private Integer planCaseCount;
     /** 计划有多条候选时供用户选择 */
     private List<AiAssistantOption> planCandidates = new ArrayList<AiAssistantOption>();
+
+    /* ---- remove_test_plan_cases：按标题关键词在计划内匹配到的用例 ---- */
+    private List<String> planCaseQueries = new ArrayList<String>();
+    private List<String> planCaseIds = new ArrayList<String>();
+    private List<String> planCaseTitles = new ArrayList<String>();
+    /** 没有匹配到用例的关键词，卡片上如实提示 */
+    private List<String> planCaseUnmatched = new ArrayList<String>();
 
     /* ---- 版本范围：create_task/update_task 关联版本；update_version_scope 批量增删 ---- */
     /** add|remove；create_task 只支持 add，update_task 两者都支持 */
