@@ -964,7 +964,7 @@ function enterRequirementsView(){
         if(activeView !== "requirements" || rrdInline) return;
         setReqDocMode("read");
         if(reqDocById(deepDoc)) loadReqDocSplitDoc(deepDoc);
-        else showRrdMissingDoc();
+        else openReqDocAfterListMiss(deepDoc);
       });
     }else{
       openReqDocEditor(deepDoc);
@@ -17275,11 +17275,28 @@ function refreshReqDocFromHash(){
     if(activeView !== "requirements" || rrdInline) return;
     setReqDocMode("read");
     if(reqDocById(id)) loadReqDocSplitDoc(id);
-    else showRrdMissingDoc();
+    else openReqDocAfterListMiss(id);
   };
   if(reqDocsLoaded && reqDocById(id)){ open(); return; }
   /* 列表里没有：先强制刷新一次，避免把刚新建 / 刚授权的文档当成不存在 */
   loadReqDocs(true).then(open, open);
+}
+/* 深链打开时列表可能仍在加载，或被并发的强制刷新按 seq 丢弃（旧列表查不到新文档）：
+   先按 id 取详情确认，能取到就正常打开，只有详情也不存在/无权时才给错误态。
+   否则用户会在刷新链接后偶发看到「文档不存在」，而左侧列表里明明有这篇。 */
+function openReqDocAfterListMiss(id){
+  if(!id || activeView !== "requirements" || rrdInline) return;
+  API.get("/api/req-docs/" + encodeURIComponent(id)).then(function(){
+    /* 等详情期间用户可能已切到别的文档/视图，别把旧链接的内容抢回来 */
+    if(activeView !== "requirements" || rrdInline) return;
+    if(docDeepLinkId() !== id) return;
+    if(splitDocId === id) return;
+    loadReqDocSplitDoc(id);
+  }, function(){
+    if(activeView !== "requirements" || rrdInline) return;
+    if(docDeepLinkId() !== id) return;
+    showRrdMissingDoc();
+  });
 }
 function populateReqDocSelect(keep){
   var sel = $("iReqDoc");
