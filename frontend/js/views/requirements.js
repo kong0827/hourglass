@@ -4561,14 +4561,21 @@ function renderReqDocReader(doc){
   rrdFindHits = [];
   rrdFindIdx = -1;
   rrdFindQuery = "";
-  /* 发布状态从标题行挪到工具条，与列表打开的文档页同一口径（绿色「已发布」/中性「草稿」） */
+  /* 发布状态从标题行挪到工具条，与列表打开的文档页同一口径（绿色「已发布」/中性「草稿」）；
+     草稿给负责人 / 管理员一个「发布」按钮：阅读页是作者完成写作后的落点，不能只剩一个状态徽标 */
   var stateChip = doc.publishedAt == null
     ? '<span class="reqdoc-pub-chip is-draft" title="草稿：尚未发布">草稿</span>'
     : '<span class="reqdoc-pub-chip" title="已发布：按可见范围可查看">' + icon("check", 13) + '已发布</span>';
+  var pubBtn = '';
   var meta = rrdMetaParts(doc);
   var canWrite = !roleReadOnly() && canEditReq(doc.reqId);
   /* 正文编辑：可见范围内的项目成员；删除/发布/可见范围仍限负责人或管理员（canMut） */
   var canMut = canEditDoc(doc);
+  if(doc.publishedAt == null && canMut){
+    pubBtn = '<button class="btn sm primary rrd-pubbtn" type="button" data-rrd-publish="' + esc(doc.id) + '"'
+      + ' data-tip="发布后项目成员按可见范围可查看；发布后仍可继续编辑" aria-label="发布文档">'
+      + icon("upload", 13) + ' 发布</button>';
+  }
   var canBody = canEditDocBody(doc);
   rrdCommentsDocId = doc.id;
   rrdComments = [];
@@ -4628,6 +4635,7 @@ function renderReqDocReader(doc){
             '<button class="btn sm ghost ibtn" type="button" data-rrd-toc aria-pressed="' + (rspTabPref() === "toc" ? "true" : "false") + '" data-tip="查看文档大纲" aria-label="查看文档大纲">' + icon("listUl", 15) + '</button>') +
           '<button class="btn sm ghost ibtn' + (rrdBtnText ? " has-tx" : "") + '" type="button" data-rrd-comments="' + esc(doc.id) + '" id="rrdCommentsBtn" aria-pressed="' + (rrdCommentsOpen ? "true" : "false") + '" data-tip="评论 · ' + rrdActTip + '" aria-label="评论">' + icon("comment", 15) + (rrdBtnText ? '<span class="ibtn-tx">评论</span>' : '') + '<span class="rrd-cnt" id="rrdCommentsBadge" hidden></span></button>' +
           stateChip +
+          pubBtn +
           '<span class="rrd-more">' +
             '<button class="btn sm ghost ibtn" type="button" data-rrd-more aria-haspopup="true" aria-expanded="false" data-tip="更多" aria-label="更多操作">' + icon("more", 15) + '</button>' +
             '<div class="menu rrd-more-menu" id="rrdMoreMenu" hidden>' +
@@ -5450,6 +5458,9 @@ function rrdInlineApplyChrome(box, body, doc){
     : box.querySelector(".rrd-title-row .rrd-cta-slot");
   var cta = document.querySelector("#rrdBar .rrd-edit-cta, #reqDocReader .rrd-edit-cta");
   if(cta) cta.style.display = "none";
+  /* 编辑中就不要再给「发布」：待保存的修改与线上版本对不上，发布由「完成 / 关闭时发布」收口 */
+  var pubBtn = document.querySelector("#rrdBar [data-rrd-publish], #reqDocReader [data-rrd-publish]");
+  if(pubBtn) pubBtn.style.display = "none";
   if(slot && !slot.querySelector(".rrd-inline-actions")){
     var bar = document.createElement("span");
     bar.className = "rrd-inline-actions";
@@ -5784,6 +5795,8 @@ function rrdInlineExit(reload){
     if(ibar) ibar.parentNode.removeChild(ibar);
     var cta = document.querySelector("#rrdBar .rrd-edit-cta, #reqDocReader .rrd-edit-cta");
     if(cta) cta.style.display = "";
+    var pbtn = document.querySelector("#rrdBar [data-rrd-publish], #reqDocReader [data-rrd-publish]");
+    if(pbtn) pbtn.style.display = "";
   }
   if(reload !== false && splitDocId) loadReqDocSplitDoc(st.id);
 }
@@ -6802,6 +6815,58 @@ function applyDocVisResult(docId, updated){
   if(rrdDocDetail && rrdDocDetail.id === docId) rrdDocDetail = updated;
   if(splitDocId === docId && $("reqDocReader")) renderReqDocReader(updated);
   renderReqDocMode();
+}
+/* 阅读页发布：只给仍以草稿展示的负责人 / 管理员用；发布成功原位换「已发布」徽标，不重绘正文 */
+function publishRrdDoc(docId, btn){
+  var doc = rrdDocDetail && rrdDocDetail.id === docId ? rrdDocDetail : reqDocById(docId);
+  if(!doc || doc.publishedAt != null) return;
+  if(!canEditDoc(doc)){ toast("仅文档负责人或空间管理员可发布", "warn"); return; }
+  var vis = docVisOf(doc);
+  var cnt = (doc.memberIds && doc.memberIds.length) || doc.memberCount || 0;
+  UI.showConfirm({
+    title: "发布文档",
+    msg: vis === "members"
+      ? "发布后仅可见名单内的 " + cnt + " 人可查看；发布后仍可继续编辑。"
+      : vis === "personal"
+        ? "当前可见范围是「仅自己」，发布后其他人仍看不到；可发布后再到文档信息里调整可见范围。"
+        : "发布后能看到本项目的成员都能查看这篇文档；发布后仍可继续编辑。",
+    danger: false,
+    okText: "发布"
+  }).then(function(ok){
+    if(!ok) return;
+    btn.disabled = true;
+    API.put("/api/req-docs/" + encodeURIComponent(docId) + "/publish", { published: true }).then(function(fresh){
+      var at = (fresh && fresh.publishedAt) || new Date().toISOString();
+      doc.publishedAt = at;
+      [reqDocList, reqDocSearchList].forEach(function(list){
+        if(!list) return;
+        for(var i = 0; i < list.length; i++){
+          if(list[i] && list[i].id === docId) list[i].publishedAt = at;
+        }
+      });
+      if(rrdDocDetail && rrdDocDetail.id === docId){
+        rrdDocDetail.publishedAt = at;
+        if(fresh && fresh.visibility) rrdDocDetail.visibility = fresh.visibility;
+        if(fresh && fresh.memberIds) rrdDocDetail.memberIds = fresh.memberIds;
+      }
+      if(editingDocId === docId && editingMeta) editingMeta.publishedAt = at;
+      var chip = document.querySelector("#rrdBar .reqdoc-pub-chip, #reqDocReader .reqdoc-pub-chip");
+      if(chip){
+        chip.className = "reqdoc-pub-chip";
+        chip.title = "已发布：按可见范围可查看";
+        chip.innerHTML = icon("check", 13) + '已发布';
+      }
+      var b = document.querySelector("#rrdBar [data-rrd-publish], #reqDocReader [data-rrd-publish]");
+      if(b && b.parentNode) b.parentNode.removeChild(b);
+      renderReqDocMode();
+      toast(vis === "members" ? "已发布，仅指定成员可见"
+        : vis === "personal" ? "已发布，仅负责人可见"
+        : "已发布，项目成员现在可以查看；仍可继续编辑", "fs");
+    }).catch(function(ex){
+      if(btn && btn.parentNode) btn.disabled = false;
+      toast(ex.message || "发布失败", "bad");
+    });
+  });
 }
 function openDocVisDialog(docId){
   var doc = reqDocById(docId);
@@ -17768,6 +17833,8 @@ function populateReqDocSelect(keep){
       }
       var nn = e.target.closest("[data-rrd-new]");
       if(nn){ var nb = $("reqDocNew"); if(nb) nb.click(); return; }
+      var rpb = e.target.closest("[data-rrd-publish]");
+      if(rpb){ publishRrdDoc(rpb.getAttribute("data-rrd-publish"), rpb); return; }
       var mb = e.target.closest("[data-rrd-more]");
       if(mb){
         var mm = $("rrdMoreMenu");
