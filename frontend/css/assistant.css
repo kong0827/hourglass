@@ -286,9 +286,23 @@
 .ai-step-row select:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
 .ai-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
 .ai-checks{display:flex;flex-direction:column;gap:2px;max-height:168px;overflow:auto;}
+.ai-check-item{display:flex;flex-direction:column;min-width:0;}
 .ai-check{display:flex;align-items:flex-start;gap:7px;padding:4px 2px;font-size:13px;line-height:18px;color:var(--text);cursor:pointer;}
 .ai-check input{margin:2px 0 0;flex:0 0 auto;}
 .ai-check-meta{margin-left:auto;padding-left:8px;color:var(--text-3);font-size:12px;white-space:nowrap;}
+/* 带入用例：条数可展开为具体清单，避免只报数量看不到内容 */
+.ai-case-more{margin:0 0 4px 24px;}
+.ai-case-more summary{
+  display:inline-flex;align-items:center;gap:3px;padding:1px 0;cursor:pointer;
+  font-size:12px;color:var(--primary-fg);list-style:none;
+}
+.ai-case-more summary::-webkit-details-marker{display:none;}
+.ai-case-more summary:hover{text-decoration:underline;}
+.ai-case-more summary:focus-visible{outline:none;box-shadow:var(--ring-focus);border-radius:var(--r-xs);}
+.ai-case-list{
+  margin:5px 0 2px;padding:6px 10px 6px 26px;border-radius:var(--r-sm);
+  background:var(--surface-sunken);font-size:12px;line-height:19px;color:var(--text-2);
+}
 .ai-chip{
   padding:3px 8px;border-radius:var(--r-pill);
   background:var(--surface-sunken);color:var(--text-2);

@@ -270,6 +270,8 @@ public class AiAssistantDraft {
     private List<String> attachPlanIds = new ArrayList<String>();
     private List<String> attachPlanTitles = new ArrayList<String>();
     private List<Integer> attachPlanCaseCounts = new ArrayList<Integer>();
+    /** 与 attachPlanIds 同序：每个计划本次将新增的用例（展示用，如「TC-012 · 标题」） */
+    private List<List<String>> attachPlanCaseTitles = new ArrayList<List<String>>();
     private List<String> attachPlanSkipped = new ArrayList<String>();
 
     /* ---- 测试执行与评审：run_test_case / batch_run_test_plan / file_case_defect / review_test_cases ---- */

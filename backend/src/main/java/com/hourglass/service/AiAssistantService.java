@@ -79,6 +79,7 @@ import com.hourglass.dto.TaskMoveRequest;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestPlanSaveRequest;
 import com.hourglass.dto.TestPlanView;
+import com.hourglass.dto.VersionTestCaseRow;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.AiAgentRun;
 import com.hourglass.entity.AiAgentStep;
@@ -2729,9 +2730,9 @@ public class AiAssistantService {
                     continue;
                 }
                 int newCount;
+                Map<String, Object> preview;
                 try {
-                    Map<String, Object> preview =
-                            testPlanService.versionCasesPreview(userId, workspaceId, plan.getId());
+                    preview = testPlanService.versionCasesPreview(userId, workspaceId, plan.getId());
                     newCount = preview.get("newCount") instanceof Number
                             ? ((Number) preview.get("newCount")).intValue() : 0;
                 } catch (RuntimeException e) {
@@ -2745,11 +2746,35 @@ public class AiAssistantService {
                 d.getAttachPlanIds().add(plan.getId());
                 d.getAttachPlanTitles().add(nz(plan.getName()));
                 d.getAttachPlanCaseCounts().add(newCount);
+                d.getAttachPlanCaseTitles().add(attachCaseLabels(preview));
             }
         }
         if (d.getAttachPlanIds().isEmpty() && d.getAttachPlanSkipped().isEmpty()) {
             d.getAttachPlanSkipped().add("该版本还没有测试计划，请先在测试页为覆盖项目创建计划");
         }
+    }
+
+    /** 把预览里的候选用例压成「TC-012 · 标题」清单，供确认卡展开查看；一次最多 100 条 */
+    private static List<String> attachCaseLabels(Map<String, Object> preview) {
+        List<String> labels = new ArrayList<String>();
+        Object raw = preview == null ? null : preview.get("newCases");
+        if (!(raw instanceof List)) {
+            return labels;
+        }
+        for (Object item : (List<?>) raw) {
+            if (labels.size() >= 100) {
+                break;
+            }
+            if (!(item instanceof VersionTestCaseRow)) {
+                continue;
+            }
+            VersionTestCaseRow row = (VersionTestCaseRow) item;
+            String title = Texts.cut(nz(row.getTitle()), 60);
+            labels.add(row.getCaseNo() != null && row.getCaseNo() > 0
+                    ? String.format("TC-%03d", row.getCaseNo()) + " · " + title
+                    : title);
+        }
+        return labels;
     }
 
     private static void addAttachSkip(AiAssistantDraft d, String name, String reason) {

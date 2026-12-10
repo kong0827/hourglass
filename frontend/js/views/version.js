@@ -214,10 +214,11 @@ function inlineRows(kind, d){
     });
   }
   var pids = d.attachPlanIds || [], ptitles = d.attachPlanTitles || [];
-  var counts = d.attachPlanCaseCounts || [];
+  var counts = d.attachPlanCaseCounts || [], caseLists = d.attachPlanCaseTitles || [];
   return pids.map(function(id, i){
     return { id:id, title:ptitles[i] || id, action:"add",
-      count:typeof counts[i] === "number" ? counts[i] : null };
+      count:typeof counts[i] === "number" ? counts[i] : null,
+      cases:Array.isArray(caseLists[i]) ? caseLists[i] : [] };
   });
 }
 function inlineSkipped(kind, d){
@@ -258,6 +259,12 @@ function inlineActionHTML(r){
   if(aiInline.kind === "attachTasks"){
     return '<span class="tag tag-info">补进版本范围</span>';
   }
+  if(r.count && r.cases.length){
+    var open = !!(aiInline.expanded && aiInline.expanded[r.id]);
+    return '<button class="vd-aicard-count' + (open ? " on" : "") + '" type="button"'
+      + ' data-vd-ai-cases="' + esc(r.id) + '" aria-expanded="' + (open ? "true" : "false") + '"'
+      + ' title="展开查看将新增的用例">新增 ' + r.count + ' 条' + icon("caretDown", 11) + '</button>';
+  }
   return '<span class="tag tag-info">' + (r.count ? "新增 " + r.count + " 条" : "带入用例") + '</span>';
 }
 function inlineRowHTML(r){
@@ -267,13 +274,21 @@ function inlineRowHTML(r){
   if(r.priority) meta.push(esc(r.priority));
   if(aiInline.kind === "attachTasks") meta.push("当前不在版本范围");
   if(aiInline.kind === "attachCases") meta.push("计划内已有用例");
-  return '<label class="vd-aicard-row' + (on ? "" : " off") + '">'
+  var row = '<label class="vd-aicard-row' + (on ? "" : " off") + '">'
     + '<input type="checkbox" data-vd-ai-row="' + esc(r.id) + '"' + (on ? " checked" : "") + ' />'
     + '<span class="vd-aicard-main"><span class="vd-aicard-name">'
     + (r.no ? '<span class="vd-aicard-no">' + esc(r.no) + '</span>' : "") + esc(r.title) + '</span>'
     + (meta.length ? '<span class="vd-aicard-meta">' + meta.join('<i></i>') + '</span>' : "")
     + '</span>'
     + '<span class="vd-aicard-to">' + inlineActionHTML(r) + '</span></label>';
+  if(aiInline.kind !== "attachCases" || !r.cases.length) return row;
+  var open = !!(aiInline.expanded && aiInline.expanded[r.id]);
+  var more = r.count > r.cases.length
+    ? '<p class="vd-aicard-cases-more">共 ' + r.count + ' 条，这里列出前 ' + r.cases.length + ' 条</p>' : "";
+  return '<div class="vd-aicard-item">' + row
+    + '<div class="vd-aicard-cases" data-vd-ai-cases-panel="' + esc(r.id) + '"' + (open ? "" : " hidden") + '>'
+    + '<ol>' + r.cases.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ol>'
+    + more + '</div></div>';
 }
 function inlineSubtitle(kind, n){
   if(kind === "attachDemands"){
@@ -381,7 +396,7 @@ function openAiInline(kind){
   /* 写操作只在页内展开，不主动打开右栏；用户已停靠的助手保持原样 */
   aiInline = {
     kind:kind, tab:meta.tab, seq:0, loading:true, requestId:"", draft:null,
-    rows:[], selected:{}, nl:"", note:"", error:"", emptyNote:"", applying:false, done:null
+    rows:[], selected:{}, expanded:{}, nl:"", note:"", error:"", emptyNote:"", applying:false, done:null
   };
   if(st.tab !== meta.tab) setTab(meta.tab); else renderAll();
   var view = document.getElementById("view-version");
@@ -414,6 +429,7 @@ function fetchInlineDraft(){
     aiInline.draft = res.draft;
     aiInline.rows = inlineRows(kind, res.draft);
     aiInline.selected = {};
+    aiInline.expanded = {};
     aiInline.rows.forEach(function(r){ aiInline.selected[r.id] = true; });
     if(!aiInline.rows.length){
       var skipped = inlineSkipped(kind, res.draft);
@@ -431,6 +447,21 @@ function fetchInlineDraft(){
 function closeAiInline(){
   aiInline = null;
   renderAll();
+}
+/* 用例明细就地展开：只改面板与按钮态，不整卡重绘，避免打断右侧输入 */
+function toggleAiCases(id){
+  if(!aiInline || aiInline.done) return;
+  var sel = '[data-vd-ai-cases-panel="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]';
+  var panel = host && host.querySelector(sel);
+  if(!panel) return;
+  var open = panel.hidden;
+  panel.hidden = !open;
+  aiInline.expanded[id] = open;
+  var btn = host.querySelector('[data-vd-ai-cases="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+  if(btn){
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.classList.toggle("on", open);
+  }
 }
 function paintAiInline(){
   if(!aiInline || aiInline.done) return;
@@ -5492,6 +5523,12 @@ function wire(){
     }
     if(e.target.closest("[data-vd-ai-inline-preview]")){ previewAiInline(); return; }
     if(e.target.closest("[data-vd-ai-inline-apply]")){ applyAiInline(); return; }
+    var aiCases = e.target.closest("[data-vd-ai-cases]");
+    if(aiCases){
+      e.preventDefault();
+      toggleAiCases(aiCases.getAttribute("data-vd-ai-cases"));
+      return;
+    }
     if(e.target.closest("[data-vd-ai-undo]")){ undoAiInline(); return; }
     var aiGoto = e.target.closest("[data-vd-ai-goto]");
     if(aiGoto){

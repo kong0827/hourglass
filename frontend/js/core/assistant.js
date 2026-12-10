@@ -2021,6 +2021,7 @@ function normalizeDraft(d){
     attachPlanIds: list(d.attachPlanIds),
     attachPlanTitles: list(d.attachPlanTitles),
     attachPlanCaseCounts: list(d.attachPlanCaseCounts),
+    attachPlanCaseTitles: list(d.attachPlanCaseTitles),
     attachPlanSkipped: list(d.attachPlanSkipped),
     /* save_release_plan */
     releasePlanId: d.releasePlanId || "",
@@ -2564,9 +2565,17 @@ function attachCaseBody(){
   }
   var rows = ids.map(function(id, i){
     var n = (draft.attachPlanCaseCounts || [])[i];
-    return '<label class="ai-check"><input type="checkbox" data-ai-attach-plan value="' + esc(id) + '" checked /> ' +
-      esc((draft.attachPlanTitles || [])[i] || id) +
-      (typeof n === "number" ? '<span class="ai-check-meta">新增 ' + n + ' 条</span>' : "") + '</label>';
+    var cases = (draft.attachPlanCaseTitles || [])[i];
+    cases = Array.isArray(cases) ? cases : [];
+    /* 条数不再是一句空话：展开就能看到具体是哪几条用例，不需要先去计划里核对 */
+    var more = cases.length
+      ? '<details class="ai-case-more"><summary>查看将新增的 ' + cases.length + ' 条用例</summary>'
+        + '<ul class="ai-case-list">' + cases.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>'
+        + '</details>'
+      : "";
+    return '<div class="ai-check-item"><label class="ai-check"><input type="checkbox" data-ai-attach-plan value="' +
+      esc(id) + '" checked /> ' + esc((draft.attachPlanTitles || [])[i] || id) +
+      (typeof n === "number" ? '<span class="ai-check-meta">新增 ' + n + ' 条</span>' : "") + '</label>' + more + '</div>';
   }).join("");
   return html + '<div class="ai-draft-desc">把版本工作项关联的用例带入版本下已存在的测试计划（' + ids.length +
     ' 个计划），已在计划内的自动跳过。</div><div class="ai-field"><span>待带入测试计划</span><div class="ai-checks">' +
@@ -2578,10 +2587,10 @@ function skippedNote(items){
 }
 
 /* 勾选列表回写：按 data-* 收集保留项，对应的标题/状态数组按原索引同步，保证展示与提交一致 */
-function collectAttach(attr, idsKey, titlesKey, metaKey, extraKey){
+function collectAttach(attr, idsKey, titlesKey, metaKey, extraKey, caseKey){
   var nodes = els.draftSlot.querySelectorAll("[" + attr + "]");
   if(!nodes.length) return;
-  var ids = [], titles = [], meta = [], extra = [];
+  var ids = [], titles = [], meta = [], extra = [], cases = [];
   Array.prototype.slice.call(nodes).forEach(function(el){
     if(!el.checked) return;
     var i = (draft[idsKey] || []).indexOf(el.value);
@@ -2589,11 +2598,13 @@ function collectAttach(attr, idsKey, titlesKey, metaKey, extraKey){
     titles.push(i >= 0 ? (draft[titlesKey] || [])[i] : el.value);
     if(metaKey) meta.push(i >= 0 && draft[metaKey] ? draft[metaKey][i] : "");
     if(extraKey) extra.push(i >= 0 && draft[extraKey] ? draft[extraKey][i] : null);
+    if(caseKey) cases.push(i >= 0 && draft[caseKey] ? draft[caseKey][i] : []);
   });
   draft[idsKey] = ids;
   draft[titlesKey] = titles;
   if(metaKey) draft[metaKey] = meta;
   if(extraKey) draft[extraKey] = extra;
+  if(caseKey) draft[caseKey] = cases;
 }
 
 function releasePlanBody(){
@@ -3947,7 +3958,8 @@ function readDraftInputs(){
   collectAttach("data-ai-attach-demand", "attachDemandIds", "attachDemandTitles",
     "attachDemandStatuses", "attachDemandActions");
   collectAttach("data-ai-attach-task", "attachTaskIds", "attachTaskTitles");
-  collectAttach("data-ai-attach-plan", "attachPlanIds", "attachPlanTitles", "attachPlanCaseCounts");
+  collectAttach("data-ai-attach-plan", "attachPlanIds", "attachPlanTitles", "attachPlanCaseCounts", null,
+    "attachPlanCaseTitles");
   /* 发布计划 */
   var rpName = field("[data-ai-rp-name]"); if(rpName) draft.releasePlanName = rpName.value;
   /* 「已完成」在卡片里显示为占位，不能被下拉的空值覆盖掉 */

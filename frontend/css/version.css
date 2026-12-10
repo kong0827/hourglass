@@ -1162,6 +1162,25 @@ button.vd-link-v:hover{color:var(--primary-fg);}
   margin:8px 0 0;padding:7px 10px;border-radius:var(--r-sm);background:var(--surface-sunken);
   font-size:11px;line-height:1.6;color:var(--text-3);
 }
+/* 用例明细：计数改成可展开按钮，展开后在计划行下列出将新增的用例 */
+.vd-aicard-item{display:flex;flex-direction:column;min-width:0;}
+.vd-aicard-count{
+  display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px;
+  border:1px solid var(--primary-border);border-radius:var(--r-pill);
+  background:var(--primary-soft);color:var(--primary-fg);
+  font:inherit;font-size:11px;font-weight:600;cursor:pointer;
+}
+.vd-aicard-count:hover{border-color:var(--primary);}
+.vd-aicard-count:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.vd-aicard-count svg{transition:transform .14s ease;}
+.vd-aicard-count.on svg{transform:rotate(180deg);}
+.vd-aicard-cases{
+  margin:0 4px 4px 29px;padding:7px 10px;border-radius:var(--r-sm);
+  background:var(--surface-sunken);max-height:220px;overflow:auto;
+}
+.vd-aicard-cases ol{margin:0;padding-left:30px;font-size:12px;line-height:20px;color:var(--text-2);}
+.vd-aicard-cases li{padding-left:2px;}
+.vd-aicard-cases-more{margin:4px 0 0;font-size:11px;color:var(--text-4);}
 
 .vd-aicard-nl{
   display:flex;flex-direction:column;gap:8px;min-width:0;padding:12px 14px 14px;
