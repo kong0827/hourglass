@@ -907,7 +907,7 @@ public class VersionReleaseService {
         String reason = Texts.trimToNull(request.getReason());
         boolean reviving = old != null && "canceled".equals(old.getStatus()) && !"canceled".equals(status);
         if ((old != null && "ready".equals(old.getStatus()) || "canceled".equals(status) || reviving) && reason == null) {
-            throw AppException.badRequest("调整就绪计划、取消已就绪计划或恢复已取消计划必须填写原因");
+            throw AppException.badRequest("调整就绪计划、取消计划或恢复已取消计划必须填写原因");
         }
         String primaryVersion = old != null && versionIds.contains(old.getVersionId()) ? old.getVersionId() : versionIds.get(0);
         VersionReleasePlan next = new VersionReleasePlan();

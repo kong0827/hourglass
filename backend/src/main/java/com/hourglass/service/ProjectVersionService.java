@@ -655,7 +655,7 @@ public class ProjectVersionService {
     /** 发布计划本身是显式业务对象，需先删除；version_log 只是审计时间线，删除时随版本清理，不再阻塞。 */
     private void assertNoPlan(String workspaceId, String versionId) {
         if (!taskMapper.selectVersionPlanIdsForScope(workspaceId, versionId).isEmpty()) {
-            throw new AppException(422, "版本已有发布计划，请先删除计划再删除版本");
+            throw new AppException(422, "版本仍有关联发布计划（含已取消），请先删除计划再删除版本");
         }
         if (!deliveryNotes.selectSnapshotIdsByVersion(workspaceId, versionId).isEmpty()) {
             throw new AppException(422, "版本已有交付报告快照（可能已对外分享），请归档而不是删除");

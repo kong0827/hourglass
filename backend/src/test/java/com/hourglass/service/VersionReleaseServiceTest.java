@@ -124,6 +124,12 @@ class VersionReleaseServiceTest {
         when(versions.markReleased(eq("W"), anyString(), any())).thenReturn(1);
         when(versions.unmarkReleased(eq("W"), anyString())).thenReturn(1);
         when(mapper.completePlan(eq("W"), anyString(), anyLong())).thenAnswer(i -> { VersionReleasePlan p = plans.get(i.getArgument(1)); p.setStatus("completed"); p.setRevision(p.getRevision() + 1); return 1; });
+        when(mapper.reopenPlan(eq("W"), anyString(), anyLong())).thenAnswer(i -> {
+            VersionReleasePlan p = plans.get(i.getArgument(1));
+            if (p == null) return 0;
+            p.setStatus("ready"); p.setRevision(p.getRevision() + 1); return 1;
+        });
+        when(mapper.deletePlanRow(eq("W"), anyString())).thenAnswer(i -> plans.remove(i.getArgument(1)) == null ? 0 : 1);
         when(mapper.selectByKeyForUpdate(eq("W"), anyString(), anyString())).thenAnswer(i -> records.get(i.getArgument(2)));
         when(mapper.insertRecord(any())).thenAnswer(i -> { VersionRelease r = i.getArgument(0); records.put(r.getIdempotencyKey(), r); return 1; });
         when(mapper.insertItem(any())).thenAnswer(i -> { VersionReleaseItem item = i.getArgument(0); items.computeIfAbsent(item.getReleaseId(), k -> new ArrayList<VersionReleaseItem>()).add(item); return 1; });
@@ -715,6 +721,43 @@ class VersionReleaseServiceTest {
         planVersionRows.remove(plan.getId());
         confirm(request(plan, "legacy"));
         assertEquals("completed", plan.getStatus());
+    }
+
+    @Test void readyPlanMustBeCanceledBeforeDeletionAndCancelReleasesAutoDemand() {
+        VersionReleasePlan saved = plan("production");
+        code(422, () -> service.deletePlan("U", "W", "V", saved.getId(), "cleanup"));
+        assertTrue(plans.containsKey(saved.getId()));
+
+        ReleasePlanRequest cancel = planRequest("production");
+        cancel.setId(saved.getId()); cancel.setRevision(saved.getRevision()); cancel.setStatus("canceled");
+        code(400, () -> service.savePlan("U", "W", "V", cancel));
+        cancel.setReason("窗口不再执行");
+        VersionReleasePlan canceled = service.savePlan("U", "W", "V", cancel);
+        assertEquals("canceled", canceled.getStatus());
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(mapper).deleteAutoDemands("W", saved.getId());
+
+        service.deletePlan("U", "W", "V", saved.getId(), "cleanup");
+        assertFalse(plans.containsKey(saved.getId()));
+    }
+
+    @Test void completedOrRecordedPlanCannotBeDeleted() {
+        VersionReleasePlan saved = plan("production");
+        saved.setStatus("completed");
+        code(422, () -> service.deletePlan("U", "W", "V", saved.getId(), "cleanup"));
+
+        saved.setStatus("canceled");
+        when(mapper.countRecordsByPlan("W", saved.getId())).thenReturn(1);
+        code(422, () -> service.deletePlan("U", "W", "V", saved.getId(), "cleanup"));
+    }
+
+    @Test void completedPlanReopensOnlyWithReason() {
+        VersionReleasePlan saved = plan("production");
+        saved.setStatus("completed");
+        code(400, () -> service.reopenPlan("U", "W", "V", saved.getId(), null));
+        VersionReleasePlan reopened = service.reopenPlan("U", "W", "V", saved.getId(), "回滚后补发剩余项目");
+        assertEquals("ready", reopened.getStatus());
+        verify(mapper).reopenPlan("W", saved.getId(), 0L);
     }
 
     @Test void planTaskOptionsReturnsUnionOfSelectedVersions() {

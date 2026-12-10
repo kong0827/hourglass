@@ -331,6 +331,8 @@ function planRowHTML(r, now){
         + '" data-rel-req="' + esc(r.reqId) + '" title="登记一次实际发布">记录发布</button>' : "")
       + '<button class="btn sm ghost" type="button" data-rel-delivery-plan="' + esc(r.id) + '" title="按该计划生成逐版本分章的交付报告">交付报告</button>'
       + '<button class="btn sm ghost" type="button" data-rel-share-plan="' + esc(r.id) + '" title="生成只读链接：对方无需登录即可查看计划范围与时间">分享</button>'
+      + (r.status === "ready" ? '<button class="btn sm ghost" type="button" data-rel-cancel-plan="' + esc(r.id)
+        + '" data-rel-ver="' + esc(r.versionId) + '" title="取消该计划；取消后不再执行，需要填写原因">取消计划</button>' : "")
       + (r.status === "completed" ? '<button class="btn sm ghost" type="button" data-rel-reopen-plan="' + esc(r.id)
         + '" data-rel-ver="' + esc(r.versionId) + '" title="回滚后仍需补发时，把已完成计划退回就绪">重开</button>' : "")
       + (r.status === "draft" || r.status === "canceled" ? '<button class="btn sm ghost" type="button" data-rel-delete-plan="' + esc(r.id)
@@ -562,6 +564,34 @@ function wirePlanList(){
           toast("计划已重开，回到就绪", "fs");
           enterNoParamView();
         }).catch(function(ex){ toast(ex && ex.message || "重开计划失败", "bad"); });
+      });
+    });
+  });
+  host.querySelectorAll("[data-rel-cancel-plan]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var planId = b.dataset.relCancelPlan, ver = b.dataset.relVer;
+      UI.showPrompt({
+        title:"取消发布计划",
+        desc:"取消后计划不再执行，也不会再被实际记录引用；已自动排入的需求会退回「已通过」。请写明取消原因。",
+        label:"取消原因（必填）", required:true, multiline:true, maxLength:500, okText:"取消计划"
+      }).then(function(reason){
+        if(reason == null) return;
+        /* 列表行只有摘要，先取完整计划再按 revision 原样提交，避免用摘要覆盖掉范围字段 */
+        API.get("/api/versions/" + encodeURIComponent(ver) + "/release-plans").then(function(rows){
+          var p = (rows || []).filter(function(x){ return x && x.id === planId; })[0];
+          if(!p) throw new Error("发布计划已不存在，请刷新后重试");
+          return API.put("/api/versions/" + encodeURIComponent(ver) + "/release-plan", {
+            id:p.id, revision:p.revision, name:p.name || null,
+            versionIds:p.versionIds || [], plannedTaskIds:p.plannedTaskIds || [],
+            environment:p.environment, targetKeys:p.targetKeys || [], coverage:p.coverage,
+            plannedAt:p.plannedAt || null, ownerUserId:p.ownerUserId || null,
+            notes:p.notes || null, risks:p.risks || null,
+            status:"canceled", reason:reason
+          });
+        }).then(function(){
+          toast("发布计划已取消", "fs");
+          enterNoParamView();
+        }).catch(function(ex){ toast(ex && ex.message || "取消计划失败", "bad"); });
       });
     });
   });
