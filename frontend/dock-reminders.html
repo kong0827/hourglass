@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>沙漏 · 提醒</title>
+<style>
+  :root{
+    --tx:#1f2329; --tx2:#646a73; --tx3:#8f959e;
+    --line:#eef0f3; --bg:#fff; --hover:#f7f8fa;
+    --pri:#3370ff; --pri-weak:rgba(51,112,255,.05);
+    --amber:#d48806; --green:#0e9f6e; --indigo:#7b61ff; --gray-ic:#8f959e;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--tx);
+    font:13px/1.5 "Microsoft YaHei UI","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .hd{flex:none;border-bottom:1px solid var(--line);background:#fff;padding:12px 14px 10px}
+  .hd-top{display:flex;align-items:center;gap:8px;min-height:26px}
+  .hd-title{font-size:15px;font-weight:600;letter-spacing:.2px;display:flex;align-items:baseline;gap:8px}
+  .hd-count{font-size:11.5px;font-weight:400;color:var(--tx3)}
+  .hd-count.on{color:var(--pri)}
+  .hd-actions{margin-left:auto;display:flex;align-items:center;gap:2px}
+  .icon-btn{width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--tx2)}
+  .icon-btn:hover{background:var(--hover);color:var(--tx)}
+  .icon-btn.spin svg{animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .chips{display:flex;gap:6px;margin-top:10px}
+  .chip{height:26px;padding:0 14px;border-radius:13px;font-size:12px;color:var(--tx2);background:#f2f3f5;display:inline-flex;align-items:center;transition:background .15s,color .15s}
+  .chip:hover{background:#e9ebef}
+  .chip.on{background:rgba(51,112,255,.1);color:var(--pri);font-weight:500}
+  .list{flex:1;overflow-y:auto;overflow-x:hidden;padding:2px 0 10px}
+  .list::-webkit-scrollbar{width:8px}
+  .list::-webkit-scrollbar-thumb{background:#d9dde3;border-radius:4px}
+  .list::-webkit-scrollbar-thumb:hover{background:#c6ccd4}
+  .day{position:sticky;top:0;z-index:1;padding:10px 14px 4px;font-size:11.5px;color:var(--tx3);background:linear-gradient(#fff 70%,rgba(255,255,255,0))}
+  .row{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 14px;text-align:left;border-radius:0;transition:background .12s}
+  .row:hover{background:var(--hover)}
+  .time{flex:none;width:56px;display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding-top:1px}
+  .time b{font-size:13px;font-weight:600;color:var(--tx);font-variant-numeric:tabular-nums}
+  .time small{font-size:10.5px;color:var(--tx3)}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .ttl{font-size:13px;color:var(--tx);display:flex;align-items:baseline;gap:6px;min-width:0}
+  .ttl-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .kind{flex:none;font-size:10.5px;line-height:16px;padding:0 6px;border-radius:4px;font-weight:500}
+  .t-blue{background:rgba(51,112,255,.1);color:#3370ff}
+  .t-indigo{background:rgba(123,97,255,.1);color:#6c52f0}
+  .t-amber{background:rgba(212,136,6,.1);color:#c17c00}
+  .t-green{background:rgba(14,159,110,.1);color:#0e9f6e}
+  .t-gray{background:rgba(100,106,115,.1);color:#6b7280}
+  .body{font-size:12px;color:var(--tx2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+  .meta{font-size:11.5px;color:var(--tx3);display:flex;align-items:center;gap:6px;min-width:0}
+  .meta-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chev{flex:none;color:#c3c8cf;font-size:15px;line-height:1;padding-top:3px}
+  .row.plain{cursor:default}
+  .row.plain:hover{background:none}
+  .state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:40px 28px;text-align:center;color:var(--tx2)}
+  .state[hidden]{display:none}
+  .state-ic{width:44px;height:44px;border-radius:50%;background:#f2f3f5;display:flex;align-items:center;justify-content:center;color:var(--tx3);margin-bottom:4px}
+  .state-t{font-size:13.5px;font-weight:500;color:var(--tx)}
+  .state-s{font-size:12px;color:var(--tx3);line-height:1.6;max-width:280px}
+  .btn{height:30px;padding:0 18px;border-radius:6px;background:var(--pri);color:#fff;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;margin-top:6px}
+  .btn:hover{background:#2861e8}
+  .btn:active{background:#2457d1}
+  .btn.ghost{background:#fff;color:var(--pri);border:1px solid rgba(51,112,255,.4)}
+  .btn.ghost:hover{background:rgba(51,112,255,.06)}
+  .sk{padding:10px 14px;display:flex;gap:10px}
+  .sk-time{flex:none;width:56px;height:14px;border-radius:4px;background:#f0f1f3}
+  .sk-main{flex:1;display:flex;flex-direction:column;gap:7px;padding-top:2px}
+  .sk-l{height:10px;border-radius:5px;background:linear-gradient(90deg,#f0f1f3 25%,#f7f8fa 37%,#f0f1f3 63%);background-size:400% 100%;animation:sh 1.2s ease infinite}
+  .sk-l.w1{width:62%}.sk-l.w2{width:88%}.sk-l.w3{width:40%;height:8px}
+  @keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+  .ft{flex:none;border-top:1px solid var(--line);padding:8px 14px;display:flex;align-items:center;justify-content:center;background:#fff}
+  .ft-link{font-size:12px;color:var(--pri);display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px}
+  .ft-link:hover{background:rgba(51,112,255,.07)}
+  .toast{position:fixed;left:50%;bottom:54px;transform:translateX(-50%) translateY(6px);max-width:86%;padding:7px 14px;border-radius:7px;background:rgba(31,35,41,.9);color:#fff;font-size:12px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:9}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header class="hd">
+  <div class="hd-top">
+    <div class="hd-title">提醒 <span class="hd-count" id="hdCount"></span></div>
+    <div class="hd-actions">
+      <button class="icon-btn" id="refresh" type="button" title="刷新" aria-label="刷新">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 8.4a6.4 6.4 0 1 0-.5 4.4"/><path d="M16.4 3.6v4.8h-4.8"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="chips" role="tablist" aria-label="提醒状态">
+    <button class="chip on" type="button" data-status="scheduled" role="tab" aria-selected="true">待提醒</button>
+    <button class="chip" type="button" data-status="sent" role="tab" aria-selected="false">已提醒</button>
+  </div>
+</header>
+<main class="list" id="list" aria-live="polite"></main>
+<div class="state" id="state" hidden></div>
+<footer class="ft">
+  <button class="ft-link" id="openCenter" type="button">
+    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.6h5.4V9"/><path d="M16 4 9.2 10.8"/><path d="M8.4 4.6H5.2A1.6 1.6 0 0 0 3.6 6.2v8.6a1.6 1.6 0 0 0 1.6 1.6h8.6a1.6 1.6 0 0 0 1.6-1.6v-3.2"/></svg>
+    在浏览器打开提醒中心
+  </button>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function(){
+  "use strict";
+  var path = location.pathname;
+  var dir = path.replace(/[^\/]*$/, "");
+  var appRoot = location.origin + dir;
+  var api = dir.replace(/\/+$/, "");
+  var TYPE = {
+    personal:{ c:"个", t:"t-gray", label:"个人" },
+    demand:{ c:"需", t:"t-indigo", label:"需求" },
+    task:{ c:"工", t:"t-blue", label:"工作项" },
+    doc:{ c:"文", t:"t-indigo", label:"文档" },
+    version:{ c:"版", t:"t-amber", label:"版本" },
+    test_plan:{ c:"测", t:"t-green", label:"测试计划" }
+  };
+  var listEl = document.getElementById("list");
+  var stateEl = document.getElementById("state");
+  var hdCount = document.getElementById("hdCount");
+  var refreshBtn = document.getElementById("refresh");
+  var toastEl = document.getElementById("toast");
+  var chips = document.querySelectorAll(".chip[data-status]");
+  var S = { status:"scheduled", items:[], truncated:false, loading:false, error:false, unauth:false, seq:0 };
+  var csrfChecked = false;
+
+  function esc(v){
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function hasWebview(){
+    return !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  }
+  function post(msg){
+    if(hasWebview()){
+      try { window.chrome.webview.postMessage(msg); return true; } catch(e){ /* 回退浏览器 */ }
+    }
+    if(msg && msg.type === "open" && msg.url){
+      try { window.open(msg.url, "_blank"); return true; } catch(e){ /* 忽略弹窗拦截 */ }
+    }
+    return false;
+  }
+  function toast(text){
+    toastEl.textContent = text || "";
+    toastEl.classList.add("on");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function(){ toastEl.classList.remove("on"); }, 1800);
+  }
+  function parseTime(v){
+    var d = new Date(String(v || "").replace(" ", "T"));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function pad(n){ return n < 10 ? "0" + n : String(n); }
+  function clockOf(v){
+    var d = parseTime(v);
+    return d ? pad(d.getHours()) + ":" + pad(d.getMinutes()) : "";
+  }
+  function dayKeyOf(v){
+    var s = String(v || "");
+    return s.length >= 10 ? s.slice(0, 10) : "";
+  }
+  function dayLabel(key){
+    var d = parseTime(key + " 00:00");
+    if(!d) return "时间待定";
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var diff = Math.round((d - today) / 86400000);
+    var md = pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    if(diff === 0) return "今天 · " + md;
+    if(diff === 1) return "明天 · " + md;
+    if(diff === -1) return "昨天 · " + md;
+    var week = "日一二三四五六".charAt(d.getDay());
+    return d.getFullYear() === now.getFullYear() ? md + " 周" + week : key + " 周" + week;
+  }
+  function typeMeta(t){
+    return TYPE[t] || { c:"醒", t:"t-gray", label:t || "提醒" };
+  }
+  function displayTime(it){
+    return S.status === "sent" ? (it.sentAt || it.fireAt) : it.fireAt;
+  }
+  function rowHTML(it){
+    var meta = typeMeta(it.objectType);
+    var label = it.objectTypeLabel || meta.label;
+    var when = S.status === "sent" ? "已提醒" : (it.creator ? "我设置" : "提醒我");
+    var title = it.objectTitle || it.objectId || "提醒";
+    var people = "";
+    if(it.creator){
+      var names = (it.recipients || []).map(function(p){ return p.userName || p.userId; });
+      people = "提醒：" + (names.length ? names.join("、") : "仅提醒我");
+    } else {
+      people = "来自 " + (it.creatorName || it.creatorId || "同事");
+    }
+    var href = String(it.href || "");
+    var clickable = href.indexOf("#/") === 0;
+    return '<button class="row' + (clickable ? "" : " plain") + '" type="button" data-id="' + esc(it.id) + '" title="' + esc(title) + '">'
+      + '<span class="time"><b>' + esc(clockOf(displayTime(it)) || "--:--") + '</b><small>' + esc(when) + '</small></span>'
+      + '<span class="main">'
+      +   '<span class="ttl"><span class="kind ' + meta.t + '">' + esc(label) + '</span><span class="ttl-t">' + esc(title) + '</span></span>'
+      +   (it.note ? '<span class="body">' + esc(it.note) + '</span>' : "")
+      +   '<span class="meta"><span class="meta-t">' + esc(people) + '</span></span>'
+      + '</span>'
+      + (clickable ? '<span class="chev">›</span>' : "")
+      + '</button>';
+  }
+  function skeletonHTML(){
+    var html = "";
+    for(var i = 0; i < 5; i++){
+      html += '<div class="sk"><span class="sk-time"></span><span class="sk-main">'
+        + '<span class="sk-l w1"></span><span class="sk-l w2"></span><span class="sk-l w3"></span>'
+        + '</span></div>';
+    }
+    return html;
+  }
+  function setState(icon, title, sub, action){
+    listEl.hidden = true;
+    stateEl.hidden = false;
+    stateEl.innerHTML = '<span class="state-ic">' + icon + '</span>'
+      + '<span class="state-t">' + esc(title) + '</span>'
+      + (sub ? '<span class="state-s">' + esc(sub) + '</span>' : "")
+      + (action ? '<button class="btn' + (action.ghost ? " ghost" : "") + '" type="button" id="stateBtn">' + esc(action.text) + '</button>' : "");
+    if(action){
+      document.getElementById("stateBtn").addEventListener("click", action.onClick);
+    }
+  }
+  var ICON_BELL = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 8.2a4.6 4.6 0 0 1 9.2 0c0 3.1.8 4.4 1.6 5.2H3.8c.8-.8 1.6-2.1 1.6-5.2Z"/><path d="M8.4 16.2a1.8 1.8 0 0 0 3.2 0"/></svg>';
+  var ICON_LOCK = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="8.6" width="11.6" height="7.6" rx="1.6"/><path d="M6.8 8.6V6.4a3.2 3.2 0 0 1 6.4 0v2.2"/></svg>';
+  var ICON_WARN = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17.2 16H2.8Z"/><path d="M10 8v3.4"/><circle cx="10" cy="13.8" r=".7" fill="currentColor" stroke="none"/></svg>';
+
+  function syncHead(){
+    var n = S.items.length;
+    var text = "";
+    if(!S.unauth && !S.error){
+      text = S.status === "scheduled" ? n + " 条待提醒" : n + " 条已提醒";
+      if(S.truncated) text += "（仅显示前 " + n + " 条）";
+    }
+    hdCount.textContent = text;
+    hdCount.classList.toggle("on", !S.unauth && !S.error && n > 0);
+  }
+  function render(){
+    if(S.unauth){
+      listEl.innerHTML = "";
+      setState(ICON_LOCK, "登录后查看提醒", "提醒中心与站点共用登录态；登录后可查看待提醒与已提醒。", {
+        text: "登录",
+        onClick: function(){
+          if(!post({ type:"login" })){
+            location.href = appRoot + "login.html";
+          }
+        }
+      });
+    } else if(S.error && !S.items.length){
+      listEl.innerHTML = "";
+      setState(ICON_WARN, "提醒加载失败", "网络异常或服务暂时不可用。", { text:"重试", ghost:true, onClick:load });
+    } else if(S.loading && !S.items.length){
+      stateEl.hidden = true;
+      listEl.hidden = false;
+      listEl.innerHTML = skeletonHTML();
+    } else if(!S.items.length){
+      listEl.innerHTML = "";
+      if(S.status === "sent"){
+        setState(ICON_BELL, "近 30 天没有已提醒的提醒", "提醒在到点后出现在这里；需要看更早的记录请去网页。");
+      } else {
+        setState(ICON_BELL, "没有待提醒", "到点提醒会出现在这里；可以在网页里新建提醒。");
+      }
+    } else {
+      stateEl.hidden = true;
+      listEl.hidden = false;
+      var html = "", day = null;
+      S.items.forEach(function(it){
+        var k = dayKeyOf(displayTime(it));
+        if(k !== day){
+          day = k;
+          html += '<div class="day">' + esc(dayLabel(k)) + '</div>';
+        }
+        html += rowHTML(it);
+      });
+      listEl.innerHTML = html;
+    }
+    syncHead();
+  }
+  function fetchScope(scope){
+    var qs = "?scope=" + encodeURIComponent(scope)
+      + "&status=" + encodeURIComponent(S.status)
+      + "&offset=0&limit=100";
+    if(S.status === "sent") qs += "&recent=30";
+    return fetch(api + "/api/reminders" + qs, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function(r){
+      return r.text().then(function(txt){
+        var j = null;
+        try { j = txt ? JSON.parse(txt) : null; } catch(e){ /* 非 JSON 视为未登录 */ }
+        if(r.status === 401 || !j){ var e = new Error("unauth"); e.unauth = true; throw e; }
+        if(j.code !== 0){ var e2 = new Error(j.message || "加载失败"); e2.server = true; throw e2; }
+        return j.data || {};
+      });
+    }, function(err){
+      var e = new Error(err && err.message || "network");
+      e.network = true;
+      throw e;
+    });
+  }
+  /* 我设置的 + 提醒我的合并成一份；自己的提醒两边都可能出现，按 id 去重 */
+  function merge(created, received){
+    var seen = {};
+    var out = [];
+    (created.items || []).concat(received.items || []).forEach(function(it){
+      if(!it || seen[it.id]) return;
+      seen[it.id] = true;
+      out.push(it);
+    });
+    var sent = S.status === "sent";
+    out.sort(function(a, b){
+      var ta = parseTime(displayTime(a));
+      var tb = parseTime(displayTime(b));
+      var va = ta ? ta.getTime() : 0;
+      var vb = tb ? tb.getTime() : 0;
+      return sent ? vb - va : va - vb;
+    });
+    var truncated = (created.total || 0) > (created.items || []).length
+      || (received.total || 0) > (received.items || []).length;
+    return { items: out, truncated: truncated };
+  }
+  function load(){
+    var seq = ++S.seq;
+    S.loading = true;
+    S.error = false;
+    refreshBtn.classList.add("spin");
+    render();
+    Promise.all([fetchScope("created"), fetchScope("received")]).then(function(res){
+      if(seq !== S.seq) return;
+      var merged = merge(res[0] || {}, res[1] || {});
+      S.loading = false;
+      S.error = false;
+      S.unauth = false;
+      S.items = merged.items;
+      S.truncated = merged.truncated;
+      refreshBtn.classList.remove("spin");
+      render();
+    }).catch(function(err){
+      if(seq !== S.seq) return;
+      S.loading = false;
+      refreshBtn.classList.remove("spin");
+      if(err && err.unauth){ S.unauth = true; S.items = []; }
+      else { S.error = true; }
+      render();
+    });
+  }
+  function openItem(it){
+    var href = String(it.href || "");
+    if(href.indexOf("#/") !== 0){
+      toast(it.note || "个人提醒没有关联对象");
+      return;
+    }
+    post({ type:"open", url: appRoot + href });
+  }
+
+  listEl.addEventListener("click", function(e){
+    var row = e.target.closest ? e.target.closest("[data-id]") : null;
+    if(!row) return;
+    for(var i = 0; i < S.items.length; i++){
+      if(String(S.items[i].id) === row.getAttribute("data-id")){
+        openItem(S.items[i]);
+        return;
+      }
+    }
+  });
+  chips.forEach(function(c){
+    c.addEventListener("click", function(){
+      var st = c.getAttribute("data-status");
+      if(st === S.status) return;
+      S.status = st;
+      chips.forEach(function(x){
+        var on = x === c;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      S.items = [];
+      load();
+    });
+  });
+  refreshBtn.addEventListener("click", function(){ if(!S.loading) load(); });
+  document.getElementById("openCenter").addEventListener("click", function(){
+    if(!post({ type:"open", url: appRoot + "#/reminders" })){
+      location.href = appRoot + "#/reminders";
+    }
+  });
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>沙漏 · 消息</title>
+<style>
+  :root{
+    --tx:#1f2329; --tx2:#646a73; --tx3:#8f959e;
+    --line:#eef0f3; --bg:#fff; --hover:#f7f8fa;
+    --pri:#3370ff; --pri-weak:rgba(51,112,255,.05);
+    --amber:#d48806; --green:#0e9f6e; --indigo:#7b61ff; --gray-ic:#8f959e;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--tx);
+    font:13px/1.5 "Microsoft YaHei UI","Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  .hd{flex:none;border-bottom:1px solid var(--line);background:#fff;padding:12px 14px 10px}
+  .hd-top{display:flex;align-items:center;gap:8px;min-height:26px}
+  .hd-title{font-size:15px;font-weight:600;letter-spacing:.2px;display:flex;align-items:baseline;gap:8px}
+  .hd-count{font-size:11.5px;font-weight:400;color:var(--tx3)}
+  .hd-count.on{color:var(--pri)}
+  .hd-actions{margin-left:auto;display:flex;align-items:center;gap:2px}
+  .txt-btn{padding:4px 8px;border-radius:6px;font-size:12px;color:var(--tx2)}
+  .txt-btn:hover:not(:disabled){background:var(--hover);color:var(--tx)}
+  .txt-btn:disabled{color:#c3c8cf;cursor:default}
+  .icon-btn{width:26px;height:26px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--tx2)}
+  .icon-btn:hover{background:var(--hover);color:var(--tx)}
+  .icon-btn.spin svg{animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .chips{display:flex;gap:6px;margin-top:10px}
+  .chip{height:26px;padding:0 12px;border-radius:13px;font-size:12px;color:var(--tx2);background:#f2f3f5;display:inline-flex;align-items:center;gap:5px;transition:background .15s,color .15s}
+  .chip:hover{background:#e9ebef}
+  .chip.on{background:rgba(51,112,255,.1);color:var(--pri);font-weight:500}
+  .chip-n{font-size:10.5px;line-height:1;padding:2px 5px;border-radius:8px;background:rgba(51,112,255,.14);color:var(--pri)}
+  .chip.on .chip-n{background:rgba(51,112,255,.18)}
+  .chip-n[hidden]{display:none}
+  .list{flex:1;overflow-y:auto;overflow-x:hidden;padding:2px 0 10px}
+  .list::-webkit-scrollbar{width:8px}
+  .list::-webkit-scrollbar-thumb{background:#d9dde3;border-radius:4px}
+  .list::-webkit-scrollbar-thumb:hover{background:#c6ccd4}
+  .day{position:sticky;top:0;z-index:1;padding:10px 14px 4px;font-size:11.5px;color:var(--tx3);background:linear-gradient(#fff 70%,rgba(255,255,255,0))}
+  .row{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 14px;text-align:left;border-radius:0;transition:background .12s}
+  .row:hover{background:var(--hover)}
+  .row.unread{background:linear-gradient(90deg,var(--pri-weak),rgba(51,112,255,0) 70%)}
+  .row.unread:hover{background:linear-gradient(90deg,rgba(51,112,255,.08),rgba(51,112,255,.01) 70%)}
+  .ic{flex:none;width:30px;height:30px;margin-top:1px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:600}
+  .t-blue{background:rgba(51,112,255,.1);color:#3370ff}
+  .t-indigo{background:rgba(123,97,255,.1);color:#6c52f0}
+  .t-amber{background:rgba(212,136,6,.1);color:#c17c00}
+  .t-green{background:rgba(14,159,110,.1);color:#0e9f6e}
+  .t-gray{background:rgba(100,106,115,.1);color:#6b7280}
+  .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .ttl{font-size:13px;color:var(--tx);display:flex;align-items:baseline;gap:6px;min-width:0}
+  .ttl-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row.unread .ttl-t{font-weight:600}
+  .cnt{flex:none;font-size:10.5px;color:var(--tx3);font-weight:400}
+  .body{font-size:12px;color:var(--tx2);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+  .meta{font-size:11.5px;color:var(--tx3);display:flex;align-items:center;gap:6px;min-width:0}
+  .meta-ws{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .meta-dot{flex:none;width:2px;height:2px;border-radius:50%;background:#c6ccd4}
+  .meta-t{flex:none}
+  .dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--pri);margin:7px 0 0 2px}
+  .row:not(.unread) .dot{visibility:hidden}
+  .state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:40px 28px;text-align:center;color:var(--tx2)}
+  .state[hidden]{display:none}
+  .state-ic{width:44px;height:44px;border-radius:50%;background:#f2f3f5;display:flex;align-items:center;justify-content:center;color:var(--tx3);margin-bottom:4px}
+  .state-t{font-size:13.5px;font-weight:500;color:var(--tx)}
+  .state-s{font-size:12px;color:var(--tx3);line-height:1.6;max-width:280px}
+  .btn{height:30px;padding:0 18px;border-radius:6px;background:var(--pri);color:#fff;font-size:12.5px;display:inline-flex;align-items:center;justify-content:center;margin-top:6px}
+  .btn:hover{background:#2861e8}
+  .btn:active{background:#2457d1}
+  .btn.ghost{background:#fff;color:var(--pri);border:1px solid rgba(51,112,255,.4)}
+  .btn.ghost:hover{background:rgba(51,112,255,.06)}
+  .more{padding:8px 14px 4px}
+  .more .btn{width:100%;height:30px;background:#f2f3f5;color:var(--tx2)}
+  .more .btn:hover{background:#e9ebef}
+  .sk{padding:10px 14px;display:flex;gap:10px}
+  .sk-ic{flex:none;width:30px;height:30px;border-radius:8px;background:#f0f1f3}
+  .sk-main{flex:1;display:flex;flex-direction:column;gap:7px;padding-top:2px}
+  .sk-l{height:10px;border-radius:5px;background:linear-gradient(90deg,#f0f1f3 25%,#f7f8fa 37%,#f0f1f3 63%);background-size:400% 100%;animation:sh 1.2s ease infinite}
+  .sk-l.w1{width:62%}.sk-l.w2{width:88%}.sk-l.w3{width:40%;height:8px}
+  @keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+  .ft{flex:none;border-top:1px solid var(--line);padding:8px 14px;display:flex;align-items:center;justify-content:center;background:#fff}
+  .ft-link{font-size:12px;color:var(--pri);display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px}
+  .ft-link:hover{background:rgba(51,112,255,.07)}
+  .toast{position:fixed;left:50%;bottom:54px;transform:translateX(-50%) translateY(6px);max-width:86%;padding:7px 14px;border-radius:7px;background:rgba(31,35,41,.9);color:#fff;font-size:12px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:9}
+  .toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header class="hd">
+  <div class="hd-top">
+    <div class="hd-title">消息 <span class="hd-count" id="hdCount"></span></div>
+    <div class="hd-actions">
+      <button class="txt-btn" id="readAll" type="button" disabled>全部已读</button>
+      <button class="icon-btn" id="refresh" type="button" title="刷新" aria-label="刷新">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.2 8.4a6.4 6.4 0 1 0-.5 4.4"/><path d="M16.4 3.6v4.8h-4.8"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="chips" role="tablist" aria-label="消息筛选">
+    <button class="chip on" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
+    <button class="chip" type="button" data-filter="unread" role="tab" aria-selected="false">未读<span class="chip-n" id="chipUnread" hidden></span></button>
+  </div>
+</header>
+<main class="list" id="list" aria-live="polite"></main>
+<div class="state" id="state" hidden></div>
+<footer class="ft">
+  <button class="ft-link" id="openCenter" type="button">
+    <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.6h5.4V9"/><path d="M16 4 9.2 10.8"/><path d="M8.4 4.6H5.2A1.6 1.6 0 0 0 3.6 6.2v8.6a1.6 1.6 0 0 0 1.6 1.6h8.6a1.6 1.6 0 0 0 1.6-1.6v-3.2"/></svg>
+    在浏览器打开消息中心
+  </button>
+</footer>
+<div class="toast" id="toast" role="status"></div>
+<script>
+(function(){
+  "use strict";
+  var path = location.pathname;
+  var dir = path.replace(/[^\/]*$/, "");
+  var appRoot = location.origin + dir;
+  var api = dir.replace(/\/+$/, "");
+  var NOTIFY_CHAR = {
+    task_mention:"提", task_comment:"评", task_remind:"提", task_due:"期",
+    task_assigned:"派", task_watch:"关", task_updated:"改", manager_nudge:"催",
+    doc_changed:"文", demand_status:"需", demand_watch:"需",
+    version_released:"发", version_scope:"版", version_remind:"醒", version_overdue:"期",
+    version_deleted:"发", branch_status:"支",
+    release_prep:"备", release_watch:"关",
+    weekly_report:"报", version_report:"报",
+    version_test_submission:"测",
+    milestone_confirm:"碑", milestone_due:"碑", milestone_overdue:"期",
+    scheduled_reminder:"醒",
+    case_review:"评",
+    project_access:"权", member_role:"人", member_removed:"人"
+  };
+  var listEl = document.getElementById("list");
+  var stateEl = document.getElementById("state");
+  var hdCount = document.getElementById("hdCount");
+  var chipUnread = document.getElementById("chipUnread");
+  var readAllBtn = document.getElementById("readAll");
+  var refreshBtn = document.getElementById("refresh");
+  var toastEl = document.getElementById("toast");
+  var chips = document.querySelectorAll(".chip[data-filter]");
+  var S = { items:[], unread:0, filter:"all", loading:false, error:false, unauth:false, hasMore:false, seq:0, groups:[] };
+  var csrfChecked = false;
+
+  function esc(v){
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function(c){
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", "\"":"&quot;", "'":"&#39;" }[c];
+    });
+  }
+  function hasWebview(){
+    return !!(window.chrome && window.chrome.webview && window.chrome.webview.postMessage);
+  }
+  function post(msg){
+    if(hasWebview()){
+      try { window.chrome.webview.postMessage(msg); return true; } catch(e){ /* 回退浏览器 */ }
+    }
+    if(msg && msg.type === "open" && msg.url){
+      try { window.open(msg.url, "_blank"); return true; } catch(e){ /* 忽略弹窗拦截 */ }
+    }
+    return false;
+  }
+  function postUnread(){
+    if(!hasWebview()) return;
+    try { window.chrome.webview.postMessage({ type:"unread", unread:S.unread }); } catch(e){ /* 忽略 */ }
+  }
+  function toast(text){
+    toastEl.textContent = text || "";
+    toastEl.classList.add("on");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function(){ toastEl.classList.remove("on"); }, 1800);
+  }
+  function csrf(){
+    var m = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function ensureCsrf(){
+    if(csrf() || csrfChecked) return Promise.resolve();
+    csrfChecked = true;
+    return fetch(api + "/api/health", { credentials:"same-origin", cache:"no-store" }).catch(function(){});
+  }
+  function clockOf(v){
+    var d = new Date(String(v || "").replace(" ", "T"));
+    if(isNaN(d.getTime())) return "";
+    function p(n){ return n < 10 ? "0" + n : String(n); }
+    var now = new Date();
+    return d.toDateString() === now.toDateString() ? p(d.getHours()) + ":" + p(d.getMinutes()) : (p(d.getMonth() + 1) + "-" + p(d.getDate()));
+  }
+  function dayKey(v){
+    var s = String(v || "");
+    return s.length >= 10 ? s.slice(0, 10) : "";
+  }
+  function dayLabel(key){
+    if(!key) return "更早";
+    var d = new Date(key + "T00:00:00");
+    if(isNaN(d.getTime())) return key;
+    function p(n){ return n < 10 ? "0" + n : String(n); }
+    var md = p(d.getMonth() + 1) + "-" + p(d.getDate());
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var diff = Math.round((today - d) / 86400000);
+    if(diff <= 0) return "今天 · " + md;
+    if(diff === 1) return "昨天 · " + md;
+    return d.getFullYear() === now.getFullYear() ? md : key;
+  }
+  function notifyChar(type){
+    return NOTIFY_CHAR[type] || (String(type || "").indexOf("test") === 0 ? "测" : "通");
+  }
+  function toneOf(type){
+    var t = String(type || "");
+    if(t === "case_review" || t.indexOf("task_comment") === 0 || t.indexOf("task_mention") === 0) return "t-blue";
+    if(t.indexOf("doc") === 0 || t.indexOf("demand") === 0) return "t-indigo";
+    if(t.indexOf("test") === 0) return "t-green";
+    if(t.indexOf("version") === 0 || t.indexOf("release") === 0 || t.indexOf("milestone") === 0) return "t-amber";
+    return "t-gray";
+  }
+  function targetOf(n){
+    if(n.refTaskId) return { kind:"task", id:n.refTaskId, ws:n.workspaceId, type:n.type, sub:n.refSubId };
+    if(n.type !== "member_removed" && n.refKind && n.refId){
+      return { kind:n.refKind, id:n.refId, ws:n.workspaceId, type:n.type, sub:n.refSubId };
+    }
+    return null;
+  }
+  function goUrl(t){
+    var p = "kind=" + encodeURIComponent(t.kind) + "&id=" + encodeURIComponent(t.id);
+    if(t.ws) p += "&ws=" + encodeURIComponent(t.ws);
+    if(t.type) p += "&type=" + encodeURIComponent(t.type);
+    if(t.sub) p += "&sub=" + encodeURIComponent(t.sub);
+    return appRoot + "#/go?" + p;
+  }
+  /* 连续的同任务 + 同类型通知合并为一条，与服务端站内信列表口径一致 */
+  function buildGroups(){
+    var groups = [];
+    S.items.forEach(function(x){
+      var last = groups[groups.length - 1];
+      if(last && x.refTaskId && last.lead.refTaskId === x.refTaskId && last.lead.type === x.type){
+        last.items.push(x);
+        return;
+      }
+      groups.push({ lead:x, items:[x] });
+    });
+    S.groups = groups;
+  }
+  function rowHTML(g, idx){
+    var x = g.lead;
+    var count = g.items.length;
+    var unread = !x.readAt;
+    var meta = "";
+    if(x.workspaceName) meta += '<span class="meta-ws">' + esc(x.workspaceName) + '</span>';
+    if(x.workspaceName){ meta += '<i class="meta-dot"></i>'; }
+    meta += '<span class="meta-t">' + esc(clockOf(x.createdAt)) + '</span>';
+    return '<button class="row' + (unread ? " unread" : "") + '" type="button" data-g="' + idx + '" title="' + esc(x.title) + '">'
+      + '<span class="ic ' + toneOf(x.type) + '">' + esc(notifyChar(x.type)) + '</span>'
+      + '<span class="main">'
+      +   '<span class="ttl"><span class="ttl-t">' + esc(x.title) + '</span>' + (count > 1 ? '<span class="cnt">×' + count + '</span>' : "") + '</span>'
+      +   (x.body ? '<span class="body">' + esc(String(x.body).replace(/\n{2,}/g, "\n")) + '</span>' : "")
+      +   '<span class="meta">' + meta + '</span>'
+      + '</span>'
+      + '<i class="dot"></i>'
+      + '</button>';
+  }
+  function skeletonHTML(){
+    var html = "";
+    for(var i = 0; i < 5; i++){
+      html += '<div class="sk"><span class="sk-ic"></span><span class="sk-main">'
+        + '<span class="sk-l w1"></span><span class="sk-l w2"></span><span class="sk-l w3"></span>'
+        + '</span></div>';
+    }
+    return html;
+  }
+  function setState(icon, title, sub, action){
+    listEl.hidden = true;
+    stateEl.hidden = false;
+    stateEl.innerHTML = '<span class="state-ic">' + icon + '</span>'
+      + '<span class="state-t">' + esc(title) + '</span>'
+      + (sub ? '<span class="state-s">' + esc(sub) + '</span>' : "")
+      + (action ? '<button class="btn' + (action.ghost ? " ghost" : "") + '" type="button" id="stateBtn">' + esc(action.text) + '</button>' : "");
+    if(action){
+      document.getElementById("stateBtn").addEventListener("click", action.onClick);
+    }
+  }
+  var ICON_MAIL = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.4h14v9.2H3Z"/><path d="m3.4 6 6.6 4.6L16.6 6"/></svg>';
+  var ICON_LOCK = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.2" y="8.6" width="11.6" height="7.6" rx="1.6"/><path d="M6.8 8.6V6.4a3.2 3.2 0 0 1 6.4 0v2.2"/></svg>';
+  var ICON_WARN = '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.4 17.2 16H2.8Z"/><path d="M10 8v3.4"/><circle cx="10" cy="13.8" r=".7" fill="currentColor" stroke="none"/></svg>';
+
+  function syncHead(){
+    var unread = S.unread || 0;
+    hdCount.textContent = S.unauth ? "" : (unread > 0 ? unread + " 条未读" : "没有未读");
+    hdCount.classList.toggle("on", unread > 0 && !S.unauth);
+    chipUnread.hidden = !unread;
+    chipUnread.textContent = unread > 99 ? "99+" : String(unread);
+    readAllBtn.disabled = S.unauth || unread <= 0;
+  }
+  function render(){
+    buildGroups();
+    if(S.unauth){
+      listEl.innerHTML = "";
+      setState(ICON_LOCK, "登录后查看消息", "消息中心与站点共用登录态；登录后可查看未读、打开关联内容。", {
+        text: "登录",
+        onClick: function(){
+          if(!post({ type:"login" })){
+            location.href = appRoot + "login.html";
+          }
+        }
+      });
+    } else if(S.error && !S.items.length){
+      listEl.innerHTML = "";
+      setState(ICON_WARN, "消息加载失败", "网络异常或服务暂时不可用。", { text:"重试", ghost:true, onClick:load });
+    } else if(S.loading && !S.items.length){
+      stateEl.hidden = true;
+      listEl.hidden = false;
+      listEl.innerHTML = skeletonHTML();
+    } else if(!S.items.length){
+      listEl.innerHTML = "";
+      setState(ICON_MAIL, S.filter === "unread" ? "没有未读消息" : "还没有消息",
+        S.filter === "unread" ? "切换「全部」查看历史消息。" : "工作项到点提醒、评论与指派都会出现在这里。");
+    } else {
+      stateEl.hidden = true;
+      listEl.hidden = false;
+      var html = "", day = null;
+      S.groups.forEach(function(g, idx){
+        var k = dayKey(g.lead.createdAt);
+        if(k !== day){
+          day = k;
+          html += '<div class="day">' + esc(dayLabel(k)) + '</div>';
+        }
+        html += rowHTML(g, idx);
+      });
+      if(S.hasMore){
+        html += '<div class="more"><button class="btn" type="button" id="moreBtn">加载更多</button></div>';
+      }
+      listEl.innerHTML = html;
+      if(S.hasMore){
+        document.getElementById("moreBtn").addEventListener("click", loadMore);
+      }
+    }
+    syncHead();
+  }
+  function fetchPage(offset){
+    var qs = "?offset=" + offset + "&limit=100&filter=" + encodeURIComponent(S.filter);
+    return fetch(api + "/api/notifications" + qs, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Accept": "application/json" }
+    }).then(function(r){
+      return r.text().then(function(txt){
+        var j = null;
+        try { j = txt ? JSON.parse(txt) : null; } catch(e){ /* 非 JSON 视为未登录 */ }
+        if(r.status === 401 || !j){ var e = new Error("unauth"); e.unauth = true; throw e; }
+        if(j.code !== 0){ var e2 = new Error(j.message || "加载失败"); e2.server = true; throw e2; }
+        return j.data || {};
+      });
+    }, function(err){
+      var e = new Error(err && err.message || "network");
+      e.network = true;
+      throw e;
+    });
+  }
+  function load(){
+    var seq = ++S.seq;
+    S.loading = true;
+    S.error = false;
+    refreshBtn.classList.add("spin");
+    render();
+    fetchPage(0).then(function(d){
+      if(seq !== S.seq) return;
+      S.loading = false;
+      S.error = false;
+      S.unauth = false;
+      S.items = d.items || [];
+      S.unread = typeof d.unread === "number" ? d.unread : 0;
+      S.hasMore = !!d.hasMore && S.items.length > 0;
+      refreshBtn.classList.remove("spin");
+      postUnread();
+      render();
+    }).catch(function(err){
+      if(seq !== S.seq) return;
+      S.loading = false;
+      refreshBtn.classList.remove("spin");
+      if(err && err.unauth){ S.unauth = true; S.items = []; S.unread = 0; }
+      else { S.error = true; }
+      render();
+    });
+  }
+  function loadMore(){
+    var btn = document.getElementById("moreBtn");
+    if(!btn || S.loading) return;
+    btn.disabled = true;
+    btn.textContent = "加载中…";
+    var offset = S.items.length;
+    var seq = S.seq;
+    fetchPage(offset).then(function(d){
+      if(seq !== S.seq) return;
+      S.items = S.items.concat(d.items || []);
+      S.hasMore = !!d.hasMore && (d.items || []).length > 0;
+      S.unread = typeof d.unread === "number" ? d.unread : S.unread;
+      postUnread();
+      render();
+    }).catch(function(){
+      if(seq !== S.seq) return;
+      btn.disabled = false;
+      btn.textContent = "加载更多";
+      toast("加载失败，请重试");
+    });
+  }
+  function markRead(ids){
+    if(!ids.length) return Promise.resolve(true);
+    return ensureCsrf().then(function(){
+      return Promise.all(ids.map(function(id){
+        return fetch(api + "/api/notifications/" + encodeURIComponent(id) + "/read", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-XSRF-TOKEN": csrf() }
+        }).then(function(r){
+          return r.text().then(function(txt){
+            var j = null;
+            try { j = txt ? JSON.parse(txt) : null; } catch(e){ /* 非 JSON */ }
+            return !!(r.ok && j && j.code === 0);
+          });
+        }, function(){ return false; });
+      }));
+    });
+  }
+  function openGroup(g){
+    var n = g.lead;
+    var target = targetOf(n);
+    if(target) post({ type:"open", url:goUrl(target) });
+    else toast(n.body || n.title || "已读");
+    var unread = g.items.filter(function(x){ return !x.readAt; });
+    if(!unread.length) return;
+    unread.forEach(function(x){ x.readAt = new Date().toISOString(); });
+    S.unread = Math.max(0, S.unread - unread.length);
+    postUnread();
+    render();
+    markRead(unread.map(function(x){ return x.id; })).then(function(rs){
+      if(rs.every(Boolean)) return;
+      toast("标记已读失败，已刷新列表");
+      load();
+    });
+  }
+  function readAll(){
+    if(!S.unread) return;
+    readAllBtn.disabled = true;
+    ensureCsrf().then(function(){
+      return fetch(api + "/api/notifications/read-all", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "X-XSRF-TOKEN": csrf() }
+      }).then(function(r){
+        return r.text().then(function(txt){
+          var j = null;
+          try { j = txt ? JSON.parse(txt) : null; } catch(e){ /* 非 JSON */ }
+          return !!(r.ok && j && j.code === 0);
+        });
+      });
+    }).then(function(ok){
+      if(!ok){ toast("操作失败，请稍后重试"); syncHead(); return; }
+      S.items.forEach(function(x){ if(!x.readAt) x.readAt = new Date().toISOString(); });
+      S.unread = 0;
+      postUnread();
+      toast("已全部标记为已读");
+      if(S.filter === "unread"){ S.items = []; }
+      render();
+    }, function(){
+      toast("操作失败，请稍后重试");
+      syncHead();
+    });
+  }
+
+  listEl.addEventListener("click", function(e){
+    var row = e.target.closest ? e.target.closest("[data-g]") : null;
+    if(!row) return;
+    var g = S.groups[+row.getAttribute("data-g")];
+    if(g) openGroup(g);
+  });
+  chips.forEach(function(c){
+    c.addEventListener("click", function(){
+      var f = c.getAttribute("data-filter");
+      if(f === S.filter) return;
+      S.filter = f;
+      chips.forEach(function(x){
+        var on = x === c;
+        x.classList.toggle("on", on);
+        x.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      S.items = [];
+      load();
+    });
+  });
+  readAllBtn.addEventListener("click", readAll);
+  refreshBtn.addEventListener("click", function(){ if(!S.loading) load(); });
+  document.getElementById("openCenter").addEventListener("click", function(){
+    if(!post({ type:"open", url:appRoot + "#/messages" })){
+      location.href = appRoot + "#/messages";
+    }
+  });
+  load();
+})();
+</script>
+</body>
+</html>
