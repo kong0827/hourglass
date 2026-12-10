@@ -2,29 +2,47 @@
    覆盖：
      A 纯文本 Markdown 粘贴：标题 / 加粗 / 列表 / 表格按结构还原；
      B 普通纯文本粘贴：不误判成 Markdown，保持段落文字；
-     C 富文本 HTML 粘贴：仍走 Univer 原管线，样式不丢。
-   数据：E2Ews01 + e2eowner，文档标题前缀 E2E粘贴Markdown，按前缀清理。
+     C 富文本 HTML 粘贴：仍走 Univer 原管线，样式不丢；
+     D 围栏代码块粘贴：按行拆段、语言入库、导出非空。
+   数据：默认 E2Ews01 + e2eowner，文档标题前缀 E2E粘贴Markdown，按前缀清理；
+         可用 E2E_USER / E2E_PASS / E2E_WS / E2E_TITLE_PREFIX 覆盖。
+   清理走 mysql：默认 macOS 本地路径与 3307 库，可用 E2E_MYSQL_BIN / E2E_MYSQL_HOST / E2E_MYSQL_PORT /
+   E2E_MYSQL_USER / E2E_MYSQL_PASS / E2E_MYSQL_DB 覆盖；mysql 不可用时只跳过清理，不阻塞用例。
    运行前需 8081 预览 + 8080 后端在线（deploy/local/stack.sh）。 */
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const BASE = (process.env.E2E_BASE || "http://127.0.0.1:8081/hourglass").replace(/\/+$/, "");
 const PASS = process.env.E2E_PASS || "hourglassdemo";
-const WS = "E2Ews01";
-const LOGIN_USER = "e2eowner";
-const T_PREFIX = "E2E粘贴Markdown";
+const WS = process.env.E2E_WS || "E2Ews01";
+const LOGIN_USER = process.env.E2E_USER || "e2eowner";
+const T_PREFIX = process.env.E2E_TITLE_PREFIX || "E2E粘贴Markdown";
+/* 截图落到 frontend/.tmp-e2e（.tmp- 前缀已被 gitignore），供人工核对编辑态观感 */
+const SHOT_DIR = path.resolve("frontend/.tmp-e2e");
 
-const MYSQL = ["/usr/local/mysql/bin/mysql", "-h", "127.0.0.1", "-P", "3307", "-u", "hourglass", "-phourglass123",
-  "--default-character-set=utf8mb4", "hourglass", "-N", "-e"];
+const MYSQL = [process.env.E2E_MYSQL_BIN || (process.platform === "win32" ? "mysql" : "/usr/local/mysql/bin/mysql"),
+  "-h", process.env.E2E_MYSQL_HOST || "127.0.0.1", "-P", process.env.E2E_MYSQL_PORT || "3307",
+  "-u", process.env.E2E_MYSQL_USER || "hourglass", "-p" + (process.env.E2E_MYSQL_PASS || "hourglass123"),
+  "--default-character-set=utf8mb4", process.env.E2E_MYSQL_DB || "hourglass", "-N"];
+/* SQL 走 stdin：Windows 下命令行参数按控制台代码页转码，中文标题前缀会匹配不到 */
 const sql = q => {
-  const r = spawnSync(MYSQL[0], MYSQL.slice(1).concat(q), { encoding: "utf8" });
+  const r = spawnSync(MYSQL[0], MYSQL.slice(1), { input: q + (q.trim().endsWith(";") ? "" : ";"), encoding: "utf8" });
   if(r.status !== 0) throw new Error("SQL 失败：" + (r.stderr || "").trim());
   return (r.stdout || "").trim();
 };
 
 function findChrome(){
+  const win = [process.env.CHROME_BIN,
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"].filter(Boolean);
+  for(const bin of win){
+    if(fs.existsSync(bin)) return bin;
+  }
   const candidates = [process.env.CHROME_BIN,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium"].filter(Boolean);
@@ -34,12 +52,33 @@ function findChrome(){
   }
   throw new Error("找不到 Chrome");
 }
+
+/* Node 18 没有全局 WebSocket：优先用 Node 内置，其次加载 ws 包（E2E_WS_PKG 或 .tmp-e2e-ws） */
+async function loadWebSocketCtor(){
+  if(typeof WebSocket === "function") return WebSocket;
+  const candidates = [process.env.E2E_WS_PKG,
+    path.join(process.cwd(), ".tmp-e2e-ws/node_modules/ws/index.js"),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.tmp-e2e-ws/node_modules/ws/index.js")
+  ].filter(Boolean);
+  for(const entry of candidates){
+    try{
+      const mod = await import(pathToFileURL(entry).href);
+      const Ctor = mod.WebSocket || mod.default;
+      if(typeof Ctor === "function") return Ctor;
+    }catch(e){ /* 换下一个候选 */ }
+  }
+  throw new Error("Node " + process.version + " 无全局 WebSocket：请先 npm --prefix .tmp-e2e-ws install ws");
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 class Cdp {
   constructor(ws){ this.ws = ws; this.id = 0; this.pending = new Map(); this.errors = []; this.netErrors = [];
     ws.addEventListener("message", ev => this.onMessage(ev.data)); }
   onMessage(raw){
+    if(raw && typeof raw !== "string"){
+      try{ raw = Buffer.isBuffer(raw) ? raw.toString("utf8") : Buffer.from(raw).toString("utf8"); }
+      catch(e){ return; }
+    }
     let msg; try{ msg = JSON.parse(raw); }catch(e){ return; }
     if(msg.id && this.pending.has(msg.id)){
       const { resolve, reject } = this.pending.get(msg.id);
@@ -80,20 +119,25 @@ let failed = 0;
 const assert = (cond, msg) => { if(!cond){ failed++; console.log("  FAIL " + msg); } else console.log("  PASS " + msg); };
 let call, evaluate, waitFor;
 
-const testDocIds = () => (spawnSync(MYSQL[0], MYSQL.slice(1).concat(
-  `SELECT id FROM requirement_doc WHERE workspace_id='${WS}' AND title LIKE '${T_PREFIX}%'`),
-  { encoding: "utf8" }).stdout || "").trim().split("\n").filter(Boolean);
+/* mysql -N 在 Windows 输出 \r\n；按 "\n" 切会让 id 尾部带 \r，IN ('id\r') 静默删 0 行 */
+const testDocIds = () => sql(
+  `SELECT id FROM requirement_doc WHERE workspace_id='${WS}' AND title LIKE '${T_PREFIX}%'`
+).split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 const wipeDocs = () => {
-  const ids = testDocIds();
-  if(!ids.length) return;
-  const inList = ids.map(i => "'" + i + "'").join(",");
-  sql(`DELETE FROM doc_favorite WHERE doc_id IN (${inList})`);
-  sql(`DELETE FROM doc_visibility_member WHERE doc_id IN (${inList})`);
-  sql(`DELETE FROM req_doc_share WHERE doc_id IN (${inList})`);
-  sql(`DELETE FROM requirement_doc_history WHERE doc_id IN (${inList})`);
-  sql(`DELETE FROM req_doc_comment WHERE doc_id IN (${inList})`);
-  sql(`DELETE FROM work_activity WHERE workspace_id='${WS}' AND entity_type='requirement_doc' AND entity_id IN (${inList})`);
-  sql(`DELETE FROM requirement_doc WHERE id IN (${inList})`);
+  try{
+    const ids = testDocIds();
+    if(!ids.length) return;
+    const inList = ids.map(i => "'" + i + "'").join(",");
+    sql(`DELETE FROM doc_favorite WHERE doc_id IN (${inList})`);
+    sql(`DELETE FROM doc_visibility_member WHERE doc_id IN (${inList})`);
+    sql(`DELETE FROM req_doc_share WHERE doc_id IN (${inList})`);
+    sql(`DELETE FROM requirement_doc_history WHERE doc_id IN (${inList})`);
+    sql(`DELETE FROM req_doc_comment WHERE doc_id IN (${inList})`);
+    sql(`DELETE FROM work_activity WHERE workspace_id='${WS}' AND entity_type='requirement_doc' AND entity_id IN (${inList})`);
+    sql(`DELETE FROM requirement_doc WHERE id IN (${inList})`);
+  }catch(e){
+    console.log("  SKIP 样本数据清理（" + String(e.message || e).split("\n")[0] + "）");
+  }
 };
 
 try{
@@ -105,7 +149,8 @@ try{
     catch(e){ await sleep(200); }
   }
   if(!version) throw new Error("Chrome CDP 未就绪");
-  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  const WebSocketCtor = await loadWebSocketCtor();
+  const ws = new WebSocketCtor(version.webSocketDebuggerUrl);
   await new Promise((res, rej) => { ws.addEventListener("open", res); ws.addEventListener("error", rej); });
   const cdp = new Cdp(ws);
   const target = await cdp.send("Target.createTarget", { url: "about:blank" });
@@ -126,6 +171,15 @@ try{
       await sleep(120);
     }
     throw new Error("等待超时：" + label + "（最后：" + JSON.stringify(last) + "）");
+  };
+  const screenshot = async name => {
+    try{
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      const r = await call("Page.captureScreenshot", { format: "png" });
+      const file = path.join(SHOT_DIR, name + ".png");
+      fs.writeFileSync(file, Buffer.from(r.data, "base64"));
+      console.log("  SHOT " + file);
+    }catch(e){ console.log("  INFO 截图失败：" + e.message); }
   };
   const selectWs = async () => {
     const curWs = await evaluate(`import("./js/core/state.js").then(s => s.rt.currentWs && s.rt.currentWs.id)`);
@@ -232,19 +286,30 @@ try{
       const headings = io.snapshotHeadings(snap);
       const tpl = document.createElement("template"); tpl.innerHTML = html;
       const count = sel => tpl.content.querySelectorAll(sel).length;
-      return { format: doc.format, text: text, headings: headings,
-        bold: count("strong, b"), lists: count("li"), tables: count("table") };
+      const codeRanges = (((snap && snap.body && snap.body.blockRanges) || [])).filter(r => r && r.blockType === "code");
+      /* 块内 LF 是分节符（画布断行+空行的来源）；段落数按块内 \r 计，多出来的空段落会露出 4 */
+      const stream = String((snap && snap.body && snap.body.dataStream) || "");
+      const codeMeta = codeRanges.map(r => {
+        const inner = stream.slice(r.startIndex + 1, r.endIndex);
+        return { lang: r.codeLang || "", rawLf: inner.indexOf("\\n") >= 0, lines: (inner.match(/\\r/g) || []).length };
+      });
+      return { format: doc.format, text: text, headings: headings, html: html,
+        bold: count("strong, b"), lists: count("li"), tables: count("table"),
+        codes: count("pre"), codeBlocks: codeRanges.length, codeMeta: codeMeta };
     })()`);
   };
 
   await login(LOGIN_USER, PASS);
 
-  /* 每个用例独立开一篇新文档：点过保存按钮后画布焦点/选区会丢，连续粘贴不可靠 */
-  const runCase = async (title, data, check) => {
+  /* 每个用例独立开一篇新文档：点过保存按钮后画布焦点/选区会丢，连续粘贴不可靠；
+     opts.beforeSave 在保存前执行（截图核对编辑态观感用）；opts.content 覆盖初始正文
+     （纯文本用例用无标题的初始段，避免原管线粘贴落到标题段时把旧标题带进断言） */
+  const runCase = async (title, data, check, opts = {}) => {
+    const content = opts.content || "# 初始标题\\n\\n初始正文";
     const doc = await evaluate(`(async () => {
       const { API } = await import("./js/core/api.js");
       return await API.post("/api/req-docs", { title: ${JSON.stringify(T_PREFIX + "-" + title)},
-        content: "# 初始标题\\n\\n初始正文", format: "markdown", docType: "other", status: "draft", visibility: "team" });
+        content: ${JSON.stringify(content)}, format: "markdown", docType: "other", status: "draft", visibility: "team" });
     })()`);
     assert(!!doc && !!doc.id, "创建样本文档");
     await openEditor(doc.id);
@@ -252,6 +317,7 @@ try{
     const evt = await dispatchPaste(data);
     return { evt: evt, check: async () => {
       await sleep(800);
+      if(opts.beforeSave) await opts.beforeSave();
       const res = await saveAndRead(doc.id);
       check(res);
       await closeEditor();
@@ -279,11 +345,12 @@ try{
 
   await section("[B] 普通纯文本粘贴：不误判为 Markdown", async () => {
     const plain = "这是一段普通文本，没有 Markdown 结构。\n第二行仍然只是普通文字。";
+    /* 无标题初始正文：合成粘贴未能替换全选时，旧标题会被带进断言 */
     const run = await runCase("纯文本", { text: plain }, res => {
       assert(/普通文本/.test(res.text) && /第二行/.test(res.text), "普通文本按原样插入：" + res.text.slice(0, 60));
       assert(res.headings.length === 0, "不产生标题：" + JSON.stringify(res.headings));
       assert(res.lists === 0 && res.tables === 0, "不产生列表/表格：" + res.lists + "/" + res.tables);
-    });
+    }, { content: "初始正文段落" });
     assert(run.evt.ok, "粘贴事件已投递到编辑器：" + JSON.stringify(run.evt));
     await run.check();
   });
@@ -294,6 +361,42 @@ try{
       assert(/富文本加粗/.test(res.text) && /甲/.test(res.text), "富文本文字插入");
       assert(res.bold >= 1, "富文本加粗保留：" + res.bold);
       assert(res.lists >= 2, "富文本列表保留：" + res.lists);
+    });
+    assert(run.evt.ok, "粘贴事件已投递到编辑器：" + JSON.stringify(run.evt));
+    await run.check();
+  });
+
+  await section("[D] 围栏代码块粘贴：按行拆段、语言入库、导出非空", async () => {
+    const md = [
+      "## 代码块标题", "",
+      "```js",
+      "const sum = (a, b) => a + b;",
+      "console.log(sum(1, 2));",
+      "```", "",
+      "- 代码块后的列表"
+    ].join("\n");
+    const run = await runCase("代码块", { text: md }, res => {
+      assert(res.format === "univer", "保存后为统一文档快照：" + res.format);
+      assert(res.headings.some(h => /代码块标题/.test(h.text)), "标题结构保留：" + JSON.stringify(res.headings));
+      assert(res.codeBlocks === 1, "围栏代码块落为 1 个代码块：" + res.codeBlocks);
+      const meta = res.codeMeta[0] || {};
+      assert(meta.lang === "js", "围栏语言写入 codeLang：" + JSON.stringify(res.codeMeta));
+      assert(meta.lines === 2, "块内按源码拆成 2 段（无多余空段落）：" + meta.lines);
+      assert(meta.rawLf === false, "块内不再残留裸 LF（分节符）");
+      assert(res.codes >= 1, "导出 HTML 含代码块：" + res.codes);
+      const a = res.text.indexOf("const sum"), b = res.text.indexOf("console.log");
+      assert(a >= 0 && b > a, "代码两行内容完整：" + JSON.stringify(res.text.slice(0, 120)));
+      assert(a >= 0 && b > a && res.text.slice(a, b).indexOf("\n") > -1, "代码两行未合并成一行");
+      assert(res.lists >= 1, "代码块后的列表保留：" + res.lists);
+      /* 导出 HTML 可能用 span 切分文字，按 pre 去标签后的文本核对两行源码 */
+      const preRuns = res.html.match(/<pre[\s\S]*?<\/pre>/g) || [];
+      const preText = preRuns.join("\n").replace(/<[^>]+>/g, "")
+        .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+      assert(preRuns.length >= 1 && /const sum/.test(preText) && /console\.log/.test(preText),
+        "导出 HTML 的 pre 含两行源码：" + JSON.stringify(preText.slice(0, 100)));
+    }, async () => {
+      await sleep(600);
+      await screenshot("doc-md-paste-code");
     });
     assert(run.evt.ok, "粘贴事件已投递到编辑器：" + JSON.stringify(run.evt));
     await run.check();

@@ -1030,6 +1030,55 @@ function markdownToHtml(text){
   }
 }
 
+/* 围栏语言常用全称/别名（```javascript、```bash、```c++），先映射到目录里的稳定值，
+   目录里没有的按纯文本处理，避免脏值进快照 */
+var MD_LANG_ALIAS = {
+  javascript: "js", jsx: "js", typescript: "ts", tsx: "ts", node: "js",
+  bash: "shell", sh: "shell", zsh: "shell", console: "shell",
+  py: "python", python3: "python", golang: "go",
+  "c++": "cpp", "c#": "csharp", cs: "csharp", objc: "objectivec", "objective-c": "objectivec",
+  yml: "yaml", htm: "html", html5: "html", xhtml: "html", svg: "xml",
+  mysql: "sql", postgres: "pgsql", postgresql: "pgsql", mssql: "sql",
+  md: "markdown", make: "makefile", docker: "dockerfile", ps1: "powershell",
+  plaintext: "", plain: "", text: "", txt: ""
+};
+function resolveMarkdownLang(v){
+  var key = String(v || "").trim().toLowerCase();
+  if(!key) return "";
+  if(Object.prototype.hasOwnProperty.call(MD_LANG_ALIAS, key)) return normalizeCodeLang(MD_LANG_ALIAS[key]);
+  return normalizeCodeLang(key);
+}
+
+/* 围栏代码块交给 Univer 前做两件事：
+   1) 取出 language-xx（Univer 转换器会丢弃 <code> 的 class，语言随后写回 blockRanges）；
+   2) 去掉围栏内容末尾的格式换行，否则块内会多出一个空段落（重开时表现为尾部多一行空行）。
+   其余节点原样返回，标题/列表/表格仍由 Univer 自己的管线还原。 */
+function prepareMarkdownCodeBlocks(html){
+  var langs = [], texts = [];
+  try{
+    var root = document.createElement("div");
+    root.innerHTML = html || "";
+    Array.prototype.forEach.call(root.querySelectorAll("pre"), function(pre){
+      var code = pre.querySelector("code") || pre;
+      var cls = String((code.getAttribute && code.getAttribute("class")) || pre.getAttribute("class") || "");
+      var m = /(?:^|\s)language-([A-Za-z0-9_+#.-]+)/.exec(cls);
+      langs.push(m ? m[1] : "");
+      var last = code.lastChild;
+      while(last && last.nodeType === 3 && !last.nodeValue){
+        code.removeChild(last);
+        last = code.lastChild;
+      }
+      if(last && last.nodeType === 3){
+        last.nodeValue = last.nodeValue.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+      }
+      texts.push(code.textContent);
+    });
+    return { html: root.innerHTML, langs: langs, texts: texts };
+  }catch(ex){
+    return { html: html, langs: langs, texts: texts };
+  }
+}
+
 var imgSizeCache = {};
 function loadImageSize(src){
   if(!src) return Promise.resolve(null);
@@ -1353,8 +1402,20 @@ export async function openDocView(opts){
           ev.preventDefault();
           ev.stopPropagation();
           var deliver = function(){
-            var mdHtml = markdownToHtml(text);
-            return clip.legacyPaste({ html: mdHtml || "", text: text, files: [], unitId: unitId });
+            var prepared = prepareMarkdownCodeBlocks(markdownToHtml(text) || "");
+            var prevIds = [];
+            if(prepared.langs.length){
+              try{ prevIds = codeRangesOf(doc.save()).map(function(r){ return r.blockId; }); }
+              catch(e){ /* 拿不到按新块处理 */ }
+            }
+            var run = clip.legacyPaste({ html: prepared.html || "", text: text, files: [], unitId: unitId });
+            if(prepared.langs.length){
+              /* 围栏代码在快照里是「一个段落 + 原文 LF」，粘贴落定后按重开口径归一 */
+              Promise.resolve(run).then(function(){
+                queuePasteCodeFix(prevIds, prepared.langs, prepared.texts);
+              }, function(){ /* 插入失败：用户可以重按一次粘贴 */ });
+            }
+            return run;
           };
           var run = window.marked ? deliver() : ensureMarked().then(deliver, function(){
             /* 转换库没加载成功：退回普通纯文本粘贴，至少不吞掉内容 */
@@ -1365,6 +1426,26 @@ export async function openDocView(opts){
         document.addEventListener("paste", onPasteMarkdown, true);
         pasteCleanup = function(){ document.removeEventListener("paste", onPasteMarkdown, true); };
       }
+      /* 富文本剪贴板里的 <pre>（飞书/IDE/网页代码块）走 Univer 原管线，
+         落进快照后和 Markdown 围栏是同一种坏结构，这里不拦截默认粘贴，只做粘贴后归一 */
+      var rawSelContainerId = "univer-doc-selection-container-" + unitId;
+      var onPastePreFix = function(ev){
+        var target = ev.target;
+        if(!target || typeof target.closest !== "function" || !target.closest("#" + rawSelContainerId)) return;
+        var cd = ev.clipboardData;
+        if(!cd) return;
+        var html = "";
+        try{ html = cd.getData("text/html") || ""; }catch(e){ return; }
+        if(!/<pre[\s>]/i.test(html)) return;
+        /* 原生粘贴由 Univer 异步处理，晚一拍再开始核对，避免在粘贴 mutation 落定前替换快照 */
+        setTimeout(function(){ queuePasteCodeFix(null, [], []); }, 120);
+      };
+      document.addEventListener("paste", onPastePreFix, true);
+      var cleanupMarkdownPaste = pasteCleanup;
+      pasteCleanup = function(){
+        if(cleanupMarkdownPaste) cleanupMarkdownPaste();
+        document.removeEventListener("paste", onPastePreFix, true);
+      };
     }
     /* 1.3.0 的 FDocument 没有 setReadOnly，只读走文档权限（getPermission）；
        取不到也只降级为「可见但未禁写」，不能回滚挂载——否则正文空白，只读用户连划词都无从谈起 */
@@ -2781,6 +2862,84 @@ export async function openDocView(opts){
         if(left > 0) setTimeout(function(){ shadeCodeBlock(blockId, left - 1); }, 250);
         else{ try{ doc.setSelection(end, end); }catch(e){ /* 光标复位失败不影响内容 */ } }
       });
+  }
+  /* ---- 粘贴进来的代码块：一个段落 + 原文 LF ----
+     Univer 的 HTML 转换把 <pre> 的 textContent 整段塞进一个段落，换行保留为 `\n`；
+     而 `\n` 在 dataStream 里是分节符：画布会画出整行空行、块顶留白，snapshotToHtml 直接产空串。
+     这里复用打开文档时的归一（LF 拆 `\r` 段落 + 等宽/浅灰底），并把围栏语言写回 codeLang，
+     让存库结构直接等于「保存后重开」的结构。只处理含裸 LF 的块与本次新增的块。 */
+  function codeBlockNeedsFix(snap){
+    var stream = snap && snap.body && typeof snap.body.dataStream === "string" ? snap.body.dataStream : "";
+    if(!stream) return false;
+    return codeRangesOf(snap).some(function(r){
+      return stream.slice(r.startIndex + 1, r.endIndex).indexOf("\n") >= 0;
+    });
+  }
+  function fixPastedCodeBlocks(prevIds, langs, texts){
+    var snap;
+    try{ snap = doc.save(); }catch(e){ return false; }
+    prevIds = prevIds || [];
+    langs = langs || [];
+    texts = texts || [];
+    var ranges = codeRangesOf(snap).slice().sort(function(a, b){ return a.startIndex - b.startIndex; });
+    var assign = {}, langDirty = false;
+    if(texts.length){
+      /* 按块内文本认领本次粘贴的围栏：不依赖 blockId 生成顺序，粘贴在文中间也准 */
+      var used = {};
+      ranges.forEach(function(r){
+        if(prevIds.indexOf(r.blockId) >= 0) return;
+        var text = codeBlockTextOf(snap, r);
+        for(var i = 0; i < texts.length; i++){
+          if(used[i] || texts[i] !== text) continue;
+          used[i] = 1;
+          var lang = resolveMarkdownLang(langs[i]);
+          if(lang && lang !== normalizeCodeLang(r.codeLang)){ assign[r.blockId] = lang; langDirty = true; }
+          break;
+        }
+      });
+    }
+    var structural = codeBlockNeedsFix(snap);
+    if(!structural && !langDirty) return false;
+    var sel = null;
+    try{
+      var svc = getSelectionService(univer);
+      var active = svc && typeof svc.getActiveTextRange === "function" ? svc.getActiveTextRange() : null;
+      if(active && typeof active.startOffset === "number"){
+        sel = { start: active.startOffset, end: typeof active.endOffset === "number" ? active.endOffset : active.startOffset };
+      }
+    }catch(e){ /* 选区恢复失败不影响写入 */ }
+    var next = normalizeSnapshotCodeFont(normalizeSnapshotNewlines(snap));
+    if(langDirty){
+      next = Object.assign({}, next, {
+        body: Object.assign({}, next.body, {
+          blockRanges: next.body.blockRanges.map(function(r){
+            return assign[r.blockId] ? Object.assign({}, r, { codeLang: assign[r.blockId] }) : r;
+          })
+        })
+      });
+    }
+    var ok = execSync("doc.command-replace-snapshot", { unitId: unitId, snapshot: next });
+    if(ok && sel){
+      /* 段落记录是新增的，dataStream 长度不变，原偏移仍然有效 */
+      try{ doc.setSelection(sel.start, sel.end); }catch(e){ /* 选区恢复失败不影响写入 */ }
+    }
+    if(ok) scheduleCodeBarSync();
+    return ok;
+  }
+  /* 粘贴管线分几拍落 mutation：按短间隔轮询，连续两次没有可修内容即收手 */
+  var pasteFixTimer = 0;
+  function queuePasteCodeFix(prevIds, langs, texts){
+    if(pasteFixTimer){ clearTimeout(pasteFixTimer); pasteFixTimer = 0; }
+    var tries = 0, clean = 0;
+    var step = function(){
+      pasteFixTimer = 0;
+      if(disposed) return;
+      var changed = fixPastedCodeBlocks(prevIds, langs, texts);
+      clean = changed ? 0 : clean + 1;
+      if(clean >= 3 || ++tries >= 12) return;
+      pasteFixTimer = setTimeout(step, changed ? 200 : 150);
+    };
+    pasteFixTimer = setTimeout(step, 30);
   }
   /* 「+」插入菜单的落点：docs-ui 在打开菜单时写 insertRange，与内建表格/图片共用同一服务 */
   function consumeInsertOffset(){
