@@ -18,7 +18,7 @@ var data = null, versions = [], records = [], recordsByVersion = {};
 var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null;
-var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "smart", riskOnly: true };
+var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "target_desc", riskOnly: true };
 var lastSetId = "";
 var LOCAL_KEY = "hg.setVersions.set";
 var TAB_KEYS = ["versions", "plans", "records"];
@@ -549,8 +549,8 @@ function planStatusOptionsHTML(){
 }
 function sortOptionsHTML(){
   var options = [
-    ["smart", "排序：先看得推进的"], ["target", "排序：计划发布日"],
-    ["readiness", "排序：未就绪项目"], ["blocked", "排序：阻塞数"]
+    ["target_desc", "排序：计划发布日（新→旧）"], ["target_asc", "排序：计划发布日（旧→新）"],
+    ["smart", "排序：先看得推进的"], ["readiness", "排序：未就绪项目"], ["blocked", "排序：阻塞数"]
   ];
   return '<select class="mini-select" data-sv-filter="sort" aria-label="排序方式">'
     + options.map(function(o){ return '<option value="' + o[0] + '"' + (state.sort === o[0] ? " selected" : "") + '>' + o[1] + '</option>'; }).join("")
@@ -563,13 +563,15 @@ function envOptionsHTML(){
     + '</select>';
 }
 
-function cmpDueAsc(a, b){
+/* 无计划发布日的版本不分方向，始终排在末尾 */
+function cmpVersionDue(a, b, dir){
   var da = versionDue(a), db = versionDue(b);
   if(!da && !db) return 0;
   if(!da) return 1;
   if(!db) return -1;
-  return da.localeCompare(db);
+  return dir === "desc" ? db.localeCompare(da) : da.localeCompare(db);
 }
+function cmpDueAsc(a, b){ return cmpVersionDue(a, b, "asc"); }
 function filteredVersions(){
   var q = state.q.trim().toLowerCase();
   var rows = versions.filter(function(v){
@@ -583,8 +585,9 @@ function filteredVersions(){
     return text.indexOf(q) >= 0 || recNo.indexOf(q) >= 0;
   });
   var byUpdated = function(a, b){ return String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); };
-  if(state.sort === "target"){
-    rows.sort(function(a, b){ return cmpDueAsc(a, b) || byUpdated(a, b); });
+  if(state.sort === "target_desc" || state.sort === "target_asc"){
+    var dir = state.sort === "target_desc" ? "desc" : "asc";
+    rows.sort(function(a, b){ return cmpVersionDue(a, b, dir) || byUpdated(a, b); });
   }else if(state.sort === "readiness"){
     rows.sort(function(a, b){ return notReadyCount(b) - notReadyCount(a) || cmpDueAsc(a, b) || byUpdated(a, b); });
   }else if(state.sort === "blocked"){
@@ -1377,7 +1380,7 @@ function goSet(id){
   if(!id || id === state.setId) return;
   state.setId = id;
   state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-  state.sort = "smart"; state.riskOnly = false;
+  state.sort = "target_desc"; state.riskOnly = false;
   lastSetId = id;
   storeSet(id);
   try{ history.pushState(null, "", "#/set-versions?set=" + encodeURIComponent(id) + (state.tab !== "versions" ? "&tab=" + state.tab : "")); }
@@ -1502,7 +1505,7 @@ function onHostClick(e){
   if(e.target.closest("[data-sv-new-plan]")){ openNewPlan(); return; }
   if(e.target.closest("[data-sv-reset]")){
     state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
-    state.sort = "smart"; state.riskOnly = false;
+    state.sort = "target_desc"; state.riskOnly = false;
     render(); return;
   }
   var detailBtn = e.target.closest("[data-sv-detail]");
