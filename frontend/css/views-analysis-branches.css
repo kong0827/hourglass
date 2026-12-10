@@ -1612,6 +1612,7 @@ body[data-list-density="relaxed"] .mine-list{--title-fs:13px;--title-lh:1.5;--su
 .aib-tag.new{background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border);}
 .aib-tag.chg{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border);}
 .aib-tag.dup{background:var(--surface-sunken);color:var(--text-3);border:1px solid var(--border);}
+.aib-tag.src{background:var(--primary-soft);color:var(--primary-fg);border:1px solid var(--primary-border);}
 .aib-tag.del{background:var(--danger-soft);color:var(--danger-fg);border:1px solid var(--danger-border);}
 .aib-desc{font-size:11.5px;color:var(--text-3);line-height:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .aib-desc b{color:var(--text-2);font-weight:600;}

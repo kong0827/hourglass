@@ -265,6 +265,7 @@
 .plan-bulk-all{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2,var(--text));}
 .plan-bulk-count{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 .plan-bulkbar .sp{flex:1;}
+.plan-bulkbar .btn.is-off{opacity:.5;cursor:not-allowed;}
 .plan-bulk-del{color:var(--danger,#B42318);}
 .plan-bulk-hint{font-size:11px;color:var(--text-3);white-space:nowrap;}
 .bulkv-field{display:flex;flex-direction:column;gap:6px;margin:10px 0 14px;font-size:12px;color:var(--text-3);}

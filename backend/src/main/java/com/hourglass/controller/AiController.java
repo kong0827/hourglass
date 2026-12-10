@@ -7,6 +7,8 @@ import com.hourglass.dto.AiApplyResult;
 import com.hourglass.dto.AiAuditResponse;
 import com.hourglass.dto.AiCaseApplyRequest;
 import com.hourglass.dto.AiCaseAuditResponse;
+import com.hourglass.dto.AiDefectAssignRequest;
+import com.hourglass.dto.AiDefectAssignResponse;
 import com.hourglass.dto.AiPlanAuditResponse;
 import com.hourglass.dto.CaseQuery;
 import com.hourglass.dto.AiCommentSummaryRequest;
@@ -36,6 +38,7 @@ import com.hourglass.entity.Workspace;
 import com.hourglass.service.AiCapabilityGuard;
 import com.hourglass.service.AiCapabilityRegistry;
 import com.hourglass.service.AiCaseAuditService;
+import com.hourglass.service.AiDefectAssignService;
 import com.hourglass.service.AiPlanAuditService;
 import com.hourglass.service.AiCommentInsightService;
 import com.hourglass.service.AiConfigService;
@@ -82,6 +85,7 @@ public class AiController {
     private final AiReviewService reviewService;
     private final AiTestCaseService testCaseService;
     private final AiCaseAuditService caseAuditService;
+    private final AiDefectAssignService defectAssignService;
     private final AiPlanAuditService planAuditService;
     private final AiInvestmentService investmentService;
     private final AiPortfolioService portfolioService;
@@ -95,7 +99,8 @@ public class AiController {
     public AiController(AiConfigService configService, AiReqDocService reqDocService,
                         AiDemandSplitService demandSplitService, AiDraftAdjustService draftAdjustService,
                         AiReviewService reviewService, AiTestCaseService testCaseService,
-                        AiCaseAuditService caseAuditService, AiPlanAuditService planAuditService,
+                        AiCaseAuditService caseAuditService, AiDefectAssignService defectAssignService,
+                        AiPlanAuditService planAuditService,
                         AiInvestmentService investmentService, AiPortfolioService portfolioService,
                         AiSelectionService selectionService, AiDocInsightService insightService,
                         AiCommentInsightService commentInsightService,
@@ -108,6 +113,7 @@ public class AiController {
         this.reviewService = reviewService;
         this.testCaseService = testCaseService;
         this.caseAuditService = caseAuditService;
+        this.defectAssignService = defectAssignService;
         this.planAuditService = planAuditService;
         this.investmentService = investmentService;
         this.portfolioService = portfolioService;
@@ -343,6 +349,18 @@ public class AiController {
         Workspace ws = workspaceService.resolve(userId, workspace);
         return ApiResult.ok(run(ws.getId(), "plan.audit",
                 () -> planAuditService.audit(userId, ws.getId(), planId), AiPlanAuditResponse::getUsage));
+    }
+
+    /** 缺陷改派建议：规则出候选（需求评审人/创建人、同模块历史指派），模型只复核；只读不落库，改派仍走单条保存 */
+    @PostMapping("/api/ai/defects/assign-suggest")
+    public ApiResult<AiDefectAssignResponse> defectAssignSuggest(@RequestBody(required = false) AiDefectAssignRequest req,
+                                                                 @RequestParam(required = false) String workspace) {
+        String userId = CurrentUser.id();
+        Workspace ws = workspaceService.resolve(userId, workspace);
+        AiDefectAssignRequest body = req == null ? new AiDefectAssignRequest() : req;
+        return ApiResult.ok(run(ws.getId(), "defect.assign",
+                () -> defectAssignService.suggest(userId, ws.getId(), body),
+                AiDefectAssignResponse::getUsage));
     }
 
     /**

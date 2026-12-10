@@ -825,6 +825,7 @@ export function mountDraftBoard(opts) {
       +     '<textarea class="aib-title" rows="1" maxlength="60" data-k="title" aria-label="工作项标题" title="可直接修改标题">' + esc(it.title) + "</textarea>"
       +     (it.isNew ? '<span class="aib-tag new">新拆出</span>' : "")
       +     (it.duplicate ? '<span class="aib-tag dup" title="' + esc(it.duplicateOf) + '">已有同名</span>' : "")
+      +     (it.demandTitle ? '<span class="aib-tag src" title="来源需求：' + esc(it.demandTitle) + '">' + esc(cut(it.demandTitle, 12)) + "</span>" : "")
       +     (hasChg(it) && !it.isNew ? '<span class="aib-tag chg" title="AI 刚调整过这条">已调整</span>' : "")
       +   "</div>"
       +   (it.description ? '<div class="aib-desc">' + esc(cut(it.description, 160)) + "</div>" : "")

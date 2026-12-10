@@ -48,6 +48,8 @@ public class AiCapabilityRegistry {
     /** 用例清单（筛选后的列表页）：分析范围取当前筛选，不依赖打开的某条用例 */
     public static final String CTX_CASE_LIST = "case.list";
     public static final String CTX_PLAN_DETAIL = "plan.detail";
+    /** 测试计划列表（测试 → 计划）：跨计划的批量检查从这里发起；单计划检查仍走计划详情 plan.detail */
+    public static final String CTX_PLAN_LIST = "plan.list";
     public static final String CTX_RELEASE_DETAIL = "release.detail";
     public static final String CTX_REPORT_WEEKLY = "report.weekly";
     public static final String CTX_REPORT_INVESTMENT = "report.investment";
@@ -265,7 +267,7 @@ public class AiCapabilityRegistry {
                         AiCapabilityParam.of("selection", true, "选中的原文"))));
 
         list.add(spec("reqdoc.testcases", "生成测试用例", "从文档生成测试用例草稿，勾选确认后创建到文档所在项目",
-                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR), "testcase_draft",
+                "doc", Arrays.asList(CTX_REQDOC_READER, CTX_REQDOC_EDITOR, CTX_CASE_LIST), "testcase_draft",
                 "/api/ai/testcases/generate", "/api/ai/testcases/apply",
                 AiIntents.REQDOC_TESTCASES, true, true, true, 60,
                 params(AiCapabilityParam.of("docId", true, "来源文档 ID"),
@@ -390,7 +392,7 @@ public class AiCapabilityRegistry {
 
         /* 测试计划检查：按计划逐条统计硬门槛，模型只补需求覆盖与修复建议，不改任何数据 */
         list.add(spec("plan.audit", "检查测试计划", "按必测、失败、阻塞与执行进度检查计划是否具备发布条件，只读不修改",
-                "case", Arrays.asList(CTX_PLAN_DETAIL), "plan_audit",
+                "case", Arrays.asList(CTX_PLAN_DETAIL, CTX_PLAN_LIST), "plan_audit",
                 "/api/ai/test-plans/audit", null,
                 AiIntents.PLAN_AUDIT, false, true, true, 40,
                 params(AiCapabilityParam.of("planId", true, "测试计划 ID"))));
@@ -423,6 +425,14 @@ public class AiCapabilityRegistry {
                 "/api/ai/insights/bug-triage", null,
                 AiIntents.BUG_TRIAGE, false, false, false, 8,
                 params(AiCapabilityParam.of("projectId", false, "项目 ID（缺省按当前筛选 / 提问解析）"))));
+
+        /* 缺陷改派建议：规则出候选（关联需求评审人/创建人、同模块历史指派众数），模型只复核；
+           只读不落库，人工确认后前端逐条走既有工作项保存接口，权限不在这里复制 */
+        list.add(spec("defect.assign", "AI 改派建议", "为勾选的缺陷推荐处理人候选（关联需求评审人/创建人、同模块历史指派），确认后逐条改负责人",
+                "task", Arrays.asList(CTX_DEFECT_LIST), "assign_suggest",
+                "/api/ai/defects/assign-suggest", null,
+                AiIntents.DEFECT_ASSIGN, false, false, true, 20,
+                params(AiCapabilityParam.of("taskIds", true, "工作项 ID 列表，最多 20 个"))));
 
         /* 权限说明：解释「为什么看不到 / 能不能写」，只读配置与实际解析结果 */
         list.add(spec("access.explain", "权限说明", "解释自己或成员在空间与项目中的角色、可见范围、配置权限与实际权限来源",

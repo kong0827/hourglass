@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.AiDefectAssignMapper">
+
+  <!-- 与看板/需求池/治理清单同一可见口径：成员被设为 none 的项目不出现 -->
+  <sql id="taskVisible">
+    <if test="viewerId != null">
+      AND NOT EXISTS (SELECT 1 FROM project_member pm
+                      WHERE pm.workspace_id = t.workspace_id
+                        AND pm.project_id = t.req_id
+                        AND pm.user_id = #{viewerId}
+                        AND pm.access = 'none')
+    </if>
+  </sql>
+
+  <select id="selectDefectRows" resultType="com.hourglass.dto.AiDefectAssignRow">
+    SELECT t.id, t.title, t.severity, bc.name AS status,
+           t.category_id, c.name AS categoryName,
+           t.req_id AS projectId, r.name AS projectName,
+           t.owner_user_id, t.owner,
+           t.demand_id, d.title AS demandTitle,
+           d.reviewer_user_id AS demandReviewerUserId, d.reviewer_name AS demandReviewerName,
+           d.created_by AS demandCreatedBy
+    FROM task t
+    LEFT JOIN board_column bc ON bc.workspace_id = t.workspace_id AND bc.id = t.board_column
+    LEFT JOIN category c ON c.workspace_id = t.workspace_id AND c.id = t.category_id
+    LEFT JOIN requirement r ON r.workspace_id = t.workspace_id AND r.id = t.req_id
+    LEFT JOIN demand d ON d.workspace_id = t.workspace_id AND d.id = t.demand_id
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.id IN
+      <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+      <include refid="taskVisible"/>
+  </select>
+
+  <select id="selectCategoryRecentOwners" resultType="string">
+    SELECT t.owner_user_id
+    FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.item_type = 'bug'
+      AND t.category_id = #{categoryId}
+      AND t.owner_user_id IS NOT NULL AND t.owner_user_id != ''
+    ORDER BY t.updated_at DESC, t.id
+    LIMIT #{limit}
+  </select>
+</mapper>
