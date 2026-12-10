@@ -120,6 +120,15 @@
    只在单项目口径启用；全部项目概览保留按项目分段的卡片，避免跨项目段头被白卡边框切开 */
 .view.tc-single .tc-listhead{min-height:44px;margin:0;padding:0 12px;border-radius:10px 10px 0 0;border-bottom:0;box-shadow:none;}
 .view.tc-single .tc-list{gap:0;border:1px solid var(--border);border-top:0;border-radius:0 0 10px 10px;background:var(--surface);overflow:hidden;}
+/* overflow:hidden 会让这张卡自己变成滚动容器，段头的 sticky top:--tc-lh-h 于是相对卡顶计算，
+   未滚动也被下移一段直接压住表头。overflow:clip 只裁切不建滚动容器，段头仍按 .view 吸顶 */
+@supports (overflow:clip){
+  .view.tc-single .tc-list{overflow:clip;}
+}
+/* 不支持 clip 的老浏览器退化为不吸顶：宁可没有吸顶，也不能遮住表头 */
+@supports not (overflow:clip){
+  .view.tc-single .tc-group-head{position:static;box-shadow:none;}
+}
 #tcQueryBar[hidden] + .tc-list{border-top:1px solid var(--border);border-radius:10px;}
 .view.tc-single .tc-thead{height:34px;padding:0 12px;background:#F9FAFB;border-bottom:1px solid var(--border);border-left:0;border-right:0;font-size:11px;font-weight:550;letter-spacing:.01em;}
 .view.tc-single .tc-row{min-height:44px;padding:4px 12px;border:0;border-bottom:1px solid #F2F4F7;border-radius:0;background:var(--surface);box-shadow:none;}
