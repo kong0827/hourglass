@@ -303,7 +303,7 @@ function tabCount(key) {
     server = num(p.tasks) + num(p.review) + num(p.plans) + num(p.milestones) + num(p.testSubmissions);
     var all = pendingData();
     loaded = all.dev.length + all.test.length + all.review.length + all.plan.length + all.milestones.length
-      + all.submissions.length;
+      + all.testSubmissions.length;
     /* 待我处理都是未完成队列，计数与行数应一致；行数更大时以行数为准 */
     return Math.max(server, loaded);
   }
@@ -1217,8 +1217,8 @@ function pendingData() {
   var review = (mw.src.pending.review.items || []).map(function (d) { return demandRow(d); });
   var plan = (mw.src.pending.plans.items || []).map(function (p) { return planRowModel(p); });
   var milestones = (mw.src.pending.milestones.items || []).map(function (m) { return milestoneRowModel(m); });
-  var submissions = (mw.src.pending.submissions.items || []).map(function (s) { return submissionRowModel(s); });
-  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones, submissions: submissions };
+  var testSubmissions = (mw.src.pending.submissions.items || []).map(function (s) { return submissionRowModel(s); });
+  return { dev: dev, test: test, review: review, plan: plan, milestones: milestones, testSubmissions: testSubmissions };
 }
 /* 每日沙签读的个人信号：只统计当前页已加载的待办行，数量口径与页签计数一致 */
 function publishFortuneSignals() {
@@ -1277,7 +1277,7 @@ function pendingHTML() {
     if (k === "plan" && !data.plan.length && !num(mw.counts && mw.counts.pending && mw.counts.pending.plans)) return false;
     if (k === "milestones" && !data.milestones.length
       && !num(mw.counts && mw.counts.pending && mw.counts.pending.milestones)) return false;
-    if (k === "testSubmissions" && !data.submissions.length
+    if (k === "testSubmissions" && !data.testSubmissions.length
       && !num(mw.counts && mw.counts.pending && mw.counts.pending.testSubmissions)) return false;
     return true;
   });
@@ -1359,7 +1359,7 @@ function briefHTML() {
   var tab = currentTab();
   if (tab === "pending") {
     var data = pendingData();
-    var items = data.dev.concat(data.test, data.plan, data.review, data.milestones, data.submissions);
+    var items = data.dev.concat(data.test, data.plan, data.review, data.milestones, data.testSubmissions);
     var total = mw.counts ? tabCount("pending") : items.length;
     if (!total && !items.length) {
       if (noProjectYet()) {
@@ -1478,7 +1478,7 @@ function renderTabs() {
 function chipsFor(tab) {
   if (tab === "pending") {
     var all = pendingData();
-    var rows = all.dev.concat(all.test, all.plan, all.review, all.submissions).filter(rowPassBase);
+    var rows = all.dev.concat(all.test, all.plan, all.review, all.testSubmissions).filter(rowPassBase);
     return [
       { key: "all", label: "全部", n: rows.length },
       { key: "overdue", label: "逾期", n: rows.filter(function (r) { return r.dueKind === "overdue"; }).length },
