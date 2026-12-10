@@ -3689,3 +3689,58 @@ select[data-scope-native]{display:none!important;}
   .scope-picker.as-sheet .scope-done{display:inline-flex;min-height:44px;}
   .scope-picker.as-sheet .scope-picker-foot{padding-bottom:calc(9px + env(safe-area-inset-bottom));}
 }
+
+/* ==========================================================================
+   桌面悬浮条下载入口（core/desktop-entry.js）
+   右下角小胶囊，贴在 AI 助手按钮左侧：right = 24 + 48 + 12；高度与底边对齐。
+   只在桌面端出现（手机不需要下载 Windows 工具）。
+   ========================================================================== */
+.de-float{
+  position:fixed;right:84px;bottom:calc(24px + var(--app-foot-h));z-index:100;
+  display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px;
+}
+.de-chip{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);color:var(--text-2);
+  font-size:12px;font-weight:600;box-shadow:var(--shadow-sm);
+  transition:color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
+}
+.de-chip:hover{color:var(--primary-fg);border-color:var(--primary-border);background:var(--primary-soft);}
+.de-chip:focus-visible{outline:none;box-shadow:var(--shadow-sm),var(--ring-focus);}
+.de-chip svg{width:14px;height:14px;flex:none;}
+
+.de-panel{
+  width:300px;padding:14px 14px 12px;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r-lg);box-shadow:var(--shadow-xl);
+}
+.de-panel[hidden]{display:none;}
+.de-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+.de-head strong{font-size:13px;font-weight:650;color:var(--text);}
+.de-x{
+  display:grid;place-items:center;width:24px;height:24px;margin:-4px -4px -4px 0;
+  border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-4);
+}
+.de-x:hover{background:var(--surface-hover);color:var(--text-2);}
+.de-x svg{width:12px;height:12px;}
+.de-desc{margin:0 0 10px;font-size:12px;line-height:1.65;color:var(--text-3);}
+.de-dl{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  height:34px;padding:0 12px;border-radius:var(--r-sm);
+  background:var(--primary);color:#fff;font-size:12px;font-weight:600;
+  transition:background var(--dur-fast) var(--ease-out);
+}
+.de-dl:hover{background:var(--primary-hover);}
+.de-dl:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.de-size{font-size:11px;font-weight:400;opacity:.85;}
+.de-tips{margin:10px 0 0;padding-left:16px;font-size:11px;line-height:1.7;color:var(--text-4);}
+.de-hide{
+  margin-top:8px;padding:2px 0;border:0;background:transparent;
+  font-size:11px;color:var(--text-4);text-align:left;
+}
+.de-hide:hover{color:var(--text-2);text-decoration:underline;}
+@media (max-width:760px){
+  .de-float{display:none;}
+}

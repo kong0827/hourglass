@@ -123,6 +123,8 @@ function startAuthenticatedApp(meUser, startView, deepTaskId, deepNewTask){
     import("./core/ai-actions.js").then(function(m){ m.initAiActions(); }).catch(function(){});
     import("./core/release-ai.js").then(function(m){ m.initReleaseAi(); }).catch(function(){});
     import("./core/similar-hints.js").then(function(m){ m.initSimilarHints(); }).catch(function(){});
+    /* 桌面悬浮条下载入口：只是一颗右下角小胶囊，静默失败不影响主流程 */
+    import("./core/desktop-entry.js").then(function(m){ m.initDesktopEntry(); }).catch(function(){});
     /* 首次进入的欢迎卡与分步指引：失败不影响主流程 */
     import("./core/tour.js").then(function(m){ m.initTour(); }).catch(function(){});
     /* AI 首次引导与版本引导互斥：也放在首屏同步路径里，用户就绪后再决定是否弹出 */

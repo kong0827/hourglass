@@ -4,3 +4,4 @@
 *.service text eol=lf
 *.conf text eol=lf
 *.png binary
+*.exe binary

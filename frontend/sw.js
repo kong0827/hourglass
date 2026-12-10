@@ -76,6 +76,7 @@ var SHELL = [
   "js/core/comment-ai.js",
   "js/core/date-picker.js",
   "js/core/desc-image.js",
+  "js/core/desktop-entry.js",
   "js/core/doc-editor.js",
   "js/core/dom.js",
   "js/core/emoji-kit.js",
@@ -199,6 +200,9 @@ self.addEventListener("fetch", function (event) {
   /* 接口路径按当前作用域推导（/hourglass/ + api/），不写死部署前缀 */
   var scopePath = new URL(self.registration.scope).pathname;
   if (url.pathname.indexOf(scopePath + "api/") === 0) return;
+
+  /* 下载目录（桌面工具 exe 等）不落缓存：重新发包后要能立刻下到新版本 */
+  if (url.pathname.indexOf(scopePath + "download/") === 0) return;
 
   /* 带查询串的请求多半是导出/下载，不落缓存 */
   var cacheable = !url.search;
