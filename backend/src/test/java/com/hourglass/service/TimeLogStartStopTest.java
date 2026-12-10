@@ -94,6 +94,17 @@ class TimeLogStartStopTest {
     }
 
     @Test
+    void stopDoesNotResumeAnotherTask() {
+        when(timeLogMapper.selectRunningByTaskAndUser(TASK, ME)).thenReturn(running(), (TimeLog) null);
+
+        service.stop(ME, WS, TASK);
+
+        /* 手动停表只停当前任务：不查同列任务，也不给别的任务开表 */
+        verify(timeLogMapper, never()).selectRunningAllByUser(ME);
+        verify(timeLogMapper, never()).insert(any(TimeLog.class));
+    }
+
+    @Test
     void startManualRejectsBlockedTask() {
         Task blocked = task(TASK, "doing");
         blocked.setBlocked(true);

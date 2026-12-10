@@ -197,9 +197,13 @@ public class TimeLogService {
         return t.getSortOrder() == null ? Integer.MAX_VALUE : t.getSortOrder();
     }
 
+    /**
+     * 手动停止计时：只停当前任务，不接力下一个 —— 停表通常意味着本人要离开/收工，
+     * 自动把计时开到同列其他任务上会被当成误记。接力只发生在完成或移出可计时列时。
+     */
     @Transactional
     public Map<String, Object> stop(String userId, String workspaceId, String taskId) {
-        Task task = ensureTask(workspaceId, taskId);
+        ensureTask(workspaceId, taskId);
         userMapper.lockById(userId);
         TimeLog running = timeLogMapper.selectRunningByTaskAndUser(taskId, userId);
         if (running == null) {
@@ -209,11 +213,7 @@ public class TimeLogService {
         int minutes = effectiveMinutes(running.getStartedAt(), userId);
         timeLogMapper.closeRunning(taskId, userId, minutes);
         log(userId, workspaceId, taskId, "停止计时，本次计入 " + minutes + " 分钟" + capNote(wallMinutes, minutes));
-        /* 手动停表也接力：停在可计时列时，继续接上同列下一个任务 */
-        Task resumed = resumeInColumn(userId, workspaceId, task.getBoardColumn(), taskId);
-        Map<String, Object> result = statusOf(workspaceId, taskId, userId);
-        result.put("autoTimerTask", resumed == null ? null : resumed.getTitle());
-        return result;
+        return statusOf(workspaceId, taskId, userId);
     }
 
     /**
