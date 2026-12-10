@@ -350,6 +350,16 @@
     <if test="q.owner != null">
       AND (d.reviewer_user_id = #{q.owner} OR d.created_by = #{q.owner})
     </if>
+    <if test="q.creatorUnassigned or (q.creators != null and q.creators.size() > 0)">
+      AND (
+        <if test="q.creatorUnassigned">(d.created_by IS NULL OR d.created_by = '')</if>
+        <if test="q.creatorUnassigned and q.creators != null and q.creators.size() > 0">OR </if>
+        <if test="q.creators != null and q.creators.size() > 0">
+          d.created_by IN
+          <foreach collection="q.creators" item="c" open="(" separator="," close=")">#{c}</foreach>
+        </if>
+      )
+    </if>
     <if test="q.expectFrom != null"> AND d.expect_date &gt;= #{q.expectFrom} </if>
     <if test="q.expectTo != null"> AND d.expect_date &lt;= #{q.expectTo} </if>
     <if test="q.q != null">
@@ -522,9 +532,9 @@
   </select>
 
   <select id="countGroupByFacets" resultType="map">
-    SELECT d.priority AS pri, d.item_kind AS kind, d.category_id AS cat, COUNT(*) AS cnt FROM demand d
+    SELECT d.priority AS pri, d.item_kind AS kind, d.category_id AS cat, d.created_by AS creator, COUNT(*) AS cnt FROM demand d
     <include refid="pageWhere"/>
-    GROUP BY d.priority, d.item_kind, d.category_id
+    GROUP BY d.priority, d.item_kind, d.category_id, d.created_by
   </select>
 
   <select id="countGroupByReq" resultType="map">

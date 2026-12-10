@@ -162,6 +162,7 @@ public class DemandService {
         page.setItems(items);
         page.setHasMore(query.getOffset() + items.size() < total);
         page.setCounts(counts);
+        page.setFacets(filterFacets(query, true));
         return page;
     }
 
@@ -193,7 +194,7 @@ public class DemandService {
         DemandBoardResponse resp = new DemandBoardResponse();
         resp.setCounts(counts);
         resp.setTotalAll(boardTotalAll(base));
-        resp.setFacets(boardFacets(base));
+        resp.setFacets(filterFacets(base, false));
         resp.setStageCounts(deliveryStageCounts(base, "plan"));
         resp.setDoneStageCounts(deliveryStageCounts(base, "done"));
         for (String status : DEMAND_STATUSES) {
@@ -377,6 +378,7 @@ public class DemandService {
         out.setLimit(page.getLimit());
         out.setHasMore(page.isHasMore());
         out.setCounts(page.getCounts());
+        out.setFacets(page.getFacets());
 
         List<Demand> demands = page.getItems();
         if (demands.isEmpty()) {
@@ -813,6 +815,24 @@ public class DemandService {
             query.setConfirmView(null);
         }
         query.setVersionId(Texts.trimToNull(query.getVersionId()));
+        /* 提出人：__none 单独成档（未记录提交人），其余去空去重后按账号ID精确匹配 */
+        List<String> creators = new ArrayList<String>();
+        boolean creatorUnassigned = false;
+        if (query.getCreators() != null) {
+            for (String raw : query.getCreators()) {
+                String id = Texts.trimToNull(raw);
+                if (id == null) {
+                    continue;
+                }
+                if ("__none".equals(id)) {
+                    creatorUnassigned = true;
+                } else if (!creators.contains(id)) {
+                    creators.add(id);
+                }
+            }
+        }
+        query.setCreators(creators);
+        query.setCreatorUnassigned(creatorUnassigned);
     }
 
     /** 多状态入参归一：非法值丢弃、旧值并入 closed、去重；选中全部等价于不筛选 */
@@ -859,6 +879,8 @@ public class DemandService {
         query.setKinds(new ArrayList<String>());
         query.setCats(new ArrayList<String>());
         query.setReqs(new ArrayList<String>());
+        query.setCreators(new ArrayList<String>());
+        query.setCreatorUnassigned(false);
     }
 
     /** 阶段分组：待开工/推进中属于已排期，待发布/已交付属于已完成。 */
@@ -909,13 +931,19 @@ public class DemandService {
         all.setKinds(new java.util.ArrayList<String>());
         all.setCats(new java.util.ArrayList<String>());
         all.setReqs(new java.util.ArrayList<String>());
+        all.setCreators(new java.util.ArrayList<String>());
+        all.setCreatorUnassigned(false);
         return sumCounts(countByStatus(all));
     }
 
-    /** 看板筛选项计数：保留项目/可见性与搜索词，去掉三个筛选维度，一次分组后在内存聚合 */
-    private Map<String, Map<String, Integer>> boardFacets(DemandQuery query) {
+    /**
+     * 筛选项计数：保留可见性、搜索词与项目范围，去掉各筛选维度后一次分组聚合。
+     * keepReqs=false 用于看板（只按单个 reqId 聚焦）；列表/甘特保留多项目选择。
+     */
+    private Map<String, Map<String, Integer>> filterFacets(DemandQuery query, boolean keepReqs) {
         DemandQuery scope = copyOf(query);
         scope.setStatus(null);
+        scope.setStatuses(new java.util.ArrayList<String>());
         scope.setDeliveryStage(null);
         scope.setVersionId(null);
         scope.setCloseReason(null);
@@ -924,10 +952,15 @@ public class DemandService {
         scope.setPris(new java.util.ArrayList<String>());
         scope.setKinds(new java.util.ArrayList<String>());
         scope.setCats(new java.util.ArrayList<String>());
-        scope.setReqs(new java.util.ArrayList<String>());
+        scope.setCreators(new java.util.ArrayList<String>());
+        scope.setCreatorUnassigned(false);
+        if (!keepReqs) {
+            scope.setReqs(new java.util.ArrayList<String>());
+        }
         Map<String, Integer> pris = new java.util.LinkedHashMap<String, Integer>();
         Map<String, Integer> kinds = new java.util.LinkedHashMap<String, Integer>();
         Map<String, Integer> cats = new java.util.LinkedHashMap<String, Integer>();
+        Map<String, Integer> creators = new java.util.LinkedHashMap<String, Integer>();
         List<Map<String, Object>> rows = demandMapper.countGroupByFacets(scope);
         if (rows != null) {
             for (Map<String, Object> row : rows) {
@@ -936,12 +969,14 @@ public class DemandService {
                 addFacet(pris, row.get("pri"), n);
                 addFacet(kinds, row.get("kind"), n);
                 addFacet(cats, row.get("cat"), n);
+                addFacet(creators, row.get("creator"), n);
             }
         }
         Map<String, Map<String, Integer>> facets = new java.util.LinkedHashMap<String, Map<String, Integer>>();
         facets.put("pris", pris);
         facets.put("kinds", kinds);
         facets.put("cats", cats);
+        facets.put("creators", creators);
         return facets;
     }
 
@@ -1010,6 +1045,8 @@ public class DemandService {
         q.setKinds(src.getKinds());
         q.setCats(src.getCats());
         q.setReqs(src.getReqs());
+        q.setCreators(new ArrayList<String>(src.getCreators()));
+        q.setCreatorUnassigned(src.isCreatorUnassigned());
         q.setOwner(src.getOwner());
         q.setSort(src.getSort());
         q.setOffset(src.getOffset());

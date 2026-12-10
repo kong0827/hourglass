@@ -19,4 +19,6 @@ public class DemandPage {
     private boolean hasMore;
     /** 各状态条数（review/pass/plan/done/closed）+ all，忽略 status 条件 */
     private Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+    /** 筛选项计数（优先级/类型/分类/提出人），保留项目与搜索、忽略其余筛选 */
+    private Map<String, Map<String, Integer>> facets = new LinkedHashMap<String, Map<String, Integer>>();
 }

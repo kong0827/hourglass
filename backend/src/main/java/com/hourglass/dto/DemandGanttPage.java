@@ -18,4 +18,6 @@ public class DemandGanttPage {
     private boolean hasMore;
     /** 各状态条数（review/pass/plan/done/closed）+ all，忽略 status 条件 */
     private Map<String, Integer> counts = new LinkedHashMap<String, Integer>();
+    /** 筛选项计数（优先级/类型/分类/提出人），与列表模式同一口径 */
+    private Map<String, Map<String, Integer>> facets = new LinkedHashMap<String, Map<String, Integer>>();
 }

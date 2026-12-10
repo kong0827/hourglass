@@ -32,6 +32,10 @@ public class DemandQuery {
     private String q;
     /** 负责人账号ID：评审人优先，未评审时回落创建人 */
     private String owner;
+    /** 提出人（提交人账号ID）列表；__none 由服务端归一为 creatorUnassigned */
+    private List<String> creators = new ArrayList<String>();
+    /** 只筛提出人未记录的需求（created_by 为空） */
+    private boolean creatorUnassigned;
     /** 期望交付日期区间（全局搜索的日期维度） */
     private java.time.LocalDate expectFrom;
     private java.time.LocalDate expectTo;

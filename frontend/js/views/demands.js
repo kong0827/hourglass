@@ -31,7 +31,7 @@ import { aiMentionAsk, openReminderModal } from "../core/reminders.js";
 import { activeView, setReturnOrigin } from "../core/router.js";
 import { openTaskById } from "../core/task-actions.js";
 import { openTaskDrawer, syncAssocRead, syncAssocViewBtns, syncDemandLabelFromCache } from "../core/task-drawer.js";
-import { canEditReq, canManageCase, canTestProject, catNameById, catTag, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
+import { canEditReq, canManageCase, canTestProject, catNameById, catTag, memberNameById, projectGroups, projectOptionsHTML, reqNameById, rt, setNameById } from "../core/state.js";
 import { UI, esc, toast, toastAction, copyToClipboard } from "../core/ui.js";
 import { bindRetry } from "../core/utils.js";
 import { PRIORITIES, isHtml, assocLinkHTML, taskDescText, taskVersionIds, taskVersionLinksHTML, taskVersionsText, taskPublicationHTML, fmtReleaseTime, colName, demandGanttInfoHTML, docTypeName, fmtMinutesShort, fmtSize, fmtTs, iso, priColor, priName, priTagHTML, typeBadgeHTML, demandNoText, versionStatusName, versionStatusTagHTML } from "../lib/format.js";
@@ -139,6 +139,7 @@ var STATUS_ORDER = { review: 0, pass: 1, plan: 2, done: 3, closed: 4, rej: 4, ca
 function priRank(p){ return PRI_ORDER[p] === undefined ? 9 : PRI_ORDER[p]; }
 var demands = [];
 var demandBoard = null;        /* 看板：{status: {items, matched, hasMore}, counts, stageCounts, doneStageCounts, totalAll} */
+var demandFacets = null;       /* 列表/甘特：筛选项计数（优先级/类型/分类/提出人） */
 var demandColExtra = {};       /* 看板列已滚动加载的追加条目 */
 /* 三种形态查询口径不同，切回来时先用上次结果顶上，再静默补差，避免闪骨架 */
 var demandViewCache = { board: null, table: null, gantt: null };
@@ -507,6 +508,7 @@ function loadDemands(opts){
       pris: demSmart.pris.join(","),
       kinds: demSmart.kinds.join(","),
       cats: demSmart.cats.join(","),
+      creators: demSmart.creators.join(","),
       deliveryStage: demBoardStage === "all" ? null : demBoardStage
     }),
     boardScope.reqId ? API.get("/api/versions", { reqId: boardScope.reqId, includeCovering: 1 }) : Promise.resolve([])
@@ -545,7 +547,7 @@ function demandCacheSig(mode){
     (rt.currentWs && rt.currentWs.id) || "",
     rt.demandReqId || "",
     demSmart.preset, demSmart.q || "", demSmart.statuses.join(","), demSmart.pris.join(","),
-    demSmart.kinds.join(","), demSmart.cats.join(","), demSmart.reqs.join(","),
+    demSmart.kinds.join(","), demSmart.cats.join(","), demSmart.creators.join(","), demSmart.reqs.join(","),
     demSmart.sort, demSmart.sortDir,
     mode === "board" ? demBoardStage : ""
   ]);
@@ -554,6 +556,7 @@ function saveDemandCache(mode){
   demandViewCache[mode] = {
     sig: demandCacheSig(mode),
     board: demandBoard,
+    facets: demandFacets,
     demands: demands.slice(),
     versions: versions.slice(),
     versionNames: versionNames,
@@ -568,6 +571,7 @@ function applyDemandCache(mode){
   var c = demandViewCache[mode];
   if(!c || c.sig !== demandCacheSig(mode)) return false;
   demandBoard = c.board;
+  demandFacets = c.facets || null;
   demands = c.demands.slice();
   versions = c.versions.slice();
   versionNames = c.versionNames;
@@ -643,6 +647,7 @@ function demandPageParams(offset, limit){
     pris: demSmart.pris.join(","),
     kinds: demSmart.kinds.join(","),
     cats: demSmart.cats.join(","),
+    creators: demSmart.creators.join(","),
     reqs: demSmart.reqs.join(","),
     sort: demSmart.sort,
     offset: offset,
@@ -674,6 +679,7 @@ function loadAllDemands(silent){
     demands = (page.items || []).slice();
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
+    demandFacets = page.facets || null;
     demandHasMore = !!page.hasMore;
     versions = [];
     if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -705,6 +711,7 @@ function refreshDemandsInline(){
       acc = acc.concat(page.items || []);
       demandTotal = page.total || 0;
       demStatusCounts = page.counts || demStatusCounts;
+      demandFacets = page.facets || demandFacets;
       demandHasMore = !!page.hasMore;
       if(demandHasMore && acc.length < depth) return step();
       if(listPrefs.viewMode("demand-pool") !== "table") return;
@@ -733,6 +740,7 @@ function loadMoreDemandTable(){
     mergeLoadedDemands(page.items);
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
+    demandFacets = page.facets || demandFacets;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -757,6 +765,7 @@ function loadMoreDemandColumn(status){
     pris: demSmart.pris.join(","),
     kinds: demSmart.kinds.join(","),
     cats: demSmart.cats.join(","),
+    creators: demSmart.creators.join(","),
     deliveryStage: demStageKeys(status).indexOf(demBoardStage) >= 0 ? demBoardStage : null
   }).then(function(page){
     if(seq !== demandLoadSeq || (rt.demandReqId || demSmart.boardReq || "") !== rawReqId) return false;
@@ -813,6 +822,7 @@ function loadDemandGantt(silent){
     mergeGanttItems(page.items);
     demandTotal = page.total || 0;
     demStatusCounts = page.counts || null;
+    demandFacets = page.facets || null;
     demandHasMore = !!page.hasMore;
     if(listPrefs.viewMode("demand-pool") !== "gantt") return;
     saveDemandCache("gantt");
@@ -834,6 +844,7 @@ function loadMoreDemandGantt(){
     mergeGanttItems(page.items);
     demandTotal = page.total || demandTotal;
     demStatusCounts = page.counts || demStatusCounts;
+    demandFacets = page.facets || demandFacets;
     demandHasMore = !!page.hasMore;
     render();
     return true;
@@ -2487,7 +2498,7 @@ var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
 var DEM_STATE_KEY = "ds.demandView.v1";
-var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], reqs:[], boardReq:"", q:"", collapsed:{} };
+var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
 var demStatusCounts = null;
 function normalizeDemPreset(value){
@@ -2534,6 +2545,7 @@ function demBaseRows(){
     if(demSmart.pris.length && demSmart.pris.indexOf(d.priority || "P2") === -1) return false;
     if(demSmart.kinds.length && demSmart.kinds.indexOf(d.itemKind || "其他") === -1) return false;
     if(demSmart.cats.length && demSmart.cats.indexOf(d.categoryId || "") === -1) return false;
+    if(demSmart.creators.length && !demCreatorFilterHit(d)) return false;
     if(demSmart.reqs.length && demSmart.reqs.indexOf(d.reqId) === -1) return false;
     if(demSmart.q){
       var hay = ((d.title || "") + "\n" + (d.description || "") + "\n" + (d.source || "") + "\n" + catNameById(d.categoryId)).toLowerCase();
@@ -2635,11 +2647,11 @@ function demViewRows(rowsSource){
   return demGroups(base).reduce(function(all, g){ return all.concat(g.rows); }, []);
 }
 function demFilterCount(){
-  return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
+  return demSmart.statuses.length + demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.creators.length + demSmart.reqs.length + (demSmart.q ? 1 : 0);
 }
 /* ---------- 看板紧凑搜索/筛选（聚焦项目搜该项目，「全部项目」搜整个空间；条件与列表共用） ---------- */
 function demBoardFilterCount(){
-  return demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length;
+  return demSmart.pris.length + demSmart.kinds.length + demSmart.cats.length + demSmart.creators.length;
 }
 function demBoardHasCond(){
   return demBoardFilterCount() > 0 || !!demSmart.q;
@@ -2797,6 +2809,11 @@ function renderDemActiveBar(){
     var n = catNameById(id) || "未命名分类";
     chips.push(demActiveChipHTML("cats", id, "分类 " + n, "分类" + n));
   });
+  var creatorLabels = demCreatorLabelsFromRows();
+  demSmart.creators.forEach(function(id){
+    var n = demFilterCreatorName(id, creatorLabels);
+    chips.push(demActiveChipHTML("creators", id, "提出人 " + n, "提出人" + n));
+  });
   if(demSmart.q) chips.push(demActiveChipHTML("q", "", "搜索 “" + demSmart.q + "”", "搜索条件"));
   box.querySelector(".dem-af-chips").innerHTML = chips.join("");
   box.hidden = !chips.length || demWork.active || listPrefs.viewMode("demand-pool") === "board";
@@ -2828,7 +2845,7 @@ function saveDemState(){
         /* 关键词属于临时查询上下文，不跨会话恢复 */
         statuses: demSmart.statuses.slice(),
         pris: demSmart.pris.slice(), kinds: demSmart.kinds.slice(),
-        cats: demSmart.cats.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
+        cats: demSmart.cats.slice(), creators: demSmart.creators.slice(), reqs: demSmart.reqs.slice(), boardReq: demSmart.boardReq || "", boardStage: demBoardStage,
         gantt: { scale: demGantt.scale, rangeMode: demGantt.rangeMode, zoomDayW: demGantt.zoomDayW }
       }
     }));
@@ -2866,6 +2883,7 @@ function restoreDemState(){
   demSmart.pris = demStrArr(v.pris);
   demSmart.kinds = demStrArr(v.kinds);
   demSmart.cats = demStrArr(v.cats);
+  demSmart.creators = demStrArr(v.creators);
   demSmart.reqs = demStrArr(v.reqs);
   demSmart.boardReq = typeof v.boardReq === "string" ? v.boardReq : "";
   /* 旧快照里的关键词不再恢复，避免登录/刷新后搜索框自动出现上次的词 */
@@ -2898,7 +2916,7 @@ function activateDemPreset(id){
   demSmart.subgroup = "none";
   demSmart.sort = "default";
   demSmart.statuses = [];
-  demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = []; demSmart.q = "";
+  demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = []; demSmart.q = "";
   demSmart.collapsed = {};
   demStateChanged();
 }
@@ -2918,6 +2936,7 @@ function applyDemView(v){
   demSmart.pris = demStrArr(p.pris);
   demSmart.kinds = demStrArr(p.kinds);
   demSmart.cats = pruneUnknownCats(demStrArr(p.cats));
+  demSmart.creators = demStrArr(p.creators);
   demSmart.reqs = demStrArr(p.reqs);
   demSmart.boardReq = typeof p.boardReq === "string" ? p.boardReq : "";
   demSmart.q = typeof p.q === "string" ? p.q : "";
@@ -2952,7 +2971,7 @@ function saveDemView(){
       scope:"demand",
       preset:demSmart.preset, group:demSmart.group, subgroup:demSmart.subgroup, sort:demSmart.sort,
       q:demSmart.q, statuses:demSmart.statuses.slice(), pris:demSmart.pris.slice(), kinds:demSmart.kinds.slice(),
-      cats:demSmart.cats.slice(), reqs:demSmart.reqs.slice()
+      cats:demSmart.cats.slice(), creators:demSmart.creators.slice(), reqs:demSmart.reqs.slice()
     });
     API.post("/api/views", { name:name, params:params }).then(function(saved){
       toast((overwrite ? "已覆盖视图「" : "已保存视图「") + name + "」", "fs");
@@ -2975,25 +2994,69 @@ function deleteDemView(id){
   });
 }
 function demFilterCounts(boardOnly){
-  var counts = { pris:{}, kinds:{}, reqs:{}, cats:{} };
-  var facets = boardOnly && demandBoard && demandBoard.facets;
+  var counts = { pris:{}, kinds:{}, reqs:{}, cats:{}, creators:{} };
+  var facets = boardOnly ? (demandBoard && demandBoard.facets) : demandFacets;
+  var effStatuses = demEffectiveStatuses();
+  var base = demands.filter(function(d){ return boardOnly || !effStatuses.length || effStatuses.indexOf(d.status) !== -1; });
+  base.forEach(function(d){
+    var r = d.reqId || "__none";
+    counts.reqs[r] = (counts.reqs[r] || 0) + 1;
+  });
   if(facets){
-    /* 看板只下发每列首屏，且不受列表状态页签影响：计数取服务端按「当前项目 + 搜索词」聚合的全量结果 */
+    /* 服务端 facet 保留项目范围与搜索词、忽略其余筛选，选项计数即「再加这个条件会剩多少」 */
     counts.pris = facets.pris || {};
     counts.kinds = facets.kinds || {};
     counts.cats = facets.cats || {};
+    counts.creators = facets.creators || {};
   }else{
-    var effStatuses = demEffectiveStatuses();
-    var base = demands.filter(function(d){ return boardOnly || !effStatuses.length || effStatuses.indexOf(d.status) !== -1; });
     base.forEach(function(d){
-      var p = d.priority || "P2", k = d.itemKind || "其他", r = d.reqId || "__none", c = d.categoryId || "";
+      var p = d.priority || "P2", k = d.itemKind || "其他", c = d.categoryId || "", cr = d.createdBy || "";
       counts.pris[p] = (counts.pris[p] || 0) + 1;
       counts.kinds[k] = (counts.kinds[k] || 0) + 1;
-      counts.reqs[r] = (counts.reqs[r] || 0) + 1;
       counts.cats[c] = (counts.cats[c] || 0) + 1;
+      counts.creators[cr] = (counts.creators[cr] || 0) + 1;
     });
   }
   return counts;
+}
+/* 提出人筛选取账号ID；__none = 未记录提交人的历史需求 */
+function demCreatorFilterHit(d){
+  var id = d && d.createdBy ? String(d.createdBy) : "";
+  return demSmart.creators.indexOf(id || "__none") !== -1;
+}
+function demFilterCreatorName(id, labels){
+  if(id === "__none") return "未记录";
+  var hit = labels && labels[id];
+  if(hit) return String(hit);
+  return memberNameById(id) || id;
+}
+function demCreatorLabelsFromRows(){
+  var map = {};
+  demands.forEach(function(d){
+    if(d.createdBy && d.createdByName) map[d.createdBy] = d.createdByName;
+  });
+  return map;
+}
+function demFilterCreatorInner(counts, labels){
+  var byId = counts.creators || {};
+  var items = [];
+  Object.keys(byId).forEach(function(key){ items.push({ id:key === "" ? "__none" : key, count:Number(byId[key] || 0) }); });
+  demSmart.creators.forEach(function(id){
+    for(var i = 0; i < items.length; i++) if(items[i].id === id) return;
+    items.push({ id:id, count:0 });
+  });
+  items = items.filter(function(o){ return o.count > 0 || demSmart.creators.indexOf(o.id) !== -1; });
+  items.forEach(function(o){ o.name = demFilterCreatorName(o.id, labels); });
+  items.sort(function(a, b){
+    if(a.id === "__none") return 1;
+    if(b.id === "__none") return -1;
+    return a.name.localeCompare(b.name, "zh-Hans-CN");
+  });
+  return items.map(function(o){
+    var on = demSmart.creators.indexOf(o.id) !== -1;
+    return '<button class="chip" type="button" data-dem-f="creators" data-dem-fv="' + esc(o.id) + '" aria-pressed="' + on + '">' +
+      esc(o.name) + ' <span class="n">' + o.count + '</span></button>';
+  }).join("");
 }
 function demFilterResultTotal(boardOnly){
   if(boardOnly) return demandBoard && demandBoard.counts ? Number(demandBoard.counts.all || 0) : 0;
@@ -3084,6 +3147,7 @@ function demFilterMenuHTML(boardOnly, ui){
   var catScopeReq = boardOnly
     ? (rt.demandReqId || "")
     : (demSmart.reqs.length === 1 ? demSmart.reqs[0] : "");
+  var creatorInner = demFilterCreatorInner(counts, demCreatorLabelsFromRows());
   /* 状态多选只在列表/甘特出现：看板每一列就是一个状态，再筛状态没有意义 */
   var statusInner = "";
   if(!boardOnly){
@@ -3099,7 +3163,8 @@ function demFilterMenuHTML(boardOnly, ui){
   var html = '<div class="menu-title">筛选需求</div>'
     + demFilterChipSection("状态", statusInner)
     + demFilterChipSection("优先级", priInner)
-    + demFilterChipSection("类型", kindInner);
+    + demFilterChipSection("类型", kindInner)
+    + demFilterChipSection("提出人", creatorInner);
   if(!boardOnly){
     html += '<div class="menu-field demf-proj-field">'
       + '<div class="demf-field-head"><span class="group-label">项目</span>'
@@ -3194,7 +3259,7 @@ function openDemFilterPop(anchor, boardOnly){
       return;
     }
     if(e.target.closest("[data-dem-f-reset]")){
-      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
+      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = [];
       demSmart.q = "";
       clearDemSearchInputs();
       ui.catNote = "";
@@ -3333,7 +3398,7 @@ function initDemSmartBar(){
     '<div class="smart-view-tools">' +
       '<span class="sv-seg-label">筛选</span>' +
       '<input class="input dem-search" type="search" data-dem-q placeholder="搜索全部需求…" title="在当前空间需求池中搜索需求 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前空间全部需求" />' +
-      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 优先级 / 类型 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+      '<button class="chip ghost" type="button" data-dem-filter aria-haspopup="true" aria-expanded="false" title="筛选需求（状态 / 优先级 / 类型 / 提出人 / 分类 / 项目）">更多筛选 <span class="n" data-dem-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
       '<span class="sv-seg-label sv-seg-end">显示</span>' +
       '<label class="smart-view-control"><span>分组</span><select class="mini-select" data-dem-group aria-label="分组方式">' +
         '<option value="none">不分组</option><option value="status">按状态</option><option value="priority">按优先级</option>' +
@@ -3367,7 +3432,7 @@ function initDemSmartBar(){
   demBoardBar.hidden = true;
   demBoardBar.innerHTML =
     '<input class="input demb-search" type="search" data-demb-q placeholder="搜索本项目需求…" title="在当前项目需求中搜索标题 / 描述 / 来源 / 分类 / 编号" aria-label="搜索当前项目需求" />' +
-    '<button class="chip ghost" type="button" data-demb-filter aria-haspopup="true" aria-expanded="false" title="筛选当前项目需求（优先级 / 类型 / 分类）">筛选 <span class="n" data-demb-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
+    '<button class="chip ghost" type="button" data-demb-filter aria-haspopup="true" aria-expanded="false" title="筛选当前项目需求（优先级 / 类型 / 提出人 / 分类）">筛选 <span class="n" data-demb-fcount hidden>0</span>' + icon("caretDown", 12) + '</button>' +
     '<button class="chip ghost demb-clear" type="button" data-demb-clear hidden>清除</button>' +
     demBoardStageFilterHTML() +
     '<span class="demb-spacer"></span>' +
@@ -3422,7 +3487,7 @@ function initDemSmartBar(){
   demBoardBar.addEventListener("click", function(e){
     if(e.target.closest("[data-demb-clear]")){
       demSmart.q = "";
-      demSmart.pris = []; demSmart.kinds = []; demSmart.cats = [];
+      demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = [];
       if(demBoardInput) demBoardInput.value = "";
       demStateChanged();
       return;
@@ -3444,7 +3509,7 @@ function initDemSmartBar(){
     var afx = e.target.closest("[data-dem-af-remove]");
     if(afx){ removeDemActiveCondition(afx.dataset.demAfRemove, afx.dataset.demAfv || ""); return; }
     if(e.target.closest("[data-dem-af-clear]")){
-      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.reqs = [];
+      demSmart.statuses = []; demSmart.pris = []; demSmart.kinds = []; demSmart.cats = []; demSmart.creators = []; demSmart.reqs = [];
       demSmart.q = "";
       clearDemSearchInputs();
       demStateChanged();

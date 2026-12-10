@@ -75,10 +75,12 @@ public class DemandController {
                                                 @RequestParam(required = false) String pris,
                                                 @RequestParam(required = false) String kinds,
                                                 @RequestParam(required = false) String cats,
+                                                @RequestParam(required = false) String creators,
                                                 @RequestParam(required = false) String deliveryStage,
                                                 @RequestParam(required = false) Integer limit,
                                                 @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, null, q, pris, kinds, cats, reqs, null, 0, limit);
+        query.setCreators(csv(creators));
         query.setDeliveryStage(deliveryStage);
         return ApiResult.ok(demandService.board(ctx.getWsId(), ctx.getUserId(), query));
     }
@@ -93,6 +95,7 @@ public class DemandController {
                                       @RequestParam(required = false) String kinds,
                                       @RequestParam(required = false) String cats,
                                       @RequestParam(required = false) String reqs,
+                                      @RequestParam(required = false) String creators,
                                       @RequestParam(required = false) String sort,
                                       @RequestParam(required = false) String deliveryStage,
                                       @RequestParam(required = false) String versionId,
@@ -107,6 +110,7 @@ public class DemandController {
                                       @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
         query.setStatuses(csv(statuses));
+        query.setCreators(csv(creators));
         query.setConfirmReason(confirmReason);
         query.setConfirmView(confirmView);
         query.setOwner(owner);
@@ -132,6 +136,7 @@ public class DemandController {
                                             @RequestParam(required = false) String kinds,
                                             @RequestParam(required = false) String cats,
                                             @RequestParam(required = false) String reqs,
+                                            @RequestParam(required = false) String creators,
                                             @RequestParam(required = false) String sort,
                                             @RequestParam(required = false) String deliveryStage,
                                             @RequestParam(required = false) String versionId,
@@ -143,6 +148,7 @@ public class DemandController {
                                             @CurrentWorkspace WorkspaceCtx ctx) {
         DemandQuery query = query(reqId, status, q, pris, kinds, cats, reqs, sort, offset, limit);
         query.setStatuses(csv(statuses));
+        query.setCreators(csv(creators));
         return ApiResult.ok(demandService.gantt(ctx.getWsId(), ctx.getUserId(),
                 extended(query, deliveryStage, versionId, closeReason, closeStage, focus)));
     }
