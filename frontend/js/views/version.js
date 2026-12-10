@@ -4104,7 +4104,7 @@ function cmtItemHTML(c, isReply){
       + '<button class="btn sm ghost" type="button" data-vd-cmt-edit-cancel="' + esc(id) + '">取消</button>'
       + '<button class="btn sm primary" type="button" data-vd-cmt-edit-save="' + esc(id) + '">保存</button>'
       + '</div></div>'
-    : '<div class="reqdoc-comment-body">' + esc(c.content) + '</div>';
+    : '<div class="reqdoc-comment-body">' + esc(String(c.content || "").replace(/\s+$/, "")) + '</div>';
   var actions = "";
   if(!isEditing){
     var canReply = !isReply && cmtCanInteract();
