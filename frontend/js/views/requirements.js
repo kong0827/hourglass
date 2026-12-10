@@ -42,6 +42,7 @@ import { htmlToSnapshot, parseSnapshot, snapshotHeadings, snapshotToHtml, snapsh
 import { openSheetView, sheetSnapshotText, sheetSnapshotToHtml } from "../core/sheet-editor.js";
 import { blankSnapshot, excelToSnapshot, ensureExcelJs, snapshotToExcel } from "../core/xlsx-fidelity.js";
 import { normalizeImportedHtml, decodeHtmlBytes } from "../core/html-import.js";
+import { htmlToMarkdown } from "../lib/doc-markdown.js";
 import { syncDocTitle } from "../core/notifications.js";
 
 var reqDocList = [];
@@ -4639,7 +4640,12 @@ function renderReqDocReader(doc){
               '<div class="menu-sep"></div>' +
               '<button class="menu-item" type="button" data-rrd-export-word="' + esc(doc.id) + '">' + icon("docW", 14) + '导出 Word（.docx）</button>' +
               '<button class="menu-item" type="button" data-rrd-export-pdf="' + esc(doc.id) + '">' + icon("print", 14) + '导出 PDF（服务端，A4）</button>' +
-              '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Markdown / HTML</button>' +
+              (doc.format === "sheet"
+                ? '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Excel（.xlsx）</button>'
+                : (doc.format === "markdown"
+                    ? '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 Markdown（.md）</button>'
+                    : '<button class="menu-item" type="button" data-rrd-export-md="' + esc(doc.id) + '" data-tip="把正文转成 Markdown，表格 / 代码块 / 图片保留，颜色、字号等样式会丢失">' + icon("download", 14) + '导出 Markdown（.md）</button>' +
+                      '<button class="menu-item" type="button" data-rrd-export="' + esc(doc.id) + '">' + icon("download", 14) + '导出 HTML（.html）</button>')) +
               '<div class="menu-sep"></div>' +
               (canBody ? '<button class="menu-item" type="button" data-rrd-act="duplicate">' + icon("copy", 14) + '复制文档</button>' : '') +
               (canBody ? '<button class="menu-item" type="button" data-rrd-act="rename">' + icon("edit", 14) + '重命名文档</button>' : '') +
@@ -12308,6 +12314,9 @@ function setDocFormatUI(format){
     exp.innerHTML = icon("download", 16)
       + (sheet ? "导出 Excel（.xlsx）" : (md ? "导出 Markdown" : "导出 HTML"));
   }
+  /* 存量 Markdown 文档本身就能导出 .md，不再重复显示转换项 */
+  var expMd = $("reqDocExportMd");
+  if(expMd) showEl(expMd, !md && !sheet);
   var quoteBtn = $("reqDocCommentQuoteBtn");
   if(quoteBtn){
     quoteBtn.title = sheet ? "先在表格中选中单元格，再点这里引用为批注上下文" : "先在正文中选中内容，再点这里引用为批注上下文";
@@ -16268,6 +16277,17 @@ function exportReqDoc(){
   setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 0);
   toast("已导出 " + name + exportAttachHint(), "fs");
 }
+/* 编辑页「导出 Markdown」：Univer / 富文本走 HTML 转换，Markdown 文档直接复用原文导出 */
+function exportReqDocMarkdown(){
+  if(isSheetDoc()){ toast("表格请用「导出 Excel」", "warn"); return; }
+  if(isMarkdownDoc()){ exportReqDoc(); return; }
+  var html = isUniverDoc()
+    ? (reqUniverView ? snapshotToHtml(reqUniverView.getSnapshot()) : "")
+    : (reqEditor ? reqEditor.getContents(true) : "");
+  if(!html){ toast("正文为空，没有可导出的内容", "warn"); return; }
+  exportReqDocMarkdownFile(editingMeta.title || "文档", html)
+    .catch(function(ex){ toast(ex.message || "导出失败", "bad"); });
+}
 /* 附件是独立文件，不随 Markdown / HTML / Word 导出；导出成功时顺带说清 */
 function exportAttachHint(){
   var page = $("reqDocEditPage");
@@ -16310,6 +16330,32 @@ function exportReqDocFromReader(docId){
       a.click();
       setTimeout(function(){ URL.revokeObjectURL(url); a.remove(); }, 0);
       toast("已导出 " + name, "fs");
+    });
+  }).catch(function(ex){ toast(ex.message || "导出失败", "bad"); });
+}
+/* Markdown 导出：Univer / 富文本正文转出时按内容降级（样式无法用 md 表达）；存量 Markdown 文档给原文 */
+function exportReqDocMarkdownFile(title, html){
+  return htmlToMarkdown(html).then(function(md){
+    var name = (title || "文档").replace(/[\\/:*?"<>|]/g, "_") + ".md";
+    downloadBlob(name, new Blob([md], { type: "text/markdown;charset=utf-8" }));
+    toast("已导出 " + name + exportAttachHint(), "fs");
+  });
+}
+function exportReqDocMarkdownFromReader(docId){
+  var doc = reqDocById(docId);
+  if(!doc){ toast("文档信息未加载", "bad"); return; }
+  var seq = ++readerExportSeq;
+  reqDocFullById(docId).then(function(full){
+    if(seq !== readerExportSeq) return;
+    if(full.format === "sheet"){ toast("表格请用「导出 Excel」", "warn"); return; }
+    if(full.format === "markdown"){
+      var name = (full.title || "文档").replace(/[\\/:*?"<>|]/g, "_") + ".md";
+      downloadBlob(name, new Blob([full.content || ""], { type: "text/markdown;charset=utf-8" }));
+      toast("已导出 " + name, "fs");
+      return;
+    }
+    return reqDocFullToHtml(full).then(function(html){
+      return exportReqDocMarkdownFile(full.title || "文档", html);
     });
   }).catch(function(ex){ toast(ex.message || "导出失败", "bad"); });
 }
@@ -17895,6 +17941,8 @@ function populateReqDocSelect(keep){
       if(expdf){ closeRrdMore(); exportReqDocPdfFromReader(expdf.dataset.rrdExportPdf); return; }
       var ex = e.target.closest("[data-rrd-export]");
       if(ex){ closeRrdMore(); exportReqDocFromReader(ex.dataset.rrdExport); return; }
+      var exmd = e.target.closest("[data-rrd-export-md]");
+      if(exmd){ closeRrdMore(); exportReqDocMarkdownFromReader(exmd.dataset.rrdExportMd); return; }
       var cb = e.target.closest("[data-rrd-comments]");
       if(cb){ rrdToolbarTextSeen(); toggleRrdComments(); return; }
       var pb = e.target.closest("[data-rrd-perm]");
@@ -18779,6 +18827,7 @@ function populateReqDocSelect(keep){
   if($("reqDocImport")) $("reqDocImport").addEventListener("click", importReqDoc);
   if($("reqDocExport")) $("reqDocExport").addEventListener("click", exportReqDoc);
   if($("reqDocExportWord")) $("reqDocExportWord").addEventListener("click", exportReqDocWord);
+  if($("reqDocExportMd")) $("reqDocExportMd").addEventListener("click", exportReqDocMarkdown);
   if($("reqDocExportPdf")) $("reqDocExportPdf").addEventListener("click", exportReqDocPdf);
   if($("dlgDocImportPreviewOk")) $("dlgDocImportPreviewOk").addEventListener("click", function(){
     var run = importPreviewConfirm;

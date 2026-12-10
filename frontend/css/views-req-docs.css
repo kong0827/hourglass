@@ -243,8 +243,9 @@ body.reqdoc-editing .ai-onb-banner{display:none !important;}
   .reqdoc-saved{font-size:0;gap:0;}
 }
 .reqdoc-more{position:relative;display:inline-flex;}
-.reqdoc-more .menu{width:188px;}
-.reqdoc-more .menu-item{display:flex;align-items:center;gap:var(--space-2);width:100%;}
+/* 按内容撑宽并保持单行：.menu-item 是 30px 定高，定宽下「导出 Markdown（.md）」等长标签折行会压到相邻项 */
+.reqdoc-more .menu{width:max-content;min-width:188px;max-width:300px;}
+.reqdoc-more .menu-item{display:flex;align-items:center;gap:var(--space-2);width:100%;white-space:nowrap;}
 .reqdoc-more .menu-item svg{flex:0 0 auto;}
 .reqdoc-fmt{
   font-size:11px;font-weight:650;line-height:18px;padding:0 7px;border-radius:var(--r-pill);
@@ -2054,7 +2055,9 @@ mark.rh-cmt.is-flash{animation:rrdHlFlash 1.2s var(--ease-out);}
 
 /* 工具栏「更多」菜单 */
 .rrd-more{position:relative;display:inline-flex;}
-.rrd-more-menu{top:calc(100% + 4px);right:0;left:auto;min-width:160px;}
+/* 按内容撑宽并保持单行：.menu-item 是 30px 定高，160px 宽下长标签（导出 PDF…）折行会和相邻项重叠 */
+.rrd-more-menu{top:calc(100% + 4px);right:0;left:auto;min-width:200px;width:max-content;max-width:300px;}
+.rrd-more-menu .menu-item{white-space:nowrap;}
 
 /* 正文与关联区之间的上一篇 / 下一篇 */
 .rrd-pager{display:flex;gap:var(--space-3);margin-top:26px;padding-top:16px;border-top:1px solid var(--border);}

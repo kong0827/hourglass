@@ -16,6 +16,8 @@
 | --- | --- | --- | --- | --- |
 | marked | 12.0.2 | MIT（Copyright (c) 2011-2024, Christopher Jeffrey） | `vendor/markdown/marked.min.js` | 已核验（文件头部） |
 | DOMPurify | 3.4.17 | Apache-2.0 **或** MPL-2.0 双许可（(c) Cure53 and other contributors） | `vendor/markdown/purify.min.js` | 已核验（文件头部） |
+| turndown | 7.2.0 | MIT（Copyright (c) 2017 Dom Christie） | `vendor/markdown/turndown.js` | 已核验（上游发布包 LICENSE） |
+| turndown-plugin-gfm | 1.0.2 | MIT（Copyright (c) 2017 Dom Christie） | `vendor/markdown/turndown-plugin-gfm.js` | 已核验（上游发布包 LICENSE） |
 | SheetJS（xlsx.js，社区版） | 1.15.0 | Apache-2.0（社区版） | `vendor/sheetjs/xlsx.full.min.js` | 待核验：文件头部仅含版权声明，需按实际版本核对上游条款 |
 | SunEditor | 待补 | MIT | `vendor/suneditor/suneditor.min.{js,css}` | 待核验：压缩产物无许可头部 |
 | SunEditor 中文语言包 | 2.47.0（取自上游 suneditor@2.47.0 发布包） | MIT（Copyright 2019 JiHong Lee） | `vendor/suneditor/lang/zh_cn.js` | 已核验（文件头部） |
