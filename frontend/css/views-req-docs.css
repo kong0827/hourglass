@@ -2363,6 +2363,10 @@ body.doc-cmt-open .ai-fab{display:none;}
    双击进入时 body 还处在阅读排版里（rrd-inline-prep），只把画布压到离屏、不改页面高度；
    换装成 rrd-editcanvas 后沿用同一套覆盖层规则 */
 #reqDocReaderBody.rrd-inline-prep{position:relative;}
+/* 阅读页空闲预热的只读画布：隐形、不接输入、不占阅读布局；双击时摘掉类名原地换装 */
+#reqDocReaderBody > .rrd-inline-mount.rrd-warm{
+  position:fixed;left:0;top:0;z-index:-1;overflow:hidden;opacity:0;pointer-events:none;
+}
 #reqDocReaderBody.rrd-inline-prep .rrd-inline-mount,
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-mount{
   position:absolute;inset:0;z-index:3;overflow:hidden;

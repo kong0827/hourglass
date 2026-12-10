@@ -37,7 +37,7 @@ import { loadProjectMembers } from "../lib/member-labels.js";
 import * as textDiff from "../lib/text-diff.js";
 import { loadReqs, render } from "./board.js";
 import { openDemandDetailById } from "./demands.js";
-import { ensureVendor, fitHtmlImageSizes, openDocView, onEditorLoadProgress } from "../core/doc-editor.js";
+import { ensureVendor, fitHtmlImageSizes, openDocView, onEditorLoadProgress, prewarmDocWorker } from "../core/doc-editor.js";
 import { htmlToSnapshot, parseSnapshot, snapshotHeadings, snapshotToHtml, snapshotToText } from "../core/univer-doc-io.js";
 import { openSheetView, sheetSnapshotText, sheetSnapshotToHtml } from "../core/sheet-editor.js";
 import { blankSnapshot, excelToSnapshot, ensureExcelJs, snapshotToExcel } from "../core/xlsx-fidelity.js";
@@ -1938,6 +1938,8 @@ window.addEventListener("ds:view-change", function(e){
       rrdInlineWriteDraft();
       rrdInlineExit(false);
     }
+    /* 预热画布只在文档页有意义：离开就释放 */
+    rrdInlineWarmStop();
   }
 });
 function rrdCommentWidthPref(){
@@ -4548,6 +4550,8 @@ function renderReqDocReader(doc){
   if(!box) return;
   /* 就地编辑期间不接受整页重绘（陈旧提示/权限刷新会走到这里），避免把画布冲掉 */
   if(rrdInline && rrdInline.id === doc.id) return;
+  /* 换文档/重绘：上一份预热实例作废，正文渲染完再按当前文档重新预热 */
+  rrdInlineWarmStop();
   var renderSeq = ++rrdRenderSeq;
   closeRrdCodeModal();
   closeRrdMore();
@@ -4872,6 +4876,11 @@ function renderReqDocReader(doc){
         updateRrdScrollUI();
         /* 正文是异步渲染的：加载期间已输入查找词时，内容到位后补跑一次 */
         if(rrdFindQuery) rrdRunFind(rrdFindQuery);
+        /* 首帧稳定后：先预取排版 Worker，再空闲预热只读画布；双击进编辑直接升权换装 */
+        if(rrdInlineCanEdit(doc)){
+          prewarmDocWorker();
+          rrdInlineWarmSchedule(doc);
+        }
       });
     }).catch(function(ex){
       if(splitDocId === id && rrdRenderSeq === renderSeq) body.innerHTML = UI.errorState(ex.message || "正文渲染失败");
@@ -5007,9 +5016,10 @@ function rrdInlineFocusBody(){
     if(c) c.focus({ preventScroll: true });
   }catch(e){ /* 焦点失败不影响继续编辑 */ }
 }
-function rrdInlineOpenView(doc, snapshot, html, container){
+function rrdInlineOpenView(doc, snapshot, html, container, opts){
   var body = container || $("reqDocReaderBody");
   if(!body) return Promise.resolve(null);
+  opts = opts || {};
   return openDocView({
     container: body,
     snapshot: reqDocSnapPad(snapshot || null),
@@ -5018,8 +5028,8 @@ function rrdInlineOpenView(doc, snapshot, html, container){
     readOnly: false,
     /* MODERN 版式默认左右各 66.67 页边，阅读正文是 24：不改纸面宽和缩放，只把留白调成阅读态 */
     bodyInset: 24,
-    /* 加载期间用户点了「先返回阅读」：别再把画布写回已恢复的阅读内容 */
-    isCancelled: function(){ return !rrdInline || rrdInline.id !== doc.id; },
+    /* 加载期间用户点了「先返回阅读」/文档已换：别再把画布写回已恢复的阅读内容 */
+    isCancelled: opts.isCancelled || function(){ return !rrdInline || rrdInline.id !== doc.id; },
     onPasteImage: function(file){
       var st = rrdInline;
       if(!st || !st.id) return Promise.resolve(null);
@@ -5033,14 +5043,150 @@ function rrdInlineOpenView(doc, snapshot, html, container){
     onDirty: function(){ rrdInlineMarkDirty(); }
   });
 }
+/* ---- 阅读页空闲预热：先建一个只读 Univer 实例 ----
+   双击进编辑时只是把它升为可写、当帧换装，不再出现「加载编辑器」；
+   阅读正文、查找、评论、打印仍走 HTML，形态与行为都不变。 */
+var rrdInlineWarm = null;
+var rrdInlineWarmSeq = 0;
+var rrdInlineWarmTimer = 0;
+/* { idle: true|false, id }：分别对应 requestIdleCallback / setTimeout */
+var rrdInlineWarmIdle = null;
+
+function rrdInlineWarmCancelIdle(){
+  var h = rrdInlineWarmIdle;
+  rrdInlineWarmIdle = null;
+  if(!h) return;
+  try{
+    if(h.idle && typeof cancelIdleCallback === "function") cancelIdleCallback(h.id);
+    else clearTimeout(h.id);
+  }catch(e){ /* 忽略 */ }
+}
+function rrdInlineWarmCancel(){
+  if(rrdInlineWarmTimer){ clearTimeout(rrdInlineWarmTimer); rrdInlineWarmTimer = 0; }
+  rrdInlineWarmCancelIdle();
+}
+function rrdInlineWarmStop(){
+  rrdInlineWarmCancel();
+  var w = rrdInlineWarm;
+  rrdInlineWarm = null;
+  if(!w) return null;
+  w.cancelled = true;
+  if(w.view){ try{ w.view.dispose(); }catch(e){ /* 已销毁 */ } w.view = null; }
+  if(w.mount && w.mount.parentNode) w.mount.parentNode.removeChild(w.mount);
+  w.mount = null;
+  return w;
+}
+function rrdInlineDraftAlive(id){
+  try{
+    var raw = localStorage.getItem(rrdInlineDraftKey(id));
+    if(!raw) return false;
+    var d = JSON.parse(raw);
+    return !!(d && d.content && Date.now() - (d.ts || 0) <= 7 * 86400000);
+  }catch(e){ return false; }
+}
+function rrdInlineWarmAllowed(doc){
+  if(!doc || rrdInline || !rrdInlineCanEdit(doc)) return false;
+  if(window.innerWidth <= 760) return false;
+  try{ if(window.matchMedia && !window.matchMedia("(pointer: fine)").matches) return false; }catch(e){ /* 老浏览器忽略 */ }
+  /* 有草稿时进入编辑会按草稿重建，预热用不上；超大文档不再多占一份画布内存 */
+  if(rrdInlineDraftAlive(doc.id)) return false;
+  if(String(doc.content || "").length > 2000000) return false;
+  return true;
+}
+function rrdInlineWarmSchedule(doc){
+  rrdInlineWarmStop();
+  if(!rrdInlineWarmAllowed(doc)) return;
+  var id = doc.id, seq = ++rrdInlineWarmSeq;
+  function start(){
+    rrdInlineWarmIdle = null;
+    if(seq !== rrdInlineWarmSeq || !rrdInlineWarmAllowed(doc)) return;
+    if(splitDocId !== id || !rrdDocDetail || rrdDocDetail.id !== id) return;
+    if(rrdInlineWarm) return;
+    rrdInlineWarmBuild(doc, seq);
+  }
+  /* 让正文首帧与图片解码先跑完，再开始占主线程/内存 */
+  rrdInlineWarmTimer = setTimeout(function(){
+    rrdInlineWarmTimer = 0;
+    if(typeof window.requestIdleCallback === "function"){
+      rrdInlineWarmIdle = { idle: true, id: window.requestIdleCallback(start, { timeout: 3000 }) };
+    }else{
+      rrdInlineWarmIdle = { idle: false, id: setTimeout(start, 300) };
+    }
+  }, 800);
+}
+function rrdInlineWarmBuild(doc, seq){
+  var body = $("reqDocReaderBody");
+  if(!body || seq !== rrdInlineWarmSeq || !rrdInlineWarmAllowed(doc)) return;
+  /* 阅读正文不在屏（切到其它子页/隐藏）时不建，宽度为 0 的排版没有意义 */
+  if(!(body.getBoundingClientRect().width > 0)) return;
+  var format = docFormatOf(doc.format);
+  var mount = document.createElement("div");
+  mount.className = "rrd-inline-mount rrd-warm";
+  mount.setAttribute("aria-hidden", "true");
+  /* inert：预热画布不可聚焦，不能抢走阅读页的焦点与键盘 */
+  mount.setAttribute("inert", "");
+  rrdInlinePinMount(mount, body);
+  body.appendChild(mount);
+  var w = { id: doc.id, seq: seq, mount: mount, view: null, cancelled: false };
+  rrdInlineWarm = w;
+  var isCancelled = function(){ return w.cancelled; };
+  var prevFocus = document.activeElement;
+  var prep;
+  if(format === "univer"){
+    prep = rrdInlineOpenView(doc, parseSnapshot(doc.content), "", mount, { isCancelled: isCancelled });
+  }else if(format === "markdown"){
+    prep = loadMarkdownLib().then(function(){
+      if(w.cancelled) return null;
+      var html = "";
+      try{ html = window.marked.parse(doc.content || "", { gfm: true, breaks: false }); }catch(e){ html = ""; }
+      return rrdInlineOpenView(doc, null, reqDocHtmlPadImg(html || plainTextToHtml(doc.content || "")), mount, { isCancelled: isCancelled });
+    });
+  }else{
+    prep = rrdInlineOpenView(doc, null, reqDocHtmlPadImg(doc.content || "<p></p>"), mount, { isCancelled: isCancelled });
+  }
+  prep.then(function(view){
+    if(!view || w.cancelled || rrdInlineWarm !== w){
+      if(view) try{ view.dispose(); }catch(e){ /* 已销毁 */ }
+      return;
+    }
+    w.view = view;
+    try{ if(typeof view.setReadOnly === "function") view.setReadOnly(true); }catch(e){ /* 忽略 */ }
+    /* 装配过程可能把焦点带到画布：还给阅读页原来的焦点元素 */
+    if(prevFocus && prevFocus !== document.body && typeof prevFocus.focus === "function"){
+      try{ prevFocus.focus({ preventScroll: true }); }catch(e){ /* 忽略 */ }
+    }
+  }, function(){
+    if(rrdInlineWarm === w) rrdInlineWarmStop();
+  });
+}
+/* 把离屏画布固定到「换装后」的屏幕位置：编辑器装配会聚焦画布，
+   画布在原位时浏览器会把整页滚过去；固定后换装只是改回文档流，位置一像素不动 */
+function rrdInlinePinMount(mount, body){
+  if(!mount || !body) return;
+  try{
+    var root = $("view-requirements");
+    var br = body.getBoundingClientRect();
+    var rr = root && root.getBoundingClientRect();
+    if(!rr || !(br.width > 0)) return;
+    mount.style.position = "fixed";
+    mount.style.left = Math.round(br.left) + "px";
+    mount.style.top = Math.round(rr.top + (rrdStickyTopOffset() - 12)) + "px";
+    mount.style.width = Math.round(br.width) + "px";
+    mount.style.height = (rrdInlineEditHeight() || 638) + "px";
+    mount.style.zIndex = "3";
+  }catch(e){ /* 定位失败退回普通离屏 */ }
+}
 /* 把正文挂成可编辑画布：markdown / html 先转成 HTML 再交给编辑器生成快照。
    画布先挂在覆盖层里构建，阅读内容保持原样；组件就绪后整块替换，
    避免「正文 → 加载层 → 正文」的闪烁。quiet=true 时加载超过 320ms 才盖进度层
-   （双击进编辑要保留阅读画面，慢链路仍给反馈）。 */
-function rrdInlineMountView(doc, draft, quiet, beforeShow){
+   （双击进编辑要保留阅读画面，慢链路仍给反馈）。
+   prebuilt={mount,view}：沿用阅读页预热好的只读实例，省掉加载与装配。 */
+function rrdInlineMountView(doc, draft, quiet, beforeShow, prebuilt){
   var body = $("reqDocReaderBody");
   if(!body) return Promise.resolve(null);
   var seq = ++rrdInlineSeq;
+  /* prebuilt：阅读页预热好的只读实例（含容器），不再重新加载与装配 */
+  var built = prebuilt && prebuilt.mount && prebuilt.view ? prebuilt : null;
   /* 恢复草稿会再挂一次：先收掉上一轮的加载监听与旧画布 */
   if(rrdInline && rrdInline.loadStop){ try{ rrdInline.loadStop(); }catch(e){ /* 忽略 */ } rrdInline.loadStop = null; }
   if(rrdInline && rrdInline.view){
@@ -5049,28 +5195,22 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
   }
   var prev = body.querySelectorAll(".rrd-inline-mount, .rrd-inline-loading");
   for(var i = 0; i < prev.length; i++){
+    if(built && prev[i] === built.mount) continue;
     if(prev[i].parentNode === body) body.removeChild(prev[i]);
   }
-  var mount = document.createElement("div");
-  mount.className = "rrd-inline-mount";
-  mount.setAttribute("aria-hidden", "true");
-  /* 双击进入：画布先按「换装后」的屏幕位置固定在阅读正文上（不可见）。
-     编辑器装配时会聚焦画布，若画布还在页面外的原位，浏览器会把整页滚到画布处；
-     固定到换装后的位置后焦点不引起页面滚动，换装时也只是改回文档流，位置一像素不动 */
-  if(quiet && rrdInline){
-    try{
-      var root = $("view-requirements");
-      var br = body.getBoundingClientRect();
-      var rr = root && root.getBoundingClientRect();
-      if(rr && br.width > 0){
-        mount.style.position = "fixed";
-        mount.style.left = Math.round(br.left) + "px";
-        mount.style.top = Math.round(rr.top + (rrdStickyTopOffset() - 12)) + "px";
-        mount.style.width = Math.round(br.width) + "px";
-        mount.style.height = (rrdInlineEditHeight() || 638) + "px";
-        mount.style.zIndex = "3";
-      }
-    }catch(e){ /* 定位失败退回普通离屏 */ }
+  var mount;
+  if(built){
+    mount = built.mount;
+    /* 预热容器此前固定在屏幕某处：进编辑先钉到换装后的位置，swap 时再回文档流 */
+    if(quiet && rrdInline) rrdInlinePinMount(mount, body);
+  }else{
+    mount = document.createElement("div");
+    mount.className = "rrd-inline-mount";
+    mount.setAttribute("aria-hidden", "true");
+    /* 双击进入：画布先按「换装后」的屏幕位置固定在阅读正文上（不可见）。
+       编辑器装配时会聚焦画布，若画布还在页面外的原位，浏览器会把整页滚到画布处；
+       固定到换装后的位置后焦点不引起页面滚动，换装时也只是改回文档流，位置一像素不动 */
+    if(quiet && rrdInline) rrdInlinePinMount(mount, body);
   }
   body.appendChild(mount);
   var loadingBox = document.createElement("div");
@@ -5080,7 +5220,7 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
     + '<div class="rrd-load-sub" data-rrd-load-sub>首次打开需要下载编辑器组件，之后会走本机缓存</div>'
     + '<div class="rrd-load-bar"><i data-rrd-load-bar></i></div>'
     + '<button class="rrd-load-back" type="button" data-rrd-load-back hidden>先返回阅读</button>';
-  body.appendChild(loadingBox);
+  if(!built) body.appendChild(loadingBox);
   var subEl = loadingBox.querySelector("[data-rrd-load-sub]");
   var barEl = loadingBox.querySelector("[data-rrd-load-bar]");
   var backEl = loadingBox.querySelector("[data-rrd-load-back]");
@@ -5101,24 +5241,30 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
     subEl.textContent = slow ? text + "（网络较慢，可先返回阅读）" : text;
   }
   var showTimer = 0;
-  if(quiet){
-    /* 静默进入：快链路上根本不出现加载层，慢链路 320ms 后再给进度 */
-    showTimer = setTimeout(function(){
-      showTimer = 0;
-      if(!loadingBox.isConnected || mount.classList.contains("is-ready")) return;
+  var slowTimer = 0;
+  var tickTimer = 0;
+  var unsubProgress = null;
+  /* 预热实例已经画过：不出加载层、不订阅进度，只等一帧确认画布 */
+  if(!built){
+    if(quiet){
+      /* 静默进入：快链路上根本不出现加载层，慢链路 320ms 后再给进度 */
+      showTimer = setTimeout(function(){
+        showTimer = 0;
+        if(!loadingBox.isConnected || mount.classList.contains("is-ready")) return;
+        loadingBox.hidden = false;
+      }, 320);
+    }else{
       loadingBox.hidden = false;
-    }, 320);
-  }else{
-    loadingBox.hidden = false;
+    }
+    /* 慢链路兜底：超过 10 秒给出出口，不把用户锁在加载层里 */
+    slowTimer = setTimeout(function(){
+      slow = true;
+      if(backEl) backEl.hidden = false;
+      paint();
+    }, 10000);
+    tickTimer = setInterval(paint, 1000);
+    unsubProgress = onEditorLoadProgress(function(s){ lastProgress = s; paint(); });
   }
-  /* 慢链路兜底：超过 10 秒给出出口，不把用户锁在加载层里 */
-  var slowTimer = setTimeout(function(){
-    slow = true;
-    if(backEl) backEl.hidden = false;
-    paint();
-  }, 10000);
-  var tickTimer = setInterval(paint, 1000);
-  var unsubProgress = onEditorLoadProgress(function(s){ lastProgress = s; paint(); });
   function stopLoadWatch(){
     if(tickTimer){ clearInterval(tickTimer); tickTimer = 0; }
     if(slowTimer){ clearTimeout(slowTimer); slowTimer = 0; }
@@ -5129,8 +5275,8 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
     if(mount.parentNode) mount.parentNode.removeChild(mount);
     if(loadingBox.parentNode) loadingBox.parentNode.removeChild(loadingBox);
   }
-  if(rrdInline) rrdInline.loadStop = stopLoadWatch;
-  if(backEl){
+  if(rrdInline && !built) rrdInline.loadStop = stopLoadWatch;
+  if(backEl && !built){
     backEl.addEventListener("click", function(){
       if(!rrdInline || rrdInline.id !== doc.id || seq !== rrdInlineSeq) return;
       rrdInlineExit();
@@ -5138,7 +5284,9 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
   }
   var format = docFormatOf(doc.format);
   var prep;
-  if(draft){
+  if(built){
+    prep = Promise.resolve(built.view);
+  }else if(draft){
     var draftSnap = parseSnapshot(draft.content);
     prep = draftSnap
       ? rrdInlineOpenView(doc, draftSnap, "", mount)
@@ -5185,6 +5333,11 @@ function rrdInlineMountView(doc, draft, quiet, beforeShow){
           /* 换装与整块替换在同一帧：阅读画面不会先塌一屏，画布首帧就是落点 */
           rrdInlineApplyChrome($("reqDocReader"), body, doc);
           rrdSyncInlineCommentDecorations(view);
+          /* 预热容器摘掉「隐形 / 不可聚焦」，回到编辑画布的常规规则 */
+          if(built){
+            mount.classList.remove("rrd-warm");
+            try{ mount.removeAttribute("inert"); }catch(e){ /* 忽略 */ }
+          }
           /* 固定定位只服务于离屏排版；换装后回到 .rrd-editcanvas 的绝对定位，
              两者几何一致，画布不移动 */
           try{ mount.removeAttribute("style"); }catch(e){ /* 忽略 */ }
@@ -5513,6 +5666,18 @@ function rrdInlineEnter(landing, opts){
     titleInput: null
   };
   bindReqDocNetWatch();
+  /* 阅读页空闲预热好的实例：直接交给编辑会话，双击后不再加载编辑器，只升权限并换装 */
+  var warm = (rrdInlineWarm && rrdInlineWarm.id === doc.id && rrdInlineWarm.view) ? rrdInlineWarm : null;
+  if(warm){
+    rrdInlineWarmCancel();
+    rrdInlineWarm = null;
+    warm.cancelled = true;
+    try{ warm.mount.removeAttribute("inert"); }catch(e){ /* 忽略 */ }
+    try{ if(typeof warm.view.setReadOnly === "function") warm.view.setReadOnly(false); }catch(e){ /* 忽略 */ }
+  }else{
+    /* 预热还在路上或不可用：沿用原加载路径，同时停掉预热别抢带宽 */
+    rrdInlineWarmStop();
+  }
   if(landing){
     /* 阅读画面原样保留，画布离屏构建；换装、滚动与整块替换在同一帧完成 */
     body.classList.add("rrd-inline-prep");
@@ -5554,13 +5719,14 @@ function rrdInlineEnter(landing, opts){
       var rg = null;
       try{ rg = view.locateText(landing.text); }catch(e){ rg = null; }
       if(!rg || typeof rg.start !== "number") return null;
-      /* 画布已固定在换装后的屏幕位置：换装前把视口滚到落点，整块替换时首帧就是原位置 */
-      if(typeof view.landAt === "function") return view.landAt(rg.start, screenY);
+      /* 画布已固定在换装后的屏幕位置：换装前把视口滚到落点，整块替换时首帧就是原位置。
+         预热实例排版已经稳定，滚到位就立即换装，不再白等几百毫秒 */
+      if(typeof view.landAt === "function") return view.landAt(rg.start, screenY, undefined, warm ? { quick: true } : null);
       try{ view.scrollToIndexAt(rg.start, screenY); }catch(e){ /* 落点失败由 rrdInlineLandAt 重试 */ }
       return null;
     };
   }
-  rrdInlineMountView(doc, null, !!landing, beforeShow).then(function(){
+  rrdInlineMountView(doc, null, !!landing, beforeShow, warm ? { mount: warm.mount, view: warm.view } : null).then(function(){
     if(!rrdInline) return;
     rrdInlineSyncHeight();
     if(!landing && !emptyDoc) rrdInlineScrollBody();
