@@ -1,7 +1,9 @@
 package com.hourglass.service;
 
 import com.hourglass.common.AppException;
+import com.hourglass.common.Consts;
 import com.hourglass.common.Csv;
+import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DemandSaveRequest;
@@ -14,12 +16,15 @@ import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
+import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
+import com.hourglass.mapper.WorkspaceOptionMapper;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -60,6 +65,7 @@ public class ImportService {
     private static final int PREVIEW_LIMIT = 50;
 
     private static final String KIND_TASK = "task";
+    private static final String KIND_BUG = "bug";
     private static final String KIND_DEMAND = "demand";
     private static final String KIND_CASE = "case";
     private static final String KIND_WORKLOG = "worklog";
@@ -92,6 +98,8 @@ public class ImportService {
     private final UserMapper userMapper;
     private final TaskMapper taskMapper;
     private final ProjectAccessService projectAccess;
+    private final ProjectVersionMapper versionMapper;
+    private final WorkspaceOptionMapper optionMapper;
 
     public ImportService(RequirementService requirementService,
                          TaskQueryService taskQueryService,
@@ -103,7 +111,9 @@ public class ImportService {
                          WorkspaceMemberMapper memberMapper,
                          UserMapper userMapper,
                          TaskMapper taskMapper,
-                         ProjectAccessService projectAccess) {
+                         ProjectAccessService projectAccess,
+                         ProjectVersionMapper versionMapper,
+                         WorkspaceOptionMapper optionMapper) {
         this.requirementService = requirementService;
         this.taskQueryService = taskQueryService;
         this.taskCommandService = taskCommandService;
@@ -115,6 +125,8 @@ public class ImportService {
         this.userMapper = userMapper;
         this.taskMapper = taskMapper;
         this.projectAccess = projectAccess;
+        this.versionMapper = versionMapper;
+        this.optionMapper = optionMapper;
     }
 
     /* ==================== 模板 ==================== */
@@ -139,6 +151,16 @@ public class ImportService {
             return new String[][]{
                     {"登录页改版", "示例项目", "任务", "张三", "进行中", "P2", "2026-12-01", "2026-12-10", "8", "替换说明文字", "前端"},
                     {"支付回调超时", "示例项目", "缺陷", "李四", "待处理", "P1", "", "2026-12-05", "4", "复现步骤见工单", "后端"}
+            };
+        }
+        if (KIND_BUG.equals(kind)) {
+            return new String[][]{
+                    {"支付回调超时", "示例项目", "严重", "李四", "待测试", "P1", "生产环境", "v2.3.0",
+                            "1. 下单\n2. 等待支付回调\n3. 观察订单状态", "待回归", "2026-12-05",
+                            "第三方回调偶发超时，重试后恢复", "支付"},
+                    {"列表页分页错位", "示例项目", "一般", "张三", "已完成", "P2", "测试环境", "v2.3.0",
+                            "1. 打开列表\n2. 翻到第 2 页", "回归通过", "2026-12-10",
+                            "分页组件错位，第二页重复展示首条", "前端"}
             };
         }
         if (KIND_DEMAND.equals(kind)) {
@@ -282,13 +304,24 @@ public class ImportService {
         }
         if (KIND_TASK.equals(kind)) {
             checkTask(v, ctx, c);
+        } else if (KIND_BUG.equals(kind)) {
+            checkBug(v, ctx, c);
         } else if (KIND_DEMAND.equals(kind)) {
             checkDemand(v, ctx, c);
         } else {
             checkCase(v, ctx, c);
         }
-        if (c.projectId != null && !projectAccess.canWrite(ctx.workspaceId, ctx.operatorId, c.projectId)) {
-            c.errors.add("没有项目「" + c.project + "」的写权限");
+        /* 缺陷按「提交缺陷」能力放行（测试档默认可用），不再要求工作项写权限 */
+        if (c.projectId != null) {
+            boolean allowed = KIND_BUG.equals(kind)
+                    ? projectAccess.can(ctx.workspaceId, ctx.operatorId, c.projectId,
+                            AccessPolicyService.CAP_FILE_DEFECT)
+                    : projectAccess.canWrite(ctx.workspaceId, ctx.operatorId, c.projectId);
+            if (!allowed) {
+                c.errors.add(KIND_BUG.equals(kind)
+                        ? "没有项目「" + c.project + "」的提交缺陷权限"
+                        : "没有项目「" + c.project + "」的写权限");
+            }
         }
         return c;
     }
@@ -309,6 +342,127 @@ public class ImportService {
         c.description = Texts.trimToNull(v.get("description"));
         c.tags = tags(v.get("tags"), c);
         c.owner = member(ctx, v.get("owner"), "负责人", c);
+    }
+
+    private void checkBug(Map<String, String> v, Context ctx, Check c) {
+        if (c.title != null && c.title.length() > 60) {
+            c.errors.add("缺陷标题最多 60 字");
+        }
+        c.priority = priority(v.get("priority"), c);
+        c.columnId = column(ctx, v.get("status"), c);
+        c.owner = member(ctx, v.get("owner"), "负责人", c);
+        if (c.owner != null && c.projectId != null) {
+            if (ProjectAccessService.isViewer(c.owner.getRole())) {
+                c.errors.add("负责人「" + memberLabel(c.owner) + "」是查看者，不能作为缺陷负责人");
+            } else if (!projectAccess.canView(ctx.workspaceId, c.owner.getUserId(), c.projectId)) {
+                c.errors.add("负责人「" + memberLabel(c.owner) + "」看不到该项目");
+            }
+        }
+        c.severity = severity(ctx, v.get("severity"), c);
+        c.environment = cut(v.get("environment"), 120, "发现环境", c);
+        c.reproduceSteps = cut(v.get("reproduceSteps"), 2000, "复现步骤", c);
+        c.foundVersionId = foundVersion(ctx, c.projectId, v.get("foundVersion"), c);
+        c.regressionStatus = regression(v.get("regressionStatus"), c);
+        if (c.regressionStatus != null) {
+            /* 状态留空时按创建默认列（待处理）判断，避免预检放过、写入才报错 */
+            String target = c.columnId == null ? Consts.COL_BACKLOG : c.columnId;
+            boolean done = Consts.COL_DONE.equals(target);
+            if (done && !DefectMeta.REGRESSION_PASSED.equals(c.regressionStatus)) {
+                c.errors.add("状态为已完成时，回归状态只能是「回归通过」");
+            } else if (!done && DefectMeta.REGRESSION_PASSED.equals(c.regressionStatus)) {
+                c.errors.add("回归状态为「回归通过」时，状态需同时为「已完成」");
+            }
+        }
+        c.dueDate = date(v.get("dueDate"), "截止日期", c);
+        c.description = Texts.trimToNull(v.get("description"));
+        c.tags = tags(v.get("tags"), c);
+    }
+
+    /** 严重度：内置四档码值/中文标签 + 空间自定义候选；空值按「一般」落库，与新建缺陷默认一致。 */
+    private static String severity(Context ctx, String value, Check c) {
+        String v = Texts.trimToNull(value);
+        if (v == null) {
+            return DefectMeta.SEVERITY_MAJOR;
+        }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if ("blocker".equals(lower) || "阻断".equals(v) || "致命".equals(v)) {
+            return DefectMeta.SEVERITY_BLOCKER;
+        }
+        if ("critical".equals(lower) || "严重".equals(v)) {
+            return DefectMeta.SEVERITY_CRITICAL;
+        }
+        if ("major".equals(lower) || "一般".equals(v) || "普通".equals(v)) {
+            return DefectMeta.SEVERITY_MAJOR;
+        }
+        if ("minor".equals(lower) || "轻微".equals(v) || "次要".equals(v)) {
+            return DefectMeta.SEVERITY_MINOR;
+        }
+        if (ctx.severities.contains(v)) {
+            return v;
+        }
+        c.errors.add("严重度只能是 阻断 / 严重 / 一般 / 轻微"
+                + (ctx.severities.isEmpty() ? "" : "，或空间已配置的：" + String.join(" / ", ctx.severities)));
+        return null;
+    }
+
+    /** 发现版本按名称或ID解析，候选含本项目版本与覆盖本项目的集级版本。 */
+    private String foundVersion(Context ctx, String projectId, String value, Check c) {
+        String v = Texts.trimToNull(value);
+        if (v == null || projectId == null) {
+            return null;
+        }
+        ProjectVersion hit = null;
+        for (ProjectVersion pv : versionsFor(ctx, projectId)) {
+            if (!v.equals(pv.getId()) && !v.equals(pv.getName())) {
+                continue;
+            }
+            if (hit != null && !hit.getId().equals(pv.getId())) {
+                c.errors.add("发现版本「" + v + "」不唯一，请改填版本ID");
+                return null;
+            }
+            hit = pv;
+        }
+        if (hit == null) {
+            c.errors.add("找不到项目「" + c.project + "」下的版本「" + v + "」");
+            return null;
+        }
+        return hit.getId();
+    }
+
+    private List<ProjectVersion> versionsFor(Context ctx, String projectId) {
+        List<ProjectVersion> cached = ctx.versions.get(projectId);
+        if (cached == null) {
+            cached = versionMapper.selectByReqCovering(ctx.workspaceId, projectId);
+            if (cached == null) {
+                cached = Collections.emptyList();
+            }
+            ctx.versions.put(projectId, cached);
+        }
+        return cached;
+    }
+
+    private static String regression(String value, Check c) {
+        String v = Texts.trimToNull(value);
+        if (v == null) {
+            return null;
+        }
+        String lower = v.toLowerCase(Locale.ROOT);
+        if ("pending".equals(lower) || "待回归".equals(v) || "待验证".equals(v) || "未回归".equals(v)) {
+            return DefectMeta.REGRESSION_PENDING;
+        }
+        if ("passed".equals(lower) || "回归通过".equals(v) || "已通过".equals(v) || "通过".equals(v)) {
+            return DefectMeta.REGRESSION_PASSED;
+        }
+        if ("failed".equals(lower) || "回归不通过".equals(v) || "不通过".equals(v) || "未通过".equals(v)) {
+            return DefectMeta.REGRESSION_FAILED;
+        }
+        c.errors.add("回归状态只能是 待回归 / 回归通过 / 回归不通过");
+        return null;
+    }
+
+    private static String memberLabel(WorkspaceMember m) {
+        String name = Texts.trimToNull(m.getDisplayName());
+        return name == null ? m.getUserId() : name;
     }
 
     private void checkDemand(Map<String, String> v, Context ctx, Check c) {
@@ -399,6 +553,28 @@ public class ImportService {
             req.setEstimateMinutes(c.estimateMinutes);
             req.setDescription(c.description);
             req.setTags(c.tags);
+            if (c.owner != null) {
+                req.setOwnerUserId(c.owner.getUserId());
+                req.setOwner(c.owner.getDisplayName() == null ? c.owner.getUsername() : c.owner.getDisplayName());
+            }
+            taskCommandService.create(userId, ctx.workspaceId, req);
+            return;
+        }
+        if (KIND_BUG.equals(kind)) {
+            TaskSaveRequest req = new TaskSaveRequest();
+            req.setTitle(c.title);
+            req.setReqId(c.projectId);
+            req.setItemType("bug");
+            req.setPriority(c.priority == null ? "P2" : c.priority);
+            req.setBoardColumn(c.columnId == null ? "backlog" : c.columnId);
+            req.setDueDate(c.dueDate);
+            req.setDescription(c.description);
+            req.setTags(c.tags);
+            req.setSeverity(c.severity == null ? DefectMeta.SEVERITY_MAJOR : c.severity);
+            req.setEnvironment(c.environment);
+            req.setReproduceSteps(c.reproduceSteps);
+            req.setFoundVersionId(c.foundVersionId);
+            req.setRegressionStatus(c.regressionStatus);
             if (c.owner != null) {
                 req.setOwnerUserId(c.owner.getUserId());
                 req.setOwner(c.owner.getDisplayName() == null ? c.owner.getUsername() : c.owner.getDisplayName());
@@ -722,6 +898,10 @@ public class ImportService {
         }
         ctx.columns = boardColumnMapper.selectAll(workspaceId);
         ctx.members = memberMapper.selectByWorkspace(workspaceId);
+        List<String> severities = optionMapper.selectNames(workspaceId, "severity");
+        if (severities != null) {
+            ctx.severities.addAll(severities);
+        }
         AppUser me = userMapper.selectById(userId);
         if (me != null) {
             ctx.me = new WorkspaceMember();
@@ -1068,6 +1248,22 @@ public class ImportService {
             list.add(new FieldDef("tags", "标签", false, "标签", "tags"));
             return list;
         }
+        if (KIND_BUG.equals(kind)) {
+            list.add(new FieldDef("title", "标题", true, "标题", "缺陷标题", "问题标题", "名称", "title"));
+            list.add(new FieldDef("project", "项目", true, "项目", "所属项目", "project"));
+            list.add(new FieldDef("severity", "严重度", false, "严重度", "严重程度", "缺陷严重度", "severity"));
+            list.add(new FieldDef("owner", "负责人", false, "负责人", "处理人", "指派给", "owner"));
+            list.add(new FieldDef("status", "状态", false, "状态", "所在列", "看板列", "status"));
+            list.add(new FieldDef("priority", "优先级", false, "优先级", "priority"));
+            list.add(new FieldDef("environment", "发现环境", false, "发现环境", "环境", "测试环境", "environment"));
+            list.add(new FieldDef("foundVersion", "发现版本", false, "发现版本", "版本", "found version", "foundVersion"));
+            list.add(new FieldDef("reproduceSteps", "复现步骤", false, "复现步骤", "重现步骤", "重现", "reproduce", "reproduce steps"));
+            list.add(new FieldDef("regressionStatus", "回归状态", false, "回归状态", "回归", "regression"));
+            list.add(new FieldDef("dueDate", "截止日期", false, "截止日期", "结束日期", "截止", "due date", "due"));
+            list.add(new FieldDef("description", "描述", false, "描述", "说明", "详情", "description"));
+            list.add(new FieldDef("tags", "标签", false, "标签", "tags"));
+            return list;
+        }
         if (KIND_DEMAND.equals(kind)) {
             list.add(new FieldDef("title", "标题", true, "标题", "需求标题", "名称", "title"));
             list.add(new FieldDef("project", "项目", true, "项目", "所属项目", "project"));
@@ -1115,6 +1311,7 @@ public class ImportService {
     private static String kindOf(String raw) {
         String v = Texts.trimToNull(raw);
         if (v == null || KIND_TASK.equals(v)) return KIND_TASK;
+        if (KIND_BUG.equals(v)) return KIND_BUG;
         if (KIND_DEMAND.equals(v)) return KIND_DEMAND;
         if (KIND_CASE.equals(v)) return KIND_CASE;
         if (KIND_WORKLOG.equals(v)) return KIND_WORKLOG;
@@ -1181,6 +1378,8 @@ public class ImportService {
         final Map<String, List<ReqProgress>> projectsByName = new HashMap<String, List<ReqProgress>>();
         List<BoardColumn> columns = new ArrayList<BoardColumn>();
         List<WorkspaceMember> members = new ArrayList<WorkspaceMember>();
+        final List<String> severities = new ArrayList<String>();
+        final Map<String, List<ProjectVersion>> versions = new HashMap<String, List<ProjectVersion>>();
     }
 
     private static final class Check {
@@ -1207,6 +1406,11 @@ public class ImportService {
         LocalDate date;
         Integer estimateMinutes;
         Integer minutes;
+        String severity;
+        String environment;
+        String reproduceSteps;
+        String foundVersionId;
+        String regressionStatus;
         WorkspaceMember owner;
         WorkspaceMember reviewer;
         String memberUserId;

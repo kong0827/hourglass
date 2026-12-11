@@ -8,7 +8,7 @@ import java.util.Map;
 @Data
 public class ImportRequest {
 
-    /** task / demand / case / worklog */
+    /** task / bug / demand / case / worklog */
     private String kind;
 
     /** CSV 文本（UTF-8） */

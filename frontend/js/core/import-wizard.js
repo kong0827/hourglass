@@ -6,7 +6,8 @@ import { UI, esc, toast } from "./ui.js";
 import { triggerDownload } from "../lib/download.js";
 
 var KINDS = [
-  { key: "task", label: "工作项", desc: "任务 / 缺陷，可指定项目、负责人与看板列" },
+  { key: "task", label: "工作项", desc: "任务、故事与史诗，可指定项目、负责人与看板列" },
+  { key: "bug", label: "缺陷", desc: "缺陷台账：严重度、发现环境、复现步骤与发现版本" },
   { key: "demand", label: "需求", desc: "需求池条目，可指定来源、评审人与期望日期" },
   { key: "case", label: "测试用例", desc: "标题、步骤与预期结果，按项目归类" },
   { key: "worklog", label: "工时", desc: "按工作项编号或标题补记工时" }

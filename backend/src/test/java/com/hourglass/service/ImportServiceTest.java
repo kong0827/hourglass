@@ -7,11 +7,15 @@ import com.hourglass.dto.ImportResult;
 import com.hourglass.dto.ReqProgress;
 import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
+import com.hourglass.entity.BoardColumn;
+import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
+import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
+import com.hourglass.mapper.WorkspaceOptionMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,6 +52,8 @@ class ImportServiceTest {
     private final UserMapper users = mock(UserMapper.class);
     private final TaskMapper tasks = mock(TaskMapper.class);
     private final ProjectAccessService access = mock(ProjectAccessService.class);
+    private final ProjectVersionMapper versions = mock(ProjectVersionMapper.class);
+    private final WorkspaceOptionMapper options = mock(WorkspaceOptionMapper.class);
 
     private ImportService service;
 
@@ -64,11 +70,21 @@ class ImportServiceTest {
         zhang.setDisplayName("张三");
         zhang.setUsername("zhangsan");
         when(members.selectByWorkspace(WS)).thenReturn(Collections.singletonList(zhang));
-        when(columns.selectAll(WS)).thenReturn(Collections.emptyList());
+        when(columns.selectAll(WS)).thenReturn(java.util.Arrays.asList(
+                column("backlog", "待处理"), column("done", "已完成")));
         when(access.canWrite(WS, USER, "P1")).thenReturn(true);
+        when(access.can(WS, USER, "P1", AccessPolicyService.CAP_FILE_DEFECT)).thenReturn(true);
+        when(options.selectNames(WS, "severity")).thenReturn(Collections.<String>emptyList());
 
         service = new ImportService(requirements, taskQuery, taskCommand, demands, testCases,
-                timeLogs, columns, members, users, tasks, access);
+                timeLogs, columns, members, users, tasks, access, versions, options);
+    }
+
+    private static BoardColumn column(String id, String name) {
+        BoardColumn c = new BoardColumn();
+        c.setId(id);
+        c.setName(name);
+        return c;
     }
 
     @Test
@@ -199,6 +215,72 @@ class ImportServiceTest {
         assertEquals(3, saved.getSteps().size(), "空预期行保留位置，不把第 3 步预期错配给第 2 步");
         assertNull(saved.getSteps().get(1).getExpected());
         assertEquals("进入首页", saved.getSteps().get(2).getExpected());
+    }
+
+    @Test
+    void bugImportWritesDefectFieldsAndResolvesVersionName() {
+        ProjectVersion v = new ProjectVersion();
+        v.setId("V1");
+        v.setName("v2.3.0");
+        when(versions.selectByReqCovering(WS, "P1")).thenReturn(Collections.singletonList(v));
+
+        String csv = String.join("\r\n",
+                Csv.row("标题", "项目", "严重度", "发现版本", "发现环境", "复现步骤", "回归状态"),
+                Csv.row("回调超时", "示例项目", "严重", "v2.3.0", "生产环境", "1. 下单\n2. 回调", "待回归"),
+                Csv.row("分页错位", "示例项目", "", "", "", "", ""));
+
+        ImportPreview preview = service.preview(WS, USER, request("bug", csv));
+        assertEquals(2, preview.getTotal());
+        assertEquals(2, preview.getValid());
+
+        ImportResult result = service.commit(WS, USER, request("bug", csv));
+        assertEquals(2, result.getCreated());
+        org.mockito.ArgumentCaptor<TaskSaveRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskCommand, times(2)).create(eq(USER), eq(WS), captor.capture());
+        TaskSaveRequest first = captor.getAllValues().get(0);
+        assertEquals("bug", first.getItemType());
+        assertEquals("critical", first.getSeverity());
+        assertEquals("V1", first.getFoundVersionId());
+        assertEquals("生产环境", first.getEnvironment());
+        assertEquals("1. 下单\n2. 回调", first.getReproduceSteps());
+        assertEquals("pending", first.getRegressionStatus());
+        assertEquals("major", captor.getAllValues().get(1).getSeverity(), "严重度留空按「一般」落库");
+    }
+
+    @Test
+    void bugImportReportsRowReasonsForBadData() {
+        String csv = String.join("\r\n",
+                Csv.row("标题", "项目", "严重度", "发现版本", "回归状态", "状态"),
+                Csv.row("", "示例项目", "一般", "", "", ""),
+                Csv.row("回调超时", "示例项目", "离谱", "", "", ""),
+                Csv.row("分页错位", "示例项目", "一般", "不存在的版本", "", ""),
+                Csv.row("导出乱码", "示例项目", "一般", "", "回归通过", "待处理"),
+                Csv.row("登录白屏", "示例项目", "一般", "", "回归通过", ""));
+
+        ImportPreview preview = service.preview(WS, USER, request("bug", csv));
+
+        assertEquals(5, preview.getTotal());
+        assertEquals(0, preview.getValid());
+        assertEquals("标题必填", preview.getRows().get(0).getErrors().get(0));
+        assertTrue(preview.getRows().get(1).getErrors().get(0).contains("严重度只能是"));
+        assertTrue(preview.getRows().get(2).getErrors().get(0).contains("找不到项目「示例项目」下的版本"));
+        assertTrue(preview.getRows().get(3).getErrors().get(0).contains("回归通过"));
+        assertTrue(preview.getRows().get(4).getErrors().get(0).contains("回归通过"), "状态留空时按默认列判断");
+    }
+
+    @Test
+    void bugTemplateHasAllDefectColumns() {
+        String csv = new String(service.template("bug"), StandardCharsets.UTF_8);
+        List<List<String>> rows = Csv.parse(csv);
+        assertEquals(3, rows.size());
+        assertEquals(13, rows.get(0).size());
+        assertEquals("标题*", rows.get(0).get(0));
+        assertEquals("严重度", rows.get(0).get(2));
+        assertEquals("发现版本", rows.get(0).get(7));
+        for (List<String> row : rows) {
+            assertEquals(13, row.size(), "模板每行都应与 13 个表头对齐");
+        }
     }
 
     private static ImportRequest request(String kind, String csv) {

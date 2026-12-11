@@ -75,7 +75,7 @@ public class ImportController {
     }
 
     private static String safeKind(String kind) {
-        if ("demand".equals(kind) || "case".equals(kind) || "worklog".equals(kind)) {
+        if ("bug".equals(kind) || "demand".equals(kind) || "case".equals(kind) || "worklog".equals(kind)) {
             return kind;
         }
         return "task";

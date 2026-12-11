@@ -5426,7 +5426,8 @@ function syncTcPageHead(){
       }
     }else if(tcMode === "defects"){
       if(defectCreateTargets().length){
-        html += '<button class="btn primary" type="button" data-tc-head="def-new">' + icon("plus", 14) + ' 新建缺陷</button>';
+        html += '<button class="btn" type="button" data-tc-head="def-import">' + icon("download", 14) + ' 导入</button>'
+          + '<button class="btn primary" type="button" data-tc-head="def-new">' + icon("plus", 14) + ' 新建缺陷</button>';
       }
     }else if(tcMode === "plans"){
       if(planCreateTargets().length){
@@ -14563,6 +14564,22 @@ function openDefectCreate(anchor){
     openTaskDrawer("backlog", null, { reqId: id, itemType: "bug" });
   });
 }
+/* 批量导入同样必须落到单个项目：多项目范围先选目标项目，再打开导入向导 */
+function openDefectImport(anchor){
+  var targets = defectCreateTargets();
+  if(!targets.length){ toast("当前范围没有可提交缺陷的项目", "warn"); return; }
+  if(targets.length === 1){ openBugImport(targets[0]); return; }
+  var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='def-import']", "#pageActions", "#tcReq", "#btnDefectNew"]);
+  openTestOwnerScope(btn, targets, "导入缺陷到", openBugImport);
+}
+function openBugImport(reqId){
+  openImportDialog("bug", {
+    reqId: reqId,
+    projectName: reqNameOf(reqId),
+    lockKind: true,
+    onDone: function(){ loadDefects(); }
+  });
+}
 /* 页头专属按钮：与原型 pagehead 的导入 / 新建 / 恢复默认 / 导出报告一一对应 */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
   var b = e.target.closest("[data-tc-head]");
@@ -14575,6 +14592,8 @@ if($("pageActions")) $("pageActions").addEventListener("click", function(e){
     openCaseCreate(b);
   }else if(kind === "def-new"){
     openDefectCreate(b);
+  }else if(kind === "def-import"){
+    openDefectImport(b);
   }else if(kind === "plan-new"){
     openPlanCreate(b);
   }else if(kind === "cov-export"){

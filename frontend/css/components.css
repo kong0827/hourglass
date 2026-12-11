@@ -3573,8 +3573,9 @@ a.att-chip-main:hover{color:var(--primary-fg);}
   .import-wizard .sheet-head{border-radius:0;}
 }
 .imp-pick{display:flex;flex-direction:column;gap:12px;}
-.imp-kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
-@media (max-width:900px){.imp-kinds{grid-template-columns:repeat(2,minmax(0,1fr));}}
+.imp-kinds{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;}
+@media (max-width:1000px){.imp-kinds{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media (max-width:700px){.imp-kinds{grid-template-columns:repeat(2,minmax(0,1fr));}}
 .imp-kind{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:9px 11px;
   border:1px solid var(--border);border-radius:8px;background:var(--surface);text-align:left;cursor:pointer;font:inherit;}
 .imp-kind b{font-size:12.5px;font-weight:650;color:var(--text);}
