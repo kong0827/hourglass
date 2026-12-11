@@ -9,7 +9,7 @@
    3) 安装与后台回源一律 cache:"no-cache"，不吃 HTTP 缓存里的旧副本。
    慢链路适配：安装阶段限制并发，给首屏自己的请求留连接；运行期静态资源
    在新鲜期内直接命中、不逐文件回源（换版仍由 CACHE_NAME 统一兜底）。 */
-var CACHE_NAME = "hourglass-shell-v334";
+var CACHE_NAME = "hourglass-shell-v335";
 /* 安装预缓存并发数：慢链路上与首屏抢连接，最多占一半（浏览器每域 6 条） */
 var PRECACHE_PARALLEL = 3;
 /* 运行期命中缓存的新鲜期：期间不再回源校验，避免每次加载把上百个文件重新请求一遍 */
@@ -43,6 +43,7 @@ var SHELL = [
   "css/my-work.css",
   "css/ornament.css",
   "css/plan-wizard.css",
+  "css/release-feed.css",
   "css/reminders.css",
   "css/sand-say.css",
   "css/set-versions.css",
