@@ -159,6 +159,27 @@ function docsWorkerUrl(){
   return workerUrlPromise;
 }
 
+/** 预热排版 Worker 源码（6MB+）：阅读页空闲时调用，双击进编辑时不必现拉。
+ *  失败静默（正式打开还会再试一次），返回 Promise 方便调用方按需等待。 */
+export function prewarmDocWorker(){
+  return docsWorkerUrl();
+}
+
+/** 文档列表/看板悬停时预取编辑器资产（只拉字节，不执行）：
+ *  vendor 带 immutable 缓存头，命中后打开编辑或阅读预热都省一轮下载。
+ *  与 ensureVendor 共用同一张字节表，正式加载时直接复用，不会重复请求。 */
+export function prefetchDocEditorAssets(){
+  try{
+    if(window.UniverDocsFacade && window.UniverDocsUi && window.UniverCore) return;
+    /* 触屏 / 窄屏不预取：一次悬停就拉 19MB 不值得，移动端点开时按需加载 */
+    if(window.innerWidth <= 760) return;
+    try{ if(window.matchMedia && !window.matchMedia("(pointer: fine)").matches) return; }catch(e){ /* 老浏览器忽略 */ }
+    CSS_FILES.forEach(function(f){ fetchVendorBytes(f); });
+    ["react.min.js", "react-dom.min.js"].concat(SCRIPT_FILES).forEach(function(f){ fetchVendorBytes(f); });
+    docsWorkerUrl();
+  }catch(e){ /* 预取失败静默，正式打开还会再拉一次 */ }
+}
+
 function loadTag(tag, url){
   return new Promise(function(resolve, reject){
     var el = document.createElement(tag);
@@ -210,12 +231,21 @@ function cancelLoadError(){
    （慢链路实测单连接 15–25KB/s，整条链要几分钟）。这里先把字节并行拉进
    SW / HTTP 缓存，执行仍按依赖顺序：总字节不变，但能用满可用连接。 */
 var vendorPrefetch = Object.create(null);
-function prefetchVendor(file){
-  if(vendorPrefetch[file]) return vendorPrefetch[file];
-  vendorPrefetch[file] = fetch(VENDOR_BASE + file, { credentials: "same-origin" }).then(function(res){
+/* 原始字节请求单独一张表：列表悬停的预取只拉字节、不参与加载进度计数；
+   ensureVendor 之后仍按自己的进度表逐项计数，不会因提前预取把进度条算乱 */
+var vendorBytes = Object.create(null);
+function fetchVendorBytes(file){
+  if(vendorBytes[file]) return vendorBytes[file];
+  /* 只把字节拉进 HTTP 缓存：解析完就丢引用，不把 19MB vendor 常驻内存 */
+  vendorBytes[file] = fetch(VENDOR_BASE + file, { credentials: "same-origin" }).then(function(res){
     if(!res.ok) throw new Error("HTTP " + res.status);
     return res.arrayBuffer();
-  }).then(function(){}, function(){ /* 预取失败不阻断，正式加载还会再试一次 */ }).then(function(){
+  }).then(function(){}, function(){ /* 预取失败静默，正式加载还会再拉一次 */ });
+  return vendorBytes[file];
+}
+function prefetchVendor(file){
+  if(vendorPrefetch[file]) return vendorPrefetch[file];
+  vendorPrefetch[file] = fetchVendorBytes(file).then(function(){
     countLoaded("f:" + file);
   });
   return vendorPrefetch[file];
@@ -3941,7 +3971,7 @@ export async function openDocView(opts){
     /* 换装前落点：借编辑器自己的「滚到选区」把目标段落带进已排版区域（走骨架与分页，
        不会像直接跳视口那样留下未排版的空档），再按段落实几何微调到原屏幕 Y。
        这里不设置选区，避免编辑器为让光标可见反复抢视口 */
-    landAt: function(index, screenY, canvasTop){
+    landAt: function(index, screenY, canvasTop, opts){
       var ctrl = null;
       try{
         var dep = renderUnitNow() && renderUnitNow()._dependencyService;
@@ -3957,10 +3987,13 @@ export async function openDocView(opts){
           ctrl.scrollToRange({ startOffset: index, endOffset: index });
         }catch(e){ /* 版本差异时退化为直接滚视口 */ }
       }
+      /* quick：画布已排版稳定（阅读页预热实例），滚到位就直接交还，不为一帧落点再等 300ms */
+      var quick = !!(opts && opts.quick);
       var round = 0, ok = false;
       var step = function(){
         round++;
         ok = scrollParagraphToScreenY(renderUnitNow(), index, screenY, canvasTop);
+        if(ok && quick) return Promise.resolve(true);
         if(round >= 4) return Promise.resolve(ok);
         return new Promise(function(resolve){ setTimeout(resolve, 100); }).then(step);
       };

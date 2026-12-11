@@ -1576,6 +1576,18 @@ button.dep-title:focus-visible{outline:none;box-shadow:var(--ring-focus);border-
 .confirm-title{font-size:16px;font-weight:650;}
 .confirm-msg{margin:6px 0 0;font-size:13px;line-height:20px;color:var(--text-2);}
 .confirm-msg b{color:var(--text);font-weight:650;}
+/* 草稿恢复确认框：正文预览 + 服务器版本更新警告 */
+.confirm-msg .draft-preview{
+  margin:10px 0 0;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-md);
+  background:var(--surface-sunken);color:var(--text-2);
+  font-size:12px;line-height:18px;text-align:left;
+  display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;
+}
+.confirm-msg .draft-warn{
+  margin:10px 0 0;padding:8px 10px;border-radius:var(--r-md);
+  background:var(--danger-soft);color:var(--danger-fg);
+  font-size:12px;line-height:18px;text-align:left;
+}
 .confirm-foot{display:flex;gap:10px;margin-top:20px;}
 .confirm-foot .btn{flex:1 1 0;}
 

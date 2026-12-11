@@ -1806,11 +1806,13 @@ mark.rrd-sel-flash{background:var(--warning-soft,#FFF4D6);color:inherit;padding:
 .reqdoc-trash-list .trash-item + .trash-item{border-top:1px solid var(--border);}
 .reqdoc-trash-empty{padding:32px 12px;text-align:center;font-size:13px;color:var(--text-3);}
 /* 导入预览：抽屉内嵌一份（确认前不掉正文），编辑器导入走弹窗 */
-.doc-import-inline{margin-top:10px;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:var(--surface);}
+.doc-import-inline{margin-top:10px;border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:var(--surface);
+  /* 预览默认给到 400px（原来 240px 只看得到前 3 行），右下角可拖拽调高调低 */
+  display:flex;flex-direction:column;resize:vertical;height:400px;min-height:200px;max-height:min(72vh,680px);}
 .doc-import-inline[hidden]{display:none;}
 .doc-import-inline-bar{display:flex;align-items:center;gap:var(--space-2);padding:6px 10px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2);}
 .doc-import-inline-sp{flex:1;}
-.doc-import-inline iframe{display:block;width:100%;height:240px;border:0;background:#fff;}
+.doc-import-inline iframe{display:block;width:100%;flex:1 1 auto;min-height:0;height:auto;border:0;background:#fff;}
 .doc-import-preview{height:min(56vh,520px);border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:#fff;}
 .doc-import-preview iframe{display:block;width:100%;height:100%;border:0;background:#fff;}
 /* 文档模板管理：名称 + 类型/格式 + 预览骨架行 */
@@ -2410,6 +2412,10 @@ body.doc-cmt-open .ai-fab{display:none;}
    双击进入时 body 还处在阅读排版里（rrd-inline-prep），只把画布压到离屏、不改页面高度；
    换装成 rrd-editcanvas 后沿用同一套覆盖层规则 */
 #reqDocReaderBody.rrd-inline-prep{position:relative;}
+/* 阅读页空闲预热的只读画布：隐形、不接输入、不占阅读布局；双击时摘掉类名原地换装 */
+#reqDocReaderBody > .rrd-inline-mount.rrd-warm{
+  position:fixed;left:0;top:0;z-index:-1;overflow:hidden;opacity:0;pointer-events:none;
+}
 #reqDocReaderBody.rrd-inline-prep .rrd-inline-mount,
 #reqDocReaderBody.rrd-editcanvas .rrd-inline-mount{
   position:absolute;inset:0;z-index:3;overflow:hidden;

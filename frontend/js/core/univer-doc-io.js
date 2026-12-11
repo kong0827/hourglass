@@ -415,6 +415,54 @@ function insertSpacerParagraph(body, atIndex){
 }
 
 /**
+ * 悬空 covered 单元格兜底：`columnSpan:0 / rowSpan:0` 表示「被同一合并区域里的 anchor 格覆盖」，
+ * vendor 渲染时既不输出内容也不占位。但「合并 → 拆分 → 再合并」这类操作会在快照里留下
+ * 没有 anchor 的 covered 格（实测 `UI测试-表格渲染复现-1211` 第 3 张表 P3ATag 第 3 行第 2 格），
+ * 结果是这一格的文字在阅读态与 4 种导出里整格丢失。
+ * 这里按网格算出每个 anchor 实际覆盖的格子，落在覆盖区外的 covered 格改回普通单元格，
+ * 只改导出用的克隆快照，不动正文档（数据侧的产生路径仍需另修）。
+ */
+function repairDanglingCoveredCells(doc){
+  var tables = doc && doc.tableSource;
+  if(!tables) return 0;
+  var fixed = 0;
+  Object.keys(tables).forEach(function(tableId){
+    var table = tables[tableId];
+    var rows = table && table.tableRows;
+    if(!Array.isArray(rows)) return;
+    /* 先按 anchor 画出覆盖区：anchor 自身占 [行, 行+rowSpan) × [列, 列+columnSpan) */
+    var covered = {};
+    rows.forEach(function(row, ri){
+      var cells = (row && row.tableCells) || [];
+      var base = (row && row.gridBefore) || 0;
+      for(var i = 0; i < cells.length; i++){
+        var cell = cells[i];
+        if(!cell || cell.columnSpan === 0 || cell.rowSpan === 0) continue;
+        var cs = Math.max(1, cell.columnSpan || 1);
+        var rs = Math.max(1, cell.rowSpan || 1);
+        for(var r = ri; r < ri + rs; r++){
+          for(var c = base + i; c < base + i + cs; c++) covered[r + ":" + c] = true;
+        }
+      }
+    });
+    rows.forEach(function(row, ri){
+      var cells = (row && row.tableCells) || [];
+      var base = (row && row.gridBefore) || 0;
+      for(var i = 0; i < cells.length; i++){
+        var cell = cells[i];
+        if(!cell || (cell.columnSpan !== 0 && cell.rowSpan !== 0)) continue;
+        if(covered[ri + ":" + (base + i)]) continue;
+        /* 没有任何 anchor 盖住这一格：按普通单元格渲染，否则文字整格丢失 */
+        delete cell.columnSpan;
+        delete cell.rowSpan;
+        fixed++;
+      }
+    });
+  });
+  return fixed;
+}
+
+/**
  * 导出前把列宽回填到单元格 size：vendor 导出 <td> 宽度只认 cell.size，
  * 而列宽调整/插列只改 tableColumns，不补这一步 Word 导出会退回等宽。
  * 只改导出用的克隆快照，不动正文档。
@@ -449,14 +497,40 @@ function syncTableCellWidths(doc){
 }
 
 /**
+ * vendor 拼 style 时把 font-family 原样塞进 `style="..."`（docs-ui.js 的 Ei / zi），
+ * 字体族里带双引号（`KaiTi, "Kaiti SC", serif`、`Consolas, "Liberation Mono", monospace`）
+ * 会把属性在第一个双引号处截断，其后的 color / font-size / background 全部丢失。
+ * CSS 里单双引号等价，导出前统一换成单引号；顺带去掉会提前结束声明的 `;` 和会破坏标签的尖括号。
+ */
+function sanitizeFontFamily(ff){
+  if(typeof ff !== "string") return ff;
+  return ff.replace(/"/g, "'").replace(/[;<>]/g, "");
+}
+
+function sanitizeFontFamilies(doc){
+  var body = doc && doc.body;
+  if(!body) return;
+  (body.textRuns || []).forEach(function(run){
+    if(run && run.ts && typeof run.ts.ff === "string") run.ts.ff = sanitizeFontFamily(run.ts.ff);
+  });
+  (body.paragraphs || []).forEach(function(p){
+    var ts = p && p.paragraphStyle && p.paragraphStyle.textStyle;
+    if(ts && typeof ts.ff === "string") ts.ff = sanitizeFontFamily(ts.ff);
+  });
+}
+
+/**
  * 官方 convertBodyToHtml 的两处丢字需要导出前修补（spike 实测结论）：
  * 1) 表格后紧跟的段落被并入表格节点，段落文字被丢弃 → 补一个空段落占位；
  * 2) 没有任何 textRun 相交的段落整段丢字 → 用空样式 run 补齐覆盖区间。
+ * 另：3) font-family 未转义会把 style 属性截断 → 统一换成单引号。
  */
 export function prepareForExport(snapshot){
   var doc = structuredClone(snapshot);
   var body = doc.body;
   if(!body || typeof body.dataStream !== "string") return doc;
+  sanitizeFontFamilies(doc);
+  repairDanglingCoveredCells(doc);
   syncTableCellWidths(doc);
   (body.tables || []).slice().sort(function(a, b){ return b.endIndex - a.endIndex; }).forEach(function(table){
     /* tables[].endIndex 是表格结束符之后的位置（不含） */
