@@ -1307,8 +1307,9 @@ html[data-theme="dark"] [data-layout="mobile"] .team-hero{
 }
 [data-layout="mobile"] .mob-views-btn:active{background:var(--surface-hover);}
 
-/* 搜索框移出顶栏后不再挤占标题；计时中仍压缩胶囊，优先保住标题 */
-[data-layout="mobile"] .timer-pill{max-width:104px;}
+/* 搜索框移出顶栏后不再挤占标题；计时中仍压缩胶囊，优先保住标题。
+   104px 装不下「圆点 + 时长 + 停止」（约 108px），会把「停止」挤折行；给到 124px 仍远小于标题让位前的宽度 */
+[data-layout="mobile"] .timer-pill{max-width:124px;}
 [data-layout="mobile"] .timer-pill .tp-name{display:none;}
 
 /* 团队视图不套用任务筛选栏（只在该页生效，别把看板/列表的筛选条一起藏掉） */

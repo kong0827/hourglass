@@ -1,5 +1,7 @@
 /* lib/doc-markdown · 文档 HTML → Markdown（阅读页与编辑页导出共用） */
 
+import { API } from "../core/api.js";
+
 var turndownPromise = null;
 
 function loadTurndown(){
@@ -20,21 +22,99 @@ function loadTurndown(){
   return turndownPromise;
 }
 
-/* 转换前的 DOM 归一化：
-   1) 站内相对地址补成绝对地址，导出的 .md 离开系统后图片 / 附件链接仍可定位（需登录）；
-   2) GFM 表格规则只认 THEAD / TH 或首行全为 TH 的表头，Univer 与 Word 的表格通常没有，
-      把首行单元格复制成 TH 并包进 THEAD，否则整张表会原样留下 HTML；
-   3) 代码语言挂在 <pre> 上，Turndown 读的是 <code>，把 class 补到 <code> 才能输出 ```js。 */
-function normalizeExportHtml(html){
-  var box = document.createElement("div");
-  box.innerHTML = String(html || "");
+/* 站内相对地址补成绝对地址：正文里的图片 / 附件存的是 /api/attachments/...，
+   部署前缀（/hourglass）不进数据，只补 origin 会让导出的文件离开系统后 404。 */
+function absolutizeUrls(box){
   var origin = location.origin || "";
+  var base = (API && API.base) || "";
   var absolutize = function(el, attr){
     var v = el.getAttribute(attr) || "";
-    if(/^\/(?!\/)/.test(v)) el.setAttribute(attr, origin + v);
+    if(!/^\/(?!\/)/.test(v)) return;
+    /* 已经带上下文前缀的只补 origin，避免重复拼 */
+    el.setAttribute(attr, origin + (base && v.indexOf(base + "/") === 0 ? v : base + v));
   };
   box.querySelectorAll("img[src]").forEach(function(el){ absolutize(el, "src"); });
   box.querySelectorAll("a[href]").forEach(function(el){ absolutize(el, "href"); });
+}
+
+/** Univer 导出的标题是 p[role=heading]（不是 h1-h6），按 aria-level 还原成语义标题。
+    单元格 / 列表项里的标题不能变 hN（Markdown 表格单元格放不下标题），交给调用方拍平。 */
+function restoreHeadings(box){
+  box.querySelectorAll('p[role="heading"]').forEach(function(p){
+    if(p.closest("td, th, li")) return;
+    var level = parseInt(p.getAttribute("aria-level") || p.getAttribute("data-heading-level") || "", 10);
+    if(!(level >= 1 && level <= 6)) return;
+    var h = document.createElement("h" + level);
+    if(p.getAttribute("style")) h.setAttribute("style", p.getAttribute("style"));
+    while(p.firstChild) h.appendChild(p.firstChild);
+    p.parentNode.replaceChild(h, p);
+  });
+}
+
+function escHtmlText(s){
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/* 独立 HTML 文件的最小样式：vendor 产出的 class（UniverHeading / UniverTable 等）不带任何样式，
+   不给样式的话脱离系统打开就是一堆无边框表格与同号文字。 */
+var STANDALONE_CSS = [
+  "body{margin:0;padding:32px 24px;max-width:860px;margin-inline:auto;",
+  "font:15px/1.75 -apple-system,BlinkMacSystemFont,\"Segoe UI\",\"Microsoft YaHei\",sans-serif;",
+  "color:#1f2329;background:#fff;word-break:break-word;}",
+  "h1,h2,h3,h4,h5,h6{margin:22px 0 10px;line-height:1.4;}",
+  "h1{font-size:26px;}h2{font-size:22px;}h3{font-size:18px;}h4,h5,h6{font-size:16px;}",
+  "p{margin:10px 0;}",
+  "a{color:#2563EB;}",
+  "img{max-width:100%;height:auto;}",
+  "table{border-collapse:collapse;width:100%;margin:12px 0;}",
+  "td,th{border:1px solid #dcdfe6;padding:6px 10px;font-size:14px;vertical-align:top;}",
+  "th{background:#f5f7fa;text-align:left;}",
+  "pre{background:#f6f8fa;padding:12px 14px;border-radius:6px;overflow:auto;white-space:pre-wrap;}",
+  "code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}",
+  "blockquote{margin:10px 0;padding:2px 0 2px 12px;border-left:4px solid #d0d7de;color:#57606a;}",
+  "hr{border:0;border-top:1px solid #dcdfe6;margin:16px 0;}",
+  "ul,ol{margin:10px 0;padding-left:24px;}"
+].join("");
+
+/** 导出成能独立打开的 .html：地址补全 + 标题还原成 h1-h6 + 补完整文档骨架与最小样式。
+    只用于「导出 HTML」下载件；Word / PDF 走各自链路，不经过这里。 */
+export function toStandaloneHtml(html, title){
+  var box = document.createElement("div");
+  box.innerHTML = String(html || "");
+  restoreHeadings(box);
+  absolutizeUrls(box);
+  return '<!DOCTYPE html>\n<html lang="zh-CN">\n<head>\n<meta charset="utf-8">\n'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+    + '<title>' + escHtmlText(title || "文档") + '</title>\n'
+    + '<style>' + STANDALONE_CSS + '</style>\n</head>\n<body>\n'
+    + box.innerHTML + '\n</body>\n</html>\n';
+}
+
+/* 转换前的 DOM 归一化：
+   1) 站内相对地址补成绝对地址（含应用上下文前缀），导出的 .md 离开系统后图片 / 附件链接仍可定位（需登录）；
+   2) Univer 导出的标题是 p[role=heading]，Turndown 只认 h1-h6，按 aria-level 还原成 hN；
+   3) 单元格 / 列表项里的 <p> 会被 Turndown 当成独立段落，表格结构崩坏、列表多出空行，拍平成行内内容；
+   4) GFM 表格规则只认 THEAD / TH 或首行全为 TH 的表头，Univer 与 Word 的表格通常没有，
+      把首行单元格复制成 TH 并包进 THEAD，否则整张表会原样留下 HTML；
+   5) 代码语言挂在 <pre> 上，Turndown 读的是 <code>，把 class 补到 <code> 才能输出 ```js。 */
+export function normalizeExportHtml(html){
+  var box = document.createElement("div");
+  box.innerHTML = String(html || "");
+  restoreHeadings(box);
+  box.querySelectorAll("td, th, li").forEach(function(host){
+    var ps = Array.prototype.filter.call(host.children, function(c){ return c.tagName === "P"; });
+    if(!ps.length) return;
+    /* 多个段落之间用 <br> 连接，保持单元格 / 列表项是单行内容 */
+    ps.forEach(function(p, idx){
+      var frag = document.createDocumentFragment();
+      if(idx > 0) frag.appendChild(document.createElement("br"));
+      while(p.firstChild) frag.appendChild(p.firstChild);
+      host.replaceChild(frag, p);
+    });
+  });
+  absolutizeUrls(box);
   box.querySelectorAll("table").forEach(function(table){
     var first = table.querySelector("tr");
     if(!first || first.querySelector("th")) return;

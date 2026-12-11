@@ -42,7 +42,7 @@ import { htmlToSnapshot, parseSnapshot, snapshotHeadings, snapshotToHtml, snapsh
 import { openSheetView, sheetSnapshotText, sheetSnapshotToHtml } from "../core/sheet-editor.js";
 import { blankSnapshot, excelToSnapshot, ensureExcelJs, snapshotToExcel } from "../core/xlsx-fidelity.js";
 import { normalizeImportedHtml, decodeHtmlBytes } from "../core/html-import.js";
-import { htmlToMarkdown } from "../lib/doc-markdown.js";
+import { htmlToMarkdown, toStandaloneHtml } from "../lib/doc-markdown.js";
 import { syncDocTitle } from "../core/notifications.js";
 
 var reqDocList = [];
@@ -15121,13 +15121,47 @@ function backFromDocHistory(){
   });
 }
 
+/* 侧栏「文档 → 历史版本」是全局入口，URL 里不带 doc：当前正开着文档就接着看它的历史，
+   返回时回到原处（阅读分栏 / 编辑页）。原来一律弹回文档列表，表现为「点了没反应」。
+   路由切到 dochistory 之后 activeView 已经变了，现场状态读不出来，
+   所以在路由切换前（ds:before-route）把阅读分栏 / 编辑页里的文档记成快照；
+   快照只对「这次去历史页」有效：进历史页时取走，5 秒内没被取走（跳转被拦下或改走别的路）就作废。 */
+var reqDocHistoryRouteSnap = null;
+function rememberOpenDocForHistory(to){
+  var editPage = $("reqDocEditPage");
+  var open = null;
+  if(editingDocId && editPage && !editPage.hidden) open = { id: editingDocId, fromReader: false };
+  else if(splitDocId) open = { id: splitDocId, fromReader: true };
+  reqDocHistoryRouteSnap = { to: to || "", doc: open, at: Date.now() };
+}
+window.addEventListener("ds:before-route", function(e){
+  if(activeView !== "requirements") return;
+  rememberOpenDocForHistory(e && e.detail ? e.detail.to : "");
+});
+function currentOpenDocIdForHistory(){
+  var snap = reqDocHistoryRouteSnap;
+  reqDocHistoryRouteSnap = null;
+  if(snap && snap.to === "dochistory" && snap.doc && Date.now() - snap.at < 5000) return snap.doc;
+  if(activeView !== "requirements") return null;
+  var editPage = $("reqDocEditPage");
+  if(editingDocId && editPage && !editPage.hidden) return { id: editingDocId, fromReader: false };
+  if(splitDocId) return { id: splitDocId, fromReader: true };
+  return null;
+}
+
 function enterDocHistoryView(){
   var route = parseDocHistoryRoute() || { doc:"", version:"", target:"current", mode:"compare",
     view: window.innerWidth < 900 ? "unified" : "split", from:"edit" };
-  var docId = route.doc || reqDocHistoryDocId;
+  var docId = route.doc;
+  var open = currentOpenDocIdForHistory();  /* 无论用不用都取走快照，别留给下一次深链 */
+  if(!docId && open){
+    docId = open.id;
+    route.from = open.fromReader ? "read" : "edit";
+  }
+  if(!docId) docId = reqDocHistoryDocId;
   if(!docId){
-    /* 无参深链没有可恢复对象：直接回文档列表，别留下可点的「恢复此版本」 */
-    toast("没有指定文档，已返回文档列表", "fs");
+    /* 没有可恢复对象：说清历史版本按文档查看，别留下可点的「恢复此版本」 */
+    toast("历史版本按文档查看：先打开一篇文档，再从文档的「更多 → 历史版本」进入", "fs");
     showView("requirements");
     return;
   }
@@ -16498,7 +16532,9 @@ function exportReqDoc(){
   var ext = md ? ".md" : ".html";
   var mime = md ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8";
   var name = (editingMeta.title || "文档").replace(/[\\/:*?"<>|]/g, "_") + ext;
-  var blob = new Blob([text || ""], { type: mime });
+  /* 导出 HTML 要能脱离系统独立打开：补全地址（含应用上下文前缀）、还原标题、补文档骨架与最小样式 */
+  var body = md ? (text || "") : toStandaloneHtml(text || "", editingMeta.title);
+  var blob = new Blob([body], { type: mime });
   var url = URL.createObjectURL(blob);
   var a = document.createElement("a");
   a.href = url;
@@ -16552,7 +16588,9 @@ function exportReqDocFromReader(docId){
       var ext = md ? ".md" : ".html";
       var mime = md ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8";
       var name = (full.title || "文档").replace(/[\\/:*?"<>|]/g, "_") + ext;
-      var blob = new Blob([text], { type: mime });
+      /* 导出 HTML 要能脱离系统独立打开：补全地址（含应用上下文前缀）、还原标题、补文档骨架与最小样式 */
+      var body = md ? text : toStandaloneHtml(text, full.title);
+      var blob = new Blob([body], { type: mime });
       var url = URL.createObjectURL(blob);
       var a = document.createElement("a");
       a.href = url;

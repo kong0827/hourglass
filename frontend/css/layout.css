@@ -318,6 +318,8 @@ body[data-ws-role="viewer"] #ganttNew{display:none !important;}
 .timer-pill .tp-stop{
   margin-left:2px;padding:3px 8px;border-radius:var(--r-pill);background:var(--surface);
   border:1px solid var(--success-border);color:var(--success-fg);font-size:12px;cursor:pointer;
+  /* 「停止」不许折行：窄屏胶囊被压缩时曾折成两行并顶出 30px 高的胶囊 */
+  white-space:nowrap;flex:0 0 auto;
 }
 .timer-pill .tp-stop:hover{background:var(--success);color:var(--text-inverse);}
 @media (max-width:1279px){.timer-pill{max-width:200px;}.timer-pill .tp-name{max-width:90px;}}
