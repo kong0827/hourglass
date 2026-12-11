@@ -67,6 +67,10 @@ public class UserService implements UserDetailsService {
     @Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMemberMapper;
 
+    /** 版本自关注关系，账号删除时清理；单测不注入时为 null */
+    @Autowired(required = false)
+    private com.hourglass.mapper.VersionWatchMapper versionWatchMapper;
+
     /** 项目集级授权，账号删除时清理；单测不注入时为 null */
     @Autowired(required = false)
     private com.hourglass.mapper.ProjectSetMemberMapper projectSetMemberMapper;
@@ -383,6 +387,9 @@ public class UserService implements UserDetailsService {
         /* 空间成员关系已随之删除，版本手动名单上的残留行不会再被联查出来，这里一并清掉 */
         if (versionMemberMapper != null) {
             versionMemberMapper.deleteAllByUser(id);
+        }
+        if (versionWatchMapper != null) {
+            versionWatchMapper.deleteAllByUser(id);
         }
         devBranchMapper.clearOwnerUser(id);
         requirementDocMapper.clearOwnerUser(id);

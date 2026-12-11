@@ -32,6 +32,36 @@ var CODE_BLOCK_MENU_ID = "hg.doc.insert-code-block";
 var CODE_BLOCK_BELOW_ID = "hg.doc.insert-code-block.below";
 var CODE_LANG_MENU_ID = "hg.doc.code-block-lang";
 var CODE_COPY_MENU_ID = "hg.doc.copy-code-block";
+/* 代码块边界按键守卫：docs-ui 的快捷键在 window 捕获阶段直接执行删除命令，
+   后注册的 keydown 拦不住，这里在 ShortcutService.dispatch 上按视图钩子做前置拦截 */
+var codeBoundaryHooks = [];
+var shortcutGuardReady = false;
+function installShortcutGuard(){
+  if(shortcutGuardReady) return true;
+  var UI = window.UniverUi;
+  var proto = UI && UI.ShortcutService && UI.ShortcutService.prototype;
+  if(!proto || typeof proto.dispatch !== "function") return false;
+  if(!proto.__hgBoundaryGuard){
+    var orig = proto.dispatch;
+    proto.dispatch = function(ev){
+      if(ev && (ev.keyCode === 8 || ev.keyCode === 46) && !ev.ctrlKey && !ev.metaKey && !ev.altKey){
+        for(var i = 0; i < codeBoundaryHooks.length; i++){
+          var blocked = false;
+          try{ blocked = codeBoundaryHooks[i](ev); }catch(e){ blocked = false; }
+          if(blocked){
+            /* 不往下派发删除命令，同时挡掉浏览器原生删除 */
+            ev.preventDefault();
+            return void 0;
+          }
+        }
+      }
+      return orig.apply(this, arguments);
+    };
+    proto.__hgBoundaryGuard = true;
+  }
+  shortcutGuardReady = true;
+  return true;
+}
 
 /* ---- 飞书 / 企微文档视感：正文字号与标题阶梯 ----
    默认 Arial 11pt + H1 20pt 更接近 Word 富文本，观感偏「办公文档」。
@@ -1251,6 +1281,8 @@ export async function openDocView(opts){
   var linkSub = null;
   var codeBlockCmdDisp = null;
   var codeBlockMenuDone = false;
+  var codeBoundaryHook = null;
+  var codeBoundaryDone = false;
   var codeCtxCleanup = null;
   var codeBarPool = [];
   var codeBarMenuEl = null;
@@ -2817,6 +2849,48 @@ export async function openDocView(opts){
       .replace(/\r+$/, "")
       .replace(/\r\n?/g, "\n");
   }
+  /* 光标在代码块边界上按 Delete/Backspace 时，Univer 会把块标记 \u0010/\u0011 或
+     块旁边的段落结束符 \r 当普通字符删掉：文字被挤出块外、块退化成空壳。
+     块内普通换行合并（行首 Backspace / 行尾 Delete）不受影响，只拦结构性删除。 */
+  function codeBoundaryProtected(snap, index){
+    if(!snap || !snap.body || typeof index !== "number" || index < 0) return false;
+    var stream = snap.body.dataStream;
+    if(typeof stream !== "string" || index >= stream.length) return false;
+    var ch = stream.charAt(index);
+    if(ch !== "\u0010" && ch !== "\u0011" && ch !== "\r") return false;
+    return codeRangesOf(snap).some(function(r){
+      if(index === r.startIndex || index === r.endIndex) return true;
+      /* 块前/块后的段落结束符、块内最后一行结束符：删掉都会把块与相邻段落并成一段 */
+      return ch === "\r" && (index === r.startIndex - 1 || index === r.endIndex - 1 || index === r.endIndex + 1);
+    });
+  }
+  /* 只在光标贴着代码块边界、且删除会吃掉块标记/相邻段落符时返回 true */
+  function codeBoundaryEventHit(ev){
+    if(opts.readOnly || disposed) return false;
+    var target = ev.target;
+    if(!target || typeof target.closest !== "function") return false;
+    var uid = unitId;
+    var inEditor = !!target.closest("#univer-doc-selection-container-" + uid);
+    if(!uid || !inEditor) return false;
+    var caret = null;
+    try{
+      var svc = getSelectionService(univer);
+      var active = svc && typeof svc.getActiveTextRange === "function" ? svc.getActiveTextRange() : null;
+      if(active && typeof active.startOffset === "number" && active.startOffset === active.endOffset) caret = active.startOffset;
+    }catch(e){ caret = null; }
+    if(typeof caret !== "number") return false;
+    var snap;
+    try{ snap = doc.save(); }catch(e){ return false; }
+    return codeBoundaryProtected(snap, ev.keyCode === 8 ? caret - 1 : caret);
+  }
+  function registerCodeBoundaryGuard(){
+    if(opts.readOnly || disposed || codeBoundaryDone) return;
+    if(!installShortcutGuard()) return;
+    var hook = function(ev){ return codeBoundaryEventHit(ev); };
+    codeBoundaryHooks.push(hook);
+    codeBoundaryHook = hook;
+    codeBoundaryDone = true;
+  }
   /* 代码块语言写回 blockRanges[].codeLang：只改元数据，走可撤销的快照替换 */
   function setCodeLangById(blockId, lang){
     var norm = normalizeCodeLang(lang);
@@ -3839,9 +3913,14 @@ export async function openDocView(opts){
 
   var disposed = false;
   registerCodeBlockMenu();
+  registerCodeBoundaryGuard();
   bindCodeContextMenu();
   bindCodeBar();
-  setTimeout(function(){ if(!disposed) registerCodeBlockMenu(); }, 300);
+  setTimeout(function(){
+    if(disposed) return;
+    registerCodeBlockMenu();
+    registerCodeBoundaryGuard();
+  }, 300);
   finishLoad(true);
   /* 就地编辑传了 bodyInset：等左右留白排进正文再交还视图，换装时文字列已经按阅读态排好 */
   if(typeof opts.bodyInset === "number" && isFinite(opts.bodyInset) && opts.bodyInset >= 0){
@@ -4370,6 +4449,11 @@ export async function openDocView(opts){
       tableDragCancel();
       tableCancelHover();
       clearTimeout(tableSyncTimer);
+      if(codeBoundaryHook){
+        var hookIndex = codeBoundaryHooks.indexOf(codeBoundaryHook);
+        if(hookIndex >= 0) codeBoundaryHooks.splice(hookIndex, 1);
+        codeBoundaryHook = null;
+      }
       clearTimeout(codeBarTimer);
       if(codeBarRaf){ cancelAnimationFrame(codeBarRaf); codeBarRaf = 0; }
       if(codeBarCleanup){ try{ codeBarCleanup(); }catch(e){ /* 忽略 */ } codeBarCleanup = null; }

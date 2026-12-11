@@ -6,8 +6,8 @@
 
 import { API } from "../core/api.js";
 import { attachmentAccept } from "../core/app-limits.js";
-import { dockAssistant, focusAssistantInput, isAssistantBusy, isAssistantDocked, isAssistantEnabled,
-  openAssistantWith, undockAssistant } from "../core/assistant.js";
+import { focusAssistantInput, isAssistantBusy, isAssistantEnabled,
+  openAssistantWith } from "../core/assistant.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize, validateFiles, reportRejected } from "../core/attach-kit.js";
 import { searchInput, searchWrap } from "../core/dom.js";
@@ -170,11 +170,8 @@ function aiQuickHTML(){
       + ' aria-expanded="' + (active ? "true" : "false") + '"'
       + ' title="' + esc(q.prompt) + '">' + esc(q.label) + '</button>';
   }).join("");
-  var on = isAssistantDocked();
   return '<div class="vd-ai-quick" role="group" aria-label="AI 快捷操作">'
-    + '<button class="vd-ai-quick-label vd-ai-dock-toggle" type="button" data-vd-ai-dock'
-    + ' aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "收起 AI 栏" : "展开 AI 栏") + '">'
-    + icon("ai", 12) + ' AI</button>' + chips + '</div>';
+    + '<span class="vd-ai-quick-label">' + icon("ai", 12) + ' AI</span>' + chips + '</div>';
 }
 
 /* ==================== 页内 AI 写操作卡 ====================
@@ -659,48 +656,8 @@ function undoAiInline(){
   });
 }
 
-/* ==================== AI 右栏 ====================
-   宽屏把助手停靠在页面右侧（内容区让出 --ai-dock-w），窄屏仍用右下浮层。
-   dockPref 记用户的开合偏好；工作项页签默认让位给表格，用户点 AI 入口时临时打开。 */
-var dockPref = true;
-var scopeDockForced = false;
-function dockWidthOK(){ return window.matchMedia("(min-width:1280px)").matches; }
-function dockPossible(){
-  return activeView === "version" && !!st.id && !!st.version && isAssistantEnabled() && dockWidthOK();
-}
-function dockDesired(){ return dockPref && dockPossible() && (st.tab !== "scope" || scopeDockForced); }
-function syncDockFrame(){
-  var sec = document.getElementById("view-version");
-  if(sec) sec.classList.toggle("ai-dock-on", isAssistantDocked());
-  var btn = host && host.querySelector("[data-vd-ai-dock]");
-  if(!btn) return;
-  var on = isAssistantDocked();
-  btn.setAttribute("aria-pressed", on ? "true" : "false");
-  btn.title = on ? "收起 AI 栏" : "展开 AI 栏";
-}
-function applyDock(){
-  if(activeView !== "version") return;
-  if(dockDesired()){
-    if(!isAssistantDocked()){
-      var ok = dockAssistant({
-        view: "version",
-        onClose: function(reason){
-          if(reason === "user"){ dockPref = false; scopeDockForced = false; }
-          syncDockFrame();
-        }
-      });
-      if(!ok) return;
-    }
-  }else if(isAssistantDocked()){
-    undockAssistant("auto");
-  }
-  syncDockFrame();
-}
-function setDockPref(on){
-  dockPref = !!on;
-  if(dockPref && st.tab === "scope") scopeDockForced = true;
-  applyDock();
-}
+/* ==================== AI 入口 ====================
+   与其他页面一致：点「问 AI」或快捷问法都只打开右下角浮层，不再在版本页右侧停靠抽屉。 */
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
 function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
@@ -723,6 +680,7 @@ var st = {
   id:"", reqId:"", tab:DEFAULT_TAB, from:"", setId:"",
   seq:0, loading:false, error:"",
   versions:[], version:null, stat:null, phase:null,
+  watch:null,
   tasks:[], milestones:[], cats:[], allDemands:[],
   filters:blankFilters(),
   testFilter:"all",
@@ -918,7 +876,7 @@ function adopt(route){
   st.filters = route.filters;
   if(changed){
     closeHoursSheet();
-    st.version = null; st.stat = null; st.phase = null;
+    st.version = null; st.stat = null; st.phase = null; st.watch = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
     clearCmtFiles();
@@ -981,7 +939,9 @@ function load(){
         API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }),
         API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
         API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
-        API.get("/api/categories", { project: reqId }).catch(function(){ return []; })
+        API.get("/api/categories", { project: reqId }).catch(function(){ return []; }),
+        /* 关注状态是个人关系，读取失败不阻塞版本主体 */
+        API.get("/api/versions/" + encodeURIComponent(st.id) + "/watch").catch(function(){ return null; })
       ]);
     }).then(function(rs){
       if(!rs || !alive(current) || st.reqId !== reqId) return;
@@ -990,6 +950,7 @@ function load(){
       st.phase = rs[2] || null;
       st.milestones = rs[3] || [];
       st.cats = rs[4] || [];
+      st.watch = rs[5] || null;
       st.tasks = scopeTasks(rs[1] || [], stats.versions || []);
       st.loading = false;
       if(!st.version && !st.stat){
@@ -1196,6 +1157,20 @@ function reload(){
   extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   load();
 }
+/* 关注 / 取消关注：只写自己，响应返回最新的关注人数 */
+function toggleWatch(){
+  if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
+  var watching = !!(st.watch && st.watch.watching);
+  var url = "/api/versions/" + encodeURIComponent(st.id) + "/watch";
+  var req = watching ? API.del(url) : API.post(url, {});
+  req.then(function(res){
+    st.watch = res || null;
+    renderAll();
+    toast(watching ? "已取消关注" : "已关注，版本有变化会通知你", "fs");
+  }).catch(function(ex){
+    toast(ex.message || "关注操作失败", "bad");
+  });
+}
 
 /* ==================== 渲染骨架 ==================== */
 
@@ -1219,7 +1194,6 @@ function restoreFocus(mark){
 }
 function renderAll(){
   if(!host) return;
-  applyDock();
   if(!st.id){ paintPicker(); return; }
   if(st.loading && !st.version && !st.stat){
     host.innerHTML = headSkeleton() + '<div class="vd-body">' + UI.skeletonCards(3) + '</div>';
@@ -1386,6 +1360,12 @@ function headHTML(){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
     if(canPublish || addKind === "items") actions.push('<button class="btn sm" type="button" data-vd-tool="tasks">管理范围</button>');
   }
+  var watchOn = !!(st.watch && st.watch.watching);
+  var watchCount = st.watch ? num(st.watch.count) : 0;
+  actions.push('<button class="btn sm ghost vd-watch' + (watchOn ? " on" : "") + '" type="button" data-vd-watch'
+    + ' aria-pressed="' + (watchOn ? "true" : "false") + '" title="'
+    + esc((watchOn ? "取消关注；" : "关注后版本范围变化、发布与逾期提醒会通知你；") + watchCount + " 人已关注")
+    + '">' + icon("star", 13) + (watchOn ? ' 已关注' : ' 关注') + '</button>');
   actions.push('<button class="btn sm ghost" type="button" data-vd-remind title="到点提醒自己或同事">'
     + icon("bell", 13) + ' 提醒</button>');
   actions.push('<button class="btn sm" type="button" data-ai-open title="用 AI 分析这个版本，或创建、修改工作项">'
@@ -3096,12 +3076,12 @@ function candidatePanelHTML(){
       + '<td><span class="tag ' + (d.status === "pass" ? "tag-success" : "ghost") + '">' + esc(demandStatusName(d.status)) + '</span></td>'
       + '<td>' + esc(d.priority || "—") + '</td>'
       + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
-      + '<td class="num vd-rel-cell">' + (canEdit
+      + '<td class="vd-rel-cell">' + (canEdit
         ? '<button class="btn sm" type="button" data-vd-uncandidate="' + esc(d.id) + '" title="不再把该需求列入本版本">移出候选</button>'
         : '<span class="vd-muted">—</span>') + '</td></tr>';
   }).join("");
   return panel("版本候选", '<span class="meta-right">' + rows.length + ' 项 · 待评审，未计入版本范围</span>',
-    tableWrap('<th>需求</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">操作</th>', body)
+    tableWrap('<th>需求</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th>操作</th>', body)
     + '<p class="foot-note">候选只是「计划放到本版本」的意向，评审通过并正式排期后才计入版本范围与发布检查。</p>');
 }
 function demandsPanelHTML(){
@@ -3156,7 +3136,7 @@ function planLocalTaskCount(p){
 }
 function planCheckText(p){
   if(p.status === "draft") return "草稿：尚未做就绪检查";
-  if(p.status === "ready") return "就绪：内容与环境已锁定";
+  if(p.status === "ready") return "就绪：内容与环境已锁定；需交付项目全部发布后自动收口";
   if(p.status === "completed") return "已完成：由发布记录自动收口";
   return "已取消：不再执行";
 }
@@ -3169,6 +3149,9 @@ function planCardHTML(p){
   var canRecord = st.version && st.version.canPublish === true
     && p.status !== "completed" && p.status !== "canceled";
   var acts = (canRecord ? '<button class="btn sm primary" type="button" data-vd-record-plan="' + esc(p.id) + '">记录发布</button>' : "")
+    + (p.status === "ready" && st.version && st.version.canManageReleasePlan === true
+      ? '<button class="btn sm ghost" type="button" data-vd-plan-complete="' + esc(p.id)
+        + '" title="发布事实都已成立、但计划仍停在就绪时，复核计划内版本并收口">按事实收口</button>' : "")
     + '<button class="btn sm ghost" type="button" data-vd-tool="plan" title="在发布工作区查看与调整该计划">管理计划</button>';
   return '<article class="vd-plan-card' + (p.status === "completed" ? " is-done" : "") + '">'
     + '<div class="vd-plan-top"><b>' + esc(planDisplayName(p)) + '</b>'
@@ -3182,7 +3165,11 @@ function planCardHTML(p){
     + planLocalTaskCount(p) + ' 项工作项'
     + (planOwnerName(p) ? ' · 执行人 ' + esc(planOwnerName(p)) : "")
     + '</div>'
-    + '<div class="vd-plan-sub">' + esc(vnames.join(" · ") || versionName()) + ' · ' + esc(planCheckText(p)) + '</div>'
+    + '<div class="vd-plan-sub">' + esc(vnames.join(" · ") || versionName()) + ' · ' + esc(planCheckText(p))
+    + (p.status === "ready" && st.version && st.version.canManageReleasePlan === true
+      ? ' · <button class="link-btn" type="button" data-vd-plan-cancel="' + esc(p.id)
+        + '" title="取消后计划不再执行，也不会再被实际记录引用；需要填写原因">取消计划</button>' : "")
+    + '</div>'
     + (versions > 1 && released > 0 && released < versions
       ? '<div class="vd-plan-note">已发 ' + released + "/" + versions + ' 个版本，其余版本发布后自动收口</div>'
       : "")
@@ -4507,6 +4494,47 @@ function openRecordPage(planId){
     m.openRecordPage({ versionId:id, reqId:reqId, planId:planId || "" });
   }).catch(function(ex){ toast(ex.message || "打不开记录发布页", "bad"); });
 }
+/* 计划停在就绪但发布事实已经成立（如零工作项覆盖项目、旧规则遗留）时的兜底收口 */
+function completePlanFromFacts(planId){
+  var id = st.id;
+  if(!id || !planId) return;
+  UI.showConfirm({
+    title:"按已成立事实收口",
+    msg:"系统将复核计划内每个版本：只有全部版本都已完成需交付项目的生产发布，才把计划收口为「已完成」；否则会列出还缺哪个版本。",
+    okText:"复核并收口"
+  }).then(function(ok){
+    if(!ok) return;
+    API.post("/api/versions/" + encodeURIComponent(id) + "/release-plans/" + encodeURIComponent(planId) + "/complete", {})
+      .then(function(){
+        toast("计划已按已成立事实收口", "fs");
+        reload();
+      }).catch(function(ex){ toast(ex && ex.message || "收口失败", "bad"); });
+  });
+}
+/* 就绪计划取消：给版本页一条退出路径，避免计划卡住后只能跳到发布工作区处理 */
+function cancelPlanFromVersion(planId){
+  var id = st.id;
+  var p = ((extra.plans && extra.plans.rows) || []).filter(function(x){ return x && x.id === planId; })[0];
+  if(!id || !p) return;
+  UI.showPrompt({
+    title:"取消发布计划",
+    desc:"取消后计划不再执行，也不会再被实际记录引用；已自动排入的需求会退回「已通过」。请写明取消原因。",
+    label:"取消原因（必填）", required:true, multiline:true, maxLength:500, okText:"取消计划"
+  }).then(function(reason){
+    if(reason == null) return;
+    API.put("/api/versions/" + encodeURIComponent(id) + "/release-plan", {
+      id:p.id, revision:p.revision, name:p.name || null,
+      versionIds:p.versionIds || [], plannedTaskIds:p.plannedTaskIds || [],
+      environment:p.environment, targetKeys:p.targetKeys || [], coverage:p.coverage,
+      plannedAt:p.plannedAt || null, ownerUserId:p.ownerUserId || null,
+      notes:p.notes || null, risks:p.risks || null,
+      status:"canceled", reason:reason
+    }).then(function(){
+      toast("发布计划已取消", "fs");
+      reload();
+    }).catch(function(ex){ toast(ex && ex.message || "取消计划失败", "bad"); });
+  });
+}
 /* 概览起步卡第 3 步：直接进入 4 步向导，并预选当前版本 */
 function openPlanWizard(){
   var id = st.id;
@@ -5332,8 +5360,6 @@ function jumpBoard(){
 function setTab(key){
   if(TAB_KEYS.indexOf(key) === -1 || key === st.tab) return;
   st.tab = key;
-  /* 工作项列表页签默认给表格让宽；临时打开只对本次停留有效 */
-  scopeDockForced = false;
   syncRoute(true);
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
      关联文档同样只在进需求页签时取；评论正文同样等到进页签再取 */
@@ -5392,19 +5418,12 @@ function wire(){
     extra.coverage.rows = null;
     fetchSide("coverage", st.seq, sideCoverageReq);
   });
-  /* 跨过 1280 宽度时切换停靠/浮层，不必刷新页面 */
-  window.addEventListener("resize", function(){
-    if(activeView === "version") applyDock();
-  });
   host.addEventListener("click", function(e){
     if(e.target.closest("[data-vd-back]")){ backToVersions(); return; }
     if(e.target.closest("[data-vd-refresh]")){ reload(); return; }
-    /* 页头「问 AI」与全局面板同源：宽屏先展开右栏，再交给助手取焦点 */
+    /* 页头「问 AI」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
       if(!isAssistantEnabled()) return;
-      dockPref = true;
-      if(st.tab === "scope") scopeDockForced = true;
-      applyDock();
       openAssistantWith("");
       focusAssistantInput();
       e.stopPropagation();
@@ -5544,10 +5563,6 @@ function wire(){
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
       if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
-      /* 宽屏优先停靠到右栏，草稿也在栏内确认；窄屏/移动端仍走右下浮层 */
-      dockPref = true;
-      if(st.tab === "scope") scopeDockForced = true;
-      applyDock();
       /* 回答还在流式输出时再点入口：说明原因，别静默吞掉这次点击 */
       if(isAssistantBusy()){
         toast("助手正在回答，等这一轮结束后再继续", "warn");
@@ -5555,11 +5570,6 @@ function wire(){
       }
       openAssistantWith(aiQuick.getAttribute("data-vd-ai-quick"), { send:true });
       focusAssistantInput();
-      return;
-    }
-    if(e.target.closest("[data-vd-ai-dock]")){
-      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
-      setDockPref(!isAssistantDocked());
       return;
     }
     var tab = e.target.closest("[data-vd-tab]");
@@ -5577,6 +5587,8 @@ function wire(){
       if(meta){ st.filters[meta.field] = ""; applyFilters(); }
       return;
     }
+    /* 版本关注：个人关系，不进入相关人员名单；有变化时与相关人合并去重后通知 */
+    if(e.target.closest("[data-vd-watch]")){ toggleWatch(); return; }
     /* 版本提醒走通用对象提醒：版本作为目标注册在服务端，收件人受项目可见性约束 */
     if(e.target.closest("[data-vd-remind]")){
       if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
@@ -5593,6 +5605,10 @@ function wire(){
     if(relChip){ st.relChip = relChip.getAttribute("data-vd-rel-chip"); renderAll(); return; }
     var recPlan = e.target.closest("[data-vd-record-plan]");
     if(recPlan){ openRecordPage(recPlan.getAttribute("data-vd-record-plan")); return; }
+    var completePlan = e.target.closest("[data-vd-plan-complete]");
+    if(completePlan){ completePlanFromFacts(completePlan.getAttribute("data-vd-plan-complete")); return; }
+    var cancelPlan = e.target.closest("[data-vd-plan-cancel]");
+    if(cancelPlan){ cancelPlanFromVersion(cancelPlan.getAttribute("data-vd-plan-cancel")); return; }
     if(e.target.closest("[data-vd-all-plans]")){
       /* 带上版本，目标页只列覆盖该版本的计划；不带参数会丢掉用户刚从哪来的上下文 */
       var plansHash = "#/release?versionId=" + encodeURIComponent(st.id)

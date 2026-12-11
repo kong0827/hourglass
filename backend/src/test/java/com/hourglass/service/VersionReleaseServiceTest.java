@@ -760,6 +760,135 @@ class VersionReleaseServiceTest {
         verify(mapper).reopenPlan("W", saved.getId(), 0L);
     }
 
+    @Test void completeFromFactsSettlesReadyPlanOnceVersionFactsHold() {
+        VersionReleasePlan saved = plan("production");
+        clearInvocations(mapper);
+        when(versions.isVersionEffectivelyReleased("W", "V")).thenReturn(true);
+        LocalDateTime releasedAt = LocalDateTime.of(2026, 12, 10, 0, 0);
+        when(versions.selectEffectiveReleasedAt("W", "V")).thenReturn(releasedAt);
+
+        VersionReleasePlan completed = service.completeFromFacts("U", "W", "V", saved.getId(), "按事实收口");
+
+        assertEquals("completed", completed.getStatus());
+        verify(mapper).completePlan("W", saved.getId(), 0L);
+        verify(mapper).deleteAutoDemands("W", saved.getId());
+        verify(versions).markReleased("W", "V", releasedAt);
+        org.mockito.ArgumentCaptor<String> actions = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(mapper, times(2)).insertLog(eq("W"), eq("V"), actions.capture(), eq("U"), any(), any());
+        assertEquals(Arrays.asList("release", "plan_complete"), actions.getAllValues());
+    }
+
+    @Test void completeFromFactsRejectsPlanWhileAnyVersionStillUndelivered() {
+        VersionReleasePlan saved = plan("production");
+        when(versions.isVersionEffectivelyReleased("W", "V")).thenReturn(false);
+
+        AppException e = assertThrows(AppException.class,
+                () -> service.completeFromFacts("U", "W", "V", saved.getId(), null));
+
+        assertEquals(422, e.getCode());
+        assertTrue(e.getMessage().contains("未完成全部需交付项目"));
+        verify(mapper, never()).completePlan(anyString(), anyString(), anyLong());
+        verify(versions, never()).markReleased(anyString(), anyString(), any());
+    }
+
+    @Test void zeroTaskCoverageProjectDoesNotBlockPreviewOrCompletion() {
+        /* 计划覆盖了没有工作项的项目：旧规则把它当成「未交付」，计划永远停在就绪 */
+        VersionReleasePlan saved = plan("production");
+        injectCoverage(
+                coverageView("P", "Project", 2, 2, 0),
+                coverageView("P2", "Other", 0, 0, 0));
+        when(versions.isVersionEffectivelyReleased("W", "V")).thenReturn(true);
+
+        ReleasePreviewResponse preview = service.preview("U", "W", "V", request(saved, "zero-task"));
+
+        assertFalse(preview.isPartialRelease());
+        assertFalse(preview.isRequiresDeviationReason());
+        assertEquals(Collections.singletonList("P"), preview.getReleaseProjectIds());
+        assertTrue(preview.getNotices().stream()
+                .anyMatch(n -> n.contains("Other") && n.contains("不参与发布收口")));
+
+        VersionReleasePlan completed = service.completeFromFacts("U", "W", "V", saved.getId(), null);
+        assertEquals("completed", completed.getStatus());
+    }
+
+    @Test void missingDeliverableCoverageProjectRequiresReasonAndNamesProject() {
+        VersionReleasePlan saved = plan("production");
+        injectCoverage(
+                coverageView("P", "Project", 2, 2, 0),
+                coverageView("P2", "Other", 1, 1, 0));
+        ReleaseConfirmRequest r = request(saved, "coverage-gap");
+
+        ReleasePreviewResponse preview = service.preview("U", "W", "V", r);
+        assertTrue(preview.isPartialRelease());
+        assertTrue(preview.isRequiresDeviationReason());
+        assertTrue(preview.getWarnings().stream().anyMatch(w ->
+                w.contains("未覆盖全部需交付项目") && w.contains("Other") && w.contains("本次未包含发布")));
+
+        r.setPlanRevision(preview.getPlanRevision());
+        r.setScopeToken(preview.getScopeToken());
+        AppException e = assertThrows(AppException.class, () -> service.confirm("U", "W", "V", r));
+        assertEquals(422, e.getCode());
+        assertTrue(e.getMessage().contains("Other") && e.getMessage().contains("本次未包含发布"));
+    }
+
+    @Test void releaseFactsSqlOnlySettlesCoverageProjectsThatHaveWorkItems() throws Exception {
+        String effective = mapperSql("ProjectVersionMapper.xml",
+                "com.hourglass.mapper.ProjectVersionMapper.isVersionEffectivelyReleased");
+        /* 两个交付判定投影 + 一个发布事实判定，三处都必须限定「该项目有有效工作项」 */
+        assertEquals(3, effective.split("INNER JOIN task t", -1).length - 1);
+        assertTrue(effective.contains("t.req_id = cov.project_id"));
+        assertTrue(effective.contains("NOT EXISTS ( SELECT 1 FROM version_release vr"));
+
+        String releasedAt = mapperSql("ProjectVersionMapper.xml",
+                "com.hourglass.mapper.ProjectVersionMapper.selectEffectiveReleasedAt");
+        assertTrue(releasedAt.contains("CAST(MAX(vr.published_on) AS DATETIME)"));
+        assertTrue(releasedAt.contains("cov.project_id = t.req_id"));
+
+        String views = mapperSql("VersionProjectMapper.xml",
+                "com.hourglass.mapper.VersionProjectMapper.selectCoverageViews");
+        /* 零工作项覆盖项目直接视为已交付，版本状态不再长期显示「部分发布」 */
+        assertTrue(views.contains("OR NOT EXISTS"));
+        assertTrue(views.contains("AS released"));
+    }
+
+    private String mapperSql(String resource, String statement) throws Exception {
+        org.apache.ibatis.session.Configuration configuration = new org.apache.ibatis.session.Configuration();
+        configuration.getTypeAliasRegistry().registerAliases("com.hourglass.entity");
+        try (java.io.InputStream xml = getClass().getClassLoader().getResourceAsStream("mapper/" + resource)) {
+            assertNotNull(xml, resource);
+            new org.apache.ibatis.builder.xml.XMLMapperBuilder(xml, configuration, "mapper/" + resource,
+                    configuration.getSqlFragments()).parse();
+        }
+        Map<String, Object> params = new HashMap<String, Object>();
+        params.put("workspaceId", "W");
+        params.put("versionId", "V");
+        params.put("versionIds", Collections.singletonList("V"));
+        return configuration.getMappedStatement(statement).getBoundSql(params).getSql()
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    private void injectCoverage(com.hourglass.dto.VersionCoverageView... views) {
+        VersionProjectMapper coverage = mock(VersionProjectMapper.class);
+        List<String> projectIds = new ArrayList<String>();
+        for (com.hourglass.dto.VersionCoverageView view : views) projectIds.add(view.getProjectId());
+        when(coverage.selectProjectIds("W", "V")).thenReturn(projectIds);
+        when(coverage.selectCoverageViews(eq("W"), anyList())).thenReturn(Arrays.asList(views));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "versionProjects", coverage);
+    }
+
+    private static com.hourglass.dto.VersionCoverageView coverageView(String projectId, String name,
+                                                                     int tasks, int done, int blocked) {
+        com.hourglass.dto.VersionCoverageView view = new com.hourglass.dto.VersionCoverageView();
+        view.setVersionId("V");
+        view.setProjectId(projectId);
+        view.setProjectName(name);
+        view.setTaskCount(tasks);
+        view.setDoneCount(done);
+        view.setBlockedCount(blocked);
+        view.setReleased(false);
+        return view;
+    }
+
     @Test void planTaskOptionsReturnsUnionOfSelectedVersions() {
         ProjectVersion second = new ProjectVersion(); second.setId("V2"); second.setWorkspaceId("W"); second.setReqId("P2");
         second.setName("2.0"); versionObjects.put("V2", second);

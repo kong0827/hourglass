@@ -18,6 +18,7 @@ import { UI, esc, toast } from "../core/ui.js";
 import { avatarColor, avatarColorIndex, fmtTs, initial, pad2 } from "../lib/format.js";
 import { loadMemberLabelOptions } from "../lib/member-labels.js";
 import { peopleGroupMode, setPeopleGroupMode } from "../lib/people-prefs.js";
+import { DEM_LOG_MERGE_DEFAULT_MIN, demLogMergeMinutes, setDemLogMergeMinutes } from "../lib/dem-log-prefs.js";
 import { renderProfile as renderWeComProfile } from "../lib/wecom.js";
 import { loadBoard } from "./board.js";
 import { saveWorkspaceHandoff, clearWorkspaceHandoff } from "./mine.js";
@@ -70,6 +71,7 @@ function enterProfileView(){
   renderWeComProfile();
   syncAssistantPref();
   if($("mePeopleGroup")) $("mePeopleGroup").checked = peopleGroupMode() === "company";
+  if($("meDemLogMin")) $("meDemLogMin").value = String(demLogMergeMinutes());
 }
 /* 公司与岗位：空间级展示属性。个人空间不展示；查看者只读；非查看者可改自己。 */
 var meOrgBaseline = { companyName: "", jobTitle: "" };
@@ -182,7 +184,7 @@ var NOTIFY_EVENTS = {
   task_updated: ["工作项变更与提醒", "我负责的工作项字段变更、移列、移入回收站或恢复"],
   demand_status: ["需求与版本动态", "我提交的需求、负责的文档与分支状态变化，或所在版本发布/删除"],
   demand_watch: ["我关注的需求", "关注的需求状态流转、内容编辑、行内优先级/期望交付调整或新评论"],
-  version_watch: ["我参与的版本", "作为版本相关人员收到范围变化、发布、逾期提醒与手动催办；负责人/提测收件人/手动加入的人都算"],
+  version_watch: ["我关注的版本", "关注版本后收到范围变化、发布与逾期提醒；负责人/提测收件人/手动加入的相关人员也走这里，同一事件只推一次"],
   test_plan_assigned: ["测试计划指派", "被指派为测试计划的执行人，或执行人变更为我"],
   version_test_submission: ["版本提测", "被通知某版本发起新一轮提测；站内消息可直达版本「测试」页签接收"],
   case_review: ["用例评审", "被提名为待评审时通知项目负责人，评审通过或被驳回时通知用例创建人"],
@@ -516,6 +518,16 @@ $("meNameSave") && $("meNameSave").addEventListener("click", function(){
 if($("mePeopleGroup")) $("mePeopleGroup").addEventListener("change", function(e){
   var mode = setPeopleGroupMode(e.target.checked ? "company" : "flat");
   toast(mode === "company" ? "人员浮层已改为按公司分组" : "人员浮层已改为平铺显示", "fs");
+});
+if($("meDemLogMin")) $("meDemLogMin").addEventListener("change", function(e){
+  var min = setDemLogMergeMinutes(e.target.value);
+  e.target.value = String(min);
+  toast(min === 0 ? "需求记录不再合并，逐条显示" : "需求记录合并间隔已改为 " + min + " 分钟", "fs");
+});
+if($("meDemLogReset")) $("meDemLogReset").addEventListener("click", function(){
+  var min = setDemLogMergeMinutes(DEM_LOG_MERGE_DEFAULT_MIN);
+  if($("meDemLogMin")) $("meDemLogMin").value = String(min);
+  toast("已恢复默认：合并间隔 " + min + " 分钟", "fs");
 });
 $("meTimerSave") && $("meTimerSave").addEventListener("click", function(){
   if(!rt.currentUser) return;

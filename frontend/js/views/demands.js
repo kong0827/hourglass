@@ -22,6 +22,7 @@ import { mountDemandGovernance } from "../core/governance.js";
 import { icon } from "../core/icons.js";
 import { isMobile } from "../core/layout.js";
 import { listDensitySegHTML } from "../core/list-density.js";
+import { demLogMergeMinutes } from "../lib/dem-log-prefs.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { MOBILE_APPROVALS } from "../core/mobile-rules.js";
 import { mountSingleScope, openProjectScope } from "../core/project-scope-selector.js";
@@ -6720,10 +6721,60 @@ function demandLogItemHTML(l){
   }).join("；");
   var notes = (note ? '<span class="dem-log-note">' + esc(note) + '</span>' : '')
     + (change ? '<span class="dem-log-note">' + esc(change) + '</span>' : '');
+  var merged = l.count > 1
+    ? '<span class="dem-log-merged" title="同一人相邻保存间隔不超过 ' + demLogMergeMinutes() + ' 分钟的连续编辑已合并">连续编辑 ' + l.count + ' 次</span>'
+    : "";
   return '<li><span class="dem-log-ts">' + esc(fmtTs(l.createdAt) || "—") + '</span>'
     + '<span class="dem-log-main"><b>' + esc(DEM_LOG_ACTIONS[l.action] || l.action || "") + '</b>'
     + (l.operatorName || l.operator ? '<span class="dem-log-op">' + esc(l.operatorName || l.operator) + '</span>' : '')
-    + notes + '</span></li>';
+    + merged + notes + '</span></li>';
+}
+/* 同一人在合并窗口内的连续保存合并成一条：描述、验收常分几次改完，
+   逐次落一行会把时间轴淹掉（11:21–11:27 连出 6 条「编辑需求」）。
+   窗口在「个人设置 → 外观 → 需求记录」调整，默认 1 分钟，0 表示不合并；
+   按相邻两次保存的间隔判断，日志按 id 倒序，只并相邻的 update；
+   通过/撤回评审等其他动作天然打断合并。 */
+function demLogMs(log){
+  var t = new Date(log && log.createdAt).getTime();
+  return isNaN(t) ? 0 : t;
+}
+function demLogChangeData(log){
+  if(!log || !log.changeData) return null;
+  if(typeof log.changeData !== "string") return log.changeData;
+  try{ return JSON.parse(log.changeData); }catch(e){ return null; }
+}
+function demandGroupLogs(logs){
+  var windowMs = demLogMergeMinutes() * 60 * 1000;
+  var out = [];
+  (logs || []).forEach(function(l){
+    var g = out.length ? out[out.length - 1] : null;
+    var t = demLogMs(l);
+    if(windowMs > 0 && g && g.action === "update" && l.action === "update"
+        && g.operator && g.operator === l.operator
+        && (g.oldestMs - t) <= windowMs){
+      g.count++;
+      g.oldestMs = t || g.oldestMs;
+      if(l.note) g.notes.push(l.note);
+      /* 净变化取最早一次保存前、最后一次保存后；纯附件记录没有快照，跳过 */
+      var data = demLogChangeData(l);
+      if(data){
+        g.before = data.before || g.before;
+        g.after = g.after || data.after;
+      }
+      return;
+    }
+    var d = demLogChangeData(l);
+    out.push({
+      action:l.action, operator:l.operator, operatorName:l.operatorName, createdAt:l.createdAt,
+      newestMs:t, oldestMs:t, count:1, notes:l.note ? [l.note] : [],
+      before:d ? d.before : null, after:d ? d.after : null
+    });
+  });
+  out.forEach(function(g){
+    g.note = g.notes.join("；");
+    g.changeData = (g.before || g.after) ? JSON.stringify({ before:g.before, after:g.after }) : null;
+  });
+  return out;
 }
 /* ---------- 需求详情：与工作项共用「右侧抽屉 + 四页签 + 单一状态入口」 ---------- */
 function demandStatusDot(status){
@@ -8892,12 +8943,13 @@ function renderDemandDetail(d, opts){
   loadDemandOverviewComments(layer, id);
   loadDemandWatch(layer, id);
   API.getAllPages("/api/demands/" + encodeURIComponent(id) + "/logs").then(function(logs){
+    var grouped = demandGroupLogs(logs);
     var ul = layer.querySelector("#demLogs");
     var recent = layer.querySelector("#demandRecentLogs");
     var count = layer.querySelector("#tabRecordCount");
-    if(count) count.textContent = logs.length ? String(logs.length) : "";
-    if(ul) ul.innerHTML = logs.length ? logs.map(demandLogItemHTML).join("") : '<li class="foot-note">暂无流转记录</li>';
-    if(recent) recent.innerHTML = logs.length ? logs.slice(0, 2).map(demandLogItemHTML).join("") : '<li class="read-empty">暂无记录</li>';
+    if(count) count.textContent = grouped.length ? String(grouped.length) : "";
+    if(ul) ul.innerHTML = grouped.length ? grouped.map(demandLogItemHTML).join("") : '<li class="foot-note">暂无流转记录</li>';
+    if(recent) recent.innerHTML = grouped.length ? grouped.slice(0, 2).map(demandLogItemHTML).join("") : '<li class="read-empty">暂无记录</li>';
   }).catch(function(){
     var ul = layer.querySelector("#demLogs");
     if(ul) ul.innerHTML = '<li class="foot-note">时间线加载失败</li>';

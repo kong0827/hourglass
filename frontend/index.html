@@ -1427,7 +1427,17 @@
                   <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M8 4v12"/><path d="m12.4 7.8-2.2 2.2 2.2 2.2"/></svg>
                 </button>
               </div>
+              <div class="rsp-tools" id="reqDocTreeTools">
+                <div class="rsp-search" id="reqDocTreeSearchWrap">
+                  <span class="rsp-search-ic" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.8" cy="8.8" r="5.4"/><path d="M12.9 12.9 17 17"/></svg></span>
+                  <input id="reqDocTreeSearch" type="search" placeholder="搜索文档、分类、项目、项目集…" autocomplete="off" aria-label="搜索文档、分类、项目与项目集">
+                  <kbd class="rsp-kbd" aria-hidden="true">/</kbd>
+                  <button class="rsp-search-x" type="button" data-rsp-search-clear aria-label="清除搜索" title="清除搜索" hidden><svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l14 14M17 3 3 17"/></svg></button>
+                </div>
+                <div class="rsp-search-sum" id="reqDocTreeSum" aria-live="polite" hidden></div>
+              </div>
               <div class="rsp-tree" id="reqDocSplitTree"></div>
+              <div class="rs-tree-foot" id="reqDocTreeFoot" role="group" aria-label="目录展开控制" hidden></div>
               <div class="rsp-outline" id="reqDocSplitOutline" hidden></div>
             </div>
             <button class="rsp-rail" id="reqDocTreeRail" type="button" data-rsp-rail aria-label="展开目录面板" title="展开目录">
@@ -4033,7 +4043,7 @@
                 <span>空间角色</span>
                 <span>项目权限 <span class="tiny" id="thAccessHint">（点击调整）</span></span>
                 <span title="项目角色只用于展示与分组，不改变任何权限">项目角色 <span class="tiny" id="thTitleHint">（仅展示）</span></span>
-                <span class="right">操作</span>
+                <span>操作</span>
               </div>
               <div class="member-list" id="wsMemberList"></div>
               <datalist id="memberDeptOptions"></datalist>
@@ -4952,6 +4962,25 @@
                 <div class="set-actions">
                   <button class="btn ghost" type="button" id="meFfReset">恢复默认</button>
                   <span class="foot-note">默认开启。宜忌按日期轮换，具体内容按你的待办与本机时间计算；一条签每天只选一次，次日 00:00 换新。</span>
+                </div>
+              </div>
+
+              <div class="ss-sec" id="me-demlog">
+                <div class="ss-sec-head">
+                  <h4>需求记录</h4>
+                  <span>只影响时间轴展示 · 保存在本机</span>
+                </div>
+                <p class="set-hint">同一人在短时间内连续保存需求（含上传附件）会合并成一条「连续编辑 N 次」，描述和验收分几次写也不会刷屏；日志本身与其他人看到的记录不受影响。</p>
+                <div class="ss-row">
+                  <div class="ss-lb">合并时间间隔<small>相邻两次保存的间隔不超过该值才合并；0 表示不合并</small></div>
+                  <div class="ss-ctl">
+                    <input class="ss-time" type="number" id="meDemLogMin" min="0" max="60" step="1" inputmode="numeric" aria-label="记录合并时间间隔（分钟）" />
+                    <span class="ss-time-hint">分钟 · 默认 1</span>
+                  </div>
+                </div>
+                <div class="set-actions">
+                  <button class="btn ghost" type="button" id="meDemLogReset">恢复默认</button>
+                  <span class="foot-note">只在本机保存，换设备或清缓存后回到 1 分钟；记录的时间点取合并后的最新一次保存。</span>
                 </div>
               </div>
             </div>

@@ -90,6 +90,9 @@ public class VersionReleaseService {
     /** 发布提醒除随发工作项负责人外，还覆盖手动名单与提测收件人：权限收口在服务侧 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMembers;
+    /** 自关注人：与负责人、手动名单、提测收件人合并去重，同一人只收一条 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionWatchMapper versionWatches;
     /** 项目集级版本：覆盖项目与单次发布实际覆盖项目；缺省时按旧口径只视为版本所属项目。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionProjectMapper versionProjects;
@@ -316,6 +319,64 @@ public class VersionReleaseService {
         }
         for (String planVersionId : plan.getVersionIds()) {
             log(userId, workspaceId, planVersionId, "plan_reopen", reason, "completed", "ready");
+        }
+        return mapper.selectPlan(workspaceId, planId);
+    }
+
+    /**
+     * 按已成立事实收口计划：发布事实已经全部成立、但计划因历史规则（如零工作项覆盖项目）
+     * 或记录早于收口逻辑而停在就绪时使用。只处理就绪计划；逐个版本复核交付事实，
+     * 全部版本都已完成需交付项目的发布才完成计划，并补写版本的发布状态与发布日。
+     */
+    @Transactional
+    public VersionReleasePlan completeFromFacts(String userId, String workspaceId, String versionId,
+                                                String planId, String reasonRaw) {
+        ProjectVersion version = requireVersion(userId, workspaceId, versionId);
+        permissions.assertManageRelease(userId, workspaceId, version.getReqId());
+        scopeLock.lockProjects(workspaceId, version.getReqId());
+        ProjectVersion current = requireVersionForUpdate(userId, workspaceId, versionId);
+        permissions.assertManageReleaseForUpdate(userId, workspaceId, current.getReqId());
+        VersionReleasePlan plan = mapper.selectPlanForUpdate(workspaceId, planId);
+        if (plan == null) throw AppException.notFound("发布计划不存在");
+        hydratePlan(workspaceId, plan);
+        if (!plan.getVersionIds().contains(versionId)) {
+            throw AppException.notFound("发布计划不存在或不属于该版本");
+        }
+        if (!"ready".equals(plan.getStatus())) {
+            throw new AppException(422, "只有就绪计划可以按已成立事实收口");
+        }
+        List<String> unreleased = new ArrayList<String>();
+        for (PlanVersionRow row : plan.getVersions()) {
+            if (!versionMapper.isVersionEffectivelyReleased(workspaceId, row.getVersionId())) {
+                unreleased.add(row.getVersionName() == null ? row.getVersionId() : row.getVersionName());
+            }
+        }
+        if (!unreleased.isEmpty()) {
+            throw new AppException(422, "计划内仍有版本未完成全部需交付项目的发布："
+                    + String.join("、", unreleased) + "；请先补发后再收口");
+        }
+        if (mapper.completePlan(workspaceId, planId, plan.getRevision()) != 1) {
+            throw new AppException(409, "计划状态写入冲突，请刷新后重试");
+        }
+        mapper.deleteAutoDemands(workspaceId, planId);
+        String reason = Texts.trimToNull(reasonRaw);
+        for (PlanVersionRow row : plan.getVersions()) {
+            String planVersionId = row.getVersionId();
+            ProjectVersion planVersion = versionMapper.selectById(planVersionId);
+            if (planVersion != null && ("planned".equals(planVersion.getStatus()) || "active".equals(planVersion.getStatus()))) {
+                java.time.LocalDateTime releasedAt = versionMapper.selectEffectiveReleasedAt(workspaceId, planVersionId);
+                if (releasedAt == null) releasedAt = LocalDate.now(ZoneId.systemDefault()).atStartOfDay();
+                if (versionMapper.markReleased(workspaceId, planVersionId, releasedAt) == 1) {
+                    Map<String, Object> before = new LinkedHashMap<String, Object>();
+                    before.put("status", planVersion.getStatus());
+                    Map<String, Object> after = new LinkedHashMap<String, Object>();
+                    after.put("status", "released");
+                    after.put("releasedAt", releasedAt.toLocalDate().toString());
+                    log(userId, workspaceId, planVersionId, "release", reason, before, after);
+                }
+            }
+            log(userId, workspaceId, planVersionId, "plan_complete",
+                    reason == null ? "按已成立事实收口" : reason, "ready", "completed");
         }
         return mapper.selectPlan(workspaceId, planId);
     }
@@ -1210,7 +1271,7 @@ public class VersionReleaseService {
         response.setWarnings(c.warnings);
         response.setNotices(c.notices);
         response.setReleaseProjectIds(c.releaseProjectIds);
-        response.setPartialRelease(c.releaseProjectIds.size() < c.coverageProjectIds.size());
+        response.setPartialRelease(!c.releaseProjectIds.containsAll(c.deliverableCoverageProjectIds));
         if (versionProjects != null) {
             response.setCoverageProjects(versionProjects.selectCoverageViews(workspaceId, Collections.singletonList(versionId)));
         }
@@ -1252,7 +1313,9 @@ public class VersionReleaseService {
         if (c.scopeDeviation && request.getDeviationReason() == null) throw new AppException(422, "计划或任务版本偏离必须说明原因");
         /* 部分发布或含未就绪项目仍允许记录事实，但必须留下偏差原因 */
         if (success && c.coverageDeviation && request.getDeviationReason() == null) {
-            throw new AppException(422, "部分发布或含未就绪项目，请填写偏差原因");
+            String gap = coverageGapText(c);
+            throw new AppException(422, "本次未覆盖全部需交付项目"
+                    + (gap.isEmpty() ? "" : "：" + gap) + "，请填写偏差原因");
         }
         if (success && request.getActualTaskIds().isEmpty()) throw new AppException(422, "成功记录必须明确选择实际任务");
         if (success && !c.warnings.isEmpty() && request.getDeviationReason() == null) throw new AppException(422, "异常事实必须填写「未按计划发布的原因」");
@@ -1382,8 +1445,8 @@ public class VersionReleaseService {
                 }
             } else {
                 log(userId, workspaceId, versionId, "release_partial",
-                        "本次发布覆盖 " + c.releaseProjectIds.size() + "/" + c.coverageProjectIds.size()
-                                + " 个项目，版本保持进行中，剩余项目可后续补发",
+                        "本次发布覆盖 " + c.releaseProjectIds.size() + "/" + c.deliverableCoverageProjectIds.size()
+                                + " 个需交付项目，版本保持进行中，剩余项目可后续补发",
                         null, record);
             }
             /* 规则关闭只影响打扰，不影响发布事实与需求判定 */
@@ -1597,6 +1660,10 @@ public class VersionReleaseService {
         boolean scopeDeviation;
         /** 版本覆盖项目；没有显式覆盖行时只包含 version.reqId。 */
         List<String> coverageProjectIds;
+        /** 覆盖项目事实：工作项数、完成/阻塞、是否已有发布条目。 */
+        List<com.hourglass.dto.VersionCoverageView> coverageViews = new ArrayList<com.hourglass.dto.VersionCoverageView>();
+        /** 挂了有效工作项的覆盖项目；零工作项项目只登记范围，不参与收口与偏差判断。 */
+        List<String> deliverableCoverageProjectIds;
         /** 本次发布实际覆盖的项目。 */
         List<String> releaseProjectIds;
         /** 部分发布或含未就绪项目：成功时必须填写偏差原因。 */
@@ -1606,6 +1673,14 @@ public class VersionReleaseService {
     private Context context(String workspaceId, ProjectVersion version, ReleasePreviewRequest r) {
         Context c = new Context();
         c.coverageProjectIds = coverageProjectIds(workspaceId, version);
+        c.coverageViews = coverageViews(workspaceId, version.getId());
+        c.deliverableCoverageProjectIds = deliverableProjectIds(c.coverageProjectIds, c.coverageViews);
+        for (com.hourglass.dto.VersionCoverageView view : c.coverageViews) {
+            if (!c.deliverableCoverageProjectIds.contains(view.getProjectId())) {
+                c.notices.add("覆盖项目「" + (view.getProjectName() == null ? view.getProjectId() : view.getProjectName())
+                        + "」还没有工作项，不参与发布收口");
+            }
+        }
         c.project = mapper.selectProjectForUpdate(workspaceId, version.getReqId());
         if (c.project == null) throw AppException.notFound("项目不存在");
         Map<String, Object> membership = memberMapper.selectDeliveryAccessForUpdate(workspaceId, r.getExecutorUserId(), null);
@@ -1748,9 +1823,60 @@ public class VersionReleaseService {
         tokenTasks.addAll(c.actual.values());
         populateTaskVersions(workspaceId, tokenTasks);
         c.releaseProjectIds = selectReleaseProjects(c, r);
-        c.coverageDeviation = c.releaseProjectIds.size() < c.coverageProjectIds.size()
+        /* 偏差只看需要交付的项目：零工作项的覆盖项目不参与，避免永远显示「部分发布」并要求填原因 */
+        c.coverageDeviation = !c.releaseProjectIds.containsAll(c.deliverableCoverageProjectIds)
                 || hasNotReadyProject(workspaceId, version.getId(), c.releaseProjectIds);
+        if (c.coverageDeviation) {
+            String gap = coverageGapText(c);
+            if (!gap.isEmpty()) c.warnings.add("未覆盖全部需交付项目：" + gap);
+        }
         return c;
+    }
+
+    private List<com.hourglass.dto.VersionCoverageView> coverageViews(String workspaceId, String versionId) {
+        if (versionProjects == null) return new ArrayList<com.hourglass.dto.VersionCoverageView>();
+        List<com.hourglass.dto.VersionCoverageView> rows =
+                versionProjects.selectCoverageViews(workspaceId, Collections.singletonList(versionId));
+        return rows == null ? new ArrayList<com.hourglass.dto.VersionCoverageView>() : rows;
+    }
+
+    /** 至少挂了一个有效工作项的覆盖项目，按版本覆盖顺序返回。 */
+    private List<String> deliverableProjectIds(List<String> coverageIds,
+                                               List<com.hourglass.dto.VersionCoverageView> views) {
+        Set<String> deliverable = new HashSet<String>();
+        for (com.hourglass.dto.VersionCoverageView view : views) {
+            int tasks = view.getTaskCount() == null ? 0 : view.getTaskCount();
+            if (tasks > 0) deliverable.add(view.getProjectId());
+        }
+        List<String> ordered = new ArrayList<String>();
+        for (String projectId : coverageIds) {
+            if (deliverable.contains(projectId)) ordered.add(projectId);
+        }
+        return ordered;
+    }
+
+    /** 本次未覆盖全部需交付项目的具体原因：点名项目与缺口，供 422 文案与记录页提示共用。 */
+    private String coverageGapText(Context c) {
+        Map<String, com.hourglass.dto.VersionCoverageView> views =
+                new HashMap<String, com.hourglass.dto.VersionCoverageView>();
+        for (com.hourglass.dto.VersionCoverageView view : c.coverageViews) views.put(view.getProjectId(), view);
+        List<String> parts = new ArrayList<String>();
+        for (String projectId : c.deliverableCoverageProjectIds) {
+            com.hourglass.dto.VersionCoverageView view = views.get(projectId);
+            int tasks = view == null || view.getTaskCount() == null ? 0 : view.getTaskCount();
+            int done = view == null || view.getDoneCount() == null ? 0 : view.getDoneCount();
+            int blocked = view == null || view.getBlockedCount() == null ? 0 : view.getBlockedCount();
+            boolean included = c.releaseProjectIds.contains(projectId);
+            String gap;
+            if (!included) gap = "本次未包含发布";
+            else if (blocked > 0) gap = "仍有 " + blocked + " 个阻塞";
+            else if (done < tasks) gap = "仍有 " + (tasks - done) + " 项未完成";
+            else continue;
+            String name = view == null || view.getProjectName() == null
+                    ? "项目 " + projectId : view.getProjectName();
+            parts.add("「" + name + "」" + gap);
+        }
+        return String.join("；", parts);
     }
 
     /** 版本覆盖项目；没有显式覆盖行时回落为所属项目，保持旧版本口径。 */
@@ -1793,7 +1919,7 @@ public class VersionReleaseService {
         return new ArrayList<String>(requested);
     }
 
-    /** 项目就绪 = 有工作项、无阻塞且全部完成；未就绪仍可发布，但必须记录偏差原因。 */
+    /** 项目就绪 = 有工作项、无阻塞且全部完成；未就绪仍可发布，但必须记录偏差原因。零工作项项目不参与。 */
     private boolean hasNotReadyProject(String workspaceId, String versionId, List<String> projectIds) {
         if (versionProjects == null) {
             return false;
@@ -1810,9 +1936,13 @@ public class VersionReleaseService {
                 continue;
             }
             int tasks = view.getTaskCount() == null ? 0 : view.getTaskCount();
+            /* 没有工作项的覆盖项目没有可交付内容，不算未就绪 */
+            if (tasks <= 0) {
+                continue;
+            }
             int done = view.getDoneCount() == null ? 0 : view.getDoneCount();
             int blocked = view.getBlockedCount() == null ? 0 : view.getBlockedCount();
-            if (tasks <= 0 || blocked > 0 || done < tasks) {
+            if (blocked > 0 || done < tasks) {
                 return true;
             }
         }
@@ -1948,9 +2078,9 @@ public class VersionReleaseService {
                         "version", versionId, version.getReqId(), coverage);
             }
             /* 手动名单与提测收件人也算相关人员；负责人已按任务条数单独收到，不重复推 */
+            java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>();
             if (versionMembers != null) {
-                java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>(
-                        versionMembers.selectManualUserIds(workspaceId, versionId));
+                others.addAll(versionMembers.selectManualUserIds(workspaceId, versionId));
                 others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
                 for (String related : others) {
                     if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
@@ -1959,6 +2089,22 @@ public class VersionReleaseService {
                             "version_released",
                             "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
                             "version", versionId, version.getReqId(), coverage);
+                }
+            }
+            /* 自关注人：已因负责人 / 相关人员身份收到的人不再重复推送 */
+            if (versionWatches != null) {
+                try {
+                    for (String watcher : versionWatches.selectUserIdsByVersion(workspaceId, versionId)) {
+                        if (watcher == null || watcher.equals(userId)
+                                || recipients.containsKey(watcher) || others.contains(watcher)) continue;
+                        notifications.notifyLinkedAsAnyActor(userId, watcher, workspaceId,
+                                UserNotificationPreferenceService.VERSION_WATCH,
+                                "version_released",
+                                "版本「" + versionName + "」已发布", "你关注的版本已完成发布",
+                                "version", versionId, version.getReqId(), coverage);
+                    }
+                } catch (Exception e) {
+                    log.warn("版本关注人发布提醒发送失败：version={}", versionId, e);
                 }
             }
             return null;

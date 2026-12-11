@@ -48,12 +48,13 @@ public class MyWorkService {
     private final RequirementMapper requirementMapper;
     private final RequirementDocMapper docMapper;
     private final VersionTestService versionTestService;
+    private final VersionWatchService versionWatch;
 
     public MyWorkService(TaskQueryService taskQuery, MyWorkMapper myWorkMapper,
                          ProjectAccessService projectAccess, WorkspaceMemberMapper memberMapper,
                          UserMapper userMapper, ReleasePrepService releasePrep,
                          RequirementMapper requirementMapper, RequirementDocMapper docMapper,
-                         VersionTestService versionTestService) {
+                         VersionTestService versionTestService, VersionWatchService versionWatch) {
         this.taskQuery = taskQuery;
         this.myWorkMapper = myWorkMapper;
         this.projectAccess = projectAccess;
@@ -63,6 +64,7 @@ public class MyWorkService {
         this.requirementMapper = requirementMapper;
         this.docMapper = docMapper;
         this.versionTestService = versionTestService;
+        this.versionWatch = versionWatch;
     }
 
     /**
@@ -112,6 +114,10 @@ public class MyWorkService {
         watchedWindow.setRecentDays(watchedDays);
         int watchedDemandsRecentClosed = Math.max(0, myWorkMapper.countMyDemands(watchedWindow) - watchedDemands);
         int watchedPlans = releasePrep.countMyWatchedPlans(workspaceId, userId);
+        /* 版本关注与任务/需求同口径：进行中全算，已结束只算所选时间窗内的 */
+        int watchedVersions = versionWatch.countMyWatched(workspaceId, userId, null);
+        int watchedVersionsRecentClosed = Math.max(0,
+                versionWatch.countMyWatched(workspaceId, userId, watchedDays) - watchedVersions);
         /* 文档收藏与「我关注的」同属只读关注：可见性口径与文档列表一致 */
         int watchedDocs = docMapper.countFavoriteVisible(workspaceId, null, null, false, null,
                 projectAccess.viewerScope(workspaceId, userId), userId,
@@ -144,11 +150,13 @@ public class MyWorkService {
         res.put("createdRecentClosed", createdRecentClosed);
         res.put("createdTasks", createdTasks);
         res.put("createdTasksRecentClosed", createdTasksRecentClosed);
-        res.put("watched", watchedTasks + watchedDemands + watchedPlans + watchedDocs);
-        res.put("watchedRecentClosed", watchedTasksRecentClosed + watchedDemandsRecentClosed);
+        res.put("watched", watchedTasks + watchedDemands + watchedPlans + watchedVersions + watchedDocs);
+        res.put("watchedRecentClosed", watchedTasksRecentClosed + watchedDemandsRecentClosed
+                + watchedVersionsRecentClosed);
         res.put("watchedTasks", watchedTasks);
         res.put("watchedDemands", watchedDemands);
         res.put("watchedPlans", watchedPlans);
+        res.put("watchedVersions", watchedVersions);
         res.put("watchedDocs", watchedDocs);
         res.put("claimable", claimable);
         res.put("projectCount", projectCount);

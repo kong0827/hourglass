@@ -900,7 +900,6 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 .rsp-tree,.rsp-outline{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
 .rsp-tree{display:flex;flex-direction:column;padding:6px;}
 .rsp-tree > *{flex:none;}
-.rsp-tree > .rs-tree-foot{margin-top:auto;}
 .rsp-tree[hidden],.rsp-outline[hidden]{display:none;}
 .rsp-outline{padding:4px 6px 6px;display:flex;flex-direction:column;overflow:hidden;}
 /* 大纲搬进左栏后占满面板，头部/筛选固定、列表区滚动 */
@@ -909,6 +908,53 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
 /* 页签已经标了「大纲」，面板内不再重复标题，只留层级与回目录两个按钮 */
 .rsp-outline .reqdoc-toc-head{justify-content:flex-end;gap:6px;padding:2px 4px 8px;}
 .rsp-outline .reqdoc-toc-head .rt-title{display:none;}
+/* 目录搜索：固定在页签下，输入框与列表工具条同为 30px；汇总单独一行，不挤占树首屏 */
+.rsp-tools{flex:0 0 auto;padding:8px 8px 0;}
+.rsp-tools[hidden]{display:none;}
+.rsp-search{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:1px solid var(--border);
+  border-radius:var(--r-sm);background:var(--surface-sunken);transition:border-color .15s,box-shadow .15s,background .15s;}
+.rsp-search:hover{border-color:var(--border-strong);}
+.rsp-search:focus-within{border-color:var(--primary);background:var(--surface);box-shadow:0 0 0 2px var(--primary-soft);}
+.rsp-search-ic{flex:none;display:grid;place-items:center;color:var(--text-3);}
+.rsp-search input{flex:1;min-width:0;height:100%;border:none;background:none;outline:none;font:inherit;font-size:12px;color:var(--text);}
+.rsp-search input::placeholder{color:var(--text-4);}
+.rsp-search input::-webkit-search-cancel-button{display:none;}
+.rsp-kbd{flex:none;font-size:10px;line-height:16px;padding:0 5px;border:1px solid var(--border);border-radius:4px;color:var(--text-4);background:var(--surface);}
+.rsp-search:focus-within .rsp-kbd,.rsp-search.has-q .rsp-kbd{display:none;}
+.rsp-search-x{flex:none;width:18px;height:18px;display:grid;place-items:center;padding:0;border:none;border-radius:4px;background:none;color:var(--text-3);cursor:pointer;}
+.rsp-search-x:hover{background:var(--surface-active);color:var(--text);}
+.rsp-search-x[hidden]{display:none;}
+.rsp-search-sum{padding:6px 2px 0;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rsp-search-sum[hidden]{display:none;}
+/* 命中高亮：只落在树内命中的字上，浅底继承字色 */
+.rsp-tree mark{background:var(--warning-soft);color:inherit;border-radius:2px;padding:0 1px;}
+/* 空间根行：上下文与整体折叠，只占一行；底色比树面略沉 */
+.rsp-space{display:flex;flex-direction:column;margin:-2px 0 4px;}
+.rsp-space-head{display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 8px;border:none;border-radius:var(--r-xs);
+  background:var(--surface-sunken);color:var(--text-2);cursor:pointer;font-family:inherit;text-align:left;}
+.rsp-space-head:hover{background:var(--surface-hover);}
+.rsp-space-head .rsp-space-caret{display:grid;place-items:center;color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out);}
+.rsp-space.closed .rsp-space-caret{transform:rotate(-90deg);}
+.rsp-space-ico{flex:none;display:grid;place-items:center;color:var(--primary-fg);}
+.rsp-space-name{font-size:12px;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rsp-space-tag{flex:none;font-size:10px;line-height:15px;padding:0 4px;border:1px solid var(--border-strong);border-radius:4px;color:var(--text-3);background:var(--surface);}
+.rsp-space-meta{margin-left:auto;flex:none;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.rsp-space.closed .rsp-space-body{display:none;}
+.rsp-space-body{display:flex;flex-direction:column;}
+/* 项目集行：3px 身份色条贴左，名称 12.5 加粗；内容整体缩进一档 */
+.rsp-set{display:flex;flex-direction:column;}
+.rsp-set-head{position:relative;display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 8px 0 13px;border:none;background:transparent;border-radius:var(--r-xs);cursor:pointer;font-family:inherit;text-align:left;}
+.rsp-set-head:hover{background:var(--surface-hover);}
+.rsp-set-bar{position:absolute;left:3px;top:7px;bottom:7px;width:3px;border-radius:2px;background:var(--set,var(--border-strong));}
+.rsp-set-caret{flex:none;display:grid;place-items:center;color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out);}
+.rsp-set.closed .rsp-set-caret{transform:rotate(-90deg);}
+.rsp-set-name{font-size:12.5px;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rsp-set-meta{margin-left:auto;flex:none;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.rsp-set.closed .rsp-set-body{display:none;}
+.rsp-set-body{display:flex;flex-direction:column;padding-left:10px;}
+/* 底部「共 N 篇」贴左，展开/收起保持右端 */
+.rs-tree-foot .rs-tree-total{margin-right:auto;align-self:center;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 /* 目录与正文之间的拖拽条：6px 命中区，视觉是一条细线 */
 .rs-tree-resizer{display:flex;flex:0 0 6px;align-self:stretch;position:sticky;top:calc(var(--rrd-bar-h,44px) - 12px);height:calc(100vh - 170px - var(--rrd-bar-h,44px));
   margin:0 -8px;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;z-index:6;}
@@ -921,12 +967,13 @@ html[data-theme="dark"] .tok-com{color:#8b949e;}
   background:var(--text);color:var(--surface);font-size:11px;font-variant-numeric:tabular-nums;
   opacity:0;pointer-events:none;transition:opacity .12s;white-space:nowrap;}
 .rs-tree-resizer.dragging .wchip{opacity:1;}
-/* 目录底部固定条：全部展开 / 全部收起，不占目录上方一行 */
+/* 目录底部控制条：面板固定一行，列表在它上方滚动，不再覆盖任何一行 */
 .rs-tree-foot{
-  position:sticky;bottom:-6px;z-index:2;display:flex;justify-content:flex-end;gap:6px;
-  margin:6px -6px -6px;padding:6px 8px;border-top:1px solid var(--border);
+  flex:0 0 auto;display:flex;align-items:center;justify-content:flex-end;gap:6px;
+  padding:6px 8px;border-top:1px solid var(--border);
   background:var(--surface);border-radius:0 0 var(--r-md) var(--r-md);
 }
+.rs-tree-foot[hidden]{display:none;}
 .rs-tree-foot .btn{height:24px;padding:0 8px;font-size:12px;}
 .rs-proj{display:flex;flex-direction:column;}
 .rs-proj-head{display:flex;align-items:center;gap:6px;width:100%;height:30px;padding:0 10px;border:none;background:transparent;border-radius:var(--r-xs);cursor:pointer;font-family:inherit;text-align:left;}
@@ -2509,8 +2556,6 @@ body.doc-cmt-open .ai-fab{display:none;}
 /* 草稿的「发布」主按钮：与标题行「编辑」同色，阅读页不再只有状态没有动作 */
 #rrdBar .rrd-acts .rrd-pubbtn{height:28px;padding:0 11px;border-radius:7px;font-size:12px;gap:4px;
   box-shadow:0 1px 2px rgba(37,99,235,.18);}
-#rrdBar .rrd-more-menu .menu-item.is-fav{color:var(--primary-fg);}
-#rrdBar .rrd-more-menu .menu-item.is-fav svg{fill:currentColor;}
 
 /* 评论侧栏：独立圆角卡片 → 正文右侧的一条分隔栏（与正文同一张纸），顶部让出工具条 */
 #reqDocReader .rrd-comments{border:0;border-left:1px solid var(--border);border-radius:0;
@@ -2684,13 +2729,9 @@ body.doc-cmt-open .ai-fab{display:none;}
 
 @media (max-width:760px){
   #reqDocReader .rrd-comments{border-left:0;border-top:1px solid var(--border);padding:12px 0 0;margin-top:14px;}
-  /* 工具条在窄屏隐藏面包屑，动作区横向滚动，不再挤成两行 */
-  .rrd-bar{gap:6px;padding:0 2px;}
+  /* 工具条在窄屏隐藏面包屑；动作区可换行，缩放 / 版心 / 沉浸等常用控件不再隐藏 */
+  .rrd-bar{gap:6px;padding:4px 2px;height:auto;min-height:var(--rrd-bar-h);flex-wrap:wrap;row-gap:4px;}
   .rrd-bar .rrd-crumb{display:none;}
-  /* 窄屏不需要正文缩放、版心宽度与宽屏（左目录在正文上方），其余动作一屏放得下 */
-  .rrd-bar .doc-zoom{display:none;}
-  .rrd-bar .dw-wrap{display:none;}
-  .rrd-bar [data-rrd-wide]{display:none;}
   /* 窄屏面板在正文上方：页头按钮改为「折叠目录内容」，默认只留一行页头，先看正文 */
   .rsp-rail{display:none !important;}
   .rsp-collapse{display:grid;}
@@ -2698,16 +2739,16 @@ body.doc-cmt-open .ai-fab{display:none;}
   #reqDocSplit.tree-fold .rsp-collapse svg{transform:rotate(180deg);}
   #reqDocSplit.tree-fold .reqdoc-split-tree{max-height:none;}
   #reqDocSplit.tree-fold .rsp-tree,
+  #reqDocSplit.tree-fold .rsp-tools,
   #reqDocSplit.tree-fold .rsp-outline{display:none !important;}
   /* 单列：宽屏模式下目录与窄轨都隐藏，若仍保留 26px 栅格列，正文会被排进该列挤成一条 */
   .reqdoc-split,
   .reqdoc-split.wide{grid-template-columns:minmax(0,1fr);}
   .reqdoc-split-tree{height:auto;max-height:44vh;position:static;}
   .rs-tree-resizer{display:none;}
-  /* 窄屏动作区横向滚动；「编辑」在标题行右侧常驻，不在动作区抢位 */
+  /* 窄屏动作区换行而非横向滚动：常用动作全部露出，不靠滚动找按钮 */
   .rrd-bar .rrd-acts{margin-left:0;flex:1 1 auto;min-width:0;justify-content:flex-start;
-    overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none;}
-  .rrd-bar .rrd-acts::-webkit-scrollbar{display:none;}
+    flex-wrap:wrap;row-gap:4px;overflow:visible;}
   /* 标题区在窄屏让出左右留白给正文 */
   .rrd-head{padding:18px 16px 4px;}
 }

@@ -35,7 +35,8 @@ import java.util.Set;
 
 /**
  * 版本相关人员：手动名单落 version_member，负责人与测试收件人实时派生。
- * 范围变化、发布与逾期三类事件按「手动 + 负责人 + 测试收件人」的并集投递，支持手动提醒。
+ * 范围变化、发布与逾期三类事件按「相关人 ∪ 自关注人」去重后投递，支持手动提醒；
+ * 关注人不进入相关人员名单，手动提醒仍只发给相关人。
  */
 @Service
 public class VersionMemberService {
@@ -53,13 +54,14 @@ public class VersionMemberService {
     private final AppNotificationMapper notificationRows;
     private final ObjectMapper json;
     private final ProjectVersionService versionService;
+    private final VersionWatchService watchService;
 
     public VersionMemberService(VersionMemberMapper members, ProjectVersionMapper versions,
                                 WorkspaceMemberMapper workspaceMembers, UserMapper users,
                                 ProjectAccessService projectAccess, ReleasePermissionService permissions,
                                 NotificationEventService notifications, ReleaseMapper releases,
                                 AppNotificationMapper notificationRows, ObjectMapper json,
-                                ProjectVersionService versionService) {
+                                ProjectVersionService versionService, VersionWatchService watchService) {
         this.members = members;
         this.versions = versions;
         this.workspaceMembers = workspaceMembers;
@@ -71,6 +73,7 @@ public class VersionMemberService {
         this.notificationRows = notificationRows;
         this.json = json;
         this.versionService = versionService;
+        this.watchService = watchService;
     }
 
     public VersionMembersResponse list(String workspaceId, String versionId, String userId) {
@@ -202,7 +205,10 @@ public class VersionMemberService {
                     .append(" 项工作项。");
             String title = "版本「" + version.getName() + "」范围已更新";
             List<String> coverage = versionService.coverageProjectIds(event.getWorkspaceId(), version);
-            for (String userId : members.selectRelatedUserIds(event.getWorkspaceId(), event.getVersionId())) {
+            Set<String> recipients = new LinkedHashSet<String>(
+                    members.selectRelatedUserIds(event.getWorkspaceId(), event.getVersionId()));
+            recipients.addAll(watchService.watcherIds(event.getWorkspaceId(), event.getVersionId()));
+            for (String userId : recipients) {
                 if (userId == null || userId.equals(event.getActorId())) {
                     continue;
                 }
@@ -227,7 +233,9 @@ public class VersionMemberService {
                 continue;
             }
             List<String> related = members.selectRelatedUserIds(version.getWorkspaceId(), version.getId());
-            if (related.isEmpty()) {
+            Set<String> recipients = new LinkedHashSet<String>(related);
+            recipients.addAll(watchService.watcherIds(version.getWorkspaceId(), version.getId()));
+            if (recipients.isEmpty()) {
                 continue;
             }
             long days = ChronoUnit.DAYS.between(version.getTargetDate(), today);
@@ -237,7 +245,7 @@ public class VersionMemberService {
                     ? "计划 " + version.getTargetDate() + " 发布；仍有 " + open + " 个工作项未完成，请同步进展或调整排期。"
                     : "计划 " + version.getTargetDate() + " 发布；工作项已全部完成，但版本尚未发布，请确认发布记录或关闭版本。";
             List<String> coverage = versionService.coverageProjectIds(version.getWorkspaceId(), version);
-            for (String userId : related) {
+            for (String userId : recipients) {
                 if (userId == null) {
                     continue;
                 }

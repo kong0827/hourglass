@@ -715,7 +715,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
    表头与行、行与行之间就错位；表头补左右 1px 透明边框，抵消行的边框让内容区同宽 */
 .tc-row,.tc-thead{display:grid;grid-template-columns:18px 50px minmax(0,1fr) 96px 66px 84px 76px 46px var(--tc-acts-w, 130px);align-items:center;gap:8px;}
 .tc-thead{padding:4px 12px 6px;color:var(--text-3);font-size:11px;font-weight:600;letter-spacing:.02em;border-bottom:1px solid var(--border);border-left:1px solid transparent;border-right:1px solid transparent;}
-.tc-thead .tc-th-acts{text-align:right;}
+.tc-thead .tc-th-acts{text-align:left;}
 .tc-row{padding:7px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);cursor:pointer;}
 .tc-row.is-selected{border-color:var(--primary-border);background:var(--primary-soft);}
 .tc-pick{margin:0;cursor:pointer;accent-color:var(--primary);}
@@ -748,7 +748,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
 .tc-blocked svg{flex:0 0 auto;}
 .tc-blocked .tc-ell{max-width:220px;}
 .tc-note{font-size:12px;color:var(--text-2);margin-top:4px;background:var(--surface-sunken);border-radius:var(--r-xs);padding:3px 8px;display:inline-block;max-width:100%;word-break:break-all;}
-.tc-acts{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;justify-content:flex-end;}
+.tc-acts{display:flex;gap:6px;align-items:center;flex-wrap:nowrap;justify-content:flex-start;}
 .tc-acts .btn{white-space:nowrap;padding-left:8px;padding-right:8px;}
 /* 行内 ⋯ 菜单：常显入口，触屏与键盘都能到达 */
 .tc-menu-wrap{position:relative;display:inline-flex;}
@@ -919,7 +919,7 @@ body[data-view="testcases"] #btnPlanNew{display:none !important;}
   .view.tc-single .tc-row:not(.plan-case):not(.plan-row),.view.tc-single .tc-thead{grid-template-columns:18px 48px minmax(0,1fr) 84px 80px 130px;}
   .tc-c-mod,.tc-c-pri,.tc-c-time{display:none;}
   .tc-thead > :nth-child(4),.tc-thead > :nth-child(5),.tc-thead > :nth-child(8){display:none;}
-  .tc-acts{justify-content:flex-end;}
+  .tc-acts{justify-content:flex-start;}
 }
 /* 手机：执行人让位给标题；行内只留「更多」入口，执行动作进详情 */
 @media (max-width:620px){

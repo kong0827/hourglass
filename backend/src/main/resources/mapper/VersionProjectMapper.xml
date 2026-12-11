@@ -29,6 +29,7 @@
       (SELECT COUNT(*) FROM demand d
        WHERE d.workspace_id = #{workspaceId} AND d.req_id = cov.project_id AND d.version_id = cov.version_id
          AND d.status NOT IN ('closed', 'rej', 'canceled')) AS demandCount,
+      (
       (SELECT COUNT(*) FROM version_release vr
         INNER JOIN version_release_item i
           ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
@@ -45,7 +46,15 @@
            WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
              AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
              AND ri.task_id = i.task_id
-         )) > 0 AS released
+         )) &gt; 0
+      <!-- 零工作项的覆盖项目没有可交付内容，不参与收口：直接视为已交付，避免版本永远停在「部分发布」 -->
+      OR NOT EXISTS (
+        SELECT 1 FROM version_task vt
+        INNER JOIN task t ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+         WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+           AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+           AND t.board_column &lt;&gt; 'canceled'
+      )) AS released
     FROM (
       SELECT vp.version_id, vp.project_id FROM version_project vp
        WHERE vp.workspace_id = #{workspaceId} AND vp.version_id IN

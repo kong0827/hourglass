@@ -1,5 +1,6 @@
 /* views/set-versions · 项目集级版本与发布（#/set-versions?set=）
-   一条版本覆盖集内多个项目；一次生产发布只写一条记录，部分发布记偏差。 */
+   未带 ?set= 时默认「全部项目集」，汇总所有可见项目的版本与发布；
+   看具体项目集时一条版本覆盖集内多个项目，一次生产发布只写一条记录，部分发布记偏差。 */
 
 import { API } from "../core/api.js";
 import { showView } from "../core/router.js";
@@ -19,16 +20,26 @@ var detail = null, detailEdit = false, detailCov = {}, detailMembers = null;
 var unitIdx = null, unitIdxWait = null, openingNew = false;
 var nv = null;
 var state = { setId: "", tab: "versions", project: "all", status: "all", env: "all", q: "", sort: "target_desc", riskOnly: true };
-var lastSetId = "";
-var LOCAL_KEY = "hg.setVersions.set";
 var TAB_KEYS = ["versions", "plans", "records"];
 
 function pad(n){ return (n < 10 ? "0" : "") + n; }
-function readStoredSet(){
-  try{ return localStorage.getItem(LOCAL_KEY) || ""; }catch(e){ return ""; }
+/* 空 setId 表示「全部项目集」；地址栏不带 ?set= 即是该态 */
+function validSetId(id){ return !!id && sets().some(function(s){ return s.id === id; }); }
+function routeHash(){
+  var qs = [];
+  if(state.setId) qs.push("set=" + encodeURIComponent(state.setId));
+  if(state.tab !== "versions") qs.push("tab=" + state.tab);
+  return "#/set-versions" + (qs.length ? "?" + qs.join("&") : "");
 }
-function storeSet(id){
-  try{ localStorage.setItem(LOCAL_KEY, id || ""); }catch(e){ /* 隐私模式忽略 */ }
+/* 全部模式下没有唯一项目集：按全部可见项目汇总 */
+function scopeProjects(){
+  if(state.setId) return setProjects(state.setId);
+  return (rt.reqList || []).filter(function(p){ return !p.archivedAt; });
+}
+function scopeName(){ return state.setId ? setName(state.setId) : "全部项目集"; }
+function versionSetId(v){
+  var p = projectById(v && v.reqId);
+  return (p && p.setId) || state.setId;
 }
 /* AI 只出草稿：打开助手并预填，发送仍由用户确认 */
 function aiReady(){ return isAssistantEnabled(); }
@@ -128,15 +139,6 @@ function defaultHost(){
 function sets(){
   return (rt.projectSets || []).filter(function(s){ return !s.archivedAt; });
 }
-function chooseSetId(requested){
-  var list = sets();
-  if(requested && list.some(function(s){ return s.id === requested; })) return requested;
-  if(lastSetId && list.some(function(s){ return s.id === lastSetId; })) return lastSetId;
-  var stored = readStoredSet();
-  if(stored && list.some(function(s){ return s.id === stored; })) return stored;
-  var withProjects = list.filter(function(s){ return setProjects(s.id).length > 0; })[0];
-  return (withProjects || list[0] || {}).id || "";
-}
 
 export function enterSetVersionsView(isCurrent){
   host = document.getElementById("setVersionsBody");
@@ -146,19 +148,17 @@ export function enterSetVersionsView(isCurrent){
   return loadReqs().then(function(){
     if(isCurrent && !isCurrent()) return null;
     refreshUnitIndex();
-    var setId = chooseSetId(route && route.set);
-    if(!setId){ renderNoSets(); return null; }
-    state.setId = setId;
-    lastSetId = setId;
-    storeSet(setId);
+    var requested = route && route.set ? route.set : "";
+    state.setId = validSetId(requested) ? requested : "";
     if(route && route.tab && TAB_KEYS.indexOf(route.tab) >= 0) state.tab = route.tab;
-    if(route && route.set !== setId && route.set){
-      try{ history.replaceState(null, "", "#/set-versions?set=" + encodeURIComponent(setId)); }catch(e){ /* 忽略 */ }
+    /* 地址栏里过期或无效的 ?set= 归一化成全部，避免停在不存在的项目集 */
+    if(requested !== state.setId){
+      try{ history.replaceState(null, "", routeHash()); }catch(e){ /* 忽略 */ }
     }
     return loadSet(false);
   }).catch(function(ex){
     if(isCurrent && !isCurrent()) return;
-    host.innerHTML = '<div class="sv-page"><div class="sv-panel">' + UI.errorState(ex && ex.message || "项目集加载失败") + '</div></div>';
+    host.innerHTML = '<div class="sv-page"><div class="sv-panel">' + UI.errorState(ex && ex.message || "版本与发布加载失败") + '</div></div>';
   });
 }
 
@@ -166,35 +166,97 @@ export function refreshFromHash(){
   if(document.body.dataset.view !== "set-versions") return;
   var route = parseRoute();
   if(!route) return;
-  if(route.tab && TAB_KEYS.indexOf(route.tab) >= 0 && route.tab !== state.tab){
+  var tabChanged = !!(route.tab && TAB_KEYS.indexOf(route.tab) >= 0 && route.tab !== state.tab);
+  if(tabChanged){
     state.tab = route.tab;
     state.status = "all";
     state.q = "";
-    render();
+  }
+  var nextSet = route.set && (!rt.reqsLoaded || validSetId(route.set)) ? route.set : "";
+  /* 无效/过期 set 留在地址栏会误导刷新与复制：页内切换同样改写为全部 */
+  if(route.set && !nextSet){
+    try{ history.replaceState(null, "", routeHash()); }catch(e){ /* 忽略 */ }
+  }
+  if(nextSet !== state.setId){
+    state.setId = nextSet;
+    state.project = "all";
+    state.env = "all";
+    loadSet(false);
     return;
   }
-  if(route.set && route.set !== state.setId){
-    state.setId = route.set;
-    lastSetId = route.set;
-    storeSet(route.set);
-    loadSet(false);
-  }
+  if(tabChanged) render();
 }
 
-export function reloadSetVersions(){ if(state.setId) loadSet(true); }
+export function reloadSetVersions(){ loadSet(true); }
+
+/* 全部模式与项目集模式共用的发布记录拉取：按版本取最近记录，限制并发避免一次打爆接口 */
+function mapLimit(items, limit, fn){
+  var out = new Array(items.length), next = 0;
+  function worker(){
+    if(next >= items.length) return Promise.resolve();
+    var idx = next++;
+    return fn(items[idx]).then(function(v){ out[idx] = v; return worker(); });
+  }
+  var workers = [];
+  for(var i = 0; i < Math.min(limit, items.length); i++) workers.push(worker());
+  return Promise.all(workers).then(function(){ return out; });
+}
+
+/* 全部项目集：跨项目版本与发布日程直接复用现成接口，统计口径与集级聚合一致 */
+function assembleAllScope(versionRows, planRows){
+  var all = (rt.reqList || []).filter(function(p){ return !p.archivedAt; });
+  var counts = {}, containers = {};
+  all.forEach(function(p){
+    counts[p.id] = 0;
+    if(isContainer(p)) containers[p.id] = 1;
+  });
+  var seen = {}, versionCount = 0, active = 0, pending = 0;
+  (versionRows || []).forEach(function(row){
+    if(counts[row.reqId] != null) counts[row.reqId]++;
+    /* 容器项目只承接版本：没有覆盖项目的拆分前历史版本不计入总数 */
+    if(containers[row.reqId] && !(row.coverageProjects || []).length) return;
+    if(seen[row.versionId]) return;
+    seen[row.versionId] = 1;
+    versionCount++;
+    if(row.versionStatus === "active") active++;
+    if(row.versionStatus === "active" || row.versionStatus === "planned") pending++;
+  });
+  var deliverables = all.filter(function(p){ return !isContainer(p); });
+  return {
+    projectSet:null,
+    projects:deliverables.map(function(p){
+      return { id:p.id, name:p.name, container:false, versionCount:counts[p.id] || 0 };
+    }),
+    versions:versionRows || [],
+    releasePlans:planRows || [],
+    summary:{
+      projectCount:deliverables.length,
+      versionCount:versionCount,
+      activeVersionCount:active,
+      pendingVersionCount:pending,
+      planCount:(planRows || []).length
+    }
+  };
+}
 
 function loadSet(silent){
   var setId = state.setId, current = ++seq;
   if(!silent) host.innerHTML = '<div class="sv-page">' + UI.skeletonRows(6) + '</div>';
-  return API.get("/api/project-sets/" + encodeURIComponent(setId) + "/version-release").then(function(res){
+  var pending = setId
+    ? API.get("/api/project-sets/" + encodeURIComponent(setId) + "/version-release")
+    : Promise.all([
+        API.get("/api/versions/cross-project"),
+        API.get("/api/release-plans")
+      ]).then(function(res){ return assembleAllScope(res[0], res[1]); });
+  return pending.then(function(res){
     if(current !== seq) return null;
     data = res || {};
     versions = dedupe((data.versions || []).slice());
     recordsByVersion = {};
     var pairs = [];
-    return Promise.all(versions.map(function(v){
+    return mapLimit(versions, 8, function(v){
       return API.get("/api/versions/" + encodeURIComponent(v.versionId) + "/release-records").catch(function(){ return []; });
-    })).then(function(lists){
+    }).then(function(lists){
       if(current !== seq) return;
       versions.forEach(function(v, i){
         var list = lists[i] || [];
@@ -398,7 +460,8 @@ function render(){
     + tabsHTML()
     + '<div class="sv-panel">'
     +   '<div class="sv-toolbar">' + filtersHTML()
-      + (state.tab === "plans" ? '<button class="btn sm primary" type="button" data-sv-new-plan>＋ 新建计划</button>' : "")
+      + (state.tab === "plans" ? '<button class="btn sm primary" type="button" data-sv-new-plan'
+          + (state.setId ? '' : ' disabled') + ' title="' + (state.setId ? '' : '先选择具体项目集，再新建发布计划') + '">＋ 新建计划</button>' : "")
       + '</div>'
     +   (state.tab === "versions" ? versionsTableHTML(versionRows)
         : state.tab === "plans" ? plansTableHTML(planRows)
@@ -408,22 +471,27 @@ function render(){
 }
 
 function toolbarHTML(){
-  var options = sets().map(function(s){
+  var setOpts = sets().map(function(s){
     var count = setProjects(s.id).length;
     return '<option value="' + esc(s.id) + '"' + (s.id === state.setId ? " selected" : "") + '>'
       + esc(s.name) + '（' + count + ' 个项目）</option>';
   }).join("");
-  var writable = deliverableWritable(state.setId);
+  var options = '<option value=""' + (state.setId ? "" : " selected") + '>全部项目集</option>' + setOpts;
+  var writable = state.setId ? deliverableWritable(state.setId) : [];
+  var newTitle = !state.setId ? "先选择具体项目集，再新建版本"
+    : writable.length ? "新建一条覆盖多个项目的版本" : "你对集内项目没有写权限";
+  var projectCount = (data && data.summary && data.summary.projectCount);
+  if(projectCount == null) projectCount = scopeProjects().filter(function(p){ return !isContainer(p); }).length;
   return '<div class="page-toolbar sv-page-toolbar">'
     + '<span class="sv-set-label">项目集</span>'
     + '<select class="mini-select sv-set-select" data-sv-set aria-label="选择项目集">' + options + '</select>'
-    + '<span class="toolbar-meta">' + esc((data && data.summary && data.summary.projectCount) || setProjects(state.setId).length) + ' 个项目 · '
+    + '<span class="toolbar-meta">' + esc(projectCount) + ' 个项目 · '
     + versions.length + ' 个版本 · ' + records.length + ' 条发布记录</span>'
     + '<span class="toolbar-right">'
     + (aiReady() ? '<button class="btn sm soft" type="button" data-sv-ai-summary title="让 AI 总结版本进展与发布风险">✦ AI 总结</button>' : '')
     + '<button class="btn sm" type="button" data-sv-refresh title="刷新">刷新</button>'
     + '<button class="btn sm primary" type="button" data-sv-new' + (writable.length ? '' : ' disabled') + ' title="'
-    + (writable.length ? '新建一条覆盖多个项目的版本' : '你对集内项目没有写权限') + '">+ 新建版本</button>'
+    + newTitle + '">+ 新建版本</button>'
     + '</span></div>';
 }
 
@@ -437,7 +505,7 @@ function kpisHTML(summary){
     return n + pendingTaskCount(v);
   }, 0);
   var items = [
-    { key:"projects", k:"集内项目", v:Number(summary.projectCount) || setProjects(state.setId).length, s:"个", hint:"查看集内项目并进入项目驾驶舱" },
+    { key:"projects", k:state.setId ? "集内项目" : "全部项目", v:Number(summary.projectCount) || scopeProjects().filter(function(p){ return !isContainer(p); }).length, s:"个", hint:state.setId ? "查看集内项目并进入项目驾驶舱" : "查看全部项目并进入项目驾驶舱" },
     { key:"active", k:"进行中版本", v:active, s:"个", hint:"只看进行中的版本" },
     { key:"pending", k:"待完成工作项", v:pending, s:"项", hint:"含部分发布后仍需补发的项目，先看清卡住的项目" },
     { key:"records", k:"发布记录", v:records.length, s:"条", hint:"查看集内发布记录" }
@@ -451,7 +519,7 @@ function kpisHTML(summary){
 function openSetProjects(){
   var refs = ((data && data.projects) || []).filter(function(p){ return !p.container; });
   if(!refs.length){
-    refs = setProjects(state.setId).filter(function(p){ return !isContainer(p); }).map(function(p){ return { id:p.id, name:p.name, versionCount:p.versionCount }; });
+    refs = scopeProjects().filter(function(p){ return !isContainer(p); }).map(function(p){ return { id:p.id, name:p.name, versionCount:p.versionCount }; });
   }
   var rows = refs.map(function(p){
     return '<button class="sv-proj-row" type="button" data-sv-open-project="' + esc(p.id) + '">'
@@ -462,10 +530,10 @@ function openSetProjects(){
       + '</button>';
   }).join("");
   openSheet(sheetShell({
-    title:"集内项目",
-    sub:setName(state.setId) + " · 点项目进入驾驶舱看进度与风险",
+    title:state.setId ? "集内项目" : "全部项目",
+    sub:scopeName() + " · 点项目进入驾驶舱看进度与风险",
     body:'<div class="sv-section"><div class="sv-section-title">项目 · ' + refs.length + '</div>'
-      + (rows || '<div class="sv-sub">这个项目集还没有可交付项目</div>') + '</div>',
+      + (rows || '<div class="sv-sub">还没有可交付项目</div>') + '</div>',
     foot:'<div class="sheet-foot"><div class="spacer"></div><button class="btn" type="button" data-sv-close>关闭</button></div>'
   }));
 }
@@ -478,7 +546,7 @@ function drillKpi(kind){
   state.riskOnly = false;
   if(kind === "active"){ state.status = "active"; state.sort = "smart"; }
   else { state.status = "all"; state.sort = "readiness"; }
-  try{ history.replaceState(null, "", "#/set-versions?set=" + encodeURIComponent(state.setId)); }
+  try{ history.replaceState(null, "", routeHash()); }
   catch(e){ /* 忽略 */ }
   render();
   var panel = host && host.querySelector(".sv-panel");
@@ -679,7 +747,9 @@ function testCellHTML(v){
 
 function versionsTableHTML(rows){
   if(!rows.length){
-    if(!versions.length) return emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new");
+    if(!versions.length) return state.setId
+      ? emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new")
+      : emptyHTML("还没有版本", "先在具体项目集里新建版本，这里会汇总全部项目集的版本", "");
     if(state.riskOnly) return emptyHTML("没有待处理的版本", "取消「只看待处理」或清除筛选后重试", "reset");
     return emptyHTML("没有匹配的版本", "调整覆盖项目、状态或搜索词后重试", "reset");
   }
@@ -687,7 +757,7 @@ function versionsTableHTML(rows){
   var mainRows = rows.filter(function(v){ return !isEmptyVersion(v); });
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:16%"><col style="width:13%"><col style="width:7%"><col style="width:9%"><col style="width:14%"><col style="width:10%"><col style="width:12%"><col style="width:8%"><col style="width:11%">'
-    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>版本</th><th>覆盖项目</th><th>状态</th><th>范围</th><th>就绪</th><th title="版本级提测最近一轮与测试计划进度：未提测 / 已提测 / 测试中 / 待回归 / 测试完成；单条工作项拖进待测试不计入此列，提测与测试都不卡发布">提测</th><th>计划发布</th><th>发布记录</th><th>操作</th></tr></thead><tbody>';
   mainRows.forEach(function(v){
     var cov = coverageOf(v);
     var tasks = covTaskCount(v), done = covDoneCount(v);
@@ -731,7 +801,7 @@ function versionsTableHTML(rows){
           : v.targetDate ? esc(v.targetDate) : '<span class="muted">—</span>')
       + '<div class="sv-sub">' + planSub + '</div></td>'
       + '<td class="nowrap">' + recHTML + '</td>'
-      + '<td class="r"><span class="sv-row-acts">'
+      + '<td><span class="sv-row-acts">'
       + (fullyReleased || v.versionStatus === "closed" || v.versionStatus === "canceled"
           ? '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
           : '<button class="btn sm soft" type="button" data-sv-release="' + esc(v.versionId) + '"'
@@ -754,7 +824,7 @@ function versionsTableHTML(rows){
         + '<td>' + chipsHTML(v) + '</td>'
         + '<td>' + statusPill(v) + '</td>'
         + '<td colspan="5"><span class="sv-empty-hint">尚未开始 · 未挂工作项、未排发布计划</span></td>'
-        + '<td class="r"><span class="sv-row-acts">'
+        + '<td><span class="sv-row-acts">'
         + '<button class="btn sm" type="button" data-sv-open-version="' + esc(v.versionId) + '">详情</button>'
         + '<button class="btn sm ghost" type="button" data-sv-detail="' + esc(v.versionId) + '" title="覆盖范围与发布记录速览">覆盖</button>'
         + '</span></td></tr>';
@@ -777,12 +847,14 @@ function planName(p){
 
 function plansTableHTML(rows){
   if(!rows.length){
-    if(!plans().length) return emptyHTML("这个项目集还没有发布计划", "发布计划在版本的「发布」页排期后生成，也可以从左侧「发布计划」统一新建", "");
+    if(!plans().length) return state.setId
+      ? emptyHTML("这个项目集还没有发布计划", "发布计划在版本的「发布」页排期后生成，也可以从左侧「发布计划」统一新建", "")
+      : emptyHTML("还没有发布计划", "在具体项目集的版本里排期，这里会汇总全部项目集的计划", "");
     return emptyHTML("没有匹配的发布计划", "调整计划状态或搜索词后重试", "reset");
   }
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:22%"><col style="width:23%"><col style="width:18%"><col style="width:14%"><col style="width:11%"><col style="width:8%"><col style="width:4%">'
-    + '</colgroup><thead><tr><th>发布计划</th><th>对应版本</th><th>覆盖项目</th><th>发布窗口</th><th>检查</th><th>状态</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>发布计划</th><th>对应版本</th><th>覆盖项目</th><th>发布窗口</th><th>检查</th><th>状态</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(p){
     var v = versionById(p.versionId);
     var no = releasePlanNo(p);
@@ -806,7 +878,7 @@ function plansTableHTML(rows){
       + '<td class="nowrap">' + esc(windowText) + '</td>'
       + '<td>' + verdict + '</td>'
       + '<td>' + planStatusTagHTML(p.status) + '</td>'
-      + '<td class="r"><button class="btn sm" type="button" data-sv-plan="' + esc(p.id) + '">查看</button></td>'
+      + '<td><button class="btn sm" type="button" data-sv-plan="' + esc(p.id) + '">查看</button></td>'
       + '</tr>';
   });
   return html + '</tbody></table></div>';
@@ -816,7 +888,7 @@ function recordsTableHTML(rows){
   if(!rows.length) return emptyHTML("没有匹配的发布记录", "调整环境或搜索词后重试", "reset");
   var html = '<div class="tbl-wrap sv-tbl-wrap"><table class="phase-tbl sv-tbl"><colgroup>'
     + '<col style="width:17%"><col style="width:21%"><col style="width:18%"><col style="width:12%"><col style="width:14%"><col style="width:10%"><col style="width:8%">'
-    + '</colgroup><thead><tr><th>发布记录</th><th>版本</th><th>覆盖项目</th><th>执行人</th><th>发布时间</th><th>偏差</th><th class="r">操作</th></tr></thead><tbody>';
+    + '</colgroup><thead><tr><th>发布记录</th><th>版本</th><th>覆盖项目</th><th>执行人</th><th>发布时间</th><th>偏差</th><th>操作</th></tr></thead><tbody>';
   rows.forEach(function(pair){
     var r = pair.record, v = pair.version;
     var names = recordProjects(r);
@@ -832,7 +904,7 @@ function recordsTableHTML(rows){
       + '<td class="nowrap">' + esc(r.executorName || r.executorUserId || "—") + '</td>'
       + '<td class="nowrap">' + esc(fmtReleaseTime(r.occurredAt)) + '</td>'
       + '<td>' + (deviated ? '<span class="tag tag-warning">含偏差</span>' : '<span class="tag tag-success">无偏差</span>') + '</td>'
-      + '<td class="r"><button class="btn sm" type="button" data-sv-record="' + esc(r.id) + '" data-sv-record-version="' + esc(v.versionId) + '">查看</button></td>'
+      + '<td><button class="btn sm" type="button" data-sv-record="' + esc(r.id) + '" data-sv-record-version="' + esc(v.versionId) + '">查看</button></td>'
       + '</tr>';
   });
   return html + '</tbody></table></div>';
@@ -912,6 +984,7 @@ function openWhy(){
 
 /* 计划页签就地新建：走与其他入口相同的 4 步向导，保存/取消后回到本页 */
 function openNewPlan(){
+  if(!state.setId){ toast("先选择具体项目集，再新建发布计划", "warn"); return; }
   if(!deliverableWritable(state.setId).length){ toast("你对集内项目没有写权限，无法新建发布计划", "warn"); return; }
   import("./plan-wizard.js").then(function(m){ m.openPlanWizard({ from:"set-versions" }); })
     .catch(function(ex){ toast(ex && ex.message || "打不开新建计划向导", "bad"); });
@@ -919,6 +992,7 @@ function openNewPlan(){
 
 function openNewVersion(){
   if(openingNew) return;
+  if(!state.setId){ toast("先选择具体项目集，再新建版本", "warn"); return; }
   if(!writableProjects(state.setId).length){ toast("你对集内项目没有写权限，无法新建版本", "warn"); return; }
   openingNew = true;
   ensureUnitIndex().then(function(){
@@ -1148,7 +1222,7 @@ function renderDetailSheet(){
   cov.forEach(function(c){ covByPid[c.projectId] = c; });
   /* 调整范围时列出集内全部可交付项目：未覆盖的项目显示「将加入/不包含」，不必先退出再加。 */
   var editList = detailEdit
-    ? setProjects(state.setId).filter(function(p){ return !isContainer(p); }).map(function(p){ return { projectId:p.id }; })
+    ? setProjects(versionSetId(v)).filter(function(p){ return !isContainer(p); }).map(function(p){ return { projectId:p.id }; })
     : cov.map(function(c){ return { projectId:c.projectId }; });
   var covRows = editList.map(function(item){
     var pid = item.projectId;
@@ -1245,10 +1319,14 @@ function renderDetailSheet(){
       ? '覆盖 ' + picked + ' 个项目 · 只调整覆盖范围，不删除工作项'
       : '发布记录与统计以整条版本为单位') + '</div>'
     + '<div class="spacer"></div>' + actions.join("") + '</div>';
+  var subParts = [];
+  if(state.setId) subParts.push(setName(state.setId));
+  subParts.push(cov.length > 1 ? "项目集版本" : "项目版本");
+  subParts.push(cov.length + " 个覆盖项目");
+  if(v.targetDate) subParts.push(v.targetDate);
   openSheet(sheetShell({
     title:v.name,
-    sub:setName(state.setId) + " · " + (cov.length > 1 ? "项目集版本" : "项目版本") + " · " + cov.length + " 个覆盖项目"
-      + (v.targetDate ? " · " + v.targetDate : ""),
+    sub:subParts.join(" · "),
     body:body, foot:foot
   }));
 }
@@ -1322,8 +1400,9 @@ function aiSummaryPrompt(){
     });
   });
   unready = unready.filter(function(n, i, arr){ return arr.indexOf(n) === i; }).slice(0, 8);
-  aiDraft("请总结项目集「" + setName(state.setId) + "」的版本与发布情况："
-    + setProjects(state.setId).length + " 个项目、" + versions.length + " 个版本、" + records.length + " 条发布记录"
+  var scope = scopeProjects();
+  aiDraft("请总结" + (state.setId ? "项目集「" + setName(state.setId) + "」" : "全部项目") + "的版本与发布情况："
+    + scope.length + " 个项目、" + versions.length + " 个版本、" + records.length + " 条发布记录"
     + (unready.length ? "；未就绪项目：" + unready.join("、") : "；当前没有未就绪项目")
     + "。指出发布风险，并给出 3 条下一步建议；不要编造未提供的数据。");
 }
@@ -1377,14 +1456,14 @@ function openRecord(versionId, recordId){
 /* ---- 导航 ---- */
 
 function goSet(id){
-  if(!id || id === state.setId) return;
-  state.setId = id;
+  var next = id || "";
+  if(next === state.setId) return;
+  if(next && !validSetId(next)) next = "";
+  state.setId = next;
   state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
   state.sort = "target_desc"; state.riskOnly = false;
-  lastSetId = id;
-  storeSet(id);
-  try{ history.pushState(null, "", "#/set-versions?set=" + encodeURIComponent(id) + (state.tab !== "versions" ? "&tab=" + state.tab : "")); }
-  catch(e){ window.location.hash = "#/set-versions?set=" + encodeURIComponent(id); }
+  try{ history.pushState(null, "", routeHash()); }
+  catch(e){ window.location.hash = routeHash(); }
   loadSet(false);
 }
 function openProjectCockpit(projectId){
@@ -1565,19 +1644,9 @@ function setTab(tab){
   state.q = "";
   /* 版本状态与计划状态不是一套值，切页签必须回到「全部」 */
   state.status = "all";
-  try{ history.replaceState(null, "", "#/set-versions?set=" + encodeURIComponent(state.setId) + (tab !== "versions" ? "&tab=" + tab : "")); }
+  try{ history.replaceState(null, "", routeHash()); }
   catch(e){ /* 忽略 */ }
   render();
-}
-
-function renderNoSets(){
-  if(!host) return;
-  host.innerHTML = '<div class="sv-page"><div class="sv-panel sv-no-sets">'
-    + '<div class="sv-empty"><div class="sv-empty-ico">◆</div>'
-    + '<div class="sv-strong">还没有项目集</div>'
-    + '<div class="sv-sub">先在「项目」里建立项目集，版本才能按项目集统一管理。</div>'
-    + '<button class="btn sm primary" type="button" data-sv-go-projects>去项目列表</button>'
-    + '</div></div></div>';
 }
 
 /* 全局委托只挂一次：静态视图被替换后仍能响应 */
@@ -1608,6 +1677,6 @@ if(typeof document !== "undefined"){
     }
   });
   window.addEventListener("ds:delivery-changed", function(){
-    if(document.body.dataset.view === "set-versions" && state.setId) loadSet(true);
+    if(document.body.dataset.view === "set-versions") loadSet(true);
   });
 }

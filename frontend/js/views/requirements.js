@@ -943,6 +943,7 @@ function enterRequirementsView(){
   }
   fillReqDocProjectSelect();
   loadDocCategories(true);
+  ensureRspProjectSets();
   loadReqs().then(function(){
     fillReqDocProjectSelect();
     /* 项目列表到位后重算「新建文档」按钮可见性（树可能先于 reqs 渲染过） */
@@ -1278,15 +1279,25 @@ function reqDocBuildTree(rows, search){
   return groups;
 }
 /* 遍历模型：分类行 + 文档行共用一套折叠逻辑，两种视图仅行 HTML 不同 */
-function reqDocWalkNodes(nodes, g, catHTML, docHTML){
+function reqDocWalkNodes(nodes, g, catHTML, docHTML, q){
   return nodes.map(function(n){
     if(n.kind === "cat"){
       var col = !!reqDocCollapsedCats[n.id];
-      return catHTML(n, g, col) + (col ? "" : reqDocWalkNodes(n.children, g, catHTML, docHTML));
+      return catHTML(n, g, col, q) + (col ? "" : reqDocWalkNodes(n.children, g, catHTML, docHTML, q));
     }
     var colD = !!reqDocCollapsedDocs[n.id];
-    return docHTML(n.doc, n.depth, n.children.length > 0, colD) +
-      (n.children.length && !colD ? reqDocWalkNodes(n.children, g, catHTML, docHTML) : "");
+    return docHTML(n.doc, n.depth, n.children.length > 0, colD, q) +
+      (n.children.length && !colD ? reqDocWalkNodes(n.children, g, catHTML, docHTML, q) : "");
+  }).join("");
+}
+/* 搜索态遍历：忽略折叠状态，命中路径全部展开 */
+function rspWalkOpen(nodes, g, catHTML, docHTML, q){
+  return nodes.map(function(n){
+    if(n.kind === "cat"){
+      return catHTML(n, g, false, q) + rspWalkOpen(n.children, g, catHTML, docHTML, q);
+    }
+    return docHTML(n.doc, n.depth, n.children.length > 0, false, q) +
+      (n.children.length ? rspWalkOpen(n.children, g, catHTML, docHTML, q) : "");
   }).join("");
 }
 /* 打开文档时只留它所在的那一条路径：其它项目分组收起，当前分类链与上级文档链展开。
@@ -1300,6 +1311,11 @@ function maybeAutoCollapseReqDocTree(groups){
   var groupKey = doc.reqId || "";
   reqCollapsed = {};
   (groups || []).forEach(function(g){ if(g.key !== groupKey) reqCollapsed[g.key] = true; });
+  /* 项目集同样只留当前路径：当前项目所在的集展开，其余集收起 */
+  var setRef = rspSetOfReq(doc.reqId);
+  rspRootOpen = true;
+  Object.keys(rspSetOpen).forEach(function(k){ rspSetOpen[k] = false; });
+  if(setRef) rspSetOpen[setRef.id] = true;
   var catOpen = {};
   var cat = doc.categoryId ? docCatById(doc.categoryId) : null;
   while(cat && !catOpen[cat.id]){
@@ -1318,14 +1334,23 @@ function maybeAutoCollapseReqDocTree(groups){
   reqDocList.forEach(function(d){ if(!docOpen[d.id]) reqDocCollapsedDocs[d.id] = true; });
   rrdTreeAutoFocus = splitDocId;
 }
-/* 目录底部固定条：不额外占用目录上方一行 */
-function rsTreeFootHTML(){
-  return '<div class="rs-tree-foot" role="group" aria-label="目录展开控制">'
+/* 目录底部控制条：挂在面板底、不压列表；搜索态、空态与大纲页签下隐藏 */
+function renderRsTreeFoot(total){
+  var foot = $("reqDocTreeFoot");
+  if(!foot) return;
+  if(total == null){
+    foot.innerHTML = "";
+    foot.hidden = true;
+    return;
+  }
+  foot.innerHTML = '<span class="rs-tree-total">共 ' + total + ' 篇</span>'
     + '<button class="btn sm ghost" type="button" data-rs-expand-all>全部展开</button>'
-    + '<button class="btn sm ghost" type="button" data-rs-collapse-all>全部收起</button>'
-    + '</div>';
+    + '<button class="btn sm ghost" type="button" data-rs-collapse-all>全部收起</button>';
+  foot.hidden = rspTab !== "tree" || !!rspTreeQ;
 }
 function expandReqDocTreeAll(){
+  rspRootOpen = true;
+  rspReadModel(reqDocGroupsCache || []).sets.forEach(function(s){ rspSetOpen[s.key] = true; });
   reqCollapsed = {};
   reqDocCollapsedCats = {};
   reqDocCollapsedDocs = {};
@@ -1333,6 +1358,8 @@ function expandReqDocTreeAll(){
   renderReqDocSplit();
 }
 function collapseReqDocTreeAll(){
+  rspRootOpen = true;
+  rspReadModel(reqDocGroupsCache || []).sets.forEach(function(s){ rspSetOpen[s.key] = false; });
   reqCollapsed = {};
   (reqDocGroupsCache || []).forEach(function(g){ reqCollapsed[g.key] = true; });
   reqDocCollapsedCats = {};
@@ -2657,8 +2684,6 @@ function syncDocZoomUI(){
     b.setAttribute("data-tip", tip);
     b.setAttribute("aria-label", tip);
     if(b.classList.contains("ibtn")) b.innerHTML = icon(wide ? "compress" : "expand", 15);
-    var wl = b.querySelector("[data-rrd-wide-label]");
-    if(wl) wl.textContent = wide ? "展开目录" : "沉浸阅读";
   });
 }
 function setDocZoom(next){
@@ -2854,7 +2879,241 @@ function closeDocWidthMenu(){
 
 /* ---------- 阅读：左侧文档树 + 右侧正文 ---------- */
 
-function reqDocSplitNodeHTML(r, depth, hasChild, collapsed){
+/* 目录搜索：命中路径上的树，不改变服务端取数；搜索词只在阅读视图生效 */
+var rspTreeQ = "";
+var rspSearchView = null;
+/* 项目集展开状态：undefined=按默认（仅当前文档所在集展开） */
+var rspSetOpen = {};
+var rspRootOpen = true;
+var rspSetsLoaded = false, rspSetsLoading = false;
+
+/* 项目 → 项目集（rt.projectSets 未到时用项目自带的 setName 快照兜底） */
+function ensureRspProjectSets(){
+  if(rspSetsLoaded || rspSetsLoading) return;
+  if((rt.projectSets || []).length){ rspSetsLoaded = true; return; }
+  rspSetsLoading = true;
+  API.get("/api/project-sets").then(function(list){
+    rt.projectSets = list || [];
+    rspSetsLoaded = true;
+    rspSetsLoading = false;
+    if(activeView === "requirements" && reqDocsLoaded) renderReqDocSplit();
+  }).catch(function(){
+    /* 失败不置位：下次进入需求视图再试；当前渲染仍可用 setName 快照分组 */
+    rspSetsLoading = false;
+  });
+}
+function rspSetOfReq(reqId){
+  if(!reqId) return null;
+  var p = null;
+  for(var i = 0; i < rt.reqList.length; i++) if(rt.reqList[i].id === reqId){ p = rt.reqList[i]; break; }
+  var sid = p ? (p.setId || "") : "";
+  if(!sid) return null;
+  for(var j = 0; j < (rt.projectSets || []).length; j++){
+    var s = rt.projectSets[j];
+    if(s.id === sid) return { id:s.id, name:s.name || "", color:s.color || "", sortOrder:Number(s.sortOrder) || 0 };
+  }
+  return { id:sid, name:(p && p.setName) || "未命名项目集", color:"", sortOrder:9999 };
+}
+function rspSetColor(ref){
+  var c = ref && String(ref.color || "");
+  return /^#[0-9a-f]{6}$/i.test(c) ? c : "";
+}
+function rspNameHit(text, q){
+  return !!q && String(text == null ? "" : text).toLowerCase().indexOf(q) >= 0;
+}
+/* 命中词高亮：先分段转义再拼 <mark>，避免把用户输入当 HTML 解析 */
+function rspHi(text, q){
+  var t = String(text == null ? "" : text);
+  if(!q) return esc(t);
+  var lower = t.toLowerCase(), out = "", from = 0, at;
+  while((at = lower.indexOf(q, from)) >= 0){
+    out += esc(t.slice(from, at)) + '<mark>' + esc(t.slice(at, at + q.length)) + '</mark>';
+    from = at + q.length;
+  }
+  return out + esc(t.slice(from));
+}
+/* 项目（或空间）分组 → 阅读目录模型：项目集在前、未归入项目集垫底、空间文档挂在根下 */
+function rspReadModel(groups){
+  var sets = [], setMap = {}, space = null, namedCount = 0, totalDocs = 0;
+  (groups || []).forEach(function(g){
+    if(g.kind === "space" || !g.reqId){ space = g; return; }
+    var ref = rspSetOfReq(g.reqId);
+    var key = ref ? ref.id : "$loose";
+    var s = setMap[key];
+    if(!s){
+      s = {
+        key:key, kind:ref ? "set" : "loose",
+        name:ref ? (ref.name || "未命名项目集") : "未归入项目集",
+        color:ref ? rspSetColor(ref) : "", sortOrder:ref ? ref.sortOrder : 99999,
+        projects:[], docCount:0
+      };
+      setMap[key] = s; sets.push(s);
+    }
+    s.projects.push({ g:g, nodes:g.nodes, docCount:g.docCount }); s.docCount += g.docCount;
+  });
+  sets.sort(function(a, b){
+    if(a.kind !== b.kind) return a.kind === "loose" ? 1 : -1;
+    return a.sortOrder - b.sortOrder || String(a.name).localeCompare(String(b.name), "zh-Hans-CN");
+  });
+  sets.forEach(function(s){
+    if(s.kind === "set") namedCount++;
+    totalDocs += s.docCount;
+  });
+  if(space) totalDocs += space.docCount;
+  return { sets:sets, space:space, namedCount:namedCount, totalDocs:totalDocs };
+}
+/* 模型节点搜索：项目集/项目/分类名命中时整棵子树保留，文档只留命中项及其子文档 */
+function rspFilterNodes(nodes, q, inherited){
+  var out = [];
+  for(var i = 0; i < nodes.length; i++){
+    var n = nodes[i];
+    if(n.kind === "doc"){
+      var own = rspNameHit(n.doc && n.doc.title, q);
+      if(!inherited && !own) continue;
+      var kids = rspFilterNodes(n.children, q, inherited || own);
+      var sum = 1;
+      for(var k = 0; k < kids.length; k++) sum += kids[k].docCount;
+      out.push({ kind:"doc", id:n.id, doc:n.doc, depth:n.depth, children:kids, docCount:sum });
+      continue;
+    }
+    var all = inherited || rspNameHit(n.name, q);
+    var sub = rspFilterNodes(n.children, q, all);
+    if(!all && !sub.length) continue;
+    var total = 0;
+    for(var j = 0; j < sub.length; j++) total += sub[j].docCount;
+    out.push({ kind:n.kind, id:n.id, cat:n.cat, name:n.name, depth:n.depth, children:sub, docCount:total });
+  }
+  return out;
+}
+function rspFilterGroup(g, q){
+  var all = rspNameHit(g.name, q);
+  var nodes = all ? g.nodes : rspFilterNodes(g.nodes, q, false);
+  var total = 0;
+  for(var i = 0; i < nodes.length; i++) total += nodes[i].docCount;
+  if(!all && !total) return null;
+  return { g:g, nodes:nodes, docCount:total };
+}
+function rspSearchModel(model, q){
+  var sets = [], docTotal = 0, setHits = 0, space = null;
+  model.sets.forEach(function(s){
+    var all = rspNameHit(s.name, q);
+    var projects = [], total = 0;
+    s.projects.forEach(function(p){
+      var g = p.g;
+      var r = all ? p : rspFilterGroup(g, q);
+      if(r){ projects.push(r); total += r.docCount; }
+    });
+    if(!projects.length) return;
+    sets.push({ key:s.key, kind:s.kind, name:s.name, color:s.color, projects:projects, docCount:total });
+    docTotal += total;
+    if(s.kind === "set") setHits++;
+  });
+  if(model.space){
+    var sp = rspFilterGroup(model.space, q);
+    if(sp){ space = sp; docTotal += sp.docCount; }
+  }
+  return { sets:sets, space:space, docTotal:docTotal, setHits:setHits };
+}
+function rspFirstDocId(view){
+  function fromNodes(nodes){
+    for(var i = 0; i < nodes.length; i++){
+      if(nodes[i].kind === "doc") return nodes[i].id;
+      var id = fromNodes(nodes[i].children);
+      if(id) return id;
+    }
+    return null;
+  }
+  if(!view) return null;
+  for(var i = 0; i < view.sets.length; i++){
+    var ps = view.sets[i].projects;
+    for(var j = 0; j < ps.length; j++){
+      var id = fromNodes(ps[j].nodes);
+      if(id) return id;
+    }
+  }
+  return view.space ? fromNodes(view.space.nodes) : null;
+}
+function rspClearSearch(){
+  rspTreeQ = "";
+  rspSearchView = null;
+  var input = $("reqDocTreeSearch");
+  if(input) input.value = "";
+  renderReqDocSplit();
+  if(input && input.offsetParent) try{ input.focus(); }catch(e){ /* noop */ }
+}
+/* 搜索框与汇总行只由渲染统一刷新：输入框不重建，光标不丢 */
+function rspSyncSearchUI(view){
+  var wrap = $("reqDocTreeSearchWrap"), input = $("reqDocTreeSearch"), sum = $("reqDocTreeSum");
+  if(!wrap || !input || !sum) return;
+  if(document.activeElement !== input && input.value !== rspTreeQ) input.value = rspTreeQ;
+  wrap.classList.toggle("has-q", !!rspTreeQ);
+  var x = wrap.querySelector("[data-rsp-search-clear]");
+  if(x) x.hidden = !rspTreeQ;
+  if(!rspTreeQ || !view){
+    sum.hidden = true; sum.textContent = "";
+    return;
+  }
+  sum.hidden = false;
+  var text = "「" + rspTreeQ + "」";
+  if(!view.docTotal) text += " 没有匹配结果";
+  else{
+    text += " 命中 " + view.docTotal + " 篇";
+    if(view.setHits) text += " · " + view.setHits + " 个项目集";
+  }
+  sum.textContent = text;
+}
+
+/* 空间根行：只做上下文与整体折叠，不新增可归属对象 */
+function rspSpaceRowHTML(model, totalRows){
+  var name = (rt.currentWs && rt.currentWs.name) || "当前空间";
+  var meta = [];
+  if(model.namedCount) meta.push(model.namedCount + " 个项目集");
+  meta.push(totalRows + " 篇");
+  return '<div class="rsp-space' + (rspRootOpen ? "" : " closed") + '">'
+    + '<button class="rsp-space-head" type="button" data-rsp-space aria-expanded="' + (rspRootOpen ? "true" : "false") + '" title="展开/收起全部项目集">'
+    + '<span class="rsp-space-caret">' + icon("down", 12) + '</span>'
+    + '<span class="rsp-space-ico">' + icon("globe", 13) + '</span>'
+    + '<span class="rsp-space-name">' + esc(name) + '</span>'
+    + '<span class="rsp-space-tag">空间</span>'
+    + '<span class="rsp-space-meta">' + esc(meta.join(" · ")) + '</span>'
+    + '</button>'
+    + '<div class="rsp-space-body">';
+}
+function rspSetHTML(s, q){
+  /* 默认展开：切换层级不改原有「一进就能看到文档」的习惯；打开文档后由自动折叠只留当前路径 */
+  var open = q ? true : (rspSetOpen[s.key] === undefined ? true : !!rspSetOpen[s.key]);
+  var meta = q ? ("命中 " + s.docCount + " 篇") : (s.projects.length + " 个项目 · " + s.docCount + " 篇");
+  return '<div class="rsp-set' + (open ? "" : " closed") + '"' + (s.color ? ' style="--set:' + esc(s.color) + '"' : "") + '>'
+    + '<button class="rsp-set-head" type="button" data-rsp-set="' + esc(s.key) + '" data-set-kind="' + esc(s.kind) + '" aria-expanded="' + (open ? "true" : "false") + '">'
+    + '<span class="rsp-set-bar" aria-hidden="true"></span>'
+    + '<span class="rsp-set-caret">' + icon("down", 12) + '</span>'
+    + '<span class="rsp-set-name">' + rspHi(s.name, q) + '</span>'
+    + '<span class="rsp-set-meta">' + esc(meta) + '</span>'
+    + '</button>'
+    + '<div class="rsp-set-body">'
+    + s.projects.map(function(p){ return rspProjectHTML(p.g, p.nodes, p.docCount, q); }).join("")
+    + '</div></div>';
+}
+function rspProjectHTML(g, nodes, docCount, q){
+  var collapsed = q ? false : !!reqCollapsed[g.key];
+  var body = q
+    ? rspWalkOpen(nodes, g, reqDocCatSplitHTML, reqDocSplitNodeHTML, q)
+    : reqDocWalkNodes(nodes, g, reqDocCatSplitHTML, reqDocSplitNodeHTML, q);
+  if(!body) body = reqDocEmptyBodyHTML(g);
+  return '<div class="rs-proj' + (collapsed ? " collapsed" : "") + '">'
+    + '<button class="rs-proj-head' + (g.kind === "space" ? " space" : "") + '" type="button" data-rs-proj="' + esc(g.key) + '"'
+    + ' data-proj-reqid="' + esc(g.reqId || "") + '" data-proj-kind="' + g.kind + '"'
+    + ' aria-expanded="' + (collapsed ? "false" : "true") + '">'
+    + '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("down", 12)) + '</span>'
+    + '<span class="rp-name">' + rspHi(g.name, q) + '</span>'
+    + reqDocGroupTagsHTML(g)
+    + '<span class="rp-count" title="子树文档数">' + docCount + '</span>'
+    + '</button>'
+    + '<div class="rs-proj-body">' + body + '</div>'
+    + '</div>';
+}
+
+function reqDocSplitNodeHTML(r, depth, hasChild, collapsed, q){
   var caret = hasChild
     ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-toggle="' + esc(r.id) + '" title="展开/收起子文档">' + icon("down", 12) + '</span>'
     : '<span class="rs-caret"></span>';
@@ -2872,12 +3131,12 @@ function reqDocSplitNodeHTML(r, depth, hasChild, collapsed){
     ' data-rs-reqid="' + esc(r.reqId || "") + '"' +
     ' data-rs-depth="' + depth + '">' +
     caret +
-    '<span class="rs-title">' + esc(r.title) + '</span>' +
+    '<span class="rs-title">' + rspHi(r.title, q) + '</span>' +
     fmtTail + pub + docVisChip(r) + reqDocCommentBadgeHTML(r, "rs-cmt-badge") + acts +
   '</button>';
 }
 /* 阅读视图分类行 */
-function reqDocCatSplitHTML(n, g, collapsed){
+function reqDocCatSplitHTML(n, g, collapsed, q){
   var hasKids = n.children.length > 0;
   var caret = hasKids
     ? '<span class="rs-caret' + (collapsed ? " collapsed" : "") + '" data-rs-cat-toggle="' + esc(n.id) + '" title="展开/收起分类">' + icon("down", 12) + '</span>'
@@ -2889,7 +3148,7 @@ function reqDocCatSplitHTML(n, g, collapsed){
     ' data-rs-cat-reqid="' + esc(g.reqId || "") + '" data-rs-depth="' + n.depth + '">' +
     caret +
     '<span class="rs-folder">' + icon("folder", 14) + '</span>' +
-    '<span class="rs-title">' + esc(n.name) + '</span>' + docCatDefaultChip(n.cat) +
+    '<span class="rs-title">' + rspHi(n.name, q) + '</span>' + docCatDefaultChip(n.cat) +
     '<span class="rs-kids" title="子树文档数">' + n.docCount + '</span>' +
     acts +
   '</button>';
@@ -2912,40 +3171,53 @@ function renderReqDocSplit(){
   }
   if(!reqDocsLoaded){
     box.innerHTML = UI.skeletonRows(4);
+    renderRsTreeFoot(null);
+    rspSyncSearchUI(null);
     return;
   }
-  var kw = (($("reqDocSearch") || {}).value || "").trim().toLowerCase();
+  /* 列表搜索/项目范围决定基础行集；目录内搜索只在这批行上做层级筛选，不额外发请求 */
   var rows = reqDocVisibleRows();
-  if(kw && !rows.length){
-    box.innerHTML = UI.emptyState({ icon:"inbox", compact:true, title:"没有找到匹配的文档", text:"换个关键词，或清空搜索看看全部文档。" });
-    return;
-  }
-  var groups = reqDocBuildTree(rows, !!kw);
+  var groups = reqDocBuildTree(rows);
   reqDocGroupsCache = groups;
   if(!groups.length){
     box.innerHTML = reqDocEmptyHTML();
+    renderRsTreeFoot(null);
+    rspSyncSearchUI(null);
     return;
   }
-  if(!kw) maybeAutoCollapseReqDocTree(groups);
-  box.innerHTML = groups.map(function(g){
-    var collapsed = !!reqCollapsed[g.key];
-    /* 搜索时平铺展示命中项，不做分类层级缩进 */
-    var body = kw
-      ? g.items.slice().sort(reqDocSort).map(function(r){ return reqDocSplitNodeHTML(r, 0, false, false); }).join("")
-      : reqDocWalkNodes(g.nodes, g, reqDocCatSplitHTML, reqDocSplitNodeHTML);
-    if(!body) body = reqDocEmptyBodyHTML(g);
-    return '<div class="rs-proj' + (collapsed ? " collapsed" : "") + '">' +
-      '<button class="rs-proj-head' + (g.kind === "space" ? " space" : "") + '" type="button" data-rs-proj="' + esc(g.key) + '"' +
-        ' data-proj-reqid="' + esc(g.reqId || "") + '" data-proj-kind="' + g.kind + '"' +
-        ' aria-expanded="' + (collapsed ? "false" : "true") + '">' +
-        '<span class="rp-caret">' + (g.kind === "space" ? icon("globe", 13) : icon("down", 12)) + '</span>' +
-        '<span class="rp-name">' + esc(g.name) + '</span>' +
-        reqDocGroupTagsHTML(g) +
-        '<span class="rp-count">' + g.docCount + '</span>' +
-      '</button>' +
-      '<div class="rs-proj-body">' + body + '</div>' +
-    '</div>';
-  }).join("") + (kw ? "" : rsTreeFootHTML());
+  maybeAutoCollapseReqDocTree(groups);
+  var model = rspReadModel(groups);
+  var q = rspTreeQ;
+  if(q){
+    var view = rspSearchModel(model, q);
+    rspSearchView = view;
+    rspSyncSearchUI(view);
+    if(!view.docTotal){
+      box.innerHTML = UI.emptyState({
+        icon:"search", compact:true,
+        title:"没有匹配的文档",
+        text:"换个关键词，或清除搜索查看全部文档。",
+        actionLabel:"清除搜索", actionCmd:"rsp-clear-q"
+      });
+      UI.bindEmptyCmd(box, { "rsp-clear-q": rspClearSearch });
+      renderRsTreeFoot(null);
+      syncRrdDocTitle();
+      return;
+    }
+    /* 搜索态忽略折叠：命中的路径全部铺开，空间根行与底部控制条让位 */
+    box.innerHTML = view.sets.map(function(s){ return rspSetHTML(s, q); }).join("")
+      + (view.space ? rspProjectHTML(view.space.g, view.space.nodes, view.space.docCount, q) : "");
+    renderRsTreeFoot(null);
+    syncRrdDocTitle();
+    return;
+  }
+  rspSearchView = null;
+  rspSyncSearchUI(null);
+  box.innerHTML = rspSpaceRowHTML(model, rows.length)
+    + model.sets.map(function(s){ return rspSetHTML(s, ""); }).join("")
+    + (model.space ? rspProjectHTML(model.space, model.space.nodes, model.space.docCount, "") : "")
+    + '</div></div>';
+  renderRsTreeFoot(model.totalDocs);
   syncRrdDocTitle();
 }
 function loadReqDocSplitDoc(id){
@@ -3182,6 +3454,12 @@ function setRspTab(tab, persist){
   tocBtn.hidden = !hasToc;
   tree.hidden = rspTab !== "tree";
   out.hidden = rspTab !== "toc";
+  /* 底部展开条只属于目录页签；搜索态由 renderRsTreeFoot 保持隐藏 */
+  var rsFoot = $("reqDocTreeFoot");
+  if(rsFoot) rsFoot.hidden = rspTab !== "tree" || !!rspTreeQ || !rsFoot.firstChild;
+  /* 搜索工具条跟着目录页签出现，大纲页签下不占高度 */
+  var rspTools = $("reqDocTreeTools");
+  if(rspTools) rspTools.hidden = rspTab !== "tree";
   var barToc = document.querySelector("#rrdBar [data-rrd-toc]");
   if(barToc){
     barToc.setAttribute("aria-pressed", rspTab === "toc" ? "true" : "false");
@@ -4606,8 +4884,9 @@ function renderReqDocReader(doc){
   document.body.classList.toggle("doc-cmt-open", rrdCommentsOpen);
   /* 阅读态隐藏窄屏右下「新建」悬浮球：固定定位会压在正文结尾上 */
   document.body.classList.add("doc-reader-open");
-  /* 工具条保留原型 04 组合：缩放 / 版心 / 大纲 / 宽屏 / 评论 / 历史 / 收藏 / 导出 / AI / 更多；
-     关注、定时提醒、Word / PDF 导出属于低频动作，收进「更多」；编辑入口回到标题行右侧 */
+  /* 工具条保留原型 04 组合，并把高频的「沉浸阅读 / 关注 / 收藏」放回工具条：
+     缩放 / 版心 / AI / 大纲 / 沉浸 / 评论 / 关注 / 收藏 / 状态与发布 / 更多；
+     定时提醒、Word / PDF 导出属于低频动作，收进「更多」；编辑入口回到标题行右侧 */
   box.classList.remove("no-toc");
   var rrdBtnText = rrdToolbarTextNew();
   box.innerHTML =
@@ -4637,18 +4916,17 @@ function renderReqDocReader(doc){
           '</span>' +
           (doc.format === "sheet" ? '' :
             '<button class="btn sm ghost ibtn" type="button" data-rrd-toc aria-pressed="' + (rspTabPref() === "toc" ? "true" : "false") + '" data-tip="查看文档大纲" aria-label="查看文档大纲">' + icon("listUl", 15) + '</button>') +
+          '<button class="btn sm ghost ibtn" type="button" data-rrd-wide aria-pressed="false" data-tip="沉浸阅读（收起左侧文档树）" aria-label="沉浸阅读（收起左侧文档树）">' + icon("expand", 15) + '</button>' +
           '<button class="btn sm ghost ibtn' + (rrdBtnText ? " has-tx" : "") + '" type="button" data-rrd-comments="' + esc(doc.id) + '" id="rrdCommentsBtn" aria-pressed="' + (rrdCommentsOpen ? "true" : "false") + '" data-tip="评论 · ' + rrdActTip + '" aria-label="评论">' + icon("comment", 15) + (rrdBtnText ? '<span class="ibtn-tx">评论</span>' : '') + '<span class="rrd-cnt" id="rrdCommentsBadge" hidden></span></button>' +
+          '<button class="btn sm ghost ibtn' + (doc.following ? " is-follow" : "") + '" type="button" data-rrd-watch="' + esc(doc.id) + '" aria-pressed="' + (doc.following ? "true" : "false") + '" data-tip="' + (doc.following ? "取消关注" : "关注：新评论会在通知里提醒你") + '" aria-label="' + (doc.following ? "取消关注" : "关注这篇文档") + '">' + icon("bell", 15) + '</button>' +
+          '<button class="btn sm ghost ibtn' + (doc.favored ? " is-fav" : "") + '" type="button" data-rrd-fav="' + esc(doc.id) + '" aria-pressed="' + (doc.favored ? "true" : "false") + '" data-tip="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '" aria-label="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '">' + icon("star", 15) + '</button>' +
           stateChip +
           pubBtn +
           '<span class="rrd-more">' +
             '<button class="btn sm ghost ibtn" type="button" data-rrd-more aria-haspopup="true" aria-expanded="false" data-tip="更多" aria-label="更多操作">' + icon("more", 15) + '</button>' +
             '<div class="menu rrd-more-menu" id="rrdMoreMenu" hidden>' +
-              '<button class="menu-item" type="button" data-rrd-watch="' + esc(doc.id) + '" aria-pressed="' + (doc.following ? "true" : "false") + '" data-tip="' + (doc.following ? "取消关注" : "关注：新评论会在通知里提醒你") + '">' + icon("bell", 14) + '<span data-rrd-watch-label>' + (doc.following ? "取消关注" : "关注文档") + '</span></button>' +
               '<button class="menu-item" type="button" data-rrd-remind="' + esc(doc.id) + '" data-tip="在这篇文档上设个定时提醒">' + icon("calSmall", 14) + '定时提醒</button>' +
-              '<div class="menu-sep"></div>' +
-              '<button class="menu-item' + (doc.favored ? " is-fav" : "") + '" type="button" data-rrd-fav="' + esc(doc.id) + '" aria-pressed="' + (doc.favored ? "true" : "false") + '" data-tip="' + (doc.favored ? "取消收藏" : "收藏这篇文档") + '">' + icon("star", 14) + '<span data-rrd-fav-label>' + (doc.favored ? "取消收藏" : "收藏文档") + '</span></button>' +
               '<button class="menu-item" type="button" data-rrd-history="' + esc(doc.id) + '" data-can-restore="' + (canBody ? "1" : "0") + '">' + icon("clock", 14) + '历史版本</button>' +
-              '<button class="menu-item" type="button" data-rrd-wide aria-pressed="false" data-tip="收起左侧文档树，正文独占整屏">' + icon("expand", 14) + '<span data-rrd-wide-label>沉浸阅读</span></button>' +
               '<div class="menu-sep"></div>' +
               '<button class="menu-item" type="button" data-rrd-export-word="' + esc(doc.id) + '">' + icon("docW", 14) + '导出 Word（.docx）</button>' +
               '<button class="menu-item" type="button" data-rrd-export-pdf="' + esc(doc.id) + '">' + icon("print", 14) + '导出 PDF（服务端，A4）</button>' +
@@ -18140,21 +18418,37 @@ function populateReqDocSelect(keep){
     st.addEventListener("click", function(e){
       if(e.target.closest("[data-rs-expand-all]")){ expandReqDocTreeAll(); return; }
       if(e.target.closest("[data-rs-collapse-all]")){ collapseReqDocTreeAll(); return; }
+      /* 空间根行：整体展开/收起，不改变任何对象归属 */
+      if(e.target.closest("[data-rsp-space]")){
+        rspRootOpen = !rspRootOpen;
+        renderReqDocSplit();
+        return;
+      }
+      var setHead = e.target.closest("[data-rsp-set]");
+      if(setHead){
+        var setKey = setHead.getAttribute("data-rsp-set");
+        rspSetOpen[setKey] = !(rspSetOpen[setKey] === undefined ? true : !!rspSetOpen[setKey]);
+        renderReqDocSplit();
+        return;
+      }
       var proj = e.target.closest("[data-rs-proj]");
       if(proj){
+        /* 搜索态命中的路径全部铺开，折叠动作等清空搜索后再接管 */
+        if(rspTreeQ) return;
         reqCollapsed[proj.dataset.rsProj] = !reqCollapsed[proj.dataset.rsProj];
         renderReqDocSplit();
         return;
       }
       /* 分类行：折叠 / 重命名 / 点行折叠，先于 .rs-rename 文档判断（分类重命名也带 .rs-rename 类） */
       var scToggle = e.target.closest("[data-rs-cat-toggle]");
-      if(scToggle){ e.preventDefault(); toggleReqDocCat(scToggle.dataset.rsCatToggle); return; }
+      if(scToggle){ if(rspTreeQ) return; e.preventDefault(); toggleReqDocCat(scToggle.dataset.rsCatToggle); return; }
       var scRename = e.target.closest("[data-cat-rename]");
       if(scRename){ e.preventDefault(); e.stopPropagation(); beginRenameDocCat(scRename.dataset.catRename); return; }
       var scRow = e.target.closest("[data-rs-cat]");
-      if(scRow){ toggleReqDocCat(scRow.dataset.rsCat); return; }
+      if(scRow){ if(rspTreeQ) return; toggleReqDocCat(scRow.dataset.rsCat); return; }
       var caret = e.target.closest("[data-rs-toggle]");
       if(caret){
+        if(rspTreeQ) return;
         reqDocCollapsedDocs[caret.dataset.rsToggle] = !reqDocCollapsedDocs[caret.dataset.rsToggle];
         renderReqDocSplit();
         return;
@@ -18285,8 +18579,6 @@ function populateReqDocSelect(keep){
             rf.classList.toggle("is-fav", favOn);
             rf.setAttribute("data-tip", tip);
             rf.setAttribute("aria-label", tip);
-            var fl = rf.querySelector("[data-rrd-fav-label]");
-            if(fl) fl.textContent = favOn ? "取消收藏" : "收藏文档";
             toast(favOn ? "已收藏，可在「我的」里找到" : "已取消收藏", "fs");
             if(reqDocMode === "mine") renderReqDocMine();
           })
@@ -18307,8 +18599,7 @@ function populateReqDocSelect(keep){
             rw.setAttribute("aria-pressed", val ? "true" : "false");
             rw.classList.toggle("is-follow", val);
             rw.setAttribute("data-tip", tip);
-            var wl = rw.querySelector("[data-rrd-watch-label]");
-            if(wl) wl.textContent = val ? "取消关注" : "关注文档";
+            rw.setAttribute("aria-label", val ? "取消关注" : "关注这篇文档");
             toast(val ? "已关注，新评论会在通知里提醒你" : "已取消关注", "fs");
           })
           .catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
@@ -19479,6 +19770,50 @@ function populateReqDocSelect(keep){
       }, 280);
     });
   }
+  /* 目录内搜索：只筛左侧树、不发接口；输入框不重建，防抖后按词重绘 */
+  if($("reqDocTreeSearch")){
+    var rspInput = $("reqDocTreeSearch");
+    var rspSearchTimer = null;
+    rspInput.addEventListener("input", function(){
+      clearTimeout(rspSearchTimer);
+      rspSearchTimer = setTimeout(function(){
+        rspTreeQ = rspInput.value.trim().toLowerCase();
+        renderReqDocSplit();
+      }, 120);
+    });
+    rspInput.addEventListener("keydown", function(e){
+      if(e.key === "Escape"){
+        e.preventDefault();
+        /* Esc 优先清词；空词时退出输入，避免误触上层「关闭阅读器」的 Esc 链路 */
+        e.stopPropagation();
+        if(rspTreeQ || rspInput.value) rspClearSearch();
+        else rspInput.blur();
+        return;
+      }
+      if(e.key === "Enter"){
+        e.preventDefault();
+        var firstId = rspFirstDocId(rspSearchView);
+        if(firstId){ loadReqDocSplitDoc(firstId); rspInput.blur(); }
+      }
+    });
+    var rspWrap = $("reqDocTreeSearchWrap");
+    if(rspWrap) rspWrap.addEventListener("click", function(e){
+      if(e.target.closest("[data-rsp-search-clear]")){ e.preventDefault(); rspClearSearch(); }
+    });
+  }
+  /* 「/」聚焦目录搜索：阅读态、焦点不在输入控件内；大纲页签会先切回目录 */
+  document.addEventListener("keydown", function(e){
+    if(e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if(activeView !== "requirements" || isReqDocEditorOpen()) return;
+    var t = e.target;
+    if(t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    var input = $("reqDocTreeSearch");
+    if(!input || !input.offsetParent) return;
+    if(rspTab !== "tree") setRspTab("tree");
+    e.preventDefault();
+    input.focus();
+    try{ input.select(); }catch(err){ /* noop */ }
+  });
   if($("iReq")) $("iReq").addEventListener("change", function(){ populateReqDocSelect(""); });
 
   /* 侧栏/路由切换：编辑页有未保存正文时先确认，保存或放弃后再继续跳转 */
