@@ -106,6 +106,7 @@ public class HtmlPdfService {
     private String toXhtml(String html) {
         Document body = Jsoup.parseBodyFragment(html == null ? "" : html);
         normalizeInlineFontFamily(body.body());
+        restoreHeadings(body.body());
         stripExternalImages(body.body());
         stripExternalResourceUrls(body.body());
         body.outputSettings()
@@ -132,6 +133,51 @@ public class HtmlPdfService {
             if (style.isEmpty() || !style.toLowerCase(Locale.ROOT).contains("font-family")) continue;
             el.attr("style", INLINE_FONT_FAMILY.matcher(style).replaceAll(FONT_DECL));
         }
+    }
+
+    /**
+     * Univer 导出的标题是 {@code <p class="UniverHeading" role="heading" aria-level="N">}，不是 hN。
+     * PRINT_CSS 只给 h1–h6 写了字号与「标题不与下段分离」，p[role=heading] 因此落回正文 10.5pt，
+     * 章节层级在 PDF 里整体消失（Word 导出认 p.UniverHeading，Markdown 导出已在 D-15 还原）。
+     * 这里按前端 doc-markdown.js restoreHeadings() 的同一口径还原成 hN：表格单元格与列表项内的不还原，
+     * 行内 style 与子节点原样保留。
+     */
+    private void restoreHeadings(Element root) {
+        if (root == null) return;
+        int restored = 0;
+        for (Element p : root.select("p")) {
+            if (!"heading".equalsIgnoreCase(p.attr("role"))) continue;
+            if (inCellOrList(p)) continue;
+            int level = headingLevel(p);
+            if (level < 1 || level > 6) continue;
+            p.tagName("h" + level);
+            restored++;
+        }
+        if (restored > 0) {
+            log.debug("PDF 导出还原 {} 个标题层级", restored);
+        }
+    }
+
+    private boolean inCellOrList(Element el) {
+        for (Element parent : el.parents()) {
+            String tag = parent.normalName();
+            if ("td".equals(tag) || "th".equals(tag) || "li".equals(tag)) return true;
+        }
+        return false;
+    }
+
+    private int headingLevel(Element el) {
+        String[] attrs = {"aria-level", "data-heading-level"};
+        for (String attr : attrs) {
+            String v = el.attr(attr).trim();
+            if (v.isEmpty()) continue;
+            try {
+                return Integer.parseInt(v);
+            } catch (NumberFormatException ignored) {
+                /* 换一个属性再试 */
+            }
+        }
+        return 0;
     }
 
     /**

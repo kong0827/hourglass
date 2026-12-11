@@ -693,7 +693,28 @@ public class HtmlDocxService {
         }
     }
 
+    /**
+     * 单元格底纹：正文里的 background-color 落到 tcPr/shd。
+     * 之前只给代码块写了段落底纹，表格首行底纹在 docx 里整体丢失（导出没有、导入自然也没有）。
+     */
+    private void cellShading(XWPFTableCell cell, Element cellEl) {
+        String bg = styleValue(cellEl, "background-color");
+        if (bg == null) {
+            return;
+        }
+        String fill = hex(bg);
+        if (fill == null || "ffffff".equalsIgnoreCase(fill)) {
+            return;
+        }
+        CTTcPr pr = cell.getCTTc().isSetTcPr() ? cell.getCTTc().getTcPr() : cell.getCTTc().addNewTcPr();
+        CTShd shd = pr.isSetShd() ? pr.getShd() : pr.addNewShd();
+        shd.setVal(STShd.CLEAR);
+        shd.setColor("auto");
+        shd.setFill(fill.toUpperCase(Locale.ROOT));
+    }
+
     private void fillCell(XWPFTableCell cell, Element cellEl, int depth, Ctx ctx, boolean header) {
+        cellShading(cell, cellEl);
         boolean empty = cell.getParagraphs().isEmpty();
         if (!empty) {
             cell.removeParagraph(0);
