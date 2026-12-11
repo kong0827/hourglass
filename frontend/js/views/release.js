@@ -524,7 +524,7 @@ function renderPlanList(){
     + '<label class="phase-filter">排序<select class="mini-select" data-rel-list-sort aria-label="排序方式">'
     + sortOpt("created_desc", "创建时间（新→旧）") + sortOpt("created_asc", "创建时间（旧→新）")
     + sortOpt("planned_asc", "计划日（近→远）") + sortOpt("planned_desc", "计划日（远→近）") + '</select></label>'
-    + '<input class="phase-filter-input" type="search" data-rel-list-q value="' + esc(planListState.q) + '" placeholder="搜索计划、项目或版本" aria-label="搜索发布计划">'
+    + '<input class="phase-filter-input" type="search" data-rel-list-q value="' + esc(planListState.q) + '" placeholder="搜索编号、计划、项目或版本" aria-label="搜索发布计划">'
     + '<span class="phase-tbl-count">' + filtered.length + ' / ' + scoped.length + ' 份计划</span>'
     + '</div>'
     + (filtered.length
