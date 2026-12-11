@@ -174,7 +174,7 @@ try{
   const openDoc = async id => {
     await evaluate(`import("./js/views/requirements.js").then(m => m.openReqDocSection(${JSON.stringify(id)}, -1)); true`);
     await waitFor(`(() => { const n = document.querySelector('#reqDocSplitTree .rs-node.active'); return !!n && n.textContent.indexOf("E2E") >= 0; })()`, "左树选中文档", 25000);
-    await waitFor(`!!document.querySelector('#reqDocSplitTree .rs-tree-foot')`, "目录底部工具条", 10000);
+    await waitFor(`!!document.querySelector('#reqDocTreeFoot')`, "目录底部工具条", 10000);
   };
   const treeState = () => evaluate(`(() => {
     const box = document.getElementById("reqDocSplitTree");
@@ -188,8 +188,9 @@ try{
     const cats = Array.prototype.filter.call(box.querySelectorAll(".rs-cat"), vis).map(c => c.textContent.trim());
     const docs = Array.prototype.filter.call(box.querySelectorAll(".rs-node"), vis)
       .map(n => n.querySelector(".rs-title").textContent.trim());
-    const foot = box.querySelector(".rs-tree-foot");
-    return { groups, cats, docs, foot: !!foot,
+    /* 底部控制条已挪出滚动容器，作为面板的兄弟节点，不再随列表滚走或压行 */
+    const foot = document.getElementById("reqDocTreeFoot");
+    return { groups, cats, docs, foot: vis(foot),
       footButtons: foot ? Array.prototype.map.call(foot.querySelectorAll("button"), b => b.textContent.trim()) : [] };
   })()`);
   const click = sel => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if(!el) return false; el.click(); return true; })()`);
@@ -215,8 +216,9 @@ try{
 
   console.log("\n[B] 全部展开");
   await click("[data-rs-expand-all]");
-  await waitFor(`document.querySelectorAll('#reqDocSplitTree .rs-tree-foot').length === 1
-    && [...document.querySelectorAll('#reqDocSplitTree .rs-node')].filter(n => n.getClientRects().length).length >= 5`, "全部文档行展开", 5000);
+  await waitFor(`(() => { const f = document.getElementById("reqDocTreeFoot");
+    return document.querySelectorAll(".rs-tree-foot").length === 1 && !!f && f.getClientRects().length > 0
+      && [...document.querySelectorAll('#reqDocSplitTree .rs-node')].filter(n => n.getClientRects().length).length >= 5; })()`, "全部文档行展开", 5000);
   const all = await treeState();
   const FIXTURES = ["E2E父文档", "E2E子文档", "E2E细节文档", "E2E其它文档", "E2E项目B文档"];
   assert(all.groups.every(g => !g.collapsed), "所有项目分组展开");
@@ -250,26 +252,38 @@ try{
   assert(switched.cats.length === 0, "项目 A 的分类全部收起");
   await shot("switch-doc");
 
-  console.log("\n[F] 长目录滚动时底部工具条吸附");
+  console.log("\n[F] 长目录滚动时底部工具条不遮挡列表");
   await click("[data-rs-expand-all]");
   await waitFor(`[...document.querySelectorAll('#reqDocSplitTree .rs-node')].filter(n => n.getClientRects().length).length >= 20`, "长目录展开", 5000);
-  const sticky = await evaluate(`(async () => {
+  const footLayout = await evaluate(`(async () => {
     const box = document.getElementById("reqDocSplitTree");
-    const foot = box.querySelector(".rs-tree-foot");
+    const foot = document.getElementById("reqDocTreeFoot");
     const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const lastRowBottom = () => {
+      const rows = [...box.querySelectorAll(".rs-node")].filter(n => n.getClientRects().length);
+      const last = rows[rows.length - 1];
+      return last ? last.getBoundingClientRect().bottom : 0;
+    };
     box.scrollTop = 0; await frame();
-    const top = { b: box.getBoundingClientRect(), f: foot.getBoundingClientRect() };
+    const b0 = box.getBoundingClientRect(), f0 = foot.getBoundingClientRect();
+    const topRowBottom = lastRowBottom();
     box.scrollTop = box.scrollHeight; await frame();
-    const bottom = { b: box.getBoundingClientRect(), f: foot.getBoundingClientRect() };
+    const b1 = box.getBoundingClientRect(), f1 = foot.getBoundingClientRect();
+    const bottomRowBottom = lastRowBottom();
     return {
       overflows: box.scrollHeight > box.clientHeight + 20,
-      pinnedTop: top.f.height > 0 && top.f.bottom <= top.b.bottom + 1 && top.f.bottom > top.b.bottom - 50,
-      pinnedBottom: bottom.f.height > 0 && bottom.f.bottom <= bottom.b.bottom + 1 && bottom.f.top >= bottom.b.top - 1
+      outsideBox: !box.contains(foot),
+      siblingOfTree: foot.previousElementSibling === box,
+      footVisible: f0.height > 0 && f1.height > 0,
+      belowBoxTop: f0.top >= b0.bottom - 1 && f1.top >= b1.bottom - 1,
+      rowNotUnderFoot: bottomRowBottom <= b1.bottom + 1,
+      topRowInside: topRowBottom <= b0.bottom + 1
     };
   })()`);
-  assert(sticky.overflows, "目录内容超过可视高度");
-  assert(sticky.pinnedTop, "滚到顶部时工具条吸附在目录底边");
-  assert(sticky.pinnedBottom, "滚到底部时工具条仍完整可见");
+  assert(footLayout.overflows, "目录内容超过可视高度");
+  assert(footLayout.outsideBox && footLayout.siblingOfTree, "底部工具条已移出滚动容器（作为列表的兄弟节点）");
+  assert(footLayout.footVisible && footLayout.belowBoxTop, "滚到顶部/底部时工具条都在列表下方完整可见");
+  assert(footLayout.topRowInside && footLayout.rowNotUnderFoot, "列表行不被工具条遮挡");
   await shot("sticky-scroll");
 
   console.log("\n[G] 空间级文档不被同组误收");
@@ -302,7 +316,8 @@ try{
   await call("Page.navigate", { url: BASE + "/" });
   await waitFor(`import("./js/core/state.js").then(({rt}) => !!rt.currentUser && rt.reqsLoaded)`, "390 初始化", 20000);
   await openDoc(D1K);
-  assert(await evaluate(`!!document.querySelector('#reqDocSplitTree .rs-tree-foot')`), "390 底部工具条可见");
+  assert(await evaluate(`(() => { const f = document.getElementById("reqDocTreeFoot"); const box = document.getElementById("reqDocSplitTree");
+    return !!f && !!box && !box.contains(f); })()`), "390 底部工具条在列表之外");
   assert(await evaluate(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), "390 无横向溢出");
   await shot("mobile-390");
 

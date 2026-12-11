@@ -1334,13 +1334,19 @@ function maybeAutoCollapseReqDocTree(groups){
   reqDocList.forEach(function(d){ if(!docOpen[d.id]) reqDocCollapsedDocs[d.id] = true; });
   rrdTreeAutoFocus = splitDocId;
 }
-/* 目录底部固定条：不额外占用目录上方一行 */
-function rsTreeFootHTML(total){
-  return '<div class="rs-tree-foot" role="group" aria-label="目录展开控制">'
-    + (total == null ? "" : '<span class="rs-tree-total">共 ' + total + ' 篇</span>')
+/* 目录底部控制条：挂在面板底、不压列表；搜索态、空态与大纲页签下隐藏 */
+function renderRsTreeFoot(total){
+  var foot = $("reqDocTreeFoot");
+  if(!foot) return;
+  if(total == null){
+    foot.innerHTML = "";
+    foot.hidden = true;
+    return;
+  }
+  foot.innerHTML = '<span class="rs-tree-total">共 ' + total + ' 篇</span>'
     + '<button class="btn sm ghost" type="button" data-rs-expand-all>全部展开</button>'
-    + '<button class="btn sm ghost" type="button" data-rs-collapse-all>全部收起</button>'
-    + '</div>';
+    + '<button class="btn sm ghost" type="button" data-rs-collapse-all>全部收起</button>';
+  foot.hidden = rspTab !== "tree" || !!rspTreeQ;
 }
 function expandReqDocTreeAll(){
   rspRootOpen = true;
@@ -3167,6 +3173,7 @@ function renderReqDocSplit(){
   }
   if(!reqDocsLoaded){
     box.innerHTML = UI.skeletonRows(4);
+    renderRsTreeFoot(null);
     rspSyncSearchUI(null);
     return;
   }
@@ -3176,6 +3183,7 @@ function renderReqDocSplit(){
   reqDocGroupsCache = groups;
   if(!groups.length){
     box.innerHTML = reqDocEmptyHTML();
+    renderRsTreeFoot(null);
     rspSyncSearchUI(null);
     return;
   }
@@ -3194,12 +3202,14 @@ function renderReqDocSplit(){
         actionLabel:"清除搜索", actionCmd:"rsp-clear-q"
       });
       UI.bindEmptyCmd(box, { "rsp-clear-q": rspClearSearch });
+      renderRsTreeFoot(null);
       syncRrdDocTitle();
       return;
     }
     /* 搜索态忽略折叠：命中的路径全部铺开，空间根行与底部控制条让位 */
     box.innerHTML = view.sets.map(function(s){ return rspSetHTML(s, q); }).join("")
       + (view.space ? rspProjectHTML(view.space.g, view.space.nodes, view.space.docCount, q) : "");
+    renderRsTreeFoot(null);
     syncRrdDocTitle();
     return;
   }
@@ -3208,8 +3218,8 @@ function renderReqDocSplit(){
   box.innerHTML = rspSpaceRowHTML(model, rows.length)
     + model.sets.map(function(s){ return rspSetHTML(s, ""); }).join("")
     + (model.space ? rspProjectHTML(model.space, model.space.nodes, model.space.docCount, "") : "")
-    + '</div></div>'
-    + rsTreeFootHTML(model.totalDocs);
+    + '</div></div>';
+  renderRsTreeFoot(model.totalDocs);
   syncRrdDocTitle();
 }
 function loadReqDocSplitDoc(id){
@@ -3446,6 +3456,9 @@ function setRspTab(tab, persist){
   tocBtn.hidden = !hasToc;
   tree.hidden = rspTab !== "tree";
   out.hidden = rspTab !== "toc";
+  /* 底部展开条只属于目录页签；搜索态由 renderRsTreeFoot 保持隐藏 */
+  var rsFoot = $("reqDocTreeFoot");
+  if(rsFoot) rsFoot.hidden = rspTab !== "tree" || !!rspTreeQ || !rsFoot.firstChild;
   /* 搜索工具条跟着目录页签出现，大纲页签下不占高度 */
   var rspTools = $("reqDocTreeTools");
   if(rspTools) rspTools.hidden = rspTab !== "tree";
