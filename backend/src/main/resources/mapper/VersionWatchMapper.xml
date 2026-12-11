@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hourglass.mapper.VersionWatchMapper">
+
+  <insert id="insertIgnore">
+    INSERT IGNORE INTO version_watch (workspace_id, version_id, user_id, added_by)
+    VALUES (#{workspaceId}, #{versionId}, #{userId}, #{addedBy})
+  </insert>
+
+  <delete id="delete">
+    DELETE FROM version_watch
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND user_id = #{userId}
+  </delete>
+
+  <select id="countMine" resultType="int">
+    SELECT COUNT(*) FROM version_watch
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND user_id = #{userId}
+  </select>
+
+  <select id="countWatchers" resultType="int">
+    SELECT COUNT(*) FROM version_watch
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </select>
+
+  <select id="selectUserIdsByVersion" resultType="string">
+    SELECT user_id FROM version_watch
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </select>
+
+  <!-- 可见性：覆盖项目中至少一个对 viewer 未隐藏；没有覆盖行时回落到所属项目 -->
+  <sql id="watchVisibility">
+    <if test="viewerId != null">
+      AND (
+        EXISTS (
+          SELECT 1 FROM version_project vp
+          WHERE vp.workspace_id = v.workspace_id AND vp.version_id = v.id
+            AND NOT EXISTS (
+              SELECT 1 FROM project_member pm
+              WHERE pm.workspace_id = vp.workspace_id AND pm.project_id = vp.project_id
+                AND pm.user_id = #{viewerId} AND pm.access = 'none'
+            )
+        )
+        OR (
+          NOT EXISTS (
+            SELECT 1 FROM version_project vp2
+            WHERE vp2.workspace_id = v.workspace_id AND vp2.version_id = v.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM project_member pm2
+            WHERE pm2.workspace_id = v.workspace_id AND pm2.project_id = v.req_id
+              AND pm2.user_id = #{viewerId} AND pm2.access = 'none'
+          )
+        )
+      )
+    </if>
+  </sql>
+
+  <!-- 进行中的全部保留；已结束的只保留所选时间窗内有变动的条目 -->
+  <sql id="watchScope">
+    AND (
+      v.status IN ('planned', 'active')
+      <if test="since != null">
+        OR (
+          v.status IN ('released', 'closed', 'canceled')
+          AND COALESCE(v.released_at, v.ended_at, v.updated_at) &gt;= #{since}
+        )
+      </if>
+    )
+  </sql>
+
+  <select id="countMyWatched" resultType="int">
+    SELECT COUNT(*)
+    FROM version_watch w
+    INNER JOIN project_version v ON v.id = w.version_id AND v.workspace_id = w.workspace_id
+    WHERE w.workspace_id = #{workspaceId} AND w.user_id = #{userId}
+    <include refid="watchScope"/>
+    <include refid="watchVisibility"/>
+  </select>
+
+  <select id="selectMyWatched" resultType="com.hourglass.dto.VersionWatchRow">
+    SELECT v.id, v.name, v.req_id AS reqId, r.name AS projectName,
+           v.status, v.target_date AS targetDate, v.released_at AS releasedAt,
+           v.updated_at AS updatedAt, w.created_at AS watchedAt
+    FROM version_watch w
+    INNER JOIN project_version v ON v.id = w.version_id AND v.workspace_id = w.workspace_id
+    LEFT JOIN requirement r ON r.id = v.req_id AND r.workspace_id = v.workspace_id
+    WHERE w.workspace_id = #{workspaceId} AND w.user_id = #{userId}
+    <include refid="watchScope"/>
+    <include refid="watchVisibility"/>
+    ORDER BY v.updated_at DESC, v.id
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <delete id="deleteByVersion">
+    DELETE FROM version_watch WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
+  </delete>
+
+  <delete id="deleteByWorkspace">
+    DELETE FROM version_watch WHERE workspace_id = #{workspaceId}
+  </delete>
+
+  <delete id="deleteByWorkspaceUser">
+    DELETE FROM version_watch WHERE workspace_id = #{workspaceId} AND user_id = #{userId}
+  </delete>
+
+  <delete id="deleteAllByUser">
+    DELETE FROM version_watch WHERE user_id = #{userId}
+  </delete>
+</mapper>

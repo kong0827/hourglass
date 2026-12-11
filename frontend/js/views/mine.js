@@ -14,7 +14,7 @@ import { UI, copyToClipboard, esc, toast, toastAction } from "../core/ui.js";
 import { fmtDateTime, openReminderModal } from "../core/reminders.js";
 import { showView } from "../core/router.js";
 import { loadView } from "../core/view-loader.js";
-import { PRIORITIES, addDays, colName, dayDiff, fmtShortMD, fmtTs, parseDate } from "../lib/format.js";
+import { PRIORITIES, VERSION_STATUS_META, addDays, colName, dayDiff, fmtShortMD, fmtTs, parseDate } from "../lib/format.js";
 import { caliberMarkHTML, initCaliberHelp, registerHelp } from "../lib/caliber-help.js";
 import { effectiveMemberRole } from "../lib/member-labels.js";
 import { openTaskTable } from "./manager-shared.js";
@@ -137,7 +137,7 @@ var GROUP_ITEMS = [
   { key: "status", label: "按状态" },
   { key: "priority", label: "按优先级" }
 ];
-var TYPE_LABEL = { task: "工作项", bug: "缺陷", demand: "需求", plan: "测试计划", release: "发布计划", milestone: "里程碑" };
+var TYPE_LABEL = { task: "工作项", bug: "缺陷", demand: "需求", plan: "测试计划", release: "发布计划", version: "版本", milestone: "里程碑" };
 var STATUS_RANK = {
   "阻塞": 0, "待处理": 1, "进行中": 2, "待测试": 3, "测试中": 4, "评审中": 5,
   "已排期": 6, "就绪": 7, "计划中": 8, "执行中": 9, "已完成": 10, "已关闭": 11, "已取消": 12, "已发布": 13, "草稿": 14
@@ -217,7 +217,7 @@ function freshSrc() {
   return {
     pending: { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() },
     created: { demands: page0(), tasks: page0(), statusCounts: null },
-    watched: { tasks: page0(), demands: page0(), plans: page0(), docs: page0() }
+    watched: { tasks: page0(), demands: page0(), plans: page0(), versions: page0(), docs: page0() }
   };
 }
 function initialTab() {
@@ -509,6 +509,29 @@ function docRowModel(d) {
   };
 }
 
+/* 我关注的版本：字段与 /api/my-work/versions 对齐，点开进入版本详情概览 */
+function watchedVersionRow(v) {
+  var meta = VERSION_STATUS_META[v.status] || { name: v.status || "—" };
+  /* 版本状态色是 tag-* 语义令牌，这里映射到我的工作列表的徽标色档 */
+  var toneMap = { planned: "gray", active: "blue", released: "green", closed: "gray", canceled: "gray" };
+  var target = v.targetDate ? String(v.targetDate).slice(0, 10) : "";
+  var released = v.releasedAt ? String(v.releasedAt).slice(0, 10) : "";
+  var nowWs = rt.currentWs || {};
+  return {
+    kind: "version", type: "version", id: v.id, versionId: v.id, reqId: v.reqId || "",
+    wsId: nowWs.id || "", wsName: nowWs.name || "",
+    title: v.name || "未命名版本",
+    project: v.projectName || reqNameOf(v.reqId), version: released || target,
+    pri: "", blocked: false, col: "",
+    dueKind: "none", dueN: 0, dueDate: target,
+    updatedTs: tsOf(v.updatedAt), updatedRaw: v.updatedAt || "", requested: "", requestedRaw: "",
+    progress: 0, testDone: 0, testTotal: 0,
+    status: v.status || "", statusLabel: meta.name, tone: toneMap[v.status] || "gray",
+    gapText: "", submitter: "", expect: "", createdTs: 0, createdRaw: "",
+    viewRole: "", raw: v
+  };
+}
+
 /* ---------------- 计数与列表请求 ---------------- */
 
 function loadCounts(force) {
@@ -591,6 +614,9 @@ function fetchSnoozes() {
 function fetchReleasePlans(offset) {
   return API.get("/api/my-work/release-plans", { view: "watch", offset: offset, limit: PAGE });
 }
+function fetchWatchedVersions(offset) {
+  return API.get("/api/my-work/versions", { view: "watch", offset: offset, limit: PAGE, recentDays: recentDays("watched") });
+}
 function mergePage(prev, res, append) {
   var items = append ? (prev.items || []).concat((res && res.items) || []) : ((res && res.items) || []);
   return {
@@ -623,6 +649,7 @@ function applySource(tab, key, res, append) {
   if (tab === "watched") {
     if (key === "tasks") src.watched.tasks = mergePage(src.watched.tasks, res, append);
     else if (key === "release") src.watched.plans = mergePage(src.watched.plans, res, append);
+    else if (key === "versions") src.watched.versions = mergePage(src.watched.versions, res, append);
     else if (key === "docs") src.watched.docs = mergePage(src.watched.docs, res, append);
     else src.watched.demands = mergePage(src.watched.demands, res, append);
   }
@@ -630,7 +657,7 @@ function applySource(tab, key, res, append) {
 function resetTabSource(tab) {
   if (tab === "pending") mw.src.pending = { tasks: page0(), review: page0(), plans: page0(), milestones: page0(), submissions: page0(), reminders: page0(), snoozes: page0() };
   else if (tab === "created") mw.src.created = { demands: page0(), tasks: page0(), statusCounts: mw.src.created.statusCounts };
-  else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0(), docs: page0() };
+  else if (tab === "watched") mw.src.watched = { tasks: page0(), demands: page0(), plans: page0(), versions: page0(), docs: page0() };
 }
 function allDemandItems() {
   return (mw.src.pending.review.items || [])
@@ -707,6 +734,7 @@ function loadTab(tab, opts) {
     var wtOff = append ? mw.src.watched.tasks.offset : 0;
     var wdOff = append ? mw.src.watched.demands.offset : 0;
     var wpOff = append ? mw.src.watched.plans.offset : 0;
+    var wvOff = append ? mw.src.watched.versions.offset : 0;
     var wdocOff = append ? mw.src.watched.docs.offset : 0;
     if (!append || mw.src.watched.tasks.hasMore) {
       jobs.push({ key: "tasks", run: function () { return fetchTasks("watch", "all", wtOff, recentDays("watched")); } });
@@ -716,6 +744,9 @@ function loadTab(tab, opts) {
     }
     if (!append || mw.src.watched.plans.hasMore) {
       jobs.push({ key: "release", run: function () { return fetchReleasePlans(wpOff); } });
+    }
+    if (!append || mw.src.watched.versions.hasMore) {
+      jobs.push({ key: "versions", run: function () { return fetchWatchedVersions(wvOff); } });
     }
     if (!append || mw.src.watched.docs.hasMore) {
       jobs.push({ key: "docs", run: function () { return fetchDocFavorites(wdocOff); } });
@@ -832,6 +863,7 @@ function rowPass(r) {
       if (chip === "bug" && (r.kind !== "task" || r.itemType !== "bug")) return false;
       if (chip === "demand" && r.kind !== "demand") return false;
       if (chip === "release" && r.kind !== "release") return false;
+      if (chip === "version" && r.kind !== "version") return false;
       if (chip === "doc" && r.kind !== "doc") return false;
       if (chip === "today" && !isTodayTs(r.updatedRaw)) return false;
     } else if (tab === "created") {
@@ -962,6 +994,9 @@ function typeTag(r) {
   if (r.kind === "doc") {
     return '<span class="vtag" style="background:var(--primary-soft);color:var(--primary-fg)">文档</span>';
   }
+  if (r.kind === "version") {
+    return '<span class="vtag" style="background:var(--primary-soft);color:var(--primary-fg)">版本</span>';
+  }
   if (r.itemType === "bug") {
     return '<span class="vtag" style="background:var(--danger-soft);color:var(--danger-fg)">缺陷</span>';
   }
@@ -976,7 +1011,7 @@ function titleCell(r, view) {
       if (r.version) bits.push('<span class="vtag">' + esc(r.version) + '</span>');
     } else {
       if (r.wsName) bits.push(esc(r.wsName));
-      if (r.version) bits.push('<span class="vtag">' + esc(r.version) + '</span>');
+      if (r.version && r.kind !== "version") bits.push('<span class="vtag">' + esc(r.version) + '</span>');
     }
   } else {
     if (view === "created") bits.push(typeTag(r));
@@ -1059,7 +1094,8 @@ function updatedCell(r) {
 function rowAttrs(r, view) {
   var what = r.kind === "task" ? (r.itemType === "bug" ? "缺陷" : "工作项")
     : (r.kind === "plan" ? "测试计划" : (r.kind === "release" ? "发布计划"
-      : (r.kind === "milestone" ? "里程碑" : (r.kind === "submission" ? "提测单" : (r.kind === "doc" ? "文档" : "需求")))));
+      : (r.kind === "version" ? "版本"
+      : (r.kind === "milestone" ? "里程碑" : (r.kind === "submission" ? "提测单" : (r.kind === "doc" ? "文档" : "需求"))))));
   return ' role="button" tabindex="0" data-open="' + r.kind + '" data-id="' + esc(r.id) + '" data-ws="' + esc(r.wsId) +
     '" data-req="' + esc(r.reqId || "") + '" data-version="' + esc(r.versionId || "") +
     '" data-title="' + esc(r.title) + '" aria-label="打开' + what + '：' + esc(r.title) + '"';
@@ -1263,8 +1299,9 @@ function watchedData() {
   var tasks = (mw.src.watched.tasks.items || []).map(function (t) { return taskRow(t, "watch"); });
   var demands = (mw.src.watched.demands.items || []).map(function (d) { return demandRow(d); });
   var plans = (mw.src.watched.plans.items || []).map(function (p) { return releasePlanRow(p); });
+  var versions = (mw.src.watched.versions.items || []).map(function (v) { return watchedVersionRow(v); });
   var docs = (mw.src.watched.docs.items || []).map(function (d) { return docRowModel(d); });
-  return tasks.concat(demands, plans, docs);
+  return tasks.concat(demands, plans, versions, docs);
 }
 function pendingHTML() {
   /* 行末 ⋯ 靠 pendingRows 回查模型：只有这里会重建行 HTML，清空也必须在这里，
@@ -1336,9 +1373,10 @@ function moreLine(tab) {
     total = mw.src.created.demands.total + mw.src.created.tasks.total;
   } else if (tab === "watched") {
     loaded = mw.src.watched.tasks.items.length + mw.src.watched.demands.items.length
-      + mw.src.watched.plans.items.length + mw.src.watched.docs.items.length;
+      + mw.src.watched.plans.items.length + mw.src.watched.versions.items.length
+      + mw.src.watched.docs.items.length;
     total = mw.src.watched.tasks.total + mw.src.watched.demands.total + mw.src.watched.plans.total
-      + mw.src.watched.docs.total;
+      + mw.src.watched.versions.total + mw.src.watched.docs.total;
   }
   if (!total || loaded >= total) return "";
   return '<div class="mw-claimline"><span>已载入 <b>' + loaded + '</b> / 共 <b>' + total + '</b></span>' +
@@ -1435,13 +1473,14 @@ function briefHTML() {
   var tasks = mw.counts ? num(mw.counts.watchedTasks) : (mw.src.watched.tasks.items || []).length;
   var demands = mw.counts ? num(mw.counts.watchedDemands) : (mw.src.watched.demands.items || []).length;
   var plans = mw.counts ? num(mw.counts.watchedPlans) : (mw.src.watched.plans.items || []).length;
+  var versions = mw.counts ? num(mw.counts.watchedVersions) : (mw.src.watched.versions.items || []).length;
   var docs = mw.counts ? num(mw.counts.watchedDocs) : (mw.src.watched.docs.items || []).length;
   var watchedTotal = mw.counts ? num(mw.counts.watched) : wrows.length;
   if (!watchedTotal && !wrows.length) {
     if (noProjectYet()) {
-      return '<span class="mw-txt"><strong>这个空间还没有项目</strong><span> · 新建项目后，在工作项、需求或发布计划上点「关注」，变更会汇总到这里。</span></span>' + metaHTML();
+      return '<span class="mw-txt"><strong>这个空间还没有项目</strong><span> · 新建项目后，在工作项、需求、版本或发布计划上点「关注」，变更会汇总到这里。</span></span>' + metaHTML();
     }
-    return '<span class="mw-txt"><strong>你还没有关注任何事项</strong> · 在工作项、缺陷、需求或发布计划里点「关注」，变更会出现在这里。</span>' + metaHTML();
+    return '<span class="mw-txt"><strong>你还没有关注任何事项</strong> · 在工作项、缺陷、需求、版本或发布计划里点「关注」，变更会出现在这里。</span>' + metaHTML();
   }
   var today = 0;
   wrows.forEach(function (r) { if (isTodayTs(r.updatedRaw)) today++; });
@@ -1451,7 +1490,8 @@ function briefHTML() {
       ? '；列表含全部历史'
       : (num(mw.counts.watchedRecentClosed) ? '；' + recentLabel("watched") + '另有 ' + num(mw.counts.watchedRecentClosed) + ' 条已结束' : '；已结束只留' + recentLabel("watched")));
   return '<span class="mw-bic">' + icon("star", 15) + '</span><span class="mw-txt"><strong>' + watchedTotal + ' 条进行中的关注</strong> · ' +
-    tasks + ' 个工作项、' + demands + ' 个需求、' + plans + ' 个发布计划' + (docs ? '、' + docs + ' 篇文档' : '') +
+    tasks + ' 个工作项、' + demands + ' 个需求、' + plans + ' 个发布计划' + (versions ? '、' + versions + ' 个版本' : '') +
+    (docs ? '、' + docs + ' 篇文档' : '') +
     (today ? '；' + today + ' 条今天有变更' : '；今天暂无变更') + esc(watchedTail) + '。</span>' + metaHTML();
 }
 function briefTone() {
@@ -1503,6 +1543,7 @@ function chipsFor(tab) {
     { key: "bug", label: "缺陷", n: w.filter(function (r) { return r.kind === "task" && r.itemType === "bug"; }).length },
     { key: "demand", label: "需求", n: w.filter(function (r) { return r.kind === "demand"; }).length },
     { key: "release", label: "发布计划", n: w.filter(function (r) { return r.kind === "release"; }).length },
+    { key: "version", label: "版本", n: w.filter(function (r) { return r.kind === "version"; }).length },
     { key: "doc", label: "文档", n: w.filter(function (r) { return r.kind === "doc"; }).length }
   ];
 }
@@ -1723,7 +1764,8 @@ function tabHasData(tab) {
   if (tab === "pending") return !!(mw.src.pending.tasks.items.length || mw.src.pending.review.items.length
     || mw.src.pending.plans.items.length || mw.src.pending.milestones.items.length);
   if (tab === "created") return !!(mw.src.created.demands.items.length || mw.src.created.tasks.items.length);
-  if (tab === "watched") return !!(mw.src.watched.tasks.items.length || mw.src.watched.demands.items.length || mw.src.watched.plans.items.length);
+  if (tab === "watched") return !!(mw.src.watched.tasks.items.length || mw.src.watched.demands.items.length
+    || mw.src.watched.plans.items.length || mw.src.watched.versions.items.length || mw.src.watched.docs.items.length);
   return false;
 }
 function tabRawEmpty(tab) {
@@ -1732,7 +1774,8 @@ function tabRawEmpty(tab) {
   if (tab === "pending") return !mw.src.pending.tasks.total && !mw.src.pending.review.total && !mw.src.pending.plans.total
     && !mw.src.pending.milestones.total && !tabHasData(tab);
   if (tab === "created") return !mw.src.created.demands.total && !mw.src.created.tasks.total && !tabHasData(tab);
-  if (tab === "watched") return !mw.src.watched.tasks.total && !mw.src.watched.demands.total && !mw.src.watched.plans.total && !tabHasData(tab);
+  if (tab === "watched") return !mw.src.watched.tasks.total && !mw.src.watched.demands.total && !mw.src.watched.plans.total
+    && !mw.src.watched.versions.total && !tabHasData(tab);
   return true;
 }
 function pageState() {
@@ -2152,6 +2195,12 @@ function openRow(kind, id, ws, reqId, title, versionId) {
     });
     return;
   }
+  if (kind === "version") {
+    import("./version.js").then(function (m) { m.openVersionDetail(reqId, id, "overview"); }).catch(function () {
+      toast("版本详情打开失败", "bad");
+    });
+    return;
+  }
   if (kind === "doc") {
     import("./requirements.js").then(function (m) {
       m.openReqDocSection(id, -1);
@@ -2182,6 +2231,7 @@ function removeWatched(kind, id) {
   var src = mw.src.watched;
   if (kind === "task") src.tasks.items = src.tasks.items.filter(function (t) { return t.id !== id; });
   else if (kind === "release") src.plans.items = src.plans.items.filter(function (p) { return p.id !== id; });
+  else if (kind === "version") src.versions.items = src.versions.items.filter(function (v) { return v.id !== id; });
   else if (kind === "doc") src.docs.items = src.docs.items.filter(function (d) { return d.id !== id; });
   else src.demands.items = src.demands.items.filter(function (d) { return d.id !== id; });
   mw.expand.watched = false;
@@ -2192,9 +2242,11 @@ function unwatch(kind, id, ws, title, btn) {
     ? API.delWs(ws, "/api/tasks/" + enc(id) + "/watch")
     : kind === "release"
       ? API.del("/api/release-plans/" + enc(id) + "/watch")
-      : kind === "doc"
-        ? API.del("/api/req-docs/" + enc(id) + "/favorite")
-        : API.del("/api/demands/" + enc(id) + "/watch");
+      : kind === "version"
+        ? API.del("/api/versions/" + enc(id) + "/watch")
+        : kind === "doc"
+          ? API.del("/api/req-docs/" + enc(id) + "/favorite")
+          : API.del("/api/demands/" + enc(id) + "/watch");
   req.then(function () {
     removeWatched(kind, id);
     loadCounts(true);
@@ -2204,9 +2256,11 @@ function unwatch(kind, id, ws, title, btn) {
         ? API.postWs(ws, "/api/tasks/" + enc(id) + "/watch")
         : kind === "release"
           ? API.post("/api/release-plans/" + enc(id) + "/watch", {})
-          : kind === "doc"
-            ? API.put("/api/req-docs/" + enc(id) + "/favorite", {})
-            : API.post("/api/demands/" + enc(id) + "/watch", {});
+          : kind === "version"
+            ? API.post("/api/versions/" + enc(id) + "/watch", {})
+            : kind === "doc"
+              ? API.put("/api/req-docs/" + enc(id) + "/favorite", {})
+              : API.post("/api/demands/" + enc(id) + "/watch", {});
       redo.then(function () {
         loadTab("watched", { silent: true });
         loadCounts(true);

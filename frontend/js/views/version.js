@@ -723,6 +723,7 @@ var st = {
   id:"", reqId:"", tab:DEFAULT_TAB, from:"", setId:"",
   seq:0, loading:false, error:"",
   versions:[], version:null, stat:null, phase:null,
+  watch:null,
   tasks:[], milestones:[], cats:[], allDemands:[],
   filters:blankFilters(),
   testFilter:"all",
@@ -918,7 +919,7 @@ function adopt(route){
   st.filters = route.filters;
   if(changed){
     closeHoursSheet();
-    st.version = null; st.stat = null; st.phase = null;
+    st.version = null; st.stat = null; st.phase = null; st.watch = null;
     st.tasks = []; st.versions = []; st.milestones = []; st.cats = []; st.allDemands = [];
     st.relChip = "all"; st.planChip = "all"; st.testFilter = "all";
     clearCmtFiles();
@@ -981,7 +982,9 @@ function load(){
         API.get("/api/versions/task-options", { reqId: reqId, projectIds: coverage }),
         API.get("/api/phase/stats", { reqId: reqId }).catch(function(){ return null; }),
         API.get("/api/milestones", { reqId: reqId }).catch(function(){ return []; }),
-        API.get("/api/categories", { project: reqId }).catch(function(){ return []; })
+        API.get("/api/categories", { project: reqId }).catch(function(){ return []; }),
+        /* 关注状态是个人关系，读取失败不阻塞版本主体 */
+        API.get("/api/versions/" + encodeURIComponent(st.id) + "/watch").catch(function(){ return null; })
       ]);
     }).then(function(rs){
       if(!rs || !alive(current) || st.reqId !== reqId) return;
@@ -990,6 +993,7 @@ function load(){
       st.phase = rs[2] || null;
       st.milestones = rs[3] || [];
       st.cats = rs[4] || [];
+      st.watch = rs[5] || null;
       st.tasks = scopeTasks(rs[1] || [], stats.versions || []);
       st.loading = false;
       if(!st.version && !st.stat){
@@ -1196,6 +1200,20 @@ function reload(){
   extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   load();
 }
+/* 关注 / 取消关注：只写自己，响应返回最新的关注人数 */
+function toggleWatch(){
+  if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }
+  var watching = !!(st.watch && st.watch.watching);
+  var url = "/api/versions/" + encodeURIComponent(st.id) + "/watch";
+  var req = watching ? API.del(url) : API.post(url, {});
+  req.then(function(res){
+    st.watch = res || null;
+    renderAll();
+    toast(watching ? "已取消关注" : "已关注，版本有变化会通知你", "fs");
+  }).catch(function(ex){
+    toast(ex.message || "关注操作失败", "bad");
+  });
+}
 
 /* ==================== 渲染骨架 ==================== */
 
@@ -1386,6 +1404,12 @@ function headHTML(){
     actions.push('<button class="btn sm" type="button" data-vd-tool="edit">' + icon("edit", 13) + ' 编辑</button>');
     if(canPublish || addKind === "items") actions.push('<button class="btn sm" type="button" data-vd-tool="tasks">管理范围</button>');
   }
+  var watchOn = !!(st.watch && st.watch.watching);
+  var watchCount = st.watch ? num(st.watch.count) : 0;
+  actions.push('<button class="btn sm ghost vd-watch' + (watchOn ? " on" : "") + '" type="button" data-vd-watch'
+    + ' aria-pressed="' + (watchOn ? "true" : "false") + '" title="'
+    + esc((watchOn ? "取消关注；" : "关注后版本范围变化、发布与逾期提醒会通知你；") + watchCount + " 人已关注")
+    + '">' + icon("star", 13) + (watchOn ? ' 已关注' : ' 关注') + '</button>');
   actions.push('<button class="btn sm ghost" type="button" data-vd-remind title="到点提醒自己或同事">'
     + icon("bell", 13) + ' 提醒</button>');
   actions.push('<button class="btn sm" type="button" data-ai-open title="用 AI 分析这个版本，或创建、修改工作项">'
@@ -5625,6 +5649,8 @@ function wire(){
       if(meta){ st.filters[meta.field] = ""; applyFilters(); }
       return;
     }
+    /* 版本关注：个人关系，不进入相关人员名单；有变化时与相关人合并去重后通知 */
+    if(e.target.closest("[data-vd-watch]")){ toggleWatch(); return; }
     /* 版本提醒走通用对象提醒：版本作为目标注册在服务端，收件人受项目可见性约束 */
     if(e.target.closest("[data-vd-remind]")){
       if(!st.id){ toast("版本还没加载完，请稍后重试", "warn"); return; }

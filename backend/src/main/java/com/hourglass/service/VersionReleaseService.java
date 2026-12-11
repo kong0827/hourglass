@@ -90,6 +90,9 @@ public class VersionReleaseService {
     /** 发布提醒除随发工作项负责人外，还覆盖手动名单与提测收件人：权限收口在服务侧 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionMemberMapper versionMembers;
+    /** 自关注人：与负责人、手动名单、提测收件人合并去重，同一人只收一条 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.hourglass.mapper.VersionWatchMapper versionWatches;
     /** 项目集级版本：覆盖项目与单次发布实际覆盖项目；缺省时按旧口径只视为版本所属项目。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.hourglass.mapper.VersionProjectMapper versionProjects;
@@ -2075,9 +2078,9 @@ public class VersionReleaseService {
                         "version", versionId, version.getReqId(), coverage);
             }
             /* 手动名单与提测收件人也算相关人员；负责人已按任务条数单独收到，不重复推 */
+            java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>();
             if (versionMembers != null) {
-                java.util.LinkedHashSet<String> others = new java.util.LinkedHashSet<String>(
-                        versionMembers.selectManualUserIds(workspaceId, versionId));
+                others.addAll(versionMembers.selectManualUserIds(workspaceId, versionId));
                 others.addAll(versionMembers.selectTesterUserIds(workspaceId, versionId));
                 for (String related : others) {
                     if (related == null || related.equals(userId) || recipients.containsKey(related)) continue;
@@ -2086,6 +2089,22 @@ public class VersionReleaseService {
                             "version_released",
                             "版本「" + versionName + "」已发布", "你是该版本的相关人员，版本已完成发布",
                             "version", versionId, version.getReqId(), coverage);
+                }
+            }
+            /* 自关注人：已因负责人 / 相关人员身份收到的人不再重复推送 */
+            if (versionWatches != null) {
+                try {
+                    for (String watcher : versionWatches.selectUserIdsByVersion(workspaceId, versionId)) {
+                        if (watcher == null || watcher.equals(userId)
+                                || recipients.containsKey(watcher) || others.contains(watcher)) continue;
+                        notifications.notifyLinkedAsAnyActor(userId, watcher, workspaceId,
+                                UserNotificationPreferenceService.VERSION_WATCH,
+                                "version_released",
+                                "版本「" + versionName + "」已发布", "你关注的版本已完成发布",
+                                "version", versionId, version.getReqId(), coverage);
+                    }
+                } catch (Exception e) {
+                    log.warn("版本关注人发布提醒发送失败：version={}", versionId, e);
                 }
             }
             return null;

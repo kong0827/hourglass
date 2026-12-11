@@ -29,6 +29,7 @@ import com.hourglass.entity.Task;
 import com.hourglass.service.ProjectVersionService;
 import com.hourglass.service.VersionMemberService;
 import com.hourglass.service.VersionPhaseService;
+import com.hourglass.service.VersionWatchService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,13 +49,16 @@ public class ProjectVersionController {
     private final VersionPhaseService phaseService;
     private final VersionReleaseService releaseService;
     private final VersionMemberService memberService;
+    private final VersionWatchService watchService;
 
     public ProjectVersionController(ProjectVersionService versionService, VersionPhaseService phaseService,
-                                    VersionReleaseService releaseService, VersionMemberService memberService) {
+                                    VersionReleaseService releaseService, VersionMemberService memberService,
+                                    VersionWatchService watchService) {
         this.versionService = versionService;
         this.phaseService = phaseService;
         this.releaseService = releaseService;
         this.memberService = memberService;
+        this.watchService = watchService;
     }
 
     @GetMapping("/api/versions")
@@ -187,6 +191,36 @@ public class ProjectVersionController {
     @PostMapping("/api/versions/{id}/members/remind")
     public ApiResult<Map<String, Object>> remindMembers(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(memberService.remind(ctx.getUserId(), ctx.getWsId(), id));
+    }
+
+    /** 版本自关注：只影响本人，不进入相关人员名单。 */
+    @GetMapping("/api/versions/{id}/watch")
+    public ApiResult<Map<String, Object>> watchStatus(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(watchService.status(ctx.getWsId(), ctx.getUserId(), id));
+    }
+
+    @PostMapping("/api/versions/{id}/watch")
+    public ApiResult<Map<String, Object>> watch(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(watchService.watch(ctx.getWsId(), ctx.getUserId(), id));
+    }
+
+    @DeleteMapping("/api/versions/{id}/watch")
+    public ApiResult<Map<String, Object>> unwatch(@PathVariable String id, @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(watchService.unwatch(ctx.getWsId(), ctx.getUserId(), id));
+    }
+
+    /** 我的工作 → 我的关注：版本分页（view=watch）。 */
+    @GetMapping("/api/my-work/versions")
+    public ApiResult<Map<String, Object>> myWatchedVersions(@RequestParam(required = false) String view,
+                                                            @RequestParam(required = false) Integer recentDays,
+                                                            @RequestParam(required = false) Integer offset,
+                                                            @RequestParam(required = false) Integer limit,
+                                                            @CurrentWorkspace WorkspaceCtx ctx) {
+        if (view != null && !"watch".equals(view)) {
+            throw com.hourglass.common.AppException.badRequest("版本只支持 view=watch");
+        }
+        return ApiResult.ok(watchService.myWatched(ctx.getWsId(), ctx.getUserId(), recentDays,
+                offset == null ? 0 : offset, limit == null ? 20 : limit));
     }
 
     /** 计划编辑器：当前用户可管理的项目/版本选项；实际记录仍按单个版本提交。 */

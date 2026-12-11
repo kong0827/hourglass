@@ -37,9 +37,10 @@ class MyWorkServiceCountsTest {
     private final RequirementMapper requirementMapper = mock(RequirementMapper.class);
     private final RequirementDocMapper docMapper = mock(RequirementDocMapper.class);
     private final VersionTestService versionTestService = mock(VersionTestService.class);
+    private final VersionWatchService versionWatch = mock(VersionWatchService.class);
     private final MyWorkService service = new MyWorkService(taskQuery, myWorkMapper, projectAccess,
             mock(WorkspaceMemberMapper.class), userMapper, releasePrep, requirementMapper, docMapper,
-            versionTestService);
+            versionTestService, versionWatch);
 
     @Test
     @SuppressWarnings("unchecked")

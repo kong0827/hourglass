@@ -24,6 +24,9 @@
 .vd-dot{opacity:.5;user-select:none;}
 .vd-rev{font-variant-numeric:tabular-nums;}
 .vd-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;}
+/* 关注态：浅底主色 + 实心星，和 ghost 次级按钮区分（仅本页） */
+.vd-watch.on{color:var(--primary-fg);border-color:var(--primary-border);background:var(--primary-soft);}
+.vd-watch.on svg{fill:currentColor;}
 /* AI 快捷入口：跟在页签下面，按页签给最相关的聚合动作；点击直接交给助手出草稿 */
 .vd-ai-quick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;}
 .vd-ai-quick-label{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:var(--primary-fg);}
