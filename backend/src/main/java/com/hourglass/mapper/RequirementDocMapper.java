@@ -177,6 +177,16 @@ public interface RequirementDocMapper {
                                      @Param("viewerId") String viewerId, @Param("userId") String userId,
                                      @Param("seeAllDrafts") boolean seeAllDrafts);
 
+    /** 版本级显式挂载的文档：只存引用，返回值由 selectByVersion 合并去重 */
+    int linkVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                    @Param("docId") String docId, @Param("userId") String userId);
+
+    int unlinkVersion(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                      @Param("docId") String docId);
+
+    int countVersionLink(@Param("workspaceId") String workspaceId, @Param("versionId") String versionId,
+                         @Param("docId") String docId);
+
     /** 更换需求所属项目前检查：该需求是否已关联文档（不区分草稿可见性） */
     int countLinksByDemand(@Param("workspaceId") String workspaceId, @Param("demandId") String demandId);
 

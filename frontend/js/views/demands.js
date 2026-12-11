@@ -2498,7 +2498,7 @@ var DEM_GROUPS = ["none","status","priority","set","project","kind"];
 var DEM_SORTS = ["default","rank","priority","expect","wsjf","created"];
 var DEM_GROUP_LABELS = { none:"不分组", status:"按状态", priority:"按优先级", set:"按项目集", project:"按项目", kind:"按类型" };
 var DEM_SORT_LABELS = { default:"默认排序", rank:"手动排序", priority:"按优先级", expect:"按期望交付", wsjf:"按 WSJF", created:"按提交时间" };
-var DEM_STATE_KEY = "ds.demandView.v1";
+var DEM_STATE_KEY = "ds.demandView.v2";
 var demSmart = { current:"all", preset:"all", group:"kind", subgroup:"none", sort:"default", statuses:[], pris:[], kinds:[], cats:[], creators:[], reqs:[], boardReq:"", q:"", collapsed:{} };
 /* 各状态条数由服务端聚合（忽略状态条件，其余筛选生效），列表/甘特首屏与翻页时更新 */
 var demStatusCounts = null;
@@ -2837,9 +2837,11 @@ function removeDemActiveCondition(dim, value){
 }
 function saveDemState(){
   var ws = rt.currentWs && rt.currentWs.id;
-  if(!ws) return;
+  var user = rt.currentUser && rt.currentUser.id;
+  if(!ws || !user) return;
   try{
     localStorage.setItem(DEM_STATE_KEY, JSON.stringify({
+      userId: user,
       wsId: ws,
       view: {
         current: demSmart.current, preset: demSmart.preset, group: demSmart.group, subgroup: demSmart.subgroup, sort: demSmart.sort,
@@ -2865,11 +2867,13 @@ function restoreDemState(){
     demGantt.scrollLeft = 0;
     demGantt.notice = "";
   }
-  if(!rt.currentWs){ resetGanttTransient(); return; }
+  if(!rt.currentWs || !rt.currentUser){ resetGanttTransient(); return; }
+  /* v1 只按空间存，可能混入其他账号的筛选；升级后直接清掉，不再恢复 */
+  try{ localStorage.removeItem("ds.demandView.v1"); }catch(e){ /* 受限环境忽略 */ }
   var snap;
   try{ snap = JSON.parse(localStorage.getItem(DEM_STATE_KEY) || "null"); }
   catch(e){ resetGanttTransient(); return; }
-  if(!snap || snap.wsId !== rt.currentWs.id || !snap.view){
+  if(!snap || snap.userId !== rt.currentUser.id || snap.wsId !== rt.currentWs.id || !snap.view){
     resetGanttTransient();
     return;
   }

@@ -1041,6 +1041,8 @@ var PD = {
   pendingSection: pendingSection,
   visibleEvidence: visibleEvidence,
   autoText: autoText,
+  /* 计划维度用本模块的 gates 判定，避免按单版本口径误判是否已确认发布 */
+  releaseNotesText: function (d) { return DD.releaseNotesText(d, gates(d)); },
   narrative: narrative,
   confirmed: confirmed,
   sheetHTML: sheetHTML,

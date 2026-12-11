@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>沙漏 · 版本发布准备清单 · 交互原型 v1 · 2026-12-11</title>
+<style>
+/* ==========================================================================
+   令牌：与 frontend/css/tokens.css 同源，原型不另造配色
+   ========================================================================== */
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7;
+  --surface-hover:#F2F4F7; --surface-active:#E9ECF1; --tbl-head:#F9FAFB;
+  --border:#E4E7EC; --border-strong:#D0D5DD;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF;
+  --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5; --success-fg:#067647;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --info:#2E90FA; --info-soft:#EFF8FF; --info-border:#B2DDFF; --info-fg:#175CD3;
+  --plum:#7A5AF8; --plum-soft:#F4F3FF; --plum-border:#D9D6FE; --plum-fg:#5B3FD1;
+  --font-sans:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:12px; --r-xl:16px; --r-pill:999px;
+  --shadow-xs:0 1px 2px rgba(16,24,40,.05);
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --scrim:rgba(16,24,40,.32);
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --body-glow:radial-gradient(1100px 420px at 12% -8%,#E8F0FF 0%,rgba(232,240,255,0) 62%),
+              radial-gradient(900px 380px at 92% -4%,#F1EEFF 0%,rgba(241,238,255,0) 58%);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--body-glow),var(--bg-app);background-attachment:fixed;color:var(--text);
+  font-family:var(--font-sans);font-size:13px;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+*::-webkit-scrollbar{width:10px;height:10px}
+*::-webkit-scrollbar-track{background:var(--surface-sunken);border-radius:var(--r-pill)}
+*::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--r-pill);border:2px solid var(--surface-sunken)}
+svg{display:block}
+
+/* ============ 原型说明条 ============ */
+.proto-bar{max-width:1440px;margin:14px auto 10px;padding:0 20px;display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3)}
+.proto-kicker{display:inline-flex;align-items:center;gap:6px;height:23px;padding:0 10px;border-radius:var(--r-pill);
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg);font-weight:700;font-size:10.5px;letter-spacing:.05em}
+.proto-kicker i{width:6px;height:6px;border-radius:50%;background:var(--primary)}
+.proto-bar b{color:var(--text);font-weight:650;font-size:12.5px}
+.proto-bar .grow{flex:1}
+.state-switch{display:flex;gap:2px;padding:2px;background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-pill)}
+.state-switch button{height:24px;padding:0 11px;border-radius:var(--r-pill);color:var(--text-3);font-size:11px;font-weight:600}
+.state-switch button.on{background:var(--surface);color:var(--primary-fg);box-shadow:var(--shadow-xs)}
+
+/* ============ 应用外壳 ============ */
+.app{max-width:1440px;margin:0 auto 30px;display:grid;grid-template-columns:236px minmax(0,1fr);
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-xl);overflow:clip;
+  box-shadow:var(--shadow-lg);min-height:960px}
+.sidebar{border-right:1px solid var(--border);padding:14px 12px;display:flex;flex-direction:column;gap:2px;background:var(--surface)}
+.side-brand{display:flex;align-items:center;gap:9px;padding:2px 8px 12px;font-size:15.5px;font-weight:750;letter-spacing:.02em}
+.brand-mark{width:28px;height:28px;border-radius:9px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(145deg,var(--primary),var(--plum));box-shadow:0 3px 8px rgba(37,99,235,.28)}
+.ws-switch{display:flex;align-items:center;gap:8px;width:100%;padding:7px 8px;margin-bottom:8px;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface-sunken);text-align:left}
+.ws-avatar{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;color:#fff;font-size:10.5px;font-weight:700;background:#4762AE;flex:none}
+.ws-meta{min-width:0;flex:1}
+.ws-n{display:block;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-kind{display:block;font-size:10px;color:var(--text-3);margin-top:1px}
+.nav-sec{font-size:10px;color:var(--text-3);letter-spacing:.1em;padding:9px 10px 3px}
+.nav-item{display:flex;align-items:center;gap:9px;width:100%;height:32px;padding:0 10px;border-radius:var(--r-sm);
+  color:var(--text-2);font-size:12.5px;text-align:left;transition:background .15s var(--ease),color .15s var(--ease)}
+.nav-item svg{width:15px;height:15px;opacity:.55;flex:none}
+.nav-item:hover{background:var(--surface-hover);color:var(--text)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:650}
+.nav-item.on svg{opacity:1}
+.nav-item .n{margin-left:auto;font-family:var(--font-mono);font-size:9.5px;color:var(--text-4)}
+.side-foot{margin-top:auto;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-2)}
+.avatar{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;background:#4762AE;flex:none}
+
+.main{min-width:0;display:flex;flex-direction:column;background:var(--bg-app)}
+.topbar{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 22px;
+  background:rgba(255,255,255,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+.crumb{font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:7px}
+.crumb b{color:var(--text);font-weight:620}
+.tb-grow{flex:1}
+.tb-actions{display:flex;align-items:center;gap:8px}
+.icon-btn{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text-3)}
+.icon-btn:hover{background:var(--surface-hover);color:var(--text)}
+.content{padding:20px 24px 64px;min-width:0;max-width:1240px}
+
+/* ============ 通用控件 ============ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;
+  border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);color:var(--text-2);
+  font-size:12.5px;line-height:1;white-space:nowrap;transition:background .15s var(--ease),border-color .15s var(--ease),color .15s var(--ease)}
+.btn:hover{background:var(--surface-hover);color:var(--text)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:650;box-shadow:0 2px 8px rgba(37,99,235,.22)}
+.btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#fff}
+.btn.ghost{background:none;border-color:transparent;color:var(--text-3)}
+.btn.ghost:hover{background:var(--surface-hover);color:var(--text-2)}
+.btn.sm{height:27px;padding:0 9px;font-size:11.5px;border-radius:var(--r-xs)}
+.btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.btn.primary:disabled{background:var(--surface-active);border-color:var(--border);color:var(--text-3);font-weight:600}
+.btn svg{width:14px;height:14px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:21px;padding:0 8px;border:1px solid var(--border);
+  border-radius:var(--r-pill);background:var(--surface-sunken);color:var(--text-3);font-size:10.5px;font-weight:620;white-space:nowrap}
+.chip.ok{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.chip.warn{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.chip.bad{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.chip.pri{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.chip.plum{background:var(--plum-soft);border-color:var(--plum-border);color:var(--plum-fg)}
+.chip i{width:5px;height:5px;border-radius:50%;background:currentColor;display:block}
+.select{height:28px;appearance:none;border:1px solid var(--border-strong);border-radius:var(--r-xs);background:var(--surface);
+  color:var(--text-2);font-size:11.5px;padding:0 26px 0 8px;cursor:pointer;
+  background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23667085' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 6px center}
+.select:hover{border-color:var(--primary-border)}
+.input{width:100%;height:32px;border:1px solid var(--border-strong);border-radius:var(--r-sm);background:var(--surface);padding:0 9px;font-size:12px}
+.ta{width:100%;min-height:72px;resize:vertical;border:1px solid var(--border-strong);border-radius:var(--r-sm);
+  background:var(--surface);padding:8px 9px;font-size:12px;line-height:1.6}
+.input:focus,.ta:focus,.select:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.14)}
+
+/* ============ 页头 ============ */
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:14px}
+.page-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.page-head h1{font-size:22px;line-height:1.25;letter-spacing:-.015em}
+.page-sub{font-size:12px;color:var(--text-3);line-height:1.7;margin-top:6px}
+.page-sub b{color:var(--text-2);font-weight:620}
+.page-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 12px;color:var(--text-3);
+  font-size:12.5px;white-space:nowrap;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary-fg);font-weight:650;border-bottom-color:var(--primary)}
+.tab .count{font-family:var(--font-mono);font-size:10px;color:var(--text-4);background:var(--surface-sunken);
+  border:1px solid var(--border);border-radius:var(--r-pill);padding:1px 5px;line-height:1.2}
+.tab.on .count{color:var(--primary-fg);background:var(--primary-soft);border-color:var(--primary-border)}
+.tab-dot{width:6px;height:6px;border-radius:50%;background:var(--danger);box-shadow:0 0 0 3px var(--danger-soft)}
+.tab.is-ok .tab-dot{background:var(--success);box-shadow:0 0 0 3px var(--success-soft)}
+
+/* ============ 上游测试结论（互链） ============ */
+.upstream{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;margin-bottom:14px;text-align:left;
+  border:1px solid var(--border);border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-xs);
+  transition:border-color .15s var(--ease),background .15s var(--ease)}
+.upstream:hover{border-color:var(--primary-border);background:linear-gradient(0deg,var(--primary-soft),var(--primary-soft)),var(--surface)}
+.upstream .ui{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none}
+.upstream .ui.warn{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border)}
+.upstream .ui.ok{background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border)}
+.upstream .ui svg{width:16px;height:16px}
+.upstream .tx{min-width:0;flex:1}
+.upstream .tx b{display:block;font-size:12px;font-weight:680;color:var(--text)}
+.upstream .tx span{display:block;margin-top:2px;font-size:11.5px;color:var(--text-3);line-height:1.55}
+.upstream .link{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:620;color:var(--primary-fg);white-space:nowrap}
+.upstream .link svg{width:13px;height:13px}
+
+/* ============ 主体布局 ============ */
+.release-grid{display:grid;grid-template-columns:minmax(0,1fr) 316px;gap:16px;align-items:start}
+.rel-main{min-width:0;display:flex;flex-direction:column;gap:14px}
+.rel-side{min-width:0;display:flex;flex-direction:column;gap:12px;position:sticky;top:16px}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-xs);overflow:hidden}
+.panel-head{display:flex;align-items:center;gap:10px;padding:13px 15px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.panel-head h3{font-size:12.5px;font-weight:700;color:var(--text)}
+.panel-head .sub{font-size:10.8px;color:var(--text-3);line-height:1.5}
+.panel-head .sp{flex:1}
+.panel-foot{padding:10px 15px;background:var(--surface-sunken);border-top:1px solid var(--border);
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10.8px;color:var(--text-3)}
+
+/* ============ 发布准备清单 ============ */
+.checklist .panel-head{background:linear-gradient(180deg,#FFFFFF 0%,#FCFDFF 100%)}
+.policy{display:inline-flex;align-items:center;gap:6px;font-size:10.8px;color:var(--text-3)}
+.check-row{display:grid;grid-template-columns:32px minmax(0,1fr) 84px 92px 104px;gap:14px;align-items:center;
+  padding:12px 15px;border-bottom:1px solid var(--border);position:relative;transition:background .15s var(--ease)}
+.check-row:last-child{border-bottom:0}
+.check-row:hover{background:#FCFCFD}
+.check-row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:transparent}
+.check-row.is-bad::before{background:var(--danger)}
+.check-row.is-warn::before{background:var(--warning)}
+.check-row.is-ok::before{background:var(--success)}
+.check-ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex:none;border:1px solid var(--border)}
+.check-ic svg{width:15px;height:15px}
+.check-row.is-ok .check-ic{background:var(--success-soft);border-color:var(--success-border);color:var(--success-fg)}
+.check-row.is-warn .check-ic{background:var(--warning-soft);border-color:var(--warning-border);color:var(--warning-fg)}
+.check-row.is-bad .check-ic{background:var(--danger-soft);border-color:var(--danger-border);color:var(--danger-fg)}
+.check-row.is-todo .check-ic{background:var(--surface-sunken);border-color:var(--border);color:var(--text-3)}
+.check-row.is-pri .check-ic{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.check-tx{min-width:0}
+.check-tx b{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:660;color:var(--text)}
+.check-tx span{display:block;margin-top:3px;font-size:11px;line-height:1.55;color:var(--text-3)}
+.check-metric{text-align:right;white-space:nowrap}
+.check-metric b{font-family:var(--font-mono);font-size:17px;font-weight:720;letter-spacing:-.02em;color:var(--text)}
+.check-metric span{font-size:10px;color:var(--text-3);margin-left:3px}
+.check-row.is-bad .check-metric b{color:var(--danger-fg)}
+.check-row.is-warn .check-metric b{color:var(--warning-fg)}
+.check-chip{justify-self:start}
+.check-act{justify-self:end}
+.check-act .btn{max-width:104px;overflow:hidden;text-overflow:ellipsis}
+.check-note{padding:9px 15px 11px;border-top:1px dashed var(--border);font-size:10.8px;color:var(--text-3);line-height:1.6;background:#FCFCFD}
+.check-note b{color:var(--text-2);font-weight:620}
+
+/* ============ 右侧结论卡 ============ */
+.verdict{padding:15px;border-radius:var(--r-lg);position:relative;overflow:hidden}
+.verdict::after{content:"";position:absolute;right:-28px;top:-34px;width:108px;height:108px;border-radius:50%;
+  background:currentColor;opacity:.055;pointer-events:none}
+.verdict.is-block{background:linear-gradient(180deg,var(--danger-soft),var(--surface) 62%);border-color:var(--danger-border);color:var(--danger-fg)}
+.verdict.is-ready{background:linear-gradient(180deg,var(--success-soft),var(--surface) 62%);border-color:var(--success-border);color:var(--success-fg)}
+.verdict-top{display:flex;align-items:flex-start;gap:10px;position:relative;z-index:1}
+.verdict-icon{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;color:#fff}
+.verdict.is-block .verdict-icon{background:var(--danger);box-shadow:0 3px 10px rgba(240,68,56,.24)}
+.verdict.is-ready .verdict-icon{background:var(--success);box-shadow:0 3px 10px rgba(18,183,106,.24)}
+.verdict-icon svg{width:18px;height:18px}
+.verdict-top b{display:block;font-size:14.5px;font-weight:740;letter-spacing:-.01em;color:var(--text)}
+.verdict-top span{display:block;margin-top:4px;font-size:11px;line-height:1.6;color:var(--text-3)}
+.verdict-chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:11px;position:relative;z-index:1}
+.verdict-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0;position:relative;z-index:1}
+.verdict-kpis div{padding:7px 8px;border-radius:var(--r-sm);background:rgba(255,255,255,.72);border:1px solid var(--border)}
+.verdict-kpis b{display:block;font-family:var(--font-mono);font-size:15px;font-weight:730;letter-spacing:-.02em;color:var(--text)}
+.verdict-kpis span{display:block;margin-top:2px;font-size:9.5px;color:var(--text-3);line-height:1.35}
+.verdict-acts{display:flex;flex-direction:column;gap:6px;position:relative;z-index:1}
+.verdict-acts .btn{width:100%}
+.verdict-note{margin-top:10px;font-size:10px;line-height:1.6;color:var(--text-3);position:relative;z-index:1}
+.verdict-note b{color:var(--text-2);font-weight:620}
+
+/* ============ 侧栏小卡 ============ */
+.mini .panel-head{padding:10px 12px}
+.mini .panel-head h3{font-size:11.8px}
+.mini-body{padding:11px 12px}
+.plan-mini-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.plan-mini-top b{font-size:12px;font-weight:660;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.plan-mini p,.mini-body p{margin-top:5px;font-size:10.8px;line-height:1.6;color:var(--text-3)}
+.mini-body .btn{margin-top:9px}
+.note-mini p{font-size:10.8px;line-height:1.6;color:var(--text-3)}
+
+/* ============ 下方计划/记录 ============ */
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.plan-card{padding:12px 15px}
+.plan-card-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.plan-card-top b{font-size:12.5px;font-weight:660;flex:1;min-width:0}
+.plan-card p{margin-top:5px;font-size:11px;color:var(--text-3);line-height:1.6}
+.plan-card-acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.empty-mini{display:flex;flex-direction:column;align-items:center;text-align:center;padding:26px 18px 28px;gap:5px}
+.empty-ic{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--surface-sunken);color:var(--text-3);margin-bottom:2px}
+.empty-ic svg{width:16px;height:16px}
+.empty-mini b{font-size:12px;font-weight:650;color:var(--text)}
+.empty-mini p{font-size:10.8px;line-height:1.6;color:var(--text-3);max-width:250px}
+.empty-mini .btn{margin-top:7px}
+.record-item{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:9px;align-items:start;padding:11px 15px;border-bottom:1px solid var(--border)}
+.record-item:last-child{border-bottom:0}
+.record-dot{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border)}
+.record-dot svg{width:12px;height:12px}
+.record-item b{display:block;font-size:11.8px;font-weight:650;color:var(--text)}
+.record-item span{display:block;margin-top:2px;font-size:10.5px;color:var(--text-3);line-height:1.5}
+.record-item .chip{justify-self:end}
+
+/* ============ 测试页（互链目标） ============ */
+.test-banner{display:flex;align-items:center;gap:12px;padding:11px 14px;margin-bottom:14px;border-radius:var(--r-lg);
+  background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-fg)}
+.test-banner .ti{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--primary);color:#fff;flex:none}
+.test-banner .ti svg{width:16px;height:16px}
+.test-banner .tx{flex:1;min-width:0}
+.test-banner b{display:block;font-size:12px;font-weight:680;color:var(--text)}
+.test-banner span{display:block;margin-top:2px;font-size:11px;color:var(--text-3);line-height:1.55}
+.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpi{padding:11px 13px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);box-shadow:var(--shadow-xs)}
+.kpi span{display:block;font-size:10.5px;color:var(--text-3)}
+.kpi b{display:block;margin-top:4px;font-family:var(--font-mono);font-size:19px;font-weight:730;letter-spacing:-.025em;color:var(--text)}
+.kpi small{display:block;margin-top:3px;font-size:10px;color:var(--text-3)}
+.kpi.is-bad b{color:var(--danger-fg)}
+.kpi.is-warn b{color:var(--warning-fg)}
+.kpi.is-ok b{color:var(--success-fg)}
+.test-table{width:100%;border-collapse:collapse}
+.test-table th{height:31px;padding:0 15px;text-align:left;font-size:10.5px;font-weight:620;color:var(--text-3);background:var(--tbl-head);border-bottom:1px solid var(--border)}
+.test-table td{padding:9px 15px;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--text-2);vertical-align:middle}
+.test-table tr:last-child td{border-bottom:0}
+.test-table .mono{font-family:var(--font-mono);font-size:10.5px;color:var(--text-3)}
+.test-plan-row{display:flex;align-items:center;gap:10px;padding:12px 15px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.test-plan-row .grow{flex:1;min-width:180px}
+.test-plan-row b{font-size:12px;font-weight:660;color:var(--text)}
+.test-plan-row p{margin-top:3px;font-size:10.8px;color:var(--text-3)}
+.next-strip{display:flex;align-items:center;gap:10px;padding:12px 15px;margin-top:14px;border:1px dashed var(--primary-border);
+  border-radius:var(--r-lg);background:var(--primary-soft);color:var(--primary-fg);font-size:11.5px}
+.next-strip b{font-size:12px;font-weight:680}
+.next-strip .sp{flex:1}
+
+/* ============ 抽屉 ============ */
+.scrim{position:fixed;inset:0;background:var(--scrim);z-index:200;opacity:0;transition:opacity .18s var(--ease)}
+.scrim.open{opacity:1}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:480px;max-width:100vw;z-index:201;display:flex;flex-direction:column;
+  background:var(--surface);box-shadow:var(--shadow-xl);transform:translateX(100%);transition:transform .22s var(--ease)}
+.drawer.open{transform:none}
+.drawer-head{display:flex;align-items:flex-start;gap:10px;padding:15px 18px 13px;border-bottom:1px solid var(--border);flex:none}
+.drawer-head .tx{flex:1;min-width:0}
+.drawer-head h2{font-size:15px;font-weight:720;letter-spacing:-.01em}
+.drawer-head p{margin-top:4px;font-size:10.8px;line-height:1.6;color:var(--text-3)}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:14px 18px 20px;background:var(--bg-app)}
+.drawer-foot{flex:none;display:flex;gap:7px;justify-content:flex-end;padding:11px 18px;border-top:1px solid var(--border);background:var(--surface)}
+.defect-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:11px 12px;margin-bottom:9px;box-shadow:var(--shadow-xs)}
+.defect-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.defect-top b{flex:1;min-width:0;font-size:12px;font-weight:650;color:var(--text);line-height:1.45}
+.sev{display:inline-flex;align-items:center;height:19px;padding:0 6px;border-radius:5px;font-size:10px;font-weight:700;white-space:nowrap}
+.sev.blocker{background:var(--danger-soft);color:var(--danger-fg);border:1px solid var(--danger-border)}
+.sev.critical{background:var(--warning-soft);color:var(--warning-fg);border:1px solid var(--warning-border)}
+.defect-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:7px;font-size:10.5px;color:var(--text-3)}
+.defect-meta .mono{font-family:var(--font-mono);font-size:10px}
+.defect-note{margin-top:7px;padding-top:7px;border-top:1px dashed var(--border);font-size:10.8px;line-height:1.55;color:var(--text-3)}
+.pending-item{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 12px;margin-bottom:9px}
+.pending-top{display:flex;align-items:center;gap:7px}
+.pending-top b{flex:1;font-size:11.8px;font-weight:650}
+.pending-item p{margin-top:5px;font-size:10.8px;line-height:1.6;color:var(--text-3)}
+.drawer-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:48px 20px;text-align:center}
+.drawer-empty .eic{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--success-soft);color:var(--success-fg);border:1px solid var(--success-border)}
+.drawer-empty .eic svg{width:18px;height:18px}
+.drawer-empty b{font-size:12.5px;color:var(--text)}
+.drawer-empty p{font-size:11px;line-height:1.6;color:var(--text-3);max-width:280px}
+
+/* ============ 记录发布弹窗 ============ */
+.modal{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:24px;background:var(--scrim)}
+.modal-card{width:560px;max-width:100%;max-height:calc(100vh - 48px);display:flex;flex-direction:column;
+  background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-xl);overflow:hidden}
+.modal-head{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 12px;border-bottom:1px solid var(--border);flex:none}
+.modal-head .tx{flex:1}
+.modal-head h3{font-size:15px;font-weight:720}
+.modal-head p{margin-top:4px;font-size:10.8px;line-height:1.6;color:var(--text-3)}
+.modal-body{flex:1;min-height:0;overflow:auto;padding:14px 18px 16px}
+.modal-foot{flex:none;display:flex;gap:7px;justify-content:flex-end;padding:11px 18px;border-top:1px solid var(--border);background:var(--surface-sunken)}
+.modal-alert{display:flex;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:var(--r-sm);margin-bottom:13px;
+  font-size:11px;line-height:1.6}
+.modal-alert.bad{background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger-fg)}
+.modal-alert.ok{background:var(--success-soft);border:1px solid var(--success-border);color:var(--success-fg)}
+.modal-alert svg{width:14px;height:14px;flex:none;margin-top:1px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.form-grid label,.form-row{display:block;font-size:10.8px;color:var(--text-3)}
+.form-grid .input,.form-grid .select{margin-top:5px}
+.form-row{margin-top:4px}
+.form-row .ta{margin-top:5px}
+.inline-check{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;margin-bottom:13px}
+.inline-row{display:flex;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid var(--border);font-size:11px}
+.inline-row:last-child{border-bottom:0}
+.inline-row .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:none}
+.inline-row .ic svg{width:12px;height:12px}
+.inline-row .ic.ok{background:var(--success-soft);color:var(--success-fg)}
+.inline-row .ic.bad{background:var(--danger-soft);color:var(--danger-fg)}
+.inline-row .ic.warn{background:var(--warning-soft);color:var(--warning-fg)}
+.inline-row b{flex:1;font-weight:620;color:var(--text-2)}
+.inline-row span{color:var(--text-3)}
+
+/* ============ Toast ============ */
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,14px);z-index:300;max-width:min(520px,calc(100vw - 32px));
+  padding:9px 13px;border-radius:var(--r-md);background:#101828;color:#fff;font-size:11.5px;line-height:1.5;
+  box-shadow:var(--shadow-lg);opacity:0;pointer-events:none;transition:opacity .18s var(--ease),transform .18s var(--ease)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ============ 响应式 ============ */
+@media (max-width:1180px){
+  .release-grid{grid-template-columns:minmax(0,1fr)}
+  .rel-side{position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .two-col{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr;min-height:0}
+  .sidebar{display:none}
+  .content{padding:16px 16px 48px}
+  .release-grid{display:flex;flex-direction:column}
+  .rel-side{order:-1;grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .proto-bar{padding:0 12px}
+  .topbar{padding:0 14px}
+  .crumb span{display:none}
+  .tabs{gap:0}
+  .tab{padding:0 8px;font-size:12px}
+  .tab .count{display:none}
+  .page-head{flex-direction:column;gap:10px}
+  .page-head h1{font-size:20px}
+  .page-actions{width:100%;justify-content:flex-start}
+  .check-row{grid-template-columns:30px minmax(0,1fr) auto;gap:10px;padding:11px 13px}
+  .check-metric{text-align:right;grid-column:2;justify-self:start;margin-top:-4px}
+  .check-chip{grid-column:2;justify-self:start}
+  .check-act{grid-column:3;grid-row:1 / span 3;align-self:center}
+  .check-act .btn{max-width:none}
+  .check-tx span{max-width:230px}
+  .form-grid{grid-template-columns:1fr}
+  .drawer{width:100%}
+  .modal{padding:12px}
+  .upstream{flex-wrap:wrap}
+  .upstream .link{width:100%;justify-content:flex-end}
+  .kpi-grid{grid-template-columns:1fr 1fr;gap:8px}
+  .test-table th:nth-child(3),.test-table td:nth-child(3){display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="proto-kicker"><i></i>PROTOTYPE · v1</span>
+  <b>版本发布准备清单</b>
+  <span>发布页顶部一条清单，聚合测试、缺陷、交付说明与发布记录；测试页与发布页互链。</span>
+  <span class="grow"></span>
+  <span class="state-switch" role="group" aria-label="切换原型状态">
+    <button type="button" class="on" data-state="blocked">有阻断</button>
+    <button type="button" data-state="ready">已就绪</button>
+  </span>
+</div>
+
+<div class="app">
+  <!-- 侧栏 -->
+  <aside class="sidebar">
+    <div class="side-brand"><span class="brand-mark">沙</span>沙漏</div>
+    <button class="ws-switch" type="button">
+      <span class="ws-avatar">启</span>
+      <span class="ws-meta"><span class="ws-n">启明星项目空间</span><span class="ws-kind">共享空间 · 12 位成员</span></span>
+      <span class="chip">切换</span>
+    </button>
+    <div class="nav-sec">我的</div>
+    <button class="nav-item" type="button">我的工作<span class="n">6</span></button>
+    <button class="nav-item" type="button">我的提醒<span class="n">3</span></button>
+    <div class="nav-sec">规划</div>
+    <button class="nav-item" type="button">需求池</button>
+    <button class="nav-item" type="button">项目</button>
+    <button class="nav-item on" type="button">版本</button>
+    <div class="nav-sec">交付</div>
+    <button class="nav-item" type="button">工作项<span class="n">42</span></button>
+    <button class="nav-item" type="button">文档</button>
+    <button class="nav-item" type="button">测试<span class="n">18</span></button>
+    <button class="nav-item" type="button">分支</button>
+    <div class="nav-sec">分析</div>
+    <button class="nav-item" type="button">洞察</button>
+    <div class="side-foot"><span class="avatar">金</span><span>孔祥金</span><span class="grow"></span><span class="chip">设置</span></div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div class="crumb">版本 <span>/</span> <b>1.4.0</b></div>
+      <span class="grow"></span>
+      <div class="tb-actions">
+        <button class="icon-btn" type="button" aria-label="搜索">⌕</button>
+        <button class="icon-btn" type="button" aria-label="消息">◔</button>
+        <span class="avatar">金</span>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <div class="page-title-row">
+            <h1>1.4.0</h1>
+            <span class="chip pri">进行中</span>
+            <span class="chip">生产</span>
+            <span class="chip warn" id="headChip">发布准备</span>
+          </div>
+          <p class="page-sub">2026-12-02 → 2026-12-15 · 覆盖 <b>1 个项目</b> · <b>42 个工作项</b> · 负责人 <b>孔祥金</b></p>
+        </div>
+        <div class="page-actions">
+          <button class="btn ghost" type="button" aria-label="更多">⋯</button>
+          <button class="btn" type="button" data-act="delivery">交付报告</button>
+          <button class="btn primary" type="button" data-act="record">记录发布</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="版本详情页签">
+        <button class="tab" type="button" role="tab" data-tab="overview">概览</button>
+        <button class="tab" type="button" role="tab" data-tab="scope">工作项 <span class="count">42</span></button>
+        <button class="tab" type="button" role="tab" data-tab="demands">需求 <span class="count">12</span></button>
+        <button class="tab" type="button" role="tab" data-tab="test">测试 <span class="count">18</span></button>
+        <button class="tab on" type="button" role="tab" data-tab="release" id="tabRelease">发布 <i class="tab-dot" id="tabDot"></i></button>
+        <button class="tab" type="button" role="tab" data-tab="delivery">交付报告</button>
+      </div>
+
+      <!-- 发布页 -->
+      <section id="view-release" role="tabpanel">
+        <button class="upstream" type="button" data-tab="test" id="upstream">
+          <span class="ui warn" id="upstreamIc"></span>
+          <span class="tx">
+            <b>上游 · 本版本测试结论</b>
+            <span id="upstreamText">通过率 92.3% · 必测 18/18 · 2 条失败 / 1 条阻塞</span>
+          </span>
+          <span class="chip warn" id="upstreamChip">有失败</span>
+          <span class="link">查看测试详情 <span id="upstreamArrow"></span></span>
+        </button>
+
+        <div class="release-grid">
+          <div class="rel-main">
+            <section class="panel checklist">
+              <div class="panel-head">
+                <div>
+                  <h3>发布准备</h3>
+                  <div class="sub">按本版本全部测试计划核对；阻断项处理完或填偏差原因后才能记录发布</div>
+                </div>
+                <span class="sp"></span>
+                <label class="policy">策略
+                  <select class="select" id="policy" aria-label="发布检查策略">
+                    <option value="standard" selected>标准</option>
+                    <option value="strict">严格</option>
+                    <option value="loose">宽松</option>
+                  </select>
+                </label>
+                <span class="chip bad" id="checkChip">1 项阻断</span>
+              </div>
+              <div id="checkRows"></div>
+              <div class="check-note" id="checkNote">
+                <b>与交付报告同一口径：</b>阻断 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。
+              </div>
+              <div class="panel-foot">
+                <span class="sp"></span>
+                <button class="btn sm ghost" type="button" data-tab="test">打开测试计划</button>
+                <button class="btn sm primary" type="button" data-act="record">记录发布</button>
+              </div>
+            </section>
+
+            <div class="two-col">
+              <section class="panel">
+                <div class="panel-head">
+                  <h3>发布计划</h3>
+                  <span class="sp"></span>
+                  <button class="btn sm ghost" type="button">全部计划</button>
+                </div>
+                <div class="plan-card">
+                  <div class="plan-card-top">
+                    <b>1.4.0 生产发布</b>
+                    <span class="chip ok">就绪</span>
+                  </div>
+                  <p>窗口 12-12 20:00 · 生产环境 · 1 项工作项 · 执行人 孔祥金</p>
+                  <div class="plan-card-acts">
+                    <button class="btn sm primary" type="button" data-act="record">记录发布</button>
+                    <button class="btn sm ghost" type="button">管理计划</button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head">
+                  <h3>发布记录</h3>
+                  <span class="sub">记录存事实，只追加不改</span>
+                </div>
+                <div id="recordList">
+                  <div class="empty-mini">
+                    <span class="empty-ic" id="recordEmptyIc"></span>
+                    <b>还没有生产发布记录</b>
+                    <p>记录后实际交付才算数；成功生产发布会自动生成交付报告草稿。</p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <aside class="rel-side">
+            <section class="panel verdict is-block" id="verdictCard">
+              <div class="verdict-top">
+                <span class="verdict-icon" id="verdictIc"></span>
+                <div>
+                  <b id="verdictTitle">暂不可发布</b>
+                  <span id="verdictDesc">阻断缺陷未关闭；处理完或填写偏差原因后可记录。</span>
+                </div>
+              </div>
+              <div class="verdict-chips" id="verdictChips"></div>
+              <div class="verdict-kpis" id="verdictKpis"></div>
+              <div class="verdict-acts">
+                <button class="btn primary" type="button" id="verdictRecord" data-act="record">记录发布</button>
+                <button class="btn ghost" type="button" id="verdictReason" data-act="reason">填写偏差原因放行</button>
+              </div>
+              <p class="verdict-note">策略：<b id="policyName">标准</b> · 阻断 / 严重缺陷未关闭会卡发布</p>
+            </section>
+
+            <section class="panel mini">
+              <div class="panel-head"><h3>最近完成计划</h3><span class="chip ok">必测 18/18</span></div>
+              <div class="mini-body">
+                <div class="plan-mini-top"><b>1.4.0 回归计划</b><span class="chip pri">执行中</span></div>
+                <p>27 条用例 · 必测 18 · 执行人 周瑾 · 更新于 12-11 09:40</p>
+                <button class="btn sm ghost" type="button" data-tab="test">查看计划</button>
+              </div>
+            </section>
+
+            <section class="panel mini">
+              <div class="panel-head"><h3>交付报告</h3><span class="chip warn" id="noteChip">3 处待确认</span></div>
+              <div class="mini-body note-mini">
+                <p id="noteText">草稿已生成；对外表述确认后进入导出件。</p>
+                <button class="btn sm ghost" type="button" data-act="delivery">去确认</button>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 测试页（互链目标） -->
+      <section id="view-test" role="tabpanel" hidden>
+        <div class="test-banner">
+          <span class="ti" id="testBannerIc"></span>
+          <span class="tx">
+            <b>本版本测试结论已同步到发布检查</b>
+            <span>执行结果仍以测试计划为准；发布页只读汇总，不重复维护。</span>
+          </span>
+          <button class="btn sm" type="button" data-tab="release">去发布准备</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi is-ok"><span>必测通过</span><b>18 / 18</b><small>全部执行并通过</small></div>
+          <div class="kpi" id="kpiPass"><span>通过率</span><b>92.3%</b><small>跳过不计入分母</small></div>
+          <div class="kpi is-bad" id="kpiFailed"><span>失败</span><b>2</b><small>已转缺陷 2 条</small></div>
+          <div class="kpi is-warn" id="kpiBlocked"><span>阻塞</span><b>1</b><small>阻塞不计入通过</small></div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h3>本版本测试计划</h3>
+            <span class="sp"></span>
+            <button class="btn sm ghost" type="button">打开测试计划</button>
+          </div>
+          <div class="test-plan-row">
+            <div class="grow">
+              <b>1.4.0 回归计划</b>
+              <p>27 条用例 · 必测 18 · 执行人 周瑾 · 12-09 → 12-13</p>
+            </div>
+            <span class="chip pri">执行中</span>
+          </div>
+          <table class="test-table">
+            <thead><tr><th>用例</th><th>结果</th><th>执行人</th><th>执行时间</th></tr></thead>
+            <tbody id="testRuns"></tbody>
+          </table>
+        </section>
+
+        <div class="next-strip">
+          <span>下一步</span>
+          <b>去发布准备清单，核对缺口并记录发布</b>
+          <span class="sp"></span>
+          <button class="btn sm primary" type="button" data-tab="release">去发布准备 →</button>
+        </div>
+      </section>
+
+      <!-- 其他页签占位 -->
+      <section id="view-other" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="empty-mini" style="padding:52px 20px">
+            <span class="empty-ic" id="otherIc"></span>
+            <b>本原型聚焦「发布准备清单」</b>
+            <p>概览 / 工作项 / 需求 / 交付报告保留真实导航位置，此处不展开。</p>
+            <button class="btn sm primary" type="button" data-tab="release">回到发布准备</button>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 抽屉 -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="详情抽屉">
+  <div class="drawer-head">
+    <div class="tx">
+      <h2 id="drawerTitle">阻断缺陷</h2>
+      <p id="drawerSub"></p>
+    </div>
+    <button class="icon-btn" type="button" id="drawerClose" aria-label="关闭">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot"></div>
+</aside>
+
+<!-- 记录发布弹窗 -->
+<div class="modal" id="recordModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="recordTitle">
+    <div class="modal-head">
+      <div class="tx">
+        <h3 id="recordTitle">记录生产发布</h3>
+        <p>记录存事实；成功后交付报告草稿与测试证据会一起冻结。</p>
+      </div>
+      <button class="icon-btn" type="button" id="recordClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-alert bad" id="recordAlert"></div>
+      <div class="form-grid">
+        <label>发布时间<input class="input" value="2026-12-12 20:00"></label>
+        <label>执行人<input class="input" value="孔祥金"></label>
+        <label>结果<select class="select"><option>成功</option><option>失败</option><option>回滚</option></select></label>
+        <label>环境<input class="input" value="生产" disabled></label>
+      </div>
+      <div class="inline-check" id="inlineCheck"></div>
+      <label class="form-row">偏差原因<span id="reasonHint" style="color:var(--text-4)">（阻断项放行时必填）</span>
+        <textarea class="ta" id="deviation" placeholder="例如：剩余 2 个严重缺陷已确认不影响本次上线，计划下个版本修复"></textarea>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" id="recordCancel">取消</button>
+      <button class="btn primary" type="button" id="recordConfirm">确认记录</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* ==========================================================================
+   图标（内联，避免外部依赖）
+   ========================================================================== */
+var ICONS = {
+  check:'<path d="M5 10.5l3.2 3.2L15 7"/>',
+  alert:'<path d="M10 3.2l7 12.8H3z"/><path d="M10 8v3.2"/><circle cx="10" cy="13.4" r=".9" fill="currentColor" stroke="none"/>',
+  bug:'<rect x="5" y="6" width="10" height="9" rx="4"/><path d="M10 3v3M5 9H3M17 9h-2M5 13H3M17 13h-2M6.2 15.8L4.5 17.5M13.8 15.8l1.7 1.7"/>',
+  doc:'<path d="M6 3h5l3 3v11H6z"/><path d="M11 3v3h3M8 10h4M8 13h4"/>',
+  upload:'<path d="M10 13V4M6.5 7.5L10 4l3.5 3.5"/><path d="M4 12v4h12v-4"/>',
+  arrow:'<path d="M4 10h11M11 6l4 4-4 4"/>',
+  clock:'<circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/>',
+  plan:'<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.8v3M13 2.8v3M7 12h2M11 12h2M7 15h2"/>',
+  test:'<path d="M7 3h6v4l3 9a2 2 0 0 1-1.8 2H5.8A2 2 0 0 1 4 16l3-9z"/><path d="M7 7h6M7.5 13h5"/>',
+  shield:'<path d="M10 3l6 2v5c0 4-2.6 6.4-6 7-3.4-.6-6-3-6-7V5z"/><path d="M7.5 10l1.8 1.8 3.4-3.6"/>',
+  x:'<path d="M5 5l10 10M15 5L5 15"/>',
+  link:'<path d="M8 12l4-4"/><path d="M7 6H5a3 3 0 0 0 0 6h2M13 6h2a3 3 0 0 1 0 6h-2"/>',
+  layers:'<path d="M10 3l7 4-7 4-7-4z"/><path d="M3 10l7 4 7-4M3 13l7 4 7-4"/>',
+  chart:'<path d="M4 16V9M8 16V5M12 16v-4M16 16V7"/>',
+  users:'<circle cx="8" cy="8" r="2.4"/><path d="M3.5 16c.4-2.5 2.1-4 4.5-4s4.1 1.5 4.5 4"/><path d="M13 6.2a2 2 0 0 1 0 3.8M14 12.4c1.6.5 2.6 1.7 2.9 3.6"/>',
+  bell:'<path d="M6 14V9a4 4 0 0 1 8 0v5l1.5 1.5H4.5z"/><path d="M8.5 17a1.5 1.5 0 0 0 3 0"/>',
+  search:'<circle cx="9" cy="9" r="4.5"/><path d="M12.5 12.5L16 16"/>',
+  more:'<circle cx="5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1" fill="currentColor" stroke="none"/>'
+};
+function icon(name, cls){
+  return '<svg class="' + (cls || '') + '" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+    + (ICONS[name] || '') + '</svg>';
+}
+
+/* ==========================================================================
+   状态数据
+   ========================================================================== */
+var STATES = {
+  blocked: {
+    verdict: 'block',
+    verdictTitle: '暂不可发布',
+    verdictDesc: '阻断缺陷未关闭；处理完或填写偏差原因后可记录。',
+    chips: '<span class="chip bad">1 项阻断</span><span class="chip warn">2 项提醒</span>',
+    kpis: [['92.3%', '通过率'], ['18/18', '必测通过'], ['2', '阻断缺陷']],
+    upstream: '通过率 92.3% · 必测 18/18 · 2 条失败 / 1 条阻塞',
+    upstreamChip: '<span class="chip warn">有失败</span>',
+    checkChip: '<span class="chip bad">1 项阻断</span>',
+    note: '<b>与交付报告同一口径：</b>阻断 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。',
+    rows: [
+      { key:'demand', title:'需求覆盖', sub:'12 个需求中 12 个至少关联一条用例', metric:'12', unit:'/ 12 需求', tone:'ok', chip:'已覆盖', act:'test', label:'查看明细', icon:'layers' },
+      { key:'required', title:'必测用例', sub:'版本下 1 个测试计划 · 18 条必测全部执行并通过', metric:'18', unit:'/ 18 条', tone:'ok', chip:'已通过', act:'test', label:'查看计划', icon:'test' },
+      { key:'failed', title:'失败 / 阻塞', sub:'2 条失败、1 条阻塞；失败已转缺陷 2 条', metric:'3', unit:'条', tone:'bad', chip:'需处理', act:'test', label:'去计划修复', icon:'alert' },
+      { key:'defects', title:'阻断缺陷', sub:'阻断 / 严重且未关闭；一般与轻微不卡发布', metric:'2', unit:'项', tone:'bad', chip:'阻断发布', act:'defects', label:'查看缺陷', icon:'bug' },
+      { key:'note', title:'交付说明', sub:'3 处对外表述待确认；确认后才会出现在导出件', metric:'3', unit:'处', tone:'warn', chip:'待确认', act:'delivery', label:'去确认', icon:'doc' },
+      { key:'record', title:'发布记录', sub:'还没有成功的生产发布记录', metric:'0', unit:'次', tone:'todo', chip:'未记录', act:'record', label:'记录发布', icon:'upload' }
+    ],
+    testKpi: { pass:'92.3%', failed:'2', blocked:'1', passTone:'', failedTone:'is-bad', blockedTone:'is-warn' },
+    testRuns: [
+      ['TC-1042', '支付回调幂等', '失败', '周瑾', '12-11 09:32', 'bad'],
+      ['TC-1038', '批量导入 500 行', '阻塞', '林岚', '12-11 09:18', 'warn'],
+      ['TC-1021', '订单导出字段缺失', '通过', '周瑾', '12-10 18:02', 'ok']
+    ],
+    defects: [
+      { sev:'blocker', sevText:'阻断', title:'支付回调在弱网下重复入账', no:'BUG-142', owner:'陈默', status:'未关闭', note:'复现步骤完整，涉及资金一致性，发布前必须关闭或由负责人确认豁免。' },
+      { sev:'critical', sevText:'严重', title:'批量导入超过 500 行时页面卡死', no:'BUG-138', owner:'林岚', status:'待回归', note:'修复已提交，等待回归验证；回归通过后自动解除阻断。' }
+    ],
+    pending: [
+      { title:'交付摘要', desc:'“本次交付支付链路重构与批量导入性能优化” — 待确认对外表述。' },
+      { title:'变更说明', desc:'2 条需要客户知悉的变更，尚未确认是否对外展示。' },
+      { title:'验收结论', desc:'系统派生结论为“有条件验收”，需要补充剩余缺陷的处理口径。' }
+    ]
+  },
+  ready: {
+    verdict: 'ready',
+    verdictTitle: '可以记录发布',
+    verdictDesc: '阻断项已清零；记录后交付报告草稿会自动生成。',
+    chips: '<span class="chip ok">0 项阻断</span><span class="chip">0 项提醒</span>',
+    kpis: [['100%', '通过率'], ['18/18', '必测通过'], ['0', '阻断缺陷']],
+    upstream: '通过率 100% · 必测 18/18 · 无失败 / 无阻塞',
+    upstreamChip: '<span class="chip ok">全部通过</span>',
+    checkChip: '<span class="chip ok">0 项阻断</span>',
+    note: '<b>发布准备已就绪：</b>需求覆盖、必测用例、缺陷与交付说明都已满足；记录发布后会冻结本次测试证据。',
+    rows: [
+      { key:'demand', title:'需求覆盖', sub:'12 个需求中 12 个至少关联一条用例', metric:'12', unit:'/ 12 需求', tone:'ok', chip:'已覆盖', act:'test', label:'查看明细', icon:'layers' },
+      { key:'required', title:'必测用例', sub:'版本下 1 个测试计划 · 18 条必测全部执行并通过', metric:'18', unit:'/ 18 条', tone:'ok', chip:'已通过', act:'test', label:'查看计划', icon:'test' },
+      { key:'failed', title:'失败 / 阻塞', sub:'失败与阻塞已清零；最近一次执行全部通过', metric:'0', unit:'条', tone:'ok', chip:'已清零', act:'test', label:'查看记录', icon:'check' },
+      { key:'defects', title:'阻断缺陷', sub:'阻断 / 严重缺陷已全部关闭或确认豁免', metric:'0', unit:'项', tone:'ok', chip:'已清零', act:'defects', label:'查看缺陷', icon:'bug' },
+      { key:'note', title:'交付说明', sub:'3 处对外表述已确认，可进入导出件', metric:'0', unit:'处', tone:'ok', chip:'已确认', act:'delivery', label:'查看', icon:'doc' },
+      { key:'record', title:'发布记录', sub:'还没有成功的生产发布记录', metric:'0', unit:'次', tone:'pri', chip:'待记录', act:'record', label:'记录发布', icon:'upload' }
+    ],
+    testKpi: { pass:'100%', failed:'0', blocked:'0', passTone:'is-ok', failedTone:'', blockedTone:'' },
+    testRuns: [
+      ['TC-1042', '支付回调幂等', '通过', '周瑾', '12-11 11:06', 'ok'],
+      ['TC-1038', '批量导入 500 行', '通过', '林岚', '12-11 10:52', 'ok'],
+      ['TC-1021', '订单导出字段缺失', '通过', '周瑾', '12-11 10:31', 'ok']
+    ],
+    defects: [],
+    pending: []
+  }
+};
+
+var stateName = 'blocked';
+var recorded = false;
+var currentTab = 'release';
+
+/* ==========================================================================
+   渲染
+   ========================================================================== */
+function renderState(){
+  var d = STATES[stateName];
+  var block = d.verdict === 'block';
+
+  document.getElementById('headChip').textContent = block ? '发布准备' : '可发布';
+  document.getElementById('headChip').className = 'chip ' + (block ? 'warn' : 'ok');
+  document.getElementById('tabDot').parentNode.classList.toggle('is-ok', !block);
+
+  document.getElementById('upstreamText').textContent = d.upstream;
+  document.getElementById('upstreamChip').outerHTML = '<span id="upstreamChip">' + d.upstreamChip + '</span>';
+  var uic = document.getElementById('upstreamIc');
+  uic.className = 'ui ' + (block ? 'warn' : 'ok');
+  uic.innerHTML = icon(block ? 'alert' : 'check');
+
+  document.getElementById('checkChip').outerHTML = '<span id="checkChip">' + d.checkChip + '</span>';
+  document.getElementById('checkNote').innerHTML = d.note;
+
+  document.getElementById('checkRows').innerHTML = d.rows.map(function(r){
+    var disabled = r.act === 'record' && recorded;
+    var row = r;
+    if(recorded && r.key === 'record'){
+      row = { key:'record', title:'发布记录', sub:'已记录 2026-12-12 20:00 生产发布成功', metric:'1', unit:'次', tone:'ok', chip:'已记录', act:'', label:'', icon:'check' };
+    }
+    return '<div class="check-row is-' + row.tone + '">'
+      + '<span class="check-ic">' + icon(row.icon) + '</span>'
+      + '<div class="check-tx"><b>' + row.title + '</b><span>' + row.sub + '</span></div>'
+      + '<div class="check-metric"><b>' + row.metric + '</b><span>' + row.unit + '</span></div>'
+      + '<span class="chip ' + (row.tone === 'ok' ? 'ok' : row.tone === 'bad' ? 'bad' : row.tone === 'warn' ? 'warn' : row.tone === 'pri' ? 'pri' : '') + ' check-chip">' + row.chip + '</span>'
+      + '<div class="check-act">' + (row.label ? '<button class="btn sm ' + (row.act === 'record' ? 'primary' : 'ghost') + '" type="button" data-act="' + row.act + '"' + (disabled ? ' disabled' : '') + '>' + row.label + '</button>' : '<span class="chip ok">完成</span>') + '</div>'
+      + '</div>';
+  }).join('');
+
+  var card = document.getElementById('verdictCard');
+  card.className = 'panel verdict ' + (block ? 'is-block' : 'is-ready');
+  document.getElementById('verdictIc').innerHTML = icon(block ? 'alert' : 'shield');
+  document.getElementById('verdictTitle').textContent = recorded && !block ? '发布已记录' : d.verdictTitle;
+  document.getElementById('verdictDesc').textContent = recorded && !block ? '交付报告草稿已生成，3 处对外表述待确认。' : d.verdictDesc;
+  document.getElementById('verdictChips').innerHTML = d.chips;
+  document.getElementById('verdictKpis').innerHTML = d.kpis.map(function(k){
+    return '<div><b>' + k[0] + '</b><span>' + k[1] + '</span></div>';
+  }).join('');
+
+  var recordBtn = document.getElementById('verdictRecord');
+  recordBtn.textContent = recorded ? '查看发布记录' : '记录发布';
+  recordBtn.dataset.act = recorded ? 'scroll-record' : 'record';
+  recordBtn.disabled = false;
+  var reasonBtn = document.getElementById('verdictReason');
+  reasonBtn.hidden = !block;
+  document.getElementById('noteChip').outerHTML = '<span id="noteChip" class="chip ' + (block ? 'warn' : 'ok') + '">' + (block ? '3 处待确认' : '已确认') + '</span>';
+  document.getElementById('noteText').textContent = block ? '草稿已生成；对外表述确认后进入导出件。' : '对外表述已确认，可导出交付报告。';
+
+  renderTest(d);
+  renderRecord(block);
+}
+
+function renderTest(d){
+  document.getElementById('kpiPass').className = 'kpi ' + (d.testKpi.passTone || '');
+  document.getElementById('kpiPass').innerHTML = '<span>通过率</span><b>' + d.testKpi.pass + '</b><small>跳过不计入分母</small>';
+  document.getElementById('kpiFailed').className = 'kpi ' + (d.testKpi.failedTone || 'is-ok');
+  document.getElementById('kpiFailed').innerHTML = '<span>失败</span><b>' + d.testKpi.failed + '</b><small>' + (d.testKpi.failed === '0' ? '失败已清零' : '已转缺陷 2 条') + '</small>';
+  document.getElementById('kpiBlocked').className = 'kpi ' + (d.testKpi.blockedTone || 'is-ok');
+  document.getElementById('kpiBlocked').innerHTML = '<span>阻塞</span><b>' + d.testKpi.blocked + '</b><small>' + (d.testKpi.blocked === '0' ? '阻塞已清零' : '阻塞不计入通过') + '</small>';
+  document.getElementById('testRuns').innerHTML = d.testRuns.map(function(r){
+    return '<tr><td><span class="mono">' + r[0] + '</span> ' + r[1] + '</td>'
+      + '<td><span class="chip ' + (r[5] === 'bad' ? 'bad' : r[5] === 'warn' ? 'warn' : 'ok') + '">' + r[2] + '</span></td>'
+      + '<td>' + r[3] + '</td><td>' + r[4] + '</td></tr>';
+  }).join('');
+  var bannerIc = document.getElementById('testBannerIc');
+  bannerIc.innerHTML = icon('link');
+}
+
+function renderRecord(block){
+  var box = document.getElementById('recordList');
+  if(recorded){
+    box.innerHTML = '<div class="record-item">'
+      + '<span class="record-dot">' + icon('check') + '</span>'
+      + '<div><b>生产发布成功</b><span>2026-12-12 20:00 · 执行人 孔祥金 · 制品 build-1.4.0.128</span></div>'
+      + '<span class="chip ok">成功</span>'
+      + '</div>'
+      + '<div class="record-item" style="border-top:1px solid var(--border)">'
+      + '<span class="record-dot" style="background:var(--primary-soft);color:var(--primary-fg);border-color:var(--primary-border)">' + icon('doc') + '</span>'
+      + '<div><b>交付报告草稿已生成</b><span>3 处对外表述待确认；确认后可导出客户版。</span></div>'
+      + '<button class="btn sm ghost" type="button" data-act="delivery">去确认</button>'
+      + '</div>';
+    return;
+  }
+  box.innerHTML = '<div class="empty-mini">'
+    + '<span class="empty-ic">' + icon('upload') + '</span>'
+    + '<b>还没有生产发布记录</b>'
+    + '<p>记录后实际交付才算数；成功生产发布会自动生成交付报告草稿。</p>'
+    + '</div>';
+}
+
+/* ==========================================================================
+   页签与互链
+   ========================================================================== */
+function switchTab(name){
+  currentTab = name;
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.classList.toggle('on', t.dataset.tab === name);
+    t.setAttribute('aria-selected', t.dataset.tab === name ? 'true' : 'false');
+  });
+  document.getElementById('view-release').hidden = name !== 'release';
+  document.getElementById('view-test').hidden = name !== 'test';
+  document.getElementById('view-other').hidden = !(name !== 'release' && name !== 'test');
+  if(name !== 'release' && name !== 'test'){
+    document.getElementById('otherIc').innerHTML = icon(name === 'delivery' ? 'doc' : name === 'demands' ? 'layers' : name === 'scope' ? 'plan' : 'chart');
+  }
+  if(name === 'release' || name === 'test'){
+    window.scrollTo({top:0, behavior:'smooth'});
+  }
+}
+
+/* ==========================================================================
+   抽屉
+   ========================================================================== */
+var drawer = document.getElementById('drawer');
+var scrim = document.getElementById('scrim');
+var lastDrawerAct = '';
+
+function openDrawer(kind){
+  var d = STATES[stateName];
+  lastDrawerAct = kind;
+  var title = kind === 'defects' ? '阻断缺陷' : '交付说明待确认';
+  var sub = kind === 'defects'
+    ? '按发现版本 / 计划版本归属本版本；与交付报告「阻塞验收」同一口径。'
+    : '确认后才会出现在导出的对外版本中；已确认的可撤回。';
+  document.getElementById('drawerTitle').textContent = title;
+  document.getElementById('drawerSub').textContent = sub;
+
+  var body = document.getElementById('drawerBody');
+  var foot = document.getElementById('drawerFoot');
+
+  if(kind === 'defects'){
+    if(!d.defects.length){
+      body.innerHTML = '<div class="drawer-empty"><span class="eic">' + icon('check') + '</span><b>没有阻断缺陷</b><p>阻断 / 严重缺陷已全部关闭或确认豁免，可以直接记录发布。</p></div>';
+      foot.innerHTML = '<button class="btn ghost" type="button" data-close-drawer>关闭</button>';
+    }else{
+      body.innerHTML = d.defects.map(function(x){
+        return '<div class="defect-item">'
+          + '<div class="defect-top"><span class="sev ' + x.sev + '">' + x.sevText + '</span><b>' + x.title + '</b></div>'
+          + '<div class="defect-meta"><span class="mono">' + x.no + '</span><span>负责人 ' + x.owner + '</span><span>' + x.status + '</span><span>发现版本 1.4.0</span></div>'
+          + '<div class="defect-note">' + x.note + '</div>'
+          + '</div>';
+      }).join('');
+      foot.innerHTML = '<button class="btn ghost" type="button" data-close-drawer>关闭</button>'
+        + '<button class="btn primary" type="button" data-goto-defects>去缺陷列表（按版本筛选）</button>';
+    }
+  }else{
+    if(!d.pending.length){
+      body.innerHTML = '<div class="drawer-empty"><span class="eic">' + icon('check') + '</span><b>对外表述已全部确认</b><p>交付报告可以导出客户版；发布记录成功后会自动冻结本次证据。</p></div>';
+      foot.innerHTML = '<button class="btn ghost" type="button" data-close-drawer>关闭</button>';
+    }else{
+      body.innerHTML = '<div class="pending-item" style="background:var(--warning-soft);border-color:var(--warning-border)">'
+        + '<div class="pending-top"><span class="chip warn">待确认 3 处</span></div>'
+        + '<p>交付报告草稿已生成。以下内容需要负责人确认后才进入对外版本。</p></div>'
+        + d.pending.map(function(x){
+          return '<div class="pending-item"><div class="pending-top"><b>' + x.title + '</b><span class="chip warn">待确认</span></div><p>' + x.desc + '</p></div>';
+        }).join('');
+      foot.innerHTML = '<button class="btn ghost" type="button" data-close-drawer>关闭</button>'
+        + '<button class="btn primary" type="button" data-goto-delivery>去交付报告确认</button>';
+    }
+  }
+
+  drawer.hidden = false;
+  scrim.hidden = false;
+  requestAnimationFrame(function(){
+    drawer.classList.add('open');
+    scrim.classList.add('open');
+  });
+}
+
+function closeDrawer(){
+  drawer.classList.remove('open');
+  scrim.classList.remove('open');
+  setTimeout(function(){
+    if(!drawer.classList.contains('open')){ drawer.hidden = true; scrim.hidden = true; }
+  }, 220);
+}
+
+/* ==========================================================================
+   记录发布
+   ========================================================================== */
+var recordModal = document.getElementById('recordModal');
+var deviation = document.getElementById('deviation');
+var recordConfirm = document.getElementById('recordConfirm');
+
+function openRecord(prefillReason){
+  var block = stateName === 'blocked' && !recorded;
+  var alert = document.getElementById('recordAlert');
+  alert.className = 'modal-alert ' + (block ? 'bad' : 'ok');
+  alert.innerHTML = icon(block ? 'alert' : 'check') + '<span>'
+    + (block
+      ? '<b>仍有 1 项阻断：</b>阻断缺陷 2 项未关闭。处理完可直接记录；确需放行时，填写偏差原因并保留记录。'
+      : '<b>所有阻断项已清零：</b>记录成功后会自动冻结本次测试证据，并生成交付报告草稿。')
+    + '</span>';
+
+  document.getElementById('inlineCheck').innerHTML = [
+    ['ok', '必测用例 18 / 18 通过'],
+    [block ? 'bad' : 'ok', block ? '阻断缺陷 2 项未关闭' : '阻断缺陷 0 项'],
+    [block ? 'warn' : 'ok', block ? '交付说明 3 处待确认' : '交付说明已确认']
+  ].map(function(r){
+    return '<div class="inline-row"><span class="ic ' + r[0] + '">' + icon(r[0] === 'ok' ? 'check' : r[0] === 'bad' ? 'alert' : 'doc') + '</span>'
+      + '<b>' + r[1] + '</b></div>';
+  }).join('');
+
+  document.getElementById('reasonHint').textContent = block ? '（阻断项放行时必填）' : '（选填）';
+  recordConfirm.disabled = block && !deviation.value.trim();
+  recordModal.hidden = false;
+  if(prefillReason){ deviation.focus(); }
+}
+
+function closeRecord(){ recordModal.hidden = true; }
+
+function confirmRecord(){
+  if(stateName === 'blocked' && !deviation.value.trim()) return;
+  recorded = true;
+  closeRecord();
+  stateName = 'ready';
+  renderState();
+  document.querySelectorAll('.state-switch button').forEach(function(b){
+    b.classList.toggle('on', b.dataset.state === 'ready');
+  });
+  document.getElementById('tabDot').parentNode.classList.add('is-ok');
+  toast('已记录生产发布；交付报告草稿已生成，3 处对外表述待确认。');
+}
+
+/* ==========================================================================
+   事件
+   ========================================================================== */
+document.addEventListener('click', function(e){
+  var tab = e.target.closest('[data-tab]');
+  if(tab){ switchTab(tab.dataset.tab); return; }
+
+  var stateBtn = e.target.closest('[data-state]');
+  if(stateBtn){
+    stateName = stateBtn.dataset.state;
+    recorded = false;
+    document.querySelectorAll('.state-switch button').forEach(function(b){ b.classList.toggle('on', b === stateBtn); });
+    renderState();
+    return;
+  }
+
+  var act = e.target.closest('[data-act]');
+  if(act){
+    var a = act.dataset.act;
+    if(a === 'test'){ switchTab('test'); return; }
+    if(a === 'defects'){ openDrawer('defects'); return; }
+    if(a === 'delivery'){ openDrawer('delivery'); return; }
+    if(a === 'record'){ openRecord(false); return; }
+    if(a === 'reason'){ openRecord(true); return; }
+    if(a === 'scroll-record'){
+      var el = document.getElementById('recordList');
+      if(el) el.scrollIntoView({behavior:'smooth', block:'center'});
+      return;
+    }
+  }
+
+  if(e.target.closest('[data-close-drawer]')){ closeDrawer(); return; }
+  if(e.target.closest('[data-goto-defects]')){
+    closeDrawer();
+    toast('已带「发现版本 = 1.4.0」筛选打开缺陷列表。');
+    return;
+  }
+  if(e.target.closest('[data-goto-delivery]')){
+    closeDrawer();
+    toast('已打开本版本交付报告，并定位到 3 处待确认表述。');
+    return;
+  }
+
+  if(e.target.closest('#recordCancel') || e.target.closest('#recordClose')){ closeRecord(); return; }
+  if(e.target.closest('#recordConfirm')){ confirmRecord(); return; }
+});
+
+document.getElementById('drawerClose').addEventListener('click', closeDrawer);
+scrim.addEventListener('click', closeDrawer);
+recordModal.addEventListener('click', function(e){ if(e.target === recordModal) closeRecord(); });
+deviation.addEventListener('input', function(){
+  if(stateName === 'blocked' && !recorded){
+    recordConfirm.disabled = !deviation.value.trim();
+  }
+});
+
+document.getElementById('policy').addEventListener('change', function(e){
+  var names = { standard:'标准', strict:'严格', loose:'宽松' };
+  document.getElementById('policyName').textContent = names[e.target.value];
+  var msg = e.target.value === 'strict'
+    ? '严格策略：计划内未执行或失败用例都会阻断发布。'
+    : e.target.value === 'loose'
+      ? '宽松策略：阻断项只提醒，不阻止记录发布。'
+      : '标准策略：阻断 / 严重缺陷未关闭会卡发布。';
+  toast(msg);
+});
+
+document.addEventListener('keydown', function(e){
+  if(e.key === 'Escape'){
+    if(!recordModal.hidden) closeRecord();
+    else if(!drawer.hidden) closeDrawer();
+  }
+});
+
+function toast(text){
+  var el = document.getElementById('toast');
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(function(){ el.classList.remove('show'); }, 3200);
+}
+
+/* 初始化 */
+document.getElementById('upstreamArrow').innerHTML = icon('arrow');
+document.getElementById('verdictIc').innerHTML = icon('alert');
+document.getElementById('testBannerIc').innerHTML = icon('link');
+document.getElementById('recordEmptyIc').innerHTML = icon('upload');
+document.getElementById('otherIc').innerHTML = icon('plan');
+renderState();
+</script>
+</body>
+</html>

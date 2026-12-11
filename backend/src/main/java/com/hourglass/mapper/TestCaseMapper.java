@@ -13,6 +13,9 @@ public interface TestCaseMapper {
 
     TestCase selectById(@Param("id") String id);
 
+    /** 导入缺陷时按编号/标题解析关联用例：项目内轻量字段，避免整行步骤 JSON */
+    List<TestCase> selectMiniByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     /** 用例覆盖版本：经验证工作项反查版本任务 → 项目版本（含集级版本），按版本去重 */
     List<com.hourglass.dto.CaseVersionRow> selectVersionsByCase(@Param("workspaceId") String workspaceId,
                                                                 @Param("caseId") String caseId);

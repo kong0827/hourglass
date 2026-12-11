@@ -15,7 +15,8 @@ import { icon } from "../core/icons.js";
 import { reloadFilteredViews } from "../core/filters-ui.js";
 import { updateBrand } from "../core/filters.js";
 import { activeView, setReturnOrigin, showView } from "../core/router.js";
-import { canEditReq, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
+import { canEditReq, canFileDefect, canManageProject, canManageTestPlan, canTestProject, dueState, reqNameById, rt, state } from "../core/state.js";
+import { openImportDialog } from "../core/import-wizard.js";
 import { createMentionPicker } from "../core/mention-picker.js";
 import { openReminderModal } from "../core/reminders.js";
 import { openTaskById } from "../core/task-actions.js";
@@ -28,7 +29,7 @@ import { openMilestoneDetail } from "../lib/milestone-ui.js";
 import { summarizeStages } from "../lib/stage-hours.js";
 import { stagePanelHTML, stageDrillRows, openStageDrill } from "../lib/stage-panel.js";
 import {
-  avatarHTML, colName, dayKey, demandNoText, fmtMinutesShort, fmtReleaseTime, fmtTs, itemNoText, priName,
+  avatarHTML, colName, dayKey, demandNoText, docTypeName, fmtMinutesShort, fmtReleaseTime, fmtTs, itemNoText, priName,
   releaseEnvironmentName, releasePlanNoText, releaseNoText, releaseSnapshotBodyHTML, taskPublicationHTML, taskVersionIds, typeBadgeHTML,
   VERSION_STATUS_META, PLAN_STATUS_META, planStatusTone
 } from "../lib/format.js";
@@ -116,15 +117,16 @@ registerHelp({
 initCaliberHelp();
 
 /* 11-27 原型：详情默认落「概览」，回答「这个版本处在哪一步、还缺什么」；
-   页签＝概览 / 工作项 / 需求 / 发布 / 交付报告。操作记录不再占页签位（动态并入概览最近动态），
-   旧深链 tab=log 仍保留；工时构成等深页仍由 tab=overview 直达 */
+   页签＝概览 / 工作项 / 需求 / 文档 / 测试 / 发布 / 交付报告。操作记录不再占页签位（动态并入概览最近动态），
+   评论并入概览底部，不再单独占页签；旧深链 tab=log / tab=comments 都回落到概览；
+   工时构成等深页仍由 tab=overview 直达 */
 var TABS = [
   { key:"home", label:"概览" },
   { key:"scope", label:"工作项" },
   { key:"demands", label:"需求" },
+  { key:"docs", label:"文档" },
   { key:"test", label:"测试" },
-  { key:"releases", label:"发布" },
-  { key:"comments", label:"评论" }
+  { key:"releases", label:"发布" }
 ];
 var TAB_KEYS = ["overview", "log"].concat(TABS.map(function(t){ return t.key; }));
 var DEFAULT_TAB = "home";
@@ -140,8 +142,10 @@ var VERSION_AI_QUICK = {
   attachDemands:{ label:"关联工作项的需求", prompt:"把本版本工作项对应的需求关联到这个版本", write:true },
   attachTasks:{ label:"补进需求的工作项", prompt:"把本版本需求下的工作项补进版本范围", write:true },
   attachCases:{ label:"带入关联用例", prompt:"把本版本工作项关联的用例带入测试计划", write:true },
+  attachDocs:{ label:"补齐版本文档", prompt:"把本版本覆盖项目里的技术方案、上线清单等交付文档挂到本版本", write:true },
   progressRisk:{ label:"进度与风险", prompt:"这个版本进度和风险怎么样？" },
   demandGaps:{ label:"需求还缺什么", prompt:"这个版本的需求还缺什么？" },
+  docGaps:{ label:"文档还缺什么", prompt:"这个版本还缺哪些交付文档？" },
   testCoverage:{ label:"测试覆盖怎么样", prompt:"这个版本的测试覆盖怎么样？" },
   releaseCheck:{ label:"发布还缺什么", prompt:"这个版本发布还缺什么？" }
 };
@@ -149,6 +153,7 @@ var VERSION_AI_QUICK_TABS = {
   home:["attachDemands","attachTasks","progressRisk","releaseCheck"],
   scope:["attachTasks","attachDemands"],
   demands:["attachDemands","attachTasks","demandGaps"],
+  docs:["attachDocs","docGaps"],
   test:["attachCases","testCoverage","releaseCheck"],
   releases:["releaseCheck"],
   overview:["releaseCheck"],
@@ -182,12 +187,14 @@ var aiInline = null;
 var AI_INLINE_META = {
   attachDemands:{ tab:"demands", title:"AI 关联需求", sug:"建议关联", noun:"需求", goto:"查看需求" },
   attachTasks:{ tab:"scope", title:"AI 补进工作项", sug:"建议补进", noun:"工作项", goto:"查看工作项" },
-  attachCases:{ tab:"test", title:"AI 带入用例", sug:"建议带入", noun:"测试计划", goto:"查看测试" }
+  attachCases:{ tab:"test", title:"AI 带入用例", sug:"建议带入", noun:"测试计划", goto:"查看测试" },
+  attachDocs:{ tab:"docs", title:"AI 补齐文档", sug:"建议挂载", noun:"文档", goto:"查看文档" }
 };
 function inlineMeta(kind){ return AI_INLINE_META[kind] || null; }
 function inlineNeed(kind){
   return kind === "attachDemands" ? "attachDemandIds"
-    : kind === "attachTasks" ? "attachTaskIds" : "attachPlanIds";
+    : kind === "attachTasks" ? "attachTaskIds"
+    : kind === "attachDocs" ? "attachDocIds" : "attachPlanIds";
 }
 function inlineRows(kind, d){
   if(kind === "attachDemands"){
@@ -210,6 +217,14 @@ function inlineRows(kind, d){
       return { id:id, title:ttitles[i] || id, action:"add" };
     });
   }
+  if(kind === "attachDocs"){
+    var dids = d.attachDocIds || [], dtitles = d.attachDocTitles || [];
+    var types = d.attachDocTypes || [], projects = d.attachDocProjects || [];
+    return dids.map(function(id, i){
+      return { id:id, title:dtitles[i] || id, action:"add",
+        type:types[i] || "", project:projects[i] || "" };
+    });
+  }
   var pids = d.attachPlanIds || [], ptitles = d.attachPlanTitles || [];
   var counts = d.attachPlanCaseCounts || [], caseLists = d.attachPlanCaseTitles || [];
   return pids.map(function(id, i){
@@ -222,6 +237,7 @@ function inlineSkipped(kind, d){
   if(!d) return [];
   if(kind === "attachDemands") return d.attachDemandSkipped || [];
   if(kind === "attachTasks") return d.attachTaskSkipped || [];
+  if(kind === "attachDocs") return d.attachDocSkipped || [];
   return d.attachPlanSkipped || [];
 }
 function inlineSelectedRows(){
@@ -242,6 +258,9 @@ function inlineCountText(){
   if(aiInline.kind === "attachTasks"){
     return "已选 <b>" + sel.length + "</b> / " + total + " 个工作项";
   }
+  if(aiInline.kind === "attachDocs"){
+    return "已选 <b>" + sel.length + "</b> / " + total + " 篇文档";
+  }
   var cases = sel.reduce(function(n, r){ return n + (r.count || 0); }, 0);
   return "已选 <b>" + sel.length + "</b> / " + total + " 个计划" + (cases ? " · 将新增 <b>" + cases + "</b> 条用例" : "");
 }
@@ -255,6 +274,9 @@ function inlineActionHTML(r){
   }
   if(aiInline.kind === "attachTasks"){
     return '<span class="tag tag-info">补进版本范围</span>';
+  }
+  if(aiInline.kind === "attachDocs"){
+    return '<span class="tag tag-info">挂到本版本</span>';
   }
   if(r.count && r.cases.length){
     var open = !!(aiInline.expanded && aiInline.expanded[r.id]);
@@ -271,6 +293,9 @@ function inlineRowHTML(r){
   if(r.priority) meta.push(esc(r.priority));
   if(aiInline.kind === "attachTasks") meta.push("当前不在版本范围");
   if(aiInline.kind === "attachCases") meta.push("计划内已有用例");
+  if(aiInline.kind === "attachDocs" && (r.type || r.project)){
+    meta.push([r.type, r.project].filter(Boolean).map(esc).join(" · "));
+  }
   var row = '<label class="vd-aicard-row' + (on ? "" : " off") + '">'
     + '<input type="checkbox" data-vd-ai-row="' + esc(r.id) + '"' + (on ? " checked" : "") + ' />'
     + '<span class="vd-aicard-main"><span class="vd-aicard-name">'
@@ -293,6 +318,9 @@ function inlineSubtitle(kind, n){
   }
   if(kind === "attachTasks"){
     return "把已排到本版本的需求下的工作项补进版本范围；已在范围内或已取消的会自动跳过。";
+  }
+  if(kind === "attachDocs"){
+    return "把版本覆盖项目里识别到的技术方案、上线清单、验收说明等交付文档挂到本版本；已挂载或不可见的自动跳过。";
   }
   return "把版本工作项关联的用例带入本版本已有的测试计划；已在计划内的自动跳过。";
 }
@@ -685,12 +713,12 @@ var st = {
   filters:blankFilters(),
   testFilter:"all",
   relChip:"all", planChip:"all",
-  /* 版本评论页签：筛选、草稿与回复目标跨整页重画保留，避免侧栏数据迟到打断输入 */
+  /* 版本评论（概览底部）：筛选、草稿与回复目标跨整页重画保留，避免侧栏数据迟到打断输入 */
   cmtFilter:"unresolved", cmtDraft:"", cmtReply:null, cmtEditing:"", cmtFiles:[]
 };
 /* 侧栏数据各自独立到位：任一份失败只影响自己那块，不拖垮整页 */
 function side(){ return { rows:null, loading:false, error:"" }; }
-var extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+var extra = { demands:side(), docs:side(), docPick:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
 var pickerRows = null, pickerQuery = "";
 
 function alive(seq){ return seq === st.seq && activeView === "version"; }
@@ -883,7 +911,7 @@ function adopt(route){
     st.cmtFilter = "unresolved"; st.cmtDraft = ""; st.cmtReply = null; st.cmtEditing = "";
     resetDemTable();
     aiInline = null;
-    extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+    extra = { demands:side(), docs:side(), docPick:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   }
 }
 /* 后退 / 前进只改了查询参数时 router 不会重进视图，这里自己对齐 */
@@ -1029,6 +1057,22 @@ function sideCoverageReq(){
     return map;
   });
 }
+/* 手动挂载候选：版本覆盖项目内当前可见的文档，按 id 去重 */
+function sideDocPickReq(){
+  var ids = coverageProjectIds();
+  if(!ids.length) return Promise.resolve([]);
+  return Promise.all(ids.map(function(pid){
+    return API.getAllPages("/api/req-docs", { reqId: pid }).catch(function(){ return []; });
+  })).then(function(lists){
+    var seen = {}, out = [];
+    lists.forEach(function(rows){
+      (rows || []).forEach(function(r){
+        if(r && r.id && !seen[r.id]){ seen[r.id] = 1; out.push(r); }
+      });
+    });
+    return out;
+  });
+}
 /* 非首屏侧栏数据：空闲 / 进页签时再取，降低首屏并发；已到位或正在加载则不重复请求 */
 function deferSide(fn){
   if(typeof window.requestIdleCallback === "function") window.requestIdleCallback(fn, { timeout: 1500 });
@@ -1041,10 +1085,11 @@ function ensureSide(key){
   else if(key === "members") fetchSide("members", st.seq, sideMembersReq);
   else if(key === "coverage") fetchSide("coverage", st.seq, sideCoverageReq);
   else if(key === "comments") loadComments(false);
-  /* 关联文档由「需求关联 + 工作项引用」推导，只在进需求页签时取，不占首屏 */
+  /* 版本文档 = 显式挂载 + 需求关联 + 工作项引用；手动挂载候选只进文档页签时取 */
   else if(key === "docs") fetchSide("docs", st.seq, function(){
     return API.get("/api/versions/" + sideId() + "/docs");
   });
+  else if(key === "docPick") fetchSide("docPick", st.seq, sideDocPickReq);
 }
 function loadSide(current, reqId){
   var id = encodeURIComponent(st.id);
@@ -1081,16 +1126,15 @@ function loadSide(current, reqId){
     fetchSide("check", current, function(){ return API.get("/api/versions/" + id + "/release-check"); });
     loadNote(current);
   }
-  /* 测试聚合与相关人员不进首屏关键路径：空闲时补取；直接进「测试」页签或打开名单抽屉会即时触发 */
+  /* 测试聚合、相关人员与评论不进首屏关键路径：空闲时补取；直接进对应页签会即时触发 */
   deferSide(function(){
     if(!alive(current)) return;
     ensureSide("test");
     ensureSide("members");
-    /* 评论计数单独轻量取一次，页签角标不依赖整份评论正文 */
-    ensureCmtCount();
+    if(st.tab === "home") ensureSide("comments");
   });
-  if(st.tab === "demands"){ ensureSide("docs"); ensureSide("coverage"); }
-  if(st.tab === "comments") ensureSide("comments");
+  if(st.tab === "demands"){ ensureSide("coverage"); }
+  if(st.tab === "docs"){ ensureSide("docs"); ensureSide("docPick"); }
 }
 function loadNote(current){
   var id = encodeURIComponent(st.id);
@@ -1133,12 +1177,13 @@ function fetchSide(key, current, get){
   });
 }
 /* 侧栏数据迟到时只重画用得上它的那一页：别把正在输入的筛选框冲掉 */
-var SIDE_TAB = { demands:"demands", docs:"demands", coverage:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
+var SIDE_TAB = { demands:"demands", docs:"docs", docPick:"docs", coverage:"demands", plans:"releases", records:"releases", log:"home", check:"home", note:"home", test:"test", members:"home" };
 function sideArrived(key){
   syncTabCounts();
   /* 需求清单还负责给工作项行的关联 chip 供名字，所以它到位时工作项页也要重画；
      操作记录并入概览动态后不在页签里，但旧深链 tab=log 仍要能等到数据 */
   if(st.tab === SIDE_TAB[key] || (key === "demands" && st.tab === "scope")
+    || ((key === "check" || key === "note") && st.tab === "releases")
     || (key === "log" && st.tab === "log")) renderAll();
 }
 /* 分支只在本版本上下文里看：带 project / version，进入后不再暴露全空间分支入口 */
@@ -1154,7 +1199,7 @@ function openVersionBranches(){
 function reload(){
   closeHoursSheet();
   if(!st.id){ renderPicker(); return; }
-  extra = { demands:side(), docs:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
+  extra = { demands:side(), docs:side(), docPick:side(), coverage:side(), plans:side(), records:side(), log:side(), check:side(), note:side(), test:side(), members:side(), comments:side() };
   load();
 }
 /* 关注 / 取消关注：只写自己，响应返回最新的关注人数 */
@@ -1181,6 +1226,8 @@ function focusedKey(){
   var key = el.getAttribute("data-vd-filter");
   if(key) return { sel:'[data-vd-filter="' + key + '"]', pos:el.selectionStart };
   if(el.id === "vdPickerQuery") return { sel:"#vdPickerQuery", pos:el.selectionStart };
+  /* 评论在概览底部：侧栏数据迟到会整页重画，输入中的草稿与光标要原样放回 */
+  if(el.id === "vdCmtInput" || el.id === "vdCmtEditInput") return { sel:"#" + el.id, pos:el.selectionStart, val:el.value };
   return null;
 }
 function restoreFocus(mark){
@@ -1188,6 +1235,7 @@ function restoreFocus(mark){
   var el = host.querySelector(mark.sel);
   if(!el) return;
   el.focus();
+  if(mark.val != null && "value" in el) el.value = mark.val;
   if(mark.pos != null && el.setSelectionRange){
     try{ el.setSelectionRange(mark.pos, mark.pos); }catch(e){ /* search 类型部分浏览器不支持 */ }
   }
@@ -1214,7 +1262,7 @@ function renderAll(){
   syncTabCounts();
   syncDescToggle();
   restoreFocus(mark);
-  if(st.tab === "comments"){ bindCmtMention(); bindCmtAttach(); }
+  if(st.tab === "home"){ bindCmtMention(); bindCmtAttach(); }
 }
 function headSkeleton(){
   return '<header class="vd-head"><div class="vd-head-top">'
@@ -1226,6 +1274,7 @@ function backBtn(){
 function tabCount(key){
   if(key === "scope") return st.tasks.length;
   if(key === "demands") return extra.demands.rows ? extra.demands.rows.length : null;
+  if(key === "docs") return extra.docs.rows ? extra.docs.rows.length : null;
   if(key === "test"){
     /* 页签角标只提示「等我接收的提测」，不把历史轮次算进去 */
     var d = extra.test.rows;
@@ -1236,13 +1285,6 @@ function tabCount(key){
   /* 发布范围不可见时页签不显示 0，避免与「发布与交付信息不可见」的说明矛盾 */
   if(key === "releases") return releaseScopeBlocked() ? null : (extra.records.rows ? extra.records.rows.length : null);
   if(key === "log") return releaseScopeBlocked() ? null : (extra.log.rows ? extra.log.rows.length : null);
-  /* 评论角标只提示「未解决」的顶层讨论，已解决的不催办 */
-  if(key === "comments"){
-    var cslot = extra.comments;
-    if(cslot.counts) return num(cslot.counts.unresolved) || null;
-    if(cslot.rows) return cslot.rows.filter(function(c){ return !c.resolved; }).length || null;
-    return null;
-  }
   return null;
 }
 /* 版本说明只在页头展示两行，溢出时才给展开入口；与版本卡此前的「展开说明」保持同一交互 */
@@ -1379,8 +1421,7 @@ function headHTML(){
       + (submitRound > 1 ? "发起第 " + submitRound + " 轮提测" : "发起提测") + '</button>');
   }else if(canPublish){
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="actual">记录发布</button>');
-  }else if(canEdit && st.tab !== "comments"){
-    /* 评论页的主操作是底部「发表评论」，工具栏不再放一个次级「管理范围」抢焦点 */
+  }else if(canEdit){
     actions.push('<button class="btn sm primary" type="button" data-vd-tool="tasks">管理范围</button>');
   }
   var lock = readOnly()
@@ -1402,7 +1443,7 @@ function headHTML(){
     + descHTML(v.description)
     + (actions.length ? '<div class="vd-acts">' + actions.join("") + '</div>' : "")
     + statusBannerHTML()
-    + ((st.tab === "overview" || st.tab === "home" || st.tab === "test" || st.tab === "comments") ? "" : kpiStripHTML())
+    + ((st.tab === "overview" || st.tab === "home" || st.tab === "test") ? "" : kpiStripHTML())
     + '<nav class="vd-tabs" aria-label="版本详情分区">' + navTabs().map(function(t){
       var virtual = t.key === "__delivery";
       var on = !virtual && t.key === st.tab;
@@ -1441,9 +1482,9 @@ function bodyHTML(){
   if(st.tab === "home") return inline + homeHTML();
   if(st.tab === "scope") return inline + scopeHTML();
   if(st.tab === "demands") return inline + demandsHTML();
+  if(st.tab === "docs") return inline + docsHTML();
   if(st.tab === "test") return inline + testHTML();
   if(st.tab === "releases") return inline + releasesHTML();
-  if(st.tab === "comments") return inline + commentsHTML();
   if(st.tab === "log") return inline + logHTML();
   return inline + overviewHTML();
 }
@@ -1938,14 +1979,15 @@ function homeHTML(){
     || !!(extra.plans.rows && extra.plans.rows.length);
   /* 主数据先到、侧栏还在路上时先出骨架，避免先闪一屏「还没有内容」 */
   if(!hasContent && (!extra.demands.rows || !extra.plans.rows)) return UI.skeletonRows(3);
-  if(!hasContent) return startCardHTML();
-  return '<div class="vd-home">'
+  var body = !hasContent ? startCardHTML() : '<div class="vd-home">'
     + (releaseScopeBlocked() ? releaseScopeNoteHTML() : "")
     + '<div class="pgrid vd-home-kpis">' + homeKpisHTML() + '</div>'
     + '<div class="vd-home-cols">'
     + '<div class="vd-home-main">' + nextPanelHTML() + chainPanelHTML() + '</div>'
     + '<aside class="vd-home-side">' + feedPanelHTML() + infoPanelHTML() + '</aside>'
     + '</div></div>';
+  /* 评论不再单独占页签：并入概览底部，空版本也能先读讨论 */
+  return body + commentsHTML();
 }
 
 /* ==================== 概览（工时与构成深页） ==================== */
@@ -3037,32 +3079,86 @@ function demandStatusName(s){
     : s === "rej" ? "已拒绝" : (s === "canceled" || s === "cancelled") ? "已取消" : "待评审";
 }
 function demandsHTML(){
-  return demandsPanelHTML() + candidatePanelHTML() + docsPanelHTML();
+  return demandsPanelHTML() + candidatePanelHTML();
 }
-/* 版本页的反向可见性：需求关联与工作项引用两条来源合到一处；文档本身不挂版本，归属仍按需求 / 工作项 */
-function docsPanelHTML(){
-  var slot = extra.docs;
+/* 文档页签：显式挂载（可解除）+ 需求关联 + 工作项引用三条来源合到一处；
+   文档本身不挂版本，归属仍按需求 / 工作项，这里只维护版本—文档的引用 */
+function docSourceTag(src){
+  if(src === "manual") return '<span class="tag tag-plum">手动挂载</span>';
+  if(src === "task") return '<span class="tag ghost">工作项引用</span>';
+  if(src === "demand") return '<span class="tag ghost">需求关联</span>';
+  return '<span class="tag ghost">关联</span>';
+}
+function docPickerHTML(linked){
+  var canEdit = writable() && !readOnly();
+  if(!canEdit) return "";
+  var pick = extra.docPick;
+  if(pick.error){
+    return '<div class="vd-doc-add"><span class="vd-muted">候选文档加载失败：' + esc(pick.error) + '</span>'
+      + '<button class="btn sm ghost" type="button" data-vd-docs-goto>去文档模块</button></div>';
+  }
+  if(!pick.rows){
+    return '<div class="vd-doc-add"><span class="vd-muted">正在整理可关联的文档…</span></div>';
+  }
+  var linkedIds = {};
+  (linked || []).forEach(function(d){ linkedIds[d.id] = 1; });
+  var opts = pick.rows.filter(function(d){ return !linkedIds[d.id]; });
+  var select;
+  if(!pick.rows.length){
+    select = '<select class="mini-select" data-vd-doc-pick disabled><option>覆盖项目内还没有文档</option></select>';
+  }else if(!opts.length){
+    select = '<select class="mini-select" data-vd-doc-pick disabled><option>覆盖项目内的文档都已关联</option></select>';
+  }else{
+    select = '<select class="mini-select" data-vd-doc-pick aria-label="选择要关联的文档">'
+      + '<option value="">选择要关联的文档…</option>'
+      + opts.map(function(d){
+        var label = (d.docType ? docTypeName(d.docType) + " · " : "") + (d.title || "未命名文档")
+          + (d.reqName ? "（" + d.reqName + "）" : "");
+        return '<option value="' + esc(d.id) + '">' + esc(label) + '</option>';
+      }).join("") + '</select>';
+  }
+  return '<div class="vd-doc-add">' + select
+    + '<button class="btn sm" type="button" data-vd-doc-link' + (opts.length ? "" : " disabled") + '>关联文档</button>'
+    + '<button class="btn sm ghost" type="button" data-vd-docs-goto>去文档模块</button></div>';
+}
+function docsHTML(){
+  var slot = extra.docs, canEdit = writable() && !readOnly();
   var meta = '<span class="meta-right">' + (slot.rows ? slot.rows.length + ' 篇' : '')
-    + ' · 需求关联与工作项引用</span>';
-  if(slot.error) return panel("关联文档", meta,
+    + ' · 手动挂载与需求 / 工作项引用</span>';
+  if(slot.error) return panel("交付文档", meta,
     '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(slot.error) + '</p>');
-  if(!slot.rows) return panel("关联文档", meta, UI.skeletonRows(2));
-  if(!slot.rows.length) return panel("关联文档", meta,
-    '<div class="vd-docs-empty"><p class="hint vd-tl-empty">没有关联文档：在需求详情里关联设计 / 规格，或在工作项上引用文档后，会在这里汇总。</p>'
-    + (writable() && !readOnly() ? '<button class="btn sm" type="button" data-vd-docs-goto>去文档模块关联</button>' : "")
-    + '</div>');
+  if(!slot.rows) return panel("交付文档", meta, UI.skeletonRows(2));
+  var add = docPickerHTML(slot.rows);
+  if(!slot.rows.length) return panel("交付文档", meta,
+    '<div class="vd-docs-empty"><p class="hint vd-tl-empty">还没有交付文档：可以手动关联技术方案、上线清单，需求文档会随需求排期自动汇总。</p></div>'
+    + add);
   var body = slot.rows.map(function(d){
     var title = d.title || "未命名文档";
     return '<tr data-vd-doc-row="' + esc(d.id) + '">'
       + '<td class="vd-tt"><button class="vd-rel" type="button" data-vd-doc="' + esc(d.id) + '"'
-      + ' title="在新标签页打开关联文档：' + esc(title) + '">'
+      + ' title="在新标签页打开文档：' + esc(title) + '">'
       + icon("note", 11) + '<span>' + esc(title) + '</span></button></td>'
+      + '<td>' + esc(d.docType ? docTypeName(d.docType) : "—") + '</td>'
       + '<td>' + esc(d.reqName || "—") + '</td>'
+      + '<td>' + docSourceTag(d.source) + '</td>'
       + '<td>' + esc(d.owner || "—") + '</td>'
-      + '<td class="num">' + esc(d.updatedAt ? fmtReleaseTime(d.updatedAt).slice(0, 16) : "—") + '</td></tr>';
+      + '<td class="num">' + esc(d.updatedAt ? fmtReleaseTime(d.updatedAt).slice(0, 16) : "—") + '</td>'
+      + '<td class="num">' + (canEdit && d.source === "manual"
+        ? '<button class="icon-btn sm danger" type="button" data-vd-doc-unlink="' + esc(d.id) + '"'
+          + ' title="解除挂载" aria-label="解除挂载">' + icon("close", 13) + '</button>'
+        : '') + '</td></tr>';
   }).join("");
-  return panel("关联文档", meta,
-    tableWrap('<th>文档</th><th>所属项目</th><th>负责人</th><th class="num">更新时间</th>', body));
+  return panel("交付文档", meta,
+    tableWrap('<th>文档</th><th>类型</th><th>所属项目</th><th>来源</th><th>负责人</th><th class="num">更新时间</th><th class="num">操作</th>', body)
+    + add);
+}
+/* 手动挂载后同时刷新清单与候选：已挂载的要从选择框里去掉 */
+function refreshDocsSide(){
+  extra.docs = side();
+  extra.docPick = side();
+  ensureSide("docs");
+  ensureSide("docPick");
+  renderAll();
 }
 /* 版本候选：待评审需求被列入本版本的意向，不计入版本范围与发布检查，评审通过并排期后才落地 */
 function candidatePanelHTML(){
@@ -3117,7 +3213,189 @@ function planStatusName(s){
 function releasesHTML(){
   if(releaseScopeBlocked()) return '<div class="vd-rel-split">' + '<section class="panel vd-panel">'
     + releaseScopeStateHTML() + '</section></div>';
-  return '<div class="vd-rel-split">' + plansPanel() + recordsPanel() + '</div>';
+  return '<div class="vd-ready">' + readyUpstreamHTML()
+    + '<div class="vd-ready-grid"><div class="vd-ready-main">' + readyChecklistHTML() + '</div>'
+    + '<aside class="vd-ready-side">' + readyVerdictHTML() + '</aside></div>'
+    + '<div class="vd-rel-split">' + plansPanel() + recordsPanel() + '</div></div>';
+}
+
+/* 发布准备：把测试结论、必测、缺陷、交付说明与发布记录压成一条清单。
+   数据全部来自已有的只读聚合，不在这里修改用例、工作项或计划。 */
+var READY_POLICY = { strict:"严格", standard:"标准", loose:"宽松" };
+function readyCheck(){
+  var c = extra.check.rows;
+  return c && typeof c === "object" ? c : null;
+}
+function readyPassRate(c){
+  var denom = num(c.caseTotal) - num(c.caseSkipped);
+  if(denom <= 0) return "—";
+  return String(Math.round(num(c.casePassed) * 1000 / denom) / 10) + "%";
+}
+function readyUpstreamHTML(){
+  var c = readyCheck();
+  if(!c){
+    if(extra.check.error) return "";
+    return '<button class="vd-ready-upstream" type="button" data-vd-tab="test" disabled>'
+      + '<span class="skel skel-dot"></span><span class="tx"><b>上游 · 本版本测试结论</b><span>正在汇总测试计划结果…</span></span></button>';
+  }
+  var failed = num(c.caseFailed), blocked = num(c.caseBlocked);
+  var tone = failed ? "is-bad" : (blocked ? "is-warn" : "is-ok");
+  var chip = failed ? "有失败" : (blocked ? "有阻塞" : "全部通过");
+  return '<button class="vd-ready-upstream ' + tone + '" type="button" data-vd-tab="test">'
+    + '<span class="ui ' + (failed || blocked ? "warn" : "ok") + '">' + icon(failed || blocked ? "alert" : "check", 14) + '</span>'
+    + '<span class="tx"><b>上游 · 本版本测试结论</b><span>通过率 ' + esc(readyPassRate(c))
+    + ' · 必测 ' + num(c.requiredPassed) + '/' + num(c.requiredTotal)
+    + ' · ' + failed + ' 条失败 / ' + blocked + ' 条阻塞</span></span>'
+    + '<span class="tag ' + (failed ? "tag-danger" : blocked ? "tag-warning" : "tag-success") + '">' + chip + '</span>'
+    + '<span class="link">查看测试详情</span></button>';
+}
+function readyRowHTML(o){
+  return '<div class="vd-ready-row is-' + o.tone + '">'
+    + '<span class="vd-ready-ic">' + icon(o.icon, 16) + '</span>'
+    + '<div class="vd-ready-main"><div class="vd-ready-title"><b>' + esc(o.title) + '</b>'
+    + (o.chip ? '<span class="tag ' + o.chipTone + '">' + esc(o.chip) + '</span>' : '') + '</div>'
+    + '<div class="vd-ready-sub">' + esc(o.sub) + '</div></div>'
+    + '<div class="vd-ready-metric"><b>' + esc(o.metric) + '</b><span>' + esc(o.unit) + '</span></div>'
+    + (o.act ? '<button class="btn sm ghost vd-ready-act" type="button" ' + o.act + '>' + esc(o.label) + '</button>' : '')
+    + '</div>';
+}
+function readyChecklistHTML(){
+  var head = '<div class="panel-head vd-ready-head"><div><h3>发布准备</h3>'
+    + '<p class="sub">按本版本全部测试计划核对；阻断项处理完，或填写偏差原因后才能记录发布。</p></div>'
+    + '<span class="sp"></span><span class="vd-ready-policy">策略 · '
+    + esc(READY_POLICY[(readyCheck() || {}).policy] || "标准") + '</span></div>';
+  var c = readyCheck();
+  if(!c){
+    return '<section class="panel vd-panel vd-ready-panel">' + head
+      + (extra.check.error ? '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(extra.check.error) + '</p>'
+        : UI.skeletonRows(5)) + '</section>';
+  }
+  var rows = [];
+  var demandsTotal = num(c.demandsTotal), demandsCovered = num(c.demandsCovered);
+  var uncovered = Math.max(0, demandsTotal - demandsCovered);
+  rows.push({
+    icon:"layers", title:"需求覆盖",
+    sub: demandsTotal ? "已覆盖 " + demandsCovered + " / " + demandsTotal + " 个需求"
+      : "本版本范围还没有需求，暂无覆盖口径",
+    metric: demandsTotal ? String(demandsCovered) : "—", unit: demandsTotal ? "/ " + demandsTotal + " 需求" : "需求",
+    tone: demandsTotal ? (uncovered ? "warn" : "ok") : "todo",
+    chip: demandsTotal ? (uncovered ? "待补用例" : "已覆盖") : "暂无需求",
+    chipTone: demandsTotal ? (uncovered ? "tag-warning" : "tag-success") : "ghost",
+    act: uncovered ? 'data-vd-uncovered title="只显示还没有用例的需求"' : 'data-vd-tab="demands"',
+    label: uncovered ? "补用例" : "查看需求"
+  });
+  var requiredTotal = num(c.requiredTotal), requiredPassed = num(c.requiredPassed);
+  var requiredFailed = num(c.requiredFailed), requiredUntested = num(c.requiredUntested);
+  rows.push({
+    icon:"review", title:"必测用例",
+    sub: requiredTotal
+      ? [requiredFailed ? "失败或阻塞 " + requiredFailed + " 条" : "", requiredUntested ? "未执行或跳过 " + requiredUntested + " 条" : ""]
+        .filter(Boolean).join(" · ") || "全部必测已执行并通过"
+      : "测试计划里还没有标记「发布必测」的用例",
+    metric: requiredTotal ? String(requiredPassed) : "—", unit: requiredTotal ? "/ " + requiredTotal + " 条" : "条",
+    tone: requiredFailed ? "bad" : (requiredUntested ? "warn" : (requiredTotal ? "ok" : "todo")),
+    chip: requiredFailed ? "有失败" : (requiredUntested ? "待执行" : (requiredTotal ? "已通过" : "未标记")),
+    chipTone: requiredFailed ? "tag-danger" : (requiredUntested ? "tag-warning" : (requiredTotal ? "tag-success" : "ghost")),
+    act:'data-vd-tab="test"', label:"打开计划"
+  });
+  var failed = num(c.caseFailed), blocked = num(c.caseBlocked);
+  rows.push({
+    icon:"alert", title:"失败 / 阻塞",
+    sub: failed || blocked ? "版本内用例失败 " + failed + " 条、阻塞 " + blocked + " 条" : "本版本测试计划内没有失败或阻塞",
+    metric: String(failed + blocked), unit: "条",
+    tone: failed || blocked ? "bad" : "ok",
+    chip: failed || blocked ? "需处理" : "已清零", chipTone: failed || blocked ? "tag-danger" : "tag-success",
+    act:'data-vd-tab="test"', label:"去计划修复"
+  });
+  var openDefects = num(c.defectOpen), blockingDefects = num(c.defectBlocking);
+  var defectBlocks = c.policy === "loose" ? false : (c.policy === "strict" ? openDefects > 0 : blockingDefects > 0);
+  var defectSub;
+  if (c.policy === "strict") {
+    defectSub = openDefects ? "未关闭缺陷 " + openDefects + " 项；严格策略下全部卡发布" : "没有未关闭缺陷";
+  } else if (blockingDefects) {
+    defectSub = "阻断 / 严重且未关闭 " + blockingDefects + " 项"
+      + (openDefects > blockingDefects ? "，另有 " + (openDefects - blockingDefects) + " 个一般 / 轻微未关闭" : "");
+  } else {
+    defectSub = openDefects ? "只有一般 / 轻微缺陷未关闭 " + openDefects + " 项，不卡发布" : "没有未关闭的阻断 / 严重缺陷";
+  }
+  rows.push({
+    icon:"alert", title:"阻断缺陷",
+    sub: defectSub,
+    metric: String(c.policy === "strict" ? openDefects : (blockingDefects || openDefects)), unit: "项",
+    tone: defectBlocks ? "bad" : (openDefects ? "warn" : "ok"),
+    chip: defectBlocks ? "阻断发布" : (openDefects ? "待确认" : "已清零"),
+    chipTone: defectBlocks ? "tag-danger" : (openDefects ? "tag-warning" : "tag-success"),
+    act:"data-vd-defects", label:"查看缺陷"
+  });
+  var note = extra.note;
+  var pending = num(note.pending);
+  rows.push({
+    icon:"note", title:"交付说明",
+    sub: note.error ? "交付说明暂不可用" : (note.rows ? (pending ? pending + " 处对外表述待确认，确认后才会进入导出件" : "待确认项已清零，可进入导出件")
+      : "正在汇总交付说明…"),
+    metric: note.rows ? String(pending) : "—", unit: "处",
+    tone: note.error ? "todo" : (note.rows ? (pending ? "warn" : "ok") : "todo"),
+    chip: note.error ? "暂不可用" : (note.rows ? (pending ? "待确认" : "已确认") : "加载中"),
+    chipTone: note.error ? "ghost" : (note.rows ? (pending ? "tag-warning" : "tag-success") : "ghost"),
+    act: note.rows ? "data-vd-delivery" : "", label: pending ? "去确认" : "查看交付"
+  });
+  var rec = extra.records, eligible = (rec.rows || []).filter(recordEligible);
+  var canRecord = st.version && st.version.canPublish === true && !readOnly();
+  rows.push({
+    icon:"upload", title:"发布记录",
+    sub: rec.error ? "发布记录暂不可用" : (rec.rows ? (eligible.length
+      ? "已有 " + eligible.length + " 次成功的生产发布，交付报告按发布事实生成"
+      : "还没有成功的生产发布记录；记录后实际交付才算数") : "正在加载发布记录…"),
+    metric: rec.rows ? String(eligible.length) : "—", unit: "次",
+    tone: rec.error ? "todo" : (rec.rows && eligible.length ? "ok" : "todo"),
+    chip: rec.error ? "暂不可用" : (rec.rows && eligible.length ? "已记录" : "未记录"),
+    chipTone: rec.error ? "ghost" : (rec.rows && eligible.length ? "tag-success" : "ghost"),
+    act: canRecord ? 'data-vd-tool="actual"' : "", label:"记录发布"
+  });
+  var blockers = (c.blockers || []).length, reminders = (c.reminders || []).length;
+  return '<section class="panel vd-panel vd-ready-panel">' + head
+    + '<div class="vd-ready-rows">' + rows.map(readyRowHTML).join("") + '</div>'
+    + '<div class="vd-ready-note"><b>与交付报告同一口径：</b>阻断 / 严重且未关闭的缺陷会卡发布；一般与轻微只提醒。发布检查只读汇总，不修改用例与工作项。</div>'
+    + '<div class="vd-ready-foot">'
+    + (blockers || reminders
+      ? '<span class="' + (blockers ? "vd-over" : "hint") + '">' + (blockers ? blockers + " 项阻断" : "")
+        + (blockers && reminders ? " · " : "") + (reminders ? reminders + " 项提醒" : "") + '</span>'
+      : '<span class="hint">' + icon("check", 12) + ' 检查项已满足</span>')
+    + '<span class="sp"></span><button class="btn sm ghost" type="button" data-vd-tab="test">打开测试计划</button>'
+    + (canRecord ? '<button class="btn sm primary" type="button" data-vd-tool="actual">记录发布</button>' : "")
+    + '</div></section>';
+}
+function readyVerdictHTML(){
+  var c = readyCheck();
+  if(!c){
+    return '<section class="panel vd-panel vd-ready-verdict">'
+      + (extra.check.error ? '<p class="vd-warn">' + icon("alert", 12) + ' ' + esc(extra.check.error) + '</p>'
+        : UI.skeletonRows(3)) + '</section>';
+  }
+  var verdict = c.verdict === "block" ? "block" : (c.verdict === "pass" ? "pass" : "warn");
+  var blockers = (c.blockers || []).length, reminders = (c.reminders || []).length;
+  var canRecord = st.version && st.version.canPublish === true && !readOnly();
+  var title = verdict === "block" ? "暂不可发布" : (verdict === "pass" ? "可以记录发布" : "有提醒，可以记录发布");
+  var desc = verdict === "block"
+    ? ((c.blockers && c.blockers[0]) || "存在阻断项") + "；处理完或填写偏差原因后可记录发布。"
+    : (verdict === "pass" ? "阻断项已清零；记录后交付报告草稿会自动生成。"
+      : ((c.reminders && c.reminders[0]) || "有 " + reminders + " 项提醒") + "；确认后可以记录发布。");
+  return '<section class="panel vd-panel vd-ready-verdict is-' + verdict + '">'
+    + '<div class="vd-ready-vtop"><span class="vd-ready-vic">' + icon(verdict === "pass" ? "check" : "alert", 18) + '</span>'
+    + '<div><b>' + esc(title) + '</b><span>' + esc(desc) + '</span></div></div>'
+    + '<div class="vd-ready-vchips"><span class="tag ' + (blockers ? "tag-danger" : "tag-success") + '">' + blockers + ' 项阻断</span>'
+    + '<span class="tag ' + (reminders ? "tag-warning" : "tag-neutral") + '">' + reminders + ' 项提醒</span></div>'
+    + '<div class="vd-ready-kpis">'
+    + '<div><span>通过率</span><b>' + esc(readyPassRate(c)) + '</b></div>'
+    + '<div><span>必测通过</span><b>' + num(c.requiredPassed) + '/' + num(c.requiredTotal) + '</b></div>'
+    + '<div><span>' + (c.policy === "strict" ? "未关闭缺陷" : "阻断缺陷") + '</span><b>'
+    + num(c.policy === "strict" ? c.defectOpen : c.defectBlocking) + '</b></div></div>'
+    + (canRecord ? '<div class="vd-ready-vacts"><button class="btn primary" type="button" data-vd-tool="actual">记录发布</button>'
+      + '<button class="btn ghost" type="button" data-vd-tab="test">打开测试计划</button></div>'
+      : '<div class="vd-ready-vacts"><button class="btn ghost" type="button" data-vd-tab="test">打开测试计划</button></div>')
+    + '<p class="vd-ready-vnote">策略：<b>' + esc(READY_POLICY[c.policy] || "标准")
+    + '</b> · ' + (c.policy === "strict" ? "所有未关闭缺陷都会卡发布" : (c.policy === "loose" ? "阻断缺陷只提醒，不卡发布" : "阻断 / 严重缺陷未关闭会卡发布")) + '</p>'
+    + '</section>';
 }
 function planDisplayName(p){
   var custom = String(p.name || "").trim();
@@ -3370,6 +3648,27 @@ function testBlockedNote(d){
   if(readOnly()) return { t:"版本内容已锁定，不能再发起提测。", act:"" };
   return { t:"你没有该项目的写入权限，无法发起提测。", act:"" };
 }
+/* 版本内导入缺陷：发现版本固定为当前版本；从计划进入时再带上计划，供执行与报告追溯。
+   项目已删除/无权限时直接在入口拦下，不把错误留到逐行预检。 */
+function openVersionBugImport(projectId, planId){
+  var pid = projectId || st.reqId;
+  if(!pid || !canFileDefect(pid)){ toast("你没有该项目提交缺陷的权限", "warn"); return; }
+  var d = (extra.test && extra.test.rows) || {};
+  var projectName = reqNameById(pid) || "";
+  (d.projects || []).forEach(function(p){ if(p.projectId === pid && p.projectName) projectName = p.projectName; });
+  var planName = "";
+  (d.plans || []).forEach(function(p){ if(p.id === planId) planName = p.name; });
+  openImportDialog("bug", {
+    reqId: pid,
+    projectName: projectName,
+    foundVersionId: st.id,
+    foundVersionName: d.versionName || versionName(),
+    planId: planId || "",
+    planName: planName,
+    lockKind: true,
+    onDone: reload
+  });
+}
 function testConclusionHTML(d, latest, canSubmit){
   if(!latest){
     var block = canSubmit ? null : testBlockedNote(d);
@@ -3383,6 +3682,9 @@ function testConclusionHTML(d, latest, canSubmit){
       + (canSubmit ? '<button class="btn sm primary" type="button" data-vd-test-submit>发起版本提测</button>'
         : (block ? block.act : ""))
       + ((d.plans || []).length ? '<button class="btn sm" type="button" data-vd-test-plans>查看关联测试计划</button>' : "")
+      + (st.reqId && canFileDefect(st.reqId)
+        ? '<button class="btn sm ghost" type="button" data-vd-test-import-bug="' + esc(st.reqId)
+          + '" title="导入缺陷：发现版本固定为本版本，表格里不用再填">导入缺陷</button>' : "")
       + '</div></div>';
   }
   var all = num(latest.receivedCount) >= num(latest.recipientCount) && num(latest.recipientCount) > 0;
@@ -3398,6 +3700,9 @@ function testConclusionHTML(d, latest, canSubmit){
     + (canSubmit ? '<button class="btn sm" type="button" data-vd-test-submit>发起第 '
       + esc(num(latest.roundNo) + 1) + ' 轮提测</button>' : "")
     + '<button class="btn sm ghost" type="button" data-vd-test-inbox>查看我的提测消息</button>'
+    + (st.reqId && canFileDefect(st.reqId)
+      ? '<button class="btn sm ghost" type="button" data-vd-test-import-bug="' + esc(st.reqId)
+        + '" title="导入缺陷：发现版本固定为本版本，表格里不用再填">导入缺陷</button>' : "")
     + '</div></div>';
 }
 function testScopePanel(d, latest){
@@ -3471,6 +3776,9 @@ function testPlansCard(d){
         + '<div class="vd-test-plan-acts">'
         + (canImport && p.status !== "done"
           ? '<button class="btn sm soft" type="button" data-vd-test-import="' + esc(p.id) + '">按版本带入用例</button>' : "")
+        + (canFileDefect(p.reqId) && p.status !== "done"
+          ? '<button class="btn sm soft" type="button" data-vd-test-import-bug="' + esc(p.reqId)
+            + '" data-vd-plan="' + esc(p.id) + '" title="导入缺陷：发现版本与本计划自动带好">导入缺陷</button>' : "")
         + '<button class="btn sm ghost" type="button" data-vd-test-plan="' + esc(p.id) + '">打开计划</button>'
         + '</div></div>';
     }).join("")
@@ -3540,10 +3848,31 @@ function testGateCard(d, latest){
     rows += testGateRow("提测单接收情况", "已接收 " + num(latest.receivedCount) + " / " + num(latest.recipientCount)
       + " · 只用于催办追溯", "ghost", "不卡发布");
   }
+  var c = readyCheck();
+  if(c){
+    var strict = c.policy === "strict";
+    var blocking = strict ? num(c.defectOpen) : num(c.defectBlocking);
+    rows += testGateRow(strict ? "未关闭缺陷" : "阻断缺陷",
+      blocking ? (strict ? blocking + " 个缺陷未关闭" : blocking + " 个阻断 / 严重缺陷未关闭")
+        : (strict ? "没有未关闭缺陷" : "没有未关闭的阻断 / 严重缺陷"),
+      blocking ? "tag-danger" : "tag-success", blocking ? "卡发布" : "已清零");
+  }
   return '<section class="panel vd-panel vd-test-side"><div class="panel-head"><h3>发布前须满足</h3>'
     + '<span class="vd-rel-hint">与发布检查同源</span></div>'
     + '<div class="vd-test-gate">' + rows + '</div>'
-    + '<p class="foot-note">发布仍按必测用例是否执行通过判定；提测与接收状态只用于追溯和催办，不进卡点。</p></section>';
+    + '<p class="foot-note">发布按必测用例与未关闭缺陷判定；提测与接收状态只用于追溯和催办，不进卡点。</p>'
+    + '<div class="vd-test-side-foot"><button class="btn sm ghost" type="button" data-vd-tab="releases">去发布准备</button></div></section>';
+}
+/* 测试页回链：结论在测试计划维护，发布页只读汇总；只在这两页之间互跳 */
+function testReleaseBridgeHTML(){
+  var c = readyCheck();
+  if(!c) return "";
+  var blockers = (c.blockers || []).length;
+  return '<div class="vd-test-bridge' + (blockers ? " is-block" : "") + '">'
+    + '<span class="bi">' + icon(blockers ? "alert" : "check", 15) + '</span>'
+    + '<span class="tx"><b>本版本测试结论已同步到发布检查</b>'
+    + '<span>执行结果仍以测试计划为准；发布页只读汇总，不重复维护。</span></span>'
+    + '<button class="btn sm" type="button" data-vd-tab="releases">去发布准备</button></div>';
 }
 /* 集级版本的测试编排：一个覆盖项目一个计划，缺计划的可以一键补建（逐项目校验权限） */
 function testOrchestrationHTML(d){
@@ -3576,6 +3905,11 @@ function testOrchestrationHTML(d){
       act = '<button class="btn sm soft" type="button" data-vd-test-orch-one="' + esc(p.projectId) + '">建空计划</button>';
     }else{
       act = '<span class="vd-orch-noperm">无建计划权限</span>';
+    }
+    if(canFileDefect(p.projectId)){
+      act += '<button class="btn sm ghost" type="button" data-vd-test-import-bug="' + esc(p.projectId) + '"'
+        + (p.firstPlanId ? ' data-vd-plan="' + esc(p.firstPlanId) + '"' : "")
+        + ' title="导入缺陷：发现版本固定为本版本' + (p.firstPlanId ? "，并关联该项目第一个计划" : "") + '">导入缺陷</button>';
     }
     return '<div class="vd-orch-row">'
       + '<div class="vd-orch-main"><b>' + esc(p.projectName) + '</b>'
@@ -3677,7 +4011,7 @@ function testHTML(){
     + testKpiHTML("关联用例 · 计划内", esc(num(d.caseTotal)), "必测 " + num(d.requiredCount) + " 条", "")
     + '</div>';
   return '<div class="vd-home vd-test">'
-    + kpis + testConclusionHTML(d, latest, canSubmit)
+    + testReleaseBridgeHTML() + kpis + testConclusionHTML(d, latest, canSubmit)
     + (gap ? '<div class="vd-status-note is-mute">' + icon("infoCircle", 13)
       + '<span>版本绑定范围已变化：当前测试队列 ' + queue.length + ' 条，本单快照 '
       + num(latest.scopeCount) + ' 条，有 ' + gap + ' 条未纳入本轮（清单里已标）。要一并测请发起新一轮。</span></div>' : "")
@@ -3702,6 +4036,15 @@ function openTestPlan(id){
     m.openPlanInProject(reqId, id);
     showView("testcases");
   }).catch(function(ex){ toast(ex.message || "打开测试计划失败", "bad"); });
+}
+/* 阻断缺陷直接落到缺陷列表：项目收窄到版本所在项目，状态未关闭、发现版本为本版本 */
+function openTestDefects(){
+  var reqId = st.reqId, versionId = st.id;
+  loadView("testcases").then(function(m){
+    if(m.openDefectsForVersion) m.openDefectsForVersion(reqId, versionId);
+    else { m.setTcProject(reqId); m.setTcMode("defects"); }
+    showView("testcases");
+  }).catch(function(ex){ toast(ex.message || "打开缺陷列表失败", "bad"); });
 }
 /* 按版本带入用例的差异预览与加入动作在测试视图里实现，这里只负责把版本上下文带过去 */
 function openVersionCases(planId){
@@ -4183,7 +4526,7 @@ function commentsHTML(){
     + '</div></section>';
 }
 function paintCmtList(){
-  if(!host || st.tab !== "comments") return;
+  if(!host || st.tab !== "home") return;
   var bar = host.querySelector("#vdCmtBar");
   if(bar) bar.innerHTML = cmtFilterHTML();
   var list = host.querySelector("#vdCmtList");
@@ -4199,18 +4542,6 @@ function syncCmtComposer(){
   chip.hidden = !reply;
   var tx = host.querySelector("#vdCmtReplyText");
   if(tx) tx.textContent = reply ? "回复 " + reply.name : "";
-}
-function ensureCmtCount(){
-  var slot = extra.comments;
-  if(!st.id || slot.counts || slot.loading || slot.countsLoading) return;
-  slot.countsLoading = true;
-  var current = st.seq;
-  API.get(cmtBase() + "/counts").then(function(c){
-    if(!alive(current)) return;
-    slot.countsLoading = false;
-    slot.counts = c || null;
-    syncTabCounts();
-  }).catch(function(){ if(alive(current)) slot.countsLoading = false; });
 }
 function loadComments(append){
   var slot = extra.comments;
@@ -5385,10 +5716,11 @@ function setTab(key){
   st.tab = key;
   syncRoute(true);
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
-     关联文档同样只在进需求页签时取；评论正文同样等到进页签再取 */
+     版本文档与手动挂载候选只在进文档页签时取；评论在概览底部，回概览时补取 */
   if(key === "test") ensureSide("test");
-  if(key === "demands"){ ensureSide("docs"); ensureSide("coverage"); }
-  if(key === "comments") ensureSide("comments");
+  if(key === "demands") ensureSide("coverage");
+  if(key === "docs"){ ensureSide("docs"); ensureSide("docPick"); }
+  if(key === "home") ensureSide("comments");
   renderAll();
   if(host) host.scrollTop = 0;
   var view = document.getElementById("view-version");
@@ -5475,7 +5807,7 @@ function wire(){
     }
     var pick = e.target.closest("[data-vd-pick]");
     if(pick){ openVersionDetail(pick.getAttribute("data-vd-pick-req"), pick.getAttribute("data-vd-pick")); return; }
-    /* 评论页签的局部交互：筛选、发送、回复、解决、编辑、删除都只重画列表或就地更新，
+    /* 评论区的局部交互：筛选、发送、回复、解决、编辑、删除都只重画列表或就地更新，
        不整页重画，避免输入中的草稿被冲掉 */
     var cf = e.target.closest("[data-vd-cmt-filter]");
     if(cf){
@@ -5580,6 +5912,7 @@ function wire(){
         ? aiInline.done.rows[0].id : "";
       if(gotoKind === "attachTasks"){ setTab("scope"); }
       else if(gotoKind === "attachCases"){ setTab("test"); }
+      else if(gotoKind === "attachDocs"){ setTab("docs"); }
       else if(firstId){ openDemand(firstId); }
       return;
     }
@@ -5697,6 +6030,12 @@ function wire(){
     if(testPlan){ openTestPlan(testPlan.getAttribute("data-vd-test-plan")); return; }
     var testImport = e.target.closest("[data-vd-test-import]");
     if(testImport){ openVersionCases(testImport.getAttribute("data-vd-test-import")); return; }
+    var testBugImport = e.target.closest("[data-vd-test-import-bug]");
+    if(testBugImport){
+      openVersionBugImport(testBugImport.getAttribute("data-vd-test-import-bug"),
+        testBugImport.getAttribute("data-vd-plan") || "");
+      return;
+    }
     var testFilter = e.target.closest("[data-vd-test-filter]");
     if(testFilter){ st.testFilter = testFilter.getAttribute("data-vd-test-filter"); renderAll(); return; }
     var testReceive = e.target.closest("[data-vd-test-receive]");
@@ -5739,11 +6078,36 @@ function wire(){
       setTab("demands");
       return;
     }
+    if(e.target.closest("[data-vd-defects]")){ openTestDefects(); return; }
     if(e.target.closest("[data-vd-docs-goto]")){
       loadView("requirements").then(function(m){
         if(m.setReqDocProjectFilter) m.setReqDocProjectFilter(st.reqId || "");
         showView("requirements");
       }).catch(function(ex){ toast(ex.message || "打不开文档模块", "bad"); });
+      return;
+    }
+    var docLink = e.target.closest("[data-vd-doc-link]");
+    if(docLink){
+      if(!writable() || readOnly()){ toast("当前版本只读，不能调整文档挂载", "warn"); return; }
+      var docPick = host.querySelector("[data-vd-doc-pick]");
+      var docId = docPick && docPick.value;
+      if(!docId){ toast("先选择要关联的文档", "warn"); return; }
+      docLink.disabled = true;
+      API.post("/api/versions/" + sideId() + "/docs", { docId:docId }).then(function(){
+        toast("已关联文档", "fs");
+        refreshDocsSide();
+      }).catch(function(ex){ docLink.disabled = false; toast(ex.message || "关联失败", "bad"); });
+      return;
+    }
+    var docUnlink = e.target.closest("[data-vd-doc-unlink]");
+    if(docUnlink){
+      if(!writable() || readOnly()){ toast("当前版本只读，不能调整文档挂载", "warn"); return; }
+      docUnlink.disabled = true;
+      API.del("/api/versions/" + sideId() + "/docs/" + encodeURIComponent(docUnlink.getAttribute("data-vd-doc-unlink")))
+        .then(function(){
+          toast("已解除挂载", "fs");
+          refreshDocsSide();
+        }).catch(function(ex){ docUnlink.disabled = false; toast(ex.message || "解除失败", "bad"); });
       return;
     }
     var dm = e.target.closest("[data-vd-demand]");

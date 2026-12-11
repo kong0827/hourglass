@@ -139,11 +139,27 @@ public class ProjectVersionController {
         return ApiResult.ok(versionService.taskOptionsForVersion(ctx.getWsId(), id, ctx.getUserId()));
     }
 
-    /** 版本详情「关联文档」：需求排入该版本或工作项引用过的文档，按覆盖范围与可见性过滤 */
+    /** 版本详情「关联文档」：需求排入该版本、工作项引用过或版本级显式挂载的文档，按覆盖范围与可见性过滤 */
     @GetMapping("/api/versions/{id}/docs")
     public ApiResult<List<com.hourglass.dto.ReqDocView>> docsByVersion(@PathVariable String id,
                                                                        @CurrentWorkspace WorkspaceCtx ctx) {
         return ApiResult.ok(versionService.docsForVersion(ctx.getWsId(), id, ctx.getUserId()));
+    }
+
+    /** 版本级显式挂载文档：只补派生不出来的交付文档，文档仍归所属项目 */
+    @PostMapping("/api/versions/{id}/docs")
+    public ApiResult<Void> linkDoc(@PathVariable String id,
+                                   @Valid @RequestBody com.hourglass.dto.DemandDocLinkRequest req,
+                                   @CurrentWorkspace WorkspaceCtx ctx) {
+        versionService.linkDoc(ctx.getUserId(), ctx.getWsId(), id, req.getDocId());
+        return ApiResult.ok(null);
+    }
+
+    @DeleteMapping("/api/versions/{id}/docs/{docId}")
+    public ApiResult<Void> unlinkDoc(@PathVariable String id, @PathVariable String docId,
+                                     @CurrentWorkspace WorkspaceCtx ctx) {
+        versionService.unlinkDoc(ctx.getUserId(), ctx.getWsId(), id, docId);
+        return ApiResult.ok(null);
     }
 
     @PostMapping("/api/versions")

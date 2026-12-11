@@ -349,6 +349,61 @@ public class ProjectVersionService {
         return tasks;
     }
 
+    /**
+     * 版本页签的显式文档挂载：只补派生不出来的交付文档（技术方案、上线清单等）。
+     * 文档仍归所属项目，版本只存引用；只能挂版本覆盖项目内、当前查看人可见的文档，
+     * 不允许借挂载扩大阅读范围。已发布 / 关闭 / 取消的版本内容冻结，不再改挂载。
+     */
+    @Transactional
+    public boolean linkDoc(String userId, String workspaceId, String versionId, String docId) {
+        ProjectVersion version = requireDocsEditable(workspaceId, userId, versionId);
+        if (docMapper == null) {
+            throw AppException.badRequest("文档关联暂不可用，请稍后再试");
+        }
+        com.hourglass.entity.RequirementDoc doc = docMapper.selectById(docId);
+        if (doc == null || !workspaceId.equals(doc.getWorkspaceId())) {
+            throw AppException.notFound("文档不存在：" + docId);
+        }
+        List<String> coverage = new ArrayList<String>(coverageProjectIds(workspaceId, version));
+        if (version.getReqId() != null && !coverage.contains(version.getReqId())) {
+            coverage.add(version.getReqId());
+        }
+        if (Texts.trimToNull(doc.getReqId()) == null || !coverage.contains(doc.getReqId())) {
+            throw AppException.badRequest("只能关联版本覆盖项目内的文档");
+        }
+        Requirement docProject = reqMapper.selectById(doc.getReqId());
+        projectAccess.assertViewDocProject(workspaceId, userId, docProject);
+        boolean member = "members".equals(doc.getVisibility())
+                && docMapper.countVisibilityMember(docId, userId) > 0;
+        if (!RequirementDocService.canSeeDoc(doc.getVisibility(), doc.getOwnerUserId(), doc.getPublishedAt(),
+                userId, projectAccess.roleOf(workspaceId, userId), member)) {
+            throw AppException.notFound("文档不存在：" + docId);
+        }
+        return docMapper.linkVersion(workspaceId, versionId, docId, userId) > 0;
+    }
+
+    @Transactional
+    public void unlinkDoc(String userId, String workspaceId, String versionId, String docId) {
+        requireDocsEditable(workspaceId, userId, versionId);
+        if (docMapper == null) {
+            throw AppException.badRequest("文档关联暂不可用，请稍后再试");
+        }
+        docMapper.unlinkVersion(workspaceId, versionId, docId);
+    }
+
+    private ProjectVersion requireDocsEditable(String workspaceId, String userId, String versionId) {
+        ProjectVersion version = versionMapper.selectById(versionId);
+        if (version == null || !workspaceId.equals(version.getWorkspaceId())) {
+            throw AppException.notFound("版本不存在：" + versionId);
+        }
+        projectAccess.assertWrite(workspaceId, userId, version.getReqId());
+        if ("released".equals(version.getStatus()) || version.getReleasedAt() != null
+                || Boolean.TRUE.equals(version.getContentLocked()) || isEnded(version.getStatus())) {
+            throw AppException.badRequest("版本已发布、关闭或取消，不能再调整文档挂载");
+        }
+        return version;
+    }
+
     @Transactional
     public ProjectVersion create(String userId, String workspaceId, ProjectVersionSaveRequest req) {
         requireProject(workspaceId, req.getReqId());

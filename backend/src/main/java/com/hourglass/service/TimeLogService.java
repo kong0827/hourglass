@@ -73,14 +73,21 @@ public class TimeLogService {
             res.put("running", false);
             return res;
         }
+        Task task = taskMapper.selectById(r.getTaskId());
+        /* 任务已彻底删除或已进回收站：这条计时再也归不到任何工作项，按 0 分钟关闭并当作未计时，
+           否则顶部胶囊会一直停在幽灵任务上、还把按工作时段累计的假工时记进去 */
+        if (task == null || task.getDeletedAt() != null) {
+            timeLogMapper.closeRunning(r.getTaskId(), r.getUserId(), 0);
+            res.put("running", false);
+            return res;
+        }
         res.put("running", true);
         res.put("taskId", r.getTaskId());
         res.put("workspaceId", r.getWorkspaceId());
         res.put("startedAt", r.getStartedAt().toString());
         res.put("elapsedMinutes", effectiveMinutes(r.getStartedAt(), userId));
-        Task task = taskMapper.selectById(r.getTaskId());
         /* 项目可见范围可能已被收回：不可见时只保留计时本身，不回传任务标题 */
-        if (task != null && projectAccess.canView(r.getWorkspaceId(), userId, task.getReqId())) {
+        if (projectAccess.canView(r.getWorkspaceId(), userId, task.getReqId())) {
             res.put("taskTitle", task.getTitle());
         }
         Workspace ws = workspaceMapper.selectById(r.getWorkspaceId());
@@ -203,17 +210,25 @@ public class TimeLogService {
      */
     @Transactional
     public Map<String, Object> stop(String userId, String workspaceId, String taskId) {
-        ensureTask(workspaceId, taskId);
+        /* 停表只认「谁的表谁停」：胶囊跨空间展示，任务也可能已进回收站。
+           若按请求空间或任务存活校验，跨空间/已删除任务的计时会永远停不掉。 */
         userMapper.lockById(userId);
         TimeLog running = timeLogMapper.selectRunningByTaskAndUser(taskId, userId);
         if (running == null) {
             throw AppException.badRequest("当前没有正在进行的计时");
         }
+        String wsId = Texts.trimToNull(running.getWorkspaceId());
+        if (wsId == null) {
+            wsId = workspaceId;
+        }
         int wallMinutes = wallMinutes(running.getStartedAt());
         int minutes = effectiveMinutes(running.getStartedAt(), userId);
         timeLogMapper.closeRunning(taskId, userId, minutes);
-        log(userId, workspaceId, taskId, "停止计时，本次计入 " + minutes + " 分钟" + capNote(wallMinutes, minutes));
-        return statusOf(workspaceId, taskId, userId);
+        /* 任务已彻底删除时不再往时间线写一条注定找不到主体的记录 */
+        if (taskMapper.selectById(taskId) != null) {
+            log(userId, wsId, taskId, "停止计时，本次计入 " + minutes + " 分钟" + capNote(wallMinutes, minutes));
+        }
+        return statusOf(wsId, taskId, userId);
     }
 
     /**

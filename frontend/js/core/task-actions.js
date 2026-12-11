@@ -212,8 +212,10 @@ function toggleTaskTimer(taskId){
   if(!on && t && !canEditTask(t)){ toast("你对该项目只有查看权限", "warn"); return; }
   var name = t ? t.title : ((prev && prev.taskTitle) || "工作项");
   var url = "/api/tasks/" + encodeURIComponent(taskId) + "/timer/" + (on ? "stop" : "start");
+  /* 胶囊是跨空间的：按计时记录/任务自己的空间发请求，别让「当前打开的空间」把停表拦成 404 */
+  var wsId = on ? (prev && prev.workspaceId) : (t && t.workspaceId);
   timerToggleBusy = true;
-  API.post(url, {}).then(function(d){
+  (wsId ? API.postWs(wsId, url, {}) : API.post(url, {})).then(function(d){
     timerToggleBusy = false;
     if(on){
       var total = (d && typeof d.totalMinutes === "number") ? d.totalMinutes : 0;
@@ -234,6 +236,8 @@ function toggleTaskTimer(taskId){
     });
   }).catch(function(ex){
     timerToggleBusy = false;
+    /* 失败时也重取一次胶囊状态：任务被删/计时已被服务端关掉时，别让旧胶囊一直挂着 */
+    loadRunningTimer();
     toast(ex.message || "计时操作失败", "bad");
   });
 }

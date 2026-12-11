@@ -10563,6 +10563,10 @@ function renderPlanDetail(){
   if(editable && p.versionId){
     acts += '<button class="btn sm soft" type="button" data-plan-import-version title="把版本已绑定工作项的用例批量带入本计划，重复不新增">按版本带入用例</button>';
   }
+  if(!done && canFileDefect(p.reqId)){
+    acts += '<button class="btn sm soft" type="button" data-plan-import-bug'
+      + ' title="按本计划上下文导入缺陷：发现版本与测试计划自动带好，表格里不用再填">导入缺陷</button>';
+  }
   if(editable){
     acts += '<button class="btn sm" type="button" data-plan-pick>' + icon("plus", 13) + ' 圈选用例</button>';
     acts += '<span class="seg mini" data-plan-batch role="group" aria-label="批量执行结果">'
@@ -14564,21 +14568,31 @@ function openDefectCreate(anchor){
     openTaskDrawer("backlog", null, { reqId: id, itemType: "bug" });
   });
 }
-/* 批量导入同样必须落到单个项目：多项目范围先选目标项目，再打开导入向导 */
+/* 导入与「新建」不同：多项目缺陷可以一次导入，按表格里的「项目」列逐行落位，不必先选一个项目 */
 function openDefectImport(anchor){
   var targets = defectCreateTargets();
   if(!targets.length){ toast("当前范围没有可提交缺陷的项目", "warn"); return; }
   if(targets.length === 1){ openBugImport(targets[0]); return; }
-  var btn = visibleAnchorEl(anchor, ["#pageActions [data-tc-head='def-import']", "#pageActions", "#tcReq", "#btnDefectNew"]);
-  openTestOwnerScope(btn, targets, "导入缺陷到", openBugImport);
+  openBugImport(null);
 }
-function openBugImport(reqId){
-  openImportDialog("bug", {
-    reqId: reqId,
-    projectName: reqNameOf(reqId),
+/* reqId 为空 = 全部项目视图：不锁项目，模板保留「项目」列；entry 额外带版本/计划时由入口锁定并隐藏对应列 */
+function openBugImport(reqId, entry){
+  entry = entry || {};
+  var opts = {
+    reqId: reqId || "",
+    projectName: reqId ? reqNameOf(reqId) : "",
     lockKind: true,
-    onDone: function(){ loadDefects(); }
-  });
+    onDone: entry.onDone || function(){ loadDefects(); }
+  };
+  if(entry.foundVersionId){
+    opts.foundVersionId = entry.foundVersionId;
+    opts.foundVersionName = entry.foundVersionName || "";
+  }
+  if(entry.planId){
+    opts.planId = entry.planId;
+    opts.planName = entry.planName || "";
+  }
+  openImportDialog("bug", opts);
 }
 /* 页头专属按钮：与原型 pagehead 的导入 / 新建 / 恢复默认 / 导出报告一一对应 */
 if($("pageActions")) $("pageActions").addEventListener("click", function(e){
@@ -14930,6 +14944,19 @@ $("tcPlans").addEventListener("click", function(e){
   if((b = e.target.closest("[data-plan-import-version]"))){
     var impPlan = planDetail && planDetail.plan;
     if(impPlan) openVersionCaseImport(impPlan.id, impPlan.versionId, { onDone: function(){ openPlanDetail(impPlan.id); } });
+    return;
+  }
+  if(e.target.closest("[data-plan-import-bug]")){
+    var bugPlan = planDetail && planDetail.plan;
+    if(!bugPlan) return;
+    /* 计划关联的版本可能已删除：只在版本名仍可读时锁定发现版本，避免整张表逐行报错 */
+    openBugImport(bugPlan.reqId, {
+      foundVersionId: bugPlan.versionName ? bugPlan.versionId || "" : "",
+      foundVersionName: bugPlan.versionName || "",
+      planId: bugPlan.id,
+      planName: bugPlan.name,
+      onDone: function(){ openPlanDetail(bugPlan.id); }
+    });
     return;
   }
   if((b = e.target.closest("[data-plan-pick]"))){ openPlanPick(); return; }
@@ -16556,6 +16583,19 @@ function setTcProject(reqId){
   }
 }
 
+/* 版本发布准备：带着项目与版本落到缺陷列表，只看未关闭；已有范围不变时不重复重置 */
+function openDefectsForVersion(reqId, versionId){
+  defVersion = versionId || "all";
+  defStatus = "open";
+  if(reqId){
+    defReqId = reqId;
+    defScopeValue = { all:false, sets:[], projects:[reqId] };
+  }
+  if(reqId && reqId !== caseReqId) setTcProject(reqId);
+  if(tcMode === "defects" && document.body.dataset.view === "testcases") loadDefects();
+  else setTcMode("defects");
+}
+
 /* 交付报告「打开原始记录」跳到指定计划：先记下待打开 id，列表加载完再落详情，避免被 loadPlans 清掉 */
 function openPlanInProject(reqId, planId){
   planPendingOpen = planId || null;
@@ -16611,4 +16651,4 @@ function aiContext(){
   return out;
 }
 
-export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };
+export { aiContext, currentTcMode, enterTestCasesView, openCaseCreateForDemand, openCaseInProject, openDefectsForVersion, openDemandCoverage, openPlanDetail, openPlanInProject, openVersionCaseImport, setTcMode, setTcProject, aiStartCaseSteps, aiStartCaseAudit, aiStartPlanAudit };

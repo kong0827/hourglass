@@ -44,6 +44,14 @@
     SELECT * FROM test_plan WHERE id = #{id}
   </select>
 
+  <select id="selectMiniByReq" resultType="com.hourglass.entity.TestPlan">
+    SELECT id, workspace_id, req_id, name, version_id, status
+    FROM test_plan
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+    ORDER BY created_at DESC, id DESC
+    LIMIT 1000
+  </select>
+
   <select id="selectViewByReq" resultType="com.hourglass.dto.TestPlanView">
     SELECT p.*, v.name AS version_name, u.display_name AS executor_name, <include refid="agg"/>
     FROM test_plan p
@@ -101,11 +109,20 @@
   </select>
 
   <select id="selectDefectIdsByVersion" resultType="java.lang.String">
-    SELECT DISTINCT r.bug_task_id FROM test_case_run r
-    JOIN test_plan p ON p.id = r.plan_id AND p.workspace_id = r.workspace_id
-    JOIN test_plan_case pc ON pc.plan_id = r.plan_id AND pc.case_id = r.case_id
-    JOIN task bt ON bt.id = r.bug_task_id AND bt.workspace_id = r.workspace_id AND bt.deleted_at IS NULL
-    WHERE p.workspace_id = #{workspaceId} AND p.version_id = #{versionId} AND r.bug_task_id IS NOT NULL
+    <!-- 执行转出的缺陷 + 导入时关联到本版本计划的缺陷；同一缺陷只计一次 -->
+    SELECT DISTINCT bugId FROM (
+      SELECT r.bug_task_id AS bugId FROM test_case_run r
+      JOIN test_plan p ON p.id = r.plan_id AND p.workspace_id = r.workspace_id
+      JOIN test_plan_case pc ON pc.plan_id = r.plan_id AND pc.case_id = r.case_id
+      JOIN task bt ON bt.id = r.bug_task_id AND bt.workspace_id = r.workspace_id AND bt.deleted_at IS NULL
+      WHERE p.workspace_id = #{workspaceId} AND p.version_id = #{versionId} AND r.bug_task_id IS NOT NULL
+      UNION ALL
+      SELECT l.bug_task_id FROM test_bug_link l
+      JOIN test_plan p ON p.id = l.plan_id AND p.workspace_id = l.workspace_id
+      JOIN task bt ON bt.id = l.bug_task_id AND bt.workspace_id = l.workspace_id AND bt.deleted_at IS NULL
+      WHERE p.workspace_id = #{workspaceId} AND p.version_id = #{versionId} AND l.bug_task_id IS NOT NULL
+    ) x
+    WHERE bugId IS NOT NULL
   </select>
 
   <select id="countByVersion" resultType="int">

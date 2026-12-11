@@ -205,6 +205,8 @@ public class AiAssistantConfirmRequest {
     private List<String> attachTaskIds;
     @Size(max = 50, message = "测试计划数量过多")
     private List<String> attachPlanIds;
+    @Size(max = 100, message = "文档数量过多")
+    private List<String> attachDocIds;
 
     /* ---- run_test_case / batch_run_test_plan / review_test_cases ---- */
     @Size(max = 16, message = "执行结果不合法")

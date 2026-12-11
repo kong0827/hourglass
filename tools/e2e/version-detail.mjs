@@ -1542,11 +1542,15 @@ async function main(){
         const demands = await tab("需求");
         const test = await tab("测试");
         const releases = await tab("发布");
-        const comments = await tab("评论");
         await tab("概览");
-        return { enabled, home, demands, test, releases, comments };
+        const cmtTab = [...document.querySelectorAll("#versionBody .vd-tabs [data-vd-tab]")]
+          .some(b => b.textContent.indexOf("评论") >= 0);
+        const cmtPanel = !!document.querySelector("#versionBody .vd-body .vd-cmt");
+        return { enabled, home, demands, test, releases, cmtTab, cmtPanel };
       })()`);
       if(!r.enabled){ pass(label + "：AI 助手已关闭，跳过快捷入口断言"); return r; }
+      assert(!r.cmtTab, label + " 评论已并入概览，不应再占页签");
+      assert(r.cmtPanel, label + " 概览底部缺少评论区");
       assert(r.releases && r.releases.length === 1 && r.releases[0] === "发布还缺什么",
         label + " 发布页签 AI 入口应为「发布还缺什么」：" + JSON.stringify(r.releases));
       if(r.home && r.home.indexOf("关联工作项的需求") >= 0){
@@ -1556,9 +1560,7 @@ async function main(){
           label + " 需求页签缺少 AI 关联需求/需求缺口入口：" + JSON.stringify(r.demands));
         assert(r.test && r.test.indexOf("带入关联用例") >= 0 && r.test.indexOf("测试覆盖怎么样") >= 0,
           label + " 测试页签缺少 AI 带入用例/覆盖入口：" + JSON.stringify(r.test));
-        assert(r.comments === null || r.comments.length === 0,
-          label + " 评论页签不应出现聚合入口：" + JSON.stringify(r.comments));
-        pass(label + "：概览 " + r.home.length + " 个，需求/测试按页签收窄，评论不显示");
+        pass(label + "：概览 " + r.home.length + " 个，需求/测试按页签收窄，评论不再占页签");
       }else{
         assert(r.home && r.home.length === 2 && r.home[0] === "进度与风险" && r.home[1] === "发布还缺什么",
           label + " 只读版本应只留查询入口：" + JSON.stringify(r.home));

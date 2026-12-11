@@ -16,6 +16,9 @@ public interface TestPlanMapper {
 
     TestPlan selectById(@Param("id") String id);
 
+    /** 导入缺陷时按名称/ID 解析关联计划：只取定位与版本字段 */
+    List<TestPlan> selectMiniByReq(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId);
+
     /** 项目下计划列表（含圈选/执行汇总，一次聚合带回） */
     List<TestPlanView> selectViewByReq(@Param("workspaceId") String workspaceId,
                                        @Param("reqId") String reqId,

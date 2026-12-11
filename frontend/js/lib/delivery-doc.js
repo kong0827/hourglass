@@ -329,6 +329,40 @@ import { icon } from "../core/icons.js";
     if (field === "acceptance") return acceptanceText(d);
     return "";
   }
+  /* 一键发布内容：把「交付内容」按需求归组投影成可直接外发的纯文本。
+     与正文同一口径——已确认发布时只取已上线项，草稿期退回承诺台账；只读投影，不写字段。 */
+  function releaseNotesText(d, g) {
+    g = g || gates(d);
+    var dm = demandMap(d), all = arr(d.scope);
+    var listed = g.blocked ? all : all.filter(function (x) { return x.state === "released"; });
+    if (!listed.length) return "";
+    var name = txt(d.scopeName) || [txt(d.projectName), txt(d.versionName)].filter(Boolean).join(" ") || "本期发布";
+    var rel = d.release || {}, plan = arr(d.versionChapters).length > 0, meta = [];
+    if (g.blocked) {
+      meta.push("内部草稿：尚未确认成功的生产发布");
+    } else if (plan) {
+      var chs = arr(d.versionChapters);
+      meta.push("发布：计划内 " + chs.filter(function (c) { return c.released; }).length + " / " + chs.length + " 个版本已上线");
+    } else {
+      meta.push("发布：" + timeText(rel.occurredAt) + " " + (txt(rel.environmentName) || "生产")
+        + (OPERATION_NAMES[rel.operation] || "部署"));
+    }
+    var groups = scopeGroups(listed, "demand", dm);
+    var demandCount = groups.filter(function (x) { return x.key !== "d:__unlinked__"; }).length;
+    meta.push("交付 " + listed.length + " 项工作项" + (demandCount ? " / " + demandCount + " 条需求" : ""));
+    var L = [name + " · 发布内容", meta.join(" · ")];
+    groups.forEach(function (grp, i) {
+      L.push("");
+      L.push((i + 1) + ". " + grp.title + "（" + grp.rows.length + " 项）");
+      grp.rows.forEach(function (x) {
+        /* 正文里的 ref 带「· 待处理」等过程状态，外发文本只留编号，避免把内部状态带出去 */
+        var tags = [KIND_NAMES[x.kind] || typeName(x), itemNo(x)];
+        if (plan && txt(x.versionName)) tags.push(txt(x.versionName));
+        L.push("- " + txt(x.title) + "（" + tags.filter(Boolean).join(" · ") + "）");
+      });
+    });
+    return L.join("\n");
+  }
 
   /* ==================== 片段 ==================== */
 
@@ -1432,6 +1466,7 @@ import { icon } from "../core/icons.js";
     visibleEvidence: visibleEvidence,
     evidenceMeta: evidenceMeta,
     autoText: autoText,
+    releaseNotesText: releaseNotesText,
     narrative: narrative,
     confirmed: confirmed,
     sheetHTML: sheetHTML,

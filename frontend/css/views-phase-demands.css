@@ -311,8 +311,8 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .task-published-badge+.tag{margin-left:4px;}
 .release-body{display:flex;flex-direction:column;gap:var(--space-4);}
 .release-section{display:flex;flex-direction:column;gap:10px;border:1px solid var(--border);border-radius:var(--r-md);padding:var(--space-4);background:var(--surface);min-width:0;}
-/* 计划表单很长：保存动作吸在弹层底部，不用滚到最末尾才找得到 */
-.release-save-bar{position:sticky;bottom:-1px;z-index:2;display:flex;flex-direction:column;gap:8px;margin-top:2px;padding:12px 0 2px;background:var(--surface);border-top:1px solid var(--border);}
+/* 保存动作放在表单末尾，不再吸底压住内容；顶部标题行另有保存入口，校验失败会把理由字段滚进视野 */
+.release-save-bar{display:flex;flex-direction:column;gap:8px;margin-top:4px;padding:12px 0 2px;background:var(--surface);border-top:1px solid var(--border);}
 .release-save-acts{display:flex;justify-content:flex-end;}
 .release-section h3,.release-section h4,.release-section p{margin:0;}
 /* 区块标题行常驻状态与保存入口：长表单滚到中段也能直接保存 */
@@ -372,6 +372,37 @@ button.pseg.post:focus-visible{outline-color:var(--primary);}
 .release-page{display:flex;flex-direction:column;gap:14px;padding:var(--space-3) 0 20px;max-width:2000px;margin:0 auto;width:100%;min-width:0;}
 .release-page-bar{padding:0 0 10px;border-bottom:1px solid var(--border);flex-wrap:wrap;}
 .release-page-bar .toolbar-meta b{font-weight:650;color:var(--text);}
+
+/* 详情工作台：收进可读宽度；列表态仍保持 2000 宽以便排期表铺开 */
+.release-page.release-workspace{max-width:1440px;gap:16px;}
+/* 字段说明图标贴着标签，而不是被弹性标签推到行尾 */
+.release-workspace .release-section .field>.label-row{justify-content:flex-start;}
+.release-workspace .release-section .field>.label-row>label{flex:0 0 auto;}
+/* 输入框、下拉与人员选择器统一 40 高，同一行不再高低不齐 */
+.release-workspace .release-section .field input:where(:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])),
+.release-workspace .release-section .field select{height:40px;}
+.release-workspace .release-section .people-field{min-height:40px;padding:4px 10px;}
+/* 长说明收一点行长，避免整屏宽段落 */
+.release-workspace .release-section>.hint{max-width:88ch;}
+@media (min-width:1560px){
+  .release-workspace .release-basics{grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+/* 发布准备内嵌在计划区里，压平为浅底块，避免双击边框 */
+.release-workspace .release-section .prep-card{border:0;background:var(--surface-sunken);padding:12px 14px;border-radius:var(--r-sm);}
+/* 选版 / 选工作项是本页主要操作，给足滚动高度 */
+.release-workspace .release-version-picker{max-height:min(42dvh,380px);}
+.release-workspace .release-task-picker{max-height:min(46dvh,420px);}
+/* 底部理由与保存按钮并排，错误信息独占一行 */
+@media (min-width:900px){
+  .release-workspace .release-save-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"reason acts" "error error";align-items:end;column-gap:12px;}
+  .release-workspace .release-save-bar>.field{grid-area:reason;}
+  .release-workspace .release-save-bar>.release-error{grid-area:error;}
+  .release-workspace .release-save-acts{grid-area:acts;justify-content:flex-end;padding-bottom:2px;}
+}
+/* 工作台打开时收起右下角固定入口（AI / 桌面悬浮条），不再压住表单右侧与底部保存；
+   顶部账号区仍有「问 AI」入口，离开工作台后自动恢复 */
+body:has(#view-release.on .release-workspace) .ai-fab,
+body:has(#view-release.on .release-workspace) .de-float{display:none;}
 
 /* 无参数进入发布工作台：跨项目「最近发布计划」列表（整行可点，进对应版本工作台）
    用表头 + 行分隔线立住「列表」观感；行尾常驻「进入 ›」说明整行可点，而不是靠悬停才发现 */
@@ -1441,6 +1472,8 @@ button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:
   .prep-me-chips{margin-left:0;}
 }
 @media (max-width:760px){
+  /* 手机上人员进度表按最小宽度横向滚动，别把列名挤成竖排单字 */
+  .prep-owner-table{min-width:640px;}
   .prep-row{flex-wrap:wrap;}
   .prep-row .pr-act{max-width:none;width:100%;justify-content:flex-start;}
   .prep-me-sheet,.prep-push-sheet{width:100%;max-width:100%;max-height:92vh;}

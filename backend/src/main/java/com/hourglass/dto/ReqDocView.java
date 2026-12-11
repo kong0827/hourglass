@@ -49,6 +49,8 @@ public class ReqDocView {
     private LocalDateTime updatedAt;
     /** 创建时间（列表里展示「谁在什么时候建的」） */
     private LocalDateTime createdAt;
+    /** 版本关联来源：manual=版本级显式挂载 / task=版本工作项引用 / demand=需求排入版本（仅版本详情使用） */
+    private String source;
 
     /** 仅用于 SQL 取正文片段，服务层转成 excerpt 后置空，不返回给前端 */
     private transient String contentBrief;

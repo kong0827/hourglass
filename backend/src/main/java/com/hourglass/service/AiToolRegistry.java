@@ -208,6 +208,7 @@ public class AiToolRegistry {
         m.put("attach_version_demands", "版本工作项的需求关联到版本：reqId 写项目、versionQuery 写版本名称；系统按版本内工作项已关联的需求逐条带入版本——待评审转候选、已通过转排期，已排到其他版本或已关闭的跳过并报告，不要改用 demand_action 逐条排期。");
         m.put("attach_demand_tasks", "版本需求的工作项补进范围：reqId 写项目、versionQuery 写版本名称；系统取已排到该版本的需求下的工作项补进版本范围，已在范围内自动跳过；只处理本版本需求的工作项，不要自己扩充范围。");
         m.put("attach_version_cases", "版本工作项用例带入测试计划：reqId 写项目、versionQuery 写版本名称；系统把版本工作项关联的用例带入该版本下已存在的测试计划，已在计划内自动跳过，没有测试计划的项报告但不自动新建；这与 add_test_plan_cases 的区别是无需指定具体计划。");
+        m.put("attach_version_docs", "版本挂载交付文档：reqId 写项目、versionQuery 写版本名称；系统在版本覆盖项目内挑出技术方案、上线清单、验收说明等交付文档挂到版本上，已挂载或不可见的自动跳过；上线清单是文档项，不是发布阻塞检查。");
         m.put("run_test_case", "执行测试用例：reqId 写项目、caseQuery 写用例标题关键词，runStatus 取 passed|failed|blocked|skipped，可带 runEnvironment/runNote；结果由服务端按用例当前状态与权限重新校验。");
         m.put("batch_run_test_plan", "批量执行测试计划：reqId 写项目、planQuery 写计划名称，runStatus 缺省 passed；批量执行有幂等键，重试时沿用 batchRunKey。");
         m.put("file_case_defect", "失败用例转缺陷：reqId 写项目、caseQuery 写用例标题；只有最近一次执行为 failed 的用例才能转缺陷，可带缺陷标题/描述/严重度。");
@@ -567,6 +568,12 @@ public class AiToolRegistry {
         list.add(writeGuarded("attach_version_cases", "test", "版本工作项用例带入测试计划",
                 "把版本工作项关联的用例带入该版本下已存在的测试计划；已在计划内自动跳过，没有计划的项报告但不自动新建",
                 "test_plan",
+                p("reqId", true, "所属项目"),
+                p("versionQuery", true, "版本名称关键词")));
+
+        list.add(writeGuarded("attach_version_docs", "version", "版本挂载交付文档",
+                "把版本覆盖项目里可识别的技术方案、上线清单、验收说明等交付文档挂到版本上；已挂载的自动跳过",
+                "version",
                 p("reqId", true, "所属项目"),
                 p("versionQuery", true, "版本名称关键词")));
 

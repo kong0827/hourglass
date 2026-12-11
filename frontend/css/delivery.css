@@ -506,6 +506,8 @@ body:not([data-layout="mobile"]):has(.dl-dlg.open) .toast-layer{right:auto;left:
 .dl-paper{width:703px;transform-origin:top left;background:var(--surface);box-shadow:var(--shadow-md);border-radius:var(--r-micro);overflow:clip;}
 .dl-md-pre{margin:0;padding:var(--space-3);border-radius:var(--r-md);background:var(--surface-sunken);border:1px solid var(--border);
   font-family:var(--font-mono);font-size:11px;line-height:1.75;color:var(--text-2);white-space:pre-wrap;max-height:340px;overflow:auto;}
+/* 一键生成发布内容：可改可复制的多行文本 */
+.dl-notes-text{width:100%;min-height:min(56vh,420px);font-size:13px;line-height:1.75;white-space:pre-wrap;}
 .dl-share-url{display:flex;gap:7px;align-items:center;}
 .dl-share-url .input{font-family:var(--font-mono);font-size:11px;}
 .dl-kv{display:grid;grid-template-columns:88px minmax(0,1fr);gap:9px;align-items:center;font-size:12px;}

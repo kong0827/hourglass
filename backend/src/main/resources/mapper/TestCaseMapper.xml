@@ -126,6 +126,15 @@
     SELECT * FROM test_case WHERE id = #{id}
   </select>
 
+  <!-- 缺陷导入按用例编号/标题解析：只取定位字段，不把步骤 JSON 带进导入上下文 -->
+  <select id="selectMiniByReq" resultType="com.hourglass.entity.TestCase">
+    SELECT id, workspace_id, req_id, case_no, title
+    FROM test_case
+    WHERE workspace_id = #{workspaceId} AND req_id = #{reqId}
+    ORDER BY case_no, id
+    LIMIT 5000
+  </select>
+
   <!-- 覆盖版本由此派生：用例挂的工作项 → 版本任务 → 项目版本；集级版本同样能反查到 -->
   <select id="selectVersionsByCase" resultType="com.hourglass.dto.CaseVersionRow">
     SELECT DISTINCT pv.id AS version_id, pv.name AS version_name, pv.status AS version_status,

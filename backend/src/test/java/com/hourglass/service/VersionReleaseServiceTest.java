@@ -1206,6 +1206,80 @@ class VersionReleaseServiceTest {
         verify(caseTasks, never()).selectCoverageByTasks(any(), anyList());
     }
 
+    @Test void standardPolicyBlocksOpenCriticalDefectAndFreezesEvidence() {
+        VersionReleasePlan p = plan("production");
+        when(testPlans.countByVersion("W", "V")).thenReturn(1);
+        when(testPlans.countActiveByVersion("W", "V")).thenReturn(1);
+        when(planCases.selectEvidenceCasesByVersion("W", "V")).thenReturn(
+                Collections.singletonList(requiredCase("C1", "passed", true)));
+        when(mapper.selectOpenDefectsByVersion("W", "V")).thenReturn(Arrays.asList(
+                defect("B1", "critical", "doing"), defect("B2", "minor", "backlog")));
+        ReleaseCheckResponse c = service.releaseCheck("U", "W", "V", p.getId());
+        assertEquals("block", c.getVerdict());
+        assertEquals(2, c.getDefectOpen());
+        assertEquals(1, c.getDefectBlocking());
+        assertEquals(1, c.getBlockingDefects().size());
+        assertEquals("B1", c.getBlockingDefects().get(0).getId());
+        assertTrue(c.getBlockers().stream().anyMatch(x -> x.contains("阻断/严重缺陷未关闭")));
+        assertTrue(c.getReminders().stream().anyMatch(x -> x.contains("一般/轻微缺陷")));
+        /* 发布记录沿用同一口径：有阻断时必须说明原因，证据冻结缺陷计数与清单 */
+        ReleaseConfirmRequest r = request(p, "defect-block");
+        ReleasePreviewResponse pv = service.preview("U", "W", "V", r);
+        assertFalse(pv.isCanPublish());
+        r.setPlanRevision(pv.getPlanRevision()); r.setScopeToken(pv.getScopeToken());
+        code(422, () -> service.confirm("U", "W", "V", r));
+        r.setDeviationReason("已知问题，评估后放行");
+        preview(r);
+        Map<String, Object> ev = frozenEvidence(service.confirm("U", "W", "V", r));
+        assertEquals(2, ((Number) ev.get("defectOpen")).intValue());
+        assertEquals(1, ((Number) ev.get("defectBlocking")).intValue());
+        assertEquals(1, ((List<?>) ev.get("blockingDefects")).size());
+    }
+
+    @Test void loosePolicyDowngradesSevereDefectToReminder() {
+        Requirement project = reqMapper.selectById("P"); project.setReleaseCheckPolicy("loose");
+        when(testPlans.countByVersion("W", "V")).thenReturn(1);
+        when(testPlans.countActiveByVersion("W", "V")).thenReturn(1);
+        when(planCases.selectEvidenceCasesByVersion("W", "V")).thenReturn(
+                Collections.singletonList(requiredCase("C1", "passed", true)));
+        when(mapper.selectOpenDefectsByVersion("W", "V")).thenReturn(
+                Collections.singletonList(defect("B1", "blocker", "doing")));
+        ReleaseCheckResponse c = service.releaseCheck("U", "W", "V", null);
+        assertEquals("warn", c.getVerdict());
+        assertTrue(c.getBlockers().isEmpty());
+        assertEquals(1, c.getDefectBlocking());
+        assertTrue(c.getReminders().stream().anyMatch(x -> x.contains("阻断/严重缺陷未关闭")));
+        VersionRelease record = confirm(request(null, "loose-defect"));
+        Map<String, Object> ev = frozenEvidence(record);
+        assertEquals("warn", ev.get("verdict"));
+        assertEquals(1, ((Number) ev.get("defectBlocking")).intValue());
+    }
+
+    @Test void strictPolicyTreatsEveryOpenDefectAsBlocker() {
+        Requirement project = reqMapper.selectById("P"); project.setReleaseCheckPolicy("strict");
+        when(testPlans.countByVersion("W", "V")).thenReturn(1);
+        when(testPlans.countActiveByVersion("W", "V")).thenReturn(1);
+        when(planCases.selectEvidenceCasesByVersion("W", "V")).thenReturn(
+                Collections.singletonList(requiredCase("C1", "passed", true)));
+        when(mapper.selectOpenDefectsByVersion("W", "V")).thenReturn(
+                Collections.singletonList(defect("B1", "minor", "backlog")));
+        ReleaseCheckResponse c = service.releaseCheck("U", "W", "V", null);
+        assertEquals("block", c.getVerdict());
+        assertEquals(0, c.getDefectBlocking());
+        assertEquals(1, c.getBlockingDefects().size());
+        assertTrue(c.getBlockingDefects().get(0).getBlocks());
+        assertTrue(c.getBlockers().stream().anyMatch(x -> x.contains("严格策略：仍有 1 个缺陷未关闭")));
+        assertTrue(c.getReminders().stream().noneMatch(x -> x.contains("一般/轻微缺陷")));
+    }
+
+    private static Task defect(String id, String severity, String column) {
+        Task t = new Task();
+        t.setId(id); t.setItemNo(id.charAt(1) - '0'); t.setTitle("Defect " + id);
+        t.setItemType("bug"); t.setSeverity(severity); t.setBoardColumn(column);
+        t.setOwner("Tester"); t.setOwnerUserId("U2"); t.setReqId("P");
+        return t;
+    }
+
     @Test void releasePolicyChangeIsAuditedAndVisibleInProjectActivity() {
         when(reqMapper.updateReleasePolicy("W", "P", "strict")).thenReturn(1);
         service.saveReleasePolicy("U", "W", "P", "strict");

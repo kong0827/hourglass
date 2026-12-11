@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
+import com.hourglass.common.DefectMeta;
 import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DemandActionRequest;
 import com.hourglass.dto.PlanVersionRow;
+import com.hourglass.dto.ReleaseCheckDefect;
 import com.hourglass.dto.ReleaseConfirmRequest;
 import com.hourglass.dto.ReleasePlanOptionRow;
 import com.hourglass.dto.ReleasePlanOptions;
@@ -635,9 +637,65 @@ public class VersionReleaseService {
         if (demandsTotal > 0 && demandsCovered < demandsTotal) {
             check.getReminders().add("需求级覆盖 " + demandsCovered + "/" + demandsTotal + "，仍有需求没有任何用例");
         }
+        /* 缺陷门禁：已完成/已取消不算未关闭；standard 只卡阻断与严重，strict 卡全部，loose 降为提醒 */
+        List<Task> openDefects = mapper.selectOpenDefectsByVersion(workspaceId, version.getId());
+        List<ReleaseCheckDefect> needFix = new ArrayList<ReleaseCheckDefect>();
+        int defectOpen = 0, defectBlocking = 0;
+        if (openDefects != null) {
+            for (Task defect : openDefects) {
+                if (defect == null) continue;
+                defectOpen++;
+                String severity = Texts.trimToNull(defect.getSeverity());
+                boolean severe = DefectMeta.SEVERITY_BLOCKER.equals(severity)
+                        || DefectMeta.SEVERITY_CRITICAL.equals(severity);
+                if (severe) defectBlocking++;
+                if (!strict && !severe) continue;
+                ReleaseCheckDefect row = new ReleaseCheckDefect();
+                row.setId(defect.getId());
+                row.setProjectId(defect.getReqId());
+                row.setItemNo(defect.getItemNo());
+                row.setTitle(defect.getTitle());
+                row.setSeverity(severity);
+                row.setSeverityName(DefectMeta.severityLabel(severity));
+                row.setOwner(Texts.trimToNull(defect.getOwner()) == null ? "待指派" : defect.getOwner());
+                row.setOwnerUserId(defect.getOwnerUserId());
+                row.setBoardColumn(defect.getBoardColumn());
+                row.setColumnName(Consts.columnName(defect.getBoardColumn()));
+                row.setBlocks(strict || !loose);
+                needFix.add(row);
+            }
+        }
+        Collections.sort(needFix, new Comparator<ReleaseCheckDefect>() {
+            @Override
+            public int compare(ReleaseCheckDefect a, ReleaseCheckDefect b) {
+                int rank = Integer.compare(defectRank(a.getSeverity()), defectRank(b.getSeverity()));
+                return rank != 0 ? rank : String.valueOf(a.getId()).compareTo(String.valueOf(b.getId()));
+            }
+        });
+        check.setDefectOpen(defectOpen);
+        check.setDefectBlocking(defectBlocking);
+        /* 清单只展示前 20 条，完整列表从「缺陷」页按版本筛选查看 */
+        check.setBlockingDefects(needFix.size() > 20 ? new ArrayList<ReleaseCheckDefect>(needFix.subList(0, 20)) : needFix);
+        if (strict && defectOpen > 0) {
+            check.getBlockers().add("严格策略：仍有 " + defectOpen + " 个缺陷未关闭");
+        } else if (defectBlocking > 0) {
+            String msg = "仍有 " + defectBlocking + " 个阻断/严重缺陷未关闭";
+            (loose ? check.getReminders() : check.getBlockers()).add(msg);
+        }
+        if (!strict && defectOpen > defectBlocking) {
+            check.getReminders().add("另有 " + (defectOpen - defectBlocking) + " 个一般/轻微缺陷未关闭");
+        }
         check.setVerdict(check.getBlockers().isEmpty()
                 ? (check.getReminders().isEmpty() ? "pass" : "warn") : "block");
         return check;
+    }
+
+    private static int defectRank(String severity) {
+        if (DefectMeta.SEVERITY_BLOCKER.equals(severity)) return 0;
+        if (DefectMeta.SEVERITY_CRITICAL.equals(severity)) return 1;
+        if (DefectMeta.SEVERITY_MAJOR.equals(severity)) return 2;
+        if (DefectMeta.SEVERITY_MINOR.equals(severity)) return 3;
+        return 4;
     }
 
     /** 已关闭（驳回 / 取消 / 重复）与历史 rej / canceled 状态的需求退出覆盖分母：它们不再期待测试用例。 */
@@ -671,6 +729,22 @@ public class VersionReleaseService {
         evidence.put("demandsCovered", check.getDemandsCovered());
         evidence.put("workItemsTotal", check.getWorkItemsTotal());
         evidence.put("workItemsCovered", check.getWorkItemsCovered());
+        evidence.put("defectOpen", check.getDefectOpen());
+        evidence.put("defectBlocking", check.getDefectBlocking());
+        List<Map<String, Object>> defectRows = new ArrayList<Map<String, Object>>();
+        for (ReleaseCheckDefect d : check.getBlockingDefects()) {
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("id", d.getId());
+            row.put("itemNo", d.getItemNo());
+            row.put("title", d.getTitle());
+            row.put("severity", d.getSeverity());
+            row.put("severityName", d.getSeverityName());
+            row.put("owner", d.getOwner());
+            row.put("boardColumn", d.getBoardColumn());
+            row.put("columnName", d.getColumnName());
+            defectRows.add(row);
+        }
+        evidence.put("blockingDefects", defectRows);
         evidence.put("blockers", check.getBlockers());
         evidence.put("reminders", check.getReminders());
         evidence.put("demandTitles", check.getDemandTitles());

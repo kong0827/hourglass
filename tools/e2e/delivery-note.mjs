@@ -258,6 +258,32 @@ try{
   }
   console.log("  区块：" + sheet.secs.join(" / "));
 
+  /* 3a1. 一键生成发布内容：按交付内容的需求分组汇总工作项，可复制/下载，不落库 */
+  const notes = await evaluate(`(() => {
+    const btn = document.querySelector('.dl-acts [data-dl-act="notes"]');
+    if (!btn) return { missing: true };
+    btn.click();
+    const layer = [...document.querySelectorAll(".modal-layer")].find(l => l.querySelector("#dlNotesText"));
+    const ta = layer && layer.querySelector("#dlNotesText");
+    const text = ta ? ta.value : "";
+    const lines = text.split("\\n");
+    const first = document.querySelector("#dl-sec-scope .dl-crow .tt b");
+    const res = {
+      missing: false, opened: !!layer, chars: text.length, items: lines.filter(l => l[0] === "-").length,
+      hasDemand: /^\\d+\\. /m.test(text), head: lines.slice(0, 2),
+      includesFirst: !!first && text.indexOf(first.textContent.trim()) >= 0,
+      foot: layer ? [...layer.querySelectorAll(".sheet-foot .btn")].map(b => b.textContent.trim()) : []
+    };
+    if (layer) layer.querySelector("[data-dl-close]").click();
+    return res;
+  })()`);
+  assert(!notes.missing, "操作区有「一键生成发布内容」入口");
+  assert(notes.opened && notes.chars > 40 && notes.items > 0, `发布内容已生成（${notes.chars} 字，${notes.items} 项工作项）`);
+  assert(notes.hasDemand, "发布内容按需求分组：" + JSON.stringify(notes.head));
+  assert(notes.includesFirst, "发布内容与纸张交付范围同源（含首项工作项标题）");
+  assert(notes.foot.some(t => /复制/.test(t)) && notes.foot.some(t => /下载/.test(t)), "草稿可复制与下载：" + JSON.stringify(notes.foot));
+  await waitFor(`!document.querySelector("#dlNotesText")`, "发布内容弹层关闭");
+
   /* 3a2. 区块导航溢出必须有可见线索：11 节在 1440 排不下，不能裁掉又不给滚动条。
      macOS 原生滚动条静止时不可见（占位 0px），所以这里验的是自绘轨道 + 滑块 + 翻页按钮。 */
   const navOver = await evaluate(`(() => {

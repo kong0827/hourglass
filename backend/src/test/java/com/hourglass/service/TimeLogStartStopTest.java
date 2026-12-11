@@ -17,6 +17,7 @@ import org.mockito.InOrder;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -102,6 +103,66 @@ class TimeLogStartStopTest {
         /* 手动停表只停当前任务：不查同列任务，也不给别的任务开表 */
         verify(timeLogMapper, never()).selectRunningAllByUser(ME);
         verify(timeLogMapper, never()).insert(any(TimeLog.class));
+    }
+
+    @Test
+    void stopClosesTimerAcrossWorkspacesUsingRunningRowWorkspace() {
+        when(taskMapper.selectById(TASK)).thenReturn(null);
+        when(timeLogMapper.selectRunningByTaskAndUser(TASK, ME)).thenReturn(running(), (TimeLog) null);
+
+        service.stop(ME, "W-OTHER", TASK);
+
+        /* 顶部胶囊跨空间：请求空间与计时所在空间不同也必须能停 */
+        verify(timeLogMapper).closeRunning(eq(TASK), eq(ME), anyInt());
+        verify(logMapper, never()).insert(any(com.hourglass.entity.TaskLog.class));
+    }
+
+    @Test
+    void stopClosesTimerOnDeletedTaskAndLogsIntoItsWorkspace() {
+        Task deleted = task(TASK, "doing");
+        deleted.setDeletedAt(LocalDateTime.now());
+        when(taskMapper.selectById(TASK)).thenReturn(deleted);
+        when(timeLogMapper.selectRunningByTaskAndUser(TASK, ME)).thenReturn(running(), (TimeLog) null);
+
+        service.stop(ME, "W-OTHER", TASK);
+
+        verify(timeLogMapper).closeRunning(eq(TASK), eq(ME), anyInt());
+        org.mockito.ArgumentCaptor<com.hourglass.entity.TaskLog> captor =
+                org.mockito.ArgumentCaptor.forClass(com.hourglass.entity.TaskLog.class);
+        verify(logMapper).insert(captor.capture());
+        assertEquals(WS, captor.getValue().getWorkspaceId(), "时间线应落在计时记录自己的空间");
+    }
+
+    @Test
+    void stopStillRejectsWhenNothingRunning() {
+        AppException ex = assertThrows(AppException.class, () -> service.stop(ME, WS, TASK));
+
+        assertEquals(400, ex.getCode());
+        verify(timeLogMapper, never()).closeRunning(any(), any(), anyInt());
+    }
+
+    @Test
+    void myRunningClosesOrphanTimerWhenTaskWasPurged() {
+        when(timeLogMapper.selectRunningAllByUser(ME)).thenReturn(Collections.singletonList(running()));
+        when(taskMapper.selectById(TASK)).thenReturn(null);
+
+        Map<String, Object> res = service.myRunning(ME);
+
+        assertEquals(false, res.get("running"));
+        verify(timeLogMapper).closeRunning(TASK, ME, 0);
+    }
+
+    @Test
+    void myRunningClosesOrphanTimerWhenTaskIsInTrash() {
+        Task deleted = task(TASK, "doing");
+        deleted.setDeletedAt(LocalDateTime.now());
+        when(timeLogMapper.selectRunningAllByUser(ME)).thenReturn(Collections.singletonList(running()));
+        when(taskMapper.selectById(TASK)).thenReturn(deleted);
+
+        Map<String, Object> res = service.myRunning(ME);
+
+        assertEquals(false, res.get("running"));
+        verify(timeLogMapper).closeRunning(TASK, ME, 0);
     }
 
     @Test

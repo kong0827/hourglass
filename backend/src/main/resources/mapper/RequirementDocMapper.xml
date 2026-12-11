@@ -438,18 +438,36 @@
     WHERE <include refid="demandDocWhere"/>
   </select>
 
-  <!-- 版本关联文档：两条来源取并集——需求的目标版本指向本版本（集级版本再按覆盖项目算），
-       或本版本的工作项引用了该文档。文档本身不挂版本，避免多一份「版本 ↔ 文档」绑定。 -->
+  <!-- 版本关联文档：三条来源取并集——需求的目标版本指向本版本（集级版本再按覆盖项目算）、
+       本版本的工作项引用了该文档，或版本级显式挂载（技术方案 / 上线清单等派生不出来的文档）。
+       显式挂载只存引用，文档本身仍归所属项目；source 供前端区分是否可取消挂载。 -->
   <select id="selectByVersion" resultType="com.hourglass.dto.ReqDocView">
     SELECT d.id, d.req_id, d.parent_id, d.category_id, d.title, d.doc_type, d.format, d.sort_order,
            d.status, d.owner, d.owner_user_id, d.published_at, d.visibility, d.created_at, d.updated_at,
            r.name AS req_name, r.set_id AS req_set_id, r.container_kind AS req_container_kind,
-           (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count
+           (SELECT COUNT(*) FROM doc_visibility_member dvm WHERE dvm.doc_id = d.id) AS member_count,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM version_doc_link vdl
+                          WHERE vdl.workspace_id = d.workspace_id AND vdl.version_id = #{versionId}
+                            AND vdl.doc_id = d.id) THEN 'manual'
+             WHEN EXISTS (SELECT 1 FROM task t
+                          INNER JOIN version_task vt ON vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+                          WHERE t.workspace_id = d.workspace_id AND t.req_doc_id = d.id
+                            AND vt.workspace_id = #{workspaceId} AND vt.version_id = #{versionId}
+                            AND t.deleted_at IS NULL AND t.board_column &lt;&gt; 'canceled') THEN 'task'
+             ELSE 'demand'
+           END AS source
     FROM requirement_doc d
     LEFT JOIN requirement r ON r.id = d.req_id AND r.workspace_id = d.workspace_id
     WHERE d.workspace_id = #{workspaceId} AND d.deleted_at IS NULL
       AND (
-        EXISTS (SELECT 1 FROM demand_doc_link l
+        EXISTS (SELECT 1 FROM version_doc_link vdl
+                WHERE vdl.workspace_id = d.workspace_id AND vdl.version_id = #{versionId}
+                  AND vdl.doc_id = d.id
+                  AND (d.req_id = #{hostReqId} OR EXISTS (SELECT 1 FROM version_project vp
+                        WHERE vp.workspace_id = d.workspace_id AND vp.version_id = #{versionId}
+                          AND vp.project_id = d.req_id)))
+        OR EXISTS (SELECT 1 FROM demand_doc_link l
                 INNER JOIN demand dm ON dm.workspace_id = l.workspace_id AND dm.id = l.demand_id
                 WHERE l.workspace_id = d.workspace_id AND l.doc_id = d.id
                   AND dm.version_id = #{versionId}
@@ -473,6 +491,21 @@
       <include refid="visibilityWhere"/>
     ORDER BY d.updated_at DESC, d.id DESC
     LIMIT 200
+  </select>
+
+  <insert id="linkVersion">
+    INSERT IGNORE INTO version_doc_link (workspace_id, version_id, doc_id, created_by)
+    VALUES (#{workspaceId}, #{versionId}, #{docId}, #{userId})
+  </insert>
+
+  <delete id="unlinkVersion">
+    DELETE FROM version_doc_link
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND doc_id = #{docId}
+  </delete>
+
+  <select id="countVersionLink" resultType="int">
+    SELECT COUNT(*) FROM version_doc_link
+    WHERE workspace_id = #{workspaceId} AND version_id = #{versionId} AND doc_id = #{docId}
   </select>
 
   <select id="countLinksByDemand" resultType="int">

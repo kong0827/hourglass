@@ -108,7 +108,8 @@ class TaskPurgeTest {
                 mock(com.hourglass.mapper.DeliveryNoteMapper.class), scopeLock,
                 mock(com.hourglass.mapper.NumberSeqMapper.class),
                 mock(com.hourglass.mapper.CaseSetMapper.class),
-                mock(com.hourglass.mapper.ProjectRiskMapper.class));
+                mock(com.hourglass.mapper.ProjectRiskMapper.class),
+                mock(com.hourglass.mapper.TestBugLinkMapper.class));
         TaskSupport support = new TaskSupport(taskMapper, tagMapper, mock(WorkspaceMetaCache.class));
         service = new TaskTrashService(taskMapper, support, cascade, mock(TimeLogService.class),
                 new TaskAuditLogger(logMapper, mock(RequirementMapper.class), mock(WorkspaceMetaCache.class),

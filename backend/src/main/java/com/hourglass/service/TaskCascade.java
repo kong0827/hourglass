@@ -22,6 +22,7 @@ import com.hourglass.mapper.TaskDependencyMapper;
 import com.hourglass.mapper.TaskLogMapper;
 import com.hourglass.mapper.TaskMapper;
 import com.hourglass.mapper.TaskWatchMapper;
+import com.hourglass.mapper.TestBugLinkMapper;
 import com.hourglass.mapper.TestCaseMapper;
 import com.hourglass.mapper.TestCaseRunMapper;
 import com.hourglass.mapper.TimeLogMapper;
@@ -62,6 +63,7 @@ public class TaskCascade {
             "version_task",
             "project_milestone_task",
             "test_case_task",
+            "test_bug_link",
             "task_publication_judgement"));
 
     /** 带任务引用、但彻底删除任务时保留的表（BUG-6 A：历史快照不随任务消失；
@@ -98,6 +100,7 @@ public class TaskCascade {
             "gantt_share",
             "task_publication_judgement",
             "task",
+            "test_bug_link",
             "test_case_run",
             "test_case",
             "test_case_task",
@@ -166,6 +169,8 @@ public class TaskCascade {
     private final RequirementDocCommentMapper docCommentMapper;
     private final TestCaseMapper testCaseMapper;
     private final TestCaseRunMapper testCaseRunMapper;
+    /** 导入缺陷 ↔ 用例/计划追溯关联：缺陷任务物理删除或空间清空时一并清理 */
+    private final TestBugLinkMapper bugLinkMapper;
     /** 用例—工作项关联：任务物理删除或空间清空时一并清理 */
     private final com.hourglass.mapper.TestCaseTaskMapper caseTaskMapper;
     /** 用例评论随用例清理：旧备份没有用例评论字段时也不能留下指向旧用例的讨论 */
@@ -214,12 +219,14 @@ public class TaskCascade {
                        DeliveryScopeLock scopeLock,
                        com.hourglass.mapper.NumberSeqMapper numberSeqMapper,
                        com.hourglass.mapper.CaseSetMapper caseSetMapper,
-                       com.hourglass.mapper.ProjectRiskMapper projectRiskMapper) {
+                       com.hourglass.mapper.ProjectRiskMapper projectRiskMapper,
+                       TestBugLinkMapper bugLinkMapper) {
         this.deliveryNoteMapper = deliveryNoteMapper;
         this.scopeLock = scopeLock;
         this.numberSeqMapper = numberSeqMapper;
         this.caseSetMapper = caseSetMapper;
         this.projectRiskMapper = projectRiskMapper;
+        this.bugLinkMapper = bugLinkMapper;
         this.taskMapper = taskMapper;
         this.logMapper = logMapper;
         this.commentMapper = commentMapper;
@@ -398,6 +405,8 @@ public class TaskCascade {
            否则列表会继续展示一个打不开的缺陷入口 */
         testCaseMapper.clearBugTaskRefs(workspaceId, taskIds);
         testCaseRunMapper.clearBugTaskRefs(workspaceId, taskIds);
+        /* 导入缺陷的追溯关联随缺陷任务消失，避免同 ID 复用时挂到新缺陷上 */
+        bugLinkMapper.deleteByBugTaskIds(workspaceId, taskIds);
         /* 工作项被物理删除：验证它的用例保留，只解除关联，覆盖口径回到需求级 */
         caseTaskMapper.deleteByTaskIds(workspaceId, taskIds);
         /* 文档评论转出的工作项被彻底删除：评论保留，解除转项引用，避免回链指向不存在的任务 */
@@ -428,6 +437,7 @@ public class TaskCascade {
            旧备份保留用例时也要解除，避免列表继续展示打不开的缺陷入口。 */
         testCaseMapper.clearAllBugTaskRefs(workspaceId);
         testCaseRunMapper.clearAllBugTaskRefs(workspaceId);
+        bugLinkMapper.deleteByWorkspace(workspaceId);
         /* 任务整体清空后，用例—工作项关联一定失效；覆盖口径回到需求级 */
         caseTaskMapper.deleteByWorkspace(workspaceId);
         /* 用例强归属项目：先清流水与用例，再删项目，避免空间级清理留下孤儿。

@@ -27,6 +27,9 @@ public interface ReleaseMapper {
     /** 目标版本为本版本的需求 ID（用于发布检查的需求级覆盖分母） */
     List<String> selectDemandIdsByVersion(@Param("workspaceId") String workspaceId, @Param("reqId") String reqId,
                                           @Param("versionId") String versionId);
+    /** 版本范围内未关闭的缺陷：发现版本或改版本命中本版本，已取消/已完成不算 */
+    List<Task> selectOpenDefectsByVersion(@Param("workspaceId") String workspaceId,
+                                          @Param("versionId") String versionId);
     List<PlanVersionRow> selectPlanVersions(@Param("workspaceId") String workspaceId, @Param("planId") String planId);
     List<ReleasePlanOptionRow> selectPlanVersionOptions(@Param("workspaceId") String workspaceId);
     int insertPlanVersion(@Param("workspaceId") String workspaceId, @Param("planId") String planId,

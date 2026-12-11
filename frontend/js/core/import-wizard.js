@@ -83,11 +83,23 @@ export function openImportDialog(kind, opts) {
   opts = opts || {};
   if (document.querySelector(".import-wizard-layer.open")) return;
 
-  var state = { kind: kindOf(kind), csv: "", file: "", fileName: "", mapping: null, preview: null, busy: false, done: false, reqId: opts.reqId || "" };
+  var state = {
+    kind: kindOf(kind), csv: "", file: "", fileName: "", mapping: null, preview: null, busy: false, done: false,
+    reqId: opts.reqId || "",
+    foundVersionId: opts.foundVersionId || "",
+    planId: opts.planId || ""
+  };
 
-  var desc = opts.projectName
-    ? "导入到项目「" + opts.projectName + "」：先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。"
-    : "先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。";
+  /* 入口已固定的字段在模板里会消失，这里同步说明，避免用户上传带同名列的文件后以为没生效 */
+  var fixed = [];
+  if (state.reqId) fixed.push("项目「" + (opts.projectName || state.reqId) + "」");
+  if (state.foundVersionId) fixed.push("发现版本「" + (opts.foundVersionName || "当前版本") + "」");
+  if (state.planId) fixed.push("测试计划「" + (opts.planName || "当前计划") + "」");
+  var desc = fixed.length
+    ? "导入到" + fixed.join("、") + "：这些字段已由入口固定，表格里同名列会被忽略；其余字段可以按表头手动对应。"
+    : (state.kind === "bug"
+      ? "一次可以导入多个项目的缺陷：表格里需要有「项目」列（填项目名称），每行按项目落位；「发现版本」「关联用例」「测试计划」选填，用于执行与报告追溯。"
+      : "先在表格里准备好数据，预检通过后再写入；字段可以按表头手动对应。");
 
   var layer = document.createElement("div");
   layer.className = "modal-layer import-wizard-layer";
@@ -162,7 +174,13 @@ export function openImportDialog(kind, opts) {
   });
 
   tplBtn.addEventListener("click", function () {
-    var url = API.url("/api/import/template?kind=" + encodeURIComponent(state.kind));
+    var query = "?kind=" + encodeURIComponent(state.kind);
+    if (state.reqId) query += "&reqId=" + encodeURIComponent(state.reqId);
+    if (state.kind === "bug") {
+      if (state.foundVersionId) query += "&foundVersionId=" + encodeURIComponent(state.foundVersionId);
+      if (state.planId) query += "&planId=" + encodeURIComponent(state.planId);
+    }
+    var url = API.url("/api/import/template" + query);
     fetch(url, { credentials: "same-origin" }).then(function (res) {
       if (res.status === 401) { window.location.href = API.loginUrl; throw new Error("未登录"); }
       if (!res.ok) throw new Error("请求失败（HTTP " + res.status + "）");
@@ -211,8 +229,12 @@ export function openImportDialog(kind, opts) {
       out.csv = state.csv;
     }
     if (state.mapping) out.mapping = state.mapping;
-    /* 从用例页进入时固定导入到当前项目：表格里可以没有「项目」列 */
+    /* 从项目/版本/计划进入时固定上下文：表格里可以没有「项目」「发现版本」「测试计划」列 */
     if (state.reqId) out.reqId = state.reqId;
+    if (state.kind === "bug") {
+      if (state.foundVersionId) out.foundVersionId = state.foundVersionId;
+      if (state.planId) out.planId = state.planId;
+    }
     return out;
   }
 

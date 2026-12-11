@@ -4,6 +4,7 @@ import com.hourglass.common.AppException;
 import com.hourglass.common.Consts;
 import com.hourglass.common.Csv;
 import com.hourglass.common.DefectMeta;
+import com.hourglass.common.Ids;
 import com.hourglass.common.Nos;
 import com.hourglass.common.Texts;
 import com.hourglass.dto.DemandSaveRequest;
@@ -18,10 +19,16 @@ import com.hourglass.entity.AppUser;
 import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.ProjectVersion;
 import com.hourglass.entity.Task;
+import com.hourglass.entity.TestCase;
+import com.hourglass.entity.TestBugLink;
+import com.hourglass.entity.TestPlan;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.TaskMapper;
+import com.hourglass.mapper.TestBugLinkMapper;
+import com.hourglass.mapper.TestCaseMapper;
+import com.hourglass.mapper.TestPlanMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import com.hourglass.mapper.WorkspaceOptionMapper;
@@ -100,6 +107,9 @@ public class ImportService {
     private final ProjectAccessService projectAccess;
     private final ProjectVersionMapper versionMapper;
     private final WorkspaceOptionMapper optionMapper;
+    private final TestCaseMapper testCaseMapper;
+    private final TestPlanMapper testPlanMapper;
+    private final TestBugLinkMapper bugLinkMapper;
 
     public ImportService(RequirementService requirementService,
                          TaskQueryService taskQueryService,
@@ -113,7 +123,10 @@ public class ImportService {
                          TaskMapper taskMapper,
                          ProjectAccessService projectAccess,
                          ProjectVersionMapper versionMapper,
-                         WorkspaceOptionMapper optionMapper) {
+                         WorkspaceOptionMapper optionMapper,
+                         TestCaseMapper testCaseMapper,
+                         TestPlanMapper testPlanMapper,
+                         TestBugLinkMapper bugLinkMapper) {
         this.requirementService = requirementService;
         this.taskQueryService = taskQueryService;
         this.taskCommandService = taskCommandService;
@@ -127,23 +140,68 @@ public class ImportService {
         this.projectAccess = projectAccess;
         this.versionMapper = versionMapper;
         this.optionMapper = optionMapper;
+        this.testCaseMapper = testCaseMapper;
+        this.testPlanMapper = testPlanMapper;
+        this.bugLinkMapper = bugLinkMapper;
     }
 
     /* ==================== 模板 ==================== */
 
     public byte[] template(String rawKind) {
+        return template(rawKind, null, null, null);
+    }
+
+    /**
+     * 模板按导入入口收敛列：从项目内/版本/计划进入时，已固定的项目、发现版本、计划不再要求出现在表格里。
+     * 这样「模板列」与「预检要求」始终一致，不会出现模板带列、入口却锁定该字段的错位。
+     */
+    public byte[] template(String rawKind, String reqId, String foundVersionId, String planId) {
         String kind = kindOf(rawKind);
+        Set<String> forced = forcedFields(kind, reqId, foundVersionId, planId);
         List<FieldDef> defs = defs(kind);
-        List<String> lines = new ArrayList<String>();
+        List<Integer> kept = new ArrayList<Integer>();
         List<String> headers = new ArrayList<String>();
-        for (FieldDef d : defs) {
+        for (int i = 0; i < defs.size(); i++) {
+            FieldDef d = defs.get(i);
+            if (forced.contains(d.key)) {
+                continue;
+            }
+            kept.add(i);
             headers.add(d.label + (d.required ? "*" : ""));
         }
+        List<String> lines = new ArrayList<String>();
         lines.add(Csv.row(headers.toArray()));
         for (String[] sample : samples(kind)) {
-            lines.add(Csv.row((Object[]) sample));
+            List<String> cells = new ArrayList<String>();
+            for (Integer index : kept) {
+                cells.add(index < sample.length ? sample[index] : "");
+            }
+            lines.add(Csv.row(cells.toArray()));
         }
         return Csv.toCsv(lines);
+    }
+
+    /** 已由入口固定、无需再映射的字段；非缺陷导入忽略版本/计划参数。 */
+    private static Set<String> forcedFields(String kind, ImportRequest req) {
+        return forcedFields(kind, req == null ? null : req.getReqId(),
+                req == null ? null : req.getFoundVersionId(),
+                req == null ? null : req.getPlanId());
+    }
+
+    private static Set<String> forcedFields(String kind, String reqId, String foundVersionId, String planId) {
+        Set<String> out = new LinkedHashSet<String>();
+        if (Texts.trimToNull(reqId) != null) {
+            out.add("project");
+        }
+        if (KIND_BUG.equals(kind)) {
+            if (Texts.trimToNull(foundVersionId) != null) {
+                out.add("foundVersion");
+            }
+            if (Texts.trimToNull(planId) != null) {
+                out.add("planRef");
+            }
+        }
+        return out;
     }
 
     private static String[][] samples(String kind) {
@@ -157,10 +215,10 @@ public class ImportService {
             return new String[][]{
                     {"支付回调超时", "示例项目", "严重", "李四", "待测试", "P1", "生产环境", "v2.3.0",
                             "1. 下单\n2. 等待支付回调\n3. 观察订单状态", "待回归", "2026-12-05",
-                            "第三方回调偶发超时，重试后恢复", "支付"},
+                            "第三方回调偶发超时，重试后恢复", "支付", "TC-001", "支付回归"},
                     {"列表页分页错位", "示例项目", "一般", "张三", "已完成", "P2", "测试环境", "v2.3.0",
                             "1. 打开列表\n2. 翻到第 2 页", "回归通过", "2026-12-10",
-                            "分页组件错位，第二页重复展示首条", "前端"}
+                            "分页组件错位，第二页重复展示首条", "前端", "", ""}
             };
         }
         if (KIND_DEMAND.equals(kind)) {
@@ -186,14 +244,14 @@ public class ImportService {
         /* 查看者统一拒绝，不逐行报「没有写权限」；只读空间里预检也没有意义 */
         projectAccess.assertWrite(workspaceId, userId, null);
         Table table = readTable(req);
-        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(),
-                Texts.trimToNull(req.getReqId()) != null);
+        Set<String> forced = forcedFields(kind, req);
+        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(), forced);
         ImportPreview out = new ImportPreview();
         out.setKind(kind);
         out.setHeaders(table.headers);
         out.setMapping(mapping.chosen);
         out.setIgnored(mapping.ignored);
-        out.setFields(fieldViews(kind));
+        out.setFields(fieldViews(kind, forced));
         out.setErrors(mapping.errors);
         Context ctx = context(workspaceId, userId);
         List<ImportPreview.Row> rows = new ArrayList<ImportPreview.Row>();
@@ -207,7 +265,7 @@ public class ImportService {
                     continue;
                 }
                 total++;
-                Check check = check(kind, values, ctx, req.getReqId());
+                Check check = check(kind, values, ctx, req);
                 if (check.errors.isEmpty()) {
                     valid++;
                 } else {
@@ -238,8 +296,8 @@ public class ImportService {
         String kind = kindOf(req == null ? null : req.getKind());
         projectAccess.assertWrite(workspaceId, userId, null);
         Table table = readTable(req);
-        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(),
-                Texts.trimToNull(req.getReqId()) != null);
+        Set<String> forced = forcedFields(kind, req);
+        Mapping mapping = mapColumns(kind, table.headers, req.getMapping(), forced);
         if (!mapping.errors.isEmpty()) {
             throw AppException.badRequest(mapping.errors.get(0));
         }
@@ -258,7 +316,7 @@ public class ImportService {
                 continue;
             }
             total++;
-            Check check = check(kind, values, ctx, req.getReqId());
+            Check check = check(kind, values, ctx, req);
             if (!check.errors.isEmpty()) {
                 errors.add(error(i + 1, String.join("；", check.errors)));
                 failedRows.add(raw);
@@ -291,13 +349,14 @@ public class ImportService {
 
     /* ==================== 校验 ==================== */
 
-    private Check check(String kind, Map<String, String> v, Context ctx, String forcedProject) {
+    private Check check(String kind, Map<String, String> v, Context ctx, ImportRequest req) {
         Check c = new Check();
         c.title = Texts.trimToNull(v.get("title"));
         if (KIND_WORKLOG.equals(kind)) {
             checkWorklog(v, ctx, c);
             return c;
         }
+        String forcedProject = req == null ? null : req.getReqId();
         c.project = resolveProject(ctx, Texts.trimToNull(forcedProject) == null ? v.get("project") : forcedProject, c);
         if (c.title == null) {
             c.errors.add("标题必填");
@@ -305,7 +364,7 @@ public class ImportService {
         if (KIND_TASK.equals(kind)) {
             checkTask(v, ctx, c);
         } else if (KIND_BUG.equals(kind)) {
-            checkBug(v, ctx, c);
+            checkBug(v, ctx, c, req);
         } else if (KIND_DEMAND.equals(kind)) {
             checkDemand(v, ctx, c);
         } else {
@@ -344,7 +403,7 @@ public class ImportService {
         c.owner = member(ctx, v.get("owner"), "负责人", c);
     }
 
-    private void checkBug(Map<String, String> v, Context ctx, Check c) {
+    private void checkBug(Map<String, String> v, Context ctx, Check c, ImportRequest req) {
         if (c.title != null && c.title.length() > 60) {
             c.errors.add("缺陷标题最多 60 字");
         }
@@ -361,7 +420,11 @@ public class ImportService {
         c.severity = severity(ctx, v.get("severity"), c);
         c.environment = cut(v.get("environment"), 120, "发现环境", c);
         c.reproduceSteps = cut(v.get("reproduceSteps"), 2000, "复现步骤", c);
-        c.foundVersionId = foundVersion(ctx, c.projectId, v.get("foundVersion"), c);
+        c.foundVersionId = foundVersion(ctx, c.projectId, v.get("foundVersion"),
+                req == null ? null : req.getFoundVersionId(), c);
+        /* 计划/用例只做追溯关联，不伪造执行流水；行内留空时由导入入口整体指定 */
+        c.planId = planRef(ctx, c.projectId, req == null ? null : req.getPlanId(), v.get("planRef"), c);
+        c.caseId = caseRef(ctx, c.projectId, v.get("caseRef"), c);
         c.regressionStatus = regression(v.get("regressionStatus"), c);
         if (c.regressionStatus != null) {
             /* 状态留空时按创建默认列（待处理）判断，避免预检放过、写入才报错 */
@@ -405,9 +468,17 @@ public class ImportService {
         return null;
     }
 
-    /** 发现版本按名称或ID解析，候选含本项目版本与覆盖本项目的集级版本。 */
-    private String foundVersion(Context ctx, String projectId, String value, Check c) {
+    /**
+     * 发现版本按名称或ID解析，候选含本项目版本与覆盖本项目的集级版本。
+     * 行内留空时使用导入入口固定的版本；固定版本也必须在该项目可见版本里，避免跨项目误关联。
+     */
+    private String foundVersion(Context ctx, String projectId, String value, String forcedId, Check c) {
         String v = Texts.trimToNull(value);
+        boolean fromForced = false;
+        if (v == null) {
+            v = Texts.trimToNull(forcedId);
+            fromForced = true;
+        }
         if (v == null || projectId == null) {
             return null;
         }
@@ -423,7 +494,9 @@ public class ImportService {
             hit = pv;
         }
         if (hit == null) {
-            c.errors.add("找不到项目「" + c.project + "」下的版本「" + v + "」");
+            c.errors.add(fromForced
+                    ? "本次导入指定的发现版本不属于项目「" + c.project + "」，可能已删除或已解绑"
+                    : "找不到项目「" + c.project + "」下的版本「" + v + "」");
             return null;
         }
         return hit.getId();
@@ -439,6 +512,112 @@ public class ImportService {
             ctx.versions.put(projectId, cached);
         }
         return cached;
+    }
+
+    /** 测试计划按 ID 或名称在缺陷所属项目内解析；入口固定的计划优先于行内值。 */
+    private String planRef(Context ctx, String projectId, String forcedId, String rowValue, Check c) {
+        String forced = Texts.trimToNull(forcedId);
+        String v = forced != null ? forced : Texts.trimToNull(rowValue);
+        if (v == null || projectId == null) {
+            return null;
+        }
+        TestPlan hit = null;
+        for (TestPlan p : plansFor(ctx, projectId)) {
+            if (!v.equals(p.getId()) && !v.equals(p.getName())) {
+                continue;
+            }
+            if (hit != null && !hit.getId().equals(p.getId())) {
+                c.errors.add("测试计划「" + v + "」不唯一，请改填计划ID");
+                return null;
+            }
+            hit = p;
+        }
+        if (hit == null) {
+            c.errors.add(forced != null
+                    ? "本次导入指定的测试计划不属于项目「" + c.project + "」，可能已删除"
+                    : "找不到项目「" + c.project + "」下的测试计划「" + v + "」");
+            return null;
+        }
+        return hit.getId();
+    }
+
+    private List<TestPlan> plansFor(Context ctx, String projectId) {
+        List<TestPlan> cached = ctx.plans.get(projectId);
+        if (cached == null) {
+            cached = testPlanMapper.selectMiniByReq(ctx.workspaceId, projectId);
+            if (cached == null) {
+                cached = Collections.emptyList();
+            }
+            ctx.plans.put(projectId, cached);
+        }
+        return cached;
+    }
+
+    /** 关联用例按 ID、TC-### 编号或标题在缺陷所属项目内解析；标题重名时要求改填编号。 */
+    private String caseRef(Context ctx, String projectId, String value, Check c) {
+        String v = Texts.trimToNull(value);
+        if (v == null || projectId == null) {
+            return null;
+        }
+        List<TestCase> cases = casesFor(ctx, projectId);
+        Integer no = caseNoOf(v);
+        for (TestCase tc : cases) {
+            if (v.equals(tc.getId())) {
+                return tc.getId();
+            }
+        }
+        if (no != null) {
+            for (TestCase tc : cases) {
+                if (no.equals(tc.getCaseNo())) {
+                    return tc.getId();
+                }
+            }
+        }
+        TestCase byTitle = null;
+        for (TestCase tc : cases) {
+            if (!v.equals(tc.getTitle())) {
+                continue;
+            }
+            if (byTitle != null && !byTitle.getId().equals(tc.getId())) {
+                c.errors.add("用例标题「" + v + "」不唯一，请改填用例编号（如 TC-001）");
+                return null;
+            }
+            byTitle = tc;
+        }
+        if (byTitle == null) {
+            c.errors.add("找不到项目「" + c.project + "」下的用例「" + v + "」");
+            return null;
+        }
+        return byTitle.getId();
+    }
+
+    private List<TestCase> casesFor(Context ctx, String projectId) {
+        List<TestCase> cached = ctx.cases.get(projectId);
+        if (cached == null) {
+            cached = testCaseMapper.selectMiniByReq(ctx.workspaceId, projectId);
+            if (cached == null) {
+                cached = Collections.emptyList();
+            }
+            ctx.cases.put(projectId, cached);
+        }
+        return cached;
+    }
+
+    /** 接受 TC-001 / TC1 / 1 三种写法；非编号返回 null。 */
+    private static Integer caseNoOf(String value) {
+        String v = Texts.trimToNull(value);
+        if (v == null) {
+            return null;
+        }
+        String digits = v.replaceFirst("(?i)^tc[-_\\s]?", "");
+        if (!digits.matches("\\d{1,9}")) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(digits);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static String regression(String value, Check c) {
@@ -579,7 +758,8 @@ public class ImportService {
                 req.setOwnerUserId(c.owner.getUserId());
                 req.setOwner(c.owner.getDisplayName() == null ? c.owner.getUsername() : c.owner.getDisplayName());
             }
-            taskCommandService.create(userId, ctx.workspaceId, req);
+            Task created = taskCommandService.create(userId, ctx.workspaceId, req);
+            linkBug(ctx, userId, c, created);
             return;
         }
         if (KIND_DEMAND.equals(kind)) {
@@ -610,6 +790,22 @@ public class ImportService {
         }
         timeLogService.addManual(userId, ctx.workspaceId, c.taskId,
                 c.memberUserId == null ? userId : c.memberUserId, c.date, c.minutes, c.note);
+    }
+
+    /** 导入缺陷带用例/计划时补一条追溯关联；没有关联需求时不写空行。 */
+    private void linkBug(Context ctx, String userId, Check c, Task bug) {
+        if (bug == null || (c.caseId == null && c.planId == null)) {
+            return;
+        }
+        TestBugLink link = new TestBugLink();
+        link.setId(Ids.gen("TBL"));
+        link.setWorkspaceId(ctx.workspaceId);
+        link.setReqId(c.projectId);
+        link.setBugTaskId(bug.getId());
+        link.setCaseId(c.caseId);
+        link.setPlanId(c.planId);
+        link.setCreatedByUserId(userId);
+        bugLinkMapper.insert(link);
     }
 
     /* ==================== 文件读取 ==================== */
@@ -761,12 +957,16 @@ public class ImportService {
     /* ==================== 列映射 ==================== */
 
     private Mapping mapColumns(String kind, List<String> headers, Map<String, String> requested,
-                               boolean projectForced) {
+                               Set<String> forced) {
         Mapping m = new Mapping();
         m.headers = headers;
         List<FieldDef> defs = defs(kind);
         Set<Integer> used = new LinkedHashSet<Integer>();
         for (FieldDef def : defs) {
+            /* 入口已固定该字段：表格里同名列不再映射，落到「未使用的列」，避免误以为逐行生效 */
+            if (forced.contains(def.key)) {
+                continue;
+            }
             String header = requested == null ? null : requested.get(def.key);
             int index = -1;
             if (header == null) {
@@ -781,7 +981,7 @@ public class ImportService {
             if (index >= 0) {
                 m.chosen.put(def.key, headers.get(index));
                 used.add(index);
-            } else if (def.required && !("project".equals(def.key) && projectForced)) {
+            } else if (def.required) {
                 m.errors.add("缺少必填列：" + def.label);
             }
         }
@@ -1262,6 +1462,8 @@ public class ImportService {
             list.add(new FieldDef("dueDate", "截止日期", false, "截止日期", "结束日期", "截止", "due date", "due"));
             list.add(new FieldDef("description", "描述", false, "描述", "说明", "详情", "description"));
             list.add(new FieldDef("tags", "标签", false, "标签", "tags"));
+            list.add(new FieldDef("caseRef", "关联用例", false, "关联用例", "用例", "用例编号", "用例标题", "case", "case no"));
+            list.add(new FieldDef("planRef", "测试计划", false, "测试计划", "计划", "plan"));
             return list;
         }
         if (KIND_DEMAND.equals(kind)) {
@@ -1296,9 +1498,12 @@ public class ImportService {
         return list;
     }
 
-    private static List<ImportPreview.Field> fieldViews(String kind) {
+    private static List<ImportPreview.Field> fieldViews(String kind, Set<String> forced) {
         List<ImportPreview.Field> out = new ArrayList<ImportPreview.Field>();
         for (FieldDef def : defs(kind)) {
+            if (forced.contains(def.key)) {
+                continue;
+            }
             ImportPreview.Field f = new ImportPreview.Field();
             f.setKey(def.key);
             f.setLabel(def.label);
@@ -1380,6 +1585,8 @@ public class ImportService {
         List<WorkspaceMember> members = new ArrayList<WorkspaceMember>();
         final List<String> severities = new ArrayList<String>();
         final Map<String, List<ProjectVersion>> versions = new HashMap<String, List<ProjectVersion>>();
+        final Map<String, List<TestPlan>> plans = new HashMap<String, List<TestPlan>>();
+        final Map<String, List<TestCase>> cases = new HashMap<String, List<TestCase>>();
     }
 
     private static final class Check {
@@ -1410,6 +1617,8 @@ public class ImportService {
         String environment;
         String reproduceSteps;
         String foundVersionId;
+        String caseId;
+        String planId;
         String regressionStatus;
         WorkspaceMember owner;
         WorkspaceMember reviewer;

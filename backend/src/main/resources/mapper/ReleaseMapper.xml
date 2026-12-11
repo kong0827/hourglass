@@ -64,6 +64,19 @@
     SELECT id FROM demand
     WHERE workspace_id = #{workspaceId} AND version_id = #{versionId}
   </select>
+  <select id="selectOpenDefectsByVersion" resultType="Task">
+    SELECT t.*
+    FROM task t
+    WHERE t.workspace_id = #{workspaceId}
+      AND t.deleted_at IS NULL
+      AND t.item_type = 'bug'
+      AND (t.board_column IS NULL OR t.board_column NOT IN ('done', 'canceled'))
+      AND (t.found_version_id = #{versionId} OR EXISTS (
+            SELECT 1 FROM version_task vt
+            WHERE vt.workspace_id = t.workspace_id AND vt.task_id = t.id
+              AND vt.version_id = #{versionId}))
+    ORDER BY t.id
+  </select>
   <select id="selectScopeForVersions" resultType="Task" useCache="false" flushCache="true">
     SELECT DISTINCT t.*, t.is_blocked AS blocked,
       (SELECT COALESCE(SUM(tl.minutes), 0) FROM time_log tl

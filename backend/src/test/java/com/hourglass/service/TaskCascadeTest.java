@@ -90,6 +90,7 @@ class TaskCascadeTest {
     private com.hourglass.mapper.NumberSeqMapper numberSeqMapper;
     private com.hourglass.mapper.TaskPublicationJudgementMapper publicationJudgementMapper;
     private com.hourglass.mapper.ProjectRiskMapper projectRiskMapper;
+    private com.hourglass.mapper.TestBugLinkMapper bugLinkMapper;
 
     @BeforeEach
     void setUp() {
@@ -123,6 +124,7 @@ class TaskCascadeTest {
         numberSeqMapper = mock(com.hourglass.mapper.NumberSeqMapper.class);
         publicationJudgementMapper = mock(com.hourglass.mapper.TaskPublicationJudgementMapper.class);
         projectRiskMapper = mock(com.hourglass.mapper.ProjectRiskMapper.class);
+        bugLinkMapper = mock(com.hourglass.mapper.TestBugLinkMapper.class);
         cascade = new TaskCascade(taskMapper, logMapper, commentMapper, watchMapper, notificationMapper,
                 subtaskMapper, tagMapper, timeLogMapper, attachmentService, dependencyMapper,
                 baselineMapper, ganttShareMapper, reqMapper, requirementDocMapper,
@@ -138,7 +140,8 @@ class TaskCascadeTest {
                 publicationJudgementMapper,
                 mock(com.hourglass.mapper.VersionCommitmentMapper.class),
                 mock(com.hourglass.mapper.ProjectMilestoneMapper.class), deliveryNoteMapper, scopeLock,
-                numberSeqMapper, mock(com.hourglass.mapper.CaseSetMapper.class), projectRiskMapper);
+                numberSeqMapper, mock(com.hourglass.mapper.CaseSetMapper.class), projectRiskMapper,
+                bugLinkMapper);
     }
 
     private List<Task> tasks(String... workspaceAndIds) {
@@ -177,6 +180,7 @@ class TaskCascadeTest {
         verify(publicationJudgementMapper).deleteByTasks(WS, ids);
         verify(testCaseMapper).clearBugTaskRefs(WS, ids);
         verify(testCaseRunMapper).clearBugTaskRefs(WS, ids);
+        verify(bugLinkMapper).deleteByBugTaskIds(WS, ids);
         verify(projectRiskMapper).clearTaskRefsByTaskIds(WS, ids);
         verify(taskMapper).clearRecurNextByTaskIds(ids);
         verify(taskMapper).deleteByIds(ids);
@@ -212,6 +216,8 @@ class TaskCascadeTest {
         verify(testCaseMapper).clearBugTaskRefs(eq("W2"), eq(Collections.singletonList("K2")));
         verify(testCaseRunMapper).clearBugTaskRefs(eq("W1"), eq(Arrays.asList("K1", "K3")));
         verify(testCaseRunMapper).clearBugTaskRefs(eq("W2"), eq(Collections.singletonList("K2")));
+        verify(bugLinkMapper).deleteByBugTaskIds(eq("W1"), eq(Arrays.asList("K1", "K3")));
+        verify(bugLinkMapper).deleteByBugTaskIds(eq("W2"), eq(Collections.singletonList("K2")));
         verify(taskMapper).deleteByIds(Arrays.asList("K1", "K3"));
         verify(taskMapper).deleteByIds(Collections.singletonList("K2"));
         // 循环派生关联跨空间一次清完
@@ -367,6 +373,7 @@ class TaskCascadeTest {
         verify(testCaseMapper).deleteByWorkspace(WS);
         verify(testCaseRunMapper).clearAllBugTaskRefs(WS);
         verify(testCaseMapper).clearAllBugTaskRefs(WS);
+        verify(bugLinkMapper).deleteByWorkspace(WS);
         verify(reqMapper).deleteAllByWorkspace(WS);
         verify(requirementDocMapper).deleteAllByWorkspace(WS);
         verify(docCommentMapper).deleteByWorkspace(WS);
@@ -439,6 +446,8 @@ class TaskCascadeTest {
         verify(demandMapper).deleteByWorkspace(WS);
         /* 覆盖导入不清编号序列：序列只增不减，导入后下一次取号不能回收旧号 */
         verify(numberSeqMapper, never()).deleteByWorkspace(WS);
+        /* 任务整体替换后，导入缺陷的追溯关联也必须清掉 */
+        verify(bugLinkMapper, org.mockito.Mockito.times(2)).deleteByWorkspace(WS);
     }
 
     @Test
@@ -446,7 +455,7 @@ class TaskCascadeTest {
         assertEquals(Arrays.asList(
                 "task_log", "task_comment", "task_watch", "app_notification", "subtask", "task_tag",
                 "attachment", "time_log", "task_dependency", "task_baseline", "version_task",
-                "project_milestone_task", "test_case_task", "task_publication_judgement"),
+                "project_milestone_task", "test_case_task", "test_bug_link", "task_publication_judgement"),
                 TaskCascade.TASK_CHILD_TABLES);
         assertEquals(Arrays.asList("task_completion_record", "version_release_item", "version_release_plan_task",
                         "version_release_plan_task_check", "req_doc_comment", "demand_comment", "project_risk"),
@@ -464,7 +473,7 @@ class TaskCascadeTest {
         assertEquals(Arrays.asList(
                 "project_risk",
                 "task_log", "task_dependency", "task_baseline", "gantt_share", "task_publication_judgement", "task",
-                "test_case_run", "test_case", "test_case_task",
+                "test_bug_link", "test_case_run", "test_case", "test_case_task",
                 "requirement", "requirement_doc", "req_doc_share", "task_completion_record", "subtask",
                 "task_tag", "tag", "time_log", "attachment", "task_comment", "task_watch",
                 "app_notification", "dev_branch_log", "dev_branch",

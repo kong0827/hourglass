@@ -5,7 +5,8 @@
  *
  * 运行：npm run e2e（需要本地后端已启动；默认 admin/admin123，可用
  * HG_E2E_USER / HG_E2E_PASS / HG_E2E_BASE 覆盖）。不打印令牌本身；
- * 唯一写入是验收用的临时工作项，结束时删除并清空回收站。
+ * 唯一写入是验收用的临时工作项，结束时先停表再删除并清空回收站；
+ * 清理请求显式带 workspace，任何一步非 2xx 都算失败，避免残留幽灵任务/计时。
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -134,6 +135,24 @@ async function main() {
   let writeTokenId = null;
   let writeRevoked = false;
   let writeTaskId = null;
+  let writeWorkspaceId = null;
+  let writeCleanupDone = false;
+  /* 临时工作项清理：必须落在它自己的空间（请求空间由 ?workspace= 指定），
+     先停表再删除，删除/彻底删除任何一步非 2xx 都报失败，防止残留孤儿计时 */
+  async function cleanupWriteTask() {
+    if (writeCleanupDone || !writeTaskId) {
+      return;
+    }
+    writeCleanupDone = true;
+    const wsQuery = writeWorkspaceId ? `?workspace=${encodeURIComponent(writeWorkspaceId)}` : "";
+    const taskBase = `/api/tasks/${writeTaskId}`;
+    await call(`${taskBase}/timer/stop${wsQuery}`, { method: "POST", body: {}, csrf: true }).catch(() => {});
+    const removed = await call(`${taskBase}${wsQuery}`, { method: "DELETE", csrf: true }).catch(() => null);
+    const purged = await call(`${taskBase}/purge${wsQuery}`, { method: "DELETE", csrf: true }).catch(() => null);
+    if (!removed || removed.status !== 200 || !purged || purged.status !== 200) {
+      throw new Error(`临时工作项清理失败 delete=${removed ? removed.status : "ERR"} purge=${purged ? purged.status : "ERR"}（${writeTaskId}）`);
+    }
+  }
   try {
     const health = await waitForHealth(`${base}/health`);
     assert.equal(health.tools, 18);
@@ -231,6 +250,7 @@ async function main() {
     /* 5.2 读写令牌：在可写空间真实建一条工作项并移列，结束时删除 + 清空回收站 */
     const writable = spaces.find((space) => ["owner", "admin", "member"].includes(space.myRole));
     assert.ok(writable, "没有可写空间，无法验收真实写路径");
+    writeWorkspaceId = writable.id;
     const writeCreated = await call("/api/auth/tokens", {
       method: "POST",
       csrf: true,
@@ -315,6 +335,7 @@ async function main() {
     assert.match(writeAfter.content[0].text, /401/);
     ok("撤销读写令牌", "写侧车调用立即 401");
 
+    await cleanupWriteTask();
     console.log(steps.join("\n"));
     console.log(`E2E 通过：${steps.length} 项断言`);
   } finally {
@@ -334,9 +355,8 @@ async function main() {
     if (writeTokenId && !writeRevoked) {
       await call(`/api/auth/tokens/${writeTokenId}`, { method: "DELETE", csrf: true }).catch(() => {});
     }
-    if (writeTaskId) {
-      await call(`/api/tasks/${writeTaskId}`, { method: "DELETE", csrf: true }).catch(() => {});
-      await call(`/api/tasks/${writeTaskId}/purge`, { method: "DELETE", csrf: true }).catch(() => {});
+    if (writeTaskId && !writeCleanupDone) {
+      await cleanupWriteTask().catch((error) => console.error(error.message));
     }
     const stderr = logs.join("");
     const startup = stderr.split("\n").find((line) => line.includes("监听"));

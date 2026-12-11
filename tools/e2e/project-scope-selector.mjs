@@ -224,7 +224,7 @@ async function main(){
     await shot("demand-set-board-1440");
     await ev(`document.querySelector('[data-dem-open="review"]').click()`);
     await wait("!!document.querySelector('.dem-work-page [data-dem-work-filter=\"reqId\"] + [data-scope-trigger]')", "demand workpage scope trigger");
-    const workScope = await ev(`JSON.stringify({value:document.querySelector('[data-dem-work-filter="reqId"]').value,req:document.querySelector('.dem-work-scope')?.textContent,hash:location.hash,storage:localStorage.getItem('ds.demandView.v1')})`);
+    const workScope = await ev(`JSON.stringify({value:document.querySelector('[data-dem-work-filter="reqId"]').value,req:document.querySelector('.dem-work-scope')?.textContent,hash:location.hash,storage:localStorage.getItem('ds.demandView.v2')})`);
     assert(await ev(`document.querySelector('[data-dem-work-filter="reqId"]').value === ${JSON.stringify("set:" + setInfo.id)}`), "demand workpage retains set scope: " + workScope);
     await shot("demand-set-workpage-1440");
     pass("需求看板：项目集按展开项目过滤，旧接口值保持兼容");

@@ -6997,9 +6997,11 @@ btnTimer.addEventListener("click", function(){
   workBusy = true;
   var opSeq = workSeq;
   btnTimer.disabled = true;
-  var p = running
-    ? API.post("/api/tasks/" + encodeURIComponent(taskId) + "/timer/stop", {})
-    : API.post("/api/tasks/" + encodeURIComponent(taskId) + "/timer/start", {});
+  /* 抽屉可能从「我的工作」跨空间打开：按任务自己的空间计时/停表 */
+  var timerTask = taskById(taskId);
+  var timerWs = timerTask && timerTask.workspaceId;
+  var timerUrl = "/api/tasks/" + encodeURIComponent(taskId) + "/timer/" + (running ? "stop" : "start");
+  var p = timerWs ? API.postWs(timerWs, timerUrl, {}) : API.post(timerUrl, {});
   p.then(function(d){
     if(opSeq !== workSeq || rt.editingId !== taskId) return;
     workBusy = false;
@@ -7018,6 +7020,7 @@ btnTimer.addEventListener("click", function(){
     if(opSeq !== workSeq || rt.editingId !== taskId) return;
     workBusy = false;
     btnTimer.disabled = false;
+    loadRunningTimer();
     toast(ex.message || "操作失败", "bad");
   });
 });

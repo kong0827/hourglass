@@ -17,28 +17,55 @@
     ORDER BY created_at ASC, id ASC
   </select>
 
+  <!-- 来源用例 = 执行流水里失败转出的 + 导入缺陷时显式勾选的关联用例（test_bug_link） -->
   <select id="selectBugCaseLinks" resultType="com.hourglass.dto.CaseBugLink">
-    SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
-           c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus
-    FROM test_case_run r
-    JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
-    WHERE r.workspace_id = #{workspaceId}
-      AND c.req_id = #{reqId}
-      AND r.bug_task_id IS NOT NULL
-    GROUP BY r.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status
-    ORDER BY MAX(r.created_at) DESC, MAX(r.id) DESC
+    SELECT bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    FROM (
+      SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
+             c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus,
+             r.created_at AS linkedAt, r.id AS linkId
+      FROM test_case_run r
+      JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
+      WHERE r.workspace_id = #{workspaceId}
+        AND c.req_id = #{reqId}
+        AND r.bug_task_id IS NOT NULL
+      UNION ALL
+      SELECT l.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status,
+             l.created_at, l.id
+      FROM test_bug_link l
+      JOIN test_case c ON c.id = l.case_id AND c.workspace_id = l.workspace_id
+      JOIN task bt ON bt.id = l.bug_task_id AND bt.workspace_id = l.workspace_id AND bt.deleted_at IS NULL
+      WHERE l.workspace_id = #{workspaceId}
+        AND c.req_id = #{reqId}
+        AND l.case_id IS NOT NULL
+    ) x
+    GROUP BY bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    ORDER BY MAX(linkedAt) DESC, MAX(linkId) DESC
   </select>
 
   <!-- 缺陷详情反查来源用例：不限项目，按用例聚合取最近一次关联 -->
   <select id="selectByBugTask" resultType="com.hourglass.dto.CaseBugLink">
-    SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
-           c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus
-    FROM test_case_run r
-    JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
-    WHERE r.workspace_id = #{workspaceId}
-      AND r.bug_task_id = #{bugTaskId}
-    GROUP BY r.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status
-    ORDER BY MAX(r.created_at) DESC, MAX(r.id) DESC
+    SELECT bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    FROM (
+      SELECT r.bug_task_id AS bugTaskId, c.id AS caseId, c.title AS caseTitle,
+             c.req_id AS reqId, c.case_no AS caseNo, c.latest_status AS latestStatus,
+             r.created_at AS linkedAt, r.id AS linkId
+      FROM test_case_run r
+      JOIN test_case c ON c.id = r.case_id AND c.workspace_id = r.workspace_id
+      WHERE r.workspace_id = #{workspaceId}
+        AND r.bug_task_id = #{bugTaskId}
+      UNION ALL
+      SELECT l.bug_task_id, c.id, c.title, c.req_id, c.case_no, c.latest_status,
+             l.created_at, l.id
+      FROM test_bug_link l
+      JOIN test_case c ON c.id = l.case_id AND c.workspace_id = l.workspace_id
+      JOIN task bt ON bt.id = l.bug_task_id AND bt.workspace_id = l.workspace_id AND bt.deleted_at IS NULL
+      WHERE l.workspace_id = #{workspaceId}
+        AND l.bug_task_id = #{bugTaskId}
+        AND l.case_id IS NOT NULL
+    ) x
+    GROUP BY bugTaskId, caseId, caseTitle, reqId, caseNo, latestStatus
+    ORDER BY MAX(linkedAt) DESC, MAX(linkId) DESC
   </select>
 
   <update id="clearBugTaskRefs">

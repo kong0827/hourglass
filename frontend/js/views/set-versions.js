@@ -91,6 +91,15 @@ function writableProjects(setId){ return setProjects(setId).filter(function(p){ 
 function deliverableWritable(setId){
   return writableProjects(setId).filter(function(p){ return !isContainer(p); });
 }
+/* 全部项目集下新建：先选版本归属——有可写项目的项目集，或未归组的可写项目 */
+function newVersionSets(){
+  return sets().filter(function(s){ return deliverableWritable(s.id).length > 0; });
+}
+function looseWritableProjects(){
+  return (rt.reqList || []).filter(function(p){
+    return !p.archivedAt && !p.setId && canEditReq(p.id);
+  });
+}
 /* 版本记录必须挂在一个项目下（编号唯一键、REL 编号、权限断言都按它算），
    但这属于存储宿主，不是业务范围：默认收敛到发布单元——公共容器优先，
    其次同仓库版本线的主项目，最后首个可交付项目；集内有多条版本线时才允许改。
@@ -510,7 +519,8 @@ function toolbarHTML(versionRows, planRows, recordRows){
   }).join("");
   var options = '<option value=""' + (state.setId ? "" : " selected") + '>全部项目集</option>' + setOpts;
   var writable = state.setId ? deliverableWritable(state.setId) : [];
-  var newTitle = !state.setId ? "先选择具体项目集，再新建版本"
+  var canNew = state.setId ? writable.length > 0 : !!(newVersionSets().length || looseWritableProjects().length);
+  var newTitle = !state.setId ? (canNew ? "选择项目集后新建版本" : "当前没有可写项目，无法新建版本")
     : writable.length ? "新建一条覆盖多个项目的版本" : "你对集内项目没有写权限";
   var projectCount = (data && data.summary && data.summary.projectCount);
   if(projectCount == null) projectCount = scopeProjects().filter(function(p){ return !isContainer(p); }).length;
@@ -531,7 +541,7 @@ function toolbarHTML(versionRows, planRows, recordRows){
     + (calloutHidden() ? '<button class="link-btn sv-callout-restore" type="button" data-sv-callout-show title="重新显示版本模型说明">版本模型说明</button>' : "")
     + (aiReady() ? '<button class="btn sm soft" type="button" data-sv-ai-summary title="让 AI 总结版本进展与发布风险">✦ AI 总结</button>' : '')
     + '<button class="btn sm" type="button" data-sv-refresh title="刷新">刷新</button>'
-    + '<button class="btn sm primary" type="button" data-sv-new' + (writable.length ? '' : ' disabled') + ' title="'
+    + '<button class="btn sm primary" type="button" data-sv-new' + (canNew ? '' : ' disabled') + ' title="'
     + newTitle + '">+ 新建版本</button>'
     + '</span></div>';
 }
@@ -889,9 +899,12 @@ function testCellHTML(v){
 
 function versionsTableHTML(rows){
   if(!rows.length){
-    if(!versions.length) return state.setId
-      ? emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new")
-      : emptyHTML("还没有版本", "先在具体项目集里新建版本，这里会汇总全部项目集的版本", "");
+    if(!versions.length){
+      var canNew = !!(newVersionSets().length || looseWritableProjects().length);
+      return state.setId
+        ? emptyHTML("这个项目集还没有版本", "新建一条版本，覆盖本次要一起发布的多个项目", "new")
+        : emptyHTML("还没有版本", canNew ? "选一个项目集或项目，新建一条版本；这里会汇总全部项目集的版本" : "先在具体项目集里新建版本，这里会汇总全部项目集的版本", canNew ? "new" : "");
+    }
     if(state.chip === "attention") return emptyHTML("没有待处理的版本", "部分发布、有阻塞、已逾期或未就绪的版本会出现在这里；切回「全部」可查看已发布与已关闭。", "reset");
     return emptyHTML("没有匹配的版本", "调整快捷筛选、覆盖项目或搜索词后重试", "reset");
   }
@@ -1164,9 +1177,60 @@ function openNewPlan(){
     .catch(function(ex){ toast(ex && ex.message || "打不开新建计划向导", "bad"); });
 }
 
+/* 全部项目集下没有唯一的归属：先选项目集（或未归组项目），再走原来的新建流程 */
+function openNewVersionPicker(){
+  var setOpts = newVersionSets();
+  var loose = looseWritableProjects();
+  if(!setOpts.length && !loose.length){ toast("当前没有可写项目，先在「项目」里创建项目或申请写权限", "warn"); return; }
+  var setRows = setOpts.map(function(s){
+    var n = deliverableWritable(s.id).length;
+    return '<button class="sv-proj-row" type="button" data-sv-nv-set="' + esc(s.id) + '">'
+      + '<span class="sv-strong">' + esc(s.name) + '</span>'
+      + '<span class="spacer"></span>'
+      + '<span class="sv-sub">' + n + ' 个可写项目</span>'
+      + '<span class="sv-go">新建版本 →</span></button>';
+  }).join("");
+  var looseRows = loose.map(function(p){
+    return '<button class="sv-proj-row" type="button" data-sv-nv-project="' + esc(p.id) + '">'
+      + '<span class="sv-strong">' + esc(p.name) + '</span>'
+      + '<span class="spacer"></span>'
+      + '<span class="sv-sub">未归组 · 单项目版本</span>'
+      + '<span class="sv-go">新建版本 →</span></button>';
+  }).join("");
+  openSheet(sheetShell({
+    title:"新建版本",
+    sub:"版本归属项目集，先选一个项目集；未归组项目单独建项目版本",
+    body:(setRows ? '<div class="sv-section"><div class="sv-section-title">项目集 · ' + setOpts.length + '</div>' + setRows + '</div>' : "")
+      + (looseRows ? '<div class="sv-section"><div class="sv-section-title">未归组项目 · ' + loose.length + '</div>' + looseRows + '</div>' : ""),
+    foot:'<div class="sheet-foot"><div class="spacer"></div><button class="btn" type="button" data-sv-close>取消</button></div>'
+  }));
+}
+function startNewVersionInSet(setId){
+  if(!validSetId(setId) || !deliverableWritable(setId).length){ toast("该项目集没有可写项目", "warn"); return; }
+  if(state.setId !== setId){
+    state.setId = setId;
+    state.project = "all"; state.status = "all"; state.env = "all"; state.q = "";
+    state.chip = "all"; state.sort = "created_desc";
+    try{ history.pushState(null, "", routeHash()); }
+    catch(e){ window.location.hash = routeHash(); }
+    loadSet(true);
+  }
+  openNewVersion();
+}
+/* 未归组项目没有集内覆盖范围：按单项目版本走项目版本页的新建弹窗 */
+function startNewVersionInProject(projectId){
+  if(!projectId || !canEditReq(projectId)){ toast("你对该项目只有查看权限", "warn"); return; }
+  closeSheet();
+  rt.phaseReqId = projectId;
+  var h = "#/phase?new=1";
+  try{ history.pushState(null, "", h); }
+  catch(e){ window.location.hash = h; }
+  showView("phase");
+}
+
 function openNewVersion(){
   if(openingNew) return;
-  if(!state.setId){ toast("先选择具体项目集，再新建版本", "warn"); return; }
+  if(!state.setId){ openNewVersionPicker(); return; }
   if(!writableProjects(state.setId).length){ toast("你对集内项目没有写权限，无法新建版本", "warn"); return; }
   openingNew = true;
   ensureUnitIndex().then(function(){
@@ -1698,6 +1762,10 @@ function openPlan(planId){
 
 function onLayerClick(e){
   if(e.target.closest("[data-sv-close]") || e.target === layer){ closeSheet(); return; }
+  var nvSet = e.target.closest("[data-sv-nv-set]");
+  if(nvSet){ startNewVersionInSet(nvSet.dataset.svNvSet); return; }
+  var nvProj = e.target.closest("[data-sv-nv-project]");
+  if(nvProj){ startNewVersionInProject(nvProj.dataset.svNvProject); return; }
   var pendingTask = e.target.closest("[data-sv-pending-task]");
   if(pendingTask){
     var task = pendingTaskMap[pendingTask.dataset.svPendingTask];

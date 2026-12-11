@@ -9,10 +9,16 @@ import com.hourglass.dto.TaskSaveRequest;
 import com.hourglass.dto.TestCaseSaveRequest;
 import com.hourglass.entity.BoardColumn;
 import com.hourglass.entity.ProjectVersion;
+import com.hourglass.entity.Task;
+import com.hourglass.entity.TestCase;
+import com.hourglass.entity.TestPlan;
 import com.hourglass.entity.WorkspaceMember;
 import com.hourglass.mapper.BoardColumnMapper;
 import com.hourglass.mapper.ProjectVersionMapper;
 import com.hourglass.mapper.TaskMapper;
+import com.hourglass.mapper.TestCaseMapper;
+import com.hourglass.mapper.TestBugLinkMapper;
+import com.hourglass.mapper.TestPlanMapper;
 import com.hourglass.mapper.UserMapper;
 import com.hourglass.mapper.WorkspaceMemberMapper;
 import com.hourglass.mapper.WorkspaceOptionMapper;
@@ -54,6 +60,9 @@ class ImportServiceTest {
     private final ProjectAccessService access = mock(ProjectAccessService.class);
     private final ProjectVersionMapper versions = mock(ProjectVersionMapper.class);
     private final WorkspaceOptionMapper options = mock(WorkspaceOptionMapper.class);
+    private final TestCaseMapper caseMapper = mock(TestCaseMapper.class);
+    private final TestPlanMapper planMapper = mock(TestPlanMapper.class);
+    private final TestBugLinkMapper bugLinks = mock(TestBugLinkMapper.class);
 
     private ImportService service;
 
@@ -77,7 +86,8 @@ class ImportServiceTest {
         when(options.selectNames(WS, "severity")).thenReturn(Collections.<String>emptyList());
 
         service = new ImportService(requirements, taskQuery, taskCommand, demands, testCases,
-                timeLogs, columns, members, users, tasks, access, versions, options);
+                timeLogs, columns, members, users, tasks, access, versions, options,
+                caseMapper, planMapper, bugLinks);
     }
 
     private static BoardColumn column(String id, String name) {
@@ -274,13 +284,183 @@ class ImportServiceTest {
         String csv = new String(service.template("bug"), StandardCharsets.UTF_8);
         List<List<String>> rows = Csv.parse(csv);
         assertEquals(3, rows.size());
-        assertEquals(13, rows.get(0).size());
+        assertEquals(15, rows.get(0).size());
         assertEquals("标题*", rows.get(0).get(0));
         assertEquals("严重度", rows.get(0).get(2));
         assertEquals("发现版本", rows.get(0).get(7));
+        assertEquals("关联用例", rows.get(0).get(13));
+        assertEquals("测试计划", rows.get(0).get(14));
         for (List<String> row : rows) {
-            assertEquals(13, row.size(), "模板每行都应与 13 个表头对齐");
+            assertEquals(15, row.size(), "模板每行都应与 15 个表头对齐");
         }
+    }
+
+    @Test
+    void bugTemplateDropsForcedColumns() {
+        List<List<String>> rows = Csv.parse(new String(
+                service.template("bug", "P1", "V1", "PL1"), StandardCharsets.UTF_8));
+        assertEquals(12, rows.get(0).size());
+        assertFalse(rows.get(0).contains("项目*"));
+        assertFalse(rows.get(0).contains("发现版本"));
+        assertFalse(rows.get(0).contains("测试计划"));
+        assertTrue(rows.get(0).contains("关联用例"), "关联用例仍可由表格逐行指定");
+        for (List<String> row : rows) {
+            assertEquals(12, row.size(), "收敛后的模板每行仍要对齐");
+        }
+    }
+
+    @Test
+    void bugPreviewHidesForcedFieldsButKeepsRowCaseRef() {
+        projectVersion("V1");
+        plan("PL1", "支付回归");
+        String csv = String.join("\r\n",
+                Csv.row("标题"),
+                Csv.row("回调超时"));
+        ImportRequest req = request("bug", csv);
+        req.setReqId("P1");
+        req.setFoundVersionId("V1");
+        req.setPlanId("PL1");
+
+        ImportPreview preview = service.preview(WS, USER, req);
+
+        assertTrue(preview.getErrors().isEmpty());
+        List<String> keys = new java.util.ArrayList<String>();
+        preview.getFields().forEach(f -> keys.add(f.getKey()));
+        assertFalse(keys.contains("project"), "入口已固定项目，不再让用户映射");
+        assertFalse(keys.contains("foundVersion"));
+        assertFalse(keys.contains("planRef"));
+        assertTrue(keys.contains("caseRef"));
+        assertEquals(1, preview.getValid());
+    }
+
+    @Test
+    void bugImportFromAllProjectsResolvesProjectPerRow() {
+        ReqProgress other = new ReqProgress();
+        other.setId("P2");
+        other.setName("支付项目");
+        when(requirements.list(WS, USER)).thenReturn(java.util.Arrays.asList(
+                project("P1", "示例项目"), other));
+        when(access.can(WS, USER, "P2", AccessPolicyService.CAP_FILE_DEFECT)).thenReturn(true);
+
+        String csv = String.join("\r\n",
+                Csv.row("标题", "项目", "严重度"),
+                Csv.row("回调超时", "示例项目", "严重"),
+                Csv.row("签名校验失败", "支付项目", "一般"));
+
+        ImportResult result = service.commit(WS, USER, request("bug", csv));
+
+        assertEquals(2, result.getCreated());
+        org.mockito.ArgumentCaptor<TaskSaveRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(TaskSaveRequest.class);
+        verify(taskCommand, times(2)).create(eq(USER), eq(WS), captor.capture());
+        assertEquals("P1", captor.getAllValues().get(0).getReqId());
+        assertEquals("P2", captor.getAllValues().get(1).getReqId(), "全部项目视图按行内「项目」列落位");
+    }
+
+    @Test
+    void bugImportRequiresProjectColumnWithoutEntryProject() {
+        String csv = String.join("\r\n",
+                Csv.row("标题", "严重度"),
+                Csv.row("回调超时", "严重"));
+
+        ImportPreview preview = service.preview(WS, USER, request("bug", csv));
+
+        assertEquals(0, preview.getValid());
+        assertEquals("缺少必填列：项目", preview.getErrors().get(0));
+    }
+
+    @Test
+    void forcedVersionOutsideProjectIsReportedNotSilentlyDropped() {
+        when(versions.selectByReqCovering(WS, "P1")).thenReturn(Collections.<ProjectVersion>emptyList());
+        String csv = String.join("\r\n",
+                Csv.row("标题"),
+                Csv.row("回调超时"));
+        ImportRequest req = request("bug", csv);
+        req.setReqId("P1");
+        req.setFoundVersionId("V9");
+
+        ImportPreview preview = service.preview(WS, USER, req);
+
+        assertEquals(0, preview.getValid());
+        assertTrue(preview.getRows().get(0).getErrors().get(0)
+                .contains("本次导入指定的发现版本不属于项目「示例项目」"));
+    }
+
+    @Test
+    void forcedPlanOutsideProjectIsReported() {
+        projectVersion("V1");
+        when(planMapper.selectMiniByReq(WS, "P1")).thenReturn(Collections.<TestPlan>emptyList());
+        String csv = String.join("\r\n",
+                Csv.row("标题"),
+                Csv.row("回调超时"));
+        ImportRequest req = request("bug", csv);
+        req.setReqId("P1");
+        req.setPlanId("PL9");
+
+        ImportPreview preview = service.preview(WS, USER, req);
+
+        assertEquals(0, preview.getValid());
+        assertTrue(preview.getRows().get(0).getErrors().get(0)
+                .contains("本次导入指定的测试计划不属于项目「示例项目」"));
+    }
+
+    @Test
+    void bugImportLinksCaseAndPlanWithoutFakingRuns() {
+        projectVersion("V1");
+        plan("PL1", "支付回归");
+        TestCase tc = new TestCase();
+        tc.setId("C1");
+        tc.setWorkspaceId(WS);
+        tc.setReqId("P1");
+        tc.setCaseNo(1);
+        tc.setTitle("支付回调成功");
+        when(caseMapper.selectMiniByReq(WS, "P1")).thenReturn(Collections.singletonList(tc));
+        Task created = new Task();
+        created.setId("B1");
+        when(taskCommand.create(eq(USER), eq(WS), any(TaskSaveRequest.class))).thenReturn(created);
+
+        String csv = String.join("\r\n",
+                Csv.row("标题", "关联用例"),
+                Csv.row("回调超时", "TC-001"));
+        ImportRequest req = request("bug", csv);
+        req.setReqId("P1");
+        req.setFoundVersionId("V1");
+        req.setPlanId("PL1");
+
+        ImportResult result = service.commit(WS, USER, req);
+
+        assertEquals(1, result.getCreated());
+        org.mockito.ArgumentCaptor<com.hourglass.entity.TestBugLink> link =
+                org.mockito.ArgumentCaptor.forClass(com.hourglass.entity.TestBugLink.class);
+        verify(bugLinks, times(1)).insert(link.capture());
+        assertEquals("B1", link.getValue().getBugTaskId());
+        assertEquals("C1", link.getValue().getCaseId());
+        assertEquals("PL1", link.getValue().getPlanId());
+        assertEquals("P1", link.getValue().getReqId());
+    }
+
+    private void projectVersion(String id) {
+        ProjectVersion v = new ProjectVersion();
+        v.setId(id);
+        v.setName("v2.3.0");
+        when(versions.selectByReqCovering(WS, "P1")).thenReturn(Collections.singletonList(v));
+    }
+
+    private void plan(String id, String name) {
+        TestPlan p = new TestPlan();
+        p.setId(id);
+        p.setWorkspaceId(WS);
+        p.setReqId("P1");
+        p.setName(name);
+        p.setStatus("running");
+        when(planMapper.selectMiniByReq(WS, "P1")).thenReturn(Collections.singletonList(p));
+    }
+
+    private static ReqProgress project(String id, String name) {
+        ReqProgress p = new ReqProgress();
+        p.setId(id);
+        p.setName(name);
+        return p;
     }
 
     private static ImportRequest request(String kind, String csv) {

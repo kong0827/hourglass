@@ -36,13 +36,16 @@ public class ImportController {
     }
 
     @GetMapping("/api/import/template")
-    public ResponseEntity<byte[]> template(@RequestParam(required = false) String kind) {
+    public ResponseEntity<byte[]> template(@RequestParam(required = false) String kind,
+                                           @RequestParam(required = false) String reqId,
+                                           @RequestParam(required = false) String foundVersionId,
+                                           @RequestParam(required = false) String planId) {
         String k = kind == null ? "task" : kind;
         String filename = "hourglass-import-" + safeKind(k) + ".csv";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
-                .body(importService.template(k));
+                .body(importService.template(k, reqId, foundVersionId, planId));
     }
 
     @PostMapping("/api/import/preview")

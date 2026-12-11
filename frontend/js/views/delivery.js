@@ -449,6 +449,8 @@ function renderAll() {
     + '<button class="btn sm ghost" type="button" data-dl-act="pick">' + icon("layers", 13) + (plan ? "切换计划" : "切换版本") + "</button>"
     + '<button class="btn sm ghost" type="button" data-dl-act="snapshots">' + icon("layers", 13) + "快照记录"
     + ((data.revisions || []).length ? " (" + data.revisions.length + ")" : "") + "</button>"
+    + '<button class="btn sm ghost" type="button" data-dl-act="notes" title="按关联需求与已上线工作项汇总本期发布内容，可复制或下载；不写入系统">'
+    + icon("note", 13) + "一键生成发布内容</button>"
     + '<button class="btn sm" type="button" data-dl-act="save"' + (isLocked || !data.canEdit ? " disabled" : "")
     + (isLocked ? ' title="快照已锁定，不能保存草稿"' : !data.canEdit ? ' title="' + readWhy + '，不能保存草稿"' : "") + ">"
     + icon("check", 13) + '保存草稿<span id="dlSaveState"></span></button>'
@@ -1087,6 +1089,7 @@ function onClick(e) {
   }
   if (act === "source") { openSource(btn.dataset.dlSrc); return; }
   if (act === "sources") { openSourcesOverview(); return; }
+  if (act === "notes") { openReleaseNotes(); return; }
   if (act === "export") { openExport(); return; }
   if (act === "snapshots") { openSnapshots(); return; }
   if (act === "share") { openShare(); return; }
@@ -1226,6 +1229,43 @@ function openSourcesOverview() {
     + "<div>缺失处理：任何一段没有记录就显示「未记录 / 未验证」，不推断、不补造，也不阻断其余区块生成。</div></div>"
     + "</div>"
     + '<div class="sheet-foot"><span class="hint"></span><button class="btn" type="button" data-dl-close>关闭</button></div>');
+}
+
+/* ==================== 发布内容 ==================== */
+
+/* 一键生成：按交付内容的需求分组汇总已上线工作项，输出可复制/下载的纯文本。
+   与导出不同，这一步不冻结快照、不落库、不改交付说明，草稿只在弹层里。 */
+function openReleaseNotes() {
+  if (!data) return;
+  var text = D().releaseNotesText(data);
+  if (!text) {
+    toast((data.scope || []).length
+      ? "本次发布没有「已上线」的工作项，发布内容为空"
+      : "该对象还没有关联需求与工作项，先补全交付内容", "warn");
+    return;
+  }
+  var layer = modal(modalHead("一键生成发布内容",
+    "按交付内容的需求分组汇总本期已上线工作项，可直接复制到发布通知或更新日志；生成不写入系统。")
+    + '<div class="sheet-body"><textarea class="textarea dl-notes-text" id="dlNotesText" spellcheck="false" aria-label="发布内容"></textarea>'
+    + '<p class="hint">文本可自行修改，复制与下载取当前内容；重新打开会按最新交付事实重新生成。</p></div>'
+    + '<div class="sheet-foot"><span class="hint"></span>'
+    + '<button class="btn" type="button" data-dl-close>关闭</button>'
+    + '<button class="btn" type="button" data-dl-notes-download>' + icon("download", 13) + "下载 .md</button>"
+    + '<button class="btn primary" type="button" data-dl-notes-copy>' + icon("copy", 13) + "复制内容</button></div>", "wide");
+  var ta = layer.querySelector("#dlNotesText");
+  ta.value = text;
+  layer.addEventListener("click", function (e) {
+    if (e.target.closest("[data-dl-notes-copy]")) {
+      copyToClipboard(ta.value, "发布内容已复制，可粘贴到公告或群通知", "复制失败，请手动选择文本");
+      return;
+    }
+    if (e.target.closest("[data-dl-notes-download]")) {
+      triggerDownload(D().exportBaseName(data) + "-发布内容.md", ta.value, "text/markdown;charset=utf-8");
+    }
+  });
+  ta.focus();
+  ta.setSelectionRange(0, 0);
+  ta.scrollTop = 0;
 }
 
 /* ==================== 导出 ==================== */

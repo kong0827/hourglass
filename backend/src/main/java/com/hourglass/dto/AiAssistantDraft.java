@@ -273,6 +273,12 @@ public class AiAssistantDraft {
     /** 与 attachPlanIds 同序：每个计划本次将新增的用例（展示用，如「TC-012 · 标题」） */
     private List<List<String>> attachPlanCaseTitles = new ArrayList<List<String>>();
     private List<String> attachPlanSkipped = new ArrayList<String>();
+    /** 版本级显式挂载的交付文档（技术方案 / 上线清单等）；与附件文档列表同序 */
+    private List<String> attachDocIds = new ArrayList<String>();
+    private List<String> attachDocTitles = new ArrayList<String>();
+    private List<String> attachDocTypes = new ArrayList<String>();
+    private List<String> attachDocProjects = new ArrayList<String>();
+    private List<String> attachDocSkipped = new ArrayList<String>();
 
     /* ---- 测试执行与评审：run_test_case / batch_run_test_plan / file_case_defect / review_test_cases ---- */
     private String runStatus;
