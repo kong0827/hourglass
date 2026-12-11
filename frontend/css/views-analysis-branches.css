@@ -841,7 +841,6 @@
 }
 #view-settings .member-thead > span:not(.col-check){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #view-settings .member-thead .tiny{font-weight:400;}
-#view-settings .member-thead .right{text-align:right;}
 #view-settings .member-thead .col-check{display:flex;align-items:center;}
 #view-settings .member-list{gap:0;margin:0 -16px;}
 #view-settings .member-row{
@@ -860,7 +859,7 @@
 #view-settings .member-row .row-check{width:15px;height:15px;accent-color:var(--primary);cursor:pointer;}
 #view-settings .member-row .row-check:disabled{cursor:not-allowed;opacity:.45;}
 /* 设置页成员表：操作常驻可见，不依赖 hover（原型表格直接列出操作） */
-#view-settings .member-row .acts{justify-content:flex-end;opacity:1;}
+#view-settings .member-row .acts{justify-content:flex-start;opacity:1;}
 #view-settings .member-row .member-vis{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 #view-settings .member-row .member-vis .btn.link{font-size:11px;color:var(--primary-fg);padding:0;height:auto;}
 #view-settings .member-vis{font-size:12px;color:var(--text-3);line-height:1.5;min-width:0;}
@@ -896,7 +895,7 @@
 #view-settings .member-cellbtn .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 #view-settings .member-cellbtn .inherit{color:var(--text-3);}
 /* 操作列：岗位 / 移除用紧凑文字按钮，常驻可见 */
-#view-settings .member-row .acts{display:flex;align-items:center;justify-content:flex-end;gap:2px;}
+#view-settings .member-row .acts{display:flex;align-items:center;justify-content:flex-start;gap:2px;}
 #view-settings .member-row .act-link{padding:2px 4px;border:0;border-radius:4px;background:none;font-size:11px;color:var(--text-3);cursor:pointer;}
 #view-settings .member-row .act-link:hover{color:var(--primary-fg);background:var(--primary-soft);}
 #view-settings .member-row .act-link.danger:hover{color:var(--danger-fg);background:var(--danger-soft);}

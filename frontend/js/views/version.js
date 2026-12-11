@@ -3076,12 +3076,12 @@ function candidatePanelHTML(){
       + '<td><span class="tag ' + (d.status === "pass" ? "tag-success" : "ghost") + '">' + esc(demandStatusName(d.status)) + '</span></td>'
       + '<td>' + esc(d.priority || "—") + '</td>'
       + '<td class="num">' + esc(dateText(d.expectDate) || "—") + '</td>'
-      + '<td class="num vd-rel-cell">' + (canEdit
+      + '<td class="vd-rel-cell">' + (canEdit
         ? '<button class="btn sm" type="button" data-vd-uncandidate="' + esc(d.id) + '" title="不再把该需求列入本版本">移出候选</button>'
         : '<span class="vd-muted">—</span>') + '</td></tr>';
   }).join("");
   return panel("版本候选", '<span class="meta-right">' + rows.length + ' 项 · 待评审，未计入版本范围</span>',
-    tableWrap('<th>需求</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th class="num">操作</th>', body)
+    tableWrap('<th>需求</th><th>状态</th><th>优先级</th><th class="num">期望日期</th><th>操作</th>', body)
     + '<p class="foot-note">候选只是「计划放到本版本」的意向，评审通过并正式排期后才计入版本范围与发布检查。</p>');
 }
 function demandsPanelHTML(){

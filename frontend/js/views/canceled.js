@@ -115,7 +115,7 @@ function rowHTML(t){
     '<span class="cell"><span class="tag">' + esc(reasonName(t.cancelReason)) + '</span></span>' +
     '<span class="cell">' + esc(t.owner || "未分配") + '</span>' +
     '<span class="cell">' + esc(fmtTs(t.canceledAt)) + '</span>' +
-    '<span class="cell ta-r">' +
+    '<span class="cell">' +
       (editable ? '<button class="btn sm soft" type="button" data-cn-restore="' + esc(t.id) + '">恢复</button>'
                 : '<span class="mini-tag mute" title="你对该项目只有查看权限">只读</span>') +
     '</span>' +
@@ -130,7 +130,7 @@ function listHTML(){
     });
   }
   return '<div class="wc-list cn-list" style="--wc-cols:minmax(260px,3fr) 96px 96px 120px 108px 84px;--wc-min:764px">' +
-    '<div class="list-head"><span>工作项</span><span>取消前状态</span><span>取消原因</span><span>负责人</span><span>取消时间</span><span class="ta-r">操作</span></div>' +
+    '<div class="list-head"><span>工作项</span><span>取消前状态</span><span>取消原因</span><span>负责人</span><span>取消时间</span><span>操作</span></div>' +
     '<div class="wc-lane wc-flat"><div class="wc-lane-rows" role="list">' +
       st.items.map(rowHTML).join("") +
     '</div></div>' +
