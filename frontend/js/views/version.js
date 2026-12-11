@@ -3218,12 +3218,20 @@ function recordMatchesChip(r){
 }
 /* 一条发布记录一张卡：计划 / 实际事实 / 交付报告同屏，明细收在卡内，不在三个页面之间跳 */
 function recordPlan(r){
-  var p = r && r.planSnapshot;
+  if(!r || !r.planId) return null;
+  var p = r.planSnapshot;
   if(typeof p === "string"){ try{ p = JSON.parse(p); }catch(ex){ return null; } }
   return p && typeof p === "object" ? p : null;
 }
 function recordEligible(r){
   return r.result === "success" && r.environment === "production" && r.operation !== "rollback";
+}
+function releaseDelayText(minutes){
+  var m = Math.abs(Number(minutes) || 0);
+  if(m < 60) return m + " 分钟";
+  if(m < 1440){ var h = Math.floor(m / 60), rest = m % 60; return h + " 小时" + (rest ? " " + rest + " 分钟" : ""); }
+  var d = Math.floor(m / 1440), hours = Math.round((m % 1440) / 60);
+  return d + " 天" + (hours ? " " + hours + " 小时" : "");
 }
 function plannedDelayText(r, p){
   if(!p || !p.plannedAt || !r.occurredAt) return "";
@@ -3231,7 +3239,7 @@ function plannedDelayText(r, p){
   if(isNaN(a.getTime()) || isNaN(b.getTime())) return "";
   var m = Math.round((a.getTime() - b.getTime()) / 60000);
   if(!m) return "与计划时间一致" + (r.deviationReason ? " · 已填写原因" : "");
-  return (m > 0 ? "比计划晚 " + m + " 分钟" : "比计划早 " + (-m) + " 分钟") + (r.deviationReason ? " · 已填写原因" : "");
+  return (m > 0 ? "比计划晚 " : "比计划早 ") + releaseDelayText(m) + (r.deviationReason ? " · 已填写原因" : "");
 }
 function relRecordTitle(r){
   var env = releaseEnvironmentName(r.environment);
@@ -4576,9 +4584,10 @@ function removeCandidate(id, btn){
     });
 }
 /* ==================== 添加工作项 / 添加需求（工作项三选一；需求：从需求池挑或新建） ==================== */
-/* 工作项：从需求拆解（推荐）/ 直接新建 / 从其他版本带入。拆解复用需求详情的 AI 草稿流程，
+/* 工作项：从需求拆解（推荐）/ 直接新建 / 关联已有工作项。拆解复用需求详情的 AI 草稿流程，
    直接新建复用任务抽屉，带入只新增本版本关联（保留原版本），保存同样走整单 taskIds + 理由。 */
 var addDrawerSeq = 0;
+var UNBOUND_SOURCE = "__unbound__";
 function addGuard(){
   if(!st.id) return false;
   if(!writable()){ toast("你没有该项目的写入权限，无法添加", "warn"); return false; }
@@ -4620,7 +4629,7 @@ function openAddItems(){
     + '<div class="vd-ways" role="radiogroup" aria-label="添加工作项方式">'
     + wayHTML(1, "① 从需求拆解", "选一个需求，生成开发/测试工作项草稿。适合需求已录入、还没拆任务。", demands.length > 0)
     + wayHTML(2, "② 直接新建工作项", "只建一两个零散任务、不挂需求时使用。", !demands.length)
-    + wayHTML(3, "③ 从其他版本带入", "把未完成工作项关联到本版本，原版本关联保留。")
+    + wayHTML(3, "③ 关联已有工作项", "把未绑定版本或其他版本的未完成工作项关联到本版本，原有关联保留。")
     + '</div>'
     + '<div class="vd-add-pane" data-add-pane="1"></div>'
     + '<div class="vd-add-pane" data-add-pane="2" hidden></div>'
@@ -4646,18 +4655,26 @@ function openAddItems(){
     var map = {};
     state.options.forEach(function(t){
       if(isDone(t)) return;
-      taskVersionIds(t).forEach(function(vid){
+      var ids = taskVersionIds(t);
+      if(!ids.length){
+        map[UNBOUND_SOURCE] = (map[UNBOUND_SOURCE] || 0) + 1;
+        return;
+      }
+      ids.forEach(function(vid){
         if(vid === versionId || !order[vid]) return;
         map[vid] = (map[vid] || 0) + 1;
       });
     });
-    return Object.keys(map).map(function(vid){ return { id:vid, name:order[vid], count:map[vid] }; });
+    return Object.keys(map).map(function(vid){
+      return { id:vid, name:vid === UNBOUND_SOURCE ? "未绑定版本" : order[vid], count:map[vid] };
+    });
   }
   function openTasks(){
     if(!state.options || !state.sourceId) return [];
     return state.options.filter(function(t){
-      return !isDone(t) && taskVersionIds(t).indexOf(state.sourceId) !== -1
-        && taskVersionIds(t).indexOf(versionId) === -1;
+      var ids = taskVersionIds(t);
+      var fromSource = state.sourceId === UNBOUND_SOURCE ? !ids.length : ids.indexOf(state.sourceId) !== -1;
+      return !isDone(t) && fromSource && ids.indexOf(versionId) === -1;
     }).sort(function(a, b){ return String(a.title || "").localeCompare(String(b.title || ""), "zh-CN"); });
   }
   function pickedIds(){ return Object.keys(state.picked).filter(function(id){ return state.picked[id]; }); }
@@ -4693,16 +4710,17 @@ function openAddItems(){
     var multiProject = Object.keys(projectSeen).length > 1;
     var sources = openSources();
     if(!sources.length){
-      return '<div class="vd-add-empty">同项目其他版本没有可带入的未完成工作项。</div>';
+      return '<div class="vd-add-empty">没有可关联的未完成工作项；可以选择「② 直接新建工作项」。</div>';
     }
     var list = openTasks();
-    return '<div class="field"><label for="vdAddSourcePick">从哪个版本带入 <em class="req">*</em></label>'
+    var unbound = state.sourceId === UNBOUND_SOURCE;
+    return '<div class="field"><label for="vdAddSourcePick">选择工作项来源 <em class="req">*</em></label>'
       + '<select class="input" id="vdAddSourcePick" data-add-source>'
       + sources.map(function(s){
         return '<option value="' + esc(s.id) + '"' + (s.id === state.sourceId ? " selected" : "") + '>'
           + esc(s.name) + '（未完成 ' + s.count + ' 项）</option>';
       }).join("") + '</select>'
-      + '<span class="hint">只带入未完成工作项；只新增本版本关联，原版本关联保留。</span></div>'
+      + '<span class="hint">' + (unbound ? "这些工作项还没有版本，带入后只关联本版本。" : "只带入未完成工作项；只新增本版本关联，原版本关联保留。") + '</span></div>'
       + (list.length
         ? '<div class="vd-pick-head"><span>选择未完成工作项</span>'
           + '<button class="lnk" type="button" data-add-all>' + (pickedIds().length === list.length ? "全不选" : "全选") + '</button></div>'
@@ -4716,7 +4734,7 @@ function openAddItems(){
                 + (others.length ? " · 也关联 " + others.join("、") : "")) + '</i></span>'
               + (typeBadgeHTML(t.itemType) || "") + '</label>';
           }).join("") + '</div>'
-        : '<div class="vd-add-empty">该版本没有可带入的未完成工作项。</div>');
+        : '<div class="vd-add-empty">' + (unbound ? "当前没有未绑定版本的未完成工作项。" : "该版本没有可带入的未完成工作项。") + '</div>');
   }
   function sync(){
     layer.querySelectorAll("[data-add-way]").forEach(function(el){
@@ -4767,6 +4785,7 @@ function openAddItems(){
     var union = currentIds.slice();
     ids.forEach(function(id){ if(union.indexOf(id) === -1) union.push(id); });
     var src = openSources().filter(function(s){ return s.id === state.sourceId; })[0];
+    var unbound = state.sourceId === UNBOUND_SOURCE;
     var v = st.version || {};
     var go = layer.querySelector("[data-add-go]");
     go.disabled = true;
@@ -4780,11 +4799,15 @@ function openAddItems(){
       status: v.status === "active" ? "active" : "planned",
       revision: v.revision,
       taskIds: union,
-      taskChangeReason: "从版本「" + ((src && src.name) || state.sourceId) + "」带入 " + ids.length + " 个工作项"
+      taskChangeReason: unbound
+        ? "从未绑定版本的工作项中带入 " + ids.length + " 项"
+        : "从版本「" + ((src && src.name) || state.sourceId) + "」带入 " + ids.length + " 个工作项"
     }).then(function(){
       addDrawerSeq++;
       UI.closeModal(layer);
-      toast("已从「" + ((src && src.name) || "其他版本") + "」带入 " + ids.length + " 个工作项", "fs");
+      toast(unbound
+        ? "已带入 " + ids.length + " 个未绑定版本的工作项"
+        : "已从「" + ((src && src.name) || "其他版本") + "」带入 " + ids.length + " 个工作项", "fs");
       reload();
     }).catch(function(ex){
       go.disabled = false;

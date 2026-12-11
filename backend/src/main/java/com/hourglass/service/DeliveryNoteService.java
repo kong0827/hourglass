@@ -1796,10 +1796,13 @@ public class DeliveryNoteService {
                               List<VersionRelease> records) {
         List<DeliveryNoteResponse.EvidenceRow> list = r.getEvidence();
         if (selected != null) {
-            list.add(evidenceRow("发布记录", releaseLabel(selected) + " · " + environmentName(selected.getEnvironment())
-                    + " · " + dateTime(selected.getOccurredAt()) + " · " + resultName(selected.getResult())
-                    + " · " + nz(selected.getPublishedCount()) + " 项快照", "note",
-                    "success".equals(selected.getResult()) ? "ok" : "warn", 0, false, false, "phase", selected.getId()));
+            DeliveryNoteResponse.EvidenceRow release = evidenceRow("发布记录",
+                    releaseLabel(selected) + " · " + environmentName(selected.getEnvironment())
+                            + " · " + resultName(selected.getResult())
+                            + " · " + nz(selected.getPublishedCount()) + " 项快照", "note",
+                    "success".equals(selected.getResult()) ? "ok" : "warn", 0, false, false, "phase", selected.getId());
+            release.setOccurredAt(selected.getOccurredAt());
+            list.add(release);
             addFrozenTestEvidence(list, selected);
         } else {
             list.add(evidenceRow("发布记录", "尚无成功的生产发布记录，本说明为内部草稿", "note", "warn", 0, false, true, "phase", version.getId()));

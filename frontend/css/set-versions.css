@@ -6,7 +6,7 @@
 .sv-set-label{font-size:12px;color:var(--text-3);}
 .sv-set-select{max-width:280px;}
 .sv-strong{font-weight:600;color:var(--text);}
-.sv-sub{font-size:11.5px;line-height:17px;color:var(--text-3);}
+.sv-sub{font-size:12px;line-height:18px;color:var(--text-3);}
 .sv-sub.ok{color:var(--success-fg);}
 .sv-sub.warn{color:var(--warning-fg);}
 .sv-test{font-weight:550;color:var(--text);}
@@ -38,6 +38,13 @@
 .sv-callout b{color:var(--text);font-weight:650;}
 .sv-callout-acts{margin-left:auto;display:inline-flex;align-items:center;gap:12px;flex-wrap:wrap;}
 .sv-callout .link-btn{font-size:12px;color:var(--primary-fg);white-space:nowrap;}
+.sv-callout-hide{display:inline-grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:var(--r-sm);
+  background:transparent;color:var(--text-3);font:inherit;font-size:15px;line-height:1;cursor:pointer;}
+.sv-callout-hide:hover{background:rgba(0,0,0,.06);color:var(--text);}
+.sv-callout-hide:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.sv-callout-restore{font-size:12px;color:var(--primary-fg);white-space:nowrap;}
+.sv-callout-restore:hover{text-decoration:underline;}
+.sv-filter-hint{color:var(--primary-fg);}
 
 /* ---- 页签 ---- */
 .sv-tabs{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--border);}
@@ -62,6 +69,18 @@
 .sv-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);cursor:pointer;white-space:nowrap;}
 .sv-check input[type="checkbox"]{width:14px;height:14px;accent-color:var(--primary);}
 
+/* 版本快捷筛选：默认弱灰，选中才提色；计数与筛选同源 */
+.sv-fchips{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.sv-fchip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--border);
+  border-radius:var(--r-pill);background:var(--surface);color:var(--text-2);font:inherit;font-size:12.5px;font-weight:550;
+  line-height:1;cursor:pointer;white-space:nowrap;transition:border-color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);}
+.sv-fchip:hover{border-color:var(--border-strong);color:var(--text);}
+.sv-fchip b{font-weight:600;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.sv-fchip.warn b{color:var(--warning-fg);}
+.sv-fchip.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);}
+.sv-fchip.on b{color:var(--primary-fg);}
+.sv-fchip:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+
 /* ---- 表格（复用 .phase-tbl 的密度） ---- */
 .sv-tbl-wrap{overflow-x:auto;}
 .sv-tbl tbody tr.data:hover{background:var(--surface-hover);}
@@ -70,29 +89,30 @@
 .sv-tbl .sv-vname{font-size:13px;font-weight:600;color:var(--text);text-align:left;padding:0;}
 .sv-tbl .sv-vname:hover{color:var(--primary-fg);}
 .sv-tbl .link-btn{font-size:inherit;}
-/* VER-1：全空版本默认折叠；展开后空值列合并成一句「尚未开始」 */
+/* VER-1：全空版本默认折叠，展开状态由视图保留 */
 .sv-empty-toggle td{background:var(--surface-sunken);border-top:1px solid var(--border);}
 .sv-empty-toggle-btn{display:inline-flex;align-items:center;gap:6px;color:var(--text-2);font-size:12px;font-weight:600;}
 .sv-empty-caret{display:inline-block;transition:transform var(--dur-base) var(--ease-out);}
 .sv-tbl.show-empty .sv-empty-caret{transform:rotate(90deg);}
 .sv-empty-row{display:none;}
 .sv-tbl.show-empty .sv-empty-row{display:table-row;}
-.sv-empty-hint{font-size:12px;color:var(--text-3);}
+.sv-tbl tr.is-flash{animation:sv-row-flash 1.6s var(--ease-out);}
+@keyframes sv-row-flash{0%,40%{background:var(--primary-soft);}100%{background:transparent;}}
 
 /* AI 草稿入口：链接式，跟在字段标签后 */
-.sv-ai{display:inline-flex;align-items:center;gap:2px;margin-left:6px;font-size:11.5px;font-weight:500;
+.sv-ai{display:inline-flex;align-items:center;gap:2px;margin-left:6px;font-size:12px;font-weight:500;
   color:var(--primary-fg);vertical-align:baseline;}
 .sv-ai:hover{text-decoration:underline;}
 
 /* 覆盖项目 chips */
 .sv-chips{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%;}
-.sv-chip{display:inline-flex;align-items:center;max-width:140px;padding:1px 8px;border-radius:var(--r-pill);
-  background:var(--surface-sunken);color:var(--text-2);font-size:11px;font-weight:500;line-height:18px;
+.sv-chip{display:inline-flex;align-items:center;max-width:150px;padding:1px 8px;border-radius:var(--r-pill);
+  background:var(--surface-sunken);color:var(--text-2);font-size:12px;font-weight:500;line-height:19px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .sv-chip.is-released{background:var(--success-soft);color:var(--success-fg);}
 .sv-chip.more{background:transparent;border:1px dashed var(--border);color:var(--text-3);}
 .sv-chip + .sv-chip{margin-left:0;}
-button.sv-chip.is-link{border:0;font:inherit;font-size:11px;cursor:pointer;
+button.sv-chip.is-link{border:0;font:inherit;font-size:12px;cursor:pointer;
   transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out);}
 button.sv-chip.is-link:hover{background:var(--primary-soft);color:var(--primary-fg);}
 button.sv-chip.is-link:focus-visible{outline:none;box-shadow:var(--ring-focus);}
@@ -132,7 +152,7 @@ button.sv-chip.is-link.is-released:hover{background:var(--success-border);color:
 
 .sv-meta-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;
   padding:14px 16px;background:var(--surface-sunken);border-radius:var(--r-md);}
-.sv-meta-k{font-size:11px;color:var(--text-3);}
+.sv-meta-k{font-size:12px;color:var(--text-3);}
 .sv-meta-v{margin-top:3px;font-size:13px;font-weight:550;color:var(--text);line-height:19px;}
 
 .sv-section{display:flex;flex-direction:column;gap:8px;}

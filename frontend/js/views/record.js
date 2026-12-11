@@ -53,7 +53,7 @@ function parseRoute(){
 }
 export function openRecordPage(opts){
   opts = opts || {};
-  if(!opts.versionId){ toast("缺少版本，无法记录发布", "warn"); return; }
+  if(!opts.versionId){ toast("请先从版本总览选择要记录的版本", "warn"); return; }
   var h = "#/record?versionId=" + encodeURIComponent(opts.versionId);
   if(opts.reqId) h += "&reqId=" + encodeURIComponent(opts.reqId);
   if(opts.planId) h += "&planId=" + encodeURIComponent(opts.planId);
@@ -233,6 +233,7 @@ function load(route){
   versionId = route.versionId;
   reqId = route.reqId;
   from = route.from;
+  errorMsg = ""; errorInfo = null;
   var current = ++seq;
   host.innerHTML = '<div class="record-page">' + UI.skeletonRows(4) + '</div>';
   /* 按版本 ID 直达（覆盖项目成员也能读），再由覆盖项目取候选工作项与执行人名册 */
@@ -451,7 +452,8 @@ function affectsRows(){
     : form.result === "failed" ? "只留失败事实，不计入已上线"
       : form.result === "rollback" ? "撤销引用记录里对应工作项的已发布；版本不再全量交付时退回进行中，相关已完成计划同步重开"
         : form.result === "redeploy" ? "重部署：沿用已登记制品再次部署，不新增已发布工作项"
-          : "计入「已发布」：本版本新增一次生产成功记录"]);
+          : !actualIds().length ? "尚无可登记工作项，补齐版本范围后才能保存"
+            : "计入「已发布」：本版本新增一次生产成功记录"]);
   list.push(["计划收口", form.result === "rollback" ? "回滚成功后，版本不再全量交付时退回进行中，已完成计划同步重开"
     : !plan ? "计划外记录不触发计划收口"
     : count > 1 ? "覆盖 " + count + " 个版本；每个版本的全部需交付项目都有生产成功记录后才自动完成（已发 " + released + "/" + count + "）"
@@ -534,7 +536,7 @@ function render(){
     + '</section>'
     + '<aside class="record-side">'
     + '<section class="panel"><div class="panel-head"><h3>填写说明</h3></div><div class="record-help">'
-    + '<p class="record-help-role">这里是<b>快速登记</b>：只登记一次结果。需要回滚 / 重部署 / 偏差说明或完整字段？请用<button class="link-btn" type="button" data-rec-workbench>发布工作台</button>。</p>'
+    + '<p class="record-help-role">这里是<b>快速登记</b>：可记录成功、失败、回滚和重部署，并填写偏差说明。需要逐项调整发布范围、部署目标或完整发布信息时，请用<button class="link-btn" type="button" data-rec-workbench>发布工作台</button>。</p>'
     + '<p>· 记录的是<b>已经发生的事</b>，不是计划；填之前确认发布动作已执行。</p>'
     + '<p>· 同一制品再发一次记为「重部署」，不新增已发布工作项。</p>'
     + '<p>· 发布成功 ≠ 工作项自动完成，完成状态仍由负责人流转。</p>'
@@ -1027,14 +1029,14 @@ export function enterRecordView(){
 /* ==================== 待记录发布清单（菜单直接进入，未带版本） ==================== */
 
 /* 只列未收尾版本，按「该记了」排序：已过目标日 / 计划已就绪在前，其余按目标日。
-   数据复用跨项目版本清单；单次最多渲染 100 行，超出引导去版本列表。 */
+   数据复用跨项目版本清单；单次最多渲染 100 行，超出引导去版本总览。 */
 var wlWired = false;
 function renderWorklist(){
   host.innerHTML = '<div class="record-page">'
     + '<section class="panel recw-panel">'
     + '<div class="recw-top">'
     + '<div class="panel-head"><h3>待记录发布</h3>'
-    + '<span class="meta-right"><button class="btn sm ghost" type="button" data-rec-wl-back>去版本列表 →</button></span></div>'
+    + '<span class="meta-right"><button class="btn sm ghost" type="button" data-rec-wl-back>版本总览 →</button></span></div>'
     + '<p class="recw-intro">登记的是<b>已经发生</b>的发布。这里只列还没收尾的版本，越该记的排越前；打算何时发、交付什么，请到「发布计划」维护。</p>'
     + '</div>'
     + '<div id="recwList">' + UI.skeletonRows(3) + '</div>'
@@ -1062,14 +1064,14 @@ function renderWorklist(){
     box.innerHTML = '<div class="recw-empty"><b>待记录发布加载失败</b>'
       + '<p>' + esc(ex && ex.message || "请稍后重试") + '</p>'
       + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-retry>重试</button>'
-      + '<button class="btn sm" type="button" data-rec-wl-back>去版本列表</button></div></div>';
+      + '<button class="btn sm" type="button" data-rec-wl-back>版本总览</button></div></div>';
   });
 }
 function worklistEmptyHTML(){
   return '<div class="recw-empty"><b>当前没有待记录的版本</b>'
     + '<p>所有版本都已收尾，或还没有开工的版本。部分发布的版本会继续留在清单里，直到覆盖项目全部补完；已全量发布的版本不再出现。</p>'
-    + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-set>去项目集版本补记</button>'
-    + '<button class="btn sm" type="button" data-rec-wl-back>去版本列表</button></div></div>';
+    + '<div class="recw-empty-acts"><button class="btn sm" type="button" data-rec-wl-set>去版本总览补记</button>'
+    + '<button class="btn sm" type="button" data-rec-wl-back>版本总览</button></div></div>';
 }
 function worklistGroupHTML(title, note, rows, urgent){
   if(!rows.length) return "";
@@ -1152,7 +1154,7 @@ function wireWorklist(){
     if(row && e.target.closest("[data-rec-wl-go]")){ openRecordPage({ versionId: id, reqId: req, from: "worklist" }); return; }
     if(row && e.target.closest("[data-rec-wl-open]")){ openVersionReleases(req, id); return; }
     if(row && e.target.closest("[data-rec-wl-plan]")){ openPlanPage(id, req); return; }
-    if(e.target.closest("[data-rec-wl-back]")){ showView("phase"); return; }
+    if(e.target.closest("[data-rec-wl-back]")){ showView("set-versions"); return; }
     if(e.target.closest("[data-rec-wl-set]")){ showView("set-versions"); return; }
     if(e.target.closest("[data-rec-wl-retry]")){ renderWorklist(); return; }
   });

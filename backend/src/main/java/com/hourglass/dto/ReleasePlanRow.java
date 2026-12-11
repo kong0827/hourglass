@@ -29,6 +29,8 @@ public class ReleasePlanRow {
     /** 计划名称（sql/138）；空时前端回退「版本名 + 环境」 */
     private String name;
     private LocalDateTime plannedAt;
+    /** 创建时间：列表默认按它倒序，编辑计划不改变位置 */
+    private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     /** 收口时间：覆盖版本最近一次生产成功（非回滚）的 occurred_at；未收口为 null */
     private LocalDateTime completedAt;

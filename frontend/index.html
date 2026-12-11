@@ -33,6 +33,7 @@
 <link rel="stylesheet" href="css/workcolumn.css" />
 <link rel="stylesheet" href="css/version.css" />
 <link rel="stylesheet" href="css/set-versions.css" />
+<link rel="stylesheet" href="css/release-feed.css" />
 <link rel="stylesheet" href="css/version-guide.css" />
 <link rel="stylesheet" href="css/tour.css" />
 <link rel="stylesheet" href="css/ai-tour.css" />
@@ -214,11 +215,9 @@
         </button>
         <button class="nav-exp" type="button" data-nav-exp="phase" aria-label="展开版本" aria-expanded="false"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5 6 8l3-3.5"/></svg></button>
         <div class="nav-sub">
-          <button class="nav-sub-item" type="button" data-view="set-versions">项目集版本</button>
-          <button class="nav-sub-item" type="button" data-view="phase" data-sub-alias="version-guide">版本列表</button>
+          <button class="nav-sub-item" type="button" data-view="set-versions">版本总览</button>
           <button class="nav-sub-item" type="button" data-view="release">发布计划</button>
-          <button class="nav-sub-item" type="button" data-view="record">记录发布</button>
-          <button class="nav-sub-item" type="button" data-view="delivery">交付报告</button>
+          <button class="nav-sub-item" type="button" data-view="release-feed">发布记录</button>
         </div>
       </div>
 
@@ -1268,9 +1267,14 @@
         </div></div></div>
       </section>
 
-      <!-- ===== 项目集版本：一条版本覆盖多个项目（#/set-versions?set=&tab=） ===== -->
-      <section class="view" id="view-set-versions" aria-label="项目集版本">
+      <!-- ===== 版本总览：一条版本覆盖多个项目（#/set-versions?set=&tab=） ===== -->
+      <section class="view" id="view-set-versions" aria-label="版本总览">
         <div id="setVersionsBody"></div>
+      </section>
+
+      <!-- ===== 发布记录：只读动态（#/release-feed） ===== -->
+      <section class="view" id="view-release-feed" aria-label="发布记录">
+        <div id="releaseFeedBody"></div>
       </section>
 
       <!-- ===== 版本与发布引导：怎么建、怎么排、怎么推（#/version-guide） ===== -->

@@ -152,6 +152,9 @@ import { icon } from "../core/icons.js";
       return nz(e.level) <= o.evidence && (!e.internal || o.tone !== "customer");
     });
   }
+  function evidenceMeta(e) {
+    return txt(e && e.meta) + (e && e.occurredAt ? " · 实际发生 " + timeText(e.occurredAt) : "");
+  }
   function gates(d) {
     var o = options(d), rel = d.release || {};
     var isBlocked = blocked(d);
@@ -936,7 +939,7 @@ import { icon } from "../core/icons.js";
       var name = EVIDENCE_ICONS[e.icon] || e.icon || "note";
       return '<div class="dl-ev ' + esc(e.color || "") + '"><span class="ei">' + icon(name, 15) + "</span>"
         + '<div class="ec"><b>' + esc(e.name) + (e.internal ? " " + chip("", "内部") : "") + "</b>"
-        + '<span class="em">' + esc(e.meta) + "</span></div>"
+        + '<span class="em">' + esc(evidenceMeta(e)) + "</span></div>"
         + (e.missing ? badge("warn", "缺失")
           : view.readonly ? ""
           : '<button class="btn sm ghost" type="button" data-dl-act="goto" data-dl-view="' + esc(e.view || "")
@@ -1215,7 +1218,7 @@ import { icon } from "../core/icons.js";
     var gk = gates(d), dmk = demandMap(d), scopeAll = arr(d.scope), scopeOff = [];
     scopeAll.forEach(function (x) { if (x.state !== "released") scopeOff.push(x); });
     var scopeList = gk.blocked ? scopeAll : scopeAll.filter(function (x) { return x.state === "released"; });
-    L.push(gk.blocked ? "尚未确认生产发布：以下为承诺台账，未上线不代表已交付。" : "以下为本次发布快照内已上线的工作项，按" + GROUPS[o.groupBy] + "分组。");
+    L.push(gk.blocked ? "尚未确认生产发布：以下为承诺台账，未上线不代表已交付。" : "以下为本次发布快照内已上线的工作项，" + GROUPS[o.groupBy] + "分组。");
     if (!scopeList.length) L.push("- 无已上线工作项（不虚构交付内容）");
     scopeList.forEach(function (x) {
       var drow = x.demandId ? dmk[x.demandId] : null;
@@ -1288,7 +1291,8 @@ import { icon } from "../core/icons.js";
       if (!rel) L.push("尚未确认成功的生产发布，运行信息不可给出。");
       else {
         L.push("- 环境与操作：" + (rel.environmentName || rel.environment) + " · " + (rel.operationName || rel.operation));
-        L.push("- 结果与覆盖：" + rel.result + " · " + (COVERAGE_NAMES[rel.coverage] || rel.coverage || "未知"));
+        L.push("- 结果与覆盖：" + (rel.result === "success" ? "成功" : rel.result === "failed" ? "失败" : "未记录")
+          + " · " + (COVERAGE_NAMES[rel.coverage] || rel.coverage || "未知"));
         L.push("- 实际发生：" + timeText(rel.occurredAt) + "　记录时间：" + timeText(rel.recordedAt));
         L.push("- 目标就绪日：" + dateText(d.targetDate) + "　延迟：" + (rel.delayDays == null ? "未设置目标日" : nz(rel.delayDays) + " 天"));
         if (o.tone !== "customer") {
@@ -1356,7 +1360,7 @@ import { icon } from "../core/icons.js";
       L.push(narrative(d, "note") || "");
     }
     heading("evidence", "证据与附件");
-    visibleEvidence(d).forEach(function (x) { L.push("- " + x.name + "：" + x.meta + (x.missing ? "（缺失）" : "")); });
+    visibleEvidence(d).forEach(function (x) { L.push("- " + x.name + "：" + evidenceMeta(x) + (x.missing ? "（缺失）" : "")); });
     if (arr(d.missing).length) {
       L.push("");
       L.push("**系统内确实没有记录的部分**");
@@ -1426,6 +1430,7 @@ import { icon } from "../core/icons.js";
     pendingFields: pendingFields,
     pendingSection: pendingSection,
     visibleEvidence: visibleEvidence,
+    evidenceMeta: evidenceMeta,
     autoText: autoText,
     narrative: narrative,
     confirmed: confirmed,

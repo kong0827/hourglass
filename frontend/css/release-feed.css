@@ -1,0 +1,64 @@
+/* css/release-feed · 只读发布记录（#/release-feed）
+   按天汇总近期成功的生产发布：发布记录 + 版本 + 上线需求摘要 + 交付报告入口。 */
+
+.rf-page{display:flex;flex-direction:column;gap:12px;max-width:2000px;margin:0 auto;width:100%;}
+.rf-toolbar{gap:10px;}
+.rf-range{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:var(--r-pill);
+  background:var(--surface);overflow:hidden;}
+.rf-range button{height:28px;padding:0 12px;border:0;background:transparent;color:var(--text-2);
+  font:inherit;font-size:12.5px;font-weight:550;cursor:pointer;white-space:nowrap;}
+.rf-range button + button{border-left:1px solid var(--border);}
+.rf-range button:hover{background:var(--surface-hover);color:var(--text);}
+.rf-range button.on{background:var(--primary-soft);color:var(--primary-fg);}
+.rf-range button:focus-visible{outline:none;box-shadow:var(--ring-focus);}
+.rf-search{display:flex;align-items:center;min-width:200px;max-width:300px;flex:0 1 300px;}
+.rf-search .inp{width:100%;height:30px;padding:0 10px;font-size:12.5px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);}
+.rf-search .inp:hover{border-color:var(--border-strong);}
+.rf-search .inp:focus{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
+
+.rf-summary{font-size:12.5px;line-height:19px;color:var(--text-3);}
+.rf-summary b{color:var(--text);font-weight:650;font-variant-numeric:tabular-nums;}
+
+.rf-feed{display:flex;flex-direction:column;gap:18px;}
+.rf-day{display:grid;grid-template-columns:84px minmax(0,1fr);gap:16px;align-items:start;}
+.rf-day-side{display:flex;flex-direction:column;gap:2px;padding-top:9px;text-align:right;}
+.rf-day-side b{font-size:13px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums;}
+.rf-day-side span{font-size:11.5px;color:var(--text-3);}
+.rf-day-side em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--text-3);}
+.rf-day-body{display:flex;flex-direction:column;gap:8px;min-width:0;
+  border-left:2px solid var(--border);padding-left:16px;}
+
+.rf-row{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);
+  transition:border-color var(--dur-fast) var(--ease-out),background var(--dur-fast) var(--ease-out);}
+.rf-row:hover{border-color:var(--border-strong);background:var(--surface-hover);}
+.rf-time{flex:0 0 auto;padding-top:1px;font-size:12px;font-weight:600;color:var(--text-3);font-variant-numeric:tabular-nums;}
+.rf-main{flex:1 1 auto;min-width:0;}
+.rf-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.rf-vname{font-size:13px;font-weight:600;color:var(--text);text-align:left;padding:0;}
+.rf-vname:hover{color:var(--primary-fg);}
+.rf-op{font-size:11.5px;color:var(--text-3);}
+.rf-meta{margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;line-height:17px;color:var(--text-3);}
+.rf-meta .mono{font-family:var(--font-mono);font-size:11.5px;color:var(--text-2);}
+.rf-projects{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rf-demands{margin-top:6px;display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12px;line-height:18px;}
+.rf-demand-n{flex:0 0 auto;font-weight:600;color:var(--text-2);}
+.rf-demand-n.muted{font-weight:400;color:var(--text-3);}
+.rf-demand-t{min-width:0;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rf-acts{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;}
+
+.rf-empty{display:flex;flex-direction:column;align-items:center;gap:6px;padding:44px 20px;text-align:center;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);}
+.rf-empty b{font-size:13px;color:var(--text);}
+.rf-empty p{margin:0;font-size:12.5px;line-height:19px;color:var(--text-3);}
+.rf-empty-acts{margin-top:6px;display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;}
+
+@media (max-width:760px){
+  .rf-day{grid-template-columns:1fr;gap:6px;}
+  .rf-day-side{flex-direction:row;align-items:baseline;gap:8px;padding:0;text-align:left;}
+  .rf-day-body{border-left:0;padding-left:0;}
+  .rf-row{flex-wrap:wrap;}
+  .rf-time{width:100%;}
+  .rf-acts{margin-left:auto;}
+}

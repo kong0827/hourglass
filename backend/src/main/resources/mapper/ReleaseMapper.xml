@@ -228,7 +228,8 @@
         WHERE x2.workspace_id = rp.workspace_id AND x2.plan_id = rp.id) AS projectNames,
       (SELECT COUNT(*) FROM version_release_plan_version x2
         WHERE x2.workspace_id = rp.workspace_id AND x2.plan_id = rp.id) AS versionCount,
-      rp.plan_no AS planNo, rp.name AS name, rp.planned_at AS plannedAt, rp.updated_at AS updatedAt,
+      rp.plan_no AS planNo, rp.name AS name, rp.planned_at AS plannedAt, rp.created_at AS createdAt,
+      rp.updated_at AS updatedAt,
       (SELECT MAX(vr.occurred_at) FROM version_release vr
         WHERE vr.workspace_id = rp.workspace_id
           AND vr.environment = 'production' AND vr.result = 'success' AND vr.operation != 'rollback'

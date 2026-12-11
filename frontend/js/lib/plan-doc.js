@@ -666,7 +666,7 @@ function secNote(d, n, view) {
 function secEvidence(d, n, view) {
   var rows = visibleEvidence(d);
   var body = rows.length ? '<div class="dl-rows">' + rows.map(function (x) {
-    return '<div class="dl-evrow"><span class="tt"><b>' + esc(x.name) + "</b><span>" + esc(x.meta) + "</span></span>"
+    return '<div class="dl-evrow"><span class="tt"><b>' + esc(x.name) + "</b><span>" + esc(DD.evidenceMeta(x)) + "</span></span>"
       + (x.missing ? badge("warn", "缺失") : badge("", "已记录"))
       + (!view.plainLinks ? '<button class="btn sm ghost" type="button" data-dl-act="goto" data-dl-view="release-plan">查看计划</button>' : "")
       + "</div>";
@@ -872,7 +872,7 @@ function markdown(d) {
   });
   Object.keys(byVer).forEach(function (k) {
     L.push("");
-    L.push("**" + k + "**（" + byVer[k].length + " 项，按" + GROUPS[o.groupBy] + "分组）");
+    L.push("**" + k + "**（" + byVer[k].length + " 项，" + GROUPS[o.groupBy] + "分组）");
     byVer[k].forEach(function (x) {
       var meta = [x.ref || itemNo(x), typeName(x), x.demandTitle || (x.demandId ? demandNo(x) : "未关联需求"),
         o.tone === "customer" ? "" : x.owner].filter(Boolean).join(" · ");
@@ -979,7 +979,7 @@ function markdown(d) {
   if (idx.internal) { heading("internal", "内部备注（不对外）"); L.push(narrative(d, "internal") || "（未填写）"); }
   if (idx.note) { heading("note", "补充说明"); L.push(narrative(d, "note") || ""); }
   heading("evidence", "证据与附件");
-  visibleEvidence(d).forEach(function (x) { L.push("- " + x.name + "：" + x.meta + (x.missing ? "（缺失）" : "")); });
+  visibleEvidence(d).forEach(function (x) { L.push("- " + x.name + "：" + DD.evidenceMeta(x) + (x.missing ? "（缺失）" : "")); });
   if (arr(d.missing).length) {
     L.push("");
     L.push("**系统内确实没有记录的部分**");

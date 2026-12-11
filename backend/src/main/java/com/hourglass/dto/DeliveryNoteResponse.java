@@ -421,6 +421,9 @@ public class DeliveryNoteResponse {
     public static class EvidenceRow {
         private String name;
         private String meta;
+        /** 发布记录的实际发生时间：UTC，由前端按读者时区格式化 */
+        @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'")
+        private LocalDateTime occurredAt;
         private String icon;
         /** ok / warn / plum / "" */
         private String color;

@@ -518,11 +518,11 @@
       projectNames: "流程引擎", versionNames: "1.2 权限改造",
       plannedAt: shift(3) + "T20:00:00", status: "ready", environment: "production", coverage: "full",
       plannedTaskIds: ["K1", "K2", "K7", "K8", "K9", "K11"], plannedDemandIds: ["D1"], revision: 3 },
-    { id: "P2", planNo: 13, reqId: "R2", versionId: "V7", versionCount: 1, releasedVersionCount: 0,
+    { id: "P2", planNo: 13, reqId: "R2", versionId: "V7", versionIds: ["V7"], versionCount: 1, releasedVersionCount: 0,
       projectNames: "结算改造", versionNames: "2.0 结算升级",
       plannedAt: shift(-1) + "T09:30:00", status: "ready", environment: "production", coverage: "partial",
       plannedTaskIds: [], plannedDemandIds: [], revision: 1 },
-    { id: "P3", planNo: 14, reqId: "R1", versionId: "V2", versionCount: 1, releasedVersionCount: 0,
+    { id: "P3", planNo: 14, reqId: "R1", versionId: "V2", versionIds: ["V2"], versionCount: 1, releasedVersionCount: 0,
       projectNames: "流程引擎", versionNames: "1.3 权限收官",
       plannedAt: shift(10) + "T14:00:00", status: "draft", environment: "staging", coverage: "unknown",
       plannedTaskIds: [], plannedDemandIds: [], revision: 0 },
@@ -530,7 +530,12 @@
     { id: "P4", planNo: 15, reqId: "R1", versionId: "V1", versionIds: ["V1", "V2", "V7"], versionCount: 3, releasedVersionCount: 0,
       projectNames: "流程引擎 / 结算改造", versionNames: "1.2 权限改造 / 1.3 权限收官 / 2.0 结算升级",
       plannedAt: shift(21) + "T10:00:00", status: "draft", environment: "production", coverage: "unknown",
-      plannedTaskIds: [], plannedDemandIds: [], revision: 0 }
+      plannedTaskIds: [], plannedDemandIds: [], revision: 0 },
+    { id: "P5", planNo: 11, reqId: "R1", versionId: "V2", versionIds: ["V2"], versionCount: 1, releasedVersionCount: 1,
+      projectNames: "流程引擎", versionNames: "1.3 权限收官",
+      plannedAt: shift(-8) + "T20:00:00", status: "completed", completedAt: shift(-2) + "T18:00:00",
+      updatedAt: shift(-2) + "T18:00:00", environment: "production", coverage: "full",
+      plannedTaskIds: [], plannedDemandIds: [], revision: 4 }
   ];
   var releaseRecords = [
     { id: "RR1", releaseNo: 11, reqId: "R1", versionId: "V1", versionName: "1.2 权限改造", planId: "P1",

@@ -421,12 +421,19 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 /* ===== 发布计划列表（原型 plan-list-1440）：KPI 四卡、环境点、就绪检查胶囊 ===== */
 .pl-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-2);margin-bottom:10px;}
 .pl-kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:10px 14px;min-height:88px;gap:3px;justify-content:flex-start;}
+button.pl-kpi{font:inherit;color:inherit;text-align:left;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out);}
+button.pl-kpi:hover{border-color:var(--border-strong);box-shadow:var(--shadow-sm);}
+button.pl-kpi:focus-visible{outline:none;border-color:var(--primary);box-shadow:var(--ring-focus);}
 .pl-kpi b{font-size:22px;line-height:1.15;font-weight:650;}
 .pl-kpi .pl-kpi-label{font-size:12px;color:var(--text-2);}
 .pl-kpi .pl-kpi-sub{font-size:11px;color:var(--text-3);}
 .pl-table .pl-win{font-variant-numeric:tabular-nums;}
 .pl-table .pl-actual{color:var(--success-fg);font-variant-numeric:tabular-nums;}
 .pl-table .pl-pill .dot{width:5px;height:5px;}
+/* 月份组头：跨列一行，标签左、份数右，避免日期组与数据行抢视觉 */
+.pl-table .pl-group-row td{padding:7px 12px;background:var(--surface-2);border-top:1px solid var(--border);border-bottom:0;position:static;box-shadow:none;}
+.pl-table .pl-group-row .pl-group-label{font-size:12px;font-weight:600;color:var(--text-2);letter-spacing:.02em;}
+.pl-table .pl-group-row .pl-group-count{margin-left:8px;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums;}
 @media (max-width:1100px){
   .pl-kpis{grid-template-columns:repeat(2,minmax(0,1fr));}
 }
@@ -446,6 +453,10 @@ a.rel-plan-row:hover .rp-go svg{transform:translateX(2px);}
 [data-layout="mobile"] .pl-table td[data-l="操作"]::before{display:none;}
 [data-layout="mobile"] .pl-table td[data-l="操作"]{margin-top:2px;}
 [data-layout="mobile"] .pl-table td[data-l="操作"] .rel-empty-acts{justify-content:flex-end;}
+/* 月份组头在卡片档位仍作为整行分隔，不参与两列卡片网格 */
+[data-layout="mobile"] .pl-table tbody tr.pl-group-row{display:block;padding:8px 12px;background:var(--surface-2);}
+[data-layout="mobile"] .pl-table .pl-group-row td{display:block;padding:0;}
+[data-layout="mobile"] .pl-table .pl-group-row td::before{display:none;}
 /* 环境与状态统一用「淡底深字 + 圆点」胶囊（原型 11-27）：颜色只作辅助，文案本身可区分 */
 .rel-env{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:var(--r-pill);background:var(--surface-sunken);font-size:11.5px;font-weight:550;color:var(--text-3);white-space:nowrap;}
 .rel-env::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto;}

@@ -74,9 +74,10 @@ var VIEWS = {
   projects: { title:"项目", sub:"项目集下的项目与全局健康度", enter:lazyEnter("projects", "enterProjectsView") },
   phase:    { title:"版本", sub:"版本计划、工作项范围与交付情况", enter:lazyEnter("phase", "enterPhaseView") },
   version:  { title:"版本详情", sub:"计划与实际、工时构成与发布记录", enter:lazyEnter("version", "enterVersionView") },
-  "set-versions": { title:"项目集版本", sub:"一条版本覆盖多个项目；一次生产发布一条记录", enter:lazyEnter("set-versions", "enterSetVersionsView") },
+  "set-versions": { title:"版本总览", sub:"一条版本覆盖多个项目；一次生产发布一条记录", enter:lazyEnter("set-versions", "enterSetVersionsView") },
+  "release-feed": { title:"发布记录", sub:"成功的生产发布 · 需求摘要与交付报告", enter:lazyEnter("release-feed", "enterReleaseFeedView") },
   "version-guide": { title:"版本与发布引导", sub:"项目多时怎么建版本、排先后、选计划和推动进展", enter:lazyEnter("version-guide", "enterVersionGuideView") },
-  record:   { title:"记录发布", sub:"记录已经发生的发布事实；与计划不符会要求写偏差理由", enter:lazyEnter("record", "enterRecordView") },
+  record:   { title:"记录一次发布", sub:"记录已经发生的发布事实；与计划不符会要求写偏差理由", enter:lazyEnter("record", "enterRecordView") },
   release:  { title:"发布计划", sub:"跨项目统一排期；计划存意图，实际结果以发布记录为准", enter:lazyEnter("release", "enterReleaseView") },
   "plan-wizard": { title:"新建发布计划", sub:"计划描述「打算什么时候、交付哪些内容」；实际交付以发布记录为准", enter:lazyEnter("plan-wizard", "enterPlanWizardView") },
   delivery: { title:"交付报告", sub:"面向使用方的变更说明", enter:lazyEnter("delivery", "enterDeliveryView") },
@@ -101,7 +102,7 @@ var VIEWS = {
 /* 视图 → 侧栏一级入口。多个视图共用一个入口时，靠页内子导航切换 */
 var NAV_OF = {
   mine:"mine", reminders:"reminders", catchup:"mine", review:"review", messages:"messages",
-  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
+  demands:"demands", projects:"projects", portfolio:"projects", project:"projects", phase:"phase", "set-versions":"phase", "release-feed":"phase", "version-guide":"phase", version:"phase", record:"phase", release:"phase", "plan-wizard":"phase", delivery:"phase",
   board:"workitems", list:"workitems", tree:"workitems", chain:"workitems", calendar:"workitems", gantt:"workitems", workcolumn:"workitems", canceled:"workitems",
   requirements:"requirements", dochistory:"requirements", testcases:"testcases", branches:"branches",
   analysis:"insight", report:"insight", investment:"insight",
@@ -151,7 +152,7 @@ var SUBNAV_PARENT = { project:"projects", workcolumn:"board", canceled:"board" }
 /* 移动端「更多视图」的分组顺序，与侧栏保持一致 */
 var NAV_GROUPS = [
   { title:"我的", items:[["mine","我的工作"],["reminders","我的提醒"],["review","周回顾"]] },
-  { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本"],["delivery","交付报告"]] },
+  { title:"规划", items:[["demands","需求池"],["portfolio","组合概览"],["phase","版本总览"],["release","发布计划"],["release-feed","发布记录"]] },
   { title:"交付", items:[["requirements","文档"],["testcases","测试"],["branches","分支"]] },
   { title:"分析", items:[["insight","洞察"],["investment","投入"],["workload","风险与负载"]] },
   { title:"", items:[["settings","设置"]] }
@@ -160,7 +161,7 @@ var TAB_OF = {
   mine: "mine", reminders: "mine", catchup: "mine", review: "mine",
   board: "board", list: "board", calendar: "board", gantt: "board", branches: "projects", workcolumn: "board", canceled: "board",
   projects: "projects", requirements: "projects", dochistory: "projects", demands: "projects", testcases: "projects",
-  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
+  portfolio: "projects", project: "projects", phase: "projects", "set-versions": "projects", "release-feed": "projects", "version-guide": "projects", version: "projects", delivery: "projects",
   messages: "messages",
   settings: "me", profile: "me"
 };

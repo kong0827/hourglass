@@ -18,6 +18,8 @@ public class CrossProjectVersionRow {
     private LocalDate targetDate;
     private LocalDateTime releasedAt;
     private LocalDateTime updatedAt;
+    /** 创建时间：集级版本列表默认按它倒序，编辑版本不改变位置 */
+    private LocalDateTime createdAt;
     /** 项目负责人显示名：版本本身没有负责人字段，列表沿用所属项目负责人。 */
     private String ownerName;
     private Integer taskCount;

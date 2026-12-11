@@ -106,9 +106,11 @@ function emptyState(msg){
 /* #/release 无参数：跨项目发布计划列表（独立菜单入口）。
    计划存意图——什么时候发哪些版本；实际结果以发布记录为准。 */
 var planListCache = null, planListSeq = 0;
-/* 默认看未来 90 天：与原型一致；已完成/已取消与未定时间保留，避免历史与风险被时间窗藏掉 */
-var planListState = { scope:"all", status:"all", env:"", time:"next90", q:"", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
-var PLAN_TIME_DEFAULT = "next90";
+/* 默认全部时间：与版本总览、交付报告的计划清单同一口径，历史计划不被窗口藏掉。
+   排序默认创建时间倒序：编辑计划不会改变位置，顺序稳定；计划日排序可在工具条切。 */
+var planListState = { scope:"all", status:"all", env:"", time:"all", q:"", sort:"created_desc", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
+var PLAN_TIME_DEFAULT = "all";
+var PLAN_SORT_DEFAULT = "created_desc";
 
 function enterNoParamView(){
   destroy();
@@ -219,14 +221,21 @@ function planFiltered(scoped){
     if(planListState.env && r.environment !== planListState.env) return false;
     /* 从某个版本点「全部发布计划」进来时只看覆盖该版本的计划 */
     if(planListState.versionId && splitList(r.versionIds).indexOf(planListState.versionId) === -1) return false;
-    if(planListState.time !== "all"){
+    if(planListState.time === "done30"){
+      if(r.status !== "completed" || !planTimeIn(r.completedAt || r.updatedAt, now - 30 * day, now)) return false;
+    }else if(planListState.time === "next30" || planListState.time === "next90"){
+      if(planClosed(r)) return false;
+      if(r.plannedAt){
+        var t = new Date(r.plannedAt).getTime();
+        var span = (planListState.time === "next30" ? 30 : 90) * day;
+        if(!isNaN(t) && (t < now || t > now + span)) return false;
+      }
+    }else if(planListState.time !== "all"){
       /* 已收口计划按历史保留；未定时间的计划不因时间窗消失（否则新建草稿会看不见） */
       var closed = r.status === "completed" || r.status === "canceled";
       if(!closed && r.plannedAt){
         var t = new Date(r.plannedAt).getTime();
         if(!isNaN(t)){
-          if(planListState.time === "next30" && t > now + 30 * day) return false;
-          if(planListState.time === "next90" && t > now + 90 * day) return false;
           if(planListState.time === "last30" && !planTimeIn(r.plannedAt, now - 30 * day, now)) return false;
           if(planListState.time === "quarter" && !planTimeIn(r.plannedAt, now - 90 * day, now + 90 * day)) return false;
         }
@@ -240,14 +249,65 @@ function planFiltered(scoped){
     return true;
   });
 }
-/* 列表与导出共用同一份可见行，避免「看到的」和「导出的」口径不一致 */
+function planClosed(r){ return r.status === "completed" || r.status === "canceled"; }
+/* 排序维度与方向：创建时间 / 计划日，两个维度都支持正反 */
+function planSortMeta(){
+  var sort = planListState.sort || PLAN_SORT_DEFAULT;
+  var field = sort.indexOf("created") === 0 ? "createdAt" : "plannedAt";
+  var dir = sort === "created_asc" || sort === "planned_asc" ? 1 : -1;
+  return { field:field, dir:dir, byCreated:field === "createdAt" };
+}
+/* 列表与导出共用同一份可见行，避免「看到的」和「导出的」口径不一致。
+   已收口（已完成/已取消）全局沉底；主键为空值始终排最后；同值时按创建时间倒序稳定兜底。 */
 function visiblePlanRows(){
-  return planFiltered(planScoped(planListCache || [])).sort(function(a, b){
-    var ao = a.status === "completed" || a.status === "canceled" ? 1 : 0;
-    var bo = b.status === "completed" || b.status === "canceled" ? 1 : 0;
+  var meta = planSortMeta();
+  return planFiltered(planScoped(planListCache || [])).slice().sort(function(a, b){
+    var ao = planClosed(a) ? 1 : 0, bo = planClosed(b) ? 1 : 0;
     if(ao !== bo) return ao - bo;
-    return String(a.plannedAt || "9999").localeCompare(String(b.plannedAt || "9999"));
+    var ca = String(a[meta.field] || ""), cb = String(b[meta.field] || "");
+    if(!ca && cb) return 1;
+    if(ca && !cb) return -1;
+    if(ca !== cb) return ca < cb ? -meta.dir : meta.dir;
+    var da = String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+    if(da) return da;
+    return String(b.id || "").localeCompare(String(a.id || ""));
   });
+}
+function planMonthOf(iso){
+  if(!iso) return null;
+  var d = new Date(iso);
+  if(isNaN(d.getTime())) return null;
+  return d.getFullYear() * 100 + d.getMonth() + 1;
+}
+/* 月份组头跟随当前排序维度：按创建时间排序就分「创建月」，按计划日排序就分「计划月」。
+   已收口统一归到「已收口」组，不按日期再拆。 */
+function planGroupedRowsHTML(rows, now){
+  var meta = planSortMeta();
+  var keyOf = function(r){
+    if(planClosed(r)) return "closed";
+    var m = planMonthOf(r[meta.field]);
+    return m == null ? "none" : String(m);
+  };
+  var labels = {}, counts = {};
+  rows.forEach(function(r){
+    var k = keyOf(r);
+    counts[k] = (counts[k] || 0) + 1;
+    if(labels[k]) return;
+    if(k === "closed") labels[k] = "已收口";
+    else if(k === "none") labels[k] = meta.byCreated ? "更早" : "未定时间";
+    else labels[k] = Math.floor(Number(k) / 100) + "年" + (Number(k) % 100) + "月";
+  });
+  var html = "", last = null;
+  rows.forEach(function(r){
+    var k = keyOf(r);
+    if(k !== last){
+      last = k;
+      html += '<tr class="pl-group-row"><td colspan="8"><span class="pl-group-label">' + esc(labels[k])
+        + '</span><span class="pl-group-count">' + counts[k] + ' 份</span></td></tr>';
+    }
+    html += planRowHTML(r, now);
+  });
+  return html;
 }
 function planCheckText(r){
   if(r.status === "draft") return "未检查";
@@ -368,18 +428,19 @@ function planKpis(scoped){
   scoped.forEach(function(r){
     if(r.status === "ready") ready++;
     if(r.status === "draft") draft++;
-    if(r.status === "completed" && r.updatedAt && planTimeIn(r.updatedAt, now - 30 * day, now)) done30++;
+    if(r.status === "completed" && planTimeIn(r.completedAt || r.updatedAt, now - 30 * day, now)) done30++;
     if(r.status !== "completed" && r.status !== "canceled" && planTimeIn(r.plannedAt, now, now + 30 * day)) next30++;
   });
   /* 原型四张卡：指标名在上、数字居中、一句口径在下 */
   return [
-    [ready, "就绪待执行", "到计划窗口后执行并记录"],
-    [next30, "30 天内窗口", "按计划时间排序"],
-    [draft, "草稿待完善", "通过就绪检查后才能执行"],
-    [done30, "近 30 天已完成", "由发布记录自动收口"]
+    [ready, "就绪待执行", "到计划窗口后执行并记录", "ready"],
+    [next30, "30 天内窗口", "按计划窗口统计", "next30"],
+    [draft, "草稿待完善", "通过就绪检查后才能执行", "draft"],
+    [done30, "近 30 天已完成", "按计划收口时间统计", "done30"]
   ].map(function(k){
-    return '<div class="pcell pl-kpi"><span class="pl-kpi-label">' + k[1] + '</span><b>' + k[0] + '</b>'
-      + '<span class="pl-kpi-sub">' + k[2] + '</span></div>';
+    return '<button type="button" class="pcell pl-kpi" data-pl-kpi="' + k[3] + '" title="点击按此条件筛选计划">'
+      + '<span class="pl-kpi-label">' + k[1] + '</span><b>' + k[0] + '</b>'
+      + '<span class="pl-kpi-sub">' + k[2] + '</span></button>';
   }).join("");
 }
 function planListUpdatedAt(rows){
@@ -443,6 +504,9 @@ function renderPlanList(){
   var timeOpt = function(v, label){
     return '<option value="' + v + '"' + (planListState.time === v ? " selected" : "") + '>' + label + '</option>';
   };
+  var sortOpt = function(v, label){
+    return '<option value="' + v + '"' + (planListState.sort === v ? " selected" : "") + '>' + label + '</option>';
+  };
   host.innerHTML = '<div class="release-page">'
     + '<div class="pl-kpis">' + planKpis(scoped) + '</div>'
     + '<div class="panel">'
@@ -456,14 +520,17 @@ function renderPlanList(){
     + '<label class="phase-filter">环境<select class="mini-select" data-rel-list-env aria-label="环境">'
     + envOpt("", "全部环境") + envOpt("production", "生产") + envOpt("staging", "预发布") + envOpt("test", "测试") + '</select></label>'
     + '<label class="phase-filter">时间<select class="mini-select" data-rel-list-time aria-label="计划窗口">'
-    + timeOpt("all", "全部时间") + timeOpt("next30", "未来 30 天") + timeOpt("next90", "未来 90 天") + timeOpt("last30", "近 30 天") + timeOpt("quarter", "前后 3 个月") + '</select></label>'
+    + timeOpt("all", "全部时间") + timeOpt("next30", "未来 30 天") + timeOpt("next90", "未来 90 天") + timeOpt("last30", "近 30 天") + timeOpt("done30", "近 30 天完成") + timeOpt("quarter", "前后 3 个月") + '</select></label>'
+    + '<label class="phase-filter">排序<select class="mini-select" data-rel-list-sort aria-label="排序方式">'
+    + sortOpt("created_desc", "创建时间（新→旧）") + sortOpt("created_asc", "创建时间（旧→新）")
+    + sortOpt("planned_asc", "计划日（近→远）") + sortOpt("planned_desc", "计划日（远→近）") + '</select></label>'
     + '<input class="phase-filter-input" type="search" data-rel-list-q value="' + esc(planListState.q) + '" placeholder="搜索计划、项目或版本" aria-label="搜索发布计划">'
     + '<span class="phase-tbl-count">' + filtered.length + ' / ' + scoped.length + ' 份计划</span>'
     + '</div>'
     + (filtered.length
       ? '<div class="tbl-wrap phase-tbl-wrap pl-table-wrap"><table class="phase-tbl pl-table"><thead><tr>'
         + '<th>计划</th><th>覆盖版本</th><th>环境</th><th>计划窗口</th><th>就绪检查</th><th>执行人</th><th>状态</th><th>操作</th>'
-        + '</tr></thead><tbody>' + filtered.map(function(r){ return planRowHTML(r, now); }).join("") + '</tbody></table></div>'
+        + '</tr></thead><tbody>' + planGroupedRowsHTML(filtered, now) + '</tbody></table></div>'
       : (planListState.versionId
         ? '<div class="allv-empty">这个版本还没有发布计划。</div>'
           + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm primary" type="button" data-rel-list-ver-new>去版本页新建计划</button>'
@@ -476,6 +543,15 @@ function renderPlanList(){
   wirePlanList();
 }
 function wirePlanList(){
+  host.querySelectorAll("[data-pl-kpi]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var k = b.dataset.plKpi;
+      if(k === "ready" || k === "draft"){ planListState.status = k; planListState.time = "all"; }
+      else if(k === "next30"){ planListState.status = "all"; planListState.time = "next30"; }
+      else { planListState.status = "completed"; planListState.time = "done30"; }
+      renderPlanList();
+    });
+  });
   var scope = host.querySelector("[data-rel-list-scope]");
   if(scope){
     scope.addEventListener("change", function(){ planListState.scope = scope.value || "all"; renderPlanList(); });
@@ -485,6 +561,8 @@ function wirePlanList(){
   if(env) env.addEventListener("change", function(){ planListState.env = env.value; renderPlanList(); });
   var time = host.querySelector("[data-rel-list-time]");
   if(time) time.addEventListener("change", function(){ planListState.time = time.value || "all"; renderPlanList(); });
+  var sort = host.querySelector("[data-rel-list-sort]");
+  if(sort) sort.addEventListener("change", function(){ planListState.sort = sort.value || PLAN_SORT_DEFAULT; renderPlanList(); });
   host.querySelectorAll("[data-rel-list-status]").forEach(function(b){
     b.addEventListener("click", function(){ planListState.status = b.dataset.relListStatus; renderPlanList(); });
   });
@@ -499,7 +577,7 @@ function wirePlanList(){
   var reset = host.querySelector("[data-rel-list-reset]");
   if(reset) reset.addEventListener("click", function(){
     var hadVersion = !!planListState.versionId;
-    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
+    planListState = { scope:"all", status:"all", env:"", time:PLAN_TIME_DEFAULT, q:"", sort:PLAN_SORT_DEFAULT, versionId:"", versionName:"", versionReqId:"", versionFrom:"", versionSet:"" };
     if(hadVersion){ try{ history.replaceState(null, "", "#/release"); }catch(e){ /* file:// 等受限环境 */ } }
     renderPlanList();
   });

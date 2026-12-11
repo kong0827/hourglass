@@ -26,6 +26,14 @@ import { buildUnitIndex, emptyUnitIndex, loadRepos } from "../lib/release-units.
 
 /* datetime-local 按分钟记录：秒级差异既不可读，也会让未改动的计划被误判为有草稿 */
 function localMinute(s){ var text = localDatetime(s); return text ? text.slice(0, 16) : text; }
+function releaseResultName(result){ return result === "success" ? "成功" : result === "failed" ? "失败" : "结果未记录"; }
+function releaseDelayText(minutes){
+  var m = Math.abs(Number(minutes) || 0);
+  if(m < 60) return m + " 分钟";
+  if(m < 1440){ var h = Math.floor(m / 60), rest = m % 60; return h + " 小时" + (rest ? " " + rest + " 分钟" : ""); }
+  var d = Math.floor(m / 1440), hours = Math.round((m % 1440) / 60);
+  return d + " 天" + (hours ? " " + hours + " 小时" : "");
+}
 
 /* 有发布事实即算已发布：正式记录的当前生效/部分/回滚/覆盖未知，或人工补录 */
 function taskIsPublished(t){
@@ -523,6 +531,15 @@ function vlistFiltered(rows){
   out.sort(function(a, b){
     if(listUi.sort === "name") return String(a.versionName || "").localeCompare(String(b.versionName || ""), "zh");
     if(listUi.sort === "target") return vlistCmpDue(a, b) || String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    if(listUi.sort === "release"){
+      var pa = Number(a.productionSuccessCount) > 0 ? 1 : 0;
+      var pb = Number(b.productionSuccessCount) > 0 ? 1 : 0;
+      if(pa !== pb) return pb - pa;
+      var da = String(a.latestReleaseDate || a.releasedAt || "");
+      var db = String(b.latestReleaseDate || b.releasedAt || "");
+      if(da !== db) return db.localeCompare(da);
+      return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+    }
     if(listUi.sort === "updated") return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
     return vlistCmpSmart(a, b);
   });
@@ -627,7 +644,7 @@ function vlistAnalysisMenuHTML(){
 function vlistToolbarHTML(){
   var chevron = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 8l3-3.5"/></svg>';
   var statuses = [["all", "全部"], ["active", "进行中"], ["planned", "计划中"], ["partial", "部分发布"], ["released", "已发布"], ["closed", "已关闭"], ["canceled", "已取消"]];
-  var sorts = [["smart", "待处理优先"], ["target", "计划发布日"], ["updated", "最近更新"], ["name", "按名称"]];
+  var sorts = [["smart", "待处理优先"], ["target", "计划发布日"], ["release", "实际发布日期"], ["updated", "最近更新"], ["name", "按名称"]];
   return '<div class="vlist-bar">'
     + '<span class="vlist-scope-select">范围'
     + '<select data-vlist-scope aria-label="版本范围">' + vlistScopeSelectOptions() + '</select></span>'
@@ -670,8 +687,9 @@ function vlistReleaseHTML(r){
   var prod = r.productionSuccessCount || 0, stage = r.stagingSuccessCount || 0;
   if(vlistStatusKey(r) === "partial"){
     var covN = vlistCov(r).length, covRel = vlistCovDone(r);
-    return '<div class="vlist-rel">已发布 ' + covRel + '/' + covN + ' 个项目</div>'
-      + '<div class="vlist-sub is-warn">还有 ' + (covN - covRel) + ' 个项目未发布</div>';
+    var pendingNames = vlistCov(r).filter(function(c){ return !c.released; }).map(function(c){ return c.projectName || c.projectId; }).filter(Boolean);
+    return '<div class="vlist-rel">整个版本已发布 ' + covRel + '/' + covN + ' 个项目</div>'
+      + '<div class="vlist-sub is-warn" title="未发布项目：' + esc(pendingNames.join("、")) + '">未发布：' + esc(pendingNames.join("、") || ((covN - covRel) + " 个项目")) + '</div>';
   }
   if(prod > 0){
     var d = vlistMD(r.latestReleaseDate || r.releasedAt || r.targetDate);
@@ -3790,7 +3808,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var actMs = a.occurredAt ? new Date(a.occurredAt).getTime() : NaN;
     var timeDiff = !a.occurredAt ? "未填写"
       : isNaN(planMs) ? "计划未定时间"
-      : (function(){ var m = Math.round((actMs - planMs) / 60000); return m === 0 ? "" : (m > 0 ? "晚 " + m + " 分钟" : "早 " + (-m) + " 分钟"); })();
+      : (function(){ var m = Math.round((actMs - planMs) / 60000); return m === 0 ? "" : (m > 0 ? "晚 " : "早 ") + releaseDelayText(m); })();
     cmp("发生时间", p.plannedAt ? fmtReleaseTime(p.plannedAt).slice(0, 16) : "时间未定", a.occurredAt ? fmtReleaseTime(a.occurredAt).slice(0, 16) : "未填写", timeDiff, !isNaN(planMs) && planMs <= Date.now() ? "occurredAt" : "");
     cmp("环境", releaseEnvironmentName(p.environment || "production"), releaseEnvironmentName(a.environment), (p.environment || "production") !== a.environment ? "不同" : "", "environment");
     cmp("覆盖范围", coverageName(p.coverage || "full"), coverageName(a.coverage), (p.coverage || "full") !== a.coverage ? "不同" : "", "coverage");
@@ -4818,11 +4836,11 @@ export function mountReleaseWorkspace(pageHost, opts){
       if(list.length){
         var record = list.find(function(r){ return identical(r, old.body); });
         if(!record){ recoveryMessage = "旧键已有记录但无法验证上下文一致；请求保留，禁止新建或重试，请核对历史。"; return true; }
-        recoveredRecord = record; recoveryMessage = "已找回同一次正式记录 " + (releaseNoText(record.releaseNo) || "#" + record.id) + "（" + record.result + "），不会创建重复事件。";
+        recoveredRecord = record; recoveryMessage = "已确认上次发布保存为 " + (releaseNoText(record.releaseNo) || "#" + record.id) + "（" + releaseResultName(record.result) + "），不会重复记录。";
         if(persist(null, old.body.idempotencyKey) && current()){ invalidateVersionCache(reqId); reloadFilteredViews(); }
         return true;
       }
-      recoveryMessage = old.rejection ? "服务端已明确拒绝：" + old.rejection + "。可显式重置后重新预览。" : "尚未找到旧键记录；仅允许使用原完整请求和原键重试。";
+      recoveryMessage = old.rejection ? "上次发布未保存：" + old.rejection + "。确认后可放弃这次请求，再重新填写。" : "暂时没有查到保存结果；为避免重复发布，只能按上次填写的内容重试。";
       retryAllowed = !old.rejection; resetAllowed = !!old.rejection; return true;
     });
   }
@@ -6030,8 +6048,8 @@ export function mountReleaseWorkspace(pageHost, opts){
       + stepsHTML()
       + banner
       + publishNotice
-      + (recoveryMessage || storageError ? '<section class="release-section"><h3>请求恢复</h3><p class="release-text">' + esc(storageError || recoveryMessage) + '</p>' + (recoveredRecord ? releaseRecordHTML(recoveredRecord) : '') + '</section>' : '')
-      + (pending ? '<section class="release-section"><h3>原请求待确认</h3><p class="hint">键：' + esc(pending.body.idempotencyKey) + ' · ' + esc(releaseEnvironmentName(pending.body.environment)) + ' · ' + esc(releaseOperationName(pending.body.operation)) + ' · ' + esc(fmtReleaseTime(pending.body.occurredAt)) + ' · 明确选择 ' + esc(pending.body.actualTaskIds.length) + ' 项</p><button class="btn sm" data-release-reconcile type="button">查询原键</button> ' + (mayPublish ? '<button class="btn sm primary" data-release-retry type="button">重试原完整请求 / 原键</button> ' : '') + (pending.rejection ? '<button class="btn sm danger" data-release-reset type="button">明确重置已拒绝请求</button>' : '') + '</section>' : '')
+      + (recoveryMessage || storageError ? '<section class="release-section"><h3>上次发布结果确认</h3><p class="release-text">' + esc(storageError || recoveryMessage) + '</p>' + (recoveredRecord ? releaseRecordHTML(recoveredRecord) : '') + '</section>' : '')
+      + (pending ? '<section class="release-section"><h3>上次发布尚未确认</h3><p class="hint">请求标识：' + esc(pending.body.idempotencyKey) + ' · ' + esc(releaseEnvironmentName(pending.body.environment)) + ' · ' + esc(releaseOperationName(pending.body.operation)) + ' · ' + esc(fmtReleaseTime(pending.body.occurredAt)) + ' · 选择 ' + esc(pending.body.actualTaskIds.length) + ' 项</p><button class="btn sm" data-release-reconcile type="button">查询是否已记录</button> ' + (mayPublish ? '<button class="btn sm primary" data-release-retry type="button">按原内容重试</button> ' : '') + (pending.rejection ? '<button class="btn sm danger" data-release-reset type="button">放弃已拒绝的请求</button>' : '') + '</section>' : '')
       + '<div class="release-panel" id="release-panel-plan" data-release-panel="plan"' + (activeTab === "plan" ? '' : ' hidden') + '>' + planSection + '</div>'
       + (mayPublish ? '<div class="release-panel" id="release-panel-actual" data-release-panel="actual"' + (activeTab === "actual" ? '' : ' hidden') + '>' + actualSection + '</div>' : '')
       + '<div class="release-panel" id="release-panel-history" data-release-panel="history"' + (activeTab === "history" ? '' : ' hidden') + '>' + historySection + versionLogSection + contentSection + '</div>';
@@ -6269,7 +6287,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var sent = pending, body = sent.body;
     setBusy(true); error("", "actual");
     API.post(base + "/release", body).then(function(record){
-      recoveredRecord = record; recoveryMessage = "已记录正式事件 " + (releaseNoText(record.releaseNo) || "#" + record.id) + "（" + record.result + "）。";
+      recoveredRecord = record; recoveryMessage = "发布已保存为 " + (releaseNoText(record.releaseNo) || "#" + record.id) + "（" + releaseResultName(record.result) + "）。";
       persist(null, body.idempotencyKey); retryAllowed = false;
       if(!current()) return;
       setBusy(false); invalidatePreview(); invalidateVersionCache(reqId); notifyDeliveryChanged(reqId); reloadFilteredViews();
@@ -6278,8 +6296,8 @@ export function mountReleaseWorkspace(pageHost, opts){
       toast("已记录" + releaseEnvironmentName(record.environment) + " · " + releaseOperationName(record.operation) + " · " + (record.result === "success" ? "成功" : "失败"), "fs"); render(); load();
     }).catch(function(ex){
       /* 409 / 参数或权限拒绝是已知未接受；其余响应（含超时、非 JSON、5xx）仍可能已落库。 */
-      if([400, 403, 404, 409, 422].indexOf(ex.code) !== -1){ sent.rejection = ex.message || "服务端明确拒绝"; persist(sent, body.idempotencyKey); retryAllowed = false; recoveryMessage = "请求已明确拒绝，请先查询原键，再显式重置后重新预览。"; }
-      else { retryAllowed = false; recoveryMessage = "响应不确定；完整原请求与原键已保留。必须先查询原键，不会自动创建新事件。"; }
+      if([400, 403, 404, 409, 422].indexOf(ex.code) !== -1){ sent.rejection = ex.message || "服务端明确拒绝"; persist(sent, body.idempotencyKey); retryAllowed = false; recoveryMessage = "上次发布未保存。请先查询保存结果；确认未记录后，可放弃这次请求并重新填写。"; }
+      else { retryAllowed = false; recoveryMessage = "暂时无法确认是否保存成功；上次填写的内容已保留。请先查询是否已记录，系统不会自动重复发布。"; }
       if(current()){ setBusy(false); render(); error(recoveryMessage + " " + (ex.message || "")); }
     });
   }
@@ -6287,7 +6305,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     var a = actualDraft;
     var refs = records.filter(function(r){ return r.environment === a.environment && r.operation !== "rollback" && (a.operation === "rollback" ? r.result === "success" : r.result === "failed" || r.result === "success"); });
     var select = layer.querySelector('[data-release-relatedReleaseId]');
-    if(select) select.innerHTML = options([["", "请选择（回滚必填）"]].concat(refs.map(function(r){ return [r.id, (releaseNoText(r.releaseNo) || "#" + r.id) + " · " + r.result + " · " + releaseOperationName(r.operation) + " · " + fmtReleaseTime(r.occurredAt)]; })), a.relatedReleaseId);
+    if(select) select.innerHTML = options([["", "请选择（回滚必填）"]].concat(refs.map(function(r){ return [r.id, (releaseNoText(r.releaseNo) || "#" + r.id) + " · " + releaseResultName(r.result) + " · " + releaseOperationName(r.operation) + " · " + fmtReleaseTime(r.occurredAt)]; })), a.relatedReleaseId);
     var planSelect = layer.querySelector('[data-release-planId]');
     if(planSelect) planSelect.innerHTML = actualPlanOptions(a);
     var pick = layer.querySelector('[data-actual-picker]');

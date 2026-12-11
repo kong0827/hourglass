@@ -134,7 +134,9 @@ const LAZY_VIEWS = ["gantt", "projects", "requirements", "review", "analysis", "
   "version-guide",
   /* set-versions 顶层 var state = {setId,…}：平铺会在 core/state 之后重新赋值，
      全局筛选状态整个被换掉（列表页读 state.owners 直接抛错） */
-  "set-versions"];
+  "set-versions",
+  /* release-feed 顶层也有 state / versions / seq 等通用名，且由 router 的 loadView 懒加载 */
+  "release-feed"];
 const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js"; })
   .concat(["core/list-preferences.js", "core/activity-ui.js", "views/manager-shared.js",
     /* view-loader 的 const cache 与 transitions.js 的 var cache 同名：
@@ -172,7 +174,17 @@ const WRAPPED = new Set(LAZY_VIEWS.map(function (n) { return "views/" + n + ".js
        no-autofill 模块初始化时调 scan(document) 实际跑进 ai-field.scan，此时 DAI 还在
        var 提升阶段尚未赋值，新建文档/版本/用例抽屉的 AI 入口注入直接抛错。
        真实 ESM 各文件独立作用域，没有这个问题 */
-    "core/no-autofill.js"]));
+    "core/no-autofill.js",
+    /* option-dict 顶层 var bound = [] 与 caliber-help 的 var bound = false 平铺同名：
+       后执行的 caliber-help 把 bound 改成 false，任务抽屉渲染严重度时 bound.push 直接抛错，
+       首次进入应用就中断。真实 ESM 各自独立作用域，没有这个问题 */
+    "core/option-dict.js",
+    /* ai-case 顶层 var board = null 会覆盖 core/dom 的 var board = 看板元素：
+       预览里首屏画骨架时 board.classList 直接抛错，空间名停在「加载中」。真实 ESM 独立作用域 */
+    "core/ai-case.js",
+    /* ai-actions 的 apply/ready 在平铺作用域里会被其它模块的同名实现遮住，
+       用例页顶层的 apply(...) 实际调用到别的函数（root 不是元素）而抛错。真实 ESM 独立作用域 */
+    "core/ai-actions.js"]));
 
 /** 收集模块的导出表：外部名 → 本地标识符（export { open as openSearchPalette }） */
 function collectExports(code) {

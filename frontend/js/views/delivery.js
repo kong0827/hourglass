@@ -12,7 +12,7 @@ import { reqSetId, rt, setSortOf, setNameById } from "../core/state.js";
 import { UI, copyToClipboard, esc, toast } from "../core/ui.js";
 import { DD } from "../lib/delivery-doc.js";
 import { PD } from "../lib/plan-doc.js";
-import { assocLinkHTML, versionLinkHTML, planStatusName } from "../lib/format.js";
+import { assocLinkHTML, versionLinkHTML, planStatusName, fmtReleaseTime, releaseNoText } from "../lib/format.js";
 import { printDeliveryPaper, registerDeliveryPrintSource, triggerDownload } from "../lib/download.js";
 import { openTaskById } from "../core/task-actions.js";
 
@@ -248,10 +248,11 @@ function paintPlanPicker() {
     if (planEnvFilter === "other" && (r.environment === "production" || r.environment === "staging")) return false;
     return planMatches(q, r);
   }).sort(function (a, b) {
+    /* 与发布计划清单同一口径：已完成/已取消沉底，其余按创建时间倒序 */
     var ao = a.status === "completed" || a.status === "canceled" ? 1 : 0;
     var bo = b.status === "completed" || b.status === "canceled" ? 1 : 0;
     if (ao !== bo) return ao - bo;
-    return String(b.plannedAt || "").localeCompare(String(a.plannedAt || ""));
+    return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
   });
   var verTotal = rows.reduce(function (s, r) { return s + (r.versionCount || 0); }, 0);
   paintPickerCount("<b>" + rows.length + "</b>" + (pickerFiltered() ? " / " + all.length : "")
@@ -714,11 +715,21 @@ function switchRow(key, title, hint, checked, disabled) {
 function rfield(label, inner) {
   return '<div class="dl-rfield"><span class="rl">' + esc(label) + "</span>" + inner + "</div>";
 }
+function releaseOptionLabel(r) {
+  var result = r.result === "success" ? "成功" : r.result === "failed" ? "失败" : "结果未记录";
+  return [
+    releaseNoText(r.releaseNo) || ("#" + r.id),
+    r.environmentName || r.environment || "未记录环境",
+    fmtReleaseTime(r.occurredAt),
+    result + (r.operation === "rollback" ? "（回滚）" : ""),
+    (Number(r.itemCount) || 0) + " 项"
+  ].join(" · ");
+}
 function railHTML() {
   var doc = D(), o = opts(), isLocked = doc.locked(data), readOnly = isLocked || !data.canEdit, plan = isPlanData(data);
   var dis = readOnly ? " disabled" : "";
   var releases = [["", "自动取最近一次成功生产发布"]].concat((data.releaseOptions || []).map(function (r) {
-    return [r.id, (r.deliveryEvidence ? "✓ " : "· ") + r.label];
+    return [r.id, (r.deliveryEvidence ? "✓ " : "· ") + releaseOptionLabel(r)];
   }));
   var chs = plan ? (data.versionChapters || []) : [];
   var relCount = chs.filter(function (x) { return x.released; }).length;
