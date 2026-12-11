@@ -6,8 +6,8 @@
 
 import { API } from "../core/api.js";
 import { attachmentAccept } from "../core/app-limits.js";
-import { dockAssistant, focusAssistantInput, isAssistantBusy, isAssistantDocked, isAssistantEnabled,
-  openAssistantWith, undockAssistant } from "../core/assistant.js";
+import { focusAssistantInput, isAssistantBusy, isAssistantEnabled,
+  openAssistantWith } from "../core/assistant.js";
 import { openAttPreview, previewable, kindOf, localPreviewable } from "../core/att-preview.js";
 import { bindFileDrop, uploadAttachment, openAttachment, downloadUrl, thumbUrl, fmtSize, validateFiles, reportRejected } from "../core/attach-kit.js";
 import { searchInput, searchWrap } from "../core/dom.js";
@@ -170,11 +170,8 @@ function aiQuickHTML(){
       + ' aria-expanded="' + (active ? "true" : "false") + '"'
       + ' title="' + esc(q.prompt) + '">' + esc(q.label) + '</button>';
   }).join("");
-  var on = isAssistantDocked();
   return '<div class="vd-ai-quick" role="group" aria-label="AI 快捷操作">'
-    + '<button class="vd-ai-quick-label vd-ai-dock-toggle" type="button" data-vd-ai-dock'
-    + ' aria-pressed="' + (on ? "true" : "false") + '" title="' + (on ? "收起 AI 栏" : "展开 AI 栏") + '">'
-    + icon("ai", 12) + ' AI</button>' + chips + '</div>';
+    + '<span class="vd-ai-quick-label">' + icon("ai", 12) + ' AI</span>' + chips + '</div>';
 }
 
 /* ==================== 页内 AI 写操作卡 ====================
@@ -659,48 +656,8 @@ function undoAiInline(){
   });
 }
 
-/* ==================== AI 右栏 ====================
-   宽屏把助手停靠在页面右侧（内容区让出 --ai-dock-w），窄屏仍用右下浮层。
-   dockPref 记用户的开合偏好；工作项页签默认让位给表格，用户点 AI 入口时临时打开。 */
-var dockPref = true;
-var scopeDockForced = false;
-function dockWidthOK(){ return window.matchMedia("(min-width:1280px)").matches; }
-function dockPossible(){
-  return activeView === "version" && !!st.id && !!st.version && isAssistantEnabled() && dockWidthOK();
-}
-function dockDesired(){ return dockPref && dockPossible() && (st.tab !== "scope" || scopeDockForced); }
-function syncDockFrame(){
-  var sec = document.getElementById("view-version");
-  if(sec) sec.classList.toggle("ai-dock-on", isAssistantDocked());
-  var btn = host && host.querySelector("[data-vd-ai-dock]");
-  if(!btn) return;
-  var on = isAssistantDocked();
-  btn.setAttribute("aria-pressed", on ? "true" : "false");
-  btn.title = on ? "收起 AI 栏" : "展开 AI 栏";
-}
-function applyDock(){
-  if(activeView !== "version") return;
-  if(dockDesired()){
-    if(!isAssistantDocked()){
-      var ok = dockAssistant({
-        view: "version",
-        onClose: function(reason){
-          if(reason === "user"){ dockPref = false; scopeDockForced = false; }
-          syncDockFrame();
-        }
-      });
-      if(!ok) return;
-    }
-  }else if(isAssistantDocked()){
-    undockAssistant("auto");
-  }
-  syncDockFrame();
-}
-function setDockPref(on){
-  dockPref = !!on;
-  if(dockPref && st.tab === "scope") scopeDockForced = true;
-  applyDock();
-}
+/* ==================== AI 入口 ====================
+   与其他页面一致：点「问 AI」或快捷问法都只打开右下角浮层，不再在版本页右侧停靠抽屉。 */
 /* 联动筛选：从关联实体（模块 / 分支 / 需求 / 阶段 / 负责人）点进来时落在这些字段上，
    与手工筛选共用同一份状态和同一串 hash，分享出去的链接能还原同一份明细 */
 function blankFilters(){ return { q:"", status:"", owner:"", type:"", pub:"", sort:"default", cat:"", branch:"", demand:"", stage:"", project:"" }; }
@@ -1237,7 +1194,6 @@ function restoreFocus(mark){
 }
 function renderAll(){
   if(!host) return;
-  applyDock();
   if(!st.id){ paintPicker(); return; }
   if(st.loading && !st.version && !st.stat){
     host.innerHTML = headSkeleton() + '<div class="vd-body">' + UI.skeletonCards(3) + '</div>';
@@ -5404,8 +5360,6 @@ function jumpBoard(){
 function setTab(key){
   if(TAB_KEYS.indexOf(key) === -1 || key === st.tab) return;
   st.tab = key;
-  /* 工作项列表页签默认给表格让宽；临时打开只对本次停留有效 */
-  scopeDockForced = false;
   syncRoute(true);
   /* 测试页签是懒加载：直接切进来时立即补取，不让用户看空骨架等空闲回调；
      关联文档同样只在进需求页签时取；评论正文同样等到进页签再取 */
@@ -5464,19 +5418,12 @@ function wire(){
     extra.coverage.rows = null;
     fetchSide("coverage", st.seq, sideCoverageReq);
   });
-  /* 跨过 1280 宽度时切换停靠/浮层，不必刷新页面 */
-  window.addEventListener("resize", function(){
-    if(activeView === "version") applyDock();
-  });
   host.addEventListener("click", function(e){
     if(e.target.closest("[data-vd-back]")){ backToVersions(); return; }
     if(e.target.closest("[data-vd-refresh]")){ reload(); return; }
-    /* 页头「问 AI」与全局面板同源：宽屏先展开右栏，再交给助手取焦点 */
+    /* 页头「问 AI」与其他页面一致：打开右下角浮层，不再停靠版本页右栏 */
     if(e.target.closest("[data-ai-open]")){
       if(!isAssistantEnabled()) return;
-      dockPref = true;
-      if(st.tab === "scope") scopeDockForced = true;
-      applyDock();
       openAssistantWith("");
       focusAssistantInput();
       e.stopPropagation();
@@ -5616,10 +5563,6 @@ function wire(){
     var aiQuick = e.target.closest("[data-vd-ai-quick]");
     if(aiQuick){
       if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
-      /* 宽屏优先停靠到右栏，草稿也在栏内确认；窄屏/移动端仍走右下浮层 */
-      dockPref = true;
-      if(st.tab === "scope") scopeDockForced = true;
-      applyDock();
       /* 回答还在流式输出时再点入口：说明原因，别静默吞掉这次点击 */
       if(isAssistantBusy()){
         toast("助手正在回答，等这一轮结束后再继续", "warn");
@@ -5627,11 +5570,6 @@ function wire(){
       }
       openAssistantWith(aiQuick.getAttribute("data-vd-ai-quick"), { send:true });
       focusAssistantInput();
-      return;
-    }
-    if(e.target.closest("[data-vd-ai-dock]")){
-      if(!isAssistantEnabled()){ toast("AI 助手已在个人设置中关闭", "warn"); return; }
-      setDockPref(!isAssistantDocked());
       return;
     }
     var tab = e.target.closest("[data-vd-tab]");

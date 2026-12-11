@@ -650,7 +650,7 @@ $("sideNav").addEventListener("click", function(e){
   var b = e.target.closest("[data-view]");
   if(!b) return;
   var key = b.dataset.view;
-  /* 一级「版本」入口落项目集版本（默认第一个项目集）；「版本列表」仍从侧栏子项进入 */
+  /* 一级「版本」入口落项目集版本（默认全部项目集，可在页内收窄到某个集）；「版本列表」仍从侧栏子项进入 */
   if(key === "phase" && !b.closest(".nav-sub")){
     if(activeView !== "set-versions") showView("set-versions");
     return;
