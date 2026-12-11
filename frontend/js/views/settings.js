@@ -3987,8 +3987,10 @@ var ACT_LABEL = {
   /* version_log */
   version_create:"新建", version_update:"修改", version_start:"开始", version_close:"关闭",
   version_cancel:"取消", version_scope:"范围调整", release_plan:"发布计划",
+  release_plan_delete:"删除发布计划", plan_reopen:"重开计划", plan_complete:"计划收口",
   version_test_submit:"发起提测", version_test_receive:"接收提测",
-  release_success:"发布成功", release_failed:"发布失败", release_rollback:"回滚", release:"发布"
+  release_success:"发布成功", release_failed:"发布失败", release_rollback:"回滚", release:"发布",
+  release_partial:"部分发布", release_reverted:"撤销发布"
 };
 var ACT_TYPES = [
   {id:"", label:"全部"},
@@ -4008,7 +4010,7 @@ var ACT_ACTIONS = {
   project:["create","update","archive","first_release","release_policy_update"],
   doc:["create","update","restore","share"],
   branch:["create","update","status"],
-  version:["version_create","version_update","version_start","version_close","version_cancel","version_scope","release_plan","release_success","release_failed","release_rollback","release"],
+  version:["version_create","version_update","version_start","version_close","version_cancel","version_scope","release_plan","release_plan_delete","plan_reopen","plan_complete","release_success","release_failed","release_rollback","release_partial","release_reverted","release"],
   config:["config"]
 };
 var ACT_RANGES = [

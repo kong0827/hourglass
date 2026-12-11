@@ -3156,7 +3156,7 @@ function planLocalTaskCount(p){
 }
 function planCheckText(p){
   if(p.status === "draft") return "草稿：尚未做就绪检查";
-  if(p.status === "ready") return "就绪：内容与环境已锁定";
+  if(p.status === "ready") return "就绪：内容与环境已锁定；需交付项目全部发布后自动收口";
   if(p.status === "completed") return "已完成：由发布记录自动收口";
   return "已取消：不再执行";
 }
@@ -3169,6 +3169,9 @@ function planCardHTML(p){
   var canRecord = st.version && st.version.canPublish === true
     && p.status !== "completed" && p.status !== "canceled";
   var acts = (canRecord ? '<button class="btn sm primary" type="button" data-vd-record-plan="' + esc(p.id) + '">记录发布</button>' : "")
+    + (p.status === "ready" && st.version && st.version.canManageReleasePlan === true
+      ? '<button class="btn sm ghost" type="button" data-vd-plan-complete="' + esc(p.id)
+        + '" title="发布事实都已成立、但计划仍停在就绪时，复核计划内版本并收口">按事实收口</button>' : "")
     + '<button class="btn sm ghost" type="button" data-vd-tool="plan" title="在发布工作区查看与调整该计划">管理计划</button>';
   return '<article class="vd-plan-card' + (p.status === "completed" ? " is-done" : "") + '">'
     + '<div class="vd-plan-top"><b>' + esc(planDisplayName(p)) + '</b>'
@@ -3182,7 +3185,11 @@ function planCardHTML(p){
     + planLocalTaskCount(p) + ' 项工作项'
     + (planOwnerName(p) ? ' · 执行人 ' + esc(planOwnerName(p)) : "")
     + '</div>'
-    + '<div class="vd-plan-sub">' + esc(vnames.join(" · ") || versionName()) + ' · ' + esc(planCheckText(p)) + '</div>'
+    + '<div class="vd-plan-sub">' + esc(vnames.join(" · ") || versionName()) + ' · ' + esc(planCheckText(p))
+    + (p.status === "ready" && st.version && st.version.canManageReleasePlan === true
+      ? ' · <button class="link-btn" type="button" data-vd-plan-cancel="' + esc(p.id)
+        + '" title="取消后计划不再执行，也不会再被实际记录引用；需要填写原因">取消计划</button>' : "")
+    + '</div>'
     + (versions > 1 && released > 0 && released < versions
       ? '<div class="vd-plan-note">已发 ' + released + "/" + versions + ' 个版本，其余版本发布后自动收口</div>'
       : "")
@@ -4507,6 +4514,47 @@ function openRecordPage(planId){
     m.openRecordPage({ versionId:id, reqId:reqId, planId:planId || "" });
   }).catch(function(ex){ toast(ex.message || "打不开记录发布页", "bad"); });
 }
+/* 计划停在就绪但发布事实已经成立（如零工作项覆盖项目、旧规则遗留）时的兜底收口 */
+function completePlanFromFacts(planId){
+  var id = st.id;
+  if(!id || !planId) return;
+  UI.showConfirm({
+    title:"按已成立事实收口",
+    msg:"系统将复核计划内每个版本：只有全部版本都已完成需交付项目的生产发布，才把计划收口为「已完成」；否则会列出还缺哪个版本。",
+    okText:"复核并收口"
+  }).then(function(ok){
+    if(!ok) return;
+    API.post("/api/versions/" + encodeURIComponent(id) + "/release-plans/" + encodeURIComponent(planId) + "/complete", {})
+      .then(function(){
+        toast("计划已按已成立事实收口", "fs");
+        reload();
+      }).catch(function(ex){ toast(ex && ex.message || "收口失败", "bad"); });
+  });
+}
+/* 就绪计划取消：给版本页一条退出路径，避免计划卡住后只能跳到发布工作区处理 */
+function cancelPlanFromVersion(planId){
+  var id = st.id;
+  var p = ((extra.plans && extra.plans.rows) || []).filter(function(x){ return x && x.id === planId; })[0];
+  if(!id || !p) return;
+  UI.showPrompt({
+    title:"取消发布计划",
+    desc:"取消后计划不再执行，也不会再被实际记录引用；已自动排入的需求会退回「已通过」。请写明取消原因。",
+    label:"取消原因（必填）", required:true, multiline:true, maxLength:500, okText:"取消计划"
+  }).then(function(reason){
+    if(reason == null) return;
+    API.put("/api/versions/" + encodeURIComponent(id) + "/release-plan", {
+      id:p.id, revision:p.revision, name:p.name || null,
+      versionIds:p.versionIds || [], plannedTaskIds:p.plannedTaskIds || [],
+      environment:p.environment, targetKeys:p.targetKeys || [], coverage:p.coverage,
+      plannedAt:p.plannedAt || null, ownerUserId:p.ownerUserId || null,
+      notes:p.notes || null, risks:p.risks || null,
+      status:"canceled", reason:reason
+    }).then(function(){
+      toast("发布计划已取消", "fs");
+      reload();
+    }).catch(function(ex){ toast(ex && ex.message || "取消计划失败", "bad"); });
+  });
+}
 /* 概览起步卡第 3 步：直接进入 4 步向导，并预选当前版本 */
 function openPlanWizard(){
   var id = st.id;
@@ -5593,6 +5641,10 @@ function wire(){
     if(relChip){ st.relChip = relChip.getAttribute("data-vd-rel-chip"); renderAll(); return; }
     var recPlan = e.target.closest("[data-vd-record-plan]");
     if(recPlan){ openRecordPage(recPlan.getAttribute("data-vd-record-plan")); return; }
+    var completePlan = e.target.closest("[data-vd-plan-complete]");
+    if(completePlan){ completePlanFromFacts(completePlan.getAttribute("data-vd-plan-complete")); return; }
+    var cancelPlan = e.target.closest("[data-vd-plan-cancel]");
+    if(cancelPlan){ cancelPlanFromVersion(cancelPlan.getAttribute("data-vd-plan-cancel")); return; }
     if(e.target.closest("[data-vd-all-plans]")){
       /* 带上版本，目标页只列覆盖该版本的计划；不带参数会丢掉用户刚从哪来的上下文 */
       var plansHash = "#/release?versionId=" + encodeURIComponent(st.id)

@@ -331,6 +331,8 @@ function planRowHTML(r, now){
         + '" data-rel-req="' + esc(r.reqId) + '" title="登记一次实际发布">记录发布</button>' : "")
       + '<button class="btn sm ghost" type="button" data-rel-delivery-plan="' + esc(r.id) + '" title="按该计划生成逐版本分章的交付报告">交付报告</button>'
       + '<button class="btn sm ghost" type="button" data-rel-share-plan="' + esc(r.id) + '" title="生成只读链接：对方无需登录即可查看计划范围与时间">分享</button>'
+      + (r.status === "ready" ? '<button class="btn sm ghost" type="button" data-rel-complete-plan="' + esc(r.id)
+        + '" data-rel-ver="' + esc(r.versionId) + '" title="发布事实都已成立、但计划仍停在就绪时，复核计划内版本并收口">按事实收口</button>' : "")
       + (r.status === "ready" ? '<button class="btn sm ghost" type="button" data-rel-cancel-plan="' + esc(r.id)
         + '" data-rel-ver="' + esc(r.versionId) + '" title="取消该计划；取消后不再执行，需要填写原因">取消计划</button>' : "")
       + (r.status === "completed" ? '<button class="btn sm ghost" type="button" data-rel-reopen-plan="' + esc(r.id)
@@ -468,8 +470,8 @@ function renderPlanList(){
           + '<button class="btn sm" type="button" data-rel-list-ver-clear>查看全部计划</button></div>'
         : '<div class="allv-empty">没有匹配的发布计划，试试清空筛选。</div>'
           + '<div class="rel-empty-acts" style="padding:0 12px 12px"><button class="btn sm" type="button" data-rel-list-reset>清空筛选</button></div>'))
-    + '<div class="rel-plan-foot"><p class="hint">就绪后内容与环境锁定，变更需新建计划或紧急记录；生产成功且覆盖版本全部完成后，计划自动收口为「已完成」。'
-    + '计划包含的版本都完成本计划的生产部署 / 重部署后，计划自动完成。</p></div>'
+    + '<div class="rel-plan-foot"><p class="hint">就绪后内容与环境锁定，变更需新建计划或紧急记录；计划内每个版本的全部需交付项目（有工作项的覆盖项目）都有生产成功记录后，计划自动收口为「已完成」。'
+    + '历史遗留的就绪计划（发布事实已成立但未收口）可用行内「按事实收口」复核。</p></div>'
     + '</div></div>';
   wirePlanList();
 }
@@ -564,6 +566,23 @@ function wirePlanList(){
           toast("计划已重开，回到就绪", "fs");
           enterNoParamView();
         }).catch(function(ex){ toast(ex && ex.message || "重开计划失败", "bad"); });
+      });
+    });
+  });
+  host.querySelectorAll("[data-rel-complete-plan]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var planId = b.dataset.relCompletePlan, ver = b.dataset.relVer;
+      UI.showConfirm({
+        title:"按已成立事实收口",
+        msg:"系统将复核计划内每个版本：只有全部版本都已完成需交付项目的生产发布，才把计划收口为「已完成」；否则会列出还缺哪个版本。",
+        okText:"复核并收口"
+      }).then(function(ok){
+        if(!ok) return;
+        API.post("/api/versions/" + encodeURIComponent(ver) + "/release-plans/" + encodeURIComponent(planId) + "/complete", {})
+          .then(function(){
+            toast("计划已按已成立事实收口", "fs");
+            enterNoParamView();
+          }).catch(function(ex){ toast(ex && ex.message || "收口失败", "bad"); });
       });
     });
   });

@@ -143,6 +143,20 @@ function actualProjectIds(){
   });
   return out;
 }
+/* 覆盖项目事实：零工作项项目只登记范围，不参与收口与偏差判断 */
+function coverageRows(){ return (ver && ver.coverageProjects) || []; }
+function deliverableCoverage(){ return coverageRows().filter(function(p){ return (Number(p.taskCount) || 0) > 0; }); }
+function coverageProjectName(p){ return p.projectName || p.projectId || ""; }
+function coverageGapText(projects){
+  return projects.map(function(p){
+    var name = coverageProjectName(p), tasks = Number(p.taskCount) || 0, done = Number(p.doneCount) || 0;
+    var blocked = Number(p.blockedCount) || 0;
+    var gap = actualProjectIds().indexOf(p.projectId) === -1 ? "本次未包含"
+      : blocked > 0 ? "仍有 " + blocked + " 个阻塞"
+      : done < tasks ? "仍有 " + (tasks - done) + " 项未完成" : "";
+    return gap ? "「" + name + "」" + gap : "";
+  }).filter(Boolean);
+}
 function rollbackCandidates(){
   var ids = actualIds();
   return records.filter(function(r){
@@ -355,8 +369,26 @@ function compareState(){
   }else{
     out.rows.push({ tone:"ok", t:"窗口比对", d:"计划未定窗口，按实际时间记录" });
   }
-  var ids = actualIds().length, plannedScope = scopeTaskIds().length;
-  out.rows.push({ tone:"ok", t:"范围比对", d:"本版本计划内 " + ids + " 项，本次按计划登记 " + ids + " 项" + (plannedScope > ids ? "（另有 " + (plannedScope - ids) + " 项不在计划）" : "") });
+  var planIds = plan.plannedTaskIds || [], scope = scopeTaskIds();
+  var plannedInScope = planIds.filter(function(id){ return scope.indexOf(id) !== -1; });
+  var planOutside = planIds.filter(function(id){ return scope.indexOf(id) === -1; });
+  var notPlanned = scope.filter(function(id){ return planIds.indexOf(id) === -1; });
+  var scopeText = "计划 " + plannedInScope.length + " 项在本版本范围，本次按计划登记 " + plannedInScope.length + " 项";
+  if(notPlanned.length) scopeText += "；版本内另有 " + notPlanned.length + " 项不在计划";
+  if(planOutside.length) scopeText += "；计划中 " + planOutside.length + " 项已不在本版本范围";
+  out.rows.push({ tone:"ok", t:"范围比对", d:scopeText });
+  var deliverable = deliverableCoverage();
+  if(deliverable.length > 1 || (coverageRows().length > deliverable.length && deliverable.length)){
+    var gaps = coverageGapText(deliverable);
+    var idle = coverageRows().length - deliverable.length;
+    if(!gaps.length){
+      out.rows.push({ tone:"ok", t:"覆盖比对", d:"本次覆盖全部 " + deliverable.length + " 个需交付项目"
+        + (idle ? "（另有 " + idle + " 个项目未挂工作项，不参与收口）" : "") });
+    }else{
+      out.rows.push({ tone:"warn", t:"覆盖比对", d:"未覆盖 " + gaps.join("；") + "；本次属部分发布，需填写偏差理由" });
+      out.deviations.push("部分发布：" + gaps.join("；"));
+    }
+  }
   return out;
 }
 function fmtGap(m){
@@ -401,17 +433,18 @@ function affectsRows(){
   var count = plan ? (Number(plan.versionCount) || versions.length || 1) : 1;
   var released = plan ? Number(plan.releasedVersionCount) || 0 : 0;
   var isProd = form.environment === "production";
-  var counts = isProd && form.result === "success" && plan;
   var list = [];
   list.push(["计划", plan ? planDisplayName(plan) : "计划外发布"]);
   list.push(["覆盖版本", plan && count > 1 ? count + " 个版本（" + (versions.slice(0, 2).join(" / ") || "跨项目") + (versions.length > 2 ? " 等" : "") + "）" : "单版本 · " + (ver ? ver.name : "")]);
   list.push(["登记范围", actualIds().length + " 项工作项"]);
-  var coverage = (ver && ver.coverageProjects) || [];
-  if(coverage.length > 1){
+  var covAll = coverageRows(), deliverable = deliverableCoverage();
+  if(covAll.length > 1){
     var projectIds = actualProjectIds();
-    var names = coverage.filter(function(p){ return projectIds.indexOf(p.projectId) !== -1; })
-      .map(function(p){ return p.projectName || p.projectId; });
-    list.push(["实际发布项目", names.length ? names.join(" / ") + "（" + names.length + "/" + coverage.length + "）" : "按实际任务派生"]);
+    var names = deliverable.filter(function(p){ return projectIds.indexOf(p.projectId) !== -1; })
+      .map(function(p){ return coverageProjectName(p); });
+    var idle = covAll.length - deliverable.length;
+    list.push(["实际发布项目", (names.length ? names.join(" / ") + "（" + names.length + "/" + deliverable.length + "）" : "按实际任务派生")
+      + (idle ? "；另有 " + idle + " 个未挂工作项，不计入收口" : "")]);
   }
   list.push(["结果口径", !isProd
     ? "只留" + releaseEnvironmentName(form.environment) + "环境事实，不计入生产发布"
@@ -421,9 +454,8 @@ function affectsRows(){
           : "计入「已发布」：本版本新增一次生产成功记录"]);
   list.push(["计划收口", form.result === "rollback" ? "回滚成功后，版本不再全量交付时退回进行中，已完成计划同步重开"
     : !plan ? "计划外记录不触发计划收口"
-    : count > 1 ? "覆盖 " + count + " 个版本，全部生产成功后自动完成（已发 " + released + "/" + count + "）"
-      : counts ? "本版本生产成功后，计划由发布记录自动收口为「已完成」"
-        : "本版本生产成功后，计划由发布记录自动收口为「已完成」"]);
+    : count > 1 ? "覆盖 " + count + " 个版本；每个版本的全部需交付项目都有生产成功记录后才自动完成（已发 " + released + "/" + count + "）"
+      : "本版本全部需交付项目（有工作项的覆盖项目）都有生产成功记录后，计划自动收口为「已完成」"]);
   return list;
 }
 function affectsHTML(){
@@ -507,7 +539,7 @@ function render(){
     + '<p>· 同一制品再发一次记为「重部署」，不新增已发布工作项。</p>'
     + '<p>· 发布成功 ≠ 工作项自动完成，完成状态仍由负责人流转。</p>'
     + '<p>· 记错了不能改这条记录，追加一条「回滚」或「失败」记录说明。</p>'
-    + '<p>· 生产成功且非回滚时，覆盖版本的计划自动收口「已完成」。</p>'
+    + '<p>· 生产成功且非回滚时，版本的全部需交付项目都有生产成功记录后，计划自动收口「已完成」。</p>'
     + '</div></section>'
     + '<section class="panel"><div class="panel-head"><h3>本次发布将计入</h3></div><div class="record-affects" id="recAffects">' + affectsHTML() + '</div></section>'
     + '</aside>'

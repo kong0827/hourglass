@@ -251,46 +251,114 @@
   </update>
 
   <!--
-    版本是否已按覆盖项目全部完成正式发布：每个覆盖项目都至少有一条成功生产部署（deploy / redeploy），
+    版本是否已按覆盖项目全部完成正式发布：每个需要交付的覆盖项目都至少有一条成功生产部署（deploy / redeploy），
     且该次部署中属于该项目的工作项条目未被后续回滚撤销。
     覆盖项目取 version_project，存量没有覆盖行的版本回落为 req_id；
+    「需要交付」= 该项目在本版本下确实挂了有效工作项（未删除、未取消），零工作项的覆盖项目只登记范围，不参与收口；
+    同时要求至少存在一个需要交付的覆盖项目，避免空版本被判为已发布。
     历史发布记录即使没有 version_release_project 行也不影响判断：项目归属按条目快照的工作项所属项目计算。
     发布条目按「同一次部署 + 同一工作项」与回滚配对，回滚后重新部署的新记录再次生效。
   -->
   <select id="isVersionEffectivelyReleased" resultType="boolean">
-    SELECT NOT EXISTS (
-      SELECT 1 FROM (
-        SELECT vp.version_id, vp.project_id
-          FROM version_project vp
-         WHERE vp.workspace_id = #{workspaceId} AND vp.version_id = #{versionId}
-        UNION
-        SELECT pv.id, pv.req_id
-          FROM project_version pv
-         WHERE pv.workspace_id = #{workspaceId} AND pv.id = #{versionId}
-           AND NOT EXISTS (SELECT 1 FROM version_project x
-                            WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
-      ) cov
-      WHERE NOT EXISTS (
-        SELECT 1
-          FROM version_release vr
-          INNER JOIN version_release_item i
-            ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+    SELECT
+      EXISTS (
+        SELECT 1 FROM (
+          SELECT vp.version_id, vp.project_id
+            FROM version_project vp
+           WHERE vp.workspace_id = #{workspaceId} AND vp.version_id = #{versionId}
+          UNION
+          SELECT pv.id, pv.req_id
+            FROM project_version pv
+           WHERE pv.workspace_id = #{workspaceId} AND pv.id = #{versionId}
+             AND NOT EXISTS (SELECT 1 FROM version_project x
+                              WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
+        ) cov
+        WHERE EXISTS (
+          SELECT 1 FROM version_task vt
           INNER JOIN task t
-            ON t.workspace_id = i.workspace_id AND t.id = i.task_id
-         WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = cov.version_id
-           AND vr.result = 'success' AND vr.environment = 'production'
-           AND vr.operation IN ('deploy', 'redeploy')
-           AND i.disposition = 'published' AND t.req_id = cov.project_id
-           AND NOT EXISTS (
-             SELECT 1 FROM version_release rb
-             INNER JOIN version_release_item ri
-               ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
-             WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
-               AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
-               AND ri.task_id = i.task_id
-           )
+            ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+           WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+             AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+             AND t.board_column &lt;&gt; 'canceled'
+        )
       )
-    )
+      AND NOT EXISTS (
+        SELECT 1 FROM (
+          SELECT vp.version_id, vp.project_id
+            FROM version_project vp
+           WHERE vp.workspace_id = #{workspaceId} AND vp.version_id = #{versionId}
+          UNION
+          SELECT pv.id, pv.req_id
+            FROM project_version pv
+           WHERE pv.workspace_id = #{workspaceId} AND pv.id = #{versionId}
+             AND NOT EXISTS (SELECT 1 FROM version_project x
+                              WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
+        ) cov
+        WHERE EXISTS (
+          SELECT 1 FROM version_task vt
+          INNER JOIN task t
+            ON t.workspace_id = vt.workspace_id AND t.id = vt.task_id
+           WHERE vt.workspace_id = #{workspaceId} AND vt.version_id = cov.version_id
+             AND t.req_id = cov.project_id AND t.deleted_at IS NULL
+             AND t.board_column &lt;&gt; 'canceled'
+        )
+        AND NOT EXISTS (
+          SELECT 1
+            FROM version_release vr
+            INNER JOIN version_release_item i
+              ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+            INNER JOIN task t
+              ON t.workspace_id = i.workspace_id AND t.id = i.task_id
+           WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = cov.version_id
+             AND vr.result = 'success' AND vr.environment = 'production'
+             AND vr.operation IN ('deploy', 'redeploy')
+             AND i.disposition = 'published' AND t.req_id = cov.project_id
+             AND NOT EXISTS (
+               SELECT 1 FROM version_release rb
+               INNER JOIN version_release_item ri
+                 ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+               WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+                 AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+                 AND ri.task_id = i.task_id
+             )
+        )
+      )
+  </select>
+
+  <!-- 版本已成立发布事实的最新发布日：优先取覆盖项目内的有效发布条目，用于按事实收口时补写 released_at -->
+  <select id="selectEffectiveReleasedAt" resultType="java.time.LocalDateTime">
+    SELECT CAST(MAX(vr.published_on) AS DATETIME)
+      FROM version_release vr
+      INNER JOIN version_release_item i
+        ON i.workspace_id = vr.workspace_id AND i.release_id = vr.id
+      INNER JOIN task t
+        ON t.workspace_id = i.workspace_id AND t.id = i.task_id
+     WHERE vr.workspace_id = #{workspaceId} AND vr.version_id = #{versionId}
+       AND vr.result = 'success' AND vr.environment = 'production'
+       AND vr.operation IN ('deploy', 'redeploy')
+       AND i.disposition = 'published'
+       AND EXISTS (
+         SELECT 1 FROM (
+           SELECT vp.version_id, vp.project_id
+             FROM version_project vp
+            WHERE vp.workspace_id = #{workspaceId} AND vp.version_id = #{versionId}
+           UNION
+           SELECT pv.id, pv.req_id
+             FROM project_version pv
+            WHERE pv.workspace_id = #{workspaceId} AND pv.id = #{versionId}
+              AND NOT EXISTS (SELECT 1 FROM version_project x
+                               WHERE x.workspace_id = pv.workspace_id AND x.version_id = pv.id)
+         ) cov
+         WHERE cov.version_id = vr.version_id AND cov.project_id = t.req_id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM version_release rb
+         INNER JOIN version_release_item ri
+           ON ri.workspace_id = rb.workspace_id AND ri.release_id = rb.id
+         WHERE rb.workspace_id = vr.workspace_id AND rb.related_release_id = vr.id
+           AND rb.result = 'success' AND rb.environment = 'production' AND rb.operation = 'rollback'
+           AND ri.task_id = i.task_id
+       )
   </select>
 
   <!-- 工作项是否已随某版本正式发布且未被回滚：用于禁止把已发布工作项移出版本 -->

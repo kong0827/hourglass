@@ -5992,6 +5992,7 @@ export function mountReleaseWorkspace(pageHost, opts){
     /* 已完成计划可重开继续补发；草稿 / 已取消计划可删除，删除后版本与工作项不受影响 */
     var planLifecycle = mayManage && p.id
       ? (p.status === "completed" ? '<button class="btn sm soft" type="button" data-plan-reopen title="回滚后仍需补发时，把已完成计划退回就绪；需要填写原因">重开计划</button>' : '')
+        + (p.status === "ready" ? '<button class="btn sm soft" type="button" data-plan-complete title="发布事实都已成立、计划仍停在就绪时，复核计划内版本并收口">按事实收口</button>' : '')
         + (p.status === "draft" || p.status === "canceled" ? '<button class="btn sm ghost" type="button" data-plan-delete' + (pending || storageError ? ' disabled' : '') + ' title="删除草稿或已取消的计划；版本与工作项不受影响">删除计划</button>' : '')
       : '';
     var planSection = '<section class="release-section"><div class="rel-section-head"><h3>发布计划</h3><span class="row row-gap">'
@@ -6005,7 +6006,7 @@ export function mountReleaseWorkspace(pageHost, opts){
         + field("计划负责人", releaseOwnerControl("plan", p.ownerUserId || "", disabled), "计划的责任人，可与实际执行人不同。")
         + field("计划环境", '<select data-plan-environment' + disabled + '>' + options(envs, p.environment || "production") + '</select>', "计划面向的环境；实际环境不同会在预检中记为偏差，需要填写原因。")
         + field("计划覆盖", '<select data-plan-coverage' + disabled + '>' + options(coverage, p.coverage || "full") + '</select>', "计划覆盖范围：全量、部分或覆盖未知；与实际覆盖一致才不构成偏差。") + '</div>'
-      + heading('计划包含的版本（<span data-plan-version-count>' + planVersionSelection().length + '</span> 个 · <span data-plan-version-project-count>' + planSelectionProjects(planVersionSelection()) + '</span> 个项目）', "可跨版本、跨项目选择；当前版本固定包含。计划包含的所有版本都完成生产部署 / 重部署后，计划才自动完成。") + '<div data-plan-version-host>' + planVersionPicker(locked) + '</div>'
+      + heading('计划包含的版本（<span data-plan-version-count>' + planVersionSelection().length + '</span> 个 · <span data-plan-version-project-count>' + planSelectionProjects(planVersionSelection()) + '</span> 个项目）', "可跨版本、跨项目选择；当前版本固定包含。计划内每个版本的全部需交付项目（有工作项的覆盖项目）都完成生产部署 / 重部署后，计划才自动完成；零工作项的覆盖项目不参与收口。") + '<div data-plan-version-host>' + planVersionPicker(locked) + '</div>'
       + field("计划目标键（每行一个）", '<textarea data-plan-targets placeholder="如 prod-shanghai-a，每行一个"' + disabled + '>' + esc(normalizedIds(p.targetKeys).join('\n')) + '</textarea>', "计划影响的部署目标或服务键，每行一个；覆盖为全量 / 部分时必填，覆盖未知可留空；与实际目标键一致才不构成偏差。")
       + heading('这次计划发布哪些工作项（<span data-plan-task-count>' + normalizedIds(p.plannedTaskIds).length + '</span> 项' + planCoverageHTML + '）', "勾选这次计划发布的工作项；设为「就绪」时至少 1 项。实际记录会独立选择，不自动继承计划范围。") + taskRows("plan", normalizedIds(p.plannedTaskIds), locked)
       + '<div data-plan-sync-host></div>'
@@ -6720,6 +6721,21 @@ export function mountReleaseWorkspace(pageHost, opts){
       });
       return;
     }
+    if(e.target.closest('[data-plan-complete]')){
+      var completePlanRow = selectedPlan();
+      if(!mayManage || !completePlanRow || completePlanRow.id == null || completePlanRow.status !== "ready") return;
+      UI.showConfirm({
+        title: "按已成立事实收口",
+        msg: "系统将复核计划内每个版本：只有全部版本都已完成需交付项目的生产发布，才把计划收口为「已完成」；否则会列出还缺哪个版本。",
+        okText: "复核并收口"
+      }).then(function(ok){
+        if(!ok) return;
+        API.post(base + "/release-plans/" + encodeURIComponent(completePlanRow.id) + "/complete", {}).then(function(){
+          if(current()){ planJustSaved = false; toast("计划已按已成立事实收口", "fs"); load(); }
+        }).catch(function(ex){ if(current()) error(ex.message || "收口失败", "plan"); });
+      });
+      return;
+    }
     if(e.target.closest('[data-plan-delete]')){
       var deletePlanRow = selectedPlan();
       if(!mayManage || !deletePlanRow || deletePlanRow.id == null
@@ -6839,7 +6855,19 @@ function endVersion(id, status){
       toast((closing ? "已关闭「" : "已取消「") + v.name + "」", "fs");
       notifyDeliveryChanged(v.reqId || rt.phaseReqId);
       reloadView();
-    }).catch(function(ex){ toast(ex.message || "操作失败", "bad"); });
+    }).catch(function(ex){
+      var msg = ex && ex.message || "操作失败";
+      /* 计划挡住版本结束时不把用户留在原地：直接提供去发布计划取消 / 收口的出口 */
+      if(msg.indexOf("发布计划") !== -1){
+        UI.showConfirm({
+          title:"版本未" + (closing ? "关闭" : "取消"),
+          msg: msg + "。要现在打开发布计划，取消计划或按已成立事实收口吗？",
+          okText:"打开发布计划"
+        }).then(function(ok){ if(ok) openReleaseDetail(id, "plan"); });
+        return;
+      }
+      toast(msg, "bad");
+    });
   }
 }
 function deleteVersion(id){

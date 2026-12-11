@@ -69,6 +69,10 @@ public interface ProjectVersionMapper {
     boolean isVersionEffectivelyReleased(@Param("workspaceId") String workspaceId,
                                          @Param("versionId") String versionId);
 
+    /** 已成立发布事实的最新生产发布日；用于按事实收口时补写 released_at */
+    java.time.LocalDateTime selectEffectiveReleasedAt(@Param("workspaceId") String workspaceId,
+                                                      @Param("versionId") String versionId);
+
     /** 工作项是否已随该版本正式发布且未被回滚 */
     boolean isTaskEffectivelyPublishedInVersion(@Param("workspaceId") String workspaceId,
                                                 @Param("versionId") String versionId,

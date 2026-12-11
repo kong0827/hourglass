@@ -238,6 +238,14 @@ public class ProjectVersionController {
         return ApiResult.ok(releaseService.reopenPlan(ctx.getUserId(), ctx.getWsId(), id, planId, reason));
     }
 
+    /** 按已成立事实收口：计划内版本都已按覆盖项目完成发布、但计划仍停在就绪时使用。 */
+    @PostMapping("/api/versions/{id}/release-plans/{planId}/complete")
+    public ApiResult<VersionReleasePlan> completeReleasePlanFromFacts(@PathVariable String id, @PathVariable String planId,
+                                                                     @RequestParam(required = false) String reason,
+                                                                     @CurrentWorkspace WorkspaceCtx ctx) {
+        return ApiResult.ok(releaseService.completeFromFacts(ctx.getUserId(), ctx.getWsId(), id, planId, reason));
+    }
+
     @GetMapping("/api/versions/{id}/release-check")
     public ApiResult<com.hourglass.dto.ReleaseCheckResponse> releaseCheck(@PathVariable String id,
                                                                          @RequestParam(required = false) String planId,
