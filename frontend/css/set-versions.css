@@ -122,7 +122,6 @@ button.sv-chip.is-link.is-released:hover{background:var(--success-border);color:
 .sv-empty .sv-sub{max-width:340px;}
 .sv-empty .btn{margin-top:8px;}
 .sv-empty-inline{padding:10px 0;font-size:12px;color:var(--text-3);}
-.sv-no-sets{padding:0;border:0;background:transparent;}
 
 /* ---- 抽屉内容 ---- */
 .modal-layer.side .sheet.sv-sheet{width:min(720px,100vw);}
