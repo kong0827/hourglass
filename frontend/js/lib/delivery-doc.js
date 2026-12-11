@@ -76,9 +76,9 @@ import { icon } from "../core/icons.js";
 
   /* 与后端 DeliveryNoteService.defaultOptions() 一一对应；后端只接受这些键 */
   var DEFAULTS = {
-    tone: "customer", releaseId: "", includeUnreleased: true, groupBy: "demand", showChanges: true,
-    showEffort: false, effortDim: "module", evidence: 1, verbosity: 1, density: "cozy", brand: true, watermark: false,
-    showDemands: true, showDefects: true, showRelease: true, showAcceptance: true, showSupport: true,
+    tone: "customer", releaseId: "", includeUnreleased: true, groupBy: "demand", showChanges: false,
+    showEffort: false, effortDim: "module", evidence: 0, verbosity: 0, density: "compact", brand: true, watermark: false,
+    showDemands: true, showDefects: false, showRelease: true, showAcceptance: true, showSupport: false,
     showCaliber: false, showRevisions: false
   };
   var CONFIRM_FIELDS = ["summary", "change", "issue", "acceptance"];

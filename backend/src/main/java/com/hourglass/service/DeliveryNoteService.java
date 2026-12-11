@@ -2115,19 +2115,19 @@ public class DeliveryNoteService {
         o.put("includeUnreleased", true);
         /* 内容清单分组：demand 按需求 / project 按项目 / type 按工作项类型 */
         o.put("groupBy", "demand");
-        o.put("showChanges", true);
+        o.put("showChanges", false);
         o.put("showEffort", false);
         o.put("effortDim", "module");
-        o.put("evidence", 1);
-        o.put("verbosity", 1);
-        o.put("density", "cozy");
+        o.put("evidence", 0);
+        o.put("verbosity", 0);
+        o.put("density", "compact");
         o.put("brand", true);
         o.put("watermark", false);
         o.put("showDemands", true);
-        o.put("showDefects", true);
+        o.put("showDefects", false);
         o.put("showRelease", true);
         o.put("showAcceptance", true);
-        o.put("showSupport", true);
+        o.put("showSupport", false);
         o.put("showCaliber", false);
         o.put("showRevisions", false);
         return o;

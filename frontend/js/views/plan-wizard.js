@@ -1,7 +1,7 @@
 /* views/plan-wizard · 新建发布计划 4 步向导（#/plan-wizard?from=&anchor=&reqId=&ids=）
    步骤：1 基本信息（名称/环境/窗口/跨项目覆盖版本）→ 2 发布内容（勾需求携带其下工作项；
    无可勾选需求归属的工作项直接勾选）
-   → 3 窗口与通知（执行人/覆盖与目标键/备注/风险）→ 4 就绪检查（逐版本真实检查，例外说明）。
+   → 3 通知与确认（执行人/覆盖与部署目标/备注/风险）→ 4 就绪检查（逐版本真实检查，例外说明）。
    保存仍走同一发布计划接口 POST /api/versions/{anchor}/release-plans，不另造一份计划模型。 */
 
 import { API } from "../core/api.js";
@@ -28,7 +28,7 @@ function blankWizard(){
     demands: null, tasks: null, contentError: "", contentKey: "",
     members: null, membersError: "",
     checks: null, checksLoading: false, checksKey: "", checksError: "",
-    saving: false
+    saving: false, dirty: false
   };
 }
 
@@ -337,7 +337,7 @@ loadChecks.seq = 0;
 var STEPS = [
   { n: 1, t: "1 基本信息", d: "名称、环境、窗口、覆盖版本" },
   { n: 2, t: "2 发布内容", d: "本计划打算交付的需求与工作项" },
-  { n: 3, t: "3 窗口与通知", d: "执行人、覆盖范围、备注" },
+  { n: 3, t: "3 通知与确认", d: "执行人、部署目标、备注与风险" },
   { n: 4, t: "4 就绪检查", d: "自动校验，标为就绪后锁定" }
 ];
 
@@ -491,8 +491,6 @@ function step2HTML(){
   var fbGroups = W.fallbackGroups || [];
   var taskIds = plannedTaskIds();
   var selN = Object.keys(W.demandSel).filter(function(k){ return W.demandSel[k]; }).length;
-  var projs = {};
-  rows.forEach(function(d){ if(W.demandSel[d.id]) projs[d._project] = 1; });
   var body;
   if(W.contentError){
     body = '<div class="pw-error">' + esc(W.contentError) + ' <button class="btn sm" type="button" data-pw-retry-content>重试</button></div>';
@@ -530,7 +528,7 @@ function step2HTML(){
     + '<p>从覆盖的版本（可跨项目）勾内容。勾选需求会自动带上其下全部工作项；没有可勾选需求归属的工作项，可在下方直接勾选纳入计划。</p></div>'
     + coverageBarHTML()
     + '<div class="pw-form">'
-    + '<div class="pw-sec-h"><b>发布内容</b><span class="pw-hint">已选 ' + selN + ' 个需求 · ' + taskIds.length + ' 个工作项 · ' + Object.keys(projs).length + ' 个项目</span></div>'
+    + '<div class="pw-sec-h"><b>发布内容</b><span class="pw-hint">已选 ' + selN + ' 个需求 · ' + taskIds.length + ' 个工作项 · 覆盖 ' + projectCount() + ' 个项目</span></div>'
     + body
     + '<p class="pw-help">勾不满没关系：就绪检查只提示缺口，不阻止存草稿。</p></div></div>';
 }
@@ -618,12 +616,13 @@ function step3HTML(){
         return '<option value="' + esc(id) + '"' + (W.owner === id ? " selected" : "") + '>' + esc(name) + '</option>';
       }).join("") + '</select>';
   }
-  return '<div class="pw-pane"><div class="pw-hd"><h2>谁来执行、交付范围怎么算？</h2>'
-    + '<p>执行人负责到窗口执行并回来记录发布；覆盖范围与目标键会与发布记录逐项比对。</p></div>'
+  return '<div class="pw-pane"><div class="pw-hd"><h2>谁来执行、发布范围怎么核对？</h2>'
+    + '<p>执行人负责到窗口执行并回来记录发布；覆盖范围与部署目标会和实际发布逐项比对，不一致时需要说明偏差。</p></div>'
     + '<div class="pw-form pw-narrow">'
     + field("执行人", ownerControl, true, "", "pwfOwner")
-    + field("覆盖范围", coverageHTML(), true, "全量 / 部分需填写目标键")
-    + field("目标键", '<textarea class="textarea" rows="3" id="pwfTargets" data-pw-field="targets" placeholder="一行一个，例：api-gateway / web-app">' + esc(W.targets) + '</textarea>', false, "覆盖为全量/部分时必填", "pwfTargets")
+    + field("覆盖范围", coverageHTML(), true, "全量 / 部分需填写部署目标")
+    + field("部署目标（服务或节点）", '<textarea class="textarea" rows="3" id="pwfTargets" data-pw-field="targets" placeholder="一行一个，例：api-gateway、web-app、prod-shanghai-a">' + esc(W.targets) + '</textarea>'
+      + '<p class="pw-help">填写本次发布涉及的服务、应用或节点标识。记录发布时会按计划带入并核对；每行一个，不要填工作项名称。</p>', false, "覆盖为全量/部分时必填", "pwfTargets")
     + field("备注", '<textarea class="textarea" rows="3" id="pwfNotes" data-pw-field="notes" placeholder="例：窗口内避开对账任务；回滚走预案 A">' + esc(W.notes) + '</textarea>', false, "", "pwfNotes")
     + field("风险提示", '<textarea class="textarea" rows="2" id="pwfRisks" data-pw-field="risks" placeholder="例：结算中心依赖第三方对账接口，失败时先降级">' + esc(W.risks) + '</textarea>', false, "", "pwfRisks")
     + '</div></div>';
@@ -716,7 +715,7 @@ function readyBlockReason(){
   if(!W.plannedAt) return "请填写计划窗口";
   if(!W.owner) return "请选择执行人";
   if(!plannedTaskIds().length) return "至少纳入 1 个工作项（勾需求或直接勾工作项）";
-  if(W.coverage !== "unknown" && !lines(W.targets).length) return "覆盖为全量/部分时必须填写目标键，或把覆盖改为未知";
+  if(W.coverage !== "unknown" && !lines(W.targets).length) return "覆盖为全量/部分时必须填写部署目标，或把覆盖改为未知";
   if(W.checksLoading) return "就绪检查进行中";
   var agg = checkStats(W.checks);
   if(agg.errors) return "有版本就绪检查失败，请重试或去版本处理";
@@ -724,7 +723,7 @@ function readyBlockReason(){
   return "";
 }
 
-var NEXT_TEXT = { 1:"下一步", 2:"下一步：窗口与通知", 3:"下一步：就绪检查", 4:"标为就绪" };
+var NEXT_TEXT = { 1:"下一步", 2:"下一步：通知与确认", 3:"下一步：就绪检查", 4:"标为就绪" };
 var FOOT_NOTE = {
   1:"· 标为就绪前都可回来修改",
   2:"· 已选内容可随时修改，标为就绪后锁定",
@@ -738,7 +737,7 @@ var GAP_META = {
   plannedAt:{ step:1, sel:'[data-pw-field="plannedAt"]', label:"计划窗口" },
   tasks:{ step:2, sel:'[data-pw-demand],[data-pw-task]', label:"发布内容" },
   owner:{ step:3, sel:'[data-pw-field="owner"]', label:"执行人" },
-  targets:{ step:3, sel:'[data-pw-field="targets"]', label:"目标键" },
+  targets:{ step:3, sel:'[data-pw-field="targets"]', label:"部署目标" },
   exception:{ step:4, sel:'[data-pw-field="exception"]', label:"例外说明" }
 };
 function readyGaps(){
@@ -749,7 +748,7 @@ function readyGaps(){
   if(!W.plannedAt) gaps.push({ key:"plannedAt", why:"还没填计划窗口" });
   if(!plannedTaskIds().length) gaps.push({ key:"tasks", why:"还没纳入任何工作项" });
   if(!W.owner) gaps.push({ key:"owner", why:"还没选执行人" });
-  if(W.coverage !== "unknown" && !lines(W.targets).length) gaps.push({ key:"targets", why:"覆盖范围不是「未知」，需要填目标键" });
+  if(W.coverage !== "unknown" && !lines(W.targets).length) gaps.push({ key:"targets", why:"覆盖范围不是「未知」，需要填部署目标" });
   if(!W.checksLoading){
     var agg = checkStats(W.checks);
     if(agg.blocks && !W.exception.trim()) gaps.push({ key:"exception", why:"有 " + agg.blocks + " 项未通过，需要处理或写例外说明" });
@@ -870,7 +869,7 @@ function validateStep1(){
 function validateStep3(){
   if(!W.owner){ toast("请选择执行人", "warn"); focusGap("owner"); return false; }
   if(W.coverage !== "unknown" && !lines(W.targets).length){
-    toast("覆盖为全量/部分时必须填写至少 1 个目标键，或把覆盖改为未知", "warn");
+    toast("覆盖为全量/部分时必须填写至少 1 个部署目标，或把覆盖改为未知", "warn");
     focusGap("targets");
     return false;
   }
@@ -902,7 +901,7 @@ function draft(){
   if(!W || W.saving) return;
   if(!W.ids.length){ toast("草稿也至少要勾 1 个版本", "warn"); focusGap("versions"); return; }
   if(W.coverage !== "unknown" && !lines(W.targets).length){
-    toast("覆盖为全量/部分时必须填写至少 1 个目标键，或把覆盖改为未知", "warn");
+    toast("覆盖为全量/部分时必须填写至少 1 个部署目标，或把覆盖改为未知", "warn");
     focusGap("targets");
     return;
   }
@@ -982,7 +981,15 @@ function goVersion(id, reqId, tab, planId){
 }
 
 function cancel(){
-  if(!W) return;
+  if(!W || W.saving) return;
+  if(!W.dirty){ leaveWizard(); return; }
+  UI.showConfirm({
+    title:"放弃未保存的计划？",
+    msg:"当前填写和勾选尚未保存，离开后这些内容会丢失。也可以先存为草稿。",
+    okText:"放弃并离开", cancelText:"继续填写"
+  }).then(function(ok){ if(ok && W) leaveWizard(); });
+}
+function leaveWizard(){
   if(W.from === "set-versions"){
     goHash("#/set-versions");
     showView("set-versions");
@@ -1001,6 +1008,7 @@ function cancel(){
 }
 
 function toggleId(id, on){
+  W.dirty = true;
   if(on && W.ids.indexOf(id) === -1) W.ids.push(id);
   if(!on) W.ids = W.ids.filter(function(x){ return x !== id; });
   W.demandSel = {}; W.taskSel = {}; W.autoSelDone = false; W.fallbackGroups = []; W.fallbackIndex = {};
@@ -1103,8 +1111,16 @@ function bind(){
     }
     if(t.hasAttribute("data-pw-gap")){ focusGap(t.getAttribute("data-pw-gap")); return; }
     if(t.hasAttribute("data-pw-step")){ gotoStep(Number(t.getAttribute("data-pw-step"))); return; }
-    if(t.hasAttribute("data-pw-env")){ W.env = t.getAttribute("data-pw-env"); render(); return; }
-    if(t.hasAttribute("data-pw-coverage")){ W.coverage = t.getAttribute("data-pw-coverage"); render(); return; }
+    if(t.hasAttribute("data-pw-env")){
+      var env = t.getAttribute("data-pw-env");
+      if(W.env !== env){ W.env = env; W.dirty = true; render(); }
+      return;
+    }
+    if(t.hasAttribute("data-pw-coverage")){
+      var coverage = t.getAttribute("data-pw-coverage");
+      if(W.coverage !== coverage){ W.coverage = coverage; W.dirty = true; render(); }
+      return;
+    }
     if(t.hasAttribute("data-pw-remove")){ toggleId(t.getAttribute("data-pw-remove"), false); return; }
     if(t.hasAttribute("data-pw-showoff")){ W.showOff = !W.showOff; render(); return; }
     if(t.hasAttribute("data-pw-prev")){ if(W.step > 1){ W.step--; render(); } return; }
@@ -1125,6 +1141,7 @@ function bind(){
   });
   host.addEventListener("change", function(e){
     if(!W || !e.target) return;
+    if(e.target.matches("[data-pw-selectall],[data-pw-task],[data-pw-fb-all],[data-pw-version],[data-pw-demand],[data-pw-field='owner']")) W.dirty = true;
     if(e.target.hasAttribute && e.target.hasAttribute("data-pw-selectall")){
       var on = e.target.checked;
       (W.demands || []).forEach(function(d){ W.demandSel[d.id] = on; });
@@ -1165,6 +1182,7 @@ function bind(){
     var f = e.target.getAttribute && e.target.getAttribute("data-pw-field");
     if(!f || f === "owner") return;
     W[f] = e.target.value;
+    W.dirty = true;
   });
   host.addEventListener("keydown", function(e){
     if(!W || (e.key !== "Enter" && e.key !== " ")) return;

@@ -3470,7 +3470,7 @@ export function mountReleaseWorkspace(pageHost, opts){
       var stored = readStored(), key = stored && stored.body.idempotencyKey;
       var expected = expectedKey || (pending && pending.body.idempotencyKey);
       if((next && key && key !== next.body.idempotencyKey) || (!next && key && key !== expected) || (next && expectedKey && key !== expectedKey)){
-        pending = stored; recoveryMessage = "会话中存在另一待确认请求；不会覆盖或删除，请先查询原键。"; error(recoveryMessage); return false;
+        pending = stored; recoveryMessage = "本机还有另一条待确认的发布记录；为避免覆盖，请先查询它是否已保存。"; error(recoveryMessage); return false;
       }
       if(next) sessionStorage.setItem(storageKey, JSON.stringify(next)); else if(key) sessionStorage.removeItem(storageKey);
       pending = next; return true;
@@ -4835,12 +4835,12 @@ export function mountReleaseWorkspace(pageHost, opts){
       var list = Array.isArray(found) ? found : found ? [found] : [];
       if(list.length){
         var record = list.find(function(r){ return identical(r, old.body); });
-        if(!record){ recoveryMessage = "旧键已有记录但无法验证上下文一致；请求保留，禁止新建或重试，请核对历史。"; return true; }
+        if(!record){ recoveryMessage = "查询到一条发布记录，但内容与上次填写不完全一致；为避免重复或覆盖，请先到发布历史核对。"; return true; }
         recoveredRecord = record; recoveryMessage = "已确认上次发布保存为 " + (releaseNoText(record.releaseNo) || "#" + record.id) + "（" + releaseResultName(record.result) + "），不会重复记录。";
         if(persist(null, old.body.idempotencyKey) && current()){ invalidateVersionCache(reqId); reloadFilteredViews(); }
         return true;
       }
-      recoveryMessage = old.rejection ? "上次发布未保存：" + old.rejection + "。确认后可放弃这次请求，再重新填写。" : "暂时没有查到保存结果；为避免重复发布，只能按上次填写的内容重试。";
+      recoveryMessage = old.rejection ? "上次发布未保存：" + old.rejection + "。确认未记录后，可放弃这次填写并重新录入。" : "暂时没有查到保存结果；为避免重复发布，只能按上次填写的内容重试。";
       retryAllowed = !old.rejection; resetAllowed = !!old.rejection; return true;
     });
   }
@@ -6268,8 +6268,8 @@ export function mountReleaseWorkspace(pageHost, opts){
           return '<li><a class="snap-link" href="' + esc(taskHref(tid)) + '" data-task-link="' + esc(tid) + '" title="打开工作项详情；Ctrl / ⌘ 点击在新标签页打开">' + esc(t.title || tid) + '</a> · ' + esc(colName(t.boardColumn || "snapshot")) + ' · 完成 ' + esc(fmtReleaseTime(t.completedAt)) + '</li>';
         }
         layer.querySelector('[data-release-scope]').innerHTML = '<h4>本次明确选择 ' + b.actualTaskIds.length + ' 项 · 计划未选入 ' + omittedIds.length + ' 项</h4><p class="hint">预检不改写实际选择；事实异常需理由。环境 ' + esc(releaseEnvironmentName(b.environment)) + ' · 目标 ' + esc(b.targetKeys.join('、')) + ' · ' + esc(fmtReleaseTime(b.occurredAt)) + '</p>'
-          + '<h4>明确实际范围（selected）</h4><ul class="release-scope">' + b.actualTaskIds.map(scopeTask).join('') + '</ul>'
-          + '<h4>计划未选入本次事实（omitted）</h4>' + (omittedIds.length ? '<ul class="release-scope">' + omittedIds.map(scopeTask).join('') + '</ul>' : '<p class="hint">无计划遗漏项</p>')
+          + '<h4>本次实际交付范围</h4><ul class="release-scope">' + b.actualTaskIds.map(scopeTask).join('') + '</ul>'
+          + '<h4>计划中未纳入本次发布</h4>' + (omittedIds.length ? '<ul class="release-scope">' + omittedIds.map(scopeTask).join('') + '</ul>' : '<p class="hint">无计划遗漏项</p>')
           + '<h4>预检提示（不改变工作状态）</h4>' + (rs.notices || []).map(function(w){ return '<p class="hint">提示：' + esc(typeof w === "string" ? w : JSON.stringify(w)) + '</p>'; }).join('') + (rs.warnings || []).map(function(w){ return '<p class="hint">' + esc(typeof w === "string" ? w : JSON.stringify(w)) + '</p>'; }).join('')
           + '<ul class="release-scope">' + (rs.excluded || []).filter(function(x){ return omittedIds.indexOf((x.task || {}).id || x.taskId) === -1; }).map(function(x){ return '<li>预检异常：' + esc((x.task || {}).title || x.title || x.taskId || "—") + ' · ' + esc(x.reason || x.disposition || "—") + '</li>'; }).join('') + '</ul>';
         syncControls();
@@ -6280,7 +6280,7 @@ export function mountReleaseWorkspace(pageHost, opts){
           if(readyCard) readyCard.scrollIntoView({block:"start", behavior:"smooth"});
         }
       });
-    }).catch(function(ex){ if(current()){ setBusy(false); invalidatePreview(); previewStale = true; renderScopeState(true); error(ex.message || "查询 / 预览失败，待确认请求仍保留", "actual"); } });
+    }).catch(function(ex){ if(current()){ setBusy(false); invalidatePreview(); previewStale = true; renderScopeState(true); error(ex.message || "查询或预览失败，上次填写的内容仍保留", "actual"); } });
   }
   function sendPending(){
     if(!pending || pending.rejection || !mayPublish || !current()) return;
@@ -6649,14 +6649,14 @@ export function mountReleaseWorkspace(pageHost, opts){
         if(!current()) return;
         setBusy(false);
         if(pending && pending.rejection && resetAllowed && pending.body.idempotencyKey === rejectedKey && persist(null, rejectedKey)){
-          retryAllowed = false; resetAllowed = false; recoveryMessage = "已查询原键并明确重置被拒绝请求；请重新预览。"; invalidatePreview(); load();
+          retryAllowed = false; resetAllowed = false; recoveryMessage = "已确认上次发布未保存，并放弃这次填写；请重新预览。"; invalidatePreview(); load();
         }else render();
-      }).catch(function(ex){ if(current()){ setBusy(false); error(ex.message || "查询失败，被拒绝原请求仍保留"); } });
+      }).catch(function(ex){ if(current()){ setBusy(false); error(ex.message || "查询失败，上次未保存的内容仍保留"); } });
       return;
     }
     if(e.target.closest('[data-release-retry]')){
       if(!pending || pending.rejection || !mayPublish) return;
-      setBusy(true); reconcile().then(function(){ if(!current()) return; setBusy(false); if(pending && retryAllowed) sendPending(); else render(); }).catch(function(ex){ if(current()){ setBusy(false); error(ex.message || "查询失败，原请求保留"); } }); return;
+      setBusy(true); reconcile().then(function(){ if(!current()) return; setBusy(false); if(pending && retryAllowed) sendPending(); else render(); }).catch(function(ex){ if(current()){ setBusy(false); error(ex.message || "查询失败，上次填写的内容仍保留"); } }); return;
     }
     if(pending || storageError) return;
     var statusBtn = e.target.closest('[data-plan-br-status]');
