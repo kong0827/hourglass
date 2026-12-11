@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>沙漏 · 文档编辑器 V2 原型</title>
+<style>
+:root{
+  --bg-app:#F7F8FA; --surface:#FFFFFF; --surface-sunken:#F2F4F7; --surface-hover:#F2F4F7;
+  --border:#E4E7EC; --border-strong:#D0D5DD; --tbl-head:#F9FAFB;
+  --text:#101828; --text-2:#475467; --text-3:#667085; --text-4:#98A2B3;
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-soft:#EFF4FF; --primary-border:#BFD3FE; --primary-fg:#1D4ED8;
+  --success:#12B76A; --success-soft:#ECFDF3; --success-border:#A6F4C5;
+  --warning:#F79009; --warning-soft:#FFFAEB; --warning-border:#FEDF89; --warning-fg:#B54708;
+  --danger:#F04438; --danger-soft:#FEF3F2; --danger-border:#FDA29B; --danger-fg:#B42318;
+  --doc-mark-bg:#DFF5F2; --doc-mark-line:#0F9E8E;
+  --font-sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --font-mono:"SFMono-Regular",Consolas,Menlo,monospace;
+  --r-xs:6px; --r-sm:8px; --r-md:10px; --r-lg:11px; --r-pill:999px;
+  --shadow-sm:0 2px 4px -2px rgba(16,24,40,.06),0 1px 2px rgba(16,24,40,.04);
+  --shadow-md:0 4px 10px -2px rgba(16,24,40,.08),0 2px 4px -2px rgba(16,24,40,.05);
+  --shadow-lg:0 12px 24px -6px rgba(16,24,40,.10),0 4px 8px -4px rgba(16,24,40,.05);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,.18);
+  --scrim:rgba(16,24,40,.32);
+  --sidebar-w:216px; --topbar-h:46px;
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:var(--font-sans);background:var(--bg-app);color:var(--text);font-size:13px;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;border:0;background:none;cursor:pointer;color:inherit}
+svg{display:block}
+
+/* ---------- 原型切换条 ---------- */
+.proto-bar{height:38px;background:#101828;color:#fff;display:flex;align-items:center;gap:4px;padding:0 14px;position:relative;z-index:60}
+.proto-bar .pb-title{font-size:12px;color:rgba(255,255,255,.55);margin-right:10px;letter-spacing:.02em}
+.proto-bar button{height:26px;padding:0 12px;border-radius:var(--r-pill);font-size:12px;color:rgba(255,255,255,.72)}
+.proto-bar button:hover{background:rgba(255,255,255,.08);color:#fff}
+.proto-bar button.on{background:#fff;color:#101828;font-weight:600}
+.proto-bar .pb-note{margin-left:auto;font-size:11px;color:rgba(255,255,255,.4)}
+
+/* ---------- 应用骨架 ---------- */
+.app{height:calc(100vh - 38px);display:flex;overflow:hidden}
+.sidebar{width:var(--sidebar-w);flex:0 0 var(--sidebar-w);background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column}
+.logo-row{height:var(--topbar-h);display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--border)}
+.logo-mark{width:20px;height:20px;border-radius:6px;background:var(--primary);position:relative;overflow:hidden}
+.logo-mark:after{content:"";position:absolute;left:4px;top:4px;width:12px;height:12px;border-radius:50%;border:2px solid #fff;border-top-color:transparent;border-right-color:transparent;transform:rotate(45deg)}
+.logo-text{font-size:14px;font-weight:700;letter-spacing:.02em}
+.nav{padding:10px 8px;overflow:auto;flex:1}
+.nav-group{font-size:11px;color:var(--text-4);padding:10px 10px 6px;letter-spacing:.04em}
+.nav-item{height:32px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:var(--r-sm);color:var(--text-2);font-size:13px;margin-bottom:2px}
+.nav-item:hover{background:var(--surface-hover)}
+.nav-item.on{background:var(--primary-soft);color:var(--primary-fg);font-weight:600}
+.nav-ico{width:16px;height:16px;flex:0 0 16px;border:1.5px solid currentColor;border-radius:4px;opacity:.55}
+.nav-item.on .nav-ico{opacity:.9}
+.nav-badge{margin-left:auto;font-size:10px;color:var(--primary-fg);background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-pill);padding:1px 6px}
+
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{height:var(--topbar-h);flex:0 0 var(--topbar-h);background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;padding:0 18px}
+.crumb{font-size:12.5px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.crumb b{color:var(--text);font-weight:600}
+.crumb .sep{color:var(--text-4)}
+.topbar .spacer{flex:1}
+.top-search{width:220px;height:28px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface-sunken);display:flex;align-items:center;gap:6px;padding:0 9px;color:var(--text-4);font-size:12px}
+.avatar{width:26px;height:26px;border-radius:50%;background:#EDE9FE;color:#5B3FD1;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center}
+
+/* ---------- 文档页 ---------- */
+.docwrap{flex:1;display:flex;min-height:0;overflow:hidden}
+.docmain{flex:1;min-width:0;overflow:auto;background:var(--surface)}
+.docmain-inner{max-width:820px;margin:0 auto;padding:34px 40px 120px}
+.doc-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:6px}
+.doc-title{font-size:26px;line-height:1.32;font-weight:700;letter-spacing:-.01em;flex:1}
+.doc-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;position:relative;top:2px}
+.btn{height:30px;padding:0 11px;border-radius:var(--r-sm);font-size:12.5px;display:inline-flex;align-items:center;gap:6px;color:var(--text-2);border:1px solid var(--border);background:var(--surface)}
+.btn:hover{background:var(--surface-hover)}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-hover)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn .k{font-size:10.5px;opacity:.7}
+.doc-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-3);padding-bottom:14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.meta-dot{width:3px;height:3px;border-radius:50%;background:var(--text-4)}
+.chip{height:22px;padding:0 8px;border-radius:var(--r-pill);font-size:11px;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);color:var(--text-2);background:var(--surface)}
+.chip.blue{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg)}
+.chip.green{background:var(--success-soft);border-color:var(--success-border);color:#067647}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.trial-banner{margin:14px 0 4px;display:flex;align-items:center;gap:8px;background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:var(--r-md);padding:8px 12px;font-size:12px;color:var(--primary-fg)}
+.trial-banner .spacer{flex:1}
+.trial-banner a{color:var(--primary-fg);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+
+/* 正文排版 */
+.doc-body{padding-top:18px;font-size:15px;line-height:1.85;color:#1F2937}
+.doc-body p{margin:0 0 14px}
+.doc-body h2{font-size:20px;line-height:1.4;margin:28px 0 10px;font-weight:700;color:var(--text)}
+.doc-body h3{font-size:16px;margin:20px 0 8px;font-weight:600}
+.doc-body ul{margin:0 0 14px 20px}
+.doc-body li{margin:4px 0}
+.doc-body mark.doc-mark{background:var(--doc-mark-bg);border-bottom:1.5px solid var(--doc-mark-line);padding:1px 0;border-radius:2px;color:inherit}
+.doc-body table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:13.5px}
+.doc-body th{background:var(--tbl-head);text-align:left;font-weight:600;color:var(--text-2);border:1px solid var(--border);padding:8px 12px}
+.doc-body td{border:1px solid var(--border);padding:8px 12px;color:var(--text)}
+.doc-body blockquote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--primary);background:var(--primary-soft);border-radius:0 var(--r-sm) var(--r-sm) 0;color:var(--text-2);font-size:14px}
+.doc-body pre{background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;overflow:auto;margin:14px 0;font-family:var(--font-mono);font-size:12.5px;line-height:1.7;color:#344054}
+.todo{list-style:none;margin-left:0}
+.todo li{display:flex;align-items:flex-start;gap:9px;padding:3px 0}
+.todo .box{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border-strong);flex:0 0 16px;margin-top:3px;background:#fff}
+.todo .box.done{background:var(--primary);border-color:var(--primary);position:relative}
+.todo .box.done:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(42deg)}
+.todo .done-t{color:var(--text-3);text-decoration:line-through}
+
+/* 评论右栏 */
+.cmts{width:320px;flex:0 0 320px;border-left:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.cmts-head{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px}
+.cmts-head .count{font-weight:500;color:var(--text-3);font-size:12px}
+.cmts-body{overflow:auto;padding:10px}
+.cmt{border:1px solid var(--border);border-radius:var(--r-md);padding:10px 11px;margin-bottom:10px;background:var(--surface)}
+.cmt-q{background:var(--surface-sunken);border-left:2px solid var(--border-strong);border-radius:var(--r-xs);padding:6px 8px;font-size:12px;color:var(--text-2);margin-bottom:8px;line-height:1.55}
+.cmt-u{display:flex;align-items:center;gap:7px;margin-bottom:5px}
+.cmt-av{width:20px;height:20px;border-radius:50%;background:#DBEAFE;color:#1D4ED8;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.cmt-name{font-size:12px;font-weight:600}
+.cmt-time{font-size:11px;color:var(--text-4)}
+.cmt-text{font-size:12.5px;line-height:1.65;color:var(--text-2)}
+.cmt-reply{margin-top:7px;font-size:11.5px;color:var(--primary-fg);cursor:pointer}
+
+/* ---------- 编辑态 ---------- */
+.editor-bar{position:sticky;top:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);height:46px;display:flex;align-items:center;gap:2px;padding:0 10px}
+.tb-btn{width:28px;height:28px;border-radius:var(--r-xs);display:flex;align-items:center;justify-content:center;color:var(--text-2);font-size:13px}
+.tb-btn:hover{background:var(--surface-hover)}
+.tb-btn.on{background:var(--primary-soft);color:var(--primary-fg)}
+.tb-sep{width:1px;height:18px;background:var(--border);margin:0 6px}
+.tb-spacer{flex:1}
+.save-state{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);margin-right:8px}
+.save-state .dot{width:6px;height:6px;border-radius:50%;background:var(--success)}
+.switch{width:34px;height:18px;border-radius:var(--r-pill);background:var(--border-strong);position:relative;transition:background .15s var(--ease-out)}
+.switch.on{background:var(--primary)}
+.switch:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:var(--shadow-sm);transition:transform .15s var(--ease-out)}
+.switch.on:after{transform:translateX(16px)}
+.switch-lab{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);margin-right:10px;cursor:pointer}
+.editor-body{max-width:820px;margin:0 auto;padding:30px 40px 140px;font-size:15px;line-height:1.85;color:#1F2937}
+.editor-body h1{font-size:26px;line-height:1.32;font-weight:700;margin-bottom:18px}
+.editor-body h2{font-size:20px;margin:26px 0 10px;font-weight:700}
+.editor-body p{margin:0 0 14px}
+.editor-body table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:13.5px}
+.editor-body th{background:var(--tbl-head);text-align:left;font-weight:600;color:var(--text-2);border:1px solid var(--border);padding:8px 12px}
+.editor-body td{border:1px solid var(--border);padding:8px 12px}
+.editor-body blockquote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--warning);background:var(--warning-soft);border-radius:0 var(--r-sm) var(--r-sm) 0;color:#7A4A0B;font-size:14px}
+.editor-body pre{background:var(--surface-sunken);border:1px solid var(--border);border-radius:var(--r-md);padding:12px 14px;margin:14px 0;font-family:var(--font-mono);font-size:12.5px;line-height:1.7;color:#344054}
+.editor-body .todo{list-style:none}
+.editor-body .todo li{display:flex;gap:9px;align-items:flex-start;padding:3px 0}
+.editor-body .todo .box{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--border-strong);flex:0 0 16px;margin-top:3px;background:#fff}
+.editor-body .todo .box.done{background:var(--primary);border-color:var(--primary);position:relative}
+.editor-body .todo .box.done:after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;border:2px solid #fff;border-top:0;border-left:0;transform:rotate(42deg)}
+.blk{position:relative}
+.blk:hover .blk-handle{opacity:1}
+.blk-handle{opacity:0;position:absolute;left:-26px;top:6px;color:var(--text-4);font-size:14px;cursor:grab;transition:opacity .12s}
+.sel{background:rgba(37,99,235,.16);border-radius:2px}
+.bubble{position:absolute;left:118px;top:-38px;height:34px;background:#101828;border-radius:var(--r-sm);display:flex;align-items:center;gap:2px;padding:0 6px;box-shadow:var(--shadow-md);z-index:5}
+.bubble button{width:26px;height:26px;border-radius:5px;color:#fff;font-size:12.5px;display:flex;align-items:center;justify-content:center}
+.bubble button:hover{background:rgba(255,255,255,.14)}
+.bubble .bsep{width:1px;height:16px;background:rgba(255,255,255,.22);margin:0 3px}
+.bubble .btxt{font-size:11.5px;color:#fff;padding:0 5px;white-space:nowrap}
+.statusbar{position:sticky;bottom:0;height:32px;background:var(--surface);border-top:1px solid var(--border);display:flex;align-items:center;gap:14px;padding:0 16px;font-size:11.5px;color:var(--text-4)}
+
+/* ---------- 对照模式 ---------- */
+.compare{flex:1;display:flex;min-height:0;overflow:hidden}
+.compare .editor-pane{flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden;border-right:1px solid var(--border)}
+.compare .editor-pane .docscroll{flex:1;overflow:auto}
+.mirror{width:390px;flex:0 0 390px;background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.mirror-head{height:44px;flex:0 0 44px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:600}
+.mirror-head .live{display:inline-flex;align-items:center;gap:5px;font-weight:500;font-size:11.5px;color:#067647;background:var(--success-soft);border:1px solid var(--success-border);border-radius:var(--r-pill);padding:2px 8px}
+.mirror-head .live .dot{width:5px;height:5px;border-radius:50%;background:var(--success)}
+.mirror-body{flex:1;overflow:auto;padding:20px 20px 40px;font-size:14px;line-height:1.8;color:#1F2937}
+.mirror-body h1{font-size:21px;margin-bottom:14px}
+.mirror-body h2{font-size:16.5px;margin:20px 0 8px}
+.mirror-body p{margin:0 0 12px}
+.mirror-body table{width:100%;border-collapse:collapse;margin:10px 0 14px;font-size:12.5px}
+.mirror-body th,.mirror-body td{border:1px solid var(--border);padding:6px 9px;text-align:left}
+.mirror-body th{background:var(--tbl-head);color:var(--text-2);font-weight:600}
+.mirror-body mark.doc-mark{background:var(--doc-mark-bg);border-bottom:1.5px solid var(--doc-mark-line);padding:1px 0}
+.mirror-foot{height:32px;flex:0 0 32px;border-top:1px solid var(--border);display:flex;align-items:center;padding:0 14px;font-size:11px;color:var(--text-4);gap:8px}
+.mirror-foot .chip{margin-left:auto}
+
+/* ---------- 灰度设置 ---------- */
+.scrim{position:fixed;inset:38px 0 0 0;background:var(--scrim);z-index:50;display:flex;align-items:center;justify-content:center}
+.modal{width:680px;max-width:calc(100vw - 48px);background:var(--surface);border-radius:var(--r-xl);box-shadow:var(--shadow-xl);overflow:hidden}
+.modal-head{padding:18px 22px 0}
+.modal-title{font-size:16px;font-weight:700;display:flex;align-items:center;gap:8px}
+.modal-sub{font-size:12px;color:var(--text-3);margin-top:4px}
+.modal-body{padding:16px 22px 6px}
+.form-row{display:flex;align-items:flex-start;gap:14px;padding:11px 0;border-top:1px solid var(--border)}
+.form-row:first-child{border-top:0}
+.form-lab{width:112px;flex:0 0 112px;font-size:12.5px;color:var(--text-2);padding-top:2px}
+.form-val{flex:1;font-size:12.5px;color:var(--text)}
+.fmt-list{display:flex;gap:8px;flex-wrap:wrap}
+.fmt{height:28px;padding:0 10px;border-radius:var(--r-sm);border:1px solid var(--border);display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);background:var(--surface)}
+.fmt.on{background:var(--primary-soft);border-color:var(--primary-border);color:var(--primary-fg);font-weight:600}
+.fmt.lock{background:var(--surface-sunken);color:var(--text-4);border-style:dashed}
+.fmt .lk{font-size:10px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0 2px}
+.metric{border:1px solid var(--border);border-radius:var(--r-md);padding:9px 10px;background:var(--surface)}
+.metric .mv{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.metric .ml{font-size:11px;color:var(--text-3);margin-top:2px}
+.metric.ok .mv{color:#067647}
+.metric.warn .mv{color:var(--warning-fg)}
+.modal-foot{padding:14px 22px 18px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--border);margin-top:12px}
+.modal-foot .spacer{flex:1}
+.btn.danger{color:var(--danger-fg);border-color:var(--danger-border);background:var(--danger-soft)}
+.btn.danger:hover{background:#FEE4E2}
+
+.hint{font-size:11.5px;color:var(--text-4);margin-top:4px}
+.screen{display:none;height:100%}
+.screen.active{display:flex}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <span class="pb-title">原型 · 文档编辑器 V2</span>
+  <button data-s="s1" class="on">阅读态</button>
+  <button data-s="s2">新版编辑</button>
+  <button data-s="s3">对照模式</button>
+  <button data-s="s4">灰度设置</button>
+  <span class="pb-note">静态原型 · 仅示意交互与视觉</span>
+</div>
+
+<!-- ================= S1 阅读态 ================= -->
+<div class="screen active" id="s1">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo-row"><span class="logo-mark"></span><span class="logo-text">沙漏</span></div>
+      <div class="nav">
+        <div class="nav-group">工作</div>
+        <div class="nav-item"><span class="nav-ico"></span>我的工作</div>
+        <div class="nav-item"><span class="nav-ico"></span>消息<span class="nav-badge">3</span></div>
+        <div class="nav-group">项目</div>
+        <div class="nav-item"><span class="nav-ico"></span>需求</div>
+        <div class="nav-item on"><span class="nav-ico"></span>文档</div>
+        <div class="nav-item"><span class="nav-ico"></span>测试</div>
+        <div class="nav-item"><span class="nav-ico"></span>版本</div>
+        <div class="nav-item"><span class="nav-ico"></span>报表</div>
+        <div class="nav-group">空间</div>
+        <div class="nav-item"><span class="nav-ico"></span>成员</div>
+        <div class="nav-item"><span class="nav-ico"></span>设置</div>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="topbar">
+        <div class="crumb"><span>文档</span><span class="sep">/</span><span>产品空间</span><span class="sep">/</span><b>新版发布流程</b></div>
+        <div class="spacer"></div>
+        <div class="top-search">搜索文档、需求、用例</div>
+        <div class="avatar">孔</div>
+      </div>
+      <div class="docwrap">
+        <div class="docmain">
+          <div class="docmain-inner">
+            <div class="doc-head">
+              <h1 class="doc-title">新版发布流程</h1>
+              <div class="doc-actions">
+                <button class="btn primary">新版编辑 <span class="k">试用</span></button>
+                <button class="btn">评论 <span style="color:var(--text-3)">3</span></button>
+                <button class="btn ghost">分享</button>
+                <button class="btn ghost">历史</button>
+                <button class="btn ghost">···</button>
+              </div>
+            </div>
+            <div class="doc-meta">
+              <span>孔祥金</span><span class="meta-dot"></span>
+              <span>更新于 12-11 10:24</span><span class="meta-dot"></span>
+              <span class="chip">团队共享</span>
+              <span class="chip">Markdown</span>
+              <span>1,284 字</span>
+            </div>
+            <div class="trial-banner">
+              <span class="dot" style="width:6px;height:6px;border-radius:50%;background:var(--primary-fg)"></span>
+              <span>你已加入「新版编辑器」灰度，这篇文档可以用所见即所得方式编辑，旧阅读保持同步。</span>
+              <span class="spacer"></span>
+              <a>反馈问题</a>
+            </div>
+            <div class="doc-body">
+              <p>本文档说明 v1.6 版本的发布流程，覆盖需求冻结、回归测试与灰度发布三个阶段。<mark class="doc-mark">发布工作台三步流程</mark>是本次改版的重点，产品与研发都按同一份清单执行。</p>
+              <h2>本周目标</h2>
+              <ul class="todo">
+                <li><span class="box done"></span><span class="done-t">完成发布工作台三步流程</span></li>
+                <li><span class="box done"></span><span class="done-t">补齐需求评审记录</span></li>
+                <li><span class="box"></span><span>修复导出 PDF 分页问题</span></li>
+              </ul>
+              <h2>时间安排</h2>
+              <table>
+                <thead><tr><th>阶段</th><th>负责人</th><th>截止时间</th></tr></thead>
+                <tbody>
+                  <tr><td>需求冻结</td><td>张三</td><td>12-12</td></tr>
+                  <tr><td>回归测试</td><td>李四</td><td>12-15</td></tr>
+                  <tr><td>灰度发布</td><td>王敏</td><td>12-16</td></tr>
+                </tbody>
+              </table>
+              <blockquote>回归测试未通过不得进入发布阶段，回滚窗口不少于 30 分钟。</blockquote>
+              <h2>流程示意</h2>
+              <pre>const plan = { name: 'v1.6', freeze: '12-12', release: '12-16' };</pre>
+              <p>发布完成后，由负责人在版本页确认状态，并同步周报。</p>
+            </div>
+          </div>
+        </div>
+        <aside class="cmts">
+          <div class="cmts-head">评论 <span class="count">3</span></div>
+          <div class="cmts-body">
+            <div class="cmt">
+              <div class="cmt-q">发布工作台三步流程</div>
+              <div class="cmt-u"><span class="cmt-av">王</span><span class="cmt-name">王敏</span><span class="cmt-time">10 分钟前</span></div>
+              <div class="cmt-text">这里的第三步是灰度还是全量？建议写清楚。</div>
+              <div class="cmt-reply">回复</div>
+            </div>
+            <div class="cmt">
+              <div class="cmt-q">回归测试未通过不得进入发布阶段</div>
+              <div class="cmt-u"><span class="cmt-av">李</span><span class="cmt-name">李四</span><span class="cmt-time">1 小时前</span></div>
+              <div class="cmt-text">建议补上回滚时限，和运维对齐一下。</div>
+              <div class="cmt-reply">回复</div>
+            </div>
+            <div class="cmt">
+              <div class="cmt-u"><span class="cmt-av">张</span><span class="cmt-name">张倩</span><span class="cmt-time">昨天</span></div>
+              <div class="cmt-text">整体没问题，周五前给结论。</div>
+              <div class="cmt-reply">回复</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= S2 新版编辑 ================= -->
+<div class="screen" id="s2">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo-row"><span class="logo-mark"></span><span class="logo-text">沙漏</span></div>
+      <div class="nav">
+        <div class="nav-group">工作</div>
+        <div class="nav-item"><span class="nav-ico"></span>我的工作</div>
+        <div class="nav-item"><span class="nav-ico"></span>消息<span class="nav-badge">3</span></div>
+        <div class="nav-group">项目</div>
+        <div class="nav-item"><span class="nav-ico"></span>需求</div>
+        <div class="nav-item on"><span class="nav-ico"></span>文档</div>
+        <div class="nav-item"><span class="nav-ico"></span>测试</div>
+        <div class="nav-item"><span class="nav-ico"></span>版本</div>
+        <div class="nav-item"><span class="nav-ico"></span>报表</div>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="topbar">
+        <div class="crumb"><span>文档</span><span class="sep">/</span><span>产品空间</span><span class="sep">/</span><b>新版发布流程</b></div>
+        <div class="spacer"></div>
+        <span class="chip blue">新版编辑器 · 试用</span>
+        <div class="avatar">孔</div>
+      </div>
+      <div class="docwrap" style="display:block;overflow:auto">
+        <div class="editor-bar">
+          <button class="tb-btn">↶</button><button class="tb-btn">↷</button>
+          <span class="tb-sep"></span>
+          <button class="tb-btn" style="font-weight:700">H1</button>
+          <button class="tb-btn" style="font-weight:600">H2</button>
+          <span class="tb-sep"></span>
+          <button class="tb-btn" style="font-weight:700">B</button>
+          <button class="tb-btn" style="font-style:italic">I</button>
+          <button class="tb-btn" style="text-decoration:underline">U</button>
+          <button class="tb-btn" style="text-decoration:line-through">S</button>
+          <span class="tb-sep"></span>
+          <button class="tb-btn">≡</button>
+          <button class="tb-btn">☑</button>
+          <button class="tb-btn">❝</button>
+          <button class="tb-btn">&lt;/&gt;</button>
+          <button class="tb-btn">▦</button>
+          <button class="tb-btn">🔗</button>
+          <span class="tb-spacer"></span>
+          <span class="save-state"><span class="dot"></span>已保存 10:31</span>
+          <label class="switch-lab">对照 <span class="switch on"></span></label>
+          <button class="btn">完成</button>
+        </div>
+        <div class="editor-body">
+          <h1>新版发布流程</h1>
+          <div class="blk">
+            <span class="blk-handle">⋮⋮</span>
+            <p>本文档说明 v1.6 版本的发布流程，覆盖需求冻结、回归测试与灰度发布三个阶段。<span class="sel">发布工作台三步流程</span>是本次改版的重点，产品与研发都按同一份清单执行。</p>
+            <div class="bubble">
+              <button style="font-weight:700">B</button><button style="font-style:italic">I</button><button style="text-decoration:underline">U</button>
+              <span class="bsep"></span><button>🔗</button><button class="btxt">评论</button>
+            </div>
+          </div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span><h2>本周目标</h2></div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span>
+            <ul class="todo">
+              <li><span class="box done"></span><span style="color:var(--text-3);text-decoration:line-through">完成发布工作台三步流程</span></li>
+              <li><span class="box done"></span><span style="color:var(--text-3);text-decoration:line-through">补齐需求评审记录</span></li>
+              <li><span class="box"></span><span>修复导出 PDF 分页问题</span></li>
+            </ul>
+          </div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span><h2>时间安排</h2></div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span>
+            <table>
+              <thead><tr><th>阶段</th><th>负责人</th><th>截止时间</th></tr></thead>
+              <tbody>
+                <tr><td>需求冻结</td><td>张三</td><td>12-12</td></tr>
+                <tr><td>回归测试</td><td>李四</td><td>12-15</td></tr>
+                <tr><td>灰度发布</td><td>王敏</td><td>12-16</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span>
+            <blockquote>回归测试未通过不得进入发布阶段，回滚窗口不少于 30 分钟。</blockquote>
+          </div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span><h2>流程示意</h2></div>
+          <div class="blk"><span class="blk-handle">⋮⋮</span>
+            <pre>const plan = { name: 'v1.6', freeze: '12-12', release: '12-16' };</pre>
+          </div>
+        </div>
+        <div class="statusbar">
+          <span>已同步到旧阅读</span><span>·</span><span>自动保存 30 秒</span><span>·</span><span>1,284 字</span>
+          <span style="margin-left:auto">Markdown</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= S3 对照模式 ================= -->
+<div class="screen" id="s3">
+  <div class="app">
+    <div class="main" style="width:100%">
+      <div class="topbar">
+        <div class="crumb"><span>文档</span><span class="sep">/</span><span>产品空间</span><span class="sep">/</span><b>新版发布流程</b></div>
+        <div class="spacer"></div>
+        <span class="chip green"><span class="dot"></span>实时镜像已开启</span>
+        <span class="chip">验收模式</span>
+        <button class="btn">退出</button>
+      </div>
+      <div class="compare">
+        <div class="editor-pane">
+          <div class="editor-bar">
+            <button class="tb-btn">↶</button><button class="tb-btn">↷</button>
+            <span class="tb-sep"></span>
+            <button class="tb-btn" style="font-weight:700">H1</button>
+            <button class="tb-btn" style="font-weight:600">H2</button>
+            <span class="tb-sep"></span>
+            <button class="tb-btn" style="font-weight:700">B</button>
+            <button class="tb-btn" style="font-style:italic">I</button>
+            <button class="tb-btn" style="text-decoration:underline">U</button>
+            <span class="tb-sep"></span>
+            <button class="tb-btn">≡</button>
+            <button class="tb-btn">☑</button>
+            <button class="tb-btn">❝</button>
+            <button class="tb-btn">▦</button>
+            <span class="tb-spacer"></span>
+            <span class="save-state"><span class="dot"></span>已保存 10:31</span>
+          </div>
+          <div class="docscroll">
+            <div class="editor-body" style="max-width:760px">
+              <h1>新版发布流程</h1>
+              <p>本文档说明 v1.6 版本的发布流程，覆盖需求冻结、回归测试与灰度发布三个阶段。<span class="sel">发布工作台三步流程</span>是本次改版的重点，产品与研发都按同一份清单执行。</p>
+              <h2>本周目标</h2>
+              <ul class="todo">
+                <li><span class="box done"></span><span style="color:var(--text-3);text-decoration:line-through">完成发布工作台三步流程</span></li>
+                <li><span class="box done"></span><span style="color:var(--text-3);text-decoration:line-through">补齐需求评审记录</span></li>
+                <li><span class="box"></span><span>修复导出 PDF 分页问题</span></li>
+              </ul>
+              <h2>时间安排</h2>
+              <table>
+                <thead><tr><th>阶段</th><th>负责人</th><th>截止时间</th></tr></thead>
+                <tbody>
+                  <tr><td>需求冻结</td><td>张三</td><td>12-12</td></tr>
+                  <tr><td>回归测试</td><td>李四</td><td>12-15</td></tr>
+                  <tr><td>灰度发布</td><td>王敏</td><td>12-16</td></tr>
+                </tbody>
+              </table>
+              <blockquote>回归测试未通过不得进入发布阶段，回滚窗口不少于 30 分钟。</blockquote>
+            </div>
+          </div>
+        </div>
+        <aside class="mirror">
+          <div class="mirror-head">旧阅读 <span class="live"><span class="dot"></span>同步中</span></div>
+          <div class="mirror-body">
+            <h1>新版发布流程</h1>
+            <p>本文档说明 v1.6 版本的发布流程，覆盖需求冻结、回归测试与灰度发布三个阶段。<mark class="doc-mark">发布工作台三步流程</mark>是本次改版的重点，产品与研发都按同一份清单执行。</p>
+            <h2>本周目标</h2>
+            <p>☑ 完成发布工作台三步流程<br>☑ 补齐需求评审记录<br>☐ 修复导出 PDF 分页问题</p>
+            <h2>时间安排</h2>
+            <table>
+              <thead><tr><th>阶段</th><th>负责人</th><th>截止</th></tr></thead>
+              <tbody>
+                <tr><td>需求冻结</td><td>张三</td><td>12-12</td></tr>
+                <tr><td>回归测试</td><td>李四</td><td>12-15</td></tr>
+                <tr><td>灰度发布</td><td>王敏</td><td>12-16</td></tr>
+              </tbody>
+            </table>
+            <p style="color:var(--text-2);font-size:12.5px;border-left:3px solid var(--primary);background:var(--primary-soft);padding:8px 10px;border-radius:0 6px 6px 0">回归测试未通过不得进入发布阶段，回滚窗口不少于 30 分钟。</p>
+          </div>
+          <div class="mirror-foot">2 秒前同步 · 仅灰度用户可见<span class="chip">对照预览</span></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= S4 灰度设置 ================= -->
+<div class="screen" id="s4">
+  <div class="app">
+    <aside class="sidebar">
+      <div class="logo-row"><span class="logo-mark"></span><span class="logo-text">沙漏</span></div>
+      <div class="nav">
+        <div class="nav-group">空间</div>
+        <div class="nav-item"><span class="nav-ico"></span>概览</div>
+        <div class="nav-item"><span class="nav-ico"></span>成员</div>
+        <div class="nav-item"><span class="nav-ico"></span>项目</div>
+        <div class="nav-item on"><span class="nav-ico"></span>设置</div>
+      </div>
+    </aside>
+    <div class="main">
+      <div class="topbar"><div class="crumb"><span>设置</span><span class="sep">/</span><b>文档编辑器</b></div></div>
+      <div style="flex:1;background:var(--surface)"></div>
+    </div>
+  </div>
+  <div class="scrim">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="modal-title">文档编辑器 V2 · 灰度试点 <span class="chip blue">灰度中</span></div>
+        <div class="modal-sub">新旧编辑器共用同一份正文，出现问题可一键回滚，不迁移数据。</div>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <div class="form-lab">总开关</div>
+          <div class="form-val" style="display:flex;align-items:center;gap:10px">
+            <span class="switch on"></span>
+            <span>已开启，仅对下方范围生效</span>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-lab">灰度范围</div>
+          <div class="form-val">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <span class="chip">空间：产品空间</span>
+              <span class="chip">成员：8 人</span>
+              <span class="chip">文档：42 篇</span>
+            </div>
+            <div class="hint">未命中的成员继续使用旧编辑器；阅读态全部保持不变。</div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-lab">生效格式</div>
+          <div class="form-val">
+            <div class="fmt-list">
+              <span class="fmt on">Markdown</span>
+              <span class="fmt lock">HTML <span class="lk">· 暂不开放</span></span>
+              <span class="fmt lock">Univer <span class="lk">· 保持原样</span></span>
+              <span class="fmt lock">Sheet <span class="lk">· 保持原样</span></span>
+            </div>
+            <div class="hint">HTML 转 Markdown 有损，Univer / Sheet 无法用 Vditor 表达，本期不切换。</div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-lab">同步方式</div>
+          <div class="form-val" style="display:flex;flex-direction:column;gap:8px">
+            <label class="switch-lab" style="margin:0"><span class="switch on"></span> 单向镜像：编辑 → 旧阅读（同页 / 多标签）</label>
+            <label class="switch-lab" style="margin:0"><span class="switch"></span> 跨用户实时通知（SSE，二期）</label>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-lab">试点指标</div>
+          <div class="form-val">
+            <div class="metrics">
+              <div class="metric ok"><div class="mv">0</div><div class="ml">内容级差异</div></div>
+              <div class="metric ok"><div class="mv">0</div><div class="ml">评论失效</div></div>
+              <div class="metric warn"><div class="mv">3</div><div class="ml">保存冲突</div></div>
+              <div class="metric"><div class="mv">42</div><div class="ml">试用文档</div></div>
+            </div>
+            <div class="hint">冲突均为双开同一文档导致，已按 409 提示刷新，无数据覆盖。</div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn danger">回滚到旧编辑器</button>
+        <div class="spacer"></div>
+        <button class="btn">取消</button>
+        <button class="btn primary">保存设置</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var btns = document.querySelectorAll('.proto-bar button');
+  var screens = document.querySelectorAll('.screen');
+  function show(id){
+    screens.forEach(function(s){ s.classList.toggle('active', s.id === id); });
+    btns.forEach(function(b){ b.classList.toggle('on', b.dataset.s === id); });
+  }
+  btns.forEach(function(b){ b.addEventListener('click', function(){ show(b.dataset.s); }); });
+  var h = (location.hash || '').replace('#','');
+  if(h && document.getElementById(h)) show(h);
+})();
+</script>
+</body>
+</html>
